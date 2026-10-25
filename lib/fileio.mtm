@@ -1,0 +1,60 @@
+// matum fileio 库 - 文件输入输出
+// 使用 Windows API: CreateFileA / ReadFile / WriteFile / CloseHandle
+// HANDLE 是 64 位指针，用 int 存储（自举编译器中 int 是 8 字节）
+
+extern int __file_open(String path, int access, int creation);
+extern int __file_close(int handle);
+extern int __file_read(int handle, char buf[], int count);
+extern int __file_write(int handle, char buf[], int count);
+
+// Windows constants
+// GENERIC_READ  = 0x80000000 = -2147483648
+// GENERIC_WRITE = 0x40000000 = 1073741824
+// FILE_SHARE_READ | FILE_SHARE_WRITE = 3 (handled in intrinsic)
+// OPEN_EXISTING   = 3
+// CREATE_ALWAYS   = 2
+// OPEN_ALWAYS     = 4
+// FILE_ATTRIBUTE_NORMAL = 0x80 (handled in intrinsic)
+
+int file_open_read(String path) {
+    return __file_open(path, -2147483648, 3);
+}
+
+int file_open_write(String path) {
+    return __file_open(path, 1073741824, 2);
+}
+
+int file_open_readwrite(String path) {
+    return __file_open(path, -1073741824, 2);
+}
+
+int file_close(int handle) {
+    return __file_close(handle);
+}
+
+int file_read(int handle, char buf[], int count) {
+    return __file_read(handle, buf, count);
+}
+
+int file_write(int handle, char buf[], int count) {
+    return __file_write(handle, buf, count);
+}
+
+int file_write_str(int handle, String s) {
+    int n = str_len(s);
+    return __file_write(handle, s, n);
+}
+
+int file_read_all(int handle, char buf[], int max) {
+    int total = 0;
+    while (total < max) {
+        int chunk = 4096;
+        if (max - total < chunk) {
+            chunk = max - total;
+        }
+        int n = __file_read(handle, buf + total, chunk);
+        if (n <= 0) { break; }
+        total = total + n;
+    }
+    return total;
+}

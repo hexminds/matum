@@ -1,0 +1,39 @@
+// test_fileio.mtm - 测试文件 I/O 功能 (Windows API)
+extern int __file_open(String path, int access, int creation);
+extern int __file_close(int handle);
+extern int __file_read(int handle, char buf[], int count);
+extern int __file_write(int handle, char buf[], int count);
+
+int main() {
+    // GENERIC_WRITE=0x40000000=1073741824, CREATE_ALWAYS=2
+    int h = __file_open("test_out.txt", 1073741824, 2);
+    if (h == -1) {
+        print_str("failed to open file for writing\n");
+        return 1;
+    }
+    print_str("opened file for writing\n");
+
+    int n = __file_write(h, "Hello from matum!\n", 18);
+    print_str("wrote bytes: ");
+    print(n);
+
+    __file_close(h);
+    print_str("file closed\n");
+
+    // GENERIC_READ=0x80000000=-2147483648, OPEN_EXISTING=3
+    h = __file_open("test_out.txt", -2147483648, 3);
+    if (h == -1) {
+        print_str("failed to open file for reading\n");
+        return 1;
+    }
+    print_str("opened file for reading\n");
+
+    char buf[128];
+    n = __file_read(h, buf, 127);
+    print_str("read bytes: ");
+    print(n);
+
+    __file_close(h);
+    print_str("done\n");
+    return 0;
+}

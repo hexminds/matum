@@ -277,9 +277,12 @@ static void collect_symbols(ASTNode *program) {
         }
     }
     if (is_masm()) {
-        /* __write_cp / __read_byte 在 Windows 下通过 UCRT 的 _write / _read */
         add_name(g_externs, &g_extern_count, "_write");
         add_name(g_externs, &g_extern_count, "_read");
+        add_name(g_externs, &g_extern_count, "CreateFileA");
+        add_name(g_externs, &g_extern_count, "CloseHandle");
+        add_name(g_externs, &g_extern_count, "ReadFile");
+        add_name(g_externs, &g_extern_count, "WriteFile");
     }
 }
 
@@ -288,7 +291,11 @@ static int is_intrinsic(const char *name) {
            strcmp(name, "__read_byte") == 0 ||
            strcmp(name, "__str_len") == 0 ||
            strcmp(name, "__write_byte") == 0 ||
-           strcmp(name, "__str_slice") == 0;
+           strcmp(name, "__str_slice") == 0 ||
+           strcmp(name, "__file_open") == 0 ||
+           strcmp(name, "__file_close") == 0 ||
+           strcmp(name, "__file_read") == 0 ||
+           strcmp(name, "__file_write") == 0;
 }
 
 /* masm 下给用户函数加前缀，避免 add/sub 等与 MASM 指令重名 */
@@ -716,6 +723,81 @@ static void gen_write_byte(CodeBuf *cb, FuncCtx *fc, ASTNode *arg) {
     }
 }
 
+/* __file_open(path_ptr, access, creation) → CreateFileA(path, access, share=3, NULL, creation, FILE_ATTRIBUTE_NORMAL, NULL) → HANDLE in RAX */
+static void gen_file_open(CodeBuf *cb, FuncCtx *fc, ASTNode *path_arg, ASTNode *access_arg, ASTNode *creation_arg) {
+    buf_append(cb, "    sub rsp, 64\n");
+    gen_expr(cb, fc, creation_arg);
+    buf_append(cb, "    mov dword ptr [rsp + 32], eax\n");
+    gen_expr(cb, fc, access_arg);
+    buf_append(cb, "    mov [rsp + 48], eax\n");
+    gen_expr(cb, fc, path_arg);
+    buf_append(cb, "    mov rcx, rax\n");
+    buf_append(cb, "    mov edx, dword ptr [rsp + 48]\n");
+    buf_append(cb, "    mov r8d, 3\n");
+    buf_append(cb, "    xor r9d, r9d\n");
+    buf_append(cb, "    mov dword ptr [rsp + 40], 128\n");
+    buf_append(cb, "    mov qword ptr [rsp + 48], 0\n");
+    if (is_masm())
+        buf_append(cb, "    call CreateFileA\n");
+    else
+        buf_append(cb, "    call CreateFileA\n");
+    buf_append(cb, "    add rsp, 64\n");
+}
+
+/* __file_close(handle) → CloseHandle(handle) → success(1)/fail(0) in EAX */
+static void gen_file_close(CodeBuf *cb, FuncCtx *fc, ASTNode *fd_arg) {
+    gen_expr(cb, fc, fd_arg);
+    buf_append(cb, "    mov rcx, rax\n");
+    buf_append(cb, "    sub rsp, 32\n");
+    if (is_masm())
+        buf_append(cb, "    call CloseHandle\n");
+    else
+        buf_append(cb, "    call CloseHandle\n");
+    buf_append(cb, "    add rsp, 32\n");
+}
+
+/* __file_read(handle, buf_ptr, count) → ReadFile(handle, buf, count, &nread, 0) → nread in EAX */
+static void gen_file_read(CodeBuf *cb, FuncCtx *fc, ASTNode *fd_arg, ASTNode *buf_arg, ASTNode *count_arg) {
+    buf_append(cb, "    sub rsp, 64\n");
+    gen_expr(cb, fc, count_arg);
+    buf_append(cb, "    mov [rsp + 56], rax\n");
+    gen_expr(cb, fc, buf_arg);
+    buf_append(cb, "    mov [rsp + 48], rax\n");
+    gen_expr(cb, fc, fd_arg);
+    buf_append(cb, "    mov rcx, rax\n");
+    buf_append(cb, "    mov rdx, [rsp + 48]\n");
+    buf_append(cb, "    mov r8, [rsp + 56]\n");
+    buf_append(cb, "    lea r9, [rsp + 40]\n");
+    buf_append(cb, "    mov qword ptr [rsp + 32], 0\n");
+    if (is_masm())
+        buf_append(cb, "    call ReadFile\n");
+    else
+        buf_append(cb, "    call ReadFile\n");
+    buf_append(cb, "    mov eax, dword ptr [rsp + 40]\n");
+    buf_append(cb, "    add rsp, 64\n");
+}
+
+/* __file_write(handle, buf_ptr, count) → WriteFile(handle, buf, count, &nwritten, 0) → nwritten in EAX */
+static void gen_file_write(CodeBuf *cb, FuncCtx *fc, ASTNode *fd_arg, ASTNode *buf_arg, ASTNode *count_arg) {
+    buf_append(cb, "    sub rsp, 64\n");
+    gen_expr(cb, fc, count_arg);
+    buf_append(cb, "    mov [rsp + 56], rax\n");
+    gen_expr(cb, fc, buf_arg);
+    buf_append(cb, "    mov [rsp + 48], rax\n");
+    gen_expr(cb, fc, fd_arg);
+    buf_append(cb, "    mov rcx, rax\n");
+    buf_append(cb, "    mov rdx, [rsp + 48]\n");
+    buf_append(cb, "    mov r8, [rsp + 56]\n");
+    buf_append(cb, "    lea r9, [rsp + 40]\n");
+    buf_append(cb, "    mov qword ptr [rsp + 32], 0\n");
+    if (is_masm())
+        buf_append(cb, "    call WriteFile\n");
+    else
+        buf_append(cb, "    call WriteFile\n");
+    buf_append(cb, "    mov eax, dword ptr [rsp + 40]\n");
+    buf_append(cb, "    add rsp, 64\n");
+}
+
 /* ---- expression codegen (result in EAX) ---- */
 static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
     if (!node) return;
@@ -865,6 +947,22 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             }
             if (strcmp(node->call_name, "__str_slice") == 0 && node->arg_count == 3) {
                 gen_str_slice(cb, fc, node->args[0], node->args[1], node->args[2]);
+                break;
+            }
+            if (strcmp(node->call_name, "__file_open") == 0 && node->arg_count == 3) {
+                gen_file_open(cb, fc, node->args[0], node->args[1], node->args[2]);
+                break;
+            }
+            if (strcmp(node->call_name, "__file_close") == 0 && node->arg_count == 1) {
+                gen_file_close(cb, fc, node->args[0]);
+                break;
+            }
+            if (strcmp(node->call_name, "__file_read") == 0 && node->arg_count == 3) {
+                gen_file_read(cb, fc, node->args[0], node->args[1], node->args[2]);
+                break;
+            }
+            if (strcmp(node->call_name, "__file_write") == 0 && node->arg_count == 3) {
+                gen_file_write(cb, fc, node->args[0], node->args[1], node->args[2]);
                 break;
             }
 

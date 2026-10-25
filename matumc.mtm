@@ -476,6 +476,15 @@ int fn_ptype[2048];      // [fn*8 + i]
 int fn_parr[2048];
 int fn_builtin[256];
 int g_main_name;
+int g_intr_write_cp;
+int g_intr_read_byte;
+int g_intr_write_byte;
+int g_intr_str_len;
+int g_intr_str_slice;
+int g_intr_file_open;
+int g_intr_file_close;
+int g_intr_file_read;
+int g_intr_file_write;
 
 // data output
 int data_len;
@@ -1235,6 +1244,232 @@ int gen_call(int name_off) {
     }
     expect_tok(TOK_RPAREN);
 
+    // intrinsic: __write_cp(c) → UTF-8 encode then _write(1, &buf, len)
+    if (str_eq_off(name_off, g_intr_write_cp) == 1 && slots == 1) {
+        int l1 = new_label();
+        int l2 = new_label();
+        int l3 = new_label();
+        int lw = new_label();
+        out_append("    mov ecx, dword ptr [rbp - ");
+        out_append_int(offs[0]);
+        out_append("]\n");
+        out_append("    sub rsp, 48\n");
+        out_append("    cmp ecx, 128\n");
+        out_append("    jb matum_L");
+        out_append_int(l1);
+        out_append("\n");
+        out_append("    cmp ecx, 2048\n");
+        out_append("    jb matum_L");
+        out_append_int(l2);
+        out_append("\n");
+        out_append("    cmp ecx, 65536\n");
+        out_append("    jb matum_L");
+        out_append_int(l3);
+        out_append("\n");
+        out_append("    mov eax, ecx\n");
+        out_append("    shr eax, 18\n");
+        out_append("    or al, 240\n");
+        out_append("    mov byte ptr [rsp + 32], al\n");
+        out_append("    mov eax, ecx\n");
+        out_append("    shr eax, 12\n");
+        out_append("    and al, 63\n");
+        out_append("    or al, 128\n");
+        out_append("    mov byte ptr [rsp + 33], al\n");
+        out_append("    mov eax, ecx\n");
+        out_append("    shr eax, 6\n");
+        out_append("    and al, 63\n");
+        out_append("    or al, 128\n");
+        out_append("    mov byte ptr [rsp + 34], al\n");
+        out_append("    mov eax, ecx\n");
+        out_append("    and al, 63\n");
+        out_append("    or al, 128\n");
+        out_append("    mov byte ptr [rsp + 35], al\n");
+        out_append("    mov r8d, 4\n");
+        out_append("    jmp matum_L");
+        out_append_int(lw);
+        out_append("\n");
+        emit_label(l1);
+        out_append("    mov byte ptr [rsp + 32], cl\n");
+        out_append("    mov r8d, 1\n");
+        out_append("    jmp matum_L");
+        out_append_int(lw);
+        out_append("\n");
+        emit_label(l2);
+        out_append("    mov eax, ecx\n");
+        out_append("    shr eax, 6\n");
+        out_append("    or al, 192\n");
+        out_append("    mov byte ptr [rsp + 32], al\n");
+        out_append("    mov eax, ecx\n");
+        out_append("    and al, 63\n");
+        out_append("    or al, 128\n");
+        out_append("    mov byte ptr [rsp + 33], al\n");
+        out_append("    mov r8d, 2\n");
+        out_append("    jmp matum_L");
+        out_append_int(lw);
+        out_append("\n");
+        emit_label(l3);
+        out_append("    mov eax, ecx\n");
+        out_append("    shr eax, 12\n");
+        out_append("    or al, 224\n");
+        out_append("    mov byte ptr [rsp + 32], al\n");
+        out_append("    mov eax, ecx\n");
+        out_append("    shr eax, 6\n");
+        out_append("    and al, 63\n");
+        out_append("    or al, 128\n");
+        out_append("    mov byte ptr [rsp + 33], al\n");
+        out_append("    mov eax, ecx\n");
+        out_append("    and al, 63\n");
+        out_append("    or al, 128\n");
+        out_append("    mov byte ptr [rsp + 34], al\n");
+        out_append("    mov r8d, 3\n");
+        emit_label(lw);
+        out_append("    mov ecx, 1\n");
+        out_append("    lea rdx, [rsp + 32]\n");
+        out_append("    call _write\n");
+        out_append("    add rsp, 48\n");
+        return 0;
+    }
+
+    // intrinsic: __read_byte() → _read(0, &buf, 1)
+    if (str_eq_off(name_off, g_intr_read_byte) == 1 && slots == 0) {
+        int lfail = new_label();
+        int ldone = new_label();
+        out_append("    sub rsp, 48\n");
+        out_append("    mov ecx, 0\n");
+        out_append("    lea rdx, [rsp + 32]\n");
+        out_append("    mov r8d, 1\n");
+        out_append("    call _read\n");
+        out_append("    cmp eax, 1\n");
+        out_append("    jne matum_L");
+        out_append_int(lfail);
+        out_append("\n");
+        out_append("    movzx eax, byte ptr [rsp + 32]\n");
+        out_append("    jmp matum_L");
+        out_append_int(ldone);
+        out_append("\n");
+        emit_label(lfail);
+        out_append("    mov eax, -1\n");
+        emit_label(ldone);
+        out_append("    add rsp, 48\n");
+        return 0;
+    }
+
+    // intrinsic: __write_byte(b) → _write(1, &buf, 1)
+    if (str_eq_off(name_off, g_intr_write_byte) == 1 && slots == 1) {
+        out_append("    mov eax, dword ptr [rbp - ");
+        out_append_int(offs[0]);
+        out_append("]\n");
+        out_append("    sub rsp, 48\n");
+        out_append("    mov byte ptr [rsp + 32], al\n");
+        out_append("    mov ecx, 1\n");
+        out_append("    lea rdx, [rsp + 32]\n");
+        out_append("    mov r8d, 1\n");
+        out_append("    call _write\n");
+        out_append("    add rsp, 48\n");
+        return 0;
+    }
+
+    // intrinsic: __str_len(s) → length field of String fat pointer
+    // String s occupies 2 slots: offs[0]=ptr, offs[1]=len
+    if (str_eq_off(name_off, g_intr_str_len) == 1 && slots >= 2) {
+        out_append("    mov eax, dword ptr [rbp - ");
+        out_append_int(offs[1]);
+        out_append("]\n");
+        return 0;
+    }
+
+    // intrinsic: __str_slice(s, start, end) → {ptr+start, end-start}
+    // slots: offs[0]=s.ptr, offs[1]=s.len, offs[2]=start, offs[3]=end
+    if (str_eq_off(name_off, g_intr_str_slice) == 1 && slots >= 4) {
+        out_append("    mov ecx, dword ptr [rbp - ");
+        out_append_int(offs[2]);
+        out_append("]\n");
+        out_append("    mov r8d, dword ptr [rbp - ");
+        out_append_int(offs[3]);
+        out_append("]\n");
+        out_append("    sub r8d, ecx\n");
+        out_append("    mov rdx, r8\n");
+        out_append("    mov rax, qword ptr [rbp - ");
+        out_append_int(offs[0]);
+        out_append("]\n");
+        out_append("    add rax, rcx\n");
+        return 3;
+    }
+
+    // intrinsic: __file_open(path, access, creation) -> CreateFileA(path, access, 3, NULL, creation, 0x80, NULL)
+    // String path occupies 2 slots: offs[0]=ptr, offs[1]=len; offs[2]=access; offs[3]=creation
+    if (str_eq_off(name_off, g_intr_file_open) == 1 && slots >= 4) {
+        out_append("    sub rsp, 64\n");
+        out_append("    mov eax, dword ptr [rbp - ");
+        out_append_int(offs[3]);
+        out_append("]\n");
+        out_append("    mov dword ptr [rsp + 32], eax\n");
+        out_append("    mov rcx, qword ptr [rbp - ");
+        out_append_int(offs[0]);
+        out_append("]\n");
+        out_append("    mov edx, dword ptr [rbp - ");
+        out_append_int(offs[2]);
+        out_append("]\n");
+        out_append("    mov r8d, 3\n");
+        out_append("    xor r9d, r9d\n");
+        out_append("    mov dword ptr [rsp + 40], 128\n");
+        out_append("    mov qword ptr [rsp + 48], 0\n");
+        out_append("    call CreateFileA\n");
+        out_append("    add rsp, 64\n");
+        return 1;
+    }
+
+    // intrinsic: __file_close(handle) → CloseHandle(handle)
+    if (str_eq_off(name_off, g_intr_file_close) == 1 && slots >= 1) {
+        out_append("    mov rcx, qword ptr [rbp - ");
+        out_append_int(offs[0]);
+        out_append("]\n");
+        out_append("    sub rsp, 32\n");
+        out_append("    call CloseHandle\n");
+        out_append("    add rsp, 32\n");
+        return 0;
+    }
+
+    // intrinsic: __file_read(handle, buf, count) -> ReadFile(handle, buf, count, &nread, NULL) -> nread
+    if (str_eq_off(name_off, g_intr_file_read) == 1 && slots >= 3) {
+        out_append("    sub rsp, 64\n");
+        out_append("    mov rcx, qword ptr [rbp - ");
+        out_append_int(offs[0]);
+        out_append("]\n");
+        out_append("    mov rdx, qword ptr [rbp - ");
+        out_append_int(offs[1]);
+        out_append("]\n");
+        out_append("    mov r8, qword ptr [rbp - ");
+        out_append_int(offs[2]);
+        out_append("]\n");
+        out_append("    lea r9, [rsp + 40]\n");
+        out_append("    mov qword ptr [rsp + 32], 0\n");
+        out_append("    call ReadFile\n");
+        out_append("    mov eax, dword ptr [rsp + 40]\n");
+        out_append("    add rsp, 64\n");
+        return 0;
+    }
+
+    // intrinsic: __file_write(handle, buf, count) -> WriteFile(handle, buf, count, &nwritten, NULL) -> nwritten
+    if (str_eq_off(name_off, g_intr_file_write) == 1 && slots >= 3) {
+        out_append("    sub rsp, 64\n");
+        out_append("    mov rcx, qword ptr [rbp - ");
+        out_append_int(offs[0]);
+        out_append("]\n");
+        out_append("    mov rdx, qword ptr [rbp - ");
+        out_append_int(offs[1]);
+        out_append("]\n");
+        out_append("    mov r8, qword ptr [rbp - ");
+        out_append_int(offs[2]);
+        out_append("]\n");
+        out_append("    lea r9, [rsp + 40]\n");
+        out_append("    mov qword ptr [rsp + 32], 0\n");
+        out_append("    call WriteFile\n");
+        out_append("    mov eax, dword ptr [rsp + 40]\n");
+        out_append("    add rsp, 64\n");
+        return 0;
+    }
+
     if (slots > 0) {
         out_append("    mov rcx, qword ptr [rbp - ");
         out_append_int(offs[0]);
@@ -1727,6 +1962,15 @@ void parse_top_level() {
 
 void init_builtins() {
     g_main_name = str_alloc_str("main");
+    g_intr_write_cp = str_alloc_str("__write_cp");
+    g_intr_read_byte = str_alloc_str("__read_byte");
+    g_intr_write_byte = str_alloc_str("__write_byte");
+    g_intr_str_len = str_alloc_str("__str_len");
+    g_intr_str_slice = str_alloc_str("__str_slice");
+    g_intr_file_open = str_alloc_str("__file_open");
+    g_intr_file_close = str_alloc_str("__file_close");
+    g_intr_file_read = str_alloc_str("__file_read");
+    g_intr_file_write = str_alloc_str("__file_write");
     int f = fn_add(str_alloc_str("str_len"), 0);
     fn_builtin[f] = 1;
     fn_add_param(f, 3, 0);
@@ -1756,7 +2000,13 @@ void emit_runtime() {
 
     out_append("EXTERN getchar:PROC\n");
     out_append("EXTERN printf:PROC\n");
-    out_append("EXTERN putchar:PROC\n\n");
+    out_append("EXTERN putchar:PROC\n");
+    out_append("EXTERN _write:PROC\n");
+    out_append("EXTERN _read:PROC\n");
+    out_append("EXTERN CreateFileA:PROC\n");
+    out_append("EXTERN CloseHandle:PROC\n");
+    out_append("EXTERN ReadFile:PROC\n");
+    out_append("EXTERN WriteFile:PROC\n\n");
 
     out_append("str_len PROC\n");
     out_append("    mov eax, edx\n");

@@ -103,9 +103,11 @@ if ($Clean) {
 # 用项目内目录作为 cl.exe 的临时目录，避免全局 TEMP 不可写导致 cl 失败
 $PreviousTmp = $env:TMP
 $PreviousTemp = $env:TEMP
+$PreviousVslang = $env:VSLANG
 New-Item -ItemType Directory -Force -Path $BuildTemp | Out-Null
 $env:TMP = $BuildTemp
 $env:TEMP = $BuildTemp
+$env:VSLANG = "1033"
 $BuildType = if ($Release) { "Release" } else { "Debug" }
 Write-Host "============================================" -ForegroundColor Cyan
 Write-Host " matumc build ($BuildType) - MSVC $MsvcVer" -ForegroundColor Cyan
@@ -126,14 +128,16 @@ $ExitCode = $LASTEXITCODE
 if ($ExitCode -ne 0) {
     $env:TMP = $PreviousTmp
     $env:TEMP = $PreviousTemp
+    $env:VSLANG = $PreviousVslang
     Remove-Item $BuildTemp -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host ""
-    Write-Error "编译失败 (exit code $ExitCode)"
+    Write-Error "Build failed (exit code $ExitCode)"
     exit $ExitCode
 }
 
 $env:TMP = $PreviousTmp
 $env:TEMP = $PreviousTemp
+$env:VSLANG = $PreviousVslang
 Remove-Item $BuildTemp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ""
 Write-Host "编译成功: $(Join-Path $PSScriptRoot $OutName)" -ForegroundColor Green

@@ -32,3 +32,8 @@ Desktop.ini
 
 # Temp directories
 tmp_gcc_test/
+.build_tmp/
+
+# Temp test output
+test_out*.txt
+run_stage2_hello.ps1

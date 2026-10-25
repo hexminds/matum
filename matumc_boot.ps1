@@ -42,7 +42,7 @@ if ($Assemble -or $OutExe) {
     $env:PATH = "$Msvc\bin\Hostx64\x64;$env:PATH"
 
     $AsmDir = Split-Path $OutAsm -Parent
-    $AsmBase = Split-Path $OutAsm -LeafBase
+    $AsmBase = [System.IO.Path]::GetFileNameWithoutExtension($OutAsm)
     $ObjFile = Join-Path $AsmDir "$AsmBase.obj"
 
     Push-Location $AsmDir
