@@ -1,0 +1,74 @@
+#ifndef TOKENS_H
+#define TOKENS_H
+
+/* matum 源文件后缀 */
+#define MATUM_SRC_EXT "mtm"
+
+/* Token 类型 */
+typedef enum {
+    /* 关键字 */
+    TOK_INT,
+    TOK_CHAR,
+    TOK_STRING_TYPE,
+    TOK_VOID,
+    TOK_EXTERN,
+    TOK_IF,
+    TOK_ELSE,
+    TOK_WHILE,
+    TOK_RETURN,
+    TOK_CONTINUE,
+    TOK_BREAK,
+
+    /* 标识符和字面量 */
+    TOK_IDENT,
+    TOK_NUMBER,
+    TOK_STRING,     /* 字符串字面量 */
+
+    /* 运算符 */
+    TOK_PLUS,       /* + */
+    TOK_MINUS,      /* - */
+    TOK_STAR,       /* * */
+    TOK_SLASH,      /* / */
+    TOK_PERCENT,    /* % */
+    TOK_ASSIGN,     /* = */
+    TOK_EQ,         /* == */
+    TOK_NE,         /* != */
+    TOK_LT,         /* < */
+    TOK_LE,         /* <= */
+    TOK_GT,         /* > */
+    TOK_GE,         /* >= */
+    TOK_AND,        /* && */
+    TOK_OR,         /* || */
+
+    /* 分隔符 */
+    TOK_SEMICOLON,  /* ; */
+    TOK_COMMA,      /* , */
+    TOK_LPAREN,     /* ( */
+    TOK_RPAREN,     /* ) */
+    TOK_LBRACE,     /* { */
+    TOK_RBRACE,     /* } */
+    TOK_LBRACKET,   /* [ */
+    TOK_RBRACKET,   /* ] */
+
+    /* 特殊 */
+    TOK_EOF,
+    TOK_ILLEGAL
+} TokenType;
+
+typedef struct {
+    TokenType type;
+    char     *literal;   /* 字符串值（标识符名或数字文本等） */
+    int       line;
+    int       col;
+} Token;
+
+/* 返回 TokenType 的名称字符串 */
+const char *tok_type_name(TokenType type);
+
+/* 创建一个 Token */
+Token *token_new(TokenType type, const char *literal, int line, int col);
+
+/* 释放 Token */
+void token_free(Token *tok);
+
+#endif /* TOKENS_H */

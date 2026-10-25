@@ -1,0 +1,30 @@
+int main() {
+    int arr[5];
+    arr[0] = 10;
+    arr[1] = 20;
+    arr[2] = 30;
+    arr[3] = 40;
+    arr[4] = 50;
+
+    print(arr[0]);
+    print(arr[4]);
+
+    int sum = 0;
+    int i = 0;
+    while (i < 5) {
+        sum = sum + arr[i];
+        i = i + 1;
+    }
+    print(sum);
+
+    char c[4];
+    c[0] = 65;
+    c[1] = 66;
+    c[2] = 67;
+    c[3] = 0;
+    print(c[0]);
+    print(c[1]);
+    print(c[2]);
+
+    return 0;
+}

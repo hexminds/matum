@@ -1,0 +1,35 @@
+// Windows 平台后端
+// - 控制台输入/输出代码页切到 UTF-8
+// - stdout 设为二进制，换行由本文件显式输出 CRLF
+// - stdin 保持文本模式，CRT 会把 CRLF 归一化成 LF
+
+extern int __write_cp(int c);
+extern int __write_byte(int b);
+extern int __read_byte();
+extern int SetConsoleOutputCP(int c);
+extern int SetConsoleCP(int c);
+extern int _setmode(int fd, int mode);
+
+void __io_init() {
+    SetConsoleOutputCP(65001);
+    SetConsoleCP(65001);
+    _setmode(1, 32768);        // 1 = stdout, 32768 = _O_BINARY
+}
+
+void __io_putc(int c) {
+    if (c == 10) {
+        __write_cp(13);
+    }
+    __write_cp(c);
+}
+
+void __io_putb(int b) {
+    if (b == 10) {
+        __write_byte(13);
+    }
+    __write_byte(b);
+}
+
+int __io_getb() {
+    return __read_byte();
+}

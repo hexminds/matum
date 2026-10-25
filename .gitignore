@@ -1,0 +1,34 @@
+# Build artifacts
+*.obj
+*.exe
+*.pdb
+*.ilk
+*.lib
+*.exp
+
+# Assembly output (generated from .mtm)
+*.asm
+*.s
+
+# C compiler scratch output
+out.c
+out2.c
+
+# Bootstrap build directory
+.bootstrap/
+
+# IDE
+.vs/
+.vscode/
+*.suo
+*.user
+*.sln
+*.vcxproj*
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Temp directories
+tmp_gcc_test/

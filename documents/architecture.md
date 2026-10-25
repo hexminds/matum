@@ -1,0 +1,889 @@
+# Matum 编译器架构文档
+
+**版本：** 1.0  
+**日期：** 2025-10-25  
+**项目地址：** `c:\Users\marcv\src\matum`
+
+---
+
+## 目录
+
+1. [设计哲学](#1-设计哲学)
+2. [系统架构](#2-系统架构)
+3. [编译流程](#3-编译流程)
+4. [数据结构](#4-数据结构)
+   - 4.1 [C 版本数据结构](#41-c-版本数据结构)
+   - 4.2 [自举版本数据结构](#42-自举版本数据结构)
+5. [词法分析器](#5-词法分析器)
+6. [语法分析器](#6-语法分析器)
+7. [代码生成器](#7-代码生成器)
+8. [自举流程](#8-自举流程)
+9. [运行时系统](#9-运行时系统)
+10. [关键实现细节](#10-关键实现细节)
+
+---
+
+## 1. 设计哲学
+
+### 1.1 核心目标
+
+Matum 是一个**自举编译器（Self-hosting Compiler）**，其核心目标是：
+
+- **自举能力**：编译器自身可以用 matum 语言编写，并能成功编译自己
+- **最小化依赖**：自举后的编译器不依赖 C 运行时进行源码读取（使用 stdin/stdout）
+- **确定性输出**：连续两轮自编译产生完全相同的汇编代码（固定点验证）
+- **跨平台后端**：支持 MASM（Windows）和 GAS（Linux）两种汇编方言
+
+### 1.2 设计决策
+
+| 决策 | 选择 | 原因 |
+|------|------|------|
+| 目标平台 | x86-64 Windows/Linux | 主流桌面/服务器平台 |
+| 汇编方言 | MASM + GAS | 覆盖两大主流工具链 |
+| 自举 I/O 方式 | stdin/stdout | 避免鸡生蛋问题（文件I/O需要运行时） |
+| 函数参数限制 | ≤4 个参数 | 简化 x64 调用约定处理 |
+| 字符串类型 | String 切片（ptr+len） | 零拷贝、安全 |
+| 全局变量初始化 | 支持 `int x = 0;` | 与 C 语言兼容 |
+
+### 1.3 传统遵循
+
+Matum 遵循经典编译器自举的传统做法：
+
+```
+阶段 0: C 编译器 (matumc.exe)     ← 用 MSVC/GCC 编译 C 源码
+阶段 1: 自举编译器 (stage1.exe)   ← matumc.exe 编译 matumc.mtm
+阶段 2: 固定点验证 (stage2.exe)   ← stage1.exe 编译 matumc.mtm
+验证:    stage1.asm == stage2.asm  ← SHA256 完全一致
+```
+
+---
+
+## 2. 系统架构
+
+### 2.1 项目结构
+
+```
+matum/
+├── src/                    # C 版本编译器源码
+│   ├── main.c              # 入口：命令行解析、文件 I/O、构建流程
+│   ├── tokens.c/h          # Token 类型定义
+│   ├── lexer.c/h           # 词法分析器
+│   ├── parser.c/h          # 语法分析器（递归下降）
+│   ├── ast.c/h             # AST 节点定义与操作
+│   ├── codegen.c/h         # 代码生成器（x86-64 MASM/GAS）
+│   ├── utils.c/h           # 工具函数（文件读写等）
+│   └── win_masm.c/h        # Windows 平台汇编+链接
+├── lib/                    # 标准库（matum 语言）
+│   ├── stdio.mtm           # 统一 I/O API
+│   ├── stdio_win.mtm       # Windows 后端实现
+│   └── stdio_linux.mtm     # Linux 后端实现
+├── tests/                  # 测试用例
+├── examples/               # 示例程序
+├── matumc.mtm              # ★ 自举编译器源码（1888行）
+├── bootstrap.ps1           # 自举验证脚本
+├── build.ps1               # C 版本构建脚本
+└── matumc_boot.ps1         # 自举编译器包装脚本
+```
+
+### 2.2 编译管线
+
+```
+源码 (.mtm)
+    │
+    ▼
+┌─────────────┐
+│  词法分析器   │  Lexer → Token[]
+│  (lexer)     │  识别关键字、标识符、字面量、运算符
+└─────────────┘
+    │
+    ▼
+┌─────────────┐
+│  语法分析器   │  Parser → AST
+│  (parser)    │  递归下降解析，构建抽象语法树
+└─────────────┘
+    │
+    ▼
+┌─────────────┐
+│  代码生成器   │  CodeGen → .asm / .s
+│  (codegen)   │  遍历 AST，生成 x86-64 汇编
+└─────────────┘
+    │
+    ▼
+┌─────────────┐
+│  汇编器+链接器 │  ml64/link 或 as/ld
+│  (外部工具)   │  → 可执行文件 (.exe)
+└─────────────┘
+```
+
+### 2.3 双版本架构
+
+Matum 存在两个功能等价的编译器实现：
+
+| 特性 | C 版本 (`src/`) | 自举版本 (`matumc.mtm`) |
+|------|------------------|------------------------|
+| 语言 | C11 | Matum |
+| 行数 | ~2500 行 | 1888 行 |
+| 文件 I/O | 支持（fopen/fread） | 不支持（stdin only） |
+| 命令行参数 | 支持 | 不支持 |
+| 标准库注入 | 自动查找并拼接 | 用户手动包含 |
+| 输出目标 | MASM + GAS | 仅 MASM |
+
+---
+
+## 3. 编译流程
+
+### 3.1 C 版本完整流程
+
+```c
+// main.c 核心逻辑
+int main(int argc, char **argv) {
+    // 1. 解析命令行参数
+    // 2. 读取输入文件
+    // 3. 读取标准库 (lib/stdio.mtm + stdio_win.mtm)
+    // 4. 拼接源码: runtime + user_source
+    // 5. 词法分析 → Token[]
+    // 6. 语法分析 → AST
+    // 7. 代码生成 → .asm
+    // 8. ml64 汇编 → .obj
+    // 9. link 链接 → .exe
+}
+```
+
+### 3.2 自举版本流程
+
+```matum
+// matumc.mtm 的 main()
+int main() {
+    init_tok_types();          // 初始化 token 类型常量
+    
+    // 从 stdin 读取全部源码
+    src_len = 0;
+    while (1) {
+        int ch = getchar();
+        if (ch < 0) { break; }
+        src_buf[src_len] = ch;
+        src_len = src_len + 1;
+    }
+    
+    lex();                     // 词法分析
+    tok_pos = 0;               // 重置 token 位置
+    parse_program();           // 解析并生成汇编到 stdout
+    return 0;
+}
+```
+
+### 3.3 调用方式对比
+
+```powershell
+# C 版本：直接指定文件
+.\matumc.exe input.mtm -o output.exe
+
+# 自举版本：通过管道重定向
+Get-Content input.mtm | .\.bootstrap\stage2.exe > output.asm
+ml64 output.asm && link output.obj ... → output.exe
+
+# 或使用包装脚本
+.\matumc_boot.ps1 input.mtm -Assemble
+```
+
+---
+
+## 4. 数据结构
+
+### 4.1 C 版本数据结构
+
+#### 4.1.1 Token 结构
+
+```c
+// tokens.h
+typedef enum {
+    TOK_INT, TOK_CHAR, TOK_STRING_TYPE, TOK_VOID, TOK_EXTERN,
+    TOK_IF, TOK_ELSE, TOK_WHILE, TOK_RETURN, TOK_CONTINUE, TOK_BREAK,
+    TOK_IDENT, TOK_NUMBER, TOK_STRING,
+    TOK_PLUS, TOK_MINUS, TOK_STAR, TOK_SLASH, TOK_PERCENT,
+    TOK_ASSIGN, TOK_EQ, TOK_NE, TOK_LT, TOK_LE, TOK_GT, TOK_GE,
+    TOK_AND, TOK_OR,
+    TOK_SEMICOLON, TOK_COMMA, TOK_LPAREN, TOK_RPAREN,
+    TOK_LBRACE, TOK_RBRACE, TOK_LBRACKET, TOK_RBRACKET,
+    TOK_EOF, TOK_ILLEGAL
+} TokenType;
+
+typedef struct {
+    TokenType type;
+    char     *literal;      // 字面值字符串
+    int       line;         // 所在行号
+} Token;
+```
+
+#### 4.1.2 AST 节点类型
+
+```c
+// ast.h
+typedef enum {
+    AST_PROGRAM,        // 程序根节点
+    AST_EXTERN_DECL,    // extern 函数声明
+    AST_FUNC_DEF,       // 函数定义
+    AST_BLOCK,          // 语句块 { ... }
+    AST_VAR_DECL,       // 变量声明 int x [= expr];
+    AST_ARRAY_DECL,     // 数组声明 int arr[size]
+    AST_ASSIGN,         // 赋值 x = expr
+    AST_ARRAY_ASSIGN,   // 数组赋值 arr[i] = expr
+    AST_IF,             // if / else
+    AST_WHILE,          // while
+    AST_RETURN,         // return expr
+    AST_CONTINUE,       // continue
+    AST_BREAK,          // break
+    AST_EXPR_STMT,      // 表达式语句 func_call();
+    AST_BINARY,         // 二元运算 a + b
+    AST_UNARY,          // 一元运算 -a
+    AST_NUMBER,         // 数字字面量
+    AST_STRING,         // 字符串字面量
+    AST_IDENT,          // 标识符
+    AST_ARRAY_ACCESS,   // 数组访问 arr[i]
+    AST_FUNC_CALL,      // 函数调用 f(args)
+} ASTNodeType;
+
+typedef enum {
+    TYPE_INT, TYPE_CHAR, TYPE_STRING, TYPE_VOID
+} VarType;
+```
+
+#### 4.1.3 AST 节点结构
+
+```c
+typedef struct ASTNode {
+    ASTNodeType type;
+    VarType var_type;
+
+    // 程序/块级
+    struct ASTNode **stmts;
+    int stmt_count;
+
+    // 函数定义
+    char *func_name;
+    VarType func_ret_type;
+    struct ASTNode **params;
+    VarType *param_types;
+    int param_count;
+    int *is_array_param;
+    struct ASTNode *func_body;
+
+    // 变量声明
+    char *var_name;
+    struct ASTNode *var_init;      // 初始化表达式或 NULL
+
+    // 数组声明
+    char *array_name;
+    int array_size;
+
+    // 赋值
+    char *assign_name;
+    struct ASTNode *assign_expr;
+
+    // 控制流
+    struct ASTNode *if_cond, *if_body, *else_body;
+    struct ASTNode *while_cond, *while_body;
+    struct ASTNode *expr;          // return/expr_stmt 的表达式
+
+    // 表达式
+    char *binary_op;
+    struct ASTNode *left, *right;
+    char *unary_op;
+    struct ASTNode *unary_expr;
+    char *value;                   // NUMBER/IDENT/STRING 的值
+
+    // 函数调用
+    char *call_name;
+    struct ASTNode **args;
+    int arg_count;
+} ASTNode;
+```
+
+#### 4.1.4 函数上下文（代码生成）
+
+```c
+// codegen.c 内部结构
+typedef struct {
+    char name[64];
+    int  offset;       // RBP 负偏移
+    int  len_offset;   // String 的 len 偏移（offset+8）
+    int  is_array;
+    int  is_param;
+    int  is_string;    // String 切片
+    int  array_size;
+} LocalVar;
+
+typedef struct {
+    LocalVar *locals;
+    int local_count;
+    int stack_size;       // 总栈帧大小
+    int label_id;         // 标签计数器
+    int while_depth;
+    int while_labels[32][2];  // [start, end] 标签对
+} FuncCtx;
+```
+
+### 4.2 自举版本数据结构
+
+自举版本（matumc.mtm）用 matum 语言自身的数组模拟了上述 C 数据结构：
+
+#### 4.2.1 Token 存储
+
+```matum
+int tok_types[65536];       // token 类型编号
+int tok_str_start[65536];   // token 字面值在 str_pool 中的偏移
+int tok_line[65536];        // token 所在行号
+int tok_count;              // token 总数
+int tok_pos;                // 当前位置
+```
+
+#### 4.2.2 字符串池
+
+```matum
+char str_pool[131072];     // 全局字符串存储
+int str_pool_pos;           // 写入位置
+
+// 操作函数：
+int str_alloc(char s[])     // 分配字符串，返回偏移
+void str_pool_get(int off, char out[])  // 读取字符串
+int str_match(int off, char s[])        // 匹配字符串
+```
+
+#### 4.2.3 局部符号表
+
+```matum
+int loc_count;              // 局部变量数量
+int loc_next;               // 下一个栈槽位
+int loc_name[512];          // 名称在 str_pool 中的偏移
+int loc_type[512];          // 类型: 0=int, 1=char, 2=void, 3=String
+int loc_arr[512];           // 是否为数组: 0=否, 1=是
+int loc_size[512];          // 数组大小
+int loc_off[512];           // RBP 偏移
+int loc_param[512];         // 是否为形参
+```
+
+#### 4.2.4 全局符号表
+
+```matum
+int glob_count;             // 全局变量数量
+int glob_name[256];         // 名称偏移
+int glob_type[256];         // 类型
+int glob_arr[256];          // 是否为数组
+int glob_size[256];         // 数组大小
+int glob_init[256];         // 初始化值（仅已初始化时有效）
+int glob_has_init[256];     // 是否有初始化: 0=无, 1=有
+```
+
+#### 4.2.5 函数表
+
+```matum
+int fn_count;               // 函数数量
+int fn_name[256];           // 函数名偏移
+int fn_ret[256];            // 返回类型
+int fn_nparams[256];        // 参数个数
+int fn_ptype[2048];         // 参数类型 [fn*8 + i]
+int fn_parr[2048];          // 参数是否为数组
+int fn_builtin[256];        // 是否为内置函数
+```
+
+#### 4.2.6 输出缓冲区
+
+```matum
+char out_buf[262144];      // 代码段输出 (.code)
+char data_buf[131072];     // 已初始化数据段 (.data)
+char bss_buf[131072];      // 未初始化数据段 (.data?)
+char rodata_buf[262144];   // 只读数据段 (.const)
+int out_len, data_len, bss_len, rodata_len;
+```
+
+---
+
+## 5. 词法分析器
+
+### 5.1 Token 类型映射
+
+| 类别 | Token | 示例 |
+|------|-------|------|
+| 关键字 | TOK_INT, TOK_CHAR, TOK_VOID, TOK_STRING_TYPE | `int`, `char`, `void`, `String` |
+| 控制流 | TOK_IF, TOK_ELSE, TOK_WHILE, TOK_RETURN... | `if`, `else`, `while`, `return` |
+| 标识符 | TOK_IDENT | `main`, `myVar`, `printf` |
+| 数字 | TOK_NUMBER | `42`, `0`, `-1` |
+| 字符串 | TOK_STRING | `"Hello"` |
+| 运算符 | TOK_PLUS..TOK_OR | `+`, `-`, `*`, `/`, `==`, `&&` |
+| 分隔符 | TOK_SEMICOLON..TOK_RBRACKET | `;`, `,`, `(`, `)`, `{`, `}`, `[`, `]` |
+| 结束 | TOK_EOF | 文件结束 |
+
+### 5.2 词法规则
+
+```
+数字:     [0-9]+
+标识符:   [a-zA-Z_][a-zA-Z0-9_]*
+字符串:   "..." (支持转义 \n, \t, \\, \")
+注释:     // 单行注释 (忽略到行尾)
+空白:     空格/制表/换行 (跳过)
+```
+
+### 5.3 关键字识别
+
+词法分析器先按标识符扫描，然后与关键字表比对：
+
+```c
+// C 版本：静态关键字表
+static const struct { const char *name; TokenType type; } keywords[] = {
+    {"int", TOK_INT}, {"char", TOK_CHAR}, ...
+};
+```
+
+```matum
+// 自举版本：在 init_tok_types() 中设置全局变量
+TOK_INT = 1; TOK_CHAR = 2; ...
+// lex_ident() 中比较 str_pool 中的名称
+```
+
+---
+
+## 6. 语法分析器
+
+### 6.1 文法概览（EBNF）
+
+```
+program       := top_level*
+top_level     := extern_decl | var_decl | func_def | array_decl
+func_def      := type IDENT '(' params ')' block
+params        := param (',' param)* | ε
+param         := type IDENT ('[]')?
+block         := '{' stmt* '}'
+stmt          := var_decl | assign | if_stmt | while_stmt
+               | return_stmt | expr_stmt | continue | break
+var_decl      := type IDENT ('=' expr)? ';'
+               | type IDENT '[' NUMBER ']' ';'
+assign        := IDENT '=' expr ';'
+               | IDENT '[' expr ']' '=' expr ';'
+if_stmt       := 'if' '(' expr ')' block ('else' block)?
+while_stmt    := 'while' '(' expr ')' block
+expr          := or_expr
+or_expr       := and_expr ('||' and_expr)*
+and_expr      := cmp_expr ('&&' cmp_expr)*
+cmp_expr      := add_expr (('==' | '!=' | '<' | '<=' | '>' | '>=') add_expr)?
+add_expr      := mul_expr (('+' | '-') mul_expr)*
+mul_expr      := unary (('*' | '/') unary)*
+unary         := '-' unary | primary
+primary       := NUMBER | STRING | IDENT ('(' args ')' | '[' expr ']')?
+               | '(' expr ')'
+```
+
+### 6.2 类型系统
+
+| 类型 | 大小 | 说明 |
+|------|------|------|
+| `int` | 4 字节 | 有符号 32 位整数 |
+| `char` | 1 字节 | Unicode 码点 |
+| `String` | 16 字节 | 切片 {ptr, len} |
+| `void` | - | 无返回值 |
+| `type[]` | 4×N 字节 | 数组（N 个元素） |
+
+### 6.3 运算符优先级（从低到高）
+
+```
+1. ||          逻辑或
+2. &&          逻辑与
+3. == != < <= > >=  比较
+4. + -         加减
+5. * / %       乘除取模
+6. - (一元)    取负
+```
+
+---
+
+## 7. 代码生成器
+
+### 7.1 目标架构：x86-64 Windows (MASM)
+
+#### 7.1.1 调用约定
+
+```
+参数传递:
+  第1参数 → RCX (32位: ECX)
+  第2参数 → RDX (32位: EDX)
+  第3参数 → R8  (32位: R8D)
+  第4参数 → R9  (32位: R9D)
+  第5+参数 → 栈上 [RSP+32], [RSP+40], ...
+  
+返回值:
+  整数 → EAX/RAX
+  String → RAX(ptr), RDX(len)
+
+栈帧布局:
+  高地址 ↓
+  [RBP+16]  返回地址
+  [RBP+8]   保存的 RBP
+  [RBP]     ← RBP 指向这里
+  [RBP-8]   局部变量 1
+  [RBP-16]  局部变量 2 / String.len
+  [RBP-24]  局部变量 3
+  ...
+  低地址 ↑  RSP
+```
+
+#### 7.1.2 函数序言/尾声
+
+```asm
+func PROC
+    push rbp
+    mov rbp, rsp
+    sub rsp, N          ; N = 对齐(局部变量大小 + 影子空间, 16)
+    
+    ; ... 函数体 ...
+    
+    mov rsp, rbp
+    pop rbp
+    ret
+func ENDP
+```
+
+#### 7.1.3 内存段划分
+
+```
+.code          ; 代码段（函数体）
+.data          ; 已初始化数据（带初始值的全局变量）
+.data?         ; BSS 未初始化数据（无初始值的全局变量/数组）
+.const         ; 只读数据（字符串字面量）
+```
+
+### 7.2 代码生成策略
+
+#### 7.2.1 表达式求值
+
+所有表达式计算结果存放在 **EAX** 寄存器中：
+
+```matum
+// 加法: a + b
+emit_var_addr(left);      ; 加载左操作数地址
+mov eax, [rbp - left_off]
+mov ecx, [rbp - right_off]
+add eax, ecx              ; 结果在 EAX
+
+// 字符串切片: 返回 {RAX=ptr, RDX=len}
+lea rax, string_literal
+mov edx, string_length
+```
+
+#### 7.2.2 变量访问
+
+```
+局部标量:  mov eax, [rbp - offset]
+局部数组:  lea rax, [rbp - offset]  ; 返回指针
+全局标量:  mov eax, [matum_g_name]
+String:    mov rax, [rbp - ptr_off]  ; ptr 在 offset
+            mov rdx, [rbp - len_off] ; len 在 offset+8
+```
+
+#### 7.2.3 函数调用
+
+```matum
+; 参数准备 (最多4个)
+mov ecx, arg1_value      ; 第1参数
+mov edx, arg2_value      ; 第2参数
+mov r8d, arg3_value      ; 第3参数
+mov r9d, arg4_value      ; 第4参数
+
+; 调用
+call function_name
+
+; 清理影子空间 (40字节) + 可能的对齐
+add rsp, shadow_size
+```
+
+### 7.3 Intrinsic 函数
+
+某些函数由 codegen 直接内联生成，而非普通调用：
+
+| Intrinsic | 功能 | 生成的指令 |
+|-----------|------|------------|
+| `__write_cp(c)` | 输出 Unicode 码点 | `_write(1, buf, utf8_len)` |
+| `__write_byte(b)` | 输出原始字节 | `_write(1, &b, 1)` |
+| `__read_byte()` | 读取一个字节 | `_read(0, &b, 1)` |
+| `__str_len(s)` | 获取 String 长度 | `mov eax, edx` (从 RDX 取) |
+| `__str_slice(s,a,b)` | 子切片 | 计算新 ptr 和 len |
+
+---
+
+## 8. 自举流程
+
+### 8.1 三阶段模型
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                     Bootstrap 流程                           │
+├─────────────────────────────────────────────────────────────┤
+│                                                             │
+│  Stage 0: C 编译器                                           │
+│  ┌──────────┐    ┌──────────┐    ┌──────────┐              │
+│  │ MSVC/GCC │───▶│ matumc   │───▶│ matumc   │              │
+│  │          │    │ .exe     │    │ .exe     │              │
+│  └──────────┘    └──────────┘    └──────────┘              │
+│       ▲                              │                      │
+│       │ C 源码                       │ 编译 matumc.mtm      │
+│  src/main.c                          ▼                      │
+│  src/lexer.c                   ┌──────────┐                 │
+│  src/parser.c                  │ stage1   │                 │
+│  src/codegen.c                 │ .exe     │                 │
+│                               └──────────┘                 │
+│                                    │                         │
+│                                    │ 编译 matumc.mtm         │
+│                                    ▼                         │
+│                               ┌──────────┐                 │
+│                               │ stage1   │                 │
+│                               │ .asm     │                 │
+│                               └──────────┘                 │
+│                                    │                         │
+│                              ml64 + link                     │
+│                                    │                         │
+│                                    ▼                         │
+│                               ┌──────────┐                 │
+│                               │ stage2   │                 │
+│                               │ .exe     │                 │
+│                               └──────────┘                 │
+│                                    │                         │
+│                                    │ 编译 matumc.mtm         │
+│                                    ▼                         │
+│                               ┌──────────┐                 │
+│                               │ stage2   │                 │
+│                               │ .asm     │                 │
+│                               └──────────┘                 │
+│                                                             │
+│  ════════════════════════════════════════════════════════  │
+│                                                             │
+│  固定点验证:                                                 │
+│  SHA256(stage1.asm) == SHA256(stage2.asm) ?                 │
+│       ✅ YES → 自举成功！stage2.exe 是真正的自举编译器        │
+│       ❌ NO  → 两轮输出不一致，存在 bug                       │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### 8.2 bootstrap.ps1 执行步骤
+
+```powershell
+# Step 1: 构建 C 版本编译器
+cl /O2 src/*.c /Fe:matumc.exe
+
+# Step 2: 用 C 编译器编译自举源码
+matumc.exe matumc.mtm -o .bootstrap/stage1.exe
+
+# Step 3: 用 stage1 编译自身，生成汇编
+stage1.exe < matumc.mtm > .bootstrap/stage1.asm
+
+# Step 4: 汇编 stage1.asm 得到 stage2.exe
+ml64 stage1.asm
+link stage1.obj ... → stage2.exe
+
+# Step 5: 用 stage2 编译自身，生成汇编
+stage2.exe < matumc.mtm > .bootstrap/stage2.asm
+
+# Step 6: 比较两份汇编
+SHA256(stage1.asm) vs SHA256(stage2.asm)
+```
+
+### 8.3 固定点验证的意义
+
+固定点验证通过意味着：
+
+1. **行为确定性**：编译器的输出完全确定，无随机因素
+2. **语义一致性**：C 版本和自举版本的编译结果一致
+3. **可丢弃 C 依赖**：理论上可以删除 C 源码，只用 matumc.mtm 维护
+
+---
+
+## 9. 运行时系统
+
+### 9.1 标准库架构
+
+```
+lib/
+├── stdio.mtm          # 统一 API（平台无关）
+│   ├── putchar(c)     # 输出字符
+│   ├── print_int(n)   # 输出整数
+│   ├── print_str(s)   # 输出字符串
+│   ├── println()      # 输出换行
+│   ├── getchar()      # 读取字符
+│   └── puts(s)        # 输出字符串+换行
+│
+├── stdio_win.mtm      # Windows 后端
+│   ├── __io_init()    # 初始化控制台 UTF-8
+│   ├── __io_putc(c)   # 输出码点
+│   ├── __io_putb(b)   # 输出字节
+│   └── __io_getb()    # 读取字节
+│
+└── stdio_linux.mtm    # Linux 后端（类似接口）
+```
+
+### 9.2 外部依赖
+
+编译生成的程序链接以下库：
+
+| 库 | 用途 |
+|----|------|
+| `kernel32.lib` | Windows API (SetConsoleCP, etc.) |
+| `libcmt.lib` | C 运行时 (_write, _read, printf) |
+| `libvcruntime.lib` | VC++ 运行时 |
+| `oldnames.lib` | POSIX 兼容层 |
+
+### 9.3 内置函数注册
+
+自举编译器在启动时注册内置函数：
+
+```matum
+void init_builtins() {
+    g_main_name = str_alloc_str("main");
+    
+    // 这些函数由标准库提供，不需要生成代码
+    fn_add(str_alloc_str("str_len"), 0);    fn_builtin[f] = 1;
+    fn_add(str_alloc_str("print_str"), 2);   fn_builtin[f] = 1;
+    fn_add(str_alloc_str("print_chars"), 2); fn_builtin[f] = 1;
+    fn_add(str_alloc_str("print_int"), 2);   fn_builtin[f] = 1;
+    fn_add(str_alloc_str("println"), 2);     fn_builtin[f] = 1;
+    fn_add(str_alloc_str("print"), 2);       fn_builtin[f] = 1;
+    fn_add(str_alloc_str("putchar"), 2);     fn_builtin[f] = 1;
+    fn_add(str_alloc_str("getchar"), 0);     fn_builtin[f] = 1;
+}
+```
+
+---
+
+## 10. 关键实现细节
+
+### 10.1 函数参数限制（≤4个）
+
+**问题**：Windows x64 调用约定中前4个参数通过寄存器传递，第5个及以上通过栈传递。Matum 的代码生成器只保存了前4个寄存器参数。
+
+**影响**：任何超过4个参数的函数都会导致第5个及之后的参数丢失。
+
+**解决方案**：将多出的参数改为全局变量传递。例如：
+
+```matum
+// ❌ 错误：glob_add 有5个参数，第5个会丢失
+int glob_add(int name, int type, int arr, int size, int init)
+
+// ✅ 正确：用全局变量传递 init
+int g_glob_init_val;
+int glob_add(int name, int type, int arr, int size) {
+    glob_init[i] = g_glob_init_val;  // 使用全局变量
+}
+
+// 调用时先设置全局变量
+g_glob_init_val = -1;
+glob_add(name, type, 0, 1);
+```
+
+### 10.2 全局变量初始化
+
+**区分 BSS 和 DATA 段**：
+
+```matum
+// 已初始化 → .data 段
+int __io_ready = 0;    → .data: DWORD 0
+
+// 未初始化 → .data? 段 (BSS)
+int TOK_EOF;            → .data?: DWORD ?
+
+// 数组 → .data? 段
+int tok_types[65536];   → .data?: DWORD 65536 DUP (?)
+```
+
+**判断逻辑**：
+```matum
+if (glob_has_init[g] == 1) {
+    // 输出到 .data 段，值为 glob_init[g]
+} else if (glob_type[g] == 3 || glob_arr[g] == 1) {
+    // String 或数组 → .data? 段
+} else {
+    // 未初始化标量 → .data? 段
+}
+```
+
+### 10.3 String 切片设计
+
+String 不是以 null 结尾的 C 字符串，而是**胖指针（fat pointer）**：
+
+```
+String = { ptr: *u8, len: i32 }
+
+内存布局 (16 字节):
+  [offset]     : ptr (8 字节, 指向 UTF-8 数据)
+  [offset+8]   : len (4 字节, 字节数)
+  [offset+12]  : padding (4 字节对齐)
+```
+
+**优势**：
+- O(1) 获取长度
+- 安全（自带边界）
+- 零拷贝子切片
+
+### 10.4 栈帧管理
+
+每个函数的栈帧大小在代码生成时动态计算：
+
+```matum
+// 局部变量分配
+int alloc_tmp(int bytes) {
+    g_frame = g_frame + align8(bytes);
+    return g_frame;  // 返回 RBP 负偏移
+}
+
+// String 占 16 字节 (ptr + len)
+// 普通 int/char 占 8 字节 (对齐)
+// 数组占 4*N 字节 (向上对齐到 8)
+```
+
+### 10.5 标签和跳转管理
+
+```matum
+int g_label;              // 全局标签计数器
+int g_loop_depth;         // 当前循环嵌套深度
+int g_loop_start[32];     // 各层循环起始标签
+int g_loop_end[32];       // 各层循环结束标签
+
+int new_label() {
+    g_label = g_label + 1;
+    return g_label;
+}
+
+void emit_jmp(int l) {
+    out_append("    jmp matum_L");
+    out_append_int(l);
+    out_append("\n");
+}
+```
+
+---
+
+## 附录 A：文件索引
+
+| 文件 | 行数 | 描述 |
+|------|------|------|
+| `src/main.c` | ~200 | 入口、命令行解析、构建流程 |
+| `src/tokens.c/h` | ~100 | Token 定义 |
+| `src/lexer.c/h` | ~330 | 词法分析器 |
+| `src/parser.c/h` | ~560 | 语法分析器 |
+| `src/ast.c/h` | ~340 | AST 节点 |
+| `src/codegen.c/h` | ~1360 | 代码生成器 |
+| `src/utils.c/h` | ~50 | 工具函数 |
+| `src/win_masm.c/h` | ~150 | Windows 汇编+链接 |
+| `matumc.mtm` | 1888 | 自举编译器源码 |
+| `lib/stdio.mtm` | ~120 | 标准 I/O 库 |
+| `lib/stdio_win.mtm` | ~35 | Windows 后端 |
+
+## 附录 B：测试覆盖
+
+| 测试文件 | 测试内容 |
+|----------|---------|
+| `test_arithmetic.mtm` | 四则运算 |
+| `test_control_flow.mtm` | if/while/break/continue |
+| `test_functions.mtm` | 函数定义与调用 |
+| `test_arrays.mtm` | 数组声明与访问 |
+| `test_string.mtm` | String 切片操作 |
+| `test_stdio.mtm` | 标准输入输出 |
+| `test_ginit.mtm` | 全局变量初始化 |
+| `test_unicode.mtm` | Unicode 字符处理 |
+| `HelloWorld.mtm` | 经典示例 |

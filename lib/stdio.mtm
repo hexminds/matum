@@ -1,0 +1,167 @@
+// matum stdio 风格的标准输入输出库
+// 这个文件是平台无关的统一 API；真正的平台差异在
+//   stdio_win.mtm / stdio_linux.mtm
+// 中实现，编译器会按目标平台自动选择。
+
+extern int __write_cp(int c);
+extern int __write_byte(int b);
+extern int __read_byte();
+extern int __str_len(String s);
+extern String __str_slice(String s, int start, int end);
+
+// 平台后端
+void __io_init();
+void __io_putc(int c);
+void __io_putb(int b);
+int __io_getb();
+
+int __io_ready = 0;
+
+void __io_ensure() {
+    if (__io_ready == 0) {
+        __io_init();
+        __io_ready = 1;
+    }
+}
+
+// ---------- 输出 ----------
+
+void putchar(int c) {
+    __io_ensure();
+    __io_putc(c);
+}
+
+void print_char(int c) {
+    putchar(c);
+}
+
+void print_int(int n) {
+    __io_ensure();
+    if (n < 0) {
+        __io_putc(45);          // '-'
+        n = -n;
+    }
+    if (n >= 10) {
+        print_int(n / 10);
+    }
+    __io_putc(48 + n - n / 10 * 10);
+}
+
+void print(int n) {
+    print_int(n);
+    __io_putc(10);              // '\n'
+}
+
+void println() {
+    __io_ensure();
+    __io_putc(10);
+}
+
+// char[] 是 Unicode 码点数组
+void print_chars(char s[]) {
+    __io_ensure();
+    int i = 0;
+    while (s[i] != 0) {
+        __io_putc(s[i]);
+        i = i + 1;
+    }
+}
+
+// ---------- String 切片查询 ----------
+
+int str_len(String s) {
+    return __str_len(s);
+}
+
+int str_is_empty(String s) {
+    return __str_len(s) == 0;
+}
+
+int str_byte_at(String s, int i) {
+    return s[i];
+}
+
+String str_slice(String s, int start, int end) {
+    return __str_slice(s, start, end);
+}
+
+int str_eq(String a, String b) {
+    int na = __str_len(a);
+    int nb = __str_len(b);
+    if (na != nb) { return 0; }
+    int i = 0;
+    while (i < na) {
+        if (a[i] != b[i]) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+// String 是 UTF-8 字节切片
+void print_str(String s) {
+    __io_ensure();
+    int n = __str_len(s);
+    int i = 0;
+    while (i < n) {
+        __io_putb(s[i]);
+        i = i + 1;
+    }
+}
+
+void puts(String s) {
+    print_str(s);
+    __io_putb(10);
+}
+
+// 当前实现直接写到底层，没有用户态缓冲区；保留 stdio 风格接口。
+void flush() {
+}
+
+// ---------- 输入 ----------
+
+// 读取一个 Unicode 码点（UTF-8 解码）；EOF 返回 -1。
+int getchar() {
+    __io_ensure();
+    int b = __io_getb();
+    if (b < 0) { return -1; }
+    if (b < 128) { return b; }
+    if (b < 192) { return 65533; }  // 非法 UTF-8，U+FFFD
+
+    int n;
+    int cp;
+    if (b < 224) {
+        n = 1;
+        cp = b - 192;
+    } else if (b < 240) {
+        n = 2;
+        cp = b - 224;
+    } else {
+        n = 3;
+        cp = b - 240;
+    }
+
+    while (n > 0) {
+        int c = __io_getb();
+        if (c < 0) { return -1; }
+        if (c < 128 || c >= 192) { return 65533; }
+        cp = cp * 64 + (c - 128);
+        n = n - 1;
+    }
+    return cp;
+}
+
+// 读取一行到 buf，最多 max-1 个码点；去掉换行，返回长度。
+int read_line(char buf[], int max) {
+    if (max <= 0) { return 0; }
+    int i = 0;
+    while (i < max - 1) {
+        int c = getchar();
+        if (c < 0) { break; }
+        if (c == 10) { break; }
+        if (c == 13) { continue; }
+        buf[i] = c;
+        i = i + 1;
+    }
+    buf[i] = 0;
+    return i;
+}

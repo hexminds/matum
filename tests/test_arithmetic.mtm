@@ -1,0 +1,10 @@
+int main() {
+    print(1 + 2);
+    print(10 - 3);
+    print(4 * 5);
+    print(15 / 4);
+    print(17 % 5);
+    print((3 + 4) * 2);
+    print(100 - 30 * 2);
+    return 0;
+}

@@ -1,0 +1,41 @@
+// matum language example - Hello World with various features
+
+int add(int a, int b) {
+    return a + b;
+}
+
+int factorial(int n) {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+int main() {
+    int x = 10;
+    int y = 20;
+    char arr[256];
+
+    print(add(x, y));
+
+    int i = 0;
+    int sum = 0;
+    while (i < 10) {
+        sum = sum + i;
+        i = i + 1;
+    }
+    print(sum);
+
+    print(factorial(5));
+
+    if (x > 5) {
+        print(100);
+    } else {
+        print(200);
+    }
+
+    arr[0] = 65;
+    print(arr[0]);
+
+    return 0;
+}

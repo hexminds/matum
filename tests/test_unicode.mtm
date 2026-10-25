@@ -1,0 +1,20 @@
+int main() {
+    String greeting;
+    String name;
+
+    greeting = "你好，世界";
+    name = "matum 🚀";
+
+    print_str("Hello, 世界! 🚀\n");
+    print(42);
+    print_str("中文：你好，matum！\n");
+    print_str("\u4F60\u597D, \U0001F680\n");
+
+    print_str("greeting = ");
+    puts(greeting);
+
+    print_str("name = ");
+    puts(name);
+
+    return 0;
+}
