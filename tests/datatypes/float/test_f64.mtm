@@ -1,0 +1,25 @@
+// test_f64.mtm - f64 type (8 bytes, IEEE 754 double precision)
+// Note: print() treats value as int, so we test with integer-valued doubles
+
+int main() {
+    f64 a = 0;
+    print(a);
+
+    f64 b = 7;
+    print(b);
+
+    f64 c = 42;
+    print(c);
+
+    f64 d = 100;
+    print(d);
+
+    f64 x = 10;
+    f64 y = 20;
+    print(x + y);
+
+    f64 z = 100;
+    print(z / 4);
+
+    return 0;
+}

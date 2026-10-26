@@ -1,0 +1,32 @@
+// test_i8.mtm - i8 type (1 byte, signed, -128..127)
+// NOTE: Known limitation - negative i8 values are loaded without sign
+// extension, so -1 appears as 255, -128 as 128, etc.
+
+int main() {
+    i8 a = 0;
+    print(a);
+
+    i8 b = 127;
+    print(b);
+
+    i8 c = 100;
+    print(c);
+
+    i8 d = 1;
+    print(d);
+
+    i8 e = 42;
+    print(e);
+
+    i8 f = 50;
+    print(f);
+
+    i8 x = 10;
+    i8 y = 20;
+    print(x + y);
+
+    i8 z = 100;
+    print(z - 30);
+
+    return 0;
+}

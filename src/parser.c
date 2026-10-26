@@ -64,6 +64,11 @@ static ASTNode *parse_primary(Parser *p) {
         return ast_new_number(tok->literal);
     }
 
+    if (tok->type == TOK_FLOAT) {
+        advance(p);
+        return ast_new_float(tok->literal);
+    }
+
     if (tok->type == TOK_STRING) {
         advance(p);
         return ast_new_string(tok->literal);
@@ -213,19 +218,39 @@ static ASTNode *parse_expr(Parser *p) {
 
 /* ---- 类型解析 ---- */
 
-/* type_spec = "int" | "char" | "void" */
+/* type_spec = "int" | "char" | "void" | "bool" | "i8" | ... | "usize" | "isize" */
 static VarType parse_type_spec(Parser *p) {
     TokenType t = current(p)->type;
-    if (t == TOK_INT)  { advance(p); return TYPE_INT; }
-    if (t == TOK_CHAR) { advance(p); return TYPE_CHAR; }
+    if (t == TOK_INT)    { advance(p); return TYPE_INT; }
+    if (t == TOK_CHAR)   { advance(p); return TYPE_CHAR; }
     if (t == TOK_STRING_TYPE) { advance(p); return TYPE_STRING; }
-    if (t == TOK_VOID) { advance(p); return TYPE_VOID; }
-    /* 默认 */
+    if (t == TOK_VOID)   { advance(p); return TYPE_VOID; }
+    if (t == TOK_BOOL)   { advance(p); return TYPE_BOOL; }
+    if (t == TOK_I8)     { advance(p); return TYPE_I8; }
+    if (t == TOK_I16)    { advance(p); return TYPE_I16; }
+    if (t == TOK_I32)    { advance(p); return TYPE_I32; }
+    if (t == TOK_I64)    { advance(p); return TYPE_I64; }
+    if (t == TOK_U8)     { advance(p); return TYPE_U8; }
+    if (t == TOK_U16)    { advance(p); return TYPE_U16; }
+    if (t == TOK_U32)    { advance(p); return TYPE_U32; }
+    if (t == TOK_U64)    { advance(p); return TYPE_U64; }
+    if (t == TOK_F32)    { advance(p); return TYPE_F32; }
+    if (t == TOK_F64)    { advance(p); return TYPE_F64; }
+    if (t == TOK_BYTE)   { advance(p); return TYPE_BYTE; }
+    if (t == TOK_USIZE)  { advance(p); return TYPE_USIZE; }
+    if (t == TOK_ISIZE)  { advance(p); return TYPE_ISIZE; }
     fprintf(stderr, "parse error at line %d: expected type, got '%s'\n",
             current(p)->line, current(p)->literal);
     p->had_error = 1;
     advance(p);
-    return TYPE_INT;
+    return TYPE_I32;
+}
+
+static int is_type_token(TokenType t) {
+    return t == TOK_INT || t == TOK_CHAR || t == TOK_STRING_TYPE || t == TOK_VOID ||
+           t == TOK_BOOL || t == TOK_I8 || t == TOK_I16 || t == TOK_I32 || t == TOK_I64 ||
+           t == TOK_U8 || t == TOK_U16 || t == TOK_U32 || t == TOK_U64 ||
+           t == TOK_F32 || t == TOK_F64 || t == TOK_BYTE || t == TOK_USIZE || t == TOK_ISIZE;
 }
 
 /* ---- 语句解析 ---- */
@@ -383,6 +408,21 @@ static ASTNode *parse_stmt(Parser *p) {
         case TOK_INT:
         case TOK_CHAR:
         case TOK_STRING_TYPE:
+        case TOK_VOID:
+        case TOK_BOOL:
+        case TOK_I8:
+        case TOK_I16:
+        case TOK_I32:
+        case TOK_I64:
+        case TOK_U8:
+        case TOK_U16:
+        case TOK_U32:
+        case TOK_U64:
+        case TOK_F32:
+        case TOK_F64:
+        case TOK_BYTE:
+        case TOK_USIZE:
+        case TOK_ISIZE:
             return parse_var_decl(p);
 
         case TOK_IDENT:
@@ -436,7 +476,7 @@ static ASTNode *parse_func_def(Parser *p) {
     int param_cap = 0;
 
     TokenType t = current(p)->type;
-    if (t == TOK_INT || t == TOK_CHAR || t == TOK_STRING_TYPE) {
+    if (is_type_token(t)) {
         param_cap = 4;
         params = (ASTNode **)malloc(sizeof(ASTNode *) * param_cap);
         param_types = (VarType *)malloc(sizeof(VarType) * param_cap);
@@ -490,16 +530,12 @@ ASTNode *parser_parse_program(Parser *p) {
     while (current(p)->type != TOK_EOF && !p->had_error) {
         TokenType t = current(p)->type;
 
-        if (t == TOK_INT || t == TOK_CHAR || t == TOK_STRING_TYPE ||
-            t == TOK_VOID || t == TOK_EXTERN) {
+        if (is_type_token(t) || t == TOK_EXTERN) {
             /* 函数定义、extern 声明或全局变量声明 */
             int lookahead = p->pos;
             if (p->tokens[lookahead]->type == TOK_EXTERN) lookahead++;
             if (lookahead + 2 < p->count &&
-                (p->tokens[lookahead]->type == TOK_INT ||
-                 p->tokens[lookahead]->type == TOK_CHAR ||
-                 p->tokens[lookahead]->type == TOK_STRING_TYPE ||
-                 p->tokens[lookahead]->type == TOK_VOID) &&
+                is_type_token(p->tokens[lookahead]->type) &&
                 p->tokens[lookahead + 1]->type == TOK_IDENT) {
 
                 int after_ident = lookahead + 2;

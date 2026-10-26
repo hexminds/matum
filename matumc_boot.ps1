@@ -1,3 +1,6 @@
+# matumc_boot.ps1 - Compile .mtm files using the bootstrapped stage2 compiler
+# Usage: .\matumc_boot.ps1 <input.mtm> [-OutAsm file.asm] [-OutExe file.exe] [-Assemble]
+
 param(
     [Parameter(Position=0)]
     [string]$InputFile,
@@ -8,7 +11,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Root = $PSScriptRoot
-$Stage2 = Join-Path $Root ".bootstrap\stage2.exe"
+$Stage2 = Join-Path $Root "bootstrap\stage2.exe"
 
 if (-not (Test-Path $Stage2)) {
     Write-Error "stage2.exe not found. Run .\bootstrap.ps1 first."

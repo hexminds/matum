@@ -271,7 +271,7 @@ int main() {
 .\matumc.exe input.mtm -o output.exe
 
 # 自举版本：通过管道重定向
-Get-Content input.mtm | .\.bootstrap\stage2.exe > output.asm
+Get-Content input.mtm | .\bootstrap\stage2.exe > output.asm
 ml64 output.asm &amp;&amp; link output.obj ... → output.exe
 
 # 或使用包装脚本
@@ -697,17 +697,17 @@ add rsp, shadow_size</code></pre>
 cl /O2 src/*.c /Fe:matumc.exe
 
 # Step 2: 用 C 编译器编译自举源码
-matumc.exe matumc.mtm -o .bootstrap/stage1.exe
+matumc.exe matumc.mtm -o bootstrap/stage1.exe
 
 # Step 3: 用 stage1 编译自身，生成汇编
-stage1.exe &lt; matumc.mtm > .bootstrap/stage1.asm
+stage1.exe &lt; matumc.mtm > bootstrap/stage1.asm
 
 # Step 4: 汇编 stage1.asm 得到 stage2.exe
 ml64 stage1.asm
 link stage1.obj ... → stage2.exe
 
 # Step 5: 用 stage2 编译自身，生成汇编
-stage2.exe &lt; matumc.mtm > .bootstrap/stage2.asm
+stage2.exe &lt; matumc.mtm > bootstrap/stage2.asm
 
 # Step 6: 比较两份汇编
 SHA256(stage1.asm) vs SHA256(stage2.asm)</code></pre>

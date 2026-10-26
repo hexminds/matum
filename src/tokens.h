@@ -6,11 +6,27 @@
 
 /* Token 类型 */
 typedef enum {
-    /* 关键字 */
+    /* 关键字 - legacy aliases */
     TOK_INT,
     TOK_CHAR,
     TOK_STRING_TYPE,
     TOK_VOID,
+    /* 关键字 - primitive types */
+    TOK_BOOL,
+    TOK_I8,
+    TOK_I16,
+    TOK_I32,
+    TOK_I64,
+    TOK_U8,
+    TOK_U16,
+    TOK_U32,
+    TOK_U64,
+    TOK_F32,
+    TOK_F64,
+    TOK_BYTE,
+    TOK_USIZE,
+    TOK_ISIZE,
+    /* 关键字 - other */
     TOK_EXTERN,
     TOK_IF,
     TOK_ELSE,
@@ -22,6 +38,7 @@ typedef enum {
     /* 标识符和字面量 */
     TOK_IDENT,
     TOK_NUMBER,
+    TOK_FLOAT,      /* 浮点字面量 */
     TOK_STRING,     /* 字符串字面量 */
 
     /* 运算符 */

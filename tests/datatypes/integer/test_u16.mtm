@@ -1,0 +1,27 @@
+// test_u16.mtm - u16 type (2 bytes, unsigned, 0..65535)
+
+int main() {
+    u16 a = 0;
+    print(a);
+
+    u16 b = 65535;
+    print(b);
+
+    u16 c = 1000;
+    print(c);
+
+    u16 d = 32768;
+    print(d);
+
+    u16 e = 42;
+    print(e);
+
+    u16 x = 500;
+    u16 y = 300;
+    print(x + y);
+
+    u16 z = 10000;
+    print(z / 10);
+
+    return 0;
+}

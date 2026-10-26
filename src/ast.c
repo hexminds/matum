@@ -10,7 +10,21 @@ const char *var_type_name(VarType t) {
         case TYPE_CHAR:   return "char";
         case TYPE_STRING: return "String";
         case TYPE_VOID:   return "void";
-        default:        return "unknown";
+        case TYPE_BOOL:   return "bool";
+        case TYPE_I8:     return "i8";
+        case TYPE_I16:    return "i16";
+        case TYPE_I32:    return "i32";
+        case TYPE_I64:    return "i64";
+        case TYPE_U8:     return "u8";
+        case TYPE_U16:    return "u16";
+        case TYPE_U32:    return "u32";
+        case TYPE_U64:    return "u64";
+        case TYPE_F32:    return "f32";
+        case TYPE_F64:    return "f64";
+        case TYPE_BYTE:   return "byte";
+        case TYPE_USIZE:  return "usize";
+        case TYPE_ISIZE:  return "isize";
+        default:          return "unknown";
     }
 }
 
@@ -153,6 +167,12 @@ ASTNode *ast_new_number(const char *value) {
     return node;
 }
 
+ASTNode *ast_new_float(const char *value) {
+    ASTNode *node = ast_alloc(AST_FLOAT);
+    node->value = strdup(value);
+    return node;
+}
+
 ASTNode *ast_new_string(const char *value) {
     ASTNode *node = ast_alloc(AST_STRING);
     node->value = strdup(value);
@@ -270,6 +290,7 @@ void ast_free(ASTNode *node) {
             break;
 
         case AST_NUMBER:
+        case AST_FLOAT:
         case AST_IDENT:
         case AST_STRING:
             free(node->value);
@@ -394,6 +415,10 @@ void ast_print(ASTNode *node, int indent) {
 
         case AST_NUMBER:
             printf("NUMBER: %s\n", node->value);
+            break;
+
+        case AST_FLOAT:
+            printf("FLOAT: %s\n", node->value);
             break;
 
         case AST_STRING:

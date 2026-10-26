@@ -1,0 +1,31 @@
+int main() {
+    f32 a = 3.14;
+    f64 b = 2.718;
+
+    f32 sum = a + 1.0;
+    f32 diff = a - 1.0;
+    f32 prod = a * 2.0;
+    f32 quot = a / 2.0;
+
+    f64 dsum = b + 1.0;
+    f64 ddiff = b - 1.0;
+    f64 dprod = b * 2.0;
+    f64 dquot = b / 2.0;
+
+    f32 neg = -a;
+
+    int eq = (a == a);
+    int ne = (a != 1.0);
+    int lt = (1.0 < a);
+    int gt = (a > 1.0);
+    int le = (a <= 3.14);
+    int ge = (a >= 3.14);
+
+    f32 f64_to_f32 = b;
+    f64 f32_to_f64 = a;
+
+    f32 int_to_f32 = 42;
+    f64 int_to_f64 = 42;
+
+    return 0;
+}

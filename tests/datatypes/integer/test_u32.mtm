@@ -1,0 +1,27 @@
+// test_u32.mtm - u32 type (4 bytes, unsigned, 0..4294967295)
+
+int main() {
+    u32 a = 0;
+    print(a);
+
+    u32 b = 50000;
+    print(b);
+
+    u32 c = 100000;
+    print(c);
+
+    u32 d = 2147483647;
+    print(d);
+
+    u32 e = 42;
+    print(e);
+
+    u32 x = 100000;
+    u32 y = 200000;
+    print(x + y);
+
+    u32 z = 1000000;
+    print(z / 100);
+
+    return 0;
+}

@@ -73,12 +73,39 @@ static Token *read_number(Lexer *lex) {
     int start_col = lex->col;
     char buf[64];
     int i = 0;
+    int is_float = 0;
+
     while (lex->current_char != '\0' && isdigit((unsigned char)lex->current_char)) {
         buf[i++] = lex->current_char;
         advance(lex);
     }
+
+    if (lex->current_char == '.' && peek(lex) != '\0' && isdigit((unsigned char)peek(lex))) {
+        is_float = 1;
+        buf[i++] = lex->current_char;
+        advance(lex);
+        while (lex->current_char != '\0' && isdigit((unsigned char)lex->current_char)) {
+            buf[i++] = lex->current_char;
+            advance(lex);
+        }
+    }
+
+    if (lex->current_char == 'e' || lex->current_char == 'E') {
+        is_float = 1;
+        buf[i++] = lex->current_char;
+        advance(lex);
+        if (lex->current_char == '+' || lex->current_char == '-') {
+            buf[i++] = lex->current_char;
+            advance(lex);
+        }
+        while (lex->current_char != '\0' && isdigit((unsigned char)lex->current_char)) {
+            buf[i++] = lex->current_char;
+            advance(lex);
+        }
+    }
+
     buf[i] = '\0';
-    return token_new(TOK_NUMBER, buf, lex->line, start_col);
+    return token_new(is_float ? TOK_FLOAT : TOK_NUMBER, buf, lex->line, start_col);
 }
 
 static int hex_value(int c) {
@@ -193,6 +220,20 @@ static Token *read_ident(Lexer *lex) {
     if (strcmp(buf, "String") == 0 || strcmp(buf, "string") == 0)
         return token_new(TOK_STRING_TYPE, buf, lex->line, start_col);
     if (strcmp(buf, "void") == 0)   return token_new(TOK_VOID, buf, lex->line, start_col);
+    if (strcmp(buf, "bool") == 0)   return token_new(TOK_BOOL, buf, lex->line, start_col);
+    if (strcmp(buf, "i8") == 0)     return token_new(TOK_I8, buf, lex->line, start_col);
+    if (strcmp(buf, "i16") == 0)    return token_new(TOK_I16, buf, lex->line, start_col);
+    if (strcmp(buf, "i32") == 0)    return token_new(TOK_I32, buf, lex->line, start_col);
+    if (strcmp(buf, "i64") == 0)    return token_new(TOK_I64, buf, lex->line, start_col);
+    if (strcmp(buf, "u8") == 0)     return token_new(TOK_U8, buf, lex->line, start_col);
+    if (strcmp(buf, "u16") == 0)    return token_new(TOK_U16, buf, lex->line, start_col);
+    if (strcmp(buf, "u32") == 0)    return token_new(TOK_U32, buf, lex->line, start_col);
+    if (strcmp(buf, "u64") == 0)    return token_new(TOK_U64, buf, lex->line, start_col);
+    if (strcmp(buf, "f32") == 0)    return token_new(TOK_F32, buf, lex->line, start_col);
+    if (strcmp(buf, "f64") == 0)    return token_new(TOK_F64, buf, lex->line, start_col);
+    if (strcmp(buf, "byte") == 0)   return token_new(TOK_BYTE, buf, lex->line, start_col);
+    if (strcmp(buf, "usize") == 0)  return token_new(TOK_USIZE, buf, lex->line, start_col);
+    if (strcmp(buf, "isize") == 0)  return token_new(TOK_ISIZE, buf, lex->line, start_col);
     if (strcmp(buf, "extern") == 0) return token_new(TOK_EXTERN, buf, lex->line, start_col);
     if (strcmp(buf, "if") == 0)     return token_new(TOK_IF, buf, lex->line, start_col);
     if (strcmp(buf, "else") == 0)   return token_new(TOK_ELSE, buf, lex->line, start_col);

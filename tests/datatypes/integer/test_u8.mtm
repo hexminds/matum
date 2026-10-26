@@ -1,0 +1,27 @@
+// test_u8.mtm - u8 type (1 byte, unsigned, 0..255)
+
+int main() {
+    u8 a = 0;
+    print(a);
+
+    u8 b = 255;
+    print(b);
+
+    u8 c = 127;
+    print(c);
+
+    u8 d = 128;
+    print(d);
+
+    u8 e = 42;
+    print(e);
+
+    u8 x = 100;
+    u8 y = 50;
+    print(x + y);
+
+    u8 z = 200;
+    print(z - 100);
+
+    return 0;
+}

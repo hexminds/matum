@@ -1,144 +1,142 @@
-# build.ps1 - 使用 Visual Studio 2026 MSVC 编译 matumc
-# 用法: .\build.ps1
+# build.ps1 - Build matumc using CMake
+# Usage:
+#   .\build.ps1              # Debug build
+#   .\build.ps1 -Release     # Release build
+#   .\build.ps1 -Clean       # Clean only, no build
+
 param(
-    [switch]$Clean,          # 清理后再编译
-    [switch]$Release,        # Release 模式 (默认 Debug)
-    [string]$OutName = "matumc.exe"
+    [switch]$Clean,
+    [switch]$Release,
+    [switch]$Verbose
 )
 
 $ErrorActionPreference = "Stop"
-
-# 设置终端编码为 UTF-8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-chcp 65001 > $null
+
+$Root = $PSScriptRoot
+$BuildDir = Join-Path $Root "build"
+$Config = if ($Release) { "Release" } else { "Debug" }
+
+function Find-CMake {
+    $cmake = Get-Command cmake -ErrorAction SilentlyContinue
+    if ($cmake) { return $cmake.Source }
+
+    $paths = @(
+        "${env:ProgramFiles}\CMake\bin\cmake.exe",
+        "${env:ProgramFiles(x86)}\CMake\bin\cmake.exe",
+        "C:\msys64\mingw64\bin\cmake.exe"
+    )
+    foreach ($p in $paths) {
+        if (Test-Path $p) { return $p }
+    }
+
+    Write-Error "cmake not found. Install CMake or add it to PATH."
+    exit 1
+}
+
+$CMake = Find-CMake
 
 # ============================================================
-# 路径配置
+# Clean
 # ============================================================
-$VsRoot = "C:\Program Files\Microsoft Visual Studio\18\Enterprise"
-$MsvcVer = "14.51.36231"
-$SdkVer  = "10.0.26100.0"
+if ($Clean) {
+    Write-Host "Cleaning..." -ForegroundColor Yellow
 
-$Msvc    = "$VsRoot\VC\Tools\MSVC\$MsvcVer"
-$Sdk     = "${env:ProgramFiles(x86)}\Windows Kits\10"
+    # build/ directory
+    if (Test-Path $BuildDir) {
+        Remove-Item -Recurse -Force $BuildDir
+    }
 
-$ClExe   = "$Msvc\bin\Hostx64\x64\cl.exe"
+    # Build artifact extensions (recursively clean from root)
+    $ArtifactExts = @("*.obj", "*.exe", "*.pdb", "*.ilk", "*.asm", "*.s")
+    Get-ChildItem -Path $Root -Recurse -Include $ArtifactExts -ErrorAction SilentlyContinue |
+        Where-Object { $_.DirectoryName -notlike "*$BuildDir*" } |
+        Remove-Item -Force -ErrorAction SilentlyContinue
 
-# 验证 cl.exe 存在
-if (-not (Test-Path $ClExe)) {
-    Write-Error "cl.exe 未找到: $ClExe"
+    # Misc generated files at root
+    Remove-Item (Join-Path $Root "out.c") -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $Root "out2.c") -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $Root "test_out*.txt") -ErrorAction SilentlyContinue
+
+    # Temp / bootstrap directories (dot-prefixed)
+    Get-ChildItem -Path $Root -Directory -Filter ".*" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -ne ".git" } |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+
+    # Old named directories
+    Remove-Item (Join-Path $Root "build_cmake") -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $Root "out") -Recurse -Force -ErrorAction SilentlyContinue
+
+    Write-Host "Clean done." -ForegroundColor Green
+    exit 0
+}
+
+# ============================================================
+# Configure
+# ============================================================
+if (-not (Test-Path $BuildDir)) {
+    New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
+}
+
+Write-Host ""
+Write-Host "============================================" -ForegroundColor Cyan
+Write-Host " matumc build ($Config) via CMake" -ForegroundColor Cyan
+Write-Host "============================================" -ForegroundColor Cyan
+Write-Host ""
+
+$Generator = ""
+if ($IsWindows -or $env:OS -eq "Windows_NT") {
+    $msvc = Get-Command cl -ErrorAction SilentlyContinue
+    if ($msvc) {
+        Write-Host "Using MSVC toolchain" -ForegroundColor Gray
+    } else {
+        $mingw = Get-Command gcc -ErrorAction SilentlyContinue
+        if ($mingw) {
+            Write-Host "Using MinGW toolchain" -ForegroundColor Gray
+            $Generator = "-G", "MinGW Makefiles"
+        }
+    }
+}
+
+Write-Host "[configure] cmake -B build" -ForegroundColor Yellow
+$ConfigArgs = @("-B", $BuildDir, "-DCMAKE_BUILD_TYPE=$Config")
+if ($Generator) { $ConfigArgs = $Generator + $ConfigArgs }
+& $CMake @ConfigArgs
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "CMake configure failed"
     exit 1
 }
 
 # ============================================================
-# 设置环境变量
+# Build
 # ============================================================
-$env:INCLUDE = @(
-    "$Msvc\include",
-    "$Sdk\Include\$SdkVer\ucrt",
-    "$Sdk\Include\$SdkVer\um",
-    "$Sdk\Include\$SdkVer\shared"
-) -join ";"
-
-$env:LIB = @(
-    "$Msvc\lib\x64",
-    "$Sdk\Lib\$SdkVer\ucrt\x64",
-    "$Sdk\Lib\$SdkVer\um\x64"
-) -join ";"
-
-$env:PATH = "$Msvc\bin\Hostx64\x64;$env:PATH"
-
-# ============================================================
-# 源文件列表
-# ============================================================
-$SrcDir = Join-Path $PSScriptRoot "src"
-$BuildTemp = Join-Path $PSScriptRoot ".build_tmp"
-$SrcFiles = @(
-    "main.c",
-    "tokens.c",
-    "lexer.c",
-    "ast.c",
-    "parser.c",
-    "codegen.c",
-    "utils.c",
-    "win_masm.c"
-) | ForEach-Object { Join-Path $SrcDir $_ }
-
-# ============================================================
-# 编译选项
-# ============================================================
-$CommonFlags = @(
-    "/nologo",
-    "/W4",
-    "/utf-8",
-    "/std:c11",
-    "/D_CRT_SECURE_NO_WARNINGS",
-    "/Fe:$OutName"
-)
-
-if ($Release) {
-    $Flags = $CommonFlags + @("/O2", "/DNDEBUG")
-} else {
-    $Flags = $CommonFlags + @("/Zi")
-}
-
-$LinkFlags = @("/link", "/subsystem:console")
-
-# ============================================================
-# 清理
-# ============================================================
-if ($Clean) {
-    Write-Host "Cleaning..." -ForegroundColor Yellow
-    Remove-Item $OutName -ErrorAction SilentlyContinue
-    Remove-Item "$SrcDir\*.obj" -ErrorAction SilentlyContinue
-    Remove-Item "$SrcDir\*.pdb" -ErrorAction SilentlyContinue
-    Remove-Item "$SrcDir\*.ilk" -ErrorAction SilentlyContinue
-    Remove-Item $BuildTemp -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item (Join-Path $PSScriptRoot ".bootstrap") -Recurse -Force -ErrorAction SilentlyContinue
+Write-Host ""
+Write-Host "[build] cmake --build build --config $Config" -ForegroundColor Yellow
+$BuildArgs = @("--build", $BuildDir, "--config", $Config)
+if ($Verbose) { $BuildArgs += "--verbose" }
+& $CMake @BuildArgs
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "CMake build failed"
+    exit 1
 }
 
 # ============================================================
-# 编译
+# Verify output
 # ============================================================
-# 用项目内目录作为 cl.exe 的临时目录，避免全局 TEMP 不可写导致 cl 失败
-$PreviousTmp = $env:TMP
-$PreviousTemp = $env:TEMP
-$PreviousVslang = $env:VSLANG
-New-Item -ItemType Directory -Force -Path $BuildTemp | Out-Null
-$env:TMP = $BuildTemp
-$env:TEMP = $BuildTemp
-$env:VSLANG = "1033"
-$BuildType = if ($Release) { "Release" } else { "Debug" }
-Write-Host "============================================" -ForegroundColor Cyan
-Write-Host " matumc build ($BuildType) - MSVC $MsvcVer" -ForegroundColor Cyan
-Write-Host "============================================" -ForegroundColor Cyan
-Write-Host ""
+$ExePath = Join-Path $BuildDir "matumc.exe"
+if (-not (Test-Path $ExePath)) {
+    $ExePath = Join-Path $BuildDir "$Config\matumc.exe"
+}
+if (-not (Test-Path $ExePath)) {
+    $ExePath = Join-Path $BuildDir "matumc"
+}
 
-Write-Host "Compiler: $ClExe" -ForegroundColor Gray
-
-$ClArgs = $Flags + $SrcFiles + $LinkFlags
-Write-Host "cl $($ClArgs -join ' ')" -ForegroundColor Gray
-Write-Host ""
-
-# 直接调用 cl.exe，用 $LASTEXITCODE 取退出码
-# （Start-Process -PassThru 在某些环境下拿不到 ExitCode，会误报失败）
-& $ClExe @ClArgs
-$ExitCode = $LASTEXITCODE
-
-if ($ExitCode -ne 0) {
-    $env:TMP = $PreviousTmp
-    $env:TEMP = $PreviousTemp
-    $env:VSLANG = $PreviousVslang
-    Remove-Item $BuildTemp -Recurse -Force -ErrorAction SilentlyContinue
+if (Test-Path $ExePath) {
     Write-Host ""
-    Write-Error "Build failed (exit code $ExitCode)"
-    exit $ExitCode
+    Write-Host "Build succeeded: $ExePath" -ForegroundColor Green
+} else {
+    Write-Error "Build succeeded but matumc executable not found in $BuildDir"
+    exit 1
 }
 
-$env:TMP = $PreviousTmp
-$env:TEMP = $PreviousTemp
-$env:VSLANG = $PreviousVslang
-Remove-Item $BuildTemp -Recurse -Force -ErrorAction SilentlyContinue
-Write-Host ""
-Write-Host "编译成功: $(Join-Path $PSScriptRoot $OutName)" -ForegroundColor Green
 exit 0

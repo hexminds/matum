@@ -1,0 +1,24 @@
+// test_u64.mtm - u64 type (8 bytes, unsigned)
+
+int main() {
+    u64 a = 0;
+    print(a);
+
+    u64 b = 200000;
+    print(b);
+
+    u64 c = 42;
+    print(c);
+
+    u64 d = 100000;
+    print(d);
+
+    u64 x = 100000;
+    u64 y = 200000;
+    print(x + y);
+
+    u64 z = 1000000;
+    print(z / 100);
+
+    return 0;
+}

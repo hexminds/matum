@@ -1,16 +1,13 @@
 # bootstrap.ps1 - matum native self-hosting
 #
-# 第一次（允许 C 编译器）:
-#   cl -> matumc.exe
+# stage0: CMake -> build/matumc.exe
+# stage1: matumc.exe compiles matumc.mtm -> stage1.exe
+#         stage1.exe < matumc.mtm -> stage1.asm
+# stage2: ml64 + link -> stage2.exe
+#         stage2.exe < matumc.mtm -> stage2.asm
+#         stage1.asm == stage2.asm  (fixed point)
 #
-# 之后（不再调用 C 编译器）:
-#   matumc.exe 编译 matumc.mtm -> stage1.exe
-#   stage1.exe < matumc.mtm -> stage1.asm
-#   ml64 + link -> stage2.exe
-#   stage2.exe < matumc.mtm -> stage2.asm
-#   stage1.asm == stage2.asm
-#
-# 用法:
+# Usage:
 #   .\bootstrap.ps1
 #   .\bootstrap.ps1 -NoClean
 #   .\bootstrap.ps1 -Debug
@@ -18,12 +15,13 @@
 param(
     [switch]$NoClean,
     [switch]$Debug,
-    [string]$OutDir = ".bootstrap"
+    [string]$OutDir = "bootstrap"
 )
 
 $ErrorActionPreference = "Stop"
 $Root = $PSScriptRoot
 $BootDir = Join-Path $Root $OutDir
+$BuildDir = Join-Path $Root "build"
 
 function Fail($Message) {
     Write-Host ""
@@ -49,21 +47,26 @@ try {
     Write-Host ""
 
     # ------------------------------------------------------------
-    # stage0: 唯一一次使用 C 编译器
+    # stage0: build matumc.exe with CMake
     # ------------------------------------------------------------
-    Write-Host "[stage0] build matumc.exe with C compiler" -ForegroundColor Yellow
+    Write-Host "[stage0] build matumc.exe with CMake" -ForegroundColor Yellow
+    if (-not $NoClean) {
+        & (Join-Path $Root "build.ps1") -Clean
+    }
     $BuildArgs = @{}
-    if (-not $NoClean) { $BuildArgs.Clean = $true }
-    if (-not $Debug)   { $BuildArgs.Release = $true }
+    if (-not $Debug) { $BuildArgs.Release = $true }
 
     & (Join-Path $Root "build.ps1") @BuildArgs
     if ($LASTEXITCODE -ne 0) {
         Fail "stage0 build failed"
     }
 
-    $MatumcExe = Join-Path $Root "matumc.exe"
+    $MatumcExe = Join-Path $BuildDir "matumc.exe"
+    if (-not (Test-Path $MatumcExe)) {
+        Fail "build/matumc.exe not found"
+    }
+
     $MatumSource = Join-Path $Root "matumc.mtm"
-    if (-not (Test-Path $MatumcExe))   { Fail "matumc.exe not found" }
     if (-not (Test-Path $MatumSource)) { Fail "matumc.mtm not found" }
 
     if (-not (Test-Path $BootDir)) {
@@ -79,7 +82,7 @@ try {
     Remove-Item $Stage1Exe, $Stage1Asm, $Stage1Obj, $Stage2Exe, $Stage2Asm -Force -ErrorAction SilentlyContinue
 
     # ------------------------------------------------------------
-    # 第一次 matum 编译: matumc.exe 编译 matumc.mtm -> stage1.exe
+    # stage1: matumc.exe compiles matumc.mtm -> stage1.exe
     # ------------------------------------------------------------
     Write-Host ""
     Write-Host "[stage1] matumc.exe compiles matumc.mtm -> stage1.exe" -ForegroundColor Yellow
@@ -95,7 +98,7 @@ try {
     }
 
     # ------------------------------------------------------------
-    # stage2: 只用 ml64 + link，不调用 C 编译器
+    # stage2: ml64 + link -> stage2.exe
     # ------------------------------------------------------------
     $Ml64 = Get-Command ml64.exe -ErrorAction SilentlyContinue
     $Link = Get-Command link.exe -ErrorAction SilentlyContinue
@@ -132,7 +135,7 @@ try {
     }
 
     # ------------------------------------------------------------
-    # 固定点检查
+    # Fixed point check
     # ------------------------------------------------------------
     Write-Host ""
     $Hash1 = (Get-FileHash -Algorithm SHA256 -Path $Stage1Asm).Hash
@@ -151,8 +154,6 @@ try {
             Write-Host
         Fail "bootstrap fixed point not reached"
     }
-
-    Remove-Item (Join-Path $Root "matumc.asm") -ErrorAction SilentlyContinue
 
     Write-Host ""
     Write-Host "============================================================" -ForegroundColor Green

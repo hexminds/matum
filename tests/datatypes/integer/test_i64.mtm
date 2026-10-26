@@ -1,0 +1,27 @@
+// test_i64.mtm - i64 type (8 bytes, signed)
+
+int main() {
+    i64 a = 0;
+    print(a);
+
+    i64 b = 100000;
+    print(b);
+
+    i64 c = -1;
+    print(c);
+
+    i64 d = -50000;
+    print(d);
+
+    i64 e = 42;
+    print(e);
+
+    i64 x = 100000;
+    i64 y = 200000;
+    print(x + y);
+
+    i64 z = 1000000;
+    print(z / 100);
+
+    return 0;
+}

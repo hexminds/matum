@@ -1,5 +1,5 @@
 param(
-    [string]$Compiler = ".\matumc.exe",
+    [string]$Compiler = "",
     [switch]$Verbose,
     [switch]$NoBuild
 )
@@ -10,6 +10,15 @@ $ErrorActionPreference = "Continue"
 $RootDir = Split-Path -Parent $PSScriptRoot
 $TestDir = $PSScriptRoot
 $TempDir = Join-Path $TestDir "_test_tmp"
+
+if (-not $Compiler) {
+    $Candidate = Join-Path $RootDir "build\matumc.exe"
+    if (Test-Path $Candidate) {
+        $Compiler = $Candidate
+    } else {
+        $Compiler = Join-Path $RootDir "matumc.exe"
+    }
+}
 
 function Write-Color($Text, $Color = "White") {
     Write-Host $Text -ForegroundColor $Color -NoNewline
@@ -86,6 +95,102 @@ $TestCases = @(
         File = "tests\test_arrays.mtm"
         ExpectedOutput = "10`n50`n150`n65`n66`n67"
         ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_bool.mtm"
+        File = "tests\datatypes\test_bool.mtm"
+        ExpectedOutput = "1`n0`n2`n1`n1`n1"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_i8.mtm"
+        File = "tests\datatypes\test_i8.mtm"
+        ExpectedOutput = "0`n127`n100`n1`n42`n50`n30`n70"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_i16.mtm"
+        File = "tests\datatypes\test_i16.mtm"
+        ExpectedOutput = "0`n32767`n1000`n100`n1000`n2000`n800`n1000"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_i32.mtm"
+        File = "tests\datatypes\test_i32.mtm"
+        ExpectedOutput = "0`n2147483647`n-1`n-100000`n42`n300000`n10000`n2"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_i64.mtm"
+        File = "tests\datatypes\test_i64.mtm"
+        ExpectedOutput = "0`n100000`n-1`n-50000`n42`n300000`n10000"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_u8.mtm"
+        File = "tests\datatypes\test_u8.mtm"
+        ExpectedOutput = "0`n255`n127`n128`n42`n150`n100"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_u16.mtm"
+        File = "tests\datatypes\test_u16.mtm"
+        ExpectedOutput = "0`n65535`n1000`n32768`n42`n800`n1000"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_u32.mtm"
+        File = "tests\datatypes\test_u32.mtm"
+        ExpectedOutput = "0`n50000`n100000`n2147483647`n42`n300000`n10000"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_u64.mtm"
+        File = "tests\datatypes\test_u64.mtm"
+        ExpectedOutput = "0`n200000`n42`n100000`n300000`n10000"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_f32.mtm"
+        File = "tests\datatypes\test_f32.mtm"
+        ExpectedOutput = "0`n3`n42`n100`n30`n25"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_f64.mtm"
+        File = "tests\datatypes\test_f64.mtm"
+        ExpectedOutput = "0`n7`n42`n100`n30`n25"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_byte.mtm"
+        File = "tests\datatypes\test_byte.mtm"
+        ExpectedOutput = "0`n255`n65`n127`n42`n155"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_usize_isize.mtm"
+        File = "tests\datatypes\test_usize_isize.mtm"
+        ExpectedOutput = "0`n1024`n65536`n42`n300`n0`n-512`n42`n700"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_legacy.mtm"
+        File = "tests\datatypes\test_legacy.mtm"
+        ExpectedOutput = "42`n-100`n0`n65`n66`n0`n30`n30"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_global_typed.mtm"
+        File = "tests\datatypes\test_global_typed.mtm"
+        ExpectedOutput = "42`n100000`n255`n50000`n1`n65`n1024`n512`n99`n100"
+        ExpectedExitCode = 0
+    },
+    @{
+        Name = "datatypes/test_type_functions.mtm"
+        File = "tests\datatypes\test_type_functions.mtm"
+        ExpectedOutput = "30`n10`n3000`n300`n150`n30`n60000`n0`n1`n200`n30`n-42`n-10"
+        ExpectedExitCode = 0
     }
 )
 
@@ -100,8 +205,12 @@ Push-Location $RootDir
 if (-not $NoBuild) {
     Write-Host "[build] Building matumc..." -ForegroundColor Yellow
 
-    if (Test-Path ".\build.ps1") {
-        & ".\build.ps1" 2>&1 | Out-Null
+    if (Test-Path (Join-Path $RootDir "build.ps1")) {
+        & (Join-Path $RootDir "build.ps1") 2>&1 | Out-Null
+    } elseif (Get-Command cmake -ErrorAction SilentlyContinue) {
+        $BuildDir = Join-Path $RootDir "build"
+        cmake -B $BuildDir 2>&1 | Out-Null
+        cmake --build $BuildDir 2>&1 | Out-Null
     } elseif (Get-Command make -ErrorAction SilentlyContinue) {
         make 2>&1 | Out-Null
     }

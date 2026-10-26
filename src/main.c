@@ -5,17 +5,13 @@
 #include "parser.h"
 #include "codegen.h"
 #include "utils.h"
-#include "win_masm.h"
-
-#ifndef _WIN32
-#define DEFAULT_CC "cc"
-#endif
+#include "platform/platform.h"
 
 static void print_usage(const char *prog) {
-    printf("matum compiler v0.2\n");
+    printf("matum compiler v0.0.1\n");
     printf("Usage: %s [options] <input." MATUM_SRC_EXT ">\n", prog);
     printf("Options:\n");
-    printf("  -o <file>   Output executable name (default: matum_out.exe or a.out)\n");
+    printf("  -o <file>   Output executable name (default: %s)\n", platform_default_exe_name());
     printf("  -S          Output assembly only, do not compile\n");
     printf("  -c <file>   Output assembly file name (default: derived from input)\n");
     printf("  --tokens    Print tokens (debug)\n");
@@ -30,13 +26,6 @@ static int readable_file(const char *path) {
     return 1;
 }
 
-#ifdef _WIN32
-#define STDIO_PLATFORM_FILE "stdio_win.mtm"
-#else
-#define STDIO_PLATFORM_FILE "stdio_linux.mtm"
-#endif
-
-/* 读取公共 stdio 库 + 当前平台的后端，拼成一段源码 */
 static char *read_stdio_pair(const char *common_path, const char *platform_path) {
     if (!readable_file(common_path) || !readable_file(platform_path))
         return NULL;
@@ -62,16 +51,11 @@ static char *read_stdio_pair(const char *common_path, const char *platform_path)
     return out;
 }
 
-/* 查找标准库：
- *   lib/stdio.mtm         统一 API
- *   lib/stdio_win.mtm     Windows 后端
- *   lib/stdio_linux.mtm   Linux 后端
- * 搜索顺序：MATUM_RUNTIME -> 当前目录 -> 上级目录 -> 可执行文件目录。
- */
 static char *read_runtime_source(const char *argv0) {
     char path[1024];
     char platform[1024];
     char exe_dir[1024];
+    const char *stdio_plat = platform_stdio_file();
     const char *env = getenv("MATUM_RUNTIME");
 
     if (env && *env) {
@@ -86,7 +70,7 @@ static char *read_runtime_source(const char *argv0) {
         } else {
             snprintf(dir, sizeof(dir), ".");
         }
-        snprintf(platform, sizeof(platform), "%s/%s", dir, STDIO_PLATFORM_FILE);
+        snprintf(platform, sizeof(platform), "%s/%s", dir, stdio_plat);
         char *source = read_stdio_pair(env, platform);
         if (source)
             return source;
@@ -100,21 +84,19 @@ static char *read_runtime_source(const char *argv0) {
     for (int i = 0; i < 3; i++) {
         if (!readable_file(candidates[i]))
             continue;
-        /* 平台文件与公共库在同一目录 */
         snprintf(path, sizeof(path), "%s", candidates[i]);
         char *slash = strrchr(path, '/');
         if (slash) {
             *slash = '\0';
-            snprintf(platform, sizeof(platform), "%s/%s", path, STDIO_PLATFORM_FILE);
+            snprintf(platform, sizeof(platform), "%s/%s", path, stdio_plat);
         } else {
-            snprintf(platform, sizeof(platform), "%s", STDIO_PLATFORM_FILE);
+            snprintf(platform, sizeof(platform), "%s", stdio_plat);
         }
         char *source = read_stdio_pair(candidates[i], platform);
         if (source)
             return source;
     }
 
-    /* 基于 argv[0] 定位可执行文件目录 */
     if (argv0 && *argv0) {
         snprintf(exe_dir, sizeof(exe_dir), "%s", argv0);
         char *slash = strrchr(exe_dir, '\\');
@@ -125,13 +107,13 @@ static char *read_runtime_source(const char *argv0) {
             *slash = '\0';
 
             snprintf(path, sizeof(path), "%s/lib/stdio.mtm", exe_dir);
-            snprintf(platform, sizeof(platform), "%s/lib/%s", exe_dir, STDIO_PLATFORM_FILE);
+            snprintf(platform, sizeof(platform), "%s/lib/%s", exe_dir, stdio_plat);
             char *source = read_stdio_pair(path, platform);
             if (source)
                 return source;
 
             snprintf(path, sizeof(path), "%s/../lib/stdio.mtm", exe_dir);
-            snprintf(platform, sizeof(platform), "%s/../lib/%s", exe_dir, STDIO_PLATFORM_FILE);
+            snprintf(platform, sizeof(platform), "%s/../lib/%s", exe_dir, stdio_plat);
             source = read_stdio_pair(path, platform);
             if (source)
                 return source;
@@ -141,7 +123,6 @@ static char *read_runtime_source(const char *argv0) {
     return NULL;
 }
 
-/* 解析一段源码；tokens/lexer 在返回前释放，AST 由调用者接管 */
 static ASTNode *parse_source_to_ast(const char *source, int *had_error) {
     Lexer *lex = lexer_new(source);
     int token_count = 0;
@@ -163,11 +144,10 @@ int main(int argc, char **argv) {
     char *input_file = NULL;
     char *output_exe = NULL;
     char *output_asm = NULL;
-    int asm_only = 0;   /* -S: only generate assembly, don't assemble */
+    int asm_only = 0;
     int dump_tokens = 0;
     int dump_ast = 0;
 
-    /* 解析命令行参数 */
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             print_usage(argv[0]);
@@ -196,7 +176,6 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* 1. 读取源文件和标准库 */
     char *source = read_file(input_file);
     if (!source) {
         return 1;
@@ -221,7 +200,6 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* 2. 词法分析 */
     Lexer *lex = lexer_new(source);
     int token_count;
     Token **tokens = lexer_tokenize(lex, &token_count);
@@ -235,13 +213,11 @@ int main(int argc, char **argv) {
         }
     }
 
-    /* 3. 语法分析 */
     Parser *parser = parser_new(tokens, token_count);
     ASTNode *ast = parser_parse_program(parser);
 
     if (parser->had_error) {
         fprintf(stderr, "compilation aborted due to parse errors.\n");
-        /* 清理并退出 */
         ast_free(ast);
         ast_free(runtime_ast);
         parser_free(parser);
@@ -257,7 +233,6 @@ int main(int argc, char **argv) {
         ast_print(ast, 0);
     }
 
-    /* 把标准库函数和用户程序合并成一个 program */
     ASTNode *merged = ast_new_program();
     for (int i = 0; i < runtime_ast->stmt_count; i++)
         ast_add_stmt(merged, runtime_ast->stmts[i]);
@@ -270,16 +245,9 @@ int main(int argc, char **argv) {
     free(ast);
     ast = merged;
 
-    /* 4. 代码生成 (x86-64 assembly) */
-#ifdef _WIN32
-    char *asm_code = codegen_generate(ast, CODEGEN_MASM);
-    const char *asm_ext = ".asm";
-#else
-    char *asm_code = codegen_generate(ast, CODEGEN_GAS);
-    const char *asm_ext = ".s";
-#endif
+    char *asm_code = codegen_generate(ast, platform_codegen_target());
+    const char *asm_ext = platform_asm_ext();
 
-    /* 确定输出汇编文件名 */
     char default_asm_file[512];
     if (!output_asm) {
         snprintf(default_asm_file, sizeof(default_asm_file), "%s", input_file);
@@ -300,28 +268,10 @@ int main(int argc, char **argv) {
     printf("Generated assembly: %s\n", output_asm);
 
     if (asm_only) {
-        printf("Assembly generation complete. Use -S was specified, skipping assemble.\n");
+        printf("Assembly generation complete. -S was specified, skipping assemble.\n");
     } else {
-        /* 5. 汇编 + 链接 */
-        const char *exe_name = output_exe ? output_exe :
-#ifdef _WIN32
-            "matum_out.exe";
-#else
-            "a.out";
-#endif
-        int ret;
-
-#ifdef _WIN32
-        printf("Assembling+Linking: ml64 + link -> %s\n", exe_name);
-        fflush(stdout);
-        ret = masm_assemble_link(output_asm, exe_name);
-#else
-        char cmd[1024];
-        snprintf(cmd, sizeof(cmd), "%s -o %s %s", DEFAULT_CC, exe_name, output_asm);
-        printf("Assembling+Linking: %s\n", cmd);
-        fflush(stdout);
-        ret = system(cmd);
-#endif
+        const char *exe_name = output_exe ? output_exe : platform_default_exe_name();
+        int ret = platform_assemble_link(output_asm, exe_name);
 
         if (ret != 0) {
             fprintf(stderr, "error: compilation failed (exit code %d)\n", ret);
@@ -331,7 +281,6 @@ int main(int argc, char **argv) {
         printf("Compilation successful! Output: %s\n", exe_name);
     }
 
-    /* 清理 */
     ast_free(ast);
     parser_free(parser);
     for (int i = 0; i < token_count; i++) token_free(tokens[i]);

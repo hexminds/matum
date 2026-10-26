@@ -1,0 +1,32 @@
+// test_legacy.mtm - legacy type aliases: int -> i32, char -> i8
+// NOTE: char is i8, negative values have same sign extension limitation
+
+int main() {
+    int a = 42;
+    print(a);
+
+    int b = -100;
+    print(b);
+
+    int c = 0;
+    print(c);
+
+    char d = 65;
+    print(d);
+
+    char e = 66;
+    print(e);
+
+    char f = 0;
+    print(f);
+
+    int x = 10;
+    int y = 20;
+    print(x + y);
+
+    char g = 10;
+    char h = 20;
+    print(g + h);
+
+    return 0;
+}

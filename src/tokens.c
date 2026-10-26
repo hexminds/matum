@@ -9,6 +9,20 @@ const char *tok_type_name(TokenType type) {
         case TOK_CHAR:      return "CHAR";
         case TOK_STRING_TYPE: return "String";
         case TOK_VOID:      return "VOID";
+        case TOK_BOOL:      return "BOOL";
+        case TOK_I8:        return "I8";
+        case TOK_I16:       return "I16";
+        case TOK_I32:       return "I32";
+        case TOK_I64:       return "I64";
+        case TOK_U8:        return "U8";
+        case TOK_U16:       return "U16";
+        case TOK_U32:       return "U32";
+        case TOK_U64:       return "U64";
+        case TOK_F32:       return "F32";
+        case TOK_F64:       return "F64";
+        case TOK_BYTE:      return "BYTE";
+        case TOK_USIZE:     return "USIZE";
+        case TOK_ISIZE:     return "ISIZE";
         case TOK_EXTERN:    return "EXTERN";
         case TOK_IF:        return "IF";
         case TOK_ELSE:      return "ELSE";
@@ -18,6 +32,7 @@ const char *tok_type_name(TokenType type) {
         case TOK_BREAK:     return "BREAK";
         case TOK_IDENT:     return "IDENT";
         case TOK_NUMBER:    return "NUMBER";
+        case TOK_FLOAT:     return "FLOAT";
         case TOK_STRING:    return "STRING";
         case TOK_PLUS:      return "+";
         case TOK_MINUS:     return "-";

@@ -1,0 +1,81 @@
+// test_types.mtm - test all primitive data types
+
+i32 add_i32(i32 a, i32 b) {
+    return a + b;
+}
+
+i64 add_i64(i64 a, i64 b) {
+    return a + b;
+}
+
+int main() {
+    // bool type (1 byte)
+    bool flag = 1;
+    print(flag);
+
+    // i8 type (1 byte, signed)
+    i8 a8 = -1;
+    print(a8);
+
+    // i16 type (2 bytes, signed)
+    i16 a16 = -100;
+    print(a16);
+
+    // i32 type (4 bytes, signed)
+    i32 a32 = 42;
+    print(a32);
+
+    // i64 type (8 bytes, signed)
+    i64 a64 = 100000;
+    print(a64);
+
+    // u8 type (1 byte, unsigned)
+    u8 b8 = 255;
+    print(b8);
+
+    // u16 type (2 bytes, unsigned)
+    u16 b16 = 1000;
+    print(b16);
+
+    // u32 type (4 bytes, unsigned)
+    u32 b32 = 50000;
+    print(b32);
+
+    // u64 type (8 bytes, unsigned)
+    u64 b64 = 200000;
+    print(b64);
+
+    // f32 type (4 bytes, float)
+    f32 f = 3;
+    print(f);
+
+    // f64 type (8 bytes, double)
+    f64 d = 7;
+    print(d);
+
+    // byte type (1 byte, alias for u8)
+    byte x = 65;
+    print(x);
+
+    // usize type (8 bytes on x86-64)
+    usize sz = 1024;
+    print(sz);
+
+    // isize type (8 bytes on x86-64)
+    isize si = -512;
+    print(si);
+
+    // legacy: int -> i32
+    int n = 99;
+    print(n);
+
+    // legacy: char -> i8
+    char c = 66;
+    print(c);
+
+    // function calls with typed params
+    print(add_i32(10, 20));
+    print(add_i64(1000, 2000));
+
+    return 0;
+}

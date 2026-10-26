@@ -1,10 +1,12 @@
 # matum compiler Makefile
 # Supports Windows (MinGW/MSYS2), macOS, Linux
+# Build output goes to build/ directory
 
 CC = gcc
 CFLAGS = -Wall -Wextra -std=c99 -g
 TARGET = matumc
 SRCDIR = src
+BUILDDIR = build
 
 SRCS = $(SRCDIR)/main.c \
        $(SRCDIR)/tokens.c \
@@ -12,51 +14,37 @@ SRCS = $(SRCDIR)/main.c \
        $(SRCDIR)/ast.c \
        $(SRCDIR)/parser.c \
        $(SRCDIR)/codegen.c \
-       $(SRCDIR)/utils.c \
-       $(SRCDIR)/win_masm.c
+       $(SRCDIR)/utils.c
 
-OBJS = $(SRCS:.c=.o)
-
-# Windows executable extension
 ifeq ($(OS),Windows_NT)
+    SRCS += $(SRCDIR)/platform/windows/win_masm.c \
+            $(SRCDIR)/platform/windows/platform_win.c
     TARGET_EXT = .exe
-    RM = del /Q
 else
+    SRCS += $(SRCDIR)/platform/linux/linux_asm.c \
+            $(SRCDIR)/platform/linux/platform_linux.c
     TARGET_EXT =
-    RM = rm -f
 endif
 
-.PHONY: all clean test run-test
+OBJS = $(patsubst $(SRCDIR)/%.c,$(BUILDDIR)/%.o,$(SRCS))
 
-all: $(TARGET)$(TARGET_EXT)
+.PHONY: all clean test
 
-$(TARGET)$(TARGET_EXT): $(OBJS)
+all: $(BUILDDIR)/$(TARGET)$(TARGET_EXT)
+
+$(BUILDDIR)/$(TARGET)$(TARGET_EXT): $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $^
 
-$(SRCDIR)/%.o: $(SRCDIR)/%.c
-	$(CC) $(CFLAGS) -c -o $@ $<
+$(BUILDDIR)/%.o: $(SRCDIR)/%.c | $(BUILDDIR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(SRCDIR)/platform -I$(SRCDIR)/platform/windows -I$(SRCDIR)/platform/linux -c -o $@ $<
+
+$(BUILDDIR):
+	mkdir -p $(BUILDDIR)
 
 clean:
-	$(RM) $(SRCDIR)/*.o $(TARGET)$(TARGET_EXT) examples/*.s examples/*.exe a.out matum_out.exe
+	rm -rf $(BUILDDIR)
 
-# 编译并运行示例
-test: $(TARGET)$(TARGET_EXT)
-	./$(TARGET)$(TARGET_EXT) examples/hello.mtm -o examples/hello$(TARGET_EXT)
-	./examples/hello$(TARGET_EXT)
-
-# 只生成汇编代码
-gen-asm: $(TARGET)$(TARGET_EXT)
-	./$(TARGET)$(TARGET_EXT) -S examples/hello.mtm
-
-# 查看 tokens
-tokens: $(TARGET)$(TARGET_EXT)
-	./$(TARGET)$(TARGET_EXT) --tokens examples/hello.mtm
-
-# 查看 AST
-ast: $(TARGET)$(TARGET_EXT)
-	./$(TARGET)$(TARGET_EXT) --ast examples/hello.mtm
-
-# 自举测试：编译 bootstrap_test.mtm 并运行
-test-bootstrap: $(TARGET)$(TARGET_EXT)
-	./$(TARGET)$(TARGET_EXT) tests/bootstrap_test.mtm -o tests/bootstrap_test$(TARGET_EXT)
-	./tests/bootstrap_test$(TARGET_EXT)
+test: $(BUILDDIR)/$(TARGET)$(TARGET_EXT)
+	./$(BUILDDIR)/$(TARGET)$(TARGET_EXT) examples/hello.mtm -o build/hello$(TARGET_EXT)
+	./build/hello$(TARGET_EXT)

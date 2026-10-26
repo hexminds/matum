@@ -1,5 +1,6 @@
 # Build artifacts
 *.obj
+*.o
 *.exe
 *.pdb
 *.ilk
@@ -15,7 +16,12 @@ out.c
 out2.c
 
 # Bootstrap build directory
-.bootstrap/
+bootstrap/
+
+# CMake build directory
+build/
+build_cmake/
+out/
 
 # IDE
 .vs/
@@ -31,9 +37,15 @@ Desktop.ini
 .DS_Store
 
 # Temp directories
+temp/
 tmp_gcc_test/
 .build_tmp/
 
 # Temp test output
 test_out*.txt
-run_stage2_hello.ps1
+
+# Root-level build leftovers (now in build/)
+matumc.exe
+matumc.ilk
+matumc.pdb
+vc140.pdb

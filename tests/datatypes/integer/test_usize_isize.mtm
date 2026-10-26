@@ -1,0 +1,34 @@
+// test_usize_isize.mtm - usize/isize types (8 bytes on x86-64)
+
+int main() {
+    usize a = 0;
+    print(a);
+
+    usize b = 1024;
+    print(b);
+
+    usize c = 65536;
+    print(c);
+
+    usize d = 42;
+    print(d);
+
+    usize x = 100;
+    usize y = 200;
+    print(x + y);
+
+    isize e = 0;
+    print(e);
+
+    isize f = -512;
+    print(f);
+
+    isize g = 42;
+    print(g);
+
+    isize p = 1000;
+    isize q = -300;
+    print(p + q);
+
+    return 0;
+}

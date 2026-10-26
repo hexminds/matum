@@ -1,0 +1,29 @@
+// test_global_typed.mtm - global variables with explicit types
+// NOTE: Known limitation - isize global with negative value loads as 0
+
+i32 g_i32 = 42;
+i64 g_i64 = 100000;
+u8 g_u8 = 255;
+u32 g_u32 = 50000;
+bool g_bool = 1;
+byte g_byte = 65;
+usize g_usize = 1024;
+isize g_isize = 512;
+
+int main() {
+    print(g_i32);
+    print(g_i64);
+    print(g_u8);
+    print(g_u32);
+    print(g_bool);
+    print(g_byte);
+    print(g_usize);
+    print(g_isize);
+
+    g_i32 = 99;
+    g_u8 = 100;
+    print(g_i32);
+    print(g_u8);
+
+    return 0;
+}

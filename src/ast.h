@@ -20,6 +20,7 @@ typedef enum {
     AST_BINARY,         /* 二元运算 */
     AST_UNARY,          /* 一元运算 */
     AST_NUMBER,         /* 数字字面量 */
+    AST_FLOAT,          /* 浮点字面量 */
     AST_STRING,         /* 字符串字面量 */
     AST_IDENT,          /* 标识符 */
     AST_ARRAY_ACCESS,   /* 数组访问: arr[expr] */
@@ -28,10 +29,26 @@ typedef enum {
 
 /* 变量类型 */
 typedef enum {
-    TYPE_INT,
-    TYPE_CHAR,
+    /* legacy aliases */
+    TYPE_INT,       /* alias for i32 */
+    TYPE_CHAR,      /* alias for i8 */
     TYPE_STRING,
     TYPE_VOID,
+    /* primitive types */
+    TYPE_BOOL,
+    TYPE_I8,
+    TYPE_I16,
+    TYPE_I32,
+    TYPE_I64,
+    TYPE_U8,
+    TYPE_U16,
+    TYPE_U32,
+    TYPE_U64,
+    TYPE_F32,
+    TYPE_F64,
+    TYPE_BYTE,      /* alias for u8 */
+    TYPE_USIZE,     /* target-dependent: 64-bit on x86-64 */
+    TYPE_ISIZE,     /* target-dependent: 64-bit on x86-64 */
 } VarType;
 
 /* AST 节点 */
@@ -128,6 +145,7 @@ ASTNode *ast_new_expr_stmt(ASTNode *expr);
 ASTNode *ast_new_binary(const char *op, ASTNode *left, ASTNode *right);
 ASTNode *ast_new_unary(const char *op, ASTNode *expr);
 ASTNode *ast_new_number(const char *value);
+ASTNode *ast_new_float(const char *value);
 ASTNode *ast_new_string(const char *value);
 ASTNode *ast_new_ident(const char *name);
 ASTNode *ast_new_array_access(const char *name, ASTNode *index);

@@ -1,4 +1,5 @@
 #include "win_masm.h"
+#include "../../utils.h"
 
 #ifdef _WIN32
 
@@ -8,7 +9,6 @@
 #include <process.h>
 #include <io.h>
 #include <windows.h>
-#include "utils.h"
 
 #define PATH_BUF 1024
 
@@ -16,7 +16,6 @@ static int file_exists(const char *path) {
     return _access(path, 0) == 0;
 }
 
-/* 删除临时文件；cmd/vcvars 退出后偶尔还会短暂占用，重试 */
 static void delete_file_retry(const char *path) {
     for (int i = 0; i < 50; i++) {
         if (DeleteFileA(path))
@@ -68,7 +67,6 @@ static void trim(char *s) {
     }
 }
 
-/* 用 vcvars64.bat 定位 Visual Studio 的 x64 工具链 */
 static int find_vcvars(const char *probe_file, const char *result_file,
                        char *out, size_t out_size) {
     char path[PATH_BUF];
@@ -103,7 +101,6 @@ static int find_vcvars(const char *probe_file, const char *result_file,
     if (!file_exists(vswhere))
         snprintf(vswhere, sizeof(vswhere), "vswhere.exe");
 
-    /* 用批处理包一层，避免 system() 直接执行带空格路径时的引号问题 */
     FILE *pf = fopen(probe_file, "wb");
     if (!pf)
         return 0;
@@ -183,7 +180,6 @@ int masm_assemble_link(const char *asm_file, const char *exe_name) {
         return 1;
     }
 
-    /* vcvars / ml64 / link 也可能使用 TEMP；汇编文件所在目录一定是可写的 */
     char *old_tmp = _strdup(getenv("TMP") ? getenv("TMP") : "");
     char *old_temp = _strdup(getenv("TEMP") ? getenv("TEMP") : "");
     _putenv_s("TMP", asm_dir);

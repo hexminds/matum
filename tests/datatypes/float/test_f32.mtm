@@ -1,0 +1,25 @@
+// test_f32.mtm - f32 type (4 bytes, IEEE 754 single precision)
+// Note: print() treats value as int, so we test with integer-valued floats
+
+int main() {
+    f32 a = 0;
+    print(a);
+
+    f32 b = 3;
+    print(b);
+
+    f32 c = 42;
+    print(c);
+
+    f32 d = 100;
+    print(d);
+
+    f32 x = 10;
+    f32 y = 20;
+    print(x + y);
+
+    f32 z = 100;
+    print(z / 4);
+
+    return 0;
+}
