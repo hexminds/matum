@@ -142,11 +142,12 @@ static int write_batch(const char *bat_file, const char *vcvars,
     fprintf(f, "@echo off\r\n");
     fprintf(f, "call \"%s\" >nul\r\n", vcvars);
     fprintf(f, "if errorlevel 1 exit /b 1\r\n");
-    fprintf(f, "ml64 /nologo /c /Fo \"%s\" \"%s\"\r\n", obj_file, asm_file);
+    fprintf(f, "ml64 /nologo /c /Fo \"%s\" \"%s\"%s\r\n", obj_file, asm_file,
+            g_verbose ? "" : " >nul");
     fprintf(f, "if errorlevel 1 exit /b 1\r\n");
     fprintf(f, "link /nologo /incremental:no /subsystem:console /out:\"%s\" \"%s\" "
-               "kernel32.lib libcmt.lib libvcruntime.lib oldnames.lib\r\n",
-            exe_name, obj_file);
+               "kernel32.lib libcmt.lib libvcruntime.lib oldnames.lib%s\r\n",
+            exe_name, obj_file, g_verbose ? "" : " >nul");
 
     fclose(f);
     return 1;

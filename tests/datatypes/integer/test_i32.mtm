@@ -1,31 +1,23 @@
 // test_i32.mtm - i32 type (4 bytes, signed, -2147483648..2147483647)
-
-int main() {
-    i32 a = 0;
+function main(): int {
+    let a: i32 = 0;
     print(a);
-
-    i32 b = 2147483647;
+    let b: i32 = 2147483647;
     print(b);
-
-    i32 c = -1;
+    let c: i32 = -1;
     print(c);
-
-    i32 d = -100000;
+    let d: i32 = -100000;
     print(d);
-
-    i32 e = 42;
+    let e: i32 = 42;
     print(e);
-
-    i32 x = 100000;
-    i32 y = 200000;
+    let x: i32 = 100000;
+    let y: i32 = 200000;
     print(x + y);
-
-    i32 z = 1000000;
+    let z: i32 = 1000000;
     print(z / 100);
-
-    i32 m = 17;
-    i32 n = 5;
+    let m: i32 = 17;
+    let n: i32 = 5;
     print(m % n);
-
     return 0;
 }
+

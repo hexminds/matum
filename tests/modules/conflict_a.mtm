@@ -1,0 +1,5 @@
+module conflict_a;
+
+export function shared_value(): int {
+    return 1;
+}

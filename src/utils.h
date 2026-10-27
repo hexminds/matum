@@ -1,7 +1,8 @@
 #ifndef UTILS_H
 #define UTILS_H
 
-/* 读取整个文件内容，返回 malloc 的字符串 */
+extern int g_verbose;
+
 char *read_file(const char *path);
 
 /* NULL 安全的字符串复制，返回 malloc 的字符串（输入为 NULL 时返回 NULL） */

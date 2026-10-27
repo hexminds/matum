@@ -26,10 +26,21 @@ typedef enum {
     TOK_BYTE,
     TOK_USIZE,
     TOK_ISIZE,
+    TOK_POINTER,
+    TOK_ADDRESS,
+    TOK_DEREFERENCE,
+    TOK_CAST,
+    TOK_NULL,
     /* 关键字 - other */
+    TOK_LET,
+    TOK_FUNCTION,
     TOK_EXTERN,
+    TOK_IMPORT,
+    TOK_EXPORT,
+    TOK_MODULE,
     TOK_IF,
     TOK_ELSE,
+    TOK_ELSEIF,
     TOK_WHILE,
     TOK_RETURN,
     TOK_CONTINUE,
@@ -59,7 +70,9 @@ typedef enum {
 
     /* 分隔符 */
     TOK_SEMICOLON,  /* ; */
+    TOK_COLON,      /* : */
     TOK_COMMA,      /* , */
+    TOK_DOT,        /* . */
     TOK_LPAREN,     /* ( */
     TOK_RPAREN,     /* ) */
     TOK_LBRACE,     /* { */

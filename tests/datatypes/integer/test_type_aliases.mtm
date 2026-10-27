@@ -1,0 +1,67 @@
+function byte_to_u8(value: byte): u8 {
+    return value;
+}
+function word_to_u16(value: u16): word {
+    return value;
+}
+function dword_to_u32(value: dword): u32 {
+    return value;
+}
+function qword_to_u64(value: u64): qword {
+    return value;
+}
+function short_to_i16(value: i16): short {
+    return value;
+}
+function int_to_i32(value: i32): int {
+    return value;
+}
+function long_to_i64(value: i64): long {
+    return value;
+}
+function main(): int {
+    let a: byte = 255;
+    let b: word = 65535;
+    let c: dword = 123456;
+    let d: qword = 654321;
+    let e: short = 1234;
+    let f: int = -123456;
+    let g: long = 123456789;
+    print(byte_to_u8(a));
+    print(word_to_u16(b));
+    print(dword_to_u32(c));
+    print(qword_to_u64(d));
+    print(short_to_i16(e));
+    print(int_to_i32(f));
+    print(long_to_i64(g));
+    let bytes: byte [1];
+    let byte_pointer: pointer(byte) = address(bytes);
+    let u8_pointer: pointer(u8) = address(bytes);
+    if (byte_pointer == u8_pointer) { print(1); } else { print(0); }
+    let words: word [1];
+    let word_pointer: pointer(word) = address(words);
+    let u16_pointer: pointer(u16) = address(words);
+    if (word_pointer == u16_pointer) { print(1); } else { print(0); }
+    let dwords: dword [1];
+    let dword_pointer: pointer(dword) = address(dwords);
+    let u32_pointer: pointer(u32) = address(dwords);
+    if (dword_pointer == u32_pointer) { print(1); } else { print(0); }
+    let qwords: qword [1];
+    let qword_pointer: pointer(qword) = address(qwords);
+    let u64_pointer: pointer(u64) = address(qwords);
+    if (qword_pointer == u64_pointer) { print(1); } else { print(0); }
+    let shorts: short [1];
+    let short_pointer: pointer(short) = address(shorts);
+    let i16_pointer: pointer(i16) = address(shorts);
+    if (short_pointer == i16_pointer) { print(1); } else { print(0); }
+    let ints: int [1];
+    let int_pointer: pointer(int) = address(ints);
+    let i32_pointer: pointer(i32) = address(ints);
+    if (int_pointer == i32_pointer) { print(1); } else { print(0); }
+    let longs: long [1];
+    let long_pointer: pointer(long) = address(longs);
+    let i64_pointer: pointer(i64) = address(longs);
+    if (long_pointer == i64_pointer) { print(1); } else { print(0); }
+    return 0;
+}
+

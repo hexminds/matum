@@ -1,0 +1,5 @@
+module 123.alpha-1_beta;
+function main(): int {
+    return 0;
+}
+

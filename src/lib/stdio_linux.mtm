@@ -1,0 +1,20 @@
+// Linux 平台后端
+// 终端本身使用 UTF-8，不需要控制台代码页初始化；
+// 换行直接输出 LF。
+
+import "stdio_intrinsics.mtm";
+
+function __io_init(): void {
+}
+
+function __io_putc(c: int): void {
+    __write_cp(c);
+}
+
+function __io_putb(b: int): void {
+    __write_byte(b);
+}
+
+function __io_getb(): int {
+    return __read_byte();
+}

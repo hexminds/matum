@@ -1,9 +1,0 @@
-int main() {
-    char buf[128];
-    int n = read_line(buf, 128);
-    print_int(n);
-    println();
-    print_chars(buf);
-    println();
-    return 0;
-}

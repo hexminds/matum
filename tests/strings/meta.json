@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "字符串",
+    "description": "字符串字面量、字符索引、Unicode UTF-8 支持"
+  },
+  "en": {
+    "name": "Strings",
+    "description": "String literals, character indexing, Unicode UTF-8 support"
+  },
+  "order": 6
+}

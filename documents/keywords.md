@@ -97,10 +97,16 @@ usize length(byte[] data) {
 |------|--------|------|
 | `int`    | `i32`  | 32 位有符号整数，兼容旧代码 |
 | `char`   | `i8`   | 8 位有符号整数，兼容旧代码 |
+| `byte`   | `u8`   | 8 位无符号整数 |
+| `word`   | `u16`  | 16 位无符号整数 |
+| `dword`  | `u32`  | 32 位无符号整数 |
+| `qword`  | `u64`  | 64 位无符号整数 |
+| `short`  | `i16`  | 16 位有符号整数 |
+| `long`   | `i64`  | 64 位有符号整数 |
 | `String` | —      | 字符串类型（内置） |
 | `string` | —      | 字符串类型（`String` 的小写形式） |
 
-> **注意：** 新代码建议使用 `i32`/`i8` 而非 `int`/`char`，语义更明确。
+这些名称与对应的定宽整数类型具有相同的类型身份；使用别名不会创建新的整数类型。
 
 ---
 
@@ -138,7 +144,10 @@ i32 sum_to(i32 n) {
 
 | 关键字 | 语法 | 说明 |
 |--------|------|------|
+| `module` | `module name;` | 声明当前源文件的模块名；名称允许点分段，段内仅允许字母、数字、`_`、`-`；每个文件最多一次且必须位于文件开头 |
 | `extern` | `extern 返回类型 函数名(参数列表);` | 声明外部函数（由链接器提供实现） |
+| `import` | `import "path.mtm";` | 导入相对当前文件路径的模块，导出符号按原名可用 |
+| `export` | `export function ...` / `export let ...` | 将顶层函数或变量公开给导入方；默认私有 |
 
 **示例：**
 
@@ -147,6 +156,33 @@ extern void print_i32(i32 n);
 extern void print_f64(f64 x);
 extern void print_bool(bool b);
 ```
+
+模块示例：
+
+```matum
+module app.v2_core-test;
+
+import "math.mtm";
+
+function main(): int {
+    print(add(20, 22));
+    return 0;
+}
+```
+
+`math.mtm`：
+
+```matum
+module core.math-2;
+
+export function add(a: i32, b: i32): i32 {
+    return a + b;
+}
+```
+
+模块名由一个或多个非空段组成，以 `.` 分隔；段内仅允许 `0-9`、`a-z`、`A-Z`、`_`、`-`，不允许开头/结尾的点或连续点。模块名必须在同一次编译加载的模块图中唯一；未写名称的文件保持匿名模块。导入仍通过相对文件路径完成，导出符号仍在导入方按原名使用。Matum 编译器的自举源码 `matumc.mtm` 声明为 `module core;`。导入路径相对于声明 `import` 的文件目录。每个文件仅加载一次；循环导入、重复模块名、导出名冲突和访问模块私有符号都会报错。
+
+函数可以用不同的参数类型重载同一个名称。例如标准库提供 `print(int)` 和 `print(String)`；调用时根据实参类型选择匹配的函数，无法唯一选择时会报编译错误。
 
 ---
 
@@ -294,7 +330,8 @@ i32 main() {
 ```matum
 extern void print_i32(i32 n);
 extern void print_bool(bool b);
-extern void print_str(String s);
+extern void print(int n);
+extern void print(String s);
 
 bool is_prime(i32 n) {
     if (n < 2) { return 0 == 1; }
@@ -346,6 +383,9 @@ i32 main() {
 | `String` / `string` | 类型 | — |
 | `void` | 类型 | — |
 | `extern` | 声明 | — |
+| `module` | 模块 | — |
+| `import` | 模块 | — |
+| `export` | 模块 | — |
 | `if` | 控制流 | — |
 | `else` | 控制流 | — |
 | `while` | 控制流 | — |

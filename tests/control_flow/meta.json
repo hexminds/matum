@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "控制流",
+    "description": "if/else、while、return、break、continue 等流程控制"
+  },
+  "en": {
+    "name": "Control Flow",
+    "description": "Conditional branching, loops, early returns"
+  },
+  "order": 2
+}

@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <limits.h>
 #include "codegen.h"
 
 /* ============================================================
@@ -10,6 +11,7 @@
  * ============================================================ */
 
 #define BUF_INIT_SIZE 4096
+static int g_codegen_error = 0;
 
 /* ---- output buffer ---- */
 typedef struct {
@@ -25,6 +27,16 @@ static void buf_init(CodeBuf *cb) {
     cb->len = 0;
 }
 
+static void codegen_error(const char *message) {
+    if (!g_codegen_error)
+        fprintf(stderr, "codegen error: %s\n", message);
+    g_codegen_error = 1;
+}
+
+int codegen_had_error(void) {
+    return g_codegen_error;
+}
+
 static void buf_append(CodeBuf *cb, const char *str) {
     int slen = (int)strlen(str);
     if (cb->len + slen + 1 > cb->cap) {
@@ -32,6 +44,7 @@ static void buf_append(CodeBuf *cb, const char *str) {
             cb->cap *= 2;
         cb->buf = (char *)realloc(cb->buf, cb->cap);
     }
+
     snprintf(cb->buf + cb->len, cb->cap - cb->len, "%s", str);
     cb->len += slen;
 }
@@ -49,6 +62,7 @@ static void buf_appendf(CodeBuf *cb, const char *fmt, ...) {
 static int g_label_counter = 0;
 
 static int type_size(VarType t) {
+    if (type_is_pointer(t)) return 8;
     switch (t) {
         case TYPE_VOID:   return 0;
         case TYPE_BOOL:
@@ -77,6 +91,7 @@ static int is_string_type(VarType t) {
 }
 
 static int is_64bit_type(VarType t) {
+    if (type_is_pointer(t)) return 1;
     switch (t) {
         case TYPE_I64:
         case TYPE_U64:
@@ -104,6 +119,66 @@ static int is_1byte_type(VarType t) {
 
 static int is_2byte_type(VarType t) {
     return t == TYPE_I16 || t == TYPE_U16;
+}
+
+static int is_signed_integer_type(VarType t) {
+    switch (t) {
+        case TYPE_INT:
+        case TYPE_CHAR:
+        case TYPE_I8:
+        case TYPE_I16:
+        case TYPE_I32:
+        case TYPE_I64:
+        case TYPE_ISIZE:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static void emit_integer_extension(CodeBuf *cb, VarType type) {
+    if (!type_is_integer(type) || !is_signed_integer_type(type))
+        return;
+    if (type_size(type) == 1)
+        buf_append(cb, "    movsx rax, al\n");
+    else if (type_size(type) == 2)
+        buf_append(cb, "    movsx rax, ax\n");
+    else if (type_size(type) == 4)
+        buf_append(cb, "    movsxd rax, eax\n");
+}
+
+static int is_float_type(VarType t);
+
+static void emit_call_arg_conversion(CodeBuf *cb, VarType actual_type,
+                                     VarType expected_type) {
+    if (actual_type == expected_type)
+        return;
+
+    if (is_float_type(actual_type) && is_float_type(expected_type)) {
+        if (actual_type == TYPE_F32)
+            buf_append(cb, "    cvtss2sd xmm0, xmm0\n");
+        else
+            buf_append(cb, "    cvtsd2ss xmm0, xmm0\n");
+    } else if (is_float_type(actual_type) &&
+               type_is_integer(expected_type)) {
+        const char *instruction = actual_type == TYPE_F64
+            ? "cvttsd2si" : "cvttss2si";
+        const char *destination = type_size(expected_type) == 8
+            ? "rax" : "eax";
+        buf_appendf(cb, "    %s %s, xmm0\n", instruction, destination);
+    } else if (type_is_integer(actual_type) &&
+               is_float_type(expected_type)) {
+        const char *instruction = expected_type == TYPE_F64
+            ? "cvtsi2sd" : "cvtsi2ss";
+        const char *source = type_size(actual_type) == 8
+            ? "rax" : "eax";
+        buf_appendf(cb, "    %s xmm0, %s\n", instruction, source);
+    } else if (type_is_integer(actual_type) &&
+               type_is_integer(expected_type) &&
+               type_size(expected_type) == 8 &&
+               type_size(actual_type) < 8) {
+        emit_integer_extension(cb, actual_type);
+    }
 }
 
 typedef struct {
@@ -176,7 +251,7 @@ static int funcctx_add_string_local(FuncCtx *fc, const char *name) {
 }
 
 /* 在栈上分配数组存储（每个元素按 4 字节处理） */
-static int funcctx_add_array(FuncCtx *fc, const char *name, int elem_count) {
+static int funcctx_add_array(FuncCtx *fc, const char *name, int elem_count, VarType elem_type) {
     for (int i = 0; i < fc->local_count; i++) {
         if (strcmp(fc->locals[i].name, name) == 0)
             return fc->locals[i].offset;
@@ -185,7 +260,7 @@ static int funcctx_add_array(FuncCtx *fc, const char *name, int elem_count) {
         fc->local_cap *= 2;
         fc->locals = (LocalVar *)realloc(fc->locals, sizeof(LocalVar) * fc->local_cap);
     }
-    int total = elem_count * 4;
+    int total = elem_count * type_size(elem_type);
     int aligned = (total + 7) & ~7;
     fc->stack_size += aligned;
     int off = -fc->stack_size;
@@ -196,7 +271,7 @@ static int funcctx_add_array(FuncCtx *fc, const char *name, int elem_count) {
     fc->locals[fc->local_count].is_param = 0;
     fc->locals[fc->local_count].is_string = 0;
     fc->locals[fc->local_count].array_size = elem_count;
-    fc->locals[fc->local_count].var_type = TYPE_I32;
+    fc->locals[fc->local_count].var_type = elem_type;
     fc->local_count++;
     return off;
 }
@@ -222,7 +297,7 @@ static int funcctx_new_label(FuncCtx *fc) {
 }
 
 /* ---- string literal tracking ---- */
-#define MAX_STRLITS 256
+#define MAX_STRLITS 1024
 typedef struct {
     char label[16];
     char value[4096];
@@ -290,10 +365,9 @@ static char g_externs[MAX_SYMBOLS][64];
 static int  g_extern_count = 0;
 static char g_global_arrays[MAX_SYMBOLS][64];
 static int  g_global_array_count = 0;
+static VarType g_global_array_types[MAX_SYMBOLS];
 static char g_global_strings[MAX_SYMBOLS][64];
 static int  g_global_string_count = 0;
-static char g_string_funcs[MAX_SYMBOLS][64];
-static int  g_string_func_count = 0;
 static int  g_call_tmp_serial = 0;
 static int  g_arr_tmp_serial = 0;
 
@@ -301,8 +375,14 @@ static char g_global_var_names[MAX_SYMBOLS][64];
 static VarType g_global_var_types[MAX_SYMBOLS];
 static int  g_global_var_count = 0;
 
-static VarType g_user_func_ret_types[MAX_SYMBOLS];
-static int  g_user_func_ret_type_count = 0;
+typedef struct {
+    ASTNode *decl;
+    int overload_index;
+    int overload_count;
+} FunctionSymbol;
+
+static FunctionSymbol g_functions[MAX_SYMBOLS];
+static int g_function_count = 0;
 
 static CodeBuf *g_cb = NULL;
 static FuncCtx *g_fc = NULL;
@@ -330,12 +410,16 @@ static int is_global_array(const char *name) {
     return name_in_list(g_global_arrays, g_global_array_count, name);
 }
 
-static int is_global_string(const char *name) {
-    return name_in_list(g_global_strings, g_global_string_count, name);
+static VarType find_global_array_type(const char *name) {
+    for (int i = 0; i < g_global_array_count; i++) {
+        if (strcmp(g_global_arrays[i], name) == 0)
+            return g_global_array_types[i];
+    }
+    return TYPE_I32;
 }
 
-static int is_string_func(const char *name) {
-    return name_in_list(g_string_funcs, g_string_func_count, name);
+static int is_global_string(const char *name) {
+    return name_in_list(g_global_strings, g_global_string_count, name);
 }
 
 static void add_global_var(const char *name, VarType vt) {
@@ -356,41 +440,83 @@ static VarType find_global_var_type(const char *name) {
     return TYPE_INT;
 }
 
-static VarType find_user_func_ret_type(const char *name) {
-    for (int i = 0; i < g_user_func_ret_type_count; i++) {
-        if (strcmp(g_user_funcs[i], name) == 0)
-            return g_user_func_ret_types[i];
+static int function_signatures_equal(const ASTNode *left,
+                                     const ASTNode *right) {
+    if (left->param_count != right->param_count)
+        return 0;
+    for (int i = 0; i < left->param_count; i++) {
+        int left_array = left->is_array_param && left->is_array_param[i];
+        int right_array = right->is_array_param && right->is_array_param[i];
+        if (left->param_types[i] != right->param_types[i] ||
+            left_array != right_array)
+            return 0;
     }
-    return TYPE_INT;
+    return 1;
 }
+
+static void add_function_symbol(ASTNode *decl) {
+    for (int i = 0; i < g_function_count; i++) {
+        ASTNode *existing = g_functions[i].decl;
+        if (strcmp(existing->func_name, decl->func_name) == 0 &&
+            function_signatures_equal(existing, decl)) {
+            if (decl->type == AST_FUNC_DEF ||
+                (decl->type == AST_EXTERN_DECL && !decl->is_extern_decl))
+                g_functions[i].decl = decl;
+            return;
+        }
+    }
+    if (g_function_count >= MAX_SYMBOLS) {
+        codegen_error("too many function declarations");
+        return;
+    }
+    FunctionSymbol *symbol = &g_functions[g_function_count++];
+    symbol->decl = decl;
+    symbol->overload_index = 0;
+    symbol->overload_count = 0;
+    int overload_count = 0;
+    for (int i = 0; i < g_function_count; i++) {
+        if (strcmp(g_functions[i].decl->func_name, decl->func_name) == 0) {
+            g_functions[i].overload_index = overload_count++;
+        }
+    }
+    for (int i = 0; i < g_function_count; i++) {
+        if (strcmp(g_functions[i].decl->func_name, decl->func_name) == 0)
+            g_functions[i].overload_count = overload_count;
+    }
+}
+
+static FunctionSymbol *function_symbol_for_decl(const ASTNode *decl) {
+    for (int i = 0; i < g_function_count; i++) {
+        if (g_functions[i].decl == decl)
+            return &g_functions[i];
+        if (strcmp(g_functions[i].decl->func_name, decl->func_name) == 0 &&
+            function_signatures_equal(g_functions[i].decl, decl))
+            return &g_functions[i];
+    }
+    return NULL;
+}
+
+static ASTNode *resolve_function_call(FuncCtx *fc, const ASTNode *call);
+static VarType expr_type(FuncCtx *fc, ASTNode *node);
 
 static void collect_symbols(ASTNode *program) {
     g_user_func_count = 0;
     g_extern_count = 0;
     g_global_array_count = 0;
     g_global_string_count = 0;
-    g_string_func_count = 0;
     g_global_var_count = 0;
-    g_user_func_ret_type_count = 0;
+    g_function_count = 0;
     for (int i = 0; i < program->stmt_count; i++) {
         ASTNode *stmt = program->stmts[i];
         if (stmt->type == AST_FUNC_DEF) {
+            add_function_symbol(stmt);
             add_name(g_user_funcs, &g_user_func_count, stmt->func_name);
-            if (g_user_func_ret_type_count < MAX_SYMBOLS) {
-                g_user_func_ret_types[g_user_func_ret_type_count] = stmt->func_ret_type;
-                g_user_func_ret_type_count++;
-            }
-            if (stmt->func_ret_type == TYPE_STRING)
-                add_name(g_string_funcs, &g_string_func_count, stmt->func_name);
         } else if (stmt->type == AST_EXTERN_DECL) {
+            add_function_symbol(stmt);
             add_name(g_externs, &g_extern_count, stmt->func_name);
-            if (g_user_func_ret_type_count < MAX_SYMBOLS) {
-                g_user_func_ret_types[g_user_func_ret_type_count] = stmt->func_ret_type;
-                g_user_func_ret_type_count++;
-            }
-            if (stmt->func_ret_type == TYPE_STRING)
-                add_name(g_string_funcs, &g_string_func_count, stmt->func_name);
         } else if (stmt->type == AST_ARRAY_DECL) {
+            if (g_global_array_count < MAX_SYMBOLS)
+                g_global_array_types[g_global_array_count] = stmt->var_type;
             add_name(g_global_arrays, &g_global_array_count, stmt->array_name);
         } else if (stmt->type == AST_VAR_DECL) {
             add_global_var(stmt->var_name, stmt->var_type);
@@ -417,15 +543,27 @@ static int is_intrinsic(const char *name) {
            strcmp(name, "__file_open") == 0 ||
            strcmp(name, "__file_close") == 0 ||
            strcmp(name, "__file_read") == 0 ||
-           strcmp(name, "__file_write") == 0;
+           strcmp(name, "__file_write") == 0 ||
+           strcmp(name, "read_file_arg") == 0;
 }
 
 /* masm 下给用户函数加前缀，避免 add/sub 等与 MASM 指令重名 */
-static void emit_func_name(const char *name, char *out, size_t out_size) {
-    if (is_masm() && strcmp(name, "main") != 0 && is_user_func(name))
-        snprintf(out, out_size, "matum_fn_%s", name);
-    else
+static void emit_func_name(const ASTNode *decl, char *out, size_t out_size) {
+    const char *name = decl->func_name;
+    FunctionSymbol *symbol = function_symbol_for_decl(decl);
+    int overloaded = symbol && symbol->overload_count > 1;
+    if (is_masm() && strcmp(name, "main") != 0 && is_user_func(name)) {
+        if (overloaded)
+            snprintf(out, out_size, "matum_fn_%s__ov%d", name,
+                     symbol->overload_index);
+        else
+            snprintf(out, out_size, "matum_fn_%s", name);
+    } else if (overloaded &&
+               !(decl->type == AST_EXTERN_DECL && decl->is_extern_decl)) {
+        snprintf(out, out_size, "%s__ov%d", name, symbol->overload_index);
+    } else {
         snprintf(out, out_size, "%s", name);
+    }
 }
 
 static void emit_global_name(const char *name, char *out, size_t out_size) {
@@ -458,8 +596,10 @@ static int expr_is_string(FuncCtx *fc, ASTNode *node) {
             return 1;
         return is_global_string(node->value);
     }
-    if (node->type == AST_FUNC_CALL)
-        return is_string_func(node->call_name);
+    if (node->type == AST_FUNC_CALL) {
+        ASTNode *decl = resolve_function_call(fc, node);
+        return decl && decl->func_ret_type == TYPE_STRING;
+    }
     return 0;
 }
 
@@ -486,15 +626,33 @@ static VarType expr_type(FuncCtx *fc, ASTNode *node) {
             return TYPE_I32;
         case AST_STRING:
             return TYPE_STRING;
+        case AST_NULL:
+            return type_make_pointer(TYPE_VOID);
+        case AST_CAST:
+            return node->var_type;
         case AST_IDENT: {
             LocalVar *v = funcctx_find_var(fc, node->value);
-            if (v) return v->var_type;
+            if (v) return v->is_array ? type_make_pointer(v->var_type) : v->var_type;
+            if (is_global_array(node->value))
+                return type_make_pointer(find_global_array_type(node->value));
             if (is_global_string(node->value)) return TYPE_STRING;
             return find_global_var_type(node->value);
         }
         case AST_BINARY: {
             VarType lt = expr_type(fc, node->left);
             VarType rt = expr_type(fc, node->right);
+            if (type_is_pointer(lt)) {
+                if (strcmp(node->binary_op, "+") == 0 ||
+                    (strcmp(node->binary_op, "-") == 0 && !type_is_pointer(rt)))
+                    return lt;
+                if (strcmp(node->binary_op, "-") == 0 && type_is_pointer(rt))
+                    return TYPE_ISIZE;
+                if (strcmp(node->binary_op, "==") == 0 ||
+                    strcmp(node->binary_op, "!=") == 0)
+                    return TYPE_BOOL;
+            } else if (type_is_pointer(rt) && strcmp(node->binary_op, "+") == 0) {
+                return rt;
+            }
             if (is_float_type(lt) || is_float_type(rt)) {
                 if (lt == TYPE_F64 || rt == TYPE_F64) return TYPE_F64;
                 return TYPE_F32;
@@ -503,17 +661,121 @@ static VarType expr_type(FuncCtx *fc, ASTNode *node) {
             return TYPE_I32;
         }
         case AST_UNARY:
+            if (strcmp(node->unary_op, "address") == 0) {
+                if (node->unary_expr->type == AST_IDENT) {
+                    LocalVar *v = funcctx_find_var(fc, node->unary_expr->value);
+                    if ((v && v->is_array) || is_global_array(node->unary_expr->value))
+                        return type_make_pointer(v ? v->var_type :
+                                                 find_global_array_type(node->unary_expr->value));
+                }
+                return type_make_pointer(expr_type(fc, node->unary_expr));
+            }
+            if (strcmp(node->unary_op, "dereference") == 0) {
+                VarType operand_type = expr_type(fc, node->unary_expr);
+                return type_is_pointer(operand_type) ? type_pointee(operand_type) : TYPE_INT;
+            }
             return expr_type(fc, node->unary_expr);
-        case AST_FUNC_CALL:
-            return find_user_func_ret_type(node->call_name);
+        case AST_FUNC_CALL: {
+            if (strcmp(node->call_name, "read_file_arg") == 0)
+                return TYPE_INT;
+            ASTNode *decl = resolve_function_call(fc, node);
+            return decl ? decl->func_ret_type : TYPE_INT;
+        }
         case AST_ARRAY_ACCESS: {
             LocalVar *v = funcctx_find_var(fc, node->array_access_name);
             if (v) return v->var_type;
-            return TYPE_I32;
+            return find_global_array_type(node->array_access_name);
         }
         default:
             return TYPE_INT;
     }
+}
+
+static int expr_is_array_argument(FuncCtx *fc, ASTNode *node) {
+    if (!node || node->type != AST_IDENT)
+        return 0;
+    LocalVar *local = funcctx_find_var(fc, node->value);
+    if (local)
+        return local->is_array;
+    return is_global_array(node->value);
+}
+
+static ASTNode *resolve_function_call(FuncCtx *fc, const ASTNode *call) {
+    ASTNode *single_match = NULL;
+    int overload_count = 0;
+    for (int i = 0; i < g_function_count; i++) {
+        ASTNode *decl = g_functions[i].decl;
+        if (strcmp(decl->func_name, call->call_name) == 0) {
+            overload_count++;
+            single_match = decl;
+        }
+    }
+    if (overload_count == 0) {
+        codegen_error("call to undeclared function");
+        return NULL;
+    }
+    if (overload_count == 1)
+        return single_match;
+
+    ASTNode *match = NULL;
+    int best_score = INT_MAX;
+    int best_matches = 0;
+    for (int i = 0; i < g_function_count; i++) {
+        ASTNode *decl = g_functions[i].decl;
+        if (strcmp(decl->func_name, call->call_name) != 0 ||
+            decl->param_count != call->arg_count)
+            continue;
+
+        int exact_match = 1;
+        int score = 0;
+        for (int arg = 0; arg < call->arg_count; arg++) {
+            VarType actual_type = expr_type(fc, call->args[arg]);
+            VarType expected_type = decl->param_types[arg];
+            int actual_array = expr_is_array_argument(fc, call->args[arg]);
+            int expected_array = decl->is_array_param && decl->is_array_param[arg];
+            if (actual_array != expected_array) {
+                exact_match = 0;
+                break;
+            }
+            if (actual_type == expected_type)
+                continue;
+            if (type_is_integer(actual_type) && type_is_integer(expected_type)) {
+                int size_delta = type_size(actual_type) - type_size(expected_type);
+                score += 1 + (size_delta < 0 ? -size_delta : size_delta);
+                continue;
+            }
+            if (is_float_type(actual_type) && is_float_type(expected_type)) {
+                score += 1 + ((actual_type == TYPE_F64) !=
+                              (expected_type == TYPE_F64));
+                continue;
+            }
+            if ((type_is_integer(actual_type) && is_float_type(expected_type)) ||
+                (is_float_type(actual_type) && type_is_integer(expected_type))) {
+                int size_delta = type_size(actual_type) - type_size(expected_type);
+                score += 4 + (size_delta < 0 ? -size_delta : size_delta);
+                continue;
+            }
+            exact_match = 0;
+            break;
+        }
+        if (exact_match) {
+            if (score < best_score) {
+                match = decl;
+                best_score = score;
+                best_matches = 1;
+            } else if (score == best_score) {
+                best_matches++;
+            }
+        }
+    }
+
+    if (best_matches == 1)
+        return match;
+    if (best_matches > 1)
+        codegen_error("ambiguous overloaded function call");
+    else
+        codegen_error("no matching overload for function call");
+    return NULL;
 }
 
 static int expr_is_float(FuncCtx *fc, ASTNode *node) {
@@ -720,9 +982,25 @@ static void emit_store_array(CodeBuf *cb, FuncCtx *fc, const char *name, int ind
     if ((v && v->is_string) || (!v && is_global_string(name)))
         return;  /* String 是不可变切片，不允许 s[i] = ... */
 
+    VarType element_type = v ? v->var_type : find_global_array_type(name);
+    int element_size = type_size(element_type);
     emit_array_base(cb, fc, name);
     buf_appendf(cb, "    mov ecx, dword ptr [rbp %d]\n", index_offset);
-    buf_append(cb, "    mov dword ptr [rdx + rcx*4], eax\n");
+    if (element_size != 1)
+        buf_appendf(cb, "    imul rcx, %d\n", element_size);
+    if (is_float_type(element_type)) {
+        if (element_type == TYPE_F64)
+            buf_append(cb, "    movsd qword ptr [rdx + rcx], xmm0\n");
+        else
+            buf_append(cb, "    movss dword ptr [rdx + rcx], xmm0\n");
+    } else if (type_is_pointer(element_type) || is_64bit_type(element_type))
+        buf_append(cb, "    mov qword ptr [rdx + rcx], rax\n");
+    else if (is_1byte_type(element_type))
+        buf_append(cb, "    mov byte ptr [rdx + rcx], al\n");
+    else if (is_2byte_type(element_type))
+        buf_append(cb, "    mov word ptr [rdx + rcx], ax\n");
+    else
+        buf_append(cb, "    mov dword ptr [rdx + rcx], eax\n");
 }
 
 /* ---- emit load from array element ---- */
@@ -734,8 +1012,71 @@ static void emit_load_array(CodeBuf *cb, FuncCtx *fc, const char *name, int inde
     buf_appendf(cb, "    mov ecx, dword ptr [rbp %d]\n", index_offset);
     if (is_str)
         buf_append(cb, "    movzx eax, byte ptr [rdx + rcx]\n");
-    else
-        buf_append(cb, "    mov eax, dword ptr [rdx + rcx*4]\n");
+    else {
+        VarType element_type = v ? v->var_type : find_global_array_type(name);
+        int element_size = type_size(element_type);
+        if (element_size != 1)
+            buf_appendf(cb, "    imul rcx, %d\n", element_size);
+        if (is_float_type(element_type)) {
+            if (element_type == TYPE_F64)
+                buf_append(cb, "    movsd xmm0, qword ptr [rdx + rcx]\n");
+            else
+                buf_append(cb, "    movss xmm0, dword ptr [rdx + rcx]\n");
+        } else if (type_is_pointer(element_type) || is_64bit_type(element_type))
+            buf_append(cb, "    mov rax, qword ptr [rdx + rcx]\n");
+        else if (is_1byte_type(element_type))
+            buf_append(cb, "    movzx eax, byte ptr [rdx + rcx]\n");
+        else if (is_2byte_type(element_type))
+            buf_append(cb, "    movzx eax, word ptr [rdx + rcx]\n");
+        else
+            buf_append(cb, "    mov eax, dword ptr [rdx + rcx]\n");
+    }
+}
+
+static void emit_address_ident(CodeBuf *cb, FuncCtx *fc, const char *name) {
+    LocalVar *v = funcctx_find_var(fc, name);
+    char gname[128];
+    if (v) {
+        if (v->is_array) {
+            emit_array_base(cb, fc, name);
+            buf_append(cb, "    mov rax, rdx\n");
+        } else {
+            buf_appendf(cb, "    lea rax, [rbp %d]\n", v->offset);
+        }
+        return;
+    }
+    if (is_global_array(name)) {
+        emit_global_name(name, gname, sizeof(gname));
+        emit_symbol_lea(cb, "rax", gname);
+        return;
+    }
+    emit_global_name(name, gname, sizeof(gname));
+    emit_symbol_lea(cb, "rax", gname);
+}
+
+static void emit_load_indirect(CodeBuf *cb, VarType type) {
+    if (!type_is_pointer(type) && type == TYPE_VOID) {
+        codegen_error("cannot dereference pointer(void)");
+        buf_append(cb, "    ud2\n");
+    } else if (type == TYPE_STRING) {
+        buf_append(cb, "    mov r11, rax\n");
+        buf_append(cb, "    mov rax, qword ptr [r11]\n");
+        buf_append(cb, "    mov rdx, qword ptr [r11 + 8]\n");
+    } else if (is_float_type(type)) {
+        buf_append(cb, "    mov r11, rax\n");
+        if (type == TYPE_F64)
+            buf_append(cb, "    movsd xmm0, qword ptr [r11]\n");
+        else
+            buf_append(cb, "    movss xmm0, dword ptr [r11]\n");
+    } else if (type_is_pointer(type) || is_64bit_type(type)) {
+        buf_append(cb, "    mov rax, qword ptr [rax]\n");
+    } else if (is_1byte_type(type)) {
+        buf_append(cb, "    movzx eax, byte ptr [rax]\n");
+    } else if (is_2byte_type(type)) {
+        buf_append(cb, "    movzx eax, word ptr [rax]\n");
+    } else {
+        buf_append(cb, "    mov eax, dword ptr [rax]\n");
+    }
 }
 
 /* ---- 输出一个 Unicode 码点（UTF-8）----
@@ -1077,6 +1418,38 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             buf_appendf(cb, "    mov eax, %s\n", node->value);
             break;
 
+        case AST_NULL:
+            buf_append(cb, "    xor eax, eax\n");
+            break;
+
+        case AST_CAST: {
+            VarType source_type = expr_type(fc, node->expr);
+            if (!((type_is_pointer(source_type) &&
+                   (type_is_pointer(node->var_type) || type_is_integer(node->var_type))) ||
+                  (type_is_integer(source_type) && type_is_pointer(node->var_type)))) {
+                codegen_error("cast requires a pointer or integer source and target type");
+            }
+            gen_expr(cb, fc, node->expr);
+            if (type_is_pointer(source_type) && type_is_integer(node->var_type)) {
+                int size = type_size(node->var_type);
+                if (size == 1)
+                    buf_append(cb, is_signed_integer_type(node->var_type)
+                                       ? "    movsx rax, al\n"
+                                       : "    movzx eax, al\n");
+                else if (size == 2)
+                    buf_append(cb, is_signed_integer_type(node->var_type)
+                                       ? "    movsx rax, ax\n"
+                                       : "    movzx eax, ax\n");
+                else if (size == 4)
+                    buf_append(cb, is_signed_integer_type(node->var_type)
+                                       ? "    movsxd rax, eax\n"
+                                       : "    mov eax, eax\n");
+            } else if (type_is_integer(source_type) && type_is_pointer(node->var_type)) {
+                emit_integer_extension(cb, source_type);
+            }
+            break;
+        }
+
         case AST_FLOAT: {
             VarType ft = expr_type(fc, node);
             int is_f64 = (ft == TYPE_F64);
@@ -1125,6 +1498,105 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
 
         case AST_BINARY: {
             const char *op = node->binary_op;
+            VarType left_type = expr_type(fc, node->left);
+            VarType right_type = expr_type(fc, node->right);
+            int left_pointer = type_is_pointer(left_type);
+            int right_pointer = type_is_pointer(right_type);
+
+            if (left_pointer || right_pointer) {
+                int is_comparison = strcmp(op, "==") == 0 || strcmp(op, "!=") == 0;
+                if (is_comparison) {
+                    int null_comparison =
+                        (node->left->type == AST_NULL && right_pointer) ||
+                        (node->right->type == AST_NULL && left_pointer);
+                    if (!left_pointer || !right_pointer || left_type != right_type) {
+                        if (!null_comparison)
+                            codegen_error("pointer equality requires matching pointer types (or null)");
+                    }
+                    gen_expr(cb, fc, node->left);
+                    buf_append(cb, "    push rax\n");
+                    gen_expr(cb, fc, node->right);
+                    buf_append(cb, "    pop rcx\n");
+                    buf_append(cb, "    cmp rcx, rax\n");
+                    buf_append(cb, strcmp(op, "==") == 0
+                                       ? "    sete al\n    movzx eax, al\n"
+                                       : "    setne al\n    movzx eax, al\n");
+                    break;
+                }
+
+                if (strcmp(op, "+") == 0 &&
+                    ((left_pointer && type_is_integer(right_type)) ||
+                     (right_pointer && type_is_integer(left_type)))) {
+                    VarType pointer_type = left_pointer ? left_type : right_type;
+                    VarType pointee = type_pointee(pointer_type);
+                    int scale = type_size(pointee);
+                    if (pointee == TYPE_VOID || scale == 0) {
+                        codegen_error("pointer arithmetic is not allowed for pointer(void)");
+                        buf_append(cb, "    ud2\n");
+                        break;
+                    }
+                    if (left_pointer) {
+                        gen_expr(cb, fc, node->left);
+                        buf_append(cb, "    push rax\n");
+                        gen_expr(cb, fc, node->right);
+                        emit_integer_extension(cb, right_type);
+                        if (scale != 1)
+                            buf_appendf(cb, "    imul rax, %d\n", scale);
+                        buf_append(cb, "    pop rcx\n    add rcx, rax\n    mov rax, rcx\n");
+                    } else {
+                        gen_expr(cb, fc, node->left);
+                        emit_integer_extension(cb, left_type);
+                        buf_append(cb, "    push rax\n");
+                        gen_expr(cb, fc, node->right);
+                        buf_append(cb, "    pop rcx\n");
+                        if (scale != 1)
+                            buf_appendf(cb, "    imul rcx, %d\n", scale);
+                        buf_append(cb, "    add rax, rcx\n");
+                    }
+                    break;
+                }
+
+                if (strcmp(op, "-") == 0 && left_pointer &&
+                    type_is_integer(right_type)) {
+                    VarType pointee = type_pointee(left_type);
+                    int scale = type_size(pointee);
+                    if (pointee == TYPE_VOID || scale == 0) {
+                        codegen_error("pointer arithmetic is not allowed for pointer(void)");
+                        buf_append(cb, "    ud2\n");
+                        break;
+                    }
+                    gen_expr(cb, fc, node->left);
+                    buf_append(cb, "    push rax\n");
+                    gen_expr(cb, fc, node->right);
+                    emit_integer_extension(cb, right_type);
+                    if (scale != 1)
+                        buf_appendf(cb, "    imul rax, %d\n", scale);
+                    buf_append(cb, "    mov rcx, rax\n    pop rax\n    sub rax, rcx\n");
+                    break;
+                }
+
+                if (strcmp(op, "-") == 0 && left_pointer && right_pointer) {
+                    VarType pointee = type_pointee(left_type);
+                    int scale = type_size(pointee);
+                    if (left_type != right_type || pointee == TYPE_VOID || scale == 0) {
+                        codegen_error("pointer subtraction requires matching non-void pointer types");
+                        buf_append(cb, "    ud2\n");
+                        break;
+                    }
+                    gen_expr(cb, fc, node->left);
+                    buf_append(cb, "    push rax\n");
+                    gen_expr(cb, fc, node->right);
+                    buf_append(cb, "    mov rcx, rax\n    pop rax\n    sub rax, rcx\n");
+                    if (scale != 1)
+                        buf_appendf(cb, "    mov rcx, %d\n    cqo\n    idiv rcx\n", scale);
+                    break;
+                }
+
+                codegen_error("unsupported pointer operation");
+                buf_append(cb, "    ud2\n");
+                break;
+            }
+
             int is_fp = expr_is_float(fc, node);
             VarType ft = expr_type(fc, node);
             int is_f64 = (ft == TYPE_F64);
@@ -1378,6 +1850,42 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
         }
 
         case AST_UNARY: {
+            if (strcmp(node->unary_op, "address") == 0) {
+                ASTNode *operand = node->unary_expr;
+                if (operand->type == AST_IDENT) {
+                    emit_address_ident(cb, fc, operand->value);
+                } else if (operand->type == AST_ARRAY_ACCESS) {
+                    char nm[64];
+                    snprintf(nm, sizeof(nm), "__address_idx_%d", g_arr_tmp_serial++);
+                    int idx_off = funcctx_add_local(fc, nm);
+                    gen_expr(cb, fc, operand->array_access_index);
+                    emit_store_local(cb, fc, nm);
+                    emit_array_base(cb, fc, operand->array_access_name);
+                    VarType element_type = expr_type(fc, operand);
+                    int element_size = type_size(element_type);
+                    buf_appendf(cb, "    mov ecx, dword ptr [rbp %d]\n", idx_off);
+                    if (element_size != 1)
+                        buf_appendf(cb, "    imul rcx, %d\n", element_size);
+                    buf_append(cb, "    add rdx, rcx\n    mov rax, rdx\n");
+                } else {
+                    codegen_error("address() requires a variable or array element");
+                    buf_append(cb, "    xor eax, eax\n");
+                }
+                break;
+            }
+            if (strcmp(node->unary_op, "dereference") == 0) {
+                VarType pointer_type = expr_type(fc, node->unary_expr);
+                if (!type_is_pointer(pointer_type)) {
+                    fprintf(stderr, "codegen error: dereference() requires a pointer, got %s\n",
+                            var_type_name(pointer_type));
+                    g_codegen_error = 1;
+                    buf_append(cb, "    ud2\n");
+                    break;
+                }
+                gen_expr(cb, fc, node->unary_expr);
+                emit_load_indirect(cb, type_pointee(pointer_type));
+                break;
+            }
             int is_fp = expr_is_float(fc, node->unary_expr);
             gen_expr(cb, fc, node->unary_expr);
             if (strcmp(node->unary_op, "-") == 0) {
@@ -1451,6 +1959,10 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 break;
             }
 
+            ASTNode *decl = resolve_function_call(fc, node);
+            if (!decl && strcmp(node->call_name, "read_file_arg") != 0)
+                break;
+
             int nargs = node->arg_count;
             int slot_offsets[32];
             int is_float_arg[32];
@@ -1459,8 +1971,11 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
 
             for (int i = 0; i < nargs; i++) {
                 int is_str = expr_is_string(fc, node->args[i]);
-                int is_flt = expr_is_float(fc, node->args[i]);
                 VarType at = expr_type(fc, node->args[i]);
+                VarType expected_type = decl && i < decl->param_count
+                    ? decl->param_types[i] : at;
+                int pass_in_xmm = is_float_type(expected_type) &&
+                    (is_float_type(at) || type_is_integer(at));
                 int serial = g_call_tmp_serial++;
                 char nm[64];
 
@@ -1482,12 +1997,13 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     is_float_arg[slot_count] = 0;
                     arg_types[slot_count] = TYPE_I64;
                     slot_count++;
-                } else if (is_flt) {
-                    int is_f64 = (at == TYPE_F64);
+                } else if (pass_in_xmm) {
+                    int is_f64 = (expected_type == TYPE_F64);
                     snprintf(nm, sizeof(nm), "__carg_%d_%d", serial, i);
-                    int off = funcctx_add_local_typed(fc, nm, at);
+                    int off = funcctx_add_local_typed(fc, nm, expected_type);
 
                     gen_expr(cb, fc, node->args[i]);
+                    emit_call_arg_conversion(cb, at, expected_type);
                     if (is_f64)
                         buf_appendf(cb, "    movsd qword ptr [rbp %d], xmm0\n", off);
                     else
@@ -1495,18 +2011,19 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
 
                     slot_offsets[slot_count] = off;
                     is_float_arg[slot_count] = 1;
-                    arg_types[slot_count] = at;
+                    arg_types[slot_count] = expected_type;
                     slot_count++;
                 } else {
                     snprintf(nm, sizeof(nm), "__carg_%d_%d", serial, i);
                     int off = funcctx_add_local(fc, nm);
 
                     gen_expr(cb, fc, node->args[i]);
+                    emit_call_arg_conversion(cb, at, expected_type);
                     buf_appendf(cb, "    mov qword ptr [rbp %d], rax\n", off);
 
                     slot_offsets[slot_count] = off;
                     is_float_arg[slot_count] = 0;
-                    arg_types[slot_count] = at;
+                    arg_types[slot_count] = expected_type;
                     slot_count++;
                 }
             }
@@ -1539,7 +2056,10 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             buf_append(cb, "    sub rsp, 32\n");
             {
                 char cname[128];
-                emit_func_name(node->call_name, cname, sizeof(cname));
+                if (decl)
+                    emit_func_name(decl, cname, sizeof(cname));
+                else
+                    snprintf(cname, sizeof(cname), "%s", node->call_name);
                 buf_appendf(cb, "    call %s\n", cname);
             }
             buf_append(cb, "    add rsp, 32\n");
@@ -1563,6 +2083,8 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     if (!is_user_func(g_externs[i]) && !is_intrinsic(g_externs[i]))
                         buf_appendf(cb, "EXTERN %s:PROC\n", g_externs[i]);
                 }
+                buf_append(cb, "EXTERN __argc:DWORD\n");
+                buf_append(cb, "EXTERN __argv:QWORD\n");
                 buf_append(cb, "PUBLIC main\n");
                 buf_append(cb, "    .code\n\n");
             } else {
@@ -1609,7 +2131,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
 
             /* function label */
             char fname[128];
-            emit_func_name(node->func_name, fname, sizeof(fname));
+            emit_func_name(node, fname, sizeof(fname));
             if (is_masm())
                 buf_appendf(cb, "%s PROC\n", fname);
             else
@@ -1763,7 +2285,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
 
         case AST_ARRAY_DECL:
             /* 栈上分配数组空间（每个元素按 4 字节处理） */
-            funcctx_add_array(fc, node->array_name, node->array_size);
+            funcctx_add_array(fc, node->array_name, node->array_size, node->var_type);
             break;
 
         case AST_ASSIGN: {
@@ -1790,6 +2312,41 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             } else {
                 gen_expr(cb, fc, node->assign_expr);
                 emit_store_local(cb, fc, node->assign_name);
+            }
+            break;
+        }
+
+        case AST_DEREF_ASSIGN: {
+            VarType pointer_type = expr_type(fc, node->deref_target);
+            if (!type_is_pointer(pointer_type)) {
+                codegen_error("dereference assignment requires a pointer");
+                break;
+            }
+            VarType value_type = type_pointee(pointer_type);
+            if (value_type == TYPE_VOID) {
+                codegen_error("cannot assign through pointer(void)");
+                break;
+            }
+            gen_expr(cb, fc, node->deref_target);
+            buf_append(cb, "    push rax\n");
+            gen_expr(cb, fc, node->deref_value);
+            buf_append(cb, "    pop r11\n");
+            if (value_type == TYPE_STRING) {
+                buf_append(cb, "    mov qword ptr [r11], rax\n");
+                buf_append(cb, "    mov qword ptr [r11 + 8], rdx\n");
+            } else if (is_float_type(value_type)) {
+                if (value_type == TYPE_F64)
+                    buf_append(cb, "    movsd qword ptr [r11], xmm0\n");
+                else
+                    buf_append(cb, "    movss dword ptr [r11], xmm0\n");
+            } else if (type_is_pointer(value_type) || is_64bit_type(value_type)) {
+                buf_append(cb, "    mov qword ptr [r11], rax\n");
+            } else if (is_1byte_type(value_type)) {
+                buf_append(cb, "    mov byte ptr [r11], al\n");
+            } else if (is_2byte_type(value_type)) {
+                buf_append(cb, "    mov word ptr [r11], ax\n");
+            } else {
+                buf_append(cb, "    mov dword ptr [r11], eax\n");
             }
             break;
         }
@@ -1885,6 +2442,7 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
     strlit_reset();
     floatlit_reset();
     g_target = target;
+    g_codegen_error = 0;
 
     FuncCtx fc;
     funcctx_init(&fc);
@@ -2112,8 +2670,17 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
                     else if (sz == 2) buf_append(&cb, "    WORD ?\n");
                     else if (sz == 1) buf_append(&cb, "    BYTE ?\n");
                     else              buf_append(&cb, "    DWORD ?\n");
-                } else
-                    buf_appendf(&cb, "    DWORD %d DUP (?)\n", stmt->array_size);
+                } else {
+                    int elem_size = type_size(stmt->var_type);
+                    if (elem_size == 8)
+                        buf_appendf(&cb, "    QWORD %d DUP (?)\n", stmt->array_size);
+                    else if (elem_size == 2)
+                        buf_appendf(&cb, "    WORD %d DUP (?)\n", stmt->array_size);
+                    else if (elem_size == 1)
+                        buf_appendf(&cb, "    BYTE %d DUP (?)\n", stmt->array_size);
+                    else
+                        buf_appendf(&cb, "    DWORD %d DUP (?)\n", stmt->array_size);
+                }
             } else {
                 buf_appendf(&cb, "    .globl %s\n", gname);
                 buf_appendf(&cb, "%s:\n", gname);
@@ -2122,13 +2689,178 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
                 else if (stmt->type == AST_VAR_DECL)
                     buf_appendf(&cb, "    .zero %d\n", type_size(stmt->var_type));
                 else
-                    buf_appendf(&cb, "    .zero %d\n", stmt->array_size * 4);
+                    buf_appendf(&cb, "    .zero %d\n",
+                                stmt->array_size * type_size(stmt->var_type));
             }
         }
     }
 
-    if (is_masm())
+    if (is_masm()) {
+        {
+            int found_src_buf = 0;
+            for (int i = 0; i < g_global_var_count; i++) {
+                if (strcmp(g_global_var_names[i], "src_buf") == 0)
+                    found_src_buf = 1;
+            }
+            if (!found_src_buf) {
+                for (int i = 0; i < g_global_array_count; i++) {
+                    if (strcmp(g_global_arrays[i], "src_buf") == 0)
+                        found_src_buf = 1;
+                }
+            }
+            if (!found_src_buf) {
+                buf_append(&cb, "\n    .data?\n");
+                buf_append(&cb, "PUBLIC matum_g_src_buf\n");
+                buf_append(&cb, "matum_g_src_buf:\n");
+                buf_append(&cb, "    DWORD 131072 DUP (?)\n");
+                buf_append(&cb, "PUBLIC matum_g_src_len\n");
+                buf_append(&cb, "matum_g_src_len:\n");
+                buf_append(&cb, "    DWORD ?\n");
+            }
+        }
+
+        {
+            int found_out_buf = 0;
+            for (int i = 0; i < g_global_var_count; i++) {
+                if (strcmp(g_global_var_names[i], "out_buf") == 0)
+                    found_out_buf = 1;
+            }
+            if (!found_out_buf) {
+                for (int i = 0; i < g_global_array_count; i++) {
+                    if (strcmp(g_global_arrays[i], "out_buf") == 0)
+                        found_out_buf = 1;
+                }
+            }
+            if (!found_out_buf) {
+                buf_append(&cb, "PUBLIC matum_g_out_buf\n");
+                buf_append(&cb, "matum_g_out_buf:\n");
+                buf_append(&cb, "    DWORD 1048576 DUP (?)\n");
+                buf_append(&cb, "PUBLIC matum_g_out_len\n");
+                buf_append(&cb, "matum_g_out_len:\n");
+                buf_append(&cb, "    DWORD ?\n");
+            }
+        }
+
+        {
+            int found_src_name = 0;
+            for (int i = 0; i < g_global_var_count; i++) {
+                if (strcmp(g_global_var_names[i], "matum_g_src_name") == 0)
+                    found_src_name = 1;
+            }
+            if (!found_src_name) {
+                for (int i = 0; i < g_global_array_count; i++) {
+                    if (strcmp(g_global_arrays[i], "matum_g_src_name") == 0)
+                        found_src_name = 1;
+                }
+            }
+            if (!found_src_name) {
+                buf_append(&cb, "PUBLIC matum_g_src_name\n");
+                buf_append(&cb, "matum_g_src_name:\n");
+                buf_append(&cb, "    DWORD 512 DUP (?)\n");
+            }
+        }
+
+        buf_append(&cb, "\n    .code\n");
+        buf_append(&cb, "read_file_arg PROC\n");
+        buf_append(&cb, "    push rbp\n");
+        buf_append(&cb, "    mov rbp, rsp\n");
+        buf_append(&cb, "    sub rsp, 128\n");
+        buf_append(&cb, "    mov [rbp-8], r12\n");
+        buf_append(&cb, "    mov [rbp-16], r13\n");
+        buf_append(&cb, "    lea rax, __argc\n");
+        buf_append(&cb, "    mov eax, dword ptr [rax]\n");
+        buf_append(&cb, "    cmp eax, 1\n");
+        buf_append(&cb, "    jle no_file_arg\n");
+        buf_append(&cb, "    lea rax, __argv\n");
+        buf_append(&cb, "    mov rax, qword ptr [rax]\n");
+        buf_append(&cb, "    mov rcx, qword ptr [rax+8]\n");
+        /* copy filename to src_name for out_flush_to_file */
+        buf_append(&cb, "    mov r11, rcx\n");
+        buf_append(&cb, "    lea r10, matum_g_src_name\n");
+        buf_append(&cb, "copy_src_name_rf:\n");
+        buf_append(&cb, "    movzx eax, byte ptr [r11]\n");
+        buf_append(&cb, "    mov byte ptr [r10], al\n");
+        buf_append(&cb, "    inc r11\n");
+        buf_append(&cb, "    inc r10\n");
+        buf_append(&cb, "    test eax, eax\n");
+        buf_append(&cb, "    jnz copy_src_name_rf\n");
+        buf_append(&cb, "    mov edx, 080000000H\n");
+        buf_append(&cb, "    mov r8d, 1\n");
+        buf_append(&cb, "    xor r9d, r9d\n");
+        buf_append(&cb, "    sub rsp, 32\n");
+        buf_append(&cb, "    mov qword ptr [rsp+32], 3\n");
+        buf_append(&cb, "    mov dword ptr [rsp+40], 128\n");
+        buf_append(&cb, "    mov qword ptr [rsp+48], 0\n");
+        buf_append(&cb, "    call CreateFileA\n");
+        buf_append(&cb, "    add rsp, 32\n");
+        buf_append(&cb, "    cmp rax, -1\n");
+        buf_append(&cb, "    je file_open_error_rf\n");
+        buf_append(&cb, "    mov r12, rax\n");
+        buf_append(&cb, "    xor r13d, r13d\n");
+        buf_append(&cb, "    mov dword ptr [rbp-32], 0\n");
+        buf_append(&cb, "read_loop_rf:\n");
+        buf_append(&cb, "    mov rcx, r12\n");
+        buf_append(&cb, "    lea rdx, [rbp-24]\n");
+        buf_append(&cb, "    mov r8d, 1\n");
+        buf_append(&cb, "    lea r9, [rbp-28]\n");
+        buf_append(&cb, "    sub rsp, 32\n");
+        buf_append(&cb, "    mov qword ptr [rsp+32], 0\n");
+        buf_append(&cb, "    call ReadFile\n");
+        buf_append(&cb, "    add rsp, 32\n");
+        buf_append(&cb, "    test eax, eax\n");
+        buf_append(&cb, "    je read_error_rf\n");
+        buf_append(&cb, "    cmp dword ptr [rbp-28], 0\n");
+        buf_append(&cb, "    je read_done_rf\n");
+        buf_append(&cb, "    movzx eax, byte ptr [rbp-24]\n");
+        buf_append(&cb, "    lea rdx, matum_g_src_buf\n");
+        buf_append(&cb, "    mov byte ptr [rdx+r13], al\n");
+        buf_append(&cb, "    inc r13d\n");
+        buf_append(&cb, "    cmp r13d, 131071\n");
+        buf_append(&cb, "    jl read_loop_rf\n");
+        buf_append(&cb, "    mov rcx, r12\n");
+        buf_append(&cb, "    lea rdx, [rbp-24]\n");
+        buf_append(&cb, "    mov r8d, 1\n");
+        buf_append(&cb, "    lea r9, [rbp-28]\n");
+        buf_append(&cb, "    sub rsp, 32\n");
+        buf_append(&cb, "    mov qword ptr [rsp+32], 0\n");
+        buf_append(&cb, "    call ReadFile\n");
+        buf_append(&cb, "    add rsp, 32\n");
+        buf_append(&cb, "    test eax, eax\n");
+        buf_append(&cb, "    je read_error_rf\n");
+        buf_append(&cb, "    cmp dword ptr [rbp-28], 0\n");
+        buf_append(&cb, "    je read_done_rf\n");
+        buf_append(&cb, "    mov dword ptr [rbp-32], -3\n");
+        buf_append(&cb, "    jmp read_done_rf\n");
+        buf_append(&cb, "read_error_rf:\n");
+        buf_append(&cb, "    mov dword ptr [rbp-32], -2\n");
+        buf_append(&cb, "read_done_rf:\n");
+        buf_append(&cb, "    lea rax, matum_g_src_len\n");
+        buf_append(&cb, "    mov dword ptr [rax], r13d\n");
+        buf_append(&cb, "    mov rcx, r12\n");
+        buf_append(&cb, "    sub rsp, 32\n");
+        buf_append(&cb, "    call CloseHandle\n");
+        buf_append(&cb, "    add rsp, 32\n");
+        buf_append(&cb, "    cmp dword ptr [rbp-32], 0\n");
+        buf_append(&cb, "    jne file_read_error_rf\n");
+        buf_append(&cb, "    mov eax, r13d\n");
+        buf_append(&cb, "    jmp exit_read_rf\n");
+        buf_append(&cb, "no_file_arg:\n");
+        buf_append(&cb, "    mov eax, -1\n");
+        buf_append(&cb, "    jmp exit_read_rf\n");
+        buf_append(&cb, "file_open_error_rf:\n");
+        buf_append(&cb, "    mov eax, -2\n");
+        buf_append(&cb, "    jmp exit_read_rf\n");
+        buf_append(&cb, "file_read_error_rf:\n");
+        buf_append(&cb, "    mov eax, dword ptr [rbp-32]\n");
+        buf_append(&cb, "exit_read_rf:\n");
+        buf_append(&cb, "    mov r12, [rbp-8]\n");
+        buf_append(&cb, "    mov r13, [rbp-16]\n");
+        buf_append(&cb, "    mov rsp, rbp\n");
+        buf_append(&cb, "    pop rbp\n");
+        buf_append(&cb, "    ret\n");
+        buf_append(&cb, "read_file_arg ENDP\n");
         buf_append(&cb, "\nEND\n");
+    }
 
     funcctx_free(&fc);
     return cb.buf;

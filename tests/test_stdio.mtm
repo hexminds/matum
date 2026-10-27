@@ -1,8 +1,0 @@
-int main() {
-    putchar(65);
-    puts("BC");
-    print_int(123);
-    println();
-    print_str("done\n");
-    return 0;
-}

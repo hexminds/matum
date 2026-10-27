@@ -1,21 +1,48 @@
 # build.ps1 - Build matumc using CMake
 # Usage:
-#   .\build.ps1              # Debug build
-#   .\build.ps1 -Release     # Release build
-#   .\build.ps1 -Clean       # Clean only, no build
+#   .\build.ps1                # Debug build, run tests
+#   .\build.ps1 -Release       # Release build, run tests
+#   .\build.ps1 -Clean         # Clean only, no build
+#   .\build.ps1 -SkipTest      # Debug build, skip tests
+#   .\build.ps1 -Test basics   # Build, then run basics category only
 
 param(
     [switch]$Clean,
     [switch]$Release,
-    [switch]$Verbose
+    [switch]$Verbose,
+    [switch]$SkipTest,
+    [string]$Test
 )
 
 $ErrorActionPreference = "Stop"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+# [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
+#Write-Output "开始构建"
 $Root = $PSScriptRoot
 $BuildDir = Join-Path $Root "build"
 $Config = if ($Release) { "Release" } else { "Debug" }
+
+# ---- Ensure VS build tools (ml64, link) are available ----
+$SetupEnv = Join-Path $Root "setup_env.ps1"
+$ml64 = Get-Command ml64.exe -ErrorAction SilentlyContinue
+if (-not $ml64) {
+    if (Test-Path $SetupEnv) {
+        Write-Host "VS tools not found; running setup_env.ps1 ..." -ForegroundColor Yellow
+        & $SetupEnv
+        # vcvars sets up env variables; ml64 will be in PATH now
+        $ml64 = Get-Command ml64.exe -ErrorAction SilentlyContinue
+        if (-not $ml64) {
+            Write-Error "ml64.exe still not found after running setup_env.ps1."
+            exit 1
+        }
+    } else {
+        Write-Host "ml64.exe not found and setup_env.ps1 is missing." -ForegroundColor Red
+        Write-Host "Run 'setup_env.ps1' manually first, or install Visual Studio 2022+."
+        exit 1
+    }
+}
+
+# ---- Ensure CMake is available (NOT the cargo/cmake wrapper) ---
 
 function Find-CMake {
     $cmake = Get-Command cmake -ErrorAction SilentlyContinue
@@ -137,6 +164,22 @@ if (Test-Path $ExePath) {
 } else {
     Write-Error "Build succeeded but matumc executable not found in $BuildDir"
     exit 1
+}
+
+# ============================================================
+# Run tests
+# ============================================================
+if (-not $SkipTest) {
+    $TestScript = Join-Path $Root "test.ps1"
+    if (Test-Path $TestScript) {
+        Write-Host ""
+        Write-Host "Running tests..." -ForegroundColor Cyan
+        if ($Test) {
+            & $TestScript -Category $Test
+        } else {
+            & $TestScript
+        }
+    }
 }
 
 exit 0

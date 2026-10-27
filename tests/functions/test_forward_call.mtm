@@ -1,0 +1,36 @@
+// Test: forward function calls
+// Functions can be called before they are defined in the same module.
+
+// a() is defined at the bottom, but called from main()
+function main(): int {
+    let x: i32 = a();
+    let y: i32 = b(10);
+    print(x);
+    println();
+    print(y);
+    println();
+    return 0;
+}
+
+// c() is defined before d(), but d() calls c() in its body
+// d() is called from b() - this tests interleaved forward refs
+function b(n: int): int {
+    return d(n);
+}
+
+function d(n: int): int {
+    return c(n) + 1;
+}
+
+function c(n: int): int {
+    // e is called before defined within same scope
+    return e(n);
+}
+
+function e(n: int): int {
+    return n * 2;
+}
+
+function a(): int {
+    return 42;
+}

@@ -1,25 +1,25 @@
 // matum language example - Hello World with various features
 
-int add(int a, int b) {
+function add(a: int, b: int): int {
     return a + b;
 }
 
-int factorial(int n) {
+function factorial(n: int): int {
     if (n <= 1) {
         return 1;
     }
     return n * factorial(n - 1);
 }
 
-int main() {
-    int x = 10;
-    int y = 20;
-    char arr[256];
+function main(): int {
+    let x: i32 = 10;
+    let y: i32 = 20;
+    let arr: i8[256];
 
     print(add(x, y));
 
-    int i = 0;
-    int sum = 0;
+    let i: i32 = 0;
+    let sum: i32 = 0;
     while (i < 10) {
         sum = sum + i;
         i = i + 1;

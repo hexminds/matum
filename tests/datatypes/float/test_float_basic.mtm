@@ -1,24 +1,24 @@
-int main() {
-    f32 a = 3.14;
-    f64 b = 2.718;
-    f32 c = 1.5;
-    f32 d = 0.5;
+function main(): int {
+    let a: f32 = 3.14;
+    let b: f64 = 2.718;
+    let c: f32 = 1.5;
+    let d: f32 = 0.5;
 
-    f32 x = 10.0;
-    f32 y = 3.0;
-    f32 z = x + y;
+    let x: f32 = 10.0;
+    let y: f32 = 3.0;
+    let z: f32 = x + y;
 
-    f64 p = 100.0;
-    f64 q = 7.0;
-    f64 r = p - q;
+    let p: f64 = 100.0;
+    let q: f64 = 7.0;
+    let r: f64 = p - q;
 
-    f32 mul_result = 2.0 * 3.0;
-    f64 div_result = 10.0 / 4.0;
+    let mul_result: f32 = 2.0 * 3.0;
+    let div_result: f64 = 10.0 / 4.0;
 
-    f32 neg_a = -a;
+    let neg_a: f32 = -a;
 
-    f32 f64_to_f32 = b;
-    f64 f32_to_f64 = a;
+    let f64_to_f32: f32 = b;
+    let f32_to_f64: f64 = a;
 
     return 0;
 }

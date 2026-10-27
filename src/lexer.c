@@ -69,6 +69,17 @@ static void skip_comment(Lexer *lex) {
     }
 }
 
+static void skip_block_comment(Lexer *lex) {
+    while (lex->current_char != '\0') {
+        if (lex->current_char == '*' && peek(lex) == '/') {
+            advance(lex);
+            advance(lex);
+            return;
+        }
+        advance(lex);
+    }
+}
+
 static Token *read_number(Lexer *lex) {
     int start_col = lex->col;
     char buf[64];
@@ -224,19 +235,35 @@ static Token *read_ident(Lexer *lex) {
     if (strcmp(buf, "i8") == 0)     return token_new(TOK_I8, buf, lex->line, start_col);
     if (strcmp(buf, "i16") == 0)    return token_new(TOK_I16, buf, lex->line, start_col);
     if (strcmp(buf, "i32") == 0)    return token_new(TOK_I32, buf, lex->line, start_col);
-    if (strcmp(buf, "i64") == 0)    return token_new(TOK_I64, buf, lex->line, start_col);
+    if (strcmp(buf, "i64") == 0 || strcmp(buf, "long") == 0)
+        return token_new(TOK_I64, buf, lex->line, start_col);
     if (strcmp(buf, "u8") == 0)     return token_new(TOK_U8, buf, lex->line, start_col);
-    if (strcmp(buf, "u16") == 0)    return token_new(TOK_U16, buf, lex->line, start_col);
-    if (strcmp(buf, "u32") == 0)    return token_new(TOK_U32, buf, lex->line, start_col);
-    if (strcmp(buf, "u64") == 0)    return token_new(TOK_U64, buf, lex->line, start_col);
+    if (strcmp(buf, "u16") == 0 || strcmp(buf, "word") == 0)
+        return token_new(TOK_U16, buf, lex->line, start_col);
+    if (strcmp(buf, "u32") == 0 || strcmp(buf, "dword") == 0)
+        return token_new(TOK_U32, buf, lex->line, start_col);
+    if (strcmp(buf, "u64") == 0 || strcmp(buf, "qword") == 0)
+        return token_new(TOK_U64, buf, lex->line, start_col);
     if (strcmp(buf, "f32") == 0)    return token_new(TOK_F32, buf, lex->line, start_col);
     if (strcmp(buf, "f64") == 0)    return token_new(TOK_F64, buf, lex->line, start_col);
     if (strcmp(buf, "byte") == 0)   return token_new(TOK_BYTE, buf, lex->line, start_col);
+    if (strcmp(buf, "short") == 0)  return token_new(TOK_I16, buf, lex->line, start_col);
     if (strcmp(buf, "usize") == 0)  return token_new(TOK_USIZE, buf, lex->line, start_col);
     if (strcmp(buf, "isize") == 0)  return token_new(TOK_ISIZE, buf, lex->line, start_col);
+    if (strcmp(buf, "pointer") == 0) return token_new(TOK_POINTER, buf, lex->line, start_col);
+    if (strcmp(buf, "address") == 0) return token_new(TOK_ADDRESS, buf, lex->line, start_col);
+    if (strcmp(buf, "dereference") == 0) return token_new(TOK_DEREFERENCE, buf, lex->line, start_col);
+    if (strcmp(buf, "cast") == 0)    return token_new(TOK_CAST, buf, lex->line, start_col);
+    if (strcmp(buf, "null") == 0)    return token_new(TOK_NULL, buf, lex->line, start_col);
     if (strcmp(buf, "extern") == 0) return token_new(TOK_EXTERN, buf, lex->line, start_col);
+    if (strcmp(buf, "import") == 0) return token_new(TOK_IMPORT, buf, lex->line, start_col);
+    if (strcmp(buf, "export") == 0) return token_new(TOK_EXPORT, buf, lex->line, start_col);
+    if (strcmp(buf, "module") == 0) return token_new(TOK_MODULE, buf, lex->line, start_col);
+    if (strcmp(buf, "let") == 0)    return token_new(TOK_LET, buf, lex->line, start_col);
+    if (strcmp(buf, "function") == 0) return token_new(TOK_FUNCTION, buf, lex->line, start_col);
     if (strcmp(buf, "if") == 0)     return token_new(TOK_IF, buf, lex->line, start_col);
     if (strcmp(buf, "else") == 0)   return token_new(TOK_ELSE, buf, lex->line, start_col);
+    if (strcmp(buf, "elseif") == 0) return token_new(TOK_ELSEIF, buf, lex->line, start_col);
     if (strcmp(buf, "while") == 0)  return token_new(TOK_WHILE, buf, lex->line, start_col);
     if (strcmp(buf, "return") == 0) return token_new(TOK_RETURN, buf, lex->line, start_col);
     if (strcmp(buf, "continue") == 0) return token_new(TOK_CONTINUE, buf, lex->line, start_col);
@@ -258,6 +285,14 @@ Token *lexer_next_token(Lexer *lex) {
             advance(lex);
             advance(lex);
             skip_comment(lex);
+            continue;
+        }
+
+        /* 跳过注释 / * */
+        if (lex->current_char == '/' && peek(lex) == '*') {
+            advance(lex);
+            advance(lex);
+            skip_block_comment(lex);
             continue;
         }
 
@@ -293,7 +328,9 @@ Token *lexer_next_token(Lexer *lex) {
             case '[': advance(lex); return token_new(TOK_LBRACKET, "[", lex->line, col);
             case ']': advance(lex); return token_new(TOK_RBRACKET, "]", lex->line, col);
             case ';': advance(lex); return token_new(TOK_SEMICOLON, ";", lex->line, col);
+            case ':': advance(lex); return token_new(TOK_COLON, ":", lex->line, col);
             case ',': advance(lex); return token_new(TOK_COMMA, ",", lex->line, col);
+            case '.': advance(lex); return token_new(TOK_DOT, ".", lex->line, col);
         }
 
         /* 双字符 Token */

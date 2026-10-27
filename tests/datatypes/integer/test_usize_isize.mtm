@@ -1,34 +1,25 @@
 // test_usize_isize.mtm - usize/isize types (8 bytes on x86-64)
-
-int main() {
-    usize a = 0;
+function main(): int {
+    let a: usize = 0;
     print(a);
-
-    usize b = 1024;
+    let b: usize = 1024;
     print(b);
-
-    usize c = 65536;
+    let c: usize = 65536;
     print(c);
-
-    usize d = 42;
+    let d: usize = 42;
     print(d);
-
-    usize x = 100;
-    usize y = 200;
+    let x: usize = 100;
+    let y: usize = 200;
     print(x + y);
-
-    isize e = 0;
+    let e: isize = 0;
     print(e);
-
-    isize f = -512;
+    let f: isize = -512;
     print(f);
-
-    isize g = 42;
+    let g: isize = 42;
     print(g);
-
-    isize p = 1000;
-    isize q = -300;
+    let p: isize = 1000;
+    let q: isize = -300;
     print(p + q);
-
     return 0;
 }
+

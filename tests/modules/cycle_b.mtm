@@ -1,0 +1,7 @@
+module cycle_b;
+
+import "cycle_a.mtm";
+
+function cycle_b_value(): int {
+    return 2;
+}

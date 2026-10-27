@@ -1,0 +1,38 @@
+struct Inner {
+    value: int;
+}
+
+struct Point {
+    x: int;
+    y: char;
+    inner: Inner;
+    label: String;
+}
+
+let src_buf: char [131072];
+let src_len: int;
+let src_name: char [512];
+let global_point: Point;
+
+function main(): int {
+    let point: Point;
+    point.x = 10;
+    point.y = 20;
+    point.inner.value = 30;
+    point.label = "local";
+    let copy: Point = point;
+
+    global_point = copy;
+    global_point.x = global_point.x + 1;
+    global_point.inner.value = global_point.inner.value + 2;
+    global_point.label = "global";
+
+    print(copy.x);
+    print(copy.y);
+    print(copy.inner.value);
+    print(copy.label);
+    print(global_point.x);
+    print(global_point.inner.value);
+    print(global_point.label);
+    return 0;
+}

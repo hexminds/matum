@@ -1,0 +1,9 @@
+function main(): int {
+    putchar(65);
+    puts("BC");
+    print_int(123);
+    println();
+    print("done\n");
+    return 0;
+}
+

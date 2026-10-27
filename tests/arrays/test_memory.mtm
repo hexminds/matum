@@ -1,0 +1,31 @@
+function main(): int {
+    let source: byte [6];
+    let destination: byte [6];
+    source[0] = 1;
+    source[1] = 2;
+    source[2] = 3;
+    source[3] = 4;
+    source[4] = 5;
+    source[5] = 6;
+    if (memory_copy(address(destination[0]), address(source[0]), 6) ==
+        address(destination[0])) { print(1); } else { print(0); }
+    print(destination[0]);
+    print(memory_compare(address(destination[0]), address(source[0]), 6));
+    if (memory_set(address(destination[2]), 255, 2) ==
+        address(destination[2])) { print(1); } else { print(0); }
+    print(destination[2]);
+    print(destination[3]);
+    destination[2] = 3;
+    destination[3] = 4;
+    if (memory_move(address(destination[1]), address(destination[0]), 4) ==
+        address(destination[1])) { print(1); } else { print(0); }
+    print(destination[0]);
+    print(destination[1]);
+    print(destination[2]);
+    print(destination[3]);
+    print(destination[4]);
+    print(memory_compare(address(source[0]), address(destination[2]), 1) < 0);
+    print(memory_compare(null, null, 0));
+    return 0;
+}
+

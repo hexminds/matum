@@ -4,6 +4,7 @@
 /* AST 节点类型 */
 typedef enum {
     AST_PROGRAM,        /* 程序根节点 */
+    AST_IMPORT,         /* import "path.mtm"; */
     AST_EXTERN_DECL,    /* extern 函数声明 */
     AST_FUNC_DEF,       /* 函数定义 */
     AST_BLOCK,          /* 语句块 { ... } */
@@ -25,6 +26,9 @@ typedef enum {
     AST_IDENT,          /* 标识符 */
     AST_ARRAY_ACCESS,   /* 数组访问: arr[expr] */
     AST_FUNC_CALL,      /* 函数调用 */
+    AST_NULL,           /* null pointer literal */
+    AST_CAST,           /* explicit cast */
+    AST_DEREF_ASSIGN,   /* dereference(p) = expr */
 } ASTNodeType;
 
 /* 变量类型 */
@@ -51,12 +55,23 @@ typedef enum {
     TYPE_ISIZE,     /* target-dependent: 64-bit on x86-64 */
 } VarType;
 
+#define TYPE_POINTER_FLAG 0x10000
+#define TYPE_POINTER_DEPTH_SHIFT 8
+#define TYPE_POINTER_BASE_MASK 0xFF
+
+int type_is_pointer(VarType type);
+VarType type_make_pointer(VarType pointee);
+VarType type_pointee(VarType pointer_type);
+int type_is_integer(VarType type);
+
 /* AST 节点 */
 typedef struct ASTNode {
     ASTNodeType type;
     VarType var_type;       /* 用于变量声明和函数返回类型 */
+    int is_exported;        /* 顶层函数或变量是否导出 */
 
     /* AST_PROGRAM, AST_BLOCK */
+    char *module_name;      /* AST_PROGRAM: optional declared module name */
     struct ASTNode **stmts;
     int stmt_count;
     int stmt_cap;
@@ -87,6 +102,8 @@ typedef struct ASTNode {
     char *array_assign_name;
     struct ASTNode *array_index;
     struct ASTNode *array_assign_expr;
+    struct ASTNode *deref_target;
+    struct ASTNode *deref_value;
 
     /* AST_IF */
     struct ASTNode *if_cond;
@@ -125,6 +142,7 @@ typedef struct ASTNode {
 
 /* 创建 AST 节点 */
 ASTNode *ast_new_program(void);
+ASTNode *ast_new_import(const char *path);
 ASTNode *ast_new_block(void);
 ASTNode *ast_new_extern_decl(VarType ret_type, const char *name,
                              ASTNode **params, VarType *param_types, int param_count,
@@ -150,6 +168,9 @@ ASTNode *ast_new_string(const char *value);
 ASTNode *ast_new_ident(const char *name);
 ASTNode *ast_new_array_access(const char *name, ASTNode *index);
 ASTNode *ast_new_func_call(const char *name, ASTNode **args, int arg_count);
+ASTNode *ast_new_null(void);
+ASTNode *ast_new_cast(VarType target_type, ASTNode *expr);
+ASTNode *ast_new_deref_assign(ASTNode *target, ASTNode *value);
 
 /* 向 program/block 添加语句 */
 void ast_add_stmt(ASTNode *block, ASTNode *stmt);

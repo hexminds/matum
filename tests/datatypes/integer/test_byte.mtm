@@ -1,24 +1,18 @@
 // test_byte.mtm - byte type (1 byte, alias for u8, 0..255)
-
-int main() {
-    byte a = 0;
+function main(): int {
+    let a: byte = 0;
     print(a);
-
-    byte b = 255;
+    let b: byte = 255;
     print(b);
-
-    byte c = 65;
+    let c: byte = 65;
     print(c);
-
-    byte d = 127;
+    let d: byte = 127;
     print(d);
-
-    byte e = 42;
+    let e: byte = 42;
     print(e);
-
-    byte x = 100;
-    byte y = 55;
+    let x: byte = 100;
+    let y: byte = 55;
     print(x + y);
-
     return 0;
 }
+

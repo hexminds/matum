@@ -1,0 +1,21 @@
+function main(): int {
+    let bytes: byte [4];
+    let length: i32 = 0;
+    print(byte_buffer_append(bytes, length, 4, 65));
+    length = length + 1;
+    print(byte_buffer_read(bytes, length, 0));
+    print(byte_buffer_write(bytes, length, 0, 255));
+    print(byte_buffer_read(bytes, length, 0));
+    print(byte_buffer_write(bytes, length, 0, 256));
+    print(byte_buffer_read(bytes, length, 4));
+    print(byte_buffer_append(bytes, length, 4, 66));
+    length = length + 1;
+    print(byte_buffer_append(bytes, length, 4, 67));
+    length = length + 1;
+    print(byte_buffer_append(bytes, length, 4, 68));
+    length = length + 1;
+    print(byte_buffer_append(bytes, length, 4, 69));
+    print(byte_buffer_read(bytes, length, 2));
+    return 0;
+}
+

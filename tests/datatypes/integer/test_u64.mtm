@@ -1,24 +1,18 @@
 // test_u64.mtm - u64 type (8 bytes, unsigned)
-
-int main() {
-    u64 a = 0;
+function main(): int {
+    let a: u64 = 0;
     print(a);
-
-    u64 b = 200000;
+    let b: u64 = 200000;
     print(b);
-
-    u64 c = 42;
+    let c: u64 = 42;
     print(c);
-
-    u64 d = 100000;
+    let d: u64 = 100000;
     print(d);
-
-    u64 x = 100000;
-    u64 y = 200000;
+    let x: u64 = 100000;
+    let y: u64 = 200000;
     print(x + y);
-
-    u64 z = 1000000;
+    let z: u64 = 1000000;
     print(z / 100);
-
     return 0;
 }
+

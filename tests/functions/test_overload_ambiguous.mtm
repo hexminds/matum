@@ -1,0 +1,12 @@
+// expect_error: ambiguous overloaded function call
+function select(value: i32): int {
+    return value;
+}
+function select(value: u32): int {
+    return value;
+}
+function main(): int {
+    let value: i16 = 1;
+    return select(value);
+}
+

@@ -43,6 +43,8 @@ tmp_gcc_test/
 
 # Temp test output
 test_out*.txt
+tests/_test_tmp/
+tests/test_reports/
 
 # Root-level build leftovers (now in build/)
 matumc.exe

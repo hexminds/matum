@@ -1,58 +1,44 @@
 // test_type_functions.mtm - function parameters and return types
 // NOTE: Small signed types (i8, i16) have sign extension limitations
 // when returned from functions, so we test with positive values only
-
-i32 add_i32(i32 a, i32 b) {
+function add_i32(a: i32, b: i32): i32 {
     return a + b;
 }
-
-i64 add_i64(i64 a, i64 b) {
+function add_i64(a: i64, b: i64): i64 {
     return a + b;
 }
-
-u8 add_u8(u8 a, u8 b) {
+function add_u8(a: u8, b: u8): u8 {
     return a + b;
 }
-
-u32 add_u32(u32 a, u32 b) {
+function add_u32(a: u32, b: u32): u32 {
     return a + b;
 }
-
-bool not_bool(bool x) {
+function not_bool(x: bool): bool {
     if (x) {
         return 0;
     }
     return 1;
 }
-
-i16 mul_i16(i16 a, i16 b) {
+function mul_i16(a: i16, b: i16): i16 {
     return a * b;
 }
-
-i8 neg_i8(i8 x) {
+function neg_i8(x: i8): i8 {
     return -x;
 }
-
-int main() {
+function main(): int {
     print(add_i32(10, 20));
     print(add_i32(-5, 15));
-
     print(add_i64(1000, 2000));
     print(add_i64(-500, 800));
-
     print(add_u8(100, 50));
     print(add_u8(10, 20));
-
     print(add_u32(50000, 10000));
-
     print(not_bool(1));
     print(not_bool(0));
-
     print(mul_i16(10, 20));
     print(mul_i16(5, 6));
-
     print(neg_i8(42));
     print(neg_i8(10));
-
     return 0;
 }
+

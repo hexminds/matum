@@ -452,6 +452,36 @@
             <td>32 位有符号整数，兼容旧代码</td>
           </tr>
           <tr>
+            <td><code>byte</code></td>
+            <td><code>u8</code></td>
+            <td>8 位无符号整数</td>
+          </tr>
+          <tr>
+            <td><code>word</code></td>
+            <td><code>u16</code></td>
+            <td>16 位无符号整数</td>
+          </tr>
+          <tr>
+            <td><code>dword</code></td>
+            <td><code>u32</code></td>
+            <td>32 位无符号整数</td>
+          </tr>
+          <tr>
+            <td><code>qword</code></td>
+            <td><code>u64</code></td>
+            <td>64 位无符号整数</td>
+          </tr>
+          <tr>
+            <td><code>short</code></td>
+            <td><code>i16</code></td>
+            <td>16 位有符号整数</td>
+          </tr>
+          <tr>
+            <td><code>long</code></td>
+            <td><code>i64</code></td>
+            <td>64 位有符号整数</td>
+          </tr>
+          <tr>
             <td><code>char</code></td>
             <td><code>i8</code></td>
             <td>8 位有符号整数，兼容旧代码</td>
@@ -469,8 +499,7 @@
         </tbody>
       </table>
 
-      <div class="note"><strong>注意：</strong>新代码建议使用 <code>i32</code>/<code>i8</code> 而非
-        <code>int</code>/<code>char</code>，语义更明确。</div>
+      <p>别名与对应的定宽整数类型具有相同的类型身份；使用别名不会创建新的整数类型。</p>
 
       <h2 id="control">2. 控制流关键字</h2>
 
@@ -541,9 +570,24 @@
         </thead>
         <tbody>
           <tr>
+            <td><code>module</code></td>
+            <td><code>module name;</code></td>
+            <td>声明当前源文件的模块名；名称允许点分段，段内仅允许字母、数字、<code>_</code>、<code>-</code>；每个文件最多一次且必须位于文件开头</td>
+          </tr>
+          <tr>
             <td><code>extern</code></td>
             <td><code>extern 返回类型 函数名(参数列表);</code></td>
             <td>声明外部函数（由链接器提供实现）</td>
+          </tr>
+          <tr>
+            <td><code>import</code></td>
+            <td><code>import "path.mtm";</code></td>
+            <td>导入相对当前文件路径的模块，导出符号按原名可用</td>
+          </tr>
+          <tr>
+            <td><code>export</code></td>
+            <td><code>export function ...</code> / <code>export let ...</code></td>
+            <td>导出顶层函数或变量；默认私有</td>
           </tr>
         </tbody>
       </table>
@@ -551,6 +595,21 @@
       <pre><code><span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_i32</span>(<span class="type">i32</span> n);
 <span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_f64</span>(<span class="type">f64</span> x);
 <span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_bool</span>(<span class="type">bool</span> b);</code></pre>
+
+      <p>模块名由一个或多个非空段组成，以 <code>.</code> 分隔；段内仅允许 <code>0-9</code>、<code>a-z</code>、<code>A-Z</code>、<code>_</code>、<code>-</code>，不允许开头/结尾的点或连续点。模块名在一次编译加载的模块图中必须唯一；未声明名称的文件保持匿名模块。导入仍使用相对文件路径，导出符号在导入方按原名使用。Matum 编译器的自举源码 <code>matumc.mtm</code> 声明为 <code>module core;</code>。模块只加载一次；循环导入、重复模块名、导出名冲突以及访问私有符号都会报错。下面的两个文件分别是 <code>app.mtm</code> 和 <code>math.mtm</code>：</p>
+      <pre><code><span class="kw">module</span> app.v2_core-test;
+
+<span class="kw">import</span> "math.mtm";
+
+<span class="kw">function</span> <span class="fn">main</span>(): <span class="type">int</span> {
+    <span class="kw">return</span> add(20, 22);
+}</code></pre>
+      <pre><code><span class="kw">module</span> core.math-2;
+
+<span class="kw">export</span> <span class="kw">function</span> <span class="fn">add</span>(a: <span class="type">i32</span>, b: <span class="type">i32</span>): <span class="type">i32</span> {
+    <span class="kw">return</span> a + b;
+    <span class="kw">return</span> a + b;
+}</code></pre>
 
       <h2 id="operators">4. 运算符</h2>
 
@@ -834,7 +893,8 @@
       <h3>8.4 完整示例</h3>
       <pre><code><span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_i32</span>(<span class="type">i32</span> n);
 <span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_bool</span>(<span class="type">bool</span> b);
-<span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_str</span>(<span class="type">String</span> s);
+<span class="kw">extern</span> <span class="type">void</span> <span class="fn">print</span>(<span class="type">int</span> n);
+<span class="kw">extern</span> <span class="type">void</span> <span class="fn">print</span>(<span class="type">String</span> s);
 
 <span class="type">bool</span> <span class="fn">is_prime</span>(<span class="type">i32</span> n) {
     <span class="kw">if</span> (n &lt; <span class="num">2</span>) { <span class="kw">return</span> <span class="num">0</span> == <span class="num">1</span>; }
@@ -962,8 +1022,23 @@
             <td>&mdash;</td>
           </tr>
           <tr>
+            <td><code>module</code></td>
+            <td><span class="badge badge-decl">模块</span></td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
             <td><code>extern</code></td>
             <td><span class="badge badge-decl">声明</span></td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>import</code></td>
+            <td><span class="badge badge-decl">模块</span></td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>export</code></td>
+            <td><span class="badge badge-decl">模块</span></td>
             <td>&mdash;</td>
           </tr>
           <tr>

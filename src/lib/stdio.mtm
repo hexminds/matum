@@ -1,0 +1,169 @@
+// matum stdio 风格的标准输入输出库
+// 这个文件是平台无关的统一 API；真正的平台差异在
+//   stdio_win.mtm / stdio_linux.mtm
+// 中实现，编译器会按目标平台自动选择。
+
+import "stdio_intrinsics.mtm";
+
+// 平台后端
+function __io_init(): void ;
+function __io_putc(c: int): void ;
+function __io_putb(b: int): void ;
+function __io_getb(): int ;
+
+let __io_ready: i32 = 0;
+
+function __io_ensure(): void {
+    if (__io_ready == 0) {
+        __io_init();
+        __io_ready = 1;
+    }
+}
+
+// ---------- 输出 ----------
+
+function putchar(c: int): void {
+    __io_ensure();
+    __io_putc(c);
+}
+
+function print_char(c: int): void {
+    putchar(c);
+}
+
+function print_int(n: int): void {
+    __io_ensure();
+    if (n < 0) {
+        __io_putc(45);          // '-'
+        n = -n;
+    }
+    if (n >= 10) {
+        print_int(n / 10);
+    }
+    __io_putc(48 + n - n / 10 * 10);
+}
+
+function print(n: int): void {
+    print_int(n);
+    __io_putc(10);              // '\n'
+}
+
+function println(): void {
+    __io_ensure();
+    __io_putc(10);
+}
+
+// char[] 保存 UTF-8 字节
+function print_chars(s: char[]): void {
+    __io_ensure();
+    let i: i32 = 0;
+    while (s[i] != 0) {
+        __io_putb(s[i]);
+        i = i + 1;
+    }
+}
+
+// ---------- String 切片查询 ----------
+
+function str_len(s: String): int {
+    return __str_len(s);
+}
+
+function str_is_empty(s: String): int {
+    return __str_len(s) == 0;
+}
+
+function str_byte_at(s: String, i: int): int {
+    return s[i];
+}
+
+function str_slice(s: String, start: int, end: int): String {
+    return __str_slice(s, start, end);
+}
+
+function str_eq(a: String, b: String): int {
+    let na: i32 = __str_len(a);
+    let nb: i32 = __str_len(b);
+    if (na != nb) { return 0; }
+    let i: i32 = 0;
+    while (i < na) {
+        if (a[i] != b[i]) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+// String 是 UTF-8 字节切片
+function print(s: String): void {
+    __io_ensure();
+    let n: i32 = __str_len(s);
+    let i: i32 = 0;
+    while (i < n) {
+        __io_putb(s[i]);
+        i = i + 1;
+    }
+}
+
+function print_str(s: String): void {
+    // Compatibility wrapper; prefer print(String).
+    print(s);
+}
+
+function puts(s: String): void {
+    print(s);
+    __io_putb(10);
+}
+
+// 当前实现直接写到底层，没有用户态缓冲区；保留 stdio 风格接口。
+function flush(): void {
+}
+
+// ---------- 输入 ----------
+
+// 读取一个 Unicode 码点（UTF-8 解码）；EOF 返回 -1。
+function getchar(): int {
+    __io_ensure();
+    let b: i32 = __io_getb();
+    if (b < 0) { return -1; }
+    if (b < 128) { return b; }
+    if (b < 192) { return 65533; }  // 非法 UTF-8，U+FFFD
+
+    let n: i32;
+    let cp: i32;
+    if (b < 224) {
+        n = 1;
+        cp = b - 192;
+    } elseif (b < 240) {
+        n = 2;
+        cp = b - 224;
+    } else {
+        n = 3;
+        cp = b - 240;
+    }
+
+    while (n > 0) {
+        let c: i32 = __io_getb();
+        if (c < 0) { return -1; }
+        if (c < 128 || c >= 192) { return 65533; }
+        cp = cp * 64 + (c - 128);
+        n = n - 1;
+    }
+    return cp;
+}
+
+// 读取 UTF-8 字节到 buf，最多 max-1 字节；去掉换行，返回字节数。
+function read_line(buf: char[], max: int): int {
+    if (max <= 0) { return 0; }
+    __io_ensure();
+    let i: i32 = 0;
+    while (i < max - 1) {
+        let b: i32 = __io_getb();
+        if (b < 0) { break; }
+        if (b == 10) { break; }
+        if (b == 13) { continue; }
+        buf[i] = b;
+        i = i + 1;
+    }
+    buf[i] = 0;
+    return i;
+}

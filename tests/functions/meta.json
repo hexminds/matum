@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "函数与重载",
+    "description": "函数定义、递归、重载解析、歧义检测与前向声明"
+  },
+  "en": {
+    "name": "Functions",
+    "description": "Function definitions, recursion, overload resolution, forward declarations"
+  },
+  "order": 3
+}

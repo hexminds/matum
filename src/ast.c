@@ -5,6 +5,24 @@
 #include "utils.h"
 
 const char *var_type_name(VarType t) {
+    static char pointer_name[64];
+    if (type_is_pointer(t)) {
+        int depth = ((int)t >> TYPE_POINTER_DEPTH_SHIFT) & 0xFF;
+        VarType base = (VarType)((int)t & TYPE_POINTER_BASE_MASK);
+        int pointers = depth;
+        int used = 0;
+        while (pointers-- > 0 && used < (int)sizeof(pointer_name) - 1) {
+            used += snprintf(pointer_name + used, sizeof(pointer_name) - (size_t)used,
+                             "pointer(");
+        }
+        used += snprintf(pointer_name + used, sizeof(pointer_name) - (size_t)used,
+                         "%s", var_type_name(base));
+        while (depth-- > 0 && used < (int)sizeof(pointer_name) - 1) {
+            used += snprintf(pointer_name + used, sizeof(pointer_name) - (size_t)used,
+                             ")");
+        }
+        return pointer_name;
+    }
     switch (t) {
         case TYPE_INT:    return "int";
         case TYPE_CHAR:   return "char";
@@ -28,6 +46,52 @@ const char *var_type_name(VarType t) {
     }
 }
 
+int type_is_pointer(VarType type) {
+    return (((int)type & TYPE_POINTER_FLAG) != 0);
+}
+
+VarType type_make_pointer(VarType pointee) {
+    int depth = 1;
+    int base = (int)pointee;
+    if (type_is_pointer(pointee)) {
+        depth = (((int)pointee >> TYPE_POINTER_DEPTH_SHIFT) & 0xFF) + 1;
+        base = (int)pointee & TYPE_POINTER_BASE_MASK;
+    }
+    if (depth > 255)
+        return TYPE_VOID;
+    return (VarType)(TYPE_POINTER_FLAG | (depth << TYPE_POINTER_DEPTH_SHIFT) | base);
+}
+
+VarType type_pointee(VarType pointer_type) {
+    int depth = ((int)pointer_type >> TYPE_POINTER_DEPTH_SHIFT) & 0xFF;
+    int base = (int)pointer_type & TYPE_POINTER_BASE_MASK;
+    if (depth <= 1)
+        return (VarType)base;
+    return (VarType)(TYPE_POINTER_FLAG | ((depth - 1) << TYPE_POINTER_DEPTH_SHIFT) | base);
+}
+
+int type_is_integer(VarType type) {
+    switch (type) {
+        case TYPE_INT:
+        case TYPE_CHAR:
+        case TYPE_BOOL:
+        case TYPE_I8:
+        case TYPE_I16:
+        case TYPE_I32:
+        case TYPE_I64:
+        case TYPE_U8:
+        case TYPE_U16:
+        case TYPE_U32:
+        case TYPE_U64:
+        case TYPE_BYTE:
+        case TYPE_USIZE:
+        case TYPE_ISIZE:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 static ASTNode *ast_alloc(ASTNodeType type) {
     ASTNode *node = (ASTNode *)calloc(1, sizeof(ASTNode));
     node->type = type;
@@ -40,6 +104,12 @@ ASTNode *ast_new_program(void) {
     node->stmt_cap = 16;
     node->stmts = (ASTNode **)malloc(sizeof(ASTNode *) * node->stmt_cap);
     node->stmt_count = 0;
+    return node;
+}
+
+ASTNode *ast_new_import(const char *path) {
+    ASTNode *node = ast_alloc(AST_IMPORT);
+    node->value = safe_strdup(path);
     return node;
 }
 
@@ -200,6 +270,24 @@ ASTNode *ast_new_func_call(const char *name, ASTNode **args, int arg_count) {
     return node;
 }
 
+ASTNode *ast_new_null(void) {
+    return ast_alloc(AST_NULL);
+}
+
+ASTNode *ast_new_cast(VarType target_type, ASTNode *expr) {
+    ASTNode *node = ast_alloc(AST_CAST);
+    node->var_type = target_type;
+    node->expr = expr;
+    return node;
+}
+
+ASTNode *ast_new_deref_assign(ASTNode *target, ASTNode *value) {
+    ASTNode *node = ast_alloc(AST_DEREF_ASSIGN);
+    node->deref_target = target;
+    node->deref_value = value;
+    return node;
+}
+
 void ast_add_stmt(ASTNode *block, ASTNode *stmt) {
     if (block->stmt_count >= block->stmt_cap) {
         block->stmt_cap *= 2;
@@ -213,7 +301,18 @@ void ast_free(ASTNode *node) {
 
     int i;
     switch (node->type) {
+        case AST_IMPORT:
+            free(node->value);
+            break;
+
         case AST_PROGRAM:
+            free(node->module_name);
+            for (i = 0; i < node->stmt_count; i++) {
+                ast_free(node->stmts[i]);
+            }
+            free(node->stmts);
+            break;
+
         case AST_BLOCK:
             for (i = 0; i < node->stmt_count; i++) {
                 ast_free(node->stmts[i]);
@@ -262,6 +361,11 @@ void ast_free(ASTNode *node) {
             ast_free(node->array_assign_expr);
             break;
 
+        case AST_DEREF_ASSIGN:
+            ast_free(node->deref_target);
+            ast_free(node->deref_value);
+            break;
+
         case AST_IF:
             ast_free(node->if_cond);
             ast_free(node->if_body);
@@ -275,6 +379,7 @@ void ast_free(ASTNode *node) {
 
         case AST_RETURN:
         case AST_EXPR_STMT:
+        case AST_CAST:
             ast_free(node->expr);
             break;
 
@@ -293,6 +398,7 @@ void ast_free(ASTNode *node) {
         case AST_FLOAT:
         case AST_IDENT:
         case AST_STRING:
+        case AST_NULL:
             free(node->value);
             break;
 
@@ -325,8 +431,15 @@ void ast_print(ASTNode *node, int indent) {
     print_indent(indent);
 
     switch (node->type) {
+        case AST_IMPORT:
+            printf("IMPORT: %s\n", node->value);
+            break;
+
         case AST_PROGRAM:
-            printf("PROGRAM\n");
+            if (node->module_name)
+                printf("PROGRAM: %s\n", node->module_name);
+            else
+                printf("PROGRAM\n");
             for (int i = 0; i < node->stmt_count; i++)
                 ast_print(node->stmts[i], indent + 1);
             break;
@@ -367,6 +480,12 @@ void ast_print(ASTNode *node, int indent) {
             printf("ARRAY_ASSIGN: %s\n", node->array_assign_name);
             ast_print(node->array_index, indent + 1);
             ast_print(node->array_assign_expr, indent + 1);
+            break;
+
+        case AST_DEREF_ASSIGN:
+            printf("DEREFERENCE_ASSIGN\n");
+            ast_print(node->deref_target, indent + 1);
+            ast_print(node->deref_value, indent + 1);
             break;
 
         case AST_IF:
@@ -411,6 +530,15 @@ void ast_print(ASTNode *node, int indent) {
         case AST_UNARY:
             printf("UNARY: %s\n", node->unary_op);
             ast_print(node->unary_expr, indent + 1);
+            break;
+
+        case AST_CAST:
+            printf("CAST: %s\n", var_type_name(node->var_type));
+            ast_print(node->expr, indent + 1);
+            break;
+
+        case AST_NULL:
+            printf("NULL\n");
             break;
 
         case AST_NUMBER:

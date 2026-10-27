@@ -1,172 +1,291 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Matum 编译器架构文档</title>
-<style>
-:root {
-    --bg: #0d1117;
-    --surface: #161b22;
-    --border: #30363d;
-    --text: #c9d1d9;
-    --heading: #f0f6fc;
-    --link: #58a6ff;
-    --code-bg: #1c2128;
-    --code-text: #e6edf3;
-    --accent: #7ee787;
-    --warn: #d29922;
-    --table-header: #1f2937;
-    --table-alt: #0d1117;
-}
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    line-height: 1.7;
-    max-width: 960px;
-    margin: 0 auto;
-    padding: 2rem 1.5rem;
-}
-h1, h2, h3, h4 { color: var(--heading); margin-top: 2rem; margin-bottom: 0.5rem; }
-h1 { font-size: 2rem; border-bottom: 2px solid var(--border); padding-bottom: 0.5rem; }
-h2 { font-size: 1.5rem; border-bottom: 1px solid var(--border); padding-bottom: 0.3rem; margin-top: 2.5rem; }
-h3 { font-size: 1.2rem; margin-top: 1.5rem; }
-h4 { font-size: 1rem; }
-p { margin: 0.5rem 0; }
-a { color: var(--link); text-decoration: none; }
-a:hover { text-decoration: underline; }
-code {
-    background: var(--code-bg);
-    color: var(--code-text);
-    padding: 0.15em 0.4em;
-    border-radius: 4px;
-    font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
-    font-size: 0.9em;
-}
-pre {
-    background: var(--code-bg);
-    color: var(--code-text);
-    padding: 1rem;
-    border-radius: 6px;
-    overflow-x: auto;
-    margin: 0.8rem 0;
-    border: 1px solid var(--border);
-    font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
-    font-size: 0.85em;
-    line-height: 1.5;
-}
-pre code { background: none; padding: 0; }
-table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 0.8rem 0;
-    font-size: 0.9em;
-}
-th, td {
-    padding: 0.5rem 0.8rem;
-    border: 1px solid var(--border);
-    text-align: left;
-}
-th { background: var(--table-header); color: var(--heading); font-weight: 600; }
-tr:nth-child(even) { background: var(--table-alt); }
-blockquote {
-    border-left: 3px solid var(--accent);
-    padding-left: 1rem;
-    margin: 0.8rem 0;
-    color: var(--accent);
-}
-.warn { border-left-color: var(--warn); color: var(--warn); }
-ul, ol { padding-left: 1.5rem; margin: 0.5rem 0; }
-li { margin: 0.2rem 0; }
-.section { margin-bottom: 2rem; }
-.toc { background: var(--surface); padding: 1.2rem; border-radius: 6px; border: 1px solid var(--border); }
-.toc ul { list-style: none; padding-left: 1rem; }
-.toc a { color: var(--link); }
-.tag {
-    display: inline-block;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    padding: 0.1em 0.5em;
-    border-radius: 12px;
-    font-size: 0.8em;
-    margin-right: 0.3em;
-}
-.flow-box {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 1rem;
-    margin: 0.8rem 0;
-}
-</style>
-</head>
-<body>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Matum 编译器架构文档</title>
+        <style>
+            :root {
+                --bg: #0d1117;
+                --surface: #161b22;
+                --border: #30363d;
+                --text: #c9d1d9;
+                --heading: #f0f6fc;
+                --link: #58a6ff;
+                --code-bg: #1c2128;
+                --code-text: #e6edf3;
+                --accent: #7ee787;
+                --warn: #d29922;
+                --table-header: #1f2937;
+                --table-alt: #0d1117;
+            }
 
-<h1>Matum 编译器架构文档</h1>
-<p><span class="tag">版本 1.0</span> <span class="tag">2025-10-25</span></p>
+            * {
+                margin: 0;
+                padding: 0;
+                box-sizing: border-box;
+            }
 
-<nav class="toc">
-<h3 style="margin-top:0">目录</h3>
-<ul>
-<li><a href="#s1">1. 设计哲学</a></li>
-<li><a href="#s2">2. 系统架构</a></li>
-<li><a href="#s3">3. 编译流程</a></li>
-<li><a href="#s4">4. 数据结构</a>
-<ul>
-<li><a href="#s4-1">4.1 C 版本数据结构</a></li>
-<li><a href="#s4-2">4.2 自举版本数据结构</a></li>
-</ul></li>
-<li><a href="#s5">5. 词法分析器</a></li>
-<li><a href="#s6">6. 语法分析器</a></li>
-<li><a href="#s7">7. 代码生成器</a></li>
-<li><a href="#s8">8. 自举流程</a></li>
-<li><a href="#s9">9. 运行时系统</a></li>
-<li><a href="#s10">10. 关键实现细节</a></li>
-</ul>
-</nav>
+            body {
+                font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+                background: var(--bg);
+                color: var(--text);
+                line-height: 1.7;
+                max-width: 960px;
+                margin: 0 auto;
+                padding: 2rem 1.5rem;
+            }
 
-<!-- ============================================================ -->
-<section id="s1" class="section">
-<h2>1. 设计哲学</h2>
+            h1,
+            h2,
+            h3,
+            h4 {
+                color: var(--heading);
+                margin-top: 2rem;
+                margin-bottom: 0.5rem;
+            }
 
-<h3>1.1 核心目标</h3>
-<p>Matum 是一个<strong>自举编译器（Self-hosting Compiler）</strong>，其核心目标是：</p>
-<ul>
-<li><strong>自举能力</strong>：编译器自身可以用 matum 语言编写，并能成功编译自己</li>
-<li><strong>最小化依赖</strong>：自举后的编译器不依赖 C 运行时进行源码读取（使用 stdin/stdout）</li>
-<li><strong>确定性输出</strong>：连续两轮自编译产生完全相同的汇编代码（固定点验证）</li>
-<li><strong>跨平台后端</strong>：支持 MASM（Windows）和 GAS（Linux）两种汇编方言</li>
-</ul>
+            h1 {
+                font-size: 2rem;
+                border-bottom: 2px solid var(--border);
+                padding-bottom: 0.5rem;
+            }
 
-<h3>1.2 设计决策</h3>
-<table>
-<tr><th>决策</th><th>选择</th><th>原因</th></tr>
-<tr><td>目标平台</td><td>x86-64 Windows/Linux</td><td>主流桌面/服务器平台</td></tr>
-<tr><td>汇编方言</td><td>MASM + GAS</td><td>覆盖两大主流工具链</td></tr>
-<tr><td>自举 I/O 方式</td><td>stdin/stdout</td><td>避免鸡生蛋问题（文件I/O需要运行时）</td></tr>
-<tr><td>函数参数限制</td><td>≤ 4 个参数</td><td>简化 x64 调用约定处理</td></tr>
-<tr><td>字符串类型</td><td>String 切片（ptr+len）</td><td>零拷贝、安全</td></tr>
-<tr><td>全局变量初始化</td><td>支持 <code>int x = 0;</code></td><td>与 C 语言兼容</td></tr>
-</table>
+            h2 {
+                font-size: 1.5rem;
+                border-bottom: 1px solid var(--border);
+                padding-bottom: 0.3rem;
+                margin-top: 2.5rem;
+            }
 
-<h3>1.3 传统遵循</h3>
-<p>Matum 遵循经典编译器自举的传统做法：</p>
-<div class="flow-box">
-<pre>阶段 0: C 编译器 (matumc.exe)     ← 用 MSVC/GCC 编译 C 源码
+            h3 {
+                font-size: 1.2rem;
+                margin-top: 1.5rem;
+            }
+
+            h4 {
+                font-size: 1rem;
+            }
+
+            p {
+                margin: 0.5rem 0;
+            }
+
+            a {
+                color: var(--link);
+                text-decoration: none;
+            }
+
+            a:hover {
+                text-decoration: underline;
+            }
+
+            code {
+                background: var(--code-bg);
+                color: var(--code-text);
+                padding: 0.15em 0.4em;
+                border-radius: 4px;
+                font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+                font-size: 0.9em;
+            }
+
+            pre {
+                background: var(--code-bg);
+                color: var(--code-text);
+                padding: 1rem;
+                border-radius: 6px;
+                overflow-x: auto;
+                margin: 0.8rem 0;
+                border: 1px solid var(--border);
+                font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+                font-size: 0.85em;
+                line-height: 1.5;
+            }
+
+            pre code {
+                background: none;
+                padding: 0;
+            }
+
+            table {
+                width: 100%;
+                border-collapse: collapse;
+                margin: 0.8rem 0;
+                font-size: 0.9em;
+            }
+
+            th,
+            td {
+                padding: 0.5rem 0.8rem;
+                border: 1px solid var(--border);
+                text-align: left;
+            }
+
+            th {
+                background: var(--table-header);
+                color: var(--heading);
+                font-weight: 600;
+            }
+
+            tr:nth-child(even) {
+                background: var(--table-alt);
+            }
+
+            blockquote {
+                border-left: 3px solid var(--accent);
+                padding-left: 1rem;
+                margin: 0.8rem 0;
+                color: var(--accent);
+            }
+
+            .warn {
+                border-left-color: var(--warn);
+                color: var(--warn);
+            }
+
+            ul,
+            ol {
+                padding-left: 1.5rem;
+                margin: 0.5rem 0;
+            }
+
+            li {
+                margin: 0.2rem 0;
+            }
+
+            .section {
+                margin-bottom: 2rem;
+            }
+
+            .toc {
+                background: var(--surface);
+                padding: 1.2rem;
+                border-radius: 6px;
+                border: 1px solid var(--border);
+            }
+
+            .toc ul {
+                list-style: none;
+                padding-left: 1rem;
+            }
+
+            .toc a {
+                color: var(--link);
+            }
+
+            .tag {
+                display: inline-block;
+                background: var(--surface);
+                border: 1px solid var(--border);
+                padding: 0.1em 0.5em;
+                border-radius: 12px;
+                font-size: 0.8em;
+                margin-right: 0.3em;
+            }
+
+            .flow-box {
+                background: var(--surface);
+                border: 1px solid var(--border);
+                border-radius: 6px;
+                padding: 1rem;
+                margin: 0.8rem 0;
+            }
+        </style>
+    </head>
+    <body>
+
+        <h1>Matum 编译器架构文档</h1>
+        <p><span class="tag">版本 1.0</span> <span class="tag">2025-10-25</span></p>
+
+        <nav class="toc">
+            <h3 style="margin-top:0">目录</h3>
+            <ul>
+                <li><a href="#s1">1. 设计哲学</a></li>
+                <li><a href="#s2">2. 系统架构</a></li>
+                <li><a href="#s3">3. 编译流程</a></li>
+                <li><a href="#s4">4. 数据结构</a>
+                    <ul>
+                        <li><a href="#s4-1">4.1 C 版本数据结构</a></li>
+                        <li><a href="#s4-2">4.2 自举版本数据结构</a></li>
+                    </ul>
+                </li>
+                <li><a href="#s5">5. 词法分析器</a></li>
+                <li><a href="#s6">6. 语法分析器</a></li>
+                <li><a href="#s7">7. 代码生成器</a></li>
+                <li><a href="#s8">8. 自举流程</a></li>
+                <li><a href="#s9">9. 运行时系统</a></li>
+                <li><a href="#s10">10. 关键实现细节</a></li>
+            </ul>
+        </nav>
+
+        <!-- ============================================================ -->
+        <section id="s1" class="section">
+            <h2>1. 设计哲学</h2>
+
+            <h3>1.1 核心目标</h3>
+            <p>Matum 是一个<strong>自举编译器（Self-hosting Compiler）</strong>，其核心目标是：</p>
+            <ul>
+                <li><strong>自举能力</strong>：编译器自身可以用 matum 语言编写，并能成功编译自己</li>
+                <li><strong>最小化依赖</strong>：自举后的编译器不依赖 C 运行时进行源码读取（使用 stdin/stdout）</li>
+                <li><strong>确定性输出</strong>：连续两轮自编译产生完全相同的汇编代码（固定点验证）</li>
+                <li><strong>跨平台后端</strong>：支持 MASM（Windows）和 GAS（Linux）两种汇编方言</li>
+            </ul>
+
+            <h3>1.2 设计决策</h3>
+            <table>
+                <tr>
+                    <th>决策</th>
+                    <th>选择</th>
+                    <th>原因</th>
+                </tr>
+                <tr>
+                    <td>目标平台</td>
+                    <td>x86-64 Windows/Linux</td>
+                    <td>主流桌面/服务器平台</td>
+                </tr>
+                <tr>
+                    <td>汇编方言</td>
+                    <td>MASM + GAS</td>
+                    <td>覆盖两大主流工具链</td>
+                </tr>
+                <tr>
+                    <td>自举 I/O 方式</td>
+                    <td>stdin/stdout</td>
+                    <td>避免鸡生蛋问题（文件I/O需要运行时）</td>
+                </tr>
+                <tr>
+                    <td>函数参数限制</td>
+                    <td>≤ 4 个参数</td>
+                    <td>简化 x64 调用约定处理</td>
+                </tr>
+                <tr>
+                    <td>字符串类型</td>
+                    <td>String 切片（ptr+len）</td>
+                    <td>零拷贝、安全</td>
+                </tr>
+                <tr>
+                    <td>全局变量初始化</td>
+                    <td>支持 <code>int x = 0;</code></td>
+                    <td>与 C 语言兼容</td>
+                </tr>
+            </table>
+
+            <h3>1.3 传统遵循</h3>
+            <p>Matum 遵循经典编译器自举的传统做法：</p>
+            <div class="flow-box">
+                <pre>阶段 0: C 编译器 (matumc.exe)     ← 用 MSVC/GCC 编译 C 源码
 阶段 1: 自举编译器 (stage1.exe)   ← matumc.exe 编译 matumc.mtm
 阶段 2: 固定点验证 (stage2.exe)   ← stage1.exe 编译 matumc.mtm
 验证:    stage1.asm == stage2.asm  ← SHA256 完全一致</pre>
-</div>
-</section>
+            </div>
+        </section>
 
-<!-- ============================================================ -->
-<section id="s2" class="section">
-<h2>2. 系统架构</h2>
+        <!-- ============================================================ -->
+        <section id="s2" class="section">
+            <h2>2. 系统架构</h2>
 
-<h3>2.1 项目结构</h3>
-<pre>matum/
+            <h3>2.1 项目结构</h3>
+            <pre>matum/
 ├── src/                    # C 版本编译器源码
 │   ├── main.c              # 入口：命令行解析、文件 I/O、构建流程
 │   ├── tokens.c/h          # Token 类型定义
@@ -187,9 +306,9 @@ li { margin: 0.2rem 0; }
 ├── build.ps1               # C 版本构建脚本
 └── matumc_boot.ps1         # 自举编译器包装脚本</pre>
 
-<h3>2.2 编译管线</h3>
-<div class="flow-box">
-<pre>源码 (.mtm)
+            <h3>2.2 编译管线</h3>
+            <div class="flow-box">
+                <pre>源码 (.mtm)
     │
     ▼
 ┌─────────────┐
@@ -214,30 +333,58 @@ li { margin: 0.2rem 0; }
 │  汇编器+链接器 │  ml64/link 或 as/ld
 │  (外部工具)   │  → 可执行文件 (.exe)
 └─────────────┘</pre>
-</div>
+            </div>
 
-<h3>2.3 双版本架构</h3>
-<table>
-<tr><th>特性</th><th>C 版本 (<code>src/</code>)</th><th>自举版本 (<code>matumc.mtm</code>)</th></tr>
-<tr><td>语言</td><td>C11</td><td>Matum</td></tr>
-<tr><td>行数</td><td>~2500 行</td><td>1888 行</td></tr>
-<tr><td>文件 I/O</td><td>支持（fopen/fread）</td><td>不支持（stdin only）</td></tr>
-<tr><td>命令行参数</td><td>支持</td><td>不支持</td></tr>
-<tr><td>标准库注入</td><td>自动查找并拼接</td><td>用户手动包含</td></tr>
-<tr><td>输出目标</td><td>MASM + GAS</td><td>仅 MASM</td></tr>
-</table>
-</section>
+            <h3>2.3 双版本架构</h3>
+            <table>
+                <tr>
+                    <th>特性</th>
+                    <th>C 版本 (<code>src/</code>)</th>
+                    <th>自举版本 (<code>matumc.mtm</code>)</th>
+                </tr>
+                <tr>
+                    <td>语言</td>
+                    <td>C11</td>
+                    <td>Matum</td>
+                </tr>
+                <tr>
+                    <td>行数</td>
+                    <td>~2500 行</td>
+                    <td>1888 行</td>
+                </tr>
+                <tr>
+                    <td>文件 I/O</td>
+                    <td>支持（fopen/fread）</td>
+                    <td>不支持（stdin only）</td>
+                </tr>
+                <tr>
+                    <td>命令行参数</td>
+                    <td>支持</td>
+                    <td>不支持</td>
+                </tr>
+                <tr>
+                    <td>标准库注入</td>
+                    <td>自动查找并拼接</td>
+                    <td>用户手动包含</td>
+                </tr>
+                <tr>
+                    <td>输出目标</td>
+                    <td>MASM + GAS</td>
+                    <td>仅 MASM</td>
+                </tr>
+            </table>
+        </section>
 
-<!-- ============================================================ -->
-<section id="s3" class="section">
-<h2>3. 编译流程</h2>
+        <!-- ============================================================ -->
+        <section id="s3" class="section">
+            <h2>3. 编译流程</h2>
 
-<h3>3.1 C 版本完整流程</h3>
-<pre><code>// main.c 核心逻辑
+            <h3>3.1 C 版本完整流程</h3>
+            <pre><code>// main.c 核心逻辑
 int main(int argc, char **argv) {
     // 1. 解析命令行参数
     // 2. 读取输入文件
-    // 3. 读取标准库 (lib/stdio.mtm + stdio_win.mtm)
+    // 3. 读取标准库 (src/lib/stdio.mtm + stdio_win.mtm)
     // 4. 拼接源码: runtime + user_source
     // 5. 词法分析 → Token[]
     // 6. 语法分析 → AST
@@ -246,8 +393,8 @@ int main(int argc, char **argv) {
     // 9. link 链接 → .exe
 }</code></pre>
 
-<h3>3.2 自举版本流程</h3>
-<pre><code>// matumc.mtm 的 main()
+            <h3>3.2 自举版本流程</h3>
+            <pre><code>// matumc.mtm 的 main()
 int main() {
     init_tok_types();          // 初始化 token 类型常量
 
@@ -266,8 +413,8 @@ int main() {
     return 0;
 }</code></pre>
 
-<h3>3.3 调用方式对比</h3>
-<pre><code># C 版本：直接指定文件
+            <h3>3.3 调用方式对比</h3>
+            <pre><code># C 版本：直接指定文件
 .\matumc.exe input.mtm -o output.exe
 
 # 自举版本：通过管道重定向
@@ -276,17 +423,17 @@ ml64 output.asm &amp;&amp; link output.obj ... → output.exe
 
 # 或使用包装脚本
 .\matumc_boot.ps1 input.mtm -Assemble</code></pre>
-</section>
+        </section>
 
-<!-- ============================================================ -->
-<section id="s4" class="section">
-<h2>4. 数据结构</h2>
+        <!-- ============================================================ -->
+        <section id="s4" class="section">
+            <h2>4. 数据结构</h2>
 
-<section id="s4-1">
-<h3>4.1 C 版本数据结构</h3>
+            <section id="s4-1">
+                <h3>4.1 C 版本数据结构</h3>
 
-<h4>4.1.1 Token 结构</h4>
-<pre><code>typedef enum {
+                <h4>4.1.1 Token 结构</h4>
+                <pre><code>typedef enum {
     TOK_INT, TOK_CHAR, TOK_STRING_TYPE, TOK_VOID, TOK_EXTERN,
     TOK_IF, TOK_ELSE, TOK_WHILE, TOK_RETURN, TOK_CONTINUE, TOK_BREAK,
     TOK_IDENT, TOK_NUMBER, TOK_STRING,
@@ -304,8 +451,8 @@ typedef struct {
     int       line;         // 所在行号
 } Token;</code></pre>
 
-<h4>4.1.2 AST 节点类型</h4>
-<pre><code>typedef enum {
+                <h4>4.1.2 AST 节点类型</h4>
+                <pre><code>typedef enum {
     AST_PROGRAM,        // 程序根节点
     AST_EXTERN_DECL,    // extern 函数声明
     AST_FUNC_DEF,       // 函数定义
@@ -333,8 +480,8 @@ typedef enum {
     TYPE_INT, TYPE_CHAR, TYPE_STRING, TYPE_VOID
 } VarType;</code></pre>
 
-<h4>4.1.3 AST 节点结构</h4>
-<pre><code>typedef struct ASTNode {
+                <h4>4.1.3 AST 节点结构</h4>
+                <pre><code>typedef struct ASTNode {
     ASTNodeType type;
     VarType var_type;
 
@@ -381,8 +528,8 @@ typedef enum {
     int arg_count;
 } ASTNode;</code></pre>
 
-<h4>4.1.4 函数上下文（代码生成）</h4>
-<pre><code>typedef struct {
+                <h4>4.1.4 函数上下文（代码生成）</h4>
+                <pre><code>typedef struct {
     char name[64];
     int  offset;       // RBP 负偏移
     int  len_offset;   // String 的 len 偏移（offset+8）
@@ -400,21 +547,21 @@ typedef struct {
     int while_depth;
     int while_labels[32][2];  // [start, end] 标签对
 } FuncCtx;</code></pre>
-</section>
+            </section>
 
-<section id="s4-2">
-<h3>4.2 自举版本数据结构</h3>
-<p>自举版本（matumc.mtm）用 matum 语言自身的数组模拟了上述 C 数据结构：</p>
+            <section id="s4-2">
+                <h3>4.2 自举版本数据结构</h3>
+                <p>自举版本（matumc.mtm）用 matum 语言自身的数组模拟了上述 C 数据结构：</p>
 
-<h4>4.2.1 Token 存储</h4>
-<pre><code>int tok_types[65536];       // token 类型编号
+                <h4>4.2.1 Token 存储</h4>
+                <pre><code>int tok_types[65536];       // token 类型编号
 int tok_str_start[65536];   // token 字面值在 str_pool 中的偏移
 int tok_line[65536];        // token 所在行号
 int tok_count;              // token 总数
 int tok_pos;                // 当前位置</code></pre>
 
-<h4>4.2.2 字符串池</h4>
-<pre><code>char str_pool[131072];     // 全局字符串存储
+                <h4>4.2.2 字符串池</h4>
+                <pre><code>char str_pool[131072];     // 全局字符串存储
 int str_pool_pos;           // 写入位置
 
 // 操作函数：
@@ -422,8 +569,8 @@ int str_alloc(char s[])     // 分配字符串，返回偏移
 void str_pool_get(int off, char out[])  // 读取字符串
 int str_match(int off, char s[])        // 匹配字符串</code></pre>
 
-<h4>4.2.3 局部符号表</h4>
-<pre><code>int loc_count;              // 局部变量数量
+                <h4>4.2.3 局部符号表</h4>
+                <pre><code>int loc_count;              // 局部变量数量
 int loc_next;               // 下一个栈槽位
 int loc_name[512];          // 名称在 str_pool 中的偏移
 int loc_type[512];          // 类型: 0=int, 1=char, 2=void, 3=String
@@ -432,8 +579,8 @@ int loc_size[512];          // 数组大小
 int loc_off[512];           // RBP 偏移
 int loc_param[512];         // 是否为形参</code></pre>
 
-<h4>4.2.4 全局符号表</h4>
-<pre><code>int glob_count;             // 全局变量数量
+                <h4>4.2.4 全局符号表</h4>
+                <pre><code>int glob_count;             // 全局变量数量
 int glob_name[256];         // 名称偏移
 int glob_type[256];         // 类型
 int glob_arr[256];          // 是否为数组
@@ -441,8 +588,8 @@ int glob_size[256];         // 数组大小
 int glob_init[256];         // 初始化值（仅已初始化时有效）
 int glob_has_init[256];     // 是否有初始化: 0=无, 1=有</code></pre>
 
-<h4>4.2.5 函数表</h4>
-<pre><code>int fn_count;               // 函数数量
+                <h4>4.2.5 函数表</h4>
+                <pre><code>int fn_count;               // 函数数量
 int fn_name[256];           // 函数名偏移
 int fn_ret[256];            // 返回类型
 int fn_nparams[256];        // 参数个数
@@ -450,42 +597,80 @@ int fn_ptype[2048];         // 参数类型 [fn*8 + i]
 int fn_parr[2048];          // 参数是否为数组
 int fn_builtin[256];        // 是否为内置函数</code></pre>
 
-<h4>4.2.6 输出缓冲区</h4>
-<pre><code>char out_buf[262144];      // 代码段输出 (.code)
+                <h4>4.2.6 输出缓冲区</h4>
+                <pre><code>char out_buf[262144];      // 代码段输出 (.code)
 char data_buf[131072];     // 已初始化数据段 (.data)
 char bss_buf[131072];      // 未初始化数据段 (.data?)
 char rodata_buf[262144];   // 只读数据段 (.const)
 int out_len, data_len, bss_len, rodata_len;</code></pre>
-</section>
-</section>
+            </section>
+        </section>
 
-<!-- ============================================================ -->
-<section id="s5" class="section">
-<h2>5. 词法分析器</h2>
+        <!-- ============================================================ -->
+        <section id="s5" class="section">
+            <h2>5. 词法分析器</h2>
 
-<h3>5.1 Token 类型映射</h3>
-<table>
-<tr><th>类别</th><th>Token</th><th>示例</th></tr>
-<tr><td>关键字</td><td>TOK_INT, TOK_CHAR, TOK_VOID, TOK_STRING_TYPE</td><td><code>int</code>, <code>char</code>, <code>void</code>, <code>String</code></td></tr>
-<tr><td>控制流</td><td>TOK_IF, TOK_ELSE, TOK_WHILE, TOK_RETURN...</td><td><code>if</code>, <code>else</code>, <code>while</code>, <code>return</code></td></tr>
-<tr><td>标识符</td><td>TOK_IDENT</td><td><code>main</code>, <code>myVar</code>, <code>printf</code></td></tr>
-<tr><td>数字</td><td>TOK_NUMBER</td><td><code>42</code>, <code>0</code>, <code>-1</code></td></tr>
-<tr><td>字符串</td><td>TOK_STRING</td><td><code>"Hello"</code></td></tr>
-<tr><td>运算符</td><td>TOK_PLUS..TOK_OR</td><td><code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>==</code>, <code>&amp;&amp;</code></td></tr>
-<tr><td>分隔符</td><td>TOK_SEMICOLON..TOK_RBRACKET</td><td><code>;</code>, <code>,</code>, <code>(</code>, <code>)</code>, <code>{</code>, <code>}</code>, <code>[</code>, <code>]</code></td></tr>
-<tr><td>结束</td><td>TOK_EOF</td><td>文件结束</td></tr>
-</table>
+            <h3>5.1 Token 类型映射</h3>
+            <table>
+                <tr>
+                    <th>类别</th>
+                    <th>Token</th>
+                    <th>示例</th>
+                </tr>
+                <tr>
+                    <td>关键字</td>
+                    <td>TOK_INT, TOK_CHAR, TOK_VOID, TOK_STRING_TYPE</td>
+                    <td><code>int</code>, <code>char</code>, <code>void</code>, <code>String</code></td>
+                </tr>
+                <tr>
+                    <td>控制流</td>
+                    <td>TOK_IF, TOK_ELSE, TOK_WHILE, TOK_RETURN...</td>
+                    <td><code>if</code>, <code>else</code>, <code>while</code>, <code>return</code></td>
+                </tr>
+                <tr>
+                    <td>标识符</td>
+                    <td>TOK_IDENT</td>
+                    <td><code>main</code>, <code>myVar</code>, <code>printf</code></td>
+                </tr>
+                <tr>
+                    <td>数字</td>
+                    <td>TOK_NUMBER</td>
+                    <td><code>42</code>, <code>0</code>, <code>-1</code></td>
+                </tr>
+                <tr>
+                    <td>字符串</td>
+                    <td>TOK_STRING</td>
+                    <td><code>"Hello"</code></td>
+                </tr>
+                <tr>
+                    <td>运算符</td>
+                    <td>TOK_PLUS..TOK_OR</td>
+                    <td><code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>==</code>,
+                        <code>&amp;&amp;</code></td>
+                </tr>
+                <tr>
+                    <td>分隔符</td>
+                    <td>TOK_SEMICOLON..TOK_RBRACKET</td>
+                    <td><code>;</code>, <code>,</code>, <code>(</code>, <code>)</code>, <code>{</code>, <code>}</code>,
+                        <code>[</code>, <code>]</code></td>
+                </tr>
+                <tr>
+                    <td>结束</td>
+                    <td>TOK_EOF</td>
+                    <td>文件结束</td>
+                </tr>
+            </table>
 
-<h3>5.2 词法规则</h3>
-<pre>数字:     [0-9]+
+            <h3>5.2 词法规则</h3>
+            <pre>数字:     [0-9]+
 标识符:   [a-zA-Z_][a-zA-Z0-9_]*
 字符串:   "..." (支持转义 \n, \t, \\, \")
 注释:     // 单行注释 (忽略到行尾)
 空白:     空格/制表/换行 (跳过)</pre>
 
-<h3>5.3 关键字识别</h3>
-<p>词法分析器先按标识符扫描，然后与关键字表比对：</p>
-<pre><code>// C 版本：静态关键字表
+            <h3>5.3 关键字识别</h3>
+            <p>词法分析器先按标识符扫描，然后与关键字表比对：</p>
+            <pre><code>// C 版本：静态关键字表
 static const struct { const char *name; TokenType type; } keywords[] = {
     {"int", TOK_INT}, {"char", TOK_CHAR}, ...
 };
@@ -493,14 +678,14 @@ static const struct { const char *name; TokenType type; } keywords[] = {
 // 自举版本：在 init_tok_types() 中设置全局变量
 TOK_INT = 1; TOK_CHAR = 2; ...
 // lex_ident() 中比较 str_pool 中的名称</code></pre>
-</section>
+        </section>
 
-<!-- ============================================================ -->
-<section id="s6" class="section">
-<h2>6. 语法分析器</h2>
+        <!-- ============================================================ -->
+        <section id="s6" class="section">
+            <h2>6. 语法分析器</h2>
 
-<h3>6.1 文法概览（EBNF）</h3>
-<pre>program       := top_level*
+            <h3>6.1 文法概览（EBNF）</h3>
+            <pre>program       := top_level*
 top_level     := extern_decl | var_decl | func_def | array_decl
 func_def      := type IDENT '(' params ')' block
 params        := param (',' param)* | ε
@@ -521,36 +706,79 @@ cmp_expr      := add_expr (('==' | '!=' | '&lt;' | '&lt;=' | '&gt;' | '&gt;=') a
 add_expr      := mul_expr (('+' | '-') mul_expr)*
 mul_expr      := unary (('*' | '/') unary)*
 unary         := '-' unary | primary
-primary       := NUMBER | STRING | IDENT ('(' args ')' | '[' expr ']')?
-               | '(' expr ')'</pre>
+primary       := NUMBER | STRING | 'null'
+               | 'address' '(' expr ')' | 'dereference' '(' expr ')'
+               | 'cast' '(' type ',' expr ')'
+               | IDENT ('(' args ')' | '[' expr ']')? | '(' expr ')'
+type          := primitive_type | 'pointer' '(' type ')'</pre>
 
-<h3>6.2 类型系统</h3>
-<table>
-<tr><th>类型</th><th>大小</th><th>说明</th></tr>
-<tr><td><code>int</code></td><td>4 字节</td><td>有符号 32 位整数</td></tr>
-<tr><td><code>char</code></td><td>1 字节</td><td>Unicode 码点</td></tr>
-<tr><td><code>String</code></td><td>16 字节</td><td>切片 {ptr, len}</td></tr>
-<tr><td><code>void</code></td><td>-</td><td>无返回值</td></tr>
-<tr><td><code>type[]</code></td><td>4×N 字节</td><td>数组（N 个元素）</td></tr>
-</table>
+            <h3>6.2 类型系统</h3>
+            <table>
+                <tr>
+                    <th>类型</th>
+                    <th>大小</th>
+                    <th>说明</th>
+                </tr>
+                <tr>
+                    <td><code>int</code></td>
+                    <td>4 字节</td>
+                    <td>有符号 32 位整数</td>
+                </tr>
+                <tr>
+                    <td><code>char</code></td>
+                    <td>1 字节</td>
+                    <td>Unicode 码点</td>
+                </tr>
+                <tr>
+                    <td><code>String</code></td>
+                    <td>16 字节</td>
+                    <td>切片 {ptr, len}</td>
+                </tr>
+                <tr>
+                    <td><code>void</code></td>
+                    <td>-</td>
+                    <td>无返回值</td>
+                </tr>
+                <tr>
+                    <td><code>type[]</code></td>
+                    <td>4×N 字节</td>
+                    <td>数组（N 个元素）</td>
+                </tr>
+                <tr>
+                    <td><code>pointer(T)</code></td>
+                    <td>8 字节</td>
+                    <td>指向 <code>T</code> 的原始指针，可嵌套</td>
+                </tr>
+            </table>
+            <p>指针通过显式操作使用，不使用 <code>*</code> 解引用语法：</p>
+            <pre><code>let value: i32 = 42;
+let p: pointer(i32) = address(value);
+print(dereference(p));
+dereference(p) = 99;</code></pre>
+            <p><code>address(x)</code> 支持变量、数组和数组元素；数组表达式可作为指向首元素的指针。
+                指针可与整数做加减，步长按 <code>T</code> 的大小缩放；相同非 <code>void</code> 指针相减得到
+                <code>isize</code>，比较仅支持 <code>==</code> 和 <code>!=</code>。
+                <code>pointer(void)</code> 是不透明指针，不能解引用或做指针算术；<code>null</code> 表示空指针。</p>
+            <p><code>cast(T, value)</code> 支持指针与整数类型之间的显式转换。整数/地址转换不会验证地址有效性，
+                错误地址可能导致崩溃；Matum 当前不做生命周期或借用检查，程序员负责保证指针在使用期间有效。</p>
 
-<h3>6.3 运算符优先级（从低到高）</h3>
-<pre>1. ||          逻辑或
+            <h3>6.3 运算符优先级（从低到高）</h3>
+            <pre>1. ||          逻辑或
 2. &amp;&amp;          逻辑与
 3. == != &lt; &lt;= &gt; &gt;=  比较
 4. + -         加减
 5. * / %       乘除取模
 6. - (一元)    取负</pre>
-</section>
+        </section>
 
-<!-- ============================================================ -->
-<section id="s7" class="section">
-<h2>7. 代码生成器</h2>
+        <!-- ============================================================ -->
+        <section id="s7" class="section">
+            <h2>7. 代码生成器</h2>
 
-<h3>7.1 目标架构：x86-64 Windows (MASM)</h3>
+            <h3>7.1 目标架构：x86-64 Windows (MASM)</h3>
 
-<h4>7.1.1 调用约定</h4>
-<pre>参数传递:
+            <h4>7.1.1 调用约定</h4>
+            <pre>参数传递:
   第1参数 → RCX (32位: ECX)
   第2参数 → RDX (32位: EDX)
   第3参数 → R8  (32位: R8D)
@@ -572,8 +800,8 @@ primary       := NUMBER | STRING | IDENT ('(' args ')' | '[' expr ']')?
   ...
   低地址 ↑  RSP</pre>
 
-<h4>7.1.2 函数序言/尾声</h4>
-<pre><code>func PROC
+            <h4>7.1.2 函数序言/尾声</h4>
+            <pre><code>func PROC
     push rbp
     mov rbp, rsp
     sub rsp, N          ; N = 对齐(局部变量大小 + 影子空间, 16)
@@ -585,17 +813,17 @@ primary       := NUMBER | STRING | IDENT ('(' args ')' | '[' expr ']')?
     ret
 func ENDP</code></pre>
 
-<h4>7.1.3 内存段划分</h4>
-<pre><code>.code          ; 代码段（函数体）
+            <h4>7.1.3 内存段划分</h4>
+            <pre><code>.code          ; 代码段（函数体）
 .data          ; 已初始化数据（带初始值的全局变量）
 .data?         ; BSS 未初始化数据（无初始值的全局变量/数组）
 .const         ; 只读数据（字符串字面量）</code></pre>
 
-<h3>7.2 代码生成策略</h3>
+            <h3>7.2 代码生成策略</h3>
 
-<h4>7.2.1 表达式求值</h4>
-<p>所有表达式计算结果存放在 <strong>EAX</strong> 寄存器中：</p>
-<pre><code>; 加法: a + b
+            <h4>7.2.1 表达式求值</h4>
+            <p>所有表达式计算结果存放在 <strong>EAX</strong> 寄存器中：</p>
+            <pre><code>; 加法: a + b
 emit_var_addr(left);      ; 加载左操作数地址
 mov eax, [rbp - left_off]
 mov ecx, [rbp - right_off]
@@ -605,15 +833,15 @@ add eax, ecx              ; 结果在 EAX
 lea rax, string_literal
 mov edx, string_length</code></pre>
 
-<h4>7.2.2 变量访问</h4>
-<pre><code>局部标量:  mov eax, [rbp - offset]
+            <h4>7.2.2 变量访问</h4>
+            <pre><code>局部标量:  mov eax, [rbp - offset]
 局部数组:  lea rax, [rbp - offset]  ; 返回指针
 全局标量:  mov eax, [matum_g_name]
 String:    mov rax, [rbp - ptr_off]  ; ptr 在 offset
            mov rdx, [rbp - len_off] ; len 在 offset+8</code></pre>
 
-<h4>7.2.3 函数调用</h4>
-<pre><code>; 参数准备 (最多4个)
+            <h4>7.2.3 函数调用</h4>
+            <pre><code>; 参数准备 (最多4个)
 mov ecx, arg1_value      ; 第1参数
 mov edx, arg2_value      ; 第2参数
 mov r8d, arg3_value      ; 第3参数
@@ -625,25 +853,49 @@ call function_name
 ; 清理影子空间 (40字节) + 可能的对齐
 add rsp, shadow_size</code></pre>
 
-<h3>7.3 Intrinsic 函数</h3>
-<p>某些函数由 codegen 直接内联生成，而非普通调用：</p>
-<table>
-<tr><th>Intrinsic</th><th>功能</th><th>生成的指令</th></tr>
-<tr><td><code>__write_cp(c)</code></td><td>输出 Unicode 码点</td><td><code>_write(1, buf, utf8_len)</code></td></tr>
-<tr><td><code>__write_byte(b)</code></td><td>输出原始字节</td><td><code>_write(1, &amp;b, 1)</code></td></tr>
-<tr><td><code>__read_byte()</code></td><td>读取一个字节</td><td><code>_read(0, &amp;b, 1)</code></td></tr>
-<tr><td><code>__str_len(s)</code></td><td>获取 String 长度</td><td><code>mov eax, edx</code> (从 RDX 取)</td></tr>
-<tr><td><code>__str_slice(s,a,b)</code></td><td>子切片</td><td>计算新 ptr 和 len</td></tr>
-</table>
-</section>
+            <h3>7.3 Intrinsic 函数</h3>
+            <p>某些函数由 codegen 直接内联生成，而非普通调用：</p>
+            <table>
+                <tr>
+                    <th>Intrinsic</th>
+                    <th>功能</th>
+                    <th>生成的指令</th>
+                </tr>
+                <tr>
+                    <td><code>__write_cp(c)</code></td>
+                    <td>输出 Unicode 码点</td>
+                    <td><code>_write(1, buf, utf8_len)</code></td>
+                </tr>
+                <tr>
+                    <td><code>__write_byte(b)</code></td>
+                    <td>输出原始字节</td>
+                    <td><code>_write(1, &amp;b, 1)</code></td>
+                </tr>
+                <tr>
+                    <td><code>__read_byte()</code></td>
+                    <td>读取一个字节</td>
+                    <td><code>_read(0, &amp;b, 1)</code></td>
+                </tr>
+                <tr>
+                    <td><code>__str_len(s)</code></td>
+                    <td>获取 String 长度</td>
+                    <td><code>mov eax, edx</code> (从 RDX 取)</td>
+                </tr>
+                <tr>
+                    <td><code>__str_slice(s,a,b)</code></td>
+                    <td>子切片</td>
+                    <td>计算新 ptr 和 len</td>
+                </tr>
+            </table>
+        </section>
 
-<!-- ============================================================ -->
-<section id="s8" class="section">
-<h2>8. 自举流程</h2>
+        <!-- ============================================================ -->
+        <section id="s8" class="section">
+            <h2>8. 自举流程</h2>
 
-<h3>8.1 三阶段模型</h3>
-<div class="flow-box">
-<pre>┌─────────────────────────────────────────────────────────────┐
+            <h3>8.1 三阶段模型</h3>
+            <div class="flow-box">
+                <pre>┌─────────────────────────────────────────────────────────────┐
 │                     Bootstrap 流程                           │
 ├─────────────────────────────────────────────────────────────┤
 │                                                             │
@@ -690,10 +942,10 @@ add rsp, shadow_size</code></pre>
 │       ❌ NO  → 两轮输出不一致，存在 bug                       │
 │                                                             │
 └─────────────────────────────────────────────────────────────┘</pre>
-</div>
+            </div>
 
-<h3>8.2 bootstrap.ps1 执行步骤</h3>
-<pre><code># Step 1: 构建 C 版本编译器
+            <h3>8.2 bootstrap.ps1 执行步骤</h3>
+            <pre><code># Step 1: 构建 C 版本编译器
 cl /O2 src/*.c /Fe:matumc.exe
 
 # Step 2: 用 C 编译器编译自举源码
@@ -712,21 +964,21 @@ stage2.exe &lt; matumc.mtm > bootstrap/stage2.asm
 # Step 6: 比较两份汇编
 SHA256(stage1.asm) vs SHA256(stage2.asm)</code></pre>
 
-<h3>8.3 固定点验证的意义</h3>
-<p>固定点验证通过意味着：</p>
-<ol>
-<li><strong>行为确定性</strong>：编译器的输出完全确定，无随机因素</li>
-<li><strong>语义一致性</strong>：C 版本和自举版本的编译结果一致</li>
-<li><strong>可丢弃 C 依赖</strong>：理论上可以删除 C 源码，只用 matumc.mtm 维护</li>
-</ol>
-</section>
+            <h3>8.3 固定点验证的意义</h3>
+            <p>固定点验证通过意味着：</p>
+            <ol>
+                <li><strong>行为确定性</strong>：编译器的输出完全确定，无随机因素</li>
+                <li><strong>语义一致性</strong>：C 版本和自举版本的编译结果一致</li>
+                <li><strong>可丢弃 C 依赖</strong>：理论上可以删除 C 源码，只用 matumc.mtm 维护</li>
+            </ol>
+        </section>
 
-<!-- ============================================================ -->
-<section id="s9" class="section">
-<h2>9. 运行时系统</h2>
+        <!-- ============================================================ -->
+        <section id="s9" class="section">
+            <h2>9. 运行时系统</h2>
 
-<h3>9.1 标准库架构</h3>
-<pre>lib/
+            <h3>9.1 标准库架构</h3>
+            <pre>lib/
 ├── stdio.mtm          # 统一 API（平台无关）
 │   ├── putchar(c)     # 输出字符
 │   ├── print_int(n)   # 输出整数
@@ -743,18 +995,33 @@ SHA256(stage1.asm) vs SHA256(stage2.asm)</code></pre>
 │
 └── stdio_linux.mtm    # Linux 后端（类似接口）</pre>
 
-<h3>9.2 外部依赖</h3>
-<table>
-<tr><th>库</th><th>用途</th></tr>
-<tr><td><code>kernel32.lib</code></td><td>Windows API (SetConsoleCP, etc.)</td></tr>
-<tr><td><code>libcmt.lib</code></td><td>C 运行时 (_write, _read, printf)</td></tr>
-<tr><td><code>libvcruntime.lib</code></td><td>VC++ 运行时</td></tr>
-<tr><td><code>oldnames.lib</code></td><td>POSIX 兼容层</td></tr>
-</table>
+            <h3>9.2 外部依赖</h3>
+            <table>
+                <tr>
+                    <th>库</th>
+                    <th>用途</th>
+                </tr>
+                <tr>
+                    <td><code>kernel32.lib</code></td>
+                    <td>Windows API (SetConsoleCP, etc.)</td>
+                </tr>
+                <tr>
+                    <td><code>libcmt.lib</code></td>
+                    <td>C 运行时 (_write, _read, printf)</td>
+                </tr>
+                <tr>
+                    <td><code>libvcruntime.lib</code></td>
+                    <td>VC++ 运行时</td>
+                </tr>
+                <tr>
+                    <td><code>oldnames.lib</code></td>
+                    <td>POSIX 兼容层</td>
+                </tr>
+            </table>
 
-<h3>9.3 内置函数注册</h3>
-<p>自举编译器在启动时注册内置函数：</p>
-<pre><code>void init_builtins() {
+            <h3>9.3 内置函数注册</h3>
+            <p>自举编译器在启动时注册内置函数：</p>
+            <pre><code>void init_builtins() {
     g_main_name = str_alloc_str("main");
 
     // 这些函数由标准库提供，不需要生成代码
@@ -767,19 +1034,19 @@ SHA256(stage1.asm) vs SHA256(stage2.asm)</code></pre>
     fn_add(str_alloc_str("putchar"), 2);     fn_builtin[f] = 1;
     fn_add(str_alloc_str("getchar"), 0);     fn_builtin[f] = 1;
 }</code></pre>
-</section>
+        </section>
 
-<!-- ============================================================ -->
-<section id="s10" class="section">
-<h2>10. 关键实现细节</h2>
+        <!-- ============================================================ -->
+        <section id="s10" class="section">
+            <h2>10. 关键实现细节</h2>
 
-<h3>10.1 函数参数限制（≤4个）</h3>
-<blockquote class="warn">
-<strong>问题</strong>：Windows x64 调用约定中前4个参数通过寄存器传递，第5个及以上通过栈传递。Matum 的代码生成器只保存了前4个寄存器参数。
-</blockquote>
-<p><strong>影响</strong>：任何超过4个参数的函数都会导致第5个及之后的参数丢失。</p>
-<p><strong>解决方案</strong>：将多出的参数改为全局变量传递。例如：</p>
-<pre><code>// ❌ 错误：glob_add 有5个参数，第5个会丢失
+            <h3>10.1 函数参数限制（≤4个）</h3>
+            <blockquote class="warn">
+                <strong>问题</strong>：Windows x64 调用约定中前4个参数通过寄存器传递，第5个及以上通过栈传递。Matum 的代码生成器只保存了前4个寄存器参数。
+            </blockquote>
+            <p><strong>影响</strong>：任何超过4个参数的函数都会导致第5个及之后的参数丢失。</p>
+            <p><strong>解决方案</strong>：将多出的参数改为全局变量传递。例如：</p>
+            <pre><code>// ❌ 错误：glob_add 有5个参数，第5个会丢失
 int glob_add(int name, int type, int arr, int size, int init)
 
 // ✅ 正确：用全局变量传递 init
@@ -792,9 +1059,9 @@ int glob_add(int name, int type, int arr, int size) {
 g_glob_init_val = -1;
 glob_add(name, type, 0, 1);</code></pre>
 
-<h3>10.2 全局变量初始化</h3>
-<p><strong>区分 BSS 和 DATA 段</strong>：</p>
-<pre><code>// 已初始化 → .data 段
+            <h3>10.2 全局变量初始化</h3>
+            <p><strong>区分 BSS 和 DATA 段</strong>：</p>
+            <pre><code>// 已初始化 → .data 段
 int __io_ready = 0;    → .data: DWORD 0
 
 // 未初始化 → .data? 段 (BSS)
@@ -802,8 +1069,8 @@ int TOK_EOF;            → .data?: DWORD ?
 
 // 数组 → .data? 段
 int tok_types[65536];   → .data?: DWORD 65536 DUP (?)</code></pre>
-<p><strong>判断逻辑</strong>：</p>
-<pre><code>if (glob_has_init[g] == 1) {
+            <p><strong>判断逻辑</strong>：</p>
+            <pre><code>if (glob_has_init[g] == 1) {
     // 输出到 .data 段，值为 glob_init[g]
 } else if (glob_type[g] == 3 || glob_arr[g] == 1) {
     // String 或数组 → .data? 段
@@ -811,24 +1078,24 @@ int tok_types[65536];   → .data?: DWORD 65536 DUP (?)</code></pre>
     // 未初始化标量 → .data? 段
 }</code></pre>
 
-<h3>10.3 String 切片设计</h3>
-<p>String 不是以 null 结尾的 C 字符串，而是<strong>胖指针（fat pointer）</strong>：</p>
-<pre><code>String = { ptr: *u8, len: i32 }
+            <h3>10.3 String 切片设计</h3>
+            <p>String 不是以 null 结尾的 C 字符串，而是<strong>胖指针（fat pointer）</strong>：</p>
+            <pre><code>String = { ptr: *u8, len: i32 }
 
 内存布局 (16 字节):
   [offset]     : ptr (8 字节, 指向 UTF-8 数据)
   [offset+8]   : len (4 字节, 字节数)
   [offset+12]  : padding (4 字节对齐)</code></pre>
-<p><strong>优势</strong>：</p>
-<ul>
-<li>O(1) 获取长度</li>
-<li>安全（自带边界）</li>
-<li>零拷贝子切片</li>
-</ul>
+            <p><strong>优势</strong>：</p>
+            <ul>
+                <li>O(1) 获取长度</li>
+                <li>安全（自带边界）</li>
+                <li>零拷贝子切片</li>
+            </ul>
 
-<h3>10.4 栈帧管理</h3>
-<p>每个函数的栈帧大小在代码生成时动态计算：</p>
-<pre><code>// 局部变量分配
+            <h3>10.4 栈帧管理</h3>
+            <p>每个函数的栈帧大小在代码生成时动态计算：</p>
+            <pre><code>// 局部变量分配
 int alloc_tmp(int bytes) {
     g_frame = g_frame + align8(bytes);
     return g_frame;  // 返回 RBP 负偏移
@@ -838,8 +1105,8 @@ int alloc_tmp(int bytes) {
 // 普通 int/char 占 8 字节 (对齐)
 // 数组占 4*N 字节 (向上对齐到 8)</code></pre>
 
-<h3>10.5 标签和跳转管理</h3>
-<pre><code>int g_label;              // 全局标签计数器
+            <h3>10.5 标签和跳转管理</h3>
+            <pre><code>int g_label;              // 全局标签计数器
 int g_loop_depth;         // 当前循环嵌套深度
 int g_loop_start[32];     // 各层循环起始标签
 int g_loop_end[32];       // 各层循环结束标签
@@ -854,48 +1121,127 @@ void emit_jmp(int l) {
     out_append_int(l);
     out_append("\n");
 }</code></pre>
-</section>
+        </section>
 
-<!-- ============================================================ -->
-<hr style="border-color: var(--border); margin: 2rem 0;">
+        <!-- ============================================================ -->
+        <hr style="border-color: var(--border); margin: 2rem 0;">
 
-<section>
-<h2>附录 A：文件索引</h2>
-<table>
-<tr><th>文件</th><th>行数</th><th>描述</th></tr>
-<tr><td><code>src/main.c</code></td><td>~200</td><td>入口、命令行解析、构建流程</td></tr>
-<tr><td><code>src/tokens.c/h</code></td><td>~100</td><td>Token 定义</td></tr>
-<tr><td><code>src/lexer.c/h</code></td><td>~330</td><td>词法分析器</td></tr>
-<tr><td><code>src/parser.c/h</code></td><td>~560</td><td>语法分析器</td></tr>
-<tr><td><code>src/ast.c/h</code></td><td>~340</td><td>AST 节点</td></tr>
-<tr><td><code>src/codegen.c/h</code></td><td>~1360</td><td>代码生成器</td></tr>
-<tr><td><code>src/utils.c/h</code></td><td>~50</td><td>工具函数</td></tr>
-<tr><td><code>src/win_masm.c/h</code></td><td>~150</td><td>Windows 汇编+链接</td></tr>
-<tr><td><code>matumc.mtm</code></td><td>1888</td><td>自举编译器源码</td></tr>
-<tr><td><code>lib/stdio.mtm</code></td><td>~120</td><td>标准 I/O 库</td></tr>
-<tr><td><code>lib/stdio_win.mtm</code></td><td>~35</td><td>Windows 后端</td></tr>
-</table>
-</section>
+        <section>
+            <h2>附录 A：文件索引</h2>
+            <table>
+                <tr>
+                    <th>文件</th>
+                    <th>行数</th>
+                    <th>描述</th>
+                </tr>
+                <tr>
+                    <td><code>src/main.c</code></td>
+                    <td>~200</td>
+                    <td>入口、命令行解析、构建流程</td>
+                </tr>
+                <tr>
+                    <td><code>src/tokens.c/h</code></td>
+                    <td>~100</td>
+                    <td>Token 定义</td>
+                </tr>
+                <tr>
+                    <td><code>src/lexer.c/h</code></td>
+                    <td>~330</td>
+                    <td>词法分析器</td>
+                </tr>
+                <tr>
+                    <td><code>src/parser.c/h</code></td>
+                    <td>~560</td>
+                    <td>语法分析器</td>
+                </tr>
+                <tr>
+                    <td><code>src/ast.c/h</code></td>
+                    <td>~340</td>
+                    <td>AST 节点</td>
+                </tr>
+                <tr>
+                    <td><code>src/codegen.c/h</code></td>
+                    <td>~1360</td>
+                    <td>代码生成器</td>
+                </tr>
+                <tr>
+                    <td><code>src/utils.c/h</code></td>
+                    <td>~50</td>
+                    <td>工具函数</td>
+                </tr>
+                <tr>
+                    <td><code>src/win_masm.c/h</code></td>
+                    <td>~150</td>
+                    <td>Windows 汇编+链接</td>
+                </tr>
+                <tr>
+                    <td><code>matumc.mtm</code></td>
+                    <td>1888</td>
+                    <td>自举编译器源码</td>
+                </tr>
+                <tr>
+                    <td><code>src/lib/stdio.mtm</code></td>
+                    <td>~120</td>
+                    <td>标准 I/O 库</td>
+                </tr>
+                <tr>
+                    <td><code>src/lib/stdio_win.mtm</code></td>
+                    <td>~35</td>
+                    <td>Windows 后端</td>
+                </tr>
+            </table>
+        </section>
 
-<section>
-<h2>附录 B：测试覆盖</h2>
-<table>
-<tr><th>测试文件</th><th>测试内容</th></tr>
-<tr><td><code>test_arithmetic.mtm</code></td><td>四则运算</td></tr>
-<tr><td><code>test_control_flow.mtm</code></td><td>if/while/break/continue</td></tr>
-<tr><td><code>test_functions.mtm</code></td><td>函数定义与调用</td></tr>
-<tr><td><code>test_arrays.mtm</code></td><td>数组声明与访问</td></tr>
-<tr><td><code>test_string.mtm</code></td><td>String 切片操作</td></tr>
-<tr><td><code>test_stdio.mtm</code></td><td>标准输入输出</td></tr>
-<tr><td><code>test_ginit.mtm</code></td><td>全局变量初始化</td></tr>
-<tr><td><code>test_unicode.mtm</code></td><td>Unicode 字符处理</td></tr>
-<tr><td><code>HelloWorld.mtm</code></td><td>经典示例</td></tr>
-</table>
-</section>
+        <section>
+            <h2>附录 B：测试覆盖</h2>
+            <table>
+                <tr>
+                    <th>测试文件</th>
+                    <th>测试内容</th>
+                </tr>
+                <tr>
+                    <td><code>test_arithmetic.mtm</code></td>
+                    <td>四则运算</td>
+                </tr>
+                <tr>
+                    <td><code>test_control_flow.mtm</code></td>
+                    <td>if/while/break/continue</td>
+                </tr>
+                <tr>
+                    <td><code>test_functions.mtm</code></td>
+                    <td>函数定义与调用</td>
+                </tr>
+                <tr>
+                    <td><code>test_arrays.mtm</code></td>
+                    <td>数组声明与访问</td>
+                </tr>
+                <tr>
+                    <td><code>test_string.mtm</code></td>
+                    <td>String 切片操作</td>
+                </tr>
+                <tr>
+                    <td><code>test_stdio.mtm</code></td>
+                    <td>标准输入输出</td>
+                </tr>
+                <tr>
+                    <td><code>test_ginit.mtm</code></td>
+                    <td>全局变量初始化</td>
+                </tr>
+                <tr>
+                    <td><code>test_unicode.mtm</code></td>
+                    <td>Unicode 字符处理</td>
+                </tr>
+                <tr>
+                    <td><code>HelloWorld.mtm</code></td>
+                    <td>经典示例</td>
+                </tr>
+            </table>
+        </section>
 
-<footer style="margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border); color: #8b949e; font-size: 0.85em;">
-<p>Matum Compiler Architecture Documentation v1.0 &mdash; 2025-10-25</p>
-</footer>
+        <footer
+            style="margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border); color: #8b949e; font-size: 0.85em;">
+            <p>Matum Compiler Architecture Documentation v1.0 &mdash; 2025-10-25</p>
+        </footer>
 
-</body>
+    </body>
 </html>

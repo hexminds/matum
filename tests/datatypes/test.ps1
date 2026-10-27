@@ -1,0 +1,122 @@
+# tests/datatypes/test.ps1 — Integer and float type tests
+param(
+    [string]$Compiler = "",
+    [string]$RootDir = ""
+)
+
+. "$PSScriptRoot\..\scripts\test_runner.ps1"
+
+if (-not $RootDir) { $RootDir = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
+if (-not $Compiler) {
+    $c = Join-Path $RootDir "build\matumc.exe"
+    if (Test-Path $c) { $Compiler = $c }
+    else { $Compiler = Join-Path $RootDir "matumc.exe" }
+}
+
+$TestCases = @(
+    @{
+        Name     = "datatypes/test_bool"
+        File     = "tests/datatypes/integer/test_bool.mtm"
+        Type     = "run"
+        ExpectOutput = "1`n0`n2`n1`n1`n1"
+    }
+    @{
+        Name     = "datatypes/test_byte"
+        File     = "tests/datatypes/integer/test_byte.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n255`n65`n127`n42`n155"
+    }
+    @{
+        Name     = "datatypes/test_i8"
+        File     = "tests/datatypes/integer/test_i8.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n127`n100`n1`n42`n50`n30`n70"
+    }
+    @{
+        Name     = "datatypes/test_i16"
+        File     = "tests/datatypes/integer/test_i16.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n32767`n1000`n100`n1000`n2000`n800`n1000"
+    }
+    @{
+        Name     = "datatypes/test_i32"
+        File     = "tests/datatypes/integer/test_i32.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n2147483647`n-1`n-100000`n42`n300000`n10000`n2"
+    }
+    @{
+        Name     = "datatypes/test_i64"
+        File     = "tests/datatypes/integer/test_i64.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n100000`n-1`n-50000`n42`n300000`n10000"
+    }
+    @{
+        Name     = "datatypes/test_u8"
+        File     = "tests/datatypes/integer/test_u8.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n255`n127`n128`n42`n150`n100"
+    }
+    @{
+        Name     = "datatypes/test_u16"
+        File     = "tests/datatypes/integer/test_u16.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n65535`n1000`n32768`n42`n800`n1000"
+    }
+    @{
+        Name     = "datatypes/test_u32"
+        File     = "tests/datatypes/integer/test_u32.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n50000`n100000`n2147483647`n42`n300000`n10000"
+    }
+    @{
+        Name     = "datatypes/test_u64"
+        File     = "tests/datatypes/integer/test_u64.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n200000`n42`n100000`n300000`n10000"
+    }
+    @{
+        Name     = "datatypes/test_usize_isize"
+        File     = "tests/datatypes/integer/test_usize_isize.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n1024`n65536`n42`n300`n0`n-512`n42`n700"
+    }
+    @{
+        Name     = "datatypes/test_type_aliases"
+        File     = "tests/datatypes/integer/test_type_aliases.mtm"
+        Type     = "run"
+        ExpectOutput = "255`n65535`n123456`n654321`n1234`n-123456`n123456789`n1`n1`n1`n1`n1`n1`n1"
+    }
+    @{
+        Name     = "datatypes/test_global_typed"
+        File     = "tests/datatypes/integer/test_global_typed.mtm"
+        Type     = "run"
+        ExpectOutput = "42`n100000`n255`n50000`n1`n65`n1024`n512`n99`n100"
+    }
+    @{
+        Name     = "datatypes/test_type_functions"
+        File     = "tests/datatypes/integer/test_type_functions.mtm"
+        Type     = "run"
+        ExpectOutput = "30`n10`n3000`n300`n150`n30`n60000`n0`n1`n200`n30`n-42`n-10"
+    }
+    @{
+        Name     = "datatypes/test_legacy"
+        File     = "tests/datatypes/integer/test_legacy.mtm"
+        Type     = "run"
+        ExpectOutput = "42`n-100`n0`n65`n66`n0`n30`n30"
+    }
+    @{
+        Name     = "datatypes/test_f32"
+        File     = "tests/datatypes/float/test_f32.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n3`n42`n100`n30`n25"
+    }
+    @{
+        Name     = "datatypes/test_f64"
+        File     = "tests/datatypes/float/test_f64.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n7`n42`n100`n30`n25"
+    }
+)
+
+$result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Data Types"
+return $result

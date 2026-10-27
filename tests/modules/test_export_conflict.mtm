@@ -1,0 +1,8 @@
+// expect_error: ambiguous
+module app;
+import "conflict_a.mtm";
+import "conflict_b.mtm";
+function main(): int {
+    return shared_value();
+}
+

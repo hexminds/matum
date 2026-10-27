@@ -1,32 +1,24 @@
 // test_i16.mtm - i16 type (2 bytes, signed, -32768..32767)
 // NOTE: Known limitation - negative i16 values are loaded without sign
 // extension, so -1 appears as 65535, -32768 as 32768, etc.
-
-int main() {
-    i16 a = 0;
+function main(): int {
+    let a: i16 = 0;
     print(a);
-
-    i16 b = 32767;
+    let b: i16 = 32767;
     print(b);
-
-    i16 c = 1000;
+    let c: i16 = 1000;
     print(c);
-
-    i16 d = 100;
+    let d: i16 = 100;
     print(d);
-
-    i16 e = 1000;
+    let e: i16 = 1000;
     print(e);
-
-    i16 f = 2000;
+    let f: i16 = 2000;
     print(f);
-
-    i16 x = 500;
-    i16 y = 300;
+    let x: i16 = 500;
+    let y: i16 = 300;
     print(x + y);
-
-    i16 z = 10000;
+    let z: i16 = 10000;
     print(z / 10);
-
     return 0;
 }
+

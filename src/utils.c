@@ -3,6 +3,8 @@
 #include <string.h>
 #include "utils.h"
 
+int g_verbose = 0;
+
 char *read_file(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) {

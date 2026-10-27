@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "数组与内存",
+    "description": "静态数组、字节缓冲区、内存读写、指针操作"
+  },
+  "en": {
+    "name": "Arrays & Memory",
+    "description": "Static arrays, byte buffers, memory R/W, pointer arithmetic"
+  },
+  "order": 5
+}

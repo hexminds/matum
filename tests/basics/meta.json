@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "基础语法",
+    "description": "变量声明、算术运算、基本输出等核心语言特性"
+  },
+  "en": {
+    "name": "Basics",
+    "description": "Variable declarations, arithmetic expressions, basic I/O"
+  },
+  "order": 1
+}

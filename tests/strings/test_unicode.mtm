@@ -1,0 +1,16 @@
+function main(): int {
+    let greeting: string;
+    let name: string;
+    greeting = "你好，世界";
+    name = "matum 🚀";
+    print("Hello, 世界! 🚀\n");
+    print(42);
+    print("中文：你好，matum！\n");
+    print("\u4F60\u597D, \U0001F680\n");
+    print("greeting = ");
+    puts(greeting);
+    print("name = ");
+    puts(name);
+    return 0;
+}
+

@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "输入输出",
+    "description": "标准输出、标准输入、文件读写操作"
+  },
+  "en": {
+    "name": "I/O",
+    "description": "Standard output, standard input, file I/O operations"
+  },
+  "order": 7
+}

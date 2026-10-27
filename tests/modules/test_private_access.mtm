@@ -1,0 +1,9 @@
+// expect_error: private
+module app;
+import "math.mtm";
+function main(): int {
+    print(private_offset);
+    print(calculate(4));
+    return 0;
+}
+

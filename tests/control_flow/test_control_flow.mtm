@@ -1,0 +1,36 @@
+function main(): int {
+    let x: i32 = 10;
+    if (x > 5) {
+        print(1);
+    } else {
+        print(0);
+    }
+    if (x < 5) {
+        print(0);
+    } else {
+        print(1);
+    }
+    if (x == 10) {
+        print(1);
+    }
+    if (x != 10) {
+        print(0);
+    }
+    let i: i32 = 0;
+    let sum: i32 = 0;
+    while (i < 5) {
+        sum = sum + i;
+        i = i + 1;
+    }
+    print(sum);
+    let a: i32 = 1;
+    let b: i32 = 2;
+    if (a == 1 && b == 2) {
+        print(1);
+    }
+    if (a == 0 || b == 2) {
+        print(1);
+    }
+    return 0;
+}
+

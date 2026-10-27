@@ -1,32 +1,24 @@
 // test_legacy.mtm - legacy type aliases: int -> i32, char -> i8
 // NOTE: char is i8, negative values have same sign extension limitation
-
-int main() {
-    int a = 42;
+function main(): int {
+    let a: i32 = 42;
     print(a);
-
-    int b = -100;
+    let b: i32 = -100;
     print(b);
-
-    int c = 0;
+    let c: i32 = 0;
     print(c);
-
-    char d = 65;
+    let d: i8 = 65;
     print(d);
-
-    char e = 66;
+    let e: i8 = 66;
     print(e);
-
-    char f = 0;
+    let f: i8 = 0;
     print(f);
-
-    int x = 10;
-    int y = 20;
+    let x: i32 = 10;
+    let y: i32 = 20;
     print(x + y);
-
-    char g = 10;
-    char h = 20;
+    let g: i8 = 10;
+    let h: i8 = 20;
     print(g + h);
-
     return 0;
 }
+

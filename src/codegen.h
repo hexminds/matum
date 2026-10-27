@@ -13,5 +13,6 @@ typedef enum {
 } CodegenTarget;
 
 char *codegen_generate(ASTNode *program, CodegenTarget target);
+int codegen_had_error(void);
 
 #endif

@@ -1,0 +1,30 @@
+// Windows 平台后端
+// - 控制台输入/输出代码页切到 UTF-8
+// - stdout 设为二进制，换行由本文件显式输出 CRLF
+// - stdin 保持文本模式，CRT 会把 CRLF 归一化成 LF
+
+import "stdio_intrinsics.mtm";
+
+function __io_init(): void {
+    SetConsoleOutputCP(65001);
+    SetConsoleCP(65001);
+    _setmode(1, 32768);        // 1 = stdout, 32768 = _O_BINARY
+}
+
+function __io_putc(c: int): void {
+    if (c == 10) {
+        __write_cp(13);
+    }
+    __write_cp(c);
+}
+
+function __io_putb(b: int): void {
+    if (b == 10) {
+        __write_byte(13);
+    }
+    __write_byte(b);
+}
+
+function __io_getb(): int {
+    return __read_byte();
+}

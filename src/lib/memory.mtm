@@ -1,0 +1,35 @@
+// Raw memory operations over caller-provided byte pointers.
+// Non-zero lengths require valid pointers to accessible memory.
+
+extern function memcpy(destination: pointer(byte), source: pointer(byte),
+                       length: usize): pointer(byte);
+extern function memmove(destination: pointer(byte), source: pointer(byte),
+                        length: usize): pointer(byte);
+extern function memset(destination: pointer(byte), value: int,
+                       length: usize): pointer(byte);
+extern function memcmp(left: pointer(byte), right: pointer(byte),
+                       length: usize): int;
+
+function memory_copy(destination: pointer(byte), source: pointer(byte),
+                     length: usize): pointer(byte) {
+    if (length == 0) { return destination; }
+    return memcpy(destination, source, length);
+}
+
+function memory_move(destination: pointer(byte), source: pointer(byte),
+                     length: usize): pointer(byte) {
+    if (length == 0) { return destination; }
+    return memmove(destination, source, length);
+}
+
+function memory_set(destination: pointer(byte), value: int,
+                    length: usize): pointer(byte) {
+    if (length == 0) { return destination; }
+    return memset(destination, value, length);
+}
+
+function memory_compare(left: pointer(byte), right: pointer(byte),
+                        length: usize): int {
+    if (length == 0) { return 0; }
+    return memcmp(left, right, length);
+}

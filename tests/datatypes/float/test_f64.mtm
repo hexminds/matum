@@ -1,25 +1,19 @@
 // test_f64.mtm - f64 type (8 bytes, IEEE 754 double precision)
 // Note: print() treats value as int, so we test with integer-valued doubles
-
-int main() {
-    f64 a = 0;
+function main(): int {
+    let a: f64 = 0;
     print(a);
-
-    f64 b = 7;
+    let b: f64 = 7;
     print(b);
-
-    f64 c = 42;
+    let c: f64 = 42;
     print(c);
-
-    f64 d = 100;
+    let d: f64 = 100;
     print(d);
-
-    f64 x = 10;
-    f64 y = 20;
+    let x: f64 = 10;
+    let y: f64 = 20;
     print(x + y);
-
-    f64 z = 100;
+    let z: f64 = 100;
     print(z / 4);
-
     return 0;
 }
+

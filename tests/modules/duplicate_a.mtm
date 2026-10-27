@@ -1,0 +1,5 @@
+module repeated;
+
+export function first_value(): int {
+    return 1;
+}

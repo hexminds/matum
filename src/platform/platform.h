@@ -9,7 +9,7 @@
  */
 
 int platform_assemble_link(const char *asm_file, const char *exe_name);
-const char *platform_default_exe_name(void);
+const char *platform_default_exe_name(const char *input_file);
 CodegenTarget platform_codegen_target(void);
 const char *platform_asm_ext(void);
 const char *platform_stdio_file(void);

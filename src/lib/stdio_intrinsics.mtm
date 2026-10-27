@@ -1,0 +1,11 @@
+module core.stdio_intrinsics;
+
+export function __write_cp(c: int): int;
+export function __write_byte(b: int): int;
+export function __read_byte(): int;
+export function __str_len(s: String): int;
+export function __str_slice(s: String, start: int, end: int): String;
+
+export function SetConsoleOutputCP(c: int): int;
+export function SetConsoleCP(c: int): int;
+export function _setmode(fd: int, mode: int): int;

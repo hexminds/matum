@@ -1,0 +1,36 @@
+// test_fileio.mtm - 测试文件 I/O 功能 (Windows API)
+import "../../src/lib/fileio.mtm";
+
+function main(): int {
+    // GENERIC_WRITE=0x40000000=1073741824, CREATE_ALWAYS=2
+    let h: i32 = file_open_write("tests/scripts/_test_tmp/test_out.txt");
+    if (h == -1) {
+        print("failed to open file for writing\n");
+        return 1;
+    }
+    print("opened file for writing\n");
+
+    let n: i32 = file_write_str(h, "Hello from matum!\n");
+    print("wrote bytes: ");
+    print(n);
+
+    file_close(h);
+    print("file closed\n");
+
+    // GENERIC_READ=0x80000000=-2147483648, OPEN_EXISTING=3
+    h = file_open_read("tests/scripts/_test_tmp/test_out.txt");
+    if (h == -1) {
+        print("failed to open file for reading\n");
+        return 1;
+    }
+    print("opened file for reading\n");
+
+    let buf: i8 [128];
+    n = file_read(h, buf, 127);
+    print("read bytes: ");
+    print(n);
+
+    file_close(h);
+    print("done\n");
+    return 0;
+}

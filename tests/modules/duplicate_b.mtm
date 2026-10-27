@@ -1,0 +1,5 @@
+module repeated;
+
+export function second_value(): int {
+    return 2;
+}

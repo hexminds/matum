@@ -1,8 +1,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <direct.h>
+#define getcwd _getcwd
+#else
+#include <unistd.h>
+#endif
 #include "lexer.h"
 #include "parser.h"
+#include "module.h"
 #include "codegen.h"
 #include "utils.h"
 #include "platform/platform.h"
@@ -11,11 +18,12 @@ static void print_usage(const char *prog) {
     printf("matum compiler v0.0.1\n");
     printf("Usage: %s [options] <input." MATUM_SRC_EXT ">\n", prog);
     printf("Options:\n");
-    printf("  -o <file>   Output executable name (default: %s)\n", platform_default_exe_name());
+    printf("  -o <file>   Output executable name (default: program.mtm -> %s)\n", platform_default_exe_name("program.mtm"));
     printf("  -S          Output assembly only, do not compile\n");
     printf("  -c <file>   Output assembly file name (default: derived from input)\n");
     printf("  --tokens    Print tokens (debug)\n");
     printf("  --ast       Print AST (debug)\n");
+    printf("  --verbose   Verbose output\n");
     printf("  --help      Show this help\n");
 }
 
@@ -27,36 +35,87 @@ static int readable_file(const char *path) {
 }
 
 static char *read_stdio_pair(const char *common_path, const char *platform_path) {
-    if (!readable_file(common_path) || !readable_file(platform_path))
+    char buffer_path[1024];
+    char memory_path[1024];
+    snprintf(buffer_path, sizeof(buffer_path), "%s", common_path);
+    char *slash = strrchr(buffer_path, '\\');
+    char *slash2 = strrchr(buffer_path, '/');
+    if (slash2 && (!slash || slash2 > slash))
+        slash = slash2;
+    if (slash) {
+        slash[1] = '\0';
+        size_t dir_len = strlen(buffer_path);
+        if (dir_len + sizeof("bytebuffer.mtm") > sizeof(buffer_path))
+            return NULL;
+        memcpy(buffer_path + dir_len, "bytebuffer.mtm", sizeof("bytebuffer.mtm"));
+    } else {
+        snprintf(buffer_path, sizeof(buffer_path), "bytebuffer.mtm");
+    }
+    snprintf(memory_path, sizeof(memory_path), "%s", common_path);
+    slash = strrchr(memory_path, '\\');
+    slash2 = strrchr(memory_path, '/');
+    if (slash2 && (!slash || slash2 > slash))
+        slash = slash2;
+    if (slash) {
+        slash[1] = '\0';
+        size_t dir_len = strlen(memory_path);
+        if (dir_len + sizeof("memory.mtm") > sizeof(memory_path))
+            return NULL;
+        memcpy(memory_path + dir_len, "memory.mtm", sizeof("memory.mtm"));
+    } else {
+        snprintf(memory_path, sizeof(memory_path), "memory.mtm");
+    }
+
+    if (!readable_file(common_path) || !readable_file(platform_path) ||
+        !readable_file(buffer_path) || !readable_file(memory_path))
         return NULL;
 
     char *common = read_file(common_path);
+    char *buffer = read_file(buffer_path);
+    char *memory = read_file(memory_path);
     char *platform = read_file(platform_path);
-    if (!common || !platform) {
+    if (!common || !buffer || !memory || !platform) {
         free(common);
+        free(buffer);
+        free(memory);
         free(platform);
         return NULL;
     }
 
-    size_t len = strlen(common) + strlen(platform) + 2;
+    size_t len = strlen(common) + strlen(buffer) + strlen(memory) +
+                 strlen(platform) + 4;
     char *out = (char *)malloc(len);
     if (!out) {
         free(common);
+        free(buffer);
+        free(memory);
         free(platform);
         return NULL;
     }
-    snprintf(out, len, "%s\n%s", common, platform);
+    snprintf(out, len, "%s\n%s\n%s\n%s", common, buffer, memory, platform);
     free(common);
+    free(buffer);
+    free(memory);
     free(platform);
     return out;
 }
 
-static char *read_runtime_source(const char *argv0) {
+static char *read_runtime_source(const char *argv0, char *runtime_path,
+                                 size_t runtime_path_size) {
     char path[1024];
     char platform[1024];
     char exe_dir[1024];
     const char *stdio_plat = platform_stdio_file();
     const char *env = getenv("MATUM_RUNTIME");
+    char current_dir[1024];
+
+    if (getcwd(current_dir, sizeof(current_dir))) {
+        if (g_verbose)
+            fprintf(stderr, "Current working directory: %s\n", current_dir);
+    } else {
+        if (g_verbose)
+            fprintf(stderr, "Current working directory: unavailable\n");
+    }
 
     if (env && *env) {
         char dir[1024];
@@ -72,14 +131,16 @@ static char *read_runtime_source(const char *argv0) {
         }
         snprintf(platform, sizeof(platform), "%s/%s", dir, stdio_plat);
         char *source = read_stdio_pair(env, platform);
-        if (source)
+        if (source) {
+            snprintf(runtime_path, runtime_path_size, "%s", env);
             return source;
+        }
     }
 
     const char *candidates[] = {
-        "lib/stdio.mtm",
-        "../lib/stdio.mtm",
-        "../../lib/stdio.mtm"
+        "src/lib/stdio.mtm",
+        "../src/lib/stdio.mtm",
+        "../../src/lib/stdio.mtm"
     };
     for (int i = 0; i < 3; i++) {
         if (!readable_file(candidates[i]))
@@ -93,8 +154,10 @@ static char *read_runtime_source(const char *argv0) {
             snprintf(platform, sizeof(platform), "%s", stdio_plat);
         }
         char *source = read_stdio_pair(candidates[i], platform);
-        if (source)
+        if (source) {
+            snprintf(runtime_path, runtime_path_size, "%s", candidates[i]);
             return source;
+        }
     }
 
     if (argv0 && *argv0) {
@@ -106,17 +169,21 @@ static char *read_runtime_source(const char *argv0) {
         if (slash) {
             *slash = '\0';
 
-            snprintf(path, sizeof(path), "%s/lib/stdio.mtm", exe_dir);
-            snprintf(platform, sizeof(platform), "%s/lib/%s", exe_dir, stdio_plat);
+            snprintf(path, sizeof(path), "%s/src/lib/stdio.mtm", exe_dir);
+            snprintf(platform, sizeof(platform), "%s/src/lib/%s", exe_dir, stdio_plat);
             char *source = read_stdio_pair(path, platform);
-            if (source)
+            if (source) {
+                snprintf(runtime_path, runtime_path_size, "%s", path);
                 return source;
+            }
 
-            snprintf(path, sizeof(path), "%s/../lib/stdio.mtm", exe_dir);
-            snprintf(platform, sizeof(platform), "%s/../lib/%s", exe_dir, stdio_plat);
+            snprintf(path, sizeof(path), "%s/../src/lib/stdio.mtm", exe_dir);
+            snprintf(platform, sizeof(platform), "%s/../src/lib/%s", exe_dir, stdio_plat);
             source = read_stdio_pair(path, platform);
-            if (source)
+            if (source) {
+                snprintf(runtime_path, runtime_path_size, "%s", path);
                 return source;
+            }
         }
     }
 
@@ -147,6 +214,7 @@ int main(int argc, char **argv) {
     int asm_only = 0;
     int dump_tokens = 0;
     int dump_ast = 0;
+    char runtime_path[1024];
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -162,6 +230,8 @@ int main(int argc, char **argv) {
             dump_tokens = 1;
         } else if (strcmp(argv[i], "--ast") == 0) {
             dump_ast = 1;
+        } else if (strcmp(argv[i], "--verbose") == 0) {
+            g_verbose = 1;
         } else if (argv[i][0] != '-') {
             input_file = argv[i];
         } else {
@@ -181,10 +251,11 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    char *runtime_source = read_runtime_source(argv[0]);
+    char *runtime_source = read_runtime_source(argv[0], runtime_path,
+                                               sizeof(runtime_path));
     if (!runtime_source) {
         fprintf(stderr,
-                "error: cannot find standard library lib/stdio.mtm; "
+                "error: cannot find standard library src/lib/stdio.mtm; "
                 "set MATUM_RUNTIME or run from the matum source tree\n");
         free(source);
         return 1;
@@ -194,7 +265,16 @@ int main(int argc, char **argv) {
     ASTNode *runtime_ast = parse_source_to_ast(runtime_source, &runtime_had_error);
     free(runtime_source);
     if (runtime_had_error) {
-        fprintf(stderr, "compilation aborted due to errors in lib/stdio.mtm\n");
+        fprintf(stderr, "compilation aborted due to errors in src/lib/stdio.mtm\n");
+        ast_free(runtime_ast);
+        free(source);
+        return 1;
+    }
+    int runtime_module_error = 0;
+    runtime_ast = module_load_program(runtime_path, runtime_ast,
+                                      &runtime_module_error);
+    if (runtime_module_error || !runtime_ast) {
+        fprintf(stderr, "compilation aborted due to runtime module errors.\n");
         ast_free(runtime_ast);
         free(source);
         return 1;
@@ -228,12 +308,27 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    int module_had_error = 0;
+    ast = module_load_program(input_file, ast, &module_had_error);
+    if (module_had_error || !ast) {
+        fprintf(stderr, "compilation aborted due to module errors.\n");
+        ast_free(runtime_ast);
+        parser_free(parser);
+        for (int i = 0; i < token_count; i++) token_free(tokens[i]);
+        free(tokens);
+        lexer_free(lex);
+        free(source);
+        return 1;
+    }
+
     if (dump_ast) {
         printf("=== AST ===\n");
         ast_print(ast, 0);
     }
 
     ASTNode *merged = ast_new_program();
+    merged->module_name = ast->module_name;
+    ast->module_name = NULL;
     for (int i = 0; i < runtime_ast->stmt_count; i++)
         ast_add_stmt(merged, runtime_ast->stmts[i]);
     for (int i = 0; i < ast->stmt_count; i++)
@@ -246,6 +341,16 @@ int main(int argc, char **argv) {
     ast = merged;
 
     char *asm_code = codegen_generate(ast, platform_codegen_target());
+    if (codegen_had_error()) {
+        free(asm_code);
+        ast_free(ast);
+        parser_free(parser);
+        for (int i = 0; i < token_count; i++) token_free(tokens[i]);
+        free(tokens);
+        lexer_free(lex);
+        free(source);
+        return 1;
+    }
     const char *asm_ext = platform_asm_ext();
 
     char default_asm_file[512];
@@ -265,12 +370,14 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    printf("Generated assembly: %s\n", output_asm);
+    if (g_verbose)
+        printf("Generated assembly: %s\n", output_asm);
 
     if (asm_only) {
-        printf("Assembly generation complete. -S was specified, skipping assemble.\n");
+        if (g_verbose)
+            printf("Assembly generation complete. -S was specified, skipping assemble.\n");
     } else {
-        const char *exe_name = output_exe ? output_exe : platform_default_exe_name();
+        const char *exe_name = output_exe ? output_exe : platform_default_exe_name(input_file);
         int ret = platform_assemble_link(output_asm, exe_name);
 
         if (ret != 0) {
@@ -278,7 +385,8 @@ int main(int argc, char **argv) {
             return 1;
         }
 
-        printf("Compilation successful! Output: %s\n", exe_name);
+        if (g_verbose)
+            printf("Compilation successful! Output: %s\n", exe_name);
     }
 
     ast_free(ast);

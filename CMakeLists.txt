@@ -11,6 +11,7 @@ set(SOURCES
     src/lexer.c
     src/ast.c
     src/parser.c
+    src/module.c
     src/codegen.c
     src/utils.c
 )

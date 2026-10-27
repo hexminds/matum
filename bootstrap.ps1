@@ -2,9 +2,9 @@
 #
 # stage0: CMake -> build/matumc.exe
 # stage1: matumc.exe compiles matumc.mtm -> stage1.exe
-#         stage1.exe < matumc.mtm -> stage1.asm
+#         stage1.exe stage1.mtm -> stage1.asm
 # stage2: ml64 + link -> stage2.exe
-#         stage2.exe < matumc.mtm -> stage2.asm
+#         stage2.exe stage2.mtm -> stage2.asm
 #         stage1.asm == stage2.asm  (fixed point)
 #
 # Usage:
@@ -27,12 +27,6 @@ function Fail($Message) {
     Write-Host ""
     Write-Host "[FAIL] $Message" -ForegroundColor Red
     exit 1
-}
-
-function Run-Redirect($Exe, $InputFile, $OutputFile) {
-    $Cmd = "`"$Exe`" < `"$InputFile`" > `"$OutputFile`""
-    cmd /c $Cmd
-    return $LASTEXITCODE
 }
 
 Push-Location $Root
@@ -78,8 +72,10 @@ try {
     $Stage1Obj = Join-Path $BootDir "stage1.obj"
     $Stage2Exe = Join-Path $BootDir "stage2.exe"
     $Stage2Asm = Join-Path $BootDir "stage2.asm"
+    $Stage1Input = Join-Path $BootDir "stage1.mtm"
+    $Stage2Input = Join-Path $BootDir "stage2.mtm"
 
-    Remove-Item $Stage1Exe, $Stage1Asm, $Stage1Obj, $Stage2Exe, $Stage2Asm -Force -ErrorAction SilentlyContinue
+    Remove-Item $Stage1Exe, $Stage1Asm, $Stage1Obj, $Stage2Exe, $Stage2Asm, $Stage1Input, $Stage2Input -Force -ErrorAction SilentlyContinue
 
     # ------------------------------------------------------------
     # stage1: matumc.exe compiles matumc.mtm -> stage1.exe
@@ -92,7 +88,9 @@ try {
     }
 
     Write-Host "[stage1] stage1.exe compiles matumc.mtm -> stage1.asm" -ForegroundColor Yellow
-    $Rc = Run-Redirect $Stage1Exe $MatumSource $Stage1Asm
+    Copy-Item -LiteralPath $MatumSource -Destination $Stage1Input
+    & $Stage1Exe $Stage1Input
+    $Rc = $LASTEXITCODE
     if ($Rc -ne 0 -or -not (Test-Path $Stage1Asm)) {
         Fail "stage1 execution failed (exit $Rc)"
     }
@@ -129,7 +127,9 @@ try {
     }
 
     Write-Host "[stage2] stage2.exe compiles matumc.mtm -> stage2.asm" -ForegroundColor Yellow
-    $Rc = Run-Redirect $Stage2Exe $MatumSource $Stage2Asm
+    Copy-Item -LiteralPath $MatumSource -Destination $Stage2Input
+    & $Stage2Exe $Stage2Input
+    $Rc = $LASTEXITCODE
     if ($Rc -ne 0 -or -not (Test-Path $Stage2Asm)) {
         Fail "stage2 execution failed (exit $Rc)"
     }

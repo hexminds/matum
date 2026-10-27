@@ -1,0 +1,11 @@
+module core.other_3;
+
+import "helpers.mtm";
+
+function calculate(value: i32): i32 {
+    return increment(value);
+}
+
+export function other_value(value: i32): i32 {
+    return calculate(value);
+}

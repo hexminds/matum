@@ -1,0 +1,42 @@
+let global_value: i32 = 9;
+function pass_pointer(value: pointer(i32)): pointer(i32) {
+    return value;
+}
+function main(): int {
+    let value: i32 = 7;
+    let pointer_value: pointer(i32) = address(value);
+    print(dereference(pointer_value));
+    dereference(pointer_value) = 42;
+    print(value);
+    let pointer_to_pointer: pointer(pointer(i32)) = address(pointer_value);
+    dereference(dereference(pointer_to_pointer)) = 43;
+    print(value);
+    let values: i32[3];
+    values[0] = 10;
+    values[1] = 20;
+    values[2] = 30;
+    let pointers: pointer(i32)[2];
+    pointers[0] = address(values[0]);
+    pointers[1] = address(values[1]);
+    print(dereference(pointers[1]));
+    let pointer_slot: pointer(pointer(i32)) = address(pointers[0]);
+    print(dereference(dereference(pointer_slot)));
+    let first: pointer(i32) = address(values);
+    print(dereference(first + 1));
+    print(dereference(address(values[2])));
+    print((first + 2) - first);
+    print(dereference(pass_pointer(first)));
+    let raw_address: usize = cast(usize, first);
+    let restored: pointer(i32) = cast(pointer(i32), raw_address);
+    print(dereference(restored));
+    let opaque: pointer(void) = cast(pointer(void), first);
+    if (opaque == null) {
+        print(0);
+    } else {
+        print(1);
+    }
+    let global_pointer: pointer(i32) = address(global_value);
+    print(dereference(global_pointer));
+    return 0;
+}
+

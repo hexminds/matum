@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "模块系统",
+    "description": "import/export 可见性、循环导入检测、命名冲突、模块名校验"
+  },
+  "en": {
+    "name": "Modules",
+    "description": "Import/export visibility, circular import detection, name conflicts, validation"
+  },
+  "order": 8
+}

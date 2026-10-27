@@ -70,6 +70,7 @@ matum/
 │   ├── lexer.c/h           # 词法分析器
 │   ├── parser.c/h          # 语法分析器（递归下降）
 │   ├── ast.c/h             # AST 节点定义与操作
+│   ├── module.c/h          # 文件模块加载、导出检查与私有符号隔离
 │   ├── codegen.c/h         # 代码生成器（x86-64 MASM/GAS）
 │   ├── utils.c/h           # 工具函数（文件读写等）
 │   └── win_masm.c/h        # Windows 平台汇编+链接
@@ -104,6 +105,12 @@ matum/
     │
     ▼
 ┌─────────────┐
+│ 模块加载器    │  读取 AST 中的 import → 加载依赖模块
+│ (module)     │  检查模块名、合并 AST、验证可见性并隔离私有符号
+└─────────────┘
+    │
+    ▼
+┌─────────────┐
 │  代码生成器   │  CodeGen → .asm / .s
 │  (codegen)   │  遍历 AST，生成 x86-64 汇编
 └─────────────┘
@@ -117,7 +124,7 @@ matum/
 
 ### 2.3 双版本架构
 
-Matum 存在两个功能等价的编译器实现：
+Matum 目前包含 C 前端和自举前端两个实现。`module`、`import` / `export` 当前由 C 前端实现，自举前端尚不支持这些语法。
 
 | 特性 | C 版本 (`src/`) | 自举版本 (`matumc.mtm`) |
 |------|------------------|------------------------|
@@ -127,6 +134,9 @@ Matum 存在两个功能等价的编译器实现：
 | 命令行参数 | 支持 | 不支持 |
 | 标准库注入 | 自动查找并拼接 | 用户手动包含 |
 | 输出目标 | MASM + GAS | 仅 MASM |
+| 命名模块与文件模块 `module` / `import` / `export` | 支持 | 尚未支持 |
+
+C 前端会递归解析导入文件，并将模块 AST 合并为一个编译单元；`module name;` 为当前文件指定唯一模块名，导入仍通过相对路径完成。这不是独立目标文件或稳定的二进制模块 ABI。自举编译器源码 `matumc.mtm` 属于 `core` 模块。
 
 ---
 
@@ -139,13 +149,12 @@ Matum 存在两个功能等价的编译器实现：
 int main(int argc, char **argv) {
     // 1. 解析命令行参数
     // 2. 读取输入文件
-    // 3. 读取标准库 (lib/stdio.mtm + stdio_win.mtm)
-    // 4. 拼接源码: runtime + user_source
-    // 5. 词法分析 → Token[]
-    // 6. 语法分析 → AST
-    // 7. 代码生成 → .asm
-    // 8. ml64 汇编 → .obj
-    // 9. link 链接 → .exe
+    // 3. 拼接标准库与用户源码
+    // 4. 词法分析、语法分析 → 根 AST
+    // 5. 递归加载 import 模块、校验可见性并合并 AST
+    // 6. 代码生成 → .asm
+    // 7. ml64 汇编 → .obj
+    // 8. link 链接 → .exe
 }
 ```
 
@@ -468,8 +477,11 @@ cmp_expr      := add_expr (('==' | '!=' | '<' | '<=' | '>' | '>=') add_expr)?
 add_expr      := mul_expr (('+' | '-') mul_expr)*
 mul_expr      := unary (('*' | '/') unary)*
 unary         := '-' unary | primary
-primary       := NUMBER | STRING | IDENT ('(' args ')' | '[' expr ']')?
-               | '(' expr ')'
+primary       := NUMBER | STRING | 'null'
+               | 'address' '(' expr ')' | 'dereference' '(' expr ')'
+               | 'cast' '(' type ',' expr ')'
+               | IDENT ('(' args ')' | '[' expr ']')? | '(' expr ')'
+type          := primitive_type | 'pointer' '(' type ')'
 ```
 
 ### 6.2 类型系统
@@ -481,6 +493,25 @@ primary       := NUMBER | STRING | IDENT ('(' args ')' | '[' expr ']')?
 | `String` | 16 字节 | 切片 {ptr, len} |
 | `void` | - | 无返回值 |
 | `type[]` | 4×N 字节 | 数组（N 个元素） |
+| `pointer(T)` | 8 字节 | 指向 `T` 的原始指针，可嵌套 |
+
+指针通过显式操作使用，不使用 `*` 解引用语法：
+
+```matum
+let value: i32 = 42;
+let p: pointer(i32) = address(value);
+print(dereference(p));
+dereference(p) = 99;
+```
+
+`address(x)` 支持变量、数组和数组元素；数组表达式可作为指向首元素的指针。
+指针可与整数做加减，步长按 `T` 的大小缩放；相同非 `void` 指针相减得到
+`isize`，比较仅支持 `==` 和 `!=`。`pointer(void)` 是不透明指针，不能解引用或
+做指针算术。`null` 表示空指针。
+
+`cast(T, value)` 支持指针与整数类型之间的显式转换。整数/地址转换不会验证地址
+有效性，错误地址可能导致崩溃；Matum 当前不做生命周期或借用检查，程序员负责
+保证指针在使用期间有效。
 
 ### 6.3 运算符优先级（从低到高）
 
@@ -871,8 +902,8 @@ void emit_jmp(int l) {
 | `src/utils.c/h` | ~50 | 工具函数 |
 | `src/win_masm.c/h` | ~150 | Windows 汇编+链接 |
 | `matumc.mtm` | 1888 | 自举编译器源码 |
-| `lib/stdio.mtm` | ~120 | 标准 I/O 库 |
-| `lib/stdio_win.mtm` | ~35 | Windows 后端 |
+| `src/lib/stdio.mtm` | ~120 | 标准 I/O 库 |
+| `src/lib/stdio_win.mtm` | ~35 | Windows 后端 |
 
 ## 附录 B：测试覆盖
 

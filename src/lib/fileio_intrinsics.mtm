@@ -1,0 +1,6 @@
+module core.fileio_intrinsics;
+
+export function __file_open(path: String, access: int, creation: int): int;
+export function __file_close(handle: int): int;
+export function __file_read(handle: int, buf: char[], count: int): int;
+export function __file_write(handle: int, buf: char[], count: int): int;

@@ -1,0 +1,13 @@
+function describe(value: int): int {
+    return value + 1;
+}
+function describe(value: String): int {
+    return str_len(value);
+}
+function main(): int {
+    print(describe(41));
+    print(describe("abc"));
+    print("string overload");
+    return 0;
+}
+

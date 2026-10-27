@@ -1,0 +1,59 @@
+// matum fileio 库 - 文件输入输出
+// 使用 Windows API: CreateFileA / ReadFile / WriteFile / CloseHandle
+// HANDLE 是 64 位指针，用 int 存储（自举编译器中 int 是 8 字节）
+
+module core.fileio;
+
+import "fileio_intrinsics.mtm";
+
+// Windows constants
+// GENERIC_READ  = 0x80000000 = -2147483648
+// GENERIC_WRITE = 0x40000000 = 1073741824
+// FILE_SHARE_READ | FILE_SHARE_WRITE = 3 (handled in intrinsic)
+// OPEN_EXISTING   = 3
+// CREATE_ALWAYS   = 2
+// OPEN_ALWAYS     = 4
+// FILE_ATTRIBUTE_NORMAL = 0x80 (handled in intrinsic)
+
+export function file_open_read(path: String): int {
+    return __file_open(path, -2147483648, 3);
+}
+
+export function file_open_write(path: String): int {
+    return __file_open(path, 1073741824, 2);
+}
+
+export function file_open_readwrite(path: String): int {
+    return __file_open(path, -1073741824, 2);
+}
+
+export function file_close(handle: int): int {
+    return __file_close(handle);
+}
+
+export function file_read(handle: int, buf: char[], count: int): int {
+    return __file_read(handle, buf, count);
+}
+
+export function file_write(handle: int, buf: char[], count: int): int {
+    return __file_write(handle, buf, count);
+}
+
+export function file_write_str(handle: int, s: String): int {
+    let n: i32 = str_len(s);
+    return __file_write(handle, s, n);
+}
+
+export function file_read_all(handle: int, buf: char[], max: int): int {
+    let total: i32 = 0;
+    while (total < max) {
+        let chunk: i32 = 4096;
+        if (max - total < chunk) {
+            chunk = max - total;
+        }
+        let n: i32 = __file_read(handle, buf + total, chunk);
+        if (n <= 0) { break; }
+        total = total + n;
+    }
+    return total;
+}
