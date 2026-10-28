@@ -51,6 +51,12 @@ $TestCases = @(
         ExpectOutput = "0`n100000`n-1`n-50000`n42`n300000`n10000"
     }
     @{
+        Name     = "datatypes/test_i64_wide"
+        File     = "tests/datatypes/integer/test_i64_wide.mtm"
+        Type     = "run"
+        ExpectOutput = "4294967296`n4294967297`n4294967295`n12884901888`n613566756`n4`n8589934592`n1073741824`n-4294967296`n-4294967291`n-1431655765`n1`n1`n1`n1`n4294967301`n1`n1073741824`n1`n4611686018427387904`n808`n1`n-1"
+    }
+    @{
         Name     = "datatypes/test_u8"
         File     = "tests/datatypes/integer/test_u8.mtm"
         Type     = "run"

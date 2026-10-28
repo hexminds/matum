@@ -218,10 +218,10 @@ function dealloc(p: pointer(byte)): void            // free 包装，null 安全
 extern  function realloc(p: pointer(byte), new_size: usize): pointer(byte)</code></pre>
         <ul>
             <li><code>realloc</code> 直接暴露 C 两参数签名：<code>realloc(null, n)</code> 等价于 <code>alloc(n)</code>。</li>
-            <li>溢出助手（当前 codegen 中 usize 为 32 位取模算术、signed 比较，实际上界 2<sup>31</sup>）：</li>
+            <li>溢出助手（usize 为 64 位无符号算术，按 2<sup>64</sup> 回绕判定溢出）：</li>
         </ul>
-        <pre><code>function usize_add_overflow(a: usize, b: usize): bool   // a+b 触及 2^31 为真
-function usize_mul_overflow(a: usize, b: usize): bool   // a*b 触及 2^31 为真</code></pre>
+        <pre><code>function usize_add_overflow(a: usize, b: usize): bool   // a+b 回绕 2^64 为真
+function usize_mul_overflow(a: usize, b: usize): bool   // a*b 回绕 2^64 为真</code></pre>
 
         <h2 id="s3">3. L3：借用视图</h2>
         <pre><code>struct Slice { data: pointer(byte); length: usize; }   // 任意字节，不拥有
@@ -252,7 +252,7 @@ struct StringResult { error: int; offset: usize; }   // offset 用于 UTF-8 错�
 b.init();                                   // 与 deinit 显式配对
 b.append_bytes(p, n): bool                  // 追加原始字节
 b.append_slice(s: pointer(Slice)): bool
-b.reserve(needed): bool                     // 保证容量；2^31 封顶
+b.reserve(needed): bool                     // 保证容量；库层上限 2^31
 b.as_slice(out: pointer(Slice))             // 导出借用视图
 b.byte_at(i): int                           // 越界返回 -1
 let c: pointer(ByteBuffer) = b.clone();     // 堆上深拷贝
@@ -284,8 +284,8 @@ b.deinit();</code></pre>
             <tr><td>struct 按值传参 / 返回损坏（野指针）</td><td>视图走 <code>pointer(Slice)</code> / <code>pointer(Str)</code> 出参</td></tr>
             <tr><td>函数参数不记录 struct 类型名</td><td>pointer-to-struct 形参需先 <code>let o: pointer(Slice) = out;</code> 拷贝到带类型名的局部变量再访问字段</td></tr>
             <tr><td>extern 与用户函数同名重载被同样 mangle → 链接失败</td><td>放弃三参数 <code>realloc</code> 包装，直接暴露 C 两参数签名</td></tr>
-            <tr><td>usize 为 32 位取模算术、signed 比较</td><td>容量实际上界 2<sup>31</sup>，<code>reserve</code> 检查 <code>needed &gt;= 2147483647</code></td></tr>
-            <tr><td>无位运算 <code>&amp;</code>、无十六进制字面量</td><td>UTF-8 续字节判断改写为范围判断 <code>b &gt;= 128 &amp;&amp; b &lt; 192</code>，掩码用十进制</td></tr>
+            <tr><td>库层保留 2<sup>31</sup> 容量上限（安全策略，非 codegen 限制）</td><td><code>reserve</code> 检查 <code>needed &gt;= 2147483647</code></td></tr>
+            <tr><td>无十六进制字面量</td><td>掩码只能用十进制书写</td></tr>
             <tr><td>无 <code>true</code> / <code>false</code> 字面量</td><td>bool 以 1 / 0 表达</td></tr>
         </table>
 

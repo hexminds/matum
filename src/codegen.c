@@ -157,6 +157,16 @@ static void emit_integer_extension(CodeBuf *cb, VarType type) {
         buf_append(cb, "    movsxd rax, eax\n");
 }
 
+/* 赋给 64 位目标时，把较窄的有符号整数表达式符号扩展，避免高位被清零 */
+static void emit_assign_widening(CodeBuf *cb, VarType expr_type,
+                                 VarType target_type) {
+    if (is_float_type(expr_type) || is_float_type(target_type))
+        return;
+    if (!is_64bit_type(target_type) || !type_is_integer(expr_type))
+        return;
+    emit_integer_extension(cb, expr_type);
+}
+
 static int is_float_type(VarType t);
 
 static void emit_call_arg_conversion(CodeBuf *cb, VarType actual_type,
@@ -212,6 +222,7 @@ typedef struct {
     int       label_id;       /* unique label counter */
     int       while_depth;
     int       while_labels[32][2];  /* [start_label_id, end_label_id] */
+    VarType   ret_type;             /* 当前函数的返回类型，用于 return 值加宽 */
 } FuncCtx;
 
 static void funcctx_init(FuncCtx *fc) {
@@ -221,6 +232,7 @@ static void funcctx_init(FuncCtx *fc) {
     fc->stack_size = 0;
     fc->label_id = g_label_counter;
     fc->while_depth = 0;
+    fc->ret_type = TYPE_INT;
 }
 
 static void funcctx_free(FuncCtx *fc) {
@@ -791,8 +803,11 @@ static VarType expr_type(FuncCtx *fc, ASTNode *node) {
                 return TYPE_F64;
             return TYPE_F32;
         }
-        case AST_NUMBER:
-            return TYPE_I32;
+        case AST_NUMBER: {
+            long long value = strtoll(node->value, NULL, 10);
+            return (value > 2147483647LL || value < -2147483648LL)
+                ? TYPE_I64 : TYPE_I32;
+        }
         case AST_ENUM_VARIANT:
             return TYPE_ENUM;
         case AST_STRING:
@@ -829,6 +844,12 @@ static VarType expr_type(FuncCtx *fc, ASTNode *node) {
                 return TYPE_F32;
             }
             if (is_64bit_type(lt) || is_64bit_type(rt)) return TYPE_I64;
+            /* 移位数 >= 32 只有按 64 位执行才有意义（32 位移位会掩码计数） */
+            if ((strcmp(node->binary_op, "<<") == 0 ||
+                 strcmp(node->binary_op, ">>") == 0) &&
+                node->right->type == AST_NUMBER &&
+                strtoll(node->right->value, NULL, 10) >= 32)
+                return TYPE_I64;
             return TYPE_I32;
         }
         case AST_UNARY:
@@ -871,6 +892,14 @@ static VarType expr_type(FuncCtx *fc, ASTNode *node) {
         default:
             return TYPE_INT;
     }
+}
+
+/* 条件测试指令：64 位整数条件必须测试 rax，否则高位非零会被误判为假 */
+static const char *emit_truth_test(FuncCtx *fc, ASTNode *cond) {
+    VarType t = expr_type(fc, cond);
+    if (is_64bit_type(t) && !is_float_type(t))
+        return "    test rax, rax\n";
+    return "    test eax, eax\n";
 }
 
 static int expr_is_array_argument(FuncCtx *fc, ASTNode *node) {
@@ -1746,9 +1775,14 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
     if (!node) return;
 
     switch (node->type) {
-        case AST_NUMBER:
-            buf_appendf(cb, "    mov eax, %s\n", node->value);
+        case AST_NUMBER: {
+            long long value = strtoll(node->value, NULL, 10);
+            if (value > 2147483647LL || value < -2147483648LL)
+                buf_appendf(cb, "    mov rax, %s\n", node->value);
+            else
+                buf_appendf(cb, "    mov eax, %s\n", node->value);
             break;
+        }
 
         case AST_ENUM_VARIANT: {
             int val = enum_registry_variant_value(node->enum_name, node->value);
@@ -2074,7 +2108,7 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                         buf_append(cb, "    pxor xmm1, xmm1\n    ucomiss xmm1, xmm0\n");
                     buf_appendf(cb, "    je matum_L%d\n", false_label);
                 } else {
-                    buf_appendf(cb, "    test eax, eax\n");
+                    buf_append(cb, emit_truth_test(fc, node->left));
                     buf_appendf(cb, "    je matum_L%d\n", false_label);
                 }
                 gen_expr(cb, fc, node->right);
@@ -2090,7 +2124,7 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                         buf_append(cb, "    pxor xmm1, xmm1\n    ucomiss xmm1, xmm0\n");
                     buf_appendf(cb, "    je matum_L%d\n", false_label);
                 } else {
-                    buf_appendf(cb, "    test eax, eax\n");
+                    buf_append(cb, emit_truth_test(fc, node->right));
                     buf_appendf(cb, "    je matum_L%d\n", false_label);
                 }
                 buf_append(cb, "    mov eax, 1\n");
@@ -2113,7 +2147,7 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     }
                     buf_appendf(cb, "    jne matum_L%d\n", true_label);
                 } else {
-                    buf_appendf(cb, "    test eax, eax\n");
+                    buf_append(cb, emit_truth_test(fc, node->left));
                     buf_appendf(cb, "    jne matum_L%d\n", true_label);
                 }
                 gen_expr(cb, fc, node->right);
@@ -2125,7 +2159,7 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     }
                     buf_appendf(cb, "    jne matum_L%d\n", true_label);
                 } else {
-                    buf_appendf(cb, "    test eax, eax\n");
+                    buf_append(cb, emit_truth_test(fc, node->right));
                     buf_appendf(cb, "    jne matum_L%d\n", true_label);
                 }
                 buf_append(cb, "    mov eax, 0\n");
@@ -2256,11 +2290,87 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 break;
             }
 
-            /* normal integer binary op: left → push, right → eax, pop → ecx, op */
+            /* normal integer binary op: left → push, right → eax/rax, pop → ecx/rcx, op */
+            int wide = is_64bit_type(ft);
+            int wide_unsigned =
+                (is_64bit_type(left_type) && !is_signed_integer_type(left_type)) ||
+                (is_64bit_type(right_type) && !is_signed_integer_type(right_type));
+
             gen_expr(cb, fc, node->left);
+            if (wide)
+                emit_integer_extension(cb, left_type);
             buf_append(cb, "    push rax\n");
             gen_expr(cb, fc, node->right);
+            if (wide)
+                emit_integer_extension(cb, right_type);
             buf_append(cb, "    pop rcx\n");
+
+            if (wide) {
+                if (strcmp(op, "+") == 0) {
+                    buf_append(cb, "    add rax, rcx\n");
+                } else if (strcmp(op, "-") == 0) {
+                    buf_append(cb, "    xchg rax, rcx\n");
+                    buf_append(cb, "    sub rax, rcx\n");
+                } else if (strcmp(op, "*") == 0) {
+                    buf_append(cb, "    imul rax, rcx\n");
+                } else if (strcmp(op, "/") == 0) {
+                    buf_append(cb, "    xchg rax, rcx\n");
+                    if (wide_unsigned) {
+                        buf_append(cb, "    xor edx, edx\n");
+                        buf_append(cb, "    div rcx\n");
+                    } else {
+                        buf_append(cb, "    cqo\n");
+                        buf_append(cb, "    idiv rcx\n");
+                    }
+                } else if (strcmp(op, "%") == 0) {
+                    buf_append(cb, "    xchg rax, rcx\n");
+                    if (wide_unsigned) {
+                        buf_append(cb, "    xor edx, edx\n");
+                        buf_append(cb, "    div rcx\n");
+                    } else {
+                        buf_append(cb, "    cqo\n");
+                        buf_append(cb, "    idiv rcx\n");
+                    }
+                    buf_append(cb, "    mov rax, rdx\n");
+                } else if (strcmp(op, "==") == 0) {
+                    buf_append(cb, "    cmp rcx, rax\n");
+                    buf_append(cb, "    sete al\n");
+                    buf_append(cb, "    movzx eax, al\n");
+                } else if (strcmp(op, "!=") == 0) {
+                    buf_append(cb, "    cmp rcx, rax\n");
+                    buf_append(cb, "    setne al\n");
+                    buf_append(cb, "    movzx eax, al\n");
+                } else if (strcmp(op, "<") == 0) {
+                    buf_append(cb, "    cmp rcx, rax\n");
+                    buf_append(cb, wide_unsigned ? "    setb al\n" : "    setl al\n");
+                    buf_append(cb, "    movzx eax, al\n");
+                } else if (strcmp(op, "<=") == 0) {
+                    buf_append(cb, "    cmp rcx, rax\n");
+                    buf_append(cb, wide_unsigned ? "    setbe al\n" : "    setle al\n");
+                    buf_append(cb, "    movzx eax, al\n");
+                } else if (strcmp(op, ">") == 0) {
+                    buf_append(cb, "    cmp rcx, rax\n");
+                    buf_append(cb, wide_unsigned ? "    seta al\n" : "    setg al\n");
+                    buf_append(cb, "    movzx eax, al\n");
+                } else if (strcmp(op, ">=") == 0) {
+                    buf_append(cb, "    cmp rcx, rax\n");
+                    buf_append(cb, wide_unsigned ? "    setae al\n" : "    setge al\n");
+                    buf_append(cb, "    movzx eax, al\n");
+                } else if (strcmp(op, "<<") == 0) {
+                    buf_append(cb, "    xchg rax, rcx\n");
+                    buf_append(cb, "    shl rax, cl\n");
+                } else if (strcmp(op, ">>") == 0) {
+                    buf_append(cb, "    xchg rax, rcx\n");
+                    buf_append(cb, wide_unsigned ? "    shr rax, cl\n" : "    sar rax, cl\n");
+                } else if (strcmp(op, "&") == 0) {
+                    buf_append(cb, "    and rax, rcx\n");
+                } else if (strcmp(op, "|") == 0) {
+                    buf_append(cb, "    or rax, rcx\n");
+                } else if (strcmp(op, "^") == 0) {
+                    buf_append(cb, "    xor rax, rcx\n");
+                }
+                break;
+            }
 
             if (strcmp(op, "+") == 0) {
                 buf_append(cb, "    add eax, ecx\n");
@@ -2356,6 +2466,7 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 break;
             }
             int is_fp = expr_is_float(fc, node->unary_expr);
+            int wide = is_64bit_type(expr_type(fc, node->unary_expr));
             gen_expr(cb, fc, node->unary_expr);
             if (strcmp(node->unary_op, "-") == 0) {
                 if (is_fp) {
@@ -2370,7 +2481,7 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                         buf_append(cb, "    movaps xmm0, xmm1\n");
                     }
                 } else {
-                    buf_append(cb, "    neg eax\n");
+                    buf_append(cb, wide ? "    neg rax\n" : "    neg eax\n");
                 }
             } else if (strcmp(node->unary_op, "!") == 0) {
                 if (is_fp) {
@@ -2382,7 +2493,7 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     buf_append(cb, "    sete al\n");
                     buf_append(cb, "    movzx eax, al\n");
                 } else {
-                    buf_append(cb, "    test eax, eax\n");
+                    buf_append(cb, wide ? "    test rax, rax\n" : "    test eax, eax\n");
                     buf_append(cb, "    sete al\n");
                     buf_append(cb, "    movzx eax, al\n");
                 }
@@ -2390,7 +2501,7 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 if (is_fp) {
                     codegen_error("bitwise NOT (~) is not supported for floating point types");
                 } else {
-                    buf_append(cb, "    not eax\n");
+                    buf_append(cb, wide ? "    not rax\n" : "    not eax\n");
                 }
             }
             break;
@@ -2619,6 +2730,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             /* reset function context */
             FuncCtx fnctx;
             funcctx_init(&fnctx);
+            fnctx.ret_type = node->func_ret_type;
 
             /* allocate params as local variables */
             int param_offsets[16];
@@ -2829,6 +2941,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     emit_store_float(cb, fc, node->var_name, node->var_type);
                 } else {
                     gen_expr(cb, fc, node->var_init);
+                    emit_assign_widening(cb, expr_type(fc, node->var_init), node->var_type);
                     emit_store_local(cb, fc, node->var_name);
                 }
             } else if (v && v->is_string) {
@@ -2905,6 +3018,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 emit_store_float(cb, fc, node->assign_name, vt);
             } else {
                 gen_expr(cb, fc, node->assign_expr);
+                emit_assign_widening(cb, expr_type(fc, node->assign_expr), target_vt);
                 emit_store_local(cb, fc, node->assign_name);
             }
             break;
@@ -3006,7 +3120,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             int end_label = funcctx_new_label(fc);
 
             gen_expr(cb, fc, node->if_cond);
-            buf_appendf(cb, "    test eax, eax\n");
+            buf_append(cb, emit_truth_test(fc, node->if_cond));
             if (node->else_body) {
                 buf_appendf(cb, "    je matum_L%d\n", else_label);
                 gen_node(cb, fc, node->if_body);
@@ -3032,7 +3146,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
 
             buf_appendf(cb, "matum_L%d:\n", start_label);
             gen_expr(cb, fc, node->while_cond);
-            buf_appendf(cb, "    test eax, eax\n");
+            buf_append(cb, emit_truth_test(fc, node->while_cond));
             buf_appendf(cb, "    je matum_L%d\n", end_label);
             gen_node(cb, fc, node->while_body);
             buf_appendf(cb, "    jmp matum_L%d\n", start_label);
@@ -3045,6 +3159,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
         case AST_RETURN:
             if (node->expr) {
                 gen_expr(cb, fc, node->expr);
+                emit_assign_widening(cb, expr_type(fc, node->expr), fc->ret_type);
             }
             buf_append(cb, "    mov rsp, rbp\n");
             buf_append(cb, "    pop rbp\n");

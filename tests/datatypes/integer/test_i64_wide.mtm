@@ -1,0 +1,49 @@
+// test_i64_wide.mtm - 64 位整数运算（超出 32 位范围的值）
+// 覆盖 i64/u64/usize 的算术、比较、位移与无符号语义。
+function neg_one(): i64 {
+    return -1;                          // 32 位有符号返回值需符号扩展到 64 位
+}
+
+function main(): int {
+    let zero: i64 = 0;
+    let one: i64 = 1;
+    let big: i64 = one << 32;          // 4294967296
+
+    print(big);
+    print(big + 1);
+    print(big - 1);
+    print(big * 3);
+    print(big / 7);
+    print(big % 7);
+    print(big << 1);
+    print(big >> 2);
+
+    let neg: i64 = zero - big;
+    print(neg);
+    print(neg + 5);
+    print(neg / 3);
+
+    print(big > 1000000000);
+    print(neg < 0);
+    print(big == 4294967296);
+    if (big) { print(1); } else { print(0); }   // 高位为 1 的 64 位条件应判定为真
+
+    let uone: usize = 1;
+    let u: usize = uone << 32;
+    let v: usize = 5;
+    print(u + v);
+    print(u > v);
+    print(u / 4);
+
+    // u64 无符号语义：2^63 的有符号解释为负，无符号比较应大于 u
+    let lone: u64 = 1;
+    let huge: u64 = lone << 63;
+    print(huge > u);
+    print(huge / 2);
+    print(huge % 1000);
+    print(huge >> 63);
+
+    print(neg_one());
+
+    return 0;
+}

@@ -17,12 +17,14 @@ function main(): int {
     dealloc(null);
     print(1);
 
-    // usize 溢出助手（当前 usize 算术为 32 位，2^31 视为上界）
+    // usize 溢出助手（64 位无符号算术：回绕 2^64 视为溢出）
     print(usize_add_overflow(1, 2));
-    print(usize_add_overflow(2147483640, 100));
+    let half: usize = 1 << 63;
+    print(usize_add_overflow(half, half));
     print(usize_mul_overflow(3, 4));
-    print(usize_mul_overflow(46340, 46340));
     print(usize_mul_overflow(65536, 65536));
+    let wide: usize = 1 << 32;
+    print(usize_mul_overflow(wide, wide));
 
     // memory_* 包装：零长度安全
     let a: pointer(byte) = alloc(4);

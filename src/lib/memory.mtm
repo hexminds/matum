@@ -7,9 +7,8 @@
 // Notes:
 //  - alloc/realloc return null on allocation failure; dealloc(null) is a no-op.
 //  - realloc is the raw C primitive: realloc(null, n) behaves like alloc(n).
-//  - The current codegen performs usize arithmetic modulo 2^32 with signed
-//    32-bit comparisons, so the overflow helpers below treat anything that
-//    reaches 2^31 as overflow. This is the practical capacity ceiling.
+//  - usize arithmetic is 64-bit unsigned; the overflow helpers below detect
+//    wraparound at 2^64.
 //  - Borrowed views must not outlive their backing storage (no language-level
 //    lifetime checks yet; enforced by convention).
 
@@ -40,22 +39,20 @@ export function dealloc(p: pointer(byte)): void {
     if (p != null) { free(p); }
 }
 
-// ---- L1 helpers: usize overflow checks (32-bit modular arithmetic) ----
+// ---- L1 helpers: usize overflow checks (64-bit unsigned arithmetic) ----
 
-// True if a + b would reach 2^31 (the practical usize ceiling).
+// True if a + b wraps around 2^64.
 function usize_add_overflow(a: usize, b: usize): bool {
     let s: usize = a + b;
     return s < a;
 }
 
-// True if a * b would reach 2^31. sqrt(2^31) ~ 46341: when either factor
-// reaches it the product cannot stay below 2^31; otherwise the exact
-// product fits in 32 bits and can be verified by division.
+// True if a * b wraps around 2^64. The wrapped product divided back by a
+// no longer yields b exactly when overflow occurred.
 function usize_mul_overflow(a: usize, b: usize): bool {
     if (a == 0 || b == 0) { return 0; }
-    if (a >= 46341 || b >= 46341) { return 1; }
     let m: usize = a * b;
-    return m / b != a;
+    return m / a != b;
 }
 
 // ---- L2: byte operations (zero-length-safe wrappers) ----

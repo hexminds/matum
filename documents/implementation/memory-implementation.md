@@ -32,11 +32,11 @@ extern  function realloc(p: pointer(byte), new_size: usize): pointer(byte)
 ```
 
 - `realloc` 直接暴露 C 两参数签名：`realloc(null, n)` 等价于 `alloc(n)`。
-- 溢出助手（当前 codegen 中 usize 为 32 位取模算术、signed 比较，实际上界 2^31）：
+- 溢出助手（usize 为 64 位无符号算术，按 2^64 回绕判定溢出）：
 
 ```matum
-function usize_add_overflow(a: usize, b: usize): bool   // a+b 触及 2^31 为真
-function usize_mul_overflow(a: usize, b: usize): bool   // a*b 触及 2^31 为真
+function usize_add_overflow(a: usize, b: usize): bool   // a+b 回绕 2^64 为真
+function usize_mul_overflow(a: usize, b: usize): bool   // a*b 回绕 2^64 为真
 ```
 
 ## 3. L3：借用视图
@@ -77,7 +77,7 @@ let b: ByteBuffer;
 b.init();                                   // 与 deinit 显式配对
 b.append_bytes(p, n): bool                  // 追加原始字节
 b.append_slice(s: pointer(Slice)): bool
-b.reserve(needed): bool                     // 保证容量；2^31 封顶
+b.reserve(needed): bool                     // 保证容量；库层上限 2^31
 b.as_slice(out: pointer(Slice))             // 导出借用视图
 b.byte_at(i): int                           // 越界返回 -1
 let c: pointer(ByteBuffer) = b.clone();     // 堆上深拷贝
@@ -94,7 +94,7 @@ API 与 ByteBuffer 对称（`append_text` / `append_str` / `as_str` / `clone`）
 v.push(x): bool / v.get(i): usize / v.set(i, x): bool / v.reserve(n): bool
 ```
 
-元素按 8 字节存储，容量上限 2^31 / 8 = 268435456。`get` 越界返回 0，`set` 越界返回 0（false）。
+元素按 8 字节存储，库层容量上限 2^31 / 8 = 268435456。`get` 越界返回 0，`set` 越界返回 0（false）。
 
 ### utf8_validate
 
@@ -119,8 +119,8 @@ function utf8_validate(p: pointer(byte), n: usize,
 | struct 按值传参 / 返回损坏（野指针） | 视图走 `pointer(Slice)` / `pointer(Str)` 出参 |
 | 函数参数不记录 struct 类型名 | pointer-to-struct 形参需先 `let o: pointer(Slice) = out;` 拷贝到带类型名的局部变量再访问字段 |
 | extern 与用户函数同名重载被同样 mangle → 链接失败 | 放弃三参数 `realloc` 包装，直接暴露 C 两参数签名 |
-| usize 为 32 位取模算术、signed 比较 | 容量实际上界 2^31，`reserve` 检查 `needed >= 2147483647` |
-| 无位运算 `&`、无十六进制字面量 | UTF-8 续字节判断改写为范围判断 `b >= 128 && b < 192`，掩码用十进制 |
+| 库层保留 2^31 容量上限（安全策略，非 codegen 限制） | `reserve` 检查 `needed >= 2147483647` |
+| 无十六进制字面量 | 掩码只能用十进制书写 |
 | 无 `true` / `false` 字面量 | bool 以 1 / 0 表达 |
 
 ## 8. 测试
