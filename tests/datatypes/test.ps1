@@ -170,6 +170,12 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "0`n7`n42`n100`n30`n25"
     }
+    @{
+        Name     = "datatypes/test_float_conversion"
+        File     = "tests/datatypes/float/test_float_conversion.mtm"
+        Type     = "run"
+        ExpectOutput = "1`n1`n1`n1`n1`n1`n1`n1`n1`n1`n1`n1`n1`n1`n1"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Data Types"

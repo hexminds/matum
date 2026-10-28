@@ -239,6 +239,25 @@ static void emit_call_arg_conversion(CodeBuf *cb, VarType actual_type,
     }
 }
 
+/* 把表达式结果转换到浮点目标类型：整数/枚举源在 eax/rax，浮点源在 xmm0。
+ * 有符号 ≤32 位用 eax（cvtsi2 按 32 位有符号解释）；
+ * 64 位及无符号 ≤32 位用 rax（32 位结果天然零扩展，无符号值即为正数）。
+ * 已知限制：u64 超过 2^63 时按有符号解释，与 C 的运行时修正语义不同。 */
+static void emit_to_float_conversion(CodeBuf *cb, VarType src, VarType dst) {
+    if (!is_float_type(dst) || src == dst) return;
+    if (src == TYPE_ENUM || type_is_integer(src)) {
+        int wide = type_size(src) == 8 ||
+                   (type_is_integer(src) && !is_signed_integer_type(src));
+        buf_appendf(cb, "    %s xmm0, %s\n",
+                    dst == TYPE_F64 ? "cvtsi2sd" : "cvtsi2ss",
+                    wide ? "rax" : "eax");
+    } else if (src == TYPE_F64 && dst == TYPE_F32) {
+        buf_append(cb, "    cvtsd2ss xmm0, xmm0\n");
+    } else if (src == TYPE_F32 && dst == TYPE_F64) {
+        buf_append(cb, "    cvtss2sd xmm0, xmm0\n");
+    }
+}
+
 typedef struct {
     char name[64];
     int  offset;     /* negative offset from RBP */
@@ -915,6 +934,16 @@ static VarType expr_type(FuncCtx *fc, ASTNode *node) {
                 return rt;
             }
             if (is_float_type(lt) || is_float_type(rt)) {
+                /* 比较与逻辑运算结果是整型 0/1，不是浮点 */
+                if (strcmp(node->binary_op, "==") == 0 ||
+                    strcmp(node->binary_op, "!=") == 0 ||
+                    strcmp(node->binary_op, "<") == 0 ||
+                    strcmp(node->binary_op, "<=") == 0 ||
+                    strcmp(node->binary_op, ">") == 0 ||
+                    strcmp(node->binary_op, ">=") == 0 ||
+                    strcmp(node->binary_op, "&&") == 0 ||
+                    strcmp(node->binary_op, "||") == 0)
+                    return TYPE_I32;
                 if (lt == TYPE_F64 || rt == TYPE_F64) return TYPE_F64;
                 return TYPE_F32;
             }
@@ -2274,9 +2303,14 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 break;
             }
 
-            int is_fp = expr_is_float(fc, node);
+            /* 是否浮点路径取决于操作数而非节点自身类型：
+             * 比较/逻辑运算的节点类型是整型，但操作数可能是浮点 */
+            int is_fp = expr_is_float(fc, node->left) ||
+                        expr_is_float(fc, node->right);
             VarType ft = expr_type(fc, node);
-            int is_f64 = (ft == TYPE_F64);
+            int is_f64 = is_fp
+                ? (expr_is_f64(fc, node->left) || expr_is_f64(fc, node->right))
+                : (ft == TYPE_F64);
 
             if (is_fp && (strcmp(op, "&") == 0 || strcmp(op, "|") == 0 ||
                           strcmp(op, "^") == 0 || strcmp(op, "<<") == 0 ||
@@ -2386,10 +2420,8 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     else
                         buf_appendf(cb, "    movss dword ptr [rbp %d], xmm0\n", tmp_off);
                 } else {
-                    if (is_f64)
-                        buf_append(cb, "    cvtsi2sd xmm0, eax\n");
-                    else
-                        buf_append(cb, "    cvtsi2ss xmm0, eax\n");
+                    emit_to_float_conversion(cb, expr_type(fc, node->left),
+                                             is_f64 ? TYPE_F64 : TYPE_F32);
                     if (is_f64)
                         buf_appendf(cb, "    movsd qword ptr [rbp %d], xmm0\n", tmp_off);
                     else
@@ -2403,10 +2435,8 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     else if (!is_f64 && right_is_f64)
                         buf_append(cb, "    cvtsd2ss xmm0, xmm0\n");
                 } else {
-                    if (is_f64)
-                        buf_append(cb, "    cvtsi2sd xmm0, eax\n");
-                    else
-                        buf_append(cb, "    cvtsi2ss xmm0, eax\n");
+                    emit_to_float_conversion(cb, expr_type(fc, node->right),
+                                             is_f64 ? TYPE_F64 : TYPE_F32);
                 }
 
                 if (is_f64)
@@ -3243,20 +3273,8 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             } else if (node->var_init) {
                 if (is_float_type(node->var_type)) {
                     gen_expr(cb, fc, node->var_init);
-                    if (node->var_init->type == AST_NUMBER || node->var_init->type == AST_ENUM_VARIANT) {
-                        if (node->var_type == TYPE_F64)
-                            buf_append(cb, "    cvtsi2sd xmm0, eax\n");
-                        else
-                            buf_append(cb, "    cvtsi2ss xmm0, eax\n");
-                    }
-                    if (node->var_init->type != AST_NUMBER && node->var_init->type != AST_FLOAT
-                        && node->var_init->type != AST_ENUM_VARIANT) {
-                        VarType init_type = expr_type(fc, node->var_init);
-                        if (init_type == TYPE_F64 && node->var_type == TYPE_F32)
-                            buf_append(cb, "    cvtsd2ss xmm0, xmm0\n");
-                        else if (init_type == TYPE_F32 && node->var_type == TYPE_F64)
-                            buf_append(cb, "    cvtss2sd xmm0, xmm0\n");
-                    }
+                    emit_to_float_conversion(cb, expr_type(fc, node->var_init),
+                                             node->var_type);
                     emit_store_float(cb, fc, node->var_name, node->var_type);
                 } else {
                     gen_expr(cb, fc, node->var_init);
@@ -3320,20 +3338,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             if (target_is_float) {
                 gen_expr(cb, fc, node->assign_expr);
                 VarType vt = target_vt;
-                if (node->assign_expr->type == AST_NUMBER || node->assign_expr->type == AST_ENUM_VARIANT) {
-                    if (vt == TYPE_F64)
-                        buf_append(cb, "    cvtsi2sd xmm0, eax\n");
-                    else
-                        buf_append(cb, "    cvtsi2ss xmm0, eax\n");
-                }
-                if (node->assign_expr->type != AST_NUMBER && node->assign_expr->type != AST_FLOAT
-                    && node->assign_expr->type != AST_ENUM_VARIANT) {
-                    VarType expr_t = expr_type(fc, node->assign_expr);
-                    if (expr_t == TYPE_F64 && vt == TYPE_F32)
-                        buf_append(cb, "    cvtsd2ss xmm0, xmm0\n");
-                    else if (expr_t == TYPE_F32 && vt == TYPE_F64)
-                        buf_append(cb, "    cvtss2sd xmm0, xmm0\n");
-                }
+                emit_to_float_conversion(cb, expr_type(fc, node->assign_expr), vt);
                 emit_store_float(cb, fc, node->assign_name, vt);
             } else {
                 gen_expr(cb, fc, node->assign_expr);
@@ -3367,15 +3372,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             buf_append(cb, "    push rax\n");
             gen_expr(cb, fc, node->field_value);
             if (is_float_type(ft)) {
-                VarType vt = expr_type(fc, node->field_value);
-                if (type_is_integer(vt))
-                    buf_append(cb, ft == TYPE_F64
-                                       ? "    cvtsi2sd xmm0, eax\n"
-                                       : "    cvtsi2ss xmm0, eax\n");
-                else if (vt == TYPE_F64 && ft == TYPE_F32)
-                    buf_append(cb, "    cvtsd2ss xmm0, xmm0\n");
-                else if (vt == TYPE_F32 && ft == TYPE_F64)
-                    buf_append(cb, "    cvtss2sd xmm0, xmm0\n");
+                emit_to_float_conversion(cb, expr_type(fc, node->field_value), ft);
             }
             buf_append(cb, "    pop r11\n");
             if (ft == TYPE_STRING) {
@@ -3440,6 +3437,14 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             gen_expr(cb, fc, node->array_index);
             emit_store_local(cb, fc, nm);
             gen_expr(cb, fc, node->array_assign_expr);
+            {
+                LocalVar *arr_v = funcctx_find_var(fc, node->array_assign_name);
+                VarType elem_t = arr_v ? arr_v->var_type
+                    : find_global_array_type(node->array_assign_name);
+                if (is_float_type(elem_t))
+                    emit_to_float_conversion(
+                        cb, expr_type(fc, node->array_assign_expr), elem_t);
+            }
             emit_store_array(cb, fc, node->array_assign_name, idx_off);
             break;
         }
@@ -3499,8 +3504,12 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                                 fc->sret_offset);
                 } else {
                     gen_expr(cb, fc, node->expr);
-                    emit_assign_widening(cb, expr_type(fc, node->expr),
-                                         fc->ret_type);
+                    if (is_float_type(fc->ret_type))
+                        emit_to_float_conversion(cb, expr_type(fc, node->expr),
+                                                 fc->ret_type);
+                    else
+                        emit_assign_widening(cb, expr_type(fc, node->expr),
+                                             fc->ret_type);
                 }
             }
             buf_append(cb, "    mov rsp, rbp\n");
