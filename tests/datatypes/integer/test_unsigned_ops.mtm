@@ -1,0 +1,39 @@
+// test_unsigned_ops.mtm - u32 无符号运算与有符号/无符号混合提升
+function main(): int {
+    let a: u32 = 4000000000;
+    let s: i32 = 1;
+    let m: u32 = 3000000000;
+    let one: u32 = 1;
+
+    print(a > s);                  // 1：u32 与 i32 混合，按无符号比较
+    print(a / 2);                  // 2000000000：无符号除法
+    print(a % m);                  // 1000000000：无符号取模
+    print(a >> 31);                // 1：逻辑右移
+    print((a / s) == 4000000000);  // 1
+
+    let neg: i32 = -8;
+    print(neg >> 1);               // -4：有符号算术右移
+
+    let d: u32 = 4000000000;
+    let sum: i64 = d + d;          // 32 位回绕后零扩展到 i64
+    print(sum);                    // 3705032704
+
+    let zero: u32 = 0;
+    let diff: i64 = zero - one;    // 0 - 1 回绕为 4294967295
+    print(diff);                   // 4294967295
+
+    let mixed: i64 = d + neg;      // u32 与 i32 混合 -> u32
+    print(mixed);                  // 3999999992
+
+    let half: u64 = 8000000000000000000;
+    let minus: i64 = -1;
+    print(minus > half);           // 1：u64 与 i64 混合，按无符号比较
+
+    let up: u16 = 60000;
+    let signed_result: i32 = up - 70000;
+    print(signed_result);          // -10000：u16 提升到 i32（有符号）
+
+    let bytev: u8 = 200;
+    print(bytev + 100);            // 300
+    return 0;
+}

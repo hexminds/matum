@@ -1,0 +1,5 @@
+// expect_error: invalid binary literal
+function main(): int {
+    print(0b102);
+    return 0;
+}

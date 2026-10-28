@@ -27,6 +27,48 @@ $TestCases = @(
         ExpectOutput = "3`n7`n20`n3`n2`n14`n40"
     }
     @{
+        Name     = "basics/test_literals"
+        File     = "tests/basics/test_literals.mtm"
+        Type     = "run"
+        ExpectOutput = "255`n10`n17`n255`n4294967295`n42`n3`n9223372036854775807`n65536`n1"
+    }
+    @{
+        Name     = "basics/test_octal_separators"
+        File     = "tests/basics/test_octal_separators.mtm"
+        Type     = "run"
+        ExpectOutput = "15`n511`n1000000`n65535`n170`n63`n46`n9223372036854775807`n1000`n1`n7"
+    }
+    @{
+        Name     = "basics/test_literal_contexts"
+        File     = "tests/basics/test_literal_contexts.mtm"
+        Type     = "run"
+        ExpectOutput = "10`n15`n65535`n16`n64`n255`n1000`n255`n4294967296`n15"
+    }
+    @{
+        Name     = "basics/test_invalid_separator"
+        File     = "tests/basics/test_invalid_separator.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "invalid integer literal"
+    }
+    @{
+        Name     = "basics/test_invalid_octal"
+        File     = "tests/basics/test_invalid_octal.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "invalid octal literal"
+    }
+    @{
+        Name     = "basics/test_negative_prefixed_literal"
+        File     = "tests/basics/test_negative_prefixed_literal.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "'-' cannot prefix a hexadecimal, octal or binary literal"
+    }
+    @{
+        Name     = "basics/test_invalid_literal"
+        File     = "tests/basics/test_invalid_literal.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "invalid binary literal"
+    }
+    @{
         Name     = "basics/test_bitwise"
         File     = "tests/basics/test_bitwise.mtm"
         Type     = "run"

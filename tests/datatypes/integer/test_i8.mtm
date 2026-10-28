@@ -1,6 +1,4 @@
 // test_i8.mtm - i8 type (1 byte, signed, -128..127)
-// NOTE: Known limitation - negative i8 values are loaded without sign
-// extension, so -1 appears as 255, -128 as 128, etc.
 function main(): int {
     let a: i8 = 0;
     print(a);

@@ -21,6 +21,12 @@ $TestCases = @(
         ExpectOutput = "ABC`n123`ndone"
     }
     @{
+        Name     = "io/test_println"
+        File     = "tests/io/test_println.mtm"
+        Type     = "run"
+        ExpectOutput = "42`n-7`n10000000000`nhi`n`nend"
+    }
+    @{
         Name     = "io/test_input"
         File     = "tests/io/test_input.mtm"
         Type     = "run_input"

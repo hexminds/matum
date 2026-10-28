@@ -1,0 +1,5 @@
+// expect_error: invalid integer literal
+function main(): int {
+    let a: i32 = 1__0;
+    return a;
+}

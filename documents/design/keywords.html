@@ -887,9 +887,20 @@
 
       <h3>7.1 数字字面量</h3>
       <pre><code><span class="num">42</span>          <span class="cmt">// 十进制整数</span>
-<span class="num">0</span>           <span class="cmt">// 零</span>
-<span class="num">999999999</span>   <span class="cmt">// 大整数</span></code></pre>
-      <p>当前仅支持十进制整数字面量。不支持十六进制（<code>0xFF</code>）、八进制（<code>077</code>）或二进制（<code>0b1010</code>）。</p>
+<span class="num">1_000_000</span>   <span class="cmt">// 数字分隔符（只能位于数字之间）</span>
+<span class="num">0o17</span>        <span class="cmt">// 八进制（前缀大小写均可：0O777）</span>
+<span class="num">0xFF</span>        <span class="cmt">// 十六进制（前缀大小写均可：0X2A）</span>
+<span class="num">0b1010</span>      <span class="cmt">// 二进制（前缀大小写均可：0B11）</span>
+<span class="num">0x7FFF_FFFF_FFFF_FFFF</span>  <span class="cmt">// 十六进制 64 位最大值，允许 _ 分隔</span></code></pre>
+      <p>整数字面量支持十进制、<code>0x</code>/<code>0X</code> 十六进制、<code>0o</code>/<code>0O</code> 八进制和 <code>0b</code>/<code>0B</code> 二进制；
+         数字之间可插入 <code>_</code> 作为分隔符（<code>1_000</code>、<code>0xFF_FF</code>、<code>0o7_7</code>），
+         但不能出现在数字开头、结尾或连续出现（<code>1__0</code>、<code>1_</code> 均为编译错误）。
+         前缀后至少需要一位有效数字，出现非法数字（如 <code>0b102</code>、<code>0o8</code>、<code>0x1G</code>）会报词法错误。
+         十六进制/八进制/二进制字面量前不允许直接加负号（<code>-0xFF</code>、<code>-0o17</code>、<code>-0b1010</code> 均为编译错误），
+         需要负数时写成 <code>0 - 0xFF</code>。
+         超出 32 位有符号范围（<code>-2147483648</code> ~ <code>2147483647</code>）的整数字面量按
+         <code>i64</code> 处理；字面量上限为 <code>i64</code> 可表示范围。
+         </p>
 
       <h3>7.2 字符串字面量</h3>
       <pre><code><span class="str">"hello"</span>

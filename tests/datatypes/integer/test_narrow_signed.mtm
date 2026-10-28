@@ -1,0 +1,24 @@
+// test_narrow_signed.mtm - 窄有符号类型在算术中的提升
+// i8/i16 读取时做符号扩展，运算按 i32（含 64 位操作数时 i64）执行。
+function main(): int {
+    let a: i8 = -1;
+    let b: i8 = -128;
+    let c: i16 = -300;
+    let d: i8 = 100;
+    let e: i8 = 127;
+    let f: i16 = 30000;
+    let g: i16 = 30000;
+    let h: i64 = -5000000000;
+
+    print(a);          // -1
+    print(a + 1);      // 0
+    print(b);          // -128
+    print(b / 2);      // -64
+    print(c);          // -300
+    print(c + 100);    // -200
+    print(d + 100);    // 200：i8+i32 提升到 i32，不会按 8 位回绕
+    print(e + 1);      // 128
+    print(f + g);      // 60000：i16+i16 提升到 i32
+    print(a + h);      // -5000000001：含 i64 操作数，按 64 位执行
+    return 0;
+}

@@ -1,0 +1,5 @@
+// expect_error: invalid octal literal
+function main(): int {
+    print(0o8);
+    return 0;
+}

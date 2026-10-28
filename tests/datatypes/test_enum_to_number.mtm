@@ -1,0 +1,20 @@
+// test_enum_to_number.mtm - to_number 把枚举值转换为 int
+enum Color {
+    RED = 10,
+    GREEN = 0o17,
+    BLUE = 0xFF_FF
+}
+
+function main(): int {
+    let c: Color = Color.GREEN;
+    print(to_number(Color.RED));     // 10
+    print(to_number(c));             // 15
+    print(to_number(Color.BLUE));    // 65535
+    print(to_number(c) + 5);         // 20
+    if (to_number(c) == 15) {
+        print(1);                    // 1
+    }
+    let wide: i64 = to_i64(Color.BLUE);
+    print(wide);                     // 65535
+    return 0;
+}

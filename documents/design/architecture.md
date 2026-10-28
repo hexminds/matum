@@ -449,7 +449,7 @@ int out_len, data_len, bss_len, rodata_len;
 | 关键字 | TOK_INT, TOK_CHAR, TOK_VOID, TOK_STRING_TYPE | `int`, `char`, `void`, `String` |
 | 控制流 | TOK_IF, TOK_ELSE, TOK_WHILE, TOK_RETURN... | `if`, `else`, `while`, `return` |
 | 标识符 | TOK_IDENT | `main`, `myVar`, `printf` |
-| 数字 | TOK_NUMBER | `42`, `0`, `-1` |
+| 数字 | TOK_NUMBER | `42`, `0`, `-1`, `0xFF`, `0o17`, `0b1010`, `1_000_000` |
 | 字符串 | TOK_STRING | `"Hello"` |
 | 运算符 | TOK_PLUS..TOK_OR | `+`, `-`, `*`, `/`, `==`, `&&` |
 | 分隔符 | TOK_SEMICOLON..TOK_RBRACKET | `;`, `,`, `(`, `)`, `{`, `}`, `[`, `]` |
@@ -458,7 +458,8 @@ int out_len, data_len, bss_len, rodata_len;
 ### 5.2 词法规则
 
 ```
-数字:     [0-9]+
+数字:     [0-9](_?[0-9])* | 0[xX][0-9a-fA-F](_?[0-9a-fA-F])*
+          | 0[oO][0-7](_?[0-7])* | 0[bB][01](_?[01])*
 标识符:   [a-zA-Z_][a-zA-Z0-9_]*
 字符串:   "..." (支持转义 \n, \t, \\, \")
 注释:     // 单行注释 (忽略到行尾)
@@ -513,6 +514,7 @@ unary         := '-' unary | primary
 primary       := NUMBER | STRING | 'null'
                | 'address' '(' expr ')' | 'dereference' '(' expr ')'
                | 'cast' '(' type ',' expr ')'
+               | 'to_int_type' '(' expr ')'
                | IDENT ('(' args ')' | '[' expr ']')? | '(' expr ')'
 type          := primitive_type | 'pointer' '(' type ')'
 ```
@@ -545,6 +547,27 @@ dereference(p) = 99;
 `cast(T, value)` 支持指针与整数类型之间的显式转换。整数/地址转换不会验证地址
 有效性，错误地址可能导致崩溃；Matum 当前不做生命周期或借用检查，程序员负责
 保证指针在使用期间有效。
+
+`to_i8(value)`、`to_u16(value)`、`to_i64(value)` 等是显式整数转换，
+可用名称为 `to_i8`/`to_i16`/`to_i32`/`to_i64`、`to_u8`/`to_u16`/`to_u32`/`to_u64`、
+`to_usize`/`to_isize`、`to_int`/`to_byte`/`to_char`。转换先按目标宽度截断，
+再按目标类型的符号性解释：有符号目标补符号位，无符号目标补 0。
+例如 `to_i8(300) == 44`、`to_u8(-1) == 255`。枚举值按 4 字节有符号整数处理，
+可用 `to_number(v)`（等价于 `to_int`）把枚举值显式转换为 `int`，也可用其他 `to_*` 转换。
+目前只支持整数（含枚举）之间的转换，浮点转换暂不支持；指针转换仍使用 `cast`。
+
+整数算术的提升规则：
+
+- rank 低于 32 位的类型提升到 `i32`（`u8`/`u16` 的值域可被 `i32` 完整表示，也提升为有符号 `i32`）；
+- `u32` 参与 32 位运算时结果保持无符号（`u32`），与 `i32` 混合时无符号优先；
+- 出现 64 位操作数时结果为 `i64`；若存在 `u64`/`usize` 操作数则结果为 `u64`
+  （`u32` 与 `i64` 混合时按有符号 `i64`，因为 `i64` 能完整表示 `u32`）；
+- 移位的宽度与符号性取决于左操作数，移位数 >= 32 时按 64 位执行；
+- 无符号路径下 `/`、`%` 使用 `div`，`>>` 使用 `shr`，比较使用 `setb/setbe/seta/setae` 系列。
+
+读取窄有符号类型时做符号扩展（`u8`/`u16` 做零扩展），因此 `i8` 变量取值 -1 时
+加 1 得到 0，两个 `i16` 的 30000 相加在 `i32` 中结果为 60000；`u32` 的
+`0 - 1` 回绕为 `4294967295`，赋给 `i64` 时零扩展而不是变成 -1。
 
 `pointer(C)` 上的 `.field` 与 `.method()` 会自动按指针解引用（与 `self` 的派发方式一致），因此无需 `->` 之类的专用语法。
 
@@ -799,6 +822,7 @@ lib/
 │   ├── print_int(n)   # 输出整数
 │   ├── print_str(s)   # 输出字符串
 │   ├── println()      # 输出换行
+│   ├── println(v)     # 输出 int / i64 / String 后换行
 │   ├── getchar()      # 读取字符
 │   └── puts(s)        # 输出字符串+换行
 │

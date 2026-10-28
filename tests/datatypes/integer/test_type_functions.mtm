@@ -1,6 +1,4 @@
 // test_type_functions.mtm - function parameters and return types
-// NOTE: Small signed types (i8, i16) have sign extension limitations
-// when returned from functions, so we test with positive values only
 function add_i32(a: i32, b: i32): i32 {
     return a + b;
 }

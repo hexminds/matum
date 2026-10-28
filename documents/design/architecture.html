@@ -662,7 +662,8 @@ int out_len, data_len, bss_len, rodata_len;</code></pre>
                 <tr>
                     <td>数字</td>
                     <td>TOK_NUMBER</td>
-                    <td><code>42</code>, <code>0</code>, <code>-1</code></td>
+                    <td><code>42</code>, <code>0</code>, <code>-1</code>, <code>0xFF</code>,
+                        <code>0o17</code>, <code>0b1010</code>, <code>1_000_000</code></td>
                 </tr>
                 <tr>
                     <td>字符串</td>
@@ -689,7 +690,8 @@ int out_len, data_len, bss_len, rodata_len;</code></pre>
             </table>
 
             <h3>5.2 词法规则</h3>
-            <pre>数字:     [0-9]+
+            <pre>数字:     [0-9](_?[0-9])* | 0[xX][0-9a-fA-F](_?[0-9a-fA-F])*
+          | 0[oO][0-7](_?[0-7])* | 0[bB][01](_?[01])*
 标识符:   [a-zA-Z_][a-zA-Z0-9_]*
 字符串:   "..." (支持转义 \n, \t, \\, \")
 注释:     // 单行注释 (忽略到行尾)
@@ -736,6 +738,7 @@ unary         := '-' unary | primary
 primary       := NUMBER | STRING | 'null'
                | 'address' '(' expr ')' | 'dereference' '(' expr ')'
                | 'cast' '(' type ',' expr ')'
+               | 'to_int_type' '(' expr ')'
                | IDENT ('(' args ')' | '[' expr ']')? | '(' expr ')'
 type          := primitive_type | 'pointer' '(' type ')'</pre>
 
@@ -788,6 +791,32 @@ dereference(p) = 99;</code></pre>
                 <code>pointer(void)</code> 是不透明指针，不能解引用或做指针算术；<code>null</code> 表示空指针。</p>
             <p><code>cast(T, value)</code> 支持指针与整数类型之间的显式转换。整数/地址转换不会验证地址有效性，
                 错误地址可能导致崩溃；Matum 当前不做生命周期或借用检查，程序员负责保证指针在使用期间有效。</p>
+            <p><code>to_i8(value)</code>、<code>to_u16(value)</code>、<code>to_i64(value)</code> 等是显式整数转换，
+                可用名称为 <code>to_i8</code>/<code>to_i16</code>/<code>to_i32</code>/<code>to_i64</code>、
+                <code>to_u8</code>/<code>to_u16</code>/<code>to_u32</code>/<code>to_u64</code>、
+                <code>to_usize</code>/<code>to_isize</code>、<code>to_int</code>/<code>to_byte</code>/<code>to_char</code>。
+                转换先按目标宽度截断，再按目标类型的符号性解释：有符号目标补符号位，无符号目标补 0。
+                例如 <code>to_i8(300) == 44</code>、<code>to_u8(-1) == 255</code>。
+                枚举值按 4 字节有符号整数处理，可用 <code>to_number(v)</code>（等价于
+                <code>to_int</code>）把枚举值显式转换为 <code>int</code>，也可使用其他 <code>to_*</code> 转换。
+                目前只支持整数（含枚举）之间的转换，浮点转换暂不支持；指针转换仍使用 <code>cast</code>。</p>
+            <p>整数算术的提升规则：</p>
+            <ul>
+                <li>rank 低于 32 位的类型提升到 <code>i32</code>（<code>u8</code>/<code>u16</code> 的值域可被
+                    <code>i32</code> 完整表示，也提升为有符号 <code>i32</code>）；</li>
+                <li><code>u32</code> 参与 32 位运算时结果保持无符号（<code>u32</code>），与 <code>i32</code>
+                    混合时无符号优先；</li>
+                <li>出现 64 位操作数时结果为 <code>i64</code>；若存在 <code>u64</code>/<code>usize</code>
+                    操作数则结果为 <code>u64</code>（<code>u32</code> 与 <code>i64</code> 混合时按有符号
+                    <code>i64</code>，因为 <code>i64</code> 能完整表示 <code>u32</code>）；</li>
+                <li>移位的宽度与符号性取决于左操作数，移位数大于等于 32 时按 64 位执行；</li>
+                <li>无符号路径下 <code>/</code>、<code>%</code> 使用 <code>div</code>，<code>&gt;&gt;</code>
+                    使用 <code>shr</code>，比较使用 <code>setb/setbe/seta/setae</code> 系列。</li>
+            </ul>
+            <p>读取窄有符号类型时做符号扩展（<code>u8</code>/<code>u16</code> 做零扩展），因此
+                <code>i8</code> 变量取值 -1 时加 1 得到 0，两个 <code>i16</code> 的 30000 相加在
+                <code>i32</code> 中结果为 60000；<code>u32</code> 的 <code>0 - 1</code> 回绕为
+                <code>4294967295</code>，赋给 <code>i64</code> 时零扩展而不是变成 -1。</p>
             <p><code>pointer(C)</code> 上的 <code>.field</code> 与 <code>.method()</code> 会自动按指针解引用
                 （与 <code>self</code> 的派发方式一致），因此无需 <code>-&gt;</code> 之类的专用语法。</p>
 
@@ -1063,6 +1092,7 @@ SHA256(stage1.asm) vs SHA256(stage2.asm)</code></pre>
 │   ├── print_int(n)   # 输出整数
 │   ├── print_str(s)   # 输出字符串
 │   ├── println()      # 输出换行
+│   ├── println(v)     # 输出 int / i64 / String 后换行
 │   ├── getchar()      # 读取字符
 │   └── puts(s)        # 输出字符串+换行
 │

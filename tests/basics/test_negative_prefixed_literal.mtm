@@ -1,0 +1,7 @@
+// expect_error: '-' cannot prefix a hexadecimal, octal or binary literal
+function main(): int {
+    let a: i64 = -0xFF;
+    let b: i64 = -0b1010;
+    let c: i64 = -0o17;
+    return to_i8(a + b);
+}

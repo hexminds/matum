@@ -1,4 +1,4 @@
-module 123.alpha-1_beta;
+module 123.alpha_x-1beta;
 function main(): int {
     return 0;
 }

@@ -26,6 +26,32 @@ char *read_file(const char *path) {
     return buf;
 }
 
+long long parse_int_literal(const char *text) {
+    char clean[128];
+    size_t out = 0;
+    if (!text)
+        return 0;
+    for (const char *p = text; *p && out < sizeof(clean) - 1; p++) {
+        if (*p != '_')
+            clean[out++] = *p;
+    }
+    clean[out] = '\0';
+
+    int base = 10;
+    const char *digits = clean;
+    if (clean[0] == '0' && (clean[1] == 'x' || clean[1] == 'X')) {
+        base = 16;
+        digits = clean + 2;
+    } else if (clean[0] == '0' && (clean[1] == 'o' || clean[1] == 'O')) {
+        base = 8;
+        digits = clean + 2;
+    } else if (clean[0] == '0' && (clean[1] == 'b' || clean[1] == 'B')) {
+        base = 2;
+        digits = clean + 2;
+    }
+    return strtoll(digits, NULL, base);
+}
+
 char *safe_strdup(const char *s) {
     if (!s) return NULL;
     size_t len = strlen(s) + 1;

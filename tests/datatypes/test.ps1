@@ -33,6 +33,24 @@ $TestCases = @(
         ExpectOutput = "0`n127`n100`n1`n42`n50`n30`n70"
     }
     @{
+        Name     = "datatypes/test_narrow_signed"
+        File     = "tests/datatypes/integer/test_narrow_signed.mtm"
+        Type     = "run"
+        ExpectOutput = "-1`n0`n-128`n-64`n-300`n-200`n200`n128`n60000`n-5000000001"
+    }
+    @{
+        Name     = "datatypes/test_integer_cast"
+        File     = "tests/datatypes/integer/test_integer_cast.mtm"
+        Type     = "run"
+        ExpectOutput = "44`n45`n255`n-1`n-705032704`n4294967295`n-5`n65531`n-1`n255"
+    }
+    @{
+        Name     = "datatypes/test_unsigned_ops"
+        File     = "tests/datatypes/integer/test_unsigned_ops.mtm"
+        Type     = "run"
+        ExpectOutput = "1`n2000000000`n1000000000`n1`n1`n-4`n3705032704`n4294967295`n3999999992`n1`n-10000`n300"
+    }
+    @{
         Name     = "datatypes/test_i16"
         File     = "tests/datatypes/integer/test_i16.mtm"
         Type     = "run"
@@ -133,6 +151,12 @@ $TestCases = @(
         File     = "tests/datatypes/test_struct_by_value_err.mtm"
         Type     = "compile_error"
         ExpectErrors = "struct type mismatch in argument 1: expected 'Alpha', got 'Beta'"
+    }
+    @{
+        Name     = "datatypes/test_enum_to_number"
+        File     = "tests/datatypes/test_enum_to_number.mtm"
+        Type     = "run"
+        ExpectOutput = "10`n15`n65535`n20`n1`n65535"
     }
     @{
         Name     = "datatypes/test_f32"

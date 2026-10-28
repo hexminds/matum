@@ -70,6 +70,21 @@ export function println(): void {
     __io_putc(10);
 }
 
+export function println(n: int): void {
+    print_int(n);
+    __io_putc(10);
+}
+
+export function println(n: i64): void {
+    print_i64(n);
+    __io_putc(10);
+}
+
+export function println(s: String): void {
+    print(s);
+    __io_putb(10);
+}
+
 // char[] 保存 UTF-8 字节
 function print_chars(s: char[]): void {
     __io_ensure();

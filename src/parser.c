@@ -2,6 +2,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "parser.h"
+#include "utils.h"
 
 Parser *parser_new(Token **tokens, int count) {
     Parser *p = (Parser *)malloc(sizeof(Parser));
@@ -316,11 +317,20 @@ static ASTNode *parse_enum_decl(Parser *p) {
             Token *val_tok = current(p);
             if (val_tok->type == TOK_NUMBER) {
                 advance(p);
-                value = atoi(val_tok->literal);
+                value = (int)parse_int_literal(val_tok->literal);
             } else if (val_tok->type == TOK_MINUS && peek_token(p)->type == TOK_NUMBER) {
-                advance(p); /* 吞掉负号 */
+                Token *minus = advance(p); /* 吞掉负号 */
                 val_tok = expect(p, TOK_NUMBER, "number after -");
-                value = -atoi(val_tok->literal);
+                if (val_tok->literal[0] == '0' &&
+                    (val_tok->literal[1] == 'x' || val_tok->literal[1] == 'X' ||
+                     val_tok->literal[1] == 'o' || val_tok->literal[1] == 'O' ||
+                     val_tok->literal[1] == 'b' || val_tok->literal[1] == 'B')) {
+                    fprintf(stderr,
+                            "parse error at line %d: '-' cannot prefix a hexadecimal, octal or binary literal '%s'\n",
+                            minus->line, val_tok->literal);
+                    p->had_error = 1;
+                }
+                value = -(int)parse_int_literal(val_tok->literal);
             } else {
                 fprintf(stderr, "parse error at line %d: expected integer value for enum variant\n",
                         val_tok->line);
@@ -410,6 +420,37 @@ static ASTNode *parse_method(Parser *p, const char *class_name) {
 
 /* ---- 表达式解析 ---- */
 
+/* 显式整数转换：to_i8(expr)、to_u32(expr)……
+ * 使用 to_ 前缀而不是 i8(expr)，避免与 pointer(T) 等类型语法混淆。 */
+static int parse_to_cast_type(const char *name, VarType *out) {
+    static const struct {
+        const char *name;
+        VarType     type;
+    } table[] = {
+        {"to_i8",    TYPE_I8},
+        {"to_i16",   TYPE_I16},
+        {"to_i32",   TYPE_I32},
+        {"to_i64",   TYPE_I64},
+        {"to_u8",    TYPE_U8},
+        {"to_u16",   TYPE_U16},
+        {"to_u32",   TYPE_U32},
+        {"to_u64",   TYPE_U64},
+        {"to_usize", TYPE_USIZE},
+        {"to_isize", TYPE_ISIZE},
+        {"to_int",   TYPE_INT},
+        {"to_number", TYPE_INT},
+        {"to_byte",  TYPE_BYTE},
+        {"to_char",  TYPE_CHAR},
+    };
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        if (strcmp(name, table[i].name) == 0) {
+            *out = table[i].type;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* primary = NUMBER | STRING | IDENT [ "[" expr "]" | "(" args ")" ] | "(" expr ")" */
 static ASTNode *parse_primary(Parser *p) {
     Token *tok = current(p);
@@ -498,6 +539,14 @@ static ASTNode *parse_primary(Parser *p) {
 
     if (tok->type == TOK_IDENT) {
         Token *ident_tok = advance(p);
+        VarType cast_type;
+        if (parse_to_cast_type(ident_tok->literal, &cast_type) &&
+            current(p)->type == TOK_LPAREN) {
+            advance(p); /* 吞掉 ( */
+            ASTNode *expr = parse_expr(p);
+            expect(p, TOK_RPAREN, ")");
+            return ast_new_cast(cast_type, expr);
+        }
         char *base_name = strdup(ident_tok->literal);
 
         /* 跨模块限定访问：alias.member；后续 .field 交给通用字段访问链，
@@ -627,8 +676,18 @@ static ASTNode *parse_primary(Parser *p) {
 /* unary = "-" unary | "~" unary | primary */
 static ASTNode *parse_unary(Parser *p) {
     if (current(p)->type == TOK_MINUS) {
-        advance(p);
+        Token *minus = advance(p);
         ASTNode *expr = parse_unary(p);
+        if (expr && expr->type == AST_NUMBER && expr->value &&
+            expr->value[0] == '0' &&
+            (expr->value[1] == 'x' || expr->value[1] == 'X' ||
+             expr->value[1] == 'o' || expr->value[1] == 'O' ||
+             expr->value[1] == 'b' || expr->value[1] == 'B')) {
+            fprintf(stderr,
+                    "parse error at line %d: '-' cannot prefix a hexadecimal, octal or binary literal '%s'; write '0 - %s' instead\n",
+                    minus->line, expr->value, expr->value);
+            p->had_error = 1;
+        }
         return ast_new_unary("-", expr);
     }
     if (current(p)->type == TOK_TILDE) {
@@ -855,7 +914,7 @@ static ASTNode *parse_var_decl(Parser *p) {
         }
         advance(p); /* 吞掉 [ */
         Token *size_tok = expect(p, TOK_NUMBER, "array size");
-        int size = atoi(size_tok->literal);
+        int size = (int)parse_int_literal(size_tok->literal);
         expect(p, TOK_RBRACKET, "]");
         expect(p, TOK_SEMICOLON, ";");
         return ast_new_array_decl(type, name->literal, size);
@@ -1311,7 +1370,7 @@ ASTNode *parser_parse_program(Parser *p) {
                 Token *size_token = expect(p, TOK_NUMBER, "array size");
                 expect(p, TOK_RBRACKET, "]");
                 decl = ast_new_array_decl(vtype, var_name->literal,
-                                          atoi(size_token->literal));
+                                          (int)parse_int_literal(size_token->literal));
             } else {
                 ASTNode *init = NULL;
                 if (current(p)->type == TOK_ASSIGN) {
@@ -1362,7 +1421,7 @@ ASTNode *parser_parse_program(Parser *p) {
                 Token *size_token = expect(p, TOK_NUMBER, "array size");
                 expect(p, TOK_RBRACKET, "]");
                 ASTNode *adecl = ast_new_array_decl(vtype, var_name->literal,
-                                                    atoi(size_token->literal));
+                                                    (int)parse_int_literal(size_token->literal));
                 ast_add_stmt(program, adecl);
             } else {
                 ASTNode *init = NULL;

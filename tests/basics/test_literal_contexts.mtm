@@ -1,0 +1,28 @@
+// test_literal_contexts.mtm - 字面量在 enum 值与全局初始化中的统一解析
+enum Flags {
+    A = 0b1010,
+    B = 0o17,
+    C = 0xFF_FF
+}
+
+let g_hex: i32 = 0x10;
+let g_oct: i64 = 0o100;
+let g_bin: i32 = 0b1111_1111;
+let g_sep: i32 = 1_000;
+let g_u8: u8 = 0xFF;
+let g_i64: i64 = 0x1_0000_0000;
+let g_enum: i32 = Flags.B;
+
+function main(): int {
+    if (Flags.A == 10) { print(10); }
+    if (Flags.B == 15) { print(15); }
+    if (Flags.C == 65535) { print(65535); }
+    print(g_hex);      // 16
+    print(g_oct);      // 64
+    print(g_bin);      // 255
+    print(g_sep);      // 1000
+    print(g_u8);       // 255
+    print(g_i64);      // 4294967296
+    print(g_enum);     // 15
+    return 0;
+}

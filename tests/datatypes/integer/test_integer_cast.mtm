@@ -1,0 +1,21 @@
+// test_integer_cast.mtm - 显式整数转换 to_i8 / to_u16 / to_i64 等
+function main(): int {
+    let y: i16 = 300;
+
+    let a: i8 = to_i8(y);        // 300 的低 8 位 = 44
+    print(a);
+    print(to_i8(300) + 1);       // 44 + 1 = 45
+    print(to_u8(-1));            // 255
+    print(to_i16(to_i8(-1)));    // -1
+    print(to_i32(-5000000000));  // 低 32 位按补码解释 = -705032704
+    print(to_i64(4294967295));   // 64 位目标不截断
+
+    let z: i8 = -5;
+    print(to_i16(z));            // -5
+    print(to_u16(z));            // 65531
+
+    let w: i64 = -1;
+    print(to_i8(w));             // -1
+    print(to_u8(w));             // 255
+    return 0;
+}

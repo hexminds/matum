@@ -80,25 +80,149 @@ static void skip_block_comment(Lexer *lex) {
     }
 }
 
+static int hex_value(int c);
+
+static int digit_value_for_base(int c, int base) {
+    if (base == 16)
+        return hex_value(c);
+    if (c >= '0' && c <= '9') {
+        int value = c - '0';
+        return value < base ? value : -1;
+    }
+    return -1;
+}
+
+static void strip_underscores(char *text) {
+    char *write = text;
+    for (char *read = text; *read; read++) {
+        if (*read != '_')
+            *write++ = *read;
+    }
+    *write = '\0';
+}
+
+static Token *invalid_number_token(Lexer *lex, char *buf, int i,
+                                   const char *kind, int start_col) {
+    while (lex->current_char != '\0' &&
+           (isalnum((unsigned char)lex->current_char) ||
+            lex->current_char == '_')) {
+        if (i < 63) buf[i++] = lex->current_char;
+        advance(lex);
+    }
+    buf[i] = '\0';
+    fprintf(stderr, "lexer error: invalid %s literal '%s' at line %d col %d\n",
+            kind, buf, lex->line, start_col);
+    return token_new(TOK_ILLEGAL, buf, lex->line, start_col);
+}
+
 static Token *read_number(Lexer *lex) {
     int start_col = lex->col;
     char buf[64];
     int i = 0;
     int is_float = 0;
 
-    while (lex->current_char != '\0' && isdigit((unsigned char)lex->current_char)) {
+    /* 0x / 0o / 0b 前缀整数，允许数字之间的 _ 分隔 */
+    if (lex->current_char == '0' &&
+        (peek(lex) == 'x' || peek(lex) == 'X' ||
+         peek(lex) == 'o' || peek(lex) == 'O' ||
+         peek(lex) == 'b' || peek(lex) == 'B')) {
+        int base = (peek(lex) == 'x' || peek(lex) == 'X') ? 16
+                 : (peek(lex) == 'o' || peek(lex) == 'O') ? 8 : 2;
+        const char *kind = base == 16 ? "hexadecimal"
+                         : base == 8 ? "octal" : "binary";
         buf[i++] = lex->current_char;
         advance(lex);
+        buf[i++] = lex->current_char;
+        advance(lex);
+
+        int digits = 0;
+        int last_separator = 0;
+        int separator_error = 0;
+        while (lex->current_char != '\0') {
+            if (digit_value_for_base(lex->current_char, base) >= 0) {
+                if (i < 63) buf[i++] = lex->current_char;
+                digits++;
+                last_separator = 0;
+                advance(lex);
+            } else if (lex->current_char == '_') {
+                if (digits == 0 || last_separator ||
+                    digit_value_for_base(peek(lex), base) < 0) {
+                    separator_error = 1;
+                    if (i < 63) buf[i++] = lex->current_char;
+                    advance(lex);
+                    break;
+                }
+                if (i < 63) buf[i++] = lex->current_char;
+                last_separator = 1;
+                advance(lex);
+            } else {
+                break;
+            }
+        }
+
+        /* 无有效数字，或后面紧跟标识符字符（如 0b102、0x1G、0o8） */
+        if (digits == 0 || separator_error || last_separator ||
+            isalnum((unsigned char)lex->current_char) ||
+            lex->current_char == '_')
+            return invalid_number_token(lex, buf, i, kind, start_col);
+
+        buf[i] = '\0';
+        strip_underscores(buf);
+        return token_new(TOK_NUMBER, buf, lex->line, start_col);
+    }
+
+    int digits = 0;
+    int last_separator = 0;
+    while (lex->current_char != '\0') {
+        if (isdigit((unsigned char)lex->current_char)) {
+            if (i < 63) buf[i++] = lex->current_char;
+            digits++;
+            last_separator = 0;
+            advance(lex);
+        } else if (lex->current_char == '_') {
+            if (digits == 0 || last_separator ||
+                !isdigit((unsigned char)peek(lex))) {
+                if (i < 63) buf[i++] = lex->current_char;
+                advance(lex);
+                return invalid_number_token(lex, buf, i, "integer", start_col);
+            }
+            if (i < 63) buf[i++] = lex->current_char;
+            last_separator = 1;
+            advance(lex);
+        } else {
+            break;
+        }
     }
 
     if (lex->current_char == '.' && peek(lex) != '\0' && isdigit((unsigned char)peek(lex))) {
         is_float = 1;
         buf[i++] = lex->current_char;
         advance(lex);
-        while (lex->current_char != '\0' && isdigit((unsigned char)lex->current_char)) {
-            buf[i++] = lex->current_char;
-            advance(lex);
+        int fraction_digits = 0;
+        int fraction_separator = 0;
+        while (lex->current_char != '\0') {
+            if (isdigit((unsigned char)lex->current_char)) {
+                if (i < 63) buf[i++] = lex->current_char;
+                fraction_digits++;
+                fraction_separator = 0;
+                advance(lex);
+            } else if (lex->current_char == '_') {
+                if (fraction_digits == 0 || fraction_separator ||
+                    !isdigit((unsigned char)peek(lex))) {
+                    if (i < 63) buf[i++] = lex->current_char;
+                    advance(lex);
+                    return invalid_number_token(lex, buf, i,
+                                                "floating-point", start_col);
+                }
+                if (i < 63) buf[i++] = lex->current_char;
+                fraction_separator = 1;
+                advance(lex);
+            } else {
+                break;
+            }
         }
+        if (fraction_separator)
+            return invalid_number_token(lex, buf, i, "floating-point", start_col);
     }
 
     if (lex->current_char == 'e' || lex->current_char == 'E') {
@@ -115,7 +239,13 @@ static Token *read_number(Lexer *lex) {
         }
     }
 
+    if (is_float &&
+        (isalnum((unsigned char)lex->current_char) ||
+         lex->current_char == '_'))
+        return invalid_number_token(lex, buf, i, "floating-point", start_col);
+
     buf[i] = '\0';
+    strip_underscores(buf);
     return token_new(is_float ? TOK_FLOAT : TOK_NUMBER, buf, lex->line, start_col);
 }
 

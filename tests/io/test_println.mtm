@@ -1,0 +1,14 @@
+function main(): int {
+    let a: int = 42;
+    let b: int = -7;
+    let c: i64 = 10000000000;
+    let s: String = "hi";
+
+    println(a);
+    println(b);
+    println(c);
+    println(s);
+    println();
+    print("end");
+    return 0;
+}

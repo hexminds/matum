@@ -1,0 +1,16 @@
+// test_literals.mtm - 十六进制与二进制整数字面量
+function main(): int {
+    print(0xFF);                    // 255
+    print(0b1010);                  // 10
+    print(0x10 + 0b1);              // 17
+    print(0xFFFFFFFF & 0xFF);       // 255
+    print(0xFFFFFFFF);              // 4294967295
+    print(0X2A);                    // 42：大写前缀
+    print(0B11);                    // 3
+    print(0x7FFFFFFFFFFFFFFF);      // 9223372036854775807
+    print(1 << 0x10);               // 65536：十六进制移位数
+
+    let mask: u32 = 0x80000000;
+    print(to_i64(mask) >> 0x1F);    // 1
+    return 0;
+}
