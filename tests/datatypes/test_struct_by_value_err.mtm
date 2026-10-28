@@ -1,0 +1,17 @@
+struct Alpha {
+    x: int;
+}
+
+struct Beta {
+    y: int;
+}
+
+function take(alpha: Alpha): int {
+    return alpha.x;
+}
+
+function main(): int {
+    let beta: Beta;
+    beta.y = 1;
+    return take(beta);
+}

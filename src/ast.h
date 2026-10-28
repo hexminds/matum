@@ -89,8 +89,10 @@ typedef struct ASTNode {
     /* AST_FUNC_DEF */
     char *func_name;
     VarType func_ret_type;        /* 返回类型 */
+    char *ret_struct_name;        /* 返回类型的结构体/类名（TYPE_STRUCT 时有效） */
     struct ASTNode **params;      /* 参数名列表 (AST_IDENT) */
     VarType *param_types;         /* 参数类型列表 */
+    char **param_struct_names;    /* 参数的结构体/类名（TYPE_STRUCT 或指针类型，否则 NULL） */
     int param_count;
     int *is_array_param;          /* 参数是否为数组 (1=是, 0=否) */
     int is_extern_decl;           /* AST_EXTERN_DECL: 1=extern声明, 0=前向声明 */

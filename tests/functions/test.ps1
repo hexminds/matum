@@ -27,6 +27,12 @@ $TestCases = @(
         ExpectOutput = "42`n3`nstring overload"
     }
     @{
+        Name     = "functions/test_overload_structs"
+        File     = "tests/functions/test_overload_structs.mtm"
+        Type     = "run"
+        ExpectOutput = "102`n70`n506"
+    }
+    @{
         Name     = "functions/test_overload_ambiguous"
         File     = "tests/functions/test_overload_ambiguous.mtm"
         Type     = "compile_error"

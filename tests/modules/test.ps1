@@ -21,6 +21,12 @@ $TestCases = @(
         ExpectOutput = "43`n8`n10`n2"
     }
     @{
+        Name     = "modules/test_struct_by_value_module"
+        File     = "tests/modules/test_struct_by_value_module.mtm"
+        Type     = "run"
+        ExpectOutput = "3`n7`n11`n3`n9"
+    }
+    @{
         Name     = "modules/test_private_access"
         File     = "tests/modules/test_private_access.mtm"
         Type     = "compile_error"

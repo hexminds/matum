@@ -1,0 +1,16 @@
+module app;
+
+import "byvalue_lib.mtm" as lib;
+
+function main(): int {
+    let p: lib.Pair = lib.make_pair(3, 4);
+    print(p.a);
+    print(lib.pair_sum(p));
+    print(lib.pair_sum(lib.make_pair(5, 6)));
+
+    let q: lib.Pair = p;
+    q.a = 9;
+    print(p.a);
+    print(q.a);
+    return 0;
+}

@@ -1,0 +1,17 @@
+module byvalue.lib;
+
+struct Pair {
+    a: int;
+    b: int;
+}
+
+export function make_pair(a: int, b: int): Pair {
+    let p: Pair;
+    p.a = a;
+    p.b = b;
+    return p;
+}
+
+export function pair_sum(p: Pair): int {
+    return p.a + p.b;
+}

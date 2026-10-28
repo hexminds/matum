@@ -1,0 +1,86 @@
+struct Inner {
+    value: int;
+}
+
+struct Point {
+    x: int;
+    y: int;
+    inner: Inner;
+    label: String;
+}
+
+struct Box {
+    p: Point;
+    tag: int;
+}
+
+function sum_point(p: Point): int {
+    return p.x + p.y + p.inner.value;
+}
+
+function make_point(x: int, y: int): Point {
+    let p: Point;
+    p.x = x;
+    p.y = y;
+    p.inner.value = x * y;
+    p.label = "made";
+    return p;
+}
+
+function make_inner(v: int): Inner {
+    let i: Inner;
+    i.value = v;
+    return i;
+}
+
+function bump(p: Point): void {
+    p.x = 999;
+    p.inner.value = 888;
+}
+
+function bump_ptr(p: pointer(Point)): void {
+    p.x = p.x + 1;
+}
+
+function recurse(n: int): Point {
+    if (n <= 0) {
+        return make_point(1, 2);
+    }
+    let p: Point = recurse(n - 1);
+    p.x = p.x + 1;
+    p.inner.value = p.inner.value + 10;
+    return p;
+}
+
+function main(): int {
+    let a: Point = make_point(3, 4);
+    print(a.x);
+    print(a.y);
+    print(a.inner.value);
+    print(a.label);
+
+    print(sum_point(make_point(5, 6)));
+
+    let b: Point = a;
+    bump(b);
+    print(a.x);
+    print(b.x);
+    print(b.inner.value);
+
+    bump_ptr(address(a));
+    print(a.x);
+
+    let box: Box;
+    box.p = make_point(7, 8);
+    box.tag = 5;
+    print(box.p.x);
+    print(sum_point(box.p));
+
+    let fixed: Inner = make_inner(42);
+    print(fixed.value);
+
+    let r: Point = recurse(3);
+    print(r.x);
+    print(r.inner.value);
+    return 0;
+}

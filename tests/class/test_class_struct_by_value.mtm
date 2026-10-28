@@ -1,0 +1,49 @@
+struct Point {
+    x: int;
+    y: int;
+}
+
+class Factory {
+    base: int;
+
+    function make(p: Point): Point {
+        let r: Point;
+        r.x = p.x + self.base;
+        r.y = p.y + self.base;
+        return r;
+    }
+
+    function score(p: Point): int {
+        return p.x * 10 + p.y;
+    }
+
+    function shift(p: Point, dx: int, dy: int): Point {
+        let r: Point;
+        r.x = p.x + self.base + dx;
+        r.y = p.y + self.base + dy;
+        return r;
+    }
+}
+
+function main(): int {
+    let f: Factory;
+    f.base = 5;
+
+    let p: Point;
+    p.x = 1;
+    p.y = 2;
+
+    let q: Point = f.make(p);
+    print(q.x);
+    print(q.y);
+    print(f.score(q));
+
+    let z: Point = f.make(f.make(p));
+    print(z.x);
+    print(z.y);
+
+    let w: Point = f.shift(p, 10, 20);
+    print(w.x);
+    print(w.y);
+    return 0;
+}

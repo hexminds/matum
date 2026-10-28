@@ -1028,6 +1028,13 @@ static void rename_top_level_declarations(ModuleList *modules, int index) {
                                                           0, 1);
                 if (symbol)
                     replace_name(&stmt->func_name, symbol->canonical);
+                for (int p = 0; stmt->param_struct_names && p < stmt->param_count; p++) {
+                    rewrite_type_slot(modules, index,
+                                      &stmt->param_struct_names[p],
+                                      &stmt->param_types[p], 1);
+                }
+                rewrite_type_slot(modules, index, &stmt->ret_struct_name,
+                                  &stmt->func_ret_type, 1);
                 break;
             }
             case AST_VAR_DECL: {
@@ -1057,6 +1064,16 @@ static void rename_top_level_declarations(ModuleList *modules, int index) {
                 for (int f = 0; f < stmt->field_count; f++)
                     rewrite_type_slot(modules, index, &stmt->field_struct_names[f],
                                       &stmt->field_types[f], 1);
+                for (int m = 0; m < stmt->method_count; m++) {
+                    ASTNode *method = stmt->methods[m];
+                    for (int p = 0; method->param_struct_names && p < method->param_count; p++) {
+                        rewrite_type_slot(modules, index,
+                                          &method->param_struct_names[p],
+                                          &method->param_types[p], 1);
+                    }
+                    rewrite_type_slot(modules, index, &method->ret_struct_name,
+                                      &method->func_ret_type, 1);
+                }
                 rename_methods(stmt, original_class);
                 free(original_class);
                 break;

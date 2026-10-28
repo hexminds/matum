@@ -57,6 +57,12 @@ $TestCases = @(
         ExpectOutput = "11`n22`n100`n9"
     }
     @{
+        Name     = "class/test_class_struct_by_value"
+        File     = "tests/class/test_class_struct_by_value.mtm"
+        Type     = "run"
+        ExpectOutput = "6`n7`n67`n11`n12`n16`n27"
+    }
+    @{
         Name     = "class/test_class_new"
         File     = "tests/class/test_class_new.mtm"
         Type     = "run"

@@ -1,0 +1,26 @@
+struct Mixed {
+    flag: u8;
+    big: i64;
+    small: i16;
+}
+
+function mix(flag: u8, big: i64, small: i16): Mixed {
+    let m: Mixed;
+    m.flag = flag;
+    m.big = big;
+    m.small = small;
+    return m;
+}
+
+function combine(a: int, b: int, c: int, d: int, m: Mixed): i64 {
+    return a + b + c + d + m.big + m.small + m.flag;
+}
+
+function main(): int {
+    let m: Mixed = mix(5, 10000000000, 3);
+    print(m.flag);
+    print(m.big);
+    print(m.small);
+    print(combine(1, 2, 3, 4, m));
+    return 0;
+}

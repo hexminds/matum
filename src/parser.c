@@ -377,20 +377,26 @@ static ASTNode *parse_method(Parser *p, const char *class_name) {
     int count = fn->param_count;
     ASTNode **params = (ASTNode **)malloc(sizeof(ASTNode *) * (count + 1));
     VarType *param_types = (VarType *)malloc(sizeof(VarType) * (count + 1));
+    char **param_struct_names = (char **)malloc(sizeof(char *) * (count + 1));
     int *is_array_param = (int *)malloc(sizeof(int) * (count + 1));
     params[0] = ast_new_ident("self");
     param_types[0] = type_make_pointer(TYPE_STRUCT);
+    param_struct_names[0] = NULL; /* self 的类型名由 owner_class 提供 */
     is_array_param[0] = 0;
     for (int i = 0; i < count; i++) {
         params[i + 1] = fn->params[i];
         param_types[i + 1] = fn->param_types[i];
+        param_struct_names[i + 1] = fn->param_struct_names
+            ? fn->param_struct_names[i] : NULL;
         is_array_param[i + 1] = fn->is_array_param[i];
     }
+    free(fn->param_struct_names);
     free(fn->params);
     free(fn->param_types);
     free(fn->is_array_param);
     fn->params = params;
     fn->param_types = param_types;
+    fn->param_struct_names = param_struct_names;
     fn->is_array_param = is_array_param;
     fn->param_count = count + 1;
 
@@ -1145,6 +1151,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
 
     ASTNode **params = NULL;
     VarType *param_types = NULL;
+    char **param_struct_names = NULL;
     int *is_array_param = NULL;
     int param_count = 0;
     int param_cap = 0;
@@ -1153,19 +1160,28 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
         param_cap = 4;
         params = (ASTNode **)malloc(sizeof(ASTNode *) * param_cap);
         param_types = (VarType *)malloc(sizeof(VarType) * param_cap);
+        param_struct_names = (char **)malloc(sizeof(char *) * param_cap);
         is_array_param = (int *)malloc(sizeof(int) * param_cap);
 
         do {
             Token *pname = expect(p, TOK_IDENT, "parameter name");
             expect(p, TOK_COLON, ":");
-            VarType ptype = parse_type_spec(p);
+            char *pstruct_name = NULL;
+            VarType ptype = parse_type_spec_with_struct(p, &pstruct_name);
+            if (ptype != TYPE_STRUCT && !type_is_pointer(ptype)) {
+                free(pstruct_name);
+                pstruct_name = NULL;
+            }
             if (param_count >= param_cap) {
                 param_cap *= 2;
                 params = (ASTNode **)realloc(params, sizeof(ASTNode *) * param_cap);
                 param_types = (VarType *)realloc(param_types, sizeof(VarType) * param_cap);
+                param_struct_names = (char **)realloc(param_struct_names,
+                                                      sizeof(char *) * param_cap);
                 is_array_param = (int *)realloc(is_array_param, sizeof(int) * param_cap);
             }
             param_types[param_count] = ptype;
+            param_struct_names[param_count] = pstruct_name;
             params[param_count] = ast_new_ident(pname->literal);
             is_array_param[param_count] = 0;
             /* 检查数组参数: name: type[] */
@@ -1180,6 +1196,9 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
                 advance(p);
                 expect(p, TOK_RBRACKET, "]");
                 is_array_param[param_count] = 1;
+                /* 数组参数按指针传递，不参与按值结构体语义 */
+                free(param_struct_names[param_count]);
+                param_struct_names[param_count] = NULL;
             }
             param_count++;
         } while (current(p)->type == TOK_COMMA && advance(p));
@@ -1187,7 +1206,12 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
 
     expect(p, TOK_RPAREN, ")");
     expect(p, TOK_COLON, ":");
-    VarType ret_type = parse_type_spec(p);
+    char *ret_struct_name = NULL;
+    VarType ret_type = parse_type_spec_with_struct(p, &ret_struct_name);
+    if (ret_type != TYPE_STRUCT && !type_is_pointer(ret_type)) {
+        free(ret_struct_name);
+        ret_struct_name = NULL;
+    }
 
     if (is_extern || current(p)->type == TOK_SEMICOLON) {
         /* extern 声明或前向声明（没有函数体） */
@@ -1195,6 +1219,8 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
         ASTNode *decl = ast_new_extern_decl(ret_type, name->literal, params,
                                             param_types, param_count,
                                             is_array_param, is_extern);
+        decl->param_struct_names = param_struct_names;
+        decl->ret_struct_name = ret_struct_name;
         decl->is_exported = is_exported;
         return decl;
     }
@@ -1203,6 +1229,8 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     ASTNode *decl = ast_new_func_def(ret_type, name->literal, params,
                                      param_types, param_count,
                                      is_array_param, body);
+    decl->param_struct_names = param_struct_names;
+    decl->ret_struct_name = ret_struct_name;
     decl->is_exported = is_exported;
     return decl;
 }

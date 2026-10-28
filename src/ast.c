@@ -292,9 +292,11 @@ ASTNode *ast_new_func_def(VarType ret_type, const char *name,
                           int *is_array_param, ASTNode *body) {
     ASTNode *node = ast_alloc(AST_FUNC_DEF);
     node->func_ret_type = ret_type;
+    node->ret_struct_name = NULL;
     node->func_name = strdup(name);
     node->params = params;
     node->param_types = param_types;
+    node->param_struct_names = NULL;
     node->param_count = param_count;
     node->is_array_param = is_array_param;
     node->func_body = body;
@@ -306,9 +308,11 @@ ASTNode *ast_new_extern_decl(VarType ret_type, const char *name,
                              int *is_array_param, int is_extern_decl) {
     ASTNode *node = ast_alloc(AST_EXTERN_DECL);
     node->func_ret_type = ret_type;
+    node->ret_struct_name = NULL;
     node->func_name = strdup(name);
     node->params = params;
     node->param_types = param_types;
+    node->param_struct_names = NULL;
     node->param_count = param_count;
     node->is_array_param = is_array_param;
     node->is_extern_decl = is_extern_decl;
@@ -662,8 +666,14 @@ void ast_free(ASTNode *node) {
 
         case AST_EXTERN_DECL:
             free(node->func_name);
+            free(node->ret_struct_name);
             for (i = 0; i < node->param_count; i++) {
                 ast_free(node->params[i]);
+            }
+            if (node->param_struct_names) {
+                for (i = 0; i < node->param_count; i++)
+                    free(node->param_struct_names[i]);
+                free(node->param_struct_names);
             }
             free(node->params);
             free(node->param_types);
@@ -673,8 +683,14 @@ void ast_free(ASTNode *node) {
         case AST_FUNC_DEF:
             free(node->func_name);
             free(node->owner_class);
+            free(node->ret_struct_name);
             for (i = 0; i < node->param_count; i++) {
                 ast_free(node->params[i]);
+            }
+            if (node->param_struct_names) {
+                for (i = 0; i < node->param_count; i++)
+                    free(node->param_struct_names[i]);
+                free(node->param_struct_names);
             }
             free(node->params);
             free(node->param_types);

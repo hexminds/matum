@@ -214,10 +214,10 @@ C 原型把 `Allocator` 定义为“函数指针结构体”。Matum **没有函
 
 ## 10. 实现说明（2026-10-28）
 
-已按 §8 落地（L1/L3/L5/L4，未建 `Allocator`），代码位置：`src/lib/memory.mtm`、`src/lib/buffer.mtm`、`tests/memory/`。API 与使用约定详见 [../implementation/memory-implementation.md](../implementation/memory-implementation.md)。实现过程中确认了以下编译器现状约束，设计相应调整：
+已按 §8 落地（L1/L3/L5/L4，未建 `Allocator`），代码位置：`src/lib/memory.mtm`、`src/lib/buffer.mtm`、`tests/memory/`。API 与使用约定详见 [../implementation/memory-implementation.md](../implementation/memory-implementation.md)。实现过程中确认了以下编译器现状与设计取舍：
 
-1. **struct 不能按值传参 / 返回**：按值返回 struct 会产生野指针。因此视图不以返回值传递，统一改为 pointer 出参，如 `as_slice(out: pointer(Slice)): void`、`as_str(out: pointer(Str)): void`。
-2. **pointer-to-struct 参数需局部拷贝**：函数参数不记录 struct 类型名，`pointer(Slice)` 形参无法直接字段访问。变通：在方法体内先 `let o: pointer(Slice) = out;` 拷贝到带类型名的局部变量后再访问字段。
+1. **struct 按值传参 / 返回已由编译器支持**（sret 隐藏指针，见 [architecture.md](architecture.md) §7.1.1）。视图仍不以返回值传递，统一改用 pointer 出参，如 `as_slice(out: pointer(Slice)): void`、`as_str(out: pointer(Str)): void`，避免逐次调用复制整块结构体。
+2. **pointer-to-struct 形参现已记录 struct 类型名**，可直接字段访问。库内保留 `let o: pointer(Slice) = out;` 的局部拷贝写法，语义不变。
 3. **`realloc` 采用 C 两参数签名**：设计原拟 `realloc(p, old_size, new_size)` 包装，但 extern 与用户函数同名重载在 MASM 下会被同样 mangle（`matum_fn_realloc__ovN`）导致链接失败。故直接暴露 `extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);`；`old_size` 本就只服务于已否决的 `Allocator`，放弃无损失。
 4. **usize 算术为 32 位取模、比较为 signed**：`4294967295 + 1 == 0`，且 `>=` 等比较走 signed 路径。因此容量实际上界取 2^31：`reserve` 中检查 `needed >= 2147483647` 即拒绝；`usize_mul_overflow` 用 46341（⌊√2^31⌋）预检避免 signed 除法误判。
 5. **无位运算 `&`、无十六进制字面量**：`utf8_validate` 中的续字节判断 `(b & 0xC0) == 0x80` 改写为范围判断 `b >= 128 && b < 192`，掩码常量全部使用十进制。

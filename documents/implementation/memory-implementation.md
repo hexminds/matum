@@ -48,7 +48,7 @@ struct CStr  { ptr: pointer(byte); }                   // 借用的 NUL 结尾�
 ```
 
 - 视图不拥有内存，**不得长于其后备存储**（无语言级生命周期检查，靠约定）。
-- **struct 不能按值传参 / 返回**（当前编译器限制），视图统一经 pointer 出参传递，见 §5 的 `as_slice` / `as_str`。
+- 编译器现已支持 **struct 按值传参 / 返回**，但视图仍统一经 pointer 出参传递（避免每次调用复制整块结构体），见 §5 的 `as_slice` / `as_str`。
 
 ## 4. L4：错误模型
 
@@ -112,12 +112,12 @@ function utf8_validate(p: pointer(byte), n: usize,
 3. **失败原子性**：`reserve` / `append_*` / `push` 失败时返回 0（false），对象状态不变。
 4. 分配失败不 panic：`alloc` 返回 null，逐层向上以 false / 错误码传播。
 
-## 7. 编译器现状约束（API 形态的直接原因）
+## 7. 编译器现状与 API 形态
 
-| 约束 | 影响 |
+| 现状 | 影响 |
 |---|---|
-| struct 按值传参 / 返回损坏（野指针） | 视图走 `pointer(Slice)` / `pointer(Str)` 出参 |
-| 函数参数不记录 struct 类型名 | pointer-to-struct 形参需先 `let o: pointer(Slice) = out;` 拷贝到带类型名的局部变量再访问字段 |
+| struct 按值传参 / 返回已支持（sret 隐藏指针） | 视图仍走 `pointer(Slice)` / `pointer(Str)` 出参，避免逐调用复制整块结构体 |
+| 形参已记录 struct 类型名（含 pointer-to-struct） | 可直接 `out.field` 访问；库内保留局部拷贝写法，语义不变 |
 | extern 与用户函数同名重载被同样 mangle → 链接失败 | 放弃三参数 `realloc` 包装，直接暴露 C 两参数签名 |
 | 库层保留 2^31 容量上限（安全策略，非 codegen 限制） | `reserve` 检查 `needed >= 2147483647` |
 | 无十六进制字面量 | 掩码只能用十进制书写 |

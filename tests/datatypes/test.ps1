@@ -117,6 +117,24 @@ $TestCases = @(
         ExpectOutput = "10`n20`n30`nlocal11`n32`nglobal"
     }
     @{
+        Name     = "datatypes/test_struct_by_value"
+        File     = "tests/datatypes/test_struct_by_value.mtm"
+        Type     = "run"
+        ExpectOutput = "3`n4`n12`nmade41`n3`n3`n12`n4`n7`n71`n42`n4`n32"
+    }
+    @{
+        Name     = "datatypes/test_struct_by_value_spill"
+        File     = "tests/datatypes/test_struct_by_value_spill.mtm"
+        Type     = "run"
+        ExpectOutput = "5`n10000000000`n3`n10000000018"
+    }
+    @{
+        Name     = "datatypes/test_struct_by_value_err"
+        File     = "tests/datatypes/test_struct_by_value_err.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "struct type mismatch in argument 1: expected 'Alpha', got 'Beta'"
+    }
+    @{
         Name     = "datatypes/test_f32"
         File     = "tests/datatypes/float/test_f32.mtm"
         Type     = "run"

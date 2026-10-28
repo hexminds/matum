@@ -1,0 +1,39 @@
+struct Point {
+    x: int;
+    y: int;
+}
+
+struct Line {
+    a: int;
+    b: int;
+}
+
+function make_point(x: int, y: int): Point {
+    let p: Point;
+    p.x = x;
+    p.y = y;
+    return p;
+}
+
+function pick(p: Point): int {
+    return p.x * 100 + p.y;
+}
+
+function pick(l: Line): int {
+    return l.a + l.b;
+}
+
+function main(): int {
+    let p: Point;
+    p.x = 1;
+    p.y = 2;
+
+    let l: Line;
+    l.a = 30;
+    l.b = 40;
+
+    print(pick(p));
+    print(pick(l));
+    print(pick(make_point(5, 6)));
+    return 0;
+}
