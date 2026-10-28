@@ -1,0 +1,6 @@
+// test_missing_lib.mtm - importing an unknown library must fail cleanly.
+import "no_such_library";
+
+function main(): int {
+    return 0;
+}

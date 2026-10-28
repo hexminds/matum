@@ -1,11 +1,11 @@
 {
   "zh-Hans-CN": {
     "name": "JSONC 解析器",
-    "description": "src/applications/jsonc 的 JSON with Comments 解析器：对象/数组/嵌套结构、行注释与块注释、尾随逗号、数字与字符串字面量、错误码与行列定位、嵌套深度上限、规范化输出"
+    "description": "src/lib/jsonc.mtm 的 JSON with Comments 解析器（import \"jsonc\" 通过库搜索路径解析）：对象/数组/嵌套结构、行注释与块注释、尾随逗号、数字与字符串字面量、错误码与行列定位、嵌套深度上限、规范化输出"
   },
   "en": {
     "name": "JSONC Parser",
-    "description": "JSON with Comments parser in src/applications/jsonc: object/array/nested structures, line and block comments, trailing commas, number and string literals, error codes with line/column diagnostics, nesting depth limit, canonical output"
+    "description": "JSON with Comments parser in src/lib/jsonc.mtm, imported as \"jsonc\" through the library search path: object/array/nested structures, line and block comments, trailing commas, number and string literals, error codes with line/column diagnostics, nesting depth limit, canonical output"
   },
   "order": 12
 }

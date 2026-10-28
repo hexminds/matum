@@ -1,5 +1,5 @@
 // tests/jsonc/test_errors.mtm — 错误码与行列定位
-import "../../src/applications/jsonc/jsonc.mtm";
+import "jsonc";
 
 function check(text: String, tag: String): void {
     let err: int = 0;

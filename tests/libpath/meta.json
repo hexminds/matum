@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "库搜索路径",
+    "description": "通过 -L/--lib-path、MATUM_LIB_PATH 环境变量和 --config JSON 配置指定系统库目录，并按库名称（import \"mathx\"）解析导入"
+  },
+  "en": {
+    "name": "Library Search Path",
+    "description": "Resolve imports by bare library name (import \"mathx\") using -L/--lib-path, the MATUM_LIB_PATH environment variable, or a --config JSON file"
+  },
+  "order": 13
+}

@@ -1,5 +1,5 @@
 // tests/jsonc/test_comments.mtm — 行注释 / 块注释 / 尾随逗号
-import "../../src/applications/jsonc/jsonc.mtm";
+import "jsonc";
 
 function main(): int {
     let err: int = 0;

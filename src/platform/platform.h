@@ -13,5 +13,8 @@ const char *platform_default_exe_name(const char *input_file);
 CodegenTarget platform_codegen_target(void);
 const char *platform_asm_ext(void);
 const char *platform_stdio_file(void);
+/* Separator used in MATUM_LIB_PATH and --lib-path values: ';' on Windows,
+ * ':' elsewhere. */
+char platform_path_list_separator(void);
 
 #endif /* PLATFORM_H */

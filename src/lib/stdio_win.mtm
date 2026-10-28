@@ -3,7 +3,7 @@
 // - stdout 设为二进制，换行由本文件显式输出 CRLF
 // - stdin 保持文本模式，CRT 会把 CRLF 归一化成 LF
 
-import "stdio_intrinsics.mtm";
+import "stdio_intrinsics";
 
 function __io_init(): void {
     SetConsoleOutputCP(65001);

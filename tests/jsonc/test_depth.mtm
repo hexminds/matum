@@ -1,5 +1,5 @@
 // tests/jsonc/test_depth.mtm — 嵌套深度上限（64 层）保护
-import "../../src/applications/jsonc/jsonc.mtm";
+import "jsonc";
 
 function main(): int {
     let err: int = 0;

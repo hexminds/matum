@@ -23,8 +23,17 @@ static void print_usage(const char *prog) {
     printf("  -c <file>   Output assembly file name (default: derived from input)\n");
     printf("  --tokens    Print tokens (debug)\n");
     printf("  --ast       Print AST (debug)\n");
+    printf("  -L, --lib-path <dir>  Add a library search directory (repeatable;\n");
+    printf("              multiple dirs in one value are separated by '%c')\n",
+           platform_path_list_separator());
+    printf("  --config <file>       Read library search directories from a JSON file\n");
+    printf("              (keys: \"lib_paths\" array or \"lib_path\" string)\n");
     printf("  --verbose   Verbose output\n");
     printf("  --help      Show this help\n");
+    printf("\nEnvironment:\n");
+    printf("  MATUM_LIB_PATH        Library search directories ('%c'-separated)\n",
+           platform_path_list_separator());
+    printf("  MATUM_RUNTIME         Explicit path to the prelude stdio.mtm\n");
 }
 
 static int readable_file(const char *path) {
@@ -122,11 +131,296 @@ static char *read_stdio_pair(const char *common_path, const char *platform_path)
     return out;
 }
 
+/* ============================================================
+ * Library search paths
+ * ============================================================ */
+
+static int is_absolute_path(const char *path) {
+    if (!path || !*path)
+        return 0;
+    if (path[0] == '/' || path[0] == '\\')
+        return 1;
+#ifdef _WIN32
+    if (((path[0] >= 'A' && path[0] <= 'Z') ||
+         (path[0] >= 'a' && path[0] <= 'z')) && path[1] == ':')
+        return 1;
+#endif
+    return 0;
+}
+
+static void directory_of(const char *path, char *out, size_t out_size) {
+    snprintf(out, out_size, "%s", path);
+    char *slash = strrchr(out, '\\');
+    char *slash2 = strrchr(out, '/');
+    if (slash2 && (!slash || slash2 > slash))
+        slash = slash2;
+    if (slash) {
+        *slash = '\0';
+        if (out[0] == '\0')
+            snprintf(out, out_size, ".");
+    } else {
+        snprintf(out, out_size, ".");
+    }
+}
+
+/* Split a ';' (Windows) or ':' (POSIX) separated list into search dirs. */
+static void add_lib_path_list(const char *value) {
+    if (!value || !*value)
+        return;
+    char copy[4096];
+    snprintf(copy, sizeof(copy), "%s", value);
+    char sep = platform_path_list_separator();
+    char *item = copy;
+    while (item && *item) {
+        char *next = strchr(item, sep);
+        if (next)
+            *next = '\0';
+        while (*item == ' ' || *item == '\t')
+            item++;
+        char *end = item + strlen(item);
+        while (end > item && (end[-1] == ' ' || end[-1] == '\t' ||
+                              end[-1] == '\r' || end[-1] == '\n'))
+            *--end = '\0';
+        if (*item)
+            module_add_search_path(item);
+        if (!next)
+            break;
+        item = next + 1;
+    }
+}
+
+/* Config-file paths are relative to the config file, not the cwd. */
+static void add_config_lib_path(const char *value, const char *base_dir) {
+    if (!value || !*value)
+        return;
+    if (is_absolute_path(value)) {
+        module_add_search_path(value);
+        return;
+    }
+    char resolved[4096];
+    snprintf(resolved, sizeof(resolved), "%s/%s", base_dir, value);
+    module_add_search_path(resolved);
+}
+
+/* Defaults mirror the locations the compiler historically searched for the
+ * prelude, so running from the repository or a build directory still works
+ * without MATUM_LIB_PATH. They are appended last, after user paths. */
+static void add_default_lib_paths(const char *argv0) {
+    const char *candidates[] = {"src/lib", "../src/lib", "../../src/lib"};
+    for (int i = 0; i < 3; i++)
+        module_add_search_path(candidates[i]);
+
+    if (argv0 && *argv0) {
+        char exe_dir[1024];
+        char path[1024];
+        directory_of(argv0, exe_dir, sizeof(exe_dir));
+        snprintf(path, sizeof(path), "%s/src/lib", exe_dir);
+        module_add_search_path(path);
+        snprintf(path, sizeof(path), "%s/../src/lib", exe_dir);
+        module_add_search_path(path);
+        snprintf(path, sizeof(path), "%s/lib", exe_dir);
+        module_add_search_path(path);
+    }
+}
+
+/* ============================================================
+ * Minimal JSON config reader: { "lib_paths": ["..."], "lib_path": "..." }
+ * ============================================================ */
+
+static void json_skip_ws(const char **p) {
+    while (**p == ' ' || **p == '\t' || **p == '\r' || **p == '\n')
+        (*p)++;
+}
+
+static int json_parse_string(const char **p, char *out, size_t out_size) {
+    if (**p != '"')
+        return 0;
+    (*p)++;
+    size_t n = 0;
+    while (**p && **p != '"') {
+        char c = **p;
+        if (c == '\\') {
+            (*p)++;
+            if (!**p)
+                return 0;
+            char e = **p;
+            if (e == 'u') {
+                unsigned value = 0;
+                for (int k = 0; k < 4; k++) {
+                    (*p)++;
+                    char h = **p;
+                    int d;
+                    if (h >= '0' && h <= '9')
+                        d = h - '0';
+                    else if (h >= 'a' && h <= 'f')
+                        d = h - 'a' + 10;
+                    else if (h >= 'A' && h <= 'F')
+                        d = h - 'A' + 10;
+                    else
+                        return 0;
+                    value = value * 16u + (unsigned)d;
+                }
+                c = value < 0x80u ? (char)value : '?';
+            } else if (e == 'n') {
+                c = '\n';
+            } else if (e == 'r') {
+                c = '\r';
+            } else if (e == 't') {
+                c = '\t';
+            } else if (e == 'b') {
+                c = '\b';
+            } else if (e == 'f') {
+                c = '\f';
+            } else {
+                c = e;
+            }
+        }
+        if (n + 1 < out_size)
+            out[n++] = c;
+        (*p)++;
+    }
+    if (**p != '"')
+        return 0;
+    (*p)++;
+    out[n] = '\0';
+    return 1;
+}
+
+static int json_skip_value(const char **p) {
+    json_skip_ws(p);
+    if (**p == '"') {
+        char scratch[16];
+        return json_parse_string(p, scratch, sizeof(scratch));
+    }
+    if (**p == '[' || **p == '{') {
+        int depth = 0;
+        for (;;) {
+            char c = **p;
+            if (!c)
+                return 0;
+            if (c == '"') {
+                char scratch[16];
+                if (!json_parse_string(p, scratch, sizeof(scratch)))
+                    return 0;
+                continue;
+            }
+            if (c == '[' || c == '{')
+                depth++;
+            else if (c == ']' || c == '}')
+                depth--;
+            (*p)++;
+            if (depth == 0)
+                return 1;
+        }
+    }
+    while (**p && **p != ',' && **p != '}')
+        (*p)++;
+    return 1;
+}
+
+static int parse_lib_config(const char *config_path) {
+    char *text = read_file(config_path);
+    if (!text) {
+        fprintf(stderr, "error: cannot read config file '%s'\n", config_path);
+        return 0;
+    }
+    char base_dir[1024];
+    directory_of(config_path, base_dir, sizeof(base_dir));
+
+    const char *p = text;
+    int ok = 1;
+    json_skip_ws(&p);
+    if (*p != '{') {
+        ok = 0;
+    } else {
+        p++;
+        for (;;) {
+            json_skip_ws(&p);
+            if (*p == '}') {
+                p++;
+                break;
+            }
+            char key[128];
+            if (!json_parse_string(&p, key, sizeof(key))) {
+                ok = 0;
+                break;
+            }
+            json_skip_ws(&p);
+            if (*p != ':') {
+                ok = 0;
+                break;
+            }
+            p++;
+            json_skip_ws(&p);
+
+            if (strcmp(key, "lib_path") == 0) {
+                char value[1024];
+                if (!json_parse_string(&p, value, sizeof(value))) {
+                    ok = 0;
+                    break;
+                }
+                add_config_lib_path(value, base_dir);
+            } else if (strcmp(key, "lib_paths") == 0) {
+                if (*p != '[') {
+                    ok = 0;
+                    break;
+                }
+                p++;
+                for (;;) {
+                    json_skip_ws(&p);
+                    if (*p == ']') {
+                        p++;
+                        break;
+                    }
+                    char value[1024];
+                    if (!json_parse_string(&p, value, sizeof(value))) {
+                        ok = 0;
+                        break;
+                    }
+                    add_config_lib_path(value, base_dir);
+                    json_skip_ws(&p);
+                    if (*p == ',') {
+                        p++;
+                        continue;
+                    }
+                    if (*p == ']') {
+                        p++;
+                        break;
+                    }
+                    ok = 0;
+                    break;
+                }
+                if (!ok)
+                    break;
+            } else if (!json_skip_value(&p)) {
+                ok = 0;
+                break;
+            }
+
+            json_skip_ws(&p);
+            if (*p == ',') {
+                p++;
+                continue;
+            }
+            if (*p == '}') {
+                p++;
+                break;
+            }
+            ok = 0;
+            break;
+        }
+    }
+
+    free(text);
+    if (!ok)
+        fprintf(stderr, "error: invalid config file '%s'\n", config_path);
+    return ok;
+}
+
 static char *read_runtime_source(const char *argv0, char *runtime_path,
                                  size_t runtime_path_size) {
     char path[1024];
     char platform[1024];
-    char exe_dir[1024];
     const char *stdio_plat = platform_stdio_file();
     const char *env = getenv("MATUM_RUNTIME");
     char current_dir[1024];
@@ -141,16 +435,7 @@ static char *read_runtime_source(const char *argv0, char *runtime_path,
 
     if (env && *env) {
         char dir[1024];
-        snprintf(dir, sizeof(dir), "%s", env);
-        char *slash = strrchr(dir, '\\');
-        char *slash2 = strrchr(dir, '/');
-        if (slash2 && (!slash || slash2 > slash))
-            slash = slash2;
-        if (slash) {
-            *slash = '\0';
-        } else {
-            snprintf(dir, sizeof(dir), ".");
-        }
+        directory_of(env, dir, sizeof(dir));
         snprintf(platform, sizeof(platform), "%s/%s", dir, stdio_plat);
         char *source = read_stdio_pair(env, platform);
         if (source) {
@@ -159,56 +444,22 @@ static char *read_runtime_source(const char *argv0, char *runtime_path,
         }
     }
 
-    const char *candidates[] = {
-        "src/lib/stdio.mtm",
-        "../src/lib/stdio.mtm",
-        "../../src/lib/stdio.mtm"
-    };
-    for (int i = 0; i < 3; i++) {
-        if (!readable_file(candidates[i]))
+    for (int i = 0; i < module_search_path_count(); i++) {
+        const char *dir = module_search_path_at(i);
+        if (!dir || !*dir)
             continue;
-        snprintf(path, sizeof(path), "%s", candidates[i]);
-        char *slash = strrchr(path, '/');
-        if (slash) {
-            *slash = '\0';
-            snprintf(platform, sizeof(platform), "%s/%s", path, stdio_plat);
-        } else {
-            snprintf(platform, sizeof(platform), "%s", stdio_plat);
-        }
-        char *source = read_stdio_pair(candidates[i], platform);
+        snprintf(path, sizeof(path), "%s/stdio.mtm", dir);
+        snprintf(platform, sizeof(platform), "%s/%s", dir, stdio_plat);
+        if (!readable_file(path) || !readable_file(platform))
+            continue;
+        char *source = read_stdio_pair(path, platform);
         if (source) {
-            snprintf(runtime_path, runtime_path_size, "%s", candidates[i]);
+            snprintf(runtime_path, runtime_path_size, "%s", path);
             return source;
         }
     }
 
-    if (argv0 && *argv0) {
-        snprintf(exe_dir, sizeof(exe_dir), "%s", argv0);
-        char *slash = strrchr(exe_dir, '\\');
-        char *slash2 = strrchr(exe_dir, '/');
-        if (slash2 && (!slash || slash2 > slash))
-            slash = slash2;
-        if (slash) {
-            *slash = '\0';
-
-            snprintf(path, sizeof(path), "%s/src/lib/stdio.mtm", exe_dir);
-            snprintf(platform, sizeof(platform), "%s/src/lib/%s", exe_dir, stdio_plat);
-            char *source = read_stdio_pair(path, platform);
-            if (source) {
-                snprintf(runtime_path, runtime_path_size, "%s", path);
-                return source;
-            }
-
-            snprintf(path, sizeof(path), "%s/../src/lib/stdio.mtm", exe_dir);
-            snprintf(platform, sizeof(platform), "%s/../src/lib/%s", exe_dir, stdio_plat);
-            source = read_stdio_pair(path, platform);
-            if (source) {
-                snprintf(runtime_path, runtime_path_size, "%s", path);
-                return source;
-            }
-        }
-    }
-
+    (void)argv0;
     return NULL;
 }
 
@@ -237,6 +488,9 @@ int main(int argc, char **argv) {
     int dump_tokens = 0;
     int dump_ast = 0;
     char runtime_path[1024];
+    const char *cli_lib_paths[16];
+    int cli_lib_path_count = 0;
+    const char *config_file = NULL;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -252,6 +506,12 @@ int main(int argc, char **argv) {
             dump_tokens = 1;
         } else if (strcmp(argv[i], "--ast") == 0) {
             dump_ast = 1;
+        } else if ((strcmp(argv[i], "-L") == 0 ||
+                    strcmp(argv[i], "--lib-path") == 0) && i + 1 < argc) {
+            if (cli_lib_path_count < 16)
+                cli_lib_paths[cli_lib_path_count++] = argv[++i];
+        } else if (strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
+            config_file = argv[++i];
         } else if (strcmp(argv[i], "--verbose") == 0) {
             g_verbose = 1;
         } else if (argv[i][0] != '-') {
@@ -268,6 +528,16 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    /* Precedence: --lib-path/-L, then MATUM_LIB_PATH, then --config, then
+     * built-in defaults (repository / executable-relative locations). */
+    for (int i = 0; i < cli_lib_path_count; i++)
+        add_lib_path_list(cli_lib_paths[i]);
+    add_lib_path_list(getenv("MATUM_LIB_PATH"));
+    if (config_file && !parse_lib_config(config_file)) {
+        return 1;
+    }
+    add_default_lib_paths(argv[0]);
+
     char *source = read_file(input_file);
     if (!source) {
         return 1;
@@ -277,8 +547,9 @@ int main(int argc, char **argv) {
                                                sizeof(runtime_path));
     if (!runtime_source) {
         fprintf(stderr,
-                "error: cannot find standard library src/lib/stdio.mtm; "
-                "set MATUM_RUNTIME or run from the matum source tree\n");
+                "error: cannot find standard library stdio.mtm in the library "
+                "search path; set MATUM_LIB_PATH, pass -L/--lib-path, or run "
+                "from the matum source tree\n");
         free(source);
         return 1;
     }

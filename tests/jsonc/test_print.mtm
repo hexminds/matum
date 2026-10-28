@@ -1,5 +1,5 @@
 // tests/jsonc/test_print.mtm — 规范化紧凑输出
-import "../../src/applications/jsonc/jsonc.mtm";
+import "jsonc";
 
 function main(): int {
     let err: int = 0;

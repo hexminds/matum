@@ -1,5 +1,5 @@
 // tests/jsonc/test_basic.mtm — 基本文档结构：对象 / 数组 / 嵌套 / 键值查找
-import "../../src/applications/jsonc/jsonc.mtm";
+import "jsonc";
 
 function main(): int {
     let err: int = 0;

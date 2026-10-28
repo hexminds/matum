@@ -7,4 +7,12 @@
 ASTNode *module_load_program(const char *root_path, ASTNode *root_ast,
                              int *had_error);
 
+/* Library search paths used to resolve imports written as bare library
+ * names, e.g. import "stdio"; -> <dir>/stdio.mtm. Paths are searched in the
+ * order they were added. */
+void module_clear_search_paths(void);
+int module_add_search_path(const char *dir);
+int module_search_path_count(void);
+const char *module_search_path_at(int index);
+
 #endif

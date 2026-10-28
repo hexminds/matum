@@ -72,6 +72,20 @@ function Invoke-TestCases {
         $compileOutput = ""
         $duration = 0
 
+        # Per-case compiler arguments and environment variables (optional)
+        $compilerArgs = @()
+        if ($t.ContainsKey("CompilerArgs") -and $t.CompilerArgs) {
+            $compilerArgs = @($t.CompilerArgs)
+        }
+        $savedEnv = @{}
+        if ($t.ContainsKey("Env") -and $t.Env) {
+            foreach ($k in $t.Env.Keys) {
+                $savedEnv[$k] = [Environment]::GetEnvironmentVariable($k, "Process")
+                [Environment]::SetEnvironmentVariable($k, [string]$t.Env[$k], "Process")
+            }
+        }
+        $compileArgs = @($compilerArgs) + @("-o", $exe, $file)
+
         # Read source（按 UTF-8 读取，避免 PS5.1 默认 ANSI 导致中文注释乱码，
         # 同时也避免 Get-Content 返回带 PSPath 等附加属性的对象被序列化成 JSON 对象）
         $source = ""
@@ -79,8 +93,8 @@ function Invoke-TestCases {
         if ($source.Length -gt 8000) { $source = $source.Substring(0, 8000) + "`n... (truncated)" }
 
         if ($t.Type -eq "compile_error") {
-            $compileCmd = "$Compiler -o $exe $file"
-            $err = & $Compiler -o $exe $file 2>&1
+            $compileCmd = "$Compiler $($compileArgs -join ' ')"
+            $err = & $Compiler @compileArgs 2>&1
             $actualExit = $LASTEXITCODE
             $actualOutput = ($err -join "`n")
             $compileOutput = $actualOutput
@@ -94,8 +108,8 @@ function Invoke-TestCases {
             }
 
         } elseif ($t.Type -eq "run_input") {
-            $compileCmd = "$Compiler -o $exe $file"
-            $err = & $Compiler -o $exe $file 2>&1
+            $compileCmd = "$Compiler $($compileArgs -join ' ')"
+            $err = & $Compiler @compileArgs 2>&1
             if ($LASTEXITCODE -eq 0) {
                 $runCmd = (Resolve-Path $exe).Path + " <stdin>"
                 $inputFile = Join-Path $TempDir "stdin_input.txt"
@@ -132,8 +146,8 @@ function Invoke-TestCases {
             }
 
         } else {
-            $compileCmd = "$Compiler -o $exe $file"
-            $err = & $Compiler -o $exe $file 2>&1
+            $compileCmd = "$Compiler $($compileArgs -join ' ')"
+            $err = & $Compiler @compileArgs 2>&1
             if ($LASTEXITCODE -eq 0) {
                 $runCmd = (Resolve-Path $exe).Path
                 $out = & $exe 2>&1
@@ -158,6 +172,10 @@ function Invoke-TestCases {
         }
 
         if ($status -eq "PASS") { $passed++ } else { $failed++ }
+
+        foreach ($k in $savedEnv.Keys) {
+            [Environment]::SetEnvironmentVariable($k, $savedEnv[$k], "Process")
+        }
 
         $results += @{
             Name           = $name

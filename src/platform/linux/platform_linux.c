@@ -37,3 +37,7 @@ const char *platform_asm_ext(void) {
 const char *platform_stdio_file(void) {
     return "stdio_linux.mtm";
 }
+
+char platform_path_list_separator(void) {
+    return ':';
+}

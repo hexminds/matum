@@ -1,0 +1,9 @@
+// test_import_by_name.mtm - import a library by bare name.
+// The library directory is supplied via -L, MATUM_LIB_PATH or --config.
+import "mathx";
+
+function main(): int {
+    print(triple(7));
+    print(label());
+    return 0;
+}

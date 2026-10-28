@@ -80,5 +80,17 @@ if ($cl) {
     Write-Host "  cl     : NOT FOUND" -ForegroundColor Red
 }
 
+# Make the repository's system library modules (e.g. import "jsonc";)
+# resolvable from any working directory.
+$libDir = Join-Path $PSScriptRoot "src\lib"
+if (Test-Path $libDir) {
+    if ($env:MATUM_LIB_PATH) {
+        $env:MATUM_LIB_PATH = "$libDir;$env:MATUM_LIB_PATH"
+    } else {
+        $env:MATUM_LIB_PATH = $libDir
+    }
+    Write-Host "  libpath: $libDir (MATUM_LIB_PATH)" -ForegroundColor Green
+}
+
 Write-Host ""
 Write-Host "Environment ready. You can now run: .\build.ps1" -ForegroundColor Green

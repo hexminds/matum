@@ -3,7 +3,7 @@
 //   stdio_win.mtm / stdio_linux.mtm
 // 中实现，编译器会按目标平台自动选择。
 
-import "stdio_intrinsics.mtm";
+import "stdio_intrinsics";
 
 // 平台后端
 function __io_init(): void ;

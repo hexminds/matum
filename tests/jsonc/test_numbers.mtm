@@ -1,5 +1,5 @@
 // tests/jsonc/test_numbers.mtm — 数字字面量与整数提取
-import "../../src/applications/jsonc/jsonc.mtm";
+import "jsonc";
 
 function num(text: String): void {
     let err: int = 0;
