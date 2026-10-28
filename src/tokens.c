@@ -41,6 +41,11 @@ const char *tok_type_name(TokenType type) {
         case TOK_RETURN:    return "RETURN";
         case TOK_CONTINUE:  return "CONTINUE";
         case TOK_BREAK:     return "BREAK";
+        case TOK_STRUCT:    return "STRUCT";
+        case TOK_CLASS:     return "CLASS";
+        case TOK_ENUM:      return "ENUM";
+        case TOK_NEW:       return "NEW";
+        case TOK_DELETE:    return "DELETE";
         case TOK_IDENT:     return "IDENT";
         case TOK_NUMBER:    return "NUMBER";
         case TOK_FLOAT:     return "FLOAT";
@@ -59,6 +64,12 @@ const char *tok_type_name(TokenType type) {
         case TOK_GE:        return ">=";
         case TOK_AND:       return "&&";
         case TOK_OR:        return "||";
+        case TOK_AMPERSAND: return "&";
+        case TOK_PIPE:      return "|";
+        case TOK_CARET:     return "^";
+        case TOK_TILDE:     return "~";
+        case TOK_LSHIFT:    return "<<";
+        case TOK_RSHIFT:    return ">>";
         case TOK_SEMICOLON: return ";";
         case TOK_COLON:     return ":";
         case TOK_COMMA:     return ",";

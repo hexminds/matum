@@ -2,19 +2,9 @@
 // The caller owns the byte array and tracks its current logical length.
 // Read returns -1 for an invalid index; write/append return 1 on success
 // and 0 on failure. Append-bytes requires non-overlapping source and destination.
-
-// A non-owning view over contiguous bytes. The backing storage must remain
-// valid while the slice is used; an empty slice may have a null data pointer.
-struct Slice {
-    data: pointer(byte);
-    length: usize;
-}
-
-struct ByteBuffer {
-    data: byte[];
-    length: usize;
-    capacity: usize;
-}
+//
+// The non-owning Slice view now lives in memory.mtm (kernel layer L3), and
+// the owning ByteBuffer lives in buffer.mtm (kernel layer L5, a class).
 
 function byte_buffer_read(data: byte[], length: int, index: int): int {
     if (length < 0 || index < 0 || index >= length) { return -1; }

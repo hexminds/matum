@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Matum 项目文档</title>
+        <style>
+            :root {
+                --bg: #0d1117;
+                --surface: #161b22;
+                --border: #30363d;
+                --text: #c9d1d9;
+                --heading: #f0f6fc;
+                --link: #58a6ff;
+                --code-bg: #1c2128;
+                --code-text: #e6edf3;
+                --accent: #7ee787;
+                --muted: #8b949e;
+            }
+
+            * {
+                margin: 0;
+                padding: 0;
+                box-sizing: border-box;
+            }
+
+            body {
+                font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+                background: var(--bg);
+                color: var(--text);
+                line-height: 1.7;
+                max-width: 960px;
+                margin: 0 auto;
+                padding: 2rem 1.5rem;
+            }
+
+            h1 {
+                color: var(--heading);
+                font-size: 2rem;
+                border-bottom: 2px solid var(--border);
+                padding-bottom: 0.5rem;
+                margin-bottom: 1rem;
+            }
+
+            h2 {
+                color: var(--heading);
+                font-size: 1.4rem;
+                margin-top: 2rem;
+                margin-bottom: 0.5rem;
+                border-bottom: 1px solid var(--border);
+                padding-bottom: 0.3rem;
+            }
+
+            p {
+                margin: 0.5rem 0;
+            }
+
+            a {
+                color: var(--link);
+                text-decoration: none;
+            }
+
+            a:hover {
+                text-decoration: underline;
+            }
+
+            code {
+                background: var(--code-bg);
+                color: var(--code-text);
+                padding: 0.15em 0.4em;
+                border-radius: 4px;
+                font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+                font-size: 0.9em;
+            }
+
+            .tag {
+                display: inline-block;
+                background: var(--surface);
+                border: 1px solid var(--border);
+                padding: 0.1em 0.5em;
+                border-radius: 12px;
+                font-size: 0.8em;
+                margin-right: 0.3em;
+                color: var(--muted);
+            }
+
+            .card {
+                background: var(--surface);
+                border: 1px solid var(--border);
+                border-radius: 6px;
+                padding: 1rem 1.2rem;
+                margin: 0.8rem 0;
+            }
+
+            .card h3 {
+                color: var(--heading);
+                font-size: 1.05rem;
+                margin-bottom: 0.3rem;
+            }
+
+            .card .desc {
+                color: var(--muted);
+                font-size: 0.9em;
+                margin: 0.3rem 0 0.5rem;
+            }
+
+            .card .links a {
+                margin-right: 1rem;
+                font-size: 0.9em;
+            }
+        </style>
+    </head>
+    <body>
+
+        <h1>Matum 项目文档</h1>
+        <p><span class="tag">design/</span> 语言与编译器设计文档 <span class="tag">implementation/</span> 已落地特性的实现说明</p>
+
+        <h2>design/ —— 设计文档</h2>
+
+        <div class="card">
+            <h3>Matum 编译器架构文档</h3>
+            <p class="desc">设计哲学、系统架构、编译流程、词法 / 语法分析器、代码生成器、自举流程与运行时系统。</p>
+            <p class="links"><a href="design/architecture.html">HTML</a> <a href="design/architecture.md">Markdown</a></p>
+        </div>
+
+        <div class="card">
+            <h3>Matum 关键字参考</h3>
+            <p class="desc">类型关键字、控制流、声明、内存管理关键字（new / delete / init）、运算符、字面量与语法概览。</p>
+            <p class="links"><a href="design/keywords.html">HTML</a> <a href="design/keywords.md">Markdown</a></p>
+        </div>
+
+        <div class="card">
+            <h3>Matum 语言原生数据类型设计规范（样本）</h3>
+            <p class="desc">面向操作系统、内核、设备驱动、编译器等底层系统软件的数据类型设计。</p>
+            <p class="links"><a href="design/design.md">Markdown</a></p>
+        </div>
+
+        <div class="card">
+            <h3>模块设计</h3>
+            <p class="desc">模块系统语法设计：<code>module</code> 声明、<code>require</code> 依赖等。</p>
+            <p class="links"><a href="design/%E6%A8%A1%E5%9D%97%E8%AE%BE%E8%AE%A1.md">Markdown</a></p>
+        </div>
+
+        <div class="card">
+            <h3>Matum 内存管理设计（内核类型与函数）</h3>
+            <p class="desc">内核分层（L1 分配原语 → L5 拥有容器）、struct / class 决策表、析构与拷贝语义、落地顺序。</p>
+            <p class="links"><a href="design/memory.md">Markdown</a></p>
+        </div>
+
+        <h2>implementation/ —— 实现说明</h2>
+
+        <div class="card">
+            <h3>Matum 内存管理实现说明</h3>
+            <p class="desc">内存管理内核的实际落地点、对外 API、所有权约定、编译器现状约束与测试覆盖。配套设计文档：<a href="design/memory.md">design/memory.md</a>。</p>
+            <p class="links"><a href="implementation/memory-implementation.html">HTML</a> <a href="implementation/memory-implementation.md">Markdown</a></p>
+        </div>
+
+    </body>
+</html>

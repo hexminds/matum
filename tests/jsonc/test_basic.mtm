@@ -1,0 +1,51 @@
+// tests/jsonc/test_basic.mtm — 基本文档结构：对象 / 数组 / 嵌套 / 键值查找
+import "../../src/applications/jsonc/jsonc.mtm";
+
+function main(): int {
+    let err: int = 0;
+    let line: int = 0;
+    let col: int = 0;
+    let doc: String = "{\"name\":\"matum\",\"version\":3,\"tags\":[\"compiler\",\"jsonc\"],\"nested\":{\"ok\":true,\"none\":null},\"pi\":3.14}";
+    let v: pointer(JsonValue) = jsonc_parse(doc, address(err), address(line), address(col));
+    print(err);
+    print(jsonc_type(v));                  // OBJECT_V = 5
+    print(jsonc_count(v));                 // 5
+
+    let name: pointer(JsonValue) = jsonc_get(v, "name");
+    print(jsonc_type(name));               // STRING_V = 3
+    print(jsonc_string(name));             // matum
+
+    let ver: pointer(JsonValue) = jsonc_get(v, "version");
+    print(jsonc_number_text(ver));         // 3
+    let n: int = 0;
+    print(jsonc_number_as_int(ver, address(n)));
+    print(n);
+    print(jsonc_number_is_integer(ver));   // 1
+
+    let pi: pointer(JsonValue) = jsonc_get(v, "pi");
+    print(jsonc_number_text(pi));          // 3.14
+    print(jsonc_number_is_integer(pi));    // 0
+
+    let tags: pointer(JsonValue) = jsonc_get(v, "tags");
+    print(jsonc_type(tags));               // ARRAY_V = 4
+    print(jsonc_count(tags));              // 2
+    print(jsonc_string(jsonc_at(tags, 0)));// compiler
+    print(jsonc_string(jsonc_at(tags, 1)));// jsonc
+
+    let nested: pointer(JsonValue) = jsonc_get(v, "nested");
+    print(jsonc_count(nested));            // 2
+    print(jsonc_bool(jsonc_get(nested, "ok")));    // 1
+    print(jsonc_type(jsonc_get(nested, "none")));  // NIL_V = 0
+
+    // 对象条目的键 / 值
+    let first: pointer(JsonValue) = jsonc_at(v, 0);
+    print(jsonc_key(first));               // name
+    print(jsonc_type(jsonc_value(first))); // 3
+
+    // 缺失键与越界访问
+    print(jsonc_type(jsonc_get(v, "absent")));  // -1
+    print(jsonc_type(jsonc_at(tags, 9)));       // -1
+
+    jsonc_free(v);
+    return 0;
+}

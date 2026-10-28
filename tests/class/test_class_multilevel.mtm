@@ -1,0 +1,47 @@
+class A {
+    a: int;
+
+    function set_a(v: int): void {
+        self.a = v;
+    }
+
+    function get_a(): int {
+        return self.a;
+    }
+}
+
+class B : A {
+    b: int;
+
+    function set_b(v: int): void {
+        self.b = v;
+    }
+
+    function get_b(): int {
+        return self.b;
+    }
+}
+
+class C : B {
+    c: int;
+
+    function set_c(v: int): void {
+        self.c = v;
+    }
+
+    function sum(): int {
+        return self.a + self.b + self.c;
+    }
+}
+
+function main(): int {
+    let x: C;
+    x.set_a(1);
+    x.set_b(2);
+    x.set_c(3);
+
+    print(x.get_a());    // 祖父类方法 -> 1
+    print(x.get_b());    // 父类方法   -> 2
+    print(x.sum());      // 三层字段求和 -> 6
+    return 0;
+}

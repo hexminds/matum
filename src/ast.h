@@ -29,6 +29,14 @@ typedef enum {
     AST_NULL,           /* null pointer literal */
     AST_CAST,           /* explicit cast */
     AST_DEREF_ASSIGN,   /* dereference(p) = expr */
+    AST_STRUCT_DECL,    /* struct/class 声明 */
+    AST_ENUM_DECL,      /* enum 声明 */
+    AST_ENUM_VARIANT,   /* enum 变体引用: Color.RED */
+    AST_FIELD_ACCESS,   /* 字段访问: obj.field */
+    AST_FIELD_ASSIGN,   /* 字段赋值: obj.field = expr */
+    AST_METHOD_CALL,    /* 方法调用: obj.method(args) */
+    AST_NEW,            /* new ClassName(args) */
+    AST_DELETE,         /* delete ptr; */
 } ASTNodeType;
 
 /* 变量类型 */
@@ -53,6 +61,8 @@ typedef enum {
     TYPE_BYTE,      /* alias for u8 */
     TYPE_USIZE,     /* target-dependent: 64-bit on x86-64 */
     TYPE_ISIZE,     /* target-dependent: 64-bit on x86-64 */
+    TYPE_STRUCT,    /* user-defined struct type */
+    TYPE_ENUM,      /* user-defined enum type */
 } VarType;
 
 #define TYPE_POINTER_FLAG 0x10000
@@ -89,6 +99,7 @@ typedef struct ASTNode {
     /* AST_VAR_DECL */
     char *var_name;
     struct ASTNode *var_init;     /* 初始化表达式，可为 NULL */
+    char *var_struct_name;        /* struct type name (TYPE_STRUCT only) */
 
     /* AST_ARRAY_DECL */
     char *array_name;
@@ -138,6 +149,46 @@ typedef struct ASTNode {
     struct ASTNode **args;
     int arg_count;
 
+    /* AST_STRUCT_DECL */
+    char *struct_name;
+    char **field_names;       /* field name strings */
+    VarType *field_types;     /* field type of each field */
+    char **field_struct_names;/* 字段的结构体/类名（TYPE_STRUCT 时有效，否则 NULL） */
+    int field_count;
+    int field_cap;
+    int struct_size;          /* total byte size, computed after declaration */
+    int is_class;             /* 1 = class, 0 = struct */
+    char *base_name;          /* 单继承基类名（class 时可用，否则 NULL） */
+    struct ASTNode **methods; /* 类内方法（AST_FUNC_DEF） */
+    int method_count;
+    int method_cap;
+
+    /* AST_ENUM_DECL */
+    char *enum_name;              /* enum type name */
+    char **enum_variant_names;    /* variant identifier strings */
+    int *enum_variant_values;     /* variant integer values */
+    int enum_variant_count;
+    int enum_variant_cap;
+
+    /* AST_FIELD_ACCESS & AST_FIELD_ASSIGN */
+    struct ASTNode *field_object;  /* the struct expression */
+    char *field_name;              /* the field being accessed */
+
+    /* AST_FIELD_ASSIGN */
+    struct ASTNode *field_value;   /* the value being assigned */
+
+    /* AST_FUNC_DEF: 方法所属的类名（普通函数为 NULL） */
+    char *owner_class;
+
+    /* AST_METHOD_CALL */
+    struct ASTNode *receiver;      /* 接收者表达式 */
+
+    /* AST_NEW */
+    char *new_class_name;          /* new 的目标类型名 */
+    struct ASTNode **new_args;     /* 构造参数 */
+    int new_arg_count;
+    int new_has_parens;            /* 是否写了 ()；写了才尝试调用 init */
+
 } ASTNode;
 
 /* 创建 AST 节点 */
@@ -171,6 +222,22 @@ ASTNode *ast_new_func_call(const char *name, ASTNode **args, int arg_count);
 ASTNode *ast_new_null(void);
 ASTNode *ast_new_cast(VarType target_type, ASTNode *expr);
 ASTNode *ast_new_deref_assign(ASTNode *target, ASTNode *value);
+ASTNode *ast_new_struct_decl(const char *name);
+ASTNode *ast_new_enum_decl(const char *name);
+ASTNode *ast_new_enum_variant(const char *enum_name, const char *variant_name);
+ASTNode *ast_new_field_access(ASTNode *object, const char *field);
+ASTNode *ast_new_field_assign(ASTNode *object, const char *field, ASTNode *value);
+ASTNode *ast_new_method_call(ASTNode *receiver, const char *name,
+                             ASTNode **args, int arg_count);
+ASTNode *ast_new_new(const char *class_name, ASTNode **args, int arg_count,
+                     int has_parens);
+ASTNode *ast_new_delete(ASTNode *expr);
+
+/* struct field management */
+void ast_struct_add_field(ASTNode *struct_decl, const char *name, VarType type,
+                          const char *struct_name);
+void ast_struct_add_method(ASTNode *struct_decl, ASTNode *method);
+void ast_enum_add_variant(ASTNode *enum_decl, const char *name, int value);
 
 /* 向 program/block 添加语句 */
 void ast_add_stmt(ASTNode *block, ASTNode *stmt);
@@ -183,5 +250,39 @@ void ast_print(ASTNode *node, int indent);
 
 /* 类型名称 */
 const char *var_type_name(VarType t);
+
+/* struct type registry - global table of struct definitions */
+typedef struct {
+    char *name;
+    char *base_name;           /* 单继承基类名（无则 NULL） */
+    char **field_names;
+    VarType *field_types;
+    char **field_struct_names; /* 字段的结构体/类名（TYPE_STRUCT 时有效） */
+    int *field_offsets;
+    int field_count;
+    int total_size;
+} StructDef;
+
+/* register/lookup struct definitions by name */
+void struct_registry_register(ASTNode *struct_decl);
+StructDef *struct_registry_lookup(const char *name);
+int struct_registry_field_offset(const char *struct_name, const char *field_name);
+VarType struct_registry_field_type(const char *struct_name, const char *field_name);
+const char *struct_registry_field_struct_name(const char *struct_name, const char *field_name);
+int struct_registry_total_size(const char *struct_name);
+void struct_registry_reset(void);
+
+/* enum registry - global table of enum definitions */
+typedef struct {
+    char *name;
+    char **variant_names;
+    int *variant_values;
+    int variant_count;
+} EnumDef;
+
+void enum_registry_register(ASTNode *enum_decl);
+EnumDef *enum_registry_lookup(const char *name);
+int enum_registry_variant_value(const char *enum_name, const char *variant_name);
+void enum_registry_reset(void);
 
 #endif /* AST_H */

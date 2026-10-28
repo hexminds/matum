@@ -1,0 +1,24 @@
+class Calc {
+    base: int;
+
+    function set_base(v: int): void {
+        self.base = v;
+    }
+
+    function double(): int {
+        return self.base * 2;
+    }
+
+    function total(): int {
+        return self.double() + self.base;
+    }
+}
+
+function main(): int {
+    let m: Calc;
+    m.set_base(5);
+
+    print(m.double());   // 10
+    print(m.total());    // self.double() + self.base = 10 + 5 = 15
+    return 0;
+}

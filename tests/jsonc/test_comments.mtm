@@ -1,0 +1,47 @@
+// tests/jsonc/test_comments.mtm — 行注释 / 块注释 / 尾随逗号
+import "../../src/applications/jsonc/jsonc.mtm";
+
+function main(): int {
+    let err: int = 0;
+    let line: int = 0;
+    let col: int = 0;
+
+    // 行注释 + 块注释 + 尾随逗号
+    let doc: String = "// header\n{\n  /* block */ \"a\": 1, // after value\n  \"b\": [1, 2,],\n  \"c\": 3,\n} // tail";
+    let v: pointer(JsonValue) = jsonc_parse(doc, address(err), address(line), address(col));
+    print(err);
+    print(jsonc_count(v));                  // 3
+    print(jsonc_number_text(jsonc_get(v, "a")));   // 1
+    print(jsonc_count(jsonc_get(v, "b")));  // 2
+    print(jsonc_count(jsonc_get(v, "c")));  // 0
+    jsonc_free(v);
+
+    // 注释出现在记号之间
+    let doc2: String = "[/*x*/1/*y*/,/*z*/2]";
+    let v2: pointer(JsonValue) = jsonc_parse(doc2, address(err), address(line), address(col));
+    print(err);
+    print(jsonc_count(v2));
+    print(jsonc_number_text(jsonc_at(v2, 1)));   // 2
+    jsonc_free(v2);
+
+    // 仅注释的输入：没有值 -> EXPECTED_VALUE
+    let v3: pointer(JsonValue) = jsonc_parse("// only comment", address(err), address(line), address(col));
+    print(err);
+    print(jsonc_error_string(err));
+    print(line);
+    print(col);
+
+    // 未闭合的块注释
+    let v4: pointer(JsonValue) = jsonc_parse("[1 /* open", address(err), address(line), address(col));
+    print(err);
+    print(jsonc_error_string(err));
+    print(line);
+    print(col);
+
+    // 空白与换行（含 \r\n）
+    let v5: pointer(JsonValue) = jsonc_parse("\r\n\t {\"k\":1}\r\n", address(err), address(line), address(col));
+    print(err);
+    print(jsonc_count(v5));
+    jsonc_free(v5);
+    return 0;
+}

@@ -45,6 +45,11 @@ typedef enum {
     TOK_RETURN,
     TOK_CONTINUE,
     TOK_BREAK,
+    TOK_STRUCT,
+    TOK_CLASS,
+    TOK_ENUM,
+    TOK_NEW,
+    TOK_DELETE,
 
     /* 标识符和字面量 */
     TOK_IDENT,
@@ -67,6 +72,12 @@ typedef enum {
     TOK_GE,         /* >= */
     TOK_AND,        /* && */
     TOK_OR,         /* || */
+    TOK_AMPERSAND,  /* & */
+    TOK_PIPE,       /* | */
+    TOK_CARET,      /* ^ */
+    TOK_TILDE,      /* ~ */
+    TOK_LSHIFT,     /* << */
+    TOK_RSHIFT,     /* >> */
 
     /* 分隔符 */
     TOK_SEMICOLON,  /* ; */

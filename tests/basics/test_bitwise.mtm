@@ -1,0 +1,36 @@
+function main(): int {
+    print("=== Bitwise AND ===");
+    print(15 & 240);
+    print(255 & 170);
+
+    print("=== Bitwise OR ===");
+    print(15 | 240);
+    print(48 | 12);
+
+    print("=== Bitwise XOR ===");
+    print(255 ^ 15);
+    print(170 ^ 85);
+
+    print("=== Bitwise NOT ===");
+    print(~0);
+    print(~15);
+
+    print("=== Left Shift ===");
+    print(1 << 0);
+    print(1 << 1);
+    print(1 << 2);
+    print(1 << 4);
+    print(3 << 2);
+
+    print("=== Right Shift ===");
+    print(16 >> 0);
+    print(16 >> 1);
+    print(16 >> 2);
+    print(16 >> 4);
+
+    print("=== Combined ===");
+    print((255 & 240) >> 4);
+    print((1 << 4) | 3);
+
+    return 0;
+}

@@ -4,6 +4,23 @@ param()
 
 $script:RunnerRoot = $PSScriptRoot
 
+# Remove leftover MASM temporary working directories that the compiler creates for
+# each ml64/link invocation. The compiler deletes them itself, but the linker and
+# script-policy probe files can stay locked while the child process is still alive,
+# so sweep them here as well (this runs after the compiler has exited).
+function Remove-StaleMasmDirs {
+    param([string]$TempDir)
+    if (-not (Test-Path $TempDir)) { return }
+    for ($i = 0; $i -lt 20; $i++) {
+        $left = @(Get-ChildItem -Path $TempDir -Force -Directory -Filter ".matum_masm_*" -ErrorAction SilentlyContinue)
+        if ($left.Count -eq 0) { return }
+        foreach ($d in $left) {
+            Remove-Item -Recurse -Force $d.FullName -ErrorAction SilentlyContinue
+        }
+        Start-Sleep -Milliseconds 50
+    }
+}
+
 function Invoke-TestCases {
     param(
         [Parameter(Mandatory)]
@@ -23,6 +40,7 @@ function Invoke-TestCases {
 
     $TempDir = Join-Path $RootDir "tests\_test_tmp"
     New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
+    Remove-StaleMasmDirs -TempDir $TempDir
 
     $passed = 0
     $failed = 0
@@ -54,9 +72,10 @@ function Invoke-TestCases {
         $compileOutput = ""
         $duration = 0
 
-        # Read source
+        # Read source（按 UTF-8 读取，避免 PS5.1 默认 ANSI 导致中文注释乱码，
+        # 同时也避免 Get-Content 返回带 PSPath 等附加属性的对象被序列化成 JSON 对象）
         $source = ""
-        try { $source = Get-Content $file -Raw -ErrorAction Stop } catch { $source = "(unable to read source)" }
+        try { $source = [System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8) } catch { $source = "(unable to read source)" }
         if ($source.Length -gt 8000) { $source = $source.Substring(0, 8000) + "`n... (truncated)" }
 
         if ($t.Type -eq "compile_error") {
@@ -80,27 +99,22 @@ function Invoke-TestCases {
             if ($LASTEXITCODE -eq 0) {
                 $runCmd = (Resolve-Path $exe).Path + " <stdin>"
                 $inputFile = Join-Path $TempDir "stdin_input.txt"
+                $outFile   = Join-Path $TempDir "stdin_stdout.txt"
+                $errFile   = Join-Path $TempDir "stdin_stderr.txt"
                 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
                 [System.IO.File]::WriteAllText($inputFile, $t.Input, $utf8NoBom)
-                $pinfo = New-Object System.Diagnostics.ProcessStartInfo
-                $pinfo.FileName = (Resolve-Path $exe).Path
-                $pinfo.RedirectStandardInput = $true
-                $pinfo.RedirectStandardOutput = $true
-                $pinfo.RedirectStandardError = $true
-                $pinfo.UseShellExecute = $false
-                $pinfo.CreateNoWindow = $true
-                $pinfo.StandardOutputEncoding = $utf8NoBom
-                $p = [System.Diagnostics.Process]::Start($pinfo)
-                $inputBytes = $utf8NoBom.GetBytes((Get-Content -Raw -Path $inputFile))
-                $p.StandardInput.BaseStream.Write($inputBytes, 0, $inputBytes.Length)
-                $p.StandardInput.Close()
-                $actualOutput = $p.StandardOutput.ReadToEnd().Trim()
-                $errOut = $p.StandardError.ReadToEnd().Trim()
+                # 用文件重定向作为 stdin，避免 PowerShell 5.1 的 StandardInput
+                # StreamWriter 在写管道时注入 UTF-8 BOM 的问题。
+                $proc = Start-Process -FilePath (Resolve-Path $exe).Path `
+                    -RedirectStandardInput $inputFile `
+                    -RedirectStandardOutput $outFile `
+                    -RedirectStandardError $errFile `
+                    -NoNewWindow -Wait -PassThru
+                $actualExit = $proc.ExitCode
+                $actualOutput = ([System.IO.File]::ReadAllText($outFile, $utf8NoBom)).Trim()
+                $errOut = ([System.IO.File]::ReadAllText($errFile, $utf8NoBom)).Trim()
                 if ($errOut) { $actualOutput += "`n" + $errOut }
-                $p.WaitForExit()
-                $actualExit = $p.ExitCode
-                $p.Dispose()
-                Remove-Item $inputFile -ErrorAction SilentlyContinue
+                Remove-Item $inputFile, $outFile, $errFile -ErrorAction SilentlyContinue
             } else {
                 $actualOutput = ($err -join "`n")
                 $actualExit = $LASTEXITCODE
@@ -159,6 +173,8 @@ function Invoke-TestCases {
             CompileOutput  = $compileOutput
         }
     }
+
+    Remove-StaleMasmDirs -TempDir $TempDir
 
     return @{
         Passed = $passed

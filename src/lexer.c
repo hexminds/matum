@@ -268,6 +268,11 @@ static Token *read_ident(Lexer *lex) {
     if (strcmp(buf, "return") == 0) return token_new(TOK_RETURN, buf, lex->line, start_col);
     if (strcmp(buf, "continue") == 0) return token_new(TOK_CONTINUE, buf, lex->line, start_col);
     if (strcmp(buf, "break") == 0) return token_new(TOK_BREAK, buf, lex->line, start_col);
+    if (strcmp(buf, "struct") == 0) return token_new(TOK_STRUCT, buf, lex->line, start_col);
+    if (strcmp(buf, "class") == 0) return token_new(TOK_CLASS, buf, lex->line, start_col);
+    if (strcmp(buf, "enum") == 0)  return token_new(TOK_ENUM, buf, lex->line, start_col);
+    if (strcmp(buf, "new") == 0)    return token_new(TOK_NEW, buf, lex->line, start_col);
+    if (strcmp(buf, "delete") == 0) return token_new(TOK_DELETE, buf, lex->line, start_col);
     return token_new(TOK_IDENT, buf, lex->line, start_col);
 }
 
@@ -331,6 +336,8 @@ Token *lexer_next_token(Lexer *lex) {
             case ':': advance(lex); return token_new(TOK_COLON, ":", lex->line, col);
             case ',': advance(lex); return token_new(TOK_COMMA, ",", lex->line, col);
             case '.': advance(lex); return token_new(TOK_DOT, ".", lex->line, col);
+            case '~': advance(lex); return token_new(TOK_TILDE, "~", lex->line, col);
+            case '^': advance(lex); return token_new(TOK_CARET, "^", lex->line, col);
         }
 
         /* 双字符 Token */
@@ -346,6 +353,10 @@ Token *lexer_next_token(Lexer *lex) {
             advance(lex); advance(lex);
             return token_new(TOK_NE, "!=", lex->line, col);
         }
+        if (c == '<' && peek(lex) == '<') {
+            advance(lex); advance(lex);
+            return token_new(TOK_LSHIFT, "<<", lex->line, col);
+        }
         if (c == '<' && peek(lex) == '=') {
             advance(lex); advance(lex);
             return token_new(TOK_LE, "<=", lex->line, col);
@@ -353,6 +364,10 @@ Token *lexer_next_token(Lexer *lex) {
         if (c == '<') {
             advance(lex);
             return token_new(TOK_LT, "<", lex->line, col);
+        }
+        if (c == '>' && peek(lex) == '>') {
+            advance(lex); advance(lex);
+            return token_new(TOK_RSHIFT, ">>", lex->line, col);
         }
         if (c == '>' && peek(lex) == '=') {
             advance(lex); advance(lex);
@@ -366,9 +381,17 @@ Token *lexer_next_token(Lexer *lex) {
             advance(lex); advance(lex);
             return token_new(TOK_AND, "&&", lex->line, col);
         }
+        if (c == '&') {
+            advance(lex);
+            return token_new(TOK_AMPERSAND, "&", lex->line, col);
+        }
         if (c == '|' && peek(lex) == '|') {
             advance(lex); advance(lex);
             return token_new(TOK_OR, "||", lex->line, col);
+        }
+        if (c == '|') {
+            advance(lex);
+            return token_new(TOK_PIPE, "|", lex->line, col);
         }
         if (c == '!') {
             advance(lex);

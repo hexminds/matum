@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "内存管理内核",
+    "description": "分配原语 alloc/realloc/dealloc、usize 溢出检查、借用视图 Slice/Str/CStr、错误码与 StringResult，以及拥有型容器 ByteBuffer/StrBuf/Vec（init/deinit/reserve/append/clone）"
+  },
+  "en": {
+    "name": "Memory Kernel",
+    "description": "Allocation primitives alloc/realloc/dealloc, usize overflow checks, borrowed views Slice/Str/CStr, error codes with StringResult, and owning containers ByteBuffer/StrBuf/Vec (init/deinit/reserve/append/clone)"
+  },
+  "order": 11
+}

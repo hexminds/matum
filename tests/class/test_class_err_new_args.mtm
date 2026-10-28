@@ -1,0 +1,9 @@
+class Plain {
+    x: int;
+}
+
+function main(): int {
+    let p: pointer(Plain) = new Plain(1);
+    delete p;
+    return 0;
+}

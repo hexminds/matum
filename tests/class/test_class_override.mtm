@@ -1,0 +1,26 @@
+class Shape {
+    function kind(): int {
+        return 1;
+    }
+
+    function describe(): int {
+        return self.kind() + 100;
+    }
+}
+
+class Square : Shape {
+    function kind(): int {
+        return 2;
+    }
+}
+
+function main(): int {
+    let s: Square;
+    let sh: Shape;
+
+    print(s.kind());       // 派生类同名方法 -> 2
+    print(sh.kind());      // 基类方法       -> 1
+    print(sh.describe());  // 基类方法内 self.kind() 静态解析基类 -> 101
+    print(s.describe());   // 同为 101
+    return 0;
+}

@@ -1,0 +1,23 @@
+// tests/jsonc/test_depth.mtm — 嵌套深度上限（64 层）保护
+import "../../src/applications/jsonc/jsonc.mtm";
+
+function main(): int {
+    let err: int = 0;
+    let line: int = 0;
+    let col: int = 0;
+
+    // 64 层以内正常
+    let ok: String = "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]";
+    let v: pointer(JsonValue) = jsonc_parse(ok, address(err), address(line), address(col));
+    print(err);
+    print(jsonc_type(v));
+    if (v != null) { jsonc_free(v); }
+
+    // 超过上限
+    let deep: String = "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[";
+    let v2: pointer(JsonValue) = jsonc_parse(deep, address(err), address(line), address(col));
+    print(err);
+    print(jsonc_error_string(err));
+    if (v2 != null) { jsonc_free(v2); }
+    return 0;
+}

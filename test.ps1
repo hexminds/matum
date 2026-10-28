@@ -18,7 +18,7 @@ $TestsDir = Join-Path $RootDir "tests"
 # Display banner
 $BannerFile = Join-Path $TestsDir "scripts\banner.txt"
 if (Test-Path $BannerFile) {
-    Write-Host (Get-Content $BannerFile -Raw) -ForegroundColor Magenta
+    Write-Host ([System.IO.File]::ReadAllText($BannerFile, [System.Text.Encoding]::UTF8)) -ForegroundColor Magenta
     Write-Host ""
 }
 
@@ -68,16 +68,16 @@ foreach ($s in $scripts) {
     $metaFile = Join-Path $catDir "meta.json"
     $meta = $null
     if (Test-Path $metaFile) {
-        try { $meta = Get-Content $metaFile -Raw | ConvertFrom-Json } catch { }
+        try { $meta = [System.IO.File]::ReadAllText($metaFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json } catch { }
     }
 
     $loc = if ($meta -and $meta.'zh-Hans-CN') { $meta.'zh-Hans-CN' } else { $meta }
-    $label = if ($loc -and $loc.name) { "$cat — $($loc.name)" } else { $cat }
+    $label = if ($loc -and $loc.name) { "$cat - $($loc.name)" } else { $cat }
     if ($loc -and $loc.description) {
-        Write-Host "▸ $label" -ForegroundColor Cyan
+        Write-Host "> $label" -ForegroundColor Cyan
         Write-Host "  $($loc.description)" -ForegroundColor DarkGray
     } else {
-        Write-Host "▸ $label" -ForegroundColor Cyan
+        Write-Host "> $label" -ForegroundColor Cyan
     }
 
     $r = & $s.FullName -Compiler $Matumc -RootDir $RootDir
@@ -91,7 +91,7 @@ foreach ($s in $scripts) {
 # Summary
 Write-Host ""
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  MATUM TEST SUITE — RESULTS" -ForegroundColor Cyan
+Write-Host "  MATUM TEST SUITE - RESULTS" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
 $totalPassed = 0

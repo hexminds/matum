@@ -1,0 +1,11 @@
+struct P {
+    x: int;
+
+    function get(): int {
+        return self.x;
+    }
+}
+
+function main(): int {
+    return 0;
+}

@@ -1,0 +1,17 @@
+// tests/jsonc/test_print.mtm — 规范化紧凑输出
+import "../../src/applications/jsonc/jsonc.mtm";
+
+function main(): int {
+    let err: int = 0;
+    let line: int = 0;
+    let col: int = 0;
+    let doc: String = "{\"a\":[1,{\"b\":null}],\"c\":\"x\\ty\",\"d\":false,\"e\":{},\"f\":[]}";
+    let v: pointer(JsonValue) = jsonc_parse(doc, address(err), address(line), address(col));
+    print(err);
+    jsonc_print(v);
+    print("");
+    jsonc_print(null);
+    print("");
+    jsonc_free(v);
+    return 0;
+}

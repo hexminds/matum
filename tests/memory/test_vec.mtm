@@ -1,0 +1,33 @@
+// tests/memory/test_vec.mtm — Vec（usize 元素，泛型到来前的过渡容器）
+function main(): int {
+    let v: Vec;
+    v.init();
+    print(v.is_empty());
+
+    let i: usize = 0;
+    while (i < 10) {
+        print(v.push(i * 3));
+        i = i + 1;
+    }
+    print(v.length);
+    print(v.capacity);
+
+    print(v.get(0));
+    print(v.get(9));
+    print(v.get(10));
+
+    print(v.set(4, 99));
+    print(v.get(4));
+    print(v.set(10, 1));
+
+    // new + delete 堆上句柄
+    let hv: pointer(Vec) = new Vec();
+    print(hv.push(7));
+    print(hv.get(0));
+    hv.deinit();
+    delete hv;
+
+    v.deinit();
+    print(v.is_empty());
+    return 0;
+}

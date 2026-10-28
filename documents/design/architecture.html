@@ -761,6 +761,51 @@ dereference(p) = 99;</code></pre>
                 <code>pointer(void)</code> 是不透明指针，不能解引用或做指针算术；<code>null</code> 表示空指针。</p>
             <p><code>cast(T, value)</code> 支持指针与整数类型之间的显式转换。整数/地址转换不会验证地址有效性，
                 错误地址可能导致崩溃；Matum 当前不做生命周期或借用检查，程序员负责保证指针在使用期间有效。</p>
+            <p><code>pointer(C)</code> 上的 <code>.field</code> 与 <code>.method()</code> 会自动按指针解引用
+                （与 <code>self</code> 的派发方式一致），因此无需 <code>-&gt;</code> 之类的专用语法。</p>
+
+            <h4>6.2.1 为什么只有指针、没有引用</h4>
+            <p>C++ 同时提供指针 <code>T*</code> 与引用 <code>T&amp;</code>，是因为二者承担不同的语义保证，
+                而 C++ 的历史与功能（运算符重载、模板、拷贝/移动语义）恰好同时需要这两档：</p>
+            <table>
+                <tr>
+                    <th></th>
+                    <th>引用 <code>T&amp;</code></th>
+                    <th>指针 <code>T*</code></th>
+                </tr>
+                <tr>
+                    <td>能否为空</td>
+                    <td>否</td>
+                    <td>是（<code>nullptr</code>）</td>
+                </tr>
+                <tr>
+                    <td>能否重新绑定</td>
+                    <td>否（初始化即固定）</td>
+                    <td>是</td>
+                </tr>
+                <tr>
+                    <td>指针算术</td>
+                    <td>无</td>
+                    <td>有</td>
+                </tr>
+                <tr>
+                    <td>运行时表示</td>
+                    <td>基本不存在（编译期别名）</td>
+                    <td>真实的地址值</td>
+                </tr>
+                <tr>
+                    <td>语义</td>
+                    <td>一定存在对象的别名</td>
+                    <td>地址 / 可能不存在的对象</td>
+                </tr>
+            </table>
+            <p>Matum 只保留 <code>pointer(T)</code>，不引入引用类型，原因如下：</p>
+            <ol>
+                <li>C++ 需要引用的一大半动机（运算符重载、模板、拷贝构造/移动语义）Matum 都没有；缺少这层价值网络，第二套引用类型只剩下“别名”一层，收益很薄。</li>
+                <li>引用最主要的表面好处——<code>p.field</code> / <code>p.method()</code> 不必写 <code>-&gt;</code>——Matum 已通过 <code>pointer(C)</code> 上的自动解引用获得。</li>
+                <li>引入引用会立刻带出为空性、生命周期/悬垂、<code>const</code> 等一连串类型系统问题，与 Matum 极简、无生命周期/借用检查的定位相冲突。</li>
+            </ol>
+            <p>因此当需要表达更强的不变量时，方向应是在同一指针类型上追加限定（如非空、不可变），而不是新增一套 <code>T&amp;</code> 语法。</p>
 
             <h3>6.3 运算符优先级（从低到高）</h3>
             <pre>1. ||          逻辑或

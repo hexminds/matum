@@ -1,0 +1,14 @@
+enum Color {
+    RED,
+    GREEN,
+    BLUE
+}
+
+function main(): int {
+    let c: Color = Color.RED;
+    let g: Color = Color.GREEN;
+    let b: Color = Color.BLUE;
+
+    let sum: int = Color.RED + Color.BLUE;
+    return sum;
+}

@@ -1,0 +1,147 @@
+# Matum 内存管理实现说明
+
+> 本文是 [memory.md](../design/memory.md)（设计文档）的配套实现说明，记录内存管理内核的实际落地点、对外 API 与使用约定。
+> 实现日期：2026-10-28。全量回归：60/60 通过。
+
+## 1. 总览
+
+按设计文档 §8 落地了 L1 / L3 / L4 / L5 四层；未引入 `Allocator` 类型（语言无函数指针 / 多态，见设计文档 §5.6）。
+
+| 层 | 内容 | 位置 |
+|---|---|---|
+| L1 | 分配原语 `alloc` / `dealloc` + usize 溢出助手 | `src/lib/memory.mtm` |
+| L2 | 字节操作 `memory_copy` / `memory_move` / `memory_set` / `memory_compare` | `src/lib/memory.mtm` |
+| L3 | 借用视图 `Slice` / `Str` / `CStr`（struct） | `src/lib/memory.mtm` |
+| L4 | 错误码常量函数 + `StringResult` | `src/lib/memory.mtm` |
+| L5 | 拥有型容器 `ByteBuffer` / `StrBuf` / `Vec`（class）+ `utf8_validate` | `src/lib/buffer.mtm` |
+
+配套改动：
+
+- `src/lib/bytebuffer.mtm`：`Slice` 迁入 memory.mtm，删除旧 `struct ByteBuffer`（被 class 取代），保留 4 个自由函数。
+- `src/codegen.c`：MASM extern 列表补充 `realloc`。
+- `src/main.c`：`read_stdio_pair` 拼接链加入 buffer.mtm（stdio → bytebuffer → memory → buffer → fileio_intrinsics → 平台 stdio）。`fileio_intrinsics.mtm` 使 `__file_*` intrinsic 对所有程序可见（自举编译器 `matumc.mtm` 直接调用它们）。
+
+上述文件全部经 prelude 机制自动拼入每个 Matum 程序，无需显式 import。
+
+## 2. L1：分配原语与溢出助手
+
+```matum
+function alloc(size: usize): pointer(byte)          // malloc 包装，失败返回 null
+function dealloc(p: pointer(byte)): void            // free 包装，null 安全
+extern  function realloc(p: pointer(byte), new_size: usize): pointer(byte)
+```
+
+- `realloc` 直接暴露 C 两参数签名：`realloc(null, n)` 等价于 `alloc(n)`。
+- 溢出助手（当前 codegen 中 usize 为 32 位取模算术、signed 比较，实际上界 2^31）：
+
+```matum
+function usize_add_overflow(a: usize, b: usize): bool   // a+b 触及 2^31 为真
+function usize_mul_overflow(a: usize, b: usize): bool   // a*b 触及 2^31 为真
+```
+
+## 3. L3：借用视图
+
+```matum
+struct Slice { data: pointer(byte); length: usize; }   // 任意字节，不拥有
+struct Str   { ptr: pointer(byte);  length: usize; }   // 借用的 UTF-8 文本
+struct CStr  { ptr: pointer(byte); }                   // 借用的 NUL 结尾串
+```
+
+- 视图不拥有内存，**不得长于其后备存储**（无语言级生命周期检查，靠约定）。
+- **struct 不能按值传参 / 返回**（当前编译器限制），视图统一经 pointer 出参传递，见 §5 的 `as_slice` / `as_str`。
+
+## 4. L4：错误模型
+
+语言无 enum，错误码用返回常量的函数表达：
+
+```matum
+STRING_OK()                  // 0
+STRING_ERR_INVALID_ARGUMENT()// 1
+STRING_ERR_OUT_OF_MEMORY()   // 2
+STRING_ERR_INVALID_UTF8()    // 3
+STRING_ERR_EMBEDDED_NUL()    // 4
+STRING_ERR_OUT_OF_BOUNDS()   // 5
+STRING_ERR_OVERFLOW()        // 6
+
+struct StringResult { error: int; offset: usize; }   // offset 用于 UTF-8 错误定位
+```
+
+## 5. L5：拥有型容器
+
+均在 `src/lib/buffer.mtm`，三字段布局 `data / length / capacity`，初始容量 8（Vec 为 4 个元素），倍增扩容。
+
+### ByteBuffer —— 拥有型字节缓冲
+
+```matum
+let b: ByteBuffer;
+b.init();                                   // 与 deinit 显式配对
+b.append_bytes(p, n): bool                  // 追加原始字节
+b.append_slice(s: pointer(Slice)): bool
+b.reserve(needed): bool                     // 保证容量；2^31 封顶
+b.as_slice(out: pointer(Slice))             // 导出借用视图
+b.byte_at(i): int                           // 越界返回 -1
+let c: pointer(ByteBuffer) = b.clone();     // 堆上深拷贝
+b.deinit();
+```
+
+### StrBuf —— 拥有型 UTF-8 文本
+
+API 与 ByteBuffer 对称（`append_text` / `append_str` / `as_str` / `clone`），区别在于 **append 前先经 `utf8_validate` 校验**，非法 UTF-8 直接拒绝，保证内容恒为合法 UTF-8。
+
+### Vec —— usize 元素数组（泛型缺位的过渡方案）
+
+```matum
+v.push(x): bool / v.get(i): usize / v.set(i, x): bool / v.reserve(n): bool
+```
+
+元素按 8 字节存储，容量上限 2^31 / 8 = 268435456。`get` 越界返回 0，`set` 越界返回 0（false）。
+
+### utf8_validate
+
+```matum
+function utf8_validate(p: pointer(byte), n: usize,
+                       error_offset: pointer(usize)): int
+```
+
+严格 UTF-8 校验（移植自 `src/string/string_design/sys_string.c`）：拒绝续字节作起始、过长编码、UTF-16 代理区、U+10FFFF 以上。失败时经 `error_offset` 写出出错字节下标（可为 null）。
+
+## 6. 所有权与使用约定（务必遵守）
+
+1. **显式析构**：语言无析构函数，`delete` 仅 free。每个容器必须 `init` / `deinit` 显式配对。
+2. **禁止按值拷贝**：值拷贝会共享堆块导致双重释放。需要副本时用 `clone()`（堆上深拷贝，调用方负责 `deinit` + `delete`）。
+3. **失败原子性**：`reserve` / `append_*` / `push` 失败时返回 0（false），对象状态不变。
+4. 分配失败不 panic：`alloc` 返回 null，逐层向上以 false / 错误码传播。
+
+## 7. 编译器现状约束（API 形态的直接原因）
+
+| 约束 | 影响 |
+|---|---|
+| struct 按值传参 / 返回损坏（野指针） | 视图走 `pointer(Slice)` / `pointer(Str)` 出参 |
+| 函数参数不记录 struct 类型名 | pointer-to-struct 形参需先 `let o: pointer(Slice) = out;` 拷贝到带类型名的局部变量再访问字段 |
+| extern 与用户函数同名重载被同样 mangle → 链接失败 | 放弃三参数 `realloc` 包装，直接暴露 C 两参数签名 |
+| usize 为 32 位取模算术、signed 比较 | 容量实际上界 2^31，`reserve` 检查 `needed >= 2147483647` |
+| 无位运算 `&`、无十六进制字面量 | UTF-8 续字节判断改写为范围判断 `b >= 128 && b < 192`，掩码用十进制 |
+| 无 `true` / `false` 字面量 | bool 以 1 / 0 表达 |
+
+## 8. 测试
+
+`tests/memory/` 五个用例（order 11，类别名"内存管理内核"）：
+
+| 用例 | 覆盖点 |
+|---|---|
+| `test_alloc.mtm` | alloc / dealloc / realloc / 溢出助手 |
+| `test_bytebuffer.mtm` | 0→8→16 倍增扩容、clone 深拷贝独立性、`reserve(2147483647)` 失败原子性 |
+| `test_strbuf.mtm` | 合法 UTF-8（ASCII、3 字节"你"、4 字节 U+10000）接受；非法（0x80 起始、截断 0xC3、过长 E0 80 80、代理区 ED A0 80）拒绝 + 错误偏移 |
+| `test_vec.mtm` | 4→8→16 扩容、push/get/set、越界语义 |
+| `test_views.mtm` | memory_move 左/右重叠拷贝、CStr NUL 结尾串、StringResult 承载 utf8_validate 错误码与偏移 |
+
+运行方式：
+
+```powershell
+.\tests\scripts\test_runner.ps1 -Category memory -NoReport   # 单跑本类别
+.\tests\scripts\test_runner.ps1 -NoReport                    # 全量回归（当前 60/60）
+```
+
+## 9. 后续方向（未决）
+
+见设计文档 §9：自动析构、拷贝语义最终选型、泛型视图 / 容器、prelude 按需 import。

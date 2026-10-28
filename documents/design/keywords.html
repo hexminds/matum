@@ -213,6 +213,11 @@
         color: var(--red)
       }
 
+      .badge-mem {
+        background: rgba(158, 206, 106, .2);
+        color: var(--green)
+      }
+
       a {
         color: var(--accent)
       }
@@ -253,11 +258,17 @@
           </li>
           <li>2. <a href="#control">控制流关键字</a></li>
           <li>3. <a href="#declaration">声明关键字</a></li>
-          <li>4. <a href="#operators">运算符</a></li>
-          <li>5. <a href="#delimiters">分隔符</a></li>
-          <li>6. <a href="#literals">字面量</a></li>
-          <li>7. <a href="#comments">注释</a></li>
-          <li>8. <a href="#syntax">语法概览</a></li>
+          <li>4. <a href="#memory">内存管理关键字</a>
+            <ul>
+              <li>4.1 <a href="#new">new：堆分配与 init 构造</a></li>
+              <li>4.2 <a href="#delete">delete：释放堆对象</a></li>
+            </ul>
+          </li>
+          <li>5. <a href="#operators">运算符</a></li>
+          <li>6. <a href="#delimiters">分隔符</a></li>
+          <li>7. <a href="#literals">字面量</a></li>
+          <li>8. <a href="#comments">注释</a></li>
+          <li>9. <a href="#syntax">语法概览</a></li>
           <li>附录 <a href="#cheatsheet">关键字速查表</a></li>
         </ul>
       </nav>
@@ -611,9 +622,83 @@
     <span class="kw">return</span> a + b;
 }</code></pre>
 
-      <h2 id="operators">4. 运算符</h2>
+      <h2 id="memory">4. 内存管理关键字</h2>
+      <p>类实例默认是<strong>栈上的值类型</strong>（<code>let c: Counter;</code> 直接在栈帧中预留整块对象）。<code>new</code> 在<strong>堆</strong>上创建对象，<code>delete</code> 释放它；只有来自 <code>new</code> 的对象位于堆上，才需要（并且只能由）<code>delete</code> 释放。</p>
 
-      <h3>4.1 算术运算符</h3>
+      <h3 id="new">4.1 new：堆分配与 init 构造</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>形式</th>
+            <th>说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>new ClassName(args)</code></td>
+            <td>分配 <code>sizeof(ClassName)</code> 字节并清零，再以新对象为 <code>self</code> 调用 <code>init(args)</code></td>
+          </tr>
+          <tr>
+            <td><code>new ClassName</code></td>
+            <td>只分配并清零，不调用 <code>init</code></td>
+          </tr>
+        </tbody>
+      </table>
+      <ul>
+        <li>表达式类型为 <code>pointer(ClassName)</code>，通常写作 <code>let p: pointer(ClassName) = new ClassName(...);</code>。</li>
+        <li><code>ClassName</code> 必须是已定义的类（<code>struct</code> 不支持 <code>new</code>），否则报错 <code>new on unknown class</code>。</li>
+        <li>写了 <code>()</code> 时：类若定义了 <code>init</code>，实参个数必须与 <code>init</code> 的参数个数（不含 <code>self</code>）一致，否则报 <code>wrong number of arguments to new</code>；类若没有 <code>init</code> 却传了参数，报 <code>class has no init method to accept constructor arguments</code>。</li>
+        <li>分配到的内存会被清零，因此 <code>init</code> 未赋值的字段初值为 <code>0</code>。</li>
+      </ul>
+      <pre><code><span class="kw">class</span> <span class="type">Point</span> {
+    x: <span class="type">int</span>;
+    y: <span class="type">int</span>;
+
+    <span class="kw">function</span> <span class="fn">init</span>(px: <span class="type">int</span>, py: <span class="type">int</span>): <span class="type">void</span> {
+        self.x = px;
+        self.y = py;
+    }
+
+    <span class="kw">function</span> <span class="fn">sum</span>(): <span class="type">int</span> {
+        <span class="kw">return</span> self.x + self.y;
+    }
+}
+
+<span class="kw">function</span> <span class="fn">main</span>(): <span class="type">int</span> {
+    <span class="kw">let</span> p: <span class="type">pointer</span>(<span class="type">Point</span>) = <span class="kw">new</span> <span class="type">Point</span>(<span class="num">3</span>, <span class="num">4</span>);
+    print(p.<span class="fn">sum</span>());   <span class="cmt">// 7</span>
+    p.x = <span class="num">10</span>;         <span class="cmt">// 自动解引用，等价于 dereference(p).x = 10</span>
+    print(p.x);       <span class="cmt">// 10</span>
+    <span class="kw">delete</span> p;         <span class="cmt">// 释放堆对象</span>
+    <span class="kw">return</span> <span class="num">0</span>;
+}</code></pre>
+      <p>指针类型上的 <code>.field</code> 与 <code>.method()</code> 会自动解引用，因此无需 <code>-&gt;</code> 之类的专用语法。</p>
+
+      <h3 id="delete">4.2 delete：释放堆对象</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>形式</th>
+            <th>说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>delete p;</code></td>
+            <td>释放 <code>p</code> 指向的堆内存（底层调用 <code>free</code>）</td>
+          </tr>
+        </tbody>
+      </table>
+      <ul>
+        <li><code>p</code> 必须是 <code>pointer(T)</code> 类型；对非指针执行 <code>delete</code> 会报错 <code>delete requires a pointer</code>。</li>
+        <li><code>delete</code> 只做类型检查，不校验指针是否真的来自 <code>new</code>；对 <code>address(栈变量)</code> 得到的指针执行 <code>delete</code> 属未定义行为。</li>
+        <li>类没有析构函数，<code>delete</code> 不会自动清理其内部再分配的资源（如嵌套的 <code>new</code>），需由程序员在 <code>delete</code> 前手动处理。</li>
+        <li>Matum 不提供 GC；堆内存由 <code>new</code> / <code>delete</code> 手动管理。</li>
+      </ul>
+
+      <h2 id="operators">5. 运算符</h2>
+
+      <h3>5.1 算术运算符</h3>
       <table>
         <thead>
           <tr>
@@ -663,7 +748,7 @@
         </tbody>
       </table>
 
-      <h3>4.2 比较运算符</h3>
+      <h3>5.2 比较运算符</h3>
       <table>
         <thead>
           <tr>
@@ -713,7 +798,7 @@
         </tbody>
       </table>
 
-      <h3>4.3 逻辑运算符</h3>
+      <h3>5.3 逻辑运算符</h3>
       <table>
         <thead>
           <tr>
@@ -739,7 +824,7 @@
         </tbody>
       </table>
 
-      <h3>4.4 赋值运算符</h3>
+      <h3>5.4 赋值运算符</h3>
       <table>
         <thead>
           <tr>
@@ -759,7 +844,7 @@
         </tbody>
       </table>
 
-      <h2 id="delimiters">5. 分隔符</h2>
+      <h2 id="delimiters">6. 分隔符</h2>
 
       <table>
         <thead>
@@ -798,15 +883,15 @@
         </tbody>
       </table>
 
-      <h2 id="literals">6. 字面量</h2>
+      <h2 id="literals">7. 字面量</h2>
 
-      <h3>6.1 数字字面量</h3>
+      <h3>7.1 数字字面量</h3>
       <pre><code><span class="num">42</span>          <span class="cmt">// 十进制整数</span>
 <span class="num">0</span>           <span class="cmt">// 零</span>
 <span class="num">999999999</span>   <span class="cmt">// 大整数</span></code></pre>
       <p>当前仅支持十进制整数字面量。不支持十六进制（<code>0xFF</code>）、八进制（<code>077</code>）或二进制（<code>0b1010</code>）。</p>
 
-      <h3>6.2 字符串字面量</h3>
+      <h3>7.2 字符串字面量</h3>
       <pre><code><span class="str">"hello"</span>
 <span class="str">"line1\nline2"</span>          <span class="cmt">// 换行</span>
 <span class="str">"tab\there"</span>             <span class="cmt">// 制表符</span>
@@ -855,15 +940,15 @@
         </tbody>
       </table>
 
-      <h2 id="comments">7. 注释</h2>
+      <h2 id="comments">8. 注释</h2>
 
       <pre><code><span class="cmt">// 这是单行注释</span>
 <span class="type">i32</span> x = <span class="num">42</span>;  <span class="cmt">// 行末注释</span></code></pre>
       <p>仅支持 <code>//</code> 单行注释，不支持 <code>/* */</code> 多行注释。</p>
 
-      <h2 id="syntax">8. 语法概览</h2>
+      <h2 id="syntax">9. 语法概览</h2>
 
-      <h3>8.1 程序结构</h3>
+      <h3>9.1 程序结构</h3>
       <pre><code><span class="cmt">// 外部函数声明</span>
 <span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_i32</span>(<span class="type">i32</span> n);
 
@@ -879,18 +964,18 @@
     <span class="kw">return</span> <span class="num">0</span>;
 }</code></pre>
 
-      <h3>8.2 变量声明</h3>
+      <h3>9.2 变量声明</h3>
       <pre><code>类型 变量名;              <span class="cmt">// 未初始化</span>
 类型 变量名 = 表达式;     <span class="cmt">// 带初始化</span>
 类型 数组名[大小];        <span class="cmt">// 数组声明</span></code></pre>
 
-      <h3>8.3 函数定义</h3>
+      <h3>9.3 函数定义</h3>
       <pre><code>返回类型 函数名(参数类型1 参数名1, 参数类型2 参数名2) {
     <span class="cmt">// 函数体</span>
     <span class="kw">return</span> 返回值;
 }</code></pre>
 
-      <h3>8.4 完整示例</h3>
+      <h3>9.4 完整示例</h3>
       <pre><code><span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_i32</span>(<span class="type">i32</span> n);
 <span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_bool</span>(<span class="type">bool</span> b);
 <span class="kw">extern</span> <span class="type">void</span> <span class="fn">print</span>(<span class="type">int</span> n);
@@ -1039,6 +1124,16 @@
           <tr>
             <td><code>export</code></td>
             <td><span class="badge badge-decl">模块</span></td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>new</code></td>
+            <td><span class="badge badge-mem">内存</span></td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>delete</code></td>
+            <td><span class="badge badge-mem">内存</span></td>
             <td>&mdash;</td>
           </tr>
           <tr>

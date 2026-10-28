@@ -1,0 +1,5 @@
+function main(): int {
+    let p: pointer(int) = new Missing(1);
+    delete p;
+    return 0;
+}

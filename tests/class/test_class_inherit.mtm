@@ -1,0 +1,37 @@
+class Animal {
+    name: String;
+    legs: int;
+
+    function set_legs(n: int): void {
+        self.legs = n;
+    }
+
+    function describe(): int {
+        print(self.legs);
+        return self.legs;
+    }
+}
+
+class Dog : Animal {
+    breed: int;
+
+    function bark(): int {
+        print(self.breed);
+        return self.breed;
+    }
+}
+
+function main(): int {
+    let dog: Dog;
+    dog.name = "rex";
+    dog.legs = 4;
+    dog.breed = 7;
+
+    dog.describe();      // 继承自基类 Animal -> 4
+    dog.bark();          // 派生类方法 -> 7
+    dog.set_legs(3);     // 继承的基类方法修改基类字段
+    dog.describe();      // -> 3
+    print(dog.legs);
+    print(dog.breed);
+    return 0;
+}

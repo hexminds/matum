@@ -17,13 +17,27 @@ static int file_exists(const char *path) {
 }
 
 static void delete_file_retry(const char *path) {
-    for (int i = 0; i < 50; i++) {
+    for (int i = 0; i < 10; i++) {
         if (DeleteFileA(path))
             return;
         if (GetLastError() == ERROR_FILE_NOT_FOUND)
             return;
         Sleep(20);
     }
+}
+
+static void join_path(char *out, size_t out_size, const char *dir, const char *name) {
+    size_t len = strlen(dir);
+    if (len > 0 && (dir[len - 1] == '\\' || dir[len - 1] == '/'))
+        snprintf(out, out_size, "%s%s", dir, name);
+    else
+        snprintf(out, out_size, "%s\\%s", dir, name);
+}
+
+/* 把路径转成绝对路径，使批处理可在任意工作目录下运行 */
+static void to_abs_path(const char *path, char *out, size_t out_size) {
+    if (_fullpath(out, path, out_size) == NULL)
+        snprintf(out, out_size, "%s", path);
 }
 
 static void path_dirname(const char *path, char *out, size_t out_size) {
@@ -43,12 +57,51 @@ static void path_dirname(const char *path, char *out, size_t out_size) {
     }
 }
 
-static void join_path(char *out, size_t out_size, const char *dir, const char *name) {
-    size_t len = strlen(dir);
-    if (len > 0 && (dir[len - 1] == '\\' || dir[len - 1] == '/'))
-        snprintf(out, out_size, "%s%s", dir, name);
-    else
-        snprintf(out, out_size, "%s\\%s", dir, name);
+/* 为本次编译在可写出 (输出可执行文件所在目录) 创建独立临时工作目录，
+ * 避免把 MASM 中间文件写进源码目录 */
+static int make_work_dir(const char *base_dir, char *out, size_t out_size) {
+    char name[64];
+    snprintf(name, sizeof(name), ".matum_masm_%d_%lu", _getpid(),
+             (unsigned long)GetTickCount());
+    join_path(out, out_size, base_dir, name);
+
+    if (CreateDirectoryA(out, NULL))
+        return 1;
+    return GetLastError() == ERROR_ALREADY_EXISTS;
+}
+
+/* 删除临时工作目录内的所有文件，再删除目录本身。
+ * 目录里除了我们的中间文件，还会有链接器临时文件以及 cmd 执行批处理时
+ * 产生的脚本策略检测文件，这些文件可能被短暂占用，因此做有限次重试。
+ * 注意：占位时间通常会长于本进程的生命周期（杀软实时扫描），所以这里只做
+ * 尽力而为的清理，不可依赖它一定成功。 */
+static void remove_work_dir(const char *dir) {
+    for (int attempt = 0; attempt < 15; attempt++) {
+        char pattern[PATH_BUF];
+        join_path(pattern, sizeof(pattern), dir, "*");
+
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA(pattern, &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                if (strcmp(fd.cFileName, ".") == 0 ||
+                    strcmp(fd.cFileName, "..") == 0)
+                    continue;
+                char fp[PATH_BUF];
+                join_path(fp, sizeof(fp), dir, fd.cFileName);
+                SetFileAttributesA(fp, FILE_ATTRIBUTE_NORMAL);
+                DeleteFileA(fp);
+            } while (FindNextFileA(h, &fd));
+            FindClose(h);
+        }
+
+        if (RemoveDirectoryA(dir))
+            return;
+        DWORD err = GetLastError();
+        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
+            return;
+        Sleep(30);
+    }
 }
 
 static void trim(char *s) {
@@ -154,38 +207,54 @@ static int write_batch(const char *bat_file, const char *vcvars,
 }
 
 int masm_assemble_link(const char *asm_file, const char *exe_name) {
-    char asm_dir[PATH_BUF];
-    char base[PATH_BUF];
+    char asm_abs[PATH_BUF];
+    char exe_abs[PATH_BUF];
+    char exe_dir[PATH_BUF];
+    char work_dir[PATH_BUF];
     char vcvars[PATH_BUF];
     char obj_file[PATH_BUF];
     char bat_file[PATH_BUF];
     char probe_file[PATH_BUF];
     char result_file[PATH_BUF];
 
-    path_dirname(asm_file, asm_dir, sizeof(asm_dir));
-    snprintf(base, sizeof(base), "%s\\.matum_masm_%d", asm_dir, _getpid());
-    snprintf(obj_file, sizeof(obj_file), "%s.obj", base);
-    snprintf(bat_file, sizeof(bat_file), "%s.bat", base);
-    snprintf(probe_file, sizeof(probe_file), "%s_probe.bat", base);
-    snprintf(result_file, sizeof(result_file), "%s_vswhere.txt", base);
+    /* ml64/link 的中间文件全部放在输出可执行文件目录下的独立临时工作目录里，
+     * 且所有路径先转成绝对路径，这样既不会污染源码目录，批处理也能在任意
+     * 工作目录下运行 */
+    to_abs_path(asm_file, asm_abs, sizeof(asm_abs));
+    to_abs_path(exe_name, exe_abs, sizeof(exe_abs));
+    path_dirname(exe_abs, exe_dir, sizeof(exe_dir));
+
+    if (!make_work_dir(exe_dir, work_dir, sizeof(work_dir))) {
+        fprintf(stderr,
+                "error: cannot create temporary MASM working directory under '%s'\n",
+                exe_dir);
+        return 1;
+    }
+
+    join_path(obj_file, sizeof(obj_file), work_dir, "out.obj");
+    join_path(bat_file, sizeof(bat_file), work_dir, "build.bat");
+    join_path(probe_file, sizeof(probe_file), work_dir, "probe.bat");
+    join_path(result_file, sizeof(result_file), work_dir, "vswhere.txt");
 
     if (!find_vcvars(probe_file, result_file, vcvars, sizeof(vcvars))) {
         fprintf(stderr,
                 "error: cannot find Visual Studio vcvars64.bat; "
                 "install the MSVC x64 toolchain or run from a VS developer prompt\n");
+        remove_work_dir(work_dir);
         return 1;
     }
 
-    if (!write_batch(bat_file, vcvars, obj_file, asm_file, exe_name)) {
+    if (!write_batch(bat_file, vcvars, obj_file, asm_abs, exe_abs)) {
         fprintf(stderr, "error: cannot write MASM build script '%s'\n", bat_file);
+        remove_work_dir(work_dir);
         return 1;
     }
 
     char *old_tmp = _strdup(getenv("TMP") ? getenv("TMP") : "");
     char *old_temp = _strdup(getenv("TEMP") ? getenv("TEMP") : "");
-    _putenv_s("TMP", asm_dir);
-    _putenv_s("TEMP", asm_dir);
-    _putenv_s("TMPDIR", asm_dir);
+    _putenv_s("TMP", work_dir);
+    _putenv_s("TEMP", work_dir);
+    _putenv_s("TMPDIR", work_dir);
 
     char cmd[PATH_BUF * 2];
     snprintf(cmd, sizeof(cmd), "call \"%s\"", bat_file);
@@ -196,10 +265,7 @@ int masm_assemble_link(const char *asm_file, const char *exe_name) {
     free(old_tmp);
     free(old_temp);
 
-    delete_file_retry(obj_file);
-    delete_file_retry(bat_file);
-    delete_file_retry(probe_file);
-    delete_file_retry(result_file);
+    remove_work_dir(work_dir);
 
     return ret;
 }

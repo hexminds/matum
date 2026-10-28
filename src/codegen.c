@@ -82,8 +82,18 @@ static int type_size(VarType t) {
         case TYPE_USIZE:
         case TYPE_ISIZE:  return 8;
         case TYPE_STRING: return 16;
+        case TYPE_ENUM:   return 4;
         default:          return 4;
     }
+}
+
+/* 带结构体名的尺寸查询：TYPE_STRUCT 需要结构体/类名才能查到真实大小 */
+static int type_size_named(VarType t, const char *struct_name) {
+    if (t == TYPE_STRUCT && struct_name && struct_name[0]) {
+        int sz = struct_registry_total_size(struct_name);
+        if (sz > 0) return sz;
+    }
+    return type_size(t);
 }
 
 static int is_string_type(VarType t) {
@@ -190,6 +200,7 @@ typedef struct {
     int  is_string;  /* 1 = String 切片（ptr + len） */
     int  array_size; /* 数组元素个数；0 表示未知 */
     VarType var_type; /* the declared type of this variable */
+    char struct_name[64]; /* TYPE_STRUCT 时记录结构体/类名 */
 } LocalVar;
 
 /* ---- function context ---- */
@@ -216,7 +227,8 @@ static void funcctx_free(FuncCtx *fc) {
     free(fc->locals);
 }
 
-static int funcctx_add_local_typed(FuncCtx *fc, const char *name, VarType vt) {
+static int funcctx_add_local_typed_named(FuncCtx *fc, const char *name, VarType vt,
+                                        const char *struct_name) {
     for (int i = 0; i < fc->local_count; i++) {
         if (strcmp(fc->locals[i].name, name) == 0)
             return fc->locals[i].offset;
@@ -225,7 +237,7 @@ static int funcctx_add_local_typed(FuncCtx *fc, const char *name, VarType vt) {
         fc->local_cap *= 2;
         fc->locals = (LocalVar *)realloc(fc->locals, sizeof(LocalVar) * fc->local_cap);
     }
-    int sz = type_size(vt);
+    int sz = type_size_named(vt, struct_name);
     int aligned = (sz + 7) & ~7;
     if (aligned < 8) aligned = 8;
     fc->stack_size += aligned;
@@ -238,8 +250,16 @@ static int funcctx_add_local_typed(FuncCtx *fc, const char *name, VarType vt) {
     fc->locals[fc->local_count].is_string = (vt == TYPE_STRING) ? 1 : 0;
     fc->locals[fc->local_count].array_size = 0;
     fc->locals[fc->local_count].var_type = vt;
+    if (struct_name && (vt == TYPE_STRUCT || type_is_pointer(vt)))
+        snprintf(fc->locals[fc->local_count].struct_name, 64, "%s", struct_name);
+    else
+        fc->locals[fc->local_count].struct_name[0] = '\0';
     fc->local_count++;
     return off;
+}
+
+static int funcctx_add_local_typed(FuncCtx *fc, const char *name, VarType vt) {
+    return funcctx_add_local_typed_named(fc, name, vt, NULL);
 }
 
 static int funcctx_add_local(FuncCtx *fc, const char *name) {
@@ -373,7 +393,12 @@ static int  g_arr_tmp_serial = 0;
 
 static char g_global_var_names[MAX_SYMBOLS][64];
 static VarType g_global_var_types[MAX_SYMBOLS];
+static char g_global_var_struct_names[MAX_SYMBOLS][64];
 static int  g_global_var_count = 0;
+
+static char g_enum_constant_names[MAX_SYMBOLS][128];
+static int  g_enum_constant_values[MAX_SYMBOLS];
+static int  g_enum_constant_count = 0;
 
 typedef struct {
     ASTNode *decl;
@@ -422,14 +447,30 @@ static int is_global_string(const char *name) {
     return name_in_list(g_global_strings, g_global_string_count, name);
 }
 
-static void add_global_var(const char *name, VarType vt) {
+static void add_global_var_named(const char *name, VarType vt, const char *struct_name) {
     if (g_global_var_count >= MAX_SYMBOLS) return;
     for (int i = 0; i < g_global_var_count; i++) {
-        if (strcmp(g_global_var_names[i], name) == 0) return;
+        if (strcmp(g_global_var_names[i], name) == 0) {
+            if (vt == TYPE_STRUCT && struct_name)
+                snprintf(g_global_var_struct_names[i], 64, "%s", struct_name);
+            return;
+        }
     }
     snprintf(g_global_var_names[g_global_var_count], 64, "%s", name);
     g_global_var_types[g_global_var_count] = vt;
+    if (vt == TYPE_STRUCT && struct_name)
+        snprintf(g_global_var_struct_names[g_global_var_count], 64, "%s", struct_name);
+    else
+        g_global_var_struct_names[g_global_var_count][0] = '\0';
     g_global_var_count++;
+}
+
+static const char *find_global_var_struct_name(const char *name) {
+    for (int i = 0; i < g_global_var_count; i++) {
+        if (strcmp(g_global_var_names[i], name) == 0)
+            return g_global_var_struct_names[i][0] ? g_global_var_struct_names[i] : NULL;
+    }
+    return NULL;
 }
 
 static VarType find_global_var_type(const char *name) {
@@ -438,6 +479,22 @@ static VarType find_global_var_type(const char *name) {
             return g_global_var_types[i];
     }
     return TYPE_INT;
+}
+
+static int is_enum_constant(const char *name) {
+    for (int i = 0; i < g_enum_constant_count; i++) {
+        if (strcmp(g_enum_constant_names[i], name) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static int get_enum_constant_value(const char *name) {
+    for (int i = 0; i < g_enum_constant_count; i++) {
+        if (strcmp(g_enum_constant_names[i], name) == 0)
+            return g_enum_constant_values[i];
+    }
+    return 0;
 }
 
 static int function_signatures_equal(const ASTNode *left,
@@ -497,6 +554,7 @@ static FunctionSymbol *function_symbol_for_decl(const ASTNode *decl) {
 }
 
 static ASTNode *resolve_function_call(FuncCtx *fc, const ASTNode *call);
+static ASTNode *resolve_method_call(FuncCtx *fc, const ASTNode *call);
 static VarType expr_type(FuncCtx *fc, ASTNode *node);
 
 static void collect_symbols(ASTNode *program) {
@@ -506,6 +564,7 @@ static void collect_symbols(ASTNode *program) {
     g_global_string_count = 0;
     g_global_var_count = 0;
     g_function_count = 0;
+    g_enum_constant_count = 0;
     for (int i = 0; i < program->stmt_count; i++) {
         ASTNode *stmt = program->stmts[i];
         if (stmt->type == AST_FUNC_DEF) {
@@ -519,9 +578,28 @@ static void collect_symbols(ASTNode *program) {
                 g_global_array_types[g_global_array_count] = stmt->var_type;
             add_name(g_global_arrays, &g_global_array_count, stmt->array_name);
         } else if (stmt->type == AST_VAR_DECL) {
-            add_global_var(stmt->var_name, stmt->var_type);
+            add_global_var_named(stmt->var_name, stmt->var_type, stmt->var_struct_name);
             if (stmt->var_type == TYPE_STRING)
                 add_name(g_global_strings, &g_global_string_count, stmt->var_name);
+        } else if (stmt->type == AST_STRUCT_DECL) {
+            /* 类内方法：注册为普通函数符号，函数名已 mangled 为 Class_method */
+            for (int m = 0; m < stmt->method_count; m++) {
+                ASTNode *method = stmt->methods[m];
+                add_function_symbol(method);
+                add_name(g_user_funcs, &g_user_func_count, method->func_name);
+            }
+        } else if (stmt->type == AST_ENUM_DECL) {
+            for (int v = 0; v < stmt->enum_variant_count; v++) {
+                if (g_enum_constant_count >= MAX_SYMBOLS) break;
+                char full_name[256];
+                snprintf(full_name, sizeof(full_name), "%s_%s",
+                         stmt->enum_name, stmt->enum_variant_names[v]);
+                snprintf(g_enum_constant_names[g_enum_constant_count],
+                         sizeof(g_enum_constant_names[0]), "%s", full_name);
+                g_enum_constant_values[g_enum_constant_count] =
+                    stmt->enum_variant_values[v];
+                g_enum_constant_count++;
+            }
         }
     }
     if (is_masm()) {
@@ -531,6 +609,9 @@ static void collect_symbols(ASTNode *program) {
         add_name(g_externs, &g_extern_count, "CloseHandle");
         add_name(g_externs, &g_extern_count, "ReadFile");
         add_name(g_externs, &g_extern_count, "WriteFile");
+        add_name(g_externs, &g_extern_count, "malloc");
+        add_name(g_externs, &g_extern_count, "realloc");
+        add_name(g_externs, &g_extern_count, "free");
     }
 }
 
@@ -585,6 +666,85 @@ static void emit_symbol_lea(CodeBuf *cb, const char *reg, const char *symbol) {
 static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node);
 static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node);
 
+/* 推断一个表达式的结构体/类名（结构体值、结构体指针或字段链） */
+static const char *expr_struct_name(FuncCtx *fc, ASTNode *node) {
+    if (!node) return NULL;
+    if (node->type == AST_IDENT) {
+        LocalVar *v = funcctx_find_var(fc, node->value);
+        if (v) {
+            /* 值类型与指针类型（如方法的 self）都可用登记的类名解析 */
+            return v->struct_name[0] ? v->struct_name : NULL;
+        }
+        return find_global_var_struct_name(node->value);
+    }
+    if (node->type == AST_FIELD_ACCESS) {
+        const char *obj_struct = expr_struct_name(fc, node->field_object);
+        if (!obj_struct) return NULL;
+        return struct_registry_field_struct_name(obj_struct, node->field_name);
+    }
+    if (node->type == AST_NEW)
+        return node->new_class_name;
+    return NULL;
+}
+
+/* 生成结构体表达式的基址到 rax（值类型取地址，指针类型取指针值） */
+static void gen_struct_base(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
+    if (!node) { buf_append(cb, "    xor eax, eax\n"); return; }
+    if (node->type == AST_IDENT) {
+        LocalVar *v = funcctx_find_var(fc, node->value);
+        if (v) {
+            if (type_is_pointer(v->var_type))
+                buf_appendf(cb, "    mov rax, qword ptr [rbp %d]\n", v->offset);
+            else
+                buf_appendf(cb, "    lea rax, [rbp %d]\n", v->offset);
+            return;
+        }
+        char gname[128];
+        emit_global_name(node->value, gname, sizeof(gname));
+        emit_symbol_lea(cb, "rax", gname);
+        return;
+    }
+    if (node->type == AST_FIELD_ACCESS) {
+        /* 嵌套字段：字段类型为结构体时 gen_expr 返回其地址 */
+        gen_expr(cb, fc, node);
+        return;
+    }
+    if (node->type == AST_UNARY && node->unary_op &&
+        strcmp(node->unary_op, "dereference") == 0) {
+        gen_expr(cb, fc, node->unary_expr);
+        return;
+    }
+    gen_expr(cb, fc, node);
+}
+
+/* 结构体内存拷贝：rax = 源地址, r11 = 目标地址；破坏 r10、rax、r11 */
+static void emit_struct_copy_regs(CodeBuf *cb, int sz) {
+    for (int k = 0; k < sz; ) {
+        int chunk = sz - k;
+        if (chunk >= 8) {
+            buf_append(cb, "    mov r10, qword ptr [rax]\n");
+            buf_append(cb, "    mov qword ptr [r11], r10\n");
+            buf_append(cb, "    add rax, 8\n    add r11, 8\n");
+            k += 8;
+        } else if (chunk >= 4) {
+            buf_append(cb, "    mov r10d, dword ptr [rax]\n");
+            buf_append(cb, "    mov dword ptr [r11], r10d\n");
+            buf_append(cb, "    add rax, 4\n    add r11, 4\n");
+            k += 4;
+        } else if (chunk >= 2) {
+            buf_append(cb, "    mov r10w, word ptr [rax]\n");
+            buf_append(cb, "    mov word ptr [r11], r10w\n");
+            buf_append(cb, "    add rax, 2\n    add r11, 2\n");
+            k += 2;
+        } else {
+            buf_append(cb, "    mov r10b, byte ptr [rax]\n");
+            buf_append(cb, "    mov byte ptr [r11], r10b\n");
+            buf_append(cb, "    inc rax\n    inc r11\n");
+            k += 1;
+        }
+    }
+}
+
 /* 推断表达式是否为 String 切片（用于调用参数占两个槽） */
 static int expr_is_string(FuncCtx *fc, ASTNode *node) {
     if (!node) return 0;
@@ -598,6 +758,15 @@ static int expr_is_string(FuncCtx *fc, ASTNode *node) {
     }
     if (node->type == AST_FUNC_CALL) {
         ASTNode *decl = resolve_function_call(fc, node);
+        return decl && decl->func_ret_type == TYPE_STRING;
+    }
+    if (node->type == AST_FIELD_ACCESS) {
+        const char *obj_struct = expr_struct_name(fc, node->field_object);
+        if (!obj_struct) return 0;
+        return struct_registry_field_type(obj_struct, node->field_name) == TYPE_STRING;
+    }
+    if (node->type == AST_METHOD_CALL) {
+        ASTNode *decl = resolve_method_call(fc, node);
         return decl && decl->func_ret_type == TYPE_STRING;
     }
     return 0;
@@ -624,6 +793,8 @@ static VarType expr_type(FuncCtx *fc, ASTNode *node) {
         }
         case AST_NUMBER:
             return TYPE_I32;
+        case AST_ENUM_VARIANT:
+            return TYPE_ENUM;
         case AST_STRING:
             return TYPE_STRING;
         case AST_NULL:
@@ -686,6 +857,17 @@ static VarType expr_type(FuncCtx *fc, ASTNode *node) {
             if (v) return v->var_type;
             return find_global_array_type(node->array_access_name);
         }
+        case AST_FIELD_ACCESS: {
+            const char *obj_struct = expr_struct_name(fc, node->field_object);
+            if (!obj_struct) return TYPE_INT;
+            return struct_registry_field_type(obj_struct, node->field_name);
+        }
+        case AST_METHOD_CALL: {
+            ASTNode *decl = resolve_method_call(fc, node);
+            return decl ? decl->func_ret_type : TYPE_INT;
+        }
+        case AST_NEW:
+            return type_make_pointer(TYPE_STRUCT);
         default:
             return TYPE_INT;
     }
@@ -711,7 +893,15 @@ static ASTNode *resolve_function_call(FuncCtx *fc, const ASTNode *call) {
         }
     }
     if (overload_count == 0) {
-        codegen_error("call to undeclared function");
+        /* Intrinsics are generated directly by the call emitter and need no
+         * Matum-level declaration (read_file_arg is used by matumc.mtm this
+         * way), so they must not be reported as undeclared here. */
+        if (is_intrinsic(call->call_name))
+            return NULL;
+        char msg[192];
+        snprintf(msg, sizeof(msg), "call to undeclared function '%s'",
+                 call->call_name ? call->call_name : "?");
+        codegen_error(msg);
         return NULL;
     }
     if (overload_count == 1)
@@ -778,6 +968,143 @@ static ASTNode *resolve_function_call(FuncCtx *fc, const ASTNode *call) {
     return NULL;
 }
 
+/* 方法解析：根据接收者的结构体/类名，查找 mangled 后的 Class_method 函数符号；
+   若本类未定义则沿单继承链向上查找基类方法 */
+static ASTNode *find_method_decl(const char *cls, const char *method) {
+    for (const char *c = cls; c; ) {
+        char mangled[192];
+        snprintf(mangled, sizeof(mangled), "%s_%s", c, method);
+        for (int i = 0; i < g_function_count; i++) {
+            if (strcmp(g_functions[i].decl->func_name, mangled) == 0)
+                return g_functions[i].decl;
+        }
+        StructDef *sd = struct_registry_lookup(c);
+        c = (sd && sd->base_name) ? sd->base_name : NULL;
+    }
+    return NULL;
+}
+
+static ASTNode *resolve_method_call(FuncCtx *fc, const ASTNode *call) {
+    const char *obj_struct = expr_struct_name(fc, call->receiver);
+    if (!obj_struct) {
+        codegen_error("method call on a value with unknown struct type");
+        return NULL;
+    }
+    ASTNode *decl = find_method_decl(obj_struct, call->call_name);
+    if (!decl) {
+        codegen_error("call to unknown method");
+        return NULL;
+    }
+    return decl;
+}
+
+/* 生成一次方法调用：第 0 个实参为 self（已保存在 self_slot_off 指向的 8 字节栈槽），
+   其后是 args；decl 为解析出的 mangled 方法声明 */
+static void emit_method_call_with_self(CodeBuf *cb, FuncCtx *fc, ASTNode *decl,
+                                       int self_slot_off, ASTNode **args,
+                                       int arg_count, const char *tmp_prefix) {
+    int slot_offsets[32];
+    int is_float_arg[32];
+    VarType arg_types[32];
+    int slot_count = 0;
+    int serial = g_call_tmp_serial++;
+
+    slot_offsets[slot_count] = self_slot_off;
+    is_float_arg[slot_count] = 0;
+    arg_types[slot_count] = decl->param_count > 0
+        ? decl->param_types[0] : type_make_pointer(TYPE_STRUCT);
+    slot_count++;
+
+    for (int i = 0; i < arg_count; i++) {
+        ASTNode *arg = args[i];
+        int is_str = expr_is_string(fc, arg);
+        VarType at = expr_type(fc, arg);
+        VarType expected_type = (i + 1) < decl->param_count
+            ? decl->param_types[i + 1] : at;
+        int pass_in_xmm = is_float_type(expected_type) &&
+            (is_float_type(at) || type_is_integer(at));
+        char nm[64];
+
+        if (is_str) {
+            snprintf(nm, sizeof(nm), "%s%d_%d_p", tmp_prefix, serial, i);
+            int off_p = funcctx_add_local(fc, nm);
+            snprintf(nm, sizeof(nm), "%s%d_%d_l", tmp_prefix, serial, i);
+            int off_l = funcctx_add_local(fc, nm);
+
+            gen_expr(cb, fc, arg);
+            buf_appendf(cb, "    mov qword ptr [rbp %d], rax\n", off_p);
+            buf_appendf(cb, "    mov qword ptr [rbp %d], rdx\n", off_l);
+
+            slot_offsets[slot_count] = off_p;
+            is_float_arg[slot_count] = 0;
+            arg_types[slot_count] = TYPE_STRING;
+            slot_count++;
+            slot_offsets[slot_count] = off_l;
+            is_float_arg[slot_count] = 0;
+            arg_types[slot_count] = TYPE_I64;
+            slot_count++;
+        } else if (pass_in_xmm) {
+            int is_f64 = (expected_type == TYPE_F64);
+            snprintf(nm, sizeof(nm), "%s%d_%d", tmp_prefix, serial, i);
+            int off = funcctx_add_local_typed(fc, nm, expected_type);
+
+            gen_expr(cb, fc, arg);
+            emit_call_arg_conversion(cb, at, expected_type);
+            if (is_f64)
+                buf_appendf(cb, "    movsd qword ptr [rbp %d], xmm0\n", off);
+            else
+                buf_appendf(cb, "    movss dword ptr [rbp %d], xmm0\n", off);
+
+            slot_offsets[slot_count] = off;
+            is_float_arg[slot_count] = 1;
+            arg_types[slot_count] = expected_type;
+            slot_count++;
+        } else {
+            snprintf(nm, sizeof(nm), "%s%d_%d", tmp_prefix, serial, i);
+            int off = funcctx_add_local(fc, nm);
+
+            gen_expr(cb, fc, arg);
+            emit_call_arg_conversion(cb, at, expected_type);
+            buf_appendf(cb, "    mov qword ptr [rbp %d], rax\n", off);
+
+            slot_offsets[slot_count] = off;
+            is_float_arg[slot_count] = 0;
+            arg_types[slot_count] = expected_type;
+            slot_count++;
+        }
+    }
+
+    const char *gp_regs[] = {"rcx", "rdx", "r8", "r9"};
+    const char *xmm_regs[] = {"xmm0", "xmm1", "xmm2", "xmm3"};
+    int gp_idx = 0;
+    int xmm_idx = 0;
+    for (int s = 0; s < slot_count; s++) {
+        if (is_float_arg[s]) {
+            if (xmm_idx < 4) {
+                if (arg_types[s] == TYPE_F64)
+                    buf_appendf(cb, "    movsd %s, qword ptr [rbp %d]\n",
+                                xmm_regs[xmm_idx], slot_offsets[s]);
+                else
+                    buf_appendf(cb, "    movss %s, dword ptr [rbp %d]\n",
+                                xmm_regs[xmm_idx], slot_offsets[s]);
+                xmm_idx++;
+            }
+        } else if (gp_idx < 4) {
+            buf_appendf(cb, "    mov %s, qword ptr [rbp %d]\n",
+                        gp_regs[gp_idx], slot_offsets[s]);
+            gp_idx++;
+        }
+    }
+
+    buf_append(cb, "    sub rsp, 32\n");
+    {
+        char cname[128];
+        emit_func_name(decl, cname, sizeof(cname));
+        buf_appendf(cb, "    call %s\n", cname);
+    }
+    buf_append(cb, "    add rsp, 32\n");
+}
+
 static int expr_is_float(FuncCtx *fc, ASTNode *node) {
     return is_float_type(expr_type(fc, node));
 }
@@ -788,6 +1115,11 @@ static int expr_is_f64(FuncCtx *fc, ASTNode *node) {
 
 /* ---- emit a variable reference (load value, or address for arrays) ---- */
 static void emit_load_ident(CodeBuf *cb, FuncCtx *fc, const char *name) {
+    if (is_enum_constant(name)) {
+        buf_appendf(cb, "    mov eax, %d\n", get_enum_constant_value(name));
+        return;
+    }
+
     LocalVar *v = funcctx_find_var(fc, name);
     char gname[128];
 
@@ -1418,6 +1750,12 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             buf_appendf(cb, "    mov eax, %s\n", node->value);
             break;
 
+        case AST_ENUM_VARIANT: {
+            int val = enum_registry_variant_value(node->enum_name, node->value);
+            buf_appendf(cb, "    mov eax, %d\n", val);
+            break;
+        }
+
         case AST_NULL:
             buf_append(cb, "    xor eax, eax\n");
             break;
@@ -1496,12 +1834,123 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             break;
         }
 
+        case AST_FIELD_ACCESS: {
+            const char *obj_struct = expr_struct_name(fc, node->field_object);
+            int off = obj_struct
+                ? struct_registry_field_offset(obj_struct, node->field_name) : -1;
+            if (off < 0) {
+                codegen_error("unknown field in field access");
+                buf_append(cb, "    xor eax, eax\n");
+                break;
+            }
+            VarType ft = struct_registry_field_type(obj_struct, node->field_name);
+            gen_struct_base(cb, fc, node->field_object);
+            if (ft == TYPE_STRUCT) {
+                /* 结构体字段：返回其地址，供后续字段访问/整体拷贝使用 */
+                buf_appendf(cb, "    add rax, %d\n", off);
+            } else if (ft == TYPE_STRING) {
+                buf_appendf(cb, "    mov rdx, qword ptr [rax + %d]\n", off + 8);
+                buf_appendf(cb, "    mov rax, qword ptr [rax + %d]\n", off);
+            } else if (is_float_type(ft)) {
+                if (ft == TYPE_F64)
+                    buf_appendf(cb, "    movsd xmm0, qword ptr [rax + %d]\n", off);
+                else
+                    buf_appendf(cb, "    movss xmm0, dword ptr [rax + %d]\n", off);
+            } else if (type_is_pointer(ft) || is_64bit_type(ft)) {
+                buf_appendf(cb, "    mov rax, qword ptr [rax + %d]\n", off);
+            } else if (is_1byte_type(ft)) {
+                buf_appendf(cb, "    movzx eax, byte ptr [rax + %d]\n", off);
+            } else if (is_2byte_type(ft)) {
+                buf_appendf(cb, "    movzx eax, word ptr [rax + %d]\n", off);
+            } else {
+                buf_appendf(cb, "    mov eax, dword ptr [rax + %d]\n", off);
+            }
+            break;
+        }
+
+        case AST_METHOD_CALL: {
+            ASTNode *decl = resolve_method_call(fc, node);
+            if (!decl) break;
+            char nm[64];
+            snprintf(nm, sizeof(nm), "__self_%d", g_call_tmp_serial);
+            int self_off = funcctx_add_local(fc, nm);
+            gen_struct_base(cb, fc, node->receiver);
+            buf_appendf(cb, "    mov qword ptr [rbp %d], rax\n", self_off);
+            emit_method_call_with_self(cb, fc, decl, self_off, node->args,
+                                       node->arg_count, "__marg_");
+            break;
+        }
+
+        case AST_NEW: {
+            const char *cls = node->new_class_name;
+            int sz = struct_registry_total_size(cls);
+            if (sz <= 0) {
+                codegen_error("new on unknown class");
+                buf_append(cb, "    xor eax, eax\n");
+                break;
+            }
+
+            char nm[64];
+            snprintf(nm, sizeof(nm), "__new_%d", g_call_tmp_serial++);
+            int off = funcctx_add_local_typed(fc, nm, type_make_pointer(TYPE_STRUCT));
+
+            /* malloc(sz) */
+            buf_appendf(cb, "    mov rcx, %d\n", sz);
+            buf_append(cb, "    sub rsp, 32\n");
+            buf_append(cb, "    call malloc\n");
+            buf_append(cb, "    add rsp, 32\n");
+            buf_appendf(cb, "    mov qword ptr [rbp %d], rax\n", off);
+
+            /* 清零分配到的内存（malloc 不保证返回零值内存） */
+            int lz = funcctx_new_label(fc);
+            buf_append(cb, "    mov r11, rax\n");
+            buf_appendf(cb, "    mov rcx, %d\n", sz);
+            buf_append(cb, "    xor edx, edx\n");
+            buf_appendf(cb, "matum_L%d:\n", lz);
+            buf_append(cb, "    mov byte ptr [r11], dl\n");
+            buf_append(cb, "    inc r11\n");
+            buf_append(cb, "    dec rcx\n");
+            buf_appendf(cb, "    jnz matum_L%d\n", lz);
+
+            /* 写了 () 时，若类定义了 init 则自动以新对象为 self 调用：init(self, args...) */
+            if (node->new_has_parens) {
+                ASTNode *init_decl = find_method_decl(cls, "init");
+                if (init_decl) {
+                    if (node->new_arg_count != init_decl->param_count - 1) {
+                        codegen_error("wrong number of arguments to new");
+                    } else {
+                        snprintf(nm, sizeof(nm), "__nself_%d", g_call_tmp_serial++);
+                        int self_off = funcctx_add_local_typed(
+                            fc, nm, type_make_pointer(TYPE_STRUCT));
+                        buf_appendf(cb, "    mov rax, qword ptr [rbp %d]\n", off);
+                        buf_appendf(cb, "    mov qword ptr [rbp %d], rax\n", self_off);
+                        emit_method_call_with_self(cb, fc, init_decl, self_off,
+                                                   node->new_args, node->new_arg_count,
+                                                   "__narg_");
+                    }
+                } else if (node->new_arg_count > 0) {
+                    codegen_error("class has no init method to accept constructor arguments");
+                }
+            }
+
+            buf_appendf(cb, "    mov rax, qword ptr [rbp %d]\n", off);
+            break;
+        }
+
         case AST_BINARY: {
             const char *op = node->binary_op;
             VarType left_type = expr_type(fc, node->left);
             VarType right_type = expr_type(fc, node->right);
             int left_pointer = type_is_pointer(left_type);
             int right_pointer = type_is_pointer(right_type);
+
+            if (node->left->type == AST_ENUM_VARIANT || node->right->type == AST_ENUM_VARIANT) {
+                if (strcmp(op, "==") != 0 && strcmp(op, "!=") != 0) {
+                    codegen_error("enum variants cannot be used in arithmetic");
+                    buf_append(cb, "    ud2\n");
+                    break;
+                }
+            }
 
             if (left_pointer || right_pointer) {
                 int is_comparison = strcmp(op, "==") == 0 || strcmp(op, "!=") == 0;
@@ -1600,6 +2049,14 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             int is_fp = expr_is_float(fc, node);
             VarType ft = expr_type(fc, node);
             int is_f64 = (ft == TYPE_F64);
+
+            if (is_fp && (strcmp(op, "&") == 0 || strcmp(op, "|") == 0 ||
+                          strcmp(op, "^") == 0 || strcmp(op, "<<") == 0 ||
+                          strcmp(op, ">>") == 0 || strcmp(op, "~") == 0)) {
+                codegen_error("bitwise operations are not supported for floating point types");
+                buf_append(cb, "    ud2\n");
+                break;
+            }
 
             if (strcmp(op, "&&") == 0) {
                 int end_label = funcctx_new_label(fc);
@@ -1845,6 +2302,18 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 buf_append(cb, "    cmp ecx, eax\n");
                 buf_append(cb, "    setge al\n");
                 buf_append(cb, "    movzx eax, al\n");
+            } else if (strcmp(op, "<<") == 0) {
+                buf_append(cb, "    xchg eax, ecx\n");
+                buf_append(cb, "    shl eax, cl\n");
+            } else if (strcmp(op, ">>") == 0) {
+                buf_append(cb, "    xchg eax, ecx\n");
+                buf_append(cb, "    sar eax, cl\n");
+            } else if (strcmp(op, "&") == 0) {
+                buf_append(cb, "    and eax, ecx\n");
+            } else if (strcmp(op, "|") == 0) {
+                buf_append(cb, "    or eax, ecx\n");
+            } else if (strcmp(op, "^") == 0) {
+                buf_append(cb, "    xor eax, ecx\n");
             }
             break;
         }
@@ -1916,6 +2385,12 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     buf_append(cb, "    test eax, eax\n");
                     buf_append(cb, "    sete al\n");
                     buf_append(cb, "    movzx eax, al\n");
+                }
+            } else if (strcmp(node->unary_op, "~") == 0) {
+                if (is_fp) {
+                    codegen_error("bitwise NOT (~) is not supported for floating point types");
+                } else {
+                    buf_append(cb, "    not eax\n");
                 }
             }
             break;
@@ -2032,7 +2507,35 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             const char *xmm_regs[] = {"xmm0", "xmm1", "xmm2", "xmm3"};
             int gp_idx = 0;
             int xmm_idx = 0;
+            int spill_slots[32];
+            int spill_count = 0;
 
+            for (int s = 0; s < slot_count; s++) {
+                if (is_float_arg[s]) {
+                    if (xmm_idx < 4)
+                        xmm_idx++;
+                    else
+                        spill_slots[spill_count++] = s;
+                } else {
+                    if (gp_idx < 4)
+                        gp_idx++;
+                    else
+                        spill_slots[spill_count++] = s;
+                }
+            }
+
+            /* Windows x64：第 5 个及之后的参数由调用者放在 [rsp+32] 起的栈槽中 */
+            int need_bytes = 32 + spill_count * 8;
+            int call_stack_bytes = (need_bytes + 15) & ~15;   /* 保持 16 字节对齐 */
+            buf_appendf(cb, "    sub rsp, %d\n", call_stack_bytes);
+            for (int k = 0; k < spill_count; k++) {
+                int s = spill_slots[k];
+                buf_appendf(cb, "    mov rax, qword ptr [rbp %d]\n", slot_offsets[s]);
+                buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n", 32 + k * 8);
+            }
+
+            gp_idx = 0;
+            xmm_idx = 0;
             for (int s = 0; s < slot_count; s++) {
                 if (is_float_arg[s]) {
                     if (xmm_idx < 4) {
@@ -2053,7 +2556,6 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 }
             }
 
-            buf_append(cb, "    sub rsp, 32\n");
             {
                 char cname[128];
                 if (decl)
@@ -2062,7 +2564,7 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     snprintf(cname, sizeof(cname), "%s", node->call_name);
                 buf_appendf(cb, "    call %s\n", cname);
             }
-            buf_append(cb, "    add rsp, 32\n");
+            buf_appendf(cb, "    add rsp, %d\n", call_stack_bytes);
             break;
         }
 
@@ -2097,6 +2599,14 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 /* 全局变量/数组在文件末尾用 .bss/.data 生成，不在这里生成代码 */
                 if (stmt->type == AST_VAR_DECL || stmt->type == AST_ARRAY_DECL)
                     continue;
+                /* struct/class/enum 声明本身不产出代码，但其中的方法需要生成 */
+                if (stmt->type == AST_STRUCT_DECL) {
+                    for (int m = 0; m < stmt->method_count; m++)
+                        gen_node(cb, fc, stmt->methods[m]);
+                    continue;
+                }
+                if (stmt->type == AST_ENUM_DECL)
+                    continue;
                 gen_node(cb, fc, stmt);
             }
             break;
@@ -2116,7 +2626,11 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             int slot = 0;
 
             for (int i = 0; i < node->param_count; i++) {
-                int off = funcctx_add_local_typed(&fnctx, node->params[i]->value, node->param_types[i]);
+                /* 方法第 0 个参数 self 为指向所属类的指针，登记类名以便 self.field 解析 */
+                const char *param_struct = (node->owner_class && i == 0)
+                    ? node->owner_class : NULL;
+                int off = funcctx_add_local_typed_named(&fnctx, node->params[i]->value,
+                                                        node->param_types[i], param_struct);
                 int is_str = node->param_types[i] == TYPE_STRING;
                 param_offsets[i] = off;
                 param_slots[i] = slot;
@@ -2157,6 +2671,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
 
             int gp_slot = 0;
             int xmm_slot = 0;
+            int stack_slot = 0;  /* 溢出到调用者栈上的参数序号 */
 
             for (int i = 0; i < node->param_count; i++) {
                 int is_arr = node->is_array_param && node->is_array_param[i];
@@ -2172,35 +2687,74 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                             buf_appendf(&body, "    movss dword ptr [rbp %d], %s\n",
                                         param_offsets[i], param_xmm[xmm_slot]);
                         xmm_slot++;
+                    } else if (is_masm()) {
+                        if (node->param_types[i] == TYPE_F64)
+                            buf_appendf(&body,
+                                        "    movsd xmm0, qword ptr [rbp + %d]\n"
+                                        "    movsd qword ptr [rbp %d], xmm0\n",
+                                        48 + stack_slot * 8, param_offsets[i]);
+                        else
+                            buf_appendf(&body,
+                                        "    movss xmm0, dword ptr [rbp + %d]\n"
+                                        "    movss dword ptr [rbp %d], xmm0\n",
+                                        48 + stack_slot * 8, param_offsets[i]);
+                        stack_slot++;
                     }
                     continue;
                 }
 
-                int s = gp_slot;
-                if (s >= max_param_slots)
-                    continue;
-
                 if (is_str) {
                     LocalVar *v = funcctx_find_var(&fnctx, node->params[i]->value);
-                    buf_appendf(&body, "    mov qword ptr [rbp %d], %s\n",
-                                param_offsets[i], param_regs64[s]);
-                    if (s + 1 < max_param_slots && v)
+                    if (gp_slot < max_param_slots) {
                         buf_appendf(&body, "    mov qword ptr [rbp %d], %s\n",
-                                    v->len_offset, param_regs64[s + 1]);
-                    gp_slot += 2;
-                } else if (is_arr) {
-                    buf_appendf(&body, "    mov qword ptr [rbp %d], %s\n",
-                                param_offsets[i], param_regs64[s]);
+                                    param_offsets[i], param_regs64[gp_slot]);
+                    } else if (is_masm()) {
+                        buf_appendf(&body,
+                                    "    mov rax, qword ptr [rbp + %d]\n"
+                                    "    mov qword ptr [rbp %d], rax\n",
+                                    48 + stack_slot * 8, param_offsets[i]);
+                        stack_slot++;
+                    }
                     gp_slot++;
-                } else if (is_64bit_type(node->param_types[i])) {
-                    buf_appendf(&body, "    mov qword ptr [rbp %d], %s\n",
-                                param_offsets[i], param_regs64[s]);
-                    gp_slot++;
-                } else {
-                    buf_appendf(&body, "    mov dword ptr [rbp %d], %s\n",
-                                param_offsets[i], param_regs32[s]);
-                    gp_slot++;
+                    if (v) {
+                        if (gp_slot < max_param_slots) {
+                            buf_appendf(&body, "    mov qword ptr [rbp %d], %s\n",
+                                        v->len_offset, param_regs64[gp_slot]);
+                        } else if (is_masm()) {
+                            buf_appendf(&body,
+                                        "    mov rax, qword ptr [rbp + %d]\n"
+                                        "    mov qword ptr [rbp %d], rax\n",
+                                        48 + stack_slot * 8, v->len_offset);
+                            stack_slot++;
+                        }
+                        gp_slot++;
+                    }
+                    continue;
                 }
+
+                if (gp_slot < max_param_slots) {
+                    if (is_arr || is_64bit_type(node->param_types[i])) {
+                        buf_appendf(&body, "    mov qword ptr [rbp %d], %s\n",
+                                    param_offsets[i], param_regs64[gp_slot]);
+                    } else {
+                        buf_appendf(&body, "    mov dword ptr [rbp %d], %s\n",
+                                    param_offsets[i], param_regs32[gp_slot]);
+                    }
+                } else if (is_masm()) {
+                    if (is_arr || is_64bit_type(node->param_types[i])) {
+                        buf_appendf(&body,
+                                    "    mov rax, qword ptr [rbp + %d]\n"
+                                    "    mov qword ptr [rbp %d], rax\n",
+                                    48 + stack_slot * 8, param_offsets[i]);
+                    } else {
+                        buf_appendf(&body,
+                                    "    mov eax, dword ptr [rbp + %d]\n"
+                                    "    mov dword ptr [rbp %d], eax\n",
+                                    48 + stack_slot * 8, param_offsets[i]);
+                    }
+                    stack_slot++;
+                }
+                gp_slot++;
             }
 
             g_fc = &fnctx;
@@ -2243,20 +2797,29 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             break;
 
         case AST_VAR_DECL: {
-            int off = funcctx_add_local_typed(fc, node->var_name, node->var_type);
+            int off = funcctx_add_local_typed_named(fc, node->var_name, node->var_type,
+                                                    node->var_struct_name);
 
             LocalVar *v = funcctx_find_var(fc, node->var_name);
 
-            if (node->var_init) {
+            if (node->var_type == TYPE_STRUCT && node->var_init &&
+                expr_struct_name(fc, node->var_init)) {
+                /* 结构体整体拷贝: 目标地址 = 源地址的内容 */
+                int sz = type_size_named(node->var_type, node->var_struct_name);
+                gen_struct_base(cb, fc, node->var_init);
+                buf_appendf(cb, "    lea r11, [rbp %d]\n", off);
+                emit_struct_copy_regs(cb, sz);
+            } else if (node->var_init) {
                 if (is_float_type(node->var_type)) {
                     gen_expr(cb, fc, node->var_init);
-                    if (node->var_init->type == AST_NUMBER) {
+                    if (node->var_init->type == AST_NUMBER || node->var_init->type == AST_ENUM_VARIANT) {
                         if (node->var_type == TYPE_F64)
                             buf_append(cb, "    cvtsi2sd xmm0, eax\n");
                         else
                             buf_append(cb, "    cvtsi2ss xmm0, eax\n");
                     }
-                    if (node->var_init->type != AST_NUMBER && node->var_init->type != AST_FLOAT) {
+                    if (node->var_init->type != AST_NUMBER && node->var_init->type != AST_FLOAT
+                        && node->var_init->type != AST_ENUM_VARIANT) {
                         VarType init_type = expr_type(fc, node->var_init);
                         if (init_type == TYPE_F64 && node->var_type == TYPE_F32)
                             buf_append(cb, "    cvtsd2ss xmm0, xmm0\n");
@@ -2279,6 +2842,17 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     buf_append(cb, "    pxor xmm0, xmm0\n");
                     buf_appendf(cb, "    movss dword ptr [rbp %d], xmm0\n", off);
                 }
+            } else if (node->var_type == TYPE_STRUCT) {
+                /* 结构体局部变量：清零（栈上初始值不确定） */
+                int sz = type_size_named(node->var_type, node->var_struct_name);
+                for (int k = 0; k < sz; k += 8) {
+                    int chunk = (sz - k) >= 8 ? 8 : (sz - k);
+                    if (chunk == 8)
+                        buf_appendf(cb, "    mov qword ptr [rbp %d], 0\n", off + k);
+                    else
+                        for (int b = 0; b < chunk; b++)
+                            buf_appendf(cb, "    mov byte ptr [rbp %d], 0\n", off + k + b);
+                }
             }
             break;
         }
@@ -2290,18 +2864,38 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
 
         case AST_ASSIGN: {
             LocalVar *av = funcctx_find_var(fc, node->assign_name);
-            int target_is_float = (av && is_float_type(av->var_type)) ||
-                                  (!av && is_float_type(find_global_var_type(node->assign_name)));
+            VarType target_vt = av ? av->var_type
+                                   : find_global_var_type(node->assign_name);
+            const char *target_struct = av
+                ? (av->struct_name[0] ? av->struct_name : NULL)
+                : find_global_var_struct_name(node->assign_name);
+            if (target_vt == TYPE_STRUCT && target_struct &&
+                expr_struct_name(fc, node->assign_expr)) {
+                /* 结构体整体赋值 */
+                int sz = type_size_named(TYPE_STRUCT, target_struct);
+                gen_struct_base(cb, fc, node->assign_expr);
+                if (av) {
+                    buf_appendf(cb, "    lea r11, [rbp %d]\n", av->offset);
+                } else {
+                    char gname[128];
+                    emit_global_name(node->assign_name, gname, sizeof(gname));
+                    emit_symbol_lea(cb, "r11", gname);
+                }
+                emit_struct_copy_regs(cb, sz);
+                break;
+            }
+            int target_is_float = is_float_type(target_vt);
             if (target_is_float) {
                 gen_expr(cb, fc, node->assign_expr);
-                VarType vt = av ? av->var_type : find_global_var_type(node->assign_name);
-                if (node->assign_expr->type == AST_NUMBER) {
+                VarType vt = target_vt;
+                if (node->assign_expr->type == AST_NUMBER || node->assign_expr->type == AST_ENUM_VARIANT) {
                     if (vt == TYPE_F64)
                         buf_append(cb, "    cvtsi2sd xmm0, eax\n");
                     else
                         buf_append(cb, "    cvtsi2ss xmm0, eax\n");
                 }
-                if (node->assign_expr->type != AST_NUMBER && node->assign_expr->type != AST_FLOAT) {
+                if (node->assign_expr->type != AST_NUMBER && node->assign_expr->type != AST_FLOAT
+                    && node->assign_expr->type != AST_ENUM_VARIANT) {
                     VarType expr_t = expr_type(fc, node->assign_expr);
                     if (expr_t == TYPE_F64 && vt == TYPE_F32)
                         buf_append(cb, "    cvtsd2ss xmm0, xmm0\n");
@@ -2312,6 +2906,51 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             } else {
                 gen_expr(cb, fc, node->assign_expr);
                 emit_store_local(cb, fc, node->assign_name);
+            }
+            break;
+        }
+
+        case AST_FIELD_ASSIGN: {
+            const char *obj_struct = expr_struct_name(fc, node->field_object);
+            int off = obj_struct
+                ? struct_registry_field_offset(obj_struct, node->field_name) : -1;
+            if (off < 0) {
+                codegen_error("unknown field in field assignment");
+                break;
+            }
+            VarType ft = struct_registry_field_type(obj_struct, node->field_name);
+            gen_struct_base(cb, fc, node->field_object);
+            buf_appendf(cb, "    add rax, %d\n", off);
+            buf_append(cb, "    push rax\n");
+            gen_expr(cb, fc, node->field_value);
+            if (is_float_type(ft)) {
+                VarType vt = expr_type(fc, node->field_value);
+                if (type_is_integer(vt))
+                    buf_append(cb, ft == TYPE_F64
+                                       ? "    cvtsi2sd xmm0, eax\n"
+                                       : "    cvtsi2ss xmm0, eax\n");
+                else if (vt == TYPE_F64 && ft == TYPE_F32)
+                    buf_append(cb, "    cvtsd2ss xmm0, xmm0\n");
+                else if (vt == TYPE_F32 && ft == TYPE_F64)
+                    buf_append(cb, "    cvtss2sd xmm0, xmm0\n");
+            }
+            buf_append(cb, "    pop r11\n");
+            if (ft == TYPE_STRING) {
+                buf_append(cb, "    mov qword ptr [r11], rax\n");
+                buf_append(cb, "    mov qword ptr [r11 + 8], rdx\n");
+            } else if (is_float_type(ft)) {
+                if (ft == TYPE_F64)
+                    buf_append(cb, "    movsd qword ptr [r11], xmm0\n");
+                else
+                    buf_append(cb, "    movss dword ptr [r11], xmm0\n");
+            } else if (type_is_pointer(ft) || is_64bit_type(ft)) {
+                buf_append(cb, "    mov qword ptr [r11], rax\n");
+            } else if (is_1byte_type(ft)) {
+                buf_append(cb, "    mov byte ptr [r11], al\n");
+            } else if (is_2byte_type(ft)) {
+                buf_append(cb, "    mov word ptr [r11], ax\n");
+            } else {
+                buf_append(cb, "    mov dword ptr [r11], eax\n");
             }
             break;
         }
@@ -2429,6 +3068,18 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
         case AST_EXPR_STMT:
             gen_expr(cb, fc, node->expr);
             break;
+
+        case AST_DELETE: {
+            VarType pt = expr_type(fc, node->expr);
+            if (!type_is_pointer(pt))
+                codegen_error("delete requires a pointer");
+            gen_expr(cb, fc, node->expr);
+            buf_append(cb, "    mov rcx, rax\n");
+            buf_append(cb, "    sub rsp, 32\n");
+            buf_append(cb, "    call free\n");
+            buf_append(cb, "    add rsp, 32\n");
+            break;
+        }
 
         default:
             break;
@@ -2563,7 +3214,8 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
         if (stmt->type != AST_VAR_DECL || stmt->var_type == TYPE_STRING ||
             !stmt->var_init)
             continue;
-        if (stmt->var_init->type != AST_NUMBER && stmt->var_init->type != AST_FLOAT)
+        if (stmt->var_init->type != AST_NUMBER && stmt->var_init->type != AST_FLOAT
+            && stmt->var_init->type != AST_ENUM_VARIANT)
             continue;
 
         if (!has_init_int_globals) {
@@ -2637,10 +3289,13 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
         int is_init_number = (stmt->type == AST_VAR_DECL &&
                               stmt->var_type != TYPE_STRING &&
                               stmt->var_init && stmt->var_init->type == AST_NUMBER);
+        int is_init_enum = (stmt->type == AST_VAR_DECL &&
+                            stmt->var_type != TYPE_STRING &&
+                            stmt->var_init && stmt->var_init->type == AST_ENUM_VARIANT);
         int is_init_float = (stmt->type == AST_VAR_DECL &&
                              is_float_type(stmt->var_type) &&
                              stmt->var_init && stmt->var_init->type == AST_FLOAT);
-        if (is_init_string || is_init_number || is_init_float)
+        if (is_init_string || is_init_number || is_init_enum || is_init_float)
             continue;
 
         if (stmt->type == AST_VAR_DECL || stmt->type == AST_ARRAY_DECL) {
@@ -2665,8 +3320,10 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
                 if (is_str)
                     buf_append(&cb, "    QWORD 2 DUP (?)\n");
                 else if (stmt->type == AST_VAR_DECL) {
-                    int sz = type_size(stmt->var_type);
-                    if (sz == 8)      buf_append(&cb, "    QWORD ?\n");
+                    int sz = type_size_named(stmt->var_type, stmt->var_struct_name);
+                    if (stmt->var_type == TYPE_STRUCT || sz > 8)
+                        buf_appendf(&cb, "    QWORD %d DUP (?)\n", (sz + 7) / 8);
+                    else if (sz == 8) buf_append(&cb, "    QWORD ?\n");
                     else if (sz == 2) buf_append(&cb, "    WORD ?\n");
                     else if (sz == 1) buf_append(&cb, "    BYTE ?\n");
                     else              buf_append(&cb, "    DWORD ?\n");
@@ -2687,7 +3344,8 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
                 if (is_str)
                     buf_append(&cb, "    .zero 16\n");
                 else if (stmt->type == AST_VAR_DECL)
-                    buf_appendf(&cb, "    .zero %d\n", type_size(stmt->var_type));
+                    buf_appendf(&cb, "    .zero %d\n",
+                                type_size_named(stmt->var_type, stmt->var_struct_name));
                 else
                     buf_appendf(&cb, "    .zero %d\n",
                                 stmt->array_size * type_size(stmt->var_type));
@@ -2744,12 +3402,12 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
         {
             int found_src_name = 0;
             for (int i = 0; i < g_global_var_count; i++) {
-                if (strcmp(g_global_var_names[i], "matum_g_src_name") == 0)
+                if (strcmp(g_global_var_names[i], "src_name") == 0)
                     found_src_name = 1;
             }
             if (!found_src_name) {
                 for (int i = 0; i < g_global_array_count; i++) {
-                    if (strcmp(g_global_arrays[i], "matum_g_src_name") == 0)
+                    if (strcmp(g_global_arrays[i], "src_name") == 0)
                         found_src_name = 1;
                 }
             }

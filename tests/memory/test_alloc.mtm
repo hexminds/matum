@@ -1,0 +1,47 @@
+// tests/memory/test_alloc.mtm — L1 分配原语与溢出检查
+function main(): int {
+    // alloc / dealloc
+    let p: pointer(byte) = alloc(16);
+    print(p != null);
+    dereference(p) = 42;
+    print(dereference(p));
+
+    // realloc 扩容且保留内容（realloc(null, n) 等价于 alloc(n)）
+    let q: pointer(byte) = realloc(null, 8);
+    dereference(q) = 7;
+    let q2: pointer(byte) = realloc(q, 64);
+    print(q2 != null);
+    print(dereference(q2));
+
+    // dealloc(null) 无副作用
+    dealloc(null);
+    print(1);
+
+    // usize 溢出助手（当前 usize 算术为 32 位，2^31 视为上界）
+    print(usize_add_overflow(1, 2));
+    print(usize_add_overflow(2147483640, 100));
+    print(usize_mul_overflow(3, 4));
+    print(usize_mul_overflow(46340, 46340));
+    print(usize_mul_overflow(65536, 65536));
+
+    // memory_* 包装：零长度安全
+    let a: pointer(byte) = alloc(4);
+    let b: pointer(byte) = alloc(4);
+    memory_set(a, 65, 3);
+    memory_copy(b, a, 3);
+    print(memory_compare(a, b, 3));
+    print(dereference(b + 2));
+    memory_set(a, 0, 0);
+    print(memory_compare(a, b, 0));
+
+    // 错误码常量
+    print(STRING_OK());
+    print(STRING_ERR_OUT_OF_MEMORY());
+    print(STRING_ERR_INVALID_UTF8());
+
+    dealloc(a);
+    dealloc(b);
+    dealloc(q2);
+    dealloc(p);
+    return 0;
+}

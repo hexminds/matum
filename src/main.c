@@ -34,68 +34,90 @@ static int readable_file(const char *path) {
     return 1;
 }
 
+/* Build the path of a prelude file living next to `base` (a path inside
+ * src/lib). Returns 0 when the path does not fit. */
+static int sibling_lib_path(char *out, size_t out_size, const char *base,
+                            const char *name) {
+    snprintf(out, out_size, "%s", base);
+    char *slash = strrchr(out, '\\');
+    char *slash2 = strrchr(out, '/');
+    if (slash2 && (!slash || slash2 > slash))
+        slash = slash2;
+    if (slash) {
+        slash[1] = '\0';
+        size_t dir_len = strlen(out);
+        if (dir_len + strlen(name) + 1 > out_size)
+            return 0;
+        memcpy(out + dir_len, name, strlen(name) + 1);
+    } else {
+        if (strlen(name) + 1 > out_size)
+            return 0;
+        snprintf(out, out_size, "%s", name);
+    }
+    return 1;
+}
+
+/* Read and concatenate the prelude: stdio.mtm (common) + bytebuffer.mtm +
+ * memory.mtm + buffer.mtm + fileio_intrinsics.mtm + platform stdio.
+ * fileio_intrinsics declares the __file_* intrinsics so that programs which
+ * do raw file I/O without importing src/lib/fileio.mtm (notably the
+ * self-hosted compiler matumc.mtm) can call them directly. */
 static char *read_stdio_pair(const char *common_path, const char *platform_path) {
     char buffer_path[1024];
     char memory_path[1024];
-    snprintf(buffer_path, sizeof(buffer_path), "%s", common_path);
-    char *slash = strrchr(buffer_path, '\\');
-    char *slash2 = strrchr(buffer_path, '/');
-    if (slash2 && (!slash || slash2 > slash))
-        slash = slash2;
-    if (slash) {
-        slash[1] = '\0';
-        size_t dir_len = strlen(buffer_path);
-        if (dir_len + sizeof("bytebuffer.mtm") > sizeof(buffer_path))
-            return NULL;
-        memcpy(buffer_path + dir_len, "bytebuffer.mtm", sizeof("bytebuffer.mtm"));
-    } else {
-        snprintf(buffer_path, sizeof(buffer_path), "bytebuffer.mtm");
-    }
-    snprintf(memory_path, sizeof(memory_path), "%s", common_path);
-    slash = strrchr(memory_path, '\\');
-    slash2 = strrchr(memory_path, '/');
-    if (slash2 && (!slash || slash2 > slash))
-        slash = slash2;
-    if (slash) {
-        slash[1] = '\0';
-        size_t dir_len = strlen(memory_path);
-        if (dir_len + sizeof("memory.mtm") > sizeof(memory_path))
-            return NULL;
-        memcpy(memory_path + dir_len, "memory.mtm", sizeof("memory.mtm"));
-    } else {
-        snprintf(memory_path, sizeof(memory_path), "memory.mtm");
-    }
+    char owned_buffer_path[1024];
+    char fileio_path[1024];
+    if (!sibling_lib_path(buffer_path, sizeof(buffer_path), common_path,
+                          "bytebuffer.mtm") ||
+        !sibling_lib_path(memory_path, sizeof(memory_path), common_path,
+                          "memory.mtm") ||
+        !sibling_lib_path(owned_buffer_path, sizeof(owned_buffer_path),
+                          common_path, "buffer.mtm") ||
+        !sibling_lib_path(fileio_path, sizeof(fileio_path), common_path,
+                          "fileio_intrinsics.mtm"))
+        return NULL;
 
     if (!readable_file(common_path) || !readable_file(platform_path) ||
-        !readable_file(buffer_path) || !readable_file(memory_path))
+        !readable_file(buffer_path) || !readable_file(memory_path) ||
+        !readable_file(owned_buffer_path) || !readable_file(fileio_path))
         return NULL;
 
     char *common = read_file(common_path);
     char *buffer = read_file(buffer_path);
     char *memory = read_file(memory_path);
+    char *owned_buffer = read_file(owned_buffer_path);
+    char *fileio = read_file(fileio_path);
     char *platform = read_file(platform_path);
-    if (!common || !buffer || !memory || !platform) {
+    if (!common || !buffer || !memory || !owned_buffer || !fileio ||
+        !platform) {
         free(common);
         free(buffer);
         free(memory);
+        free(owned_buffer);
+        free(fileio);
         free(platform);
         return NULL;
     }
 
     size_t len = strlen(common) + strlen(buffer) + strlen(memory) +
-                 strlen(platform) + 4;
+                 strlen(owned_buffer) + strlen(fileio) + strlen(platform) + 6;
     char *out = (char *)malloc(len);
     if (!out) {
         free(common);
         free(buffer);
         free(memory);
+        free(owned_buffer);
+        free(fileio);
         free(platform);
         return NULL;
     }
-    snprintf(out, len, "%s\n%s\n%s\n%s", common, buffer, memory, platform);
+    snprintf(out, len, "%s\n%s\n%s\n%s\n%s\n%s", common, buffer, memory,
+             owned_buffer, fileio, platform);
     free(common);
     free(buffer);
     free(memory);
+    free(owned_buffer);
+    free(fileio);
     free(platform);
     return out;
 }

@@ -1,0 +1,11 @@
+struct Base {
+    a: int;
+}
+
+struct Derived : Base {
+    b: int;
+}
+
+function main(): int {
+    return 0;
+}

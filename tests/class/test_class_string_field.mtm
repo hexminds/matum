@@ -1,0 +1,26 @@
+class Named {
+    label: String;
+    id: int;
+
+    function set_label(s: String): void {
+        self.label = s;
+    }
+}
+
+class Tagged : Named {
+    tag: String;
+}
+
+function main(): int {
+    let t: Tagged;
+    t.id = 7;
+    t.set_label("hello");
+    t.tag = "world";
+
+    print(t.label);
+    println();
+    print(t.tag);
+    println();
+    print(t.id);
+    return 0;
+}

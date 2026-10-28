@@ -1,0 +1,361 @@
+// Owning containers (kernel layer L5, see documents/design/memory.md):
+//   ByteBuffer - owned, growable byte storage
+//   StrBuf     - owned, growable UTF-8 text (append validates UTF-8)
+//   Vec        - owned, growable array of usize (stopgap until generics)
+//
+// Ownership rules (memory.md §7.1/§7.2):
+//  - every container provides init/deinit; the CALLER must invoke deinit
+//    explicitly (the language has no destructors; delete only frees);
+//  - containers must not be copied by value (bitwise copy would share the
+//    heap block and double-free on deinit); use clone() instead;
+//  - methods are failure-atomic: on allocation failure the object is
+//    left unchanged and the method returns 0 (false).
+//
+// Language constraints shaping the API (current compiler):
+//  - struct-by-value parameters/returns are not supported, so views are
+//    passed in/out through pointer(Slice) / pointer(Str) parameters;
+//  - usize arithmetic is 32-bit modular, so capacities are capped below 2^31
+//    (see usize_add_overflow / usize_mul_overflow in memory.mtm).
+
+// ---- UTF-8 validation (strict; port of sys_string.c) ----
+// Returns STRING_OK() when p[0..n) is valid UTF-8, otherwise an error code.
+// On STRING_ERR_INVALID_UTF8 the failing byte index is stored through
+// error_offset (when error_offset is not null).
+function utf8_validate(p: pointer(byte), n: usize,
+                       error_offset: pointer(usize)): int {
+    if (n != 0 && p == null) { return STRING_ERR_INVALID_ARGUMENT(); }
+
+    let i: usize = 0;
+    while (i < n) {
+        let b0: int = dereference(p + i);
+
+        if (b0 <= 127) {                        // 0x00..0x7F ASCII
+            i = i + 1;
+            continue;
+        }
+
+        if (b0 >= 194 && b0 <= 223) {           // 0xC2..0xDF: 2-byte lead
+            if (i + 1 < n) {
+                let b1: int = dereference(p + i + 1);
+                if (b1 >= 128 && b1 < 192) {
+                    i = i + 2;
+                    continue;
+                }
+            }
+            if (error_offset != null) { dereference(error_offset) = i; }
+            return STRING_ERR_INVALID_UTF8();
+        }
+
+        if (b0 >= 224 && b0 <= 239) {           // 0xE0..0xEF: 3-byte lead
+            if (i + 2 >= n) {
+                if (error_offset != null) { dereference(error_offset) = i; }
+                return STRING_ERR_INVALID_UTF8();
+            }
+            let b1: int = dereference(p + i + 1);
+            let b2: int = dereference(p + i + 2);
+            if (b1 < 128 || b1 >= 192 || b2 < 128 || b2 >= 192) {
+                if (error_offset != null) { dereference(error_offset) = i; }
+                return STRING_ERR_INVALID_UTF8();
+            }
+            if ((b0 == 224 && b1 < 160) ||      // overlong
+                (b0 == 237 && b1 >= 160)) {     // UTF-16 surrogate
+                if (error_offset != null) { dereference(error_offset) = i; }
+                return STRING_ERR_INVALID_UTF8();
+            }
+            i = i + 3;
+            continue;
+        }
+
+        if (b0 >= 240 && b0 <= 244) {           // 0xF0..0xF4: 4-byte lead
+            if (i + 3 >= n) {
+                if (error_offset != null) { dereference(error_offset) = i; }
+                return STRING_ERR_INVALID_UTF8();
+            }
+            let b1: int = dereference(p + i + 1);
+            let b2: int = dereference(p + i + 2);
+            let b3: int = dereference(p + i + 3);
+            if (b1 < 128 || b1 >= 192 || b2 < 128 || b2 >= 192 ||
+                b3 < 128 || b3 >= 192) {
+                if (error_offset != null) { dereference(error_offset) = i; }
+                return STRING_ERR_INVALID_UTF8();
+            }
+            if ((b0 == 240 && b1 < 144) ||      // overlong
+                (b0 == 244 && b1 > 143)) {      // above U+10FFFF
+                if (error_offset != null) { dereference(error_offset) = i; }
+                return STRING_ERR_INVALID_UTF8();
+            }
+            i = i + 4;
+            continue;
+        }
+
+        // 0x80..0xC1 and 0xF5..0xFF can never start a valid sequence.
+        if (error_offset != null) { dereference(error_offset) = i; }
+        return STRING_ERR_INVALID_UTF8();
+    }
+    return STRING_OK();
+}
+
+// ---- ByteBuffer: owned, growable byte storage ----
+
+class ByteBuffer {
+    data: pointer(byte);
+    length: usize;
+    capacity: usize;
+
+    function init(): void {
+        self.data = null;
+        self.length = 0;
+        self.capacity = 0;
+    }
+
+    function deinit(): void {
+        if (self.data != null) { dealloc(self.data); }
+        self.data = null;
+        self.length = 0;
+        self.capacity = 0;
+    }
+
+    function is_empty(): bool {
+        return self.length == 0;
+    }
+
+    // Ensure capacity for at least `needed` bytes.
+    // Returns 0 on failure; the buffer is then left unchanged.
+    function reserve(needed: usize): bool {
+        if (needed < 0 || needed >= 2147483647) { return 0; }
+        if (needed <= self.capacity) { return 1; }
+
+        let new_cap: usize = 8;
+        if (self.capacity > new_cap) { new_cap = self.capacity; }
+        while (new_cap < needed) {
+            if (usize_add_overflow(new_cap, new_cap)) {
+                new_cap = needed;
+            } else {
+                new_cap = new_cap + new_cap;
+            }
+        }
+
+        let p: pointer(byte) = realloc(self.data, new_cap);
+        if (p == null) { return 0; }
+        self.data = p;
+        self.capacity = new_cap;
+        return 1;
+    }
+
+    // Append n bytes from p. Failure leaves the buffer unchanged.
+    function append_bytes(p: pointer(byte), n: usize): bool {
+        if (n == 0) { return 1; }
+        if (p == null) { return 0; }
+        if (usize_add_overflow(self.length, n)) { return 0; }
+        let total: usize = self.length + n;
+        if (self.reserve(total) == 0) { return 0; }
+        memory_copy(self.data + self.length, p, n);
+        self.length = total;
+        return 1;
+    }
+
+    // Append a borrowed slice. Failure leaves the buffer unchanged.
+    function append_slice(s: pointer(Slice)): bool {
+        let v: pointer(Slice) = s;
+        if (v == null) { return 0; }
+        return self.append_bytes(v.data, v.length);
+    }
+
+    // Export the current contents as a borrowed Slice through `out`.
+    // The view must not outlive the buffer.
+    function as_slice(out: pointer(Slice)): void {
+        let o: pointer(Slice) = out;
+        o.data = self.data;
+        o.length = self.length;
+    }
+
+    // Byte at index; -1 when out of range.
+    function byte_at(i: usize): int {
+        if (i >= self.length) { return -1; }
+        return dereference(self.data + i);
+    }
+
+    // Deep copy on the heap; caller owns the result (deinit + delete).
+    // Returns null on allocation failure.
+    function clone(): pointer(ByteBuffer) {
+        let copy: pointer(ByteBuffer) = new ByteBuffer();
+        copy.init();
+        if (self.length > 0) {
+            if (copy.append_bytes(self.data, self.length) == 0) {
+                copy.deinit();
+                delete copy;
+                return null;
+            }
+        }
+        return copy;
+    }
+}
+
+// ---- StrBuf: owned, growable UTF-8 text ----
+// Same storage discipline as ByteBuffer; appends validate UTF-8 so the
+// contents always hold valid UTF-8 (see memory.md §5.4).
+
+class StrBuf {
+    data: pointer(byte);
+    length: usize;
+    capacity: usize;
+
+    function init(): void {
+        self.data = null;
+        self.length = 0;
+        self.capacity = 0;
+    }
+
+    function deinit(): void {
+        if (self.data != null) { dealloc(self.data); }
+        self.data = null;
+        self.length = 0;
+        self.capacity = 0;
+    }
+
+    function is_empty(): bool {
+        return self.length == 0;
+    }
+
+    function reserve(needed: usize): bool {
+        if (needed < 0 || needed >= 2147483647) { return 0; }
+        if (needed <= self.capacity) { return 1; }
+
+        let new_cap: usize = 8;
+        if (self.capacity > new_cap) { new_cap = self.capacity; }
+        while (new_cap < needed) {
+            if (usize_add_overflow(new_cap, new_cap)) {
+                new_cap = needed;
+            } else {
+                new_cap = new_cap + new_cap;
+            }
+        }
+
+        let p: pointer(byte) = realloc(self.data, new_cap);
+        if (p == null) { return 0; }
+        self.data = p;
+        self.capacity = new_cap;
+        return 1;
+    }
+
+    // Append UTF-8 bytes; invalid UTF-8 is rejected (returns 0) and leaves
+    // the buffer unchanged. Use utf8_validate for the error offset.
+    function append_text(p: pointer(byte), n: usize): bool {
+        if (n == 0) { return 1; }
+        if (p == null) { return 0; }
+        if (utf8_validate(p, n, null) != STRING_OK()) { return 0; }
+        if (usize_add_overflow(self.length, n)) { return 0; }
+        let total: usize = self.length + n;
+        if (self.reserve(total) == 0) { return 0; }
+        memory_copy(self.data + self.length, p, n);
+        self.length = total;
+        return 1;
+    }
+
+    // Append a borrowed Str view. Failure leaves the buffer unchanged.
+    function append_str(s: pointer(Str)): bool {
+        let v: pointer(Str) = s;
+        if (v == null) { return 0; }
+        return self.append_text(v.ptr, v.length);
+    }
+
+    // Export the contents as a borrowed Str through `out`.
+    function as_str(out: pointer(Str)): void {
+        let o: pointer(Str) = out;
+        o.ptr = self.data;
+        o.length = self.length;
+    }
+
+    // Byte at index; -1 when out of range.
+    function byte_at(i: usize): int {
+        if (i >= self.length) { return -1; }
+        return dereference(self.data + i);
+    }
+
+    // Deep copy on the heap; caller owns the result (deinit + delete).
+    function clone(): pointer(StrBuf) {
+        let copy: pointer(StrBuf) = new StrBuf();
+        copy.init();
+        if (self.length > 0) {
+            if (copy.append_text(self.data, self.length) == 0) {
+                copy.deinit();
+                delete copy;
+                return null;
+            }
+        }
+        return copy;
+    }
+}
+
+// ---- Vec: owned, growable array of usize elements ----
+// Element type is usize (pointer-sized) until the language has generics;
+// see memory.md §9.
+
+class Vec {
+    data: pointer(usize);
+    length: usize;
+    capacity: usize;
+
+    function init(): void {
+        self.data = null;
+        self.length = 0;
+        self.capacity = 0;
+    }
+
+    function deinit(): void {
+        if (self.data != null) { dealloc(cast(pointer(byte), self.data)); }
+        self.data = null;
+        self.length = 0;
+        self.capacity = 0;
+    }
+
+    function is_empty(): bool {
+        return self.length == 0;
+    }
+
+    // Ensure capacity for at least `needed` elements (8 bytes each).
+    function reserve(needed: usize): bool {
+        if (needed < 0 || needed >= 268435456) { return 0; }   // 2^31 / 8
+        if (needed <= self.capacity) { return 1; }
+
+        let new_cap: usize = 4;
+        if (self.capacity > new_cap) { new_cap = self.capacity; }
+        while (new_cap < needed) {
+            if (usize_add_overflow(new_cap, new_cap)) {
+                new_cap = needed;
+            } else {
+                new_cap = new_cap + new_cap;
+            }
+        }
+
+        let bytes: usize = new_cap * 8;
+        let p: pointer(usize) =
+            cast(pointer(usize), realloc(cast(pointer(byte), self.data), bytes));
+        if (p == null) { return 0; }
+        self.data = p;
+        self.capacity = new_cap;
+        return 1;
+    }
+
+    // Append one element. Failure leaves the vector unchanged.
+    function push(v: usize): bool {
+        if (usize_add_overflow(self.length, 1)) { return 0; }
+        if (self.reserve(self.length + 1) == 0) { return 0; }
+        dereference(self.data + self.length) = v;
+        self.length = self.length + 1;
+        return 1;
+    }
+
+    // Element at index; 0 when out of range.
+    function get(i: usize): usize {
+        if (i >= self.length) { return 0; }
+        return dereference(self.data + i);
+    }
+
+    // Overwrite element at index; 0 when out of range.
+    function set(i: usize, v: usize): bool {
+        if (i >= self.length) { return 0; }
+        dereference(self.data + i) = v;
+        return 1;
+    }
+}

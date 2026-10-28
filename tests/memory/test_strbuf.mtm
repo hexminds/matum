@@ -1,0 +1,72 @@
+// tests/memory/test_strbuf.mtm — StrBuf 与 UTF-8 校验
+function main(): int {
+    let raw: pointer(byte) = alloc(8);
+    let off: usize = 0;
+
+    // 合法 UTF-8: "A" + 0xE4 0xBD 0xA0（你）
+    dereference(raw) = 65;
+    dereference(raw + 1) = 228;
+    dereference(raw + 2) = 189;
+    dereference(raw + 3) = 160;
+    print(utf8_validate(raw, 4, address(off)));
+    print(off);
+
+    let sb: StrBuf;
+    sb.init();
+    print(sb.append_text(raw, 4));
+    print(sb.length);
+
+    // append_str
+    let view: Str;
+    view.ptr = raw;
+    view.length = 4;
+    print(sb.append_str(address(view)));
+    print(sb.length);
+
+    // 非法 UTF-8：0x80 作起始字节；失败不改变原状态
+    dereference(raw) = 128;
+    print(sb.append_text(raw, 1));
+    print(sb.length);
+    print(utf8_validate(raw, 1, address(off)));
+    print(off);
+
+    // 截断的 2 字节序列
+    dereference(raw) = 195;
+    print(utf8_validate(raw, 1, address(off)));
+
+    // 过长编码：0xE0 0x80 0x80
+    dereference(raw) = 224;
+    dereference(raw + 1) = 128;
+    dereference(raw + 2) = 128;
+    print(utf8_validate(raw, 3, address(off)));
+
+    // UTF-16 代理区：0xED 0xA0 0x80
+    dereference(raw) = 237;
+    dereference(raw + 1) = 160;
+    dereference(raw + 2) = 128;
+    print(utf8_validate(raw, 3, address(off)));
+
+    // 合法 4 字节：0xF0 0x90 0x80 0x80（U+10000）
+    dereference(raw) = 240;
+    dereference(raw + 1) = 144;
+    dereference(raw + 2) = 128;
+    dereference(raw + 3) = 128;
+    print(utf8_validate(raw, 4, address(off)));
+
+    // as_str 导出借用视图
+    let out: Str;
+    sb.as_str(address(out));
+    print(out.length);
+    print(dereference(out.ptr));
+
+    // clone
+    let c: pointer(StrBuf) = sb.clone();
+    print(c != null);
+    print(c.length);
+    c.deinit();
+    delete c;
+
+    sb.deinit();
+    dealloc(raw);
+    return 0;
+}

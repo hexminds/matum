@@ -105,6 +105,12 @@ $TestCases = @(
         ExpectOutput = "42`n-100`n0`n65`n66`n0`n30`n30"
     }
     @{
+        Name     = "datatypes/test_struct"
+        File     = "tests/datatypes/test_struct.mtm"
+        Type     = "run"
+        ExpectOutput = "10`n20`n30`nlocal11`n32`nglobal"
+    }
+    @{
         Name     = "datatypes/test_f32"
         File     = "tests/datatypes/float/test_f32.mtm"
         Type     = "run"

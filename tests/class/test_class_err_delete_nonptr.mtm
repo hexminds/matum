@@ -1,0 +1,5 @@
+function main(): int {
+    let x: int = 5;
+    delete x;
+    return 0;
+}

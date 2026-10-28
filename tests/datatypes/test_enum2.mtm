@@ -1,0 +1,36 @@
+enum Color {
+    RED,
+    GREEN,
+    BLUE
+}
+
+enum Status {
+    OK = 200,
+    NOT_FOUND = 404,
+    ERROR = 500
+}
+
+function main(): int {
+    let c: Color = Color.RED;
+    let result: int = 0;
+
+    if (c == Color.RED) {
+        result = 1;
+    }
+    if (Color.GREEN == 1) {
+        result = result + 1;
+    }
+    if (Color.BLUE == 2) {
+        result = result + 1;
+    }
+    if (Status.OK == 200) {
+        result = result + 10;
+    }
+    if (Status.NOT_FOUND == 404) {
+        result = result + 100;
+    }
+    if (Status.ERROR == 500) {
+        result = result + 1000;
+    }
+    return result;
+}

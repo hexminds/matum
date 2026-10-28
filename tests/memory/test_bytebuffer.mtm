@@ -1,0 +1,53 @@
+// tests/memory/test_bytebuffer.mtm — ByteBuffer 拥有型容器
+function main(): int {
+    let b: ByteBuffer;
+    b.init();
+    print(b.is_empty());
+
+    // append_bytes：触发 0 -> 8 扩容
+    let raw: pointer(byte) = alloc(5);
+    dereference(raw) = 104;
+    dereference(raw + 1) = 101;
+    dereference(raw + 2) = 108;
+    dereference(raw + 3) = 108;
+    dereference(raw + 4) = 111;
+    print(b.append_bytes(raw, 5));
+    print(b.length);
+    print(b.capacity);
+
+    // append_slice
+    let s: Slice;
+    s.data = raw;
+    s.length = 5;
+    print(b.append_slice(address(s)));
+    print(b.length);
+    print(b.capacity);
+
+    // as_slice + byte_at
+    let view: Slice;
+    b.as_slice(address(view));
+    print(view.length);
+    print(b.byte_at(0));
+    print(b.byte_at(9));
+    print(b.byte_at(10));
+
+    // 失败原子性：超限 reserve 失败且状态不变
+    print(b.reserve(2147483647));
+    print(b.length);
+    print(b.capacity);
+
+    // clone 是深拷贝：改副本不影响原对象
+    let c: pointer(ByteBuffer) = b.clone();
+    print(c != null);
+    print(c.length);
+    dereference(c.data) = 72;
+    print(c.byte_at(0));
+    print(b.byte_at(0));
+
+    c.deinit();
+    delete c;
+    b.deinit();
+    dealloc(raw);
+    print(b.is_empty());
+    return 0;
+}

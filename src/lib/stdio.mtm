@@ -31,7 +31,7 @@ function print_char(c: int): void {
     putchar(c);
 }
 
-function print_int(n: int): void {
+export function print_int(n: int): void {
     __io_ensure();
     if (n < 0) {
         __io_putc(45);          // '-'
@@ -48,7 +48,7 @@ function print(n: int): void {
     __io_putc(10);              // '\n'
 }
 
-function println(): void {
+export function println(): void {
     __io_ensure();
     __io_putc(10);
 }
@@ -65,7 +65,7 @@ function print_chars(s: char[]): void {
 
 // ---------- String 切片查询 ----------
 
-function str_len(s: String): int {
+export function str_len(s: String): int {
     return __str_len(s);
 }
 
@@ -73,15 +73,15 @@ function str_is_empty(s: String): int {
     return __str_len(s) == 0;
 }
 
-function str_byte_at(s: String, i: int): int {
+export function str_byte_at(s: String, i: int): int {
     return s[i];
 }
 
-function str_slice(s: String, start: int, end: int): String {
+export function str_slice(s: String, start: int, end: int): String {
     return __str_slice(s, start, end);
 }
 
-function str_eq(a: String, b: String): int {
+export function str_eq(a: String, b: String): int {
     let na: i32 = __str_len(a);
     let nb: i32 = __str_len(b);
     if (na != nb) { return 0; }
@@ -94,7 +94,7 @@ function str_eq(a: String, b: String): int {
 }
 
 // String 是 UTF-8 字节切片
-function print(s: String): void {
+export function print(s: String): void {
     __io_ensure();
     let n: i32 = __str_len(s);
     let i: i32 = 0;

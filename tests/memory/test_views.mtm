@@ -1,0 +1,50 @@
+// tests/memory/test_views.mtm — L2 memory_move 重叠拷贝 / L3 CStr / L4 StringResult
+function main(): int {
+    // memory_move：目标与源重叠（右移），memmove 语义保证正确
+    let buf: pointer(byte) = alloc(8);
+    dereference(buf) = 65;
+    dereference(buf + 1) = 66;
+    dereference(buf + 2) = 67;
+    dereference(buf + 3) = 68;
+    memory_move(buf + 2, buf, 4);          // A B A B C D
+    print(dereference(buf + 2));
+    print(dereference(buf + 5));
+
+    // memory_move：左移重叠
+    memory_move(buf, buf + 2, 4);          // A B C D C D
+    print(dereference(buf));
+    print(dereference(buf + 3));
+
+    // memory_move 零长度安全
+    memory_move(buf, buf + 2, 0);
+    print(dereference(buf));
+
+    // CStr：借用的 NUL 结尾串
+    dereference(buf + 4) = 0;
+    let cs: CStr;
+    cs.ptr = buf;
+    print(dereference(cs.ptr));
+    print(dereference(cs.ptr + 3));
+    print(dereference(cs.ptr + 4));
+
+    // StringResult：承载 utf8_validate 的错误码与偏移
+    dereference(buf) = 65;
+    dereference(buf + 1) = 128;            // 非法起始字节，位于偏移 1
+    let off: usize = 0;
+    let r: StringResult;
+    r.error = utf8_validate(buf, 2, address(off));
+    r.offset = off;
+    print(r.error);
+    print(r.offset);
+
+    // 合法输入：error = STRING_OK()，offset 不变
+    dereference(buf + 1) = 66;
+    off = 0;
+    r.error = utf8_validate(buf, 2, address(off));
+    r.offset = off;
+    print(r.error);
+    print(r.offset);
+
+    dealloc(buf);
+    return 0;
+}

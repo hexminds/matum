@@ -1,0 +1,2 @@
+enum Color { RED, GREEN, BLUE }
+function main(): int { return 0; }

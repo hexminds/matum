@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "类与继承",
+    "description": "类定义、字段与方法、self 绑定、单继承（字段继承、方法继承、多级继承、方法覆盖），以及 new/delete 堆分配与 init 构造"
+  },
+  "en": {
+    "name": "Classes",
+    "description": "Class definitions, fields and methods, self binding, single inheritance (field/method inheritance, multilevel chains, method override), and new/delete heap allocation with init construction"
+  },
+  "order": 10
+}

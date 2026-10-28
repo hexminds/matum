@@ -1,0 +1,54 @@
+class Box {
+    w: int;
+    h: int;
+}
+
+class Node {
+    value: int;
+    next: pointer(Node);
+}
+
+class Acc {
+    total: int;
+
+    function init(start: int): void {
+        self.total = start;
+    }
+
+    function sum(): int {
+        return self.total;
+    }
+}
+
+function main(): int {
+    let a: pointer(Box) = new Box();
+    print(a.w);
+    print(a.h);
+    a.w = 5;
+    a.h = 6;
+    print(a.w * a.h);
+
+    let b: pointer(Box) = new Box;
+    print(b.w);
+
+    let n: pointer(Node) = new Node();
+    n.value = 42;
+    n.next = new Node();
+    n.next.value = 7;
+    print(n.value);
+    print(n.next.value);
+
+    // 写了 () 才调用 init
+    let acc: pointer(Acc) = new Acc;
+    print(acc.sum());
+    let acc2: pointer(Acc) = new Acc(4);
+    print(acc2.sum());
+
+    delete n.next;
+    delete n;
+    delete a;
+    delete b;
+    delete acc;
+    delete acc2;
+    return 0;
+}

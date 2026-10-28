@@ -9,9 +9,6 @@ struct Point {
     label: String;
 }
 
-let src_buf: char [131072];
-let src_len: int;
-let src_name: char [512];
 let global_point: Point;
 
 function main(): int {

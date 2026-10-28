@@ -26,6 +26,12 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "3`n7`n20`n3`n2`n14`n40"
     }
+    @{
+        Name     = "basics/test_bitwise"
+        File     = "tests/basics/test_bitwise.mtm"
+        Type     = "run"
+        ExpectOutput = "=== Bitwise AND ===0`n170`n=== Bitwise OR ===255`n60`n=== Bitwise XOR ===240`n255`n=== Bitwise NOT ===-1`n-16`n=== Left Shift ===1`n2`n4`n16`n12`n=== Right Shift ===16`n8`n4`n1`n=== Combined ===15`n19"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Basics"

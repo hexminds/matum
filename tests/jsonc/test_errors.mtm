@@ -1,0 +1,36 @@
+// tests/jsonc/test_errors.mtm — 错误码与行列定位
+import "../../src/applications/jsonc/jsonc.mtm";
+
+function check(text: String, tag: String): void {
+    let err: int = 0;
+    let line: int = 0;
+    let col: int = 0;
+    let v: pointer(JsonValue) = jsonc_parse(text, address(err), address(line), address(col));
+    print(tag);
+    print(err);
+    print(jsonc_error_string(err));
+    print(line);
+    print(col);
+    if (v != null) { jsonc_free(v); }
+}
+
+function main(): int {
+    check("", "empty");
+    check("   ", "blank");
+    check("\"abc", "unterminated");
+    check("\"a\\q\"", "escape");
+    check("\"a\\u12\"", "hexshort");
+    check("\"a\nb\"", "control");
+    check("[1 /* x", "comment");
+    check("{\"a\" 1}", "colon");
+    check("{a:1}", "key");
+    check("[1,2]x", "trailing");
+    check("[1,,2]", "gap");
+    check("tru", "literal");
+    check("01", "leadingzero");
+    check("1.", "dot");
+    check("-", "minus");
+    check("1e", "exp");
+    check("{,}", "comma");
+    return 0;
+}

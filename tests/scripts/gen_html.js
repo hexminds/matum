@@ -5,7 +5,7 @@ const reportDir = path.join(__dirname, '..', 'test_reports');
 const jsonPath = path.join(reportDir, 'results.json');
 const htmlPath = path.join(reportDir, 'report.html');
 
-const data = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+const data = JSON.parse(fs.readFileSync(jsonPath, 'utf8').replace(/^\uFEFF/, ''));
 
 const escape = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r/g, '');
 

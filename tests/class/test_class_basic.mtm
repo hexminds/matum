@@ -1,0 +1,28 @@
+class Counter {
+    value: int;
+    step: int;
+
+    function init(v: int, s: int): void {
+        self.value = v;
+        self.step = s;
+    }
+
+    function inc(): int {
+        self.value = self.value + self.step;
+        return self.value;
+    }
+
+    function get(): int {
+        return self.value;
+    }
+}
+
+function main(): int {
+    let c: Counter;
+    c.init(10, 3);
+    print(c.get());
+    print(c.inc());
+    print(c.inc());
+    print(c.get());
+    return 0;
+}

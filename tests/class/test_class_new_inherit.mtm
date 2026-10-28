@@ -1,0 +1,30 @@
+// new 与继承：派生类未定义 init 时沿继承链使用基类 init
+class Base {
+    v: int;
+
+    function init(n: int): void {
+        self.v = n;
+    }
+
+    function get(): int {
+        return self.v;
+    }
+}
+
+class Derived : Base {
+    extra: int;
+
+    function twice(): int {
+        return self.v * 2;
+    }
+}
+
+function main(): int {
+    let d: pointer(Derived) = new Derived(21);
+    print(d.get());
+    print(d.twice());
+    d.extra = 5;
+    print(d.extra);
+    delete d;
+    return 0;
+}
