@@ -1,7 +1,7 @@
 # Matum 内存管理实现说明
 
 > 本文是 [memory.md](../design/memory.md)（设计文档）的配套实现说明，记录内存管理内核的实际落地点、对外 API 与使用约定。
-> 实现日期：2026-10-28。全量回归：60/60 通过。
+> 实现日期：2026-10-28（2026-10-29 同步更新）。全量回归：96/96 通过。
 
 ## 1. 总览
 
@@ -52,7 +52,7 @@ struct CStr  { ptr: pointer(byte); }                   // 借用的 NUL 结尾�
 
 ## 4. L4：错误模型
 
-语言无 enum，错误码用返回常量的函数表达：
+语言已支持 enum，但内存内核的错误码仍沿用返回常量的函数（已被 `buffer.mtm` 稳定使用），后续可迁移为 enum：
 
 ```matum
 STRING_OK()                  // 0
@@ -79,7 +79,8 @@ b.append_bytes(p, n): bool                  // 追加原始字节
 b.append_slice(s: pointer(Slice)): bool
 b.reserve(needed): bool                     // 保证容量；库层上限 2^31
 b.as_slice(out: pointer(Slice))             // 导出借用视图
-b.byte_at(i): int                           // 越界返回 -1
+b.byte_at(i: usize): int                    // 越界返回 -1
+b.is_empty(): bool
 let c: pointer(ByteBuffer) = b.clone();     // 堆上深拷贝
 b.deinit();
 ```
@@ -120,7 +121,7 @@ function utf8_validate(p: pointer(byte), n: usize,
 | 形参已记录 struct 类型名（含 pointer-to-struct） | 可直接 `out.field` 访问；库内保留局部拷贝写法，语义不变 |
 | extern 与用户函数同名重载被同样 mangle → 链接失败 | 放弃三参数 `realloc` 包装，直接暴露 C 两参数签名 |
 | 库层保留 2^31 容量上限（安全策略，非 codegen 限制） | `reserve` 检查 `needed >= 2147483647` |
-| 无十六进制字面量 | 掩码只能用十进制书写 |
+| 位运算与 `0x` / `0o` / `0b` 字面量已支持 | 库内仍用范围比较书写续字节判断，`0x` 仅出现在注释中 |
 | 无 `true` / `false` 字面量 | bool 以 1 / 0 表达 |
 
 ## 8. 测试
@@ -138,8 +139,8 @@ function utf8_validate(p: pointer(byte), n: usize,
 运行方式：
 
 ```powershell
-.\tests\scripts\test_runner.ps1 -Category memory -NoReport   # 单跑本类别
-.\tests\scripts\test_runner.ps1 -NoReport                    # 全量回归（当前 60/60）
+.\test.ps1 -Category memory -NoReport   # 单跑本类别
+.\test.ps1 -NoReport                    # 全量回归（当前 96/96）
 ```
 
 ## 9. 后续方向（未决）

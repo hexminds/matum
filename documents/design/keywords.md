@@ -1,7 +1,7 @@
 # Matum 语言关键字参考
 
-**版本：** 1.0  
-**日期：** 2026-10-26  
+**版本：** 1.1  
+**日期：** 2026-10-29  
 **源文件后缀：** `.mtm`
 
 ---
@@ -19,6 +19,13 @@
    - 4.1 [new：堆分配与 init 构造](#41-new堆分配与-init-构造)
    - 4.2 [delete：释放堆对象](#42-delete释放堆对象)
 5. [运算符](#5-运算符)
+   - 5.1 [算术运算符](#51-算术运算符)
+   - 5.2 [比较运算符](#52-比较运算符)
+   - 5.3 [位运算符](#53-位运算符)
+   - 5.4 [逻辑运算符](#54-逻辑运算符)
+   - 5.5 [赋值运算符](#55-赋值运算符)
+   - 5.6 [整数宽度与符号](#56-整数宽度与符号)
+   - 5.7 [显式转换](#57-显式转换)
 6. [分隔符](#6-分隔符)
 7. [字面量](#7-字面量)
 8. [注释](#8-注释)
@@ -44,15 +51,15 @@
 **示例：**
 
 ```matum
-i32 main() {
-    i8  a = 127;
-    i16 b = 32000;
-    i32 c = -100000;
-    i64 d = 99999999999;
-    u8  e = 255;
-    u16 f = 65535;
-    u32 g = 4000000000;
-    u64 h = 18446744073709551615;
+function main(): int {
+    let a: i8 = 127;
+    let b: i16 = 32000;
+    let c: i32 = -100000;
+    let d: i64 = 99999999999;
+    let e: u8 = 255;
+    let f: u16 = 65535;
+    let g: u32 = 2147483647;
+    let h: u64 = 9223372036854775807;
     return 0;
 }
 ```
@@ -67,8 +74,8 @@ i32 main() {
 **示例：**
 
 ```matum
-f64 circle_area(f64 radius) {
-    return 3141592653589793 / 10000000000000000 * radius * radius;
+function circle_area(radius: f64): f64 {
+    return 3.141592653589793 * radius * radius;
 }
 ```
 
@@ -76,7 +83,7 @@ f64 circle_area(f64 radius) {
 
 | 关键字 | 含义 | 大小（x86-64） | 说明 |
 |--------|------|:---:|------|
-| `bool`  | 布尔值 | 1 | 值为 `0`（假）或 `1`（真） |
+| `bool`  | 布尔值 | 1 | 值为 `0`（假）或 `1`（真）；没有 `true` / `false` 字面量 |
 | `byte`  | 字节 | 1 | `u8` 的别名，语义上表示原始字节数据 |
 | `usize` | 无符号指针大小整数 | 8 | x86-64 上为 64 位，用于数组索引、大小 |
 | `isize` | 有符号指针大小整数 | 8 | x86-64 上为 64 位，用于指针差值 |
@@ -85,12 +92,15 @@ f64 circle_area(f64 radius) {
 **示例：**
 
 ```matum
-bool is_even(i32 n) {
-    return n % 2 == 0;
+function is_even(n: i32): bool {
+    if (n % 2 == 0) {
+        return 1;
+    }
+    return 0;
 }
 
-usize length(byte[] data) {
-    return 0;
+function first_byte(data: byte[]): byte {
+    return data[0];
 }
 ```
 
@@ -127,9 +137,9 @@ usize length(byte[] data) {
 **示例：**
 
 ```matum
-i32 sum_to(i32 n) {
-    i32 total = 0;
-    i32 i = 0;
+function sum_to(n: i32): i32 {
+    let total: i32 = 0;
+    let i: i32 = 0;
     while (i < n) {
         if (i == 5) {
             break;
@@ -148,16 +158,20 @@ i32 sum_to(i32 n) {
 | 关键字 | 语法 | 说明 |
 |--------|------|------|
 | `module` | `module name;` | 声明当前源文件的模块名；名称允许点分段，段内仅允许字母、数字、`_`、`-`；每个文件最多一次且必须位于文件开头 |
-| `extern` | `extern 返回类型 函数名(参数列表);` | 声明外部函数（由链接器提供实现） |
+| `function` | `function name(参数: 类型, ...): 返回类型 { ... }` | 定义函数 |
+| `extern` | `extern function name(参数: 类型, ...): 返回类型;` | 声明外部函数（由链接器提供实现） |
+| `let` | `let name: 类型 [= 表达式];` | 声明局部或全局变量 |
+| `struct` | `struct Name { field: 类型; ... }` | 定义值类型结构体（无方法、无继承） |
+| `class` | `class Name [: Base] { field: 类型; function ... }` | 定义类（可有方法与 `init`，支持单继承） |
+| `enum` | `enum Name { A, B = 3 }` | 定义枚举；变体按 4 字节有符号整数表示 |
 | `import` | `import "path.mtm" [as alias];` / `import "name" [as alias];` | 导入模块：路径形式按导入文件所在目录解析；库名称形式在库搜索路径中查找 `<dir>/name.mtm`；导出符号可按原名使用，也可用 `alias.symbol` 限定访问 |
 | `export` | `export function ...` / `export let ...` | 将顶层函数或变量公开给导入方；默认私有 |
 
 **示例：**
 
 ```matum
-extern void print_i32(i32 n);
-extern void print_f64(f64 x);
-extern void print_bool(bool b);
+// 外部函数声明（示例：具体符号由链接器提供）
+extern function strlen(s: pointer(byte)): usize;
 ```
 
 模块示例：
@@ -275,12 +289,14 @@ function main(): int {
 
 | 运算符 | 名称 | 示例 | 结果类型 |
 |--------|------|------|----------|
-| `==` | 等于 | `a == b` | `bool` |
-| `!=` | 不等于 | `a != b` | `bool` |
-| `<`  | 小于 | `a < b` | `bool` |
-| `<=` | 小于等于 | `a <= b` | `bool` |
-| `>`  | 大于 | `a > b` | `bool` |
-| `>=` | 大于等于 | `a >= b` | `bool` |
+| `==` | 等于 | `a == b` | `i32` / `i64` |
+| `!=` | 不等于 | `a != b` | `i32` / `i64` |
+| `<`  | 小于 | `a < b` | `i32` / `i64` |
+| `<=` | 小于等于 | `a <= b` | `i32` / `i64` |
+| `>`  | 大于 | `a > b` | `i32` / `i64` |
+| `>=` | 大于等于 | `a >= b` | `i32` / `i64` |
+
+数值比较的结果类型与运算宽度一致：32 位运算返回 `i32`，64 位运算返回 `i64`，值为 `1`（真）或 `0`（假）。只有指针比较返回 `bool`。条件判断按非零为真处理。
 
 ### 5.3 位运算符
 
@@ -308,10 +324,36 @@ function main(): int {
 
 ### 5.6 整数宽度与符号
 
-- 64 位整数类型（`i64`、`u64`、`usize`、`isize`）的算术、比较、移位按 64 位执行；只要有一个操作数是 64 位，结果就提升为 `i64`。
+- 64 位整数类型（`i64`、`u64`、`usize`、`isize`）的算术、比较、移位按 64 位执行；只要有一个操作数是 64 位，结果就提升为 64 位（含无符号操作数时按 `u64` / `usize` 语义）。
 - 当参与运算的是 64 位无符号类型（`u64`、`usize`）时，除法、取模、比较和右移使用无符号语义。
+- 窄于 32 位的整数在运算中提升为 `i32`：有符号类型按符号扩展，无符号类型按零扩展。
+- `u32` 参与 32 位运算时保持 `u32`；与 `i32` 混合时按无符号处理。
 - 较窄的有符号值赋给 64 位变量时会被符号扩展，高位不会被清零。
 - 移位数大于等于 32 时按 64 位执行；32 位移位会把计数按 31 掩码，不再作为语义使用。
+- 整数运算按结果宽度做二进制补码回绕，不做运行期溢出检查。
+
+### 5.7 显式转换
+
+不存在隐式数值转换：不同位宽、不同符号属性的整数之间必须显式转换。
+
+| 形式 | 说明 |
+|------|------|
+| `to_i8(x)` / `to_i16(x)` / `to_i32(x)` / `to_i64(x)` | 截断到目标有符号宽度 |
+| `to_u8(x)` / `to_u16(x)` / `to_u32(x)` / `to_u64(x)` | 截断到目标无符号宽度 |
+| `to_usize(x)` / `to_isize(x)` | 转换到目标平台指针宽度 |
+| `to_int(x)` / `to_byte(x)` / `to_char(x)` | 转换到兼容别名类型 |
+| `to_number(x)` | 枚举 → `int`，等价于 `to_int(x)` |
+| `cast(T, x)` | 指针类型之间的转换 |
+
+```matum
+let a: i8 = to_i8(300);          // 44
+let b: u8 = to_u8(-1);           // 255
+let c: i64 = to_i64(4294967295); // 64 位目标不截断
+let n: int = to_number(Color.GREEN);
+let p: pointer(byte) = cast(pointer(byte), q);
+```
+
+整数与浮点之间的转换尚未实现。
 
 ---
 
@@ -374,13 +416,22 @@ function main(): int {
 | `\uXXXX` | Unicode 码点（4 位十六进制） |
 | `\UXXXXXXXX` | Unicode 码点（8 位十六进制） |
 
+### 7.3 布尔字面量
+
+没有 `true` / `false` 关键字，布尔值以整数 `1` / `0` 表达：
+
+```matum
+let flag: bool = 1;   // 真
+flag = 0;             // 假
+```
+
 ---
 
 ## 8. 注释
 
 ```matum
 // 这是单行注释
-i32 x = 42; // 行末注释
+let x: i32 = 42; // 行末注释
 ```
 
 > 仅支持 `//` 单行注释，不支持 `/* */` 多行注释。
@@ -392,18 +443,18 @@ i32 x = 42; // 行末注释
 ### 9.1 程序结构
 
 ```matum
-// 外部函数声明
-extern void print_i32(i32 n);
+// 外部函数声明（示例：具体符号由链接器提供）
+extern function strlen(s: pointer(byte)): usize;
 
 // 全局变量
-i32 g_count = 0;
+let g_count: i32 = 0;
 
 // 函数定义
-i32 main() {
+function main(): int {
     // 局部变量
-    i32 x = 10;
+    let x: i32 = 10;
     // 语句
-    print_i32(x);
+    print(x);
     return 0;
 }
 ```
@@ -411,15 +462,15 @@ i32 main() {
 ### 9.2 变量声明
 
 ```matum
-类型 变量名;              // 未初始化
-类型 变量名 = 表达式;     // 带初始化
-类型 数组名[大小];        // 数组声明
+let 变量名: 类型;              // 未初始化
+let 变量名: 类型 = 表达式;     // 带初始化
+let 数组名: 类型 [大小];       // 数组声明
 ```
 
 ### 9.3 函数定义
 
 ```matum
-返回类型 函数名(参数类型1 参数名1, 参数类型2 参数名2) {
+function 函数名(参数名1: 类型1, 参数名2: 类型2): 返回类型 {
     // 函数体
     return 返回值;
 }
@@ -428,32 +479,29 @@ i32 main() {
 ### 9.4 完整示例
 
 ```matum
-extern void print_i32(i32 n);
-extern void print_bool(bool b);
-extern void print(int n);
-extern void print(String s);
+// print 由预置库（stdio.mtm）提供，无需声明。
 
-bool is_prime(i32 n) {
-    if (n < 2) { return 0 == 1; }
-    i32 i = 2;
+function is_prime(n: i32): bool {
+    if (n < 2) { return 0; }
+    let i: i32 = 2;
     while (i * i <= n) {
-        if (n % i == 0) { return 0 == 1; }
+        if (n % i == 0) { return 0; }
         i = i + 1;
     }
-    return 1 == 1;
+    return 1;
 }
 
-i32 main() {
-    i32 count = 0;
-    i32 n = 2;
+function main(): int {
+    let count: i32 = 0;
+    let n: i32 = 2;
     while (n < 100) {
         if (is_prime(n)) {
-            print_i32(n);
+            print(n);
             count = count + 1;
         }
         n = n + 1;
     }
-    print_i32(count);
+    print(count);
     return 0;
 }
 ```
@@ -482,12 +530,24 @@ i32 main() {
 | `char` | 别名→i8 | 1B |
 | `String` / `string` | 类型 | — |
 | `void` | 类型 | — |
+| `function` | 声明 | — |
 | `extern` | 声明 | — |
+| `let` | 声明 | — |
+| `struct` | 声明 | — |
+| `class` | 声明 | — |
+| `enum` | 声明 | — |
 | `module` | 模块 | — |
 | `import` | 模块 | — |
 | `export` | 模块 | — |
 | `new` | 内存 | — |
 | `delete` | 内存 | — |
+| `address` | 内建函数 | — |
+| `dereference` | 内建函数 | — |
+| `cast` | 内建函数 | — |
+| `to_i8` ~ `to_u64` | 内建函数 | — |
+| `to_usize` / `to_isize` | 内建函数 | — |
+| `to_int` / `to_byte` / `to_char` | 内建函数 | — |
+| `to_number` | 内建函数 | — |
 | `if` | 控制流 | — |
 | `else` | 控制流 | — |
 | `while` | 控制流 | — |

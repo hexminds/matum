@@ -240,8 +240,8 @@
 
       <h1>Matum 语言关键字参考</h1>
       <div class="meta">
-        <strong>版本：</strong>1.0 &nbsp;|&nbsp;
-        <strong>日期：</strong>2026-10-26 &nbsp;|&nbsp;
+        <strong>版本：</strong>1.1 &nbsp;|&nbsp;
+        <strong>日期：</strong>2026-10-29 &nbsp;|&nbsp;
         <strong>源文件后缀：</strong><code>.mtm</code>
       </div>
 
@@ -264,7 +264,17 @@
               <li>4.2 <a href="#delete">delete：释放堆对象</a></li>
             </ul>
           </li>
-          <li>5. <a href="#operators">运算符</a></li>
+          <li>5. <a href="#operators">运算符</a>
+            <ul>
+              <li>5.1 <a href="#arith">算术运算符</a></li>
+              <li>5.2 <a href="#compare">比较运算符</a></li>
+              <li>5.3 <a href="#bitwise">位运算符</a></li>
+              <li>5.4 <a href="#logical">逻辑运算符</a></li>
+              <li>5.5 <a href="#assign">赋值运算符</a></li>
+              <li>5.6 <a href="#integer-width">整数宽度与符号</a></li>
+              <li>5.7 <a href="#conversions">显式转换</a></li>
+            </ul>
+          </li>
           <li>6. <a href="#delimiters">分隔符</a></li>
           <li>7. <a href="#literals">字面量</a></li>
           <li>8. <a href="#comments">注释</a></li>
@@ -347,15 +357,15 @@
         </tbody>
       </table>
 
-      <pre><code><span class="type">i32</span> <span class="fn">main</span>() {
-    <span class="type">i8</span>  a = <span class="num">127</span>;
-    <span class="type">i16</span> b = <span class="num">32000</span>;
-    <span class="type">i32</span> c = <span class="num">-100000</span>;
-    <span class="type">i64</span> d = <span class="num">99999999999</span>;
-    <span class="type">u8</span>  e = <span class="num">255</span>;
-    <span class="type">u16</span> f = <span class="num">65535</span>;
-    <span class="type">u32</span> g = <span class="num">4000000000</span>;
-    <span class="type">u64</span> h = <span class="num">18446744073709551615</span>;
+      <pre><code><span class="kw">function</span> <span class="fn">main</span>(): <span class="type">int</span> {
+    <span class="kw">let</span> a: <span class="type">i8</span> = <span class="num">127</span>;
+    <span class="kw">let</span> b: <span class="type">i16</span> = <span class="num">32000</span>;
+    <span class="kw">let</span> c: <span class="type">i32</span> = <span class="num">-100000</span>;
+    <span class="kw">let</span> d: <span class="type">i64</span> = <span class="num">99999999999</span>;
+    <span class="kw">let</span> e: <span class="type">u8</span> = <span class="num">255</span>;
+    <span class="kw">let</span> f: <span class="type">u16</span> = <span class="num">65535</span>;
+    <span class="kw">let</span> g: <span class="type">u32</span> = <span class="num">2147483647</span>;
+    <span class="kw">let</span> h: <span class="type">u64</span> = <span class="num">9223372036854775807</span>;
     <span class="kw">return</span> <span class="num">0</span>;
 }</code></pre>
 
@@ -389,8 +399,8 @@
         </tbody>
       </table>
 
-      <pre><code><span class="type">f64</span> <span class="fn">circle_area</span>(<span class="type">f64</span> radius) {
-    <span class="kw">return</span> <span class="num">3141592653589793</span> / <span class="num">10000000000000000</span> * radius * radius;
+      <pre><code><span class="kw">function</span> <span class="fn">circle_area</span>(radius: <span class="type">f64</span>): <span class="type">f64</span> {
+    <span class="kw">return</span> <span class="num">3.141592653589793</span> * radius * radius;
 }</code></pre>
 
       <h3 id="other-types">1.3 其他原始类型</h3>
@@ -409,7 +419,7 @@
             <td><code>bool</code></td>
             <td>布尔值</td>
             <td>1 B</td>
-            <td>值为 <code>0</code>（假）或 <code>1</code>（真）</td>
+            <td>值为 <code>0</code>（假）或 <code>1</code>（真）；没有 <code>true</code> / <code>false</code> 字面量</td>
           </tr>
           <tr>
             <td><code>byte</code></td>
@@ -438,12 +448,15 @@
         </tbody>
       </table>
 
-      <pre><code><span class="type">bool</span> <span class="fn">is_even</span>(<span class="type">i32</span> n) {
-    <span class="kw">return</span> n % <span class="num">2</span> == <span class="num">0</span>;
+      <pre><code><span class="kw">function</span> <span class="fn">is_even</span>(n: <span class="type">i32</span>): <span class="type">bool</span> {
+    <span class="kw">if</span> (n % <span class="num">2</span> == <span class="num">0</span>) {
+        <span class="kw">return</span> <span class="num">1</span>;
+    }
+    <span class="kw">return</span> <span class="num">0</span>;
 }
 
-<span class="type">usize</span> <span class="fn">length</span>(<span class="type">byte</span>[] data) {
-    <span class="kw">return</span> <span class="num">0</span>;
+<span class="kw">function</span> <span class="fn">first_byte</span>(data: <span class="type">byte</span>[]): <span class="type">byte</span> {
+    <span class="kw">return</span> data[<span class="num">0</span>];
 }</code></pre>
 
       <h3 id="aliases">1.4 向后兼容别名</h3>
@@ -556,9 +569,9 @@
         </tbody>
       </table>
 
-      <pre><code><span class="type">i32</span> <span class="fn">sum_to</span>(<span class="type">i32</span> n) {
-    <span class="type">i32</span> total = <span class="num">0</span>;
-    <span class="type">i32</span> i = <span class="num">0</span>;
+      <pre><code><span class="kw">function</span> <span class="fn">sum_to</span>(n: <span class="type">i32</span>): <span class="type">i32</span> {
+    <span class="kw">let</span> total: <span class="type">i32</span> = <span class="num">0</span>;
+    <span class="kw">let</span> i: <span class="type">i32</span> = <span class="num">0</span>;
     <span class="kw">while</span> (i &lt; n) {
         <span class="kw">if</span> (i == <span class="num">5</span>) {
             <span class="kw">break</span>;
@@ -586,39 +599,66 @@
             <td>声明当前源文件的模块名；名称允许点分段，段内仅允许字母、数字、<code>_</code>、<code>-</code>；每个文件最多一次且必须位于文件开头</td>
           </tr>
           <tr>
+            <td><code>function</code></td>
+            <td><code>function name(参数: 类型, ...): 返回类型 { ... }</code></td>
+            <td>定义函数</td>
+          </tr>
+          <tr>
             <td><code>extern</code></td>
-            <td><code>extern 返回类型 函数名(参数列表);</code></td>
+            <td><code>extern function name(参数: 类型, ...): 返回类型;</code></td>
             <td>声明外部函数（由链接器提供实现）</td>
           </tr>
           <tr>
+            <td><code>let</code></td>
+            <td><code>let name: 类型 [= 表达式];</code></td>
+            <td>声明局部或全局变量</td>
+          </tr>
+          <tr>
+            <td><code>struct</code></td>
+            <td><code>struct Name { field: 类型; ... }</code></td>
+            <td>定义值类型结构体（无方法、无继承）</td>
+          </tr>
+          <tr>
+            <td><code>class</code></td>
+            <td><code>class Name [: Base] { field: 类型; function ... }</code></td>
+            <td>定义类（可有方法与 <code>init</code>，支持单继承）</td>
+          </tr>
+          <tr>
+            <td><code>enum</code></td>
+            <td><code>enum Name { A, B = 3 }</code></td>
+            <td>定义枚举；变体按 4 字节有符号整数表示</td>
+          </tr>
+          <tr>
             <td><code>import</code></td>
-            <td><code>import "path.mtm";</code></td>
-            <td>导入相对当前文件路径的模块，导出符号按原名可用</td>
+            <td><code>import "path.mtm" [as alias];</code> / <code>import "name" [as alias];</code></td>
+            <td>导入模块：路径形式按导入文件所在目录解析；库名称形式在库搜索路径中查找 <code>&lt;dir&gt;/name.mtm</code>；导出符号可按原名使用，也可用 <code>alias.symbol</code> 限定访问</td>
           </tr>
           <tr>
             <td><code>export</code></td>
             <td><code>export function ...</code> / <code>export let ...</code></td>
-            <td>导出顶层函数或变量；默认私有</td>
+            <td>将顶层函数或变量公开给导入方；默认私有</td>
           </tr>
         </tbody>
       </table>
 
-      <pre><code><span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_i32</span>(<span class="type">i32</span> n);
-<span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_f64</span>(<span class="type">f64</span> x);
-<span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_bool</span>(<span class="type">bool</span> b);</code></pre>
+      <pre><code><span class="cmt">// 外部函数声明（示例：具体符号由链接器提供）</span>
+<span class="kw">extern</span> <span class="kw">function</span> <span class="fn">strlen</span>(s: <span class="type">pointer</span>(<span class="type">byte</span>)): <span class="type">usize</span>;</code></pre>
 
-      <p>模块名由一个或多个非空段组成，以 <code>.</code> 分隔；段内仅允许 <code>0-9</code>、<code>a-z</code>、<code>A-Z</code>、<code>_</code>、<code>-</code>，不允许开头/结尾的点或连续点。模块名在一次编译加载的模块图中必须唯一；未声明名称的文件保持匿名模块。导入仍使用相对文件路径，导出符号在导入方按原名使用。Matum 编译器的自举源码 <code>matumc.mtm</code> 声明为 <code>module core;</code>。模块只加载一次；循环导入、重复模块名、导出名冲突以及访问私有符号都会报错。下面的两个文件分别是 <code>app.mtm</code> 和 <code>math.mtm</code>：</p>
+      <p>模块名由一个或多个非空段组成，以 <code>.</code> 分隔；段内仅允许 <code>0-9</code>、<code>a-z</code>、<code>A-Z</code>、<code>_</code>、<code>-</code>，不允许开头/结尾的点或连续点。模块名必须在同一次编译加载的模块图中唯一；未写名称的文件保持匿名模块。Matum 编译器的自举源码 <code>matumc.mtm</code> 声明为 <code>module core;</code>。每个文件仅加载一次；循环导入、重复模块名、别名冲突和访问模块私有符号都会报错。</p>
+      <p>每个模块的顶层符号（函数、全局变量、数组、结构体/类、枚举）在合并时会加上模块名前缀做隔离，因此不同模块可以定义同名符号。跨模块访问有两种写法：按原名（导入模块的 <code>export</code> 符号可直接使用，多个导入模块导出同名符号时报 ambiguous 错误）；限定名（<code>import "math.mtm" as m;</code> 后使用 <code>m.add(...)</code>、<code>m.shared</code>；类型写作 <code>m.Point</code>，枚举变体写作 <code>m.Color.RED</code>，构造写作 <code>new m.Point(...)</code>）。未写 <code>as</code> 时默认别名是导入路径的主文件名去掉 <code>.mtm</code> 的部分（非字母数字字符替换为 <code>_</code>）。导入路径含分隔符或扩展名时按相对文件路径解析；裸名称按库搜索路径解析（详见 architecture.md §2.4）。下面的两个文件分别是 <code>app.mtm</code> 和 <code>math.mtm</code>：</p>
       <pre><code><span class="kw">module</span> app.v2_core-test;
 
+<span class="kw">import</span> "math.mtm" as m;
 <span class="kw">import</span> "math.mtm";
 
 <span class="kw">function</span> <span class="fn">main</span>(): <span class="type">int</span> {
-    <span class="kw">return</span> add(20, 22);
+    print(m.add(20, 22));
+    print(add(1, 2));
+    <span class="kw">return</span> <span class="num">0</span>;
 }</code></pre>
       <pre><code><span class="kw">module</span> core.math-2;
 
 <span class="kw">export</span> <span class="kw">function</span> <span class="fn">add</span>(a: <span class="type">i32</span>, b: <span class="type">i32</span>): <span class="type">i32</span> {
-    <span class="kw">return</span> a + b;
     <span class="kw">return</span> a + b;
 }</code></pre>
 
@@ -698,7 +738,7 @@
 
       <h2 id="operators">5. 运算符</h2>
 
-      <h3>5.1 算术运算符</h3>
+      <h3 id="arith">5.1 算术运算符</h3>
       <table>
         <thead>
           <tr>
@@ -748,7 +788,7 @@
         </tbody>
       </table>
 
-      <h3>5.2 比较运算符</h3>
+      <h3 id="compare">5.2 比较运算符</h3>
       <table>
         <thead>
           <tr>
@@ -763,42 +803,93 @@
             <td><code>==</code></td>
             <td>等于</td>
             <td><code>a == b</code></td>
-            <td><code>bool</code></td>
+            <td><code>i32</code> / <code>i64</code></td>
           </tr>
           <tr>
             <td><code>!=</code></td>
             <td>不等于</td>
             <td><code>a != b</code></td>
-            <td><code>bool</code></td>
+            <td><code>i32</code> / <code>i64</code></td>
           </tr>
           <tr>
             <td><code>&lt;</code></td>
             <td>小于</td>
             <td><code>a &lt; b</code></td>
-            <td><code>bool</code></td>
+            <td><code>i32</code> / <code>i64</code></td>
           </tr>
           <tr>
             <td><code>&lt;=</code></td>
             <td>小于等于</td>
             <td><code>a &lt;= b</code></td>
-            <td><code>bool</code></td>
+            <td><code>i32</code> / <code>i64</code></td>
           </tr>
           <tr>
             <td><code>&gt;</code></td>
             <td>大于</td>
             <td><code>a &gt; b</code></td>
-            <td><code>bool</code></td>
+            <td><code>i32</code> / <code>i64</code></td>
           </tr>
           <tr>
             <td><code>&gt;=</code></td>
             <td>大于等于</td>
             <td><code>a &gt;= b</code></td>
-            <td><code>bool</code></td>
+            <td><code>i32</code> / <code>i64</code></td>
+          </tr>
+        </tbody>
+      </table>
+      <p>数值比较的结果类型与运算宽度一致：32 位运算返回 <code>i32</code>，64 位运算返回 <code>i64</code>，值为 <code>1</code>（真）或 <code>0</code>（假）。只有指针比较返回 <code>bool</code>。条件判断按非零为真处理。</p>
+
+      <h3 id="bitwise">5.3 位运算符</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>运算符</th>
+            <th>名称</th>
+            <th>示例</th>
+            <th>说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>&amp;</code></td>
+            <td>按位与</td>
+            <td><code>a &amp; b</code></td>
+            <td>整数按位与</td>
+          </tr>
+          <tr>
+            <td><code>|</code></td>
+            <td>按位或</td>
+            <td><code>a | b</code></td>
+            <td>整数按位或</td>
+          </tr>
+          <tr>
+            <td><code>^</code></td>
+            <td>按位异或</td>
+            <td><code>a ^ b</code></td>
+            <td>整数按位异或</td>
+          </tr>
+          <tr>
+            <td><code>~</code></td>
+            <td>按位取反</td>
+            <td><code>~a</code></td>
+            <td>一元，仅限整数</td>
+          </tr>
+          <tr>
+            <td><code>&lt;&lt;</code></td>
+            <td>左移</td>
+            <td><code>a &lt;&lt; n</code></td>
+            <td>移位数 ≥ 32 时按 64 位执行</td>
+          </tr>
+          <tr>
+            <td><code>&gt;&gt;</code></td>
+            <td>右移</td>
+            <td><code>a &gt;&gt; n</code></td>
+            <td>无符号 64 位类型逻辑右移，有符号类型算术右移</td>
           </tr>
         </tbody>
       </table>
 
-      <h3>5.3 逻辑运算符</h3>
+      <h3 id="logical">5.4 逻辑运算符</h3>
       <table>
         <thead>
           <tr>
@@ -824,7 +915,7 @@
         </tbody>
       </table>
 
-      <h3>5.4 赋值运算符</h3>
+      <h3 id="assign">5.5 赋值运算符</h3>
       <table>
         <thead>
           <tr>
@@ -843,6 +934,60 @@
           </tr>
         </tbody>
       </table>
+
+      <h3 id="integer-width">5.6 整数宽度与符号</h3>
+      <ul>
+        <li>64 位整数类型（<code>i64</code>、<code>u64</code>、<code>usize</code>、<code>isize</code>）的算术、比较、移位按 64 位执行；只要有一个操作数是 64 位，结果就提升为 64 位（含无符号操作数时按 <code>u64</code> / <code>usize</code> 语义）。</li>
+        <li>当参与运算的是 64 位无符号类型（<code>u64</code>、<code>usize</code>）时，除法、取模、比较和右移使用无符号语义。</li>
+        <li>窄于 32 位的整数在运算中提升为 <code>i32</code>：有符号类型按符号扩展，无符号类型按零扩展。</li>
+        <li><code>u32</code> 参与 32 位运算时保持 <code>u32</code>；与 <code>i32</code> 混合时按无符号处理。</li>
+        <li>较窄的有符号值赋给 64 位变量时会被符号扩展，高位不会被清零。</li>
+        <li>移位数大于等于 32 时按 64 位执行；32 位移位会把计数按 31 掩码。</li>
+        <li>整数运算按结果宽度做二进制补码回绕，不做运行期溢出检查。</li>
+      </ul>
+
+      <h3 id="conversions">5.7 显式转换</h3>
+      <p>不存在隐式数值转换：不同位宽、不同符号属性的整数之间必须显式转换。</p>
+      <table>
+        <thead>
+          <tr>
+            <th>形式</th>
+            <th>说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>to_i8(x)</code> / <code>to_i16(x)</code> / <code>to_i32(x)</code> / <code>to_i64(x)</code></td>
+            <td>截断到目标有符号宽度</td>
+          </tr>
+          <tr>
+            <td><code>to_u8(x)</code> / <code>to_u16(x)</code> / <code>to_u32(x)</code> / <code>to_u64(x)</code></td>
+            <td>截断到目标无符号宽度</td>
+          </tr>
+          <tr>
+            <td><code>to_usize(x)</code> / <code>to_isize(x)</code></td>
+            <td>转换到目标平台指针宽度</td>
+          </tr>
+          <tr>
+            <td><code>to_int(x)</code> / <code>to_byte(x)</code> / <code>to_char(x)</code></td>
+            <td>转换到兼容别名类型</td>
+          </tr>
+          <tr>
+            <td><code>to_number(x)</code></td>
+            <td>枚举 → <code>int</code>，等价于 <code>to_int(x)</code></td>
+          </tr>
+          <tr>
+            <td><code>cast(T, x)</code></td>
+            <td>指针类型之间的转换</td>
+          </tr>
+        </tbody>
+      </table>
+      <pre><code><span class="kw">let</span> a: <span class="type">i8</span> = to_i8(<span class="num">300</span>);          <span class="cmt">// 44</span>
+<span class="kw">let</span> b: <span class="type">u8</span> = to_u8(<span class="num">-1</span>);           <span class="cmt">// 255</span>
+<span class="kw">let</span> c: <span class="type">i64</span> = to_i64(<span class="num">4294967295</span>); <span class="cmt">// 64 位目标不截断</span>
+<span class="kw">let</span> n: <span class="type">int</span> = to_number(Color.GREEN);
+<span class="kw">let</span> p: <span class="type">pointer</span>(<span class="type">byte</span>) = cast(<span class="type">pointer</span>(<span class="type">byte</span>), q);</code></pre>
+      <p>整数与浮点之间的转换尚未实现。</p>
 
       <h2 id="delimiters">6. 分隔符</h2>
 
@@ -951,68 +1096,70 @@
         </tbody>
       </table>
 
+      <h3>7.3 布尔字面量</h3>
+      <p>没有 <code>true</code> / <code>false</code> 关键字，布尔值以整数 <code>1</code> / <code>0</code> 表达：</p>
+      <pre><code><span class="kw">let</span> flag: <span class="type">bool</span> = <span class="num">1</span>;   <span class="cmt">// 真</span>
+flag = <span class="num">0</span>;             <span class="cmt">// 假</span></code></pre>
+
       <h2 id="comments">8. 注释</h2>
 
       <pre><code><span class="cmt">// 这是单行注释</span>
-<span class="type">i32</span> x = <span class="num">42</span>;  <span class="cmt">// 行末注释</span></code></pre>
+<span class="kw">let</span> x: <span class="type">i32</span> = <span class="num">42</span>;  <span class="cmt">// 行末注释</span></code></pre>
       <p>仅支持 <code>//</code> 单行注释，不支持 <code>/* */</code> 多行注释。</p>
 
       <h2 id="syntax">9. 语法概览</h2>
 
       <h3>9.1 程序结构</h3>
-      <pre><code><span class="cmt">// 外部函数声明</span>
-<span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_i32</span>(<span class="type">i32</span> n);
+      <pre><code><span class="cmt">// 外部函数声明（示例：具体符号由链接器提供）</span>
+<span class="kw">extern</span> <span class="kw">function</span> <span class="fn">strlen</span>(s: <span class="type">pointer</span>(<span class="type">byte</span>)): <span class="type">usize</span>;
 
 <span class="cmt">// 全局变量</span>
-<span class="type">i32</span> g_count = <span class="num">0</span>;
+<span class="kw">let</span> g_count: <span class="type">i32</span> = <span class="num">0</span>;
 
 <span class="cmt">// 函数定义</span>
-<span class="type">i32</span> <span class="fn">main</span>() {
+<span class="kw">function</span> <span class="fn">main</span>(): <span class="type">int</span> {
     <span class="cmt">// 局部变量</span>
-    <span class="type">i32</span> x = <span class="num">10</span>;
+    <span class="kw">let</span> x: <span class="type">i32</span> = <span class="num">10</span>;
     <span class="cmt">// 语句</span>
-    <span class="fn">print_i32</span>(x);
+    print(x);
     <span class="kw">return</span> <span class="num">0</span>;
 }</code></pre>
 
       <h3>9.2 变量声明</h3>
-      <pre><code>类型 变量名;              <span class="cmt">// 未初始化</span>
-类型 变量名 = 表达式;     <span class="cmt">// 带初始化</span>
-类型 数组名[大小];        <span class="cmt">// 数组声明</span></code></pre>
+      <pre><code><span class="kw">let</span> 变量名: 类型;              <span class="cmt">// 未初始化</span>
+<span class="kw">let</span> 变量名: 类型 = 表达式;     <span class="cmt">// 带初始化</span>
+<span class="kw">let</span> 数组名: 类型 [大小];       <span class="cmt">// 数组声明</span></code></pre>
 
       <h3>9.3 函数定义</h3>
-      <pre><code>返回类型 函数名(参数类型1 参数名1, 参数类型2 参数名2) {
+      <pre><code><span class="kw">function</span> 函数名(参数名1: 类型1, 参数名2: 类型2): 返回类型 {
     <span class="cmt">// 函数体</span>
     <span class="kw">return</span> 返回值;
 }</code></pre>
 
       <h3>9.4 完整示例</h3>
-      <pre><code><span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_i32</span>(<span class="type">i32</span> n);
-<span class="kw">extern</span> <span class="type">void</span> <span class="fn">print_bool</span>(<span class="type">bool</span> b);
-<span class="kw">extern</span> <span class="type">void</span> <span class="fn">print</span>(<span class="type">int</span> n);
-<span class="kw">extern</span> <span class="type">void</span> <span class="fn">print</span>(<span class="type">String</span> s);
+      <pre><code><span class="cmt">// print 由预置库（stdio.mtm）提供，无需声明。</span>
 
-<span class="type">bool</span> <span class="fn">is_prime</span>(<span class="type">i32</span> n) {
-    <span class="kw">if</span> (n &lt; <span class="num">2</span>) { <span class="kw">return</span> <span class="num">0</span> == <span class="num">1</span>; }
-    <span class="type">i32</span> i = <span class="num">2</span>;
+<span class="kw">function</span> <span class="fn">is_prime</span>(n: <span class="type">i32</span>): <span class="type">bool</span> {
+    <span class="kw">if</span> (n &lt; <span class="num">2</span>) { <span class="kw">return</span> <span class="num">0</span>; }
+    <span class="kw">let</span> i: <span class="type">i32</span> = <span class="num">2</span>;
     <span class="kw">while</span> (i * i &lt;= n) {
-        <span class="kw">if</span> (n % i == <span class="num">0</span>) { <span class="kw">return</span> <span class="num">0</span> == <span class="num">1</span>; }
+        <span class="kw">if</span> (n % i == <span class="num">0</span>) { <span class="kw">return</span> <span class="num">0</span>; }
         i = i + <span class="num">1</span>;
     }
-    <span class="kw">return</span> <span class="num">1</span> == <span class="num">1</span>;
+    <span class="kw">return</span> <span class="num">1</span>;
 }
 
-<span class="type">i32</span> <span class="fn">main</span>() {
-    <span class="type">i32</span> count = <span class="num">0</span>;
-    <span class="type">i32</span> n = <span class="num">2</span>;
+<span class="kw">function</span> <span class="fn">main</span>(): <span class="type">int</span> {
+    <span class="kw">let</span> count: <span class="type">i32</span> = <span class="num">0</span>;
+    <span class="kw">let</span> n: <span class="type">i32</span> = <span class="num">2</span>;
     <span class="kw">while</span> (n &lt; <span class="num">100</span>) {
         <span class="kw">if</span> (<span class="fn">is_prime</span>(n)) {
-            <span class="fn">print_i32</span>(n);
+            <span class="fn">print</span>(n);
             count = count + <span class="num">1</span>;
         }
         n = n + <span class="num">1</span>;
     }
-    <span class="fn">print_i32</span>(count);
+    <span class="fn">print</span>(count);
     <span class="kw">return</span> <span class="num">0</span>;
 }</code></pre>
 
@@ -1118,6 +1265,31 @@
             <td>&mdash;</td>
           </tr>
           <tr>
+            <td><code>function</code></td>
+            <td><span class="badge badge-decl">声明</span></td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>let</code></td>
+            <td><span class="badge badge-decl">声明</span></td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>struct</code></td>
+            <td><span class="badge badge-decl">声明</span></td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>class</code></td>
+            <td><span class="badge badge-decl">声明</span></td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>enum</code></td>
+            <td><span class="badge badge-decl">声明</span></td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
             <td><code>module</code></td>
             <td><span class="badge badge-decl">模块</span></td>
             <td>&mdash;</td>
@@ -1145,6 +1317,41 @@
           <tr>
             <td><code>delete</code></td>
             <td><span class="badge badge-mem">内存</span></td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>address</code></td>
+            <td>内建函数</td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>dereference</code></td>
+            <td>内建函数</td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>cast</code></td>
+            <td>内建函数</td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>to_i8</code> ~ <code>to_u64</code></td>
+            <td>内建函数</td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>to_usize</code> / <code>to_isize</code></td>
+            <td>内建函数</td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>to_int</code> / <code>to_byte</code> / <code>to_char</code></td>
+            <td>内建函数</td>
+            <td>&mdash;</td>
+          </tr>
+          <tr>
+            <td><code>to_number</code></td>
+            <td>内建函数</td>
             <td>&mdash;</td>
           </tr>
           <tr>

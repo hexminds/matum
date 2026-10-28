@@ -174,7 +174,7 @@
     <body>
 
         <h1>Matum 内存管理实现说明</h1>
-        <p><span class="tag">2026-10-28</span> <span class="tag">全量回归 60/60 通过</span></p>
+        <p><span class="tag">2026-10-28</span> <span class="tag">全量回归 96/96 通过</span></p>
 
         <blockquote>
             本文是 <a href="../design/memory.md">memory.md</a>（设计文档）的配套实现说明，记录内存管理内核的实际落地点、对外 API 与使用约定。Markdown 版本见 <a href="memory-implementation.md">memory-implementation.md</a>。
@@ -188,7 +188,7 @@
                 <li><a href="#s4">4. L4：错误模型</a></li>
                 <li><a href="#s5">5. L5：拥有型容器</a></li>
                 <li><a href="#s6">6. 所有权与使用约定</a></li>
-                <li><a href="#s7">7. 编译器现状约束</a></li>
+                <li><a href="#s7">7. 编译器现状与 API 形态</a></li>
                 <li><a href="#s8">8. 测试</a></li>
                 <li><a href="#s9">9. 后续方向</a></li>
             </ul>
@@ -233,7 +233,7 @@ struct CStr  { ptr: pointer(byte); }                   // 借用的 NUL 结尾�
         </ul>
 
         <h2 id="s4">4. L4：错误模型</h2>
-        <p>语言无 enum，错误码用返回常量的函数表达：</p>
+        <p>语言已支持 enum，但内存内核的错误码仍沿用返回常量的函数（已被 <code>buffer.mtm</code> 稳定使用），后续可迁移为 enum：</p>
         <pre><code>STRING_OK()                   // 0
 STRING_ERR_INVALID_ARGUMENT() // 1
 STRING_ERR_OUT_OF_MEMORY()    // 2
@@ -254,7 +254,8 @@ b.append_bytes(p, n): bool                  // 追加原始字节
 b.append_slice(s: pointer(Slice)): bool
 b.reserve(needed): bool                     // 保证容量；库层上限 2^31
 b.as_slice(out: pointer(Slice))             // 导出借用视图
-b.byte_at(i): int                           // 越界返回 -1
+b.byte_at(i: usize): int                    // 越界返回 -1
+b.is_empty(): bool
 let c: pointer(ByteBuffer) = b.clone();     // 堆上深拷贝
 b.deinit();</code></pre>
 
@@ -285,7 +286,7 @@ b.deinit();</code></pre>
             <tr><td>形参已记录 struct 类型名（含 pointer-to-struct）</td><td>可直接 <code>out.field</code> 访问；库内保留局部拷贝写法，语义不变</td></tr>
             <tr><td>extern 与用户函数同名重载被同样 mangle → 链接失败</td><td>放弃三参数 <code>realloc</code> 包装，直接暴露 C 两参数签名</td></tr>
             <tr><td>库层保留 2<sup>31</sup> 容量上限（安全策略，非 codegen 限制）</td><td><code>reserve</code> 检查 <code>needed &gt;= 2147483647</code></td></tr>
-            <tr><td>无十六进制字面量</td><td>掩码只能用十进制书写</td></tr>
+            <tr><td>位运算与 <code>0x</code> / <code>0o</code> / <code>0b</code> 字面量已支持</td><td>库内仍用范围比较书写续字节判断，<code>0x</code> 仅出现在注释中</td></tr>
             <tr><td>无 <code>true</code> / <code>false</code> 字面量</td><td>bool 以 1 / 0 表达</td></tr>
         </table>
 
@@ -300,11 +301,11 @@ b.deinit();</code></pre>
             <tr><td><code>test_views.mtm</code></td><td>memory_move 左/右重叠拷贝、CStr NUL 结尾串、StringResult 承载 utf8_validate 错误码与偏移</td></tr>
         </table>
         <p>运行方式：</p>
-        <pre><code>.\tests\scripts\test_runner.ps1 -Category memory -NoReport   # 单跑本类别
-.\tests\scripts\test_runner.ps1 -NoReport                    # 全量回归（当前 60/60）</code></pre>
+        <pre><code>.\test.ps1 -Category memory -NoReport   # 单跑本类别
+.\test.ps1 -NoReport                    # 全量回归（当前 96/96）</code></pre>
 
         <h2 id="s9">9. 后续方向（未决）</h2>
-        <p>见设计文档 <a href="../design/memory.md">memory.md</a> §9：自动析构、拷贝语义最终选型、泛型视图 / 容器、prelude 按需 import。</p>
+        <p>见设计文档 <a href="../design/memory.md">memory.md</a> §9：自动析构、语言级禁用按值拷贝、泛型视图 / 容器、prelude 按需 import。</p>
 
     </body>
 </html>

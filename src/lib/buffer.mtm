@@ -11,11 +11,13 @@
 //  - methods are failure-atomic: on allocation failure the object is
 //    left unchanged and the method returns 0 (false).
 //
-// Language constraints shaping the API (current compiler):
-//  - struct-by-value parameters/returns are not supported, so views are
-//    passed in/out through pointer(Slice) / pointer(Str) parameters;
-//  - usize arithmetic is 32-bit modular, so capacities are capped below 2^31
-//    (see usize_add_overflow / usize_mul_overflow in memory.mtm).
+// API shape notes (current compiler):
+//  - struct-by-value parameters/returns are supported, but views are still
+//    passed in/out through pointer(Slice) / pointer(Str) to avoid copying
+//    the whole struct on every call;
+//  - usize arithmetic is 64-bit unsigned; the 2^31 capacity cap is a
+//    library-level policy checked in reserve(), not a codegen limit
+//    (overflow helpers detect wraparound at 2^64 in memory.mtm).
 
 // ---- UTF-8 validation (strict; port of sys_string.c) ----
 // Returns STRING_OK() when p[0..n) is valid UTF-8, otherwise an error code.
