@@ -62,6 +62,30 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = ""
     }
+    @{
+        Name     = "modules/test_namespace_alias"
+        File     = "tests/modules/test_namespace_alias.mtm"
+        Type     = "run"
+        ExpectOutput = "1`n2`n10`n20`n11`n99"
+    }
+    @{
+        Name     = "modules/test_namespace_types"
+        File     = "tests/modules/test_namespace_types.mtm"
+        Type     = "run"
+        ExpectOutput = "7`n30`n20`n30`n10`n40"
+    }
+    @{
+        Name     = "modules/test_namespace_private"
+        File     = "tests/modules/test_namespace_private.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "private"
+    }
+    @{
+        Name     = "modules/test_namespace_alias_conflict"
+        File     = "tests/modules/test_namespace_alias_conflict.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "ambiguous import alias"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Modules"

@@ -1,0 +1,15 @@
+module ns.alpha-1;
+
+export let shared: int = 10;
+
+export function value(): int {
+    return 1;
+}
+
+function hidden(): int {
+    return 99;
+}
+
+export function hidden_value(): int {
+    return hidden();
+}

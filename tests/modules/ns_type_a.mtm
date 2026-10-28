@@ -1,0 +1,24 @@
+module ns.type-alpha;
+
+enum Color {
+    RED = 10,
+    BLUE = 20
+}
+
+class Point {
+    x: int;
+    y: int;
+
+    function init(px: int, py: int): void {
+        self.x = px;
+        self.y = py;
+    }
+
+    function sum(): int {
+        return self.x + self.y;
+    }
+}
+
+export function color(): int {
+    return Color.BLUE;
+}

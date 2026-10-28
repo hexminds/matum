@@ -642,6 +642,7 @@ void ast_free(ASTNode *node) {
     switch (node->type) {
         case AST_IMPORT:
             free(node->value);
+            free(node->import_alias);
             break;
 
         case AST_PROGRAM:

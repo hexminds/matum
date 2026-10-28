@@ -1,0 +1,7 @@
+module ns.beta-2;
+
+export let shared: int = 20;
+
+export function value(): int {
+    return 2;
+}

@@ -295,10 +295,14 @@
 │   ├── codegen.c/h         # 代码生成器（x86-64 MASM/GAS）
 │   ├── utils.c/h           # 工具函数（文件读写等）
 │   └── win_masm.c/h        # Windows 平台汇编+链接
-├── lib/                    # 标准库（matum 语言）
+├── src/lib/                # 系统库（matum 语言，按库名称导入）
 │   ├── stdio.mtm           # 统一 I/O API
 │   ├── stdio_win.mtm       # Windows 后端实现
-│   └── stdio_linux.mtm     # Linux 后端实现
+│   ├── stdio_linux.mtm     # Linux 后端实现
+│   ├── memory.mtm          # 内存原语与字符串视图
+│   ├── buffer.mtm          # 动态容器
+│   ├── fileio.mtm          # 文件 I/O
+│   └── jsonc.mtm           # JSONC 解析器（import "jsonc";）
 ├── tests/                  # 测试用例
 ├── examples/               # 示例程序
 ├── matumc.mtm              # ★ 自举编译器源码（1888行）
@@ -373,6 +377,29 @@
                     <td>仅 MASM</td>
                 </tr>
             </table>
+
+            <p>C 前端会递归解析导入文件，并将模块 AST 合并为一个编译单元；<code>module name;</code> 为当前文件指定唯一模块名。这不是独立目标文件或稳定的二进制模块 ABI。</p>
+
+            <h4>命名空间隔离</h4>
+            <p>各模块的顶层符号（函数、全局变量、数组、结构体/类、枚举）在合并前统一改名为 <code>&lt;规范化模块名&gt;__&lt;原名&gt;</code>（模块名中的 <code>.</code>、<code>-</code> 等替换为 <code>_</code>）。因此不同模块可以定义同名函数、同名类型或同名枚举，互不覆盖；递归调用、方法所属类、字段类型、基类和 <code>new</code> 的类型名都会同步改写。</p>
+            <p>访问其他模块的符号有两种方式：</p>
+            <ul>
+                <li>按原名：<code>import "math.mtm";</code> 后直接调用其 <code>export</code> 函数或变量；多个导入模块导出同名符号时报 ambiguous 错误。</li>
+                <li>限定名：<code>import "math.mtm" as m;</code> 后使用 <code>m.add(...)</code>、<code>m.shared</code>；类型写作 <code>m.Point</code>，枚举变体写作 <code>m.Color.RED</code>，构造写作 <code>new m.Point(...)</code>。</li>
+            </ul>
+            <p>未写 <code>as</code> 时默认别名是导入文件的主文件名（去掉 <code>.mtm</code>）。同一文件重复导入且别名相同会合并；别名冲突或别名与本地声明重名会报错。根模块保持原名，以维持 <code>main</code>、<code>print</code> 等入口和运行时符号。</p>
+
+            <h3>2.4 库搜索路径</h3>
+            <p><code>import</code> 支持两种形式，均可追加 <code>as &lt;别名&gt;</code>：路径形式（<code>import "helpers.mtm";</code>，按导入文件所在目录解析）与库名称形式（<code>import "stdio";</code>，解析为库搜索路径中的 <code>&lt;dir&gt;/stdio.mtm</code>）。</p>
+            <p>库搜索路径按以下顺序构建，先匹配先赢：</p>
+            <ol>
+                <li>命令行 <code>-L</code> / <code>--lib-path &lt;dir&gt;</code>，可重复；单个值可用 <code>;</code>（Windows）或 <code>:</code>（POSIX）分隔多个目录。</li>
+                <li>环境变量 <code>MATUM_LIB_PATH</code>，分隔符同上。</li>
+                <li><code>--config &lt;file.json&gt;</code> 配置文件，读取键 <code>"lib_paths"</code>（数组）或 <code>"lib_path"</code>（字符串），相对路径相对配置文件所在目录解析。</li>
+                <li>内置默认值：<code>src/lib</code>、<code>../src/lib</code>、<code>../../src/lib</code>，以及可执行文件旁的 <code>src/lib</code>、<code>../src/lib</code>、<code>lib</code>。</li>
+            </ol>
+            <p>标准库预置源（<code>stdio.mtm</code> 等）也按同一搜索路径查找，因此安装到任意目录后只需设置 <code>MATUM_LIB_PATH</code>；显式 <code>MATUM_RUNTIME</code> 优先于搜索路径。</p>
+            <p><code>src/lib</code> 下的模块都是系统库，用户程序和其他库统一按库名称导入，例如 <code>import "jsonc";</code>。仓库的 <code>setup_env.ps1</code> 会把 <code>&lt;repo&gt;/src/lib</code> 追加到 <code>MATUM_LIB_PATH</code>，因此在任意工作目录下编译都能解析这些库。</p>
         </section>
 
         <!-- ============================================================ -->

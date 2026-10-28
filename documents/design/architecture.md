@@ -74,10 +74,14 @@ matum/
 │   ├── codegen.c/h         # 代码生成器（x86-64 MASM/GAS）
 │   ├── utils.c/h           # 工具函数（文件读写等）
 │   └── win_masm.c/h        # Windows 平台汇编+链接
-├── lib/                    # 标准库（matum 语言）
+├── src/lib/                # 系统库（matum 语言，按库名称导入）
 │   ├── stdio.mtm           # 统一 I/O API
 │   ├── stdio_win.mtm       # Windows 后端实现
-│   └── stdio_linux.mtm     # Linux 后端实现
+│   ├── stdio_linux.mtm     # Linux 后端实现
+│   ├── memory.mtm          # 内存原语与字符串视图
+│   ├── buffer.mtm          # 动态容器
+│   ├── fileio.mtm          # 文件 I/O
+│   └── jsonc.mtm           # JSONC 解析器（import "jsonc";）
 ├── tests/                  # 测试用例
 ├── examples/               # 示例程序
 ├── matumc.mtm              # ★ 自举编译器源码（1888行）
@@ -136,7 +140,36 @@ Matum 目前包含 C 前端和自举前端两个实现。`module`、`import` / `
 | 输出目标 | MASM + GAS | 仅 MASM |
 | 命名模块与文件模块 `module` / `import` / `export` | 支持 | 尚未支持 |
 
-C 前端会递归解析导入文件，并将模块 AST 合并为一个编译单元；`module name;` 为当前文件指定唯一模块名，导入仍通过相对路径完成。这不是独立目标文件或稳定的二进制模块 ABI。自举编译器源码 `matumc.mtm` 属于 `core` 模块。
+C 前端会递归解析导入文件，并将模块 AST 合并为一个编译单元；`module name;` 为当前文件指定唯一模块名。这不是独立目标文件或稳定的二进制模块 ABI。自举编译器源码 `matumc.mtm` 属于 `core` 模块。
+
+#### 命名空间隔离
+
+模块名用于隔离各模块的顶层符号：函数、全局变量、数组、结构体/类、枚举都会在合并前改名，形式为 `<规范化模块名>__<原名>`（模块名中的 `.`、`-` 等字符替换为 `_`）。因此两个模块可以定义同名函数、同名类型或同名枚举，互不覆盖；递归调用、方法所属类、字段类型、基类和 `new` 的类型名都会同步改写。
+
+访问其他模块的符号有两种方式：
+
+- 按原名：`import "math.mtm";` 后直接调用该模块 `export` 的函数或变量；若多个导入模块导出同名符号，报 ambiguous 错误。
+- 限定名：`import "math.mtm" as m;` 后用 `m.add(...)`、`m.shared`，类型位置用 `m.Point`，枚举变体用 `m.Color.RED`，创建对象用 `new m.Point(...)`。未写 `as` 时默认别名是导入文件的主文件名（去掉 `.mtm`）；同一文件重复导入且别名相同会被合并，别名冲突或别名与本地声明重名会报错。
+
+根模块（用户程序与标准库预置源）不做改名，以保持 `main`、`print` 等入口和运行时符号稳定。类型和枚举通过限定名或唯一导入名解析；模块内私有函数/变量仍只能在本模块内按原名使用，跨模块访问会报 private 错误。
+
+### 2.4 库搜索路径
+
+`import` 支持两种形式，两种都可以追加 `as <别名>`：
+
+- 路径形式：`import "helpers.mtm";`，按导入文件所在目录解析（原有行为）。
+- 库名称：`import "stdio";`，不含路径分隔符和扩展名，解析为库搜索路径中的 `<dir>/stdio.mtm`。
+
+库搜索路径按以下顺序构建，先匹配先赢：
+
+1. 命令行 `-L` / `--lib-path <dir>`，可重复；单个值可用 `;`（Windows）或 `:`（POSIX）分隔多个目录。
+2. 环境变量 `MATUM_LIB_PATH`，分隔符同上。
+3. `--config <file.json>` 配置文件，读取键 `"lib_paths"`（字符串数组）或 `"lib_path"`（字符串）；相对路径相对配置文件所在目录解析。
+4. 内置默认值：`src/lib`、`../src/lib`、`../../src/lib`，以及可执行文件旁的 `src/lib`、`../src/lib`、`lib`。
+
+标准库预置源（`stdio.mtm`、`stdio_win.mtm`、`memory.mtm` 等）也按同一搜索路径查找，因此把编译器与 `lib` 安装到任意目录后，只需设置 `MATUM_LIB_PATH`。显式 `MATUM_RUNTIME`（指向 `stdio.mtm` 的完整路径）优先于搜索路径。
+
+`src/lib` 下的模块都是系统库，用户程序和其他库统一按库名称导入，例如 `import "jsonc";`。仓库的 `setup_env.ps1` 会把 `<repo>/src/lib` 追加到 `MATUM_LIB_PATH`，因此在任意工作目录下编译都能解析这些库。
 
 ---
 

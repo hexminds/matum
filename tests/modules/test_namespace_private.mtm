@@ -1,0 +1,8 @@
+// expect_error: private
+module app;
+
+import "ns_a.mtm" as a;
+
+function main(): int {
+    return a.hidden();
+}

@@ -4,11 +4,17 @@
 #include "tokens.h"
 #include "ast.h"
 
+#define PARSER_MAX_IMPORT_ALIASES 64
+
 typedef struct {
     Token **tokens;     /* Token 数组 */
     int     pos;        /* 当前位置 */
     int     count;      /* Token 总数 */
     int     had_error;  /* 是否发生错误 */
+
+    /* 本文件中已解析的 import 别名，用于识别 `alias.name` 限定访问。 */
+    char   *import_aliases[PARSER_MAX_IMPORT_ALIASES];
+    int     import_alias_count;
 } Parser;
 
 /* 创建语法分析器 */

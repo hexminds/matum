@@ -1,0 +1,9 @@
+// expect_error: ambiguous import alias
+module app;
+
+import "ns_a.mtm" as x;
+import "ns_b.mtm" as x;
+
+function main(): int {
+    return 0;
+}

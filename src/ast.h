@@ -140,6 +140,9 @@ typedef struct ASTNode {
     /* AST_NUMBER, AST_IDENT, AST_STRING */
     char *value;
 
+    /* AST_IMPORT: 可选的导入别名（import "x" as alias;） */
+    char *import_alias;
+
     /* AST_ARRAY_ACCESS */
     char *array_access_name;
     struct ASTNode *array_access_index;

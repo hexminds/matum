@@ -12,11 +12,73 @@
 #include "utils.h"
 
 #define MODULE_PATH_CAP 4096
+#define MODULE_MAX_SEARCH_PATHS 32
+
+static char *g_search_paths[MODULE_MAX_SEARCH_PATHS];
+static int g_search_path_count = 0;
+
+void module_clear_search_paths(void) {
+    for (int i = 0; i < g_search_path_count; i++) {
+        free(g_search_paths[i]);
+        g_search_paths[i] = NULL;
+    }
+    g_search_path_count = 0;
+}
+
+int module_add_search_path(const char *dir) {
+    if (!dir || !*dir)
+        return 0;
+    for (int i = 0; i < g_search_path_count; i++) {
+        if (strcmp(g_search_paths[i], dir) == 0)
+            return 1;
+    }
+    if (g_search_path_count >= MODULE_MAX_SEARCH_PATHS) {
+        fprintf(stderr, "module error: too many library search paths (max %d)\n",
+                MODULE_MAX_SEARCH_PATHS);
+        return 0;
+    }
+    g_search_paths[g_search_path_count++] = strdup(dir);
+    return 1;
+}
+
+int module_search_path_count(void) {
+    return g_search_path_count;
+}
+
+const char *module_search_path_at(int index) {
+    if (index < 0 || index >= g_search_path_count)
+        return NULL;
+    return g_search_paths[index];
+}
+
+/* 一个顶层符号（函数、全局变量、数组、类型）。 */
+typedef struct {
+    char *name;         /* 源码中声明的名字 */
+    char *canonical;    /* 命名空间化后的名字 */
+    ASTNode *decl;      /* 声明节点 */
+    int is_function;
+    int is_type;
+    int is_enum;
+    int is_exported;
+    int is_external;    /* extern 声明，或本模块内没有定义的前向声明 */
+} ModuleSymbol;
+
+typedef struct {
+    char *alias;
+    int module_index;
+} ModuleAlias;
 
 typedef struct {
     char *path;
     ASTNode *ast;
     int state;
+    char *prefix;          /* 命名空间前缀；根模块为空串 */
+    ModuleSymbol *syms;
+    int sym_count;
+    int sym_cap;
+    ModuleAlias *aliases;
+    int alias_count;
+    int alias_cap;
 } Module;
 
 typedef struct {
@@ -39,8 +101,67 @@ static int canonicalize_path(const char *path, char *out, size_t out_size) {
 #endif
 }
 
+static int import_path_exists(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    fclose(f);
+    return 1;
+}
+
+/* A bare library name contains no directory separator, drive letter or dot,
+ * e.g. "stdio" or "stdio_intrinsics". Such names are looked up as
+ * <search dir>/<name>.mtm. */
+static int is_bare_library_name(const char *name) {
+    if (!name || !*name)
+        return 0;
+    for (const char *p = name; *p; p++) {
+        if (*p == '/' || *p == '\\' || *p == ':' || *p == '.')
+            return 0;
+    }
+    return 1;
+}
+
+static int resolve_relative_import(const char *module_path, const char *relative,
+                                   int append_mtm, char *out, size_t out_size) {
+    const char *slash = strrchr(module_path, '/');
+    const char *backslash = strrchr(module_path, '\\');
+    if (backslash && (!slash || backslash > slash))
+        slash = backslash;
+    size_t directory_length = slash ? (size_t)(slash - module_path + 1) : 0;
+    char candidate[MODULE_PATH_CAP];
+    size_t needed = directory_length + strlen(relative) + (append_mtm ? 4 : 0) + 1;
+    if (needed > sizeof(candidate))
+        return 0;
+    memcpy(candidate, module_path, directory_length);
+    strcpy(candidate + directory_length, relative);
+    if (append_mtm)
+        strcat(candidate, ".mtm");
+    if (!import_path_exists(candidate))
+        return 0;
+    return canonicalize_path(candidate, out, out_size);
+}
+
 static int resolve_import_path(const char *module_path, const char *import_path,
                                char *out, size_t out_size) {
+    if (is_bare_library_name(import_path)) {
+        char candidate[MODULE_PATH_CAP];
+        for (int i = 0; i < module_search_path_count(); i++) {
+            const char *dir = module_search_path_at(i);
+            if (!dir)
+                continue;
+            if (snprintf(candidate, sizeof(candidate), "%s/%s.mtm", dir,
+                         import_path) >= (int)sizeof(candidate))
+                continue;
+            if (!import_path_exists(candidate))
+                continue;
+            if (canonicalize_path(candidate, out, out_size))
+                return 1;
+        }
+        /* Fall back to a sibling file next to the importing module. */
+        return resolve_relative_import(module_path, import_path, 1, out, out_size);
+    }
+
     int absolute = import_path[0] == '/' || import_path[0] == '\\';
 #ifdef _WIN32
     absolute = absolute || (isalpha((unsigned char)import_path[0]) &&
@@ -126,6 +247,7 @@ static int load_module(ModuleList *modules, const char *path, ASTNode *provided_
     }
 
     int module_index = modules->count++;
+    memset(&modules->items[module_index], 0, sizeof(Module));
     modules->items[module_index].path = strdup(canonical_path);
     modules->items[module_index].ast = provided_ast;
     modules->items[module_index].state = 1;
@@ -176,138 +298,532 @@ static int module_import_index(const ModuleList *modules, int module_index,
     return find_module(modules, resolved);
 }
 
-static int is_function_decl(const ASTNode *node) {
-    return node->type == AST_FUNC_DEF || node->type == AST_EXTERN_DECL;
-}
-
-static const char *decl_name(const ASTNode *node) {
-    if (is_function_decl(node))
-        return node->func_name;
-    if (node->type == AST_VAR_DECL)
-        return node->var_name;
-    if (node->type == AST_ARRAY_DECL)
-        return node->array_name;
-    return NULL;
-}
-
-static int module_has_symbol(const Module *module, const char *name,
-                             int want_function, int want_exported,
-                             int want_private) {
-    ASTNode *ast = module->ast;
-    for (int i = 0; i < ast->stmt_count; i++) {
-        ASTNode *node = ast->stmts[i];
-        const char *name_in_decl = decl_name(node);
-        if (!name_in_decl || strcmp(name_in_decl, name) != 0)
+static int validate_module_names(const ModuleList *modules) {
+    for (int i = 0; i < modules->count; i++) {
+        const char *name_i = modules->items[i].ast->module_name;
+        if (!name_i)
             continue;
-        if (want_function != is_function_decl(node))
-            continue;
-        if (want_exported && !node->is_exported)
-            continue;
-        if (want_private && node->is_exported)
-            continue;
-        if (node->type == AST_EXTERN_DECL && node->is_extern_decl)
-            continue;
-        return 1;
+        for (int j = i + 1; j < modules->count; j++) {
+            const char *name_j = modules->items[j].ast->module_name;
+            if (!name_j)
+                continue;
+            if (strcmp(name_i, name_j) == 0) {
+                fprintf(stderr,
+                        "module error: duplicate module name '%s' in '%s' and '%s'\n",
+                        name_i, modules->items[i].path, modules->items[j].path);
+                return 1;
+            }
+        }
     }
     return 0;
 }
 
-static int module_has_local_function(const Module *module, const char *name) {
-    return module_has_symbol(module, name, 1, 0, 0);
+static char *concat_names(const char *first, const char *second) {
+    size_t size = strlen(first) + strlen(second) + 1;
+    char *result = (char *)malloc(size);
+    if (result)
+        snprintf(result, size, "%s%s", first, second);
+    return result;
 }
 
-static int module_has_local_variable(const Module *module, const char *name) {
-    return module_has_symbol(module, name, 0, 0, 0);
+/* 默认导入别名：取文件名，去掉 .mtm，其它字符替换为 '_'。
+ * parser.c 使用同一规则，两者必须保持一致。 */
+static char *default_alias_from_path(const char *path) {
+    const char *base = path;
+    for (const char *p = path; *p; p++) {
+        if (*p == '/' || *p == '\\')
+            base = p + 1;
+    }
+    size_t length = strlen(base);
+    if (length > 4 && strcmp(base + length - 4, ".mtm") == 0)
+        length -= 4;
+
+    char *alias = (char *)malloc(length + 3);
+    if (!alias)
+        return NULL;
+    size_t out = 0;
+    for (size_t i = 0; i < length; i++) {
+        unsigned char c = (unsigned char)base[i];
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '_')
+            alias[out++] = (char)c;
+        else
+            alias[out++] = '_';
+    }
+    alias[out] = '\0';
+    if (out == 0 || (alias[0] >= '0' && alias[0] <= '9')) {
+        char *fixed = (char *)malloc(out + 3);
+        if (fixed)
+            snprintf(fixed, out + 3, "m_%s", alias);
+        free(alias);
+        return fixed;
+    }
+    return alias;
 }
 
-static int module_has_private_variable(const Module *module, const char *name) {
-    return module_has_symbol(module, name, 0, 0, 1);
+/* 根模块（index 0）保留原名字以维持入口点和运行时符号；
+ * 其它模块使用 <规范化模块名>__ 前缀。 */
+static char *module_prefix_for(const char *module_name, int index) {
+    if (index == 0)
+        return strdup("");
+
+    char sanitized[520];
+    size_t out = 0;
+    if (module_name && *module_name) {
+        for (const char *p = module_name; *p && out + 1 < sizeof(sanitized); p++) {
+            unsigned char c = (unsigned char)*p;
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                (c >= '0' && c <= '9') || c == '_')
+                sanitized[out++] = (char)c;
+            else
+                sanitized[out++] = '_';
+        }
+    }
+    sanitized[out] = '\0';
+    if (out == 0)
+        snprintf(sanitized, sizeof(sanitized), "m%d", index);
+    if (!(isalpha((unsigned char)sanitized[0]) || sanitized[0] == '_')) {
+        char temp[520];
+        snprintf(temp, sizeof(temp), "m_%s", sanitized);
+        memcpy(sanitized, temp, strlen(temp) + 1);
+    }
+    return concat_names(sanitized, "__");
 }
 
-static int module_imports_symbol(const ModuleList *modules, int module_index,
-                                 const char *name, int want_function,
-                                 int want_exported, int want_private) {
-    ASTNode *ast = modules->items[module_index].ast;
+static void module_add_symbol(Module *module, ASTNode *decl, const char *name,
+                              int is_function, int is_type, int is_enum,
+                              int is_exported) {
+    if (!name)
+        return;
+    if (module->sym_count == module->sym_cap) {
+        int next_cap = module->sym_cap ? module->sym_cap * 2 : 16;
+        ModuleSymbol *next = (ModuleSymbol *)realloc(
+            module->syms, sizeof(ModuleSymbol) * (size_t)next_cap);
+        if (!next)
+            return;
+        module->syms = next;
+        module->sym_cap = next_cap;
+    }
+    ModuleSymbol *symbol = &module->syms[module->sym_count++];
+    memset(symbol, 0, sizeof(*symbol));
+    symbol->name = strdup(name);
+    symbol->decl = decl;
+    symbol->is_function = is_function;
+    symbol->is_type = is_type;
+    symbol->is_enum = is_enum;
+    symbol->is_exported = is_exported;
+}
+
+static void module_collect_symbols(ModuleList *modules, int index) {
+    Module *module = &modules->items[index];
+    ASTNode *ast = module->ast;
+
     for (int i = 0; i < ast->stmt_count; i++) {
+        ASTNode *stmt = ast->stmts[i];
+        switch (stmt->type) {
+            case AST_FUNC_DEF:
+                module_add_symbol(module, stmt, stmt->func_name, 1, 0, 0,
+                                  stmt->is_exported);
+                break;
+            case AST_EXTERN_DECL:
+                module_add_symbol(module, stmt, stmt->func_name, 1, 0, 0,
+                                  stmt->is_exported);
+                break;
+            case AST_VAR_DECL:
+                module_add_symbol(module, stmt, stmt->var_name, 0, 0, 0,
+                                  stmt->is_exported);
+                break;
+            case AST_ARRAY_DECL:
+                module_add_symbol(module, stmt, stmt->array_name, 0, 0, 0,
+                                  stmt->is_exported);
+                break;
+            case AST_STRUCT_DECL:
+                module_add_symbol(module, stmt, stmt->struct_name, 0, 1, 0, 1);
+                break;
+            case AST_ENUM_DECL:
+                module_add_symbol(module, stmt, stmt->enum_name, 0, 1, 1, 1);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /* extern 声明和本模块内没有定义的前向声明都保持外部名字，
+     * 例如 stdio_intrinsics 提供的编译器内建函数。 */
+    for (int i = 0; i < module->sym_count; i++) {
+        ModuleSymbol *symbol = &module->syms[i];
+        if (!symbol->decl || symbol->decl->type != AST_EXTERN_DECL)
+            continue;
+        if (symbol->decl->is_extern_decl) {
+            symbol->is_external = 1;
+        } else {
+            int defined = 0;
+            for (int j = 0; j < module->sym_count; j++) {
+                if (j != i && module->syms[j].decl &&
+                    module->syms[j].decl->type == AST_FUNC_DEF &&
+                    strcmp(module->syms[j].name, symbol->name) == 0) {
+                    defined = 1;
+                    break;
+                }
+            }
+            symbol->is_external = !defined;
+        }
+    }
+
+    for (int i = 0; i < module->sym_count; i++) {
+        ModuleSymbol *symbol = &module->syms[i];
+        if (!module->prefix[0] || symbol->is_external)
+            symbol->canonical = strdup(symbol->name);
+        else
+            symbol->canonical = concat_names(module->prefix, symbol->name);
+    }
+}
+
+static ModuleSymbol *module_find_symbol(const Module *module, const char *name,
+                                        int want_type, int want_function) {
+    for (int i = 0; i < module->sym_count; i++) {
+        ModuleSymbol *symbol = &module->syms[i];
+        if (symbol->is_type != want_type)
+            continue;
+        if (strcmp(symbol->name, name) != 0)
+            continue;
+        if (!want_type && want_function >= 0 &&
+            symbol->is_function != want_function)
+            continue;
+        return symbol;
+    }
+    return NULL;
+}
+
+static void module_add_alias(Module *module, const char *alias, int module_index) {
+    if (!alias)
+        return;
+    if (module->alias_count == module->alias_cap) {
+        int next_cap = module->alias_cap ? module->alias_cap * 2 : 8;
+        ModuleAlias *next = (ModuleAlias *)realloc(
+            module->aliases, sizeof(ModuleAlias) * (size_t)next_cap);
+        if (!next)
+            return;
+        module->aliases = next;
+        module->alias_cap = next_cap;
+    }
+    module->aliases[module->alias_count].alias = strdup(alias);
+    module->aliases[module->alias_count].module_index = module_index;
+    module->alias_count++;
+}
+
+static void module_build_aliases(ModuleList *modules, int index) {
+    Module *module = &modules->items[index];
+    ASTNode *ast = module->ast;
+
+    for (int i = 0; i < ast->stmt_count && !modules->had_error; i++) {
         ASTNode *stmt = ast->stmts[i];
         if (stmt->type != AST_IMPORT)
             continue;
-        int imported = module_import_index(modules, module_index, stmt->value);
-        if (imported >= 0 &&
-            module_has_symbol(&modules->items[imported], name, want_function,
-                              want_exported, want_private))
+        int imported = module_import_index(modules, index, stmt->value);
+        if (imported < 0)
+            continue;
+        char *alias = stmt->import_alias ? strdup(stmt->import_alias)
+                                         : default_alias_from_path(stmt->value);
+        if (!alias)
+            continue;
+
+        int existing = -1;
+        for (int j = 0; j < module->alias_count; j++) {
+            if (strcmp(module->aliases[j].alias, alias) == 0) {
+                existing = j;
+                break;
+            }
+        }
+        if (existing >= 0) {
+            if (module->aliases[existing].module_index == imported) {
+                free(alias);
+                continue;
+            }
+            fprintf(stderr,
+                    "module error: ambiguous import alias '%s' in '%s'\n",
+                    alias, module->path);
+            modules->had_error = 1;
+            free(alias);
+            continue;
+        }
+        if (module_find_symbol(module, alias, 0, -1) ||
+            module_find_symbol(module, alias, 1, -1)) {
+            fprintf(stderr,
+                    "module error: import alias '%s' conflicts with a local declaration in '%s'\n",
+                    alias, module->path);
+            modules->had_error = 1;
+        }
+        module_add_alias(module, alias, imported);
+        free(alias);
+    }
+}
+
+static int module_alias_index(const Module *module, const char *alias) {
+    for (int i = 0; i < module->alias_count; i++) {
+        if (strcmp(module->aliases[i].alias, alias) == 0)
+            return module->aliases[i].module_index;
+    }
+    return -1;
+}
+
+static char *qualified_prefix(const char *name, const char **rest) {
+    const char *dot = strchr(name, '.');
+    if (!dot)
+        return NULL;
+    size_t length = (size_t)(dot - name);
+    char *prefix = (char *)malloc(length + 1);
+    if (!prefix)
+        return NULL;
+    memcpy(prefix, name, length);
+    prefix[length] = '\0';
+    *rest = dot + 1;
+    return prefix;
+}
+
+/* 解析类型名，返回 1=找到，0=保持原名（外部/运行时类型），-1=错误。 */
+static int resolve_type_symbol(ModuleList *modules, int index, const char *name,
+                               ModuleSymbol **out) {
+    Module *module = &modules->items[index];
+    const char *rest = NULL;
+    char *alias = qualified_prefix(name, &rest);
+    if (alias) {
+        int imported = module_alias_index(module, alias);
+        free(alias);
+        if (imported < 0)
+            return 0;
+        ModuleSymbol *symbol = module_find_symbol(&modules->items[imported],
+                                                  rest, 1, -1);
+        if (!symbol) {
+            fprintf(stderr, "module error: unknown type '%s' in '%s'\n",
+                    name, module->path);
+            return -1;
+        }
+        *out = symbol;
+        return 1;
+    }
+
+    ModuleSymbol *own = module_find_symbol(module, name, 1, -1);
+    if (own) {
+        *out = own;
+        return 1;
+    }
+
+    int hits = 0;
+    ModuleSymbol *found = NULL;
+    for (int i = 0; i < module->alias_count; i++) {
+        int imported = module->aliases[i].module_index;
+        if (imported == index)
+            continue;
+        ModuleSymbol *symbol = module_find_symbol(&modules->items[imported],
+                                                  name, 1, -1);
+        if (symbol) {
+            hits++;
+            found = symbol;
+        }
+    }
+    if (hits == 1) {
+        *out = found;
+        return 1;
+    }
+    if (hits > 1) {
+        fprintf(stderr, "module error: ambiguous type '%s' in '%s'\n",
+                name, module->path);
+        return -1;
+    }
+    return 0;
+}
+
+/* 解析值符号（函数/全局变量/数组），返回 1=找到，0=保持原名，-1=错误。 */
+static int resolve_value_symbol(ModuleList *modules, int index, const char *name,
+                                int want_function, ModuleSymbol **out) {
+    Module *module = &modules->items[index];
+    const char *rest = NULL;
+    char *alias = qualified_prefix(name, &rest);
+    if (alias) {
+        int imported = module_alias_index(module, alias);
+        free(alias);
+        if (imported < 0)
+            return 0;
+        ModuleSymbol *symbol = module_find_symbol(&modules->items[imported],
+                                                  rest, 0, want_function);
+        if (!symbol) {
+            fprintf(stderr, "module error: unknown symbol '%s' in '%s'\n",
+                    name, module->path);
+            return -1;
+        }
+        if (!symbol->is_exported) {
+            fprintf(stderr, "module error: symbol '%s' is private in '%s'\n",
+                    name, modules->items[imported].path);
+            return -1;
+        }
+        *out = symbol;
+        return 1;
+    }
+
+    ModuleSymbol *own = module_find_symbol(module, name, 0, want_function);
+    if (own) {
+        *out = own;
+        return 1;
+    }
+
+    int hits = 0;
+    ModuleSymbol *found = NULL;
+    int private_seen = 0;
+    for (int i = 0; i < module->alias_count; i++) {
+        int imported = module->aliases[i].module_index;
+        if (imported == index)
+            continue;
+        ModuleSymbol *symbol = module_find_symbol(&modules->items[imported],
+                                                  name, 0, want_function);
+        if (!symbol)
+            continue;
+        if (!symbol->is_exported) {
+            private_seen = 1;
+            continue;
+        }
+        hits++;
+        found = symbol;
+    }
+    if (hits == 1) {
+        *out = found;
+        return 1;
+    }
+    if (hits > 1) {
+        fprintf(stderr, "module error: ambiguous symbol '%s' in '%s'\n",
+                name, module->path);
+        return -1;
+    }
+    if (private_seen) {
+        fprintf(stderr, "module error: symbol '%s' is private in '%s'\n",
+                name, module->path);
+        return -1;
+    }
+    return 0;
+}
+
+static int has_value_symbol(ModuleList *modules, int index, const char *name) {
+    const char *rest = NULL;
+    char *alias = qualified_prefix(name, &rest);
+    if (alias) {
+        int imported = module_alias_index(&modules->items[index], alias);
+        free(alias);
+        if (imported < 0)
+            return 0;
+        return module_find_symbol(&modules->items[imported], rest, 0, -1) != NULL;
+    }
+    if (module_find_symbol(&modules->items[index], name, 0, -1))
+        return 1;
+    Module *module = &modules->items[index];
+    for (int i = 0; i < module->alias_count; i++) {
+        int imported = module->aliases[i].module_index;
+        if (imported == index)
+            continue;
+        if (module_find_symbol(&modules->items[imported], name, 0, -1))
             return 1;
     }
     return 0;
 }
 
-static int validate_module_imports(const ModuleList *modules) {
-    int failed = 0;
-    for (int m = 0; m < modules->count; m++) {
-        ASTNode *ast = modules->items[m].ast;
-        for (int i = 0; i < ast->stmt_count; i++) {
-            ASTNode *import_a = ast->stmts[i];
-            if (import_a->type != AST_IMPORT)
-                continue;
-            int module_a = module_import_index(modules, m, import_a->value);
-            if (module_a < 0)
-                continue;
-            ASTNode *ast_a = modules->items[module_a].ast;
-            for (int j = 0; j < ast_a->stmt_count; j++) {
-                ASTNode *symbol_a = ast_a->stmts[j];
-                const char *name_a = decl_name(symbol_a);
-                if (!name_a || !symbol_a->is_exported)
-                    continue;
-                for (int k = i + 1; k < ast->stmt_count; k++) {
-                    ASTNode *import_b = ast->stmts[k];
-                    if (import_b->type != AST_IMPORT)
-                        continue;
-                    int module_b = module_import_index(modules, m, import_b->value);
-                    if (module_b < 0 || module_b == module_a)
-                        continue;
-                    ASTNode *ast_b = modules->items[module_b].ast;
-                    for (int n = 0; n < ast_b->stmt_count; n++) {
-                        ASTNode *symbol_b = ast_b->stmts[n];
-                        const char *name_b = decl_name(symbol_b);
-                        if (name_b && symbol_b->is_exported &&
-                            strcmp(name_a, name_b) == 0) {
-                            fprintf(stderr,
-                                    "module error: imported symbol '%s' is ambiguous in '%s'\n",
-                                    name_a, modules->items[m].path);
-                            failed = 1;
-                        }
-                    }
-                }
-                if (module_has_symbol(&modules->items[m], name_a,
-                                      is_function_decl(symbol_a), 0, 0)) {
-                    fprintf(stderr,
-                            "module error: local symbol '%s' conflicts with an imported export in '%s'\n",
-                            name_a, modules->items[m].path);
-                    failed = 1;
-                }
-            }
-        }
-    }
-    return failed;
+static void replace_name(char **slot, const char *name) {
+    if (!slot || !*slot)
+        return;
+    if (strcmp(*slot, name) == 0)
+        return;
+    free(*slot);
+    *slot = strdup(name);
 }
 
-static int validate_module_names(const ModuleList *modules) {
-    int failed = 0;
-    for (int i = 0; i < modules->count; i++) {
-        const char *name = modules->items[i].ast->module_name;
-        if (!name)
-            continue;
-        for (int j = 0; j < i; j++) {
-            const char *other_name = modules->items[j].ast->module_name;
-            if (other_name && strcmp(name, other_name) == 0) {
-                fprintf(stderr,
-                        "module error: duplicate module name '%s' in '%s' and '%s'\n",
-                        name, modules->items[j].path, modules->items[i].path);
-                failed = 1;
-            }
-        }
+static void rewrite_type_slot(ModuleList *modules, int index, char **slot,
+                              VarType *type, int update_kind) {
+    if (!slot || !*slot)
+        return;
+    ModuleSymbol *symbol = NULL;
+    int result = resolve_type_symbol(modules, index, *slot, &symbol);
+    if (result < 0) {
+        modules->had_error = 1;
+        return;
     }
-    return failed;
+    if (result == 0)
+        return;
+    replace_name(slot, symbol->canonical);
+    if (update_kind && type && !type_is_pointer(*type))
+        *type = symbol->is_enum ? TYPE_ENUM : TYPE_STRUCT;
+}
+
+static void rewrite_value_ref(ModuleList *modules, int index, char **slot,
+                              int want_function) {
+    if (!slot || !*slot)
+        return;
+    ModuleSymbol *symbol = NULL;
+    int result = resolve_value_symbol(modules, index, *slot, want_function, &symbol);
+    if (result < 0) {
+        modules->had_error = 1;
+        return;
+    }
+    if (result == 1)
+        replace_name(slot, symbol->canonical);
+}
+
+static int enum_decl_has_variant(const ASTNode *enum_decl, const char *variant) {
+    if (!enum_decl)
+        return 0;
+    for (int i = 0; i < enum_decl->enum_variant_count; i++) {
+        if (strcmp(enum_decl->enum_variant_names[i], variant) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static void rewrite_enum_variant_node(ModuleList *modules, int index,
+                                      ASTNode *node) {
+    ModuleSymbol *symbol = NULL;
+    int result = resolve_type_symbol(modules, index, node->enum_name, &symbol);
+    if (result < 0) {
+        modules->had_error = 1;
+        return;
+    }
+    if (result == 0 || !symbol->is_enum)
+        return;
+    if (!enum_decl_has_variant(symbol->decl, node->value)) {
+        fprintf(stderr, "module error: unknown variant '%s' in enum '%s' of '%s'\n",
+                node->value, node->enum_name, modules->items[index].path);
+        modules->had_error = 1;
+        return;
+    }
+    replace_name(&node->enum_name, symbol->canonical);
+}
+
+/* 把 `alias.globalVar` 写成字段访问、但实际是跨模块全局变量引用的表达式，
+ * 或 `alias.EnumName.VARIANT`，在命名空间解析后修正。 */
+static void try_convert_enum_field(ModuleList *modules, int index, ASTNode *node) {
+    if (node->type != AST_FIELD_ACCESS || !node->field_object ||
+        node->field_object->type != AST_IDENT)
+        return;
+    if (has_value_symbol(modules, index, node->field_object->value))
+        return;
+
+    ModuleSymbol *symbol = NULL;
+    int result = resolve_type_symbol(modules, index, node->field_object->value,
+                                     &symbol);
+    if (result != 1 || !symbol->is_enum)
+        return;
+    if (!enum_decl_has_variant(symbol->decl, node->field_name)) {
+        fprintf(stderr, "module error: unknown variant '%s' in enum '%s' of '%s'\n",
+                node->field_name, symbol->canonical, modules->items[index].path);
+        modules->had_error = 1;
+        return;
+    }
+
+    ASTNode *object = node->field_object;
+    char *variant = strdup(node->field_name);
+    node->type = AST_ENUM_VARIANT;
+    node->enum_name = strdup(symbol->canonical);
+    node->value = variant;
+    free(node->field_name);
+    node->field_name = NULL;
+    node->field_object = NULL;
+    ast_free(object);
 }
 
 static int local_contains(const LocalNames *locals, const char *name) {
@@ -318,205 +834,329 @@ static int local_contains(const LocalNames *locals, const char *name) {
     return 0;
 }
 
-static void replace_name(char **target, const char *new_name) {
-    free(*target);
-    *target = strdup(new_name);
+static void local_push(LocalNames *locals, const char *name) {
+    if (locals->count < 512)
+        locals->names[locals->count++] = name;
 }
 
-static void mangle_name(char **target, int module_index) {
-    char mangled[MODULE_PATH_CAP];
-    snprintf(mangled, sizeof(mangled), "__m%d_%s", module_index, *target);
-    replace_name(target, mangled);
-}
-
-static void rewrite_expr(ASTNode *node, ModuleList *modules, int module_index,
+static void rewrite_expr(ASTNode *node, ModuleList *modules, int index,
                          LocalNames *locals);
 
-static void report_private_variable_access(ModuleList *modules, int module_index,
-                                           const char *name) {
-    if (module_imports_symbol(modules, module_index, name, 0, 0, 1) &&
-        !module_imports_symbol(modules, module_index, name, 0, 1, 0)) {
-        fprintf(stderr,
-                "module error: variable '%s' is private in an imported module of '%s'\n",
-                name, modules->items[module_index].path);
-        modules->had_error = 1;
-    }
-}
-
-static void rewrite_block(ASTNode *block, ModuleList *modules, int module_index,
+static void rewrite_block(ASTNode *block, ModuleList *modules, int index,
                           LocalNames *locals) {
-    int scope_start = locals->count;
+    if (!block)
+        return;
+    int base = locals->count;
+
     for (int i = 0; i < block->stmt_count; i++) {
         ASTNode *stmt = block->stmts[i];
         switch (stmt->type) {
+            case AST_BLOCK:
+                rewrite_block(stmt, modules, index, locals);
+                break;
             case AST_VAR_DECL:
-                rewrite_expr(stmt->var_init, modules, module_index, locals);
-                if (locals->count < (int)(sizeof(locals->names) / sizeof(locals->names[0])))
-                    locals->names[locals->count++] = stmt->var_name;
+                rewrite_type_slot(modules, index, &stmt->var_struct_name,
+                                  &stmt->var_type, 1);
+                rewrite_expr(stmt->var_init, modules, index, locals);
+                local_push(locals, stmt->var_name);
                 break;
             case AST_ARRAY_DECL:
-                if (locals->count < (int)(sizeof(locals->names) / sizeof(locals->names[0])))
-                    locals->names[locals->count++] = stmt->array_name;
+                local_push(locals, stmt->array_name);
                 break;
             case AST_ASSIGN:
-                if (!local_contains(locals, stmt->assign_name) &&
-                    module_index != 0 &&
-                    module_has_private_variable(&modules->items[module_index],
-                                               stmt->assign_name))
-                    mangle_name(&stmt->assign_name, module_index);
-                else if (!local_contains(locals, stmt->assign_name) &&
-                         !module_has_local_variable(&modules->items[module_index],
-                                                    stmt->assign_name))
-                    report_private_variable_access(modules, module_index,
-                                                   stmt->assign_name);
-                rewrite_expr(stmt->assign_expr, modules, module_index, locals);
+                if (!local_contains(locals, stmt->assign_name))
+                    rewrite_value_ref(modules, index, &stmt->assign_name, -1);
+                rewrite_expr(stmt->assign_expr, modules, index, locals);
                 break;
             case AST_ARRAY_ASSIGN:
-                if (!local_contains(locals, stmt->array_assign_name) &&
-                    module_index != 0 &&
-                    module_has_private_variable(&modules->items[module_index],
-                                               stmt->array_assign_name))
-                    mangle_name(&stmt->array_assign_name, module_index);
-                else if (!local_contains(locals, stmt->array_assign_name) &&
-                         !module_has_local_variable(&modules->items[module_index],
-                                                    stmt->array_assign_name))
-                    report_private_variable_access(modules, module_index,
-                                                   stmt->array_assign_name);
-                rewrite_expr(stmt->array_index, modules, module_index, locals);
-                rewrite_expr(stmt->array_assign_expr, modules, module_index, locals);
+                if (!local_contains(locals, stmt->array_assign_name))
+                    rewrite_value_ref(modules, index, &stmt->array_assign_name, -1);
+                rewrite_expr(stmt->array_index, modules, index, locals);
+                rewrite_expr(stmt->array_assign_expr, modules, index, locals);
                 break;
             case AST_IF:
-                rewrite_expr(stmt->if_cond, modules, module_index, locals);
-                rewrite_block(stmt->if_body, modules, module_index, locals);
-                if (stmt->else_body)
-                    rewrite_block(stmt->else_body, modules, module_index, locals);
+                rewrite_expr(stmt->if_cond, modules, index, locals);
+                rewrite_block(stmt->if_body, modules, index, locals);
+                rewrite_block(stmt->else_body, modules, index, locals);
                 break;
             case AST_WHILE:
-                rewrite_expr(stmt->while_cond, modules, module_index, locals);
-                rewrite_block(stmt->while_body, modules, module_index, locals);
+                rewrite_expr(stmt->while_cond, modules, index, locals);
+                rewrite_block(stmt->while_body, modules, index, locals);
                 break;
             case AST_RETURN:
             case AST_EXPR_STMT:
-                rewrite_expr(stmt->expr, modules, module_index, locals);
+                rewrite_expr(stmt->expr, modules, index, locals);
+                break;
+            case AST_FIELD_ASSIGN:
+                rewrite_expr(stmt, modules, index, locals);
                 break;
             case AST_DEREF_ASSIGN:
-                rewrite_expr(stmt->deref_target, modules, module_index, locals);
-                rewrite_expr(stmt->deref_value, modules, module_index, locals);
-                break;
-            case AST_BLOCK:
-                rewrite_block(stmt, modules, module_index, locals);
+                rewrite_expr(stmt->deref_target, modules, index, locals);
+                rewrite_expr(stmt->deref_value, modules, index, locals);
                 break;
             default:
                 break;
         }
     }
-    locals->count = scope_start;
+
+    locals->count = base;
 }
 
-static void rewrite_expr(ASTNode *node, ModuleList *modules, int module_index,
+static void rewrite_expr(ASTNode *node, ModuleList *modules, int index,
                          LocalNames *locals) {
     if (!node)
         return;
-    Module *module = &modules->items[module_index];
     switch (node->type) {
         case AST_IDENT:
-            if (!local_contains(locals, node->value) &&
-                module_index != 0 &&
-                module_has_private_variable(module, node->value))
-                mangle_name(&node->value, module_index);
-            else if (!local_contains(locals, node->value) &&
-                     !module_has_local_variable(module, node->value))
-                report_private_variable_access(modules, module_index, node->value);
+            if (!local_contains(locals, node->value))
+                rewrite_value_ref(modules, index, &node->value, -1);
             break;
         case AST_ARRAY_ACCESS:
-            if (!local_contains(locals, node->array_access_name) &&
-                module_index != 0 &&
-                module_has_private_variable(module, node->array_access_name))
-                mangle_name(&node->array_access_name, module_index);
-            else if (!local_contains(locals, node->array_access_name) &&
-                     !module_has_local_variable(module, node->array_access_name))
-                report_private_variable_access(modules, module_index,
-                                               node->array_access_name);
-            rewrite_expr(node->array_access_index, modules, module_index, locals);
+            if (!local_contains(locals, node->array_access_name))
+                rewrite_value_ref(modules, index, &node->array_access_name, -1);
+            rewrite_expr(node->array_access_index, modules, index, locals);
             break;
         case AST_FUNC_CALL:
-            if (module_has_local_function(module, node->call_name)) {
-                ASTNode *decl = NULL;
-                for (int i = 0; i < module->ast->stmt_count; i++) {
-                    ASTNode *candidate = module->ast->stmts[i];
-                    if (is_function_decl(candidate) &&
-                        strcmp(candidate->func_name, node->call_name) == 0) {
-                        decl = candidate;
-                        break;
-                    }
-                }
-                if (module_index != 0 && decl && !decl->is_exported &&
-                    !(decl->type == AST_EXTERN_DECL && decl->is_extern_decl))
-                    mangle_name(&node->call_name, module_index);
-            } else if (module_imports_symbol(modules, module_index,
-                                             node->call_name, 1, 0, 1) &&
-                       !module_imports_symbol(modules, module_index,
-                                              node->call_name, 1, 1, 0)) {
-                fprintf(stderr,
-                        "module error: function '%s' is private in an imported module of '%s'\n",
-                        node->call_name, module->path);
-                modules->had_error = 1;
-            }
+            rewrite_value_ref(modules, index, &node->call_name, 1);
             for (int i = 0; i < node->arg_count; i++)
-                rewrite_expr(node->args[i], modules, module_index, locals);
+                rewrite_expr(node->args[i], modules, index, locals);
             break;
         case AST_BINARY:
-            rewrite_expr(node->left, modules, module_index, locals);
-            rewrite_expr(node->right, modules, module_index, locals);
+            rewrite_expr(node->left, modules, index, locals);
+            rewrite_expr(node->right, modules, index, locals);
             break;
         case AST_UNARY:
-            rewrite_expr(node->unary_expr, modules, module_index, locals);
+            rewrite_expr(node->unary_expr, modules, index, locals);
             break;
         case AST_CAST:
-        case AST_RETURN:
-        case AST_EXPR_STMT:
-            rewrite_expr(node->expr, modules, module_index, locals);
+            rewrite_expr(node->expr, modules, index, locals);
+            break;
+        case AST_NEW:
+            rewrite_type_slot(modules, index, &node->new_class_name, NULL, 0);
+            for (int i = 0; i < node->new_arg_count; i++)
+                rewrite_expr(node->new_args[i], modules, index, locals);
+            break;
+        case AST_METHOD_CALL:
+            rewrite_expr(node->receiver, modules, index, locals);
+            for (int i = 0; i < node->arg_count; i++)
+                rewrite_expr(node->args[i], modules, index, locals);
+            break;
+        case AST_FIELD_ACCESS:
+            if (node->field_object && node->field_object->type == AST_IDENT &&
+                !local_contains(locals, node->field_object->value))
+                try_convert_enum_field(modules, index, node);
+            if (node->type == AST_FIELD_ACCESS)
+                rewrite_expr(node->field_object, modules, index, locals);
+            break;
+        case AST_FIELD_ASSIGN: {
+            /* alias.global = value 实际是对导入模块全局变量的赋值 */
+            if (node->field_object && node->field_object->type == AST_IDENT &&
+                module_alias_index(&modules->items[index],
+                                   node->field_object->value) >= 0) {
+                ASTNode *object = node->field_object;
+                char *qualified = concat_names(object->value, ".");
+                char *full = concat_names(qualified, node->field_name);
+                free(qualified);
+                ModuleSymbol *symbol = NULL;
+                int result = resolve_value_symbol(modules, index, full, -1, &symbol);
+                free(full);
+                if (result < 0) {
+                    modules->had_error = 1;
+                    break;
+                }
+                if (result == 1) {
+                    node->type = AST_ASSIGN;
+                    node->assign_name = strdup(symbol->canonical);
+                    node->assign_expr = node->field_value;
+                    node->field_value = NULL;
+                    free(node->field_name);
+                    node->field_name = NULL;
+                    node->field_object = NULL;
+                    ast_free(object);
+                    rewrite_expr(node->assign_expr, modules, index, locals);
+                    break;
+                }
+            }
+            rewrite_expr(node->field_object, modules, index, locals);
+            rewrite_expr(node->field_value, modules, index, locals);
+            break;
+        }
+        case AST_ENUM_VARIANT:
+            rewrite_enum_variant_node(modules, index, node);
+            break;
+        case AST_DEREF_ASSIGN:
+            rewrite_expr(node->deref_target, modules, index, locals);
+            rewrite_expr(node->deref_value, modules, index, locals);
             break;
         default:
             break;
     }
 }
 
-static void rewrite_module_private_symbols(ModuleList *modules, int module_index) {
-    Module *module = &modules->items[module_index];
-    for (int i = 0; i < module->ast->stmt_count; i++) {
-        ASTNode *stmt = module->ast->stmts[i];
+static void rename_methods(ASTNode *struct_decl, const char *original_class) {
+    for (int i = 0; i < struct_decl->method_count; i++) {
+        ASTNode *method = struct_decl->methods[i];
+        if (!method->func_name)
+            continue;
+        const char *method_name = method->func_name;
+        size_t class_length = original_class ? strlen(original_class) : 0;
+        if (class_length && strncmp(method_name, original_class, class_length) == 0 &&
+            method_name[class_length] == '_')
+            method_name += class_length + 1;
+
+        size_t size = strlen(struct_decl->struct_name) + strlen(method_name) + 2;
+        char *new_name = (char *)malloc(size);
+        if (!new_name)
+            continue;
+        snprintf(new_name, size, "%s_%s", struct_decl->struct_name, method_name);
+        replace_name(&method->func_name, new_name);
+        free(new_name);
+        replace_name(&method->owner_class, struct_decl->struct_name);
+    }
+}
+
+static void rename_top_level_declarations(ModuleList *modules, int index) {
+    Module *module = &modules->items[index];
+    ASTNode *ast = module->ast;
+
+    for (int i = 0; i < ast->stmt_count; i++) {
+        ASTNode *stmt = ast->stmts[i];
+        switch (stmt->type) {
+            case AST_FUNC_DEF:
+            case AST_EXTERN_DECL: {
+                ModuleSymbol *symbol = module_find_symbol(module, stmt->func_name,
+                                                          0, 1);
+                if (symbol)
+                    replace_name(&stmt->func_name, symbol->canonical);
+                break;
+            }
+            case AST_VAR_DECL: {
+                ModuleSymbol *symbol = module_find_symbol(module, stmt->var_name,
+                                                          0, 0);
+                if (symbol)
+                    replace_name(&stmt->var_name, symbol->canonical);
+                rewrite_type_slot(modules, index, &stmt->var_struct_name,
+                                  &stmt->var_type, 1);
+                break;
+            }
+            case AST_ARRAY_DECL: {
+                ModuleSymbol *symbol = module_find_symbol(module, stmt->array_name,
+                                                          0, 0);
+                if (symbol)
+                    replace_name(&stmt->array_name, symbol->canonical);
+                break;
+            }
+            case AST_STRUCT_DECL: {
+                char *original_class = stmt->struct_name ? strdup(stmt->struct_name)
+                                                         : NULL;
+                ModuleSymbol *symbol = module_find_symbol(module, stmt->struct_name,
+                                                          1, -1);
+                if (symbol)
+                    replace_name(&stmt->struct_name, symbol->canonical);
+                rewrite_type_slot(modules, index, &stmt->base_name, NULL, 0);
+                for (int f = 0; f < stmt->field_count; f++)
+                    rewrite_type_slot(modules, index, &stmt->field_struct_names[f],
+                                      &stmt->field_types[f], 1);
+                rename_methods(stmt, original_class);
+                free(original_class);
+                break;
+            }
+            case AST_ENUM_DECL: {
+                ModuleSymbol *symbol = module_find_symbol(module, stmt->enum_name,
+                                                          1, -1);
+                if (symbol)
+                    replace_name(&stmt->enum_name, symbol->canonical);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+}
+
+static void rewrite_module_bodies(ModuleList *modules, int index) {
+    Module *module = &modules->items[index];
+    ASTNode *ast = module->ast;
+
+    for (int i = 0; i < ast->stmt_count; i++) {
+        ASTNode *stmt = ast->stmts[i];
         if (stmt->type == AST_FUNC_DEF) {
-            LocalNames locals = {{0}, 0};
-            for (int p = 0; p < stmt->param_count &&
-                            locals.count < (int)(sizeof(locals.names) / sizeof(locals.names[0])); p++)
-                locals.names[locals.count++] = stmt->params[p]->value;
-            rewrite_block(stmt->func_body, modules, module_index, &locals);
+            LocalNames locals = {0};
+            for (int p = 0; p < stmt->param_count; p++)
+                local_push(&locals, stmt->params[p]->value);
+            rewrite_block(stmt->func_body, modules, index, &locals);
         } else if (stmt->type == AST_VAR_DECL) {
-            LocalNames locals = {{0}, 0};
-            rewrite_expr(stmt->var_init, modules, module_index, &locals);
+            LocalNames locals = {0};
+            rewrite_expr(stmt->var_init, modules, index, &locals);
+        } else if (stmt->type == AST_STRUCT_DECL) {
+            for (int m = 0; m < stmt->method_count; m++) {
+                ASTNode *method = stmt->methods[m];
+                LocalNames locals = {0};
+                for (int p = 0; p < method->param_count; p++)
+                    local_push(&locals, method->params[p]->value);
+                rewrite_block(method->func_body, modules, index, &locals);
+            }
         }
     }
-    if (module_index == 0)
-        return;
-    for (int i = 0; i < module->ast->stmt_count; i++) {
-        ASTNode *stmt = module->ast->stmts[i];
-        if (!stmt->is_exported) {
-            if (stmt->type == AST_FUNC_DEF ||
-                (stmt->type == AST_EXTERN_DECL && !stmt->is_extern_decl))
-                mangle_name(&stmt->func_name, module_index);
-            else if (stmt->type == AST_VAR_DECL)
-                mangle_name(&stmt->var_name, module_index);
-            else if (stmt->type == AST_ARRAY_DECL)
-                mangle_name(&stmt->array_name, module_index);
+}
+
+/* 在命名空间重写完成后，按依赖顺序重新注册类型定义，
+ * 使 struct 的大小和字段偏移基于规范化后的类型名重新计算。 */
+static void register_module_types(ModuleList *modules) {
+    for (int index = modules->count - 1; index >= 0; index--) {
+        ASTNode *ast = modules->items[index].ast;
+        for (int i = 0; i < ast->stmt_count; i++) {
+            ASTNode *stmt = ast->stmts[i];
+            if (stmt->type == AST_STRUCT_DECL)
+                struct_registry_register(stmt);
+            else if (stmt->type == AST_ENUM_DECL)
+                enum_registry_register(stmt);
         }
     }
+}
+
+static void validate_module_prefixes(ModuleList *modules) {
+    for (int i = 1; i < modules->count; i++) {
+        for (int j = i + 1; j < modules->count; j++) {
+            if (strcmp(modules->items[i].prefix, modules->items[j].prefix) == 0) {
+                fprintf(stderr,
+                        "module error: module names '%s' and '%s' normalize to the same namespace '%s'\n",
+                        modules->items[i].ast->module_name
+                            ? modules->items[i].ast->module_name : "",
+                        modules->items[j].ast->module_name
+                            ? modules->items[j].ast->module_name : "",
+                        modules->items[i].prefix);
+                modules->had_error = 1;
+                return;
+            }
+        }
+    }
+}
+
+static void free_module_metadata(Module *module) {
+    free(module->prefix);
+    module->prefix = NULL;
+    for (int i = 0; i < module->sym_count; i++) {
+        free(module->syms[i].name);
+        free(module->syms[i].canonical);
+    }
+    free(module->syms);
+    module->syms = NULL;
+    module->sym_count = 0;
+    module->sym_cap = 0;
+    for (int i = 0; i < module->alias_count; i++)
+        free(module->aliases[i].alias);
+    free(module->aliases);
+    module->aliases = NULL;
+    module->alias_count = 0;
+    module->alias_cap = 0;
 }
 
 static void free_modules(ModuleList *modules) {
     for (int i = 0; i < modules->count; i++) {
         free(modules->items[i].path);
         ast_free(modules->items[i].ast);
+        free_module_metadata(&modules->items[i]);
     }
     free(modules->items);
 }
@@ -529,10 +1169,27 @@ ASTNode *module_load_program(const char *root_path, ASTNode *root_ast,
 
     if (!modules.had_error && validate_module_names(&modules))
         modules.had_error = 1;
-    if (!modules.had_error && validate_module_imports(&modules))
-        modules.had_error = 1;
-    for (int i = 0; i < modules.count && !modules.had_error; i++)
-        rewrite_module_private_symbols(&modules, i);
+
+    if (!modules.had_error) {
+        for (int i = 0; i < modules.count; i++)
+            modules.items[i].prefix = module_prefix_for(
+                modules.items[i].ast->module_name, i);
+        validate_module_prefixes(&modules);
+    }
+    if (!modules.had_error) {
+        for (int i = 0; i < modules.count; i++)
+            module_collect_symbols(&modules, i);
+        for (int i = 0; i < modules.count && !modules.had_error; i++)
+            module_build_aliases(&modules, i);
+    }
+    if (!modules.had_error) {
+        for (int i = 0; i < modules.count; i++)
+            rename_top_level_declarations(&modules, i);
+        for (int i = 0; i < modules.count && !modules.had_error; i++)
+            rewrite_module_bodies(&modules, i);
+    }
+    if (!modules.had_error)
+        register_module_types(&modules);
 
     if (modules.had_error) {
         *had_error = 1;
@@ -558,8 +1215,10 @@ ASTNode *module_load_program(const char *root_path, ASTNode *root_ast,
         free(module_ast);
         modules.items[m].ast = NULL;
     }
-    for (int i = 0; i < modules.count; i++)
+    for (int i = 0; i < modules.count; i++) {
         free(modules.items[i].path);
+        free_module_metadata(&modules.items[i]);
+    }
     free(modules.items);
     *had_error = 0;
     return program;

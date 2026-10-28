@@ -9,10 +9,17 @@ Parser *parser_new(Token **tokens, int count) {
     p->pos = 0;
     p->count = count;
     p->had_error = 0;
+    p->import_alias_count = 0;
+    for (int i = 0; i < PARSER_MAX_IMPORT_ALIASES; i++)
+        p->import_aliases[i] = NULL;
     return p;
 }
 
 void parser_free(Parser *p) {
+    if (!p)
+        return;
+    for (int i = 0; i < p->import_alias_count; i++)
+        free(p->import_aliases[i]);
     free(p);
 }
 
@@ -26,6 +33,73 @@ static Token *peek_token(Parser *p) {
     if (p->pos + 1 < p->count)
         return p->tokens[p->pos + 1];
     return p->tokens[p->count - 1];
+}
+
+static Token *peek_token_at(Parser *p, int offset) {
+    int index = p->pos + offset;
+    if (index >= p->count)
+        index = p->count - 1;
+    return p->tokens[index];
+}
+
+/* 默认导入别名：取文件名，去掉 .mtm，其余非字母数字下划线字符替换为 '_'。
+ * module.c 使用同一规则解析默认别名。 */
+static char *default_import_alias(const char *path) {
+    const char *base = path;
+    for (const char *q = path; *q; q++) {
+        if (*q == '/' || *q == '\\')
+            base = q + 1;
+    }
+    size_t length = strlen(base);
+    if (length > 4 && strcmp(base + length - 4, ".mtm") == 0)
+        length -= 4;
+
+    char *alias = (char *)malloc(length + 3);
+    if (!alias)
+        return NULL;
+    size_t out = 0;
+    for (size_t i = 0; i < length; i++) {
+        unsigned char c = (unsigned char)base[i];
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '_')
+            alias[out++] = (char)c;
+        else
+            alias[out++] = '_';
+    }
+    alias[out] = '\0';
+    if (out == 0 || (alias[0] >= '0' && alias[0] <= '9')) {
+        char *fixed = (char *)malloc(out + 3);
+        if (fixed)
+            snprintf(fixed, out + 3, "m_%s", alias);
+        free(alias);
+        return fixed;
+    }
+    return alias;
+}
+
+static int parser_is_import_alias(const Parser *p, const char *name) {
+    for (int i = 0; i < p->import_alias_count; i++) {
+        if (strcmp(p->import_aliases[i], name) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static void parser_record_import_alias(Parser *p, char *alias) {
+    if (!alias)
+        return;
+    if (p->import_alias_count < PARSER_MAX_IMPORT_ALIASES)
+        p->import_aliases[p->import_alias_count++] = alias;
+    else
+        free(alias);
+}
+
+static char *join_qualified_name(const char *left, const char *right) {
+    size_t size = strlen(left) + strlen(right) + 2;
+    char *name = (char *)malloc(size);
+    if (name)
+        snprintf(name, size, "%s.%s", left, right);
+    return name;
 }
 
 static Token *advance(Parser *p) {
@@ -154,8 +228,18 @@ static ASTNode *parse_struct_decl(Parser *p) {
         }
         advance(p); /* 吞掉 : */
         Token *base = expect(p, TOK_IDENT, "base class name");
-        if (base)
-            decl->base_name = strdup(base->literal);
+        if (base) {
+            char *base_name = strdup(base->literal);
+            /* 跨模块基类：alias.Base */
+            if (current(p)->type == TOK_DOT && peek_token(p)->type == TOK_IDENT) {
+                advance(p);
+                Token *member = expect(p, TOK_IDENT, "base class name after '.'");
+                char *qualified = join_qualified_name(base->literal, member->literal);
+                free(base_name);
+                base_name = qualified;
+            }
+            decl->base_name = base_name;
+        }
     }
 
     expect(p, TOK_LBRACE, "{");
@@ -347,6 +431,15 @@ static ASTNode *parse_primary(Parser *p) {
     if (tok->type == TOK_NEW) {
         advance(p); /* 吞掉 new */
         Token *cls = expect(p, TOK_IDENT, "type name after new");
+        char *cls_name = strdup(cls->literal);
+        /* 跨模块类型：new alias.Type(...) */
+        if (current(p)->type == TOK_DOT && peek_token(p)->type == TOK_IDENT) {
+            advance(p);
+            Token *member = expect(p, TOK_IDENT, "type name after '.'");
+            char *qualified = join_qualified_name(cls->literal, member->literal);
+            free(cls_name);
+            cls_name = qualified;
+        }
 
         ASTNode **args = NULL;
         int arg_count = 0;
@@ -369,7 +462,9 @@ static ASTNode *parse_primary(Parser *p) {
             expect(p, TOK_RPAREN, ")");
         }
 
-        return ast_new_new(cls->literal, args, arg_count, has_parens);
+        ASTNode *node = ast_new_new(cls_name, args, arg_count, has_parens);
+        free(cls_name);
+        return node;
     }
 
     if (tok->type == TOK_ADDRESS || tok->type == TOK_DEREFERENCE) {
@@ -397,23 +492,28 @@ static ASTNode *parse_primary(Parser *p) {
 
     if (tok->type == TOK_IDENT) {
         Token *ident_tok = advance(p);
+        char *base_name = strdup(ident_tok->literal);
 
-        ASTNode *result = ast_new_ident(ident_tok->literal);
+        /* 跨模块限定访问：alias.member；后续 .field 交给通用字段访问链，
+         * 由 module.c 判断它是枚举变体还是结构体字段。 */
+        if (parser_is_import_alias(p, ident_tok->literal) &&
+            current(p)->type == TOK_DOT && peek_token(p)->type == TOK_IDENT) {
+            advance(p); /* 吞掉 . */
+            Token *member = expect(p, TOK_IDENT, "name after '.'");
+            char *qualified = join_qualified_name(ident_tok->literal, member->literal);
+            free(base_name);
+            base_name = qualified;
+        }
+
+        ASTNode *result = ast_new_ident(base_name);
 
         /* field access chain: ident.field[.field...]
            or enum variant access: EnumName.VariantName */
         while (current(p)->type == TOK_DOT) {
-            /* 检查是否是 enum 变体访问 */
+            /* 检查是否是 enum 变体访问；具体枚举由 module.c 在命名空间解析后校验 */
             if (result->type == AST_IDENT && enum_registry_lookup(result->value)) {
                 advance(p); /* 吞掉 . */
                 Token *variant = expect(p, TOK_IDENT, "variant name");
-                if (enum_registry_variant_value(result->value, variant->literal) == -1) {
-                    fprintf(stderr, "parse error at line %d: unknown variant '%s' in enum '%s'\n",
-                            variant->line, variant->literal, result->value);
-                    p->had_error = 1;
-                    ast_free(result);
-                    return NULL;
-                }
                 ASTNode *ev = ast_new_enum_variant(result->value, variant->literal);
                 ast_free(result);
                 result = ev;
@@ -452,10 +552,10 @@ static ASTNode *parse_primary(Parser *p) {
                 }
             } else if (result->type == AST_IDENT) {
                 ast_free(result);
-                result = ast_new_array_access(ident_tok->literal, index);
+                result = ast_new_array_access(base_name, index);
             } else {
                 ast_free(result);
-                result = ast_new_array_access(ident_tok->literal, index);
+                result = ast_new_array_access(base_name, index);
             }
         }
 
@@ -489,14 +589,18 @@ static ASTNode *parse_primary(Parser *p) {
                                                     args, arg_count);
                 free(result->field_name);
                 free(result);
+                free(base_name);
                 return call;
             }
 
             /* 普通函数调用 */
             ast_free(result);
-            return ast_new_func_call(ident_tok->literal, args, arg_count);
+            ASTNode *call = ast_new_func_call(base_name, args, arg_count);
+            free(base_name);
+            return call;
         }
 
+        free(base_name);
         return result;
     }
 
@@ -692,15 +796,23 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
     if (t == TOK_USIZE)  { advance(p); return TYPE_USIZE; }
     if (t == TOK_ISIZE)  { advance(p); return TYPE_ISIZE; }
 
-    /* struct / enum type names */
+    /* struct / enum type names，支持跨模块限定名 alias.Type */
     if (t == TOK_IDENT) {
-        const char *name = current(p)->literal;
+        Token *first = advance(p);
+        char *name = strdup(first->literal);
+        if (current(p)->type == TOK_DOT && peek_token(p)->type == TOK_IDENT) {
+            advance(p); /* 吞掉 . */
+            Token *member = expect(p, TOK_IDENT, "type name after '.'");
+            char *qualified = join_qualified_name(first->literal, member->literal);
+            free(name);
+            name = qualified;
+        }
+        int is_enum = enum_registry_lookup(name) != NULL;
         if (struct_name_out)
-            *struct_name_out = strdup(name);
-        advance(p);
-        if (enum_registry_lookup(name))
-            return TYPE_ENUM;
-        return TYPE_STRUCT;
+            *struct_name_out = name;
+        else
+            free(name);
+        return is_enum ? TYPE_ENUM : TYPE_STRUCT;
     }
 
     fprintf(stderr, "parse error at line %d: expected type, got '%s'\n",
@@ -763,6 +875,37 @@ static ASTNode *parse_var_decl(Parser *p) {
 /* 赋值或数组赋值或函数调用: IDENT ( "=" expr | "[" expr "]" "=" expr | "(" args ")" ) ";" */
 static ASTNode *parse_assign_or_call(Parser *p) {
     Token *name = current(p);
+
+    /* 跨模块函数调用语句: alias.func(args); */
+    if (peek_token(p)->type == TOK_DOT &&
+        parser_is_import_alias(p, name->literal) &&
+        peek_token_at(p, 2)->type == TOK_IDENT &&
+        peek_token_at(p, 3)->type == TOK_LPAREN) {
+        advance(p); /* 吞掉 alias */
+        advance(p); /* 吞掉 . */
+        Token *fn = advance(p); /* 函数名 */
+        char *qualified = join_qualified_name(name->literal, fn->literal);
+        advance(p); /* 吞掉 ( */
+        ASTNode **args = NULL;
+        int arg_count = 0;
+        int arg_cap = 0;
+        if (current(p)->type != TOK_RPAREN) {
+            arg_cap = 4;
+            args = (ASTNode **)malloc(sizeof(ASTNode *) * arg_cap);
+            do {
+                if (arg_count >= arg_cap) {
+                    arg_cap *= 2;
+                    args = (ASTNode **)realloc(args, sizeof(ASTNode *) * arg_cap);
+                }
+                args[arg_count++] = parse_expr(p);
+            } while (current(p)->type == TOK_COMMA && advance(p));
+        }
+        expect(p, TOK_RPAREN, ")");
+        expect(p, TOK_SEMICOLON, ";");
+        ASTNode *call = ast_new_func_call(qualified, args, arg_count);
+        free(qualified);
+        return ast_new_expr_stmt(call);
+    }
 
     /* 数组元素赋值: arr[idx] = expr */
     if (peek_token(p)->type == TOK_LBRACKET) {
@@ -1091,8 +1234,20 @@ ASTNode *parser_parse_program(Parser *p) {
             module_declaration_allowed = 0;
             advance(p);
             Token *path = expect(p, TOK_STRING, "module path string");
+            char *alias = NULL;
+            /* import "x" as alias; （不用保留字 as，避免破坏既有标识符） */
+            if (current(p)->type == TOK_IDENT &&
+                strcmp(current(p)->literal, "as") == 0) {
+                advance(p);
+                Token *alias_token = expect(p, TOK_IDENT, "import alias");
+                alias = strdup(alias_token->literal);
+            }
             expect(p, TOK_SEMICOLON, ";");
-            ast_add_stmt(program, ast_new_import(path->literal));
+            ASTNode *import_node = ast_new_import(path->literal);
+            import_node->import_alias = alias;
+            ast_add_stmt(program, import_node);
+            parser_record_import_alias(p, alias ? strdup(alias)
+                                               : default_import_alias(path->literal));
         } else if (t == TOK_EXPORT) {
             module_declaration_allowed = 0;
             advance(p);
