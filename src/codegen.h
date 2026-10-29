@@ -2,15 +2,9 @@
 #define CODEGEN_H
 
 #include "ast.h"
+#include "backend/backend.h"
 
-/* 输出汇编方言：
- *   CODEGEN_GAS  - Linux / MinGW，GAS Intel 语法
- *   CODEGEN_MASM - Windows / Visual Studio ml64，MASM 语法
- */
-typedef enum {
-    CODEGEN_GAS,
-    CODEGEN_MASM
-} CodegenTarget;
+/* CodegenTarget 枚举已移至 backend/backend.h（目标后端抽象的一部分） */
 
 char *codegen_generate(ASTNode *program, CodegenTarget target);
 int codegen_had_error(void);

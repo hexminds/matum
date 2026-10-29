@@ -71,7 +71,13 @@ matum/
 │   ├── parser.c/h          # 语法分析器（递归下降）
 │   ├── ast.c/h             # AST 节点定义与操作
 │   ├── module.c/h          # 文件模块加载、导出检查与私有符号隔离
-│   ├── codegen.c/h         # 代码生成器（x86-64 MASM/GAS）
+│   ├── codegen.c/h         # 代码生成器（AST 遍历与指令选择，目标无关）
+│   ├── codebuf.c/h         # 汇编文本输出缓冲
+│   ├── backend/            # 目标后端层：汇编方言 + 调用约定 + 平台内建
+│   │   ├── backend.h/c     #   Backend 接口（vtable）与后端选择
+│   │   ├── x64_common.c/h  #   x86-64 共享类型谓词与发射片段
+│   │   ├── backend_masm.c  #   Windows x64 MASM 后端（ml64）
+│   │   └── backend_gas.c   #   Linux/MinGW GAS 后端
 │   ├── utils.c/h           # 工具函数（文件读写等）
 │   └── win_masm.c/h        # Windows 平台汇编+链接
 ├── src/lib/                # 系统库（matum 语言，按库名称导入）
@@ -630,6 +636,33 @@ Matum 只保留 `pointer(T)`，不引入引用类型，原因如下：
 
 ## 7. 代码生成器
 
+### 7.0 目标后端抽象（src/backend/）
+
+代码生成分两层：
+
+- **codegen.c（目标无关）**：AST 遍历、类型推断与指令选择，所有与目标
+  相关的文本发射与 ABI 数据都经由 `Backend` 结构的字段和钩子完成，
+  本文件不含平台分支。
+- **目标后端（src/backend/）**：`backend_select(CodegenTarget)` 在运行
+  时返回具体后端。`Backend` 结构携带：
+  - ABI 数据表：参数寄存器（32/64 位名）、寄存器槽数、栈上溢出参数
+    基址、影子空间大小、I/O intrinsic 的栈帧布局；
+  - 文本发射钩子：符号命名（mangle）、全局符号寻址、OS I/O 原语、
+    程序头/尾、函数标签/结束、数据段指令（.const/.data/.data? 等）。
+
+现有后端：
+
+| 后端 | 文件 | 说明 |
+|------|------|------|
+| Windows x64 MASM | `backend_masm.c` | ml64，Microsoft x64 ABI（RCX/RDX/R8/R9 + 32 字节影子空间） |
+| Linux/MinGW GAS | `backend_gas.c` | GAS Intel 语法，序言按 SysV 寄存器（RDI/RSI/RDX/RCX/R8/R9）。已知限制：call 落位仍按 Microsoft x64 约定，完整 SysV 留待后续 |
+
+新增目标（如 32 位 x86、macOS）只需添加一个新的后端文件并在
+`backend_select()` 中登记，codegen.c 无需改动。
+
+`x64_common.c/h` 存放两后端共享的 x86-64 类型谓词（type_size、
+is_float_type 等）；`codebuf.c/h` 为汇编文本输出缓冲。
+
 ### 7.1 目标架构：x86-64 Windows (MASM)
 
 #### 7.1.1 调用约定
@@ -996,7 +1029,12 @@ void emit_jmp(int l) {
 | `src/lexer.c/h` | ~330 | 词法分析器 |
 | `src/parser.c/h` | ~560 | 语法分析器 |
 | `src/ast.c/h` | ~340 | AST 节点 |
-| `src/codegen.c/h` | ~1360 | 代码生成器 |
+| `src/codegen.c/h` | ~3530 | 代码生成器（目标无关的 AST 遍历与指令选择） |
+| `src/codebuf.c/h` | ~50 | 汇编文本输出缓冲 |
+| `src/backend/backend.h/c` | ~120 | 目标后端接口（Backend vtable）与后端选择 |
+| `src/backend/x64_common.c/h` | ~130 | x86-64 共享类型谓词与发射片段 |
+| `src/backend/backend_masm.c` | ~400 | Windows x64 MASM 后端 |
+| `src/backend/backend_gas.c` | ~270 | Linux/MinGW GAS 后端 |
 | `src/utils.c/h` | ~50 | 工具函数 |
 | `src/win_masm.c/h` | ~150 | Windows 汇编+链接 |
 | `matumc.mtm` | 1888 | 自举编译器源码 |

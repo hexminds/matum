@@ -1,32 +1,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdarg.h>
 #include <limits.h>
 #include "codegen.h"
 #include "utils.h"
+#include "backend/backend.h"
+#include "backend/x64_common.h"
 
 /* ============================================================
- * x86-64 assembly code generator (GAS syntax, Intel mode)
- * Target: Windows MinGW (Microsoft x64 calling convention)
+ * x86-64 code generator core.
+ * 平台相关的发射（汇编方言、调用约定、OS 原语）全部经由
+ * 目标后端接口（backend/backend.h）完成，本文件不含平台分支。
  * ============================================================ */
 
-#define BUF_INIT_SIZE 4096
 static int g_codegen_error = 0;
 
-/* ---- output buffer ---- */
-typedef struct {
-    char *buf;
-    int   len;
-    int   cap;
-} CodeBuf;
-
-static void buf_init(CodeBuf *cb) {
-    cb->cap = BUF_INIT_SIZE;
-    cb->buf = (char *)malloc(cb->cap);
-    cb->buf[0] = '\0';
-    cb->len = 0;
-}
+/* 当前目标后端（codegen_generate 入口处按方言选择） */
+static const Backend *g_be = NULL;
 
 static void codegen_error(const char *message) {
     if (!g_codegen_error)
@@ -38,137 +28,8 @@ int codegen_had_error(void) {
     return g_codegen_error;
 }
 
-static void buf_append(CodeBuf *cb, const char *str) {
-    int slen = (int)strlen(str);
-    if (cb->len + slen + 1 > cb->cap) {
-        while (cb->len + slen + 1 > cb->cap)
-            cb->cap *= 2;
-        cb->buf = (char *)realloc(cb->buf, cb->cap);
-    }
-
-    snprintf(cb->buf + cb->len, cb->cap - cb->len, "%s", str);
-    cb->len += slen;
-}
-
-static void buf_appendf(CodeBuf *cb, const char *fmt, ...) {
-    va_list ap;
-    va_start(ap, fmt);
-    char tmp[512];
-    vsnprintf(tmp, sizeof(tmp), fmt, ap);
-    va_end(ap);
-    buf_append(cb, tmp);
-}
-
 /* ---- local variable tracking ---- */
 static int g_label_counter = 0;
-
-static int type_size(VarType t) {
-    if (type_is_pointer(t)) return 8;
-    switch (t) {
-        case TYPE_VOID:   return 0;
-        case TYPE_BOOL:
-        case TYPE_I8:
-        case TYPE_U8:
-        case TYPE_BYTE:
-        case TYPE_CHAR:   return 1;
-        case TYPE_I16:
-        case TYPE_U16:    return 2;
-        case TYPE_I32:
-        case TYPE_U32:
-        case TYPE_F32:
-        case TYPE_INT:    return 4;
-        case TYPE_I64:
-        case TYPE_U64:
-        case TYPE_F64:
-        case TYPE_USIZE:
-        case TYPE_ISIZE:  return 8;
-        case TYPE_STRING: return 16;
-        case TYPE_ENUM:   return 4;
-        default:          return 4;
-    }
-}
-
-/* 带结构体名的尺寸查询：TYPE_STRUCT 需要结构体/类名才能查到真实大小 */
-static int type_size_named(VarType t, const char *struct_name) {
-    if (t == TYPE_STRUCT && struct_name && struct_name[0]) {
-        int sz = struct_registry_total_size(struct_name);
-        if (sz > 0) return sz;
-    }
-    return type_size(t);
-}
-
-static int is_string_type(VarType t) {
-    return t == TYPE_STRING;
-}
-
-static int is_64bit_type(VarType t) {
-    if (type_is_pointer(t)) return 1;
-    switch (t) {
-        case TYPE_I64:
-        case TYPE_U64:
-        case TYPE_F64:    return 1;
-        /* usize/isize 的语义是「指针宽度」，按实际宽度判断，
-         * 这样即便将来引入 32 位后端（usize = 4 字节）也不会被当成 64 位处理 */
-        case TYPE_USIZE:
-        case TYPE_ISIZE:  return type_size(t) == 8;
-        default:          return 0;
-    }
-}
-
-static int is_float_type(VarType t) {
-    return t == TYPE_F32 || t == TYPE_F64;
-}
-
-static int is_1byte_type(VarType t) {
-    switch (t) {
-        case TYPE_BOOL:
-        case TYPE_I8:
-        case TYPE_U8:
-        case TYPE_BYTE:
-        case TYPE_CHAR:   return 1;
-        default:          return 0;
-    }
-}
-
-static int is_2byte_type(VarType t) {
-    return t == TYPE_I16 || t == TYPE_U16;
-}
-
-static int is_signed_integer_type(VarType t) {
-    switch (t) {
-        case TYPE_INT:
-        case TYPE_CHAR:
-        case TYPE_I8:
-        case TYPE_I16:
-        case TYPE_I32:
-        case TYPE_I64:
-        case TYPE_ISIZE:
-            return 1;
-        default:
-            return 0;
-    }
-}
-
-/* 读取 1/2 字节值：有符号按声明类型符号扩展，无符号零扩展 */
-static void emit_load_narrow_typed(CodeBuf *cb, VarType type, const char *addr) {
-    int is_signed = is_signed_integer_type(type);
-    if (type_size(type) == 1)
-        buf_appendf(cb, is_signed ? "    movsx rax, byte ptr %s\n"
-                                  : "    movzx eax, byte ptr %s\n", addr);
-    else
-        buf_appendf(cb, is_signed ? "    movsx rax, word ptr %s\n"
-                                  : "    movzx eax, word ptr %s\n", addr);
-}
-
-/* 「无符号 32 位」按宽度判定，而不是只认 TYPE_U32：
- * usize 若与 32 位指针同宽，也归入这一类。 */
-static int is_unsigned_32_type(VarType t) {
-    return t == TYPE_U32 || (t == TYPE_USIZE && type_size(t) == 4);
-}
-
-static int is_unsigned_64_type(VarType t) {
-    return t == TYPE_U64 || (t == TYPE_USIZE && type_size(t) == 8);
-}
 
 static void emit_integer_extension(CodeBuf *cb, VarType type) {
     if (!type_is_integer(type) || !is_signed_integer_type(type))
@@ -237,8 +98,6 @@ static void emit_assign_conversion(CodeBuf *cb, VarType expr_type,
         return;
     emit_integer_extension(cb, expr_type);
 }
-
-static int is_float_type(VarType t);
 
 static void emit_call_arg_conversion(CodeBuf *cb, VarType actual_type,
                                      VarType expected_type) {
@@ -493,13 +352,7 @@ static void floatlit_reset(void) {
     floatlit_count = 0;
 }
 
-/* ---- codegen target and symbol tables ---- */
-static CodegenTarget g_target = CODEGEN_GAS;
-
-static int is_masm(void) {
-    return g_target == CODEGEN_MASM;
-}
-
+/* ---- codegen symbol tables ---- */
 /* 符号表全部改为动态扩容：固定 256 条的上限对真实项目（尤其内核级代码）
  * 远远不够，且超限时既有静默丢弃也有含糊报错。 */
 static char (*g_user_funcs)[64] = NULL;
@@ -795,16 +648,9 @@ static void collect_symbols(ASTNode *program) {
             }
         }
     }
-    if (is_masm()) {
-        add_name(&g_externs, &g_extern_count, &g_extern_cap, "_write");
-        add_name(&g_externs, &g_extern_count, &g_extern_cap, "_read");
-        add_name(&g_externs, &g_extern_count, &g_extern_cap, "CreateFileA");
-        add_name(&g_externs, &g_extern_count, &g_extern_cap, "CloseHandle");
-        add_name(&g_externs, &g_extern_count, &g_extern_cap, "ReadFile");
-        add_name(&g_externs, &g_extern_count, &g_extern_cap, "WriteFile");
-        add_name(&g_externs, &g_extern_count, &g_extern_cap, "malloc");
-        add_name(&g_externs, &g_extern_count, &g_extern_cap, "realloc");
-        add_name(&g_externs, &g_extern_count, &g_extern_cap, "free");
+    for (int i = 0; i < g_be->builtin_extern_count; i++) {
+        add_name(&g_externs, &g_extern_count, &g_extern_cap,
+                 g_be->builtin_externs[i]);
     }
 }
 
@@ -821,38 +667,37 @@ static int is_intrinsic(const char *name) {
            strcmp(name, "read_file_arg") == 0;
 }
 
-/* masm 下给用户函数加前缀，避免 add/sub 等与 MASM 指令重名 */
+/* 程序头的 EXTERN 声明过滤器：用户函数与 intrinsic 不需要显式声明 */
+static int extern_needs_decl(const char *name) {
+    return !is_user_func(name) && !is_intrinsic(name);
+}
+
+/* 函数符号名：是否加前缀/重载后缀由目标后端决定 */
 static void emit_func_name(const ASTNode *decl, char *out, size_t out_size) {
     const char *name = decl->func_name;
     FunctionSymbol *symbol = function_symbol_for_decl(decl);
     int overloaded = symbol && symbol->overload_count > 1;
-    if (is_masm() && strcmp(name, "main") != 0 && is_user_func(name)) {
-        if (overloaded)
-            snprintf(out, out_size, "matum_fn_%s__ov%d", name,
-                     symbol->overload_index);
-        else
-            snprintf(out, out_size, "matum_fn_%s", name);
-    } else if (overloaded &&
-               !(decl->type == AST_EXTERN_DECL && decl->is_extern_decl)) {
-        snprintf(out, out_size, "%s__ov%d", name, symbol->overload_index);
-    } else {
-        snprintf(out, out_size, "%s", name);
-    }
+    int is_plain_extern = (decl->type == AST_EXTERN_DECL && decl->is_extern_decl);
+    g_be->mangle_func(name, is_user_func(name), overloaded,
+                      symbol ? symbol->overload_index : 0, is_plain_extern,
+                      out, out_size);
 }
 
 static void emit_global_name(const char *name, char *out, size_t out_size) {
-    if (is_masm())
-        snprintf(out, out_size, "matum_g_%s", name);
-    else
-        snprintf(out, out_size, "%s", name);
+    g_be->mangle_global(name, out, out_size);
 }
 
 /* 取符号地址（字符串、全局数组等） */
 static void emit_symbol_lea(CodeBuf *cb, const char *reg, const char *symbol) {
-    if (is_masm())
-        buf_appendf(cb, "    lea %s, %s\n", reg, symbol);
+    g_be->emit_symbol_lea(cb, reg, symbol);
+}
+
+/* I/O intrinsic 的栈缓冲区寻址：目标后端给出相对 rsp 的偏移 */
+static void fmt_io_slot(char *out, size_t out_size, int offset) {
+    if (offset == 0)
+        snprintf(out, out_size, "[rsp]");
     else
-        buf_appendf(cb, "    lea %s, [rip + %s]\n", reg, symbol);
+        snprintf(out, out_size, "[rsp + %d]", offset);
 }
 
 /* ---- forward declarations ---- */
@@ -1384,8 +1229,8 @@ static void emit_method_call_with_self(CodeBuf *cb, FuncCtx *fc, ASTNode *decl,
         }
     }
 
-    const char *gp_regs[] = {"rcx", "rdx", "r8", "r9"};
-    const char *xmm_regs[] = {"xmm0", "xmm1", "xmm2", "xmm3"};
+    const char **gp_regs = g_be->call_gp_regs;
+    const char **xmm_regs = g_be->call_xmm_regs;
     int spill_slots[32];
     int spill_count = 0;
     int gp_idx = 0;
@@ -1393,33 +1238,34 @@ static void emit_method_call_with_self(CodeBuf *cb, FuncCtx *fc, ASTNode *decl,
 
     for (int s = 0; s < slot_count; s++) {
         if (is_float_arg[s]) {
-            if (xmm_idx < 4)
+            if (xmm_idx < g_be->call_max_xmm)
                 xmm_idx++;
             else
                 spill_slots[spill_count++] = s;
         } else {
-            if (gp_idx < 4)
+            if (gp_idx < g_be->call_max_gp)
                 gp_idx++;
             else
                 spill_slots[spill_count++] = s;
         }
     }
 
-    /* Windows x64：第 5 个及之后的参数由调用者放在 [rsp+32] 起的栈槽中 */
-    int need_bytes = 32 + spill_count * 8;
+    /* 寄存器放不下的参数由调用者放在影子空间之后的栈槽中（基址见后端） */
+    int need_bytes = g_be->call_shadow_space + spill_count * 8;
     int call_stack_bytes = (need_bytes + 15) & ~15;
     buf_appendf(cb, "    sub rsp, %d\n", call_stack_bytes);
     for (int k = 0; k < spill_count; k++) {
         int s = spill_slots[k];
         buf_appendf(cb, "    mov rax, qword ptr [rbp %d]\n", slot_offsets[s]);
-        buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n", 32 + k * 8);
+        buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n",
+                    g_be->call_spill_base + k * 8);
     }
 
     gp_idx = 0;
     xmm_idx = 0;
     for (int s = 0; s < slot_count; s++) {
         if (is_float_arg[s]) {
-            if (xmm_idx < 4) {
+            if (xmm_idx < g_be->call_max_xmm) {
                 if (arg_types[s] == TYPE_F64)
                     buf_appendf(cb, "    movsd %s, qword ptr [rbp %d]\n",
                                 xmm_regs[xmm_idx], slot_offsets[s]);
@@ -1429,7 +1275,7 @@ static void emit_method_call_with_self(CodeBuf *cb, FuncCtx *fc, ASTNode *decl,
                 xmm_idx++;
             }
         } else {
-            if (gp_idx < 4) {
+            if (gp_idx < g_be->call_max_gp) {
                 buf_appendf(cb, "    mov %s, qword ptr [rbp %d]\n",
                             gp_regs[gp_idx], slot_offsets[s]);
                 gp_idx++;
@@ -1492,30 +1338,9 @@ static void emit_load_ident(CodeBuf *cb, FuncCtx *fc, const char *name) {
     if (is_global_array(name)) {
         emit_symbol_lea(cb, "rax", gname);
     } else if (is_global_string(name)) {
-        if (is_masm()) {
-            emit_symbol_lea(cb, "rdx", gname);
-            buf_append(cb, "    mov rax, qword ptr [rdx]\n");
-            buf_append(cb, "    mov rdx, qword ptr [rdx + 8]\n");
-        } else {
-            buf_appendf(cb, "    mov rax, qword ptr [rip + %s]\n", gname);
-            buf_appendf(cb, "    mov rdx, qword ptr [rip + %s + 8]\n", gname);
-        }
+        g_be->emit_load_global_string(cb, gname);
     } else {
-        VarType gvt = find_global_var_type(name);
-        if (is_masm()) {
-            emit_symbol_lea(cb, "rdx", gname);
-            if (is_64bit_type(gvt))      buf_append(cb, "    mov rax, qword ptr [rdx]\n");
-            else if (is_1byte_type(gvt) || is_2byte_type(gvt))
-                emit_load_narrow_typed(cb, gvt, "[rdx]");
-            else                          buf_append(cb, "    mov eax, dword ptr [rdx]\n");
-        } else {
-            if (is_64bit_type(gvt))      buf_appendf(cb, "    mov rax, qword ptr [rip + %s]\n", gname);
-            else if (is_1byte_type(gvt) || is_2byte_type(gvt)) {
-                char addr[160];
-                snprintf(addr, sizeof(addr), "[rip + %s]", gname);
-                emit_load_narrow_typed(cb, gvt, addr);
-            } else                          buf_appendf(cb, "    mov eax, dword ptr [rip + %s]\n", gname);
-        }
+        g_be->emit_load_global(cb, gname, find_global_var_type(name));
     }
 }
 
@@ -1542,28 +1367,9 @@ static void emit_store_local(CodeBuf *cb, FuncCtx *fc, const char *name) {
 
     emit_global_name(name, gname, sizeof(gname));
     if (is_global_string(name)) {
-        if (is_masm()) {
-            emit_symbol_lea(cb, "r8", gname);
-            buf_append(cb, "    mov qword ptr [r8], rax\n");
-            buf_append(cb, "    mov qword ptr [r8 + 8], rdx\n");
-        } else {
-            buf_appendf(cb, "    mov qword ptr [rip + %s], rax\n", gname);
-            buf_appendf(cb, "    mov qword ptr [rip + %s + 8], rdx\n", gname);
-        }
+        g_be->emit_store_global_string(cb, gname);
     } else {
-        VarType gvt = find_global_var_type(name);
-        if (is_masm()) {
-            emit_symbol_lea(cb, "rdx", gname);
-            if (is_64bit_type(gvt))      buf_append(cb, "    mov qword ptr [rdx], rax\n");
-            else if (is_1byte_type(gvt)) buf_append(cb, "    mov byte ptr [rdx], al\n");
-            else if (is_2byte_type(gvt)) buf_append(cb, "    mov word ptr [rdx], ax\n");
-            else                          buf_append(cb, "    mov dword ptr [rdx], eax\n");
-        } else {
-            if (is_64bit_type(gvt))      buf_appendf(cb, "    mov qword ptr [rip + %s], rax\n", gname);
-            else if (is_1byte_type(gvt)) buf_appendf(cb, "    mov byte ptr [rip + %s], al\n", gname);
-            else if (is_2byte_type(gvt)) buf_appendf(cb, "    mov word ptr [rip + %s], ax\n", gname);
-            else                          buf_appendf(cb, "    mov dword ptr [rip + %s], eax\n", gname);
-        }
+        g_be->emit_store_global(cb, gname, find_global_var_type(name));
     }
 }
 
@@ -1581,19 +1387,8 @@ static void emit_load_float(CodeBuf *cb, FuncCtx *fc, const char *name) {
     }
 
     emit_global_name(name, gname, sizeof(gname));
-    VarType gvt = find_global_var_type(name);
-    if (is_masm()) {
-        emit_symbol_lea(cb, "rax", gname);
-        if (gvt == TYPE_F64)
-            buf_append(cb, "    movsd xmm0, qword ptr [rax]\n");
-        else
-            buf_append(cb, "    movss xmm0, dword ptr [rax]\n");
-    } else {
-        if (gvt == TYPE_F64)
-            buf_appendf(cb, "    movsd xmm0, qword ptr [rip + %s]\n", gname);
-        else
-            buf_appendf(cb, "    movss xmm0, dword ptr [rip + %s]\n", gname);
-    }
+    g_be->emit_load_global_float(cb, gname,
+                                 find_global_var_type(name) == TYPE_F64);
 }
 
 /* ---- emit float store: XMM0 → variable ---- */
@@ -1610,18 +1405,7 @@ static void emit_store_float(CodeBuf *cb, FuncCtx *fc, const char *name, VarType
     }
 
     emit_global_name(name, gname, sizeof(gname));
-    if (is_masm()) {
-        emit_symbol_lea(cb, "rax", gname);
-        if (vt == TYPE_F64)
-            buf_append(cb, "    movsd qword ptr [rax], xmm0\n");
-        else
-            buf_append(cb, "    movss dword ptr [rax], xmm0\n");
-    } else {
-        if (vt == TYPE_F64)
-            buf_appendf(cb, "    movsd qword ptr [rip + %s], xmm0\n", gname);
-        else
-            buf_appendf(cb, "    movss dword ptr [rip + %s], xmm0\n", gname);
-    }
+    g_be->emit_store_global_float(cb, gname, vt == TYPE_F64);
 }
 
 /* ---- load array base address into RDX ---- */
@@ -1639,12 +1423,7 @@ static void emit_array_base(CodeBuf *cb, FuncCtx *fc, const char *name) {
     } else if (!v) {
         emit_global_name(name, gname, sizeof(gname));
         if (is_global_string(name)) {
-            if (is_masm()) {
-                emit_symbol_lea(cb, "rdx", gname);
-                buf_append(cb, "    mov rdx, qword ptr [rdx]\n");
-            } else {
-                buf_appendf(cb, "    mov rdx, qword ptr [rip + %s]\n", gname);
-            }
+            g_be->emit_load_global_string_ptr(cb, gname);
         } else {
             emit_symbol_lea(cb, "rdx", gname);
         }
@@ -1766,150 +1545,85 @@ static void gen_write_cp(CodeBuf *cb, FuncCtx *fc, ASTNode *arg) {
 
     gen_expr(cb, fc, arg);   /* EAX = Unicode 码点 */
 
-    if (!is_masm()) {
-        buf_append(cb, "    sub rsp, 16\n");
-        buf_append(cb, "    mov ecx, eax\n");
-        buf_append(cb, "    cmp ecx, 128\n");
-        buf_appendf(cb, "    jb matum_L%d\n", l1);
-        buf_append(cb, "    cmp ecx, 2048\n");
-        buf_appendf(cb, "    jb matum_L%d\n", l2);
-        buf_append(cb, "    cmp ecx, 65536\n");
-        buf_appendf(cb, "    jb matum_L%d\n", l3);
+    /* UTF-8 编码逻辑与目标无关；栈缓冲区偏移、帧大小、长度寄存器、
+     * 最终 write 调用由后端描述（Windows 跳过 32 字节影子空间） */
+    int b0 = g_be->io_buf_offset;
+    char s0[16], s1[16], s2[16], s3[16];
+    fmt_io_slot(s0, sizeof(s0), b0);
+    fmt_io_slot(s1, sizeof(s1), b0 + 1);
+    fmt_io_slot(s2, sizeof(s2), b0 + 2);
+    fmt_io_slot(s3, sizeof(s3), b0 + 3);
 
-        /* 4 字节 UTF-8 */
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    shr eax, 18\n");
-        buf_append(cb, "    or al, 240\n");
-        buf_append(cb, "    mov byte ptr [rsp], al\n");
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    shr eax, 12\n");
-        buf_append(cb, "    and al, 63\n");
-        buf_append(cb, "    or al, 128\n");
-        buf_append(cb, "    mov byte ptr [rsp + 1], al\n");
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    shr eax, 6\n");
-        buf_append(cb, "    and al, 63\n");
-        buf_append(cb, "    or al, 128\n");
-        buf_append(cb, "    mov byte ptr [rsp + 2], al\n");
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    and al, 63\n");
-        buf_append(cb, "    or al, 128\n");
-        buf_append(cb, "    mov byte ptr [rsp + 3], al\n");
-        buf_append(cb, "    mov edx, 4\n");
-        buf_appendf(cb, "    jmp matum_L%d\n", lw);
+    buf_appendf(cb, "    sub rsp, %d\n", g_be->io_frame_size);
+    buf_append(cb, "    mov ecx, eax\n");
+    buf_append(cb, "    cmp ecx, 128\n");
+    buf_appendf(cb, "    jb matum_L%d\n", l1);
+    buf_append(cb, "    cmp ecx, 2048\n");
+    buf_appendf(cb, "    jb matum_L%d\n", l2);
+    buf_append(cb, "    cmp ecx, 65536\n");
+    buf_appendf(cb, "    jb matum_L%d\n", l3);
 
-        /* 1 字节 */
-        buf_appendf(cb, "matum_L%d:\n", l1);
-        buf_append(cb, "    mov byte ptr [rsp], cl\n");
-        buf_append(cb, "    mov edx, 1\n");
-        buf_appendf(cb, "    jmp matum_L%d\n", lw);
+    /* 4 字节 UTF-8 */
+    buf_append(cb, "    mov eax, ecx\n");
+    buf_append(cb, "    shr eax, 18\n");
+    buf_append(cb, "    or al, 240\n");
+    buf_appendf(cb, "    mov byte ptr %s, al\n", s0);
+    buf_append(cb, "    mov eax, ecx\n");
+    buf_append(cb, "    shr eax, 12\n");
+    buf_append(cb, "    and al, 63\n");
+    buf_append(cb, "    or al, 128\n");
+    buf_appendf(cb, "    mov byte ptr %s, al\n", s1);
+    buf_append(cb, "    mov eax, ecx\n");
+    buf_append(cb, "    shr eax, 6\n");
+    buf_append(cb, "    and al, 63\n");
+    buf_append(cb, "    or al, 128\n");
+    buf_appendf(cb, "    mov byte ptr %s, al\n", s2);
+    buf_append(cb, "    mov eax, ecx\n");
+    buf_append(cb, "    and al, 63\n");
+    buf_append(cb, "    or al, 128\n");
+    buf_appendf(cb, "    mov byte ptr %s, al\n", s3);
+    buf_appendf(cb, "    mov %s, 4\n", g_be->io_len_reg32);
+    buf_appendf(cb, "    jmp matum_L%d\n", lw);
 
-        /* 2 字节 */
-        buf_appendf(cb, "matum_L%d:\n", l2);
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    shr eax, 6\n");
-        buf_append(cb, "    or al, 192\n");
-        buf_append(cb, "    mov byte ptr [rsp], al\n");
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    and al, 63\n");
-        buf_append(cb, "    or al, 128\n");
-        buf_append(cb, "    mov byte ptr [rsp + 1], al\n");
-        buf_append(cb, "    mov edx, 2\n");
-        buf_appendf(cb, "    jmp matum_L%d\n", lw);
+    /* 1 字节 */
+    buf_appendf(cb, "matum_L%d:\n", l1);
+    buf_appendf(cb, "    mov byte ptr %s, cl\n", s0);
+    buf_appendf(cb, "    mov %s, 1\n", g_be->io_len_reg32);
+    buf_appendf(cb, "    jmp matum_L%d\n", lw);
 
-        /* 3 字节 */
-        buf_appendf(cb, "matum_L%d:\n", l3);
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    shr eax, 12\n");
-        buf_append(cb, "    or al, 224\n");
-        buf_append(cb, "    mov byte ptr [rsp], al\n");
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    shr eax, 6\n");
-        buf_append(cb, "    and al, 63\n");
-        buf_append(cb, "    or al, 128\n");
-        buf_append(cb, "    mov byte ptr [rsp + 1], al\n");
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    and al, 63\n");
-        buf_append(cb, "    or al, 128\n");
-        buf_append(cb, "    mov byte ptr [rsp + 2], al\n");
-        buf_append(cb, "    mov edx, 3\n");
+    /* 2 字节 */
+    buf_appendf(cb, "matum_L%d:\n", l2);
+    buf_append(cb, "    mov eax, ecx\n");
+    buf_append(cb, "    shr eax, 6\n");
+    buf_append(cb, "    or al, 192\n");
+    buf_appendf(cb, "    mov byte ptr %s, al\n", s0);
+    buf_append(cb, "    mov eax, ecx\n");
+    buf_append(cb, "    and al, 63\n");
+    buf_append(cb, "    or al, 128\n");
+    buf_appendf(cb, "    mov byte ptr %s, al\n", s1);
+    buf_appendf(cb, "    mov %s, 2\n", g_be->io_len_reg32);
+    buf_appendf(cb, "    jmp matum_L%d\n", lw);
 
-        buf_appendf(cb, "matum_L%d:\n", lw);
-        buf_append(cb, "    mov edi, 1\n");
-        buf_append(cb, "    mov rsi, rsp\n");
-        buf_append(cb, "    call write\n");
-        buf_append(cb, "    add rsp, 16\n");
-    } else {
-        buf_append(cb, "    sub rsp, 48\n");
-        buf_append(cb, "    mov ecx, eax\n");
-        buf_append(cb, "    cmp ecx, 128\n");
-        buf_appendf(cb, "    jb matum_L%d\n", l1);
-        buf_append(cb, "    cmp ecx, 2048\n");
-        buf_appendf(cb, "    jb matum_L%d\n", l2);
-        buf_append(cb, "    cmp ecx, 65536\n");
-        buf_appendf(cb, "    jb matum_L%d\n", l3);
+    /* 3 字节 */
+    buf_appendf(cb, "matum_L%d:\n", l3);
+    buf_append(cb, "    mov eax, ecx\n");
+    buf_append(cb, "    shr eax, 12\n");
+    buf_append(cb, "    or al, 224\n");
+    buf_appendf(cb, "    mov byte ptr %s, al\n", s0);
+    buf_append(cb, "    mov eax, ecx\n");
+    buf_append(cb, "    shr eax, 6\n");
+    buf_append(cb, "    and al, 63\n");
+    buf_append(cb, "    or al, 128\n");
+    buf_appendf(cb, "    mov byte ptr %s, al\n", s1);
+    buf_append(cb, "    mov eax, ecx\n");
+    buf_append(cb, "    and al, 63\n");
+    buf_append(cb, "    or al, 128\n");
+    buf_appendf(cb, "    mov byte ptr %s, al\n", s2);
+    buf_appendf(cb, "    mov %s, 3\n", g_be->io_len_reg32);
 
-        /* 4 字节 UTF-8，缓冲区在 [rsp + 32] */
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    shr eax, 18\n");
-        buf_append(cb, "    or al, 240\n");
-        buf_append(cb, "    mov byte ptr [rsp + 32], al\n");
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    shr eax, 12\n");
-        buf_append(cb, "    and al, 63\n");
-        buf_append(cb, "    or al, 128\n");
-        buf_append(cb, "    mov byte ptr [rsp + 33], al\n");
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    shr eax, 6\n");
-        buf_append(cb, "    and al, 63\n");
-        buf_append(cb, "    or al, 128\n");
-        buf_append(cb, "    mov byte ptr [rsp + 34], al\n");
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    and al, 63\n");
-        buf_append(cb, "    or al, 128\n");
-        buf_append(cb, "    mov byte ptr [rsp + 35], al\n");
-        buf_append(cb, "    mov r8d, 4\n");
-        buf_appendf(cb, "    jmp matum_L%d\n", lw);
-
-        buf_appendf(cb, "matum_L%d:\n", l1);
-        buf_append(cb, "    mov byte ptr [rsp + 32], cl\n");
-        buf_append(cb, "    mov r8d, 1\n");
-        buf_appendf(cb, "    jmp matum_L%d\n", lw);
-
-        buf_appendf(cb, "matum_L%d:\n", l2);
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    shr eax, 6\n");
-        buf_append(cb, "    or al, 192\n");
-        buf_append(cb, "    mov byte ptr [rsp + 32], al\n");
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    and al, 63\n");
-        buf_append(cb, "    or al, 128\n");
-        buf_append(cb, "    mov byte ptr [rsp + 33], al\n");
-        buf_append(cb, "    mov r8d, 2\n");
-        buf_appendf(cb, "    jmp matum_L%d\n", lw);
-
-        buf_appendf(cb, "matum_L%d:\n", l3);
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    shr eax, 12\n");
-        buf_append(cb, "    or al, 224\n");
-        buf_append(cb, "    mov byte ptr [rsp + 32], al\n");
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    shr eax, 6\n");
-        buf_append(cb, "    and al, 63\n");
-        buf_append(cb, "    or al, 128\n");
-        buf_append(cb, "    mov byte ptr [rsp + 33], al\n");
-        buf_append(cb, "    mov eax, ecx\n");
-        buf_append(cb, "    and al, 63\n");
-        buf_append(cb, "    or al, 128\n");
-        buf_append(cb, "    mov byte ptr [rsp + 34], al\n");
-        buf_append(cb, "    mov r8d, 3\n");
-
-        buf_appendf(cb, "matum_L%d:\n", lw);
-        buf_append(cb, "    mov ecx, 1\n");
-        buf_append(cb, "    lea rdx, [rsp + 32]\n");
-        buf_append(cb, "    call _write\n");
-        buf_append(cb, "    add rsp, 48\n");
-    }
+    buf_appendf(cb, "matum_L%d:\n", lw);
+    g_be->emit_os_write(cb, 1);
+    buf_appendf(cb, "    add rsp, %d\n", g_be->io_frame_size);
 }
 
 /* ---- 从 stdin 读取一个原始字节（0..255），EOF/错误返回 -1 ---- */
@@ -1917,34 +1631,19 @@ static void gen_read_byte(CodeBuf *cb, FuncCtx *fc) {
     int lfail = funcctx_new_label(fc);
     int ldone = funcctx_new_label(fc);
 
-    if (!is_masm()) {
-        buf_append(cb, "    sub rsp, 16\n");
-        buf_append(cb, "    mov edi, 0\n");
-        buf_append(cb, "    mov rsi, rsp\n");
-        buf_append(cb, "    mov edx, 1\n");
-        buf_append(cb, "    call read\n");
+    {
+        char slot[16];
+        fmt_io_slot(slot, sizeof(slot), g_be->io_buf_offset);
+        buf_appendf(cb, "    sub rsp, %d\n", g_be->io_frame_size);
+        g_be->emit_os_read(cb);
         buf_append(cb, "    cmp eax, 1\n");
         buf_appendf(cb, "    jne matum_L%d\n", lfail);
-        buf_append(cb, "    movzx eax, byte ptr [rsp]\n");
+        buf_appendf(cb, "    movzx eax, byte ptr %s\n", slot);
         buf_appendf(cb, "    jmp matum_L%d\n", ldone);
         buf_appendf(cb, "matum_L%d:\n", lfail);
         buf_append(cb, "    mov eax, -1\n");
         buf_appendf(cb, "matum_L%d:\n", ldone);
-        buf_append(cb, "    add rsp, 16\n");
-    } else {
-        buf_append(cb, "    sub rsp, 48\n");
-        buf_append(cb, "    mov ecx, 0\n");
-        buf_append(cb, "    lea rdx, [rsp + 32]\n");
-        buf_append(cb, "    mov r8d, 1\n");
-        buf_append(cb, "    call _read\n");
-        buf_append(cb, "    cmp eax, 1\n");
-        buf_appendf(cb, "    jne matum_L%d\n", lfail);
-        buf_append(cb, "    movzx eax, byte ptr [rsp + 32]\n");
-        buf_appendf(cb, "    jmp matum_L%d\n", ldone);
-        buf_appendf(cb, "matum_L%d:\n", lfail);
-        buf_append(cb, "    mov eax, -1\n");
-        buf_appendf(cb, "matum_L%d:\n", ldone);
-        buf_append(cb, "    add rsp, 48\n");
+        buf_appendf(cb, "    add rsp, %d\n", g_be->io_frame_size);
     }
 }
 
@@ -1989,22 +1688,13 @@ static void gen_str_slice(CodeBuf *cb, FuncCtx *fc,
 static void gen_write_byte(CodeBuf *cb, FuncCtx *fc, ASTNode *arg) {
     gen_expr(cb, fc, arg);   /* EAX = byte */
 
-    if (!is_masm()) {
-        buf_append(cb, "    sub rsp, 16\n");
-        buf_append(cb, "    mov byte ptr [rsp], al\n");
-        buf_append(cb, "    mov edi, 1\n");
-        buf_append(cb, "    mov rsi, rsp\n");
-        buf_append(cb, "    mov edx, 1\n");
-        buf_append(cb, "    call write\n");
-        buf_append(cb, "    add rsp, 16\n");
-    } else {
-        buf_append(cb, "    sub rsp, 48\n");
-        buf_append(cb, "    mov byte ptr [rsp + 32], al\n");
-        buf_append(cb, "    mov ecx, 1\n");
-        buf_append(cb, "    lea rdx, [rsp + 32]\n");
-        buf_append(cb, "    mov r8d, 1\n");
-        buf_append(cb, "    call _write\n");
-        buf_append(cb, "    add rsp, 48\n");
+    {
+        char slot[16];
+        fmt_io_slot(slot, sizeof(slot), g_be->io_buf_offset);
+        buf_appendf(cb, "    sub rsp, %d\n", g_be->io_frame_size);
+        buf_appendf(cb, "    mov byte ptr %s, al\n", slot);
+        g_be->emit_os_write(cb, 0);
+        buf_appendf(cb, "    add rsp, %d\n", g_be->io_frame_size);
     }
 }
 
@@ -2022,10 +1712,7 @@ static void gen_file_open(CodeBuf *cb, FuncCtx *fc, ASTNode *path_arg, ASTNode *
     buf_append(cb, "    xor r9d, r9d\n");
     buf_append(cb, "    mov dword ptr [rsp + 40], 128\n");
     buf_append(cb, "    mov qword ptr [rsp + 48], 0\n");
-    if (is_masm())
-        buf_append(cb, "    call CreateFileA\n");
-    else
-        buf_append(cb, "    call CreateFileA\n");
+    buf_append(cb, "    call CreateFileA\n");
     buf_append(cb, "    add rsp, 64\n");
 }
 
@@ -2034,10 +1721,7 @@ static void gen_file_close(CodeBuf *cb, FuncCtx *fc, ASTNode *fd_arg) {
     gen_expr(cb, fc, fd_arg);
     buf_append(cb, "    mov rcx, rax\n");
     buf_append(cb, "    sub rsp, 32\n");
-    if (is_masm())
-        buf_append(cb, "    call CloseHandle\n");
-    else
-        buf_append(cb, "    call CloseHandle\n");
+    buf_append(cb, "    call CloseHandle\n");
     buf_append(cb, "    add rsp, 32\n");
 }
 
@@ -2054,10 +1738,7 @@ static void gen_file_read(CodeBuf *cb, FuncCtx *fc, ASTNode *fd_arg, ASTNode *bu
     buf_append(cb, "    mov r8, [rsp + 56]\n");
     buf_append(cb, "    lea r9, [rsp + 40]\n");
     buf_append(cb, "    mov qword ptr [rsp + 32], 0\n");
-    if (is_masm())
-        buf_append(cb, "    call ReadFile\n");
-    else
-        buf_append(cb, "    call ReadFile\n");
+    buf_append(cb, "    call ReadFile\n");
     buf_append(cb, "    mov eax, dword ptr [rsp + 40]\n");
     buf_append(cb, "    add rsp, 64\n");
 }
@@ -2075,10 +1756,7 @@ static void gen_file_write(CodeBuf *cb, FuncCtx *fc, ASTNode *fd_arg, ASTNode *b
     buf_append(cb, "    mov r8, [rsp + 56]\n");
     buf_append(cb, "    lea r9, [rsp + 40]\n");
     buf_append(cb, "    mov qword ptr [rsp + 32], 0\n");
-    if (is_masm())
-        buf_append(cb, "    call WriteFile\n");
-    else
-        buf_append(cb, "    call WriteFile\n");
+    buf_append(cb, "    call WriteFile\n");
     buf_append(cb, "    mov eax, dword ptr [rsp + 40]\n");
     buf_append(cb, "    add rsp, 64\n");
 }
@@ -2157,19 +1835,7 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             VarType ft = expr_type(fc, node);
             int is_f64 = (ft == TYPE_F64);
             const char *label = floatlit_add(node->value, is_f64);
-            if (is_masm()) {
-                if (is_f64) {
-                    buf_appendf(cb, "    movsd xmm0, qword ptr [%s]\n", label);
-                } else {
-                    buf_appendf(cb, "    movss xmm0, dword ptr [%s]\n", label);
-                }
-            } else {
-                if (is_f64) {
-                    buf_appendf(cb, "    movsd xmm0, qword ptr [rip + %s]\n", label);
-                } else {
-                    buf_appendf(cb, "    movss xmm0, dword ptr [rip + %s]\n", label);
-                }
-            }
+            g_be->emit_load_float_literal(cb, label, is_f64);
             break;
         }
 
@@ -3021,8 +2687,8 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 }
             }
 
-            const char *gp_regs[] = {"rcx", "rdx", "r8", "r9"};
-            const char *xmm_regs[] = {"xmm0", "xmm1", "xmm2", "xmm3"};
+            const char **gp_regs = g_be->call_gp_regs;
+            const char **xmm_regs = g_be->call_xmm_regs;
             int gp_idx = 0;
             int xmm_idx = 0;
             int spill_slots[32];
@@ -3030,12 +2696,12 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
 
             for (int s = 0; s < slot_count; s++) {
                 if (is_float_arg[s]) {
-                    if (xmm_idx < 4)
+                    if (xmm_idx < g_be->call_max_xmm)
                         xmm_idx++;
                     else
                         spill_slots[spill_count++] = s;
                 } else {
-                    if (gp_idx < 4)
+                    if (gp_idx < g_be->call_max_gp)
                         gp_idx++;
                     else
                         spill_slots[spill_count++] = s;
@@ -3049,14 +2715,15 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             for (int k = 0; k < spill_count; k++) {
                 int s = spill_slots[k];
                 buf_appendf(cb, "    mov rax, qword ptr [rbp %d]\n", slot_offsets[s]);
-                buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n", 32 + k * 8);
+                buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n",
+                            g_be->call_spill_base + k * 8);
             }
 
             gp_idx = 0;
             xmm_idx = 0;
             for (int s = 0; s < slot_count; s++) {
                 if (is_float_arg[s]) {
-                    if (xmm_idx < 4) {
+                    if (xmm_idx < g_be->call_max_xmm) {
                         if (arg_types[s] == TYPE_F64)
                             buf_appendf(cb, "    movsd %s, qword ptr [rbp %d]\n",
                                         xmm_regs[xmm_idx], slot_offsets[s]);
@@ -3066,7 +2733,7 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                         xmm_idx++;
                     }
                 } else {
-                    if (gp_idx < 4) {
+                    if (gp_idx < g_be->call_max_gp) {
                         buf_appendf(cb, "    mov %s, qword ptr [rbp %d]\n",
                                     gp_regs[gp_idx], slot_offsets[s]);
                         gp_idx++;
@@ -3100,20 +2767,8 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
 
     switch (node->type) {
         case AST_PROGRAM:
-            if (is_masm()) {
-                for (int i = 0; i < g_extern_count; i++) {
-                    if (!is_user_func(g_externs[i]) && !is_intrinsic(g_externs[i]))
-                        buf_appendf(cb, "EXTERN %s:PROC\n", g_externs[i]);
-                }
-                buf_append(cb, "EXTERN __argc:DWORD\n");
-                buf_append(cb, "EXTERN __argv:QWORD\n");
-                buf_append(cb, "PUBLIC main\n");
-                buf_append(cb, "    .code\n\n");
-            } else {
-                buf_append(cb, "    .text\n");
-                buf_append(cb, "    .globl main\n");
-                buf_append(cb, "\n");
-            }
+            g_be->emit_code_header(cb, g_externs, g_extern_count,
+                                   extern_needs_decl);
             for (int i = 0; i < node->stmt_count; i++) {
                 ASTNode *stmt = node->stmts[i];
                 /* 全局变量/数组在文件末尾用 .bss/.data 生成，不在这里生成代码 */
@@ -3181,10 +2836,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             /* function label */
             char fname[128];
             emit_func_name(node, fname, sizeof(fname));
-            if (is_masm())
-                buf_appendf(cb, "%s PROC\n", fname);
-            else
-                buf_appendf(cb, "%s:\n", fname);
+            g_be->emit_func_label(cb, fname);
 
             /* prologue head */
             buf_append(cb, "    push rbp\n");
@@ -3195,14 +2847,10 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             buf_init(&body);
 
             /* save parameters from registers to stack slots */
-            const char *param_regs32_masm[] = {"ecx", "edx", "r8d", "r9d"};
-            const char *param_regs64_masm[] = {"rcx", "rdx", "r8", "r9"};
-            const char *param_regs32_sysv[] = {"edi", "esi", "edx", "ecx", "r8d", "r9d"};
-            const char *param_regs64_sysv[] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"};
-            const char **param_regs32 = is_masm() ? param_regs32_masm : param_regs32_sysv;
-            const char **param_regs64 = is_masm() ? param_regs64_masm : param_regs64_sysv;
+            const char **param_regs32 = g_be->param_regs32;
+            const char **param_regs64 = g_be->param_regs64;
             const char *param_xmm[] = {"xmm0", "xmm1", "xmm2", "xmm3"};
-            int max_param_slots = is_masm() ? 4 : 6;
+            int max_param_slots = g_be->max_param_slots;
 
             int gp_slot = 0;
             int xmm_slot = 0;
@@ -3213,11 +2861,11 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 if (gp_slot < max_param_slots) {
                     buf_appendf(&body, "    mov qword ptr [rbp %d], %s\n",
                                 fnctx.sret_offset, param_regs64[gp_slot]);
-                } else if (is_masm()) {
+                } else if (g_be->read_stack_params) {
                     buf_appendf(&body,
                                 "    mov rax, qword ptr [rbp + %d]\n"
                                 "    mov qword ptr [rbp %d], rax\n",
-                                48 + stack_slot * 8, fnctx.sret_offset);
+                                g_be->stack_param_base + stack_slot * 8, fnctx.sret_offset);
                     stack_slot++;
                 } else {
                     codegen_error("too many parameters for struct return");
@@ -3237,9 +2885,9 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     if (gp_slot < max_param_slots) {
                         buf_appendf(&body, "    mov rax, %s\n",
                                     param_regs64[gp_slot]);
-                    } else if (is_masm()) {
+                    } else if (g_be->read_stack_params) {
                         buf_appendf(&body, "    mov rax, qword ptr [rbp + %d]\n",
-                                    48 + stack_slot * 8);
+                                    g_be->stack_param_base + stack_slot * 8);
                         stack_slot++;
                     } else {
                         codegen_error("too many parameters to pass struct by value");
@@ -3262,17 +2910,17 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                             buf_appendf(&body, "    movss dword ptr [rbp %d], %s\n",
                                         param_offsets[i], param_xmm[xmm_slot]);
                         xmm_slot++;
-                    } else if (is_masm()) {
+                    } else if (g_be->read_stack_params) {
                         if (node->param_types[i] == TYPE_F64)
                             buf_appendf(&body,
                                         "    movsd xmm0, qword ptr [rbp + %d]\n"
                                         "    movsd qword ptr [rbp %d], xmm0\n",
-                                        48 + stack_slot * 8, param_offsets[i]);
+                                        g_be->stack_param_base + stack_slot * 8, param_offsets[i]);
                         else
                             buf_appendf(&body,
                                         "    movss xmm0, dword ptr [rbp + %d]\n"
                                         "    movss dword ptr [rbp %d], xmm0\n",
-                                        48 + stack_slot * 8, param_offsets[i]);
+                                        g_be->stack_param_base + stack_slot * 8, param_offsets[i]);
                         stack_slot++;
                     }
                     continue;
@@ -3283,11 +2931,11 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     if (gp_slot < max_param_slots) {
                         buf_appendf(&body, "    mov qword ptr [rbp %d], %s\n",
                                     param_offsets[i], param_regs64[gp_slot]);
-                    } else if (is_masm()) {
+                    } else if (g_be->read_stack_params) {
                         buf_appendf(&body,
                                     "    mov rax, qword ptr [rbp + %d]\n"
                                     "    mov qword ptr [rbp %d], rax\n",
-                                    48 + stack_slot * 8, param_offsets[i]);
+                                    g_be->stack_param_base + stack_slot * 8, param_offsets[i]);
                         stack_slot++;
                     }
                     gp_slot++;
@@ -3295,11 +2943,11 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                         if (gp_slot < max_param_slots) {
                             buf_appendf(&body, "    mov qword ptr [rbp %d], %s\n",
                                         v->len_offset, param_regs64[gp_slot]);
-                        } else if (is_masm()) {
+                        } else if (g_be->read_stack_params) {
                             buf_appendf(&body,
                                         "    mov rax, qword ptr [rbp + %d]\n"
                                         "    mov qword ptr [rbp %d], rax\n",
-                                        48 + stack_slot * 8, v->len_offset);
+                                        g_be->stack_param_base + stack_slot * 8, v->len_offset);
                             stack_slot++;
                         }
                         gp_slot++;
@@ -3315,17 +2963,17 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                         buf_appendf(&body, "    mov dword ptr [rbp %d], %s\n",
                                     param_offsets[i], param_regs32[gp_slot]);
                     }
-                } else if (is_masm()) {
+                } else if (g_be->read_stack_params) {
                     if (is_arr || is_64bit_type(node->param_types[i])) {
                         buf_appendf(&body,
                                     "    mov rax, qword ptr [rbp + %d]\n"
                                     "    mov qword ptr [rbp %d], rax\n",
-                                    48 + stack_slot * 8, param_offsets[i]);
+                                    g_be->stack_param_base + stack_slot * 8, param_offsets[i]);
                     } else {
                         buf_appendf(&body,
                                     "    mov eax, dword ptr [rbp + %d]\n"
                                     "    mov dword ptr [rbp %d], eax\n",
-                                    48 + stack_slot * 8, param_offsets[i]);
+                                    g_be->stack_param_base + stack_slot * 8, param_offsets[i]);
                     }
                     stack_slot++;
                 }
@@ -3356,10 +3004,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 buf_append(cb, "    ret\n");
             }
 
-            if (is_masm())
-                buf_appendf(cb, "%s ENDP\n\n", fname);
-            else
-                buf_append(cb, "\n");
+            g_be->emit_func_end(cb, fname);
             g_fc = fc;
             funcctx_free(&fnctx);
             break;
@@ -3691,7 +3336,7 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
     buf_init(&cb);
     strlit_reset();
     floatlit_reset();
-    g_target = target;
+    g_be = backend_select(target);
     g_codegen_error = 0;
 
     FuncCtx fc;
@@ -3702,8 +3347,7 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
     g_call_tmp_serial = 0;
     g_arr_tmp_serial = 0;
 
-    if (!is_masm())
-        buf_append(&cb, "    .intel_syntax noprefix\n");
+    g_be->emit_file_header(&cb);
 
     collect_symbols(program);
     gen_node(&cb, &fc, program);
@@ -3718,10 +3362,7 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
 
     /* emit string literals at end */
     if (strlit_count > 0) {
-        if (is_masm())
-            buf_append(&cb, "\n    .const\n");
-        else
-            buf_append(&cb, "\n    .section .rodata\n");
+        g_be->emit_rodata_section(&cb);
 
         for (int i = 0; i < strlit_count; i++) {
             buf_appendf(&cb, "%s:\n", strlits[i].label);
@@ -3729,47 +3370,21 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
             /* String 字面量按 UTF-8 字节存储；末尾补 0 仅用于 C 互操作 */
             const unsigned char *p = (const unsigned char *)strlits[i].value;
             while (*p) {
-                if (is_masm())
-                    buf_appendf(&cb, "    db %u\n", (unsigned int)*p);
-                else
-                    buf_appendf(&cb, "    .byte %u\n", (unsigned int)*p);
+                g_be->emit_db(&cb, (unsigned int)*p);
                 p++;
             }
-            if (is_masm())
-                buf_append(&cb, "    db 0\n");
-            else
-                buf_append(&cb, "    .byte 0\n");
+            g_be->emit_db(&cb, 0);
         }
     }
 
     /* emit float literals at end */
     if (floatlit_count > 0) {
-        if (is_masm())
-            buf_append(&cb, "\n    .const\n");
-        else
-            buf_append(&cb, "\n    .section .rodata\n");
+        g_be->emit_rodata_section(&cb);
 
         for (int i = 0; i < floatlit_count; i++) {
             buf_appendf(&cb, "%s:\n", floatlits[i].label);
-            if (floatlits[i].is_f64) {
-                if (is_masm()) {
-                    buf_appendf(&cb, "    REAL8 %s\n", floatlits[i].value);
-                } else {
-                    double d = atof(floatlits[i].value);
-                    unsigned long long bits;
-                    memcpy(&bits, &d, 8);
-                    buf_appendf(&cb, "    .quad 0x%016llX\n", bits);
-                }
-            } else {
-                if (is_masm()) {
-                    buf_appendf(&cb, "    REAL4 %s\n", floatlits[i].value);
-                } else {
-                    float f = (float)atof(floatlits[i].value);
-                    unsigned int bits;
-                    memcpy(&bits, &f, 4);
-                    buf_appendf(&cb, "    .long 0x%08X\n", bits);
-                }
-            }
+            g_be->emit_float_const(&cb, floatlits[i].value,
+                                   floatlits[i].is_f64);
         }
     }
 
@@ -3782,10 +3397,7 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
             continue;
 
         if (!has_init_globals) {
-            if (is_masm())
-                buf_append(&cb, "\n    .data\n");
-            else
-                buf_append(&cb, "\n    .data\n");
+            buf_append(&cb, "\n    .data\n");
             has_init_globals = 1;
         }
 
@@ -3793,17 +3405,10 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
         emit_global_name(stmt->var_name, gname, sizeof(gname));
         const char *str_label = strlit_add(stmt->var_init->value);
 
-        if (is_masm()) {
-            buf_appendf(&cb, "PUBLIC %s\n", gname);
-            buf_appendf(&cb, "%s:\n", gname);
-            buf_appendf(&cb, "    QWORD %s\n", str_label);
-            buf_appendf(&cb, "    QWORD %d\n", (int)strlen(stmt->var_init->value));
-        } else {
-            buf_appendf(&cb, "    .globl %s\n", gname);
-            buf_appendf(&cb, "%s:\n", gname);
-            buf_appendf(&cb, "    .quad %s\n", str_label);
-            buf_appendf(&cb, "    .quad %d\n", (int)strlen(stmt->var_init->value));
-        }
+        g_be->emit_public(&cb, gname);
+        buf_appendf(&cb, "%s:\n", gname);
+        g_be->emit_data_sym_qword(&cb, str_label);
+        g_be->emit_data_int(&cb, 8, (int)strlen(stmt->var_init->value));
     }
 
     /* initialized global non-String variables */
@@ -3818,10 +3423,7 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
             continue;
 
         if (!has_init_int_globals) {
-            if (is_masm())
-                buf_append(&cb, "\n    .data\n");
-            else
-                buf_append(&cb, "\n    .data\n");
+            buf_append(&cb, "\n    .data\n");
             has_init_int_globals = 1;
         }
 
@@ -3829,56 +3431,20 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
         emit_global_name(stmt->var_name, gname, sizeof(gname));
 
         if (stmt->var_init->type == AST_FLOAT) {
-            if (stmt->var_type == TYPE_F64) {
-                if (is_masm()) {
-                    buf_appendf(&cb, "PUBLIC %s\n", gname);
-                    buf_appendf(&cb, "%s:\n", gname);
-                    buf_appendf(&cb, "    REAL8 %s\n", stmt->var_init->value);
-                } else {
-                    double d = atof(stmt->var_init->value);
-                    unsigned long long bits;
-                    memcpy(&bits, &d, 8);
-                    buf_appendf(&cb, "    .globl %s\n", gname);
-                    buf_appendf(&cb, "%s:\n", gname);
-                    buf_appendf(&cb, "    .quad 0x%016llX\n", bits);
-                }
-            } else {
-                if (is_masm()) {
-                    buf_appendf(&cb, "PUBLIC %s\n", gname);
-                    buf_appendf(&cb, "%s:\n", gname);
-                    buf_appendf(&cb, "    REAL4 %s\n", stmt->var_init->value);
-                } else {
-                    float f = (float)atof(stmt->var_init->value);
-                    unsigned int bits;
-                    memcpy(&bits, &f, 4);
-                    buf_appendf(&cb, "    .globl %s\n", gname);
-                    buf_appendf(&cb, "%s:\n", gname);
-                    buf_appendf(&cb, "    .long 0x%08X\n", bits);
-                }
-            }
+            g_be->emit_public(&cb, gname);
+            buf_appendf(&cb, "%s:\n", gname);
+            g_be->emit_float_const(&cb, stmt->var_init->value,
+                                   stmt->var_type == TYPE_F64);
         } else {
             long long init_val = stmt->var_init->type == AST_ENUM_VARIANT
                 ? (long long)enum_registry_variant_value(
                       stmt->var_init->enum_name, stmt->var_init->value)
                 : parse_int_literal(stmt->var_init->value);
             int sz = type_size(stmt->var_type);
-            int init_i32 = (int)init_val;
 
-            if (is_masm()) {
-                buf_appendf(&cb, "PUBLIC %s\n", gname);
-                buf_appendf(&cb, "%s:\n", gname);
-                if (sz == 8)      buf_appendf(&cb, "    QWORD %lld\n", init_val);
-                else if (sz == 2) buf_appendf(&cb, "    WORD %d\n", init_i32);
-                else if (sz == 1) buf_appendf(&cb, "    BYTE %d\n", init_i32);
-                else              buf_appendf(&cb, "    DWORD %d\n", init_i32);
-            } else {
-                buf_appendf(&cb, "    .globl %s\n", gname);
-                buf_appendf(&cb, "%s:\n", gname);
-                if (sz == 8)      buf_appendf(&cb, "    .quad %lld\n", init_val);
-                else if (sz == 2) buf_appendf(&cb, "    .short %d\n", init_i32);
-                else if (sz == 1) buf_appendf(&cb, "    .byte %d\n", init_i32);
-                else              buf_appendf(&cb, "    .long %d\n", init_i32);
-            }
+            g_be->emit_public(&cb, gname);
+            buf_appendf(&cb, "%s:\n", gname);
+            g_be->emit_data_int(&cb, sz, init_val);
         }
     }
 
@@ -3903,10 +3469,7 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
 
         if (stmt->type == AST_VAR_DECL || stmt->type == AST_ARRAY_DECL) {
             if (!has_globals) {
-                if (is_masm())
-                    buf_append(&cb, "\n    .data?\n");
-                else
-                    buf_append(&cb, "\n    .bss\n");
+                g_be->emit_bss_section(&cb);
                 has_globals = 1;
             }
 
@@ -3917,210 +3480,44 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
             int is_str = (stmt->type == AST_VAR_DECL && stmt->var_type == TYPE_STRING);
             emit_global_name(name, gname, sizeof(gname));
 
-            if (is_masm()) {
-                buf_appendf(&cb, "PUBLIC %s\n", gname);
-                buf_appendf(&cb, "%s:\n", gname);
-                if (is_str)
-                    buf_append(&cb, "    QWORD 2 DUP (?)\n");
-                else if (stmt->type == AST_VAR_DECL) {
-                    int sz = type_size_named(stmt->var_type, stmt->var_struct_name);
-                    if (stmt->var_type == TYPE_STRUCT || sz > 8)
-                        buf_appendf(&cb, "    QWORD %d DUP (?)\n", (sz + 7) / 8);
-                    else if (sz == 8) buf_append(&cb, "    QWORD ?\n");
-                    else if (sz == 2) buf_append(&cb, "    WORD ?\n");
-                    else if (sz == 1) buf_append(&cb, "    BYTE ?\n");
-                    else              buf_append(&cb, "    DWORD ?\n");
-                } else {
-                    int elem_size = type_size(stmt->var_type);
-                    if (elem_size == 8)
-                        buf_appendf(&cb, "    QWORD %d DUP (?)\n", stmt->array_size);
-                    else if (elem_size == 2)
-                        buf_appendf(&cb, "    WORD %d DUP (?)\n", stmt->array_size);
-                    else if (elem_size == 1)
-                        buf_appendf(&cb, "    BYTE %d DUP (?)\n", stmt->array_size);
-                    else
-                        buf_appendf(&cb, "    DWORD %d DUP (?)\n", stmt->array_size);
-                }
-            } else {
-                buf_appendf(&cb, "    .globl %s\n", gname);
-                buf_appendf(&cb, "%s:\n", gname);
-                if (is_str)
-                    buf_append(&cb, "    .zero 16\n");
-                else if (stmt->type == AST_VAR_DECL)
-                    buf_appendf(&cb, "    .zero %d\n",
-                                type_size_named(stmt->var_type, stmt->var_struct_name));
-                else
-                    buf_appendf(&cb, "    .zero %d\n",
-                                stmt->array_size * type_size(stmt->var_type));
-            }
+            g_be->emit_public(&cb, gname);
+            buf_appendf(&cb, "%s:\n", gname);
+            if (is_str)
+                g_be->emit_bss_var(&cb, gname, 16, 1, 0);
+            else if (stmt->type == AST_VAR_DECL)
+                g_be->emit_bss_var(&cb, gname,
+                                   type_size_named(stmt->var_type,
+                                                   stmt->var_struct_name),
+                                   0, stmt->var_type == TYPE_STRUCT);
+            else
+                g_be->emit_bss_array(&cb, gname, type_size(stmt->var_type),
+                                     stmt->array_size);
         }
     }
 
-    if (is_masm()) {
-        {
-            int found_src_buf = 0;
-            for (int i = 0; i < g_global_var_count; i++) {
-                if (strcmp(g_global_var_names[i], "src_buf") == 0)
-                    found_src_buf = 1;
-            }
-            if (!found_src_buf) {
-                for (int i = 0; i < g_global_array_count; i++) {
-                    if (strcmp(g_global_arrays[i], "src_buf") == 0)
-                        found_src_buf = 1;
-                }
-            }
-            if (!found_src_buf) {
-                buf_append(&cb, "\n    .data?\n");
-                buf_append(&cb, "PUBLIC matum_g_src_buf\n");
-                buf_append(&cb, "matum_g_src_buf:\n");
-                buf_append(&cb, "    DWORD 131072 DUP (?)\n");
-                buf_append(&cb, "PUBLIC matum_g_src_len\n");
-                buf_append(&cb, "matum_g_src_len:\n");
-                buf_append(&cb, "    DWORD ?\n");
-            }
+    /* 平台相关的文件尾（内建 BSS 缓冲、运行时例程、模块结束标记）由后端发射 */
+    {
+        int found_src_buf = 0;
+        int found_out_buf = 0;
+        int found_src_name = 0;
+        for (int i = 0; i < g_global_var_count; i++) {
+            if (strcmp(g_global_var_names[i], "src_buf") == 0)
+                found_src_buf = 1;
+            if (strcmp(g_global_var_names[i], "out_buf") == 0)
+                found_out_buf = 1;
+            if (strcmp(g_global_var_names[i], "src_name") == 0)
+                found_src_name = 1;
         }
-
-        {
-            int found_out_buf = 0;
-            for (int i = 0; i < g_global_var_count; i++) {
-                if (strcmp(g_global_var_names[i], "out_buf") == 0)
-                    found_out_buf = 1;
-            }
-            if (!found_out_buf) {
-                for (int i = 0; i < g_global_array_count; i++) {
-                    if (strcmp(g_global_arrays[i], "out_buf") == 0)
-                        found_out_buf = 1;
-                }
-            }
-            if (!found_out_buf) {
-                buf_append(&cb, "PUBLIC matum_g_out_buf\n");
-                buf_append(&cb, "matum_g_out_buf:\n");
-                buf_append(&cb, "    DWORD 1048576 DUP (?)\n");
-                buf_append(&cb, "PUBLIC matum_g_out_len\n");
-                buf_append(&cb, "matum_g_out_len:\n");
-                buf_append(&cb, "    DWORD ?\n");
-            }
+        for (int i = 0; i < g_global_array_count; i++) {
+            if (strcmp(g_global_arrays[i], "src_buf") == 0)
+                found_src_buf = 1;
+            if (strcmp(g_global_arrays[i], "out_buf") == 0)
+                found_out_buf = 1;
+            if (strcmp(g_global_arrays[i], "src_name") == 0)
+                found_src_name = 1;
         }
-
-        {
-            int found_src_name = 0;
-            for (int i = 0; i < g_global_var_count; i++) {
-                if (strcmp(g_global_var_names[i], "src_name") == 0)
-                    found_src_name = 1;
-            }
-            if (!found_src_name) {
-                for (int i = 0; i < g_global_array_count; i++) {
-                    if (strcmp(g_global_arrays[i], "src_name") == 0)
-                        found_src_name = 1;
-                }
-            }
-            if (!found_src_name) {
-                buf_append(&cb, "PUBLIC matum_g_src_name\n");
-                buf_append(&cb, "matum_g_src_name:\n");
-                buf_append(&cb, "    DWORD 512 DUP (?)\n");
-            }
-        }
-
-        buf_append(&cb, "\n    .code\n");
-        buf_append(&cb, "read_file_arg PROC\n");
-        buf_append(&cb, "    push rbp\n");
-        buf_append(&cb, "    mov rbp, rsp\n");
-        buf_append(&cb, "    sub rsp, 128\n");
-        buf_append(&cb, "    mov [rbp-8], r12\n");
-        buf_append(&cb, "    mov [rbp-16], r13\n");
-        buf_append(&cb, "    lea rax, __argc\n");
-        buf_append(&cb, "    mov eax, dword ptr [rax]\n");
-        buf_append(&cb, "    cmp eax, 1\n");
-        buf_append(&cb, "    jle no_file_arg\n");
-        buf_append(&cb, "    lea rax, __argv\n");
-        buf_append(&cb, "    mov rax, qword ptr [rax]\n");
-        buf_append(&cb, "    mov rcx, qword ptr [rax+8]\n");
-        /* copy filename to src_name for out_flush_to_file */
-        buf_append(&cb, "    mov r11, rcx\n");
-        buf_append(&cb, "    lea r10, matum_g_src_name\n");
-        buf_append(&cb, "copy_src_name_rf:\n");
-        buf_append(&cb, "    movzx eax, byte ptr [r11]\n");
-        buf_append(&cb, "    mov byte ptr [r10], al\n");
-        buf_append(&cb, "    inc r11\n");
-        buf_append(&cb, "    inc r10\n");
-        buf_append(&cb, "    test eax, eax\n");
-        buf_append(&cb, "    jnz copy_src_name_rf\n");
-        buf_append(&cb, "    mov edx, 080000000H\n");
-        buf_append(&cb, "    mov r8d, 1\n");
-        buf_append(&cb, "    xor r9d, r9d\n");
-        buf_append(&cb, "    sub rsp, 32\n");
-        buf_append(&cb, "    mov qword ptr [rsp+32], 3\n");
-        buf_append(&cb, "    mov dword ptr [rsp+40], 128\n");
-        buf_append(&cb, "    mov qword ptr [rsp+48], 0\n");
-        buf_append(&cb, "    call CreateFileA\n");
-        buf_append(&cb, "    add rsp, 32\n");
-        buf_append(&cb, "    cmp rax, -1\n");
-        buf_append(&cb, "    je file_open_error_rf\n");
-        buf_append(&cb, "    mov r12, rax\n");
-        buf_append(&cb, "    xor r13d, r13d\n");
-        buf_append(&cb, "    mov dword ptr [rbp-32], 0\n");
-        buf_append(&cb, "read_loop_rf:\n");
-        buf_append(&cb, "    mov rcx, r12\n");
-        buf_append(&cb, "    lea rdx, [rbp-24]\n");
-        buf_append(&cb, "    mov r8d, 1\n");
-        buf_append(&cb, "    lea r9, [rbp-28]\n");
-        buf_append(&cb, "    sub rsp, 32\n");
-        buf_append(&cb, "    mov qword ptr [rsp+32], 0\n");
-        buf_append(&cb, "    call ReadFile\n");
-        buf_append(&cb, "    add rsp, 32\n");
-        buf_append(&cb, "    test eax, eax\n");
-        buf_append(&cb, "    je read_error_rf\n");
-        buf_append(&cb, "    cmp dword ptr [rbp-28], 0\n");
-        buf_append(&cb, "    je read_done_rf\n");
-        buf_append(&cb, "    movzx eax, byte ptr [rbp-24]\n");
-        buf_append(&cb, "    lea rdx, matum_g_src_buf\n");
-        buf_append(&cb, "    mov byte ptr [rdx+r13], al\n");
-        buf_append(&cb, "    inc r13d\n");
-        buf_append(&cb, "    cmp r13d, 131071\n");
-        buf_append(&cb, "    jl read_loop_rf\n");
-        buf_append(&cb, "    mov rcx, r12\n");
-        buf_append(&cb, "    lea rdx, [rbp-24]\n");
-        buf_append(&cb, "    mov r8d, 1\n");
-        buf_append(&cb, "    lea r9, [rbp-28]\n");
-        buf_append(&cb, "    sub rsp, 32\n");
-        buf_append(&cb, "    mov qword ptr [rsp+32], 0\n");
-        buf_append(&cb, "    call ReadFile\n");
-        buf_append(&cb, "    add rsp, 32\n");
-        buf_append(&cb, "    test eax, eax\n");
-        buf_append(&cb, "    je read_error_rf\n");
-        buf_append(&cb, "    cmp dword ptr [rbp-28], 0\n");
-        buf_append(&cb, "    je read_done_rf\n");
-        buf_append(&cb, "    mov dword ptr [rbp-32], -3\n");
-        buf_append(&cb, "    jmp read_done_rf\n");
-        buf_append(&cb, "read_error_rf:\n");
-        buf_append(&cb, "    mov dword ptr [rbp-32], -2\n");
-        buf_append(&cb, "read_done_rf:\n");
-        buf_append(&cb, "    lea rax, matum_g_src_len\n");
-        buf_append(&cb, "    mov dword ptr [rax], r13d\n");
-        buf_append(&cb, "    mov rcx, r12\n");
-        buf_append(&cb, "    sub rsp, 32\n");
-        buf_append(&cb, "    call CloseHandle\n");
-        buf_append(&cb, "    add rsp, 32\n");
-        buf_append(&cb, "    cmp dword ptr [rbp-32], 0\n");
-        buf_append(&cb, "    jne file_read_error_rf\n");
-        buf_append(&cb, "    mov eax, r13d\n");
-        buf_append(&cb, "    jmp exit_read_rf\n");
-        buf_append(&cb, "no_file_arg:\n");
-        buf_append(&cb, "    mov eax, -1\n");
-        buf_append(&cb, "    jmp exit_read_rf\n");
-        buf_append(&cb, "file_open_error_rf:\n");
-        buf_append(&cb, "    mov eax, -2\n");
-        buf_append(&cb, "    jmp exit_read_rf\n");
-        buf_append(&cb, "file_read_error_rf:\n");
-        buf_append(&cb, "    mov eax, dword ptr [rbp-32]\n");
-        buf_append(&cb, "exit_read_rf:\n");
-        buf_append(&cb, "    mov r12, [rbp-8]\n");
-        buf_append(&cb, "    mov r13, [rbp-16]\n");
-        buf_append(&cb, "    mov rsp, rbp\n");
-        buf_append(&cb, "    pop rbp\n");
-        buf_append(&cb, "    ret\n");
-        buf_append(&cb, "read_file_arg ENDP\n");
-        buf_append(&cb, "\nEND\n");
+        g_be->emit_file_trailer(&cb, !found_src_buf, !found_out_buf,
+                                !found_src_name);
     }
 
     funcctx_free(&fc);

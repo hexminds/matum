@@ -1,0 +1,107 @@
+#ifndef BACKEND_H
+#define BACKEND_H
+
+#include <stddef.h>
+#include "../ast.h"
+#include "../codebuf.h"
+
+/*
+ * 目标后端抽象：把「汇编方言 + 调用约定 + 平台内建」从 codegen.c 分离。
+ *
+ * codegen.c 只负责 AST 遍历、类型推断与指令选择，所有与目标相关的
+ * 文本发射与 ABI 数据都经由 Backend 结构的字段和钩子完成。
+ * 新增目标（如 32 位 x86、macOS GAS）只需添加一个新的后端文件，
+ * 并在 backend_select() 中登记。
+ */
+
+/* 输出汇编方言：
+ *   CODEGEN_GAS  - Linux / MinGW，GAS Intel 语法
+ *   CODEGEN_MASM - Windows / Visual Studio ml64，MASM 语法
+ */
+typedef enum {
+    CODEGEN_GAS,
+    CODEGEN_MASM
+} CodegenTarget;
+
+/* codegen 侧过滤器：判断 extern 名是否需要显式声明 */
+typedef int (*BackendNameFilter)(const char *name);
+
+typedef struct Backend {
+    const char *name;           /* 目标标识，用于诊断 */
+
+    /* ---- 调用约定：被调函数序言中参数落入栈槽 ---- */
+    const char **param_regs32;  /* 整数参数寄存器（32 位名） */
+    const char **param_regs64;  /* 整数参数寄存器（64 位名） */
+    int max_param_slots;        /* GP 寄存器参数槽数 */
+    int stack_param_base;       /* 调用者栈上溢出参数：[rbp + base + n*8] */
+    int read_stack_params;      /* 1 = 溢出参数可从调用者栈帧读取 */
+
+    /* ---- 调用约定：call 前的参数落位 ---- */
+    const char **call_gp_regs;
+    const char **call_xmm_regs;
+    int call_max_gp;
+    int call_max_xmm;
+    int call_shadow_space;      /* 被调方影子空间（未使用也要预留） */
+    int call_spill_base;        /* 溢出槽相对 rsp 的起始偏移 */
+
+    /* ---- I/O intrinsic 的栈帧布局 ---- */
+    int io_buf_offset;          /* 临时缓冲区相对 rsp 的偏移 */
+    int io_frame_size;          /* intrinsic 调用的栈帧大小 */
+    const char *io_len_reg32;   /* write 第 3 参数（长度）寄存器 */
+
+    /* ---- 每个程序都隐式声明的 extern 符号 ---- */
+    const char **builtin_externs;
+    int builtin_extern_count;
+
+    /* ---- 符号命名 ---- */
+    void (*mangle_func)(const char *name, int is_user_func, int overloaded,
+                        int overload_index, int is_plain_extern,
+                        char *out, size_t out_size);
+    void (*mangle_global)(const char *name, char *out, size_t out_size);
+
+    /* ---- 指令级发射：全局符号寻址 ---- */
+    void (*emit_symbol_lea)(CodeBuf *cb, const char *reg, const char *sym);
+    void (*emit_load_global)(CodeBuf *cb, const char *sym, VarType type);
+    void (*emit_store_global)(CodeBuf *cb, const char *sym, VarType type);
+    void (*emit_load_global_string)(CodeBuf *cb, const char *sym);
+    void (*emit_store_global_string)(CodeBuf *cb, const char *sym);
+    /* 全局 String 的 ptr 字段载入 rdx（数组基址路径专用） */
+    void (*emit_load_global_string_ptr)(CodeBuf *cb, const char *sym);
+    void (*emit_load_global_float)(CodeBuf *cb, const char *sym, int is_f64);
+    void (*emit_store_global_float)(CodeBuf *cb, const char *sym, int is_f64);
+    void (*emit_load_float_literal)(CodeBuf *cb, const char *label, int is_f64);
+
+    /* ---- OS I/O 原语（缓冲区/帧布局由上文字段描述） ---- */
+    /* write(1, buf, len)；len_in_place=1 表示长度已装入 len 寄存器 */
+    void (*emit_os_write)(CodeBuf *cb, int len_in_place);
+    /* read(0, buf, 1)，返回值在 eax */
+    void (*emit_os_read)(CodeBuf *cb);
+
+    /* ---- 程序结构 ---- */
+    void (*emit_file_header)(CodeBuf *cb);
+    void (*emit_code_header)(CodeBuf *cb, char (*externs)[64], int count,
+                             BackendNameFilter need_extern_decl);
+    void (*emit_func_label)(CodeBuf *cb, const char *fname);
+    void (*emit_func_end)(CodeBuf *cb, const char *fname);
+    /* 文件尾：内建 BSS 缓冲、平台运行时例程、模块结束标记 */
+    void (*emit_file_trailer)(CodeBuf *cb, int need_src_buf, int need_out_buf,
+                              int need_src_name);
+
+    /* ---- 数据段发射 ---- */
+    void (*emit_rodata_section)(CodeBuf *cb);
+    void (*emit_bss_section)(CodeBuf *cb);
+    void (*emit_db)(CodeBuf *cb, unsigned int byte);
+    void (*emit_float_const)(CodeBuf *cb, const char *value, int is_f64);
+    void (*emit_public)(CodeBuf *cb, const char *sym);
+    void (*emit_data_sym_qword)(CodeBuf *cb, const char *label);
+    void (*emit_data_int)(CodeBuf *cb, int size, long long value);
+    void (*emit_bss_var)(CodeBuf *cb, const char *sym, int size,
+                         int is_string, int is_struct);
+    void (*emit_bss_array)(CodeBuf *cb, const char *sym, int elem_size,
+                           int count);
+} Backend;
+
+/* 按方言选择目标后端；未知值回退到 GAS */
+const Backend *backend_select(CodegenTarget target);
+
+#endif /* BACKEND_H */
