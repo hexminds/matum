@@ -206,6 +206,12 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "2`n-3`n-56`n7`n5`n-6`n9`n4`n3"
     }
+    @{
+        Name     = "datatypes/test_float_nan_compare"
+        File     = "tests/datatypes/float/test_float_nan_compare.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n1`n0`n0`n0`n0`n0`n1`n0`n1`n1`n0`n1`n1`n1`n0"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Data Types"

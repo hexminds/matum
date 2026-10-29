@@ -1,0 +1,30 @@
+// test_float_nan_compare.mtm - 浮点比较的 NaN 语义（IEEE 754）
+// NaN 与任何值（含自身）比较：== 为假、!= 为真、四个序比较均为假
+function main(): int {
+    let zero: f64 = 0.0;
+    let one: f64 = 1.0;
+    let nan: f64 = zero / zero;
+
+    print(nan == nan);            // 0
+    print(nan != nan);            // 1
+    print(nan < one);             // 0
+    print(nan <= one);            // 0
+    print(nan > one);             // 0
+    print(nan >= one);            // 0
+    print(nan == one);            // 0
+    print(one != nan);            // 1
+
+    let z32: f32 = 0.0;
+    let nan32: f32 = z32 / z32;
+    print(nan32 == nan32);        // 0
+    print(nan32 != nan32);        // 1
+
+    // 有序值不受影响
+    print(one == one);            // 1
+    print(one != one);            // 0
+    print(one < 2.0);             // 1
+    print(one <= one);            // 1
+    print(2.0 > one);             // 1
+    print(one >= 2.0);            // 0
+    return 0;
+}

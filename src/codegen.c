@@ -2510,13 +2510,19 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 } else if (strcmp(op, "==") == 0) {
                     if (is_f64) buf_append(cb, "    ucomisd xmm1, xmm0\n");
                     else        buf_append(cb, "    ucomiss xmm1, xmm0\n");
+                    /* unordered（含 NaN）时 ZF=1、PF=1，需排除 PF 才算相等 */
                     buf_append(cb, "    sete al\n");
+                    buf_append(cb, "    setnp ah\n");
+                    buf_append(cb, "    and al, ah\n");
                     buf_append(cb, "    movzx eax, al\n");
                     break;
                 } else if (strcmp(op, "!=") == 0) {
                     if (is_f64) buf_append(cb, "    ucomisd xmm1, xmm0\n");
                     else        buf_append(cb, "    ucomiss xmm1, xmm0\n");
+                    /* 不相等或 unordered（NaN 不等于任何值，含自身） */
                     buf_append(cb, "    setne al\n");
+                    buf_append(cb, "    setp ah\n");
+                    buf_append(cb, "    or al, ah\n");
                     buf_append(cb, "    movzx eax, al\n");
                     break;
                 } else if (strcmp(op, "<") == 0) {
