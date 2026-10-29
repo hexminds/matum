@@ -1,0 +1,4 @@
+// asm 块一直未闭合（直到文件结尾），应报 unterminated asm block。
+function main(): int {
+    asm {
+        mov eax, 1

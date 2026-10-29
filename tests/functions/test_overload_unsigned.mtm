@@ -1,0 +1,21 @@
+// test_overload_unsigned.mtm - 无符号实参的重载选择:
+// 无符号 32 位实参不会选择 32 位及更窄的有符号参数（会改变数值），
+// 改为选择更宽的有符号参数；窄的无符号实参仍按宽度就近选择。
+function pick(a: int): int { return 1; }
+function pick(a: i64): int { return 2; }
+
+function main(): int {
+    let u: u32 = 3000000000;
+    print(pick(u));          // 2：u32 → i64（u32 → int 会变成负数）
+
+    let small: u32 = 18;
+    print(pick(small));      // 2：规则只看类型，不看具体数值
+
+    let s: i32 = 18;
+    print(pick(s));          // 1：i32 精确匹配 int
+
+    let b: u8 = 200;
+    print(pick(b));          // 1：u8 → int 无损，按宽度就近
+
+    return 0;
+}

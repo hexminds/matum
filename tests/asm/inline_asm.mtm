@@ -1,0 +1,19 @@
+// 内联汇编：asm { ... } 中的文本原样交给目标汇编器。
+// 这里直接写入编译器为全局变量 value 生成的符号，验证文本确实被透传。
+let value: i32;
+
+function main(): int {
+    value = 0;
+    asm {
+        mov eax, 1234
+        mov dword ptr [matum_g_value], eax
+    };
+    print(value);
+
+    // 结尾不加分号也可以
+    asm {
+        add dword ptr [matum_g_value], 1
+    }
+    print(value);
+    return 0;
+}

@@ -50,6 +50,7 @@ typedef enum {
     TOK_ENUM,
     TOK_NEW,
     TOK_DELETE,
+    TOK_ASM,        /* 内联汇编: asm { ... } */
 
     /* 标识符和字面量 */
     TOK_IDENT,

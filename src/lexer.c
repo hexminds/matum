@@ -344,6 +344,49 @@ static Token *read_string(Lexer *lex) {
     return token_new(TOK_STRING, buf, lex->line, start_col);
 }
 
+/* asm { ... }：把花括号内的文本原样捕获成一个 Token。
+ * 花括号按深度配对，因此汇编代码里可以出现嵌套的 { }。
+ * 未闭合或缺少 '{' 时报错并返回 TOK_ILLEGAL。 */
+static Token *read_asm_body(Lexer *lex, const char *keyword, int line, int col) {
+    skip_whitespace(lex);
+    if (lex->current_char != '{') {
+        fprintf(stderr,
+                "lexer error: expected '{' after asm at line %d col %d\n",
+                line, col);
+        return token_new(TOK_ILLEGAL, keyword, line, col);
+    }
+    advance(lex); /* 吞掉 '{' */
+
+    int body_start = lex->pos;
+    int depth = 1;
+    while (lex->current_char != '\0' && depth > 0) {
+        if (lex->current_char == '{') {
+            depth++;
+        } else if (lex->current_char == '}') {
+            depth--;
+            if (depth == 0)
+                break;
+        }
+        advance(lex);
+    }
+    if (depth != 0) {
+        fprintf(stderr,
+                "lexer error: unterminated asm block starting at line %d col %d\n",
+                line, col);
+        return token_new(TOK_ILLEGAL, keyword, line, col);
+    }
+
+    int body_len = lex->pos - body_start;
+    char *text = (char *)malloc((size_t)body_len + 1);
+    memcpy(text, lex->source + body_start, (size_t)body_len);
+    text[body_len] = '\0';
+    advance(lex); /* 吞掉 '}' */
+
+    Token *tok = token_new(TOK_ASM, text, line, col);
+    free(text);
+    return tok;
+}
+
 static Token *read_ident(Lexer *lex) {
     int start_col = lex->col;
     char buf[256];
@@ -356,6 +399,7 @@ static Token *read_ident(Lexer *lex) {
     buf[i] = '\0';
 
     /* 关键字映射 */
+    if (strcmp(buf, "asm") == 0)    return read_asm_body(lex, buf, lex->line, start_col);
     if (strcmp(buf, "int") == 0)    return token_new(TOK_INT, buf, lex->line, start_col);
     if (strcmp(buf, "char") == 0)   return token_new(TOK_CHAR, buf, lex->line, start_col);
     if (strcmp(buf, "String") == 0 || strcmp(buf, "string") == 0)

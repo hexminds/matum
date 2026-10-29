@@ -1,0 +1,23 @@
+// test_u32_print.mtm - u32 按无符号十进制输出（含 >= 2^31 的值）
+function main(): int {
+    let zero: u32 = 0;
+    print(zero);                          // 0
+
+    let max_i32: u32 = 2147483647;
+    print(max_i32);                       // 2147483647
+
+    let big: u32 = 3000000000;
+    print(big);                           // 3000000000
+
+    let maxv: u32 = 4294967295;
+    print(maxv);                          // 4294967295
+
+    let wrapped: u32 = 4000000000 + 1000000000;
+    print(wrapped);                       // 705032704（按 2^32 回绕）
+
+    let neg: f64 = -1.0;
+    print(to_u32(neg));                   // 4294967295（按 u32 零扩展）
+
+    println(big);                         // 3000000000
+    return 0;
+}

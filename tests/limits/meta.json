@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "规模上限",
+    "description": "符号表与字面量不再有固定上限：300 个全局变量/函数/枚举常量、260 个结构体、1100 个字符串字面量与超过 256 个浮点字面量均可正常编译运行"
+  },
+  "en": {
+    "name": "Scale Limits",
+    "description": "Symbol tables and literal pools grow dynamically: 300 globals/functions/enum constants, 260 structs, 1100 string literals and 256+ float literals compile and run correctly"
+  },
+  "order": 14
+}

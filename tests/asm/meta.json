@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "内联汇编",
+    "description": "asm { ... } 内联汇编：原始文本透传、可选分号、未闭合与缺少花括号的错误检测"
+  },
+  "en": {
+    "name": "Inline Assembly",
+    "description": "asm { ... } inline assembly: raw passthrough, optional semicolon, unterminated and missing-brace errors"
+  },
+  "order": 15
+}

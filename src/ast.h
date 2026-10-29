@@ -37,6 +37,7 @@ typedef enum {
     AST_METHOD_CALL,    /* 方法调用: obj.method(args) */
     AST_NEW,            /* new ClassName(args) */
     AST_DELETE,         /* delete ptr; */
+    AST_ASM,            /* asm { ... } 内联汇编（原始文本透传） */
 } ASTNodeType;
 
 /* 变量类型 */
@@ -237,6 +238,7 @@ ASTNode *ast_new_method_call(ASTNode *receiver, const char *name,
 ASTNode *ast_new_new(const char *class_name, ASTNode **args, int arg_count,
                      int has_parens);
 ASTNode *ast_new_delete(ASTNode *expr);
+ASTNode *ast_new_asm(const char *text);
 
 /* struct field management */
 void ast_struct_add_field(ASTNode *struct_decl, const char *name, VarType type,

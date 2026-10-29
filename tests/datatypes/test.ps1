@@ -1,4 +1,4 @@
-# tests/datatypes/test.ps1 — Integer and float type tests
+﻿# tests/datatypes/test.ps1 — Integer and float type tests
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""
@@ -91,6 +91,12 @@ $TestCases = @(
         File     = "tests/datatypes/integer/test_u32.mtm"
         Type     = "run"
         ExpectOutput = "0`n50000`n100000`n2147483647`n42`n300000`n10000"
+    }
+    @{
+        Name     = "datatypes/test_u32_print"
+        File     = "tests/datatypes/integer/test_u32_print.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n2147483647`n3000000000`n4294967295`n705032704`n4294967295`n3000000000"
     }
     @{
         Name     = "datatypes/test_u64"

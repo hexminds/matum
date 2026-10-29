@@ -4,10 +4,11 @@
 #include "ast.h"
 #include "utils.h"
 
-#define MAX_STRUCTS 256
-
-static StructDef g_struct_defs[MAX_STRUCTS];
+/* 结构体/枚举注册表按需扩容，不再受固定条目数限制
+ * （此前超过 256/128 会静默丢弃，导致后续查找报 "unknown struct"）。 */
+static StructDef *g_struct_defs = NULL;
 static int g_struct_count = 0;
+static int g_struct_cap = 0;
 
 static int struct_field_type_size(VarType t, const char *struct_name) {
     if (type_is_pointer(t)) return 8;
@@ -62,8 +63,6 @@ void struct_registry_reset(void) {
 }
 
 void struct_registry_register(ASTNode *struct_decl) {
-    if (g_struct_count >= MAX_STRUCTS) return;
-
     for (int i = 0; i < g_struct_count; i++) {
         if (strcmp(g_struct_defs[i].name, struct_decl->struct_name) == 0) {
             struct_def_free(&g_struct_defs[i]);
@@ -71,6 +70,8 @@ void struct_registry_register(ASTNode *struct_decl) {
             break;
         }
     }
+    g_struct_defs = (StructDef *)grow_array(g_struct_defs, &g_struct_cap,
+                                            g_struct_count + 1, sizeof(StructDef));
 
     /* 单继承：基类字段排在最前面，派生类字段依次追加 */
     StructDef *base = struct_decl->base_name
@@ -387,6 +388,12 @@ ASTNode *ast_new_expr_stmt(ASTNode *expr) {
     return node;
 }
 
+ASTNode *ast_new_asm(const char *text) {
+    ASTNode *node = ast_alloc(AST_ASM);
+    node->value = safe_strdup(text ? text : "");
+    return node;
+}
+
 ASTNode *ast_new_binary(const char *op, ASTNode *left, ASTNode *right) {
     ASTNode *node = ast_alloc(AST_BINARY);
     node->binary_op = safe_strdup(op);
@@ -530,10 +537,9 @@ ASTNode *ast_new_enum_variant(const char *enum_name, const char *variant_name) {
     return node;
 }
 
-#define MAX_ENUMS 128
-
-static EnumDef g_enum_defs[MAX_ENUMS];
+static EnumDef *g_enum_defs = NULL;
 static int g_enum_count = 0;
+static int g_enum_cap = 0;
 
 void enum_registry_reset(void) {
     for (int i = 0; i < g_enum_count; i++) {
@@ -547,8 +553,6 @@ void enum_registry_reset(void) {
 }
 
 void enum_registry_register(ASTNode *enum_decl) {
-    if (g_enum_count >= MAX_ENUMS) return;
-
     for (int i = 0; i < g_enum_count; i++) {
         if (strcmp(g_enum_defs[i].name, enum_decl->enum_name) == 0) {
             free(g_enum_defs[i].name);
@@ -560,6 +564,8 @@ void enum_registry_register(ASTNode *enum_decl) {
             break;
         }
     }
+    g_enum_defs = (EnumDef *)grow_array(g_enum_defs, &g_enum_cap,
+                                        g_enum_count + 1, sizeof(EnumDef));
 
     EnumDef *def = &g_enum_defs[g_enum_count++];
     def->name = strdup(enum_decl->enum_name);
@@ -819,6 +825,7 @@ void ast_free(ASTNode *node) {
         case AST_IDENT:
         case AST_STRING:
         case AST_NULL:
+        case AST_ASM:
             free(node->value);
             break;
 
@@ -935,6 +942,9 @@ void ast_print(ASTNode *node, int indent) {
             break;
         case AST_BREAK:
             printf("BREAK\n");
+            break;
+        case AST_ASM:
+            printf("ASM: %d bytes\n", (int)strlen(node->value));
             break;
         case AST_EXPR_STMT:
             printf("EXPR_STMT\n");

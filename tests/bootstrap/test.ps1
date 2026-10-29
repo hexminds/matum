@@ -1,4 +1,4 @@
-# tests/bootstrap/test.ps1 — Bootstrapping tests (self-hosting compiler)
+# tests/bootstrap/test.ps1 - Bootstrapping tests (self-hosting compiler)
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""
@@ -113,8 +113,9 @@ if (Test-Path $stage1) {
     Write-Host ""
     Write-Host "--- Bootstrap (stage1) ---" -ForegroundColor Magenta
 
-    # 复用 Invoke-TestCases 为本进程创建的独立工作目录（tests/_test_tmp/<category>-<pid>/），
-    # 避免与其他并发运行的套件共享固定文件名。
+    # Reuse the per-run work directory created by Invoke-TestCases
+    # (tests/_test_tmp/<category>-<pid>/) so this stage1 pass stays isolated
+    # from other suites running in parallel.
     $tmp = $result.WorkDir
     New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 

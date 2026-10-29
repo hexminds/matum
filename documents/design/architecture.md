@@ -276,6 +276,7 @@ typedef enum {
     AST_RETURN,         // return expr
     AST_CONTINUE,       // continue
     AST_BREAK,          // break
+    AST_ASM,            // asm { ... } 内联汇编（原始文本透传）
     AST_EXPR_STMT,      // 表达式语句 func_call();
     AST_BINARY,         // 二元运算 a + b
     AST_UNARY,          // 一元运算 -a
@@ -365,6 +366,17 @@ typedef struct {
     int while_labels[32][2];  // [start, end] 标签对
 } FuncCtx;
 ```
+
+#### 4.1.5 全局符号表与字面量池（C 实现）
+
+C 版本的全局符号表（用户函数名、外部函数名、全局变量/数组、枚举常量、函数符号）与字符串/浮点字面量池全部采用**动态扩容**，没有固定条目数上限：
+
+- 每个并行数组拥有独立的容量计数器，通过 `grow_array`（`src/utils.c`）按 2 倍增长；
+- 结构体注册表（`ast.c`）与枚举注册表同理；
+- 字面量标签（`matum_strN` / `matum_fltN`）单独分配，避免数组扩容后已返回给 AST 的指针失效；
+- 容量不足时 `grow_array` 直接终止并报告，而不是像旧实现那样静默丢弃或复用第一条字面量。
+
+> 自举版本（matumc.mtm）仍使用下表所示的固定大小数组。
 
 ### 4.2 自举版本数据结构
 
@@ -484,6 +496,14 @@ TOK_INT = 1; TOK_CHAR = 2; ...
 // lex_ident() 中比较 str_pool 中的名称
 ```
 
+### 5.4 内联汇编的文本捕获
+
+`asm` 是唯一不由常规关键字表处理的标识符：`read_ident` 识别出 `asm` 后转交 `read_asm_body`，后者跳过空白、要求紧跟 `{`，再按花括号深度扫描直到配对的 `}`，把中间文本整体复制成一个 `TOK_ASM` token。因此：
+
+- 汇编文本中的分号、换行、`#` 等都不会被 matum 词法规则解释；
+- `}` 缺失（直到文件结尾仍未闭合）或 `{` 缺失时，词法阶段直接报错；
+- 语法分析器只需消费该 token，代码生成阶段原样写入输出缓冲。
+
 ---
 
 ## 6. 语法分析器
@@ -498,7 +518,8 @@ params        := param (',' param)* | ε
 param         := type IDENT ('[]')?
 block         := '{' stmt* '}'
 stmt          := var_decl | assign | if_stmt | while_stmt
-               | return_stmt | expr_stmt | continue | break
+               | return_stmt | expr_stmt | continue | break | asm_stmt
+asm_stmt      := 'asm' ASM_TEXT (';')?
 var_decl      := type IDENT ('=' expr)? ';'
                | type IDENT '[' NUMBER ']' ';'
 assign        := IDENT '=' expr ';'
@@ -825,8 +846,8 @@ lib/
 │   ├── print_int(n)   # 输出整数
 │   ├── print_str(s)   # 输出字符串
 │   ├── println()      # 输出换行
-│   ├── println(v)     # 输出 int / i64 / f64 / String 后换行
-│   ├── print(v)       # 输出 int / i64 / f64 / String（f64 去尾随零，最多 6 位小数）
+│   ├── println(v)     # 输出 int / i64 / f64 / String 后换行（u32 实参选择 i64 重载）
+│   ├── print(v)       # 输出 int / i64 / f64 / String（u32 走 i64 重载按无符号十进制；f64 去尾随零，最多 6 位小数）
 │   ├── getchar()      # 读取字符
 │   └── puts(s)        # 输出字符串+换行
 │
@@ -984,14 +1005,18 @@ void emit_jmp(int l) {
 
 ## 附录 B：测试覆盖
 
-| 测试文件 | 测试内容 |
-|----------|---------|
-| `test_arithmetic.mtm` | 四则运算 |
-| `test_control_flow.mtm` | if/while/break/continue |
-| `test_functions.mtm` | 函数定义与调用 |
-| `test_arrays.mtm` | 数组声明与访问 |
-| `test_string.mtm` | String 切片操作 |
-| `test_stdio.mtm` | 标准输入输出 |
-| `test_ginit.mtm` | 全局变量初始化 |
-| `test_unicode.mtm` | Unicode 字符处理 |
-| `HelloWorld.mtm` | 经典示例 |
+测试套件按目录自动发现（`test.ps1` 递归查找 `tests/*/test.ps1`），每个套件由 `meta.json` 提供中英文名称与排序，用例在套件自己的 `test.ps1` 中声明。
+
+| 套件 | 测试内容 |
+|------|---------|
+| `basics` | 语法基础、HelloWorld |
+| `control_flow` | if/while/break/continue |
+| `functions` | 函数定义、调用、重载解析 |
+| `arrays` / `strings` | 数组声明与访问、String 切片 |
+| `datatypes` | 整数/浮点类型、转换、格式化输出、全局变量 |
+| `types` / `class` | 类型系统与类/结构体 |
+| `io` / `libpath` | 标准输入输出、库搜索路径 |
+| `memory` / `modules` / `jsonc` | 内存库、模块导入、JSONC 解析 |
+| `bootstrap` | 自举固定点与自举版本回归 |
+| `limits` | 符号表/字面量池规模上限（数百个函数、全局变量、枚举常量与字面量） |
+

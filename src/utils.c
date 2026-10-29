@@ -71,3 +71,19 @@ int write_file(const char *path, const char *content) {
     fclose(f);
     return 1;
 }
+
+/* 符号表动态扩容：容量按 2 倍增长，保证任何规模都不再受固定上限约束。
+ * 分配失败视为致命错误（继续运行只会产生错误输出）。 */
+void *grow_array(void *array, int *capacity, int needed, size_t element_size) {
+    if (array != NULL && needed <= *capacity) return array;
+    int cap = *capacity > 0 ? *capacity : 16;
+    while (cap < needed) cap *= 2;
+    void *next = realloc(array, (size_t)cap * element_size);
+    if (!next) {
+        fprintf(stderr, "fatal: out of memory growing symbol table\n");
+        exit(1);
+    }
+    *capacity = cap;
+    return next;
+}
+

@@ -106,9 +106,11 @@ static int is_64bit_type(VarType t) {
     switch (t) {
         case TYPE_I64:
         case TYPE_U64:
-        case TYPE_F64:
+        case TYPE_F64:    return 1;
+        /* usize/isize 的语义是「指针宽度」，按实际宽度判断，
+         * 这样即便将来引入 32 位后端（usize = 4 字节）也不会被当成 64 位处理 */
         case TYPE_USIZE:
-        case TYPE_ISIZE:  return 1;
+        case TYPE_ISIZE:  return type_size(t) == 8;
         default:          return 0;
     }
 }
@@ -158,12 +160,14 @@ static void emit_load_narrow_typed(CodeBuf *cb, VarType type, const char *addr) 
                                   : "    movzx eax, word ptr %s\n", addr);
 }
 
+/* 「无符号 32 位」按宽度判定，而不是只认 TYPE_U32：
+ * usize 若与 32 位指针同宽，也归入这一类。 */
 static int is_unsigned_32_type(VarType t) {
-    return t == TYPE_U32;
+    return t == TYPE_U32 || (t == TYPE_USIZE && type_size(t) == 4);
 }
 
 static int is_unsigned_64_type(VarType t) {
-    return t == TYPE_U64 || t == TYPE_USIZE;
+    return t == TYPE_U64 || (t == TYPE_USIZE && type_size(t) == 8);
 }
 
 static void emit_integer_extension(CodeBuf *cb, VarType type) {
@@ -419,57 +423,73 @@ static int funcctx_new_label(FuncCtx *fc) {
 }
 
 /* ---- string literal tracking ---- */
-#define MAX_STRLITS 1024
+/* 动态扩容：此前超过 1024 条会静默返回 "matum_str0"，把字符串错指到第一条
+ * 字面量上，编译成功但运行结果错误。 */
 typedef struct {
-    char label[16];
-    char value[4096];
+    char *label;   /* 独立分配：返回值会被 AST 长期持有，不能指向可扩容的数组内部 */
+    char *value;
 } StrLit;
 
-static StrLit strlits[MAX_STRLITS];
+static StrLit *strlits = NULL;
 static int   strlit_count = 0;
+static int   strlit_cap = 0;
 
 static const char *strlit_add(const char *value) {
     for (int i = 0; i < strlit_count; i++) {
         if (strcmp(strlits[i].value, value) == 0)
             return strlits[i].label;
     }
-    if (strlit_count >= MAX_STRLITS) return "matum_str0";
-    snprintf(strlits[strlit_count].label, sizeof(strlits[strlit_count].label), "matum_str%d", strlit_count);
-    snprintf(strlits[strlit_count].value, sizeof(strlits[strlit_count].value), "%s", value);
+    strlits = (StrLit *)grow_array(strlits, &strlit_cap, strlit_count + 1,
+                                   sizeof(StrLit));
+    char label[32];
+    snprintf(label, sizeof(label), "matum_str%d", strlit_count);
+    strlits[strlit_count].label = safe_strdup(label);
+    strlits[strlit_count].value = safe_strdup(value);
     strlit_count++;
     return strlits[strlit_count - 1].label;
 }
 
 static void strlit_reset(void) {
+    for (int i = 0; i < strlit_count; i++) {
+        free(strlits[i].label);
+        free(strlits[i].value);
+    }
     strlit_count = 0;
 }
 
 /* ---- float literal tracking ---- */
-#define MAX_FLOATLITS 256
+/* 同样改为动态扩容，避免超过 256 条后静默复用 matum_flt0。 */
 typedef struct {
-    char label[16];
-    char value[64];
+    char *label;
+    char *value;
     int  is_f64;
 } FloatLit;
 
-static FloatLit floatlits[MAX_FLOATLITS];
+static FloatLit *floatlits = NULL;
 static int      floatlit_count = 0;
+static int      floatlit_cap = 0;
 
 static const char *floatlit_add(const char *value, int is_f64) {
     for (int i = 0; i < floatlit_count; i++) {
         if (strcmp(floatlits[i].value, value) == 0 && floatlits[i].is_f64 == is_f64)
             return floatlits[i].label;
     }
-    if (floatlit_count >= MAX_FLOATLITS) return "matum_flt0";
-    snprintf(floatlits[floatlit_count].label, sizeof(floatlits[floatlit_count].label),
-             "matum_flt%d", floatlit_count);
-    snprintf(floatlits[floatlit_count].value, sizeof(floatlits[floatlit_count].value), "%s", value);
+    floatlits = (FloatLit *)grow_array(floatlits, &floatlit_cap, floatlit_count + 1,
+                                       sizeof(FloatLit));
+    char label[32];
+    snprintf(label, sizeof(label), "matum_flt%d", floatlit_count);
+    floatlits[floatlit_count].label = safe_strdup(label);
+    floatlits[floatlit_count].value = safe_strdup(value);
     floatlits[floatlit_count].is_f64 = is_f64;
     floatlit_count++;
     return floatlits[floatlit_count - 1].label;
 }
 
 static void floatlit_reset(void) {
+    for (int i = 0; i < floatlit_count; i++) {
+        free(floatlits[i].label);
+        free(floatlits[i].value);
+    }
     floatlit_count = 0;
 }
 
@@ -480,27 +500,38 @@ static int is_masm(void) {
     return g_target == CODEGEN_MASM;
 }
 
-#define MAX_SYMBOLS 256
-static char g_user_funcs[MAX_SYMBOLS][64];
+/* 符号表全部改为动态扩容：固定 256 条的上限对真实项目（尤其内核级代码）
+ * 远远不够，且超限时既有静默丢弃也有含糊报错。 */
+static char (*g_user_funcs)[64] = NULL;
 static int  g_user_func_count = 0;
-static char g_externs[MAX_SYMBOLS][64];
+static int  g_user_func_cap = 0;
+static char (*g_externs)[64] = NULL;
 static int  g_extern_count = 0;
-static char g_global_arrays[MAX_SYMBOLS][64];
+static int  g_extern_cap = 0;
+static char (*g_global_arrays)[64] = NULL;
 static int  g_global_array_count = 0;
-static VarType g_global_array_types[MAX_SYMBOLS];
-static char g_global_strings[MAX_SYMBOLS][64];
+static int  g_global_array_cap = 0;
+static VarType *g_global_array_types = NULL;
+static int  g_global_array_types_cap = 0;
+static char (*g_global_strings)[64] = NULL;
 static int  g_global_string_count = 0;
+static int  g_global_string_cap = 0;
 static int  g_call_tmp_serial = 0;
 static int  g_arr_tmp_serial = 0;
 
-static char g_global_var_names[MAX_SYMBOLS][64];
-static VarType g_global_var_types[MAX_SYMBOLS];
-static char g_global_var_struct_names[MAX_SYMBOLS][64];
+static char (*g_global_var_names)[64] = NULL;
+static VarType *g_global_var_types = NULL;
+static char (*g_global_var_struct_names)[64] = NULL;
 static int  g_global_var_count = 0;
+static int  g_global_var_names_cap = 0;
+static int  g_global_var_types_cap = 0;
+static int  g_global_var_struct_names_cap = 0;
 
-static char g_enum_constant_names[MAX_SYMBOLS][128];
-static int  g_enum_constant_values[MAX_SYMBOLS];
+static char (*g_enum_constant_names)[128] = NULL;
+static int  *g_enum_constant_values = NULL;
 static int  g_enum_constant_count = 0;
+static int  g_enum_constant_names_cap = 0;
+static int  g_enum_constant_values_cap = 0;
 
 typedef struct {
     ASTNode *decl;
@@ -508,13 +539,14 @@ typedef struct {
     int overload_count;
 } FunctionSymbol;
 
-static FunctionSymbol g_functions[MAX_SYMBOLS];
+static FunctionSymbol *g_functions = NULL;
 static int g_function_count = 0;
+static int g_function_cap = 0;
 
 static CodeBuf *g_cb = NULL;
 static FuncCtx *g_fc = NULL;
 
-static int name_in_list(char list[][64], int count, const char *name) {
+static int name_in_list(char (*list)[64], int count, const char *name) {
     for (int i = 0; i < count; i++) {
         if (strcmp(list[i], name) == 0)
             return 1;
@@ -522,10 +554,11 @@ static int name_in_list(char list[][64], int count, const char *name) {
     return 0;
 }
 
-static void add_name(char list[][64], int *count, const char *name) {
-    if (*count >= MAX_SYMBOLS || name_in_list(list, *count, name))
+static void add_name(char (**list)[64], int *count, int *capacity, const char *name) {
+    if (name_in_list(*list, *count, name))
         return;
-    snprintf(list[*count], 64, "%s", name);
+    *list = (char (*)[64])grow_array(*list, capacity, *count + 1, 64);
+    snprintf((*list)[*count], 64, "%s", name);
     (*count)++;
 }
 
@@ -550,7 +583,6 @@ static int is_global_string(const char *name) {
 }
 
 static void add_global_var_named(const char *name, VarType vt, const char *struct_name) {
-    if (g_global_var_count >= MAX_SYMBOLS) return;
     for (int i = 0; i < g_global_var_count; i++) {
         if (strcmp(g_global_var_names[i], name) == 0) {
             if (vt == TYPE_STRUCT && struct_name)
@@ -558,6 +590,13 @@ static void add_global_var_named(const char *name, VarType vt, const char *struc
             return;
         }
     }
+    g_global_var_names = (char (*)[64])grow_array(g_global_var_names, &g_global_var_names_cap,
+                                                  g_global_var_count + 1, 64);
+    g_global_var_types = (VarType *)grow_array(g_global_var_types, &g_global_var_types_cap,
+                                               g_global_var_count + 1, sizeof(VarType));
+    g_global_var_struct_names = (char (*)[64])grow_array(
+        g_global_var_struct_names, &g_global_var_struct_names_cap,
+        g_global_var_count + 1, 64);
     snprintf(g_global_var_names[g_global_var_count], 64, "%s", name);
     g_global_var_types[g_global_var_count] = vt;
     if (vt == TYPE_STRUCT && struct_name)
@@ -565,6 +604,37 @@ static void add_global_var_named(const char *name, VarType vt, const char *struc
     else
         g_global_var_struct_names[g_global_var_count][0] = '\0';
     g_global_var_count++;
+}
+
+/* 全局数组：名字与元素类型并行扩容 */
+static void add_global_array_named(const char *name, VarType vt) {
+    for (int i = 0; i < g_global_array_count; i++) {
+        if (strcmp(g_global_arrays[i], name) == 0) {
+            g_global_array_types[i] = vt;
+            return;
+        }
+    }
+    g_global_arrays = (char (*)[64])grow_array(g_global_arrays, &g_global_array_cap,
+                                               g_global_array_count + 1, 64);
+    g_global_array_types = (VarType *)grow_array(g_global_array_types,
+                                                 &g_global_array_types_cap,
+                                                 g_global_array_count + 1, sizeof(VarType));
+    snprintf(g_global_arrays[g_global_array_count], 64, "%s", name);
+    g_global_array_types[g_global_array_count] = vt;
+    g_global_array_count++;
+}
+
+/* 枚举常量：名字与值并行扩容 */
+static void add_enum_constant_named(const char *name, int value) {
+    g_enum_constant_names = (char (*)[128])grow_array(g_enum_constant_names,
+                                                      &g_enum_constant_names_cap,
+                                                      g_enum_constant_count + 1, 128);
+    g_enum_constant_values = (int *)grow_array(g_enum_constant_values,
+                                               &g_enum_constant_values_cap,
+                                               g_enum_constant_count + 1, sizeof(int));
+    snprintf(g_enum_constant_names[g_enum_constant_count], 128, "%s", name);
+    g_enum_constant_values[g_enum_constant_count] = value;
+    g_enum_constant_count++;
 }
 
 static const char *find_global_var_struct_name(const char *name) {
@@ -649,9 +719,10 @@ static void add_function_symbol(ASTNode *decl) {
             return;
         }
     }
-    if (g_function_count >= MAX_SYMBOLS) {
-        codegen_error("too many function declarations");
-        return;
+    if (g_function_count >= g_function_cap) {
+        g_functions = (FunctionSymbol *)grow_array(g_functions, &g_function_cap,
+                                                   g_function_count + 1,
+                                                   sizeof(FunctionSymbol));
     }
     FunctionSymbol *symbol = &g_functions[g_function_count++];
     symbol->decl = decl;
@@ -696,49 +767,44 @@ static void collect_symbols(ASTNode *program) {
         ASTNode *stmt = program->stmts[i];
         if (stmt->type == AST_FUNC_DEF) {
             add_function_symbol(stmt);
-            add_name(g_user_funcs, &g_user_func_count, stmt->func_name);
+            add_name(&g_user_funcs, &g_user_func_count, &g_user_func_cap, stmt->func_name);
         } else if (stmt->type == AST_EXTERN_DECL) {
             add_function_symbol(stmt);
-            add_name(g_externs, &g_extern_count, stmt->func_name);
+            add_name(&g_externs, &g_extern_count, &g_extern_cap, stmt->func_name);
         } else if (stmt->type == AST_ARRAY_DECL) {
-            if (g_global_array_count < MAX_SYMBOLS)
-                g_global_array_types[g_global_array_count] = stmt->var_type;
-            add_name(g_global_arrays, &g_global_array_count, stmt->array_name);
+            add_global_array_named(stmt->array_name, stmt->var_type);
         } else if (stmt->type == AST_VAR_DECL) {
             add_global_var_named(stmt->var_name, stmt->var_type, stmt->var_struct_name);
             if (stmt->var_type == TYPE_STRING)
-                add_name(g_global_strings, &g_global_string_count, stmt->var_name);
+                add_name(&g_global_strings, &g_global_string_count,
+                         &g_global_string_cap, stmt->var_name);
         } else if (stmt->type == AST_STRUCT_DECL) {
             /* 类内方法：注册为普通函数符号，函数名已 mangled 为 Class_method */
             for (int m = 0; m < stmt->method_count; m++) {
                 ASTNode *method = stmt->methods[m];
                 add_function_symbol(method);
-                add_name(g_user_funcs, &g_user_func_count, method->func_name);
+                add_name(&g_user_funcs, &g_user_func_count, &g_user_func_cap,
+                         method->func_name);
             }
         } else if (stmt->type == AST_ENUM_DECL) {
             for (int v = 0; v < stmt->enum_variant_count; v++) {
-                if (g_enum_constant_count >= MAX_SYMBOLS) break;
                 char full_name[256];
                 snprintf(full_name, sizeof(full_name), "%s_%s",
                          stmt->enum_name, stmt->enum_variant_names[v]);
-                snprintf(g_enum_constant_names[g_enum_constant_count],
-                         sizeof(g_enum_constant_names[0]), "%s", full_name);
-                g_enum_constant_values[g_enum_constant_count] =
-                    stmt->enum_variant_values[v];
-                g_enum_constant_count++;
+                add_enum_constant_named(full_name, stmt->enum_variant_values[v]);
             }
         }
     }
     if (is_masm()) {
-        add_name(g_externs, &g_extern_count, "_write");
-        add_name(g_externs, &g_extern_count, "_read");
-        add_name(g_externs, &g_extern_count, "CreateFileA");
-        add_name(g_externs, &g_extern_count, "CloseHandle");
-        add_name(g_externs, &g_extern_count, "ReadFile");
-        add_name(g_externs, &g_extern_count, "WriteFile");
-        add_name(g_externs, &g_extern_count, "malloc");
-        add_name(g_externs, &g_extern_count, "realloc");
-        add_name(g_externs, &g_extern_count, "free");
+        add_name(&g_externs, &g_extern_count, &g_extern_cap, "_write");
+        add_name(&g_externs, &g_extern_count, &g_extern_cap, "_read");
+        add_name(&g_externs, &g_extern_count, &g_extern_cap, "CreateFileA");
+        add_name(&g_externs, &g_extern_count, &g_extern_cap, "CloseHandle");
+        add_name(&g_externs, &g_extern_count, &g_extern_cap, "ReadFile");
+        add_name(&g_externs, &g_extern_count, &g_extern_cap, "WriteFile");
+        add_name(&g_externs, &g_extern_count, &g_extern_cap, "malloc");
+        add_name(&g_externs, &g_extern_count, &g_extern_cap, "realloc");
+        add_name(&g_externs, &g_extern_count, &g_extern_cap, "free");
     }
 }
 
@@ -1129,6 +1195,13 @@ static ASTNode *resolve_function_call(FuncCtx *fc, const ASTNode *call) {
             if (type_is_integer(actual_type) && type_is_integer(expected_type)) {
                 int size_delta = type_size(actual_type) - type_size(expected_type);
                 score += 1 + (size_delta < 0 ? -size_delta : size_delta);
+                /* 无符号 32 位的取值范围 [0, 2^32) 无法被 ≤32 位的有符号目标表示，
+                 * 这种转换会丢失数值（例如 print(int) 把 4294967295 打成 -1）。
+                 * 加罚分，让更宽的有符号目标（i64）优先，保持数值不变。 */
+                if (is_unsigned_32_type(actual_type) &&
+                    is_signed_integer_type(expected_type) &&
+                    type_size(expected_type) <= 4)
+                    score += 5;
                 continue;
             }
             if (is_float_type(actual_type) && is_float_type(expected_type)) {
@@ -3581,6 +3654,14 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 int end = fc->while_labels[fc->while_depth - 1][1];
                 buf_appendf(cb, "    jmp matum_L%d\n", end);
             }
+            break;
+
+        case AST_ASM:
+            /* 内联汇编：原样透传到输出缓冲，由目标汇编器负责语法检查 */
+            buf_append(cb, node->value);
+            if (node->value[0] != '\0' &&
+                node->value[strlen(node->value) - 1] != '\n')
+                buf_append(cb, "\n");
             break;
 
         case AST_EXPR_STMT:

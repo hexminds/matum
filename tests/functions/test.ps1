@@ -1,4 +1,4 @@
-# tests/functions/test.ps1 — Function, overload, forward declaration tests
+﻿# tests/functions/test.ps1 — Function, overload, forward declaration tests
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""
@@ -37,6 +37,12 @@ $TestCases = @(
         File     = "tests/functions/test_overload_ambiguous.mtm"
         Type     = "compile_error"
         ExpectErrors = "ambiguous"
+    }
+    @{
+        Name     = "functions/test_overload_unsigned"
+        File     = "tests/functions/test_overload_unsigned.mtm"
+        Type     = "run"
+        ExpectOutput = "2`n2`n1`n1"
     }
 )
 

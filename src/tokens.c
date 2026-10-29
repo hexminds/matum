@@ -46,6 +46,7 @@ const char *tok_type_name(TokenType type) {
         case TOK_ENUM:      return "ENUM";
         case TOK_NEW:       return "NEW";
         case TOK_DELETE:    return "DELETE";
+        case TOK_ASM:       return "ASM";
         case TOK_IDENT:     return "IDENT";
         case TOK_NUMBER:    return "NUMBER";
         case TOK_FLOAT:     return "FLOAT";

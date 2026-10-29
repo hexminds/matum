@@ -1134,6 +1134,17 @@ static ASTNode *parse_break(Parser *p) {
     return ast_new_break();
 }
 
+/* asm { ... } [;] —— 汇编文本已在词法阶段原样捕获 */
+static ASTNode *parse_asm(Parser *p) {
+    Token *tok = current(p);
+    ASTNode *node = ast_new_asm(tok->literal);
+    advance(p);
+    if (current(p)->type == TOK_SEMICOLON) {
+        advance(p);
+    }
+    return node;
+}
+
 /* block = "{" { stmt } "}" */
 static ASTNode *parse_block(Parser *p) {
     ASTNode *block = ast_new_block();
@@ -1181,6 +1192,9 @@ static ASTNode *parse_stmt(Parser *p) {
 
         case TOK_BREAK:
             return parse_break(p);
+
+        case TOK_ASM:
+            return parse_asm(p);
 
         case TOK_RBRACE:
         case TOK_EOF:
