@@ -1,4 +1,4 @@
-# test_runner.ps1 — Shared test execution engine for matum
+﻿# test_runner.ps1 — Shared test execution engine for matum
 # Provides: Invoke-TestCases
 param()
 

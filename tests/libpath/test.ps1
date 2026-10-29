@@ -1,4 +1,4 @@
-# tests/libpath/test.ps1 — library search path tests (MATUM_LIB_PATH / -L / --config)
+﻿# tests/libpath/test.ps1 — library search path tests (MATUM_LIB_PATH / -L / --config)
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""

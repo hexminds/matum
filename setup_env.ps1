@@ -1,4 +1,4 @@
-# setup_env.ps1 - Initialize VS x64 build tools environment for matumc
+﻿# setup_env.ps1 - Initialize VS x64 build tools environment for matumc
 # Usage: . .\setup_env.ps1   (dot-source to keep env in current session)
 # or run from any new terminal before building.
 

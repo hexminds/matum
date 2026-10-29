@@ -1,4 +1,4 @@
-# tests/control_flow/test.ps1 — Control flow tests
+﻿# tests/control_flow/test.ps1 — Control flow tests
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""

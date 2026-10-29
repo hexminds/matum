@@ -1,4 +1,4 @@
-# tests/basics/test.ps1 — Basic language feature tests
+﻿# tests/basics/test.ps1 — Basic language feature tests
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""

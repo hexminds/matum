@@ -1,4 +1,4 @@
-# tests/modules/test.ps1 — Module system tests (import, export, namespace)
+﻿# tests/modules/test.ps1 — Module system tests (import, export, namespace)
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""

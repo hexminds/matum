@@ -1,4 +1,4 @@
-# test.ps1 — Matum test suite orchestrator
+﻿# test.ps1 — Matum test suite orchestrator
 # Recursively discovers and runs all test.ps1 under tests/
 # Usage:
 #   .\test.ps1                      # run all tests

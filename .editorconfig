@@ -1,0 +1,31 @@
+# EditorConfig — unify encoding, line endings and indentation across editors.
+# PowerShell 5.1 on Windows *requires* UTF-8 BOM to correctly read scripts
+# that contain non-ASCII characters (Chinese comments, test fixtures).
+# Source files (.c/.h/.mtm) use plain UTF-8 (no BOM) and LF line endings;
+# Git's working-tree-encoding in .gitattributes normalizes them on checkout.
+
+root = true
+
+[*]
+charset        = utf-8
+indent_style   = space
+indent_size    = 4
+end_of_line    = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# PowerShell scripts MUST keep UTF-8 BOM so Windows PowerShell 5.1 decodes
+# Chinese correctly when the repo is checked out on CN-Windows.
+[*.ps1]
+charset        = utf-8-bom
+end_of_line    = crlf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# Makefiles use TAB indentation.
+[Makefile]
+indent_style   = tab
+
+# MSBuild / solution files (Windows-only project metadata).
+[*.{sln,csproj,props,targets}]
+end_of_line    = crlf

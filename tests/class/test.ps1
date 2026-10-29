@@ -1,4 +1,4 @@
-# tests/class/test.ps1 — Class and single-inheritance tests
+﻿# tests/class/test.ps1 — Class and single-inheritance tests
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""

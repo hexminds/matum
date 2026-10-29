@@ -1,4 +1,4 @@
-# tests/arrays/test.ps1 — Array, buffer, memory, pointer tests
+﻿# tests/arrays/test.ps1 — Array, buffer, memory, pointer tests
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""

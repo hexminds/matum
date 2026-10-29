@@ -1,4 +1,4 @@
-# build.ps1 - Build matumc using CMake
+﻿# build.ps1 - Build matumc using CMake
 # Usage:
 #   .\build.ps1                # Debug build, run tests
 #   .\build.ps1 -Release       # Release build, run tests

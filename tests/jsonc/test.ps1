@@ -1,4 +1,4 @@
-# tests/jsonc/test.ps1 — JSONC parser tests (src/lib/jsonc.mtm)
+﻿# tests/jsonc/test.ps1 — JSONC parser tests (src/lib/jsonc.mtm)
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""
