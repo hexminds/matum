@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "自举测试",
+    "description": "用 matumc 编译自举测试套件，验证编译器自举能力"
+  },
+  "en": {
+    "name": "Bootstrap",
+    "description": "Self-hosting test: compile the bootstrap test suite with matumc"
+  },
+  "order": 9
+}

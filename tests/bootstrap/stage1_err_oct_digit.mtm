@@ -1,0 +1,5 @@
+// 八进制字面量包含非法数字
+function main(): int {
+    let x: i32 = 0o8;
+    return 0;
+}

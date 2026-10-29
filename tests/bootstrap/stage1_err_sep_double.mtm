@@ -1,0 +1,5 @@
+// 连续的数字分隔符
+function main(): int {
+    let x: i32 = 1__2;
+    return 0;
+}

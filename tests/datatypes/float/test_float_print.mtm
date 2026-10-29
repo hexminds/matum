@@ -1,0 +1,22 @@
+// test_float_print.mtm - print(f64)/println(f64) 重载
+// 输出规则：最多 6 位小数，去掉尾随零，整数值不带小数点
+function main(): int {
+    let a: f64 = 3.14;
+    print(a);                // 3.14
+    let b: f64 = -1.25;
+    print(b);                // -1.25
+    let c: f64 = 3.0;
+    print(c);                // 3
+    let z: f64 = 0;
+    print(z);                // 0
+    let one: f64 = 1.0;
+    print(one / 3.0);        // 0.333333
+    let small: f64 = 0.0001;
+    print(small);            // 0.0001
+    let carry: f64 = 9.9999999;
+    print(carry);            // 10（第 6 位小数进位到整数）
+    let f: f32 = 2.5;
+    print(f);                // 2.5（f32 实参隐式转 f64）
+    println(a);              // 3.14
+    return 0;
+}

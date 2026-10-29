@@ -1,0 +1,12 @@
+// test_float_print_special.mtm - 浮点特殊值与大数量级输出
+function main(): int {
+    let zero: f64 = 0.0;
+    let one: f64 = 1.0;
+    print(zero / zero);          // nan
+    print(one / zero);           // inf
+    print(zero - one / zero);    // -inf
+    print(1.0e16);               // 1e+16（|x| >= 1e16 改用科学计数法）
+    print(1.2345678e19);         // 1.234568e+19
+    print(1234567890123456.0);   // 1234567890123456（小于 1e16，仍按定点输出）
+    return 0;
+}

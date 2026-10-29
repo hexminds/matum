@@ -1,0 +1,7 @@
+// stage1_int_wrap.mtm — stage1 专有用例：前缀字面量按 i32 二进制补码截断
+// 该行为与 C 编译器（i64）不同，仅作为 stage1 的汇编输出检查。
+function main(): int {
+    print(0x8000_0000);        // stage1 生成 mov eax, -2147483648
+    print(0xFFFF_FFFF);        // stage1 生成 mov eax, -1
+    return 0;
+}

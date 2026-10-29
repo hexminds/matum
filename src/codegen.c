@@ -195,10 +195,39 @@ static void emit_integer_cast_conversion(CodeBuf *cb, VarType source_type,
         emit_integer_extension(cb, source_type);
 }
 
-/* 赋给 64 位目标时，把较窄的有符号整数表达式符号扩展，避免高位被清零 */
-static void emit_assign_widening(CodeBuf *cb, VarType expr_type,
-                                 VarType target_type) {
-    if (is_float_type(expr_type) || is_float_type(target_type))
+/* 浮点 -> 整数显式转换：cvtt* 截断取整，再按目标宽度截断并做符号/零扩展 */
+static void emit_float_to_integer_cast(CodeBuf *cb, VarType source_type,
+                                       VarType target_type) {
+    const char *instruction = source_type == TYPE_F64
+        ? "cvttsd2si" : "cvttss2si";
+    int size = type_size(target_type);
+    if (size == 8) {
+        buf_appendf(cb, "    %s rax, xmm0\n", instruction);
+        return;
+    }
+    buf_appendf(cb, "    %s eax, xmm0\n", instruction);
+    if (size == 1)
+        buf_append(cb, is_signed_integer_type(target_type)
+                           ? "    movsx rax, al\n" : "    movzx eax, al\n");
+    else if (size == 2)
+        buf_append(cb, is_signed_integer_type(target_type)
+                           ? "    movsx rax, ax\n" : "    movzx eax, ax\n");
+    else if (is_signed_integer_type(target_type))
+        buf_append(cb, "    movsxd rax, eax\n");
+    else
+        buf_append(cb, "    mov eax, eax\n");
+}
+
+/* 赋值/初始化/返回时的隐式转换：浮点表达式赋给整数目标按截断取整转换
+ * （cvtt*，与显式 to_i* 一致），较窄有符号整数赋给 64 位目标做符号扩展。 */
+static void emit_assign_conversion(CodeBuf *cb, VarType expr_type,
+                                   VarType target_type) {
+    if (is_float_type(expr_type)) {
+        if (!is_float_type(target_type))
+            emit_float_to_integer_cast(cb, expr_type, target_type);
+        return;
+    }
+    if (is_float_type(target_type))
         return;
     if (!is_64bit_type(target_type) || !type_is_integer(expr_type))
         return;
@@ -2009,6 +2038,7 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
         case AST_CAST: {
             VarType source_type = expr_type(fc, node->expr);
             int source_is_enum = (source_type == TYPE_ENUM);
+            int source_is_float = is_float_type(source_type);
             int source_is_int = type_is_integer(source_type) || source_is_enum;
             int source_is_ptr = type_is_pointer(source_type);
             int target_is_int = type_is_integer(node->var_type);
@@ -2017,11 +2047,16 @@ static void gen_expr(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 codegen_error("enum values can only be cast to an integer type");
             }
             if (!((source_is_ptr && (target_is_ptr || target_is_int)) ||
-                  (source_is_int && (target_is_ptr || target_is_int)))) {
-                codegen_error("cast requires a pointer or integer source and target type");
+                  (source_is_int && (target_is_ptr || target_is_int)) ||
+                  (source_is_float && target_is_int))) {
+                codegen_error("cast requires a pointer or integer source and "
+                              "target type, or a floating-point source and an "
+                              "integer target type");
             }
             gen_expr(cb, fc, node->expr);
-            if (source_is_int && target_is_int) {
+            if (source_is_float && target_is_int) {
+                emit_float_to_integer_cast(cb, source_type, node->var_type);
+            } else if (source_is_int && target_is_int) {
                 /* enum 值为 4 字节有符号整数，按 i32 处理 */
                 emit_integer_cast_conversion(
                     cb, source_is_enum ? TYPE_I32 : source_type, node->var_type);
@@ -3278,7 +3313,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     emit_store_float(cb, fc, node->var_name, node->var_type);
                 } else {
                     gen_expr(cb, fc, node->var_init);
-                    emit_assign_widening(cb, expr_type(fc, node->var_init), node->var_type);
+                    emit_assign_conversion(cb, expr_type(fc, node->var_init), node->var_type);
                     emit_store_local(cb, fc, node->var_name);
                 }
             } else if (v && v->is_string) {
@@ -3342,7 +3377,7 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                 emit_store_float(cb, fc, node->assign_name, vt);
             } else {
                 gen_expr(cb, fc, node->assign_expr);
-                emit_assign_widening(cb, expr_type(fc, node->assign_expr), target_vt);
+                emit_assign_conversion(cb, expr_type(fc, node->assign_expr), target_vt);
                 emit_store_local(cb, fc, node->assign_name);
             }
             break;
@@ -3373,6 +3408,8 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             gen_expr(cb, fc, node->field_value);
             if (is_float_type(ft)) {
                 emit_to_float_conversion(cb, expr_type(fc, node->field_value), ft);
+            } else {
+                emit_assign_conversion(cb, expr_type(fc, node->field_value), ft);
             }
             buf_append(cb, "    pop r11\n");
             if (ft == TYPE_STRING) {
@@ -3409,6 +3446,12 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
             gen_expr(cb, fc, node->deref_target);
             buf_append(cb, "    push rax\n");
             gen_expr(cb, fc, node->deref_value);
+            if (is_float_type(value_type))
+                emit_to_float_conversion(cb, expr_type(fc, node->deref_value),
+                                         value_type);
+            else
+                emit_assign_conversion(cb, expr_type(fc, node->deref_value),
+                                       value_type);
             buf_append(cb, "    pop r11\n");
             if (value_type == TYPE_STRING) {
                 buf_append(cb, "    mov qword ptr [r11], rax\n");
@@ -3443,6 +3486,9 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                     : find_global_array_type(node->array_assign_name);
                 if (is_float_type(elem_t))
                     emit_to_float_conversion(
+                        cb, expr_type(fc, node->array_assign_expr), elem_t);
+                else
+                    emit_assign_conversion(
                         cb, expr_type(fc, node->array_assign_expr), elem_t);
             }
             emit_store_array(cb, fc, node->array_assign_name, idx_off);
@@ -3508,8 +3554,8 @@ static void gen_node(CodeBuf *cb, FuncCtx *fc, ASTNode *node) {
                         emit_to_float_conversion(cb, expr_type(fc, node->expr),
                                                  fc->ret_type);
                     else
-                        emit_assign_widening(cb, expr_type(fc, node->expr),
-                                             fc->ret_type);
+                        emit_assign_conversion(cb, expr_type(fc, node->expr),
+                                               fc->ret_type);
                 }
             }
             buf_append(cb, "    mov rsp, rbp\n");

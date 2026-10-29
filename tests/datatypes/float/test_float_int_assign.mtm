@@ -1,0 +1,42 @@
+// test_float_int_assign.mtm - 浮点表达式赋给整数目标时的隐式转换（向零截断）
+struct Pair {
+    a: i32;
+    b: i64;
+}
+
+function ret_int(): int {
+    return 3.99;
+}
+
+function main(): int {
+    let a: i32 = 2.75;
+    print(a);                    // 2
+
+    let b: i64 = -3.75;
+    print(b);                    // -3
+
+    let c: i8 = 200.0;
+    print(c);                    // -56（按 i8 宽度截断）
+
+    let n: i32 = 0;
+    n = 7.9;
+    print(n);                    // 7
+
+    let s: Pair;
+    s.a = 5.5;
+    s.b = -6.5;
+    print(s.a);                  // 5
+    print(s.b);                  // -6
+
+    let arr: i32 [2];
+    arr[0] = 9.99;
+    print(arr[0]);               // 9
+
+    let x: i32 = 0;
+    let p: pointer(i32) = address(x);
+    dereference(p) = 4.4;
+    print(x);                    // 4
+
+    print(ret_int());            // 3
+    return 0;
+}

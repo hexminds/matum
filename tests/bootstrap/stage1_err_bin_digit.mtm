@@ -1,0 +1,5 @@
+// 二进制字面量包含非法数字
+function main(): int {
+    let x: i32 = 0b102;
+    return 0;
+}

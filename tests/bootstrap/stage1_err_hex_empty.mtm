@@ -1,0 +1,5 @@
+// 0x 前缀后没有十六进制数字
+function main(): int {
+    let x: i32 = 0x;
+    return 0;
+}

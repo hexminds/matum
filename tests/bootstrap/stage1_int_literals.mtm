@@ -1,0 +1,32 @@
+// stage1_int_literals.mtm — 非十进制整数字面量与数字分隔符
+// 由 C 编译器与自举 stage1 编译器共用，验证两者词法语义一致。
+let g_hex: i32 = 0x2A;
+let g_arr: i32 [0o10];
+
+function main(): int {
+    print(g_hex);              // 42
+    print(0xFF);               // 255
+    print(0Xff);               // 255
+    print(0o17);               // 15
+    print(0O777);              // 511
+    print(0b1010);             // 10
+    print(0B11);               // 3
+    print(1_000_000);          // 1000000
+    print(0x1_F);              // 31
+    print(0o7_7);              // 63
+    print(0b1010_1010);        // 170
+    print(0x7FFF_FFFF);        // 2147483647
+    // 注：0x8000_0000 及以上在 stage1（i32-only）按二进制补码截断为负数，
+    // 而 C 编译器按 i64 处理，两边语义不同，故不在共用夹具中覆盖。
+
+    let loc: i32 [0x4];
+    loc[0] = 0xA;
+    loc[1] = 0o12;
+    loc[2] = 0b11;
+    loc[3] = 1_2 + 3_4;
+    print(loc[0] + loc[1] + loc[2] + loc[3]);   // 69
+
+    g_arr[0o7] = 0x63;
+    print(g_arr[7]);           // 99
+    return 0;
+}

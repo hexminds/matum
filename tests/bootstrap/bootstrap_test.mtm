@@ -1,0 +1,499 @@
+// ============================================================
+// matum bootstrapping test
+// This file tests that the bootstrapped compiler produces
+// identical output to the first-stage C compiler.
+// ============================================================
+// 输出函数由标准库 lib/stdio.mtm 提供。
+// -- utility functions ----------------------------------------
+function my_strlen(s: char[]): int {
+    let i: i32 = 0;
+    while (s[i] != 0) {
+        i = i + 1;
+    }
+    return i;
+}
+function my_memcpy(dst: char[], src: char[], n: int): void {
+    let i: i32 = 0;
+    while (i < n) {
+        dst[i] = src[i];
+        i = i + 1;
+    }
+}
+// -- token type constants -------------------------------------
+let TOK_EOF: i32 = 0;
+let TOK_IDENT: i32 = 1;
+let TOK_NUMBER: i32 = 2;
+let TOK_STRING: i32 = 3;
+let TOK_PLUS: i32 = 4;
+let TOK_MINUS: i32 = 5;
+let TOK_STAR: i32 = 6;
+let TOK_SLASH: i32 = 7;
+let TOK_ASSIGN: i32 = 8;
+let TOK_SEMICOLON: i32 = 9;
+let TOK_LPAREN: i32 = 10;
+let TOK_RPAREN: i32 = 11;
+let TOK_LBRACE: i32 = 12;
+let TOK_RBRACE: i32 = 13;
+let TOK_LBRACKET: i32 = 14;
+let TOK_RBRACKET: i32 = 15;
+let TOK_LT: i32 = 16;
+let TOK_GT: i32 = 17;
+let TOK_EQ: i32 = 18;
+let TOK_NE: i32 = 19;
+let TOK_LE: i32 = 20;
+let TOK_GE: i32 = 21;
+let TOK_AND: i32 = 22;
+let TOK_OR: i32 = 23;
+let TOK_COMMA: i32 = 24;
+let TOK_INT: i32 = 25;
+let TOK_CHAR: i32 = 26;
+let TOK_VOID: i32 = 27;
+let TOK_IF: i32 = 28;
+let TOK_ELSE: i32 = 29;
+let TOK_WHILE: i32 = 30;
+let TOK_RETURN: i32 = 31;
+let TOK_PRINT: i32 = 32;
+let TOK_CONTINUE: i32 = 33;
+let TOK_BREAK: i32 = 34;
+let src_buf: i8 [4096];
+let src_len: i32;
+let src_pos: i32;
+let tok_str_buf: i8 [4096];
+let tok_offsets: i32 [512];
+let tok_count: i32;
+let tok_pos: i32;
+let out_buf: i8 [4096];
+let out_len: i32;
+// -- lexer helpers --------------------------------------------
+function is_alpha(ch: int): int {
+    if (ch >= 97 && ch <= 122) {
+        return 1;
+    }
+    if (ch >= 65 && ch <= 90) {
+        return 1;
+    }
+    return 0;
+}
+function is_digit(ch: int): int {
+    if (ch >= 48 && ch <= 57) {
+        return 1;
+    }
+    return 0;
+}
+function src_peek(): int {
+    if (src_pos < src_len) {
+        return src_buf[src_pos];
+    }
+    return -1;
+}
+function src_advance(): void {
+    if (src_pos < src_len) {
+        src_pos = src_pos + 1;
+    }
+}
+// -- tokenizer ------------------------------------------------
+function lex_number(): void {
+    while (is_digit(src_peek()) == 1) {
+        tok_str_buf[tok_offsets[tok_count + 1]] = src_peek();
+        src_advance();
+    }
+}
+function lex_ident(): void {
+    let ch: i32 = src_peek();
+    while (is_alpha(ch) == 1 || is_digit(ch) == 1 || ch == 95) {
+        src_advance();
+        ch = src_peek();
+    }
+}
+function match_keyword(off: int, len: int, kw: char[]): int {
+    let i: i32 = 0;
+    while (i < len && kw[i] != 0) {
+        if (tok_str_buf[off + i] != kw[i]) {
+            return 0;
+        }
+        i = i + 1;
+    }
+    if (tok_str_buf[off + len] == 0) {
+        return 1;
+    }
+    return 0;
+}
+function lex(): void {
+    tok_count = 0;
+    tok_pos = 0;
+    src_pos = 0;
+    while (src_pos < src_len) {
+        let ch: i32 = src_peek();
+        if (ch == 32 || ch == 10 || ch == 9 || ch == 13) {
+            src_advance();
+        }
+        else {
+            break;
+        }
+    }
+}
+// -- parser helpers -------------------------------------------
+function cur_tok(): int {
+    return 0;
+}
+function advance_tok(): int {
+    if (tok_pos < tok_count) {
+        tok_pos = tok_pos + 1;
+    }
+    return 0;
+}
+function emit(s: char[]): void {
+    let i: i32 = 0;
+    while (s[i] != 0) {
+        out_buf[out_len] = s[i];
+        out_len = out_len + 1;
+        i = i + 1;
+    }
+}
+// -- expression parsing ---------------------------------------
+function parse_primary(): void {
+    emit("0");
+}
+function parse_unary(): void {
+    parse_primary();
+}
+function parse_muldiv(): void {
+    parse_unary();
+}
+function parse_addsub(): void {
+    parse_muldiv();
+}
+function parse_comparison(): void {
+    parse_addsub();
+}
+function parse_and(): void {
+    parse_comparison();
+}
+function parse_or(): void {
+    parse_and();
+}
+function parse_expr(): void {
+    parse_or();
+}
+// -- statement parsing ----------------------------------------
+function parse_assign_or_call(): void {
+    advance_tok();
+}
+function parse_if(): void {
+}
+function parse_while(): void {
+}
+function parse_return(): void {
+}
+function parse_print(): void {
+}
+function parse_continue(): void {
+}
+function parse_break(): void {
+}
+function parse_stmt(): void {
+    let t: i32 = cur_tok();
+    if (t == TOK_IDENT) {
+        parse_assign_or_call();
+        return;
+    }
+    if (t == TOK_IF) {
+        parse_if();
+        return;
+    }
+    if (t == TOK_WHILE) {
+        parse_while();
+        return;
+    }
+    if (t == TOK_RETURN) {
+        parse_return();
+        return;
+    }
+    if (t == TOK_PRINT) {
+        parse_print();
+        return;
+    }
+    if (t == TOK_CONTINUE) {
+        parse_continue();
+        return;
+    }
+    if (t == TOK_BREAK) {
+        parse_break();
+        return;
+    }
+    advance_tok();
+}
+function parse_block(): void {
+    while (1) {
+        let t: i32 = cur_tok();
+        if (t == TOK_RBRACE || t == TOK_EOF) {
+            break;
+        }
+        parse_stmt();
+    }
+}
+// -- top-level parsing ----------------------------------------
+function parse_type_spec(): int {
+    let t: i32 = cur_tok();
+    if (t == TOK_INT) {
+        advance_tok();
+        return 0;
+    }
+    if (t == TOK_CHAR) {
+        advance_tok();
+        return 1;
+    }
+    if (t == TOK_VOID) {
+        advance_tok();
+        return 2;
+    }
+    advance_tok();
+    return 0;
+}
+function parse_var_decl(ret_type: int): void {
+    let name_off: i32 = tok_offsets[tok_pos];
+    advance_tok();
+    if (cur_tok() == TOK_SEMICOLON) {
+        emit("\n");
+        advance_tok();
+        return;
+    }
+    if (cur_tok() == TOK_ASSIGN) {
+        advance_tok();
+        parse_expr();
+        emit(";\n");
+        advance_tok();
+        return;
+    }
+}
+function parse_top_level(): void {
+    let ret_type: i32 = parse_type_spec();
+    let name_off: i32 = tok_offsets[tok_pos];
+    advance_tok();
+    if (cur_tok() == TOK_SEMICOLON) {
+        emit(";\n\n");
+        advance_tok();
+        return;
+    }
+    if (cur_tok() == TOK_LBRACKET) {
+        advance_tok();
+        emit("[");
+        parse_expr();
+        emit("]");
+        advance_tok();
+        emit(";\n\n");
+        advance_tok();
+        return;
+    }
+    advance_tok();
+    let first_param: i32 = 1;
+    while (cur_tok() != TOK_RPAREN) {
+        if (first_param == 0) {
+            emit(", ");
+        }
+        first_param = 0;
+        let ptype: i32 = parse_type_spec();
+        advance_tok();
+        if (cur_tok() == TOK_LBRACKET) {
+            emit("*");
+            advance_tok();
+            advance_tok();
+        }
+    }
+    advance_tok();
+    emit(") {\n");
+    parse_block();
+    emit("}\n\n");
+}
+function parse_program(): void {
+    out_len = 0;
+    emit("#include <stdio.h>\n");
+    emit("#include <stdlib.h>\n\n");
+    while (1) {
+        let t: i32 = cur_tok();
+        if (t == TOK_EOF) {
+            break;
+        }
+        if (t == TOK_INT || t == TOK_CHAR || t == TOK_VOID) {
+            parse_top_level();
+        }
+        if (t != TOK_INT && t != TOK_CHAR && t != TOK_VOID) {
+            advance_tok();
+        }
+    }
+    emit("\nint main() {\n");
+    emit("    printf(\"bootstrapped ok\\n\");\n");
+    emit("    return 0;\n");
+    emit("}\n");
+}
+// -- tests ----------------------------------------------------
+function test_strlen(): int {
+    let t: i8 [6];
+    t[0] = 104;
+    t[1] = 101;
+    t[2] = 108;
+    t[3] = 108;
+    t[4] = 111;
+    t[5] = 0;
+    let len: i32 = my_strlen(t);
+    if (len == 5) {
+        return 1;
+    }
+    return 0;
+}
+function test_memcpy(): int {
+    let src: i8 [4];
+    src[0] = 97;
+    src[1] = 98;
+    src[2] = 99;
+    src[3] = 0;
+    let dst: i8 [4];
+    my_memcpy(dst, src, 4);
+    if (dst[0] == 97 && dst[1] == 98 && dst[2] == 99) {
+        return 1;
+    }
+    return 0;
+}
+function test_global_var(): int {
+    TOK_PLUS = 99;
+    if (TOK_PLUS == 99) {
+        TOK_PLUS = 4;
+        return 1;
+    }
+    return 0;
+}
+function test_simple_expr(): int {
+    let a: i32 = 1 + 2 * 3;
+    if (a == 7) {
+        return 1;
+    }
+    return 0;
+}
+function test_if_stmt(): int {
+    let x: i32 = 0;
+    if (x == 0) {
+        x = 42;
+    }
+    else {
+        x = 0;
+    }
+    if (x == 42) {
+        return 1;
+    }
+    return 0;
+}
+function test_while_loop(): int {
+    let i: i32 = 0;
+    let sum: i32 = 0;
+    while (i < 10) {
+        sum = sum + i;
+        i = i + 1;
+    }
+    if (sum == 45) {
+        return 1;
+    }
+    return 0;
+}
+function test_logical_and(): int {
+    let a: i32 = 1;
+    let b: i32 = 2;
+    if (a == 1 && b == 2) {
+        return 1;
+    }
+    return 0;
+}
+function test_logical_or(): int {
+    let a: i32 = 0;
+    let b: i32 = 0;
+    if (a == 1 || b == 0) {
+        return 1;
+    }
+    return 0;
+}
+function test_continue_break(): int {
+    let i: i32 = 0;
+    let sum: i32 = 0;
+    while (i < 10) {
+        i = i + 1;
+        if (i == 5) {
+            continue;
+        }
+        if (i == 8) {
+            break;
+        }
+        sum = sum + i;
+    }
+    if (sum == 23) {
+        return 1;
+    }
+    return 0;
+}
+function test_array_access(): int {
+    let arr: i32 [5];
+    arr[0] = 10;
+    arr[4] = 20;
+    if (arr[0] == 10 && arr[4] == 20) {
+        return 1;
+    }
+    return 0;
+}
+function run_all_tests(): int {
+    let passed: i32 = 0;
+    let total: i32 = 0;
+    if (test_strlen() == 1) {
+        passed = passed + 1;
+    }
+    total = total + 1;
+    if (test_memcpy() == 1) {
+        passed = passed + 1;
+    }
+    total = total + 1;
+    if (test_global_var() == 1) {
+        passed = passed + 1;
+    }
+    total = total + 1;
+    if (test_simple_expr() == 1) {
+        passed = passed + 1;
+    }
+    total = total + 1;
+    if (test_if_stmt() == 1) {
+        passed = passed + 1;
+    }
+    total = total + 1;
+    if (test_while_loop() == 1) {
+        passed = passed + 1;
+    }
+    total = total + 1;
+    if (test_logical_and() == 1) {
+        passed = passed + 1;
+    }
+    total = total + 1;
+    if (test_logical_or() == 1) {
+        passed = passed + 1;
+    }
+    total = total + 1;
+    if (test_continue_break() == 1) {
+        passed = passed + 1;
+    }
+    total = total + 1;
+    if (test_array_access() == 1) {
+        passed = passed + 1;
+    }
+    total = total + 1;
+    print_int(passed);
+    print_str(" / ");
+    print_int(total);
+    println();
+    if (passed == total) {
+        print_str("ALL TESTS PASSED\n");
+        return 0;
+    }
+    print_str("SOME TESTS FAILED\n");
+    return 1;
+}
+// -- entry point ----------------------------------------------
+function main(): int {
+    run_all_tests();
+    return 0;
+}
+

@@ -1,0 +1,5 @@
+// 前缀后的首个字符不能是分隔符
+function main(): int {
+    let x: i32 = 0x_FF;
+    return 0;
+}

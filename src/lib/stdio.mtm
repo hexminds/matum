@@ -80,6 +80,92 @@ export function println(n: i64): void {
     __io_putc(10);
 }
 
+// ---------- 浮点输出 ----------
+
+// 输出 [0, 1e16) 范围内的正数：整数部分 + 最多 6 位小数（去尾随零）。
+// 先加半个末位再截断，避免 3.14 打印成 3.139999。
+function __print_f64_fixed(x: f64, sci: i32, exponent: i32): void {
+    let y: f64 = x + 0.0000005;
+    let ip: i64 = to_i64(y);
+    print_i64(ip);
+
+    let frac: f64 = y - ip;
+    let digits: i8 [6];
+    let i: i32 = 0;
+    while (i < 6) {
+        frac = frac * 10.0;
+        let d: i32 = to_i32(frac);
+        digits[i] = 48 + d;
+        frac = frac - d;
+        i = i + 1;
+    }
+
+    let n: i32 = 6;
+    while (n > 0) {
+        if (digits[n - 1] != 48) { break; }
+        n = n - 1;
+    }
+    if (n > 0) {
+        __io_putc(46);              // '.'
+        i = 0;
+        while (i < n) {
+            __io_putc(digits[i]);
+            i = i + 1;
+        }
+    }
+
+    if (sci == 1) {
+        __io_putc(101);             // 'e'
+        __io_putc(43);              // '+'
+        print_int(exponent);
+    }
+}
+
+// 最小可读格式：最多 6 位小数并去掉尾随零，整数值不带小数点；
+// |x| >= 1e16 时改用科学计数法（尾数最多 6 位小数）。
+// 特殊值用有序比较识别：NaN 与任何数比较都为假（结果为 0），
+// 因此不能依赖 x != x 判定 NaN。
+function __print_f64_trim(x: f64): void {
+    __io_ensure();
+    if ((x <= -1.0e308) == 1) {      // -inf
+        print("-inf");
+        return;
+    }
+    if ((x >= 1.0e308) == 1) {       // +inf
+        print("inf");
+        return;
+    }
+    if ((x >= -1.0e308) == 0) {      // 既不 >= 下界也不是 -inf：NaN
+        print("nan");
+        return;
+    }
+    if (x < 0.0) {
+        __io_putc(45);               // '-'
+        x = -x;
+    }
+
+    let sci: i32 = 0;
+    let exponent: i32 = 0;
+    if (x >= 10000000000000000.0) {
+        sci = 1;
+        while (x >= 10.0) {
+            x = x / 10.0;
+            exponent = exponent + 1;
+        }
+    }
+    __print_f64_fixed(x, sci, exponent);
+}
+
+export function print(x: f64): void {
+    __print_f64_trim(x);
+    __io_putc(10);
+}
+
+export function println(x: f64): void {
+    __print_f64_trim(x);
+    __io_putc(10);
+}
+
 export function println(s: String): void {
     print(s);
     __io_putb(10);

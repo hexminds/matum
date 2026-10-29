@@ -1,7 +1,7 @@
 {
   "zh-Hans-CN": {
     "name": "数据类型",
-    "description": "所有整数类型（i8-u64, bool, byte, usize/isize）与浮点类型（f32/f64）的运算、转换、全局变量"
+    "description": "所有整数类型（i8-u64, bool, byte, usize/isize）与浮点类型（f32/f64）的运算、转换、格式化输出、全局变量"
   },
   "en": {
     "name": "Data Types",

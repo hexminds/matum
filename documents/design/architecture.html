@@ -305,7 +305,7 @@
 │   └── jsonc.mtm           # JSONC 解析器（import "jsonc";）
 ├── tests/                  # 测试用例
 ├── examples/               # 示例程序
-├── matumc.mtm              # ★ 自举编译器源码（1888行）
+├── matumc.mtm              # ★ 自举编译器源码（约3490行）
 ├── bootstrap.ps1           # 自举验证脚本
 ├── build.ps1               # C 版本构建脚本
 └── matumc_boot.ps1         # 自举编译器包装脚本</pre>
@@ -354,7 +354,7 @@
                 <tr>
                     <td>行数</td>
                     <td>~2500 行</td>
-                    <td>1888 行</td>
+                    <td>约3490 行</td>
                 </tr>
                 <tr>
                     <td>文件 I/O</td>
@@ -375,6 +375,11 @@
                     <td>输出目标</td>
                     <td>MASM + GAS</td>
                     <td>仅 MASM</td>
+                </tr>
+                <tr>
+                    <td>非十进制整数字面量与 <code>_</code> 分隔符</td>
+                    <td>支持（i64 范围）</td>
+                    <td>支持（i32 范围，超出按二进制补码截断）</td>
                 </tr>
             </table>
 
@@ -799,7 +804,10 @@ dereference(p) = 99;</code></pre>
                 例如 <code>to_i8(300) == 44</code>、<code>to_u8(-1) == 255</code>。
                 枚举值按 4 字节有符号整数处理，可用 <code>to_number(v)</code>（等价于
                 <code>to_int</code>）把枚举值显式转换为 <code>int</code>，也可使用其他 <code>to_*</code> 转换。
-                目前只支持整数（含枚举）之间的转换，浮点转换暂不支持；指针转换仍使用 <code>cast</code>。</p>
+                浮点实参同样可用这些函数转换为整数：<code>cvttsd2si</code>/<code>cvttss2si</code>
+                截断取整后再按目标宽度截断与扩展，因此是<strong>向零取整</strong>
+                （<code>to_i64(3.99) == 3</code>、<code>to_i32(-2.7) == -2</code>）。
+                整数或浮点到浮点的显式转换函数尚未实现；指针转换仍使用 <code>cast</code>。</p>
             <p>整数算术的提升规则：</p>
             <ul>
                 <li>rank 低于 32 位的类型提升到 <code>i32</code>（<code>u8</code>/<code>u16</code> 的值域可被
@@ -1092,7 +1100,8 @@ SHA256(stage1.asm) vs SHA256(stage2.asm)</code></pre>
 │   ├── print_int(n)   # 输出整数
 │   ├── print_str(s)   # 输出字符串
 │   ├── println()      # 输出换行
-│   ├── println(v)     # 输出 int / i64 / String 后换行
+│   ├── println(v)     # 输出 int / i64 / f64 / String 后换行
+│   ├── print(v)       # 输出 int / i64 / f64 / String（f64 去尾随零，最多 6 位小数）
 │   ├── getchar()      # 读取字符
 │   └── puts(s)        # 输出字符串+换行
 │
@@ -1276,7 +1285,7 @@ void emit_jmp(int l) {
                 </tr>
                 <tr>
                     <td><code>matumc.mtm</code></td>
-                    <td>1888</td>
+                    <td>3491</td>
                     <td>自举编译器源码</td>
                 </tr>
                 <tr>

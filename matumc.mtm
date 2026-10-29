@@ -146,6 +146,8 @@ let src_col: i32;
 let tok_types: i32 [65536];
 let tok_str_start: i32 [65536];
 let tok_line: i32 [65536];
+// 1 if the token is a 0x/0o/0b prefixed integer literal (0 for plain decimal)
+let tok_based: i32 [0x1_0000];
 let tok_count: i32;
 let tok_pos: i32;
 
@@ -446,16 +448,145 @@ function add_token(type: int, str_start: int): void {
     tok_count = tok_count + 1;
 }
 
-function lex_number(): void {
-    let buf: i8 [64];
+// Value of digit character c in the given base, or -1 if not valid.
+function digit_val(c: int, base: int): int {
+    let v: i32 = 0 - 1;
+    if (c >= 0x30) { if (c <= 0x39) { v = c - 0x30; } }
+    if (c >= 0x61) { if (c <= 0x66) { v = c - 0x57; } }
+    if (c >= 0x41) { if (c <= 0x46) { v = c - 0x37; } }
+    if (v < 0) { return 0 - 1; }
+    if (v >= base) { return 0 - 1; }
+    return v;
+}
+
+// Write the decimal text of value into buf (two's complement on overflow).
+function dec_text(value: int, buf: char[]): void {
+    let v: i32 = value;
     let i: i32 = 0;
+    if (v == 0 - 2147483647 - 1) {
+        // INT_MIN cannot be negated in i32; emit its fixed text.
+        buf[0] = 45;  buf[1] = 50;  buf[2] = 49;  buf[3] = 52;
+        buf[4] = 55;  buf[5] = 52;  buf[6] = 56;  buf[7] = 51;
+        buf[8] = 54;  buf[9] = 52;  buf[10] = 56; buf[11] = 0;
+        return;
+    }
+    if (v < 0) {
+        buf[0] = 45;
+        i = 1;
+        v = 0 - v;
+    }
+    if (v == 0) {
+        buf[i] = 0x30;
+        i = i + 1;
+        buf[i] = 0;
+        return;
+    }
+    let tmp: i8 [16];
+    let pos: i32 = 0;
+    while (v > 0) {
+        let d: i32 = v / 10;
+        tmp[pos] = 0x30 + v - d * 10;
+        pos = pos + 1;
+        v = d;
+    }
+    while (pos > 0) {
+        pos = pos - 1;
+        buf[i] = tmp[pos];
+        i = i + 1;
+    }
+    buf[i] = 0;
+}
+
+// Report an invalid numeric literal and swallow the rest of it.
+function lex_bad_number(base: int): void {
+    if (base == 16) { print_str("lexer error: invalid hexadecimal literal at line "); }
+    if (base == 8)  { print_str("lexer error: invalid octal literal at line "); }
+    if (base == 2)  { print_str("lexer error: invalid binary literal at line "); }
+    if (base == 10) { print_str("lexer error: invalid integer literal at line "); }
+    print_int(src_line);
+    println();
+    while (is_alnum(src_buf[src_pos]) == 1) { src_advance(); }
+    add_token(TOK_ILLEGAL, 0);
+}
+
+function lex_number(): void {
+    let buf: i8 [0x40];
+
+    // 0x / 0o / 0b prefixed integer literals, '_' allowed between digits
+    if (src_buf[src_pos] == 0x30) {
+        let p: i32 = src_peek();
+        // 'x'/'X' -> hex, 'o'/'O' -> octal, 'b'/'B' -> binary
+        if (p == 0x78 || p == 0x58 || p == 0o157 || p == 0o117 || p == 0b110_0010 || p == 0b100_0010) {
+            let base: i32 = 16;
+            if (p == 0o157 || p == 0o117) { base = 8; }
+            if (p == 0b110_0010 || p == 0b100_0010) { base = 2; }
+            src_advance();
+            src_advance();
+
+            let value: i32 = 0;
+            let digits: i32 = 0;
+            let last_sep: i32 = 0;
+            let bad: i32 = 0;
+            while (src_buf[src_pos] != 0) {
+                let c: i32 = src_buf[src_pos];
+                let dv: i32 = digit_val(c, base);
+                if (dv >= 0) {
+                    value = value * base + dv;
+                    digits = digits + 1;
+                    last_sep = 0;
+                    src_advance();
+                } elseif (c == 0x5F) {
+                    if (digits == 0) { bad = 1; src_advance(); break; }
+                    if (last_sep == 1) { bad = 1; src_advance(); break; }
+                    if (digit_val(src_peek(), base) < 0) { bad = 1; src_advance(); break; }
+                    last_sep = 1;
+                    src_advance();
+                } else {
+                    break;
+                }
+            }
+            if (digits == 0) { bad = 1; }
+            if (last_sep == 1) { bad = 1; }
+            if (is_alnum(src_buf[src_pos]) == 1) { bad = 1; }
+            if (bad == 1) {
+                lex_bad_number(base);
+                return;
+            }
+            // Normalise to decimal text so the code generator and
+            // tok_number() consumers need no base handling.
+            dec_text(value, buf);
+            tok_based[tok_count] = 1;
+            add_token(TOK_NUMBER, str_alloc(buf));
+            return;
+        }
+    }
+
+    // Decimal integer literal, '_' allowed between digits
+    let i: i32 = 0;
+    let digits: i32 = 0;
+    let last_sep: i32 = 0;
+    let bad: i32 = 0;
     while (src_buf[src_pos] != 0) {
-        if (is_digit(src_buf[src_pos]) == 0) {
+        let c: i32 = src_buf[src_pos];
+        if (is_digit(c) == 1) {
+            buf[i] = c;
+            i = i + 1;
+            digits = digits + 1;
+            last_sep = 0;
+            src_advance();
+        } elseif (c == 0x5F) {
+            if (digits == 0) { bad = 1; src_advance(); break; }
+            if (last_sep == 1) { bad = 1; src_advance(); break; }
+            if (is_digit(src_peek()) == 0) { bad = 1; src_advance(); break; }
+            last_sep = 1;
+            src_advance();
+        } else {
             break;
         }
-        buf[i] = src_buf[src_pos];
-        i = i + 1;
-        src_advance();
+    }
+    if (bad == 1) {
+        lex_bad_number(10);
+        return;
     }
     buf[i] = 0;
     add_token(TOK_NUMBER, str_alloc(buf));
@@ -869,13 +1000,21 @@ function str_alloc_str(s: String): int {
 function tok_number(off: int): int {
     let i: i32 = 0;
     let n: i32 = 0;
+    let neg: i32 = 0;
+    // Prefixed literals are normalised to decimal text by the lexer and may
+    // carry a leading '-' from two's complement overflow.
+    if (str_pool[off] == 45) {
+        neg = 1;
+        i = 1;
+    }
     while (str_pool[off + i] != 0) {
         let c: i32 = str_pool[off + i];
-        if (c < 48) { break; }
-        if (c > 57) { break; }
-        n = n * 10 + (c - 48);
+        if (c < 0x30) { break; }
+        if (c > 0x39) { break; }
+        n = n * 10 + (c - 0x30);
         i = i + 1;
     }
+    if (neg == 1) { n = 0 - n; }
     return n;
 }
 
@@ -1058,6 +1197,8 @@ function rodata_byte(b: int): void {
 }
 
 // emit label and bytes; returns label id
+// ml64 rejects DB lines with too many operands (A2042), so the bytes of a
+// long string are split across continuation "DB" lines of at most 16 bytes.
 function add_strlit(off: int): int {
     let id: i32 = strlit_count;
     strlit_count = strlit_count + 1;
@@ -1065,6 +1206,7 @@ function add_strlit(off: int): int {
     rodata_append_int(id);
     rodata_append(" DB ");
     let i: i32 = 0;
+    let col: i32 = 0;
     let first: i32 = 1;
     while (str_pool[off + i] != 0) {
         let c: i32 = str_pool[off + i];
@@ -1078,9 +1220,15 @@ function add_strlit(off: int): int {
             if (c == 34) { c = 34; }
             if (c == 92) { c = 92; }
         }
+        if (col == 16) {
+            rodata_append("\n    DB ");
+            col = 0;
+            first = 1;
+        }
         if (first == 0) { rodata_append(","); }
         first = 0;
         rodata_append_int(c);
+        col = col + 1;
         i = i + 1;
     }
     if (first == 0) { rodata_append(","); }
@@ -1536,6 +1684,14 @@ function parse_primary(): int {
 function parse_unary(): int {
     if (cur_tok() == TOK_MINUS) {
         advance_tok();
+        if (cur_tok() == TOK_NUMBER) {
+            if (tok_based[tok_pos] == 1) {
+                print_str("parse error at line ");
+                print_int(tok_line[tok_pos]);
+                print_str(": '-' cannot prefix a hexadecimal, octal or binary literal");
+                println();
+            }
+        }
         let t: i32 = parse_unary();
         out_append("    neg eax\n");
         return 0;

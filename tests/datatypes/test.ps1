@@ -176,6 +176,36 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "1`n1`n1`n1`n1`n1`n1`n1`n1`n1`n1`n1`n1`n1`n1"
     }
+    @{
+        Name     = "datatypes/test_float_print"
+        File     = "tests/datatypes/float/test_float_print.mtm"
+        Type     = "run"
+        ExpectOutput = "3.14`n-1.25`n3`n0`n0.333333`n0.0001`n10`n2.5`n3.14"
+    }
+    @{
+        Name     = "datatypes/test_float_print_special"
+        File     = "tests/datatypes/float/test_float_print_special.mtm"
+        Type     = "run"
+        ExpectOutput = "nan`ninf`n-inf`n1e+16`n1.234568e+19`n1234567890123456"
+    }
+    @{
+        Name     = "datatypes/test_float_int_cast"
+        File     = "tests/datatypes/float/test_float_int_cast.mtm"
+        Type     = "run"
+        ExpectOutput = "3`n-2`n-56`n7`n255`n9007199254740992`n4464"
+    }
+    @{
+        Name     = "datatypes/test_float_cast_err"
+        File     = "tests/datatypes/float/test_float_cast_err.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "cast requires a pointer or integer source and target type"
+    }
+    @{
+        Name     = "datatypes/test_float_int_assign"
+        File     = "tests/datatypes/float/test_float_int_assign.mtm"
+        Type     = "run"
+        ExpectOutput = "2`n-3`n-56`n7`n5`n-6`n9`n4`n3"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Data Types"

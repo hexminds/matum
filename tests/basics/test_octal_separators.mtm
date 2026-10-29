@@ -10,9 +10,9 @@ function main(): int {
     print(0x7FFF_FFFF_FFFF_FFFF);  // 9223372036854775807
 
     let ratio: f64 = 1_000.1;
-    print(ratio);                  // 1000：浮点整数部分支持分隔符（print 截断为整数）
+    print(ratio);                  // 1000.1：浮点整数部分支持分隔符
     let frac: f64 = 1.000_1;
-    print(frac);                   // 1：浮点小数部分支持分隔符
+    print(frac);                   // 1.0001：浮点小数部分支持分隔符
 
     let arr: i32 [1_0];
     arr[9] = 7;

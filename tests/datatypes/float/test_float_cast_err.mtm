@@ -1,0 +1,7 @@
+// test_float_cast_err.mtm - 浮点转换的目标必须是整数类型
+function main(): int {
+    let s: String = "text";
+    let n: i64 = to_i64(s);
+    print(n);
+    return 0;
+}

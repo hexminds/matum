@@ -36,7 +36,7 @@ $TestCases = @(
         Name     = "basics/test_octal_separators"
         File     = "tests/basics/test_octal_separators.mtm"
         Type     = "run"
-        ExpectOutput = "15`n511`n1000000`n65535`n170`n63`n46`n9223372036854775807`n1000`n1`n7"
+        ExpectOutput = "15`n511`n1000000`n65535`n170`n63`n46`n9223372036854775807`n1000.1`n1.0001`n7"
     }
     @{
         Name     = "basics/test_literal_contexts"

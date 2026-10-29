@@ -1,0 +1,185 @@
+# tests/bootstrap/test.ps1 — Bootstrapping tests (self-hosting compiler)
+param(
+    [string]$Compiler = "",
+    [string]$RootDir = ""
+)
+
+. "$PSScriptRoot\..\scripts\test_runner.ps1"
+
+if (-not $RootDir) { $RootDir = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
+if (-not $Compiler) {
+    $c = Join-Path $RootDir "build\matumc.exe"
+    if (Test-Path $c) { $Compiler = $c }
+    else { $Compiler = Join-Path $RootDir "matumc.exe" }
+}
+
+$TestCases = @(
+    @{
+        Name     = "bootstrap/bootstrap_test"
+        File     = "tests/bootstrap/bootstrap_test.mtm"
+        Type     = "run"
+        ExpectOutput = "10 / 10`nALL TESTS PASSED"
+    }
+    @{
+        Name     = "bootstrap/stage1_int_literals"
+        File     = "tests/bootstrap/stage1_int_literals.mtm"
+        Type     = "run"
+        ExpectOutput = "42`n255`n255`n15`n511`n10`n3`n1000000`n31`n63`n170`n2147483647`n69`n99"
+    }
+    @{
+        Name     = "bootstrap/stage1_err_hex_empty"
+        File     = "tests/bootstrap/stage1_err_hex_empty.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "invalid hexadecimal literal"
+    }
+    @{
+        Name     = "bootstrap/stage1_err_hex_alpha"
+        File     = "tests/bootstrap/stage1_err_hex_alpha.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "invalid hexadecimal literal"
+    }
+    @{
+        Name     = "bootstrap/stage1_err_bin_digit"
+        File     = "tests/bootstrap/stage1_err_bin_digit.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "invalid binary literal"
+    }
+    @{
+        Name     = "bootstrap/stage1_err_oct_digit"
+        File     = "tests/bootstrap/stage1_err_oct_digit.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "invalid octal literal"
+    }
+    @{
+        Name     = "bootstrap/stage1_err_sep_double"
+        File     = "tests/bootstrap/stage1_err_sep_double.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "invalid integer literal"
+    }
+    @{
+        Name     = "bootstrap/stage1_err_hex_lead_sep"
+        File     = "tests/bootstrap/stage1_err_hex_lead_sep.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "invalid hexadecimal literal"
+    }
+    @{
+        Name     = "bootstrap/stage1_err_hex_trail_sep"
+        File     = "tests/bootstrap/stage1_err_hex_trail_sep.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "invalid hexadecimal literal"
+    }
+    @{
+        Name     = "bootstrap/stage1_err_neg_prefixed"
+        File     = "tests/bootstrap/stage1_err_neg_prefixed.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "'-' cannot prefix a hexadecimal, octal or binary literal"
+    }
+)
+
+$result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Bootstrap"
+
+# ------------------------------------------------------------
+# stage1 pass: when bootstrap\stage1.exe exists (after .\bootstrap.ps1),
+# verify the self-hosted compiler accepts the same literal syntax and
+# rejects invalid forms with the same diagnostics.
+# stage1 has no -o option and never exits non-zero, so it is driven
+# directly instead of through Invoke-TestCases.
+# ------------------------------------------------------------
+$stage1 = Join-Path $RootDir "bootstrap\stage1.exe"
+$extra = @()
+$s1Passed = 0
+$s1Failed = 0
+
+function Add-Stage1Result {
+    param($Name, $Type, $Expected, $Actual, $Ok, $Cmd, $File)
+    $script:s1Passed += [int]$Ok
+    $script:s1Failed += [int](-not $Ok)
+    $src = ""
+    if ($File) {
+        $p = Join-Path $RootDir $File
+        if (Test-Path $p) { $src = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8) }
+    }
+    $script:extra += @{
+        Name = $Name; Type = $Type; Expected = $Expected; Actual = $Actual
+        Status = if ($Ok) { "PASS" } else { "FAIL" }; Duration = 0
+        Source = $src; CompileCommand = $Cmd; RunCommand = ""; Input = ""
+        CompileOutput = $Actual
+    }
+    Write-Host "  $Name ... " -ForegroundColor White -NoNewline
+    if ($Ok) { Write-Host "PASS" -ForegroundColor Green } else { Write-Host "FAIL" -ForegroundColor Red }
+}
+
+if (Test-Path $stage1) {
+    Write-Host ""
+    Write-Host "--- Bootstrap (stage1) ---" -ForegroundColor Magenta
+
+    # 复用 Invoke-TestCases 为本进程创建的独立工作目录（tests/_test_tmp/<category>-<pid>/），
+    # 避免与其他并发运行的套件共享固定文件名。
+    $tmp = $result.WorkDir
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+
+    # 1) normal path: stage1 compiles literal fixtures; check emitted MASM text
+    $asmCases = @(
+        @{
+            Name = "bootstrap/stage1_int_literals (stage1 asm)"
+            File = "tests/bootstrap/stage1_int_literals.mtm"
+            Patterns = @("mov eax, 255", "mov eax, 15", "mov eax, 511",
+                         "mov eax, 1000000", "mov eax, 31", "mov eax, 63",
+                         "mov eax, 170", "mov eax, 2147483647",
+                         "DWORD 42", "DWORD 8 DUP (?)")
+        }
+        @{
+            Name = "bootstrap/stage1_int_wrap (stage1 asm)"
+            File = "tests/bootstrap/stage1_int_wrap.mtm"
+            Patterns = @("mov eax, -2147483648", "mov eax, -1")
+        }
+    )
+    foreach ($c in $asmCases) {
+        $work = Join-Path $tmp (([IO.Path]::GetFileNameWithoutExtension($c.File)) + "_s1.mtm")
+        Copy-Item -LiteralPath (Join-Path $RootDir $c.File) -Destination $work -Force
+        $asm = [IO.Path]::ChangeExtension($work, ".asm")
+        Remove-Item $asm -Force -ErrorAction SilentlyContinue
+        $out = (& $stage1 $work 2>&1 | Out-String).Trim()
+        $asmText = ""
+        if (Test-Path $asm) { $asmText = [System.IO.File]::ReadAllText($asm) }
+        $missing = @($c.Patterns | Where-Object { $asmText -notmatch [regex]::Escape($_) })
+        $ok = ($LASTEXITCODE -eq 0) -and ($missing.Count -eq 0)
+        $actual = if ($ok) { "asm contains all expected immediates" }
+                  elseif ($LASTEXITCODE -ne 0) { "stage1 exit=$LASTEXITCODE $out" }
+                  else { "missing in asm: $($missing -join ', ')" }
+        Add-Stage1Result $c.Name "asm" ($c.Patterns -join "; ") $actual $ok "stage1.exe $($c.File)" $c.File
+        Remove-Item $asm -Force -ErrorAction SilentlyContinue
+        Remove-Item $work -Force -ErrorAction SilentlyContinue
+    }
+
+    # 2) error path: stage1 must reject invalid literals with matching messages
+    $errCases = @(
+        @{ File = "tests/bootstrap/stage1_err_hex_empty.mtm";     Expect = "invalid hexadecimal literal" }
+        @{ File = "tests/bootstrap/stage1_err_hex_alpha.mtm";     Expect = "invalid hexadecimal literal" }
+        @{ File = "tests/bootstrap/stage1_err_bin_digit.mtm";     Expect = "invalid binary literal" }
+        @{ File = "tests/bootstrap/stage1_err_oct_digit.mtm";     Expect = "invalid octal literal" }
+        @{ File = "tests/bootstrap/stage1_err_sep_double.mtm";    Expect = "invalid integer literal" }
+        @{ File = "tests/bootstrap/stage1_err_hex_lead_sep.mtm";  Expect = "invalid hexadecimal literal" }
+        @{ File = "tests/bootstrap/stage1_err_hex_trail_sep.mtm"; Expect = "invalid hexadecimal literal" }
+        @{ File = "tests/bootstrap/stage1_err_neg_prefixed.mtm";  Expect = "'-' cannot prefix a hexadecimal, octal or binary literal" }
+    )
+    foreach ($c in $errCases) {
+        $name = "bootstrap/" + [IO.Path]::GetFileNameWithoutExtension($c.File) + " (stage1)"
+        $work = Join-Path $tmp (([IO.Path]::GetFileNameWithoutExtension($c.File)) + "_s1.mtm")
+        Copy-Item -LiteralPath (Join-Path $RootDir $c.File) -Destination $work -Force
+        $asm = [IO.Path]::ChangeExtension($work, ".asm")
+        Remove-Item $asm -Force -ErrorAction SilentlyContinue
+        $out = (& $stage1 $work 2>&1 | Out-String).Trim()
+        $ok = $out -match [regex]::Escape($c.Expect)
+        Add-Stage1Result $name "compile_error" $c.Expect $out $ok "stage1.exe $($c.File)" $c.File
+        Remove-Item $asm -Force -ErrorAction SilentlyContinue
+        Remove-Item $work -Force -ErrorAction SilentlyContinue
+    }
+}
+
+return @{
+    Passed  = $result.Passed + $s1Passed
+    Failed  = $result.Failed + $s1Failed
+    Total   = $result.Total + $s1Passed + $s1Failed
+    Results = @($result.Results) + $extra
+}

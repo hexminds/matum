@@ -15,8 +15,8 @@
 out.c
 out2.c
 
-# Bootstrap build directory
-bootstrap/
+# Bootstrap build directory (repo root only; tests/bootstrap/ must stay trackable)
+/bootstrap/
 
 # CMake build directory
 build/

@@ -4,6 +4,54 @@ param()
 
 $script:RunnerRoot = $PSScriptRoot
 
+# Convert a category name into a safe directory name (e.g. "I/O" -> "I_O")
+function ConvertTo-SafeDirName {
+    param([string]$Name)
+    $safe = ($Name -replace '[^A-Za-z0-9_-]+', '_').Trim('_')
+    if (-not $safe) { $safe = "suite" }
+    return $safe
+}
+
+# Remove old per-run work directories under tests/_test_tmp whose owning
+# process has exited (directory names end in "-<pid>"). Directories whose
+# PID is still alive belong to concurrently running suites and are kept.
+function Remove-StaleTestWorkDirs {
+    param([string]$BaseDir)
+    if (-not (Test-Path $BaseDir)) { return }
+    $dirs = @(Get-ChildItem -Path $BaseDir -Force -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '-(\d+)$' })
+    foreach ($d in $dirs) {
+        if ($d.Name -match '-(\d+)$') {
+            $ownerPid = [int]$Matches[1]
+            $alive = Get-Process -Id $ownerPid -ErrorAction SilentlyContinue
+            if (-not $alive) {
+                Remove-Item -Recurse -Force $d.FullName -ErrorAction SilentlyContinue
+            }
+        }
+    }
+}
+
+# Create an isolated per-run work directory tests/_test_tmp/<category>-<pid>/
+# so that multiple suites (or multiple instances of the same suite) can run
+# concurrently without interfering with each other:
+# - build artifacts *_test.exe and stdin_*.txt stay in their own directory;
+# - the compiler creates its .matum_masm_* intermediate directories next to
+#   the output exe, so they are isolated too, and Remove-StaleMasmDirs only
+#   sweeps this directory instead of killing another suite's active
+#   assembler/linker work directory.
+function New-TestWorkDir {
+    param(
+        [string]$RootDir,
+        [string]$Category = ""
+    )
+    $base = Join-Path $RootDir "tests\_test_tmp"
+    New-Item -ItemType Directory -Force -Path $base | Out-Null
+    Remove-StaleTestWorkDirs -BaseDir $base
+    $dir = Join-Path $base ("{0}-{1}" -f (ConvertTo-SafeDirName $Category), $PID)
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    return $dir
+}
+
 # Remove leftover MASM temporary working directories that the compiler creates for
 # each ml64/link invocation. The compiler deletes them itself, but the linker and
 # script-policy probe files can stay locked while the child process is still alive,
@@ -38,9 +86,7 @@ function Invoke-TestCases {
         $RootDir = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     }
 
-    $TempDir = Join-Path $RootDir "tests\_test_tmp"
-    New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
-    Remove-StaleMasmDirs -TempDir $TempDir
+    $TempDir = New-TestWorkDir -RootDir $RootDir -Category $Category
 
     $passed = 0
     $failed = 0
@@ -199,6 +245,10 @@ function Invoke-TestCases {
         Failed = $failed
         Total = ($passed + $failed)
         Results = $results
+        # Isolated per-run work directory used by this suite, exposed so
+        # callers (e.g. the bootstrap stage1 extra tests) can reuse it while
+        # staying isolated from concurrently running suites.
+        WorkDir = $TempDir
     }
 }
 

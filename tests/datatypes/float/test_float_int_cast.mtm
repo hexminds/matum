@@ -1,0 +1,18 @@
+// test_float_int_cast.mtm - 浮点到整数的显式转换（向零截断）
+function main(): int {
+    let a: f64 = 3.99;
+    print(to_i64(a));            // 3
+    let b: f64 = -2.7;
+    print(to_i32(b));            // -2（向零截断）
+    let c: f64 = 200.0;
+    print(to_i8(c));             // -56（按 i8 宽度截断）
+    let d: f32 = 7.9;
+    print(to_i64(d));            // 7
+    let e: f64 = 255.0;
+    print(to_u8(e));             // 255
+    let f: f64 = 9007199254740992.0;
+    print(to_i64(f));            // 9007199254740992（保留 64 位精度）
+    let g: f64 = 70000.0;
+    print(to_u16(g));            // 4464（按 u16 宽度截断）
+    return 0;
+}

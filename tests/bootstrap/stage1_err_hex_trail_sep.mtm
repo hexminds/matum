@@ -1,0 +1,5 @@
+// 字面量末尾不能是分隔符
+function main(): int {
+    let x: i32 = 0xFF_;
+    return 0;
+}
