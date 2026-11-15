@@ -1,0 +1,1762 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "x64_ir.h"
+#include "backend.h"
+#include "x64_common.h"
+#include "../ir/ir.h"
+#include "../utils.h"
+
+/*
+ * 目标后端：以三地址码（IR）为输入，发射 x86-64 汇编文本。
+ *
+ * 栈帧模型与旧版 codegen 保持一致：
+ *   - 所有局部变量、临时变量都分配在 [rbp - offset] 的栈槽中；
+ *   - 整数/指针值使用 rax，浮点值使用 xmm0，String 使用 rax(ptr)+rdx(len)；
+ *   - 调用约定由 Backend 描述，本文件不硬编码寄存器名。
+ */
+
+/* ============================================================
+ * 栈槽
+ * ============================================================ */
+
+typedef struct {
+    const char *name;
+    int    off;       /* 相对 rbp 的负偏移 */
+    int    len_off;   /* String 的 len 偏移 */
+    VarType type;
+    const char *struct_name;
+    int    is_array;
+    int    is_param;  /* 数组形参：槽中保存指针 */
+    int    is_string;
+    int    is_sret;
+    int    size;
+} Slot;
+
+typedef struct {
+    Slot *slots;
+    int   count;
+    int   cap;
+    int   stack_size;
+    IrFunc *fn;
+    const IrProgram *prog;
+    CodeBuf *cb;
+    int   error;
+} EmitCtx;
+
+static const Backend *g_be = NULL;
+/* 汇编层辅助标签（UTF-8 编码、清零循环）的全局计数器，
+ * 保证跨函数唯一（GAS 的标号作用域是文件级）。 */
+static int g_extra_label = 0;
+
+static Slot *slot_find(EmitCtx *cx, const char *name) {
+    for (int i = 0; i < cx->count; i++) {
+        if (strcmp(cx->slots[i].name, name) == 0)
+            return &cx->slots[i];
+    }
+    return NULL;
+}
+
+static int align_to(int n, int a) {
+    return (n + a - 1) & ~(a - 1);
+}
+
+static int slot_size_for(VarType type, const char *struct_name,
+                         int is_string, int is_array, int is_param,
+                         int array_size) {
+    if (is_string)
+        return 16;
+    if (is_array) {
+        if (is_param)
+            return 8;
+        int elem = struct_name && type == TYPE_STRUCT
+            ? type_size_named(type, struct_name) : type_size(type);
+        return elem * (array_size > 0 ? array_size : 1);
+    }
+    if (type == TYPE_STRUCT)
+        return type_size_named(type, struct_name);
+    return type_size(type);
+}
+
+static Slot *slot_add(EmitCtx *cx, const char *name, VarType type,
+                      const char *struct_name, int is_array, int is_param,
+                      int is_string, int array_size, int is_sret) {
+    Slot *existing = slot_find(cx, name);
+    if (existing)
+        return existing;
+    if (cx->count >= cx->cap) {
+        cx->cap = cx->cap ? cx->cap * 2 : 32;
+        cx->slots = (Slot *)realloc(cx->slots, sizeof(Slot) * cx->cap);
+    }
+    Slot *s = &cx->slots[cx->count++];
+    memset(s, 0, sizeof(*s));
+    s->name = name;
+    s->type = type;
+    s->struct_name = struct_name;
+    s->is_array = is_array;
+    s->is_param = is_param;
+    s->is_string = is_string;
+    s->is_sret = is_sret;
+
+    int size = s->is_sret ? 8
+        : slot_size_for(type, struct_name, is_string, is_array, is_param, array_size);
+    size = align_to(size, 8);
+    if (size < 8)
+        size = 8;
+    s->size = size;
+    cx->stack_size += size;
+    s->off = -cx->stack_size;
+    s->len_off = s->off + 8;
+    return s;
+}
+
+/* ============================================================
+ * 操作数载入 / 存储
+ * ============================================================ */
+
+static const char *gp32(VarType t);
+static const char *gp64(VarType t);
+
+static void mangle_global_name(EmitCtx *cx, const char *name, char *out, size_t n) {
+    (void)cx;
+    g_be->mangle_global(name, out, n);
+}
+
+static void emit_load_scalar(EmitCtx *cx, IrOperand op) {
+    CodeBuf *cb = cx->cb;
+    switch (op.kind) {
+        case IRV_IMM:
+            if (op.imm == 0) {
+                buf_append(cb, "    xor eax, eax\n");
+            } else if (op.imm > 2147483647LL || op.imm < -2147483648LL) {
+                buf_appendf(cb, "    mov rax, %lld\n", op.imm);
+            } else {
+                buf_appendf(cb, "    mov eax, %lld\n", op.imm);
+            }
+            break;
+        case IRV_STR: {
+            const char *label = cx->prog->strings[op.lit_index].label;
+            g_be->emit_symbol_lea(cb, "rax", label);
+            buf_appendf(cb, "    mov edx, %d\n",
+                        (int)strlen(cx->prog->strings[op.lit_index].value));
+            break;
+        }
+        case IRV_FLOAT: {
+            const IrLit *lit = &cx->prog->floats[op.lit_index];
+            g_be->emit_load_float_literal(cb, lit->label, lit->is_f64);
+            break;
+        }
+        case IRV_TEMP:
+        case IRV_LOCAL: {
+            Slot *s = slot_find(cx, op.name);
+            if (!s) {
+                buf_append(cb, "    xor eax, eax\n");
+                break;
+            }
+            if (s->is_string || op.type == TYPE_STRING) {
+                buf_appendf(cb, "    mov rax, qword ptr [rbp %d]\n", s->off);
+                buf_appendf(cb, "    mov rdx, qword ptr [rbp %d]\n", s->len_off);
+            } else if (s->is_array) {
+                if (s->is_param)
+                    buf_appendf(cb, "    mov rax, qword ptr [rbp %d]\n", s->off);
+                else
+                    buf_appendf(cb, "    lea rax, [rbp %d]\n", s->off);
+            } else if (type_is_pointer(op.type) || is_64bit_type(op.type)) {
+                buf_appendf(cb, "    mov rax, qword ptr [rbp %d]\n", s->off);
+            } else if (is_1byte_type(op.type) || is_2byte_type(op.type)) {
+                char addr[64];
+                snprintf(addr, sizeof(addr), "[rbp %d]", s->off);
+                emit_load_narrow_typed(cb, op.type, addr);
+            } else {
+                buf_appendf(cb, "    mov eax, dword ptr [rbp %d]\n", s->off);
+            }
+            break;
+        }
+        case IRV_GLOBAL: {
+            char sym[128];
+            mangle_global_name(cx, op.name, sym, sizeof(sym));
+            if (op.is_string) {
+                g_be->emit_load_global_string(cb, sym);
+            } else if (op.is_array) {
+                g_be->emit_symbol_lea(cb, "rax", sym);
+            } else {
+                g_be->emit_load_global(cb, sym, op.type);
+            }
+            break;
+        }
+        default:
+            buf_append(cb, "    xor eax, eax\n");
+            break;
+    }
+}
+
+static void emit_store_scalar(EmitCtx *cx, IrOperand dst) {
+    CodeBuf *cb = cx->cb;
+    switch (dst.kind) {
+        case IRV_TEMP:
+        case IRV_LOCAL: {
+            Slot *s = slot_find(cx, dst.name);
+            if (!s) {
+                break;
+            }
+            if (s->is_string || dst.type == TYPE_STRING) {
+                buf_appendf(cb, "    mov qword ptr [rbp %d], rax\n", s->off);
+                buf_appendf(cb, "    mov qword ptr [rbp %d], rdx\n", s->len_off);
+            } else if (type_is_pointer(dst.type) || is_64bit_type(dst.type)) {
+                buf_appendf(cb, "    mov qword ptr [rbp %d], rax\n", s->off);
+            } else if (is_1byte_type(dst.type)) {
+                buf_appendf(cb, "    mov byte ptr [rbp %d], al\n", s->off);
+            } else if (is_2byte_type(dst.type)) {
+                buf_appendf(cb, "    mov word ptr [rbp %d], ax\n", s->off);
+            } else {
+                buf_appendf(cb, "    mov dword ptr [rbp %d], eax\n", s->off);
+            }
+            break;
+        }
+        case IRV_GLOBAL: {
+            char sym[128];
+            mangle_global_name(cx, dst.name, sym, sizeof(sym));
+            if (dst.is_string)
+                g_be->emit_store_global_string(cb, sym);
+            else
+                g_be->emit_store_global(cb, sym, dst.type);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+static void emit_store_string_zero(EmitCtx *cx, IrOperand dst) {
+    CodeBuf *cb = cx->cb;
+    if (dst.kind == IRV_LOCAL || dst.kind == IRV_TEMP) {
+        Slot *s = slot_find(cx, dst.name);
+        if (!s) return;
+        buf_appendf(cb, "    mov qword ptr [rbp %d], 0\n", s->off);
+        buf_appendf(cb, "    mov qword ptr [rbp %d], 0\n", s->len_off);
+    } else if (dst.kind == IRV_GLOBAL) {
+        char sym[128];
+        mangle_global_name(cx, dst.name, sym, sizeof(sym));
+        buf_append(cb, "    xor eax, eax\n    xor edx, edx\n");
+        g_be->emit_store_global_string(cb, sym);
+    }
+}
+
+static void emit_load_float(EmitCtx *cx, IrOperand op) {
+    CodeBuf *cb = cx->cb;
+    int is_f64 = op.type == TYPE_F64;
+    switch (op.kind) {
+        case IRV_FLOAT: {
+            const IrLit *lit = &cx->prog->floats[op.lit_index];
+            g_be->emit_load_float_literal(cb, lit->label, lit->is_f64);
+            break;
+        }
+        case IRV_TEMP:
+        case IRV_LOCAL: {
+            Slot *s = slot_find(cx, op.name);
+            if (!s) { buf_append(cb, "    pxor xmm0, xmm0\n"); break; }
+            buf_appendf(cb, is_f64 ? "    movsd xmm0, qword ptr [rbp %d]\n"
+                                   : "    movss xmm0, dword ptr [rbp %d]\n",
+                        s->off);
+            break;
+        }
+        case IRV_GLOBAL: {
+            char sym[128];
+            mangle_global_name(cx, op.name, sym, sizeof(sym));
+            g_be->emit_load_global_float(cb, sym, is_f64);
+            break;
+        }
+        case IRV_IMM:
+            buf_append(cb, "    pxor xmm0, xmm0\n");
+            break;
+        default:
+            buf_append(cb, "    pxor xmm0, xmm0\n");
+            break;
+    }
+}
+
+static void emit_store_float(EmitCtx *cx, IrOperand dst, int is_f64) {
+    CodeBuf *cb = cx->cb;
+    if (dst.kind == IRV_TEMP || dst.kind == IRV_LOCAL) {
+        Slot *s = slot_find(cx, dst.name);
+        if (!s) return;
+        buf_appendf(cb, is_f64 ? "    movsd qword ptr [rbp %d], xmm0\n"
+                               : "    movss dword ptr [rbp %d], xmm0\n", s->off);
+    } else if (dst.kind == IRV_GLOBAL) {
+        char sym[128];
+        mangle_global_name(cx, dst.name, sym, sizeof(sym));
+        g_be->emit_store_global_float(cb, sym, is_f64);
+    }
+}
+
+static void emit_store_result(EmitCtx *cx, IrOperand dst, VarType type) {
+    if (type == TYPE_VOID)
+        return;
+    if (type == TYPE_STRING)
+        emit_store_scalar(cx, dst);
+    else if (is_float_type(type))
+        emit_store_float(cx, dst, type == TYPE_F64);
+    else
+        emit_store_scalar(cx, dst);
+}
+
+static void emit_load_result(EmitCtx *cx, IrOperand src, VarType type) {
+    if (type == TYPE_STRING)
+        emit_load_scalar(cx, src);
+    else if (is_float_type(type))
+        emit_load_float(cx, src);
+    else
+        emit_load_scalar(cx, src);
+}
+
+/* 载入变量的地址到 rax */
+static void emit_address_of(EmitCtx *cx, IrOperand place) {
+    CodeBuf *cb = cx->cb;
+    if (place.kind == IRV_LOCAL || place.kind == IRV_TEMP) {
+        Slot *s = slot_find(cx, place.name);
+        if (!s) { buf_append(cb, "    xor eax, eax\n"); return; }
+        if (s->is_string) {
+            buf_appendf(cb, "    lea rax, [rbp %d]\n", s->off);
+        } else if (s->is_array) {
+            if (s->is_param)
+                buf_appendf(cb, "    mov rax, qword ptr [rbp %d]\n", s->off);
+            else
+                buf_appendf(cb, "    lea rax, [rbp %d]\n", s->off);
+        } else {
+            buf_appendf(cb, "    lea rax, [rbp %d]\n", s->off);
+        }
+    } else if (place.kind == IRV_GLOBAL) {
+        char sym[128];
+        mangle_global_name(cx, place.name, sym, sizeof(sym));
+        g_be->emit_symbol_lea(cb, "rax", sym);
+    } else {
+        buf_append(cb, "    xor eax, eax\n");
+    }
+}
+
+/* 数组基址载入 rdx */
+static void emit_array_base(EmitCtx *cx, IrOperand place) {
+    CodeBuf *cb = cx->cb;
+    if (place.kind == IRV_LOCAL || place.kind == IRV_TEMP) {
+        Slot *s = slot_find(cx, place.name);
+        if (!s) { buf_append(cb, "    xor edx, edx\n"); return; }
+        if (s->is_string || place.is_string)
+            buf_appendf(cb, "    mov rdx, qword ptr [rbp %d]\n", s->off);
+        else if (s->is_array) {
+            if (s->is_param)
+                buf_appendf(cb, "    mov rdx, qword ptr [rbp %d]\n", s->off);
+            else
+                buf_appendf(cb, "    lea rdx, [rbp %d]\n", s->off);
+        } else {
+            buf_appendf(cb, "    lea rdx, [rbp %d]\n", s->off);
+        }
+    } else if (place.kind == IRV_GLOBAL) {
+        char sym[128];
+        mangle_global_name(cx, place.name, sym, sizeof(sym));
+        if (place.is_string)
+            g_be->emit_load_global_string_ptr(cb, sym);
+        else
+            g_be->emit_symbol_lea(cb, "rdx", sym);
+    } else {
+        buf_append(cb, "    xor edx, edx\n");
+    }
+}
+
+/* 间接载入：地址已在 rax */
+static void emit_load_indirect(EmitCtx *cx, VarType type) {
+    CodeBuf *cb = cx->cb;
+    if (type == TYPE_STRING) {
+        buf_append(cb, "    mov rdx, qword ptr [rax + 8]\n");
+        buf_append(cb, "    mov rax, qword ptr [rax]\n");
+    } else if (is_float_type(type)) {
+        buf_appendf(cb, type == TYPE_F64 ? "    movsd xmm0, qword ptr [rax]\n"
+                                         : "    movss xmm0, dword ptr [rax]\n");
+    } else if (is_1byte_type(type) || is_2byte_type(type)) {
+        emit_load_narrow_typed(cb, type, "[rax]");
+    } else if (is_64bit_type(type) || type_is_pointer(type)) {
+        buf_append(cb, "    mov rax, qword ptr [rax]\n");
+    } else {
+        buf_append(cb, "    mov eax, dword ptr [rax]\n");
+    }
+}
+
+/* ============================================================
+ * 算术/转换辅助（与旧 codegen 语义保持一致）
+ * ============================================================ */
+
+static void emit_integer_extension(CodeBuf *cb, VarType type) {
+    if (!type_is_integer(type) || !is_signed_integer_type(type))
+        return;
+    if (type_size(type) == 1)
+        buf_append(cb, "    movsx rax, al\n");
+    else if (type_size(type) == 2)
+        buf_append(cb, "    movsx rax, ax\n");
+    else if (type_size(type) == 4)
+        buf_append(cb, "    movsxd rax, eax\n");
+}
+
+static void emit_integer_cast_conversion(CodeBuf *cb, VarType source_type,
+                                         VarType target_type) {
+    int size = type_size(target_type);
+    int target_signed = is_signed_integer_type(target_type);
+    if (size == 1)
+        buf_append(cb, target_signed ? "    movsx rax, al\n"
+                                     : "    movzx eax, al\n");
+    else if (size == 2)
+        buf_append(cb, target_signed ? "    movsx rax, ax\n"
+                                     : "    movzx eax, ax\n");
+    else if (size == 4)
+        buf_append(cb, target_signed ? "    movsxd rax, eax\n"
+                                     : "    mov eax, eax\n");
+    else
+        emit_integer_extension(cb, source_type);
+}
+
+static void emit_float_to_integer_cast(CodeBuf *cb, VarType source_type,
+                                       VarType target_type) {
+    const char *instruction = source_type == TYPE_F64 ? "cvttsd2si" : "cvttss2si";
+    int size = type_size(target_type);
+    if (size == 8) {
+        buf_appendf(cb, "    %s rax, xmm0\n", instruction);
+        return;
+    }
+    buf_appendf(cb, "    %s eax, xmm0\n", instruction);
+    if (size == 1)
+        buf_append(cb, is_signed_integer_type(target_type)
+                           ? "    movsx rax, al\n" : "    movzx eax, al\n");
+    else if (size == 2)
+        buf_append(cb, is_signed_integer_type(target_type)
+                           ? "    movsx rax, ax\n" : "    movzx eax, ax\n");
+    else if (is_signed_integer_type(target_type))
+        buf_append(cb, "    movsxd rax, eax\n");
+    else
+        buf_append(cb, "    mov eax, eax\n");
+}
+
+static void emit_assign_conversion(CodeBuf *cb, VarType expr_type,
+                                   VarType target_type) {
+    if (is_float_type(expr_type)) {
+        if (!is_float_type(target_type))
+            emit_float_to_integer_cast(cb, expr_type, target_type);
+        return;
+    }
+    if (is_float_type(target_type))
+        return;
+    if (!is_64bit_type(target_type) || !type_is_integer(expr_type))
+        return;
+    emit_integer_extension(cb, expr_type);
+}
+
+static void emit_call_arg_conversion(CodeBuf *cb, VarType actual_type,
+                                     VarType expected_type) {
+    if (actual_type == expected_type)
+        return;
+    if (is_float_type(actual_type) && is_float_type(expected_type)) {
+        if (actual_type == TYPE_F32)
+            buf_append(cb, "    cvtss2sd xmm0, xmm0\n");
+        else
+            buf_append(cb, "    cvtsd2ss xmm0, xmm0\n");
+    } else if (is_float_type(actual_type) && type_is_integer(expected_type)) {
+        const char *instruction = actual_type == TYPE_F64
+            ? "cvttsd2si" : "cvttss2si";
+        const char *destination = type_size(expected_type) == 8 ? "rax" : "eax";
+        buf_appendf(cb, "    %s %s, xmm0\n", instruction, destination);
+    } else if (type_is_integer(actual_type) && is_float_type(expected_type)) {
+        const char *instruction = expected_type == TYPE_F64
+            ? "cvtsi2sd" : "cvtsi2ss";
+        const char *source = type_size(actual_type) == 8 ? "rax" : "eax";
+        buf_appendf(cb, "    %s xmm0, %s\n", instruction, source);
+    } else if (type_is_integer(actual_type) && type_is_integer(expected_type) &&
+               type_size(expected_type) == 8 && type_size(actual_type) < 8) {
+        emit_integer_extension(cb, actual_type);
+    }
+}
+
+static void emit_to_float_conversion(CodeBuf *cb, VarType src, VarType dst) {
+    if (!is_float_type(dst) || src == dst) return;
+    if (src == TYPE_ENUM || type_is_integer(src)) {
+        int wide = type_size(src) == 8 ||
+                   (type_is_integer(src) && !is_signed_integer_type(src));
+        buf_appendf(cb, "    %s xmm0, %s\n",
+                    dst == TYPE_F64 ? "cvtsi2sd" : "cvtsi2ss",
+                    wide ? "rax" : "eax");
+    } else if (src == TYPE_F64 && dst == TYPE_F32) {
+        buf_append(cb, "    cvtsd2ss xmm0, xmm0\n");
+    } else if (src == TYPE_F32 && dst == TYPE_F64) {
+        buf_append(cb, "    cvtss2sd xmm0, xmm0\n");
+    }
+}
+
+/* ============================================================
+ * 指令发射
+ * ============================================================ */
+
+static void emit_truth_test(EmitCtx *cx, VarType type) {
+    CodeBuf *cb = cx->cb;
+    if (is_float_type(type)) {
+        buf_append(cb, "    pxor xmm1, xmm1\n");
+        buf_appendf(cb, type == TYPE_F64 ? "    ucomisd xmm0, xmm1\n"
+                                         : "    ucomiss xmm0, xmm1\n");
+        buf_append(cb, "    sete al\n    setnp dl\n    and al, dl\n"
+                      "    xor al, 1\n    movzx eax, al\n");
+        return;
+    }
+    int wide = is_64bit_type(type) || type_is_pointer(type);
+    buf_appendf(cb, wide ? "    test rax, rax\n" : "    test eax, eax\n");
+    buf_append(cb, "    setne al\n    movzx eax, al\n");
+}
+
+static void emit_jump_if_zero(EmitCtx *cx, IrOperand cond, int label) {
+    CodeBuf *cb = cx->cb;
+    emit_load_scalar(cx, cond);
+    buf_append(cb, "    test eax, eax\n");
+    buf_appendf(cb, "    jz matum_L%d\n", label);
+}
+
+static void emit_call(EmitCtx *cx, const IrInstr *in) {
+    CodeBuf *cb = cx->cb;
+
+    char cname[160];
+    g_be->mangle_func(in->sym_name ? in->sym_name : "?",
+                      in->sym_is_user, in->sym_overloaded,
+                      in->sym_overload_index, in->sym_plain_extern,
+                      cname, sizeof(cname));
+
+    int gp_slots = 0, xmm_slots = 0;
+    if (in->flags & IRF_SRET)
+        gp_slots++;
+    for (int i = 0; i < in->arg_count; i++) {
+        IrCallArg *arg = &in->args[i];
+        if (arg->mode == IR_ARG_XMM)
+            xmm_slots++;
+        else if (arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING)
+            gp_slots += 2;
+        else
+            gp_slots++;
+    }
+
+    int need_bytes = g_be->call_shadow_space;
+    int gp_overflow = gp_slots > g_be->call_max_gp
+        ? (gp_slots - g_be->call_max_gp) * 8 : 0;
+    int xmm_overflow = xmm_slots > g_be->call_max_xmm
+        ? (xmm_slots - g_be->call_max_xmm) * 8 : 0;
+    need_bytes += gp_overflow + xmm_overflow;
+    int stack_bytes = align_to(need_bytes, 16);
+    if (stack_bytes < 16)
+        stack_bytes = 16;
+
+    if (stack_bytes > 0)
+        buf_appendf(cb, "    sub rsp, %d\n", stack_bytes);
+
+    /* 第一遍：溢出到调用者栈的实参 */
+    int gp = 0, xmm = 0, spill = 0;
+    if (in->flags & IRF_SRET) {
+        if (gp >= g_be->call_max_gp) {
+            emit_load_scalar(cx, in->c);
+            buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n",
+                        g_be->call_spill_base + spill * 8);
+            spill++;
+        }
+        gp++;
+    }
+    for (int i = 0; i < in->arg_count; i++) {
+        IrCallArg *arg = &in->args[i];
+        int slots = (arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1;
+        int *counter = arg->mode == IR_ARG_XMM ? &xmm : &gp;
+        int limit = arg->mode == IR_ARG_XMM ? g_be->call_max_xmm : g_be->call_max_gp;
+        for (int s = 0; s < slots; s++) {
+            int idx = *counter + s;
+            if (idx >= limit) {
+                if (arg->mode == IR_ARG_XMM) {
+                    emit_load_float(cx, arg->op);
+                    buf_appendf(cb, arg->pass_type == TYPE_F64
+                        ? "    movsd qword ptr [rsp + %d], xmm0\n"
+                        : "    movss dword ptr [rsp + %d], xmm0\n",
+                        g_be->call_spill_base + spill * 8);
+                } else {
+                    if (slots == 2 && s == 0) {
+                        emit_load_scalar(cx, arg->op);
+                        buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n",
+                                    g_be->call_spill_base + spill * 8);
+                    } else if (slots == 2) {
+                        /* 第二槽（len）：必须重新载入，rdx 可能已被其他实参覆盖 */
+                        emit_load_scalar(cx, arg->op);
+                        buf_appendf(cb, "    mov qword ptr [rsp + %d], rdx\n",
+                                    g_be->call_spill_base + spill * 8);
+                    } else {
+                        emit_load_scalar(cx, arg->op);
+                        buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n",
+                                    g_be->call_spill_base + spill * 8);
+                    }
+                }
+                spill++;
+            }
+        }
+        *counter += slots;
+    }
+
+    /* 第二遍：寄存器落位。
+     * 逆序落位：emit_load_scalar 载入 String 实参时会写 rax/rdx，若正序落位，
+     * 后面的实参会覆盖已写入 rdx（第 2 个 GP 寄存器）的 String 长度。 */
+    {
+        int *gp_idx = (int *)calloc((size_t)(in->arg_count > 0 ? in->arg_count : 1), sizeof(int));
+        int *xmm_idx = (int *)calloc((size_t)(in->arg_count > 0 ? in->arg_count : 1), sizeof(int));
+        gp = 0;
+        xmm = 0;
+        int sret_reg = -1;
+        if (in->flags & IRF_SRET) {
+            if (gp < g_be->call_max_gp)
+                sret_reg = gp;
+            gp++;
+        }
+        for (int i = 0; i < in->arg_count; i++) {
+            IrCallArg *arg = &in->args[i];
+            int slots = (arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1;
+            if (arg->mode == IR_ARG_XMM) {
+                xmm_idx[i] = xmm;
+                xmm += slots;
+            } else {
+                gp_idx[i] = gp;
+                gp += slots;
+            }
+        }
+
+        for (int i = in->arg_count - 1; i >= 0; i--) {
+            IrCallArg *arg = &in->args[i];
+            int slots = (arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1;
+            int limit = arg->mode == IR_ARG_XMM ? g_be->call_max_xmm : g_be->call_max_gp;
+            if (arg->mode == IR_ARG_XMM) {
+                int idx = xmm_idx[i];
+                if (idx < limit) {
+                    emit_load_float(cx, arg->op);
+                    buf_appendf(cb, arg->pass_type == TYPE_F64
+                        ? "    movsd %s, xmm0\n" : "    movss %s, xmm0\n",
+                        g_be->call_xmm_regs[idx]);
+                }
+            } else {
+                int idx = gp_idx[i];
+                if (slots == 2) {
+                    /* String 实参占两个 GP 槽（ptr + len）：先把长度暂存到 r10，
+                     * 避免把 ptr 写入 rdx 后覆盖长度。 */
+                    if (idx < limit) {
+                        emit_load_scalar(cx, arg->op); /* rax = ptr, rdx = len */
+                        buf_append(cb, "    mov r10, rdx\n");
+                        buf_appendf(cb, "    mov %s, rax\n", g_be->call_gp_regs[idx]);
+                        if (idx + 1 < limit)
+                            buf_appendf(cb, "    mov %s, r10\n",
+                                        g_be->call_gp_regs[idx + 1]);
+                    }
+                } else if (idx < limit) {
+                    emit_load_scalar(cx, arg->op);
+                    buf_appendf(cb, "    mov %s, rax\n", g_be->call_gp_regs[idx]);
+                }
+            }
+        }
+
+        /* sret 指针最后落位（它只使用 rax，不会破坏已写入的 rdx） */
+        if (sret_reg >= 0) {
+            emit_load_scalar(cx, in->c);
+            buf_appendf(cb, "    mov %s, rax\n", g_be->call_gp_regs[sret_reg]);
+        }
+        free(gp_idx);
+        free(xmm_idx);
+    }
+
+    buf_appendf(cb, "    call %s\n", cname);
+    if (stack_bytes > 0)
+        buf_appendf(cb, "    add rsp, %d\n", stack_bytes);
+
+    if (in->flags & IRF_SRET) {
+        /* 结构体返回值：dst 保存调用者缓冲区地址。优先使用调用前压入的
+         * sret 实参（in->c），它不依赖被调用方是否按约定回填 rax。 */
+        if (in->c.kind != IRV_NONE)
+            emit_load_scalar(cx, in->c);
+        VarType dst_type = in->dst.type;
+        if (dst_type != TYPE_VOID) {
+            IrOperand dst = in->dst;
+            dst.type = type_make_pointer(TYPE_VOID);
+            emit_store_scalar(cx, dst);
+        }
+        return;
+    }
+
+    VarType rt = in->type;
+    if (rt == TYPE_VOID)
+        return;
+    if (rt == TYPE_STRING)
+        emit_store_scalar(cx, in->dst);
+    else if (is_float_type(rt))
+        emit_store_float(cx, in->dst, rt == TYPE_F64);
+    else {
+        IrOperand dst = in->dst;
+        dst.type = rt;
+        emit_store_scalar(cx, dst);
+    }
+}
+
+/* 内建操作：参数已求值到临时变量，逐个载入寄存器/栈槽 */
+static void emit_intrinsic(EmitCtx *cx, const IrInstr *in) {
+    CodeBuf *cb = cx->cb;
+    IrCallArg *args = in->args;
+    int b0 = g_be->io_buf_offset;
+    char s0[24], s1[24], s2[24], s3[24];
+    snprintf(s0, sizeof(s0), "[rsp + %d]", b0);
+    snprintf(s1, sizeof(s1), "[rsp + %d]", b0 + 1);
+    snprintf(s2, sizeof(s2), "[rsp + %d]", b0 + 2);
+    snprintf(s3, sizeof(s3), "[rsp + %d]", b0 + 3);
+
+    switch (in->intrinsic) {
+        case IRI_WRITE_CP: {
+            int l1 = g_extra_label++;
+            int l2 = g_extra_label++;
+            int l3 = g_extra_label++;
+            int lw = g_extra_label++;
+            emit_load_scalar(cx, args[0].op); /* EAX = Unicode 码点 */
+            buf_appendf(cb, "    sub rsp, %d\n", g_be->io_frame_size);
+            buf_append(cb, "    mov ecx, eax\n");
+            buf_append(cb, "    cmp ecx, 128\n");
+            buf_appendf(cb, "    jb matum_utf%d\n", l1);
+            buf_append(cb, "    cmp ecx, 2048\n");
+            buf_appendf(cb, "    jb matum_utf%d\n", l2);
+            buf_append(cb, "    cmp ecx, 65536\n");
+            buf_appendf(cb, "    jb matum_utf%d\n", l3);
+
+            /* 4 字节 UTF-8 */
+            buf_append(cb, "    mov eax, ecx\n    shr eax, 18\n    or al, 240\n");
+            buf_appendf(cb, "    mov byte ptr %s, al\n", s0);
+            buf_append(cb, "    mov eax, ecx\n    shr eax, 12\n");
+            buf_append(cb, "    and al, 63\n    or al, 128\n");
+            buf_appendf(cb, "    mov byte ptr %s, al\n", s1);
+            buf_append(cb, "    mov eax, ecx\n    shr eax, 6\n");
+            buf_append(cb, "    and al, 63\n    or al, 128\n");
+            buf_appendf(cb, "    mov byte ptr %s, al\n", s2);
+            buf_append(cb, "    mov eax, ecx\n    and al, 63\n    or al, 128\n");
+            buf_appendf(cb, "    mov byte ptr %s, al\n", s3);
+            buf_appendf(cb, "    mov %s, 4\n", g_be->io_len_reg32);
+            buf_appendf(cb, "    jmp matum_utf%d\n", lw);
+
+            /* 1 字节 */
+            buf_appendf(cb, "matum_utf%d:\n", l1);
+            buf_appendf(cb, "    mov byte ptr %s, cl\n", s0);
+            buf_appendf(cb, "    mov %s, 1\n", g_be->io_len_reg32);
+            buf_appendf(cb, "    jmp matum_utf%d\n", lw);
+
+            /* 2 字节 */
+            buf_appendf(cb, "matum_utf%d:\n", l2);
+            buf_append(cb, "    mov eax, ecx\n    shr eax, 6\n    or al, 192\n");
+            buf_appendf(cb, "    mov byte ptr %s, al\n", s0);
+            buf_append(cb, "    mov eax, ecx\n    and al, 63\n    or al, 128\n");
+            buf_appendf(cb, "    mov byte ptr %s, al\n", s1);
+            buf_appendf(cb, "    mov %s, 2\n", g_be->io_len_reg32);
+            buf_appendf(cb, "    jmp matum_utf%d\n", lw);
+
+            /* 3 字节 */
+            buf_appendf(cb, "matum_utf%d:\n", l3);
+            buf_append(cb, "    mov eax, ecx\n    shr eax, 12\n    or al, 224\n");
+            buf_appendf(cb, "    mov byte ptr %s, al\n", s0);
+            buf_append(cb, "    mov eax, ecx\n    shr eax, 6\n");
+            buf_append(cb, "    and al, 63\n    or al, 128\n");
+            buf_appendf(cb, "    mov byte ptr %s, al\n", s1);
+            buf_append(cb, "    mov eax, ecx\n    and al, 63\n    or al, 128\n");
+            buf_appendf(cb, "    mov byte ptr %s, al\n", s2);
+            buf_appendf(cb, "    mov %s, 3\n", g_be->io_len_reg32);
+
+            buf_appendf(cb, "matum_utf%d:\n", lw);
+            g_be->emit_os_write(cb, 1);
+            buf_appendf(cb, "    add rsp, %d\n", g_be->io_frame_size);
+            break;
+        }
+        case IRI_READ_BYTE: {
+            int lfail = g_extra_label++;
+            int ldone = g_extra_label++;
+            buf_appendf(cb, "    sub rsp, %d\n", g_be->io_frame_size);
+            g_be->emit_os_read(cb);
+            buf_append(cb, "    cmp eax, 1\n");
+            buf_appendf(cb, "    jne matum_rb%d\n", lfail);
+            buf_appendf(cb, "    movzx eax, byte ptr %s\n", s0);
+            buf_appendf(cb, "    jmp matum_rb%d\n", ldone);
+            buf_appendf(cb, "matum_rb%d:\n", lfail);
+            buf_append(cb, "    mov eax, -1\n");
+            buf_appendf(cb, "matum_rb%d:\n", ldone);
+            buf_appendf(cb, "    add rsp, %d\n", g_be->io_frame_size);
+            break;
+        }
+        case IRI_STR_LEN: {
+            emit_load_scalar(cx, args[0].op);
+            buf_append(cb, "    mov eax, edx\n");
+            break;
+        }
+        case IRI_WRITE_BYTE: {
+            emit_load_scalar(cx, args[0].op); /* EAX = byte */
+            buf_appendf(cb, "    sub rsp, %d\n", g_be->io_frame_size);
+            buf_appendf(cb, "    mov byte ptr %s, al\n", s0);
+            g_be->emit_os_write(cb, 0);
+            buf_appendf(cb, "    add rsp, %d\n", g_be->io_frame_size);
+            break;
+        }
+        case IRI_STR_SLICE: {
+            emit_load_scalar(cx, args[0].op); /* ptr -> rax, len -> rdx */
+            buf_append(cb, "    mov r11, rax\n");
+            emit_load_scalar(cx, args[1].op);
+            buf_append(cb, "    mov ecx, eax\n");
+            emit_load_scalar(cx, args[2].op);
+            buf_append(cb, "    mov r8d, eax\n");
+            buf_append(cb, "    sub r8d, ecx\n");
+            buf_append(cb, "    mov rdx, r8\n");
+            buf_append(cb, "    mov rax, r11\n");
+            buf_append(cb, "    add rax, rcx\n");
+            break;
+        }
+        case IRI_FILE_OPEN: {
+            buf_append(cb, "    sub rsp, 64\n");
+            emit_load_scalar(cx, args[2].op);
+            buf_append(cb, "    mov dword ptr [rsp + 32], eax\n");
+            emit_load_scalar(cx, args[1].op);
+            buf_append(cb, "    mov [rsp + 48], eax\n");
+            emit_load_scalar(cx, args[0].op);
+            buf_append(cb, "    mov rcx, rax\n");
+            buf_append(cb, "    mov edx, dword ptr [rsp + 48]\n");
+            buf_append(cb, "    mov r8d, 3\n");
+            buf_append(cb, "    xor r9d, r9d\n");
+            buf_append(cb, "    mov dword ptr [rsp + 40], 128\n");
+            buf_append(cb, "    mov qword ptr [rsp + 48], 0\n");
+            buf_append(cb, "    call CreateFileA\n");
+            buf_append(cb, "    add rsp, 64\n");
+            break;
+        }
+        case IRI_FILE_CLOSE: {
+            emit_load_scalar(cx, args[0].op);
+            buf_append(cb, "    mov rcx, rax\n");
+            buf_append(cb, "    sub rsp, 32\n");
+            buf_append(cb, "    call CloseHandle\n");
+            buf_append(cb, "    add rsp, 32\n");
+            break;
+        }
+        case IRI_FILE_READ: {
+            buf_append(cb, "    sub rsp, 64\n");
+            emit_load_scalar(cx, args[2].op);
+            buf_append(cb, "    mov [rsp + 56], rax\n");
+            emit_load_scalar(cx, args[1].op);
+            buf_append(cb, "    mov [rsp + 48], rax\n");
+            emit_load_scalar(cx, args[0].op);
+            buf_append(cb, "    mov rcx, rax\n");
+            buf_append(cb, "    mov rdx, [rsp + 48]\n");
+            buf_append(cb, "    mov r8, [rsp + 56]\n");
+            buf_append(cb, "    lea r9, [rsp + 40]\n");
+            buf_append(cb, "    mov qword ptr [rsp + 32], 0\n");
+            buf_append(cb, "    call ReadFile\n");
+            buf_append(cb, "    mov eax, dword ptr [rsp + 40]\n");
+            buf_append(cb, "    add rsp, 64\n");
+            break;
+        }
+        case IRI_FILE_WRITE: {
+            buf_append(cb, "    sub rsp, 64\n");
+            emit_load_scalar(cx, args[2].op);
+            buf_append(cb, "    mov [rsp + 56], rax\n");
+            emit_load_scalar(cx, args[1].op);
+            buf_append(cb, "    mov [rsp + 48], rax\n");
+            emit_load_scalar(cx, args[0].op);
+            buf_append(cb, "    mov rcx, rax\n");
+            buf_append(cb, "    mov rdx, [rsp + 48]\n");
+            buf_append(cb, "    mov r8, [rsp + 56]\n");
+            buf_append(cb, "    lea r9, [rsp + 40]\n");
+            buf_append(cb, "    mov qword ptr [rsp + 32], 0\n");
+            buf_append(cb, "    call WriteFile\n");
+            buf_append(cb, "    mov eax, dword ptr [rsp + 40]\n");
+            buf_append(cb, "    add rsp, 64\n");
+            break;
+        }
+        default:
+            break;
+    }
+
+    /* 结果写回 */
+    if (in->dst.type == TYPE_VOID)
+        return;
+    if (in->dst.type == TYPE_STRING)
+        emit_store_scalar(cx, in->dst);
+    else
+        emit_store_scalar(cx, in->dst);
+}
+
+static void emit_new(EmitCtx *cx, const IrInstr *in) {
+    CodeBuf *cb = cx->cb;
+    int sz = (int)in->imm;
+    buf_appendf(cb, "    mov rcx, %d\n", sz);
+    buf_append(cb, "    sub rsp, 32\n    call malloc\n    add rsp, 32\n");
+    emit_store_scalar(cx, in->dst);
+    int lab = g_extra_label++;
+    buf_appendf(cb, "    mov r11, rax\n    mov rcx, %d\n    xor edx, edx\n", sz);
+    buf_appendf(cb, "matum_z%d:\n", lab);
+    buf_append(cb, "    mov byte ptr [r11], dl\n");
+    buf_append(cb, "    inc r11\n    dec rcx\n");
+    buf_appendf(cb, "    jnz matum_z%d\n", lab);
+}
+
+static void emit_zero_mem(EmitCtx *cx, const IrInstr *in) {
+    CodeBuf *cb = cx->cb;
+    int sz = (int)in->imm;
+    emit_load_scalar(cx, in->a);
+    buf_append(cb, "    mov r11, rax\n");
+    int off = 0;
+    while (off + 8 <= sz) {
+        buf_append(cb, "    mov qword ptr [r11], 0\n");
+        buf_append(cb, "    add r11, 8\n");
+        off += 8;
+    }
+    if (off + 4 <= sz) {
+        buf_append(cb, "    mov dword ptr [r11], 0\n");
+        buf_append(cb, "    add r11, 4\n");
+        off += 4;
+    }
+    if (off + 2 <= sz) {
+        buf_append(cb, "    mov word ptr [r11], 0\n");
+        buf_append(cb, "    add r11, 2\n");
+        off += 2;
+    }
+    if (off < sz)
+        buf_append(cb, "    mov byte ptr [r11], 0\n");
+}
+
+static void emit_sret_return_ptr(EmitCtx *cx) {
+    CodeBuf *cb = cx->cb;
+    Slot *s = slot_find(cx, "__sret");
+    if (s) {
+        buf_appendf(cb, "    mov rax, qword ptr [rbp %d]\n", s->off);
+        if (s->off != 0) { /* 保留结构一致性 */ }
+    }
+}
+
+static void emit_function_epilogue(EmitCtx *cx) {
+    buf_append(cx->cb, "    mov rsp, rbp\n    pop rbp\n    ret\n");
+}
+
+static void emit_instr(EmitCtx *cx, const IrInstr *in) {
+    CodeBuf *cb = cx->cb;
+    switch (in->op) {
+        case IR_LABEL:
+            buf_appendf(cb, "matum_L%d:\n", in->label);
+            break;
+        case IR_MOVE: {
+            emit_load_result(cx, in->a, in->dst.type);
+            emit_store_result(cx, in->dst, in->dst.type);
+            break;
+        }
+        case IR_LOAD: {
+            /* a 是变量位置，按求值类型载入 */
+            emit_load_result(cx, in->a, in->type);
+            emit_store_result(cx, in->dst, in->type);
+            break;
+        }
+        case IR_STORE: {
+            if (in->type == TYPE_STRING) {
+                if (in->a.kind == IRV_IMM) {
+                    emit_store_string_zero(cx, in->dst);
+                    break;
+                }
+                emit_load_scalar(cx, in->a);
+                emit_store_scalar(cx, in->dst);
+                break;
+            }
+            if (is_float_type(in->type)) {
+                emit_load_float(cx, in->a);
+                emit_store_float(cx, in->dst, in->type == TYPE_F64);
+                break;
+            }
+            emit_load_scalar(cx, in->a);
+            emit_store_scalar(cx, in->dst);
+            break;
+        }
+        case IR_LEA: {
+            emit_address_of(cx, in->a);
+            emit_store_scalar(cx, in->dst);
+            break;
+        }
+        case IR_LOAD_IND: {
+            emit_load_scalar(cx, in->a);
+            emit_load_indirect(cx, in->type);
+            emit_store_result(cx, in->dst, in->type);
+            break;
+        }
+        case IR_STORE_IND: {
+            VarType vt = in->type;
+            emit_load_scalar(cx, in->dst); /* 地址 -> rax */
+            buf_append(cb, "    mov r11, rax\n");
+            if (vt == TYPE_STRING) {
+                emit_load_scalar(cx, in->a);
+                buf_append(cb, "    mov qword ptr [r11], rax\n");
+                buf_append(cb, "    mov qword ptr [r11 + 8], rdx\n");
+            } else if (is_float_type(vt)) {
+                emit_load_float(cx, in->a);
+                buf_appendf(cb, vt == TYPE_F64 ? "    movsd qword ptr [r11], xmm0\n"
+                                               : "    movss dword ptr [r11], xmm0\n");
+            } else {
+                emit_load_scalar(cx, in->a);
+                if (is_1byte_type(vt))
+                    buf_append(cb, "    mov byte ptr [r11], al\n");
+                else if (is_2byte_type(vt))
+                    buf_append(cb, "    mov word ptr [r11], ax\n");
+                else if (is_64bit_type(vt) || type_is_pointer(vt))
+                    buf_append(cb, "    mov qword ptr [r11], rax\n");
+                else
+                    buf_append(cb, "    mov dword ptr [r11], eax\n");
+            }
+            break;
+        }
+        case IR_LOAD_ARR: {
+            if (in->c.is_string) {
+                /* String 索引 -> 字节 */
+                emit_array_base(cx, in->c);
+                emit_load_scalar(cx, in->a);
+                buf_append(cb, "    mov ecx, eax\n");
+                buf_append(cb, "    movzx eax, byte ptr [rdx + rcx]\n");
+                emit_store_scalar(cx, in->dst);
+                break;
+            }
+            emit_array_base(cx, in->c);
+            emit_load_scalar(cx, in->a);
+            buf_append(cb, "    mov ecx, eax\n");
+            if (type_size(in->type) != 1)
+                buf_appendf(cb, "    imul rcx, %d\n", type_size(in->type));
+            if (is_float_type(in->type)) {
+                buf_appendf(cb, in->type == TYPE_F64
+                    ? "    movsd xmm0, qword ptr [rdx + rcx]\n"
+                    : "    movss xmm0, dword ptr [rdx + rcx]\n");
+            } else if (is_1byte_type(in->type) || is_2byte_type(in->type)) {
+                char addr[64];
+                snprintf(addr, sizeof(addr), "[rdx + rcx]");
+                emit_load_narrow_typed(cb, in->type, addr);
+            } else if (is_64bit_type(in->type) || type_is_pointer(in->type)) {
+                buf_append(cb, "    mov rax, qword ptr [rdx + rcx]\n");
+            } else {
+                buf_append(cb, "    mov eax, dword ptr [rdx + rcx]\n");
+            }
+            emit_store_result(cx, in->dst, in->type);
+            break;
+        }
+        case IR_STORE_ARR: {
+            if (in->c.is_string) {
+                emit_array_base(cx, in->c);
+                emit_load_scalar(cx, in->a);
+                buf_append(cb, "    mov ecx, eax\n");
+                emit_load_scalar(cx, in->b);
+                buf_append(cb, "    mov byte ptr [rdx + rcx], al\n");
+                break;
+            }
+            emit_array_base(cx, in->c);
+            emit_load_scalar(cx, in->a);
+            buf_append(cb, "    mov ecx, eax\n");
+            if (type_size(in->type) != 1)
+                buf_appendf(cb, "    imul rcx, %d\n", type_size(in->type));
+            if (is_float_type(in->type)) {
+                emit_load_float(cx, in->b);
+                buf_appendf(cb, in->type == TYPE_F64
+                    ? "    movsd qword ptr [rdx + rcx], xmm0\n"
+                    : "    movss dword ptr [rdx + rcx], xmm0\n");
+            } else {
+                emit_load_scalar(cx, in->b);
+                if (is_1byte_type(in->type))
+                    buf_append(cb, "    mov byte ptr [rdx + rcx], al\n");
+                else if (is_2byte_type(in->type))
+                    buf_append(cb, "    mov word ptr [rdx + rcx], ax\n");
+                else if (is_64bit_type(in->type) || type_is_pointer(in->type))
+                    buf_append(cb, "    mov qword ptr [rdx + rcx], rax\n");
+                else
+                    buf_append(cb, "    mov dword ptr [rdx + rcx], eax\n");
+            }
+            break;
+        }
+        case IR_ELEM_ADDR: {
+            emit_array_base(cx, in->c);
+            emit_load_scalar(cx, in->a);
+            buf_append(cb, "    mov ecx, eax\n");
+            if (in->imm != 1)
+                buf_appendf(cb, "    imul rcx, %lld\n", in->imm);
+            buf_append(cb, "    lea rax, [rdx + rcx]\n");
+            emit_store_scalar(cx, in->dst);
+            break;
+        }
+        case IR_ADD_IMM: {
+            emit_load_scalar(cx, in->a);
+            if (in->imm != 0)
+                buf_appendf(cb, "    add rax, %lld\n", in->imm);
+            emit_store_scalar(cx, in->dst);
+            break;
+        }
+        case IR_PTR_ADD: {
+            emit_load_scalar(cx, in->a);
+            buf_append(cb, "    push rax\n");
+            emit_load_scalar(cx, in->b);
+            emit_integer_extension(cb, in->b.type);
+            if (in->imm != 1)
+                buf_appendf(cb, "    imul rax, %lld\n", in->imm);
+            buf_append(cb, "    pop rcx\n    add rcx, rax\n    mov rax, rcx\n");
+            emit_store_scalar(cx, in->dst);
+            break;
+        }
+        case IR_PTR_SUB: {
+            emit_load_scalar(cx, in->a);
+            buf_append(cb, "    push rax\n");
+            emit_load_scalar(cx, in->b);
+            emit_integer_extension(cb, in->b.type);
+            if (in->imm != 1)
+                buf_appendf(cb, "    imul rax, %lld\n", in->imm);
+            buf_append(cb, "    mov rcx, rax\n    pop rax\n    sub rax, rcx\n");
+            emit_store_scalar(cx, in->dst);
+            break;
+        }
+        case IR_PTR_DIFF: {
+            emit_load_scalar(cx, in->a);
+            buf_append(cb, "    push rax\n");
+            emit_load_scalar(cx, in->b);
+            buf_append(cb, "    mov rcx, rax\n    pop rax\n    sub rax, rcx\n");
+            if (in->imm != 1)
+                buf_appendf(cb, "    mov rcx, %lld\n    cqo\n    idiv rcx\n", in->imm);
+            emit_store_scalar(cx, in->dst);
+            break;
+        }
+        case IR_BINOP: {
+            const char *op = in->text ? in->text : "?";
+            if (in->flags & IRF_FLOAT) {
+                int is_f64 = (in->flags & IRF_F64) != 0;
+                emit_load_float(cx, in->a);
+                buf_append(cb, "    sub rsp, 8\n");
+                buf_appendf(cb, is_f64 ? "    movsd qword ptr [rsp], xmm0\n"
+                                       : "    movss dword ptr [rsp], xmm0\n");
+                emit_load_float(cx, in->b);
+                buf_appendf(cb, is_f64 ? "    movsd xmm1, qword ptr [rsp]\n"
+                                       : "    movss xmm1, dword ptr [rsp]\n");
+                int is_cmp = strcmp(op, "==") == 0 || strcmp(op, "!=") == 0 ||
+                             strcmp(op, "<") == 0 || strcmp(op, "<=") == 0 ||
+                             strcmp(op, ">") == 0 || strcmp(op, ">=") == 0;
+
+                if (strcmp(op, "+") == 0) {
+                    buf_appendf(cb, is_f64 ? "    addsd xmm1, xmm0\n"
+                                           : "    addss xmm1, xmm0\n");
+                } else if (strcmp(op, "-") == 0) {
+                    buf_appendf(cb, is_f64 ? "    subsd xmm1, xmm0\n"
+                                           : "    subss xmm1, xmm0\n");
+                } else if (strcmp(op, "*") == 0) {
+                    buf_appendf(cb, is_f64 ? "    mulsd xmm1, xmm0\n"
+                                           : "    mulss xmm1, xmm0\n");
+                } else if (strcmp(op, "/") == 0) {
+                    buf_appendf(cb, is_f64 ? "    divsd xmm1, xmm0\n"
+                                           : "    divss xmm1, xmm0\n");
+                } else if (strcmp(op, "%") == 0) {
+                    if (is_f64) {
+                        buf_append(cb, "    divsd xmm1, xmm0\n");
+                        buf_append(cb, "    roundsd xmm1, xmm1, 11\n");
+                        buf_append(cb, "    mulsd xmm1, xmm0\n");
+                        buf_append(cb, "    movsd xmm0, qword ptr [rsp]\n");
+                        buf_append(cb, "    subsd xmm0, xmm1\n");
+                    } else {
+                        buf_append(cb, "    divss xmm1, xmm0\n");
+                        buf_append(cb, "    roundss xmm1, xmm1, 11\n");
+                        buf_append(cb, "    mulss xmm1, xmm0\n");
+                        buf_append(cb, "    movss xmm0, dword ptr [rsp]\n");
+                        buf_append(cb, "    subss xmm0, xmm1\n");
+                    }
+                    buf_append(cb, "    add rsp, 8\n");
+                    emit_store_float(cx, in->dst, is_f64);
+                    break;
+                } else if (strcmp(op, "==") == 0) {
+                    buf_appendf(cb, is_f64 ? "    ucomisd xmm1, xmm0\n"
+                                           : "    ucomiss xmm1, xmm0\n");
+                    buf_append(cb, "    sete al\n    setnp ah\n    and al, ah\n"
+                                  "    movzx eax, al\n");
+                } else if (strcmp(op, "!=") == 0) {
+                    buf_appendf(cb, is_f64 ? "    ucomisd xmm1, xmm0\n"
+                                           : "    ucomiss xmm1, xmm0\n");
+                    buf_append(cb, "    setne al\n    setp ah\n    or al, ah\n"
+                                  "    movzx eax, al\n");
+                } else if (strcmp(op, "<") == 0) {
+                    buf_appendf(cb, is_f64 ? "    ucomisd xmm0, xmm1\n"
+                                           : "    ucomiss xmm0, xmm1\n");
+                    buf_append(cb, "    seta al\n    movzx eax, al\n");
+                } else if (strcmp(op, "<=") == 0) {
+                    buf_appendf(cb, is_f64 ? "    ucomisd xmm0, xmm1\n"
+                                           : "    ucomiss xmm0, xmm1\n");
+                    buf_append(cb, "    setae al\n    movzx eax, al\n");
+                } else if (strcmp(op, ">") == 0) {
+                    buf_appendf(cb, is_f64 ? "    ucomisd xmm1, xmm0\n"
+                                           : "    ucomiss xmm1, xmm0\n");
+                    buf_append(cb, "    seta al\n    movzx eax, al\n");
+                } else if (strcmp(op, ">=") == 0) {
+                    buf_appendf(cb, is_f64 ? "    ucomisd xmm1, xmm0\n"
+                                           : "    ucomiss xmm1, xmm0\n");
+                    buf_append(cb, "    setae al\n    movzx eax, al\n");
+                }
+                buf_append(cb, "    add rsp, 8\n");
+                if (is_cmp)
+                    emit_store_scalar(cx, in->dst);
+                else if (strcmp(op, "%") != 0) {
+                    buf_append(cb, "    movaps xmm0, xmm1\n");
+                    emit_store_float(cx, in->dst, is_f64);
+                }
+                break;
+            }
+
+            /* 整数/指针 */
+            int wide = (in->flags & IRF_WIDE) != 0;
+            emit_load_scalar(cx, in->a);
+            if (wide)
+                emit_integer_extension(cb, in->a.type);
+            buf_append(cb, "    push rax\n");
+            emit_load_scalar(cx, in->b);
+            if (wide)
+                emit_integer_extension(cb, in->b.type);
+            buf_append(cb, "    pop rcx\n");
+
+            if (strcmp(op, "+") == 0) {
+                buf_append(cb, wide ? "    add rax, rcx\n" : "    add eax, ecx\n");
+            } else if (strcmp(op, "-") == 0) {
+                buf_append(cb, "    xchg rax, rcx\n");
+                buf_append(cb, wide ? "    sub rax, rcx\n" : "    sub eax, ecx\n");
+            } else if (strcmp(op, "*") == 0) {
+                buf_append(cb, wide ? "    imul rax, rcx\n" : "    imul eax, ecx\n");
+            } else if (strcmp(op, "/") == 0 || strcmp(op, "%") == 0) {
+                buf_append(cb, "    xchg rax, rcx\n");
+                if ((in->flags & IRF_UNSIGNED) != 0) {
+                    buf_append(cb, "    xor edx, edx\n");
+                    buf_append(cb, wide ? "    div rcx\n" : "    div ecx\n");
+                } else {
+                    buf_append(cb, "    cqo\n");
+                    buf_append(cb, wide ? "    idiv rcx\n" : "    idiv ecx\n");
+                }
+                if (strcmp(op, "%") == 0)
+                    buf_append(cb, "    mov rax, rdx\n");
+            } else if (strcmp(op, "==") == 0 || strcmp(op, "!=") == 0 ||
+                       strcmp(op, "<") == 0 || strcmp(op, "<=") == 0 ||
+                       strcmp(op, ">") == 0 || strcmp(op, ">=") == 0) {
+                buf_append(cb, wide ? "    cmp rcx, rax\n" : "    cmp ecx, eax\n");
+                const char *setcc = "sete";
+                if (strcmp(op, "!=") == 0) setcc = "setne";
+                else if (strcmp(op, "<") == 0)
+                    setcc = (in->flags & IRF_UNSIGNED) ? "setb" : "setl";
+                else if (strcmp(op, "<=") == 0)
+                    setcc = (in->flags & IRF_UNSIGNED) ? "setbe" : "setle";
+                else if (strcmp(op, ">") == 0)
+                    setcc = (in->flags & IRF_UNSIGNED) ? "seta" : "setg";
+                else if (strcmp(op, ">=") == 0)
+                    setcc = (in->flags & IRF_UNSIGNED) ? "setae" : "setge";
+                buf_appendf(cb, "    %s al\n    movzx eax, al\n", setcc);
+            } else if (strcmp(op, "&") == 0) {
+                buf_append(cb, wide ? "    and rax, rcx\n" : "    and eax, ecx\n");
+            } else if (strcmp(op, "|") == 0) {
+                buf_append(cb, wide ? "    or rax, rcx\n" : "    or eax, ecx\n");
+            } else if (strcmp(op, "^") == 0) {
+                buf_append(cb, wide ? "    xor rax, rcx\n" : "    xor eax, ecx\n");
+            } else if (strcmp(op, "<<") == 0) {
+                buf_append(cb, "    xchg rax, rcx\n");
+                buf_append(cb, wide ? "    shl rax, cl\n" : "    shl eax, cl\n");
+            } else if (strcmp(op, ">>") == 0) {
+                buf_append(cb, "    xchg rax, rcx\n");
+                if (wide)
+                    buf_appendf(cb, (in->flags & IRF_UNSIGNED)
+                        ? "    shr rax, cl\n" : "    sar rax, cl\n");
+                else
+                    buf_appendf(cb, (in->flags & IRF_UNSIGNED)
+                        ? "    shr eax, cl\n" : "    sar eax, cl\n");
+            }
+            emit_store_scalar(cx, in->dst);
+            break;
+        }
+        case IR_UNOP: {
+            const char *op = in->text ? in->text : "?";
+            if (in->flags & IRF_FLOAT) {
+                int is_f64 = (in->flags & IRF_F64) != 0;
+                emit_load_float(cx, in->a);
+                if (strcmp(op, "-") == 0) {
+                    buf_append(cb, "    pxor xmm1, xmm1\n");
+                    buf_appendf(cb, is_f64 ? "    subsd xmm1, xmm0\n"
+                                           : "    subss xmm1, xmm0\n");
+                    buf_append(cb, "    movaps xmm0, xmm1\n");
+                    emit_store_float(cx, in->dst, is_f64);
+                } else if (strcmp(op, "!") == 0) {
+                    buf_append(cb, "    pxor xmm1, xmm1\n");
+                    buf_appendf(cb, is_f64 ? "    ucomisd xmm1, xmm0\n"
+                                           : "    ucomiss xmm1, xmm0\n");
+                    buf_append(cb, "    sete al\n    movzx eax, al\n");
+                    emit_store_scalar(cx, in->dst);
+                }
+                break;
+            }
+            emit_load_scalar(cx, in->a);
+            int wide = (in->flags & IRF_WIDE) != 0;
+            if (strcmp(op, "-") == 0) {
+                buf_append(cb, wide ? "    neg rax\n" : "    neg eax\n");
+            } else if (strcmp(op, "!") == 0) {
+                buf_appendf(cb, wide ? "    test rax, rax\n" : "    test eax, eax\n");
+                buf_append(cb, "    sete al\n    movzx eax, al\n");
+            } else if (strcmp(op, "~") == 0) {
+                buf_append(cb, wide ? "    not rax\n" : "    not eax\n");
+            }
+            emit_store_scalar(cx, in->dst);
+            break;
+        }
+        case IR_CAST: {
+            VarType src = in->a.type;
+            VarType dst = in->type;
+            int mode = in->flags & 0xFF;
+            if (mode == IRC_CAST) {
+                if (is_float_type(src)) {
+                    emit_load_float(cx, in->a);
+                    emit_float_to_integer_cast(cb, src, dst);
+                    emit_store_scalar(cx, in->dst);
+                } else {
+                    emit_load_scalar(cx, in->a);
+                    if (type_is_pointer(src) || type_is_pointer(dst))
+                        emit_integer_extension(cb, src);
+                    else
+                        emit_integer_cast_conversion(cb, src, dst);
+                    emit_store_scalar(cx, in->dst);
+                }
+            } else if (mode == IRC_TO_FLOAT) {
+                if (is_float_type(src))
+                    emit_load_float(cx, in->a);
+                else
+                    emit_load_scalar(cx, in->a);
+                emit_to_float_conversion(cb, src, dst);
+                emit_store_float(cx, in->dst, dst == TYPE_F64);
+            } else if (mode == IRC_ASSIGN) {
+                emit_load_scalar(cx, in->a);
+                emit_assign_conversion(cb, src, dst);
+                if (is_float_type(dst))
+                    emit_store_float(cx, in->dst, dst == TYPE_F64);
+                else
+                    emit_store_scalar(cx, in->dst);
+            } else { /* IRC_CALL_ARG */
+                if (is_float_type(src))
+                    emit_load_float(cx, in->a);
+                else
+                    emit_load_scalar(cx, in->a);
+                emit_call_arg_conversion(cb, src, dst);
+                if (is_float_type(dst))
+                    emit_store_float(cx, in->dst, dst == TYPE_F64);
+                else
+                    emit_store_scalar(cx, in->dst);
+            }
+            break;
+        }
+        case IR_TOBOOL: {
+            emit_load_result(cx, in->a, in->a.type);
+            emit_truth_test(cx, in->a.type);
+            emit_store_scalar(cx, in->dst);
+            break;
+        }
+        case IR_STRUCT_COPY: {
+            emit_load_scalar(cx, in->b);
+            buf_append(cb, "    mov r11, rax\n");
+            emit_load_scalar(cx, in->a);
+            emit_struct_copy_regs(cb, (int)in->imm);
+            break;
+        }
+        case IR_ZERO_MEM:
+            emit_zero_mem(cx, in);
+            break;
+        case IR_CALL:
+            emit_call(cx, in);
+            break;
+        case IR_INTRINSIC:
+            emit_intrinsic(cx, in);
+            break;
+        case IR_NEW:
+            emit_new(cx, in);
+            break;
+        case IR_DELETE: {
+            emit_load_scalar(cx, in->a);
+            buf_append(cb, "    mov rcx, rax\n");
+            buf_append(cb, "    sub rsp, 32\n    call free\n    add rsp, 32\n");
+            break;
+        }
+        case IR_JMP:
+            buf_appendf(cb, "    jmp matum_L%d\n", in->label);
+            break;
+        case IR_JZ:
+            emit_jump_if_zero(cx, in->a, in->label);
+            break;
+        case IR_RET: {
+            if (in->flags & IRF_SRET) {
+                emit_sret_return_ptr(cx);
+            } else if (in->flags & IRF_RET_VAL) {
+                emit_load_result(cx, in->a, in->type);
+            }
+            emit_function_epilogue(cx);
+            break;
+        }
+        case IR_ASM: {
+            if (in->text) {
+                buf_append(cb, in->text);
+                if (in->text[0] != '\0' && in->text[strlen(in->text) - 1] != '\n')
+                    buf_append(cb, "\n");
+            }
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+/* ============================================================
+ * 栈帧布局
+ * ============================================================ */
+
+static void layout_operand(EmitCtx *cx, IrOperand op) {
+    if (op.kind != IRV_TEMP)
+        return;
+    slot_add(cx, op.name, op.type, op.struct_name, 0, 0,
+             op.type == TYPE_STRING, 0, 0);
+}
+
+static void layout_function(EmitCtx *cx, IrFunc *fn) {
+    if (fn->sret_name)
+        slot_add(cx, fn->sret_name, type_make_pointer(TYPE_VOID), NULL,
+                 0, 0, 0, 0, 1);
+
+    for (int i = 0; i < fn->param_count; i++) {
+        IrParam *p = &fn->params[i];
+        slot_add(cx, p->name, p->type, p->struct_name,
+                 p->is_array, p->is_array, p->type == TYPE_STRING, 0, 0);
+    }
+
+    for (int i = 0; i < fn->code_count; i++) {
+        IrInstr *in = &fn->code[i];
+        if (in->op == IR_LOCAL_DECL) {
+            slot_add(cx, in->a.name, in->a.type, in->a.struct_name,
+                     in->a.is_array, in->a.is_param, in->a.is_string,
+                     (int)in->imm, 0);
+        }
+        layout_operand(cx, in->dst);
+        layout_operand(cx, in->a);
+        layout_operand(cx, in->b);
+        layout_operand(cx, in->c);
+        for (int k = 0; k < in->arg_count; k++)
+            layout_operand(cx, in->args[k].op);
+    }
+}
+
+/* ============================================================
+ * 函数发射
+ * ============================================================ */
+
+static int param_is_struct_value(const IrParam *p) {
+    return p->type == TYPE_STRUCT && p->struct_name && p->struct_name[0] &&
+           !p->is_array && !type_is_pointer(p->type);
+}
+
+static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
+    CodeBuf *cb = body;
+    const char **pr32 = g_be->param_regs32;
+    const char **pr64 = g_be->param_regs64;
+    const char *pxmm[] = {"xmm0", "xmm1", "xmm2", "xmm3"};
+    int max_slots = g_be->max_param_slots;
+
+    int gp = 0, xmm = 0, stack = 0;
+
+    if (fn->sret_name) {
+        Slot *s = slot_find(cx, fn->sret_name);
+        if (gp < max_slots) {
+            buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->off, pr64[gp]);
+        } else if (g_be->read_stack_params) {
+            buf_appendf(cb,
+                        "    mov rax, qword ptr [rbp + %d]\n"
+                        "    mov qword ptr [rbp %d], rax\n",
+                        g_be->stack_param_base + stack * 8, s->off);
+            stack++;
+        }
+        gp++;
+    }
+
+    for (int i = 0; i < fn->param_count; i++) {
+        IrParam *p = &fn->params[i];
+        Slot *s = slot_find(cx, p->name);
+        if (!s) continue;
+
+        if (param_is_struct_value(p)) {
+            int sz = struct_registry_total_size(p->struct_name);
+            if (gp < max_slots)
+                buf_appendf(cb, "    mov rax, %s\n", pr64[gp]);
+            else if (g_be->read_stack_params) {
+                buf_appendf(cb, "    mov rax, qword ptr [rbp + %d]\n",
+                            g_be->stack_param_base + stack * 8);
+                stack++;
+            }
+            buf_appendf(cb, "    lea r11, [rbp %d]\n", s->off);
+            emit_struct_copy_regs(cb, sz);
+            gp++;
+            continue;
+        }
+
+        if (is_float_type(p->type)) {
+            if (xmm < 4) {
+                buf_appendf(cb, p->type == TYPE_F64
+                    ? "    movsd qword ptr [rbp %d], %s\n"
+                    : "    movss dword ptr [rbp %d], %s\n",
+                    s->off, pxmm[xmm]);
+                xmm++;
+            } else if (g_be->read_stack_params) {
+                if (p->type == TYPE_F64)
+                    buf_appendf(cb,
+                                "    movsd xmm0, qword ptr [rbp + %d]\n"
+                                "    movsd qword ptr [rbp %d], xmm0\n",
+                                g_be->stack_param_base + stack * 8, s->off);
+                else
+                    buf_appendf(cb,
+                                "    movss xmm0, dword ptr [rbp + %d]\n"
+                                "    movss dword ptr [rbp %d], xmm0\n",
+                                g_be->stack_param_base + stack * 8, s->off);
+                stack++;
+            }
+            continue;
+        }
+
+        if (p->type == TYPE_STRING) {
+            if (gp < max_slots)
+                buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->off, pr64[gp]);
+            else if (g_be->read_stack_params) {
+                buf_appendf(cb,
+                            "    mov rax, qword ptr [rbp + %d]\n"
+                            "    mov qword ptr [rbp %d], rax\n",
+                            g_be->stack_param_base + stack * 8, s->off);
+                stack++;
+            }
+            gp++;
+            if (gp < max_slots)
+                buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n",
+                            s->len_off, pr64[gp]);
+            else if (g_be->read_stack_params) {
+                buf_appendf(cb,
+                            "    mov rax, qword ptr [rbp + %d]\n"
+                            "    mov qword ptr [rbp %d], rax\n",
+                            g_be->stack_param_base + stack * 8, s->len_off);
+                stack++;
+            }
+            gp++;
+            continue;
+        }
+
+        if (gp < max_slots) {
+            if (p->is_array || is_64bit_type(p->type) || type_is_pointer(p->type))
+                buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->off, pr64[gp]);
+            else
+                buf_appendf(cb, "    mov dword ptr [rbp %d], %s\n", s->off, pr32[gp]);
+        } else if (g_be->read_stack_params) {
+            if (p->is_array || is_64bit_type(p->type) || type_is_pointer(p->type))
+                buf_appendf(cb,
+                            "    mov rax, qword ptr [rbp + %d]\n"
+                            "    mov qword ptr [rbp %d], rax\n",
+                            g_be->stack_param_base + stack * 8, s->off);
+            else
+                buf_appendf(cb,
+                            "    mov eax, dword ptr [rbp + %d]\n"
+                            "    mov dword ptr [rbp %d], eax\n",
+                            g_be->stack_param_base + stack * 8, s->off);
+            stack++;
+        }
+        gp++;
+    }
+}
+
+static void emit_function(EmitCtx *cx, IrFunc *fn) {
+    char fname[160];
+    g_be->mangle_func(fn->name, fn->sym_is_user, fn->sym_overloaded,
+                      fn->sym_overload_index, fn->sym_plain_extern,
+                      fname, sizeof(fname));
+
+    CodeBuf *out = cx->cb;
+    g_be->emit_func_label(out, fname);
+    buf_append(out, "    push rbp\n    mov rbp, rsp\n");
+
+    memset(cx->slots, 0, sizeof(Slot) * cx->cap);
+    cx->count = 0;
+    cx->stack_size = 0;
+    cx->fn = fn;
+    cx->error = 0;
+
+    layout_function(cx, fn);
+
+    int frame = align_to(cx->stack_size, 16);
+    if (frame < 16) frame = 16;
+
+    CodeBuf body;
+    buf_init(&body);
+    cx->cb = &body;
+    emit_params(cx, fn, &body);
+
+    for (int i = 0; i < fn->code_count; i++)
+        emit_instr(cx, &fn->code[i]);
+
+    cx->cb = out;
+    buf_appendf(out, "    sub rsp, %d\n", frame);
+    buf_append(out, body.buf);
+    free(body.buf);
+
+    if (strcmp(fn->name, "main") == 0) {
+        buf_append(out, "    xor eax, eax\n");
+        emit_function_epilogue(cx);
+    } else if (fn->is_void) {
+        emit_function_epilogue(cx);
+    }
+    g_be->emit_func_end(out, fname);
+}
+
+/* ============================================================
+ * 程序发射
+ * ============================================================ */
+
+static int name_is_intrinsic(const char *name) {
+    return strcmp(name, "__write_cp") == 0 ||
+           strcmp(name, "__read_byte") == 0 ||
+           strcmp(name, "__str_len") == 0 ||
+           strcmp(name, "__write_byte") == 0 ||
+           strcmp(name, "__str_slice") == 0 ||
+           strcmp(name, "__file_open") == 0 ||
+           strcmp(name, "__file_close") == 0 ||
+           strcmp(name, "__file_read") == 0 ||
+           strcmp(name, "__file_write") == 0;
+}
+
+static const IrProgram *g_cur_program = NULL;
+
+static int extern_needs_decl_impl(const char *name) {
+    if (name_is_intrinsic(name))
+        return 0;
+    for (int i = 0; i < g_cur_program->func_count; i++) {
+        if (strcmp(g_cur_program->funcs[i].name, name) == 0 &&
+            g_cur_program->funcs[i].sym_is_user)
+            return 0;
+    }
+    return 1;
+}
+
+/* 收集需要声明的 extern：用户声明 + 目标后端内建 */
+static int build_externs(char (*out)[64], int cap, const IrProgram *p) {
+    int n = 0;
+    for (int i = 0; i < p->extern_count && n < cap; i++) {
+        snprintf(out[n], 64, "%s", p->externs[i]);
+        n++;
+    }
+    for (int i = 0; i < g_be->builtin_extern_count && n < cap; i++) {
+        int dup = 0;
+        for (int k = 0; k < n; k++) {
+            if (strcmp(out[k], g_be->builtin_externs[i]) == 0) { dup = 1; break; }
+        }
+        if (!dup) {
+            snprintf(out[n], 64, "%s", g_be->builtin_externs[i]);
+            n++;
+        }
+    }
+    return n;
+}
+
+char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
+    g_be = backend_select(target);
+    g_cur_program = program;
+
+    CodeBuf cb;
+    buf_init(&cb);
+
+    g_be->emit_file_header(&cb);
+
+    char (*externs)[64] = NULL;
+    int extern_count = 0;
+    int extern_cap = 256;
+    externs = (char (*)[64])malloc(sizeof(char[64]) * extern_cap);
+    extern_count = build_externs(externs, extern_cap, program);
+    g_be->emit_code_header(&cb, externs, extern_count, extern_needs_decl_impl);
+    free(externs);
+
+    /* 函数 */
+    EmitCtx cx;
+    memset(&cx, 0, sizeof(cx));
+    cx.prog = program;
+    cx.cap = 64;
+    cx.slots = (Slot *)malloc(sizeof(Slot) * cx.cap);
+    cx.cb = &cb;
+
+    for (int i = 0; i < program->func_count; i++)
+        emit_function(&cx, &program->funcs[i]);
+
+    free(cx.slots);
+
+    /* 字符串字面量 */
+    if (program->string_count > 0) {
+        g_be->emit_rodata_section(&cb);
+        for (int i = 0; i < program->string_count; i++) {
+            buf_appendf(&cb, "%s:\n", program->strings[i].label);
+            const char *value = program->strings[i].value;
+            int len = (int)strlen(value);
+            for (int k = 0; k < len; k++)
+                g_be->emit_db(&cb, (unsigned int)(unsigned char)value[k]);
+            g_be->emit_db(&cb, 0);
+        }
+    }
+
+    /* 浮点字面量 */
+    if (program->float_count > 0) {
+        g_be->emit_rodata_section(&cb);
+        for (int i = 0; i < program->float_count; i++) {
+            buf_appendf(&cb, "%s:\n", program->floats[i].label);
+            g_be->emit_float_const(&cb, program->floats[i].value,
+                                   program->floats[i].is_f64);
+        }
+    }
+
+    /* 已初始化的全局变量 */
+    int have_data = 0;
+    for (int i = 0; i < program->global_count; i++) {
+        const IrGlobal *g = &program->globals[i];
+        if (g->init_kind == IR_INIT_NONE)
+            continue;
+        if (!have_data) {
+            buf_append(&cb, "\n    .data\n");
+            have_data = 1;
+        }
+        char sym[128];
+        g_be->mangle_global(g->name, sym, sizeof(sym));
+        g_be->emit_public(&cb, sym);
+        buf_appendf(&cb, "%s:\n", sym);
+        if (g->init_kind == IR_INIT_STRING) {
+            const char *label = program->strings[g->init_str].label;
+            g_be->emit_data_sym_qword(&cb, label);
+            g_be->emit_data_int(&cb, 8,
+                                (long long)strlen(program->strings[g->init_str].value));
+        } else if (g->init_kind == IR_INIT_FLOAT) {
+            g_be->emit_float_const(&cb, g->init_float, g->type == TYPE_F64);
+        } else {
+            g_be->emit_data_int(&cb, type_size(g->type), g->init_int);
+        }
+    }
+
+    /* BSS 全局 */
+    int have_bss = 0;
+    for (int i = 0; i < program->global_count; i++) {
+        const IrGlobal *g = &program->globals[i];
+        if (g->init_kind != IR_INIT_NONE)
+            continue;
+        if (!have_bss) {
+            g_be->emit_bss_section(&cb);
+            have_bss = 1;
+        }
+        char sym[128];
+        g_be->mangle_global(g->name, sym, sizeof(sym));
+        g_be->emit_public(&cb, sym);
+        buf_appendf(&cb, "%s:\n", sym);
+        if (g->kind == IRG_ARRAY) {
+            int elem_size = g->struct_name && g->type == TYPE_STRUCT
+                ? type_size_named(g->type, g->struct_name) : type_size(g->type);
+            g_be->emit_bss_array(&cb, sym, elem_size, g->array_size);
+        } else {
+            g_be->emit_bss_var(&cb, sym,
+                               type_size_named(g->type, g->struct_name),
+                               g->is_string,
+                               g->type == TYPE_STRUCT && !type_is_pointer(g->type));
+        }
+    }
+
+    g_be->emit_file_trailer(&cb, program->need_src_buf, program->need_out_buf,
+                            program->need_src_name);
+
+    return cb.buf;
+}

@@ -9,4 +9,9 @@
 char *codegen_generate(ASTNode *program, CodegenTarget target);
 int codegen_had_error(void);
 
+/* 调试支持（--ir）：enabled 为真时把三地址码打印到 stdout；
+ * user_stmt_start 是输入文件在合并程序中的起始语句下标，
+ * 用于只输出输入文件的函数/全局变量（传 -1 表示不筛选）。 */
+void codegen_set_ir_dump(int enabled, int user_stmt_start);
+
 #endif

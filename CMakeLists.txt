@@ -14,8 +14,11 @@ set(SOURCES
     src/module.c
     src/codegen.c
     src/codebuf.c
+    src/ir/ir.c
+    src/ir/irgen.c
     src/backend/backend.c
     src/backend/x64_common.c
+    src/backend/x64_ir.c
     src/backend/backend_masm.c
     src/backend/backend_gas.c
     src/utils.c

@@ -1,0 +1,17 @@
+#ifndef MATUM_IRGEN_H
+#define MATUM_IRGEN_H
+
+#include "ir.h"
+
+/*
+ * AST -> 三地址码（IR）降级。
+ * 语义解析（符号收集、类型推断、重载/方法解析）在降级阶段完成，
+ * 输出的 IR 不含 AST 指针，也不依赖具体目标平台。
+ *
+ * user_stmt_start：输入文件在合并后程序中的起始语句下标（用于标记
+ * from_input，仅供 --ir 调试输出过滤；传 -1 表示不标记）。
+ */
+IrProgram *irgen_build(ASTNode *program, int user_stmt_start);
+int irgen_had_error(void);
+
+#endif /* MATUM_IRGEN_H */

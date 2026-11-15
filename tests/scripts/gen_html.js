@@ -47,6 +47,17 @@ function sourceBlock(code) {
     return '<pre class="source-code">' + escape(code).replace(/\n/g, '<br>') + '</pre>';
 }
 
+// 中间表示区块：每个阶段独立折叠展示（token 序列 / AST / 三地址码）
+function dumpSection(title, text, emptyNote) {
+    if (!text) {
+        return '<div class="dump-section"><details><summary>' + title +
+            '</summary><pre class="dump-text dim">（无：' + escape(emptyNote) + '）</pre></details></div>';
+    }
+    return '<div class="dump-section"><details><summary>' + title +
+        ' <span class="dump-meta">' + text.split('\n').length + ' 行 / ' + text.length +
+        ' 字符</span></summary><pre class="dump-text">' + escape(text) + '</pre></details></div>';
+}
+
 const projectRoot = path.resolve(__dirname, '..', '..');
 
 function cmdButtonBar(cmdId, label) {
@@ -99,6 +110,20 @@ function detailPage(r, idx) {
         html += '<div class="detail-section"><h4>🔧 编译输出</h4>';
         html += '<pre class="io-text dim">' + escape(r.CompileOutput) + '</pre></div>';
     }
+    html += '</div></div>';
+
+    // 中间表示：分别展示 token 序列、AST、三地址码
+    let emptyNote = '该用例未采集中间表示';
+    if (r.CompileCommand && r.CompileCommand.indexOf('stage1.exe') >= 0) {
+        emptyNote = '该用例由 stage1 自托管编译器驱动，未经过 matumc 的中间表示输出';
+    } else if (r.Type === 'compile_error') {
+        emptyNote = '编译在语法/语义检查阶段中止，未生成该阶段输出';
+    }
+    html += '<div class="dump-area"><h3>🔬 中间表示</h3>';
+    html += '<div class="dump-grid">';
+    html += dumpSection('🔤 Token 序列', r.Tokens, emptyNote);
+    html += dumpSection('🌳 AST', r.Ast, emptyNote);
+    html += dumpSection('🧩 三地址码（TAC）', r.Ir, emptyNote);
     html += '</div></div>';
 
     html += '</div>';
@@ -395,6 +420,15 @@ const html = '<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="UTF-8
 '.cmd{background:#1a221a;color:#4ec9b0;padding:8px 12px;line-height:1.4;white-space:pre-wrap}\n' +
 '.io-text{background:#1a1a1a;color:#dcdcaa;padding:8px 12px;line-height:1.4;max-height:300px;overflow-y:auto;white-space:pre-wrap;border:1px solid #333}\n' +
 '.io-text.dim{color:#808080}\n' +
+'.dump-area{margin-top:24px;border-top:1px solid #333;padding-top:16px}\n' +
+'.dump-area h3{color:#569cd6;font-size:16px;margin-bottom:10px;font-weight:600}\n' +
+'.dump-grid{display:flex;flex-direction:column;gap:10px}\n' +
+'.dump-section summary{cursor:pointer;color:#dcdcaa;font-size:15px;font-weight:600;padding:8px 12px;background:#252526;border-radius:6px;border:1px solid #333;user-select:none}\n' +
+'.dump-section summary:hover{border-color:#4ec9b0;color:#4ec9b0}\n' +
+'.dump-section summary::-webkit-details-marker{color:#4ec9b0}\n' +
+'.dump-meta{color:#666;font-size:12px;font-weight:normal;margin-left:8px}\n' +
+'.dump-text{background:#1a1a1a;color:#d4d4d4;padding:12px;line-height:1.45;white-space:pre;max-height:520px;overflow:auto;border:1px solid #333;border-top:none;border-radius:0 0 6px 6px;margin-top:-1px}\n' +
+'.dump-text.dim{color:#808080;white-space:pre-wrap}\n' +
 'footer{text-align:center;color:#555;margin-top:32px;font-size:14px;border-top:1px solid #333;padding-top:16px}\n' +
 '</style>\n' +
 '</head>\n<body>\n' +

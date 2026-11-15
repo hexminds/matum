@@ -23,6 +23,7 @@ static void print_usage(const char *prog) {
     printf("  -c <file>   Output assembly file name (default: derived from input)\n");
     printf("  --tokens    Print tokens (debug)\n");
     printf("  --ast       Print AST (debug)\n");
+    printf("  --ir        Print three-address code (TAC) of the input file (debug)\n");
     printf("  -L, --lib-path <dir>  Add a library search directory (repeatable;\n");
     printf("              multiple dirs in one value are separated by '%c')\n",
            platform_path_list_separator());
@@ -463,6 +464,26 @@ static char *read_runtime_source(const char *argv0, char *runtime_path,
     return NULL;
 }
 
+/* 调试输出 token 字面量时转义控制字符，避免换行/制表符破坏单行格式。 */
+static void print_escaped_literal(const char *s) {
+    if (!s)
+        return;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        switch (*p) {
+            case '\n': fputs("\\n", stdout); break;
+            case '\r': fputs("\\r", stdout); break;
+            case '\t': fputs("\\t", stdout); break;
+            case '\\': fputs("\\\\", stdout); break;
+            case '\'': fputs("\\'", stdout); break;
+            default:
+                if (*p < 0x20 || *p == 0x7f)
+                    printf("\\x%02x", *p);
+                else
+                    putchar(*p);
+        }
+    }
+}
+
 static ASTNode *parse_source_to_ast(const char *source, int *had_error) {
     Lexer *lex = lexer_new(source);
     int token_count = 0;
@@ -487,6 +508,7 @@ int main(int argc, char **argv) {
     int asm_only = 0;
     int dump_tokens = 0;
     int dump_ast = 0;
+    int dump_ir = 0;
     char runtime_path[1024];
     const char *cli_lib_paths[16];
     int cli_lib_path_count = 0;
@@ -506,6 +528,8 @@ int main(int argc, char **argv) {
             dump_tokens = 1;
         } else if (strcmp(argv[i], "--ast") == 0) {
             dump_ast = 1;
+        } else if (strcmp(argv[i], "--ir") == 0) {
+            dump_ir = 1;
         } else if ((strcmp(argv[i], "-L") == 0 ||
                     strcmp(argv[i], "--lib-path") == 0) && i + 1 < argc) {
             if (cli_lib_path_count < 16)
@@ -580,9 +604,11 @@ int main(int argc, char **argv) {
     if (dump_tokens) {
         printf("=== Tokens (%d) ===\n", token_count);
         for (int i = 0; i < token_count; i++) {
-            printf("  line %d:%d  %-12s  '%s'\n",
+            printf("  line %d:%d  %-12s  '",
                    tokens[i]->line, tokens[i]->col,
-                   tok_type_name(tokens[i]->type), tokens[i]->literal);
+                   tok_type_name(tokens[i]->type));
+            print_escaped_literal(tokens[i]->literal);
+            printf("'\n");
         }
     }
 
@@ -622,6 +648,9 @@ int main(int argc, char **argv) {
     ASTNode *merged = ast_new_program();
     merged->module_name = ast->module_name;
     ast->module_name = NULL;
+    /* 合并顺序：预置库语句在前，输入文件语句在后；记录输入起始下标，
+     * 供 --ir 只输出输入文件产生的函数/全局变量。 */
+    int user_stmt_start = runtime_ast->stmt_count;
     for (int i = 0; i < runtime_ast->stmt_count; i++)
         ast_add_stmt(merged, runtime_ast->stmts[i]);
     for (int i = 0; i < ast->stmt_count; i++)
@@ -633,7 +662,12 @@ int main(int argc, char **argv) {
     free(ast);
     ast = merged;
 
-    char *asm_code = codegen_generate(ast, platform_codegen_target());
+    char *asm_code;
+    if (dump_ir) {
+        printf("=== IR (TAC) ===\n");
+        codegen_set_ir_dump(1, user_stmt_start);
+    }
+    asm_code = codegen_generate(ast, platform_codegen_target());
     if (codegen_had_error()) {
         free(asm_code);
         ast_free(ast);

@@ -1,0 +1,272 @@
+#ifndef MATUM_IR_H
+#define MATUM_IR_H
+
+#include <stddef.h>
+
+#include "../ast.h"
+
+/*
+ * 三地址码（TAC / IR）中间表示。
+ *
+ * 流水线：
+ *   AST  --irgen-->  IR  --backend/x64_ir-->  目标汇编
+ *
+ * 设计要点：
+ * - IR 只描述语义动作，不包含任何汇编方言/平台细节；
+ *   符号名保持逻辑名（重载索引、用户/外部标志随指令携带），
+ *   由目标后端在发射时完成命名（mangle）。
+ * - 每条指令至多一个运算符、两个源操作数（a、b）和一个目标（dst），
+ *   满足三地址码形式；复杂语言结构（结构体、类方法、new 等）
+ *   在 AST→IR 阶段被拆解为地址计算 + 载入/存储/调用。
+ * - 操作数可以是临时变量、具名局部变量、全局符号、立即数、
+ *   浮点/字符串字面量索引或标签。
+ */
+
+typedef enum {
+    IRV_NONE,
+    IRV_TEMP,     /* 编译器生成的临时变量 */
+    IRV_LOCAL,    /* 具名局部变量/形参 */
+    IRV_GLOBAL,   /* 全局变量/数组符号（逻辑名） */
+    IRV_IMM,      /* 整数立即数 */
+    IRV_FLOAT,    /* 浮点字面量（lit_index 指向 IrProgram.floats） */
+    IRV_STR,      /* 字符串字面量（lit_index 指向 IrProgram.strings） */
+    IRV_FUNC,     /* 函数符号（取地址用，暂未使用） */
+    IRV_LABEL
+} IrVarKind;
+
+typedef struct {
+    IrVarKind   kind;
+    VarType     type;        /* 操作数自身的类型 */
+    const char *name;        /* TEMP/LOCAL/GLOBAL/FUNC/LABEL 的名字 */
+    const char *struct_name; /* TYPE_STRUCT 时的结构体/类名 */
+    long long   imm;         /* IRV_IMM */
+    int         lit_index;   /* IRV_FLOAT / IRV_STR */
+    int         is_array;    /* 数组（栈上数组或数组形参） */
+    int         is_param;    /* 数组形参：栈槽中保存的是指针 */
+    int         is_string;   /* String 切片（ptr + len 两个槽） */
+} IrOperand;
+
+typedef enum {
+    IR_ARG_GP,     /* 整数寄存器槽 */
+    IR_ARG_XMM,    /* 浮点寄存器槽 */
+    IR_ARG_STRUCT  /* 按值结构体：操作数是指向源结构体的地址 */
+} IrArgMode;
+
+typedef struct {
+    IrOperand op;
+    VarType   pass_type; /* ABI 落位时使用的类型 */
+    IrArgMode mode;
+} IrCallArg;
+
+typedef enum {
+    /* 数据与赋值 */
+    IR_MOVE,        /* dst = a */
+    IR_LOAD,        /* dst = 变量 a 的值（a 为 LOCAL/GLOBAL） */
+    IR_STORE,       /* 变量 dst = a */
+    IR_LEA,         /* dst = &a（局部/全局符号地址） */
+    IR_LOAD_IND,    /* dst = *a（按 type 载入） */
+    IR_STORE_IND,   /* *dst = a（按 type 存储） */
+    IR_LOAD_ARR,    /* dst = c[ a ]（c 为数组操作数，type 为元素类型） */
+    IR_STORE_ARR,   /* c[ a ] = b */
+    IR_ELEM_ADDR,   /* dst = c + a * sizeof(type) */
+    IR_ADD_IMM,     /* dst = a + imm */
+    IR_PTR_ADD,     /* dst = a + b * imm（指针算术，imm 为元素大小） */
+    IR_PTR_SUB,     /* dst = a - b * imm */
+    IR_PTR_DIFF,    /* dst = (a - b) / imm */
+    /* 运算 */
+    IR_BINOP,       /* dst = a text b */
+    IR_UNOP,        /* dst = text a */
+    IR_CAST,        /* dst = 转换(a)，转换模式见 IRC_*；flags 记录方向 */
+    IR_TOBOOL,      /* dst = (a != 0 / 非 NaN) ? 1 : 0 */
+    /* 内存块 */
+    IR_STRUCT_COPY, /* *(b) <- *(a)，大小为 imm 字节 */
+    IR_ZERO_MEM,    /* *(a) <- 0，大小为 imm 字节 */
+    /* 调用与堆 */
+    IR_CALL,        /* dst = sym_name(args...)，flags 可含 IRF_SRET */
+    IR_INTRINSIC,   /* dst = 内建操作(intrinsic) */
+    IR_NEW,         /* dst = calloc(imm) */
+    IR_DELETE,      /* free(a) */
+    /* 控制流 */
+    IR_LABEL,       /* label */
+    IR_JMP,         /* goto label */
+    IR_JZ,          /* if (a == 0) goto label */
+    IR_RET,         /* return a（flags 可含 IRF_SRET / IRF_RET_VAL） */
+    IR_ASM,         /* 内联汇编原文（text） */
+    /* 声明 */
+    IR_LOCAL_DECL,  /* 声明局部变量 a；imm = 数组元素个数（0 表示标量） */
+    IR_NOP
+} IrOp;
+
+/* IR_CAST 的转换模式 */
+enum {
+    IRC_CAST = 1,      /* 显式 cast() 语义 */
+    IRC_ASSIGN = 2,    /* 赋值/初始化/返回的隐式转换 */
+    IRC_TO_FLOAT = 3,  /* 转换为浮点目标类型 */
+    IRC_CALL_ARG = 4   /* 函数调用实参转换 */
+};
+
+/* 指令标志 */
+enum {
+    IRF_FLOAT    = 1,   /* 浮点路径 */
+    IRF_F64      = 2,   /* 双精度 */
+    IRF_WIDE     = 4,   /* 64 位整数路径 */
+    IRF_UNSIGNED = 8,   /* 无符号比较/除法/右移 */
+    IRF_SRET     = 16,  /* 结构体返回/调用使用隐藏 sret 指针 */
+    IRF_RET_VAL  = 32   /* return 带返回值 */
+};
+
+/* 内建操作编号 */
+enum {
+    IRI_WRITE_CP = 0,
+    IRI_READ_BYTE,
+    IRI_STR_LEN,
+    IRI_WRITE_BYTE,
+    IRI_STR_SLICE,
+    IRI_FILE_OPEN,
+    IRI_FILE_CLOSE,
+    IRI_FILE_READ,
+    IRI_FILE_WRITE
+};
+
+typedef struct {
+    IrOp      op;
+    IrOperand dst;
+    IrOperand a;
+    IrOperand b;
+    IrOperand c;
+    const char *text;     /* 运算符 / 原始汇编 / 辅助名字 */
+    VarType   type;       /* 结果类型或操作值类型 */
+    int       flags;
+    int       label;      /* 跳转目标编号 */
+    long long imm;        /* 偏移 / 尺寸 / scale / 元素个数 */
+    int       intrinsic;  /* IRI_* */
+
+    /* IR_CALL 的被调函数符号信息（命名由后端完成） */
+    const char *sym_name;
+    int        sym_overload_index;
+    int        sym_overloaded;
+    int        sym_is_user;
+    int        sym_plain_extern;
+
+    IrCallArg *args;
+    int        arg_count;
+} IrInstr;
+
+typedef struct {
+    char       *name;
+    VarType     type;
+    const char *struct_name;
+    int         is_array;
+} IrParam;
+
+typedef struct {
+    char       *name;        /* 逻辑函数名 */
+    int         sym_overload_index;
+    int         sym_overloaded;
+    int         sym_is_user;
+    int         sym_plain_extern;
+
+    VarType     ret_type;
+    const char *ret_struct;
+    int         is_void;
+    int         sret;        /* 结构体返回值：隐藏 sret 指针 */
+    const char *sret_name;
+
+    IrParam    *params;
+    int         param_count;
+
+    IrInstr    *code;
+    int         code_count;
+    int         code_cap;
+
+    int         next_temp;
+    int         next_label;
+    int         stack_size;  /* 由目标后端分配栈帧后填写 */
+    int         from_input;  /* 调试用：定义来自输入文件（而非预置库） */
+} IrFunc;
+
+typedef enum { IRG_VAR = 0, IRG_ARRAY = 1 } IrGlobalKind;
+
+/* 全局初始化数据的种类 */
+enum {
+    IR_INIT_NONE = 0,
+    IR_INIT_INT,
+    IR_INIT_FLOAT,
+    IR_INIT_STRING,
+    IR_INIT_ENUM
+};
+
+typedef struct {
+    const char *name;       /* 逻辑名 */
+    IrGlobalKind kind;
+    VarType     type;       /* 变量类型或数组元素类型 */
+    const char *struct_name;
+    int         array_size;
+    int         is_string;  /* 全局 String（16 字节 ptr+len） */
+    int         init_kind;
+    long long   init_int;
+    const char *init_float;
+    int         init_str;   /* IrProgram.strings 索引 */
+    int         from_input; /* 调试用：声明来自输入文件（而非预置库） */
+} IrGlobal;
+
+typedef struct {
+    char *label;
+    char *value;
+    int   is_f64;
+} IrLit;
+
+typedef struct {
+    IrFunc  *funcs;
+    int      func_count;
+    int      func_cap;
+
+    IrGlobal *globals;
+    int       global_count;
+    int       global_cap;
+
+    IrLit    *strings;
+    int       string_count;
+    int       string_cap;
+
+    IrLit    *floats;
+    int       float_count;
+    int       float_cap;
+
+    char    (*externs)[64];
+    int       extern_count;
+    int       extern_cap;
+
+    /* 文件尾需要的运行时缓冲（目标后端据此发射 BSS 声明） */
+    int       need_src_buf;
+    int       need_out_buf;
+    int       need_src_name;
+} IrProgram;
+
+/* ---- 构造/释放 ---- */
+IrOperand ir_none(void);
+IrOperand ir_imm(long long value, VarType type);
+IrOperand ir_null(void);
+IrOperand ir_temp_op(const char *name, VarType type, const char *struct_name);
+IrOperand ir_local_op(const char *name, VarType type, const char *struct_name,
+                      int is_array, int is_param, int is_string);
+IrOperand ir_global_op(const char *name, VarType type, const char *struct_name,
+                       int is_array, int is_string);
+
+IrFunc *ir_new_func(IrProgram *p);
+IrInstr *ir_emit(IrFunc *f, IrOp op);
+IrOperand ir_new_temp(IrFunc *f, VarType type, const char *struct_name);
+int ir_new_label(IrFunc *f);
+
+int ir_add_string(IrProgram *p, const char *value);
+int ir_add_float(IrProgram *p, const char *value, int is_f64);
+
+IrGlobal *ir_add_global(IrProgram *p, const char *name, IrGlobalKind kind);
+void ir_add_extern(IrProgram *p, const char *name);
+void ir_free_program(IrProgram *p);
+
+/* 调试输出：把三地址码打印为文本（一行一条指令）。
+ * input_only 为真时只输出 from_input 为真的函数/全局变量。 */
+void ir_print_program(const IrProgram *p, int input_only);
+
+#endif /* MATUM_IR_H */

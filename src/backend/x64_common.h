@@ -23,4 +23,7 @@ int is_unsigned_64_type(VarType t);
 /* 读取 1/2 字节值：有符号按声明类型符号扩展，无符号零扩展 */
 void emit_load_narrow_typed(CodeBuf *cb, VarType type, const char *addr);
 
+/* 结构体内存拷贝：rax = 源地址, r11 = 目标地址；破坏 r10、rax、r11 */
+void emit_struct_copy_regs(CodeBuf *cb, int sz);
+
 #endif /* X64_COMMON_H */

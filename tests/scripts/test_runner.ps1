@@ -4,6 +4,41 @@ param()
 
 $script:RunnerRoot = $PSScriptRoot
 
+# 被测程序的最长运行时间。用例一旦死循环，没有超时就会让整套测试永久挂住，
+# 日志上看不出是"挂了"还是"很慢"（BUG-009）。可用环境变量覆盖。
+$script:RunTimeoutSec = if ($env:MATUM_RUN_TIMEOUT_SEC) { [int]$env:MATUM_RUN_TIMEOUT_SEC } else { 60 }
+
+# 临时文件清理一律走这里：清理失败（如宿主对批量删除设了配额）只警告一次，
+# 不能让"删不掉临时文件"把整套测试中断掉——那会让结果变成"没跑完"而不是"跑完了"。
+$script:CleanupWarned = $false
+$script:CleanupDisabled = $false
+
+function Remove-PathSafe {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [switch]$Recurse
+    )
+    if ($script:CleanupDisabled) { return }
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    try {
+        if ($Recurse) {
+            Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+        } else {
+            Remove-Item -LiteralPath $Path -Force -ErrorAction Stop
+        }
+    } catch {
+        # 一次失败就认定本环境不允许清理，后续直接短路：
+        # 既不再重复抛异常，也不在重试循环里空等。
+        $script:CleanupDisabled = $true
+        if (-not $script:CleanupWarned) {
+            $script:CleanupWarned = $true
+            Write-Host ""
+            Write-Host "  [warn] 临时文件清理被环境拒绝，本轮不再尝试清理（不影响用例判定）：" -ForegroundColor Yellow
+            Write-Host "         $($_.Exception.Message)" -ForegroundColor DarkYellow
+        }
+    }
+}
+
 # Convert a category name into a safe directory name (e.g. "I/O" -> "I_O")
 function ConvertTo-SafeDirName {
     param([string]$Name)
@@ -25,7 +60,7 @@ function Remove-StaleTestWorkDirs {
             $ownerPid = [int]$Matches[1]
             $alive = Get-Process -Id $ownerPid -ErrorAction SilentlyContinue
             if (-not $alive) {
-                Remove-Item -Recurse -Force $d.FullName -ErrorAction SilentlyContinue
+                Remove-PathSafe -Path $d.FullName -Recurse
             }
         }
     }
@@ -58,15 +93,60 @@ function New-TestWorkDir {
 # so sweep them here as well (this runs after the compiler has exited).
 function Remove-StaleMasmDirs {
     param([string]$TempDir)
+    if ($script:CleanupDisabled) { return }
     if (-not (Test-Path $TempDir)) { return }
     for ($i = 0; $i -lt 20; $i++) {
         $left = @(Get-ChildItem -Path $TempDir -Force -Directory -Filter ".matum_masm_*" -ErrorAction SilentlyContinue)
         if ($left.Count -eq 0) { return }
         foreach ($d in $left) {
-            Remove-Item -Recurse -Force $d.FullName -ErrorAction SilentlyContinue
+            Remove-PathSafe -Path $d.FullName -Recurse
         }
+        if ($script:CleanupDisabled) { return }
         Start-Sleep -Milliseconds 50
     }
+}
+
+# Capture the compiler's intermediate representations for one test case:
+# token sequence (--tokens), AST (--ast) and three-address code (--ir).
+# The dump uses -S with a throwaway .asm path so it never assembles/links.
+# Returns a hashtable with Tokens / Ast / Ir strings (empty when the
+# compilation stopped before that stage, e.g. compile_error cases).
+function Get-CompilerDumpText {
+    param(
+        [Parameter(Mandatory)][string]$Compiler,
+        [string[]]$CompilerArgs = @(),
+        [Parameter(Mandatory)][string]$File,
+        [Parameter(Mandatory)][string]$TempDir
+    )
+    $out = @{ Tokens = ""; Ast = ""; Ir = "" }
+    $dumpAsm = Join-Path $TempDir ("dump_" + [guid]::NewGuid().ToString("N") + ".asm")
+    $dumpArgs = @("--tokens", "--ast", "--ir", "-S", "-c", $dumpAsm) + @($CompilerArgs) + @($File)
+    $raw = ""
+    try {
+        # 丢弃 stderr（诊断信息），只保留中间表示文本
+        $raw = (& $Compiler @dumpArgs 2>$null | Out-String)
+    } catch {
+        $raw = ""
+    }
+    Remove-PathSafe -Path $dumpAsm
+    if (-not $raw) { return $out }
+
+    # 每个阶段以行首标记开始："=== Tokens (N) ==="、"=== AST ==="、"=== IR (TAC) ==="
+    $marker = [regex]'(?m)^=== (Tokens \([0-9]+\)|AST|IR \(TAC\)) ===\r?\n'
+    $parts = $marker.Split($raw)
+    for ($i = 1; $i + 1 -lt $parts.Length; $i += 2) {
+        $label = $parts[$i]
+        $text = $parts[$i + 1].TrimEnd()
+        if ($label -match '^Tokens') { $key = 'Tokens' }
+        elseif ($label -eq 'AST') { $key = 'Ast' }
+        else { $key = 'Ir' }
+        $limit = 20000
+        if ($text.Length -gt $limit) {
+            $text = $text.Substring(0, $limit) + "`n... (输出过长，已截断)"
+        }
+        $out[$key] = $text
+    }
+    return $out
 }
 
 function Invoke-TestCases {
@@ -130,6 +210,13 @@ function Invoke-TestCases {
                 [Environment]::SetEnvironmentVariable($k, [string]$t.Env[$k], "Process")
             }
         }
+
+        # 单用例超时覆盖（可选）：死循环回归用例只等几秒，
+        # 不必把全局 60s 的白等时间摊进每一次全量测试。
+        $caseTimeoutSec = $script:RunTimeoutSec
+        if ($t.ContainsKey("TimeoutSec") -and $t.TimeoutSec) {
+            $caseTimeoutSec = [int]$t.TimeoutSec
+        }
         $compileArgs = @($compilerArgs) + @("-o", $exe, $file)
 
         # Read source（按 UTF-8 读取，避免 PS5.1 默认 ANSI 导致中文注释乱码，
@@ -169,12 +256,23 @@ function Invoke-TestCases {
                     -RedirectStandardInput $inputFile `
                     -RedirectStandardOutput $outFile `
                     -RedirectStandardError $errFile `
-                    -NoNewWindow -Wait -PassThru
-                $actualExit = $proc.ExitCode
+                    -NoNewWindow -PassThru
+                $timedOut = $false
+                if (-not $proc.WaitForExit($caseTimeoutSec * 1000)) {
+                    $timedOut = $true
+                    try { $proc.Kill() } catch { }
+                    $null = $proc.WaitForExit(5000)
+                }
+                $actualExit = if ($timedOut) { -1 } else { $proc.ExitCode }
                 $actualOutput = ([System.IO.File]::ReadAllText($outFile, $utf8NoBom)).Trim()
                 $errOut = ([System.IO.File]::ReadAllText($errFile, $utf8NoBom)).Trim()
                 if ($errOut) { $actualOutput += "`n" + $errOut }
-                Remove-Item $inputFile, $outFile, $errFile -ErrorAction SilentlyContinue
+                if ($timedOut) {
+                    $actualOutput = "[TIMEOUT after $($caseTimeoutSec)s]`n" + $actualOutput
+                }
+                Remove-PathSafe -Path $inputFile
+                Remove-PathSafe -Path $outFile
+                Remove-PathSafe -Path $errFile
             } else {
                 $actualOutput = ($err -join "`n")
                 $actualExit = $LASTEXITCODE
@@ -196,9 +294,29 @@ function Invoke-TestCases {
             $err = & $Compiler @compileArgs 2>&1
             if ($LASTEXITCODE -eq 0) {
                 $runCmd = (Resolve-Path $exe).Path
-                $out = & $exe 2>&1
-                $actualExit = $LASTEXITCODE
-                $actualOutput = ($out -join "`n")
+                $runTag = [guid]::NewGuid().ToString("N")
+                $outFile = Join-Path $TempDir "run_$runTag.out"
+                $errFile = Join-Path $TempDir "run_$runTag.err"
+                $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+                $proc = Start-Process -FilePath (Resolve-Path $exe).Path `
+                    -RedirectStandardOutput $outFile `
+                    -RedirectStandardError $errFile `
+                    -NoNewWindow -PassThru
+                $timedOut = $false
+                if (-not $proc.WaitForExit($caseTimeoutSec * 1000)) {
+                    $timedOut = $true
+                    try { $proc.Kill() } catch { }
+                    $null = $proc.WaitForExit(5000)
+                }
+                $actualExit = if ($timedOut) { -1 } else { $proc.ExitCode }
+                $actualOutput = ([System.IO.File]::ReadAllText($outFile, $utf8NoBom)).Trim()
+                $runErr = ([System.IO.File]::ReadAllText($errFile, $utf8NoBom)).Trim()
+                if ($runErr) { $actualOutput += "`n" + $runErr }
+                if ($timedOut) {
+                    $actualOutput = "[TIMEOUT after $($caseTimeoutSec)s]`n" + $actualOutput
+                }
+                Remove-PathSafe -Path $outFile
+                Remove-PathSafe -Path $errFile
             } else {
                 $actualOutput = ($err -join "`n")
                 $actualExit = $LASTEXITCODE
@@ -219,6 +337,11 @@ function Invoke-TestCases {
 
         if ($status -eq "PASS") { $passed++ } else { $failed++ }
 
+        # 采集中间表示（token 序列 / AST / 三地址码），供测试报告分别展示。
+        # 独立的 -S 编译不产生可执行文件，也不会覆盖本次用例的构建产物。
+        $dumps = Get-CompilerDumpText -Compiler $Compiler -CompilerArgs $compilerArgs `
+            -File $file -TempDir $TempDir
+
         foreach ($k in $savedEnv.Keys) {
             [Environment]::SetEnvironmentVariable($k, $savedEnv[$k], "Process")
         }
@@ -235,6 +358,9 @@ function Invoke-TestCases {
             RunCommand     = $runCmd
             Input          = if ($t.Input) { $t.Input } else { "" }
             CompileOutput  = $compileOutput
+            Tokens         = $dumps.Tokens
+            Ast            = $dumps.Ast
+            Ir             = $dumps.Ir
         }
     }
 

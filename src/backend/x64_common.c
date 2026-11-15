@@ -106,3 +106,30 @@ void emit_load_narrow_typed(CodeBuf *cb, VarType type, const char *addr) {
         buf_appendf(cb, is_signed ? "    movsx rax, word ptr %s\n"
                                   : "    movzx eax, word ptr %s\n", addr);
 }
+
+void emit_struct_copy_regs(CodeBuf *cb, int sz) {
+    for (int k = 0; k < sz; ) {
+        int chunk = sz - k;
+        if (chunk >= 8) {
+            buf_append(cb, "    mov r10, qword ptr [rax]\n");
+            buf_append(cb, "    mov qword ptr [r11], r10\n");
+            buf_append(cb, "    add rax, 8\n    add r11, 8\n");
+            k += 8;
+        } else if (chunk >= 4) {
+            buf_append(cb, "    mov r10d, dword ptr [rax]\n");
+            buf_append(cb, "    mov dword ptr [r11], r10d\n");
+            buf_append(cb, "    add rax, 4\n    add r11, 4\n");
+            k += 4;
+        } else if (chunk >= 2) {
+            buf_append(cb, "    mov r10w, word ptr [rax]\n");
+            buf_append(cb, "    mov word ptr [r11], r10w\n");
+            buf_append(cb, "    add rax, 2\n    add r11, 2\n");
+            k += 2;
+        } else {
+            buf_append(cb, "    mov r10b, byte ptr [rax]\n");
+            buf_append(cb, "    mov byte ptr [r11], r10b\n");
+            buf_append(cb, "    inc rax\n    inc r11\n");
+            k += 1;
+        }
+    }
+}
