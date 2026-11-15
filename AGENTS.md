@@ -1,7 +1,7 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-16
@@ -30,7 +30,7 @@ source_of_truth: true
 8. **不按进程名杀进程**。停自己启动的东西用 PID / 任务 id，禁止 `taskkill /IM`、`pkill -f` 这类批量终止（会误杀用户正在用的程序）。
 9. **不在未授权时提交**。`git commit` / `git push` / 建分支 / 建仓库，动手前必须有用户的明确许可。默认只改工作区。
 10. **不留悬空引用**。新增文档要登记进 `documents/00-index.md`；新增 ID（FR/NFR/RISK/T/ADR）要能被追踪矩阵找到；删除或改名要同步全部引用。
-11. **不改它库**。本仓之外的一切仓（`platform`、`website`、`identity`、`lucia`、`fourpillars`、`admin` 等）对本会话**只读**：可读文件、可跑只读命令，**不得**编辑、新建、删除、改名，也不得 `git add` / `git commit` 把它们卷进提交。跨仓需求一律走**交接单**：在目标仓 `.workbuddy/inbox/YYYY-MM-DD-<主题>.md` 写「事实 → 依据（路径/行号/提交号）→ 请求事项 → 验收建议 → 回执方式」，除该 inbox 文件外不碰对方任何文件；对方处理完删除来单。并发场景（同一仓另一条工作线）同样适用：先发 inbox，不要伸手改。
+11. **不改它库，跨仓需求走交接单**。本仓之外的一切仓（`platform`、`website`、`identity`、`lucia`、`fourpillars`、`admin` 等）对本会话**只读**：可读文件、可跑只读命令，**不得**编辑、新建、删除、改名，也不得 `git add` / `git commit` 把它们卷进提交。**唯一例外：允许在对方 `.workbuddy/inbox/` 下新建交接单**（用户 2026-11-16 明确许可），约束是只增不删、不改对方已有文件、不动该目录之外任何路径。交接单内容按「事实 → 依据（路径/行号/提交号）→ 请求事项 → 验收建议 → 回执方式」五段写；对方处理完删除来单。并发场景（同一仓另一条工作线）同样适用：先发 inbox，不要伸手改。
 
 ---
 
