@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -20,8 +20,8 @@ source_of_truth: true
 | --- | --- |
 | 测量时间 | 构建与自举 `2026-11-15T15:09:00+08:00`；全量测试 `2026-11-15T15:34:00+08:00` |
 | 被测编译器 | `build/matumc.exe`，**178 176 字节（Release）**，CMake + Ninja + MSVC 构建于 2026-11-15T15:09:01+08:00 |
-| 工作区基线提交 | `bce50f7 docs(governance): TC-0001 TC-0003 移植 lucia 文档与治理框架`（其父为 `a2063d9 fix(build): … 修通构建与自举入口`） |
-| 工作区状态 | **有未提交改动**：TC-0004 的 `win_masm.c`／`test_runner.ps1`／`bootstrap/test.ps1`、TC-0005 的超时回归用例，以及 T-05 遗留的 `src/ir/`、`src/backend/x64_ir.*`、`src/codegen.c/h`、`src/main.c`、`CMakeLists.txt`、`tests/bootstrap/*`、`tests/scripts/*`（见 RISK-10） |
+| 工作区基线提交 | `a97cc2d docs(governance): TC-0004~0007 收口 …`（父 `c37ace8 fix(masm): …`，再上 `dac17c6 feat(ir): T-05 收口 …`，三笔之上是 `bce50f7`） |
+| 工作区状态 | **干净**（`git status --porcelain` 为空）。T-05 与 TC-0004/0005/0006/0007 已分三笔入库 |
 
 环境：
 
@@ -158,6 +158,7 @@ python tools/gen_docs_site.py --check
 | 2026-11-15T16:05:00+08:00 | 回退分支（`PATH` 无 `ml64`/`link`）从"无法验证"改为**已验证可完成**：剥离 PATH 后走 `vswhere`→`vcvars64.bat`，产物运行输出正确，耗时 1.8–2.7 s；同分支再现一次 4 s 预算被中止（BUG-009 症状）。同时查明 GAS/Linux **运行**取证在本机不可能（`wsl.exe` 在 Program Blacklist，无 `gcc`/`as`） | 剥离 `PATH` + 清空 `LIB` 后编译 `control_flow` 用例并运行（输出 `1/1/1/10/1/1`）；`wsl -l -q` 被安全策略拒绝 |
 | 2026-11-15T16:26:00+08:00 | TC-0007：装上 MSYS2（binutils 2.47）后，GAS 后端首次**真的被汇编器检验**——用 linux 平台源码临时编出的 `matumc_gas -S` 产物交 GNU as：113 个可编译用例**零报错**，0 个汇编失败。链接/运行仍不可得（缺 Linux libc 与 ELF 仿真），因此 RISK-02 从"完全未验证"降为"仅运行时未验证" | `tests/_test_tmp/gascheck/run.ps1`（临时脚本，不入库）：cl 编 linux 平台版 → 逐用例 `-S` → `as`；`ld` 单独尝试链接，报 `undefined reference to malloc/free/...` |
 | 2026-11-15T16:52:00+08:00 | 提交门禁在**真实提交**中首次被执行：`dac17c6`（T-05）提交时钩子输出 `[pre-commit] check_docs` → `doc_version` → `[pre-commit] OK`，退出码 0。同时纠正一条旧结论——此前记的"`git commit` 被沙箱硬拦、只能人工执行"不成立（拦的是特定调用形态）；`git add` + `git commit -F <文件>` 可正常执行，`--dry-run` 也一直是通的 | 真实 `git commit -F .git/matum-commit-t05.msg`（16 文件，+6149/−4199） |
+| 2026-11-15T16:56:00+08:00 | 积压两轮会话的改动全部入库：`dac17c6`（T-05）、`c37ace8`（TC-0004/0005/0006）、`a97cc2d`（文档与台账）。工作区归零，RISK-10 解除；三笔提交中 `pre-commit` 均实际执行并输出 `[pre-commit] OK` | `git log --oneline -4`、`git status --porcelain`（空） |
 
 ## 8. 维护规则
 

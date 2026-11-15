@@ -1,7 +1,7 @@
 ---
 title: Matum 风险登记册
 doc_id: RISKS
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -23,7 +23,7 @@ source_of_truth: true
 | RISK-07 | 运行数字腐烂 | `plan/status.md` 的用例数与其后提交不一致 | 低（误导） | 数字只在 status 维护且必须实测；`AGENTS.md` §9 规则 2 | 低 |
 | RISK-08 | Windows 工具链环境脆弱 | `vcvars` 未识别 SDK（`INCLUDE` 缺 ucrt/um/shared）、`rc` 不在 PATH、仓库移动后 CMake 缓存失效、MSBuild 因重复键崩溃 | 中（构建失败，误判为代码问题） | `setup_env.ps1` 直接扫描文件系统补 SDK（不依赖 `reg.exe`）；`build.ps1` 改用 Ninja 绕开 MSBuild；`09-operations.md` §4 坑表 | 已缓解 |
 | RISK-09 | 自举前端固定数组上限 | `matumc.mtm` 中 `tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256；超限行为未定义 | 中（自举编译器编译大程序失败） | HLD §3 登记；T-08 评估；不要用自举前端编译超大程序 | 中 |
-| RISK-10 | 未提交改动被覆盖 | 工作区存在两批未收口改动：TC-0004（`win_masm.c`、`test_runner.ps1`、`bootstrap/test.ps1`）与 T-05（`src/ir/` 新增、`src/backend/x64_ir.*` 新增、`src/codegen.c/h`、`src/backend/x64_common.c/h`、`src/main.c`、`CMakeLists.txt`、`tests/bootstrap/*`、`tests/scripts/*`）；文档与脚本已于 `a2063d9`/`bce50f7` 入库 | 中（两批代码工作量丢失，但不再牵连治理框架） | 动代码前先 `git status`；`AGENTS.md` §11 禁止覆盖未提交修改；优先把两批提交掉 | 中 |
+| RISK-10 | 未提交改动被覆盖 | **已解除**（2026-11-15T16:55）：积压的两批改动分三笔入库——`dac17c6`（T-05：`src/ir/`、`src/backend/x64_ir.*`、`src/codegen.c/h`、`src/main.c`、`CMakeLists.txt`、`tests/bootstrap/*`、`tests/scripts/*`）、`c37ace8`（TC-0004/0005/0006：`win_masm.c`、`test_runner.ps1`、`test.ps1`、`tests/limits/*`）、`a97cc2d`（文档与台账）。工作区现为干净 | 低（保留类目，防止再次堆积） | 动代码前先 `git status`；`AGENTS.md` §11 禁止覆盖未提交修改；一批改动跨会话没提交就该当风险处理 | 低 |
 | RISK-11 | 门禁误伤导致 `--no-verify` | 提交被拒且原因不合理；有人使用 `--no-verify` | 中（门禁失效） | 门禁规则带 `--selftest`；报错文案给修法（`process/document-versioning.md` §5） | 中 |
 | RISK-12 | `-Clean` 误删审计记录与提交门禁 | 执行 `.\build.ps1 -Clean` 后 `.ai/`、`.githooks/` 消失（未入库时不可恢复） | 高（审计轨迹与门禁同时失效） | **已缓解**：`-Clean` 改为白名单删除（`build/`、`tests/test_reports/`、`tests/_test_tmp/`、`documents/site/`），逐路径 `-LiteralPath` 并打印清单；`BUG-001` 记根因与验证 | 已缓解 |
 | RISK-13 | 换机器后 Ninja 缺失，回退 VS 生成器触发 MSBuild 环境变量重复键崩溃 | 新机器上 `.\build.ps1` 报 `The C compiler identification is unknown` 且日志含 `MSB6001` / `https_proxy` | 中（构建不可用，且报错指向编译器） | `build.ps1` 回退时打印明确警告；`09-operations.md` §4 给出判定方法与装 Ninja 的建议；根治需清理宿主环境的大小写重复变量 | 中 |
