@@ -23,13 +23,16 @@ $BuildDir = Join-Path $Root "build"
 $Config = if ($Release) { "Release" } else { "Debug" }
 
 # ---- Ensure VS build tools (ml64, link) are available ----
-$SetupEnv = Join-Path $Root "setup_env.ps1"
-$ml64 = Get-Command ml64.exe -ErrorAction SilentlyContinue
-if (-not $ml64) {
-    if (Test-Path $SetupEnv) {
+# 注意：这个检查只在真正要构建时才需要；-Clean 不依赖工具链，
+# 否则在没有 VS 的机器上连清理都做不了（BUG-001 修复时一并理顺）。
+function Ensure-BuildTools {
+    $setupEnv = Join-Path $Root "setup_env.ps1"
+    $ml64 = Get-Command ml64.exe -ErrorAction SilentlyContinue
+    if ($ml64) { return }
+
+    if (Test-Path -LiteralPath $setupEnv) {
         Write-Host "VS tools not found; running setup_env.ps1 ..." -ForegroundColor Yellow
-        & $SetupEnv
-        # vcvars sets up env variables; ml64 will be in PATH now
+        & $setupEnv
         $ml64 = Get-Command ml64.exe -ErrorAction SilentlyContinue
         if (-not $ml64) {
             Write-Error "ml64.exe still not found after running setup_env.ps1."
@@ -61,42 +64,62 @@ function Find-CMake {
     exit 1
 }
 
-$CMake = Find-CMake
-
 # ============================================================
-# Clean
+# Clean（不依赖工具链，先于一切检查执行）
 # ============================================================
 if ($Clean) {
-    Write-Host "Cleaning..." -ForegroundColor Yellow
+    Write-Host "Cleaning (whitelist)..." -ForegroundColor Yellow
 
-    # build/ directory
-    if (Test-Path $BuildDir) {
-        Remove-Item -Recurse -Force $BuildDir
+    # 只删除由本仓库工具生成、可再生的路径（BUG-001）。
+    # 严禁按扩展名通配或按 ".xxx" 目录名匹配：那会删掉 .ai/（审计记录）、
+    # .githooks/（提交门禁）以及用户自己的文件。
+    $CleanTargets = @(
+        "build",
+        "tests\test_reports",
+        "tests\_test_tmp",
+        "documents\site"
+    )
+
+    $removed = 0
+    $failed = @()
+    foreach ($rel in $CleanTargets) {
+        $target = Join-Path $Root $rel
+        if (-not (Test-Path -LiteralPath $target)) { continue }
+        Write-Host "  remove: $rel" -ForegroundColor DarkGray
+        # 逐项容错：某项被宿主策略拦下时，不应让其余项也不清（BUG-008）。
+        try {
+            Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction Stop
+            $removed++
+        } catch {
+            $failed += $rel
+            Write-Host "  FAILED: $rel" -ForegroundColor Yellow
+            Write-Host "          $($_.Exception.Message)" -ForegroundColor DarkYellow
+        }
     }
 
-    # Build artifact extensions (recursively clean from root)
-    $ArtifactExts = @("*.obj", "*.exe", "*.pdb", "*.ilk", "*.asm", "*.s")
-    Get-ChildItem -Path $Root -Recurse -Include $ArtifactExts -ErrorAction SilentlyContinue |
-        Where-Object { $_.DirectoryName -notlike "*$BuildDir*" } |
-        Remove-Item -Force -ErrorAction SilentlyContinue
+    if ($removed -eq 0 -and $failed.Count -eq 0) {
+        Write-Host "  nothing to remove." -ForegroundColor DarkGray
+    }
 
-    # Misc generated files at root
-    Remove-Item (Join-Path $Root "out.c") -ErrorAction SilentlyContinue
-    Remove-Item (Join-Path $Root "out2.c") -ErrorAction SilentlyContinue
-    Remove-Item (Join-Path $Root "test_out*.txt") -ErrorAction SilentlyContinue
+    # 根目录零散残留不自动清理：它们没有固定路径，删错了无法区分。
+    # 需要时请手工处理（列表见 .gitignore）。
+    if ($failed.Count -gt 0) {
+        Write-Host ""
+        Write-Host "Clean INCOMPLETE: $($failed -join ', ')" -ForegroundColor Red
+        Write-Host "  多为宿主的批量删除护栏所致（如 tests/_test_tmp 条目数超阈值）。" -ForegroundColor Yellow
+        Write-Host "  这些路径都在白名单内、可再生；可手工删除后重试。" -ForegroundColor Yellow
+        exit 1
+    }
 
-    # Temp / bootstrap directories (dot-prefixed)
-    Get-ChildItem -Path $Root -Directory -Filter ".*" -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -ne ".git" } |
-        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-
-    # Old named directories
-    Remove-Item (Join-Path $Root "build_cmake") -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item (Join-Path $Root "out") -Recurse -Force -ErrorAction SilentlyContinue
-
-    Write-Host "Clean done." -ForegroundColor Green
+    Write-Host "Clean done. Kept: .git/ .ai/ .githooks/ documents/*.md src/ tests/" -ForegroundColor Green
     exit 0
 }
+
+# ============================================================
+# 工具链检查与 CMake 定位（仅构建路径需要）
+# ============================================================
+Ensure-BuildTools
+$CMake = Find-CMake
 
 # ============================================================
 # Configure
@@ -116,11 +139,22 @@ if ($IsWindows -or $env:OS -eq "Windows_NT") {
     $msvc = Get-Command cl -ErrorAction SilentlyContinue
     if ($msvc) {
         Write-Host "Using MSVC toolchain" -ForegroundColor Gray
+        # 优先用 Ninja（BUG-006）：默认的 "Visual Studio ..." 生成器会调用 MSBuild，
+        # 而 MSBuild 在环境变量里同时存在 HTTP_PROXY 与 http_proxy 这类
+        # "仅大小写不同"的重复键时会抛 MSB6001（Dictionary 拒绝重复键），
+        # 表现为 "The C compiler identification is unknown"。Ninja 直接调用 cl，不经过 .NET。
+        $ninja = Get-Command ninja -ErrorAction SilentlyContinue
+        if ($ninja) {
+            Write-Host "Generator: Ninja ($($ninja.Source))" -ForegroundColor Gray
+            $Generator = @("-G", "Ninja")
+        } else {
+            Write-Host "Generator: default VS generator (ninja not found; MSBuild may fail on duplicate-case env vars)" -ForegroundColor Yellow
+        }
     } else {
         $mingw = Get-Command gcc -ErrorAction SilentlyContinue
         if ($mingw) {
             Write-Host "Using MinGW toolchain" -ForegroundColor Gray
-            $Generator = "-G", "MinGW Makefiles"
+            $Generator = @("-G", "MinGW Makefiles")
         }
     }
 }

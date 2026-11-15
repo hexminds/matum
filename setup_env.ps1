@@ -55,6 +55,103 @@ $envDump | ForEach-Object {
     }
 }
 
+# ============================================================
+# 补齐 Windows SDK（BUG-002）
+# ============================================================
+# vcvars64.bat 依赖 reg.exe 从注册表定位 Windows SDK。当 reg.exe 不可用
+# （被安全策略禁止、或在受限容器里）时，它只会导入 MSVC 部分，导致
+#   INCLUDE 缺 ucrt/um/shared  -> CMake 报 "No CMAKE_C_COMPILER could be found"
+#   PATH    缺 bin\<ver>\x64   -> 找不到 rc.exe，资源编译失败
+# 这里改为直接扫描文件系统，不依赖注册表，也不依赖 reg.exe。
+
+function Get-SdkVersionDirs([string]$Root) {
+    $inc = Join-Path $Root "Include"
+    if (-not (Test-Path -LiteralPath $inc)) { return @() }
+    Get-ChildItem -LiteralPath $inc -Directory -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.Name -match '^10\.' -and
+            (Test-Path -LiteralPath (Join-Path $_.FullName 'ucrt')) -and
+            (Test-Path -LiteralPath (Join-Path $_.FullName 'um')) -and
+            (Test-Path -LiteralPath (Join-Path $_.FullName 'shared'))
+        } |
+        Sort-Object -Property { try { [version]$_.Name } catch { [version]'0.0' } } -Descending
+}
+
+function Add-EnvPathList([string]$Name, [string[]]$Paths) {
+    $cur = [Environment]::GetEnvironmentVariable($Name, 'Process')
+    $parts = @()
+    if ($cur) { $parts = @($cur -split ';' | Where-Object { $_ }) }
+    foreach ($p in $Paths) {
+        if ($p -and (Test-Path -LiteralPath $p) -and ($parts -notcontains $p)) { $parts += $p }
+    }
+    Set-Item -Force "env:$Name" -Value ($parts -join ';')
+}
+
+$sdkRoot = $null
+$sdkVer = $null
+foreach ($candidate in @("${env:ProgramFiles(x86)}\Windows Kits\10", "${env:ProgramFiles}\Windows Kits\10")) {
+    if (-not $candidate) { continue }
+    $dirs = @(Get-SdkVersionDirs $candidate)
+    if ($dirs.Count -gt 0) {
+        $sdkRoot = $candidate
+        $sdkVer = $dirs[0].Name
+        break
+    }
+}
+
+if ($sdkRoot) {
+    $sdkInc = Join-Path $sdkRoot "Include\$sdkVer"
+    $sdkLib = Join-Path $sdkRoot "Lib\$sdkVer"
+    $sdkBin = Join-Path $sdkRoot "bin\$sdkVer\x64"
+
+    Add-EnvPathList 'INCLUDE' @(
+        (Join-Path $sdkInc 'ucrt'),
+        (Join-Path $sdkInc 'shared'),
+        (Join-Path $sdkInc 'um'),
+        (Join-Path $sdkInc 'winrt')
+    )
+    Add-EnvPathList 'LIB' @(
+        (Join-Path $sdkLib 'ucrt\x64'),
+        (Join-Path $sdkLib 'um\x64')
+    )
+    Add-EnvPathList 'PATH' @($sdkBin)
+
+    Write-Host ""
+    Write-Host "Windows SDK: $sdkVer  ($sdkRoot)" -ForegroundColor Cyan
+} else {
+    Write-Host ""
+    Write-Host "WARNING: Windows SDK 10 not found under:" -ForegroundColor Yellow
+    Write-Host "  ${env:ProgramFiles(x86)}\Windows Kits\10" -ForegroundColor Yellow
+    Write-Host "  ${env:ProgramFiles}\Windows Kits\10" -ForegroundColor Yellow
+    Write-Host "  INCLUDE/LIB 可能缺少 ucrt/um，CMake 配置会失败；请安装 'Windows 10/11 SDK' 组件。" -ForegroundColor Yellow
+}
+
+# ============================================================
+# 校验：缺件就明确报错，不要静默继续（BUG-002 的教训）
+# ============================================================
+$missing = @()
+if ($sdkRoot) {
+    if (-not (Test-Path -LiteralPath (Join-Path $sdkRoot "Include\$sdkVer\ucrt\stdio.h"))) { $missing += "ucrt\stdio.h" }
+    if (-not (Test-Path -LiteralPath (Join-Path $sdkRoot "Lib\$sdkVer\um\x64\kernel32.lib"))) { $missing += "um\x64\kernel32.lib" }
+} else {
+    $missing += "Windows SDK 10"
+}
+
+$rcCmd = Get-Command rc.exe -ErrorAction SilentlyContinue
+$clCmd = Get-Command cl.exe -ErrorAction SilentlyContinue
+if (-not $rcCmd) { $missing += "rc.exe（资源编译器，在 SDK 的 bin\<ver>\x64 下）" }
+if (-not $clCmd) { $missing += "cl.exe" }
+
+if ($missing.Count -gt 0) {
+    Write-Host ""
+    Write-Host "ERROR: 环境不完整，构建会失败。缺少：" -ForegroundColor Red
+    foreach ($m in $missing) { Write-Host "  - $m" -ForegroundColor Red }
+    Write-Host "请安装 Visual Studio 的 '使用 C++ 的桌面开发' 工作负载与 Windows SDK 后重开终端。" -ForegroundColor Yellow
+    # 注意：本脚本常以 `. .\setup_env.ps1` 方式被 dot-source，这里用 return 而不是 exit，
+    # 避免把调用方会话一起关掉。
+    return
+}
+
 # Verify key tools are visible
 Write-Host ""
 Write-Host "Verifying tools..." -ForegroundColor Cyan
@@ -79,6 +176,13 @@ if ($cl) {
 } else {
     Write-Host "  cl     : NOT FOUND" -ForegroundColor Red
 }
+
+if ($rcCmd) {
+    Write-Host "  rc     : $($rcCmd.Source)" -ForegroundColor Green
+} else {
+    Write-Host "  rc     : NOT FOUND" -ForegroundColor Red
+}
+Write-Host "  sdk    : $sdkVer" -ForegroundColor Green
 
 # Make the repository's system library modules (e.g. import "jsonc";)
 # resolvable from any working directory.

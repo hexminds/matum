@@ -46,11 +46,18 @@ try {
     Write-Host "[stage0] build matumc.exe with CMake" -ForegroundColor Yellow
     if (-not $NoClean) {
         & (Join-Path $Root "build.ps1") -Clean
+        # 清理不完整不阻断自举：后续产物会覆盖写，残留只是占空间。
+        # 但不能静默——要把"这次没清干净"说清楚。
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "[warn] clean incomplete; continuing (artifacts will be regenerated)" -ForegroundColor Yellow
+        }
     }
     $BuildArgs = @{}
     if (-not $Debug) { $BuildArgs.Release = $true }
 
-    & (Join-Path $Root "build.ps1") @BuildArgs
+    # stage0 只需要编译器产物，不应触发全量测试（BUG-007：旧实现未带 -SkipTest，
+    # 在配了删除护栏的机器上会因测试清理临时目录被拦而中断自举）。
+    & (Join-Path $Root "build.ps1") @BuildArgs -SkipTest
     if ($LASTEXITCODE -ne 0) {
         Fail "stage0 build failed"
     }
@@ -75,7 +82,13 @@ try {
     $Stage1Input = Join-Path $BootDir "stage1.mtm"
     $Stage2Input = Join-Path $BootDir "stage2.mtm"
 
-    Remove-Item $Stage1Exe, $Stage1Asm, $Stage1Obj, $Stage2Exe, $Stage2Asm, $Stage1Input, $Stage2Input -Force -ErrorAction SilentlyContinue
+    # 显式逐条删除（-LiteralPath）：逗号列表直接作位置参数在部分宿主包装层下
+    # 会丢参并报 "Remove-Item: missing path operand"（BUG-005）。
+    foreach ($p in @($Stage1Exe, $Stage1Asm, $Stage1Obj, $Stage2Exe, $Stage2Asm, $Stage1Input, $Stage2Input)) {
+        if (Test-Path -LiteralPath $p) {
+            Remove-Item -LiteralPath $p -Force
+        }
+    }
 
     # ------------------------------------------------------------
     # stage1: matumc.exe compiles matumc.mtm -> stage1.exe
