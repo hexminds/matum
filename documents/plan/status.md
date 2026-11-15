@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -20,8 +20,8 @@ source_of_truth: true
 | --- | --- |
 | 测量时间 | 构建与全量测试 `2026-11-15T17:21:00+08:00`（Release 重建后同一条命令内跑完） |
 | 被测编译器 | `build/matumc.exe`，**178 176 字节（Release）**，CMake + Ninja + MSVC 构建于 2026-11-15T17:21:00+08:00 |
-| 工作区基线提交 | `273635b docs(session): SESSION-06 收尾 …`（其上依次为 `93bf79f` 状态回填、`a97cc2d` 文档、`c37ace8` TC-0004~0006、`dac17c6` T-05、`bce50f7` 治理框架） |
-| 工作区状态 | **有未提交改动**：`build.ps1`（TC-0008 修 `verify.ps1` 假绿）与 `.ai/`、`documents/`（本批台账与文档） |
+| 工作区基线提交 | `c56decb fix(build): TC-0008 build.ps1 吞掉测试退出码，导致 verify.ps1 假绿`（其上为 `273635b` SESSION-06 收尾，再上 `93bf79f` 状态回填） |
+| 工作区状态 | **干净**（`git status --porcelain` 为空）。TC-0008 的 `build.ps1`、台账与文档已入库 |
 
 环境：
 
