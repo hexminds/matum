@@ -50,7 +50,9 @@ tests/test_reports/
 documents/site/
 
 # AI 工具运行时目录（会话记录、临时记忆）；审计轨迹以 .ai/ 为准，两者分工见 .ai/README.md
-.workbuddy/
+# 例外：.workbuddy/inbox/ 的交接单入库 —— 跨仓契约需要跨机器共享与留痕（2026-11-16 用户决定）
+.workbuddy/*
+!.workbuddy/inbox/
 
 # 外部分享工具的临时打包产物
 .trae-html-share-packages/
