@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -103,6 +103,40 @@ cl /nologo /std:c11 /utf-8 /D_CRT_SECURE_NO_WARNINGS /Isrc /Isrc\platform /Isrc\
 
 1. **只是语法**。`as` 是 cygwin/PE 目标，ELF 专有的重定位、`.cfi_*`、`@PLT` 形式没被覆盖（当前发射器只用 `.byte/.long/.quad/.zero/.section/.text/.data/.bss/.globl/.intel_syntax`，都是双方言通用伪指令，风险低但非零）。
 2. **链接和运行做不了**。产物调 `malloc/free/memcpy/memset/write/read` 且按 SysV 传参，MSYS2 的 `ld` 只支持 `i386pep/i386pe`，Windows CRT 也没有这些符号（`ld` 实测 `undefined reference to malloc`）。要跑起来仍然只有 Linux 一条路。
+
+### 4.2 用 MSYS2 的 mingw64 GCC 做第二编译器验证
+
+MSVC 是唯一必需工具链（`04-tech-selection.md` §3），但「同一份源码换个编译器还能编、还能跑全套件」是「代码是标准 C11 而不是 MSVC 方言」的直接证据。GCC 只在验证时用，**不进构建链路**。
+
+前置：MSYS2 装了 mingw64 工具链（`pacman --noconfirm -S --needed mingw-w64-x86_64-gcc`，本机实测 16.2.0）。
+
+```powershell
+$msys  = "C:\Users\<你>\Tools\msys64"
+$cmake = "C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+$ninja = "C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe"
+$env:PATH = "$msys\mingw64\bin;" + $env:PATH
+
+& $cmake -S . -B tests\_test_tmp\gccbuild -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" `
+    -DCMAKE_C_COMPILER="$msys\mingw64\bin\gcc.exe" -DCMAKE_BUILD_TYPE=Release
+& $cmake --build tests\_test_tmp\gccbuild
+```
+
+跑套件：根 `test.ps1` 按固定路径探测编译器、没有 `-Compiler` 参数，要跑全量只能临时换产物（**跑完必须还原**）：
+
+```powershell
+Copy-Item build\matumc.exe build\matumc-msvc.bak -Force
+Copy-Item tests\_test_tmp\gccbuild\matumc.exe build\matumc.exe -Force
+# … 跑套件 …
+Copy-Item build\matumc-msvc.bak build\matumc.exe -Force
+Remove-Item build\matumc-msvc.bak
+```
+
+只想跑一套时更省事：各套件脚本**有** `-Compiler` 参数，例如
+`.\tests\modules\test.ps1 -Compiler tests\_test_tmp\gccbuild\matumc.exe`。
+
+2026-11-15 取到的基线：**0 error / 22 warning，15 个套件全部 exit 0、130 PASS**；GCC 产物 288 478 字节（MSVC Release 178 176）。22 条警告里 6 条 `-Wunused-function` 是 MSVC `/W4` 不报的（`x64_ir.c` 两处「声明为 `static` 但从未定义」、`parser.c` 三个未调用函数、`irgen.c` 的 `emit_move`），属待清理的死代码，不是错误。
+
+两条边界：**这不是跨平台证据**（目标仍是 Windows/PE、仍走 MASM）；**一次连续全量可能不稳**——2026-11-15T17:40 那次在进入 `modules` 前停滞 5 分钟以上且无进程活动，改为逐套件跑则全部正常，原因未定性，先用逐套件方式。
 
 ## 5. 发布
 

@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -112,6 +112,7 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 | 提交门禁（`pre-commit`） | **已在真实提交中被调用**（2026-11-15T16:52） | 2026-11-15T15:41 先用 `git hook run pre-commit`（走 git 自己的 hook 解析）做双向验证：干净时 `[pre-commit] OK`、退出码 0；给 `01-charter.md` 追加一行而不升版后退出码 1 并报 `文档内容已变更但未升级版本`；`git checkout --` 还原后回 0。随后真实提交 `dac17c6`（T-05）时钩子**确实执行**：`[pre-commit] check_docs` → `doc_version` → `[pre-commit] OK`，退出码 0。注意钩子只拦文档门禁，代码验证仍要求人工跑 `verify.ps1`（钩子自己会提示这一点） |
 | 验证入口的退出码 | **可信**（2026-11-15T17:19 修复后） | `build.ps1` 曾吞掉 `test.ps1` 的 `exit 1`，导致 `verify.ps1` 在测试红时打 `VERIFY OK`（BUG-010）。已补 `$LASTEXITCODE` 冒泡并双向验证：3 个用例编译超时 → `build.ps1` 返回 1 → 正向全量 130/130 返回 0 |
 | 单次全量的稳定性 | **存在偶发单例假失败** | 2026-11-15T17:00 那次 `limits/test_runaway` 在编译阶段撞满 60 s 上限而 FAIL，同二进制单独重编 2.2 s、套件复跑 3/3。诱因在环境（`setup_env.ps1` 的 `vcvars64.bat` 调被拉黑的 `reg.exe`，被拦时导出的 `LIB`/`PATH` 可能不全，matumc 退回每次编译都走 vcvars）。**看到单例失败先复跑该套件，再判断是否回归**；超时保护只会中止，不会静默放过 |
+| 次要工具链（GCC 16.2） | **已验证：构建 + 全套件**（2026-11-15T17:45） | 用 MSYS2 的 `mingw-w64-x86_64-gcc 16.2.0` 配 CMake/Ninja 重建 `matumc.exe`（288 478 字节）：**0 error / 22 warning**（16 条 `-Wformat-truncation`、6 条 `-Wunused-function`），产物运行 `control_flow` 输出与 `ExpectOutput` 一致；逐套件跑完 15 个套件得 **130 PASS / 0 FAIL / 全部 exit 0**。这条只证明「同一平台换编译器仍成立」，**不是跨平台证据**（目标仍是 Windows/PE、仍走 MASM）；GCC 也不进 `04-tech-selection.md` §3 的必需工具链（TC-0009） |
 
 ## 6. 复现命令
 
@@ -166,6 +167,7 @@ python tools/gen_docs_site.py --check
 | 2026-11-15T17:00:00+08:00 | 提交后首次跑完整 `.\verify.ps1`，抓到**假绿**：输出同时含 `FAILURE: 1 test(s) failed.` 与 `VERIFY OK`，退出码 0（BUG-010）。失败用例是 `limits/test_runaway`，失败在编译阶段 `ml64/link exceeded 60000 ms`；同一二进制单独重编同一文件 2.2 s、套件单跑 3/3，判定为间歇性环境问题而非回归 | `.\verify.ps1`（108.8 s）、`tests/test_reports/results.json`、单独复现 |
 | 2026-11-15T17:19:00+08:00 | TC-0008：`build.ps1` 测试调用后补 `$LASTEXITCODE` 冒泡，`verify.ps1` 不再假绿。修复后 `.\verify.ps1` 全量 **130/130、`VERIFY OK`、退出码 0**（45 s，Debug 产物）；负向用 `MATUM_MASM_TIMEOUT_MS=1` 使 3 个用例编译失败，`build.ps1` 正确返回 **1** 并打印 `TEST FAILED (test.ps1 exit 1)` | `.\verify.ps1`、`.\build.ps1 -Test limits`（正反两个方向） |
 | 2026-11-15T17:21:00+08:00 | Release 重建后复跑全量：**130/130、0 失败、15 套件**，退出码 0，耗时 **38.8 s**。与 15:34 那次的 3 分 30 秒差异很大，最可能的原因是本次 `setup_env.ps1` 完整导出了 `LIB`/`PATH`（matumc 因此跳过每次编译的 `call vcvars64.bat`）——**这条只是推断，没有单独测量**；能确认的是单次全量的耗时对环境敏感，不能当性能指标用 | `.\build.ps1 -Release -SkipTest` + `.\test.ps1` |
+| 2026-11-15T17:45:00+08:00 | TC-0009：MSYS2 的 **mingw64 GCC 16.2** 首次作为第二编译器参与验证——CMake/Ninja 重建 `matumc.exe`（0 error / 22 warning），逐套件跑完 **130 PASS / 15 套件 exit 0**。此前「只依赖 C11 标准库」这条约束只有 MSVC 一个证据源；GCC 顺带报出 MSVC `/W4` 不报的 6 条 `-Wunused-function`（含 `x64_ir.c` 两处「声明为 static 但从没定义」）。**不构成跨平台证据**：目标仍是 Windows/PE + MASM | `pacman -S mingw-w64-x86_64-gcc`、`cmake -G Ninja -DCMAKE_C_COMPILER=<mingw64>\bin\gcc.exe`、逐套件 `.\test.ps1 -Category <名字>`（见 `09-operations.md` §4.2） |
 
 ## 8. 维护规则
 

@@ -17,3 +17,4 @@
 | TC-0006 | stage1.exe 缺失时给出显式告警，避免总数变少被误判为回归 | L1 | Done |
 | TC-0007 | 用 MSYS2 的 GNU as 校验 GAS 后端的生成物 | L1 | Done |
 | TC-0008 | 修 `verify.ps1` 假绿：`build.ps1` 吞掉测试退出码 | L1 | Done |
+| TC-0009 | 用 MSYS2 的 mingw64 GCC 重建 matumc 并跑全套件（第二编译器取证） | L1 | Done |
