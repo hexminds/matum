@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-16
@@ -47,7 +47,7 @@ source_of_truth: true
 | FR-24 | 诊断与退出码 | `06-low-level-design.md` §6 诊断契约 | — | `src/main.c`、各阶段 `*_diag` | 全部 `compile_error` 用例断言 stderr 片段；`--help` 退出码 0 | T-07 | 已覆盖 |
 | FR-25 | 测试框架与报告 | `process/tdd-policy.md` | ADR-0009 | `tests/scripts/test_runner.ps1`、`tests/scripts/gen_html.js` | `.\test.ps1` 自动发现全部套件并产出 `results.json` + `report.html` | — | 已覆盖 |
 | FR-26 | 命令行接口 | `06-low-level-design.md` §7 | — | `src/main.c` | `basics/`、`libpath/`、`test.ps1` 参数；`--help` 文案与实现对照 | — | 已覆盖 |
-| FR-27 | 规模上限与按需扩容 | `05-high-level-design.md` §3（自举固定数组） | — | `src/util/`、`matumc.mtm` | `limits/test_many_symbols`、`limits/test_many_literals` | T-08 | 部分 |
+| FR-27 | 规模上限与按需扩容 | `05-high-level-design.md` §3（自举固定数组） | — | `src/util/`、`matumc.mtm` | `limits/test_many_symbols`（5000 结构体 / 枚举常量 / 全局变量 / 函数）、`limits/test_many_literals`（5000 字符串 + 5000 浮点，TC-0011） | T-08 | 部分 |
 
 ## 2. 非功能需求
 
@@ -69,7 +69,7 @@ source_of_truth: true
 | 编号 | 缺口 | 影响的需求 | 处置 | 关联 |
 | --- | --- | --- | --- | --- |
 | GAP-01 | GAS 后端无运行时证据（语法层已由 GNU as 验证，链接与运行未证） | FR-20、NFR-03 | T-06 在 Linux 上跑通至少一套运行时用例；在此之前 `03-requirements.md` 只能声明「GAS 支持生成可汇编的代码」 | RISK-02 |
-| GAP-02 | 自举前端固定数组上限（`tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256）无超限行为约定 | FR-27 | T-08 定义超限诊断并加 `compile_error` 用例 | RISK-09 |
+| GAP-02 | 自举前端固定数组上限（`tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256）无超限行为约定 | FR-27 | T-08 定义超限诊断并加 `compile_error` 用例。**部分收窄（TC-0011，2026-11-16）**：实测最先撞到的是输入文件上限 131071 字节（超限显式报错，符合 NFR-05），`glob_*`/`fn_*` 256 已不是生效门槛（900 符号/81 KB 仍完整编译）；`tok_*`/`loc_*` 的超限行为仍无约定 | RISK-09 |
 | GAP-03 | 数组下标越界不做运行期检查（设计上如此） | FR-09 | 在 `08-security-privacy.md` 保持显式声明；不新增检查（属 Non-goal） | — |
 | GAP-04 | `compile_error` 用例的断言颗粒度不齐（部分只断言一句话，未断言行号） | FR-24、NFR-06 | T-07 统一为「文件:行: 原因」，并补齐行号断言 | — |
 

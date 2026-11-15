@@ -19,3 +19,4 @@
 | TC-0008 | 修 `verify.ps1` 假绿：`build.ps1` 吞掉测试退出码 | L1 | Done |
 | TC-0009 | 用 MSYS2 的 mingw64 GCC 重建 matumc 并跑全套件（第二编译器取证） | L1 | Done |
 | TC-0010 | 修 BUG-011：大栈帧缺少探测，Windows 上随机 `0xC0000005` | L1 | Done |
+| TC-0011 | limits 规模用例提升到 5000，关闭 G2「5000 符号 / 5000 字面量」 | L1 | Done |

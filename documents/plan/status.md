@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-16
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | 构建 `2026-11-16T01:33:50+08:00`；自举固定点 `01:35:31`；全量测试 `01:39:32` |
-| 被测编译器 | `build/matumc.exe`，**178 688 字节（Release）**，CMake + Ninja + MSVC 构建于 2026-11-16T01:33:50+08:00（比上版大 512 字节，来自 TC-0010 的栈探测代码） |
-| 工作区基线提交 | `06e1e74 chore(repo): 放行 .workbuddy/inbox/ 入库`（其上为 `3961219` 红线 11 例外、`95cf2f3` 红线 11） |
-| 工作区状态 | **有未提交改动**：TC-0010 的 `src/backend/x64_ir.c`、`tests/limits/*`、台账与文档（见 RISK-10） |
+| 测量时间 | 构建 `2026-11-16T01:46:35+08:00`；自举固定点 `01:35:31`（本轮未重跑，沿用上一轮结果）；全量测试 `01:47:21` |
+| 被测编译器 | `build/matumc.exe`，**370 176 字节（Debug）**，CMake + Ninja + MSVC 构建于 2026-11-16T01:46:35+08:00（由 `verify.ps1` 内部重建；Release 产物 178 688 字节，本轮未重建） |
+| 工作区基线提交 | `ed8cd5b docs(governance): TC-0010 收口 —— BUG-011 台账、状态数字与路线图校正` |
+| 工作区状态 | **有未提交改动**：TC-0011 的 `tests/limits/*` 与文档（见 RISK-10） |
 
 环境：
 
@@ -52,12 +52,12 @@ source_of_truth: true
 
 ## 3. 测试
 
-命令：`.\test.ps1`（全量，含 HTML 报告生成）
-结果：**131 通过 / 0 失败 / 15 个套件**，退出码 0，被测产物为 Release `build/matumc.exe`（178 688 字节，01:33:50 重建），单次全量耗时 **237 秒**。
+命令：`.\verify.ps1`（默认路径：Debug 构建 + 全量测试 + 文档门禁）
+结果：**131 通过 / 0 失败 / 15 个套件**，退出码 0，`VERIFY OK`，全程 **53 秒**，被测产物为 Debug `build/matumc.exe`（370 176 字节，01:46:35 重建）。
 
-> 本次 237 秒明显长于 11-15 的 38.8 秒，主要来自两处：新增的 `limits/test_many_statements`（6000 条语句，编译 + 汇编约 10 秒）以及本轮宿主删除配额全程耗尽（`[warn] 临时文件清理被环境拒绝` 反复出现，每套件各触发一次清理失败路径）。**单次全量耗时不能当性能指标**，先看当时的环境状态。
+> 上一轮（01:39）跑的是 Release 产物的 `.\test.ps1`，单次全量 **237 秒**；那次的额外耗时来自宿主删除配额全程耗尽（`[warn] 临时文件清理被环境拒绝` 反复出现，每套件各触发一次清理失败路径）。**单次全量耗时不能当性能指标**，先看当时的环境状态与产物配置。
 
-> 同一批改动也跑过 `.\verify.ps1`（默认 Debug 产物，370 176 字节）：**130/130、`VERIFY OK`、退出码 0、45 秒**。这是 TC-0008 修复后的正向取证，见 §7 17:19 那条。
+> 本轮 TC-0011 把两个规模用例提到 5000，`limits` 套件单跑（`.\tests\limits\test.ps1`）从约 8 秒升到约 15 秒：5000 规模文件各需约 2.5 s 编译，另外测试运行器为报告采集中间表示会再编译一次（`--tokens --ast --ir`，输出 6.2 MB / 2.6 MB）。全量因此从 45 s 升到 53 s。
 
 > **这条基线有一个前置条件：`bootstrap/stage1.exe` 必须存在。** `bootstrap` 套件的 stage1 段（10 个用例）由 `if (Test-Path $RootDir\bootstrap\stage1.exe)` 守卫，而 `bootstrap/` 整个目录被 `.gitignore` 忽略。**没有 `stage1.exe` 时总数会少 10 个**（`bootstrap` 变成 10/10），这不是回归，是条件跳过。跑全量前先确认 `.\bootstrap.ps1 -NoClean` 跑过；`test.ps1` 现在会自己 `[warn]` 提示（TC-0006），不必靠人比对数字。
 
@@ -74,7 +74,9 @@ source_of_truth: true
 | datatypes | 34/34 | io | 3/3 |
 | jsonc | 6/6 | **合计** | **131/131** |
 
-> 与上次 130/130 的**唯一**差别是 `limits/test_many_statements`（TC-0010，BUG-011）：单函数 6000 条语句，栈帧约 48 KB。修复前它在 Windows 上稳定以 `0xC0000005` 崩溃（见 §5「大栈帧」行），现在通过。
+> 与 130/130 那一轮的差别是 `limits/test_many_statements`（TC-0010，BUG-011）：单函数 6000 条语句，栈帧约 48 KB。修复前它在 Windows 上稳定以 `0xC0000005` 崩溃（见 §5「大栈帧」行），现在通过。
+>
+> 本轮 TC-0011 把两个规模用例的规模从 300 符号 / 1100+300 字面量提到 **5000 结构体 / 5000 枚举常量 / 5000 全局变量 / 5000 函数**与 **5000 字符串 + 5000 浮点字面量**：用例数不变（仍 131），但覆盖的语义从「刚越过旧上限 256/1024」变成「表按需增长」，期望输出相应改为 `7/4999/4999/4999` 与 `lit4999/4999.5`。
 >
 > `limits/test_runaway`（TC-0005）仍在：它编译一个 `while (1 == 1)` 恒真循环，`TimeoutSec = 2`，`ExpectExit = -1`，期望输出 `[TIMEOUT after 2s]`。这条用例把「超时保护失效」变成了可见的失败——机制被改回死等时，它会挂住而不是假装通过。
 >
@@ -112,7 +114,7 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 | GAS 生成物语法 | **已验证**（2026-11-15T16:26） | 用 MSYS2 的 GNU as（binutils 2.47，`x86_64-pc-cygwin`）汇编 `-S` 产物：**113 个可编译用例全部零报错**，`backend_gas.c` 不再是「只参与编译」。其余 36 个未产出 `.s` 的用例逐个核对后可归为四类：31 个套件声明为 `compile_error` 的用例、`cycle_a/b` 两个辅助模块、需要 `-L` 的 `libpath` 用例、以及 2 个未被任何套件引用的遗留文件（`datatypes/test_enum.mtm`、`test_enum_bad_arith.mtm`），**没有一个是被汇编器拒绝的** |
 | GAS / Linux 链接与运行 | **仍无证据，且本机不可得** | GAS 产物调 `malloc/free/realloc/memcpy/memmove/memset/memcmp/write/read`（SysV 传参），靠 Linux libc + crt 收口；MSYS2 的 `ld` 只支持 `i386pep/i386pe`（无 ELF 仿真），Windows CRT 亦无这些符号（`ld` 实测报 `undefined reference to malloc`）。`wsl.exe` 仍在安全策略的 Program Blacklist（`wsl -l -q` 直接被拒，标注不可批准）。要取证需另一台 Linux 机器（RISK-02、GAP-01） |
 | 全新机器首次构建 | **未验证** | 本轮修复依赖本机 `ninja` 存在；缺 Ninja 的回退路径会触发 MSBuild 重复键问题（RISK-13） |
-| 自举前端规模上限 | **未定义超限行为** | RISK-09、GAP-02 |
+| 自举前端规模上限 | **门槛是输入文件 131071 字节，不是符号条目数**（2026-11-16T01:47 实测） | 5000 符号文件（474 853 字节）直接 `error: input file exceeds 131071 bytes`（显式拒绝，非静默截断）；900 符号（81 743 字节）与 300 符号（27 143 字节）都能完整编译，产物里 `g899`/`fn899` 均在。**推论**：GAP-02 记的 `glob_*`/`fn_*` 256 上限已不是最先撞到的天花板，5000 规模的常驻用例只能经 C 版编译器取证（RISK-09、GAP-02 待重估） |
 | 提交门禁（`pre-commit`） | **已在真实提交中被调用**（2026-11-15T16:52） | 2026-11-15T15:41 先用 `git hook run pre-commit`（走 git 自己的 hook 解析）做双向验证：干净时 `[pre-commit] OK`、退出码 0；给 `01-charter.md` 追加一行而不升版后退出码 1 并报 `文档内容已变更但未升级版本`；`git checkout --` 还原后回 0。随后真实提交 `dac17c6`（T-05）时钩子**确实执行**：`[pre-commit] check_docs` → `doc_version` → `[pre-commit] OK`，退出码 0。注意钩子只拦文档门禁，代码验证仍要求人工跑 `verify.ps1`（钩子自己会提示这一点） |
 | 验证入口的退出码 | **可信**（2026-11-15T17:19 修复后） | `build.ps1` 曾吞掉 `test.ps1` 的 `exit 1`，导致 `verify.ps1` 在测试红时打 `VERIFY OK`（BUG-010）。已补 `$LASTEXITCODE` 冒泡并双向验证：3 个用例编译超时 → `build.ps1` 返回 1 → 正向全量 130/130 返回 0 |
 | 单次全量的稳定性 | **存在偶发单例假失败** | 2026-11-15T17:00 那次 `limits/test_runaway` 在编译阶段撞满 60 s 上限而 FAIL，同二进制单独重编 2.2 s、套件复跑 3/3。诱因在环境（`setup_env.ps1` 的 `vcvars64.bat` 调被拉黑的 `reg.exe`，被拦时导出的 `LIB`/`PATH` 可能不全，matumc 退回每次编译都走 vcvars）。**看到单例失败先复跑该套件，再判断是否回归**；超时保护只会中止，不会静默放过 |
@@ -174,6 +176,7 @@ python tools/gen_docs_site.py --check
 | 2026-11-15T17:21:00+08:00 | Release 重建后复跑全量：**130/130、0 失败、15 套件**，退出码 0，耗时 **38.8 s**。与 15:34 那次的 3 分 30 秒差异很大，最可能的原因是本次 `setup_env.ps1` 完整导出了 `LIB`/`PATH`（matumc 因此跳过每次编译的 `call vcvars64.bat`）——**这条只是推断，没有单独测量**；能确认的是单次全量的耗时对环境敏感，不能当性能指标用 | `.\build.ps1 -Release -SkipTest` + `.\test.ps1` |
 | 2026-11-15T17:45:00+08:00 | TC-0009：MSYS2 的 **mingw64 GCC 16.2** 首次作为第二编译器参与验证——CMake/Ninja 重建 `matumc.exe`（0 error / 22 warning），逐套件跑完 **130 PASS / 15 套件 exit 0**。此前「只依赖 C11 标准库」这条约束只有 MSVC 一个证据源；GCC 顺带报出 MSVC `/W4` 不报的 6 条 `-Wunused-function`（含 `x64_ir.c` 两处「声明为 static 但从没定义」）。**不构成跨平台证据**：目标仍是 Windows/PE + MASM | `pacman -S mingw-w64-x86_64-gcc`、`cmake -G Ninja -DCMAKE_C_COMPILER=<mingw64>\bin\gcc.exe`、逐套件 `.\test.ps1 -Category <名字>`（见 `09-operations.md` §4.2） |
 | 2026-11-16T01:40:00+08:00 | TC-0010 修 BUG-011：单函数栈帧 ≥ 4 KB 时 Windows 上随机 `0xC0000005`（序言一次性 `sub rsp` 跳过 guard page）。`x64_ir.c` 改为逐页探测；6000 条语句的探针从 **6/6 崩**变为 **6/6 通过**，小帧汇编逐字节未变，固定点 SHA256 未变。新增常驻用例 `limits/test_many_statements`，全量升至 **131/131** | `cdb -c "sxe av; g"` 抓故障帧；手工插入探测循环后 12/12 正常；`.\bootstrap.ps1 -NoClean`、`.\test.ps1` |
+| 2026-11-16T01:48:00+08:00 | TC-0011：`limits` 两个规模用例提到 **5000**（5000 结构体 / 枚举常量 / 全局变量 / 函数、5000+5000 字面量），由 `tests/limits/gen_scale.py` 生成；用例数不变，期望输出改为 `7/4999/4999/4999` 与 `lit4999/4999.5`。顺带实测自举前端的真实门槛是**输入文件 131071 字节**而非符号条目数（900 符号仍完整编译）。全量 **131/131**、`verify.ps1` 53 秒 | `.\verify.ps1`；`.\tests\limits\test.ps1`（15 秒）；`bootstrap\stage1.exe` 对照 300/900/5000 三档输入 |
 
 ## 8. 维护规则
 
