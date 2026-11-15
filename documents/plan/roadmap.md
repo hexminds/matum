@@ -1,10 +1,10 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-11-16
 source_of_truth: true
 ---
 
@@ -30,7 +30,7 @@ source_of_truth: true
 | T-02 | 改造既有设计文档 | 补 frontmatter、索引登记、HTML 降级为历史副本 | T-01 | 本批完成 |
 | T-03 | 建立运行时记录 | `.ai/`（任务卡、会话交接、缺陷台账） | T-01 | 本批完成 |
 | T-04 | 门禁与验证入口 | `tools/check_docs.py`、`doc_version.py`、`gen_docs_site.py`、`notify.py`、`verify.ps1`、`.githooks/pre-commit` | T-01 | 本批完成 |
-| T-05 | M1 收口：IR/后端改造入库 | 提交 `src/ir/`、`src/backend/x64_ir.*` 与文档同步 | — | 待办（工作区已有未提交改动） |
+| T-05 | M1 收口：IR/后端改造入库 | 提交 `src/ir/`、`src/backend/x64_ir.*` 与文档同步 | — | 完成（`dac17c6`，2026-11-15） |
 | T-06 | GAS 路径运行时验证 | 在 Linux 或 WSL/MinGW 跑通 `bootstrap` 之外的套件，或明确降级声明 | T-05 | 待办 |
 | T-07 | 诊断质量提升 | 统一错误格式（文件:行: 原因），补齐缺失的行号定位 | — | 待办 |
 | T-08 | 规模上限与内存审计 | `limits` 套件扩容；自举前端固定数组上限登记 | T-05 | 待办 |
@@ -49,7 +49,7 @@ M1 收口（T-05）──▶ M3（T-06 / T-07 / T-08）──▶ Gate G2 ──�
 ```
 
 - **T-01～T-04 不改任何编译器代码**：只新增文档与工具；`build.ps1`/`test.ps1` 的可用性不得变化（`-Clean` 的目录保护属安全性修复，单独登记缺陷）。
-- **T-05 只做"入库与文档同步"**：不顺手改语义。IR 改造的等价性由既有 129 个用例 + 固定点保证。
+- **T-05 只做"入库与文档同步"**：不顺手改语义。IR 改造的等价性由既有全量用例（数字见 `plan/status.md` §3）+ 固定点保证。
 - **T-06 之前不得声称"跨平台支持"**：当前只能写"Windows 实测 + Linux 编译期验证"（RISK-02）。
 - **T-09 之前不得在文档里把 `require` 写成可用**：`design/模块设计.md` 是草案（ADR-0005）。
 
@@ -59,8 +59,8 @@ M1 收口（T-05）──▶ M3（T-06 / T-07 / T-08）──▶ Gate G2 ──�
 
 - [x] `python tools/check_docs.py` 0 error，且 `--selftest` 通过（2026-11-15）
 - [x] `python tools/doc_version.py --check` 无"未升版/连升两级"（2026-11-15；新增文件只校验初始 0.1，真实周期待首次提交后生效）
-- [ ] `.\verify.ps1 -DocsOnly` 通过 —— **受阻**：工作区存在未提交的代码改动（T-05），脚本按设计拒绝只验文档
-- [x] 全量测试全绿（`.\test.ps1`：129 通过 / 0 失败 / 15 套件，2026-11-15T14:18+08:00）
+- [ ] `.\verify.ps1 -DocsOnly` 通过 —— 该入口要求工作区无代码改动；T-05 入库后不再受阻，但仍需在干净工作区上跑一次才算核对。受控文档门禁可拆成四条命令单独验证（`check_docs`／`--selftest`／`doc_version`／`gen_docs_site`），历次结果见 `plan/status.md` §4
+- [x] 全量测试全绿（`.\test.ps1`，最近一次数字见 `plan/status.md` §3——用例数只在该文件写，避免过期）
 - [x] 固定点一致（根 `bootstrap.ps1`，stage1/stage2 汇编 SHA256 相等，2026-11-15T14:25:11+08:00）
 - [x] 所有既有文档已在 `00-index.md` 登记，无未登记文件
 - [x] `AGENTS.md` 与 `process/` 无相互矛盾条目
@@ -69,7 +69,7 @@ M1 收口（T-05）──▶ M3（T-06 / T-07 / T-08）──▶ Gate G2 ──�
 
 - [ ] GAS 路径至少一套运行时用例通过（或明确写下"不支持"并更新 FR-20）
 - [ ] `compile_error` 用例全部带行号断言
-- [ ] `limits` 套件覆盖到 5000 符号 / 5000 字面量
+- [ ] `limits` 套件覆盖到 5000 符号 / 5000 字面量 —— **部分**：单函数 6000 条语句的栈帧回归已纳入（TC-0010），5000 符号/字面量尚未成为常驻用例；做规模探针时先撞上的是 BUG-011（大栈帧 AV），已修复
 - [ ] 诊断格式统一（文件:行: 原因）
 
 ## 5. 风险与后续

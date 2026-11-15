@@ -1,10 +1,10 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-11-16
 source_of_truth: true
 ---
 
@@ -57,7 +57,7 @@ source_of_truth: true
 | NFR-02 | 零第三方运行时依赖 | `01-charter.md` §8、`04-tech-selection.md` §3 | ADR-0002 | `CMakeLists.txt` | 构建期审查：无 `find_package` 第三方项、`src/` 无 vendor 目录 | — | 已覆盖 |
 | NFR-03 | 跨平台 | `04-tech-selection.md` §2 | ADR-0006 | `src/platform/` | Windows 全套件；GAS 生成物经 GNU as 汇编通过（语法层）；Linux 的链接与运行仍无证据（本机 `wsl.exe` 被安全策略禁用、MSYS2 `ld` 无 ELF 仿真，取证需另一台 Linux 机器，见 `plan/status.md` §5） | T-06 | 部分 |
 | NFR-04 | 构建可重复 | `04-tech-selection.md` §3 | ADR-0002 | `CMakeLists.txt`、`build.ps1` | `.\build.ps1` 与 `-Release` 均可构建 | — | 已覆盖 |
-| NFR-05 | 内存与资源 | `design/memory.md`、`implementation/memory-implementation.md` | — | `src/util/` | `memory/test_alloc`、`test_views`、`test_strbuf`、`test_vec`、`test_bytebuffer` | T-08 | 已覆盖 |
+| NFR-05 | 内存与资源 | `design/memory.md`、`implementation/memory-implementation.md` | — | `src/util/` | 堆侧：`memory/test_alloc`、`test_views`、`test_strbuf`、`test_vec`、`test_bytebuffer`；栈侧：`limits/test_many_statements` 锁住「大栈帧不崩」（BUG-011），但**栈帧随语句数线性增长**、上限仍是默认 1 MB（RISK-16） | T-08 | 部分 |
 | NFR-06 | 诊断可读 | `06-low-level-design.md` §6 | — | 各阶段诊断出口 | 全部 `compile_error` 用例断言中文文案片段 | T-07 | 已覆盖 |
 | NFR-07 | 文档与实现一致 | `01-charter.md` §5 I-07 | ADR-0010、ADR-0011 | `documents/`、`tools/` | `python tools/check_docs.py`（含 `--selftest`）；本矩阵无空行 | T-11 | 已覆盖 |
 | NFR-08 | 许可合规 | `01-charter.md` §8、`08-security-privacy.md` §5 | — | 根 `LICENSE`/`NOTICE`、`platform/` | 依赖清单审查；无 GPL/LGPL 代码或依赖 | — | 已覆盖 |

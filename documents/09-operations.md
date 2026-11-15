@@ -1,10 +1,10 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-11-16
 source_of_truth: true
 ---
 
@@ -72,6 +72,7 @@ git config core.hooksPath .githooks   # 启用提交前门禁（每台机器一�
 | `verify.ps1` 最后打 `VERIFY OK`，但日志里明确写着 `FAILURE: N test(s) failed.` | 曾经的真 bug（BUG-010）：`build.ps1` 调用 `test.ps1` 后不看 `$LASTEXITCODE`，末尾无条件 `exit 0`，`verify.ps1` 被骗 | 已在 TC-0008 修复（`build.ps1` 非零即带原码 `exit`）。**若再次出现**，先看 `build.ps1` 测试调用段是否还在，别去改 `verify.ps1` |
 | 同上，但工具链其实是好的（把预算调到秒级做实验时） | 该预算覆盖整条 `cmd /c call build.bat`：`call vcvars64.bat` 的往返 + `ml64` 汇编都算在里面。走回退分支时实测 1.8–2.7 s（2026-11-15，样本 5 次），偶尔一次会超 4 s | 实验时给 ≥ 30 s；`MATUM_MASM_TIMEOUT_MS=4000` 这类紧预算会产出"假挂起"结论。默认 60 s 对单文件编译是够的 |
 | 排查"到底走没走 vcvars" | 两条分支的日志不同：跳过时打印 `asm: ml64/link found in PATH, skipping vcvars64.bat`（需要 `--verbose`）；回退时没有这行，且 `find_vcvars` 是靠 `vswhere` 的**全路径**定位，**不依赖 `PATH`** | 想复现回退分支：把 `PATH` 剥成 `C:\Windows\System32;C:\Windows` 并清空 `LIB`，编译仍应成功（已验证） |
+| 编出的程序一启动就退出，退出码 `-1073741819`（`0xC0000005`），且**时崩时不崩**；源码里没有指针或递归 | Windows 栈按需提交，序言一次性 `sub rsp, N` 跳过 guard page，写帧底部落进未提交页（BUG-011，TC-0010 已修）。触发门槛：单函数栈帧 ≳ 进入函数时已提交的栈区（6000 条语句 ≈ 48 KB 就稳定复现） | 先看生成的 `.asm` 里该函数的 `sub rsp`：帧 ≥ 4096 时应能看到 `matum_sp<N>` 探测循环，没有就是旧产物，重建即可。若仍崩，用 `cdb -c "sxe av; g" <exe>` 取故障帧——`WARNING: Stack overflow detected` 是同一族的信号 |
 | 用例结果里出现 `[TIMEOUT after 60s]` 并判 `FAIL` | 被测程序死循环或等待 stdin（`test_runner.ps1` 的运行超时） | 用 `$env:MATUM_RUN_TIMEOUT_SEC` 调整；根因通常是用例本身，别只调大超时。**只有 `limits/test_runaway` 是故意超时**（`TimeoutSec=2`），它的 `FAIL` 意味着超时保护本身坏了 |
 | `.\test.ps1` 长时间停在某个用例不前进（既不 PASS 也不 FAIL） | 若仍在跑旧产物/旧脚本，可能是僵死。当前实现已有超时兜底，正常应在 60 s 内给出结论 | 判定顺序：① 看 `matumc` 进程 CPU 是否停在接近 0；② 看 `tests/_test_tmp/<Suite>-<pid>/.matum_masm_*/` 里是否只有 `build.bat` 而没有 `obj`。两条都命中即为挂起，**杀掉自己启动的那个 `matumc` 进程**（不要按进程名批量杀） |
 

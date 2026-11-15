@@ -1,10 +1,10 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-11-16
 source_of_truth: true
 ---
 
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | 构建与全量测试 `2026-11-15T17:21:00+08:00`（Release 重建后同一条命令内跑完） |
-| 被测编译器 | `build/matumc.exe`，**178 176 字节（Release）**，CMake + Ninja + MSVC 构建于 2026-11-15T17:21:00+08:00 |
-| 工作区基线提交 | `c56decb fix(build): TC-0008 build.ps1 吞掉测试退出码，导致 verify.ps1 假绿`（其上为 `273635b` SESSION-06 收尾，再上 `93bf79f` 状态回填） |
-| 工作区状态 | **干净**（`git status --porcelain` 为空）。TC-0008 的 `build.ps1`、台账与文档已入库 |
+| 测量时间 | 构建 `2026-11-16T01:33:50+08:00`；自举固定点 `01:35:31`；全量测试 `01:39:32` |
+| 被测编译器 | `build/matumc.exe`，**178 688 字节（Release）**，CMake + Ninja + MSVC 构建于 2026-11-16T01:33:50+08:00（比上版大 512 字节，来自 TC-0010 的栈探测代码） |
+| 工作区基线提交 | `06e1e74 chore(repo): 放行 .workbuddy/inbox/ 入库`（其上为 `3961219` 红线 11 例外、`95cf2f3` 红线 11） |
+| 工作区状态 | **有未提交改动**：TC-0010 的 `src/backend/x64_ir.c`、`tests/limits/*`、台账与文档（见 RISK-10） |
 
 环境：
 
@@ -53,7 +53,9 @@ source_of_truth: true
 ## 3. 测试
 
 命令：`.\test.ps1`（全量，含 HTML 报告生成）
-结果：**130 通过 / 0 失败 / 15 个套件**，退出码 0，被测产物为 Release `build/matumc.exe`（178 176 字节，17:21:00 重建），单次全量耗时 **38.8 秒**。
+结果：**131 通过 / 0 失败 / 15 个套件**，退出码 0，被测产物为 Release `build/matumc.exe`（178 688 字节，01:33:50 重建），单次全量耗时 **237 秒**。
+
+> 本次 237 秒明显长于 11-15 的 38.8 秒，主要来自两处：新增的 `limits/test_many_statements`（6000 条语句，编译 + 汇编约 10 秒）以及本轮宿主删除配额全程耗尽（`[warn] 临时文件清理被环境拒绝` 反复出现，每套件各触发一次清理失败路径）。**单次全量耗时不能当性能指标**，先看当时的环境状态。
 
 > 同一批改动也跑过 `.\verify.ps1`（默认 Debug 产物，370 176 字节）：**130/130、`VERIFY OK`、退出码 0、45 秒**。这是 TC-0008 修复后的正向取证，见 §7 17:19 那条。
 
@@ -64,21 +66,23 @@ source_of_truth: true
 | 套件 | 通过/总数 | 套件 | 通过/总数 |
 | --- | --- | --- | --- |
 | arrays | 4/4 | libpath | 5/5 |
-| asm | 3/3 | limits | 3/3 |
+| asm | 3/3 | limits | 4/4 |
 | basics | 10/10 | memory | 5/5 |
 | bootstrap | 20/20 | modules | 13/13 |
 | class | 16/16 | strings | 2/2 |
 | control_flow | 1/1 | functions | 5/5 |
 | datatypes | 34/34 | io | 3/3 |
-| jsonc | 6/6 | **合计** | **130/130** |
+| jsonc | 6/6 | **合计** | **131/131** |
 
-> 与上次 129/129 的**唯一**差别是 `limits/test_runaway`（TC-0005）：它编译一个 `while (1 == 1)` 恒真循环，`TimeoutSec = 2`，`ExpectExit = -1`，期望输出 `[TIMEOUT after 2s]`。这条用例同时把「超时保护失效」变成了可见的失败——机制被改回死等时，它会挂住而不是假装通过。
+> 与上次 130/130 的**唯一**差别是 `limits/test_many_statements`（TC-0010，BUG-011）：单函数 6000 条语句，栈帧约 48 KB。修复前它在 Windows 上稳定以 `0xC0000005` 崩溃（见 §5「大栈帧」行），现在通过。
+>
+> `limits/test_runaway`（TC-0005）仍在：它编译一个 `while (1 == 1)` 恒真循环，`TimeoutSec = 2`，`ExpectExit = -1`，期望输出 `[TIMEOUT after 2s]`。这条用例把「超时保护失效」变成了可见的失败——机制被改回死等时，它会挂住而不是假装通过。
 >
 > 该用例的循环确实挂在被测程序里，不是被编译器优化掉：直接启动编译产物，3 秒后仍未退出（手动 `Kill()` 结束）。
 
 报告产物：`tests/test_reports/results.json`、`tests/test_reports/report.html`（均 gitignore）。
 
-> 本次运行全程删除配额耗尽（`count:50`）。测试运行器在**每个套件进程**里首次清理失败时打印一次 `[warn]` 后短路上报，全程共 12 次，**继续跑完全部 130 个用例**。修复前同样的条件会把测试中断在 `asm` 套件。
+> 本次运行全程删除配额耗尽（`count:50`）。测试运行器在**每个套件进程**里首次清理失败时打印一次 `[warn]` 后短路上报，全程共 12 次，**继续跑完全部 131 个用例**。修复前同样的条件会把测试中断在 `asm` 套件。
 
 ## 4. 文档门禁
 
@@ -113,6 +117,7 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 | 验证入口的退出码 | **可信**（2026-11-15T17:19 修复后） | `build.ps1` 曾吞掉 `test.ps1` 的 `exit 1`，导致 `verify.ps1` 在测试红时打 `VERIFY OK`（BUG-010）。已补 `$LASTEXITCODE` 冒泡并双向验证：3 个用例编译超时 → `build.ps1` 返回 1 → 正向全量 130/130 返回 0 |
 | 单次全量的稳定性 | **存在偶发单例假失败** | 2026-11-15T17:00 那次 `limits/test_runaway` 在编译阶段撞满 60 s 上限而 FAIL，同二进制单独重编 2.2 s、套件复跑 3/3。诱因在环境（`setup_env.ps1` 的 `vcvars64.bat` 调被拉黑的 `reg.exe`，被拦时导出的 `LIB`/`PATH` 可能不全，matumc 退回每次编译都走 vcvars）。**看到单例失败先复跑该套件，再判断是否回归**；超时保护只会中止，不会静默放过 |
 | 次要工具链（GCC 16.2） | **已验证：构建 + 全套件**（2026-11-15T17:45） | 用 MSYS2 的 `mingw-w64-x86_64-gcc 16.2.0` 配 CMake/Ninja 重建 `matumc.exe`（288 478 字节）：**0 error / 22 warning**（16 条 `-Wformat-truncation`、6 条 `-Wunused-function`），产物运行 `control_flow` 输出与 `ExpectOutput` 一致；逐套件跑完 15 个套件得 **130 PASS / 0 FAIL / 全部 exit 0**。这条只证明「同一平台换编译器仍成立」，**不是跨平台证据**（目标仍是 Windows/PE、仍走 MASM）；GCC 也不进 `04-tech-selection.md` §3 的必需工具链（TC-0009） |
+| 大栈帧程序（单函数栈帧 ≥ 4 KB） | **已验证修复**（2026-11-16T01:40） | Windows 的栈按需提交，序言一次性 `sub rsp, N` 会跳过 guard page，深处写入落进未提交页 → `0xC0000005`，且随进入函数时已提交页数随机发作（BUG-011）。修复前 6000 条语句的程序 **6/6 崩**；`x64_ir.c` 改为帧 ≥ 4096 时逐页探测后 **6/6 通过**，并加入常驻用例 `limits/test_many_statements`。小帧程序汇编**逐字节未变**（`control_flow` 的 `.asm` SHA256 前后同为 `19DAB1AC…1CB3`）。栈帧仍随语句数线性增长，深帧程序迟早撞 1 MB 上限（RISK-16） |
 
 ## 6. 复现命令
 
@@ -128,7 +133,7 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 #    -NoClean 跳过清理：默认路径会在 tests/_test_tmp 的批量删除处被宿主配额拦下（BUG-004）
 .\bootstrap.ps1 -NoClean
 
-# 4) 测试（预期 130 / 0 失败 / 15 套件）
+# 4) 测试（预期 131 / 0 失败 / 15 套件）
 .\test.ps1
 
 # 5) 白名单清理（只删 build/、tests/test_reports/、tests/_test_tmp/、documents/site/）
@@ -168,6 +173,7 @@ python tools/gen_docs_site.py --check
 | 2026-11-15T17:19:00+08:00 | TC-0008：`build.ps1` 测试调用后补 `$LASTEXITCODE` 冒泡，`verify.ps1` 不再假绿。修复后 `.\verify.ps1` 全量 **130/130、`VERIFY OK`、退出码 0**（45 s，Debug 产物）；负向用 `MATUM_MASM_TIMEOUT_MS=1` 使 3 个用例编译失败，`build.ps1` 正确返回 **1** 并打印 `TEST FAILED (test.ps1 exit 1)` | `.\verify.ps1`、`.\build.ps1 -Test limits`（正反两个方向） |
 | 2026-11-15T17:21:00+08:00 | Release 重建后复跑全量：**130/130、0 失败、15 套件**，退出码 0，耗时 **38.8 s**。与 15:34 那次的 3 分 30 秒差异很大，最可能的原因是本次 `setup_env.ps1` 完整导出了 `LIB`/`PATH`（matumc 因此跳过每次编译的 `call vcvars64.bat`）——**这条只是推断，没有单独测量**；能确认的是单次全量的耗时对环境敏感，不能当性能指标用 | `.\build.ps1 -Release -SkipTest` + `.\test.ps1` |
 | 2026-11-15T17:45:00+08:00 | TC-0009：MSYS2 的 **mingw64 GCC 16.2** 首次作为第二编译器参与验证——CMake/Ninja 重建 `matumc.exe`（0 error / 22 warning），逐套件跑完 **130 PASS / 15 套件 exit 0**。此前「只依赖 C11 标准库」这条约束只有 MSVC 一个证据源；GCC 顺带报出 MSVC `/W4` 不报的 6 条 `-Wunused-function`（含 `x64_ir.c` 两处「声明为 static 但从没定义」）。**不构成跨平台证据**：目标仍是 Windows/PE + MASM | `pacman -S mingw-w64-x86_64-gcc`、`cmake -G Ninja -DCMAKE_C_COMPILER=<mingw64>\bin\gcc.exe`、逐套件 `.\test.ps1 -Category <名字>`（见 `09-operations.md` §4.2） |
+| 2026-11-16T01:40:00+08:00 | TC-0010 修 BUG-011：单函数栈帧 ≥ 4 KB 时 Windows 上随机 `0xC0000005`（序言一次性 `sub rsp` 跳过 guard page）。`x64_ir.c` 改为逐页探测；6000 条语句的探针从 **6/6 崩**变为 **6/6 通过**，小帧汇编逐字节未变，固定点 SHA256 未变。新增常驻用例 `limits/test_many_statements`，全量升至 **131/131** | `cdb -c "sxe av; g"` 抓故障帧；手工插入探测循环后 12/12 正常；`.\bootstrap.ps1 -NoClean`、`.\test.ps1` |
 
 ## 8. 维护规则
 
