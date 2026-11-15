@@ -46,6 +46,15 @@ test_out*.txt
 tests/_test_tmp/
 tests/test_reports/
 
+# Generated docs site (from tools/gen_docs_site.py; Markdown is the source of truth, see ADR-0011)
+documents/site/
+
+# AI 工具运行时目录（会话记录、临时记忆）；审计轨迹以 .ai/ 为准，两者分工见 .ai/README.md
+.workbuddy/
+
+# 外部分享工具的临时打包产物
+.trae-html-share-packages/
+
 # Root-level build leftovers (now in build/)
 matumc.exe
 matumc.ilk

@@ -1,3 +1,13 @@
+---
+title: Matum 数据类型设计（当前实现与目标设计）
+doc_id: DESIGN-LANG
+version: 0.1
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-11-15
+source_of_truth: true
+---
+
 # Matum 数据类型设计（当前实现与目标设计）
 
 **版本：** 2.0  

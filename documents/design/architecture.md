@@ -1,3 +1,13 @@
+---
+title: Matum 编译器架构文档
+doc_id: DESIGN-ARCH
+version: 0.1
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-11-15
+source_of_truth: true
+---
+
 # Matum 编译器架构文档
 
 **版本：** 1.0  
@@ -71,11 +81,15 @@ matum/
 │   ├── parser.c/h          # 语法分析器（递归下降）
 │   ├── ast.c/h             # AST 节点定义与操作
 │   ├── module.c/h          # 文件模块加载、导出检查与私有符号隔离
-│   ├── codegen.c/h         # 代码生成器（AST 遍历与指令选择，目标无关）
+│   ├── codegen.c/h         # 代码生成入口（编排：AST → IR → 汇编）
 │   ├── codebuf.c/h         # 汇编文本输出缓冲
+│   ├── ir/                 # 三地址码（TAC / IR）中间表示
+│   │   ├── ir.h/c          #   IR 数据结构、构造与释放
+│   │   └── irgen.c/h       #   AST → 三地址码降级（符号/类型/重载解析）
 │   ├── backend/            # 目标后端层：汇编方言 + 调用约定 + 平台内建
 │   │   ├── backend.h/c     #   Backend 接口（vtable）与后端选择
 │   │   ├── x64_common.c/h  #   x86-64 共享类型谓词与发射片段
+│   │   ├── x64_ir.c/h      #   IR → x86-64 汇编发射（两种方言共用）
 │   │   ├── backend_masm.c  #   Windows x64 MASM 后端（ml64）
 │   │   └── backend_gas.c   #   Linux/MinGW GAS 后端
 │   ├── utils.c/h           # 工具函数（文件读写等）
@@ -121,8 +135,14 @@ matum/
     │
     ▼
 ┌─────────────┐
-│  代码生成器   │  CodeGen → .asm / .s
-│  (codegen)   │  遍历 AST，生成 x86-64 汇编
+│  IR 降级器    │  AST → 三地址码（TAC / IR）
+│  (irgen)     │  符号收集、类型推断、重载/方法解析、字段偏移
+└─────────────┘
+    │
+    ▼
+┌─────────────┐
+│  代码生成器   │  IR → .asm / .s
+│ (x64_ir)     │  栈槽分配、调用约定、目标方言文本发射
 └─────────────┘
     │
     ▼
@@ -349,28 +369,49 @@ typedef struct ASTNode {
 } ASTNode;
 ```
 
-#### 4.1.4 函数上下文（代码生成）
+#### 4.1.4 函数上下文（降级与发射）
+
+降级阶段（`src/ir/irgen.c`）只维护名字与类型信息，不含栈偏移：
 
 ```c
-// codegen.c 内部结构
+// irgen.c 内部结构
 typedef struct {
     char name[64];
-    int  offset;       // RBP 负偏移
-    int  len_offset;   // String 的 len 偏移（offset+8）
-    int  is_array;
-    int  is_param;
-    int  is_string;    // String 切片
-    int  array_size;
-} LocalVar;
+    char struct_name[64];
+    VarType type;
+    int is_array;
+    int is_param;
+    int is_string;
+    int array_size;
+} GenLocal;
 
 typedef struct {
-    LocalVar *locals;
-    int local_count;
-    int stack_size;       // 总栈帧大小
-    int label_id;         // 标签计数器
+    GenLocal *locals;
+    int count;
+    int cap;
+    IrFunc *fn;
+    VarType ret_type;
+    char ret_struct[64];
     int while_depth;
     int while_labels[32][2];  // [start, end] 标签对
-} FuncCtx;
+} GenCtx;
+```
+
+栈槽在发射阶段（`src/backend/x64_ir.c`）按帧布局统一分配：
+
+```c
+typedef struct {
+    const char *name;
+    int  off;         // RBP 负偏移
+    int  len_off;     // String 的 len 偏移（off+8）
+    VarType type;
+    const char *struct_name;
+    int  is_array;
+    int  is_param;
+    int  is_string;
+    int  is_sret;
+    int  size;
+} Slot;
 ```
 
 #### 4.1.5 全局符号表与字面量池（C 实现）
@@ -636,19 +677,40 @@ Matum 只保留 `pointer(T)`，不引入引用类型，原因如下：
 
 ## 7. 代码生成器
 
-### 7.0 目标后端抽象（src/backend/）
+### 7.0 代码生成分层（AST → TAC → 汇编）
 
-代码生成分两层：
+代码生成分三层，`codegen.c` 只做编排：
 
-- **codegen.c（目标无关）**：AST 遍历、类型推断与指令选择，所有与目标
-  相关的文本发射与 ABI 数据都经由 `Backend` 结构的字段和钩子完成，
-  本文件不含平台分支。
-- **目标后端（src/backend/）**：`backend_select(CodegenTarget)` 在运行
-  时返回具体后端。`Backend` 结构携带：
-  - ABI 数据表：参数寄存器（32/64 位名）、寄存器槽数、栈上溢出参数
-    基址、影子空间大小、I/O intrinsic 的栈帧布局；
-  - 文本发射钩子：符号命名（mangle）、全局符号寻址、OS I/O 原语、
-    程序头/尾、函数标签/结束、数据段指令（.const/.data/.data? 等）。
+1. **`codegen.c`（编排层）**：`irgen_build(program)` 得到 IR，
+   `x64_emit_program(ir, target)` 得到汇编文本，失败时返回 NULL。
+   不含任何语义或平台分支。
+2. **`ir/irgen.c`（AST → 三地址码）**：完成全部语义解析——符号收集
+   （函数/重载/全局/枚举/结构体方法）、类型推断、重载与方法的候选打分、
+   结构体字段偏移、数组元素大小与指针算术缩放。输出与平台无关的 IR：
+   符号保存逻辑名，重载索引/用户函数/外部声明标志随指令携带。
+3. **`backend/x64_ir.c`（IR → 汇编）**：以三地址码为输入，完成栈槽分配、
+   调用约定落位、x86-64 指令选择，并按 `Backend` 描述的方言发射文本。
+
+**三地址码形态**（`ir/ir.h`）：每条指令至多一个运算符、两个源操作数
+（`a`、`b`）、一个目标（`dst`）；操作数为临时变量（`IRV_TEMP`）、局部变量
+（`IRV_LOCAL`）、全局符号（`IRV_GLOBAL`）、立即数、字符串/浮点字面量索引、
+函数符号与标签。指令集按语义动作划分：数据搬运（MOVE/LOAD/STORE/
+LOAD_IND/STORE_IND）、数组与地址（LOAD_ARR/STORE_ARR/ELEM_ADDR/LEA）、
+指针算术（PTR_ADD/PTR_SUB/PTR_DIFF）、运算与转换（BINOP/UNOP/CAST/
+TOBOOL）、聚合操作（STRUCT_COPY/ZERO_MEM/NEW/DELETE）、控制流
+（LABEL/JMP/JZ/RET）、调用（CALL/INTRINSIC）以及 `LOCAL_DECL`（帧布局
+声明）与 `ASM`（内联汇编原文透传）。
+
+降级阶段把复杂结构拆成简单三地址动作：结构体按值传参/返回化为地址 +
+`STRUCT_COPY`；字段访问化为 `ADD_IMM` 求地址再 `LOAD_IND`；数组访问化为
+`ELEM_ADDR` 再间接载入。所有平台相关命名（`mangle_*`）推迟到发射阶段。
+
+`Backend` 结构（`src/backend/backend.h`）提供两种方言的差异：
+
+- ABI 数据表：参数寄存器（32/64 位名）、寄存器槽数、栈上溢出参数基址、
+  影子空间大小、I/O intrinsic 的栈帧布局；
+- 文本发射钩子：符号命名（mangle）、全局符号寻址、OS I/O 原语、
+  程序头/尾、函数标签/结束、数据段指令（.const/.data/.data? 等）。
 
 现有后端：
 
@@ -658,10 +720,12 @@ Matum 只保留 `pointer(T)`，不引入引用类型，原因如下：
 | Linux/MinGW GAS | `backend_gas.c` | GAS Intel 语法，序言按 SysV 寄存器（RDI/RSI/RDX/RCX/R8/R9）。已知限制：call 落位仍按 Microsoft x64 约定，完整 SysV 留待后续 |
 
 新增目标（如 32 位 x86、macOS）只需添加一个新的后端文件并在
-`backend_select()` 中登记，codegen.c 无需改动。
+`backend_select()` 中登记，`x64_ir.c` 与 `irgen.c` 无需改动；
+新增语言特性只需在 IR 指令集与 `irgen.c` 中扩展。
 
 `x64_common.c/h` 存放两后端共享的 x86-64 类型谓词（type_size、
-is_float_type 等）；`codebuf.c/h` 为汇编文本输出缓冲。
+is_float_type 等）与寄存器级发射片段（结构体复制等）；
+`codebuf.c/h` 为汇编文本输出缓冲。
 
 ### 7.1 目标架构：x86-64 Windows (MASM)
 
@@ -1029,7 +1093,10 @@ void emit_jmp(int l) {
 | `src/lexer.c/h` | ~330 | 词法分析器 |
 | `src/parser.c/h` | ~560 | 语法分析器 |
 | `src/ast.c/h` | ~340 | AST 节点 |
-| `src/codegen.c/h` | ~3530 | 代码生成器（目标无关的 AST 遍历与指令选择） |
+| `src/codegen.c/h` | ~40 | 代码生成入口（编排 AST → IR → 汇编） |
+| `src/ir/ir.c/h` | ~260 | 三地址码数据结构、构造与释放 |
+| `src/ir/irgen.c/h` | ~2000 | AST → 三地址码降级（符号/类型/重载解析） |
+| `src/backend/x64_ir.c/h` | ~1770 | IR → x86-64 汇编发射（两种方言共用） |
 | `src/codebuf.c/h` | ~50 | 汇编文本输出缓冲 |
 | `src/backend/backend.h/c` | ~120 | 目标后端接口（Backend vtable）与后端选择 |
 | `src/backend/x64_common.c/h` | ~130 | x86-64 共享类型谓词与发射片段 |

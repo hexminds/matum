@@ -1,0 +1,137 @@
+---
+title: Matum 文档索引
+doc_id: INDEX
+version: 0.1
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-11-15
+source_of_truth: true
+---
+
+# 文档索引
+
+这里是**文档地图**：想知道某件事去读哪一篇，只看这一页。本文件不承载事实，只承载「去哪找事实」（事实源清单见 `01-charter.md` §6）。
+
+> 本文件由 `tools/check_docs.py` 强制校验：`documents/` 下每个 `.md` 都必须在这里出现链接，漏一个就报错。
+
+## 1. 最短阅读路径
+
+| 你是谁 / 要做什么 | 按顺序读 |
+| --- | --- |
+| **第一次接手项目** | 本页 → `01-charter.md` → `05-high-level-design.md` → `plan/roadmap.md` → `plan/status.md` |
+| **改编译器代码** | `01-charter.md` §5 不变量 → `06-low-level-design.md` → 对应 `adr/` → 目标模块源码与测试 |
+| **改语言行为** | `design/keywords.md` → `design/design.md` → `03-requirements.md` → `07-traceability.md` |
+| **加/改测试** | `process/tdd-policy.md` → `tests/<suite>/meta.json` → `07-traceability.md` |
+| **只跑起来看看** | `09-operations.md` §2 常用命令 |
+| **接手上一轮的活** | `.ai/sessions/` 最新一篇 → `process/session-handoff.md` → `plan/status.md` |
+| **AI 代理首次进场** | 根 `AGENTS.md`（协议）→ 本页 → 任务对应的受控文档 |
+
+## 2. 编号文档（主干，按序读）
+
+| 编号 | 文件 | 内容 | 状态 |
+| --- | --- | --- | --- |
+| 01 | [项目宪章](./01-charter.md) | 愿景、范围与 Non-goals、工程原则 P-01～P-06、架构不变量 I-01～I-12、单一事实源表 | Accepted |
+| 02 | [术语表](./02-glossary.md) | 编译链路 / 表示与数据 / 自举 / 测试 / 流程 五组术语，含「禁止用法」 | Accepted |
+| 03 | [需求规格](./03-requirements.md) | 角色与场景 UC-01～UC-06、功能需求 FR-01～FR-27、非功能需求 NFR-01～NFR-08 | Accepted |
+| 04 | [技术选型](./04-tech-selection.md) | 选型原则、评估矩阵、依赖版本表、暂不引入清单 | Accepted |
+| 05 | [概要设计](./05-high-level-design.md) | 系统上下文、分层与依赖方向、**双前端能力对照**、数据流、进程模型、可替换点 | Accepted |
+| 06 | [详细设计](./06-low-level-design.md) | 阶段契约、IR 契约、调用约定、类型布局、命名改编、诊断、CLI、预置库、测试契约 | Accepted |
+| 07 | [需求追踪矩阵](./07-traceability.md) | FR/NFR ↔ 设计 ↔ ADR ↔ 实现 ↔ 测试 的映射，及已知覆盖缺口 | Accepted |
+| 08 | [安全与隐私](./08-security-privacy.md) | 资产与威胁模型、无网络声明、**已知安全边界**、供应链、事件响应 | Accepted |
+| 09 | [运维手册](./09-operations.md) | 环境要求、常用命令、首次配置、**已知坑表**、发布与回滚 | Accepted |
+
+编号含义固定：`01`～`09` 是主干，新增主干文档只能占用空缺编号（当前 `07` 已用，无其他空缺）。
+
+## 3. 专题文档
+
+### 3.1 架构决策记录（ADR）
+
+| 文件 | 内容 |
+| --- | --- |
+| [adr/README.md](./adr/README.md) | ADR 规则、状态机、**全部条目索引**、编写规则 |
+| [adr/0000-template.md](./adr/0000-template.md) | 新 ADR 模板（复制后改编号，不要直接编辑本文件） |
+| [ADR-0001](./adr/0001-adopt-lucia-doc-framework.md) | 采用 lucia 风格文档治理框架（为什么不是「只写代码」或「照搬 lucia 全文」） |
+| [ADR-0002](./adr/0002-host-frontend-c11-cmake.md) | 宿主前端用 C11 + CMake |
+| [ADR-0003](./adr/0003-ast-ir-asm-three-layers.md) | AST → TAC IR → 汇编三层降级 |
+| [ADR-0004](./adr/0004-bootstrap-stdin-stdout-fixed-point.md) | 自举走 stdin/stdout，以固定点判等价 |
+| [ADR-0005](./adr/0005-file-level-modules-mangling.md) | 文件级模块与 `<模块>__<原名>` 名字改编 |
+| [ADR-0006](./adr/0006-external-assembler-linker.md) | 复用外部汇编器与链接器，不自研 |
+| [ADR-0007](./adr/0007-backend-vtable.md) | 后端以 vtable 抽象，新增目标只加文件 |
+| [ADR-0008](./adr/0008-string-fat-pointer.md) | `String` 为 `{ptr,len}` 胖指针（含多形参逆序落位教训） |
+| [ADR-0009](./adr/0009-powershell-test-suites.md) | 用 PowerShell 套件 + `meta.json` 做测试发现 |
+| [ADR-0010](./adr/0010-doc-gates-python-precommit.md) | 文档门禁用 Python 脚本 + pre-commit |
+| [ADR-0011](./adr/0011-markdown-single-source.md) | Markdown 单一事实源，HTML 降级为历史副本 |
+| [ADR-0012](./adr/0012-keep-documents-dir.md) | 保留 `documents/` 目录名与既有文件名 |
+
+### 3.2 计划与状态
+
+| 文件 | 内容 |
+| --- | --- |
+| [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M4、任务组 T-01～T-12、执行顺序、门禁 G1/G2 |
+| [plan/status.md](./plan/status.md) | 当前实测状态与运行数字（**唯一允许写运行数字的地方**） |
+| [plan/risks.md](./plan/risks.md) | 风险登记册 RISK-01～RISK-12，含可观测触发信号与缓解 |
+
+### 3.3 流程（怎么做）
+
+| 文件 | 内容 |
+| --- | --- |
+| [process/ai-workflow.md](./process/ai-workflow.md) | 主工作流：权限分级、L0–L3、8 步生命周期、上下文加载矩阵、7 道漂移防线 |
+| [process/definition-of-ready.md](./process/definition-of-ready.md) | DoR 九项与分级裁剪，不达标退回 |
+| [process/definition-of-done.md](./process/definition-of-done.md) | 任务 / 迭代 / 里程碑三层 DoD 与同步检查表 |
+| [process/tdd-policy.md](./process/tdd-policy.md) | 测试先行、断言规则、命令表、豁免判定、失败排查顺序 |
+| [process/task-card.md](./process/task-card.md) | 任务卡制度与模板（授权白名单） |
+| [process/change-control.md](./process/change-control.md) | 变更来源、决策树、ADR 触发清单、影响面检查、同步顺序 |
+| [process/document-versioning.md](./process/document-versioning.md) | 版本规则、状态机、升版 SOP、报错 → 修法对照 |
+| [process/session-handoff.md](./process/session-handoff.md) | 会话交接：何时写、模板、开场协议、保留策略 |
+| [process/notification-protocol.md](./process/notification-protocol.md) | 提示音信号 N-1～N-6 与平台降级 |
+| [process/branching-strategy.md](./process/branching-strategy.md) | 分支命名、单人维护例外、提交粒度、hotfix |
+
+### 3.4 参考与历史设计
+
+| 文件 | 内容 | 地位 |
+| --- | --- | --- |
+| [reference/sources.md](./reference/sources.md) | 外部资料出处 S-01～S-08 | 参考 |
+| [design/keywords.md](./design/keywords.md) | 语言关键字、字面量、类型与运算符规范 | **语言行为事实源** |
+| [design/design.md](./design/design.md) | 语言设计：类型系统、表达式、语句、转换 | **语言行为事实源** |
+| [design/architecture.md](./design/architecture.md) | 模块系统、库搜索路径、内部结构与算法 | **模块与内部结构事实源** |
+| [design/memory.md](./design/memory.md) | 内存模型与分配策略 | 设计 |
+| [design/模块设计.md](./design/模块设计.md) | 模块系统草案（含未实现构想） | **Draft，不得当作现状** |
+| [implementation/tac-ir-codegen.md](./implementation/tac-ir-codegen.md) | TAC IR 与代码生成实现说明 | 实现 |
+| [implementation/memory-implementation.md](./implementation/memory-implementation.md) | 内存实现细节 | 实现 |
+
+`design/*.html`、`implementation/*.html` 是 2026-10 之前手写的 HTML 副本，已按 ADR-0011 降级为历史副本（`status: Deprecated`），**不作为事实源，也不再更新**。入口页 [index.html](./index.html) 只作导航。
+
+## 4. Frontmatter 规范
+
+`documents/**/*.md` 与根 `AGENTS.md` 必须以此开头（`tools/check_docs.py` 强制）：
+
+```yaml
+---
+title: 文档标题              # 必填，人类可读
+doc_id: REQ                  # 必填，全局唯一；ADR 用 adr_id: ADR-0001
+version: 0.1                 # 必填，major.minor；实质修改恰好 +0.1
+status: Accepted             # 必填；Draft | Accepted | Deprecated（ADR 另有 Proposed | Superseded | Rejected）
+owner: funnyddq              # 必填，责任人
+last_reviewed: 2026-11-15    # 必填，YYYY-MM-DD，升版时同步更新
+source_of_truth: true        # 必填；true = 该类事实的权威出处，false = 派生/参考
+---
+```
+
+约定：
+
+- `doc_id` 用大写短名且不复用：`CHARTER` `GLOSSARY` `REQ` `TECHSEL` `HLD` `LLD` `TRACE` `SEC` `OPS` `ROADMAP` `STATUS` `RISKS` `SOURCES` `INDEX`，专题文档按文件名取。
+- `source_of_truth: true` 的文档才能被 `01-charter.md` §6 列为事实源；新增这类文档属 L2 变更。
+- 版本规则与状态机见 `process/document-versioning.md`；门禁实现在 `tools/doc_version.py`。
+
+## 5. 新增文档的登记流程
+
+1. 判断归属：主干（占空缺编号）/ `adr/` / `plan/` / `process/` / `design/` / `implementation/` / `reference/`。
+2. 加 frontmatter，`version: 0.1`，`last_reviewed` 写当天。
+3. 在**本文件对应表格**里加一行链接（漏了 `check_docs.py` 会报「未登记」）。
+4. 若引入新的 ID 类别（如 `GAP-xx`），同步 `tools/check_docs.py` 的校验规则并跑 `--selftest`。
+5. 跑 `python tools/check_docs.py` 与 `python tools/doc_version.py --check` 双绿。
+6. 在 `.ai/sessions/` 当次交接里写明新增了哪份文档、为什么。
+
+## 6. 未登记区
+
+`documents/requirements/` 为空目录（历史遗留，当前需求全部在 `03-requirements.md`）。不要往里放文档；若将来启用，先在本文件登记规则。

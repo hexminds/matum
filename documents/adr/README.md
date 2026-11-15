@@ -1,0 +1,81 @@
+---
+title: 架构决策记录（ADR）索引与规则
+doc_id: ADR-INDEX
+version: 0.1
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-11-15
+source_of_truth: false
+---
+
+# 架构决策记录（ADR）
+
+ADR 记录**为什么这样设计**，而不是"设计了什么"。设计内容在 `../05-high-level-design.md` / `../06-low-level-design.md`；需求在 `../03-requirements.md`。三者通过 `../07-traceability.md` 关联。
+
+## 1. 何时必须新开 ADR
+
+按 `../process/change-control.md` 的分级，**L2 / L3 变更一律需要 ADR**。具体触发条件：
+
+- 新增、替换或删除依赖，或升级大版本（`../04-tech-selection.md` §5）。
+- 语言行为变化：类型规则、隐式/显式转换、字面量、运算符语义、字符串表示。
+- 跨模块契约变化：IR 指令集、`Backend` 接口、调用约定、类型布局、命名规则。
+- 模块系统与库搜索策略变化。
+- 目标平台或架构变化（新增后端、切到 ARM64、切 SysV 完整调用约定）。
+- 预置库注入方式、`src/lib` 边界变化。
+- 测试编排、门禁判定、纯文档豁免口径变化。
+- 受控文档范围、版本步长、提交锁方式变化。
+- 生成物策略变化（HTML 文档、测试报告）。
+
+**不需要 ADR**：修 bug（行为符合既有定义）、内部重构不改契约、补测试、文案调整、L0/L1 变更。
+
+> 判断不清时开 ADR。写一份被否决的 ADR 几乎没有成本；漏记一个决策造成的漂移很难回收。
+
+## 2. 状态机
+
+```
+Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
+    │              └────▶ Deprecated（不再适用，但无替代）
+    └──────▶ Rejected（记录否决理由，编号不回收）
+```
+
+- 只有 `Accepted` 的 ADR 具有约束力。
+- `Superseded` / `Deprecated` 的 ADR **不删除**，正文顶部写明替代者。
+- 编号四位递增、全局唯一、**永不复用**；被否决的提案也保留编号。
+- 修改 `Accepted` ADR 的实质内容应新开 ADR 并把旧的标 `Superseded`，而不是原地改写。
+
+## 3. 索引
+
+| 编号 | 标题 | 状态 | 影响范围 |
+| --- | --- | --- | --- |
+| ADR-0001 | 文档与治理框架移植自 lucia 项目 | Accepted | 全仓 / 文档 |
+| ADR-0002 | 宿主前端采用 C11 + CMake，零第三方依赖 | Accepted | 全仓 / 构建 |
+| ADR-0003 | 代码生成分三层：AST → 三地址码 → x86-64 汇编 | Accepted | ir / backend |
+| ADR-0004 | 自举以 stdin/stdout 为 I/O，以固定点比对验收 | Accepted | 自举 / 测试 |
+| ADR-0005 | 模块系统采用文件级模块 + 符号前缀重命名 | Accepted | module / irgen |
+| ADR-0006 | 目标代码经外部汇编器与链接器落地 | Accepted | platform |
+| ADR-0007 | 后端以 `Backend` vtable 抽象方言与调用约定 | Accepted | backend |
+| ADR-0008 | `String` 采用 `{ptr,len}` 胖指针切片 | Accepted | 类型系统 / 发射 |
+| ADR-0009 | 测试采用 PowerShell 套件 + JSON/HTML 报告 | Accepted | tests / 流程 |
+| ADR-0010 | 文档门禁用 Python 标准库脚本 + pre-commit | Accepted | tools / 流程 |
+| ADR-0011 | Markdown 为唯一文档来源，HTML 改为本地生成 | Accepted | 文档 |
+| ADR-0012 | 保留 `documents/` 目录与既有文档路径 | Accepted | 文档 |
+
+## 4. 编写规则
+
+1. **必须写备选方案与否决理由**。没有备选的 ADR 只是通知，不是决策记录。
+2. **必须写负面后果**。只列好处的 ADR 会让后来者无法判断何时该推翻它。
+3. **必须写复审触发条件**（可观测、可判定的信号），不能写"必要时"。
+4. **必须做不变量合规检查**：逐条确认不违反 `../01-charter.md` §5 的 I-01～I-12。
+5. **必须关联 FR / NFR 与追踪矩阵**，并同步 `../07-traceability.md`。
+6. 结论要可证伪：写"因为 X 所以选 A"，而不是"A 是业界最佳实践"。
+7. frontmatter 字段齐全（ADR 用 `adr_id`），`status` 属于 §2 的合法值。
+
+## 5. 与其他文档的关系
+
+```
+需求(03) ──产生──▶ ADR(本目录) ──约束──▶ 设计(05/06) ──落地──▶ 代码
+   ▲                    │                                      │
+   └──────── 07-traceability.md 双向校验 ─────────────────────┘
+```
+
+`python tools/check_docs.py` 会验证：编号连续、frontmatter 完整、状态合法、所有 `ADR-NNNN` 引用都能在索引中找到对应文件、索引与实际文件一致。

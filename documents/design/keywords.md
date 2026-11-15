@@ -1,3 +1,13 @@
+---
+title: Matum 语言关键字参考
+doc_id: DESIGN-KEYWORDS
+version: 0.1
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-11-15
+source_of_truth: true
+---
+
 # Matum 语言关键字参考
 
 **版本：** 1.1  

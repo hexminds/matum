@@ -1,0 +1,44 @@
+#!/bin/sh
+# Matum 提交前门禁（documents/process/ai-workflow.md §7 / ADR-0010）
+#
+# 覆盖：文档结构一致性 + 文档版本锁（快，不依赖 VS 工具链）
+# 不覆盖：构建与测试（需要 vcvars 环境，交给 .\verify.ps1；见 AGENTS.md §9）
+#
+# 启用：git config core.hooksPath .githooks
+# 禁止用 --no-verify 绕过；门禁失败要修根因。
+
+set -e
+
+ROOT=$(git rev-parse --show-toplevel)
+cd "$ROOT"
+
+PY=""
+for candidate in python python3 py; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+        PY="$candidate"
+        break
+    fi
+done
+
+if [ -z "$PY" ]; then
+    echo "[pre-commit] 未找到 Python，无法运行文档门禁。" >&2
+    echo "[pre-commit] 安装 Python 3.8+ 后重试（见 documents/04-tech-selection.md §3）。" >&2
+    exit 1
+fi
+
+echo "[pre-commit] check_docs ..."
+"$PY" tools/check_docs.py
+
+echo "[pre-commit] doc_version ..."
+"$PY" tools/doc_version.py --check
+
+STAGED=$(git diff --cached --name-only)
+if echo "$STAGED" | grep -Eq '\.(c|h|mtm|ps1|py|js|mjs|json)$|^CMakeLists\.txt$'; then
+    echo ""
+    echo "[pre-commit] 本次提交包含代码/脚本改动 —— 提交前必须已运行全量验证："
+    echo "[pre-commit]     .\\verify.ps1        （构建 + 全量测试）"
+    echo "[pre-commit] 钩子只拦文档门禁；代码验证请勿省略（AGENTS.md §9）。"
+fi
+
+echo "[pre-commit] OK"
+exit 0

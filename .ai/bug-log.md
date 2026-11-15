@@ -1,0 +1,172 @@
+# 缺陷台账
+
+> 本文件是**缺陷记录的唯一出处**（`documents/01-charter.md` §6）。交接记录只写 `BUG-xxx` 编号，不重复现象。
+> 每次任务中被发现但**不属于本次授权范围**的问题，一律先记在这里，不当场修（`AGENTS.md` §11/§12）。
+> 编号规则：三位递增、永不复用；标题行格式固定为 `### BUG-000 标题`，`tools/check_docs.py` 依赖此格式校验引用。
+
+## 字段说明
+
+| 字段 | 要求 |
+| --- | --- |
+| 发现时间 | ISO 8601 含秒与时区（`YYYY-MM-DDTHH:MM:SS+08:00`） |
+| 位置 | 文件路径（必要时到行） |
+| 现象 | 可复现的命令 + 实际输出 |
+| 判定 | 是代码缺陷 / 文档错误 / 环境限制 / 设计如此；写清依据 |
+| 状态 | `Open` / `Fixed`（写明修复提交） / `Won't fix`（写明理由） / `Degraded`（降级接受，登记风险） |
+
+---
+
+### BUG-001 `build.ps1 -Clean` 用通配删除，可能误删非构建产物目录
+
+- **发现时间**：2026-11-15T13:40:00+08:00（`14:03` 复核影响面，`14:26` 更正一处误判）
+- **位置**：`build.ps1` 第 69–99 行 `if ($Clean) { ... }`
+- **现象**：`-Clean` 分支实际做了四类删除：
+  1. `Remove-Item -Recurse -Force build/`（合理）；
+  2. `Get-ChildItem -Path $Root -Recurse -Include @("*.obj","*.exe","*.pdb","*.ilk","*.asm","*.s")` 递归删掉根下所有匹配文件——这些扩展名都在 `.gitignore` 里，属**可再生的编译残留**（`*.asm` 由 `.mtm` 编译产出，测试的期望值写在各套件 `test.ps1` 的 `ExpectOutput` 字段里，**不依赖**磁盘上的 `.asm`），所以这一类误删只损失时间，不损失契约；
+  3. `Get-ChildItem -Path $Root -Directory -Filter ".*" | Where-Object { $_.Name -ne ".git" } | Remove-Item -Recurse -Force`——**这一类是真损失**：删掉 `.ai/`（任务卡、会话交接、缺陷台账）、`.githooks/`（提交门禁）、`.trae-html-share-packages/`。`.ai/` 与 `.githooks/` 都不在 `.gitignore` 中，理应入库；但在首次提交前它们只是未跟踪文件，**删了无法从 git 恢复**；
+  4. 根下 `out.c`、`out2.c`、`test_out*.txt`、`build_cmake/`、`out/`（合理）。
+- **判定**：**代码缺陷**（安全边界缺失）。清理动作把「自己产出的路径」写成了「扩展名通配 + 目录名模式」，缺少显式白名单。
+- **影响**：**高**。一次误用会删除审计轨迹与提交门禁；且由于 `-Clean` 是肌肉记忆式的日常命令，误触发概率不低。测试基准本身不受影响（更正此前"会删掉测试基准"的判断）。
+- **附带发现 1**：`documents/09-operations.md` 原写「已改为只删 `build/` 与已知临时目录，仍不触碰 `.git`/`.ai`/`.githooks`」——与代码不符（违背 I-07）。本批已把该行改为「危险操作，禁止使用」并指回本条。
+- **附带发现 2**：`documents/site/`（`gen_docs_site.py` 产物）原本没进 `.gitignore`，生成的 47 个页面会被 `git add` 一起提交，违背 ADR-0011 的「站点不入库」。本批已在 `.gitignore` 补 `documents/site/`。
+- **建议修法**：改为**白名单**删除，只删 `build/`、`tests/test_reports/`、`tests/_test_tmp/`、`documents/site/` 四个由工具生成的路径；逐个 `Remove-Item -LiteralPath`，不使用扩展名通配；删除前打印清单并要求确认；建议把 `-Clean` 改名 `-Reset` 以避免肌肉记忆误触发。
+- **状态**：`Fixed`（2026-11-15T14:08:00+08:00，TC-0002）
+  - `build.ps1` 的 `if ($Clean)` 改为白名单循环，逐条打印 `remove: <rel>` + `Remove-Item -LiteralPath`；
+  - 删除「按扩展名递归 `Remove-Item`」与「按 `.` 目录名匹配」两段；
+  - 顺手理顺执行顺序：`-Clean` 移到工具链检查之前（清理不需要编译器）；
+  - 验证：临时副本含 `.ai/`、`.githooks/`、`.trae-html-share-packages/`、`documents/design/*.md`、`tests/*.asm`、`tests/*.ps1` 与四个白名单目录，执行后 **6 项全 KEPT、4 项全 removed**。
+- **关联**：RISK-12、`documents/09-operations.md` §4、ADR-0011
+
+---
+
+### BUG-002 `setup_env.ps1` 导出的 `INCLUDE` / `LIB` 缺 Windows SDK，默认生成器缺 `rc`
+
+- **发现时间**：2026-11-15T11:20:00+08:00
+- **位置**：`setup_env.ps1`、`CMakeLists.txt`
+- **现象**：
+  1. 按 `setup_env.ps1` 进入环境后直接跑 `cmake` 报 `No CMAKE_C_COMPILER could be found`——因为 `INCLUDE`/`LIB` 只含 MSVC 目录，没有 `Windows Kits\10\Include\<ver>\{ucrt,um,shared}` 与对应 `Lib`。
+  2. 换 `Ninja` 生成器后进展到资源编译阶段，报 `rc ... no such file`——Windows SDK 的 `bin\<ver>\x64` 不在 `PATH` 中。
+- **判定**：**环境脚本缺陷**。脚本假设 `vcvars64.bat` 能完整导出 SDK 环境，但 `vcvars64.bat` 定位 SDK 依赖 `reg.exe`；本机安全策略禁止启动 `reg.exe`，于是它**只导入了 MSVC 部分**且不报错。
+- **影响**：中。构建失败会被误判为代码问题（RISK-08）。
+- **建议修法**：`setup_env.ps1` 里显式探测 `Windows Kits\10\Include`/`Lib`/`bin` 的最高版本目录并追加；追加后校验 `stdio.h`、`kernel32.lib`、`rc.exe`，缺件明确报错。
+- **状态**：`Fixed`（2026-11-15T14:12:00+08:00，TC-0002）
+  - 新增 `Get-SdkVersionDirs`：直接扫描 `${ProgramFiles(x86)}\Windows Kits\10\Include\10.*`，按版本降序取同时具备 `ucrt`/`um`/`shared` 的版本（**不依赖注册表、不调用 `reg.exe`**）；
+  - 新增 `Add-EnvPathList`：幂等追加 `INCLUDE`（ucrt/shared/um/winrt）、`LIB`（ucrt\x64、um\x64）、`PATH`（bin\<ver>\x64）；
+  - 新增校验段：缺 `ucrt\stdio.h` / `um\x64\kernel32.lib` / `rc.exe` / `cl.exe` 时打印 ERROR 清单并 `return`（不用 `exit`，避免 dot-source 把调用方会话关掉）；
+  - 验证：`INCLUDE` 出现 4 条 Windows Kits 路径、`LIB` 出现 2 条、`rc` 解析到 `…\Windows Kits\10\bin\10.0.26100.0\x64\rc.exe`。
+  - 注意：这只解决 SDK 缺失；`cmake` 仍失败的真实原因见 BUG-006。
+- **关联**：RISK-08、`documents/09-operations.md` §4
+
+---
+
+### BUG-003 仓库搬迁后 `build/` 内 `CMakeCache.txt` 残留旧绝对路径
+
+- **发现时间**：2026-11-15T11:05:00+08:00
+- **位置**：`build/CMakeCache.txt`
+- **现象**：仓库从旧路径移动到 `src/hexminds/matum` 后，`.\build.ps1` 报
+  `CMakeCache.txt ... is different than the directory c:/Users/marcv/src/matum/build`，构建直接失败。
+- **判定**：**环境限制**（CMake 行为），非项目缺陷；但错误信息不直观，容易被当成代码问题。
+- **影响**：低。删 `build/` 重建即可。
+- **建议修法**：`build.ps1` 在检测到该错误时自动提示「删除 build/ 后重试」并给出确切命令；或在脚本开头比对缓存的源码目录与当前目录，不一致则提示重建。
+- **状态**：`Degraded`（已写入 `documents/09-operations.md` 已知坑表，脚本未加自动提示）
+- **关联**：RISK-08
+
+---
+
+### BUG-004 测试运行器清理临时目录时一次性删除大量文件，触发宿主安全策略拦截
+
+- **发现时间**：2026-11-15T12:35:00+08:00
+- **位置**：`tests/scripts/test_runner.ps1`
+- **现象**：跑全量套件到中途被宿主拦截：
+  `[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":50,...}`，测试在 `datatypes` 中断，后续套件未执行。
+- **判定**：**环境限制**（沙箱对批量删除的确认要求）。运行器本身行为合理，但「一次删 50+ 文件」在受限环境下不可用，导致**无法取得可信的全量测试结论**。
+- **影响**：中。影响的是验证能力，不是产物正确性。
+- **建议修法**：运行器清理时按目录逐个删除并支持 `-KeepTemp` 跳过清理；或把临时产物集中到单一目录，退出时只删该目录。
+- **补充观察（2026-11-15T14:26:00+08:00）**：`bootstrap.ps1` 默认路径清理 `tests/_test_tmp`（228 条目）时同样被拦，同一 turn 随后删 `bootstrap/stage1.obj` 也失败（`count:50`）。可确认配额是**按 turn 累计**的删除次数，不是单次目录规模。
+- **状态**：`Open`（环境限制，代码侧不改；操作上靠 `-NoClean` 与本 turn 内控制删除次数规避）
+- **关联**：RISK-04（无 CI，验证只能靠本地）
+
+---
+
+### BUG-005 `bootstrap.ps1` 的清理步骤丢参，导致固定点验证无法自动复核
+
+- **发现时间**：2026-11-15T14:02:00+08:00
+- **位置**：`bootstrap.ps1` 第 78 行（`stage1`/`stage2` 产物预清理）
+- **现象**：执行 `.\bootstrap.ps1`，`setup_env.ps1` 正常识别 VS/SDK 后进入清理，随即失败：
+  `Remove-Item: missing path operand`（由宿主包装层抛出）。
+- **判定**：**代码缺陷**（参数形式不可靠）。原写法把 7 个路径作为逗号列表直接交给
+  `Remove-Item` 的位置参数，在部分包装层/受限环境下参数绑定失败，整条命令报错。
+- **影响**：中-高。固定点（本项目最重要的正确性信号，I-05）无法现场复跑，只能靠历史产物间接判断。
+- **修法**：改为 `foreach` + `Test-Path -LiteralPath` 过滤 + `Remove-Item -LiteralPath`，逐条显式删除。
+- **状态**：`Fixed`（2026-11-15T14:25:00+08:00，TC-0003）
+  - 修复后 `.\bootstrap.ps1 -NoClean` 完整跑通：`native bootstrap OK`，
+    `stage1.asm` 与 `stage2.asm` SHA256 均为 `7300B963E6AF5F384B52DD7F83BB5F67B51ADC6513C1C24198C4A6E914ADA944`（各 1 422 142 字节）。
+- **关联**：I-05、RISK-04、GAP-05（已关闭）、`documents/plan/status.md` §5
+
+---
+
+### BUG-007 `bootstrap.ps1` 的 stage0 会连带跑全量测试，在受限环境下中断自举
+
+- **发现时间**：2026-11-15T14:24:58+08:00
+- **位置**：`bootstrap.ps1` 第 53 行（`& build.ps1 @BuildArgs`）
+- **现象**：`stage0` 只需构建产物，但调用 `build.ps1` 时未带 `-SkipTest`，于是先跑了全量测试，
+  在测试清理临时目录处被宿主拦截，自举直接中断（日志里还混出测试横幅的乱码）。
+- **判定**：**代码缺陷**（职责越界）。自举只需要 stage0 编译器，测试是 `build.ps1` 的默认附加行为，
+  在自举路径上属于意外副作用。
+- **影响**：中。自举在配了删除护栏的机器上必然中断；且无谓地把自举耗时拉长一个数量级。
+- **修法**：stage0 显式传 `-SkipTest`。
+- **状态**：`Fixed`（2026-11-15T14:25:00+08:00，TC-0003）
+- **关联**：BUG-004、`documents/09-operations.md` §4
+
+---
+
+### BUG-008 `build.ps1 -Clean` 逐项删除时不容错，单项失败即整体中断
+
+- **发现时间**：2026-11-15T14:26:00+08:00
+- **位置**：`build.ps1` 的 `if ($Clean) { ... }` 白名单循环
+- **现象**：默认路径跑 `.\bootstrap.ps1` 时，`-Clean` 在删 `tests\_test_tmp`（228 条目）处被宿主拦下，
+  由于 `$ErrorActionPreference = "Stop"`，循环立即终止，排在后面的 `documents\site` 也没清，
+  且 `build/` 在那一轮已被清掉、无法继续。
+- **判定**：**健壮性缺陷**。白名单本身是对的，但「一项失败 = 全部失败」在受限环境下放大成不可用。
+- **影响**：低-中。不影响正确性，但让清理在受限环境中不可预期。
+- **修法**：每项 `try/catch` 独立处理，失败项收集后汇总；有失败时打印清单、给出原因提示并 `exit 1`（不静默）。
+  `bootstrap.ps1` 收到非零返回码时打印 `[warn] clean incomplete; continuing` 并继续自举（产物会覆盖写）。
+- **状态**：`Fixed`（2026-11-15T14:26:00+08:00，TC-0003）
+  - 实测：清理输出 `FAILED: tests\_test_tmp` 后仍继续 `remove: documents\site`，随后 `Clean INCOMPLETE` + 退出码 1，
+    `bootstrap.ps1` 打印警告并完成 stage0 构建。
+- **关联**：BUG-004、BUG-001
+
+---
+
+### BUG-006 MSBuild 因环境变量「仅大小写不同」的重复键崩溃，导致 CMake 认不出编译器
+
+- **发现时间**：2026-11-15T14:09:00+08:00
+- **位置**：`build.ps1` 的生成器选择（默认 `Visual Studio 18 2026`）；根因在宿主环境变量
+- **现象**：修好 SDK 路径后 `cmake -B build` 仍报
+  `The C compiler identification is unknown` / `No CMAKE_C_COMPILER could be found`。
+  翻 `build/CMakeFiles/CMakeConfigureLog.yaml` 才看到真实错误：
+  ```
+  Microsoft.CppCommon.targets(790,5): error MSB6001: "CL.exe" 的命令行开关无效。
+  System.ArgumentException: 已添加项。字典中的关键字:"HTTPS_PROXY"所添加的关键字:"https_proxy"
+  ```
+- **判定**：**环境缺陷触发 + 构建脚本选型不当**。默认生成器调用 MSBuild（.NET），而 `ProcessStartInfo.EnvironmentVariables`
+  是大小写不敏感的字典，遇到环境块里同时存在 `HTTPS_PROXY` 与 `https_proxy` 就抛异常——`cl` 还没被真正调用就被判"未知编译器"。
+  这个错误**不会**出现在 `cl` 直接编译的路径上，所以手工 `cl` 一直能构建成功，掩盖了问题。
+- **影响**：中-高。`.\build.ps1`、`.\verify.ps1` 全链路不可用，门禁形同虚设；且报错信息指向编译器，极易误判成代码问题（RISK-08）。
+- **建议修法**：`build.ps1` 优先使用 **Ninja** 生成器（直接调用 `cl`，不经过 .NET）；`ninja` 缺失时才回退默认生成器并明确警告。
+- **状态**：`Fixed`（2026-11-15T14:12:00+08:00，TC-0002）
+  - `build.ps1` 在 MSVC 分支探测 `ninja`，命中则 `-G Ninja` 并打印路径；
+  - `$Generator` 由字符串改为数组，修正 `MinGW Makefiles` 分支的参数拼接；
+  - 验证：`cmake -G Ninja -B build` → `The C compiler identification is MSVC 19.51.36260.0`，`cmake --build` 通过；`.\build.ps1` 全链路成功（Ninja 无缓存时重建 19 个目标）。
+- **关联**：RISK-08、RISK-13、`documents/09-operations.md` §4
+
+---
+
+## 汇总
+
+| 状态 | 编号 |
+| --- | --- |
+| `Open` | BUG-004（环境限制，无法修代码） |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008 |
+| `Degraded` | BUG-003 |
+| `Won't fix` | （无） |

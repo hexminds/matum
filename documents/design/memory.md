@@ -1,3 +1,13 @@
+---
+title: Matum 内存管理设计（内核类型与函数）
+doc_id: DESIGN-MEMORY
+version: 0.1
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-11-15
+source_of_truth: false
+---
+
 # Matum 内存管理设计（内核类型与函数）
 
 **版本：** 1.1

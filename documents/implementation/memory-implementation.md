@@ -1,3 +1,13 @@
+---
+title: Matum 内存管理实现说明
+doc_id: IMPL-MEMORY
+version: 0.1
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-11-15
+source_of_truth: false
+---
+
 # Matum 内存管理实现说明
 
 > 本文是 [memory.md](../design/memory.md)（设计文档）的配套实现说明，记录内存管理内核的实际落地点、对外 API 与使用约定。

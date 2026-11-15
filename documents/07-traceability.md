@@ -1,0 +1,89 @@
+---
+title: Matum 需求追踪矩阵
+doc_id: TRACE
+version: 0.1
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-11-15
+source_of_truth: true
+---
+
+# 需求追踪矩阵
+
+本文件是**需求 ↔ 设计 ↔ ADR ↔ 实现 ↔ 测试**唯一的映射出处（宪章 I-11）。
+
+- 每条 `FR-xx` / `NFR-xx` 必须有且只有一行；`tools/check_docs.py` 校验覆盖率，缺行或多余行都报错。
+- 「测试证据」列写**套件/用例名**，不写通过数量——运行数字只在 `plan/status.md` 实测维护。
+- 删行等于删需求，属 L2 变更，必须先过 `process/change-control.md`。
+- 状态列含义：`已覆盖` = 有可执行用例；`部分` = 有覆盖但有明确未验证面（须在备注写明）；`缺口` = 无有效用例，必须有对应待办任务。
+
+## 1. 功能需求
+
+| 需求 | 摘要 | 设计与契约出处 | ADR | 实现位置 | 测试证据 | 后续任务 | 状态 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| FR-01 | 词法分析 | `06-low-level-design.md` §2、`design/keywords.md` | ADR-0003 | `src/lexer/` | `basics/` 全套、`strings/test_string`、`--tokens` 快照 | — | 已覆盖 |
+| FR-02 | 整数字面量与分隔符 | `design/keywords.md` §字面量 | ADR-0003 | `src/lexer/lexer_literal.c` | `basics/test_literals`、`basics/test_octal_separators`、`basics/test_literal_contexts`；`compile_error`：`basics/test_invalid_literal`、`test_invalid_octal`、`test_invalid_separator`、`test_negative_prefixed_literal` | — | 已覆盖 |
+| FR-03 | 字符串与转义 | `design/keywords.md` §字符串 | ADR-0008 | `src/lexer/`、`src/module/` | `strings/test_string`、`strings/test_unicode` | — | 已覆盖 |
+| FR-04 | 表达式与优先级、短路 | `design/design.md` §表达式 | ADR-0003 | `src/parser/parser_expr.c` | `basics/test_arithmetic`、`basics/test_bitwise`、`control_flow/test_control_flow` | — | 已覆盖 |
+| FR-05 | 定宽整数语义 | `06-low-level-design.md` §5 类型布局契约 | ADR-0003 | `src/ir/`、`src/backend/` | `datatypes/integer/` 全套（含 `test_i8`…`test_u64`、`test_narrow_signed`、`test_unsigned_ops`、`test_usize_isize`、`test_i64_wide`、`test_bool`、`test_byte`） | — | 已覆盖 |
+| FR-06 | 浮点语义 | `06-low-level-design.md` §5 | ADR-0003 | `src/ir/`、`src/backend/` | `datatypes/float/test_f32`、`test_f64`、`test_float_conversion`、`test_float_print`、`test_float_print_special`、`test_float_nan_compare`、`test_float_int_cast` | — | 已覆盖 |
+| FR-07 | 显式转换与 `cast` | `design/design.md` §转换 | ADR-0003 | `src/parser/`、`src/ir/` | `datatypes/integer/test_integer_cast`、`test_type_functions`、`datatypes/float/test_float_conversion`；`compile_error`：`datatypes/float/test_float_cast_err` | — | 已覆盖 |
+| FR-08 | 指针 | `design/design.md` §指针 | ADR-0003 | `src/parser/`、`src/ir/` | `arrays/test_pointer` | — | 已覆盖 |
+| FR-09 | 固定长度数组 | `design/design.md` §数组 | ADR-0003 | `src/parser/`、`src/ir/` | `arrays/test_arrays`、`arrays/test_memory`、`class/test_class_struct_field` | T-08 | 已覆盖 |
+| FR-10 | `struct` 与按值传参 | `06-low-level-design.md` §5 | ADR-0003 | `src/ir/`、`src/backend/` | `datatypes/test_struct`、`test_struct_by_value`、`test_struct_by_value_spill`、`class/test_class_struct_by_value`；`compile_error`：`datatypes/test_struct_by_value_err` | — | 已覆盖 |
+| FR-11 | `class` 与继承 | `design/design.md` §类 | ADR-0003 | `src/parser/`、`src/ir/`、`src/backend/` | `class/` 正例（`test_class_basic`、`test_class_inherit`、`test_class_multilevel`、`test_class_new*`、`test_class_override`、`test_class_self_dispatch`、`test_class_string_field`、`test_class_struct_by_value`、`test_class_struct_field`）+ `compile_error`：`test_class_err_delete_nonptr`、`test_class_err_method_in_struct`、`test_class_err_new_args`、`test_class_err_new_unknown`、`test_class_err_struct_inherit` | — | 已覆盖 |
+| FR-12 | `enum` | `design/design.md` §枚举 | ADR-0003 | `src/parser/`、`src/ir/` | `datatypes/test_enum_to_number` | — | 已覆盖 |
+| FR-13 | 函数、重载与参数落位 | `06-low-level-design.md` §4 调用约定契约 | ADR-0007 | `src/parser/`、`src/ir/`、`src/backend/` | `functions/test_functions`、`test_overloads`、`test_overload_structs`、`test_overload_unsigned`；`compile_error`：`functions/test_overload_ambiguous` | — | 已覆盖 |
+| FR-14 | 控制流 | `design/design.md` §语句 | ADR-0003 | `src/parser/`、`src/ir/` | `control_flow/test_control_flow`、`control_flow/test_elseif` | — | 已覆盖 |
+| FR-15 | 内联汇编透传 | `08-security-privacy.md` §3 | ADR-0003 | `src/lexer/` | `asm/inline_asm`；`compile_error`：`asm/inline_asm_no_brace`、`asm/inline_asm_unterminated` | — | 已覆盖 |
+| FR-16 | 全局变量与段归属 | `06-low-level-design.md` §5 | ADR-0007 | `src/ir/`、`src/backend/` | `datatypes/integer/test_global_typed`、`--ir` 快照 | — | 已覆盖 |
+| FR-17 | 模块系统与名字改编 | `design/architecture.md` §2.3 | ADR-0005 | `src/module/` | `modules/` 全套（含 `test_modules`、`test_namespace_alias`、`test_namespace_types`、`test_struct_by_value_module`；`compile_error`：`test_circular_import`、`test_duplicate_module_name`、`test_export_conflict`、`test_invalid_module_name`、`test_module_statement_order`、`test_numeric_module_name`、`test_namespace_alias_conflict`、`test_namespace_private`、`test_private_access`） | T-09 | 已覆盖 |
+| FR-18 | 库搜索路径 | `design/architecture.md` §2.4 | ADR-0005 | `src/module/`、`src/platform/` | `libpath/cli_lib_path`、`env_lib_path`、`config_lib_path`、`config_lib_path_string`；`compile_error`：`libpath/missing_library` | — | 已覆盖 |
+| FR-19 | 预置与系统库 | `06-low-level-design.md` §8 预置库契约 | — | `lib/`、`src/platform/` | `io/test_stdio`、`io/test_println`、`io/test_input`、`memory/test_alloc`、`memory/test_views`、`memory/test_strbuf`、`memory/test_vec`、`memory/test_bytebuffer`、`arrays/test_bytebuffer`、`jsonc/test_basic`…`jsonc/test_errors` | — | 已覆盖 |
+| FR-20 | MASM 与 GAS 双方言 | `06-low-level-design.md` §3 汇编契约 | ADR-0007 | `src/backend/backend_masm.c`、`src/backend/backend_gas.c` | MASM：全部运行时用例；GAS：仅编译期生成，无运行时用例 | T-06 | 部分 |
+| FR-21 | 平台抽象层 | `06-low-level-design.md` §7 CLI 与库搜索契约 | ADR-0006 | `src/platform/` | 全部套件经 `platform_assemble_link` 产出可执行文件；`-S` 只产汇编 | — | 已覆盖 |
+| FR-22 | `--tokens` / `--ast` / `--ir` | `06-low-level-design.md` §7 | — | `src/main.c` | `tests/scripts/test_runner.ps1` 生成三份快照；三者可同时启用 | — | 已覆盖 |
+| FR-23 | 自举与固定点 | `05-high-level-design.md` §3 双前端对照 | ADR-0004 | `matumc.mtm`（根）、`bootstrap/matumc.mtm` | 固定点：根 `bootstrap.ps1` 实测通过（2026-11-15T14:25:11+08:00，两份 `stage1.asm`/`stage2.asm` 均为 1 422 142 字节，SHA256 `7300B963…ADA944` 相等）；断言：`bootstrap/` 套件的 `bootstrap_test` 与 `stage1_*` 用例 | — | 已覆盖 |
+| FR-24 | 诊断与退出码 | `06-low-level-design.md` §6 诊断契约 | — | `src/main.c`、各阶段 `*_diag` | 全部 `compile_error` 用例断言 stderr 片段；`--help` 退出码 0 | T-07 | 已覆盖 |
+| FR-25 | 测试框架与报告 | `process/tdd-policy.md` | ADR-0009 | `tests/scripts/test_runner.ps1`、`tests/scripts/gen_html.js` | `.\test.ps1` 自动发现全部套件并产出 `results.json` + `report.html` | — | 已覆盖 |
+| FR-26 | 命令行接口 | `06-low-level-design.md` §7 | — | `src/main.c` | `basics/`、`libpath/`、`test.ps1` 参数；`--help` 文案与实现对照 | — | 已覆盖 |
+| FR-27 | 规模上限与按需扩容 | `05-high-level-design.md` §3（自举固定数组） | — | `src/util/`、`matumc.mtm` | `limits/test_many_symbols`、`limits/test_many_literals` | T-08 | 部分 |
+
+## 2. 非功能需求
+
+| 需求 | 摘要 | 设计与契约出处 | ADR | 实现位置 | 测试证据 | 后续任务 | 状态 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NFR-01 | 输出确定性 | `01-charter.md` §5 I-05 | ADR-0004 | 全链路 | 根 `bootstrap.ps1` 实测：stage1/stage2 汇编 SHA256 相等（2026-11-15T14:25:11+08:00） | — | 已覆盖 |
+| NFR-02 | 零第三方运行时依赖 | `01-charter.md` §8、`04-tech-selection.md` §3 | ADR-0002 | `CMakeLists.txt` | 构建期审查：无 `find_package` 第三方项、`src/` 无 vendor 目录 | — | 已覆盖 |
+| NFR-03 | 跨平台 | `04-tech-selection.md` §2 | ADR-0006 | `src/platform/` | Windows 全套件；Linux/MinGW 仅编译期，无运行时证据 | T-06 | 部分 |
+| NFR-04 | 构建可重复 | `04-tech-selection.md` §3 | ADR-0002 | `CMakeLists.txt`、`build.ps1` | `.\build.ps1` 与 `-Release` 均可构建 | — | 已覆盖 |
+| NFR-05 | 内存与资源 | `design/memory.md`、`implementation/memory-implementation.md` | — | `src/util/` | `memory/test_alloc`、`test_views`、`test_strbuf`、`test_vec`、`test_bytebuffer` | T-08 | 已覆盖 |
+| NFR-06 | 诊断可读 | `06-low-level-design.md` §6 | — | 各阶段诊断出口 | 全部 `compile_error` 用例断言中文文案片段 | T-07 | 已覆盖 |
+| NFR-07 | 文档与实现一致 | `01-charter.md` §5 I-07 | ADR-0010、ADR-0011 | `documents/`、`tools/` | `python tools/check_docs.py`（含 `--selftest`）；本矩阵无空行 | T-11 | 已覆盖 |
+| NFR-08 | 许可合规 | `01-charter.md` §8、`08-security-privacy.md` §5 | — | 根 `LICENSE`/`NOTICE`、`platform/` | 依赖清单审查；无 GPL/LGPL 代码或依赖 | — | 已覆盖 |
+
+## 3. 覆盖缺口与未验证面
+
+不是所有「已覆盖」都等于「等价于需求」——以下是需要持续盯的薄弱点，登记目的是不让人误以为绿了就全对。
+
+| 编号 | 缺口 | 影响的需求 | 处置 | 关联 |
+| --- | --- | --- | --- | --- |
+| GAP-01 | GAS 后端无运行时证据（`backend_gas.c` 只参与编译） | FR-20、NFR-03 | T-06 在 WSL/Linux 跑通至少一套运行时用例，否则在 `03-requirements.md` 显式降级为「仅编译期」 | RISK-02 |
+| GAP-02 | 自举前端固定数组上限（`tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256）无超限行为约定 | FR-27 | T-08 定义超限诊断并加 `compile_error` 用例 | RISK-09 |
+| GAP-03 | 数组下标越界不做运行期检查（设计上如此） | FR-09 | 在 `08-security-privacy.md` 保持显式声明；不新增检查（属 Non-goal） | — |
+| GAP-04 | `compile_error` 用例的断言颗粒度不齐（部分只断言一句话，未断言行号） | FR-24、NFR-06 | T-07 统一为「文件:行: 原因」，并补齐行号断言 | — |
+
+### 3.1 已关闭缺口
+
+保留编号与关闭证据，避免历史引用断裂；关闭项不再计入待办。
+
+| 编号 | 原缺口 | 关闭时间 | 关闭证据 |
+| --- | --- | --- | --- |
+| GAP-05 | 固定点（I-05）在协作环境内无法现场复跑：`bootstrap.ps1` 第 78 行的逗号参数列表在宿主包装层下丢参（BUG-005），且 stage0 会连带跑全量测试而被删除护栏中断（BUG-007） | 2026-11-15T14:25:11+08:00 | 两处修复后 `.\bootstrap.ps1 -NoClean` 输出 `native bootstrap OK`，`stage1.asm` 与 `stage2.asm` SHA256 均为 `7300B963E6AF5F384B52DD7F83BB5F67B51ADC6513C1C24198C4A6E914ADA944`（各 1 422 142 字节） |
+
+## 4. 维护规则
+
+1. 新增或修改 `FR-xx` / `NFR-xx`：同一次改动内更新 `03-requirements.md` 与本矩阵，`tools/check_docs.py` 会强制。
+2. 新增测试套件：在对应行的「测试证据」列追加，不新建行。
+3. 状态从 `缺口` 变为 `已覆盖` 时，必须在交接记录（`.ai/sessions/`）写明是哪条用例关闭了它。
+4. 本矩阵不放行数字（用例总数、通过率）。要看数字去 `plan/status.md`。

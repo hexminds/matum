@@ -1,0 +1,130 @@
+---
+title: Matum 高层设计
+doc_id: HLD
+version: 0.1
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-11-15
+source_of_truth: true
+---
+
+# 高层设计
+
+本文件描述**分层、数据流、进程模型与可替换点**。单个模块内部的算法与数据结构见 `06-low-level-design.md` 与其指向的详细文档。
+
+## 1. 系统上下文
+
+```
+┌──────────────┐    .mtm 源码    ┌────────────────┐    .asm/.s    ┌───────────┐
+│  使用者/脚本  │ ─────────────▶ │  matumc        │ ───────────▶ │ ml64 + link│
+│              │                │ （宿主前端）    │              │ 或 as + ld │
+└──────────────┘                └────────────────┘              └─────┬─────┘
+                                        ▲                             │
+                                        │ 源码（stdin）                ▼
+                                 ┌──────┴───────┐              ┌────────────┐
+                                 │  stage1/2    │              │  可执行文件 │
+                                 │（自举前端）  │              └────────────┘
+                                 └──────────────┘
+```
+
+- **唯一外部依赖**：平台汇编器与链接器（`ml64`/`link`、`as`/`ld`）。
+- **无网络、无服务、无运行时守护进程**：一次调用完成一次编译。
+- **两种前端**：C 前端（`src/`，功能完整）与自举前端（`matumc.mtm`，能力子集），二者共享语言规范但不共享代码。
+
+## 2. 分层
+
+| 层 | 目录 | 职责 | 禁止 |
+| --- | --- | --- | --- |
+| 入口与编排 | `src/main.c`、`src/codegen.c` | 解析命令行、读源、拼接预置库、串联各阶段 | 出现类型推断或方言文本 |
+| 词法 | `src/lexer.c`、`src/tokens.c` | 源文本 → Token 序列（含 `asm` 块捕获） | 依赖 AST |
+| 语法 | `src/parser.c`、`src/ast.c` | Token → AST | 做类型检查 |
+| 模块 | `src/module.c` | `import` 递归加载、可见性校验、命名空间重命名、AST 合并 | 生成代码 |
+| 降级 | `src/ir/irgen.c` | AST → IR：符号收集、类型推断、重载/方法解析、字段偏移 | 出现寄存器、段名或方言 |
+| IR 数据 | `src/ir/ir.c`、`src/ir/ir.h` | 三地址码的构造、销毁与打印 | 依赖后端 |
+| 发射 | `src/backend/x64_ir.c` | IR → x86-64 汇编文本：栈槽分配、调用落位、指令选择 | 二次类型推断 |
+| 方言与 ABI | `src/backend/backend.h`、`backend_masm.c`、`backend_gas.c`、`x64_common.c` | 方言文本钩子与调用约定数据 | 依赖 `ir` 之外的前端结构 |
+| 平台 | `src/platform/**` | 汇编+链接、默认产物名、路径分隔符、预置库选择 | 依赖 AST 或 IR |
+| 输出缓冲 | `src/codebuf.c` | 汇编文本缓冲 | 业务逻辑 |
+
+依赖方向（I-01）：
+
+```
+main → module → parser → lexer → tokens
+                parser → ast
+codegen → irgen → ir
+codegen → x64_ir → backend → codebuf
+main → platform
+```
+
+任何反向箭头（例如 `ir/` 包含 `backend/`、`platform/` 包含 `parser.h`）都是违规。
+
+## 3. 双前端能力对照（必须与实现同步）
+
+C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。下表是**唯一**的差异登记处，任一侧能力变化必须先改这张表。
+
+| 能力 | C 前端 `src/` | 自举前端 `matumc.mtm` |
+| --- | --- | --- |
+| 语言 | C11 | Matum |
+| 输入 | 文件路径 | stdin |
+| 输出 | `.asm` / `.exe`（调用平台层） | 汇编文本（stdout） |
+| 命令行参数 | 支持（`-o`/`-c`/`-S`/`-L`/`--config`/`--tokens`/`--ast`/`--ir`） | 不支持 |
+| 预置库注入 | 自动查找并拼接 | 用户手动包含 |
+| 模块系统 `module`/`import`/`export` | 支持 | 未支持 |
+| 输出方言 | MASM + GAS | 仅 MASM |
+| 非十进制整数字面量、`_` 分隔符 | 支持（`i64` 全域） | 支持（超出按补码截断，`i32` 语义） |
+| 符号表容量 | 动态扩容，无固定上限 | 固定数组（`tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256 等） |
+| 浮点 | `f32`/`f64` 完整 | 见 `matumc.mtm` 实际支持范围（以 `bootstrap` 套件覆盖为准） |
+| 调试输出 | `--tokens`/`--ast`/`--ir` | 无 |
+
+**规则**：新增语言特性时，若只在一侧实现，必须在本表登记"未实现"，并在 `plan/risks.md` 评估是否需要同步（RISK-01）。
+
+## 4. 数据流与状态
+
+一次编译的完整状态都在**单进程内存**中，无持久化：
+
+1. `main` 读取输入文件 → 源文本缓冲区；
+2. `lexer` 产出 Token 数组（含 `asm` 块原文）；
+3. `parser` 产出根 AST；
+4. `module` 递归解析 `import`，把依赖模块 AST 合并进根程序，并对非根模块的顶层符号重命名；
+5. `irgen` 遍历合并后的 AST，产出 `IrProgram`（函数、全局、字符串/浮点字面量池）；
+6. `x64_ir` 为每个函数分配栈槽并发射汇编文本到 `CodeBuf`；
+7. `codegen` 把四个段（`.code`/`.data`/`.data?`/`.const`）拼成完整汇编文本；
+8. `platform` 调用汇编器与链接器生成可执行文件（`-S` 时跳过）。
+
+**唯一跨阶段契约**是 AST 与 `IrProgram`；其余状态（符号表、字面量池、标签计数器）都在阶段内部，不跨阶段复用。
+
+## 5. 进程与并发模型
+
+- **单进程、单线程、同步**：编译器没有线程、没有异步 IO、没有后台任务。
+- **子进程**：仅平台层为汇编/链接派生 `ml64`、`link`、`as`、`ld`。
+- **测试并发**：测试套件按"每个套件一个独立工作目录 `tests/_test_tmp/<suite>-<pid>/`"隔离，可并行运行（`tests/scripts/test_runner.ps1`）。
+- **确定性要求**：禁止引入依赖时间、随机数、目录遍历顺序、绝对路径的状态（I-05）。
+
+## 6. 可替换点
+
+| 可替换点 | 当前实现 | 替换影响面 | 需要 |
+| --- | --- | --- | --- |
+| 目标后端 | MASM + GAS | 新增后端只加 `backend/` 文件 + 在 `backend_select()` 登记 | ADR（L2） |
+| 目标架构 | x86-64 | 需重写 `x64_ir.c` 的指令选择与 ABI 数据 | ADR（L3） |
+| IR 形态 | 三地址码 | 影响 `irgen` 与 `x64_ir` 两侧；可加优化遍而不改后端接口 | ADR（L2） |
+| 预置库注入方式 | 源码拼接 | 影响 `main.c` 与自举前端 | ADR（L2） |
+| 模块加载策略 | 合并 AST + 重命名 | 改为独立目标文件属 L3（涉及 ABI） | ADR（L3） |
+| 测试编排 | PowerShell 套件 | 换 runner 需重写全部 `test.ps1` | ADR（L2） |
+
+## 7. 部署与产物
+
+- **产物形态**：单个 `matumc.exe`（Release 约 400KB Debug 量级），无安装器、无注册表项、无服务。
+- **安装方式**：把 `matumc.exe` 与 `src/lib/` 放在同一相对布局下即可；库搜索路径可用 `MATUM_LIB_PATH` 覆盖（`06-low-level-design.md` §7）。
+- **发布门禁**：`plan/roadmap.md` 的 Gate 通过；`.\test.ps1` 全绿；根 `bootstrap.ps1` 固定点一致。
+- **回滚**：旧版可执行文件保留即可，无数据迁移；仓库层面用 `git revert`（`process/change-control.md` §6）。
+
+## 8. 与详细设计的关系
+
+本文件只给分层与契约边界；具体类型定义、指令集、算法伪代码、诊断格式见：
+
+- `06-low-level-design.md`（契约索引）
+- `design/architecture.md`（结构与算法）
+- `design/design.md`（类型系统语义）
+- `design/keywords.md`（语言关键字与语法）
+- `design/memory.md`、`implementation/memory-implementation.md`（内存库）
+- `implementation/tac-ir-codegen.md`（IR 落地记录）

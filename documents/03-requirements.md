@@ -1,0 +1,89 @@
+---
+title: Matum 需求规格
+doc_id: REQ
+version: 0.1
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-11-15
+source_of_truth: true
+---
+
+# 需求规格
+
+## 1. 背景与问题
+
+Matum 最初是为了回答一个问题：**一门语言能不能小到一个人能读完、同时又大到能编译自己？** 现有的系统语言要么把语义留在"实现相关"里（整数宽度、溢出、字符串表示），要么大到必须先有成熟工具链才能自举（本身需要编译器/构建系统支持）。
+
+Matum 的取舍是：语义全部写死、编译链路全部自己走、只借外部汇编器与链接器落地。因此需求集中在**语言行为可判定**与**编译链路可验证**两件事上；性能、生态、工具链完备性不在当前范围（非目标见 `01-charter.md` §3.2）。
+
+## 2. 角色与场景
+
+| 角色 | 特征 | 关键约束 |
+| --- | --- | --- |
+| 语言使用者 | 手写 `.mtm` 程序，多为底层/教学代码 | 类型宽度明确、诊断可定位、无隐藏运行时 |
+| 编译器维护者 | 改前端、加后端、修降级逻辑 | 分层清晰、改动可局部验证、固定点不破 |
+| 自举维护者 | 维护 `matumc.mtm` 与 C 前端的一致性 | 差异可枚举、固定点可复现 |
+| 测试/审计 | 加用例、核文档 | 用例可声明式登记、报告可读、门禁可自动跑 |
+
+| ID | 场景 | 角色 | 触发 → 结果 | 关联 FR |
+| --- | --- | --- | --- | --- |
+| UC-01 | 写一个 Hello World 并编译运行 | 使用者 | `matumc hello.mtm -o hello.exe` → 输出 `Hello, World!` | FR-01, FR-13, FR-21, FR-26 |
+| UC-02 | 用定宽整数实现位运算与回绕 | 使用者 | 声明 `u8`/`i64` 并按宽度回绕 → 输出符合语义 | FR-05, FR-07 |
+| UC-03 | 用指针与数组实现字节缓冲 | 使用者 | `pointer(byte)` + `address`/`dereference` → 读写正确 | FR-08, FR-09, FR-19 |
+| UC-04 | 把程序拆成多个文件模块 | 使用者 | `module`/`import ... as` → 符号隔离、别名访问 | FR-17, FR-18 |
+| UC-05 | 修改降级逻辑并确认没破坏语言行为 | 维护者 | 改 `irgen.c` → 全量套件 + 固定点复验 | FR-23, NFR-01 |
+| UC-06 | 定位一个编译错误 | 使用者 | 非法字面量 → stderr 给文件名、行号与原因，退出码非 0 | FR-02, FR-24 |
+
+## 3. 功能需求（FR）
+
+优先级：`M` = 必须有（当前已实现且被测试覆盖）、`S` = 应该有、`C` = 可以有。**状态列不在此维护**，以 `07-traceability.md` 为准。
+
+| ID | 需求 | 优先级 | 验收标准 | 关联 |
+| --- | --- | --- | --- | --- |
+| FR-01 | 词法分析：关键字、标识符、运算符、分隔符、`//` 注释与空白跳过 | M | 每个关键字与运算符至少被一个套件用例覆盖；注释与空行不影响 AST | I-01 |
+| FR-02 | 整数字面量：十进制 / `0x` / `0o` / `0b`，`_` 分隔符，超出 32 位按 `i64`，超出 `i64` 报错 | M | `basics/test_literals`、`basics/test_octal_separators`、`basics/test_literal_contexts` 通过；非法分隔/八进制/前缀负号各有 `compile_error` 用例断言诊断片段 | ADR-0003 |
+| FR-03 | 字符串字面量与转义：`\n \t \r \" \\ \uXXXX \UXXXXXXXX` 与直接 UTF-8 | M | `strings/test_string`、`strings/test_unicode` 通过；`--tokens` 对控制字符转义输出可读 | ADR-0008 |
+| FR-04 | 表达式与优先级：`\|\|`、`&&`、比较、加减、乘除取模、一元负号；`&&`/`\|\|` 短路 | M | 优先级与结合性用例通过；短路路径不执行右操作数（副作用用例可观测） | I-03 |
+| FR-05 | 定宽整数语义：`i8`–`i64`、`u8`–`u64`、`usize`/`isize`；窄类型提升到 `i32`；64 位优先；无符号优先；按宽度回绕；移位规则 | M | `datatypes/test_i8`…`test_u64`、`test_narrow_signed`、`test_unsigned_ops`、`test_usize_isize`、`test_i64_wide` 通过 | ADR-0003 |
+| FR-06 | 浮点语义：`f32`/`f64`、字面量宽度推断、隐式转换位置、IEEE 754 NaN 比较语义、打印格式 | M | `datatypes/test_f32`、`test_f64`、`test_float_conversion`、`test_float_print`、`test_float_print_special`、`test_float_nan_compare` 通过 | ADR-0003 |
+| FR-07 | 显式转换：`to_i8`…`to_u64`、`to_usize`/`to_isize`、`to_int`/`to_byte`/`to_char`、`to_number`；`cast(T, x)` 用于指针 | M | 截断与符号扩展用例（`to_i8(300)==44`、`to_u8(-1)==255`）通过；浮点转整数向零取整 | ADR-0003 |
+| FR-08 | 指针 `pointer(T)`：`address`/`dereference`、指针算术按元素大小缩放、同类型相减得 `isize`、`null`、`pointer(C)` 上的 `.field`/`.method()` 自动解引用 | M | `arrays/test_pointer` 通过；指针与整数比较只允许 `==`/`!=` | ADR-0003 |
+| FR-09 | 固定长度数组：声明、下标读写、数组形参 `T[]`、数组表达式退化为首元素指针 | M | `arrays/test_arrays`、`class/test_class_struct_field` 通过；越界不做运行期检查（已知边界） | I-02 |
+| FR-10 | `struct`：值类型、字段访问、按值传参与按值返回（sret） | M | `datatypes/test_struct`、`test_struct_by_value`、`test_struct_by_value_spill`、`class/test_class_struct_by_value` 通过；`test_struct_by_value_err` 断言非法形态 | ADR-0003 |
+| FR-11 | `class`：方法、`init` 构造、单继承与多级继承、方法覆盖、`self` 派发、`new`/`delete` | M | `class/` 下 12 个正例与 4 个 `compile_error` 用例通过 | ADR-0003 |
+| FR-12 | `enum`：显式赋值、未赋值递增、`Color.RED` 访问、`to_number` 转整数 | M | `datatypes/test_enum_to_number` 通过；枚举值按 4 字节有符号整数 | ADR-0003 |
+| FR-13 | 函数：定义、调用、重载解析与歧义诊断、前 4 个 GP 槽 + 栈溢出参数、`String` 占 2 槽、结构体占 1 槽 | M | `functions/` 5 个用例通过（含 `test_overload_ambiguous` 断言歧义诊断） | ADR-0007 |
+| FR-14 | 控制流：`if`/`else`、`while`、`break`、`continue`、`return` | M | `control_flow/test_control_flow` 通过；嵌套循环与提前返回行为正确 | I-03 |
+| FR-15 | 内联汇编 `asm { ... }`：原文透传，词法阶段按花括号深度捕获 | M | `asm/test_inline_asm` 通过；缺 `{` 与未闭合 `}` 各有 `compile_error` 用例 | I-04 |
+| FR-16 | 全局变量：已初始化进 `.data`，未初始化 / 数组 / String 进 BSS | M | `datatypes/test_global_typed` 通过；`--ir` 可观察全局声明 | ADR-0007 |
+| FR-17 | 模块系统：`module name;`、`import "path" [as alias];`、`export`；合并时顶层符号改名 `<模块>__<原名>`；私有符号跨模块访问报错 | M | `modules/` 13 个用例通过（含循环导入、重复模块名、别名冲突、私有访问） | ADR-0005 |
+| FR-18 | 库搜索路径：`-L`/`--lib-path` > `MATUM_LIB_PATH` > `--config` > 内置默认；`;`（Windows）/`:`（POSIX）分隔 | M | `libpath/` 5 个用例通过；缺失库给出可读诊断 | ADR-0005 |
+| FR-19 | 预置与系统库：`stdio`（`print`/`println`/`putchar`/`getchar`）、`memory`（`alloc`/`dealloc`/`realloc`/视图类型）、`buffer`（`ByteBuffer`/`StrBuf`/`Vec`）、`fileio`、`jsonc` | M | `io/`、`memory/`、`arrays/test_bytebuffer`、`jsonc/` 共 19 个用例通过 | — |
+| FR-20 | 目标后端：MASM（`ml64`，Microsoft x64 ABI）与 GAS（Intel 语法，SysV 序言）两种方言 | M | Windows 上 MASM 路径被全部运行时用例覆盖；GAS 路径仅编译期覆盖（未运行时验证，见 RISK-02） | ADR-0007 |
+| FR-21 | 平台抽象：汇编+链接、默认产物名、源文件后缀、路径列表分隔符、`stdio` 实现文件选择 | M | 全部用例经 `platform_assemble_link` 产出可执行文件；`-S` 只产汇编不调用链接 | ADR-0006 |
+| FR-22 | 调试输出：`--tokens`、`--ast`、`--ir`，只输出输入文件产生的函数与全局变量 | M | 三者可同时启用且互不干扰；测试运行器据此生成三份中间表示快照 | FR-25 |
+| FR-23 | 自举与固定点：`matumc.mtm` 可被 stage0 编译；stage1 与 stage2 汇编 SHA256 一致；自举前端对非法字面量的诊断与 C 前端一致 | M | 固定点由根 `bootstrap.ps1` 比对 `stage1.asm` / `stage2.asm` 的 SHA256；`bootstrap/` 套件覆盖 stage1 夹具断言与 8 个错误诊断用例 | ADR-0004 |
+| FR-24 | 诊断：编译失败写 stderr，含文件、行号与原因；退出码非 0；成功时退出码 0 | M | 所有 `compile_error` 用例断言 stderr 片段；`--help` 退出码 0 | P-05 |
+| FR-25 | 测试框架与报告：套件自动发现、`meta.json` 中英文名与排序、`results.json` + `report.html`（含 Token/AST/IR 折叠区） | M | `.\test.ps1` 一条命令跑全部套件并产出报告；失败时退出码非 0 | ADR-0009 |
+| FR-26 | 命令行接口：`-o`、`-c`、`-S`、`-L/--lib-path`、`--config`、`--verbose`、`--help` | M | 每个选项至少被一个用例或脚本覆盖；`--help` 文案与实现一致 | — |
+| FR-27 | 规模上限：符号表、字面量池、结构体/枚举注册表按需扩容，无固定条目上限；扩容失败显式终止 | M | `limits/test_many_symbols`、`limits/test_many_literals` 通过；自举前端的固定数组限制在 `05-high-level-design.md` §3 登记 | I-07 |
+
+## 4. 非功能需求（NFR）
+
+| ID | 需求 | 验收标准 | 关联 |
+| --- | --- | --- | --- |
+| NFR-01 | 确定性：同一源码 + 同一编译器版本产出逐字节相同的汇编 | 根 `bootstrap.ps1` 的 stage1/stage2 SHA256 比对通过；无时间戳、无绝对路径写入输出 | I-05 |
+| NFR-02 | 零第三方运行时依赖：编译器本体只用 C11 与 Win32/POSIX API | `CMakeLists.txt` 无第三方 `find_package`；`src/` 无 vendor 代码 | P-06 |
+| NFR-03 | 跨平台：Windows x64 实测；Linux/MinGW 编译通过 | Windows 全套件绿；Linux 证据缺失必须登记（RISK-02） | ADR-0006 |
+| NFR-04 | 构建可重复：CMake Debug/Release 均可构建，不依赖机器特化配置 | `.\build.ps1` 与 `.\build.ps1 -Release` 均可成功 | ADR-0002 |
+| NFR-05 | 内存与资源：显式分配/释放，无泄漏与重复释放；容量不足显式终止而非静默截断 | 代码审查 + `memory/` 套件；`grow_array` 失败即终止 | P-01 |
+| NFR-06 | 诊断可读：错误信息含行号与原因，中文说明为主，不出现裸数字错误码 | `compile_error` 用例断言文案片段 | P-05 |
+| NFR-07 | 文档与实现一致性：文档描述能力与测试覆盖一致，未实现项显式标注 | `python tools/check_docs.py` 0 error；追踪矩阵无 `—` | I-07 |
+| NFR-08 | 许可合规：专有许可，无 GPL/LGPL 代码或依赖 | 根 `LICENSE`/`NOTICE` + 依赖清单审查 | `01-charter.md` §8 |
+
+## 5. 编号规则
+
+- `FR-xx`：功能需求，两位编号，**永不复用**。新增 FR 需同步 `07-traceability.md`，属 L2 变更（需 ADR）。
+- `NFR-xx`：非功能需求，同上。
+- 编号只表达"一条可验收的需求"，不表达优先级；优先级单独列。
+- 一个 FR 可以映射到多个测试套件与多个任务；一条测试用例也可以服务多个 FR，但矩阵必须双向可查（`check_docs.py` 校验 FR 覆盖率）。

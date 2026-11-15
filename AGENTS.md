@@ -1,83 +1,341 @@
-# AGENTS.md
+---
+title: matum 开发协议（AI 与人类协作者入口）
+doc_id: AGENTS
+version: 0.1
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-11-15
+source_of_truth: true
+---
 
-## 1. 基本原则
+# AGENTS.md — matum 开发协议
 
-- 修改代码前，先阅读相关模块的实现、设计文档和测试。
-- 优先遵循现有架构与项目约定，不随意引入新的依赖。
-- 未经确认，不擅自扩大需求范围。
-- 不得为了通过测试而删除有效测试或弱化断言。
-- 不得将未实际执行的测试描述为已通过。
+> 本文件是 AI 与人类协作者进入本仓库的唯一入口协议。
+> 它**不重复**受控文档的正文，只规定「怎么做」和「去哪里查」。
+> 事实以 `documents/` 下的受控文档为唯一来源（见 §7）；本文件与它们冲突时，以受控文档为准并立即修正本文件。
 
-## 2. 需求分析
+---
 
-开始实现前：
+## 0. 十条红线（TL;DR）
 
-1. 明确需求、修改范围和预期行为。
-2. 检查相关设计文档和现有接口。
-3. 列出需要修改的源文件、测试文件和文档。
-4. 确定验收标准和必要的边界条件。
-5. 如果需求存在影响架构的歧义，先向用户确认。
+违反任意一条即视为本次任务失败，无论功能是否跑通。
 
-## 3. 代码实现
+1. **不伪造结果**。未执行的测试不许说「已通过」；没看到的数字不许写进文档；失败要原样报出命令和报错。
+2. **不削弱测试**。不许为了变绿删用例、放宽断言、跳过套件、注释掉校验。测试是契约，不是障碍。
+3. **不改不变量**。`documents/01-charter.md` 的 I-01～I-12 是架构宪法。要动其中任何一条，必须先有 Accepted 状态的 ADR，否则停手问人。
+4. **不扩大范围**。只做任务卡（`.ai/task-cards/`）写明的改动。顺手发现的问题记账（`.ai/bug-log.md`），不当场改。
+5. **不越级升版**。受控文档正文改动必须 `version` +0.1 且与本次提交同批；一次提交不许连升两级；只改正文不升版 = 门禁失败。
+6. **不让 IR 泄漏方言**。`src/ir/` 只产平台无关三地址码，出现 `rax` / `xmm0` / `dword ptr` / `.intel_syntax` 等即架构破损。`tools/check_docs.py` 会扫。
+7. **不跳过门禁**。不用 `--no-verify`，不手改 `results.json`，不绕过 `verify.ps1`。门禁报错就修根因。
+8. **不按进程名杀进程**。停自己启动的东西用 PID / 任务 id，禁止 `taskkill /IM`、`pkill -f` 这类批量终止（会误杀用户正在用的程序）。
+9. **不在未授权时提交**。`git commit` / `git push` / 建分支 / 建仓库，动手前必须有用户的明确许可。默认只改工作区。
+10. **不留悬空引用**。新增文档要登记进 `documents/00-index.md`；新增 ID（FR/NFR/RISK/T/ADR）要能被追踪矩阵找到；删除或改名要同步全部引用。
 
-- 遵循现有命名、格式和错误处理约定。
-- 保持模块职责清晰，避免不必要的重构。
-- 公共接口发生变化时，检查所有调用方。
-- 涉及平台相关代码时，检查适用的平台和条件编译。
-- 不引入与当前需求无关的修改。
-- 发现额外问题时，记录并说明，不擅自扩大修改范围。
+---
 
-## 4. 测试要求
+## 1. 优先级链
 
-每次修改代码后：
+冲突时按此顺序取上者：
 
-1. 新增或更新与需求对应的自动化测试。
-2. 覆盖正常路径、边界条件和错误路径。
-3. 运行相关测试。
-4. 在条件允许时运行完整回归测试。
-5. 执行构建、静态检查或其他适用的质量检查。
-6. 记录每项检查的实际结果。
+```
+用户当前明确指令
+  > 受控文档（01-charter 的不变量 > 03-requirements > 05/06 设计契约 > 其余）
+    > 流程文档（documents/process/）
+      > 本文件
+        > 既有代码的现状习惯
+```
 
-测试未通过时，应分析原因并修复。
-如果无法执行测试，必须明确说明原因及未验证的范围。
+「代码现在就是这么写的」**不是**理由。现状与文档冲突时，按 §12 处理。
 
-## 5. 文档要求
+---
 
-根据实际变更更新相关文档：
+## 2. 每次任务前必做（DoR）
 
-- 需求变化：更新需求规格和验收标准。
-- 架构或模块设计变化：更新设计文档。
-- 公共 API 变化：更新接口说明和使用示例。
-- 测试策略变化：更新测试规范。
-- 重要架构决策：新增或更新 ADR。
-- 每项任务：生成测试报告和变更记录。
+对应 `documents/process/definition-of-ready.md`，L0/L1 可裁剪，L2/L3 必须全过。
 
-纯内部实现且不影响设计、接口或行为契约时，
-不必为了形式而修改设计文档，但应在交付报告中说明判断。
+1. **读上下文**：`documents/00-index.md` → 与本任务相关的编号文档 → 相关 ADR → 相关模块源码与测试。
+2. **定级别**：按 §6 判定 L0/L1/L2/L3。判不准就按高一级处理。
+3. **拿任务卡**：L2/L3 必须有 `.ai/task-cards/TC-XXXX-*.md`，卡里写明白名单文件。没有卡先写卡（模板见 `documents/process/task-card.md`）。
+4. **列影响面**：要改的源文件、测试文件、文档文件；要新增/失效的 ID。
+5. **定验收**：每条验收标准必须是可判定的——能映射到具体用例、具体命令输出或具体文档条目。写不出可判定标准 = 需求没想清楚，回去问。
+6. **查歧义**：影响架构、不变量、公开契约的歧义，先问用户，不猜。
+7. **确认基线**：动手前先跑一次相关套件，知道「改之前是什么状态」。基线红的时候改代码，等于把旧 bug 记到自己账上。
 
-## 6. 测试报告
+---
 
-测试报告必须包含：
+## 3. 需求分析
 
-- 任务名称和变更摘要
-- 变更文件列表
-- 构建环境与执行命令
-- 执行的测试项目
-- 通过、失败、跳过的测试数量
-- 失败测试的详细信息
-- 静态检查和构建结果
-- 未执行的检查及原因
-- 文档更新情况
-- 尚存风险和后续事项
+- 先复述需求再动手：一句话说清「谁、在什么场景、要什么行为、怎么算完成」。
+- 边界条件显式列举：空输入、超长输入、非法字节、缺文件、权限不足、平台差异（MSVC / GAS）。
+- 与现有 FR/NFR 对齐：新需求要么归入已有编号，要么新增编号并登记进 `documents/03-requirements.md` 与 `documents/07-traceability.md`。
+- 不改需求范围。用户说的是 A，实现 B 就是错，哪怕 B 更好——把 B 写进建议里。
+- 需求与不变量冲突时，冲突本身就是结论：停下来说明「这条需求要求破坏 I-xx」，让人决策。
 
-不得伪造测试结果或测试数量。
+---
 
-## 7. 交付前检查
+## 4. 代码实现
 
-提交最终结果前：
+- **跟随现状**：命名、缩进、错误处理、诊断格式，一律跟随同目录现有代码。不引入新的风格。
+- **管线单向**：lexer → parser → module → irgen → x64_ir → platform，不许反向依赖，不许跨层回调。新增阶段要 ADR。
+- **语义只解析一次**：类型检查、符号解析在 AST 阶段完成；IR 之后不再做语义判断。
+- **平台无关性**：`src/ir/` 与 `src/backend/` 的接口不得出现寄存器名、汇编助记符、目标文件格式。平台差异只允许存在于 `src/platform/`。
+- **确定性**：同样的输入必须产出逐字节相同的输出。禁止依赖哈希遍历顺序、时间戳、绝对路径、未初始化内存。
+- **内存**：`String` 是 `{ptr, len}` 胖指针，不是 C 字符串。分配失败必须走诊断路径，不许静默返回 NULL 继续跑。
+- **错误处理**：编译错误走统一诊断出口（带文件、行列、错误码），不许 `printf` 到 stdout 混进产物通道（自举走 stdin/stdout，stdout 只放产物）。
+- **不引入依赖**：新依赖需要 `documents/04-tech-selection.md` 的评估矩阵过一遍 + ADR。能用标准库解决的不引第三方。
+- **不做无关重构**：看见烂代码先记账。除非任务卡明确包含，否则不碰。
+- **保持可编译**：每个逻辑改动点后至少编译一次。不要攒一大坨再编译。
 
-- 检查代码差异，确认没有无关修改。
-- 确认新增测试与需求对应。
-- 确认报告反映实际执行结果。
-- 确认相关设计文档已经更新或说明无需更新。
-- 汇总修改内容、测试结果、风险和未完成事项。
+---
+
+## 5. 测试要求
+
+对应 `documents/process/tdd-policy.md`。默认 TDD：先写会红的用例，再让它绿，再重构。
+
+- 每次代码改动必须配套测试改动，除非任务卡显式豁免并写明理由。
+- 用例三型：`run`（跑通比对输出）、`run_input`（喂 stdin）、`compile_error`（必须编译失败且诊断匹配）。选型见目标套件的 `meta.json`。
+- 覆盖三条路径：正常路径、边界条件、错误路径。只测 happy path 不算测过。
+- 断言必须校验**具体值**，不许 `assert not null` 式空断言。
+- 例外：`asm { ... }` 原文透传块、GAS 后端在无 Linux 环境时——允许跳过，但必须在任务卡里写明「哪条用例未运行时验证、原因、剩余风险」，并登记进 `documents/plan/risks.md`。
+- 无法执行测试时，明确说出：哪条命令、什么报错、覆盖不到的范围。不许用「应该没问题」结案。
+
+---
+
+## 6. 权限三级与变更分级
+
+### 6.1 权限
+
+| 级别 | 允许的动作 | 是否需要用户批准 |
+| --- | --- | --- |
+| **只读** | 读文件、跑 `--help`、跑只读的检查脚本 | 否 |
+| **工作区写** | 改 `src/` `tests/` `documents/` `.ai/` `tools/`，跑构建与测试 | 否（默认授权范围） |
+| **版本控制写** | `git add/commit/branch/push`、建仓库、删分支 | **必须**先获批 |
+
+工作区写权限**不包含**：删目录、批量改名、改 `.gitignore` 之外的文件、动 `platform/` 下的许可文件。
+
+### 6.2 变更分级
+
+| 级别 | 判据 | 必需产物 |
+| --- | --- | --- |
+| **L0** | 注释、错别字、格式、文档措辞 | 无卡；文档改动仍需升版 |
+| **L1** | 单文件内实现改动，不改公开契约、不改行为 | 可无卡；必须有测试或说明为何无需 |
+| **L2** | 跨模块、改公开契约/IR 契约/CLI、新增阶段、改不变量实现方式 | **任务卡 + ADR（若触及架构决策）+ 追踪矩阵更新** |
+| **L3** | 改不变量本身、换工具链、换语言、改许可、破坏性 CLI 变更 | **任务卡 + Accepted ADR + 用户显式批准 + 迁移方案** |
+
+判不准 → 取高一级。L2/L3 无卡动手 = 违规。
+
+---
+
+## 7. 单一事实源速查
+
+要查某个事实，只去这里，别去别处，也别凭记忆：
+
+| 想知道 | 唯一来源 |
+| --- | --- |
+| 文档总目录、该读哪几篇 | `documents/00-index.md` |
+| 项目是什么、不做什么、不变量、原则 | `documents/01-charter.md` |
+| 某个术语的准确定义 | `documents/02-glossary.md` |
+| 有哪些功能需求 / 非功能需求 | `documents/03-requirements.md` |
+| 为什么用这个工具链/依赖版本 | `documents/04-tech-selection.md` |
+| 分层、模块边界、数据流、双前端关系 | `documents/05-high-level-design.md` |
+| 阶段契约、IR 契约、调用约定、类型布局、命名、诊断、CLI | `documents/06-low-level-design.md` |
+| 需求 ↔ 设计 ↔ 测试的对应关系 | `documents/07-traceability.md` |
+| 安全边界、已知风险面 | `documents/08-security-privacy.md` |
+| 环境怎么配、命令怎么跑、踩过哪些坑 | `documents/09-operations.md` |
+| 某个架构决策为什么这么定 | `documents/adr/README.md` + 对应 ADR |
+| 接下来做什么、做到哪了 | `documents/plan/roadmap.md`、`documents/plan/status.md` |
+| 有哪些风险、缓解到哪一步 | `documents/plan/risks.md` |
+| 流程怎么走（工作流/门禁/交接/通知…） | `documents/process/*.md` |
+| 本次任务的授权边界 | `.ai/task-cards/TC-XXXX-*.md` |
+| 历史 Bug 与结论 | `.ai/bug-log.md` |
+| 上次干到哪、下次从哪接 | `.ai/sessions/` 最新一篇 |
+| 外部资料出处 | `documents/reference/sources.md` |
+
+**运行数字不在文档里。** 用例数、通过率、行数、耗时一律现跑现取；文档只写「怎么跑」和「判定标准」。
+
+---
+
+## 8. 构建与验证
+
+### 8.1 环境
+
+首次使用先跑一次（只影响当前 shell）：
+
+```powershell
+. .\setup_env.ps1
+```
+
+要求：MSVC 14.51（VS 18）、Windows SDK 10.0.26100、CMake 4.3.1、Ninja、Python 3.13、Node 22。
+版本表与坑见 `documents/09-operations.md`。
+
+### 8.2 构建
+
+```powershell
+.\build.ps1              # 增量构建 + 跑测试
+.\build.ps1 -SkipTest    # 只构建
+.\build.ps1 -Clean       # 清空 build/ 后重建
+```
+
+`build/` 里残留旧绝对路径会报 `CMakeCache.txt is different than the directory`——这是仓库搬家的后遗症，删 `build/` 重建即可（见 `documents/09-operations.md` 已知坑表）。
+
+### 8.3 测试
+
+```powershell
+.\test.ps1                        # 全量
+.\test.ps1 -Category arrays       # 单套件
+.\test.ps1 -NoReport              # 不生成 HTML 报告
+```
+
+产物：`tests/test_reports/results.json`（机器可读）、`tests/test_reports/report.html`（人读，由 `tests/scripts/gen_html.js` 生成）。
+退出码：全部通过 `0`，有失败 `1`——不要用「输出里有 PASS 字样」代替退出码判断。
+套件契约见 `documents/process/tdd-policy.md`。
+
+### 8.4 统一验证入口
+
+```powershell
+.\verify.ps1              # 全量：文档门禁 + 构建 + 测试
+.\verify.ps1 -DocsOnly    # 只跑文档门禁（检测到代码改动会中止）
+.\verify.ps1 -NoTests     # 文档门禁 + 构建，不跑测试
+.\verify.ps1 -Staged      # 只校验已暂存内容（pre-commit 同款）
+```
+
+它是交付前的**唯一**判定标准。四项全绿才算完成：
+
+```
+check_docs.py  →  doc_version.py --check  →  gen_docs_site.py --check  →  build + test
+```
+
+### 8.5 工具脚本
+
+| 脚本 | 作用 |
+| --- | --- |
+| `python tools/check_docs.py` | 8 条文档规则；`--selftest` 注入已知错误验证规则有效性 |
+| `python tools/doc_version.py --check` | 版本锁：正文改动必须升版、不许连升两级、新文档必须 0.1 |
+| `python tools/doc_version.py --bump <files>` | 批量升版（+0.1） |
+| `python tools/gen_docs_site.py` | Markdown → `documents/site/`（不入库）；`--check` 比对产物 |
+| `python tools/notify.py --type <done\|attention\|fail>` | 提示音；`--dry-run` 只看不发 |
+
+首次克隆后必须执行一次，否则钩子不生效：
+
+```powershell
+git config core.hooksPath .githooks
+```
+
+---
+
+## 9. 文档规范
+
+### 9.1 受控文档
+
+受控范围：`documents/01-`～`09-`、`documents/adr/*.md`、`documents/plan/*.md`、`documents/process/*.md`、`documents/reference/*.md`、`documents/design/*.md`、`documents/implementation/*.md`。
+
+frontmatter 必备六个键：
+
+```yaml
+---
+title: 文档标题
+doc_id: DOC-05
+version: 0.1
+status: Accepted        # Draft | Accepted | Deprecated
+owner: funnyddq
+last_reviewed: 2026-11-15
+source_of_truth: 是      # 是 | 否（否 = 派生/参考）
+---
+```
+
+ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superseded | Rejected`。
+
+规则：
+- 正文实质改动 → `version` +0.1，且与改动**同一次提交**。禁止连升两级。
+- 只改格式/错别字 → 也升版（L0 不豁免版本锁）。
+- 新增文档 → 从 `0.1` 起步，且必须登记进 `documents/00-index.md`。
+- 状态变更（Draft→Accepted 等）走 `documents/process/document-versioning.md` 的状态机。
+- 详细 SOP 与报错修法见 `documents/process/document-versioning.md`。
+
+### 9.2 非受控文档
+
+- 本文件（`AGENTS.md`）特殊：**带 frontmatter、参与版本锁**（与 `documents/` 同规则），但不登记进 `documents/00-index.md`（它是入口不是被索引对象）。
+- `README.md`、`.ai/**`（任务卡、会话交接、缺陷台账）、`documents/index.html`：不进版本锁，不要求 frontmatter。
+- Markdown 是唯一事实源；HTML 是派生产物。新写内容一律写 `.md`，不为 `.md` 手写 HTML 副本（`documents/design/*.html`、`documents/implementation/*.html` 为历史遗留，已标 `Deprecated`，见 ADR-0011）。
+- 中文文档用中文标点；代码、路径、命令、标识符用半角。
+
+---
+
+## 10. 提交规范
+
+格式：
+
+```
+<type>(<scope>): <编号锚点> <描述>
+
+- 具体改动一
+- 具体改动二
+```
+
+- `type`：`feat` `fix` `perf` `refactor` `test` `docs` `build` `ci` `chore` `style` `revert`
+- `scope`：`ir` `backend` `parser` `lexer` `platform` `tests` `docs` `tools` `build`
+- **编号锚点必须保留**：`TC-xxxx` / `ADR-xxxx` / `FR-xx` / `RISK-xx` / `BUG-xxx`。丢了锚点，追溯链就断了。
+- 一次提交只做一件事。文档升版与代码改动可以同批（版本锁要求），但无关改动不许混进来。
+- 提交前必须 `.\verify.ps1` 全绿，并把实际输出贴进交付说明。
+- 主分支固定 `master`。本仓库无远端、无 CI，分支策略见 `documents/process/branching-strategy.md`。
+
+---
+
+## 11. 绝对禁止
+
+- 伪造、推测、编造任何测试结果、用例数量、构建输出、错误信息。
+- 删除或弱化测试以换取通过；修改 `tests/results.json` 或 `report.html` 掩盖失败。
+- 用 `--no-verify` 跳过钩子；临时改 `tools/check_docs.py` 的规则让门禁过（要改规则就按 L2 走 ADR）。
+- 在 `src/ir/` 引入平台方言；在非 `src/platform/` 处判 `#ifdef _WIN32`。
+- 向 `stdout` 输出非产物内容（会污染自举管道）。
+- `taskkill /IM` / `pkill -f` 批量杀进程；`rm -rf` 作用在未确认的路径上。
+- 未经授权 `git commit` / `push` / 建分支 / 建仓库 / 删分支。
+- 把 `platform/` 下的许可与声明文件当普通代码改。
+- 在文档里写会过期的运行数字（用例数、耗时、覆盖率百分比）——写判定标准，不写快照。
+
+---
+
+## 12. 发现不一致时
+
+代码与文档打架是常态，处理方式固定：
+
+1. **停手**，别顺手改。先判定谁是对的：对照 `01-charter.md` 的不变量 → 相关 ADR 的决策理由 → 现有测试的断言。
+2. **记账**：写进 `.ai/bug-log.md`（编号 `BUG-xxx`），含现象、位置、判定、建议修法。
+3. **分级**：
+   - 文档写错了 → L0/L1，直接修文档 + 升版（若在本次任务白名单内）。
+   - 代码违背了不变量 → L2，需要 ADR 或修复任务卡。
+   - 不变量本身该改 → L3，必须用户批准。
+4. **报告**：在交付说明里单列「发现的不一致」，写清是否已修、是否待办，不许静默吞掉。
+5. **不扩大本次范围**：除非不一致直接阻塞当前任务，否则只记账不动手。
+
+---
+
+## 13. 交付前检查
+
+逐项打勾，任何一项打不上就别说「完成」：
+
+- [ ] `.\verify.ps1` 全绿（贴实际输出，不贴「预期」）
+- [ ] 新增/修改用例与需求编号一一对应
+- [ ] 受控文档已按 §9.1 升版，`doc_version.py --check` 通过
+- [ ] 新文档已登记进 `documents/00-index.md`
+- [ ] 触及架构决策的，有对应 ADR 且状态正确
+- [ ] `documents/07-traceability.md` 已同步（若需求/用例变化）
+- [ ] `.ai/bug-log.md` 记录了本次发现但未修的问题
+- [ ] `.ai/sessions/` 写了本次交接（干了什么、验证结果、下次从哪接）
+- [ ] `git diff` 里没有无关改动
+- [ ] 交付说明含：改动清单、验证证据、剩余风险、未完成项、发现的不一致
+- [ ] 需要提交的，已获得用户许可
+
+---
+
+## 14. 提示音
+
+阶段结束按信号发提示音（协议见 `documents/process/notification-protocol.md`）：
+
+```powershell
+python tools/notify.py --type done        # 任务完成、门禁全绿
+python tools/notify.py --type attention   # 需要用户决策
+python tools/notify.py --type fail        # 失败、阻塞
+```
+
+只在真正的阶段边界发声，别每一步都响。
