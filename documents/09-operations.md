@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -62,12 +62,45 @@ git config core.hooksPath .githooks   # 启用提交前门禁（每台机器一�
 | `CMakeCache.txt is different than the directory ...` | 仓库被移动/改名过，`build/` 里留着旧绝对路径；或换了生成器 | 删除 `build/` 后重新配置（`.\build.ps1 -Clean` 即可，它只删白名单路径） |
 | `No CMAKE_C_COMPILER could be found` 或 `rc ... no such file` | `vcvars64.bat` 靠 `reg.exe` 定位 Windows SDK；`reg.exe` 不可用时只导入 MSVC 部分，`INCLUDE`/`LIB` 缺 ucrt/um，`PATH` 缺 `rc` | `setup_env.ps1` 已改为**直接扫描文件系统**补齐 SDK（不依赖注册表），并在缺件时明确报错。若仍失败，按提示安装 SDK 组件 |
 | `The C compiler identification is unknown` + MSBuild 报 `MSB6001`（关键字 `HTTPS_PROXY` 与 `https_proxy` 重复） | 默认 `Visual Studio ...` 生成器走 MSBuild（.NET），遇到环境里仅大小写不同的重复变量会抛异常 | `build.ps1` 已优先使用 **Ninja** 生成器（不经过 MSBuild）。若机器上没有 `ninja`，脚本会警告并回退默认生成器 |
-| 测试因宿主机安全策略中断（大量临时文件删除被拦） | 运行环境对批量删除有护栏 | 分批跑套件：`.\test.ps1 -Category <suite>`；这是环境限制，不是用例失败 |
+| 测试因宿主机安全策略中断（大量临时文件删除被拦） | 运行环境对批量删除有护栏 | **已不再中断**（TC-0004）：清理失败只打印一次 `[warn]` 并继续，用例判定不受影响；代价是 `tests/_test_tmp` 留残留。要清干净就手工删或用 `.\build.ps1 -Clean` |
 | `.\bootstrap.ps1` 报 `Clean INCOMPLETE: tests\_test_tmp` 后仍继续 | 白名单清理按项容错，被宿主删除配额拦下的项会登记失败并 `exit 1`；自举侧只警告不阻断（产物会覆盖写） | 属预期行为（BUG-008）。要真正清干净就手工删 `tests/_test_tmp`，或用 `.\bootstrap.ps1 -NoClean` |
 | `.\bootstrap.ps1` 在 `stage1` 清理处抛 `Remove-Item: missing path operand` | 旧实现用逗号列表作位置参数，在部分包装层下丢参（BUG-005） | 已改为逐条 `-LiteralPath`；若仍复现，检查是否运行的是未更新的脚本副本 |
 | 中文输出乱码 | 控制台编码 | `test.ps1` 已设 `[Console]::OutputEncoding = UTF8`；`--tokens` 对控制字符转义 |
+| 全量总数比平常少 10 个（`bootstrap` 显示 10/10 而不是 20/20） | `bootstrap/stage1.exe` 不存在，stage1 段（10 个用例）被 `if (Test-Path …stage1.exe)` 条件跳过。`bootstrap/` 是 `.gitignore` 的可再生产物，跑过 `-Clean` 或清理中断后就会没有 | `test.ps1` 现在会在运行前与汇总处各打一次 `[warn]`（TC-0006），`tests/bootstrap` 内还会留一行 `[skip]`。补全基线：`.\bootstrap.ps1 -NoClean` 再重跑。**少这 10 个不是回归**，完整基线的具体数字见 `plan/status.md` §3 |
+| 报 `error: ml64/link exceeded 60000 ms and was terminated` | 外部工具链单步超过上限（默认 60 s）被主动中止（BUG-009 的超时保护） | 放宽：`$env:MATUM_MASM_TIMEOUT_MS = 180000`。**不要**把超时当成"机器慢"——先按下面一行排查是否真的僵死 |
+| 同上，但工具链其实是好的（把预算调到秒级做实验时） | 该预算覆盖整条 `cmd /c call build.bat`：`call vcvars64.bat` 的往返 + `ml64` 汇编都算在里面。走回退分支时实测 1.8–2.7 s（2026-11-15，样本 5 次），偶尔一次会超 4 s | 实验时给 ≥ 30 s；`MATUM_MASM_TIMEOUT_MS=4000` 这类紧预算会产出"假挂起"结论。默认 60 s 对单文件编译是够的 |
+| 排查"到底走没走 vcvars" | 两条分支的日志不同：跳过时打印 `asm: ml64/link found in PATH, skipping vcvars64.bat`（需要 `--verbose`）；回退时没有这行，且 `find_vcvars` 是靠 `vswhere` 的**全路径**定位，**不依赖 `PATH`** | 想复现回退分支：把 `PATH` 剥成 `C:\Windows\System32;C:\Windows` 并清空 `LIB`，编译仍应成功（已验证） |
+| 用例结果里出现 `[TIMEOUT after 60s]` 并判 `FAIL` | 被测程序死循环或等待 stdin（`test_runner.ps1` 的运行超时） | 用 `$env:MATUM_RUN_TIMEOUT_SEC` 调整；根因通常是用例本身，别只调大超时。**只有 `limits/test_runaway` 是故意超时**（`TimeoutSec=2`），它的 `FAIL` 意味着超时保护本身坏了 |
+| `.\test.ps1` 长时间停在某个用例不前进（既不 PASS 也不 FAIL） | 若仍在跑旧产物/旧脚本，可能是僵死。当前实现已有超时兜底，正常应在 60 s 内给出结论 | 判定顺序：① 看 `matumc` 进程 CPU 是否停在接近 0；② 看 `tests/_test_tmp/<Suite>-<pid>/.matum_masm_*/` 里是否只有 `build.bat` 而没有 `obj`。两条都命中即为挂起，**杀掉自己启动的那个 `matumc` 进程**（不要按进程名批量杀） |
 
 > **`.\build.ps1 -Clean` 已改为白名单删除（BUG-001，`Fixed`）。** 只删 `build/`、`tests/test_reports/`、`tests/_test_tmp/`、`documents/site/` 四个工具生成路径，逐条打印并 `-LiteralPath` 删除；`.git/`、`.ai/`、`.githooks/`、`documents/**/*.md`、`src/`、`tests/` 一律不动（根目录零散残留改为手工处理）。`-Clean` 也不再要求工具链可用——清理不需要编译器。
+
+### 4.1 在 Windows 上检验 GAS 生成物（需要 MSYS2 的 as）
+
+`platform_codegen_target()` 在 Windows 上固定返回 `CODEGEN_MASM`，所以日常构建**永远不会**产出 `.s`。要检验 GAS 后端，得绕开平台选择：用 `src/platform/linux/` 的两个文件替掉 `src/platform/windows/`，编一个只用来 `-S` 的临时编译器（不参与发布，产物落在 `tests/_test_tmp/gascheck/`）。
+
+前置：MSYS2 的 binutils 里有 `as.exe`（默认路径 `<MSYS2>\usr\bin\as.exe`）。它是 `x86_64-pc-cygwin` 目标，只能做**语法级**检验。
+
+```powershell
+. .\setup_env.ps1
+$srcs = Get-ChildItem src -Recurse -Filter *.c |
+    Where-Object { $_.FullName -notmatch '\\platform\\windows\\' -and $_.FullName -notmatch '\\string\\' } |
+    ForEach-Object { $_.FullName }        # src\string\string_design 是设计草图，不在 CMake 源码表里
+New-Item -ItemType Directory -Force -Path tests\_test_tmp\gascheck\obj | Out-Null
+cl /nologo /std:c11 /utf-8 /D_CRT_SECURE_NO_WARNINGS /Isrc /Isrc\platform /Isrc\platform\linux `
+   /Fotests\_test_tmp\gascheck\obj\ /Fetests\_test_tmp\gascheck\matumc_gas.exe @srcs
+
+.\tests\_test_tmp\gascheck\matumc_gas.exe -S -c tests\_test_tmp\gascheck\cf.s tests\control_flow\test_control_flow.mtm
+& "$env:MSYS2_ROOT\usr\bin\as.exe" tests\_test_tmp\gascheck\cf.s -o tests\_test_tmp\gascheck\cf.o
+# 没设 MSYS2_ROOT 就写完整路径，例如 C:\Users\<你>\Tools\msys64\usr\bin\as.exe
+```
+
+把最后两行套在 `tests\**\*.mtm` 上批量跑，就是 2026-11-15 取证的完整做法：**113 个可编译用例零汇编报错**；其余未产出 `.s` 的用例全部是套件声明为 `compile_error` 的用例、其辅助模块、需要 `-L` 的 `libpath` 用例，以及两个未被任何套件引用的遗留文件。
+
+两条边界必须记住：
+
+1. **只是语法**。`as` 是 cygwin/PE 目标，ELF 专有的重定位、`.cfi_*`、`@PLT` 形式没被覆盖（当前发射器只用 `.byte/.long/.quad/.zero/.section/.text/.data/.bss/.globl/.intel_syntax`，都是双方言通用伪指令，风险低但非零）。
+2. **链接和运行做不了**。产物调 `malloc/free/memcpy/memset/write/read` 且按 SysV 传参，MSYS2 的 `ld` 只支持 `i386pep/i386pe`，Windows CRT 也没有这些符号（`ld` 实测 `undefined reference to malloc`）。要跑起来仍然只有 Linux 一条路。
 
 ## 5. 发布
 

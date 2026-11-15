@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -40,10 +40,10 @@ source_of_truth: true
 | FR-17 | 模块系统与名字改编 | `design/architecture.md` §2.3 | ADR-0005 | `src/module/` | `modules/` 全套（含 `test_modules`、`test_namespace_alias`、`test_namespace_types`、`test_struct_by_value_module`；`compile_error`：`test_circular_import`、`test_duplicate_module_name`、`test_export_conflict`、`test_invalid_module_name`、`test_module_statement_order`、`test_numeric_module_name`、`test_namespace_alias_conflict`、`test_namespace_private`、`test_private_access`） | T-09 | 已覆盖 |
 | FR-18 | 库搜索路径 | `design/architecture.md` §2.4 | ADR-0005 | `src/module/`、`src/platform/` | `libpath/cli_lib_path`、`env_lib_path`、`config_lib_path`、`config_lib_path_string`；`compile_error`：`libpath/missing_library` | — | 已覆盖 |
 | FR-19 | 预置与系统库 | `06-low-level-design.md` §8 预置库契约 | — | `lib/`、`src/platform/` | `io/test_stdio`、`io/test_println`、`io/test_input`、`memory/test_alloc`、`memory/test_views`、`memory/test_strbuf`、`memory/test_vec`、`memory/test_bytebuffer`、`arrays/test_bytebuffer`、`jsonc/test_basic`…`jsonc/test_errors` | — | 已覆盖 |
-| FR-20 | MASM 与 GAS 双方言 | `06-low-level-design.md` §3 汇编契约 | ADR-0007 | `src/backend/backend_masm.c`、`src/backend/backend_gas.c` | MASM：全部运行时用例；GAS：仅编译期生成，无运行时用例 | T-06 | 部分 |
+| FR-20 | MASM 与 GAS 双方言 | `06-low-level-design.md` §3 汇编契约 | ADR-0007 | `src/backend/backend_masm.c`、`src/backend/backend_gas.c` | MASM：全部运行时用例；GAS：生成物经 GNU as 2.47 汇编零报错（113 个可编译用例，2026-11-15），无运行时用例 | T-06 | 部分 |
 | FR-21 | 平台抽象层 | `06-low-level-design.md` §7 CLI 与库搜索契约 | ADR-0006 | `src/platform/` | 全部套件经 `platform_assemble_link` 产出可执行文件；`-S` 只产汇编 | — | 已覆盖 |
 | FR-22 | `--tokens` / `--ast` / `--ir` | `06-low-level-design.md` §7 | — | `src/main.c` | `tests/scripts/test_runner.ps1` 生成三份快照；三者可同时启用 | — | 已覆盖 |
-| FR-23 | 自举与固定点 | `05-high-level-design.md` §3 双前端对照 | ADR-0004 | `matumc.mtm`（根）、`bootstrap/matumc.mtm` | 固定点：根 `bootstrap.ps1` 实测通过（2026-11-15T14:25:11+08:00，两份 `stage1.asm`/`stage2.asm` 均为 1 422 142 字节，SHA256 `7300B963…ADA944` 相等）；断言：`bootstrap/` 套件的 `bootstrap_test` 与 `stage1_*` 用例 | — | 已覆盖 |
+| FR-23 | 自举与固定点 | `05-high-level-design.md` §3 双前端对照 | ADR-0004 | `matumc.mtm`（根）、`bootstrap/matumc.mtm` | 固定点：根 `bootstrap.ps1` 实测通过两次（2026-11-15T14:25:11 与 15:09:02，两份 `stage1.asm`/`stage2.asm` 均为 1 422 142 字节，SHA256 `7300B963…ADA944` 相等且两次完全一致）；断言：`bootstrap/` 套件的 `bootstrap_test` 与 `stage1_*` 用例（**前置条件**：`bootstrap/stage1.exe` 存在，否则 10 个 stage1 用例被条件跳过，见 `plan/status.md` §3） | — | 已覆盖 |
 | FR-24 | 诊断与退出码 | `06-low-level-design.md` §6 诊断契约 | — | `src/main.c`、各阶段 `*_diag` | 全部 `compile_error` 用例断言 stderr 片段；`--help` 退出码 0 | T-07 | 已覆盖 |
 | FR-25 | 测试框架与报告 | `process/tdd-policy.md` | ADR-0009 | `tests/scripts/test_runner.ps1`、`tests/scripts/gen_html.js` | `.\test.ps1` 自动发现全部套件并产出 `results.json` + `report.html` | — | 已覆盖 |
 | FR-26 | 命令行接口 | `06-low-level-design.md` §7 | — | `src/main.c` | `basics/`、`libpath/`、`test.ps1` 参数；`--help` 文案与实现对照 | — | 已覆盖 |
@@ -55,7 +55,7 @@ source_of_truth: true
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | NFR-01 | 输出确定性 | `01-charter.md` §5 I-05 | ADR-0004 | 全链路 | 根 `bootstrap.ps1` 实测：stage1/stage2 汇编 SHA256 相等（2026-11-15T14:25:11+08:00） | — | 已覆盖 |
 | NFR-02 | 零第三方运行时依赖 | `01-charter.md` §8、`04-tech-selection.md` §3 | ADR-0002 | `CMakeLists.txt` | 构建期审查：无 `find_package` 第三方项、`src/` 无 vendor 目录 | — | 已覆盖 |
-| NFR-03 | 跨平台 | `04-tech-selection.md` §2 | ADR-0006 | `src/platform/` | Windows 全套件；Linux/MinGW 仅编译期，无运行时证据 | T-06 | 部分 |
+| NFR-03 | 跨平台 | `04-tech-selection.md` §2 | ADR-0006 | `src/platform/` | Windows 全套件；GAS 生成物经 GNU as 汇编通过（语法层）；Linux 的链接与运行仍无证据（本机 `wsl.exe` 被安全策略禁用、MSYS2 `ld` 无 ELF 仿真，取证需另一台 Linux 机器，见 `plan/status.md` §5） | T-06 | 部分 |
 | NFR-04 | 构建可重复 | `04-tech-selection.md` §3 | ADR-0002 | `CMakeLists.txt`、`build.ps1` | `.\build.ps1` 与 `-Release` 均可构建 | — | 已覆盖 |
 | NFR-05 | 内存与资源 | `design/memory.md`、`implementation/memory-implementation.md` | — | `src/util/` | `memory/test_alloc`、`test_views`、`test_strbuf`、`test_vec`、`test_bytebuffer` | T-08 | 已覆盖 |
 | NFR-06 | 诊断可读 | `06-low-level-design.md` §6 | — | 各阶段诊断出口 | 全部 `compile_error` 用例断言中文文案片段 | T-07 | 已覆盖 |
@@ -68,7 +68,7 @@ source_of_truth: true
 
 | 编号 | 缺口 | 影响的需求 | 处置 | 关联 |
 | --- | --- | --- | --- | --- |
-| GAP-01 | GAS 后端无运行时证据（`backend_gas.c` 只参与编译） | FR-20、NFR-03 | T-06 在 WSL/Linux 跑通至少一套运行时用例，否则在 `03-requirements.md` 显式降级为「仅编译期」 | RISK-02 |
+| GAP-01 | GAS 后端无运行时证据（语法层已由 GNU as 验证，链接与运行未证） | FR-20、NFR-03 | T-06 在 Linux 上跑通至少一套运行时用例；在此之前 `03-requirements.md` 只能声明「GAS 支持生成可汇编的代码」 | RISK-02 |
 | GAP-02 | 自举前端固定数组上限（`tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256）无超限行为约定 | FR-27 | T-08 定义超限诊断并加 `compile_error` 用例 | RISK-09 |
 | GAP-03 | 数组下标越界不做运行期检查（设计上如此） | FR-09 | 在 `08-security-privacy.md` 保持显式声明；不新增检查（属 Non-goal） | — |
 | GAP-04 | `compile_error` 用例的断言颗粒度不齐（部分只断言一句话，未断言行号） | FR-24、NFR-06 | T-07 统一为「文件:行: 原因」，并补齐行号断言 | — |

@@ -83,8 +83,12 @@
 - **影响**：中。影响的是验证能力，不是产物正确性。
 - **建议修法**：运行器清理时按目录逐个删除并支持 `-KeepTemp` 跳过清理；或把临时产物集中到单一目录，退出时只删该目录。
 - **补充观察（2026-11-15T14:26:00+08:00）**：`bootstrap.ps1` 默认路径清理 `tests/_test_tmp`（228 条目）时同样被拦，同一 turn 随后删 `bootstrap/stage1.obj` 也失败（`count:50`）。可确认配额是**按 turn 累计**的删除次数，不是单次目录规模。
-- **状态**：`Open`（环境限制，代码侧不改；操作上靠 `-NoClean` 与本 turn 内控制删除次数规避）
-- **关联**：RISK-04（无 CI，验证只能靠本地）
+- **状态**：`Degraded`（2026-11-15T15:13:00+08:00，TC-0004）
+  - 环境限制仍在——删除配额无法从代码侧解除。
+  - 但**它不再能中断测试**：`test_runner.ps1` 与 `tests/bootstrap/test.ps1` 的清理统一走 `Remove-PathSafe`，失败时打印一次 `[warn]` 并短路后续清理尝试，用例判定不受影响。
+  - 验证：全量跑 `.\test.ps1`，全程 `count:50` 超额，仍跑完 129/129、退出码 0。修复前同样的条件会断在 `asm` 套件。
+  - 代价：`tests/_test_tmp` 会留下残留目录，需手工或下次清理时一并处理。
+- **关联**：RISK-04（无 CI，验证只能靠本地）、RISK-15
 
 ---
 
@@ -162,11 +166,47 @@
 
 ---
 
+### BUG-009 编译与测试链路无超时保护，外部批处理挂起会让整套测试僵死
+
+- **发现时间**：2026-11-15T14:50:00+08:00
+- **位置**：`src/platform/windows/win_masm.c`（`write_batch`、`find_vcvars`）+ `tests/scripts/test_runner.ps1`（第 201、211、239 行）
+- **现象**：用 Release 产物（175 616 字节）跑 `.\test.ps1`，进程在 `datatypes/test_integer_cast` 处**无限期停住**：
+
+  ```
+  datatypes/test_narrow_signed ... PASS
+  datatypes/test_integer_cast ...          ← 之后 16 分钟无输出
+  ```
+
+  取证：
+  - `matumc`（PID 30232）自 14:36:32 启动，CPU 累计 **0.02 秒**——不是在做计算，是在等；
+  - 它的子进程是 `cmd.exe /c call <work_dir>\.matum_masm_30232_9448687\build.bat`；
+  - 该目录里**只有 `build.bat`，没有 `out.obj`**，说明卡在 `build.bat` 第 2 行 `call "<vcvars64.bat>" >nul`，`ml64` 从未执行；
+  - 本次同套件前 4 个用例（`test_bool`、`test_byte`、`test_i8`、`test_narrow_signed`）全部 PASS，说明是**间歇性**的，不是该用例特有。
+- **判定**：**代码缺陷（缺超时保护）+ 环境交互**。两者叠加才致命：
+  1. `write_batch()` 每编译一个文件都重新 `call vcvars64.bat`，而 matumc 进程本身已在 `setup_env.ps1` 配好的环境中（`vcvars64.bat` 正是通过 `VCINSTALLDIR` 找到的）——这次调用是**冗余**的，每次编译都多一次在本环境不可靠的批处理往返；
+  2. `test_runner.ps1` 与 `win_masm.c` 都**没有超时**：前者 `Start-Process -Wait`（第 215 行）、`& $Compiler @compileArgs`（第 201/239 行）无限等待；后者 `system(cmd)` 同样无限等待。任一处挂住，整个套件就此僵死，不报 PASS 也不报 FAIL。
+- **影响**：**高**。后果不是"测试失败"，而是"测试永远不结束"——日志看起来像在跑，实际已死。这会产生最危险的一类假象：把僵死当成"慢"，把超时后的进程强杀当成"环境抽风"。本次已消耗 16 分钟才发现。
+- **建议修法**：
+  1. `write_batch()`：先探测 matumc 进程 `PATH` 里是否已有 `ml64`（`VCINSTALLDIR` 命中时通常已有）；有则**跳过** `call vcvars64.bat`，只保留 `ml64`/`link` 两行。这既减少一次外部往返，也消除了本环境唯一的挂起点。
+  2. `test_runner.ps1`：编译与运行都加超时（如 120 s），超时即判 `FAIL` 并写明 `TIMEOUT`，不要用 `-Wait` 死等；
+  3. `win_masm.c` 的 `system(cmd)` 若可改，同样需要考虑超时（Windows 下需 `CreateProcess` + `WaitForSingleObject`）。
+- **状态**：`Fixed`（2026-11-15T15:13:00+08:00，TC-0004）
+  - `win_masm.c`：新增 `tool_on_path()`（遍历 `PATH`、**不搜当前目录**，避免源码目录劫持）与 `run_with_timeout()`（`CreateProcess` + `WaitForSingleObject` + 超时 `TerminateProcess`）。`PATH` 上同时有 `ml64.exe`、`link.exe` 且 `LIB` 非空时，`build.bat` 不再写 `call vcvars64.bat`（`LIB` 一并检查，否则 link 找不到 `kernel32.lib`）；否则回退原逻辑。
+  - `win_masm.c`：`system()` 两处全部换成 `run_with_timeout()`——MASM 单步默认 60 s（`MATUM_MASM_TIMEOUT_MS` 可调），`vswhere` 探测 20 s。超时打印 `ml64/link exceeded N ms and was terminated`。
+  - `win_masm.c`：`CreateProcess` 不会像 `system()` 那样自动套 `cmd /c`，而 `call` 是 cmd 内置命令，所以命令行显式写成 `cmd.exe /c call "..."`。这是改造过程中被验证抓到的第二个坑（第一次改完编译直接失败，退出码 -1）。
+  - `test_runner.ps1`：`run` 与 `run_input` 两处执行改为 `Start-Process -PassThru` + `WaitForExit(ms)`，超时 `Kill()` 并标 `[TIMEOUT after Ns]`（`MATUM_RUN_TIMEOUT_SEC`，默认 60）。清理统一走 `Remove-PathSafe`，失败只警告一次（见 BUG-004）。
+  - `tests/bootstrap/test.ps1`：6 处 `Remove-Item` 一并换成 `Remove-PathSafe`。
+  - **验证**：`--verbose` 输出 `asm: ml64/link found in PATH, skipping vcvars64.bat`；`MATUM_MASM_TIMEOUT_MS=1` 时 46 ms 内结束并报超时（不再挂）；Release 产物全量 129/129；固定点 SHA256 与改动前**完全一致**（`7300B963…ADA944`），证明未触及代码生成。
+  - **验证（超时本身，2026-11-15T15:34）**：当时只做到代码级确认，TC-0005 补了常驻用例 `limits/test_runaway`（`while (1 == 1)`，`TimeoutSec=2`，`ExpectExit=-1`）。全量 130/130 里它 PASS，即真的被 2 秒杀掉并标记 `[TIMEOUT after 2s]`；单独启动该产物 3 秒后仍未退出，证明循环没被优化掉。这条用例本身就是护栏：把 `WaitForExit(ms)` 改回死等，它会挂住而不是假装通过。
+- **关联**：RISK-08、RISK-15、`documents/09-operations.md` §4
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-004（环境限制，无法修代码） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008 |
-| `Degraded` | BUG-003 |
+| `Open` | （无） |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009 |
+| `Degraded` | BUG-003、BUG-004 |
 | `Won't fix` | （无） |

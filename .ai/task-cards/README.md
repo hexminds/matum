@@ -12,3 +12,7 @@
 | TC-0001 | 移植 lucia 文档与治理框架 | L2 | Done |
 | TC-0002 | 修复构建入口的两个安全缺陷（`-Clean` 白名单化、SDK 路径补齐） | L2 | Done |
 | TC-0003 | 修通自举固定点验证（bootstrap 三处缺陷）并关闭 GAP-05 | L2 | Done |
+| TC-0004 | 消除编译与测试链路的无超时挂起（BUG-009） | L2 | Done |
+| TC-0005 | 为测试运行器超时保护补常驻回归用例 | L1 | Done |
+| TC-0006 | stage1.exe 缺失时给出显式告警，避免总数变少被误判为回归 | L1 | Done |
+| TC-0007 | 用 MSYS2 的 GNU as 校验 GAS 后端的生成物 | L1 | Done |
