@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -67,7 +67,9 @@ git config core.hooksPath .githooks   # 启用提交前门禁（每台机器一�
 | `.\bootstrap.ps1` 在 `stage1` 清理处抛 `Remove-Item: missing path operand` | 旧实现用逗号列表作位置参数，在部分包装层下丢参（BUG-005） | 已改为逐条 `-LiteralPath`；若仍复现，检查是否运行的是未更新的脚本副本 |
 | 中文输出乱码 | 控制台编码 | `test.ps1` 已设 `[Console]::OutputEncoding = UTF8`；`--tokens` 对控制字符转义 |
 | 全量总数比平常少 10 个（`bootstrap` 显示 10/10 而不是 20/20） | `bootstrap/stage1.exe` 不存在，stage1 段（10 个用例）被 `if (Test-Path …stage1.exe)` 条件跳过。`bootstrap/` 是 `.gitignore` 的可再生产物，跑过 `-Clean` 或清理中断后就会没有 | `test.ps1` 现在会在运行前与汇总处各打一次 `[warn]`（TC-0006），`tests/bootstrap` 内还会留一行 `[skip]`。补全基线：`.\bootstrap.ps1 -NoClean` 再重跑。**少这 10 个不是回归**，完整基线的具体数字见 `plan/status.md` §3 |
-| 报 `error: ml64/link exceeded 60000 ms and was terminated` | 外部工具链单步超过上限（默认 60 s）被主动中止（BUG-009 的超时保护） | 放宽：`$env:MATUM_MASM_TIMEOUT_MS = 180000`。**不要**把超时当成"机器慢"——先按下面一行排查是否真的僵死 |
+| 报 `error: ml64/link exceeded 60000 ms and was terminated` | 外部工具链单步超过上限（默认 60 s）被主动中止（BUG-009 的超时保护） | 放宽：`$env:MATUM_MASM_TIMEOUT_MS = 180000`。**不要**把超时当成"机器慢"——先按下面一行排查是否真的僵死。现象若只出现在**个别**用例上、同文件单独重编只要 2 s，那是一次偶发而不必查代码（见下一行） |
+| 全量里**单个**用例报上面的 60 s 超时，套件单独复跑却全过 | 环境偶发：`setup_env.ps1` 里的 `cmd /c vcvars64.bat && set` 会调用被安全策略拉黑的 `reg.exe`；被拦时导出的 `LIB`/`PATH` 可能不全，matumc 于是退回"每次编译都 `call vcvars64.bat`"，偶尔拖满 60 s | 先复跑该套件确认是不是一过性；连续复现才当回归查。根治办法是让 `PATH` 上直接有 `ml64`/`link` 且 `LIB` 非空（`setup_env.ps1` 正常情况下就会这样做），此时 matumc 打印 `skipping vcvars64.bat` 并绕开被拉黑的 `reg.exe` |
+| `verify.ps1` 最后打 `VERIFY OK`，但日志里明确写着 `FAILURE: N test(s) failed.` | 曾经的真 bug（BUG-010）：`build.ps1` 调用 `test.ps1` 后不看 `$LASTEXITCODE`，末尾无条件 `exit 0`，`verify.ps1` 被骗 | 已在 TC-0008 修复（`build.ps1` 非零即带原码 `exit`）。**若再次出现**，先看 `build.ps1` 测试调用段是否还在，别去改 `verify.ps1` |
 | 同上，但工具链其实是好的（把预算调到秒级做实验时） | 该预算覆盖整条 `cmd /c call build.bat`：`call vcvars64.bat` 的往返 + `ml64` 汇编都算在里面。走回退分支时实测 1.8–2.7 s（2026-11-15，样本 5 次），偶尔一次会超 4 s | 实验时给 ≥ 30 s；`MATUM_MASM_TIMEOUT_MS=4000` 这类紧预算会产出"假挂起"结论。默认 60 s 对单文件编译是够的 |
 | 排查"到底走没走 vcvars" | 两条分支的日志不同：跳过时打印 `asm: ml64/link found in PATH, skipping vcvars64.bat`（需要 `--verbose`）；回退时没有这行，且 `find_vcvars` 是靠 `vswhere` 的**全路径**定位，**不依赖 `PATH`** | 想复现回退分支：把 `PATH` 剥成 `C:\Windows\System32;C:\Windows` 并清空 `LIB`，编译仍应成功（已验证） |
 | 用例结果里出现 `[TIMEOUT after 60s]` 并判 `FAIL` | 被测程序死循环或等待 stdin（`test_runner.ps1` 的运行超时） | 用 `$env:MATUM_RUN_TIMEOUT_SEC` 调整；根因通常是用例本身，别只调大超时。**只有 `limits/test_runaway` 是故意超时**（`TimeoutSec=2`），它的 `FAIL` 意味着超时保护本身坏了 |

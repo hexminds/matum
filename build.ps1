@@ -213,6 +213,16 @@ if (-not $SkipTest) {
         } else {
             & $TestScript
         }
+
+        # 测试的退出码必须冒泡出去。漏掉这一段时，test.ps1 打印
+        # "FAILURE: 1 test(s) failed." 并 exit 1，而本脚本继续走到末尾的
+        # exit 0，verify.ps1 只看本脚本的退出码 → 报 VERIFY OK（假绿）。
+        # 2026-11-15 实测过，见 .ai/task-cards/TC-0008-verify-exit-code.md。
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host ""
+            Write-Host "TEST FAILED (test.ps1 exit $LASTEXITCODE)" -ForegroundColor Red
+            exit $LASTEXITCODE
+        }
     }
 }
 

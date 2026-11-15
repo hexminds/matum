@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | 构建与自举 `2026-11-15T15:09:00+08:00`；全量测试 `2026-11-15T15:34:00+08:00` |
-| 被测编译器 | `build/matumc.exe`，**178 176 字节（Release）**，CMake + Ninja + MSVC 构建于 2026-11-15T15:09:01+08:00 |
-| 工作区基线提交 | `a97cc2d docs(governance): TC-0004~0007 收口 …`（父 `c37ace8 fix(masm): …`，再上 `dac17c6 feat(ir): T-05 收口 …`，三笔之上是 `bce50f7`） |
-| 工作区状态 | **干净**（`git status --porcelain` 为空）。T-05 与 TC-0004/0005/0006/0007 已分三笔入库 |
+| 测量时间 | 构建与全量测试 `2026-11-15T17:21:00+08:00`（Release 重建后同一条命令内跑完） |
+| 被测编译器 | `build/matumc.exe`，**178 176 字节（Release）**，CMake + Ninja + MSVC 构建于 2026-11-15T17:21:00+08:00 |
+| 工作区基线提交 | `273635b docs(session): SESSION-06 收尾 …`（其上依次为 `93bf79f` 状态回填、`a97cc2d` 文档、`c37ace8` TC-0004~0006、`dac17c6` T-05、`bce50f7` 治理框架） |
+| 工作区状态 | **有未提交改动**：`build.ps1`（TC-0008 修 `verify.ps1` 假绿）与 `.ai/`、`documents/`（本批台账与文档） |
 
 环境：
 
@@ -53,7 +53,9 @@ source_of_truth: true
 ## 3. 测试
 
 命令：`.\test.ps1`（全量，含 HTML 报告生成）
-结果：**130 通过 / 0 失败 / 15 个套件**，退出码 0，被测产物为 Release `build/matumc.exe`（178 176 字节，构建于 15:09:01，与上一次 129/129 那次是**同一个二进制**）。
+结果：**130 通过 / 0 失败 / 15 个套件**，退出码 0，被测产物为 Release `build/matumc.exe`（178 176 字节，17:21:00 重建），单次全量耗时 **38.8 秒**。
+
+> 同一批改动也跑过 `.\verify.ps1`（默认 Debug 产物，370 176 字节）：**130/130、`VERIFY OK`、退出码 0、45 秒**。这是 TC-0008 修复后的正向取证，见 §7 17:19 那条。
 
 > **这条基线有一个前置条件：`bootstrap/stage1.exe` 必须存在。** `bootstrap` 套件的 stage1 段（10 个用例）由 `if (Test-Path $RootDir\bootstrap\stage1.exe)` 守卫，而 `bootstrap/` 整个目录被 `.gitignore` 忽略。**没有 `stage1.exe` 时总数会少 10 个**（`bootstrap` 变成 10/10），这不是回归，是条件跳过。跑全量前先确认 `.\bootstrap.ps1 -NoClean` 跑过；`test.ps1` 现在会自己 `[warn]` 提示（TC-0006），不必靠人比对数字。
 
@@ -108,6 +110,8 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 | 全新机器首次构建 | **未验证** | 本轮修复依赖本机 `ninja` 存在；缺 Ninja 的回退路径会触发 MSBuild 重复键问题（RISK-13） |
 | 自举前端规模上限 | **未定义超限行为** | RISK-09、GAP-02 |
 | 提交门禁（`pre-commit`） | **已在真实提交中被调用**（2026-11-15T16:52） | 2026-11-15T15:41 先用 `git hook run pre-commit`（走 git 自己的 hook 解析）做双向验证：干净时 `[pre-commit] OK`、退出码 0；给 `01-charter.md` 追加一行而不升版后退出码 1 并报 `文档内容已变更但未升级版本`；`git checkout --` 还原后回 0。随后真实提交 `dac17c6`（T-05）时钩子**确实执行**：`[pre-commit] check_docs` → `doc_version` → `[pre-commit] OK`，退出码 0。注意钩子只拦文档门禁，代码验证仍要求人工跑 `verify.ps1`（钩子自己会提示这一点） |
+| 验证入口的退出码 | **可信**（2026-11-15T17:19 修复后） | `build.ps1` 曾吞掉 `test.ps1` 的 `exit 1`，导致 `verify.ps1` 在测试红时打 `VERIFY OK`（BUG-010）。已补 `$LASTEXITCODE` 冒泡并双向验证：3 个用例编译超时 → `build.ps1` 返回 1 → 正向全量 130/130 返回 0 |
+| 单次全量的稳定性 | **存在偶发单例假失败** | 2026-11-15T17:00 那次 `limits/test_runaway` 在编译阶段撞满 60 s 上限而 FAIL，同二进制单独重编 2.2 s、套件复跑 3/3。诱因在环境（`setup_env.ps1` 的 `vcvars64.bat` 调被拉黑的 `reg.exe`，被拦时导出的 `LIB`/`PATH` 可能不全，matumc 退回每次编译都走 vcvars）。**看到单例失败先复跑该套件，再判断是否回归**；超时保护只会中止，不会静默放过 |
 
 ## 6. 复现命令
 
@@ -159,6 +163,9 @@ python tools/gen_docs_site.py --check
 | 2026-11-15T16:26:00+08:00 | TC-0007：装上 MSYS2（binutils 2.47）后，GAS 后端首次**真的被汇编器检验**——用 linux 平台源码临时编出的 `matumc_gas -S` 产物交 GNU as：113 个可编译用例**零报错**，0 个汇编失败。链接/运行仍不可得（缺 Linux libc 与 ELF 仿真），因此 RISK-02 从"完全未验证"降为"仅运行时未验证" | `tests/_test_tmp/gascheck/run.ps1`（临时脚本，不入库）：cl 编 linux 平台版 → 逐用例 `-S` → `as`；`ld` 单独尝试链接，报 `undefined reference to malloc/free/...` |
 | 2026-11-15T16:52:00+08:00 | 提交门禁在**真实提交**中首次被执行：`dac17c6`（T-05）提交时钩子输出 `[pre-commit] check_docs` → `doc_version` → `[pre-commit] OK`，退出码 0。同时纠正一条旧结论——此前记的"`git commit` 被沙箱硬拦、只能人工执行"不成立（拦的是特定调用形态）；`git add` + `git commit -F <文件>` 可正常执行，`--dry-run` 也一直是通的 | 真实 `git commit -F .git/matum-commit-t05.msg`（16 文件，+6149/−4199） |
 | 2026-11-15T16:56:00+08:00 | 积压两轮会话的改动全部入库：`dac17c6`（T-05）、`c37ace8`（TC-0004/0005/0006）、`a97cc2d`（文档与台账）。工作区归零，RISK-10 解除；三笔提交中 `pre-commit` 均实际执行并输出 `[pre-commit] OK` | `git log --oneline -4`、`git status --porcelain`（空） |
+| 2026-11-15T17:00:00+08:00 | 提交后首次跑完整 `.\verify.ps1`，抓到**假绿**：输出同时含 `FAILURE: 1 test(s) failed.` 与 `VERIFY OK`，退出码 0（BUG-010）。失败用例是 `limits/test_runaway`，失败在编译阶段 `ml64/link exceeded 60000 ms`；同一二进制单独重编同一文件 2.2 s、套件单跑 3/3，判定为间歇性环境问题而非回归 | `.\verify.ps1`（108.8 s）、`tests/test_reports/results.json`、单独复现 |
+| 2026-11-15T17:19:00+08:00 | TC-0008：`build.ps1` 测试调用后补 `$LASTEXITCODE` 冒泡，`verify.ps1` 不再假绿。修复后 `.\verify.ps1` 全量 **130/130、`VERIFY OK`、退出码 0**（45 s，Debug 产物）；负向用 `MATUM_MASM_TIMEOUT_MS=1` 使 3 个用例编译失败，`build.ps1` 正确返回 **1** 并打印 `TEST FAILED (test.ps1 exit 1)` | `.\verify.ps1`、`.\build.ps1 -Test limits`（正反两个方向） |
+| 2026-11-15T17:21:00+08:00 | Release 重建后复跑全量：**130/130、0 失败、15 套件**，退出码 0，耗时 **38.8 s**。与 15:34 那次的 3 分 30 秒差异很大，最可能的原因是本次 `setup_env.ps1` 完整导出了 `LIB`/`PATH`（matumc 因此跳过每次编译的 `call vcvars64.bat`）——**这条只是推断，没有单独测量**；能确认的是单次全量的耗时对环境敏感，不能当性能指标用 | `.\build.ps1 -Release -SkipTest` + `.\test.ps1` |
 
 ## 8. 维护规则
 

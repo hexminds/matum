@@ -202,11 +202,44 @@
 
 ---
 
+### BUG-010 `verify.ps1` 在测试失败时仍打印 `VERIFY OK`（build.ps1 吞掉测试退出码）
+
+- **发现时间**：2026-11-15T17:00:00+08:00
+- **位置**：`build.ps1` 第 206–219 行（测试调用段 + 末尾无条件 `exit 0`）
+- **现象**：提交落地后按 `plan/status.md` §7 跑完整 `.\verify.ps1`，末尾同时出现：
+
+  ```
+  FAILURE: 1 test(s) failed.
+  VERIFY OK
+  ```
+
+  进程退出码 **0**。也就是说测试红了、唯一的验证入口报绿。
+- **判定**：**代码缺陷**（退出码没有沿调用链冒泡）。调用链三层，只有中间一层掉了：
+
+  | 层 | 行为 |
+  | --- | --- |
+  | `test.ps1` | 失败时打印 `FAILURE: N test(s) failed.` 并 `exit 1`（**正确**） |
+  | `build.ps1` | `& $TestScript` 之后不读 `$LASTEXITCODE`，末尾无条件 `exit 0`（**缺陷**） |
+  | `verify.ps1` | 只看 `build.ps1` 的退出码 → 拿到 0 → `VERIFY OK`（逻辑正确，被上游骗了） |
+- **影响**：**高**。这条链是 `AGENTS.md` 与 `documents/process/ai-workflow.md` §7 里唯一的验证入口；它假绿时，所有"门禁全绿"的结论都失去意义，而且失败会被当成通过写进文档。产生的原因也很隐蔽：`test.ps1` 的 `exit 1` 确实发生了，只是被上一层吃掉。
+- **复现**：任意让测试失败的条件下跑 `.\build.ps1`，观察它仍以 0 退出。本轮实测用 `MATUM_MASM_TIMEOUT_MS=1` 让三个 `limits` 用例全部编译超时。
+- **建议修法**：`build.ps1` 在 `& $TestScript` 之后检查 `$LASTEXITCODE`，非零即带原码 `exit`；`verify.ps1` 无需改动。
+- **状态**：`Fixed`（2026-11-15T17:10:00+08:00，TC-0008）
+  - `build.ps1`：测试调用后新增 `if ($LASTEXITCODE -ne 0) { ... exit $LASTEXITCODE }`，并在红色输出里写明 `TEST FAILED (test.ps1 exit N)`，让失败来源一眼可辨；
+  - **验证（负向）**：`MATUM_MASM_TIMEOUT_MS=1` + `-Test limits` → 3 个用例 `FAIL (exit=1)` → 打印 `TEST FAILED (test.ps1 exit 1)` → `build.ps1` 退出码 **1**（修复前是 0）；
+  - **验证（机制）**：`& script.ps1`（内含 `exit 7`）后 `$LASTEXITCODE` 为 7，确认脚本 `exit` 能冒泡——这是本修法的前提假设，单独探针确认过；
+  - **验证（正向）**：`.\verify.ps1` 全量 **130/130**、`VERIFY OK`、退出码 0、45 s；
+  - **未取证的边角**：`verify.ps1` 的 `VERIFY FAILED` 分支没有跑满全量——1 ms 预算下每个失败用例还要等一轮清理超时，10 分钟只跑到 43/130，主动掐掉。它依赖的输入（`build.ps1` 返回 1）已端到端取证，该分支本身只是 `$LASTEXITCODE` 判断。
+- **附带发现（同批 129/130 的归因）**：发现本缺陷那次 `verify.ps1` 的失败用例是 `limits/test_runaway`，失败在**编译**阶段：`ml64/link exceeded 60000 ms and was terminated`。单独用同一二进制重编同一文件耗时 **2.2 s**，`limits` 套件随后 3/3 通过——属**间歇性环境问题**（`setup_env.ps1` 里的 `vcvars64.bat` 会调被安全策略拉黑的 `reg.exe`，被拦时 `LIB`/`PATH` 可能不全，matumc 于是退回每次编译都 `call vcvars64.bat`，偶尔拖满 60 s 超时）。不是代码回归，但也说明"超时保护"与"退出码正确"缺一不可：前者防僵死，后者防假绿。
+- **关联**：TC-0008、BUG-009、NFR-04、`documents/09-operations.md` §4
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010 |
 | `Degraded` | BUG-003、BUG-004 |
 | `Won't fix` | （无） |
