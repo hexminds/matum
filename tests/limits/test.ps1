@@ -30,6 +30,14 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "lit1099`n299.5"
     }
+    # 栈帧规模回归（BUG-011）：单函数 6000 条语句使栈帧约 48 KB。Windows 的栈
+    # 按需提交，序言若只用一条 sub rsp 跳过 guard page，写帧底部就会 AV。
+    @{
+        Name     = "limits/test_many_statements"
+        File     = "tests/limits/test_many_statements.mtm"
+        Type     = "run"
+        ExpectOutput = "5"
+    }
     # 超时保护回归：被测程序死循环时必须被杀死并标记 [TIMEOUT]，
     # 而不是让整套测试挂住。TimeoutSec 只给 2 秒，避免拖慢全量测试。
     @{

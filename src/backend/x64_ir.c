@@ -46,6 +46,12 @@ typedef struct {
 } EmitCtx;
 
 static const Backend *g_be = NULL;
+/* 当前目标方言。MSVC 的栈按需提交（guard page 逐页扩展），一次性
+ * `sub rsp, N` 跳过整页会让深处写入落进未提交页而触发 AV；
+ * Linux 由内核在缺页时扩展栈，不需要探测。 */
+static CodegenTarget g_target = CODEGEN_MASM;
+/* 栈探测标签的全局计数器（同 g_extra_label，保证跨函数唯一）。 */
+static int g_probe_label = 0;
 /* 汇编层辅助标签（UTF-8 编码、清零循环）的全局计数器，
  * 保证跨函数唯一（GAS 的标号作用域是文件级）。 */
 static int g_extra_label = 0;
@@ -1558,6 +1564,32 @@ static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
     }
 }
 
+/* 分配函数栈帧。
+ *
+ * Windows 的栈是按需提交的：只有写入触发 guard page 才会把下一页提交进来。
+ * 序言一次性 `sub rsp, N`（N 可达数十 KB）后直接写帧底部，等于跳过中间所有
+ * guard page，落到「已保留但未提交」的内存 → 0xC0000005（BUG-011）。
+ * 帧达到一页时改为逐页探测，每降一页触碰一次，让系统逐页提交。
+ *
+ * Linux 不需要：内核在缺页时自动扩展栈，多探测反而是多余指令。 */
+static void emit_stack_alloc(CodeBuf *out, int frame) {
+    if (frame < 4096 || g_target != CODEGEN_MASM) {
+        buf_appendf(out, "    sub rsp, %d\n", frame);
+        return;
+    }
+
+    int id = ++g_probe_label;
+    buf_appendf(out, "    mov eax, %d\n", frame);
+    buf_appendf(out, "matum_sp%d:\n", id);
+    buf_append(out, "    sub rsp, 4096\n");
+    buf_append(out, "    or dword ptr [rsp], 0\n");
+    buf_append(out, "    sub eax, 4096\n");
+    buf_append(out, "    cmp eax, 4096\n");
+    buf_appendf(out, "    jae matum_sp%d\n", id);
+    /* 剩余不足一页的部分；eax 在每轮减去 4096 后仍 >= 0，无符号回绕不会发生 */
+    buf_append(out, "    sub rsp, rax\n");
+}
+
 static void emit_function(EmitCtx *cx, IrFunc *fn) {
     char fname[160];
     g_be->mangle_func(fn->name, fn->sym_is_user, fn->sym_overloaded,
@@ -1588,7 +1620,7 @@ static void emit_function(EmitCtx *cx, IrFunc *fn) {
         emit_instr(cx, &fn->code[i]);
 
     cx->cb = out;
-    buf_appendf(out, "    sub rsp, %d\n", frame);
+    emit_stack_alloc(out, frame);
     buf_append(out, body.buf);
     free(body.buf);
 
@@ -1652,6 +1684,8 @@ static int build_externs(char (*out)[64], int cap, const IrProgram *p) {
 
 char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     g_be = backend_select(target);
+    g_target = target;
+    g_probe_label = 0;
     g_cur_program = program;
 
     CodeBuf cb;
