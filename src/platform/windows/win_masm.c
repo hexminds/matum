@@ -120,6 +120,101 @@ static void trim(char *s) {
     }
 }
 
+/* 在 PATH 里查找工具。有意不搜索当前目录：当前目录可能被写入同名可执行文件，
+ * 那样就等于允许源码目录劫持链接步骤。 */
+static int tool_on_path(const char *tool, char *out, size_t out_size) {
+    const char *path = getenv("PATH");
+    if (!path || !*path)
+        return 0;
+
+    const char *p = path;
+    while (*p) {
+        const char *sep = strchr(p, ';');
+        size_t len = sep ? (size_t)(sep - p) : strlen(p);
+        if (len > 0 && len < PATH_BUF) {
+            char dir[PATH_BUF];
+            char cand[PATH_BUF];
+            memcpy(dir, p, len);
+            dir[len] = '\0';
+            /* PATH 里的条目偶尔带引号 */
+            if (len >= 2 && dir[0] == '"' && dir[len - 1] == '"') {
+                memmove(dir, dir + 1, len - 2);
+                dir[len - 2] = '\0';
+            }
+            join_path(cand, sizeof(cand), dir, tool);
+            if (file_exists(cand)) {
+                snprintf(out, out_size, "%s", cand);
+                return 1;
+            }
+        }
+        if (!sep)
+            break;
+        p = sep + 1;
+    }
+    return 0;
+}
+
+#define MASM_DEFAULT_TIMEOUT_MS 60000UL
+#define VSWHERE_TIMEOUT_MS 20000UL
+
+/* 外部工具的超时上限。挂住的构建步骤会静默拖死整条测试链（BUG-009），
+ * 因此一律有界等待；需要放宽时设 MATUM_MASM_TIMEOUT_MS。 */
+static unsigned long masm_timeout_ms(void) {
+    const char *env = getenv("MATUM_MASM_TIMEOUT_MS");
+    if (env && *env) {
+        long v = strtol(env, NULL, 10);
+        if (v > 0)
+            return (unsigned long)v;
+    }
+    return MASM_DEFAULT_TIMEOUT_MS;
+}
+
+/* 带超时运行命令行。返回子进程退出码；超时或无法启动时返回 -1，
+ * 超时另把 *timed_out 置 1。 */
+static int run_with_timeout(const char *command, unsigned long timeout_ms,
+                            int *timed_out) {
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+
+    if (timed_out)
+        *timed_out = 0;
+
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    ZeroMemory(&pi, sizeof(pi));
+
+    char *cmdline = _strdup(command);
+    if (!cmdline)
+        return -1;
+
+    BOOL ok = CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, 0, NULL, NULL, &si,
+                             &pi);
+    free(cmdline);
+    if (!ok)
+        return -1;
+
+    DWORD wait = WaitForSingleObject(pi.hProcess, (DWORD)timeout_ms);
+    int rc;
+    if (wait == WAIT_TIMEOUT) {
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 5000);
+        if (timed_out)
+            *timed_out = 1;
+        rc = -1;
+    } else if (wait == WAIT_FAILED) {
+        rc = -1;
+    } else {
+        DWORD code = 1;
+        if (!GetExitCodeProcess(pi.hProcess, &code))
+            code = 1;
+        rc = (int)code;
+    }
+
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return rc;
+}
+
 static int find_vcvars(const char *probe_file, const char *result_file,
                        char *out, size_t out_size) {
     char path[PATH_BUF];
@@ -164,9 +259,10 @@ static int find_vcvars(const char *probe_file, const char *result_file,
             vswhere, result_file);
     fclose(pf);
 
+    /* call 是 cmd 内置命令，CreateProcess 不会像 system() 那样自动套一层 cmd */
     char cmd[PATH_BUF * 2];
-    snprintf(cmd, sizeof(cmd), "call \"%s\"", probe_file);
-    int rc = system(cmd);
+    snprintf(cmd, sizeof(cmd), "cmd.exe /c call \"%s\"", probe_file);
+    int rc = run_with_timeout(cmd, VSWHERE_TIMEOUT_MS, NULL);
     delete_file_retry(probe_file);
 
     if (rc == 0) {
@@ -193,8 +289,12 @@ static int write_batch(const char *bat_file, const char *vcvars,
     if (!f) return 0;
 
     fprintf(f, "@echo off\r\n");
-    fprintf(f, "call \"%s\" >nul\r\n", vcvars);
-    fprintf(f, "if errorlevel 1 exit /b 1\r\n");
+    /* vcvars 为空表示调用方已经在开发者环境里（PATH 有 ml64/link、LIB 已设），
+     * 此时不必再跑一次 vcvars64.bat——那一步在本环境可能长时间不返回（BUG-009） */
+    if (vcvars && *vcvars) {
+        fprintf(f, "call \"%s\" >nul\r\n", vcvars);
+        fprintf(f, "if errorlevel 1 exit /b 1\r\n");
+    }
     fprintf(f, "ml64 /nologo /c /Fo \"%s\" \"%s\"%s\r\n", obj_file, asm_file,
             g_verbose ? "" : " >nul");
     fprintf(f, "if errorlevel 1 exit /b 1\r\n");
@@ -216,6 +316,8 @@ int masm_assemble_link(const char *asm_file, const char *exe_name) {
     char bat_file[PATH_BUF];
     char probe_file[PATH_BUF];
     char result_file[PATH_BUF];
+    char ml64_path[PATH_BUF];
+    char link_path[PATH_BUF];
 
     /* ml64/link 的中间文件全部放在输出可执行文件目录下的独立临时工作目录里，
      * 且所有路径先转成绝对路径，这样既不会污染源码目录，批处理也能在任意
@@ -236,14 +338,26 @@ int masm_assemble_link(const char *asm_file, const char *exe_name) {
     join_path(probe_file, sizeof(probe_file), work_dir, "probe.bat");
     join_path(result_file, sizeof(result_file), work_dir, "vswhere.txt");
 
-    if (!find_vcvars(probe_file, result_file, vcvars, sizeof(vcvars))) {
+    /* 若进程环境里已备好 ml64/link 且 LIB 可用，就不必再 call vcvars64.bat：
+     * 那是一次纯开销的外部批处理往返，也是本环境唯一观测到的挂起点（BUG-009）。
+     * LIB 必须一并检查——只有 PATH 而缺 LIB 时，link 会找不到 kernel32.lib。 */
+    const char *lib_env = getenv("LIB");
+    vcvars[0] = '\0';
+
+    int have_vc_tools = tool_on_path("ml64.exe", ml64_path, sizeof(ml64_path)) &&
+                        tool_on_path("link.exe", link_path, sizeof(link_path)) &&
+                        lib_env && *lib_env;
+
+    if (have_vc_tools) {
+        if (g_verbose)
+            fprintf(stderr, "asm: ml64/link found in PATH, skipping vcvars64.bat\n");
+    } else if (!find_vcvars(probe_file, result_file, vcvars, sizeof(vcvars))) {
         fprintf(stderr,
                 "error: cannot find Visual Studio vcvars64.bat; "
                 "install the MSVC x64 toolchain or run from a VS developer prompt\n");
         remove_work_dir(work_dir);
         return 1;
     }
-
     if (!write_batch(bat_file, vcvars, obj_file, asm_abs, exe_abs)) {
         fprintf(stderr, "error: cannot write MASM build script '%s'\n", bat_file);
         remove_work_dir(work_dir);
@@ -257,8 +371,16 @@ int masm_assemble_link(const char *asm_file, const char *exe_name) {
     _putenv_s("TMPDIR", work_dir);
 
     char cmd[PATH_BUF * 2];
-    snprintf(cmd, sizeof(cmd), "call \"%s\"", bat_file);
-    int ret = system(cmd);
+    snprintf(cmd, sizeof(cmd), "cmd.exe /c call \"%s\"", bat_file);
+    unsigned long timeout = masm_timeout_ms();
+    int timed_out = 0;
+    int ret = run_with_timeout(cmd, timeout, &timed_out);
+
+    if (timed_out)
+        fprintf(stderr,
+                "error: ml64/link exceeded %lu ms and was terminated "
+                "(adjust with MATUM_MASM_TIMEOUT_MS)\n",
+                timeout);
 
     _putenv_s("TMP", old_tmp ? old_tmp : "");
     _putenv_s("TEMP", old_temp ? old_temp : "");

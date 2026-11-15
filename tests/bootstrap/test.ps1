@@ -104,6 +104,8 @@ function Add-Stage1Result {
         Status = if ($Ok) { "PASS" } else { "FAIL" }; Duration = 0
         Source = $src; CompileCommand = $Cmd; RunCommand = ""; Input = ""
         CompileOutput = $Actual
+        # stage1 由自托管编译器驱动，不经过 matumc 的中间表示输出
+        Tokens = ""; Ast = ""; Ir = ""
     }
     Write-Host "  $Name ... " -ForegroundColor White -NoNewline
     if ($Ok) { Write-Host "PASS" -ForegroundColor Green } else { Write-Host "FAIL" -ForegroundColor Red }
@@ -139,7 +141,7 @@ if (Test-Path $stage1) {
         $work = Join-Path $tmp (([IO.Path]::GetFileNameWithoutExtension($c.File)) + "_s1.mtm")
         Copy-Item -LiteralPath (Join-Path $RootDir $c.File) -Destination $work -Force
         $asm = [IO.Path]::ChangeExtension($work, ".asm")
-        Remove-Item $asm -Force -ErrorAction SilentlyContinue
+        Remove-PathSafe -Path $asm
         $out = (& $stage1 $work 2>&1 | Out-String).Trim()
         $asmText = ""
         if (Test-Path $asm) { $asmText = [System.IO.File]::ReadAllText($asm) }
@@ -149,8 +151,8 @@ if (Test-Path $stage1) {
                   elseif ($LASTEXITCODE -ne 0) { "stage1 exit=$LASTEXITCODE $out" }
                   else { "missing in asm: $($missing -join ', ')" }
         Add-Stage1Result $c.Name "asm" ($c.Patterns -join "; ") $actual $ok "stage1.exe $($c.File)" $c.File
-        Remove-Item $asm -Force -ErrorAction SilentlyContinue
-        Remove-Item $work -Force -ErrorAction SilentlyContinue
+        Remove-PathSafe -Path $asm
+        Remove-PathSafe -Path $work
     }
 
     # 2) error path: stage1 must reject invalid literals with matching messages
@@ -169,13 +171,20 @@ if (Test-Path $stage1) {
         $work = Join-Path $tmp (([IO.Path]::GetFileNameWithoutExtension($c.File)) + "_s1.mtm")
         Copy-Item -LiteralPath (Join-Path $RootDir $c.File) -Destination $work -Force
         $asm = [IO.Path]::ChangeExtension($work, ".asm")
-        Remove-Item $asm -Force -ErrorAction SilentlyContinue
+        Remove-PathSafe -Path $asm
         $out = (& $stage1 $work 2>&1 | Out-String).Trim()
         $ok = $out -match [regex]::Escape($c.Expect)
         Add-Stage1Result $name "compile_error" $c.Expect $out $ok "stage1.exe $($c.File)" $c.File
-        Remove-Item $asm -Force -ErrorAction SilentlyContinue
-        Remove-Item $work -Force -ErrorAction SilentlyContinue
+        Remove-PathSafe -Path $asm
+        Remove-PathSafe -Path $work
     }
+}
+
+if (-not (Test-Path $stage1)) {
+    # 让日志自证：本套件为什么只有 10 个用例，而不是靠人去翻 total 的差额。
+    Write-Host ""
+    Write-Host "  [skip] stage1 段未运行：bootstrap\stage1.exe 不存在（少 10 个用例）。" -ForegroundColor DarkYellow
+    Write-Host "         先跑 .\bootstrap.ps1 -NoClean 再重跑全量。" -ForegroundColor DarkYellow
 }
 
 return @{

@@ -30,6 +30,16 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "lit1099`n299.5"
     }
+    # 超时保护回归：被测程序死循环时必须被杀死并标记 [TIMEOUT]，
+    # 而不是让整套测试挂住。TimeoutSec 只给 2 秒，避免拖慢全量测试。
+    @{
+        Name     = "limits/test_runaway"
+        File     = "tests/limits/test_runaway.mtm"
+        Type     = "run"
+        TimeoutSec = 2
+        ExpectExit = -1
+        ExpectOutput = "[TIMEOUT after 2s]"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Limits"

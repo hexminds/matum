@@ -38,6 +38,19 @@ if (-not (Test-Path $Matumc)) {
 Write-Host "Compiler: $Matumc" -ForegroundColor Gray
 Write-Host ""
 
+# bootstrap/stage1.exe 是 .\bootstrap.ps1 的再生产物（bootstrap/ 整个目录被
+# .gitignore 忽略）。它不存在时 tests/bootstrap 的 stage1 段（10 个用例）会被
+# 条件跳过，全量总数静默少 10 个——这件事极易被当成"新改动弄坏了什么"。
+# 数字本身不是回归信号，必须在结果附近说清楚。这里刻意不写死总数：
+# 用例数会变，写死就会像 119 那样过期。
+$Stage1Exe = Join-Path $RootDir "bootstrap\stage1.exe"
+$Stage1Missing = -not (Test-Path $Stage1Exe)
+if ($Stage1Missing) {
+    Write-Host "[warn] bootstrap\stage1.exe 不存在：bootstrap 套件将少跑 10 个用例（总数比完整基线少 10）。" -ForegroundColor Yellow
+    Write-Host "       这不是回归，是条件跳过。要补全基线先跑：.\bootstrap.ps1 -NoClean" -ForegroundColor Yellow
+    Write-Host ""
+}
+
 $allResults = @()
 
 if ($Category) {
@@ -132,6 +145,13 @@ if ($totalFailed -gt 0) {
     Write-Host "Failed: $totalFailed" -ForegroundColor Gray
 }
 Write-Host ""
+
+if ($Stage1Missing) {
+    # 入口那次告警会被上百行用例输出滚出屏幕，汇总处再提一次。
+    Write-Host "  [warn] bootstrap\stage1.exe 不存在，本次未含 stage1 段的 10 个用例（总数比完整基线少 10）。" -ForegroundColor Yellow
+    Write-Host "         补全基线：.\bootstrap.ps1 -NoClean 然后重跑。" -ForegroundColor Yellow
+    Write-Host ""
+}
 
 if (-not $NoReport) {
     $ReportDir = Join-Path $TestsDir "test_reports"
