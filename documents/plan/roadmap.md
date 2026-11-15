@@ -1,7 +1,7 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-16
@@ -59,7 +59,7 @@ M1 收口（T-05）──▶ M3（T-06 / T-07 / T-08）──▶ Gate G2 ──�
 
 - [x] `python tools/check_docs.py` 0 error，且 `--selftest` 通过（2026-11-15）
 - [x] `python tools/doc_version.py --check` 无"未升版/连升两级"（2026-11-15；新增文件只校验初始 0.1，真实周期待首次提交后生效）
-- [ ] `.\verify.ps1 -DocsOnly` 通过 —— 该入口要求工作区无代码改动；T-05 入库后不再受阻，但仍需在干净工作区上跑一次才算核对。受控文档门禁可拆成四条命令单独验证（`check_docs`／`--selftest`／`doc_version`／`gen_docs_site`），历次结果见 `plan/status.md` §4
+- [x] `.\verify.ps1 -DocsOnly` 通过（2026-11-16T02:07，提交 `a6362ce` 后的干净工作区）：输出 `VERIFY OK（docs-only）`、四条门禁 0/0/0、退出码 0。注：该入口在无代码改动时先打印「未检测到改动（按全量验证处理）」，随后按纯文档改动跳过构建与测试
 - [x] 全量测试全绿（`.\test.ps1`，最近一次数字见 `plan/status.md` §3——用例数只在该文件写，避免过期）
 - [x] 固定点一致（根 `bootstrap.ps1`，stage1/stage2 汇编 SHA256 相等，2026-11-15T14:25:11+08:00）
 - [x] 所有既有文档已在 `00-index.md` 登记，无未登记文件

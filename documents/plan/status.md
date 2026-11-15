@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.8
+version: 0.9
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-16
@@ -90,6 +90,7 @@ source_of_truth: true
 
 | 检查 | 结果 | 命令 |
 | --- | --- | --- |
+| 入口汇总（干净工作区） | `VERIFY OK（docs-only）`，退出码 0 | `.\verify.ps1 -DocsOnly` |
 | 文档一致性 | 0 error / 0 warning | `python tools/check_docs.py` |
 | 门禁自检 | `SELFTEST OK：9/9` | `python tools/check_docs.py --selftest` |
 | 版本锁 | 0 error（比对 **46** 份已纳入版本锁的文档） | `python tools/doc_version.py --check` |
@@ -177,6 +178,7 @@ python tools/gen_docs_site.py --check
 | 2026-11-15T17:45:00+08:00 | TC-0009：MSYS2 的 **mingw64 GCC 16.2** 首次作为第二编译器参与验证——CMake/Ninja 重建 `matumc.exe`（0 error / 22 warning），逐套件跑完 **130 PASS / 15 套件 exit 0**。此前「只依赖 C11 标准库」这条约束只有 MSVC 一个证据源；GCC 顺带报出 MSVC `/W4` 不报的 6 条 `-Wunused-function`（含 `x64_ir.c` 两处「声明为 static 但从没定义」）。**不构成跨平台证据**：目标仍是 Windows/PE + MASM | `pacman -S mingw-w64-x86_64-gcc`、`cmake -G Ninja -DCMAKE_C_COMPILER=<mingw64>\bin\gcc.exe`、逐套件 `.\test.ps1 -Category <名字>`（见 `09-operations.md` §4.2） |
 | 2026-11-16T01:40:00+08:00 | TC-0010 修 BUG-011：单函数栈帧 ≥ 4 KB 时 Windows 上随机 `0xC0000005`（序言一次性 `sub rsp` 跳过 guard page）。`x64_ir.c` 改为逐页探测；6000 条语句的探针从 **6/6 崩**变为 **6/6 通过**，小帧汇编逐字节未变，固定点 SHA256 未变。新增常驻用例 `limits/test_many_statements`，全量升至 **131/131** | `cdb -c "sxe av; g"` 抓故障帧；手工插入探测循环后 12/12 正常；`.\bootstrap.ps1 -NoClean`、`.\test.ps1` |
 | 2026-11-16T01:48:00+08:00 | TC-0011：`limits` 两个规模用例提到 **5000**（5000 结构体 / 枚举常量 / 全局变量 / 函数、5000+5000 字面量），由 `tests/limits/gen_scale.py` 生成；用例数不变，期望输出改为 `7/4999/4999/4999` 与 `lit4999/4999.5`。顺带实测自举前端的真实门槛是**输入文件 131071 字节**而非符号条目数（900 符号仍完整编译）。全量 **131/131**、`verify.ps1` 53 秒 | `.\verify.ps1`；`.\tests\limits\test.ps1`（15 秒）；`bootstrap\stage1.exe` 对照 300/900/5000 三档输入 |
+| 2026-11-16T02:07:00+08:00 | 提交 `a6362ce` 后在干净工作区上补跑 `.\verify.ps1 -DocsOnly`：`VERIFY OK（docs-only）`、0/0/0、退出码 0，G1 最后一条据此打勾。该入口在无代码改动时先打印「未检测到改动（按全量验证处理）」，随后按纯文档改动跳过构建与测试 | `.\verify.ps1 -DocsOnly` |
 
 ## 8. 维护规则
 
