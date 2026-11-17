@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.12
+version: 0.13
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-17
@@ -20,8 +20,8 @@ source_of_truth: true
 | --- | --- |
 | 测量时间 | `2026-11-17T16:21:00+08:00`（`verify.ps1` 内部重建 Debug 后跑全量 + 文档门禁）；上一轮 Release 全量为 `2026-11-16T03:03:00+08:00` |
 | 被测编译器 | `build/matumc.exe`，Debug **372 224 字节**（`2026-11-17T16:21` 由 `verify.ps1` 重建）；Release 侧最近一次为 **180 224 字节**（`2026-11-16T03:09:59+08:00`） |
-| 工作区基线提交 | `a7caaac docs(status): 回填工作区状态 —— TC-0012 已入库（0600040），工作区干净`（其上为 `0600040` TC-0012） |
-| 工作区状态 | **有未提交改动**：TC-0013 的 `src/utils.*`、`src/lexer.*`、`src/parser.*`、`src/module.c`、`src/main.c`、`matumc.mtm`、三个套件的用例断言与文档（见 RISK-10） |
+| 工作区基线提交 | `0250e0f chore(repo): 归一化 5 个 CRLF 文件为 LF`（其上为 `83f16a9` TC-0013、`a7caaac` 状态回填、`0600040` TC-0012） |
+| 工作区状态 | **干净**（`git status --porcelain` 为空）。TC-0013 的代码、用例断言、任务卡、会话记录与行尾归一化均已入库 |
 
 环境：
 
