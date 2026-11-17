@@ -1,0 +1,189 @@
+// S3b 能力用例（ADR-0013 §5 / TC-0021）：跨段访问 + ROM 例程调用。
+//
+// 背景：这个目标没有系统 BIOS —— 我们自己就是 BIOS，复位时 IVT 是空的。
+// 想让 INT 10h 可用，必须按真实 BIOS 的做法：调用 VGA ROM 的 POST 入口
+// （C000:0003），由那段 ROM 自己把向量表装好。这也是本项目 clean-room BIOS
+// 将来要复刻的行为。
+//
+// 三条踩过的坑，写在这里当契约：
+//   1. ROM 例程没有 ABI 保证。VGA POST 会破坏 BP，导致 main 的帧指针失效、
+//      ret 跳到复位向量、整块 ROM 无限重启。调用前必须自己压栈保护
+//      bp/bx/ds/es/si/di。
+//   2. 装好 IVT 之前不要开中断（IVT 里除 VGA 相关项外全空，任何硬件中断
+//      都会跳到 0000:0000 处执行垃圾）。
+//   3. 显存要等 VGA POST 跑过才可用；不调 POST 时 0xB800 段是未初始化状态。
+//
+// 判定：四项检查各输出一个字符（'1' 通过 / '0' 失败），最后换行。
+// 期望整行 "1111"。
+
+// 语言层全局变量 → 落在 RAM 数据段（DS=0x1000）。
+// asm 块里引用它们必须写 NASM 侧的修饰名（`06` §11「符号命名」）：
+// 函数 `mtm_f_<name>`、全局 `mtm_g_<name>`。
+let vid_off: u16 = 0;
+let vid_ch: i8 = 0;
+let msg: i8[4];
+
+// 把 vid_ch 写到文本显存的 vid_off 处。显存段基址是 0xB800，与数据段无关，
+// 所以必须用段超越 [es:di] —— 这是本用例的核心能力。
+function video_put(): void {
+    asm {
+        push es
+        push di
+        mov ax, 0xB800
+        mov es, ax
+        mov di, [mtm_g_vid_off]
+        mov al, [mtm_g_vid_ch]
+        mov [es:di], al
+        pop di
+        pop es
+    }
+}
+
+// 调 VGA BIOS 的 POST 入口，让它装 IVT。保护寄存器是必须的（见文件头坑 1）。
+function vga_post(): void {
+    asm {
+        push bp
+        push bx
+        push ds
+        push es
+        push si
+        push di
+        call 0C000h:0003h
+        pop di
+        pop si
+        pop es
+        pop ds
+        pop bx
+        pop bp
+    }
+}
+
+function main(): int {
+    vga_post();
+
+    // 1 IVT[0x10] 非零：证明 VGA ROM 真的把中断向量装上来了，
+    //   而不是我们自己硬填的地址。读 IVT 同样需要段超越（ES=0x0000）。
+    asm {
+        xor ax, ax
+        mov es, ax
+        mov ax, [es:0x40]
+        mov bx, [es:0x42]
+        or ax, bx
+        jz s3b_bad1
+        mov al, 49
+        out 0xE9, al
+        jmp s3b_next1
+    s3b_bad1:
+        mov al, 48
+        out 0xE9, al
+    s3b_next1:
+    }
+
+    // 2 BIOS 写、我们读：先让 INT 10h 的 teletype 在 (0,0) 打一个 'Z'，
+    //   再从 B800:0000 跨段读回比对。数据是别人写的，读对了才算数。
+    asm {
+        xor ax, ax
+        mov es, ax
+        mov ah, 0x02
+        xor bh, bh
+        xor dx, dx
+        int 0x10
+        mov ah, 0x0E
+        mov al, 0x5A
+        xor bh, bh
+        int 0x10
+
+        mov ax, 0xB800
+        mov es, ax
+        mov al, [es:0]
+        cmp al, 0x5A
+        jne s3b_bad2
+        mov al, 49
+        out 0xE9, al
+        jmp s3b_next2
+    s3b_bad2:
+        mov al, 48
+        out 0xE9, al
+    s3b_next2:
+    }
+
+    // 3 我们写、BIOS 读：直接跨段写 'M' 到 (0,1)，再用 INT 10h AH=08 读回。
+    //   这条方向相反，堵住"写和读同时用了同一个错基址"的自洽陷阱。
+    asm {
+        mov ax, 0xB800
+        mov es, ax
+        mov byte [es:2], 77
+
+        xor ax, ax
+        mov es, ax
+        mov ah, 0x02
+        xor bh, bh
+        mov dx, 1
+        int 0x10
+        mov ah, 0x08
+        xor bh, bh
+        int 0x10
+        cmp al, 77
+        jne s3b_bad3
+        mov al, 49
+        out 0xE9, al
+        jmp s3b_next3
+    s3b_bad3:
+        mov al, 48
+        out 0xE9, al
+    s3b_next3:
+    }
+
+    // 4 语言循环 + 段超越协同：用 matum 的 while 把 "MATU" 写到第 1 行
+    //   （偏移 160 = 第 1 行第 0 列），再由 BIOS 逐字符读回首尾两个。
+    //   这一项同时证明「语言写全局 → asm 读同一个全局 → 跨段写显存」这条链。
+    msg[0] = 77;
+    msg[1] = 65;
+    msg[2] = 84;
+    msg[3] = 85;
+
+    let i: int = 0;
+    while (i < 4) {
+        vid_off = 160 + i * 2;
+        vid_ch = msg[i];
+        video_put();
+        i = i + 1;
+    }
+
+    asm {
+        xor ax, ax
+        mov es, ax
+
+        mov ah, 0x02
+        xor bh, bh
+        mov dx, 0x0100
+        int 0x10
+        mov ah, 0x08
+        xor bh, bh
+        int 0x10
+        cmp al, 77
+        jne s3b_bad4
+
+        mov ah, 0x02
+        xor bh, bh
+        mov dx, 0x0103
+        int 0x10
+        mov ah, 0x08
+        xor bh, bh
+        int 0x10
+        cmp al, 85
+        jne s3b_bad4
+
+        mov al, 49
+        out 0xE9, al
+        jmp s3b_next4
+    s3b_bad4:
+        mov al, 48
+        out 0xE9, al
+    s3b_next4:
+        mov al, 10
+        out 0xE9, al
+    }
+
+    return 0;
+}

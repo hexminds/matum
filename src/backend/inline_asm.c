@@ -17,6 +17,8 @@
  *   注释          `//` 到行尾、块注释不嵌套
  *   语句分隔      `;`
  *   内存操作数    `[rbp - 8]`、`[rax + rcx*4 + 16]`、`[sym]`、`[sym + 8]`
+ *   段超越        `[es:di]`、`[es:bx + si + 4]`（仅 8086-rom 目标，ADR-0013 §5）
+ *   远立即数      `call 0C000h:0003h`（仅 8086-rom 目标）
  *   显式宽度      `byte|word|dword|qword`，无寄存器可推断宽度时必写
  *
  * 明确拒绝：`#` 元语句、数据/段伪指令、`ptr`、`%reg`、手写 `[rip + ...]`、
@@ -54,6 +56,13 @@ static const char *const k_reg8[] = {
 /* 指令前缀：可以出现在助记符之前，不是独立指令 */
 static const char *const k_prefixes[] = {
     "lock", "rep", "repe", "repne", "repz", "repnz", NULL
+};
+
+/* 段超越前缀名（8086 有且只有这四个段寄存器）。
+ * 只对 `--target=8086-rom` 生效：长模式下段前缀被忽略，MASM/GAS 也不接受
+ * 这套写法，与其让外部汇编器报错，不如在这里按目标拒绝（ADR-0013 §5）。 */
+static const char *const k_segregs[] = {
+    "es", "cs", "ss", "ds", NULL
 };
 
 /* 内联块里不允许出现的数据/段伪指令（ADR-0013 §1）。 */
@@ -287,13 +296,15 @@ typedef enum {
     OP_REG,
     OP_IMM,
     OP_SYM,
-    OP_MEM
+    OP_MEM,
+    OP_FAR      /* `段:偏移` 立即数（远调用/远跳转），仅 8086-rom */
 } OpKind;
 
 typedef struct {
     OpKind kind;
     int    size;        /* 显式宽度（字节），0 = 未写 */
     int    mem_symbol;  /* 内存操作数含符号且不含寄存器 → GAS 加 rip */
+    char   seg[4];      /* 段超越前缀（"es"/"cs"/"ss"/"ds"），空串 = 无 */
     char   text[IA_OP_MAX];
 } AsmOperand;
 
@@ -336,6 +347,7 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
     int has_reg = 0;
     int has_symbol = 0;
     int first_term = 1;
+    char segpart[4] = "";
     char out[IA_OP_MAX];
     size_t on = 0;
     out[0] = '\0';
@@ -354,10 +366,11 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
                 p++;
         }
 
-        char term[128];
+        char term_buf[128];
+        char *term = term_buf;
         size_t tn = 0;
         while (*p && *p != '+' && *p != '-' && *p != ' ' && *p != '\t') {
-            if (tn + 1 >= sizeof(term)) {
+            if (tn + 1 >= sizeof(term_buf)) {
                 asm_error(c, rel_line, "memory term too long");
                 return -1;
             }
@@ -369,7 +382,50 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
             return -1;
         }
 
-        char norm[128];
+        /* 段超越前缀 `es:`（ADR-0013 §5）：只允许作为地址表达式的第一项。
+         * 长模式下段前缀被忽略，MASM/GAS 也不接受这套写法，故按目标拒绝。 */
+        char *colon = strchr(term, ':');
+        if (colon) {
+            size_t sn = (size_t)(colon - term);
+            if (sn == 0 || sn > 2) {
+                asm_error(c, rel_line, "invalid segment override '%.*s'",
+                          (int)sn, term);
+                return -1;
+            }
+            char seg[4];
+            memcpy(seg, term, sn);
+            seg[sn] = '\0';
+            for (char *q = seg; *q; q++)
+                *q = (char)tolower((unsigned char)*q);
+            if (!in_list(seg, k_segregs)) {
+                asm_error(c, rel_line,
+                          "unknown segment '%s'; expected es, cs, ss or ds", seg);
+                return -1;
+            }
+            if (!first_term) {
+                asm_error(c, rel_line,
+                          "a segment override must come first in a memory operand");
+                return -1;
+            }
+            if (negative) {
+                asm_error(c, rel_line, "a segment override cannot be negated");
+                return -1;
+            }
+            if (c->target != CODEGEN_NASM16) {
+                asm_error(c, rel_line,
+                          "segment override '%s:' is only supported on the 8086-rom target",
+                          seg);
+                return -1;
+            }
+            snprintf(segpart, sizeof(segpart), "%s", seg);
+            term = colon + 1;
+            if (*term == '\0') {
+                asm_error(c, rel_line, "missing operand after '%s:'", seg);
+                return -1;
+            }
+        }
+
+        char base[128];
         char *star = strchr(term, '*');
         if (star) {
             *star = '\0';
@@ -397,12 +453,12 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
                 asm_error(c, rel_line, "invalid scale '%s' (expected 1, 2, 4 or 8)", scale);
                 return -1;
             }
-            char base[64];
-            lower_copy(base, term, sizeof(base));
-            snprintf(norm, sizeof(norm), "%s*%d", base, v);
+            char regpart[64];
+            lower_copy(regpart, term, sizeof(regpart));
+            snprintf(base, sizeof(base), "%s*%d", regpart, v);
             has_reg = 1;
         } else if (reg_width(term) > 0) {
-            lower_copy(norm, term, sizeof(norm));
+            lower_copy(base, term, sizeof(base));
             has_reg = 1;
         } else if (ieq(term, "rip")) {
             asm_error(c, rel_line,
@@ -419,7 +475,7 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
                     return -1;
                 }
             }
-            snprintf(norm, sizeof(norm), "%s", term);
+            snprintf(base, sizeof(base), "%s", term);
             has_symbol = 1;
         } else {
             for (const char *q = term; *q; q++) {
@@ -428,8 +484,14 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
                     return -1;
                 }
             }
-            snprintf(norm, sizeof(norm), "%s", term);
+            snprintf(base, sizeof(base), "%s", term);
         }
+
+        char norm[128];
+        if (segpart[0])
+            snprintf(norm, sizeof(norm), "%s:%s", segpart, base);
+        else
+            snprintf(norm, sizeof(norm), "%s", base);
 
         int need = (int)strlen(norm) + 4;
         if (on + (size_t)need >= sizeof(out)) {
@@ -451,9 +513,13 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
     }
 
     if (!has_reg && !has_symbol) {
-        asm_error(c, rel_line,
-                  "memory operand needs a register or a symbol base");
-        return -1;
+        /* 8086 段内直接寻址：`[es:0]`、`[es:0x40]` 是合法且常用的形态
+         * （IVT 表项就在 0x0000 段的低端），段前缀本身就是地址基址。 */
+        if (!(c->target == CODEGEN_NASM16 && segpart[0])) {
+            asm_error(c, rel_line,
+                      "memory operand needs a register or a symbol base");
+            return -1;
+        }
     }
     /* 符号与寄存器混用会生成 ADDR32 重定位，Windows x64 默认链接设置下
      * 直接 LNK2017 失败（实测 [sym + rcx*4] 与 [rax + sym] 都中招）。
@@ -466,8 +532,20 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
 
     op->kind = OP_MEM;
     op->mem_symbol = (has_symbol && !has_reg);
+    snprintf(op->seg, sizeof(op->seg), "%s", segpart);
     snprintf(op->text, sizeof(op->text), "%s", out);
     return 0;
+}
+
+/* 立即数 token：数字开头，只含字母数字与 '_'（`0x1F`、`0C000h`、`0F000h`）。 */
+static int is_imm_token(const char *s) {
+    if (s[0] == '\0' || !isdigit((unsigned char)s[0]))
+        return 0;
+    for (const char *q = s; *q; q++) {
+        if (!isalnum((unsigned char)*q) && *q != '_')
+            return 0;
+    }
+    return 1;
 }
 
 static int parse_operand(AsmCtx *c, const char *raw, AsmOperand *op, int rel_line) {
@@ -506,6 +584,35 @@ static int parse_operand(AsmCtx *c, const char *raw, AsmOperand *op, int rel_lin
     if (op->size != 0) {
         asm_error(c, rel_line, "size prefix must be followed by a memory operand");
         return -1;
+    }
+
+    /* `段:偏移` 立即数（远调用 / 远跳转），仅 8086-rom：
+     * 16 位实模式下调用 ROM 例程要写 `call 0C000h:0003h`。 */
+    const char *fcolon = strchr(s, ':');
+    if (fcolon) {
+        size_t ln = (size_t)(fcolon - s);
+        char left[64];
+        char right[64];
+        if (ln == 0 || ln >= sizeof(left) || strlen(fcolon + 1) >= sizeof(right)) {
+            asm_error(c, rel_line, "invalid far operand '%s'", s);
+            return -1;
+        }
+        memcpy(left, s, ln);
+        left[ln] = '\0';
+        snprintf(right, sizeof(right), "%s", fcolon + 1);
+        if (!is_imm_token(left) || !is_imm_token(right)) {
+            asm_error(c, rel_line,
+                      "':' in an operand must be a far pointer written as 'segment:offset' with two integer literals (e.g. call 0C000h:0003h)");
+            return -1;
+        }
+        if (c->target != CODEGEN_NASM16) {
+            asm_error(c, rel_line,
+                      "far pointer operands are only supported on the 8086-rom target");
+            return -1;
+        }
+        op->kind = OP_FAR;
+        snprintf(op->text, sizeof(op->text), "%s", s);
+        return 0;
     }
 
     if (reg_width(s) > 0) {
@@ -660,10 +767,8 @@ static void parse_statement(AsmCtx *c, char *stmt, int rel_line) {
         if (*s == '\0')
             return;
     }
-    if (strchr(s, ':')) {
-        asm_error(c, rel_line, "unexpected ':'");
-        return;
-    }
+    /* 冒号不再在这里一刀切拒绝：段超越（`[es:di]`）与远立即数
+     * （`call 0C000h:0003h`）都是合法形态，由操作数解析器按目标判定。 */
 
     /* 助记符（可带 lock/rep 前缀） */
     char prefix[16];

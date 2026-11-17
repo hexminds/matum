@@ -1,7 +1,7 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.16
+version: 0.17
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-18
@@ -39,7 +39,7 @@ source_of_truth: true
 | T-11 | 文档站点与索引增强 | 生成站点导航/搜索（当前仅目录） | T-04 | 待办（非阻塞） |
 | T-12 | 里程碑文档审计 | 按 `process/ai-workflow.md` §9 逐项核对 | 每阶段末 | 周期任务 |
 | T-13 | 栈槽复用（治理帧膨胀） | `src/backend/x64_ir.c` 的槽位布局改为活跃区间分配；不改 IR 指令集、`Backend` 契约与语言行为；关闭 RISK-16 剩余部分 | T-05 | 完成（TC-0012，2026-11-16） |
-| T-15 | 16 位 8086 实模式目标（S1 探针起步） | `src/backend/backend_8086.*` + `src/platform/rom8086/`：NASM `-f bin` 产 flat ROM，Bochs 判定；只做整数子集，`f64`/`String`/堆显式拒绝；8086 全覆盖与 BIOS 能力另开卡 | T-05 | **S3a 达成**（2026-11-18，TC-0020）：段模型改为 `CS=0xF000`（ROM）+ `DS=SS=0x1000`（RAM 数据段），启动桩把 `mtm_data_start…mtm_data_end` 整块拷到 RAM，**全局对象可写**（写标量/写数组元素/指针写全部落地），ROM 校验和由平台层定稿（整块 64KB 和 mod 256 = 0）；`tests/rom8086` 11 条，全量 153/153。**下一步 S3b**：IVT 与中断派发——前置是 `asm {}` 支持段超越前缀（`es:[bx]`）或补一条 far-store 内建，两者都要先定语法；之后才是 `INT 10h/13h/16h/19h` 与 clean-room BIOS 源码 |
+| T-15 | 16 位 8086 实模式目标（S1 探针起步） | `src/backend/backend_8086.*` + `src/platform/rom8086/`：NASM `-f bin` 产 flat ROM，Bochs 判定；只做整数子集，`f64`/`String`/堆显式拒绝；8086 全覆盖与 BIOS 能力另开卡 | T-05 | **S3b 达成**（2026-11-18，TC-0021）：`asm {}` 支持段超越（`[es:di]` / `[es:0x40]`）与远立即数（`call 0C000h:0003h`），x64 目标按目标拒绝；用例调 VGA ROM 的 POST 入口装 IVT，再用 `INT 10h` 与 `B8000` 文本显存三方互证（BIOS 写我们读、我们写 BIOS 读、语言循环写整行 BIOS 逐字符读），`tests/rom8086` 12 条、`tests/asm` 12 条。**下一步 S3c**：自己实现中断服务——需要「裸函数」形态（`iret` 结尾、不走函数序言），之后才是 `INT 10h/13h/16h/19h` 的 clean-room 实现与 `0F000h` 布局细化 |
 | T-14 | 内联汇编语法改用 tatum 语法 | 现状是 MASM 原文透传（FR-15）；改为 tatum 的汇编语法需要重新定义 FR-15、`asm {}` 的捕获形态与两端（MASM/GAS）方言映射 | T-05 | 完成（TC-0015，2026-11-17）：ADR-0013 转 Accepted，`asm {}` 按 tatum 语法子集解析并由 `src/backend/inline_asm.c` 按方言渲染；子集外写法报 `文件:行: error: inline asm: …` |
 
 ## 3. 执行顺序与范围边界

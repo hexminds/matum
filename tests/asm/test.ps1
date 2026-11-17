@@ -75,6 +75,19 @@ $TestCases = @(
         Type     = "compile_error"
         ExpectErrors = "inline_asm_symbol_index.mtm:8: error: inline asm: a symbol cannot be combined with registers"
     }
+    # ---- 8086 专属形态在 x64 上必须按目标拒绝（ADR-0013 §5）----
+    @{
+        Name     = "asm/test_inline_asm_seg_x64"
+        File     = "tests/asm/inline_asm_seg_x64.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "inline_asm_seg_x64.mtm:7: error: inline asm: segment override 'es:' is only supported on the 8086-rom target"
+    }
+    @{
+        Name     = "asm/test_inline_asm_far_x64"
+        File     = "tests/asm/inline_asm_far_x64.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "inline_asm_far_x64.mtm:4: error: inline asm: far pointer operands are only supported on the 8086-rom target"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Inline Assembly"

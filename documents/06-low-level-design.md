@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.10
+version: 0.11
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-18
@@ -32,6 +32,8 @@ source_of_truth: true
 `asm { ... }` 的文本在词法阶段按花括号深度原样捕获（整体一个 token）；`irgen` 把它连同 `asm` 关键字所在行写进 `IR_ASM`（`text` + `line`），发射阶段由 `src/backend/inline_asm.c` 解析成语句序列再按方言渲染。方言规则只在 backend 层，`IR_ASM` 里没有寄存器名或段名（I-02）。
 
 允许的形态：标签 `name:`；指令（助记符**不做白名单校验**，可带 `lock`/`rep` 前缀）；`//` 行注释与块注释（不嵌套）；`;` 作语句分隔符；内存操作数 `[base ± disp]`、`[base + index*scale + disp]`、`[sym]`、`[sym ± disp]`；显式宽度 `byte|word|dword|qword`；立即数。
+
+8086 目标额外允许（`--target=8086-rom` 专属，ADR-0013 §5）：段超越 `[es:di]`、`[es:bx + si + 4]`、`word [es:di]`、段内直接偏移 `[es:0x40]`；远立即数 `call 0C000h:0003h`。x64 目标上这两种形态分别报 `segment override 'es:' is only supported on the 8086-rom target` 与 `far pointer operands are only supported on the 8086-rom target`。
 
 拒绝（报 `文件:行: error: inline asm: <原因>`，不退回原文透传）：`#` 元语句、数据与段伪指令、`ptr` 关键字、`%reg`、手写 `[rip + ...]`、未闭合的块注释或方括号、既无寄存器也无符号的绝对地址、无法推断宽度的内存操作数、**符号与寄存器混用**（`[sym + rcx*4]`、`[rax + sym]`：Windows x64 下会生成 ADDR32 重定位并在链接期 `LNK2017`，必须先 `lea` 出地址）。
 
@@ -198,7 +200,7 @@ matumc [options] <input.mtm>
 
 改动以下任一项都属于 L2（需 ADR）：IR 指令集、调用约定、类型布局、命名规则、诊断最小字段、命令行语义、库搜索顺序、预置库注入方式、测试用例契约。
 
-## 11. 16 位 8086 ROM 目标契约（ADR-0014 / ADR-0015，S1~S3a 子集）
+## 11. 16 位 8086 ROM 目标契约（ADR-0014 / ADR-0015，S1~S3b 子集）
 
 `--target=8086-rom` 是一条**独立于 x86-64 的发射路径**：同一份平台无关 IR（§2），换一个指令选择器，产出 NASM 16 位文本，再由**外部 NASM** `-f bin` 做成 flat 镜像。它不改 IR、不改 x86-64 后端、不复用 Win64 调用约定。
 
@@ -208,7 +210,7 @@ matumc [options] <input.mtm>
 | 校验和 | 最后一个字节取补，使**整块 64KB 的字节和 mod 256 = 0**（8086 复位规范）。汇编器读不到自己刚产出的字节，所以由 `src/platform/rom8086/` 在 `nasm` 之后定稿——只补一个字节，不生成指令，不是链接步骤（I-04 不变） |
 | 段模型 | **两个段**：`CS = 0xF000`（ROM，代码 + 数据初值镜像，只读）；`DS = SS = 0x1000`（RAM，64KB 数据段），栈自 `SP = 0xFFFE` 向下 |
 | 数据驻留 | 全局对象的初值（含 bss 的零）连布局一起留在 ROM 的 `mtm_data_start` … `mtm_data_end` 块里；`_start` 用 `rep movsb` 拷到 `DS:` **相同偏移**。数据段布局与镜像布局一致，因此符号偏移在两边通用，**不需要任何重定位**；代价是数据段低端 `0..mtm_data_start` 不用 |
-| 入口 | `_start` 建立 `DS`/`ES`/`SS`/`SP` 并完成数据拷贝后 `call mtm_f_main`，返回后 `cli; hlt` 死循环。中断全程关闭（中断服务属 S3b） |
+| 入口 | `_start` 建立 `DS`/`ES`/`SS`/`SP` 并完成数据拷贝后 `call mtm_f_main`，返回后 `cli; hlt` 死循环。**中断全程关闭**：复位时 IVT 是空的（我们自己就是 BIOS），任何未处理硬件中断都会跳到 `0000:0000` 执行垃圾。中断服务（我们自己的 handler）尚未实现 |
 | 整数宽度 | 8086 无 32 位寄存器，**所有整型一律按 16 位表示**：`bool/char/i8/u8/byte` 占 1 字节；`i16/u16/i32/u32/int/usize/isize/enum` 占 2 字节。这是 16 位 C 的 `int` 语义，`int` 在语言层仍是 `i32` 的别名（§4），只有该目标把它落成 16 位 |
 | 整数上界 | `i64/u64` 编译期拒绝（本目标最宽 16 位）；整数字面量必须在 `-32768..65535` 内，越界报错而不是让汇编器截断 |
 | 无符号语义 | `/`、`%`、`>>` 与比较的无符号判定沿用 IR 的 `IRF_UNSIGNED`。注意语言提升规则：`u8/u16` 会提升为有符号 `int`，而本目标的 `int` 只有 16 位，**要无符号语义必须写 `u32`/`usize`**（二者在此目标是 16 位无符号） |
@@ -219,10 +221,20 @@ matumc [options] <input.mtm>
 | 符号命名 | 函数 `mtm_f_<name>`（重载加 `_<index>`），全局 `mtm_g_<name>`（`asm {}` 里要引用全局时用这个名字）；标签带函数符号前缀，避免跨函数撞名 |
 | 寄存器契约 | 窄类型的扩展要经过 `AL/AH`，因此 `load_operand()` **会破坏 `AX`**；需要两个操作数时先装 `BX` 再装 `AX`。IR_BINOP 曾反过来写，`a + b`（`b` 是 1 字节变量）被算成 `2 * b`（BUG-014） |
 | 比较 | 8086 无 `SETcc`：`cmp` + 条件跳转 + `mov ax,0/1` 展开 |
-| 内联汇编 | 按 `CODEGEN_NASM16` 方言渲染：内存操作数没有 `ptr`、不做 rip 相对寻址。**段超越前缀（`es:[bx]`）目前不被 `asm {}` 解析器接受**，所以显存直写这类跨段访问还写不出来——S3b 需要先定这条语法 |
+| 内联汇编 | 按 `CODEGEN_NASM16` 方言渲染：内存操作数没有 `ptr`、不做 rip 相对寻址。**段超越**写作 `[es:di]`、`[es:bx + si + 4]`、`word [es:di]`、`[es:0x40]`（段内直接偏移），段名限 `es/cs/ss/ds`、必须是地址表达式第一项且只能出现一次；**远立即数**写作 `call 0C000h:0003h`（只接受 `立即数:立即数`）。两者均只在 8086 目标成立，x64 按目标拒绝（ADR-0013 §5） |
 | 能力门禁 | 浮点、`String`、结构体/类、堆、外部/运行时函数、局部数组、取局部变量地址一律编译期报错，**不产出 `.bin`** |
 | 汇编器 | 只用外部 `nasm -f bin`（I-04）；路径由 `MATUM_NASM` 指定，缺省找 `PATH` 里的 `nasm` |
 | 判定手段 | Bochs（`bochs.exe`，`port_e9_hack` 打开）：`asm { out 0xE9, al }` 写出的字节进标准输出，作为"代码真的执行了"的机器可判定证据 |
+
+**调用 ROM 例程的约定（S3b 实测，必须遵守）**：本目标没有系统 BIOS，但显卡 ROM（`C0000`）仍由机器固件提供。
+真实 BIOS 在 POST 阶段扫描 `C0000–E0000` 找 `55 AA` 签名，然后调用各 ROM 的 **POST 入口（偏移 `0003`）**，
+由 ROM 自己把 IVT 装好——**`C000:0003` 不是 `INT 10h` 的 handler 地址**，把它硬填进 IVT 会每次调用都重跑一遍 POST。
+
+- 调用前必须自己压栈保护 `bp/bx/ds/es/si/di`：ROM 例程**没有 ABI 保证**，实测 VGA POST 会破坏 `BP`，
+  导致调用者的帧指针失效、`ret` 飞到复位向量、整块 ROM 无限重启（表象是端口 `0xE9` 上的输出反复出现）。
+- 显存要等 POST 跑过才可用；未调用 POST 时 `0xB800` 段不可写。
+- POST 之后 `IVT[0x10]` 才非零，`INT 10h` 的各功能（`AH=02` 定位、`AH=0A`/`0E` 写字符、`AH=08` 读字符）
+  才可用。我们自己的 handler 要替代它，必须在 POST 之后覆盖对应表项。
 
 **关于 `romimage` 的一个坑（写在这里避免再踩）**：Bochs 3.1 的 `romimage:` **不要**写 `address=`。`load_BIOS` 把镜像写到 `romaddress & BIOS_MASK` 处，而读路径用 `BIOS_MAP_LAST128K()` 把 `0xE0000-0xFFFFF` 映到 4MB 缓冲的最后 128KB；一旦显式给出 `address=0xE0000/0xF0000`，两边错位，ROM 在客户机里读回来全是 `0xFF`。表象是"复位后 CPU 执行 `0x0000` 段的零字节，跑到 `EIP=0x10000` 越界，报 `prefetch: EIP [00010000] > CS.limit [0000ffff]`"，而且与镜像内容无关（`jmp $` 的复位向量也一样）。省略 `address=` 时 `romaddress = ~(size-1)`，两边才对得上。`tests/rom8086/test.py` 里生成 `bochsrc` 的那段代码带着这条注释。
 

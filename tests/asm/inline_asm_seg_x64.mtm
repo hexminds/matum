@@ -1,0 +1,10 @@
+// 段超越只在 8086-rom 目标上成立：长模式忽略段前缀，MASM/GAS 也不接受
+// 这套写法（ADR-0013 §5）。x64 目标必须报错，不能透传给汇编器。
+let value: i32;
+
+function main(): int {
+    asm {
+        mov al, [es:0]
+    }
+    return 0;
+}

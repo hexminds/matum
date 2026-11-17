@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.12
+version: 0.13
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-18
@@ -35,7 +35,7 @@ source_of_truth: true
 | FR-12 | `enum` | `design/design.md` §枚举 | ADR-0003 | `src/parser/`、`src/ir/` | `datatypes/test_enum_to_number` | — | 已覆盖 |
 | FR-13 | 函数、重载与参数落位 | `06-low-level-design.md` §4 调用约定契约 | ADR-0007 | `src/parser/`、`src/ir/`、`src/backend/` | `functions/test_functions`、`test_overloads`、`test_overload_structs`、`test_overload_unsigned`；`compile_error`：`functions/test_overload_ambiguous` | — | 已覆盖 |
 | FR-14 | 控制流 | `design/design.md` §语句 | ADR-0003 | `src/parser/`、`src/ir/` | `control_flow/test_control_flow`、`control_flow/test_elseif` | — | 已覆盖 |
-| FR-15 | 内联汇编（tatum 语法子集 + 按方言渲染，ADR-0013） | `08-security-privacy.md` §3 | ADR-0003、ADR-0013 | `src/lexer/`、`src/backend/inline_asm.c` | `asm/inline_asm`、`asm/inline_asm_features`；`compile_error`：`asm/inline_asm_no_brace`、`asm/inline_asm_unterminated`、`asm/inline_asm_ptr`、`asm/inline_asm_semicolon_comment`、`asm/inline_asm_directive`、`asm/inline_asm_ambiguous`、`asm/inline_asm_block_comment`、`asm/inline_asm_symbol_index` | — | 已覆盖 |
+| FR-15 | 内联汇编（tatum 语法子集 + 按方言渲染，ADR-0013） | `08-security-privacy.md` §3 | ADR-0003、ADR-0013 | `src/lexer/`、`src/backend/inline_asm.c` | `asm/inline_asm`、`asm/inline_asm_features`；`compile_error`：`asm/inline_asm_no_brace`、`asm/inline_asm_unterminated`、`asm/inline_asm_ptr`、`asm/inline_asm_semicolon_comment`、`asm/inline_asm_directive`、`asm/inline_asm_ambiguous`、`asm/inline_asm_block_comment`、`asm/inline_asm_symbol_index`、`asm/inline_asm_seg_x64`、`asm/inline_asm_far_x64` | — | 已覆盖 |
 | FR-16 | 全局变量与段归属 | `06-low-level-design.md` §5 | ADR-0007 | `src/ir/`、`src/backend/` | `datatypes/integer/test_global_typed`、`--ir` 快照 | — | 已覆盖 |
 | FR-17 | 模块系统与名字改编 | `design/architecture.md` §2.3 | ADR-0005 | `src/module/` | `modules/` 全套（含 `test_modules`、`test_namespace_alias`、`test_namespace_types`、`test_struct_by_value_module`；`compile_error`：`test_circular_import`、`test_duplicate_module_name`、`test_export_conflict`、`test_invalid_module_name`、`test_module_statement_order`、`test_numeric_module_name`、`test_namespace_alias_conflict`、`test_namespace_private`、`test_private_access`） | T-09 | 已覆盖 |
 | FR-18 | 库搜索路径 | `design/architecture.md` §2.4 | ADR-0005 | `src/module/`、`src/platform/` | `libpath/cli_lib_path`、`env_lib_path`、`config_lib_path`、`config_lib_path_string`；`compile_error`：`libpath/missing_library` | — | 已覆盖 |
@@ -48,8 +48,7 @@ source_of_truth: true
 | FR-25 | 测试框架与报告 | `process/tdd-policy.md` | ADR-0009 | `tests/scripts/test_runner.ps1`、`tests/scripts/gen_html.js` | `.\test.ps1` 自动发现全部套件并产出 `results.json` + `report.html` | — | 已覆盖 |
 | FR-26 | 命令行接口 | `06-low-level-design.md` §7 | — | `src/main.c` | `basics/`、`libpath/`、`test.ps1` 参数；`--help` 文案与实现对照 | — | 已覆盖 |
 | FR-27 | 规模上限与按需扩容 | `05-high-level-design.md` §3（自举固定数组） | — | `src/util/`、`matumc.mtm` | `limits/test_many_symbols`（5000 结构体 / 枚举常量 / 全局变量 / 函数）、`limits/test_many_literals`（5000 字符串 + 5000 浮点，TC-0011） | T-08 | 部分 |
-| FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`） | `06-low-level-design.md`（待补目标契约）、`adr/0014-8086-real-mode-target.md` | ADR-0014（Proposed） | `src/backend/backend_8086.*`、`src/platform/rom8086/`（均未落地） | 计划：S1 探针（TC-0018）在 Bochs 里取得可比对执行证据；不支持特性有 `compile_error` 用例 | T-15 | 未实现 |
-| FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`） | `06-low-level-design.md`（待补目标契约）、`adr/0014-8086-real-mode-target.md` | ADR-0014（Proposed） | `src/backend/backend_8086.*`、`src/platform/rom8086/`（均未落地） | 计划：S1 探针（TC-0018）在 Bochs 里取得可比对执行证据；不支持特性有 `compile_error` 用例 | T-15 | 未实现 |
+| FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`） | `06-low-level-design.md` §11 | ADR-0014、ADR-0015、ADR-0013 §5 | `src/backend/backend_8086.*`、`src/backend/inline_asm.c`、`src/platform/rom8086/` | `rom8086/`：`smoke`、`emit_loop`、`s2_tables`、`s2_arith`、`s3_ram`、`s3b_seg`、`image`；`compile_error`：`reject_f64`、`reject_i64`、`reject_literal_range`、`reject_local_array`、`reject_local_address`；x64 侧目标拒绝：`asm/inline_asm_seg_x64`、`asm/inline_asm_far_x64` | T-15（S3c 起：自实现中断服务） | 已覆盖（S3b 子集） |
 
 ## 2. 非功能需求
 

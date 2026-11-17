@@ -385,6 +385,11 @@ def main():
         # S3a：可写 RAM 数据段。五项各打一个字符，哪一位是 0 就是哪项坏了。
         case_positive_exact(report, compiler, nasm, bochs, workdir,
                             "s3_ram.mtm", "1" * 5, "s3_ram")
+        # S3b：跨段访问 + ROM 例程调用（调 VGA POST 装 IVT，再走 INT 10h 与显存）。
+        # 四项各打一个字符；只出现一行 "1111" 也证明 main 正常回到了 _halt，
+        # 没有因为寄存器被 ROM 例程污染而反复重启。
+        case_positive_exact(report, compiler, nasm, bochs, workdir,
+                            "s3b_seg.mtm", "1" * 4, "s3b_seg")
         case_image_contract(report, compiler, nasm, workdir)
         case_reject(report, compiler, nasm, workdir,
                     "reject_f64.mtm", "reject_f64",

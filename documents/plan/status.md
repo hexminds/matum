@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.31
+version: 0.32
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-18
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-11-18T04:02:00+08:00`（`.\test.ps1` 全量，Debug 产物）；自举固定点在同轮早前的 `.\bootstrap.ps1 -NoClean` 中测得 |
-| 被测编译器 | `build/matumc.exe`，Debug **433 664 字节**（上一轮 431 616；本轮增量来自 S3a 的启动桩、数据镜像与 `IR_STORE_ARR`/`IR_STORE_IND` 发射，以及平台层的校验和定稿）。Release 侧本轮只在自举链里用过，未单独取全量结论 |
-| 工作区基线提交 | `9593c92 feat(backend): TC-0020 S3a 可写 RAM 数据段——DS/SS = 0x1000、数据镜像启动拷贝、全局可写、ROM 校验和定稿`（19 文件，+667/−118） |
-| 工作区状态 | **干净**（`git status --porcelain` 为空）。本文件是紧随其后的独立提交，只回填提交号与基线 |
+| 测量时间 | `2026-11-18T05:46:00+08:00`（`.\verify.ps1` 全量，Debug 产物）；自举固定点在同轮 `.\bootstrap.ps1 -NoClean` 中测得 |
+| 被测编译器 | `build/matumc.exe`，Debug **433 664 字节**（与上一轮同；TC-0021 的改动只在 `inline_asm.c` 里，增量被段内对齐吞掉）。Release 侧本轮只在自举链里用过，未单独取全量结论 |
+| 工作区基线提交 | `660dd40 docs(status): 回填 TC-0020 入库提交号与工作区状态（9593c92、19 文件 +667/−118）` |
+| 工作区状态 | **有未提交改动**（TC-0021，S3b） |
 
 环境：
 
@@ -39,7 +39,7 @@ source_of_truth: true
 
 | 项 | 结果 | 命令 |
 | --- | --- | --- |
-| 完整构建 + 测试 | **成功**，`build/matumc.exe` 431 616 字节（Debug） | `.\build.ps1` |
+| 完整构建 + 测试 | **成功**，`build/matumc.exe` 433 664 字节（Debug） | `.\build.ps1` |
 | 只构建 | **成功** | `.\build.ps1 -SkipTest` |
 | 生成器 | Ninja（`…\VS\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe`） | 脚本自动探测 |
 | 白名单清理 | **成功**，只删 4 个生成路径，`.ai/`、`.githooks/`、`tests/*.asm` 存活 | `.\build.ps1 -Clean` |
@@ -52,8 +52,10 @@ source_of_truth: true
 
 ## 3. 测试
 
-命令：`.\test.ps1`（全量，含 HTML 报告生成）
-结果：**152 通过 / 0 失败 / 16 个套件**，退出码 0，被测产物为 Debug `build/matumc.exe`（431 616 字节），`2026-11-18T03:18`。
+命令：`.\verify.ps1`（文档门禁 + 构建 + 全量测试）
+结果：**156 通过 / 0 失败 / 16 个套件**，退出码 0，被测产物为 Debug `build/matumc.exe`（433 664 字节），`2026-11-18T05:46`。
+
+> 153 → 156 的差额全部来自 TC-0021（S3b）：`asm` 套件 10 → 12（新增 `inline_asm_seg_x64`、`inline_asm_far_x64` 两条目标拒绝用例）、`rom8086` 套件 11 → 12（新增 `s3b_seg`：跨段访问 + ROM 例程调用，4 项逐字符）。
 
 > 145 → 152 的差额来自 `rom8086` 套件（TC-0019，3 → 10 条）：新增 `s2_tables`（符号扩展 + 全局常量读回 + 按宽度寻址 + 指针遍历）、`s2_arith`（23 项算术/位运算逐项检查）、`reject_i64`（原 `reject_i32` 改名，`i32` 在本目标改为允许）、`reject_literal_range`（字面量超 16 位）、`reject_local_array`、`reject_write_global`、`reject_deref_write`。**这个套件依赖外部 `nasm` 与 `bochs`**：缺任一个时 `tests/rom8086/test.py` 打印 `[skip]` 并返回 0 个用例，总数回落成 142。这与 `bootstrap/stage1.exe` 缺失时少 13 个同一性质（条件跳过，不是回归）。
 
@@ -84,14 +86,14 @@ source_of_truth: true
 | 套件 | 通过/总数 | 套件 | 通过/总数 |
 | --- | --- | --- | --- |
 | arrays | 4/4 | libpath | 5/5 |
-| asm | 10/10 | limits | 5/5 |
+| asm | 12/12 | limits | 5/5 |
 | basics | 10/10 | memory | 5/5 |
 | bootstrap | 23/23 | modules | 13/13 |
 | class | 16/16 | strings | 2/2 |
 | control_flow | 1/1 | functions | 5/5 |
 | datatypes | 34/34 | io | 3/3 |
-| jsonc | 6/6 | rom8086 | 11/11 |
-| **合计** | **153/153** | | |
+| jsonc | 6/6 | rom8086 | 12/12 |
+| **合计** | **156/156** | | |
 
 > 152 → 153 是 `rom8086` 套件（TC-0020）：新增 `s3_ram`（可写数据段 5 项逐字符）、`image`（64KB + 校验和 + 复位向量 + 数据镜像契约）、`reject_local_address`（取局部地址），删掉 `reject_write_global` 与 `reject_deref_write`（写门禁已撤销，负向用例失去意义）。145 → 152 是 `rom8086` 套件（TC-0019）。139 → 142 的差额全部来自 `bootstrap` 套件（TC-0016）：容量超限的 3 条 stage1 用例。更早 132 → 139 的差额全部来自 `asm` 套件（TC-0015）：5 条 `compile_error` + 1 条正向 `inline_asm_features` + 1 条 `inline_asm_symbol_index`。再往前 131 → 132 是 `limits/test_big_frame_locals`（TC-0012）：600 个局部变量撑出 4 832 B 帧，因为槽位复用之后 6000 条语句的 `main` 帧只有 16 B，`test_many_statements` 不再走 `emit_stack_alloc` 的探测分支，BUG-011 的回归证明会失效——局部变量不参与复用，所以由它接住这段覆盖。
 >
@@ -139,7 +141,7 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 | 全新机器首次构建 | **未验证** | 本轮修复依赖本机 `ninja` 存在；缺 Ninja 的回退路径会触发 MSBuild 重复键问题（RISK-13） |
 | 自举前端规模上限 | **门槛是输入文件 131071 字节，不是符号条目数**（2026-11-16T01:47 实测） | 5000 符号文件（474 853 字节）直接 `error: input file exceeds 131071 bytes`（显式拒绝，非静默截断）；900 符号（81 743 字节）与 300 符号（27 143 字节）都能完整编译，产物里 `g899`/`fn899` 均在。**推论**：GAP-02 记的 `glob_*`/`fn_*` 256 上限已不是最先撞到的天花板，5000 规模的常驻用例只能经 C 版编译器取证（RISK-09）。**TC-0016 之后补一条反向证据**：定长表轻微超限时旧实现不报错而是写进相邻数组，且写入/读取用同一套映射所以"自洽"——600 局部变量、70 结构体、1 600 全局变量全部 exit 0；可见的破坏来自写入时机不同步的组（66 000 个 `;` 让 `answer PROC` 从产物里消失，退出码仍是 0）。现在写入点会报 `error: too many … (limit N)` 并 exit 1，上限表登记在 `06-low-level-design.md` §1.2 |
 | 诊断位置的覆盖边界 | **模块/语义/词法/语法四类已带位置，程序级错误故意不带**（TC-0017 收口） | 有源位置的诊断一律 `<文件>:<行>[:<列>]: error: <原因>`，`compile_error` 断言同形（三个套件共 25 条全部带 `文件名:行:`）。仍然只有 `error: <原因>` 的三类都是「没有源文件可指」：配置/命令行/库搜索路径失败、`canonicalize` 失败、内存不足；`parse failed` 汇总行也不带行号，因为它下面已有一条带位置的详细诊断。口径写在 `06-low-level-design.md` §6 | `\test.ps1` 全量；`src/module.c` 内 `grep 'diag_error' | grep ', 0, 0'` 只剩上述 4 处 |
-| 16 位 8086 ROM 目标 | **只到 S1 子集**（TC-0018，2026-11-18） | 能证明的是：`--target=8086-rom` 产出的 64KB 镜像在 Bochs 里真的执行了我们自己的代码（`while` + 函数调用 + 比较全对才输出 `OK`）。**不能**证明的是：数组、指针、结构体、堆、浮点、`String`、`print`（外部函数一律编译期拒绝）、寄存器分配（每条 IR 都经栈槽中转）、ROM 校验和、真实硬件时序。8086 指令覆盖与 BIOS 能力（IVT、`INT 10h/13h/16h/19h`、`0F000h` 布局）都还没做，契约见 `06-low-level-design.md` §11 |
+| 16 位 8086 ROM 目标 | **到 S3b 子集**（TC-0021，2026-11-18） | 能证明的是：`--target=8086-rom` 产出的 64KB 镜像在 Bochs 里执行我们自己的代码（控制流、函数调用、可写 RAM 数据段、8086 指令覆盖、跨段访问与 `INT 10h` 调用），且镜像满足 64KB / 校验和 / 复位向量契约。**不能**证明的是：结构体、堆、浮点、`String`、`print`（外部函数一律编译期拒绝）、寄存器分配（每条 IR 都经栈槽中转）、真实硬件时序；**中断服务程序还没有**——本目标目前靠调用 VGA ROM 的 POST 入口装 IVT 来借用它的 `INT 10h`，我们自己的 handler（`iret` 结尾、不走函数序言）与 `INT 13h/16h/19h`、`0F000h` 布局细化都属 S3c，契约见 `06-low-level-design.md` §11 |
 | 提交门禁（`pre-commit`） | **已在真实提交中被调用**（2026-11-15T16:52） | 2026-11-15T15:41 先用 `git hook run pre-commit`（走 git 自己的 hook 解析）做双向验证：干净时 `[pre-commit] OK`、退出码 0；给 `01-charter.md` 追加一行而不升版后退出码 1 并报 `文档内容已变更但未升级版本`；`git checkout --` 还原后回 0。随后真实提交 `dac17c6`（T-05）时钩子**确实执行**：`[pre-commit] check_docs` → `doc_version` → `[pre-commit] OK`，退出码 0。注意钩子只拦文档门禁，代码验证仍要求人工跑 `verify.ps1`（钩子自己会提示这一点） |
 | 验证入口的退出码 | **可信**（2026-11-15T17:19 修复后） | `build.ps1` 曾吞掉 `test.ps1` 的 `exit 1`，导致 `verify.ps1` 在测试红时打 `VERIFY OK`（BUG-010）。已补 `$LASTEXITCODE` 冒泡并双向验证：3 个用例编译超时 → `build.ps1` 返回 1 → 正向全量 130/130 返回 0 |
 | 单次全量的稳定性 | **存在偶发单例假失败** | 2026-11-15T17:00 那次 `limits/test_runaway` 在编译阶段撞满 60 s 上限而 FAIL，同二进制单独重编 2.2 s、套件复跑 3/3。诱因在环境（`setup_env.ps1` 的 `vcvars64.bat` 调被拉黑的 `reg.exe`，被拦时导出的 `LIB`/`PATH` 可能不全，matumc 退回每次编译都走 vcvars）。**看到单例失败先复跑该套件，再判断是否回归**；超时保护只会中止，不会静默放过。`2026-11-17T22:36` 复现同类一次：`bootstrap/bootstrap_test` 报 60 s 超时，单跑 20/20、重跑全量 139/139 |
@@ -162,7 +164,7 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 #    -NoClean 跳过清理：默认路径会在 tests/_test_tmp 的批量删除处被宿主配额拦下（BUG-004）
 .\bootstrap.ps1 -NoClean
 
-# 4) 测试（预期 145 / 0 失败 / 16 套件；rom8086 需要外部 nasm + bochs，缺了会少 3 个）
+# 4) 测试（预期 156 / 0 失败 / 16 套件；rom8086 需要外部 nasm + bochs，缺了会少 12 个）
 .\test.ps1
 
 # 5) 白名单清理（只删 build/、tests/test_reports/、tests/_test_tmp/、documents/site/）
@@ -185,6 +187,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-11-18T05:46:00+08:00 | TC-0021 S3b 跨段访问与 ROM 例程调用（未入库）：`asm {}` 支持段超越（`[es:di]` / `[es:0x40]`）与远立即数（`call 0C000h:0003h`），x64 目标按目标拒绝；用例先调 VGA ROM 的 POST 入口装 IVT，再用 `INT 10h` 与 `B8000` 文本显存做三方互证（BIOS 写我们读 / 我们写 BIOS 读 / 语言循环写整行）。`asm` 10 → 12、`rom8086` 11 → 12，全量 **156/156（16 套件）**，`VERIFY OK`，文档门禁 0/0/0，固定点 `0580094…F02CD` 未变。过程里查明两件事：`C000:0003` 是 VGA 的 **POST 入口**而不是 `INT 10h` handler（把它硬填进 IVT 会每次调用都重跑 POST）；ROM 例程**没有 ABI 保证**，VGA POST 破坏 `BP` 会让 `main` 的 `ret` 飞到复位向量、整块 ROM 无限重启 | `.\verify.ps1`（156/156）；`.\bootstrap.ps1 -NoClean`；`.ai/task-cards/TC-0021-rom8086-s3b-segment-override.md` |
 | 2026-11-18T04:03:50+08:00 | TC-0020 入库为 `9593c92`（19 文件，+667/−118），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error）；工作区归零，§1 基线提交改为该提交。提交前 `.\verify.ps1` 全量 **153/153（16 套件）**、`VERIFY OK`、文档门禁 0/0/0、固定点 `0580094…F02CD` 未变 | `git log -1`、`git status --porcelain`（空）、`.\verify.ps1`、`.\bootstrap.ps1 -NoClean` |
 | 2026-11-18T04:02:00+08:00 | TC-0020 S3a 可写 RAM 数据段（未入库）：段模型改为 `CS=0xF000`（ROM）+ `DS=SS=0x1000`（RAM），启动桩把 `mtm_data_start…mtm_data_end` 整块 `rep movsb` 到相同偏移（零重定位），**全局对象可写**（写标量 / 写数组元素 / 指针写全部落地）；平台层补 ROM 校验字节（整块 64KB 和 mod 256 = 0）。同时修 BUG-014（`a + b` 在 `b` 是 1 字节变量时被算成 `2 * b`）。`rom8086` 10 → 11 条，全量 **153/153（16 套件）**，固定点 `0580094…F02CD` 未变 | `.\test.ps1`（153/153）；`.ai/task-cards/TC-0020-rom8086-s3a-writable-ram.md`；`.\bootstrap.ps1 -NoClean` |
 | 2026-11-18T03:26:00+08:00 | TC-0019 入库为 `efdc7a6`（20 文件，+1422/−327），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error）；工作区归零，§1 基线提交改为该提交 | `git log -1`、`git status --porcelain`（空） |
