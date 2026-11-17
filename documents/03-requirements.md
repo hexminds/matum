@@ -1,7 +1,7 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -76,7 +76,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | NFR-02 | 零第三方运行时依赖：编译器本体只用 C11 与 Win32/POSIX API | `CMakeLists.txt` 无第三方 `find_package`；`src/` 无 vendor 代码 | P-06 |
 | NFR-03 | 跨平台：Windows x64 实测；Linux/MinGW 编译通过 | Windows 全套件绿；Linux 证据缺失必须登记（RISK-02） | ADR-0006 |
 | NFR-04 | 构建可重复：CMake Debug/Release 均可构建，不依赖机器特化配置 | `.\build.ps1` 与 `.\build.ps1 -Release` 均可成功 | ADR-0002 |
-| NFR-05 | 内存与资源：显式分配/释放，无泄漏与重复释放；容量不足显式终止而非静默截断 | 代码审查 + `memory/` 套件；`grow_array` 失败即终止 | P-01 |
+| NFR-05 | 内存与资源：显式分配/释放，无泄漏与重复释放；容量不足显式终止而非静默截断 | 代码审查 + `memory/` 套件；`grow_array` 失败即终止；自举前端的定长符号表在写入点查容量并报 `error: too many … (limit N)`（上限表见 `06-low-level-design.md` §1.2），`bootstrap/stage1_limit_*` 3 条用例覆盖 `tok_*`/`loc_*`/`glob_*` | P-01 |
 | NFR-06 | 诊断可读：错误信息含行号与原因，中文说明为主，不出现裸数字错误码 | `compile_error` 用例断言文案片段 | P-05 |
 | NFR-07 | 文档与实现一致性：文档描述能力与测试覆盖一致，未实现项显式标注 | `python tools/check_docs.py` 0 error；追踪矩阵无 `—` | I-07 |
 | NFR-08 | 许可合规：专有许可，无 GPL/LGPL 代码或依赖 | 根 `LICENSE`/`NOTICE` + 依赖清单审查 | `01-charter.md` §8 |

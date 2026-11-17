@@ -1,7 +1,7 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-16
@@ -33,7 +33,7 @@ source_of_truth: true
 | T-05 | M1 收口：IR/后端改造入库 | 提交 `src/ir/`、`src/backend/x64_ir.*` 与文档同步 | — | 完成（`dac17c6`，2026-11-15） |
 | T-06 | GAS 路径运行时验证 | 在 Linux 或 WSL/MinGW 跑通 `bootstrap` 之外的套件，或明确降级声明 | T-05 | 待办 |
 | T-07 | 诊断质量提升 | 统一错误格式（文件:行: 原因），补齐缺失的行号定位 | — | 完成（TC-0013 统一格式、TC-0014 补齐语义层行号，2026-11-17；GAP-04 关闭） |
-| T-08 | 规模上限与内存审计 | `limits` 套件扩容；自举前端固定数组上限登记 | T-05 | 待办 |
+| T-08 | 规模上限与内存审计 | `limits` 套件扩容；自举前端固定数组上限登记 | T-05 | 完成（TC-0016，2026-11-17）：上限表进 `06-low-level-design.md` §1.2，自举前端全部写入点加容量检查、超限报 `error: too many … (limit N)` 并 exit 1（此前是静默写穿到相邻表），`bootstrap/stage1_limit_*` 3 条用例锁住 `tok_*`/`loc_*`/`glob_*`。**未做**：扩容量本身（硬编码上限不随输入增长，需另议 `.bss` 体积与固定点） |
 | T-09 | 模块系统 `require` / 按符号 import | 需 ADR（L2）；涉及模块加载策略 | T-05 | 待办 |
 | T-10 | CI 与远端 | 需 ADR；触发条件见 `09-operations.md` §5 | — | 未启动 |
 | T-11 | 文档站点与索引增强 | 生成站点导航/搜索（当前仅目录） | T-04 | 待办（非阻塞） |

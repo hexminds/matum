@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.10
+version: 0.11
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-17
@@ -69,7 +69,7 @@ source_of_truth: true
 | 编号 | 缺口 | 影响的需求 | 处置 | 关联 |
 | --- | --- | --- | --- | --- |
 | GAP-01 | GAS 后端无运行时证据（语法层已由 GNU as 验证，链接与运行未证） | FR-20、NFR-03 | T-06 在 Linux 上跑通至少一套运行时用例；在此之前 `03-requirements.md` 只能声明「GAS 支持生成可汇编的代码」 | RISK-02 |
-| GAP-02 | 自举前端固定数组上限（`tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256）无超限行为约定 | FR-27 | T-08 定义超限诊断并加 `compile_error` 用例。**部分收窄（TC-0011，2026-11-16）**：实测最先撞到的是输入文件上限 131071 字节（超限显式报错，符合 NFR-05），`glob_*`/`fn_*` 256 已不是生效门槛（900 符号/81 KB 仍完整编译）；`tok_*`/`loc_*` 的超限行为仍无约定 | RISK-09 |
+| GAP-02 | 自举前端固定数组上限（`tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256）无超限行为约定 | FR-27 | **已收窄（TC-0016，2026-11-17）**：上限表登记在 `06-low-level-design.md` §1.2，全部写入点加容量检查并报 `error: too many … (limit N)`，`bootstrap/stage1_limit_*` 3 条用例锁住 `tok_*`/`loc_*`/`glob_*`；`glob_*`/`fn_*` 256 已不是最先撞到的门槛（TC-0011 实测输入 131071 字节先到）。**剩余**：上限仍是硬编码常量，不随输入规模增长（扩容量需另议 `.bss` 体积与固定点） | RISK-09 |
 | GAP-03 | 数组下标越界不做运行期检查（设计上如此） | FR-09 | 在 `08-security-privacy.md` 保持显式声明；不新增检查（属 Non-goal） | — |
 
 ### 3.1 已关闭缺口

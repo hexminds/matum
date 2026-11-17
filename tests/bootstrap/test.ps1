@@ -178,6 +178,35 @@ if (Test-Path $stage1) {
         Remove-PathSafe -Path $asm
         Remove-PathSafe -Path $work
     }
+
+    # 3) capacity limits: over-limit input must be reported, not silently truncated
+    #    (TC-0016). 旧实现会写穿到相邻表：66000 个 `;` 会让产物里少一个函数而
+    #    退出码仍是 0，所以这里同时断言"报了错"和"没留下半成品汇编"。
+    $limitCases = @(
+        @{ Kind = "tokens";  Expect = "error: too many tokens (limit 65536)" }
+        @{ Kind = "locals";  Expect = "error: too many local variables (limit 512)" }
+        @{ Kind = "globals"; Expect = "error: too many global variables (limit 256)" }
+    )
+    $genLimit = Join-Path $RootDir "tests\bootstrap\gen_limit_input.ps1"
+    foreach ($c in $limitCases) {
+        $name = "bootstrap/stage1_limit_" + $c.Kind
+        $work = Join-Path $tmp ("limit_" + $c.Kind + ".mtm")
+        & $genLimit -Kind $c.Kind -OutFile $work
+        $asm = [IO.Path]::ChangeExtension($work, ".asm")
+        Remove-PathSafe -Path $asm
+        $out = (& $stage1 $work 2>&1 | Out-String).Trim()
+        $exit = $LASTEXITCODE
+        $asmLeft = Test-Path $asm
+        $ok = ($out -match [regex]::Escape($c.Expect)) -and ($exit -ne 0) -and (-not $asmLeft)
+        $actual = if ($ok) { "reported and aborted (exit=$exit, no asm)" }
+                  elseif (-not $asmLeft -and $exit -eq 0) { "silent: exit=0, no diagnostic" }
+                  elseif ($asmLeft -and -not ($out -match [regex]::Escape($c.Expect))) {
+                      "silent truncation: exit=$exit, asm written ($([IO.Path]::GetFileName($asm)))" }
+                  else { "exit=$exit asm=$asmLeft out=$out" }
+        Add-Stage1Result $name "limit" $c.Expect $actual $ok "stage1.exe <generated $($c.Kind)>" ""
+        Remove-PathSafe -Path $asm
+        Remove-PathSafe -Path $work
+    }
 }
 
 if (-not (Test-Path $stage1)) {

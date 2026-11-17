@@ -159,6 +159,48 @@ let src_name: i8 [512];
 let out_buf: i8 [2097152];
 let out_len: i32;
 
+// ------------------------------------------------------------
+// Capacity limits (TC-0016)
+//
+// 上面这些表是定长数组，越界写入不会报错，而是落进相邻的全局数组。同一组
+// 并行数组的写入顺序与读取索引用同一套映射，所以轻微超限会"看起来正常"
+// （自洽）；真正出事的是跨出整组、以及写入时机不同步的组——实测 66000 个
+// `;` 会让 tok_types[70000] 覆盖 tok_str_start[4464]，产物里少一个函数、
+// 退出码仍是 0（违反 NFR-05）。因此每个写入点在写之前查容量，超限只报一次
+// 错并置 g_fatal，由 main 在写产物之前返回非零。
+//
+// 改上面的数组大小时，必须同步改这里的 cap_*。
+// ------------------------------------------------------------
+
+let cap_src: i32 = 131071;      // src_buf 131072 - 1（末尾留 NUL）
+let cap_tok: i32 = 65536;       // tok_types / tok_str_start / tok_line / tok_based
+let cap_str_pool: i32 = 524287; // str_pool 524288 - 1
+let cap_lex: i32 = 4095;        // lex_buf 4096 - 1
+let cap_out: i32 = 2097151;     // out_buf 2097152 - 1
+let cap_loc: i32 = 512;
+let cap_struct: i32 = 64;
+let cap_field: i32 = 512;
+let cap_glob: i32 = 256;
+let cap_fn: i32 = 256;
+let cap_fn_param: i32 = 2048;   // fn_ptype / fn_parr 的总槽位（每函数 8 个，见 fn_add_param）
+let cap_data: i32 = 131071;     // data_buf / bss_buf
+let cap_rodata: i32 = 524287;   // rodata_buf
+
+let g_fatal: i32;
+let g_limit_shown: i32;
+
+function limit_hit(what: String, cap: int): void {
+    if (g_limit_shown == 0) {
+        print_str("error: too many ");
+        print_str(what);
+        print_str(" (limit ");
+        print_int(cap);
+        print_str(")\n");
+        g_limit_shown = 1;
+    }
+    g_fatal = 1;
+}
+
 
 // ============================================================
 // String pool
@@ -168,9 +210,17 @@ function str_alloc(s: char[]): int {
     let start: i32 = str_pool_pos;
     let i: i32 = 0;
     while (s[i] != 0) {
+        if (str_pool_pos >= cap_str_pool) {
+            limit_hit("interned strings", cap_str_pool);
+            return start;
+        }
         str_pool[str_pool_pos] = s[i];
         str_pool_pos = str_pool_pos + 1;
         i = i + 1;
+    }
+    if (str_pool_pos >= cap_str_pool) {
+        limit_hit("interned strings", cap_str_pool);
+        return start;
     }
     str_pool[str_pool_pos] = 0;
     str_pool_pos = str_pool_pos + 1;
@@ -214,12 +264,20 @@ function str_eq_lit(off: int, s: String): int {
 // Output buffer
 // ============================================================
 
+function out_put(ch: int): void {
+    if (out_len >= cap_out) {
+        limit_hit("output bytes", cap_out);
+        return;
+    }
+    out_buf[out_len] = ch;
+    out_len = out_len + 1;
+}
+
 function out_append(s: String): void {
     let n: i32 = str_len(s);
     let i: i32 = 0;
     while (i < n) {
-        out_buf[out_len] = s[i];
-        out_len = out_len + 1;
+        out_put(s[i]);
         i = i + 1;
     }
 }
@@ -227,21 +285,18 @@ function out_append(s: String): void {
 function out_append_chars(s: char[]): void {
     let i: i32 = 0;
     while (s[i] != 0) {
-        out_buf[out_len] = s[i];
-        out_len = out_len + 1;
+        out_put(s[i]);
         i = i + 1;
     }
 }
 
 function out_append_int(n: int): void {
     if (n == 0) {
-        out_buf[out_len] = 48;
-        out_len = out_len + 1;
+        out_put(48);
         return;
     }
     if (n < 0) {
-        out_buf[out_len] = 45;
-        out_len = out_len + 1;
+        out_put(45);
         n = -n;
     }
     let buf: i8 [32];
@@ -254,8 +309,7 @@ function out_append_int(n: int): void {
     }
     while (pos > 0) {
         pos = pos - 1;
-        out_buf[out_len] = buf[pos];
-        out_len = out_len + 1;
+        out_put(buf[pos]);
     }
 }
 
@@ -442,6 +496,10 @@ function lex_skip_block_comment(): void {
 }
 
 function add_token(type: int, str_start: int): void {
+    if (tok_count >= cap_tok) {
+        limit_hit("tokens", cap_tok);
+        return;
+    }
     tok_types[tok_count] = type;
     tok_str_start[tok_count] = str_start;
     tok_line[tok_count] = src_line;
@@ -566,7 +624,7 @@ function lex_number(): void {
             // Normalise to decimal text so the code generator and
             // tok_number() consumers need no base handling.
             dec_text(value, buf);
-            tok_based[tok_count] = 1;
+            if (tok_count < cap_tok) { tok_based[tok_count] = 1; }
             add_token(TOK_NUMBER, str_alloc(buf));
             return;
         }
@@ -580,6 +638,10 @@ function lex_number(): void {
     while (src_buf[src_pos] != 0) {
         let c: i32 = src_buf[src_pos];
         if (is_digit(c) == 1) {
+            if (i >= 0x3F) {
+                limit_hit("bytes in a number literal", 0x3F);
+                break;
+            }
             buf[i] = c;
             i = i + 1;
             digits = digits + 1;
@@ -610,6 +672,10 @@ function lex_string(): void {
         if (src_buf[src_pos] == 34) {
             break;
         }
+        if (i >= cap_lex) {
+            limit_hit("bytes in a string literal", cap_lex);
+            break;
+        }
         if (src_buf[src_pos] == 92) {
             lex_buf[i] = 92;
             i = i + 1;
@@ -627,7 +693,7 @@ function lex_string(): void {
     if (src_buf[src_pos] == 34) {
         src_advance();
     }
-    lex_buf[i] = 0;
+    if (i <= cap_lex) { lex_buf[i] = 0; } else { lex_buf[cap_lex] = 0; }
     add_token(TOK_STRING, str_alloc(lex_buf));
 }
 
@@ -636,6 +702,10 @@ function lex_ident(): void {
     let i: i32 = 0;
     while (src_buf[src_pos] != 0) {
         if (is_alnum(src_buf[src_pos]) == 0) {
+            break;
+        }
+        if (i >= 255) {
+            limit_hit("bytes in an identifier", 255);
             break;
         }
         buf[i] = src_buf[src_pos];
@@ -1064,6 +1134,10 @@ function align8(n: int): int {
 }
 
 function loc_add(name_off: int, type: int, is_arr: int, size: int): int {
+    if (loc_count >= cap_loc) {
+        limit_hit("local variables", cap_loc);
+        return cap_loc - 1;
+    }
     let i: i32 = loc_count;
     loc_name[i] = name_off;
     loc_type[i] = type;
@@ -1095,6 +1169,10 @@ function loc_add_param(name_off: int, type: int, is_arr: int, size: int): int {
 let g_glob_init_val: i32;
 
 function glob_add(name_off: int, type: int, is_arr: int, size: int): int {
+    if (glob_count >= cap_glob) {
+        limit_hit("global variables", cap_glob);
+        return cap_glob - 1;
+    }
     let i: i32 = glob_count;
     glob_name[i] = name_off;
     glob_type[i] = type;
@@ -1109,6 +1187,10 @@ function glob_add(name_off: int, type: int, is_arr: int, size: int): int {
 }
 
 function fn_add(name_off: int, ret_type: int): int {
+    if (fn_count >= cap_fn) {
+        limit_hit("functions", cap_fn);
+        return cap_fn - 1;
+    }
     let i: i32 = fn_count;
     fn_name[i] = name_off;
     fn_ret[i] = ret_type;
@@ -1120,6 +1202,10 @@ function fn_add(name_off: int, ret_type: int): int {
 
 function fn_add_param(f: int, type: int, is_arr: int): void {
     let n: i32 = fn_nparams[f];
+    if (n >= 8) {
+        limit_hit("parameters per function", 8);
+        return;
+    }
     fn_ptype[f * 8 + n] = type;
     fn_parr[f * 8 + n] = is_arr;
     fn_nparams[f] = n + 1;
@@ -1129,61 +1215,82 @@ function fn_add_param(f: int, type: int, is_arr: int): void {
 // Data buffers
 // ============================================================
 
+function data_put(ch: int): void {
+    if (data_len >= cap_data) {
+        limit_hit("data section bytes", cap_data);
+        return;
+    }
+    data_buf[data_len] = ch;
+    data_len = data_len + 1;
+}
+
+function bss_put(ch: int): void {
+    if (bss_len >= cap_data) {
+        limit_hit("bss section bytes", cap_data);
+        return;
+    }
+    bss_buf[bss_len] = ch;
+    bss_len = bss_len + 1;
+}
+
+function rodata_put(ch: int): void {
+    if (rodata_len >= cap_rodata) {
+        limit_hit("rodata section bytes", cap_rodata);
+        return;
+    }
+    rodata_buf[rodata_len] = ch;
+    rodata_len = rodata_len + 1;
+}
+
 function data_append(s: String): void {
     let n: i32 = str_len(s);
     let i: i32 = 0;
     while (i < n) {
-        data_buf[data_len] = s[i];
-        data_len = data_len + 1;
+        data_put(s[i]);
         i = i + 1;
     }
-    data_buf[data_len] = 0;
+    if (data_len < cap_data) { data_buf[data_len] = 0; }
 }
 
 function data_append_int(n: int): void {
     if (n < 0) { data_append("-"); n = -n; }
     if (n >= 10) { data_append_int(n / 10); }
-    data_buf[data_len] = 48 + (n - (n / 10) * 10);
-    data_len = data_len + 1;
-    data_buf[data_len] = 0;
+    data_put(48 + (n - (n / 10) * 10));
+    if (data_len < cap_data) { data_buf[data_len] = 0; }
 }
 
 function bss_append(s: String): void {
     let n: i32 = str_len(s);
     let i: i32 = 0;
     while (i < n) {
-        bss_buf[bss_len] = s[i];
-        bss_len = bss_len + 1;
+        bss_put(s[i]);
         i = i + 1;
     }
-    bss_buf[bss_len] = 0;
+    if (bss_len < cap_data) { bss_buf[bss_len] = 0; }
 }
 
 function bss_append_int(n: int): void {
     if (n < 0) { bss_append("-"); n = -n; }
     if (n >= 10) { bss_append_int(n / 10); }
-    bss_buf[bss_len] = 48 + (n - (n / 10) * 10);
-    bss_len = bss_len + 1;
-    bss_buf[bss_len] = 0;
+    bss_put(48 + (n - (n / 10) * 10));
+    if (bss_len < cap_data) { bss_buf[bss_len] = 0; }
 }
 
 function rodata_append(s: String): void {
     let n: i32 = str_len(s);
     let i: i32 = 0;
     while (i < n) {
-        rodata_buf[rodata_len] = s[i];
-        rodata_len = rodata_len + 1;
+        rodata_put(s[i]);
         i = i + 1;
     }
-    rodata_buf[rodata_len] = 0;
+    if (rodata_len < cap_rodata) { rodata_buf[rodata_len] = 0; }
 }
 
 function rodata_append_int(n: int): void {
     if (n < 0) { rodata_append("-"); n = -n; }
     if (n >= 10) { rodata_append_int(n / 10); }
-    rodata_buf[rodata_len] = 48 + (n - (n / 10) * 10);
-    rodata_len = rodata_len + 1;
-    rodata_buf[rodata_len] = 0;
+    rodata_put(48 + (n - (n / 10) * 10));
+    if (rodata_len < cap_rodata) { rodata_buf[rodata_len] = 0; }
 }
 
 function strlit_len(off: int): int {
@@ -1201,9 +1308,8 @@ function strlit_len(off: int): int {
 }
 
 function rodata_byte(b: int): void {
-    rodata_buf[rodata_len] = b;
-    rodata_len = rodata_len + 1;
-    rodata_buf[rodata_len] = 0;
+    rodata_put(b);
+    if (rodata_len < cap_rodata) { rodata_buf[rodata_len] = 0; }
 }
 
 // emit label and bytes; returns label id
@@ -2643,6 +2749,10 @@ function parse_while(): void {
     emit_je(lend);
     expect_tok(TOK_RPAREN);
     let depth: i32 = g_loop_depth;
+    if (depth >= 32) {
+        limit_hit("nested loops", 32);
+        depth = 31;
+    }
     g_loop_start[depth] = lstart;
     g_loop_end[depth] = lend;
     g_loop_depth = depth + 1;
@@ -2768,6 +2878,10 @@ function parse_struct_decl(): void {
     advance_tok();
     let name_off: i32 = tok_str_start[tok_pos];
     expect_tok(TOK_IDENT);
+    if (struct_count >= cap_struct) {
+        limit_hit("struct types", cap_struct);
+        return;
+    }
     let s: i32 = struct_count;
     struct_name[s] = name_off;
     struct_field_start[s] = field_count;
@@ -2787,6 +2901,10 @@ function parse_struct_decl(): void {
             alignment = 8;
         }
         offset = (offset + alignment - 1) / alignment * alignment;
+        if (field_count >= cap_field) {
+            limit_hit("struct fields", cap_field);
+            return;
+        }
         field_owner[field_count] = s;
         field_name[field_count] = member_name;
         field_type[field_count] = member_type;
@@ -2826,18 +2944,16 @@ function emit_global_data(g: int): void {
     let off: i32 = glob_name[g];
     while (str_pool[off + i] != 0) {
         if (use_bss == 1) {
-            bss_buf[bss_len] = str_pool[off + i];
-            bss_len = bss_len + 1;
+            bss_put(str_pool[off + i]);
         } else {
-            data_buf[data_len] = str_pool[off + i];
-            data_len = data_len + 1;
+            data_put(str_pool[off + i]);
         }
         i = i + 1;
     }
     if (use_bss == 1) {
-        bss_buf[bss_len] = 0;
+        if (bss_len < cap_data) { bss_buf[bss_len] = 0; }
     } else {
-        data_buf[data_len] = 0;
+        if (data_len < cap_data) { data_buf[data_len] = 0; }
     }
 
     if (use_bss == 1) {
@@ -2848,18 +2964,16 @@ function emit_global_data(g: int): void {
     i = 0;
     while (str_pool[off + i] != 0) {
         if (use_bss == 1) {
-            bss_buf[bss_len] = str_pool[off + i];
-            bss_len = bss_len + 1;
+            bss_put(str_pool[off + i]);
         } else {
-            data_buf[data_len] = str_pool[off + i];
-            data_len = data_len + 1;
+            data_put(str_pool[off + i]);
         }
         i = i + 1;
     }
     if (use_bss == 1) {
-        bss_buf[bss_len] = 0;
+        if (bss_len < cap_data) { bss_buf[bss_len] = 0; }
     } else {
-        data_buf[data_len] = 0;
+        if (data_len < cap_data) { data_buf[data_len] = 0; }
     }
 
     if (use_bss == 1) {
@@ -3469,6 +3583,10 @@ function main(): int {
         while (1) {
             let ch: i32 = getchar();
             if (ch < 0) { break; }
+            if (src_len >= cap_src) {
+                print_str("error: input file exceeds 131071 bytes\n");
+                return 1;
+            }
             src_buf[src_len] = ch;
             src_len = src_len + 1;
         }
@@ -3484,6 +3602,11 @@ function main(): int {
     lex();
     tok_pos = 0;
     parse_program();
+
+    // 容量超限时前面已报过错，这里不再产出半成品汇编（TC-0016）。
+    if (g_fatal == 1) {
+        return 1;
+    }
 
     if (use_stdin == 1) {
         out_buf[out_len] = 0;

@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.22
+version: 0.23
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-17
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-11-17T22:37:00+08:00`（`verify.ps1` 全量）；其后仅改 `inline_asm.c` 头部注释，`2026-11-17T22:39` 重编并单跑 `asm` 套件 10/10 复核 |
-| 被测编译器 | `build/matumc.exe`，Debug **395 776 字节**（`2026-11-17T22:39` 重建；注释改动不改尺寸）。Release 侧本轮未单独取数 |
-| 工作区基线提交 | `1106253 feat(backend): TC-0015 内联汇编拒绝符号与寄存器混用并补正向护栏`（其上为 `97ac549` 的 TC-0015 主体与若干 `docs(status)` 回填） |
-| 工作区状态 | **干净**（`git status --porcelain` 为空）。本轮改动全部在 `1106253`；本文件的数字与用例表描述的就是该提交的产物 |
+| 测量时间 | `2026-11-17T23:34:44+08:00`（`.\verify.ps1` 全量，Debug 产物）；自举固定点在同轮 `.\bootstrap.ps1 -NoClean` 中测得 |
+| 被测编译器 | `build/matumc.exe`，Debug **395 776 字节**（尺寸未变——本轮改的是 `matumc.mtm`，不是 C 源码）。Release 侧本轮只在自举链里用过（191 488 字节），未单独取全量结论 |
+| 工作区基线提交 | `909b6f8 docs(ledger): TC-0015 补正向护栏的轮次备案`（其上为 `1106253`、`638f373`） |
+| 工作区状态 | 含本轮未提交改动：`matumc.mtm`（容量护栏）、`tests/bootstrap/test.ps1`、`tests/bootstrap/gen_limit_input.ps1`（新增）、`documents/03`/`06`/`07`、`plan/roadmap`、本文件、TC-0016 卡 |
 
 环境：
 
@@ -44,16 +44,18 @@ source_of_truth: true
 | 生成器 | Ninja（`…\VS\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe`） | 脚本自动探测 |
 | 白名单清理 | **成功**，只删 4 个生成路径，`.ai/`、`.githooks/`、`tests/*.asm` 存活 | `.\build.ps1 -Clean` |
 | `--help` | 正常输出用法，退出码 0 | `.\build\matumc.exe --help` |
-| 自举固定点 | **通过**：`stage1.asm` 与 `stage2.asm` SHA256 相等，均为 `554DCF9A1235249D60885273B17F19AC5FBF083291935A5B60A3625C1A21083A`（各 1 423 658 字节）；`stage1.exe` 266 752 字节、`stage2.exe` 412 672 字节 | `.\bootstrap.ps1 -NoClean` |
+| 自举固定点 | **通过**：`stage1.asm` 与 `stage2.asm` SHA256 相等，均为 `058009400DCCC2C0720AC4F21C93ABDA0F087544EB7F64F20C0E1685FB3F002CD`（各 1 458 236 字节）；`stage1.exe` 269 824 字节、`stage2.exe` 418 304 字节 | `.\bootstrap.ps1 -NoClean` |
 
-> **固定点自 TC-0013 起为 `554DCF9A…21083A`。** TC-0014 只加了 `ASTNode.line`（C 侧发射路径），TC-0015 的渲染器只存在于 C 版 backend，而 `matumc.mtm` 里没有 `asm {}` 块——两次改动都没有触碰自举前端源码，所以固定点逐字节未变。历史值：TC-0013 之前为 `7300B963…ADA944`。
+> **固定点自 TC-0016 起为 `0580094…F002CD`。** TC-0016 改的是 `matumc.mtm` 本体（加容量检查与诊断文案），所以值必然变化——I-05 要求的是 stage1 = stage2 相等，本轮的相等关系成立。历史值：TC-0013/TC-0014/TC-0015 为 `554DCF9A…21083A`，TC-0013 之前为 `7300B963…ADA944`。
 
 > 历史记录（同日早些时候）：CMake 路径曾同时坏在两处——SDK 未进 `INCLUDE`/`LIB`/`PATH`（BUG-002），以及 MSBuild 因环境变量大小写重复键崩溃（BUG-006）。两处已在 TC-0002 修复，因此现在的构建入口可以正常使用。
 
 ## 3. 测试
 
 命令：`.\test.ps1`（全量，含 HTML 报告生成）
-结果：**139 通过 / 0 失败 / 15 个套件**，退出码 0，被测产物为 Debug `build/matumc.exe`（395 776 字节），`2026-11-17T22:33`。
+结果：**142 通过 / 0 失败 / 15 个套件**，退出码 0，被测产物为 Debug `build/matumc.exe`（395 776 字节），`2026-11-17T23:34`。
+
+> 本轮新增 3 条 `bootstrap` 用例（TC-0016，套件 20 → 23）：`stage1_limit_tokens`（合法程序 + 66 500 个 `;`，断言 `error: too many tokens (limit 65536)` + 非零退出 + 不留半成品 `.asm`）、`stage1_limit_locals`（513 个局部变量）、`stage1_limit_globals`（257 个全局变量）。**红阶段实测**：给旧 `stage1.exe` 跑这三条，三条全 FAIL 且描述均为 `silent truncation: exit=0, asm written`——产物照写、退出码 0、没有任何诊断，正是 NFR-05 禁止的静默截断。
 
 > 本轮新增两条 `asm` 用例：`asm/inline_asm_features`（`run`，块内标签 + 条件跳转 + `lock` 前缀 + `lea` 后索引寻址 + 符号位移 + `;` 分隔 + 块注释，期望输出 `100/25/30`）与 `asm/inline_asm_symbol_index`（`compile_error`，锁住「符号不得与寄存器混用」）。后者来自实测：`[sym + rcx*4]` 与 `[rax + sym]` 在 Windows x64 下生成 ADDR32 重定位，链接期 `LNK2017` 失败，所以渲染器改成显式拒绝并给写法。
 
@@ -69,7 +71,7 @@ source_of_truth: true
 >
 > TC-0012 之后这两条用例的编译与运行都明显变快（大 `main` 的帧从 48 KB / 80 KB 降到 16 B / 32 B，写入不再穿过几十个栈页），但套件耗时仍受中间表示采集支配，没有单独复测。
 
-> **这条基线有一个前置条件：`bootstrap/stage1.exe` 必须存在。** `bootstrap` 套件的 stage1 段（10 个用例）由 `if (Test-Path $RootDir\bootstrap\stage1.exe)` 守卫，而 `bootstrap/` 整个目录被 `.gitignore` 忽略。**没有 `stage1.exe` 时总数会少 10 个**（`bootstrap` 变成 10/10），这不是回归，是条件跳过。跑全量前先确认 `.\bootstrap.ps1 -NoClean` 跑过；`test.ps1` 现在会自己 `[warn]` 提示（TC-0006），不必靠人比对数字。
+> **这条基线有一个前置条件：`bootstrap/stage1.exe` 必须存在。** `bootstrap` 套件的 stage1 段（13 个用例）由 `if (Test-Path $RootDir\bootstrap\stage1.exe)` 守卫，而 `bootstrap/` 整个目录被 `.gitignore` 忽略。**没有 `stage1.exe` 时总数会少 13 个**（`bootstrap` 变成 10/10，总数 142 → 129），这不是回归，是条件跳过。跑全量前先确认 `.\bootstrap.ps1 -NoClean` 跑过；`test.ps1` 现在会自己 `[warn]` 提示（TC-0006），不必靠人比对数字。
 
 > **历史**：同日的 14:29 与 14:36 两次用 Release 产物复跑全量都失败——第一次被宿主删除配额拦下（BUG-004），第二次在 `datatypes/test_integer_cast` 处僵死 16 分钟（BUG-009）。两条根因均已修复（TC-0004），上表是修复后的结果。
 
@@ -78,13 +80,13 @@ source_of_truth: true
 | arrays | 4/4 | libpath | 5/5 |
 | asm | 10/10 | limits | 5/5 |
 | basics | 10/10 | memory | 5/5 |
-| bootstrap | 20/20 | modules | 13/13 |
+| bootstrap | 23/23 | modules | 13/13 |
 | class | 16/16 | strings | 2/2 |
 | control_flow | 1/1 | functions | 5/5 |
 | datatypes | 34/34 | io | 3/3 |
-| jsonc | 6/6 | **合计** | **139/139** |
+| jsonc | 6/6 | **合计** | **142/142** |
 
-> 132 → 139 的差额全部来自 `asm` 套件（TC-0015）：5 条 `compile_error` + 1 条正向 `inline_asm_features` + 1 条 `inline_asm_symbol_index`。再往前 131 → 132 是 `limits/test_big_frame_locals`（TC-0012）：600 个局部变量撑出 4 832 B 帧，因为槽位复用之后 6000 条语句的 `main` 帧只有 16 B，`test_many_statements` 不再走 `emit_stack_alloc` 的探测分支，BUG-011 的回归证明会失效——局部变量不参与复用，所以由它接住这段覆盖。
+> 139 → 142 的差额全部来自 `bootstrap` 套件（TC-0016）：容量超限的 3 条 stage1 用例。更早 132 → 139 的差额全部来自 `asm` 套件（TC-0015）：5 条 `compile_error` + 1 条正向 `inline_asm_features` + 1 条 `inline_asm_symbol_index`。再往前 131 → 132 是 `limits/test_big_frame_locals`（TC-0012）：600 个局部变量撑出 4 832 B 帧，因为槽位复用之后 6000 条语句的 `main` 帧只有 16 B，`test_many_statements` 不再走 `emit_stack_alloc` 的探测分支，BUG-011 的回归证明会失效——局部变量不参与复用，所以由它接住这段覆盖。
 >
 > TC-0011 把两个规模用例的规模从 300 符号 / 1100+300 字面量提到 **5000 结构体 / 5000 枚举常量 / 5000 全局变量 / 5000 函数**与 **5000 字符串 + 5000 浮点字面量**，期望输出相应改为 `7/4999/4999/4999` 与 `lit4999/4999.5`。
 >
@@ -94,7 +96,7 @@ source_of_truth: true
 
 报告产物：`tests/test_reports/results.json`、`tests/test_reports/report.html`（均 gitignore）。
 
-> 本次运行全程删除配额耗尽，测试运行器在**每个套件进程**里首次清理失败时打印一次 `[warn]` 后短路上报，**继续跑完全部 139 个用例**。修复前同样的条件会把测试中断在 `asm` 套件。
+> 本次运行全程删除配额耗尽，测试运行器在**每个套件进程**里首次清理失败时打印一次 `[warn]` 后短路上报，**继续跑完全部 142 个用例**。修复前同样的条件会把测试中断在 `asm` 套件。
 
 ## 4. 文档门禁
 
@@ -128,7 +130,7 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 | asm 块的 golden 汇编 | **无法入库** | `tests/asm/*.asm` 被 `.gitignore` 的 `*.asm` 规则忽略，金标准只能现生成后人工比对（本轮已比对 MASM 段：`mov dword ptr [matum_g_value], eax`） |
 | GAS / Linux 链接与运行 | **仍无证据，且本机不可得** | GAS 产物调 `malloc/free/realloc/memcpy/memmove/memset/memcmp/write/read`（SysV 传参），靠 Linux libc + crt 收口；MSYS2 的 `ld` 只支持 `i386pep/i386pe`（无 ELF 仿真），Windows CRT 亦无这些符号（`ld` 实测报 `undefined reference to malloc`）。`wsl.exe` 仍在安全策略的 Program Blacklist（`wsl -l -q` 直接被拒，标注不可批准）。要取证需另一台 Linux 机器（RISK-02、GAP-01） |
 | 全新机器首次构建 | **未验证** | 本轮修复依赖本机 `ninja` 存在；缺 Ninja 的回退路径会触发 MSBuild 重复键问题（RISK-13） |
-| 自举前端规模上限 | **门槛是输入文件 131071 字节，不是符号条目数**（2026-11-16T01:47 实测） | 5000 符号文件（474 853 字节）直接 `error: input file exceeds 131071 bytes`（显式拒绝，非静默截断）；900 符号（81 743 字节）与 300 符号（27 143 字节）都能完整编译，产物里 `g899`/`fn899` 均在。**推论**：GAP-02 记的 `glob_*`/`fn_*` 256 上限已不是最先撞到的天花板，5000 规模的常驻用例只能经 C 版编译器取证（RISK-09、GAP-02 待重估） |
+| 自举前端规模上限 | **门槛是输入文件 131071 字节，不是符号条目数**（2026-11-16T01:47 实测） | 5000 符号文件（474 853 字节）直接 `error: input file exceeds 131071 bytes`（显式拒绝，非静默截断）；900 符号（81 743 字节）与 300 符号（27 143 字节）都能完整编译，产物里 `g899`/`fn899` 均在。**推论**：GAP-02 记的 `glob_*`/`fn_*` 256 上限已不是最先撞到的天花板，5000 规模的常驻用例只能经 C 版编译器取证（RISK-09）。**TC-0016 之后补一条反向证据**：定长表轻微超限时旧实现不报错而是写进相邻数组，且写入/读取用同一套映射所以"自洽"——600 局部变量、70 结构体、1 600 全局变量全部 exit 0；可见的破坏来自写入时机不同步的组（66 000 个 `;` 让 `answer PROC` 从产物里消失，退出码仍是 0）。现在写入点会报 `error: too many … (limit N)` 并 exit 1，上限表登记在 `06-low-level-design.md` §1.2 |
 | 提交门禁（`pre-commit`） | **已在真实提交中被调用**（2026-11-15T16:52） | 2026-11-15T15:41 先用 `git hook run pre-commit`（走 git 自己的 hook 解析）做双向验证：干净时 `[pre-commit] OK`、退出码 0；给 `01-charter.md` 追加一行而不升版后退出码 1 并报 `文档内容已变更但未升级版本`；`git checkout --` 还原后回 0。随后真实提交 `dac17c6`（T-05）时钩子**确实执行**：`[pre-commit] check_docs` → `doc_version` → `[pre-commit] OK`，退出码 0。注意钩子只拦文档门禁，代码验证仍要求人工跑 `verify.ps1`（钩子自己会提示这一点） |
 | 验证入口的退出码 | **可信**（2026-11-15T17:19 修复后） | `build.ps1` 曾吞掉 `test.ps1` 的 `exit 1`，导致 `verify.ps1` 在测试红时打 `VERIFY OK`（BUG-010）。已补 `$LASTEXITCODE` 冒泡并双向验证：3 个用例编译超时 → `build.ps1` 返回 1 → 正向全量 130/130 返回 0 |
 | 单次全量的稳定性 | **存在偶发单例假失败** | 2026-11-15T17:00 那次 `limits/test_runaway` 在编译阶段撞满 60 s 上限而 FAIL，同二进制单独重编 2.2 s、套件复跑 3/3。诱因在环境（`setup_env.ps1` 的 `vcvars64.bat` 调被拉黑的 `reg.exe`，被拦时导出的 `LIB`/`PATH` 可能不全，matumc 退回每次编译都走 vcvars）。**看到单例失败先复跑该套件，再判断是否回归**；超时保护只会中止，不会静默放过。`2026-11-17T22:36` 复现同类一次：`bootstrap/bootstrap_test` 报 60 s 超时，单跑 20/20、重跑全量 139/139 |
@@ -147,11 +149,11 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 .\build.ps1 -SkipTest
 
 # 3) 自举固定点（stage1/stage2 汇编 SHA256 必须相等）
-#    必须在跑全量之前：bootstrap/stage1.exe 存在与否决定 bootstrap 套件是 20 个还是 10 个用例
+#    必须在跑全量之前：bootstrap/stage1.exe 存在与否决定 bootstrap 套件是 23 个还是 10 个用例
 #    -NoClean 跳过清理：默认路径会在 tests/_test_tmp 的批量删除处被宿主配额拦下（BUG-004）
 .\bootstrap.ps1 -NoClean
 
-# 4) 测试（预期 139 / 0 失败 / 15 套件）
+# 4) 测试（预期 142 / 0 失败 / 15 套件）
 .\test.ps1
 
 # 5) 白名单清理（只删 build/、tests/test_reports/、tests/_test_tmp/、documents/site/）
@@ -196,6 +198,7 @@ python tools/gen_docs_site.py --check
 | 2026-11-16T02:07:00+08:00 | 提交 `a6362ce` 后在干净工作区上补跑 `.\verify.ps1 -DocsOnly`：`VERIFY OK（docs-only）`、0/0/0、退出码 0，G1 最后一条据此打勾。该入口在无代码改动时先打印「未检测到改动（按全量验证处理）」，随后按纯文档改动跳过构建与测试 | `.\verify.ps1 -DocsOnly` |
 | 2026-11-16T02:21:00+08:00 | TC-0012 修 RISK-16：临时值槽位按 [定义, 最后使用] 区间复用（`slot_add_reusable` + 活跃区间登记），`main` 帧 48 032 B → **16 B**（6000 语句）、80 048 B → **32 B**（10 006 语句），`jsonc` 的 `parse_object` 1 368 B → 72 B。新增 `limits/test_big_frame_locals`（600 local → 4 832 B）承接 BUG-011 的探测覆盖。**固定点 SHA256 未变**（`7300B963…ADA944`）——自举链跑的是 `matumc.mtm` 自己的发射逻辑，不经过 `x64_ir.c`。全量 **132/132** | `.\test.ps1`；`.\bootstrap.ps1 -NoClean`；按函数抽取 `.asm` 的 `sub rsp` 与 `mov eax, <frame>` |
 | 2026-11-17T16:01:26+08:00 | 入库前在提交 `0600040` 的工作区上复跑 `.\verify.ps1`：Debug 重建（372 736 B）+ 全量 **132/132、15 套件、退出码 0**，文档门禁 0/0/0，`VERIFY OK`。本次只做复核，未改代码。**环境噪声一条**：全程每条用例都打印 `[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED]`（删除配额钩子拦下 `tests/_test_tmp` 清理）与 `vcvars64.bat` 内 `reg.exe` 被安全策略拦下，均不影响编译与判定——与 RISK-13/RISK-14 记录的现象同源 | `.\verify.ps1` |
+| 2026-11-17T23:34:00+08:00 | TC-0016 自举前端定长表容量护栏（T-08）：`matumc.mtm` 增加 `cap_*` 常量与 `limit_hit()`，在 `add_token`、`loc_add`、`glob_add`、`fn_add`、`fn_add_param`、结构体/字段、`str_alloc`、`out_put`、`data_put`/`bss_put`/`rodata_put`、`lex_string`、`lex_ident`、`lex_number`、循环嵌套、stdin 输入共 16 处写入点查容量；超限只报一次并置 `g_fatal`，`main` 在写产物前返回 1。新增 `bootstrap/stage1_limit_tokens/_locals/_globals` 3 条用例（红阶段三条 `silent truncation: exit=0, asm written`）。全量 **142/142**；固定点变为 `0580094…F002CD`（`matumc.mtm` 改动所致，stage1 = stage2 仍成立） | `.\test.ps1`；`.\bootstrap.ps1 -NoClean`；`.\verify.ps1` |
 | 2026-11-17T22:44:00+08:00 | 本轮改动入库为 `1106253`（9 文件，+109/−21），`pre-commit` 输出 `[pre-commit] OK`；工作区归零，§1 基线提交随之改为该提交 | `git log --oneline -1`、`git status --porcelain`（空） |
 | 2026-11-17T22:37:00+08:00 | 本轮收口复核：`.\verify.ps1` 全量 **139/139**、文档门禁 0 / 0 / 48 页、`VERIFY OK`。首跑出现 `bootstrap/bootstrap_test` 60 s 超时（138/139），套件单跑 20/20、重跑全量 139/139，判为环境单例假失败而非回归（见 §3 注） | `.\verify.ps1`（两次）、`.\test.ps1 -Category bootstrap` |
 | 2026-11-17T22:33:00+08:00 | 补内联汇编正向护栏：新增 `asm/inline_asm_features`（`run`，块内标签 + `jl` 回跳 + `lock` 前缀 + `lea` 后 `[rdx + rcx*4]` 索引寻址 + `[sym + 8]` 符号位移 + `;` 一行两语句 + 块注释，期望 `100/25/30`）与 `asm/inline_asm_symbol_index`（`compile_error`，锁住 `[sym + rcx*4]` 的 `LNK2017` 拒绝路径）；渲染器补「符号不得与寄存器混用」判定。全量 **139/139**（asm 8→10），固定点 `554DCF9A…21083A` 未变 | `.\test.ps1`；`.\test.ps1 -Category asm` |

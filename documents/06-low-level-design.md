@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -47,6 +47,31 @@ source_of_truth: true
 | `mov eax, [sym + rcx*4]` | `lea rdx, sym` + `mov eax, [rdx + rcx*4]` | 符号不能与寄存器混用（LNK2017） |
 
 渲染差异只有两处：符号内存操作数在 GAS 下加 `rip +`（仅当操作数里没有寄存器）；宽度前缀统一写成 `<size> ptr [...]`（GAS Intel 语法同样接受 `ptr`）。
+
+### 1.2 自举前端的资源上限（TC-0016）
+
+自举前端（根目录 `matumc.mtm`，产物 `bootstrap/stage1.exe`）用定长数组当符号表，**这是它和 C 版编译器的最大差别**：C 版用动态扩容，没有固定上限；前端有，且上限写在数组声明旁边（`cap_*`），改数组大小时必须同步。
+
+| 数组 | 容量 | 写入点 | 超限报错文案 |
+| --- | --- | --- | --- |
+| `src_buf` | 131 072 字节 | `main` 读输入（文件 / stdin） | `error: input file exceeds 131071 bytes` |
+| `tok_types` / `tok_str_start` / `tok_line` / `tok_based` | 各 65 536 | `add_token` | `error: too many tokens (limit 65536)` |
+| `str_pool` | 524 288 字节 | `str_alloc` | `error: too many interned strings (limit 524287)` |
+| `lex_buf` | 4 096 字节 | `lex_string` | `error: too many bytes in a string literal (limit 4095)` |
+| `loc_*`（6 个） | 各 512 | `loc_add` | `error: too many local variables (limit 512)` |
+| `struct_*`（4 个） | 各 64 | `parse_struct_decl` | `error: too many struct types (limit 64)` |
+| `field_*`（4 个） | 各 512 | `parse_struct_decl` | `error: too many struct fields (limit 512)` |
+| `glob_*`（6 个） | 各 256 | `glob_add` | `error: too many global variables (limit 256)` |
+| `fn_*`（5 个） | 256（`fn_ptype`/`fn_parr` 2 048） | `fn_add` / `fn_add_param` | `error: too many functions (limit 256)`、`error: too many parameters per function (limit 8)` |
+| `data_buf` / `bss_buf` | 各 131 072 字节 | `data_put` / `bss_put` | `error: too many data section bytes (limit 131071)` |
+| `rodata_buf` | 524 288 字节 | `rodata_put` | `error: too many rodata section bytes (limit 524287)` |
+| `out_buf` | 2 097 152 字节 | `out_put` | `error: too many output bytes (limit 2097151)` |
+| `g_loop_start` / `g_loop_end` | 各 32 | 循环语句 | `error: too many nested loops (limit 32)` |
+| `lex_ident` 缓冲 / `lex_number` 缓冲 | 256 / 64 | 词法 | `error: too many bytes in an identifier (limit 255)`、`… bytes in a number literal (limit 63)` |
+
+**约定**：所有写入点先查容量；超限只报第一次（`g_limit_shown`），置 `g_fatal`，`main` 在写产物之前返回 1 —— **不产出半成品汇编**。诊断不带 `文件:行:`（资源上限没有单一行号），与 §6 的「有源位置的诊断」区分开。
+
+**为什么必须逐个写入点查**：并行数组在 `.bss` 里连续排列，索引 `i > cap` 的写入落进下一个数组的 `i - cap`，而读取用同一套映射，于是轻微超限**自洽地"正常工作"**。实测（2026-11-17）：600 个局部变量、70 个结构体、1 600 个全局变量都 exit 0 且产物看似正常；真正可见的破坏来自写入时机不同步的组——66 000 个 `;` 让 `tok_types[65536+]` 覆盖 `tok_str_start[0..]`，产物里少一个函数而退出码仍是 0。这类静默截断违反 NFR-05。
 
 ## 2. IR 契约
 
