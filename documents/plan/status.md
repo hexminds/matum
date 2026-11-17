@@ -1,10 +1,10 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.10
+version: 0.11
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-16
+last_reviewed: 2026-11-17
 source_of_truth: true
 ---
 
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | 构建 `2026-11-16T03:09:59+08:00`；自举固定点 `03:10:07`；全量测试 `03:03:00`（同一二进制，区间起点调整后重跑） |
-| 被测编译器 | `build/matumc.exe`，**180 224 字节（Release）**（比上版大 1 536 字节，来自 TC-0012 的槽位池与活跃区间登记） |
-| 工作区基线提交 | `20d2ea8 docs(governance): G1 收尾 —— verify.ps1 -DocsOnly 在干净工作区核对通过` |
-| 工作区状态 | **有未提交改动**：TC-0012 的 `src/backend/x64_ir.c`、`tests/limits/*`、台账与文档（见 RISK-10） |
+| 测量时间 | 全量测试 `2026-11-16T03:03:00+08:00`（Release 产物）；入库前复核 `2026-11-17T16:01:26+08:00`（`verify.ps1` 内部重建 Debug 后跑全量） |
+| 被测编译器 | `build/matumc.exe`，Release **180 224 字节**（`2026-11-16T03:09:59+08:00` 构建；比上版大 1 536 字节，来自 TC-0012 的槽位池与活跃区间登记）；Debug **372 736 字节**（`2026-11-17T16:01` 由 `verify.ps1` 重建） |
+| 工作区基线提交 | `0600040 fix(backend): TC-0012 临时值槽位按活跃区间复用，消除栈帧随语句数膨胀`（其上为 `20d2ea8` G1 收尾） |
+| 工作区状态 | **干净**（`git status --porcelain` 为空）。TC-0012 的 `x64_ir.c`、`tests/limits/*`、台账与文档已入库 |
 
 环境：
 
@@ -188,6 +188,7 @@ python tools/gen_docs_site.py --check
 | 2026-11-16T01:48:00+08:00 | TC-0011：`limits` 两个规模用例提到 **5000**（5000 结构体 / 枚举常量 / 全局变量 / 函数、5000+5000 字面量），由 `tests/limits/gen_scale.py` 生成；用例数不变，期望输出改为 `7/4999/4999/4999` 与 `lit4999/4999.5`。顺带实测自举前端的真实门槛是**输入文件 131071 字节**而非符号条目数（900 符号仍完整编译）。全量 **131/131**、`verify.ps1` 53 秒 | `.\verify.ps1`；`.\tests\limits\test.ps1`（15 秒）；`bootstrap\stage1.exe` 对照 300/900/5000 三档输入 |
 | 2026-11-16T02:07:00+08:00 | 提交 `a6362ce` 后在干净工作区上补跑 `.\verify.ps1 -DocsOnly`：`VERIFY OK（docs-only）`、0/0/0、退出码 0，G1 最后一条据此打勾。该入口在无代码改动时先打印「未检测到改动（按全量验证处理）」，随后按纯文档改动跳过构建与测试 | `.\verify.ps1 -DocsOnly` |
 | 2026-11-16T02:21:00+08:00 | TC-0012 修 RISK-16：临时值槽位按 [定义, 最后使用] 区间复用（`slot_add_reusable` + 活跃区间登记），`main` 帧 48 032 B → **16 B**（6000 语句）、80 048 B → **32 B**（10 006 语句），`jsonc` 的 `parse_object` 1 368 B → 72 B。新增 `limits/test_big_frame_locals`（600 local → 4 832 B）承接 BUG-011 的探测覆盖。**固定点 SHA256 未变**（`7300B963…ADA944`）——自举链跑的是 `matumc.mtm` 自己的发射逻辑，不经过 `x64_ir.c`。全量 **132/132** | `.\test.ps1`；`.\bootstrap.ps1 -NoClean`；按函数抽取 `.asm` 的 `sub rsp` 与 `mov eax, <frame>` |
+| 2026-11-17T16:01:26+08:00 | 入库前在提交 `0600040` 的工作区上复跑 `.\verify.ps1`：Debug 重建（372 736 B）+ 全量 **132/132、15 套件、退出码 0**，文档门禁 0/0/0，`VERIFY OK`。本次只做复核，未改代码。**环境噪声一条**：全程每条用例都打印 `[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED]`（删除配额钩子拦下 `tests/_test_tmp` 清理）与 `vcvars64.bat` 内 `reg.exe` 被安全策略拦下，均不影响编译与判定——与 RISK-13/RISK-14 记录的现象同源 | `.\verify.ps1` |
 
 ## 8. 维护规则
 
