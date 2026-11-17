@@ -1,7 +1,7 @@
 ---
 title: Matum 风险登记册
 doc_id: RISKS
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-16
@@ -29,7 +29,7 @@ source_of_truth: true
 | RISK-13 | 换机器后 Ninja 缺失，回退 VS 生成器触发 MSBuild 环境变量重复键崩溃 | 新机器上 `.\build.ps1` 报 `The C compiler identification is unknown` 且日志含 `MSB6001` / `https_proxy` | 中（构建不可用，且报错指向编译器） | `build.ps1` 回退时打印明确警告；`09-operations.md` §4 给出判定方法与装 Ninja 的建议；根治需清理宿主环境的大小写重复变量 | 中 |
 | RISK-14 | 受限环境让验证只做了一半，却被当成"全绿" | 全量测试或自举在批量删除处中断（`SAFE_DELETE_BULK_CONFIRM_REQUIRED`）；后续步骤未执行，但日志看起来像失败而非"没跑" | 中（假阳性结论） | `plan/status.md` §5 显式列出"未验证面"；中断必须写进交接记录；用 `-NoClean`、`-Category`、分批跑规避 | 中 |
 | RISK-15 | 编译/测试链路无超时，挂起被误当"还在跑" | `.\\test.ps1` 长时间无输出，`matumc` 进程 CPU 接近 0 但一直存活；`tests/_test_tmp` 里只有 `build.bat` 没有 `obj` | 中（假阴/假阳双向误判，浪费整段时间） | **已缓解**：`win_masm.c` 的 MASM 步骤（默认 60 s，`MATUM_MASM_TIMEOUT_MS`）与 `test_runner.ps1` 的用例运行（默认 60 s，`MATUM_RUN_TIMEOUT_SEC`）都有上限，超时判 `FAIL` + `[TIMEOUT]`；`PATH` 已备好 `ml64`/`link` 时不再 `call vcvars64.bat`（`BUG-009`） | 已缓解 |
-| RISK-16 | 栈帧随语句数线性增长，深帧程序仍有上限 | 单函数语句数增加时 `.asm` 里的 `sub rsp, N` 随之线性增大（6000 条语句 ≈ 48 KB）；程序仍会撞上默认 1 MB 栈上限，表现为 `0xC00000FD`（stack overflow） | 中（超长函数会被写成不起眼的天花板，报错形式与 BUG-011 的 AV 不同，容易再次误判） | **已缓解一半**：序言已逐页探测（TC-0010），不再因跳过 guard page 而 AV；剩余部分是槽位不复用导致帧膨胀，缓解手段是拆函数或把大对象放堆（数组已默认走 `malloc`）。要真正修复需改 `layout_function` 的槽位复用，另开卡评估 | 中 |
+| RISK-16 | 栈帧随语句数线性增长，深帧程序仍有上限 | 单函数语句数增加时 `.asm` 里的 `sub rsp, N` 随之线性增大（6000 条语句曾 ≈ 48 KB），程序会撞上默认 1 MB 栈上限，表现为 `0xC00000FD`（stack overflow） | 低（已关闭） | **已关闭（TC-0012，2026-11-16）**：临时值槽位改为按活跃区间复用。6000 条语句的 `main` 帧 48 032 B → **16 B**，10 006 条语句 80 048 B → **32 B**，`jsonc` 的 `parse_object` 1 368 B → 72 B。局部变量/参数/sret 仍全程存活，因此帧大小现在随「同时在用的变量数」而不是「语句数」增长——要撞 1 MB 得写出上万个别名互不重叠的局部变量。大帧探测分支（TC-0010）由新增的 `limits/test_big_frame_locals`（600 local → 4 832 B 帧）继续覆盖 | 低 |
 
 ## 复审规则
 

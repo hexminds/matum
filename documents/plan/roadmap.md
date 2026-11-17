@@ -1,7 +1,7 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-16
@@ -38,6 +38,8 @@ source_of_truth: true
 | T-10 | CI 与远端 | 需 ADR；触发条件见 `09-operations.md` §5 | — | 未启动 |
 | T-11 | 文档站点与索引增强 | 生成站点导航/搜索（当前仅目录） | T-04 | 待办（非阻塞） |
 | T-12 | 里程碑文档审计 | 按 `process/ai-workflow.md` §9 逐项核对 | 每阶段末 | 周期任务 |
+| T-13 | 栈槽复用（治理帧膨胀） | `src/backend/x64_ir.c` 的槽位布局改为活跃区间分配；不改 IR 指令集、`Backend` 契约与语言行为；关闭 RISK-16 剩余部分 | T-05 | 完成（TC-0012，2026-11-16） |
+| T-14 | 内联汇编语法改用 tatum 语法 | 现状是 MASM 原文透传（FR-15）；改为 tatum 的汇编语法需要重新定义 FR-15、`asm {}` 的捕获形态与两端（MASM/GAS）方言映射 | T-05 | 待办（L2，需 ADR；2026-11-16 用户指示） |
 
 ## 3. 执行顺序与范围边界
 

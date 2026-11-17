@@ -34,10 +34,40 @@ typedef struct {
     int    size;
 } Slot;
 
+/* 槽位池条目：一个曾经分配给临时值的栈槽。
+ * free_at 是它当前持有者最后一次被读取的指令序号；新临时值只要在自己的
+ * 定义位置之前看到 free_at（free_at < def_pos），就可以接管这个槽位。 */
+typedef struct {
+    int off;
+    int size;
+    int free_at;
+} SlotPoolEntry;
+
+/* 临时值的活跃区间。def_pos / last_use 都是指令序号（从 1 开始），
+ * 区间不重叠即可共用槽位。见 TC-0012 的可行性说明。 */
+typedef struct {
+    const char *name;
+    VarType type;
+    const char *struct_name;
+    int is_string;
+    int def_pos;
+    int last_use;
+    int seen;
+} TempLive;
+
 typedef struct {
     Slot *slots;
     int   count;
     int   cap;
+    /* 可复用槽位池（TC-0012）。每个条目记录一个由临时值占据的槽位、
+     * 它的字节大小，以及它的持有者何时死亡（free_at = 最后使用的指令序号）。
+     * 只有 size 相同、且 free_at < 新临时值的定义位置时才能复用。 */
+    SlotPoolEntry *pool;
+    int   pool_count;
+    int   pool_cap;
+    /* 临时值的活跃区间，按 ##tN 的 N 直接索引（编号单调递增，天然按定义排序） */
+    TempLive *tmps;
+    int   tmps_cap;
     int   stack_size;
     IrFunc *fn;
     const IrProgram *prog;
@@ -85,12 +115,8 @@ static int slot_size_for(VarType type, const char *struct_name,
     return type_size(type);
 }
 
-static Slot *slot_add(EmitCtx *cx, const char *name, VarType type,
-                      const char *struct_name, int is_array, int is_param,
-                      int is_string, int array_size, int is_sret) {
-    Slot *existing = slot_find(cx, name);
-    if (existing)
-        return existing;
+/* 建一条槽位记录。调用方负责保证名字未出现过。 */
+static Slot *slot_record(EmitCtx *cx, const char *name, int size, int off) {
     if (cx->count >= cx->cap) {
         cx->cap = cx->cap ? cx->cap * 2 : 32;
         cx->slots = (Slot *)realloc(cx->slots, sizeof(Slot) * cx->cap);
@@ -98,22 +124,81 @@ static Slot *slot_add(EmitCtx *cx, const char *name, VarType type,
     Slot *s = &cx->slots[cx->count++];
     memset(s, 0, sizeof(*s));
     s->name = name;
+    s->size = size;
+    s->off = off;
+    s->len_off = off + 8;
+    return s;
+}
+
+/* 全程存活的槽位（参数、sret、local_decl）：从帧顶依次追加，不参与复用。 */
+static Slot *slot_add(EmitCtx *cx, const char *name, VarType type,
+                      const char *struct_name, int is_array, int is_param,
+                      int is_string, int array_size, int is_sret) {
+    Slot *existing = slot_find(cx, name);
+    if (existing)
+        return existing;
+
+    int size = is_sret ? 8
+        : slot_size_for(type, struct_name, is_string, is_array, is_param, array_size);
+    size = align_to(size, 8);
+    if (size < 8)
+        size = 8;
+    cx->stack_size += size;
+    Slot *s = slot_record(cx, name, size, -cx->stack_size);
     s->type = type;
     s->struct_name = struct_name;
     s->is_array = is_array;
     s->is_param = is_param;
     s->is_string = is_string;
     s->is_sret = is_sret;
+    return s;
+}
 
-    int size = s->is_sret ? 8
-        : slot_size_for(type, struct_name, is_string, is_array, is_param, array_size);
+/* 临时值的槽位（TC-0012）：优先接管「持有者已死亡」的同 size 槽位，
+ * 否则在帧顶新开一个。def_pos / last_use 是活跃区间端点（指令序号）。
+ *
+ * 复用只发生在 size 完全相同的槽位之间：String 占 16 字节（ptr + len 两槽）、
+ * struct 值槽可能是几十字节，和 8 字节标量混用会破坏各自的语义。 */
+static Slot *slot_add_reusable(EmitCtx *cx, const char *name, VarType type,
+                               const char *struct_name, int is_string,
+                               int def_pos, int last_use) {
+    Slot *existing = slot_find(cx, name);
+    if (existing)
+        return existing;
+
+    int size = slot_size_for(type, struct_name, is_string, 0, 0, 0);
     size = align_to(size, 8);
     if (size < 8)
         size = 8;
-    s->size = size;
-    cx->stack_size += size;
-    s->off = -cx->stack_size;
-    s->len_off = s->off + 8;
+
+    int off = 0;
+    int reused = 0;
+    for (int i = 0; i < cx->pool_count; i++) {
+        if (cx->pool[i].size == size && cx->pool[i].free_at < def_pos) {
+            off = cx->pool[i].off;
+            cx->pool[i].free_at = last_use;
+            reused = 1;
+            break;
+        }
+    }
+    if (!reused) {
+        cx->stack_size += size;
+        off = -cx->stack_size;
+        if (cx->pool_count >= cx->pool_cap) {
+            cx->pool_cap = cx->pool_cap ? cx->pool_cap * 2 : 64;
+            cx->pool = (SlotPoolEntry *)realloc(
+                cx->pool, sizeof(SlotPoolEntry) * (size_t)cx->pool_cap);
+        }
+        cx->pool[cx->pool_count].off = off;
+        cx->pool[cx->pool_count].size = size;
+        cx->pool[cx->pool_count].free_at = last_use;
+        cx->pool_count++;
+    }
+
+    Slot *s = slot_record(cx, name, size, off);
+    s->type = type;
+    s->struct_name = struct_name;
+    s->is_string = is_string;
     return s;
 }
 
@@ -1408,14 +1493,67 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
  * 栈帧布局
  * ============================================================ */
 
-static void layout_operand(EmitCtx *cx, IrOperand op) {
-    if (op.kind != IRV_TEMP)
+/* 解析 ##tN 的 N；命名不合约定时返回 -1（调用方退化为不复用）。 */
+static int temp_number(const char *name) {
+    if (!name || strncmp(name, "##t", 3) != 0)
+        return -1;
+    const char *p = name + 3;
+    if (*p < '0' || *p > '9')
+        return -1;
+    int v = 0;
+    while (*p >= '0' && *p <= '9') {
+        v = v * 10 + (*p - '0');
+        if (v > 1000000)
+            return -1;
+        p++;
+    }
+    return *p == '\0' ? v : -1;
+}
+
+/* 登记一次临时值出现。
+ *
+ * 区间起点取**首次出现的任何位置**（不管它是 dst 还是源操作数），而不是
+ * 「首次作为 dst 的位置」：少数指令（如 IR_STRUCT_COPY）把目标写在 dst 上
+ * 但并不真正定义一个新临时值，若强行按 dst 判定起点，会把「先用后定义」
+ * 的区间起点推到使用之后，导致槽位被提前回收。取首次出现位置只会让区间
+ * 变大（更保守），不会漏判。 */
+static void note_temp(EmitCtx *cx, IrOperand op, int pos) {
+    if (op.kind != IRV_TEMP || !op.name)
         return;
-    slot_add(cx, op.name, op.type, op.struct_name, 0, 0,
-             op.type == TYPE_STRING, 0, 0);
+    int idx = temp_number(op.name);
+    if (idx < 0) {
+        /* 命名不合约定：退化为全程存活的固定槽，保守但正确 */
+        slot_add(cx, op.name, op.type, op.struct_name, 0, 0,
+                 op.type == TYPE_STRING, 0, 0);
+        return;
+    }
+    if (idx >= cx->tmps_cap) {
+        int cap = cx->tmps_cap ? cx->tmps_cap : 64;
+        while (cap <= idx)
+            cap *= 2;
+        cx->tmps = (TempLive *)realloc(cx->tmps, sizeof(TempLive) * (size_t)cap);
+        memset(cx->tmps + cx->tmps_cap, 0,
+               sizeof(TempLive) * (size_t)(cap - cx->tmps_cap));
+        cx->tmps_cap = cap;
+    }
+    TempLive *t = &cx->tmps[idx];
+    if (!t->seen) {
+        t->seen = 1;
+        t->name = op.name;
+        t->type = op.type;
+        t->struct_name = op.struct_name;
+        t->is_string = op.type == TYPE_STRING;
+        t->def_pos = pos;
+        t->last_use = pos;
+        return;
+    }
+    if (pos > t->last_use)
+        t->last_use = pos;
 }
 
 static void layout_function(EmitCtx *cx, IrFunc *fn) {
+    /* 第一遍：sret / 形参 / 局部声明。它们可在循环里被反复读写，
+     * 生命周期无法用「定义到最后一用」刻画，因此全程存活、不参与复用。 */
     if (fn->sret_name)
         slot_add(cx, fn->sret_name, type_make_pointer(TYPE_VOID), NULL,
                  0, 0, 0, 0, 1);
@@ -1433,12 +1571,31 @@ static void layout_function(EmitCtx *cx, IrFunc *fn) {
                      in->a.is_array, in->a.is_param, in->a.is_string,
                      (int)in->imm, 0);
         }
-        layout_operand(cx, in->dst);
-        layout_operand(cx, in->a);
-        layout_operand(cx, in->b);
-        layout_operand(cx, in->c);
+    }
+
+    /* 第二遍：登记临时值的活跃区间 */
+    for (int i = 0; i < fn->code_count; i++) {
+        IrInstr *in = &fn->code[i];
+        int pos = i + 1;
+        note_temp(cx, in->dst, pos);
+        note_temp(cx, in->a, pos);
+        note_temp(cx, in->b, pos);
+        note_temp(cx, in->c, pos);
         for (int k = 0; k < in->arg_count; k++)
-            layout_operand(cx, in->args[k].op);
+            note_temp(cx, in->args[k].op, pos);
+    }
+
+    /* 第三遍：按编号顺序分配。##tN 的 N 随生成单调递增，因此编号顺序
+     * 就是定义顺序；只定义未使用的临时值区间退化为 [def, def]，立即可回收。 */
+    for (int idx = 0; idx < cx->tmps_cap; idx++) {
+        TempLive *t = &cx->tmps[idx];
+        if (!t->seen)
+            continue;
+        int def_pos = t->def_pos > 0 ? t->def_pos : t->last_use;
+        if (t->last_use < def_pos)
+            t->last_use = def_pos;
+        slot_add_reusable(cx, t->name, t->type, t->struct_name, t->is_string,
+                          def_pos, t->last_use);
     }
 }
 
@@ -1602,6 +1759,9 @@ static void emit_function(EmitCtx *cx, IrFunc *fn) {
 
     memset(cx->slots, 0, sizeof(Slot) * cx->cap);
     cx->count = 0;
+    cx->pool_count = 0;
+    if (cx->tmps_cap > 0)
+        memset(cx->tmps, 0, sizeof(TempLive) * (size_t)cx->tmps_cap);
     cx->stack_size = 0;
     cx->fn = fn;
     cx->error = 0;
@@ -1713,6 +1873,8 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         emit_function(&cx, &program->funcs[i]);
 
     free(cx.slots);
+    free(cx.pool);
+    free(cx.tmps);
 
     /* 字符串字面量 */
     if (program->string_count > 0) {

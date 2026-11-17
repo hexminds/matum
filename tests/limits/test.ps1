@@ -33,13 +33,23 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "lit4999`n4999.5"
     }
-    # 栈帧规模回归（BUG-011）：单函数 6000 条语句使栈帧约 48 KB。Windows 的栈
-    # 按需提交，序言若只用一条 sub rsp 跳过 guard page，写帧底部就会 AV。
+    # 大栈帧回归（BUG-011）：单函数 6000 条语句，TC-0010 修复时栈帧约 48 KB。
+    # TC-0012 引入槽位复用后帧降到 16 B——这条用例现在的意义是「长函数不再膨胀」，
+    # 大帧本身的覆盖交给下面的 test_big_frame_locals。
     @{
         Name     = "limits/test_many_statements"
         File     = "tests/limits/test_many_statements.mtm"
         Type     = "run"
         ExpectOutput = "5"
+    }
+    # 大栈帧覆盖（BUG-011 / TC-0012）：600 个局部变量撑出约 4.8 KB 帧。
+    # 局部变量不参与槽位复用，所以这条用例在帧不再随语句数增长之后，
+    # 仍然走 emit_stack_alloc 的逐页探测分支。
+    @{
+        Name     = "limits/test_big_frame_locals"
+        File     = "tests/limits/test_big_frame_locals.mtm"
+        Type     = "run"
+        ExpectOutput = "599`n899"
     }
     # 超时保护回归：被测程序死循环时必须被杀死并标记 [TIMEOUT]，
     # 而不是让整套测试挂住。TimeoutSec 只给 2 秒，避免拖慢全量测试。

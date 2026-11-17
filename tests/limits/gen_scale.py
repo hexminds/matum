@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-"""生成 limits 套件的规模化用例（符号表 / 字面量池）。
+"""生成 limits 套件的规模化用例（符号表 / 字面量池 / 大栈帧）。
 
 用法：
     python tests/limits/gen_scale.py            # 默认 5000
     python tests/limits/gen_scale.py 300        # 覆盖规模
 
-生成 test_many_symbols.mtm 与 test_many_literals.mtm，行尾统一 CRLF、
-文件末尾单换行，与仓库内既有测试用例一致。
+生成 test_many_symbols.mtm、test_many_literals.mtm 与 test_big_frame_locals.mtm，
+行尾统一 CRLF、文件末尾单换行，与仓库内既有测试用例一致。
 
-规模语义见 test.ps1 中 limits/test_many_symbols 与 limits/test_many_literals
-的期望输出：改动规模必须同步改那里的 ExpectOutput。
+规模语义见 test.ps1 中对应用例的期望输出：改动规模必须同步改那里。
+
+test_big_frame_locals 与符号规模无关：它固定用 600 个局部变量撑出约 4.8 KB
+的帧。局部变量不参与栈槽复用（TC-0012），所以它是「语句数不再撑大帧」之后
+仍然覆盖 emit_stack_alloc 逐页探测分支的回归用例（BUG-011）。
 """
 
 import sys
 from pathlib import Path
 
 DEFAULT_N = 5000
+LOCALS_N = 600
 HERE = Path(__file__).resolve().parent
 
 STR_PER_LINE = 10
@@ -81,6 +85,26 @@ def gen_literals(n: int) -> list[str]:
     return out
 
 
+def gen_big_frame_locals(n: int) -> list[str]:
+    out = [
+        f"// test_big_frame_locals.mtm - {n} 个局部变量，帧约 {n * 8} 字节（> 一页）",
+        "// 用途：局部变量不参与栈槽复用（TC-0012），所以这是 5000/6000 条语句",
+        "// 不再撑大栈帧之后，仍然覆盖 emit_stack_alloc 逐页探测分支的回归用例（BUG-011）。",
+        "// 由 tests/limits/gen_scale.py 生成，勿手工编辑。",
+        "function main(): int {",
+    ]
+    out += [f"    let v{i}: i32;" for i in range(n)]
+    out += [f"    v{i} = {i};" for i in range(n)]
+    last = n - 1
+    out += [
+        f"    print(v{last});",
+        f"    print(v0 + v{n // 2} + v{last});",
+        "    return 0;",
+        "}",
+    ]
+    return out
+
+
 def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_N
     if n < 2:
@@ -88,7 +112,9 @@ def main() -> int:
         return 2
     _write(HERE / "test_many_symbols.mtm", gen_symbols(n))
     _write(HERE / "test_many_literals.mtm", gen_literals(n))
-    print(f"generated: {n} structs/enums/globals/functions, {n}+{n} literals")
+    _write(HERE / "test_big_frame_locals.mtm", gen_big_frame_locals(LOCALS_N))
+    print(f"generated: {n} structs/enums/globals/functions, {n}+{n} literals, "
+          f"{LOCALS_N} locals")
     return 0
 
 
