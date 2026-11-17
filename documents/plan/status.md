@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.28
+version: 0.29
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-18
@@ -20,8 +20,8 @@ source_of_truth: true
 | --- | --- |
 | 测量时间 | `2026-11-18T03:18:00+08:00`（`.\test.ps1` 全量，Debug 产物）；自举固定点在同轮早前的 `.\bootstrap.ps1 -NoClean` 中测得 |
 | 被测编译器 | `build/matumc.exe`，Debug **431 616 字节**（上一轮 422 912；本轮增量来自 S2 的数组/指针/算术发射与门禁）。Release 侧本轮只在自举链里用过，未单独取全量结论 |
-| 工作区基线提交 | `0e010f3 docs(status): TC-0018 回填运行数字（145/145、16 套件、新套件 rom8086）` |
-| 工作区状态 | **有未提交改动**：TC-0019（S2）的代码与测试改动 + 本文件。改动清单见 `.ai/task-cards/TC-0019-rom8086-s2-coverage.md` |
+| 工作区基线提交 | `efdc7a6 feat(backend): TC-0019 S2 指令覆盖——8086 宽度细分、ROM 只读全局数组与指针、算术位运算全通`（20 文件，+1422/−327） |
+| 工作区状态 | **干净**（`git status --porcelain` 为空）。本文件是紧随其后的独立提交，只回填提交号与基线 |
 
 环境：
 
@@ -185,6 +185,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-11-18T03:26:00+08:00 | TC-0019 入库为 `efdc7a6`（20 文件，+1422/−327），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error）；工作区归零，§1 基线提交改为该提交 | `git log -1`、`git status --porcelain`（空） |
 | 2026-11-18T03:18:00+08:00 | TC-0019 S2 指令覆盖（未入库）：8086 后端宽度细分为 1/2 字节两档、ROM 内只读全局数组与指针遍历落地、算术与位运算（含 `IRF_UNSIGNED` 两条路径）全通；语言层零改动（曾一度把 `int` 改成独立类型，被 `datatypes/test_type_aliases` 抓住并回退）。新增 7 条 `rom8086` 用例（3 → 10）。同时修 BUG-012（负数全局初值被静默丢成 0）。全量 **152/152（16 套件）**，固定点 `0580094…F02CD` 未变 | `.\test.ps1`（152/152）；`.\bootstrap.ps1 -NoClean`；`.ai/task-cards/TC-0019-rom8086-s2-coverage.md` |
 | 2026-11-18T02:11:47+08:00 | TC-0018 入库为 `027f62e`（22 文件，+1585/−22），`pre-commit` 通过；工作区归零，§1 基线提交改为该提交。全量 **145/145（16 套件）**、`VERIFY OK`、文档门禁 0/0/0、固定点 `0580094…F02CD` 未变 | `git log -1`、`git status --porcelain`（空）、`.\verify.ps1`、`.\bootstrap.ps1 -NoClean` |
 | 2026-11-18T02:05:00+08:00 | TC-0018 S1 探针：`--target=8086-rom` 打通 matum -> NASM `-f bin` -> 64KB 镜像 -> Bochs。Bochs 上一轮卡住的 `prefetch: EIP [00010000]` 定位为 **`romimage: address=` 的缓冲错位**（`load_BIOS` 写 `romaddress & BIOS_MASK`、读路径用 `BIOS_MAP_LAST128K` 映到缓冲最后 128KB），省略 `address=` 后复位向量恢复 `jmpf f000:e05b`、引导扇区打出 `BOOT!`。新增 `tests/rom8086` 3 条（手写对照 BIOS / 发射用例 / `f64` 负向） | `.\test.ps1`（145/145）；`bochs -dbg` 单步 + `xp /16xb 0xffff0`；`06-low-level-design.md` §11 |
