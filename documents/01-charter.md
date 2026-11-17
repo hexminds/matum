@@ -1,7 +1,7 @@
 ---
 title: Matum 项目宪章
 doc_id: CHARTER
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -33,7 +33,7 @@ Matum 是**自举的系统编程语言及其编译器**。它用 C11 写一个�
 
 ### 3.1 当前范围内
 
-词法、语法、模块与命名空间、类型系统（定宽整数 / 浮点 / 指针 / 数组 / struct / class / enum）、三地址码降级、x86-64 汇编发射（MASM 与 GAS 两种方言）、平台汇编链接封装、预置标准库（stdio / memory / buffer / fileio / jsonc）、自举与固定点验证、PowerShell 测试套件与报告。
+词法、语法、模块与命名空间、类型系统（定宽整数 / 浮点 / 指针 / 数组 / struct / class / enum）、三地址码降级、x86-64 汇编发射（MASM 方言；GAS 后端保留在树里但不作为交付目标）、平台汇编链接封装、预置标准库（stdio / memory / buffer / fileio / jsonc）、自举与固定点验证、PowerShell 测试套件与报告。
 
 ### 3.2 明确不做（Non-goals）
 
@@ -47,7 +47,7 @@ Matum 是**自举的系统编程语言及其编译器**。它用 C11 写一个�
 | 包管理与依赖解析 | 只有文件级模块 + 库搜索路径；没有版本、没有仓库、没有锁文件 |
 | 稳定的二进制模块 ABI / 独立目标文件 | 模块在合并 AST 后统一编译；重新定义 ABI 是 L3 决策 |
 | 泛型、trait、闭包、函数指针、宏系统 | 均未实现；引入需要先过 ADR（`04-tech-selection.md` §5） |
-| 32 位 x86、macOS、ARM 后端 | 计划中；当前只有 Windows x64（实测）与 Linux/MinGW（GAS 方言，未做运行时验证） |
+| 32 位 x86、macOS、ARM 后端 | 计划中；当前只有 Windows x64。**Linux/GAS 也不在范围**（2026-11-17 决定：FR-20 只承诺 MASM，`backend_gas.c` 与 `src/platform/linux/` 保留但不算交付） |
 | IDE、LSP、调试器、包搜索 | 属工具生态，不是编译器内核职责 |
 
 **新增能力前先查这张表。** 把 Non-goal 顺手做掉是本项目最主要的范围漂移形式（例如"顺手加一个 `to_f64`"看似小，实则牵动隐式转换与 ABI）。
@@ -121,7 +121,7 @@ Matum 是**自举的系统编程语言及其编译器**。它用 C11 写一个�
 - **依赖**：编译器本体零第三方依赖；测试期工具（CMake、Python、Node）不得成为运行时依赖。
 - **无网络**：编译器、测试与门禁均不发起网络请求；无遥测、无账号。
 - **生成代码的可信边界**：编译器不执行用户程序；`asm { ... }` 原文透传意味着用户可写入任意汇编，这是设计上的已知边界（`08-security-privacy.md` §3）。
-- **平台**：Windows x64 为实测平台；Linux/MinGW 只在编译期验证，GAS 方言尚未运行时验证（`plan/risks.md` RISK-02）。
+- **平台**：Windows x64 为唯一目标平台；GAS/Linux 不支持（2026-11-17 决定）。GAS 侧只剩历史语法层证据，既不是承诺也不阻塞交付（`plan/risks.md` RISK-02 已关闭）。
 
 ## 9. 文档规则
 
