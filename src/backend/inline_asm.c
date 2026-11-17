@@ -1,0 +1,767 @@
+#include "inline_asm.h"
+
+#include <ctype.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "../utils.h"
+
+/*
+ * 内联汇编渲染器（ADR-0013）：把 `asm { ... }` 的文本按 tatum 汇编语法的
+ * 受限子集解析，再按目标方言渲染。
+ *
+ * 子集：
+ *   标签          `loop:`
+ *   指令          `mov eax, 1234`（助记符不做白名单校验）
+ *   注释          `//` 到行尾、块注释不嵌套
+ *   语句分隔      `;`
+ *   内存操作数    `[rbp - 8]`、`[rax + rcx*4 + 16]`、`[sym]`、`[sym + 8]`
+ *   显式宽度      `byte|word|dword|qword`，无寄存器可推断宽度时必写
+ *
+ * 明确拒绝：`#` 元语句、数据/段伪指令、`ptr`、`%reg`、手写 `[rip + ...]`、
+ * 未闭合的注释或方括号、绝对地址（既无寄存器也无符号）。
+ * 拒绝都走诊断，不退回原文透传。
+ */
+
+/* 语句/操作数的定长缓冲。超长直接报错，不静默截断。 */
+#define IA_STMT_MAX 512
+#define IA_OP_MAX   256
+
+/* ============================================================
+ * 寄存器表
+ * ============================================================ */
+
+static const char *const k_reg64[] = {
+    "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp",
+    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", NULL
+};
+static const char *const k_reg32[] = {
+    "eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "esp",
+    "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d", NULL
+};
+static const char *const k_reg16[] = {
+    "ax", "bx", "cx", "dx", "si", "di", "bp", "sp",
+    "r8w", "r9w", "r10w", "r11w", "r12w", "r13w", "r14w", "r15w", NULL
+};
+static const char *const k_reg8[] = {
+    "al", "bl", "cl", "dl", "ah", "bh", "ch", "dh",
+    "sil", "dil", "bpl", "spl",
+    "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b", NULL
+};
+
+/* 指令前缀：可以出现在助记符之前，不是独立指令 */
+static const char *const k_prefixes[] = {
+    "lock", "rep", "repe", "repne", "repz", "repnz", NULL
+};
+
+/* 内联块里不允许出现的数据/段伪指令（ADR-0013 §1）。 */
+static const char *const k_directives[] = {
+    "db", "dw", "dd", "dq", "ddq", "float", "double",
+    "resb", "resw", "resd", "resq", "align", "org",
+    "section", "segment", "cpu", "global", "extern", "public",
+    "proc", "endp", "end", "intel_syntax", "att_syntax",
+    "macro", "endm", "include", "equ", NULL
+};
+
+static int ieq(const char *a, const char *b) {
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
+            return 0;
+        a++;
+        b++;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static int in_list(const char *name, const char *const *list) {
+    for (int i = 0; list[i]; i++)
+        if (ieq(name, list[i]))
+            return 1;
+    return 0;
+}
+
+static int ident_start(int ch) {
+    return isalpha((unsigned char)ch) || ch == '_';
+}
+
+static int ident_char(int ch) {
+    return isalnum((unsigned char)ch) || ch == '_';
+}
+
+/* 大小写不敏感地判断 s 是否以 word 开头，且其后是边界（空格/制表符/'['/结尾）。 */
+static int starts_with_word(const char *s, const char *word) {
+    while (*word) {
+        if (tolower((unsigned char)*s) != (unsigned char)*word)
+            return 0;
+        s++;
+        word++;
+    }
+    return *s == '\0' || *s == ' ' || *s == '\t' || *s == '[';
+}
+
+/* 寄存器字节宽度；0 = 不是寄存器。xmm 记 16，仅用于「宽度是否可推断」，
+ * 渲染时不会据此补宽度前缀。 */
+static int reg_width(const char *name) {
+    if (in_list(name, k_reg64)) return 8;
+    if (in_list(name, k_reg32)) return 4;
+    if (in_list(name, k_reg16)) return 2;
+    if (in_list(name, k_reg8))  return 1;
+    if ((tolower((unsigned char)name[0]) == 'x') &&
+        (tolower((unsigned char)name[1]) == 'm') &&
+        (tolower((unsigned char)name[2]) == 'm')) {
+        const char *p = name + 3;
+        if (*p < '0' || *p > '9')
+            return 0;
+        int v = 0;
+        while (*p >= '0' && *p <= '9') {
+            v = v * 10 + (*p - '0');
+            if (v > 15)
+                return 0;
+            p++;
+        }
+        return *p == '\0' ? 16 : 0;
+    }
+    return 0;
+}
+
+static const char *size_name(int size) {    switch (size) {
+    case 1: return "byte";
+    case 2: return "word";
+    case 4: return "dword";
+    case 8: return "qword";
+    default: return NULL;
+    }
+}
+
+/* ============================================================
+ * 解析上下文与诊断
+ * ============================================================ */
+
+typedef struct {
+    const char *path;    /* 输入文件路径（可空） */
+    CodeBuf    *cb;
+    CodegenTarget target;
+    const char *p;
+    const char *end;
+    int  first_line;     /* 'asm' 关键字所在行 */
+    int  line;           /* 块内相对行，0 = 关键字所在行 */
+    int  failed;
+} AsmCtx;
+
+/* 行号按「块内相对行 + 关键字行」换算；形状与 TC-0013 一致。 */
+static void asm_error(AsmCtx *c, int rel_line, const char *fmt, ...) {
+    char msg[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof(msg), fmt, ap);
+    va_end(ap);
+    diag_error(c->path, c->first_line + rel_line, 0, "inline asm: %s", msg);
+    c->failed = 1;
+}
+
+/* ============================================================
+ * 词法：跳过空白、分隔符与注释；收集一条语句
+ * ============================================================ */
+
+static void skip_to_eol(AsmCtx *c) {
+    while (c->p < c->end && *c->p != '\n')
+        c->p++;
+}
+
+static void skip_block_comment(AsmCtx *c, int rel_line) {
+    c->p += 2; /* 跳过 "/*" */
+    while (c->p < c->end) {
+        if (*c->p == '*' && c->p + 1 < c->end && c->p[1] == '/') {
+            c->p += 2;
+            return;
+        }
+        if (*c->p == '\n')
+            c->line++;
+        c->p++;
+    }
+    asm_error(c, rel_line, "unterminated block comment");
+}
+
+/* 返回 1 = 还有语句，0 = 到块尾 */
+static int skip_filler(AsmCtx *c) {
+    for (;;) {
+        while (c->p < c->end &&
+               (*c->p == ' ' || *c->p == '\t' || *c->p == '\r'))
+            c->p++;
+        if (c->p >= c->end)
+            return 0;
+        if (*c->p == '\n') {
+            c->line++;
+            c->p++;
+            continue;
+        }
+        if (*c->p == ';') { /* 语句分隔符，不是注释 */
+            c->p++;
+            continue;
+        }
+        if (*c->p == '/' && c->p + 1 < c->end && c->p[1] == '/') {
+            skip_to_eol(c);
+            continue;
+        }
+        if (*c->p == '/' && c->p + 1 < c->end && c->p[1] == '*') {
+            int rel = c->line;
+            skip_block_comment(c, rel);
+            if (c->failed)
+                return 0;
+            continue;
+        }
+        return 1;
+    }
+}
+
+/* 收集到下一次换行或 ';'（方括号内不切分）。 */
+static int collect_statement(AsmCtx *c, char *buf, size_t cap, int rel_line) {
+    size_t n = 0;
+    int depth = 0;
+    while (c->p < c->end) {
+        char ch = *c->p;
+        if (ch == '/' && c->p + 1 < c->end && c->p[1] == '/') {
+            skip_to_eol(c);
+            break;
+        }
+        if (ch == '/' && c->p + 1 < c->end && c->p[1] == '*') {
+            skip_block_comment(c, c->line);
+            if (c->failed)
+                return -1;
+            if (n > 0 && buf[n - 1] != ' ') {
+                if (n + 1 >= cap) {
+                    asm_error(c, rel_line, "statement too long");
+                    return -1;
+                }
+                buf[n++] = ' ';
+            }
+            continue;
+        }
+        if (ch == '\n' || ch == ';') {
+            if (depth > 0) {
+                asm_error(c, rel_line, "unterminated '[' in memory operand");
+                return -1;
+            }
+            break;
+        }
+        if (ch == '[') {
+            depth++;
+        } else if (ch == ']') {
+            if (depth == 0) {
+                asm_error(c, rel_line, "unexpected ']'");
+                return -1;
+            }
+            depth--;
+        }
+        if (n + 1 >= cap) {
+            asm_error(c, rel_line, "statement too long");
+            return -1;
+        }
+        buf[n++] = ch;
+        c->p++;
+    }
+    if (depth > 0) {
+        asm_error(c, rel_line, "unterminated '[' in memory operand");
+        return -1;
+    }
+    buf[n] = '\0';
+    return 0;
+}
+
+static char *trim(char *s) {
+    while (*s == ' ' || *s == '\t' || *s == '\r')
+        s++;
+    char *e = s + strlen(s);
+    while (e > s && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r'))
+        *--e = '\0';
+    return s;
+}
+
+/* ============================================================
+ * 操作数
+ * ============================================================ */
+
+typedef enum {
+    OP_REG,
+    OP_IMM,
+    OP_SYM,
+    OP_MEM
+} OpKind;
+
+typedef struct {
+    OpKind kind;
+    int    size;        /* 显式宽度（字节），0 = 未写 */
+    int    mem_symbol;  /* 内存操作数含符号且不含寄存器 → GAS 加 rip */
+    char   text[IA_OP_MAX];
+} AsmOperand;
+
+static void lower_copy(char *dst, const char *src, size_t cap) {
+    size_t n = 0;
+    while (*src && n + 1 < cap) {
+        dst[n++] = (char)tolower((unsigned char)*src);
+        src++;
+    }
+    dst[n] = '\0';
+}
+
+/* 内存操作数：`[base ± disp]`、`[base + index*scale + disp]`、`[sym]`、`[sym ± disp]` */
+static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) {
+    size_t len = strlen(s);
+    if (len < 3 || s[len - 1] != ']') {
+        asm_error(c, rel_line, "unterminated '[' in memory operand");
+        return -1;
+    }
+    for (size_t k = 0; k + 1 < len; k++) {
+        if (s[k] == ']') {
+            asm_error(c, rel_line, "unexpected ']'");
+            return -1;
+        }
+        if (s[k] == '(' || s[k] == ')') {
+            asm_error(c, rel_line, "parentheses are not supported in memory operands");
+            return -1;
+        }
+    }
+
+    char inner[IA_OP_MAX];
+    if (len - 2 >= sizeof(inner)) {
+        asm_error(c, rel_line, "memory operand too long");
+        return -1;
+    }
+    memcpy(inner, s + 1, len - 2);
+    inner[len - 2] = '\0';
+
+    const char *p = inner;
+    int has_reg = 0;
+    int has_symbol = 0;
+    int first_term = 1;
+    char out[IA_OP_MAX];
+    size_t on = 0;
+    out[0] = '\0';
+
+    for (;;) {
+        while (*p == ' ' || *p == '\t')
+            p++;
+        if (*p == '\0')
+            break;
+
+        int negative = 0;
+        if (*p == '+' || *p == '-') {
+            negative = (*p == '-');
+            p++;
+            while (*p == ' ' || *p == '\t')
+                p++;
+        }
+
+        char term[128];
+        size_t tn = 0;
+        while (*p && *p != '+' && *p != '-' && *p != ' ' && *p != '\t') {
+            if (tn + 1 >= sizeof(term)) {
+                asm_error(c, rel_line, "memory term too long");
+                return -1;
+            }
+            term[tn++] = *p++;
+        }
+        term[tn] = '\0';
+        if (tn == 0) {
+            asm_error(c, rel_line, "missing term in memory operand");
+            return -1;
+        }
+
+        char norm[128];
+        char *star = strchr(term, '*');
+        if (star) {
+            *star = '\0';
+            const char *scale = star + 1;
+            if (reg_width(term) == 0) {
+                asm_error(c, rel_line,
+                          "only a register may be scaled in a memory operand");
+                return -1;
+            }
+            if (*scale == '\0') {
+                asm_error(c, rel_line, "missing scale after '*'");
+                return -1;
+            }
+            int v = 0;
+            for (const char *q = scale; *q; q++) {
+                if (*q < '0' || *q > '9') {
+                    asm_error(c, rel_line, "invalid scale '%s'", scale);
+                    return -1;
+                }
+                v = v * 10 + (*q - '0');
+                if (v > 8)
+                    break;
+            }
+            if (v != 1 && v != 2 && v != 4 && v != 8) {
+                asm_error(c, rel_line, "invalid scale '%s' (expected 1, 2, 4 or 8)", scale);
+                return -1;
+            }
+            char base[64];
+            lower_copy(base, term, sizeof(base));
+            snprintf(norm, sizeof(norm), "%s*%d", base, v);
+            has_reg = 1;
+        } else if (reg_width(term) > 0) {
+            lower_copy(norm, term, sizeof(norm));
+            has_reg = 1;
+        } else if (ieq(term, "rip")) {
+            asm_error(c, rel_line,
+                      "do not write 'rip' explicitly; '[sym]' is RIP-relative on GAS");
+            return -1;
+        } else if (ieq(term, "ptr")) {
+            asm_error(c, rel_line,
+                      "'ptr' is not part of the inline asm syntax; write the size prefix before the operand (e.g. dword [sym])");
+            return -1;
+        } else if (ident_start(term[0])) {
+            for (const char *q = term; *q; q++) {
+                if (!ident_char(*q)) {
+                    asm_error(c, rel_line, "invalid symbol '%s' in memory operand", term);
+                    return -1;
+                }
+            }
+            snprintf(norm, sizeof(norm), "%s", term);
+            has_symbol = 1;
+        } else {
+            for (const char *q = term; *q; q++) {
+                if (!isalnum((unsigned char)*q) && *q != 'x' && *q != 'X' && *q != '_') {
+                    asm_error(c, rel_line, "invalid term '%s' in memory operand", term);
+                    return -1;
+                }
+            }
+            snprintf(norm, sizeof(norm), "%s", term);
+        }
+
+        int need = (int)strlen(norm) + 4;
+        if (on + (size_t)need >= sizeof(out)) {
+            asm_error(c, rel_line, "memory operand too long");
+            return -1;
+        }
+        if (first_term) {
+            if (negative)
+                out[on++] = '-';
+            first_term = 0;
+        } else {
+            const char *sep = negative ? " - " : " + ";
+            for (const char *q = sep; *q; q++)
+                out[on++] = *q;
+        }
+        for (const char *q = norm; *q; q++)
+            out[on++] = *q;
+        out[on] = '\0';
+    }
+
+    if (!has_reg && !has_symbol) {
+        asm_error(c, rel_line,
+                  "memory operand needs a register or a symbol base");
+        return -1;
+    }
+
+    op->kind = OP_MEM;
+    op->mem_symbol = (has_symbol && !has_reg);
+    snprintf(op->text, sizeof(op->text), "%s", out);
+    return 0;
+}
+
+static int parse_operand(AsmCtx *c, const char *raw, AsmOperand *op, int rel_line) {
+    char buf[IA_OP_MAX];
+    snprintf(buf, sizeof(buf), "%s", raw);
+    char *s = trim(buf);
+
+    memset(op, 0, sizeof(*op));
+    if (*s == '\0') {
+        asm_error(c, rel_line, "missing operand");
+        return -1;
+    }
+
+    /* 显式宽度前缀：byte|word|dword|qword */
+    static const struct { const char *name; int size; } k_widths[] = {
+        {"byte", 1}, {"word", 2}, {"dword", 4}, {"qword", 8}
+    };
+    for (int i = 0; i < 4; i++) {
+        if (!starts_with_word(s, k_widths[i].name))
+            continue;
+        op->size = k_widths[i].size;
+        s = trim(s + strlen(k_widths[i].name));
+        break;
+    }
+
+    /* `dword ptr [...]`：宽度前缀后面跟了 MASM 的 ptr */
+    if (op->size != 0 && starts_with_word(s, "ptr")) {
+        asm_error(c, rel_line,
+                  "'ptr' is not part of the inline asm syntax; write the size prefix before the operand (e.g. dword [sym])");
+        return -1;
+    }
+
+    if (*s == '[') {
+        return parse_memory(c, s, op, rel_line);
+    }
+    if (op->size != 0) {
+        asm_error(c, rel_line, "size prefix must be followed by a memory operand");
+        return -1;
+    }
+
+    if (reg_width(s) > 0) {
+        op->kind = OP_REG;
+        lower_copy(op->text, s, sizeof(op->text));
+        return 0;
+    }
+    if (ieq(s, "ptr")) {
+        asm_error(c, rel_line,
+                  "'ptr' is not part of the inline asm syntax; write the size prefix before the operand (e.g. dword [sym])");
+        return -1;
+    }
+    if (s[0] == '%') {
+        asm_error(c, rel_line,
+                  "'%%' register syntax is not allowed; write 'rax' instead of '%s'", s);
+        return -1;
+    }
+
+    int is_imm = isdigit((unsigned char)s[0]) ||
+                 ((s[0] == '-' || s[0] == '+') && isdigit((unsigned char)s[1]));
+    if (is_imm) {
+        for (const char *q = s; *q; q++) {
+            if (!isalnum((unsigned char)*q) && *q != '+' && *q != '-' && *q != '_') {
+                asm_error(c, rel_line, "invalid immediate '%s'", s);
+                return -1;
+            }
+        }
+        op->kind = OP_IMM;
+        snprintf(op->text, sizeof(op->text), "%s", s);
+        return 0;
+    }
+
+    if (ident_start(s[0])) {
+        for (const char *q = s; *q; q++) {
+            if (!ident_char(*q)) {
+                asm_error(c, rel_line, "invalid operand '%s'", s);
+                return -1;
+            }
+        }
+        op->kind = OP_SYM;
+        snprintf(op->text, sizeof(op->text), "%s", s);
+        return 0;
+    }
+
+    asm_error(c, rel_line, "invalid operand '%s'", s);
+    return -1;
+}
+
+static void format_operand(const AsmOperand *op, CodegenTarget target,
+                           char *out, size_t cap) {
+    if (op->kind != OP_MEM) {
+        snprintf(out, cap, "%s", op->text);
+        return;
+    }
+    const char *sz = size_name(op->size);
+    const char *rip = (target == CODEGEN_GAS && op->mem_symbol) ? "rip + " : "";
+    if (sz)
+        snprintf(out, cap, "%s ptr [%s%s]", sz, rip, op->text);
+    else
+        snprintf(out, cap, "[%s%s]", rip, op->text);
+}
+
+/* ============================================================
+ * 语句
+ * ============================================================ */
+
+/* 取标签 `name:`：返回 1 = 取到，0 = 不是标签，-1 = 标签过长 */
+static int take_label(char **ps, char *label, size_t cap) {
+    char *s = *ps;
+    if (!ident_start(s[0]))
+        return 0;
+    char *q = s + 1;
+    while (ident_char(*q))
+        q++;
+    if (*q != ':')
+        return 0;
+    size_t n = (size_t)(q - s);
+    if (n + 1 > cap)
+        return -1;
+    memcpy(label, s, n);
+    label[n] = '\0';
+    *ps = q + 1;
+    return 1;
+}
+
+static int check_mnemonic(AsmCtx *c, const char *mn, int rel_line) {
+    if (mn[0] == '\0') {
+        asm_error(c, rel_line, "missing mnemonic");
+        return -1;
+    }
+    if (mn[0] == '.') {
+        asm_error(c, rel_line, "directive '%s' is not allowed in inline asm", mn);
+        return -1;
+    }
+    if (ieq(mn, "ptr")) {
+        asm_error(c, rel_line,
+                  "'ptr' is not part of the inline asm syntax; write the size prefix before the operand (e.g. dword [sym])");
+        return -1;
+    }
+    if (mn[0] == '%') {
+        asm_error(c, rel_line,
+                  "'%%' register syntax is not allowed; write 'rax' instead of '%s'", mn);
+        return -1;
+    }
+    for (const char *q = mn; *q; q++) {
+        if (!ident_char(*q)) {
+            if ((unsigned char)*q >= 0x80)
+                asm_error(c, rel_line,
+                          "invalid mnemonic '%s'; ';' separates statements and comments start with '//'", mn);
+            else
+                asm_error(c, rel_line, "invalid mnemonic '%s'", mn);
+            return -1;
+        }
+    }
+    if (in_list(mn, k_directives)) {
+        asm_error(c, rel_line, "directive '%s' is not allowed in inline asm", mn);
+        return -1;
+    }
+    return 0;
+}
+
+static void parse_statement(AsmCtx *c, char *stmt, int rel_line) {
+    char *s = trim(stmt);
+    if (*s == '\0')
+        return;
+
+    if (s[0] == '#') {
+        asm_error(c, rel_line, "preprocessor directives are not allowed in inline asm");
+        return;
+    }
+
+    char label[128];
+    int rc = take_label(&s, label, sizeof(label));
+    if (rc < 0) {
+        asm_error(c, rel_line, "label name too long");
+        return;
+    }
+    if (rc > 0) {
+        buf_appendf(c->cb, "%s:\n", label);
+        s = trim(s);
+        if (*s == '\0')
+            return;
+    }
+    if (strchr(s, ':')) {
+        asm_error(c, rel_line, "unexpected ':'");
+        return;
+    }
+
+    /* 助记符（可带 lock/rep 前缀） */
+    char prefix[16];
+    prefix[0] = '\0';
+    char mn[64];
+    char *p = s;
+    for (;;) {
+        while (*p == ' ' || *p == '\t')
+            p++;
+        size_t n = 0;
+        while (*p && *p != ' ' && *p != '\t') {
+            if (n + 1 >= sizeof(mn)) {
+                asm_error(c, rel_line, "mnemonic too long");
+                return;
+            }
+            mn[n++] = *p++;
+        }
+        mn[n] = '\0';
+        if (check_mnemonic(c, mn, rel_line) != 0)
+            return;
+        if (in_list(mn, k_prefixes) && prefix[0] == '\0') {
+            snprintf(prefix, sizeof(prefix), "%s", mn);
+            if (*p == '\0') {
+                asm_error(c, rel_line, "missing instruction after '%s'", mn);
+                return;
+            }
+            continue;
+        }
+        break;
+    }
+
+    /* 操作数：按顶层逗号切分 */
+    AsmOperand ops[4];
+    int op_count = 0;
+    char rest[IA_STMT_MAX];
+    snprintf(rest, sizeof(rest), "%s", p);
+    char *q = rest;
+    for (;;) {
+        char *end = q;
+        int depth = 0;
+        while (*end) {
+            if (*end == '[') depth++;
+            else if (*end == ']') depth--;
+            else if (*end == ',' && depth == 0) break;
+            end++;
+        }
+        int last = (*end == '\0');
+        char saved = *end;
+        *end = '\0';
+        if (*trim(q) != '\0' || !last) {
+            if (op_count >= 4) {
+                asm_error(c, rel_line, "too many operands");
+                return;
+            }
+            if (parse_operand(c, q, &ops[op_count], rel_line) != 0)
+                return;
+            op_count++;
+        }
+        if (last)
+            break;
+        *end = saved;
+        q = end + 1;
+    }
+
+    /* 宽度推断：显式前缀优先，其次取寄存器；两者都没有则报歧义 */
+    int has_reg_operand = 0;
+    for (int i = 0; i < op_count; i++)
+        if (ops[i].kind == OP_REG)
+            has_reg_operand = 1;
+    for (int i = 0; i < op_count; i++) {
+        if (ops[i].kind == OP_MEM && ops[i].size == 0 && !has_reg_operand) {
+            asm_error(c, rel_line,
+                      "operand size is ambiguous; add byte|word|dword|qword");
+            return;
+        }
+    }
+
+    /* 渲染 */
+    char mn_lower[64];
+    lower_copy(mn_lower, mn, sizeof(mn_lower));
+    buf_append(c->cb, "    ");
+    if (prefix[0]) {
+        buf_append(c->cb, prefix);
+        buf_append(c->cb, " ");
+    }
+    buf_append(c->cb, mn_lower);
+    for (int i = 0; i < op_count; i++) {
+        char text[IA_OP_MAX + 32];
+        format_operand(&ops[i], c->target, text, sizeof(text));
+        buf_append(c->cb, i == 0 ? " " : ", ");
+        buf_append(c->cb, text);
+    }
+    buf_append(c->cb, "\n");
+}
+
+/* ============================================================
+ * 入口
+ * ============================================================ */
+
+int inline_asm_render(CodeBuf *cb, const char *text, int first_line,
+                      const char *path, CodegenTarget target) {
+    AsmCtx c;
+    memset(&c, 0, sizeof(c));
+    c.path = path;
+    c.cb = cb;
+    c.target = target;
+    c.first_line = first_line > 0 ? first_line : 0;
+    c.p = text ? text : "";
+    c.end = c.p + strlen(c.p);
+
+    while (!c.failed) {
+        if (!skip_filler(&c))
+            break;
+        int rel_line = c.line;
+        char stmt[IA_STMT_MAX];
+        if (collect_statement(&c, stmt, sizeof(stmt), rel_line) != 0)
+            break;
+        parse_statement(&c, stmt, rel_line);
+    }
+    return c.failed ? -1 : 0;
+}

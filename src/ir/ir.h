@@ -91,7 +91,7 @@ typedef enum {
     IR_JMP,         /* goto label */
     IR_JZ,          /* if (a == 0) goto label */
     IR_RET,         /* return a（flags 可含 IRF_SRET / IRF_RET_VAL） */
-    IR_ASM,         /* 内联汇编原文（text） */
+    IR_ASM,         /* 内联汇编文本（text）+ 起始行（line） */
     /* 声明 */
     IR_LOCAL_DECL,  /* 声明局部变量 a；imm = 数组元素个数（0 表示标量） */
     IR_NOP
@@ -140,6 +140,7 @@ typedef struct {
     int       label;      /* 跳转目标编号 */
     long long imm;        /* 偏移 / 尺寸 / scale / 元素个数 */
     int       intrinsic;  /* IRI_* */
+    int       line;       /* 源行号（IR_ASM 用；0 = 未知） */
 
     /* IR_CALL 的被调函数符号信息（命名由后端完成） */
     const char *sym_name;

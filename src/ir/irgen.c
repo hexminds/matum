@@ -1865,6 +1865,7 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
         case AST_ASM: {
             IrInstr *in = ir_emit(cx->fn, IR_ASM);
             in->text = node->value;
+            in->line = node->line;   /* 'asm' 关键字所在行，backend 据此换算块内行号 */
             break;
         }
         case AST_EXPR_STMT:

@@ -4,6 +4,7 @@
 
 #include "x64_ir.h"
 #include "backend.h"
+#include "inline_asm.h"
 #include "x64_common.h"
 #include "../ir/ir.h"
 #include "../utils.h"
@@ -76,6 +77,10 @@ typedef struct {
 } EmitCtx;
 
 static const Backend *g_be = NULL;
+/* 输入文件路径：内联汇编渲染器的诊断需要它（形状同 TC-0013/TC-0014）。 */
+static const char *g_emit_path = NULL;
+/* 内联汇编渲染失败标记；x64_emit_program 入口清零。 */
+static int g_emit_error = 0;
 /* 当前目标方言。MSVC 的栈按需提交（guard page 逐页扩展），一次性
  * `sub rsp, N` 跳过整页会让深处写入落进未提交页而触发 AV；
  * Linux 由内核在缺页时扩展栈，不需要探测。 */
@@ -1478,9 +1483,9 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
         }
         case IR_ASM: {
             if (in->text) {
-                buf_append(cb, in->text);
-                if (in->text[0] != '\0' && in->text[strlen(in->text) - 1] != '\n')
-                    buf_append(cb, "\n");
+                if (inline_asm_render(cb, in->text, in->line, g_emit_path,
+                                      g_target) != 0)
+                    g_emit_error = 1;
             }
             break;
         }
@@ -1842,11 +1847,20 @@ static int build_externs(char (*out)[64], int cap, const IrProgram *p) {
     return n;
 }
 
+void x64_emit_set_source_path(const char *path) {
+    g_emit_path = path;
+}
+
+int x64_emit_had_error(void) {
+    return g_emit_error;
+}
+
 char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     g_be = backend_select(target);
     g_target = target;
     g_probe_label = 0;
     g_cur_program = program;
+    g_emit_error = 0;
 
     CodeBuf cb;
     buf_init(&cb);

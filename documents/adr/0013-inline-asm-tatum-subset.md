@@ -1,8 +1,8 @@
 ---
 title: ADR-0013 内联汇编改用 tatum 语法的受限子集
 adr_id: ADR-0013
-version: 0.1
-status: Proposed
+version: 0.2
+status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-17
 source_of_truth: false
@@ -12,7 +12,7 @@ source_of_truth: false
 
 ## 状态
 
-Proposed（2026-11-17）。T-14 的设计提案：按 I-10，语言行为变更必须先有 `Accepted` 的 ADR，因此本文件转 `Accepted` 之前不动实现。
+Accepted（2026-11-17，用户批准 T-14 后由 Proposed 转入）。实现见 `.ai/task-cards/TC-0015-inline-asm-tatum.md`。
 
 ## 背景
 
@@ -81,6 +81,8 @@ tatum 仓（`docs/syntax-v0.1.md` §9，v0.16）已经有一套自洽的汇编�
 | 符号内存操作数 | `[sym]` | `[rip + sym]` |
 | 宽度前缀 | `dword ptr [sym]` | `dword ptr [rip + sym]`（GAS Intel 同样接受 `ptr`） |
 | 寄存器前缀 | 无 | 无（`noprefix`） |
+
+`rip +` 只在内存操作数**完全不出现寄存器**时加（`[sym]`、`[sym ± disp]`）；带基址或索引寄存器的符号位移保持原样（`[rax + sym]`、`[rax + sym*8]`），因为 RIP 相对寻址不能带索引寄存器。
 
 宽度推断：先看显式前缀；否则取唯一一个寄存器操作数的宽度；两者都没有则报错。寄存器宽度表只覆盖通用寄存器（`rax`…`r15d`、`al`/`ah`…）与 `xmm0`–`xmm15`，表外的名字按「未知宽度」处理——需要宽度时报错，不需要时照原样输出。
 

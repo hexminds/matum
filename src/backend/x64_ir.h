@@ -7,4 +7,11 @@
 /* 以 IR（三地址码）为输入，发射目标相关的 x86-64 汇编文本。 */
 char *x64_emit_program(const IrProgram *program, CodegenTarget target);
 
+/* 登记输入文件路径：内联汇编渲染器的诊断用它输出 `<文件>:<行>: error: …`。
+ * 传 NULL 时诊断退化为 `error: …`。 */
+void x64_emit_set_source_path(const char *path);
+
+/* 上一次 x64_emit_program 是否报过错（内联汇编渲染失败）。 */
+int x64_emit_had_error(void);
+
 #endif /* MATUM_X64_IR_H */

@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "codegen.h"
 #include "ir/irgen.h"
@@ -52,7 +53,14 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
     if (g_dump_ir)
         ir_print_program(ir, 1);
 
+    x64_emit_set_source_path(g_src_path);
     char *asm_text = x64_emit_program(ir, target);
+    if (x64_emit_had_error()) {   /* 内联汇编渲染失败：诊断已输出 */
+        free(asm_text);
+        ir_free_program(ir);
+        g_codegen_error = 1;
+        return NULL;
+    }
     ir_free_program(ir);
     return asm_text;
 }

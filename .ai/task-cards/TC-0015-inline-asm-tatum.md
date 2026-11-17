@@ -2,7 +2,7 @@
 card: TC-0015
 title: 内联汇编改用 tatum 语法子集（T-14）
 level: L2
-status: Draft
+status: Completed
 owner: AI 协作（WorkBuddy）
 created: 2026-11-17T18:40:00+08:00
 related_requirements: [FR-15, FR-20, NFR-06]
@@ -20,7 +20,7 @@ T-14（2026-11-16 用户指示）：`asm { ... }` 现在是**目标汇编器的�
 
 ## 前置条件
 
-- **ADR-0013 转 `Accepted`**（I-10：语言行为变更必须先有 Accepted ADR）。本卡在此之前保持 `Draft`，不动代码。
+- **ADR-0013 转 `Accepted`**（I-10：语言行为变更必须先有 Accepted ADR）。**已满足**：2026-11-17 用户批准 T-14，ADR-0013 由 `Proposed` 转 `Accepted`（version 0.2）。
 
 ## 目标
 
@@ -60,7 +60,27 @@ T-14（2026-11-16 用户指示）：`asm { ... }` 现在是**目标汇编器的�
 | R5 | 固定点不变 | `.\bootstrap.ps1 -NoClean`，stage1 = stage2 |
 | R6 | 文档一致（FR-15 改写、06 有迁移对照表、07 关联 ADR-0013） | `check_docs` / `doc_version` / `docs_site` |
 
+## 实现记录（2026-11-17T22:15:00+08:00）
+
+| # | 判据 | 结果 |
+| --- | --- | --- |
+| R1 | 迁移后 `asm/inline_asm` 在 MASM 下输出不变 | 通过：输出 `1234` / `1235`；MASM 段人工比对为 `mov eax, 1234` + `mov dword ptr [matum_g_value], eax` + `add dword ptr [matum_g_value], 1` |
+| R2 | 同一份 asm 块在 GAS 下的文本可被 `as` 接受 | 通过（语法层）：用 `src/platform/linux/` 替掉平台层编出临时 `matumc_gas.exe`，`-S` 产物为 `mov dword ptr [rip + matum_g_value], eax`；交 MSYS2 GNU as（binutils 2.47）汇编退出码 0 |
+| R3 | 5 条 `compile_error` 覆盖五类拒绝路径 | 通过：`asm/test_inline_asm_ptr`（`:7`）、`_semicolon_comment`（`:6`）、`_directive`（`:6`）、`_ambiguous`（`:7`）、`_block_comment`（`:7`），断言均带 `文件名:行:` |
+| R4 | 全量不回归 | 通过：**137/137**、15 套件、退出码 0（`asm` 3→8） |
+| R5 | 固定点不变 | 通过：`554DCF9A…21083A`，stage1 = stage2（`matumc.mtm` 未改） |
+| R6 | 文档一致 | 通过：`check_docs` 0 / `doc_version` 0（47 份）/ `docs_site` 0（48 页） |
+
+实现要点与偏离：
+
+- **行号用独立字段而非复用 `imm`**：`IrInstr` 新增 `int line`，`irgen` 写 `node->line`。`imm` 已是「偏移/尺寸/scale/元素个数」，再塞行号会让同一字段两义。
+- **错误通路单独开**：`x64_emit_had_error()` + `codegen.c` 检查，不让 backend 直接改 `codegen` 的全局状态；诊断仍统一走 `diag_error`。
+- **渲染缩进改为固定 4 空格、标签顶格**：解析后语句不再保留源码空白，所以 golden asm 的这 8 行随之变化（`tests/asm/*.asm` 被 `.gitignore` 忽略，只能现生成比对）。
+- **ADR-0013 §2 补了一句**：`rip +` 只在内存操作数里**不含寄存器**时加；原文没写清 `[rax + sym]` 这类形态。
+- **未做**：助记符白名单（ADR 明确不做）、`#` 元语句、`[rel/abs]`、AVX-512 装饰符——都留在复审触发条件里。
+
 ## 收口
 
-- 状态：`Draft`（2026-11-17T18:40:00+08:00）——等 ADR-0013 转 `Accepted` 后改 `Confirmed` 再动手。
-- 实现尚未开始。
+- 状态：`Completed`（2026-11-17T22:15:00+08:00）。
+- 改动：新增 `src/backend/inline_asm.c/.h`；`src/ir/ir.h`（`IrInstr.line`）、`src/ir/irgen.c`（填行号）、`src/backend/x64_ir.c/.h`（`IR_ASM` 走渲染器 + 错误标志 + 源路径）、`src/codegen.c`（检查发射错误）、`CMakeLists.txt`；用例与文档同步升版。
+- 待入库：工作区改动需用户批准后按显式路径提交。

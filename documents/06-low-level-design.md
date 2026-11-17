@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -26,6 +26,26 @@ source_of_truth: true
 | 平台 | 汇编文本 | `.asm` 文件或可执行文件 | 汇编器/链接器失败 → 透传其 stderr，退出 1 |
 
 **契约**：每个阶段只能通过上表的数据结构通信；不允许阶段间共享"隐藏状态"（如发射阶段回头查 AST）。
+
+### 1.1 内联汇编契约（ADR-0013）
+
+`asm { ... }` 的文本在词法阶段按花括号深度原样捕获（整体一个 token）；`irgen` 把它连同 `asm` 关键字所在行写进 `IR_ASM`（`text` + `line`），发射阶段由 `src/backend/inline_asm.c` 解析成语句序列再按方言渲染。方言规则只在 backend 层，`IR_ASM` 里没有寄存器名或段名（I-02）。
+
+允许的形态：标签 `name:`；指令（助记符**不做白名单校验**，可带 `lock`/`rep` 前缀）；`//` 行注释与块注释（不嵌套）；`;` 作语句分隔符；内存操作数 `[base ± disp]`、`[base + index*scale + disp]`、`[sym]`、`[sym ± disp]`；显式宽度 `byte|word|dword|qword`；立即数。
+
+拒绝（报 `文件:行: error: inline asm: <原因>`，不退回原文透传）：`#` 元语句、数据与段伪指令、`ptr` 关键字、`%reg`、手写 `[rip + ...]`、未闭合的块注释或方括号、既无寄存器也无符号的绝对地址、无法推断宽度的内存操作数。
+
+迁移对照表（旧写法 → tatum 写法）：
+
+| 旧写法（MASM 原文透传） | 新写法（tatum 子集） | 说明 |
+| --- | --- | --- |
+| `mov dword ptr [sym], eax` | `mov dword [sym], eax` | `ptr` 由渲染器补 |
+| `mov eax, [sym]` | `mov eax, [sym]` | 有寄存器操作数时不需宽度前缀 |
+| `mov dword ptr [rbp-8], 1` | `mov dword [rbp - 8], 1` | 符号两侧可留空格 |
+| `mov eax, 1 ; 初始化` | `mov eax, 1 // 初始化` | `;` 现在是语句分隔符 |
+| `mov eax, [rip + sym]`（GAS 写法） | `mov eax, [sym]` | 是否加 `rip` 由目标方言决定 |
+
+渲染差异只有两处：符号内存操作数在 GAS 下加 `rip +`（仅当操作数里没有寄存器）；宽度前缀统一写成 `<size> ptr [...]`（GAS Intel 语法同样接受 `ptr`）。
 
 ## 2. IR 契约
 
@@ -92,7 +112,7 @@ source_of_truth: true
 | 最小字段 | 文件路径、行号、原因描述（中文为主，可含英文标识符）；只有确实没有源位置的工具链/命令行错误才允许省略前两项 |
 | 出口 | 统一经 `src/utils.c` 的 `diag_error(file, line, col, fmt, ...)`；一处拼前缀，避免各阶段各写一套 |
 | 退出码 | 成功 0；任何编译失败 1；`--help` 0 |
-| 变体 | 词法/语法/语义（符号、类型、重载、模块可见性）四类，文案片段被 `compile_error` 用例断言；行号可用时断言里带上 `文件名:行:` |
+| 变体 | 词法/语法/语义（符号、类型、重载、模块可见性）/内联汇编五类，文案片段被 `compile_error` 用例断言；行号可用时断言里带上 `文件名:行:` |
 | 禁止 | 裸数字错误码；"error" 之后无定位信息；把警告当错误静默降级 |
 
 样例行：
@@ -100,6 +120,7 @@ source_of_truth: true
 ```
 tests/basics/test_invalid_literal.mtm:3:11: error: invalid binary literal '0b102'
 tests/class/test_class_err_new_unknown.mtm:2: error: new on unknown class
+tests/asm/inline_asm_ptr.mtm:7: error: inline asm: 'ptr' is not part of the inline asm syntax
 C://src//app//cycle_a.mtm: error: circular import
 error: cannot read config file 'matum.json'
 ```

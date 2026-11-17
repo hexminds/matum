@@ -1,7 +1,7 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -42,6 +42,7 @@ source_of_truth: true
 | 降级 | `src/ir/irgen.c` | AST → IR：符号收集、类型推断、重载/方法解析、字段偏移 | 出现寄存器、段名或方言 |
 | IR 数据 | `src/ir/ir.c`、`src/ir/ir.h` | 三地址码的构造、销毁与打印 | 依赖后端 |
 | 发射 | `src/backend/x64_ir.c` | IR → x86-64 汇编文本：栈槽分配、调用落位、指令选择 | 二次类型推断 |
+| 内联汇编 | `src/backend/inline_asm.c` | `asm { ... }` 文本 → 按 tatum 语法子集解析，按方言渲染（ADR-0013） | 出现方言以外的后端细节 |
 | 方言与 ABI | `src/backend/backend.h`、`backend_masm.c`、`backend_gas.c`、`x64_common.c` | 方言文本钩子与调用约定数据 | 依赖 `ir` 之外的前端结构 |
 | 平台 | `src/platform/**` | 汇编+链接、默认产物名、路径分隔符、预置库选择 | 依赖 AST 或 IR |
 | 输出缓冲 | `src/codebuf.c` | 汇编文本缓冲 | 业务逻辑 |
@@ -88,7 +89,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 3. `parser` 产出根 AST；
 4. `module` 递归解析 `import`，把依赖模块 AST 合并进根程序，并对非根模块的顶层符号重命名；
 5. `irgen` 遍历合并后的 AST，产出 `IrProgram`（函数、全局、字符串/浮点字面量池）；
-6. `x64_ir` 为每个函数分配栈槽并发射汇编文本到 `CodeBuf`；
+6. `x64_ir` 为每个函数分配栈槽并发射汇编文本到 `CodeBuf`（`IR_ASM` 交给 `inline_asm` 渲染）；
 7. `codegen` 把四个段（`.code`/`.data`/`.data?`/`.const`）拼成完整汇编文本；
 8. `platform` 调用汇编器与链接器生成可执行文件（`-S` 时跳过）。
 

@@ -1,0 +1,10 @@
+// `;` 在 tatum 语法里是语句分隔符，不是注释 —— 行尾注释只能写 //。
+let value: i32;
+
+function main(): int {
+    asm {
+        mov eax, 1 ; 初始化
+        mov dword [matum_g_value], eax
+    }
+    return 0;
+}

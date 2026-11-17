@@ -1,7 +1,7 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -54,7 +54,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | FR-12 | `enum`：显式赋值、未赋值递增、`Color.RED` 访问、`to_number` 转整数 | M | `datatypes/test_enum_to_number` 通过；枚举值按 4 字节有符号整数 | ADR-0003 |
 | FR-13 | 函数：定义、调用、重载解析与歧义诊断、前 4 个 GP 槽 + 栈溢出参数、`String` 占 2 槽、结构体占 1 槽 | M | `functions/` 5 个用例通过（含 `test_overload_ambiguous` 断言歧义诊断） | ADR-0007 |
 | FR-14 | 控制流：`if`/`else`、`while`、`break`、`continue`、`return` | M | `control_flow/test_control_flow` 通过；嵌套循环与提前返回行为正确 | I-03 |
-| FR-15 | 内联汇编 `asm { ... }`：原文透传，词法阶段按花括号深度捕获 | M | `asm/test_inline_asm` 通过；缺 `{` 与未闭合 `}` 各有 `compile_error` 用例 | I-04 |
+| FR-15 | 内联汇编 `asm { ... }`：词法阶段按花括号深度捕获原文，发射阶段按 tatum 汇编语法子集解析并按目标方言渲染（ADR-0013）；子集外的写法报错，不退回透传 | M | `asm/test_inline_asm` 通过；缺 `{`、未闭合 `}` 与 5 条子集拒绝路径（`ptr`、`;` 注释、伪指令、宽度歧义、未闭合块注释）各有 `compile_error` 用例，断言带 `文件名:行:` | I-04 |
 | FR-16 | 全局变量：已初始化进 `.data`，未初始化 / 数组 / String 进 BSS | M | `datatypes/test_global_typed` 通过；`--ir` 可观察全局声明 | ADR-0007 |
 | FR-17 | 模块系统：`module name;`、`import "path" [as alias];`、`export`；合并时顶层符号改名 `<模块>__<原名>`；私有符号跨模块访问报错 | M | `modules/` 13 个用例通过（含循环导入、重复模块名、别名冲突、私有访问） | ADR-0005 |
 | FR-18 | 库搜索路径：`-L`/`--lib-path` > `MATUM_LIB_PATH` > `--config` > 内置默认；`;`（Windows）/`:`（POSIX）分隔 | M | `libpath/` 5 个用例通过；缺失库给出可读诊断 | ADR-0005 |

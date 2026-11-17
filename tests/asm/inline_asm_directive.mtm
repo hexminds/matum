@@ -1,0 +1,9 @@
+// 数据伪指令不属于内联块的可接受形态 —— 必须报错。
+let value: i32;
+
+function main(): int {
+    asm {
+        db 0x90
+    }
+    return 0;
+}

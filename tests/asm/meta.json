@@ -1,11 +1,11 @@
 {
   "zh-Hans-CN": {
     "name": "内联汇编",
-    "description": "asm { ... } 内联汇编：原始文本透传、可选分号、未闭合与缺少花括号的错误检测"
+    "description": "asm { ... } 内联汇编：按 tatum 语法子集解析、按方言渲染（ADR-0013），拒绝 ptr/伪指令/宽度歧义等，未闭合花括号与注释报错"
   },
   "en": {
     "name": "Inline Assembly",
-    "description": "asm { ... } inline assembly: raw passthrough, optional semicolon, unterminated and missing-brace errors"
+    "description": "asm { ... } inline assembly: parsed as a tatum syntax subset and rendered per dialect (ADR-0013); rejects ptr, directives and ambiguous widths; unterminated braces/comments are errors"
   },
   "order": 15
 }

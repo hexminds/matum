@@ -32,6 +32,37 @@ $TestCases = @(
         Type     = "compile_error"
         ExpectErrors = "inline_asm_no_brace.mtm:2:5: error: expected '{' after asm"
     }
+    # ---- tatum 语法子集的拒绝路径（ADR-0013）：一律报错，不退回原文透传 ----
+    @{
+        Name     = "asm/test_inline_asm_ptr"
+        File     = "tests/asm/inline_asm_ptr.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "inline_asm_ptr.mtm:7: error: inline asm: 'ptr' is not part of the inline asm syntax"
+    }
+    @{
+        Name     = "asm/test_inline_asm_semicolon_comment"
+        File     = "tests/asm/inline_asm_semicolon_comment.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "inline_asm_semicolon_comment.mtm:6: error: inline asm: invalid mnemonic"
+    }
+    @{
+        Name     = "asm/test_inline_asm_directive"
+        File     = "tests/asm/inline_asm_directive.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "inline_asm_directive.mtm:6: error: inline asm: directive 'db' is not allowed in inline asm"
+    }
+    @{
+        Name     = "asm/test_inline_asm_ambiguous"
+        File     = "tests/asm/inline_asm_ambiguous.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "inline_asm_ambiguous.mtm:7: error: inline asm: operand size is ambiguous"
+    }
+    @{
+        Name     = "asm/test_inline_asm_block_comment"
+        File     = "tests/asm/inline_asm_block_comment.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "inline_asm_block_comment.mtm:7: error: inline asm: unterminated block comment"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Inline Assembly"
