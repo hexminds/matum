@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.16
+version: 0.17
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-17
@@ -20,8 +20,8 @@ source_of_truth: true
 | --- | --- |
 | 测量时间 | `2026-11-17T18:06:00+08:00`（`verify.ps1` 内部重建 Debug 后跑全量 + 文档门禁）；自举固定点在 `2026-11-17T18:04` 跑过一次 |
 | 被测编译器 | `build/matumc.exe`，Debug **374 272 字节**（`2026-11-17T18:06` 由 `verify.ps1` 重建；比上版大 2 048 字节，来自 `ASTNode.line` 与 `irgen_error_at`）；Release 侧最近一次为 **179 200 字节**（`2026-11-17T18:04`，自举前的 stage0 构建） |
-| 工作区基线提交 | `939f42a chore(repo): 全仓行尾归一化 —— 97 个 CRLF blob 转 LF`（其上为 `ebbbd58` TC-0014、`110c4d5` 局部归一化） |
-| 工作区状态 | **干净**（`git status --porcelain` 为空）。TC-0014 的代码、用例断言、任务卡与会话记录均已入库；仓库内 `eol=lf` 覆盖的文件已无 CRLF blob（只剩 `.gitignore`、`banner.txt`、`tests/scripts/*` 四个未被 `.gitattributes` 规则覆盖的） |
+| 工作区基线提交 | `07ba19e docs(adr): ADR-0013 内联汇编改用 tatum 语法子集（Proposed）+ TC-0015 卡`（其上为 `939f42a` 全仓归一化、`ebbbd58` TC-0014） |
+| 工作区状态 | **干净**（`git status --porcelain` 为空）。TC-0014 与全仓行尾归一化、ADR-0013（Proposed）与 TC-0015（Draft）均已入库；仓库内 `eol=lf` 覆盖的文件已无 CRLF blob（只剩 `.gitignore`、`banner.txt`、`tests/scripts/*` 四个未被 `.gitattributes` 规则覆盖的） |
 
 环境：
 
