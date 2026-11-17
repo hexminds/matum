@@ -1969,6 +1969,18 @@ static void lower_global_var(ASTNode *stmt, int from_input) {
     } else if (init->type == AST_NUMBER) {
         g->init_kind = IR_INIT_INT;
         g->init_int = parse_int_literal(init->value);
+    } else if (init->type == AST_UNARY && init->unary_op &&
+               strcmp(init->unary_op, "-") == 0 && init->unary_expr &&
+               init->unary_expr->type == AST_NUMBER) {
+        /* 负数初值在 AST 里是 unary minus，不是 AST_NUMBER。
+         * 之前这里没分支，负数全局初值被静默丢成 0（TC-0019 修）。 */
+        g->init_kind = IR_INIT_INT;
+        g->init_int = -parse_int_literal(init->unary_expr->value);
+    } else if (init->type == AST_UNARY && init->unary_op &&
+               strcmp(init->unary_op, "+") == 0 && init->unary_expr &&
+               init->unary_expr->type == AST_NUMBER) {
+        g->init_kind = IR_INIT_INT;
+        g->init_int = parse_int_literal(init->unary_expr->value);
     } else if (init->type == AST_ENUM_VARIANT) {
         g->init_kind = IR_INIT_ENUM;
         g->init_int = enum_registry_variant_value(init->enum_name, init->value);

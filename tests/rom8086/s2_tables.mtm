@@ -1,0 +1,69 @@
+// S2 能力用例（ADR-0014 / TC-0019）：宽度细分 + ROM 全局常量 + 只读数组/指针。
+//
+// 8086 目标上全局数据落在 ROM 段（CS = DS = 0xF000），所以只有「读」是合法的；
+// 写全局变量/数组在编译期被拒（见 reject_write_global.mtm）。
+//
+// 判定：所有项都成立才输出 "S2"，否则输出 "X"。
+
+let magic: i16 = 1234;
+let small: i8 = -5;
+let wide: int = 300;
+let zeroes: i8[8];
+let words: i16[4];
+
+function sum_bytes(n: int): int {
+    let i: int = 0;
+    let s: int = 0;
+    while (i < n) {
+        s = s + zeroes[i];
+        i = i + 1;
+    }
+    return s;
+}
+
+function sum_words(n: int): int {
+    let i: int = 0;
+    let s: int = 0;
+    while (i < n) {
+        s = s + words[i];
+        i = i + 1;
+    }
+    return s;
+}
+
+function main(): int {
+    // i8 负数必须做符号扩展：-5 + 5 == 0。
+    // 若被零扩展成 251，这里就是 256 != 0。
+    let neg_ok: bool = (small + 5) == 0;
+
+    // 指针遍历：全局数组的地址由 IR_ELEM_ADDR 算，逐字节 deref。
+    let p: pointer(i8) = address(zeroes[0]);
+    let ptr_total: int = 0;
+    let j: int = 0;
+    while (j < 8) {
+        ptr_total = ptr_total + dereference(p);
+        p = p + 1;
+        j = j + 1;
+    }
+
+    // 按元素宽度寻址：i8 步长 1、i16 步长 2，全 0 表求和必须为 0。
+    let table_ok: bool = sum_bytes(8) == 0 && sum_words(4) == 0;
+
+    // 全局常量读回：i16 / i8 / int 三种宽度各一条。
+    let const_ok: bool = magic == 1234 && wide == 300;
+
+    if (neg_ok && table_ok && ptr_total == 0 && const_ok) {
+        asm {
+            mov al, 83
+            out 0xE9, al
+            mov al, 50
+            out 0xE9, al
+        }
+    } else {
+        asm {
+            mov al, 88
+            out 0xE9, al
+        }
+    }
+    return 0;
+}

@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.8
+version: 0.9
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-18
@@ -198,7 +198,7 @@ matumc [options] <input.mtm>
 
 改动以下任一项都属于 L2（需 ADR）：IR 指令集、调用约定、类型布局、命名规则、诊断最小字段、命令行语义、库搜索顺序、预置库注入方式、测试用例契约。
 
-## 11. 16 位 8086 ROM 目标契约（ADR-0014，S1 子集）
+## 11. 16 位 8086 ROM 目标契约（ADR-0014，S1/S2 子集）
 
 `--target=8086-rom` 是一条**独立于 x86-64 的发射路径**：同一份平台无关 IR（§2），换一个指令选择器，产出 NASM 16 位文本，再由**外部 NASM** `-f bin` 做成 flat 镜像。它不改 IR、不改 x86-64 后端、不复用 Win64 调用约定。
 
@@ -207,14 +207,18 @@ matumc [options] <input.mtm>
 | 镜像 | 恰好 64KB；`bits 16` + `org 0`；偏移 `0xFFF0` 处是复位向量 `EA <off16> <seg16>`（远跳 `0F000h:_start`） |
 | 段模型 | 单一 64KB 段，`CS = DS = 0xF000`；栈在 `SS = 0x0000`、`SP = 0xFFFE`（物理低端 RAM，落在 ROM 之外） |
 | 入口 | `_start` 建立 `DS`/`SS`/`SP` 后 `call mtm_f_main`，返回后 `cli; hlt` 死循环 |
-| 整数宽度 | 统一 16 位（8086 无 32 位寄存器）；`i64` 与指针类型直接拒绝，不做静默截断 |
+| 整数宽度 | 8086 无 32 位寄存器，**所有整型一律按 16 位表示**：`bool/char/i8/u8/byte` 占 1 字节；`i16/u16/i32/u32/int/usize/isize/enum` 占 2 字节。这是 16 位 C 的 `int` 语义，`int` 在语言层仍是 `i32` 的别名（§4），只有该目标把它落成 16 位 |
+| 整数上界 | `i64/u64` 编译期拒绝（本目标最宽 16 位）；整数字面量必须在 `-32768..65535` 内，越界报错而不是让汇编器截断 |
+| 无符号语义 | `/`、`%`、`>>` 与比较的无符号判定沿用 IR 的 `IRF_UNSIGNED`。注意语言提升规则：`u8/u16` 会提升为有符号 `int`，而本目标的 `int` 只有 16 位，**要无符号语义必须写 `u32`/`usize`**（二者在此目标是 16 位无符号） |
+| 全局数据 | 全局变量与顶层数组落在 ROM 段，**只读**；写全局变量、写全局数组元素、`dereference(p) = x` 一律编译期拒绝（ROM 上写不进去，静默失效比报错糟） |
+| 数组与指针 | 只有顶层数组（ROM 内、只读）；元素步长按实际宽度 1/2 字节；`address()` 只能取全局对象，局部数组与"取局部变量地址"编译期拒绝（栈在 `SS=0` 段，16 位段内指针表达不了跨段地址） |
 | 调用约定 | 实参从右到左压栈，返回值在 `AX`，调用者清栈；形参读 `[bp+4+2i]`，局部/临时在 `[bp-2-2i]` |
 | 符号命名 | 函数 `mtm_f_<name>`（重载加 `_<index>`），全局 `mtm_g_<name>`；标签带函数符号前缀，避免跨函数撞名 |
 | 比较 | 8086 无 `SETcc`：`cmp` + 条件跳转 + `mov ax,0/1` 展开 |
 | 内联汇编 | 按 `CODEGEN_NASM16` 方言渲染：内存操作数没有 `ptr`、不做 rip 相对寻址 |
-| 能力门禁 | 浮点、`String`、结构体/类、数组、指针解引用、堆、外部/运行时函数一律编译期报错，**不产出 `.bin`** |
+| 能力门禁 | 浮点、`String`、结构体/类、堆、外部/运行时函数、局部数组、写全局、跨段取地址一律编译期报错，**不产出 `.bin`** |
 | 汇编器 | 只用外部 `nasm -f bin`（I-04）；路径由 `MATUM_NASM` 指定，缺省找 `PATH` 里的 `nasm` |
 | 判定手段 | Bochs（`bochs.exe`，`port_e9_hack` 打开）：`asm { out 0xE9, al }` 写出的字节进标准输出，作为"代码真的执行了"的机器可判定证据 |
 
-**关于 `romimage` 的一个坑（写在这里避免再踩）**：Bochs 3.1 的 `romimage:` **不要**写 `address=`。`load_BIOS` 把镜像写到 `romaddress & BIOS_MASK` 处，而读路径用 `BIOS_MAP_LAST128K()` 把 `0xE0000-0xFFFFF` 映到 4MB 缓冲的最后 128KB；一旦显式给出 `address=0xE0000/0xF0000`，两边错位，ROM 在客户机里读回来全是 `0xFF`。表象是"复位后 CPU 执行 `0x0000` 段的零字节，跑到 `EIP=0x10000` 越界，报 `prefetch: EIP [00010000] > CS.limit [0000ffff]`"，而且与镜像内容无关（`jmp $` 的复位向量也一样）。省略 `address=` 时 `romaddress = ~(size-1)`，两边才对得上。`tests/rom8086/test.ps1` 里生成 `bochsrc` 的那段代码带着这条注释。
+**关于 `romimage` 的一个坑（写在这里避免再踩）**：Bochs 3.1 的 `romimage:` **不要**写 `address=`。`load_BIOS` 把镜像写到 `romaddress & BIOS_MASK` 处，而读路径用 `BIOS_MAP_LAST128K()` 把 `0xE0000-0xFFFFF` 映到 4MB 缓冲的最后 128KB；一旦显式给出 `address=0xE0000/0xF0000`，两边错位，ROM 在客户机里读回来全是 `0xFF`。表象是"复位后 CPU 执行 `0x0000` 段的零字节，跑到 `EIP=0x10000` 越界，报 `prefetch: EIP [00010000] > CS.limit [0000ffff]`"，而且与镜像内容无关（`jmp $` 的复位向量也一样）。省略 `address=` 时 `romaddress = ~(size-1)`，两边才对得上。`tests/rom8086/test.py` 里生成 `bochsrc` 的那段代码带着这条注释。
 

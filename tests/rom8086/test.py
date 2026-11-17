@@ -1,0 +1,413 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""tests/rom8086/test.py - 16 位 8086 实模式 ROM 目标（ADR-0014 / TC-0018 / TC-0019）
+
+这个套件与其它套件不同：判定不在「程序输出对比」，而在「ROM 在模拟器里
+真的跑到我们自己的代码」。因此它需要两个外部工具：
+  - NASM（`nasm -f bin`，出 flat 镜像）
+  - Bochs（执行镜像，端口 0xE9 作证据通道）
+两者缺任一个，整段显式跳过并说明原因，不伪装成通过。
+
+约定（测试脚本语言约束，2026-11-18）：
+  新增测试一律用 Python 写，跨平台可跑。本文件不得依赖第三方包，
+  只用标准库；外部工具用环境变量 + 常见安装位置兜底。
+
+输出：
+  给人看 → 逐条打印在 stdout
+  给 .ps1 编排壳看 → 末尾一行 `MATUM_TEST_JSON: {...}`
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+
+PORT_E9_TIMEOUT = 20.0
+
+
+def make_workdir():
+    """工作目录必须留在仓库内（tests/_test_tmp）：宿主沙箱只允许写工作区，
+    放到系统 %TEMP% 时 matumc 的 fopen 会被静默拒绝（cannot write file）。
+    这与 tests/scripts/test_runner.ps1 的 New-TestWorkDir 一致。"""
+    base = os.path.join(ROOT, "tests", "_test_tmp")
+    os.makedirs(base, exist_ok=True)
+    return tempfile.mkdtemp(prefix="rom8086_", dir=base)
+
+
+# ---------------------------------------------------------------- 工具定位
+
+def find_executable(env_name, candidates, extra_names=()):
+    p = os.environ.get(env_name)
+    if p and os.path.isfile(p):
+        return p
+    for name in extra_names:
+        found = shutil.which(name)
+        if found:
+            return found
+    for c in candidates:
+        if os.path.isfile(c):
+            return c
+    return None
+
+
+def find_nasm():
+    return find_executable(
+        "MATUM_NASM",
+        [
+            r"C:\Program Files\NASM\nasm.exe",
+            r"C:\Program Files (x86)\NASM\nasm.exe",
+            os.path.expanduser(r"~\AppData\Local\Programs\NASM\nasm.exe"),
+            "/usr/bin/nasm",
+            "/usr/local/bin/nasm",
+        ],
+        extra_names=("nasm",),
+    )
+
+
+def find_bochs():
+    return find_executable(
+        "MATUM_BOCHS",
+        [
+            r"C:\Program Files\Bochs-3.1\bochs.exe",
+            r"C:\Program Files (x86)\Bochs-3.1\bochs.exe",
+            "/usr/bin/bochs",
+            "/usr/local/bin/bochs",
+        ],
+        extra_names=("bochs",),
+    )
+
+
+def find_compiler():
+    env = os.environ.get("MATUM_COMPILER")
+    if env and os.path.isfile(env):
+        return env
+    for rel in ("build/matumc.exe", "matumc.exe", "build/Debug/matumc.exe",
+                "build/matumc", "matumc"):
+        p = os.path.join(ROOT, rel)
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+# ---------------------------------------------------------------- 执行 ROM
+
+def run_rom(bochs, image, workdir, tag):
+    """用 Bochs 跑一个 ROM，返回（合并后的 stdout 文本，bochsrc 内容）。"""
+    cfg = os.path.join(workdir, tag + ".bochsrc")
+    out = os.path.join(workdir, tag + ".stdout")
+    log = os.path.join(workdir, tag + ".bochs.log")
+
+    # 注意：romimage 不能写 address=。Bochs 3.1 里 load_BIOS 按
+    # `romaddress & BIOS_MASK` 往 4MB 缓冲写，而读路径用
+    # `BIOS_MAP_LAST128K` 把 0xE0000-0xFFFFF 映到 0x3EB000 起的最后 128K；
+    # 一旦显式给 address=0xE0000/0xF0000，两者错位，ROM 在客户机里根本不可见。
+    lines = [
+        "romimage: file=%s" % image,
+        "memory: guest=16, host=32",
+        "port_e9_hack: enabled=1, all_rings=1",
+        "display_library: nogui",
+        "log: %s" % log,
+        "ata0-master: type=none",
+        "boot: disk",
+    ]
+    with open(cfg, "w", encoding="ascii", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+
+    proc = subprocess.Popen(
+        [bochs, "-q", "-f", cfg],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        cwd=workdir,
+    )
+    try:
+        data, _ = proc.communicate(timeout=PORT_E9_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        data, _ = proc.communicate()
+    text = (data or b"").decode("utf-8", "replace")
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    return text
+
+
+# ---------------------------------------------------------------- 结果收集
+
+class Report:
+    def __init__(self):
+        self.results = []
+
+    def add(self, name, ok, expected, actual, source, command, run_command="bochs -q -f <cfg>"):
+        self.results.append({
+            "Name": name,
+            "Type": "rom",
+            "Expected": expected,
+            "Actual": actual,
+            "Status": "PASS" if ok else "FAIL",
+            "Duration": 0,
+            "Source": source,
+            "CompileCommand": command,
+            "RunCommand": run_command,
+            "Input": "",
+            "CompileOutput": "",
+            "Tokens": "",
+            "Ast": "",
+            "Ir": "",
+        })
+        mark = "PASS" if ok else "FAIL"
+        print("  %-28s %s" % (name + " ...", mark))
+        return ok
+
+
+def decode_text(path):
+    with open(path, "rb") as f:
+        raw = f.read()
+    for enc in ("utf-8-sig", "utf-8", "gbk"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1")
+
+
+# ---------------------------------------------------------------- 用例实现
+
+def case_smoke(report, nasm, bochs, workdir):
+    """手写 asm -> nasm -> bochs：先证明判定通道本身可用，不经过 matum。"""
+    src = os.path.join(HERE, "smoke_bios.asm")
+    image = os.path.join(workdir, "smoke_bios.bin")
+    proc = subprocess.run([nasm, "-f", "bin", "-o", image, src],
+                          capture_output=True, text=True)
+    ok = proc.returncode == 0 and os.path.isfile(image)
+    detail = "nasm exit=%d" % proc.returncode
+    if ok:
+        text = run_rom(bochs, image, workdir, "smoke")
+        ok = "MATUM-SMOKE" in text
+        detail = "MATUM-SMOKE" if ok else text.strip().splitlines()[-1:] or ""
+        if not ok:
+            detail = "Bochs 输出里没有 MATUM-SMOKE"
+    return report.add("rom8086/smoke", ok, "MATUM-SMOKE",
+                      "MATUM-SMOKE" if ok else str(detail),
+                      "tests/rom8086/smoke_bios.asm",
+                      "nasm -f bin -o smoke_bios.bin smoke_bios.asm")
+
+
+def compile_rom(compiler, nasm, src_name, workdir):
+    """把用例复制到工作目录后编译，返回 (exit, 合并输出, asm 路径, bin 路径)。"""
+    src = os.path.join(HERE, src_name)
+    stem = os.path.splitext(src_name)[0]
+    work_src = os.path.join(workdir, src_name)
+    shutil.copyfile(src, work_src)
+
+    env = dict(os.environ)
+    env["MATUM_NASM"] = nasm
+    proc = subprocess.run([compiler, "--target=8086-rom", work_src],
+                          capture_output=True, text=True, env=env, cwd=workdir)
+    return (proc.returncode,
+            (proc.stdout or "") + (proc.stderr or ""),
+            os.path.join(workdir, stem + ".asm"),
+            os.path.join(workdir, stem + ".bin"),
+            work_src)
+
+
+def case_emit_loop(report, compiler, nasm, bochs, workdir):
+    """正向：循环/调用/比较都对才输出 OK；同时校验镜像是 16 位 64KB + 复位向量。"""
+    code, out, asm_path, bin_path, work_src = compile_rom(
+        compiler, nasm, "emit_loop.mtm", workdir)
+    ok = code == 0 and os.path.isfile(asm_path) and os.path.isfile(bin_path)
+    detail = "exit=%d" % code
+    if ok:
+        asm_text = decode_text(asm_path)
+        has_bits = any(line.strip() == "bits 16" for line in asm_text.splitlines())
+        has_org = any(line.strip() == "org 0" for line in asm_text.splitlines())
+        ok = has_bits and has_org
+        if not ok:
+            detail = "asm 缺 bits 16 / org 0"
+    if ok:
+        with open(bin_path, "rb") as f:
+            image = f.read()
+        ok = len(image) == 65536
+        if not ok:
+            detail = "ROM 长度 %d != 65536" % len(image)
+        elif image[0xFFF0] != 0xEA:
+            ok = False
+            detail = "复位向量首字节 0x%02X != 0xEA" % image[0xFFF0]
+    if ok:
+        text = run_rom(bochs, bin_path, workdir, "emit_loop")
+        ok = "OK" in text
+        if not ok:
+            detail = "Bochs 输出里没有 OK"
+    return report.add("rom8086/emit_loop", ok, "OK",
+                      "OK" if ok else detail,
+                      "tests/rom8086/emit_loop.mtm",
+                      "matumc --target=8086-rom emit_loop.mtm")
+
+
+def case_positive_exact(report, compiler, nasm, bochs, workdir, src_name,
+                        expect, label):
+    """正向：断言 0xE9 上的整串输出与 expect 逐字符相等（不是子串包含）。
+
+    逐项检查的用例每项输出一个字符，子串匹配会让「多输出了几项」也算过，
+    所以这类用例要求**整行相等**。Bochs 自己会往 stdout 打无关警告
+    （如 `libpng warning: ...`），因此不能只比最后一行，而是要求存在
+    一整行恰好等于 expect。"""
+    code, out, asm_path, bin_path, work_src = compile_rom(
+        compiler, nasm, src_name, workdir)
+    ok = code == 0 and os.path.isfile(bin_path)
+    detail = "exit=%d %s" % (code, out.strip()[:300])
+    if ok:
+        text = run_rom(bochs, bin_path, workdir, label)
+        lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
+        hit = [ln for ln in lines if ln == expect]
+        ok = bool(hit)
+        detail = expect if ok else "没有整行等于 %r，末行：%s" % (
+            expect, lines[-1] if lines else "")
+    return report.add("rom8086/" + label, ok, expect,
+                      expect if ok else detail,
+                      "tests/rom8086/" + src_name,
+                      "matumc --target=8086-rom " + src_name)
+
+
+def case_positive(report, compiler, nasm, bochs, workdir, src_name, expect, label):
+    """正向：编译 -> nasm -> bochs，断言端口 0xE9 上的证据串出现在输出里。"""
+    code, out, asm_path, bin_path, work_src = compile_rom(
+        compiler, nasm, src_name, workdir)
+    ok = code == 0 and os.path.isfile(bin_path)
+    detail = "exit=%d %s" % (code, out.strip()[:300])
+    if ok:
+        text = run_rom(bochs, bin_path, workdir, label)
+        ok = expect in text
+        detail = expect if ok else "Bochs 输出里没有 %r（末行：%s）" % (
+            expect, (text.strip().splitlines() or [""])[-1])
+    return report.add("rom8086/" + label, ok, expect,
+                      expect if ok else detail,
+                      "tests/rom8086/" + src_name,
+                      "matumc --target=8086-rom " + src_name)
+
+
+def case_reject(report, compiler, nasm, workdir, src_name, label, expect):
+    """负向：编译期必须报 <文件>:<行>: error: ...，且不产出 .bin。"""
+    code, out, asm_path, bin_path, work_src = compile_rom(
+        compiler, nasm, src_name, workdir)
+    joined = out.strip()
+    ok = code != 0 and expect in joined and not os.path.isfile(bin_path)
+    if ok:
+        actual = "(error) " + expect
+    elif code == 0:
+        actual = "编译成功但本应报错"
+    elif expect not in joined:
+        actual = "诊断不匹配，实际：" + joined.replace("\n", " | ")[:300]
+    else:
+        actual = ".bin 仍然产出了"
+    return report.add("rom8086/" + label, ok, "(error) " + expect, actual,
+                      "tests/rom8086/" + src_name,
+                      "matumc --target=8086-rom " + src_name)
+
+
+# ---------------------------------------------------------------- 入口
+
+def main():
+    compiler = find_compiler()
+    nasm = find_nasm()
+    bochs = find_bochs()
+
+    if not compiler:
+        print("[fail] matumc 未找到（先构建：.\\build.ps1）", file=sys.stderr)
+        return 2
+
+    missing = []
+    if not nasm:
+        missing.append("nasm（设 MATUM_NASM 或放进 PATH）")
+    if not bochs:
+        missing.append("bochs（设 MATUM_BOCHS 或装到 Program Files\\Bochs-3.1）")
+    if missing:
+        print("[skip] rom8086 套件需要外部工具，缺: %s" % "；".join(missing))
+        print("       跳过不等于通过——8086 目标目前只有这一个套件守着。")
+        print("MATUM_TEST_JSON: " + json.dumps(
+            {"Passed": 0, "Failed": 0, "Total": 0, "Results": []},
+            ensure_ascii=False))
+        return 0
+
+    print("  nasm : %s" % nasm)
+    print("  bochs: %s" % bochs)
+
+    workdir = make_workdir()
+    report = Report()
+    try:
+        case_smoke(report, nasm, bochs, workdir)
+        case_emit_loop(report, compiler, nasm, bochs, workdir)
+        case_positive(report, compiler, nasm, bochs, workdir,
+                      "s2_tables.mtm", "S2", "s2_tables")
+        # 每项检查输出一个 '1'，共 23 项；整串比对，多一项少一项都算失败。
+        case_positive_exact(report, compiler, nasm, bochs, workdir,
+                            "s2_arith.mtm", "1" * 23, "s2_arith")
+        case_reject(report, compiler, nasm, workdir,
+                    "reject_f64.mtm", "reject_f64",
+                    "reject_f64.mtm:3: error: floating point is not supported on target 8086-rom")
+        case_reject(report, compiler, nasm, workdir,
+                    "reject_i64.mtm", "reject_i64",
+                    "reject_i64.mtm:5: error: type i64 is not supported on target 8086-rom")
+        case_reject(report, compiler, nasm, workdir,
+                    "reject_literal_range.mtm", "reject_literal_range",
+                    "reject_literal_range.mtm:5: error: integer literal 70000 does not fit in 16 bits on target 8086-rom")
+        case_reject(report, compiler, nasm, workdir,
+                    "reject_local_array.mtm", "reject_local_array",
+                    "reject_local_array.mtm:4: error: local arrays are not supported on target 8086-rom")
+        case_reject(report, compiler, nasm, workdir,
+                    "reject_write_global.mtm", "reject_write_global",
+                    "reject_write_global.mtm:6: error: writing global 'counter' is not supported on target 8086-rom")
+        case_reject(report, compiler, nasm, workdir,
+                    "reject_deref_write.mtm", "reject_deref_write",
+                    "reject_deref_write.mtm:6: error: writing through a pointer is not supported on target 8086-rom")
+    except Exception:
+        # 用例内部抛异常时也必须交出结果：编排壳靠这一行判定，
+        # 没有它整条套件会变成一条不含信息的 FAIL。
+        import traceback
+        traceback.print_exc()
+        report.add("rom8086/harness", False, "用例不抛异常",
+                   "harness 异常（见 stderr）", "tests/rom8086/test.py",
+                   "python test.py")
+
+    passed = sum(1 for r in report.results if r["Status"] == "PASS")
+    failed = len(report.results) - passed
+    # 先交结果再清理：清理可能被宿主的删除配额钩子拦下，
+    # 若把它放在打印之前，一次清理失败就会把整轮结果一起吃掉（实测发生过）。
+    print("MATUM_TEST_JSON: " + json.dumps(
+        {"Passed": passed, "Failed": failed,
+         "Total": len(report.results), "Results": report.results},
+        ensure_ascii=False))
+    sys.stdout.flush()
+    try:
+        shutil.rmtree(workdir, ignore_errors=True)
+    except Exception:
+        pass
+    return 0 if failed == 0 else 1
+
+
+def harness_failure_row(actual):
+    return {
+        "Name": "rom8086/harness", "Type": "rom", "Expected": "正常结束",
+        "Actual": actual, "Status": "FAIL", "Duration": 0,
+        "Source": "tests/rom8086/test.py", "CompileCommand": "python test.py",
+        "RunCommand": "", "Input": "", "CompileOutput": "",
+        "Tokens": "", "Ast": "", "Ir": "",
+    }
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except SystemExit:
+        raise
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        print("MATUM_TEST_JSON: " + json.dumps(
+            {"Passed": 0, "Failed": 1, "Total": 1,
+             "Results": [harness_failure_row("test.py 异常退出（见 stderr）")]},
+            ensure_ascii=False))
+        sys.exit(1)

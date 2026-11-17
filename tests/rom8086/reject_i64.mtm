@@ -1,0 +1,8 @@
+// 负向用例：8086 最宽的整数是 16 位，i64/u64 必须报错（不能静默截断）。
+// 注意 i32/u32/int/usize 在这个目标是**允许**的，语义是 16 位（16 位 C 的 int），
+// 见 backend_8086.c 里 width8086 的注释与 ADR-0014 决策 4。
+function main(): int {
+    let big: i64;
+    big = 0;
+    return 0;
+}

@@ -260,11 +260,42 @@
 
 ---
 
+### BUG-012 负数全局初值被静默丢成 0（`let g: i8 = -5;` 编出 0）
+
+- **发现时间**：2026-11-18T02:35:00+08:00
+- **位置**：`src/ir/irgen.c` `lower_global_var()` 的初值分支
+- **现象**：8086 目标的 `s2_tables.mtm` 里 `let small: i8 = -5;` 断言 `small + 5 == 0` 一直为假。查 8086 的发射产物，`.db` 是 `0` 而不是 `0xFB`；换 x64 目标编同一份源码（`let g: i32 = -5;`），数据段同样是 `.long 0`，`main` 打印出来是 `0`。
+- **根因**：AST 里负数不是 `AST_NUMBER`，而是 `AST_UNARY("-")` 包一个正数字面量。`lower_global_var()` 只处理 `AST_NUMBER` / 浮点 / 字符串 / 枚举，负号分支不存在，于是初值落到 `IR_INIT_NONE`，发射成 0。**任何目标、任何整数类型都受影响**，与 8086 无关。
+- **影响**：**高**。全局常量表里写负数会静默变成 0，没有任何诊断（NFR-05）。
+- **修法**：`lower_global_var()` 增加 `AST_UNARY("-"/"+")` 包 `AST_NUMBER` 的分支，取负/取正后写入 `init_int`。
+- **验证**：
+  - x64：`let g: i32 = -5;` + `println(g)` 输出 `-5`（修复前 `0`）；
+  - 8086：`tests/rom8086/s2_tables` 的 `neg_ok` 检查由假转真，用例从 FAIL 转 PASS；
+  - 全局数组初值未受影响（走另一条分支），`tests/datatypes/test_global_typed` 等既有用例保持绿；
+  - 自举固定点 SHA256 仍为 `058009400DCCC2C0720AC4F21C93ABDA0F087544EB7F64F20C0E1685FB3F02CD`（stage1 = stage2）。
+- **状态**：`Fixed`（2026-11-18T02:40:00+08:00，TC-0019）
+- **关联**：TC-0019、FR-28、NFR-05
+
+---
+
+### BUG-013 未定义标识符不报错，被当成全局符号发给汇编器
+
+- **发现时间**：2026-11-18T03:15:00+08:00
+- **位置**：语义解析阶段（`src/module.c` / `src/ir/irgen.c` 的标识符解析）
+- **现象**：写 `let x: int = nosuchname;`（该名字从未声明），`matumc -S` **退出码 0**，产物里是 `lea rdx, matum_g_nosuchname`。8086 目标同理会发 `mov ax, [mtm_g_nosuchname]`。错误要等到 `ml64`/`link`（或 NASM）才以「undefined symbol」暴露，位置与原因都指向汇编/链接阶段，与真正写错名字的那一行无关。
+- **判定**：代码缺陷（NFR-05：诊断不得把问题推给下游工具）。
+- **影响**：**中**。写错变量名会看到链接期错误，而不是 `文件:行: error: undefined symbol 'nosuchname'`；自举链（走 stdin/stdout + `ml64`）里更绕。
+- **不修的原因**：需要在前端给「未声明标识符」定位并区分局部/全局/函数/类型四种解析结果，属语义解析改动（L2），且可能与重载解析、模块导入的既有路径相互影响。本轮授权范围是 8086 目标，不动前端语义。
+- **状态**：`Open`
+- **关联**：TC-0019（发现场景）、NFR-05
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011 |
+| `Open` | BUG-013 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012 |
 | `Degraded` | BUG-003、BUG-004 |
 | `Won't fix` | （无） |

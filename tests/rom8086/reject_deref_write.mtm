@@ -1,0 +1,8 @@
+// 负向用例：S2 里所有可取地址的对象都在 ROM，故通过指针写一律拒绝。
+let table: i8[4];
+
+function main(): int {
+    let p: pointer(i8) = address(table[0]);
+    dereference(p) = 7;
+    return 0;
+}

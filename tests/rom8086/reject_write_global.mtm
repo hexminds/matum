@@ -1,0 +1,8 @@
+// 负向用例：全局数据落在 ROM 段，写它不会报错也不会生效。
+// 这种静默失效必须在赋值行编译期拒绝。
+let counter: int = 0;
+
+function main(): int {
+    counter = 5;
+    return 0;
+}

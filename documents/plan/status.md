@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.27
+version: 0.28
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-18
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-11-18T02:10:30+08:00`（`.\verify.ps1` 全量，Debug 产物）；自举固定点在同轮早前的 `.\bootstrap.ps1 -NoClean` 中测得 |
-| 被测编译器 | `build/matumc.exe`，Debug **422 912 字节**（上一轮 396 288；本轮增量来自新增的 `backend_8086.c` 与 `platform/rom8086/rom8086.c`）。Release 侧本轮只在自举链里用过，未单独取全量结论 |
-| 工作区基线提交 | `027f62e feat(backend): TC-0018 S1 探针——16 位 8086 实模式 ROM 目标打通 matum -> NASM -> Bochs` |
-| 工作区状态 | **干净**（`git status --porcelain` 为空）。代码与测试改动全部在 `027f62e`（22 文件，+1585/−22）；本文件是紧随其后的独立提交，只回填数字 |
+| 测量时间 | `2026-11-18T03:18:00+08:00`（`.\test.ps1` 全量，Debug 产物）；自举固定点在同轮早前的 `.\bootstrap.ps1 -NoClean` 中测得 |
+| 被测编译器 | `build/matumc.exe`，Debug **431 616 字节**（上一轮 422 912；本轮增量来自 S2 的数组/指针/算术发射与门禁）。Release 侧本轮只在自举链里用过，未单独取全量结论 |
+| 工作区基线提交 | `0e010f3 docs(status): TC-0018 回填运行数字（145/145、16 套件、新套件 rom8086）` |
+| 工作区状态 | **有未提交改动**：TC-0019（S2）的代码与测试改动 + 本文件。改动清单见 `.ai/task-cards/TC-0019-rom8086-s2-coverage.md` |
 
 环境：
 
@@ -39,23 +39,25 @@ source_of_truth: true
 
 | 项 | 结果 | 命令 |
 | --- | --- | --- |
-| 完整构建 + 测试 | **成功**，`build/matumc.exe` 422 912 字节（Debug） | `.\build.ps1` |
+| 完整构建 + 测试 | **成功**，`build/matumc.exe` 431 616 字节（Debug） | `.\build.ps1` |
 | 只构建 | **成功** | `.\build.ps1 -SkipTest` |
 | 生成器 | Ninja（`…\VS\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe`） | 脚本自动探测 |
 | 白名单清理 | **成功**，只删 4 个生成路径，`.ai/`、`.githooks/`、`tests/*.asm` 存活 | `.\build.ps1 -Clean` |
 | `--help` | 正常输出用法，退出码 0 | `.\build\matumc.exe --help` |
-| 自举固定点 | **通过**：`stage1.asm` 与 `stage2.asm` SHA256 相等，均为 `058009400DCCC2C0720AC4F21C93ABDA0F087544EB7F64F20C0E1685FB3F002CD`（各 1 458 236 字节）；`stage1.exe` 269 824 字节、`stage2.exe` 418 304 字节 | `.\bootstrap.ps1 -NoClean` |
+| 自举固定点 | **通过**：`stage1.asm` 与 `stage2.asm` SHA256 相等，均为 `058009400DCCC2C0720AC4F21C93ABDA0F087544EB7F64F20C0E1685FB3F02CD`（各 1 458 236 字节）；`stage1.exe` 269 824 字节、`stage2.exe` 418 304 字节 | `.\bootstrap.ps1 -NoClean` |
 
-> **固定点自 TC-0016 起为 `0580094…F002CD`。** TC-0016 改的是 `matumc.mtm` 本体（加容量检查与诊断文案），所以值必然变化——I-05 要求的是 stage1 = stage2 相等，本轮的相等关系成立。历史值：TC-0013/TC-0014/TC-0015 为 `554DCF9A…21083A`，TC-0013 之前为 `7300B963…ADA944`。
+> **固定点自 TC-0016 起为 `0580094…F02CD`。** TC-0016 改的是 `matumc.mtm` 本体（加容量检查与诊断文案），所以值必然变化——I-05 要求的是 stage1 = stage2 相等，本轮的相等关系成立。历史值：TC-0013/TC-0014/TC-0015 为 `554DCF9A…21083A`，TC-0013 之前为 `7300B963…ADA944`。
 
 > 历史记录（同日早些时候）：CMake 路径曾同时坏在两处——SDK 未进 `INCLUDE`/`LIB`/`PATH`（BUG-002），以及 MSBuild 因环境变量大小写重复键崩溃（BUG-006）。两处已在 TC-0002 修复，因此现在的构建入口可以正常使用。
 
 ## 3. 测试
 
 命令：`.\test.ps1`（全量，含 HTML 报告生成）
-结果：**145 通过 / 0 失败 / 16 个套件**，退出码 0，被测产物为 Debug `build/matumc.exe`（422 912 字节），`2026-11-18T02:10`。
+结果：**152 通过 / 0 失败 / 16 个套件**，退出码 0，被测产物为 Debug `build/matumc.exe`（431 616 字节），`2026-11-18T03:18`。
 
-> 142 → 145 的差额全部来自新套件 `rom8086`（TC-0018）：手写对照 BIOS 的 `smoke`、matum 发射的 `emit_loop`、`f64` 负向的 `reject_f64`。**这个套件依赖外部 `nasm` 与 `bochs`**：缺任一个时 `tests/rom8086/test.ps1` 打印 `[skip]` 并返回 0 个用例，总数回落成 142。这与 `bootstrap/stage1.exe` 缺失时少 13 个同一性质（条件跳过，不是回归）。
+> 145 → 152 的差额来自 `rom8086` 套件（TC-0019，3 → 10 条）：新增 `s2_tables`（符号扩展 + 全局常量读回 + 按宽度寻址 + 指针遍历）、`s2_arith`（23 项算术/位运算逐项检查）、`reject_i64`（原 `reject_i32` 改名，`i32` 在本目标改为允许）、`reject_literal_range`（字面量超 16 位）、`reject_local_array`、`reject_write_global`、`reject_deref_write`。**这个套件依赖外部 `nasm` 与 `bochs`**：缺任一个时 `tests/rom8086/test.py` 打印 `[skip]` 并返回 0 个用例，总数回落成 142。这与 `bootstrap/stage1.exe` 缺失时少 13 个同一性质（条件跳过，不是回归）。
+
+> **本轮实测踩到一个套件壳的问题并修掉（TC-0019）**：一次全量跑到 `rom8086` 时 10 条用例逐条 PASS，套件却被判成 `0/1 FAIL`（`[fail] test.py 没有输出结果（exit=1）`）。原因是 `test.py` 把 `shutil.rmtree(workdir)` 放在打印结果之前，宿主删除配额钩子拦下清理时抛的不是 `OSError`，`ignore_errors=True` 兜不住，进程在打印结果行之前就退出了——stdout 在解释器退出时刷出，所以用例行都在、结果行永远不出现。修法：先打印 `MATUM_TEST_JSON` 再清理，并给 `main()` 与顶层入口加兜底（用例抛异常时也交出一条 `rom8086/harness` 失败记录）；`test.ps1` 侧把 `2>&1` 合并出来的 `ErrorRecord` 转成文本，python 的 traceback 不再被静默丢掉。**套件壳出错时宁可红，也不能变成没有信息的一条 FAIL。**
 
 > **本轮不新增用例（TC-0017）**，只把 25 条 `compile_error` 断言由纯文案收紧为 `文件名:行[:列]: error: 文案`：`modules` 8 条、`bootstrap` `$TestCases` 8 条、`bootstrap` stage1 段 8 条、`libpath` 1 条。红阶段（旧源码 + 新断言）实测 **modules 7/13（6 FAIL）、libpath 4/5（1 FAIL）、bootstrap 23/23 未红** —— `bootstrap` 那 16 条断言输出的诊断本来就带位置，收紧只是把「碰巧对」变成「改坏了会红」。所以用例数仍为 142，只有断言的可验证强度变了。
 
@@ -88,10 +90,10 @@ source_of_truth: true
 | class | 16/16 | strings | 2/2 |
 | control_flow | 1/1 | functions | 5/5 |
 | datatypes | 34/34 | io | 3/3 |
-| jsonc | 6/6 | rom8086 | 3/3 |
-| **合计** | **145/145** | | |
+| jsonc | 6/6 | rom8086 | 10/10 |
+| **合计** | **152/152** | | |
 
-> 139 → 142 的差额全部来自 `bootstrap` 套件（TC-0016）：容量超限的 3 条 stage1 用例。更早 132 → 139 的差额全部来自 `asm` 套件（TC-0015）：5 条 `compile_error` + 1 条正向 `inline_asm_features` + 1 条 `inline_asm_symbol_index`。再往前 131 → 132 是 `limits/test_big_frame_locals`（TC-0012）：600 个局部变量撑出 4 832 B 帧，因为槽位复用之后 6000 条语句的 `main` 帧只有 16 B，`test_many_statements` 不再走 `emit_stack_alloc` 的探测分支，BUG-011 的回归证明会失效——局部变量不参与复用，所以由它接住这段覆盖。
+> 145 → 152 是 `rom8086` 套件（TC-0019）。139 → 142 的差额全部来自 `bootstrap` 套件（TC-0016）：容量超限的 3 条 stage1 用例。更早 132 → 139 的差额全部来自 `asm` 套件（TC-0015）：5 条 `compile_error` + 1 条正向 `inline_asm_features` + 1 条 `inline_asm_symbol_index`。再往前 131 → 132 是 `limits/test_big_frame_locals`（TC-0012）：600 个局部变量撑出 4 832 B 帧，因为槽位复用之后 6000 条语句的 `main` 帧只有 16 B，`test_many_statements` 不再走 `emit_stack_alloc` 的探测分支，BUG-011 的回归证明会失效——局部变量不参与复用，所以由它接住这段覆盖。
 >
 > TC-0011 把两个规模用例的规模从 300 符号 / 1100+300 字面量提到 **5000 结构体 / 5000 枚举常量 / 5000 全局变量 / 5000 函数**与 **5000 字符串 + 5000 浮点字面量**，期望输出相应改为 `7/4999/4999/4999` 与 `lit4999/4999.5`。
 >
@@ -183,10 +185,11 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
-| 2026-11-18T02:11:47+08:00 | TC-0018 入库为 `027f62e`（22 文件，+1585/−22），`pre-commit` 通过；工作区归零，§1 基线提交改为该提交。全量 **145/145（16 套件）**、`VERIFY OK`、文档门禁 0/0/0、固定点 `0580094…F002CD` 未变 | `git log -1`、`git status --porcelain`（空）、`.\verify.ps1`、`.\bootstrap.ps1 -NoClean` |
+| 2026-11-18T03:18:00+08:00 | TC-0019 S2 指令覆盖（未入库）：8086 后端宽度细分为 1/2 字节两档、ROM 内只读全局数组与指针遍历落地、算术与位运算（含 `IRF_UNSIGNED` 两条路径）全通；语言层零改动（曾一度把 `int` 改成独立类型，被 `datatypes/test_type_aliases` 抓住并回退）。新增 7 条 `rom8086` 用例（3 → 10）。同时修 BUG-012（负数全局初值被静默丢成 0）。全量 **152/152（16 套件）**，固定点 `0580094…F02CD` 未变 | `.\test.ps1`（152/152）；`.\bootstrap.ps1 -NoClean`；`.ai/task-cards/TC-0019-rom8086-s2-coverage.md` |
+| 2026-11-18T02:11:47+08:00 | TC-0018 入库为 `027f62e`（22 文件，+1585/−22），`pre-commit` 通过；工作区归零，§1 基线提交改为该提交。全量 **145/145（16 套件）**、`VERIFY OK`、文档门禁 0/0/0、固定点 `0580094…F02CD` 未变 | `git log -1`、`git status --porcelain`（空）、`.\verify.ps1`、`.\bootstrap.ps1 -NoClean` |
 | 2026-11-18T02:05:00+08:00 | TC-0018 S1 探针：`--target=8086-rom` 打通 matum -> NASM `-f bin` -> 64KB 镜像 -> Bochs。Bochs 上一轮卡住的 `prefetch: EIP [00010000]` 定位为 **`romimage: address=` 的缓冲错位**（`load_BIOS` 写 `romaddress & BIOS_MASK`、读路径用 `BIOS_MAP_LAST128K` 映到缓冲最后 128KB），省略 `address=` 后复位向量恢复 `jmpf f000:e05b`、引导扇区打出 `BOOT!`。新增 `tests/rom8086` 3 条（手写对照 BIOS / 发射用例 / `f64` 负向） | `.\test.ps1`（145/145）；`bochs -dbg` 单步 + `xp /16xb 0xffff0`；`06-low-level-design.md` §11 |
 | 2026-11-18T01:10:16+08:00 | TC-0017 入库为 `49e8daa`（12 文件，+262/−75），`pre-commit` 输出 `[pre-commit] OK`；工作区归零，§1 基线提交改为该提交。提交后在干净树上复跑 `\verify.ps1`：全量 **142/142**、文档门禁 0/0/0、`VERIFY OK` | `git log --oneline -1`、`git status --porcelain`（空）、`.\verify.ps1` |
-| 2026-11-18T00:48:46+08:00 | TC-0017 模块阶段诊断补行号（G2 收口）：`AST_PROGRAM` 增 `module_line`、`AST_IMPORT` 补 `line`，`module.c` 的 `resolve_type_symbol`/`resolve_value_symbol`/`rewrite_*`/`load_module` 全部透传行号，14 处诊断由 `line = 0` 改为真实位置；**循环导入改在发起导入的一侧报告**（`cycle_a.mtm: error: circular import` → `cycle_b.mtm:3: …`，避免文件与行号来自两个文件）。25 条断言收紧为 `文件名:行[:列]: error:`（modules 8 / bootstrap 16 / libpath 1）。红阶段 modules 7/13（6 FAIL）与 libpath 4/5（1 FAIL），bootstrap 未红——那 16 条诊断本来就带位置，审计口径已修正。全量 **142/142**、固定点 `0580094…F002CD` 未变（`module.c` 不在自举链里） | `.\test.ps1`；分套件红绿两轮；`.\verify.ps1`；`.\bootstrap.ps1 -NoClean` |
+| 2026-11-18T00:48:46+08:00 | TC-0017 模块阶段诊断补行号（G2 收口）：`AST_PROGRAM` 增 `module_line`、`AST_IMPORT` 补 `line`，`module.c` 的 `resolve_type_symbol`/`resolve_value_symbol`/`rewrite_*`/`load_module` 全部透传行号，14 处诊断由 `line = 0` 改为真实位置；**循环导入改在发起导入的一侧报告**（`cycle_a.mtm: error: circular import` → `cycle_b.mtm:3: …`，避免文件与行号来自两个文件）。25 条断言收紧为 `文件名:行[:列]: error:`（modules 8 / bootstrap 16 / libpath 1）。红阶段 modules 7/13（6 FAIL）与 libpath 4/5（1 FAIL），bootstrap 未红——那 16 条诊断本来就带位置，审计口径已修正。全量 **142/142**、固定点 `0580094…F02CD` 未变（`module.c` 不在自举链里） | `.\test.ps1`；分套件红绿两轮；`.\verify.ps1`；`.\bootstrap.ps1 -NoClean` |
 | 2026-11-15T14:05:00+08:00 | 首次建立本文件。129/129 全绿（`cl` 直编产物）；文档门禁 0 error；固定点未复跑 | `.\test.ps1`、`python tools/check_docs.py` |
 | 2026-11-15T14:18:00+08:00 | TC-0002 修完 BUG-001/002/006 后，构建改走 CMake + Ninja 并全链路成功；全量 129/129（CMake 产物）；`-Clean` 白名单验证通过 | `.\build.ps1`、`.\test.ps1`、临时副本 `-Clean` 断言 |
 | 2026-11-15T14:26:00+08:00 | TC-0003：修 BUG-005/007/008 后**自举固定点首次现场复跑通过**（两份汇编 SHA256 相等）；Release 产物 175 616 字节；GAP-05 关闭，FR-23 / NFR-01 升回「已覆盖」 | `.\bootstrap.ps1 -NoClean`、GAP-05 关闭证据 |
@@ -211,7 +214,7 @@ python tools/gen_docs_site.py --check
 | 2026-11-17T16:01:26+08:00 | 入库前在提交 `0600040` 的工作区上复跑 `.\verify.ps1`：Debug 重建（372 736 B）+ 全量 **132/132、15 套件、退出码 0**，文档门禁 0/0/0，`VERIFY OK`。本次只做复核，未改代码。**环境噪声一条**：全程每条用例都打印 `[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED]`（删除配额钩子拦下 `tests/_test_tmp` 清理）与 `vcvars64.bat` 内 `reg.exe` 被安全策略拦下，均不影响编译与判定——与 RISK-13/RISK-14 记录的现象同源 | `.\verify.ps1` |
 | 2026-11-17T23:58:00+08:00 | **范围收缩**：使用者决定「不需要 GAS 语法兼容」。FR-20 改为只承诺 MASM（GAS/Linux 不支持），T-06 关闭为不做，RISK-02 关闭；`src/backend/backend_gas.c` 与 `src/platform/linux/` 保留在树里继续参与编译，但不作为交付目标、不声称可用。G2 的 GAS 条目走「明确写下不支持」分支 | `documents/03-requirements.md` FR-20、`plan/roadmap.md` T-06 与 G2、`plan/risks.md` RISK-02 |
 | 2026-11-17T23:52:00+08:00 | TC-0016 入库为 `68b2658`（11 文件，+517/−68），`pre-commit` 输出 `[pre-commit] OK`；工作区归零，§1 基线提交改为该提交。顺带确认：改 `matumc.mtm` 的**注释**不影响自举固定点（重跑后 SHA 一字未变） | `git log --oneline -1`、`git status --porcelain`（空）、`\bootstrap.ps1 -NoClean` |
-| 2026-11-17T23:34:00+08:00 | TC-0016 自举前端定长表容量护栏（T-08）：`matumc.mtm` 增加 `cap_*` 常量与 `limit_hit()`，在 `add_token`、`loc_add`、`glob_add`、`fn_add`、`fn_add_param`、结构体/字段、`str_alloc`、`out_put`、`data_put`/`bss_put`/`rodata_put`、`lex_string`、`lex_ident`、`lex_number`、循环嵌套、stdin 输入共 16 处写入点查容量；超限只报一次并置 `g_fatal`，`main` 在写产物前返回 1。新增 `bootstrap/stage1_limit_tokens/_locals/_globals` 3 条用例（红阶段三条 `silent truncation: exit=0, asm written`）。全量 **142/142**；固定点变为 `0580094…F002CD`（`matumc.mtm` 改动所致，stage1 = stage2 仍成立） | `.\test.ps1`；`.\bootstrap.ps1 -NoClean`；`.\verify.ps1` |
+| 2026-11-17T23:34:00+08:00 | TC-0016 自举前端定长表容量护栏（T-08）：`matumc.mtm` 增加 `cap_*` 常量与 `limit_hit()`，在 `add_token`、`loc_add`、`glob_add`、`fn_add`、`fn_add_param`、结构体/字段、`str_alloc`、`out_put`、`data_put`/`bss_put`/`rodata_put`、`lex_string`、`lex_ident`、`lex_number`、循环嵌套、stdin 输入共 16 处写入点查容量；超限只报一次并置 `g_fatal`，`main` 在写产物前返回 1。新增 `bootstrap/stage1_limit_tokens/_locals/_globals` 3 条用例（红阶段三条 `silent truncation: exit=0, asm written`）。全量 **142/142**；固定点变为 `0580094…F02CD`（`matumc.mtm` 改动所致，stage1 = stage2 仍成立） | `.\test.ps1`；`.\bootstrap.ps1 -NoClean`；`.\verify.ps1` |
 | 2026-11-17T22:44:00+08:00 | 本轮改动入库为 `1106253`（9 文件，+109/−21），`pre-commit` 输出 `[pre-commit] OK`；工作区归零，§1 基线提交随之改为该提交 | `git log --oneline -1`、`git status --porcelain`（空） |
 | 2026-11-17T22:37:00+08:00 | 本轮收口复核：`.\verify.ps1` 全量 **139/139**、文档门禁 0 / 0 / 48 页、`VERIFY OK`。首跑出现 `bootstrap/bootstrap_test` 60 s 超时（138/139），套件单跑 20/20、重跑全量 139/139，判为环境单例假失败而非回归（见 §3 注） | `.\verify.ps1`（两次）、`.\test.ps1 -Category bootstrap` |
 | 2026-11-17T22:33:00+08:00 | 补内联汇编正向护栏：新增 `asm/inline_asm_features`（`run`，块内标签 + `jl` 回跳 + `lock` 前缀 + `lea` 后 `[rdx + rcx*4]` 索引寻址 + `[sym + 8]` 符号位移 + `;` 一行两语句 + 块注释，期望 `100/25/30`）与 `asm/inline_asm_symbol_index`（`compile_error`，锁住 `[sym + rcx*4]` 的 `LNK2017` 拒绝路径）；渲染器补「符号不得与寄存器混用」判定。全量 **139/139**（asm 8→10），固定点 `554DCF9A…21083A` 未变 | `.\test.ps1`；`.\test.ps1 -Category asm` |
