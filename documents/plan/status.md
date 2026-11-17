@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.23
+version: 0.24
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-17
@@ -20,8 +20,8 @@ source_of_truth: true
 | --- | --- |
 | 测量时间 | `2026-11-17T23:34:44+08:00`（`.\verify.ps1` 全量，Debug 产物）；自举固定点在同轮 `.\bootstrap.ps1 -NoClean` 中测得 |
 | 被测编译器 | `build/matumc.exe`，Debug **395 776 字节**（尺寸未变——本轮改的是 `matumc.mtm`，不是 C 源码）。Release 侧本轮只在自举链里用过（191 488 字节），未单独取全量结论 |
-| 工作区基线提交 | `909b6f8 docs(ledger): TC-0015 补正向护栏的轮次备案`（其上为 `1106253`、`638f373`） |
-| 工作区状态 | 含本轮未提交改动：`matumc.mtm`（容量护栏）、`tests/bootstrap/test.ps1`、`tests/bootstrap/gen_limit_input.ps1`（新增）、`documents/03`/`06`/`07`、`plan/roadmap`、本文件、TC-0016 卡 |
+| 工作区基线提交 | `68b2658 feat(bootstrap): TC-0016 自举前端定长表加容量护栏（T-08）` |
+| 工作区状态 | **干净**（`git status --porcelain` 为空）。本轮改动全部在 `68b2658`（11 文件，+517/−68）；本文件描述的就是该提交的产物 |
 
 环境：
 
@@ -198,6 +198,7 @@ python tools/gen_docs_site.py --check
 | 2026-11-16T02:07:00+08:00 | 提交 `a6362ce` 后在干净工作区上补跑 `.\verify.ps1 -DocsOnly`：`VERIFY OK（docs-only）`、0/0/0、退出码 0，G1 最后一条据此打勾。该入口在无代码改动时先打印「未检测到改动（按全量验证处理）」，随后按纯文档改动跳过构建与测试 | `.\verify.ps1 -DocsOnly` |
 | 2026-11-16T02:21:00+08:00 | TC-0012 修 RISK-16：临时值槽位按 [定义, 最后使用] 区间复用（`slot_add_reusable` + 活跃区间登记），`main` 帧 48 032 B → **16 B**（6000 语句）、80 048 B → **32 B**（10 006 语句），`jsonc` 的 `parse_object` 1 368 B → 72 B。新增 `limits/test_big_frame_locals`（600 local → 4 832 B）承接 BUG-011 的探测覆盖。**固定点 SHA256 未变**（`7300B963…ADA944`）——自举链跑的是 `matumc.mtm` 自己的发射逻辑，不经过 `x64_ir.c`。全量 **132/132** | `.\test.ps1`；`.\bootstrap.ps1 -NoClean`；按函数抽取 `.asm` 的 `sub rsp` 与 `mov eax, <frame>` |
 | 2026-11-17T16:01:26+08:00 | 入库前在提交 `0600040` 的工作区上复跑 `.\verify.ps1`：Debug 重建（372 736 B）+ 全量 **132/132、15 套件、退出码 0**，文档门禁 0/0/0，`VERIFY OK`。本次只做复核，未改代码。**环境噪声一条**：全程每条用例都打印 `[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED]`（删除配额钩子拦下 `tests/_test_tmp` 清理）与 `vcvars64.bat` 内 `reg.exe` 被安全策略拦下，均不影响编译与判定——与 RISK-13/RISK-14 记录的现象同源 | `.\verify.ps1` |
+| 2026-11-17T23:52:00+08:00 | TC-0016 入库为 `68b2658`（11 文件，+517/−68），`pre-commit` 输出 `[pre-commit] OK`；工作区归零，§1 基线提交改为该提交。顺带确认：改 `matumc.mtm` 的**注释**不影响自举固定点（重跑后 SHA 一字未变） | `git log --oneline -1`、`git status --porcelain`（空）、`\bootstrap.ps1 -NoClean` |
 | 2026-11-17T23:34:00+08:00 | TC-0016 自举前端定长表容量护栏（T-08）：`matumc.mtm` 增加 `cap_*` 常量与 `limit_hit()`，在 `add_token`、`loc_add`、`glob_add`、`fn_add`、`fn_add_param`、结构体/字段、`str_alloc`、`out_put`、`data_put`/`bss_put`/`rodata_put`、`lex_string`、`lex_ident`、`lex_number`、循环嵌套、stdin 输入共 16 处写入点查容量；超限只报一次并置 `g_fatal`，`main` 在写产物前返回 1。新增 `bootstrap/stage1_limit_tokens/_locals/_globals` 3 条用例（红阶段三条 `silent truncation: exit=0, asm written`）。全量 **142/142**；固定点变为 `0580094…F002CD`（`matumc.mtm` 改动所致，stage1 = stage2 仍成立） | `.\test.ps1`；`.\bootstrap.ps1 -NoClean`；`.\verify.ps1` |
 | 2026-11-17T22:44:00+08:00 | 本轮改动入库为 `1106253`（9 文件，+109/−21），`pre-commit` 输出 `[pre-commit] OK`；工作区归零，§1 基线提交随之改为该提交 | `git log --oneline -1`、`git status --porcelain`（空） |
 | 2026-11-17T22:37:00+08:00 | 本轮收口复核：`.\verify.ps1` 全量 **139/139**、文档门禁 0 / 0 / 48 页、`VERIFY OK`。首跑出现 `bootstrap/bootstrap_test` 60 s 超时（138/139），套件单跑 20/20、重跑全量 139/139，判为环境单例假失败而非回归（见 §3 注） | `.\verify.ps1`（两次）、`.\test.ps1 -Category bootstrap` |
