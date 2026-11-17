@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.21
+version: 0.22
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-17
@@ -20,8 +20,8 @@ source_of_truth: true
 | --- | --- |
 | 测量时间 | `2026-11-17T22:37:00+08:00`（`verify.ps1` 全量）；其后仅改 `inline_asm.c` 头部注释，`2026-11-17T22:39` 重编并单跑 `asm` 套件 10/10 复核 |
 | 被测编译器 | `build/matumc.exe`，Debug **395 776 字节**（`2026-11-17T22:39` 重建；注释改动不改尺寸）。Release 侧本轮未单独取数 |
-| 工作区基线提交 | `97ac549 feat(backend): TC-0015 内联汇编改 tatum 语法子集（T-14）`（其上为 `50aab77` 的 ADR-0013 + TC-0015 卡） |
-| 工作区状态 | 本文件所记数字取自当前工作区：TC-0015 的主体在 `97ac549`，其后是 `docs(status)` 回填（本文件），再叠本轮「补内联汇编正向护栏」（`src/backend/inline_asm.c`、`tests/asm/*`、受控文档）。随本文件改动一并入库后 `git status --porcelain` 归零 |
+| 工作区基线提交 | `1106253 feat(backend): TC-0015 内联汇编拒绝符号与寄存器混用并补正向护栏`（其上为 `97ac549` 的 TC-0015 主体与若干 `docs(status)` 回填） |
+| 工作区状态 | **干净**（`git status --porcelain` 为空）。本轮改动全部在 `1106253`；本文件的数字与用例表描述的就是该提交的产物 |
 
 环境：
 
@@ -196,6 +196,7 @@ python tools/gen_docs_site.py --check
 | 2026-11-16T02:07:00+08:00 | 提交 `a6362ce` 后在干净工作区上补跑 `.\verify.ps1 -DocsOnly`：`VERIFY OK（docs-only）`、0/0/0、退出码 0，G1 最后一条据此打勾。该入口在无代码改动时先打印「未检测到改动（按全量验证处理）」，随后按纯文档改动跳过构建与测试 | `.\verify.ps1 -DocsOnly` |
 | 2026-11-16T02:21:00+08:00 | TC-0012 修 RISK-16：临时值槽位按 [定义, 最后使用] 区间复用（`slot_add_reusable` + 活跃区间登记），`main` 帧 48 032 B → **16 B**（6000 语句）、80 048 B → **32 B**（10 006 语句），`jsonc` 的 `parse_object` 1 368 B → 72 B。新增 `limits/test_big_frame_locals`（600 local → 4 832 B）承接 BUG-011 的探测覆盖。**固定点 SHA256 未变**（`7300B963…ADA944`）——自举链跑的是 `matumc.mtm` 自己的发射逻辑，不经过 `x64_ir.c`。全量 **132/132** | `.\test.ps1`；`.\bootstrap.ps1 -NoClean`；按函数抽取 `.asm` 的 `sub rsp` 与 `mov eax, <frame>` |
 | 2026-11-17T16:01:26+08:00 | 入库前在提交 `0600040` 的工作区上复跑 `.\verify.ps1`：Debug 重建（372 736 B）+ 全量 **132/132、15 套件、退出码 0**，文档门禁 0/0/0，`VERIFY OK`。本次只做复核，未改代码。**环境噪声一条**：全程每条用例都打印 `[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED]`（删除配额钩子拦下 `tests/_test_tmp` 清理）与 `vcvars64.bat` 内 `reg.exe` 被安全策略拦下，均不影响编译与判定——与 RISK-13/RISK-14 记录的现象同源 | `.\verify.ps1` |
+| 2026-11-17T22:44:00+08:00 | 本轮改动入库为 `1106253`（9 文件，+109/−21），`pre-commit` 输出 `[pre-commit] OK`；工作区归零，§1 基线提交随之改为该提交 | `git log --oneline -1`、`git status --porcelain`（空） |
 | 2026-11-17T22:37:00+08:00 | 本轮收口复核：`.\verify.ps1` 全量 **139/139**、文档门禁 0 / 0 / 48 页、`VERIFY OK`。首跑出现 `bootstrap/bootstrap_test` 60 s 超时（138/139），套件单跑 20/20、重跑全量 139/139，判为环境单例假失败而非回归（见 §3 注） | `.\verify.ps1`（两次）、`.\test.ps1 -Category bootstrap` |
 | 2026-11-17T22:33:00+08:00 | 补内联汇编正向护栏：新增 `asm/inline_asm_features`（`run`，块内标签 + `jl` 回跳 + `lock` 前缀 + `lea` 后 `[rdx + rcx*4]` 索引寻址 + `[sym + 8]` 符号位移 + `;` 一行两语句 + 块注释，期望 `100/25/30`）与 `asm/inline_asm_symbol_index`（`compile_error`，锁住 `[sym + rcx*4]` 的 `LNK2017` 拒绝路径）；渲染器补「符号不得与寄存器混用」判定。全量 **139/139**（asm 8→10），固定点 `554DCF9A…21083A` 未变 | `.\test.ps1`；`.\test.ps1 -Category asm` |
 | 2026-11-17T22:12:00+08:00 | TC-0015 内联汇编改 tatum 语法子集（T-14）：新增 `src/backend/inline_asm.c/.h`（解析 + MASM/GAS 渲染），`IR_ASM` 携带源行号，`x64_ir` 的 `IR_ASM` 分支改调渲染器并把错误冒泡到 `codegen`；`asm/inline_asm` 迁移到新写法，新增 5 条 `compile_error`（`ptr`、`;` 注释、伪指令、宽度歧义、未闭合块注释）。全量 **137/137**（asm 3→8）；固定点 `554DCF9A…21083A` 未变 | `.\test.ps1`；`.\test.ps1 -Category asm`；`.\bootstrap.ps1 -NoClean`；`matumc_gas.exe -S` + MSYS2 `as` |
