@@ -22,6 +22,8 @@ set(SOURCES
     src/backend/inline_asm.c
     src/backend/backend_masm.c
     src/backend/backend_gas.c
+    src/backend/backend_8086.c
+    src/platform/rom8086/rom8086.c
     src/utils.c
 )
 

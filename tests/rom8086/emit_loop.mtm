@@ -1,0 +1,29 @@
+// 16 位 8086 ROM 的发射用例（ADR-0014 / TC-0018）。
+// 只有循环、函数调用、比较都算对，才会走到 'O' 分支；算术错就输出 'X'。
+// 输出走端口 0xE9（Bochs 的 port_e9_hack），不依赖任何 BIOS 中断。
+
+function add(a: i32, b: i32): i32 {
+    return a + b;
+}
+
+function main(): int {
+    let i: i32;
+    i = 0;
+    while (i < 3) {
+        i = add(i, 1);
+    }
+    if (i == 3) {
+        asm {
+            mov al, 79
+            out 0xE9, al
+            mov al, 75
+            out 0xE9, al
+        }
+    } else {
+        asm {
+            mov al, 88
+            out 0xE9, al
+        }
+    }
+    return 0;
+}

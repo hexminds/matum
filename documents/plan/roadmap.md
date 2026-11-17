@@ -1,7 +1,7 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.13
+version: 0.14
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-18
@@ -39,7 +39,7 @@ source_of_truth: true
 | T-11 | 文档站点与索引增强 | 生成站点导航/搜索（当前仅目录） | T-04 | 待办（非阻塞） |
 | T-12 | 里程碑文档审计 | 按 `process/ai-workflow.md` §9 逐项核对 | 每阶段末 | 周期任务 |
 | T-13 | 栈槽复用（治理帧膨胀） | `src/backend/x64_ir.c` 的槽位布局改为活跃区间分配；不改 IR 指令集、`Backend` 契约与语言行为；关闭 RISK-16 剩余部分 | T-05 | 完成（TC-0012，2026-11-16） |
-| T-15 | 16 位 8086 实模式目标（S1 探针起步） | `src/backend/backend_8086.*` + `src/platform/rom8086/`：NASM `-f bin` 产 flat ROM，Bochs 判定；只做整数子集，`f64`/`String`/堆显式拒绝；8086 全覆盖与 BIOS 能力另开卡 | T-05 | **探针中**（ADR-0014 **Accepted** 2026-11-18，TC-0018 Confirmed）：工具链侧已取证——NASM 3.02 可直出 flat 镜像、无需链接器；**Bochs 执行链尚未打通**，且已排除"是我们镜像的问题"——连原厂 BIOS + 标准引导扇区都停在 POST 后的 `prefetch: EIP [00010000]` |
+| T-15 | 16 位 8086 实模式目标（S1 探针起步） | `src/backend/backend_8086.*` + `src/platform/rom8086/`：NASM `-f bin` 产 flat ROM，Bochs 判定；只做整数子集，`f64`/`String`/堆显式拒绝；8086 全覆盖与 BIOS 能力另开卡 | T-05 | **S1 达成**（2026-11-18，TC-0018）：`--target=8086-rom` 已打通 matum -> NASM -> 64KB 镜像 -> Bochs 全链路，`tests/rom8086` 3 条用例（手写对照 BIOS / 循环+调用+分支的发射用例 / `f64` 负向用例）。Bochs 曾经卡住的 `prefetch: EIP [00010000]` 已定位为 **`romimage: address=` 的缓冲错位**（不是我们的镜像问题，详见 `06` §11）；8086 指令全覆盖与 BIOS 能力另开卡 |
 | T-14 | 内联汇编语法改用 tatum 语法 | 现状是 MASM 原文透传（FR-15）；改为 tatum 的汇编语法需要重新定义 FR-15、`asm {}` 的捕获形态与两端（MASM/GAS）方言映射 | T-05 | 完成（TC-0015，2026-11-17）：ADR-0013 转 Accepted，`asm {}` 按 tatum 语法子集解析并由 `src/backend/inline_asm.c` 按方言渲染；子集外写法报 `文件:行: error: inline asm: …` |
 
 ## 3. 执行顺序与范围边界

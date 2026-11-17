@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "8086 ROM 目标",
+    "description": "16 位实模式 ROM（ADR-0014）：matumc --target=8086-rom 发射 NASM 16 位文本，外部 NASM 出 64KB 镜像，Bochs 里以端口 0xE9 输出作执行证据；不支持的特性编译期报错"
+  },
+  "en": {
+    "name": "8086 ROM target",
+    "description": "16-bit real-mode ROM (ADR-0014): matumc --target=8086-rom emits NASM 16-bit text, external NASM produces a 64KB image, and Bochs proves execution via port 0xE9 output; unsupported features are compile errors"
+  },
+  "order": 16
+}

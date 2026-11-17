@@ -1,10 +1,10 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-11-18
 source_of_truth: true
 ---
 
@@ -51,6 +51,7 @@ source_of_truth: true
 - **编译器本体**：无第三方库。链接的系统库仅 `advapi32`（Windows 平台层使用注册表相关 API），其余由 `link` 默认提供。
 - **测试与门禁**：Python 标准库（`pathlib`/`re`/`json`/`subprocess`/`argparse`）、Node 内置模块（`fs`/`path`）、PowerShell 内置 cmdlet。
 - **生成物**：`build/matumc.exe`、`tests/test_reports/{results.json,report.html}`、`documents/site/**`（均不入库或入库但非事实源）。
+- **外部工具（不打包、只调命令行）**：`nasm`（`-f bin` 出 16 位 flat 镜像，`--target=8086-rom` 的唯一汇编器，I-04）与 `bochs`（跑 ROM，`port_e9_hack` 作执行证据）。两者都只在 8086 目标与 `tests/rom8086` 里用到；缺失时该套件显式跳过，不影响 x86-64 链路。路径分别由 `MATUM_NASM` / `MATUM_BOCHS` 覆盖。
 
 ## 5. 暂不引入（白名单外一律需 ADR）
 

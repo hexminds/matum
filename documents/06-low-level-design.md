@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-17
+last_reviewed: 2026-11-18
 source_of_truth: true
 ---
 
@@ -167,6 +167,7 @@ matumc [options] <input.mtm>
   -L, --lib-path <dir> 追加库搜索目录（可重复；值内可用 ; / : 分隔）
   --config <file>      从 JSON 读 lib_paths / lib_path
   --tokens|--ast|--ir  打印中间表示（只针对输入文件）
+  --target=8086-rom    发射 16 位实模式 ROM（ADR-0014，见 §11）
   --verbose            详细输出
   --help               帮助
 ```
@@ -187,7 +188,7 @@ matumc [options] <input.mtm>
 | 项 | 约定 |
 | --- | --- |
 | 用例声明 | 每个套件 `tests/<suite>/test.ps1` 内 `$TestCases` 数组；`Name`/`File`/`Type` 必填 |
-| 用例类型 | `run`、`run_input`、`compile_error`（见 `02-glossary.md` §4） |
+| 用例类型 | `run`、`run_input`、`compile_error`（见 `02-glossary.md` §4）；`tests/rom8086` 另有 `rom` 形态——编译成镜像后在 Bochs 里跑，断言端口 `0xE9` 输出（§11） |
 | 期望值来源 | 手工推导的 `ExpectOutput` / `ExpectErrors`；不得用被测实现输出反向生成 |
 | 隔离 | 每个套件一个 `tests/_test_tmp/<suite>-<pid>/` 工作目录 |
 | 报告 | `tests/test_reports/results.json` + `report.html`（含 Token/AST/IR 快照） |
@@ -196,3 +197,24 @@ matumc [options] <input.mtm>
 ## 10. 变更触发
 
 改动以下任一项都属于 L2（需 ADR）：IR 指令集、调用约定、类型布局、命名规则、诊断最小字段、命令行语义、库搜索顺序、预置库注入方式、测试用例契约。
+
+## 11. 16 位 8086 ROM 目标契约（ADR-0014，S1 子集）
+
+`--target=8086-rom` 是一条**独立于 x86-64 的发射路径**：同一份平台无关 IR（§2），换一个指令选择器，产出 NASM 16 位文本，再由**外部 NASM** `-f bin` 做成 flat 镜像。它不改 IR、不改 x86-64 后端、不复用 Win64 调用约定。
+
+| 契约项 | 约定 |
+| --- | --- |
+| 镜像 | 恰好 64KB；`bits 16` + `org 0`；偏移 `0xFFF0` 处是复位向量 `EA <off16> <seg16>`（远跳 `0F000h:_start`） |
+| 段模型 | 单一 64KB 段，`CS = DS = 0xF000`；栈在 `SS = 0x0000`、`SP = 0xFFFE`（物理低端 RAM，落在 ROM 之外） |
+| 入口 | `_start` 建立 `DS`/`SS`/`SP` 后 `call mtm_f_main`，返回后 `cli; hlt` 死循环 |
+| 整数宽度 | 统一 16 位（8086 无 32 位寄存器）；`i64` 与指针类型直接拒绝，不做静默截断 |
+| 调用约定 | 实参从右到左压栈，返回值在 `AX`，调用者清栈；形参读 `[bp+4+2i]`，局部/临时在 `[bp-2-2i]` |
+| 符号命名 | 函数 `mtm_f_<name>`（重载加 `_<index>`），全局 `mtm_g_<name>`；标签带函数符号前缀，避免跨函数撞名 |
+| 比较 | 8086 无 `SETcc`：`cmp` + 条件跳转 + `mov ax,0/1` 展开 |
+| 内联汇编 | 按 `CODEGEN_NASM16` 方言渲染：内存操作数没有 `ptr`、不做 rip 相对寻址 |
+| 能力门禁 | 浮点、`String`、结构体/类、数组、指针解引用、堆、外部/运行时函数一律编译期报错，**不产出 `.bin`** |
+| 汇编器 | 只用外部 `nasm -f bin`（I-04）；路径由 `MATUM_NASM` 指定，缺省找 `PATH` 里的 `nasm` |
+| 判定手段 | Bochs（`bochs.exe`，`port_e9_hack` 打开）：`asm { out 0xE9, al }` 写出的字节进标准输出，作为"代码真的执行了"的机器可判定证据 |
+
+**关于 `romimage` 的一个坑（写在这里避免再踩）**：Bochs 3.1 的 `romimage:` **不要**写 `address=`。`load_BIOS` 把镜像写到 `romaddress & BIOS_MASK` 处，而读路径用 `BIOS_MAP_LAST128K()` 把 `0xE0000-0xFFFFF` 映到 4MB 缓冲的最后 128KB；一旦显式给出 `address=0xE0000/0xF0000`，两边错位，ROM 在客户机里读回来全是 `0xFF`。表象是"复位后 CPU 执行 `0x0000` 段的零字节，跑到 `EIP=0x10000` 越界，报 `prefetch: EIP [00010000] > CS.limit [0000ffff]`"，而且与镜像内容无关（`jmp $` 的复位向量也一样）。省略 `address=` 时 `romaddress = ~(size-1)`，两边才对得上。`tests/rom8086/test.ps1` 里生成 `bochsrc` 的那段代码带着这条注释。
+

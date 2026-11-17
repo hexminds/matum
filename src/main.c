@@ -13,6 +13,7 @@
 #include "codegen.h"
 #include "utils.h"
 #include "platform/platform.h"
+#include "platform/rom8086/rom8086.h"
 
 static void print_usage(const char *prog) {
     printf("matum compiler v0.0.1\n");
@@ -29,6 +30,8 @@ static void print_usage(const char *prog) {
            platform_path_list_separator());
     printf("  --config <file>       Read library search directories from a JSON file\n");
     printf("              (keys: \"lib_paths\" array or \"lib_path\" string)\n");
+    printf("  --target=8086-rom     Emit a 16-bit real-mode ROM via external NASM\n");
+    printf("              (`nasm -f bin`); needs MATUM_NASM or nasm on PATH\n");
     printf("  --verbose   Verbose output\n");
     printf("  --help      Show this help\n");
     printf("\nEnvironment:\n");
@@ -510,6 +513,7 @@ int main(int argc, char **argv) {
     int dump_tokens = 0;
     int dump_ast = 0;
     int dump_ir = 0;
+    int target_8086 = 0;
     char runtime_path[1024];
     const char *cli_lib_paths[16];
     int cli_lib_path_count = 0;
@@ -539,6 +543,15 @@ int main(int argc, char **argv) {
             config_file = argv[++i];
         } else if (strcmp(argv[i], "--verbose") == 0) {
             g_verbose = 1;
+        } else if (strncmp(argv[i], "--target=", 9) == 0) {
+            /* ADR-0014：16 位 8086 实模式 ROM 是唯一可选的非默认目标 */
+            if (strcmp(argv[i] + 9, "8086-rom") == 0) {
+                target_8086 = 1;
+            } else {
+                fprintf(stderr, "error: unknown target '%s' (supported: 8086-rom)\n",
+                        argv[i] + 9);
+                return 1;
+            }
         } else if (argv[i][0] != '-') {
             input_file = argv[i];
         } else {
@@ -668,10 +681,13 @@ int main(int argc, char **argv) {
     char *asm_code;
     if (dump_ir) {
         printf("=== IR (TAC) ===\n");
-        codegen_set_ir_dump(1, user_stmt_start);
     }
+    codegen_set_ir_dump(dump_ir, user_stmt_start);
     codegen_set_source_path(input_file);
-    asm_code = codegen_generate(ast, platform_codegen_target());
+    if (target_8086)
+        asm_code = codegen_generate_8086(ast);
+    else
+        asm_code = codegen_generate(ast, platform_codegen_target());
     if (codegen_had_error()) {
         free(asm_code);
         ast_free(ast);
@@ -682,7 +698,7 @@ int main(int argc, char **argv) {
         free(source);
         return 1;
     }
-    const char *asm_ext = platform_asm_ext();
+    const char *asm_ext = target_8086 ? ".asm" : platform_asm_ext();
 
     char default_asm_file[512];
     if (!output_asm) {
@@ -707,6 +723,27 @@ int main(int argc, char **argv) {
     if (asm_only) {
         if (g_verbose)
             printf("Assembly generation complete. -S was specified, skipping assemble.\n");
+    } else if (target_8086) {
+        /* 16 位 ROM：外部 NASM `-f bin` 直出 flat 镜像，不需要链接器 */
+        char default_bin_file[512];
+        const char *bin_name = output_exe;
+        if (!bin_name) {
+            snprintf(default_bin_file, sizeof(default_bin_file), "%s", input_file);
+            char *dot = strrchr(default_bin_file, '.');
+            if (dot && strcmp(dot + 1, MATUM_SRC_EXT) == 0) {
+                snprintf(dot, sizeof(default_bin_file) - (dot - default_bin_file),
+                         "%s", ".bin");
+            } else {
+                strcat(default_bin_file, ".bin");
+            }
+            bin_name = default_bin_file;
+        }
+        if (rom8086_assemble(output_asm, bin_name) != 0) {
+            fprintf(stderr, "error: ROM assembly failed\n");
+            return 1;
+        }
+        if (g_verbose)
+            printf("ROM image: %s\n", bin_name);
     } else {
         const char *exe_name = output_exe ? output_exe : platform_default_exe_name(input_file);
         int ret = platform_assemble_link(output_asm, exe_name);

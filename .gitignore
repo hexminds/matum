@@ -11,6 +11,13 @@
 *.asm
 *.s
 
+# 例外：8086 ROM 套件里有一份**手写**的对照 BIOS（不是 matum 产物），
+# 它是判定通道的环境用例，必须入库（ADR-0014 / TC-0018）
+!tests/rom8086/*.asm
+
+# 8086 ROM 目标的镜像产物（由 nasm 生成，可复现）
+tests/rom8086/*.bin
+
 # C compiler scratch output
 out.c
 out2.c

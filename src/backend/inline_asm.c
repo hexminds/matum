@@ -561,6 +561,17 @@ static void format_operand(const AsmOperand *op, CodegenTarget target,
         return;
     }
     const char *sz = size_name(op->size);
+
+    /* NASM（16 位 ROM 目标）：内存操作数写作 `word [sym]`，
+     * 没有 `ptr` 关键字，也不做 rip 相对寻址。 */
+    if (target == CODEGEN_NASM16) {
+        if (sz)
+            snprintf(out, cap, "%s [%s]", sz, op->text);
+        else
+            snprintf(out, cap, "[%s]", op->text);
+        return;
+    }
+
     const char *rip = (target == CODEGEN_GAS && op->mem_symbol) ? "rip + " : "";
     if (sz)
         snprintf(out, cap, "%s ptr [%s%s]", sz, rip, op->text);

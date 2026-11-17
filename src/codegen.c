@@ -4,6 +4,7 @@
 #include "codegen.h"
 #include "ir/irgen.h"
 #include "backend/x64_ir.h"
+#include "backend/backend_8086.h"
 
 /*
  * 代码生成入口（编排层）。
@@ -62,5 +63,39 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
         return NULL;
     }
     ir_free_program(ir);
+    return asm_text;
+}
+
+char *codegen_generate_8086(ASTNode *program) {
+    g_codegen_error = 0;
+
+    /* 能力门禁放在最前面：AST 带行号，能在用户写错类型的那一行报错；
+     * 只走 IR 的话行号在 IR 阶段已经丢了（IrInstr 只有 IR_ASM 带 line）。 */
+    if (target8086_check_ast(program, g_user_stmt_start, g_src_path) != 0) {
+        g_codegen_error = 1;
+        return NULL;
+    }
+
+    IrProgram *ir = irgen_build(program, g_user_stmt_start, g_src_path);
+    if (!ir) {
+        g_codegen_error = 1;
+        return NULL;
+    }
+    if (irgen_had_error()) {
+        ir_free_program(ir);
+        g_codegen_error = 1;
+        return NULL;
+    }
+
+    if (g_dump_ir)
+        ir_print_program(ir, 1);
+
+    char *asm_text = emit8086_program(ir, g_src_path);
+    ir_free_program(ir);
+    if (!asm_text || emit8086_had_error()) {
+        free(asm_text);
+        g_codegen_error = 1;
+        return NULL;
+    }
     return asm_text;
 }

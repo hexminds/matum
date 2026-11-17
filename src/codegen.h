@@ -7,6 +7,11 @@
 /* CodegenTarget 枚举已移至 backend/backend.h（目标后端抽象的一部分） */
 
 char *codegen_generate(ASTNode *program, CodegenTarget target);
+
+/* 16 位 8086 实模式 ROM 目标（ADR-0014）：先做带行号的能力门禁，
+ * 再走 IR，最后由 backend_8086 发射 NASM 文本。 */
+char *codegen_generate_8086(ASTNode *program);
+
 int codegen_had_error(void);
 
 /* 调试支持（--ir）：enabled 为真时把三地址码打印到 stdout；
