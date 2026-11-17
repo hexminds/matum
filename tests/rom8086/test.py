@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""tests/rom8086/test.py - 16 位 8086 实模式 ROM 目标（ADR-0014 / TC-0018 / TC-0019）
+"""tests/rom8086/test.py - 16 位 8086 实模式 ROM 目标（ADR-0014 / ADR-0015 / TC-0018~0020）
 
 这个套件与其它套件不同：判定不在「程序输出对比」，而在「ROM 在模拟器里
 真的跑到我们自己的代码」。因此它需要两个外部工具：
@@ -247,6 +247,43 @@ def case_emit_loop(report, compiler, nasm, bochs, workdir):
                       "matumc --target=8086-rom emit_loop.mtm")
 
 
+def case_image_contract(report, compiler, nasm, workdir):
+    """镜像契约（ADR-0015）：恰好 64KB + 整块校验和 mod 256 == 0 +
+    复位向量在 0xFFF0 + 数据镜像有 start/end 标签 + 启动桩真的拷数据。
+
+    这几条只要坏一条，镜像在真机/模拟器上的行为就不可信：尺寸不对说明
+    复位向量错位，校验和不为零说明 8086 复位规范不满足，缺标签或没有
+    rep movsb 说明全局对象根本没有落到 RAM——而后者在 Bochs 里可能只表现
+    为「某个变量值不对」，极难反查。"""
+    code, out, asm_path, bin_path, work_src = compile_rom(
+        compiler, nasm, "s3_ram.mtm", workdir)
+    ok = code == 0 and os.path.isfile(asm_path) and os.path.isfile(bin_path)
+    detail = "exit=%d %s" % (code, out.strip()[:300])
+    if ok:
+        with open(bin_path, "rb") as f:
+            image = f.read()
+        checksum = sum(image) % 256
+        if len(image) != 65536:
+            ok, detail = False, "ROM 长度 %d != 65536" % len(image)
+        elif checksum != 0:
+            ok, detail = False, "整块校验和 mod 256 = %d（应为 0）" % checksum
+        elif image[0xFFF0] != 0xEA:
+            ok, detail = False, "复位向量首字节 0x%02X != 0xEA" % image[0xFFF0]
+    if ok:
+        asm_text = decode_text(asm_path)
+        has_labels = ("mtm_data_start:" in asm_text and
+                      "mtm_data_end:" in asm_text)
+        has_copy = "rep movsb" in asm_text
+        if not has_labels:
+            ok, detail = False, "asm 里缺 mtm_data_start/mtm_data_end 标签"
+        elif not has_copy:
+            ok, detail = False, "启动桩没有 rep movsb（数据镜像没拷到 RAM）"
+    return report.add("rom8086/image", ok, "64KB + 校验和 0 + EA @0xFFF0 + 数据镜像拷贝",
+                      "契约全满足" if ok else detail,
+                      "tests/rom8086/s3_ram.mtm",
+                      "matumc --target=8086-rom s3_ram.mtm")
+
+
 def case_positive_exact(report, compiler, nasm, bochs, workdir, src_name,
                         expect, label):
     """正向：断言 0xE9 上的整串输出与 expect 逐字符相等（不是子串包含）。
@@ -345,6 +382,10 @@ def main():
         # 每项检查输出一个 '1'，共 23 项；整串比对，多一项少一项都算失败。
         case_positive_exact(report, compiler, nasm, bochs, workdir,
                             "s2_arith.mtm", "1" * 23, "s2_arith")
+        # S3a：可写 RAM 数据段。五项各打一个字符，哪一位是 0 就是哪项坏了。
+        case_positive_exact(report, compiler, nasm, bochs, workdir,
+                            "s3_ram.mtm", "1" * 5, "s3_ram")
+        case_image_contract(report, compiler, nasm, workdir)
         case_reject(report, compiler, nasm, workdir,
                     "reject_f64.mtm", "reject_f64",
                     "reject_f64.mtm:3: error: floating point is not supported on target 8086-rom")
@@ -358,11 +399,8 @@ def main():
                     "reject_local_array.mtm", "reject_local_array",
                     "reject_local_array.mtm:4: error: local arrays are not supported on target 8086-rom")
         case_reject(report, compiler, nasm, workdir,
-                    "reject_write_global.mtm", "reject_write_global",
-                    "reject_write_global.mtm:6: error: writing global 'counter' is not supported on target 8086-rom")
-        case_reject(report, compiler, nasm, workdir,
-                    "reject_deref_write.mtm", "reject_deref_write",
-                    "reject_deref_write.mtm:6: error: writing through a pointer is not supported on target 8086-rom")
+                    "reject_local_address.mtm", "reject_local_address",
+                    "reject_local_address.mtm:5: error: taking the address of a local variable is not supported on target 8086-rom")
     except Exception:
         # 用例内部抛异常时也必须交出结果：编排壳靠这一行判定，
         # 没有它整条套件会变成一条不含信息的 FAIL。

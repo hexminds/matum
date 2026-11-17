@@ -301,8 +301,14 @@ def build_index(rendered: list[tuple[str, str, dict[str, str]]]) -> str:
     return page("Matum 文档站点", "", "\n".join(parts), {"doc_id": "SITE", "version": "—", "status": "Generated"})
 
 
-def generate(out_dir: Path) -> tuple[int, list[str]]:
-    written = 0
+def render_pages() -> dict[str, str]:
+    """把所有文档渲染成 {产物相对路径: HTML 文本}，最后一项是 index.html。
+
+    纯内存，不落盘：`--check` 只要重新渲染一遍再和产物比对，不需要临时目录。
+    这一条是被环境逼出来的——宿主按回合限制删除次数（RISK-13/14），额度用尽时
+    进程会被直接掐掉（不是抛异常，`try/except` 兜不住），于是"清理临时目录"变成了
+    门禁假红的来源。少写一次磁盘，就少一个能假红的地方。"""
+    pages: dict[str, str] = {}
     rendered: list[tuple[str, str, dict[str, str]]] = []
     for src in collect_sources():
         rel = src.relative_to(REPO_ROOT).as_posix()
@@ -312,12 +318,18 @@ def generate(out_dir: Path) -> tuple[int, list[str]]:
         out_rel = rel[:-3] + ".html"
         if out_rel.startswith("documents/"):
             out_rel = out_rel[len("documents/") :]
+        pages[out_rel] = page(title, out_rel, fix_links(body, rel), meta)
+    pages["index.html"] = build_index(rendered)
+    return pages
+
+
+def generate(out_dir: Path) -> tuple[int, list[str]]:
+    pages = render_pages()
+    for out_rel, text in pages.items():
         dest = out_dir / out_rel
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(page(title, out_rel, fix_links(body, rel), meta), encoding="utf-8", newline="\n")
-        written += 1
-    (out_dir / "index.html").write_text(build_index(rendered), encoding="utf-8", newline="\n")
-    return written, []
+        dest.write_text(text, encoding="utf-8", newline="\n")
+    return len(pages) - 1, []
 
 
 def main() -> int:
@@ -329,22 +341,15 @@ def main() -> int:
         if not OUT_DIR.exists():
             print(f"ERROR {OUT_DIR} 不存在，请先运行 python tools/gen_docs_site.py")
             return 1
-        tmp = OUT_DIR.parent / ".site-check"
-        if tmp.exists():
-            shutil.rmtree(tmp)
-        tmp.mkdir(parents=True, exist_ok=True)
+        # 纯内存比对：没有临时目录，也就没有「清理被环境拦下」这条假红路径
+        # （RISK-13/14：宿主的删除配额用尽时会直接掐掉进程）。
         diff: list[str] = []
-        try:
-            generate(tmp)
-            for path in sorted(tmp.rglob("*.html")):
-                rel = path.relative_to(tmp)
-                target = OUT_DIR / rel
-                if not target.exists():
-                    diff.append(f"缺少 {rel.as_posix()}")
-                elif target.read_text(encoding="utf-8") != path.read_text(encoding="utf-8"):
-                    diff.append(f"已过期 {rel.as_posix()}")
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+        for out_rel, text in sorted(render_pages().items()):
+            target = OUT_DIR / out_rel
+            if not target.exists():
+                diff.append(f"缺少 {out_rel}")
+            elif target.read_text(encoding="utf-8") != text:
+                diff.append(f"已过期 {out_rel}")
         for d in diff:
             print(f"ERROR {d}")
         print()

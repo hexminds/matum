@@ -1,0 +1,80 @@
+// S3a 能力用例（ADR-0015 / TC-0020）：可写 RAM 数据段。
+//
+// 段模型：CS = 0xF000（ROM：代码 + 数据初值镜像），DS = SS = 0x1000（RAM 数据段）。
+// 启动桩把 mtm_data_start..mtm_data_end 整块 rep movsb 到 DS:0，所以全局对象
+// 既有初值又可写；S2 时期被门禁拒绝的三类写法（写全局标量 / 写数组元素 /
+// 通过指针写）在这里必须全部生效。
+//
+// 判定：五项检查各输出一个字符（'1' 通过 / '0' 失败），最后换行。
+// 期望整行 "11111"——哪一位是 0 就说明哪一项坏了。
+
+let seed: u16 = 0x5A5A;
+let counter: int = 0;
+let table: i8[8];
+let words: u16[4];
+
+function put(ok: bool): void {
+    if (ok) {
+        asm {
+            mov al, 49
+            out 0xE9, al
+        }
+    } else {
+        asm {
+            mov al, 48
+            out 0xE9, al
+        }
+    }
+}
+
+function bump(): void {
+    counter = counter + 1;
+}
+
+function sum_table(n: int): int {
+    let i: int = 0;
+    let s: int = 0;
+    while (i < n) {
+        s = s + table[i];
+        i = i + 1;
+    }
+    return s;
+}
+
+function main(): int {
+    // 1 初值拷贝：ROM 里的镜像要真的落到 RAM 数据段
+    put(seed == 0x5A5A);
+
+    // 2 写全局标量：由另一个函数写，跨栈帧
+    bump();
+    bump();
+    bump();
+    put(counter == 3);
+
+    // 3 写全局数组元素（i8，步长 1），0..7 求和为 28
+    let i: int = 0;
+    while (i < 8) {
+        table[i] = i;
+        i = i + 1;
+    }
+    put(sum_table(8) == 28);
+
+    // 4 通过指针写：near pointer 指向数据段，写入必须生效
+    let p: pointer(i8) = address(table[0]);
+    dereference(p) = 9;
+    put(table[0] == 9);
+
+    // 5 写 u16 数组（步长 2）后读回
+    let j: int = 0;
+    while (j < 4) {
+        words[j] = 1000 + j;
+        j = j + 1;
+    }
+    put(words[0] == 1000 && words[3] == 1003);
+
+    asm {
+        mov al, 10
+        out 0xE9, al
+    }
+    return 0;
+}

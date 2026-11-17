@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-18
@@ -64,6 +64,7 @@ source_of_truth: true
 | [ADR-0012](./adr/0012-keep-documents-dir.md) | 保留 `documents/` 目录名与既有文件名 |
 | [ADR-0013](./adr/0013-inline-asm-tatum-subset.md) | 内联汇编改用 tatum 语法的受限子集（Proposed） |
 | [ADR-0014](./adr/0014-8086-real-mode-target.md) | 新增 16 位 8086 实模式目标（NASM flat ROM），以 Bochs 判定 |
+| [ADR-0015](./adr/0015-8086-writable-ram-data-segment.md) | 8086 ROM 引入可写 RAM 数据段（DS = SS = 0x1000），全局对象可写 |
 
 ### 3.2 计划与状态
 

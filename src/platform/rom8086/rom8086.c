@@ -58,6 +58,67 @@ static void quote_path(const char *in, char *out, size_t cap) {
     snprintf(out, cap, "\"%s\"", in);
 }
 
+/* 8086 复位规范要求 ROM 的最后两个字节是「校验和字段」：整块 64KB 的字节和
+ * mod 256 == 0。汇编器读不到自己刚产出的字节，所以这一步只能由平台层补。
+ * 这不是链接步骤（I-04）：目标码仍然 100% 来自 NASM，这里只定稿一个字节。 */
+#define ROM_IMAGE_SIZE 65536
+#define ROM_CHECKSUM_OFFSET (ROM_IMAGE_SIZE - 1)
+
+static int finalize_image(const char *bin_file) {
+    FILE *f = fopen(bin_file, "rb");
+    if (!f) {
+        diag_error(NULL, 0, 0, "rom8086: cannot read back ROM image '%s'", bin_file);
+        return -1;
+    }
+
+    /* 64KB 不放在栈上：这个函数可能在深调用链里被调，static 缓冲更稳 */
+    static unsigned char image[ROM_IMAGE_SIZE];
+    size_t got = fread(image, 1, sizeof(image), f);
+
+    /* 多读一个字节：能读到说明镜像超长，说明复位向量与数据段布局都不可信 */
+    unsigned char probe = 0;
+    size_t extra = fread(&probe, 1, 1, f);
+    fclose(f);
+
+    if (got != ROM_IMAGE_SIZE || extra != 0) {
+        diag_error(NULL, 0, 0,
+                   "rom8086: assembled image is %s 64KB (%zu bytes%s); the reset vector must sit at "
+                   "image offset 0xFFF0, so the payload has to fit below it",
+                   got < ROM_IMAGE_SIZE ? "smaller than" : "larger than", got,
+                   extra ? " and more" : "");
+        return -1;
+    }
+
+    unsigned sum = 0;
+    for (size_t i = 0; i < ROM_CHECKSUM_OFFSET; i++)
+        sum += image[i];
+    unsigned char want = (unsigned char)((0x100u - (sum & 0xFFu)) & 0xFFu);
+
+    if (image[ROM_CHECKSUM_OFFSET] == want)
+        return 0;   /* 已经是定稿状态（重复汇编同一份源码） */
+
+    f = fopen(bin_file, "r+b");
+    if (!f) {
+        diag_error(NULL, 0, 0, "rom8086: cannot reopen ROM image '%s' to write the checksum",
+                   bin_file);
+        return -1;
+    }
+    if (fseek(f, ROM_CHECKSUM_OFFSET, SEEK_SET) != 0 ||
+        fputc(want, f) == EOF) {
+        fclose(f);
+        diag_error(NULL, 0, 0,
+                   "rom8086: failed to write the ROM checksum byte at offset 0x%X",
+                   ROM_CHECKSUM_OFFSET);
+        return -1;
+    }
+    fclose(f);
+
+    if (g_verbose)
+        printf("ROM checksum: 0x%02X at offset 0x%X (whole-image sum %% 256 = 0)\n",
+               want, ROM_CHECKSUM_OFFSET);
+    return 0;
+}
+
 int rom8086_assemble(const char *asm_file, const char *bin_file) {
     if (!asm_file || !bin_file) {
         diag_error(NULL, 0, 0, "rom8086: missing input or output file");
@@ -106,5 +167,5 @@ int rom8086_assemble(const char *asm_file, const char *bin_file) {
                    bin_file);
         return -1;
     }
-    return 0;
+    return finalize_image(bin_file);
 }

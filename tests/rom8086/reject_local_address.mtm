@@ -1,0 +1,7 @@
+// 负向用例：只有数据段的全局对象有稳定偏移，局部变量的栈槽没有可表达的
+// 16 位绝对地址，取地址一律编译期拒绝（ADR-0015 决策 3）。
+function main(): int {
+    let x: int = 5;
+    let p: pointer(int) = address(x);
+    return dereference(p);
+}

@@ -28,3 +28,4 @@
 | TC-0017 | 模块阶段诊断补行号，收口 G2「compile_error 全部带行号断言」 | L1 | Done |
 | TC-0018 | S1 探针：matum 产出可启动 16 位 ROM，Bochs 里留下可比对证据 | L3 | Done |
 | TC-0019 | S2 指令覆盖：宽度细分、ROM 只读全局数组/指针、算术与位运算全通，测试脚本迁 Python | L2 | Done |
+| TC-0020 | S3a 可写 RAM 数据段：`DS/SS = 0x1000`、数据镜像启动拷贝、全局可写、ROM 校验和定稿 | L2 | Done |

@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-18
@@ -61,6 +61,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0012 | 保留 `documents/` 目录与既有文档路径 | Accepted | 文档 |
 | ADR-0013 | 内联汇编改用 tatum 语法的受限子集 | Accepted | backend / 语言 |
 | ADR-0014 | 新增 16 位 8086 实模式目标（NASM flat ROM），以 Bochs 判定 | Accepted | backend / platform / 宪章范围 |
+| ADR-0015 | 8086 ROM 引入可写 RAM 数据段（DS = SS = 0x1000），全局对象可写 | Accepted | backend / platform / 8086 内存模型 |
 
 ## 4. 编写规则
 

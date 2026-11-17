@@ -21,10 +21,12 @@
  *       [bp + 6]  第 1 个实参 ...
  *       [bp - n]  第 0 个局部/临时变量（-n 为该槽最低地址）
  *
- * 段模型（S2 的硬边界，写进 06-low-level-design.md §11）：
- *       CS = DS = 0xF000（代码 + 只读数据），SS = 0x0000（栈，向下增长）
- *   指针只是 16 位段内偏移，因此**只能指向 ROM 段内的全局数据**：
- *   取局部变量地址需要跨段指针，8086 的 16 位指针表达不了，编译期拒绝。
+ * 段模型（ADR-0015，写进 06-low-level-design.md §11）：
+ *       CS = 0xF000（ROM：代码 + 数据初值镜像，只读）
+ *       DS = SS = 0x1000（RAM：64KB 数据段，栈从 0xFFFE 向下）
+ *   启动桩把 ROM 里的数据镜像整块 rep movsb 到 DS:（**保持原偏移**），因此代码里的
+ *   [sym] 寻址语义不变，但落在 RAM —— 全局对象可写。
+ *   指针是 16 位段内偏移，指向数据段；取局部变量地址仍未实现（编译期拒绝）。
  */
 
 #define ROM_SIZE 65536
@@ -221,7 +223,14 @@ static int operand_addr(Ctx *c, const IrOperand *op, char *buf, size_t cap) {
 }
 
 /* 把操作数装进指定的 16 位寄存器（ax / bx）。窄类型在这里就完成扩展：
- * 有符号读 cbw，无符号零扩展，之后的比较/算术都按 16 位语义进行。 */
+ * 有符号读 cbw，无符号零扩展，之后的比较/算术都按 16 位语义进行。
+ *
+ * **寄存器契约**：窄类型的扩展路径要经过 AL/AH，因此本函数会破坏 AX。
+ * 唯一保证是「请求的目标寄存器拿到正确的值」，其它寄存器（含目标寄存器
+ * 自身）不受影响。所以调用方**不能在 AX 里留着活值再调 load_operand("bx")**：
+ * 需要两个操作数时，先装 BX 再装 AX（见 IR_BINOP）。
+ * 这条契约曾被 IR_BINOP 违反过——左操作数在 AX 里，右操作数是 1 字节变量时
+ * `mov al, [x]` 把它覆盖掉，`a + b` 被算成 `2 * b`（BUG-014）。 */
 static void load_operand(Ctx *c, const IrOperand *op, const char *reg) {
     char addr[320];
 
@@ -262,15 +271,8 @@ static void store_operand(Ctx *c, const IrOperand *dst, const char *reg) {
     if (c->failed || dst->kind == IRV_NONE)
         return;
 
-    /* 全局数据落在 ROM 段（CS = DS = 0xF000）。往 ROM 写不会报错、
-     * 也不会生效——这是最难查的静默错误，所以编译期就拒绝。
-     * 可写数据段（RAM）留到 S3 的变量区一起做。 */
-    if (dst->kind == IRV_GLOBAL) {
-        fail(c, "writing global '%s' is not supported on target 8086-rom (globals live in ROM; keep mutable state in locals)",
-             dst->name ? dst->name : "?");
-        return;
-    }
-
+    /* 全局对象在数据段（DS = 0x1000 的 RAM），写入是真的生效的（ADR-0015）。
+     * S2 时期这里拒绝写全局，是因为那时全局住在 ROM、写入静默失效。 */
     if (operand_addr(c, dst, addr, sizeof(addr)) != 0) {
         fail(c, "cannot store to operand kind %d on target 8086-rom",
              (int)dst->kind);
@@ -443,7 +445,7 @@ static void emit_instr(Ctx *c, IrInstr *in) {
             mangle_global(in->a.name, sym, sizeof(sym));
             out(c, "    mov ax, %s", sym);
         } else {
-            fail(c, "taking the address of a local variable is not supported on target 8086-rom (function '%s'; stack and ROM live in different segments)",
+            fail(c, "taking the address of a local variable is not supported on target 8086-rom (function '%s'; only data-segment objects have a stable offset)",
                  c->fn->name);
             return;
         }
@@ -459,10 +461,15 @@ static void emit_instr(Ctx *c, IrInstr *in) {
         store_operand(c, &in->dst, "ax");
         return;
 
-    /* *(dst) = a —— S2 里所有可达数据都在 ROM，写一律拒绝 */
+    /* *(dst) = a —— near pointer 指向数据段（RAM），写入生效 */
     case IR_STORE_IND:
-        fail(c, "writing through a pointer is not supported on target 8086-rom (function '%s'; every addressable object lives in ROM in S2)",
-             c->fn->name);
+        load_operand(c, &in->dst, "bx");
+        if (c->failed)
+            return;
+        load_operand(c, &in->a, "ax");
+        if (c->failed)
+            return;
+        out(c, "    mov [bx], %s", width8086(in->type) == 1 ? "al" : "ax");
         return;
 
     /* dst = c[a]，c 是全局数组符号 */
@@ -482,13 +489,21 @@ static void emit_instr(Ctx *c, IrInstr *in) {
         return;
     }
 
-    /* c[a] = b —— 数组在 ROM 里，写不生效，编译期拒绝 */
+    /* c[a] = b —— 数组在数据段（RAM），按元素宽度写入 */
     case IR_STORE_ARR: {
-        char sym2[256];
-        if (array_symbol(c, &in->c, sym2, sizeof(sym2)) != 0)
+        if (array_symbol(c, &in->c, sym, sizeof(sym)) != 0)
             return;
-        fail(c, "writing array '%s' is not supported on target 8086-rom (arrays live in ROM; keep mutable state in locals)",
-             in->c.name ? in->c.name : "?");
+        int scale = scale8086(in->type);
+        load_operand(c, &in->a, "bx");
+        if (c->failed)
+            return;
+        if (scale == 2)
+            out(c, "    shl bx, 1");
+        load_operand(c, &in->b, "ax");
+        if (c->failed)
+            return;
+        out(c, "    mov [%s + bx], %s", sym,
+            width8086(in->type) == 1 ? "al" : "ax");
         return;
     }
 
@@ -617,8 +632,11 @@ static void emit_instr(Ctx *c, IrInstr *in) {
         const char *t = in->text ? in->text : "";
         int is_unsigned = (in->flags & IRF_UNSIGNED) != 0;
 
-        load_operand(c, &in->a, "ax");
+        /* 先 BX 后 AX：窄操作数的扩展会破坏 AX（见 load_operand 的寄存器契约） */
         load_operand(c, &in->b, "bx");
+        if (c->failed)
+            return;
+        load_operand(c, &in->a, "ax");
         if (c->failed)
             return;
 
@@ -809,9 +827,14 @@ char *emit8086_program(IrProgram *ir, const char *path) {
     c.path = path;
 
     buf_append(&cb,
-               "; matum 16-bit 8086 real-mode ROM (S2)\n"
+               "; matum 16-bit 8086 real-mode ROM (S3a)\n"
                "; 由 matumc --target=8086-rom 生成，交给外部 NASM: nasm -f bin\n"
-               "; 单一 64KB 段：CS = DS = 0xF000（代码 + 只读数据），栈在 0x0000:0xFFFE（RAM）\n"
+               "; 段模型（ADR-0015）：\n"
+               ";   CS = 0xF000  ROM：代码 + 数据初值镜像（只读）\n"
+               ";   DS = SS = 0x1000  RAM：64KB 数据段，栈自 0xFFFE 向下\n"
+               "; 启动：数据镜像拷到 DS:（与镜像内偏移相同）-> 建栈 -> call main\n"
+               ";   数据段布局刻意与 ROM 镜像布局一致：符号偏移在两边通用，\n"
+               ";   不需要任何重定位。代价是数据段低端 0..mtm_data_start 不用。\n"
                "\n"
                "bits 16\n"
                "org 0\n"
@@ -819,8 +842,16 @@ char *emit8086_program(IrProgram *ir, const char *path) {
                "_start:\n"
                "    cli\n"
                "    mov ax, cs\n"
-               "    mov ds, ax\n"
-               "    xor ax, ax\n"
+               "    mov ds, ax                  ; 源 = ROM 里的数据镜像\n"
+               "    mov ax, 1000h\n"
+               "    mov es, ax                  ; 目的 = RAM 数据段\n"
+               "    mov si, mtm_data_start\n"
+               "    mov di, mtm_data_start      ; 保持偏移不变，符号两边通用\n"
+               "    mov cx, mtm_data_end - mtm_data_start\n"
+               "    cld\n"
+               "    rep movsb\n"
+               "    mov ax, 1000h\n"
+               "    mov ds, ax                  ; 此后 [sym] 一律落在 RAM\n"
                "    mov ss, ax\n"
                "    mov sp, 0FFFEh\n"
                "    call mtm_f_main\n"
@@ -838,15 +869,14 @@ char *emit8086_program(IrProgram *ir, const char *path) {
     }
 
     if (!c.failed) {
-        int emitted_data = 0;
+        /* 数据镜像：初值（含 bss 的零）连同布局一起留在 ROM，启动桩整块拷到 DS:0。
+         * 两个标签必须始终存在——没有全局变量时 `mov cx, 0` + rep movsb 自然空转。 */
+        buf_append(&cb, "\n; ---- 全局数据镜像（ROM 内初值，启动时拷到 DS:0）----\n"
+                        "mtm_data_start:\n");
         for (int i = 0; i < ir->global_count; i++) {
             IrGlobal *g = &ir->globals[i];
             if (!g->from_input)
                 continue;
-            if (!emitted_data) {
-                buf_append(&cb, "\n; ---- 全局数据（ROM 内，只读）----\n");
-                emitted_data = 1;
-            }
             char sym[256];
             mangle_global(g->name, sym, sizeof(sym));
             int scale = scale8086(g->type);
@@ -862,6 +892,7 @@ char *emit8086_program(IrProgram *ir, const char *path) {
                 buf_appendf(&cb, "%s: %s 0\n", sym, dir);
             }
         }
+        buf_append(&cb, "mtm_data_end:\n");
     }
 
     if (!c.failed) {
@@ -993,7 +1024,7 @@ static int gate_stmt(ASTNode *n, const char *path) {
     case AST_ARRAY_DECL:
         /* 走到这里说明数组声明出现在函数体内（顶层数组由调用方单独放行） */
         diag_error(path, n->line, 0,
-                   "local arrays are not supported on target 8086-rom (variable '%s'; declare it at file scope so it lives in ROM)",
+                   "local arrays are not supported on target 8086-rom (variable '%s'; declare it at file scope so it lives in the RAM data segment)",
                    n->array_name ? n->array_name : "?");
         return -1;
     case AST_STRUCT_DECL:
@@ -1002,23 +1033,17 @@ static int gate_stmt(ASTNode *n, const char *path) {
                    n->struct_name ? n->struct_name : "?");
         return -1;
     case AST_ASSIGN:
-        /* 全局变量住在 ROM 段，写不生效——这类静默失效必须在门禁就报出来 */
-        if (n->assign_name && is_top_name(n->assign_name)) {
-            diag_error(path, n->line, 0,
-                       "writing global '%s' is not supported on target 8086-rom (globals live in ROM; keep mutable state in locals)",
-                       n->assign_name);
-            return -1;
-        }
+        /* 全局对象落在数据段（RAM，ADR-0015），写法与局部一致，直接放行 */
         return gate_expr(n->assign_expr, path);
     case AST_DEREF_ASSIGN:
-        diag_error(path, n->line, 0,
-                   "writing through a pointer is not supported on target 8086-rom (every addressable object lives in ROM in S2)");
-        return -1;
+        /* near pointer 指向数据段，`dereference(p) = v` 是真写 RAM */
+        if (gate_expr(n->deref_target, path) != 0)
+            return -1;
+        return gate_expr(n->deref_value, path);
     case AST_ARRAY_ASSIGN:
-        diag_error(path, n->line, 0,
-                   "writing array '%s' is not supported on target 8086-rom (arrays live in ROM; keep mutable state in locals)",
-                   n->array_assign_name ? n->array_assign_name : "?");
-        return -1;
+        if (gate_expr(n->array_index, path) != 0)
+            return -1;
+        return gate_expr(n->array_assign_expr, path);
     case AST_IF:
         if (gate_expr(n->if_cond, path) != 0)
             return -1;
@@ -1096,7 +1121,7 @@ static int gate_expr(ASTNode *n, const char *path) {
             ASTNode *t = n->unary_expr;
             if (t && t->type == AST_IDENT && !is_top_name(t->value)) {
                 diag_error(path, n->line, 0,
-                           "taking the address of a local variable is not supported on target 8086-rom (stack and ROM live in different segments)");
+                           "taking the address of a local variable is not supported on target 8086-rom (only data-segment objects have a stable offset; use a file-scope variable)");
                 return -1;
             }
         }
