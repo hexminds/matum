@@ -1324,13 +1324,15 @@ ASTNode *parser_parse_program(Parser *p) {
             }
             char *name = parse_module_name(p);
             expect(p, TOK_SEMICOLON, ";");
-            if (!p->had_error)
+            if (!p->had_error) {
                 program->module_name = name;
+                program->module_line = module_token->line;
+            }
             else
                 free(name);
         } else if (t == TOK_IMPORT) {
             module_declaration_allowed = 0;
-            advance(p);
+            Token *import_token = advance(p);
             Token *path = expect(p, TOK_STRING, "module path string");
             char *alias = NULL;
             /* import "x" as alias; （不用保留字 as，避免破坏既有标识符） */
@@ -1342,6 +1344,7 @@ ASTNode *parser_parse_program(Parser *p) {
             }
             expect(p, TOK_SEMICOLON, ";");
             ASTNode *import_node = ast_new_import(path->literal);
+            import_node->line = import_token->line;
             import_node->import_alias = alias;
             ast_add_stmt(program, import_node);
             parser_record_import_alias(p, alias ? strdup(alias)

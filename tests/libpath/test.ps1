@@ -46,7 +46,7 @@ $TestCases = @(
         Name     = "libpath/missing_library"
         File     = "tests/libpath/test_missing_lib.mtm"
         Type     = "compile_error"
-        ExpectErrors = "cannot resolve import 'no_such_library'"
+        ExpectErrors = "test_missing_lib.mtm:2: error: cannot resolve import 'no_such_library'"
     }
 )
 

@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-11-17
 source_of_truth: true
 ---
 
@@ -147,13 +147,15 @@ source_of_truth: true
 tests/basics/test_invalid_literal.mtm:3:11: error: invalid binary literal '0b102'
 tests/class/test_class_err_new_unknown.mtm:2: error: new on unknown class
 tests/asm/inline_asm_ptr.mtm:7: error: inline asm: 'ptr' is not part of the inline asm syntax
-C://src//app//cycle_a.mtm: error: circular import
+tests/modules/cycle_b.mtm:3: error: circular import
 error: cannot read config file 'matum.json'
 ```
 
 语义层的定位来源：`ASTNode` 带 `line` 字段（0 表示未知），parser 在构造节点时就地填行号——字面量、标识符、调用/`new`/字段访问/二元与一元运算这些「会报错」的节点在解析位置直接取值，不从后续 token 反推，避免行号错位。`irgen.c` 的诊断经 `irgen_error_at(node, msg)` 输出，节点行号为 0 时退化为 `<文件>: error: <原因>`（不猜行号）；源文件路径由 `codegen_set_source_path()` 从 `main.c` 传入。`ast.c` 的结构体注册（`unknown base struct`）用声明节点的行号，路径由调用方传入。
 
-仍然没有位置的只有两类：程序级错误（配置/命令行/库搜索路径）只有 `error: <原因>`；`ASTNode` 未填充的节点（如 `AST_BLOCK`、程序根）行号为 0，落在它们身上的诊断不带行号。
+模块层的定位来源（TC-0017）：`AST_PROGRAM` 带 `module_line`（`module` 关键字所在行，0 = 未声明），供「重复模块名」定位；`AST_IMPORT` 节点带行号（`import` 关键字所在行），供「无法解析导入 / 循环导入 / 别名冲突」定位；引用解析类诊断（未知类型、未知符号、私有可见性、歧义重载）用引用处的 `stmt->line` / `node->line` / `method->line`，经 `src/module.c` 内各解析函数的 `line` 形参透传。**循环导入在发起导入的一侧报告**（报 `cycle_b.mtm:3`，不报被重新进入的 `cycle_a.mtm`），因为只有发起侧的文件/行号指向真正越界的那条 `import` 语句。
+
+仍然没有位置的只剩程序级错误：配置/命令行/库搜索路径失败只有 `error: <原因>`（这类错误没有源文件），以及 `ASTNode` 未填充的节点（如 `AST_BLOCK`、程序根）行号为 0 时退化为 `<文件>: error: <原因>`。另有两类**故意不带行号**：`parse failed` 这类汇总行——它下面已经有一条带 `文件:行:列` 的详细诊断，汇总行再报一次位置只会重复；`canonicalize` 失败与内存不足——错误本身就发生在拿到位置之前。
 
 ## 7. 命令行与库搜索契约
 

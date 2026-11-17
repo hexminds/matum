@@ -30,49 +30,49 @@ $TestCases = @(
         Name     = "bootstrap/stage1_err_hex_empty"
         File     = "tests/bootstrap/stage1_err_hex_empty.mtm"
         Type     = "compile_error"
-        ExpectErrors = "invalid hexadecimal literal"
+        ExpectErrors = "stage1_err_hex_empty.mtm:3:18: error: invalid hexadecimal literal"
     }
     @{
         Name     = "bootstrap/stage1_err_hex_alpha"
         File     = "tests/bootstrap/stage1_err_hex_alpha.mtm"
         Type     = "compile_error"
-        ExpectErrors = "invalid hexadecimal literal"
+        ExpectErrors = "stage1_err_hex_alpha.mtm:3:18: error: invalid hexadecimal literal"
     }
     @{
         Name     = "bootstrap/stage1_err_bin_digit"
         File     = "tests/bootstrap/stage1_err_bin_digit.mtm"
         Type     = "compile_error"
-        ExpectErrors = "invalid binary literal"
+        ExpectErrors = "stage1_err_bin_digit.mtm:3:18: error: invalid binary literal"
     }
     @{
         Name     = "bootstrap/stage1_err_oct_digit"
         File     = "tests/bootstrap/stage1_err_oct_digit.mtm"
         Type     = "compile_error"
-        ExpectErrors = "invalid octal literal"
+        ExpectErrors = "stage1_err_oct_digit.mtm:3:18: error: invalid octal literal"
     }
     @{
         Name     = "bootstrap/stage1_err_sep_double"
         File     = "tests/bootstrap/stage1_err_sep_double.mtm"
         Type     = "compile_error"
-        ExpectErrors = "invalid integer literal"
+        ExpectErrors = "stage1_err_sep_double.mtm:3:18: error: invalid integer literal"
     }
     @{
         Name     = "bootstrap/stage1_err_hex_lead_sep"
         File     = "tests/bootstrap/stage1_err_hex_lead_sep.mtm"
         Type     = "compile_error"
-        ExpectErrors = "invalid hexadecimal literal"
+        ExpectErrors = "stage1_err_hex_lead_sep.mtm:3:18: error: invalid hexadecimal literal"
     }
     @{
         Name     = "bootstrap/stage1_err_hex_trail_sep"
         File     = "tests/bootstrap/stage1_err_hex_trail_sep.mtm"
         Type     = "compile_error"
-        ExpectErrors = "invalid hexadecimal literal"
+        ExpectErrors = "stage1_err_hex_trail_sep.mtm:3:18: error: invalid hexadecimal literal"
     }
     @{
         Name     = "bootstrap/stage1_err_neg_prefixed"
         File     = "tests/bootstrap/stage1_err_neg_prefixed.mtm"
         Type     = "compile_error"
-        ExpectErrors = "'-' cannot prefix a hexadecimal, octal or binary literal"
+        ExpectErrors = "stage1_err_neg_prefixed.mtm:3: error: '-' cannot prefix a hexadecimal, octal or binary literal"
     }
 )
 
@@ -157,14 +157,14 @@ if (Test-Path $stage1) {
 
     # 2) error path: stage1 must reject invalid literals with matching messages
     $errCases = @(
-        @{ File = "tests/bootstrap/stage1_err_hex_empty.mtm";     Expect = "invalid hexadecimal literal" }
-        @{ File = "tests/bootstrap/stage1_err_hex_alpha.mtm";     Expect = "invalid hexadecimal literal" }
-        @{ File = "tests/bootstrap/stage1_err_bin_digit.mtm";     Expect = "invalid binary literal" }
-        @{ File = "tests/bootstrap/stage1_err_oct_digit.mtm";     Expect = "invalid octal literal" }
-        @{ File = "tests/bootstrap/stage1_err_sep_double.mtm";    Expect = "invalid integer literal" }
-        @{ File = "tests/bootstrap/stage1_err_hex_lead_sep.mtm";  Expect = "invalid hexadecimal literal" }
-        @{ File = "tests/bootstrap/stage1_err_hex_trail_sep.mtm"; Expect = "invalid hexadecimal literal" }
-        @{ File = "tests/bootstrap/stage1_err_neg_prefixed.mtm";  Expect = "'-' cannot prefix a hexadecimal, octal or binary literal" }
+        @{ File = "tests/bootstrap/stage1_err_hex_empty.mtm"; Expect = "stage1_err_hex_empty_s1.mtm:3: error: invalid hexadecimal literal" }
+        @{ File = "tests/bootstrap/stage1_err_hex_alpha.mtm"; Expect = "stage1_err_hex_alpha_s1.mtm:3: error: invalid hexadecimal literal" }
+        @{ File = "tests/bootstrap/stage1_err_bin_digit.mtm"; Expect = "stage1_err_bin_digit_s1.mtm:3: error: invalid binary literal" }
+        @{ File = "tests/bootstrap/stage1_err_oct_digit.mtm"; Expect = "stage1_err_oct_digit_s1.mtm:3: error: invalid octal literal" }
+        @{ File = "tests/bootstrap/stage1_err_sep_double.mtm"; Expect = "stage1_err_sep_double_s1.mtm:3: error: invalid integer literal" }
+        @{ File = "tests/bootstrap/stage1_err_hex_lead_sep.mtm"; Expect = "stage1_err_hex_lead_sep_s1.mtm:3: error: invalid hexadecimal literal" }
+        @{ File = "tests/bootstrap/stage1_err_hex_trail_sep.mtm"; Expect = "stage1_err_hex_trail_sep_s1.mtm:3: error: invalid hexadecimal literal" }
+        @{ File = "tests/bootstrap/stage1_err_neg_prefixed.mtm"; Expect = "stage1_err_neg_prefixed_s1.mtm:3: error: '-' cannot prefix a hexadecimal, octal or binary literal" }
     )
     foreach ($c in $errCases) {
         $name = "bootstrap/" + [IO.Path]::GetFileNameWithoutExtension($c.File) + " (stage1)"

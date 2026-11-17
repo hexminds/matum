@@ -649,6 +649,7 @@ int main(int argc, char **argv) {
 
     ASTNode *merged = ast_new_program();
     merged->module_name = ast->module_name;
+    merged->module_line = ast->module_line;
     ast->module_name = NULL;
     /* 合并顺序：预置库语句在前，输入文件语句在后；记录输入起始下标，
      * 供 --ir 只输出输入文件产生的函数/全局变量。 */

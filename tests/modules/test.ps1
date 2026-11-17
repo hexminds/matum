@@ -30,37 +30,37 @@ $TestCases = @(
         Name     = "modules/test_private_access"
         File     = "tests/modules/test_private_access.mtm"
         Type     = "compile_error"
-        ExpectErrors = "test_private_access.mtm: error: symbol 'private_offset' is private"
+        ExpectErrors = "test_private_access.mtm:5: error: symbol 'private_offset' is private"
     }
     @{
         Name     = "modules/test_circular_import"
         File     = "tests/modules/test_circular_import.mtm"
         Type     = "compile_error"
-        ExpectErrors = "cycle_a.mtm: error: circular import"
+        ExpectErrors = "cycle_b.mtm:3: error: circular import"
     }
     @{
         Name     = "modules/test_export_conflict"
         File     = "tests/modules/test_export_conflict.mtm"
         Type     = "compile_error"
-        ExpectErrors = "ambiguous"
+        ExpectErrors = "test_export_conflict.mtm:6: error: ambiguous symbol 'shared_value'"
     }
     @{
         Name     = "modules/test_duplicate_module_name"
         File     = "tests/modules/test_duplicate_module_name.mtm"
         Type     = "compile_error"
-        ExpectErrors = "duplicate module name"
+        ExpectErrors = "duplicate_a.mtm:1: error: duplicate module name 'repeated'"
     }
     @{
         Name     = "modules/test_module_statement_order"
         File     = "tests/modules/test_module_statement_order.mtm"
         Type     = "compile_error"
-        ExpectErrors = "module declaration must appear once"
+        ExpectErrors = "test_module_statement_order.mtm:3: error: module declaration must appear once"
     }
     @{
         Name     = "modules/test_invalid_module_name"
         File     = "tests/modules/test_invalid_module_name.mtm"
         Type     = "compile_error"
-        ExpectErrors = "invalid module name"
+        ExpectErrors = "test_invalid_module_name.mtm:2: error: invalid module name 'invalid..name'"
     }
     @{
         Name     = "modules/test_numeric_module_name"
@@ -84,13 +84,13 @@ $TestCases = @(
         Name     = "modules/test_namespace_private"
         File     = "tests/modules/test_namespace_private.mtm"
         Type     = "compile_error"
-        ExpectErrors = "private"
+        ExpectErrors = "test_namespace_private.mtm:7: error: symbol 'a.hidden' is private"
     }
     @{
         Name     = "modules/test_namespace_alias_conflict"
         File     = "tests/modules/test_namespace_alias_conflict.mtm"
         Type     = "compile_error"
-        ExpectErrors = "ambiguous import alias"
+        ExpectErrors = "test_namespace_alias_conflict.mtm:5: error: ambiguous import alias 'x'"
     }
 )
 

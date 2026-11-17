@@ -1,10 +1,10 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.11
+version: 0.12
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-16
+last_reviewed: 2026-11-17
 source_of_truth: true
 ---
 
@@ -70,9 +70,9 @@ M1 收口（T-05）──▶ M3（T-06 / T-07 / T-08）──▶ Gate G2 ──�
 ### G2：可移植性与健壮性（M3）
 
 - [x] GAS 路径：**走「明确写下不支持」分支**（2026-11-17）——FR-20 改为只承诺 MASM，T-06 关闭为不做，RISK-02 关闭。理由与保留代码的处置见 `plan/risks.md` RISK-02
-- [ ] `compile_error` 用例全部带行号断言
+- [x] `compile_error` 用例全部带行号断言（TC-0017，2026-11-17）：`modules` / `libpath` / `bootstrap` 三个套件共 17 条断言由纯文案收紧为 `文件名:行[:列]:`，红阶段 7 条真红、绿阶段 142/142
 - [x] `limits` 套件覆盖到 5000 符号 / 5000 字面量（TC-0011，2026-11-16）：5000 结构体 / 枚举常量 / 全局变量 / 函数与 5000+5000 字面量成为常驻用例，由 `tests/limits/gen_scale.py` 生成；做规模探针时先撞上的是 BUG-011（大栈帧 AV），已由 TC-0010 修复
-- [ ] 诊断格式统一（文件:行: 原因）
+- [x] 诊断格式统一（文件:行: 原因）（TC-0017，2026-11-17）：模块阶段 19 处诊断为 0 行号的位置补齐（`AST_PROGRAM.module_line` + `AST_IMPORT.line` + 引用处行号透传），循环导入改为在发起导入侧报告；剩余无位置的只有程序级错误（配置/命令行/库搜索路径）
 
 ## 5. 风险与后续
 

@@ -25,3 +25,4 @@
 | TC-0014 | 语义诊断带位置：ASTNode 加行号、irgen 传源路径（GAP-04 收尾） | L2 | Done |
 | TC-0015 | 内联汇编改用 tatum 语法子集（T-14，ADR-0013） | L2 | Done |
 | TC-0016 | 自举前端固定数组上限登记与超限显式终止（T-08） | L1 | Done |
+| TC-0017 | 模块阶段诊断补行号，收口 G2「compile_error 全部带行号断言」 | L1 | Done |

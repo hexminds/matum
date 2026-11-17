@@ -84,6 +84,7 @@ typedef struct ASTNode {
 
     /* AST_PROGRAM, AST_BLOCK */
     char *module_name;      /* AST_PROGRAM: optional declared module name */
+    int module_line;        /* AST_PROGRAM: `module` 关键字所在行（0 = 未声明） */
     struct ASTNode **stmts;
     int stmt_count;
     int stmt_cap;
