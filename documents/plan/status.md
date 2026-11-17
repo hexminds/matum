@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.30
+version: 0.31
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-18
@@ -20,8 +20,8 @@ source_of_truth: true
 | --- | --- |
 | 测量时间 | `2026-11-18T04:02:00+08:00`（`.\test.ps1` 全量，Debug 产物）；自举固定点在同轮早前的 `.\bootstrap.ps1 -NoClean` 中测得 |
 | 被测编译器 | `build/matumc.exe`，Debug **433 664 字节**（上一轮 431 616；本轮增量来自 S3a 的启动桩、数据镜像与 `IR_STORE_ARR`/`IR_STORE_IND` 发射，以及平台层的校验和定稿）。Release 侧本轮只在自举链里用过，未单独取全量结论 |
-| 工作区基线提交 | `53557b8 docs(status): 回填 TC-0019 入库提交号与工作区状态（efdc7a6、20 文件 +1422/−327）` |
-| 工作区状态 | **有未提交改动**：TC-0020（S3a 可写 RAM 数据段）的代码、测试、文档与本文件。改动清单见 `.ai/task-cards/TC-0020-rom8086-s3a-writable-ram.md` |
+| 工作区基线提交 | `9593c92 feat(backend): TC-0020 S3a 可写 RAM 数据段——DS/SS = 0x1000、数据镜像启动拷贝、全局可写、ROM 校验和定稿`（19 文件，+667/−118） |
+| 工作区状态 | **干净**（`git status --porcelain` 为空）。本文件是紧随其后的独立提交，只回填提交号与基线 |
 
 环境：
 
@@ -185,6 +185,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-11-18T04:03:50+08:00 | TC-0020 入库为 `9593c92`（19 文件，+667/−118），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error）；工作区归零，§1 基线提交改为该提交。提交前 `.\verify.ps1` 全量 **153/153（16 套件）**、`VERIFY OK`、文档门禁 0/0/0、固定点 `0580094…F02CD` 未变 | `git log -1`、`git status --porcelain`（空）、`.\verify.ps1`、`.\bootstrap.ps1 -NoClean` |
 | 2026-11-18T04:02:00+08:00 | TC-0020 S3a 可写 RAM 数据段（未入库）：段模型改为 `CS=0xF000`（ROM）+ `DS=SS=0x1000`（RAM），启动桩把 `mtm_data_start…mtm_data_end` 整块 `rep movsb` 到相同偏移（零重定位），**全局对象可写**（写标量 / 写数组元素 / 指针写全部落地）；平台层补 ROM 校验字节（整块 64KB 和 mod 256 = 0）。同时修 BUG-014（`a + b` 在 `b` 是 1 字节变量时被算成 `2 * b`）。`rom8086` 10 → 11 条，全量 **153/153（16 套件）**，固定点 `0580094…F02CD` 未变 | `.\test.ps1`（153/153）；`.ai/task-cards/TC-0020-rom8086-s3a-writable-ram.md`；`.\bootstrap.ps1 -NoClean` |
 | 2026-11-18T03:26:00+08:00 | TC-0019 入库为 `efdc7a6`（20 文件，+1422/−327），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error）；工作区归零，§1 基线提交改为该提交 | `git log -1`、`git status --porcelain`（空） |
 | 2026-11-18T03:18:00+08:00 | TC-0019 S2 指令覆盖（未入库）：8086 后端宽度细分为 1/2 字节两档、ROM 内只读全局数组与指针遍历落地、算术与位运算（含 `IRF_UNSIGNED` 两条路径）全通；语言层零改动（曾一度把 `int` 改成独立类型，被 `datatypes/test_type_aliases` 抓住并回退）。新增 7 条 `rom8086` 用例（3 → 10）。同时修 BUG-012（负数全局初值被静默丢成 0）。全量 **152/152（16 套件）**，固定点 `0580094…F02CD` 未变 | `.\test.ps1`（152/152）；`.\bootstrap.ps1 -NoClean`；`.ai/task-cards/TC-0019-rom8086-s2-coverage.md` |
