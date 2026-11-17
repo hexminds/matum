@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.14
+version: 0.15
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-17
@@ -20,8 +20,8 @@ source_of_truth: true
 | --- | --- |
 | 测量时间 | `2026-11-17T18:06:00+08:00`（`verify.ps1` 内部重建 Debug 后跑全量 + 文档门禁）；自举固定点在 `2026-11-17T18:04` 跑过一次 |
 | 被测编译器 | `build/matumc.exe`，Debug **374 272 字节**（`2026-11-17T18:06` 由 `verify.ps1` 重建；比上版大 2 048 字节，来自 `ASTNode.line` 与 `irgen_error_at`）；Release 侧最近一次为 **179 200 字节**（`2026-11-17T18:04`，自举前的 stage0 构建） |
-| 工作区基线提交 | `110c4d5 chore(repo): 归一化 4 个 CRLF blob 为 LF（ast.c/ast.h 与两个 test.ps1）`（其上为 `10b95f6` TC-0014 卡、`0250e0f` 上一轮归一化） |
-| 工作区状态 | **有未提交改动**：TC-0014 的 `ast.*`、`parser.c`、`ir/*`、`codegen.*`、`module.c`、`main.c`、三个套件的用例断言与文档（见 RISK-10） |
+| 工作区基线提交 | `ebbbd58 feat(diag): TC-0014 语义诊断带位置 —— ASTNode.line + irgen_error_at，GAP-04 关闭`（其上为 `110c4d5` 行尾归一化、`10b95f6` TC-0014 卡） |
+| 工作区状态 | **干净**（`git status --porcelain` 为空）。TC-0014 的代码、用例断言、任务卡与会话记录均已入库 |
 
 环境：
 
