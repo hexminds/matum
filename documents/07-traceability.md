@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-17
@@ -35,7 +35,7 @@ source_of_truth: true
 | FR-12 | `enum` | `design/design.md` §枚举 | ADR-0003 | `src/parser/`、`src/ir/` | `datatypes/test_enum_to_number` | — | 已覆盖 |
 | FR-13 | 函数、重载与参数落位 | `06-low-level-design.md` §4 调用约定契约 | ADR-0007 | `src/parser/`、`src/ir/`、`src/backend/` | `functions/test_functions`、`test_overloads`、`test_overload_structs`、`test_overload_unsigned`；`compile_error`：`functions/test_overload_ambiguous` | — | 已覆盖 |
 | FR-14 | 控制流 | `design/design.md` §语句 | ADR-0003 | `src/parser/`、`src/ir/` | `control_flow/test_control_flow`、`control_flow/test_elseif` | — | 已覆盖 |
-| FR-15 | 内联汇编透传 | `08-security-privacy.md` §3 | ADR-0003 | `src/lexer/` | `asm/inline_asm`；`compile_error`：`asm/inline_asm_no_brace`、`asm/inline_asm_unterminated` | — | 已覆盖 |
+| FR-15 | 内联汇编（现状原文透传，T-14 改为 tatum 子集） | `08-security-privacy.md` §3 | ADR-0003、ADR-0013 | `src/lexer/`、`src/backend/` | `asm/inline_asm`；`compile_error`：`asm/inline_asm_no_brace`、`asm/inline_asm_unterminated` | — | 已覆盖 |
 | FR-16 | 全局变量与段归属 | `06-low-level-design.md` §5 | ADR-0007 | `src/ir/`、`src/backend/` | `datatypes/integer/test_global_typed`、`--ir` 快照 | — | 已覆盖 |
 | FR-17 | 模块系统与名字改编 | `design/architecture.md` §2.3 | ADR-0005 | `src/module/` | `modules/` 全套（含 `test_modules`、`test_namespace_alias`、`test_namespace_types`、`test_struct_by_value_module`；`compile_error`：`test_circular_import`、`test_duplicate_module_name`、`test_export_conflict`、`test_invalid_module_name`、`test_module_statement_order`、`test_numeric_module_name`、`test_namespace_alias_conflict`、`test_namespace_private`、`test_private_access`） | T-09 | 已覆盖 |
 | FR-18 | 库搜索路径 | `design/architecture.md` §2.4 | ADR-0005 | `src/module/`、`src/platform/` | `libpath/cli_lib_path`、`env_lib_path`、`config_lib_path`、`config_lib_path_string`；`compile_error`：`libpath/missing_library` | — | 已覆盖 |

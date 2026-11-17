@@ -1,0 +1,66 @@
+---
+card: TC-0015
+title: 内联汇编改用 tatum 语法子集（T-14）
+level: L2
+status: Draft
+owner: AI 协作（WorkBuddy）
+created: 2026-11-17T18:40:00+08:00
+related_requirements: [FR-15, FR-20, NFR-06]
+related_adr: [ADR-0013]
+related_risks: []
+---
+
+# TC-0015 内联汇编改用 tatum 语法子集
+
+## 背景
+
+T-14（2026-11-16 用户指示）：`asm { ... }` 现在是**目标汇编器的原文**——MASM 下 `mov dword ptr [sym], eax`，GAS 下同一符号要写 `[rip + sym]`。同一份 `.mtm` 无法同时喂给两个后端，且 asm 块是唯一不受编译器检查、报错行号还指向 `.asm` 的地方。
+
+设计已写在 `documents/adr/0013-inline-asm-tatum-subset.md`（Proposed）：在 `src/backend/` 解析 tatum 语法的一个明确子集，按 MASM / GAS 两张规则表渲染。
+
+## 前置条件
+
+- **ADR-0013 转 `Accepted`**（I-10：语言行为变更必须先有 Accepted ADR）。本卡在此之前保持 `Draft`，不动代码。
+
+## 目标
+
+1. `asm { }` 的内容按 tatum 语法解析：标签、指令、`//` 与 `/* */` 注释、`;` 作语句分隔符。
+2. 操作数：寄存器、立即数、内存 `[base ± disp]` / `[base + index*scale + disp]` / `[sym]` / `[sym ± disp]`，以及显式宽度前缀 `byte|word|dword|qword`。
+3. 渲染成 MASM 与 GAS（Intel 语法）两种文本；差异只有「符号内存是否加 `rip +`」与宽度前缀的拼写。
+4. 拒绝而不是退回透传：`#` 元语句、数据/段伪指令、`ptr` 关键字、`%reg`、手写 `[rip + ...]`、未闭合注释/方括号、宽度歧义——统一 `文件:行: error: inline asm: <原因>`。
+5. 迁移用例与 golden asm，补 5 条 `compile_error`。
+
+## 范围（白名单）
+
+- 新增 `src/backend/inline_asm.c`、`src/backend/inline_asm.h`（解析 + 渲染）
+- `src/backend/x64_ir.c`（`IR_ASM` 分支改为调用渲染器）、`src/ir/ir.c`/`ir.h`（`IR_ASM` 若需携带源行号）
+- `tests/asm/*.mtm`、`tests/asm/inline_asm.asm`、`tests/asm/test.ps1`、`tests/asm/meta.json`
+- `documents/03-requirements.md`（FR-15）、`documents/05-high-level-design.md`、`documents/06-low-level-design.md`（asm 契约与迁移对照表）、`documents/07-traceability.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`
+- `.ai/` 本卡与会话记录
+
+不允许改动：`matumc.mtm`（自举前端无 `asm {}` 块，见 ADR-0013 的不变量检查）、`src/lexer.*` 的捕获逻辑（继续按花括号深度捕获原文）、其他套件。
+
+## 风险与规避
+
+| 风险 | 规避 |
+| --- | --- |
+| 破坏性变更让现有 asm 用例全红 | 先迁移用例再改实现？不——先实现再迁移，保证每条红都有对应解释；迁移后 golden asm 人工比对 MASM 段 |
+| 渲染结果与汇编器期望不符（宽度、`ptr`） | 用 `ml64` 实际汇编生成的 `.asm`，不只比文本 |
+| 行号换算错位 | 新增 1 条「块内第 3 行」的 `compile_error` 用例锁行号 |
+| 与 `src/ir/` 的 I-02 冲突 | 行号只作为整数随 `IR_ASM` 传递，方言规则不出 backend |
+
+## 验收标准
+
+| # | 判据 | 检查方式 |
+| --- | --- | --- |
+| R1 | 迁移后的 `asm/inline_asm` 在 MASM 下编译运行输出不变 | 套件通过 |
+| R2 | 同一份 asm 块在 GAS 下生成的文本可被 `as` 接受（语法层） | `-S` 产物 + GNU as 汇编（沿用 GAP-01 的口径，不声明运行证据） |
+| R3 | 5 条 `compile_error` 覆盖 `ptr` 残留、`;` 注释、伪指令、宽度歧义、未闭合块注释 | 套件通过，断言带 `文件名:行:` |
+| R4 | 全量不回归（132 + 新增） | `.\test.ps1` |
+| R5 | 固定点不变 | `.\bootstrap.ps1 -NoClean`，stage1 = stage2 |
+| R6 | 文档一致（FR-15 改写、06 有迁移对照表、07 关联 ADR-0013） | `check_docs` / `doc_version` / `docs_site` |
+
+## 收口
+
+- 状态：`Draft`（2026-11-17T18:40:00+08:00）——等 ADR-0013 转 `Accepted` 后改 `Confirmed` 再动手。
+- 实现尚未开始。

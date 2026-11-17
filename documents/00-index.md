@@ -1,10 +1,10 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-11-17
 source_of_truth: true
 ---
 
@@ -62,6 +62,8 @@ source_of_truth: true
 | [ADR-0010](./adr/0010-doc-gates-python-precommit.md) | 文档门禁用 Python 脚本 + pre-commit |
 | [ADR-0011](./adr/0011-markdown-single-source.md) | Markdown 单一事实源，HTML 降级为历史副本 |
 | [ADR-0012](./adr/0012-keep-documents-dir.md) | 保留 `documents/` 目录名与既有文件名 |
+| [ADR-0013](./adr/0013-inline-asm-tatum-subset.md) | 内联汇编改用 tatum 语法的受限子集（Proposed） |
+| [ADR-0013](./adr/0013-inline-asm-tatum-subset.md) | 内联汇编改用 tatum 语法的受限子集（Proposed） |
 
 ### 3.2 计划与状态
 
@@ -109,10 +111,10 @@ source_of_truth: true
 ---
 title: 文档标题              # 必填，人类可读
 doc_id: REQ                  # 必填，全局唯一；ADR 用 adr_id: ADR-0001
-version: 0.1                 # 必填，major.minor；实质修改恰好 +0.1
+version: 0.2                 # 必填，major.minor；实质修改恰好 +0.1
 status: Accepted             # 必填；Draft | Accepted | Deprecated（ADR 另有 Proposed | Superseded | Rejected）
 owner: funnyddq              # 必填，责任人
-last_reviewed: 2026-11-15    # 必填，YYYY-MM-DD，升版时同步更新
+last_reviewed: 2026-11-17    # 必填，YYYY-MM-DD，升版时同步更新
 source_of_truth: true        # 必填；true = 该类事实的权威出处，false = 派生/参考
 ---
 ```
