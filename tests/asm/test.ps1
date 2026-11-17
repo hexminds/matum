@@ -24,13 +24,13 @@ $TestCases = @(
         Name     = "asm/test_inline_asm_unterminated"
         File     = "tests/asm/inline_asm_unterminated.mtm"
         Type     = "compile_error"
-        ExpectErrors = "unterminated asm block"
+        ExpectErrors = "inline_asm_unterminated.mtm:3:5: error: unterminated asm block"
     }
     @{
         Name     = "asm/test_inline_asm_no_brace"
         File     = "tests/asm/inline_asm_no_brace.mtm"
         Type     = "compile_error"
-        ExpectErrors = "expected '{' after asm"
+        ExpectErrors = "inline_asm_no_brace.mtm:2:5: error: expected '{' after asm"
     }
 )
 

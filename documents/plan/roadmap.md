@@ -1,7 +1,7 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-16
@@ -32,7 +32,7 @@ source_of_truth: true
 | T-04 | 门禁与验证入口 | `tools/check_docs.py`、`doc_version.py`、`gen_docs_site.py`、`notify.py`、`verify.ps1`、`.githooks/pre-commit` | T-01 | 本批完成 |
 | T-05 | M1 收口：IR/后端改造入库 | 提交 `src/ir/`、`src/backend/x64_ir.*` 与文档同步 | — | 完成（`dac17c6`，2026-11-15） |
 | T-06 | GAS 路径运行时验证 | 在 Linux 或 WSL/MinGW 跑通 `bootstrap` 之外的套件，或明确降级声明 | T-05 | 待办 |
-| T-07 | 诊断质量提升 | 统一错误格式（文件:行: 原因），补齐缺失的行号定位 | — | 待办 |
+| T-07 | 诊断质量提升 | 统一错误格式（文件:行: 原因），补齐缺失的行号定位 | — | 完成（TC-0013，2026-11-17；语义层行号见 GAP-04 剩余项） |
 | T-08 | 规模上限与内存审计 | `limits` 套件扩容；自举前端固定数组上限登记 | T-05 | 待办 |
 | T-09 | 模块系统 `require` / 按符号 import | 需 ADR（L2）；涉及模块加载策略 | T-05 | 待办 |
 | T-10 | CI 与远端 | 需 ADR；触发条件见 `09-operations.md` §5 | — | 未启动 |

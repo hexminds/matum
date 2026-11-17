@@ -484,11 +484,12 @@ static void print_escaped_literal(const char *s) {
     }
 }
 
-static ASTNode *parse_source_to_ast(const char *source, int *had_error) {
-    Lexer *lex = lexer_new(source);
+static ASTNode *parse_source_to_ast(const char *source, const char *path,
+                                    int *had_error) {
+    Lexer *lex = lexer_new(source, path);
     int token_count = 0;
     Token **tokens = lexer_tokenize(lex, &token_count);
-    Parser *parser = parser_new(tokens, token_count);
+    Parser *parser = parser_new(tokens, token_count, path);
     ASTNode *ast = parser_parse_program(parser);
 
     *had_error = parser->had_error;
@@ -579,7 +580,8 @@ int main(int argc, char **argv) {
     }
 
     int runtime_had_error = 0;
-    ASTNode *runtime_ast = parse_source_to_ast(runtime_source, &runtime_had_error);
+    ASTNode *runtime_ast = parse_source_to_ast(runtime_source, runtime_path,
+                                              &runtime_had_error);
     free(runtime_source);
     if (runtime_had_error) {
         fprintf(stderr, "compilation aborted due to errors in src/lib/stdio.mtm\n");
@@ -597,7 +599,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    Lexer *lex = lexer_new(source);
+    Lexer *lex = lexer_new(source, input_file);
     int token_count;
     Token **tokens = lexer_tokenize(lex, &token_count);
 
@@ -612,7 +614,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    Parser *parser = parser_new(tokens, token_count);
+    Parser *parser = parser_new(tokens, token_count, input_file);
     ASTNode *ast = parser_parse_program(parser);
 
     if (parser->had_error) {

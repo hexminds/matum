@@ -5,6 +5,13 @@
 
 extern int g_verbose;
 
+/* 统一诊断出口（`06-low-level-design.md` §6）：输出
+ *   <file>:<line>:<col>: error: <原因>
+ * line <= 0 时省略行号，col <= 0 时省略列号，file 为 NULL 或空时只输出
+ * `error: <原因>`（用于没有源位置的命令行/工具链错误）。
+ * 原因文本由调用方给，函数不自带换行。 */
+void diag_error(const char *file, int line, int col, const char *fmt, ...);
+
 char *read_file(const char *path);
 
 /* 解析整数字面量：十进制、0x 十六进制、0o 八进制、0b 二进制；

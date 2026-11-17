@@ -30,13 +30,13 @@ $TestCases = @(
         Name     = "modules/test_private_access"
         File     = "tests/modules/test_private_access.mtm"
         Type     = "compile_error"
-        ExpectErrors = "private"
+        ExpectErrors = "test_private_access.mtm: error: symbol 'private_offset' is private"
     }
     @{
         Name     = "modules/test_circular_import"
         File     = "tests/modules/test_circular_import.mtm"
         Type     = "compile_error"
-        ExpectErrors = "circular import"
+        ExpectErrors = "cycle_a.mtm: error: circular import"
     }
     @{
         Name     = "modules/test_export_conflict"

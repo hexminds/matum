@@ -1,9 +1,28 @@
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "utils.h"
 
 int g_verbose = 0;
+
+void diag_error(const char *file, int line, int col, const char *fmt, ...)
+{
+    if (file && *file)
+        fprintf(stderr, "%s:", file);
+    if (line > 0)
+        fprintf(stderr, "%d:", line);
+    if (line > 0 && col > 0)
+        fprintf(stderr, "%d:", col);
+    fprintf(stderr, " error: ");
+
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+
+    fputc('\n', stderr);
+}
 
 char *read_file(const char *path) {
     FILE *f = fopen(path, "rb");

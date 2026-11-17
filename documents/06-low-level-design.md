@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -87,11 +87,23 @@ source_of_truth: true
 
 | 项 | 约定 |
 | --- | --- |
-| 通道 | 错误写 stderr，正常输出写 stdout |
-| 最小字段 | 文件路径、行号、原因描述（中文为主，可含英文标识符） |
+| 通道 | 错误写 stderr，正常输出写 stdout（自举前端的诊断仍走 stdout，差异见 `05-high-level-design.md` §3） |
+| 格式 | `<文件>:<行>[:<列>]: error: <原因>`。一级一级降级：无列号时 `<文件>:<行>: error: …`；无源位置时 `error: …` |
+| 最小字段 | 文件路径、行号、原因描述（中文为主，可含英文标识符）；只有确实没有源位置的工具链/命令行错误才允许省略前两项 |
+| 出口 | 统一经 `src/utils.c` 的 `diag_error(file, line, col, fmt, ...)`；一处拼前缀，避免各阶段各写一套 |
 | 退出码 | 成功 0；任何编译失败 1；`--help` 0 |
-| 变体 | 词法/语法/语义（符号、类型、重载、模块可见性）四类，文案片段被 `compile_error` 用例断言 |
+| 变体 | 词法/语法/语义（符号、类型、重载、模块可见性）四类，文案片段被 `compile_error` 用例断言；行号可用时断言里带上 `文件名:行:` |
 | 禁止 | 裸数字错误码；"error" 之后无定位信息；把警告当错误静默降级 |
+
+样例行：
+
+```
+tests/basics/test_invalid_literal.mtm:3:11: error: invalid binary literal '0b102'
+C://src//app//cycle_a.mtm: error: circular import
+error: cannot read config file 'matum.json'
+```
+
+语义层的现状与缺口：`ast.c` / `irgen.c` 的错误（`new on unknown class`、结构体实参类型不匹配、重载歧义）暂时只有 `error: <原因>`，因为 `ASTNode` 不带行号；补齐位置需要先给 AST 节点加行号字段（见 `07-traceability.md` GAP-04 剩余项）。
 
 ## 7. 命令行与库搜索契约
 

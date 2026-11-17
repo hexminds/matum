@@ -5,9 +5,10 @@
 #include "lexer.h"
 #include "utils.h"
 
-Lexer *lexer_new(const char *source) {
+Lexer *lexer_new(const char *source, const char *path) {
     Lexer *lex = (Lexer *)malloc(sizeof(Lexer));
     lex->source = strdup(source);
+    lex->path = path;
     lex->pos = 0;
     lex->line = 1;
     lex->col = 1;
@@ -110,8 +111,8 @@ static Token *invalid_number_token(Lexer *lex, char *buf, int i,
         advance(lex);
     }
     buf[i] = '\0';
-    fprintf(stderr, "lexer error: invalid %s literal '%s' at line %d col %d\n",
-            kind, buf, lex->line, start_col);
+    diag_error(lex->path, lex->line, start_col, "invalid %s literal '%s'",
+               kind, buf);
     return token_new(TOK_ILLEGAL, buf, lex->line, start_col);
 }
 
@@ -350,9 +351,7 @@ static Token *read_string(Lexer *lex) {
 static Token *read_asm_body(Lexer *lex, const char *keyword, int line, int col) {
     skip_whitespace(lex);
     if (lex->current_char != '{') {
-        fprintf(stderr,
-                "lexer error: expected '{' after asm at line %d col %d\n",
-                line, col);
+        diag_error(lex->path, line, col, "expected '{' after asm");
         return token_new(TOK_ILLEGAL, keyword, line, col);
     }
     advance(lex); /* 吞掉 '{' */
@@ -370,9 +369,7 @@ static Token *read_asm_body(Lexer *lex, const char *keyword, int line, int col) 
         advance(lex);
     }
     if (depth != 0) {
-        fprintf(stderr,
-                "lexer error: unterminated asm block starting at line %d col %d\n",
-                line, col);
+        diag_error(lex->path, line, col, "unterminated asm block");
         return token_new(TOK_ILLEGAL, keyword, line, col);
     }
 
@@ -569,7 +566,7 @@ Token *lexer_next_token(Lexer *lex) {
         }
         if (c == '!') {
             advance(lex);
-            fprintf(stderr, "lexer error: unexpected '!' at line %d col %d\n", lex->line, col);
+            diag_error(lex->path, lex->line, col, "unexpected '!'");
             return token_new(TOK_ILLEGAL, "!", lex->line, col);
         }
 

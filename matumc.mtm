@@ -497,14 +497,25 @@ function dec_text(value: int, buf: char[]): void {
     buf[i] = 0;
 }
 
+// Emit the unified diagnostic prefix "<file>:<line>: error: " on stdout.
+// The file part is skipped when compiling from stdin (empty src_name).
+// See documents/06-low-level-design.md §6.
+function diag_begin(line: int): void {
+    if (src_name[0] != 0) {
+        print_chars(src_name, 0);
+        print_str(":");
+    }
+    print_int(line);
+    print_str(": error: ");
+}
+
 // Report an invalid numeric literal and swallow the rest of it.
 function lex_bad_number(base: int): void {
-    if (base == 16) { print_str("lexer error: invalid hexadecimal literal at line "); }
-    if (base == 8)  { print_str("lexer error: invalid octal literal at line "); }
-    if (base == 2)  { print_str("lexer error: invalid binary literal at line "); }
-    if (base == 10) { print_str("lexer error: invalid integer literal at line "); }
-    print_int(src_line);
-    println();
+    diag_begin(src_line);
+    if (base == 16) { print_str("invalid hexadecimal literal\n"); }
+    if (base == 8)  { print_str("invalid octal literal\n"); }
+    if (base == 2)  { print_str("invalid binary literal\n"); }
+    if (base == 10) { print_str("invalid integer literal\n"); }
     while (is_alnum(src_buf[src_pos]) == 1) { src_advance(); }
     add_token(TOK_ILLEGAL, 0);
 }
@@ -762,9 +773,8 @@ function expect_tok(type: int): int {
         advance_tok();
         return 1;
     }
-    print_str("parse error at line ");
-    print_int(tok_line[tok_pos]);
-    print_str(": expected token ");
+    diag_begin(tok_line[tok_pos]);
+    print_str("expected token ");
     print_int(type);
     println();
     if (tok_types[tok_pos] != TOK_EOF) {
@@ -1686,10 +1696,8 @@ function parse_unary(): int {
         advance_tok();
         if (cur_tok() == TOK_NUMBER) {
             if (tok_based[tok_pos] == 1) {
-                print_str("parse error at line ");
-                print_int(tok_line[tok_pos]);
-                print_str(": '-' cannot prefix a hexadecimal, octal or binary literal");
-                println();
+                diag_begin(tok_line[tok_pos]);
+                print_str("'-' cannot prefix a hexadecimal, octal or binary literal\n");
             }
         }
         let t: i32 = parse_unary();

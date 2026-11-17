@@ -33,8 +33,8 @@ int module_add_search_path(const char *dir) {
             return 1;
     }
     if (g_search_path_count >= MODULE_MAX_SEARCH_PATHS) {
-        fprintf(stderr, "module error: too many library search paths (max %d)\n",
-                MODULE_MAX_SEARCH_PATHS);
+        diag_error(NULL, 0, 0, "too many library search paths (max %d)",
+                   MODULE_MAX_SEARCH_PATHS);
         return 0;
     }
     g_search_paths[g_search_path_count++] = strdup(dir);
@@ -194,11 +194,12 @@ static int find_module(const ModuleList *modules, const char *path) {
     return -1;
 }
 
-static ASTNode *parse_module_source(const char *source, int *had_error) {
-    Lexer *lexer = lexer_new(source);
+static ASTNode *parse_module_source(const char *source, const char *path,
+                                    int *had_error) {
+    Lexer *lexer = lexer_new(source, path);
     int token_count = 0;
     Token **tokens = lexer_tokenize(lexer, &token_count);
-    Parser *parser = parser_new(tokens, token_count);
+    Parser *parser = parser_new(tokens, token_count, path);
     ASTNode *ast = parser_parse_program(parser);
     *had_error = parser->had_error;
 
@@ -213,7 +214,7 @@ static ASTNode *parse_module_source(const char *source, int *had_error) {
 static int load_module(ModuleList *modules, const char *path, ASTNode *provided_ast) {
     char canonical_path[MODULE_PATH_CAP];
     if (!canonicalize_path(path, canonical_path, sizeof(canonical_path))) {
-        fprintf(stderr, "module error: cannot resolve module path '%s'\n", path);
+        diag_error(NULL, 0, 0, "cannot resolve module path '%s'", path);
         modules->had_error = 1;
         ast_free(provided_ast);
         return -1;
@@ -224,8 +225,7 @@ static int load_module(ModuleList *modules, const char *path, ASTNode *provided_
         if (provided_ast)
             ast_free(provided_ast);
         if (modules->items[existing].state == 1) {
-            fprintf(stderr, "module error: circular import involving '%s'\n",
-                    canonical_path);
+            diag_error(canonical_path, 0, 0, "circular import");
             modules->had_error = 1;
             return -1;
         }
@@ -237,7 +237,7 @@ static int load_module(ModuleList *modules, const char *path, ASTNode *provided_
         Module *next_items = (Module *)realloc(
             modules->items, sizeof(Module) * (size_t)next_capacity);
         if (!next_items) {
-            fprintf(stderr, "module error: out of memory while loading modules\n");
+            diag_error(NULL, 0, 0, "out of memory while loading modules");
             modules->had_error = 1;
             ast_free(provided_ast);
             return -1;
@@ -259,10 +259,11 @@ static int load_module(ModuleList *modules, const char *path, ASTNode *provided_
             return -1;
         }
         int parse_error = 0;
-        modules->items[module_index].ast = parse_module_source(source, &parse_error);
+        modules->items[module_index].ast =
+            parse_module_source(source, canonical_path, &parse_error);
         free(source);
         if (parse_error) {
-            fprintf(stderr, "module error: parse failed in '%s'\n", canonical_path);
+            diag_error(canonical_path, 0, 0, "parse failed");
             modules->had_error = 1;
             return -1;
         }
@@ -276,8 +277,7 @@ static int load_module(ModuleList *modules, const char *path, ASTNode *provided_
         char imported_path[MODULE_PATH_CAP];
         if (!resolve_import_path(canonical_path, stmt->value,
                                  imported_path, sizeof(imported_path))) {
-            fprintf(stderr, "module error: cannot resolve import '%s' from '%s'\n",
-                    stmt->value, canonical_path);
+            diag_error(canonical_path, 0, 0, "cannot resolve import '%s'", stmt->value);
             modules->had_error = 1;
             break;
         }
@@ -308,9 +308,9 @@ static int validate_module_names(const ModuleList *modules) {
             if (!name_j)
                 continue;
             if (strcmp(name_i, name_j) == 0) {
-                fprintf(stderr,
-                        "module error: duplicate module name '%s' in '%s' and '%s'\n",
-                        name_i, modules->items[i].path, modules->items[j].path);
+                diag_error(modules->items[i].path, 0, 0,
+                           "duplicate module name '%s', also declared in '%s'",
+                           name_i, modules->items[j].path);
                 return 1;
             }
         }
@@ -540,18 +540,15 @@ static void module_build_aliases(ModuleList *modules, int index) {
                 free(alias);
                 continue;
             }
-            fprintf(stderr,
-                    "module error: ambiguous import alias '%s' in '%s'\n",
-                    alias, module->path);
+            diag_error(module->path, 0, 0, "ambiguous import alias '%s'", alias);
             modules->had_error = 1;
             free(alias);
             continue;
         }
         if (module_find_symbol(module, alias, 0, -1) ||
             module_find_symbol(module, alias, 1, -1)) {
-            fprintf(stderr,
-                    "module error: import alias '%s' conflicts with a local declaration in '%s'\n",
-                    alias, module->path);
+            diag_error(module->path, 0, 0,
+                       "import alias '%s' conflicts with a local declaration", alias);
             modules->had_error = 1;
         }
         module_add_alias(module, alias, imported);
@@ -595,8 +592,7 @@ static int resolve_type_symbol(ModuleList *modules, int index, const char *name,
         ModuleSymbol *symbol = module_find_symbol(&modules->items[imported],
                                                   rest, 1, -1);
         if (!symbol) {
-            fprintf(stderr, "module error: unknown type '%s' in '%s'\n",
-                    name, module->path);
+            diag_error(module->path, 0, 0, "unknown type '%s'", name);
             return -1;
         }
         *out = symbol;
@@ -627,8 +623,7 @@ static int resolve_type_symbol(ModuleList *modules, int index, const char *name,
         return 1;
     }
     if (hits > 1) {
-        fprintf(stderr, "module error: ambiguous type '%s' in '%s'\n",
-                name, module->path);
+        diag_error(module->path, 0, 0, "ambiguous type '%s'", name);
         return -1;
     }
     return 0;
@@ -648,13 +643,12 @@ static int resolve_value_symbol(ModuleList *modules, int index, const char *name
         ModuleSymbol *symbol = module_find_symbol(&modules->items[imported],
                                                   rest, 0, want_function);
         if (!symbol) {
-            fprintf(stderr, "module error: unknown symbol '%s' in '%s'\n",
-                    name, module->path);
+            diag_error(module->path, 0, 0, "unknown symbol '%s'", name);
             return -1;
         }
         if (!symbol->is_exported) {
-            fprintf(stderr, "module error: symbol '%s' is private in '%s'\n",
-                    name, modules->items[imported].path);
+            diag_error(module->path, 0, 0, "symbol '%s' is private in '%s'",
+                       name, modules->items[imported].path);
             return -1;
         }
         *out = symbol;
@@ -690,13 +684,11 @@ static int resolve_value_symbol(ModuleList *modules, int index, const char *name
         return 1;
     }
     if (hits > 1) {
-        fprintf(stderr, "module error: ambiguous symbol '%s' in '%s'\n",
-                name, module->path);
+        diag_error(module->path, 0, 0, "ambiguous symbol '%s'", name);
         return -1;
     }
     if (private_seen) {
-        fprintf(stderr, "module error: symbol '%s' is private in '%s'\n",
-                name, module->path);
+        diag_error(module->path, 0, 0, "symbol '%s' is private", name);
         return -1;
     }
     return 0;
@@ -786,8 +778,8 @@ static void rewrite_enum_variant_node(ModuleList *modules, int index,
     if (result == 0 || !symbol->is_enum)
         return;
     if (!enum_decl_has_variant(symbol->decl, node->value)) {
-        fprintf(stderr, "module error: unknown variant '%s' in enum '%s' of '%s'\n",
-                node->value, node->enum_name, modules->items[index].path);
+        diag_error(modules->items[index].path, 0, 0,
+                   "unknown variant '%s' in enum '%s'", node->value, node->enum_name);
         modules->had_error = 1;
         return;
     }
@@ -809,8 +801,8 @@ static void try_convert_enum_field(ModuleList *modules, int index, ASTNode *node
     if (result != 1 || !symbol->is_enum)
         return;
     if (!enum_decl_has_variant(symbol->decl, node->field_name)) {
-        fprintf(stderr, "module error: unknown variant '%s' in enum '%s' of '%s'\n",
-                node->field_name, symbol->canonical, modules->items[index].path);
+        diag_error(modules->items[index].path, 0, 0,
+                   "unknown variant '%s' in enum '%s'", node->field_name, symbol->canonical);
         modules->had_error = 1;
         return;
     }
@@ -1136,13 +1128,13 @@ static void validate_module_prefixes(ModuleList *modules) {
     for (int i = 1; i < modules->count; i++) {
         for (int j = i + 1; j < modules->count; j++) {
             if (strcmp(modules->items[i].prefix, modules->items[j].prefix) == 0) {
-                fprintf(stderr,
-                        "module error: module names '%s' and '%s' normalize to the same namespace '%s'\n",
-                        modules->items[i].ast->module_name
-                            ? modules->items[i].ast->module_name : "",
-                        modules->items[j].ast->module_name
-                            ? modules->items[j].ast->module_name : "",
-                        modules->items[i].prefix);
+                diag_error(modules->items[i].path, 0, 0,
+                           "module names '%s' and '%s' normalize to the same namespace '%s'",
+                           modules->items[i].ast->module_name
+                               ? modules->items[i].ast->module_name : "",
+                           modules->items[j].ast->module_name
+                               ? modules->items[j].ast->module_name : "",
+                           modules->items[i].prefix);
                 modules->had_error = 1;
                 return;
             }

@@ -4,9 +4,10 @@
 #include "parser.h"
 #include "utils.h"
 
-Parser *parser_new(Token **tokens, int count) {
+Parser *parser_new(Token **tokens, int count, const char *path) {
     Parser *p = (Parser *)malloc(sizeof(Parser));
     p->tokens = tokens;
+    p->path = path;
     p->pos = 0;
     p->count = count;
     p->had_error = 0;
@@ -113,8 +114,7 @@ static Token *advance(Parser *p) {
 static Token *expect(Parser *p, TokenType type, const char *msg) {
     Token *tok = current(p);
     if (tok->type != type) {
-        fprintf(stderr, "parse error at line %d col %d: expected %s, got '%s' (%s)\n",
-                tok->line, tok->col, msg, tok->literal, tok_type_name(tok->type));
+        diag_error(p->path, tok->line, tok->col, "expected %s, got '%s' (%s)", msg, tok->literal, tok_type_name(tok->type));
         p->had_error = 1;
         if (tok->type != TOK_EOF)
             advance(p);
@@ -170,7 +170,7 @@ static char *parse_module_name(Parser *p) {
 
     char *name = (char *)malloc(length + 1);
     if (!name) {
-        fprintf(stderr, "parse error: out of memory while reading module name\n");
+        diag_error(p->path, 0, 0, "out of memory while reading module name");
         p->had_error = 1;
         return NULL;
     }
@@ -184,9 +184,7 @@ static char *parse_module_name(Parser *p) {
     name[offset] = '\0';
 
     if (!valid_module_name(name)) {
-        fprintf(stderr,
-                "parse error at line %d: invalid module name '%s'; use dot-separated segments containing only letters, digits, '_' or '-'\n",
-                p->tokens[p->pos - count]->line, name);
+        diag_error(p->path, p->tokens[p->pos - count]->line, 0, "invalid module name '%s'; use dot-separated segments containing only letters, digits, '_' or '-'", name);
         p->had_error = 1;
         free(name);
         return NULL;
@@ -223,8 +221,7 @@ static ASTNode *parse_struct_decl(Parser *p) {
     /* 单继承: class Derived : Base { ... } */
     if (current(p)->type == TOK_COLON) {
         if (!is_class) {
-            fprintf(stderr, "parse error at line %d: only class supports inheritance\n",
-                    keyword->line);
+            diag_error(p->path, keyword->line, 0, "only class supports inheritance");
             p->had_error = 1;
         }
         advance(p); /* 吞掉 : */
@@ -248,8 +245,7 @@ static ASTNode *parse_struct_decl(Parser *p) {
     while (current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {
         if (current(p)->type == TOK_FUNCTION) {
             if (!is_class) {
-                fprintf(stderr, "parse error at line %d: methods are only allowed in class\n",
-                        current(p)->line);
+                diag_error(p->path, current(p)->line, 0, "methods are only allowed in class");
                 p->had_error = 1;
             }
             ASTNode *method = parse_method(p, name->literal);
@@ -325,15 +321,12 @@ static ASTNode *parse_enum_decl(Parser *p) {
                     (val_tok->literal[1] == 'x' || val_tok->literal[1] == 'X' ||
                      val_tok->literal[1] == 'o' || val_tok->literal[1] == 'O' ||
                      val_tok->literal[1] == 'b' || val_tok->literal[1] == 'B')) {
-                    fprintf(stderr,
-                            "parse error at line %d: '-' cannot prefix a hexadecimal, octal or binary literal '%s'\n",
-                            minus->line, val_tok->literal);
+                    diag_error(p->path, minus->line, 0, "'-' cannot prefix a hexadecimal, octal or binary literal '%s'", val_tok->literal);
                     p->had_error = 1;
                 }
                 value = -(int)parse_int_literal(val_tok->literal);
             } else {
-                fprintf(stderr, "parse error at line %d: expected integer value for enum variant\n",
-                        val_tok->line);
+                diag_error(p->path, val_tok->line, 0, "expected integer value for enum variant");
                 p->had_error = 1;
                 free(decl);
                 return NULL;
@@ -346,8 +339,7 @@ static ASTNode *parse_enum_decl(Parser *p) {
         if (current(p)->type == TOK_COMMA) {
             advance(p); /* 吞掉逗号 */
             if (current(p)->type == TOK_RBRACE) {
-                fprintf(stderr, "parse error at line %d: trailing comma not allowed in enum\n",
-                        current(p)->line);
+                diag_error(p->path, current(p)->line, 0, "trailing comma not allowed in enum");
                 p->had_error = 1;
                 free(decl);
                 return NULL;
@@ -378,7 +370,7 @@ static ASTNode *parse_method(Parser *p, const char *class_name) {
     if (!fn)
         return NULL;
     if (fn->type != AST_FUNC_DEF) {
-        fprintf(stderr, "parse error: method must have a body\n");
+        diag_error(p->path, 0, 0, "method must have a body");
         p->had_error = 1;
         ast_free(fn);
         return NULL;
@@ -530,8 +522,7 @@ static ASTNode *parse_primary(Parser *p) {
         ASTNode *expr = parse_expr(p);
         expect(p, TOK_RPAREN, ")");
         if (!type_is_pointer(target) && !type_is_integer(target)) {
-            fprintf(stderr, "parse error at line %d: cast target must be a pointer or integer type\n",
-                    tok->line);
+            diag_error(p->path, tok->line, 0, "cast target must be a pointer or integer type");
             p->had_error = 1;
         }
         return ast_new_cast(target, expr);
@@ -666,8 +657,7 @@ static ASTNode *parse_primary(Parser *p) {
         return expr;
     }
 
-    fprintf(stderr, "parse error at line %d col %d: unexpected token '%s'\n",
-            tok->line, tok->col, tok->literal);
+    diag_error(p->path, tok->line, tok->col, "unexpected token '%s'", tok->literal);
     p->had_error = 1;
     advance(p);
     return ast_new_number("0");
@@ -683,9 +673,7 @@ static ASTNode *parse_unary(Parser *p) {
             (expr->value[1] == 'x' || expr->value[1] == 'X' ||
              expr->value[1] == 'o' || expr->value[1] == 'O' ||
              expr->value[1] == 'b' || expr->value[1] == 'B')) {
-            fprintf(stderr,
-                    "parse error at line %d: '-' cannot prefix a hexadecimal, octal or binary literal '%s'; write '0 - %s' instead\n",
-                    minus->line, expr->value, expr->value);
+            diag_error(p->path, minus->line, 0, "'-' cannot prefix a hexadecimal, octal or binary literal '%s'; write '0 - %s' instead", expr->value, expr->value);
             p->had_error = 1;
         }
         return ast_new_unary("-", expr);
@@ -836,8 +824,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
         expect(p, TOK_RPAREN, ")");
         VarType result = type_make_pointer(pointee);
         if (!type_is_pointer(result)) {
-            fprintf(stderr, "parse error at line %d: pointer nesting exceeds the supported limit\n",
-                    tok->line);
+            diag_error(p->path, tok->line, 0, "pointer nesting exceeds the supported limit");
             p->had_error = 1;
         }
         return result;
@@ -880,8 +867,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
         return is_enum ? TYPE_ENUM : TYPE_STRUCT;
     }
 
-    fprintf(stderr, "parse error at line %d: expected type, got '%s'\n",
-            current(p)->line, current(p)->literal);
+    diag_error(p->path, current(p)->line, 0, "expected type, got '%s'", current(p)->literal);
     p->had_error = 1;
     advance(p);
     return TYPE_I32;
@@ -907,8 +893,7 @@ static ASTNode *parse_var_decl(Parser *p) {
     if (current(p)->type == TOK_LBRACKET) {
         free(struct_name);
         if (type == TYPE_STRING) {
-            fprintf(stderr, "parse error at line %d: String arrays are not supported\n",
-                    current(p)->line);
+            diag_error(p->path, current(p)->line, 0, "String arrays are not supported");
             p->had_error = 1;
             return NULL;
         }
@@ -991,8 +976,7 @@ static ASTNode *parse_assign_or_call(Parser *p) {
 
         /* 不允许对 enum 变体赋值 */
         if (enum_registry_lookup(name->literal)) {
-            fprintf(stderr, "parse error at line %d: cannot assign to enum variant '%s'\n",
-                    name->line, name->literal);
+            diag_error(p->path, name->line, 0, "cannot assign to enum variant '%s'", name->literal);
             p->had_error = 1;
             ast_free(obj);
             return NULL;
@@ -1053,8 +1037,7 @@ static ASTNode *parse_assign_or_call(Parser *p) {
         return ast_new_expr_stmt(call);
     }
 
-    fprintf(stderr, "parse error at line %d col %d: unexpected token after '%s'\n",
-            name->line, name->col, name->literal);
+    diag_error(p->path, name->line, name->col, "unexpected token after '%s'", name->literal);
     p->had_error = 1;
     advance(p);
     return NULL;
@@ -1201,8 +1184,7 @@ static ASTNode *parse_stmt(Parser *p) {
             return NULL;
 
         default:
-            fprintf(stderr, "parse error at line %d col %d: unexpected token '%s'\n",
-                    current(p)->line, current(p)->col, current(p)->literal);
+            diag_error(p->path, current(p)->line, current(p)->col, "unexpected token '%s'", current(p)->literal);
             p->had_error = 1;
             advance(p);
             return NULL;
@@ -1260,9 +1242,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
             /* 检查数组参数: name: type[] */
             if (current(p)->type == TOK_LBRACKET) {
                 if (ptype == TYPE_STRING) {
-                    fprintf(stderr,
-                            "parse error at line %d: String[] parameters are not supported\n",
-                            current(p)->line);
+                    diag_error(p->path, current(p)->line, 0, "String[] parameters are not supported");
                     p->had_error = 1;
                     return NULL;
                 }
@@ -1319,9 +1299,7 @@ ASTNode *parser_parse_program(Parser *p) {
         if (t == TOK_MODULE) {
             Token *module_token = advance(p);
             if (!module_declaration_allowed || program->module_name) {
-                fprintf(stderr,
-                        "parse error at line %d: module declaration must appear once at the beginning of the file\n",
-                        module_token->line);
+                diag_error(p->path, module_token->line, 0, "module declaration must appear once at the beginning of the file");
                 p->had_error = 1;
                 break;
             }
@@ -1353,9 +1331,7 @@ ASTNode *parser_parse_program(Parser *p) {
             module_declaration_allowed = 0;
             advance(p);
             if (current(p)->type != TOK_FUNCTION && current(p)->type != TOK_LET) {
-                fprintf(stderr,
-                        "parse error at line %d: export must precede a function or global variable\n",
-                        current(p)->line);
+                diag_error(p->path, current(p)->line, 0, "export must precede a function or global variable");
                 p->had_error = 1;
                 advance(p);
                 continue;
@@ -1374,9 +1350,7 @@ ASTNode *parser_parse_program(Parser *p) {
             if (current(p)->type == TOK_LBRACKET) {
                 free(struct_name);
                 if (vtype == TYPE_STRING) {
-                    fprintf(stderr,
-                            "parse error at line %d: String arrays are not supported\n",
-                            current(p)->line);
+                    diag_error(p->path, current(p)->line, 0, "String arrays are not supported");
                     p->had_error = 1;
                     return program;
                 }
@@ -1425,9 +1399,7 @@ ASTNode *parser_parse_program(Parser *p) {
             if (current(p)->type == TOK_LBRACKET) {
                 free(struct_name);
                 if (vtype == TYPE_STRING) {
-                    fprintf(stderr,
-                            "parse error at line %d: String arrays are not supported\n",
-                            current(p)->line);
+                    diag_error(p->path, current(p)->line, 0, "String arrays are not supported");
                     p->had_error = 1;
                     return program;
                 }
@@ -1452,8 +1424,7 @@ ASTNode *parser_parse_program(Parser *p) {
             }
             expect(p, TOK_SEMICOLON, ";");
         } else {
-            fprintf(stderr, "parse error at line %d col %d: unexpected token '%s' at top level\n",
-                    current(p)->line, current(p)->col, current(p)->literal);
+            diag_error(p->path, current(p)->line, current(p)->col, "unexpected token '%s' at top level", current(p)->literal);
             p->had_error = 1;
             advance(p);
         }

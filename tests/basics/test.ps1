@@ -48,25 +48,25 @@ $TestCases = @(
         Name     = "basics/test_invalid_separator"
         File     = "tests/basics/test_invalid_separator.mtm"
         Type     = "compile_error"
-        ExpectErrors = "invalid integer literal"
+        ExpectErrors = "test_invalid_separator.mtm:3:18: error: invalid integer literal '1__0'"
     }
     @{
         Name     = "basics/test_invalid_octal"
         File     = "tests/basics/test_invalid_octal.mtm"
         Type     = "compile_error"
-        ExpectErrors = "invalid octal literal"
+        ExpectErrors = "test_invalid_octal.mtm:3:11: error: invalid octal literal '0o8'"
     }
     @{
         Name     = "basics/test_negative_prefixed_literal"
         File     = "tests/basics/test_negative_prefixed_literal.mtm"
         Type     = "compile_error"
-        ExpectErrors = "'-' cannot prefix a hexadecimal, octal or binary literal"
+        ExpectErrors = "test_negative_prefixed_literal.mtm:3: error: '-' cannot prefix a hexadecimal, octal or binary literal '0xFF'"
     }
     @{
         Name     = "basics/test_invalid_literal"
         File     = "tests/basics/test_invalid_literal.mtm"
         Type     = "compile_error"
-        ExpectErrors = "invalid binary literal"
+        ExpectErrors = "test_invalid_literal.mtm:3:11: error: invalid binary literal '0b102'"
     }
     @{
         Name     = "basics/test_bitwise"

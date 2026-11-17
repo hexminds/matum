@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.11
+version: 0.12
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-17
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | 全量测试 `2026-11-16T03:03:00+08:00`（Release 产物）；入库前复核 `2026-11-17T16:01:26+08:00`（`verify.ps1` 内部重建 Debug 后跑全量） |
-| 被测编译器 | `build/matumc.exe`，Release **180 224 字节**（`2026-11-16T03:09:59+08:00` 构建；比上版大 1 536 字节，来自 TC-0012 的槽位池与活跃区间登记）；Debug **372 736 字节**（`2026-11-17T16:01` 由 `verify.ps1` 重建） |
-| 工作区基线提交 | `0600040 fix(backend): TC-0012 临时值槽位按活跃区间复用，消除栈帧随语句数膨胀`（其上为 `20d2ea8` G1 收尾） |
-| 工作区状态 | **干净**（`git status --porcelain` 为空）。TC-0012 的 `x64_ir.c`、`tests/limits/*`、台账与文档已入库 |
+| 测量时间 | `2026-11-17T16:21:00+08:00`（`verify.ps1` 内部重建 Debug 后跑全量 + 文档门禁）；上一轮 Release 全量为 `2026-11-16T03:03:00+08:00` |
+| 被测编译器 | `build/matumc.exe`，Debug **372 224 字节**（`2026-11-17T16:21` 由 `verify.ps1` 重建）；Release 侧最近一次为 **180 224 字节**（`2026-11-16T03:09:59+08:00`） |
+| 工作区基线提交 | `a7caaac docs(status): 回填工作区状态 —— TC-0012 已入库（0600040），工作区干净`（其上为 `0600040` TC-0012） |
+| 工作区状态 | **有未提交改动**：TC-0013 的 `src/utils.*`、`src/lexer.*`、`src/parser.*`、`src/module.c`、`src/main.c`、`matumc.mtm`、三个套件的用例断言与文档（见 RISK-10） |
 
 环境：
 
@@ -189,6 +189,7 @@ python tools/gen_docs_site.py --check
 | 2026-11-16T02:07:00+08:00 | 提交 `a6362ce` 后在干净工作区上补跑 `.\verify.ps1 -DocsOnly`：`VERIFY OK（docs-only）`、0/0/0、退出码 0，G1 最后一条据此打勾。该入口在无代码改动时先打印「未检测到改动（按全量验证处理）」，随后按纯文档改动跳过构建与测试 | `.\verify.ps1 -DocsOnly` |
 | 2026-11-16T02:21:00+08:00 | TC-0012 修 RISK-16：临时值槽位按 [定义, 最后使用] 区间复用（`slot_add_reusable` + 活跃区间登记），`main` 帧 48 032 B → **16 B**（6000 语句）、80 048 B → **32 B**（10 006 语句），`jsonc` 的 `parse_object` 1 368 B → 72 B。新增 `limits/test_big_frame_locals`（600 local → 4 832 B）承接 BUG-011 的探测覆盖。**固定点 SHA256 未变**（`7300B963…ADA944`）——自举链跑的是 `matumc.mtm` 自己的发射逻辑，不经过 `x64_ir.c`。全量 **132/132** | `.\test.ps1`；`.\bootstrap.ps1 -NoClean`；按函数抽取 `.asm` 的 `sub rsp` 与 `mov eax, <frame>` |
 | 2026-11-17T16:01:26+08:00 | 入库前在提交 `0600040` 的工作区上复跑 `.\verify.ps1`：Debug 重建（372 736 B）+ 全量 **132/132、15 套件、退出码 0**，文档门禁 0/0/0，`VERIFY OK`。本次只做复核，未改代码。**环境噪声一条**：全程每条用例都打印 `[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED]`（删除配额钩子拦下 `tests/_test_tmp` 清理）与 `vcvars64.bat` 内 `reg.exe` 被安全策略拦下，均不影响编译与判定——与 RISK-13/RISK-14 记录的现象同源 | `.\verify.ps1` |
+| 2026-11-17T16:21:00+08:00 | TC-0013 统一诊断格式（T-07）：有源位置的诊断统一为 `<文件>:<行>[:<列>]: error: <原因>`，出口收敛到 `src/utils.c` 的 `diag_error()`；`Lexer`/`Parser` 各带一个 `path`，`module.c` 的错误改带所属模块路径并去掉重复的 `in '<file>'`；自举前端新增 `diag_begin(line)`，三处诊断同形状。8 条 `compile_error` 用例的断言从「一句话」提到「文件名 + 行号 + 原因」，并做了反向验证（把行号改成 9 后该用例确实 FAIL）。全量 **132/132**、15 套件，文档门禁 0/0/0；固定点更新为 `554DCF9A…21083A`（`matumc.mtm` 源码变化，stage1 = stage2 仍成立） | `.\verify.ps1`；`.\bootstrap.ps1 -NoClean`；`bootstrap/stage1.exe` 编译坏输入比对形状 |
 
 ## 8. 维护规则
 

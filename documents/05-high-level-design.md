@@ -1,7 +1,7 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -75,6 +75,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 | 符号表容量 | 动态扩容，无固定上限 | 固定数组（`tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256 等） |
 | 浮点 | `f32`/`f64` 完整 | 见 `matumc.mtm` 实际支持范围（以 `bootstrap` 套件覆盖为准） |
 | 调试输出 | `--tokens`/`--ast`/`--ir` | 无 |
+| 诊断格式 | `<文件>:<行>[:<列>]: error: <原因>`（`diag_error`，TC-0013） | 同形状 `<文件>:<行>: error: <原因>`（`diag_begin`），但**通道是 stdout** 且只覆盖词法/语法三处 |
 
 **规则**：新增语言特性时，若只在一侧实现，必须在本表登记"未实现"，并在 `plan/risks.md` 评估是否需要同步（RISK-01）。
 
