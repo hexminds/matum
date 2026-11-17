@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.32
+version: 0.33
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-18
@@ -20,8 +20,8 @@ source_of_truth: true
 | --- | --- |
 | 测量时间 | `2026-11-18T05:46:00+08:00`（`.\verify.ps1` 全量，Debug 产物）；自举固定点在同轮 `.\bootstrap.ps1 -NoClean` 中测得 |
 | 被测编译器 | `build/matumc.exe`，Debug **433 664 字节**（与上一轮同；TC-0021 的改动只在 `inline_asm.c` 里，增量被段内对齐吞掉）。Release 侧本轮只在自举链里用过，未单独取全量结论 |
-| 工作区基线提交 | `660dd40 docs(status): 回填 TC-0020 入库提交号与工作区状态（9593c92、19 文件 +667/−118）` |
-| 工作区状态 | **有未提交改动**（TC-0021，S3b） |
+| 工作区基线提交 | `951dd59 feat(backend): TC-0021 S3b 跨段访问——asm 段超越与远立即数、调 VGA POST 装 IVT、Bochs 三向互证`（14 文件，+646/−46） |
+| 工作区状态 | **干净**（`git status --porcelain` 为空）。本文件是紧随其后的独立提交，只回填提交号与基线 |
 
 环境：
 
@@ -187,6 +187,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-11-18T06:05:00+08:00 | TC-0021 入库为 `951dd59`（14 文件，+646/−46），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error）；工作区归零，§1 基线提交改为该提交 | `git log -1`、`git status --porcelain`（空） |
 | 2026-11-18T05:46:00+08:00 | TC-0021 S3b 跨段访问与 ROM 例程调用（未入库）：`asm {}` 支持段超越（`[es:di]` / `[es:0x40]`）与远立即数（`call 0C000h:0003h`），x64 目标按目标拒绝；用例先调 VGA ROM 的 POST 入口装 IVT，再用 `INT 10h` 与 `B8000` 文本显存做三方互证（BIOS 写我们读 / 我们写 BIOS 读 / 语言循环写整行）。`asm` 10 → 12、`rom8086` 11 → 12，全量 **156/156（16 套件）**，`VERIFY OK`，文档门禁 0/0/0，固定点 `0580094…F02CD` 未变。过程里查明两件事：`C000:0003` 是 VGA 的 **POST 入口**而不是 `INT 10h` handler（把它硬填进 IVT 会每次调用都重跑 POST）；ROM 例程**没有 ABI 保证**，VGA POST 破坏 `BP` 会让 `main` 的 `ret` 飞到复位向量、整块 ROM 无限重启 | `.\verify.ps1`（156/156）；`.\bootstrap.ps1 -NoClean`；`.ai/task-cards/TC-0021-rom8086-s3b-segment-override.md` |
 | 2026-11-18T04:03:50+08:00 | TC-0020 入库为 `9593c92`（19 文件，+667/−118），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error）；工作区归零，§1 基线提交改为该提交。提交前 `.\verify.ps1` 全量 **153/153（16 套件）**、`VERIFY OK`、文档门禁 0/0/0、固定点 `0580094…F02CD` 未变 | `git log -1`、`git status --porcelain`（空）、`.\verify.ps1`、`.\bootstrap.ps1 -NoClean` |
 | 2026-11-18T04:02:00+08:00 | TC-0020 S3a 可写 RAM 数据段（未入库）：段模型改为 `CS=0xF000`（ROM）+ `DS=SS=0x1000`（RAM），启动桩把 `mtm_data_start…mtm_data_end` 整块 `rep movsb` 到相同偏移（零重定位），**全局对象可写**（写标量 / 写数组元素 / 指针写全部落地）；平台层补 ROM 校验字节（整块 64KB 和 mod 256 = 0）。同时修 BUG-014（`a + b` 在 `b` 是 1 字节变量时被算成 `2 * b`）。`rom8086` 10 → 11 条，全量 **153/153（16 套件）**，固定点 `0580094…F02CD` 未变 | `.\test.ps1`（153/153）；`.ai/task-cards/TC-0020-rom8086-s3a-writable-ram.md`；`.\bootstrap.ps1 -NoClean` |
