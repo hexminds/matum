@@ -1,0 +1,47 @@
+// 内联汇编子集的正向覆盖：块内标签与跳转、lock 前缀、索引寻址、符号+位移、语句分隔、块注释。
+// 这些形态在第一版实现里就已经支持，但只有 compile_error 用例守着拒绝路径，没有正向护栏。
+let value: i32;
+let table: i32[4];
+
+function main(): int {
+    table[0] = 10;
+    table[1] = 20;
+    table[2] = 30;
+    table[3] = 40;
+    value = 0;
+
+    // 标签 + 条件跳转 + 基址与索引（符号地址先 lea 到寄存器，再 `base + index*scale`）
+    asm {
+        mov ecx, 0
+        mov eax, 0
+        lea rdx, matum_g_table
+    sum_loop:
+        add eax, dword [rdx + rcx*4]
+        add ecx, 1
+        cmp ecx, 4
+        jl sum_loop
+        lea rdx, matum_g_value
+        mov dword [rdx], eax
+    }
+    print(value);
+
+    // `;` 是语句分隔符；块注释整体忽略；lock 前缀带内存操作数
+    asm {
+        mov ecx, 1; mov eax, 5    /* 一行两条语句 */
+        lock add dword [matum_g_value], 0
+        mov edx, dword [matum_g_table + 4]
+        add eax, edx
+        lea rdx, matum_g_value
+        mov dword [rdx], eax
+    }
+    print(value);
+
+    // 符号 + 位移，操作数里没有寄存器
+    asm {
+        mov eax, dword [matum_g_table + 8]
+        lea rdx, matum_g_value
+        mov dword [rdx], eax
+    }
+    print(value);
+    return 0;
+}

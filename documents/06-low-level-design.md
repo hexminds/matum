@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -33,7 +33,7 @@ source_of_truth: true
 
 允许的形态：标签 `name:`；指令（助记符**不做白名单校验**，可带 `lock`/`rep` 前缀）；`//` 行注释与块注释（不嵌套）；`;` 作语句分隔符；内存操作数 `[base ± disp]`、`[base + index*scale + disp]`、`[sym]`、`[sym ± disp]`；显式宽度 `byte|word|dword|qword`；立即数。
 
-拒绝（报 `文件:行: error: inline asm: <原因>`，不退回原文透传）：`#` 元语句、数据与段伪指令、`ptr` 关键字、`%reg`、手写 `[rip + ...]`、未闭合的块注释或方括号、既无寄存器也无符号的绝对地址、无法推断宽度的内存操作数。
+拒绝（报 `文件:行: error: inline asm: <原因>`，不退回原文透传）：`#` 元语句、数据与段伪指令、`ptr` 关键字、`%reg`、手写 `[rip + ...]`、未闭合的块注释或方括号、既无寄存器也无符号的绝对地址、无法推断宽度的内存操作数、**符号与寄存器混用**（`[sym + rcx*4]`、`[rax + sym]`：Windows x64 下会生成 ADDR32 重定位并在链接期 `LNK2017`，必须先 `lea` 出地址）。
 
 迁移对照表（旧写法 → tatum 写法）：
 
@@ -44,6 +44,7 @@ source_of_truth: true
 | `mov dword ptr [rbp-8], 1` | `mov dword [rbp - 8], 1` | 符号两侧可留空格 |
 | `mov eax, 1 ; 初始化` | `mov eax, 1 // 初始化` | `;` 现在是语句分隔符 |
 | `mov eax, [rip + sym]`（GAS 写法） | `mov eax, [sym]` | 是否加 `rip` 由目标方言决定 |
+| `mov eax, [sym + rcx*4]` | `lea rdx, sym` + `mov eax, [rdx + rcx*4]` | 符号不能与寄存器混用（LNK2017） |
 
 渲染差异只有两处：符号内存操作数在 GAS 下加 `rip +`（仅当操作数里没有寄存器）；宽度前缀统一写成 `<size> ptr [...]`（GAS Intel 语法同样接受 `ptr`）。
 

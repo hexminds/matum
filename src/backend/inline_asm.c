@@ -20,7 +20,8 @@
  *   显式宽度      `byte|word|dword|qword`，无寄存器可推断宽度时必写
  *
  * 明确拒绝：`#` 元语句、数据/段伪指令、`ptr`、`%reg`、手写 `[rip + ...]`、
- * 未闭合的注释或方括号、绝对地址（既无寄存器也无符号）。
+ * 未闭合的注释或方括号、绝对地址（既无寄存器也无符号）、符号与寄存器混用
+ * （`[sym + rcx*4]`，Windows x64 下会 LNK2017）。
  * 拒绝都走诊断，不退回原文透传。
  */
 
@@ -452,6 +453,14 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
     if (!has_reg && !has_symbol) {
         asm_error(c, rel_line,
                   "memory operand needs a register or a symbol base");
+        return -1;
+    }
+    /* 符号与寄存器混用会生成 ADDR32 重定位，Windows x64 默认链接设置下
+     * 直接 LNK2017 失败（实测 [sym + rcx*4] 与 [rax + sym] 都中招）。
+     * 与其让错误沉到链接器，不如在这里拒绝并给出写法。 */
+    if (has_reg && has_symbol) {
+        asm_error(c, rel_line,
+                  "a symbol cannot be combined with registers in a memory operand; load its address into a register first (e.g. lea rdx, sym)");
         return -1;
     }
 

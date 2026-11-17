@@ -21,6 +21,12 @@ $TestCases = @(
         ExpectOutput = "1234`n1235"
     }
     @{
+        Name     = "asm/test_inline_asm_features"
+        File     = "tests/asm/inline_asm_features.mtm"
+        Type     = "run"
+        ExpectOutput = "100`n25`n30"
+    }
+    @{
         Name     = "asm/test_inline_asm_unterminated"
         File     = "tests/asm/inline_asm_unterminated.mtm"
         Type     = "compile_error"
@@ -62,6 +68,12 @@ $TestCases = @(
         File     = "tests/asm/inline_asm_block_comment.mtm"
         Type     = "compile_error"
         ExpectErrors = "inline_asm_block_comment.mtm:7: error: inline asm: unterminated block comment"
+    }
+    @{
+        Name     = "asm/test_inline_asm_symbol_index"
+        File     = "tests/asm/inline_asm_symbol_index.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "inline_asm_symbol_index.mtm:8: error: inline asm: a symbol cannot be combined with registers"
     }
 )
 

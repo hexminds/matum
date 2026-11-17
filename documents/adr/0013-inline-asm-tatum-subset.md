@@ -1,7 +1,7 @@
 ---
 title: ADR-0013 内联汇编改用 tatum 语法的受限子集
 adr_id: ADR-0013
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-17
@@ -82,7 +82,9 @@ tatum 仓（`docs/syntax-v0.1.md` §9，v0.16）已经有一套自洽的汇编�
 | 宽度前缀 | `dword ptr [sym]` | `dword ptr [rip + sym]`（GAS Intel 同样接受 `ptr`） |
 | 寄存器前缀 | 无 | 无（`noprefix`） |
 
-`rip +` 只在内存操作数**完全不出现寄存器**时加（`[sym]`、`[sym ± disp]`）；带基址或索引寄存器的符号位移保持原样（`[rax + sym]`、`[rax + sym*8]`），因为 RIP 相对寻址不能带索引寄存器。
+`rip +` 只在内存操作数**完全不出现寄存器**时加（`[sym]`、`[sym ± disp]`）；操作数里一旦出现寄存器，符号就不允许出现（理由见下），所以没有「带基址的符号位移」这种形态。
+
+**符号与寄存器不得混用**（2026-11-17 实测补充）：`[sym + rcx*4]`、`[rax + sym]` 这类写法在 Windows x64 下会生成 ADDR32 重定位，默认链接设置直接 `LNK2017` 失败。因此渲染器拒绝这种组合，要求先 `lea rdx, sym` 再用 `[rdx + rcx*4]`。符号单独出现（`[sym]`、`[sym + 8]`）仍然允许——MASM 编成 RIP 相对、GAS 加 `rip +`，两端都能链接。
 
 宽度推断：先看显式前缀；否则取唯一一个寄存器操作数的宽度；两者都没有则报错。寄存器宽度表只覆盖通用寄存器（`rax`…`r15d`、`al`/`ah`…）与 `xmm0`–`xmm15`，表外的名字按「未知宽度」处理——需要宽度时报错，不需要时照原样输出。
 
