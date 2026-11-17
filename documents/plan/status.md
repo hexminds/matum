@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.13
+version: 0.14
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-17
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-11-17T16:21:00+08:00`（`verify.ps1` 内部重建 Debug 后跑全量 + 文档门禁）；上一轮 Release 全量为 `2026-11-16T03:03:00+08:00` |
-| 被测编译器 | `build/matumc.exe`，Debug **372 224 字节**（`2026-11-17T16:21` 由 `verify.ps1` 重建）；Release 侧最近一次为 **180 224 字节**（`2026-11-16T03:09:59+08:00`） |
-| 工作区基线提交 | `0250e0f chore(repo): 归一化 5 个 CRLF 文件为 LF`（其上为 `83f16a9` TC-0013、`a7caaac` 状态回填、`0600040` TC-0012） |
-| 工作区状态 | **干净**（`git status --porcelain` 为空）。TC-0013 的代码、用例断言、任务卡、会话记录与行尾归一化均已入库 |
+| 测量时间 | `2026-11-17T18:06:00+08:00`（`verify.ps1` 内部重建 Debug 后跑全量 + 文档门禁）；自举固定点在 `2026-11-17T18:04` 跑过一次 |
+| 被测编译器 | `build/matumc.exe`，Debug **374 272 字节**（`2026-11-17T18:06` 由 `verify.ps1` 重建；比上版大 2 048 字节，来自 `ASTNode.line` 与 `irgen_error_at`）；Release 侧最近一次为 **179 200 字节**（`2026-11-17T18:04`，自举前的 stage0 构建） |
+| 工作区基线提交 | `110c4d5 chore(repo): 归一化 4 个 CRLF blob 为 LF（ast.c/ast.h 与两个 test.ps1）`（其上为 `10b95f6` TC-0014 卡、`0250e0f` 上一轮归一化） |
+| 工作区状态 | **有未提交改动**：TC-0014 的 `ast.*`、`parser.c`、`ir/*`、`codegen.*`、`module.c`、`main.c`、三个套件的用例断言与文档（见 RISK-10） |
 
 环境：
 
@@ -189,6 +189,7 @@ python tools/gen_docs_site.py --check
 | 2026-11-16T02:07:00+08:00 | 提交 `a6362ce` 后在干净工作区上补跑 `.\verify.ps1 -DocsOnly`：`VERIFY OK（docs-only）`、0/0/0、退出码 0，G1 最后一条据此打勾。该入口在无代码改动时先打印「未检测到改动（按全量验证处理）」，随后按纯文档改动跳过构建与测试 | `.\verify.ps1 -DocsOnly` |
 | 2026-11-16T02:21:00+08:00 | TC-0012 修 RISK-16：临时值槽位按 [定义, 最后使用] 区间复用（`slot_add_reusable` + 活跃区间登记），`main` 帧 48 032 B → **16 B**（6000 语句）、80 048 B → **32 B**（10 006 语句），`jsonc` 的 `parse_object` 1 368 B → 72 B。新增 `limits/test_big_frame_locals`（600 local → 4 832 B）承接 BUG-011 的探测覆盖。**固定点 SHA256 未变**（`7300B963…ADA944`）——自举链跑的是 `matumc.mtm` 自己的发射逻辑，不经过 `x64_ir.c`。全量 **132/132** | `.\test.ps1`；`.\bootstrap.ps1 -NoClean`；按函数抽取 `.asm` 的 `sub rsp` 与 `mov eax, <frame>` |
 | 2026-11-17T16:01:26+08:00 | 入库前在提交 `0600040` 的工作区上复跑 `.\verify.ps1`：Debug 重建（372 736 B）+ 全量 **132/132、15 套件、退出码 0**，文档门禁 0/0/0，`VERIFY OK`。本次只做复核，未改代码。**环境噪声一条**：全程每条用例都打印 `[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED]`（删除配额钩子拦下 `tests/_test_tmp` 清理）与 `vcvars64.bat` 内 `reg.exe` 被安全策略拦下，均不影响编译与判定——与 RISK-13/RISK-14 记录的现象同源 | `.\verify.ps1` |
+| 2026-11-17T18:06:00+08:00 | TC-0014 语义诊断带位置（GAP-04 收尾）：`ASTNode` 增加 `line`（0 = 未知），parser 在 40 余处构造点用 `at_line(node, tok->line)` 就地填，只填会报错的节点类型（字面量/标识符/调用/`new`/cast/一元二元/字段与数组访问/赋值/控制流/类型与函数声明）；`irgen.c` 20 处诊断改走 `irgen_error_at(node, msg)`，源路径由 `codegen_set_source_path()` → `irgen_build(program, start, path)` 传入，同时去掉 `codegen error:` 前缀；`struct_registry_register(decl, path)` 带路径与声明行号，并给「同一声明注册两次」加了去重。7 条语义用例 + 1 条重载用例的断言提到 `文件名:行:`，反向验证改错行号会转红。全量 **132/132**、15 套件，文档门禁 0/0/0；固定点 `554DCF9A…21083A` 未变（本轮未动 `matumc.mtm`） | `.\verify.ps1`；`.\bootstrap.ps1 -NoClean`；逐条比对 8 个错误用例的实际输出行号与源文件 | 
 | 2026-11-17T16:21:00+08:00 | TC-0013 统一诊断格式（T-07）：有源位置的诊断统一为 `<文件>:<行>[:<列>]: error: <原因>`，出口收敛到 `src/utils.c` 的 `diag_error()`；`Lexer`/`Parser` 各带一个 `path`，`module.c` 的错误改带所属模块路径并去掉重复的 `in '<file>'`；自举前端新增 `diag_begin(line)`，三处诊断同形状。8 条 `compile_error` 用例的断言从「一句话」提到「文件名 + 行号 + 原因」，并做了反向验证（把行号改成 9 后该用例确实 FAIL）。全量 **132/132**、15 套件，文档门禁 0/0/0；固定点更新为 `554DCF9A…21083A`（`matumc.mtm` 源码变化，stage1 = stage2 仍成立） | `.\verify.ps1`；`.\bootstrap.ps1 -NoClean`；`bootstrap/stage1.exe` 编译坏输入比对形状 |
 
 ## 8. 维护规则

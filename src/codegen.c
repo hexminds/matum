@@ -20,10 +20,15 @@ static int g_codegen_error = 0;
 /* --ir 调试输出配置：是否打印、输入文件起始语句下标（-1 = 不筛选） */
 static int g_dump_ir = 0;
 static int g_user_stmt_start = -1;
+static const char *g_src_path = NULL;   /* 输入文件路径，用于语义诊断定位 */
 
 void codegen_set_ir_dump(int enabled, int user_stmt_start) {
     g_dump_ir = enabled;
     g_user_stmt_start = user_stmt_start;
+}
+
+void codegen_set_source_path(const char *path) {
+    g_src_path = path;
 }
 
 int codegen_had_error(void) {
@@ -33,7 +38,7 @@ int codegen_had_error(void) {
 char *codegen_generate(ASTNode *program, CodegenTarget target) {
     g_codegen_error = 0;
 
-    IrProgram *ir = irgen_build(program, g_user_stmt_start);
+    IrProgram *ir = irgen_build(program, g_user_stmt_start, g_src_path);
     if (!ir) {
         g_codegen_error = 1;
         return NULL;

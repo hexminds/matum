@@ -669,6 +669,7 @@ int main(int argc, char **argv) {
         printf("=== IR (TAC) ===\n");
         codegen_set_ir_dump(1, user_stmt_start);
     }
+    codegen_set_source_path(input_file);
     asm_code = codegen_generate(ast, platform_codegen_target());
     if (codegen_had_error()) {
         free(asm_code);

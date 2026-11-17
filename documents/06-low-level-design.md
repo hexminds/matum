@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -99,11 +99,14 @@ source_of_truth: true
 
 ```
 tests/basics/test_invalid_literal.mtm:3:11: error: invalid binary literal '0b102'
+tests/class/test_class_err_new_unknown.mtm:2: error: new on unknown class
 C://src//app//cycle_a.mtm: error: circular import
 error: cannot read config file 'matum.json'
 ```
 
-语义层的现状与缺口：`ast.c` / `irgen.c` 的错误（`new on unknown class`、结构体实参类型不匹配、重载歧义）暂时只有 `error: <原因>`，因为 `ASTNode` 不带行号；补齐位置需要先给 AST 节点加行号字段（见 `07-traceability.md` GAP-04 剩余项）。
+语义层的定位来源：`ASTNode` 带 `line` 字段（0 表示未知），parser 在构造节点时就地填行号——字面量、标识符、调用/`new`/字段访问/二元与一元运算这些「会报错」的节点在解析位置直接取值，不从后续 token 反推，避免行号错位。`irgen.c` 的诊断经 `irgen_error_at(node, msg)` 输出，节点行号为 0 时退化为 `<文件>: error: <原因>`（不猜行号）；源文件路径由 `codegen_set_source_path()` 从 `main.c` 传入。`ast.c` 的结构体注册（`unknown base struct`）用声明节点的行号，路径由调用方传入。
+
+仍然没有位置的只有两类：程序级错误（配置/命令行/库搜索路径）只有 `error: <原因>`；`ASTNode` 未填充的节点（如 `AST_BLOCK`、程序根）行号为 0，落在它们身上的诊断不带行号。
 
 ## 7. 命令行与库搜索契约
 

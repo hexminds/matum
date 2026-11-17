@@ -156,7 +156,7 @@ $TestCases = @(
         Name     = "datatypes/test_struct_by_value_err"
         File     = "tests/datatypes/test_struct_by_value_err.mtm"
         Type     = "compile_error"
-        ExpectErrors = "struct type mismatch in argument 1: expected 'Alpha', got 'Beta'"
+        ExpectErrors = "test_struct_by_value_err.mtm:16: error: struct type mismatch in argument 1: expected 'Alpha', got 'Beta'"
     }
     @{
         Name     = "datatypes/test_enum_to_number"
@@ -204,7 +204,7 @@ $TestCases = @(
         Name     = "datatypes/test_float_cast_err"
         File     = "tests/datatypes/float/test_float_cast_err.mtm"
         Type     = "compile_error"
-        ExpectErrors = "cast requires a pointer or integer source and target type"
+        ExpectErrors = "test_float_cast_err.mtm:4: error: cast requires a pointer or integer source and target type"
     }
     @{
         Name     = "datatypes/test_float_int_assign"

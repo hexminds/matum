@@ -14,4 +14,8 @@ int codegen_had_error(void);
  * 用于只输出输入文件的函数/全局变量（传 -1 表示不筛选）。 */
 void codegen_set_ir_dump(int enabled, int user_stmt_start);
 
+/* 登记输入文件路径：语义阶段（irgen）的诊断用它输出 `<文件>:<行>: error: …`。
+ * 传 NULL 时诊断退化为 `error: …`。 */
+void codegen_set_source_path(const char *path);
+
 #endif

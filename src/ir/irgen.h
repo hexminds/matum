@@ -10,8 +10,10 @@
  *
  * user_stmt_start：输入文件在合并后程序中的起始语句下标（用于标记
  * from_input，仅供 --ir 调试输出过滤；传 -1 表示不标记）。
+ * src_path：输入文件路径，仅用于语义诊断定位（可为 NULL）。
  */
-IrProgram *irgen_build(ASTNode *program, int user_stmt_start);
+IrProgram *irgen_build(ASTNode *program, int user_stmt_start,
+                       const char *src_path);
 int irgen_had_error(void);
 
 #endif /* MATUM_IRGEN_H */

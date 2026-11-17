@@ -84,31 +84,31 @@ $TestCases = @(
         Name     = "class/test_class_err_new_unknown"
         File     = "tests/class/test_class_err_new_unknown.mtm"
         Type     = "compile_error"
-        ExpectErrors = "new on unknown class"
+        ExpectErrors = "test_class_err_new_unknown.mtm:2: error: new on unknown class"
     }
     @{
         Name     = "class/test_class_err_new_args"
         File     = "tests/class/test_class_err_new_args.mtm"
         Type     = "compile_error"
-        ExpectErrors = "class has no init method to accept constructor arguments"
+        ExpectErrors = "test_class_err_new_args.mtm:6: error: class has no init method to accept constructor arguments"
     }
     @{
         Name     = "class/test_class_err_delete_nonptr"
         File     = "tests/class/test_class_err_delete_nonptr.mtm"
         Type     = "compile_error"
-        ExpectErrors = "delete requires a pointer"
+        ExpectErrors = "test_class_err_delete_nonptr.mtm:3: error: delete requires a pointer"
     }
     @{
         Name     = "class/test_class_err_struct_inherit"
         File     = "tests/class/test_class_err_struct_inherit.mtm"
         Type     = "compile_error"
-        ExpectErrors = "only class supports inheritance"
+        ExpectErrors = "test_class_err_struct_inherit.mtm:5: error: only class supports inheritance"
     }
     @{
         Name     = "class/test_class_err_method_in_struct"
         File     = "tests/class/test_class_err_method_in_struct.mtm"
         Type     = "compile_error"
-        ExpectErrors = "methods are only allowed in class"
+        ExpectErrors = "test_class_err_method_in_struct.mtm:4: error: methods are only allowed in class"
     }
 )
 

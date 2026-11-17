@@ -20,10 +20,13 @@
 
 static int g_irgen_error = 0;
 static IrProgram *P = NULL;
+static const char *g_src_path = NULL;   /* 输入文件路径，仅用于诊断定位 */
 
-static void irgen_error(const char *message) {
+/* 带位置的语义诊断：node 为该错误最近的 AST 节点，node->line 为 0
+ * 时退化为 `<文件>: error: 原因`（不猜行号）。 */
+static void irgen_error_at(const ASTNode *node, const char *message) {
     if (!g_irgen_error)
-        fprintf(stderr, "codegen error: %s\n", message);
+        diag_error(g_src_path, node ? node->line : 0, 0, "%s", message);
     g_irgen_error = 1;
 }
 
@@ -642,7 +645,7 @@ static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call) {
         char msg[192];
         snprintf(msg, sizeof(msg), "call to undeclared function '%s'",
                  call->call_name ? call->call_name : "?");
-        irgen_error(msg);
+        irgen_error_at(call, msg);
         return NULL;
     }
     if (overload_count == 1)
@@ -720,9 +723,9 @@ static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call) {
     if (best_matches == 1)
         return match;
     if (best_matches > 1)
-        irgen_error("ambiguous overloaded function call");
+        irgen_error_at(call, "ambiguous overloaded function call");
     else
-        irgen_error("no matching overload for function call");
+        irgen_error_at(call, "no matching overload for function call");
     return NULL;
 }
 
@@ -743,12 +746,12 @@ static ASTNode *find_method_decl(const char *cls, const char *method) {
 static ASTNode *resolve_method_call(GenCtx *cx, const ASTNode *call) {
     const char *obj_struct = expr_struct_name_cx(cx, (ASTNode *)call->receiver);
     if (!obj_struct) {
-        irgen_error("method call on a value with unknown struct type");
+        irgen_error_at(call, "method call on a value with unknown struct type");
         return NULL;
     }
     ASTNode *decl = find_method_decl(obj_struct, call->call_name);
     if (!decl) {
-        irgen_error("call to unknown method");
+        irgen_error_at(call, "call to unknown method");
         return NULL;
     }
     return decl;
@@ -891,7 +894,7 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
                 snprintf(msg, sizeof(msg),
                          "struct type mismatch in argument %d: expected '%s', got '%s'",
                          pidx + 1, expected_struct, actual_struct);
-                irgen_error(msg);
+                irgen_error_at(arg, msg);
             }
             IrOperand addr = lower_struct_base(cx, arg);
             arglist_add(out, addr, TYPE_STRUCT, IR_ARG_STRUCT);
@@ -1092,7 +1095,7 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
 
     if (node->left->type == AST_ENUM_VARIANT || node->right->type == AST_ENUM_VARIANT) {
         if (strcmp(op, "==") != 0 && strcmp(op, "!=") != 0) {
-            irgen_error("enum variants cannot be used in arithmetic");
+            irgen_error_at(node, "enum variants cannot be used in arithmetic");
             return ir_imm(0, TYPE_I32);
         }
     }
@@ -1105,7 +1108,8 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
                 (node->right->type == AST_NULL && left_pointer);
             if (!left_pointer || !right_pointer || left_type != right_type) {
                 if (!null_comparison)
-                    irgen_error("pointer equality requires matching pointer types (or null)");
+                    irgen_error_at(node,
+                                   "pointer equality requires matching pointer types (or null)");
             }
             IrOperand a = lower_expr(cx, node->left);
             IrOperand b = lower_expr(cx, node->right);
@@ -1128,7 +1132,8 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             VarType pointee = type_pointee(pointer_type);
             int scale = type_size(pointee);
             if (pointee == TYPE_VOID || scale == 0) {
-                irgen_error("pointer arithmetic is not allowed for pointer(void)");
+                irgen_error_at(node,
+                               "pointer arithmetic is not allowed for pointer(void)");
                 return ir_imm(0, TYPE_I32);
             }
             IrOperand ptr = left_pointer ? lower_expr(cx, node->left)
@@ -1149,7 +1154,8 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             VarType pointee = type_pointee(left_type);
             int scale = type_size(pointee);
             if (pointee == TYPE_VOID || scale == 0) {
-                irgen_error("pointer arithmetic is not allowed for pointer(void)");
+                irgen_error_at(node,
+                               "pointer arithmetic is not allowed for pointer(void)");
                 return ir_imm(0, TYPE_I32);
             }
             IrOperand ptr = lower_expr(cx, node->left);
@@ -1168,7 +1174,8 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             VarType pointee = type_pointee(left_type);
             int scale = type_size(pointee);
             if (left_type != right_type || pointee == TYPE_VOID || scale == 0) {
-                irgen_error("pointer subtraction requires matching non-void pointer types");
+                irgen_error_at(node,
+                           "pointer subtraction requires matching non-void pointer types");
                 return ir_imm(0, TYPE_I32);
             }
             IrOperand a = lower_expr(cx, node->left);
@@ -1183,7 +1190,7 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             return dst;
         }
 
-        irgen_error("unsupported pointer operation");
+        irgen_error_at(node, "unsupported pointer operation");
         return ir_imm(0, TYPE_I32);
     }
 
@@ -1196,7 +1203,8 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
     if (is_fp && (strcmp(op, "&") == 0 || strcmp(op, "|") == 0 ||
                   strcmp(op, "^") == 0 || strcmp(op, "<<") == 0 ||
                   strcmp(op, ">>") == 0 || strcmp(op, "~") == 0)) {
-        irgen_error("bitwise operations are not supported for floating point types");
+        irgen_error_at(node,
+                       "bitwise operations are not supported for floating point types");
         return ir_imm(0, TYPE_I32);
     }
 
@@ -1298,7 +1306,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             in->imm = type_size(elem);
             return dst;
         }
-        irgen_error("address() requires a variable or array element");
+        irgen_error_at(node, "address() requires a variable or array element");
         return ir_null();
     }
 
@@ -1308,7 +1316,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             char msg[128];
             snprintf(msg, sizeof(msg), "dereference() requires a pointer, got %s",
                      var_type_name(pointer_type));
-            irgen_error(msg);
+            irgen_error_at(node, msg);
             return ir_imm(0, TYPE_I32);
         }
         VarType pointee = type_pointee(pointer_type);
@@ -1390,7 +1398,7 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
 
     if (decl && decl->type == AST_EXTERN_DECL && decl->is_extern_decl &&
         (decl->func_ret_type == TYPE_STRUCT || decl->ret_struct_name)) {
-        irgen_error("struct by value is not supported for extern functions");
+        irgen_error_at(node, "struct by value is not supported for extern functions");
     }
 
     return lower_call(cx, decl, decl ? NULL : name, ir_none(),
@@ -1409,7 +1417,7 @@ static IrOperand lower_new(GenCtx *cx, ASTNode *node) {
     const char *cls = node->new_class_name;
     int sz = struct_registry_total_size(cls);
     if (sz <= 0) {
-        irgen_error("new on unknown class");
+        irgen_error_at(node, "new on unknown class");
         return ir_null();
     }
     IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(TYPE_STRUCT), cls);
@@ -1421,13 +1429,14 @@ static IrOperand lower_new(GenCtx *cx, ASTNode *node) {
         ASTNode *init_decl = find_method_decl(cls, "init");
         if (init_decl) {
             if (node->new_arg_count != init_decl->param_count - 1) {
-                irgen_error("wrong number of arguments to new");
+                irgen_error_at(node, "wrong number of arguments to new");
             } else {
                 lower_call(cx, init_decl, NULL, dst, node->new_args,
                            node->new_arg_count, 1);
             }
         } else if (node->new_arg_count > 0) {
-            irgen_error("class has no init method to accept constructor arguments");
+            irgen_error_at(node,
+                           "class has no init method to accept constructor arguments");
         }
     }
     return dst;
@@ -1442,13 +1451,14 @@ static IrOperand lower_cast(GenCtx *cx, ASTNode *node) {
     int target_is_int = type_is_integer(node->var_type);
     int target_is_ptr = type_is_pointer(node->var_type);
     if (source_is_enum && !target_is_int)
-        irgen_error("enum values can only be cast to an integer type");
+        irgen_error_at(node, "enum values can only be cast to an integer type");
     if (!((source_is_ptr && (target_is_ptr || target_is_int)) ||
           (source_is_int && (target_is_ptr || target_is_int)) ||
           (source_is_float && target_is_int))) {
-        irgen_error("cast requires a pointer or integer source and "
-                    "target type, or a floating-point source and an "
-                    "integer target type");
+        irgen_error_at(node,
+                       "cast requires a pointer or integer source and "
+                       "target type, or a floating-point source and an "
+                       "integer target type");
     }
     IrOperand src = lower_expr(cx, node->expr);
     return emit_conv(cx, src, node->var_type, IRC_CAST);
@@ -1459,7 +1469,7 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
     int off = obj_struct
         ? struct_registry_field_offset(obj_struct, node->field_name) : -1;
     if (off < 0) {
-        irgen_error("unknown field in field access");
+        irgen_error_at(node, "unknown field in field access");
         return ir_imm(0, TYPE_I32);
     }
     VarType ft = struct_registry_field_type(obj_struct, node->field_name);
@@ -1653,7 +1663,7 @@ static void lower_field_assign(GenCtx *cx, ASTNode *node) {
     int off = obj_struct
         ? struct_registry_field_offset(obj_struct, node->field_name) : -1;
     if (off < 0) {
-        irgen_error("unknown field in field assignment");
+        irgen_error_at(node, "unknown field in field assignment");
         return;
     }
     VarType ft = struct_registry_field_type(obj_struct, node->field_name);
@@ -1689,12 +1699,12 @@ static void lower_field_assign(GenCtx *cx, ASTNode *node) {
 static void lower_deref_assign(GenCtx *cx, ASTNode *node) {
     VarType pointer_type = expr_type_cx(cx, node->deref_target);
     if (!type_is_pointer(pointer_type)) {
-        irgen_error("dereference assignment requires a pointer");
+        irgen_error_at(node, "dereference assignment requires a pointer");
         return;
     }
     VarType value_type = type_pointee(pointer_type);
     if (value_type == TYPE_VOID) {
-        irgen_error("cannot assign through pointer(void)");
+        irgen_error_at(node, "cannot assign through pointer(void)");
         return;
     }
     IrOperand ptr = lower_expr(cx, node->deref_target);
@@ -1863,7 +1873,7 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
         case AST_DELETE: {
             VarType pt = expr_type_cx(cx, node->expr);
             if (!type_is_pointer(pt)) {
-                irgen_error("delete requires a pointer");
+                irgen_error_at(node, "delete requires a pointer");
                 break;
             }
             IrOperand ptr = lower_expr(cx, node->expr);
@@ -2014,8 +2024,10 @@ static void lower_program(ASTNode *program) {
     P->need_src_name = !found_src_name;
 }
 
-IrProgram *irgen_build(ASTNode *program, int user_stmt_start) {
+IrProgram *irgen_build(ASTNode *program, int user_stmt_start,
+                       const char *src_path) {
     g_irgen_error = 0;
+    g_src_path = src_path;
     g_label_seed = 0;
     g_user_stmt_start = user_stmt_start;
     P = (IrProgram *)malloc(sizeof(IrProgram));

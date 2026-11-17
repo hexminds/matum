@@ -80,6 +80,7 @@ typedef struct ASTNode {
     ASTNodeType type;
     VarType var_type;       /* 用于变量声明和函数返回类型 */
     int is_exported;        /* 顶层函数或变量是否导出 */
+    int line;               /* 源码行号（0 = 未知），仅用于诊断定位 */
 
     /* AST_PROGRAM, AST_BLOCK */
     char *module_name;      /* AST_PROGRAM: optional declared module name */
@@ -271,7 +272,7 @@ typedef struct {
 } StructDef;
 
 /* register/lookup struct definitions by name */
-void struct_registry_register(ASTNode *struct_decl);
+void struct_registry_register(ASTNode *struct_decl, const char *path);
 StructDef *struct_registry_lookup(const char *name);
 int struct_registry_field_offset(const char *struct_name, const char *field_name);
 VarType struct_registry_field_type(const char *struct_name, const char *field_name);

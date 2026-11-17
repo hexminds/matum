@@ -36,7 +36,7 @@ $TestCases = @(
         Name     = "functions/test_overload_ambiguous"
         File     = "tests/functions/test_overload_ambiguous.mtm"
         Type     = "compile_error"
-        ExpectErrors = "ambiguous"
+        ExpectErrors = "test_overload_ambiguous.mtm:10: error: ambiguous overloaded function call"
     }
     @{
         Name     = "functions/test_overload_unsigned"

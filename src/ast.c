@@ -10,6 +10,10 @@ static StructDef *g_struct_defs = NULL;
 static int g_struct_count = 0;
 static int g_struct_cap = 0;
 
+/* 同一个声明会被注册两次（parser 解析后一次、module 命名空间重写后一次），
+ * 记住上次报过缺失基类的声明，避免同一句诊断打印两遍、路径风格还不一致。 */
+static const ASTNode *g_missing_base_reported = NULL;
+
 static int struct_field_type_size(VarType t, const char *struct_name) {
     if (type_is_pointer(t)) return 8;
     switch (t) {
@@ -62,7 +66,7 @@ void struct_registry_reset(void) {
     g_struct_count = 0;
 }
 
-void struct_registry_register(ASTNode *struct_decl) {
+void struct_registry_register(ASTNode *struct_decl, const char *path) {
     for (int i = 0; i < g_struct_count; i++) {
         if (strcmp(g_struct_defs[i].name, struct_decl->struct_name) == 0) {
             struct_def_free(&g_struct_defs[i]);
@@ -77,9 +81,12 @@ void struct_registry_register(ASTNode *struct_decl) {
     StructDef *base = struct_decl->base_name
         ? struct_registry_lookup(struct_decl->base_name)
         : NULL;
-    if (struct_decl->base_name && !base) {
-        fprintf(stderr, "error: unknown base struct '%s' for '%s'\n",
-                struct_decl->base_name, struct_decl->struct_name);
+    if (struct_decl->base_name && !base &&
+        struct_decl != g_missing_base_reported) {
+        g_missing_base_reported = struct_decl;
+        diag_error(path, struct_decl->line, 0,
+                   "unknown base struct '%s' for '%s'",
+                   struct_decl->base_name, struct_decl->struct_name);
     }
     int base_count = base ? base->field_count : 0;
     int own_count = struct_decl->field_count;

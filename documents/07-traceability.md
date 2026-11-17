@@ -1,10 +1,10 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-16
+last_reviewed: 2026-11-17
 source_of_truth: true
 ---
 
@@ -71,7 +71,6 @@ source_of_truth: true
 | GAP-01 | GAS 后端无运行时证据（语法层已由 GNU as 验证，链接与运行未证） | FR-20、NFR-03 | T-06 在 Linux 上跑通至少一套运行时用例；在此之前 `03-requirements.md` 只能声明「GAS 支持生成可汇编的代码」 | RISK-02 |
 | GAP-02 | 自举前端固定数组上限（`tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256）无超限行为约定 | FR-27 | T-08 定义超限诊断并加 `compile_error` 用例。**部分收窄（TC-0011，2026-11-16）**：实测最先撞到的是输入文件上限 131071 字节（超限显式报错，符合 NFR-05），`glob_*`/`fn_*` 256 已不是生效门槛（900 符号/81 KB 仍完整编译）；`tok_*`/`loc_*` 的超限行为仍无约定 | RISK-09 |
 | GAP-03 | 数组下标越界不做运行期检查（设计上如此） | FR-09 | 在 `08-security-privacy.md` 保持显式声明；不新增检查（属 Non-goal） | — |
-| GAP-04 | `compile_error` 用例的断言颗粒度不齐（部分只断言一句话，未断言行号） | FR-24、NFR-06 | T-07 统一为「文件:行: 原因」，并补齐行号断言 | **部分关闭（TC-0013，2026-11-17）**：格式两侧已统一；8 条用例已断言 `文件名:行:`（basics 4 条、asm 2 条、modules 2 条，反向验证过改错行号会转红）。剩余未断言行号的是语义类诊断——`ASTNode` 无行号字段，需先补 AST 位置信息 |
 
 ### 3.1 已关闭缺口
 
@@ -79,6 +78,7 @@ source_of_truth: true
 
 | 编号 | 原缺口 | 关闭时间 | 关闭证据 |
 | --- | --- | --- | --- |
+| GAP-04 | `compile_error` 用例的断言颗粒度不齐（部分只断言一句话，未断言行号） | 2026-11-17T17:05:00+08:00 | TC-0013 统一两侧诊断形状（`diag_error` / `diag_begin`），8 条用例断言提到 `文件名:行:`；TC-0014 给 `ASTNode` 加 `line` 字段、`irgen_error_at` 带节点位置、`ast.c` 的 `unknown base struct` 带声明行号，语义类 7 条用例同样断言 `文件名:行:`（class 5、datatypes 2），全部反向验证过「改错行号即 FAIL」 |
 | GAP-05 | 固定点（I-05）在协作环境内无法现场复跑：`bootstrap.ps1` 第 78 行的逗号参数列表在宿主包装层下丢参（BUG-005），且 stage0 会连带跑全量测试而被删除护栏中断（BUG-007） | 2026-11-15T14:25:11+08:00 | 两处修复后 `.\bootstrap.ps1 -NoClean` 输出 `native bootstrap OK`，`stage1.asm` 与 `stage2.asm` SHA256 均为 `7300B963E6AF5F384B52DD7F83BB5F67B51ADC6513C1C24198C4A6E914ADA944`（各 1 422 142 字节） |
 
 ## 4. 维护规则

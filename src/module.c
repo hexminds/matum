@@ -1117,7 +1117,7 @@ static void register_module_types(ModuleList *modules) {
         for (int i = 0; i < ast->stmt_count; i++) {
             ASTNode *stmt = ast->stmts[i];
             if (stmt->type == AST_STRUCT_DECL)
-                struct_registry_register(stmt);
+                struct_registry_register(stmt, modules->items[index].path);
             else if (stmt->type == AST_ENUM_DECL)
                 enum_registry_register(stmt);
         }
