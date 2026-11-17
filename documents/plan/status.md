@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.19
+version: 0.20
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-17
@@ -21,7 +21,7 @@ source_of_truth: true
 | 测量时间 | `2026-11-17T22:12:00+08:00`（`test.ps1` 全量 137 用例 + 单跑 `-Category asm`）；Debug 产物由 `build.ps1` 于 `2026-11-17T22:13` 重建；自举固定点在 `2026-11-17T22:11` 跑过一次 |
 | 被测编译器 | `build/matumc.exe`，Debug **395 776 字节**（`2026-11-17T22:13` 重建；比上版大 21 504 字节，来自新增的 `src/backend/inline_asm.c` 与 `IrInstr.line`）。Release 侧本轮未单独取数：`bootstrap.ps1` 的 stage0 用 Release 构建过，但产物随后被 Debug 重建覆盖 |
 | 工作区基线提交 | `97ac549 feat(backend): TC-0015 内联汇编改 tatum 语法子集（T-14）`（其上为 `50aab77` 的 ADR-0013 + TC-0015 卡） |
-| 工作区状态 | **干净**（`git status --porcelain` 为空）。TC-0015 分两笔入库：`97ac549`（代码 + 用例 + 受控文档 + 台账）、`b055767`（本文件回填） |
+| 工作区状态 | **干净**（`git status --porcelain` 为空）。TC-0015 的代码、用例、受控文档与台账在 `97ac549`；其后另有若干 `docs(status)` 回填（本文件），`git log` 可查 |
 
 环境：
 
