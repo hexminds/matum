@@ -1,10 +1,10 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.11
+version: 0.12
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-17
+last_reviewed: 2026-11-18
 source_of_truth: true
 ---
 
@@ -48,6 +48,8 @@ source_of_truth: true
 | FR-25 | 测试框架与报告 | `process/tdd-policy.md` | ADR-0009 | `tests/scripts/test_runner.ps1`、`tests/scripts/gen_html.js` | `.\test.ps1` 自动发现全部套件并产出 `results.json` + `report.html` | — | 已覆盖 |
 | FR-26 | 命令行接口 | `06-low-level-design.md` §7 | — | `src/main.c` | `basics/`、`libpath/`、`test.ps1` 参数；`--help` 文案与实现对照 | — | 已覆盖 |
 | FR-27 | 规模上限与按需扩容 | `05-high-level-design.md` §3（自举固定数组） | — | `src/util/`、`matumc.mtm` | `limits/test_many_symbols`（5000 结构体 / 枚举常量 / 全局变量 / 函数）、`limits/test_many_literals`（5000 字符串 + 5000 浮点，TC-0011） | T-08 | 部分 |
+| FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`） | `06-low-level-design.md`（待补目标契约）、`adr/0014-8086-real-mode-target.md` | ADR-0014（Proposed） | `src/backend/backend_8086.*`、`src/platform/rom8086/`（均未落地） | 计划：S1 探针（TC-0018）在 Bochs 里取得可比对执行证据；不支持特性有 `compile_error` 用例 | T-15 | 未实现 |
+| FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`） | `06-low-level-design.md`（待补目标契约）、`adr/0014-8086-real-mode-target.md` | ADR-0014（Proposed） | `src/backend/backend_8086.*`、`src/platform/rom8086/`（均未落地） | 计划：S1 探针（TC-0018）在 Bochs 里取得可比对执行证据；不支持特性有 `compile_error` 用例 | T-15 | 未实现 |
 
 ## 2. 非功能需求
 

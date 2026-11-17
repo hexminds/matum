@@ -1,10 +1,10 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-11-18
 source_of_truth: true
 ---
 
@@ -67,6 +67,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | FR-25 | 测试框架与报告：套件自动发现、`meta.json` 中英文名与排序、`results.json` + `report.html`（含 Token/AST/IR 折叠区） | M | `.\test.ps1` 一条命令跑全部套件并产出报告；失败时退出码非 0 | ADR-0009 |
 | FR-26 | 命令行接口：`-o`、`-c`、`-S`、`-L/--lib-path`、`--config`、`--verbose`、`--help` | M | 每个选项至少被一个用例或脚本覆盖；`--help` 文案与实现一致 | — |
 | FR-27 | 规模上限：符号表、字面量池、结构体/枚举注册表按需扩容，无固定条目上限；扩容失败显式终止 | M | `limits/test_many_symbols`、`limits/test_many_literals` 通过；自举前端的固定数组限制在 `05-high-level-design.md` §3 登记 | I-07 |
+| FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`）：整数子集发射为 16 位汇编，经外部 NASM `-f bin` 产出 flat ROM（无链接步骤）；`f32/f64`、`String`、`new`/`delete` 在该目标上显式拒绝 | S | S1 探针：可启动 ROM 在 Bochs 里留下可比对证据；不支持特性有 `compile_error` 用例，不静默降级 | ADR-0014 |
 
 ## 4. 非功能需求（NFR）
 

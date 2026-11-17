@@ -1,10 +1,10 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-17
+last_reviewed: 2026-11-18
 source_of_truth: false
 ---
 
@@ -59,7 +59,8 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0010 | 文档门禁用 Python 标准库脚本 + pre-commit | Accepted | tools / 流程 |
 | ADR-0011 | Markdown 为唯一文档来源，HTML 改为本地生成 | Accepted | 文档 |
 | ADR-0012 | 保留 `documents/` 目录与既有文档路径 | Accepted | 文档 |
-| ADR-0013 | 内联汇编改用 tatum 语法的受限子集 | Proposed | backend / 语言 |
+| ADR-0013 | 内联汇编改用 tatum 语法的受限子集 | Accepted | backend / 语言 |
+| ADR-0014 | 新增 16 位 8086 实模式目标（NASM flat ROM），以 Bochs 判定 | Accepted | backend / platform / 宪章范围 |
 
 ## 4. 编写规则
 
