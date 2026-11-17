@@ -1,7 +1,7 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -59,7 +59,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | FR-17 | 模块系统：`module name;`、`import "path" [as alias];`、`export`；合并时顶层符号改名 `<模块>__<原名>`；私有符号跨模块访问报错 | M | `modules/` 13 个用例通过（含循环导入、重复模块名、别名冲突、私有访问） | ADR-0005 |
 | FR-18 | 库搜索路径：`-L`/`--lib-path` > `MATUM_LIB_PATH` > `--config` > 内置默认；`;`（Windows）/`:`（POSIX）分隔 | M | `libpath/` 5 个用例通过；缺失库给出可读诊断 | ADR-0005 |
 | FR-19 | 预置与系统库：`stdio`（`print`/`println`/`putchar`/`getchar`）、`memory`（`alloc`/`dealloc`/`realloc`/视图类型）、`buffer`（`ByteBuffer`/`StrBuf`/`Vec`）、`fileio`、`jsonc` | M | `io/`、`memory/`、`arrays/test_bytebuffer`、`jsonc/` 共 19 个用例通过 | — |
-| FR-20 | 目标后端：MASM（`ml64`，Microsoft x64 ABI）与 GAS（Intel 语法，SysV 序言）两种方言 | M | Windows 上 MASM 路径被全部运行时用例覆盖；GAS 路径仅编译期覆盖（未运行时验证，见 RISK-02） | ADR-0007 |
+| FR-20 | 目标后端：MASM（`ml64`，Microsoft x64 ABI）。**GAS/Linux 不支持**（2026-11-17 使用者决定）：`src/backend/backend_gas.c` 与 `src/platform/linux/` 保留在树里并继续参与编译，但不作为交付目标、不声称可用 | M | Windows 上 MASM 路径被全部运行时用例覆盖；GAS 侧只有语法层证据，且**不再要求**运行时证据（RISK-02 已关闭） | ADR-0007 |
 | FR-21 | 平台抽象：汇编+链接、默认产物名、源文件后缀、路径列表分隔符、`stdio` 实现文件选择 | M | 全部用例经 `platform_assemble_link` 产出可执行文件；`-S` 只产汇编不调用链接 | ADR-0006 |
 | FR-22 | 调试输出：`--tokens`、`--ast`、`--ir`，只输出输入文件产生的函数与全局变量 | M | 三者可同时启用且互不干扰；测试运行器据此生成三份中间表示快照 | FR-25 |
 | FR-23 | 自举与固定点：`matumc.mtm` 可被 stage0 编译；stage1 与 stage2 汇编 SHA256 一致；自举前端对非法字面量的诊断与 C 前端一致 | M | 固定点由根 `bootstrap.ps1` 比对 `stage1.asm` / `stage2.asm` 的 SHA256；`bootstrap/` 套件覆盖 stage1 夹具断言与 8 个错误诊断用例 | ADR-0004 |

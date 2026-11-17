@@ -1,7 +1,7 @@
 ---
 title: Matum 风险登记册
 doc_id: RISKS
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-16
@@ -15,14 +15,14 @@ source_of_truth: true
 | ID | 风险 | 触发信号（可观测） | 影响 | 缓解 | 等级 |
 | --- | --- | --- | --- | --- | --- |
 | RISK-01 | 双前端语义漂移：C 前端与 `matumc.mtm` 对同一源码给出不同结果 | `bootstrap` 套件新增 `stage1_err_*` 用例开始需要"只对一侧断言"；HLD §3 对照表新增"未实现"行 | 高（自举可信度崩塌） | 固定点比对（2026-11-15 起实测可用，见 `plan/status.md` §2）+ 差异表必须逐项登记；新语言特性默认两侧都要实现，否则登记 | 高 |
-| RISK-02 | GAS 路径未运行时验证 | 全部测试在 Windows 上用 MASM 跑。**2026-11-15 进展**：装上 MSYS2 后，GAS 生成物首次交给真实的 GNU as（binutils 2.47，`x86_64-pc-cygwin`）检验，113 个可编译用例全部零报错——**语法层已不是空白**。但链接需要 Linux libc（产物调 `malloc/free/memcpy/write/read`，SysV 传参），运行需要 Linux 内核；MSYS2 的 `ld` 只有 `i386pep/i386pe`（无 ELF 仿真），`wsl.exe` 仍在 Program Blacklist | 中（原「高」降级：语法已证，语义与运行时未证） | 文档写"编译期 + 汇编期已验证，运行期未验证"；T-06 需要**另一台 Linux 机器**（或先放开 `wsl.exe` 黑名单）才能跑套件 | 高 |
+| RISK-02 | GAS 路径未运行时验证 | 全部测试在 Windows 上用 MASM 跑。**2026-11-15 进展**：装上 MSYS2 后，GAS 生成物首次交给真实的 GNU as（binutils 2.47，`x86_64-pc-cygwin`）检验，113 个可编译用例全部零报错——**语法层已不是空白**。但链接需要 Linux libc（产物调 `malloc/free/memcpy/write/read`，SysV 传参），运行需要 Linux 内核；MSYS2 的 `ld` 只有 `i386pep/i386pe`（无 ELF 仿真），`wsl.exe` 仍在 Program Blacklist | 中（原「高」降级：语法已证，语义与运行时未证） | **已关闭（2026-11-17，范围收缩）**：使用者明确「不需要 GAS 语法兼容」，GAS/Linux 不再是交付目标，FR-20 已改为只承诺 MASM；`src/backend/backend_gas.c` 与 `src/platform/linux/` 保留在树里（仍参与编译），但不再声称支持。风险随"承诺范围"收缩而消失，**不是**被验证过 | 已关闭 |
 | RISK-03 | 文档与实现漂移 | 文档描述的能力找不到对应测试；`check_docs.py` 出现悬空引用 | 中（决策失真） | 受控文档 + 追踪矩阵 + 门禁；HTML 副本已降级（ADR-0011） | 中 |
 | RISK-04 | 无远端、无 CI | 所有验证只在本地；提交历史是唯一审计轨迹 | 中（回归只能靠自觉） | 每批必跑 `verify.ps1`；提交信息带 FR/ADR/T 编号；T-10 在触发条件满足时启动 | 中 |
 | RISK-05 | 会话上下文丢失 | 新一轮会话重复提出已被否决的方案；交接记录缺失 | 中（返工） | `.ai/sessions/` 每轮必写；ADR 索引作为"已否决方案"清单 | 中 |
 | RISK-06 | 无沙箱与资源上限 | 超大源码或深递归导入耗尽内存；`module.c` 递归加载无深度限制 | 低-中（本机工具） | `08-security-privacy.md` §3 登记；不要编译来源不明源码；T-08 评估上限 | 低 |
 | RISK-07 | 运行数字腐烂 | `plan/status.md` 的用例数与其后提交不一致 | 低（误导） | 数字只在 status 维护且必须实测；`AGENTS.md` §9 规则 2 | 低 |
 | RISK-08 | Windows 工具链环境脆弱 | `vcvars` 未识别 SDK（`INCLUDE` 缺 ucrt/um/shared）、`rc` 不在 PATH、仓库移动后 CMake 缓存失效、MSBuild 因重复键崩溃 | 中（构建失败，误判为代码问题） | `setup_env.ps1` 直接扫描文件系统补 SDK（不依赖 `reg.exe`）；`build.ps1` 改用 Ninja 绕开 MSBuild；`09-operations.md` §4 坑表 | 已缓解 |
-| RISK-09 | 自举前端固定数组上限 | `matumc.mtm` 中 `tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256；超限行为未定义 | 中（自举编译器编译大程序失败） | HLD §3 登记；T-08 评估；不要用自举前端编译超大程序 | 中 |
+| RISK-09 | 自举前端固定数组上限 | `matumc.mtm` 中 `tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256 等 13 组定长表 | 低（原「中」：超限曾**静默写穿**到相邻表，66000 个 `;` 会让产物少一个函数而退出码仍为 0） | **已缓解（TC-0016，2026-11-17）**：16 处写入点加容量检查，超限报 `error: too many … (limit N)` 并 exit 1，上限表登记在 `06-low-level-design.md` §1.2，`bootstrap/stage1_limit_*` 3 条用例锁住。**剩余**：上限是硬编码常量，不随输入规模增长 | 低 |
 | RISK-10 | 未提交改动被覆盖 | **已解除**（2026-11-15T16:55）：积压的两批改动分三笔入库——`dac17c6`（T-05：`src/ir/`、`src/backend/x64_ir.*`、`src/codegen.c/h`、`src/main.c`、`CMakeLists.txt`、`tests/bootstrap/*`、`tests/scripts/*`）、`c37ace8`（TC-0004/0005/0006：`win_masm.c`、`test_runner.ps1`、`test.ps1`、`tests/limits/*`）、`a97cc2d`（文档与台账）。工作区现为干净 | 低（保留类目，防止再次堆积） | 动代码前先 `git status`；`AGENTS.md` §11 禁止覆盖未提交修改；一批改动跨会话没提交就该当风险处理 | 低 |
 | RISK-11 | 门禁误伤导致 `--no-verify` | 提交被拒且原因不合理；有人使用 `--no-verify` | 中（门禁失效） | 门禁规则带 `--selftest`；报错文案给修法（`process/document-versioning.md` §5） | 中 |
 | RISK-12 | `-Clean` 误删审计记录与提交门禁 | 执行 `.\build.ps1 -Clean` 后 `.ai/`、`.githooks/` 消失（未入库时不可恢复） | 高（审计轨迹与门禁同时失效） | **已缓解**：`-Clean` 改为白名单删除（`build/`、`tests/test_reports/`、`tests/_test_tmp/`、`documents/site/`），逐路径 `-LiteralPath` 并打印清单；`BUG-001` 记根因与验证 | 已缓解 |
