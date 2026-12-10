@@ -1,0 +1,9 @@
+module app;
+
+import "ns_a.mtm" as a;
+
+function main(): int {
+    print(a.value());
+    print(a.shared);
+    return 0;
+}

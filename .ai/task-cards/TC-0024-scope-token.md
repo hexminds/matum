@@ -64,13 +64,13 @@ ADR-0017 已 `Accepted`，授权词法改动；本卡是其 T-16 切片 S0。
 
 ## 验收
 
-- [ ] 红阶段：先写用例并看到失败（记录命令 + 失败数）
-- [ ] 绿阶段：`.\test.ps1` 全绿（记录命令 + 通过数）
-- [ ] `.\verify.ps1 -DocsOnly` 通过（本卡不改受控文档）
-- [ ] `.\bootstrap.ps1 -NoClean` 固定点一致；新 SHA 记入卡末与 `documents/plan/status.md` §2（若固定点结果发生变化）
-- [ ] 受控文档无改动，无需 `--bump`
-- [ ] 提示音：done / attention
-- [ ] DoD 任务级清单全部勾选
+- [x] 红阶段：先写用例并看到失败（记录命令 + 失败数）
+- [x] 绿阶段：`.\test.ps1` 全绿（记录命令 + 通过数）
+- [x] `.\verify.ps1 -DocsOnly` 通过（本卡不改受控文档）
+- [x] `.\bootstrap.ps1 -NoClean` 固定点一致；新 SHA 记入卡末与 `documents/plan/status.md` §2（若固定点结果发生变化）
+- [x] 受控文档无改动，无需 `--bump`
+- [x] 提示音：done / attention
+- [x] DoD 任务级清单全部勾选
 
 ## 需要同步的文档
 

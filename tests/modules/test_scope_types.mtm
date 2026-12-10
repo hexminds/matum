@@ -1,0 +1,23 @@
+module app;
+
+import "ns_type_a.mtm" as a;
+import "ns_type_b.mtm" as b;
+
+function main(): int {
+    let pa: pointer(a::Point) = new a::Point(3, 4);
+    let pb: pointer(b::Point) = new b::Point(10, 20);
+
+    let color_a: int = a::Color::RED;
+    let color_b: int = b::Color::BLUE;
+
+    print(pa.sum());
+    print(pb.sum());
+    print(a.color());
+    print(b.color());
+    print(color_a);
+    print(color_b);
+
+    delete pa;
+    delete pb;
+    return 0;
+}

@@ -111,6 +111,30 @@ static char *join_qualified_name(const char *left, const char *right) {
     return name;
 }
 
+/* TC-0025 (ADR-0017 D3): 兼容期旧 `a.value` 别名限定写法的迁移提示。
+ * 只打印到 stderr，不设 p->had_error、不改退出码、不改语义；文案冻结，
+ * TC-0027/0028 的断言逐字引用本格式。 */
+static void warn_alias_dot(Parser *p, const char *left, const char *right, int line) {
+    fprintf(stderr, "%s:%d: warning: '%s.%s' uses deprecated '.' for module alias; "
+                    "use '%s::%s' instead (ADR-0017)\n",
+            p->path ? p->path : "", line > 0 ? line : 0,
+            left, right, left, right);
+}
+
+/* TC-0025: :: 的左侧必须是静态名字（枚举名 / 导入别名 / 已归一化的跨模块名）。
+ * 值/实例（局部变量、字段访问链）只允许用 '.' 做成员访问。 */
+static int is_static_qualifier(const Parser *p, const ASTNode *n) {
+    if (!n || n->type != AST_IDENT)
+        return 0;
+    if (enum_registry_lookup(n->value))
+        return 1;
+    if (parser_is_import_alias(p, n->value))
+        return 1;
+    if (strchr(n->value, '.'))
+        return 1;
+    return 0;
+}
+
 static Token *advance(Parser *p) {
     Token *tok = current(p);
     if (p->pos < p->count - 1)
@@ -236,10 +260,14 @@ static ASTNode *parse_struct_decl(Parser *p) {
         Token *base = expect(p, TOK_IDENT, "base class name");
         if (base) {
             char *base_name = strdup(base->literal);
-            /* 跨模块基类：alias.Base */
-            if (current(p)->type == TOK_DOT && peek_token(p)->type == TOK_IDENT) {
+            /* 跨模块基类：alias::Base（目标态）或兼容的 alias.Base */
+            if ((current(p)->type == TOK_SCOPE || current(p)->type == TOK_DOT) &&
+                peek_token(p)->type == TOK_IDENT) {
+                int old_dot = current(p)->type == TOK_DOT;
                 advance(p);
-                Token *member = expect(p, TOK_IDENT, "base class name after '.'");
+                Token *member = expect(p, TOK_IDENT, "base class name after separator");
+                if (old_dot)
+                    warn_alias_dot(p, base->literal, member->literal, base->line);
                 char *qualified = join_qualified_name(base->literal, member->literal);
                 free(base_name);
                 base_name = qualified;
@@ -480,10 +508,14 @@ static ASTNode *parse_primary(Parser *p) {
         advance(p); /* 吞掉 new */
         Token *cls = expect(p, TOK_IDENT, "type name after new");
         char *cls_name = strdup(cls->literal);
-        /* 跨模块类型：new alias.Type(...) */
-        if (current(p)->type == TOK_DOT && peek_token(p)->type == TOK_IDENT) {
+        /* 跨模块类型：new alias::Type(...)（目标态）或兼容的 alias.Type */
+        if ((current(p)->type == TOK_SCOPE || current(p)->type == TOK_DOT) &&
+            peek_token(p)->type == TOK_IDENT) {
+            int old_dot = current(p)->type == TOK_DOT;
             advance(p);
-            Token *member = expect(p, TOK_IDENT, "type name after '.'");
+            Token *member = expect(p, TOK_IDENT, "type name after separator");
+            if (old_dot)
+                warn_alias_dot(p, cls->literal, member->literal, cls->line);
             char *qualified = join_qualified_name(cls->literal, member->literal);
             free(cls_name);
             cls_name = qualified;
@@ -551,12 +583,16 @@ static ASTNode *parse_primary(Parser *p) {
         }
         char *base_name = strdup(ident_tok->literal);
 
-        /* 跨模块限定访问：alias.member；后续 .field 交给通用字段访问链，
-         * 由 module.c 判断它是枚举变体还是结构体字段。 */
+        /* 跨模块限定访问：alias::member（目标态）或兼容的 alias.member；
+         * 后续静态链交给下面的枚举变体分支，字段链交给 module.c 判定。 */
         if (parser_is_import_alias(p, ident_tok->literal) &&
-            current(p)->type == TOK_DOT && peek_token(p)->type == TOK_IDENT) {
-            advance(p); /* 吞掉 . */
-            Token *member = expect(p, TOK_IDENT, "name after '.'");
+            (current(p)->type == TOK_SCOPE || current(p)->type == TOK_DOT) &&
+            peek_token(p)->type == TOK_IDENT) {
+            int old_dot = current(p)->type == TOK_DOT;
+            advance(p); /* 吞掉分隔符 */
+            Token *member = expect(p, TOK_IDENT, "name after separator");
+            if (old_dot)
+                warn_alias_dot(p, ident_tok->literal, member->literal, ident_tok->line);
             char *qualified = join_qualified_name(ident_tok->literal, member->literal);
             free(base_name);
             base_name = qualified;
@@ -564,12 +600,14 @@ static ASTNode *parse_primary(Parser *p) {
 
         ASTNode *result = at_line(ast_new_ident(base_name), ident_tok->line);
 
-        /* field access chain: ident.field[.field...]
-           or enum variant access: EnumName.VariantName */
-        while (current(p)->type == TOK_DOT) {
+        /* field access chain: ident.field[.field...]（成员访问，仅 '.')
+           or static chain: EnumName::VariantName / Alias::Type::Variant（ADR-0017）
+           '::' 只在左侧仍是静态名字时被接受；值/实例的成员访问只认 '.'。 */
+        while (current(p)->type == TOK_DOT ||
+               (current(p)->type == TOK_SCOPE && is_static_qualifier(p, result))) {
             /* 检查是否是 enum 变体访问；具体枚举由 module.c 在命名空间解析后校验 */
             if (result->type == AST_IDENT && enum_registry_lookup(result->value)) {
-                advance(p); /* 吞掉 . */
+                advance(p); /* 吞掉 . 或 :: */
                 Token *variant = expect(p, TOK_IDENT, "variant name");
                 ASTNode *ev = at_line(ast_new_enum_variant(result->value,
                                                            variant->literal),
@@ -579,7 +617,9 @@ static ASTNode *parse_primary(Parser *p) {
                 continue;
             }
 
-            advance(p); /* 吞掉 . */
+            /* 左侧是跨模块限定名（已归一为 a.Color）：'::' 与旧 '.' 产生同样的
+               field_access，交给 module.c 判定它是枚举变体还是结构体字段。 */
+            advance(p); /* 吞掉 . 或 :: */
             Token *field = expect(p, TOK_IDENT, "field name");
             result = at_line(ast_new_field_access(result, field->literal), field->line);
         }
@@ -868,9 +908,13 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
     if (t == TOK_IDENT) {
         Token *first = advance(p);
         char *name = strdup(first->literal);
-        if (current(p)->type == TOK_DOT && peek_token(p)->type == TOK_IDENT) {
-            advance(p); /* 吞掉 . */
-            Token *member = expect(p, TOK_IDENT, "type name after '.'");
+        if ((current(p)->type == TOK_SCOPE || current(p)->type == TOK_DOT) &&
+            peek_token(p)->type == TOK_IDENT) {
+            int old_dot = current(p)->type == TOK_DOT;
+            advance(p); /* 吞掉分隔符 */
+            Token *member = expect(p, TOK_IDENT, "type name after separator");
+            if (old_dot)
+                warn_alias_dot(p, first->literal, member->literal, first->line);
             char *qualified = join_qualified_name(first->literal, member->literal);
             free(name);
             name = qualified;
@@ -942,14 +986,17 @@ static ASTNode *parse_var_decl(Parser *p) {
 static ASTNode *parse_assign_or_call(Parser *p) {
     Token *name = current(p);
 
-    /* 跨模块函数调用语句: alias.func(args); */
-    if (peek_token(p)->type == TOK_DOT &&
+    /* 跨模块函数调用语句: alias::func(args);（目标态）或兼容的 alias.func(args); */
+    if ((peek_token(p)->type == TOK_SCOPE || peek_token(p)->type == TOK_DOT) &&
         parser_is_import_alias(p, name->literal) &&
         peek_token_at(p, 2)->type == TOK_IDENT &&
         peek_token_at(p, 3)->type == TOK_LPAREN) {
+        int old_dot = peek_token(p)->type == TOK_DOT;
         advance(p); /* 吞掉 alias */
-        advance(p); /* 吞掉 . */
+        advance(p); /* 吞掉分隔符 */
         Token *fn = advance(p); /* 函数名 */
+        if (old_dot)
+            warn_alias_dot(p, name->literal, fn->literal, name->line);
         char *qualified = join_qualified_name(name->literal, fn->literal);
         advance(p); /* 吞掉 ( */
         ASTNode **args = NULL;
@@ -985,8 +1032,11 @@ static ASTNode *parse_assign_or_call(Parser *p) {
         return at_line(ast_new_array_assign(name->literal, index, expr), name->line);
     }
 
-    /* 字段访问链: obj.field[.field...] = expr  或  obj.method(args); */
-    if (peek_token(p)->type == TOK_DOT) {
+    /* 字段访问链: obj.field[.field...] = expr  或  obj.method(args);
+       别名静态赋值: alias::member = expr 走同一条链（归一为 a.member），
+       由 module.c 判定 alias 指向的模块导出变量。 */
+    if (peek_token(p)->type == TOK_DOT ||
+        (peek_token(p)->type == TOK_SCOPE && parser_is_import_alias(p, name->literal))) {
         advance(p); /* 吞掉 obj */
         ASTNode *obj = ast_new_ident(name->literal);
 
@@ -998,8 +1048,9 @@ static ASTNode *parse_assign_or_call(Parser *p) {
             return NULL;
         }
 
-        while (current(p)->type == TOK_DOT) {
-            advance(p); /* 吞掉 . */
+        while (current(p)->type == TOK_DOT ||
+               (current(p)->type == TOK_SCOPE && is_static_qualifier(p, obj))) {
+            advance(p); /* 吞掉 . 或 :: */
             Token *field = expect(p, TOK_IDENT, "field name");
 
             if (current(p)->type == TOK_LPAREN) {
@@ -1026,8 +1077,9 @@ static ASTNode *parse_assign_or_call(Parser *p) {
                             field->line));
             }
 
-            if (current(p)->type != TOK_DOT) {
-                /* 最终字段赋值: obj.a.b = expr */
+            if (current(p)->type != TOK_DOT &&
+                !(current(p)->type == TOK_SCOPE && is_static_qualifier(p, obj))) {
+                /* 最终字段赋值: obj.a.b = expr 或 alias::member = expr */
                 expect(p, TOK_ASSIGN, "=");
                 ASTNode *val = parse_expr(p);
                 expect(p, TOK_SEMICOLON, ";");

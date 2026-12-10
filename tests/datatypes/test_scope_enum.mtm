@@ -1,0 +1,15 @@
+enum Color {
+    RED = 10,
+    GREEN = 20,
+    BLUE = 30
+}
+
+function main(): int {
+    let r: int = Color::RED;
+    let b: int = Color::BLUE;
+    let g: int = Color::GREEN;
+    print(r);
+    print(b);
+    print(g);
+    return 0;
+}

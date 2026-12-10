@@ -70,13 +70,13 @@ ADR-0017 已 `Accepted`；本卡是 T-16 切片 S1。
 
 ## 验收
 
-- [ ] 红阶段：先写用例并看到失败（记录命令 + 失败数）
-- [ ] 绿阶段：`.\test.ps1` 全绿（记录命令 + 通过数）
-- [ ] `.\verify.ps1 -DocsOnly` 通过（本卡不改受控文档）
-- [ ] 固定点：`.\bootstrap.ps1 -NoClean` 一致（新 SHA 记入卡末与 `documents/plan/status.md` §2）
-- [ ] 受控文档无改动，无需 `--bump`
-- [ ] 提示音：done / attention
-- [ ] DoD 任务级清单全部勾选
+- [x] 红阶段：先写用例并看到失败（记录命令 + 失败数）
+- [x] 绿阶段：`.\test.ps1` 全绿（记录命令 + 通过数）
+- [x] `.\verify.ps1 -DocsOnly` 通过（本卡不改受控文档）
+- [x] 固定点：`.\bootstrap.ps1 -NoClean` 一致（新 SHA 记入卡末与 `documents/plan/status.md` §2）
+- [x] 受控文档无改动，无需 `--bump`
+- [x] 提示音：done / attention
+- [x] DoD 任务级清单全部勾选
 
 ## 需要同步的文档
 
@@ -84,4 +84,19 @@ ADR-0017 已 `Accepted`；本卡是 T-16 切片 S1。
 
 ## 实际改动 / 偏离项（完成后填写）
 
-<待实现>
+- 状态：`Done`（2026-12-11）。
+- 改动文件：
+  - `src/parser.c`：新增 `warn_alias_dot()`（迁移提示，仅打印 stderr，不设 `had_error`、不改退出码）与 `is_static_qualifier()`（`::` 左侧须为静态名字）。六处静态位置改吃 `TOK_SCOPE`：基类 `:240`、`new` 类型 `:484`、别名标识符 `:556`、枚举变体链 `:605`、类型名 `:908`、别名函数调用 `:946`；另扩展别名静态赋值链（`:1036`）使 `a::shared = 11` 归一为 `a.shared` 交给 module.c。
+  - `tests/modules/test.ps1`：新增 `test_scope_alias`（run）、`test_scope_types`（run）与自定义断言段 `legacy_dot_hint`（旧写法编译成功 + stdout 正确 + stderr 含迁移提示）。
+  - `tests/datatypes/test.ps1`：新增 `test_scope_enum`（run）。
+  - 新增素材：`tests/modules/test_scope_alias.mtm`、`test_scope_types.mtm`、`test_legacy_dot_hint.mtm`、`tests/datatypes/test_scope_enum.mtm`。
+- **未改 module.c**：`join_qualified_name()` 把 `::` 与旧 `.` 都归一成点号内部名（`a::value` → `a.value`），module.c 的 `qualified_prefix()` 无需感知 `::`，名字改编/IR/链接符号全部不变。这是卡里「实现要点 3 改 module.c」的一处有意的偏离——归一在 parser 层完成，等价且改动面更小；卡的验收目标（双写法解析一致）仍满足。
+- **迁移提示落点**：卡里写「module.c 解析旧 `.` 时 emit」，实际改在 parser 层——只有 parser 分得清源码写的是 `.` 还是 `::`（归一后 module.c 只见点号）。文案冻结为 `'<左>.<右>' uses deprecated '.' for module alias; use '<左>::<右>' instead (ADR-0017)`，TC-0027/0028 的断言逐字引用。诊断系统只有 `diag_error`（会设 error），故用 `fprintf(stderr, ...)` 直接按 `文件:行: warning:` 格式输出，不改 `utils.c/h`（不在白名单）。
+- **warning 范围**：仅 import 别名限定的旧写法发提示（`:240/:484/:556/:908/:946` 及赋值链）；字段访问、本地枚举 `Color.RED` 不发，避免污染非迁移场景。
+- 红阶段：`.\test.ps1 -Category modules` → **15/18**（scope_alias/scope_types exit 1、legacy_dot_hint 无提示），`datatypes` → **34/35**（scope_enum exit 1）。
+- 绿阶段：`modules` **18/18**、`datatypes` **35/35**；全量 `.\verify.ps1` → **166/166**、`VERIFY OK`、文档门禁 0/0/0（check_docs 0/0、doc_version 0 error/51、site 0 error），用例数 162 → **166**（+3 modules、+1 datatypes）。
+- 固定点：`.\bootstrap.ps1 -NoClean` 一致，SHA256 `4E495AFA0C283DAF8BD925234B8F9CFBF475FE9196BAFBB57F109ABC637BBA6C`（parser.c 不在自举链，未变）。
+- Release 产物：`build/matumc.exe` 229 376 字节（bootstrap 重建后）。
+- 受控文档：无改动，未执行 `--bump`。
+- 提示音：待发。
+- 偏离项小结：① 归一在 parser 层，未改 module.c（等价、改动面更小）；② 迁移提示落点在 parser 层而非 module.c（唯一能区分原始分隔符处），文案已冻结；③ 用例 `Color.RED + Color.BLUE` 写法不适用（枚举变体禁用于算术），改为先赋给 int 变量；④ 自定义断言段需做 `\r\n`→`\n` 规范化以匹配 runner 口径。

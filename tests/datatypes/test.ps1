@@ -218,6 +218,13 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "0`n1`n0`n0`n0`n0`n0`n1`n0`n1`n1`n0`n1`n1`n1`n0"
     }
+    # TC-0025: Color::RED 静态枚举变体链
+    @{
+        Name     = "datatypes/test_scope_enum"
+        File     = "tests/datatypes/test_scope_enum.mtm"
+        Type     = "run"
+        ExpectOutput = "10`n30`n20"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Data Types"

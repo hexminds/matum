@@ -105,7 +105,59 @@ $TestCases = @(
         Type     = "compile_error"
         ExpectErrors = "undefined_ident_expr.mtm:7: error: undefined symbol 'nosuch'"
     }
+    # TC-0025: :: 静态限定链（别名调用 / 字段 / 类型 / 枚举变体）
+    @{
+        Name     = "modules/test_scope_alias"
+        File     = "tests/modules/test_scope_alias.mtm"
+        Type     = "run"
+        ExpectOutput = "1`n2`n10`n20`n11`n99"
+    }
+    @{
+        Name     = "modules/test_scope_types"
+        File     = "tests/modules/test_scope_types.mtm"
+        Type     = "run"
+        ExpectOutput = "7`n30`n20`n30`n10`n40"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Modules"
+
+# ------------------------------------------------------------
+# TC-0025: 旧写法 `a.value` 的迁移提示断言（自定义断言段）
+# 兼容期内旧写法必须继续编译成功、输出正确，同时在 stderr 给出 :: 迁移提示，
+# 且不得改变退出码。runner 的 run 类型只比对 stdout、compile_error 要求非零退出，
+# 都无法覆盖「编译成功 + stderr 提示」，故在套件里显式校验。
+# ------------------------------------------------------------
+$legacySrc = "tests/modules/test_legacy_dot_hint.mtm"
+$legacyFile = Join-Path $RootDir $legacySrc
+$legacyExe = Join-Path $result.WorkDir "legacy_dot_hint.exe"
+$legacyErr = & $Compiler -o $legacyExe $legacyFile 2>&1 | Out-String
+$legacyExit = $LASTEXITCODE
+$legacyRan = ""
+if ($legacyExit -eq 0 -and (Test-Path $legacyExe)) {
+    $legacyRan = (& $legacyExe 2>&1 | Out-String).Trim()
+    $legacyRan = $legacyRan -replace "`r`n", "`n" -replace "`r", "`n"
+}
+# 冻结文案（TC-0027/0028 逐字引用）：别名限定旧写法给出 :: 迁移提示
+$wantHint = "warning: 'a.value' uses deprecated '.' for module alias; use 'a::value' instead (ADR-0017)"
+$legacyPassed = ($legacyExit -eq 0) -and ($legacyRan -eq "1`n10") -and ($legacyErr -match [regex]::Escape($wantHint))
+if ($legacyPassed) {
+    Write-Host "  modules/legacy_dot_hint ... PASS" -ForegroundColor Green
+} else {
+    Write-Host "  modules/legacy_dot_hint ... FAIL (exit=$legacyExit, run='$legacyRan', hint=$($legacyErr -match [regex]::Escape($wantHint)))" -ForegroundColor Red
+}
+$result.Passed += [int]$legacyPassed
+$result.Failed += [int](-not $legacyPassed)
+$result.Total += 1
+$legacyResults = @(@{
+    Name = "modules/legacy_dot_hint"; Type = "warning_check"
+    Expected = "exit 0; stdout '1`n10'; stderr contains: $wantHint"
+    Actual = "exit=$legacyExit; stdout='$legacyRan'; stderr='$($legacyErr -replace "`n",' | ')'"
+    Status = if ($legacyPassed) { "PASS" } else { "FAIL" }
+    Duration = 0
+    Source = [IO.File]::ReadAllText($legacyFile, [Text.Encoding]::UTF8)
+    CompileCommand = "$Compiler -o legacy_dot_hint.exe $legacySrc"
+    RunCommand = "legacy_dot_hint.exe"; Input = ""; CompileOutput = $legacyErr; Tokens = ""; Ast = ""; Ir = ""
+})
+$result.Results = @($result.Results) + $legacyResults
 return $result
