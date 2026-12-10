@@ -345,6 +345,41 @@ def case_reject(report, compiler, nasm, workdir, src_name, label, expect):
                       "matumc --target=8086-rom " + src_name)
 
 
+def case_data_budget_boundary(report, compiler, nasm, bochs, workdir):
+    """边界双向锁（TC-0023）：终点恰好 0xE000 放行并跑通；多一字节必须拒绝。
+
+    两条源码只差一个数组字节，代码长度相同，因此第二个程序的终点必然是
+    0xE001。只报一条用例，避免因边界守卫把套件计数从 14 抬到 15。"""
+    code, out, _, bin_path, _ = compile_rom(
+        compiler, nasm, "data_budget_boundary.mtm", workdir)
+    ok = code == 0 and os.path.isfile(bin_path)
+    detail = "exit=%d %s" % (code, out.strip()[:300])
+    if ok:
+        text = run_rom(bochs, bin_path, workdir, "data_budget_boundary")
+        lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
+        ok = any(ln == "1" for ln in lines)
+        detail = "没有整行等于 '1'（末行：%s）" % (
+            lines[-1] if lines else "")
+
+    if ok:
+        code2, out2, _, bin2, _ = compile_rom(
+            compiler, nasm, "data_budget_over_by_one.mtm", workdir)
+        expect = "error: data segment budget exceeded: image ends at 0xE001"
+        ok = code2 != 0 and expect in out2 and not os.path.isfile(bin2)
+        if code2 == 0:
+            detail = "超出一字节仍编译成功并产出 .bin"
+        elif expect not in out2:
+            detail = "诊断不匹配，实际：" + out2.strip().replace("\n", " | ")[:300]
+        elif os.path.isfile(bin2):
+            detail = "已报错但仍产出 .bin"
+
+    expected = "0xE000 放行并输出 1；0xE001 拒绝且不产出 .bin"
+    return report.add("rom8086/data_budget_boundary", ok, expected,
+                      expected if ok else detail,
+                      "tests/rom8086/data_budget_boundary.mtm + data_budget_over_by_one.mtm",
+                      "matumc --target=8086-rom data_budget_boundary.mtm")
+
+
 # ---------------------------------------------------------------- 入口
 
 def main():
@@ -406,6 +441,11 @@ def main():
         case_reject(report, compiler, nasm, workdir,
                     "reject_local_address.mtm", "reject_local_address",
                     "reject_local_address.mtm:5: error: taking the address of a local variable is not supported on target 8086-rom")
+        # TC-0023：数据段预算守卫，阈值 0xE000（栈保留 8KB）
+        case_reject(report, compiler, nasm, workdir,
+                    "reject_data_budget.mtm", "reject_data_budget",
+                    "error: data segment budget exceeded")
+        case_data_budget_boundary(report, compiler, nasm, bochs, workdir)
     except Exception:
         # 用例内部抛异常时也必须交出结果：编排壳靠这一行判定，
         # 没有它整条套件会变成一条不含信息的 FAIL。

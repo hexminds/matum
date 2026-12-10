@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -798,6 +799,439 @@ static void emit_func(Ctx *c, IrFunc *fn) {
     out(c, "    ret");
 }
 
+/* ---------------- 数据段预算（TC-0023 / ADR-0015） ---------------- */
+
+/* 数据镜像与栈同处 DS=0x1000 段。栈自 0xFFFE 向下保留 8KB，
+ * 所以镜像终点不得越过 0xE000；等于阈值放行，多一字节即拒绝。 */
+#define DATA_BUDGET_LIMIT 0xE000u
+
+typedef struct {
+    char text[512];
+    long size;
+    long offset;
+    int is_label;
+    int jump_kind;      /* 0 = 否，1 = 条件跳转，2 = jmp */
+    int jump_long;
+    char label[128];    /* 行首标签（可能与数据指令同行） */
+    char target[128];   /* 跳转目标，或纯标签行的标签名 */
+} SizeLine;
+
+typedef struct {
+    char name[128];
+    long offset;
+} SizeLabel;
+
+static char *size_skip_spaces(char *s) {
+    while (*s == ' ' || *s == '\t')
+        s++;
+    return s;
+}
+
+static void size_trim_right(char *s) {
+    size_t n = strlen(s);
+    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r'))
+        s[--n] = '\0';
+}
+
+static int size_eq(const char *a, const char *b) {
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
+            return 0;
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+static int size_starts(const char *s, const char *prefix) {
+    size_t n = strlen(prefix);
+    return strncmp(s, prefix, n) == 0;
+}
+
+static int size_parse_num(const char *s, long *out) {
+    char buf[80];
+    size_t n = 0;
+    while (*s == ' ' || *s == '\t')
+        s++;
+    while (*s && *s != ' ' && *s != '\t' && n + 1 < sizeof(buf))
+        buf[n++] = *s++;
+    buf[n] = '\0';
+    size_trim_right(buf);
+    if (n > 1 && (buf[n - 1] == 'h' || buf[n - 1] == 'H')) {
+        buf[n - 1] = '\0';
+        *out = strtol(buf, NULL, 16);
+        return 1;
+    }
+    if (size_starts(buf, "0x") || size_starts(buf, "+0x") || size_starts(buf, "-0x")) {
+        *out = strtol(buf, NULL, 0);
+        return 1;
+    }
+    char *end = NULL;
+    long v = strtol(buf, &end, 10);
+    if (end != buf && *end == '\0') {
+        *out = v;
+        return 1;
+    }
+    return 0;
+}
+
+static int size_reg8(const char *s) {
+    static const char *r[] = {"al", "ah", "bl", "bh", "cl", "ch", "dl", "dh"};
+    for (size_t i = 0; i < sizeof(r) / sizeof(r[0]); i++)
+        if (size_eq(s, r[i]))
+            return 1;
+    return 0;
+}
+
+static int size_reg16(const char *s) {
+    static const char *r[] = {"ax", "bx", "cx", "dx", "si", "di", "bp", "sp",
+                              "cs", "ds", "es", "ss"};
+    for (size_t i = 0; i < sizeof(r) / sizeof(r[0]); i++)
+        if (size_eq(s, r[i]))
+            return 1;
+    return 0;
+}
+
+/* 内存操作数的编码长度。moffs_ok 表示 al/ax 可用 A0/A1/A2/A3 短形式；
+ * 带显式 byte/word 前缀或目标是别的寄存器时只能走 modrm。 */
+static int size_mem_bytes(const char *op, int moffs_ok, long *out) {
+    const char *p = op;
+    int byte_prefix = 0;
+    if (size_starts(p, "byte ")) {
+        byte_prefix = 1;
+        p += 5;
+    } else if (size_starts(p, "word ")) {
+        p += 5;
+    }
+    p = size_skip_spaces((char *)p);
+    if (*p != '[')
+        return 0;
+    const char *close = strrchr(p, ']');
+    if (!close)
+        return 0;
+
+    char inner[192];
+    size_t n = 0;
+    for (const char *q = p + 1; q < close && n + 1 < sizeof(inner); q++)
+        inner[n++] = *q;
+    inner[n] = '\0';
+
+    int seg = (strstr(inner, "es:") || strstr(inner, "cs:") ||
+               strstr(inner, "ss:") || strstr(inner, "ds:")) ? 1 : 0;
+
+    if (strstr(inner, "bp")) {
+        long disp = 0;
+        const char *q = strpbrk(inner, "+-");
+        if (q)
+            size_parse_num(q, &disp);
+        int dsize = (disp >= -128 && disp <= 127) ? 1 : 2;
+        *out = 2 + dsize + seg;
+        return 1;
+    }
+
+    if (strstr(inner, "bx") || strstr(inner, "si") || strstr(inner, "di")) {
+        long disp = 0;
+        int has_disp = 0;
+        const char *q = strpbrk(inner, "+-");
+        if (q) {
+            has_disp = size_parse_num(q, &disp);
+            /* `[sym + bx]` 的位移是符号，NASM 只能用 16 位位移 */
+            if (!has_disp) {
+                has_disp = 1;
+                disp = 0x10000;
+            }
+        }
+        int dsize = !has_disp ? 0 : ((disp >= -128 && disp <= 127) ? 1 : 2);
+        *out = 2 + dsize + seg;
+        return 1;
+    }
+
+    /* 纯符号/立即数偏移：al、ax 可用 moffs（3 字节），其余寄存器走 modrm（4 字节） */
+    if (moffs_ok && !byte_prefix)
+        *out = 3 + seg;
+    else
+        *out = 4 + seg;
+    return 1;
+}
+
+static long size_insn_bytes(const char *line, int jump_long) {
+    char work[512];
+    snprintf(work, sizeof(work), "%s", line);
+    char *p = size_skip_spaces(work);
+
+    char name[64] = {0};
+    size_t ni = 0;
+    while ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || *p == '_') {
+        if (ni + 1 < sizeof(name))
+            name[ni++] = *p;
+        p++;
+    }
+    name[ni] = '\0';
+    p = size_skip_spaces(p);
+
+    /* 一条指令最多两个操作数（本后端与 asm 子集都不超出这个形状） */
+    char *a = p;
+    char *b = strchr(p, ',');
+    if (b) {
+        *b = '\0';
+        b = size_skip_spaces(b + 1);
+    }
+    size_trim_right(a);
+    if (b)
+        size_trim_right(b);
+
+    int m8 = a && size_reg8(a);
+    int m16 = a && size_reg16(a);
+    long ma = 0, mb = 0;
+    /* moffs 短形式取决于「另一个操作数」是不是 al/ax，不是内存操作数自身 */
+    int a_mem = a && size_mem_bytes(
+        a, b && (size_reg8(b) || (size_reg16(b) && size_eq(b, "ax"))), &ma);
+    int b_mem = b && size_mem_bytes(
+        b, a && (size_reg8(a) || (size_reg16(a) && size_eq(a, "ax"))), &mb);
+
+    int b_reg = b && (size_reg8(b) || size_reg16(b));
+
+    if (size_eq(name, "mov")) {
+        /* 内存操作数尺寸已含 opcode/modrm/位移；只有 mem,imm 才另加立即数 */
+        if (a_mem)
+            return ma + (b && !b_reg ? (strstr(a, "byte ") ? 1 : 2) : 0);
+        if (b_mem)
+            return mb;
+        if (b_reg)
+            return 2;
+        if (m8 && b)
+            return 2;
+        if (m16 && b)
+            return 3;
+        return 2;
+    }
+    if (size_eq(name, "cmp")) {
+        if (a_mem || b_mem)
+            return a_mem ? ma : mb;
+        if (b_reg)
+            return 2;
+        if (m16 && b) {
+            long v = 0;
+            if (size_parse_num(b, &v) && (v < -128 || v > 127))
+                return 4;
+            return 3;
+        }
+        return 2;
+    }
+    if (size_eq(name, "add") || size_eq(name, "sub") ||
+        size_eq(name, "and") || size_eq(name, "or") ||
+        size_eq(name, "xor")) {
+        if (b_reg)
+            return 2;
+        if (m16 && b) {
+            long v = 0;
+            if (!size_parse_num(b, &v) || (v >= -128 && v <= 127))
+                return 3;
+            return 4;
+        }
+        if (m8 && b)
+            return 2;
+        return 2;
+    }
+    if (size_eq(name, "shl") || size_eq(name, "shr") || size_eq(name, "sar")) {
+        long v = 0;
+        if (b && size_parse_num(b, &v) && v != 1)
+            return 3;
+        return 2;
+    }
+    if (size_eq(name, "imul") || size_eq(name, "idiv") ||
+        size_eq(name, "div") || size_eq(name, "mul") ||
+        size_eq(name, "neg") || size_eq(name, "not"))
+        return 2;
+    if (size_eq(name, "push") || size_eq(name, "pop"))
+        return 1;
+    if (size_eq(name, "call"))
+        return (a && strchr(a, ':')) ? 5 : 3;
+    if (size_eq(name, "jmp"))
+        return jump_long ? 3 : 2;
+    if (name[0] == 'j' && name[1] != '\0' && !size_eq(name, "jmp"))
+        return jump_long ? 4 : 2;
+    if (size_eq(name, "rep"))
+        return 2;
+    if (size_eq(name, "int") || size_eq(name, "out") || size_eq(name, "in"))
+        return 2;
+    if (size_eq(name, "cli") || size_eq(name, "cld") || size_eq(name, "stc") ||
+        size_eq(name, "clc") || size_eq(name, "cwd") || size_eq(name, "cbw") ||
+        size_eq(name, "hlt") || size_eq(name, "ret") || size_eq(name, "nop") ||
+        size_eq(name, "leave") || size_eq(name, "iret"))
+        return 1;
+
+    /* 没见过的助记符按 8 字节上界算：宁可早报预算不足，也不能静默放过 */
+    return 8;
+}
+
+/* 从生成的 NASM 文本算出 mtm_data_start / mtm_data_end 的绝对偏移。
+ * 这就是 C 侧对 NASM 布局的镜像：只覆盖本后端与 asm 子集实际发射的指令。 */
+static int size_data_layout(CodeBuf *cb, long *out_start, long *out_end) {
+    SizeLine *lines = NULL;
+    SizeLabel labels[512];
+    int count = 0, cap = 0, label_count = 0;
+    char *text = (char *)malloc((size_t)cb->len + 1);
+    if (!text)
+        return -1;
+    memcpy(text, cb->buf, (size_t)cb->len + 1);
+
+    char *cursor = text;
+    while (*cursor && count < 100000) {
+        char *end = strchr(cursor, '\n');
+        if (end)
+            *end = '\0';
+        char *line = size_skip_spaces(cursor);
+        char *semi = strchr(line, ';');
+        if (semi)
+            *semi = '\0';
+        size_trim_right(line);
+        if (*line && !size_eq(line, "bits 16") && !size_eq(line, "org 0")) {
+            if (count == cap) {
+                int grown = cap ? cap * 2 : 256;
+                SizeLine *tmp = (SizeLine *)realloc(
+                    lines, (size_t)grown * sizeof(SizeLine));
+                if (!tmp) {
+                    free(lines);
+                    free(text);
+                    return -1;
+                }
+                lines = tmp;
+                cap = grown;
+            }
+            SizeLine *sl = &lines[count++];
+            memset(sl, 0, sizeof(*sl));
+
+            /* `mtm_g_seed: dw 0x5A5A` 这类行既是标签又占字节 */
+            char *colon = strchr(line, ':');
+            char *body = line;
+            int labelish = (colon && colon > line);
+            for (char *q = line; labelish && q < colon; q++) {
+                if (*q == ' ' || *q == '\t' || *q == '[' || *q == ']')
+                    labelish = 0;
+            }
+            if (labelish) {
+                char name[128];
+                *colon = '\0';
+                size_trim_right(line);
+                snprintf(name, sizeof(name), "%s", line);
+                snprintf(sl->label, sizeof(sl->label), "%s", name);
+                body = size_skip_spaces(colon + 1);
+                if (!*body) {
+                    sl->is_label = 1;
+                    snprintf(sl->target, sizeof(sl->target), "%s", name);
+                }
+            }
+            size_trim_right(body);
+            snprintf(sl->text, sizeof(sl->text), "%s", body);
+
+            if (!sl->is_label && body[0] == 'j') {
+                /* 目标在第一个空格之后；`jmp label` / `je label` 同形 */
+                char *q = strchr(body, ' ');
+                if (q) {
+                    q = size_skip_spaces(q + 1);
+                    snprintf(sl->target, sizeof(sl->target), "%s", q);
+                    sl->jump_kind = size_starts(body, "jmp") ? 2 : 1;
+                }
+            }
+        }
+        int stop = (count > 0 && lines[count - 1].is_label &&
+                    size_eq(lines[count - 1].target, "mtm_data_end"));
+        if (stop || !end)
+            break;
+        cursor = end + 1;
+    }
+
+    for (int iter = 0; iter < 12; iter++) {
+        long off = 0;
+        label_count = 0;
+        for (int i = 0; i < count; i++) {
+            SizeLine *sl = &lines[i];
+            sl->offset = off;
+            if (sl->label[0] &&
+                label_count < (int)(sizeof(labels) / sizeof(labels[0]))) {
+                snprintf(labels[label_count].name, sizeof(labels[label_count].name),
+                         "%s", sl->label);
+                labels[label_count].offset = off;
+                label_count++;
+            }
+            if (sl->is_label)
+                continue;
+            if (size_eq(sl->text, "db ") || size_starts(sl->text, "db ") ||
+                size_starts(sl->text, "dw ")) {
+                int words = size_starts(sl->text, "dw ");
+                const char *q = sl->text + 3;
+                long items = 1;
+                while (*q) {
+                    if (*q == ',')
+                        items++;
+                    q++;
+                }
+                sl->size = items * (words ? 2 : 1);
+                off += sl->size;
+                continue;
+            }
+            if (size_starts(sl->text, "times ")) {
+                long reps = 0;
+                const char *q = sl->text + 6;
+                size_parse_num(q, &reps);
+                if (strstr(sl->text, " dw "))
+                    sl->size = reps * 2;
+                else
+                    sl->size = reps;
+                off += sl->size;
+                continue;
+            }
+            sl->size = size_insn_bytes(sl->text, sl->jump_long);
+            off += sl->size;
+        }
+
+        int changed = 0;
+        for (int i = 0; i < count; i++) {
+            SizeLine *sl = &lines[i];
+            if (!sl->jump_kind)
+                continue;
+            long target = -1;
+            for (int k = 0; k < label_count; k++) {
+                if (size_eq(labels[k].name, sl->target)) {
+                    target = labels[k].offset;
+                    break;
+                }
+            }
+            if (target < 0)
+                continue;
+            long disp = target - (sl->offset + sl->size);
+            int too_far = (disp < -128 || disp > 127);
+            int want_long = too_far ? 1 : 0;
+            if (want_long != sl->jump_long) {
+                sl->jump_long = want_long;
+                changed = 1;
+            }
+        }
+        if (!changed)
+            break;
+    }
+
+    long data_start = -1, data_end = -1;
+    for (int i = 0; i < count; i++) {
+        SizeLine *sl = &lines[i];
+        if (!sl->is_label)
+            continue;
+        if (size_eq(sl->target, "mtm_data_start"))
+            data_start = sl->offset;
+        else if (size_eq(sl->target, "mtm_data_end"))
+            data_end = sl->offset;
+    }
+
+    free(lines);
+    free(text);
+    if (data_start < 0 || data_end < 0 || data_end < data_start)
+        return -1;
+    *out_start = data_start;
+    *out_end = data_end;
+    return 0;
+}
+
 /* ---------------- 程序 ---------------- */
 
 static IrFunc *find_main(IrProgram *ir) {
@@ -893,6 +1327,22 @@ char *emit8086_program(IrProgram *ir, const char *path) {
             }
         }
         buf_append(&cb, "mtm_data_end:\n");
+
+        long data_start = 0, data_end = 0;
+        if (size_data_layout(&cb, &data_start, &data_end) != 0) {
+            diag_error(path, 0, 0,
+                       "cannot determine 8086 data segment layout (data budget guard)");
+            c.failed = 1;
+        } else {
+            if ((unsigned long)data_end > (unsigned long)DATA_BUDGET_LIMIT) {
+                diag_error(path, 0, 0,
+                           "data segment budget exceeded: image ends at 0x%04lX, "
+                           "limit 0xE000 (stack reserve 8 KB); data image occupies "
+                           "%ld bytes from 0x%04lX",
+                           data_end, data_end - data_start, data_start);
+                c.failed = 1;
+            }
+        }
     }
 
     if (!c.failed) {

@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.37
+version: 0.38
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-10
@@ -18,14 +18,16 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-10T19:55:00+08:00`（TC-0022 收口：`.\verify.ps1` 全量，Debug 产物；同轮早前 `.\test.ps1` 用 Release 产物跑出同一结果，固定点由 `.\bootstrap.ps1 -NoClean` 测得） |
-| 被测编译器 | `build/matumc.exe`：Debug **438 784 字节**、Release **218 624 字节**（复基线时分别为 437 760 / 218 112，差额来自 BUG-013 的判定）。§3 的 159 在两侧产物上都成立 |
-| 工作区基线提交 | `258d51b feat(diag): TC-0022 未声明标识符进语义阶段（BUG-013）`（14 文件，+216/−25）；之前的代码基线为 `951dd59` |
+| 测量时间 | `2026-12-10T20:44:22+08:00`（TC-0023 收口：`.\verify.ps1` 全量，Debug 产物；固定点由 `.\bootstrap.ps1 -NoClean` 测得） |
+| 被测编译器 | `build/matumc.exe`：Debug **453 120 字节**、Release **227 840 字节**（TC-0022 时分别为 438 784 / 218 624，差额来自 TC-0023 的 8086 体积计算与数据段守卫）。§3 的 161 在 Debug 产物上实测；未同轮复跑 Release 全量 |
+| 工作区基线提交 | TC-0023（未入库）在 `258d51b feat(diag): TC-0022 未声明标识符进语义阶段（BUG-013）` 之上；之前的代码基线为 `951dd59` |
 | 工作区状态 | **干净**（`git status --porcelain` 为空）。`build/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
 
 > **本轮没有代码改动，失败在第一道门：CMake 配置。** VS 已从 MSVC 14.51.36231 升到 **14.52.37025**，而 `build/CMakeCache.txt` 钉着旧编译器绝对路径，`verify.ps1` 停在 `cmake -B build`（`The C compiler identification is unknown`），退出码 1。`.\build.ps1 -Clean` 白名单清理后重建恢复。判定与修法已写进 `09-operations.md` §4 坑表；**修的是缓存不是代码**。
 
 > **换编译器版本后固定点未变**（`0580094…F02CD`），这是 NFR-01 在"工具链升级"方向上的第一条证据。Debug 产物 433 664 → 437 760 字节的差额属编译器版本差异，与源码无关。
+
+> **TC-0023 只改 8086 后端与用例**，没有碰 `matumc.mtm`；`.\bootstrap.ps1 -NoClean` 的固定点仍是 `4E495AFA…7BBA6C`。本轮 `build.ps1` 再次遇到 CMake 缓存钉死旧编译器路径，仍按 BUG-015 的 `-Clean` 路径处理，修的是缓存不是代码。
 
 环境：
 
@@ -45,7 +47,7 @@ source_of_truth: true
 
 | 项 | 结果 | 命令 |
 | --- | --- | --- |
-| 完整构建 + 测试 | **成功**，`build/matumc.exe` Debug **438 784** / Release **218 624** 字节 | `.\build.ps1` |
+| 完整构建 + 测试 | **成功**，`build/matumc.exe` Debug **453 120** / Release **227 840** 字节 | `.\build.ps1` |
 | 只构建 | **成功** | `.\build.ps1 -SkipTest` |
 | 生成器 | Ninja（`…\VS\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe`） | 脚本自动探测 |
 | 白名单清理 | **成功**，只删 4 个生成路径，`.ai/`、`.githooks/`、`tests/*.asm` 存活 | `.\build.ps1 -Clean` |
@@ -59,7 +61,9 @@ source_of_truth: true
 ## 3. 测试
 
 命令：`.\verify.ps1`（文档门禁 + 构建 + 全量测试），本轮 Debug 产物
-结果：**159 通过 / 0 失败 / 16 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（438 784 字节），`2026-12-10T19:55`。同一批用例用 Release 产物（218 624 字节）也跑出 159/159。
+结果：**161 通过 / 0 失败 / 16 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（453 120 字节），`2026-12-10T20:44:22`。
+
+> 159 → 161 的差额全部来自 TC-0023：`rom8086` 12 → 14（`reject_data_budget`、`data_budget_boundary`）。两条都是先红后绿：红阶段该套件 12/14（旧行为编译成功、产出 `.bin`）；`data_budget_boundary` 用例内部还锁住「终点 0xE000 放行、0xE001 拒绝」，不额外计入用例数。
 
 > 156 → 159 的差额全部来自 TC-0022：`modules` 13 → 15（`undefined_ident`、`undefined_ident_in_expr`）、`bootstrap` 23 → 24（`stage1_undefined_ident`）。三条都是先红后绿：红阶段 `modules` 13/15（旧行为 exit 0、产物照写）。
 
@@ -100,8 +104,8 @@ source_of_truth: true
 | class | 16/16 | strings | 2/2 |
 | control_flow | 1/1 | functions | 5/5 |
 | datatypes | 34/34 | io | 3/3 |
-| jsonc | 6/6 | rom8086 | 12/12 |
-| **合计** | **159/159** | | |
+| jsonc | 6/6 | rom8086 | 14/14 |
+| **合计** | **161/161** | | |
 
 > 152 → 153 是 `rom8086` 套件（TC-0020）：新增 `s3_ram`（可写数据段 5 项逐字符）、`image`（64KB + 校验和 + 复位向量 + 数据镜像契约）、`reject_local_address`（取局部地址），删掉 `reject_write_global` 与 `reject_deref_write`（写门禁已撤销，负向用例失去意义）。145 → 152 是 `rom8086` 套件（TC-0019）。139 → 142 的差额全部来自 `bootstrap` 套件（TC-0016）：容量超限的 3 条 stage1 用例。更早 132 → 139 的差额全部来自 `asm` 套件（TC-0015）：5 条 `compile_error` + 1 条正向 `inline_asm_features` + 1 条 `inline_asm_symbol_index`。再往前 131 → 132 是 `limits/test_big_frame_locals`（TC-0012）：600 个局部变量撑出 4 832 B 帧，因为槽位复用之后 6000 条语句的 `main` 帧只有 16 B，`test_many_statements` 不再走 `emit_stack_alloc` 的探测分支，BUG-011 的回归证明会失效——局部变量不参与复用，所以由它接住这段覆盖。
 >
@@ -149,7 +153,7 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 | 全新机器首次构建 | **未验证** | 本轮修复依赖本机 `ninja` 存在；缺 Ninja 的回退路径会触发 MSBuild 重复键问题（RISK-13） |
 | 自举前端规模上限 | **门槛是输入文件 131071 字节，不是符号条目数**（2026-11-16T01:47 实测） | 5000 符号文件（474 853 字节）直接 `error: input file exceeds 131071 bytes`（显式拒绝，非静默截断）；900 符号（81 743 字节）与 300 符号（27 143 字节）都能完整编译，产物里 `g899`/`fn899` 均在。**推论**：GAP-02 记的 `glob_*`/`fn_*` 256 上限已不是最先撞到的天花板，5000 规模的常驻用例只能经 C 版编译器取证（RISK-09）。**TC-0016 之后补一条反向证据**：定长表轻微超限时旧实现不报错而是写进相邻数组，且写入/读取用同一套映射所以"自洽"——600 局部变量、70 结构体、1 600 全局变量全部 exit 0；可见的破坏来自写入时机不同步的组（66 000 个 `;` 让 `answer PROC` 从产物里消失，退出码仍是 0）。现在写入点会报 `error: too many … (limit N)` 并 exit 1，上限表登记在 `06-low-level-design.md` §1.2 |
 | 诊断位置的覆盖边界 | **模块/语义/词法/语法四类已带位置，程序级错误故意不带**（TC-0017 收口） | 有源位置的诊断一律 `<文件>:<行>[:<列>]: error: <原因>`，`compile_error` 断言同形（三个套件共 25 条全部带 `文件名:行:`）。仍然只有 `error: <原因>` 的三类都是「没有源文件可指」：配置/命令行/库搜索路径失败、`canonicalize` 失败、内存不足；`parse failed` 汇总行也不带行号，因为它下面已有一条带位置的详细诊断。口径写在 `06-low-level-design.md` §6 | `\test.ps1` 全量；`src/module.c` 内 `grep 'diag_error' | grep ', 0, 0'` 只剩上述 4 处 |
-| 16 位 8086 ROM 目标 | **到 S3b 子集**（TC-0021，2026-11-18） | 能证明的是：`--target=8086-rom` 产出的 64KB 镜像在 Bochs 里执行我们自己的代码（控制流、函数调用、可写 RAM 数据段、8086 指令覆盖、跨段访问与 `INT 10h` 调用），且镜像满足 64KB / 校验和 / 复位向量契约。**不能**证明的是：结构体、堆、浮点、`String`、`print`（外部函数一律编译期拒绝）、寄存器分配（每条 IR 都经栈槽中转）、真实硬件时序；**中断服务程序还没有**——本目标目前靠调用 VGA ROM 的 POST 入口装 IVT 来借用它的 `INT 10h`，我们自己的 handler（`iret` 结尾、不走函数序言）与 `INT 13h/16h/19h`、`0F000h` 布局细化都属 S3c，契约见 `06-low-level-design.md` §11 |
+| 16 位 8086 ROM 目标 | **到 S3b 子集 + 数据段预算守卫**（TC-0021，2026-11-18；TC-0023，2026-12-10） | 能证明的是：`--target=8086-rom` 产出的 64KB 镜像在 Bochs 里执行我们自己的代码（控制流、函数调用、可写 RAM 数据段、8086 指令覆盖、跨段访问与 `INT 10h` 调用），且镜像满足 64KB / 校验和 / 复位向量契约；数据镜像终点 `0xE000` 放行 / `0xE001` 拒绝已用 Bochs 正反用例锁住。**不能**证明的是：结构体、堆、浮点、`String`、`print`（外部函数一律编译期拒绝）、寄存器分配（每条 IR 都经栈槽中转）、真实硬件时序；**中断服务程序还没有**——本目标目前靠调用 VGA ROM 的 POST 入口装 IVT 来借用它的 `INT 10h`，我们自己的 handler（`iret` 结尾、不走函数序言）与 `INT 13h/16h/19h`、`0F000h` 布局细化都属 S3c，契约见 `06-low-level-design.md` §11 |
 | 提交门禁（`pre-commit`） | **已在真实提交中被调用**（2026-11-15T16:52） | 2026-11-15T15:41 先用 `git hook run pre-commit`（走 git 自己的 hook 解析）做双向验证：干净时 `[pre-commit] OK`、退出码 0；给 `01-charter.md` 追加一行而不升版后退出码 1 并报 `文档内容已变更但未升级版本`；`git checkout --` 还原后回 0。随后真实提交 `dac17c6`（T-05）时钩子**确实执行**：`[pre-commit] check_docs` → `doc_version` → `[pre-commit] OK`，退出码 0。注意钩子只拦文档门禁，代码验证仍要求人工跑 `verify.ps1`（钩子自己会提示这一点） |
 | 验证入口的退出码 | **可信**（2026-11-15T17:19 修复后） | `build.ps1` 曾吞掉 `test.ps1` 的 `exit 1`，导致 `verify.ps1` 在测试红时打 `VERIFY OK`（BUG-010）。已补 `$LASTEXITCODE` 冒泡并双向验证：3 个用例编译超时 → `build.ps1` 返回 1 → 正向全量 130/130 返回 0 |
 | 单次全量的稳定性 | **存在偶发单例假失败** | 2026-11-15T17:00 那次 `limits/test_runaway` 在编译阶段撞满 60 s 上限而 FAIL，同二进制单独重编 2.2 s、套件复跑 3/3。诱因在环境（`setup_env.ps1` 的 `vcvars64.bat` 调被拉黑的 `reg.exe`，被拦时导出的 `LIB`/`PATH` 可能不全，matumc 退回每次编译都走 vcvars）。**看到单例失败先复跑该套件，再判断是否回归**；超时保护只会中止，不会静默放过。`2026-11-17T22:36` 复现同类一次：`bootstrap/bootstrap_test` 报 60 s 超时，单跑 20/20、重跑全量 139/139 |
@@ -173,7 +177,7 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 #    -NoClean 跳过清理：默认路径会在 tests/_test_tmp 的批量删除处被宿主配额拦下（BUG-004）
 .\bootstrap.ps1 -NoClean
 
-# 4) 测试（预期 156 / 0 失败 / 16 套件；rom8086 需要外部 nasm + bochs，缺了会少 12 个）
+# 4) 测试（预期 161 / 0 失败 / 16 套件；rom8086 需要外部 nasm + bochs，缺了会少 14 个）
 .\test.ps1
 
 # 5) 白名单清理（只删 build/、tests/test_reports/、tests/_test_tmp/、documents/site/）
@@ -196,6 +200,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-10T20:44:22+08:00 | **TC-0023 8086 数据段预算守卫**（未入库）：`backend_8086.c` 在发射收尾用 C 侧镜像 NASM 布局算出 `mtm_data_start`/`mtm_data_end`，终点 > `0xE000` 报 `error: data segment budget exceeded` 并在写产物前失败，不产出 `.bin`、不调 nasm；6 个可编译用例的计算值与 `nasm -l` 标签地址逐例一致。用例 159 → **161**（`rom8086` 12→14），`.\verify.ps1` **161/161、`VERIFY OK`**、文档门禁 0/0/0；固定点仍 `4E495AFA…7BBA6C`（未碰 `matumc.mtm`）。红阶段 `rom8086` 12/14 | `.\test.ps1 -Category rom8086`（红 12/14、绿 14/14）、`.\verify.ps1`（161/161）、`.\bootstrap.ps1 -NoClean`、`nasm -l` 逐例比对 |
 | 2026-12-10T20:05:00+08:00 | TC-0022 入库为 `258d51b`（14 文件，+216/−25），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error，并提示代码改动需人工跑全量）；工作区归零，§1 基线提交改为该提交 | `git log --oneline -1`、`git status --porcelain`（空）、`[pre-commit] OK` |
 | 2026-12-10T19:55:00+08:00 | **TC-0022 未声明标识符进语义阶段**（未入库）：`irgen.c` 新增 `ident_is_known()` 判定、`matumc.mtm` 的 `load_ident` 同口径并透传行号（名字经 `print_pool_name()` 用 `print_chars` 输出，避开 stage1 前导库没有的 `print_char`）。用例 156 → **159**（`modules` 13→15、`bootstrap` 23→24），`.\verify.ps1` **159/159、`VERIFY OK`**、文档门禁 0/0/0；固定点变为 **`4E495AFA…7BBA6C`**（stage1 = stage2 仍成立）。红阶段 `modules` 13/15（2 FAIL，旧行为 exit 0） | `.\verify.ps1`（159/159）、`.\test.ps1`（Release，159/159）、`.\bootstrap.ps1 -NoClean`、`.\test.ps1 -Category modules`（红阶段 13/15） |
 | 2026-12-10T19:20:00+08:00 | 批 A 的账目与卡片入库：`4c7a3a1`（status / 09-operations / bug-log / 任务卡表，4 文件 +53/−17）、`eb474b3`（TC-0022、TC-0023 两张 L2 卡，+193）；两笔均走 `pre-commit`（`check_docs` 0/0、`doc_version` 0 error） | `git log --oneline -2`、`[pre-commit] OK` ×2 |

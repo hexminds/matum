@@ -2,7 +2,7 @@
 card_id: TC-0023
 title: 8086 ROM 目标的数据段预算守卫（镜像 + 栈同处 64KB，超限编译期拒绝）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-10
 related_fr: [FR-28]
@@ -89,10 +89,28 @@ related_task: [T-15]
 
 ## 验收
 
-- [ ] 红阶段：`reject_data_budget` 先红（记录命令 + 实际输出）
-- [ ] 绿阶段：`.\test.ps1 -Category rom8086` 全绿（记录通过数，预期 14/14）
-- [ ] `.\test.ps1` 全量全绿（预期 158/158，与 TC-0022 若同批提交则合并计数）
-- [ ] `.\verify.ps1` 通过；文档门禁 0/0/0
-- [ ] 阈值已写进 ADR-0015 与 §11，缺口条目改为已关闭
-- [ ] 固定点不受影响（本卡不碰 `matumc.mtm`；若实测有变必须解释）
-- [ ] 提示音：done
+- [x] 红阶段：`.\test.ps1 -Category rom8086` → 12/14，两条新用例均 FAIL（旧行为编译成功且写出 `.bin`）
+- [x] 绿阶段：`.\test.ps1 -Category rom8086` → 14/14
+- [x] `.\verify.ps1` 全量全绿 → 161/161（卡内写 158/158 是 TC-0022 入库前的旧基线；TC-0022 已先入库，故实际为 159 + 2 = 161）
+- [x] `.\verify.ps1` 通过；文档门禁 `check_docs` 0/0、`doc_version` 0 error、`gen_docs_site` 0 error、`selftest` 9/9
+- [x] 阈值 `0xE000` 已写进 ADR-0015（0.3）与 `06-low-level-design.md` §11（0.13），缺口条目改为已关闭
+- [x] 固定点不受影响：`.\bootstrap.ps1 -NoClean` → `4E495AFA…7BBA6C`，与 TC-0022 后一致（未碰 `matumc.mtm`）
+- [ ] 提示音：done（当前会话无音频通道，未发出）
+
+## 实际改动
+
+| 文件 | 改动 |
+| --- | --- |
+| `src/backend/backend_8086.c` | 新增 `DATA_BUDGET_LIMIT 0xE000`、NASM 16 位体积计算（指令/标签/跳转松弛/`times db/dw`）与 `size_data_layout()`；`emit8086_program` 在数据镜像收尾比较终点，超限报 `data segment budget exceeded` 并置 `c.failed`，不写 `.asm`/`.bin`、不调 nasm |
+| `tests/rom8086/reject_data_budget.mtm` | 60000 字节全局数组负向用例；实测诊断 `image ends at 0xEA9E, limit 0xE000 ... data image occupies 60000 bytes from 0x003E` |
+| `tests/rom8086/data_budget_boundary.mtm`、`data_budget_over_by_one.mtm` | 57274 / 57275 字节数组；前者终点恰好 `0xE000` 在 Bochs 输出 `1`，后者终点 `0xE001` 被拒绝且不产出 `.bin` |
+| `tests/rom8086/test.py` | 新增 `case_data_budget_boundary()`（双向锁只报一条用例）与两条用例调用 |
+| `tests/rom8086/meta.json` | 套件描述补数据段预算与 `0xE000` 门槛 |
+| 受控文档 | `06-low-level-design.md` 0.12→0.13、`adr/0015` 0.2→0.3、`07-traceability.md` 0.14→0.15、`plan/status.md` 0.37→0.38 |
+| 账目 | `.ai/task-cards/README.md`、本卡状态 Done、`.ai/sessions/SESSION-20261210-02.md` |
+
+## 偏离项
+
+- **边界双向验证合并为一条用例**：卡内测试计划写两条新用例（预期 14/14、158/158）；实际仍只新增两条用例，但把「0xE000 放行 + 0xE001 拒绝」合并在 `data_budget_boundary` 一个判定里，多出的 `data_budget_over_by_one.mtm` 只是它的镜像面，用例数不变。
+- **全量数字**：卡内预期 158/158 基于 TC-0022 未入库时的 156 基线；TC-0022 已先入库为 159，故本卡绿阶段是 161/161。
+- **体积计算的实现形态**：卡里写「发射收尾已知 `mtm_data_end` 绝对偏移」，实现为 C 侧对 NASM 布局的轻量镜像（含跳转松弛），而非调用 NASM；启用前已用 `nasm -l` 对 6 个可编译用例逐例比对一致。未识别助记符按 8 字节上界计，宁可早报不足也不静默放过。

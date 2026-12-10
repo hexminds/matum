@@ -1,0 +1,14 @@
+// TC-0023 边界用例：数据镜像终点恰好等于阈值 0xE000 必须放行。
+// 代码段到 mtm_data_start 是 0x46 字节，所以数组取 0xE000 - 0x46 = 57274。
+// 端口 0xE9 打一个 '1' 加换行，证明镜像拷进 RAM 后程序仍正常执行。
+let pad: i8[57274];
+
+function main(): int {
+    asm {
+        mov al, 49
+        out 0xE9, al
+        mov al, 10
+        out 0xE9, al
+    }
+    return 0;
+}

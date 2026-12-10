@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.12
+version: 0.13
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-18
+last_reviewed: 2026-12-10
 source_of_truth: true
 ---
 
@@ -218,7 +218,7 @@ matumc [options] <input.mtm>
 | 无符号语义 | `/`、`%`、`>>` 与比较的无符号判定沿用 IR 的 `IRF_UNSIGNED`。注意语言提升规则：`u8/u16` 会提升为有符号 `int`，而本目标的 `int` 只有 16 位，**要无符号语义必须写 `u32`/`usize`**（二者在此目标是 16 位无符号） |
 | 全局数据 | 全局变量与顶层数组住在**数据段（RAM）**，可读可写：写全局标量、写数组元素、`dereference(p) = x` 都发射为普通存储（ADR-0015）。S2 时期这三类写法是编译期拒绝的（当时全局在 ROM，写入静默失效） |
 | 数组与指针 | 只有顶层数组（数据段内）；元素步长按实际宽度 1/2 字节；`address()` 只能取全局对象——局部数组、取局部变量地址仍编译期拒绝（局部槽是 `[bp±n]` 相对栈帧的偏移，没有稳定的段内绝对地址） |
-| 数据段预算 | 数据镜像与栈共用 `0x1000` 段的 64KB：镜像结束位置必须低于栈底 `0xFFFE`，实际可用约 `0xF000 - 代码长度`。当前无编译期守卫，靠用例与文档约束（ADR-0015 已登记为已知缺口） |
+| 数据段预算 | 数据镜像与栈共用 `0x1000` 段的 64KB：`mtm_data_end` 不得越过 **`0xE000`**（`0xE000..0xFFFF` 的 8KB 留给栈），恰好等于阈值放行，多一字节即拒绝。超限报 `error: data segment budget exceeded: image ends at 0xXXXX, limit 0xE000 (stack reserve 8 KB); data image occupies N bytes from 0xYYYY`，写产物前返回失败，不产出 `.asm`/`.bin`、不调 nasm（TC-0023，ADR-0015 的已知缺口已关闭） |
 | 调用约定 | 实参从右到左压栈，返回值在 `AX`，调用者清栈；形参读 `[bp+4+2i]`，局部/临时在 `[bp-2-2i]` |
 | 符号命名 | 函数 `mtm_f_<name>`（重载加 `_<index>`），全局 `mtm_g_<name>`（`asm {}` 里要引用全局时用这个名字）；标签带函数符号前缀，避免跨函数撞名 |
 | 寄存器契约 | 窄类型的扩展要经过 `AL/AH`，因此 `load_operand()` **会破坏 `AX`**；需要两个操作数时先装 `BX` 再装 `AX`。IR_BINOP 曾反过来写，`a + b`（`b` 是 1 字节变量）被算成 `2 * b`（BUG-014） |
@@ -227,6 +227,8 @@ matumc [options] <input.mtm>
 | 能力门禁 | 浮点、`String`、结构体/类、堆、外部/运行时函数、局部数组、取局部变量地址一律编译期报错，**不产出 `.bin`** |
 | 汇编器 | 只用外部 `nasm -f bin`（I-04）；路径由 `MATUM_NASM` 指定，缺省找 `PATH` 里的 `nasm` |
 | 判定手段 | Bochs（`bochs.exe`，`port_e9_hack` 打开）：`asm { out 0xE9, al }` 写出的字节进标准输出，作为"代码真的执行了"的机器可判定证据 |
+
+**数据段预算守卫的计算口径（TC-0023）**：`src/backend/backend_8086.c` 在数据镜像发射完成后，对已生成的 NASM 文本做一次轻量体积计算（覆盖本后端与 `asm {}` 子集实际发射的指令、标签、跳转松弛与 `times db/dw`），得到 `mtm_data_start` / `mtm_data_end` 的绝对偏移；这是 C 侧对 NASM 布局的镜像，平台层不重复判定，也没有临时汇编步骤。实现时把 6 个可编译用例（`emit_loop`、`s2_tables`、`s2_arith`、`s3_ram`、`s3b_seg`、`data_budget_boundary`）的计算值与 `nasm -l` 列表中的标签地址逐例比对一致后才启用守卫；遇到未识别的助记符按 8 字节上界估算，宁可早报不足也不静默放过。
 
 **调用 ROM 例程的约定（S3b 实测，必须遵守）**：本目标没有系统 BIOS，但显卡 ROM（`C0000`）仍由机器固件提供。
 真实 BIOS 在 POST 阶段扫描 `C0000–E0000` 找 `55 AA` 签名，然后调用各 ROM 的 **POST 入口（偏移 `0003`）**，
