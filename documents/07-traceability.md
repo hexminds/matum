@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.15
+version: 0.16
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-10
@@ -37,7 +37,7 @@ source_of_truth: true
 | FR-14 | 控制流 | `design/design.md` §语句 | ADR-0003 | `src/parser/`、`src/ir/` | `control_flow/test_control_flow`、`control_flow/test_elseif` | — | 已覆盖 |
 | FR-15 | 内联汇编（tatum 语法子集 + 按方言渲染，ADR-0013） | `08-security-privacy.md` §3 | ADR-0003、ADR-0013 | `src/lexer/`、`src/backend/inline_asm.c` | `asm/inline_asm`、`asm/inline_asm_features`；`compile_error`：`asm/inline_asm_no_brace`、`asm/inline_asm_unterminated`、`asm/inline_asm_ptr`、`asm/inline_asm_semicolon_comment`、`asm/inline_asm_directive`、`asm/inline_asm_ambiguous`、`asm/inline_asm_block_comment`、`asm/inline_asm_symbol_index`、`asm/inline_asm_seg_x64`、`asm/inline_asm_far_x64` | — | 已覆盖 |
 | FR-16 | 全局变量与段归属 | `06-low-level-design.md` §5 | ADR-0007 | `src/ir/`、`src/backend/` | `datatypes/integer/test_global_typed`、`--ir` 快照 | — | 已覆盖 |
-| FR-17 | 模块系统与名字改编 | `design/architecture.md` §2.3 | ADR-0005 | `src/module/` | `modules/` 全套（含 `test_modules`、`test_namespace_alias`、`test_namespace_types`、`test_struct_by_value_module`；`compile_error`：`test_circular_import`、`test_duplicate_module_name`、`test_export_conflict`、`test_invalid_module_name`、`test_module_statement_order`、`test_numeric_module_name`、`test_namespace_alias_conflict`、`test_namespace_private`、`test_private_access`） | T-09 | 已覆盖 |
+| FR-17 | 模块系统与名字改编（现状态；目标见 FR-29） | `design/architecture.md` §2.3 | ADR-0005（Superseded，仍描述当前实现） | `src/module/` | `modules/` 全套（含 `test_modules`、`test_namespace_alias`、`test_namespace_types`、`test_struct_by_value_module`；`compile_error`：`test_circular_import`、`test_duplicate_module_name`、`test_export_conflict`、`test_invalid_module_name`、`test_module_statement_order`、`test_numeric_module_name`、`test_namespace_alias_conflict`、`test_namespace_private`、`test_private_access`） | T-09 | 已覆盖 |
 | FR-18 | 库搜索路径 | `design/architecture.md` §2.4 | ADR-0005 | `src/module/`、`src/platform/` | `libpath/cli_lib_path`、`env_lib_path`、`config_lib_path`、`config_lib_path_string`；`compile_error`：`libpath/missing_library` | — | 已覆盖 |
 | FR-19 | 预置与系统库 | `06-low-level-design.md` §8 预置库契约 | — | `lib/`、`src/platform/` | `io/test_stdio`、`io/test_println`、`io/test_input`、`memory/test_alloc`、`memory/test_views`、`memory/test_strbuf`、`memory/test_vec`、`memory/test_bytebuffer`、`arrays/test_bytebuffer`、`jsonc/test_basic`…`jsonc/test_errors` | — | 已覆盖 |
 | FR-20 | MASM 与 GAS 双方言 | `06-low-level-design.md` §3 汇编契约 | ADR-0007 | `src/backend/backend_masm.c`、`src/backend/backend_gas.c` | MASM：全部运行时用例；GAS：生成物经 GNU as 2.47 汇编零报错（113 个可编译用例，2026-11-15），无运行时用例 | T-06 | 部分 |
@@ -49,6 +49,7 @@ source_of_truth: true
 | FR-26 | 命令行接口 | `06-low-level-design.md` §7 | — | `src/main.c` | `basics/`、`libpath/`、`test.ps1` 参数；`--help` 文案与实现对照 | — | 已覆盖 |
 | FR-27 | 规模上限与按需扩容 | `05-high-level-design.md` §3（自举固定数组） | — | `src/util/`、`matumc.mtm` | `limits/test_many_symbols`（5000 结构体 / 枚举常量 / 全局变量 / 函数）、`limits/test_many_literals`（5000 字符串 + 5000 浮点，TC-0011） | T-08 | 部分 |
 | FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`） | `06-low-level-design.md` §11 | ADR-0014、ADR-0015、ADR-0013 §5 | `src/backend/backend_8086.*`、`src/backend/inline_asm.c`、`src/platform/rom8086/` | `rom8086/`：`smoke`、`emit_loop`、`s2_tables`、`s2_arith`、`s3_ram`、`s3b_seg`、`image`；`compile_error`：`reject_f64`、`reject_i64`、`reject_literal_range`、`reject_local_array`、`reject_local_address`、`reject_data_budget`；`run`：`data_budget_boundary`（含 0xE001 拒绝面）；x64 侧目标拒绝：`asm/inline_asm_seg_x64`、`asm/inline_asm_far_x64` | T-15（S3c 起：自实现中断服务） | 已覆盖（S3b 子集 + 数据段预算守卫） |
+| FR-29 | 四层代码组织模型（Package / Module / Namespace / Symbol），目标态 | `01-charter.md` §3.3、`05-high-level-design.md` §2、`06-low-level-design.md` §1、`02-glossary.md` §1.1 | ADR-0016（ADR-0005 已 Superseded，仍为当前实现） | 无（目标未实现；现状仍见 FR-17 / FR-18 行） | 无（每个落地切片须补正例 + 循环依赖/可见性 `compile_error` 断言 + 固定点复验） | T-16（按切片开卡） | 缺口（目标已立项，代码未动） |
 
 ## 2. 非功能需求
 

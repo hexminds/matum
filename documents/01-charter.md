@@ -1,10 +1,10 @@
 ---
 title: Matum 项目宪章
 doc_id: CHARTER
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-18
+last_reviewed: 2026-12-10
 source_of_truth: true
 ---
 
@@ -44,13 +44,19 @@ Matum 是**自举的系统编程语言及其编译器**。它用 C11 写一个�
 | 自研汇编器与链接器 | 复用 `ml64`/`link`、`as`/`ld`；自研会让"编译器是否正确"无法与工具链解耦（ADR-0006） |
 | 优化编译（常量传播、循环优化、寄存器分配） | 当前目标是**等价降级**而非性能；IR 层留出优化位置，但优化遍属后续阶段 |
 | 与 C/C++ 源码级兼容 | 仅保留 `extern` 调用与类型别名层面的互操作；语法兼容会绑架设计 |
-| 包管理与依赖解析 | 只有文件级模块 + 库搜索路径；没有版本、没有仓库、没有锁文件 |
-| 稳定的二进制模块 ABI / 独立目标文件 | 模块在合并 AST 后统一编译；重新定义 ABI 是 L3 决策 |
+| ~~包管理与依赖解析~~（ADR-0016 已解禁为**目标**，实现待 T-16 切片） | **现状**：只有文件级模块 + 库搜索路径，没有版本、没有仓库、没有锁文件；**目标**：四层模型含 `matum.toml`/`matum.lock`、SemVer、Registry/Git/Local Path、Workspace。未落地前不得把目标写成现状 |
+| 稳定的二进制模块 ABI / 独立目标文件 | 模块在合并 AST 后统一编译；ADR-0016 明确**不解禁**此项，链接仍走 host 工具链（MSVC `link.exe` / NASM），I-04 不变 |
 | 泛型、trait、闭包、函数指针、宏系统 | 均未实现；引入需要先过 ADR（`04-tech-selection.md` §5） |
 | 32 位 x86、macOS、ARM 后端 | 计划中；Windows x64 仍是主目标。**16 位 8086 实模式 ROM 是第二个目标**（ADR-0014，2026-11-18 接受）。**Linux/GAS 也不在范围**（2026-11-17 决定：FR-20 只承诺 MASM，`backend_gas.c` 与 `src/platform/linux/` 保留但不算交付） |
 | IDE、LSP、调试器、包搜索 | 属工具生态，不是编译器内核职责 |
 
 **新增能力前先查这张表。** 把 Non-goal 顺手做掉是本项目最主要的范围漂移形式（例如"顺手加一个 `to_f64`"看似小，实则牵动隐式转换与 ABI）。
+
+### 3.3 目标模型（已立项，未实现）
+
+ADR-0016（2026-12-10 Accepted，L3）确立四层代码组织模型为正式目标：**Package（分发）/ Module（编译）/ Namespace（名称）/ Symbol（实体）**，四者职责正交。它解禁的唯一 Non-goal 是上表「包管理与依赖解析」；稳定二进制 ABI、自研链接器、跨平台产物均**未**解禁。
+
+本模型当前处于**目标态**：ADR-0016 只授权方向与边界，不含实现。模块系统现状态仍以 ADR-0005 + `design/architecture.md` §2.3–2.4 为准（一文件一模块 + 前缀重命名），链接仍用 MSVC `link.exe`。落地拆为 T-16 切片，逐项另开 ADR / 任务卡、逐项验收。按 P-04 / I-07，**未落地的层不得在文档或输出中写成既有能力**；分隔符 `::` 与现有 `.` 的共存规则尚须另开 L2 ADR。
 
 ## 4. 工程原则
 
@@ -95,7 +101,8 @@ Matum 是**自举的系统编程语言及其编译器**。它用 C11 写一个�
 | 技术选型结论 | `04-tech-selection.md` | `CMakeLists.txt`、脚本注释 | 以选型文档为准 |
 | 分层与数据流 | `05-high-level-design.md` | README 一段话概述 | 以 HLD 为准 |
 | 语言行为（语法/语义/关键字） | `design/keywords.md`、`design/design.md` | `architecture.md` §6 摘要 | 以关键字与类型文档为准 |
-| 模块系统与库搜索路径 | `design/architecture.md` §2.3–2.4 | `design/模块设计.md`（Draft） | 以 architecture 为准 |
+| 模块系统现状态与库搜索路径 | `design/architecture.md` §2.3–2.4 | ADR-0005（`Superseded`，仍描述当前实现） | 以 architecture 为准 |
+| 四层代码组织模型（目标态） | `adr/0016-four-layer-package-architecture.md` | 本文件 §3.3、术语表新增条目 | 以 ADR-0016 为准；未实现部分不得写成现状 |
 | 内部结构与算法 | `design/architecture.md`、`implementation/*.md` | 代码注释 | 代码与文档冲突时先定设计再改一方 |
 | 追踪关系 | `07-traceability.md` | 无 | 以矩阵为准 |
 | 阶段、任务与门禁 | `plan/roadmap.md` | 任务卡引用 | 以路线图为准 |

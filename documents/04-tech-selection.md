@@ -1,10 +1,10 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-18
+last_reviewed: 2026-12-10
 source_of_truth: true
 ---
 
@@ -34,6 +34,8 @@ source_of_truth: true
 | 测试编排 | PowerShell 套件 + JSON/HTML 报告 | CTest / Pester / 自研 runner | CTest 无法表达"编译后运行并断言 stdout"的用例形态；Pester 增加依赖（ADR-0009） |
 | 文档门禁 | Python 标准库脚本 | Node 脚本 / PowerShell 脚本 | Node 引入 npm 生态；PowerShell 处理 UTF-8/YAML 文本易踩编码坑；Python 标准库足够（ADR-0010） |
 | 文档渲染 | Markdown 为源，本地生成 HTML | 手工维护 HTML / 引入静态站点框架 | 手工维护已出现漂移；框架引入依赖（ADR-0011） |
+| 代码组织模型（目标态，ADR-0016） | 四层：Package / Module / Namespace / Symbol | 保持 ADR-0005 文件级模块 | 已被 L3 决策取代；实现待 T-16 切片，未落地前不得写成现状 |
+| 链接器（Windows x64） | Visual Studio 2026 `link.exe`（现状 `ml64` + `link`） | `tatum-link` / 自研链接器 | 使用者 2026-12-10 决定暂不采用 `tatum-link`；自研违反 I-04/ADR-0006；ADR-0016 明确不授权 |
 
 ## 3. 运行时与构建依赖
 
@@ -60,7 +62,7 @@ source_of_truth: true
 | LLVM / libclang / any C++ IR 框架 | 巨型依赖，与自举定位冲突 |
 | 任何汇编器/链接器库（Keystone、LIEF、Capstone 等） | 违反 I-04；也把目标格式正确性拉进本项目 |
 | 单元测试框架（Pester、pytest、GoogleTest、Catch2） | 现有套件已覆盖"编译-运行-断言"形态；引入框架需重写全部用例 |
-| 包管理器（vcpkg、Conan） | 无第三方依赖，无需解析 |
+| 包管理器（vcpkg、Conan） | 无第三方依赖，无需解析；**注意**：ADR-0016 的「包管理」是 Matum **语言级** Package（清单/锁/版本），与此表的 C/C++ 构建期包管理器不是同一概念，解禁前者不等于引入后者 |
 | 静态分析器（clang-tidy、PVS）作为门禁 | 当前以 `/W4` + 评审为准；引入需先解决误报治理（后续可评估） |
 | 文档静态站点框架（MkDocs、Docusaurus） | 需要 Node/Python 生态；`tools/gen_docs_site.py` 已够用 |
 | CI 服务与远端（GitHub Actions 等） | 当前仓库无远端；引入后需同步 `09-operations.md` 与 ADR |

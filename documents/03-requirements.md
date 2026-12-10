@@ -1,10 +1,10 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-18
+last_reviewed: 2026-12-10
 source_of_truth: true
 ---
 
@@ -33,6 +33,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | UC-04 | 把程序拆成多个文件模块 | 使用者 | `module`/`import ... as` → 符号隔离、别名访问 | FR-17, FR-18 |
 | UC-05 | 修改降级逻辑并确认没破坏语言行为 | 维护者 | 改 `irgen.c` → 全量套件 + 固定点复验 | FR-23, NFR-01 |
 | UC-06 | 定位一个编译错误 | 使用者 | 非法字面量 → stderr 给文件名、行号与原因，退出码非 0 | FR-02, FR-24 |
+| UC-07 | 以 Package 为单位组织并复用多模块工程（**目标态，未实现**） | 使用者 | `matum.toml` 声明依赖 → 解析 `matum.lock` → 按 Package 身份隔离同名 Namespace → 导入 Module 公共接口 | FR-29 |
 
 ## 3. 功能需求（FR）
 
@@ -68,6 +69,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | FR-26 | 命令行接口：`-o`、`-c`、`-S`、`-L/--lib-path`、`--config`、`--verbose`、`--help` | M | 每个选项至少被一个用例或脚本覆盖；`--help` 文案与实现一致 | — |
 | FR-27 | 规模上限：符号表、字面量池、结构体/枚举注册表按需扩容，无固定条目上限；扩容失败显式终止 | M | `limits/test_many_symbols`、`limits/test_many_literals` 通过；自举前端的固定数组限制在 `05-high-level-design.md` §3 登记 | I-07 |
 | FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`）：整数子集发射为 16 位汇编，经外部 NASM `-f bin` 产出 flat ROM（无链接步骤）；`f32/f64`、`String`、`new`/`delete` 在该目标上显式拒绝 | S | S1 探针：可启动 ROM 在 Bochs 里留下可比对证据；不支持特性有 `compile_error` 用例，不静默降级 | ADR-0014 |
+| FR-29 | 四层代码组织模型（Package / Module / Namespace / Symbol）**目标态**：Package 分发与依赖（清单/锁/版本/Workspace）、Module 编译单位（多源文件、DAG、三层可见性）、Namespace 逻辑名称层、Symbol 实体归属；链接仍用 host 工具链 | C | **当前状态：未实现**（`07-traceability.md` 标「缺口」，T-16 待办）。本行仅确立目标与验收方向，不得据此宣称可用。每个落地切片另开 ADR/任务卡，验收须含：Package 身份隔离同名 Namespace 的正例、循环依赖 `compile_error` 断言、可见性三层用例、固定点复验；源码语法沿用 `.mtm` + `function`/`let` | ADR-0016 |
 
 ## 4. 非功能需求（NFR）
 
@@ -84,7 +86,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 
 ## 5. 编号规则
 
-- `FR-xx`：功能需求，两位编号，**永不复用**。新增 FR 需同步 `07-traceability.md`，属 L2 变更（需 ADR）。
+- `FR-xx`：功能需求，两位编号，**永不复用**。新增 FR 需同步 `07-traceability.md`，属 L2 变更（需 ADR）。FR-29 由 L3 的 ADR-0016 引入，状态为「目标态/未实现」，优先级 `C`。
 - `NFR-xx`：非功能需求，同上。
 - 编号只表达"一条可验收的需求"，不表达优先级；优先级单独列。
 - 一个 FR 可以映射到多个测试套件与多个任务；一条测试用例也可以服务多个 FR，但矩阵必须双向可查（`check_docs.py` 校验 FR 覆盖率）。

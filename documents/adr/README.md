@@ -1,10 +1,10 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-18
+last_reviewed: 2026-12-10
 source_of_truth: false
 ---
 
@@ -51,7 +51,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0002 | 宿主前端采用 C11 + CMake，零第三方依赖 | Accepted | 全仓 / 构建 |
 | ADR-0003 | 代码生成分三层：AST → 三地址码 → x86-64 汇编 | Accepted | ir / backend |
 | ADR-0004 | 自举以 stdin/stdout 为 I/O，以固定点比对验收 | Accepted | 自举 / 测试 |
-| ADR-0005 | 模块系统采用文件级模块 + 符号前缀重命名 | Accepted | module / irgen |
+| ADR-0005 | 模块系统采用文件级模块 + 符号前缀重命名 | Superseded（由 ADR-0016 取代，仍是当前实现） | module / irgen |
 | ADR-0006 | 目标代码经外部汇编器与链接器落地 | Accepted | platform |
 | ADR-0007 | 后端以 `Backend` vtable 抽象方言与调用约定 | Accepted | backend |
 | ADR-0008 | `String` 采用 `{ptr,len}` 胖指针切片 | Accepted | 类型系统 / 发射 |
@@ -62,6 +62,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0013 | 内联汇编改用 tatum 语法的受限子集 | Accepted | backend / 语言 |
 | ADR-0014 | 新增 16 位 8086 实模式目标（NASM flat ROM），以 Bochs 判定 | Accepted | backend / platform / 宪章范围 |
 | ADR-0015 | 8086 ROM 引入可写 RAM 数据段（DS = SS = 0x1000），全局对象可写 | Accepted | backend / platform / 8086 内存模型 |
+| ADR-0016 | 采用四层代码组织模型（Package / Module / Namespace / Symbol） | Accepted（目标模型，实现待 T-16 切片） | 宪章 §3.2 / 模块系统 / 包管理 / 全仓 |
 
 ## 4. 编写规则
 

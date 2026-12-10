@@ -1,10 +1,10 @@
 ---
 title: ADR-0005 模块系统采用文件级模块 + 符号前缀重命名
 adr_id: ADR-0005
-version: 0.1
-status: Accepted
+version: 0.2
+status: Superseded
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-10
 source_of_truth: false
 ---
 
@@ -12,7 +12,11 @@ source_of_truth: false
 
 ## 状态
 
-Accepted（回溯自提交 `ea65308`「模块命名空间隔离与 import as 别名」；理想设计见 `design/模块设计.md`，尚未实现）
+**Superseded（2026-12-10），由 [ADR-0016](./0016-four-layer-package-architecture.md) 取代。** 原为 Accepted（回溯自提交 `ea65308`「模块命名空间隔离与 import as 别名」）。
+
+取代的是**目标模型**：ADR-0016 确立四层模型为正式方向；但本 ADR 描述的「一文件一模块 + `<模块>__<原名>` 重命名」**仍是当前代码与用例的实际实现**，在 T-16 逐切片落地前不得宣称已切换。过渡期以本文件为现状态事实源，以 ADR-0016 为目标态事实源。
+
+`design/模块设计.md` 的 `require` 草案同时收敛（该文件已标 Deprecated 并指向 ADR-0016）。
 
 ## 背景
 

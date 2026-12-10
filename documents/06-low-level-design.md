@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.13
+version: 0.14
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-10
@@ -26,6 +26,8 @@ source_of_truth: true
 | 平台 | 汇编文本 | `.asm` 文件或可执行文件 | 汇编器/链接器失败 → 透传其 stderr，退出 1 |
 
 **契约**：每个阶段只能通过上表的数据结构通信；不允许阶段间共享"隐藏状态"（如发射阶段回头查 AST）。
+
+**目标态提示（ADR-0016 Accepted，未实现）**：四层模型落地后，本表将新增 Package 解析阶段（清单/锁/版本/依赖图）并把「模块」阶段扩为多源文件 + DAG + 三层可见性，Namespace 名称解析须保证 I-03「语义只解析一次」。当前表与下节所有契约仍是现状（ADR-0005 模型）；未落地前按 P-04/I-07 不得把目标写成现状。各阶段的具体契约改动由 T-16 切片各自的 L2 ADR 定义，本文件届时才更新。
 
 ### 1.1 内联汇编契约（ADR-0013）
 
@@ -200,7 +202,7 @@ matumc [options] <input.mtm>
 
 ## 10. 变更触发
 
-改动以下任一项都属于 L2（需 ADR）：IR 指令集、调用约定、类型布局、命名规则、诊断最小字段、命令行语义、库搜索顺序、预置库注入方式、测试用例契约。
+改动以下任一项都属于 L2（需 ADR）：IR 指令集、调用约定、类型布局、命名规则、诊断最小字段、命令行语义、库搜索顺序、预置库注入方式、测试用例契约。四层模型的每个落地切片（Package 解析、`::` 分隔符与可见性、Namespace 名称解析）均属 L2 或更高，由 T-16 各切片单独开 ADR，不因 ADR-0016 已 Accepted 而免审。
 
 ## 11. 16 位 8086 ROM 目标契约（ADR-0014 / ADR-0015，S1~S3b 子集）
 
@@ -241,4 +243,3 @@ matumc [options] <input.mtm>
   才可用。我们自己的 handler 要替代它，必须在 POST 之后覆盖对应表项。
 
 **关于 `romimage` 的一个坑（写在这里避免再踩）**：Bochs 3.1 的 `romimage:` **不要**写 `address=`。`load_BIOS` 把镜像写到 `romaddress & BIOS_MASK` 处，而读路径用 `BIOS_MAP_LAST128K()` 把 `0xE0000-0xFFFFF` 映到 4MB 缓冲的最后 128KB；一旦显式给出 `address=0xE0000/0xF0000`，两边错位，ROM 在客户机里读回来全是 `0xFF`。表象是"复位后 CPU 执行 `0x0000` 段的零字节，跑到 `EIP=0x10000` 越界，报 `prefetch: EIP [00010000] > CS.limit [0000ffff]`"，而且与镜像内容无关（`jmp $` 的复位向量也一样）。省略 `address=` 时 `romaddress = ~(size-1)`，两边才对得上。`tests/rom8086/test.py` 里生成 `bochsrc` 的那段代码带着这条注释。
-

@@ -1,10 +1,10 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.17
+version: 0.18
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-18
+last_reviewed: 2026-12-10
 source_of_truth: true
 ---
 
@@ -20,7 +20,7 @@ source_of_truth: true
 | M1 | 代码生成提纯 | AST → TAC → 汇编三层；后端 vtable；IR 可 dump | 基本完成，收口项见 T-05 |
 | M2 | 治理与文档框架 | 受控文档、ADR、流程、运行时记录、门禁全链路可用 | 本批（T-01～T-04） |
 | M3 | 可移植性与健壮性 | GAS 路径运行时验证；诊断质量；规模上限；环境自检 | 完成（G2 通过，2026-11-17）：GAS 走「明确写下不支持」分支；诊断行号与格式统一（TC-0013/TC-0014/TC-0017）；limits 提到 5000（TC-0011）；自举前端上限登记（TC-0016） |
-| M4 | 语言扩展 | 模块 `require`、`i128/u128`、浮点显式转换、IR 优化遍 | 未开始（每项需 ADR） |
+| M4 | 语言扩展与四层组织模型 | T-16 四层模型（Package/Module/Namespace/Symbol，ADR-0016 已 Accepted）+ `i128/u128` + 浮点显式转换 + IR 优化遍 | 未开始（每项需 ADR；T-16 为 L3 授权下的多个 L2 切片） |
 
 ## 2. 任务组
 
@@ -34,7 +34,8 @@ source_of_truth: true
 | T-06 | GAS 路径运行时验证 | 在 Linux 或 WSL/MinGW 跑通 `bootstrap` 之外的套件，或明确降级声明 | T-05 | **关闭（不做，2026-11-17 使用者决定）**：走「明确写下不支持」这条路——FR-20 改为只承诺 MASM，`backend_gas.c` 与 `src/platform/linux/` 保留但不作为交付目标，RISK-02 关闭。GAS 侧已有证据（语法层：113 个用例交 GNU as 零报错）留在 `plan/status.md` §5，不再追加运行时验证 |
 | T-07 | 诊断质量提升 | 统一错误格式（文件:行: 原因），补齐缺失的行号定位 | — | 完成（TC-0013 统一格式、TC-0014 补齐语义层行号，2026-11-17；GAP-04 关闭） |
 | T-08 | 规模上限与内存审计 | `limits` 套件扩容；自举前端固定数组上限登记 | T-05 | 完成（TC-0016，2026-11-17）：上限表进 `06-low-level-design.md` §1.2，自举前端全部写入点加容量检查、超限报 `error: too many … (limit N)` 并 exit 1（此前是静默写穿到相邻表），`bootstrap/stage1_limit_*` 3 条用例锁住 `tok_*`/`loc_*`/`glob_*`。**未做**：扩容量本身（硬编码上限不随输入增长，需另议 `.bss` 体积与固定点） |
-| T-09 | 模块系统 `require` / 按符号 import | 需 ADR（L2）；涉及模块加载策略 | T-05 | 待办 |
+| T-09 | 模块系统 `require` / 按符号 import | 原 `design/模块设计.md` 草案方案 | T-05 | **废弃（2026-12-10）**：ADR-0016 采纳四层模型，`require` 草案收敛并随该文件标 Deprecated；由 T-16 承接。编号保留不复用 |
+| T-16 | 四层代码组织模型落地（ADR-0016） | 按切片实施：① Package 清单/锁/版本/依赖图（解禁项）；② Module 多源文件 + DAG + 三层可见性；③ Namespace 逻辑层与分隔符规则（另开 L2 ADR，`::` 与 `.` 共存待定）；④ 标准库 `matum::*` 与 Runtime 分离；⑤ 双前端一致性与固定点复验。链接仍用 MSVC `link.exe`，不引入 tatum-link、不写目标文件、不做稳定 ABI | T-05、ADR-0016 | 待办（目标态，未实现；每个切片单独判级开卡） |
 | T-10 | CI 与远端 | 需 ADR；触发条件见 `09-operations.md` §5 | — | 未启动 |
 | T-11 | 文档站点与索引增强 | 生成站点导航/搜索（当前仅目录） | T-04 | 待办（非阻塞） |
 | T-12 | 里程碑文档审计 | 按 `process/ai-workflow.md` §9 逐项核对 | 每阶段末 | 周期任务 |
@@ -48,13 +49,13 @@ source_of_truth: true
 M2（T-01 → T-02 → T-03 → T-04）──▶ Gate G1
         │
         ▼
-M1 收口（T-05）──▶ M3（T-06 / T-07 / T-08）──▶ Gate G2 ──▶ M4（T-09 …）
+M1 收口（T-05）──▶ M3（T-06 / T-07 / T-08）──▶ Gate G2 ──▶ M4（T-16 切片 …）
 ```
 
 - **T-01～T-04 不改任何编译器代码**：只新增文档与工具；`build.ps1`/`test.ps1` 的可用性不得变化（`-Clean` 的目录保护属安全性修复，单独登记缺陷）。
 - **T-05 只做"入库与文档同步"**：不顺手改语义。IR 改造的等价性由既有全量用例（数字见 `plan/status.md` §3）+ 固定点保证。
 - **T-06 之前不得声称"跨平台支持"**：当前只能写"Windows 实测 + Linux 编译期验证"（RISK-02）。
-- **T-09 之前不得在文档里把 `require` 写成可用**：`design/模块设计.md` 是草案（ADR-0005）。
+- **T-16 各切片落地前不得在文档里把四层模型写成可用**：`design/模块设计.md` 已标 Deprecated，`require` 草案被 ADR-0016 收敛替代；ADR-0005 是 `Superseded` 但仍描述当前实现。现状态与目标的边界见 `01-charter.md` §3.3。
 
 ## 4. 门禁
 

@@ -1,10 +1,10 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-10
 source_of_truth: true
 ---
 
@@ -59,6 +59,8 @@ main → platform
 
 任何反向箭头（例如 `ir/` 包含 `backend/`、`platform/` 包含 `parser.h`）都是违规。
 
+**目标态（ADR-0016 Accepted，未实现）**：正式目标是四层组织模型——Package（分发）/ Module（编译）/ Namespace（名称）/ Symbol（实体），四者职责正交。Package 解析将插在 `main → module` 之前（具体插入点另开 L2 ADR），Module 由一文件一模块扩为「一模块多源文件 + DAG」，Namespace 为独立逻辑层。上述改动**均未落地**，当前分层表与依赖方向描述的是现状（ADR-0005 模型）；按 P-04/I-07，未落地前不得在本文件或输出中把四层写成既有能力。落地切片见 `plan/roadmap.md` T-16。
+
 ## 3. 双前端能力对照（必须与实现同步）
 
 C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。下表是**唯一**的差异登记处，任一侧能力变化必须先改这张表。
@@ -70,7 +72,8 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 | 输出 | `.asm` / `.exe`（调用平台层） | 汇编文本（stdout） |
 | 命令行参数 | 支持（`-o`/`-c`/`-S`/`-L`/`--config`/`--tokens`/`--ast`/`--ir`） | 不支持 |
 | 预置库注入 | 自动查找并拼接 | 用户手动包含 |
-| 模块系统 `module`/`import`/`export` | 支持 | 未支持 |
+| 模块系统 `module`/`import`/`export` | 支持（现状态：文件级模块 + 前缀改名，ADR-0005） | 未支持 |
+| 四层模型（Package / Module / Namespace / Symbol，ADR-0016） | 未实现（目标态，T-16） | 未实现，且双前端一致性尚未评估 |
 | 输出方言 | MASM + GAS | 仅 MASM |
 | 非十进制整数字面量、`_` 分隔符 | 支持（`i64` 全域） | 支持（超出按补码截断，`i32` 语义） |
 | 符号表容量 | 动态扩容，无固定上限 | 固定数组（`tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256 等） |
@@ -110,7 +113,8 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 | 目标架构 | x86-64 | 需重写 `x64_ir.c` 的指令选择与 ABI 数据 | ADR（L3） |
 | IR 形态 | 三地址码 | 影响 `irgen` 与 `x64_ir` 两侧；可加优化遍而不改后端接口 | ADR（L2） |
 | 预置库注入方式 | 源码拼接 | 影响 `main.c` 与自举前端 | ADR（L2） |
-| 模块加载策略 | 合并 AST + 重命名 | 改为独立目标文件属 L3（涉及 ABI） | ADR（L3） |
+| 模块加载策略 | 合并 AST + 重命名 | 改为独立目标文件属 L3（涉及 ABI，ADR-0016 未解禁） | ADR（L3） |
+| 代码组织模型（目标态） | 文件级模块 + 库搜索路径 | ADR-0016 四层模型：Package 解析插入点、Namespace 名称解析、三层可见性，均会改前端与双前端契约 | ADR-0016（已 Accepted）+ 每层切片 ADR；T-16 |
 | 测试编排 | PowerShell 套件 | 换 runner 需重写全部 `test.ps1` | ADR（L2） |
 
 ## 7. 部署与产物

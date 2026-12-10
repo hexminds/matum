@@ -1,10 +1,10 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-18
+last_reviewed: 2026-12-10
 source_of_truth: true
 ---
 
@@ -32,7 +32,7 @@ source_of_truth: true
 | --- | --- | --- | --- |
 | 01 | [项目宪章](./01-charter.md) | 愿景、范围与 Non-goals、工程原则 P-01～P-06、架构不变量 I-01～I-12、单一事实源表 | Accepted |
 | 02 | [术语表](./02-glossary.md) | 编译链路 / 表示与数据 / 自举 / 测试 / 流程 五组术语，含「禁止用法」 | Accepted |
-| 03 | [需求规格](./03-requirements.md) | 角色与场景 UC-01～UC-06、功能需求 FR-01～FR-27、非功能需求 NFR-01～NFR-08 | Accepted |
+| 03 | [需求规格](./03-requirements.md) | 角色与场景 UC-01～UC-07、功能需求 FR-01～FR-29（FR-29 为目标态/未实现）、非功能需求 NFR-01～NFR-08 | Accepted |
 | 04 | [技术选型](./04-tech-selection.md) | 选型原则、评估矩阵、依赖版本表、暂不引入清单 | Accepted |
 | 05 | [概要设计](./05-high-level-design.md) | 系统上下文、分层与依赖方向、**双前端能力对照**、数据流、进程模型、可替换点 | Accepted |
 | 06 | [详细设计](./06-low-level-design.md) | 阶段契约、IR 契约、调用约定、类型布局、命名改编、诊断、CLI、预置库、测试契约 | Accepted |
@@ -54,7 +54,7 @@ source_of_truth: true
 | [ADR-0002](./adr/0002-host-frontend-c11-cmake.md) | 宿主前端用 C11 + CMake |
 | [ADR-0003](./adr/0003-ast-ir-asm-three-layers.md) | AST → TAC IR → 汇编三层降级 |
 | [ADR-0004](./adr/0004-bootstrap-stdin-stdout-fixed-point.md) | 自举走 stdin/stdout，以固定点判等价 |
-| [ADR-0005](./adr/0005-file-level-modules-mangling.md) | 文件级模块与 `<模块>__<原名>` 名字改编 |
+| [ADR-0005](./adr/0005-file-level-modules-mangling.md) | 文件级模块与 `<模块>__<原名>` 名字改编（Superseded，目标由 ADR-0016 取代；仍是当前实现） |
 | [ADR-0006](./adr/0006-external-assembler-linker.md) | 复用外部汇编器与链接器，不自研 |
 | [ADR-0007](./adr/0007-backend-vtable.md) | 后端以 vtable 抽象，新增目标只加文件 |
 | [ADR-0008](./adr/0008-string-fat-pointer.md) | `String` 为 `{ptr,len}` 胖指针（含多形参逆序落位教训） |
@@ -65,14 +65,15 @@ source_of_truth: true
 | [ADR-0013](./adr/0013-inline-asm-tatum-subset.md) | 内联汇编改用 tatum 语法的受限子集（Proposed） |
 | [ADR-0014](./adr/0014-8086-real-mode-target.md) | 新增 16 位 8086 实模式目标（NASM flat ROM），以 Bochs 判定 |
 | [ADR-0015](./adr/0015-8086-writable-ram-data-segment.md) | 8086 ROM 引入可写 RAM 数据段（DS = SS = 0x1000），全局对象可写 |
+| [ADR-0016](./adr/0016-four-layer-package-architecture.md) | 四层代码组织模型（Package / Module / Namespace / Symbol）（Accepted，目标模型；实现待 T-16） |
 
 ### 3.2 计划与状态
 
 | 文件 | 内容 |
 | --- | --- |
-| [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M4、任务组 T-01～T-12、执行顺序、门禁 G1/G2 |
+| [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M4、任务组 T-01～T-16（T-09 废弃、T-16 四层模型）、执行顺序、门禁 G1/G2 |
 | [plan/status.md](./plan/status.md) | 当前实测状态与运行数字（**唯一允许写运行数字的地方**） |
-| [plan/risks.md](./plan/risks.md) | 风险登记册 RISK-01～RISK-12，含可观测触发信号与缓解 |
+| [plan/risks.md](./plan/risks.md) | 风险登记册 RISK-01～RISK-17，含可观测触发信号与缓解 |
 
 ### 3.3 流程（怎么做）
 
@@ -98,7 +99,7 @@ source_of_truth: true
 | [design/design.md](./design/design.md) | 语言设计：类型系统、表达式、语句、转换 | **语言行为事实源** |
 | [design/architecture.md](./design/architecture.md) | 模块系统、库搜索路径、内部结构与算法 | **模块与内部结构事实源** |
 | [design/memory.md](./design/memory.md) | 内存模型与分配策略 | 设计 |
-| [design/模块设计.md](./design/模块设计.md) | 模块系统草案（含未实现构想） | **Draft，不得当作现状** |
+| [design/模块设计.md](./design/模块设计.md) | 模块系统草案（`require` 方案，含未实现构想） | **Deprecated（2026-12-10，被 ADR-0016 收敛替代），不得当作现状** |
 | [implementation/tac-ir-codegen.md](./implementation/tac-ir-codegen.md) | TAC IR 与代码生成实现说明 | 实现 |
 | [implementation/memory-implementation.md](./implementation/memory-implementation.md) | 内存实现细节 | 实现 |
 

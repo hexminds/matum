@@ -1,10 +1,10 @@
 ---
 title: Matum 术语表
 doc_id: GLOSSARY
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-10
 source_of_truth: true
 ---
 
@@ -29,6 +29,17 @@ source_of_truth: true
 | 预置库 | prelude | 编译时自动拼接进根模块的标准库源码（`src/lib/stdio.mtm` 等） | 运行时库、内建库 |
 | 系统库 | system library | `src/lib/` 下按库名导入的模块（`import "jsonc";`） | 标准库（易与 C 标准库混淆，正式文档用「系统库」或「预置库」） |
 | 库搜索路径 | library search path | `-L` / `MATUM_LIB_PATH` / `--config` / 内置默认值构成的目录序列 | include 路径 |
+
+### 1.1 四层代码组织模型（ADR-0016，目标态，未实现）
+
+以下四词按 ADR-0016 定义，**描述正式目标，不代表当前实现**；现状态仍是一文件一模块 + 库搜索路径（§1「模块加载器」），落地进度见 `plan/roadmap.md` T-16。
+
+| 术语 | 英文 | 定义 | 禁止用法 |
+| --- | --- | --- | --- |
+| 包 | Package | 代码分发与依赖管理单位：稳定唯一 ID、版本、依赖、构建配置；清单 `matum.toml`、锁文件 `matum.lock`；身份是名称解析的外部边界 | 模块、库、仓库（包可与仓库多对多，仓库地址只是来源） |
+| 模块（目标义） | Module | 编译单位：一模块可跨多源文件，有公共接口入口与有向无环依赖；三层可见性（默认 / `package` / `public`） | 与「文件模块」（现状态）混用而不标注；源码标识符不得含连字符 |
+| 命名空间（目标义） | Namespace | 名称组织的**逻辑层**：类型/函数/变量/常量的逻辑层次，不与目录、Module、Package 强制绑定 | 与 §2「命名空间重命名（mangling）」混为一谈——后者是现状态的前缀改名，不是逻辑命名空间；也不得作 `import ... as` 别名的同义词 |
+| 符号（目标义） | Symbol | 语言内建实体：Struct / Enum / Function / Variable / Constant / Type，归属某个 Namespace | 与 Token 混用（Token 是词法单元，见 §2） |
 
 ## 2. 表示与数据
 
