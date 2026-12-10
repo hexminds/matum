@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.34
+version: 0.35
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-10
@@ -20,7 +20,7 @@ source_of_truth: true
 | --- | --- |
 | 测量时间 | `2026-12-10T19:05:00+08:00`（间隔 22 天后的**复基线**：`.\build.ps1 -Clean` 重建 → `.\bootstrap.ps1 -NoClean` → `.\test.ps1` 全量，被测产物为 Release；文档门禁同轮手跑） |
 | 被测编译器 | `build/matumc.exe`：Debug **437 760 字节**、Release **218 112 字节**。§3 的全量结论取自 **Release**——`build.ps1` 让 Debug/Release 共用同一输出路径，`bootstrap.ps1` 最后重建的是 Release |
-| 工作区基线提交 | `69c1dec docs(status): 回填 TC-0021 入库提交号与工作区状态`；代码基线仍是 `951dd59`（其后只有文档提交） |
+| 工作区基线提交 | `eb474b3 chore(cards): TC-0022/TC-0023 建卡并 Confirmed`；本轮代码基线仍是 `951dd59`（其后全部是文档与台账提交） |
 | 工作区状态 | **干净**（`git status --porcelain` 为空）。`build/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
 
 > **本轮没有代码改动，失败在第一道门：CMake 配置。** VS 已从 MSVC 14.51.36231 升到 **14.52.37025**，而 `build/CMakeCache.txt` 钉着旧编译器绝对路径，`verify.ps1` 停在 `cmake -B build`（`The C compiler identification is unknown`），退出码 1。`.\build.ps1 -Clean` 白名单清理后重建恢复。判定与修法已写进 `09-operations.md` §4 坑表；**修的是缓存不是代码**。
@@ -194,6 +194,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-10T19:20:00+08:00 | 批 A 的账目与卡片入库：`4c7a3a1`（status / 09-operations / bug-log / 任务卡表，4 文件 +53/−17）、`eb474b3`（TC-0022、TC-0023 两张 L2 卡，+193）；两笔均走 `pre-commit`（`check_docs` 0/0、`doc_version` 0 error）。工作区归零，§1 基线提交改为 `eb474b3` | `git log --oneline -2`、`git status --porcelain`（空）、`[pre-commit] OK` ×2 |
 | 2026-12-10T19:05:00+08:00 | **22 天后复基线**（无代码改动）：VS 升到 MSVC 14.52 导致 `build/CMakeCache.txt` 钉死旧编译器路径、`verify.ps1` 在配置阶段失败；`.\build.ps1 -Clean` 重建后全量 **156/156（16 套件）**、固定点 `0580094…F02CD` **未变**、文档门禁 0/0/0（49 份 / 50 页 / selftest 9/9）。Debug 437 760 B、Release 218 112 B | `.\build.ps1 -Clean`、`.\bootstrap.ps1 -NoClean`、`.\test.ps1`（156/156，exit 0）、`python tools/check_docs.py`、`python tools/doc_version.py --check`、`python tools/gen_docs_site.py --check`、`python tools/check_docs.py --selftest` |
 | 2026-11-18T06:05:00+08:00 | TC-0021 入库为 `951dd59`（14 文件，+646/−46），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error）；工作区归零，§1 基线提交改为该提交 | `git log -1`、`git status --porcelain`（空） |
 | 2026-11-18T05:46:00+08:00 | TC-0021 S3b 跨段访问与 ROM 例程调用（未入库）：`asm {}` 支持段超越（`[es:di]` / `[es:0x40]`）与远立即数（`call 0C000h:0003h`），x64 目标按目标拒绝；用例先调 VGA ROM 的 POST 入口装 IVT，再用 `INT 10h` 与 `B8000` 文本显存做三方互证（BIOS 写我们读 / 我们写 BIOS 读 / 语言循环写整行）。`asm` 10 → 12、`rom8086` 11 → 12，全量 **156/156（16 套件）**，`VERIFY OK`，文档门禁 0/0/0，固定点 `0580094…F02CD` 未变。过程里查明两件事：`C000:0003` 是 VGA 的 **POST 入口**而不是 `INT 10h` handler（把它硬填进 IVT 会每次调用都重跑 POST）；ROM 例程**没有 ABI 保证**，VGA POST 破坏 `BP` 会让 `main` 的 `ret` 飞到复位向量、整块 ROM 无限重启 | `.\verify.ps1`（156/156）；`.\bootstrap.ps1 -NoClean`；`.ai/task-cards/TC-0021-rom8086-s3b-segment-override.md` |
