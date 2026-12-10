@@ -118,46 +118,54 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "7`n30`n20`n30`n10`n40"
     }
+    # TC-0028: 兼容退出——旧别名限定的基类/new 类型写法升为 error
+    @{
+        Name     = "modules/test_compat_exit_base"
+        File     = "tests/modules/test_compat_exit_base.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "error: 'a.Point' uses deprecated '.' for module alias; use 'a::Point' instead (ADR-0017)"
+    }
+    @{
+        Name     = "modules/test_compat_exit_new_type"
+        File     = "tests/modules/test_compat_exit_new_type.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "error: 'a.Point' uses deprecated '.' for module alias; use 'a::Point' instead (ADR-0017)"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Modules"
 
 # ------------------------------------------------------------
-# TC-0025: 旧写法 `a.value` 的迁移提示断言（自定义断言段）
-# 兼容期内旧写法必须继续编译成功、输出正确，同时在 stderr 给出 :: 迁移提示，
-# 且不得改变退出码。runner 的 run 类型只比对 stdout、compile_error 要求非零退出，
-# 都无法覆盖「编译成功 + stderr 提示」，故在套件里显式校验。
+# TC-0028: 兼容退出后旧写法 `a.value` 必须为 error（自定义断言段）
+# runner 的 compile_error 只比对诊断文本、不查退出码；这里显式同时断言
+# 「非零退出 + stderr 含 error 文案」。文案沿用 TC-0025 冻结措辞，前缀升 error。
 # ------------------------------------------------------------
 $legacySrc = "tests/modules/test_legacy_dot_hint.mtm"
 $legacyFile = Join-Path $RootDir $legacySrc
 $legacyExe = Join-Path $result.WorkDir "legacy_dot_hint.exe"
+# TC-0028 兼容退出：旧别名限定 . 写法升为 error，退出码非 0
 $legacyErr = & $Compiler -o $legacyExe $legacyFile 2>&1 | Out-String
 $legacyExit = $LASTEXITCODE
-$legacyRan = ""
-if ($legacyExit -eq 0 -and (Test-Path $legacyExe)) {
-    $legacyRan = (& $legacyExe 2>&1 | Out-String).Trim()
-    $legacyRan = $legacyRan -replace "`r`n", "`n" -replace "`r", "`n"
-}
-# 冻结文案（TC-0027/0028 逐字引用）：别名限定旧写法给出 :: 迁移提示
-$wantHint = "warning: 'a.value' uses deprecated '.' for module alias; use 'a::value' instead (ADR-0017)"
-$legacyPassed = ($legacyExit -eq 0) -and ($legacyRan -eq "1`n10") -and ($legacyErr -match [regex]::Escape($wantHint))
+# 冻结文案（TC-0027/0028 逐字引用）：前缀升 error，后半句沿用
+$wantError = "error: 'a.value' uses deprecated '.' for module alias; use 'a::value' instead (ADR-0017)"
+$legacyPassed = ($legacyExit -ne 0) -and ($legacyErr -match [regex]::Escape($wantError))
 if ($legacyPassed) {
     Write-Host "  modules/legacy_dot_hint ... PASS" -ForegroundColor Green
 } else {
-    Write-Host "  modules/legacy_dot_hint ... FAIL (exit=$legacyExit, run='$legacyRan', hint=$($legacyErr -match [regex]::Escape($wantHint)))" -ForegroundColor Red
+    Write-Host "  modules/legacy_dot_hint ... FAIL (exit=$legacyExit, err=$($legacyErr -match [regex]::Escape($wantError)))" -ForegroundColor Red
 }
 $result.Passed += [int]$legacyPassed
 $result.Failed += [int](-not $legacyPassed)
 $result.Total += 1
 $legacyResults = @(@{
-    Name = "modules/legacy_dot_hint"; Type = "warning_check"
-    Expected = "exit 0; stdout '1`n10'; stderr contains: $wantHint"
-    Actual = "exit=$legacyExit; stdout='$legacyRan'; stderr='$($legacyErr -replace "`n",' | ')'"
+    Name = "modules/legacy_dot_hint"; Type = "compile_error"
+    Expected = "exit != 0; stderr contains: $wantError"
+    Actual = "exit=$legacyExit; stderr='$($legacyErr -replace "`n",' | ')'"
     Status = if ($legacyPassed) { "PASS" } else { "FAIL" }
     Duration = 0
     Source = [IO.File]::ReadAllText($legacyFile, [Text.Encoding]::UTF8)
     CompileCommand = "$Compiler -o legacy_dot_hint.exe $legacySrc"
-    RunCommand = "legacy_dot_hint.exe"; Input = ""; CompileOutput = $legacyErr; Tokens = ""; Ast = ""; Ir = ""
+    RunCommand = ""; Input = ""; CompileOutput = $legacyErr; Tokens = ""; Ast = ""; Ir = ""
 })
 $result.Results = @($result.Results) + $legacyResults
 return $result

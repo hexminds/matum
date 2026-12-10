@@ -112,13 +112,14 @@ static char *join_qualified_name(const char *left, const char *right) {
 }
 
 /* TC-0025 (ADR-0017 D3): 兼容期旧 `a.value` 别名限定写法的迁移提示。
- * 只打印到 stderr，不设 p->had_error、不改退出码、不改语义；文案冻结，
- * TC-0027/0028 的断言逐字引用本格式。 */
-static void warn_alias_dot(Parser *p, const char *left, const char *right, int line) {
-    fprintf(stderr, "%s:%d: warning: '%s.%s' uses deprecated '.' for module alias; "
+ * TC-0028 兼容退出：升为 error（设 had_error、退出码非 0），文案沿用冻结措辞，
+ * 仅前缀 warning: → error:。TC-0027/0028 的断言逐字引用本格式。 */
+static void error_alias_dot(Parser *p, const char *left, const char *right, int line) {
+    fprintf(stderr, "%s:%d: error: '%s.%s' uses deprecated '.' for module alias; "
                     "use '%s::%s' instead (ADR-0017)\n",
             p->path ? p->path : "", line > 0 ? line : 0,
             left, right, left, right);
+    p->had_error = 1;
 }
 
 /* TC-0025: :: 的左侧必须是静态名字（枚举名 / 导入别名 / 已归一化的跨模块名）。
@@ -267,7 +268,7 @@ static ASTNode *parse_struct_decl(Parser *p) {
                 advance(p);
                 Token *member = expect(p, TOK_IDENT, "base class name after separator");
                 if (old_dot)
-                    warn_alias_dot(p, base->literal, member->literal, base->line);
+                    error_alias_dot(p, base->literal, member->literal, base->line);
                 char *qualified = join_qualified_name(base->literal, member->literal);
                 free(base_name);
                 base_name = qualified;
@@ -515,7 +516,7 @@ static ASTNode *parse_primary(Parser *p) {
             advance(p);
             Token *member = expect(p, TOK_IDENT, "type name after separator");
             if (old_dot)
-                warn_alias_dot(p, cls->literal, member->literal, cls->line);
+                error_alias_dot(p, cls->literal, member->literal, cls->line);
             char *qualified = join_qualified_name(cls->literal, member->literal);
             free(cls_name);
             cls_name = qualified;
@@ -592,7 +593,7 @@ static ASTNode *parse_primary(Parser *p) {
             advance(p); /* 吞掉分隔符 */
             Token *member = expect(p, TOK_IDENT, "name after separator");
             if (old_dot)
-                warn_alias_dot(p, ident_tok->literal, member->literal, ident_tok->line);
+                error_alias_dot(p, ident_tok->literal, member->literal, ident_tok->line);
             char *qualified = join_qualified_name(ident_tok->literal, member->literal);
             free(base_name);
             base_name = qualified;
@@ -914,7 +915,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
             advance(p); /* 吞掉分隔符 */
             Token *member = expect(p, TOK_IDENT, "type name after separator");
             if (old_dot)
-                warn_alias_dot(p, first->literal, member->literal, first->line);
+                error_alias_dot(p, first->literal, member->literal, first->line);
             char *qualified = join_qualified_name(first->literal, member->literal);
             free(name);
             name = qualified;
@@ -996,7 +997,7 @@ static ASTNode *parse_assign_or_call(Parser *p) {
         advance(p); /* 吞掉分隔符 */
         Token *fn = advance(p); /* 函数名 */
         if (old_dot)
-            warn_alias_dot(p, name->literal, fn->literal, name->line);
+            error_alias_dot(p, name->literal, fn->literal, name->line);
         char *qualified = join_qualified_name(name->literal, fn->literal);
         advance(p); /* 吞掉 ( */
         ASTNode **args = NULL;

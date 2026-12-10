@@ -1,10 +1,10 @@
 ---
 title: ADR-0016 采用四层代码组织模型（Package / Module / Namespace / Symbol）
 adr_id: ADR-0016
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-11
 source_of_truth: false
 ---
 
@@ -184,7 +184,7 @@ source_of_truth: false
 
 1. 双前端一致性验证失败：`matumc.mtm` 无法在可接受的改动范围内支持新 Module / Namespace 语法，或固定点连续两次失败。
 2. 名称解析出现无法消解的二义性：`::` 与现有 `.` 共存导致限定名、成员访问、枚举变体三者无法唯一判定
-   （分工已由 ADR-0017 定案；此条作为 T-16 迁移切片的验收触发条件保留）。
+   （分工已由 ADR-0017 定案；**已由 TC-0028 收口关闭**：双前端分隔符规则落地、存量迁移完成、旧写法升 error，二义性未出现。此条保留作历史触发条件记录）。
 3. Package 身份与 Repository 解耦后，出现无法稳定定位依赖身份的实际案例（迁移仓库即失效）。
 4. 实施切片显示 `matum.toml` 解析必须引入第三方依赖才能完成 —— 触发 C5 复审，重新评估清单格式。
 5. host 链接器（MSVC `link.exe`）无法满足 Static/Shared Library 产物需求 —— 重新评估备选 D（`tatum-link`）。

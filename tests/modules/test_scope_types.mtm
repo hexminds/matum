@@ -12,8 +12,8 @@ function main(): int {
 
     print(pa.sum());
     print(pb.sum());
-    print(a.color());
-    print(b.color());
+    print(a::color());
+    print(b::color());
     print(color_a);
     print(color_b);
 

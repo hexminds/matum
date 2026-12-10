@@ -1,10 +1,10 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.8
+version: 0.9
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-11
 source_of_truth: true
 ---
 
@@ -41,7 +41,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 
 | ID | 需求 | 优先级 | 验收标准 | 关联 |
 | --- | --- | --- | --- | --- |
-| FR-01 | 词法分析：关键字、标识符、运算符、分隔符、`//` 注释与空白跳过 | M | 每个关键字与运算符至少被一个套件用例覆盖；注释与空行不影响 AST。目标态（ADR-0017，未实现）新增 `::` token 专用于限定名、`.` 专用于成员访问 | I-01 |
+| FR-01 | 词法分析：关键字、标识符、运算符、分隔符、`//` 注释与空白跳过 | M | 每个关键字与运算符至少被一个套件用例覆盖；注释与空行不影响 AST。`::` token 专用于限定名、`.` 专用于成员访问（ADR-0017，已实现；旧 `m.add` 写法升为 error） | I-01 |
 | FR-02 | 整数字面量：十进制 / `0x` / `0o` / `0b`，`_` 分隔符，超出 32 位按 `i64`，超出 `i64` 报错 | M | `basics/test_literals`、`basics/test_octal_separators`、`basics/test_literal_contexts` 通过；非法分隔/八进制/前缀负号各有 `compile_error` 用例断言诊断片段 | ADR-0003 |
 | FR-03 | 字符串字面量与转义：`\n \t \r \" \\ \uXXXX \UXXXXXXXX` 与直接 UTF-8 | M | `strings/test_string`、`strings/test_unicode` 通过；`--tokens` 对控制字符转义输出可读 | ADR-0008 |
 | FR-04 | 表达式与优先级：`\|\|`、`&&`、比较、加减、乘除取模、一元负号；`&&`/`\|\|` 短路 | M | 优先级与结合性用例通过；短路路径不执行右操作数（副作用用例可观测） | I-03 |

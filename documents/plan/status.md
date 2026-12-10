@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.44
+version: 0.45
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-11
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-11T02:10:40+08:00`（TC-0027 收口：`.\verify.ps1` 全量，Debug 产物；固定点由 `.\bootstrap.ps1 -NoClean` 测得）。上一轮 `2026-12-11T01:47:24+08:00` 为 TC-0026（167/167）|
-| 被测编译器 | `build/matumc.exe`：Debug **455 168 字节**、Release **229 376 字节**（与 TC-0025/0026 相同：TC-0027 只改存量 `.mtm` 源码写法，C 前端与自举前端源码均未改）。§3 的 167 在 Debug 产物上实测；Release 全量未同轮复跑 |
-| 工作区基线提交 | `1b71b57 feat(bootstrap): TC-0026 自举前端支持 :: 词法并复验固定点`（7 文件，+126/−26）；TC-0027 改动尚未入库。更早为 `2712624`（TC-0025）、`a23cf58`（TC-0024）、`791a514`（TC-0023）|
-| 工作区状态 | **未提交**：TC-0027 的 14 个存量 `.mtm` 源码（枚举变体/别名限定 `.`→`::`）+ 本文件升版；`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 测量时间 | `2026-12-11T02:24:04+08:00`（TC-0028 收口：`.\verify.ps1` 全量，Debug 产物；固定点由 `.\bootstrap.ps1 -NoClean` 测得）。上一轮 `2026-12-11T02:10:40+08:00` 为 TC-0027（167/167）|
+| 被测编译器 | `build/matumc.exe`：Debug **455 168 字节**、Release **229 376 字节**（与 TC-0025/0026/0027 相同：TC-0028 只改 `src/parser.c` 诊断级别 + 文档，不改产物体积量级）。§3 的 169 在 Debug 产物上实测；Release 全量未同轮复跑 |
+| 工作区基线提交 | `735d8a7 refactor(tests): TC-0027 存量源码迁移 :: 限定名`（18 文件，+173/−118）；TC-0028 改动尚未入库。更早为 `1b71b57`（TC-0026）、`2712624`（TC-0025）、`a23cf58`（TC-0024）、`791a514`（TC-0023）|
+| 工作区状态 | **未提交**：TC-0028 的 `src/parser.c` 兼容退出 + 2 条新用例 + 4 处存量补迁移 + 8 份受控文档（含本文件升版）；`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
 
 > **本轮没有代码改动，失败在第一道门：CMake 配置。** VS 已从 MSVC 14.51.36231 升到 **14.52.37025**，而 `build/CMakeCache.txt` 钉着旧编译器绝对路径，`verify.ps1` 停在 `cmake -B build`（`The C compiler identification is unknown`），退出码 1。`.\build.ps1 -Clean` 白名单清理后重建恢复。判定与修法已写进 `09-operations.md` §4 坑表；**修的是缓存不是代码**。
 
@@ -61,7 +61,9 @@ source_of_truth: true
 ## 3. 测试
 
 命令：`.\verify.ps1`（文档门禁 + 构建 + 全量测试），本轮 Debug 产物
-结果：**167 通过 / 0 失败 / 16 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（455 168 字节），`2026-12-11T01:46:58`。
+结果：**169 通过 / 0 失败 / 16 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（455 168 字节），`2026-12-11T02:22:33`。
+
+> 167 → 169 的差额全部来自 TC-0028：`modules` 18 → 20（`test_compat_exit_base`、`test_compat_exit_new_type` 两条旧写法 `compile_error`）。`legacy_dot_hint` 由自定义 warning 断言段改写为 error 断言，用例数不变。红阶段 modules 17/20（3 FAIL）；补修 TC-0027 扫描遗漏的 4 处旧写法后转绿。
 
 > 166 → 167 的差额来自 TC-0026：`bootstrap` 24 → 25（stage1 侧 `stage1_scope_fields`，验自举前端过渡解析 `::` 字段链）。红阶段 bootstrap 24/25（新用例 FAIL，`::` 被读成两个冒号）；绿阶段 25/25。固定点由 `4E495AFA…7BBA6C` 变为 `C441531D…0494F`（stage1 = stage2 仍相等）。
 >
@@ -102,12 +104,12 @@ source_of_truth: true
 | arrays | 4/4 | libpath | 5/5 |
 | asm | 12/12 | limits | 5/5 |
 | basics | 11/11 | memory | 5/5 |
-| bootstrap | 25/25 | modules | 18/18 |
+| bootstrap | 25/25 | modules | 20/20 |
 | class | 16/16 | strings | 2/2 |
 | control_flow | 1/1 | functions | 5/5 |
 | datatypes | 35/35 | io | 3/3 |
 | jsonc | 6/6 | rom8086 | 14/14 |
-| **合计** | **167/167** | | |
+| **合计** | **169/169** | | |
 
 > 152 → 153 是 `rom8086` 套件（TC-0020）：新增 `s3_ram`（可写数据段 5 项逐字符）、`image`（64KB + 校验和 + 复位向量 + 数据镜像契约）、`reject_local_address`（取局部地址），删掉 `reject_write_global` 与 `reject_deref_write`（写门禁已撤销，负向用例失去意义）。145 → 152 是 `rom8086` 套件（TC-0019）。139 → 142 的差额全部来自 `bootstrap` 套件（TC-0016）：容量超限的 3 条 stage1 用例。更早 132 → 139 的差额全部来自 `asm` 套件（TC-0015）：5 条 `compile_error` + 1 条正向 `inline_asm_features` + 1 条 `inline_asm_symbol_index`。再往前 131 → 132 是 `limits/test_big_frame_locals`（TC-0012）：600 个局部变量撑出 4 832 B 帧，因为槽位复用之后 6000 条语句的 `main` 帧只有 16 B，`test_many_statements` 不再走 `emit_stack_alloc` 的探测分支，BUG-011 的回归证明会失效——局部变量不参与复用，所以由它接住这段覆盖。
 >
@@ -202,6 +204,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-11T02:24:04+08:00 | **TC-0028 兼容退出（未入库）**：`src/parser.c` 的 `warn_alias_dot` → `error_alias_dot`（设 `had_error`、退出码非 0，文案前缀 `warning:`→`error:`、后半句沿用冻结措辞），5 处调用点全改；旧 `m.name` 静态限定由提示升为 error。按用户决策**自举前端 `is_sep()` 保留不动**（无 alias 概念，不存在旧限定可升 error），固定点 `C441531D…0494F` 未变。新增 `test_compat_exit_base`/`test_compat_exit_new_type` 两条 `compile_error`，`legacy_dot_hint` 由 warning 断言改写为 error 断言。补修 TC-0027 扫描遗漏 4 处（无 `as` 导入的 `ns_b.value()`、`test_scope_types` 的 `a.color()`）。用例 167 → **169**（`modules` 18→20），`.\verify.ps1` **169/169 `VERIFY OK`**、门禁 0/0/0；红阶段 modules 17/20。文档转正 7 份 + ADR-0016 D1.3 标注收口，各 +0.1；T-16 ③ 分隔符规则 Done（四层模型整体仍未实现）。 | `.\verify.ps1`（169/169）、`.\test.ps1 -Category modules`（红 17/20 → 绿 20/20）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0028-...md` |
 | 2026-12-11T02:10:40+08:00 | **TC-0027 存量源码 `::` 迁移（未入库）**：14 文件 103 行——枚举变体 `Color.RED`→`Color::RED`（含 `src/lib/jsonc.mtm` 63 处 `JsonError::`/`JsonType::`）、别名限定 `a.value()`→`a::value()` / `a.Point`→`a::Point` / `a.Color.RED`→`a::Color::RED`。实例成员（`self.err`/`v.kind`/`p.a`）、`module`/`import` 名中的 `.` 全部保留；TC-0025 专项用例（`test_scope_*`/`test_legacy_dot_hint`）不动。红阶段静态扫描 111 处残留 → 绿 0；`.\verify.ps1` **167/167、`VERIFY OK`**（用例数与迁移前一致）、门禁 0/0/0；固定点 `C441531D…0494F` 未变（未改 `matumc.mtm`）。`test_namespace_private` 诊断仍匹配（内部归一名仍是 `a.hidden`） | 静态扫描（红 111／绿 0）、`.\verify.ps1`（167/167）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0027-...md` |
 | 2026-12-11T01:47:24+08:00 | **TC-0026 自举前端 `::` 词法 + 过渡解析（未入库）**：根 `matumc.mtm` 追加 `TOK_SCOPE=48`、`::` 优先于单冒号、`:::` 拆 `::`+`:`；新增 `is_sep()` 让 4 处 struct 字段链等价接受 `.`/`::`（迁移期过渡态）。**卡的「五类静态位置 + 3 条 stage1 别名/枚举用例」在自举前端无承载对象**（只有 struct 子集，无 enum/import/alias），经用户 2026-12-11 决策改为词法对齐 + 过渡解析，三条语义用例记为卡偏离项；C 前端未改。用例 166 → **167**（`bootstrap` 24→25：`stage1_scope_fields`）。`.\verify.ps1` **167/167、`VERIFY OK`**、文档门禁 0/0/0；红阶段 bootstrap 24/25。固定点由 `4E495AFA…7BBA6C` 变为 **`C441531D…0494F`**（stage1=stage2 相等，I-05 成立） | `.\verify.ps1`（167/167）、`.\test.ps1 -Category bootstrap`（红绿两轮）、`.\bootstrap.ps1 -NoClean`（新 SHA）、`.ai/task-cards/TC-0026-...md` |
 | 2026-12-11T01:23:13+08:00 | **TC-0025 已入库为 `2712624`**（12 文件 +315/−59；上一笔账记「未入库」现已结清）：`pre-commit` 通过（check_docs 0/0、doc_version 0 error/51）。本地领先远程 3 笔（`386601d` / `a23cf58` / `2712624`），未推送 | `git log --oneline -1`、`git status -sb`、`[pre-commit] OK` |

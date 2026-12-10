@@ -1,0 +1,12 @@
+// TC-0028: 旧别名限定基类写法 class Derived : a.Point 升为 error
+module app;
+
+import "ns_type_a.mtm" as a;
+
+class Derived : a.Point {
+    extra: int;
+}
+
+function main(): int {
+    return 0;
+}

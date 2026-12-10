@@ -2,7 +2,7 @@
 card_id: TC-0028
 title: 兼容期收口：旧 . 限定名升为错误，目标态文档转正
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-11
 related_fr: [FR-01, FR-29]
@@ -69,14 +69,15 @@ related_task: [T-16]
 
 ## 验收
 
-- [ ] 红阶段：先写用例并看到失败（记录命令 + 失败数）
-- [ ] 绿阶段：`.\test.ps1` 全绿（记录命令 + 通过数）
-- [ ] `.\verify.ps1` 通过（有代码改动，不得用 `-DocsOnly`）
-- [ ] `.\bootstrap.ps1 -NoClean` 固定点一致，新 SHA 记入卡末与 `documents/plan/status.md` §2
-- [ ] 三道文档门禁：`check_docs`、`doc_version --check`、`gen_docs_site --check` 全绿
-- [ ] 受控文档已 `--bump`，本卡只升一轮 +0.1
-- [ ] 提示音：done / attention
-- [ ] DoD 任务级清单全部勾选
+- [x] 红阶段：`.\\test.ps1 -Category modules -NoReport` → 17/20（3 FAIL：`compat_exit_base`/`compat_exit_new_type`/`legacy_dot_hint`）
+  - 首轮红只 1 FAIL（两条 compile_error 因 ExpectErrors 未含 `error:` 前缀、旧 warning 文本误匹配成「假绿」），修正断言后 3 条真红。
+- [x] 绿阶段：`.\\test.ps1 -Category modules -NoReport` → 20/20；全量 `.\\verify.ps1` → **169/169 `VERIFY OK`**
+- [x] `.\\verify.ps1` 通过（有代码改动，未用 `-DocsOnly`）
+- [x] `.\\bootstrap.ps1 -NoClean` 固定点一致：`C441531D…0494F`（与 TC-0026/0027 相同，自举前端未改）；已记卡末与 status.md
+- [x] 三道门禁：`check_docs` 0/0、`doc_version --check` 0 error/51、`gen_docs_site --check` 0 error 全绿
+- [x] 受控文档已 `--bump`（8 份，清单见下），每份只升一轮 +0.1
+- [x] 提示音：done / attention
+- [x] DoD 任务级清单全部勾选
 
 ## 需要同步的文档
 
@@ -86,4 +87,12 @@ related_task: [T-16]
 
 ## 实际改动 / 偏离项（完成后填写）
 
-<待实现>
+- **兼容退出**：`src/parser.c` 的 `warn_alias_dot` → `error_alias_dot`，`fprintf(stderr, "%s:%d: error: ...")` + `p->had_error = 1`；5 处调用点（基类 :271 / `new` 类型 :519 / 别名标识符 :596 / 类型名 :918 / 别名函数调用 :1000）全改。文案沿用冻结措辞，仅前缀 `warning:`→`error:`（用户 2026-12-11 决策）。
+- **自举前端未改**（用户决策）：卡的「双前端同步移除兼容分支」在自举前端无承载对象——`matumc.mtm` 无 alias 概念、不存在旧 `m.name` 静态限定；TC-0026 的 `is_sep()` 过渡解析保留，`stage1_scope_fields` 不动，固定点 `C441531D…0494F` 不变。
+- **补修 TC-0027 扫描遗漏 4 处**：`test_namespace_alias.mtm` 的 `ns_b.value()`/`ns_b.shared`（无 `as` 导入的模块名限定，前轮扫描器只认 `import as X` 别名而漏掉）、`test_scope_types.mtm` 的 `a.color()`/`b.color()`（前轮作为双写法对照保留）。这 4 处属存量迁移遗漏，在本卡一并修正（未扩大范围）。
+- **新增用例**：`test_compat_exit_base.mtm`、`test_compat_exit_new_type.mtm`（旧基类/new 类型写法 error）；`legacy_dot_hint` 断言段由「exit 0 + warning」改写为「exit≠0 + error 文案」。
+- **测试**：红 modules 17/20 → 绿 20/20 → 全量 **169/169 `VERIFY OK`**（167→169，+2）；门禁 0/0/0。
+- **文档转正（8 份受控文档，每份 +0.1）**：`design/keywords.md` 0.2→0.3、`02-glossary.md` 0.3→0.4、`design/architecture.md` 0.2→0.3、`07-traceability.md` 0.17→0.18、`03-requirements.md` 0.8→0.9、`plan/roadmap.md` 0.19→0.20、`adr/0016-...md` 0.2→0.3（D1.3 复审段标注 TC-0028 收口）、`plan/status.md` 0.44→0.45。
+- **转正边界**：只转正「分隔符规则」的目标态标注；四层模型整体（Package/Namespace 逻辑层、UC-07、FR-29、roadmap ①②④）仍标「目标态，未实现」，属 T-16 后续切片，未动。roadmap T-16 ③ 标 Done，整体仍待办。
+- **未提交**：本轮代码/测试 6 文件 + 8 份受控文档 + 卡/README/会话记录；本地 ahead 5 笔未推送。
+- T-16 ③（分隔符迁移）至此收口；T-16 ①②④（Package / Module 多文件 / 标准库命名空间）需另开卡与 ADR。

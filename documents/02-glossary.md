@@ -1,10 +1,10 @@
 ---
 title: Matum 术语表
 doc_id: GLOSSARY
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-11
 source_of_truth: true
 ---
 
@@ -54,7 +54,7 @@ source_of_truth: true
 | sret | 结构体按值返回的隐藏指针：调用者把结果缓冲区地址作为第 0 个整数参数传入 | 返回值指针、返回缓冲区 |
 | 胖指针 | fat pointer：`String` 的 `{ptr, len}` 双字段表示，非 NUL 结尾（ADR-0008） | 字符串指针 |
 | 命名空间重命名 | mangling：模块合并时把顶层符号改名为 `<模块名>__<原名>` | 名字修饰（口语可，正式文档用「重命名」） |
-| 模块别名 | alias：`import "x.mtm" as y;` 中的 `y`；未写时取文件名。目标态用 `::` 限定其符号（`m::add`），见 ADR-0017；现状态仍写作 `m.add` | 前缀、命名空间前缀 |
+| 模块别名 | alias：`import "x.mtm" as y;` 中的 `y`；未写时取文件名。用 `::` 限定其符号（`m::add`），见 ADR-0017（已实现）；旧写法 `m.add` 已升为 error | 前缀、命名空间前缀 |
 
 ## 3. 自举
 
