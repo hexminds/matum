@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.13
+version: 0.14
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-18
@@ -44,7 +44,7 @@ source_of_truth: true
 | FR-21 | 平台抽象层 | `06-low-level-design.md` §7 CLI 与库搜索契约 | ADR-0006 | `src/platform/` | 全部套件经 `platform_assemble_link` 产出可执行文件；`-S` 只产汇编 | — | 已覆盖 |
 | FR-22 | `--tokens` / `--ast` / `--ir` | `06-low-level-design.md` §7 | — | `src/main.c` | `tests/scripts/test_runner.ps1` 生成三份快照；三者可同时启用 | — | 已覆盖 |
 | FR-23 | 自举与固定点 | `05-high-level-design.md` §3 双前端对照 | ADR-0004 | `matumc.mtm`（根）、`bootstrap/matumc.mtm` | 固定点：根 `bootstrap.ps1` 实测通过两次（2026-11-15T14:25:11 与 15:09:02，两份 `stage1.asm`/`stage2.asm` 均为 1 422 142 字节，SHA256 `7300B963…ADA944` 相等且两次完全一致）；断言：`bootstrap/` 套件的 `bootstrap_test` 与 `stage1_*` 用例（**前置条件**：`bootstrap/stage1.exe` 存在，否则 10 个 stage1 用例被条件跳过，见 `plan/status.md` §3） | — | 已覆盖 |
-| FR-24 | 诊断与退出码 | `06-low-level-design.md` §6 诊断契约 | — | `src/main.c`、各阶段 `*_diag` | 全部 `compile_error` 用例断言 stderr 片段；`--help` 退出码 0 | T-07 | 已覆盖 |
+| FR-24 | 诊断与退出码 | `06-low-level-design.md` §6 诊断契约 | — | `src/main.c`、各阶段 `*_diag` | 全部 `compile_error` 用例断言 stderr 片段；`--help` 退出码 0；未声明标识符由 `modules/undefined_ident`、`modules/undefined_ident_in_expr`、`bootstrap/stage1_undefined_ident` 三条用例钉住（TC-0022） | T-07 | 已覆盖 |
 | FR-25 | 测试框架与报告 | `process/tdd-policy.md` | ADR-0009 | `tests/scripts/test_runner.ps1`、`tests/scripts/gen_html.js` | `.\test.ps1` 自动发现全部套件并产出 `results.json` + `report.html` | — | 已覆盖 |
 | FR-26 | 命令行接口 | `06-low-level-design.md` §7 | — | `src/main.c` | `basics/`、`libpath/`、`test.ps1` 参数；`--help` 文案与实现对照 | — | 已覆盖 |
 | FR-27 | 规模上限与按需扩容 | `05-high-level-design.md` §3（自举固定数组） | — | `src/util/`、`matumc.mtm` | `limits/test_many_symbols`（5000 结构体 / 枚举常量 / 全局变量 / 函数）、`limits/test_many_literals`（5000 字符串 + 5000 浮点，TC-0011） | T-08 | 部分 |

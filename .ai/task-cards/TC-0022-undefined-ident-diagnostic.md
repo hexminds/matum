@@ -2,7 +2,7 @@
 card_id: TC-0022
 title: 未定义标识符在语义阶段报错，不再发 `mtm_g_xxx` 交给汇编器
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-10
 related_fr: [FR-24]
@@ -93,3 +93,33 @@ related_task: []
 - [ ] BUG-013 转 `Fixed` 并写明修复提交
 - [ ] 受控文档已 `--bump`（06、07），本卡只升一轮
 - [ ] 提示音：done
+
+---
+
+## 实际改动 / 偏离项（2026-12-10）
+
+**改动**
+
+| 文件 | 内容 |
+| --- | --- |
+| `src/ir/irgen.c` | 新增 `is_global_var()`、`ident_is_known()`、`undefined_ident_error()`；`lower_ident` 在全局回退链末端判定 |
+| `matumc.mtm` | `load_ident` 增 `line` 形参（调用点传 `tok_line[tok_pos - 1]`）、尾部改报 `undefined symbol` 并置 `g_fatal`；新增 `print_pool_name()` |
+| `tests/modules/undefined_ident.mtm`、`undefined_ident_expr.mtm`、`tests/modules/test.ps1` | 2 条 `compile_error`，断言带 `文件名:行:` |
+| `tests/bootstrap/stage1_undefined_ident.mtm`、`tests/bootstrap/test.ps1` | stage1 侧 1 条同口径断言 |
+| `documents/06-low-level-design.md`（0.11→0.12）、`documents/07-traceability.md`（0.13→0.14）、`documents/plan/status.md`（0.35→0.36） | 诊断契约、FR-24 用例列、运行数字与固定点 |
+| `.ai/bug-log.md` | BUG-013 → `Fixed` |
+
+**证据**
+
+- 红阶段：`.\test.ps1 -Category modules` → **13/15（2 FAIL）**，旧行为 exit 0、产物照写。
+- 绿阶段：`.\test.ps1` → **159/159（16 套件）**；`.\bootstrap.ps1 -NoClean` → `4E495AFA…7BBA6C`，stage1 = stage2。
+
+**偏离项（3 条，均为收敛范围）**
+
+1. **没做 `sym_resolve()` 收敛**。原计划把自举前端 6 处 `loc_find → glob_find` 回退统一成一个解析器；实测只需在 `load_ident` 出口判定即可覆盖「标识符当值」的全部路径，其余入口（函数调用、字段访问、赋值）本来就已有各自的诊断（`call to undeclared function`、`unknown field in field access`）。**未改**这些路径，避免为一致性而重构无缺陷代码。
+2. **`print_char` 换成 `print_chars`**。stage1 的前导库只提供 `str_len / print_str / print_chars / print_int / println / print`（外加 `read_file_arg`），调 `print_char` 会在自举链里变成未定义符号 `matum_fn_print_char`——这是 RISK-01 双前端差异的又一处实证，已写进 `matumc.mtm` 注释与 `06` §6。
+3. **Debug 产物本轮未单独取**。`bootstrap.ps1` 最后重建 Release 并覆盖同一输出路径，全量跑的是 Release 218 624 B；Debug 留在复基线时的 437 760 B 记录里，status §1 已注明口径。
+
+**遗留（不属本卡）**：`lower_struct_base` 对「未声明对象的字段访问」不判定，但该路径已被 `unknown field in field access` 覆盖（实测 `nosuch.x` 报错），没有实际漏洞。
+
+**固定点新值**：`4E495AFA0C283DAF8BD925234B8F9CFBF475FE9196BAFBB57F109ABC637BBA6C`（旧 `0580094…F02CD`）。

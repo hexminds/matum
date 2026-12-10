@@ -285,9 +285,10 @@
 - **现象**：写 `let x: int = nosuchname;`（该名字从未声明），`matumc -S` **退出码 0**，产物里是 `lea rdx, matum_g_nosuchname`。8086 目标同理会发 `mov ax, [mtm_g_nosuchname]`。错误要等到 `ml64`/`link`（或 NASM）才以「undefined symbol」暴露，位置与原因都指向汇编/链接阶段，与真正写错名字的那一行无关。
 - **判定**：代码缺陷（NFR-05：诊断不得把问题推给下游工具）。
 - **影响**：**中**。写错变量名会看到链接期错误，而不是 `文件:行: error: undefined symbol 'nosuchname'`；自举链（走 stdin/stdout + `ml64`）里更绕。
-- **不修的原因**：需要在前端给「未声明标识符」定位并区分局部/全局/函数/类型四种解析结果，属语义解析改动（L2），且可能与重载解析、模块导入的既有路径相互影响。本轮授权范围是 8086 目标，不动前端语义。
-- **状态**：`Open`
-- **关联**：TC-0019（发现场景）、NFR-05
+- **修法**：`src/ir/irgen.c` 在 `lower_ident` 的全局回退链末端加 `ident_is_known()` 判定（全局变量 / 顶层数组 / 全局字符串 / 函数名 / 枚举常量五种任一命中即放行，全落空报 `undefined symbol '<名字>'`）；`matumc.mtm` 的 `load_ident` 同口径，行号取 `tok_line[tok_pos - 1]`，名字经 `print_pool_name()` 输出（用 `print_chars` 而非 `print_char`——stage1 的前导库没有后者，属 RISK-01 的双前端差异）。
+- **验证**：红阶段 `modules` 13/15（2 FAIL，旧行为 exit 0）；绿阶段全量 **159/159**（新增 `modules/undefined_ident`、`modules/undefined_ident_in_expr`、`bootstrap/stage1_undefined_ident`）。固定点变为 `4E495AFA…7BBA6C`（`matumc.mtm` 改动所致，stage1 = stage2 仍成立）。
+- **状态**：`Fixed`（2026-12-10T19:40:00+08:00，TC-0022）
+- **关联**：TC-0019（发现场景）、TC-0022、FR-24、NFR-05
 
 ---
 
@@ -333,7 +334,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-013 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-014 |
+| `Open` | （无） |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

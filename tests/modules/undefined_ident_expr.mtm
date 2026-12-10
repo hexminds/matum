@@ -1,0 +1,9 @@
+// expect_error: undefined symbol 'nosuch'
+// 二元表达式内部同样要报：防止只在赋值右侧的"整表达式就是一个标识符"时判定，
+// 而 `1 + nosuch` 这条路径被漏掉（TC-0022）。
+module app;
+
+function main(): int {
+    let x: int = 1 + nosuch;
+    return x;
+}

@@ -165,6 +165,7 @@ if (Test-Path $stage1) {
         @{ File = "tests/bootstrap/stage1_err_hex_lead_sep.mtm"; Expect = "stage1_err_hex_lead_sep_s1.mtm:3: error: invalid hexadecimal literal" }
         @{ File = "tests/bootstrap/stage1_err_hex_trail_sep.mtm"; Expect = "stage1_err_hex_trail_sep_s1.mtm:3: error: invalid hexadecimal literal" }
         @{ File = "tests/bootstrap/stage1_err_neg_prefixed.mtm"; Expect = "stage1_err_neg_prefixed_s1.mtm:3: error: '-' cannot prefix a hexadecimal, octal or binary literal" }
+        @{ File = "tests/bootstrap/stage1_undefined_ident.mtm"; Expect = "stage1_undefined_ident_s1.mtm:4: error: undefined symbol 'nosuch'" }
     )
     foreach ($c in $errCases) {
         $name = "bootstrap/" + [IO.Path]::GetFileNameWithoutExtension($c.File) + " (stage1)"

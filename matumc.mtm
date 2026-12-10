@@ -1452,7 +1452,24 @@ function emit_struct_base_addr(name_off: int): void {
 
 function parse_expr(): int ;
 
-function load_ident(name_off: int): int {
+// Print a name stored in the string pool (used by diagnostics).
+// 用 print_chars 而不是 print_char：stage1 的前导库只提供固定几个函数
+// （str_len / print_str / print_chars / print_int / println / print），
+// 调 print_char 会在自举链里变成未定义符号（RISK-01 的双前端差异）。
+function print_pool_name(off: int): void {
+    let buf: char [264];
+    let i: i32 = 0;
+    let p: i32 = off;
+    while (str_pool[p] != 0 && i < 260) {
+        buf[i] = str_pool[p];
+        i = i + 1;
+        p = p + 1;
+    }
+    buf[i] = 0;
+    print_chars(buf);
+}
+
+function load_ident(name_off: int, line: int): int {
     let l: i32 = loc_find(name_off);
     if (l >= 0) {
         if (is_struct_type(loc_type[l]) == 1) {
@@ -1543,6 +1560,14 @@ function load_ident(name_off: int): int {
         return 0;
     }
 
+    // 未声明标识符：必须在语义阶段拦下（BUG-013 / TC-0022）。
+    // 旧行为是静默发 `mov eax, 0`（或在其它路径上发 `matum_g_<name>`），
+    // 把错误推给 ml64/link，违反 NFR-05。
+    diag_begin(line);
+    print_str("undefined symbol '");
+    print_pool_name(name_off);
+    print_str("'\n");
+    g_fatal = 1;
     out_append("    mov eax, 0\n");
     return 0;
 }
@@ -1783,7 +1808,7 @@ function parse_primary(): int {
             return g_member_type;
         }
 
-        return load_ident(name_off);
+        return load_ident(name_off, tok_line[tok_pos - 1]);
     }
 
     if (t == TOK_LPAREN) {

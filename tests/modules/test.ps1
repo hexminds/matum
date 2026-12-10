@@ -92,6 +92,19 @@ $TestCases = @(
         Type     = "compile_error"
         ExpectErrors = "test_namespace_alias_conflict.mtm:5: error: ambiguous import alias 'x'"
     }
+    # TC-0022 / BUG-013：未声明标识符必须在语义阶段报错，不得把 mtm_g_xxx 发给汇编器
+    @{
+        Name     = "modules/undefined_ident"
+        File     = "tests/modules/undefined_ident.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "undefined_ident.mtm:8: error: undefined symbol 'nosuchname'"
+    }
+    @{
+        Name     = "modules/undefined_ident_in_expr"
+        File     = "tests/modules/undefined_ident_expr.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "undefined_ident_expr.mtm:7: error: undefined symbol 'nosuch'"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Modules"

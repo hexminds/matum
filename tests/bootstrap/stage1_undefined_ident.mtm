@@ -1,0 +1,6 @@
+// 自举前端口径：未声明标识符必须在语义阶段报错（TC-0022 / BUG-013）。
+// 旧行为是静默发 `mov eax, 0`，退出码 0，产物照写。
+function main(): int {
+    let x: int = nosuch;
+    return x;
+}

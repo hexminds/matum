@@ -124,6 +124,10 @@ static int is_global_array(const char *name) {
     return name_in_list(g_global_arrays, g_global_array_count, name);
 }
 
+static int is_global_var(const char *name) {
+    return name_in_list(g_global_var_names, g_global_var_count, name);
+}
+
 static VarType find_global_array_type(const char *name) {
     for (int i = 0; i < g_global_array_count; i++) {
         if (strcmp(g_global_arrays[i], name) == 0)
@@ -993,6 +997,24 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name,
 
 /* ---- 表达式降级 ---- */
 
+/* 未声明标识符必须在语义阶段拦下（BUG-013 / TC-0022）：
+ * 否则会生成一条指向不存在符号的全局引用（平台无关 IR 的全局操作数），
+ * 把错误推给下游汇编/链接阶段，位置与原因都指向工具而不是源码，违反 NFR-05。
+ * 五种合法解析结果——全局变量 / 顶层数组 / 全局字符串 / 函数名 / 枚举常量——
+ * 任一命中即放行；全落空才是未声明。模块限定名在 module 阶段已改名，这里只见到改名后的名字。 */
+static int ident_is_known(const char *name) {
+    return is_global_var(name) || is_global_array(name) ||
+           is_global_string(name) || is_user_func(name) ||
+           is_enum_constant(name);
+}
+
+static IrOperand undefined_ident_error(ASTNode *node, const char *name) {
+    char msg[192];
+    snprintf(msg, sizeof msg, "undefined symbol '%s'", name);
+    irgen_error_at(node, msg);
+    return ir_imm(0, TYPE_I32);
+}
+
 static IrOperand lower_ident(GenCtx *cx, ASTNode *node) {
     const char *name = node->value;
     if (is_enum_constant(name))
@@ -1012,6 +1034,9 @@ static IrOperand lower_ident(GenCtx *cx, ASTNode *node) {
         in->type = val_type;
         return dst;
     }
+
+    if (!ident_is_known(name))
+        return undefined_ident_error(node, name);
 
     if (is_global_array(name)) {
         IrOperand place = ir_global_op(name, find_global_array_type(name), NULL, 1, 0);
