@@ -105,6 +105,7 @@ let TOK_ADDRESS: i32;
 let TOK_DEREFERENCE: i32;
 let TOK_CAST: i32;
 let TOK_NULL: i32;
+let TOK_SCOPE: i32;   // TC-0026: :: 限定名分隔符（ADR-0017）；过渡期与 . 等价
 
 function init_tok_types(): void {
     TOK_EOF = 0;   TOK_INT = 1;   TOK_CHAR = 2;
@@ -131,6 +132,7 @@ function init_tok_types(): void {
     TOK_DEREFERENCE = 45;
     TOK_CAST = 46;
     TOK_NULL = 47;
+    TOK_SCOPE = 48;
 }
 
 // ============================================================
@@ -786,7 +788,11 @@ function lex(): void {
         if (ch == 91)  { add_token(TOK_LBRACKET, 0); src_advance(); continue; }
         if (ch == 93)  { add_token(TOK_RBRACKET, 0); src_advance(); continue; }
         if (ch == 59)  { add_token(TOK_SEMICOLON, 0); src_advance(); continue; }
-        if (ch == 58)  { add_token(TOK_COLON, 0);     src_advance(); continue; }
+        // TC-0026: :: 优先于单冒号（ADR-0017 D3）；::: -> SCOPE + COLON
+        if (ch == 58) {
+            if (src_peek() == 58) { add_token(TOK_SCOPE, 0); src_advance(); src_advance(); continue; }
+            add_token(TOK_COLON, 0); src_advance(); continue;
+        }
         if (ch == 44)  { add_token(TOK_COMMA, 0);    src_advance(); continue; }
         if (ch == 46)  { add_token(TOK_DOT, 0);      src_advance(); continue; }
 
@@ -940,6 +946,7 @@ let strlit_count: i32;
 function parse_block(): void ;
 function parse_type_spec(): int ;
 function fn_find(name_off: int): int ;
+function is_sep(): int ;
 function str_eq_off(a: int, b: int): int ;
 
 function emit_str(offset: int): void {
@@ -1011,6 +1018,13 @@ function is_struct_type(type: int): int {
     if (type >= 4) {
         if (type < struct_count + 4) { return 1; }
     }
+    return 0;
+}
+
+// TC-0026: 迁移期 :: 与 . 在 struct 字段链上等价（ADR-0017 D4 过渡态）。
+function is_sep(): int {
+    if (cur_tok() == TOK_DOT)  { return 1; }
+    if (cur_tok() == TOK_SCOPE) { return 1; }
     return 0;
 }
 
@@ -1420,7 +1434,7 @@ function var_off(name_off: int): int {
 function parse_member_path(name_off: int, root_type: int): int {
     let current_type: i32 = root_type;
     g_member_offset = 0;
-    while (cur_tok() == TOK_DOT) {
+    while (is_sep() == 1) {
         advance_tok();
         let member_name: i32 = tok_str_start[tok_pos];
         expect_tok(TOK_IDENT);
@@ -1616,7 +1630,7 @@ function parse_primary(): int {
             }
             out_append("    add rdx, rcx\n");
             out_append("    mov rax, rdx\n");
-        } elseif (cur_tok() == TOK_DOT) {
+        } elseif (is_sep() == 1) {
             let member_offset: i32 = parse_member_path(name_off, base_type);
             base_type = g_member_type;
             emit_struct_base_addr(name_off);
@@ -1784,7 +1798,7 @@ function parse_primary(): int {
             return gen_call(name_off);
         }
 
-        if (cur_tok() == TOK_DOT) {
+        if (is_sep() == 1) {
             let root_type: i32 = var_type(name_off);
             let member_offset: i32 = parse_member_path(name_off, root_type);
             emit_struct_base_addr(name_off);
@@ -2562,7 +2576,7 @@ function parse_assign_or_call(): void {
     let name_off: i32 = tok_str_start[tok_pos];
     advance_tok();
 
-    if (cur_tok() == TOK_DOT) {
+    if (is_sep() == 1) {
         let member_offset: i32 = parse_member_path(name_off, var_type(name_off));
         let target_type: i32 = g_member_type;
         expect_tok(TOK_ASSIGN);

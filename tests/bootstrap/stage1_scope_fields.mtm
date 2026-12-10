@@ -1,0 +1,13 @@
+// stage1_scope_fields.mtm - stage1 自举前端对 :: 字段访问的过渡解析（TC-0026）
+// 迁移期 :: 与 . 在 struct 字段链上等价；本用例验 :: 侧。
+struct Point {
+    x: int;
+    y: int;
+}
+
+function main(): int {
+    let p: Point;
+    p::x = 42;
+    p::y = 99;
+    return p::x + p::y;
+}

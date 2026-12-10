@@ -136,6 +136,11 @@ if (Test-Path $stage1) {
             File = "tests/bootstrap/stage1_int_wrap.mtm"
             Patterns = @("mov eax, -2147483648", "mov eax, -1")
         }
+        @{
+            Name = "bootstrap/stage1_scope_fields (stage1 asm)"
+            File = "tests/bootstrap/stage1_scope_fields.mtm"
+            Patterns = @("mov eax, 42", "mov eax, 99", "mov dword ptr [rdx], eax")
+        }
     )
     foreach ($c in $asmCases) {
         $work = Join-Path $tmp (([IO.Path]::GetFileNameWithoutExtension($c.File)) + "_s1.mtm")

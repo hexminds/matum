@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.42
+version: 0.43
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-11
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-11T01:16:39+08:00`（TC-0025 收口：`.\verify.ps1` 全量，Debug 产物；固定点由 `.\bootstrap.ps1 -NoClean` 测得）。上一轮 `2026-12-11T00:21:58+08:00` 为 TC-0024（162/162）|
-| 被测编译器 | `build/matumc.exe`：Debug **455 168 字节**、Release **229 376 字节**（TC-0024 时分别为 453 120 / 227 840；差额来自 TC-0025 的 `::` 解析与迁移提示）。§3 的 166 在 Debug 产物上实测；Release 全量未同轮复跑 |
-| 工作区基线提交 | `a23cf58 feat(lexer): TC-0024 词法层新增 TOK_SCOPE（:: 优先于 :）`（7 文件，+69/−4）；TC-0025 改动尚未入库。更早的代码基线为 `791a514`（TC-0023）|
-| 工作区状态 | **未提交**：TC-0025 的 8 个文件（1 源码 + 2 测试脚本 + 4 素材 + 1 卡）；`build/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 测量时间 | `2026-12-11T01:47:24+08:00`（TC-0026 收口：`.\verify.ps1` 全量，Debug 产物；固定点由 `.\bootstrap.ps1 -NoClean` 测得）。上一轮 `2026-12-11T01:16:39+08:00` 为 TC-0025（166/166）|
+| 被测编译器 | `build/matumc.exe`：Debug **455 168 字节**、Release **229 376 字节**（与 TC-0025 相同：TC-0026 只改 `matumc.mtm` 自举前端源码，C 前端未改）。§3 的 167 在 Debug 产物上实测；Release 全量未同轮复跑 |
+| 工作区基线提交 | `2712624 feat(frontend): TC-0025 C 前端支持 :: 静态限定链与旧写法迁移提示`（12 文件，+315/−59）；TC-0026 改动尚未入库。更早的代码基线为 `a23cf58`（TC-0024）、`791a514`（TC-0023）|
+| 工作区状态 | **未提交**：TC-0026 的 3 个文件（1 自举前端源码 + 1 测试脚本 + 1 素材）+ 本文件升版；`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
 
 > **本轮没有代码改动，失败在第一道门：CMake 配置。** VS 已从 MSVC 14.51.36231 升到 **14.52.37025**，而 `build/CMakeCache.txt` 钉着旧编译器绝对路径，`verify.ps1` 停在 `cmake -B build`（`The C compiler identification is unknown`），退出码 1。`.\build.ps1 -Clean` 白名单清理后重建恢复。判定与修法已写进 `09-operations.md` §4 坑表；**修的是缓存不是代码**。
 
@@ -52,17 +52,19 @@ source_of_truth: true
 | 生成器 | Ninja（`…\VS\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe`） | 脚本自动探测 |
 | 白名单清理 | **成功**，只删 4 个生成路径，`.ai/`、`.githooks/`、`tests/*.asm` 存活 | `.\build.ps1 -Clean` |
 | `--help` | 正常输出用法，退出码 0 | `.\build\matumc.exe --help` |
-| 自举固定点 | **通过**：`stage1.asm` 与 `stage2.asm` SHA256 相等，均为 **`4E495AFA0C283DAF8BD925234B8F9CFBF475FE9196BAFBB57F109ABC637BBA6C`**（各 1 466 288 字节）；`stage1.exe` 270 848 字节、`stage2.exe` **420 352** 字节 | `.\bootstrap.ps1 -NoClean` |
+| 自举固定点 | **通过**：`stage1.asm` 与 `stage2.asm` SHA256 相等，均为 **`C441531D8B2B8664023659CA69D8DC264C28205494681C470C4A9D761BE0494F`**（各 1 469 940 字节）；`stage1.exe` 271 360 字节、`stage2.exe` **421 376** 字节 | `.\bootstrap.ps1 -NoClean` |
 
-> **固定点自 TC-0022 起为 `4E495AFA…7BBA6C`。** TC-0022 改的是 `matumc.mtm` 本体（`load_ident` 的未声明标识符判定），所以值必然变化——I-05 要求的是 stage1 = stage2 相等，本轮相等关系成立。历史值：TC-0016～TC-0021 为 `0580094…F02CD`，TC-0013/TC-0014/TC-0015 为 `554DCF9A…21083A`，TC-0013 之前为 `7300B963…ADA944`。
+> **固定点自 TC-0026 起为 `C441531D…0494F`。** TC-0026 改的是 `matumc.mtm` 本体（新增 `TOK_SCOPE=48`、词法 `::` 优先、struct 字段链 `is_sep()` 过渡解析），所以值必然变化——I-05 要求的是 stage1 = stage2 相等，本轮相等关系成立。TC-0022～TC-0025 为 `4E495AFA…7BBA6C`（TC-0022 改 `load_ident` 本体、TC-0023/0024/0025 未碰自举链），TC-0016～TC-0021 为 `0580094…F02CD`，TC-0013/TC-0014/TC-0015 为 `554DCF9A…21083A`，TC-0013 之前为 `7300B963…ADA944`。
 
 > 历史记录（同日早些时候）：CMake 路径曾同时坏在两处——SDK 未进 `INCLUDE`/`LIB`/`PATH`（BUG-002），以及 MSBuild 因环境变量大小写重复键崩溃（BUG-006）。两处已在 TC-0002 修复，因此现在的构建入口可以正常使用。
 
 ## 3. 测试
 
 命令：`.\verify.ps1`（文档门禁 + 构建 + 全量测试），本轮 Debug 产物
-结果：**166 通过 / 0 失败 / 16 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（455 168 字节），`2026-12-11T01:16:39`。
+结果：**167 通过 / 0 失败 / 16 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（455 168 字节），`2026-12-11T01:46:58`。
 
+> 166 → 167 的差额来自 TC-0026：`bootstrap` 24 → 25（stage1 侧 `stage1_scope_fields`，验自举前端过渡解析 `::` 字段链）。红阶段 bootstrap 24/25（新用例 FAIL，`::` 被读成两个冒号）；绿阶段 25/25。固定点由 `4E495AFA…7BBA6C` 变为 `C441531D…0494F`（stage1 = stage2 仍相等）。
+>
 > 162 → 166 的差额全部来自 TC-0025：`modules` 15 → 18（`test_scope_alias`、`test_scope_types` 两条 run + 自定义断言段 `legacy_dot_hint` 一条）、`datatypes` 34 → 35（`test_scope_enum`）。161 → 162 来自 TC-0024 的词法快照用例 `basics/scope_token_lex`（10 → 11，自定义断言段，只走 `--tokens` dump）；159 → 161 来自 TC-0023（见下）。红阶段 modules 15/18、datatypes 34/35；`legacy_dot_hint` 断言旧 `.` 写法编译成功、输出不变且 stderr 含冻结的 `::` 迁移提示。
 
 > 156 → 159 的差额全部来自 TC-0022：`modules` 13 → 15（`undefined_ident`、`undefined_ident_in_expr`）、`bootstrap` 23 → 24（`stage1_undefined_ident`）。三条都是先红后绿：红阶段 `modules` 13/15（旧行为 exit 0、产物照写）。
@@ -100,12 +102,12 @@ source_of_truth: true
 | arrays | 4/4 | libpath | 5/5 |
 | asm | 12/12 | limits | 5/5 |
 | basics | 11/11 | memory | 5/5 |
-| bootstrap | 24/24 | modules | 18/18 |
+| bootstrap | 25/25 | modules | 18/18 |
 | class | 16/16 | strings | 2/2 |
 | control_flow | 1/1 | functions | 5/5 |
 | datatypes | 35/35 | io | 3/3 |
 | jsonc | 6/6 | rom8086 | 14/14 |
-| **合计** | **166/166** | | |
+| **合计** | **167/167** | | |
 
 > 152 → 153 是 `rom8086` 套件（TC-0020）：新增 `s3_ram`（可写数据段 5 项逐字符）、`image`（64KB + 校验和 + 复位向量 + 数据镜像契约）、`reject_local_address`（取局部地址），删掉 `reject_write_global` 与 `reject_deref_write`（写门禁已撤销，负向用例失去意义）。145 → 152 是 `rom8086` 套件（TC-0019）。139 → 142 的差额全部来自 `bootstrap` 套件（TC-0016）：容量超限的 3 条 stage1 用例。更早 132 → 139 的差额全部来自 `asm` 套件（TC-0015）：5 条 `compile_error` + 1 条正向 `inline_asm_features` + 1 条 `inline_asm_symbol_index`。再往前 131 → 132 是 `limits/test_big_frame_locals`（TC-0012）：600 个局部变量撑出 4 832 B 帧，因为槽位复用之后 6000 条语句的 `main` 帧只有 16 B，`test_many_statements` 不再走 `emit_stack_alloc` 的探测分支，BUG-011 的回归证明会失效——局部变量不参与复用，所以由它接住这段覆盖。
 >
@@ -200,7 +202,9 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
-| 2026-12-11T01:16:39+08:00 | **TC-0025 C 前端 `::` 解析（未入库）**：`src/parser.c` 六处静态位置改吃 `TOK_SCOPE`（基类 / `new` 类型 / 别名标识符 / 枚举变体 / 类型名 / 别名函数调用 + 别名静态赋值链），归一为点号内部名交给 module.c——**module.c/IR/链接符号未改**；旧别名 `.` 写法在 parser 层发冻结的 `::` 迁移提示（只写 stderr，不改退出码）。用例 162 → **166**（`modules` 15→18、`datatypes` 34→35），`.\verify.ps1` **166/166、`VERIFY OK`**、文档门禁 0/0/0（51 份 / 52 页 / selftest 9/9）；固定点 `4E495AFA…7BBA6C` 未变（parser.c 不在自举链）。红阶段 modules 15/18、datatypes 34/35 | `.\verify.ps1`（166/166）、`.\test.ps1 -Category modules/datatypes`（红绿两轮）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0025-...md` |
+| 2026-12-11T01:47:24+08:00 | **TC-0026 自举前端 `::` 词法 + 过渡解析（未入库）**：根 `matumc.mtm` 追加 `TOK_SCOPE=48`、`::` 优先于单冒号、`:::` 拆 `::`+`:`；新增 `is_sep()` 让 4 处 struct 字段链等价接受 `.`/`::`（迁移期过渡态）。**卡的「五类静态位置 + 3 条 stage1 别名/枚举用例」在自举前端无承载对象**（只有 struct 子集，无 enum/import/alias），经用户 2026-12-11 决策改为词法对齐 + 过渡解析，三条语义用例记为卡偏离项；C 前端未改。用例 166 → **167**（`bootstrap` 24→25：`stage1_scope_fields`）。`.\verify.ps1` **167/167、`VERIFY OK`**、文档门禁 0/0/0；红阶段 bootstrap 24/25。固定点由 `4E495AFA…7BBA6C` 变为 **`C441531D…0494F`**（stage1=stage2 相等，I-05 成立） | `.\verify.ps1`（167/167）、`.\test.ps1 -Category bootstrap`（红绿两轮）、`.\bootstrap.ps1 -NoClean`（新 SHA）、`.ai/task-cards/TC-0026-...md` |
+| 2026-12-11T01:23:13+08:00 | **TC-0025 已入库为 `2712624`**（12 文件 +315/−59；上一笔账记「未入库」现已结清）：`pre-commit` 通过（check_docs 0/0、doc_version 0 error/51）。本地领先远程 3 笔（`386601d` / `a23cf58` / `2712624`），未推送 | `git log --oneline -1`、`git status -sb`、`[pre-commit] OK` |
+| 2026-12-11T01:16:39+08:00 | **TC-0025 C 前端 `::` 解析（现入库为 `2712624`）**：`src/parser.c` 六处静态位置改吃 `TOK_SCOPE`（基类 / `new` 类型 / 别名标识符 / 枚举变体 / 类型名 / 别名函数调用 + 别名静态赋值链），归一为点号内部名交给 module.c——**module.c/IR/链接符号未改**；旧别名 `.` 写法在 parser 层发冻结的 `::` 迁移提示（只写 stderr，不改退出码）。用例 162 → **166**（`modules` 15→18、`datatypes` 34→35），`.\verify.ps1` **166/166、`VERIFY OK`**、文档门禁 0/0/0（51 份 / 52 页 / selftest 9/9）；固定点 `4E495AFA…7BBA6C` 未变（parser.c 不在自举链）。红阶段 modules 15/18、datatypes 34/35 | `.\verify.ps1`（166/166）、`.\test.ps1 -Category modules/datatypes`（红绿两轮）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0025-...md` |
 | 2026-12-11T00:22:46+08:00 | **TC-0024 词法层新增 `TOK_SCOPE`**（已入库为 `a23cf58`，7 文件 +69/−4）：`::` 优先于 `:` 识别，`:::` 拆 `::` + `:`，单冒号既有用途不变；parser 尚未消费 `::`（属 TC-0025）。`pre-commit` 通过；用例 161 → **162**（`basics` 10→11，自定义 token dump 断言；该用例 parse 会失败，只校验 `--tokens`）。固定点 `4E495AFA…7BBA6C` 未变 | `git log --oneline -1`、`[pre-commit] OK`、`.ai/task-cards/TC-0024-...md` |
 | 2026-12-10T21:50:00+08:00 | **L3 决策同步（无代码改动）**：ADR-0016 转 Accepted（四层模型为正式目标，实现待 T-16），ADR-0005 转 Superseded（仍是当前实现）；同步宪章 §3.2/§3.3、术语表 §1.1、FR-29 + UC-07、HLD/LLD 目标态提示、追踪矩阵 FR-29「缺口」、RISK-17、路线图 T-16/T-09 废弃。**本轮未改编译器/自举源码，§1–§5 的运行数字与上轮实测同批，不表示本轮复跑** | `documents/adr/0016-...md`、`documents/01-charter.md` §3.3、`python tools/check_docs.py`、`python tools/doc_version.py --check` |
 | 2026-12-10T23:49:09+08:00 | **L2 分隔符定案（无代码改动）**：ADR-0017 转 Accepted——`::` 限定命名空间、`.` 访问成员，别名限定全改 `::`；更新 ADR-0016 的「未定案」措辞指向 0017；同步 keywords §6、术语表、architecture §2.4、FR-01、追踪矩阵 FR-01、路线图 T-16 第③切片。**本轮未改词法/解析/自举源码，固定点未复跑；迁移待 T-16 切片** | `documents/adr/0017-...md`、`design/keywords.md` §6、`python tools/check_docs.py`、`python tools/doc_version.py --check` |
