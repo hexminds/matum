@@ -305,11 +305,35 @@
 
 ---
 
+### BUG-015 VS 升级后 `build/CMakeCache.txt` 钉死旧编译器路径，`verify.ps1` 在配置阶段失败
+
+- **发现时间**：`2026-12-10T19:02:00+08:00`
+- **位置**：`build/CMakeCache.txt` 的 `CMAKE_C_COMPILER`；触发点在 `build.ps1` 的 `[configure] cmake -B build`
+- **现象**：间隔 22 天首次跑 `.\verify.ps1`，文档门禁三条静默通过后停在构建：
+
+  ```
+  -- The C compiler identification is unknown
+  CMake Error at CMakeLists.txt:2 (project):
+    The CMAKE_C_COMPILER:
+      C:/Program Files/Microsoft Visual Studio/18/Enterprise/VC/Tools/MSVC/14.51.36231/bin/Hostx64/x64/cl.exe
+    is not a full path to an existing compiler tool.
+  ```
+
+  此时 `setup_env.ps1` 已正确找到 `MSVC/14.52.37025` 的 `cl/ml64/link`——缓存里的旧路径与现装版本不一致，与环境变量无关。
+- **判定**：**环境限制**（CMake 缓存语义：`CMAKE_C_COMPILER` 是缓存变量，重配置不会自动改写）。与 BUG-003 同源（缓存里留绝对路径），但触发源不同：BUG-003 是仓库搬家，本条是**工具链换版本**。
+- **影响**：**中**。表现为"构建挂了"而报错指向编译器的绝对路径，容易被误判为代码或环境变量问题；`verify.ps1` 的第一条门禁也因此没跑到（日志看起来像部分通过）。
+- **修法（已执行）**：`.\build.ps1 -Clean` 白名单清理后重建。重建后全量 156/156、固定点 `0580094…F02CD` 未变（`plan/status.md` §1/§5）。
+- **可选根治（未做）**：`build.ps1` 在 configure 失败时读取 `CMAKE_C_COMPILER` 并 `Test-Path`，为假则自动提示或执行白名单清理。属独立 L1 卡，本轮授权范围是复基线，不动脚本。
+- **状态**：`Degraded`（降级接受；判定方法与修法已写入 `documents/09-operations.md` §4 坑表）
+- **关联**：BUG-003、RISK-08、NFR-04、`plan/status.md` §1
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | BUG-013 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-014 |
-| `Degraded` | BUG-003、BUG-004 |
+| `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

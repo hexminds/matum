@@ -1,10 +1,10 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-16
+last_reviewed: 2026-12-10
 source_of_truth: true
 ---
 
@@ -17,7 +17,7 @@ source_of_truth: true
 | 组件 | 要求 | 验证命令 |
 | --- | --- | --- |
 | Windows 10/11 x64 | 当前唯一实测平台 | — |
-| Visual Studio 2022+（含 C++ 工作负载） | 需要 `cl`、`ml64`、`link`；本机实测 VS 18 Enterprise / MSVC 14.51 | `. .\setup_env.ps1` 后 `cl`/`ml64`/`link` 均在 PATH |
+| Visual Studio 2022+（含 C++ 工作负载） | 需要 `cl`、`ml64`、`link`；本机实测 VS 18 Enterprise / MSVC **14.52.37025**（2026-12-10；此前为 14.51.36231，VS 自身更新后已升版） | `. .\setup_env.ps1` 后 `cl`/`ml64`/`link` 均在 PATH |
 | Windows SDK | 提供 `rc`、`mt` 与链接库；本机实测 10.0.26100 | `where rc` |
 | CMake | ≥ 3.16（本机 4.3.1-msvc1） | `cmake --version` |
 | Ninja | 构建默认生成器；缺失时回退 VS 生成器（可能触发 MSBuild 的环境变量重复键问题） | `ninja --version` |
@@ -60,6 +60,7 @@ git config core.hooksPath .githooks   # 启用提交前门禁（每台机器一�
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
 | `CMakeCache.txt is different than the directory ...` | 仓库被移动/改名过，`build/` 里留着旧绝对路径；或换了生成器 | 删除 `build/` 后重新配置（`.\build.ps1 -Clean` 即可，它只删白名单路径） |
+| `The C compiler identification is unknown`，报错里的路径指向 `...\MSVC\<旧版本号>\bin\Hostx64\x64\cl.exe`，该文件已不存在 | **VS 自身升级**换掉了 MSVC 目录（2026-12-10 实测 14.51 → 14.52），`build/CMakeCache.txt` 仍钉着旧编译器绝对路径。与上一行同源：缓存里的绝对路径过期，只是触发源不是仓库搬家 | `.\build.ps1 -Clean`（白名单清理）后重建。判定方法：`grep CMAKE_C_COMPILER build/CMakeCache.txt`，把路径拿去 `Test-Path`，为假即命中。**换编译器版本后自举固定点不变**（2026-12-10 实测仍为 `0580094…F02CD`），所以重建后直接跑 `.\bootstrap.ps1 -NoClean` 即可确认 |
 | `No CMAKE_C_COMPILER could be found` 或 `rc ... no such file` | `vcvars64.bat` 靠 `reg.exe` 定位 Windows SDK；`reg.exe` 不可用时只导入 MSVC 部分，`INCLUDE`/`LIB` 缺 ucrt/um，`PATH` 缺 `rc` | `setup_env.ps1` 已改为**直接扫描文件系统**补齐 SDK（不依赖注册表），并在缺件时明确报错。若仍失败，按提示安装 SDK 组件 |
 | `The C compiler identification is unknown` + MSBuild 报 `MSB6001`（关键字 `HTTPS_PROXY` 与 `https_proxy` 重复） | 默认 `Visual Studio ...` 生成器走 MSBuild（.NET），遇到环境里仅大小写不同的重复变量会抛异常 | `build.ps1` 已优先使用 **Ninja** 生成器（不经过 MSBuild）。若机器上没有 `ninja`，脚本会警告并回退默认生成器 |
 | 测试因宿主机安全策略中断（大量临时文件删除被拦） | 运行环境对批量删除有护栏 | **已不再中断**（TC-0004）：清理失败只打印一次 `[warn]` 并继续，用例判定不受影响；代价是 `tests/_test_tmp` 留残留。要清干净就手工删或用 `.\build.ps1 -Clean` |

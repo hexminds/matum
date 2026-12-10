@@ -1,10 +1,10 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.33
+version: 0.34
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-18
+last_reviewed: 2026-12-10
 source_of_truth: true
 ---
 
@@ -18,33 +18,39 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-11-18T05:46:00+08:00`（`.\verify.ps1` 全量，Debug 产物）；自举固定点在同轮 `.\bootstrap.ps1 -NoClean` 中测得 |
-| 被测编译器 | `build/matumc.exe`，Debug **433 664 字节**（与上一轮同；TC-0021 的改动只在 `inline_asm.c` 里，增量被段内对齐吞掉）。Release 侧本轮只在自举链里用过，未单独取全量结论 |
-| 工作区基线提交 | `951dd59 feat(backend): TC-0021 S3b 跨段访问——asm 段超越与远立即数、调 VGA POST 装 IVT、Bochs 三向互证`（14 文件，+646/−46） |
-| 工作区状态 | **干净**（`git status --porcelain` 为空）。本文件是紧随其后的独立提交，只回填提交号与基线 |
+| 测量时间 | `2026-12-10T19:05:00+08:00`（间隔 22 天后的**复基线**：`.\build.ps1 -Clean` 重建 → `.\bootstrap.ps1 -NoClean` → `.\test.ps1` 全量，被测产物为 Release；文档门禁同轮手跑） |
+| 被测编译器 | `build/matumc.exe`：Debug **437 760 字节**、Release **218 112 字节**。§3 的全量结论取自 **Release**——`build.ps1` 让 Debug/Release 共用同一输出路径，`bootstrap.ps1` 最后重建的是 Release |
+| 工作区基线提交 | `69c1dec docs(status): 回填 TC-0021 入库提交号与工作区状态`；代码基线仍是 `951dd59`（其后只有文档提交） |
+| 工作区状态 | **干净**（`git status --porcelain` 为空）。`build/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **本轮没有代码改动，失败在第一道门：CMake 配置。** VS 已从 MSVC 14.51.36231 升到 **14.52.37025**，而 `build/CMakeCache.txt` 钉着旧编译器绝对路径，`verify.ps1` 停在 `cmake -B build`（`The C compiler identification is unknown`），退出码 1。`.\build.ps1 -Clean` 白名单清理后重建恢复。判定与修法已写进 `09-operations.md` §4 坑表；**修的是缓存不是代码**。
+
+> **换编译器版本后固定点未变**（`0580094…F02CD`），这是 NFR-01 在"工具链升级"方向上的第一条证据。Debug 产物 433 664 → 437 760 字节的差额属编译器版本差异，与源码无关。
 
 环境：
 
 | 组件 | 实测值 |
 | --- | --- |
 | OS | Windows（x64） |
-| MSVC | 14.51.36231（Visual Studio 18 Enterprise） |
+| MSVC | **14.52.37025**（Visual Studio 18 Enterprise；2026-12-10 由 14.51.36231 升版） |
 | Windows SDK | 10.0.26100.0 |
 | CMake | 4.3.1-msvc1 |
 | PowerShell | 7.x |
 | Python | 3.13（仅门禁用） |
 | Node.js | 22（仅报告用） |
+| NASM | 3.02（`rom8086` 套件需要；`C:\Users\<user>\AppData\Local\Programs\NASM\nasm.exe`） |
+| Bochs | 3.1（`rom8086` 套件需要；`C:\Program Files\Bochs-3.1\bochs.exe`） |
 
 ## 2. 构建
 
 | 项 | 结果 | 命令 |
 | --- | --- | --- |
-| 完整构建 + 测试 | **成功**，`build/matumc.exe` 433 664 字节（Debug） | `.\build.ps1` |
+| 完整构建 + 测试 | **成功**，`build/matumc.exe` Debug **437 760** / Release **218 112** 字节 | `.\build.ps1` |
 | 只构建 | **成功** | `.\build.ps1 -SkipTest` |
 | 生成器 | Ninja（`…\VS\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe`） | 脚本自动探测 |
 | 白名单清理 | **成功**，只删 4 个生成路径，`.ai/`、`.githooks/`、`tests/*.asm` 存活 | `.\build.ps1 -Clean` |
 | `--help` | 正常输出用法，退出码 0 | `.\build\matumc.exe --help` |
-| 自举固定点 | **通过**：`stage1.asm` 与 `stage2.asm` SHA256 相等，均为 `058009400DCCC2C0720AC4F21C93ABDA0F087544EB7F64F20C0E1685FB3F02CD`（各 1 458 236 字节）；`stage1.exe` 269 824 字节、`stage2.exe` 418 304 字节 | `.\bootstrap.ps1 -NoClean` |
+| 自举固定点 | **通过**：`stage1.asm` 与 `stage2.asm` SHA256 相等，均为 `058009400DCCC2C0720AC4F21C93ABDA0F087544EB7F64F20C0E1685FB3F02CD`（各 1 458 236 字节）；`stage1.exe` 269 824 字节、`stage2.exe` **418 816** 字节（MSVC 14.52 重建后比 11-18 的 418 304 多 512 字节，属链接器差异） | `.\bootstrap.ps1 -NoClean` |
 
 > **固定点自 TC-0016 起为 `0580094…F02CD`。** TC-0016 改的是 `matumc.mtm` 本体（加容量检查与诊断文案），所以值必然变化——I-05 要求的是 stage1 = stage2 相等，本轮的相等关系成立。历史值：TC-0013/TC-0014/TC-0015 为 `554DCF9A…21083A`，TC-0013 之前为 `7300B963…ADA944`。
 
@@ -52,8 +58,8 @@ source_of_truth: true
 
 ## 3. 测试
 
-命令：`.\verify.ps1`（文档门禁 + 构建 + 全量测试）
-结果：**156 通过 / 0 失败 / 16 个套件**，退出码 0，被测产物为 Debug `build/matumc.exe`（433 664 字节），`2026-11-18T05:46`。
+命令：`.\test.ps1`（本轮由复基线手跑；平时用 `.\verify.ps1` 串起文档门禁 + 构建 + 测试）
+结果：**156 通过 / 0 失败 / 16 个套件**，退出码 0，被测产物为 Release `build/matumc.exe`（218 112 字节），`2026-12-10T19:05`。**用例数与 11-18 完全一致——22 天里没有代码改动，也没有新增/删除用例。**
 
 > 153 → 156 的差额全部来自 TC-0021（S3b）：`asm` 套件 10 → 12（新增 `inline_asm_seg_x64`、`inline_asm_far_x64` 两条目标拒绝用例）、`rom8086` 套件 11 → 12（新增 `s3b_seg`：跨段访问 + ROM 例程调用，4 项逐字符）。
 
@@ -114,8 +120,8 @@ source_of_truth: true
 | 入口汇总（干净工作区） | `VERIFY OK（docs-only）`，退出码 0 | `.\verify.ps1 -DocsOnly` |
 | 文档一致性 | 0 error / 0 warning | `python tools/check_docs.py` |
 | 门禁自检 | `SELFTEST OK：9/9` | `python tools/check_docs.py --selftest` |
-| 版本锁 | 0 error（比对 **47** 份已纳入版本锁的文档） | `python tools/doc_version.py --check` |
-| 文档站点 | 与 `documents/site/` 产物一致（48 页） | `python tools/gen_docs_site.py --check` |
+| 版本锁 | 0 error（比对 **49** 份已纳入版本锁的文档） | `python tools/doc_version.py --check` |
+| 文档站点 | 与 `documents/site/` 产物一致（**50** 页；注意 `--check` 在 `documents/site/` 不存在时直接报错，`-Clean` 之后要先跑一次 `gen_docs_site.py`） | `python tools/gen_docs_site.py --check` |
 
 **版本锁已进入真实周期。** 2026-11-15 的两条提交（`a2063d9`、`bce50f7`）把 46 份受控文档纳入 HEAD，此后改动正文必须同步升版。已做负向验证：给 `01-charter.md` 追加一行注释而不升版，`doc_version.py` 报
 
@@ -149,6 +155,7 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 | 大栈帧程序（单函数栈帧 ≥ 4 KB） | **已验证修复**（2026-11-16T01:40） | Windows 的栈按需提交，序言一次性 `sub rsp, N` 会跳过 guard page，深处写入落进未提交页 → `0xC0000005`，且随进入函数时已提交页数随机发作（BUG-011）。修复前 6000 条语句的程序 **6/6 崩**；`x64_ir.c` 改为帧 ≥ 4096 时逐页探测后 **6/6 通过**，并加入常驻用例 `limits/test_many_statements`。小帧程序汇编**逐字节未变**（`control_flow` 的 `.asm` SHA256 前后同为 `19DAB1AC…1CB3`） |
 | 栈帧大小（帧膨胀） | **已治理**（TC-0012，2026-11-16T02:20） | 临时值槽位改为按活跃区间复用后，`main` 的帧从 48 032 B（6000 语句）降到 **16 B**、80 048 B（10 006 语句）降到 **32 B**，`jsonc` 的 `parse_object` 1 368 B → 72 B。帧现在随「同时在用的变量数」而非语句数增长（RISK-16 关闭）。大帧路径仍由 `limits/test_big_frame_locals`（600 local → 4 832 B）覆盖 |
 | 栈槽复用的**语义等价性** | **以行为为准，未做指令级比对** | 验收口径是「全量 132 用例的输出与期望不变 + 固定点自洽」，没有逐用例比对「复用前后的指令序列只差偏移」。理由是区间分配会改变偏移、可能连带改变某些指令的编码选择，指令级比对会引入大量噪声；语义风险由既有 132 个用例（含结构体按值、String、类、递归、重载）承担 |
+| 换编译器版本后的一致性 | **已验证（2026-12-10）** | MSVC 14.51 → 14.52 重建后：全量仍 156/156，固定点仍 `0580094…F02CD`。**没验证的**是"换主机/换 SDK 版本"——Windows SDK 仍为 10.0.26100.0，未做跨 SDK 比对 |
 
 ## 6. 复现命令
 
@@ -187,6 +194,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-10T19:05:00+08:00 | **22 天后复基线**（无代码改动）：VS 升到 MSVC 14.52 导致 `build/CMakeCache.txt` 钉死旧编译器路径、`verify.ps1` 在配置阶段失败；`.\build.ps1 -Clean` 重建后全量 **156/156（16 套件）**、固定点 `0580094…F02CD` **未变**、文档门禁 0/0/0（49 份 / 50 页 / selftest 9/9）。Debug 437 760 B、Release 218 112 B | `.\build.ps1 -Clean`、`.\bootstrap.ps1 -NoClean`、`.\test.ps1`（156/156，exit 0）、`python tools/check_docs.py`、`python tools/doc_version.py --check`、`python tools/gen_docs_site.py --check`、`python tools/check_docs.py --selftest` |
 | 2026-11-18T06:05:00+08:00 | TC-0021 入库为 `951dd59`（14 文件，+646/−46），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error）；工作区归零，§1 基线提交改为该提交 | `git log -1`、`git status --porcelain`（空） |
 | 2026-11-18T05:46:00+08:00 | TC-0021 S3b 跨段访问与 ROM 例程调用（未入库）：`asm {}` 支持段超越（`[es:di]` / `[es:0x40]`）与远立即数（`call 0C000h:0003h`），x64 目标按目标拒绝；用例先调 VGA ROM 的 POST 入口装 IVT，再用 `INT 10h` 与 `B8000` 文本显存做三方互证（BIOS 写我们读 / 我们写 BIOS 读 / 语言循环写整行）。`asm` 10 → 12、`rom8086` 11 → 12，全量 **156/156（16 套件）**，`VERIFY OK`，文档门禁 0/0/0，固定点 `0580094…F02CD` 未变。过程里查明两件事：`C000:0003` 是 VGA 的 **POST 入口**而不是 `INT 10h` handler（把它硬填进 IVT 会每次调用都重跑 POST）；ROM 例程**没有 ABI 保证**，VGA POST 破坏 `BP` 会让 `main` 的 `ret` 飞到复位向量、整块 ROM 无限重启 | `.\verify.ps1`（156/156）；`.\bootstrap.ps1 -NoClean`；`.ai/task-cards/TC-0021-rom8086-s3b-segment-override.md` |
 | 2026-11-18T04:03:50+08:00 | TC-0020 入库为 `9593c92`（19 文件，+667/−118），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error）；工作区归零，§1 基线提交改为该提交。提交前 `.\verify.ps1` 全量 **153/153（16 套件）**、`VERIFY OK`、文档门禁 0/0/0、固定点 `0580094…F02CD` 未变 | `git log -1`、`git status --porcelain`（空）、`.\verify.ps1`、`.\bootstrap.ps1 -NoClean` |
