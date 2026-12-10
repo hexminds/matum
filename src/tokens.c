@@ -73,6 +73,7 @@ const char *tok_type_name(TokenType type) {
         case TOK_RSHIFT:    return ">>";
         case TOK_SEMICOLON: return ";";
         case TOK_COLON:     return ":";
+        case TOK_SCOPE:     return "SCOPE";
         case TOK_COMMA:     return ",";
         case TOK_DOT:       return ".";
         case TOK_LPAREN:    return "(";

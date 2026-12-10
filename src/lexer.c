@@ -504,7 +504,12 @@ Token *lexer_next_token(Lexer *lex) {
             case '[': advance(lex); return token_new(TOK_LBRACKET, "[", lex->line, col);
             case ']': advance(lex); return token_new(TOK_RBRACKET, "]", lex->line, col);
             case ';': advance(lex); return token_new(TOK_SEMICOLON, ";", lex->line, col);
-            case ':': advance(lex); return token_new(TOK_COLON, ":", lex->line, col);
+            case ':':
+                if (peek(lex) == ':') {
+                    advance(lex); advance(lex);
+                    return token_new(TOK_SCOPE, "::", lex->line, col);
+                }
+                advance(lex); return token_new(TOK_COLON, ":", lex->line, col);
             case ',': advance(lex); return token_new(TOK_COMMA, ",", lex->line, col);
             case '.': advance(lex); return token_new(TOK_DOT, ".", lex->line, col);
             case '~': advance(lex); return token_new(TOK_TILDE, "~", lex->line, col);

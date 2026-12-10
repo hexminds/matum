@@ -1,0 +1,8 @@
+module app;
+
+function main(): int {
+    let colon: int = 1;
+    let scope: int = 1::2;
+    let triple: int = 1:::2;
+    return 0;
+}

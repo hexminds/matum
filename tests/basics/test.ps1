@@ -77,4 +77,37 @@ $TestCases = @(
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Basics"
+
+# ------------------------------------------------------------
+# TC-0024: :: 词法快照断言（默认 runner 只记录 tokens 不做断言，这里显式校验）
+# 源文件故意在 parse 阶段失败（TC-0024 只改词法，parser 由 TC-0025 承接），
+# --tokens 输出仍在 parse 前打印，可直接断言 token 序列。
+# ------------------------------------------------------------
+$scopeSrc = "tests/basics/test_scope_token.mtm"
+$scopeDump = Get-CompilerDumpText -Compiler $Compiler `
+    -File (Join-Path $RootDir $scopeSrc) -TempDir $result.WorkDir
+$scopeTokens = $scopeDump.Tokens
+$scopeLines = @($scopeTokens -split "`n" | Where-Object { $_ -match "SCOPE\s+'::'" })
+$colonAtType = @($scopeTokens -split "`n" | Where-Object { $_ -match ":\s+':'\s*$" -and $_ -match "line 4:" })
+$tripleSplit = @($scopeTokens -split "`n" | Where-Object { $_ -match "line 6:" -and $_ -match "SCOPE\s+'::'" })
+$scopePassed = ($scopeLines.Count -eq 2) -and ($colonAtType.Count -eq 1) -and ($tripleSplit.Count -eq 1)
+if ($scopePassed) {
+    Write-Host "  basics/scope_token_lex ... PASS" -ForegroundColor Green
+} else {
+    Write-Host "  basics/scope_token_lex ... FAIL (SCOPE=$($scopeLines.Count), want 2)" -ForegroundColor Red
+}
+$result.Passed += [int]$scopePassed
+$result.Failed += [int](-not $scopePassed)
+$result.Total += 1
+$scopeResults = @(@{
+    Name = "basics/scope_token_lex"; Type = "token_dump"
+    Expected = "SCOPE '::' x1 at line 5; ':' kept at type annotation"
+    Actual = if ($scopePassed) { "SCOPE x1, colon kept" } else { "SCOPE x$($scopeLines.Count); dump: $($scopeTokens -replace "`n",' | ')" }
+    Status = if ($scopePassed) { "PASS" } else { "FAIL" }
+    Duration = 0
+    Source = [IO.File]::ReadAllText((Join-Path $RootDir $scopeSrc), [Text.Encoding]::UTF8)
+    CompileCommand = "$Compiler --tokens -S -c <dump.asm> $scopeSrc"
+    RunCommand = ""; Input = ""; CompileOutput = ""; Tokens = $scopeTokens; Ast = ""; Ir = ""
+})
+$result.Results = @($result.Results) + $scopeResults
 return $result

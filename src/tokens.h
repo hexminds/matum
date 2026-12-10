@@ -83,6 +83,7 @@ typedef enum {
     /* 分隔符 */
     TOK_SEMICOLON,  /* ; */
     TOK_COLON,      /* : */
+    TOK_SCOPE,      /* :: （目标态限定名分隔符，ADR-0017；本卡只加 token，解析由 TC-0025 承接） */
     TOK_COMMA,      /* , */
     TOK_DOT,        /* . */
     TOK_LPAREN,     /* ( */

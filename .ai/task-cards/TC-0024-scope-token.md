@@ -2,7 +2,7 @@
 card_id: TC-0024
 title: 词法层新增 TOK_SCOPE（::），双冒号优先于单冒号
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-11
 related_fr: [FR-01]
@@ -78,4 +78,21 @@ ADR-0017 已 `Accepted`，授权词法改动；本卡是其 T-16 切片 S0。
 
 ## 实际改动 / 偏离项（完成后填写）
 
-<待实现>
+- 状态：`Done`（2026-12-11）。
+- 改动文件：
+  - `src/tokens.h`（`TOK_SCOPE` 追加在 `TOK_COLON` 之后）
+  - `src/tokens.c`（`tok_type_name` 返回 `"SCOPE"`）
+  - `src/lexer.c`（`case ':'` 内先判 `peek == ':'`，`::` 吞两字符；`:::` → `SCOPE + COLON`）
+  - `tests/basics/test.ps1`（新增自定义 token dump 断言段，因默认 runner 只记录不校验）
+  - `tests/basics/test_scope_token.mtm`（`colon`/`scope`/`triple` 三行快照源）
+- 红阶段：`.\test.ps1 -Category basics -NoReport` → **10/11（1 FAIL）**，`scope_token_lex` SCOPE=0。
+- 绿阶段：`.\test.ps1 -Category basics -NoReport` → **11/11**；全量 `.\test.ps1 -NoReport` → **162/162**（16 套件）。
+- `.\verify.ps1` → **VERIFY OK**（check_docs 0/0、doc_version 0 error/51、site 0 error、162/162）。
+- 固定点：`.\bootstrap.ps1 -NoClean` 一致，SHA256 `4E495AFA0C283DAF8BD925234B8F9CFBF475FE9196BAFBB57F109ABC637BBA6C`
+  （与 TC-0022 相同——本卡只加词法 token，`matumc.mtm` 未使用 `::`，产物不变，符合预期）。
+- 受控文档：无改动，未执行 `--bump`。
+- 提示音：done。
+- 偏离项：
+  1. 红阶段初版文案写 `want 1`，绿阶段前改为 `want 2`；断言逻辑自始要求 2 个 SCOPE，仅显示文案修正。
+  2. `test_scope_token.mtm` 因 parser 尚未消费 `::`（按设计属 TC-0025）会在 parse 阶段报错，该用例仅通过 `--tokens` dump 断言，不走标准 run/compile_error 判定。
+  3. 首次全量测试出现 4 个 libpath FAIL，根因是系统 `%TEMP%` 创建临时目录被环境拒绝；将 `TMP/TEMP` 指向 `tests/_test_tmp` 后 162/162 全绿，非本卡引入的回归。
