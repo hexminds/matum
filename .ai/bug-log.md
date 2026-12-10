@@ -287,7 +287,7 @@
 - **影响**：**中**。写错变量名会看到链接期错误，而不是 `文件:行: error: undefined symbol 'nosuchname'`；自举链（走 stdin/stdout + `ml64`）里更绕。
 - **修法**：`src/ir/irgen.c` 在 `lower_ident` 的全局回退链末端加 `ident_is_known()` 判定（全局变量 / 顶层数组 / 全局字符串 / 函数名 / 枚举常量五种任一命中即放行，全落空报 `undefined symbol '<名字>'`）；`matumc.mtm` 的 `load_ident` 同口径，行号取 `tok_line[tok_pos - 1]`，名字经 `print_pool_name()` 输出（用 `print_chars` 而非 `print_char`——stage1 的前导库没有后者，属 RISK-01 的双前端差异）。
 - **验证**：红阶段 `modules` 13/15（2 FAIL，旧行为 exit 0）；绿阶段全量 **159/159**（新增 `modules/undefined_ident`、`modules/undefined_ident_in_expr`、`bootstrap/stage1_undefined_ident`）。固定点变为 `4E495AFA…7BBA6C`（`matumc.mtm` 改动所致，stage1 = stage2 仍成立）。
-- **状态**：`Fixed`（2026-12-10T19:40:00+08:00，TC-0022）
+- **状态**：`Fixed`（2026-12-10T20:05:00+08:00，TC-0022，提交 `258d51b`）
 - **关联**：TC-0019（发现场景）、TC-0022、FR-24、NFR-05
 
 ---
