@@ -1,7 +1,7 @@
 ---
 title: ADR-0016 采用四层代码组织模型（Package / Module / Namespace / Symbol）
 adr_id: ADR-0016
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-10
@@ -87,8 +87,9 @@ source_of_truth: false
    - 纯逻辑概念，不与目录、Module、Package 强制绑定。
    - 同名 Namespace 可由多个 Module 共同贡献声明。
    - 允许显式 `namespace ...;` 声明与不声明的 Module 默认作用域两种形态。
-   - **分隔符与关键字的落地方式须另开 L2 ADR**：本 ADR 冻结「Namespace 是独立层」这一事实，
-     但不授权把 `::` 引入现有词法/语法（现状 `.` 已用于限定名、成员访问、枚举变体，见 C6 与 ADR-0005）。
+   - **分隔符与关键字的落地方式由 ADR-0017 定案（L2，Accepted）**：本 ADR 冻结「Namespace 是独立层」这一事实；
+     `::` 限定命名空间、`.` 访问成员，别名限定全改为 `::`。现状 `.` 仍用于限定名、成员访问、枚举变体
+     （见 C6 与 ADR-0005），迁移至 T-16 切片执行，未落地前不得把新写法写成现状。
 
 4. **Symbol（语言实体）**
    - Struct / Enum / Function / Variable / Constant / Type 为语言内建实体，归属某个 Namespace。
@@ -154,7 +155,8 @@ source_of_truth: false
   - 破坏性变更：ADR-0005 被取代，现有模块语法的语义要重定义；所有 `.mtm` 源码、测试、文档需迁移。
   - 自举前端 `matumc.mtm` 不支持模块系统（C2），新语法若进入自举链，固定点验证成本显著上升。
   - 解禁包管理后需要实现 TOML 解析、锁文件、校验和，零依赖约束下工作量不小（C5）。
-  - `::` 分隔符与现有 `.` 的共存尚未定案，名称解析规则存在二义性风险（D1.3）。
+  - `::` 分隔符与现有 `.` 的共存已由 ADR-0017（L2，Accepted）定案：`::` 限定命名空间、`.` 访问成员，
+    别名限定全改 `::`；风险 D1.3 由该 ADR 的 D1/D4 约束与 T-16 切片复验缓解，迁移完成前二义性风险仍在。
   - Standard Library 与 Runtime 分离会使预置库注入方式重写，影响 `src/lib` 边界与所有入口符号（C3）。
 - **中性 / 后续义务**：
   - 本 ADR 生效时已完成（2026-12-10 全量文档同步）：术语表新增 Package / Namespace / Symbol 条目；
@@ -181,7 +183,8 @@ source_of_truth: false
 ## 复审触发条件
 
 1. 双前端一致性验证失败：`matumc.mtm` 无法在可接受的改动范围内支持新 Module / Namespace 语法，或固定点连续两次失败。
-2. 名称解析出现无法消解的二义性：`::` 与现有 `.` 共存导致限定名、成员访问、枚举变体三者无法唯一判定。
+2. 名称解析出现无法消解的二义性：`::` 与现有 `.` 共存导致限定名、成员访问、枚举变体三者无法唯一判定
+   （分工已由 ADR-0017 定案；此条作为 T-16 迁移切片的验收触发条件保留）。
 3. Package 身份与 Repository 解耦后，出现无法稳定定位依赖身份的实际案例（迁移仓库即失效）。
 4. 实施切片显示 `matum.toml` 解析必须引入第三方依赖才能完成 —— 触发 C5 复审，重新评估清单格式。
 5. host 链接器（MSVC `link.exe`）无法满足 Static/Shared Library 产物需求 —— 重新评估备选 D（`tatum-link`）。

@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.40
+version: 0.41
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-10
@@ -201,6 +201,7 @@ python tools/gen_docs_site.py --check
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
 | 2026-12-10T21:50:00+08:00 | **L3 决策同步（无代码改动）**：ADR-0016 转 Accepted（四层模型为正式目标，实现待 T-16），ADR-0005 转 Superseded（仍是当前实现）；同步宪章 §3.2/§3.3、术语表 §1.1、FR-29 + UC-07、HLD/LLD 目标态提示、追踪矩阵 FR-29「缺口」、RISK-17、路线图 T-16/T-09 废弃。**本轮未改编译器/自举源码，§1–§5 的运行数字与上轮实测同批，不表示本轮复跑** | `documents/adr/0016-...md`、`documents/01-charter.md` §3.3、`python tools/check_docs.py`、`python tools/doc_version.py --check` |
+| 2026-12-10T23:49:09+08:00 | **L2 分隔符定案（无代码改动）**：ADR-0017 转 Accepted——`::` 限定命名空间、`.` 访问成员，别名限定全改 `::`；更新 ADR-0016 的「未定案」措辞指向 0017；同步 keywords §6、术语表、architecture §2.4、FR-01、追踪矩阵 FR-01、路线图 T-16 第③切片。**本轮未改词法/解析/自举源码，固定点未复跑；迁移待 T-16 切片** | `documents/adr/0017-...md`、`design/keywords.md` §6、`python tools/check_docs.py`、`python tools/doc_version.py --check` |
 | 2026-12-10T20:46:58+08:00 | TC-0023 入库为 `791a514`（13 文件，+637/−34），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error，并提示代码改动需人工跑全量）；§1 基线提交改为该提交 | `git log --oneline -1`、`[pre-commit] OK` |
 | 2026-12-10T20:44:22+08:00 | **TC-0023 8086 数据段预算守卫**（已入库为 `791a514`）：`backend_8086.c` 在发射收尾用 C 侧镜像 NASM 布局算出 `mtm_data_start`/`mtm_data_end`，终点 > `0xE000` 报 `error: data segment budget exceeded` 并在写产物前失败，不产出 `.bin`、不调 nasm；6 个可编译用例的计算值与 `nasm -l` 标签地址逐例一致。用例 159 → **161**（`rom8086` 12→14），`.\verify.ps1` **161/161、`VERIFY OK`**、文档门禁 0/0/0；固定点仍 `4E495AFA…7BBA6C`（未碰 `matumc.mtm`）。红阶段 `rom8086` 12/14 | `.\test.ps1 -Category rom8086`（红 12/14、绿 14/14）、`.\verify.ps1`（161/161）、`.\bootstrap.ps1 -NoClean`、`nasm -l` 逐例比对 |
 | 2026-12-10T20:05:00+08:00 | TC-0022 入库为 `258d51b`（14 文件，+216/−25），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error，并提示代码改动需人工跑全量）；工作区归零，§1 基线提交改为该提交 | `git log --oneline -1`、`git status --porcelain`（空）、`[pre-commit] OK` |

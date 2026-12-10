@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.16
+version: 0.17
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-10
@@ -21,7 +21,7 @@ source_of_truth: true
 
 | 需求 | 摘要 | 设计与契约出处 | ADR | 实现位置 | 测试证据 | 后续任务 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| FR-01 | 词法分析 | `06-low-level-design.md` §2、`design/keywords.md` | ADR-0003 | `src/lexer/` | `basics/` 全套、`strings/test_string`、`--tokens` 快照 | — | 已覆盖 |
+| FR-01 | 词法分析 | `06-low-level-design.md` §2、`design/keywords.md` §6 | ADR-0003、ADR-0017（`::` 目标态，未实现） | `src/lexer/` | `basics/` 全套、`strings/test_string`、`--tokens` 快照 | — | 已覆盖（`::` 缺口，待 T-16 切片补 `TOK_SCOPE` 用例） |
 | FR-02 | 整数字面量与分隔符 | `design/keywords.md` §字面量 | ADR-0003 | `src/lexer/lexer_literal.c` | `basics/test_literals`、`basics/test_octal_separators`、`basics/test_literal_contexts`；`compile_error`：`basics/test_invalid_literal`、`test_invalid_octal`、`test_invalid_separator`、`test_negative_prefixed_literal` | — | 已覆盖 |
 | FR-03 | 字符串与转义 | `design/keywords.md` §字符串 | ADR-0008 | `src/lexer/`、`src/module/` | `strings/test_string`、`strings/test_unicode` | — | 已覆盖 |
 | FR-04 | 表达式与优先级、短路 | `design/design.md` §表达式 | ADR-0003 | `src/parser/parser_expr.c` | `basics/test_arithmetic`、`basics/test_bitwise`、`control_flow/test_control_flow` | — | 已覆盖 |

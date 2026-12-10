@@ -1,10 +1,10 @@
 ---
 title: Matum 编译器架构文档
 doc_id: DESIGN-ARCH
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-10
 source_of_truth: true
 ---
 
@@ -197,6 +197,12 @@ C 前端会递归解析导入文件，并将模块 AST 合并为一个编译单�
 标准库预置源（`stdio.mtm`、`stdio_win.mtm`、`memory.mtm` 等）也按同一搜索路径查找，因此把编译器与 `lib` 安装到任意目录后，只需设置 `MATUM_LIB_PATH`。显式 `MATUM_RUNTIME`（指向 `stdio.mtm` 的完整路径）优先于搜索路径。
 
 `src/lib` 下的模块都是系统库，用户程序和其他库统一按库名称导入，例如 `import "jsonc";`。仓库的 `setup_env.ps1` 会把 `<repo>/src/lib` 追加到 `MATUM_LIB_PATH`，因此在任意工作目录下编译都能解析这些库。
+
+> **目标态名字解析（ADR-0017，Accepted，未实现）**：四层模型（ADR-0016）落地后，`::` 专用于限定名
+> （Package / Module / Namespace / 类型 / 别名的静态名字链，如 `m::add`、`matum::memory::Page`、`Color::RED`），
+> `.` 专用于成员访问（实例字段与方法，如 `p.x`、`p.sum()`）。判定口径：左侧是「名字/类型」用 `::`，
+> 左侧是「值/实例」用 `.`。**本段是目标态声明**：当前词法只有单冒号 `TOK_COLON`、没有 `::` token，
+> 现状态的别名限定仍写作 `m.add`；迁移由 T-16 切片执行，落地前不得把新写法写成现状。
 
 ---
 
@@ -1124,4 +1130,3 @@ void emit_jmp(int l) {
 | `memory` / `modules` / `jsonc` | 内存库、模块导入、JSONC 解析 |
 | `bootstrap` | 自举固定点与自举版本回归 |
 | `limits` | 符号表/字面量池规模上限（数百个函数、全局变量、枚举常量与字面量） |
-

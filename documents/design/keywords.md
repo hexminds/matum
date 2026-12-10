@@ -1,7 +1,7 @@
 ---
 title: Matum 语言关键字参考
 doc_id: DESIGN-KEYWORDS
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-11-15
@@ -213,6 +213,11 @@ function main(): int {
 | `import` | `import "path.mtm" [as alias];` / `import "name" [as alias];` | 导入模块：路径形式按导入文件所在目录解析；库名称形式在库搜索路径中查找 `<dir>/name.mtm`；导出符号可按原名使用，也可用 `alias.symbol` 限定访问 |
 | `export` | `export function ...` / `export let ...` | 将顶层函数或变量公开给导入方；默认私有 |
 
+> **目标态分隔符（ADR-0017，Accepted，未实现）**：四层模型落地后，`.` 的四种角色将拆开——
+> `::` 专用于限定名（别名限定 `m::add`、namespace `matum::memory::Page`、枚举变体 `Color::RED`），
+> `.` 专用于成员访问（`p.x`、`p.sum()`）。判定口径：左侧是「名字/类型」用 `::`，左侧是「值/实例」用 `.`。
+> **本段是目标态声明，不等于现状**；当前词法没有 `::` token，本文示例中的 `m.add`、`m.Color.RED` 仍是现状态写法。
+
 **示例：**
 
 ```matum
@@ -412,6 +417,7 @@ let p: pointer(byte) = cast(pointer(byte), q);
 | `(` `)` | 圆括号 | 表达式分组、函数调用 |
 | `{` `}` | 花括号 | 代码块、函数体 |
 | `[` `]` | 方括号 | 数组声明、数组访问 |
+| `::` | 双冒号（目标态） | 限定名分隔符：Package / Module / Namespace / 类型 / 别名的静态名字链（`m::add`、`matum::memory::Page`、`Color::RED`）；见 ADR-0017（Accepted）。**目标态，未实现**——当前词法只有单冒号 `TOK_COLON`，现状态限定名仍写作 `m.add` |
 
 ---
 

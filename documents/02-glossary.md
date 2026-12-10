@@ -1,7 +1,7 @@
 ---
 title: Matum 术语表
 doc_id: GLOSSARY
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-10
@@ -38,8 +38,10 @@ source_of_truth: true
 | --- | --- | --- | --- |
 | 包 | Package | 代码分发与依赖管理单位：稳定唯一 ID、版本、依赖、构建配置；清单 `matum.toml`、锁文件 `matum.lock`；身份是名称解析的外部边界 | 模块、库、仓库（包可与仓库多对多，仓库地址只是来源） |
 | 模块（目标义） | Module | 编译单位：一模块可跨多源文件，有公共接口入口与有向无环依赖；三层可见性（默认 / `package` / `public`） | 与「文件模块」（现状态）混用而不标注；源码标识符不得含连字符 |
-| 命名空间（目标义） | Namespace | 名称组织的**逻辑层**：类型/函数/变量/常量的逻辑层次，不与目录、Module、Package 强制绑定 | 与 §2「命名空间重命名（mangling）」混为一谈——后者是现状态的前缀改名，不是逻辑命名空间；也不得作 `import ... as` 别名的同义词 |
+| 命名空间（目标义） | Namespace | 名称组织的**逻辑层**：类型/函数/变量/常量的逻辑层次，不与目录、Module、Package 强制绑定；目标分隔符 `::`（ADR-0017） | 与 §2「命名空间重命名（mangling）」混为一谈——后者是现状态的前缀改名，不是逻辑命名空间；也不得作 `import ... as` 别名的同义词 |
 | 符号（目标义） | Symbol | 语言内建实体：Struct / Enum / Function / Variable / Constant / Type，归属某个 Namespace | 与 Token 混用（Token 是词法单元，见 §2） |
+| 限定名 | qualified name | 以 `::` 连接的名字链（`m::add`、`matum::memory::Page`），左侧为 Package / Module / Namespace / 类型 / 别名，即静态名字 | 作用域解析运算符、域操作符（口语可，正式文档用「限定名」）；不得用 `.` 指代（见 ADR-0017） |
+| 成员访问 | member access | 以 `.` 连接实例与字段/方法（`p.x`、`p.sum()`），左侧为运行时值，含指针自动解引用 | 限定名、命名空间访问（这两者属于 `::`） |
 
 ## 2. 表示与数据
 
@@ -52,7 +54,7 @@ source_of_truth: true
 | sret | 结构体按值返回的隐藏指针：调用者把结果缓冲区地址作为第 0 个整数参数传入 | 返回值指针、返回缓冲区 |
 | 胖指针 | fat pointer：`String` 的 `{ptr, len}` 双字段表示，非 NUL 结尾（ADR-0008） | 字符串指针 |
 | 命名空间重命名 | mangling：模块合并时把顶层符号改名为 `<模块名>__<原名>` | 名字修饰（口语可，正式文档用「重命名」） |
-| 模块别名 | alias：`import "x.mtm" as y;` 中的 `y`；未写时取文件名 | 前缀、命名空间前缀 |
+| 模块别名 | alias：`import "x.mtm" as y;` 中的 `y`；未写时取文件名。目标态用 `::` 限定其符号（`m::add`），见 ADR-0017；现状态仍写作 `m.add` | 前缀、命名空间前缀 |
 
 ## 3. 自举
 

@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-10
@@ -63,6 +63,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0014 | 新增 16 位 8086 实模式目标（NASM flat ROM），以 Bochs 判定 | Accepted | backend / platform / 宪章范围 |
 | ADR-0015 | 8086 ROM 引入可写 RAM 数据段（DS = SS = 0x1000），全局对象可写 | Accepted | backend / platform / 8086 内存模型 |
 | ADR-0016 | 采用四层代码组织模型（Package / Module / Namespace / Symbol） | Accepted（目标模型，实现待 T-16 切片） | 宪章 §3.2 / 模块系统 / 包管理 / 全仓 |
+| ADR-0017 | 分隔符定案：`::` 限定命名空间、`.` 访问成员 | Accepted（目标语法，实现待 T-16） | lexer / 名字解析 / 双前端 / 术语 |
 
 ## 4. 编写规则
 
