@@ -2,7 +2,7 @@
 card_id: TC-0027
 title: 存量源码迁移 :: 限定名（枚举变体与别名限定），不动 module 名
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-11
 related_fr: [FR-01, FR-29]
@@ -70,13 +70,13 @@ related_task: [T-16]
 
 ## 验收
 
-- [ ] 红阶段：先写「扫描剩余 X.Y 为 0」的断言并看到失败（记录命令 + 失败数）
-- [ ] 绿阶段：`.\test.ps1` 全绿（记录命令 + 通过数；与迁移前通过数一致）
-- [ ] `.\verify.ps1` 通过（改了 `.mtm` 源码，不得用 `-DocsOnly`）
-- [ ] `.\bootstrap.ps1 -NoClean` 固定点一致；新 SHA 记入卡末与 `documents/plan/status.md` §2
-- [ ] 受控文档 `documents/plan/status.md` 已 `--bump`（若记录 SHA），本卡只升一轮
-- [ ] 提示音：done / attention
-- [ ] DoD 任务级清单全部勾选
+- [x] 红阶段：静态扫描断言 `[TC-0027 scan] legacy X.Y remaining = 111` → FAIL（expected 0）
+- [x] 绿阶段：扫描 remaining = 0 PASS；`.\verify.ps1` 全量 **167/167**（与迁移前一致）
+- [x] `.\verify.ps1` 通过（改了 `.mtm` 源码，未用 `-DocsOnly`）
+- [x] `.\bootstrap.ps1 -NoClean` 固定点一致：`C441531D…0494F`（与 TC-0026 相同，未改 `matumc.mtm`）；已记入卡末与 status.md §2/§7
+- [x] 受控文档 status.md 已 `--bump` 0.43→0.44（单轮 +0.1），门禁 0/0/0
+- [x] 提示音：done / attention
+- [x] DoD 任务级清单全部勾选
 
 ## 需要同步的文档
 
@@ -84,4 +84,13 @@ related_task: [T-16]
 
 ## 实际改动 / 偏离项（完成后填写）
 
-<待实现>
+- **迁移 14 文件 103 行**（卡写「11 个含枚举变体文件」，实际 11 枚举 + 3 别名调用点 = 14，属覆盖完整而非超范围）：
+  - `src/lib/jsonc.mtm` 63 处：`JsonError.XXX` → `JsonError::XXX`、`JsonType.XXX` → `JsonType::XXX`。
+  - `tests/datatypes/` 4 文件（`test_enum` 5、`test_enum2` 7、`test_enum_to_number` 4、`test_enum_simple` 1、`test_enum_bad_arith` 1）；`tests/basics/test_literal_contexts` 4；`tests/limits/test_many_symbols` 1（`E.V4999`）。
+  - `tests/modules/ns_type_a`/`ns_type_b` 各 1（`Color.BLUE`/`Color.RED`）；`test_namespace_types` 10（含两级 `a.Color.RED` → `a::Color::RED`）；`test_namespace_alias` 5；`test_namespace_private` 1；`test_struct_by_value_module` 4（`lib.Pair`/`lib.make_pair`/`lib.pair_sum`）。
+- **未动**：实例成员点（`self.err`、`v.kind`、`p.a`、`q.a` 等）全部保留；`module`/`import` 行的 `.` 保留；TC-0025 专项用例（`test_scope_alias`/`test_scope_types`/`test_scope_enum`/`test_legacy_dot_hint`）保持旧/新对照覆盖，不改。
+- **未改 `matumc.mtm`**：扫描确认无 `X.Y` 静态限定命中（卡预期如此），固定点 `C441531D…0494F` 不变。
+- **验证**：红扫描 111 → 绿扫描 0；`.\verify.ps1` **167/167 `VERIFY OK`**（与迁移前用例数一致，符合卡「不改测试期望输出」）、门禁 0/0/0。`test_namespace_private` 的 compile_error 期望 `symbol 'a.hidden' is private` 仍匹配——迁移到 `a::hidden()` 后内部归一名仍是 `a.hidden`（TC-0025 归一在 parser 层完成），诊断文本未变。
+- **行尾修正**：迁移脚本初次用 `write_text` 在 Windows 把 14 文件 LF 误写成 CRLF；发现后用二进制写（`open(...,'wb')`）归一化回 LF，diff 复验为纯 103 行 `+`/`−`，无整文件行尾变更。
+- **未提交**：本轮 14 个 `.mtm` + status.md 升版；本地 ahead 4 笔未推送。
+- 下一步：TC-0028 兼容退出（旧 `m.name` 由提示升为 error，关闭 ADR-0016 D1.3）。

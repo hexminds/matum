@@ -66,7 +66,7 @@ class JsonParser {
         self.pos = 0;
         self.line = 1;
         self.col = 1;
-        self.err = JsonError.OK;
+        self.err = JsonError::OK;
         self.err_line = 0;
         self.err_col = 0;
         self.depth = 0;
@@ -100,7 +100,7 @@ class JsonParser {
 
     // 只记录第一个错误
     function fail(code: int): void {
-        if (self.err != JsonError.OK) { return; }
+        if (self.err != JsonError::OK) { return; }
         self.err = code;
         self.err_line = self.line;
         self.err_col = self.col;
@@ -120,7 +120,7 @@ class JsonParser {
 
     // 跳过空白、// 行注释与 /* */ 块注释
     function skip_ws(): void {
-        while (self.err == JsonError.OK) {
+        while (self.err == JsonError::OK) {
             let c: int = self.peek();
             if (c < 0) { return; }
             if (c == 32 || c == 9 || c == 10 || c == 13) {
@@ -153,12 +153,12 @@ class JsonParser {
                         }
                     }
                     if (closed == 0) {
-                        self.fail(JsonError.UNTERMINATED_COMMENT);
+                        self.fail(JsonError::UNTERMINATED_COMMENT);
                         return;
                     }
                     continue;
                 }
-                self.fail(JsonError.SYNTAX);
+                self.fail(JsonError::SYNTAX);
                 return;
             }
             return;
@@ -184,7 +184,7 @@ class JsonParser {
         while (i < 4) {
             let c: int = self.peek();
             if (self.is_hex(c) == 0) {
-                self.fail(JsonError.INVALID_ESCAPE);
+                self.fail(JsonError::INVALID_ESCAPE);
                 return 0;
             }
             self.advance();
@@ -200,19 +200,19 @@ class JsonParser {
         while (1) {
             let c: int = self.peek();
             if (c < 0) {
-                self.fail(JsonError.UNTERMINATED_STRING);
+                self.fail(JsonError::UNTERMINATED_STRING);
                 return 0;
             }
             if (c == 34) { break; }
             if (c < 32) {
-                self.fail(JsonError.SYNTAX);   // 未转义控制字符
+                self.fail(JsonError::SYNTAX);   // 未转义控制字符
                 return 0;
             }
             if (c == 92) {
                 self.advance();
                 let e: int = self.peek();
                 if (e < 0) {
-                    self.fail(JsonError.UNTERMINATED_STRING);
+                    self.fail(JsonError::UNTERMINATED_STRING);
                     return 0;
                 }
                 if (e == 117) {
@@ -220,7 +220,7 @@ class JsonParser {
                     continue;
                 }
                 if (self.valid_escape(e) == 0) {
-                    self.fail(JsonError.INVALID_ESCAPE);
+                    self.fail(JsonError::INVALID_ESCAPE);
                     return 0;
                 }
                 self.advance();
@@ -242,21 +242,21 @@ class JsonParser {
         if (c == 48) {                               // '0'
             self.advance();
             if (self.is_digit(self.peek()) == 1) {
-                self.fail(JsonError.SYNTAX);         // 前导零
+                self.fail(JsonError::SYNTAX);         // 前导零
                 return null;
             }
         } elseif (c >= 49 && c <= 57) {
             self.advance();
             while (self.is_digit(self.peek()) == 1) { self.advance(); }
         } else {
-            self.fail(JsonError.SYNTAX);
+            self.fail(JsonError::SYNTAX);
             return null;
         }
 
         if (self.peek() == 46) {                     // '.'
             self.advance();
             if (self.is_digit(self.peek()) == 0) {
-                self.fail(JsonError.SYNTAX);
+                self.fail(JsonError::SYNTAX);
                 return null;
             }
             while (self.is_digit(self.peek()) == 1) { self.advance(); }
@@ -266,14 +266,14 @@ class JsonParser {
             self.advance();
             if (self.peek() == 43 || self.peek() == 45) { self.advance(); }
             if (self.is_digit(self.peek()) == 0) {
-                self.fail(JsonError.SYNTAX);
+                self.fail(JsonError::SYNTAX);
                 return null;
             }
             while (self.is_digit(self.peek()) == 1) { self.advance(); }
         }
 
         let v: pointer(JsonValue) = new JsonValue();
-        v.kind = JsonType.NUMBER_V;
+        v.kind = JsonType::NUMBER_V;
         v.text = str_slice(self.src, start, self.pos);
         v.key = "";
         return v;
@@ -285,7 +285,7 @@ class JsonParser {
         let i: int = 0;
         while (i < len) {
             if (self.peek_at(i) != str_byte_at(w, i)) {
-                self.fail(JsonError.SYNTAX);
+                self.fail(JsonError::SYNTAX);
                 return 0;
             }
             i = i + 1;
@@ -307,7 +307,7 @@ class JsonParser {
                 delete v;
                 return null;
             }
-            v.kind = JsonType.BOOL_V;
+            v.kind = JsonType::BOOL_V;
             v.bool_val = 1;
             return v;
         }
@@ -316,7 +316,7 @@ class JsonParser {
                 delete v;
                 return null;
             }
-            v.kind = JsonType.BOOL_V;
+            v.kind = JsonType::BOOL_V;
             v.bool_val = 0;
             return v;
         }
@@ -325,10 +325,10 @@ class JsonParser {
                 delete v;
                 return null;
             }
-            v.kind = JsonType.NIL_V;
+            v.kind = JsonType::NIL_V;
             return v;
         }
-        self.fail(JsonError.EXPECTED_VALUE);
+        self.fail(JsonError::EXPECTED_VALUE);
         delete v;
         return null;
     }
@@ -350,12 +350,12 @@ class JsonParser {
         self.advance();  // '['
         self.depth = self.depth + 1;
         let arr: pointer(JsonValue) = new JsonValue();
-        arr.kind = JsonType.ARRAY_V;
+        arr.kind = JsonType::ARRAY_V;
         arr.text = "";
         arr.key = "";
         while (1) {
             self.skip_ws();
-            if (self.err != JsonError.OK) {
+            if (self.err != JsonError::OK) {
                 jsonc_free(arr);
                 return null;
             }
@@ -364,7 +364,7 @@ class JsonParser {
                 break;
             }
             if (self.peek() < 0) {
-                self.fail(JsonError.SYNTAX);
+                self.fail(JsonError::SYNTAX);
                 jsonc_free(arr);
                 return null;
             }
@@ -375,7 +375,7 @@ class JsonParser {
             }
             self.append_child(arr, item);
             self.skip_ws();
-            if (self.err != JsonError.OK) {
+            if (self.err != JsonError::OK) {
                 jsonc_free(arr);
                 return null;
             }
@@ -387,7 +387,7 @@ class JsonParser {
                 self.advance();
                 break;
             }
-            self.fail(JsonError.SYNTAX);
+            self.fail(JsonError::SYNTAX);
             jsonc_free(arr);
             return null;
         }
@@ -399,12 +399,12 @@ class JsonParser {
         self.advance();  // '{'
         self.depth = self.depth + 1;
         let obj: pointer(JsonValue) = new JsonValue();
-        obj.kind = JsonType.OBJECT_V;
+        obj.kind = JsonType::OBJECT_V;
         obj.text = "";
         obj.key = "";
         while (1) {
             self.skip_ws();
-            if (self.err != JsonError.OK) {
+            if (self.err != JsonError::OK) {
                 jsonc_free(obj);
                 return null;
             }
@@ -413,7 +413,7 @@ class JsonParser {
                 break;
             }
             if (self.peek() != 34) {    // '"'
-                self.fail(JsonError.EXPECTED_KEY);
+                self.fail(JsonError::EXPECTED_KEY);
                 jsonc_free(obj);
                 return null;
             }
@@ -423,18 +423,18 @@ class JsonParser {
                 return null;
             }
             self.skip_ws();
-            if (self.err != JsonError.OK) {
+            if (self.err != JsonError::OK) {
                 jsonc_free(obj);
                 return null;
             }
             if (self.peek() != 58) {    // ':'
-                self.fail(JsonError.EXPECTED_COLON);
+                self.fail(JsonError::EXPECTED_COLON);
                 jsonc_free(obj);
                 return null;
             }
             self.advance();
             self.skip_ws();
-            if (self.err != JsonError.OK) {
+            if (self.err != JsonError::OK) {
                 jsonc_free(obj);
                 return null;
             }
@@ -444,13 +444,13 @@ class JsonParser {
                 return null;
             }
             let entry: pointer(JsonValue) = new JsonValue();
-            entry.kind = JsonType.ENTRY_V;
+            entry.kind = JsonType::ENTRY_V;
             entry.text = "";
             entry.key = key;
             entry.value = val;
             self.append_child(obj, entry);
             self.skip_ws();
-            if (self.err != JsonError.OK) {
+            if (self.err != JsonError::OK) {
                 jsonc_free(obj);
                 return null;
             }
@@ -462,7 +462,7 @@ class JsonParser {
                 self.advance();
                 break;
             }
-            self.fail(JsonError.SYNTAX);
+            self.fail(JsonError::SYNTAX);
             jsonc_free(obj);
             return null;
         }
@@ -472,12 +472,12 @@ class JsonParser {
 
     function parse_value(): pointer(JsonValue) {
         if (self.depth >= 64) {
-            self.fail(JsonError.DEPTH_LIMIT);
+            self.fail(JsonError::DEPTH_LIMIT);
             return null;
         }
         let c: int = self.peek();
         if (c < 0) {
-            self.fail(JsonError.EXPECTED_VALUE);
+            self.fail(JsonError::EXPECTED_VALUE);
             return null;
         }
         if (c == 123) { return self.parse_object(); }
@@ -486,7 +486,7 @@ class JsonParser {
             let text: String = "";
             if (self.read_string(address(text)) == 0) { return null; }
             let v: pointer(JsonValue) = new JsonValue();
-            v.kind = JsonType.STRING_V;
+            v.kind = JsonType::STRING_V;
             v.text = text;
             v.key = "";
             return v;
@@ -494,7 +494,7 @@ class JsonParser {
         if (c == 116 || c == 102 || c == 110) { return self.parse_literal(); }
         if (c == 45) { return self.parse_number(); }
         if (c >= 48 && c <= 57) { return self.parse_number(); }
-        self.fail(JsonError.EXPECTED_VALUE);
+        self.fail(JsonError::EXPECTED_VALUE);
         return null;
     }
 }
@@ -509,23 +509,23 @@ export function jsonc_parse(text: String, err_out: pointer(int),
     let root: pointer(JsonValue) = null;
 
     if (str_len(text) == 0) {
-        p.err = JsonError.NULL_INPUT;
+        p.err = JsonError::NULL_INPUT;
         p.err_line = 1;
         p.err_col = 1;
     } else {
         p.skip_ws();
-        if (p.err == JsonError.OK) {
+        if (p.err == JsonError::OK) {
             root = p.parse_value();
         }
-        if (p.err == JsonError.OK) {
+        if (p.err == JsonError::OK) {
             p.skip_ws();
-            if (p.err == JsonError.OK && p.pos < p.n) {
-                p.fail(JsonError.TRAILING_CONTENT);
+            if (p.err == JsonError::OK && p.pos < p.n) {
+                p.fail(JsonError::TRAILING_CONTENT);
             }
         }
     }
 
-    if (p.err != JsonError.OK) {
+    if (p.err != JsonError::OK) {
         if (root != null) {
             jsonc_free(root);
             root = null;
@@ -662,7 +662,7 @@ export function jsonc_number_is_integer(v: pointer(JsonValue)): int {
 export function jsonc_number_as_int(v: pointer(JsonValue), out_val: pointer(int)): int {
     if (v == null) { return 0; }
     let node: pointer(JsonValue) = v;
-    if (node.kind != JsonType.NUMBER_V) { return 0; }
+    if (node.kind != JsonType::NUMBER_V) { return 0; }
     let text: String = node.text;
     let n: int = str_len(text);
     if (n == 0) { return 0; }
@@ -692,17 +692,17 @@ export function jsonc_number_as_int(v: pointer(JsonValue), out_val: pointer(int)
 
 // 错误码的可读描述
 export function jsonc_error_string(code: int): String {
-    if (code == JsonError.OK) { return "ok"; }
-    if (code == JsonError.NULL_INPUT) { return "empty input"; }
-    if (code == JsonError.SYNTAX) { return "syntax error"; }
-    if (code == JsonError.UNTERMINATED_STRING) { return "unterminated string"; }
-    if (code == JsonError.INVALID_ESCAPE) { return "invalid escape"; }
-    if (code == JsonError.UNTERMINATED_COMMENT) { return "unterminated comment"; }
-    if (code == JsonError.EXPECTED_KEY) { return "expected object key"; }
-    if (code == JsonError.EXPECTED_COLON) { return "expected colon"; }
-    if (code == JsonError.EXPECTED_VALUE) { return "expected value"; }
-    if (code == JsonError.TRAILING_CONTENT) { return "trailing content"; }
-    if (code == JsonError.DEPTH_LIMIT) { return "nesting too deep"; }
+    if (code == JsonError::OK) { return "ok"; }
+    if (code == JsonError::NULL_INPUT) { return "empty input"; }
+    if (code == JsonError::SYNTAX) { return "syntax error"; }
+    if (code == JsonError::UNTERMINATED_STRING) { return "unterminated string"; }
+    if (code == JsonError::INVALID_ESCAPE) { return "invalid escape"; }
+    if (code == JsonError::UNTERMINATED_COMMENT) { return "unterminated comment"; }
+    if (code == JsonError::EXPECTED_KEY) { return "expected object key"; }
+    if (code == JsonError::EXPECTED_COLON) { return "expected colon"; }
+    if (code == JsonError::EXPECTED_VALUE) { return "expected value"; }
+    if (code == JsonError::TRAILING_CONTENT) { return "trailing content"; }
+    if (code == JsonError::DEPTH_LIMIT) { return "nesting too deep"; }
     return "unknown error";
 }
 
@@ -713,32 +713,32 @@ export function jsonc_print(v: pointer(JsonValue)): void {
         return;
     }
     let node: pointer(JsonValue) = v;
-    if (node.kind == JsonType.NIL_V) {
+    if (node.kind == JsonType::NIL_V) {
         print("null");
         return;
     }
-    if (node.kind == JsonType.BOOL_V) {
+    if (node.kind == JsonType::BOOL_V) {
         if (node.bool_val == 1) { print("true"); } else { print("false"); }
         return;
     }
-    if (node.kind == JsonType.NUMBER_V) {
+    if (node.kind == JsonType::NUMBER_V) {
         print(node.text);
         return;
     }
-    if (node.kind == JsonType.STRING_V) {
+    if (node.kind == JsonType::STRING_V) {
         print("\"");
         print(node.text);
         print("\"");
         return;
     }
-    if (node.kind == JsonType.ENTRY_V) {
+    if (node.kind == JsonType::ENTRY_V) {
         print("\"");
         print(node.key);
         print("\":");
         jsonc_print(node.value);
         return;
     }
-    if (node.kind == JsonType.ARRAY_V) {
+    if (node.kind == JsonType::ARRAY_V) {
         print("[");
         let child: pointer(JsonValue) = node.first;
         let first_item: int = 1;
@@ -751,7 +751,7 @@ export function jsonc_print(v: pointer(JsonValue)): void {
         print("]");
         return;
     }
-    if (node.kind == JsonType.OBJECT_V) {
+    if (node.kind == JsonType::OBJECT_V) {
         print("{");
         let child: pointer(JsonValue) = node.first;
         let first_item: int = 1;

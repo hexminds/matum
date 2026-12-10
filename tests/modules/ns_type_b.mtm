@@ -20,5 +20,5 @@ class Point {
 }
 
 export function color(): int {
-    return Color.RED;
+    return Color::RED;
 }

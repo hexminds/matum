@@ -4,5 +4,5 @@ module app;
 import "ns_a.mtm" as a;
 
 function main(): int {
-    return a.hidden();
+    return a::hidden();
 }

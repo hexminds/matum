@@ -11,12 +11,12 @@ let g_bin: i32 = 0b1111_1111;
 let g_sep: i32 = 1_000;
 let g_u8: u8 = 0xFF;
 let g_i64: i64 = 0x1_0000_0000;
-let g_enum: i32 = Flags.B;
+let g_enum: i32 = Flags::B;
 
 function main(): int {
-    if (Flags.A == 10) { print(10); }
-    if (Flags.B == 15) { print(15); }
-    if (Flags.C == 65535) { print(65535); }
+    if (Flags::A == 10) { print(10); }
+    if (Flags::B == 15) { print(15); }
+    if (Flags::C == 65535) { print(65535); }
     print(g_hex);      // 16
     print(g_oct);      // 64
     print(g_bin);      // 255

@@ -20009,6 +20009,6 @@ function main(): int {
     g4999 = 4999;
     print(g4999);
     print(fn4999());
-    print(to_number(E.V4999));
+    print(to_number(E::V4999));
     return 0;
 }

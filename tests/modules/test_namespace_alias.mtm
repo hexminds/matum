@@ -4,13 +4,13 @@ import "ns_a.mtm" as a;
 import "ns_b.mtm";
 
 function main(): int {
-    print(a.value());
+    print(a::value());
     print(ns_b.value());
-    print(a.shared);
+    print(a::shared);
     print(ns_b.shared);
 
-    a.shared = 11;
-    print(a.shared);
-    print(a.hidden_value());
+    a::shared = 11;
+    print(a::shared);
+    print(a::hidden_value());
     return 0;
 }
