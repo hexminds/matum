@@ -1,10 +1,10 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-11
 source_of_truth: true
 ---
 
@@ -66,7 +66,8 @@ source_of_truth: true
 | [ADR-0014](./adr/0014-8086-real-mode-target.md) | 新增 16 位 8086 实模式目标（NASM flat ROM），以 Bochs 判定 |
 | [ADR-0015](./adr/0015-8086-writable-ram-data-segment.md) | 8086 ROM 引入可写 RAM 数据段（DS = SS = 0x1000），全局对象可写 |
 | [ADR-0016](./adr/0016-four-layer-package-architecture.md) | 四层代码组织模型（Package / Module / Namespace / Symbol）（Accepted，目标模型；实现待 T-16） |
-| [ADR-0017](./adr/0017-namespace-and-member-separators.md) | 分隔符定案：`::` 限定命名空间、`.` 访问成员（Accepted，目标语法；实现待 T-16） |
+| [ADR-0017](./adr/0017-namespace-and-member-separators.md) | 分隔符定案：`::` 限定命名空间、`.` 访问成员（Accepted，T-16 ③ 已实现） |
+| [ADR-0018](./adr/0018-package-manifest-format-and-parse-boundary.md) | Package 清单格式与零依赖解析边界（Accepted，L3；T-16 ① 前置） |
 
 ### 3.2 计划与状态
 
