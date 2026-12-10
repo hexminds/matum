@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.38
+version: 0.39
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-10
@@ -20,7 +20,7 @@ source_of_truth: true
 | --- | --- |
 | 测量时间 | `2026-12-10T20:44:22+08:00`（TC-0023 收口：`.\verify.ps1` 全量，Debug 产物；固定点由 `.\bootstrap.ps1 -NoClean` 测得） |
 | 被测编译器 | `build/matumc.exe`：Debug **453 120 字节**、Release **227 840 字节**（TC-0022 时分别为 438 784 / 218 624，差额来自 TC-0023 的 8086 体积计算与数据段守卫）。§3 的 161 在 Debug 产物上实测；未同轮复跑 Release 全量 |
-| 工作区基线提交 | TC-0023（未入库）在 `258d51b feat(diag): TC-0022 未声明标识符进语义阶段（BUG-013）` 之上；之前的代码基线为 `951dd59` |
+| 工作区基线提交 | `791a514 feat(backend): TC-0023 8086 数据段预算守卫——镜像终点越过 0xE000 即编译期拒绝`（13 文件，+637/−34）；之前的代码基线为 `258d51b` |
 | 工作区状态 | **干净**（`git status --porcelain` 为空）。`build/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
 
 > **本轮没有代码改动，失败在第一道门：CMake 配置。** VS 已从 MSVC 14.51.36231 升到 **14.52.37025**，而 `build/CMakeCache.txt` 钉着旧编译器绝对路径，`verify.ps1` 停在 `cmake -B build`（`The C compiler identification is unknown`），退出码 1。`.\build.ps1 -Clean` 白名单清理后重建恢复。判定与修法已写进 `09-operations.md` §4 坑表；**修的是缓存不是代码**。
@@ -200,7 +200,8 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
-| 2026-12-10T20:44:22+08:00 | **TC-0023 8086 数据段预算守卫**（未入库）：`backend_8086.c` 在发射收尾用 C 侧镜像 NASM 布局算出 `mtm_data_start`/`mtm_data_end`，终点 > `0xE000` 报 `error: data segment budget exceeded` 并在写产物前失败，不产出 `.bin`、不调 nasm；6 个可编译用例的计算值与 `nasm -l` 标签地址逐例一致。用例 159 → **161**（`rom8086` 12→14），`.\verify.ps1` **161/161、`VERIFY OK`**、文档门禁 0/0/0；固定点仍 `4E495AFA…7BBA6C`（未碰 `matumc.mtm`）。红阶段 `rom8086` 12/14 | `.\test.ps1 -Category rom8086`（红 12/14、绿 14/14）、`.\verify.ps1`（161/161）、`.\bootstrap.ps1 -NoClean`、`nasm -l` 逐例比对 |
+| 2026-12-10T20:46:58+08:00 | TC-0023 入库为 `791a514`（13 文件，+637/−34），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error，并提示代码改动需人工跑全量）；§1 基线提交改为该提交 | `git log --oneline -1`、`[pre-commit] OK` |
+| 2026-12-10T20:44:22+08:00 | **TC-0023 8086 数据段预算守卫**（已入库为 `791a514`）：`backend_8086.c` 在发射收尾用 C 侧镜像 NASM 布局算出 `mtm_data_start`/`mtm_data_end`，终点 > `0xE000` 报 `error: data segment budget exceeded` 并在写产物前失败，不产出 `.bin`、不调 nasm；6 个可编译用例的计算值与 `nasm -l` 标签地址逐例一致。用例 159 → **161**（`rom8086` 12→14），`.\verify.ps1` **161/161、`VERIFY OK`**、文档门禁 0/0/0；固定点仍 `4E495AFA…7BBA6C`（未碰 `matumc.mtm`）。红阶段 `rom8086` 12/14 | `.\test.ps1 -Category rom8086`（红 12/14、绿 14/14）、`.\verify.ps1`（161/161）、`.\bootstrap.ps1 -NoClean`、`nasm -l` 逐例比对 |
 | 2026-12-10T20:05:00+08:00 | TC-0022 入库为 `258d51b`（14 文件，+216/−25），`pre-commit` 通过（`check_docs` 0/0、`doc_version` 0 error，并提示代码改动需人工跑全量）；工作区归零，§1 基线提交改为该提交 | `git log --oneline -1`、`git status --porcelain`（空）、`[pre-commit] OK` |
 | 2026-12-10T19:55:00+08:00 | **TC-0022 未声明标识符进语义阶段**（未入库）：`irgen.c` 新增 `ident_is_known()` 判定、`matumc.mtm` 的 `load_ident` 同口径并透传行号（名字经 `print_pool_name()` 用 `print_chars` 输出，避开 stage1 前导库没有的 `print_char`）。用例 156 → **159**（`modules` 13→15、`bootstrap` 23→24），`.\verify.ps1` **159/159、`VERIFY OK`**、文档门禁 0/0/0；固定点变为 **`4E495AFA…7BBA6C`**（stage1 = stage2 仍成立）。红阶段 `modules` 13/15（2 FAIL，旧行为 exit 0） | `.\verify.ps1`（159/159）、`.\test.ps1`（Release，159/159）、`.\bootstrap.ps1 -NoClean`、`.\test.ps1 -Category modules`（红阶段 13/15） |
 | 2026-12-10T19:20:00+08:00 | 批 A 的账目与卡片入库：`4c7a3a1`（status / 09-operations / bug-log / 任务卡表，4 文件 +53/−17）、`eb474b3`（TC-0022、TC-0023 两张 L2 卡，+193）；两笔均走 `pre-commit`（`check_docs` 0/0、`doc_version` 0 error） | `git log --oneline -2`、`[pre-commit] OK` ×2 |
