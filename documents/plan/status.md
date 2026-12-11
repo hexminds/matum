@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.46
+version: 0.47
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-11
@@ -21,7 +21,7 @@ source_of_truth: true
 | 测量时间 | `2026-12-11T08:07:34+08:00`（TC-0029 收口：`.\verify.ps1` 全量，Debug 产物；固定点由 `.\bootstrap.ps1 -NoClean` 测得）。上一轮 `2026-12-11T02:24:04+08:00` 为 TC-0028（169/169）|
 | 被测编译器 | `build/matumc.exe`：Debug **463 360 字节**、Release **233 472 字节**（TC-0028 为 455 168 / 229 376；新增 `src/manifest.c` 与 `--manifest` CLI 是唯一体积增量）。§3 的 184 在 Debug 产物上实测 |
 | 工作区基线提交 | `4eb5e5a chore(task-cards): 落盘 TC-0029 T-16 ①a 清单解析卡并 Confirmed`；TC-0029 改动尚未入库。更早为 `bc627f2`（ADR-0018）、`943e741`（TC-0028）、`735d8a7`（TC-0027）、`1b71b57`（TC-0026）|
-| 工作区状态 | **未提交**：新增 `src/manifest.c`/`src/manifest.h`、`tests/manifest/`（15 用例）、`CMakeLists.txt` 与 `src/main.c` 的 `--manifest` 接线、本文件升版；另修正 ADR-0018 frontmatter 的 `status: Proposed` → `Accepted`（正文与提交说明早已是 Accepted，属元数据笔误）。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 工作区状态 | **未提交（ADR-0019 已批准）**：新增 `documents/adr/0019-dependency-spec-and-lock-format.md`（Accepted，0.1），同步 `adr/README.md` 0.8、`00-index.md` 0.8、`07-traceability.md` 0.20、`plan/roadmap.md` 0.22 与本文件 0.47。TC-0029 的全部代码与测试已入库（`a979a14`，已推送），`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
 
 > **本轮没有代码改动，失败在第一道门：CMake 配置。** VS 已从 MSVC 14.51.36231 升到 **14.52.37025**，而 `build/CMakeCache.txt` 钉着旧编译器绝对路径，`verify.ps1` 停在 `cmake -B build`（`The C compiler identification is unknown`），退出码 1。`.\build.ps1 -Clean` 白名单清理后重建恢复。判定与修法已写进 `09-operations.md` §4 坑表；**修的是缓存不是代码**。
 
@@ -133,8 +133,8 @@ source_of_truth: true
 | 入口汇总（干净工作区） | `VERIFY OK（docs-only）`，退出码 0 | `.\verify.ps1 -DocsOnly` |
 | 文档一致性 | 0 error / 0 warning | `python tools/check_docs.py` |
 | 门禁自检 | `SELFTEST OK：9/9` | `python tools/check_docs.py --selftest` |
-| 版本锁 | 0 error（比对 **52** 份已纳入版本锁的文档） | `python tools/doc_version.py --check` |
-| 文档站点 | 与 `documents/site/` 产物一致（**53** 页；注意 `--check` 在 `documents/site/` 不存在时直接报错，`-Clean` 之后要先跑一次 `gen_docs_site.py`） | `python tools/gen_docs_site.py --check` |
+| 版本锁 | 0 error（比对 **52** 份已入库文档；新增 ADR-0019 按 0.1 起步，不计入「已纳锁」数） | `python tools/doc_version.py --check` |
+| 文档站点 | 与 `documents/site/` 产物一致（**54** 页；注意 `--check` 在 `documents/site/` 不存在时直接报错，`-Clean` 之后要先跑一次 `gen_docs_site.py`） | `python tools/gen_docs_site.py --check` |
 
 **版本锁已进入真实周期。** 2026-11-15 的两条提交（`a2063d9`、`bce50f7`）把 46 份受控文档纳入 HEAD，此后改动正文必须同步升版。已做负向验证：给 `01-charter.md` 追加一行注释而不升版，`doc_version.py` 报
 

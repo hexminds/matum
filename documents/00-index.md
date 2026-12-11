@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-11
@@ -68,6 +68,7 @@ source_of_truth: true
 | [ADR-0016](./adr/0016-four-layer-package-architecture.md) | 四层代码组织模型（Package / Module / Namespace / Symbol）（Accepted，目标模型；实现待 T-16） |
 | [ADR-0017](./adr/0017-namespace-and-member-separators.md) | 分隔符定案：`::` 限定命名空间、`.` 访问成员（Accepted，T-16 ③ 已实现） |
 | [ADR-0018](./adr/0018-package-manifest-format-and-parse-boundary.md) | Package 清单格式与零依赖解析边界（Accepted，L3；T-16 ① 前置） |
+| [ADR-0019](./adr/0019-dependency-spec-and-lock-format.md) | 依赖 spec 语法与 `matum.lock` 固定格式（Accepted，L2；T-16 ① 下一片，实现未落地） |
 
 ### 3.2 计划与状态
 

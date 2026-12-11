@@ -1,7 +1,7 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.21
+version: 0.22
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-11
@@ -35,7 +35,7 @@ source_of_truth: true
 | T-07 | 诊断质量提升 | 统一错误格式（文件:行: 原因），补齐缺失的行号定位 | — | 完成（TC-0013 统一格式、TC-0014 补齐语义层行号，2026-11-17；GAP-04 关闭） |
 | T-08 | 规模上限与内存审计 | `limits` 套件扩容；自举前端固定数组上限登记 | T-05 | 完成（TC-0016，2026-11-17）：上限表进 `06-low-level-design.md` §1.2，自举前端全部写入点加容量检查、超限报 `error: too many … (limit N)` 并 exit 1（此前是静默写穿到相邻表），`bootstrap/stage1_limit_*` 3 条用例锁住 `tok_*`/`loc_*`/`glob_*`。**未做**：扩容量本身（硬编码上限不随输入增长，需另议 `.bss` 体积与固定点） |
 | T-09 | 模块系统 `require` / 按符号 import | 原 `design/模块设计.md` 草案方案 | T-05 | **废弃（2026-12-10）**：ADR-0016 采纳四层模型，`require` 草案收敛并随该文件标 Deprecated；由 T-16 承接。编号保留不复用 |
-| T-16 | 四层代码组织模型落地（ADR-0016） | 按切片实施：① Package 清单/锁/版本/依赖图（解禁项；格式边界由 ADR-0018 冻结，待实现卡）；② Module 多源文件 + DAG + 三层可见性；③ Namespace 逻辑层与分隔符规则（ADR-0017 已 Accepted：`::` 限定名、`.` 成员访问，别名限定全改 `::`）——**分隔符部分已落地（TC-0024～0028，2026-12-11），Namespace 逻辑层仍待后续切片**；④ 标准库 `matum::*` 与 Runtime 分离；⑤ 双前端一致性与固定点复验。链接仍用 MSVC `link.exe`，不引入 tatum-link、不写目标文件、不做稳定 ABI | T-05、ADR-0016 | ③ 分隔符规则已 Done；①②④⑤ 仍待办（目标态，未实现；每个切片单独判级开卡） |
+| T-16 | 四层代码组织模型落地（ADR-0016） | 按切片实施：① Package 清单/锁/版本/依赖图（解禁项；清单格式与解析边界由 ADR-0018 冻结、读取已由 TC-0029 落地；依赖 spec 与锁格式见 ADR-0019（Accepted，实现未落地））；② Module 多源文件 + DAG + 三层可见性；③ Namespace 逻辑层与分隔符规则（ADR-0017 已 Accepted：`::` 限定名、`.` 成员访问，别名限定全改 `::`）——**分隔符部分已落地（TC-0024～0028，2026-12-11），Namespace 逻辑层仍待后续切片**；④ 标准库 `matum::*` 与 Runtime 分离；⑤ 双前端一致性与固定点复验。链接仍用 MSVC `link.exe`，不引入 tatum-link、不写目标文件、不做稳定 ABI | T-05、ADR-0016 | ③ 分隔符规则已 Done；① 清单读取已 Done（TC-0029），依赖/锁/版本求解待 ADR-0019 批准后开卡；②④⑤ 仍待办 |
 | T-10 | CI 与远端 | 需 ADR；触发条件见 `09-operations.md` §5 | — | 未启动 |
 | T-11 | 文档站点与索引增强 | 生成站点导航/搜索（当前仅目录） | T-04 | 待办（非阻塞） |
 | T-12 | 里程碑文档审计 | 按 `process/ai-workflow.md` §9 逐项核对 | 每阶段末 | 周期任务 |
