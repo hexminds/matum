@@ -1,0 +1,6 @@
+# TC-0034 目标目录不存在
+[package]
+name = "app"
+id = "test.app"
+version = "0.1.0"
+dependencies = { m = "path:../checksum/nope" }

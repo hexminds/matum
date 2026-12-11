@@ -1,0 +1,6 @@
+# TC-0034 锁里的 checksum 与实际源树不符
+[package]
+name = "app"
+id = "test.app"
+version = "0.1.0"
+dependencies = { m = "path:../checksum/tree" }

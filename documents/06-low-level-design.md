@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.18
+version: 0.19
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-11
@@ -153,6 +153,8 @@ tests/class/test_class_err_new_unknown.mtm:2: error: new on unknown class
 tests/asm/inline_asm_ptr.mtm:7: error: inline asm: 'ptr' is not part of the inline asm syntax
 tests/modules/cycle_b.mtm:3: error: circular import
 tests/depspec/registry_single.toml:6: error: invalid dependency spec 'registry:v1' for alias 'a': registry id must be of the form owner.name
+tests/fetch/missing_dir.toml:6: error: dependency 'm': path '../checksum/nope' is not a directory
+tests/fetch/checksum_mismatch.toml:6: error: checksum mismatch for 'local:../checksum/tree': expected 'sha256:000…', got 'sha256:c171…'
 error: cannot read config file 'matum.json'
 ```
 
@@ -178,6 +180,7 @@ matumc [options] <input.mtm>
   --lock <file>        校验 matum.lock v1 格式（ADR-0019，只读不获取）；只给此项时打印包列表并退出 0
   --checksum <dir>     计算 Package 源树规范化摘要（ADR-0019 D3，纯本地，排除 . 段与 matum.lock，符号链接报错）；只给此项时打印 sha256:<hex> 并退出 0
   --verify-lock <file> 校验 matum.lock 与清单的条目集合/版本/source 形态是否一致（ADR-0019 D4）；须配合 --manifest，不获取、不求解、不写锁
+  --fetch              获取依赖：本期只实现 path:（ADR-0020 D1，原地引用不复制），复算源树摘要并与 --lock 比对（D3）；须配合 --manifest，registry:/git: 报未实现
   --tokens|--ast|--ir  打印中间表示（只针对输入文件）
   --target=8086-rom    发射 16 位实模式 ROM（ADR-0014，见 §11）
   --verbose            详细输出

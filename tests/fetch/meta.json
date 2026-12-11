@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "path: 依赖获取编排",
+    "description": "通过 --manifest <file> --fetch 获取 path: 依赖（原地引用、复算源树摘要、与锁比对），registry:/git: 显式报未实现（ADR-0020 D1/D3/D6）"
+  },
+  "en": {
+    "name": "path: Dependency Fetch Orchestration",
+    "description": "Fetch path: dependencies in place via --manifest <file> --fetch, recompute the source-tree checksum and compare against the lock; registry:/git: report not-implemented per ADR-0020 D1/D3/D6"
+  },
+  "order": 22
+}

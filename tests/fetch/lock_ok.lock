@@ -1,0 +1,7 @@
+version = 1
+
+[[package]]
+name = "math.lib"
+version = "0.1.0"
+source = "local:../checksum/tree"
+checksum = "sha256:c171ba76024282fb95a736e3bb3ade9c2b3a89da16865e67c6987ceed6a3af60"

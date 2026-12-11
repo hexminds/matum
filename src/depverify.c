@@ -17,31 +17,7 @@
 
 #define DEPVERIFY_KEY_MAX 1024
 
-/* 把已解析的 spec 归一化成与锁 source 同形的键。 */
-static int spec_source_key(const DepSpec *s, char *out, size_t cap) {
-    const char *kind = NULL;
-    const char *value = NULL;
-    switch (s->scheme) {
-    case DEPSPEC_PATH:
-        kind = "local";
-        value = s->path;
-        break;
-    case DEPSPEC_REGISTRY:
-        kind = "registry";
-        value = s->package_id;
-        break;
-    case DEPSPEC_GIT:
-        kind = "git";
-        value = s->url;
-        break;
-    default:
-        return 0;
-    }
-    if (!value)
-        return 0;
-    int n = snprintf(out, cap, "%s:%s", kind, value);
-    return n > 0 && (size_t)n < cap;
-}
+/* 归一化键（path:X→local:X 等）由 depspec_source_key 统一提供，避免两处漂移。 */
 
 /* 锁 source 归一化：git:<url>#<rev> 截掉 rev（清单里的 rev 只是来源锚点，D1）。 */
 static void lock_source_key(const char *source, char *out, size_t cap) {
@@ -75,7 +51,7 @@ int depverify_check(const Manifest *m, const LockFile *lf,
         }
 
         char key[DEPVERIFY_KEY_MAX];
-        if (!spec_source_key(&spec, key, sizeof(key))) {
+        if (!depspec_source_key(&spec, key, sizeof(key))) {
             depspec_free(&spec);
             ok = 0;
             spec_failed = 1;

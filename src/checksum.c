@@ -233,12 +233,29 @@ static int cmp_entry(const void *a, const void *b) {
     return strcmp(x->rel, y->rel); /* 相对路径的 UTF-8 字节序 */
 }
 
+int checksum_is_dir(const char *path) {
+    if (!path || !*path)
+        return 0;
+#ifdef _WIN32
+    DWORD attr = GetFileAttributesA(path);
+    if (attr == INVALID_FILE_ATTRIBUTES)
+        return 0;
+    return (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
+#else
+    struct stat st;
+    if (stat(path, &st) != 0)
+        return 0;
+    return S_ISDIR(st.st_mode) ? 1 : 0;
+#endif
+}
+
 int checksum_tree(const char *root, char out_hex[65]) {
     if (!root || !*root) {
         diag_error(NULL, 0, 0, "cannot read directory '%s'", root ? root : "");
         return 0;
     }
 
+    /* 与 checksum_is_dir 同源判定，但这里要分「不存在」与「不是目录」两句话 */
 #ifdef _WIN32
     DWORD attr = GetFileAttributesA(root);
     if (attr == INVALID_FILE_ATTRIBUTES) {

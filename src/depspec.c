@@ -252,3 +252,28 @@ void depspec_print(const char *alias, const DepSpec *s) {
     printf("spec=%s scheme=%s target=%s version=%s rev=%s\n",
            alias ? alias : "", scheme, target, version, rev);
 }
+
+int depspec_source_key(const DepSpec *s, char *out, size_t cap) {
+    const char *kind = NULL;
+    const char *value = NULL;
+    switch (s->scheme) {
+    case DEPSPEC_PATH:
+        kind = "local";
+        value = s->path;
+        break;
+    case DEPSPEC_REGISTRY:
+        kind = "registry";
+        value = s->package_id;
+        break;
+    case DEPSPEC_GIT:
+        kind = "git";
+        value = s->url;
+        break;
+    default:
+        return 0;
+    }
+    if (!value)
+        return 0;
+    int n = snprintf(out, cap, "%s:%s", kind, value);
+    return n > 0 && (size_t)n < cap;
+}

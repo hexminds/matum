@@ -6,6 +6,8 @@
 #ifndef MATUM_DESPEC_H
 #define MATUM_DESPEC_H
 
+#include <stddef.h>
+
 typedef enum {
     DEPSPEC_NONE = 0,
     DEPSPEC_PATH = 1,
@@ -35,5 +37,13 @@ int depspec_parse(const char *spec, const char *alias, const char *path, int lin
  *   spec=<alias> scheme=<path|registry|git> target=<...> version=<v|-> rev=<r|->
  * 只有 registry 的 version 非 "-"（省略时打印 "*"）；只有 git 的 rev 可能非 "-"。 */
 void depspec_print(const char *alias, const DepSpec *s);
+
+/* 把已解析的 spec 归一化为与 matum.lock 的 source 同形的键（ADR-0019 D2 三型）：
+ *   path:<rel>            -> local:<rel>
+ *   registry:<id>[@req]   -> registry:<id>     （丢弃版本约束）
+ *   git:<url>[#rev]       -> git:<url>         （丢弃 rev）
+ * 成功返回 1；scheme 无法归一或缓冲区不足返回 0。
+ * 单一出处：depverify（一致性比对）与 fetch（获取编排）都调它，避免两份归一化漂移。 */
+int depspec_source_key(const DepSpec *s, char *out, size_t cap);
 
 #endif

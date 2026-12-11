@@ -16,4 +16,9 @@
  * 失败经 diag_error 报错并返回 0。 */
 int checksum_tree(const char *root, char out_hex[65]);
 
+/* root 是否存在且是目录：1 是 / 0 否（不存在、不是目录、无权限都返回 0，不报错）。
+ * 供调用方在算摘要之前把「目标不存在」与「摘要失败」区分成两条不同诊断
+ * （TC-0034：ADR-0020 D1 的 path: 分支需要它）。 */
+int checksum_is_dir(const char *path);
+
 #endif /* MATUM_CHECKSUM_H */

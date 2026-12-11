@@ -1,0 +1,7 @@
+version = 1
+
+[[package]]
+name = "other.lib"
+version = "0.1.0"
+source = "local:../checksum/single"
+checksum = "sha256:a753b67c2b5c618c87fb544fcca325ccc77777132626e3f3214223c23123ac69"

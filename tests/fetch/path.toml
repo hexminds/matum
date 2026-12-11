@@ -1,0 +1,6 @@
+# TC-0034 path: 获取编排：单条依赖，无锁
+[package]
+name = "app"
+id = "test.app"
+version = "0.1.0"
+dependencies = { m = "path:../checksum/tree" }

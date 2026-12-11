@@ -1,0 +1,6 @@
+# TC-0034 path: 获取编排：两条依赖，输出顺序 = 清单声明顺序
+[package]
+name = "app"
+id = "test.app"
+version = "0.1.0"
+dependencies = { m = "path:../checksum/tree", s = "path:../checksum/single" }

@@ -18,6 +18,7 @@ set(SOURCES
     src/sha256.c
     src/checksum.c
     src/depverify.c
+    src/fetch.c
     src/codegen.c
     src/codebuf.c
     src/ir/ir.c

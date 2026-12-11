@@ -1,0 +1,6 @@
+# TC-0034 有锁且 checksum 相符
+[package]
+name = "app"
+id = "test.app"
+version = "0.1.0"
+dependencies = { m = "path:../checksum/tree" }
