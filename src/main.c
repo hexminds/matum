@@ -11,6 +11,7 @@
 #include "parser.h"
 #include "module.h"
 #include "manifest.h"
+#include "lockfile.h"
 #include "codegen.h"
 #include "utils.h"
 #include "platform/platform.h"
@@ -33,6 +34,8 @@ static void print_usage(const char *prog) {
     printf("              (keys: \"lib_paths\" array or \"lib_path\" string)\n");
     printf("  --manifest <file>     Validate a restricted matum.toml manifest;\n");
     printf("              with no input file, print the resolved fields and exit\n");
+    printf("  --lock <file>         Validate a matum.lock v1 file (format only);\n");
+    printf("              with no input file, print the parsed packages and exit\n");
     printf("  --target=8086-rom     Emit a 16-bit real-mode ROM via external NASM\n");
     printf("              (`nasm -f bin`); needs MATUM_NASM or nasm on PATH\n");
     printf("  --verbose   Verbose output\n");
@@ -522,6 +525,7 @@ int main(int argc, char **argv) {
     int cli_lib_path_count = 0;
     const char *config_file = NULL;
     const char *manifest_file = NULL;
+    const char *lock_file = NULL;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -547,6 +551,8 @@ int main(int argc, char **argv) {
             config_file = argv[++i];
         } else if (strcmp(argv[i], "--manifest") == 0 && i + 1 < argc) {
             manifest_file = argv[++i];
+        } else if (strcmp(argv[i], "--lock") == 0 && i + 1 < argc) {
+            lock_file = argv[++i];
         } else if (strcmp(argv[i], "--verbose") == 0) {
             g_verbose = 1;
         } else if (strncmp(argv[i], "--target=", 9) == 0) {
@@ -576,6 +582,18 @@ int main(int argc, char **argv) {
             return 0;
         }
         manifest_free(&manifest);
+    }
+
+    if (lock_file) {
+        LockFile lock;
+        if (!lockfile_parse(lock_file, &lock))
+            return 1;
+        if (!input_file) {
+            lockfile_print(&lock);
+            lockfile_free(&lock);
+            return 0;
+        }
+        lockfile_free(&lock);
     }
 
     if (!input_file) {

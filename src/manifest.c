@@ -49,7 +49,7 @@ static int is_ident_char(char c) {
     return isalnum((unsigned char)c) || c == '-' || c == '_';
 }
 
-static int valid_ident(const char *s) {
+int manifest_valid_ident(const char *s) {
     if (!s || !*s || !isalpha((unsigned char)s[0]))
         return 0;
     for (const char *p = s; *p; p++) {
@@ -60,7 +60,7 @@ static int valid_ident(const char *s) {
 }
 
 /* id 固定 `owner.name`：恰好一个点，两段各自满足标识符规则（ADR-0018 D1）。 */
-static int valid_package_id(const char *s) {
+int manifest_valid_package_id(const char *s) {
     if (!s)
         return 0;
     const char *dot = strchr(s, '.');
@@ -72,11 +72,11 @@ static int valid_package_id(const char *s) {
     char owner[128];
     memcpy(owner, s, owner_len);
     owner[owner_len] = '\0';
-    return valid_ident(owner) && valid_ident(dot + 1);
+    return manifest_valid_ident(owner) && manifest_valid_ident(dot + 1);
 }
 
 /* SemVer: MAJOR.MINOR.PATCH 三段十进制，可选 -prerelease（标识符字符）。 */
-static int valid_semver(const char *s) {
+int manifest_valid_semver(const char *s) {
     if (!s || !*s)
         return 0;
     const char *p = s;
@@ -285,15 +285,15 @@ int manifest_parse(const char *path, Manifest *m) {
         if (!m->id) { diag_error(path, 0, 0, "missing required field 'id'"); ok = 0; }
         if (!m->version) { diag_error(path, 0, 0, "missing required field 'version'"); ok = 0; }
     }
-    if (ok && !valid_ident(m->name)) {
+    if (ok && !manifest_valid_ident(m->name)) {
         diag_error(path, name_line, 0, "invalid package name '%s'", m->name);
         ok = 0;
     }
-    if (ok && !valid_package_id(m->id)) {
+    if (ok && !manifest_valid_package_id(m->id)) {
         diag_error(path, id_line, 0, "invalid package id '%s'", m->id);
         ok = 0;
     }
-    if (ok && !valid_semver(m->version)) {
+    if (ok && !manifest_valid_semver(m->version)) {
         diag_error(path, version_line, 0, "invalid semantic version '%s'", m->version);
         ok = 0;
     }

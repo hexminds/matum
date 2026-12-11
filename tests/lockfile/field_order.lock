@@ -1,0 +1,7 @@
+version = 1
+
+[[package]]
+name = "acme.json"
+version = "1.2.3"
+checksum = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+source = "registry:acme.json"

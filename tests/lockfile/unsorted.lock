@@ -1,0 +1,13 @@
+version = 1
+
+[[package]]
+name = "z.pkg"
+version = "1.0.0"
+source = "local:../z"
+checksum = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+
+[[package]]
+name = "a.pkg"
+version = "1.0.0"
+source = "local:../a"
+checksum = "sha256:4444444444444444444444444444444444444444444444444444444444444444"

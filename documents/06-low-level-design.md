@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.14
+version: 0.15
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-11
 source_of_truth: true
 ---
 
@@ -172,6 +172,8 @@ matumc [options] <input.mtm>
   -c <file>            汇编输出路径
   -L, --lib-path <dir> 追加库搜索目录（可重复；值内可用 ; / : 分隔）
   --config <file>      从 JSON 读 lib_paths / lib_path
+  --manifest <file>    校验受限 TOML 清单（ADR-0018）；只给此项时打印 name/id/version/deps 并退出 0
+  --lock <file>        校验 matum.lock v1 格式（ADR-0019，只读不获取）；只给此项时打印包列表并退出 0
   --tokens|--ast|--ir  打印中间表示（只针对输入文件）
   --target=8086-rom    发射 16 位实模式 ROM（ADR-0014，见 §11）
   --verbose            详细输出

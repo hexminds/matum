@@ -1,0 +1,13 @@
+version = 1
+
+[[package]]
+name = "core.lib"
+version = "0.1.0"
+source = "local:../core"
+checksum = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+
+[[package]]
+name = "util.lib"
+version = "2.0.0-rc1"
+source = "git:https://example.com/util.git#0123456789abcdef0123456789abcdef01234567"
+checksum = "sha256:2222222222222222222222222222222222222222222222222222222222222222"

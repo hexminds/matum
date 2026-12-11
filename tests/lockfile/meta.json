@@ -1,0 +1,12 @@
+# tests/lockfile/meta.json
+{
+  "zh-Hans-CN": {
+    "name": "锁文件解析",
+    "description": "通过 --lock 读取 matum.lock v1，校验字段顺序、条目排序、source 三型与 checksum 摘要格式；只读不获取"
+  },
+  "en": {
+    "name": "Lock File Parsing",
+    "description": "Read matum.lock v1 via --lock and validate field order, entry ordering, source forms and checksum format (read-only)"
+  },
+  "order": 18
+}

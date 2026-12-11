@@ -28,4 +28,10 @@ int manifest_parse(const char *path, Manifest *m);
  *   name=<v>\nid=<v>\nversion=<v>\ndeps=<n>\n */
 void manifest_print(const Manifest *m);
 
+/* 校验器导出（TC-0030 起由 lock 解析器复用，规则与 ADR-0018 D1 / ADR-0019 D2 同源）：
+ * 标识符、`owner.name` 两段 ID、精确 SemVer（可带 -prerelease）。返回 1 合法 / 0 非法。 */
+int manifest_valid_ident(const char *s);
+int manifest_valid_package_id(const char *s);
+int manifest_valid_semver(const char *s);
+
 #endif /* MANIFEST_H */
