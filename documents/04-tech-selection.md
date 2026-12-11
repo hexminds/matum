@@ -1,10 +1,10 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-11
 source_of_truth: true
 ---
 
@@ -54,6 +54,7 @@ source_of_truth: true
 - **测试与门禁**：Python 标准库（`pathlib`/`re`/`json`/`subprocess`/`argparse`）、Node 内置模块（`fs`/`path`）、PowerShell 内置 cmdlet。
 - **生成物**：`build/matumc.exe`、`tests/test_reports/{results.json,report.html}`、`documents/site/**`（均不入库或入库但非事实源）。
 - **外部工具（不打包、只调命令行）**：`nasm`（`-f bin` 出 16 位 flat 镜像，`--target=8086-rom` 的唯一汇编器，I-04）与 `bochs`（跑 ROM，`port_e9_hack` 作执行证据）。两者都只在 8086 目标与 `tests/rom8086` 里用到；缺失时该套件显式跳过，不影响 x86-64 链路。路径分别由 `MATUM_NASM` / `MATUM_BOCHS` 覆盖。
+- **外部工具（依赖获取，ADR-0020）**：`git`（`--fetch` 时克隆 `git:` 依赖，`https://` 专用）。**不是库依赖**——不引入 libgit2/libcurl，NFR-02 不变。只在 `--fetch` 且清单含 `git:` 依赖时调用；缺失即报错，不做内置实现（ADR-0020 D7）。调用时固定 `-c core.hooksPath= -c core.autocrlf=false -c advice.detachedHead=false`，不执行依赖包内脚本。路径由 `MATUM_GIT` 覆盖。**当前未实现**：`--fetch` 与缓存目录都还不存在，本行登记的是已冻结的决策（ADR-0020 Accepted），不是已落地能力。
 
 ## 5. 暂不引入（白名单外一律需 ADR）
 

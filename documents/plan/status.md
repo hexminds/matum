@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.51
+version: 0.52
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-11
@@ -20,8 +20,8 @@ source_of_truth: true
 | --- | --- |
 | 测量时间 | `2026-12-11T09:25:40+08:00`（TC-0033 收口：`.\verify.ps1` 全量 → `.\bootstrap.ps1 -NoClean` 固定点复验 → Debug 重建测体积，同一轮完成；`tests/test_reports/results.json` 写于 `09:25:07`）。上一轮 `2026-12-11T09:17:38+08:00` 为 TC-0032（231/231）|
 | 被测编译器 | `build/matumc.exe`：Debug **498 176 字节**、Release **252 928 字节**（TC-0032 为 493 568 / 251 392；新增 `src/depverify.c` 与 `--verify-lock` CLI 是唯一体积增量）。§3 的 240 在 Debug 产物上实测 |
-| 工作区基线提交 | `0f65df6 feat(checksum): TC-0032 Package 源树摘要与 --checksum`；TC-0033 改动尚未入库。更早为 `c9cdfc2`（TC-0031）、`406f646`（TC-0030）|
-| 工作区状态 | **未提交**：新增 `src/depverify.c/.h`、`tests/depverify/`（9 用例）、`CMakeLists.txt` 与 `src/main.c` 的 `--verify-lock` 接线、`src/lockfile.c/.h` 的 `LockPackage.line`；文档 06 0.18、07 0.24、roadmap 0.26、status 0.51。TC-0032 已入库并推送（`0f65df6`）；`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 工作区基线提交 | `48f5852 feat(depverify): TC-0033 清单/锁一致性校验与 --verify-lock`（TC-0031 `c9cdfc2`、TC-0032 `0f65df6` 依次在前）；本轮 ADR-0020 起草**只有文档改动**，无代码未入库 |
+| 工作区状态 | **ADR-0020 已批准（未入库）**：新增 `documents/adr/0020-dependency-fetch-boundary-and-cache.md`（L3，**Accepted**，0.1），并同批同步 ADR 索引 0.9、文档索引 0.9、追踪矩阵 0.25、roadmap 0.27、`04-tech-selection.md` 0.4（外部工具表加 `git`）、`08-security-privacy.md` 0.4（§5 区分「工具」与「依赖源码」）、`plan/risks.md` 0.8（新增 RISK-18）、status 0.52。**无源码/测试改动**，故 §1–§5 的运行数字沿用 TC-0033 那轮实测，不表示本轮复跑。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
 
 > **本轮没有代码改动，失败在第一道门：CMake 配置。** VS 已从 MSVC 14.51.36231 升到 **14.52.37025**，而 `build/CMakeCache.txt` 钉着旧编译器绝对路径，`verify.ps1` 停在 `cmake -B build`（`The C compiler identification is unknown`），退出码 1。`.\build.ps1 -Clean` 白名单清理后重建恢复。判定与修法已写进 `09-operations.md` §4 坑表；**修的是缓存不是代码**。
 
@@ -218,6 +218,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-11T10:05:00+08:00 | **ADR-0020 冻结依赖获取面（L3，Accepted，未入库）**：`documents/adr/0020-dependency-fetch-boundary-and-cache.md` 0.1——D1 三支获取路径（`path:` 原地不复制 / `registry:` 读本地镜像目录不发 HTTP / `git:` 调外部 `git.exe` 克隆）、D2 缓存布局 `<project>/.matum/deps/<key>/`（`<key>` = `sha256("<归一化 source>\n<解析后版本>")` 前 16 位 hex，`.` 前缀使源树摘要天然排除缓存）、D3 获取后强制复算摘要与锁比对（无锁条目只打印不写锁）、D4 `tmp-<pid>` → `rename` 原子落位、D5 只允许 `https://` 且 `-c core.hooksPath= -c core.autocrlf=false`、不执行包内脚本、D6 `--fetch` CLI、D7 非目标（HTTP Registry / 依赖树递归 / 范围求解 / 写锁 / 签名）。备选 A～E 与否决理由齐备，I-01～I-12 逐条合规检查已写。同批同步：ADR 索引 0.8→0.9、文档索引 0.8→0.9、追踪矩阵 0.24→0.25、roadmap 0.26→0.27、`04-tech-selection.md` 0.3→0.4（外部工具表加 `git`，明确「不是库依赖、NFR-02 不变」）、`08-security-privacy.md` 0.3→0.4（§5 划清「禁止下载工具」与「获取被编译的依赖源码」的边界）、`plan/risks.md` 0.7→0.8（新增 RISK-18 全局 git 配置挟持，checksum 为唯一兜底）、status 0.51→0.52，三道门禁 0/0/0（站点 55 页）。**只有文档改动，无源码/测试改动**，固定点与 240/240 均为 TC-0033 那轮实测，本轮未复跑。`--fetch` 与缓存目录仍不存在，I-07 要求文档不得写成已实现（04/08 正文已加「当前未实现」标注）。 | `documents/adr/0020-dependency-fetch-boundary-and-cache.md`、`python tools/check_docs.py`、`python tools/doc_version.py --check`、`python tools/gen_docs_site.py --check` |
 | 2026-12-11T09:25:40+08:00 | **TC-0033 清单/锁一致性校验（未入库）**：新增 `src/depverify.c/.h`（ADR-0019 D4 四类判定：缺条目、多余条目、版本不符、同 source 歧义；匹配键为归一化 source 串而非别名/包 ID）、`--verify-lock <lock>` CLI（须配 `--manifest`；成功逐条打印 `dep=<alias> source=<s> version=<v|->` 与 `verified=<n>`）、`LockPackage.line` 定位锁块行。**只判定不动作**：不获取、不求解范围（只有 `*` 与精确相等）、不比校验和、不写锁（D5）。**T-16 ① 只读部分由此闭环**。自举前端零改动，固定点仍 `C441531D…0494F`。用例 231 → **240**（新增 `depverify` 套件 9 条），`.\verify.ps1` **240/240 `VERIFY OK`**；红阶段 0/9。 | `.\verify.ps1`（240/240）、`.\test.ps1 -Category depverify`（红 0/9 → 绿 9/9）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0033-manifest-lock-verify.md` |
 | 2026-12-11T09:17:38+08:00 | **TC-0032 源树摘要计算（未入库）**：新增 `src/sha256.c/.h`（FIPS 180-4 自写，零依赖）与 `src/checksum.c/.h`（按 ADR-0019 D3 口径：`<相对路径>\0<字节数>\0<文件 SHA-256 hex>\n` 按路径字节序拼接后再求摘要；排除 `.` 段与根层 `matum.lock`，符号链接报错）、`--checksum <dir>` CLI（只给此项时打印 `sha256:<hex>` 并退出 0）。**纯本地**：不联网、不读写锁文件、不做锁比对（ADR-0019 D5）。自举前端零改动，固定点仍 `C441531D…0494F`。用例 225 → **231**（新增 `checksum` 套件 6 条），`.\verify.ps1` **231/231 `VERIFY OK`**；红阶段 0/6。 | `.\verify.ps1`（231/231）、`.\test.ps1 -Category checksum`（红 0/6 → 绿 6/6）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0032-tree-checksum.md` |
 | 2026-12-11T08:50:18+08:00 | **TC-0031 依赖 spec 语法校验（未入库）**：新增 `src/depspec.c/.h`（ADR-0019 D1 三 scheme：`path:` 相对路径/`registry:` 两段 id + 精确 SemVer 或 `*`/`git:` 仅 `https://` + 7～40 位 hex rev；省略版本归一化为 `*`）、`--check-specs` CLI（须配 `--manifest <file>`，每条依赖打印 `spec=<alias> scheme=… target=… version=… rev=…`）、`ManifestDep.line` 与 `manifest_check_dep_specs`。**只解析不获取**：不访问网络、不算校验和、不写锁（ADR-0019 D5）；`--manifest` 单独使用时输出与退出码不变（两阶段边界，ADR-0019 D4）。自举前端零改动，固定点仍 `C441531D…0494F`。用例 201 → **225**（新增 `depspec` 套件 24 条），`.\verify.ps1` **225/225 `VERIFY OK`**；红阶段 0/24。 | `.\verify.ps1`（225/225）、`.\test.ps1 -Category depspec`（红 0/24 → 绿 24/24）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0031-dependency-spec-validation.md` |

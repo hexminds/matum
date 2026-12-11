@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.8
+version: 0.9
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-11
@@ -69,6 +69,7 @@ source_of_truth: true
 | [ADR-0017](./adr/0017-namespace-and-member-separators.md) | 分隔符定案：`::` 限定命名空间、`.` 访问成员（Accepted，T-16 ③ 已实现） |
 | [ADR-0018](./adr/0018-package-manifest-format-and-parse-boundary.md) | Package 清单格式与零依赖解析边界（Accepted，L3；T-16 ① 前置） |
 | [ADR-0019](./adr/0019-dependency-spec-and-lock-format.md) | 依赖 spec 语法与 `matum.lock` 固定格式（Accepted，L2；T-16 ① 下一片，实现未落地） |
+| [ADR-0020](./adr/0020-dependency-fetch-boundary-and-cache.md) | 依赖获取的编排边界与缓存布局（Accepted，L3；实现未落地） |
 
 ### 3.2 计划与状态
 
@@ -76,7 +77,7 @@ source_of_truth: true
 | --- | --- |
 | [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M4、任务组 T-01～T-16（T-09 废弃、T-16 四层模型）、执行顺序、门禁 G1/G2 |
 | [plan/status.md](./plan/status.md) | 当前实测状态与运行数字（**唯一允许写运行数字的地方**） |
-| [plan/risks.md](./plan/risks.md) | 风险登记册 RISK-01～RISK-17，含可观测触发信号与缓解 |
+| [plan/risks.md](./plan/risks.md) | 风险登记册 RISK-01～RISK-18，含可观测触发信号与缓解 |
 
 ### 3.3 流程（怎么做）
 

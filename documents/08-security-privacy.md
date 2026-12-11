@@ -1,10 +1,10 @@
 ---
 title: Matum 安全与隐私
 doc_id: SECURITY
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-11
 source_of_truth: true
 ---
 
@@ -60,6 +60,17 @@ Matum 是本地编译器，没有服务端、没有账号、没有遥测。本�
 - **构建期**：MSVC / Windows SDK / CMake，均由安装包提供，仓库不含二进制。
 - **测试与门禁**：Python 标准库、Node 内置模块，无 `package.json` 依赖树。
 - **禁止**：引入来源不明的脚本、从网络下载工具、把 `.exe`/`.dll` 提交入库。
+- **「工具」与「被编译的依赖源码」不是一回事**（ADR-0020）：上一条禁止的是下载**工具**
+  （编译器、汇编器、运行时、构建脚本执行器）。`--fetch` 取的是**要编译的源码树**，
+  它不进入本仓工具链、不被执行、只被读取和摘要校验。二者边界如下：
+  - 允许：按 ADR-0020 D5 调外部 `git` 克隆 `https://` 源，源码落到 `<project>/.matum/deps/`，
+    获取后强制复算源树摘要并与 `matum.lock` 比对；不匹配即拒绝。
+  - 仍然禁止：执行依赖包内的任何脚本（无 build script / `post-install` / `make` / `cmake`）；
+    `https://` 之外的任何源（`http://` / `ssh://` / `git://` / `file://` 一律拒绝）；
+    签名与可信来源校验（未实现，属 ADR-0020 D7 非目标）。
+  - 残留不可控面：外部 `git` 会读用户全局配置（`url.*.insteadOf`、代理、凭据助手），
+    本仓只清空 `core.*` 几项。同一 lock 在不同机器上可能取到不同远端，**checksum 比对是唯一兜底**（RISK-18）。
+  - **当前未实现**：`--fetch`、缓存目录、`git` 调用都不存在，本节登记的是已冻结决策（ADR-0020 Accepted）。
 
 ## 6. 许可与分发
 
