@@ -1,0 +1,7 @@
+version = 1
+
+[[package]]
+name = "demo.git"
+version = "0.2.0"
+source = "git:https://example.com/a.git#0123456789abcdef0123456789abcdef01234567"
+checksum = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

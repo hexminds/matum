@@ -1,0 +1,13 @@
+version = 1
+
+[[package]]
+name = "a.x"
+version = "0.1.0"
+source = "local:../math"
+checksum = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+[[package]]
+name = "b.y"
+version = "0.1.0"
+source = "local:../math"
+checksum = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

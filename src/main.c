@@ -13,6 +13,7 @@
 #include "manifest.h"
 #include "lockfile.h"
 #include "checksum.h"
+#include "depverify.h"
 #include "codegen.h"
 #include "utils.h"
 #include "platform/platform.h"
@@ -39,6 +40,8 @@ static void print_usage(const char *prog) {
     printf("              requires --manifest <file>, prints one line per dependency\n");
     printf("  --checksum <dir>      Print the source-tree checksum of a package root\n");
     printf("              (ADR-0019 D3); with no input file, print and exit\n");
+    printf("  --verify-lock <file>  Check matum.lock against the manifest entries,\n");
+    printf("              versions and source forms (ADR-0019 D4); requires --manifest\n");
     printf("  --lock <file>         Validate a matum.lock v1 file (format only);\n");
     printf("              with no input file, print the parsed packages and exit\n");
     printf("  --target=8086-rom     Emit a 16-bit real-mode ROM via external NASM\n");
@@ -533,6 +536,7 @@ int main(int argc, char **argv) {
     int check_specs = 0;
     const char *lock_file = NULL;
     const char *checksum_dir = NULL;
+    const char *verify_lock = NULL;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -564,6 +568,8 @@ int main(int argc, char **argv) {
             lock_file = argv[++i];
         } else if (strcmp(argv[i], "--checksum") == 0 && i + 1 < argc) {
             checksum_dir = argv[++i];
+        } else if (strcmp(argv[i], "--verify-lock") == 0 && i + 1 < argc) {
+            verify_lock = argv[++i];
         } else if (strcmp(argv[i], "--verbose") == 0) {
             g_verbose = 1;
         } else if (strncmp(argv[i], "--target=", 9) == 0) {
@@ -587,6 +593,10 @@ int main(int argc, char **argv) {
         fprintf(stderr, "error: --check-specs requires --manifest <file>\n");
         return 1;
     }
+    if (verify_lock && !manifest_file) {
+        fprintf(stderr, "error: --verify-lock requires --manifest <file>\n");
+        return 1;
+    }
 
     if (manifest_file) {
         Manifest manifest;
@@ -596,9 +606,22 @@ int main(int argc, char **argv) {
             manifest_free(&manifest);
             return 1;
         }
+        if (verify_lock) {
+            LockFile lock;
+            if (!lockfile_parse(verify_lock, &lock)) {
+                manifest_free(&manifest);
+                return 1;
+            }
+            int verify_ok = depverify_check(&manifest, &lock, manifest_file, verify_lock);
+            lockfile_free(&lock);
+            if (!verify_ok) {
+                manifest_free(&manifest);
+                return 1;
+            }
+        }
         if (!input_file) {
-            /* --check-specs 时输出是 spec 行，不再叠打印清单四字段 */
-            if (!check_specs)
+            /* --check-specs / --verify-lock 已各自输出结果，不再叠打印清单四字段 */
+            if (!check_specs && !verify_lock)
                 manifest_print(&manifest);
             manifest_free(&manifest);
             return 0;

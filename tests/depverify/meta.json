@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "清单与锁一致性",
+    "description": "通过 --manifest + --verify-lock 校验依赖条目集合、版本匹配与 source 形态（ADR-0019 D4），不获取、不求解、不写锁"
+  },
+  "en": {
+    "name": "Manifest/Lock Consistency",
+    "description": "Verify dependency entry set, version match and source form between matum.toml and matum.lock via --verify-lock per ADR-0019 D4"
+  },
+  "order": 21
+}

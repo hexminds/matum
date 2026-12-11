@@ -293,6 +293,7 @@ int lockfile_parse(const char *path, LockFile *lf) {
             lf->packages[lf->count].version = NULL;
             lf->packages[lf->count].source = NULL;
             lf->packages[lf->count].checksum = NULL;
+            lf->packages[lf->count].line = line_no;
             lf->count++;
             in_pkg = 1;
             key_index = 0;

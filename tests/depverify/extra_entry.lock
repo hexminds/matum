@@ -1,0 +1,13 @@
+version = 1
+
+[[package]]
+name = "acme.json"
+version = "1.2.3"
+source = "registry:acme.json"
+checksum = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+[[package]]
+name = "demo.math"
+version = "0.1.0"
+source = "local:../math"
+checksum = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

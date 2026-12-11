@@ -9,6 +9,7 @@ typedef struct {
     char *version;  /* 精确 SemVer */
     char *source;   /* local:<rel-path> | registry:<package-id> | git:<https-url>#<40 hex> */
     char *checksum; /* sha256:<64 位小写 hex> */
+    int line;       /* 该 [[package]] 块起始行，供一致性校验定位（TC-0033） */
 } LockPackage;
 
 typedef struct {
