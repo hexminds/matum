@@ -12,6 +12,7 @@ set(SOURCES
     src/ast.c
     src/parser.c
     src/module.c
+    src/manifest.c
     src/codegen.c
     src/codebuf.c
     src/ir/ir.c

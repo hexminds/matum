@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.45
+version: 0.46
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-11
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-11T02:24:04+08:00`（TC-0028 收口：`.\verify.ps1` 全量，Debug 产物；固定点由 `.\bootstrap.ps1 -NoClean` 测得）。上一轮 `2026-12-11T02:10:40+08:00` 为 TC-0027（167/167）|
-| 被测编译器 | `build/matumc.exe`：Debug **455 168 字节**、Release **229 376 字节**（与 TC-0025/0026/0027 相同：TC-0028 只改 `src/parser.c` 诊断级别 + 文档，不改产物体积量级）。§3 的 169 在 Debug 产物上实测；Release 全量未同轮复跑 |
-| 工作区基线提交 | `735d8a7 refactor(tests): TC-0027 存量源码迁移 :: 限定名`（18 文件，+173/−118）；TC-0028 改动尚未入库。更早为 `1b71b57`（TC-0026）、`2712624`（TC-0025）、`a23cf58`（TC-0024）、`791a514`（TC-0023）|
-| 工作区状态 | **未提交**：TC-0028 的 `src/parser.c` 兼容退出 + 2 条新用例 + 4 处存量补迁移 + 8 份受控文档（含本文件升版）；`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 测量时间 | `2026-12-11T08:07:34+08:00`（TC-0029 收口：`.\verify.ps1` 全量，Debug 产物；固定点由 `.\bootstrap.ps1 -NoClean` 测得）。上一轮 `2026-12-11T02:24:04+08:00` 为 TC-0028（169/169）|
+| 被测编译器 | `build/matumc.exe`：Debug **463 360 字节**、Release **233 472 字节**（TC-0028 为 455 168 / 229 376；新增 `src/manifest.c` 与 `--manifest` CLI 是唯一体积增量）。§3 的 184 在 Debug 产物上实测 |
+| 工作区基线提交 | `4eb5e5a chore(task-cards): 落盘 TC-0029 T-16 ①a 清单解析卡并 Confirmed`；TC-0029 改动尚未入库。更早为 `bc627f2`（ADR-0018）、`943e741`（TC-0028）、`735d8a7`（TC-0027）、`1b71b57`（TC-0026）|
+| 工作区状态 | **未提交**：新增 `src/manifest.c`/`src/manifest.h`、`tests/manifest/`（15 用例）、`CMakeLists.txt` 与 `src/main.c` 的 `--manifest` 接线、本文件升版；另修正 ADR-0018 frontmatter 的 `status: Proposed` → `Accepted`（正文与提交说明早已是 Accepted，属元数据笔误）。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
 
 > **本轮没有代码改动，失败在第一道门：CMake 配置。** VS 已从 MSVC 14.51.36231 升到 **14.52.37025**，而 `build/CMakeCache.txt` 钉着旧编译器绝对路径，`verify.ps1` 停在 `cmake -B build`（`The C compiler identification is unknown`），退出码 1。`.\build.ps1 -Clean` 白名单清理后重建恢复。判定与修法已写进 `09-operations.md` §4 坑表；**修的是缓存不是代码**。
 
@@ -47,7 +47,7 @@ source_of_truth: true
 
 | 项 | 结果 | 命令 |
 | --- | --- | --- |
-| 完整构建 + 测试 | **成功**，`build/matumc.exe` Debug **455 168** / Release **229 376** 字节 | `.\build.ps1` |
+| 完整构建 + 测试 | **成功**，`build/matumc.exe` Debug **463 360** / Release **233 472** 字节 | `.\build.ps1` |
 | 只构建 | **成功** | `.\build.ps1 -SkipTest` |
 | 生成器 | Ninja（`…\VS\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe`） | 脚本自动探测 |
 | 白名单清理 | **成功**，只删 4 个生成路径，`.ai/`、`.githooks/`、`tests/*.asm` 存活 | `.\build.ps1 -Clean` |
@@ -61,7 +61,9 @@ source_of_truth: true
 ## 3. 测试
 
 命令：`.\verify.ps1`（文档门禁 + 构建 + 全量测试），本轮 Debug 产物
-结果：**169 通过 / 0 失败 / 16 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（455 168 字节），`2026-12-11T02:22:33`。
+结果：**184 通过 / 0 失败 / 17 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（463 360 字节），`2026-12-11T08:04`。
+
+> 169 → 184 的差额全部来自 TC-0029 新增的 `manifest` 套件（15 条）：`compile_error` 10 条（未知字段、非法值类型/数组、重复字段、重复 `dependencies`、缺必填、非法标识符、非法 `id`、非法 SemVer、文件不存在）+ 编译器 stdout 断言 4 条（最小清单、含依赖、注释/空白、空依赖表）+ 与源文件共存 1 条（`--manifest` + `.mtm` 仍正常编译运行）。`manifest` 的 stdout 断言在套件内实现（与 `basics/scope_token_lex` 同法）：共享 runner 的 `run` 型断言的是**产物程序**输出，而 `--manifest` 单独使用时输出者是编译器本身。红阶段该套件不存在（`Category not found` 直接 exit 1），绿阶段 15/15。
 
 > 167 → 169 的差额全部来自 TC-0028：`modules` 18 → 20（`test_compat_exit_base`、`test_compat_exit_new_type` 两条旧写法 `compile_error`）。`legacy_dot_hint` 由自定义 warning 断言段改写为 error 断言，用例数不变。红阶段 modules 17/20（3 FAIL）；补修 TC-0027 扫描遗漏的 4 处旧写法后转绿。
 
@@ -109,7 +111,8 @@ source_of_truth: true
 | control_flow | 1/1 | functions | 5/5 |
 | datatypes | 35/35 | io | 3/3 |
 | jsonc | 6/6 | rom8086 | 14/14 |
-| **合计** | **169/169** | | |
+| manifest | 15/15 | | |
+| **合计** | **184/184** | | |
 
 > 152 → 153 是 `rom8086` 套件（TC-0020）：新增 `s3_ram`（可写数据段 5 项逐字符）、`image`（64KB + 校验和 + 复位向量 + 数据镜像契约）、`reject_local_address`（取局部地址），删掉 `reject_write_global` 与 `reject_deref_write`（写门禁已撤销，负向用例失去意义）。145 → 152 是 `rom8086` 套件（TC-0019）。139 → 142 的差额全部来自 `bootstrap` 套件（TC-0016）：容量超限的 3 条 stage1 用例。更早 132 → 139 的差额全部来自 `asm` 套件（TC-0015）：5 条 `compile_error` + 1 条正向 `inline_asm_features` + 1 条 `inline_asm_symbol_index`。再往前 131 → 132 是 `limits/test_big_frame_locals`（TC-0012）：600 个局部变量撑出 4 832 B 帧，因为槽位复用之后 6000 条语句的 `main` 帧只有 16 B，`test_many_statements` 不再走 `emit_stack_alloc` 的探测分支，BUG-011 的回归证明会失效——局部变量不参与复用，所以由它接住这段覆盖。
 >
@@ -130,8 +133,8 @@ source_of_truth: true
 | 入口汇总（干净工作区） | `VERIFY OK（docs-only）`，退出码 0 | `.\verify.ps1 -DocsOnly` |
 | 文档一致性 | 0 error / 0 warning | `python tools/check_docs.py` |
 | 门禁自检 | `SELFTEST OK：9/9` | `python tools/check_docs.py --selftest` |
-| 版本锁 | 0 error（比对 **51** 份已纳入版本锁的文档） | `python tools/doc_version.py --check` |
-| 文档站点 | 与 `documents/site/` 产物一致（**52** 页；注意 `--check` 在 `documents/site/` 不存在时直接报错，`-Clean` 之后要先跑一次 `gen_docs_site.py`） | `python tools/gen_docs_site.py --check` |
+| 版本锁 | 0 error（比对 **52** 份已纳入版本锁的文档） | `python tools/doc_version.py --check` |
+| 文档站点 | 与 `documents/site/` 产物一致（**53** 页；注意 `--check` 在 `documents/site/` 不存在时直接报错，`-Clean` 之后要先跑一次 `gen_docs_site.py`） | `python tools/gen_docs_site.py --check` |
 
 **版本锁已进入真实周期。** 2026-11-15 的两条提交（`a2063d9`、`bce50f7`）把 46 份受控文档纳入 HEAD，此后改动正文必须同步升版。已做负向验证：给 `01-charter.md` 追加一行注释而不升版，`doc_version.py` 报
 
@@ -181,7 +184,7 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 #    -NoClean 跳过清理：默认路径会在 tests/_test_tmp 的批量删除处被宿主配额拦下（BUG-004）
 .\bootstrap.ps1 -NoClean
 
-# 4) 测试（预期 161 / 0 失败 / 16 套件；rom8086 需要外部 nasm + bochs，缺了会少 14 个）
+# 4) 测试（预期 184 / 0 失败 / 17 套件；rom8086 需要外部 nasm + bochs，缺了会少 14 个）
 .\test.ps1
 
 # 5) 白名单清理（只删 build/、tests/test_reports/、tests/_test_tmp/、documents/site/）
@@ -204,6 +207,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-11T08:07:34+08:00 | **TC-0029 `matum.toml` 受限清单解析（未入库）**：新增 `src/manifest.c/.h`（手写受限 TOML：`[package]`、双引号字符串、`dependencies = { alias = "spec" }` 内联表、`#` 行注释；白名单外字段/类型/重复字段/缺必填/非法标识符/非法 `id`（须 `owner.name` 两段）/非法 SemVer 全部 `error:`）、`--manifest <file>` CLI（无输入文件时打印 `name/id/version/deps` 四行并退出 0；与 `.mtm` 共存时校验后继续编译）、`CMakeLists.txt` 接线。自举前端零改动，固定点仍 `C441531D…0494F`（stage1 = stage2）。用例 169 → **184**（新增 `manifest` 套件 15 条），`.\verify.ps1` **184/184 `VERIFY OK`**。同时修正 ADR-0018 frontmatter `status: Proposed` → `Accepted`（与正文/提交说明一致）。 | `.\verify.ps1`（184/184）、`.\test.ps1 -Category manifest`（15/15）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0029-manifest-toml-parser.md` |
 | 2026-12-11T02:24:04+08:00 | **TC-0028 兼容退出（未入库）**：`src/parser.c` 的 `warn_alias_dot` → `error_alias_dot`（设 `had_error`、退出码非 0，文案前缀 `warning:`→`error:`、后半句沿用冻结措辞），5 处调用点全改；旧 `m.name` 静态限定由提示升为 error。按用户决策**自举前端 `is_sep()` 保留不动**（无 alias 概念，不存在旧限定可升 error），固定点 `C441531D…0494F` 未变。新增 `test_compat_exit_base`/`test_compat_exit_new_type` 两条 `compile_error`，`legacy_dot_hint` 由 warning 断言改写为 error 断言。补修 TC-0027 扫描遗漏 4 处（无 `as` 导入的 `ns_b.value()`、`test_scope_types` 的 `a.color()`）。用例 167 → **169**（`modules` 18→20），`.\verify.ps1` **169/169 `VERIFY OK`**、门禁 0/0/0；红阶段 modules 17/20。文档转正 7 份 + ADR-0016 D1.3 标注收口，各 +0.1；T-16 ③ 分隔符规则 Done（四层模型整体仍未实现）。 | `.\verify.ps1`（169/169）、`.\test.ps1 -Category modules`（红 17/20 → 绿 20/20）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0028-...md` |
 | 2026-12-11T02:10:40+08:00 | **TC-0027 存量源码 `::` 迁移（未入库）**：14 文件 103 行——枚举变体 `Color.RED`→`Color::RED`（含 `src/lib/jsonc.mtm` 63 处 `JsonError::`/`JsonType::`）、别名限定 `a.value()`→`a::value()` / `a.Point`→`a::Point` / `a.Color.RED`→`a::Color::RED`。实例成员（`self.err`/`v.kind`/`p.a`）、`module`/`import` 名中的 `.` 全部保留；TC-0025 专项用例（`test_scope_*`/`test_legacy_dot_hint`）不动。红阶段静态扫描 111 处残留 → 绿 0；`.\verify.ps1` **167/167、`VERIFY OK`**（用例数与迁移前一致）、门禁 0/0/0；固定点 `C441531D…0494F` 未变（未改 `matumc.mtm`）。`test_namespace_private` 诊断仍匹配（内部归一名仍是 `a.hidden`） | 静态扫描（红 111／绿 0）、`.\verify.ps1`（167/167）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0027-...md` |
 | 2026-12-11T01:47:24+08:00 | **TC-0026 自举前端 `::` 词法 + 过渡解析（未入库）**：根 `matumc.mtm` 追加 `TOK_SCOPE=48`、`::` 优先于单冒号、`:::` 拆 `::`+`:`；新增 `is_sep()` 让 4 处 struct 字段链等价接受 `.`/`::`（迁移期过渡态）。**卡的「五类静态位置 + 3 条 stage1 别名/枚举用例」在自举前端无承载对象**（只有 struct 子集，无 enum/import/alias），经用户 2026-12-11 决策改为词法对齐 + 过渡解析，三条语义用例记为卡偏离项；C 前端未改。用例 166 → **167**（`bootstrap` 24→25：`stage1_scope_fields`）。`.\verify.ps1` **167/167、`VERIFY OK`**、文档门禁 0/0/0；红阶段 bootstrap 24/25。固定点由 `4E495AFA…7BBA6C` 变为 **`C441531D…0494F`**（stage1=stage2 相等，I-05 成立） | `.\verify.ps1`（167/167）、`.\test.ps1 -Category bootstrap`（红绿两轮）、`.\bootstrap.ps1 -NoClean`（新 SHA）、`.ai/task-cards/TC-0026-...md` |

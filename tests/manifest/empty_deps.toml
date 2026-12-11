@@ -1,0 +1,5 @@
+[package]
+name = "nodeps"
+id = "d.nodeps"
+version = "0.1.0"
+dependencies = { }

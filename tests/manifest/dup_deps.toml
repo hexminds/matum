@@ -1,0 +1,6 @@
+[package]
+name = "x"
+id = "d.x"
+version = "1.0.0"
+dependencies = { a = "path:../a" }
+dependencies = { b = "path:../b" }

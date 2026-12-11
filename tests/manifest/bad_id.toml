@@ -1,0 +1,4 @@
+[package]
+name = "x"
+id = "nodot"
+version = "1.0.0"

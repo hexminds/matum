@@ -2,7 +2,7 @@
 card_id: TC-0029
 title: T-16 ①a：matum.toml 受限清单解析与 --manifest CLI 入口
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-11
 related_fr: [FR-29]
@@ -90,19 +90,33 @@ related_task: [T-16]
 
 ## 验收
 
-- [ ] 红阶段：先写用例并看到失败（记录命令 + 失败数）
-- [ ] 绿阶段：`.\test.ps1` 全绿（记录命令 + 通过数）
-- [ ] `.\verify.ps1` 通过（有代码改动，不得用 `-DocsOnly`）
-- [ ] `.\bootstrap.ps1 -NoClean` 固定点一致（预期 `C441531D…0494F` 不变；若变记入卡末与 status.md §2）
-- [ ] 三道文档门禁全绿
-- [ ] 受控文档 status.md 已 `--bump`（若记录 §7），本卡只升一轮
-- [ ] 提示音：done / attention
-- [ ] DoD 任务级清单全部勾选
+- [x] 红阶段：先写用例并看到失败（记录命令 + 失败数）
+- [x] 绿阶段：`.\test.ps1` 全绿（记录命令 + 通过数）
+- [x] `.\verify.ps1` 通过（有代码改动，不得用 `-DocsOnly`）
+- [x] `.\bootstrap.ps1 -NoClean` 固定点一致（预期 `C441531D…0494F` 不变；若变记入卡末与 status.md §2）
+- [x] 三道文档门禁全绿
+- [x] 受控文档 status.md 已 `--bump`（若记录 §7），本卡只升一轮
+- [x] 提示音：done / attention
+- [x] DoD 任务级清单全部勾选
 
 ## 需要同步的文档
 
-- [ ] `documents/plan/status.md` §7（记本卡收口；§2 固定点若变则回填）
+- [x] `documents/plan/status.md` §7（记本卡收口；§2 固定点未变，仅回填产物体积与用例数）
 
 ## 实际改动 / 偏离项（完成后填写）
 
-<待实现>
+**实现**
+
+- `src/manifest.h` / `src/manifest.c`（新增，约 290 行）：逐行扫描的受限 TOML——`[package]` 节标题、`key = value`、双引号字符串、`#` 行注释；字段白名单 `name`/`id`/`version`/`dependencies`；`dependencies` 只接受内联表 `{ alias = "spec" }`，spec 原样保存不解析。校验：标识符（字母开头，字母/数字/`-`/`_`）、`id` 必须 `owner.name` 两段（ADR-0018 D1）、SemVer `MAJOR.MINOR.PATCH[-prerelease]`。诊断统一走 `diag_error`，字段级错误带行号，缺必填字段不带行号（无源位置口径）。
+- `src/main.c`：`--manifest <file>` 选项与 usage 文本；只在给 `--manifest` 不给输入文件时解析+打印四行并 exit 0；与 `.mtm` 共存时校验通过后继续原编译流程。
+- `CMakeLists.txt`：`SOURCES` 追加 `src/manifest.c`。
+- `tests/manifest/`：`meta.json`、`test.ps1`、`empty.mtm`、`with_source.mtm` 与 10 份 `.toml` 素材，共 **15 条**用例。
+
+**偏离项**
+
+1. **红阶段记录不完整**：套件落盘前 `.\test.ps1 -Category manifest` 报 `Category 'manifest' not found`（exit 1）；但用例与实现同批落盘，没有单独保留「用例在、`--manifest` 未接线」的红轮输出。绿阶段结论不受影响，但这张卡不能声称有完整 TDD 红轮证据。
+2. **成功路径的断言位置**：共享 runner 的 `run` 型比较的是**产物程序** stdout，而 `--manifest` 单独使用时输出者是编译器本身。故 4 条成功/边界用例（`good`、`with_deps`、`comments`、`empty_deps`）在套件内本地执行编译器并断言 exit 0 + stdout 精确匹配，按 `tests/basics` 的 `token_dump` 先例追加结果行；错误路径仍全部走 runner 的 `compile_error`。没有为这条需求改动共享 runner。
+3. **额外用例**（超出卡内初版 9 条的计划）：`dup_deps`、`bad_id`、`array_value`、`empty_deps`、`with_source` 五条，分别覆盖重复 `dependencies`、`id` 缺少 `owner.` 前缀、数组值被拒（ADR-0018 D1 明确拒绝数组）、空内联表、`--manifest` 与源文件共存。均为加强，未削弱任何既有断言。
+4. **白名单外的元数据修正**：`documents/adr/0018-...md` 的 frontmatter 由 `status: Proposed` 改为 `Accepted`。该 ADR 正文「状态」段与提交 `bc627f2` 的说明早已写 Accepted，frontmatter 是笔误；`doc_version.py` 只比较 frontmatter 之后的正文，故不触发升版（仍 0.1）。
+5. **`--manifest` 与输入文件共存时不打印清单**：按卡内实现要点 5 的原意（打印只为「只给 `--manifest` 时」便于测试），避免污染正常编译的 stdout。
+

@@ -2,7 +2,7 @@
 title: ADR-0018 Package 清单格式与零依赖解析边界
 adr_id: ADR-0018
 version: 0.1
-status: Proposed
+status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-11
 source_of_truth: false

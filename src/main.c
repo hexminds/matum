@@ -10,6 +10,7 @@
 #include "lexer.h"
 #include "parser.h"
 #include "module.h"
+#include "manifest.h"
 #include "codegen.h"
 #include "utils.h"
 #include "platform/platform.h"
@@ -30,6 +31,8 @@ static void print_usage(const char *prog) {
            platform_path_list_separator());
     printf("  --config <file>       Read library search directories from a JSON file\n");
     printf("              (keys: \"lib_paths\" array or \"lib_path\" string)\n");
+    printf("  --manifest <file>     Validate a restricted matum.toml manifest;\n");
+    printf("              with no input file, print the resolved fields and exit\n");
     printf("  --target=8086-rom     Emit a 16-bit real-mode ROM via external NASM\n");
     printf("              (`nasm -f bin`); needs MATUM_NASM or nasm on PATH\n");
     printf("  --verbose   Verbose output\n");
@@ -518,6 +521,7 @@ int main(int argc, char **argv) {
     const char *cli_lib_paths[16];
     int cli_lib_path_count = 0;
     const char *config_file = NULL;
+    const char *manifest_file = NULL;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -541,6 +545,8 @@ int main(int argc, char **argv) {
                 cli_lib_paths[cli_lib_path_count++] = argv[++i];
         } else if (strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
             config_file = argv[++i];
+        } else if (strcmp(argv[i], "--manifest") == 0 && i + 1 < argc) {
+            manifest_file = argv[++i];
         } else if (strcmp(argv[i], "--verbose") == 0) {
             g_verbose = 1;
         } else if (strncmp(argv[i], "--target=", 9) == 0) {
@@ -558,6 +564,18 @@ int main(int argc, char **argv) {
             fprintf(stderr, "unknown option: %s\n", argv[i]);
             return 1;
         }
+    }
+
+    if (manifest_file) {
+        Manifest manifest;
+        if (!manifest_parse(manifest_file, &manifest))
+            return 1;
+        if (!input_file) {
+            manifest_print(&manifest);
+            manifest_free(&manifest);
+            return 0;
+        }
+        manifest_free(&manifest);
     }
 
     if (!input_file) {

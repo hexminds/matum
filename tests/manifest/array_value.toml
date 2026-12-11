@@ -1,0 +1,4 @@
+[package]
+name = ["x"]
+id = "d.x"
+version = "1.0.0"

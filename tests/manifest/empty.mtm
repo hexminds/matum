@@ -1,0 +1,4 @@
+// manifest 套件共用的最小源文件：只验证 --manifest 解析，不执行业务逻辑。
+function main(): int {
+    return 0;
+}

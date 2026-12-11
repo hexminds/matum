@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "Package 清单解析",
+    "description": "通过 --manifest 读取受限 TOML 的 matum.toml，校验名称/ID/版本/依赖字段与错误路径"
+  },
+  "en": {
+    "name": "Manifest Parsing",
+    "description": "Read a restricted TOML matum.toml via --manifest and validate name/id/version/dependencies fields and error paths"
+  },
+  "order": 17
+}

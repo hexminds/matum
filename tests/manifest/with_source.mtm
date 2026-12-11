@@ -1,0 +1,5 @@
+// --manifest 与源文件共存：清单校验通过后仍按原流程编译并运行。
+function main(): int {
+    print(42);
+    return 0;
+}

@@ -1,0 +1,6 @@
+# 含内联依赖表（spec 只当字符串存，ADR-0018 D1）
+[package]
+version = "0.1.0"
+id = "demo.app"
+name = "app"          # 字段顺序颠倒 + 行尾注释均可
+dependencies = { math = "path:../math", json = "registry:v1" }

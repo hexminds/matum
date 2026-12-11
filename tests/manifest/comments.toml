@@ -1,0 +1,6 @@
+# leading comment
+[package]   # section comment
+
+name = "spaced"   # trailing comment
+id = "t.spaced"
+version = "2.0.0"

@@ -1,0 +1,5 @@
+# 最小合法清单（ADR-0018 D1）
+[package]
+name = "hello"
+id = "demo.hello"
+version = "1.2.3"
