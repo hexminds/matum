@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.15
+version: 0.16
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-11
@@ -152,6 +152,7 @@ tests/basics/test_invalid_literal.mtm:3:11: error: invalid binary literal '0b102
 tests/class/test_class_err_new_unknown.mtm:2: error: new on unknown class
 tests/asm/inline_asm_ptr.mtm:7: error: inline asm: 'ptr' is not part of the inline asm syntax
 tests/modules/cycle_b.mtm:3: error: circular import
+tests/depspec/registry_single.toml:6: error: invalid dependency spec 'registry:v1' for alias 'a': registry id must be of the form owner.name
 error: cannot read config file 'matum.json'
 ```
 
@@ -173,6 +174,7 @@ matumc [options] <input.mtm>
   -L, --lib-path <dir> 追加库搜索目录（可重复；值内可用 ; / : 分隔）
   --config <file>      从 JSON 读 lib_paths / lib_path
   --manifest <file>    校验受限 TOML 清单（ADR-0018）；只给此项时打印 name/id/version/deps 并退出 0
+  --check-specs        逐条校验 dependencies 的 spec 语法（ADR-0019 D1，只解析不获取）；须配合 --manifest，每条依赖打印一行归一化 spec
   --lock <file>        校验 matum.lock v1 格式（ADR-0019，只读不获取）；只给此项时打印包列表并退出 0
   --tokens|--ast|--ir  打印中间表示（只针对输入文件）
   --target=8086-rom    发射 16 位实模式 ROM（ADR-0014，见 §11）

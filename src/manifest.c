@@ -9,6 +9,7 @@
 #include <string.h>
 #include <ctype.h>
 #include "manifest.h"
+#include "depspec.h"
 #include "utils.h"
 
 void manifest_init(Manifest *m) {
@@ -172,6 +173,7 @@ static int parse_deps(char **pp, const char *path, int line, Manifest *m) {
         m->deps = tmp;
         m->deps[m->dep_count].alias = safe_strdup(alias);
         m->deps[m->dep_count].spec = spec;
+        m->deps[m->dep_count].line = line;
         m->dep_count++;
         p = skip_ws(p);
         if (*p == ',') { p++; continue; }
@@ -300,5 +302,19 @@ int manifest_parse(const char *path, Manifest *m) {
 
     free(text);
     if (!ok) manifest_free(m);
+    return ok;
+}
+
+int manifest_check_dep_specs(const Manifest *m, const char *path) {
+    int ok = 1;
+    for (int i = 0; i < m->dep_count; i++) {
+        DepSpec spec;
+        if (!depspec_parse(m->deps[i].spec, m->deps[i].alias, path, m->deps[i].line, &spec)) {
+            ok = 0; /* 继续校验剩余条目，一次把非法 spec 报全 */
+            continue;
+        }
+        depspec_print(m->deps[i].alias, &spec);
+        depspec_free(&spec);
+    }
     return ok;
 }

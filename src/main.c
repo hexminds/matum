@@ -34,6 +34,8 @@ static void print_usage(const char *prog) {
     printf("              (keys: \"lib_paths\" array or \"lib_path\" string)\n");
     printf("  --manifest <file>     Validate a restricted matum.toml manifest;\n");
     printf("              with no input file, print the resolved fields and exit\n");
+    printf("  --check-specs         Validate every 'dependencies' spec (ADR-0019);\n");
+    printf("              requires --manifest <file>, prints one line per dependency\n");
     printf("  --lock <file>         Validate a matum.lock v1 file (format only);\n");
     printf("              with no input file, print the parsed packages and exit\n");
     printf("  --target=8086-rom     Emit a 16-bit real-mode ROM via external NASM\n");
@@ -525,6 +527,7 @@ int main(int argc, char **argv) {
     int cli_lib_path_count = 0;
     const char *config_file = NULL;
     const char *manifest_file = NULL;
+    int check_specs = 0;
     const char *lock_file = NULL;
 
     for (int i = 1; i < argc; i++) {
@@ -551,6 +554,8 @@ int main(int argc, char **argv) {
             config_file = argv[++i];
         } else if (strcmp(argv[i], "--manifest") == 0 && i + 1 < argc) {
             manifest_file = argv[++i];
+        } else if (strcmp(argv[i], "--check-specs") == 0) {
+            check_specs = 1;
         } else if (strcmp(argv[i], "--lock") == 0 && i + 1 < argc) {
             lock_file = argv[++i];
         } else if (strcmp(argv[i], "--verbose") == 0) {
@@ -572,12 +577,23 @@ int main(int argc, char **argv) {
         }
     }
 
+    if (check_specs && !manifest_file) {
+        fprintf(stderr, "error: --check-specs requires --manifest <file>\n");
+        return 1;
+    }
+
     if (manifest_file) {
         Manifest manifest;
         if (!manifest_parse(manifest_file, &manifest))
             return 1;
+        if (check_specs && !manifest_check_dep_specs(&manifest, manifest_file)) {
+            manifest_free(&manifest);
+            return 1;
+        }
         if (!input_file) {
-            manifest_print(&manifest);
+            /* --check-specs 时输出是 spec 行，不再叠打印清单四字段 */
+            if (!check_specs)
+                manifest_print(&manifest);
             manifest_free(&manifest);
             return 0;
         }

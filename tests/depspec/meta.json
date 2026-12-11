@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "依赖 spec 语法",
+    "description": "通过 --manifest <file> --check-specs 校验 dependencies 的 path:/registry:/git: 三 scheme 语法与错误路径（ADR-0019 D1）"
+  },
+  "en": {
+    "name": "Dependency Spec Syntax",
+    "description": "Validate path:/registry:/git: dependency spec syntax via --manifest <file> --check-specs per ADR-0019 D1, including error paths"
+  },
+  "order": 19
+}

@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.21
+version: 0.22
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-11
@@ -49,7 +49,7 @@ source_of_truth: true
 | FR-26 | 命令行接口 | `06-low-level-design.md` §7 | — | `src/main.c` | `basics/`、`libpath/`、`test.ps1` 参数；`--help` 文案与实现对照 | — | 已覆盖 |
 | FR-27 | 规模上限与按需扩容 | `05-high-level-design.md` §3（自举固定数组） | — | `src/util/`、`matumc.mtm` | `limits/test_many_symbols`（5000 结构体 / 枚举常量 / 全局变量 / 函数）、`limits/test_many_literals`（5000 字符串 + 5000 浮点，TC-0011） | T-08 | 部分 |
 | FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`） | `06-low-level-design.md` §11 | ADR-0014、ADR-0015、ADR-0013 §5 | `src/backend/backend_8086.*`、`src/backend/inline_asm.c`、`src/platform/rom8086/` | `rom8086/`：`smoke`、`emit_loop`、`s2_tables`、`s2_arith`、`s3_ram`、`s3b_seg`、`image`；`compile_error`：`reject_f64`、`reject_i64`、`reject_literal_range`、`reject_local_array`、`reject_local_address`、`reject_data_budget`；`run`：`data_budget_boundary`（含 0xE001 拒绝面）；x64 侧目标拒绝：`asm/inline_asm_seg_x64`、`asm/inline_asm_far_x64` | T-15（S3c 起：自实现中断服务） | 已覆盖（S3b 子集 + 数据段预算守卫） |
-| FR-29 | 四层代码组织模型（Package / Module / Namespace / Symbol），目标态 | `01-charter.md` §3.3、`05-high-level-design.md` §2、`06-low-level-design.md` §1、`02-glossary.md` §1.1 | ADR-0016、ADR-0018（清单格式与解析边界）、ADR-0019（依赖 spec 与锁文件，Accepted，实现未落地；ADR-0005 已 Superseded，仍为当前实现） | 无（目标未实现；现状仍见 FR-17 / FR-18 行） | 无（每个落地切片须补正例 + 循环依赖/可见性 `compile_error` 断言 + 固定点复验） | T-16（按切片开卡；③ 已收口，① 的清单读取（TC-0029）与锁解析（TC-0030）已落地） | 缺口（目标已立项，③ 分隔符规则已实现，① 清单/锁读取已实现，依赖获取与版本求解未动） |
+| FR-29 | 四层代码组织模型（Package / Module / Namespace / Symbol），目标态 | `01-charter.md` §3.3、`05-high-level-design.md` §2、`06-low-level-design.md` §1、`02-glossary.md` §1.1 | ADR-0016、ADR-0018（清单格式与解析边界）、ADR-0019（依赖 spec 与锁文件，Accepted，实现未落地；ADR-0005 已 Superseded，仍为当前实现） | 无（目标未实现；现状仍见 FR-17 / FR-18 行） | 无（每个落地切片须补正例 + 循环依赖/可见性 `compile_error` 断言 + 固定点复验） | T-16（按切片开卡；③ 已收口，① 的清单读取（TC-0029）、锁解析（TC-0030）与 spec 语法校验（TC-0031）已落地） | 缺口（目标已立项，③ 分隔符规则已实现，① 清单/锁读取与 spec 语法已实现，依赖获取与版本求解未动） |
 
 ## 2. 非功能需求
 

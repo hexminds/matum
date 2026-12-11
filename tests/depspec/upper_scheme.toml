@@ -1,0 +1,6 @@
+# TC-0031 依赖 spec 语法校验：scheme 大小写敏感
+[package]
+name = "spec"
+id = "test.spec"
+version = "0.1.0"
+dependencies = { a = "Path:../math" }

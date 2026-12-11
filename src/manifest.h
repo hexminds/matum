@@ -7,6 +7,7 @@
 typedef struct {
     char *alias;
     char *spec;
+    int line; /* 该条依赖在 matum.toml 中的行号，供 spec 语法诊断定位（TC-0031） */
 } ManifestDep;
 
 typedef struct {
@@ -33,5 +34,10 @@ void manifest_print(const Manifest *m);
 int manifest_valid_ident(const char *s);
 int manifest_valid_package_id(const char *s);
 int manifest_valid_semver(const char *s);
+
+/* 依赖 spec 语法校验（TC-0031，ADR-0019 D1）：逐条解析 `dependencies` 的值，
+ * 通过则按 depspec_print 契约打印，任一失败返回 0。属**独立第二阶段**——
+ * manifest_parse 仍把 spec 当原样字符串（ADR-0018 D1 / ADR-0019 D4）。 */
+int manifest_check_dep_specs(const Manifest *m, const char *path);
 
 #endif /* MANIFEST_H */

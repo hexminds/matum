@@ -13,6 +13,7 @@ set(SOURCES
     src/parser.c
     src/module.c
     src/manifest.c
+    src/depspec.c
     src/lockfile.c
     src/codegen.c
     src/codebuf.c
