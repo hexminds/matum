@@ -23,6 +23,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -96,8 +98,20 @@ def find_compiler():
 
 # ---------------------------------------------------------------- 执行 ROM
 
-def run_rom(bochs, image, workdir, tag):
-    """用 Bochs 跑一个 ROM，返回（合并后的 stdout 文本，bochsrc 内容）。"""
+def run_rom(bochs, image, workdir, tag, stop_on=None):
+    """用 Bochs 跑一个 ROM，返回（过滤后的 stdout 文本）。
+
+    两个约束来自实测（2026-12-11，BUG 记录在 09-operations）：
+
+    1. **这些 ROM 打完证据就原地自旋，不会自己退出**。以前用
+       `communicate(timeout=20)` 等它退出，于是每个用例都白等 20 秒，
+       整条套件跑一轮要两三分钟。给了 stop_on（整行相等的证据串）时，
+       一看到就 kill，省掉等待。
+    2. **Bochs 在等待期间每帧刷一行 `libpng warning: iCCP: ...`**
+       （它自带 PNG 资源的 sRGB profile 不合规，与客户机程序无关）。
+       这行一律丢弃，报告里不再被它淹没；其它行原样保留，包括真正的
+       Bochs 报错——不能把错误也一起吞掉。
+    """
     cfg = os.path.join(workdir, tag + ".bochsrc")
     out = os.path.join(workdir, tag + ".stdout")
     log = os.path.join(workdir, tag + ".bochs.log")
@@ -124,12 +138,37 @@ def run_rom(bochs, image, workdir, tag):
         stderr=subprocess.STDOUT,
         cwd=workdir,
     )
+
+    chunks = []
+    seen = threading.Event()
+
+    def pump():
+        # 读线程独占管道，主线程只等事件——不用 communicate 的「等进程退出」语义。
+        for raw in iter(proc.stdout.readline, b""):
+            line = raw.decode("utf-8", "replace")
+            if line.startswith("libpng warning:"):
+                continue
+            chunks.append(line)
+            if stop_on is not None and line.strip() == stop_on:
+                seen.set()
+                break
+        seen.set()  # EOF：进程自己退了（或已被 kill）
+
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    deadline = time.monotonic() + PORT_E9_TIMEOUT
+    while not seen.is_set() and time.monotonic() < deadline:
+        time.sleep(0.02)
+
+    if proc.poll() is None:
+        proc.kill()  # 证据到手（或超时）即收工——这些 ROM 停在 _halt 自旋，不会退出
+    reader.join(timeout=5.0)
     try:
-        data, _ = proc.communicate(timeout=PORT_E9_TIMEOUT)
+        proc.wait(timeout=5.0)
     except subprocess.TimeoutExpired:
-        proc.kill()
-        data, _ = proc.communicate()
-    text = (data or b"").decode("utf-8", "replace")
+        pass
+
+    text = "".join(chunks)
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     return text
@@ -185,7 +224,7 @@ def case_smoke(report, nasm, bochs, workdir):
     ok = proc.returncode == 0 and os.path.isfile(image)
     detail = "nasm exit=%d" % proc.returncode
     if ok:
-        text = run_rom(bochs, image, workdir, "smoke")
+        text = run_rom(bochs, image, workdir, "smoke", stop_on="MATUM-SMOKE")
         ok = "MATUM-SMOKE" in text
         detail = "MATUM-SMOKE" if ok else text.strip().splitlines()[-1:] or ""
         if not ok:
@@ -237,7 +276,7 @@ def case_emit_loop(report, compiler, nasm, bochs, workdir):
             ok = False
             detail = "复位向量首字节 0x%02X != 0xEA" % image[0xFFF0]
     if ok:
-        text = run_rom(bochs, bin_path, workdir, "emit_loop")
+        text = run_rom(bochs, bin_path, workdir, "emit_loop", stop_on="OK")
         ok = "OK" in text
         if not ok:
             detail = "Bochs 输出里没有 OK"
@@ -289,15 +328,15 @@ def case_positive_exact(report, compiler, nasm, bochs, workdir, src_name,
     """正向：断言 0xE9 上的整串输出与 expect 逐字符相等（不是子串包含）。
 
     逐项检查的用例每项输出一个字符，子串匹配会让「多输出了几项」也算过，
-    所以这类用例要求**整行相等**。Bochs 自己会往 stdout 打无关警告
-    （如 `libpng warning: ...`），因此不能只比最后一行，而是要求存在
-    一整行恰好等于 expect。"""
+    所以这类用例要求**整行相等**。Bochs 自带的 `libpng warning: ...` 噪声
+    已在 run_rom 里丢弃，这里仍要求存在一整行恰好等于 expect——不靠「末行」，
+    因为被 kill 的那一刻之后可能还有半行没读完。"""
     code, out, asm_path, bin_path, work_src = compile_rom(
         compiler, nasm, src_name, workdir)
     ok = code == 0 and os.path.isfile(bin_path)
     detail = "exit=%d %s" % (code, out.strip()[:300])
     if ok:
-        text = run_rom(bochs, bin_path, workdir, label)
+        text = run_rom(bochs, bin_path, workdir, label, stop_on=expect)
         lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
         hit = [ln for ln in lines if ln == expect]
         ok = bool(hit)
@@ -316,7 +355,7 @@ def case_positive(report, compiler, nasm, bochs, workdir, src_name, expect, labe
     ok = code == 0 and os.path.isfile(bin_path)
     detail = "exit=%d %s" % (code, out.strip()[:300])
     if ok:
-        text = run_rom(bochs, bin_path, workdir, label)
+        text = run_rom(bochs, bin_path, workdir, label, stop_on=expect)
         ok = expect in text
         detail = expect if ok else "Bochs 输出里没有 %r（末行：%s）" % (
             expect, (text.strip().splitlines() or [""])[-1])
@@ -355,7 +394,7 @@ def case_data_budget_boundary(report, compiler, nasm, bochs, workdir):
     ok = code == 0 and os.path.isfile(bin_path)
     detail = "exit=%d %s" % (code, out.strip()[:300])
     if ok:
-        text = run_rom(bochs, bin_path, workdir, "data_budget_boundary")
+        text = run_rom(bochs, bin_path, workdir, "data_budget_boundary", stop_on="1")
         lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
         ok = any(ln == "1" for ln in lines)
         detail = "没有整行等于 '1'（末行：%s）" % (

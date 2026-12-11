@@ -330,11 +330,30 @@
 
 ---
 
+### BUG-016 rom8086 套件每条用例白等 20 秒，等待期间 Bochs 无限刷 `libpng warning`
+
+- **发现时间**：`2026-12-11T18:03:03+08:00`（用户在 TC-0034 收口后指出「测试里有 Bochs 反复报错」，复现确认）
+- **位置**：`tests/rom8086/test.py` 的 `run_rom()`——原实现 `proc.communicate(timeout=PORT_E9_TIMEOUT)`（`PORT_E9_TIMEOUT = 20.0`）
+- **现象**：按套件里的同一份 bochsrc 手工跑 smoke ROM，输出 `MATUM-SMOKE` 后**进程不退出**，随后每帧刷一行：
+
+  ```
+  libpng warning: iCCP: known incorrect sRGB profile
+  ```
+
+  无限重复，直到外部 kill。套件里 8 条执行类用例各要等满 20 秒再 kill（≈160 秒/轮），捕获文本被噪声占满；结果仍是 14/14 PASS，所以这不是被测代码失败，而是**测试基础设施的等待策略**问题。
+- **判定**：**测试基础设施缺陷**，不是被测代码缺陷。ROM 打完证据停在 `_halt` 自旋是设计如此（裸机没有可返回的调用者）；`libpng warning` 来自 Bochs 自带 PNG 资源的 sRGB profile，与客户机程序无关。原实现的错在于「等进程自己退出」，而这类程序永远不会退出。
+- **影响**：**中**。表现为「测试跑不完 + 满屏报错」，极易被误判为 8086 后端坏了，进而怀疑整个 ROM 判定通道；实际一直是通过的。另外每次跑都白烧 160 秒。
+- **修法（已执行）**：`run_rom(..., stop_on=None)` 改为读线程逐行收流，出现「整行恰好等于 stop_on」（证据串）即 `kill`；同时丢弃 `libpng warning:` 行，**其它行（含 Bochs 真正的报错）原样保留**——不能连带吞掉错误。改后 14/14 仍通过，整轮 **41.5 秒**，无残留 `bochs` 进程。
+- **状态**：`Fixed`（`fix(tests): BUG-016 rom8086 早退判据与 libpng 噪声过滤`）
+- **关联**：ADR-0014、ADR-0015、T-15、FR-28、`04-tech-selection.md` §3（Bochs 属外部工具）、`plan/status.md` §3
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
