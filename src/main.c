@@ -12,6 +12,7 @@
 #include "module.h"
 #include "manifest.h"
 #include "lockfile.h"
+#include "checksum.h"
 #include "codegen.h"
 #include "utils.h"
 #include "platform/platform.h"
@@ -36,6 +37,8 @@ static void print_usage(const char *prog) {
     printf("              with no input file, print the resolved fields and exit\n");
     printf("  --check-specs         Validate every 'dependencies' spec (ADR-0019);\n");
     printf("              requires --manifest <file>, prints one line per dependency\n");
+    printf("  --checksum <dir>      Print the source-tree checksum of a package root\n");
+    printf("              (ADR-0019 D3); with no input file, print and exit\n");
     printf("  --lock <file>         Validate a matum.lock v1 file (format only);\n");
     printf("              with no input file, print the parsed packages and exit\n");
     printf("  --target=8086-rom     Emit a 16-bit real-mode ROM via external NASM\n");
@@ -529,6 +532,7 @@ int main(int argc, char **argv) {
     const char *manifest_file = NULL;
     int check_specs = 0;
     const char *lock_file = NULL;
+    const char *checksum_dir = NULL;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -558,6 +562,8 @@ int main(int argc, char **argv) {
             check_specs = 1;
         } else if (strcmp(argv[i], "--lock") == 0 && i + 1 < argc) {
             lock_file = argv[++i];
+        } else if (strcmp(argv[i], "--checksum") == 0 && i + 1 < argc) {
+            checksum_dir = argv[++i];
         } else if (strcmp(argv[i], "--verbose") == 0) {
             g_verbose = 1;
         } else if (strncmp(argv[i], "--target=", 9) == 0) {
@@ -610,6 +616,16 @@ int main(int argc, char **argv) {
             return 0;
         }
         lockfile_free(&lock);
+    }
+
+    if (checksum_dir) {
+        char hex[65];
+        if (!checksum_tree(checksum_dir, hex))
+            return 1;
+        if (!input_file) {
+            printf("sha256:%s\n", hex);
+            return 0;
+        }
     }
 
     if (!input_file) {

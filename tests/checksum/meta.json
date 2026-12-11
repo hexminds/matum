@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "源树摘要",
+    "description": "通过 --checksum 按 ADR-0019 D3 口径对 Package 根目录求源文件树规范化摘要（排除 . 段与 matum.lock，符号链接报错）"
+  },
+  "en": {
+    "name": "Tree Checksum",
+    "description": "Compute the normalized source-tree digest of a package root via --checksum per ADR-0019 D3, excluding dot segments and matum.lock, rejecting symlinks"
+  },
+  "order": 20
+}

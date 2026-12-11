@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.49
+version: 0.50
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-11
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-11T08:50:18+08:00`（TC-0031 收口：`.\verify.ps1` 全量 → `.\bootstrap.ps1 -NoClean` 固定点复验 → Debug 重建测体积，同一轮完成；`tests/test_reports/results.json` 写于 `08:50:00`）。上一轮 `2026-12-11T08:36:12+08:00` 为 TC-0030（201/201）|
-| 被测编译器 | `build/matumc.exe`：Debug **483 328 字节**、Release **244 224 字节**（TC-0030 为 473 600 / 239 616；新增 `src/depspec.c` 与 `--check-specs` CLI 是唯一体积增量）。§3 的 225 在 Debug 产物上实测 |
-| 工作区基线提交 | `406f646 feat(lockfile): TC-0030 matum.lock v1 只读解析与 --lock CLI`；TC-0031 改动尚未入库。更早为 `367aad6`（ADR-0019）、`a979a14`（TC-0029）、`4eb5e5a`（TC-0029 卡）|
-| 工作区状态 | **未提交**：新增 `src/depspec.c/.h`、`tests/depspec/`（24 用例）、`CMakeLists.txt` 与 `src/main.c` 的 `--check-specs` 接线、`src/manifest.c/.h` 的 `ManifestDep.line` 与 `manifest_check_dep_specs`；文档 06 0.16、07 0.22、roadmap 0.24、status 0.49。TC-0030 已入库并推送（`406f646`）；`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 测量时间 | `2026-12-11T09:17:38+08:00`（TC-0032 收口：`.\verify.ps1` 全量 → `.\bootstrap.ps1 -NoClean` 固定点复验 → Debug 重建测体积，同一轮完成；`tests/test_reports/results.json` 写于 `09:17:27`）。上一轮 `2026-12-11T08:50:18+08:00` 为 TC-0031（225/225）|
+| 被测编译器 | `build/matumc.exe`：Debug **493 568 字节**、Release **251 392 字节**（TC-0031 为 483 328 / 244 224；新增 `src/sha256.c`、`src/checksum.c` 与 `--checksum` CLI 是唯一体积增量）。§3 的 231 在 Debug 产物上实测 |
+| 工作区基线提交 | `c9cdfc2 feat(depspec): TC-0031 依赖 spec 三 scheme 语法校验与 --check-specs`；TC-0032 改动尚未入库。更早为 `406f646`（TC-0030）、`367aad6`（ADR-0019）|
+| 工作区状态 | **未提交**：新增 `src/sha256.c/.h`、`src/checksum.c/.h`、`tests/checksum/`（6 用例）、`CMakeLists.txt` 与 `src/main.c` 的 `--checksum` 接线；文档 06 0.17、07 0.23、roadmap 0.25、status 0.50。TC-0031 已入库并推送（`c9cdfc2`）；`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
 
 > **本轮没有代码改动，失败在第一道门：CMake 配置。** VS 已从 MSVC 14.51.36231 升到 **14.52.37025**，而 `build/CMakeCache.txt` 钉着旧编译器绝对路径，`verify.ps1` 停在 `cmake -B build`（`The C compiler identification is unknown`），退出码 1。`.\build.ps1 -Clean` 白名单清理后重建恢复。判定与修法已写进 `09-operations.md` §4 坑表；**修的是缓存不是代码**。
 
@@ -61,7 +61,9 @@ source_of_truth: true
 ## 3. 测试
 
 命令：`.\verify.ps1`（文档门禁 + 构建 + 全量测试），本轮 Debug 产物
-结果：**225 通过 / 0 失败 / 19 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（483 328 字节），`2026-12-11T08:50:00`。
+结果：**231 通过 / 0 失败 / 20 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（493 568 字节），`2026-12-11T09:17:27`。
+
+> 225 → 231 的差额全部来自 TC-0032 新增的 `checksum` 套件（6 条）：4 条固定摘要断言（`tree` 三文件含子目录、`single` 单文件 `abc`、`hidden_only` 只有 `.keep` → `sha256("")` 已知值、符号链接必须报错）+ 2 条错误路径（目录不存在、路径是普通文件）。期望摘要不是拿本实现自证：`tests/checksum/_gen.py`（已删除，算法留在卡里）用 Python `hashlib` 按 ADR-0019 D3 口径独立算出，且 `single` 的内层摘要 `ba7816bf…` 正是标准向量 `sha256("abc")`。红阶段先落盘用例：6 条全 FAIL（`unknown option: --checksum`）。
 
 > 201 → 225 的差额全部来自 TC-0031 新增的 `depspec` 套件（24 条）：17 条 `compile_error`（未知/缺/大写 scheme、绝对路径、反斜杠盘符、`#`、空 path、registry 单段 id、范围运算符、两段版本、两个 `@`、`ssh://`、userinfo、3 位 rev、非 hex rev、含空格、空 spec）+ 两阶段边界 1 条（`with_deps.toml` 的 `registry:v1` 在 `--manifest` 单独使用时仍成功，加 `--check-specs` 才报错）+ 编译器 stdout 断言 5 条（path / registry 精确版本 / registry 省略版本归一化为 `*` / git 短 rev 原样保留 / 三条混合的输出顺序）+ CLI 契约 1 条（`--check-specs` 缺 `--manifest` 退出非 0）。红阶段先落盘用例，**24 条全 FAIL**（编译器把 `--check-specs` 当未知选项，`unknown option: --check-specs`）；实现后 24/24。
 
@@ -117,7 +119,8 @@ source_of_truth: true
 | jsonc | 6/6 | rom8086 | 14/14 |
 | manifest | 15/15 | lockfile | 17/17 |
 | depspec | 24/24 | | |
-| **合计** | **225/225** | | |
+| checksum | 6/6 | | |
+| **合计** | **231/231** | | |
 
 > 152 → 153 是 `rom8086` 套件（TC-0020）：新增 `s3_ram`（可写数据段 5 项逐字符）、`image`（64KB + 校验和 + 复位向量 + 数据镜像契约）、`reject_local_address`（取局部地址），删掉 `reject_write_global` 与 `reject_deref_write`（写门禁已撤销，负向用例失去意义）。145 → 152 是 `rom8086` 套件（TC-0019）。139 → 142 的差额全部来自 `bootstrap` 套件（TC-0016）：容量超限的 3 条 stage1 用例。更早 132 → 139 的差额全部来自 `asm` 套件（TC-0015）：5 条 `compile_error` + 1 条正向 `inline_asm_features` + 1 条 `inline_asm_symbol_index`。再往前 131 → 132 是 `limits/test_big_frame_locals`（TC-0012）：600 个局部变量撑出 4 832 B 帧，因为槽位复用之后 6000 条语句的 `main` 帧只有 16 B，`test_many_statements` 不再走 `emit_stack_alloc` 的探测分支，BUG-011 的回归证明会失效——局部变量不参与复用，所以由它接住这段覆盖。
 >
@@ -189,7 +192,7 @@ ERROR documents/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.
 #    -NoClean 跳过清理：默认路径会在 tests/_test_tmp 的批量删除处被宿主配额拦下（BUG-004）
 .\bootstrap.ps1 -NoClean
 
-# 4) 测试（预期 225 / 0 失败 / 19 套件；rom8086 需要外部 nasm + bochs，缺了会少 14 个）
+# 4) 测试（预期 231 / 0 失败 / 20 套件；rom8086 需要外部 nasm + bochs，缺了会少 14 个）
 .\test.ps1
 
 # 5) 白名单清理（只删 build/、tests/test_reports/、tests/_test_tmp/、documents/site/）
@@ -212,6 +215,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-11T09:17:38+08:00 | **TC-0032 源树摘要计算（未入库）**：新增 `src/sha256.c/.h`（FIPS 180-4 自写，零依赖）与 `src/checksum.c/.h`（按 ADR-0019 D3 口径：`<相对路径>\0<字节数>\0<文件 SHA-256 hex>\n` 按路径字节序拼接后再求摘要；排除 `.` 段与根层 `matum.lock`，符号链接报错）、`--checksum <dir>` CLI（只给此项时打印 `sha256:<hex>` 并退出 0）。**纯本地**：不联网、不读写锁文件、不做锁比对（ADR-0019 D5）。自举前端零改动，固定点仍 `C441531D…0494F`。用例 225 → **231**（新增 `checksum` 套件 6 条），`.\verify.ps1` **231/231 `VERIFY OK`**；红阶段 0/6。 | `.\verify.ps1`（231/231）、`.\test.ps1 -Category checksum`（红 0/6 → 绿 6/6）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0032-tree-checksum.md` |
 | 2026-12-11T08:50:18+08:00 | **TC-0031 依赖 spec 语法校验（未入库）**：新增 `src/depspec.c/.h`（ADR-0019 D1 三 scheme：`path:` 相对路径/`registry:` 两段 id + 精确 SemVer 或 `*`/`git:` 仅 `https://` + 7～40 位 hex rev；省略版本归一化为 `*`）、`--check-specs` CLI（须配 `--manifest <file>`，每条依赖打印 `spec=<alias> scheme=… target=… version=… rev=…`）、`ManifestDep.line` 与 `manifest_check_dep_specs`。**只解析不获取**：不访问网络、不算校验和、不写锁（ADR-0019 D5）；`--manifest` 单独使用时输出与退出码不变（两阶段边界，ADR-0019 D4）。自举前端零改动，固定点仍 `C441531D…0494F`。用例 201 → **225**（新增 `depspec` 套件 24 条），`.\verify.ps1` **225/225 `VERIFY OK`**；红阶段 0/24。 | `.\verify.ps1`（225/225）、`.\test.ps1 -Category depspec`（红 0/24 → 绿 24/24）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0031-dependency-spec-validation.md` |
 | 2026-12-11T08:36:12+08:00 | **TC-0030 `matum.lock` v1 只读解析（未入库）**：新增 `src/lockfile.c/.h`（`version = 1`、`[[package]]` 四字段固定顺序、按 `(name, version)` 严格升序、拒绝注释与多余空行、`source` 三型 `local:`/`registry:`/`git:`、`checksum` 为 `sha256:`+64 位小写 hex；全部 `error:`）、`--lock <file>` CLI（无输入时打印 `version=1` 与每包一行后退出 0；与 `.mtm` 共存时校验后继续编译）、`manifest` 的标识符/ID/SemVer 校验器导出复用。**只读不获取**：不算校验和、不写锁、不求解版本（ADR-0019 D5）。自举前端零改动，固定点仍 `C441531D…0494F`。用例 184 → **201**（新增 `lockfile` 套件 17 条），`.\verify.ps1` **201/201 `VERIFY OK`**。 | `.\verify.ps1`（201/201）、`.\test.ps1 -Category lockfile`（17/17）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0030-lockfile-parser.md` |
 | 2026-12-11T08:07:34+08:00 | **TC-0029 `matum.toml` 受限清单解析（未入库）**：新增 `src/manifest.c/.h`（手写受限 TOML：`[package]`、双引号字符串、`dependencies = { alias = "spec" }` 内联表、`#` 行注释；白名单外字段/类型/重复字段/缺必填/非法标识符/非法 `id`（须 `owner.name` 两段）/非法 SemVer 全部 `error:`）、`--manifest <file>` CLI（无输入文件时打印 `name/id/version/deps` 四行并退出 0；与 `.mtm` 共存时校验后继续编译）、`CMakeLists.txt` 接线。自举前端零改动，固定点仍 `C441531D…0494F`（stage1 = stage2）。用例 169 → **184**（新增 `manifest` 套件 15 条），`.\verify.ps1` **184/184 `VERIFY OK`**。同时修正 ADR-0018 frontmatter `status: Proposed` → `Accepted`（与正文/提交说明一致）。 | `.\verify.ps1`（184/184）、`.\test.ps1 -Category manifest`（15/15）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0029-manifest-toml-parser.md` |

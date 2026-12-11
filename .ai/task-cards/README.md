@@ -40,6 +40,7 @@
 | TC-0029 | T-16 ①a：`matum.toml` 受限清单解析与 `--manifest` CLI 入口 | L2 | Done |
 | TC-0030 | T-16 ①b：`matum.lock` v1 解析与 `--lock` CLI 入口 | L2 | Done |
 | TC-0031 | T-16 ①c：依赖 spec 语法校验与 `--check-specs` 入口 | L2 | Done |
+| TC-0032 | T-16 ①d：Package 源树摘要计算与 `--checksum` 入口 | L2 | Done |
 
 ## T-16 分隔符切片依赖顺序
 
@@ -53,3 +54,4 @@ TC-0028 已 Done（2026-12-11）：旧 `m.name` 升为 error，全量 169/169、
 TC-0029 已 Done（2026-12-11）：`--manifest <file>` + `src/manifest.c` 受限 TOML 解析落地，新增 `manifest` 套件 15 条，全量 184/184、固定点 `C441531D…0494F` 未变；本卡只做「清单读入与校验」，依赖获取/版本求解/锁文件/Workspace 仍属 ADR-0018 D4 非目标。
 TC-0030 已 Done（2026-12-11）：`--lock <file>` + `src/lockfile.c` 只读解析 `matum.lock` v1（四字段顺序、排序、source 三型、checksum 格式），新增 `lockfile` 套件 17 条，全量 201/201、固定点未变。**只读不获取**：不算校验和、不写锁、不求解版本（ADR-0019 D5）；依赖获取仍待新 ADR。
 TC-0031 已 Done（2026-12-11）：`src/depspec.c` + `--check-specs`（须配 `--manifest`）落地 ADR-0019 D1 三 scheme 语法校验，新增 `depspec` 套件 24 条（红 0/24 → 绿 24/24），全量 225/225、固定点 `C441531D…0494F` 未变。**两阶段边界保持**：`manifest_parse` 仍把 spec 当字符串，只有显式 `--check-specs` 才校验；依赖获取/版本求解/摘要计算仍未实现。
+TC-0032 已 Done（2026-12-11）：`src/sha256.c`（自写 FIPS 180-4）+ `src/checksum.c` + `--checksum <dir>` 落地 ADR-0019 D3 源树摘要，新增 `checksum` 套件 6 条（红 0/6 → 绿 6/6），全量 231/231、固定点未变。**纯本地**：不联网、不读写锁、不做锁比对；期望摘要由 Python `hashlib` 独立算出后写死。T-16 ① 只剩依赖获取与版本求解（都需新 ADR）。
