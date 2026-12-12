@@ -1,6 +1,6 @@
-# TC-0034 git: 获取未实现（ADR-0020 D7）
+# TC-0036 git: 无 rev 且无锁 → 无法解析 commit（离线可判定，不触发克隆）
 [package]
 name = "app"
 id = "test.app"
 version = "0.1.0"
-dependencies = { g = "git:https://example.com/a.git#3f2a1b9" }
+dependencies = { g = "git:https://example.com/a.git" }

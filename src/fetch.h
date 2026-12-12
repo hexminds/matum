@@ -1,8 +1,9 @@
-/* fetch.h — ADR-0020 D1/D2/D3/D4 依赖获取编排（TC-0034 / TC-0035）
+/* fetch.h — ADR-0020 D1/D2/D3/D4 依赖获取编排（TC-0034 / TC-0035 / TC-0036）
  *
- * 实现 `path:`（原地引用、不复制）与 `registry:`（本地镜像 → 项目内
- * `.matum/deps/<key>/` 缓存，原子落盘 + 幂等命中）两支。
- * `git:` 显式报未实现——不调外部 git.exe（ADR-0020 D7 未解禁，归 TC-0036）。
+ * 实现 `path:`（原地引用、不复制）、`registry:`（本地镜像 → 项目内
+ * `.matum/deps/<key>/` 缓存，原子落盘 + 幂等命中）与 `git:`（外部 git.exe
+ * `clone` 不浅克隆、不执行脚本 → `rev-parse` 解析 40 位 commit → `checkout` 落
+ * 工作树 → 同一套 `.matum/deps/<key>/` 缓存与原子落盘）三支。
  * 不写 matum.lock（D3 / D7）。 */
 
 #ifndef MATUM_FETCH_H
@@ -17,6 +18,8 @@
  *            cache=- lock=<ok|missing|none>
  * registry:  fetched=<alias> source=registry:<id> version=<v> checksum=sha256:<hex>
  *            cache=.matum/deps/<key> lock=<ok|missing|none>
+ * git:       fetched=<alias> source=git:<url> version=<40 hex commit>
+ *            checksum=sha256:<hex> cache=.matum/deps/<key> lock=<ok|missing|none>
  *            命中已有缓存时前缀改为 cached=（ADR-0020 D6）。
  *
  * registry_root 为 NULL 或空串时使用默认根 `<manifest 所在目录>/registry`；

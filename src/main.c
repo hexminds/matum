@@ -44,8 +44,8 @@ static void print_usage(const char *prog) {
     printf("  --verify-lock <file>  Check matum.lock against the manifest entries,\n");
     printf("              versions and source forms (ADR-0019 D4); requires --manifest\n");
     printf("  --fetch               Resolve 'path:' dependencies in place and cache\n");
-    printf("              'registry:' sources under .matum/deps (ADR-0020 D1/D3/D4);\n");
-    printf("              requires --manifest. 'git:' is not implemented yet\n");
+    printf("              'registry:' and 'git:' sources under .matum/deps\n");
+    printf("              (ADR-0020 D1/D3/D4); requires --manifest\n");
     printf("  --registry <dir>      Local registry mirror root for 'registry:' deps;\n");
     printf("              overrides MATUM_REGISTRY and config registry_root\n");
     printf("  --lock <file>         Validate a matum.lock v1 file (format only);\n");

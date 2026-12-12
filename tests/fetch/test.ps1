@@ -48,11 +48,13 @@ $TestCases = @(
         ExpectErrors = "registry.toml:6: error: dependency 'r': registry source 'acme.json/1.2.3' does not exist"
     }
     @{
-        Name     = "fetch/git_not_implemented"
+        # TC-0036 起 git: 已实现：无 rev 且无锁 → 无法解析 commit（离线判定，
+        # 不触发外部 git）。实测克隆/缓存幂等/锁比对由 tests/git 套件覆盖。
+        Name     = "fetch/git_no_lock"
         File     = "tests/manifest/empty.mtm"
         Type     = "compile_error"
         CompilerArgs = @("--manifest", "tests/fetch/git.toml", "--fetch")
-        ExpectErrors = "git.toml:6: error: dependency 'g': fetching 'git:' sources is not implemented yet (ADR-0020 D1; only 'path:' is available)"
+        ExpectErrors = "git.toml:6: error: dependency 'g': cannot resolve git revision without a lock entry for 'git:https://example.com/a.git'"
     }
 )
 

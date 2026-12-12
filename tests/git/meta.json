@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "git: 依赖获取（克隆 + 缓存 + 锁比对）",
+    "description": "通过 --manifest <file> --fetch 从 git 仓库取 git: 依赖：强制 https://、git clone（不浅克隆、不执行脚本、清空 core 干扰配置）、rev-parse 解析 40 位 commit、缓存幂等命中、摘要复算与锁比对、rename 原子落盘（ADR-0020 D1/D2/D3/D4/D6）"
+  },
+  "en": {
+    "name": "git: Dependency Fetch (clone + cache + lock comparison)",
+    "description": "Fetch git: dependencies via --manifest <file> --fetch: enforce https://, git clone (no shallow clone, no scripts, clear core config interference), resolve the 40-char commit via rev-parse, idempotent cache hits, checksum recomputation and lock comparison, atomic rename commit (ADR-0020 D1/D2/D3/D4/D6)"
+  },
+  "order": 24
+}
