@@ -347,6 +347,29 @@
 - **状态**：`Fixed`（`fix(tests): BUG-016 rom8086 早退判据与 libpng 噪声过滤`）
 - **关联**：ADR-0014、ADR-0015、T-15、FR-28、`04-tech-selection.md` §3（Bochs 属外部工具）、`plan/status.md` §3
 
+### BUG-017 rom8086 每跑一轮反复弹控制台窗口，干扰工作并使系统看起来卡死
+
+- **发现时间**：`2026-12-12T18:54:56+08:00`（用户第二次反馈「Bochs 测试导致系统反复弹窗、卡死」）
+- **位置**：`tests/rom8086/test.py`——`run_rom()` 的 `subprocess.Popen`、`case_smoke()` 的 NASM `subprocess.run`、`compile_rom()` 的 matumc `subprocess.run`
+- **现象**：从没有控制台的父进程（桌面端助手 / IDE）启动套件时，Windows 为**每个**子进程新建一个控制台窗口；rom8086 一轮十几个进程，窗口反复弹出，Bochs 还持续往窗口刷帧信息。BUG-016 修掉的是 stdout 里的 `libpng warning` 噪声，**没有**消除宿主窗口，所以用户仍看到弹窗。
+- **判定**：**测试基础设施缺陷**，不是被测代码缺陷。bochsrc 里的 `display_library: nogui` 只控制客户机显示，管不到宿主的控制台窗口；两者无法互相替代。
+- **影响**：**高**。弹窗打断日常工作，Bochs 刷屏叠满窗口极易被当成系统挂死；用户两次要求处理。
+- **修法（已执行）**：新增 `hidden_console()`，Windows 上给所有子进程传 `CREATE_NO_WINDOW` + `STARTUPINFO(SW_HIDE)`，POSIX 返回空字典保持跨平台。三处调用点统一展开，测试判定逻辑一条未改。
+- **状态**：`Fixed`（本轮复跑 `.\test.ps1 -Category rom8086 -NoReport`：**14/14 PASS、41.6 秒、无残留 bochs 进程**，三道文档门禁 0/0/0）
+- **补充（2026-12-12T19:05:58+08:00）**：控制台窗口确实消除了（`MainWindowHandle=0` 实测），但它**不是**用户反复看到的弹窗——真凶是 BUG-018 的 Bochs 模态 WARNING 框。本条只解决窗口噪声，不解决卡死。
+- **关联**：BUG-016、BUG-017→BUG-018、ADR-0014、ADR-0015、FR-28、`09-operations.md` §4
+
+### BUG-018 Bochs 对 IF=0 的 HLT 弹模态 WARNING 框，宿主被模态框卡死
+
+- **发现时间**：`2026-12-12T19:00:57+08:00`（用户贴出截图 `[CPU0] HLT instruction with IF=0!`，标题 WARNING、带「确定」按钮）
+- **位置**：两处停机序列——`tests/rom8086/smoke_bios.asm` 的 `done:`，以及 `src/backend/backend_8086.c` 生成的 `_halt:` 序列，原样都是 `cli` + `hlt` + `jmp`。
+- **现象**：Bochs 3.1 见到客户机在 IF=0 下执行 HLT，会弹一个**模态** WARNING 框并停在那等用户点「确定」。宿主因此无法操作、浏览器和聊天界面都卡住。这是 Bochs 自身的 GUI 弹窗路径：`display_library: nogui` 管不到它，`-q` 管不到它，stdout 过滤（BUG-016）和 `CREATE_NO_WINDOW`（BUG-017）也都管不到它。抓运行中的 bochs 进程 `MainWindowHandle=0`，说明弹框不是它主窗口，而是 Bochs 内部另起的MessageBox——这也是前两轮没定位到的原因。
+- **判定**：**被测 ROM 的停机序列缺陷**，非测试框架、非编译器前端。裸机 ROM 停在那里不需要 HLT；HLT 的语义是「等中断唤醒」，而这里已经 `cli`，Bochs 认为这是错误用法。
+- **影响**：**严重**。模态框直接卡死宿主桌面，用户连续三轮反馈，期间无法正常回复。
+- **修法（已执行）**：两处 `hlt` 用 `nop` **等长替换**（1 字节 → 1 字节）后接 `jmp` 自旋。等长是关键：`data_budget_boundary` 把代码段终点精确卡在 0xE000，第一次改成删掉 hlt（短 1 字节）导致 `over_by_one` 越界用例反而放行、13/14，改回等长后 14/14 恢复。`run_rom` 见到证据串即 kill，自旋不会长期空转。
+- **状态**：`Fixed`（`.\build.ps1 -SkipTest` 重建 + `.\test.ps1 -Category rom8086 -NoReport` → **14/14 PASS、41.5 秒、无残留 bochs**，手工复现确认 Bochs 输出流里证据串仍是整行 `1`）
+- **关联**：BUG-016、BUG-017、ADR-0014、ADR-0015、T-15、FR-28、`09-operations.md` §4
+
 ---
 
 ## 汇总
@@ -354,6 +377,6 @@
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

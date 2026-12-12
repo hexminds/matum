@@ -32,6 +32,28 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 PORT_E9_TIMEOUT = 20.0
 
 
+def hidden_console():
+    """禁止子进程在 Windows 上弹控制台窗口；POSIX 上返回空字典。
+
+    NASM / matumc / Bochs 都是控制台程序。从没有控制台的父进程（IDE、
+    桌面端助手）启动时，Windows 会为每个子进程新建一个控制台窗口；
+    rom8086 一轮要起十几个，于是反复弹窗，Bochs 还往窗口里刷帧信息，
+    看起来就像系统卡死。CREATE_NO_WINDOW + SW_HIDE 双重屏蔽。
+
+    注意 bochsrc 里的 `display_library: nogui` 只管客户机显示，
+    管不到宿主的这个控制台窗口，两者不能互相替代（BUG-017）。
+    """
+    if os.name != "nt":
+        return {}
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = subprocess.SW_HIDE
+    return {
+        "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+        "startupinfo": si,
+    }
+
+
 def make_workdir():
     """工作目录必须留在仓库内（tests/_test_tmp）：宿主沙箱只允许写工作区，
     放到系统 %TEMP% 时 matumc 的 fopen 会被静默拒绝（cannot write file）。
@@ -137,6 +159,7 @@ def run_rom(bochs, image, workdir, tag, stop_on=None):
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         cwd=workdir,
+        **hidden_console(),
     )
 
     chunks = []
@@ -220,7 +243,7 @@ def case_smoke(report, nasm, bochs, workdir):
     src = os.path.join(HERE, "smoke_bios.asm")
     image = os.path.join(workdir, "smoke_bios.bin")
     proc = subprocess.run([nasm, "-f", "bin", "-o", image, src],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, **hidden_console())
     ok = proc.returncode == 0 and os.path.isfile(image)
     detail = "nasm exit=%d" % proc.returncode
     if ok:
@@ -245,7 +268,8 @@ def compile_rom(compiler, nasm, src_name, workdir):
     env = dict(os.environ)
     env["MATUM_NASM"] = nasm
     proc = subprocess.run([compiler, "--target=8086-rom", work_src],
-                          capture_output=True, text=True, env=env, cwd=workdir)
+                          capture_output=True, text=True, env=env, cwd=workdir,
+                          **hidden_console())
     return (proc.returncode,
             (proc.stdout or "") + (proc.stderr or ""),
             os.path.join(workdir, stem + ".asm"),

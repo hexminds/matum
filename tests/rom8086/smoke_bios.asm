@@ -24,7 +24,10 @@ next:
     out 0xE9, al          ; Bochs 的 port_e9_hack：字符直接进标准输出
     jmp next
 done:
-    hlt
+    ; nop 占掉原 hlt 的 1 字节：Bochs 对「IF=0 时执行 HLT」会弹模态 WARNING 框
+    ; （[CPU0] HLT instruction with IF=0!），须点确定才继续，宿主看起来卡死。
+    ; 等长替换保持镜像布局不变；run_rom 见到证据串就 kill，不会长期空转。
+    nop
     jmp done
 
 msg: db 'MATUM-SMOKE', 10, 0

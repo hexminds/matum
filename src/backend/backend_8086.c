@@ -1291,7 +1291,10 @@ char *emit8086_program(IrProgram *ir, const char *path) {
                "    call mtm_f_main\n"
                "_halt:\n"
                "    cli\n"
-               "    hlt\n"
+               "    ; nop 占掉原 hlt 的 1 字节：Bochs 遇 IF=0 的 HLT 会弹模态 WARNING 框，\n"
+               "    ; 宿主看起来卡死。必须等长替换——data_budget_boundary 把代码段终点\n"
+               "    ; 精确卡在 0xE000，短一字节就会让 over_by_one 越界用例反而放行。\n"
+               "    nop\n"
                "    jmp _halt\n");
 
     for (int i = 0; i < ir->func_count; i++) {
