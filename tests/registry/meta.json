@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "registry: 本地镜像获取 + 缓存骨架",
+    "description": "通过 --manifest <file> --fetch 从本地镜像目录取 registry: 依赖，复制进 .matum/deps/<key> 缓存（原子落盘、幂等命中），复算源树摘要并与锁比对（ADR-0020 D1/D2/D3/D4/D6）"
+  },
+  "en": {
+    "name": "registry: Local Mirror Fetch + Cache Skeleton",
+    "description": "Fetch registry: dependencies from a local mirror directory via --manifest <file> --fetch, copy into the .matum/deps/<key> cache (atomic commit, idempotent hits), recompute the source-tree checksum and compare against the lock (ADR-0020 D1/D2/D3/D4/D6)"
+  },
+  "order": 23
+}

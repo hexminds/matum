@@ -39,11 +39,13 @@ $TestCases = @(
         ExpectErrors = "checksum_mismatch.toml:6: error: checksum mismatch for 'local:../checksum/tree': expected 'sha256:0000000000000000000000000000000000000000000000000000000000000000', got 'sha256:c171ba76024282fb95a736e3bb3ade9c2b3a89da16865e67c6987ceed6a3af60'"
     }
     @{
-        Name     = "fetch/registry_not_implemented"
+        # TC-0035 起 registry: 已实现：无 --registry/MATUM_REGISTRY/配置时用默认根
+        # <manifest 目录>/registry，本 fixture 不提供该镜像 → does not exist。
+        Name     = "fetch/registry_missing_dir"
         File     = "tests/manifest/empty.mtm"
         Type     = "compile_error"
         CompilerArgs = @("--manifest", "tests/fetch/registry.toml", "--fetch")
-        ExpectErrors = "registry.toml:6: error: dependency 'r': fetching 'registry:' sources is not implemented yet (ADR-0020 D1; only 'path:' is available)"
+        ExpectErrors = "registry.toml:6: error: dependency 'r': registry source 'acme.json/1.2.3' does not exist"
     }
     @{
         Name     = "fetch/git_not_implemented"

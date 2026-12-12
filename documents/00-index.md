@@ -1,10 +1,10 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-12
 source_of_truth: true
 ---
 
@@ -68,8 +68,8 @@ source_of_truth: true
 | [ADR-0016](./adr/0016-four-layer-package-architecture.md) | 四层代码组织模型（Package / Module / Namespace / Symbol）（Accepted，目标模型；实现待 T-16） |
 | [ADR-0017](./adr/0017-namespace-and-member-separators.md) | 分隔符定案：`::` 限定命名空间、`.` 访问成员（Accepted，T-16 ③ 已实现） |
 | [ADR-0018](./adr/0018-package-manifest-format-and-parse-boundary.md) | Package 清单格式与零依赖解析边界（Accepted，L3；T-16 ① 前置） |
-| [ADR-0019](./adr/0019-dependency-spec-and-lock-format.md) | 依赖 spec 语法与 `matum.lock` 固定格式（Accepted，L2；T-16 ① 下一片，实现未落地） |
-| [ADR-0020](./adr/0020-dependency-fetch-boundary-and-cache.md) | 依赖获取的编排边界与缓存布局（Accepted，L3；实现未落地） |
+| [ADR-0019](./adr/0019-dependency-spec-and-lock-format.md) | 依赖 spec 语法与 `matum.lock` 固定格式（Accepted，L2；T-16 ①，实现已落地——spec/锁/摘要/一致性，TC-0030～0033） |
+| [ADR-0020](./adr/0020-dependency-fetch-boundary-and-cache.md) | 依赖获取的编排边界与缓存布局（Accepted，L3；实现已落地——`path:` TC-0034 / `registry:` TC-0035，`git:` 未实现） |
 
 ### 3.2 计划与状态
 

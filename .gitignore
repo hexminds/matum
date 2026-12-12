@@ -69,3 +69,6 @@ matumc.exe
 matumc.ilk
 matumc.pdb
 vc140.pdb
+
+# 依赖缓存（ADR-0020 D2）：.matum/ 不入库，且 '.' 前缀天然被源树摘要排除
+.matum/

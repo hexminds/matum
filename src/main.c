@@ -43,9 +43,11 @@ static void print_usage(const char *prog) {
     printf("              (ADR-0019 D3); with no input file, print and exit\n");
     printf("  --verify-lock <file>  Check matum.lock against the manifest entries,\n");
     printf("              versions and source forms (ADR-0019 D4); requires --manifest\n");
-    printf("  --fetch               Resolve 'path:' dependencies in place and compare\n");
-    printf("              their checksums with --lock (ADR-0020 D1/D3); requires\n");
-    printf("              --manifest. 'registry:' and 'git:' are not implemented yet\n");
+    printf("  --fetch               Resolve 'path:' dependencies in place and cache\n");
+    printf("              'registry:' sources under .matum/deps (ADR-0020 D1/D3/D4);\n");
+    printf("              requires --manifest. 'git:' is not implemented yet\n");
+    printf("  --registry <dir>      Local registry mirror root for 'registry:' deps;\n");
+    printf("              overrides MATUM_REGISTRY and config registry_root\n");
     printf("  --lock <file>         Validate a matum.lock v1 file (format only);\n");
     printf("              with no input file, print the parsed packages and exit\n");
     printf("  --target=8086-rom     Emit a 16-bit real-mode ROM via external NASM\n");
@@ -55,6 +57,7 @@ static void print_usage(const char *prog) {
     printf("\nEnvironment:\n");
     printf("  MATUM_LIB_PATH        Library search directories ('%c'-separated)\n",
            platform_path_list_separator());
+    printf("  MATUM_REGISTRY        Local registry mirror root for 'registry:' deps\n");
     printf("  MATUM_RUNTIME         Explicit path to the prelude stdio.mtm\n");
 }
 
@@ -439,6 +442,69 @@ static int parse_lib_config(const char *config_path) {
     return ok;
 }
 
+/* 从配置 JSON 里读 registry_root（相对配置目录解析），供 --fetch 的 registry 根
+ * 优先级使用（ADR-0020 D2：--registry > MATUM_REGISTRY > 配置 > 默认根）。
+ * 与 parse_lib_config 共用同一套 JSON 解析原语，避免第二份 JSON 遍历逻辑漂移。 */
+static int read_config_registry_root(const char *config_path, char *out,
+                                     size_t out_size) {
+    char *text = read_file(config_path);
+    if (!text)
+        return 0;
+
+    char base_dir[1024];
+    directory_of(config_path, base_dir, sizeof(base_dir));
+
+    const char *p = text;
+    int found = 0;
+    json_skip_ws(&p);
+    if (*p == '{') {
+        p++;
+        for (;;) {
+            json_skip_ws(&p);
+            if (*p == '}') {
+                p++;
+                break;
+            }
+            char key[128];
+            if (!json_parse_string(&p, key, sizeof(key)))
+                break;
+            json_skip_ws(&p);
+            if (*p != ':')
+                break;
+            p++;
+            json_skip_ws(&p);
+
+            if (strcmp(key, "registry_root") == 0) {
+                char value[1024];
+                if (!json_parse_string(&p, value, sizeof(value)))
+                    break;
+                if (is_absolute_path(value))
+                    snprintf(out, out_size, "%s", value);
+                else
+                    snprintf(out, out_size, "%s/%s", base_dir, value);
+                found = 1;
+                break;
+            }
+            if (!json_skip_value(&p))
+                break;
+
+            json_skip_ws(&p);
+            if (*p == ',') {
+                p++;
+                continue;
+            }
+            if (*p == '}') {
+                p++;
+                break;
+            }
+            break;
+        }
+    }
+
+    free(text);
+    return found;
+}
+
 static char *read_runtime_source(const char *argv0, char *runtime_path,
                                  size_t runtime_path_size) {
     char path[1024];
@@ -542,6 +608,7 @@ int main(int argc, char **argv) {
     const char *checksum_dir = NULL;
     const char *verify_lock = NULL;
     int fetch_deps_flag = 0;
+    const char *registry_arg = NULL;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -577,6 +644,13 @@ int main(int argc, char **argv) {
             verify_lock = argv[++i];
         } else if (strcmp(argv[i], "--fetch") == 0) {
             fetch_deps_flag = 1;
+        } else if (strcmp(argv[i], "--registry") == 0) {
+            if (i + 1 < argc) {
+                registry_arg = argv[++i];
+            } else {
+                fprintf(stderr, "error: --registry requires <dir>\n");
+                return 1;
+            }
         } else if (strcmp(argv[i], "--verbose") == 0) {
             g_verbose = 1;
         } else if (strncmp(argv[i], "--target=", 9) == 0) {
@@ -641,7 +715,21 @@ int main(int argc, char **argv) {
                 }
                 have_lock = 1;
             }
-            int fetch_ok = fetch_deps(&manifest, have_lock ? &lock : NULL, manifest_file);
+            /* registry 根优先级：--registry > MATUM_REGISTRY > 配置 registry_root >
+             * 默认 <manifest 目录>/registry（ADR-0020 D2）。 */
+            char registry_root[1024];
+            registry_root[0] = '\0';
+            if (registry_arg && *registry_arg)
+                snprintf(registry_root, sizeof(registry_root), "%s", registry_arg);
+            else if (getenv("MATUM_REGISTRY") && *getenv("MATUM_REGISTRY"))
+                snprintf(registry_root, sizeof(registry_root), "%s",
+                         getenv("MATUM_REGISTRY"));
+            else if (config_file)
+                read_config_registry_root(config_file, registry_root,
+                                          sizeof(registry_root));
+
+            int fetch_ok = fetch_deps(&manifest, have_lock ? &lock : NULL, manifest_file,
+                                      registry_root[0] ? registry_root : NULL);
             if (have_lock)
                 lockfile_free(&lock);
             if (!fetch_ok) {

@@ -1,10 +1,10 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.54
+version: 0.55
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-12
 source_of_truth: true
 ---
 
@@ -18,12 +18,12 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-11T18:04:56+08:00`（TC-0034 入库 + BUG-016 修后同一轮：`.\verify.ps1` 全量 85.9 秒，其中 `rom8086` 单套件 41.5 秒）。上一轮 `2026-12-11T16:51:11+08:00` 为 TC-0034 收口（250/250）|
-| 被测编译器 | `build/matumc.exe`：Debug **502 272 字节**、Release **256 000 字节**（本轮无 C 源改动，数值与 TC-0034 那轮相同；TC-0033 为 498 176 / 252 928，增量来自 `src/fetch.c` 与 `--fetch` CLI）。§3 的 250 在 Debug 产物上实测 |
-| 工作区基线提交 | `0fc4d29 feat(fetch): TC-0034 path: 依赖获取编排与 --fetch`（前有 `0c8d8d5` ADR-0020 会话记录、`fccab44` ADR-0020）；本轮 BUG-016 修复尚未入库 |
-| 工作区状态 | **未提交**：`tests/rom8086/test.py`（BUG-016：`run_rom` 早退判据 + `libpng warning` 过滤）、`.ai/bug-log.md`（新增 BUG-016）、`documents/plan/status.md` 0.54。**无 C 源改动**，故 §1–§5 的体积与固定点沿用 TC-0034 那轮实测。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 测量时间 | `2026-12-12T18:03:37+08:00`（TC-0035 收口：`.\test.ps1` 全量 206.4 秒，Debug 产物实测）。上一轮 `2026-12-11T18:04:56+08:00` 为 TC-0034 入库 + BUG-016 修后（250/250，85.9 秒）|
+| 被测编译器 | `build/matumc.exe`：Debug **516 608 字节**、Release **261 632 字节**（本轮有 C 源改动：`src/fetch.c` registry 分支 + `src/main.c` `--registry` CLI；TC-0034 为 502 272 / 256 000，TC-0033 为 498 176 / 252 928）。§3 的 262 在 Debug 产物上实测 |
+| 工作区基线提交 | `7d19d13 fix(tests): BUG-016 rom8086 早退判据与 libpng 噪声过滤`（前有 `0fc4d29` TC-0034 path: 获取编排）；本轮 TC-0035 尚未入库 |
+| 工作区状态 | **未提交**：`src/fetch.c`（registry 分支 + 缓存布局 + `rename` 重试）、`src/fetch.h`、`src/main.c`（`--registry` / `MATUM_REGISTRY` / 配置 `registry_root`）、`.gitignore`（新增 `.matum/`）、`tests/fetch/test.ps1`、`tests/registry/`（12 条）、`.ai/task-cards/TC-0035-registry-cache.md`、`documents/`（本卡受控文档同步）。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
 
-> **本轮没有代码改动，失败在第一道门：CMake 配置。** VS 已从 MSVC 14.51.36231 升到 **14.52.37025**，而 `build/CMakeCache.txt` 钉着旧编译器绝对路径，`verify.ps1` 停在 `cmake -B build`（`The C compiler identification is unknown`），退出码 1。`.\build.ps1 -Clean` 白名单清理后重建恢复。判定与修法已写进 `09-operations.md` §4 坑表；**修的是缓存不是代码**。
+> **TC-0035 落地 `registry:` 本地镜像获取 + 缓存骨架。** `--fetch` 的 `registry:` 分支从「显式报未实现」变为可落地：按 ADR-0020 D1 在 `<registry 根>/<id>/<ver>/` 找到源码树（根优先级 `--registry` > `MATUM_REGISTRY` > 配置 `registry_root` > 默认 `<manifest 目录>/registry`），按 D2 复制进 `<项目根>/.matum/deps/<key>/`（键 = `registry-` + `sha256` 前 16 位 hex，`.gitignore` 已排除 `.matum/`），按 D4 `tmp-<pid>` → `rename` 原子落盘、命中已有缓存幂等输出 `cached=`，按 D3 复算摘要与锁比对。全离线、零外部工具；`git:` 仍显式报未实现（归 TC-0036）。自举前端零改动，固定点仍 `C441531D…0494F`。
 
 > **换编译器版本后固定点未变**（`0580094…F02CD`），这是 NFR-01 在"工具链升级"方向上的第一条证据。Debug 产物 433 664 → 437 760 字节的差额属编译器版本差异，与源码无关。
 
@@ -47,7 +47,7 @@ source_of_truth: true
 
 | 项 | 结果 | 命令 |
 | --- | --- | --- |
-| 完整构建 + 测试 | **成功**，`build/matumc.exe` Debug **473 600** / Release **239 616** 字节 | `.\build.ps1` |
+| 完整构建 + 测试 | **成功**，`build/matumc.exe` Debug **516 608** / Release **261 632** 字节 | `.\build.ps1` |
 | 只构建 | **成功** | `.\build.ps1 -SkipTest` |
 | 生成器 | Ninja（`…\VS\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe`） | 脚本自动探测 |
 | 白名单清理 | **成功**，只删 4 个生成路径，`.ai/`、`.githooks/`、`tests/*.asm` 存活 | `.\build.ps1 -Clean` |
@@ -61,7 +61,9 @@ source_of_truth: true
 ## 3. 测试
 
 命令：`.\verify.ps1`（文档门禁 + 构建 + 全量测试），本轮 Debug 产物
-结果：**250 通过 / 0 失败 / 22 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（502 272 字节），`2026-12-11T18:04:56`（整轮 85.9 秒；BUG-016 修后 `rom8086` 单套件 41.5 秒，此前光这一套就要两三分钟）。
+结果：**262 通过 / 0 失败 / 23 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（516 608 字节），`2026-12-12T18:03:37`（`test.ps1` 全量 206.4 秒）。
+
+> 250 → 262 的差额全部来自 TC-0035 新增的 `registry` 套件（12 条）：单条 `registry:acme.json@1.0.0` 无锁 `fetched=… cache=<path> lock=none`、`*` 无锁报 `cannot resolve version '*'…`、`*` 由锁钉 1.0.0、精确版本锁 checksum 相符 `lock=ok`、锁 checksum 错配报 `checksum mismatch…`、镜像缺 `<id>/<ver>/` 报目录不存在、同参数二次 `--fetch` 幂等 `cached=`、`--registry` / `MATUM_REGISTRY` / 配置 `registry_root` 三种根优先级、`--registry` 缺参数与 `--fetch` 缺 `--manifest` 两条 CLI 契约。`registry:` 依赖按 ADR-0020 D2 复制进 `<项目根>/.matum/deps/<key>/`（键 = `registry-` + `sha256` 前 16 位 hex），D4 `tmp-<pid>` → `rename` 原子落盘。红阶段先落盘用例：12 条全 FAIL（registry 报 `not implemented yet`、`--registry` 报 `unknown option`）。
 
 > 240 → 250 的差额全部来自 TC-0034 新增的 `fetch` 套件（10 条）：4 条正例（`path:` 单条、两条按声明顺序、锁里 checksum 相符 `lock=ok`、锁里无该条目 `lock=missing`）+ 5 条 `compile_error`（目标不存在、目标是文件而非目录、checksum 不符、`registry:` 未实现、`git:` 未实现）+ 1 条 CLI 契约（`--fetch` 缺 `--manifest`）。`path:` 依赖按 ADR-0020 D1 **原地引用不复制**，所以输出里 `version=-` 与 `cache=-` 是显式声明而非缺省值。红阶段先落盘用例：10 条全 FAIL（`unknown option: --fetch`）。
 
@@ -220,6 +222,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-12T18:03:37+08:00 | **TC-0035 `registry:` 本地镜像获取 + 缓存骨架（未入库）**：`src/fetch.c` 新增 `registry:` 分支（按 ADR-0020 D1 在 `<registry 根>/<id>/<ver>/` 找源码树；`*` 只允许由锁钉住，无锁报 `cannot resolve version '*' without a lock entry…`），按 D2 复制进 `<项目根>/.matum/deps/<key>/`（键 = `registry-` + `sha256` 前 16 位 hex），按 D4 `tmp-<pid>` → `rename` 原子落盘（`rename` 失败做 8 次有界重试以抵抗 Windows 实时防护瞬时锁）、命中已有缓存幂等输出 `cached=`，按 D3 复算源树摘要与锁比对。`src/main.c` 新增 `--registry <dir>` CLI 与 `MATUM_REGISTRY`、配置 `registry_root` 的根优先级解析（`--registry` > `MATUM_REGISTRY` > 配置 > 默认 `<manifest 目录>/registry`）；`.gitignore` 新增 `.matum/`。**全离线、零外部工具；`git:` 仍显式报未实现**（归 TC-0036）。自举前端零改动，固定点仍 `C441531D…0494F`。用例 250 → **262**（新增 `registry` 套件 12 条），`.\test.ps1` **262/262**；红阶段 0/12。 | `.\test.ps1`（262/262）、`.\test.ps1 -Category registry`（红 0/12 → 绿 12/12）、`.\build.ps1 -Release -SkipTest`、`.ai/task-cards/TC-0035-registry-cache.md` |
 | 2026-12-11T18:03:03+08:00 | **BUG-016 修复（未入库）：`rom8086` 每条用例白等 20 秒 + Bochs 无限刷 `libpng warning`**。根因：这些 ROM 打完证据停在 `_halt` 自旋、**永远不会退出**，而 `run_rom()` 用 `communicate(timeout=20)` 等它退出；20 秒里 Bochs 每帧刷一行 `libpng warning: iCCP: known incorrect sRGB profile`，8 条执行类用例白烧约 160 秒，日志被噪声占满。表现为「测试跑不完 + 满屏报错」，极易误判为 8086 后端坏了——实际一直 14/14。修法：`run_rom(..., stop_on=)` 读线程逐行收流，出现「整行恰好等于证据串」即 kill；只丢弃 `libpng warning:` 行，其它行（含 Bochs 真报错）原样保留。改后 `rom8086` 14/14、单套件 41.5 秒、无残留 `bochs` 进程；全量 250/250、`VERIFY OK`（85.9 秒）。**用例一条没删**，FR-28 的实机执行证据保留。 | `.\test.ps1 -Category rom8086`（14/14，41.5s）、`.\verify.ps1`（250/250，85.9s）、`.ai/bug-log.md` BUG-016 |
 | 2026-12-11T16:51:11+08:00 | **TC-0034 `path:` 依赖获取编排（未入库）**：新增 `src/fetch.c/.h`（按 ADR-0020 D1 逐条解析 spec；`path:` 相对清单目录解析、**原地引用不复制**；复算 ADR-0019 D3 源树摘要；按 D3 与锁比对，缺条目打印 `lock=missing` 放行而不是报错）、`--fetch` CLI（须配 `--manifest`，可选 `--lock`；顺序 `manifest → check-specs → verify-lock → fetch`）、`checksum_is_dir`（把 `checksum_tree` 的存在性/类型判定抽出来复用）、`depspec_source_key`（从 `depverify.c` 平移到 `depspec.c` 导出，单一出处）。`registry:`/`git:` **显式报未实现**而非静默跳过（静默跳过会让 `--fetch` 看起来成功却什么都没取到）。**不建缓存目录、不写锁、不调外部 git**（缓存骨架随 registry 卡落地，见卡偏离项 1）。自举前端零改动，固定点仍 `C441531D…0494F`。用例 240 → **250**（新增 `fetch` 套件 10 条），`.\verify.ps1` **250/250 `VERIFY OK`**；红阶段 0/10。 | `.\verify.ps1`（250/250）、`.\test.ps1 -Category fetch`（红 0/10 → 绿 10/10）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0034-fetch-path-orchestration.md` |
 | 2026-12-11T10:05:00+08:00 | **ADR-0020 冻结依赖获取面（L3，Accepted，未入库）**：`documents/adr/0020-dependency-fetch-boundary-and-cache.md` 0.1——D1 三支获取路径（`path:` 原地不复制 / `registry:` 读本地镜像目录不发 HTTP / `git:` 调外部 `git.exe` 克隆）、D2 缓存布局 `<project>/.matum/deps/<key>/`（`<key>` = `sha256("<归一化 source>\n<解析后版本>")` 前 16 位 hex，`.` 前缀使源树摘要天然排除缓存）、D3 获取后强制复算摘要与锁比对（无锁条目只打印不写锁）、D4 `tmp-<pid>` → `rename` 原子落位、D5 只允许 `https://` 且 `-c core.hooksPath= -c core.autocrlf=false`、不执行包内脚本、D6 `--fetch` CLI、D7 非目标（HTTP Registry / 依赖树递归 / 范围求解 / 写锁 / 签名）。备选 A～E 与否决理由齐备，I-01～I-12 逐条合规检查已写。同批同步：ADR 索引 0.8→0.9、文档索引 0.8→0.9、追踪矩阵 0.24→0.25、roadmap 0.26→0.27、`04-tech-selection.md` 0.3→0.4（外部工具表加 `git`，明确「不是库依赖、NFR-02 不变」）、`08-security-privacy.md` 0.3→0.4（§5 划清「禁止下载工具」与「获取被编译的依赖源码」的边界）、`plan/risks.md` 0.7→0.8（新增 RISK-18 全局 git 配置挟持，checksum 为唯一兜底）、status 0.51→0.52，三道门禁 0/0/0（站点 55 页）。**只有文档改动，无源码/测试改动**，固定点与 240/240 均为 TC-0033 那轮实测，本轮未复跑。`--fetch` 与缓存目录仍不存在，I-07 要求文档不得写成已实现（04/08 正文已加「当前未实现」标注）。 | `documents/adr/0020-dependency-fetch-boundary-and-cache.md`、`python tools/check_docs.py`、`python tools/doc_version.py --check`、`python tools/gen_docs_site.py --check` |
@@ -282,7 +285,7 @@ python tools/gen_docs_site.py --check
 | 2026-11-17T22:33:00+08:00 | 补内联汇编正向护栏：新增 `asm/inline_asm_features`（`run`，块内标签 + `jl` 回跳 + `lock` 前缀 + `lea` 后 `[rdx + rcx*4]` 索引寻址 + `[sym + 8]` 符号位移 + `;` 一行两语句 + 块注释，期望 `100/25/30`）与 `asm/inline_asm_symbol_index`（`compile_error`，锁住 `[sym + rcx*4]` 的 `LNK2017` 拒绝路径）；渲染器补「符号不得与寄存器混用」判定。全量 **139/139**（asm 8→10），固定点 `554DCF9A…21083A` 未变 | `.\test.ps1`；`.\test.ps1 -Category asm` |
 | 2026-11-17T22:12:00+08:00 | TC-0015 内联汇编改 tatum 语法子集（T-14）：新增 `src/backend/inline_asm.c/.h`（解析 + MASM/GAS 渲染），`IR_ASM` 携带源行号，`x64_ir` 的 `IR_ASM` 分支改调渲染器并把错误冒泡到 `codegen`；`asm/inline_asm` 迁移到新写法，新增 5 条 `compile_error`（`ptr`、`;` 注释、伪指令、宽度歧义、未闭合块注释）。全量 **137/137**（asm 3→8）；固定点 `554DCF9A…21083A` 未变 | `.\test.ps1`；`.\test.ps1 -Category asm`；`.\bootstrap.ps1 -NoClean`；`matumc_gas.exe -S` + MSYS2 `as` |
 | 2026-11-17T18:11:00+08:00 | 全仓行尾归一化（`939f42a`）：把最后 97 个违反 `eol=lf` 的文件转 LF（`src/lib/*.mtm` 8 个、`tests/**/*.mtm` 与 `meta.json` 83 个、`examples/hello.*`、`CMakeSettings.json` 等），2872 增 / 2872 删 —— `git diff --cached --ignore-cr-at-eol` 为空，全部是同一批行的行尾。`.mtm` 行号未变，含「文件名:行:」的断言全部不受影响。全量 **132/132**、15 套件，文档门禁 0/0/0、`VERIFY OK` | `.\verify.ps1`；`git diff --cached --ignore-cr-at-eol` |
-| 2026-11-17T18:06:00+08:00 | TC-0014 语义诊断带位置（GAP-04 收尾）：`ASTNode` 增加 `line`（0 = 未知），parser 在 40 余处构造点用 `at_line(node, tok->line)` 就地填，只填会报错的节点类型（字面量/标识符/调用/`new`/cast/一元二元/字段与数组访问/赋值/控制流/类型与函数声明）；`irgen.c` 20 处诊断改走 `irgen_error_at(node, msg)`，源路径由 `codegen_set_source_path()` → `irgen_build(program, start, path)` 传入，同时去掉 `codegen error:` 前缀；`struct_registry_register(decl, path)` 带路径与声明行号，并给「同一声明注册两次」加了去重。7 条语义用例 + 1 条重载用例的断言提到 `文件名:行:`，反向验证改错行号会转红。全量 **132/132**、15 套件，文档门禁 0/0/0；固定点 `554DCF9A…21083A` 未变（本轮未动 `matumc.mtm`） | `.\verify.ps1`；`.\bootstrap.ps1 -NoClean`；逐条比对 8 个错误用例的实际输出行号与源文件 | 
+| 2026-11-17T18:06:00+08:00 | TC-0014 语义诊断带位置（GAP-04 收尾）：`ASTNode` 增加 `line`（0 = 未知），parser 在 40 余处构造点用 `at_line(node, tok->line)` 就地填，只填会报错的节点类型（字面量/标识符/调用/`new`/cast/一元二元/字段与数组访问/赋值/控制流/类型与函数声明）；`irgen.c` 20 处诊断改走 `irgen_error_at(node, msg)`，源路径由 `codegen_set_source_path()` → `irgen_build(program, start, path)` 传入，同时去掉 `codegen error:` 前缀；`struct_registry_register(decl, path)` 带路径与声明行号，并给「同一声明注册两次」加了去重。7 条语义用例 + 1 条重载用例的断言提到 `文件名:行:`，反向验证改错行号会转红。全量 **132/132**、15 套件，文档门禁 0/0/0；固定点 `554DCF9A…21083A` 未变（本轮未动 `matumc.mtm`） | `.\verify.ps1`；`.\bootstrap.ps1 -NoClean`；逐条比对 8 个错误用例的实际输出行号与源文件 |
 | 2026-11-17T16:21:00+08:00 | TC-0013 统一诊断格式（T-07）：有源位置的诊断统一为 `<文件>:<行>[:<列>]: error: <原因>`，出口收敛到 `src/utils.c` 的 `diag_error()`；`Lexer`/`Parser` 各带一个 `path`，`module.c` 的错误改带所属模块路径并去掉重复的 `in '<file>'`；自举前端新增 `diag_begin(line)`，三处诊断同形状。8 条 `compile_error` 用例的断言从「一句话」提到「文件名 + 行号 + 原因」，并做了反向验证（把行号改成 9 后该用例确实 FAIL）。全量 **132/132**、15 套件，文档门禁 0/0/0；固定点更新为 `554DCF9A…21083A`（`matumc.mtm` 源码变化，stage1 = stage2 仍成立） | `.\verify.ps1`；`.\bootstrap.ps1 -NoClean`；`bootstrap/stage1.exe` 编译坏输入比对形状 |
 
 ## 8. 维护规则

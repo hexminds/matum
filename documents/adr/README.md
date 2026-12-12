@@ -1,10 +1,10 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-12
 source_of_truth: false
 ---
 
@@ -65,8 +65,8 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0016 | 采用四层代码组织模型（Package / Module / Namespace / Symbol） | Accepted（目标模型，实现待 T-16 切片） | 宪章 §3.2 / 模块系统 / 包管理 / 全仓 |
 | ADR-0017 | 分隔符定案：`::` 限定命名空间、`.` 访问成员 | Accepted（已实现，T-16 ③ 收口 TC-0028） | lexer / 名字解析 / 双前端 / 术语 |
 | ADR-0018 | Package 清单格式与零依赖解析边界（`matum.toml` / `matum.lock`） | Accepted（L3，T-16 ① 前置） | 包管理 / 编译驱动 / 零依赖 |
-| ADR-0019 | 依赖 spec 语法与 `matum.lock` 固定格式（三 scheme + 四字段 + 源树摘要） | Accepted（L2，T-16 ① 下一片；实现未落地） | 包管理 / 锁文件 / 确定性 |
-| ADR-0020 | 依赖获取的编排边界与缓存布局（`path:` 原地 / `registry:` 本地镜像 / `git:` 外部 `git.exe`） | Accepted（L3，2026-12-11 批准；实现未落地） | 包管理 / 安全边界 / 外部工具白名单 |
+| ADR-0019 | 依赖 spec 语法与 `matum.lock` 固定格式（三 scheme + 四字段 + 源树摘要） | Accepted（L2，T-16 ①；实现已落地——spec/锁/摘要/一致性，TC-0030～0033） | 包管理 / 锁文件 / 确定性 |
+| ADR-0020 | 依赖获取的编排边界与缓存布局（`path:` 原地 / `registry:` 本地镜像 / `git:` 外部 `git.exe`） | Accepted（L3，2026-12-11 批准；实现已落地——`path:` TC-0034 / `registry:` TC-0035，`git:` 未实现） | 包管理 / 安全边界 / 外部工具白名单 |
 
 ## 4. 编写规则
 

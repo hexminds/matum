@@ -1,0 +1,6 @@
+# TC-0035 registry: * 无锁应报错
+[package]
+name = "app"
+id = "test.app"
+version = "0.1.0"
+dependencies = { r = "registry:acme.json@*" }

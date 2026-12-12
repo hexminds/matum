@@ -1,0 +1,6 @@
+# TC-0035 registry: --config registry_root 覆盖默认根
+[package]
+name = "app"
+id = "test.app"
+version = "0.1.0"
+dependencies = { r = "registry:acme.json@1.0.0" }
