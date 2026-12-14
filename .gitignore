@@ -64,8 +64,9 @@ documents/site/
 # 跨仓临时交接单（处理完即删，不入库；AGENTS.md §0 第 11 条）
 .ai/inbox/
 
-# 外部分享工具的临时打包产物
+# 外部分享工具与截图工具的临时产物
 .trae-html-share-packages/
+.screenshots/
 
 # Root-level build leftovers (now in build/)
 matumc.exe

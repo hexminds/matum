@@ -1,10 +1,10 @@
 ---
 title: Matum 项目宪章
 doc_id: CHARTER
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-15
 source_of_truth: true
 ---
 
@@ -124,7 +124,7 @@ ADR-0016（2026-12-10 Accepted，L3）确立四层代码组织模型为正式目
 
 ## 8. 约束与合规
 
-- **许可**：专有软件（非开源），权利人为北京海客汇智科技有限公司；详见根 `LICENSE` 与 `NOTICE`。
+- **许可**：采用 MIT 开源协议，权利人为北京海客汇智科技有限公司；详见根 [LICENSE](../LICENSE)。
 - **依赖**：编译器本体零第三方依赖；测试期工具（CMake、Python、Node）不得成为运行时依赖。
 - **无网络**：编译器、测试与门禁均不发起网络请求；无遥测、无账号。
 - **生成代码的可信边界**：编译器不执行用户程序；`asm { ... }` 原文透传意味着用户可写入任意汇编，这是设计上的已知边界（`08-security-privacy.md` §3）。
