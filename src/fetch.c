@@ -372,6 +372,34 @@ static const char *find_git(char *scratch, size_t cap) {
 /* 运行 git，合并 stdout+stderr 到 out（最多 outcap-1 字节）。argv 以 NULL 结尾，
  * argv[0] 为 git 路径；cwd 为 NULL 时继承父进程工作目录。返回退出码；启动失败
  * 返回 -1。stdin 一律从空流读，避免 git 为凭据/确认提示挂起。 */
+static void append_capture(char *out, size_t outcap, size_t *total,
+                           const char *buf, size_t n) {
+    if (*total + n >= outcap) {
+        if (*total < outcap - 1) {
+            size_t avail = outcap - 1 - *total;
+            memcpy(out + *total, buf, avail);
+            *total = outcap - 1;
+        }
+    } else {
+        memcpy(out + *total, buf, n);
+        *total += n;
+    }
+}
+
+#ifdef _WIN32
+static DWORD git_timeout_ms(void) {
+    /* 外部 git 默认 60 s 超时，避免网络/凭据挂起导致 --fetch 僵死；
+     * 可通过 MATUM_GIT_TIMEOUT_MS 覆盖。 */
+    const char *env = getenv("MATUM_GIT_TIMEOUT_MS");
+    if (env && *env) {
+        long v = strtol(env, NULL, 10);
+        if (v > 0)
+            return (DWORD)v;
+    }
+    return 60000;
+}
+#endif
+
 static int run_git_capture(const char *cwd, const char *const argv[],
                            char *out, size_t outcap) {
     if (outcap == 0)
@@ -475,24 +503,51 @@ static int run_git_capture(const char *cwd, const char *const argv[],
     }
     CloseHandle(pi.hThread);
 
+    DWORD timeout_ms = git_timeout_ms();
+    DWORD start_tick = GetTickCount();
+    int timed_out = 0;
     size_t total = 0;
     char buf[4096];
-    DWORD n = 0;
-    while (ReadFile(out_read, buf, sizeof(buf), &n, NULL) && n > 0) {
-        if (total + n >= outcap) {
-            if (total < outcap - 1) {
-                memcpy(out + total, buf, outcap - 1 - total);
-                total = outcap - 1;
+    for (;;) {
+        DWORD avail = 0;
+        if (PeekNamedPipe(out_read, NULL, 0, NULL, &avail, NULL) && avail > 0) {
+            DWORD n = 0;
+            DWORD to_read = avail < sizeof(buf) ? avail : (DWORD)sizeof(buf);
+            if (!ReadFile(out_read, buf, to_read, &n, NULL) || n == 0)
+                break;
+            append_capture(out, outcap, &total, buf, (size_t)n);
+            continue;
+        }
+        DWORD wait = WaitForSingleObject(pi.hProcess, 50);
+        if (wait == WAIT_OBJECT_0) {
+            while (PeekNamedPipe(out_read, NULL, 0, NULL, &avail, NULL) && avail > 0) {
+                DWORD n = 0;
+                DWORD to_read = avail < sizeof(buf) ? avail : (DWORD)sizeof(buf);
+                if (!ReadFile(out_read, buf, to_read, &n, NULL) || n == 0)
+                    break;
+                append_capture(out, outcap, &total, buf, (size_t)n);
             }
-        } else {
-            memcpy(out + total, buf, (size_t)n);
-            total += (size_t)n;
+            break;
+        }
+        if ((DWORD)(GetTickCount() - start_tick) >= timeout_ms) {
+            timed_out = 1;
+            TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, 5000);
+            break;
         }
     }
     out[total] = '\0';
     CloseHandle(out_read);
 
-    WaitForSingleObject(pi.hProcess, INFINITE);
+    if (timed_out) {
+        CloseHandle(pi.hProcess);
+        snprintf(out, outcap,
+                 "git exceeded %lu ms and was terminated "
+                 "(adjust with MATUM_GIT_TIMEOUT_MS)",
+                 (unsigned long)timeout_ms);
+        return -1;
+    }
+
     DWORD code = 0;
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hProcess);
@@ -865,10 +920,12 @@ static char *trim_trailing(char *s) {
 }
 
 static const char *git_err(int rc, char *out) {
+    trim_trailing(out);
+    if (*out)
+        return out;
     if (rc < 0)
         return "git is not available";
-    trim_trailing(out);
-    return *out ? out : "git command failed";
+    return "git command failed";
 }
 
 /* git: 分支（TC-0036）：解析 40 位 commit → 算缓存键 → 幂等命中或

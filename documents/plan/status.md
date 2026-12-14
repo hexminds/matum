@@ -1,10 +1,10 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.55
+version: 0.56
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-15
 source_of_truth: true
 ---
 
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-12T18:03:37+08:00`（TC-0035 收口：`.\test.ps1` 全量 206.4 秒，Debug 产物实测）。上一轮 `2026-12-11T18:04:56+08:00` 为 TC-0034 入库 + BUG-016 修后（250/250，85.9 秒）|
-| 被测编译器 | `build/matumc.exe`：Debug **516 608 字节**、Release **261 632 字节**（本轮有 C 源改动：`src/fetch.c` registry 分支 + `src/main.c` `--registry` CLI；TC-0034 为 502 272 / 256 000，TC-0033 为 498 176 / 252 928）。§3 的 262 在 Debug 产物上实测 |
-| 工作区基线提交 | `7d19d13 fix(tests): BUG-016 rom8086 早退判据与 libpng 噪声过滤`（前有 `0fc4d29` TC-0034 path: 获取编排）；本轮 TC-0035 尚未入库 |
-| 工作区状态 | **未提交**：`src/fetch.c`（registry 分支 + 缓存布局 + `rename` 重试）、`src/fetch.h`、`src/main.c`（`--registry` / `MATUM_REGISTRY` / 配置 `registry_root`）、`.gitignore`（新增 `.matum/`）、`tests/fetch/test.ps1`、`tests/registry/`（12 条）、`.ai/task-cards/TC-0035-registry-cache.md`、`documents/`（本卡受控文档同步）。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 测量时间 | `2026-12-15T04:43:41+08:00`（TC-0036 文档同步 + `fetch.c` git 超时保护 + `build.ps1` CMakeCache 自检：`.\test.ps1 -NoReport` 全量实测，Debug 产物）。上一轮 `2026-12-12T18:03:37+08:00` 为 TC-0035 收口（262/262，206.4 秒）|
+| 被测编译器 | `build/matumc.exe`：Debug **533 504 字节**（本轮改动 `src/fetch.c` 增加 `MATUM_GIT_TIMEOUT_MS` 超时保护；TC-0035 为 Debug 516 608 / Release 261 632 字节）。§3 的 270 在 Debug 产物上实测 |
+| 工作区基线提交 | `20c17b4 test(git): TC-0036 禁用临时仓库 GPG 签名并校验夹具初始化`（前有 `17c1c9b` TC-0036 `git:` 分支实现、`21e3acb` BUG-017/018） |
+| 工作区状态 | **未提交**：`src/fetch.c`（`run_git_capture` 超时保护 `MATUM_GIT_TIMEOUT_MS`）、`build.ps1`（`CMakeCache.txt` 路径/编译器失效自检）、`documents/`（TC-0036 受控文档同步 + 升版）、`.ai/sessions/SESSION-20261215-01.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
 
 > **TC-0035 落地 `registry:` 本地镜像获取 + 缓存骨架。** `--fetch` 的 `registry:` 分支从「显式报未实现」变为可落地：按 ADR-0020 D1 在 `<registry 根>/<id>/<ver>/` 找到源码树（根优先级 `--registry` > `MATUM_REGISTRY` > 配置 `registry_root` > 默认 `<manifest 目录>/registry`），按 D2 复制进 `<项目根>/.matum/deps/<key>/`（键 = `registry-` + `sha256` 前 16 位 hex，`.gitignore` 已排除 `.matum/`），按 D4 `tmp-<pid>` → `rename` 原子落盘、命中已有缓存幂等输出 `cached=`，按 D3 复算摘要与锁比对。全离线、零外部工具；`git:` 仍显式报未实现（归 TC-0036）。自举前端零改动，固定点仍 `C441531D…0494F`。
 
@@ -60,8 +60,10 @@ source_of_truth: true
 
 ## 3. 测试
 
-命令：`.\verify.ps1`（文档门禁 + 构建 + 全量测试），本轮 Debug 产物
-结果：**262 通过 / 0 失败 / 23 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（516 608 字节），`2026-12-12T18:03:37`（`test.ps1` 全量 206.4 秒）。
+命令：`.\test.ps1 -NoReport`（全量测试，Debug 产物）
+结果：**270 通过 / 0 失败 / 24 个套件**，退出码 0，被测产物 Debug `build/matumc.exe`（533 504 字节），`2026-12-15T04:43:41`。
+
+> 262 → 270 的差额来自 TC-0036 新增的 `git` 套件（8 条：`git/clone`、`git/cached`、`git/lock_ok`、`git/lock_missing`、`git/checksum_mismatch`、`git/short_rev`、`git/core_config_override`、`git/matum_git_missing`；同时 `20c1c9b` 修复了临时仓库未禁用 `commit.gpgsign` 导致在开启 GPG 签名或沙箱环境下夹具初始化失败的问题）。
 
 > 250 → 262 的差额全部来自 TC-0035 新增的 `registry` 套件（12 条）：单条 `registry:acme.json@1.0.0` 无锁 `fetched=… cache=<path> lock=none`、`*` 无锁报 `cannot resolve version '*'…`、`*` 由锁钉 1.0.0、精确版本锁 checksum 相符 `lock=ok`、锁 checksum 错配报 `checksum mismatch…`、镜像缺 `<id>/<ver>/` 报目录不存在、同参数二次 `--fetch` 幂等 `cached=`、`--registry` / `MATUM_REGISTRY` / 配置 `registry_root` 三种根优先级、`--registry` 缺参数与 `--fetch` 缺 `--manifest` 两条 CLI 契约。`registry:` 依赖按 ADR-0020 D2 复制进 `<项目根>/.matum/deps/<key>/`（键 = `registry-` + `sha256` 前 16 位 hex），D4 `tmp-<pid>` → `rename` 原子落盘。红阶段先落盘用例：12 条全 FAIL（registry 报 `not implemented yet`、`--registry` 报 `unknown option`）。
 
@@ -124,10 +126,10 @@ source_of_truth: true
 | datatypes | 35/35 | io | 3/3 |
 | jsonc | 6/6 | rom8086 | 14/14 |
 | manifest | 15/15 | lockfile | 17/17 |
-| depspec | 24/24 | | |
-| checksum | 6/6 | | |
-| depverify | 9/9 | | |
-| **合计** | **240/240** | | |
+| depspec | 24/24 | fetch | 10/10 |
+| checksum | 6/6 | registry | 12/12 |
+| depverify | 9/9 | git | 8/8 |
+| **合计** | **270/270** | | |
 
 > 152 → 153 是 `rom8086` 套件（TC-0020）：新增 `s3_ram`（可写数据段 5 项逐字符）、`image`（64KB + 校验和 + 复位向量 + 数据镜像契约）、`reject_local_address`（取局部地址），删掉 `reject_write_global` 与 `reject_deref_write`（写门禁已撤销，负向用例失去意义）。145 → 152 是 `rom8086` 套件（TC-0019）。139 → 142 的差额全部来自 `bootstrap` 套件（TC-0016）：容量超限的 3 条 stage1 用例。更早 132 → 139 的差额全部来自 `asm` 套件（TC-0015）：5 条 `compile_error` + 1 条正向 `inline_asm_features` + 1 条 `inline_asm_symbol_index`。再往前 131 → 132 是 `limits/test_big_frame_locals`（TC-0012）：600 个局部变量撑出 4 832 B 帧，因为槽位复用之后 6000 条语句的 `main` 帧只有 16 B，`test_many_statements` 不再走 `emit_stack_alloc` 的探测分支，BUG-011 的回归证明会失效——局部变量不参与复用，所以由它接住这段覆盖。
 >
@@ -222,6 +224,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-15T04:43:41+08:00 | **TC-0036 收口同步 + `fetch.c` 超时保护 + `build.ps1` 缓存自检（未入库）**：① `src/fetch.c` 的 `run_git_capture`（Win32 分支）由 `WaitForSingleObject(..., INFINITE)` 改为 `PeekNamedPipe` + 有界轮询，默认 60 000 ms 超时（`MATUM_GIT_TIMEOUT_MS` 可调）并修正 `git_err` 优先返回缓冲诊断；② `build.ps1` 新增 `CMakeCache.txt` 失效自检（检测 `CMAKE_HOME_DIRECTORY` 搬迁或 `CMAKE_C_COMPILER` 路径失效时自动清理重置缓存，对应 BUG-003 / BUG-015）；③ 补齐 TC-0036（`17c1c9b`）遗漏的受控文档同步（`00-index.md`、`adr/README.md`、`06-low-level-design.md`、`07-traceability.md`、`plan/roadmap.md`、`plan/status.md`）并升版。全量测试 **270 / 270（24 套件）** 退出码 0。 | `.\test.ps1 -NoReport`（270/270）、`.\build.ps1 -SkipTest`、`.\verify.ps1 -DocsOnly` |
 | 2026-12-12T18:03:37+08:00 | **TC-0035 `registry:` 本地镜像获取 + 缓存骨架（未入库）**：`src/fetch.c` 新增 `registry:` 分支（按 ADR-0020 D1 在 `<registry 根>/<id>/<ver>/` 找源码树；`*` 只允许由锁钉住，无锁报 `cannot resolve version '*' without a lock entry…`），按 D2 复制进 `<项目根>/.matum/deps/<key>/`（键 = `registry-` + `sha256` 前 16 位 hex），按 D4 `tmp-<pid>` → `rename` 原子落盘（`rename` 失败做 8 次有界重试以抵抗 Windows 实时防护瞬时锁）、命中已有缓存幂等输出 `cached=`，按 D3 复算源树摘要与锁比对。`src/main.c` 新增 `--registry <dir>` CLI 与 `MATUM_REGISTRY`、配置 `registry_root` 的根优先级解析（`--registry` > `MATUM_REGISTRY` > 配置 > 默认 `<manifest 目录>/registry`）；`.gitignore` 新增 `.matum/`。**全离线、零外部工具；`git:` 仍显式报未实现**（归 TC-0036）。自举前端零改动，固定点仍 `C441531D…0494F`。用例 250 → **262**（新增 `registry` 套件 12 条），`.\test.ps1` **262/262**；红阶段 0/12。 | `.\test.ps1`（262/262）、`.\test.ps1 -Category registry`（红 0/12 → 绿 12/12）、`.\build.ps1 -Release -SkipTest`、`.ai/task-cards/TC-0035-registry-cache.md` |
 | 2026-12-11T18:03:03+08:00 | **BUG-016 修复（未入库）：`rom8086` 每条用例白等 20 秒 + Bochs 无限刷 `libpng warning`**。根因：这些 ROM 打完证据停在 `_halt` 自旋、**永远不会退出**，而 `run_rom()` 用 `communicate(timeout=20)` 等它退出；20 秒里 Bochs 每帧刷一行 `libpng warning: iCCP: known incorrect sRGB profile`，8 条执行类用例白烧约 160 秒，日志被噪声占满。表现为「测试跑不完 + 满屏报错」，极易误判为 8086 后端坏了——实际一直 14/14。修法：`run_rom(..., stop_on=)` 读线程逐行收流，出现「整行恰好等于证据串」即 kill；只丢弃 `libpng warning:` 行，其它行（含 Bochs 真报错）原样保留。改后 `rom8086` 14/14、单套件 41.5 秒、无残留 `bochs` 进程；全量 250/250、`VERIFY OK`（85.9 秒）。**用例一条没删**，FR-28 的实机执行证据保留。 | `.\test.ps1 -Category rom8086`（14/14，41.5s）、`.\verify.ps1`（250/250，85.9s）、`.ai/bug-log.md` BUG-016 |
 | 2026-12-11T16:51:11+08:00 | **TC-0034 `path:` 依赖获取编排（未入库）**：新增 `src/fetch.c/.h`（按 ADR-0020 D1 逐条解析 spec；`path:` 相对清单目录解析、**原地引用不复制**；复算 ADR-0019 D3 源树摘要；按 D3 与锁比对，缺条目打印 `lock=missing` 放行而不是报错）、`--fetch` CLI（须配 `--manifest`，可选 `--lock`；顺序 `manifest → check-specs → verify-lock → fetch`）、`checksum_is_dir`（把 `checksum_tree` 的存在性/类型判定抽出来复用）、`depspec_source_key`（从 `depverify.c` 平移到 `depspec.c` 导出，单一出处）。`registry:`/`git:` **显式报未实现**而非静默跳过（静默跳过会让 `--fetch` 看起来成功却什么都没取到）。**不建缓存目录、不写锁、不调外部 git**（缓存骨架随 registry 卡落地，见卡偏离项 1）。自举前端零改动，固定点仍 `C441531D…0494F`。用例 240 → **250**（新增 `fetch` 套件 10 条），`.\verify.ps1` **250/250 `VERIFY OK`**；红阶段 0/10。 | `.\verify.ps1`（250/250）、`.\test.ps1 -Category fetch`（红 0/10 → 绿 10/10）、`.\bootstrap.ps1 -NoClean`、`.ai/task-cards/TC-0034-fetch-path-orchestration.md` |

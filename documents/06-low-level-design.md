@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.20
+version: 0.21
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-15
 source_of_truth: true
 ---
 
@@ -180,7 +180,7 @@ matumc [options] <input.mtm>
   --lock <file>        校验 matum.lock v1 格式（ADR-0019，只读不获取）；只给此项时打印包列表并退出 0
   --checksum <dir>     计算 Package 源树规范化摘要（ADR-0019 D3，纯本地，排除 . 段与 matum.lock，符号链接报错）；只给此项时打印 sha256:<hex> 并退出 0
   --verify-lock <file> 校验 matum.lock 与清单的条目集合/版本/source 形态是否一致（ADR-0019 D4）；须配合 --manifest，不获取、不求解、不写锁
-  --fetch              获取依赖：实现 path:（ADR-0020 D1，原地引用不复制）与 registry:（本地镜像 + 缓存，D2/D4），复算源树摘要并与 --lock 比对（D3）；须配合 --manifest，git: 报未实现
+  --fetch              获取依赖：实现 path:（ADR-0020 D1，原地引用不复制）、registry:（本地镜像 + 缓存，D2/D4）与 git:（仅 https://，外部 git.exe 克隆 + 缓存，D5），复算源树摘要并与 --lock 比对（D3）；须配合 --manifest
   --registry <dir>     指定 registry 本地镜像根（ADR-0020 D1；优先级 --registry > MATUM_REGISTRY > 配置 registry_root > 默认 <manifest 目录>/registry，不存在即报错不联网）
   --tokens|--ast|--ir  打印中间表示（只针对输入文件）
   --target=8086-rom    发射 16 位实模式 ROM（ADR-0014，见 §11）

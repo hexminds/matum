@@ -159,6 +159,37 @@ if ($IsWindows -or $env:OS -eq "Windows_NT") {
     }
 }
 
+# 检测 CMakeCache.txt 是否钉死了已搬迁的源码路径（BUG-003）或已升级失效的编译器路径（BUG-015）。
+$cacheFile = Join-Path $BuildDir "CMakeCache.txt"
+if (Test-Path -LiteralPath $cacheFile) {
+    $staleReason = $null
+    $cacheLines = Get-Content -LiteralPath $cacheFile -ErrorAction SilentlyContinue
+    foreach ($line in $cacheLines) {
+        if ($line -match '^CMAKE_HOME_DIRECTORY:INTERNAL=(.+)$') {
+            $cachedRoot = $Matches[1].Trim().Replace('\', '/').TrimEnd('/')
+            $curRoot = $Root.Replace('\', '/').TrimEnd('/')
+            if ($cachedRoot -and ($cachedRoot -ine $curRoot)) {
+                $staleReason = "source dir moved ($cachedRoot -> $curRoot)"
+                break
+            }
+        } elseif ($line -match '^CMAKE_C_COMPILER:FILEPATH=(.+)$') {
+            $cachedCompiler = $Matches[1].Trim()
+            if ($cachedCompiler -and -not (Test-Path -LiteralPath $cachedCompiler)) {
+                $staleReason = "cached compiler missing ($cachedCompiler)"
+                break
+            }
+        }
+    }
+    if ($staleReason) {
+        Write-Host "[warn] stale CMakeCache.txt: $staleReason; resetting CMake cache..." -ForegroundColor Yellow
+        $cacheFilesDir = Join-Path $BuildDir "CMakeFiles"
+        Remove-Item -LiteralPath $cacheFile -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $cacheFilesDir) {
+            Remove-Item -LiteralPath $cacheFilesDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 Write-Host "[configure] cmake -B build" -ForegroundColor Yellow
 $ConfigArgs = @("-B", $BuildDir, "-DCMAKE_BUILD_TYPE=$Config")
 if ($Generator) { $ConfigArgs = $Generator + $ConfigArgs }
