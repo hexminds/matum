@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.11
+version: 0.12
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -70,6 +70,7 @@ source_of_truth: true
 | [ADR-0018](./adr/0018-package-manifest-format-and-parse-boundary.md) | Package 清单格式与零依赖解析边界（Accepted，L3；T-16 ① 前置） |
 | [ADR-0019](./adr/0019-dependency-spec-and-lock-format.md) | 依赖 spec 语法与 `matum.lock` 固定格式（Accepted，L2；T-16 ①，实现已落地——spec/锁/摘要/一致性，TC-0030～0033） |
 | [ADR-0020](./adr/0020-dependency-fetch-boundary-and-cache.md) | 依赖获取的编排边界与缓存布局（Accepted，L3；实现已落地——`path:` TC-0034 / `registry:` TC-0035 / `git:` TC-0036） |
+| [ADR-0021](./adr/0021-win64-crt-free-and-tatum-bootstrap.md) | Windows x64 剥离 CRT 静态库依赖并接入 Tatum 工具链（Accepted，阶段 1 实施中） |
 
 ### 3.2 计划与状态
 

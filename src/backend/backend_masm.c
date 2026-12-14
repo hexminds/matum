@@ -94,21 +94,40 @@ static void masm_load_float_literal(CodeBuf *cb, const char *label, int is_f64) 
         buf_appendf(cb, "    movss xmm0, dword ptr [%s]\n", label);
 }
 
-/* ---- OS I/O 原语：_write/_read（CRT） ---- */
+/* ---- OS I/O 原语：GetStdHandle + WriteFile/ReadFile（kernel32.dll，TC-0039） ---- */
 
 static void masm_os_write(CodeBuf *cb, int len_in_place) {
-    buf_append(cb, "    mov ecx, 1\n");
-    buf_append(cb, "    lea rdx, [rsp + 32]\n");
-    if (!len_in_place)
+    /* 调用方帧布局（io_frame_size = 64, io_buf_offset = 48）：
+     * [rsp + 32] = QWORD lpOverlapped (0)
+     * [rsp + 40] = DWORD bytesWritten
+     * [rsp + 44] = DWORD savedLen（len_in_place=1 时暂存 r8d）
+     * [rsp + 48..51] = 输出字节缓冲 */
+    if (len_in_place)
+        buf_append(cb, "    mov dword ptr [rsp + 44], r8d\n");
+    buf_append(cb, "    mov ecx, -11\n");
+    buf_append(cb, "    call GetStdHandle\n");
+    buf_append(cb, "    mov rcx, rax\n");
+    buf_append(cb, "    lea rdx, [rsp + 48]\n");
+    if (len_in_place)
+        buf_append(cb, "    mov r8d, dword ptr [rsp + 44]\n");
+    else
         buf_append(cb, "    mov r8d, 1\n");
-    buf_append(cb, "    call _write\n");
+    buf_append(cb, "    lea r9, [rsp + 40]\n");
+    buf_append(cb, "    mov qword ptr [rsp + 32], 0\n");
+    buf_append(cb, "    call WriteFile\n");
 }
 
 static void masm_os_read(CodeBuf *cb) {
-    buf_append(cb, "    mov ecx, 0\n");
-    buf_append(cb, "    lea rdx, [rsp + 32]\n");
+    buf_append(cb, "    mov ecx, -10\n");
+    buf_append(cb, "    call GetStdHandle\n");
+    buf_append(cb, "    mov rcx, rax\n");
+    buf_append(cb, "    lea rdx, [rsp + 48]\n");
     buf_append(cb, "    mov r8d, 1\n");
-    buf_append(cb, "    call _read\n");
+    buf_append(cb, "    lea r9, [rsp + 40]\n");
+    buf_append(cb, "    mov qword ptr [rsp + 32], 0\n");
+    buf_append(cb, "    call ReadFile\n");
+    buf_append(cb, "    test eax, eax\n");
+    buf_append(cb, "    cmovnz eax, dword ptr [rsp + 40]\n");
 }
 
 /* ---- 程序结构 ---- */
@@ -123,10 +142,15 @@ static void masm_code_header(CodeBuf *cb, char (*externs)[64], int count,
         if (need_extern_decl(externs[i]))
             buf_appendf(cb, "EXTERN %s:PROC\n", externs[i]);
     }
-    buf_append(cb, "EXTERN __argc:DWORD\n");
-    buf_append(cb, "EXTERN __argv:QWORD\n");
     buf_append(cb, "PUBLIC main\n");
+    buf_append(cb, "PUBLIC matum_start\n");
     buf_append(cb, "    .code\n\n");
+    buf_append(cb, "matum_start PROC\n");
+    buf_append(cb, "    sub rsp, 40\n");
+    buf_append(cb, "    call main\n");
+    buf_append(cb, "    mov ecx, eax\n");
+    buf_append(cb, "    call ExitProcess\n");
+    buf_append(cb, "matum_start ENDP\n\n");
 }
 
 static void masm_func_label(CodeBuf *cb, const char *fname) {
@@ -170,16 +194,94 @@ static void masm_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf,
     buf_append(cb, "read_file_arg PROC\n");
     buf_append(cb, "    push rbp\n");
     buf_append(cb, "    mov rbp, rsp\n");
-    buf_append(cb, "    sub rsp, 128\n");
+    buf_append(cb, "    sub rsp, 640\n");
     buf_append(cb, "    mov [rbp-8], r12\n");
     buf_append(cb, "    mov [rbp-16], r13\n");
-    buf_append(cb, "    lea rax, __argc\n");
-    buf_append(cb, "    mov eax, dword ptr [rax]\n");
-    buf_append(cb, "    cmp eax, 1\n");
-    buf_append(cb, "    jle no_file_arg\n");
-    buf_append(cb, "    lea rax, __argv\n");
-    buf_append(cb, "    mov rax, qword ptr [rax]\n");
-    buf_append(cb, "    mov rcx, qword ptr [rax+8]\n");
+    buf_append(cb, "    sub rsp, 32\n");
+    buf_append(cb, "    call GetCommandLineA\n");
+    buf_append(cb, "    add rsp, 32\n");
+    buf_append(cb, "    mov r11, rax\n");
+    buf_append(cb, "skip_ws0_rf:\n");
+    buf_append(cb, "    movzx eax, byte ptr [r11]\n");
+    buf_append(cb, "    cmp al, 32\n");
+    buf_append(cb, "    je skip_ws0_next_rf\n");
+    buf_append(cb, "    cmp al, 9\n");
+    buf_append(cb, "    jne parse_arg0_rf\n");
+    buf_append(cb, "skip_ws0_next_rf:\n");
+    buf_append(cb, "    inc r11\n");
+    buf_append(cb, "    jmp skip_ws0_rf\n");
+    buf_append(cb, "parse_arg0_rf:\n");
+    buf_append(cb, "    cmp al, 34\n");
+    buf_append(cb, "    jne arg0_unquoted_rf\n");
+    buf_append(cb, "    inc r11\n");
+    buf_append(cb, "arg0_q_loop_rf:\n");
+    buf_append(cb, "    movzx eax, byte ptr [r11]\n");
+    buf_append(cb, "    test al, al\n");
+    buf_append(cb, "    jz no_file_arg\n");
+    buf_append(cb, "    inc r11\n");
+    buf_append(cb, "    cmp al, 34\n");
+    buf_append(cb, "    jne arg0_q_loop_rf\n");
+    buf_append(cb, "    jmp skip_ws1_rf\n");
+    buf_append(cb, "arg0_unquoted_rf:\n");
+    buf_append(cb, "    movzx eax, byte ptr [r11]\n");
+    buf_append(cb, "    test al, al\n");
+    buf_append(cb, "    jz no_file_arg\n");
+    buf_append(cb, "    cmp al, 32\n");
+    buf_append(cb, "    je skip_ws1_rf\n");
+    buf_append(cb, "    cmp al, 9\n");
+    buf_append(cb, "    je skip_ws1_rf\n");
+    buf_append(cb, "    inc r11\n");
+    buf_append(cb, "    jmp arg0_unquoted_rf\n");
+    buf_append(cb, "skip_ws1_rf:\n");
+    buf_append(cb, "    movzx eax, byte ptr [r11]\n");
+    buf_append(cb, "    test al, al\n");
+    buf_append(cb, "    jz no_file_arg\n");
+    buf_append(cb, "    cmp al, 32\n");
+    buf_append(cb, "    je skip_ws1_next_rf\n");
+    buf_append(cb, "    cmp al, 9\n");
+    buf_append(cb, "    jne parse_arg1_rf\n");
+    buf_append(cb, "skip_ws1_next_rf:\n");
+    buf_append(cb, "    inc r11\n");
+    buf_append(cb, "    jmp skip_ws1_rf\n");
+    buf_append(cb, "parse_arg1_rf:\n");
+    buf_append(cb, "    lea r10, [rbp-576]\n");
+    buf_append(cb, "    xor ecx, ecx\n");
+    buf_append(cb, "    cmp al, 34\n");
+    buf_append(cb, "    jne arg1_unquoted_rf\n");
+    buf_append(cb, "    inc r11\n");
+    buf_append(cb, "arg1_q_loop_rf:\n");
+    buf_append(cb, "    movzx eax, byte ptr [r11]\n");
+    buf_append(cb, "    test al, al\n");
+    buf_append(cb, "    jz arg1_done_rf\n");
+    buf_append(cb, "    cmp al, 34\n");
+    buf_append(cb, "    je arg1_done_rf\n");
+    buf_append(cb, "    cmp ecx, 511\n");
+    buf_append(cb, "    jge arg1_q_skip_rf\n");
+    buf_append(cb, "    mov byte ptr [r10+rcx], al\n");
+    buf_append(cb, "    inc ecx\n");
+    buf_append(cb, "arg1_q_skip_rf:\n");
+    buf_append(cb, "    inc r11\n");
+    buf_append(cb, "    jmp arg1_q_loop_rf\n");
+    buf_append(cb, "arg1_unquoted_rf:\n");
+    buf_append(cb, "    movzx eax, byte ptr [r11]\n");
+    buf_append(cb, "    test al, al\n");
+    buf_append(cb, "    jz arg1_done_rf\n");
+    buf_append(cb, "    cmp al, 32\n");
+    buf_append(cb, "    je arg1_done_rf\n");
+    buf_append(cb, "    cmp al, 9\n");
+    buf_append(cb, "    je arg1_done_rf\n");
+    buf_append(cb, "    cmp ecx, 511\n");
+    buf_append(cb, "    jge arg1_u_skip_rf\n");
+    buf_append(cb, "    mov byte ptr [r10+rcx], al\n");
+    buf_append(cb, "    inc ecx\n");
+    buf_append(cb, "arg1_u_skip_rf:\n");
+    buf_append(cb, "    inc r11\n");
+    buf_append(cb, "    jmp arg1_unquoted_rf\n");
+    buf_append(cb, "arg1_done_rf:\n");
+    buf_append(cb, "    test ecx, ecx\n");
+    buf_append(cb, "    jz no_file_arg\n");
+    buf_append(cb, "    mov byte ptr [r10+rcx], 0\n");
+    buf_append(cb, "    lea rcx, [rbp-576]\n");
     /* copy filename to src_name for out_flush_to_file */
     buf_append(cb, "    mov r11, rcx\n");
     buf_append(cb, "    lea r10, matum_g_src_name\n");
@@ -337,8 +439,9 @@ static const char *masm_param_regs64[] = {"rcx", "rdx", "r8", "r9"};
 static const char *masm_call_xmm[] = {"xmm0", "xmm1", "xmm2", "xmm3"};
 
 static const char *masm_builtin_externs[] = {
-    "_write", "_read", "CreateFileA", "CloseHandle",
-    "ReadFile", "WriteFile", "malloc", "realloc", "free"
+    "GetStdHandle", "GetCommandLineA", "ExitProcess",
+    "CreateFileA", "CloseHandle", "ReadFile", "WriteFile",
+    "malloc", "realloc", "free"
 };
 
 const Backend backend_masm = {
@@ -357,12 +460,12 @@ const Backend backend_masm = {
     32,     /* call_shadow_space */
     32,     /* call_spill_base */
 
-    32,     /* io_buf_offset */
-    48,     /* io_frame_size */
+    48,     /* io_buf_offset */
+    64,     /* io_frame_size */
     "r8d",  /* io_len_reg32 */
 
     masm_builtin_externs,
-    9,
+    10,
 
     masm_mangle_func,
     masm_mangle_global,

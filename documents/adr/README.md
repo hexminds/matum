@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.11
+version: 0.12
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -67,6 +67,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0018 | Package 清单格式与零依赖解析边界（`matum.toml` / `matum.lock`） | Accepted（L3，T-16 ① 前置） | 包管理 / 编译驱动 / 零依赖 |
 | ADR-0019 | 依赖 spec 语法与 `matum.lock` 固定格式（三 scheme + 四字段 + 源树摘要） | Accepted（L2，T-16 ①；实现已落地——spec/锁/摘要/一致性，TC-0030～0033） | 包管理 / 锁文件 / 确定性 |
 | ADR-0020 | 依赖获取的编排边界与缓存布局（`path:` 原地 / `registry:` 本地镜像 / `git:` 外部 `git.exe`） | Accepted（L3，2026-12-11 批准；实现已落地——`path:` TC-0034 / `registry:` TC-0035 / `git:` TC-0036） | 包管理 / 安全边界 / 外部工具白名单 |
+| ADR-0021 | Windows x64 剥离 CRT 静态库依赖并接入 Tatum 工具链 | Accepted（2026-12-15 批准；阶段 1 实施中） | 后端 / 自举运行时 / 平台工具链 |
 
 ## 4. 编写规则
 

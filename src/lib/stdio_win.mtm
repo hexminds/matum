@@ -8,7 +8,6 @@ import "stdio_intrinsics";
 function __io_init(): void {
     SetConsoleOutputCP(65001);
     SetConsoleCP(65001);
-    _setmode(1, 32768);        // 1 = stdout, 32768 = _O_BINARY
 }
 
 function __io_putc(c: int): void {

@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.57
+version: 0.58
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-15T04:51:48+08:00`（TC-0037 I-12 平台抽象收口：`.\verify.ps1` 全量实测，Debug 产物）。上一轮 `2026-12-15T04:43:41+08:00` 为 TC-0036 文档同步（270/270）|
-| 被测编译器 | `build/matumc.exe`：Debug **536 064 字节**（本轮将 `src/checksum.c`/`fetch.c`/`module.c`/`main.c` 中的 `#ifdef _WIN32` 下沉至 `src/platform/`）。§3 的 270 在 Debug 产物上实测 |
-| 工作区基线提交 | `26ce0cc chore(fetch): TC-0036 收口同步、git 超时保护与 CMakeCache 自检` |
-| 工作区状态 | **未提交**：`src/platform/platform.h`、`src/platform/windows/platform_win.c`、`src/platform/linux/platform_linux.c`、`src/checksum.c`、`src/fetch.c`、`src/module.c`、`src/main.c`、`.ai/task-cards/TC-0037-platform-abstraction-i12.md`、`documents/plan/status.md`、`.ai/sessions/SESSION-20261215-02.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 测量时间 | `2026-12-15T05:25:00+08:00`（TC-0038 / TC-0039 剥离自举链 CRT 依赖：`.\bootstrap.ps1 -NoClean` + 无 CRT 链接 + `.\verify.ps1` 实测）。上一轮 `2026-12-15T04:51:48+08:00` 为 TC-0037（270/270）|
+| 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`、`src/lib/stdio_win.mtm`、`src/lib/stdio_intrinsics.mtm`、`matumc.mtm`（固定点更新为 `14553AE1…8DD047`）|
+| 工作区基线提交 | `a08e6bd refactor(platform): TC-0037 I-12 平台抽象收口，消除非 platform 处 _WIN32` |
+| 工作区状态 | **未提交**：`documents/adr/0021-win64-crt-free-and-tatum-bootstrap.md`、`documents/00-index.md`、`documents/adr/README.md`、`documents/plan/status.md`、`.ai/task-cards/TC-0038-*.md`、`.ai/task-cards/TC-0039-*.md`、`.ai/sessions/SESSION-20261215-03.md`、`src/backend/backend_masm.c`、`src/lib/stdio_win.mtm`、`src/lib/stdio_intrinsics.mtm`、`matumc.mtm`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
 
 > **TC-0035 落地 `registry:` 本地镜像获取 + 缓存骨架。** `--fetch` 的 `registry:` 分支从「显式报未实现」变为可落地：按 ADR-0020 D1 在 `<registry 根>/<id>/<ver>/` 找到源码树（根优先级 `--registry` > `MATUM_REGISTRY` > 配置 `registry_root` > 默认 `<manifest 目录>/registry`），按 D2 复制进 `<项目根>/.matum/deps/<key>/`（键 = `registry-` + `sha256` 前 16 位 hex，`.gitignore` 已排除 `.matum/`），按 D4 `tmp-<pid>` → `rename` 原子落盘、命中已有缓存幂等输出 `cached=`，按 D3 复算摘要与锁比对。全离线、零外部工具；`git:` 仍显式报未实现（归 TC-0036）。自举前端零改动，固定点仍 `C441531D…0494F`。
 
@@ -52,9 +52,9 @@ source_of_truth: true
 | 生成器 | Ninja（`…\VS\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe`） | 脚本自动探测 |
 | 白名单清理 | **成功**，只删 4 个生成路径，`.ai/`、`.githooks/`、`tests/*.asm` 存活 | `.\build.ps1 -Clean` |
 | `--help` | 正常输出用法，退出码 0 | `.\build\matumc.exe --help` |
-| 自举固定点 | **通过**：`stage1.asm` 与 `stage2.asm` SHA256 相等，均为 **`C441531D8B2B8664023659CA69D8DC264C28205494681C470C4A9D761BE0494F`**（各 1 469 940 字节）；`stage1.exe` 271 360 字节、`stage2.exe` **421 376** 字节 | `.\bootstrap.ps1 -NoClean` |
+| 自举固定点 | **通过**：`stage1.asm` 与 `stage2.asm` SHA256 相等，均为 **`14553AE1B26044BA5661A54D7311D8D2AAF9D3CE1759D8DE996FB1A03A8DD047`**；无 CRT 链接（`link /nodefaultlib /entry:matum_start kernel32.lib`）同值 | `.\bootstrap.ps1 -NoClean` |
 
-> **固定点自 TC-0026 起为 `C441531D…0494F`。** TC-0026 改的是 `matumc.mtm` 本体（新增 `TOK_SCOPE=48`、词法 `::` 优先、struct 字段链 `is_sep()` 过渡解析），所以值必然变化——I-05 要求的是 stage1 = stage2 相等，本轮相等关系成立。TC-0022～TC-0025 为 `4E495AFA…7BBA6C`（TC-0022 改 `load_ident` 本体、TC-0023/0024/0025 未碰自举链），TC-0016～TC-0021 为 `0580094…F02CD`，TC-0013/TC-0014/TC-0015 为 `554DCF9A…21083A`，TC-0013 之前为 `7300B963…ADA944`。
+> **固定点自 TC-0038/TC-0039 起为 `14553AE1…8DD047`。** 本轮改写 `matumc.mtm` 运行时与 I/O 原语为纯 `kernel32.dll`（`GetStdHandle`/`WriteFile`/`ReadFile`/`GetCommandLineA`/`ExitProcess`），移除全部 CRT 符号，stage1 = stage2 仍成立（I-05）。此前 TC-0026～TC-0037 为 `C441531D…0494F`。
 
 > 历史记录（同日早些时候）：CMake 路径曾同时坏在两处——SDK 未进 `INCLUDE`/`LIB`/`PATH`（BUG-002），以及 MSBuild 因环境变量大小写重复键崩溃（BUG-006）。两处已在 TC-0002 修复，因此现在的构建入口可以正常使用。
 
@@ -224,6 +224,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-15T05:25:00+08:00 | **TC-0038 / TC-0039 剥离自举链 MSVC CRT 依赖（ADR-0021 阶段 1，未入库）**：`backend_masm.c` 与 `matumc.mtm` 新增 `PUBLIC matum_start`（`call main` + `ExitProcess`），`read_file_arg` 改用 `GetCommandLineA` 替代 `__argc`/`__argv`，`masm_os_write`/`masm_os_read` 与 `matumc.mtm` 运行时（`print_str`/`print_chars`/`print_int`/`println`/`print`/`getchar`）全部迁至 `GetStdHandle` + `WriteFile`/`ReadFile`，`stdio_win.mtm` 移除 `_setmode`。`stage1.asm` 仅剩 7 个 `kernel32.dll` `EXTERN`，零 CRT 符号；`link /nodefaultlib /entry:matum_start kernel32.lib` 链接 `stage1.obj` 产出 `stage2_nocrt.exe` 并复现固定点 `14553AE1…8DD047`。 | `.\bootstrap.ps1 -NoClean`（`14553AE1…8DD047`）、`link /nodefaultlib` 验证、`.\verify.ps1` |
 | 2026-12-15T04:51:48+08:00 | **TC-0037 I-12 平台抽象收口（未入库）**：在 `src/platform/platform.h` 统一路径（`platform_is_abs_path`/`platform_canonicalize_path`/`platform_getcwd`）、文件系统（`platform_path_kind`/`platform_mkdir_p`/`platform_copy_tree`/`platform_remove_tree`/`platform_list_dir`）与进程/工具（`platform_pid`/`platform_sleep_ms`/`platform_find_git`/`platform_run_capture`）原语，Win32 与 POSIX 实现分别落位 `platform_win.c` 与 `platform_linux.c`；移除 `src/checksum.c`、`src/fetch.c`、`src/module.c`、`src/main.c` 中全部 `#ifdef _WIN32`（`src/` 除 `platform/` 与 `backend/` 外 `_WIN32` 为 0）。全量 `.\verify.ps1` **270 / 270（24 套件）**，`VERIFY OK`。 | `.\verify.ps1`（270/270）、`.ai/task-cards/TC-0037-platform-abstraction-i12.md` |
 | 2026-12-15T04:43:41+08:00 | **TC-0036 收口同步 + `fetch.c` 超时保护 + `build.ps1` 缓存自检（未入库）**：① `src/fetch.c` 的 `run_git_capture`（Win32 分支）由 `WaitForSingleObject(..., INFINITE)` 改为 `PeekNamedPipe` + 有界轮询，默认 60 000 ms 超时（`MATUM_GIT_TIMEOUT_MS` 可调）并修正 `git_err` 优先返回缓冲诊断；② `build.ps1` 新增 `CMakeCache.txt` 失效自检（检测 `CMAKE_HOME_DIRECTORY` 搬迁或 `CMAKE_C_COMPILER` 路径失效时自动清理重置缓存，对应 BUG-003 / BUG-015）；③ 补齐 TC-0036（`17c1c9b`）遗漏的受控文档同步（`00-index.md`、`adr/README.md`、`06-low-level-design.md`、`07-traceability.md`、`plan/roadmap.md`、`plan/status.md`）并升版。全量测试 **270 / 270（24 套件）** 退出码 0。 | `.\test.ps1 -NoReport`（270/270）、`.\build.ps1 -SkipTest`、`.\verify.ps1 -DocsOnly` |
 | 2026-12-12T18:03:37+08:00 | **TC-0035 `registry:` 本地镜像获取 + 缓存骨架（未入库）**：`src/fetch.c` 新增 `registry:` 分支（按 ADR-0020 D1 在 `<registry 根>/<id>/<ver>/` 找源码树；`*` 只允许由锁钉住，无锁报 `cannot resolve version '*' without a lock entry…`），按 D2 复制进 `<项目根>/.matum/deps/<key>/`（键 = `registry-` + `sha256` 前 16 位 hex），按 D4 `tmp-<pid>` → `rename` 原子落盘（`rename` 失败做 8 次有界重试以抵抗 Windows 实时防护瞬时锁）、命中已有缓存幂等输出 `cached=`，按 D3 复算源树摘要与锁比对。`src/main.c` 新增 `--registry <dir>` CLI 与 `MATUM_REGISTRY`、配置 `registry_root` 的根优先级解析（`--registry` > `MATUM_REGISTRY` > 配置 > 默认 `<manifest 目录>/registry`）；`.gitignore` 新增 `.matum/`。**全离线、零外部工具；`git:` 仍显式报未实现**（归 TC-0036）。自举前端零改动，固定点仍 `C441531D…0494F`。用例 250 → **262**（新增 `registry` 套件 12 条），`.\test.ps1` **262/262**；红阶段 0/12。 | `.\test.ps1`（262/262）、`.\test.ps1 -Category registry`（红 0/12 → 绿 12/12）、`.\build.ps1 -Release -SkipTest`、`.ai/task-cards/TC-0035-registry-cache.md` |
