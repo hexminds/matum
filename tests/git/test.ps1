@@ -1,4 +1,4 @@
-# tests/git/test.ps1 — git: 依赖获取编排（TC-0036）
+﻿# tests/git/test.ps1 — git: 依赖获取编排（TC-0036）
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""
@@ -36,17 +36,23 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Repo "src") | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $Repo "src\nested.mtm"), "module nested`nvalue = 7`n", $utf8)
 
 & $gitExe -C $Repo init -q
+if ($LASTEXITCODE -ne 0) { throw "git init failed (exit=$LASTEXITCODE)" }
 & $gitExe -C $Repo config user.name  "matum test"
 & $gitExe -C $Repo config user.email "matum@example.invalid"
+& $gitExe -C $Repo config commit.gpgsign false
 & $gitExe -C $Repo add -A
+if ($LASTEXITCODE -ne 0) { throw "git add failed (exit=$LASTEXITCODE)" }
 # 固定作者/提交时间，让 commit 哈希在干净环境下可复现。
 $env:GIT_AUTHOR_DATE    = "2024-01-01T00:00:00+00:00"
 $env:GIT_COMMITTER_DATE = "2024-01-01T00:00:00+00:00"
-& $gitExe -C $Repo commit -q -m "fixture"
+& $gitExe -C $Repo -c commit.gpgsign=false commit -q -m "fixture"
+$commitExit = $LASTEXITCODE
 $env:GIT_AUTHOR_DATE    = $null
 $env:GIT_COMMITTER_DATE = $null
+if ($commitExit -ne 0) { throw "git commit failed (exit=$commitExit)" }
 
 $commit = (& $gitExe -C $Repo rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or $commit.Length -ne 40) { throw "git rev-parse HEAD failed: '$commit'" }
 $short  = $commit.Substring(0, 7)
 
 # 期望摘要 = 对源仓库复算（与取货后的工作树同构：同样的相对路径 + 内容，`.git` 均被排除）。
