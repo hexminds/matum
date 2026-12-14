@@ -282,6 +282,71 @@ static int find_vcvars(const char *probe_file, const char *result_file,
     return 0;
 }
 
+static int find_tatum_tool(const char *env_name, const char *exe_name,
+                           const char *sibling_hint, char *out, size_t out_size) {
+    const char *env = getenv(env_name);
+    if (env && *env && file_exists(env)) {
+        snprintf(out, out_size, "%s", env);
+        return 1;
+    }
+    if (sibling_hint && *sibling_hint) {
+        char dir[PATH_BUF];
+        path_dirname(sibling_hint, dir, sizeof(dir));
+        join_path(out, out_size, dir, exe_name);
+        if (file_exists(out))
+            return 1;
+    }
+    /* 探测常见相对开发目录（..\tatum\build-release\bin\Release 等） */
+    const char *rel_dirs[] = {
+        "..\\tatum\\build-release\\bin\\Release",
+        "..\\tatum\\build-release\\bin",
+        "..\\tatum\\build\\bin\\Release",
+        "..\\..\\tatum\\build-release\\bin\\Release",
+        "..\\..\\tatum\\build-release\\bin"
+    };
+    for (int i = 0; i < (int)(sizeof(rel_dirs) / sizeof(rel_dirs[0])); i++) {
+        char cand[PATH_BUF];
+        join_path(cand, sizeof(cand), rel_dirs[i], exe_name);
+        if (file_exists(cand)) {
+            to_abs_path(cand, out, out_size);
+            return 1;
+        }
+    }
+    return tool_on_path(exe_name, out, out_size);
+}
+
+static int write_tatum_batch(const char *bat_file, const char *tatum_exe,
+                             const char *tatum_link_exe, const char *obj_file,
+                             const char *asm_file, const char *exe_name) {
+    FILE *f = fopen(bat_file, "wb");
+    if (!f) return 0;
+
+    fprintf(f, "@echo off\r\n");
+    fprintf(f, "\"%s\" --syntax=masm -f win64 -o \"%s\" \"%s\"%s\r\n",
+            tatum_exe, obj_file, asm_file, g_verbose ? "" : " >nul");
+    fprintf(f, "if errorlevel 1 exit /b 1\r\n");
+    fprintf(f, "\"%s\" --image-base 0x400000 -e matum_start --subsystem console "
+               "-o \"%s\" \"%s\"",
+            tatum_link_exe, exe_name, obj_file);
+    const char *lib_env = getenv("LIB");
+    if (lib_env && *lib_env) {
+        char *copy = _strdup(lib_env);
+        if (copy) {
+            char *p = copy;
+            while (p && *p) {
+                char *semi = strchr(p, ';');
+                if (semi) *semi = '\0';
+                if (*p) fprintf(f, " -L \"%s\"", p);
+                p = semi ? (semi + 1) : NULL;
+            }
+            free(copy);
+        }
+    }
+    fprintf(f, " -l kernel32%s\r\n", g_verbose ? "" : " >nul");
+    fclose(f);
+    return 1;
+}
+
 static int write_batch(const char *bat_file, const char *vcvars,
                        const char *obj_file, const char *asm_file,
                        const char *exe_name) {
@@ -338,30 +403,57 @@ int masm_assemble_link(const char *asm_file, const char *exe_name) {
     join_path(probe_file, sizeof(probe_file), work_dir, "probe.bat");
     join_path(result_file, sizeof(result_file), work_dir, "vswhere.txt");
 
-    /* 若进程环境里已备好 ml64/link 且 LIB 可用，就不必再 call vcvars64.bat：
-     * 那是一次纯开销的外部批处理往返，也是本环境唯一观测到的挂起点（BUG-009）。
-     * LIB 必须一并检查——只有 PATH 而缺 LIB 时，link 会找不到 kernel32.lib。 */
-    const char *lib_env = getenv("LIB");
-    vcvars[0] = '\0';
-
-    int have_vc_tools = tool_on_path("ml64.exe", ml64_path, sizeof(ml64_path)) &&
-                        tool_on_path("link.exe", link_path, sizeof(link_path)) &&
-                        lib_env && *lib_env;
-
-    if (have_vc_tools) {
+    const char *tc = getenv("MATUM_TOOLCHAIN");
+    if (tc && _stricmp(tc, "tatum") == 0) {
+        char tatum_exe[PATH_BUF];
+        char tatum_link_exe[PATH_BUF];
+        if (!find_tatum_tool("MATUM_TATUM", "tatum.exe", NULL,
+                             tatum_exe, sizeof(tatum_exe))) {
+            fprintf(stderr, "error: tatum.exe not found (set MATUM_TATUM or add to PATH)\n");
+            remove_work_dir(work_dir);
+            return 1;
+        }
+        if (!find_tatum_tool("MATUM_TATUM_LINK", "tatum-link.exe", tatum_exe,
+                             tatum_link_exe, sizeof(tatum_link_exe))) {
+            fprintf(stderr, "error: tatum-link.exe not found (set MATUM_TATUM_LINK or add to PATH)\n");
+            remove_work_dir(work_dir);
+            return 1;
+        }
         if (g_verbose)
-            fprintf(stderr, "asm: ml64/link found in PATH, skipping vcvars64.bat\n");
-    } else if (!find_vcvars(probe_file, result_file, vcvars, sizeof(vcvars))) {
-        fprintf(stderr,
-                "error: cannot find Visual Studio vcvars64.bat; "
-                "install the MSVC x64 toolchain or run from a VS developer prompt\n");
-        remove_work_dir(work_dir);
-        return 1;
-    }
-    if (!write_batch(bat_file, vcvars, obj_file, asm_abs, exe_abs)) {
-        fprintf(stderr, "error: cannot write MASM build script '%s'\n", bat_file);
-        remove_work_dir(work_dir);
-        return 1;
+            fprintf(stderr, "asm: using tatum (%s) + tatum-link (%s)\n",
+                    tatum_exe, tatum_link_exe);
+        if (!write_tatum_batch(bat_file, tatum_exe, tatum_link_exe,
+                               obj_file, asm_abs, exe_abs)) {
+            fprintf(stderr, "error: cannot write tatum build script '%s'\n", bat_file);
+            remove_work_dir(work_dir);
+            return 1;
+        }
+    } else {
+        /* 若进程环境里已备好 ml64/link 且 LIB 可用，就不必再 call vcvars64.bat：
+         * 那是一次纯开销的外部批处理往返，也是本环境唯一观测到的挂起点（BUG-009）。
+         * LIB 必须一并检查——只有 PATH 而缺 LIB 时，link 会找不到 kernel32.lib。 */
+        const char *lib_env = getenv("LIB");
+        vcvars[0] = '\0';
+
+        int have_vc_tools = tool_on_path("ml64.exe", ml64_path, sizeof(ml64_path)) &&
+                            tool_on_path("link.exe", link_path, sizeof(link_path)) &&
+                            lib_env && *lib_env;
+
+        if (have_vc_tools) {
+            if (g_verbose)
+                fprintf(stderr, "asm: ml64/link found in PATH, skipping vcvars64.bat\n");
+        } else if (!find_vcvars(probe_file, result_file, vcvars, sizeof(vcvars))) {
+            fprintf(stderr,
+                    "error: cannot find Visual Studio vcvars64.bat; "
+                    "install the MSVC x64 toolchain or run from a VS developer prompt\n");
+            remove_work_dir(work_dir);
+            return 1;
+        }
+        if (!write_batch(bat_file, vcvars, obj_file, asm_abs, exe_abs)) {
+            fprintf(stderr, "error: cannot write MASM build script '%s'\n", bat_file);
+            remove_work_dir(work_dir);
+            return 1;
+        }
     }
 
     char *old_tmp = _strdup(getenv("TMP") ? getenv("TMP") : "");

@@ -1,4 +1,4 @@
-# bootstrap.ps1 - matum native self-hosting
+﻿# bootstrap.ps1 - matum native self-hosting
 #
 # stage0: CMake -> build/matumc.exe
 # stage1: matumc.exe compiles matumc.mtm -> stage1.exe
@@ -15,6 +15,8 @@
 param(
     [switch]$NoClean,
     [switch]$Debug,
+    [ValidateSet("msvc", "tatum")]
+    [string]$Toolchain = "msvc",
     [string]$OutDir = "bootstrap"
 )
 
@@ -32,6 +34,7 @@ function Fail($Message) {
 Push-Location $Root
 $OldTmp = $env:TMP
 $OldTemp = $env:TEMP
+$OldToolchain = $env:MATUM_TOOLCHAIN
 
 try {
     Write-Host ""
@@ -109,34 +112,91 @@ try {
     }
 
     # ------------------------------------------------------------
-    # stage2: ml64 + link -> stage2.exe
+    # stage2: assemble + link -> stage2.exe
     # ------------------------------------------------------------
-    $Ml64 = Get-Command ml64.exe -ErrorAction SilentlyContinue
-    $Link = Get-Command link.exe -ErrorAction SilentlyContinue
-    if (-not $Ml64) { Fail "ml64.exe not found in PATH (build.ps1 should initialize MSVC)" }
-    if (-not $Link) { Fail "link.exe not found in PATH (build.ps1 should initialize MSVC)" }
-
     $env:TMP = $BootDir
     $env:TEMP = $BootDir
 
-    Write-Host ""
-    Write-Host "[stage2] ml64 assembles stage1.asm" -ForegroundColor Yellow
-    Push-Location $BootDir
-    & $Ml64.Source /nologo /c "stage1.asm"
-    $MlRc = $LASTEXITCODE
-    Pop-Location
-    if ($MlRc -ne 0 -or -not (Test-Path $Stage1Obj)) {
-        Fail "ml64 failed (exit $MlRc)"
-    }
+    if ($Toolchain -eq "tatum") {
+        $TatumExe = $env:MATUM_TATUM
+        if (-not $TatumExe) {
+            foreach ($cand in @(
+                (Join-Path (Split-Path -Parent $Root) "tatum\build-release\bin\Release\tatum.exe"),
+                (Join-Path (Split-Path -Parent $Root) "tatum\build-release\bin\tatum.exe"),
+                (Join-Path (Split-Path -Parent $Root) "tatum\build\bin\Release\tatum.exe")
+            )) {
+                if (Test-Path -LiteralPath $cand) { $TatumExe = $cand; break }
+            }
+            if (-not $TatumExe) {
+                $cmd = Get-Command tatum.exe -ErrorAction SilentlyContinue
+                if ($cmd) { $TatumExe = $cmd.Source }
+            }
+        }
+        $TatumLinkExe = $env:MATUM_TATUM_LINK
+        if (-not $TatumLinkExe -and $TatumExe) {
+            $sib = Join-Path (Split-Path -Parent $TatumExe) "tatum-link.exe"
+            if (Test-Path -LiteralPath $sib) { $TatumLinkExe = $sib }
+        }
+        if (-not $TatumLinkExe) {
+            $cmd = Get-Command tatum-link.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $TatumLinkExe = $cmd.Source }
+        }
+        if (-not $TatumExe -or -not (Test-Path -LiteralPath $TatumExe)) { Fail "tatum.exe not found (set MATUM_TATUM or add to PATH)" }
+        if (-not $TatumLinkExe -or -not (Test-Path -LiteralPath $TatumLinkExe)) { Fail "tatum-link.exe not found (set MATUM_TATUM_LINK or add to PATH)" }
+        if (-not $env:LIB) {
+            $setupEnv = Join-Path $Root "setup_env.ps1"
+            if (Test-Path -LiteralPath $setupEnv) { . $setupEnv >$null }
+        }
 
-    Write-Host "[stage2] link -> stage2.exe" -ForegroundColor Yellow
-    Push-Location $BootDir
-    & $Link.Source /nologo /subsystem:console /out:stage2.exe stage1.obj `
-        libcmt.lib libvcruntime.lib oldnames.lib kernel32.lib
-    $LinkRc = $LASTEXITCODE
-    Pop-Location
-    if ($LinkRc -ne 0 -or -not (Test-Path $Stage2Exe)) {
-        Fail "link failed (exit $LinkRc)"
+        Write-Host ""
+        Write-Host "[stage2] tatum assembles stage1.asm" -ForegroundColor Yellow
+        Push-Location $BootDir
+        & $TatumExe --syntax=masm -f win64 -o "stage1.obj" "stage1.asm"
+        $AsmRc = $LASTEXITCODE
+        Pop-Location
+        if ($AsmRc -ne 0 -or -not (Test-Path $Stage1Obj)) {
+            Fail "tatum failed (exit $AsmRc)"
+        }
+
+        $libArgs = @()
+        if ($env:LIB) {
+            foreach ($d in ($env:LIB -split ';')) {
+                if ($d) { $libArgs += "-L"; $libArgs += $d }
+            }
+        }
+        Write-Host "[stage2] tatum-link -> stage2.exe" -ForegroundColor Yellow
+        Push-Location $BootDir
+        & $TatumLinkExe --image-base 0x400000 -e matum_start --subsystem console -o "stage2.exe" "stage1.obj" @libArgs -l kernel32
+        $LinkRc = $LASTEXITCODE
+        Pop-Location
+        if ($LinkRc -ne 0 -or -not (Test-Path $Stage2Exe)) {
+            Fail "tatum-link failed (exit $LinkRc)"
+        }
+    } else {
+        $Ml64 = Get-Command ml64.exe -ErrorAction SilentlyContinue
+        $Link = Get-Command link.exe -ErrorAction SilentlyContinue
+        if (-not $Ml64) { Fail "ml64.exe not found in PATH (build.ps1 should initialize MSVC)" }
+        if (-not $Link) { Fail "link.exe not found in PATH (build.ps1 should initialize MSVC)" }
+
+        Write-Host ""
+        Write-Host "[stage2] ml64 assembles stage1.asm" -ForegroundColor Yellow
+        Push-Location $BootDir
+        & $Ml64.Source /nologo /c "stage1.asm"
+        $MlRc = $LASTEXITCODE
+        Pop-Location
+        if ($MlRc -ne 0 -or -not (Test-Path $Stage1Obj)) {
+            Fail "ml64 failed (exit $MlRc)"
+        }
+
+        Write-Host "[stage2] link -> stage2.exe" -ForegroundColor Yellow
+        Push-Location $BootDir
+        & $Link.Source /nologo /subsystem:console /out:stage2.exe stage1.obj `
+            libcmt.lib libvcruntime.lib oldnames.lib kernel32.lib
+        $LinkRc = $LASTEXITCODE
+        Pop-Location
+        if ($LinkRc -ne 0 -or -not (Test-Path $Stage2Exe)) {
+            Fail "link failed (exit $LinkRc)"
+        }
     }
 
     Write-Host "[stage2] stage2.exe compiles matumc.mtm -> stage2.asm" -ForegroundColor Yellow
@@ -180,6 +240,7 @@ try {
 finally {
     $env:TMP = $OldTmp
     $env:TEMP = $OldTemp
+    $env:MATUM_TOOLCHAIN = $OldToolchain
     Pop-Location
 }
 
