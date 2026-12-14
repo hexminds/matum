@@ -1,7 +1,7 @@
 ---
 title: Next-Gen Matum Architecture Blueprint (OS / BIOS / UEFI Systems Language)
 doc_id: NEXT_GEN_ARCH
-version: 0.2
+version: 0.3
 status: Draft
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -195,11 +195,50 @@ Guided by **"Efficiency First + Pragmatic Static Analysis + Zero-Cost Infrastruc
   - Lightweight HIR/SSA passes check definite assignment, prevent returning local stack references (local escape check), and flag obvious use-after-free / double-free paths.
   - Host test builds support runtime sanitizer instrumentation (bounds, null, alignment, integer overflow) and emit standard DWARF/PDB debug info plus optional SARIF static-analysis reports.
 
+### 3.6 Error Handling Model
+
+Designed for environments where C++ exception stack unwinding (`.eh_frame` / RTTI tables) is unavailable or unacceptable:
+
+- **Recoverable Errors (`Result(T, E)` + `?` + `#[must_use]`)**:
+  - Standard built-in generic tagged union: `enum Result(T, E) { Ok(T), Err(E) }`, implicitly marked `#[must_use]` so errors cannot be silently discarded (must be matched, propagated, or explicitly ignored via `let _ = ...;`).
+  - The postfix `?` operator works on `Result(T, E)` and nullable `?T`: on `Err`/`null`, it executes all active `defer` blocks in LIFO order and returns early. In Block-Argument SSA, `?` lowers directly to a simple conditional branch with zero hidden unwinding metadata.
+  - Cross-domain error mapping is explicit (e.g., `.map_err(...)`), keeping every error conversion visible in source and avoiding cross-`.o` global error-ID conflicts.
+  - **Zero-Cost Niche Optimization**: Under `#[layout(auto)]`, `Result(ref(T), SmallErr)` folds the tag into invalid bit patterns (such as the `0` address of non-null `ref(T)`), fitting into a single 8-byte register return.
+  - **FFI / UEFI Boundary**: `extern "C"` / `extern "efiapi"` functions returning raw status codes (`EfiStatus`, `i32`) support `#[must_use]` and convert into `Result` at the Matum wrapper boundary.
+- **Unrecoverable Errors (`panic` without Unwinding)**:
+  - No stack unwinding. `panic(msg: slice(u8)) -> !` invokes the single globally registered `#[panic_handler]` provided by the binary (e.g., disabling interrupts, logging to serial/UEFI `ConOut`, and executing `cli; hlt` or `Exit`). Test builds (`#[cfg(test)]`) may plug in a test-runner trap handler.
+
+### 3.7 Hardware Primitives, Interrupts & Concurrency
+
+- **Function Attributes & Explicit ABIs**:
+  - `#[naked]`: Suppresses compiler-generated prologue/epilogue and stack-frame setup; body contains only raw assembly (used for `_start`, context switches, and real-mode trampolines).
+  - `#[interrupt]`: Marks an Interrupt Service Routine (ISR), saving/restoring clobbered volatile registers, passing the hardware `InterruptFrame` as the first parameter, and returning via `iret` (8086) / `iretq` (x64).
+  - Explicit ABIs: `extern "C"`, `extern "efiapi"` (always MS x64 ABI for UEFI regardless of host), `extern "sysv64"`, and `extern "win64"`.
+- **Three-Tier Assembly Architecture**:
+  1. **`core::arch` Intrinsics (~95% of hardware ops)**: `pause()`, `hlt()`, `cli()`, `sti()`, `rdtsc()`, `inb`/`outb`, `rdmsr`/`wrmsr` lower directly to SSA intrinsics with full optimizer awareness.
+  2. **`#[naked]` Pure Assembly**: Unconstrained raw Intel-syntax assembly blocks (`tatum`-compatible) for boot/switch stubs.
+  3. **Structured `asm { ... }` in Normal Functions (`unsafe`-only)**: Uses explicit named operand constraints (`in`, `out`, `inout`, `lateout`, `clobber`, `options(nomem, nostack, pure)`) instead of cryptic GCC `%0`/`"=r"` syntax, allowing register allocation and DCE around inline instructions like `cpuid` or `vmcall`.
+- **No C `volatile` Qualifier — Strict MMIO vs. Atomics Separation**:
+  - C-style `volatile` type qualifiers are **removed** to prevent misuse as synchronization.
+  - **Hardware / MMIO**: Explicit `mmio_read(ptr)` / `mmio_write(ptr, val)` guarantees no coalescing, elimination, or reordering across MMIO operations without cross-core bus locks.
+  - **Concurrency / SMP / IRQ Sharing**: Explicit `Atomic(T)` types with memory orderings (`Ordering::Relaxed`, `Acquire`, `Release`, `AcqRel`, `SeqCst`) and `compiler_fence(...)`.
+
+### 3.8 Compile-Time Evaluation & Conditional Compilation
+
+- **Restricted Pure `const` / `const fn` + Static Assertions**:
+  - `const` defines compile-time constants; `const fn` marks pure functions evaluable both at compile time (for GDT/IDT descriptors, page tables, CRC tables) and at runtime.
+  - Built-in compile-time introspection and checks: `static_assert(cond)`, `size_of(T)`, `align_of(T)`, and `offset_of(Struct, field)`.
+  - `.mtmi` interface files preserve `const` values and `const fn` signatures cleanly across independent compilation units without requiring Zig-style dynamic type-returning `comptime`.
+- **No C Text Preprocessor (`#define` / `#ifdef` / `#include`)**:
+  - Text-based preprocessing is **removed**. Constants and inline functions (`#[inline] fn`) replace `#define` macros.
+  - Conditional compilation uses AST-level attributes (`#[cfg(target_arch = "x86_64")]`, `#[cfg(target_env = "uefi")]`, `#[cfg(test)]`) attached only to complete syntax nodes, plus `if cfg!(...)` expressions whose inactive branches are statically pruned before codegen.
+  - No macro system is included in the initial language version, keeping parsing, IDE tooling, and `.mtmi` generation simple and deterministic.
+
 ---
 
 ## 4. Verification & Test Contract (For Testers / QA)
 
-To validate implementations against this blueprint, test suites must cover the following five verification axes:
+To validate implementations against this blueprint, test suites must cover the following verification axes:
 
 | Area | Positive Test Cases | Negative / Compile-Error Cases |
 | --- | --- | --- |
@@ -209,6 +248,9 @@ To validate implementations against this blueprint, test suites must cover the f
 | **Incremental `.mtmi` & Inlining** | • Modifying a `private` or non-`#[inline]` `public` body preserves `.mtmi` byte-for-byte.<br>• `#[inline]` cross-module call emits zero `call`/`ret` instructions. | • Corrupted/version-mismatched `.mtmi` triggers clean re-compilation or error diagnostic. |
 | **No-Overloading & SSA** | • Explicit width functions (`out_u8`, `out_u16`) emit exact instruction widths.<br>• Complex control-flow merges produce valid SSA and optimal branchless/register code. | • Defining two functions with the same name in the same `namespace` produces a redefinition error. |
 | **Memory, Pointers & Safety** | • `ref`/`mut_ref` auto-deref `.`, slice `[]`, and postfix `.*` compile to zero-overhead instructions.<br>• `?ref`/`?pointer` unwrap safely.<br>• `mmio_write` preserves repeated hardware writes under SSA optimization. | • Returning a local stack `ref`/`slice` fails local escape analysis.<br>• Dereferencing `pointer(T)`, casting `usize` to `pointer(T)`, or `asm { ... }` outside `unsafe` fails.<br>• Accessing `?ref` without null check fails. |
+| **Error Handling & `panic`** | • `Result(ref(T), SmallErr)` folds into 8 bytes under `#[layout(auto)]`.<br>• `?` triggers `defer` in LIFO order before returning.<br>• `#[panic_handler]` executes on `panic(...)` without `.eh_frame`. | • Discarding a `Result` or `#[must_use]` FFI return without `let _ =` fails.<br>• Missing or duplicate `#[panic_handler]` in a binary target fails at compile/link time. |
+| **Hardware, `asm` & Atomics** | • `#[naked]` emits zero prologue/epilogue; `#[interrupt]` emits `iret`/`iretq`.<br>• Named `asm { ... }` constraints (`inout("eax")`) avoid redundant `mov` instructions.<br>• `Atomic(T)` emits ordered hardware barriers (`lock`/fence). | • Calling `asm { ... }` or `mmio_read` outside `unsafe` fails.<br>• Non-asm statements inside a `#[naked]` function fail.<br>• Using C-style `volatile` keyword fails syntax check. |
+| **Compile-time & `#[cfg]`** | • `const fn` populates static tables at compile time.<br>• `static_assert(size_of(T) == N)` validates ABI layouts.<br>• `#[cfg(...)]` prunes target-specific modules cleanly. | • Side effects or `unsafe` pointer casts inside `const fn` fail.<br>• Failing `static_assert` aborts compilation with exact layout values.<br>• C `#define` / `#ifdef` directives fail cleanly. |
 
 ---
 
@@ -217,6 +259,7 @@ To validate implementations against this blueprint, test suites must cover the f
 - **For Build & Toolchain Engineers**:
   - Multi-target compilation is driven by `matum.toml` target triples (`i386-pc-none16`, `x86_64-unknown-uefi`, `x86_64-unknown-none`) emitting standard `.o`/`.obj` artifacts compatible with `lld`, GNU `ld`, MSVC `link.exe`, and `tatum-link`.
   - Dependencies are pinned by `matum.lock` (SHA-256 source-tree digests) and cached under `.matum/deps/` for deterministic offline builds.
+  - Eliminating the C preprocessor and text macros guarantees every `.mtm` file parses into an unambiguous AST, simplifying incremental caching and `.mtmi` generation.
 - **For Security Auditors & Firmware Integrators**:
-  - Auditing memory safety and hardware side effects is localized to `unsafe { ... }` blocks, `#[layout(C/packed)]` FFI boundaries, and `#[naked]` / `asm { ... }` stubs.
-  - Built-in `core` guarantees zero hidden heap allocations and zero OS dependencies, ensuring predictable execution in BIOS, UEFI, and kernel interrupt contexts.
+  - Auditing memory safety and hardware side effects is localized to `unsafe { ... }` blocks, `#[layout(C/packed)]` FFI boundaries, `#[naked]` / `#[interrupt]` / `asm { ... }` stubs, and the single `#[panic_handler]`.
+  - Built-in `core` guarantees zero hidden heap allocations, zero stack-unwinding tables, and explicit separation of `mmio_read`/`mmio_write` from `Atomic(T)` synchronization, ensuring predictable execution in BIOS, UEFI, and kernel interrupt contexts.
