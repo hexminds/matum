@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.12
+version: 0.13
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -103,6 +103,7 @@ source_of_truth: true
 | [design/keywords.md](./design/keywords.md) | 语言关键字、字面量、类型与运算符规范 | **语言行为事实源** |
 | [design/design.md](./design/design.md) | 语言设计：类型系统、表达式、语句、转换 | **语言行为事实源** |
 | [design/architecture.md](./design/architecture.md) | 模块系统、库搜索路径、内部结构与算法 | **模块与内部结构事实源** |
+| [design/next-gen-architecture.md](./design/next-gen-architecture.md) | 面向 OS/BIOS/UEFI 的下一代架构选型蓝图（四层正交、`.o/.mtmi`、Block-Argument SSA、显式 ABI） | **Draft（2026-12-15，架构选型蓝图，未替代当前实现）** |
 | [design/memory.md](./design/memory.md) | 内存模型与分配策略 | 设计 |
 | [design/模块设计.md](./design/模块设计.md) | 模块系统草案（`require` 方案，含未实现构想） | **Deprecated（2026-12-10，被 ADR-0016 收敛替代），不得当作现状** |
 | [implementation/tac-ir-codegen.md](./implementation/tac-ir-codegen.md) | TAC IR 与代码生成实现说明 | 实现 |
