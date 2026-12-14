@@ -97,7 +97,8 @@ try {
     # stage1: matumc.exe compiles matumc.mtm -> stage1.exe
     # ------------------------------------------------------------
     Write-Host ""
-    Write-Host "[stage1] matumc.exe compiles matumc.mtm -> stage1.exe" -ForegroundColor Yellow
+    Write-Host "[stage1] matumc.exe compiles matumc.mtm -> stage1.exe (toolchain=$Toolchain)" -ForegroundColor Yellow
+    $env:MATUM_TOOLCHAIN = $Toolchain
     & $MatumcExe $MatumSource -o $Stage1Exe
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Stage1Exe)) {
         Fail "stage1 build failed"

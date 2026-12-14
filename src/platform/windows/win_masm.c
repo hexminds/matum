@@ -363,8 +363,8 @@ static int write_batch(const char *bat_file, const char *vcvars,
     fprintf(f, "ml64 /nologo /c /Fo \"%s\" \"%s\"%s\r\n", obj_file, asm_file,
             g_verbose ? "" : " >nul");
     fprintf(f, "if errorlevel 1 exit /b 1\r\n");
-    fprintf(f, "link /nologo /incremental:no /subsystem:console /out:\"%s\" \"%s\" "
-               "kernel32.lib libcmt.lib libvcruntime.lib oldnames.lib%s\r\n",
+    fprintf(f, "link /nologo /nodefaultlib /entry:matum_start /incremental:no "
+               "/subsystem:console /out:\"%s\" \"%s\" kernel32.lib%s\r\n",
             exe_name, obj_file, g_verbose ? "" : " >nul");
 
     fclose(f);

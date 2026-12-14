@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.59
+version: 0.60
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -18,10 +18,10 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-15T05:30:00+08:00`（TC-0040 Tatum 自举闭环：`.\bootstrap.ps1 -NoClean -Toolchain tatum` + `.\verify.ps1` 实测）。上一轮 `2026-12-15T05:25:00+08:00` 为 TC-0038/TC-0039（270/270）|
-| 被测编译器 | `build/matumc.exe`：本轮改动 `src/platform/windows/win_masm.c`（新增 `MATUM_TOOLCHAIN=tatum` 分支）与 `bootstrap.ps1`（新增 `-Toolchain <msvc\|tatum>`）|
-| 工作区基线提交 | `497f2b3 feat(bootstrap): TC-0038/TC-0039 剥离自举链 CRT 依赖，迁至 kernel32.dll` |
-| 工作区状态 | **未提交**：`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0040-tatum-bootstrap-toolchain.md`、`.ai/sessions/SESSION-20261215-04.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 测量时间 | `2026-12-15T05:35:00+08:00`（TC-0041 阶段 3 全量脱敏：`.\bootstrap.ps1 -NoClean -Toolchain tatum` + `MATUM_TOOLCHAIN=tatum .\test.ps1` + `.\verify.ps1` 实测）。上一轮 `2026-12-15T05:30:00+08:00` 为 TC-0040 |
+| 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
+| 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
+| 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
 
 > **TC-0035 落地 `registry:` 本地镜像获取 + 缓存骨架。** `--fetch` 的 `registry:` 分支从「显式报未实现」变为可落地：按 ADR-0020 D1 在 `<registry 根>/<id>/<ver>/` 找到源码树（根优先级 `--registry` > `MATUM_REGISTRY` > 配置 `registry_root` > 默认 `<manifest 目录>/registry`），按 D2 复制进 `<项目根>/.matum/deps/<key>/`（键 = `registry-` + `sha256` 前 16 位 hex，`.gitignore` 已排除 `.matum/`），按 D4 `tmp-<pid>` → `rename` 原子落盘、命中已有缓存幂等输出 `cached=`，按 D3 复算摘要与锁比对。全离线、零外部工具；`git:` 仍显式报未实现（归 TC-0036）。自举前端零改动，固定点仍 `C441531D…0494F`。
 
@@ -224,6 +224,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-15T05:35:00+08:00 | **TC-0041 阶段 3 堆分配与内存原语全量脱敏（未入库）**：`backend_masm.c` 过滤 `malloc`/`realloc`/`free`/`memcpy`/`memmove`/`memset`/`memcmp` 外部声明并在 `.code` 段提供 `kernel32`（`GetProcessHeap`/`HeapAlloc`/`HeapReAlloc`/`HeapFree` + `rep movsb`/`stosb`/`cmpsb`）原生实现；`win_masm.c` 默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`（彻底移除 `libcmt.lib`/`libvcruntime.lib`/`oldnames.lib`）；`bootstrap.ps1 -Toolchain tatum` 现让 `stage1` 与 `stage2` 均由 `tatum` + `tatum-link` 完成。实测：`.\bootstrap.ps1 -NoClean -Toolchain tatum` 固定点一致（`14553AE1…8DD047`）；`MATUM_TOOLCHAIN=tatum .\test.ps1` **269/270**（唯一失败 `asm/test_inline_asm` 定位为 `tatum` `add dword ptr [sym], 1` 未用 `REL32_1` 重定位，已向 `tatum/.workbuddy/inbox/` 发交接单）；默认 `.\verify.ps1` **270/270**。 | `.\bootstrap.ps1 -NoClean -Toolchain tatum`、`MATUM_TOOLCHAIN=tatum .\test.ps1 -NoReport`（269/270）、`.\verify.ps1`（270/270） |
 | 2026-12-15T05:30:00+08:00 | **TC-0040 Tatum + tatum-link 自举闭环（ADR-0021 阶段 2，未入库）**：`bootstrap.ps1` 新增 `-Toolchain <msvc\|tatum>`（阶段 2 使用 `tatum --syntax=masm -f win64` + `tatum-link --image-base 0x400000 -e matum_start --subsystem console -l kernel32`），`src/platform/windows/win_masm.c` 新增 `MATUM_TOOLCHAIN=tatum` 分支。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum` 一次通过，`stage1.asm == stage2.asm` SHA256 均为 **`14553AE1…8DD047`**。注：C 前端对常规程序仍会为 `memory.mtm` 发射 `EXTERN malloc/realloc/free`，因此 `stage1`（及通用程序脱敏）归阶段 3（TC-0041）。 | `.\bootstrap.ps1 -NoClean -Toolchain tatum`（`native bootstrap OK`）、`.\verify.ps1` |
 | 2026-12-15T05:25:00+08:00 | **TC-0038 / TC-0039 剥离自举链 MSVC CRT 依赖（ADR-0021 阶段 1，未入库）**：`backend_masm.c` 与 `matumc.mtm` 新增 `PUBLIC matum_start`（`call main` + `ExitProcess`），`read_file_arg` 改用 `GetCommandLineA` 替代 `__argc`/`__argv`，`masm_os_write`/`masm_os_read` 与 `matumc.mtm` 运行时（`print_str`/`print_chars`/`print_int`/`println`/`print`/`getchar`）全部迁至 `GetStdHandle` + `WriteFile`/`ReadFile`，`stdio_win.mtm` 移除 `_setmode`。`stage1.asm` 仅剩 7 个 `kernel32.dll` `EXTERN`，零 CRT 符号；`link /nodefaultlib /entry:matum_start kernel32.lib` 链接 `stage1.obj` 产出 `stage2_nocrt.exe` 并复现固定点 `14553AE1…8DD047`。 | `.\bootstrap.ps1 -NoClean`（`14553AE1…8DD047`）、`link /nodefaultlib` 验证、`.\verify.ps1` |
 | 2026-12-15T04:51:48+08:00 | **TC-0037 I-12 平台抽象收口（未入库）**：在 `src/platform/platform.h` 统一路径（`platform_is_abs_path`/`platform_canonicalize_path`/`platform_getcwd`）、文件系统（`platform_path_kind`/`platform_mkdir_p`/`platform_copy_tree`/`platform_remove_tree`/`platform_list_dir`）与进程/工具（`platform_pid`/`platform_sleep_ms`/`platform_find_git`/`platform_run_capture`）原语，Win32 与 POSIX 实现分别落位 `platform_win.c` 与 `platform_linux.c`；移除 `src/checksum.c`、`src/fetch.c`、`src/module.c`、`src/main.c` 中全部 `#ifdef _WIN32`（`src/` 除 `platform/` 与 `backend/` 外 `_WIN32` 为 0）。全量 `.\verify.ps1` **270 / 270（24 套件）**，`VERIFY OK`。 | `.\verify.ps1`（270/270）、`.ai/task-cards/TC-0037-platform-abstraction-i12.md` |

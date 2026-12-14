@@ -136,10 +136,20 @@ static void masm_file_header(CodeBuf *cb) {
     (void)cb;
 }
 
+static int is_masm_local_runtime(const char *name) {
+    return strcmp(name, "malloc") == 0 ||
+           strcmp(name, "realloc") == 0 ||
+           strcmp(name, "free") == 0 ||
+           strcmp(name, "memcpy") == 0 ||
+           strcmp(name, "memmove") == 0 ||
+           strcmp(name, "memset") == 0 ||
+           strcmp(name, "memcmp") == 0;
+}
+
 static void masm_code_header(CodeBuf *cb, char (*externs)[64], int count,
                              BackendNameFilter need_extern_decl) {
     for (int i = 0; i < count; i++) {
-        if (need_extern_decl(externs[i]))
+        if (!is_masm_local_runtime(externs[i]) && need_extern_decl(externs[i]))
             buf_appendf(cb, "EXTERN %s:PROC\n", externs[i]);
     }
     buf_append(cb, "PUBLIC main\n");
@@ -151,6 +161,118 @@ static void masm_code_header(CodeBuf *cb, char (*externs)[64], int count,
     buf_append(cb, "    mov ecx, eax\n");
     buf_append(cb, "    call ExitProcess\n");
     buf_append(cb, "matum_start ENDP\n\n");
+    buf_append(cb, "malloc PROC\n");
+    buf_append(cb, "    sub rsp, 56\n");
+    buf_append(cb, "    mov [rsp+40], rcx\n");
+    buf_append(cb, "    call GetProcessHeap\n");
+    buf_append(cb, "    mov rcx, rax\n");
+    buf_append(cb, "    xor edx, edx\n");
+    buf_append(cb, "    mov r8, [rsp+40]\n");
+    buf_append(cb, "    call HeapAlloc\n");
+    buf_append(cb, "    add rsp, 56\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, "malloc ENDP\n\n");
+    buf_append(cb, "realloc PROC\n");
+    buf_append(cb, "    test rcx, rcx\n");
+    buf_append(cb, "    jnz matum_realloc_nonnull\n");
+    buf_append(cb, "    mov rcx, rdx\n");
+    buf_append(cb, "    jmp malloc\n");
+    buf_append(cb, "matum_realloc_nonnull:\n");
+    buf_append(cb, "    sub rsp, 56\n");
+    buf_append(cb, "    mov [rsp+40], rcx\n");
+    buf_append(cb, "    mov [rsp+48], rdx\n");
+    buf_append(cb, "    call GetProcessHeap\n");
+    buf_append(cb, "    mov rcx, rax\n");
+    buf_append(cb, "    xor edx, edx\n");
+    buf_append(cb, "    mov r8, [rsp+40]\n");
+    buf_append(cb, "    mov r9, [rsp+48]\n");
+    buf_append(cb, "    call HeapReAlloc\n");
+    buf_append(cb, "    add rsp, 56\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, "realloc ENDP\n\n");
+    buf_append(cb, "free PROC\n");
+    buf_append(cb, "    test rcx, rcx\n");
+    buf_append(cb, "    jz matum_free_done\n");
+    buf_append(cb, "    sub rsp, 56\n");
+    buf_append(cb, "    mov [rsp+40], rcx\n");
+    buf_append(cb, "    call GetProcessHeap\n");
+    buf_append(cb, "    mov rcx, rax\n");
+    buf_append(cb, "    xor edx, edx\n");
+    buf_append(cb, "    mov r8, [rsp+40]\n");
+    buf_append(cb, "    call HeapFree\n");
+    buf_append(cb, "    add rsp, 56\n");
+    buf_append(cb, "matum_free_done:\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, "free ENDP\n\n");
+    buf_append(cb, "memcpy PROC\n");
+    buf_append(cb, "    mov rax, rcx\n");
+    buf_append(cb, "    push rdi\n");
+    buf_append(cb, "    push rsi\n");
+    buf_append(cb, "    mov rdi, rcx\n");
+    buf_append(cb, "    mov rsi, rdx\n");
+    buf_append(cb, "    mov rcx, r8\n");
+    buf_append(cb, "    rep movsb\n");
+    buf_append(cb, "    pop rsi\n");
+    buf_append(cb, "    pop rdi\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, "memcpy ENDP\n\n");
+    buf_append(cb, "memmove PROC\n");
+    buf_append(cb, "    mov rax, rcx\n");
+    buf_append(cb, "    test r8, r8\n");
+    buf_append(cb, "    jz matum_mm_ret\n");
+    buf_append(cb, "    cmp rcx, rdx\n");
+    buf_append(cb, "    je matum_mm_ret\n");
+    buf_append(cb, "    push rdi\n");
+    buf_append(cb, "    push rsi\n");
+    buf_append(cb, "    mov rdi, rcx\n");
+    buf_append(cb, "    mov rsi, rdx\n");
+    buf_append(cb, "    mov rcx, r8\n");
+    buf_append(cb, "    jb matum_mm_fwd\n");
+    buf_append(cb, "    lea rdi, [rdi + rcx - 1]\n");
+    buf_append(cb, "    lea rsi, [rsi + rcx - 1]\n");
+    buf_append(cb, "    std\n");
+    buf_append(cb, "    rep movsb\n");
+    buf_append(cb, "    cld\n");
+    buf_append(cb, "    jmp matum_mm_done\n");
+    buf_append(cb, "matum_mm_fwd:\n");
+    buf_append(cb, "    rep movsb\n");
+    buf_append(cb, "matum_mm_done:\n");
+    buf_append(cb, "    pop rsi\n");
+    buf_append(cb, "    pop rdi\n");
+    buf_append(cb, "matum_mm_ret:\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, "memmove ENDP\n\n");
+    buf_append(cb, "memset PROC\n");
+    buf_append(cb, "    mov r9, rcx\n");
+    buf_append(cb, "    push rdi\n");
+    buf_append(cb, "    mov rdi, rcx\n");
+    buf_append(cb, "    mov eax, edx\n");
+    buf_append(cb, "    mov rcx, r8\n");
+    buf_append(cb, "    rep stosb\n");
+    buf_append(cb, "    pop rdi\n");
+    buf_append(cb, "    mov rax, r9\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, "memset ENDP\n\n");
+    buf_append(cb, "memcmp PROC\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    test r8, r8\n");
+    buf_append(cb, "    jz matum_mc_ret\n");
+    buf_append(cb, "    push rdi\n");
+    buf_append(cb, "    push rsi\n");
+    buf_append(cb, "    mov rsi, rcx\n");
+    buf_append(cb, "    mov rdi, rdx\n");
+    buf_append(cb, "    mov rcx, r8\n");
+    buf_append(cb, "    repe cmpsb\n");
+    buf_append(cb, "    je matum_mc_done\n");
+    buf_append(cb, "    movzx eax, byte ptr [rsi - 1]\n");
+    buf_append(cb, "    movzx edx, byte ptr [rdi - 1]\n");
+    buf_append(cb, "    sub eax, edx\n");
+    buf_append(cb, "matum_mc_done:\n");
+    buf_append(cb, "    pop rsi\n");
+    buf_append(cb, "    pop rdi\n");
+    buf_append(cb, "matum_mc_ret:\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, "memcmp ENDP\n\n");
 }
 
 static void masm_func_label(CodeBuf *cb, const char *fname) {
@@ -440,8 +562,8 @@ static const char *masm_call_xmm[] = {"xmm0", "xmm1", "xmm2", "xmm3"};
 
 static const char *masm_builtin_externs[] = {
     "GetStdHandle", "GetCommandLineA", "ExitProcess",
-    "CreateFileA", "CloseHandle", "ReadFile", "WriteFile",
-    "malloc", "realloc", "free"
+    "GetProcessHeap", "HeapAlloc", "HeapReAlloc", "HeapFree",
+    "CreateFileA", "CloseHandle", "ReadFile", "WriteFile"
 };
 
 const Backend backend_masm = {
@@ -465,7 +587,7 @@ const Backend backend_masm = {
     "r8d",  /* io_len_reg32 */
 
     masm_builtin_externs,
-    10,
+    11,
 
     masm_mangle_func,
     masm_mangle_global,
