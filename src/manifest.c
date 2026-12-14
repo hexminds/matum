@@ -19,6 +19,15 @@ void manifest_init(Manifest *m) {
     m->deps = NULL;
     m->dep_count = 0;
     m->dep_cap = 0;
+    m->modules = NULL;
+    m->module_count = 0;
+    m->module_cap = 0;
+}
+
+static void free_str_array(char **arr, int count) {
+    for (int i = 0; i < count; i++)
+        free(arr[i]);
+    free(arr);
 }
 
 void manifest_free(Manifest *m) {
@@ -30,6 +39,12 @@ void manifest_free(Manifest *m) {
         free(m->deps[i].spec);
     }
     free(m->deps);
+    for (int i = 0; i < m->module_count; i++) {
+        free(m->modules[i].name);
+        free_str_array(m->modules[i].sources, m->modules[i].source_count);
+        free_str_array(m->modules[i].deps, m->modules[i].dep_count);
+    }
+    free(m->modules);
     manifest_init(m);
 }
 
@@ -185,6 +200,132 @@ static int parse_deps(char **pp, const char *path, int line, Manifest *m) {
     return 1;
 }
 
+/* 解析字符串数组 `["a", "b"]`：返回 1 成功 / 0 失败。 */
+static int parse_string_array(char **pp, const char *path, int line, const char *field,
+                              char ***items, int *count, int *cap) {
+    char *p = skip_ws(*pp);
+    if (*p != '[') {
+        diag_error(path, line, 0, "field '%s' must be an array", field);
+        return 0;
+    }
+    p++;
+    for (;;) {
+        p = skip_ws(p);
+        if (*p == ']') { p++; break; }
+        char *val = parse_string(&p, path, line, field);
+        if (!val)
+            return 0;
+        char **tmp = (char **)grow_array(*items, cap, *count + 1, sizeof(char *));
+        if (!tmp) { free(val); return 0; }
+        *items = tmp;
+        (*items)[(*count)++] = val;
+        p = skip_ws(p);
+        if (*p == ',') { p++; continue; }
+        if (*p == ']') { p++; break; }
+        diag_error(path, line, 0, "expected ',' or ']' in field '%s'", field);
+        return 0;
+    }
+    *pp = p;
+    return 1;
+}
+
+static int find_module_index(const Manifest *m, const char *name) {
+    for (int i = 0; i < m->module_count; i++) {
+        if (m->modules[i].name && strcmp(m->modules[i].name, name) == 0)
+            return i;
+    }
+    return -1;
+}
+
+static const char *strip_dot_slash(const char *s) {
+    while (s[0] == '.' && (s[1] == '/' || s[1] == '\\'))
+        s += 2;
+    return s;
+}
+
+static int dfs_check_cycle(const Manifest *m, const char *path, int idx, int *color) {
+    color[idx] = 1; /* visiting */
+    const ManifestModule *mod = &m->modules[idx];
+    for (int j = 0; j < mod->dep_count; j++) {
+        int dep_idx = find_module_index(m, mod->deps[j]);
+        if (dep_idx < 0)
+            continue;
+        if (color[dep_idx] == 1) {
+            diag_error(path, mod->deps_line ? mod->deps_line : mod->line, 0,
+                       "cyclic module dependency involving '%s'", mod->deps[j]);
+            return 0;
+        }
+        if (color[dep_idx] == 0 && !dfs_check_cycle(m, path, dep_idx, color))
+            return 0;
+    }
+    color[idx] = 2; /* visited */
+    return 1;
+}
+
+int manifest_validate_modules(const Manifest *m, const char *path) {
+    int ok = 1;
+    for (int i = 0; i < m->module_count; i++) {
+        const ManifestModule *mod = &m->modules[i];
+        if (!mod->name || !*mod->name) {
+            diag_error(path, mod->line, 0, "[[module]] missing required field 'name'");
+            ok = 0;
+        } else if (!manifest_valid_ident(mod->name)) {
+            diag_error(path, mod->name_line ? mod->name_line : mod->line, 0,
+                       "invalid module name '%s'", mod->name);
+            ok = 0;
+        } else {
+            for (int k = 0; k < i; k++) {
+                if (m->modules[k].name && strcmp(m->modules[k].name, mod->name) == 0) {
+                    diag_error(path, mod->name_line ? mod->name_line : mod->line, 0,
+                               "duplicate module name '%s'", mod->name);
+                    ok = 0;
+                    break;
+                }
+            }
+        }
+        if (mod->source_count == 0) {
+            diag_error(path, mod->sources_line ? mod->sources_line : mod->line, 0,
+                       "[[module]] '%s' must specify at least one source",
+                       mod->name ? mod->name : "");
+            ok = 0;
+        }
+        for (int s = 0; s < mod->source_count; s++) {
+            const char *cur = strip_dot_slash(mod->sources[s]);
+            for (int pi = 0; pi <= i; pi++) {
+                int limit = (pi == i) ? s : m->modules[pi].source_count;
+                for (int ps = 0; ps < limit; ps++) {
+                    if (strcmp(cur, strip_dot_slash(m->modules[pi].sources[ps])) == 0) {
+                        diag_error(path, mod->sources_line ? mod->sources_line : mod->line, 0,
+                                   "duplicate source '%s' across modules", mod->sources[s]);
+                        ok = 0;
+                    }
+                }
+            }
+        }
+        for (int d = 0; d < mod->dep_count; d++) {
+            if (find_module_index(m, mod->deps[d]) < 0) {
+                diag_error(path, mod->deps_line ? mod->deps_line : mod->line, 0,
+                           "unknown module dependency '%s' in module '%s'",
+                           mod->deps[d], mod->name ? mod->name : "");
+                ok = 0;
+            }
+        }
+    }
+    if (ok && m->module_count > 0) {
+        int *color = (int *)calloc((size_t)m->module_count, sizeof(int));
+        if (!color)
+            return 0;
+        for (int i = 0; i < m->module_count; i++) {
+            if (color[i] == 0 && !dfs_check_cycle(m, path, i, color)) {
+                ok = 0;
+                break;
+            }
+        }
+        free(color);
+    }
+    return ok;
+}
+
 int manifest_parse(const char *path, Manifest *m) {
     manifest_init(m);
     char *text = read_file(path);
@@ -193,7 +334,8 @@ int manifest_parse(const char *path, Manifest *m) {
         return 0;
     }
 
-    int in_package = 0, ok = 1;
+    enum { SEC_NONE = 0, SEC_PACKAGE = 1, SEC_MODULE = 2 } sec = SEC_NONE;
+    int seen_package = 0, ok = 1;
     int deps_seen = 0;
     int name_line = 0, id_line = 0, version_line = 0;
     char *cursor = text;
@@ -215,7 +357,7 @@ int manifest_parse(const char *path, Manifest *m) {
                 key[kn++] = *p++;
             key[kn] = '\0';
             char *eq = skip_ws(p);
-            if (!in_package) {
+            if (sec == SEC_NONE) {
                 diag_error(path, line_no, 0, "field '%s' outside [package] section", key);
                 ok = 0;
                 goto next_line;
@@ -227,7 +369,43 @@ int manifest_parse(const char *path, Manifest *m) {
             }
             p = eq + 1;
 
-            if (strcmp(key, "dependencies") == 0) {
+            if (sec == SEC_MODULE) {
+                ManifestModule *cur_mod = &m->modules[m->module_count - 1];
+                if (strcmp(key, "name") == 0) {
+                    if (cur_mod->name) {
+                        diag_error(path, line_no, 0, "duplicate field 'name'");
+                        ok = 0; goto next_line;
+                    }
+                    cur_mod->name = parse_string(&p, path, line_no, key);
+                    if (!cur_mod->name) { ok = 0; goto next_line; }
+                    cur_mod->name_line = line_no;
+                } else if (strcmp(key, "sources") == 0) {
+                    if (cur_mod->sources_line) {
+                        diag_error(path, line_no, 0, "duplicate field 'sources'");
+                        ok = 0; goto next_line;
+                    }
+                    cur_mod->sources_line = line_no;
+                    if (!parse_string_array(&p, path, line_no, key,
+                                            &cur_mod->sources, &cur_mod->source_count,
+                                            &cur_mod->source_cap)) {
+                        ok = 0; goto next_line;
+                    }
+                } else if (strcmp(key, "deps") == 0) {
+                    if (cur_mod->deps_line) {
+                        diag_error(path, line_no, 0, "duplicate field 'deps'");
+                        ok = 0; goto next_line;
+                    }
+                    cur_mod->deps_line = line_no;
+                    if (!parse_string_array(&p, path, line_no, key,
+                                            &cur_mod->deps, &cur_mod->dep_count,
+                                            &cur_mod->dep_cap)) {
+                        ok = 0; goto next_line;
+                    }
+                } else {
+                    diag_error(path, line_no, 0, "unknown field '%s'", key);
+                    ok = 0;
+                }
+            } else if (strcmp(key, "dependencies") == 0) {
                 if (deps_seen) {
                     diag_error(path, line_no, 0, "duplicate field 'dependencies'");
                     ok = 0;
@@ -253,6 +431,31 @@ int manifest_parse(const char *path, Manifest *m) {
                 diag_error(path, line_no, 0, "unknown field '%s'", key);
                 ok = 0;
             }
+        } else if (p[0] == '[' && p[1] == '[') {
+            char *close = strstr(p + 2, "]]");
+            if (!close) {
+                diag_error(path, line_no, 0, "unterminated section header");
+                ok = 0;
+                goto next_line;
+            }
+            size_t sec_len = (size_t)(close - (p + 2));
+            char section[128];
+            if (sec_len >= sizeof(section)) sec_len = sizeof(section) - 1;
+            memcpy(section, p + 2, sec_len);
+            section[sec_len] = '\0';
+            if (strcmp(section, "module") != 0) {
+                diag_error(path, line_no, 0, "unknown section '[[%s]]'", section);
+                ok = 0;
+            } else {
+                ManifestModule *tmp = (ManifestModule *)grow_array(
+                    m->modules, &m->module_cap, m->module_count + 1, sizeof(ManifestModule));
+                if (!tmp) { ok = 0; goto next_line; }
+                m->modules = tmp;
+                memset(&m->modules[m->module_count], 0, sizeof(ManifestModule));
+                m->modules[m->module_count].line = line_no;
+                m->module_count++;
+                sec = SEC_MODULE;
+            }
         } else if (*p == '[') {
             char *close = strchr(p, ']');
             if (!close) {
@@ -268,11 +471,12 @@ int manifest_parse(const char *path, Manifest *m) {
             if (strcmp(section, "package") != 0) {
                 diag_error(path, line_no, 0, "unknown section '[%s]'", section);
                 ok = 0;
-            } else if (in_package) {
+            } else if (seen_package) {
                 diag_error(path, line_no, 0, "duplicate section '[package]'");
                 ok = 0;
             } else {
-                in_package = 1;
+                seen_package = 1;
+                sec = SEC_PACKAGE;
             }
         }
         /* 其它情况：空行或 # 注释，跳过 */
@@ -297,6 +501,9 @@ int manifest_parse(const char *path, Manifest *m) {
     }
     if (ok && !manifest_valid_semver(m->version)) {
         diag_error(path, version_line, 0, "invalid semantic version '%s'", m->version);
+        ok = 0;
+    }
+    if (ok && m->module_count > 0 && !manifest_validate_modules(m, path)) {
         ok = 0;
     }
 

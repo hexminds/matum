@@ -1,0 +1,5 @@
+import "core_mod";
+
+public function main(): i32 {
+    return core_mod::secret_fn();
+}

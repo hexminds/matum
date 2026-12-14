@@ -1,0 +1,14 @@
+[package]
+name = "cycle_pkg"
+id = "hexminds.cycle_pkg"
+version = "0.1.0"
+
+[[module]]
+name = "mod_a"
+deps = ["mod_b"]
+sources = ["a.mtm"]
+
+[[module]]
+name = "mod_b"
+deps = ["mod_a"]
+sources = ["b.mtm"]

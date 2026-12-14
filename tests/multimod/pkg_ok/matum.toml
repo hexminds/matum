@@ -1,0 +1,13 @@
+[package]
+name = "demo_pkg"
+id = "hexminds.demo_pkg"
+version = "0.1.0"
+
+[[module]]
+name = "core_mod"
+sources = ["core_a.mtm", "core_b.mtm"]
+
+[[module]]
+name = "app"
+deps = ["core_mod"]
+sources = ["app_main.mtm"]

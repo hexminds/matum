@@ -1402,21 +1402,41 @@ ASTNode *parser_parse_program(Parser *p) {
             ast_add_stmt(program, import_node);
             parser_record_import_alias(p, alias ? strdup(alias)
                                                : default_import_alias(path->literal));
-        } else if (t == TOK_EXPORT) {
+        } else if (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) {
             module_declaration_allowed = 0;
+            Visibility vis = VIS_PUBLIC;
+            if (t == TOK_PACKAGE) vis = VIS_PACKAGE;
+            else if (t == TOK_PRIVATE) vis = VIS_PRIVATE;
+            const char *kw = current(p)->literal;
             advance(p);
-            if (current(p)->type != TOK_FUNCTION && current(p)->type != TOK_LET) {
-                diag_error(p->path, current(p)->line, 0, "export must precede a function or global variable");
+            TokenType nt = current(p)->type;
+            if (nt != TOK_FUNCTION && nt != TOK_LET && !is_struct_or_enum_keyword(p)) {
+                diag_error(p->path, current(p)->line, 0,
+                           "%s must precede a function, type, or global variable", kw);
                 p->had_error = 1;
                 advance(p);
                 continue;
             }
-            if (current(p)->type == TOK_FUNCTION) {
-                ASTNode *func = parse_func_def(p, 1);
-                if (func) ast_add_stmt(program, func);
+            if (nt == TOK_FUNCTION) {
+                ASTNode *func = parse_func_def(p, vis != VIS_PRIVATE);
+                if (func) {
+                    func->visibility = vis;
+                    func->has_explicit_vis = 1;
+                    ast_add_stmt(program, func);
+                }
                 continue;
             }
-            advance(p); /* export let */
+            if (is_struct_or_enum_keyword(p)) {
+                ASTNode *decl = (nt == TOK_ENUM) ? parse_enum_decl(p) : parse_struct_decl(p);
+                if (decl) {
+                    decl->visibility = vis;
+                    decl->has_explicit_vis = 1;
+                    decl->is_exported = (vis != VIS_PRIVATE);
+                    ast_add_stmt(program, decl);
+                }
+                continue;
+            }
+            advance(p); /* <vis> let */
             Token *var_name = expect(p, TOK_IDENT, "variable name");
             expect(p, TOK_COLON, ":");
             char *struct_name = NULL;
@@ -1448,7 +1468,9 @@ ASTNode *parser_parse_program(Parser *p) {
                 else
                     free(struct_name);
             }
-            decl->is_exported = 1;
+            decl->is_exported = (vis != VIS_PRIVATE);
+            decl->visibility = vis;
+            decl->has_explicit_vis = 1;
             ast_add_stmt(program, decl);
             expect(p, TOK_SEMICOLON, ";");
         } else if (is_struct_or_enum_keyword(p)) {

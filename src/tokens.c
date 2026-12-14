@@ -33,6 +33,9 @@ const char *tok_type_name(TokenType type) {
         case TOK_EXTERN:    return "EXTERN";
         case TOK_IMPORT:    return "IMPORT";
         case TOK_EXPORT:    return "EXPORT";
+        case TOK_PUBLIC:    return "PUBLIC";
+        case TOK_PACKAGE:   return "PACKAGE";
+        case TOK_PRIVATE:   return "PRIVATE";
         case TOK_MODULE:    return "MODULE";
         case TOK_IF:        return "IF";
         case TOK_ELSE:      return "ELSE";

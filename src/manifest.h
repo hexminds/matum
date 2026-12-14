@@ -12,11 +12,28 @@ typedef struct {
 
 typedef struct {
     char *name;
+    char **sources;
+    int source_count;
+    int source_cap;
+    char **deps;
+    int dep_count;
+    int dep_cap;
+    int line;
+    int name_line;
+    int sources_line;
+    int deps_line;
+} ManifestModule;
+
+typedef struct {
+    char *name;
     char *id;
     char *version;
     ManifestDep *deps;
     int dep_count;
     int dep_cap; /* 内部容量，不对外承诺 */
+    ManifestModule *modules;
+    int module_count;
+    int module_cap;
 } Manifest;
 
 void manifest_init(Manifest *m);
@@ -39,5 +56,8 @@ int manifest_valid_semver(const char *s);
  * 通过则按 depspec_print 契约打印，任一失败返回 0。属**独立第二阶段**——
  * manifest_parse 仍把 spec 当原样字符串（ADR-0018 D1 / ADR-0019 D4）。 */
 int manifest_check_dep_specs(const Manifest *m, const char *path);
+
+/* 校验 [[module]] 列表的必填字段、重复源文件、未知依赖与 DAG 无环性。 */
+int manifest_validate_modules(const Manifest *m, const char *path);
 
 #endif /* MANIFEST_H */

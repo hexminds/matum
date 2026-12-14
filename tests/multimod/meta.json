@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "多文件模块与可见性",
+    "description": "T-16 ②：matum.toml [[module]] 多源文件聚合、模块 DAG 校验与三层可见性（private/package/public）"
+  },
+  "en": {
+    "name": "Multi-file Modules & Visibility",
+    "description": "T-16 Slice 2: matum.toml [[module]] aggregation, module DAG validation, and 3-tier visibility"
+  },
+  "order": 25
+}

@@ -75,11 +75,20 @@ VarType type_make_pointer(VarType pointee);
 VarType type_pointee(VarType pointer_type);
 int type_is_integer(VarType type);
 
+/* 三层可见性（ADR-0016 / T-16 ②） */
+typedef enum {
+    VIS_PRIVATE = 0,
+    VIS_PACKAGE = 1,
+    VIS_PUBLIC  = 2,
+} Visibility;
+
 /* AST 节点 */
 typedef struct ASTNode {
     ASTNodeType type;
     VarType var_type;       /* 用于变量声明和函数返回类型 */
     int is_exported;        /* 顶层函数或变量是否导出 */
+    Visibility visibility;  /* 三层可见性：private / package / public */
+    int has_explicit_vis;   /* 是否显式标注了可见性修饰符 */
     int line;               /* 源码行号（0 = 未知），仅用于诊断定位 */
 
     /* AST_PROGRAM, AST_BLOCK */

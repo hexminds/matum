@@ -1,0 +1,9 @@
+[package]
+name = "missing_dep_pkg"
+id = "hexminds.missing_dep_pkg"
+version = "0.1.0"
+
+[[module]]
+name = "app"
+deps = ["ghost"]
+sources = ["app.mtm"]

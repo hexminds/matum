@@ -1,0 +1,13 @@
+[package]
+name = "priv_err_pkg"
+id = "hexminds.priv_err_pkg"
+version = "0.1.0"
+
+[[module]]
+name = "core_mod"
+sources = ["core.mtm"]
+
+[[module]]
+name = "app"
+deps = ["core_mod"]
+sources = ["app.mtm"]

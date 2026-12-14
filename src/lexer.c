@@ -429,6 +429,9 @@ static Token *read_ident(Lexer *lex) {
     if (strcmp(buf, "extern") == 0) return token_new(TOK_EXTERN, buf, lex->line, start_col);
     if (strcmp(buf, "import") == 0) return token_new(TOK_IMPORT, buf, lex->line, start_col);
     if (strcmp(buf, "export") == 0) return token_new(TOK_EXPORT, buf, lex->line, start_col);
+    if (strcmp(buf, "public") == 0) return token_new(TOK_PUBLIC, buf, lex->line, start_col);
+    if (strcmp(buf, "package") == 0) return token_new(TOK_PACKAGE, buf, lex->line, start_col);
+    if (strcmp(buf, "private") == 0) return token_new(TOK_PRIVATE, buf, lex->line, start_col);
     if (strcmp(buf, "module") == 0) return token_new(TOK_MODULE, buf, lex->line, start_col);
     if (strcmp(buf, "let") == 0)    return token_new(TOK_LET, buf, lex->line, start_col);
     if (strcmp(buf, "function") == 0) return token_new(TOK_FUNCTION, buf, lex->line, start_col);

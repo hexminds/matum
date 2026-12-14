@@ -1,0 +1,3 @@
+private function secret_fn(): i32 {
+    return 7;
+}

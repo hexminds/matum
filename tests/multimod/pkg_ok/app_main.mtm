@@ -1,0 +1,11 @@
+import "stdio";
+import "core_mod";
+
+public function main(): i32 {
+    let p: core_mod::Pair;
+    p.x = 12;
+    p.y = 20;
+    let res: i32 = core_mod::core_compute(p);
+    println(res);
+    return 0;
+}

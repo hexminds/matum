@@ -1,0 +1,12 @@
+[package]
+name = "dup_pkg"
+id = "hexminds.dup_pkg"
+version = "0.1.0"
+
+[[module]]
+name = "mod_a"
+sources = ["shared.mtm"]
+
+[[module]]
+name = "mod_b"
+sources = ["shared.mtm"]

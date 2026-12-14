@@ -1,0 +1,8 @@
+public struct Pair {
+    x: i32;
+    y: i32;
+}
+
+package function core_compute(p: Pair): i32 {
+    return helper_add(p.x, p.y);
+}

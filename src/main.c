@@ -668,6 +668,10 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    Manifest pkg_manifest;
+    int have_pkg_manifest = 0;
+    manifest_init(&pkg_manifest);
+
     if (manifest_file) {
         Manifest manifest;
         if (!manifest_parse(manifest_file, &manifest))
@@ -723,13 +727,21 @@ int main(int argc, char **argv) {
             }
         }
         if (!input_file) {
-            /* --check-specs / --verify-lock / --fetch 已各自输出结果，不再叠打印清单四字段 */
-            if (!check_specs && !verify_lock && !fetch_deps_flag)
-                manifest_print(&manifest);
+            if (!check_specs && !verify_lock && !fetch_deps_flag &&
+                manifest.module_count > 0 && output_exe) {
+                pkg_manifest = manifest;
+                have_pkg_manifest = 1;
+                input_file = (char *)manifest_file;
+            } else {
+                /* --check-specs / --verify-lock / --fetch 已各自输出结果，不再叠打印清单四字段 */
+                if (!check_specs && !verify_lock && !fetch_deps_flag)
+                    manifest_print(&manifest);
+                manifest_free(&manifest);
+                return 0;
+            }
+        } else {
             manifest_free(&manifest);
-            return 0;
         }
-        manifest_free(&manifest);
     }
 
     if (lock_file) {
@@ -770,9 +782,12 @@ int main(int argc, char **argv) {
     }
     add_default_lib_paths(argv[0]);
 
-    char *source = read_file(input_file);
-    if (!source) {
-        return 1;
+    char *source = NULL;
+    if (!have_pkg_manifest) {
+        source = read_file(input_file);
+        if (!source) {
+            return 1;
+        }
     }
 
     char *runtime_source = read_runtime_source(argv[0], runtime_path,
@@ -806,47 +821,58 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    Lexer *lex = lexer_new(source, input_file);
-    int token_count;
-    Token **tokens = lexer_tokenize(lex, &token_count);
-
-    if (dump_tokens) {
-        printf("=== Tokens (%d) ===\n", token_count);
-        for (int i = 0; i < token_count; i++) {
-            printf("  line %d:%d  %-12s  '",
-                   tokens[i]->line, tokens[i]->col,
-                   tok_type_name(tokens[i]->type));
-            print_escaped_literal(tokens[i]->literal);
-            printf("'\n");
-        }
-    }
-
-    Parser *parser = parser_new(tokens, token_count, input_file);
-    ASTNode *ast = parser_parse_program(parser);
-
-    if (parser->had_error) {
-        fprintf(stderr, "compilation aborted due to parse errors.\n");
-        ast_free(ast);
-        ast_free(runtime_ast);
-        parser_free(parser);
-        for (int i = 0; i < token_count; i++) token_free(tokens[i]);
-        free(tokens);
-        lexer_free(lex);
-        free(source);
-        return 1;
-    }
-
+    ASTNode *ast = NULL;
     int module_had_error = 0;
-    ast = module_load_program(input_file, ast, &module_had_error);
-    if (module_had_error || !ast) {
-        fprintf(stderr, "compilation aborted due to module errors.\n");
-        ast_free(runtime_ast);
+    if (have_pkg_manifest) {
+        ast = module_load_package(manifest_file, &pkg_manifest, &module_had_error);
+        manifest_free(&pkg_manifest);
+        if (module_had_error || !ast) {
+            fprintf(stderr, "compilation aborted due to module errors.\n");
+            ast_free(runtime_ast);
+            return 1;
+        }
+    } else {
+        Lexer *lex = lexer_new(source, input_file);
+        int token_count;
+        Token **tokens = lexer_tokenize(lex, &token_count);
+
+        if (dump_tokens) {
+            printf("=== Tokens (%d) ===\n", token_count);
+            for (int i = 0; i < token_count; i++) {
+                printf("  line %d:%d  %-12s  '",
+                       tokens[i]->line, tokens[i]->col,
+                       tok_type_name(tokens[i]->type));
+                print_escaped_literal(tokens[i]->literal);
+                printf("'\n");
+            }
+        }
+
+        Parser *parser = parser_new(tokens, token_count, input_file);
+        ast = parser_parse_program(parser);
+
+        if (parser->had_error) {
+            fprintf(stderr, "compilation aborted due to parse errors.\n");
+            ast_free(ast);
+            ast_free(runtime_ast);
+            parser_free(parser);
+            for (int i = 0; i < token_count; i++) token_free(tokens[i]);
+            free(tokens);
+            lexer_free(lex);
+            free(source);
+            return 1;
+        }
+
+        ast = module_load_program(input_file, ast, &module_had_error);
         parser_free(parser);
         for (int i = 0; i < token_count; i++) token_free(tokens[i]);
         free(tokens);
         lexer_free(lex);
-        free(source);
-        return 1;
+        if (module_had_error || !ast) {
+            fprintf(stderr, "compilation aborted due to module errors.\n");
+            ast_free(runtime_ast);
+            free(source);
+            return 1;
+        }
     }
 
     if (dump_ast) {
@@ -885,10 +911,6 @@ int main(int argc, char **argv) {
     if (codegen_had_error()) {
         free(asm_code);
         ast_free(ast);
-        parser_free(parser);
-        for (int i = 0; i < token_count; i++) token_free(tokens[i]);
-        free(tokens);
-        lexer_free(lex);
         free(source);
         return 1;
     }
@@ -952,10 +974,6 @@ int main(int argc, char **argv) {
     }
 
     ast_free(ast);
-    parser_free(parser);
-    for (int i = 0; i < token_count; i++) token_free(tokens[i]);
-    free(tokens);
-    lexer_free(lex);
     free(source);
     free(asm_code);
 
