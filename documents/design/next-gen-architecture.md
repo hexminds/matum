@@ -1,7 +1,7 @@
 ---
 title: Next-Gen Matum Architecture Blueprint (OS / BIOS / UEFI Systems Language)
 doc_id: NEXT_GEN_ARCH
-version: 0.3
+version: 0.4
 status: Draft
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -51,7 +51,7 @@ flowchart TB
         Src["Multiple .mtm source files<br/>(declare logical namespace, use, #[inline], #[layout(...)])"]
         FE["Frontend -> HIR (type/visibility checking, layout resolution, monomorphization)"]
         SSA["Middle-end: Block-Argument SSA IR (inlining, DCE, constant folding)"]
-        BE["Backend: Register allocation + target instruction selection"]
+        BE["Backend: Register allocation + tatum assembly emission -> tatum (.o / .obj)"]
         Src --> FE --> SSA --> BE
     end
 
@@ -168,9 +168,9 @@ flowchart TB
 2. **Middle-End (`Block-Argument SSA`)**:
    - Constructs SSA using block parameters at control-flow join points (avoiding traditional `phi` nodes).
    - Performs cross-module inlining using SSA bodies embedded in `.mtmi` for `#[inline]` functions, followed by constant folding and dead-code elimination.
-3. **Backend (`Machine IR -> .o / .obj + .mtmi`)**:
+3. **Backend (`Machine IR -> tatum asm -> .o / .obj + .mtmi`)**:
    - Performs register allocation (Linear Scan / Graph Coloring) and instruction selection.
-   - Emits deterministic `.o` / `.obj` object files and deterministic `.mtmi` interface files.
+   - Emits deterministic `tatum`-syntax assembly (seamlessly supporting `#[naked]` and structured `asm { ... }` stubs without duplicating x86/x64 instruction encoders), assembled by `tatum` into deterministic `.o` / `.obj` object files alongside deterministic `.mtmi` interface files, and linked by `tatum-link` (or `lld` / `ld` / `link`).
 
 ### 3.5 Memory Model, Pointers, References & Safety Boundaries
 
@@ -234,6 +234,18 @@ Designed for environments where C++ exception stack unwinding (`.eh_frame` / RTT
   - Conditional compilation uses AST-level attributes (`#[cfg(target_arch = "x86_64")]`, `#[cfg(target_env = "uefi")]`, `#[cfg(test)]`) attached only to complete syntax nodes, plus `if cfg!(...)` expressions whose inactive branches are statically pruned before codegen.
   - No macro system is included in the initial language version, keeping parsing, IDE tooling, and `.mtmi` generation simple and deterministic.
 
+### 3.9 Standard Library Stratification & Self-Hosting Runtime
+
+To serve both bare-metal firmware/OS kernels and hosted tools (including the self-hosting `matumc` compiler itself) cleanly:
+
+- **Three-Tier Standard Library (`core` -> `alloc` -> `std`)**:
+  - **`core` (Freestanding)**: Zero heap allocation, zero OS dependencies. Provides primitives, `Result`, `slice`, `Atomic(T)`, `mmio_read`/`mmio_write`, `core::arch` intrinsics, and the `Allocator` interface. Available to all targets (BIOS, UEFI, OS kernels, and hosted binaries).
+  - **`alloc` (Explicit-Allocator Containers)**: Depends only on `core` with **no hidden global `malloc`**. All containers (`Vec(T, A)`, `StringBuf(A)`, `HashMap(K, V, A)`) take an explicit `Allocator` (e.g., Arena, Slab, or Page allocator). Shared between OS kernels and the self-hosting compiler.
+  - **`std` (Hosted OS Layer)**: For Windows/Linux user-space binaries (`matumc` compiler, CLI tools). Wraps `kernel32.dll` / POSIX syscalls directly (zero CRT) to provide `SystemAllocator`, `std::fs`, `std::io`, `std::env`, and `std::process` (for invoking `tatum` and `tatum-link`).
+- **Build Target Kind (`freestanding` vs. `bin` in `matum.toml`)**:
+  - `kind = "freestanding"` (BIOS, UEFI, OS kernels): The compiler injects no startup stub and no default panic handler; the target defines its own entry (`#[export_name("efi_main")]` / `#[naked] _start`) and `#[panic_handler]`.
+  - `kind = "bin"` (Hosted CLI / Self-hosting compiler): `std` injects a minimal CRT-free entrypoint stub (`matum_start`) and default console `#[panic_handler]`, converting OS arguments into `public fn main(args: slice(slice(u8))) -> i32`.
+
 ---
 
 ## 4. Verification & Test Contract (For Testers / QA)
@@ -251,6 +263,7 @@ To validate implementations against this blueprint, test suites must cover the f
 | **Error Handling & `panic`** | • `Result(ref(T), SmallErr)` folds into 8 bytes under `#[layout(auto)]`.<br>• `?` triggers `defer` in LIFO order before returning.<br>• `#[panic_handler]` executes on `panic(...)` without `.eh_frame`. | • Discarding a `Result` or `#[must_use]` FFI return without `let _ =` fails.<br>• Missing or duplicate `#[panic_handler]` in a binary target fails at compile/link time. |
 | **Hardware, `asm` & Atomics** | • `#[naked]` emits zero prologue/epilogue; `#[interrupt]` emits `iret`/`iretq`.<br>• Named `asm { ... }` constraints (`inout("eax")`) avoid redundant `mov` instructions.<br>• `Atomic(T)` emits ordered hardware barriers (`lock`/fence). | • Calling `asm { ... }` or `mmio_read` outside `unsafe` fails.<br>• Non-asm statements inside a `#[naked]` function fail.<br>• Using C-style `volatile` keyword fails syntax check. |
 | **Compile-time & `#[cfg]`** | • `const fn` populates static tables at compile time.<br>• `static_assert(size_of(T) == N)` validates ABI layouts.<br>• `#[cfg(...)]` prunes target-specific modules cleanly. | • Side effects or `unsafe` pointer casts inside `const fn` fail.<br>• Failing `static_assert` aborts compilation with exact layout values.<br>• C `#define` / `#ifdef` directives fail cleanly. |
+| **Stdlib Tiers & Self-Hosting** | • `freestanding` targets compile with `core`/`alloc` only and zero CRT symbols.<br>• `bin` targets receive `args: slice(slice(u8))` in `main` and self-host via `tatum` + `tatum-link` with identical `stage1`/`stage2` outputs. | • Importing `std::fs`/`std::process` in a `kind = "freestanding"` target fails.<br>• Calling `alloc` containers without an explicit `Allocator` fails. |
 
 ---
 
