@@ -1,7 +1,3 @@
-#if !defined(_WIN32)
-#define _XOPEN_SOURCE 700
-#endif
-
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +6,7 @@
 #include "module.h"
 #include "parser.h"
 #include "utils.h"
+#include "platform/platform.h"
 
 #define MODULE_PATH_CAP 4096
 #define MODULE_MAX_SEARCH_PATHS 32
@@ -94,11 +91,7 @@ typedef struct {
 } LocalNames;
 
 static int canonicalize_path(const char *path, char *out, size_t out_size) {
-#ifdef _WIN32
-    return _fullpath(out, path, out_size) != NULL;
-#else
-    return realpath(path, out) != NULL;
-#endif
+    return platform_canonicalize_path(path, out, out_size);
 }
 
 static int import_path_exists(const char *path) {
@@ -162,11 +155,7 @@ static int resolve_import_path(const char *module_path, const char *import_path,
         return resolve_relative_import(module_path, import_path, 1, out, out_size);
     }
 
-    int absolute = import_path[0] == '/' || import_path[0] == '\\';
-#ifdef _WIN32
-    absolute = absolute || (isalpha((unsigned char)import_path[0]) &&
-                            import_path[1] == ':');
-#endif
+    int absolute = platform_is_abs_path(import_path);
     char candidate[MODULE_PATH_CAP];
     if (absolute) {
         if (snprintf(candidate, sizeof(candidate), "%s", import_path) >=

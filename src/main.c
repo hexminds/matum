@@ -1,12 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef _WIN32
-#include <direct.h>
-#define getcwd _getcwd
-#else
-#include <unistd.h>
-#endif
 #include "lexer.h"
 #include "parser.h"
 #include "module.h"
@@ -161,16 +155,7 @@ static char *read_stdio_pair(const char *common_path, const char *platform_path)
  * ============================================================ */
 
 static int is_absolute_path(const char *path) {
-    if (!path || !*path)
-        return 0;
-    if (path[0] == '/' || path[0] == '\\')
-        return 1;
-#ifdef _WIN32
-    if (((path[0] >= 'A' && path[0] <= 'Z') ||
-         (path[0] >= 'a' && path[0] <= 'z')) && path[1] == ':')
-        return 1;
-#endif
-    return 0;
+    return platform_is_abs_path(path);
 }
 
 static void directory_of(const char *path, char *out, size_t out_size) {
@@ -513,7 +498,7 @@ static char *read_runtime_source(const char *argv0, char *runtime_path,
     const char *env = getenv("MATUM_RUNTIME");
     char current_dir[1024];
 
-    if (getcwd(current_dir, sizeof(current_dir))) {
+    if (platform_getcwd(current_dir, sizeof(current_dir))) {
         if (g_verbose)
             fprintf(stderr, "Current working directory: %s\n", current_dir);
     } else {

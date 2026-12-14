@@ -20,13 +20,7 @@
 #include "checksum.h"
 #include "sha256.h"
 #include "utils.h"
-
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <dirent.h>
-#include <sys/stat.h>
-#endif
+#include "platform/platform.h"
 
 #define CK_PATH_MAX 2048
 
@@ -106,126 +100,62 @@ static void join_rel(char *out, size_t cap, const char *rel_dir, const char *nam
         snprintf(out, cap, "%s/%s", rel_dir, name);
 }
 
-#ifdef _WIN32
+typedef struct {
+    Walk *w;
+    const char *abs_dir;
+    const char *rel_dir;
+} WalkCtx;
 
-static void walk_dir(Walk *w, const char *abs_dir, const char *rel_dir) {
-    char pattern[CK_PATH_MAX];
-    snprintf(pattern, sizeof(pattern), "%s\\*", abs_dir);
+static void walk_dir(Walk *w, const char *abs_dir, const char *rel_dir);
 
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pattern, &fd);
-    if (h == INVALID_HANDLE_VALUE) {
-        diag_error(NULL, 0, 0, "cannot read directory '%s'", abs_dir);
+static int walk_entry(const char *name, int is_dir, int is_symlink, void *ctx) {
+    WalkCtx *wc = (WalkCtx *)ctx;
+    Walk *w = wc->w;
+    if (!w->ok)
+        return 0;
+    if (name[0] == '.')
+        return 1; /* 任一路径段以 '.' 开头即排除（覆盖 .git/、.workbuddy/） */
+
+    char rel[CK_PATH_MAX], abs[CK_PATH_MAX];
+    join_rel(rel, sizeof(rel), wc->rel_dir, name);
+    snprintf(abs, sizeof(abs), "%s/%s", wc->abs_dir, name);
+
+    if (is_symlink) {
+        diag_error(NULL, 0, 0, "symbolic link '%s' is not allowed in a package tree", rel);
         w->ok = 0;
-        return;
+        return 0;
     }
+    if (is_dir) {
+        walk_dir(w, abs, rel);
+        return w->ok;
+    }
+    if (wc->rel_dir[0] == '\0' && strcmp(name, "matum.lock") == 0)
+        return 1; /* 锁文件自身不参与摘要 */
 
-    do {
-        if (!w->ok)
-            break;
-        const char *name = fd.cFileName;
-        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
-            continue;
-        if (name[0] == '.')
-            continue; /* 任一路径段以 '.' 开头即排除（覆盖 .git/、.workbuddy/） */
-
-        char rel[CK_PATH_MAX], abs[CK_PATH_MAX];
-        join_rel(rel, sizeof(rel), rel_dir, name);
-        snprintf(abs, sizeof(abs), "%s\\%s", abs_dir, name);
-
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
-            diag_error(NULL, 0, 0, "symbolic link '%s' is not allowed in a package tree", rel);
-            w->ok = 0;
-            break;
-        }
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            walk_dir(w, abs, rel);
-            continue;
-        }
-        if (rel_dir[0] == '\0' && strcmp(name, "matum.lock") == 0)
-            continue; /* 锁文件自身不参与摘要 */
-
-        size_t len = 0;
-        unsigned char *data = read_bytes(abs, &len);
-        if (!data) {
-            diag_error(NULL, 0, 0, "cannot read file '%s'", rel);
-            w->ok = 0;
-            break;
-        }
-        char hex[65];
-        sha256_hex(data, len, hex);
-        free(data);
-        if (!list_add(&w->list, rel, (unsigned long long)len, hex)) {
-            w->ok = 0;
-            break;
-        }
-    } while (FindNextFileA(h, &fd));
-
-    FindClose(h);
+    size_t len = 0;
+    unsigned char *data = read_bytes(abs, &len);
+    if (!data) {
+        diag_error(NULL, 0, 0, "cannot read file '%s'", rel);
+        w->ok = 0;
+        return 0;
+    }
+    char hex[65];
+    sha256_hex(data, len, hex);
+    free(data);
+    if (!list_add(&w->list, rel, (unsigned long long)len, hex)) {
+        w->ok = 0;
+        return 0;
+    }
+    return 1;
 }
 
-#else /* POSIX */
-
 static void walk_dir(Walk *w, const char *abs_dir, const char *rel_dir) {
-    DIR *d = opendir(abs_dir);
-    if (!d) {
+    WalkCtx wc = { w, abs_dir, rel_dir };
+    if (!platform_list_dir(abs_dir, walk_entry, &wc)) {
         diag_error(NULL, 0, 0, "cannot read directory '%s'", abs_dir);
         w->ok = 0;
-        return;
     }
-
-    struct dirent *ent;
-    while (w->ok && (ent = readdir(d)) != NULL) {
-        const char *name = ent->d_name;
-        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
-            continue;
-        if (name[0] == '.')
-            continue;
-
-        char rel[CK_PATH_MAX], abs[CK_PATH_MAX];
-        join_rel(rel, sizeof(rel), rel_dir, name);
-        snprintf(abs, sizeof(abs), "%s/%s", abs_dir, name);
-
-        struct stat st;
-        if (lstat(abs, &st) != 0) {
-            diag_error(NULL, 0, 0, "cannot read file '%s'", rel);
-            w->ok = 0;
-            break;
-        }
-        if (S_ISLNK(st.st_mode)) {
-            diag_error(NULL, 0, 0, "symbolic link '%s' is not allowed in a package tree", rel);
-            w->ok = 0;
-            break;
-        }
-        if (S_ISDIR(st.st_mode)) {
-            walk_dir(w, abs, rel);
-            continue;
-        }
-        if (!S_ISREG(st.st_mode))
-            continue;
-        if (rel_dir[0] == '\0' && strcmp(name, "matum.lock") == 0)
-            continue;
-
-        size_t len = 0;
-        unsigned char *data = read_bytes(abs, &len);
-        if (!data) {
-            diag_error(NULL, 0, 0, "cannot read file '%s'", rel);
-            w->ok = 0;
-            break;
-        }
-        char hex[65];
-        sha256_hex(data, len, hex);
-        free(data);
-        if (!list_add(&w->list, rel, (unsigned long long)len, hex)) {
-            w->ok = 0;
-            break;
-        }
-    }
-
-    closedir(d);
 }
-
-#endif /* _WIN32 */
 
 static int cmp_entry(const void *a, const void *b) {
     const Entry *x = (const Entry *)a;
@@ -234,19 +164,7 @@ static int cmp_entry(const void *a, const void *b) {
 }
 
 int checksum_is_dir(const char *path) {
-    if (!path || !*path)
-        return 0;
-#ifdef _WIN32
-    DWORD attr = GetFileAttributesA(path);
-    if (attr == INVALID_FILE_ATTRIBUTES)
-        return 0;
-    return (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
-#else
-    struct stat st;
-    if (stat(path, &st) != 0)
-        return 0;
-    return S_ISDIR(st.st_mode) ? 1 : 0;
-#endif
+    return platform_path_kind(path) == 1;
 }
 
 int checksum_tree(const char *root, char out_hex[65]) {
@@ -256,27 +174,15 @@ int checksum_tree(const char *root, char out_hex[65]) {
     }
 
     /* 与 checksum_is_dir 同源判定，但这里要分「不存在」与「不是目录」两句话 */
-#ifdef _WIN32
-    DWORD attr = GetFileAttributesA(root);
-    if (attr == INVALID_FILE_ATTRIBUTES) {
+    int kind = platform_path_kind(root);
+    if (kind == 0) {
         diag_error(NULL, 0, 0, "cannot read directory '%s'", root);
         return 0;
     }
-    if (!(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+    if (kind != 1) {
         diag_error(NULL, 0, 0, "'%s' is not a directory", root);
         return 0;
     }
-#else
-    struct stat st;
-    if (stat(root, &st) != 0) {
-        diag_error(NULL, 0, 0, "cannot read directory '%s'", root);
-        return 0;
-    }
-    if (!S_ISDIR(st.st_mode)) {
-        diag_error(NULL, 0, 0, "'%s' is not a directory", root);
-        return 0;
-    }
-#endif
 
     Walk w;
     memset(&w, 0, sizeof(w));
