@@ -1,7 +1,6 @@
 namespace compiler::driver;
 
 import "sys";
-import "fileio";
 
 use compiler::diag;
 use compiler::tokens;
@@ -70,12 +69,12 @@ function write_all_file(path: pointer(byte), data: pointer(byte), len: i32): i32
     while (written < len) {
         let n: i32 = sys::sys_file_write(wh, data + written, len - written);
         if (n <= 0) {
-            let _ = fileio::file_close(wh);
+            let _ = sys::sys_file_close(wh);
             return 0;
         }
         written = written + n;
     }
-    let _ = fileio::file_close(wh);
+    let _ = sys::sys_file_close(wh);
     return 1;
 }
 
@@ -84,7 +83,7 @@ function read_source_file(path: pointer(byte), out_len: pointer(i32)): pointer(b
     if (fh == -1) { return null; }
     let src: pointer(byte) = malloc(262144);
     if (src == null) {
-        let _ = fileio::file_close(fh);
+        let _ = sys::sys_file_close(fh);
         return null;
     }
     let total: i32 = 0;
@@ -94,7 +93,7 @@ function read_source_file(path: pointer(byte), out_len: pointer(i32)): pointer(b
         total = total + n;
     }
     dereference(src + total) = cast(byte, 0);
-    let _ = fileio::file_close(fh);
+    let _ = sys::sys_file_close(fh);
     dereference(out_len) = total;
     return src;
 }
@@ -115,7 +114,41 @@ function has_main_func(src: pointer(byte), tl: pointer(lexer::TokenList),
     return 0;
 }
 
-function compile_one_unit(in_path: pointer(byte), asm_path: pointer(byte),
+function collect_structs_from_file(sr: pointer(codegen_x64::StructReg), in_path: pointer(byte)): i32 {
+    let total: i32 = 0;
+    let src: pointer(byte) = read_source_file(in_path, address(total));
+    if (src == null) {
+        println("error: cannot open input file");
+        return 1;
+    }
+    defer free(src);
+
+    let tl: lexer::TokenList;
+    lexer::tok_list_init(address(tl));
+    defer lexer::tok_list_free(address(tl));
+
+    lexer::lex_source(src, total, address(tl));
+    if (diag::diag_error_count() > 0) {
+        return 1;
+    }
+
+    let pool: ast::AstPool;
+    ast::ast_pool_init(address(pool));
+    defer ast::ast_pool_free(address(pool));
+
+    let p: parser::Parser;
+    parser::parser_init(address(p), src, address(tl), address(pool));
+    let prog: i32 = parser::parse_program(address(p));
+    if (diag::diag_error_count() > 0) {
+        return 1;
+    }
+
+    codegen_x64::struct_reg_collect(sr, src, address(tl), address(pool), prog);
+    return 0;
+}
+
+function compile_one_unit(sr: pointer(codegen_x64::StructReg),
+                          in_path: pointer(byte), asm_path: pointer(byte),
                           force_single: i32, stats_mode: i32): i32 {
     let total: i32 = 0;
     let src: pointer(byte) = read_source_file(in_path, address(total));
@@ -184,7 +217,7 @@ function compile_one_unit(in_path: pointer(byte), asm_path: pointer(byte),
     if (force_single == 0 && has_main_func(src, address(tl), address(pool), prog) == 0) {
         is_lib = 1;
     }
-    codegen_x64::emit_unit(src, address(tl), address(pool), prog, is_lib, address(ab));
+    codegen_x64::emit_unit_with_structs(sr, src, address(tl), address(pool), prog, is_lib, address(ab));
 
     if (write_all_file(asm_path, ab.data, ab.len) == 0) {
         println("error: failed to write asm file");
@@ -258,12 +291,27 @@ function main(): i32 {
     let path_buf: char[512];
     if (mode == 0) {
         let _ = sys::sys_argv(inputs[0], path_buf, 512);
-        return compile_one_unit(address(path_buf[0]), null, 1, 1);
+        return compile_one_unit(null, address(path_buf[0]), null, 1, 1);
     }
 
     if (mode == 1) {
         let _ = sys::sys_argv(inputs[0], path_buf, 512);
-        return compile_one_unit(address(path_buf[0]), address(out_buf[0]), 1, 0);
+        return compile_one_unit(null, address(path_buf[0]), address(out_buf[0]), 1, 0);
+    }
+
+    let sr: codegen_x64::StructReg;
+    codegen_x64::struct_reg_init(address(sr));
+    defer codegen_x64::struct_reg_free(address(sr));
+
+    if (in_count > 1) {
+        let si: i32 = 0;
+        while (si < in_count) {
+            let _ = sys::sys_argv(inputs[si], path_buf, 512);
+            if (collect_structs_from_file(address(sr), address(path_buf[0])) != 0) {
+                return 1;
+            }
+            si = si + 1;
+        }
     }
 
     // mode == 2: compile each input -> .asm -> .obj, then link all .objs with tatum-link
@@ -293,7 +341,7 @@ function main(): i32 {
 
         let force_single: i32 = 0;
         if (in_count == 1) { force_single = 1; }
-        if (compile_one_unit(address(path_buf[0]), address(asm_path[0]), force_single, 0) != 0) {
+        if (compile_one_unit(address(sr), address(path_buf[0]), address(asm_path[0]), force_single, 0) != 0) {
             return 1;
         }
         if (assemble_one(address(asm_path[0]), ap, address(obj_path[0]), jp) != 0) {

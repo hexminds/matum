@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.74
+version: 0.75
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0056 达成 L2 多模块自编译与固定点（T-17 Phase 3：`Stage1 -> Stage2 -> Stage3` 8 个模块 `.asm` 逐字节一致）。** 在 `codegen_x64.mtm` 实现跨文件 `StructReg` 共享注册表、`fld_elem_sizes` 字段指针步长、2-pass 前向声明/外部符号收集及精确动态栈帧大小，修复 `parser.mtm` 在 `AstPool` `realloc` 后的悬空指针写回，并在 `src/lib/sys.mtm` 补齐 `sys_file_close`；`Stage2` 与 `Stage3` 产出的 8 份 `.asm` SHA256 全量相等且 `Stage3` 可正常编译运行 `HelloWorld.mtm`（`tests/compiler_pkg/` 13/13 通过）。
 
 > **TC-0055 落地 `compiler/` 单步 `-o` 联动修复后 `tatum` 工具链与多文件独立 `.obj` 链接。** 在 `codegen_x64.mtm` 新增 `emit_unit`（库/入口单元 `PUBLIC`/`EXTERN` 自动分流与跨模块调用 `EXTERN` 收集），在 `main.mtm` 支持多 `.mtm` 输入分别编译为 `.obj` 并调用 `tatum-link` 链接；同步验证 `MATUM_TOOLCHAIN=tatum` 构建 `compiler/matum.toml` 及 `compiler_mtm -o` 单步直出可执行文件（`tests/compiler_pkg/` 12/12 通过）。
 

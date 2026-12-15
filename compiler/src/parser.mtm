@@ -173,11 +173,11 @@ function parse_primary(p: pointer(Parser)): i32 {
         let _ = advance(p);
         let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '(' after cast");
         let n: i32 = ast::ast_new(p.pool, ast::AST_CAST(), ln, cl);
-        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
-        parse_type_into(p, np);
+        parse_type_into(p, ast::ast_get(p.pool, n));
         let _ = expect_kind(p, tokens::TK_COMMA(), "expected ',' in cast");
         let inner: i32 = parse_expr(p);
         let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' after cast");
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
         np.a = inner;
         return n;
     }
@@ -420,15 +420,16 @@ function parse_var_decl(p: pointer(Parser)): i32 {
     }
     let _ = expect_kind(p, tokens::TK_COLON(), "expected ':'");
     let n: i32 = ast::ast_new(p.pool, ast::AST_VAR_DECL(), ln, cl);
-    let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
-    np.tok_idx = name;
-    parse_type_into(p, np);
+    let np0: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+    np0.tok_idx = name;
+    parse_type_into(p, np0);
     let init: i32 = -1;
     if (match_kind(p, tokens::TK_ASSIGN())) {
         init = parse_expr(p);
     }
     let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
-    np.a = init;
+    let np1: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+    np1.a = init;
     return n;
 }
 
@@ -574,14 +575,17 @@ function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
     }
     let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
     let _ = expect_kind(p, tokens::TK_COLON(), "expected ':' before return type");
-    parse_type_into(p, fp);
+    parse_type_into(p, ast::ast_get(p.pool, fn));
 
     if (cur_kind(p) == tokens::TK_SEMICOLON()) {
         let _ = advance(p);
-        fp.kind = ast::AST_EXTERN_DECL();
+        let fp_ext: pointer(ast::AstNode) = ast::ast_get(p.pool, fn);
+        fp_ext.kind = ast::AST_EXTERN_DECL();
         return fn;
     }
-    fp.a = parse_block(p);
+    let body: i32 = parse_block(p);
+    let fp_done: pointer(ast::AstNode) = ast::ast_get(p.pool, fn);
+    fp_done.a = body;
     return fn;
 }
 

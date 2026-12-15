@@ -288,6 +288,56 @@ function main(): i32 {
         Add-Check "compiler_pkg/multifile_link" "run" "47" "compile failed: $mComp" $false "$OutExe _cp_multi_lib.mtm _cp_multi_app.mtm -o $multiExe"
     }
     Remove-Item -Force -ErrorAction SilentlyContinue $libSrc, $appSrc, $multiExe, "${multiExe}_0.asm", "${multiExe}_0.obj", "${multiExe}_1.asm", "${multiExe}_1.obj"
+
+    # 13. L2 multi-module self-compilation & fixed point (Stage1 -> Stage2 -> Stage3)
+    $selfModules = @(
+        (Join-Path $RootDir "src\lib\sys.mtm"),
+        (Join-Path $RootDir "compiler\src\diag.mtm"),
+        (Join-Path $RootDir "compiler\src\tokens.mtm"),
+        (Join-Path $RootDir "compiler\src\lexer.mtm"),
+        (Join-Path $RootDir "compiler\src\ast.mtm"),
+        (Join-Path $RootDir "compiler\src\parser.mtm"),
+        (Join-Path $RootDir "compiler\src\codegen_x64.mtm"),
+        (Join-Path $RootDir "compiler\src\main.mtm")
+    )
+    $s2Exe = Join-Path $RootDir "build\_cp_stage2.exe"
+    $s3Exe = Join-Path $RootDir "build\_cp_stage3.exe"
+    $s3Hello = Join-Path $RootDir "build\_cp_s3_hello.exe"
+    $s2Out = (& $OutExe @selfModules -o $s2Exe 2>&1 | Out-String).Trim()
+    $fpOk = ($LASTEXITCODE -eq 0) -and (Test-Path $s2Exe)
+    $fpMsg = "s2=$s2Out"
+    if ($fpOk) {
+        $s3Out = (& $s2Exe @selfModules -o $s3Exe 2>&1 | Out-String).Trim()
+        $fpOk = ($LASTEXITCODE -eq 0) -and (Test-Path $s3Exe)
+        $fpMsg = "s3=$s3Out"
+    }
+    if ($fpOk) {
+        for ($mi = 0; $mi -lt $selfModules.Count; $mi++) {
+            $h2 = (Get-FileHash "${s2Exe}_$mi.asm" -Algorithm SHA256).Hash
+            $h3 = (Get-FileHash "${s3Exe}_$mi.asm" -Algorithm SHA256).Hash
+            if ($h2 -ne $h3) {
+                $fpOk = $false
+                $fpMsg = "asm mismatch on module $mi ($h2 != $h3)"
+                break
+            }
+        }
+    }
+    if ($fpOk) {
+        $hComp = (& $s3Exe (Join-Path $RootDir "tests\basics\HelloWorld.mtm") -o $s3Hello 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $s3Hello)) {
+            $hRun = (& $s3Hello 2>&1 | Out-String).Trim() -replace "`r`n", "`n"
+            $fpOk = ($LASTEXITCODE -eq 0 -and $hRun -eq "Hello, World!")
+            $fpMsg = $hRun
+        } else {
+            $fpOk = $false
+            $fpMsg = "s3 HelloWorld failed: $hComp"
+        }
+    }
+    Add-Check "compiler_pkg/self_compile_fixed_point" "run" "Hello, World!" $fpMsg $fpOk "Stage1 -> Stage2 -> Stage3 (8 modules)"
+    for ($mi = 0; $mi -lt $selfModules.Count; $mi++) {
+        Remove-Item -Force -ErrorAction SilentlyContinue "${s2Exe}_$mi.asm", "${s2Exe}_$mi.obj", "${s3Exe}_$mi.asm", "${s3Exe}_$mi.obj"
+    }
+    Remove-Item -Force -ErrorAction SilentlyContinue $s2Exe, $s3Exe, $s3Hello, "$s3Hello.asm", "$s3Hello.obj"
 } else {
     Add-Check "compiler_pkg/parse_hello" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/parse_self_realloc" "run" "ok" "skipped" $false ""
@@ -300,6 +350,7 @@ function main(): i32 {
     Add-Check "compiler_pkg/build_pkg_tatum" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/direct_o_hello" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/multifile_link" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/self_compile_fixed_point" "run" "ok" "skipped" $false ""
 }
 
 return $result

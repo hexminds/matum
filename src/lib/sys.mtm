@@ -231,3 +231,8 @@ export function sys_file_write(handle: int, buf: pointer(byte), count: i32): i32
     if (ok == 0) { return -1; }
     return cast(i32, bytes_written);
 }
+
+// Close an open file handle.
+export function sys_file_close(handle: int): int {
+    return CloseHandle(cast(usize, handle));
+}
