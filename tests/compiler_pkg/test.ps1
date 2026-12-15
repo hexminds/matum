@@ -397,6 +397,46 @@ function main(): i32 {
     $saOut = (& $OutExe $errSaSrc -S (Join-Path $RootDir "build\_cp_err_sa.asm") 2>&1 | Out-String).Trim()
     Add-Check "compiler_pkg/err_static_assert" "run" "static assertion failed" $saOut ($LASTEXITCODE -ne 0 -and $saOut -match "static assertion failed") "$OutExe _cp_err_sa.mtm"
     Remove-Item -Force -ErrorAction SilentlyContinue $errSaSrc, (Join-Path $RootDir "build\_cp_err_sa.asm")
+
+    # 17. Native --manifest compiler/matum.toml self-build (Stage1 -> Stage2 -> Stage3)
+    $m2Exe = Join-Path $RootDir "build\_cp_man_s2.exe"
+    $m3Exe = Join-Path $RootDir "build\_cp_man_s3.exe"
+    $m3Hello = Join-Path $RootDir "build\_cp_man_s3_hello.exe"
+    $m2Out = (& $OutExe --manifest $Manifest -o $m2Exe 2>&1 | Out-String).Trim()
+    $mOk = ($LASTEXITCODE -eq 0) -and (Test-Path $m2Exe)
+    $mMsg = "s2=$m2Out"
+    if ($mOk) {
+        $m3Out = (& $m2Exe --manifest $Manifest -o $m3Exe 2>&1 | Out-String).Trim()
+        $mOk = ($LASTEXITCODE -eq 0) -and (Test-Path $m3Exe)
+        $mMsg = "s3=$m3Out"
+    }
+    if ($mOk) {
+        for ($mi = 0; $mi -lt 8; $mi++) {
+            $h2 = (Get-FileHash "${m2Exe}_$mi.asm" -Algorithm SHA256).Hash
+            $h3 = (Get-FileHash "${m3Exe}_$mi.asm" -Algorithm SHA256).Hash
+            if ($h2 -ne $h3) {
+                $mOk = $false
+                $mMsg = "manifest asm mismatch on module $mi"
+                break
+            }
+        }
+    }
+    if ($mOk) {
+        $mhComp = (& $m3Exe (Join-Path $RootDir "tests\basics\HelloWorld.mtm") -o $m3Hello 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $m3Hello)) {
+            $mhRun = (& $m3Hello 2>&1 | Out-String).Trim() -replace "`r`n", "`n"
+            $mOk = ($LASTEXITCODE -eq 0 -and $mhRun -eq "Hello, World!")
+            $mMsg = $mhRun
+        } else {
+            $mOk = $false
+            $mMsg = "s3 HelloWorld failed: $mhComp"
+        }
+    }
+    Add-Check "compiler_pkg/manifest_self_build" "run" "Hello, World!" $mMsg $mOk "--manifest compiler/matum.toml (Stage1->Stage2->Stage3)"
+    for ($mi = 0; $mi -lt 8; $mi++) {
+        Remove-Item -Force -ErrorAction SilentlyContinue "${m2Exe}_$mi.asm", "${m2Exe}_$mi.obj", "${m3Exe}_$mi.asm", "${m3Exe}_$mi.obj"
+    }
+    Remove-Item -Force -ErrorAction SilentlyContinue $m2Exe, $m3Exe, $m3Hello, "$m3Hello.asm", "$m3Hello.obj"
 } else {
     Add-Check "compiler_pkg/parse_hello" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/parse_self_realloc" "run" "ok" "skipped" $false ""
@@ -413,6 +453,7 @@ function main(): i32 {
     Add-Check "compiler_pkg/compile_run_modern" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/err_must_use" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/err_static_assert" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/manifest_self_build" "run" "ok" "skipped" $false ""
 }
 
 return $result

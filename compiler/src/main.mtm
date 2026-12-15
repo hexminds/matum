@@ -254,20 +254,160 @@ function assemble_one(asm_path: pointer(byte), alen: i32, obj_path: pointer(byte
     return rc;
 }
 
+function add_input_path(pool: pointer(byte), pool_len: pointer(i32),
+                        offs: pointer(i32), lens: pointer(i32), count: pointer(i32),
+                        dir: pointer(byte), dlen: i32,
+                        rel: pointer(byte), rlen: i32): void {
+    let cnt: i32 = dereference(count);
+    if (cnt >= 64) { return; }
+    let start: i32 = dereference(pool_len);
+    if (start + dlen + rlen + 2 >= 32768) { return; }
+    let pos: i32 = start;
+    let i: i32 = 0;
+    while (i < dlen) {
+        dereference(pool + pos) = dereference(dir + i);
+        pos = pos + 1;
+        i = i + 1;
+    }
+    i = 0;
+    while (i < rlen) {
+        dereference(pool + pos) = dereference(rel + i);
+        pos = pos + 1;
+        i = i + 1;
+    }
+    dereference(pool + pos) = cast(byte, 0);
+    dereference(offs + cnt) = start;
+    dereference(lens + cnt) = dlen + rlen;
+    dereference(count) = cnt + 1;
+    dereference(pool_len) = pos + 1;
+}
+
+function add_input_lit(pool: pointer(byte), pool_len: pointer(i32),
+                       offs: pointer(i32), lens: pointer(i32), count: pointer(i32),
+                       lit: String): void {
+    let n: i32 = str_len(lit);
+    let tmp: char[256];
+    let i: i32 = 0;
+    while (i < n && i < 255) {
+        tmp[i] = cast(byte, str_byte_at(lit, i));
+        i = i + 1;
+    }
+    add_input_path(pool, pool_len, offs, lens, count, null, 0, address(tmp[0]), i);
+}
+
+function buf_contains_lit(buf: pointer(byte), len: i32, lit: String): i32 {
+    let n: i32 = str_len(lit);
+    if (n <= 0 || len < n) { return 0; }
+    let i: i32 = 0;
+    while (i <= len - n) {
+        if (tokens::buf_eq_lit(buf, i, n, lit)) { return 1; }
+        i = i + 1;
+    }
+    return 0;
+}
+
+function load_manifest_sources(mpath: pointer(byte), mlen: i32,
+                               pool: pointer(byte), pool_len: pointer(i32),
+                               offs: pointer(i32), lens: pointer(i32), count: pointer(i32)): i32 {
+    let mlen_src: i32 = 0;
+    let msrc: pointer(byte) = read_source_file(mpath, address(mlen_src));
+    if (msrc == null) {
+        println("error: cannot open manifest file");
+        return 1;
+    }
+    defer free(msrc);
+
+    let dlen: i32 = 0;
+    let di: i32 = mlen - 1;
+    while (di >= 0) {
+        let ch: i32 = cast(i32, dereference(mpath + di));
+        if (ch == 47 || ch == 92) {
+            dlen = di + 1;
+            break;
+        }
+        di = di - 1;
+    }
+
+    let need_sys: i32 = 0;
+    let i: i32 = 0;
+    while (i < mlen_src) {
+        if (i + 7 <= mlen_src && tokens::buf_eq_lit(msrc, i, 7, "sources")) {
+            let j: i32 = i + 7;
+            while (j < mlen_src && (cast(i32, dereference(msrc + j)) == 32 || cast(i32, dereference(msrc + j)) == 9)) {
+                j = j + 1;
+            }
+            if (j < mlen_src && cast(i32, dereference(msrc + j)) == 61) {
+                j = j + 1;
+                while (j < mlen_src && cast(i32, dereference(msrc + j)) != 91) {
+                    j = j + 1;
+                }
+                if (j < mlen_src && cast(i32, dereference(msrc + j)) == 91) {
+                    j = j + 1;
+                    while (j < mlen_src && cast(i32, dereference(msrc + j)) != 93) {
+                        if (cast(i32, dereference(msrc + j)) == 34) {
+                            let sstart: i32 = j + 1;
+                            j = sstart;
+                            while (j < mlen_src && cast(i32, dereference(msrc + j)) != 34) {
+                                j = j + 1;
+                            }
+                            let slen: i32 = j - sstart;
+                            if (slen > 0) {
+                                if (need_sys == 0) {
+                                    // Peek if file imports sys
+                                    let tmp_p: char[512];
+                                    let ti: i32 = 0;
+                                    while (ti < dlen && ti < 500) { tmp_p[ti] = dereference(mpath + ti); ti = ti + 1; }
+                                    let ri: i32 = 0;
+                                    while (ri < slen && ti < 510) { tmp_p[ti] = dereference(msrc + (sstart + ri)); ti = ti + 1; ri = ri + 1; }
+                                    tmp_p[ti] = cast(byte, 0);
+                                    let flen: i32 = 0;
+                                    let fsrc: pointer(byte) = read_source_file(address(tmp_p[0]), address(flen));
+                                    if (fsrc != null) {
+                                        if (buf_contains_lit(fsrc, flen, "import \"sys\"")) {
+                                            need_sys = 1;
+                                            add_input_lit(pool, pool_len, offs, lens, count, "src/lib/sys.mtm");
+                                        }
+                                        free(fsrc);
+                                    }
+                                }
+                                add_input_path(pool, pool_len, offs, lens, count, mpath, dlen, msrc + sstart, slen);
+                            }
+                        }
+                        j = j + 1;
+                    }
+                    i = j;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
 function main(): i32 {
     diag::diag_reset();
 
     let argc: i32 = sys::sys_argc();
     if (argc < 2) {
-        println("usage: matumc_mtm <source.mtm...> [-S out.asm | -o out.exe]");
+        println("usage: matumc_mtm <source.mtm...> [--manifest matum.toml] [-S out.asm | -o out.exe]");
         return 1;
     }
 
-    let inputs: i32[32];
+    let path_pool: pointer(byte) = malloc(32768);
+    if (path_pool == null) { return 1; }
+    defer free(path_pool);
+    let path_pool_len: i32 = 0;
+
+    let in_offs: i32[64];
+    let in_lens: i32[64];
     let in_count: i32 = 0;
+
     let mode: i32 = 0; // 0 = stats, 1 = -S, 2 = -o
     let out_buf: char[512];
     let olen: i32 = 0;
+    let has_manifest: i32 = 0;
+    let man_buf: char[512];
+    let mlen: i32 = 0;
 
     let ai: i32 = 1;
     while (ai < argc) {
@@ -285,11 +425,24 @@ function main(): i32 {
             ai = ai + 2;
             continue;
         }
-        if (in_count < 32) {
-            inputs[in_count] = ai;
-            in_count = in_count + 1;
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--manifest") && ai + 1 < argc) {
+            has_manifest = 1;
+            mlen = sys::sys_argv(ai + 1, man_buf, 512);
+            ai = ai + 2;
+            continue;
         }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "-c") && ai + 1 < argc) {
+            ai = ai + 2;
+            continue;
+        }
+        add_input_path(path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_count), null, 0, address(arg_buf[0]), alen);
         ai = ai + 1;
+    }
+
+    if (has_manifest) {
+        if (load_manifest_sources(address(man_buf[0]), mlen, path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_count)) != 0) {
+            return 1;
+        }
     }
 
     if (in_count == 0) {
@@ -297,15 +450,12 @@ function main(): i32 {
         return 1;
     }
 
-    let path_buf: char[512];
     if (mode == 0) {
-        let _ = sys::sys_argv(inputs[0], path_buf, 512);
-        return compile_one_unit(null, address(path_buf[0]), null, 1, 1);
+        return compile_one_unit(null, path_pool + in_offs[0], null, 1, 1);
     }
 
     if (mode == 1) {
-        let _ = sys::sys_argv(inputs[0], path_buf, 512);
-        return compile_one_unit(null, address(path_buf[0]), address(out_buf[0]), 1, 0);
+        return compile_one_unit(null, path_pool + in_offs[0], address(out_buf[0]), 1, 0);
     }
 
     let sr: codegen_x64::StructReg;
@@ -315,8 +465,7 @@ function main(): i32 {
     if (in_count > 1) {
         let si: i32 = 0;
         while (si < in_count) {
-            let _ = sys::sys_argv(inputs[si], path_buf, 512);
-            if (collect_structs_from_file(address(sr), address(path_buf[0])) != 0) {
+            if (collect_structs_from_file(address(sr), path_pool + in_offs[si]) != 0) {
                 return 1;
             }
             si = si + 1;
@@ -331,7 +480,6 @@ function main(): i32 {
 
     let ui: i32 = 0;
     while (ui < in_count) {
-        let _ = sys::sys_argv(inputs[ui], path_buf, 512);
         let asm_path: char[560];
         let ap: i32 = cmd_append_cstr(address(asm_path[0]), 0, address(out_buf[0]), olen);
         if (in_count > 1) {
@@ -350,7 +498,7 @@ function main(): i32 {
 
         let force_single: i32 = 0;
         if (in_count == 1) { force_single = 1; }
-        if (compile_one_unit(address(sr), address(path_buf[0]), address(asm_path[0]), force_single, 0) != 0) {
+        if (compile_one_unit(address(sr), path_pool + in_offs[ui], address(asm_path[0]), force_single, 0) != 0) {
             return 1;
         }
         if (assemble_one(address(asm_path[0]), ap, address(obj_path[0]), jp) != 0) {

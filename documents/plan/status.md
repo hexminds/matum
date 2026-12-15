@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.76
+version: 0.77
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0058 在自举 `compiler/` 落地原生 `--manifest matum.toml` 包构建驱动（T-17 Phase 4 起步）。** `compiler/src/main.mtm` 支持解析 `--manifest <matum.toml>` 中的 `[[module]]` `sources` 列表、按清单目录解析相对路径并自动引入 `src/lib/sys.mtm`，实测 `Stage1 --manifest compiler/matum.toml` → `Stage2 --manifest compiler/matum.toml` → `Stage3` 8 个模块 `.asm` SHA256 全量相等且可正常编译运行 `HelloWorld.mtm`（`tests/compiler_pkg/` 17/17 通过）。
 
 > **TC-0057 在自举 `compiler/` 落地现代 Matum 核心特性（`enum`、`#[layout]`、`#[must_use]`、`static_assert` 与多进制字面量）。** 支持 `enum` 常量求值、`#[layout(C/auto/packed)]` 字段重排与紧凑对齐、`#[must_use]` 函数/结构体返回值校验（含 `let _ = expr;`）、顶层与函数内 `static_assert` 常量求值以及 `0x`/`0b`/`0o` 带 `_` 分隔符字面量（`tests/compiler_pkg/` 16/16 通过，含 `self_compile_fixed_point`）。
 
