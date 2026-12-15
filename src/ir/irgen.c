@@ -96,6 +96,13 @@ typedef struct {
     char ret_struct[64];
     int while_depth;
     int while_labels[32][2];
+    int while_defer_bases[32];
+    int scope_depth;
+    ASTNode *defer_stmts[128];
+    int defer_scopes[128];
+    int defer_count;
+    int defer_active_depth;
+    int defer_while_bases[16];
 } GenCtx;
 
 /* ---- 小工具 ---- */
@@ -1778,12 +1785,26 @@ static void lower_if(GenCtx *cx, ASTNode *node) {
     end->label = end_label;
 }
 
+static void lower_stmt(GenCtx *cx, ASTNode *node);
+
+static void emit_defer_slice(GenCtx *cx, int min_idx) {
+    int top = cx->defer_count;
+    for (int i = top - 1; i >= min_idx; i--) {
+        if (cx->defer_active_depth < 16)
+            cx->defer_while_bases[cx->defer_active_depth] = cx->while_depth;
+        cx->defer_active_depth++;
+        lower_stmt(cx, cx->defer_stmts[i]);
+        cx->defer_active_depth--;
+    }
+}
+
 static void lower_while(GenCtx *cx, ASTNode *node) {
     int start_label = ir_new_label(cx->fn);
     int end_label = ir_new_label(cx->fn);
 
     cx->while_labels[cx->while_depth][0] = start_label;
     cx->while_labels[cx->while_depth][1] = end_label;
+    cx->while_defer_bases[cx->while_depth] = cx->defer_count;
     cx->while_depth++;
 
     IrInstr *lbl = ir_emit(cx->fn, IR_LABEL);
@@ -1805,6 +1826,10 @@ static void lower_while(GenCtx *cx, ASTNode *node) {
 }
 
 static void lower_return(GenCtx *cx, ASTNode *node) {
+    if (cx->defer_active_depth > 0) {
+        irgen_error_at(node, "return is not allowed inside defer");
+        return;
+    }
     if (node->expr) {
         if (cx->ret_type == TYPE_STRUCT && cx->ret_struct[0]) {
             int sz = struct_registry_total_size(cx->ret_struct);
@@ -1825,18 +1850,21 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
             cp->b = dst;
             cp->imm = sz;
             cp->type = TYPE_STRUCT;
+            emit_defer_slice(cx, 0);
             IrInstr *in = ir_emit(cx->fn, IR_RET);
             in->flags |= IRF_SRET;
             return;
         }
         IrOperand val = lower_expr(cx, node->expr);
         val = convert_to(cx, val, expr_type_cx(cx, node->expr), cx->ret_type);
+        emit_defer_slice(cx, 0);
         IrInstr *in = ir_emit(cx->fn, IR_RET);
         in->a = val;
         in->type = cx->ret_type;
         in->flags |= IRF_RET_VAL;
         return;
     }
+    emit_defer_slice(cx, 0);
     IrInstr *in = ir_emit(cx->fn, IR_RET);
     in->type = TYPE_VOID;
 }
@@ -1845,9 +1873,26 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
     if (!node)
         return;
     switch (node->type) {
-        case AST_BLOCK:
+        case AST_BLOCK: {
+            cx->scope_depth++;
             for (int i = 0; i < node->stmt_count; i++)
                 lower_stmt(cx, node->stmts[i]);
+            int pop_to = cx->defer_count;
+            while (pop_to > 0 && cx->defer_scopes[pop_to - 1] == cx->scope_depth)
+                pop_to--;
+            emit_defer_slice(cx, pop_to);
+            cx->defer_count = pop_to;
+            cx->scope_depth--;
+            break;
+        }
+        case AST_DEFER:
+            if (cx->defer_count >= 128) {
+                irgen_error_at(node, "too many defer statements in function (max 128)");
+                break;
+            }
+            cx->defer_stmts[cx->defer_count] = node->expr;
+            cx->defer_scopes[cx->defer_count] = cx->scope_depth;
+            cx->defer_count++;
             break;
         case AST_VAR_DECL:
             lower_var_decl(cx, node);
@@ -1877,14 +1922,26 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
             lower_return(cx, node);
             break;
         case AST_CONTINUE: {
+            if (cx->defer_active_depth > 0 &&
+                cx->while_depth <= cx->defer_while_bases[cx->defer_active_depth - 1]) {
+                irgen_error_at(node, "continue cannot escape defer");
+                break;
+            }
             if (cx->while_depth > 0) {
+                emit_defer_slice(cx, cx->while_defer_bases[cx->while_depth - 1]);
                 IrInstr *j = ir_emit(cx->fn, IR_JMP);
                 j->label = cx->while_labels[cx->while_depth - 1][0];
             }
             break;
         }
         case AST_BREAK: {
+            if (cx->defer_active_depth > 0 &&
+                cx->while_depth <= cx->defer_while_bases[cx->defer_active_depth - 1]) {
+                irgen_error_at(node, "break cannot escape defer");
+                break;
+            }
             if (cx->while_depth > 0) {
+                emit_defer_slice(cx, cx->while_defer_bases[cx->while_depth - 1]);
                 IrInstr *j = ir_emit(cx->fn, IR_JMP);
                 j->label = cx->while_labels[cx->while_depth - 1][1];
             }

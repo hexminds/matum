@@ -1,0 +1,23 @@
+import "stdio";
+
+function main(): i32 {
+    let sum: i32 = 0;
+    let outer_done: i32 = 0;
+    defer outer_done = 100;
+
+    let i: i32 = 0;
+    while (i < 5) {
+        i = i + 1;
+        defer sum = sum + 1;
+        if (i == 2) {
+            continue;
+        }
+        if (i == 4) {
+            break;
+        }
+        sum = sum + 10;
+    }
+    println(sum);
+    println(outer_done);
+    return 0;
+}

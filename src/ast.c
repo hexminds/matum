@@ -395,6 +395,12 @@ ASTNode *ast_new_break(void) {
     return ast_alloc(AST_BREAK);
 }
 
+ASTNode *ast_new_defer(ASTNode *body) {
+    ASTNode *node = ast_alloc(AST_DEFER);
+    node->expr = body;
+    return node;
+}
+
 ASTNode *ast_new_expr_stmt(ASTNode *expr) {
     ASTNode *node = ast_alloc(AST_EXPR_STMT);
     node->expr = expr;
@@ -819,6 +825,7 @@ void ast_free(ASTNode *node) {
 
         case AST_RETURN:
         case AST_EXPR_STMT:
+        case AST_DEFER:
         case AST_CAST:
             ast_free(node->expr);
             break;
@@ -964,6 +971,11 @@ void ast_print(ASTNode *node, int indent) {
         case AST_ASM:
             printf("ASM: %d bytes\n", (int)strlen(node->value));
             break;
+        case AST_DEFER:
+            printf("DEFER\n");
+            ast_print(node->expr, indent + 1);
+            break;
+
         case AST_EXPR_STMT:
             printf("EXPR_STMT\n");
             ast_print(node->expr, indent + 1);

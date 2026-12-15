@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.63
+version: 0.64
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -61,8 +61,8 @@ source_of_truth: true
 ## 3. 测试
 
 命令：`.\verify.ps1`（文档门禁 + 构建 + 全量测试，Debug 产物）
-结果：**278 通过 / 0 失败 / 25 个套件**，退出码 0（新增 `multimod/namespace_use`，落地 TC-0044 逻辑 `namespace` 多模块合并、上下文 `use` 别名导入与跨模块标量全局变量 `EXTERN`）。
-历史记录：TC-0043 为 **277 通过 / 0 失败 / 25 个套件**；TC-0042 为 **275 通过 / 0 失败 / 25 个套件**；`2026-12-15T04:51:48` 为 **270 通过 / 0 失败 / 24 个套件**。
+结果：**282 通过 / 0 失败 / 26 个套件**，退出码 0（新增 `defer` 套件 4 条：`defer/lifo_and_return`、`defer/loop_break_continue`、`defer/err_return_in_defer`、`defer/err_break_escape`，落地 TC-0045 确定性作用域退出清理）。
+历史记录：TC-0044 为 **278 通过 / 0 失败 / 25 个套件**；TC-0043 为 **277 通过 / 0 失败 / 25 个套件**；TC-0042 为 **275 通过 / 0 失败 / 25 个套件**；`2026-12-15T04:51:48` 为 **270 通过 / 0 失败 / 24 个套件**。
 
 > 262 → 270 的差额来自 TC-0036 新增的 `git` 套件（8 条：`git/clone`、`git/cached`、`git/lock_ok`、`git/lock_missing`、`git/checksum_mismatch`、`git/short_rev`、`git/core_config_override`、`git/matum_git_missing`；同时 `20c1c9b` 修复了临时仓库未禁用 `commit.gpgsign` 导致在开启 GPG 签名或沙箱环境下夹具初始化失败的问题）。
 

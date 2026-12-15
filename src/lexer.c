@@ -443,6 +443,7 @@ static Token *read_ident(Lexer *lex) {
     if (strcmp(buf, "return") == 0) return token_new(TOK_RETURN, buf, lex->line, start_col);
     if (strcmp(buf, "continue") == 0) return token_new(TOK_CONTINUE, buf, lex->line, start_col);
     if (strcmp(buf, "break") == 0) return token_new(TOK_BREAK, buf, lex->line, start_col);
+    if (strcmp(buf, "defer") == 0) return token_new(TOK_DEFER, buf, lex->line, start_col);
     if (strcmp(buf, "struct") == 0) return token_new(TOK_STRUCT, buf, lex->line, start_col);
     if (strcmp(buf, "class") == 0) return token_new(TOK_CLASS, buf, lex->line, start_col);
     if (strcmp(buf, "enum") == 0)  return token_new(TOK_ENUM, buf, lex->line, start_col);

@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "确定性清理 defer",
+    "description": "defer 语句在作用域退出、提前 return 与循环 break/continue 路径按 LIFO 逆序执行，禁止控制流逃逸"
+  },
+  "en": {
+    "name": "Defer Cleanup",
+    "description": "Deterministic LIFO defer execution on block exit, early return, and loop break/continue; rejects escaping control flow"
+  },
+  "order": 26
+}

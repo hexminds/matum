@@ -18,6 +18,7 @@ typedef enum {
     AST_RETURN,         /* return 语句 */
     AST_CONTINUE,       /* continue 语句 */
     AST_BREAK,          /* break 语句 */
+    AST_DEFER,          /* defer 语句 */
     AST_EXPR_STMT,      /* 表达式语句（如函数调用） */
     AST_BINARY,         /* 二元运算 */
     AST_UNARY,          /* 一元运算 */
@@ -230,6 +231,7 @@ ASTNode *ast_new_while(ASTNode *cond, ASTNode *body);
 ASTNode *ast_new_return(ASTNode *expr);
 ASTNode *ast_new_continue(void);
 ASTNode *ast_new_break(void);
+ASTNode *ast_new_defer(ASTNode *body);
 ASTNode *ast_new_expr_stmt(ASTNode *expr);
 ASTNode *ast_new_binary(const char *op, ASTNode *left, ASTNode *right);
 ASTNode *ast_new_unary(const char *op, ASTNode *expr);

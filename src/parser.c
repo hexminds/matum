@@ -1214,6 +1214,16 @@ static ASTNode *parse_block(Parser *p) {
     return block;
 }
 
+static ASTNode *parse_defer(Parser *p) {
+    Token *tok = advance(p);
+    ASTNode *body = (current(p)->type == TOK_LBRACE)
+        ? parse_block(p)
+        : parse_stmt(p);
+    ASTNode *node = ast_new_defer(body);
+    node->line = tok->line;
+    return node;
+}
+
 /* stmt */
 static ASTNode *parse_stmt(Parser *p) {
     TokenType type = current(p)->type;
@@ -1245,6 +1255,9 @@ static ASTNode *parse_stmt(Parser *p) {
 
         case TOK_BREAK:
             return parse_break(p);
+
+        case TOK_DEFER:
+            return parse_defer(p);
 
         case TOK_ASM:
             return parse_asm(p);

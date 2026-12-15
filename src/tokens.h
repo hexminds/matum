@@ -49,6 +49,7 @@ typedef enum {
     TOK_RETURN,
     TOK_CONTINUE,
     TOK_BREAK,
+    TOK_DEFER,
     TOK_STRUCT,
     TOK_CLASS,
     TOK_ENUM,

@@ -45,6 +45,7 @@ const char *tok_type_name(TokenType type) {
         case TOK_RETURN:    return "RETURN";
         case TOK_CONTINUE:  return "CONTINUE";
         case TOK_BREAK:     return "BREAK";
+        case TOK_DEFER:     return "DEFER";
         case TOK_STRUCT:    return "STRUCT";
         case TOK_CLASS:     return "CLASS";
         case TOK_ENUM:      return "ENUM";
