@@ -1,0 +1,59 @@
+namespace compiler::tokens;
+
+import "stdio";
+
+// Core token kind constants (aligned with src/tokens.h)
+public function TK_EOF(): i32 { return 0; }
+public function TK_IDENT(): i32 { return 1; }
+public function TK_NUMBER(): i32 { return 2; }
+public function TK_STRING(): i32 { return 3; }
+public function TK_KEYWORD(): i32 { return 4; }
+public function TK_SYMBOL(): i32 { return 5; }
+public function TK_SCOPE(): i32 { return 6; }
+
+function buf_eq_lit(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
+    let n: i32 = stdio::str_len(lit);
+    if (len != n) { return 0; }
+    let i: i32 = 0;
+    while (i < n) {
+        let a: i32 = cast(i32, dereference(buf + (off + i)));
+        let b: i32 = stdio::str_byte_at(lit, i);
+        if (a != b) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+public function is_keyword_span(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (buf_eq_lit(buf, off, len, "function")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "let")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "if")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "else")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "while")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "return")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "break")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "continue")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "struct")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "class")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "enum")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "extern")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "export")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "public")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "package")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "private")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "module")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "namespace")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "import")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "defer")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "static_assert")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "size_of")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "align_of")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "offset_of")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "cast")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "address")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "dereference")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "new")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "delete")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "null")) { return 1; }
+    return 0;
+}

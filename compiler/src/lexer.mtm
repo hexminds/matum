@@ -1,0 +1,218 @@
+namespace compiler::lexer;
+
+use compiler::diag;
+use compiler::tokens;
+
+extern function malloc(size: usize): pointer(byte);
+extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
+extern function free(p: pointer(byte)): void;
+
+public struct TokenList {
+    kinds: pointer(i32);
+    lines: pointer(i32);
+    cols: pointer(i32);
+    offs: pointer(i32);
+    lens: pointer(i32);
+    count: i32;
+    cap: i32;
+}
+
+public function tok_list_init(tl: pointer(TokenList)): void {
+    tl.cap = 256;
+    tl.count = 0;
+    tl.kinds = cast(pointer(i32), malloc(cast(usize, tl.cap) * 4));
+    tl.lines = cast(pointer(i32), malloc(cast(usize, tl.cap) * 4));
+    tl.cols = cast(pointer(i32), malloc(cast(usize, tl.cap) * 4));
+    tl.offs = cast(pointer(i32), malloc(cast(usize, tl.cap) * 4));
+    tl.lens = cast(pointer(i32), malloc(cast(usize, tl.cap) * 4));
+}
+
+public function tok_list_free(tl: pointer(TokenList)): void {
+    if (tl == null) { return; }
+    if (tl.kinds != null) { free(cast(pointer(byte), tl.kinds)); }
+    if (tl.lines != null) { free(cast(pointer(byte), tl.lines)); }
+    if (tl.cols != null) { free(cast(pointer(byte), tl.cols)); }
+    if (tl.offs != null) { free(cast(pointer(byte), tl.offs)); }
+    if (tl.lens != null) { free(cast(pointer(byte), tl.lens)); }
+}
+
+function tok_push(tl: pointer(TokenList), kind: i32, line: i32, col: i32, off: i32, len: i32): void {
+    let n: i32 = tl.count;
+    let c: i32 = tl.cap;
+    if (n >= c) {
+        let nc: i32 = c * 2;
+        tl.kinds = cast(pointer(i32), realloc(cast(pointer(byte), tl.kinds), cast(usize, nc) * 4));
+        tl.lines = cast(pointer(i32), realloc(cast(pointer(byte), tl.lines), cast(usize, nc) * 4));
+        tl.cols = cast(pointer(i32), realloc(cast(pointer(byte), tl.cols), cast(usize, nc) * 4));
+        tl.offs = cast(pointer(i32), realloc(cast(pointer(byte), tl.offs), cast(usize, nc) * 4));
+        tl.lens = cast(pointer(i32), realloc(cast(pointer(byte), tl.lens), cast(usize, nc) * 4));
+        tl.cap = nc;
+    }
+    dereference(tl.kinds + n) = kind;
+    dereference(tl.lines + n) = line;
+    dereference(tl.cols + n) = col;
+    dereference(tl.offs + n) = off;
+    dereference(tl.lens + n) = len;
+    tl.count = n + 1;
+}
+
+function is_alpha(c: i32): i32 {
+    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95) { return 1; }
+    return 0;
+}
+
+function is_digit(c: i32): i32 {
+    if (c >= 48 && c <= 57) { return 1; }
+    return 0;
+}
+
+function is_alnum(c: i32): i32 {
+    if (is_alpha(c) || is_digit(c)) { return 1; }
+    return 0;
+}
+
+public function lex_source(src: pointer(byte), src_len: i32, tl: pointer(TokenList)): void {
+    let i: i32 = 0;
+    let line: i32 = 1;
+    let col: i32 = 1;
+
+    while (i < src_len) {
+        let ch: i32 = cast(i32, dereference(src + i));
+
+        if (ch == 32 || ch == 9 || ch == 13) {
+            i = i + 1;
+            col = col + 1;
+            continue;
+        }
+        if (ch == 10) {
+            i = i + 1;
+            line = line + 1;
+            col = 1;
+            continue;
+        }
+
+        // Line comment //
+        if (ch == 47 && i + 1 < src_len && cast(i32, dereference(src + (i + 1))) == 47) {
+            i = i + 2;
+            col = col + 2;
+            while (i < src_len && cast(i32, dereference(src + i)) != 10) {
+                i = i + 1;
+                col = col + 1;
+            }
+            continue;
+        }
+
+        // Block comment /* ... */
+        if (ch == 47 && i + 1 < src_len && cast(i32, dereference(src + (i + 1))) == 42) {
+            let start_line: i32 = line;
+            let start_col: i32 = col;
+            i = i + 2;
+            col = col + 2;
+            let closed: i32 = 0;
+            while (i < src_len) {
+                let c: i32 = cast(i32, dereference(src + i));
+                if (c == 42 && i + 1 < src_len && cast(i32, dereference(src + (i + 1))) == 47) {
+                    i = i + 2;
+                    col = col + 2;
+                    closed = 1;
+                    break;
+                }
+                if (c == 10) {
+                    line = line + 1;
+                    col = 1;
+                } else {
+                    col = col + 1;
+                }
+                i = i + 1;
+            }
+            if (closed == 0) {
+                diag::diag_error(start_line, start_col, "unterminated block comment");
+            }
+            continue;
+        }
+
+        // String literal "..."
+        if (ch == 34) {
+            let start: i32 = i;
+            let start_line: i32 = line;
+            let start_col: i32 = col;
+            i = i + 1;
+            col = col + 1;
+            let closed: i32 = 0;
+            while (i < src_len) {
+                let c: i32 = cast(i32, dereference(src + i));
+                if (c == 92 && i + 1 < src_len) {
+                    i = i + 2;
+                    col = col + 2;
+                    continue;
+                }
+                if (c == 34) {
+                    i = i + 1;
+                    col = col + 1;
+                    closed = 1;
+                    break;
+                }
+                if (c == 10) {
+                    break;
+                }
+                i = i + 1;
+                col = col + 1;
+            }
+            if (closed == 0) {
+                diag::diag_error(start_line, start_col, "unterminated string literal");
+            } else {
+                tok_push(tl, tokens::TK_STRING(), start_line, start_col, start, i - start);
+            }
+            continue;
+        }
+
+        // Identifier or keyword
+        if (is_alpha(ch)) {
+            let start: i32 = i;
+            let start_col: i32 = col;
+            while (i < src_len && is_alnum(cast(i32, dereference(src + i)))) {
+                i = i + 1;
+                col = col + 1;
+            }
+            let tlen: i32 = i - start;
+            let kind: i32 = tokens::TK_IDENT();
+            if (tokens::is_keyword_span(src, start, tlen)) {
+                kind = tokens::TK_KEYWORD();
+            }
+            tok_push(tl, kind, line, start_col, start, tlen);
+            continue;
+        }
+
+        // Number literal (decimal / 0x / 0b / 0o with _)
+        if (is_digit(ch)) {
+            let start: i32 = i;
+            let start_col: i32 = col;
+            while (i < src_len) {
+                let c: i32 = cast(i32, dereference(src + i));
+                if (is_alnum(c) || c == 95) {
+                    i = i + 1;
+                    col = col + 1;
+                } else {
+                    break;
+                }
+            }
+            tok_push(tl, tokens::TK_NUMBER(), line, start_col, start, i - start);
+            continue;
+        }
+
+        // ::
+        if (ch == 58 && i + 1 < src_len && cast(i32, dereference(src + (i + 1))) == 58) {
+            tok_push(tl, tokens::TK_SCOPE(), line, col, i, 2);
+            i = i + 2;
+            col = col + 2;
+            continue;
+        }
+
+        // Single/other operator or punctuation
+        tok_push(tl, tokens::TK_SYMBOL(), line, col, i, 1);
+        i = i + 1;
+        col = col + 1;
+    }
+
+    tok_push(tl, tokens::TK_EOF(), line, col, i, 0);
+}

@@ -1917,6 +1917,11 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         }
     }
     if (g_emit_package_publics) {
+        if (!g_is_library_unit && g_be->emit_public) {
+            g_be->emit_public(&cb, "malloc");
+            g_be->emit_public(&cb, "realloc");
+            g_be->emit_public(&cb, "free");
+        }
         for (int i = 0; i < program->func_count; i++) {
             const IrFunc *fn = &program->funcs[i];
             if (!fn->is_exported || strcmp(fn->name, "main") == 0)

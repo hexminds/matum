@@ -1038,7 +1038,16 @@ static void rewrite_block(ASTNode *block, ModuleList *modules, int index,
             case AST_IF:
                 rewrite_expr(stmt->if_cond, modules, index, locals);
                 rewrite_block(stmt->if_body, modules, index, locals);
-                rewrite_block(stmt->else_body, modules, index, locals);
+                for (ASTNode *eb = stmt->else_body; eb; ) {
+                    if (eb->type == AST_IF) {
+                        rewrite_expr(eb->if_cond, modules, index, locals);
+                        rewrite_block(eb->if_body, modules, index, locals);
+                        eb = eb->else_body;
+                    } else {
+                        rewrite_block(eb, modules, index, locals);
+                        break;
+                    }
+                }
                 break;
             case AST_WHILE:
                 rewrite_expr(stmt->while_cond, modules, index, locals);
@@ -1054,6 +1063,17 @@ static void rewrite_block(ASTNode *block, ModuleList *modules, int index,
             case AST_DEREF_ASSIGN:
                 rewrite_expr(stmt->deref_target, modules, index, locals);
                 rewrite_expr(stmt->deref_value, modules, index, locals);
+                break;
+            case AST_DEFER:
+                if (stmt->expr) {
+                    if (stmt->expr->type == AST_BLOCK) {
+                        rewrite_block(stmt->expr, modules, index, locals);
+                    } else if (stmt->expr->expr) {
+                        rewrite_expr(stmt->expr->expr, modules, index, locals);
+                    } else {
+                        rewrite_expr(stmt->expr, modules, index, locals);
+                    }
+                }
                 break;
             default:
                 break;

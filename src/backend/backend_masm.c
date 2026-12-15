@@ -148,16 +148,18 @@ static int is_masm_local_runtime(const char *name) {
 }
 
 static void masm_emit_externs(CodeBuf *cb, char (*externs)[64], int count,
-                              BackendNameFilter need_extern_decl) {
+                              BackendNameFilter need_extern_decl,
+                              int is_library) {
     for (int i = 0; i < count; i++) {
-        if (!is_masm_local_runtime(externs[i]) && need_extern_decl(externs[i]))
+        if ((is_library || !is_masm_local_runtime(externs[i])) &&
+            need_extern_decl(externs[i]))
             buf_appendf(cb, "EXTERN %s:PROC\n", externs[i]);
     }
 }
 
 static void masm_library_code_header(CodeBuf *cb, char (*externs)[64], int count,
                                      BackendNameFilter need_extern_decl) {
-    masm_emit_externs(cb, externs, count, need_extern_decl);
+    masm_emit_externs(cb, externs, count, need_extern_decl, 1);
     buf_append(cb, "    .code\n\n");
 }
 
@@ -175,7 +177,7 @@ static void masm_extern_data(CodeBuf *cb, const char *sym, int size) {
 
 static void masm_code_header(CodeBuf *cb, char (*externs)[64], int count,
                              BackendNameFilter need_extern_decl) {
-    masm_emit_externs(cb, externs, count, need_extern_decl);
+    masm_emit_externs(cb, externs, count, need_extern_decl, 0);
     buf_append(cb, "PUBLIC main\n");
     buf_append(cb, "PUBLIC matum_start\n");
     buf_append(cb, "    .code\n\n");

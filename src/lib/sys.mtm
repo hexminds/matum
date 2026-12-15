@@ -3,6 +3,15 @@
 module core.sys;
 
 extern function GetCommandLineA(): pointer(byte);
+extern function CreateFileA(
+    filename: pointer(byte),
+    desired_access: u32,
+    share_mode: u32,
+    sec_attr: pointer(byte),
+    creation_disp: u32,
+    flags_attr: u32,
+    template_file: usize
+): usize;
 extern function CreateProcessA(
     app: pointer(byte),
     cmd: pointer(byte),
@@ -18,6 +27,13 @@ extern function CreateProcessA(
 extern function WaitForSingleObject(handle: usize, ms: u32): u32;
 extern function GetExitCodeProcess(handle: usize, exit_code: pointer(u32)): i32;
 extern function CloseHandle(handle: usize): i32;
+extern function ReadFile(
+    hFile: usize,
+    lpBuffer: pointer(byte),
+    nNumberOfBytesToRead: u32,
+    lpNumberOfBytesRead: pointer(u32),
+    lpOverlapped: pointer(byte)
+): i32;
 
 function is_ws(c: i32): i32 {
     if (c == 32 || c == 9) { return 1; }
@@ -145,4 +161,33 @@ export function sys_exec(cmd: String): i32 {
     let _ = CloseHandle(h_proc);
 
     return cast(i32, exit_code);
+}
+
+// Open an existing file for reading from a NUL-terminated byte path.
+// Returns handle as int, or -1 on failure.
+export function sys_file_open_read(path: pointer(byte)): int {
+    let h: usize = CreateFileA(
+        path,
+        cast(u32, 2147483648),
+        cast(u32, 3),
+        null,
+        cast(u32, 3),
+        cast(u32, 128),
+        0
+    );
+    return cast(int, h);
+}
+
+// Read up to `count` bytes from `handle` into `buf`. Returns bytes read, or -1 on error.
+export function sys_file_read(handle: int, buf: pointer(byte), count: i32): i32 {
+    let bytes_read: u32 = cast(u32, 0);
+    let ok: i32 = ReadFile(
+        cast(usize, handle),
+        buf,
+        cast(u32, count),
+        address(bytes_read),
+        null
+    );
+    if (ok == 0) { return -1; }
+    return cast(i32, bytes_read);
 }

@@ -1,0 +1,89 @@
+namespace compiler::driver;
+
+import "sys";
+import "fileio";
+
+use compiler::diag;
+use compiler::tokens;
+use compiler::lexer;
+
+extern function malloc(size: usize): pointer(byte);
+extern function free(p: pointer(byte)): void;
+
+function main(): i32 {
+    diag::diag_reset();
+
+    if (sys::sys_argc() < 2) {
+        println("usage: matumc_mtm <source.mtm>");
+        return 1;
+    }
+
+    let path_buf: char[512];
+    let plen: i32 = sys::sys_argv(1, path_buf, 512);
+    if (plen <= 0) {
+        println("error: invalid input path");
+        return 1;
+    }
+
+    let fh: int = sys::sys_file_open_read(address(path_buf[0]));
+    if (fh == -1) {
+        println("error: cannot open input file");
+        return 1;
+    }
+
+    let src: pointer(byte) = malloc(65536);
+    if (src == null) {
+        let _ = fileio::file_close(fh);
+        println("error: out of memory");
+        return 1;
+    }
+    defer free(src);
+
+    let total: i32 = 0;
+    while (total < 65535) {
+        let n: i32 = sys::sys_file_read(fh, src + total, 65535 - total);
+        if (n <= 0) { break; }
+        total = total + n;
+    }
+    dereference(src + total) = cast(byte, 0);
+    let _ = fileio::file_close(fh);
+
+    let tl: lexer::TokenList;
+    lexer::tok_list_init(address(tl));
+    defer lexer::tok_list_free(address(tl));
+
+    lexer::lex_source(src, total, address(tl));
+    if (diag::diag_error_count() > 0) {
+        print("error:");
+        print(diag::diag_last_line());
+        print(":");
+        print(diag::diag_last_col());
+        print(": ");
+        println(diag::diag_last_msg());
+        return 1;
+    }
+
+    let kw: i32 = 0;
+    let id: i32 = 0;
+    let num: i32 = 0;
+    let str_cnt: i32 = 0;
+    let scope_cnt: i32 = 0;
+    let i: i32 = 0;
+    while (i < tl.count) {
+        let k: i32 = dereference(tl.kinds + i);
+        if (k == tokens::TK_KEYWORD()) { kw = kw + 1; }
+        elseif (k == tokens::TK_IDENT()) { id = id + 1; }
+        elseif (k == tokens::TK_NUMBER()) { num = num + 1; }
+        elseif (k == tokens::TK_STRING()) { str_cnt = str_cnt + 1; }
+        elseif (k == tokens::TK_SCOPE()) { scope_cnt = scope_cnt + 1; }
+        i = i + 1;
+    }
+
+    println(tl.count);
+    println(kw);
+    println(id);
+    println(num);
+    println(str_cnt);
+    println(scope_cnt);
+    return 0;
+}

@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "自举编译器包（Phase 2）",
+    "description": "T-17 Phase 2：多模块 Matum 编译器包 compiler/（diag/tokens/lexer/driver）编译与运行验证"
+  },
+  "en": {
+    "name": "Self-Hosted Compiler Package (Phase 2)",
+    "description": "T-17 Phase 2: multi-module Matum compiler package compiler/ (diag/tokens/lexer/driver)"
+  },
+  "order": 30
+}
