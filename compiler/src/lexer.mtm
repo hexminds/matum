@@ -266,6 +266,53 @@ public function lex_source(src: pointer(byte), src_len: i32, tl: pointer(TokenLi
         if (is_digit(ch)) {
             let start: i32 = i;
             let start_col: i32 = col;
+            let is_prefixed: i32 = 0;
+            if (i + 1 < src_len && cast(i32, dereference(src + i)) == 48) {
+                let p2c: i32 = cast(i32, dereference(src + (i + 1)));
+                if (p2c == 120 || p2c == 88 || p2c == 98 || p2c == 66 || p2c == 111 || p2c == 79) {
+                    is_prefixed = 1;
+                }
+            }
+            if (is_prefixed == 0) {
+                let fp: i32 = i;
+                while (fp < src_len) {
+                    let fc: i32 = cast(i32, dereference(src + fp));
+                    if ((fc >= 48 && fc <= 57) || fc == 95) { fp = fp + 1; } else { break; }
+                }
+                let is_flt: i32 = 0;
+                if (fp + 1 < src_len && cast(i32, dereference(src + fp)) == 46) {
+                    let fc2: i32 = cast(i32, dereference(src + (fp + 1)));
+                    if (fc2 >= 48 && fc2 <= 57) {
+                        is_flt = 1;
+                        fp = fp + 1;
+                        while (fp < src_len) {
+                            let fdc: i32 = cast(i32, dereference(src + fp));
+                            if ((fdc >= 48 && fdc <= 57) || fdc == 95) { fp = fp + 1; } else { break; }
+                        }
+                    }
+                }
+                if (fp < src_len && (cast(i32, dereference(src + fp)) == 101 || cast(i32, dereference(src + fp)) == 69)) {
+                    let ep: i32 = fp + 1;
+                    if (ep < src_len && (cast(i32, dereference(src + ep)) == 43 || cast(i32, dereference(src + ep)) == 45)) {
+                        ep = ep + 1;
+                    }
+                    if (ep < src_len && cast(i32, dereference(src + ep)) >= 48 && cast(i32, dereference(src + ep)) <= 57) {
+                        is_flt = 1;
+                        fp = ep;
+                        while (fp < src_len) {
+                            let edc: i32 = cast(i32, dereference(src + fp));
+                            if ((edc >= 48 && edc <= 57) || edc == 95) { fp = fp + 1; } else { break; }
+                        }
+                    }
+                }
+                if (is_flt != 0) {
+                    let flen: i32 = fp - start;
+                    col = col + flen;
+                    i = fp;
+                    tok_push(tl, tokens::TK_FLOAT(), line, start_col, start, flen);
+                    continue;
+                }
+            }
             while (i < src_len) {
                 let c: i32 = cast(i32, dereference(src + i));
                 if (is_alnum(c) || c == 95) {

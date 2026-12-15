@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.91
+version: 0.92
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0073 落地 L2 `f32`/`f64` 浮点字面量、SSE2 运算、隐式/显式转换与格式化输出。** 在 `tokens.mtm` / `ast.mtm` / `lexer.mtm` / `parser.mtm` 新增 `TK_FLOAT` / `AST_FLOAT`（支持 `_` 分隔符与 `e`/`E[+-]exp` 科学计数法）；在 `codegen_x64.mtm` 补齐 `parse_f64_bits`、`.data` 浮点常量池 `matum_flt_*`、`emit_expr_as_type` 宽窄/浮点整数互转、SSE2 算术/一元负号/IEEE-754 NaN 比较（`ucomisd`/`ucomiss`）与 `__matum_print_f64`（`nan`/`inf`/`-inf`/科学计数法/6 位小数四舍五入去尾零）。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category basics -NoReport` **11/11 全绿**、`datatypes` **35/35 全绿**。
 
 > **TC-0072 落地 L2 结构体按值传参/返回 ABI 与形实参类型校验。** 在 `diag.mtm` / `main.mtm` 新增 `diag_error_raw` 原始错误缓冲输出；在 `codegen_x64.mtm` 实现隐式 `sret` 指针返回（`cur_ret_sidx` / `cur_sret_slot`、`AST_CALL` 栈上临时槽位分配与 `emit_lvalue_addr` 支持 `AST_CALL`）、结构体值参数两阶段拷贝隔离及 `>4` 参栈溢传参，并在 `resolve_func_call` 对单函数匹配补充 `struct type mismatch in argument <n>: expected '<T1>', got '<T2>'` 报错。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category datatypes -NoReport` 升至 **27/35**（`test_struct_by_value`、`test_struct_by_value_spill`、`test_struct_by_value_err` 全绿，非浮点整数/结构体/枚举用例全部通过）。
 
