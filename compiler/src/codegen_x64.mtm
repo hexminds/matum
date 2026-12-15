@@ -1246,7 +1246,13 @@ function expr_is_string(cg: pointer(CodegenCtx), idx: i32): i32 {
     }
     if (np.kind == ast::AST_FIELD()) {
         let si: i32 = expr_struct_idx(cg, np.a);
-        let fi: i32 = find_struct_field(cg, si, np.text_off, np.text_len);
+        let f_off: i32 = np.text_off;
+        let f_len: i32 = np.text_len;
+        if (np.tok_idx >= 0) {
+            f_off = tok_off(cg, np.tok_idx);
+            f_len = tok_len(cg, np.tok_idx);
+        }
+        let fi: i32 = find_struct_field(cg, si, f_off, f_len);
         if (fi >= 0) { return dereference(cg.sr.fld_is_str + fi); }
         return 0;
     }
@@ -1332,6 +1338,13 @@ function expr_is_array_arg(cg: pointer(CodegenCtx), idx: i32): i32 {
     let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
     if (gi >= 0) { return dereference(cg.glob_is_arr + gi); }
     return 0;
+}
+
+function promote_int_type(ta: i32, tb: i32): i32 {
+    if (ta == TY_U64() || tb == TY_U64()) { return TY_U64(); }
+    if (ta == TY_I64() || tb == TY_I64()) { return TY_I64(); }
+    if (ta == TY_U32() || tb == TY_U32()) { return TY_U32(); }
+    return TY_I32();
 }
 
 function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: pointer(i32)): i32 {
@@ -1423,7 +1436,13 @@ function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: pointer(i32)
             bop == tokens::TK_AND() || bop == tokens::TK_OR()) {
             return TY_BOOL();
         }
-        return expr_type_tag(cg, np.a, out_sidx);
+        let ta: i32 = expr_type_tag(cg, np.a, null);
+        if (bop == tokens::TK_SHL() || bop == tokens::TK_SHR()) {
+            if (ta == TY_U64() || ta == TY_I64() || ta == TY_U32()) { return ta; }
+            return TY_I32();
+        }
+        let tb: i32 = expr_type_tag(cg, np.b, null);
+        return promote_int_type(ta, tb);
     }
     return TY_I32();
 }
@@ -1829,6 +1848,20 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             p_scale = expr_pointee_size(cg, np.a);
         }
 
+        let ta: i32 = expr_type_tag(cg, np.a, null);
+        let tb: i32 = expr_type_tag(cg, np.b, null);
+        let op_ty: i32 = promote_int_type(ta, tb);
+        let is_uns: i32 = 0;
+        if (opk == tokens::TK_SHL() || opk == tokens::TK_SHR()) {
+            if (ta == TY_U32() || ta == TY_U64()) { is_uns = 1; }
+            if (ta == TY_U32()) { op_ty = TY_U32(); }
+            elseif (ta == TY_U64()) { op_ty = TY_U64(); }
+            elseif (ta == TY_I64()) { op_ty = TY_I64(); }
+            else { op_ty = TY_I32(); }
+        } else {
+            if (op_ty == TY_U32() || op_ty == TY_U64()) { is_uns = 1; }
+        }
+
         emit_expr(cg, np.a);
         ab_str(ab, "    push rax\n");
         emit_expr(cg, np.b);
@@ -1839,29 +1872,82 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         }
         ab_str(ab, "    mov rcx, rax\n    pop rax\n");
 
-        if (opk == tokens::TK_PLUS()) { ab_str(ab, "    add rax, rcx\n"); }
+        if (opk == tokens::TK_PLUS()) {
+            ab_str(ab, "    add rax, rcx\n");
+            if (op_ty == TY_U32() && ptr_d == 0) { ab_str(ab, "    mov eax, eax\n"); }
+        }
         elseif (opk == tokens::TK_MINUS()) {
             ab_str(ab, "    sub rax, rcx\n");
             if (is_ptr_diff != 0 && p_scale > 1) {
                 ab_str(ab, "    cqo\n    mov rcx, ");
                 ab_int(ab, cast(i64, p_scale));
                 ab_str(ab, "\n    idiv rcx\n");
+            } elseif (op_ty == TY_U32() && ptr_d == 0) {
+                ab_str(ab, "    mov eax, eax\n");
             }
         }
-        elseif (opk == tokens::TK_STAR()) { ab_str(ab, "    imul rax, rcx\n"); }
-        elseif (opk == tokens::TK_SLASH()) { ab_str(ab, "    cqo\n    idiv rcx\n"); }
-        elseif (opk == tokens::TK_PERCENT()) { ab_str(ab, "    cqo\n    idiv rcx\n    mov rax, rdx\n"); }
-        elseif (opk == tokens::TK_EQ()) { ab_str(ab, "    cmp rax, rcx\n    sete al\n    movzx rax, al\n"); }
-        elseif (opk == tokens::TK_NE()) { ab_str(ab, "    cmp rax, rcx\n    setne al\n    movzx rax, al\n"); }
-        elseif (opk == tokens::TK_LT()) { ab_str(ab, "    cmp rax, rcx\n    setl al\n    movzx rax, al\n"); }
-        elseif (opk == tokens::TK_LE()) { ab_str(ab, "    cmp rax, rcx\n    setle al\n    movzx rax, al\n"); }
-        elseif (opk == tokens::TK_GT()) { ab_str(ab, "    cmp rax, rcx\n    setg al\n    movzx rax, al\n"); }
-        elseif (opk == tokens::TK_GE()) { ab_str(ab, "    cmp rax, rcx\n    setge al\n    movzx rax, al\n"); }
+        elseif (opk == tokens::TK_STAR()) {
+            ab_str(ab, "    imul rax, rcx\n");
+            if (op_ty == TY_U32()) { ab_str(ab, "    mov eax, eax\n"); }
+        }
+        elseif (opk == tokens::TK_SLASH()) {
+            if (is_uns != 0) {
+                if (op_ty == TY_U32()) { ab_str(ab, "    mov eax, eax\n    mov ecx, ecx\n"); }
+                ab_str(ab, "    xor edx, edx\n    div rcx\n");
+                if (op_ty == TY_U32()) { ab_str(ab, "    mov eax, eax\n"); }
+            } else {
+                ab_str(ab, "    cqo\n    idiv rcx\n");
+            }
+        }
+        elseif (opk == tokens::TK_PERCENT()) {
+            if (is_uns != 0) {
+                if (op_ty == TY_U32()) { ab_str(ab, "    mov eax, eax\n    mov ecx, ecx\n"); }
+                ab_str(ab, "    xor edx, edx\n    div rcx\n    mov rax, rdx\n");
+                if (op_ty == TY_U32()) { ab_str(ab, "    mov eax, eax\n"); }
+            } else {
+                ab_str(ab, "    cqo\n    idiv rcx\n    mov rax, rdx\n");
+            }
+        }
+        elseif (opk == tokens::TK_EQ()) {
+            if (op_ty == TY_U32()) { ab_str(ab, "    mov eax, eax\n    mov ecx, ecx\n"); }
+            ab_str(ab, "    cmp rax, rcx\n    sete al\n    movzx rax, al\n");
+        }
+        elseif (opk == tokens::TK_NE()) {
+            if (op_ty == TY_U32()) { ab_str(ab, "    mov eax, eax\n    mov ecx, ecx\n"); }
+            ab_str(ab, "    cmp rax, rcx\n    setne al\n    movzx rax, al\n");
+        }
+        elseif (opk == tokens::TK_LT()) {
+            if (op_ty == TY_U32()) { ab_str(ab, "    mov eax, eax\n    mov ecx, ecx\n"); }
+            if (is_uns != 0) { ab_str(ab, "    cmp rax, rcx\n    setb al\n    movzx rax, al\n"); }
+            else { ab_str(ab, "    cmp rax, rcx\n    setl al\n    movzx rax, al\n"); }
+        }
+        elseif (opk == tokens::TK_LE()) {
+            if (op_ty == TY_U32()) { ab_str(ab, "    mov eax, eax\n    mov ecx, ecx\n"); }
+            if (is_uns != 0) { ab_str(ab, "    cmp rax, rcx\n    setbe al\n    movzx rax, al\n"); }
+            else { ab_str(ab, "    cmp rax, rcx\n    setle al\n    movzx rax, al\n"); }
+        }
+        elseif (opk == tokens::TK_GT()) {
+            if (op_ty == TY_U32()) { ab_str(ab, "    mov eax, eax\n    mov ecx, ecx\n"); }
+            if (is_uns != 0) { ab_str(ab, "    cmp rax, rcx\n    seta al\n    movzx rax, al\n"); }
+            else { ab_str(ab, "    cmp rax, rcx\n    setg al\n    movzx rax, al\n"); }
+        }
+        elseif (opk == tokens::TK_GE()) {
+            if (op_ty == TY_U32()) { ab_str(ab, "    mov eax, eax\n    mov ecx, ecx\n"); }
+            if (is_uns != 0) { ab_str(ab, "    cmp rax, rcx\n    setae al\n    movzx rax, al\n"); }
+            else { ab_str(ab, "    cmp rax, rcx\n    setge al\n    movzx rax, al\n"); }
+        }
         elseif (opk == tokens::TK_AMP()) { ab_str(ab, "    and rax, rcx\n"); }
         elseif (opk == tokens::TK_PIPE()) { ab_str(ab, "    or rax, rcx\n"); }
         elseif (opk == tokens::TK_CARET()) { ab_str(ab, "    xor rax, rcx\n"); }
-        elseif (opk == tokens::TK_SHL()) { ab_str(ab, "    shl rax, cl\n"); }
-        elseif (opk == tokens::TK_SHR()) { ab_str(ab, "    sar rax, cl\n"); }
+        elseif (opk == tokens::TK_SHL()) {
+            ab_str(ab, "    shl rax, cl\n");
+            if (op_ty == TY_U32()) { ab_str(ab, "    mov eax, eax\n"); }
+        }
+        elseif (opk == tokens::TK_SHR()) {
+            if (op_ty == TY_U32()) { ab_str(ab, "    shr eax, cl\n"); }
+            elseif (is_uns != 0) { ab_str(ab, "    shr rax, cl\n"); }
+            else { ab_str(ab, "    sar rax, cl\n"); }
+        }
         return;
     }
 
@@ -2480,11 +2566,35 @@ function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             ab_str(ab, "    mov qword ptr [rbp - ");
             ab_int(ab, cast(i64, slot));
             ab_str(ab, "], rax\n");
+        } elseif (is_arr == 0 && np.ptr_depth == 0 && sidx >= 0) {
+            if (np.a >= 0) {
+                emit_lvalue_addr(cg, np.a);
+                ab_str(ab, "    mov rdx, rax\n    lea rcx, [rbp - ");
+                ab_int(ab, cast(i64, slot));
+                ab_str(ab, "]\n    mov r8, ");
+                ab_int(ab, cast(i64, total_sz));
+                ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+            } else {
+                ab_str(ab, "    lea rcx, [rbp - ");
+                ab_int(ab, cast(i64, slot));
+                ab_str(ab, "]\n    xor edx, edx\n    mov r8, ");
+                ab_int(ab, cast(i64, total_sz));
+                ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n");
+            }
         }
         return;
     }
 
     if (np.kind == ast::AST_ASSIGN()) {
+        if (expr_struct_idx(cg, np.a) >= 0 && expr_ptr_depth(cg, np.a) == 0) {
+            let dst_sz: i32 = emit_lvalue_addr(cg, np.a);
+            ab_str(ab, "    push rax\n");
+            emit_lvalue_addr(cg, np.b);
+            ab_str(ab, "    mov rdx, rax\n    pop rcx\n    mov r8, ");
+            ab_int(ab, cast(i64, dst_sz));
+            ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+            return;
+        }
         let lhs: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
         if (lhs != null && lhs.kind == ast::AST_IDENT()) {
             let li: i32 = find_local_idx(cg, lhs.text_off, lhs.text_len);
@@ -3145,6 +3255,12 @@ function emit_data_section(cg: pointer(CodegenCtx)): void {
             if (total_b < 1) { total_b = 8; }
             ab_str(ab, " DB ");
             ab_int(ab, cast(i64, total_b));
+            ab_str(ab, " DUP(0)\n");
+        } elseif (dereference(cg.glob_struct_idx + g) >= 0 || dereference(cg.glob_sizes + g) > 8) {
+            let gsz: i32 = dereference(cg.glob_sizes + g);
+            if (gsz < 1) { gsz = 8; }
+            ab_str(ab, " DB ");
+            ab_int(ab, cast(i64, gsz));
             ab_str(ab, " DUP(0)\n");
         } else {
             ab_str(ab, " DQ ");
