@@ -4,9 +4,13 @@
 #   .\test.ps1                      # run all tests
 #   .\test.ps1 -Category basics     # run tests/basics/test.ps1 only
 #   .\test.ps1 -NoReport            # skip HTML report generation
+#   .\test.ps1 -Compiler path.exe   # test with a specific compiler binary (e.g. L2 bootstrap)
+#   .\test.ps1 -SkipRom8086         # skip 8086-rom suite (for x64-only compiler checks)
 param(
     [string]$Category = "",
-    [switch]$NoReport
+    [switch]$NoReport,
+    [string]$Compiler = "",
+    [switch]$SkipRom8086
 )
 
 $ErrorActionPreference = "Continue"
@@ -22,17 +26,29 @@ if (Test-Path $BannerFile) {
     Write-Host ""
 }
 
-# Auto-detect compiler
-$Matumc = Join-Path $RootDir "build\matumc.exe"
-if (-not (Test-Path $Matumc)) {
-    $Matumc = Join-Path $RootDir "matumc.exe"
-}
-if (-not (Test-Path $Matumc)) {
-    $Matumc = Join-Path $RootDir "build\Debug\matumc.exe"
-}
-if (-not (Test-Path $Matumc)) {
-    Write-Host "matumc.exe not found. Build first: .\build.ps1" -ForegroundColor Red
-    exit 1
+# Auto-detect compiler (or use explicit -Compiler)
+if ($Compiler) {
+    if ([System.IO.Path]::IsPathRooted($Compiler)) {
+        $Matumc = $Compiler
+    } else {
+        $Matumc = Join-Path $RootDir $Compiler
+    }
+    if (-not (Test-Path $Matumc)) {
+        Write-Host "Specified compiler not found: $Matumc" -ForegroundColor Red
+        exit 1
+    }
+} else {
+    $Matumc = Join-Path $RootDir "build\matumc.exe"
+    if (-not (Test-Path $Matumc)) {
+        $Matumc = Join-Path $RootDir "matumc.exe"
+    }
+    if (-not (Test-Path $Matumc)) {
+        $Matumc = Join-Path $RootDir "build\Debug\matumc.exe"
+    }
+    if (-not (Test-Path $Matumc)) {
+        Write-Host "matumc.exe not found. Build first: .\build.ps1" -ForegroundColor Red
+        exit 1
+    }
 }
 
 Write-Host "Compiler: $Matumc" -ForegroundColor Gray
@@ -63,7 +79,11 @@ if ($Category) {
 } else {
     # Recursively find all test.ps1 under tests/ (exclude scripts/)
     $scripts = @(Get-ChildItem -Path $TestsDir -Filter "test.ps1" -Recurse |
-        Where-Object { $_.DirectoryName -notlike "*\scripts*" -and $_.DirectoryName -notlike "*\test_reports*" } |
+        Where-Object {
+            $_.DirectoryName -notlike "*\scripts*" -and
+            $_.DirectoryName -notlike "*\test_reports*" -and
+            (-not $SkipRom8086 -or (Split-Path -Leaf $_.DirectoryName) -ne "rom8086")
+        } |
         Sort-Object FullName)
 }
 

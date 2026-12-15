@@ -196,7 +196,46 @@ public function lex_source(src: pointer(byte), src_len: i32, tl: pointer(TokenLi
                     break;
                 }
             }
-            tok_push(tl, tokens::TK_NUMBER(), line, start_col, start, i - start);
+            let nlen: i32 = i - start;
+            let base: i32 = 10;
+            let p_idx: i32 = 0;
+            if (nlen >= 2 && cast(i32, dereference(src + start)) == 48) {
+                let p2: i32 = cast(i32, dereference(src + (start + 1)));
+                if (p2 == 120 || p2 == 88) { base = 16; p_idx = 2; }
+                elseif (p2 == 98 || p2 == 66) { base = 2; p_idx = 2; }
+                elseif (p2 == 111 || p2 == 79) { base = 8; p_idx = 2; }
+            }
+            let bad_lit: i32 = 0;
+            if (p_idx == 2 && nlen <= 2) { bad_lit = 1; }
+            if (nlen > p_idx && cast(i32, dereference(src + (start + p_idx))) == 95) { bad_lit = 1; }
+            if (nlen > 0 && cast(i32, dereference(src + (start + nlen - 1))) == 95) { bad_lit = 1; }
+            let k: i32 = p_idx;
+            let prev_us: i32 = 0;
+            let digits_ok: i32 = 0;
+            while (k < nlen && bad_lit == 0) {
+                let dc: i32 = cast(i32, dereference(src + (start + k)));
+                if (dc == 95) {
+                    if (prev_us != 0) { bad_lit = 1; }
+                    prev_us = 1;
+                } else {
+                    prev_us = 0;
+                    let dval: i32 = -1;
+                    if (dc >= 48 && dc <= 57) { dval = dc - 48; }
+                    elseif (dc >= 97 && dc <= 102) { dval = 10 + (dc - 97); }
+                    elseif (dc >= 65 && dc <= 70) { dval = 10 + (dc - 65); }
+                    if (dval < 0 || dval >= base) { bad_lit = 1; }
+                    else { digits_ok = digits_ok + 1; }
+                }
+                k = k + 1;
+            }
+            if (digits_ok == 0) { bad_lit = 1; }
+            if (bad_lit != 0) {
+                if (base == 16) { diag::diag_error(line, start_col, "invalid hexadecimal literal"); }
+                elseif (base == 2) { diag::diag_error(line, start_col, "invalid binary literal"); }
+                elseif (base == 8) { diag::diag_error(line, start_col, "invalid octal literal"); }
+                else { diag::diag_error(line, start_col, "invalid integer literal"); }
+            }
+            tok_push(tl, tokens::TK_NUMBER(), line, start_col, start, nlen);
             continue;
         }
 
@@ -223,6 +262,14 @@ public function lex_source(src: pointer(byte), src_len: i32, tl: pointer(TokenLi
         }
         if (ch == 62 && next_ch == 61) {
             tok_push(tl, tokens::TK_GE(), line, col, i, 2);
+            i = i + 2; col = col + 2; continue;
+        }
+        if (ch == 60 && next_ch == 60) {
+            tok_push(tl, tokens::TK_SHL(), line, col, i, 2);
+            i = i + 2; col = col + 2; continue;
+        }
+        if (ch == 62 && next_ch == 62) {
+            tok_push(tl, tokens::TK_SHR(), line, col, i, 2);
             i = i + 2; col = col + 2; continue;
         }
         if (ch == 38 && next_ch == 38) {
@@ -256,6 +303,10 @@ public function lex_source(src: pointer(byte), src_len: i32, tl: pointer(TokenLi
         elseif (ch == 62) { skind = tokens::TK_GT(); }
         elseif (ch == 33) { skind = tokens::TK_BANG(); }
         elseif (ch == 35) { skind = tokens::TK_HASH(); }
+        elseif (ch == 38) { skind = tokens::TK_AMP(); }
+        elseif (ch == 124) { skind = tokens::TK_PIPE(); }
+        elseif (ch == 94) { skind = tokens::TK_CARET(); }
+        elseif (ch == 126) { skind = tokens::TK_TILDE(); }
 
         tok_push(tl, skind, line, col, i, 1);
         i = i + 1;

@@ -116,11 +116,15 @@ public struct StructReg {
     fld_elem_sizes: pointer(i32);
     fld_ptr_depth: pointer(i32);
     fld_struct_idx: pointer(i32);
+    fld_is_str: pointer(i32);
     fld_count: i32;
+    str_fn_offs: pointer(i32);
+    str_fn_lens: pointer(i32);
+    str_fn_count: i32;
 }
 
 public function struct_reg_init(sr: pointer(StructReg)): void {
-    sr.names = malloc(16384);
+    sr.names = malloc(32768);
     sr.names_len = 0;
     sr.st_offs = cast(pointer(i32), malloc(128 * 4));
     sr.st_lens = cast(pointer(i32), malloc(128 * 4));
@@ -137,7 +141,11 @@ public function struct_reg_init(sr: pointer(StructReg)): void {
     sr.fld_elem_sizes = cast(pointer(i32), malloc(1024 * 4));
     sr.fld_ptr_depth = cast(pointer(i32), malloc(1024 * 4));
     sr.fld_struct_idx = cast(pointer(i32), malloc(1024 * 4));
+    sr.fld_is_str = cast(pointer(i32), malloc(1024 * 4));
     sr.fld_count = 0;
+    sr.str_fn_offs = cast(pointer(i32), malloc(512 * 4));
+    sr.str_fn_lens = cast(pointer(i32), malloc(512 * 4));
+    sr.str_fn_count = 0;
 }
 
 public function struct_reg_free(sr: pointer(StructReg)): void {
@@ -157,6 +165,9 @@ public function struct_reg_free(sr: pointer(StructReg)): void {
     if (sr.fld_elem_sizes != null) { free(cast(pointer(byte), sr.fld_elem_sizes)); }
     if (sr.fld_ptr_depth != null) { free(cast(pointer(byte), sr.fld_ptr_depth)); }
     if (sr.fld_struct_idx != null) { free(cast(pointer(byte), sr.fld_struct_idx)); }
+    if (sr.fld_is_str != null) { free(cast(pointer(byte), sr.fld_is_str)); }
+    if (sr.str_fn_offs != null) { free(cast(pointer(byte), sr.str_fn_offs)); }
+    if (sr.str_fn_lens != null) { free(cast(pointer(byte), sr.str_fn_lens)); }
 }
 
 struct CodegenCtx {
@@ -166,6 +177,7 @@ struct CodegenCtx {
     ab: pointer(AsmBuf);
     sr: pointer(StructReg);
     is_lib: i32;
+    has_import: i32;
     label_seq: i32;
     fn_ret_lbl: i32;
     // Locals (up to 256 per function)
@@ -177,6 +189,8 @@ struct CodegenCtx {
     loc_is_arr: pointer(i32);
     loc_ptr_depth: pointer(i32);
     loc_struct_idx: pointer(i32);
+    loc_is_str: pointer(i32);
+    loc_is_unsigned: pointer(i32);
     loc_count: i32;
     next_slot: i32;
     // Globals (up to 256)
@@ -184,6 +198,7 @@ struct CodegenCtx {
     glob_lens: pointer(i32);
     glob_inits: pointer(i64);
     glob_sizes: pointer(i32);
+    glob_is_str: pointer(i32);
     glob_count: i32;
     // Externs (up to 256)
     ext_offs: pointer(i32);
@@ -342,6 +357,53 @@ function node_struct_idx(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i3
     return find_struct(cg, tok_off(cg, tidx), tok_len(cg, tidx));
 }
 
+function node_is_string_type(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32 {
+    if (np == null || np.ptr_depth > 0 || np.type_tok < 0) { return 0; }
+    let off: i32 = tok_off(cg, np.type_tok);
+    let len: i32 = tok_len(cg, np.type_tok);
+    return tokens::buf_eq_lit(cg.src, off, len, "String");
+}
+
+function node_is_unsigned_type(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32 {
+    if (np == null || np.ptr_depth > 0 || np.type_tok < 0) { return 0; }
+    let off: i32 = tok_off(cg, np.type_tok);
+    let len: i32 = tok_len(cg, np.type_tok);
+    if (tokens::buf_eq_lit(cg.src, off, len, "u8")) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "u16")) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "u32")) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "u64")) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "byte")) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "bool")) { return 1; }
+    return 0;
+}
+
+function sr_register_str_fn(sr: pointer(StructReg), src: pointer(byte), off: i32, len: i32): void {
+    if (sr == null || sr.str_fn_count >= 512) { return; }
+    let i: i32 = 0;
+    while (i < sr.str_fn_count) {
+        if (sr_eq(sr, dereference(sr.str_fn_offs + i), dereference(sr.str_fn_lens + i), src, off, len)) {
+            return;
+        }
+        i = i + 1;
+    }
+    let idx: i32 = sr.str_fn_count;
+    dereference(sr.str_fn_offs + idx) = sr_intern(sr, src, off, len);
+    dereference(sr.str_fn_lens + idx) = len;
+    sr.str_fn_count = idx + 1;
+}
+
+function sr_is_str_fn(sr: pointer(StructReg), src: pointer(byte), off: i32, len: i32): i32 {
+    if (sr == null) { return 0; }
+    let i: i32 = 0;
+    while (i < sr.str_fn_count) {
+        if (sr_eq(sr, dereference(sr.str_fn_offs + i), dereference(sr.str_fn_lens + i), src, off, len)) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
 function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
     let sr: pointer(StructReg) = cg.sr;
     if (sr == null || sr.st_count >= 128) { return; }
@@ -413,6 +475,7 @@ function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
         dereference(sr.fld_elem_sizes + fi) = node_elem_size(cg, fp);
         dereference(sr.fld_ptr_depth + fi) = fp.ptr_depth;
         dereference(sr.fld_struct_idx + fi) = node_struct_idx(cg, fp);
+        dereference(sr.fld_is_str + fi) = node_is_string_type(cg, fp);
         sr.fld_count = fi + 1;
         fcount = fcount + 1;
         offset = offset + fsz;
@@ -444,8 +507,16 @@ public function struct_reg_collect(sr: pointer(StructReg), src: pointer(byte),
     let cur: i32 = pp.child_head;
     while (cur >= 0) {
         let cp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
-        if (cp.kind == ast::AST_STRUCT_DECL()) {
+        if (cp.kind == ast::AST_IMPORT()) {
+            cg.has_import = 1;
+        } elseif (cp.kind == ast::AST_STRUCT_DECL()) {
             register_struct(address(cg), cur);
+        } elseif (cp.kind == ast::AST_FUNC_DEF()) {
+            if (node_is_string_type(address(cg), cp)) {
+                let fo: i32 = tok_off(address(cg), cp.tok_idx);
+                let fl: i32 = tok_len(address(cg), cp.tok_idx);
+                sr_register_str_fn(sr, src, fo, fl);
+            }
         }
         cur = cp.next;
     }
@@ -506,6 +577,8 @@ function add_local_ex(cg: pointer(CodegenCtx), off: i32, len: i32,
     dereference(cg.loc_is_arr + idx) = is_arr;
     dereference(cg.loc_ptr_depth + idx) = ptr_d;
     dereference(cg.loc_struct_idx + idx) = sidx;
+    dereference(cg.loc_is_str + idx) = 0;
+    dereference(cg.loc_is_unsigned + idx) = 0;
     cg.loc_count = idx + 1;
     return cg.next_slot;
 }
@@ -867,6 +940,43 @@ function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
     return 8;
 }
 
+function expr_is_string(cg: pointer(CodegenCtx), idx: i32): i32 {
+    if (idx < 0) { return 0; }
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (np == null) { return 0; }
+    if (np.kind == ast::AST_STRING()) { return 1; }
+    if (np.kind == ast::AST_IDENT()) {
+        let li: i32 = find_local_idx(cg, np.text_off, np.text_len);
+        if (li >= 0) { return dereference(cg.loc_is_str + li); }
+        let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
+        if (gi >= 0) { return dereference(cg.glob_is_str + gi); }
+        return 0;
+    }
+    if (np.kind == ast::AST_CALL()) {
+        let callee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        let cname_off: i32 = 0;
+        let cname_len: i32 = 0;
+        if (callee != null && callee.kind == ast::AST_IDENT()) {
+            cname_off = callee.text_off;
+            cname_len = callee.text_len;
+        } elseif (callee != null && callee.kind == ast::AST_FIELD() && callee.tok_idx >= 0) {
+            cname_off = tok_off(cg, callee.tok_idx);
+            cname_len = tok_len(cg, callee.tok_idx);
+        }
+        if (cname_len > 0) {
+            return sr_is_str_fn(cg.sr, cg.src, cname_off, cname_len);
+        }
+        return 0;
+    }
+    if (np.kind == ast::AST_FIELD()) {
+        let si: i32 = expr_struct_idx(cg, np.a);
+        let fi: i32 = find_struct_field(cg, si, np.text_off, np.text_len);
+        if (fi >= 0) { return dereference(cg.sr.fld_is_str + fi); }
+        return 0;
+    }
+    return 0;
+}
+
 function emit_call_builtin_print(cg: pointer(CodegenCtx), call: pointer(ast::AstNode), with_nl: i32): void {
     let ab: pointer(AsmBuf) = cg.ab;
     let arg_idx: i32 = call.child_head;
@@ -880,13 +990,24 @@ function emit_call_builtin_print(cg: pointer(CodegenCtx), call: pointer(ast::Ast
         ab_str(ab, "\n    mov edx, ");
         ab_int(ab, cast(i64, slen));
         ab_str(ab, "\n    call __matum_print_str\n");
-        if (with_nl) {
+        if (with_nl != 0) {
+            ab_str(ab, "    call __matum_print_nl\n");
+        }
+        return;
+    }
+    if (expr_is_string(cg, arg_idx)) {
+        emit_expr(cg, arg_idx);
+        ab_str(ab, "    sub rsp, 16\n    mov qword ptr [rsp], rax\n    mov rcx, rax\n    call __matum_str_len\n    mov rcx, qword ptr [rsp]\n    mov edx, eax\n    add rsp, 16\n    call __matum_print_str\n");
+        if (with_nl != 0) {
             ab_str(ab, "    call __matum_print_nl\n");
         }
         return;
     }
     emit_expr(cg, arg_idx);
-    ab_str(ab, "    mov rcx, rax\n    call __matum_print_i64\n    call __matum_print_nl\n");
+    ab_str(ab, "    mov rcx, rax\n    call __matum_print_i64\n");
+    if (with_nl != 0 || cg.has_import == 0) {
+        ab_str(ab, "    call __matum_print_nl\n");
+    }
 }
 
 function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
@@ -939,9 +1060,19 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 ab_str(ab, "]\n");
             } else {
                 let sz: i32 = dereference(cg.loc_sizes + li);
-                if (sz == 1) { ab_str(ab, "    movzx rax, byte ptr [rbp - "); }
-                elseif (sz == 4) { ab_str(ab, "    movsxd rax, dword ptr [rbp - "); }
-                else { ab_str(ab, "    mov rax, qword ptr [rbp - "); }
+                let is_u: i32 = dereference(cg.loc_is_unsigned + li);
+                if (sz == 1) {
+                    if (is_u != 0) { ab_str(ab, "    movzx rax, byte ptr [rbp - "); }
+                    else { ab_str(ab, "    movsx rax, byte ptr [rbp - "); }
+                } elseif (sz == 2) {
+                    if (is_u != 0) { ab_str(ab, "    movzx rax, word ptr [rbp - "); }
+                    else { ab_str(ab, "    movsx rax, word ptr [rbp - "); }
+                } elseif (sz == 4) {
+                    if (is_u != 0) { ab_str(ab, "    mov eax, dword ptr [rbp - "); }
+                    else { ab_str(ab, "    movsxd rax, dword ptr [rbp - "); }
+                } else {
+                    ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                }
                 ab_int(ab, cast(i64, slot));
                 ab_str(ab, "]\n");
             }
@@ -1001,6 +1132,8 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             ab_str(ab, "    neg rax\n");
         } elseif (opk == tokens::TK_BANG()) {
             ab_str(ab, "    test rax, rax\n    setz al\n    movzx rax, al\n");
+        } elseif (opk == tokens::TK_TILDE()) {
+            ab_str(ab, "    not rax\n");
         }
         return;
     }
@@ -1069,6 +1202,11 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         elseif (opk == tokens::TK_LE()) { ab_str(ab, "    cmp rax, rcx\n    setle al\n    movzx rax, al\n"); }
         elseif (opk == tokens::TK_GT()) { ab_str(ab, "    cmp rax, rcx\n    setg al\n    movzx rax, al\n"); }
         elseif (opk == tokens::TK_GE()) { ab_str(ab, "    cmp rax, rcx\n    setge al\n    movzx rax, al\n"); }
+        elseif (opk == tokens::TK_AMP()) { ab_str(ab, "    and rax, rcx\n"); }
+        elseif (opk == tokens::TK_PIPE()) { ab_str(ab, "    or rax, rcx\n"); }
+        elseif (opk == tokens::TK_CARET()) { ab_str(ab, "    xor rax, rcx\n"); }
+        elseif (opk == tokens::TK_SHL()) { ab_str(ab, "    shl rax, cl\n"); }
+        elseif (opk == tokens::TK_SHR()) { ab_str(ab, "    sar rax, cl\n"); }
         return;
     }
 
@@ -1090,6 +1228,12 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             }
             if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "println")) {
                 emit_call_builtin_print(cg, np, 1);
+                return;
+            }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_i64")) {
+                if (np.child_head >= 0) {
+                    emit_expr(cg, np.child_head);
+                }
                 return;
             }
             let is_str_len: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "str_len");
@@ -1218,6 +1362,10 @@ function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
         }
         let sidx: i32 = node_struct_idx(cg, np);
         let slot: i32 = add_local_ex(cg, name_off, name_len, total_sz, elem_sz, is_arr, np.ptr_depth, sidx);
+        if (cg.loc_count > 0 && cg.loc_count <= 256) {
+            dereference(cg.loc_is_str + (cg.loc_count - 1)) = node_is_string_type(cg, np);
+            dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, np);
+        }
         if (is_arr == 0 && (np.ptr_depth > 0 || sidx < 0)) {
             if (np.a >= 0) {
                 emit_expr(cg, np.a);
@@ -1397,6 +1545,10 @@ function emit_func(cg: pointer(CodegenCtx), fn_idx: i32): void {
         let sz: i32 = node_type_size(cg, pp);
         let sidx: i32 = node_struct_idx(cg, pp);
         let slot: i32 = add_local_ex(cg, po, pl, sz, elem_sz, 0, pp.ptr_depth, sidx);
+        if (cg.loc_count > 0 && cg.loc_count <= 256) {
+            dereference(cg.loc_is_str + (cg.loc_count - 1)) = node_is_string_type(cg, pp);
+            dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, pp);
+        }
         if (pi < 4) {
             ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
             ab_int(address(fn_ab), cast(i64, slot));
@@ -1697,6 +1849,7 @@ public function emit_unit_with_structs(sr: pointer(StructReg), src: pointer(byte
     cg.ab = address(body_ab);
     cg.sr = use_sr;
     cg.is_lib = is_lib;
+    cg.has_import = 0;
     cg.label_seq = 0;
     cg.fn_ret_lbl = 0;
     cg.loc_offs = cast(pointer(i32), malloc(256 * 4));
@@ -1707,6 +1860,8 @@ public function emit_unit_with_structs(sr: pointer(StructReg), src: pointer(byte
     cg.loc_is_arr = cast(pointer(i32), malloc(256 * 4));
     cg.loc_ptr_depth = cast(pointer(i32), malloc(256 * 4));
     cg.loc_struct_idx = cast(pointer(i32), malloc(256 * 4));
+    cg.loc_is_str = cast(pointer(i32), malloc(256 * 4));
+    cg.loc_is_unsigned = cast(pointer(i32), malloc(256 * 4));
     cg.loc_count = 0;
     cg.next_slot = 0;
 
@@ -1714,6 +1869,7 @@ public function emit_unit_with_structs(sr: pointer(StructReg), src: pointer(byte
     cg.glob_lens = cast(pointer(i32), malloc(256 * 4));
     cg.glob_inits = cast(pointer(i64), malloc(256 * 8));
     cg.glob_sizes = cast(pointer(i32), malloc(256 * 4));
+    cg.glob_is_str = cast(pointer(i32), malloc(256 * 4));
     cg.glob_count = 0;
 
     cg.ext_offs = cast(pointer(i32), malloc(256 * 4));
@@ -1771,10 +1927,13 @@ public function emit_unit_with_structs(sr: pointer(StructReg), src: pointer(byte
     defer free(cast(pointer(byte), cg.loc_is_arr));
     defer free(cast(pointer(byte), cg.loc_ptr_depth));
     defer free(cast(pointer(byte), cg.loc_struct_idx));
+    defer free(cast(pointer(byte), cg.loc_is_str));
+    defer free(cast(pointer(byte), cg.loc_is_unsigned));
     defer free(cast(pointer(byte), cg.glob_offs));
     defer free(cast(pointer(byte), cg.glob_lens));
     defer free(cast(pointer(byte), cg.glob_inits));
     defer free(cast(pointer(byte), cg.glob_sizes));
+    defer free(cast(pointer(byte), cg.glob_is_str));
     defer free(cast(pointer(byte), cg.ext_offs));
     defer free(cast(pointer(byte), cg.ext_lens));
     defer free(cast(pointer(byte), cg.fn_offs));
@@ -1810,13 +1969,20 @@ public function emit_unit_with_structs(sr: pointer(StructReg), src: pointer(byte
     let cur: i32 = pp.child_head;
     while (cur >= 0) {
         let cp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
-        if (cp.kind == ast::AST_STRUCT_DECL()) {
+        if (cp.kind == ast::AST_IMPORT()) {
+            cg.has_import = 1;
+        } elseif (cp.kind == ast::AST_STRUCT_DECL()) {
             register_struct(address(cg), cur);
         } elseif (cp.kind == ast::AST_ENUM_DECL()) {
             register_enum(address(cg), cur);
         } elseif (cp.kind == ast::AST_STATIC_ASSERT()) {
             check_static_assert_node(address(cg), cur);
         } elseif (cp.kind == ast::AST_FUNC_DEF()) {
+            if (node_is_string_type(address(cg), cp)) {
+                let fo: i32 = tok_off(address(cg), cp.tok_idx);
+                let fl: i32 = tok_len(address(cg), cp.tok_idx);
+                sr_register_str_fn(sr, src, fo, fl);
+            }
             if (cg.fn_count < 256) {
                 let fi: i32 = cg.fn_count;
                 dereference(cg.fn_offs + fi) = tok_off(address(cg), cp.tok_idx);
@@ -1833,11 +1999,13 @@ public function emit_unit_with_structs(sr: pointer(StructReg), src: pointer(byte
                 dereference(cg.glob_offs + gi) = tok_off(address(cg), cp.tok_idx);
                 dereference(cg.glob_lens + gi) = tok_len(address(cg), cp.tok_idx);
                 dereference(cg.glob_sizes + gi) = node_type_size(address(cg), cp);
+                dereference(cg.glob_is_str + gi) = node_is_string_type(address(cg), cp);
                 let gval: i64 = 0;
                 if (cp.a >= 0) {
-                    let ip: pointer(ast::AstNode) = ast::ast_get(pool, cp.a);
-                    if (ip != null && ip.kind == ast::AST_NUMBER() && ip.text_len > 0) {
-                        gval = parse_int_span(src, ip.text_off, ip.text_len);
+                    let gok: i32 = 0;
+                    let ev: i64 = eval_const_int(address(cg), cp.a, address(gok));
+                    if (gok != 0) {
+                        gval = ev;
                     }
                 }
                 dereference(cg.glob_inits + gi) = gval;

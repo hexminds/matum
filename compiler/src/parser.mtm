@@ -284,11 +284,22 @@ function parse_postfix(p: pointer(Parser)): i32 {
 
 function parse_unary(p: pointer(Parser)): i32 {
     let k: i32 = cur_kind(p);
-    if (k == tokens::TK_MINUS() || k == tokens::TK_BANG()) {
+    if (k == tokens::TK_MINUS() || k == tokens::TK_BANG() || k == tokens::TK_TILDE()) {
         let ln: i32 = cur_line(p);
         let cl: i32 = cur_col(p);
         let op: i32 = advance(p);
         let operand: i32 = parse_unary(p);
+        if (k == tokens::TK_MINUS() && operand >= 0) {
+            let opnd: pointer(ast::AstNode) = ast::ast_get(p.pool, operand);
+            if (opnd != null && opnd.kind == ast::AST_NUMBER() && opnd.text_len >= 2) {
+                if (cast(i32, dereference(p.src + opnd.text_off)) == 48) {
+                    let p2: i32 = cast(i32, dereference(p.src + (opnd.text_off + 1)));
+                    if (p2 == 120 || p2 == 88 || p2 == 98 || p2 == 66 || p2 == 111 || p2 == 79) {
+                        diag::diag_error(ln, cl, "'-' cannot prefix a hexadecimal, octal or binary literal");
+                    }
+                }
+            }
+        }
         let n: i32 = ast::ast_new(p.pool, ast::AST_UNARY(), ln, cl);
         let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
         np.tok_idx = op;
@@ -334,14 +345,31 @@ function parse_add(p: pointer(Parser)): i32 {
     return left;
 }
 
-function parse_cmp(p: pointer(Parser)): i32 {
+function parse_shift(p: pointer(Parser)): i32 {
     let left: i32 = parse_add(p);
+    while (cur_kind(p) == tokens::TK_SHL() || cur_kind(p) == tokens::TK_SHR()) {
+        let ln: i32 = cur_line(p);
+        let cl: i32 = cur_col(p);
+        let op: i32 = advance(p);
+        let right: i32 = parse_add(p);
+        let n: i32 = ast::ast_new(p.pool, ast::AST_BINARY(), ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        np.tok_idx = op;
+        np.a = left;
+        np.b = right;
+        left = n;
+    }
+    return left;
+}
+
+function parse_cmp(p: pointer(Parser)): i32 {
+    let left: i32 = parse_shift(p);
     while (cur_kind(p) == tokens::TK_LT() || cur_kind(p) == tokens::TK_LE() ||
            cur_kind(p) == tokens::TK_GT() || cur_kind(p) == tokens::TK_GE()) {
         let ln: i32 = cur_line(p);
         let cl: i32 = cur_col(p);
         let op: i32 = advance(p);
-        let right: i32 = parse_add(p);
+        let right: i32 = parse_shift(p);
         let n: i32 = ast::ast_new(p.pool, ast::AST_BINARY(), ln, cl);
         let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
         np.tok_idx = op;
@@ -369,13 +397,64 @@ function parse_eq(p: pointer(Parser)): i32 {
     return left;
 }
 
-function parse_and(p: pointer(Parser)): i32 {
+function parse_bitand(p: pointer(Parser)): i32 {
     let left: i32 = parse_eq(p);
-    while (cur_kind(p) == tokens::TK_AND()) {
+    while (cur_kind(p) == tokens::TK_AMP()) {
         let ln: i32 = cur_line(p);
         let cl: i32 = cur_col(p);
         let op: i32 = advance(p);
         let right: i32 = parse_eq(p);
+        let n: i32 = ast::ast_new(p.pool, ast::AST_BINARY(), ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        np.tok_idx = op;
+        np.a = left;
+        np.b = right;
+        left = n;
+    }
+    return left;
+}
+
+function parse_bitxor(p: pointer(Parser)): i32 {
+    let left: i32 = parse_bitand(p);
+    while (cur_kind(p) == tokens::TK_CARET()) {
+        let ln: i32 = cur_line(p);
+        let cl: i32 = cur_col(p);
+        let op: i32 = advance(p);
+        let right: i32 = parse_bitand(p);
+        let n: i32 = ast::ast_new(p.pool, ast::AST_BINARY(), ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        np.tok_idx = op;
+        np.a = left;
+        np.b = right;
+        left = n;
+    }
+    return left;
+}
+
+function parse_bitor(p: pointer(Parser)): i32 {
+    let left: i32 = parse_bitxor(p);
+    while (cur_kind(p) == tokens::TK_PIPE()) {
+        let ln: i32 = cur_line(p);
+        let cl: i32 = cur_col(p);
+        let op: i32 = advance(p);
+        let right: i32 = parse_bitxor(p);
+        let n: i32 = ast::ast_new(p.pool, ast::AST_BINARY(), ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        np.tok_idx = op;
+        np.a = left;
+        np.b = right;
+        left = n;
+    }
+    return left;
+}
+
+function parse_and(p: pointer(Parser)): i32 {
+    let left: i32 = parse_bitor(p);
+    while (cur_kind(p) == tokens::TK_AND()) {
+        let ln: i32 = cur_line(p);
+        let cl: i32 = cur_col(p);
+        let op: i32 = advance(p);
+        let right: i32 = parse_bitor(p);
         let n: i32 = ast::ast_new(p.pool, ast::AST_BINARY(), ln, cl);
         let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
         np.tok_idx = op;
