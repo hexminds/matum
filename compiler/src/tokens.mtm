@@ -44,6 +44,7 @@ public function TK_CARET(): i32 { return 38; }
 public function TK_TILDE(): i32 { return 39; }
 public function TK_SHL(): i32 { return 40; }
 public function TK_SHR(): i32 { return 41; }
+public function TK_ASM(): i32 { return 42; }
 
 public function buf_eq_lit(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
     let n: i32 = stdio::str_len(lit);

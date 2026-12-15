@@ -37,6 +37,7 @@ public function AST_SIZEOF(): i32 { return 30; }
 public function AST_ALIGNOF(): i32 { return 31; }
 public function AST_ENUM_DECL(): i32 { return 32; }
 public function AST_ENUM_ITEM(): i32 { return 33; }
+public function AST_ASM(): i32 { return 34; }
 
 public struct AstNode {
     kind: i32;

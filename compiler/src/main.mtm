@@ -12,6 +12,8 @@ use compiler::codegen_x64;
 extern function malloc(size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
 extern function GetEnvironmentVariableA(name: pointer(byte), buf: pointer(byte), size: u32): u32;
+extern function GetStdHandle(nStdHandle: i32): usize;
+extern function WriteFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: pointer(u32), lpOverlapped: pointer(byte)): i32;
 
 function cstr_eq_lit(buf: pointer(byte), len: i32, lit: String): i32 {
     return tokens::buf_eq_lit(buf, 0, len, lit);
@@ -147,6 +149,42 @@ function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg), in_p
     return 0;
 }
 
+function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): void {
+    if (stats_mode != 0) {
+        print("error:");
+        print(diag::diag_last_line());
+        print(":");
+        print(diag::diag_last_col());
+        print(": ");
+        println(diag::diag_last_msg());
+        return;
+    }
+    let base: i32 = 0;
+    let i: i32 = 0;
+    while (cast(i32, dereference(in_path + i)) != 0) {
+        let ch: i32 = cast(i32, dereference(in_path + i));
+        if (ch == 47 || ch == 92) { base = i + 1; }
+        i = i + 1;
+    }
+    let bp: pointer(byte) = in_path + base;
+    let j: i32 = 0;
+    while (cast(i32, dereference(bp + j)) != 0) {
+        j = j + 1;
+    }
+    if (j > 0) {
+        let wr: u32 = 0;
+        let _ = WriteFile(GetStdHandle(-11), bp, cast(u32, j), address(wr), null);
+    }
+    print(":");
+    print(diag::diag_last_line());
+    if (diag::diag_last_col() > 0) {
+        print(":");
+        print(diag::diag_last_col());
+    }
+    print(": error: ");
+    println(diag::diag_last_msg());
+}
+
 function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
                               in_path: pointer(byte), asm_path: pointer(byte),
                               mod_asm_path: pointer(byte), mtmi_ab: pointer(codegen_x64::AsmBuf),
@@ -165,12 +203,7 @@ function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
 
     lexer::lex_source(src, total, address(tl));
     if (diag::diag_error_count() > 0) {
-        print("error:");
-        print(diag::diag_last_line());
-        print(":");
-        print(diag::diag_last_col());
-        print(": ");
-        println(diag::diag_last_msg());
+        print_diag_with_file(in_path, stats_mode);
         return 1;
     }
 
@@ -183,12 +216,7 @@ function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
     let prog: i32 = parser::parse_program(address(p));
 
     if (diag::diag_error_count() > 0) {
-        print("error:");
-        print(diag::diag_last_line());
-        print(":");
-        print(diag::diag_last_col());
-        print(": ");
-        println(diag::diag_last_msg());
+        print_diag_with_file(in_path, stats_mode);
         return 1;
     }
 
@@ -220,12 +248,7 @@ function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
     }
     codegen_x64::emit_unit_mod(sr, src, address(tl), address(pool), prog, is_lib, mod_idx, address(ab));
     if (diag::diag_error_count() > 0) {
-        print("error:");
-        print(diag::diag_last_line());
-        print(":");
-        print(diag::diag_last_col());
-        print(": ");
-        println(diag::diag_last_msg());
+        print_diag_with_file(in_path, stats_mode);
         return 1;
     }
 

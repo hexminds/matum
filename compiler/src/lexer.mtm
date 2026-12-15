@@ -169,6 +169,7 @@ public function lex_source(src: pointer(byte), src_len: i32, tl: pointer(TokenLi
         // Identifier or keyword
         if (is_alpha(ch)) {
             let start: i32 = i;
+            let start_line: i32 = line;
             let start_col: i32 = col;
             while (i < src_len && is_alnum(cast(i32, dereference(src + i)))) {
                 i = i + 1;
@@ -180,6 +181,84 @@ public function lex_source(src: pointer(byte), src_len: i32, tl: pointer(TokenLi
                 kind = tokens::TK_KEYWORD();
             }
             tok_push(tl, kind, line, start_col, start, tlen);
+            if (tokens::buf_eq_lit(src, start, tlen, "asm")) {
+                let save_i: i32 = i;
+                let save_l: i32 = line;
+                let save_c: i32 = col;
+                while (i < src_len) {
+                    let wc: i32 = cast(i32, dereference(src + i));
+                    if (wc == 32 || wc == 9 || wc == 13) { i = i + 1; col = col + 1; }
+                    elseif (wc == 10) { i = i + 1; line = line + 1; col = 1; }
+                    else { break; }
+                }
+                if (i < src_len && cast(i32, dereference(src + i)) == 123) {
+                    let asm_ln: i32 = line;
+                    let asm_cl: i32 = col;
+                    i = i + 1;
+                    col = col + 1;
+                    let bstart: i32 = i;
+                    let bend: i32 = i;
+                    let depth: i32 = 1;
+                    let closed: i32 = 0;
+                    let bad_cmt: i32 = 0;
+                    while (i < src_len && depth > 0) {
+                        let ac: i32 = cast(i32, dereference(src + i));
+                        if (ac == 47 && i + 1 < src_len && cast(i32, dereference(src + (i + 1))) == 47) {
+                            i = i + 2; col = col + 2;
+                            while (i < src_len && cast(i32, dereference(src + i)) != 10) {
+                                i = i + 1; col = col + 1;
+                            }
+                            continue;
+                        }
+                        if (ac == 47 && i + 1 < src_len && cast(i32, dereference(src + (i + 1))) == 42) {
+                            let cln: i32 = line;
+                            let ccl: i32 = col;
+                            i = i + 2; col = col + 2;
+                            let cclosed: i32 = 0;
+                            while (i + 1 < src_len) {
+                                if (cast(i32, dereference(src + i)) == 42 && cast(i32, dereference(src + (i + 1))) == 47) {
+                                    i = i + 2; col = col + 2;
+                                    cclosed = 1;
+                                    break;
+                                }
+                                if (cast(i32, dereference(src + i)) == 10) { line = line + 1; col = 1; }
+                                else { col = col + 1; }
+                                i = i + 1;
+                            }
+                            if (cclosed == 0) {
+                                diag::diag_error(cln, 0, "inline asm: unterminated block comment");
+                                bad_cmt = 1;
+                                break;
+                            }
+                            continue;
+                        }
+                        if (ac == 123) { depth = depth + 1; i = i + 1; col = col + 1; }
+                        elseif (ac == 125) {
+                            depth = depth - 1;
+                            if (depth == 0) {
+                                bend = i;
+                                closed = 1;
+                                i = i + 1; col = col + 1;
+                                break;
+                            }
+                            i = i + 1; col = col + 1;
+                        } elseif (ac == 10) {
+                            i = i + 1; line = line + 1; col = 1;
+                        } else {
+                            i = i + 1; col = col + 1;
+                        }
+                    }
+                    if (closed == 0 && bad_cmt == 0) {
+                        diag::diag_error(start_line, start_col, "unterminated asm block");
+                    } elseif (closed != 0) {
+                        tok_push(tl, tokens::TK_ASM(), asm_ln, asm_cl, bstart, bend - bstart);
+                    }
+                } else {
+                    i = save_i;
+                    line = save_l;
+                    col = save_c;
+                }
+            }
             continue;
         }
 

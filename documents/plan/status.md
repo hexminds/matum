@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.81
+version: 0.82
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0063 落地 x64 自举 B2a（L2 `asm {}` 内联汇编、`#[naked]` / `#[interrupt]` 与全局数组）。** 在 `tokens.mtm` / `lexer.mtm` / `ast.mtm` / `parser.mtm` 补齐 `asm { ... }` 词法/语法解析（含未闭合块、未闭合块注释与 `;` 语句分隔）、`#[naked]`（强制 `void` 与纯 `asm` 体）与 `#[interrupt]`（强制 `void`）；在 `codegen_x64.mtm` 落地 `emit_inline_asm`（`tatum` 语法子集校验：拒绝 `ptr`/伪指令/宽度歧义/符号+寄存器/8086 段超越与远指针，渲染 `matum_g_` 与 MASM `ptr`）、`#[naked]` 零序言/尾声、`#[interrupt]` `iretq` 返回及全局数组 `.data` 与寻址；在 `main.mtm` 对齐非 stats 模式的 `<basename>:<line>[:<col>]: error:` 诊断格式。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category asm -NoReport` **12/12 全绿**、`functions/naked_x64` 等 3 条硬件原语用例通过、`compiler_pkg` **17/17 全绿**。
 
 > **TC-0062 落地 x64 自举 B1（L2 多模块 DAG 校验、三层可见性、`.mtmi` 生成与 `use` 命名空间）。** 在 `compiler/src/main.mtm` 补齐 `[[module]]` 元数据解析、`duplicate source` / `unknown module dependency` / `cyclic module dependency` 校验与按模块 `.mtmi`/`.asm` 产物输出；在 `parser.mtm` 与 `codegen_x64.mtm` 落地 `public`/`package`/`private` 可见性标志、`use ... [as ...];` 别名解析、跨模块私有符号拦截以及跨模块全局变量 `PUBLIC`/`EXTERN :QWORD` 链接。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category multimod -NoReport` **8/8 全绿**。
 

@@ -217,6 +217,9 @@ struct CodegenCtx {
     glob_inits: pointer(i64);
     glob_sizes: pointer(i32);
     glob_is_str: pointer(i32);
+    glob_is_arr: pointer(i32);
+    glob_elem_sizes: pointer(i32);
+    glob_arr_lens: pointer(i32);
     glob_count: i32;
     // Externs (up to 256)
     ext_offs: pointer(i32);
@@ -966,6 +969,10 @@ function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
                     ab_str(ab, "]\n");
                 }
             } else {
+                let gi: i32 = find_global_idx(cg, base_np.text_off, base_np.text_len);
+                if (gi >= 0 && dereference(cg.glob_is_arr + gi) != 0) {
+                    elem_sz = dereference(cg.glob_elem_sizes + gi);
+                }
                 emit_expr(cg, np.a);
             }
         } else {
@@ -1011,6 +1018,7 @@ function expr_is_string(cg: pointer(CodegenCtx), idx: i32): i32 {
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (np == null) { return 0; }
     if (np.kind == ast::AST_STRING()) { return 1; }
+    if (np.kind == ast::AST_CAST()) { return node_is_string_type(cg, np); }
     if (np.kind == ast::AST_IDENT()) {
         let li: i32 = find_local_idx(cg, np.text_off, np.text_len);
         if (li >= 0) { return dereference(cg.loc_is_str + li); }
@@ -1188,9 +1196,15 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         }
         let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
         if (gi >= 0) {
-            ab_str(ab, "    mov rax, qword ptr [");
-            ab_span(ab, cg.src, np.text_off, np.text_len);
-            ab_str(ab, "]\n");
+            if (dereference(cg.glob_is_arr + gi) != 0) {
+                ab_str(ab, "    lea rax, ");
+                ab_span(ab, cg.src, np.text_off, np.text_len);
+                ab_ch(ab, 10);
+            } else {
+                ab_str(ab, "    mov rax, qword ptr [");
+                ab_span(ab, cg.src, np.text_off, np.text_len);
+                ab_str(ab, "]\n");
+            }
             return;
         }
         let xoff: i32 = np.text_off;
@@ -1450,6 +1464,357 @@ function emit_block(cg: pointer(CodegenCtx), blk_idx: i32): void {
     cg.defer_count = defer_base;
 }
 
+function asm_is_alpha(c: i32): i32 {
+    if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95) { return 1; }
+    return 0;
+}
+
+function asm_is_alnum(c: i32): i32 {
+    if (asm_is_alpha(c) != 0 || (c >= 48 && c <= 57)) { return 1; }
+    return 0;
+}
+
+function asm_eq_ci(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
+    let n: i32 = stdio::str_len(lit);
+    if (len != n) { return 0; }
+    let i: i32 = 0;
+    while (i < n) {
+        let a: i32 = cast(i32, dereference(buf + (off + i)));
+        if (a >= 65 && a <= 90) { a = a + 32; }
+        let b: i32 = stdio::str_byte_at(lit, i);
+        if (b >= 65 && b <= 90) { b = b + 32; }
+        if (a != b) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+function asm_is_directive(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (asm_eq_ci(buf, off, len, "db") || asm_eq_ci(buf, off, len, "dw") ||
+        asm_eq_ci(buf, off, len, "dd") || asm_eq_ci(buf, off, len, "dq") ||
+        asm_eq_ci(buf, off, len, "resb") || asm_eq_ci(buf, off, len, "resw") ||
+        asm_eq_ci(buf, off, len, "resd") || asm_eq_ci(buf, off, len, "resq") ||
+        asm_eq_ci(buf, off, len, "equ") || asm_eq_ci(buf, off, len, "times") ||
+        asm_eq_ci(buf, off, len, "section") || asm_eq_ci(buf, off, len, "segment") ||
+        asm_eq_ci(buf, off, len, "global") || asm_eq_ci(buf, off, len, "extern")) {
+        return 1;
+    }
+    return 0;
+}
+
+function asm_is_mnemonic(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (asm_eq_ci(buf, off, len, "mov") || asm_eq_ci(buf, off, len, "movzx") ||
+        asm_eq_ci(buf, off, len, "movsx") || asm_eq_ci(buf, off, len, "movsxd") ||
+        asm_eq_ci(buf, off, len, "lea") || asm_eq_ci(buf, off, len, "add") ||
+        asm_eq_ci(buf, off, len, "sub") || asm_eq_ci(buf, off, len, "imul") ||
+        asm_eq_ci(buf, off, len, "idiv") || asm_eq_ci(buf, off, len, "inc") ||
+        asm_eq_ci(buf, off, len, "dec") || asm_eq_ci(buf, off, len, "neg") ||
+        asm_eq_ci(buf, off, len, "not") || asm_eq_ci(buf, off, len, "and") ||
+        asm_eq_ci(buf, off, len, "or") || asm_eq_ci(buf, off, len, "xor") ||
+        asm_eq_ci(buf, off, len, "shl") || asm_eq_ci(buf, off, len, "shr") ||
+        asm_eq_ci(buf, off, len, "sar") || asm_eq_ci(buf, off, len, "cmp") ||
+        asm_eq_ci(buf, off, len, "test") || asm_eq_ci(buf, off, len, "jmp") ||
+        asm_eq_ci(buf, off, len, "je") || asm_eq_ci(buf, off, len, "jne") ||
+        asm_eq_ci(buf, off, len, "jz") || asm_eq_ci(buf, off, len, "jnz") ||
+        asm_eq_ci(buf, off, len, "jl") || asm_eq_ci(buf, off, len, "jle") ||
+        asm_eq_ci(buf, off, len, "jg") || asm_eq_ci(buf, off, len, "jge") ||
+        asm_eq_ci(buf, off, len, "ja") || asm_eq_ci(buf, off, len, "jae") ||
+        asm_eq_ci(buf, off, len, "jb") || asm_eq_ci(buf, off, len, "jbe") ||
+        asm_eq_ci(buf, off, len, "push") || asm_eq_ci(buf, off, len, "pop") ||
+        asm_eq_ci(buf, off, len, "call") || asm_eq_ci(buf, off, len, "ret") ||
+        asm_eq_ci(buf, off, len, "iretq") || asm_eq_ci(buf, off, len, "nop") ||
+        asm_eq_ci(buf, off, len, "int") || asm_eq_ci(buf, off, len, "syscall") ||
+        asm_eq_ci(buf, off, len, "cqo") || asm_eq_ci(buf, off, len, "cdq") ||
+        asm_eq_ci(buf, off, len, "xchg") || asm_eq_ci(buf, off, len, "leave")) {
+        return 1;
+    }
+    return 0;
+}
+
+function asm_is_reg(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (asm_eq_ci(buf, off, len, "rax") || asm_eq_ci(buf, off, len, "rbx") ||
+        asm_eq_ci(buf, off, len, "rcx") || asm_eq_ci(buf, off, len, "rdx") ||
+        asm_eq_ci(buf, off, len, "rsi") || asm_eq_ci(buf, off, len, "rdi") ||
+        asm_eq_ci(buf, off, len, "rbp") || asm_eq_ci(buf, off, len, "rsp") ||
+        asm_eq_ci(buf, off, len, "r8") || asm_eq_ci(buf, off, len, "r9") ||
+        asm_eq_ci(buf, off, len, "r10") || asm_eq_ci(buf, off, len, "r11") ||
+        asm_eq_ci(buf, off, len, "r12") || asm_eq_ci(buf, off, len, "r13") ||
+        asm_eq_ci(buf, off, len, "r14") || asm_eq_ci(buf, off, len, "r15") ||
+        asm_eq_ci(buf, off, len, "eax") || asm_eq_ci(buf, off, len, "ebx") ||
+        asm_eq_ci(buf, off, len, "ecx") || asm_eq_ci(buf, off, len, "edx") ||
+        asm_eq_ci(buf, off, len, "esi") || asm_eq_ci(buf, off, len, "edi") ||
+        asm_eq_ci(buf, off, len, "ebp") || asm_eq_ci(buf, off, len, "esp") ||
+        asm_eq_ci(buf, off, len, "r8d") || asm_eq_ci(buf, off, len, "r9d") ||
+        asm_eq_ci(buf, off, len, "ax") || asm_eq_ci(buf, off, len, "bx") ||
+        asm_eq_ci(buf, off, len, "cx") || asm_eq_ci(buf, off, len, "dx") ||
+        asm_eq_ci(buf, off, len, "al") || asm_eq_ci(buf, off, len, "bl") ||
+        asm_eq_ci(buf, off, len, "cl") || asm_eq_ci(buf, off, len, "dl")) {
+        return 1;
+    }
+    return 0;
+}
+
+function asm_is_seg_reg(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (asm_eq_ci(buf, off, len, "es") || asm_eq_ci(buf, off, len, "cs") ||
+        asm_eq_ci(buf, off, len, "ds") || asm_eq_ci(buf, off, len, "ss") ||
+        asm_eq_ci(buf, off, len, "fs") || asm_eq_ci(buf, off, len, "gs")) {
+        return 1;
+    }
+    return 0;
+}
+
+function asm_is_size_kw(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (asm_eq_ci(buf, off, len, "byte") || asm_eq_ci(buf, off, len, "word") ||
+        asm_eq_ci(buf, off, len, "dword") || asm_eq_ci(buf, off, len, "qword")) {
+        return 1;
+    }
+    return 0;
+}
+
+function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): void {
+    let ab: pointer(AsmBuf) = cg.ab;
+    let src: pointer(byte) = cg.src;
+    let start: i32 = np.text_off;
+    let end: i32 = start + np.text_len;
+    let ln: i32 = np.line;
+    let pos: i32 = start;
+
+    while (pos < end) {
+        // Skip leading whitespace / comments on empty lines
+        while (pos < end) {
+            let c: i32 = cast(i32, dereference(src + pos));
+            if (c == 32 || c == 9 || c == 13 || c == 59) { pos = pos + 1; }
+            elseif (c == 10) { ln = ln + 1; pos = pos + 1; }
+            elseif (c == 47 && pos + 1 < end && cast(i32, dereference(src + (pos + 1))) == 47) {
+                pos = pos + 2;
+                while (pos < end && cast(i32, dereference(src + pos)) != 10) { pos = pos + 1; }
+            } elseif (c == 47 && pos + 1 < end && cast(i32, dereference(src + (pos + 1))) == 42) {
+                pos = pos + 2;
+                while (pos + 1 < end) {
+                    if (cast(i32, dereference(src + pos)) == 42 && cast(i32, dereference(src + (pos + 1))) == 47) {
+                        pos = pos + 2; break;
+                    }
+                    if (cast(i32, dereference(src + pos)) == 10) { ln = ln + 1; }
+                    pos = pos + 1;
+                }
+            } else { break; }
+        }
+        if (pos >= end) { break; }
+
+        let stmt_ln: i32 = ln;
+        let stmt_start: i32 = pos;
+        let stmt_end: i32 = pos;
+        // Scan until newline or ';' (ignoring /* */ comments)
+        while (pos < end) {
+            let c: i32 = cast(i32, dereference(src + pos));
+            if (c == 10) { stmt_end = pos; ln = ln + 1; pos = pos + 1; break; }
+            if (c == 59) { stmt_end = pos; pos = pos + 1; break; }
+            if (c == 47 && pos + 1 < end && cast(i32, dereference(src + (pos + 1))) == 47) {
+                stmt_end = pos;
+                while (pos < end && cast(i32, dereference(src + pos)) != 10) { pos = pos + 1; }
+                break;
+            }
+            if (c == 47 && pos + 1 < end && cast(i32, dereference(src + (pos + 1))) == 42) {
+                pos = pos + 2;
+                while (pos + 1 < end) {
+                    if (cast(i32, dereference(src + pos)) == 42 && cast(i32, dereference(src + (pos + 1))) == 47) {
+                        pos = pos + 2; break;
+                    }
+                    if (cast(i32, dereference(src + pos)) == 10) { ln = ln + 1; }
+                    pos = pos + 1;
+                }
+                stmt_end = pos;
+                continue;
+            }
+            pos = pos + 1;
+            stmt_end = pos;
+        }
+
+        // Trim trailing whitespace
+        while (stmt_end > stmt_start) {
+            let tc: i32 = cast(i32, dereference(src + (stmt_end - 1)));
+            if (tc == 32 || tc == 9 || tc == 13) { stmt_end = stmt_end - 1; }
+            else { break; }
+        }
+        if (stmt_end <= stmt_start) { continue; }
+
+        // Check label definition: word:
+        let p: i32 = stmt_start;
+        if (asm_is_alpha(cast(i32, dereference(src + p))) != 0) {
+            let wend: i32 = p;
+            while (wend < stmt_end && asm_is_alnum(cast(i32, dereference(src + wend))) != 0) { wend = wend + 1; }
+            if (wend < stmt_end && cast(i32, dereference(src + wend)) == 58 && wend + 1 == stmt_end) {
+                ab_span(ab, src, p, stmt_end - p);
+                ab_ch(ab, 10);
+                continue;
+            }
+        }
+
+        // Parse optional 'lock' prefix + mnemonic
+        let has_lock: i32 = 0;
+        let mstart: i32 = p;
+        while (p < stmt_end && asm_is_alnum(cast(i32, dereference(src + p))) != 0) { p = p + 1; }
+        let mlen: i32 = p - mstart;
+        if (mlen == 0) {
+            diag::diag_error(stmt_ln, 0, "inline asm: invalid mnemonic");
+            return;
+        }
+        if (asm_eq_ci(src, mstart, mlen, "lock")) {
+            has_lock = 1;
+            while (p < stmt_end && (cast(i32, dereference(src + p)) == 32 || cast(i32, dereference(src + p)) == 9)) { p = p + 1; }
+            mstart = p;
+            while (p < stmt_end && asm_is_alnum(cast(i32, dereference(src + p))) != 0) { p = p + 1; }
+            mlen = p - mstart;
+        }
+        if (asm_is_directive(src, mstart, mlen) != 0) {
+            diag::diag_error(stmt_ln, 0, "inline asm: directive 'db' is not allowed in inline asm");
+            return;
+        }
+        if (asm_is_mnemonic(src, mstart, mlen) == 0) {
+            diag::diag_error(stmt_ln, 0, "inline asm: invalid mnemonic");
+            return;
+        }
+
+        // Validate & render operands
+        while (p < stmt_end && (cast(i32, dereference(src + p)) == 32 || cast(i32, dereference(src + p)) == 9)) { p = p + 1; }
+
+        let has_mem_nosize: i32 = 0;
+        let has_imm_op: i32 = 0;
+        let op_count: i32 = 0;
+        let op_buf: AsmBuf;
+        asm_buf_init(address(op_buf));
+
+        while (p < stmt_end) {
+            if (op_count > 0) { ab_str(address(op_buf), ", "); }
+            let ostart: i32 = p;
+            let oend: i32 = p;
+            let in_br: i32 = 0;
+            while (p < stmt_end) {
+                let oc: i32 = cast(i32, dereference(src + p));
+                if (oc == 91) { in_br = 1; }
+                elseif (oc == 93) { in_br = 0; }
+                elseif (oc == 44 && in_br == 0) { oend = p; p = p + 1; break; }
+                p = p + 1;
+                oend = p;
+            }
+            while (ostart < oend && (cast(i32, dereference(src + ostart)) == 32 || cast(i32, dereference(src + ostart)) == 9)) { ostart = ostart + 1; }
+            while (oend > ostart && (cast(i32, dereference(src + (oend - 1))) == 32 || cast(i32, dereference(src + (oend - 1))) == 9)) { oend = oend - 1; }
+            if (ostart < oend) {
+                op_count = op_count + 1;
+                if (cast(i32, dereference(src + ostart)) >= 48 && cast(i32, dereference(src + ostart)) <= 57) {
+                    let has_colon: i32 = 0;
+                    let ci: i32 = ostart;
+                    while (ci < oend) {
+                        if (cast(i32, dereference(src + ci)) == 58) { has_colon = 1; break; }
+                        ci = ci + 1;
+                    }
+                    if (has_colon != 0) {
+                        asm_buf_free(address(op_buf));
+                        diag::diag_error(stmt_ln, 0, "inline asm: far pointer operands are only supported on the 8086-rom target");
+                        return;
+                    }
+                    has_imm_op = 1;
+                }
+
+                // Scan tokens inside this operand
+                let q: i32 = ostart;
+                let saw_size: i32 = 0;
+                let saw_mem: i32 = 0;
+                let inside_mem: i32 = 0;
+                let mem_has_reg: i32 = 0;
+                let mem_has_sym: i32 = 0;
+                while (q < oend) {
+                    let qc: i32 = cast(i32, dereference(src + q));
+                    if (qc == 47 && q + 1 < oend && cast(i32, dereference(src + (q + 1))) == 42) {
+                        q = q + 2;
+                        while (q + 1 < oend) {
+                            if (cast(i32, dereference(src + q)) == 42 && cast(i32, dereference(src + (q + 1))) == 47) { q = q + 2; break; }
+                            q = q + 1;
+                        }
+                        continue;
+                    }
+                    if (qc == 91) {
+                        saw_mem = 1;
+                        inside_mem = 1;
+                        ab_ch(address(op_buf), 91);
+                        q = q + 1;
+                        continue;
+                    }
+                    if (qc == 93) {
+                        inside_mem = 0;
+                        ab_ch(address(op_buf), 93);
+                        q = q + 1;
+                        continue;
+                    }
+                    if (asm_is_alpha(qc) != 0) {
+                        let ws: i32 = q;
+                        while (q < oend && asm_is_alnum(cast(i32, dereference(src + q))) != 0) { q = q + 1; }
+                        let wl: i32 = q - ws;
+                        if (asm_eq_ci(src, ws, wl, "ptr")) {
+                            asm_buf_free(address(op_buf));
+                            diag::diag_error(stmt_ln, 0, "inline asm: 'ptr' is not part of the inline asm syntax");
+                            return;
+                        }
+                        if (asm_eq_ci(src, ws, wl, "far")) {
+                            asm_buf_free(address(op_buf));
+                            diag::diag_error(stmt_ln, 0, "inline asm: far pointer operands are only supported on the 8086-rom target");
+                            return;
+                        }
+                        if (q < oend && cast(i32, dereference(src + q)) == 58 && asm_is_seg_reg(src, ws, wl) != 0) {
+                            asm_buf_free(address(op_buf));
+                            diag::diag_error(stmt_ln, 0, "inline asm: segment override 'es:' is only supported on the 8086-rom target");
+                            return;
+                        }
+                        if (asm_is_size_kw(src, ws, wl) != 0) {
+                            saw_size = 1;
+                            ab_span(address(op_buf), src, ws, wl);
+                            ab_str(address(op_buf), " ptr");
+                        } else {
+                            if (inside_mem != 0) {
+                                if (asm_is_reg(src, ws, wl) != 0) { mem_has_reg = 1; }
+                                else { mem_has_sym = 1; }
+                            }
+                            if (wl > 8 && tokens::buf_eq_lit(src, ws, 8, "matum_g_") != 0) {
+                                ab_span(address(op_buf), src, ws + 8, wl - 8);
+                            } else {
+                                ab_span(address(op_buf), src, ws, wl);
+                            }
+                        }
+                        continue;
+                    }
+                    ab_ch(address(op_buf), qc);
+                    q = q + 1;
+                }
+                if (mem_has_reg != 0 && mem_has_sym != 0) {
+                    asm_buf_free(address(op_buf));
+                    diag::diag_error(stmt_ln, 0, "inline asm: a symbol cannot be combined with registers");
+                    return;
+                }
+                if (saw_mem != 0 && saw_size == 0) {
+                    has_mem_nosize = 1;
+                }
+            }
+            while (p < stmt_end && (cast(i32, dereference(src + p)) == 32 || cast(i32, dereference(src + p)) == 9)) { p = p + 1; }
+        }
+
+        if (has_mem_nosize != 0 && (has_imm_op != 0 || op_count == 1) && asm_eq_ci(src, mstart, mlen, "lea") == 0) {
+            asm_buf_free(address(op_buf));
+            diag::diag_error(stmt_ln, 0, "inline asm: operand size is ambiguous");
+            return;
+        }
+
+        ab_str(ab, "    ");
+        if (has_lock != 0) { ab_str(ab, "lock "); }
+        ab_span(ab, src, mstart, mlen);
+        if (op_buf.len > 0) {
+            ab_ch(ab, 32);
+            ab_span(ab, op_buf.data, 0, op_buf.len);
+        }
+        ab_ch(ab, 10);
+        asm_buf_free(address(op_buf));
+    }
+}
+
 function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
     if (idx < 0) { return; }
     let ab: pointer(AsmBuf) = cg.ab;
@@ -1554,6 +1919,11 @@ function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
 
     if (np.kind == ast::AST_STATIC_ASSERT()) {
         check_static_assert_node(cg, idx);
+        return;
+    }
+
+    if (np.kind == ast::AST_ASM()) {
+        emit_inline_asm(cg, np);
         return;
     }
 
@@ -1690,10 +2060,27 @@ function emit_func(cg: pointer(CodegenCtx), fn_idx: i32): void {
         pi = pi + 1;
     }
 
+    let is_naked: i32 = (fp.flags / 32) % 2;
+    let is_interrupt: i32 = (fp.flags / 64) % 2;
+    if (is_naked != 0) {
+        emit_block(cg, fp.a);
+        cg.ab = out_ab;
+        ab_span(out_ab, cg.src, fn_off, fn_len);
+        ab_str(out_ab, " PROC\n");
+        ab_span(out_ab, fn_ab.data, 0, fn_ab.len);
+        ab_span(out_ab, cg.src, fn_off, fn_len);
+        ab_str(out_ab, " ENDP\n\n");
+        return;
+    }
+
     emit_block(cg, fp.a);
     ab_str(address(fn_ab), "    xor eax, eax\n");
     emit_lbl(address(fn_ab), cg.fn_ret_lbl);
-    ab_str(address(fn_ab), ":\n    mov rsp, rbp\n    pop rbp\n    ret\n");
+    if (is_interrupt != 0) {
+        ab_str(address(fn_ab), ":\n    mov rsp, rbp\n    pop rbp\n    iretq\n");
+    } else {
+        ab_str(address(fn_ab), ":\n    mov rsp, rbp\n    pop rbp\n    ret\n");
+    }
 
     let frame_sz: i32 = cg.next_slot + 64;
     let rem16: i32 = frame_sz % 16;
@@ -1864,9 +2251,17 @@ function emit_data_section(cg: pointer(CodegenCtx)): void {
     let g: i32 = 0;
     while (g < cg.glob_count) {
         ab_span(ab, cg.src, dereference(cg.glob_offs + g), dereference(cg.glob_lens + g));
-        ab_str(ab, " DQ ");
-        ab_int(ab, dereference(cg.glob_inits + g));
-        ab_ch(ab, 10);
+        if (dereference(cg.glob_is_arr + g) != 0) {
+            let total_b: i32 = dereference(cg.glob_elem_sizes + g) * dereference(cg.glob_arr_lens + g);
+            if (total_b < 1) { total_b = 8; }
+            ab_str(ab, " DB ");
+            ab_int(ab, cast(i64, total_b));
+            ab_str(ab, " DUP(0)\n");
+        } else {
+            ab_str(ab, " DQ ");
+            ab_int(ab, dereference(cg.glob_inits + g));
+            ab_ch(ab, 10);
+        }
         g = g + 1;
     }
 
@@ -1993,6 +2388,9 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.glob_inits = cast(pointer(i64), malloc(256 * 8));
     cg.glob_sizes = cast(pointer(i32), malloc(256 * 4));
     cg.glob_is_str = cast(pointer(i32), malloc(256 * 4));
+    cg.glob_is_arr = cast(pointer(i32), malloc(256 * 4));
+    cg.glob_elem_sizes = cast(pointer(i32), malloc(256 * 4));
+    cg.glob_arr_lens = cast(pointer(i32), malloc(256 * 4));
     cg.glob_count = 0;
 
     cg.ext_offs = cast(pointer(i32), malloc(256 * 4));
@@ -2068,6 +2466,9 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     defer free(cast(pointer(byte), cg.glob_inits));
     defer free(cast(pointer(byte), cg.glob_sizes));
     defer free(cast(pointer(byte), cg.glob_is_str));
+    defer free(cast(pointer(byte), cg.glob_is_arr));
+    defer free(cast(pointer(byte), cg.glob_elem_sizes));
+    defer free(cast(pointer(byte), cg.glob_arr_lens));
     defer free(cast(pointer(byte), cg.ext_offs));
     defer free(cast(pointer(byte), cg.ext_lens));
     defer free(cast(pointer(byte), cg.ext_data_offs));
@@ -2159,6 +2560,15 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                 dereference(cg.glob_lens + gi) = tok_len(address(cg), cp.tok_idx);
                 dereference(cg.glob_sizes + gi) = node_type_size(address(cg), cp);
                 dereference(cg.glob_is_str + gi) = node_is_string_type(address(cg), cp);
+                if (cp.arr_len > 0) {
+                    dereference(cg.glob_is_arr + gi) = 1;
+                    dereference(cg.glob_elem_sizes + gi) = node_elem_size(address(cg), cp);
+                    dereference(cg.glob_arr_lens + gi) = cp.arr_len;
+                } else {
+                    dereference(cg.glob_is_arr + gi) = 0;
+                    dereference(cg.glob_elem_sizes + gi) = 8;
+                    dereference(cg.glob_arr_lens + gi) = 0;
+                }
                 let gval: i64 = 0;
                 if (cp.a >= 0) {
                     let gok: i32 = 0;

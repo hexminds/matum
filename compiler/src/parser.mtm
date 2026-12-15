@@ -591,6 +591,21 @@ function parse_stmt(p: pointer(Parser)): i32 {
         np.a = inner;
         return n;
     }
+    if (k == tokens::TK_IDENT() && cur_eq(p, "asm")) {
+        let _ = advance(p);
+        let n: i32 = ast::ast_new(p.pool, ast::AST_ASM(), ln, cl);
+        if (cur_kind(p) != tokens::TK_ASM()) {
+            diag::diag_error(ln, cl, "expected '{' after asm");
+        } else {
+            let btok: i32 = advance(p);
+            let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+            np.tok_idx = btok;
+            np.text_off = dereference(p.tl.offs + btok);
+            np.text_len = dereference(p.tl.lens + btok);
+        }
+        let _ = match_kind(p, tokens::TK_SEMICOLON());
+        return n;
+    }
     if (k == tokens::TK_KEYWORD() && cur_eq(p, "static_assert")) {
         let _ = advance(p);
         let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '(' after static_assert");
@@ -739,6 +754,8 @@ public function parse_program(p: pointer(Parser)): i32 {
     let pending_layout: i32 = 0;
     let pending_must_use: i32 = 0;
     let pending_vis: i32 = 0;
+    let pending_naked: i32 = 0;
+    let pending_interrupt: i32 = 0;
 
     while (cur_kind(p) != tokens::TK_EOF()) {
         let k: i32 = cur_kind(p);
@@ -769,6 +786,12 @@ public function parse_program(p: pointer(Parser)): i32 {
                 }
                 let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
                 pending_must_use = 1;
+            } elseif (aname >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + aname), dereference(p.tl.lens + aname), "naked")) {
+                let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
+                pending_naked = 1;
+            } elseif (aname >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + aname), dereference(p.tl.lens + aname), "interrupt")) {
+                let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
+                pending_interrupt = 1;
             } else {
                 diag::diag_error(ln, cl, "unknown attribute");
                 while (cur_kind(p) != tokens::TK_RBRACKET() && cur_kind(p) != tokens::TK_EOF()) {
@@ -835,7 +858,22 @@ public function parse_program(p: pointer(Parser)): i32 {
             continue;
         }
 
-        if (k == tokens::TK_KEYWORD() && cur_eq(p, "static_assert")) {
+        if (k == tokens::TK_IDENT() && cur_eq(p, "asm")) {
+        let _ = advance(p);
+        let n: i32 = ast::ast_new(p.pool, ast::AST_ASM(), ln, cl);
+        if (cur_kind(p) != tokens::TK_ASM()) {
+            diag::diag_error(ln, cl, "expected '{' after asm");
+        } else {
+            let btok: i32 = advance(p);
+            let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+            np.tok_idx = btok;
+            np.text_off = dereference(p.tl.offs + btok);
+            np.text_len = dereference(p.tl.lens + btok);
+        }
+        let _ = match_kind(p, tokens::TK_SEMICOLON());
+        return n;
+    }
+    if (k == tokens::TK_KEYWORD() && cur_eq(p, "static_assert")) {
             let _ = advance(p);
             let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '(' after static_assert");
             let cond: i32 = parse_expr(p);
@@ -878,9 +916,39 @@ public function parse_program(p: pointer(Parser)): i32 {
                 let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fn);
                 if (pending_must_use) { fp.flags = fp.flags + 4; }
                 fp.flags = fp.flags + pending_vis * 8;
+                if (pending_naked != 0 && pending_interrupt != 0) {
+                    diag::diag_error(ln, cl, "naked and interrupt attributes cannot be combined");
+                }
+                if (pending_naked != 0 || pending_interrupt != 0) {
+                    let is_void_ret: i32 = 1;
+                    if (fp.ptr_depth > 0) { is_void_ret = 0; }
+                    elseif (fp.type_tok >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + fp.type_tok), dereference(p.tl.lens + fp.type_tok), "void") == 0) {
+                        is_void_ret = 0;
+                    }
+                    if (is_void_ret == 0) {
+                        if (pending_naked != 0) { diag::diag_error(ln, cl, "naked attribute requires void return type"); }
+                        else { diag::diag_error(ln, cl, "interrupt attribute requires void return type"); }
+                    }
+                    if (pending_naked != 0 && fp.a >= 0) {
+                        let bp: pointer(ast::AstNode) = ast::ast_get(p.pool, fp.a);
+                        let sc: i32 = bp.child_head;
+                        while (sc >= 0) {
+                            let sp: pointer(ast::AstNode) = ast::ast_get(p.pool, sc);
+                            if (sp.kind != ast::AST_ASM()) {
+                                diag::diag_error(sp.line, sp.col, "naked function body may only contain asm blocks");
+                                break;
+                            }
+                            sc = sp.next;
+                        }
+                    }
+                    if (pending_naked != 0) { fp.flags = fp.flags + 32; }
+                    if (pending_interrupt != 0) { fp.flags = fp.flags + 64; }
+                }
                 pending_must_use = 0;
             }
             pending_vis = 0;
+            pending_naked = 0;
+            pending_interrupt = 0;
             ast::ast_add_child(p.pool, prog, fn);
             continue;
         }
