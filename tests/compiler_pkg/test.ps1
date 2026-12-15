@@ -170,6 +170,61 @@ function main(): i32 {
     Set-Content -Path $fibSrc -Value $fibCode -Encoding UTF8
     Compile-And-Run-With-Self "compiler_pkg/compile_run_fib" $fibSrc "13`n12`n99"
     Remove-Item -Force -ErrorAction SilentlyContinue $fibSrc
+
+    # 8. End-to-end compile & run structs, pointers, arrays, globals, extern malloc/free, and LIFO defer
+    $sysSrc = Join-Path $RootDir "build\_cp_sys_src.mtm"
+    $sysCode = @'
+extern function malloc(size: usize): pointer(byte);
+extern function free(p: pointer(byte)): void;
+
+let g_acc: i32 = 10;
+
+struct Pair {
+    x: i32;
+    y: i32;
+}
+
+function add_global(v: i32): void {
+    g_acc = g_acc + v;
+}
+
+function mutate_pair(p: pointer(Pair), dx: i32): i32 {
+    defer add_global(5);
+    p.x = p.x + dx;
+    return p.x + p.y;
+}
+
+function main(): i32 {
+    let pr: Pair;
+    pr.x = 3;
+    pr.y = 4;
+    println(mutate_pair(address(pr), 7));
+    println(g_acc);
+
+    let arr: i32[3];
+    arr[0] = 20;
+    arr[1] = 30;
+    let p_elem: pointer(i32) = address(arr[0]);
+    dereference(p_elem + 1) = 42;
+    println(arr[1]);
+
+    let heap_p: pointer(i32) = cast(pointer(i32), malloc(8));
+    defer free(cast(pointer(byte), heap_p));
+    dereference(heap_p) = 77;
+    println(dereference(heap_p));
+
+    let k: i32 = 0;
+    while (k < 3) {
+        defer println(88);
+        if (k == 1) { break; }
+        k = k + 1;
+    }
+    return 0;
+}
+'@
+    Set-Content -Path $sysSrc -Value $sysCode -Encoding UTF8
+    Compile-And-Run-With-Self "compiler_pkg/compile_run_sys" $sysSrc "14`n15`n42`n77`n88`n88"
+    Remove-Item -Force -ErrorAction SilentlyContinue $sysSrc
 } else {
     Add-Check "compiler_pkg/parse_hello" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/parse_self_realloc" "run" "ok" "skipped" $false ""
@@ -177,6 +232,7 @@ function main(): i32 {
     Add-Check "compiler_pkg/parse_err_syntax" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/compile_run_hello" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/compile_run_fib" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/compile_run_sys" "run" "ok" "skipped" $false ""
 }
 
 return $result

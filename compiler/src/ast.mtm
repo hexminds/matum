@@ -44,6 +44,10 @@ public struct AstNode {
     a: i32;
     b: i32;
     c: i32;
+    type_tok: i32;
+    elem_tok: i32;
+    ptr_depth: i32;
+    arr_len: i32;
     next: i32;
     child_head: i32;
     child_tail: i32;
@@ -96,6 +100,10 @@ public function ast_new(pool: pointer(AstPool), kind: i32, line: i32, col: i32):
     np.a = -1;
     np.b = -1;
     np.c = -1;
+    np.type_tok = -1;
+    np.elem_tok = -1;
+    np.ptr_depth = 0;
+    np.arr_len = 0;
     np.next = -1;
     np.child_head = -1;
     np.child_tail = -1;

@@ -72,25 +72,58 @@ function expect_kw(p: pointer(Parser), kw: String, msg: String): i32 {
     return -1;
 }
 
-function skip_type_spec(p: pointer(Parser)): void {
-    // Handles: T, ns::T, pointer(T), pointer(pointer(T)), T[N] / T[]
+function parse_int_lit_simple(buf: pointer(byte), off: i32, len: i32): i32 {
+    let v: i32 = 0;
+    let i: i32 = 0;
+    while (i < len) {
+        let ch: i32 = cast(i32, dereference(buf + (off + i)));
+        if (ch >= 48 && ch <= 57) {
+            v = v * 10 + (ch - 48);
+        }
+        i = i + 1;
+    }
+    return v;
+}
+
+function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): void {
     if (cur_kind(p) == tokens::TK_IDENT() || cur_kind(p) == tokens::TK_KEYWORD()) {
-        let _ = advance(p);
+        let tidx: i32 = advance(p);
         while (cur_kind(p) == tokens::TK_SCOPE()) {
             let _ = advance(p);
             if (cur_kind(p) == tokens::TK_IDENT()) {
-                let _ = advance(p);
+                tidx = advance(p);
+            }
+        }
+        let toff: i32 = dereference(p.tl.offs + tidx);
+        let tlen: i32 = dereference(p.tl.lens + tidx);
+        if (tokens::buf_eq_lit(p.src, toff, tlen, "pointer") && cur_kind(p) == tokens::TK_LPAREN()) {
+            let _ = advance(p);
+            if (np != null) { np.ptr_depth = np.ptr_depth + 1; }
+            parse_type_into(p, np);
+            let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in pointer type");
+            return;
+        }
+        if (np != null) {
+            if (np.ptr_depth > 0) {
+                np.elem_tok = tidx;
+            } else {
+                np.type_tok = tidx;
             }
         }
         if (cur_kind(p) == tokens::TK_LPAREN()) {
             let _ = advance(p);
-            skip_type_spec(p);
+            parse_type_into(p, null);
             let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in type");
         }
         while (cur_kind(p) == tokens::TK_LBRACKET()) {
             let _ = advance(p);
             if (cur_kind(p) == tokens::TK_NUMBER()) {
-                let _ = advance(p);
+                let ntok: i32 = advance(p);
+                if (np != null) {
+                    let noff: i32 = dereference(p.tl.offs + ntok);
+                    let nlen: i32 = dereference(p.tl.lens + ntok);
+                    np.arr_len = parse_int_lit_simple(p.src, noff, nlen);
+                }
             }
             let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']' in array type");
         }
@@ -139,12 +172,12 @@ function parse_primary(p: pointer(Parser)): i32 {
     if (k == tokens::TK_KEYWORD() && cur_eq(p, "cast")) {
         let _ = advance(p);
         let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '(' after cast");
-        skip_type_spec(p);
+        let n: i32 = ast::ast_new(p.pool, ast::AST_CAST(), ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        parse_type_into(p, np);
         let _ = expect_kind(p, tokens::TK_COMMA(), "expected ',' in cast");
         let inner: i32 = parse_expr(p);
         let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' after cast");
-        let n: i32 = ast::ast_new(p.pool, ast::AST_CAST(), ln, cl);
-        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
         np.a = inner;
         return n;
     }
@@ -152,7 +185,7 @@ function parse_primary(p: pointer(Parser)): i32 {
     if (k == tokens::TK_KEYWORD() && (cur_eq(p, "size_of") || cur_eq(p, "align_of"))) {
         let _ = advance(p);
         let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '('");
-        skip_type_spec(p);
+        parse_type_into(p, null);
         let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
         return ast::ast_new(p.pool, ast::AST_NUMBER(), ln, cl);
     }
@@ -381,15 +414,15 @@ function parse_var_decl(p: pointer(Parser)): i32 {
         return n;
     }
     let _ = expect_kind(p, tokens::TK_COLON(), "expected ':'");
-    skip_type_spec(p);
+    let n: i32 = ast::ast_new(p.pool, ast::AST_VAR_DECL(), ln, cl);
+    let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+    np.tok_idx = name;
+    parse_type_into(p, np);
     let init: i32 = -1;
     if (match_kind(p, tokens::TK_ASSIGN())) {
         init = parse_expr(p);
     }
     let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
-    let n: i32 = ast::ast_new(p.pool, ast::AST_VAR_DECL(), ln, cl);
-    let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
-    np.tok_idx = name;
     np.a = init;
     return n;
 }
@@ -526,17 +559,17 @@ function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
             let pcl: i32 = cur_col(p);
             let pname: i32 = expect_kind(p, tokens::TK_IDENT(), "expected parameter name");
             let _ = expect_kind(p, tokens::TK_COLON(), "expected ':'");
-            skip_type_spec(p);
             let prm: i32 = ast::ast_new(p.pool, ast::AST_PARAM(), pln, pcl);
             let pp: pointer(ast::AstNode) = ast::ast_get(p.pool, prm);
             pp.tok_idx = pname;
+            parse_type_into(p, pp);
             ast::ast_add_child(p.pool, fn, prm);
             if (match_kind(p, tokens::TK_COMMA()) == 0) { break; }
         }
     }
     let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
     let _ = expect_kind(p, tokens::TK_COLON(), "expected ':' before return type");
-    skip_type_spec(p);
+    parse_type_into(p, fp);
 
     if (cur_kind(p) == tokens::TK_SEMICOLON()) {
         let _ = advance(p);
@@ -561,11 +594,11 @@ function parse_struct_decl(p: pointer(Parser)): i32 {
         let fcl: i32 = cur_col(p);
         let fname: i32 = expect_kind(p, tokens::TK_IDENT(), "expected field name");
         let _ = expect_kind(p, tokens::TK_COLON(), "expected ':'");
-        skip_type_spec(p);
-        let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
         let fld: i32 = ast::ast_new(p.pool, ast::AST_FIELD_DECL(), fln, fcl);
         let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fld);
         fp.tok_idx = fname;
+        parse_type_into(p, fp);
+        let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
         ast::ast_add_child(p.pool, st, fld);
     }
     let _ = expect_kind(p, tokens::TK_RBRACE(), "expected '}'");
