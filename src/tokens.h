@@ -31,6 +31,9 @@ typedef enum {
     TOK_DEREFERENCE,
     TOK_CAST,
     TOK_SIZEOF,
+    TOK_ALIGNOF,
+    TOK_OFFSETOF,
+    TOK_STATIC_ASSERT,
     TOK_NULL,
     /* 关键字 - other */
     TOK_LET,

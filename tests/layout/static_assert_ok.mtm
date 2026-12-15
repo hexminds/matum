@@ -1,0 +1,31 @@
+import "stdio";
+
+#[layout(C)]
+struct CBox {
+    a: u8;
+    b: u64;
+    c: u8;
+}
+
+#[layout(packed)]
+struct PackedBox {
+    a: u8;
+    b: u64;
+    c: u8;
+}
+
+static_assert(size_of(CBox) == 24);
+static_assert(align_of(CBox) == 8);
+static_assert(offset_of(CBox, b) == 8);
+static_assert(offset_of(CBox, c) == 16);
+
+static_assert(size_of(PackedBox) == 10);
+static_assert(align_of(PackedBox) == 1);
+static_assert(offset_of(PackedBox, b) == 1);
+static_assert(offset_of(PackedBox, c) == 9);
+
+function main(): i32 {
+    static_assert(align_of(u16) == 2);
+    println(offset_of(PackedBox, c));
+    return 0;
+}

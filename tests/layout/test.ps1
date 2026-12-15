@@ -32,6 +32,18 @@ $TestCases = @(
         Type         = "compile_error"
         ExpectErrors = "must precede a struct or class"
     }
+    @{
+        Name         = "layout/static_assert_ok"
+        File         = "tests/layout/static_assert_ok.mtm"
+        Type         = "run"
+        ExpectOutput = "9"
+    }
+    @{
+        Name         = "layout/err_static_assert"
+        File         = "tests/layout/err_static_assert.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "static assertion failed"
+    }
 )
 
 return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Struct Layout & size_of"

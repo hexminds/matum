@@ -426,6 +426,9 @@ static Token *read_ident(Lexer *lex) {
     if (strcmp(buf, "dereference") == 0) return token_new(TOK_DEREFERENCE, buf, lex->line, start_col);
     if (strcmp(buf, "cast") == 0)    return token_new(TOK_CAST, buf, lex->line, start_col);
     if (strcmp(buf, "size_of") == 0) return token_new(TOK_SIZEOF, buf, lex->line, start_col);
+    if (strcmp(buf, "align_of") == 0) return token_new(TOK_ALIGNOF, buf, lex->line, start_col);
+    if (strcmp(buf, "offset_of") == 0) return token_new(TOK_OFFSETOF, buf, lex->line, start_col);
+    if (strcmp(buf, "static_assert") == 0) return token_new(TOK_STATIC_ASSERT, buf, lex->line, start_col);
     if (strcmp(buf, "null") == 0)    return token_new(TOK_NULL, buf, lex->line, start_col);
     if (strcmp(buf, "extern") == 0) return token_new(TOK_EXTERN, buf, lex->line, start_col);
     if (strcmp(buf, "import") == 0) return token_new(TOK_IMPORT, buf, lex->line, start_col);

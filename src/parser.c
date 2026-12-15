@@ -558,13 +558,34 @@ static ASTNode *parse_primary(Parser *p) {
                                      expr), tok->line);
     }
 
-    if (tok->type == TOK_SIZEOF) {
+    if (tok->type == TOK_SIZEOF || tok->type == TOK_ALIGNOF) {
+        TokenType kind = tok->type;
         advance(p);
         expect(p, TOK_LPAREN, "(");
         char *sname = NULL;
         VarType target = parse_type_spec_with_struct(p, &sname);
         expect(p, TOK_RPAREN, ")");
-        ASTNode *node = at_line(ast_new_sizeof(target, sname), tok->line);
+        ASTNode *node = at_line(
+            kind == TOK_SIZEOF ? ast_new_sizeof(target, sname)
+                               : ast_new_alignof(target, sname),
+            tok->line);
+        free(sname);
+        return node;
+    }
+
+    if (tok->type == TOK_OFFSETOF) {
+        advance(p);
+        expect(p, TOK_LPAREN, "(");
+        char *sname = NULL;
+        VarType target = parse_type_spec_with_struct(p, &sname);
+        expect(p, TOK_COMMA, ",");
+        Token *fld = expect(p, TOK_IDENT, "field name");
+        expect(p, TOK_RPAREN, ")");
+        if (target != TYPE_STRUCT || !sname) {
+            diag_error(p->path, tok->line, 0, "offset_of requires a struct type");
+            p->had_error = 1;
+        }
+        ASTNode *node = at_line(ast_new_offsetof(sname, fld ? fld->literal : NULL), tok->line);
         free(sname);
         return node;
     }
@@ -1225,6 +1246,17 @@ static ASTNode *parse_block(Parser *p) {
     return block;
 }
 
+static ASTNode *parse_static_assert(Parser *p) {
+    Token *tok = advance(p);
+    expect(p, TOK_LPAREN, "(");
+    ASTNode *cond = parse_expr(p);
+    expect(p, TOK_RPAREN, ")");
+    expect(p, TOK_SEMICOLON, ";");
+    ASTNode *node = ast_new_static_assert(cond);
+    node->line = tok->line;
+    return node;
+}
+
 static ASTNode *parse_defer(Parser *p) {
     Token *tok = advance(p);
     ASTNode *body = (current(p)->type == TOK_LBRACE)
@@ -1269,6 +1301,9 @@ static ASTNode *parse_stmt(Parser *p) {
 
         case TOK_DEFER:
             return parse_defer(p);
+
+        case TOK_STATIC_ASSERT:
+            return parse_static_assert(p);
 
         case TOK_ASM:
             return parse_asm(p);
@@ -1624,6 +1659,10 @@ ASTNode *parser_parse_program(Parser *p) {
                     ast_add_stmt(program, decl);
                 }
             }
+        } else if (t == TOK_STATIC_ASSERT) {
+            module_declaration_allowed = 0;
+            ASTNode *sa = parse_static_assert(p);
+            if (sa) ast_add_stmt(program, sa);
         } else if (t == TOK_FUNCTION || t == TOK_EXTERN) {
             module_declaration_allowed = 0;
             ASTNode *func = parse_func_def(p, 0);

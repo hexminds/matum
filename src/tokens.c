@@ -27,8 +27,11 @@ const char *tok_type_name(TokenType type) {
         case TOK_ADDRESS:    return "ADDRESS";
         case TOK_DEREFERENCE:return "DEREFERENCE";
         case TOK_CAST:       return "CAST";
-        case TOK_SIZEOF:     return "SIZEOF";
-        case TOK_NULL:       return "NULL";
+        case TOK_SIZEOF:        return "SIZEOF";
+        case TOK_ALIGNOF:       return "ALIGNOF";
+        case TOK_OFFSETOF:      return "OFFSETOF";
+        case TOK_STATIC_ASSERT: return "STATIC_ASSERT";
+        case TOK_NULL:          return "NULL";
         case TOK_LET:       return "LET";
         case TOK_FUNCTION:  return "FUNCTION";
         case TOK_EXTERN:    return "EXTERN";

@@ -529,6 +529,8 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         case AST_CAST:
             return node->var_type;
         case AST_SIZEOF:
+        case AST_ALIGNOF:
+        case AST_OFFSETOF:
             return TYPE_USIZE;
         case AST_IDENT: {
             GenLocal *v = gen_find_local(cx, node->value);
@@ -1544,6 +1546,97 @@ static IrOperand lower_array_access(GenCtx *cx, ASTNode *node) {
     return dst;
 }
 
+static long long type_align_named(VarType t, const char *struct_name) {
+    if (type_is_pointer(t)) return 8;
+    if (t == TYPE_STRUCT && struct_name) {
+        StructDef *def = struct_registry_lookup(struct_name);
+        if (def && def->total_align > 0)
+            return def->total_align;
+        return 8;
+    }
+    int sz = type_size(t);
+    if (sz > 8) sz = 8;
+    return sz < 1 ? 1 : sz;
+}
+
+static long long eval_offset_of(ASTNode *node) {
+    int off = struct_registry_field_offset(node->var_struct_name, node->field_name);
+    if (off < 0) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "unknown struct '%s' or field '%s' in offset_of",
+                 node->var_struct_name ? node->var_struct_name : "",
+                 node->field_name ? node->field_name : "");
+        irgen_error_at(node, msg);
+        return 0;
+    }
+    return (long long)off;
+}
+
+static int eval_const_int(ASTNode *expr, long long *out) {
+    if (!expr) return 0;
+    switch (expr->type) {
+        case AST_NUMBER:
+            *out = parse_int_literal(expr->value);
+            return 1;
+        case AST_SIZEOF:
+            *out = (long long)type_size_named(expr->var_type, expr->var_struct_name);
+            return 1;
+        case AST_ALIGNOF:
+            *out = type_align_named(expr->var_type, expr->var_struct_name);
+            return 1;
+        case AST_OFFSETOF:
+            *out = eval_offset_of(expr);
+            return !g_irgen_error;
+        case AST_UNARY: {
+            long long v = 0;
+            if (!eval_const_int(expr->unary_expr, &v)) return 0;
+            if (strcmp(expr->unary_op, "-") == 0) { *out = -v; return 1; }
+            if (strcmp(expr->unary_op, "+") == 0) { *out = v; return 1; }
+            if (strcmp(expr->unary_op, "~") == 0) { *out = ~v; return 1; }
+            if (strcmp(expr->unary_op, "!") == 0) { *out = !v; return 1; }
+            return 0;
+        }
+        case AST_BINARY: {
+            long long l = 0, r = 0;
+            if (!eval_const_int(expr->left, &l) || !eval_const_int(expr->right, &r))
+                return 0;
+            const char *op = expr->binary_op;
+            if (strcmp(op, "+") == 0) { *out = l + r; return 1; }
+            if (strcmp(op, "-") == 0) { *out = l - r; return 1; }
+            if (strcmp(op, "*") == 0) { *out = l * r; return 1; }
+            if (strcmp(op, "/") == 0) { if (r == 0) return 0; *out = l / r; return 1; }
+            if (strcmp(op, "%") == 0) { if (r == 0) return 0; *out = l % r; return 1; }
+            if (strcmp(op, "==") == 0) { *out = (l == r); return 1; }
+            if (strcmp(op, "!=") == 0) { *out = (l != r); return 1; }
+            if (strcmp(op, "<") == 0) { *out = (l < r); return 1; }
+            if (strcmp(op, "<=") == 0) { *out = (l <= r); return 1; }
+            if (strcmp(op, ">") == 0) { *out = (l > r); return 1; }
+            if (strcmp(op, ">=") == 0) { *out = (l >= r); return 1; }
+            if (strcmp(op, "&&") == 0) { *out = (l && r); return 1; }
+            if (strcmp(op, "||") == 0) { *out = (l || r); return 1; }
+            if (strcmp(op, "&") == 0) { *out = (l & r); return 1; }
+            if (strcmp(op, "|") == 0) { *out = (l | r); return 1; }
+            if (strcmp(op, "^") == 0) { *out = (l ^ r); return 1; }
+            if (strcmp(op, "<<") == 0) { *out = (l << r); return 1; }
+            if (strcmp(op, ">>") == 0) { *out = (l >> r); return 1; }
+            return 0;
+        }
+        default:
+            return 0;
+    }
+}
+
+static void check_static_assert(ASTNode *node) {
+    long long val = 0;
+    if (!eval_const_int(node->expr, &val)) {
+        if (!g_irgen_error)
+            irgen_error_at(node, "static_assert condition must be a compile-time constant");
+        return;
+    }
+    if (val == 0)
+        irgen_error_at(node, "static assertion failed");
+}
+
 static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
     if (!node)
         return ir_imm(0, TYPE_I32);
@@ -1581,6 +1674,12 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
             return ir_imm(
                 (long long)type_size_named(node->var_type, node->var_struct_name),
                 TYPE_USIZE);
+        case AST_ALIGNOF:
+            return ir_imm(
+                type_align_named(node->var_type, node->var_struct_name),
+                TYPE_USIZE);
+        case AST_OFFSETOF:
+            return ir_imm(eval_offset_of(node), TYPE_USIZE);
         case AST_BINARY:
             return lower_binary(cx, node);
         case AST_UNARY:
@@ -1953,6 +2052,9 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
             }
             break;
         }
+        case AST_STATIC_ASSERT:
+            check_static_assert(node);
+            break;
         case AST_ASM: {
             IrInstr *in = ir_emit(cx->fn, IR_ASM);
             in->text = node->value;
@@ -2107,6 +2209,9 @@ static void lower_program(ASTNode *program) {
             case AST_STRUCT_DECL:
                 for (int m = 0; m < stmt->method_count; m++)
                     lower_function(stmt->methods[m], from_input);
+                break;
+            case AST_STATIC_ASSERT:
+                check_static_assert(stmt);
                 break;
             default:
                 break;

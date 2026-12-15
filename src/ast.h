@@ -31,6 +31,9 @@ typedef enum {
     AST_NULL,           /* null pointer literal */
     AST_CAST,           /* explicit cast */
     AST_SIZEOF,         /* size_of(Type) */
+    AST_ALIGNOF,        /* align_of(Type) */
+    AST_OFFSETOF,       /* offset_of(Struct, field) */
+    AST_STATIC_ASSERT,  /* static_assert(cond); */
     AST_DEREF_ASSIGN,   /* dereference(p) = expr */
     AST_STRUCT_DECL,    /* struct/class 声明 */
     AST_ENUM_DECL,      /* enum 声明 */
@@ -254,6 +257,9 @@ ASTNode *ast_new_func_call(const char *name, ASTNode **args, int arg_count);
 ASTNode *ast_new_null(void);
 ASTNode *ast_new_cast(VarType target_type, ASTNode *expr);
 ASTNode *ast_new_sizeof(VarType target_type, const char *struct_name);
+ASTNode *ast_new_alignof(VarType target_type, const char *struct_name);
+ASTNode *ast_new_offsetof(const char *struct_name, const char *field_name);
+ASTNode *ast_new_static_assert(ASTNode *cond);
 ASTNode *ast_new_deref_assign(ASTNode *target, ASTNode *value);
 ASTNode *ast_new_struct_decl(const char *name);
 ASTNode *ast_new_enum_decl(const char *name);

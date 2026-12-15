@@ -1,0 +1,12 @@
+#[layout(packed)]
+struct PackedBox {
+    a: u8;
+    b: u64;
+    c: u8;
+}
+
+static_assert(size_of(PackedBox) == 16);
+
+function main(): i32 {
+    return 0;
+}

@@ -530,6 +530,29 @@ ASTNode *ast_new_sizeof(VarType target_type, const char *struct_name) {
     return node;
 }
 
+ASTNode *ast_new_alignof(VarType target_type, const char *struct_name) {
+    ASTNode *node = ast_alloc(AST_ALIGNOF);
+    node->var_type = target_type;
+    if (struct_name)
+        node->var_struct_name = strdup(struct_name);
+    return node;
+}
+
+ASTNode *ast_new_offsetof(const char *struct_name, const char *field_name) {
+    ASTNode *node = ast_alloc(AST_OFFSETOF);
+    if (struct_name)
+        node->var_struct_name = strdup(struct_name);
+    if (field_name)
+        node->field_name = strdup(field_name);
+    return node;
+}
+
+ASTNode *ast_new_static_assert(ASTNode *cond) {
+    ASTNode *node = ast_alloc(AST_STATIC_ASSERT);
+    node->expr = cond;
+    return node;
+}
+
 ASTNode *ast_new_deref_assign(ASTNode *target, ASTNode *value) {
     ASTNode *node = ast_alloc(AST_DEREF_ASSIGN);
     node->deref_target = target;
@@ -883,7 +906,17 @@ void ast_free(ASTNode *node) {
             break;
 
         case AST_SIZEOF:
+        case AST_ALIGNOF:
             free(node->var_struct_name);
+            break;
+
+        case AST_OFFSETOF:
+            free(node->var_struct_name);
+            free(node->field_name);
+            break;
+
+        case AST_STATIC_ASSERT:
+            ast_free(node->expr);
             break;
 
         case AST_BINARY:
@@ -1055,6 +1088,21 @@ void ast_print(ASTNode *node, int indent) {
 
         case AST_SIZEOF:
             printf("SIZEOF: %s\n", node->var_struct_name ? node->var_struct_name : var_type_name(node->var_type));
+            break;
+
+        case AST_ALIGNOF:
+            printf("ALIGNOF: %s\n", node->var_struct_name ? node->var_struct_name : var_type_name(node->var_type));
+            break;
+
+        case AST_OFFSETOF:
+            printf("OFFSETOF: %s.%s\n",
+                   node->var_struct_name ? node->var_struct_name : "",
+                   node->field_name ? node->field_name : "");
+            break;
+
+        case AST_STATIC_ASSERT:
+            printf("STATIC_ASSERT\n");
+            ast_print(node->expr, indent + 1);
             break;
 
         case AST_NULL:
