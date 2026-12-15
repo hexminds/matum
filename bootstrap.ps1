@@ -17,6 +17,8 @@ param(
     [switch]$Debug,
     [ValidateSet("msvc", "tatum")]
     [string]$Toolchain = "msvc",
+    [ValidateSet("l1", "l2")]
+    [string]$Mode = "l1",
     [string]$OutDir = "bootstrap"
 )
 
@@ -75,6 +77,55 @@ try {
 
     if (-not (Test-Path $BootDir)) {
         New-Item -ItemType Directory -Force -Path $BootDir | Out-Null
+    }
+
+    if ($Mode -eq "l2") {
+        $ManifestPath = Join-Path $Root "compiler\matum.toml"
+        if (-not (Test-Path $ManifestPath)) { Fail "compiler/matum.toml not found" }
+        if (-not $env:LIB) {
+            $setupEnv = Join-Path $Root "setup_env.ps1"
+            if (Test-Path -LiteralPath $setupEnv) { . $setupEnv >$null }
+        }
+        $L2S1 = Join-Path $BootDir "l2_stage1.exe"
+        $L2S2 = Join-Path $BootDir "l2_stage2.exe"
+        $L2S3 = Join-Path $BootDir "l2_stage3.exe"
+        foreach ($p in @($L2S1, $L2S2, $L2S3)) {
+            if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }
+        }
+
+        Write-Host ""
+        Write-Host "[L2 stage1] matumc.exe --manifest compiler/matum.toml -> l2_stage1.exe (toolchain=$Toolchain)" -ForegroundColor Yellow
+        $env:MATUM_TOOLCHAIN = $Toolchain
+        & $MatumcExe --manifest $ManifestPath -o $L2S1
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $L2S1)) { Fail "L2 stage1 build failed" }
+
+        Write-Host "[L2 stage2] l2_stage1.exe --manifest compiler/matum.toml -> l2_stage2.exe" -ForegroundColor Yellow
+        & $L2S1 --manifest $ManifestPath -o $L2S2
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $L2S2)) { Fail "L2 stage2 build failed" }
+
+        Write-Host "[L2 stage3] l2_stage2.exe --manifest compiler/matum.toml -> l2_stage3.exe" -ForegroundColor Yellow
+        & $L2S2 --manifest $ManifestPath -o $L2S3
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $L2S3)) { Fail "L2 stage3 build failed" }
+
+        for ($mi = 0; $mi -lt 8; $mi++) {
+            $h2 = (Get-FileHash "${L2S2}_$mi.asm" -Algorithm SHA256).Hash
+            $h3 = (Get-FileHash "${L2S3}_$mi.asm" -Algorithm SHA256).Hash
+            Write-Host "  module $mi SHA256: $h2"
+            if ($h2 -ne $h3) {
+                Fail "L2 fixed-point mismatch on module $mi ($h2 != $h3)"
+            }
+        }
+
+        Write-Host ""
+        Write-Host "============================================================" -ForegroundColor Green
+        Write-Host " native L2 bootstrap OK (8 modules)" -ForegroundColor Green
+        Write-Host "============================================================" -ForegroundColor Green
+        Write-Host "  l2_stage2.asm[0..7] == l2_stage3.asm[0..7]"
+        Write-Host "  stage1: $L2S1"
+        Write-Host "  stage2: $L2S2"
+        Write-Host "  stage3: $L2S3"
+        Write-Host ""
+        exit 0
     }
 
     $Stage1Exe = Join-Path $BootDir "stage1.exe"

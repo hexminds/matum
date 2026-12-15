@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.77
+version: 0.78
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0059 将 L2 多模块自举接入 `bootstrap.ps1 -Mode l2` 并同步 `roadmap.md`（T-17 核心自举闭环达成）。** 保留默认 `-Mode l1` 单文件固定点（`14553AE1…8DD047`），新增 `-Mode l2` 执行 `stage0 -> l2_stage1 -> l2_stage2 -> l2_stage3` 经 `--manifest compiler/matum.toml` 与 `tatum`/`tatum-link` 产出 8 模块逐字节一致的固定点；实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 与 `-Mode l1` 双双通过。
 
 > **TC-0058 在自举 `compiler/` 落地原生 `--manifest matum.toml` 包构建驱动（T-17 Phase 4 起步）。** `compiler/src/main.mtm` 支持解析 `--manifest <matum.toml>` 中的 `[[module]]` `sources` 列表、按清单目录解析相对路径并自动引入 `src/lib/sys.mtm`，实测 `Stage1 --manifest compiler/matum.toml` → `Stage2 --manifest compiler/matum.toml` → `Stage3` 8 个模块 `.asm` SHA256 全量相等且可正常编译运行 `HelloWorld.mtm`（`tests/compiler_pkg/` 17/17 通过）。
 
