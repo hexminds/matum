@@ -114,7 +114,7 @@ function has_main_func(src: pointer(byte), tl: pointer(lexer::TokenList),
     return 0;
 }
 
-function collect_structs_from_file(sr: pointer(codegen_x64::StructReg), in_path: pointer(byte)): i32 {
+function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg), in_path: pointer(byte), mod_idx: i32): i32 {
     let total: i32 = 0;
     let src: pointer(byte) = read_source_file(in_path, address(total));
     if (src == null) {
@@ -143,13 +143,14 @@ function collect_structs_from_file(sr: pointer(codegen_x64::StructReg), in_path:
         return 1;
     }
 
-    codegen_x64::struct_reg_collect(sr, src, address(tl), address(pool), prog);
+    codegen_x64::struct_reg_collect_mod(sr, src, address(tl), address(pool), prog, mod_idx);
     return 0;
 }
 
-function compile_one_unit(sr: pointer(codegen_x64::StructReg),
-                          in_path: pointer(byte), asm_path: pointer(byte),
-                          force_single: i32, stats_mode: i32): i32 {
+function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
+                              in_path: pointer(byte), asm_path: pointer(byte),
+                              mod_asm_path: pointer(byte), mtmi_ab: pointer(codegen_x64::AsmBuf),
+                              force_single: i32, stats_mode: i32, mod_idx: i32): i32 {
     let total: i32 = 0;
     let src: pointer(byte) = read_source_file(in_path, address(total));
     if (src == null) {
@@ -217,7 +218,7 @@ function compile_one_unit(sr: pointer(codegen_x64::StructReg),
     if (force_single == 0 && has_main_func(src, address(tl), address(pool), prog) == 0) {
         is_lib = 1;
     }
-    codegen_x64::emit_unit_with_structs(sr, src, address(tl), address(pool), prog, is_lib, address(ab));
+    codegen_x64::emit_unit_mod(sr, src, address(tl), address(pool), prog, is_lib, mod_idx, address(ab));
     if (diag::diag_error_count() > 0) {
         print("error:");
         print(diag::diag_last_line());
@@ -226,6 +227,13 @@ function compile_one_unit(sr: pointer(codegen_x64::StructReg),
         print(": ");
         println(diag::diag_last_msg());
         return 1;
+    }
+
+    if (mtmi_ab != null) {
+        codegen_x64::emit_mtmi_unit(src, address(tl), address(pool), prog, mtmi_ab);
+    }
+    if (mod_asm_path != null) {
+        let _ = write_all_file(mod_asm_path, ab.data, ab.len);
     }
 
     if (write_all_file(asm_path, ab.data, ab.len) == 0) {
@@ -306,9 +314,45 @@ function buf_contains_lit(buf: pointer(byte), len: i32, lit: String): i32 {
     return 0;
 }
 
+function span_eq_bytes(a: pointer(byte), alen: i32, b: pointer(byte), blen: i32): i32 {
+    if (alen != blen) { return 0; }
+    let i: i32 = 0;
+    while (i < alen) {
+        if (dereference(a + i) != dereference(b + i)) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+function mod_dfs_cycle(m: i32, mod_count: i32, color: pointer(i32),
+                       dep_src_mod: pointer(i32), dep_dst_mod: pointer(i32), dep_count: i32): i32 {
+    dereference(color + m) = 1;
+    let d: i32 = 0;
+    while (d < dep_count) {
+        if (dereference(dep_src_mod + d) == m) {
+            let nxt: i32 = dereference(dep_dst_mod + d);
+            if (nxt >= 0 && nxt < mod_count) {
+                let c: i32 = dereference(color + nxt);
+                if (c == 1) { return 1; }
+                if (c == 0) {
+                    if (mod_dfs_cycle(nxt, mod_count, color, dep_src_mod, dep_dst_mod, dep_count) != 0) {
+                        return 1;
+                    }
+                }
+            }
+        }
+        d = d + 1;
+    }
+    dereference(color + m) = 2;
+    return 0;
+}
+
 function load_manifest_sources(mpath: pointer(byte), mlen: i32,
                                pool: pointer(byte), pool_len: pointer(i32),
-                               offs: pointer(i32), lens: pointer(i32), count: pointer(i32)): i32 {
+                               offs: pointer(i32), lens: pointer(i32),
+                               in_mods: pointer(i32), count: pointer(i32),
+                               mod_offs: pointer(i32), mod_lens: pointer(i32),
+                               mod_count_out: pointer(i32)): i32 {
     let mlen_src: i32 = 0;
     let msrc: pointer(byte) = read_source_file(mpath, address(mlen_src));
     if (msrc == null) {
@@ -328,9 +372,93 @@ function load_manifest_sources(mpath: pointer(byte), mlen: i32,
         di = di - 1;
     }
 
+    let mod_cnt: i32 = 0;
+    let cur_mod: i32 = -1;
+    let dep_src_mod: i32[128];
+    let dep_offs: i32[128];
+    let dep_lens: i32[128];
+    let dep_dst_mod: i32[128];
+    let dep_cnt: i32 = 0;
+
     let need_sys: i32 = 0;
     let i: i32 = 0;
     while (i < mlen_src) {
+        if (i + 10 <= mlen_src && tokens::buf_eq_lit(msrc, i, 10, "[[module]]")) {
+            if (mod_cnt < 32) {
+                cur_mod = mod_cnt;
+                dereference(mod_offs + cur_mod) = 0;
+                dereference(mod_lens + cur_mod) = 0;
+                mod_cnt = mod_cnt + 1;
+            }
+            i = i + 10;
+            continue;
+        }
+        if (cur_mod >= 0 && i + 4 <= mlen_src && tokens::buf_eq_lit(msrc, i, 4, "name")) {
+            let prev_ok: i32 = 1;
+            if (i > 0) {
+                let pch: i32 = cast(i32, dereference(msrc + (i - 1)));
+                if (pch != 10 && pch != 13 && pch != 32 && pch != 9) { prev_ok = 0; }
+            }
+            if (prev_ok) {
+                let j: i32 = i + 4;
+                while (j < mlen_src && (cast(i32, dereference(msrc + j)) == 32 || cast(i32, dereference(msrc + j)) == 9)) { j = j + 1; }
+                if (j < mlen_src && cast(i32, dereference(msrc + j)) == 61) {
+                    j = j + 1;
+                    while (j < mlen_src && cast(i32, dereference(msrc + j)) != 34 && cast(i32, dereference(msrc + j)) != 10) { j = j + 1; }
+                    if (j < mlen_src && cast(i32, dereference(msrc + j)) == 34) {
+                        let nstart: i32 = j + 1;
+                        j = nstart;
+                        while (j < mlen_src && cast(i32, dereference(msrc + j)) != 34) { j = j + 1; }
+                        let nlen: i32 = j - nstart;
+                        if (nlen > 0 && dereference(mod_lens + cur_mod) == 0) {
+                            let pos: i32 = dereference(pool_len);
+                            if (pos + nlen + 1 < 32768) {
+                                let k: i32 = 0;
+                                while (k < nlen) {
+                                    dereference(pool + (pos + k)) = dereference(msrc + (nstart + k));
+                                    k = k + 1;
+                                }
+                                dereference(pool + (pos + nlen)) = cast(byte, 0);
+                                dereference(mod_offs + cur_mod) = pos;
+                                dereference(mod_lens + cur_mod) = nlen;
+                                dereference(pool_len) = pos + nlen + 1;
+                            }
+                        }
+                        i = j + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        if (cur_mod >= 0 && i + 4 <= mlen_src && tokens::buf_eq_lit(msrc, i, 4, "deps")) {
+            let j: i32 = i + 4;
+            while (j < mlen_src && (cast(i32, dereference(msrc + j)) == 32 || cast(i32, dereference(msrc + j)) == 9)) { j = j + 1; }
+            if (j < mlen_src && cast(i32, dereference(msrc + j)) == 61) {
+                j = j + 1;
+                while (j < mlen_src && cast(i32, dereference(msrc + j)) != 91) { j = j + 1; }
+                if (j < mlen_src && cast(i32, dereference(msrc + j)) == 91) {
+                    j = j + 1;
+                    while (j < mlen_src && cast(i32, dereference(msrc + j)) != 93) {
+                        if (cast(i32, dereference(msrc + j)) == 34) {
+                            let dstart: i32 = j + 1;
+                            j = dstart;
+                            while (j < mlen_src && cast(i32, dereference(msrc + j)) != 34) { j = j + 1; }
+                            let dslen: i32 = j - dstart;
+                            if (dslen > 0 && dep_cnt < 128) {
+                                dep_src_mod[dep_cnt] = cur_mod;
+                                dep_offs[dep_cnt] = dstart;
+                                dep_lens[dep_cnt] = dslen;
+                                dep_dst_mod[dep_cnt] = -1;
+                                dep_cnt = dep_cnt + 1;
+                            }
+                        }
+                        j = j + 1;
+                    }
+                    i = j + 1;
+                    continue;
+                }
+            }
+        }
         if (i + 7 <= mlen_src && tokens::buf_eq_lit(msrc, i, 7, "sources")) {
             let j: i32 = i + 7;
             while (j < mlen_src && (cast(i32, dereference(msrc + j)) == 32 || cast(i32, dereference(msrc + j)) == 9)) {
@@ -365,12 +493,20 @@ function load_manifest_sources(mpath: pointer(byte), mlen: i32,
                                     if (fsrc != null) {
                                         if (buf_contains_lit(fsrc, flen, "import \"sys\"")) {
                                             need_sys = 1;
+                                            let prev_c: i32 = dereference(count);
                                             add_input_lit(pool, pool_len, offs, lens, count, "src/lib/sys.mtm");
+                                            if (dereference(count) > prev_c) {
+                                                dereference(in_mods + prev_c) = -1;
+                                            }
                                         }
                                         free(fsrc);
                                     }
                                 }
+                                let prev_c2: i32 = dereference(count);
                                 add_input_path(pool, pool_len, offs, lens, count, mpath, dlen, msrc + sstart, slen);
+                                if (dereference(count) > prev_c2) {
+                                    dereference(in_mods + prev_c2) = cur_mod;
+                                }
                             }
                         }
                         j = j + 1;
@@ -380,6 +516,109 @@ function load_manifest_sources(mpath: pointer(byte), mlen: i32,
             }
         }
         i = i + 1;
+    }
+
+    dereference(mod_count_out) = mod_cnt;
+
+    // 1. Duplicate source check
+    let total_in: i32 = dereference(count);
+    let a: i32 = 0;
+    while (a < total_in) {
+        let b: i32 = a + 1;
+        while (b < total_in) {
+            if (span_eq_bytes(pool + dereference(offs + a), dereference(lens + a),
+                              pool + dereference(offs + b), dereference(lens + b)) != 0) {
+                println("error: duplicate source");
+                return 1;
+            }
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+
+    // 2. Unknown module dependency check
+    let d: i32 = 0;
+    while (d < dep_cnt) {
+        let found: i32 = -1;
+        let m: i32 = 0;
+        while (m < mod_cnt) {
+            if (span_eq_bytes(msrc + dep_offs[d], dep_lens[d],
+                              pool + dereference(mod_offs + m), dereference(mod_lens + m)) != 0) {
+                found = m;
+                break;
+            }
+            m = m + 1;
+        }
+        if (found < 0) {
+            println("error: unknown module dependency");
+            return 1;
+        }
+        dep_dst_mod[d] = found;
+        d = d + 1;
+    }
+
+    // 3. Cyclic module dependency check
+    let color: i32[32];
+    let ci: i32 = 0;
+    while (ci < mod_cnt) { color[ci] = 0; ci = ci + 1; }
+    let m2: i32 = 0;
+    while (m2 < mod_cnt) {
+        if (color[m2] == 0) {
+            if (mod_dfs_cycle(m2, mod_cnt, address(color[0]), address(dep_src_mod[0]), address(dep_dst_mod[0]), dep_cnt) != 0) {
+                println("error: cyclic module dependency");
+                return 1;
+            }
+        }
+        m2 = m2 + 1;
+    }
+
+    return 0;
+}
+
+function run_tatum_link(link_tail: pointer(byte), tp: i32): i32 {
+    let tail_len: i32 = tp;
+    let lib_env: pointer(byte) = malloc(2048);
+    if (lib_env == null) { return 1; }
+    defer free(lib_env);
+    let lib_name: char[4];
+    lib_name[0] = cast(byte, 76);
+    lib_name[1] = cast(byte, 73);
+    lib_name[2] = cast(byte, 66);
+    lib_name[3] = cast(byte, 0);
+    let lib_len: i32 = cast(i32, GetEnvironmentVariableA(address(lib_name[0]), lib_env, cast(u32, 2048)));
+    if (lib_len > 0 && lib_len < 2048) {
+        let li: i32 = 0;
+        let seg_start: i32 = 0;
+        while (li <= lib_len) {
+            let ch: i32 = cast(i32, dereference(lib_env + li));
+            if (li == lib_len || ch == 59) {
+                if (li > seg_start) {
+                    tail_len = cmd_append_str(link_tail, tail_len, " -L \"");
+                    tail_len = cmd_append_cstr(link_tail, tail_len, lib_env + seg_start, li - seg_start);
+                    tail_len = cmd_append_str(link_tail, tail_len, "\"");
+                }
+                seg_start = li + 1;
+            }
+            li = li + 1;
+        }
+    }
+    tail_len = cmd_append_str(link_tail, tail_len, " -l kernel32");
+
+    let cmd: pointer(byte) = malloc(4096);
+    if (cmd == null) { return 1; }
+    defer free(cmd);
+    let cp: i32 = cmd_append_str(cmd, 0, "cmd /c tatum-link");
+    cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+    cp = cmd_append_str(cmd, cp, " >nul 2>&1");
+    let rc: i32 = sys::sys_exec_ptr(cmd);
+    if (rc != 0) {
+        cp = cmd_append_str(cmd, 0, "cmd /c ..\\tatum\\build-release\\bin\\Release\\tatum-link.exe");
+        cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+        rc = sys::sys_exec_ptr(cmd);
+    }
+    if (rc != 0) {
+        println("error: tatum-link failed");
+        return 1;
     }
     return 0;
 }
@@ -400,11 +639,20 @@ function main(): i32 {
 
     let in_offs: i32[64];
     let in_lens: i32[64];
+    let in_mods: i32[64];
     let in_count: i32 = 0;
+    let mi_init: i32 = 0;
+    while (mi_init < 64) { in_mods[mi_init] = -1; mi_init = mi_init + 1; }
+
+    let mod_offs: i32[32];
+    let mod_lens: i32[32];
+    let mod_count: i32 = 0;
 
     let mode: i32 = 0; // 0 = stats, 1 = -S, 2 = -o
     let out_buf: char[512];
     let olen: i32 = 0;
+    let c_buf: char[512];
+    let clen: i32 = 0;
     let has_manifest: i32 = 0;
     let man_buf: char[512];
     let mlen: i32 = 0;
@@ -432,6 +680,7 @@ function main(): i32 {
             continue;
         }
         if (cstr_eq_lit(address(arg_buf[0]), alen, "-c") && ai + 1 < argc) {
+            clen = sys::sys_argv(ai + 1, c_buf, 512);
             ai = ai + 2;
             continue;
         }
@@ -440,7 +689,7 @@ function main(): i32 {
     }
 
     if (has_manifest) {
-        if (load_manifest_sources(address(man_buf[0]), mlen, path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_count)) != 0) {
+        if (load_manifest_sources(address(man_buf[0]), mlen, path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_mods[0]), address(in_count), address(mod_offs[0]), address(mod_lens[0]), address(mod_count)) != 0) {
             return 1;
         }
     }
@@ -451,11 +700,11 @@ function main(): i32 {
     }
 
     if (mode == 0) {
-        return compile_one_unit(null, path_pool + in_offs[0], null, 1, 1);
+        return compile_one_unit_mod(null, path_pool + in_offs[0], null, null, null, 1, 1, -1);
     }
 
     if (mode == 1) {
-        return compile_one_unit(null, path_pool + in_offs[0], address(out_buf[0]), 1, 0);
+        return compile_one_unit_mod(null, path_pool + in_offs[0], address(out_buf[0]), null, null, 1, 0, -1);
     }
 
     let sr: codegen_x64::StructReg;
@@ -465,18 +714,46 @@ function main(): i32 {
     if (in_count > 1) {
         let si: i32 = 0;
         while (si < in_count) {
-            if (collect_structs_from_file(address(sr), path_pool + in_offs[si]) != 0) {
+            if (collect_structs_from_file_mod(address(sr), path_pool + in_offs[si], in_mods[si]) != 0) {
                 return 1;
             }
             si = si + 1;
         }
     }
 
+    let out_dir_ptr: pointer(byte) = address(out_buf[0]);
+    let out_dir_len: i32 = 0;
+    if (clen > 0) {
+        out_dir_ptr = address(c_buf[0]);
+        let odi: i32 = clen - 1;
+        while (odi >= 0) {
+            let ch: i32 = cast(i32, dereference(out_dir_ptr + odi));
+            if (ch == 47 || ch == 92) { out_dir_len = odi + 1; break; }
+            odi = odi - 1;
+        }
+    } else {
+        let odi: i32 = olen - 1;
+        while (odi >= 0) {
+            let ch: i32 = cast(i32, dereference(out_dir_ptr + odi));
+            if (ch == 47 || ch == 92) { out_dir_len = odi + 1; break; }
+            odi = odi - 1;
+        }
+    }
+
+    let mtmi_bufs: codegen_x64::AsmBuf;
+    let mtmi_inited: i32 = 0;
+    if (has_manifest && mod_count > 0) {
+        codegen_x64::asm_buf_init(address(mtmi_bufs));
+        mtmi_inited = 1;
+    }
+
     // mode == 2: compile each input -> .asm -> .obj, then link all .objs with tatum-link
-    let link_tail: char[3584];
-    let tp: i32 = cmd_append_str(address(link_tail[0]), 0, " --image-base 0x400000 -e matum_start --subsystem console -o \"");
-    tp = cmd_append_cstr(address(link_tail[0]), tp, address(out_buf[0]), olen);
-    tp = cmd_append_str(address(link_tail[0]), tp, "\"");
+    let link_tail: pointer(byte) = malloc(4096);
+    if (link_tail == null) { return 1; }
+    defer free(link_tail);
+    let tp: i32 = cmd_append_str(link_tail, 0, " --image-base 0x400000 -e matum_start --subsystem console -o \"");
+    tp = cmd_append_cstr(link_tail, tp, address(out_buf[0]), olen);
+    tp = cmd_append_str(link_tail, tp, "\"");
 
     let ui: i32 = 0;
     while (ui < in_count) {
@@ -498,57 +775,40 @@ function main(): i32 {
 
         let force_single: i32 = 0;
         if (in_count == 1) { force_single = 1; }
-        if (compile_one_unit(address(sr), path_pool + in_offs[ui], address(asm_path[0]), force_single, 0) != 0) {
+        let mod_asm_path: char[560];
+        let mod_asm_ptr: pointer(byte) = null;
+        let cur_m: i32 = in_mods[ui];
+        let mtmi_ptr: pointer(codegen_x64::AsmBuf) = null;
+        if (has_manifest && cur_m >= 0 && cur_m < mod_count && mod_lens[cur_m] > 0) {
+            let map: i32 = cmd_append_cstr(address(mod_asm_path[0]), 0, out_dir_ptr, out_dir_len);
+            map = cmd_append_cstr(address(mod_asm_path[0]), map, path_pool + mod_offs[cur_m], mod_lens[cur_m]);
+            map = cmd_append_str(address(mod_asm_path[0]), map, ".asm");
+            mod_asm_ptr = address(mod_asm_path[0]);
+            if (mtmi_inited) {
+                mtmi_bufs.len = 0;
+                mtmi_ptr = address(mtmi_bufs);
+            }
+        }
+        if (compile_one_unit_mod(address(sr), path_pool + in_offs[ui], address(asm_path[0]), mod_asm_ptr, mtmi_ptr, force_single, 0, cur_m) != 0) {
+            if (mtmi_inited) { codegen_x64::asm_buf_free(address(mtmi_bufs)); }
             return 1;
+        }
+        if (mtmi_ptr != null) {
+            let mtmi_path: char[560];
+            let mtp: i32 = cmd_append_cstr(address(mtmi_path[0]), 0, out_dir_ptr, out_dir_len);
+            mtp = cmd_append_cstr(address(mtmi_path[0]), mtp, path_pool + mod_offs[cur_m], mod_lens[cur_m]);
+            mtp = cmd_append_str(address(mtmi_path[0]), mtp, ".mtmi");
+            let _ = write_all_file(address(mtmi_path[0]), mtmi_bufs.data, mtmi_bufs.len);
         }
         if (assemble_one(address(asm_path[0]), ap, address(obj_path[0]), jp) != 0) {
             println("error: tatum assemble failed");
             return 1;
         }
-        tp = cmd_append_str(address(link_tail[0]), tp, " \"");
-        tp = cmd_append_cstr(address(link_tail[0]), tp, address(obj_path[0]), jp);
-        tp = cmd_append_str(address(link_tail[0]), tp, "\"");
+        tp = cmd_append_str(link_tail, tp, " \"");
+        tp = cmd_append_cstr(link_tail, tp, address(obj_path[0]), jp);
+        tp = cmd_append_str(link_tail, tp, "\"");
         ui = ui + 1;
     }
-
-    let lib_env: char[2048];
-    let lib_name: char[4];
-    lib_name[0] = cast(byte, 76);
-    lib_name[1] = cast(byte, 73);
-    lib_name[2] = cast(byte, 66);
-    lib_name[3] = cast(byte, 0);
-    let lib_len: i32 = cast(i32, GetEnvironmentVariableA(address(lib_name[0]), address(lib_env[0]), cast(u32, 2048)));
-    if (lib_len > 0 && lib_len < 2048) {
-        let li: i32 = 0;
-        let seg_start: i32 = 0;
-        while (li <= lib_len) {
-            let ch: i32 = cast(i32, lib_env[li]);
-            if (li == lib_len || ch == 59) {
-                if (li > seg_start) {
-                    tp = cmd_append_str(address(link_tail[0]), tp, " -L \"");
-                    tp = cmd_append_cstr(address(link_tail[0]), tp, address(lib_env[seg_start]), li - seg_start);
-                    tp = cmd_append_str(address(link_tail[0]), tp, "\"");
-                }
-                seg_start = li + 1;
-            }
-            li = li + 1;
-        }
-    }
-    tp = cmd_append_str(address(link_tail[0]), tp, " -l kernel32");
-
-    let cmd: char[4096];
-    let cp: i32 = cmd_append_str(address(cmd[0]), 0, "cmd /c tatum-link");
-    cp = cmd_append_cstr(address(cmd[0]), cp, address(link_tail[0]), tp);
-    cp = cmd_append_str(address(cmd[0]), cp, " >nul 2>&1");
-    let rc: i32 = sys::sys_exec_ptr(address(cmd[0]));
-    if (rc != 0) {
-        cp = cmd_append_str(address(cmd[0]), 0, "cmd /c ..\\tatum\\build-release\\bin\\Release\\tatum-link.exe");
-        cp = cmd_append_cstr(address(cmd[0]), cp, address(link_tail[0]), tp);
-        rc = sys::sys_exec_ptr(address(cmd[0]));
-    }
-    if (rc != 0) {
-        println("error: tatum-link failed");
-        return 1;
-    }
-    return 0;
+    if (mtmi_inited) { codegen_x64::asm_buf_free(address(mtmi_bufs)); }
+    return run_tatum_link(link_tail, tp);
 }

@@ -738,6 +738,7 @@ public function parse_program(p: pointer(Parser)): i32 {
     let prog: i32 = ast::ast_new(p.pool, ast::AST_PROGRAM(), 1, 1);
     let pending_layout: i32 = 0;
     let pending_must_use: i32 = 0;
+    let pending_vis: i32 = 0;
 
     while (cur_kind(p) != tokens::TK_EOF()) {
         let k: i32 = cur_kind(p);
@@ -799,17 +800,37 @@ public function parse_program(p: pointer(Parser)): i32 {
 
         if (k == tokens::TK_IDENT() && cur_eq(p, "use")) {
             let _ = advance(p);
+            let target_tok: i32 = -1;
+            let alias_tok: i32 = -1;
             while (cur_kind(p) != tokens::TK_SEMICOLON() && cur_kind(p) != tokens::TK_EOF()) {
-                let _ = advance(p);
+                if (cur_kind(p) == tokens::TK_IDENT() && cur_eq(p, "as")) {
+                    let _ = advance(p);
+                    if (cur_kind(p) == tokens::TK_IDENT()) {
+                        alias_tok = advance(p);
+                    }
+                    break;
+                }
+                if (cur_kind(p) == tokens::TK_IDENT()) {
+                    target_tok = advance(p);
+                } else {
+                    let _ = advance(p);
+                }
             }
             let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
-            ast::ast_add_child(p.pool, prog, ast::ast_new(p.pool, ast::AST_USE(), ln, cl));
+            let un: i32 = ast::ast_new(p.pool, ast::AST_USE(), ln, cl);
+            let up: pointer(ast::AstNode) = ast::ast_get(p.pool, un);
+            up.tok_idx = target_tok;
+            up.type_tok = alias_tok;
+            ast::ast_add_child(p.pool, prog, un);
             continue;
         }
 
         if (k == tokens::TK_KEYWORD() &&
             (cur_eq(p, "public") || cur_eq(p, "package") ||
              cur_eq(p, "private") || cur_eq(p, "export"))) {
+            if (cur_eq(p, "public") || cur_eq(p, "export")) { pending_vis = 2; }
+            elseif (cur_eq(p, "package")) { pending_vis = 1; }
+            else { pending_vis = 0; }
             let _ = advance(p);
             continue;
         }
@@ -828,28 +849,38 @@ public function parse_program(p: pointer(Parser)): i32 {
         }
 
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "enum")) {
-            ast::ast_add_child(p.pool, prog, parse_enum_decl(p));
+            let en: i32 = parse_enum_decl(p);
+            if (en >= 0) {
+                let ep: pointer(ast::AstNode) = ast::ast_get(p.pool, en);
+                ep.flags = ep.flags + pending_vis * 8;
+            }
+            pending_vis = 0;
+            ast::ast_add_child(p.pool, prog, en);
             continue;
         }
 
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "extern")) {
             let fn: i32 = parse_func_or_extern(p, 1);
-            if (pending_must_use && fn >= 0) {
+            if (fn >= 0) {
                 let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fn);
-                fp.flags = fp.flags + 4;
+                if (pending_must_use) { fp.flags = fp.flags + 4; }
+                fp.flags = fp.flags + pending_vis * 8;
                 pending_must_use = 0;
             }
+            pending_vis = 0;
             ast::ast_add_child(p.pool, prog, fn);
             continue;
         }
 
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "function")) {
             let fn: i32 = parse_func_or_extern(p, 0);
-            if (pending_must_use && fn >= 0) {
+            if (fn >= 0) {
                 let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fn);
-                fp.flags = fp.flags + 4;
+                if (pending_must_use) { fp.flags = fp.flags + 4; }
+                fp.flags = fp.flags + pending_vis * 8;
                 pending_must_use = 0;
             }
+            pending_vis = 0;
             ast::ast_add_child(p.pool, prog, fn);
             continue;
         }
@@ -858,16 +889,23 @@ public function parse_program(p: pointer(Parser)): i32 {
             let st: i32 = parse_struct_decl(p);
             if (st >= 0) {
                 let sp: pointer(ast::AstNode) = ast::ast_get(p.pool, st);
-                sp.flags = pending_layout + pending_must_use * 4;
+                sp.flags = pending_layout + pending_must_use * 4 + pending_vis * 8;
                 pending_layout = 0;
                 pending_must_use = 0;
             }
+            pending_vis = 0;
             ast::ast_add_child(p.pool, prog, st);
             continue;
         }
 
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "let")) {
-            ast::ast_add_child(p.pool, prog, parse_var_decl(p));
+            let vd: i32 = parse_var_decl(p);
+            if (vd >= 0) {
+                let vp: pointer(ast::AstNode) = ast::ast_get(p.pool, vd);
+                vp.flags = vp.flags + pending_vis * 8;
+            }
+            pending_vis = 0;
+            ast::ast_add_child(p.pool, prog, vd);
             continue;
         }
 
