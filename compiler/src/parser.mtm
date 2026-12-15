@@ -195,6 +195,18 @@ function parse_primary(p: pointer(Parser)): i32 {
         return n;
     }
 
+    if (k == tokens::TK_KEYWORD() && cur_eq(p, "offset_of")) {
+        let _ = advance(p);
+        let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '('");
+        let n: i32 = ast::ast_new(p.pool, ast::AST_OFFSETOF(), ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        np.type_tok = expect_kind(p, tokens::TK_IDENT(), "expected struct name");
+        let _ = expect_kind(p, tokens::TK_COMMA(), "expected ','");
+        np.tok_idx = expect_kind(p, tokens::TK_IDENT(), "expected field name");
+        let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
+        return n;
+    }
+
     if (k == tokens::TK_KEYWORD() &&
         (cur_eq(p, "address") || cur_eq(p, "dereference"))) {
         let tidx: i32 = advance(p);
@@ -898,6 +910,10 @@ public function parse_program(p: pointer(Parser)): i32 {
         }
 
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "extern")) {
+            if (pending_layout != 0) {
+                diag::diag_error(ln, cl, "#[layout] must precede a struct or class");
+                pending_layout = 0;
+            }
             let fn: i32 = parse_func_or_extern(p, 1);
             if (fn >= 0) {
                 let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fn);
@@ -911,6 +927,10 @@ public function parse_program(p: pointer(Parser)): i32 {
         }
 
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "function")) {
+            if (pending_layout != 0) {
+                diag::diag_error(ln, cl, "#[layout] must precede a struct or class");
+                pending_layout = 0;
+            }
             let fn: i32 = parse_func_or_extern(p, 0);
             if (fn >= 0) {
                 let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fn);
@@ -967,6 +987,10 @@ public function parse_program(p: pointer(Parser)): i32 {
         }
 
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "let")) {
+            if (pending_layout != 0) {
+                diag::diag_error(ln, cl, "#[layout] must precede a struct or class");
+                pending_layout = 0;
+            }
             let vd: i32 = parse_var_decl(p);
             if (vd >= 0) {
                 let vp: pointer(ast::AstNode) = ast::ast_get(p.pool, vd);

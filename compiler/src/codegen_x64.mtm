@@ -289,6 +289,8 @@ struct CodegenCtx {
     // Defer stack (depth 128)
     defer_stmts: pointer(i32);
     defer_count: i32;
+    in_defer: i32;
+    defer_loop_depth: i32;
 }
 
 function span_eq(buf: pointer(byte), off1: i32, len1: i32, off2: i32, len2: i32): i32 {
@@ -819,6 +821,16 @@ function eval_const_int(cg: pointer(CodegenCtx), idx: i32, out_ok: pointer(i32))
         dereference(out_ok) = 1;
         return cast(i64, node_type_align(cg, np));
     }
+    if (np.kind == ast::AST_OFFSETOF()) {
+        let si: i32 = find_struct(cg, tok_off(cg, np.type_tok), tok_len(cg, np.type_tok));
+        let fi: i32 = find_struct_field(cg, si, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
+        if (fi >= 0) {
+            dereference(out_ok) = 1;
+            return cast(i64, dereference(cg.sr.fld_byte_offs + fi));
+        }
+        diag::diag_error(np.line, np.col, "unknown struct or field in offset_of");
+        return 0;
+    }
     if (np.kind == ast::AST_FIELD()) {
         let base: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
         if (base != null && base.kind == ast::AST_IDENT()) {
@@ -1233,7 +1245,7 @@ function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: pointer(i32)
     if (np == null) { return TY_I32(); }
     if (np.kind == ast::AST_NUMBER()) { return TY_I32(); }
     if (np.kind == ast::AST_STRING()) { return TY_STRING(); }
-    if (np.kind == ast::AST_SIZEOF() || np.kind == ast::AST_ALIGNOF()) { return TY_U64(); }
+    if (np.kind == ast::AST_SIZEOF() || np.kind == ast::AST_ALIGNOF() || np.kind == ast::AST_OFFSETOF()) { return TY_U64(); }
     if (np.kind == ast::AST_IDENT()) {
         let li: i32 = find_local_idx(cg, np.text_off, np.text_len);
         if (li >= 0) {
@@ -1519,6 +1531,21 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         let al: i32 = node_type_align(cg, np);
         ab_str(ab, "    mov rax, ");
         ab_int(ab, cast(i64, al));
+        ab_ch(ab, 10);
+        return;
+    }
+
+    if (np.kind == ast::AST_OFFSETOF()) {
+        let si: i32 = find_struct(cg, tok_off(cg, np.type_tok), tok_len(cg, np.type_tok));
+        let fi: i32 = find_struct_field(cg, si, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
+        let off_v: i32 = 0;
+        if (fi >= 0) {
+            off_v = dereference(cg.sr.fld_byte_offs + fi);
+        } else {
+            diag::diag_error(np.line, np.col, "unknown struct or field in offset_of");
+        }
+        ab_str(ab, "    mov rax, ");
+        ab_int(ab, cast(i64, off_v));
         ab_ch(ab, 10);
         return;
     }
@@ -1813,12 +1840,18 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
 }
 
 function unwind_defers(cg: pointer(CodegenCtx), target_base: i32): void {
+    let prev_in: i32 = cg.in_defer;
+    let prev_dld: i32 = cg.defer_loop_depth;
+    cg.in_defer = prev_in + 1;
+    cg.defer_loop_depth = cg.loop_depth;
     let i: i32 = cg.defer_count - 1;
     while (i >= target_base) {
         let st: i32 = dereference(cg.defer_stmts + i);
         emit_stmt(cg, st);
         i = i - 1;
     }
+    cg.in_defer = prev_in;
+    cg.defer_loop_depth = prev_dld;
 }
 
 function emit_block(cg: pointer(CodegenCtx), blk_idx: i32): void {
@@ -2293,6 +2326,10 @@ function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
     }
 
     if (np.kind == ast::AST_RETURN()) {
+        if (cg.in_defer > 0) {
+            diag::diag_error(np.line, np.col, "return is not allowed inside defer");
+            return;
+        }
         if (np.a >= 0) {
             emit_expr(cg, np.a);
         } else {
@@ -2356,6 +2393,10 @@ function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
     }
 
     if (np.kind == ast::AST_BREAK()) {
+        if (cg.in_defer > 0 && cg.loop_depth <= cg.defer_loop_depth) {
+            diag::diag_error(np.line, np.col, "break cannot escape defer");
+            return;
+        }
         if (cg.loop_depth > 0) {
             unwind_defers(cg, dereference(cg.defer_loop_bases + (cg.loop_depth - 1)));
             ab_str(ab, "    jmp ");
@@ -2366,6 +2407,10 @@ function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
     }
 
     if (np.kind == ast::AST_CONTINUE()) {
+        if (cg.in_defer > 0 && cg.loop_depth <= cg.defer_loop_depth) {
+            diag::diag_error(np.line, np.col, "continue cannot escape defer");
+            return;
+        }
         if (cg.loop_depth > 0) {
             unwind_defers(cg, dereference(cg.defer_loop_bases + (cg.loop_depth - 1)));
             ab_str(ab, "    jmp ");
@@ -2823,6 +2868,8 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
 
     cg.defer_stmts = cast(pointer(i32), malloc(128 * 4));
     cg.defer_count = 0;
+    cg.in_defer = 0;
+    cg.defer_loop_depth = 0;
 
     defer free(cast(pointer(byte), cg.loc_offs));
     defer free(cast(pointer(byte), cg.loc_lens));
