@@ -6,6 +6,8 @@ import "fileio";
 use compiler::diag;
 use compiler::tokens;
 use compiler::lexer;
+use compiler::ast;
+use compiler::parser;
 
 extern function malloc(size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
@@ -63,27 +65,38 @@ function main(): i32 {
         return 1;
     }
 
-    let kw: i32 = 0;
-    let id: i32 = 0;
-    let num: i32 = 0;
-    let str_cnt: i32 = 0;
-    let scope_cnt: i32 = 0;
-    let i: i32 = 0;
-    while (i < tl.count) {
-        let k: i32 = dereference(tl.kinds + i);
-        if (k == tokens::TK_KEYWORD()) { kw = kw + 1; }
-        elseif (k == tokens::TK_IDENT()) { id = id + 1; }
-        elseif (k == tokens::TK_NUMBER()) { num = num + 1; }
-        elseif (k == tokens::TK_STRING()) { str_cnt = str_cnt + 1; }
-        elseif (k == tokens::TK_SCOPE()) { scope_cnt = scope_cnt + 1; }
-        i = i + 1;
+    let pool: ast::AstPool;
+    ast::ast_pool_init(address(pool));
+    defer ast::ast_pool_free(address(pool));
+
+    let p: parser::Parser;
+    parser::parser_init(address(p), src, address(tl), address(pool));
+    let prog: i32 = parser::parse_program(address(p));
+
+    if (diag::diag_error_count() > 0) {
+        print("error:");
+        print(diag::diag_last_line());
+        print(":");
+        print(diag::diag_last_col());
+        print(": ");
+        println(diag::diag_last_msg());
+        return 1;
+    }
+
+    let pp: pointer(ast::AstNode) = ast::ast_get(address(pool), prog);
+    let fn_count: i32 = 0;
+    let cur: i32 = pp.child_head;
+    while (cur >= 0) {
+        let cp: pointer(ast::AstNode) = ast::ast_get(address(pool), cur);
+        if (cp.kind == ast::AST_FUNC_DEF()) {
+            fn_count = fn_count + 1;
+        }
+        cur = cp.next;
     }
 
     println(tl.count);
-    println(kw);
-    println(id);
-    println(num);
-    println(str_cnt);
-    println(scope_cnt);
+    println(pool.count);
+    println(pp.child_count);
+    println(fn_count);
     return 0;
 }

@@ -2,7 +2,7 @@ namespace compiler::tokens;
 
 import "stdio";
 
-// Core token kind constants (aligned with src/tokens.h)
+// Core token kind constants
 public function TK_EOF(): i32 { return 0; }
 public function TK_IDENT(): i32 { return 1; }
 public function TK_NUMBER(): i32 { return 2; }
@@ -11,7 +11,35 @@ public function TK_KEYWORD(): i32 { return 4; }
 public function TK_SYMBOL(): i32 { return 5; }
 public function TK_SCOPE(): i32 { return 6; }
 
-function buf_eq_lit(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
+// Punctuation & operators (10+)
+public function TK_LPAREN(): i32 { return 10; }
+public function TK_RPAREN(): i32 { return 11; }
+public function TK_LBRACE(): i32 { return 12; }
+public function TK_RBRACE(): i32 { return 13; }
+public function TK_LBRACKET(): i32 { return 14; }
+public function TK_RBRACKET(): i32 { return 15; }
+public function TK_SEMICOLON(): i32 { return 16; }
+public function TK_COLON(): i32 { return 17; }
+public function TK_COMMA(): i32 { return 18; }
+public function TK_DOT(): i32 { return 19; }
+public function TK_ASSIGN(): i32 { return 20; }
+public function TK_PLUS(): i32 { return 21; }
+public function TK_MINUS(): i32 { return 22; }
+public function TK_STAR(): i32 { return 23; }
+public function TK_SLASH(): i32 { return 24; }
+public function TK_PERCENT(): i32 { return 25; }
+public function TK_EQ(): i32 { return 26; }
+public function TK_NE(): i32 { return 27; }
+public function TK_LT(): i32 { return 28; }
+public function TK_LE(): i32 { return 29; }
+public function TK_GT(): i32 { return 30; }
+public function TK_GE(): i32 { return 31; }
+public function TK_AND(): i32 { return 32; }
+public function TK_OR(): i32 { return 33; }
+public function TK_BANG(): i32 { return 34; }
+public function TK_HASH(): i32 { return 35; }
+
+public function buf_eq_lit(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
     let n: i32 = stdio::str_len(lit);
     if (len != n) { return 0; }
     let i: i32 = 0;
@@ -29,6 +57,7 @@ public function is_keyword_span(buf: pointer(byte), off: i32, len: i32): i32 {
     if (buf_eq_lit(buf, off, len, "let")) { return 1; }
     if (buf_eq_lit(buf, off, len, "if")) { return 1; }
     if (buf_eq_lit(buf, off, len, "else")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "elseif")) { return 1; }
     if (buf_eq_lit(buf, off, len, "while")) { return 1; }
     if (buf_eq_lit(buf, off, len, "return")) { return 1; }
     if (buf_eq_lit(buf, off, len, "break")) { return 1; }

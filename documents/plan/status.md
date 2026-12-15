@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.69
+version: 0.70
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0051 落地 T-17 Phase 2 `compiler/` AST 内存池与递归下降解析器（`ast` + `parser`）。** 升级 `tokens`/`lexer` 全量运算符，新增 `AstPool`（按 `size_of(AstNode)` 步长动态扩容）与 `Parser`（顶层声明/语句/优先级表达式），并修复 `irgen.c` 对跨模块函数返回 `pointer(Struct)` 误判为结构体按值返回的问题（`tests/compiler_pkg/` 5/5 通过）。
 
 > **TC-0050 落地 T-17 Phase 2 `compiler/` 多模块自举工程骨架（`diag` / `tokens` / `lexer` / `driver`）。** 使用 `[[module]]` + `namespace`/`use` + `defer` + 堆动态扩容 `TokenList`（`malloc`/`realloc`/`free`）实现词法分析器与 CLI 驱动，并顺带修复 `module.c` 对 `AST_DEFER` 与 `elseif` 的命名空间重写漏改及库单元 `malloc`/`realloc`/`free` 导出/外部声明问题（`tests/compiler_pkg/` 4/4 通过）。
 

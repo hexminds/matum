@@ -1435,8 +1435,8 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
     if (!decl && strcmp(name, "read_file_arg") != 0)
         return ir_imm(0, TYPE_I32);
 
-    if (decl && decl->type == AST_EXTERN_DECL && decl->is_extern_decl &&
-        (decl->func_ret_type == TYPE_STRUCT || decl->ret_struct_name)) {
+    if (decl && decl->type == AST_EXTERN_DECL && decl->is_extern_decl == 1 &&
+        decl->func_ret_type == TYPE_STRUCT) {
         irgen_error_at(node, "struct by value is not supported for extern functions");
     }
 

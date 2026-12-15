@@ -17,6 +17,15 @@ deps = ["diag", "tokens"]
 sources = ["src/lexer.mtm"]
 
 [[module]]
+name = "ast"
+sources = ["src/ast.mtm"]
+
+[[module]]
+name = "parser"
+deps = ["diag", "tokens", "lexer", "ast"]
+sources = ["src/parser.mtm"]
+
+[[module]]
 name = "driver"
-deps = ["diag", "tokens", "lexer"]
+deps = ["diag", "tokens", "lexer", "ast", "parser"]
 sources = ["src/main.mtm"]

@@ -1,0 +1,125 @@
+namespace compiler::ast;
+
+extern function malloc(size: usize): pointer(byte);
+extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
+extern function free(p: pointer(byte)): void;
+
+public function AST_PROGRAM(): i32 { return 1; }
+public function AST_NAMESPACE(): i32 { return 2; }
+public function AST_IMPORT(): i32 { return 3; }
+public function AST_USE(): i32 { return 4; }
+public function AST_FUNC_DEF(): i32 { return 5; }
+public function AST_EXTERN_DECL(): i32 { return 6; }
+public function AST_STRUCT_DECL(): i32 { return 7; }
+public function AST_VAR_DECL(): i32 { return 8; }
+public function AST_BLOCK(): i32 { return 9; }
+public function AST_IF(): i32 { return 10; }
+public function AST_WHILE(): i32 { return 11; }
+public function AST_RETURN(): i32 { return 12; }
+public function AST_BREAK(): i32 { return 13; }
+public function AST_CONTINUE(): i32 { return 14; }
+public function AST_DEFER(): i32 { return 15; }
+public function AST_EXPR_STMT(): i32 { return 16; }
+public function AST_ASSIGN(): i32 { return 17; }
+public function AST_CALL(): i32 { return 18; }
+public function AST_BINARY(): i32 { return 19; }
+public function AST_UNARY(): i32 { return 20; }
+public function AST_IDENT(): i32 { return 21; }
+public function AST_NUMBER(): i32 { return 22; }
+public function AST_STRING(): i32 { return 23; }
+public function AST_FIELD(): i32 { return 24; }
+public function AST_INDEX(): i32 { return 25; }
+public function AST_CAST(): i32 { return 26; }
+public function AST_PARAM(): i32 { return 27; }
+public function AST_FIELD_DECL(): i32 { return 28; }
+public function AST_STATIC_ASSERT(): i32 { return 29; }
+
+public struct AstNode {
+    kind: i32;
+    line: i32;
+    col: i32;
+    tok_idx: i32;
+    text_off: i32;
+    text_len: i32;
+    a: i32;
+    b: i32;
+    c: i32;
+    next: i32;
+    child_head: i32;
+    child_tail: i32;
+    child_count: i32;
+}
+
+public struct AstPool {
+    nodes: pointer(AstNode);
+    count: i32;
+    cap: i32;
+}
+
+public function ast_pool_init(pool: pointer(AstPool)): void {
+    pool.cap = 256;
+    pool.count = 0;
+    pool.nodes = cast(pointer(AstNode), malloc(cast(usize, pool.cap) * size_of(AstNode)));
+}
+
+public function ast_pool_free(pool: pointer(AstPool)): void {
+    if (pool == null) { return; }
+    if (pool.nodes != null) {
+        free(cast(pointer(byte), pool.nodes));
+        pool.nodes = null;
+    }
+    pool.count = 0;
+    pool.cap = 0;
+}
+
+function ast_ptr_at(pool: pointer(AstPool), idx: i32): pointer(AstNode) {
+    let base: usize = cast(usize, pool.nodes);
+    let addr: usize = base + cast(usize, idx) * size_of(AstNode);
+    return cast(pointer(AstNode), addr);
+}
+
+public function ast_new(pool: pointer(AstPool), kind: i32, line: i32, col: i32): i32 {
+    if (pool.count >= pool.cap) {
+        let nc: i32 = pool.cap * 2;
+        pool.nodes = cast(pointer(AstNode), realloc(cast(pointer(byte), pool.nodes), cast(usize, nc) * size_of(AstNode)));
+        pool.cap = nc;
+    }
+    let idx: i32 = pool.count;
+    pool.count = idx + 1;
+    let np: pointer(AstNode) = ast_ptr_at(pool, idx);
+    np.kind = kind;
+    np.line = line;
+    np.col = col;
+    np.tok_idx = -1;
+    np.text_off = 0;
+    np.text_len = 0;
+    np.a = -1;
+    np.b = -1;
+    np.c = -1;
+    np.next = -1;
+    np.child_head = -1;
+    np.child_tail = -1;
+    np.child_count = 0;
+    return idx;
+}
+
+public function ast_get(pool: pointer(AstPool), idx: i32): pointer(AstNode) {
+    if (idx < 0 || idx >= pool.count) { return null; }
+    return ast_ptr_at(pool, idx);
+}
+
+public function ast_add_child(pool: pointer(AstPool), parent: i32, child: i32): void {
+    if (parent < 0 || child < 0) { return; }
+    let p: pointer(AstNode) = ast_ptr_at(pool, parent);
+    let c: pointer(AstNode) = ast_ptr_at(pool, child);
+    c.next = -1;
+    if (p.child_head < 0) {
+        p.child_head = child;
+        p.child_tail = child;
+    } else {
+        let tail: pointer(AstNode) = ast_ptr_at(pool, p.child_tail);
+        tail.next = child;
+        p.child_tail = child;
+    }
+    p.child_count = p.child_count + 1;
+}

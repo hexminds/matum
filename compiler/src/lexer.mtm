@@ -200,16 +200,64 @@ public function lex_source(src: pointer(byte), src_len: i32, tl: pointer(TokenLi
             continue;
         }
 
-        // ::
-        if (ch == 58 && i + 1 < src_len && cast(i32, dereference(src + (i + 1))) == 58) {
+        // Two-character operators: :: == != <= >= && ||
+        let next_ch: i32 = 0;
+        if (i + 1 < src_len) {
+            next_ch = cast(i32, dereference(src + (i + 1)));
+        }
+        if (ch == 58 && next_ch == 58) {
             tok_push(tl, tokens::TK_SCOPE(), line, col, i, 2);
-            i = i + 2;
-            col = col + 2;
-            continue;
+            i = i + 2; col = col + 2; continue;
+        }
+        if (ch == 61 && next_ch == 61) {
+            tok_push(tl, tokens::TK_EQ(), line, col, i, 2);
+            i = i + 2; col = col + 2; continue;
+        }
+        if (ch == 33 && next_ch == 61) {
+            tok_push(tl, tokens::TK_NE(), line, col, i, 2);
+            i = i + 2; col = col + 2; continue;
+        }
+        if (ch == 60 && next_ch == 61) {
+            tok_push(tl, tokens::TK_LE(), line, col, i, 2);
+            i = i + 2; col = col + 2; continue;
+        }
+        if (ch == 62 && next_ch == 61) {
+            tok_push(tl, tokens::TK_GE(), line, col, i, 2);
+            i = i + 2; col = col + 2; continue;
+        }
+        if (ch == 38 && next_ch == 38) {
+            tok_push(tl, tokens::TK_AND(), line, col, i, 2);
+            i = i + 2; col = col + 2; continue;
+        }
+        if (ch == 124 && next_ch == 124) {
+            tok_push(tl, tokens::TK_OR(), line, col, i, 2);
+            i = i + 2; col = col + 2; continue;
         }
 
-        // Single/other operator or punctuation
-        tok_push(tl, tokens::TK_SYMBOL(), line, col, i, 1);
+        // Single-character punctuation & operators
+        let skind: i32 = tokens::TK_SYMBOL();
+        if (ch == 40) { skind = tokens::TK_LPAREN(); }
+        elseif (ch == 41) { skind = tokens::TK_RPAREN(); }
+        elseif (ch == 123) { skind = tokens::TK_LBRACE(); }
+        elseif (ch == 125) { skind = tokens::TK_RBRACE(); }
+        elseif (ch == 91) { skind = tokens::TK_LBRACKET(); }
+        elseif (ch == 93) { skind = tokens::TK_RBRACKET(); }
+        elseif (ch == 59) { skind = tokens::TK_SEMICOLON(); }
+        elseif (ch == 58) { skind = tokens::TK_COLON(); }
+        elseif (ch == 44) { skind = tokens::TK_COMMA(); }
+        elseif (ch == 46) { skind = tokens::TK_DOT(); }
+        elseif (ch == 61) { skind = tokens::TK_ASSIGN(); }
+        elseif (ch == 43) { skind = tokens::TK_PLUS(); }
+        elseif (ch == 45) { skind = tokens::TK_MINUS(); }
+        elseif (ch == 42) { skind = tokens::TK_STAR(); }
+        elseif (ch == 47) { skind = tokens::TK_SLASH(); }
+        elseif (ch == 37) { skind = tokens::TK_PERCENT(); }
+        elseif (ch == 60) { skind = tokens::TK_LT(); }
+        elseif (ch == 62) { skind = tokens::TK_GT(); }
+        elseif (ch == 33) { skind = tokens::TK_BANG(); }
+        elseif (ch == 35) { skind = tokens::TK_HASH(); }
+
+        tok_push(tl, skind, line, col, i, 1);
         i = i + 1;
         col = col + 1;
     }
