@@ -31,6 +31,21 @@ deps = ["diag", "tokens", "lexer", "ast"]
 sources = ["src/codegen_x64.mtm"]
 
 [[module]]
+name = "pkg_meta"
+deps = ["tokens"]
+sources = ["src/pkg_meta.mtm"]
+
+[[module]]
+name = "pkg_verify"
+deps = ["pkg_meta"]
+sources = ["src/pkg_verify.mtm"]
+
+[[module]]
+name = "pkg_fetch"
+deps = ["pkg_meta", "pkg_verify"]
+sources = ["src/pkg_fetch.mtm"]
+
+[[module]]
 name = "driver"
-deps = ["diag", "tokens", "lexer", "ast", "parser", "codegen_x64"]
+deps = ["diag", "tokens", "lexer", "ast", "parser", "codegen_x64", "pkg_meta", "pkg_verify", "pkg_fetch"]
 sources = ["src/main.mtm"]

@@ -1,0 +1,719 @@
+namespace compiler::pkg_verify;
+
+import "sys";
+import "stdio";
+
+use compiler::pkg_meta;
+
+extern function malloc(size: usize): pointer(byte);
+extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
+extern function free(p: pointer(byte)): void;
+extern function GetFileAttributesA(lpFileName: pointer(byte)): u32;
+extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): usize;
+extern function FindNextFileA(hFindFile: usize, lpFindFileData: pointer(byte)): i32;
+extern function FindClose(hFindFile: usize): i32;
+extern function CreateFileA(lpFileName: pointer(byte), dwDesiredAccess: u32, dwShareMode: u32, lpSecurityAttributes: pointer(byte), dwCreationDisposition: u32, dwFlagsAndAttributes: u32, hTemplateFile: usize): usize;
+extern function ReadFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToRead: u32, lpNumberOfBytesRead: pointer(u32), lpOverlapped: pointer(byte)): i32;
+extern function CloseHandle(hObject: usize): i32;
+
+// ============================================================
+// SHA-256 (FIPS 180-4)
+// ============================================================
+
+public struct Sha256Ctx {
+    h: pointer(u32);
+    total: u64;
+    buf: pointer(byte);
+    buf_len: i32;
+}
+
+function rotr32(x: u32, n: i32): u32 {
+    return (x >> cast(u32, n)) | (x << cast(u32, 32 - n));
+}
+
+function fill_sha_k(k: pointer(u32)): void {
+    dereference(k + 0) = cast(u32, 0x428a2f98);
+    dereference(k + 1) = cast(u32, 0x71374491);
+    dereference(k + 2) = cast(u32, 0xb5c0fbcf);
+    dereference(k + 3) = cast(u32, 0xe9b5dba5);
+    dereference(k + 4) = cast(u32, 0x3956c25b);
+    dereference(k + 5) = cast(u32, 0x59f111f1);
+    dereference(k + 6) = cast(u32, 0x923f82a4);
+    dereference(k + 7) = cast(u32, 0xab1c5ed5);
+    dereference(k + 8) = cast(u32, 0xd807aa98);
+    dereference(k + 9) = cast(u32, 0x12835b01);
+    dereference(k + 10) = cast(u32, 0x243185be);
+    dereference(k + 11) = cast(u32, 0x550c7dc3);
+    dereference(k + 12) = cast(u32, 0x72be5d74);
+    dereference(k + 13) = cast(u32, 0x80deb1fe);
+    dereference(k + 14) = cast(u32, 0x9bdc06a7);
+    dereference(k + 15) = cast(u32, 0xc19bf174);
+    dereference(k + 16) = cast(u32, 0xe49b69c1);
+    dereference(k + 17) = cast(u32, 0xefbe4786);
+    dereference(k + 18) = cast(u32, 0x0fc19dc6);
+    dereference(k + 19) = cast(u32, 0x240ca1cc);
+    dereference(k + 20) = cast(u32, 0x2de92c6f);
+    dereference(k + 21) = cast(u32, 0x4a7484aa);
+    dereference(k + 22) = cast(u32, 0x5cb0a9dc);
+    dereference(k + 23) = cast(u32, 0x76f988da);
+    dereference(k + 24) = cast(u32, 0x983e5152);
+    dereference(k + 25) = cast(u32, 0xa831c66d);
+    dereference(k + 26) = cast(u32, 0xb00327c8);
+    dereference(k + 27) = cast(u32, 0xbf597fc7);
+    dereference(k + 28) = cast(u32, 0xc6e00bf3);
+    dereference(k + 29) = cast(u32, 0xd5a79147);
+    dereference(k + 30) = cast(u32, 0x06ca6351);
+    dereference(k + 31) = cast(u32, 0x14292967);
+    dereference(k + 32) = cast(u32, 0x27b70a85);
+    dereference(k + 33) = cast(u32, 0x2e1b2138);
+    dereference(k + 34) = cast(u32, 0x4d2c6dfc);
+    dereference(k + 35) = cast(u32, 0x53380d13);
+    dereference(k + 36) = cast(u32, 0x650a7354);
+    dereference(k + 37) = cast(u32, 0x766a0abb);
+    dereference(k + 38) = cast(u32, 0x81c2c92e);
+    dereference(k + 39) = cast(u32, 0x92722c85);
+    dereference(k + 40) = cast(u32, 0xa2bfe8a1);
+    dereference(k + 41) = cast(u32, 0xa81a664b);
+    dereference(k + 42) = cast(u32, 0xc24b8b70);
+    dereference(k + 43) = cast(u32, 0xc76c51a3);
+    dereference(k + 44) = cast(u32, 0xd192e819);
+    dereference(k + 45) = cast(u32, 0xd6990624);
+    dereference(k + 46) = cast(u32, 0xf40e3585);
+    dereference(k + 47) = cast(u32, 0x106aa070);
+    dereference(k + 48) = cast(u32, 0x19a4c116);
+    dereference(k + 49) = cast(u32, 0x1e376c08);
+    dereference(k + 50) = cast(u32, 0x2748774c);
+    dereference(k + 51) = cast(u32, 0x34b0bcb5);
+    dereference(k + 52) = cast(u32, 0x391c0cb3);
+    dereference(k + 53) = cast(u32, 0x4ed8aa4a);
+    dereference(k + 54) = cast(u32, 0x5b9cca4f);
+    dereference(k + 55) = cast(u32, 0x682e6ff3);
+    dereference(k + 56) = cast(u32, 0x748f82ee);
+    dereference(k + 57) = cast(u32, 0x78a5636f);
+    dereference(k + 58) = cast(u32, 0x84c87814);
+    dereference(k + 59) = cast(u32, 0x8cc70208);
+    dereference(k + 60) = cast(u32, 0x90befffa);
+    dereference(k + 61) = cast(u32, 0xa4506ceb);
+    dereference(k + 62) = cast(u32, 0xbef9a3f7);
+    dereference(k + 63) = cast(u32, 0xc67178f2);
+}
+
+function sha256_compress(ctx: pointer(Sha256Ctx), block: pointer(byte)): void {
+    let w: u32[64];
+    let k: u32[64];
+    fill_sha_k(address(k[0]));
+
+    let i: i32 = 0;
+    while (i < 16) {
+        let b0: u32 = cast(u32, dereference(block + (i * 4)));
+        let b1: u32 = cast(u32, dereference(block + (i * 4 + 1)));
+        let b2: u32 = cast(u32, dereference(block + (i * 4 + 2)));
+        let b3: u32 = cast(u32, dereference(block + (i * 4 + 3)));
+        w[i] = (b0 << cast(u32, 24)) | (b1 << cast(u32, 16)) | (b2 << cast(u32, 8)) | b3;
+        i = i + 1;
+    }
+    while (i < 64) {
+        let x15: u32 = w[i - 15];
+        let s0: u32 = rotr32(x15, 7) ^ rotr32(x15, 18) ^ (x15 >> cast(u32, 3));
+        let x2: u32 = w[i - 2];
+        let s1: u32 = rotr32(x2, 17) ^ rotr32(x2, 19) ^ (x2 >> cast(u32, 10));
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        i = i + 1;
+    }
+
+    let a: u32 = dereference(ctx.h + 0);
+    let b: u32 = dereference(ctx.h + 1);
+    let c: u32 = dereference(ctx.h + 2);
+    let d: u32 = dereference(ctx.h + 3);
+    let e: u32 = dereference(ctx.h + 4);
+    let f: u32 = dereference(ctx.h + 5);
+    let g: u32 = dereference(ctx.h + 6);
+    let h: u32 = dereference(ctx.h + 7);
+
+    i = 0;
+    while (i < 64) {
+        let S1: u32 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
+        let note: u32 = e ^ cast(u32, 0xffffffff);
+        let ch: u32 = (e & f) ^ (note & g);
+        let t1: u32 = h + S1 + ch + k[i] + w[i];
+        let S0: u32 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
+        let maj: u32 = (a & b) ^ (a & c) ^ (b & c);
+        let t2: u32 = S0 + maj;
+        h = g;
+        g = f;
+        f = e;
+        e = d + t1;
+        d = c;
+        c = b;
+        b = a;
+        a = t1 + t2;
+        i = i + 1;
+    }
+
+    dereference(ctx.h + 0) = dereference(ctx.h + 0) + a;
+    dereference(ctx.h + 1) = dereference(ctx.h + 1) + b;
+    dereference(ctx.h + 2) = dereference(ctx.h + 2) + c;
+    dereference(ctx.h + 3) = dereference(ctx.h + 3) + d;
+    dereference(ctx.h + 4) = dereference(ctx.h + 4) + e;
+    dereference(ctx.h + 5) = dereference(ctx.h + 5) + f;
+    dereference(ctx.h + 6) = dereference(ctx.h + 6) + g;
+    dereference(ctx.h + 7) = dereference(ctx.h + 7) + h;
+}
+
+public function sha256_init(ctx: pointer(Sha256Ctx)): void {
+    ctx.h = cast(pointer(u32), malloc(cast(usize, 32)));
+    ctx.buf = malloc(cast(usize, 64));
+    dereference(ctx.h + 0) = cast(u32, 0x6a09e667);
+    dereference(ctx.h + 1) = cast(u32, 0xbb67ae85);
+    dereference(ctx.h + 2) = cast(u32, 0x3c6ef372);
+    dereference(ctx.h + 3) = cast(u32, 0xa54ff53a);
+    dereference(ctx.h + 4) = cast(u32, 0x510e527f);
+    dereference(ctx.h + 5) = cast(u32, 0x9b05688c);
+    dereference(ctx.h + 6) = cast(u32, 0x1f83d9ab);
+    dereference(ctx.h + 7) = cast(u32, 0x5be0cd19);
+    ctx.total = cast(u64, 0);
+    ctx.buf_len = 0;
+}
+
+public function sha256_update(ctx: pointer(Sha256Ctx), data: pointer(byte), len: i32): void {
+    let p: pointer(byte) = data;
+    let rem: i32 = len;
+    ctx.total = ctx.total + cast(u64, len);
+    while (rem > 0) {
+        let take: i32 = 64 - ctx.buf_len;
+        if (take > rem) { take = rem; }
+        let j: i32 = 0;
+        while (j < take) {
+            dereference(ctx.buf + (ctx.buf_len + j)) = dereference(p + j);
+            j = j + 1;
+        }
+        ctx.buf_len = ctx.buf_len + take;
+        p = p + take;
+        rem = rem - take;
+        if (ctx.buf_len == 64) {
+            sha256_compress(ctx, ctx.buf);
+            ctx.buf_len = 0;
+        }
+    }
+}
+
+public function sha256_final(ctx: pointer(Sha256Ctx), out: pointer(byte)): void {
+    let bits: u64 = ctx.total * cast(u64, 8);
+    let pad: u8[72];
+    let i: i32 = 0;
+    while (i < 72) {
+        pad[i] = cast(u8, 0);
+        i = i + 1;
+    }
+    pad[0] = cast(u8, 0x80);
+    let pad_len: i32 = 56 - ctx.buf_len;
+    if (ctx.buf_len >= 56) {
+        pad_len = 120 - ctx.buf_len;
+    }
+    sha256_update(ctx, address(pad[0]), pad_len);
+
+    let len_be: u8[8];
+    i = 0;
+    while (i < 8) {
+        len_be[i] = cast(u8, (bits >> cast(u64, 56 - i * 8)) & cast(u64, 0xff));
+        i = i + 1;
+    }
+    sha256_update(ctx, address(len_be[0]), 8);
+
+    i = 0;
+    while (i < 8) {
+        let hv: u32 = dereference(ctx.h + i);
+        dereference(out + (i * 4 + 0)) = cast(byte, (hv >> cast(u32, 24)) & cast(u32, 0xff));
+        dereference(out + (i * 4 + 1)) = cast(byte, (hv >> cast(u32, 16)) & cast(u32, 0xff));
+        dereference(out + (i * 4 + 2)) = cast(byte, (hv >> cast(u32, 8)) & cast(u32, 0xff));
+        dereference(out + (i * 4 + 3)) = cast(byte, hv & cast(u32, 0xff));
+        i = i + 1;
+    }
+    if (ctx.h != null) { free(cast(pointer(byte), ctx.h)); ctx.h = null; }
+    if (ctx.buf != null) { free(ctx.buf); ctx.buf = null; }
+}
+
+function digest_to_hex(digest: pointer(byte), out_hex: pointer(byte)): void {
+    let i: i32 = 0;
+    while (i < 32) {
+        let b: i32 = cast(i32, dereference(digest + i)) & 255;
+        let hi: i32 = (b >> 4) & 15;
+        let lo: i32 = b & 15;
+        let ch: i32 = 48 + hi;
+        if (hi >= 10) { ch = 87 + hi; }
+        let cl: i32 = 48 + lo;
+        if (lo >= 10) { cl = 87 + lo; }
+        dereference(out_hex + (i * 2)) = cast(byte, ch);
+        dereference(out_hex + (i * 2 + 1)) = cast(byte, cl);
+        i = i + 1;
+    }
+    dereference(out_hex + 64) = cast(byte, 0);
+}
+
+public function sha256_hex(data: pointer(byte), len: i32, out_hex: pointer(byte)): void {
+    let ctx: Sha256Ctx;
+    let digest: u8[32];
+    sha256_init(address(ctx));
+    sha256_update(address(ctx), data, len);
+    sha256_final(address(ctx), address(digest[0]));
+    digest_to_hex(address(digest[0]), out_hex);
+}
+
+// ============================================================
+// Tree Checksum (ADR-0019 D3)
+// ============================================================
+
+struct CkEntry {
+    rel: pointer(byte);
+    size: u64;
+    hex: pointer(byte);
+}
+
+struct CkWalk {
+    items: pointer(CkEntry);
+    count: i32;
+    cap: i32;
+    ok: i32;
+}
+
+function ck_entry_at(base: pointer(CkEntry), idx: i32): pointer(CkEntry) {
+    let bp: pointer(byte) = cast(pointer(byte), base);
+    let off: usize = cast(usize, idx) * size_of(CkEntry);
+    return cast(pointer(CkEntry), bp + off);
+}
+
+function ck_list_add(w: pointer(CkWalk), rel: pointer(byte), sz: u64, hex: pointer(byte)): i32 {
+    if (w.count >= w.cap) {
+        let ncap: i32 = 16;
+        if (w.cap > 0) { ncap = w.cap * 2; }
+        let nbytes: usize = cast(usize, ncap) * size_of(CkEntry);
+        let tmp: pointer(CkEntry) = null;
+        if (w.items == null) {
+            tmp = cast(pointer(CkEntry), malloc(nbytes));
+        } else {
+            tmp = cast(pointer(CkEntry), realloc(cast(pointer(byte), w.items), nbytes));
+        }
+        if (tmp == null) { return 0; }
+        w.items = tmp;
+        w.cap = ncap;
+    }
+    let ep: pointer(CkEntry) = ck_entry_at(w.items, w.count);
+    ep.rel = pkg_meta::pm_strdup(rel);
+    if (ep.rel == null) { return 0; }
+    ep.size = sz;
+    ep.hex = pkg_meta::pm_strndup(hex, 64);
+    if (ep.hex == null) { free(ep.rel); return 0; }
+    w.count = w.count + 1;
+    return 1;
+}
+
+function ck_read_bytes(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
+    let h: usize = CreateFileA(path, cast(u32, 0x80000000), cast(u32, 1), null, cast(u32, 3), cast(u32, 0x80), cast(usize, 0));
+    if (h == cast(usize, -1)) { return null; }
+    let cap: i32 = 4096;
+    let buf: pointer(byte) = malloc(cast(usize, cap));
+    if (buf == null) {
+        let _ = CloseHandle(h);
+        return null;
+    }
+    let total: i32 = 0;
+    while (1) {
+        if (total + 4096 > cap) {
+            let ncap: i32 = cap * 2;
+            let nbuf: pointer(byte) = realloc(buf, cast(usize, ncap));
+            if (nbuf == null) {
+                free(buf);
+                let _ = CloseHandle(h);
+                return null;
+            }
+            buf = nbuf;
+            cap = ncap;
+        }
+        let nr: u32 = cast(u32, 0);
+        let ok: i32 = ReadFile(h, buf + total, cast(u32, cap - total), address(nr), null);
+        if (ok == 0) {
+            free(buf);
+            let _ = CloseHandle(h);
+            return null;
+        }
+        if (nr == cast(u32, 0)) { break; }
+        total = total + cast(i32, nr);
+    }
+    let _ = CloseHandle(h);
+    dereference(out_len) = total;
+    return buf;
+}
+
+function ck_join_rel(out: pointer(byte), rel_dir: pointer(byte), name: pointer(byte)): void {
+    let pos: i32 = 0;
+    if (cast(i32, dereference(rel_dir)) != 0) {
+        let i: i32 = 0;
+        while (cast(i32, dereference(rel_dir + i)) != 0 && pos < 2040) {
+            dereference(out + pos) = dereference(rel_dir + i);
+            pos = pos + 1;
+            i = i + 1;
+        }
+        dereference(out + pos) = cast(byte, 47);
+        pos = pos + 1;
+    }
+    let j: i32 = 0;
+    while (cast(i32, dereference(name + j)) != 0 && pos < 2045) {
+        dereference(out + pos) = dereference(name + j);
+        pos = pos + 1;
+        j = j + 1;
+    }
+    dereference(out + pos) = cast(byte, 0);
+}
+
+function ck_join_abs(out: pointer(byte), dir: pointer(byte), tail: pointer(byte)): void {
+    let pos: i32 = 0;
+    let i: i32 = 0;
+    while (cast(i32, dereference(dir + i)) != 0 && pos < 2040) {
+        dereference(out + pos) = dereference(dir + i);
+        pos = pos + 1;
+        i = i + 1;
+    }
+    dereference(out + pos) = cast(byte, 47);
+    pos = pos + 1;
+    let j: i32 = 0;
+    while (cast(i32, dereference(tail + j)) != 0 && pos < 2045) {
+        dereference(out + pos) = dereference(tail + j);
+        pos = pos + 1;
+        j = j + 1;
+    }
+    dereference(out + pos) = cast(byte, 0);
+}
+
+function ck_walk_dir(w: pointer(CkWalk), abs_dir: pointer(byte), rel_dir: pointer(byte)): void {
+    if (w.ok == 0) { return; }
+    let pat: char[2048];
+    let star: char[2];
+    star[0] = cast(byte, 42);
+    star[1] = cast(byte, 0);
+    ck_join_abs(address(pat[0]), abs_dir, address(star[0]));
+
+    let fd: u8[320];
+    let h: usize = FindFirstFileA(address(pat[0]), address(fd[0]));
+    if (h == cast(usize, -1)) {
+        pkg_meta::pm_diag_q1(null, 0, "cannot read directory '", abs_dir, "'");
+        w.ok = 0;
+        return;
+    }
+
+    while (1) {
+        let attr: u32 = dereference(cast(pointer(u32), address(fd[0])));
+        let name: pointer(byte) = address(fd[0]) + 44;
+        if (cast(i32, dereference(name)) != 46) {
+            let is_sym: i32 = 0;
+            if ((attr & cast(u32, 0x400)) != cast(u32, 0)) { is_sym = 1; }
+            let is_dir: i32 = 0;
+            if ((attr & cast(u32, 0x10)) != cast(u32, 0)) { is_dir = 1; }
+
+            let rel: char[2048];
+            let abs: char[2048];
+            ck_join_rel(address(rel[0]), rel_dir, name);
+            ck_join_abs(address(abs[0]), abs_dir, name);
+
+            if (is_sym != 0) {
+                pkg_meta::pm_diag_q1(null, 0, "symbolic link '", address(rel[0]), "' is not allowed in a package tree");
+                w.ok = 0;
+                break;
+            }
+            if (is_dir != 0) {
+                ck_walk_dir(w, address(abs[0]), address(rel[0]));
+                if (w.ok == 0) { break; }
+            } elseif (cast(i32, dereference(rel_dir)) == 0 && pkg_meta::pm_streq_lit(name, "matum.lock") != 0) {
+                // skip matum.lock at root
+            } else {
+                let flen: i32 = 0;
+                let data: pointer(byte) = ck_read_bytes(address(abs[0]), address(flen));
+                if (data == null) {
+                    pkg_meta::pm_diag_q1(null, 0, "cannot read file '", address(rel[0]), "'");
+                    w.ok = 0;
+                    break;
+                }
+                let fhex: u8[65];
+                sha256_hex(data, flen, address(fhex[0]));
+                free(data);
+                if (ck_list_add(w, address(rel[0]), cast(u64, flen), address(fhex[0])) == 0) {
+                    w.ok = 0;
+                    break;
+                }
+            }
+        }
+        if (FindNextFileA(h, address(fd[0])) == 0) { break; }
+    }
+    let _ = FindClose(h);
+}
+
+function ck_sort_entries(items: pointer(CkEntry), count: i32): void {
+    let i: i32 = 1;
+    while (i < count) {
+        let j: i32 = i;
+        while (j > 0) {
+            let a: pointer(CkEntry) = ck_entry_at(items, j - 1);
+            let b: pointer(CkEntry) = ck_entry_at(items, j);
+            if (pkg_meta::pm_strcmp(a.rel, b.rel) <= 0) { break; }
+            let tmp_rel: pointer(byte) = a.rel;
+            let tmp_sz: u64 = a.size;
+            let tmp_hex: pointer(byte) = a.hex;
+            a.rel = b.rel;
+            a.size = b.size;
+            a.hex = b.hex;
+            b.rel = tmp_rel;
+            b.size = tmp_sz;
+            b.hex = tmp_hex;
+            j = j - 1;
+        }
+        i = i + 1;
+    }
+}
+
+public function checksum_tree(root: pointer(byte), out_hex: pointer(byte)): i32 {
+    if (root == null || cast(i32, dereference(root)) == 0) {
+        pkg_meta::pm_diag_q1(null, 0, "cannot read directory '", root, "'");
+        return 0;
+    }
+    let attr: u32 = GetFileAttributesA(root);
+    if (attr == cast(u32, 0xffffffff)) {
+        pkg_meta::pm_diag_q1(null, 0, "cannot read directory '", root, "'");
+        return 0;
+    }
+    if ((attr & cast(u32, 0x10)) == cast(u32, 0)) {
+        pkg_meta::pm_diag_q1(null, 0, "'", root, "' is not a directory");
+        return 0;
+    }
+
+    let w: CkWalk;
+    w.items = null;
+    w.count = 0;
+    w.cap = 0;
+    w.ok = 1;
+
+    let empty_str: char[1];
+    empty_str[0] = cast(byte, 0);
+    ck_walk_dir(address(w), root, address(empty_str[0]));
+
+    let rc: i32 = 0;
+    if (w.ok != 0) {
+        if (w.count > 1) {
+            ck_sort_entries(w.items, w.count);
+        }
+        let ctx: Sha256Ctx;
+        sha256_init(address(ctx));
+        let nul_b: u8[1];
+        nul_b[0] = cast(u8, 0);
+        let lf_b: u8[1];
+        lf_b[0] = cast(u8, 10);
+
+        let i: i32 = 0;
+        while (i < w.count) {
+            let ep: pointer(CkEntry) = ck_entry_at(w.items, i);
+            let rlen: i32 = pkg_meta::pm_strlen(ep.rel);
+            sha256_update(address(ctx), ep.rel, rlen);
+            sha256_update(address(ctx), address(nul_b[0]), 1);
+
+            let sbuf: char[32];
+            let rev: char[32];
+            let slen: i32 = 0;
+            let sz: u64 = ep.size;
+            if (sz == cast(u64, 0)) {
+                sbuf[0] = cast(byte, 48);
+                slen = 1;
+            } else {
+                let rn: i32 = 0;
+                while (sz > cast(u64, 0)) {
+                    rev[rn] = cast(byte, 48 + cast(i32, sz % cast(u64, 10)));
+                    rn = rn + 1;
+                    sz = sz / cast(u64, 10);
+                }
+                let k: i32 = 0;
+                while (k < rn) {
+                    sbuf[k] = rev[rn - 1 - k];
+                    k = k + 1;
+                }
+                slen = rn;
+            }
+            sha256_update(address(ctx), address(sbuf[0]), slen);
+            sha256_update(address(ctx), address(nul_b[0]), 1);
+            sha256_update(address(ctx), ep.hex, 64);
+            sha256_update(address(ctx), address(lf_b[0]), 1);
+            i = i + 1;
+        }
+        let digest: u8[32];
+        sha256_final(address(ctx), address(digest[0]));
+        digest_to_hex(address(digest[0]), out_hex);
+        rc = 1;
+    }
+
+    let i: i32 = 0;
+    while (i < w.count) {
+        let ep: pointer(CkEntry) = ck_entry_at(w.items, i);
+        if (ep.rel != null) { free(ep.rel); }
+        if (ep.hex != null) { free(ep.hex); }
+        i = i + 1;
+    }
+    if (w.items != null) { free(cast(pointer(byte), w.items)); }
+    return rc;
+}
+
+public function checksum_print(hex: pointer(byte)): void {
+    pkg_meta::pm_write_lit(-11, "sha256:");
+    pkg_meta::pm_write_cstr(-11, hex);
+    pkg_meta::pm_write_lit(-11, "\n");
+}
+
+// ============================================================
+// DepVerify (ADR-0019 D4)
+// ============================================================
+
+function lock_source_key(source: pointer(byte), out: pointer(byte), cap: i32): void {
+    if (pkg_meta::pm_starts_with_lit(source, "git:") != 0) {
+        let p: pointer(byte) = source + 4;
+        let hash: pointer(byte) = null;
+        let i: i32 = 0;
+        while (cast(i32, dereference(p + i)) != 0) {
+            if (cast(i32, dereference(p + i)) == 35) { hash = p + i; break; }
+            i = i + 1;
+        }
+        let len: i32 = pkg_meta::pm_strlen(source);
+        if (hash != null) { len = cast(i32, hash - source); }
+        if (len >= cap) { len = cap - 1; }
+        i = 0;
+        while (i < len) {
+            dereference(out + i) = dereference(source + i);
+            i = i + 1;
+        }
+        dereference(out + len) = cast(byte, 0);
+        return;
+    }
+    let len: i32 = pkg_meta::pm_strlen(source);
+    if (len >= cap) { len = cap - 1; }
+    let i: i32 = 0;
+    while (i < len) {
+        dereference(out + i) = dereference(source + i);
+        i = i + 1;
+    }
+    dereference(out + len) = cast(byte, 0);
+}
+
+public function depverify_check(m: pointer(pkg_meta::Manifest), lf: pointer(pkg_meta::LockFile), manifest_path: pointer(byte), lock_path: pointer(byte)): i32 {
+    let ok: i32 = 1;
+    let spec_failed: i32 = 0;
+    let mcount: i32 = lf.count;
+    if (mcount <= 0) { mcount = 1; }
+    let matched: pointer(i32) = cast(pointer(i32), malloc(cast(usize, mcount) * 4));
+    if (matched == null) { return 0; }
+    let mi: i32 = 0;
+    while (mi < mcount) {
+        dereference(matched + mi) = 0;
+        mi = mi + 1;
+    }
+
+    let i: i32 = 0;
+    while (i < m.dep_count) {
+        let d: pointer(pkg_meta::ManifestDep) = pkg_meta::dep_at(m.deps, i);
+        let spec: pkg_meta::DepSpec;
+        if (pkg_meta::depspec_parse(d.spec, d.alias, manifest_path, d.line, address(spec)) == 0) {
+            ok = 0;
+            spec_failed = 1;
+            i = i + 1;
+            continue;
+        }
+        let key: char[1024];
+        if (pkg_meta::depspec_source_key(address(spec), address(key[0]), 1024) == 0) {
+            pkg_meta::depspec_free(address(spec));
+            ok = 0;
+            spec_failed = 1;
+            i = i + 1;
+            continue;
+        }
+
+        let hit: i32 = -1;
+        let hit2: i32 = -1;
+        let hits: i32 = 0;
+        let j: i32 = 0;
+        while (j < lf.count) {
+            let lpkg: pointer(pkg_meta::LockPackage) = pkg_meta::lock_pkg_at(lf.packages, j);
+            let lkey: char[1024];
+            lock_source_key(lpkg.source, address(lkey[0]), 1024);
+            if (pkg_meta::pm_streq(address(lkey[0]), address(key[0])) != 0) {
+                hits = hits + 1;
+                if (hit < 0) { hit = j; }
+                elseif (hit2 < 0) { hit2 = j; }
+            }
+            j = j + 1;
+        }
+
+        if (hits == 0) {
+            pkg_meta::pm_diag_q2(manifest_path, d.line, "dependency '", d.alias, "' has no entry in the lock file (source '", address(key[0]), "')");
+            ok = 0;
+            pkg_meta::depspec_free(address(spec));
+            i = i + 1;
+            continue;
+        }
+        if (hits > 1) {
+            let h2pkg: pointer(pkg_meta::LockPackage) = pkg_meta::lock_pkg_at(lf.packages, hit2);
+            pkg_meta::pm_diag_q1(lock_path, h2pkg.line, "two lock entries share source '", address(key[0]), "'");
+            ok = 0;
+            pkg_meta::depspec_free(address(spec));
+            i = i + 1;
+            continue;
+        }
+
+        let pkg: pointer(pkg_meta::LockPackage) = pkg_meta::lock_pkg_at(lf.packages, hit);
+        if (spec.scheme == pkg_meta::DEPSPEC_REGISTRY() && spec.version_req != null &&
+            pkg_meta::pm_streq_lit(spec.version_req, "*") == 0 &&
+            pkg_meta::pm_streq(spec.version_req, pkg.version) == 0) {
+            pkg_meta::pm_write_cstr(-12, manifest_path);
+            pkg_meta::pm_write_lit(-12, ":");
+            pkg_meta::pm_write_int(-12, d.line);
+            pkg_meta::pm_write_lit(-12, ": error: dependency '");
+            pkg_meta::pm_write_cstr(-12, d.alias);
+            pkg_meta::pm_write_lit(-12, "' requires version '");
+            pkg_meta::pm_write_cstr(-12, spec.version_req);
+            pkg_meta::pm_write_lit(-12, "' but the lock pins '");
+            pkg_meta::pm_write_cstr(-12, pkg.version);
+            pkg_meta::pm_write_lit(-12, "'\n");
+            ok = 0;
+            pkg_meta::depspec_free(address(spec));
+            i = i + 1;
+            continue;
+        }
+
+        pkg_meta::pm_write_lit(-11, "dep=");
+        pkg_meta::pm_write_cstr(-11, d.alias);
+        pkg_meta::pm_write_lit(-11, " source=");
+        pkg_meta::pm_write_cstr(-11, address(key[0]));
+        pkg_meta::pm_write_lit(-11, " version=");
+        if (spec.scheme == pkg_meta::DEPSPEC_REGISTRY()) {
+            pkg_meta::pm_write_cstr(-11, pkg.version);
+        } else {
+            pkg_meta::pm_write_lit(-11, "-");
+        }
+        pkg_meta::pm_write_lit(-11, "\n");
+        dereference(matched + hit) = 1;
+        pkg_meta::depspec_free(address(spec));
+        i = i + 1;
+    }
+
+    if (spec_failed == 0) {
+        let j: i32 = 0;
+        while (j < lf.count) {
+            if (dereference(matched + j) == 0) {
+                let lpkg: pointer(pkg_meta::LockPackage) = pkg_meta::lock_pkg_at(lf.packages, j);
+                pkg_meta::pm_diag_q1(lock_path, lpkg.line, "lock entry '", lpkg.source, "' is not required by the manifest");
+                ok = 0;
+            }
+            j = j + 1;
+        }
+    }
+
+    if (ok != 0) {
+        pkg_meta::pm_write_lit(-11, "verified=");
+        pkg_meta::pm_write_int(-11, m.dep_count);
+        pkg_meta::pm_write_lit(-11, "\n");
+    }
+    free(cast(pointer(byte), matched));
+    return ok;
+}

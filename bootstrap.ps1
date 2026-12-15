@@ -107,7 +107,9 @@ try {
         & $L2S2 --manifest $ManifestPath -o $L2S3
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path $L2S3)) { Fail "L2 stage3 build failed" }
 
-        for ($mi = 0; $mi -lt 8; $mi++) {
+        $l2Asms = @(Get-ChildItem -LiteralPath $BootDir -Filter "l2_stage2.exe_*.asm" | Sort-Object { [int]($_.BaseName -replace '^.*_(\d+)$','$1') })
+        if ($l2Asms.Count -eq 0) { Fail "No L2 module asm outputs found" }
+        for ($mi = 0; $mi -lt $l2Asms.Count; $mi++) {
             $h2 = (Get-FileHash "${L2S2}_$mi.asm" -Algorithm SHA256).Hash
             $h3 = (Get-FileHash "${L2S3}_$mi.asm" -Algorithm SHA256).Hash
             Write-Host "  module $mi SHA256: $h2"
@@ -118,9 +120,9 @@ try {
 
         Write-Host ""
         Write-Host "============================================================" -ForegroundColor Green
-        Write-Host " native L2 bootstrap OK (8 modules)" -ForegroundColor Green
+        Write-Host " native L2 bootstrap OK ($($l2Asms.Count) modules)" -ForegroundColor Green
         Write-Host "============================================================" -ForegroundColor Green
-        Write-Host "  l2_stage2.asm[0..7] == l2_stage3.asm[0..7]"
+        Write-Host "  l2_stage2.asm[0..$($l2Asms.Count - 1)] == l2_stage3.asm[0..$($l2Asms.Count - 1)]"
         Write-Host "  stage1: $L2S1"
         Write-Host "  stage2: $L2S2"
         Write-Host "  stage3: $L2S3"

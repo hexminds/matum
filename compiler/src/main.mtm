@@ -8,6 +8,9 @@ use compiler::lexer;
 use compiler::ast;
 use compiler::parser;
 use compiler::codegen_x64;
+use compiler::pkg_meta;
+use compiler::pkg_verify;
+use compiler::pkg_fetch;
 
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
@@ -1288,6 +1291,66 @@ function resolve_all_imports(sr: pointer(codegen_x64::StructReg),
     return 0;
 }
 
+function read_config_registry_root(cfg_path: pointer(byte), cfg_len: i32, out: pointer(byte), out_cap: i32): i32 {
+    let jlen: i32 = 0;
+    let jsrc: pointer(byte) = read_source_file(cfg_path, address(jlen));
+    if (jsrc == null) { return 0; }
+    defer free(jsrc);
+    let cdir_len: i32 = dir_of_path(cfg_path, cfg_len);
+
+    let i: i32 = 0;
+    while (i < jlen) {
+        if (cast(i32, dereference(jsrc + i)) == 34) {
+            let kstart: i32 = i + 1;
+            let k: i32 = kstart;
+            while (k < jlen && cast(i32, dereference(jsrc + k)) != 34) { k = k + 1; }
+            let klen: i32 = k - kstart;
+            if (tokens::buf_eq_lit(jsrc, kstart, klen, "registry_root") != 0) {
+                let p: i32 = k + 1;
+                while (p < jlen && cast(i32, dereference(jsrc + p)) != 58) { p = p + 1; }
+                p = p + 1;
+                while (p < jlen && (cast(i32, dereference(jsrc + p)) == 32 || cast(i32, dereference(jsrc + p)) == 9 ||
+                                    cast(i32, dereference(jsrc + p)) == 10 || cast(i32, dereference(jsrc + p)) == 13)) {
+                    p = p + 1;
+                }
+                if (p < jlen && cast(i32, dereference(jsrc + p)) == 34) {
+                    let vstart: i32 = p + 1;
+                    p = vstart;
+                    while (p < jlen && cast(i32, dereference(jsrc + p)) != 34) { p = p + 1; }
+                    let vlen: i32 = p - vstart;
+                    if (vlen > 0) {
+                        let c0: i32 = cast(i32, dereference(jsrc + vstart));
+                        let is_abs: i32 = 0;
+                        if (c0 == 47 || c0 == 92) { is_abs = 1; }
+                        if (vlen >= 2 && cast(i32, dereference(jsrc + vstart + 1)) == 58) { is_abs = 1; }
+                        let pos: i32 = 0;
+                        if (is_abs == 0 && cdir_len > 0) {
+                            let di: i32 = 0;
+                            while (di < cdir_len && pos + 1 < out_cap) {
+                                dereference(out + pos) = dereference(cfg_path + di);
+                                pos = pos + 1;
+                                di = di + 1;
+                            }
+                        }
+                        let vi: i32 = 0;
+                        while (vi < vlen && pos + 1 < out_cap) {
+                            dereference(out + pos) = dereference(jsrc + (vstart + vi));
+                            pos = pos + 1;
+                            vi = vi + 1;
+                        }
+                        dereference(out + pos) = cast(byte, 0);
+                        return 1;
+                    }
+                }
+            }
+            i = k + 1;
+            continue;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
 function main(): i32 {
     diag::diag_reset();
 
@@ -1329,11 +1392,36 @@ function main(): i32 {
     let has_manifest: i32 = 0;
     let man_buf: char[512];
     let mlen: i32 = 0;
+    let check_specs: i32 = 0;
+    let has_lock: i32 = 0;
+    let lock_buf: char[512];
+    let lklen: i32 = 0;
+    let has_checksum: i32 = 0;
+    let ck_buf: char[512];
+    let cklen: i32 = 0;
+    let has_vlock: i32 = 0;
+    let vlock_buf: char[512];
+    let vllen: i32 = 0;
+    let fetch_deps_flag: i32 = 0;
+    let has_registry: i32 = 0;
+    let reg_buf: char[512];
+    let rglen: i32 = 0;
+    let has_cfg: i32 = 0;
+    let cfg_buf: char[512];
+    let cfglen: i32 = 0;
 
     let ai: i32 = 1;
     while (ai < argc) {
         let arg_buf: char[512];
         let alen: i32 = sys::sys_argv(ai, arg_buf, 512);
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--help") || cstr_eq_lit(address(arg_buf[0]), alen, "-h")) {
+            println("matumc - Matum compiler");
+            return 0;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--verbose")) {
+            ai = ai + 1;
+            continue;
+        }
         if (cstr_eq_lit(address(arg_buf[0]), alen, "--tokens")) {
             g_dump_tokens = 1;
             ai = ai + 1;
@@ -1369,6 +1457,51 @@ function main(): i32 {
             ai = ai + 2;
             continue;
         }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--check-specs")) {
+            check_specs = 1;
+            ai = ai + 1;
+            continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--lock") && ai + 1 < argc) {
+            has_lock = 1;
+            lklen = sys::sys_argv(ai + 1, lock_buf, 512);
+            ai = ai + 2;
+            continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--checksum") && ai + 1 < argc) {
+            has_checksum = 1;
+            cklen = sys::sys_argv(ai + 1, ck_buf, 512);
+            ai = ai + 2;
+            continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--verify-lock") && ai + 1 < argc) {
+            has_vlock = 1;
+            vllen = sys::sys_argv(ai + 1, vlock_buf, 512);
+            ai = ai + 2;
+            continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--fetch")) {
+            fetch_deps_flag = 1;
+            ai = ai + 1;
+            continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--registry")) {
+            if (ai + 1 < argc) {
+                has_registry = 1;
+                rglen = sys::sys_argv(ai + 1, reg_buf, 512);
+                ai = ai + 2;
+                continue;
+            } else {
+                let err_s: String = "error: --registry requires <dir>\n";
+                let n_err: i32 = str_len(err_s);
+                let ebuf: char[64];
+                let ei: i32 = 0;
+                while (ei < n_err) { ebuf[ei] = cast(byte, str_byte_at(err_s, ei)); ei = ei + 1; }
+                let wr: u32 = 0;
+                let _ = WriteFile(GetStdHandle(-12), address(ebuf[0]), cast(u32, n_err), address(wr), null);
+                return 1;
+            }
+        }
         if (cstr_eq_lit(address(arg_buf[0]), alen, "-L") && ai + 1 < argc) {
             let lbuf: char[512];
             let llen: i32 = sys::sys_argv(ai + 1, lbuf, 512);
@@ -1393,10 +1526,10 @@ function main(): i32 {
             continue;
         }
         if (cstr_eq_lit(address(arg_buf[0]), alen, "--config") && ai + 1 < argc) {
-            let cpath: char[512];
-            let cplen: i32 = sys::sys_argv(ai + 1, cpath, 512);
-            if (cplen > 0) {
-                load_config_lib_paths(address(cpath[0]), cplen, lib_pool, address(lib_pool_len), address(lib_offs[0]), address(lib_lens[0]), address(lib_count));
+            cfglen = sys::sys_argv(ai + 1, cfg_buf, 512);
+            if (cfglen > 0) {
+                has_cfg = 1;
+                load_config_lib_paths(address(cfg_buf[0]), cfglen, lib_pool, address(lib_pool_len), address(lib_offs[0]), address(lib_lens[0]), address(lib_count));
             }
             ai = ai + 2;
             continue;
@@ -1412,10 +1545,142 @@ function main(): i32 {
 
     load_env_lib_paths(lib_pool, address(lib_pool_len), address(lib_offs[0]), address(lib_lens[0]), address(lib_count));
 
-    if (has_manifest) {
-        if (load_manifest_sources(address(man_buf[0]), mlen, path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_mods[0]), address(in_count), address(mod_offs[0]), address(mod_lens[0]), address(mod_count)) != 0) {
+    if (has_checksum != 0) {
+        let hex_buf: u8[65];
+        if (pkg_verify::checksum_tree(address(ck_buf[0]), address(hex_buf[0])) == 0) {
             return 1;
         }
+        pkg_verify::checksum_print(address(hex_buf[0]));
+        return 0;
+    }
+
+    if (check_specs != 0 && has_manifest == 0) {
+        let err_s: String = "error: --check-specs requires --manifest <file>\n";
+        let n_err: i32 = str_len(err_s);
+        let ebuf: char[64];
+        let ei: i32 = 0;
+        while (ei < n_err) { ebuf[ei] = cast(byte, str_byte_at(err_s, ei)); ei = ei + 1; }
+        let wr: u32 = 0;
+        let _ = WriteFile(GetStdHandle(-12), address(ebuf[0]), cast(u32, n_err), address(wr), null);
+        return 1;
+    }
+
+    if (has_vlock != 0 && has_manifest == 0) {
+        let err_s: String = "error: --verify-lock requires --manifest <file>\n";
+        let n_err: i32 = str_len(err_s);
+        let ebuf: char[64];
+        let ei: i32 = 0;
+        while (ei < n_err) { ebuf[ei] = cast(byte, str_byte_at(err_s, ei)); ei = ei + 1; }
+        let wr: u32 = 0;
+        let _ = WriteFile(GetStdHandle(-12), address(ebuf[0]), cast(u32, n_err), address(wr), null);
+        return 1;
+    }
+
+    if (fetch_deps_flag != 0 && has_manifest == 0) {
+        let err_s: String = "error: --fetch requires --manifest <file>\n";
+        let n_err: i32 = str_len(err_s);
+        let ebuf: char[64];
+        let ei: i32 = 0;
+        while (ei < n_err) { ebuf[ei] = cast(byte, str_byte_at(err_s, ei)); ei = ei + 1; }
+        let wr: u32 = 0;
+        let _ = WriteFile(GetStdHandle(-12), address(ebuf[0]), cast(u32, n_err), address(wr), null);
+        return 1;
+    }
+
+    if (has_manifest) {
+        let man_obj: pkg_meta::Manifest;
+        if (pkg_meta::manifest_parse(address(man_buf[0]), address(man_obj)) == 0) {
+            return 1;
+        }
+        if (check_specs != 0) {
+            if (pkg_meta::manifest_check_dep_specs(address(man_obj), address(man_buf[0])) == 0) {
+                pkg_meta::manifest_free(address(man_obj));
+                return 1;
+            }
+        }
+        if (has_vlock != 0) {
+            let vlock_obj: pkg_meta::LockFile;
+            if (pkg_meta::lockfile_parse(address(vlock_buf[0]), address(vlock_obj)) == 0) {
+                pkg_meta::manifest_free(address(man_obj));
+                return 1;
+            }
+            let vok: i32 = pkg_verify::depverify_check(address(man_obj), address(vlock_obj), address(man_buf[0]), address(vlock_buf[0]));
+            pkg_meta::lockfile_free(address(vlock_obj));
+            if (vok == 0) {
+                pkg_meta::manifest_free(address(man_obj));
+                return 1;
+            }
+        }
+        if (fetch_deps_flag != 0) {
+            let flock_obj: pkg_meta::LockFile;
+            let have_flock: i32 = 0;
+            if (has_lock != 0) {
+                if (pkg_meta::lockfile_parse(address(lock_buf[0]), address(flock_obj)) == 0) {
+                    pkg_meta::manifest_free(address(man_obj));
+                    return 1;
+                }
+                have_flock = 1;
+            }
+            let reg_root: char[1024];
+            reg_root[0] = cast(byte, 0);
+            if (has_registry != 0 && rglen > 0) {
+                let ri: i32 = 0;
+                while (ri < rglen && ri < 1023) { reg_root[ri] = reg_buf[ri]; ri = ri + 1; }
+                reg_root[ri] = cast(byte, 0);
+            } else {
+                let env_name: char[20];
+                let ens: String = "MATUM_REGISTRY";
+                let eni: i32 = 0;
+                while (eni < str_len(ens)) { env_name[eni] = cast(byte, str_byte_at(ens, eni)); eni = eni + 1; }
+                env_name[eni] = cast(byte, 0);
+                let er: u32 = GetEnvironmentVariableA(address(env_name[0]), address(reg_root[0]), cast(u32, 1024));
+                if (er == cast(u32, 0) || er >= cast(u32, 1024)) {
+                    reg_root[0] = cast(byte, 0);
+                    if (has_cfg != 0) {
+                        let _ = read_config_registry_root(address(cfg_buf[0]), cfglen, address(reg_root[0]), 1024);
+                    }
+                }
+            }
+            let reg_ptr: pointer(byte) = null;
+            if (cast(i32, reg_root[0]) != 0) { reg_ptr = address(reg_root[0]); }
+            let lf_ptr: pointer(pkg_meta::LockFile) = null;
+            if (have_flock != 0) { lf_ptr = address(flock_obj); }
+            let fok: i32 = pkg_fetch::fetch_deps(address(man_obj), lf_ptr, address(man_buf[0]), reg_ptr);
+            if (have_flock != 0) { pkg_meta::lockfile_free(address(flock_obj)); }
+            if (fok == 0) {
+                pkg_meta::manifest_free(address(man_obj));
+                return 1;
+            }
+        }
+        if (in_count == 0) {
+            if (check_specs == 0 && has_vlock == 0 && fetch_deps_flag == 0 && man_obj.module_count > 0 && mode == 2) {
+                pkg_meta::manifest_free(address(man_obj));
+                if (load_manifest_sources(address(man_buf[0]), mlen, path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_mods[0]), address(in_count), address(mod_offs[0]), address(mod_lens[0]), address(mod_count)) != 0) {
+                    return 1;
+                }
+            } else {
+                if (check_specs == 0 && has_vlock == 0 && fetch_deps_flag == 0) {
+                    pkg_meta::manifest_print(address(man_obj));
+                }
+                pkg_meta::manifest_free(address(man_obj));
+                return 0;
+            }
+        } else {
+            pkg_meta::manifest_free(address(man_obj));
+        }
+    }
+
+    if (has_lock != 0) {
+        let lock_obj: pkg_meta::LockFile;
+        if (pkg_meta::lockfile_parse(address(lock_buf[0]), address(lock_obj)) == 0) {
+            return 1;
+        }
+        if (in_count == 0) {
+            pkg_meta::lockfile_print(address(lock_obj));
+            pkg_meta::lockfile_free(address(lock_obj));
+            return 0;
+        }
+        pkg_meta::lockfile_free(address(lock_obj));
     }
 
     if (in_count == 0) {
@@ -1427,7 +1692,7 @@ function main(): i32 {
     codegen_x64::struct_reg_init(address(sr));
     defer codegen_x64::struct_reg_free(address(sr));
 
-    if (has_manifest == 0 && mode == 2) {
+    if ((has_manifest == 0 || mod_count == 0) && mode == 2) {
         if (resolve_all_imports(address(sr), path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_count), address(in_mods[0]), lib_pool, address(lib_offs[0]), address(lib_lens[0]), lib_count) != 0) {
             return 1;
         }

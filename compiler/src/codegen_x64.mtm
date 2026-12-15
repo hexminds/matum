@@ -3057,7 +3057,8 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         }
         if (cname_len > 0) {
             resolve_use_alias(cg, address(cname_off), address(cname_len));
-            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print")) {
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print") ||
+                tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print_str")) {
                 emit_call_builtin_print(cg, np, 0);
                 return;
             }

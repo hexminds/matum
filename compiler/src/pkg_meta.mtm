@@ -1,0 +1,1786 @@
+namespace compiler::pkg_meta;
+
+import "sys";
+import "stdio";
+
+use compiler::tokens;
+
+extern function malloc(size: usize): pointer(byte);
+extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
+extern function free(p: pointer(byte)): void;
+extern function GetStdHandle(nStdHandle: i32): usize;
+extern function WriteFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: pointer(u32), lpOverlapped: pointer(byte)): i32;
+
+// ============================================================
+// Low-level string, I/O and diagnostic helpers
+// ============================================================
+
+function pm_write_fd(fd: i32, buf: pointer(byte), len: i32): void {
+    if (buf == null || len <= 0) { return; }
+    let h: usize = GetStdHandle(fd);
+    let wr: u32 = 0;
+    let _ = WriteFile(h, buf, cast(u32, len), address(wr), null);
+}
+
+public function pm_write_lit(fd: i32, lit: String): void {
+    let n: i32 = stdio::str_len(lit);
+    if (n <= 0) { return; }
+    let tmp: pointer(byte) = malloc(cast(usize, n + 1));
+    if (tmp == null) { return; }
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(tmp + i) = cast(byte, stdio::str_byte_at(lit, i));
+        i = i + 1;
+    }
+    dereference(tmp + n) = cast(byte, 0);
+    pm_write_fd(fd, tmp, n);
+    free(tmp);
+}
+
+public function pm_write_cstr(fd: i32, s: pointer(byte)): void {
+    if (s == null) { return; }
+    let n: i32 = 0;
+    while (cast(i32, dereference(s + n)) != 0) {
+        n = n + 1;
+    }
+    pm_write_fd(fd, s, n);
+}
+
+public function pm_write_int(fd: i32, v: i32): void {
+    let buf: char[24];
+    let n: i32 = 0;
+    let x: i32 = v;
+    if (x < 0) {
+        buf[0] = cast(byte, 45);
+        pm_write_fd(fd, address(buf[0]), 1);
+        x = 0 - x;
+    }
+    if (x == 0) {
+        buf[0] = cast(byte, 48);
+        pm_write_fd(fd, address(buf[0]), 1);
+        return;
+    }
+    let rev: char[24];
+    while (x > 0) {
+        rev[n] = cast(byte, 48 + (x % 10));
+        n = n + 1;
+        x = x / 10;
+    }
+    let i: i32 = 0;
+    while (i < n) {
+        buf[i] = rev[n - 1 - i];
+        i = i + 1;
+    }
+    pm_write_fd(fd, address(buf[0]), n);
+}
+
+public function pm_strlen(s: pointer(byte)): i32 {
+    if (s == null) { return 0; }
+    let n: i32 = 0;
+    while (cast(i32, dereference(s + n)) != 0) {
+        n = n + 1;
+    }
+    return n;
+}
+
+public function pm_streq(a: pointer(byte), b: pointer(byte)): i32 {
+    if (a == null || b == null) {
+        if (a == null && b == null) { return 1; }
+        return 0;
+    }
+    let i: i32 = 0;
+    while (1) {
+        let ca: i32 = cast(i32, dereference(a + i));
+        let cb: i32 = cast(i32, dereference(b + i));
+        if (ca != cb) { return 0; }
+        if (ca == 0) { return 1; }
+        i = i + 1;
+    }
+    return 0;
+}
+
+public function pm_strcmp(a: pointer(byte), b: pointer(byte)): i32 {
+    let i: i32 = 0;
+    while (1) {
+        let ca: i32 = cast(i32, dereference(a + i));
+        let cb: i32 = cast(i32, dereference(b + i));
+        if (ca != cb) { return ca - cb; }
+        if (ca == 0) { return 0; }
+        i = i + 1;
+    }
+    return 0;
+}
+
+public function pm_streq_lit(s: pointer(byte), lit: String): i32 {
+    if (s == null) { return 0; }
+    let len: i32 = pm_strlen(s);
+    return tokens::buf_eq_lit(s, 0, len, lit);
+}
+
+public function pm_starts_with_lit(s: pointer(byte), lit: String): i32 {
+    if (s == null) { return 0; }
+    let n: i32 = stdio::str_len(lit);
+    let i: i32 = 0;
+    while (i < n) {
+        let ca: i32 = cast(i32, dereference(s + i));
+        let cb: i32 = stdio::str_byte_at(lit, i);
+        if (ca != cb) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+public function pm_strndup(s: pointer(byte), len: i32): pointer(byte) {
+    let out: pointer(byte) = malloc(cast(usize, len + 1));
+    if (out == null) { return null; }
+    let i: i32 = 0;
+    while (i < len) {
+        dereference(out + i) = dereference(s + i);
+        i = i + 1;
+    }
+    dereference(out + len) = cast(byte, 0);
+    return out;
+}
+
+public function pm_strdup(s: pointer(byte)): pointer(byte) {
+    if (s == null) { return null; }
+    return pm_strndup(s, pm_strlen(s));
+}
+
+function pm_strdup_lit(lit: String): pointer(byte) {
+    let n: i32 = stdio::str_len(lit);
+    let out: pointer(byte) = malloc(cast(usize, n + 1));
+    if (out == null) { return null; }
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(out + i) = cast(byte, stdio::str_byte_at(lit, i));
+        i = i + 1;
+    }
+    dereference(out + n) = cast(byte, 0);
+    return out;
+}
+
+public function pm_strchr(s: pointer(byte), ch: i32): pointer(byte) {
+    if (s == null) { return null; }
+    let i: i32 = 0;
+    while (1) {
+        let c: i32 = cast(i32, dereference(s + i));
+        if (c == ch) { return s + i; }
+        if (c == 0) { return null; }
+        i = i + 1;
+    }
+    return null;
+}
+
+function pm_strrchr(s: pointer(byte), ch: i32): pointer(byte) {
+    if (s == null) { return null; }
+    let last: pointer(byte) = null;
+    let i: i32 = 0;
+    while (1) {
+        let c: i32 = cast(i32, dereference(s + i));
+        if (c == ch) { last = s + i; }
+        if (c == 0) { break; }
+        i = i + 1;
+    }
+    return last;
+}
+
+public function pm_read_file(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
+    let fh: int = sys::sys_file_open_read(path);
+    if (fh == -1) { return null; }
+    let cap: i32 = 65536;
+    let src: pointer(byte) = malloc(cast(usize, cap));
+    if (src == null) {
+        let _ = sys::sys_file_close(fh);
+        return null;
+    }
+    let total: i32 = 0;
+    while (1) {
+        if (total + 4096 >= cap) {
+            let ncap: i32 = cap * 2;
+            let nsrc: pointer(byte) = realloc(src, cast(usize, ncap));
+            if (nsrc == null) { break; }
+            src = nsrc;
+            cap = ncap;
+        }
+        let n: i32 = sys::sys_file_read(fh, src + total, cap - 1 - total);
+        if (n <= 0) { break; }
+        total = total + n;
+    }
+    dereference(src + total) = cast(byte, 0);
+    let _ = sys::sys_file_close(fh);
+    if (out_len != null) {
+        dereference(out_len) = total;
+    }
+    return src;
+}
+
+function pm_diag_prefix(path: pointer(byte), line: i32): void {
+    if (path != null && cast(i32, dereference(path)) != 0) {
+        pm_write_cstr(-12, path);
+        pm_write_lit(-12, ":");
+    }
+    if (line > 0) {
+        pm_write_int(-12, line);
+        pm_write_lit(-12, ":");
+    }
+    pm_write_lit(-12, " error: ");
+}
+
+public function pm_diag_1(path: pointer(byte), line: i32, msg: String): void {
+    pm_diag_prefix(path, line);
+    pm_write_lit(-12, msg);
+    pm_write_lit(-12, "\n");
+}
+
+public function pm_diag_q1(path: pointer(byte), line: i32, pre: String, arg1: pointer(byte), post: String): void {
+    pm_diag_prefix(path, line);
+    pm_write_lit(-12, pre);
+    if (arg1 != null) { pm_write_cstr(-12, arg1); }
+    pm_write_lit(-12, post);
+    pm_write_lit(-12, "\n");
+}
+
+public function pm_diag_q2(path: pointer(byte), line: i32, p1: String, a1: pointer(byte), p2: String, a2: pointer(byte), p3: String): void {
+    pm_diag_prefix(path, line);
+    pm_write_lit(-12, p1);
+    if (a1 != null) { pm_write_cstr(-12, a1); }
+    pm_write_lit(-12, p2);
+    if (a2 != null) { pm_write_cstr(-12, a2); }
+    pm_write_lit(-12, p3);
+    pm_write_lit(-12, "\n");
+}
+
+function pm_is_alpha(ch: i32): i32 {
+    if (ch >= 97 && ch <= 122) { return 1; }
+    if (ch >= 65 && ch <= 90) { return 1; }
+    return 0;
+}
+
+function pm_is_digit(ch: i32): i32 {
+    if (ch >= 48 && ch <= 57) { return 1; }
+    return 0;
+}
+
+function pm_is_alnum(ch: i32): i32 {
+    if (pm_is_alpha(ch) != 0 || pm_is_digit(ch) != 0) { return 1; }
+    return 0;
+}
+
+function pm_is_ident_char(ch: i32): i32 {
+    if (pm_is_alnum(ch) != 0 || ch == 45 || ch == 95) { return 1; }
+    return 0;
+}
+
+function pm_is_hex_digit(ch: i32): i32 {
+    if (pm_is_digit(ch) != 0) { return 1; }
+    if (ch >= 97 && ch <= 102) { return 1; }
+    if (ch >= 65 && ch <= 70) { return 1; }
+    return 0;
+}
+
+function pm_is_ws(ch: i32): i32 {
+    if (ch == 32 || ch == 9 || ch == 13) { return 1; }
+    return 0;
+}
+
+function pm_skip_ws_ptr(p: pointer(byte)): pointer(byte) {
+    while (pm_is_ws(cast(i32, dereference(p))) != 0) {
+        p = p + 1;
+    }
+    return p;
+}
+
+// ============================================================
+// Shared validators (ADR-0018 D1 / ADR-0019 D2)
+// ============================================================
+
+public function pm_valid_ident(s: pointer(byte)): i32 {
+    if (s == null || cast(i32, dereference(s)) == 0) { return 0; }
+    if (pm_is_alpha(cast(i32, dereference(s))) == 0) { return 0; }
+    let i: i32 = 0;
+    while (1) {
+        let ch: i32 = cast(i32, dereference(s + i));
+        if (ch == 0) { break; }
+        if (pm_is_ident_char(ch) == 0) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+public function pm_valid_package_id(s: pointer(byte)): i32 {
+    if (s == null) { return 0; }
+    let dot: pointer(byte) = pm_strchr(s, 46);
+    if (dot == null) { return 0; }
+    if (pm_strchr(dot + 1, 46) != null) { return 0; }
+    let owner_len: i32 = cast(i32, dot - s);
+    if (owner_len <= 0 || owner_len >= 128) { return 0; }
+    let owner: pointer(byte) = pm_strndup(s, owner_len);
+    if (owner == null) { return 0; }
+    let ok: i32 = 0;
+    if (pm_valid_ident(owner) != 0 && pm_valid_ident(dot + 1) != 0) {
+        ok = 1;
+    }
+    free(owner);
+    return ok;
+}
+
+public function pm_valid_semver(s: pointer(byte)): i32 {
+    if (s == null || cast(i32, dereference(s)) == 0) { return 0; }
+    let p: pointer(byte) = s;
+    let part: i32 = 0;
+    while (part < 3) {
+        if (pm_is_digit(cast(i32, dereference(p))) == 0) { return 0; }
+        while (pm_is_digit(cast(i32, dereference(p))) != 0) {
+            p = p + 1;
+        }
+        if (part < 2) {
+            if (cast(i32, dereference(p)) != 46) { return 0; }
+            p = p + 1;
+        }
+        part = part + 1;
+    }
+    if (cast(i32, dereference(p)) == 45) {
+        p = p + 1;
+        if (cast(i32, dereference(p)) == 0) { return 0; }
+        while (cast(i32, dereference(p)) != 0) {
+            if (pm_is_ident_char(cast(i32, dereference(p))) == 0) { return 0; }
+            p = p + 1;
+        }
+    }
+    if (cast(i32, dereference(p)) == 0) { return 1; }
+    return 0;
+}
+
+// ============================================================
+// DepSpec (ADR-0019 D1)
+// ============================================================
+
+public function DEPSPEC_NONE(): i32 { return 0; }
+public function DEPSPEC_PATH(): i32 { return 1; }
+public function DEPSPEC_REGISTRY(): i32 { return 2; }
+public function DEPSPEC_GIT(): i32 { return 3; }
+
+public struct DepSpec {
+    scheme: i32;
+    path: pointer(byte);
+    package_id: pointer(byte);
+    version_req: pointer(byte);
+    url: pointer(byte);
+    rev: pointer(byte);
+}
+
+public function depspec_init(s: pointer(DepSpec)): void {
+    s.scheme = DEPSPEC_NONE();
+    s.path = null;
+    s.package_id = null;
+    s.version_req = null;
+    s.url = null;
+    s.rev = null;
+}
+
+public function depspec_free(s: pointer(DepSpec)): void {
+    if (s.path != null) { free(s.path); }
+    if (s.package_id != null) { free(s.package_id); }
+    if (s.version_req != null) { free(s.version_req); }
+    if (s.url != null) { free(s.url); }
+    if (s.rev != null) { free(s.rev); }
+    depspec_init(s);
+}
+
+function spec_err_1(spec: pointer(byte), alias: pointer(byte), path: pointer(byte), line: i32, detail: String): i32 {
+    pm_diag_prefix(path, line);
+    pm_write_lit(-12, "invalid dependency spec '");
+    if (spec != null) { pm_write_cstr(-12, spec); }
+    pm_write_lit(-12, "' for alias '");
+    if (alias != null) { pm_write_cstr(-12, alias); }
+    pm_write_lit(-12, "': ");
+    pm_write_lit(-12, detail);
+    pm_write_lit(-12, "\n");
+    return 0;
+}
+
+function spec_err_ch(spec: pointer(byte), alias: pointer(byte), path: pointer(byte), line: i32, p1: String, ch: i32, p2: String): i32 {
+    pm_diag_prefix(path, line);
+    pm_write_lit(-12, "invalid dependency spec '");
+    if (spec != null) { pm_write_cstr(-12, spec); }
+    pm_write_lit(-12, "' for alias '");
+    if (alias != null) { pm_write_cstr(-12, alias); }
+    pm_write_lit(-12, "': ");
+    pm_write_lit(-12, p1);
+    let b: char[2];
+    b[0] = cast(byte, ch);
+    b[1] = cast(byte, 0);
+    pm_write_fd(-12, address(b[0]), 1);
+    pm_write_lit(-12, p2);
+    pm_write_lit(-12, "\n");
+    return 0;
+}
+
+function spec_err_q(spec: pointer(byte), alias: pointer(byte), path: pointer(byte), line: i32, p1: String, arg: pointer(byte), p2: String): i32 {
+    pm_diag_prefix(path, line);
+    pm_write_lit(-12, "invalid dependency spec '");
+    if (spec != null) { pm_write_cstr(-12, spec); }
+    pm_write_lit(-12, "' for alias '");
+    if (alias != null) { pm_write_cstr(-12, alias); }
+    pm_write_lit(-12, "': ");
+    pm_write_lit(-12, p1);
+    if (arg != null) { pm_write_cstr(-12, arg); }
+    pm_write_lit(-12, p2);
+    pm_write_lit(-12, "\n");
+    return 0;
+}
+
+function is_unreserved(c: i32): i32 {
+    if (pm_is_alnum(c) != 0 || c == 45 || c == 46 || c == 95 || c == 126) { return 1; }
+    return 0;
+}
+
+function is_path_char(c: i32): i32 {
+    if (is_unreserved(c) != 0 || c == 47) { return 1; }
+    return 0;
+}
+
+function is_url_char(c: i32): i32 {
+    if (is_unreserved(c) != 0 || c == 47 || c == 63 || c == 61 || c == 38) { return 1; }
+    return 0;
+}
+
+function parse_dep_path(spec: pointer(byte), body: pointer(byte), alias: pointer(byte), path_file: pointer(byte), line: i32, out: pointer(DepSpec)): i32 {
+    if (cast(i32, dereference(body)) == 0) {
+        return spec_err_1(spec, alias, path_file, line, "path must not be empty");
+    }
+    if (cast(i32, dereference(body)) == 47) {
+        return spec_err_1(spec, alias, path_file, line, "path must be relative, not absolute");
+    }
+    if (pm_strchr(body, 92) != null) {
+        return spec_err_1(spec, alias, path_file, line, "path must not contain a backslash");
+    }
+    if (pm_strchr(body, 35) != null) {
+        return spec_err_1(spec, alias, path_file, line, "path must not contain '#'");
+    }
+    let i: i32 = 0;
+    while (1) {
+        let c: i32 = cast(i32, dereference(body + i));
+        if (c == 0) { break; }
+        if (is_path_char(c) == 0) {
+            return spec_err_ch(spec, alias, path_file, line, "path contains invalid character '", c, "'");
+        }
+        i = i + 1;
+    }
+    out.path = pm_strdup(body);
+    if (out.path == null) { return 0; }
+    out.scheme = DEPSPEC_PATH();
+    return 1;
+}
+
+function parse_dep_registry(spec: pointer(byte), body: pointer(byte), alias: pointer(byte), path_file: pointer(byte), line: i32, out: pointer(DepSpec)): i32 {
+    if (pm_strchr(body, 35) != null) {
+        return spec_err_1(spec, alias, path_file, line, "registry spec must not contain '#'");
+    }
+    let at: pointer(byte) = pm_strchr(body, 64);
+    if (at != null && pm_strchr(at + 1, 64) != null) {
+        return spec_err_1(spec, alias, path_file, line, "registry spec must not contain more than one '@'");
+    }
+    let id_len: i32 = pm_strlen(body);
+    if (at != null) {
+        id_len = cast(i32, at - body);
+    }
+    if (id_len <= 0 || id_len >= 256) {
+        return spec_err_1(spec, alias, path_file, line, "registry id must be of the form owner.name");
+    }
+    let id: pointer(byte) = pm_strndup(body, id_len);
+    if (id == null) { return 0; }
+    if (pm_valid_package_id(id) == 0) {
+        free(id);
+        return spec_err_1(spec, alias, path_file, line, "registry id must be of the form owner.name");
+    }
+    let ver: pointer(byte) = null;
+    if (at != null) {
+        ver = pm_strdup(at + 1);
+    } else {
+        ver = pm_strdup_lit("*");
+    }
+    if (ver == null) { free(id); return 0; }
+    if (pm_streq_lit(ver, "*") == 0 && pm_valid_semver(ver) == 0) {
+        free(id);
+        free(ver);
+        return spec_err_1(spec, alias, path_file, line, "registry version must be an exact semver or '*'");
+    }
+    out.package_id = id;
+    out.version_req = ver;
+    out.scheme = DEPSPEC_REGISTRY();
+    return 1;
+}
+
+function parse_dep_git(spec: pointer(byte), body: pointer(byte), alias: pointer(byte), path_file: pointer(byte), line: i32, out: pointer(DepSpec)): i32 {
+    if (pm_starts_with_lit(body, "https://") == 0) {
+        return spec_err_1(spec, alias, path_file, line, "git url must start with https://");
+    }
+    let hash: pointer(byte) = pm_strchr(body, 35);
+    let url_len: i32 = pm_strlen(body);
+    if (hash != null) {
+        url_len = cast(i32, hash - body);
+    }
+    if (url_len == 8) {
+        return spec_err_1(spec, alias, path_file, line, "git url must not be empty");
+    }
+    let i: i32 = 0;
+    while (i < url_len) {
+        if (cast(i32, dereference(body + i)) == 64) {
+            return spec_err_1(spec, alias, path_file, line, "git url must not contain userinfo");
+        }
+        i = i + 1;
+    }
+    i = 8;
+    while (i < url_len) {
+        let c: i32 = cast(i32, dereference(body + i));
+        if (is_url_char(c) == 0) {
+            return spec_err_ch(spec, alias, path_file, line, "git url contains invalid character '", c, "'");
+        }
+        i = i + 1;
+    }
+    let rev: pointer(byte) = null;
+    if (hash != null) {
+        let rp: pointer(byte) = hash + 1;
+        let rlen: i32 = pm_strlen(rp);
+        if (rlen < 7 || rlen > 40) {
+            return spec_err_1(spec, alias, path_file, line, "git revision must be 7 to 40 hex digits");
+        }
+        let j: i32 = 0;
+        while (j < rlen) {
+            if (pm_is_hex_digit(cast(i32, dereference(rp + j))) == 0) {
+                return spec_err_1(spec, alias, path_file, line, "git revision must be 7 to 40 hex digits");
+            }
+            j = j + 1;
+        }
+        rev = pm_strdup(rp);
+        if (rev == null) { return 0; }
+    }
+    out.url = pm_strndup(body, url_len);
+    if (out.url == null) {
+        if (rev != null) { free(rev); }
+        return 0;
+    }
+    out.rev = rev;
+    out.scheme = DEPSPEC_GIT();
+    return 1;
+}
+
+public function depspec_parse(spec: pointer(byte), alias: pointer(byte), path: pointer(byte), line: i32, out: pointer(DepSpec)): i32 {
+    depspec_init(out);
+    if (spec == null || cast(i32, dereference(spec)) == 0) {
+        return spec_err_1(spec, alias, path, line, "empty spec (expected 'path:', 'registry:' or 'git:')");
+    }
+    let i: i32 = 0;
+    while (1) {
+        let c: i32 = cast(i32, dereference(spec + i));
+        if (c == 0) { break; }
+        if (c >= 128 || c == 32 || c == 9 || c == 13 || c == 10) {
+            return spec_err_1(spec, alias, path, line, "spec must be ASCII without spaces or tabs");
+        }
+        i = i + 1;
+    }
+    if (pm_starts_with_lit(spec, "path:") != 0) {
+        return parse_dep_path(spec, spec + 5, alias, path, line, out);
+    }
+    if (pm_starts_with_lit(spec, "registry:") != 0) {
+        return parse_dep_registry(spec, spec + 9, alias, path, line, out);
+    }
+    if (pm_starts_with_lit(spec, "git:") != 0) {
+        return parse_dep_git(spec, spec + 4, alias, path, line, out);
+    }
+    let colon: pointer(byte) = pm_strchr(spec, 58);
+    if (colon == null) {
+        return spec_err_1(spec, alias, path, line, "missing scheme (expected 'path:', 'registry:' or 'git:')");
+    }
+    let slen: i32 = cast(i32, colon - spec);
+    if (slen > 31) { slen = 31; }
+    let scheme: pointer(byte) = pm_strndup(spec, slen);
+    let rc: i32 = spec_err_q(spec, alias, path, line, "unknown scheme '", scheme, "' (expected 'path:', 'registry:' or 'git:')");
+    if (scheme != null) { free(scheme); }
+    return rc;
+}
+
+public function depspec_print(alias: pointer(byte), s: pointer(DepSpec)): void {
+    pm_write_lit(-11, "spec=");
+    if (alias != null) { pm_write_cstr(-11, alias); }
+    pm_write_lit(-11, " scheme=");
+    if (s.scheme == DEPSPEC_PATH()) {
+        pm_write_lit(-11, "path target=");
+        if (s.path != null) { pm_write_cstr(-11, s.path); }
+        pm_write_lit(-11, " version=- rev=-\n");
+    } elseif (s.scheme == DEPSPEC_REGISTRY()) {
+        pm_write_lit(-11, "registry target=");
+        if (s.package_id != null) { pm_write_cstr(-11, s.package_id); }
+        pm_write_lit(-11, " version=");
+        if (s.version_req != null) { pm_write_cstr(-11, s.version_req); }
+        else { pm_write_lit(-11, "*"); }
+        pm_write_lit(-11, " rev=-\n");
+    } elseif (s.scheme == DEPSPEC_GIT()) {
+        pm_write_lit(-11, "git target=");
+        if (s.url != null) { pm_write_cstr(-11, s.url); }
+        pm_write_lit(-11, " version=- rev=");
+        if (s.rev != null) { pm_write_cstr(-11, s.rev); }
+        else { pm_write_lit(-11, "-"); }
+        pm_write_lit(-11, "\n");
+    } else {
+        pm_write_lit(-11, "none target= version=- rev=-\n");
+    }
+}
+
+public function depspec_source_key(s: pointer(DepSpec), out: pointer(byte), cap: i32): i32 {
+    let kind: String = "";
+    let val: pointer(byte) = null;
+    if (s.scheme == DEPSPEC_PATH()) {
+        kind = "local:";
+        val = s.path;
+    } elseif (s.scheme == DEPSPEC_REGISTRY()) {
+        kind = "registry:";
+        val = s.package_id;
+    } elseif (s.scheme == DEPSPEC_GIT()) {
+        kind = "git:";
+        val = s.url;
+    } else {
+        return 0;
+    }
+    if (val == null) { return 0; }
+    let klen: i32 = stdio::str_len(kind);
+    let vlen: i32 = pm_strlen(val);
+    if (klen + vlen >= cap) { return 0; }
+    let i: i32 = 0;
+    while (i < klen) {
+        dereference(out + i) = cast(byte, stdio::str_byte_at(kind, i));
+        i = i + 1;
+    }
+    i = 0;
+    while (i < vlen) {
+        dereference(out + (klen + i)) = dereference(val + i);
+        i = i + 1;
+    }
+    dereference(out + (klen + vlen)) = cast(byte, 0);
+    return 1;
+}
+
+// ============================================================
+// Manifest (ADR-0018)
+// ============================================================
+
+public struct ManifestDep {
+    alias: pointer(byte);
+    spec: pointer(byte);
+    line: i32;
+}
+
+public struct ManifestModule {
+    name: pointer(byte);
+    sources: pointer(pointer(byte));
+    source_count: i32;
+    source_cap: i32;
+    deps: pointer(pointer(byte));
+    dep_count: i32;
+    dep_cap: i32;
+    line: i32;
+    name_line: i32;
+    sources_line: i32;
+    deps_line: i32;
+}
+
+public struct Manifest {
+    name: pointer(byte);
+    id: pointer(byte);
+    version: pointer(byte);
+    deps: pointer(ManifestDep);
+    dep_count: i32;
+    dep_cap: i32;
+    modules: pointer(ManifestModule);
+    module_count: i32;
+    module_cap: i32;
+}
+
+public function manifest_init(m: pointer(Manifest)): void {
+    m.name = null;
+    m.id = null;
+    m.version = null;
+    m.deps = null;
+    m.dep_count = 0;
+    m.dep_cap = 0;
+    m.modules = null;
+    m.module_count = 0;
+    m.module_cap = 0;
+}
+
+function free_str_arr(arr: pointer(pointer(byte)), count: i32): void {
+    if (arr == null) { return; }
+    let i: i32 = 0;
+    while (i < count) {
+        let p: pointer(byte) = dereference(arr + i);
+        if (p != null) { free(p); }
+        i = i + 1;
+    }
+    free(cast(pointer(byte), arr));
+}
+
+public function dep_at(base: pointer(ManifestDep), idx: i32): pointer(ManifestDep) {
+    let bp: pointer(byte) = cast(pointer(byte), base);
+    let off: usize = cast(usize, idx) * size_of(ManifestDep);
+    return cast(pointer(ManifestDep), bp + off);
+}
+
+function mod_at(base: pointer(ManifestModule), idx: i32): pointer(ManifestModule) {
+    let bp: pointer(byte) = cast(pointer(byte), base);
+    let off: usize = cast(usize, idx) * size_of(ManifestModule);
+    return cast(pointer(ManifestModule), bp + off);
+}
+
+public function manifest_free(m: pointer(Manifest)): void {
+    if (m.name != null) { free(m.name); }
+    if (m.id != null) { free(m.id); }
+    if (m.version != null) { free(m.version); }
+    if (m.deps != null) {
+        let i: i32 = 0;
+        while (i < m.dep_count) {
+            let dp: pointer(ManifestDep) = dep_at(m.deps, i);
+            if (dp.alias != null) { free(dp.alias); }
+            if (dp.spec != null) { free(dp.spec); }
+            i = i + 1;
+        }
+        free(cast(pointer(byte), m.deps));
+    }
+    if (m.modules != null) {
+        let i: i32 = 0;
+        while (i < m.module_count) {
+            let mp: pointer(ManifestModule) = mod_at(m.modules, i);
+            if (mp.name != null) { free(mp.name); }
+            free_str_arr(mp.sources, mp.source_count);
+            free_str_arr(mp.deps, mp.dep_count);
+            i = i + 1;
+        }
+        free(cast(pointer(byte), m.modules));
+    }
+    manifest_init(m);
+}
+
+public function manifest_print(m: pointer(Manifest)): void {
+    pm_write_lit(-11, "name=");
+    if (m.name != null) { pm_write_cstr(-11, m.name); }
+    pm_write_lit(-11, "\nid=");
+    if (m.id != null) { pm_write_cstr(-11, m.id); }
+    pm_write_lit(-11, "\nversion=");
+    if (m.version != null) { pm_write_cstr(-11, m.version); }
+    pm_write_lit(-11, "\ndeps=");
+    pm_write_int(-11, m.dep_count);
+    pm_write_lit(-11, "\n");
+}
+
+function parse_tom_string(pp: pointer(pointer(byte)), path: pointer(byte), line: i32, field: pointer(byte)): pointer(byte) {
+    let p: pointer(byte) = pm_skip_ws_ptr(dereference(pp));
+    if (cast(i32, dereference(p)) != 34) {
+        pm_diag_q1(path, line, "field '", field, "' must be a string");
+        return null;
+    }
+    p = p + 1;
+    let cap: i32 = 64;
+    let n: i32 = 0;
+    let out: pointer(byte) = malloc(cast(usize, cap));
+    if (out == null) { return null; }
+    while (1) {
+        let c: i32 = cast(i32, dereference(p));
+        if (c == 0 || c == 34) { break; }
+        if (n + 1 >= cap) {
+            cap = cap * 2;
+            let tmp: pointer(byte) = realloc(out, cast(usize, cap));
+            if (tmp == null) { free(out); return null; }
+            out = tmp;
+        }
+        dereference(out + n) = cast(byte, c);
+        n = n + 1;
+        p = p + 1;
+    }
+    if (cast(i32, dereference(p)) != 34) {
+        pm_diag_q1(path, line, "unterminated string for field '", field, "'");
+        free(out);
+        return null;
+    }
+    p = p + 1;
+    dereference(out + n) = cast(byte, 0);
+    dereference(pp) = p;
+    return out;
+}
+
+function add_manifest_dep(m: pointer(Manifest), alias: pointer(byte), spec: pointer(byte), line: i32): i32 {
+    if (m.dep_count >= m.dep_cap) {
+        let ncap: i32 = 8;
+        if (m.dep_cap > 0) { ncap = m.dep_cap * 2; }
+        let nbytes: usize = cast(usize, ncap) * size_of(ManifestDep);
+        let tmp: pointer(ManifestDep) = null;
+        if (m.deps == null) {
+            tmp = cast(pointer(ManifestDep), malloc(nbytes));
+        } else {
+            tmp = cast(pointer(ManifestDep), realloc(cast(pointer(byte), m.deps), nbytes));
+        }
+        if (tmp == null) { return 0; }
+        m.deps = tmp;
+        m.dep_cap = ncap;
+    }
+    let dp: pointer(ManifestDep) = dep_at(m.deps, m.dep_count);
+    dp.alias = pm_strdup(alias);
+    dp.spec = spec;
+    dp.line = line;
+    m.dep_count = m.dep_count + 1;
+    return 1;
+}
+
+function parse_deps_table(pp: pointer(pointer(byte)), path: pointer(byte), line: i32, m: pointer(Manifest)): i32 {
+    let p: pointer(byte) = pm_skip_ws_ptr(dereference(pp));
+    if (cast(i32, dereference(p)) != 123) {
+        pm_diag_1(path, line, "field 'dependencies' must be an inline table");
+        return 0;
+    }
+    p = p + 1;
+    while (1) {
+        p = pm_skip_ws_ptr(p);
+        if (cast(i32, dereference(p)) == 125) {
+            p = p + 1;
+            break;
+        }
+        if (pm_is_alpha(cast(i32, dereference(p))) == 0) {
+            pm_diag_1(path, line, "invalid dependency alias in 'dependencies'");
+            return 0;
+        }
+        let alias_buf: char[128];
+        let n: i32 = 0;
+        while (pm_is_ident_char(cast(i32, dereference(p))) != 0 && n + 1 < 128) {
+            alias_buf[n] = dereference(p);
+            n = n + 1;
+            p = p + 1;
+        }
+        alias_buf[n] = cast(byte, 0);
+        p = pm_skip_ws_ptr(p);
+        if (cast(i32, dereference(p)) != 61) {
+            pm_diag_q1(path, line, "expected '=' after dependency alias '", address(alias_buf[0]), "'");
+            return 0;
+        }
+        p = p + 1;
+        let spec: pointer(byte) = parse_tom_string(address(p), path, line, address(alias_buf[0]));
+        if (spec == null) { return 0; }
+        if (add_manifest_dep(m, address(alias_buf[0]), spec, line) == 0) {
+            free(spec);
+            return 0;
+        }
+        p = pm_skip_ws_ptr(p);
+        let c: i32 = cast(i32, dereference(p));
+        if (c == 44) {
+            p = p + 1;
+            continue;
+        }
+        if (c == 125) {
+            p = p + 1;
+            break;
+        }
+        pm_diag_1(path, line, "expected ',' or '}' in 'dependencies'");
+        return 0;
+    }
+    dereference(pp) = p;
+    return 1;
+}
+
+function add_str_item(items_ptr: pointer(pointer(pointer(byte))), count_ptr: pointer(i32), cap_ptr: pointer(i32), val: pointer(byte)): i32 {
+    let count: i32 = dereference(count_ptr);
+    let cap: i32 = dereference(cap_ptr);
+    let items: pointer(pointer(byte)) = dereference(items_ptr);
+    if (count >= cap) {
+        let ncap: i32 = 8;
+        if (cap > 0) { ncap = cap * 2; }
+        let nbytes: usize = cast(usize, ncap) * size_of(pointer(byte));
+        let tmp: pointer(pointer(byte)) = null;
+        if (items == null) {
+            tmp = cast(pointer(pointer(byte)), malloc(nbytes));
+        } else {
+            tmp = cast(pointer(pointer(byte)), realloc(cast(pointer(byte), items), nbytes));
+        }
+        if (tmp == null) { return 0; }
+        items = tmp;
+        dereference(items_ptr) = items;
+        dereference(cap_ptr) = ncap;
+    }
+    dereference(items + count) = val;
+    dereference(count_ptr) = count + 1;
+    return 1;
+}
+
+function parse_str_array(pp: pointer(pointer(byte)), path: pointer(byte), line: i32, field: pointer(byte), items_ptr: pointer(pointer(pointer(byte))), count_ptr: pointer(i32), cap_ptr: pointer(i32)): i32 {
+    let p: pointer(byte) = pm_skip_ws_ptr(dereference(pp));
+    if (cast(i32, dereference(p)) != 91) {
+        pm_diag_q1(path, line, "field '", field, "' must be an array");
+        return 0;
+    }
+    p = p + 1;
+    while (1) {
+        p = pm_skip_ws_ptr(p);
+        if (cast(i32, dereference(p)) == 93) {
+            p = p + 1;
+            break;
+        }
+        let val: pointer(byte) = parse_tom_string(address(p), path, line, field);
+        if (val == null) { return 0; }
+        if (add_str_item(items_ptr, count_ptr, cap_ptr, val) == 0) {
+            free(val);
+            return 0;
+        }
+        p = pm_skip_ws_ptr(p);
+        let c: i32 = cast(i32, dereference(p));
+        if (c == 44) {
+            p = p + 1;
+            continue;
+        }
+        if (c == 93) {
+            p = p + 1;
+            break;
+        }
+        pm_diag_q1(path, line, "expected ',' or ']' in field '", field, "'");
+        return 0;
+    }
+    dereference(pp) = p;
+    return 1;
+}
+
+function add_manifest_module(m: pointer(Manifest), line: i32): pointer(ManifestModule) {
+    if (m.module_count >= m.module_cap) {
+        let ncap: i32 = 8;
+        if (m.module_cap > 0) { ncap = m.module_cap * 2; }
+        let nbytes: usize = cast(usize, ncap) * size_of(ManifestModule);
+        let tmp: pointer(ManifestModule) = null;
+        if (m.modules == null) {
+            tmp = cast(pointer(ManifestModule), malloc(nbytes));
+        } else {
+            tmp = cast(pointer(ManifestModule), realloc(cast(pointer(byte), m.modules), nbytes));
+        }
+        if (tmp == null) { return null; }
+        m.modules = tmp;
+        m.module_cap = ncap;
+    }
+    let mp: pointer(ManifestModule) = mod_at(m.modules, m.module_count);
+    mp.name = null;
+    mp.sources = null;
+    mp.source_count = 0;
+    mp.source_cap = 0;
+    mp.deps = null;
+    mp.dep_count = 0;
+    mp.dep_cap = 0;
+    mp.line = line;
+    mp.name_line = 0;
+    mp.sources_line = 0;
+    mp.deps_line = 0;
+    m.module_count = m.module_count + 1;
+    return mp;
+}
+
+function find_mod_idx(m: pointer(Manifest), name: pointer(byte)): i32 {
+    let i: i32 = 0;
+    while (i < m.module_count) {
+        let mp: pointer(ManifestModule) = mod_at(m.modules, i);
+        if (mp.name != null && pm_streq(mp.name, name) != 0) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+function strip_dot_slash(s: pointer(byte)): pointer(byte) {
+    while (cast(i32, dereference(s)) == 46) {
+        let c1: i32 = cast(i32, dereference(s + 1));
+        if (c1 == 47 || c1 == 92) {
+            s = s + 2;
+        } else {
+            break;
+        }
+    }
+    return s;
+}
+
+function dfs_mod_cycle(m: pointer(Manifest), path: pointer(byte), idx: i32, color: pointer(i32)): i32 {
+    dereference(color + idx) = 1;
+    let mp: pointer(ManifestModule) = mod_at(m.modules, idx);
+    let j: i32 = 0;
+    while (j < mp.dep_count) {
+        let dep_name: pointer(byte) = dereference(mp.deps + j);
+        let dep_idx: i32 = find_mod_idx(m, dep_name);
+        if (dep_idx >= 0) {
+            let c: i32 = dereference(color + dep_idx);
+            if (c == 1) {
+                let dline: i32 = mp.deps_line;
+                if (dline == 0) { dline = mp.line; }
+                pm_diag_q1(path, dline, "cyclic module dependency involving '", dep_name, "'");
+                return 0;
+            }
+            if (c == 0) {
+                if (dfs_mod_cycle(m, path, dep_idx, color) == 0) { return 0; }
+            }
+        }
+        j = j + 1;
+    }
+    dereference(color + idx) = 2;
+    return 1;
+}
+
+function validate_manifest_modules(m: pointer(Manifest), path: pointer(byte)): i32 {
+    let ok: i32 = 1;
+    let i: i32 = 0;
+    while (i < m.module_count) {
+        let mp: pointer(ManifestModule) = mod_at(m.modules, i);
+        if (mp.name == null || cast(i32, dereference(mp.name)) == 0) {
+            pm_diag_1(path, mp.line, "[[module]] missing required field 'name'");
+            ok = 0;
+        } elseif (pm_valid_ident(mp.name) == 0) {
+            let nl: i32 = mp.name_line;
+            if (nl == 0) { nl = mp.line; }
+            pm_diag_q1(path, nl, "invalid module name '", mp.name, "'");
+            ok = 0;
+        } else {
+            let k: i32 = 0;
+            while (k < i) {
+                let kp: pointer(ManifestModule) = mod_at(m.modules, k);
+                if (kp.name != null && pm_streq(kp.name, mp.name) != 0) {
+                    let nl: i32 = mp.name_line;
+                    if (nl == 0) { nl = mp.line; }
+                    pm_diag_q1(path, nl, "duplicate module name '", mp.name, "'");
+                    ok = 0;
+                    break;
+                }
+                k = k + 1;
+            }
+        }
+        if (mp.source_count == 0) {
+            let sl: i32 = mp.sources_line;
+            if (sl == 0) { sl = mp.line; }
+            pm_diag_q1(path, sl, "[[module]] '", mp.name, "' must specify at least one source");
+            ok = 0;
+        }
+        let s: i32 = 0;
+        while (s < mp.source_count) {
+            let s_val: pointer(byte) = dereference(mp.sources + s);
+            let cur: pointer(byte) = strip_dot_slash(s_val);
+            let pi: i32 = 0;
+            while (pi <= i) {
+                let pmp: pointer(ManifestModule) = mod_at(m.modules, pi);
+                let limit: i32 = pmp.source_count;
+                if (pi == i) { limit = s; }
+                let ps: i32 = 0;
+                while (ps < limit) {
+                    let prev_val: pointer(byte) = dereference(pmp.sources + ps);
+                    if (pm_streq(cur, strip_dot_slash(prev_val)) != 0) {
+                        let sl: i32 = mp.sources_line;
+                        if (sl == 0) { sl = mp.line; }
+                        pm_diag_q1(path, sl, "duplicate source '", s_val, "' across modules");
+                        ok = 0;
+                    }
+                    ps = ps + 1;
+                }
+                pi = pi + 1;
+            }
+            s = s + 1;
+        }
+        let d: i32 = 0;
+        while (d < mp.dep_count) {
+            let dname: pointer(byte) = dereference(mp.deps + d);
+            if (find_mod_idx(m, dname) < 0) {
+                let dl: i32 = mp.deps_line;
+                if (dl == 0) { dl = mp.line; }
+                pm_diag_q2(path, dl, "unknown module dependency '", dname, "' in module '", mp.name, "'");
+                ok = 0;
+            }
+            d = d + 1;
+        }
+        i = i + 1;
+    }
+    if (ok != 0 && m.module_count > 0) {
+        let color: pointer(i32) = cast(pointer(i32), malloc(cast(usize, m.module_count) * 4));
+        if (color == null) { return 0; }
+        let ci: i32 = 0;
+        while (ci < m.module_count) {
+            dereference(color + ci) = 0;
+            ci = ci + 1;
+        }
+        ci = 0;
+        while (ci < m.module_count) {
+            if (dereference(color + ci) == 0) {
+                if (dfs_mod_cycle(m, path, ci, color) == 0) {
+                    ok = 0;
+                    break;
+                }
+            }
+            ci = ci + 1;
+        }
+        free(cast(pointer(byte), color));
+    }
+    return ok;
+}
+
+public function manifest_parse(path: pointer(byte), m: pointer(Manifest)): i32 {
+    manifest_init(m);
+    let flen: i32 = 0;
+    let text: pointer(byte) = pm_read_file(path, address(flen));
+    if (text == null) {
+        pm_diag_1(path, 0, "cannot read manifest file");
+        return 0;
+    }
+
+    let sec: i32 = 0; // 0=none, 1=package, 2=module
+    let seen_package: i32 = 0;
+    let ok: i32 = 1;
+    let deps_seen: i32 = 0;
+    let name_line: i32 = 0;
+    let id_line: i32 = 0;
+    let version_line: i32 = 0;
+    let cursor: pointer(byte) = text;
+    let line_no: i32 = 0;
+
+    while (cursor != null && cast(i32, dereference(cursor)) != 0) {
+        let eol: pointer(byte) = pm_strchr(cursor, 10);
+        if (eol != null) { dereference(eol) = cast(byte, 0); }
+        line_no = line_no + 1;
+        let p: pointer(byte) = pm_skip_ws_ptr(cursor);
+        let c0: i32 = cast(i32, dereference(p));
+        let c1: i32 = 0;
+        if (c0 != 0) { c1 = cast(i32, dereference(p + 1)); }
+
+        if (c0 != 0 && c0 != 35 && c0 != 91) {
+            let key_buf: char[128];
+            let kn: i32 = 0;
+            while (pm_is_ident_char(cast(i32, dereference(p))) != 0 && kn + 1 < 128) {
+                key_buf[kn] = dereference(p);
+                kn = kn + 1;
+                p = p + 1;
+            }
+            key_buf[kn] = cast(byte, 0);
+            let eq: pointer(byte) = pm_skip_ws_ptr(p);
+            if (sec == 0) {
+                pm_diag_q1(path, line_no, "field '", address(key_buf[0]), "' outside [package] section");
+                ok = 0;
+            } elseif (cast(i32, dereference(eq)) != 61) {
+                pm_diag_q1(path, line_no, "expected '=' after field '", address(key_buf[0]), "'");
+                ok = 0;
+            } else {
+                p = eq + 1;
+                if (sec == 2) {
+                    let cur_mod: pointer(ManifestModule) = mod_at(m.modules, m.module_count - 1);
+                    if (pm_streq_lit(address(key_buf[0]), "name") != 0) {
+                        if (cur_mod.name != null) {
+                            pm_diag_1(path, line_no, "duplicate field 'name'");
+                            ok = 0;
+                        } else {
+                            cur_mod.name = parse_tom_string(address(p), path, line_no, address(key_buf[0]));
+                            if (cur_mod.name == null) { ok = 0; }
+                            else { cur_mod.name_line = line_no; }
+                        }
+                    } elseif (pm_streq_lit(address(key_buf[0]), "sources") != 0) {
+                        if (cur_mod.sources_line != 0) {
+                            pm_diag_1(path, line_no, "duplicate field 'sources'");
+                            ok = 0;
+                        } else {
+                            cur_mod.sources_line = line_no;
+                            let arr: pointer(pointer(byte)) = cur_mod.sources;
+                            let cnt: i32 = cur_mod.source_count;
+                            let cap: i32 = cur_mod.source_cap;
+                            if (parse_str_array(address(p), path, line_no, address(key_buf[0]),
+                                                address(arr), address(cnt), address(cap)) == 0) {
+                                ok = 0;
+                            }
+                            cur_mod.sources = arr;
+                            cur_mod.source_count = cnt;
+                            cur_mod.source_cap = cap;
+                        }
+                    } elseif (pm_streq_lit(address(key_buf[0]), "deps") != 0) {
+                        if (cur_mod.deps_line != 0) {
+                            pm_diag_1(path, line_no, "duplicate field 'deps'");
+                            ok = 0;
+                        } else {
+                            cur_mod.deps_line = line_no;
+                            let arr: pointer(pointer(byte)) = cur_mod.deps;
+                            let cnt: i32 = cur_mod.dep_count;
+                            let cap: i32 = cur_mod.dep_cap;
+                            if (parse_str_array(address(p), path, line_no, address(key_buf[0]),
+                                                address(arr), address(cnt), address(cap)) == 0) {
+                                ok = 0;
+                            }
+                            cur_mod.deps = arr;
+                            cur_mod.dep_count = cnt;
+                            cur_mod.dep_cap = cap;
+                        }
+                    } else {
+                        pm_diag_q1(path, line_no, "unknown field '", address(key_buf[0]), "'");
+                        ok = 0;
+                    }
+                } elseif (pm_streq_lit(address(key_buf[0]), "dependencies") != 0) {
+                    if (deps_seen != 0) {
+                        pm_diag_1(path, line_no, "duplicate field 'dependencies'");
+                        ok = 0;
+                    } else {
+                        deps_seen = 1;
+                        if (parse_deps_table(address(p), path, line_no, m) == 0) { ok = 0; }
+                    }
+                } elseif (pm_streq_lit(address(key_buf[0]), "name") != 0) {
+                    if (m.name != null) {
+                        pm_diag_1(path, line_no, "duplicate field 'name'");
+                        ok = 0;
+                    } else {
+                        m.name = parse_tom_string(address(p), path, line_no, address(key_buf[0]));
+                        if (m.name == null) { ok = 0; }
+                        else { name_line = line_no; }
+                    }
+                } elseif (pm_streq_lit(address(key_buf[0]), "id") != 0) {
+                    if (m.id != null) {
+                        pm_diag_1(path, line_no, "duplicate field 'id'");
+                        ok = 0;
+                    } else {
+                        m.id = parse_tom_string(address(p), path, line_no, address(key_buf[0]));
+                        if (m.id == null) { ok = 0; }
+                        else { id_line = line_no; }
+                    }
+                } elseif (pm_streq_lit(address(key_buf[0]), "version") != 0) {
+                    if (m.version != null) {
+                        pm_diag_1(path, line_no, "duplicate field 'version'");
+                        ok = 0;
+                    } else {
+                        m.version = parse_tom_string(address(p), path, line_no, address(key_buf[0]));
+                        if (m.version == null) { ok = 0; }
+                        else { version_line = line_no; }
+                    }
+                } else {
+                    pm_diag_q1(path, line_no, "unknown field '", address(key_buf[0]), "'");
+                    ok = 0;
+                }
+            }
+        } elseif (c0 == 91 && c1 == 91) {
+            let close: pointer(byte) = null;
+            let sp: pointer(byte) = p + 2;
+            while (cast(i32, dereference(sp)) != 0) {
+                if (cast(i32, dereference(sp)) == 93 && cast(i32, dereference(sp + 1)) == 93) {
+                    close = sp;
+                    break;
+                }
+                sp = sp + 1;
+            }
+            if (close == null) {
+                pm_diag_1(path, line_no, "unterminated section header");
+                ok = 0;
+            } else {
+                let sec_len: i32 = cast(i32, close - (p + 2));
+                if (sec_len > 127) { sec_len = 127; }
+                let sec_name: pointer(byte) = pm_strndup(p + 2, sec_len);
+                if (pm_streq_lit(sec_name, "module") == 0) {
+                    pm_diag_q1(path, line_no, "unknown section '[[", sec_name, "]]'");
+                    ok = 0;
+                } else {
+                    if (add_manifest_module(m, line_no) == null) { ok = 0; }
+                    else { sec = 2; }
+                }
+                if (sec_name != null) { free(sec_name); }
+            }
+        } elseif (c0 == 91) {
+            let close: pointer(byte) = pm_strchr(p, 93);
+            if (close == null) {
+                pm_diag_1(path, line_no, "unterminated section header");
+                ok = 0;
+            } else {
+                let sec_len: i32 = cast(i32, close - p - 1);
+                if (sec_len > 127) { sec_len = 127; }
+                let sec_name: pointer(byte) = pm_strndup(p + 1, sec_len);
+                if (pm_streq_lit(sec_name, "package") == 0) {
+                    pm_diag_q1(path, line_no, "unknown section '[", sec_name, "]'");
+                    ok = 0;
+                } elseif (seen_package != 0) {
+                    pm_diag_1(path, line_no, "duplicate section '[package]'");
+                    ok = 0;
+                } else {
+                    seen_package = 1;
+                    sec = 1;
+                }
+                if (sec_name != null) { free(sec_name); }
+            }
+        }
+
+        if (eol == null) { break; }
+        cursor = eol + 1;
+    }
+
+    if (ok != 0) {
+        if (m.name == null) { pm_diag_1(path, 0, "missing required field 'name'"); ok = 0; }
+        if (m.id == null) { pm_diag_1(path, 0, "missing required field 'id'"); ok = 0; }
+        if (m.version == null) { pm_diag_1(path, 0, "missing required field 'version'"); ok = 0; }
+    }
+    if (ok != 0 && pm_valid_ident(m.name) == 0) {
+        pm_diag_q1(path, name_line, "invalid package name '", m.name, "'");
+        ok = 0;
+    }
+    if (ok != 0 && pm_valid_package_id(m.id) == 0) {
+        pm_diag_q1(path, id_line, "invalid package id '", m.id, "'");
+        ok = 0;
+    }
+    if (ok != 0 && pm_valid_semver(m.version) == 0) {
+        pm_diag_q1(path, version_line, "invalid semantic version '", m.version, "'");
+        ok = 0;
+    }
+    if (ok != 0 && m.module_count > 0) {
+        if (validate_manifest_modules(m, path) == 0) { ok = 0; }
+    }
+
+    free(text);
+    if (ok == 0) { manifest_free(m); }
+    return ok;
+}
+
+public function manifest_check_dep_specs(m: pointer(Manifest), path: pointer(byte)): i32 {
+    let ok: i32 = 1;
+    let i: i32 = 0;
+    while (i < m.dep_count) {
+        let dp: pointer(ManifestDep) = dep_at(m.deps, i);
+        let spec: DepSpec;
+        if (depspec_parse(dp.spec, dp.alias, path, dp.line, address(spec)) == 0) {
+            ok = 0;
+        } else {
+            depspec_print(dp.alias, address(spec));
+            depspec_free(address(spec));
+        }
+        i = i + 1;
+    }
+    return ok;
+}
+
+// ============================================================
+// LockFile (ADR-0019)
+// ============================================================
+
+public struct LockPackage {
+    name: pointer(byte);
+    version: pointer(byte);
+    source: pointer(byte);
+    checksum: pointer(byte);
+    line: i32;
+}
+
+public struct LockFile {
+    format_version: i32;
+    packages: pointer(LockPackage);
+    count: i32;
+    cap: i32;
+}
+
+public function lockfile_init(lf: pointer(LockFile)): void {
+    lf.format_version = 0;
+    lf.packages = null;
+    lf.count = 0;
+    lf.cap = 0;
+}
+
+public function lock_pkg_at(base: pointer(LockPackage), idx: i32): pointer(LockPackage) {
+    let bp: pointer(byte) = cast(pointer(byte), base);
+    let off: usize = cast(usize, idx) * size_of(LockPackage);
+    return cast(pointer(LockPackage), bp + off);
+}
+
+public function lockfile_free(lf: pointer(LockFile)): void {
+    if (lf.packages != null) {
+        let i: i32 = 0;
+        while (i < lf.count) {
+            let lp: pointer(LockPackage) = lock_pkg_at(lf.packages, i);
+            if (lp.name != null) { free(lp.name); }
+            if (lp.version != null) { free(lp.version); }
+            if (lp.source != null) { free(lp.source); }
+            if (lp.checksum != null) { free(lp.checksum); }
+            i = i + 1;
+        }
+        free(cast(pointer(byte), lf.packages));
+    }
+    lockfile_init(lf);
+}
+
+public function lockfile_print(lf: pointer(LockFile)): void {
+    pm_write_lit(-11, "version=");
+    pm_write_int(-11, lf.format_version);
+    pm_write_lit(-11, "\n");
+    let i: i32 = 0;
+    while (i < lf.count) {
+        let lp: pointer(LockPackage) = lock_pkg_at(lf.packages, i);
+        pm_write_lit(-11, "package=");
+        if (lp.name != null) { pm_write_cstr(-11, lp.name); }
+        pm_write_lit(-11, " ");
+        if (lp.version != null) { pm_write_cstr(-11, lp.version); }
+        pm_write_lit(-11, " ");
+        if (lp.source != null) { pm_write_cstr(-11, lp.source); }
+        pm_write_lit(-11, " ");
+        if (lp.checksum != null) { pm_write_cstr(-11, lp.checksum); }
+        pm_write_lit(-11, "\n");
+        i = i + 1;
+    }
+}
+
+function lock_key_name(idx: i32): pointer(byte) {
+    if (idx == 0) { return pm_strdup_lit("name"); }
+    if (idx == 1) { return pm_strdup_lit("version"); }
+    if (idx == 2) { return pm_strdup_lit("source"); }
+    return pm_strdup_lit("checksum");
+}
+
+function parse_lock_quoted(pp: pointer(pointer(byte)), path: pointer(byte), line: i32, field: pointer(byte)): pointer(byte) {
+    let p: pointer(byte) = pm_skip_ws_ptr(dereference(pp));
+    if (cast(i32, dereference(p)) != 34) {
+        pm_diag_q1(path, line, "field '", field, "' must be a string");
+        return null;
+    }
+    p = p + 1;
+    let cap: i32 = 64;
+    let n: i32 = 0;
+    let out: pointer(byte) = malloc(cast(usize, cap));
+    if (out == null) { return null; }
+    while (1) {
+        let c: i32 = cast(i32, dereference(p));
+        if (c == 0 || c == 34) { break; }
+        if (n + 1 >= cap) {
+            cap = cap * 2;
+            let tmp: pointer(byte) = realloc(out, cast(usize, cap));
+            if (tmp == null) { free(out); return null; }
+            out = tmp;
+        }
+        dereference(out + n) = cast(byte, c);
+        n = n + 1;
+        p = p + 1;
+    }
+    if (cast(i32, dereference(p)) != 34) {
+        pm_diag_q1(path, line, "unterminated string for field '", field, "'");
+        free(out);
+        return null;
+    }
+    p = p + 1;
+    dereference(out + n) = cast(byte, 0);
+    p = pm_skip_ws_ptr(p);
+    if (cast(i32, dereference(p)) != 0) {
+        pm_diag_q1(path, line, "unexpected trailing text after field '", field, "'");
+        free(out);
+        return null;
+    }
+    dereference(pp) = p;
+    return out;
+}
+
+function valid_lock_checksum(s: pointer(byte)): i32 {
+    if (s == null || pm_starts_with_lit(s, "sha256:") == 0) { return 0; }
+    let h: pointer(byte) = s + 7;
+    if (pm_strlen(h) != 64) { return 0; }
+    let i: i32 = 0;
+    while (i < 64) {
+        let c: i32 = cast(i32, dereference(h + i));
+        if (((c >= 48 && c <= 57) || (c >= 97 && c <= 102)) == 0) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+function valid_lock_rel_path(s: pointer(byte)): i32 {
+    if (s == null || cast(i32, dereference(s)) == 0) { return 0; }
+    if (cast(i32, dereference(s)) == 47) { return 0; }
+    if (pm_strchr(s, 92) != null || pm_strchr(s, 58) != null) { return 0; }
+    let seg: pointer(byte) = s;
+    let p: pointer(byte) = s;
+    while (1) {
+        let c: i32 = cast(i32, dereference(p));
+        if (c == 47 || c == 0) {
+            if (p == seg) { return 0; }
+            if (c == 0) { break; }
+            seg = p + 1;
+        } elseif (c == 32 || c == 9 || c == 13 || c == 10) {
+            return 0;
+        }
+        p = p + 1;
+    }
+    return 1;
+}
+
+function valid_lock_https_url(s: pointer(byte), len: i32): i32 {
+    if (len <= 8 || pm_starts_with_lit(s, "https://") == 0) { return 0; }
+    let host_start: i32 = 8;
+    let slash: i32 = host_start;
+    while (slash < len && cast(i32, dereference(s + slash)) != 47) {
+        slash = slash + 1;
+    }
+    let i: i32 = host_start;
+    while (i < slash) {
+        let c: i32 = cast(i32, dereference(s + i));
+        if (c == 64 || c == 32 || c == 9 || c == 13 || c == 10) { return 0; }
+        i = i + 1;
+    }
+    if (slash > host_start) { return 1; }
+    return 0;
+}
+
+function valid_lock_source(s: pointer(byte)): i32 {
+    if (s == null) { return 0; }
+    if (pm_starts_with_lit(s, "local:") != 0) {
+        return valid_lock_rel_path(s + 6);
+    }
+    if (pm_starts_with_lit(s, "registry:") != 0) {
+        let id: pointer(byte) = s + 9;
+        if (pm_strchr(id, 64) != null) { return 0; }
+        return pm_valid_package_id(id);
+    }
+    if (pm_starts_with_lit(s, "git:") != 0) {
+        let url: pointer(byte) = s + 4;
+        let hash: pointer(byte) = pm_strrchr(url, 35);
+        if (hash == null) { return 0; }
+        if (valid_lock_https_url(url, cast(i32, hash - url)) == 0) { return 0; }
+        let rev: pointer(byte) = hash + 1;
+        if (pm_strlen(rev) != 40) { return 0; }
+        let i: i32 = 0;
+        while (i < 40) {
+            if (pm_is_hex_digit(cast(i32, dereference(rev + i))) == 0) { return 0; }
+            i = i + 1;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+function close_lock_block(key_index: i32, path: pointer(byte), block_line: i32): i32 {
+    if (key_index >= 4) { return 1; }
+    let kname: pointer(byte) = lock_key_name(key_index);
+    pm_diag_q1(path, block_line, "field '", kname, "' is missing in [[package]]");
+    if (kname != null) { free(kname); }
+    return 0;
+}
+
+function add_lock_pkg(lf: pointer(LockFile), line: i32): i32 {
+    if (lf.count >= lf.cap) {
+        let ncap: i32 = 8;
+        if (lf.cap > 0) { ncap = lf.cap * 2; }
+        let nbytes: usize = cast(usize, ncap) * size_of(LockPackage);
+        let tmp: pointer(LockPackage) = null;
+        if (lf.packages == null) {
+            tmp = cast(pointer(LockPackage), malloc(nbytes));
+        } else {
+            tmp = cast(pointer(LockPackage), realloc(cast(pointer(byte), lf.packages), nbytes));
+        }
+        if (tmp == null) { return 0; }
+        lf.packages = tmp;
+        lf.cap = ncap;
+    }
+    let lp: pointer(LockPackage) = lock_pkg_at(lf.packages, lf.count);
+    lp.name = null;
+    lp.version = null;
+    lp.source = null;
+    lp.checksum = null;
+    lp.line = line;
+    lf.count = lf.count + 1;
+    return 1;
+}
+
+function check_lock_order(lf: pointer(LockFile), i: i32, path: pointer(byte)): i32 {
+    if (i == 0) { return 1; }
+    let prev: pointer(LockPackage) = lock_pkg_at(lf.packages, i - 1);
+    let cur: pointer(LockPackage) = lock_pkg_at(lf.packages, i);
+    let cmp: i32 = pm_strcmp(prev.name, cur.name);
+    if (cmp > 0 || (cmp == 0 && pm_strcmp(prev.version, cur.version) > 0)) {
+        pm_diag_1(path, 0, "packages must be sorted by (name, version)");
+        return 0;
+    }
+    if (cmp == 0 && pm_strcmp(prev.version, cur.version) == 0) {
+        pm_diag_q2(path, 0, "duplicate package '", cur.name, "' version '", cur.version, "'");
+        return 0;
+    }
+    return 1;
+}
+
+public function lockfile_parse(path: pointer(byte), lf: pointer(LockFile)): i32 {
+    lockfile_init(lf);
+    let flen: i32 = 0;
+    let text: pointer(byte) = pm_read_file(path, address(flen));
+    if (text == null) {
+        pm_diag_1(path, 0, "cannot read lock file");
+        return 0;
+    }
+
+    let ok: i32 = 1;
+    let seen_version: i32 = 0;
+    let in_pkg: i32 = 0;
+    let key_index: i32 = 0;
+    let block_line: i32 = 0;
+    let blanks: i32 = 0;
+    let line_no: i32 = 0;
+    let cursor: pointer(byte) = text;
+
+    while (cursor != null && cast(i32, dereference(cursor)) != 0) {
+        let eol: pointer(byte) = pm_strchr(cursor, 10);
+        if (eol != null) { dereference(eol) = cast(byte, 0); }
+        let lend: i32 = pm_strlen(cursor);
+        while (lend > 0) {
+            let lc: i32 = cast(i32, dereference(cursor + (lend - 1)));
+            if (lc == 13 || lc == 32 || lc == 9) {
+                lend = lend - 1;
+                dereference(cursor + lend) = cast(byte, 0);
+            } else {
+                break;
+            }
+        }
+        line_no = line_no + 1;
+        let p: pointer(byte) = pm_skip_ws_ptr(cursor);
+        let c0: i32 = cast(i32, dereference(p));
+
+        if (c0 == 0) {
+            if (in_pkg != 0) {
+                if (close_lock_block(key_index, path, block_line) == 0) { ok = 0; }
+                in_pkg = 0;
+            }
+            blanks = blanks + 1;
+        } elseif (seen_version == 0) {
+            let key_buf: char[16];
+            let kn: i32 = 0;
+            while (pm_is_ident_char(cast(i32, dereference(p))) != 0 && kn + 1 < 16) {
+                key_buf[kn] = dereference(p);
+                kn = kn + 1;
+                p = p + 1;
+            }
+            key_buf[kn] = cast(byte, 0);
+            let eq: pointer(byte) = pm_skip_ws_ptr(p);
+            if (pm_streq_lit(address(key_buf[0]), "version") == 0 || cast(i32, dereference(eq)) != 61) {
+                pm_diag_1(path, line_no, "lock file must start with 'version = 1'");
+                ok = 0;
+            } else {
+                let val: pointer(byte) = pm_skip_ws_ptr(eq + 1);
+                if (pm_streq_lit(val, "1") == 0) {
+                    pm_diag_q1(path, line_no, "unsupported lock format version '", val, "' (expected 1)");
+                    ok = 0;
+                } else {
+                    lf.format_version = 1;
+                    seen_version = 1;
+                    blanks = 0;
+                }
+            }
+        } elseif (c0 == 35) {
+            pm_diag_1(path, line_no, "comments are not allowed in lock file");
+            ok = 0;
+        } elseif (c0 == 91 && cast(i32, dereference(p + 1)) == 91) {
+            if (pm_streq_lit(p, "[[package]]") == 0) {
+                pm_diag_q1(path, line_no, "unknown table header '", p, "'");
+                ok = 0;
+            } elseif (in_pkg != 0) {
+                let kname: pointer(byte) = lock_key_name(key_index);
+                pm_diag_q1(path, block_line, "field '", kname, "' is missing in [[package]]");
+                if (kname != null) { free(kname); }
+                ok = 0;
+            } elseif (blanks != 1) {
+                pm_diag_1(path, line_no, "expected exactly one blank line before [[package]]");
+                ok = 0;
+            } else {
+                if (add_lock_pkg(lf, line_no) == 0) {
+                    ok = 0;
+                } else {
+                    in_pkg = 1;
+                    key_index = 0;
+                    block_line = line_no;
+                    blanks = 0;
+                }
+            }
+        } elseif (c0 == 91) {
+            pm_diag_q1(path, line_no, "unknown table header '", p, "'");
+            ok = 0;
+        } elseif (in_pkg == 0) {
+            pm_diag_1(path, line_no, "unexpected line outside [[package]]");
+            ok = 0;
+        } else {
+            let key_buf: char[32];
+            let kn: i32 = 0;
+            while (pm_is_ident_char(cast(i32, dereference(p))) != 0 && kn + 1 < 32) {
+                key_buf[kn] = dereference(p);
+                kn = kn + 1;
+                p = p + 1;
+            }
+            key_buf[kn] = cast(byte, 0);
+            let eq: pointer(byte) = pm_skip_ws_ptr(p);
+            if (cast(i32, dereference(eq)) != 61) {
+                pm_diag_q1(path, line_no, "expected '=' after field '", address(key_buf[0]), "'");
+                ok = 0;
+            } elseif (key_index >= 4) {
+                pm_diag_q1(path, line_no, "unexpected field '", address(key_buf[0]), "' in [[package]]");
+                ok = 0;
+            } else {
+                let found: i32 = -1;
+                if (pm_streq_lit(address(key_buf[0]), "name") != 0) { found = 0; }
+                elseif (pm_streq_lit(address(key_buf[0]), "version") != 0) { found = 1; }
+                elseif (pm_streq_lit(address(key_buf[0]), "source") != 0) { found = 2; }
+                elseif (pm_streq_lit(address(key_buf[0]), "checksum") != 0) { found = 3; }
+
+                if (found < 0) {
+                    pm_diag_q1(path, line_no, "unknown field '", address(key_buf[0]), "' in [[package]]");
+                    ok = 0;
+                } elseif (found < key_index) {
+                    pm_diag_q1(path, line_no, "duplicate field '", address(key_buf[0]), "' in [[package]]");
+                    ok = 0;
+                } elseif (found > key_index) {
+                    let exp_k: pointer(byte) = lock_key_name(key_index);
+                    pm_diag_q2(path, line_no, "field '", address(key_buf[0]), "' out of order (expected '", exp_k, "')");
+                    if (exp_k != null) { free(exp_k); }
+                    ok = 0;
+                } else {
+                    let vp: pointer(byte) = pm_skip_ws_ptr(eq + 1);
+                    let val: pointer(byte) = parse_lock_quoted(address(vp), path, line_no, address(key_buf[0]));
+                    if (val == null) {
+                        ok = 0;
+                    } else {
+                        let pkg: pointer(LockPackage) = lock_pkg_at(lf.packages, lf.count - 1);
+                        if (found == 0) { pkg.name = val; }
+                        elseif (found == 1) { pkg.version = val; }
+                        elseif (found == 2) { pkg.source = val; }
+                        else { pkg.checksum = val; }
+                        key_index = key_index + 1;
+                    }
+                }
+            }
+        }
+
+        if (eol == null) { break; }
+        cursor = eol + 1;
+    }
+
+    if (in_pkg != 0 && ok != 0) {
+        if (close_lock_block(key_index, path, block_line) == 0) { ok = 0; }
+    }
+    if (ok != 0 && seen_version == 0) {
+        pm_diag_1(path, 0, "lock file must start with 'version = 1'");
+        ok = 0;
+    }
+
+    if (ok != 0) {
+        let i: i32 = 0;
+        while (i < lf.count) {
+            let pkg: pointer(LockPackage) = lock_pkg_at(lf.packages, i);
+            if (pm_valid_package_id(pkg.name) == 0) {
+                pm_diag_q1(path, 0, "invalid package name '", pkg.name, "'");
+                ok = 0;
+                break;
+            }
+            if (pm_valid_semver(pkg.version) == 0) {
+                pm_diag_q1(path, 0, "invalid package version '", pkg.version, "'");
+                ok = 0;
+                break;
+            }
+            if (valid_lock_source(pkg.source) == 0) {
+                pm_diag_q1(path, 0, "invalid source '", pkg.source, "'");
+                ok = 0;
+                break;
+            }
+            if (valid_lock_checksum(pkg.checksum) == 0) {
+                pm_diag_q1(path, 0, "invalid checksum '", pkg.checksum, "'");
+                ok = 0;
+                break;
+            }
+            if (check_lock_order(lf, i, path) == 0) {
+                ok = 0;
+                break;
+            }
+            i = i + 1;
+        }
+    }
+
+    free(text);
+    if (ok == 0) { lockfile_free(lf); }
+    return ok;
+}

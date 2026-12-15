@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.97
+version: 0.98
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -21,7 +21,9 @@ source_of_truth: true
 | 测量时间 | `2026-12-15T05:35:00+08:00`（TC-0041 阶段 3 全量脱敏：`.\bootstrap.ps1 -NoClean -Toolchain tatum` + `MATUM_TOOLCHAIN=tatum .\test.ps1` + `.\verify.ps1` 实测）。上一轮 `2026-12-15T05:30:00+08:00` 为 TC-0040 |
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
-| 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`compiler/`、`tests/compiler_pkg/test.ps1`、`.ai/task-cards/TC-0082~0084`、`.ai/sessions/SESSION-20261215-09.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0082～TC-0084 落地 x64 全面自举（`compiler/` 11 模块固定点 + 全量 x64 29 套件 299/299 全绿）。** 在 `compiler/src/codegen_x64.mtm` 补齐兼容内置函数 `print_str`（修复 `bootstrap/bootstrap_test`）；新增 `compiler/src/pkg_meta.mtm`（移植 `Manifest`/`DepSpec`/`LockFile`）、`compiler/src/pkg_verify.mtm`（移植 `sha256`、`checksum_tree`、`depverify_check`）与 `compiler/src/pkg_fetch.mtm`（移植 Win32 目录/进程捕获与 `fetch_deps` `path:`/`registry:`/`git:` 三分支），并在 `compiler/matum.toml`、`compiler/src/main.mtm`、`bootstrap.ps1`、`tests/compiler_pkg/test.ps1` 接入 `--manifest`/`--check-specs`/`--lock`/`--checksum`/`--verify-lock`/`--fetch`/`--registry`/`--help`/`--verbose`。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 11 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -SkipRom8086 -NoReport` 全部 29 个 x64 套件 **299/299 通过（0 失败）**。
 
 > **TC-0078～TC-0081 / BUG-019 落地 L2 多模块系统（`import ... as`、`::` 静态限定、确定性符号修饰、编译期可见性与二义性诊断）对齐。** 在 `compiler/src/lexer.mtm` 为 `module <name>;` 增加声明态以支持数字开头段名（如 `123.alpha_x-1beta`）；在 `parser.mtm` 完善 `a::Type`、`new a::Type(...)`、`a::sym` 与 ADR-0017 `.` 兼容退出报错；在 `main.mtm` 将 `StructReg` 提前并在 `resolve_all_imports` 注册导入别名与检测 `ambiguous import alias`；在 `codegen_x64.mtm` 修复 `BUG-019`（跨模块全局 `emit_lvalue_addr`）、实现 `mtm_m<idx>__` 碰撞符号修饰、导入顶层函数签名（`fn_ext_mod`）与 `EXTERN` 发射、跨模块结构体按值返回/枚举常量/私有访问/二义性符号检测（并修复 `is_known_bare_ident`/`resolve_func_call`/`is_defined_func` 越界遍历 `fn_local_count`）。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe` 下 `modules` **20/20**、`compiler_pkg` **17/17**、`multimod` **8/8**、`class` **16/16**、`datatypes` **35/35** 全部通过。
 

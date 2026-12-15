@@ -298,6 +298,9 @@ function main(): i32 {
         (Join-Path $RootDir "compiler\src\ast.mtm"),
         (Join-Path $RootDir "compiler\src\parser.mtm"),
         (Join-Path $RootDir "compiler\src\codegen_x64.mtm"),
+        (Join-Path $RootDir "compiler\src\pkg_meta.mtm"),
+        (Join-Path $RootDir "compiler\src\pkg_verify.mtm"),
+        (Join-Path $RootDir "compiler\src\pkg_fetch.mtm"),
         (Join-Path $RootDir "compiler\src\main.mtm")
     )
     $s2Exe = Join-Path $RootDir "build\_cp_stage2.exe"
@@ -333,7 +336,7 @@ function main(): i32 {
             $fpMsg = "s3 HelloWorld failed: $hComp"
         }
     }
-    Add-Check "compiler_pkg/self_compile_fixed_point" "run" "Hello, World!" $fpMsg $fpOk "Stage1 -> Stage2 -> Stage3 (8 modules)"
+    Add-Check "compiler_pkg/self_compile_fixed_point" "run" "Hello, World!" $fpMsg $fpOk "Stage1 -> Stage2 -> Stage3 ($($selfModules.Count) modules)"
     for ($mi = 0; $mi -lt $selfModules.Count; $mi++) {
         Remove-Item -Force -ErrorAction SilentlyContinue "${s2Exe}_$mi.asm", "${s2Exe}_$mi.obj", "${s3Exe}_$mi.asm", "${s3Exe}_$mi.obj"
     }
@@ -411,7 +414,7 @@ function main(): i32 {
         $mMsg = "s3=$m3Out"
     }
     if ($mOk) {
-        for ($mi = 0; $mi -lt 8; $mi++) {
+        for ($mi = 0; $mi -lt $selfModules.Count; $mi++) {
             $h2 = (Get-FileHash "${m2Exe}_$mi.asm" -Algorithm SHA256).Hash
             $h3 = (Get-FileHash "${m3Exe}_$mi.asm" -Algorithm SHA256).Hash
             if ($h2 -ne $h3) {
@@ -433,7 +436,7 @@ function main(): i32 {
         }
     }
     Add-Check "compiler_pkg/manifest_self_build" "run" "Hello, World!" $mMsg $mOk "--manifest compiler/matum.toml (Stage1->Stage2->Stage3)"
-    for ($mi = 0; $mi -lt 8; $mi++) {
+    for ($mi = 0; $mi -lt $selfModules.Count; $mi++) {
         Remove-Item -Force -ErrorAction SilentlyContinue "${m2Exe}_$mi.asm", "${m2Exe}_$mi.obj", "${m3Exe}_$mi.asm", "${m3Exe}_$mi.obj"
     }
     Remove-Item -Force -ErrorAction SilentlyContinue $m2Exe, $m3Exe, $m3Hello, "$m3Hello.asm", "$m3Hello.obj"
