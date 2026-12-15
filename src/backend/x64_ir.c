@@ -1767,10 +1767,10 @@ static void emit_function(EmitCtx *cx, IrFunc *fn) {
                       fname, sizeof(fname));
 
     CodeBuf *out = cx->cb;
-    if (g_freestanding && !g_is_library_unit && g_freestanding_entry &&
-        strcmp(fn->name, g_freestanding_entry) == 0 &&
-        strcmp(fname, g_freestanding_entry) != 0) {
-        buf_appendf(out, "%s:\n", g_freestanding_entry);
+    if (g_freestanding && !g_is_library_unit &&
+        ((g_freestanding_entry && strcmp(fn->name, g_freestanding_entry) == 0) || fn->is_exported) &&
+        strcmp(fname, fn->name) != 0) {
+        buf_appendf(out, "%s:\n", fn->name);
     }
     g_be->emit_func_label(out, fname);
     if (fn->is_naked) {
@@ -1941,12 +1941,12 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
             g_be->emit_extern_data(&cb, sym, type_size_named(g->type, g->struct_name));
         }
     }
-    if (g_freestanding && !g_is_library_unit && g_freestanding_entry && g_be->emit_public) {
+    if (g_freestanding && !g_is_library_unit && g_be->emit_public) {
         for (int i = 0; i < program->func_count; i++) {
             const IrFunc *fn = &program->funcs[i];
-            if (strcmp(fn->name, g_freestanding_entry) == 0) {
-                g_be->emit_public(&cb, g_freestanding_entry);
-                break;
+            if ((g_freestanding_entry && strcmp(fn->name, g_freestanding_entry) == 0) ||
+                fn->is_exported) {
+                g_be->emit_public(&cb, fn->name);
             }
         }
     }

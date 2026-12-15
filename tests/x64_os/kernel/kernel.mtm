@@ -1,0 +1,439 @@
+// kernel/kernel.mtm — Matum x64 Freestanding OS Kernel & Shell CLI
+
+extern function lidt_load(idtr: pointer(byte)): void;
+extern function outb(port: u16, val: u8): void;
+extern function inb(port: u16): u8;
+extern function cpu_sti(): void;
+extern function cpu_cli(): void;
+extern function cpu_hlt(): void;
+extern function cpu_halt_loop(): void;
+extern function isr_irq1_addr(): u64;
+extern function isr_spurious_addr(): u64;
+
+// ---- Global State ----
+let g_vga_row: i32 = 0;
+let g_vga_col: i32 = 0;
+
+let g_idt: u64[512];
+let g_idtr: u8[16];
+
+let g_kbd_buf: u8[256];
+let g_kbd_head: i32 = 0;
+let g_kbd_tail: i32 = 0;
+let g_kbd_shift: i32 = 0;
+
+let g_cmd: u8[128];
+let g_cmd_len: i32 = 0;
+let g_boot_info: pointer(byte) = null;
+
+// ---- Serial COM1 (0x3F8) + Bochs Debug Port (0xE9) ----
+function serial_init(): void {
+    outb(cast(u16, 0x3F9), cast(u8, 0x00)); // Disable interrupts
+    outb(cast(u16, 0x3FB), cast(u8, 0x80)); // Enable DLAB
+    outb(cast(u16, 0x3F8), cast(u8, 0x03)); // 38400 baud (divisor 3)
+    outb(cast(u16, 0x3F9), cast(u8, 0x00));
+    outb(cast(u16, 0x3FB), cast(u8, 0x03)); // 8N1
+    outb(cast(u16, 0x3FA), cast(u8, 0xC7)); // Enable FIFO
+    outb(cast(u16, 0x3FC), cast(u8, 0x0B)); // IRQs enabled, RTS/DSR set
+}
+
+function serial_putc(ch: u8): void {
+    // Also mirror to Bochs 0xE9 debug port
+    outb(cast(u16, 0xE9), ch);
+    let spins: i32 = 0;
+    while (spins < 10000) {
+        let lsr: u8 = inb(cast(u16, 0x3FD));
+        if ((cast(i32, lsr) & 0x20) != 0) {
+            break;
+        }
+        spins = spins + 1;
+    }
+    outb(cast(u16, 0x3F8), ch);
+}
+
+function serial_has_rx(): i32 {
+    let lsr: u8 = inb(cast(u16, 0x3FD));
+    if ((cast(i32, lsr) & 0x01) != 0) {
+        return 1;
+    }
+    return 0;
+}
+
+function serial_getc(): u8 {
+    return inb(cast(u16, 0x3F8));
+}
+
+// ---- VGA Text Mode (0xB8000, 80x25) ----
+function vga_set_cursor(row: i32, col: i32): void {
+    let pos: i32 = row * 80 + col;
+    outb(cast(u16, 0x3D4), cast(u8, 0x0F));
+    outb(cast(u16, 0x3D5), cast(u8, pos & 0xFF));
+    outb(cast(u16, 0x3D4), cast(u8, 0x0E));
+    outb(cast(u16, 0x3D5), cast(u8, (pos >> 8) & 0xFF));
+}
+
+function vga_clear(): void {
+    let vga: pointer(u16) = cast(pointer(u16), 0xB8000);
+    let i: i32 = 0;
+    while (i < 2000) {
+        dereference(vga + i) = cast(u16, 0x0720);
+        i = i + 1;
+    }
+    g_vga_row = 0;
+    g_vga_col = 0;
+    vga_set_cursor(0, 0);
+}
+
+function vga_scroll(): void {
+    let vga: pointer(u16) = cast(pointer(u16), 0xB8000);
+    let i: i32 = 0;
+    while (i < 1920) {
+        dereference(vga + i) = dereference(vga + (i + 80));
+        i = i + 1;
+    }
+    while (i < 2000) {
+        dereference(vga + i) = cast(u16, 0x0720);
+        i = i + 1;
+    }
+    g_vga_row = 24;
+}
+
+function vga_putc(ch: u8): void {
+    let c: i32 = cast(i32, ch);
+    if (c == 13) {
+        g_vga_col = 0;
+        vga_set_cursor(g_vga_row, g_vga_col);
+        return;
+    }
+    if (c == 10) {
+        g_vga_col = 0;
+        g_vga_row = g_vga_row + 1;
+        if (g_vga_row >= 25) { vga_scroll(); }
+        vga_set_cursor(g_vga_row, g_vga_col);
+        return;
+    }
+    if (c == 8) {
+        if (g_vga_col > 0) {
+            g_vga_col = g_vga_col - 1;
+            let vga: pointer(u16) = cast(pointer(u16), 0xB8000);
+            let idx: i32 = g_vga_row * 80 + g_vga_col;
+            dereference(vga + idx) = cast(u16, 0x0720);
+            vga_set_cursor(g_vga_row, g_vga_col);
+        }
+        return;
+    }
+    let vga: pointer(u16) = cast(pointer(u16), 0xB8000);
+    let idx: i32 = g_vga_row * 80 + g_vga_col;
+    dereference(vga + idx) = cast(u16, 0x0F00 | (c & 0xFF));
+    g_vga_col = g_vga_col + 1;
+    if (g_vga_col >= 80) {
+        g_vga_col = 0;
+        g_vga_row = g_vga_row + 1;
+        if (g_vga_row >= 25) { vga_scroll(); }
+    }
+    vga_set_cursor(g_vga_row, g_vga_col);
+}
+
+// ---- Unified Console Output ----
+function kputc(ch: u8): void {
+    serial_putc(ch);
+    vga_putc(ch);
+}
+
+function str_len_raw(s: String): i64 {
+    let lp: pointer(i64) = cast(pointer(i64), address(s)) + 1;
+    return dereference(lp);
+}
+
+function kputs(s: String): void {
+    let n: i64 = str_len_raw(s);
+    let i: i64 = 0;
+    while (i < n) {
+        kputc(s[i]);
+        i = i + 1;
+    }
+}
+
+function kput_u64(v: u64): void {
+    let buf: u8[32];
+    let pos: i32 = 0;
+    if (v == cast(u64, 0)) {
+        kputc(cast(u8, 48));
+        return;
+    }
+    while (v > cast(u64, 0)) {
+        let q: u64 = v / cast(u64, 10);
+        let r: u64 = v - q * cast(u64, 10);
+        buf[pos] = cast(u8, 48 + cast(i32, r));
+        pos = pos + 1;
+        v = q;
+    }
+    while (pos > 0) {
+        pos = pos - 1;
+        kputc(buf[pos]);
+    }
+}
+
+function kput_hex(v: u64): void {
+    kputs("0x");
+    let shift: i32 = 60;
+    let started: i32 = 0;
+    while (shift >= 0) {
+        let nib: i32 = cast(i32, (v >> cast(u64, shift)) & cast(u64, 0xF));
+        if (nib != 0 || started != 0 || shift == 0) {
+            started = 1;
+            if (nib < 10) {
+                kputc(cast(u8, 48 + nib));
+            } else {
+                kputc(cast(u8, 55 + nib));
+            }
+        }
+        shift = shift - 4;
+    }
+}
+
+// ---- 64-bit IDT & 8259 PIC ----
+function idt_set_gate(vec: i32, handler: u64): void {
+    let lo: u64 = (handler & cast(u64, 0xFFFF)) |
+                  (cast(u64, 0x18) << cast(u64, 16)) |
+                  (cast(u64, 0x8E00) << cast(u64, 32)) |
+                  (((handler >> cast(u64, 16)) & cast(u64, 0xFFFF)) << cast(u64, 48));
+    let hi: u64 = (handler >> cast(u64, 32)) & cast(u64, 0xFFFFFFFF);
+    g_idt[vec * 2] = lo;
+    g_idt[vec * 2 + 1] = hi;
+}
+
+function pic_init(): void {
+    // ICW1
+    outb(cast(u16, 0x20), cast(u8, 0x11));
+    outb(cast(u16, 0xA0), cast(u8, 0x11));
+    // ICW2: Master -> 0x20, Slave -> 0x28
+    outb(cast(u16, 0x21), cast(u8, 0x20));
+    outb(cast(u16, 0xA1), cast(u8, 0x28));
+    // ICW3
+    outb(cast(u16, 0x21), cast(u8, 0x04));
+    outb(cast(u16, 0xA1), cast(u8, 0x02));
+    // ICW4: 8086 mode
+    outb(cast(u16, 0x21), cast(u8, 0x01));
+    outb(cast(u16, 0xA1), cast(u8, 0x01));
+    // Unmask only IRQ1 (keyboard)
+    outb(cast(u16, 0x21), cast(u8, 0xFD));
+    outb(cast(u16, 0xA1), cast(u8, 0xFF));
+}
+
+function idt_init(): void {
+    let spurious_addr: u64 = isr_spurious_addr();
+    let irq1_addr: u64 = isr_irq1_addr();
+    let i: i32 = 0;
+    while (i < 256) {
+        idt_set_gate(i, spurious_addr);
+        i = i + 1;
+    }
+    idt_set_gate(0x21, irq1_addr);
+
+    let limit_ptr: pointer(u16) = cast(pointer(u16), address(g_idtr[0]));
+    dereference(limit_ptr) = cast(u16, 4095);
+    let base_ptr: pointer(u64) = cast(pointer(u64), address(g_idtr[2]));
+    dereference(base_ptr) = cast(u64, address(g_idt[0]));
+    lidt_load(address(g_idtr[0]));
+}
+
+// ---- PS/2 Keyboard Scancode Set 1 ----
+function scancode_to_ascii(sc: i32, shift: i32): u8 {
+    let normal: String = "  1234567890-=  qwertyuiop[]\n asdfghjkl;'` \\zxcvbnm,./ *               789-456+1230.";
+    let shifted: String = "  !@#$%^&*()_+  QWERTYUIOP{}\n ASDFGHJKL:\"~ |ZXCVBNM<>? *               789-456+1230.";
+    if (sc == 0x0E) { return cast(u8, 8); }   // Backspace
+    if (sc == 0x39) { return cast(u8, 32); }  // Space
+    let nlen: i64 = str_len_raw(normal);
+    if (sc < 0 || cast(i64, sc) >= nlen) { return cast(u8, 0); }
+    if (shift != 0) { return shifted[cast(i64, sc)]; }
+    return normal[cast(i64, sc)];
+}
+
+export function kbd_irq_handler(): void {
+    let sc: i32 = cast(i32, inb(cast(u16, 0x60)));
+    if (sc == 0x2A || sc == 0x36) {
+        g_kbd_shift = 1;
+    } elseif (sc == 0xAA || sc == 0xB6) {
+        g_kbd_shift = 0;
+    } elseif ((sc & 0x80) == 0) {
+        let ch: u8 = scancode_to_ascii(sc, g_kbd_shift);
+        if (cast(i32, ch) != 0) {
+            let next_head: i32 = (g_kbd_head + 1) & 255;
+            if (next_head != g_kbd_tail) {
+                g_kbd_buf[g_kbd_head] = ch;
+                g_kbd_head = next_head;
+            }
+        }
+    }
+    // Send EOI to master PIC
+    outb(cast(u16, 0x20), cast(u8, 0x20));
+}
+
+function kgetc(): u8 {
+    while (1) {
+        if (g_kbd_tail != g_kbd_head) {
+            let ch: u8 = g_kbd_buf[g_kbd_tail];
+            g_kbd_tail = (g_kbd_tail + 1) & 255;
+            return ch;
+        }
+        if (serial_has_rx() != 0) {
+            return serial_getc();
+        }
+    }
+    return cast(u8, 0);
+}
+
+// ---- Command Line Interpreter (Shell) ----
+function cmd_eq(s: String): i32 {
+    let slen: i64 = str_len_raw(s);
+    if (cast(i64, g_cmd_len) != slen) { return 0; }
+    let i: i32 = 0;
+    while (i < g_cmd_len) {
+        if (g_cmd[i] != s[cast(i64, i)]) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+function cmd_starts_with(prefix: String): i32 {
+    let plen: i64 = str_len_raw(prefix);
+    if (cast(i64, g_cmd_len) < plen) { return 0; }
+    let i: i64 = 0;
+    while (i < plen) {
+        if (g_cmd[cast(i32, i)] != prefix[i]) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+function cmd_mem(): void {
+    let cnt_ptr: pointer(u32) = cast(pointer(u32), g_boot_info);
+    let count: i32 = cast(i32, dereference(cnt_ptr));
+    kputs("E820 regions: ");
+    kput_u64(cast(u64, count));
+    kputs("\n");
+
+    let usable: u64 = cast(u64, 0);
+    let i: i32 = 0;
+    while (i < count) {
+        let off: i32 = 8 + i * 24;
+        let base_p: pointer(u64) = cast(pointer(u64), g_boot_info + off);
+        let len_p: pointer(u64) = cast(pointer(u64), g_boot_info + off + 8);
+        let typ_p: pointer(u32) = cast(pointer(u32), g_boot_info + off + 16);
+        let base_v: u64 = dereference(base_p);
+        let len_v: u64 = dereference(len_p);
+        let typ_v: u32 = dereference(typ_p);
+
+        kputs("  ");
+        kput_hex(base_v);
+        kputs(" len=");
+        kput_hex(len_v);
+        kputs(" type=");
+        kput_u64(cast(u64, typ_v));
+        kputs("\n");
+
+        if (typ_v == cast(u32, 1)) {
+            usable = usable + len_v;
+        }
+        i = i + 1;
+    }
+    kputs("Usable RAM: ");
+    kput_u64(usable / cast(u64, 1024));
+    kputs(" KiB\n");
+}
+
+function shell_exec(): void {
+    if (g_cmd_len == 0) { return; }
+    if (cmd_eq("help")) {
+        kputs("Commands: help clear echo mem info halt reboot\n");
+        return;
+    }
+    if (cmd_eq("clear")) {
+        vga_clear();
+        return;
+    }
+    if (cmd_eq("info")) {
+        kputs("Matum x64 OS | Long Mode (64-bit) | PIC+IDT+VGA+COM1+PS/2\n");
+        return;
+    }
+    if (cmd_eq("mem")) {
+        cmd_mem();
+        return;
+    }
+    if (cmd_eq("halt")) {
+        kputs("System halted.\n");
+        cpu_halt_loop();
+        return;
+    }
+    if (cmd_eq("reboot")) {
+        kputs("Rebooting...\n");
+        outb(cast(u16, 0x64), cast(u8, 0xFE));
+        cpu_halt_loop();
+        return;
+    }
+    if (cmd_starts_with("echo ")) {
+        let i: i32 = 5;
+        while (i < g_cmd_len) {
+            kputc(g_cmd[i]);
+            i = i + 1;
+        }
+        kputs("\n");
+        return;
+    }
+    if (cmd_eq("echo")) {
+        kputs("\n");
+        return;
+    }
+    kputs("Unknown command: ");
+    let j: i32 = 0;
+    while (j < g_cmd_len) {
+        kputc(g_cmd[j]);
+        j = j + 1;
+    }
+    kputs("\n");
+}
+
+function shell_loop(): void {
+    while (1) {
+        kputs("matum> ");
+        g_cmd_len = 0;
+        while (1) {
+            let ch: u8 = kgetc();
+            let c: i32 = cast(i32, ch);
+            if (c == 13 || c == 10) {
+                kputs("\n");
+                break;
+            }
+            if (c == 8 || c == 127) {
+                if (g_cmd_len > 0) {
+                    g_cmd_len = g_cmd_len - 1;
+                    kputc(cast(u8, 8));
+                    kputc(cast(u8, 32));
+                    kputc(cast(u8, 8));
+                }
+            } elseif (c >= 32 && c < 127) {
+                if (g_cmd_len < 120) {
+                    g_cmd[g_cmd_len] = ch;
+                    g_cmd_len = g_cmd_len + 1;
+                    kputc(ch);
+                }
+            }
+        }
+        shell_exec();
+    }
+}
+
+// ---- Kernel Entry Point ----
+function kernel_main(boot_info: pointer(byte)): void {
+    g_boot_info = boot_info;
+    serial_init();
+    vga_clear();
+    pic_init();
+    idt_init();
+    cpu_sti();
+
+    kputs("Matum x64 OS booted in 64-bit Long Mode!\n");
+    kputs("Type 'help' for available commands.\n");
+    shell_loop();
+}

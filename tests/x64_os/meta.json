@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "x64 引导与命令行操作系统",
+    "description": "T-18b/c/d：Tatum 16→32→64 引导器与 Matum --target=x64-freestanding 内核，在 Bochs 下进入 64 位长模式并运行命令行解释器"
+  },
+  "en": {
+    "name": "x64 Bootloader & Shell OS",
+    "description": "T-18b/c/d: Tatum 16->32->64 bootloader and Matum --target=x64-freestanding kernel booting into 64-bit Long Mode under Bochs and running a CLI shell"
+  },
+  "order": 18
+}
