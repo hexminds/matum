@@ -143,7 +143,8 @@ static int is_masm_local_runtime(const char *name) {
            strcmp(name, "memcpy") == 0 ||
            strcmp(name, "memmove") == 0 ||
            strcmp(name, "memset") == 0 ||
-           strcmp(name, "memcmp") == 0;
+           strcmp(name, "memcmp") == 0 ||
+           strcmp(name, "read_file_arg") == 0;
 }
 
 static void masm_emit_externs(CodeBuf *cb, char (*externs)[64], int count,
