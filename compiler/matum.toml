@@ -26,6 +26,11 @@ deps = ["diag", "tokens", "lexer", "ast"]
 sources = ["src/parser.mtm"]
 
 [[module]]
+name = "codegen_x64"
+deps = ["diag", "tokens", "lexer", "ast"]
+sources = ["src/codegen_x64.mtm"]
+
+[[module]]
 name = "driver"
-deps = ["diag", "tokens", "lexer", "ast", "parser"]
+deps = ["diag", "tokens", "lexer", "ast", "parser", "codegen_x64"]
 sources = ["src/main.mtm"]

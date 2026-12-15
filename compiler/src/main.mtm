@@ -8,15 +8,59 @@ use compiler::tokens;
 use compiler::lexer;
 use compiler::ast;
 use compiler::parser;
+use compiler::codegen_x64;
 
 extern function malloc(size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
+extern function GetEnvironmentVariableA(name: pointer(byte), buf: pointer(byte), size: u32): u32;
+
+function cstr_eq_lit(buf: pointer(byte), len: i32, lit: String): i32 {
+    return tokens::buf_eq_lit(buf, 0, len, lit);
+}
+
+function cmd_append_str(dst: pointer(byte), pos: i32, s: String): i32 {
+    let n: i32 = str_len(s);
+    let i: i32 = 0;
+    while (i < n && pos + i < 4090) {
+        dereference(dst + (pos + i)) = cast(byte, str_byte_at(s, i));
+        i = i + 1;
+    }
+    dereference(dst + (pos + i)) = cast(byte, 0);
+    return pos + i;
+}
+
+function cmd_append_cstr(dst: pointer(byte), pos: i32, s: pointer(byte), slen: i32): i32 {
+    let i: i32 = 0;
+    while (i < slen && pos + i < 4090) {
+        dereference(dst + (pos + i)) = dereference(s + i);
+        i = i + 1;
+    }
+    dereference(dst + (pos + i)) = cast(byte, 0);
+    return pos + i;
+}
+
+function write_all_file(path: pointer(byte), data: pointer(byte), len: i32): i32 {
+    let wh: int = sys::sys_file_open_write(path);
+    if (wh == -1) { return 0; }
+    let written: i32 = 0;
+    while (written < len) {
+        let n: i32 = sys::sys_file_write(wh, data + written, len - written);
+        if (n <= 0) {
+            let _ = fileio::file_close(wh);
+            return 0;
+        }
+        written = written + n;
+    }
+    let _ = fileio::file_close(wh);
+    return 1;
+}
 
 function main(): i32 {
     diag::diag_reset();
 
-    if (sys::sys_argc() < 2) {
-        println("usage: matumc_mtm <source.mtm>");
+    let argc: i32 = sys::sys_argc();
+    if (argc < 2) {
+        println("usage: matumc_mtm <source.mtm> [-S out.asm | -o out.exe]");
         return 1;
     }
 
@@ -25,6 +69,20 @@ function main(): i32 {
     if (plen <= 0) {
         println("error: invalid input path");
         return 1;
+    }
+
+    let mode: i32 = 0; // 0 = stats, 1 = -S out.asm, 2 = -o out.exe
+    let out_buf: char[512];
+    let olen: i32 = 0;
+    if (argc >= 4) {
+        let flag_buf: char[32];
+        let flen: i32 = sys::sys_argv(2, flag_buf, 32);
+        olen = sys::sys_argv(3, out_buf, 512);
+        if (cstr_eq_lit(address(flag_buf[0]), flen, "-S") && olen > 0) {
+            mode = 1;
+        } elseif (cstr_eq_lit(address(flag_buf[0]), flen, "-o") && olen > 0) {
+            mode = 2;
+        }
     }
 
     let fh: int = sys::sys_file_open_read(address(path_buf[0]));
@@ -83,20 +141,116 @@ function main(): i32 {
         return 1;
     }
 
-    let pp: pointer(ast::AstNode) = ast::ast_get(address(pool), prog);
-    let fn_count: i32 = 0;
-    let cur: i32 = pp.child_head;
-    while (cur >= 0) {
-        let cp: pointer(ast::AstNode) = ast::ast_get(address(pool), cur);
-        if (cp.kind == ast::AST_FUNC_DEF()) {
-            fn_count = fn_count + 1;
+    if (mode == 0) {
+        let pp: pointer(ast::AstNode) = ast::ast_get(address(pool), prog);
+        let fn_count: i32 = 0;
+        let cur: i32 = pp.child_head;
+        while (cur >= 0) {
+            let cp: pointer(ast::AstNode) = ast::ast_get(address(pool), cur);
+            if (cp.kind == ast::AST_FUNC_DEF()) {
+                fn_count = fn_count + 1;
+            }
+            cur = cp.next;
         }
-        cur = cp.next;
+        println(tl.count);
+        println(pool.count);
+        println(pp.child_count);
+        println(fn_count);
+        return 0;
     }
 
-    println(tl.count);
-    println(pool.count);
-    println(pp.child_count);
-    println(fn_count);
+    let ab: codegen_x64::AsmBuf;
+    codegen_x64::asm_buf_init(address(ab));
+    defer codegen_x64::asm_buf_free(address(ab));
+
+    codegen_x64::emit_program(src, address(tl), address(pool), prog, address(ab));
+
+    if (mode == 1) {
+        if (write_all_file(address(out_buf[0]), ab.data, ab.len) == 0) {
+            println("error: failed to write asm file");
+            return 1;
+        }
+        return 0;
+    }
+
+    // mode == 2: emit <out>.asm, assemble with tatum, link with tatum-link
+    let asm_path: char[560];
+    let alen: i32 = cmd_append_cstr(address(asm_path[0]), 0, address(out_buf[0]), olen);
+    alen = cmd_append_str(address(asm_path[0]), alen, ".asm");
+
+    let obj_path: char[560];
+    let jlen: i32 = cmd_append_cstr(address(obj_path[0]), 0, address(out_buf[0]), olen);
+    jlen = cmd_append_str(address(obj_path[0]), jlen, ".obj");
+
+    if (write_all_file(address(asm_path[0]), ab.data, ab.len) == 0) {
+        println("error: failed to write asm file");
+        return 1;
+    }
+
+    let cmd: char[4096];
+    let cp: i32 = cmd_append_str(address(cmd[0]), 0, "cmd /c tatum --syntax=masm -f win64 -o \"");
+    cp = cmd_append_cstr(address(cmd[0]), cp, address(obj_path[0]), jlen);
+    cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+    cp = cmd_append_cstr(address(cmd[0]), cp, address(asm_path[0]), alen);
+    cp = cmd_append_str(address(cmd[0]), cp, "\" >nul 2>&1");
+    let rc: i32 = sys::sys_exec_ptr(address(cmd[0]));
+    if (rc != 0) {
+        cp = cmd_append_str(address(cmd[0]), 0, "cmd /c ..\\tatum\\build-release\\bin\\Release\\tatum.exe --syntax=masm -f win64 -o \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, address(obj_path[0]), jlen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, address(asm_path[0]), alen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\"");
+        rc = sys::sys_exec_ptr(address(cmd[0]));
+    }
+    if (rc != 0) {
+        println("error: tatum assemble failed");
+        return 1;
+    }
+
+    let lib_env: char[2048];
+    let lib_name: char[4];
+    lib_name[0] = cast(byte, 76);
+    lib_name[1] = cast(byte, 73);
+    lib_name[2] = cast(byte, 66);
+    lib_name[3] = cast(byte, 0);
+    let lib_len: i32 = cast(i32, GetEnvironmentVariableA(address(lib_name[0]), address(lib_env[0]), cast(u32, 2048)));
+
+    let link_tail: char[2560];
+    let tp: i32 = cmd_append_str(address(link_tail[0]), 0, " --image-base 0x400000 -e matum_start --subsystem console -o \"");
+    tp = cmd_append_cstr(address(link_tail[0]), tp, address(out_buf[0]), olen);
+    tp = cmd_append_str(address(link_tail[0]), tp, "\" \"");
+    tp = cmd_append_cstr(address(link_tail[0]), tp, address(obj_path[0]), jlen);
+    tp = cmd_append_str(address(link_tail[0]), tp, "\"");
+    if (lib_len > 0 && lib_len < 2048) {
+        let li: i32 = 0;
+        let seg_start: i32 = 0;
+        while (li <= lib_len) {
+            let ch: i32 = cast(i32, lib_env[li]);
+            if (li == lib_len || ch == 59) {
+                if (li > seg_start) {
+                    tp = cmd_append_str(address(link_tail[0]), tp, " -L \"");
+                    tp = cmd_append_cstr(address(link_tail[0]), tp, address(lib_env[seg_start]), li - seg_start);
+                    tp = cmd_append_str(address(link_tail[0]), tp, "\"");
+                }
+                seg_start = li + 1;
+            }
+            li = li + 1;
+        }
+    }
+    tp = cmd_append_str(address(link_tail[0]), tp, " -l kernel32");
+
+    cp = cmd_append_str(address(cmd[0]), 0, "cmd /c tatum-link");
+    cp = cmd_append_cstr(address(cmd[0]), cp, address(link_tail[0]), tp);
+    cp = cmd_append_str(address(cmd[0]), cp, " >nul 2>&1");
+    rc = sys::sys_exec_ptr(address(cmd[0]));
+    if (rc != 0) {
+        cp = cmd_append_str(address(cmd[0]), 0, "cmd /c ..\\tatum\\build-release\\bin\\Release\\tatum-link.exe");
+        cp = cmd_append_cstr(address(cmd[0]), cp, address(link_tail[0]), tp);
+        rc = sys::sys_exec_ptr(address(cmd[0]));
+    }
+    if (rc != 0) {
+        println("error: tatum-link failed");
+        return 1;
+    }
     return 0;
 }

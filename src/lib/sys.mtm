@@ -34,6 +34,13 @@ extern function ReadFile(
     lpNumberOfBytesRead: pointer(u32),
     lpOverlapped: pointer(byte)
 ): i32;
+extern function WriteFile(
+    hFile: usize,
+    lpBuffer: pointer(byte),
+    nNumberOfBytesToWrite: u32,
+    lpNumberOfBytesWritten: pointer(u32),
+    lpOverlapped: pointer(byte)
+): i32;
 
 function is_ws(c: i32): i32 {
     if (c == 32 || c == 9) { return 1; }
@@ -109,21 +116,10 @@ export function sys_argv(index: i32, out_buf: char[], max_len: i32): i32 {
     return -1;
 }
 
-// Execute `cmd` synchronously and return its exit code, or -1 if CreateProcessA fails.
-export function sys_exec(cmd: String): i32 {
-    let n: i32 = str_len(cmd);
-    if (n < 0 || n >= 4095) { return -1; }
-
-    let cmd_buf: char[4096];
-    let i: i32 = 0;
-    while (i < n) {
-        cmd_buf[i] = cast(byte, str_byte_at(cmd, i));
-        i = i + 1;
-    }
-    cmd_buf[n] = cast(byte, 0);
-
+// Execute NUL-terminated command buffer `cmd_ptr` synchronously.
+export function sys_exec_ptr(cmd_ptr: pointer(byte)): i32 {
     let si: byte[104];
-    i = 0;
+    let i: i32 = 0;
     while (i < 104) {
         si[i] = cast(byte, 0);
         i = i + 1;
@@ -139,7 +135,7 @@ export function sys_exec(cmd: String): i32 {
 
     let ok: i32 = CreateProcessA(
         null,
-        address(cmd_buf[0]),
+        cmd_ptr,
         null,
         null,
         0,
@@ -161,6 +157,21 @@ export function sys_exec(cmd: String): i32 {
     let _ = CloseHandle(h_proc);
 
     return cast(i32, exit_code);
+}
+
+// Execute `cmd` synchronously and return its exit code, or -1 if CreateProcessA fails.
+export function sys_exec(cmd: String): i32 {
+    let n: i32 = str_len(cmd);
+    if (n < 0 || n >= 4095) { return -1; }
+
+    let cmd_buf: char[4096];
+    let i: i32 = 0;
+    while (i < n) {
+        cmd_buf[i] = cast(byte, str_byte_at(cmd, i));
+        i = i + 1;
+    }
+    cmd_buf[n] = cast(byte, 0);
+    return sys_exec_ptr(address(cmd_buf[0]));
 }
 
 // Open an existing file for reading from a NUL-terminated byte path.
@@ -190,4 +201,33 @@ export function sys_file_read(handle: int, buf: pointer(byte), count: i32): i32 
     );
     if (ok == 0) { return -1; }
     return cast(i32, bytes_read);
+}
+
+// Open or create a file for writing from a NUL-terminated byte path.
+// Returns handle as int, or -1 on failure.
+export function sys_file_open_write(path: pointer(byte)): int {
+    let h: usize = CreateFileA(
+        path,
+        cast(u32, 1073741824),
+        cast(u32, 3),
+        null,
+        cast(u32, 2),
+        cast(u32, 128),
+        0
+    );
+    return cast(int, h);
+}
+
+// Write up to `count` bytes from `buf` to `handle`. Returns bytes written, or -1 on error.
+export function sys_file_write(handle: int, buf: pointer(byte), count: i32): i32 {
+    let bytes_written: u32 = cast(u32, 0);
+    let ok: i32 = WriteFile(
+        cast(usize, handle),
+        buf,
+        cast(u32, count),
+        address(bytes_written),
+        null
+    );
+    if (ok == 0) { return -1; }
+    return cast(i32, bytes_written);
 }

@@ -1,0 +1,716 @@
+namespace compiler::codegen_x64;
+
+import "stdio";
+
+use compiler::diag;
+use compiler::tokens;
+use compiler::lexer;
+use compiler::ast;
+
+extern function malloc(size: usize): pointer(byte);
+extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
+extern function free(p: pointer(byte)): void;
+
+public struct AsmBuf {
+    data: pointer(byte);
+    len: i32;
+    cap: i32;
+}
+
+public function asm_buf_init(ab: pointer(AsmBuf)): void {
+    ab.cap = 8192;
+    ab.len = 0;
+    ab.data = malloc(cast(usize, ab.cap));
+    dereference(ab.data) = cast(byte, 0);
+}
+
+public function asm_buf_free(ab: pointer(AsmBuf)): void {
+    if (ab == null) { return; }
+    if (ab.data != null) {
+        free(ab.data);
+        ab.data = null;
+    }
+    ab.len = 0;
+    ab.cap = 0;
+}
+
+function ab_reserve(ab: pointer(AsmBuf), extra: i32): void {
+    if (ab.len + extra + 1 <= ab.cap) { return; }
+    let nc: i32 = ab.cap * 2;
+    while (nc < ab.len + extra + 1) { nc = nc * 2; }
+    ab.data = realloc(ab.data, cast(usize, nc));
+    ab.cap = nc;
+}
+
+function ab_ch(ab: pointer(AsmBuf), b: i32): void {
+    ab_reserve(ab, 1);
+    dereference(ab.data + ab.len) = cast(byte, b);
+    ab.len = ab.len + 1;
+    dereference(ab.data + ab.len) = cast(byte, 0);
+}
+
+function ab_str(ab: pointer(AsmBuf), s: String): void {
+    let n: i32 = stdio::str_len(s);
+    ab_reserve(ab, n);
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(ab.data + (ab.len + i)) = cast(byte, stdio::str_byte_at(s, i));
+        i = i + 1;
+    }
+    ab.len = ab.len + n;
+    dereference(ab.data + ab.len) = cast(byte, 0);
+}
+
+function ab_span(ab: pointer(AsmBuf), buf: pointer(byte), off: i32, len: i32): void {
+    ab_reserve(ab, len);
+    let i: i32 = 0;
+    while (i < len) {
+        dereference(ab.data + (ab.len + i)) = dereference(buf + (off + i));
+        i = i + 1;
+    }
+    ab.len = ab.len + len;
+    dereference(ab.data + ab.len) = cast(byte, 0);
+}
+
+function ab_int(ab: pointer(AsmBuf), v: i64): void {
+    if (v == 0) {
+        ab_ch(ab, 48);
+        return;
+    }
+    let tmp: byte[32];
+    let pos: i32 = 0;
+    let neg: i32 = 0;
+    let x: i64 = v;
+    if (x < 0) {
+        neg = 1;
+        x = 0 - x;
+    }
+    while (x > 0) {
+        let d: i64 = x % 10;
+        tmp[pos] = cast(byte, 48 + cast(i32, d));
+        pos = pos + 1;
+        x = x / 10;
+    }
+    if (neg) { ab_ch(ab, 45); }
+    while (pos > 0) {
+        pos = pos - 1;
+        ab_ch(ab, cast(i32, tmp[pos]));
+    }
+}
+
+struct CodegenCtx {
+    src: pointer(byte);
+    tl: pointer(lexer::TokenList);
+    pool: pointer(ast::AstPool);
+    ab: pointer(AsmBuf);
+    label_seq: i32;
+    fn_ret_lbl: i32;
+    // Locals (up to 256 per function)
+    loc_offs: pointer(i32);
+    loc_lens: pointer(i32);
+    loc_slots: pointer(i32);
+    loc_count: i32;
+    next_slot: i32;
+    // Strings (up to 512)
+    str_offs: pointer(i32);
+    str_lens: pointer(i32);
+    str_count: i32;
+    // Loop break/continue stack (depth 64)
+    brk_lbls: pointer(i32);
+    cnt_lbls: pointer(i32);
+    loop_depth: i32;
+}
+
+function span_eq(buf: pointer(byte), off1: i32, len1: i32, off2: i32, len2: i32): i32 {
+    if (len1 != len2) { return 0; }
+    let i: i32 = 0;
+    while (i < len1) {
+        if (dereference(buf + (off1 + i)) != dereference(buf + (off2 + i))) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+function find_local(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    let i: i32 = cg.loc_count - 1;
+    while (i >= 0) {
+        let lo: i32 = dereference(cg.loc_offs + i);
+        let ll: i32 = dereference(cg.loc_lens + i);
+        if (span_eq(cg.src, lo, ll, off, len)) {
+            return dereference(cg.loc_slots + i);
+        }
+        i = i - 1;
+    }
+    return -1;
+}
+
+function add_local(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    if (cg.loc_count >= 256) { return 8; }
+    cg.next_slot = cg.next_slot + 8;
+    let idx: i32 = cg.loc_count;
+    dereference(cg.loc_offs + idx) = off;
+    dereference(cg.loc_lens + idx) = len;
+    dereference(cg.loc_slots + idx) = cg.next_slot;
+    cg.loc_count = idx + 1;
+    return cg.next_slot;
+}
+
+function add_string(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    if (cg.str_count >= 512) { return 0; }
+    let idx: i32 = cg.str_count;
+    dereference(cg.str_offs + idx) = off;
+    dereference(cg.str_lens + idx) = len;
+    cg.str_count = idx + 1;
+    return idx;
+}
+
+function new_label(cg: pointer(CodegenCtx)): i32 {
+    let id: i32 = cg.label_seq;
+    cg.label_seq = id + 1;
+    return id;
+}
+
+function emit_lbl(ab: pointer(AsmBuf), id: i32): void {
+    ab_str(ab, "__L");
+    ab_int(ab, cast(i64, id));
+}
+
+function parse_int_span(buf: pointer(byte), off: i32, len: i32): i64 {
+    let v: i64 = 0;
+    let i: i32 = 0;
+    while (i < len) {
+        let c: i32 = cast(i32, dereference(buf + (off + i)));
+        if (c >= 48 && c <= 57) {
+            v = v * 10 + cast(i64, c - 48);
+        }
+        i = i + 1;
+    }
+    return v;
+}
+
+function decoded_str_len(buf: pointer(byte), off: i32, len: i32): i32 {
+    // off..off+len includes surrounding quotes
+    let i: i32 = off + 1;
+    let end: i32 = off + len - 1;
+    let n: i32 = 0;
+    while (i < end) {
+        let c: i32 = cast(i32, dereference(buf + i));
+        if (c == 92 && i + 1 < end) {
+            i = i + 2;
+        } else {
+            i = i + 1;
+        }
+        n = n + 1;
+    }
+    return n;
+}
+
+function emit_expr(cg: pointer(CodegenCtx), idx: i32): void;
+function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void;
+
+function emit_call_builtin_print(cg: pointer(CodegenCtx), call: pointer(ast::AstNode), with_nl: i32): void {
+    let ab: pointer(AsmBuf) = cg.ab;
+    let arg_idx: i32 = call.child_head;
+    if (arg_idx < 0) { return; }
+    let arg: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg_idx);
+    if (arg.kind == ast::AST_STRING()) {
+        let sid: i32 = add_string(cg, arg.text_off, arg.text_len);
+        let slen: i32 = decoded_str_len(cg.src, arg.text_off, arg.text_len);
+        ab_str(ab, "    lea rcx, matum_str_");
+        ab_int(ab, cast(i64, sid));
+        ab_str(ab, "\n    mov edx, ");
+        ab_int(ab, cast(i64, slen));
+        ab_str(ab, "\n    call __matum_print_str\n");
+        if (with_nl) {
+            ab_str(ab, "    call __matum_print_nl\n");
+        }
+        return;
+    }
+    emit_expr(cg, arg_idx);
+    ab_str(ab, "    mov rcx, rax\n    call __matum_print_i64\n    call __matum_print_nl\n");
+}
+
+function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
+    if (idx < 0) { return; }
+    let ab: pointer(AsmBuf) = cg.ab;
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+
+    if (np.kind == ast::AST_NUMBER()) {
+        let val: i64 = 0;
+        if (np.text_len > 0) {
+            val = parse_int_span(cg.src, np.text_off, np.text_len);
+        }
+        ab_str(ab, "    mov rax, ");
+        ab_int(ab, val);
+        ab_ch(ab, 10);
+        return;
+    }
+
+    if (np.kind == ast::AST_IDENT()) {
+        let slot: i32 = find_local(cg, np.text_off, np.text_len);
+        if (slot > 0) {
+            ab_str(ab, "    mov rax, qword ptr [rbp - ");
+            ab_int(ab, cast(i64, slot));
+            ab_str(ab, "]\n");
+        } else {
+            ab_str(ab, "    xor eax, eax\n");
+        }
+        return;
+    }
+
+    if (np.kind == ast::AST_CAST()) {
+        emit_expr(cg, np.a);
+        return;
+    }
+
+    if (np.kind == ast::AST_UNARY()) {
+        emit_expr(cg, np.a);
+        let opk: i32 = dereference(cg.tl.kinds + np.tok_idx);
+        if (opk == tokens::TK_MINUS()) {
+            ab_str(ab, "    neg rax\n");
+        } elseif (opk == tokens::TK_BANG()) {
+            ab_str(ab, "    test rax, rax\n    setz al\n    movzx rax, al\n");
+        }
+        return;
+    }
+
+    if (np.kind == ast::AST_BINARY()) {
+        let opk: i32 = dereference(cg.tl.kinds + np.tok_idx);
+        if (opk == tokens::TK_AND()) {
+            let l_false: i32 = new_label(cg);
+            let l_end: i32 = new_label(cg);
+            emit_expr(cg, np.a);
+            ab_str(ab, "    test rax, rax\n    jz ");
+            emit_lbl(ab, l_false);
+            ab_ch(ab, 10);
+            emit_expr(cg, np.b);
+            ab_str(ab, "    test rax, rax\n    setnz al\n    movzx rax, al\n    jmp ");
+            emit_lbl(ab, l_end);
+            ab_ch(ab, 10);
+            emit_lbl(ab, l_false);
+            ab_str(ab, ":\n    xor eax, eax\n");
+            emit_lbl(ab, l_end);
+            ab_str(ab, ":\n");
+            return;
+        }
+        if (opk == tokens::TK_OR()) {
+            let l_true: i32 = new_label(cg);
+            let l_end: i32 = new_label(cg);
+            emit_expr(cg, np.a);
+            ab_str(ab, "    test rax, rax\n    jnz ");
+            emit_lbl(ab, l_true);
+            ab_ch(ab, 10);
+            emit_expr(cg, np.b);
+            ab_str(ab, "    test rax, rax\n    setnz al\n    movzx rax, al\n    jmp ");
+            emit_lbl(ab, l_end);
+            ab_ch(ab, 10);
+            emit_lbl(ab, l_true);
+            ab_str(ab, ":\n    mov eax, 1\n");
+            emit_lbl(ab, l_end);
+            ab_str(ab, ":\n");
+            return;
+        }
+
+        emit_expr(cg, np.a);
+        ab_str(ab, "    push rax\n");
+        emit_expr(cg, np.b);
+        ab_str(ab, "    mov rcx, rax\n    pop rax\n");
+
+        if (opk == tokens::TK_PLUS()) { ab_str(ab, "    add rax, rcx\n"); }
+        elseif (opk == tokens::TK_MINUS()) { ab_str(ab, "    sub rax, rcx\n"); }
+        elseif (opk == tokens::TK_STAR()) { ab_str(ab, "    imul rax, rcx\n"); }
+        elseif (opk == tokens::TK_SLASH()) { ab_str(ab, "    cqo\n    idiv rcx\n"); }
+        elseif (opk == tokens::TK_PERCENT()) { ab_str(ab, "    cqo\n    idiv rcx\n    mov rax, rdx\n"); }
+        elseif (opk == tokens::TK_EQ()) { ab_str(ab, "    cmp rax, rcx\n    sete al\n    movzx rax, al\n"); }
+        elseif (opk == tokens::TK_NE()) { ab_str(ab, "    cmp rax, rcx\n    setne al\n    movzx rax, al\n"); }
+        elseif (opk == tokens::TK_LT()) { ab_str(ab, "    cmp rax, rcx\n    setl al\n    movzx rax, al\n"); }
+        elseif (opk == tokens::TK_LE()) { ab_str(ab, "    cmp rax, rcx\n    setle al\n    movzx rax, al\n"); }
+        elseif (opk == tokens::TK_GT()) { ab_str(ab, "    cmp rax, rcx\n    setg al\n    movzx rax, al\n"); }
+        elseif (opk == tokens::TK_GE()) { ab_str(ab, "    cmp rax, rcx\n    setge al\n    movzx rax, al\n"); }
+        return;
+    }
+
+    if (np.kind == ast::AST_CALL()) {
+        let callee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (callee != null && callee.kind == ast::AST_IDENT()) {
+            if (tokens::buf_eq_lit(cg.src, callee.text_off, callee.text_len, "print")) {
+                emit_call_builtin_print(cg, np, 0);
+                return;
+            }
+            if (tokens::buf_eq_lit(cg.src, callee.text_off, callee.text_len, "println")) {
+                emit_call_builtin_print(cg, np, 1);
+                return;
+            }
+            // Evaluate up to 4 args and push in reverse order? Push left-to-right then pop in reverse!
+            let ac: i32 = 0;
+            let cur: i32 = np.child_head;
+            while (cur >= 0 && ac < 4) {
+                emit_expr(cg, cur);
+                ab_str(ab, "    push rax\n");
+                let cp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+                cur = cp.next;
+                ac = ac + 1;
+            }
+            if (ac >= 4) { ab_str(ab, "    pop r9\n"); }
+            if (ac >= 3) { ab_str(ab, "    pop r8\n"); }
+            if (ac >= 2) { ab_str(ab, "    pop rdx\n"); }
+            if (ac >= 1) { ab_str(ab, "    pop rcx\n"); }
+            ab_str(ab, "    sub rsp, 32\n    call ");
+            ab_span(ab, cg.src, callee.text_off, callee.text_len);
+            ab_str(ab, "\n    add rsp, 32\n");
+        }
+        return;
+    }
+}
+
+function emit_block(cg: pointer(CodegenCtx), blk_idx: i32): void {
+    if (blk_idx < 0) { return; }
+    let bp: pointer(ast::AstNode) = ast::ast_get(cg.pool, blk_idx);
+    let cur: i32 = bp.child_head;
+    while (cur >= 0) {
+        emit_stmt(cg, cur);
+        let cp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+        cur = cp.next;
+    }
+}
+
+function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
+    if (idx < 0) { return; }
+    let ab: pointer(AsmBuf) = cg.ab;
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+
+    if (np.kind == ast::AST_BLOCK()) {
+        emit_block(cg, idx);
+        return;
+    }
+
+    if (np.kind == ast::AST_VAR_DECL()) {
+        let name_off: i32 = dereference(cg.tl.offs + np.tok_idx);
+        let name_len: i32 = dereference(cg.tl.lens + np.tok_idx);
+        if (tokens::buf_eq_lit(cg.src, name_off, name_len, "_")) {
+            if (np.a >= 0) { emit_expr(cg, np.a); }
+            return;
+        }
+        let slot: i32 = add_local(cg, name_off, name_len);
+        if (np.a >= 0) {
+            emit_expr(cg, np.a);
+        } else {
+            ab_str(ab, "    xor eax, eax\n");
+        }
+        ab_str(ab, "    mov qword ptr [rbp - ");
+        ab_int(ab, cast(i64, slot));
+        ab_str(ab, "], rax\n");
+        return;
+    }
+
+    if (np.kind == ast::AST_ASSIGN()) {
+        let lhs: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        emit_expr(cg, np.b);
+        if (lhs != null && lhs.kind == ast::AST_IDENT()) {
+            let slot: i32 = find_local(cg, lhs.text_off, lhs.text_len);
+            if (slot > 0) {
+                ab_str(ab, "    mov qword ptr [rbp - ");
+                ab_int(ab, cast(i64, slot));
+                ab_str(ab, "], rax\n");
+            }
+        }
+        return;
+    }
+
+    if (np.kind == ast::AST_EXPR_STMT()) {
+        emit_expr(cg, np.a);
+        return;
+    }
+
+    if (np.kind == ast::AST_RETURN()) {
+        if (np.a >= 0) {
+            emit_expr(cg, np.a);
+        } else {
+            ab_str(ab, "    xor eax, eax\n");
+        }
+        ab_str(ab, "    jmp ");
+        emit_lbl(ab, cg.fn_ret_lbl);
+        ab_ch(ab, 10);
+        return;
+    }
+
+    if (np.kind == ast::AST_IF()) {
+        let l_else: i32 = new_label(cg);
+        let l_end: i32 = new_label(cg);
+        emit_expr(cg, np.a);
+        ab_str(ab, "    test rax, rax\n    jz ");
+        emit_lbl(ab, l_else);
+        ab_ch(ab, 10);
+        emit_stmt(cg, np.b);
+        ab_str(ab, "    jmp ");
+        emit_lbl(ab, l_end);
+        ab_ch(ab, 10);
+        emit_lbl(ab, l_else);
+        ab_str(ab, ":\n");
+        if (np.c >= 0) {
+            emit_stmt(cg, np.c);
+        }
+        emit_lbl(ab, l_end);
+        ab_str(ab, ":\n");
+        return;
+    }
+
+    if (np.kind == ast::AST_WHILE()) {
+        let l_top: i32 = new_label(cg);
+        let l_brk: i32 = new_label(cg);
+        if (cg.loop_depth < 64) {
+            dereference(cg.cnt_lbls + cg.loop_depth) = l_top;
+            dereference(cg.brk_lbls + cg.loop_depth) = l_brk;
+            cg.loop_depth = cg.loop_depth + 1;
+        }
+        emit_lbl(ab, l_top);
+        ab_str(ab, ":\n");
+        emit_expr(cg, np.a);
+        ab_str(ab, "    test rax, rax\n    jz ");
+        emit_lbl(ab, l_brk);
+        ab_ch(ab, 10);
+        emit_stmt(cg, np.b);
+        ab_str(ab, "    jmp ");
+        emit_lbl(ab, l_top);
+        ab_ch(ab, 10);
+        emit_lbl(ab, l_brk);
+        ab_str(ab, ":\n");
+        if (cg.loop_depth > 0) { cg.loop_depth = cg.loop_depth - 1; }
+        return;
+    }
+
+    if (np.kind == ast::AST_BREAK()) {
+        if (cg.loop_depth > 0) {
+            ab_str(ab, "    jmp ");
+            emit_lbl(ab, dereference(cg.brk_lbls + (cg.loop_depth - 1)));
+            ab_ch(ab, 10);
+        }
+        return;
+    }
+
+    if (np.kind == ast::AST_CONTINUE()) {
+        if (cg.loop_depth > 0) {
+            ab_str(ab, "    jmp ");
+            emit_lbl(ab, dereference(cg.cnt_lbls + (cg.loop_depth - 1)));
+            ab_ch(ab, 10);
+        }
+        return;
+    }
+}
+
+function emit_func(cg: pointer(CodegenCtx), fn_idx: i32): void {
+    let ab: pointer(AsmBuf) = cg.ab;
+    let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, fn_idx);
+    let fn_off: i32 = dereference(cg.tl.offs + fp.tok_idx);
+    let fn_len: i32 = dereference(cg.tl.lens + fp.tok_idx);
+
+    cg.loc_count = 0;
+    cg.next_slot = 0;
+    cg.fn_ret_lbl = new_label(cg);
+
+    // Reserve frame_size placeholder? Use fixed 512-byte local frame for simplicity (aligned to 16)
+    ab_span(ab, cg.src, fn_off, fn_len);
+    ab_str(ab, " PROC\n    push rbp\n    mov rbp, rsp\n    sub rsp, 512\n");
+
+    let pi: i32 = 0;
+    let prm: i32 = fp.child_head;
+    while (prm >= 0 && pi < 4) {
+        let pp: pointer(ast::AstNode) = ast::ast_get(cg.pool, prm);
+        let po: i32 = dereference(cg.tl.offs + pp.tok_idx);
+        let pl: i32 = dereference(cg.tl.lens + pp.tok_idx);
+        let slot: i32 = add_local(cg, po, pl);
+        if (pi == 0) { ab_str(ab, "    mov qword ptr [rbp - "); }
+        elseif (pi == 1) { ab_str(ab, "    mov qword ptr [rbp - "); }
+        elseif (pi == 2) { ab_str(ab, "    mov qword ptr [rbp - "); }
+        else { ab_str(ab, "    mov qword ptr [rbp - "); }
+        ab_int(ab, cast(i64, slot));
+        if (pi == 0) { ab_str(ab, "], rcx\n"); }
+        elseif (pi == 1) { ab_str(ab, "], rdx\n"); }
+        elseif (pi == 2) { ab_str(ab, "], r8\n"); }
+        else { ab_str(ab, "], r9\n"); }
+        prm = pp.next;
+        pi = pi + 1;
+    }
+
+    emit_block(cg, fp.a);
+    ab_str(ab, "    xor eax, eax\n");
+    emit_lbl(ab, cg.fn_ret_lbl);
+    ab_str(ab, ":\n    mov rsp, rbp\n    pop rbp\n    ret\n");
+    ab_span(ab, cg.src, fn_off, fn_len);
+    ab_str(ab, " ENDP\n\n");
+}
+
+function emit_runtime_helpers(ab: pointer(AsmBuf)): void {
+    ab_str(ab, "matum_start PROC\n");
+    ab_str(ab, "    sub rsp, 40\n");
+    ab_str(ab, "    call main\n");
+    ab_str(ab, "    mov ecx, eax\n");
+    ab_str(ab, "    call ExitProcess\n");
+    ab_str(ab, "matum_start ENDP\n\n");
+
+    ab_str(ab, "__matum_print_str PROC\n");
+    ab_str(ab, "    push rbx\n");
+    ab_str(ab, "    push rsi\n");
+    ab_str(ab, "    sub rsp, 56\n");
+    ab_str(ab, "    mov rbx, rcx\n");
+    ab_str(ab, "    mov esi, edx\n");
+    ab_str(ab, "    mov ecx, -11\n");
+    ab_str(ab, "    call GetStdHandle\n");
+    ab_str(ab, "    mov rcx, rax\n");
+    ab_str(ab, "    mov rdx, rbx\n");
+    ab_str(ab, "    mov r8d, esi\n");
+    ab_str(ab, "    lea r9, [rsp + 40]\n");
+    ab_str(ab, "    mov qword ptr [rsp + 32], 0\n");
+    ab_str(ab, "    call WriteFile\n");
+    ab_str(ab, "    add rsp, 56\n");
+    ab_str(ab, "    pop rsi\n");
+    ab_str(ab, "    pop rbx\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_print_str ENDP\n\n");
+
+    ab_str(ab, "__matum_print_nl PROC\n");
+    ab_str(ab, "    sub rsp, 40\n");
+    ab_str(ab, "    lea rcx, matum_nl_str\n");
+    ab_str(ab, "    mov edx, 2\n");
+    ab_str(ab, "    call __matum_print_str\n");
+    ab_str(ab, "    add rsp, 40\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_print_nl ENDP\n\n");
+
+    ab_str(ab, "__matum_print_i64 PROC\n");
+    ab_str(ab, "    push rbx\n");
+    ab_str(ab, "    sub rsp, 64\n");
+    ab_str(ab, "    mov rax, rcx\n");
+    ab_str(ab, "    lea rbx, [rsp + 63]\n");
+    ab_str(ab, "    mov byte ptr [rbx], 0\n");
+    ab_str(ab, "    xor r8d, r8d\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jns __pi_pos\n");
+    ab_str(ab, "    mov r8d, 1\n");
+    ab_str(ab, "    neg rax\n");
+    ab_str(ab, "__pi_pos:\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jnz __pi_loop\n");
+    ab_str(ab, "    dec rbx\n");
+    ab_str(ab, "    mov byte ptr [rbx], 48\n");
+    ab_str(ab, "    jmp __pi_sign\n");
+    ab_str(ab, "__pi_loop:\n");
+    ab_str(ab, "    xor edx, edx\n");
+    ab_str(ab, "    mov rcx, 10\n");
+    ab_str(ab, "    div rcx\n");
+    ab_str(ab, "    add dl, 48\n");
+    ab_str(ab, "    dec rbx\n");
+    ab_str(ab, "    mov byte ptr [rbx], dl\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jnz __pi_loop\n");
+    ab_str(ab, "__pi_sign:\n");
+    ab_str(ab, "    test r8d, r8d\n");
+    ab_str(ab, "    jz __pi_out\n");
+    ab_str(ab, "    dec rbx\n");
+    ab_str(ab, "    mov byte ptr [rbx], 45\n");
+    ab_str(ab, "__pi_out:\n");
+    ab_str(ab, "    lea rdx, [rsp + 63]\n");
+    ab_str(ab, "    sub rdx, rbx\n");
+    ab_str(ab, "    mov rcx, rbx\n");
+    ab_str(ab, "    call __matum_print_str\n");
+    ab_str(ab, "    add rsp, 64\n");
+    ab_str(ab, "    pop rbx\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_print_i64 ENDP\n\n");
+}
+
+function emit_data_section(cg: pointer(CodegenCtx)): void {
+    let ab: pointer(AsmBuf) = cg.ab;
+    ab_str(ab, "    .data\n");
+    ab_str(ab, "matum_nl_str DB 13, 10, 0\n");
+
+    let s: i32 = 0;
+    while (s < cg.str_count) {
+        let off: i32 = dereference(cg.str_offs + s);
+        let len: i32 = dereference(cg.str_lens + s);
+        ab_str(ab, "matum_str_");
+        ab_int(ab, cast(i64, s));
+        ab_str(ab, " DB ");
+        let i: i32 = off + 1;
+        let end: i32 = off + len - 1;
+        while (i < end) {
+            let b: i32 = cast(i32, dereference(cg.src + i));
+            if (b == 92 && i + 1 < end) {
+                let esc: i32 = cast(i32, dereference(cg.src + (i + 1)));
+                if (esc == 110) { b = 10; }
+                elseif (esc == 114) { b = 13; }
+                elseif (esc == 116) { b = 9; }
+                elseif (esc == 34) { b = 34; }
+                elseif (esc == 92) { b = 92; }
+                else { b = esc; }
+                i = i + 2;
+            } else {
+                i = i + 1;
+            }
+            ab_int(ab, cast(i64, b));
+            ab_str(ab, ", ");
+        }
+        ab_str(ab, "0\n");
+        s = s + 1;
+    }
+    ab_ch(ab, 10);
+}
+
+public function emit_program(src: pointer(byte), tl: pointer(lexer::TokenList),
+                             pool: pointer(ast::AstPool), prog: i32,
+                             out_ab: pointer(AsmBuf)): void {
+    let body_ab: AsmBuf;
+    asm_buf_init(address(body_ab));
+    defer asm_buf_free(address(body_ab));
+
+    let cg: CodegenCtx;
+    cg.src = src;
+    cg.tl = tl;
+    cg.pool = pool;
+    cg.ab = address(body_ab);
+    cg.label_seq = 0;
+    cg.fn_ret_lbl = 0;
+    cg.loc_offs = cast(pointer(i32), malloc(256 * 4));
+    cg.loc_lens = cast(pointer(i32), malloc(256 * 4));
+    cg.loc_slots = cast(pointer(i32), malloc(256 * 4));
+    cg.loc_count = 0;
+    cg.next_slot = 0;
+    cg.str_offs = cast(pointer(i32), malloc(512 * 4));
+    cg.str_lens = cast(pointer(i32), malloc(512 * 4));
+    cg.str_count = 0;
+    cg.brk_lbls = cast(pointer(i32), malloc(64 * 4));
+    cg.cnt_lbls = cast(pointer(i32), malloc(64 * 4));
+    cg.loop_depth = 0;
+
+    defer free(cast(pointer(byte), cg.loc_offs));
+    defer free(cast(pointer(byte), cg.loc_lens));
+    defer free(cast(pointer(byte), cg.loc_slots));
+    defer free(cast(pointer(byte), cg.str_offs));
+    defer free(cast(pointer(byte), cg.str_lens));
+    defer free(cast(pointer(byte), cg.brk_lbls));
+    defer free(cast(pointer(byte), cg.cnt_lbls));
+
+    emit_runtime_helpers(address(body_ab));
+
+    let pp: pointer(ast::AstNode) = ast::ast_get(pool, prog);
+    let cur: i32 = pp.child_head;
+    while (cur >= 0) {
+        let cp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
+        if (cp.kind == ast::AST_FUNC_DEF()) {
+            emit_func(address(cg), cur);
+        }
+        cur = cp.next;
+    }
+
+    ab_str(out_ab, "EXTERN ExitProcess:PROC\n");
+    ab_str(out_ab, "EXTERN GetStdHandle:PROC\n");
+    ab_str(out_ab, "EXTERN WriteFile:PROC\n");
+    ab_str(out_ab, "PUBLIC main\n");
+    ab_str(out_ab, "PUBLIC matum_start\n\n");
+
+    cg.ab = out_ab;
+    emit_data_section(address(cg));
+    ab_str(out_ab, "    .code\n\n");
+    ab_span(out_ab, body_ab.data, 0, body_ab.len);
+    ab_str(out_ab, "END\n");
+}

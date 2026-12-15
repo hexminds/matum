@@ -1,4 +1,4 @@
-﻿# tests/compiler_pkg/test.ps1 — TC-0051: T-17 Phase 2 compiler/ package
+﻿# tests/compiler_pkg/test.ps1 — TC-0052: T-17 Phase 2 compiler/ package
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""
@@ -13,10 +13,23 @@ if (-not $Compiler) {
     else { $Compiler = Join-Path $RootDir "matumc.exe" }
 }
 
-$Manifest = Join-Path $RootDir "compiler\matum.toml"
-$OutExe   = Join-Path $RootDir "build\compiler_pkg_test.exe"
-$BadInput = Join-Path $RootDir "build\compiler_pkg_bad.mtm"
+$Manifest  = Join-Path $RootDir "compiler\matum.toml"
+$OutExe    = Join-Path $RootDir "build\compiler_pkg_test.exe"
+$BadInput  = Join-Path $RootDir "build\compiler_pkg_bad.mtm"
 $BadSyntax = Join-Path $RootDir "build\compiler_pkg_bad_syntax.mtm"
+
+$TatumExe = $env:MATUM_TATUM
+if (-not $TatumExe) {
+    $cand = Join-Path (Split-Path -Parent $RootDir) "tatum\build-release\bin\Release\tatum.exe"
+    if (Test-Path $cand) { $TatumExe = $cand }
+    else { $TatumExe = "tatum" }
+}
+$TatumLinkExe = $env:MATUM_TATUM_LINK
+if (-not $TatumLinkExe) {
+    $cand = Join-Path (Split-Path -Parent $RootDir) "tatum\build-release\bin\Release\tatum-link.exe"
+    if (Test-Path $cand) { $TatumLinkExe = $cand }
+    else { $TatumLinkExe = "tatum-link" }
+}
 
 $Category = "Self-Hosted Compiler Package (Phase 2)"
 $result = @{
@@ -51,6 +64,37 @@ function Add-Check($name, $type, $expect, $actual, $passed, $cmd) {
         Ast            = ""
         Ir             = ""
     })
+}
+
+function Compile-And-Run-With-Self($name, $srcFile, $expectOut) {
+    $asmPath = Join-Path $RootDir "build\_cp_$($name -replace '[^a-zA-Z0-9_]', '_').asm"
+    $objPath = Join-Path $RootDir "build\_cp_$($name -replace '[^a-zA-Z0-9_]', '_').obj"
+    $exePath = Join-Path $RootDir "build\_cp_$($name -replace '[^a-zA-Z0-9_]', '_').exe"
+
+    $sOut = (& $OutExe $srcFile -S $asmPath 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $asmPath)) {
+        Add-Check $name "run" $expectOut "self -S failed ($LASTEXITCODE): $sOut" $false "$OutExe $srcFile -S $asmPath"
+        return
+    }
+    $aOut = (& $TatumExe --syntax=masm -f win64 -o $objPath $asmPath 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $objPath)) {
+        Add-Check $name "run" $expectOut "tatum failed ($LASTEXITCODE): $aOut" $false "$TatumExe"
+        return
+    }
+    $libArgs = @()
+    if ($env:LIB) {
+        foreach ($d in ($env:LIB -split ';')) {
+            if ($d) { $libArgs += @("-L", $d) }
+        }
+    }
+    $lOut = (& $TatumLinkExe --image-base 0x400000 -e matum_start --subsystem console -o $exePath $objPath @libArgs -l kernel32 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exePath)) {
+        Add-Check $name "run" $expectOut "tatum-link failed ($LASTEXITCODE): $lOut" $false "$TatumLinkExe"
+        return
+    }
+    $rOut = (& $exePath 2>&1 | Out-String).Trim() -replace "`r`n", "`n"
+    Add-Check $name "run" $expectOut $rOut ($LASTEXITCODE -eq 0 -and $rOut -eq $expectOut) $exePath
+    Remove-Item -Force -ErrorAction SilentlyContinue $asmPath, $objPath, $exePath
 }
 
 Write-Host "`n--- $Category ---" -ForegroundColor Cyan
@@ -90,11 +134,49 @@ if ($buildOk) {
     $synOk = ($LASTEXITCODE -ne 0) -and ($synOut -match "(?s)error:1\s*:\d+\s*: expected parameter name")
     Add-Check "compiler_pkg/parse_err_syntax" "run" "expected parameter name" $synOut $synOk "$OutExe $BadSyntax"
     Remove-Item -Force -ErrorAction SilentlyContinue $BadSyntax
+
+    # 6. End-to-end compile & run HelloWorld.mtm via compiler_mtm -S + tatum + tatum-link
+    Compile-And-Run-With-Self "compiler_pkg/compile_run_hello" (Join-Path $RootDir "tests\basics\HelloWorld.mtm") "Hello, World!"
+
+    # 7. End-to-end compile & run fib + control flow
+    $fibSrc = Join-Path $RootDir "build\_cp_fib_src.mtm"
+    $fibCode = @'
+function fib(n: i32): i32 {
+    if (n <= 1) { return n; }
+    return fib(n - 1) + fib(n - 2);
+}
+
+function main(): i32 {
+    println(fib(7));
+    let i: i32 = 0;
+    let sum: i32 = 0;
+    while (i < 10) {
+        i = i + 1;
+        if (i == 3) { continue; }
+        if (i == 6) { break; }
+        sum = sum + i;
+    }
+    println(sum);
+    if (sum == 10) {
+        println(0);
+    } elseif (sum == 12) {
+        println(99);
+    } else {
+        println(1);
+    }
+    return 0;
+}
+'@
+    Set-Content -Path $fibSrc -Value $fibCode -Encoding UTF8
+    Compile-And-Run-With-Self "compiler_pkg/compile_run_fib" $fibSrc "13`n12`n99"
+    Remove-Item -Force -ErrorAction SilentlyContinue $fibSrc
 } else {
     Add-Check "compiler_pkg/parse_hello" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/parse_self_realloc" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/lex_err_string" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/parse_err_syntax" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/compile_run_hello" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/compile_run_fib" "run" "ok" "skipped" $false ""
 }
 
 return $result
