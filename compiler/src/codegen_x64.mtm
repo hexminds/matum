@@ -141,36 +141,36 @@ public struct StructReg {
 }
 
 public function struct_reg_init(sr: pointer(StructReg)): void {
-    sr.names = malloc(32768);
+    sr.names = malloc(262144);
     sr.names_len = 0;
-    sr.st_offs = cast(pointer(i32), malloc(128 * 4));
-    sr.st_lens = cast(pointer(i32), malloc(128 * 4));
-    sr.st_sizes = cast(pointer(i32), malloc(128 * 4));
-    sr.st_aligns = cast(pointer(i32), malloc(128 * 4));
-    sr.st_must_use = cast(pointer(i32), malloc(128 * 4));
-    sr.st_is_class = cast(pointer(i32), malloc(128 * 4));
-    sr.st_base_idx = cast(pointer(i32), malloc(128 * 4));
-    sr.st_field_start = cast(pointer(i32), malloc(128 * 4));
-    sr.st_field_count = cast(pointer(i32), malloc(128 * 4));
+    sr.st_offs = cast(pointer(i32), malloc(8192 * 4));
+    sr.st_lens = cast(pointer(i32), malloc(8192 * 4));
+    sr.st_sizes = cast(pointer(i32), malloc(8192 * 4));
+    sr.st_aligns = cast(pointer(i32), malloc(8192 * 4));
+    sr.st_must_use = cast(pointer(i32), malloc(8192 * 4));
+    sr.st_is_class = cast(pointer(i32), malloc(8192 * 4));
+    sr.st_base_idx = cast(pointer(i32), malloc(8192 * 4));
+    sr.st_field_start = cast(pointer(i32), malloc(8192 * 4));
+    sr.st_field_count = cast(pointer(i32), malloc(8192 * 4));
     sr.st_count = 0;
-    sr.fld_offs = cast(pointer(i32), malloc(1024 * 4));
-    sr.fld_lens = cast(pointer(i32), malloc(1024 * 4));
-    sr.fld_byte_offs = cast(pointer(i32), malloc(1024 * 4));
-    sr.fld_sizes = cast(pointer(i32), malloc(1024 * 4));
-    sr.fld_elem_sizes = cast(pointer(i32), malloc(1024 * 4));
-    sr.fld_ptr_depth = cast(pointer(i32), malloc(1024 * 4));
-    sr.fld_struct_idx = cast(pointer(i32), malloc(1024 * 4));
-    sr.fld_is_str = cast(pointer(i32), malloc(1024 * 4));
-    sr.fld_type = cast(pointer(i32), malloc(1024 * 4));
+    sr.fld_offs = cast(pointer(i32), malloc(16384 * 4));
+    sr.fld_lens = cast(pointer(i32), malloc(16384 * 4));
+    sr.fld_byte_offs = cast(pointer(i32), malloc(16384 * 4));
+    sr.fld_sizes = cast(pointer(i32), malloc(16384 * 4));
+    sr.fld_elem_sizes = cast(pointer(i32), malloc(16384 * 4));
+    sr.fld_ptr_depth = cast(pointer(i32), malloc(16384 * 4));
+    sr.fld_struct_idx = cast(pointer(i32), malloc(16384 * 4));
+    sr.fld_is_str = cast(pointer(i32), malloc(16384 * 4));
+    sr.fld_type = cast(pointer(i32), malloc(16384 * 4));
     sr.fld_count = 0;
     sr.str_fn_offs = cast(pointer(i32), malloc(512 * 4));
     sr.str_fn_lens = cast(pointer(i32), malloc(512 * 4));
     sr.str_fn_count = 0;
-    sr.sym_offs = cast(pointer(i32), malloc(1024 * 4));
-    sr.sym_lens = cast(pointer(i32), malloc(1024 * 4));
-    sr.sym_vis = cast(pointer(i32), malloc(1024 * 4));
-    sr.sym_mod = cast(pointer(i32), malloc(1024 * 4));
-    sr.sym_kind = cast(pointer(i32), malloc(1024 * 4));
+    sr.sym_offs = cast(pointer(i32), malloc(16384 * 4));
+    sr.sym_lens = cast(pointer(i32), malloc(16384 * 4));
+    sr.sym_vis = cast(pointer(i32), malloc(16384 * 4));
+    sr.sym_mod = cast(pointer(i32), malloc(16384 * 4));
+    sr.sym_kind = cast(pointer(i32), malloc(16384 * 4));
     sr.sym_count = 0;
     sr.m_sidx = cast(pointer(i32), malloc(512 * 4));
     sr.m_offs = cast(pointer(i32), malloc(512 * 4));
@@ -361,7 +361,7 @@ function tok_kind(cg: pointer(CodegenCtx), tidx: i32): i32 {
 }
 
 function sr_intern(sr: pointer(StructReg), src: pointer(byte), off: i32, len: i32): i32 {
-    if (sr.names_len + len >= 16384) { return 0; }
+    if (sr.names_len + len >= 262144) { return 0; }
     let start: i32 = sr.names_len;
     let i: i32 = 0;
     while (i < len) {
@@ -573,7 +573,7 @@ function sr_is_str_fn(sr: pointer(StructReg), src: pointer(byte), off: i32, len:
 
 function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
     let sr: pointer(StructReg) = cg.sr;
-    if (sr == null || sr.st_count >= 128) { return; }
+    if (sr == null || sr.st_count >= 8192) { return; }
     let sp: pointer(ast::AstNode) = ast::ast_get(cg.pool, st_idx);
     let soff: i32 = tok_off(cg, sp.tok_idx);
     let slen: i32 = tok_len(cg, sp.tok_idx);
@@ -633,7 +633,7 @@ function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
         let bstart: i32 = dereference(sr.st_field_start + base_idx);
         let bcnt: i32 = dereference(sr.st_field_count + base_idx);
         let bi: i32 = 0;
-        while (bi < bcnt && sr.fld_count < 1024) {
+        while (bi < bcnt && sr.fld_count < 16384) {
             let src_fi: i32 = bstart + bi;
             let dst_fi: i32 = sr.fld_count;
             dereference(sr.fld_offs + dst_fi) = dereference(sr.fld_offs + src_fi);
@@ -653,7 +653,7 @@ function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
         max_align = dereference(sr.st_aligns + base_idx);
     }
     let k: i32 = 0;
-    while (k < nfields && sr.fld_count < 1024) {
+    while (k < nfields && sr.fld_count < 16384) {
         let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, fidxs[k]);
         let fsz: i32 = node_type_size(cg, fp);
         let align: i32 = faligns[k];
@@ -697,7 +697,7 @@ function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
 
 function sr_register_sym(sr: pointer(StructReg), src: pointer(byte), off: i32, len: i32,
                          vis: i32, mod_idx: i32, kind: i32): void {
-    if (sr == null || sr.sym_count >= 1024 || len <= 0) { return; }
+    if (sr == null || sr.sym_count >= 16384 || len <= 0) { return; }
     let idx: i32 = sr.sym_count;
     dereference(sr.sym_offs + idx) = sr_intern(sr, src, off, len);
     dereference(sr.sym_lens + idx) = len;
@@ -825,7 +825,7 @@ function find_global_idx(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
 
 function add_local_ex(cg: pointer(CodegenCtx), off: i32, len: i32,
                       sz: i32, elem_sz: i32, is_arr: i32, ptr_d: i32, sidx: i32): i32 {
-    if (cg.loc_count >= 256) { return 8; }
+    if (cg.loc_count >= 8192) { return 8; }
     let alloc_sz: i32 = sz;
     let rem: i32 = alloc_sz % 8;
     if (rem != 0) { alloc_sz = alloc_sz + (8 - rem); }
@@ -852,7 +852,7 @@ function add_float_const(cg: pointer(CodegenCtx), bits: u64): i32 {
         if (dereference(cg.flt_bits + i) == bits) { return i; }
         i = i + 1;
     }
-    if (cg.flt_count >= 512) { return 0; }
+    if (cg.flt_count >= 8192) { return 0; }
     let idx: i32 = cg.flt_count;
     dereference(cg.flt_bits + idx) = bits;
     cg.flt_count = idx + 1;
@@ -925,7 +925,7 @@ function parse_f64_bits(src: pointer(byte), off: i32, len: i32): u64 {
 }
 
 function add_string(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
-    if (cg.str_count >= 2048) { return 0; }
+    if (cg.str_count >= 8192) { return 0; }
     let idx: i32 = cg.str_count;
     dereference(cg.str_offs + idx) = off;
     dereference(cg.str_lens + idx) = len;
@@ -1080,7 +1080,7 @@ function register_enum(cg: pointer(CodegenCtx), en_idx: i32): void {
 
     let next_val: i64 = 0;
     let cur: i32 = ep.child_head;
-    while (cur >= 0 && cg.ev_count < 512) {
+    while (cur >= 0 && cg.ev_count < 8192) {
         let ip: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
         if (ip.a >= 0) {
             let ok: i32 = 0;
@@ -3156,7 +3156,7 @@ function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
         }
         let sidx: i32 = node_struct_idx(cg, np);
         let slot: i32 = add_local_ex(cg, name_off, name_len, total_sz, elem_sz, is_arr, np.ptr_depth, sidx);
-        if (cg.loc_count > 0 && cg.loc_count <= 256) {
+        if (cg.loc_count > 0 && cg.loc_count <= 8192) {
             dereference(cg.loc_is_str + (cg.loc_count - 1)) = node_is_string_type(cg, np);
             dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, np);
             dereference(cg.loc_type + (cg.loc_count - 1)) = node_type_tag(cg, np);
@@ -3461,7 +3461,7 @@ function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
         prm_slots[pi] = slot;
         prm_szs[pi] = sz;
         if (sidx >= 0 && pp.ptr_depth == 0) { prm_is_st[pi] = 1; } else { prm_is_st[pi] = 0; }
-        if (cg.loc_count > 0 && cg.loc_count <= 256) {
+        if (cg.loc_count > 0 && cg.loc_count <= 8192) {
             dereference(cg.loc_is_str + (cg.loc_count - 1)) = node_is_string_type(cg, pp);
             dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, pp);
             dereference(cg.loc_type + (cg.loc_count - 1)) = node_type_tag(cg, pp);
@@ -3536,9 +3536,26 @@ function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
 
     cg.ab = out_ab;
     ab_fn_sym(cg, out_ab, fn_slot);
-    ab_str(out_ab, " PROC\n    push rbp\n    mov rbp, rsp\n    sub rsp, ");
-    ab_int(out_ab, cast(i64, frame_sz));
-    ab_ch(out_ab, 10);
+    ab_str(out_ab, " PROC\n    push rbp\n    mov rbp, rsp\n");
+    if (frame_sz > 4096) {
+        let lp_probe: i32 = new_label(cg);
+        let lp_done: i32 = new_label(cg);
+        ab_str(out_ab, "    mov rax, ");
+        ab_int(out_ab, cast(i64, frame_sz));
+        ab_ch(out_ab, 10);
+        emit_lbl(out_ab, lp_probe);
+        ab_str(out_ab, ":\n    cmp rax, 4096\n    jle ");
+        emit_lbl(out_ab, lp_done);
+        ab_str(out_ab, "\n    sub rsp, 4096\n    mov byte ptr [rsp], 0\n    sub rax, 4096\n    jmp ");
+        emit_lbl(out_ab, lp_probe);
+        ab_ch(out_ab, 10);
+        emit_lbl(out_ab, lp_done);
+        ab_str(out_ab, ":\n    sub rsp, rax\n");
+    } else {
+        ab_str(out_ab, "    sub rsp, ");
+        ab_int(out_ab, cast(i64, frame_sz));
+        ab_ch(out_ab, 10);
+    }
     ab_span(out_ab, fn_ab.data, 0, fn_ab.len);
     ab_fn_sym(cg, out_ab, fn_slot);
     ab_str(out_ab, " ENDP\n\n");
@@ -4349,30 +4366,30 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.cur_mod_idx = mod_idx;
     cg.label_seq = 0;
     cg.fn_ret_lbl = 0;
-    cg.loc_offs = cast(pointer(i32), malloc(256 * 4));
-    cg.loc_lens = cast(pointer(i32), malloc(256 * 4));
-    cg.loc_slots = cast(pointer(i32), malloc(256 * 4));
-    cg.loc_sizes = cast(pointer(i32), malloc(256 * 4));
-    cg.loc_elem_sizes = cast(pointer(i32), malloc(256 * 4));
-    cg.loc_is_arr = cast(pointer(i32), malloc(256 * 4));
-    cg.loc_ptr_depth = cast(pointer(i32), malloc(256 * 4));
-    cg.loc_struct_idx = cast(pointer(i32), malloc(256 * 4));
-    cg.loc_is_str = cast(pointer(i32), malloc(256 * 4));
-    cg.loc_is_unsigned = cast(pointer(i32), malloc(256 * 4));
-    cg.loc_type = cast(pointer(i32), malloc(256 * 4));
+    cg.loc_offs = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_lens = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_slots = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_sizes = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_elem_sizes = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_is_arr = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_ptr_depth = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_struct_idx = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_is_str = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_is_unsigned = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_type = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_count = 0;
     cg.next_slot = 0;
 
-    cg.glob_offs = cast(pointer(i32), malloc(256 * 4));
-    cg.glob_lens = cast(pointer(i32), malloc(256 * 4));
-    cg.glob_inits = cast(pointer(i64), malloc(256 * 8));
-    cg.glob_sizes = cast(pointer(i32), malloc(256 * 4));
-    cg.glob_is_str = cast(pointer(i32), malloc(256 * 4));
-    cg.glob_is_arr = cast(pointer(i32), malloc(256 * 4));
-    cg.glob_elem_sizes = cast(pointer(i32), malloc(256 * 4));
-    cg.glob_arr_lens = cast(pointer(i32), malloc(256 * 4));
-    cg.glob_type = cast(pointer(i32), malloc(256 * 4));
-    cg.glob_struct_idx = cast(pointer(i32), malloc(256 * 4));
+    cg.glob_offs = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_lens = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_inits = cast(pointer(i64), malloc(8192 * 8));
+    cg.glob_sizes = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_is_str = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_is_arr = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_elem_sizes = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_arr_lens = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_type = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_struct_idx = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_count = 0;
 
     cg.ext_offs = cast(pointer(i32), malloc(256 * 4));
@@ -4381,8 +4398,8 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.ext_data_offs = cast(pointer(i32), malloc(256 * 4));
     cg.ext_data_lens = cast(pointer(i32), malloc(256 * 4));
     cg.ext_data_count = 0;
-    cg.pub_glob_offs = cast(pointer(i32), malloc(256 * 4));
-    cg.pub_glob_lens = cast(pointer(i32), malloc(256 * 4));
+    cg.pub_glob_offs = cast(pointer(i32), malloc(8192 * 4));
+    cg.pub_glob_lens = cast(pointer(i32), malloc(8192 * 4));
     cg.pub_glob_count = 0;
     cg.use_alias_offs = cast(pointer(i32), malloc(128 * 4));
     cg.use_alias_lens = cast(pointer(i32), malloc(128 * 4));
@@ -4390,50 +4407,50 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.use_target_lens = cast(pointer(i32), malloc(128 * 4));
     cg.use_count = 0;
 
-    cg.fn_offs = cast(pointer(i32), malloc(256 * 4));
-    cg.fn_lens = cast(pointer(i32), malloc(256 * 4));
-    cg.fn_must_use = cast(pointer(i32), malloc(256 * 4));
-    cg.fn_ret_sidx = cast(pointer(i32), malloc(256 * 4));
-    cg.fn_nodes = cast(pointer(i32), malloc(256 * 4));
-    cg.fn_ret_type = cast(pointer(i32), malloc(256 * 4));
-    cg.fn_ret_ptr_depth = cast(pointer(i32), malloc(256 * 4));
-    cg.fn_ret_elem_size = cast(pointer(i32), malloc(256 * 4));
-    cg.fn_is_overloaded = cast(pointer(i32), malloc(256 * 4));
-    cg.fn_owner_sidx = cast(pointer(i32), malloc(256 * 4));
+    cg.fn_offs = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_lens = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_must_use = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_ret_sidx = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_nodes = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_ret_type = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_ret_ptr_depth = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_ret_elem_size = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_is_overloaded = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_owner_sidx = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_local_count = 0;
     cg.fn_count = 0;
     cg.ext_m_idxs = cast(pointer(i32), malloc(128 * 4));
     cg.ext_m_count = 0;
 
-    cg.en_offs = cast(pointer(i32), malloc(64 * 4));
-    cg.en_lens = cast(pointer(i32), malloc(64 * 4));
+    cg.en_offs = cast(pointer(i32), malloc(512 * 4));
+    cg.en_lens = cast(pointer(i32), malloc(512 * 4));
     cg.en_count = 0;
-    cg.ev_offs = cast(pointer(i32), malloc(512 * 4));
-    cg.ev_lens = cast(pointer(i32), malloc(512 * 4));
-    cg.ev_eidx = cast(pointer(i32), malloc(512 * 4));
-    cg.ev_vals = cast(pointer(i64), malloc(512 * 8));
+    cg.ev_offs = cast(pointer(i32), malloc(8192 * 4));
+    cg.ev_lens = cast(pointer(i32), malloc(8192 * 4));
+    cg.ev_eidx = cast(pointer(i32), malloc(8192 * 4));
+    cg.ev_vals = cast(pointer(i64), malloc(8192 * 8));
     cg.ev_count = 0;
 
-    cg.st_offs = cast(pointer(i32), malloc(128 * 4));
-    cg.st_lens = cast(pointer(i32), malloc(128 * 4));
-    cg.st_sizes = cast(pointer(i32), malloc(128 * 4));
-    cg.st_aligns = cast(pointer(i32), malloc(128 * 4));
-    cg.st_field_start = cast(pointer(i32), malloc(128 * 4));
-    cg.st_field_count = cast(pointer(i32), malloc(128 * 4));
+    cg.st_offs = cast(pointer(i32), malloc(8192 * 4));
+    cg.st_lens = cast(pointer(i32), malloc(8192 * 4));
+    cg.st_sizes = cast(pointer(i32), malloc(8192 * 4));
+    cg.st_aligns = cast(pointer(i32), malloc(8192 * 4));
+    cg.st_field_start = cast(pointer(i32), malloc(8192 * 4));
+    cg.st_field_count = cast(pointer(i32), malloc(8192 * 4));
     cg.st_count = 0;
 
-    cg.fld_offs = cast(pointer(i32), malloc(1024 * 4));
-    cg.fld_lens = cast(pointer(i32), malloc(1024 * 4));
-    cg.fld_byte_offs = cast(pointer(i32), malloc(1024 * 4));
-    cg.fld_sizes = cast(pointer(i32), malloc(1024 * 4));
-    cg.fld_ptr_depth = cast(pointer(i32), malloc(1024 * 4));
-    cg.fld_struct_idx = cast(pointer(i32), malloc(1024 * 4));
+    cg.fld_offs = cast(pointer(i32), malloc(16384 * 4));
+    cg.fld_lens = cast(pointer(i32), malloc(16384 * 4));
+    cg.fld_byte_offs = cast(pointer(i32), malloc(16384 * 4));
+    cg.fld_sizes = cast(pointer(i32), malloc(16384 * 4));
+    cg.fld_ptr_depth = cast(pointer(i32), malloc(16384 * 4));
+    cg.fld_struct_idx = cast(pointer(i32), malloc(16384 * 4));
     cg.fld_count = 0;
 
-    cg.str_offs = cast(pointer(i32), malloc(2048 * 4));
-    cg.str_lens = cast(pointer(i32), malloc(2048 * 4));
+    cg.str_offs = cast(pointer(i32), malloc(8192 * 4));
+    cg.str_lens = cast(pointer(i32), malloc(8192 * 4));
     cg.str_count = 0;
-    cg.flt_bits = cast(pointer(u64), malloc(512 * 8));
+    cg.flt_bits = cast(pointer(u64), malloc(8192 * 8));
     cg.flt_count = 0;
 
     cg.brk_lbls = cast(pointer(i32), malloc(64 * 4));
@@ -4543,7 +4560,7 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
             let mcur: i32 = cp.child_head;
             while (mcur >= 0) {
                 let mp: pointer(ast::AstNode) = ast::ast_get(pool, mcur);
-                if (mp.kind == ast::AST_FUNC_DEF() && cg.fn_count < 256) {
+                if (mp.kind == ast::AST_FUNC_DEF() && cg.fn_count < 8192) {
                     let mfi: i32 = cg.fn_count;
                     dereference(cg.fn_offs + mfi) = tok_off(address(cg), mp.tok_idx);
                     dereference(cg.fn_lens + mfi) = tok_len(address(cg), mp.tok_idx);
@@ -4571,7 +4588,7 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                 let fl: i32 = tok_len(address(cg), cp.tok_idx);
                 sr_register_str_fn(sr, src, fo, fl);
             }
-            if (cg.fn_count < 256) {
+            if (cg.fn_count < 8192) {
                 let fi: i32 = cg.fn_count;
                 dereference(cg.fn_offs + fi) = tok_off(address(cg), cp.tok_idx);
                 dereference(cg.fn_lens + fi) = tok_len(address(cg), cp.tok_idx);
@@ -4588,7 +4605,7 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                 cg.fn_count = fi + 1;
             }
         } elseif (cp.kind == ast::AST_VAR_DECL()) {
-            if (cg.glob_count < 256) {
+            if (cg.glob_count < 8192) {
                 let gi: i32 = cg.glob_count;
                 dereference(cg.glob_offs + gi) = tok_off(address(cg), cp.tok_idx);
                 dereference(cg.glob_lens + gi) = tok_len(address(cg), cp.tok_idx);
@@ -4615,7 +4632,7 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                 }
                 dereference(cg.glob_inits + gi) = gval;
                 cg.glob_count = gi + 1;
-                if (((cp.flags / 8) % 4) > 0 && cg.pub_glob_count < 256) {
+                if (((cp.flags / 8) % 4) > 0 && cg.pub_glob_count < 8192) {
                     let pgi: i32 = cg.pub_glob_count;
                     dereference(cg.pub_glob_offs + pgi) = dereference(cg.glob_offs + gi);
                     dereference(cg.pub_glob_lens + pgi) = dereference(cg.glob_lens + gi);
@@ -4628,7 +4645,7 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
 
     cg.fn_local_count = cg.fn_count;
     let mi_imp: i32 = 0;
-    while (mi_imp < use_sr.m_count && cg.fn_count < 256) {
+    while (mi_imp < use_sr.m_count && cg.fn_count < 8192) {
         let m_si: i32 = dereference(use_sr.m_sidx + mi_imp);
         let m_off: i32 = dereference(use_sr.m_offs + mi_imp);
         let m_len: i32 = dereference(use_sr.m_lens + mi_imp);

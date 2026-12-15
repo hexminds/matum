@@ -10,6 +10,7 @@ use compiler::parser;
 use compiler::codegen_x64;
 
 extern function malloc(size: usize): pointer(byte);
+extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
 extern function GetEnvironmentVariableA(name: pointer(byte), buf: pointer(byte), size: u32): u32;
 extern function GetStdHandle(nStdHandle: i32): usize;
@@ -83,14 +84,22 @@ function write_all_file(path: pointer(byte), data: pointer(byte), len: i32): i32
 function read_source_file(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
     let fh: int = sys::sys_file_open_read(path);
     if (fh == -1) { return null; }
-    let src: pointer(byte) = malloc(262144);
+    let cap: i32 = 65536;
+    let src: pointer(byte) = malloc(cast(usize, cap));
     if (src == null) {
         let _ = sys::sys_file_close(fh);
         return null;
     }
     let total: i32 = 0;
-    while (total < 262143) {
-        let n: i32 = sys::sys_file_read(fh, src + total, 262143 - total);
+    while (1) {
+        if (total + 4096 >= cap) {
+            let ncap: i32 = cap * 2;
+            let nsrc: pointer(byte) = realloc(src, cast(usize, ncap));
+            if (nsrc == null) { break; }
+            src = nsrc;
+            cap = ncap;
+        }
+        let n: i32 = sys::sys_file_read(fh, src + total, cap - 1 - total);
         if (n <= 0) { break; }
         total = total + n;
     }
