@@ -5,13 +5,15 @@
 #   .\verify.ps1 -DocsOnly     # 仅文档改动：门禁 + 版本锁（检测到代码改动则中止）
 #   .\verify.ps1 -NoTests      # 文档门禁 + 构建（不跑测试）
 #   .\verify.ps1 -Staged       # 由 pre-commit 调用：只看暂存区改动
+#   .\verify.ps1 -Bootstrap    # 额外执行 L2 自举固定点 + l2_stage3 全量 x64 复验
 #
 # 任一步失败即退出非零。禁止用 --no-verify 绕过。
 
 param(
     [switch]$DocsOnly,
     [switch]$NoTests,
-    [switch]$Staged
+    [switch]$Staged,
+    [switch]$Bootstrap
 )
 
 $ErrorActionPreference = "Stop"
@@ -111,6 +113,18 @@ if ($NoTests) {
     Write-Step "构建 + 全量测试"
     & "$Root\build.ps1"
     if ($LASTEXITCODE -ne 0) { $failed += "build+test" }
+}
+
+if ($Bootstrap -and $failed.Count -eq 0 -and -not $NoTests) {
+    Write-Step "L2 自举固定点"
+    & "$Root\bootstrap.ps1" -NoClean -Toolchain tatum -Mode l2
+    if ($LASTEXITCODE -ne 0) { $failed += "bootstrap-l2" }
+
+    if ($failed.Count -eq 0) {
+        Write-Step "L2 自举编译器全量 x64 复验"
+        & "$Root\test.ps1" -Compiler "$Root\bootstrap\l2_stage3.exe" -SkipRom8086 -NoReport
+        if ($LASTEXITCODE -ne 0) { $failed += "test-l2" }
+    }
 }
 
 Write-Host ""

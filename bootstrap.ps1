@@ -17,7 +17,7 @@ param(
     [switch]$Debug,
     [ValidateSet("msvc", "tatum")]
     [string]$Toolchain = "msvc",
-    [ValidateSet("l1", "l2")]
+    [ValidateSet("l1", "l2", "all")]
     [string]$Mode = "l1",
     [string]$OutDir = "bootstrap"
 )
@@ -79,7 +79,7 @@ try {
         New-Item -ItemType Directory -Force -Path $BootDir | Out-Null
     }
 
-    if ($Mode -eq "l2") {
+    if ($Mode -eq "l2" -or $Mode -eq "all") {
         $ManifestPath = Join-Path $Root "compiler\matum.toml"
         if (-not (Test-Path $ManifestPath)) { Fail "compiler/matum.toml not found" }
         if (-not $env:LIB) {
@@ -127,7 +127,7 @@ try {
         Write-Host "  stage2: $L2S2"
         Write-Host "  stage3: $L2S3"
         Write-Host ""
-        exit 0
+        if ($Mode -eq "l2") { exit 0 }
     }
 
     $Stage1Exe = Join-Path $BootDir "stage1.exe"
