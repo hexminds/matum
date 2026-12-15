@@ -528,6 +528,8 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
             return type_make_pointer(TYPE_VOID);
         case AST_CAST:
             return node->var_type;
+        case AST_SIZEOF:
+            return TYPE_USIZE;
         case AST_IDENT: {
             GenLocal *v = gen_find_local(cx, node->value);
             if (v) return v->is_array ? type_make_pointer(v->type) : v->type;
@@ -1575,6 +1577,10 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
             return lower_ident(cx, node);
         case AST_CAST:
             return lower_cast(cx, node);
+        case AST_SIZEOF:
+            return ir_imm(
+                (long long)type_size_named(node->var_type, node->var_struct_name),
+                TYPE_USIZE);
         case AST_BINARY:
             return lower_binary(cx, node);
         case AST_UNARY:

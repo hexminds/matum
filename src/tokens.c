@@ -27,6 +27,7 @@ const char *tok_type_name(TokenType type) {
         case TOK_ADDRESS:    return "ADDRESS";
         case TOK_DEREFERENCE:return "DEREFERENCE";
         case TOK_CAST:       return "CAST";
+        case TOK_SIZEOF:     return "SIZEOF";
         case TOK_NULL:       return "NULL";
         case TOK_LET:       return "LET";
         case TOK_FUNCTION:  return "FUNCTION";
@@ -87,6 +88,7 @@ const char *tok_type_name(TokenType type) {
         case TOK_RBRACE:    return "}";
         case TOK_LBRACKET:  return "[";
         case TOK_RBRACKET:  return "]";
+        case TOK_HASH:      return "#";
         case TOK_EOF:       return "EOF";
         case TOK_ILLEGAL:   return "ILLEGAL";
         default:            return "UNKNOWN";

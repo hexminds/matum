@@ -425,6 +425,7 @@ static Token *read_ident(Lexer *lex) {
     if (strcmp(buf, "address") == 0) return token_new(TOK_ADDRESS, buf, lex->line, start_col);
     if (strcmp(buf, "dereference") == 0) return token_new(TOK_DEREFERENCE, buf, lex->line, start_col);
     if (strcmp(buf, "cast") == 0)    return token_new(TOK_CAST, buf, lex->line, start_col);
+    if (strcmp(buf, "size_of") == 0) return token_new(TOK_SIZEOF, buf, lex->line, start_col);
     if (strcmp(buf, "null") == 0)    return token_new(TOK_NULL, buf, lex->line, start_col);
     if (strcmp(buf, "extern") == 0) return token_new(TOK_EXTERN, buf, lex->line, start_col);
     if (strcmp(buf, "import") == 0) return token_new(TOK_IMPORT, buf, lex->line, start_col);
@@ -573,6 +574,10 @@ Token *lexer_next_token(Lexer *lex) {
         if (c == '|') {
             advance(lex);
             return token_new(TOK_PIPE, "|", lex->line, col);
+        }
+        if (c == '#') {
+            advance(lex);
+            return token_new(TOK_HASH, "#", lex->line, col);
         }
         if (c == '!') {
             advance(lex);

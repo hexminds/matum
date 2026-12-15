@@ -30,6 +30,7 @@ typedef enum {
     AST_FUNC_CALL,      /* 函数调用 */
     AST_NULL,           /* null pointer literal */
     AST_CAST,           /* explicit cast */
+    AST_SIZEOF,         /* size_of(Type) */
     AST_DEREF_ASSIGN,   /* dereference(p) = expr */
     AST_STRUCT_DECL,    /* struct/class 声明 */
     AST_ENUM_DECL,      /* enum 声明 */
@@ -77,6 +78,14 @@ VarType type_make_pointer(VarType pointee);
 VarType type_pointee(VarType pointer_type);
 int type_is_integer(VarType type);
 
+/* 结构体内存布局策略（TC-0046） */
+typedef enum {
+    LAYOUT_DEFAULT = 0,
+    LAYOUT_C       = 1,
+    LAYOUT_AUTO    = 2,
+    LAYOUT_PACKED  = 3,
+} StructLayout;
+
 /* 三层可见性（ADR-0016 / T-16 ②） */
 typedef enum {
     VIS_PRIVATE = 0,
@@ -92,6 +101,7 @@ typedef struct ASTNode {
     Visibility visibility;  /* 三层可见性：private / package / public */
     int has_explicit_vis;   /* 是否显式标注了可见性修饰符 */
     int is_external_global; /* 1 = 跨模块外部全局变量（仅声明 EXTERN，不分配存储） */
+    StructLayout struct_layout; /* AST_STRUCT_DECL: default / C / auto / packed */
     int line;               /* 源码行号（0 = 未知），仅用于诊断定位 */
 
     /* AST_PROGRAM, AST_BLOCK */
@@ -243,6 +253,7 @@ ASTNode *ast_new_array_access(const char *name, ASTNode *index);
 ASTNode *ast_new_func_call(const char *name, ASTNode **args, int arg_count);
 ASTNode *ast_new_null(void);
 ASTNode *ast_new_cast(VarType target_type, ASTNode *expr);
+ASTNode *ast_new_sizeof(VarType target_type, const char *struct_name);
 ASTNode *ast_new_deref_assign(ASTNode *target, ASTNode *value);
 ASTNode *ast_new_struct_decl(const char *name);
 ASTNode *ast_new_enum_decl(const char *name);
@@ -284,6 +295,7 @@ typedef struct {
     int *field_offsets;
     int field_count;
     int total_size;
+    int total_align;
 } StructDef;
 
 /* register/lookup struct definitions by name */

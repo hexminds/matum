@@ -30,6 +30,7 @@ typedef enum {
     TOK_ADDRESS,
     TOK_DEREFERENCE,
     TOK_CAST,
+    TOK_SIZEOF,
     TOK_NULL,
     /* 关键字 - other */
     TOK_LET,
@@ -97,6 +98,7 @@ typedef enum {
     TOK_RBRACE,     /* } */
     TOK_LBRACKET,   /* [ */
     TOK_RBRACKET,   /* ] */
+    TOK_HASH,       /* # */
 
     /* 特殊 */
     TOK_EOF,

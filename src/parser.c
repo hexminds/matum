@@ -558,6 +558,17 @@ static ASTNode *parse_primary(Parser *p) {
                                      expr), tok->line);
     }
 
+    if (tok->type == TOK_SIZEOF) {
+        advance(p);
+        expect(p, TOK_LPAREN, "(");
+        char *sname = NULL;
+        VarType target = parse_type_spec_with_struct(p, &sname);
+        expect(p, TOK_RPAREN, ")");
+        ASTNode *node = at_line(ast_new_sizeof(target, sname), tok->line);
+        free(sname);
+        return node;
+    }
+
     if (tok->type == TOK_CAST) {
         advance(p);
         expect(p, TOK_LPAREN, "(");
@@ -1406,9 +1417,60 @@ static char *default_use_alias(const char *ns_path) {
 ASTNode *parser_parse_program(Parser *p) {
     ASTNode *program = ast_new_program();
     int module_declaration_allowed = 1;
+    int has_pending_layout = 0;
+    StructLayout pending_layout = LAYOUT_DEFAULT;
+    int pending_layout_line = 0;
 
     while (current(p)->type != TOK_EOF && !p->had_error) {
         TokenType t = current(p)->type;
+
+        if (t == TOK_HASH) {
+            module_declaration_allowed = 0;
+            Token *htok = advance(p);
+            expect(p, TOK_LBRACKET, "[");
+            Token *attr = expect(p, TOK_IDENT, "attribute name");
+            if (attr && strcmp(attr->literal, "layout") == 0) {
+                expect(p, TOK_LPAREN, "(");
+                Token *mode = expect(p, TOK_IDENT, "layout mode");
+                expect(p, TOK_RPAREN, ")");
+                expect(p, TOK_RBRACKET, "]");
+                if (mode) {
+                    if (strcmp(mode->literal, "auto") == 0) pending_layout = LAYOUT_AUTO;
+                    else if (strcmp(mode->literal, "C") == 0) pending_layout = LAYOUT_C;
+                    else if (strcmp(mode->literal, "packed") == 0) pending_layout = LAYOUT_PACKED;
+                    else {
+                        diag_error(p->path, mode->line, 0, "unknown layout '%s'", mode->literal);
+                        p->had_error = 1;
+                    }
+                }
+                has_pending_layout = 1;
+                pending_layout_line = htok->line;
+            } else {
+                diag_error(p->path, attr ? attr->line : htok->line, 0,
+                           "unknown attribute '%s'", attr ? attr->literal : "");
+                p->had_error = 1;
+                while (current(p)->type != TOK_RBRACKET && current(p)->type != TOK_EOF)
+                    advance(p);
+                if (current(p)->type == TOK_RBRACKET) advance(p);
+            }
+            continue;
+        }
+
+        if (has_pending_layout) {
+            int ok_target = (t == TOK_STRUCT || t == TOK_CLASS);
+            if (!ok_target && (t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
+                p->pos + 1 < p->count &&
+                (p->tokens[p->pos + 1]->type == TOK_STRUCT || p->tokens[p->pos + 1]->type == TOK_CLASS)) {
+                ok_target = 1;
+            }
+            if (!ok_target) {
+                diag_error(p->path, pending_layout_line, 0,
+                           "layout attribute must precede a struct or class");
+                p->had_error = 1;
+                has_pending_layout = 0;
+                pending_layout = LAYOUT_DEFAULT;
+            }
+        }
 
         if (t == TOK_MODULE || t == TOK_NAMESPACE) {
             Token *module_token = advance(p);
@@ -1500,6 +1562,11 @@ ASTNode *parser_parse_program(Parser *p) {
                     decl->visibility = vis;
                     decl->has_explicit_vis = 1;
                     decl->is_exported = (vis != VIS_PRIVATE);
+                    if (nt != TOK_ENUM && has_pending_layout) {
+                        decl->struct_layout = pending_layout;
+                        has_pending_layout = 0;
+                        pending_layout = LAYOUT_DEFAULT;
+                    }
                     ast_add_stmt(program, decl);
                 }
                 continue;
@@ -1548,7 +1615,14 @@ ASTNode *parser_parse_program(Parser *p) {
                 if (decl) ast_add_stmt(program, decl);
             } else {
                 ASTNode *decl = parse_struct_decl(p);
-                if (decl) ast_add_stmt(program, decl);
+                if (decl) {
+                    if (has_pending_layout) {
+                        decl->struct_layout = pending_layout;
+                        has_pending_layout = 0;
+                        pending_layout = LAYOUT_DEFAULT;
+                    }
+                    ast_add_stmt(program, decl);
+                }
             }
         } else if (t == TOK_FUNCTION || t == TOK_EXTERN) {
             module_declaration_allowed = 0;

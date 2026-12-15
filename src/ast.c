@@ -119,17 +119,61 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
     }
 
     int offset = 0;
+    StructLayout layout = struct_decl->struct_layout;
+    if (layout == LAYOUT_AUTO && own_count > 1) {
+        /* 按对齐降序稳定排序（仅重排本 struct 自有字段，保留基类前缀） */
+        for (int i = base_count + 1; i < def->field_count; i++) {
+            char *fn = def->field_names[i];
+            VarType ft = def->field_types[i];
+            char *fs = def->field_struct_names[i];
+            int sz_i = struct_field_type_size(ft, fs);
+            int al_i = sz_i > 8 ? 8 : (sz_i < 1 ? 1 : sz_i);
+            int j = i - 1;
+            while (j >= base_count) {
+                int sz_j = struct_field_type_size(def->field_types[j], def->field_struct_names[j]);
+                int al_j = sz_j > 8 ? 8 : (sz_j < 1 ? 1 : sz_j);
+                if (al_j >= al_i) break;
+                def->field_names[j + 1] = def->field_names[j];
+                def->field_types[j + 1] = def->field_types[j];
+                def->field_struct_names[j + 1] = def->field_struct_names[j];
+                j--;
+            }
+            def->field_names[j + 1] = fn;
+            def->field_types[j + 1] = ft;
+            def->field_struct_names[j + 1] = fs;
+        }
+    }
+
+    int max_align = (layout == LAYOUT_DEFAULT) ? 8 : 1;
     for (int i = 0; i < def->field_count; i++) {
         int sz = struct_field_type_size(def->field_types[i], def->field_struct_names[i]);
-        int align = sz > 8 ? 8 : sz;
-        if (align < 4) align = 4;
+        int align;
+        if (layout == LAYOUT_PACKED) {
+            align = 1;
+        } else if (layout == LAYOUT_DEFAULT) {
+            align = sz > 8 ? 8 : sz;
+            if (align < 4) align = 4;
+        } else {
+            if (def->field_types[i] == TYPE_STRUCT && def->field_struct_names[i]) {
+                StructDef *sub = struct_registry_lookup(def->field_struct_names[i]);
+                align = (sub && sub->total_align > 0) ? sub->total_align : (sz > 8 ? 8 : sz);
+            } else {
+                align = sz > 8 ? 8 : sz;
+            }
+            if (align < 1) align = 1;
+            if (align > max_align) max_align = align;
+        }
         offset = (offset + align - 1) & ~(align - 1);
         def->field_offsets[i] = offset;
         offset += sz;
     }
-    int total_align = 8;
+    int total_align = (layout == LAYOUT_PACKED) ? 1 : max_align;
+    def->total_align = total_align;
     def->total_size = (offset + total_align - 1) & ~(total_align - 1);
-    if (def->total_size < 8) def->total_size = 8;
+    if (layout == LAYOUT_DEFAULT && def->total_size < 8)
+        def->total_size = 8;
+    else if (def->total_size < 1)
+        def->total_size = 1;
     struct_decl->struct_size = def->total_size;
 }
 
@@ -475,6 +519,14 @@ ASTNode *ast_new_cast(VarType target_type, ASTNode *expr) {
     ASTNode *node = ast_alloc(AST_CAST);
     node->var_type = target_type;
     node->expr = expr;
+    return node;
+}
+
+ASTNode *ast_new_sizeof(VarType target_type, const char *struct_name) {
+    ASTNode *node = ast_alloc(AST_SIZEOF);
+    node->var_type = target_type;
+    if (struct_name)
+        node->var_struct_name = strdup(struct_name);
     return node;
 }
 
@@ -830,6 +882,10 @@ void ast_free(ASTNode *node) {
             ast_free(node->expr);
             break;
 
+        case AST_SIZEOF:
+            free(node->var_struct_name);
+            break;
+
         case AST_BINARY:
             free(node->binary_op);
             ast_free(node->left);
@@ -995,6 +1051,10 @@ void ast_print(ASTNode *node, int indent) {
         case AST_CAST:
             printf("CAST: %s\n", var_type_name(node->var_type));
             ast_print(node->expr, indent + 1);
+            break;
+
+        case AST_SIZEOF:
+            printf("SIZEOF: %s\n", node->var_struct_name ? node->var_struct_name : var_type_name(node->var_type));
             break;
 
         case AST_NULL:

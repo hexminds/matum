@@ -1,0 +1,42 @@
+import "stdio";
+
+#[layout(C)]
+struct CBox {
+    a: u8;
+    b: u64;
+    c: u8;
+}
+
+#[layout(auto)]
+struct AutoBox {
+    a: u8;
+    b: u64;
+    c: u8;
+}
+
+#[layout(packed)]
+struct PackedBox {
+    a: u8;
+    b: u64;
+    c: u8;
+}
+
+function main(): i32 {
+    println(size_of(CBox));
+    println(size_of(AutoBox));
+    println(size_of(PackedBox));
+    println(size_of(u16));
+
+    let ab: AutoBox;
+    ab.a = 11;
+    ab.b = 100000;
+    ab.c = 22;
+    println(ab.a + ab.c);
+
+    let pb: PackedBox;
+    pb.a = 5;
+    pb.b = 700;
+    pb.c = 9;
+    println(pb.a + pb.c);
+    return 0;
+}

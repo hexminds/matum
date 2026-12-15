@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "结构体布局与 size_of",
+    "description": "#[layout(auto)] / #[layout(C)] / #[layout(packed)] 结构体内存布局与编译期 size_of(T) 原语"
+  },
+  "en": {
+    "name": "Struct Layout & size_of",
+    "description": "#[layout(auto/C/packed)] struct field layout control and compile-time size_of(T)"
+  },
+  "order": 27
+}
