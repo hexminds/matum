@@ -1,0 +1,45 @@
+#[must_use]
+function compute(x: i32): i32 {
+    return x + 1;
+}
+
+#[must_use("status must be inspected")]
+struct Status {
+    code: i32;
+}
+
+function make_status(c: i32): Status {
+    let s : Status;
+    s.code = c;
+    return s;
+}
+
+class Box {
+    val: i32;
+    #[must_use]
+    function get_scaled(factor: i32): i32 {
+        return self.val * factor;
+    }
+}
+
+function main(): void {
+    let a : i32 = compute(41);
+    println(a);
+
+    let s : Status = make_status(7);
+    println(s.code);
+
+    let b : Box = new Box();
+    b.val = 5;
+    let m : i32 = b.get_scaled(2);
+    println(m);
+
+    if (compute(0) == 1) {
+        println(1);
+    }
+
+    let _ = compute(10);
+    let _ = make_status(0);
+    let _ = b.get_scaled(3);
+    println(99);
+}

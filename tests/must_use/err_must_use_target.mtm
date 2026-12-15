@@ -1,0 +1,5 @@
+#[must_use]
+let g : i32 = 1;
+
+function main(): void {
+}

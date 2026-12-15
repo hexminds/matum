@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.66
+version: 0.67
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0048 落地 `#[must_use]` 返回值约束与显式丢弃 `let _ = expr;`。** 支持 `#[must_use]` / `#[must_use("...")]` 标注于函数、`extern`、`class` 方法与 `struct`/`class` 定义，禁止对 `void` 函数或非函数/类型目标标注，并在 `AST_EXPR_STMT` 检查未使用返回值（跨模块 `AST_EXTERN_DECL` 同步继承 `is_must_use`）；同步支持 `let _ = expr;` 无类型显式丢弃（`tests/must_use/` 5/5 通过）。
 
 > **TC-0035 落地 `registry:` 本地镜像获取 + 缓存骨架。** `--fetch` 的 `registry:` 分支从「显式报未实现」变为可落地：按 ADR-0020 D1 在 `<registry 根>/<id>/<ver>/` 找到源码树（根优先级 `--registry` > `MATUM_REGISTRY` > 配置 `registry_root` > 默认 `<manifest 目录>/registry`），按 D2 复制进 `<项目根>/.matum/deps/<key>/`（键 = `registry-` + `sha256` 前 16 位 hex，`.gitignore` 已排除 `.matum/`），按 D4 `tmp-<pid>` → `rename` 原子落盘、命中已有缓存幂等输出 `cached=`，按 D3 复算摘要与锁比对。全离线、零外部工具；`git:` 仍显式报未实现（归 TC-0036）。自举前端零改动，固定点仍 `C441531D…0494F`。
 

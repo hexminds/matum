@@ -1,0 +1,8 @@
+#[must_use]
+function check(): i32 {
+    return 1;
+}
+
+function main(): void {
+    check();
+}

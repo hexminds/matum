@@ -105,6 +105,7 @@ typedef struct ASTNode {
     int has_explicit_vis;   /* 是否显式标注了可见性修饰符 */
     int is_external_global; /* 1 = 跨模块外部全局变量（仅声明 EXTERN，不分配存储） */
     StructLayout struct_layout; /* AST_STRUCT_DECL: default / C / auto / packed */
+    int is_must_use;        /* #[must_use] on function / extern / struct / class */
     int line;               /* 源码行号（0 = 未知），仅用于诊断定位 */
 
     /* AST_PROGRAM, AST_BLOCK */
@@ -302,6 +303,7 @@ typedef struct {
     int field_count;
     int total_size;
     int total_align;
+    int is_must_use;
 } StructDef;
 
 /* register/lookup struct definitions by name */

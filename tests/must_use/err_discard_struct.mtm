@@ -1,0 +1,14 @@
+#[must_use("must check")]
+struct Status {
+    code: i32;
+}
+
+function make_status(): Status {
+    let s : Status;
+    s.code = 0;
+    return s;
+}
+
+function main(): void {
+    make_status();
+}

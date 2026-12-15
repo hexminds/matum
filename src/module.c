@@ -1555,6 +1555,7 @@ static ASTNode *clone_extern_from_func(const ASTNode *fn_decl, const char *canon
     }
     ASTNode *ext = ast_new_extern_decl(fn_decl->func_ret_type, canonical_name,
                                        params, ptypes, pc, parrays, 2);
+    ext->is_must_use = fn_decl->is_must_use;
     if (fn_decl->ret_struct_name)
         ext->ret_struct_name = strdup(fn_decl->ret_struct_name);
     if (pc > 0 && fn_decl->param_struct_names) {

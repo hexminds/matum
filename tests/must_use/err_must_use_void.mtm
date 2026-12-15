@@ -1,0 +1,7 @@
+#[must_use]
+function do_nothing(): void {
+}
+
+function main(): void {
+    do_nothing();
+}

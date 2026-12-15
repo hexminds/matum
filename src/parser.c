@@ -280,6 +280,52 @@ static ASTNode *parse_struct_decl(Parser *p) {
     expect(p, TOK_LBRACE, "{");
 
     while (current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {
+        if (current(p)->type == TOK_HASH) {
+            Token *htok = advance(p);
+            expect(p, TOK_LBRACKET, "[");
+            Token *attr = expect(p, TOK_IDENT, "attribute name");
+            int method_must_use = 0;
+            if (attr && strcmp(attr->literal, "must_use") == 0) {
+                if (current(p)->type == TOK_LPAREN) {
+                    advance(p);
+                    expect(p, TOK_STRING, "must_use reason string");
+                    expect(p, TOK_RPAREN, ")");
+                }
+                expect(p, TOK_RBRACKET, "]");
+                method_must_use = 1;
+            } else {
+                diag_error(p->path, attr ? attr->line : htok->line, 0,
+                           "unknown attribute '%s'", attr ? attr->literal : "");
+                p->had_error = 1;
+                while (current(p)->type != TOK_RBRACKET && current(p)->type != TOK_EOF)
+                    advance(p);
+                if (current(p)->type == TOK_RBRACKET) advance(p);
+            }
+            if (method_must_use && current(p)->type != TOK_FUNCTION) {
+                diag_error(p->path, htok->line, 0,
+                           "must_use attribute must precede a method");
+                p->had_error = 1;
+                continue;
+            }
+            if (method_must_use) {
+                if (!is_class) {
+                    diag_error(p->path, current(p)->line, 0, "methods are only allowed in class");
+                    p->had_error = 1;
+                }
+                ASTNode *method = parse_method(p, name->literal);
+                if (method) {
+                    if (method->func_ret_type == TYPE_VOID) {
+                        diag_error(p->path, method->line, 0,
+                                   "must_use attribute cannot be applied to void function");
+                        p->had_error = 1;
+                    }
+                    method->is_must_use = 1;
+                    ast_struct_add_method(decl, method);
+                }
+                continue;
+            }
+            continue;
+        }
         if (current(p)->type == TOK_FUNCTION) {
             if (!is_class) {
                 diag_error(p->path, current(p)->line, 0, "methods are only allowed in class");
@@ -978,6 +1024,12 @@ static VarType parse_type_spec(Parser *p) {
 static ASTNode *parse_var_decl(Parser *p) {
     advance(p); /* 吞掉 let */
     Token *name = expect(p, TOK_IDENT, "variable name");
+    if (name && strcmp(name->literal, "_") == 0 && current(p)->type == TOK_ASSIGN) {
+        advance(p); /* 吞掉 = */
+        ASTNode *init = parse_expr(p);
+        expect(p, TOK_SEMICOLON, ";");
+        return at_line(ast_new_var_decl(TYPE_VOID, "_", init), name->line);
+    }
     expect(p, TOK_COLON, ":");
     char *struct_name = NULL;
     VarType type = parse_type_spec_with_struct(p, &struct_name);
@@ -1455,6 +1507,8 @@ ASTNode *parser_parse_program(Parser *p) {
     int has_pending_layout = 0;
     StructLayout pending_layout = LAYOUT_DEFAULT;
     int pending_layout_line = 0;
+    int has_pending_must_use = 0;
+    int pending_must_use_line = 0;
 
     while (current(p)->type != TOK_EOF && !p->had_error) {
         TokenType t = current(p)->type;
@@ -1480,6 +1534,15 @@ ASTNode *parser_parse_program(Parser *p) {
                 }
                 has_pending_layout = 1;
                 pending_layout_line = htok->line;
+            } else if (attr && strcmp(attr->literal, "must_use") == 0) {
+                if (current(p)->type == TOK_LPAREN) {
+                    advance(p);
+                    expect(p, TOK_STRING, "must_use reason string");
+                    expect(p, TOK_RPAREN, ")");
+                }
+                expect(p, TOK_RBRACKET, "]");
+                has_pending_must_use = 1;
+                pending_must_use_line = htok->line;
             } else {
                 diag_error(p->path, attr ? attr->line : htok->line, 0,
                            "unknown attribute '%s'", attr ? attr->literal : "");
@@ -1504,6 +1567,22 @@ ASTNode *parser_parse_program(Parser *p) {
                 p->had_error = 1;
                 has_pending_layout = 0;
                 pending_layout = LAYOUT_DEFAULT;
+            }
+        }
+        if (has_pending_must_use && t != TOK_HASH) {
+            int ok_target = (t == TOK_FUNCTION || t == TOK_EXTERN ||
+                             t == TOK_STRUCT || t == TOK_CLASS);
+            if (!ok_target && (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
+                p->pos + 1 < p->count) {
+                TokenType nt = p->tokens[p->pos + 1]->type;
+                ok_target = (nt == TOK_FUNCTION || nt == TOK_EXTERN ||
+                             nt == TOK_STRUCT || nt == TOK_CLASS);
+            }
+            if (!ok_target) {
+                diag_error(p->path, pending_must_use_line, 0,
+                           "must_use attribute must precede a function, extern, struct, or class");
+                p->had_error = 1;
+                has_pending_must_use = 0;
             }
         }
 
@@ -1587,6 +1666,15 @@ ASTNode *parser_parse_program(Parser *p) {
                 if (func) {
                     func->visibility = vis;
                     func->has_explicit_vis = 1;
+                    if (has_pending_must_use) {
+                        if (func->func_ret_type == TYPE_VOID) {
+                            diag_error(p->path, pending_must_use_line, 0,
+                                       "must_use attribute cannot be applied to void function");
+                            p->had_error = 1;
+                        }
+                        func->is_must_use = 1;
+                        has_pending_must_use = 0;
+                    }
                     ast_add_stmt(program, func);
                 }
                 continue;
@@ -1601,6 +1689,10 @@ ASTNode *parser_parse_program(Parser *p) {
                         decl->struct_layout = pending_layout;
                         has_pending_layout = 0;
                         pending_layout = LAYOUT_DEFAULT;
+                    }
+                    if (nt != TOK_ENUM && has_pending_must_use) {
+                        decl->is_must_use = 1;
+                        has_pending_must_use = 0;
                     }
                     ast_add_stmt(program, decl);
                 }
@@ -1656,6 +1748,10 @@ ASTNode *parser_parse_program(Parser *p) {
                         has_pending_layout = 0;
                         pending_layout = LAYOUT_DEFAULT;
                     }
+                    if (has_pending_must_use) {
+                        decl->is_must_use = 1;
+                        has_pending_must_use = 0;
+                    }
                     ast_add_stmt(program, decl);
                 }
             }
@@ -1666,7 +1762,18 @@ ASTNode *parser_parse_program(Parser *p) {
         } else if (t == TOK_FUNCTION || t == TOK_EXTERN) {
             module_declaration_allowed = 0;
             ASTNode *func = parse_func_def(p, 0);
-            if (func) ast_add_stmt(program, func);
+            if (func) {
+                if (has_pending_must_use) {
+                    if (func->func_ret_type == TYPE_VOID) {
+                        diag_error(p->path, pending_must_use_line, 0,
+                                   "must_use attribute cannot be applied to void function");
+                        p->had_error = 1;
+                    }
+                    func->is_must_use = 1;
+                    has_pending_must_use = 0;
+                }
+                ast_add_stmt(program, func);
+            }
         } else if (t == TOK_LET) {
             module_declaration_allowed = 0;
             /* 全局变量或数组声明: let IDENT : type [ "[" NUMBER "]" ] [ "=" expr ] ";" */

@@ -101,6 +101,7 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
     def->field_offsets = (int *)malloc(sizeof(int) * (total_fields + 1));
     def->field_count = total_fields;
     def->total_size = struct_decl->struct_size;
+    def->is_must_use = struct_decl->is_must_use;
 
     for (int i = 0; i < base_count; i++) {
         def->field_names[i] = strdup(base->field_names[i]);

@@ -1709,6 +1709,11 @@ static IrOperand convert_to(GenCtx *cx, IrOperand value, VarType from, VarType t
 }
 
 static void lower_var_decl(GenCtx *cx, ASTNode *node) {
+    if (strcmp(node->var_name, "_") == 0 && node->var_type == TYPE_VOID) {
+        if (node->var_init)
+            (void)lower_expr(cx, node->var_init);
+        return;
+    }
     int is_string = node->var_type == TYPE_STRING;
     gen_add_local_ex(cx, node->var_name, node->var_type, node->var_struct_name,
                      0, 0, is_string, 0, 1);
@@ -1974,6 +1979,42 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
     in->type = TYPE_VOID;
 }
 
+static void check_must_use_expr(GenCtx *cx, ASTNode *expr) {
+    if (!expr) return;
+    ASTNode *decl = NULL;
+    const char *kind = "function";
+    const char *name = NULL;
+    if (expr->type == AST_FUNC_CALL) {
+        decl = resolve_function_call(cx, expr);
+        name = expr->call_name;
+    } else if (expr->type == AST_METHOD_CALL) {
+        decl = resolve_method_call(cx, expr);
+        kind = "method";
+        name = expr->call_name;
+    } else {
+        return;
+    }
+    if (!decl) return;
+    if (decl->is_must_use) {
+        char msg[256];
+        snprintf(msg, sizeof(msg),
+                 "unused return value of must_use %s '%s'",
+                 kind, name ? name : "");
+        irgen_error_at(expr, msg);
+        return;
+    }
+    if (decl->func_ret_type == TYPE_STRUCT && decl->ret_struct_name) {
+        StructDef *sd = struct_registry_lookup(decl->ret_struct_name);
+        if (sd && sd->is_must_use) {
+            char msg[256];
+            snprintf(msg, sizeof(msg),
+                     "unused return value of must_use type '%s'",
+                     decl->ret_struct_name);
+            irgen_error_at(expr, msg);
+        }
+    }
+}
+
 static void lower_stmt(GenCtx *cx, ASTNode *node) {
     if (!node)
         return;
@@ -2062,6 +2103,7 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
             break;
         }
         case AST_EXPR_STMT:
+            check_must_use_expr(cx, node->expr);
             lower_expr(cx, node->expr);
             break;
         case AST_DELETE: {

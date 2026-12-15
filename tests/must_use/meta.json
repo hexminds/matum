@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "#[must_use] 与显式丢弃",
+    "description": "#[must_use] 函数/方法/结构体返回值检查与 let _ = expr; 显式丢弃"
+  },
+  "en": {
+    "name": "#[must_use] & Explicit Discard",
+    "description": "#[must_use] return-value enforcement on functions, methods, and structs with let _ = expr; discard"
+  },
+  "order": 28
+}
