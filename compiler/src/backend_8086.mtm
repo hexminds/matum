@@ -1,0 +1,1702 @@
+namespace compiler::backend_8086;
+
+import "sys";
+import "stdio";
+
+use compiler::tokens;
+use compiler::lexer;
+use compiler::ast;
+
+extern function malloc(size: usize): pointer(byte);
+extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
+extern function free(p: pointer(byte)): void;
+extern function GetStdHandle(nStdHandle: i32): usize;
+extern function WriteFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: pointer(u32), lpOverlapped: pointer(byte)): i32;
+extern function GetFileAttributesA(lpFileName: pointer(byte)): u32;
+extern function GetEnvironmentVariableA(lpName: pointer(byte), lpBuffer: pointer(byte), nSize: u32): u32;
+extern function CreateFileA(lpFileName: pointer(byte), dwDesiredAccess: u32, dwShareMode: u32, lpSecurityAttributes: pointer(byte), dwCreationDisposition: u32, dwFlagsAndAttributes: u32, hTemplateFile: usize): usize;
+extern function ReadFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToRead: u32, lpNumberOfBytesRead: pointer(u32), lpOverlapped: pointer(byte)): i32;
+extern function CloseHandle(hObject: usize): i32;
+extern function DeleteFileA(lpFileName: pointer(byte)): i32;
+
+public struct RomAsmBuf {
+    buf: pointer(byte);
+    len: i32;
+    cap: i32;
+}
+
+public function rom_buf_init(ab: pointer(RomAsmBuf)): void {
+    ab.cap = 8192;
+    ab.len = 0;
+    ab.buf = malloc(cast(usize, ab.cap));
+}
+
+public function rom_buf_free(ab: pointer(RomAsmBuf)): void {
+    if (ab.buf != null) { free(ab.buf); ab.buf = null; }
+}
+
+function ab_ensure(ab: pointer(RomAsmBuf), need: i32): i32 {
+    if (ab.len + need + 1 <= ab.cap) { return 1; }
+    let ncap: i32 = ab.cap * 2;
+    while (ab.len + need + 1 > ncap) { ncap = ncap * 2; }
+    let nb: pointer(byte) = realloc(ab.buf, cast(usize, ncap));
+    if (nb == null) { return 0; }
+    ab.buf = nb;
+    ab.cap = ncap;
+    return 1;
+}
+
+function b86_str(ab: pointer(RomAsmBuf), s: String): void {
+    let n: i32 = stdio::str_len(s);
+    if (n <= 0 || ab_ensure(ab, n) == 0) { return; }
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(ab.buf + (ab.len + i)) = cast(byte, stdio::str_byte_at(s, i));
+        i = i + 1;
+    }
+    ab.len = ab.len + n;
+    dereference(ab.buf + ab.len) = cast(byte, 0);
+}
+
+function b86_cstr(ab: pointer(RomAsmBuf), s: pointer(byte)): void {
+    if (s == null) { return; }
+    let n: i32 = 0;
+    while (cast(i32, dereference(s + n)) != 0) { n = n + 1; }
+    if (n <= 0 || ab_ensure(ab, n) == 0) { return; }
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(ab.buf + (ab.len + i)) = dereference(s + i);
+        i = i + 1;
+    }
+    ab.len = ab.len + n;
+    dereference(ab.buf + ab.len) = cast(byte, 0);
+}
+
+function b86_int(ab: pointer(RomAsmBuf), v: i32): void {
+    let rev: char[24];
+    let x: i32 = v;
+    if (x < 0) {
+        b86_str(ab, "-");
+        x = 0 - x;
+    }
+    if (x == 0) {
+        b86_str(ab, "0");
+        return;
+    }
+    let n: i32 = 0;
+    while (x > 0) {
+        rev[n] = cast(byte, 48 + (x % 10));
+        n = n + 1;
+        x = x / 10;
+    }
+    if (ab_ensure(ab, n) == 0) { return; }
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(ab.buf + (ab.len + i)) = rev[n - 1 - i];
+        i = i + 1;
+    }
+    ab.len = ab.len + n;
+    dereference(ab.buf + ab.len) = cast(byte, 0);
+}
+
+// ============================================================
+// Low-level output & string helpers
+// ============================================================
+
+function b86_write_fd(fd: i32, buf: pointer(byte), len: i32): void {
+    if (buf == null || len <= 0) { return; }
+    let wr: u32 = cast(u32, 0);
+    let _ = WriteFile(GetStdHandle(fd), buf, cast(u32, len), address(wr), null);
+}
+
+function b86_write_lit(fd: i32, lit: String): void {
+    let n: i32 = stdio::str_len(lit);
+    if (n <= 0) { return; }
+    let tmp: pointer(byte) = malloc(cast(usize, n + 1));
+    if (tmp == null) { return; }
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(tmp + i) = cast(byte, stdio::str_byte_at(lit, i));
+        i = i + 1;
+    }
+    dereference(tmp + n) = cast(byte, 0);
+    b86_write_fd(fd, tmp, n);
+    free(tmp);
+}
+
+function b86_write_cstr(fd: i32, s: pointer(byte)): void {
+    if (s == null) { return; }
+    let n: i32 = 0;
+    while (cast(i32, dereference(s + n)) != 0) { n = n + 1; }
+    b86_write_fd(fd, s, n);
+}
+
+function b86_write_span(fd: i32, buf: pointer(byte), off: i32, len: i32): void {
+    if (buf == null || len <= 0) { return; }
+    b86_write_fd(fd, buf + off, len);
+}
+
+function b86_write_int(fd: i32, v: i32): void {
+    let buf: char[24];
+    let x: i32 = v;
+    if (x < 0) {
+        buf[0] = cast(byte, 45);
+        b86_write_fd(fd, address(buf[0]), 1);
+        x = 0 - x;
+    }
+    if (x == 0) {
+        buf[0] = cast(byte, 48);
+        b86_write_fd(fd, address(buf[0]), 1);
+        return;
+    }
+    let rev: char[24];
+    let n: i32 = 0;
+    while (x > 0) {
+        rev[n] = cast(byte, 48 + (x % 10));
+        n = n + 1;
+        x = x / 10;
+    }
+    let i: i32 = 0;
+    while (i < n) {
+        buf[i] = rev[n - 1 - i];
+        i = i + 1;
+    }
+    b86_write_fd(fd, address(buf[0]), n);
+}
+
+function b86_diag_prefix(path: pointer(byte), line: i32): void {
+    if (path != null && cast(i32, dereference(path)) != 0) {
+        b86_write_cstr(-12, path);
+        b86_write_lit(-12, ":");
+    }
+    if (line > 0) {
+        b86_write_int(-12, line);
+        b86_write_lit(-12, ":");
+    }
+    b86_write_lit(-12, " error: ");
+}
+
+function b86_diag(path: pointer(byte), line: i32, msg: String): void {
+    b86_diag_prefix(path, line);
+    b86_write_lit(-12, msg);
+    b86_write_lit(-12, "\n");
+}
+
+function b86_span_eq(s1: pointer(byte), o1: i32, l1: i32, s2: pointer(byte), o2: i32, l2: i32): i32 {
+    if (l1 != l2) { return 0; }
+    let i: i32 = 0;
+    while (i < l1) {
+        if (dereference(s1 + (o1 + i)) != dereference(s2 + (o2 + i))) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+function b86_ab_span(ab: pointer(RomAsmBuf), buf: pointer(byte), off: i32, len: i32): void {
+    if (len <= 0 || ab_ensure(ab, len) == 0) { return; }
+    let i: i32 = 0;
+    while (i < len) {
+        dereference(ab.buf + (ab.len + i)) = dereference(buf + (off + i));
+        i = i + 1;
+    }
+    ab.len = ab.len + len;
+    dereference(ab.buf + ab.len) = cast(byte, 0);
+}
+
+function b86_ab_hex4(ab: pointer(RomAsmBuf), val: i32): void {
+    let buf: char[8];
+    let i: i32 = 3;
+    let v: i32 = val & 65535;
+    while (i >= 0) {
+        let d: i32 = v & 15;
+        let c: i32 = 48 + d;
+        if (d >= 10) { c = 55 + d; }
+        buf[i] = cast(byte, c);
+        v = v >> 4;
+        i = i - 1;
+    }
+    buf[4] = cast(byte, 0);
+    b86_str(ab, "0x");
+    b86_cstr(ab, address(buf[0]));
+}
+
+// ============================================================
+// Types & integer literal parsing for 8086
+// ============================================================
+
+function T86_VOID(): i32 { return 0; }
+function T86_BOOL(): i32 { return 1; }
+function T86_CHAR(): i32 { return 2; }
+function T86_I8(): i32 { return 3; }
+function T86_U8(): i32 { return 4; }
+function T86_I16(): i32 { return 5; }
+function T86_U16(): i32 { return 6; }
+function T86_I32(): i32 { return 7; }
+function T86_U32(): i32 { return 8; }
+function T86_I64(): i32 { return 9; }
+function T86_U64(): i32 { return 10; }
+function T86_F32(): i32 { return 11; }
+function T86_F64(): i32 { return 12; }
+function T86_STRING(): i32 { return 13; }
+function T86_STRUCT(): i32 { return 14; }
+function T86_PTR(): i32 { return 15; }
+
+function b86_tok_off(tl: pointer(lexer::TokenList), idx: i32): i32 {
+    if (idx < 0 || idx >= tl.count) { return 0; }
+    return dereference(tl.offs + idx);
+}
+
+function b86_tok_len(tl: pointer(lexer::TokenList), idx: i32): i32 {
+    if (idx < 0 || idx >= tl.count) { return 0; }
+    return dereference(tl.lens + idx);
+}
+
+function b86_tok_kind(tl: pointer(lexer::TokenList), idx: i32): i32 {
+    if (idx < 0 || idx >= tl.count) { return 0; }
+    return dereference(tl.kinds + idx);
+}
+
+function type_kind_from_tok(src: pointer(byte), tl: pointer(lexer::TokenList), tok: i32): i32 {
+    if (tok < 0) { return T86_I32(); }
+    let off: i32 = b86_tok_off(tl, tok);
+    let len: i32 = b86_tok_len(tl, tok);
+    if (tokens::buf_eq_lit(src, off, len, "void")) { return T86_VOID(); }
+    if (tokens::buf_eq_lit(src, off, len, "bool")) { return T86_BOOL(); }
+    if (tokens::buf_eq_lit(src, off, len, "char")) { return T86_CHAR(); }
+    if (tokens::buf_eq_lit(src, off, len, "i8")) { return T86_I8(); }
+    if (tokens::buf_eq_lit(src, off, len, "u8") || tokens::buf_eq_lit(src, off, len, "byte")) { return T86_U8(); }
+    if (tokens::buf_eq_lit(src, off, len, "i16")) { return T86_I16(); }
+    if (tokens::buf_eq_lit(src, off, len, "u16")) { return T86_U16(); }
+    if (tokens::buf_eq_lit(src, off, len, "int") || tokens::buf_eq_lit(src, off, len, "i32") || tokens::buf_eq_lit(src, off, len, "isize")) { return T86_I32(); }
+    if (tokens::buf_eq_lit(src, off, len, "u32") || tokens::buf_eq_lit(src, off, len, "usize")) { return T86_U32(); }
+    if (tokens::buf_eq_lit(src, off, len, "i64")) { return T86_I64(); }
+    if (tokens::buf_eq_lit(src, off, len, "u64")) { return T86_U64(); }
+    if (tokens::buf_eq_lit(src, off, len, "f32")) { return T86_F32(); }
+    if (tokens::buf_eq_lit(src, off, len, "f64")) { return T86_F64(); }
+    if (tokens::buf_eq_lit(src, off, len, "String") || tokens::buf_eq_lit(src, off, len, "string")) { return T86_STRING(); }
+    if (tokens::buf_eq_lit(src, off, len, "pointer")) { return T86_PTR(); }
+    return T86_STRUCT();
+}
+
+function node_type_kind(src: pointer(byte), tl: pointer(lexer::TokenList), np: pointer(ast::AstNode)): i32 {
+    if (np.ptr_depth > 0) {
+        if (np.elem_tok >= 0) {
+            let ek: i32 = type_kind_from_tok(src, tl, np.elem_tok);
+            if (ek == T86_I64() || ek == T86_U64() || ek == T86_F32() || ek == T86_F64() || ek == T86_STRING() || ek == T86_STRUCT()) {
+                return ek;
+            }
+        }
+        return T86_PTR();
+    }
+    return type_kind_from_tok(src, tl, np.type_tok);
+}
+
+function width8086(tk: i32, ptr_depth: i32): i32 {
+    if (ptr_depth > 0) { return 2; }
+    if (tk == T86_BOOL() || tk == T86_CHAR() || tk == T86_I8() || tk == T86_U8()) { return 1; }
+    if (tk == T86_I16() || tk == T86_U16() || tk == T86_I32() || tk == T86_U32() || tk == T86_PTR()) { return 2; }
+    return 0;
+}
+
+function signed8086(tk: i32, ptr_depth: i32): i32 {
+    if (ptr_depth > 0) { return 0; }
+    if (tk == T86_CHAR() || tk == T86_I8() || tk == T86_I16() || tk == T86_I32()) { return 1; }
+    return 0;
+}
+
+function unsigned8086(tk: i32, ptr_depth: i32): i32 {
+    if (ptr_depth > 0) { return 1; }
+    if (tk == T86_BOOL() || tk == T86_U8() || tk == T86_U16() || tk == T86_U32()) { return 1; }
+    return 0;
+}
+
+function b86_parse_u64_lit(src: pointer(byte), off: i32, len: i32): u64 {
+    let base: u64 = cast(u64, 10);
+    let i: i32 = 0;
+    if (len >= 2 && cast(i32, dereference(src + off)) == 48) {
+        let c1: i32 = cast(i32, dereference(src + (off + 1)));
+        if (c1 == 120 || c1 == 88) { base = cast(u64, 16); i = 2; }
+        elseif (c1 == 98 || c1 == 66) { base = cast(u64, 2); i = 2; }
+        elseif (c1 == 111 || c1 == 79) { base = cast(u64, 8); i = 2; }
+    }
+    let v: u64 = cast(u64, 0);
+    while (i < len) {
+        let c: i32 = cast(i32, dereference(src + (off + i)));
+        i = i + 1;
+        if (c == 95) { continue; }
+        let d: i32 = 0;
+        if (c >= 48 && c <= 57) { d = c - 48; }
+        elseif (c >= 97 && c <= 102) { d = 10 + (c - 97); }
+        elseif (c >= 65 && c <= 70) { d = 10 + (c - 65); }
+        v = v * base + cast(u64, d);
+    }
+    return v;
+}
+
+// ============================================================
+// AST capability gate (ADR-0014)
+// ============================================================
+
+struct GateCtx {
+    src: pointer(byte);
+    tl: pointer(lexer::TokenList);
+    pool: pointer(ast::AstPool);
+    path: pointer(byte);
+    prog: i32;
+    failed: i32;
+}
+
+function gate_is_top_var(g: pointer(GateCtx), off: i32, len: i32): i32 {
+    let pp: pointer(ast::AstNode) = ast::ast_get(g.pool, g.prog);
+    let cur: i32 = pp.child_head;
+    while (cur >= 0) {
+        let np: pointer(ast::AstNode) = ast::ast_get(g.pool, cur);
+        if (np.kind == ast::AST_VAR_DECL() && np.tok_idx >= 0) {
+            let noff: i32 = b86_tok_off(g.tl, np.tok_idx);
+            let nlen: i32 = b86_tok_len(g.tl, np.tok_idx);
+            if (b86_span_eq(g.src, noff, nlen, g.src, off, len) != 0) { return 1; }
+        }
+        cur = np.next;
+    }
+    return 0;
+}
+
+function gate_check_type(g: pointer(GateCtx), np: pointer(ast::AstNode), line: i32): i32 {
+    let tk: i32 = type_kind_from_tok(g.src, g.tl, np.type_tok);
+    if (np.ptr_depth > 0 && np.elem_tok >= 0) {
+        let ek: i32 = type_kind_from_tok(g.src, g.tl, np.elem_tok);
+        if (ek == T86_VOID()) { return 0; }
+        if (width8086(ek, 0) == 0) {
+            b86_diag(g.path, line, "pointer to unsupported type on target 8086-rom (pointee must be 1 or 2 bytes)");
+            g.failed = 1;
+            return -1;
+        }
+        return 0;
+    }
+    if (np.ptr_depth > 0) { return 0; }
+    if (tk == T86_VOID()) { return 0; }
+    if (tk == T86_F32() || tk == T86_F64()) {
+        b86_diag(g.path, line, "floating point is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
+    if (tk == T86_STRING()) {
+        b86_diag(g.path, line, "String is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
+    if (tk == T86_STRUCT()) {
+        b86_diag(g.path, line, "struct/class is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
+    if (width8086(tk, 0) == 0) {
+        b86_diag_prefix(g.path, line);
+        b86_write_lit(-12, "type ");
+        if (np.type_tok >= 0) {
+            b86_write_span(-12, g.src, b86_tok_off(g.tl, np.type_tok), b86_tok_len(g.tl, np.type_tok));
+        } else {
+            b86_write_lit(-12, "?");
+        }
+        b86_write_lit(-12, " is not supported on target 8086-rom (the widest integer this target has is 16 bits)\n");
+        g.failed = 1;
+        return -1;
+    }
+    return 0;
+}
+
+function gate_lit(g: pointer(GateCtx), val: u64, neg: i32, line: i32): i32 {
+    if (neg != 0) {
+        if (val > cast(u64, 32768)) {
+            b86_diag_prefix(g.path, line);
+            b86_write_lit(-12, "integer literal -");
+            b86_write_int(-12, cast(i32, val));
+            b86_write_lit(-12, " does not fit in 16 bits on target 8086-rom (minimum is -32768)\n");
+            g.failed = 1;
+            return -1;
+        }
+        return 0;
+    }
+    if (val > cast(u64, 65535)) {
+        b86_diag_prefix(g.path, line);
+        b86_write_lit(-12, "integer literal ");
+        if (val <= cast(u64, 2147483647)) {
+            b86_write_int(-12, cast(i32, val));
+        } else {
+            b86_write_lit(-12, "overflow");
+        }
+        b86_write_lit(-12, " does not fit in 16 bits on target 8086-rom (maximum is 65535)\n");
+        g.failed = 1;
+        return -1;
+    }
+    return 0;
+}
+
+function gate_expr(g: pointer(GateCtx), idx: i32): i32 {
+    if (idx < 0 || g.failed != 0) { return 0; }
+    let np: pointer(ast::AstNode) = ast::ast_get(g.pool, idx);
+    if (np.kind == ast::AST_NUMBER()) {
+        let v: u64 = b86_parse_u64_lit(g.src, b86_tok_off(g.tl, np.tok_idx), b86_tok_len(g.tl, np.tok_idx));
+        return gate_lit(g, v, 0, np.line);
+    }
+    if (np.kind == ast::AST_FLOAT()) {
+        b86_diag(g.path, np.line, "floating point is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
+    if (np.kind == ast::AST_STRING()) {
+        b86_diag(g.path, np.line, "String is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
+    if (np.kind == ast::AST_OBJ_NEW()) {
+        b86_diag(g.path, np.line, "'new' is not supported on target 8086-rom (no heap)");
+        g.failed = 1;
+        return -1;
+    }
+    if (np.kind == ast::AST_OBJ_DEL()) {
+        b86_diag(g.path, np.line, "'delete' is not supported on target 8086-rom (no heap)");
+        g.failed = 1;
+        return -1;
+    }
+    if (np.kind == ast::AST_FIELD()) {
+        b86_diag(g.path, np.line, "struct/class is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
+    if (np.kind == ast::AST_BINARY()) {
+        if (gate_expr(g, np.a) != 0) { return -1; }
+        return gate_expr(g, np.b);
+    }
+    if (np.kind == ast::AST_UNARY()) {
+        let op_off: i32 = b86_tok_off(g.tl, np.tok_idx);
+        let op_len: i32 = b86_tok_len(g.tl, np.tok_idx);
+        if (tokens::buf_eq_lit(g.src, op_off, op_len, "address") != 0 && np.a >= 0) {
+            let ap: pointer(ast::AstNode) = ast::ast_get(g.pool, np.a);
+            if (ap.kind == ast::AST_IDENT()) {
+                let ioff: i32 = b86_tok_off(g.tl, ap.tok_idx);
+                let ilen: i32 = b86_tok_len(g.tl, ap.tok_idx);
+                if (gate_is_top_var(g, ioff, ilen) == 0) {
+                    b86_diag(g.path, np.line, "taking the address of a local variable is not supported on target 8086-rom (only data-segment objects have a stable offset; use a file-scope variable)");
+                    g.failed = 1;
+                    return -1;
+                }
+            }
+        }
+        if (tokens::buf_eq_lit(g.src, op_off, op_len, "-") != 0 && np.a >= 0) {
+            let ap: pointer(ast::AstNode) = ast::ast_get(g.pool, np.a);
+            if (ap.kind == ast::AST_NUMBER()) {
+                let v: u64 = b86_parse_u64_lit(g.src, b86_tok_off(g.tl, ap.tok_idx), b86_tok_len(g.tl, ap.tok_idx));
+                return gate_lit(g, v, 1, np.line);
+            }
+        }
+        return gate_expr(g, np.a);
+    }
+    if (np.kind == ast::AST_CAST()) {
+        return gate_expr(g, np.a);
+    }
+    if (np.kind == ast::AST_INDEX()) {
+        if (gate_expr(g, np.a) != 0) { return -1; }
+        return gate_expr(g, np.b);
+    }
+    if (np.kind == ast::AST_CALL()) {
+        let ch: i32 = np.child_head;
+        while (ch >= 0) {
+            if (gate_expr(g, ch) != 0) { return -1; }
+            let cp: pointer(ast::AstNode) = ast::ast_get(g.pool, ch);
+            ch = cp.next;
+        }
+    }
+    return 0;
+}
+
+function gate_stmt(g: pointer(GateCtx), idx: i32, is_top: i32): i32 {
+    if (idx < 0 || g.failed != 0) { return 0; }
+    let np: pointer(ast::AstNode) = ast::ast_get(g.pool, idx);
+    if (np.kind == ast::AST_BLOCK()) {
+        let ch: i32 = np.child_head;
+        while (ch >= 0) {
+            if (gate_stmt(g, ch, 0) != 0) { return -1; }
+            let cp: pointer(ast::AstNode) = ast::ast_get(g.pool, ch);
+            ch = cp.next;
+        }
+        return 0;
+    }
+    if (np.kind == ast::AST_VAR_DECL()) {
+        if (is_top == 0 && np.arr_len > 0) {
+            b86_diag(g.path, np.line, "local arrays are not supported on target 8086-rom (declare it at file scope so it lives in the RAM data segment)");
+            g.failed = 1;
+            return -1;
+        }
+        if (gate_check_type(g, np, np.line) != 0) { return -1; }
+        return gate_expr(g, np.a);
+    }
+    if (np.kind == ast::AST_STRUCT_DECL()) {
+        b86_diag(g.path, np.line, "struct/class is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
+    if (np.kind == ast::AST_ASSIGN()) {
+        if (gate_expr(g, np.a) != 0) { return -1; }
+        return gate_expr(g, np.b);
+    }
+    if (np.kind == ast::AST_IF()) {
+        if (gate_expr(g, np.a) != 0) { return -1; }
+        if (gate_stmt(g, np.b, 0) != 0) { return -1; }
+        return gate_stmt(g, np.c, 0);
+    }
+    if (np.kind == ast::AST_WHILE()) {
+        if (gate_expr(g, np.a) != 0) { return -1; }
+        return gate_stmt(g, np.b, 0);
+    }
+    if (np.kind == ast::AST_RETURN() || np.kind == ast::AST_EXPR_STMT()) {
+        return gate_expr(g, np.a);
+    }
+    if (np.kind == ast::AST_OBJ_DEL()) {
+        b86_diag(g.path, np.line, "'delete' is not supported on target 8086-rom (no heap)");
+        g.failed = 1;
+        return -1;
+    }
+    if (np.kind == ast::AST_FUNC_DEF()) {
+        if (gate_check_type(g, np, np.line) != 0) { return -1; }
+        let ch: i32 = np.child_head;
+        while (ch >= 0) {
+            let cp: pointer(ast::AstNode) = ast::ast_get(g.pool, ch);
+            if (cp.kind == ast::AST_PARAM()) {
+                if (gate_check_type(g, cp, cp.line) != 0) { return -1; }
+            }
+            ch = cp.next;
+        }
+        return gate_stmt(g, np.a, 0);
+    }
+    return 0;
+}
+
+public function target8086_check_ast(src: pointer(byte), tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool), prog: i32, path: pointer(byte)): i32 {
+    let g: GateCtx;
+    g.src = src;
+    g.tl = tl;
+    g.pool = pool;
+    g.path = path;
+    g.prog = prog;
+    g.failed = 0;
+
+    let pp: pointer(ast::AstNode) = ast::ast_get(pool, prog);
+    let cur: i32 = pp.child_head;
+    while (cur >= 0) {
+        if (gate_stmt(address(g), cur, 1) != 0) { return -1; }
+        let cp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
+        cur = cp.next;
+    }
+    return 0;
+}
+
+// ============================================================
+// 16-bit 8086 NASM code generator
+// ============================================================
+
+struct Sym86 {
+    name_off: i32;
+    name_len: i32;
+    offset: i32;
+    is_param: i32;
+    is_global: i32;
+    is_array: i32;
+    tk: i32;
+    ptr_depth: i32;
+    elem_tk: i32;
+    arr_len: i32;
+}
+
+struct Ctx86 {
+    src: pointer(byte);
+    tl: pointer(lexer::TokenList);
+    pool: pointer(ast::AstPool);
+    ab: pointer(RomAsmBuf);
+    path: pointer(byte);
+    syms: pointer(Sym86);
+    sym_count: i32;
+    sym_cap: i32;
+    frame_size: i32;
+    next_lbl: i32;
+    fn_idx: i32;
+    is_interrupt: i32;
+    loop_break_lbl: i32;
+    loop_cont_lbl: i32;
+    failed: i32;
+}
+
+function sym86_at(base: pointer(Sym86), idx: i32): pointer(Sym86) {
+    let bp: pointer(byte) = cast(pointer(byte), base);
+    let off: usize = cast(usize, idx) * size_of(Sym86);
+    return cast(pointer(Sym86), bp + off);
+}
+
+function ctx86_add_sym(c: pointer(Ctx86), off: i32, len: i32, offset: i32, is_param: i32, is_global: i32, is_array: i32, tk: i32, ptr_depth: i32, elem_tk: i32, arr_len: i32): void {
+    if (c.sym_count >= c.sym_cap) {
+        let ncap: i32 = 64;
+        if (c.sym_cap > 0) { ncap = c.sym_cap * 2; }
+        let nbytes: usize = cast(usize, ncap) * size_of(Sym86);
+        let tmp: pointer(Sym86) = null;
+        if (c.syms == null) { tmp = cast(pointer(Sym86), malloc(nbytes)); }
+        else { tmp = cast(pointer(Sym86), realloc(cast(pointer(byte), c.syms), nbytes)); }
+        if (tmp == null) { c.failed = 1; return; }
+        c.syms = tmp;
+        c.sym_cap = ncap;
+    }
+    let sp: pointer(Sym86) = sym86_at(c.syms, c.sym_count);
+    sp.name_off = off;
+    sp.name_len = len;
+    sp.offset = offset;
+    sp.is_param = is_param;
+    sp.is_global = is_global;
+    sp.is_array = is_array;
+    sp.tk = tk;
+    sp.ptr_depth = ptr_depth;
+    sp.elem_tk = elem_tk;
+    sp.arr_len = arr_len;
+    c.sym_count = c.sym_count + 1;
+}
+
+function ctx86_find_sym(c: pointer(Ctx86), off: i32, len: i32): i32 {
+    let i: i32 = c.sym_count - 1;
+    while (i >= 0) {
+        let sp: pointer(Sym86) = sym86_at(c.syms, i);
+        if (b86_span_eq(c.src, sp.name_off, sp.name_len, c.src, off, len) != 0) { return i; }
+        i = i - 1;
+    }
+    return -1;
+}
+
+function b86_emit_lbl(c: pointer(Ctx86), lid: i32): void {
+    b86_str(c.ab, ".L86_");
+    b86_int(c.ab, c.fn_idx);
+    b86_str(c.ab, "_");
+    b86_int(c.ab, lid);
+}
+
+function b86_new_lbl(c: pointer(Ctx86)): i32 {
+    let id: i32 = c.next_lbl;
+    c.next_lbl = c.next_lbl + 1;
+    return id;
+}
+
+function expr86_is_ptr(c: pointer(Ctx86), idx: i32, out_elem_tk: pointer(i32)): i32 {
+    if (idx < 0) { return 0; }
+    let np: pointer(ast::AstNode) = ast::ast_get(c.pool, idx);
+    if (np.kind == ast::AST_IDENT()) {
+        let si: i32 = ctx86_find_sym(c, b86_tok_off(c.tl, np.tok_idx), b86_tok_len(c.tl, np.tok_idx));
+        if (si >= 0) {
+            let sp: pointer(Sym86) = sym86_at(c.syms, si);
+            if (sp.ptr_depth > 0 || sp.is_array != 0) {
+                if (out_elem_tk != null) { dereference(out_elem_tk) = sp.elem_tk; }
+                return 1;
+            }
+        }
+        return 0;
+    }
+    if (np.kind == ast::AST_UNARY()) {
+        let op_off: i32 = b86_tok_off(c.tl, np.tok_idx);
+        let op_len: i32 = b86_tok_len(c.tl, np.tok_idx);
+        if (tokens::buf_eq_lit(c.src, op_off, op_len, "address") != 0 && np.a >= 0) {
+            let ap: pointer(ast::AstNode) = ast::ast_get(c.pool, np.a);
+            if (ap.kind == ast::AST_INDEX() && ap.a >= 0) {
+                let b_etk: i32 = T86_I32();
+                if (expr86_is_ptr(c, ap.a, address(b_etk)) != 0) {
+                    if (out_elem_tk != null) { dereference(out_elem_tk) = b_etk; }
+                    return 1;
+                }
+            } elseif (ap.kind == ast::AST_IDENT()) {
+                let si: i32 = ctx86_find_sym(c, b86_tok_off(c.tl, ap.tok_idx), b86_tok_len(c.tl, ap.tok_idx));
+                if (si >= 0) {
+                    let sp: pointer(Sym86) = sym86_at(c.syms, si);
+                    if (out_elem_tk != null) { dereference(out_elem_tk) = sp.tk; }
+                }
+            }
+            return 1;
+        }
+        return 0;
+    }
+    if (np.kind == ast::AST_CAST()) {
+        if (np.ptr_depth > 0) {
+            if (out_elem_tk != null) {
+                if (np.elem_tok >= 0) { dereference(out_elem_tk) = type_kind_from_tok(c.src, c.tl, np.elem_tok); }
+                else { dereference(out_elem_tk) = T86_U8(); }
+            }
+            return 1;
+        }
+        return 0;
+    }
+    if (np.kind == ast::AST_BINARY()) {
+        let etk: i32 = T86_I32();
+        if (expr86_is_ptr(c, np.a, address(etk)) != 0) {
+            if (out_elem_tk != null) { dereference(out_elem_tk) = etk; }
+            return 1;
+        }
+    }
+    return 0;
+}
+
+function expr86_is_unsigned(c: pointer(Ctx86), idx: i32): i32 {
+    if (idx < 0) { return 0; }
+    let np: pointer(ast::AstNode) = ast::ast_get(c.pool, idx);
+    if (np.kind == ast::AST_IDENT()) {
+        let si: i32 = ctx86_find_sym(c, b86_tok_off(c.tl, np.tok_idx), b86_tok_len(c.tl, np.tok_idx));
+        if (si >= 0) {
+            let sp: pointer(Sym86) = sym86_at(c.syms, si);
+            return unsigned8086(sp.tk, sp.ptr_depth);
+        }
+        return 0;
+    }
+    if (np.kind == ast::AST_CAST()) {
+        return unsigned8086(type_kind_from_tok(c.src, c.tl, np.type_tok), np.ptr_depth);
+    }
+    if (np.kind == ast::AST_BINARY()) {
+        if (expr86_is_unsigned(c, np.a) != 0 || expr86_is_unsigned(c, np.b) != 0) { return 1; }
+    }
+    return 0;
+}
+
+function emit86_sym_load(c: pointer(Ctx86), sp: pointer(Sym86)): void {
+    let w: i32 = width8086(sp.tk, sp.ptr_depth);
+    let sg: i32 = signed8086(sp.tk, sp.ptr_depth);
+    if (sp.is_global != 0) {
+        if (sp.is_array != 0) {
+            b86_str(c.ab, "    mov ax, mtm_g_");
+            b86_ab_span(c.ab, c.src, sp.name_off, sp.name_len);
+            b86_str(c.ab, "\n");
+            return;
+        }
+        if (w == 1) {
+            b86_str(c.ab, "    mov al, [mtm_g_");
+            b86_ab_span(c.ab, c.src, sp.name_off, sp.name_len);
+            b86_str(c.ab, "]\n");
+            if (sg != 0) { b86_str(c.ab, "    cbw\n"); }
+            else { b86_str(c.ab, "    xor ah, ah\n"); }
+        } else {
+            b86_str(c.ab, "    mov ax, [mtm_g_");
+            b86_ab_span(c.ab, c.src, sp.name_off, sp.name_len);
+            b86_str(c.ab, "]\n");
+        }
+        return;
+    }
+    if (sp.is_param != 0) {
+        if (w == 1) {
+            b86_str(c.ab, "    mov al, [bp+");
+            b86_int(c.ab, sp.offset);
+            b86_str(c.ab, "]\n");
+            if (sg != 0) { b86_str(c.ab, "    cbw\n"); }
+            else { b86_str(c.ab, "    xor ah, ah\n"); }
+        } else {
+            b86_str(c.ab, "    mov ax, [bp+");
+            b86_int(c.ab, sp.offset);
+            b86_str(c.ab, "]\n");
+        }
+        return;
+    }
+    if (w == 1) {
+        b86_str(c.ab, "    mov al, [bp");
+        b86_int(c.ab, sp.offset);
+        b86_str(c.ab, "]\n");
+        if (sg != 0) { b86_str(c.ab, "    cbw\n"); }
+        else { b86_str(c.ab, "    xor ah, ah\n"); }
+    } else {
+        b86_str(c.ab, "    mov ax, [bp");
+        b86_int(c.ab, sp.offset);
+        b86_str(c.ab, "]\n");
+    }
+}
+
+function emit86_sym_store_ax(c: pointer(Ctx86), sp: pointer(Sym86)): void {
+    let w: i32 = width8086(sp.tk, sp.ptr_depth);
+    if (sp.is_global != 0) {
+        if (w == 1) { b86_str(c.ab, "    mov [mtm_g_"); }
+        else { b86_str(c.ab, "    mov [mtm_g_"); }
+        b86_ab_span(c.ab, c.src, sp.name_off, sp.name_len);
+        if (w == 1) { b86_str(c.ab, "], al\n"); }
+        else { b86_str(c.ab, "], ax\n"); }
+        return;
+    }
+    if (sp.is_param != 0) {
+        if (w == 1) { b86_str(c.ab, "    mov [bp+"); }
+        else { b86_str(c.ab, "    mov [bp+"); }
+        b86_int(c.ab, sp.offset);
+        if (w == 1) { b86_str(c.ab, "], al\n"); }
+        else { b86_str(c.ab, "], ax\n"); }
+        return;
+    }
+    b86_str(c.ab, "    mov [bp");
+    b86_int(c.ab, sp.offset);
+    if (w == 1) { b86_str(c.ab, "], al\n"); }
+    else { b86_str(c.ab, "], ax\n"); }
+}
+
+function emit86_expr(c: pointer(Ctx86), idx: i32): void {
+    if (idx < 0 || c.failed != 0) { return; }
+    let np: pointer(ast::AstNode) = ast::ast_get(c.pool, idx);
+
+    if (np.kind == ast::AST_NUMBER()) {
+        let v: u64 = b86_parse_u64_lit(c.src, b86_tok_off(c.tl, np.tok_idx), b86_tok_len(c.tl, np.tok_idx));
+        let iv: i32 = cast(i32, v & cast(u64, 65535));
+        b86_str(c.ab, "    mov ax, ");
+        b86_int(c.ab, iv);
+        b86_str(c.ab, "\n");
+        return;
+    }
+
+    if (np.kind == ast::AST_IDENT()) {
+        let si: i32 = ctx86_find_sym(c, b86_tok_off(c.tl, np.tok_idx), b86_tok_len(c.tl, np.tok_idx));
+        if (si < 0) {
+            b86_diag(c.path, np.line, "undefined identifier on target 8086-rom");
+            c.failed = 1;
+            return;
+        }
+        emit86_sym_load(c, sym86_at(c.syms, si));
+        return;
+    }
+
+    if (np.kind == ast::AST_CAST()) {
+        emit86_expr(c, np.a);
+        let dtk: i32 = type_kind_from_tok(c.src, c.tl, np.type_tok);
+        if (np.ptr_depth == 0 && width8086(dtk, 0) == 1) {
+            if (signed8086(dtk, 0) != 0) { b86_str(c.ab, "    cbw\n"); }
+            else { b86_str(c.ab, "    xor ah, ah\n"); }
+        }
+        return;
+    }
+
+    if (np.kind == ast::AST_INDEX()) {
+        let etk: i32 = T86_I32();
+        let is_p: i32 = expr86_is_ptr(c, np.a, address(etk));
+        let w: i32 = 2;
+        if (is_p != 0) { w = width8086(etk, 0); }
+        let sg: i32 = signed8086(etk, 0);
+
+        emit86_expr(c, np.a);
+        b86_str(c.ab, "    push ax\n");
+        emit86_expr(c, np.b);
+        if (w == 2) { b86_str(c.ab, "    shl ax, 1\n"); }
+        b86_str(c.ab, "    pop bx\n");
+        b86_str(c.ab, "    add bx, ax\n");
+        if (w == 1) {
+            b86_str(c.ab, "    mov al, [bx]\n");
+            if (sg != 0) { b86_str(c.ab, "    cbw\n"); }
+            else { b86_str(c.ab, "    xor ah, ah\n"); }
+        } else {
+            b86_str(c.ab, "    mov ax, [bx]\n");
+        }
+        return;
+    }
+
+    if (np.kind == ast::AST_UNARY()) {
+        let op_off: i32 = b86_tok_off(c.tl, np.tok_idx);
+        let op_len: i32 = b86_tok_len(c.tl, np.tok_idx);
+        if (tokens::buf_eq_lit(c.src, op_off, op_len, "-") != 0) {
+            emit86_expr(c, np.a);
+            b86_str(c.ab, "    neg ax\n");
+            return;
+        }
+        if (tokens::buf_eq_lit(c.src, op_off, op_len, "~") != 0) {
+            emit86_expr(c, np.a);
+            b86_str(c.ab, "    not ax\n");
+            return;
+        }
+        if (tokens::buf_eq_lit(c.src, op_off, op_len, "address") != 0 && np.a >= 0) {
+            let ap: pointer(ast::AstNode) = ast::ast_get(c.pool, np.a);
+            if (ap.kind == ast::AST_IDENT()) {
+                let si: i32 = ctx86_find_sym(c, b86_tok_off(c.tl, ap.tok_idx), b86_tok_len(c.tl, ap.tok_idx));
+                if (si >= 0) {
+                    let sp: pointer(Sym86) = sym86_at(c.syms, si);
+                    b86_str(c.ab, "    mov ax, mtm_g_");
+                    b86_ab_span(c.ab, c.src, sp.name_off, sp.name_len);
+                    b86_str(c.ab, "\n");
+                }
+                return;
+            }
+            if (ap.kind == ast::AST_INDEX()) {
+                let etk: i32 = T86_I32();
+                let is_p: i32 = expr86_is_ptr(c, ap.a, address(etk));
+                let w: i32 = 2;
+                if (is_p != 0) { w = width8086(etk, 0); }
+                emit86_expr(c, ap.a);
+                b86_str(c.ab, "    push ax\n");
+                emit86_expr(c, ap.b);
+                if (w == 2) { b86_str(c.ab, "    shl ax, 1\n"); }
+                b86_str(c.ab, "    pop bx\n");
+                b86_str(c.ab, "    add ax, bx\n");
+                return;
+            }
+        }
+        if (tokens::buf_eq_lit(c.src, op_off, op_len, "dereference") != 0 && np.a >= 0) {
+            let etk: i32 = T86_I32();
+            let is_p: i32 = expr86_is_ptr(c, np.a, address(etk));
+            let w: i32 = 2;
+            if (is_p != 0) { w = width8086(etk, 0); }
+            let sg: i32 = signed8086(etk, 0);
+            emit86_expr(c, np.a);
+            b86_str(c.ab, "    mov bx, ax\n");
+            if (w == 1) {
+                b86_str(c.ab, "    mov al, [bx]\n");
+                if (sg != 0) { b86_str(c.ab, "    cbw\n"); }
+                else { b86_str(c.ab, "    xor ah, ah\n"); }
+            } else {
+                b86_str(c.ab, "    mov ax, [bx]\n");
+            }
+            return;
+        }
+        emit86_expr(c, np.a);
+        return;
+    }
+
+    if (np.kind == ast::AST_CALL()) {
+        // Push arguments right-to-left
+        let argc: i32 = np.child_count;
+        let args: pointer(i32) = null;
+        if (argc > 0) {
+            args = cast(pointer(i32), malloc(cast(usize, argc) * 4));
+            let ai: i32 = 0;
+            let ch: i32 = np.child_head;
+            while (ch >= 0 && ai < argc) {
+                dereference(args + ai) = ch;
+                let cp: pointer(ast::AstNode) = ast::ast_get(c.pool, ch);
+                ch = cp.next;
+                ai = ai + 1;
+            }
+            ai = argc - 1;
+            while (ai >= 0) {
+                emit86_expr(c, dereference(args + ai));
+                b86_str(c.ab, "    push ax\n");
+                ai = ai - 1;
+            }
+            free(cast(pointer(byte), args));
+        }
+        let cp: pointer(ast::AstNode) = ast::ast_get(c.pool, np.a);
+        b86_str(c.ab, "    call mtm_f_");
+        b86_ab_span(c.ab, c.src, b86_tok_off(c.tl, cp.tok_idx), b86_tok_len(c.tl, cp.tok_idx));
+        b86_str(c.ab, "\n");
+        if (argc > 0) {
+            b86_str(c.ab, "    add sp, ");
+            b86_int(c.ab, argc * 2);
+            b86_str(c.ab, "\n");
+        }
+        return;
+    }
+
+    if (np.kind == ast::AST_BINARY()) {
+        let op_off: i32 = b86_tok_off(c.tl, np.tok_idx);
+        let op_len: i32 = b86_tok_len(c.tl, np.tok_idx);
+        if (tokens::buf_eq_lit(c.src, op_off, op_len, "&&") != 0) {
+            let lfalse: i32 = b86_new_lbl(c);
+            let lend: i32 = b86_new_lbl(c);
+            emit86_expr(c, np.a);
+            b86_str(c.ab, "    cmp ax, 0\n    je ");
+            b86_emit_lbl(c, lfalse);
+            b86_str(c.ab, "\n");
+            emit86_expr(c, np.b);
+            b86_str(c.ab, "    cmp ax, 0\n    je ");
+            b86_emit_lbl(c, lfalse);
+            b86_str(c.ab, "\n    mov ax, 1\n    jmp ");
+            b86_emit_lbl(c, lend);
+            b86_str(c.ab, "\n");
+            b86_emit_lbl(c, lfalse);
+            b86_str(c.ab, ":\n    xor ax, ax\n");
+            b86_emit_lbl(c, lend);
+            b86_str(c.ab, ":\n");
+            return;
+        }
+        if (tokens::buf_eq_lit(c.src, op_off, op_len, "||") != 0) {
+            let ltrue: i32 = b86_new_lbl(c);
+            let lend: i32 = b86_new_lbl(c);
+            emit86_expr(c, np.a);
+            b86_str(c.ab, "    cmp ax, 0\n    jne ");
+            b86_emit_lbl(c, ltrue);
+            b86_str(c.ab, "\n");
+            emit86_expr(c, np.b);
+            b86_str(c.ab, "    cmp ax, 0\n    jne ");
+            b86_emit_lbl(c, ltrue);
+            b86_str(c.ab, "\n    xor ax, ax\n    jmp ");
+            b86_emit_lbl(c, lend);
+            b86_str(c.ab, "\n");
+            b86_emit_lbl(c, ltrue);
+            b86_str(c.ab, ":\n    mov ax, 1\n");
+            b86_emit_lbl(c, lend);
+            b86_str(c.ab, ":\n");
+            return;
+        }
+
+        let etk: i32 = T86_I32();
+        let is_ptr_l: i32 = expr86_is_ptr(c, np.a, address(etk));
+        let is_uns: i32 = expr86_is_unsigned(c, np.a) | expr86_is_unsigned(c, np.b);
+
+        emit86_expr(c, np.a);
+        b86_str(c.ab, "    push ax\n");
+        emit86_expr(c, np.b);
+        b86_str(c.ab, "    mov bx, ax\n    pop ax\n");
+
+        if (tokens::buf_eq_lit(c.src, op_off, op_len, "+") != 0) {
+            if (is_ptr_l != 0 && width8086(etk, 0) == 2) { b86_str(c.ab, "    shl bx, 1\n"); }
+            b86_str(c.ab, "    add ax, bx\n");
+        } elseif (tokens::buf_eq_lit(c.src, op_off, op_len, "-") != 0) {
+            if (is_ptr_l != 0 && width8086(etk, 0) == 2) { b86_str(c.ab, "    shl bx, 1\n"); }
+            b86_str(c.ab, "    sub ax, bx\n");
+        } elseif (tokens::buf_eq_lit(c.src, op_off, op_len, "*") != 0) {
+            b86_str(c.ab, "    imul bx\n");
+        } elseif (tokens::buf_eq_lit(c.src, op_off, op_len, "/") != 0) {
+            if (is_uns != 0) { b86_str(c.ab, "    xor dx, dx\n    div bx\n"); }
+            else { b86_str(c.ab, "    cwd\n    idiv bx\n"); }
+        } elseif (tokens::buf_eq_lit(c.src, op_off, op_len, "%") != 0) {
+            if (is_uns != 0) { b86_str(c.ab, "    xor dx, dx\n    div bx\n    mov ax, dx\n"); }
+            else { b86_str(c.ab, "    cwd\n    idiv bx\n    mov ax, dx\n"); }
+        } elseif (tokens::buf_eq_lit(c.src, op_off, op_len, "&") != 0) {
+            b86_str(c.ab, "    and ax, bx\n");
+        } elseif (tokens::buf_eq_lit(c.src, op_off, op_len, "|") != 0) {
+            b86_str(c.ab, "    or ax, bx\n");
+        } elseif (tokens::buf_eq_lit(c.src, op_off, op_len, "^") != 0) {
+            b86_str(c.ab, "    xor ax, bx\n");
+        } elseif (tokens::buf_eq_lit(c.src, op_off, op_len, "<<") != 0) {
+            b86_str(c.ab, "    mov cx, bx\n    shl ax, cl\n");
+        } elseif (tokens::buf_eq_lit(c.src, op_off, op_len, ">>") != 0) {
+            if (is_uns != 0) { b86_str(c.ab, "    mov cx, bx\n    shr ax, cl\n"); }
+            else { b86_str(c.ab, "    mov cx, bx\n    sar ax, cl\n"); }
+        } else {
+            let jcc: String = "je";
+            if (tokens::buf_eq_lit(c.src, op_off, op_len, "!=") != 0) { jcc = "jne"; }
+            elseif (tokens::buf_eq_lit(c.src, op_off, op_len, "<") != 0) {
+                if (is_uns != 0) { jcc = "jb"; } else { jcc = "jl"; }
+            } elseif (tokens::buf_eq_lit(c.src, op_off, op_len, "<=") != 0) {
+                if (is_uns != 0) { jcc = "jbe"; } else { jcc = "jle"; }
+            } elseif (tokens::buf_eq_lit(c.src, op_off, op_len, ">") != 0) {
+                if (is_uns != 0) { jcc = "ja"; } else { jcc = "jg"; }
+            } elseif (tokens::buf_eq_lit(c.src, op_off, op_len, ">=") != 0) {
+                if (is_uns != 0) { jcc = "jae"; } else { jcc = "jge"; }
+            }
+            let lt: i32 = b86_new_lbl(c);
+            let le: i32 = b86_new_lbl(c);
+            b86_str(c.ab, "    cmp ax, bx\n    ");
+            b86_str(c.ab, jcc);
+            b86_str(c.ab, " ");
+            b86_emit_lbl(c, lt);
+            b86_str(c.ab, "\n    xor ax, ax\n    jmp ");
+            b86_emit_lbl(c, le);
+            b86_str(c.ab, "\n");
+            b86_emit_lbl(c, lt);
+            b86_str(c.ab, ":\n    mov ax, 1\n");
+            b86_emit_lbl(c, le);
+            b86_str(c.ab, ":\n");
+        }
+    }
+}
+
+function is_ident_ch(ch: i32): i32 {
+    if ((ch >= 97 && ch <= 122) || (ch >= 65 && ch <= 90) || (ch >= 48 && ch <= 57) || ch == 95) { return 1; }
+    return 0;
+}
+
+function emit86_inline_asm(c: pointer(Ctx86), np: pointer(ast::AstNode)): void {
+    let off: i32 = np.text_off;
+    let len: i32 = np.text_len;
+    let i: i32 = 0;
+    while (i < len) {
+        while (i < len && (cast(i32, dereference(c.src + (off + i))) == 32 || cast(i32, dereference(c.src + (off + i))) == 9 ||
+                           cast(i32, dereference(c.src + (off + i))) == 10 || cast(i32, dereference(c.src + (off + i))) == 13 ||
+                           cast(i32, dereference(c.src + (off + i))) == 59)) {
+            i = i + 1;
+        }
+        if (i >= len) { break; }
+        let lstart: i32 = i;
+        while (i < len && cast(i32, dereference(c.src + (off + i))) != 10 && cast(i32, dereference(c.src + (off + i))) != 59) {
+            i = i + 1;
+        }
+        let lend: i32 = i;
+        while (lend > lstart && (cast(i32, dereference(c.src + (off + lend - 1))) == 32 || cast(i32, dereference(c.src + (off + lend - 1))) == 9 ||
+                                 cast(i32, dereference(c.src + (off + lend - 1))) == 13)) {
+            lend = lend - 1;
+        }
+        if (lend > lstart) {
+            b86_str(c.ab, "    ");
+            let j: i32 = lstart;
+            while (j < lend) {
+                let ch: i32 = cast(i32, dereference(c.src + (off + j)));
+                if (is_ident_ch(ch) != 0 && (ch < 48 || ch > 57)) {
+                    let ws: i32 = j;
+                    while (j < lend && is_ident_ch(cast(i32, dereference(c.src + (off + j)))) != 0) { j = j + 1; }
+                    let wlen: i32 = j - ws;
+                    let si: i32 = ctx86_find_sym(c, off + ws, wlen);
+                    if (si >= 0) {
+                        let sp: pointer(Sym86) = sym86_at(c.syms, si);
+                        if (sp.is_global != 0) { b86_str(c.ab, "mtm_g_"); }
+                    }
+                    b86_ab_span(c.ab, c.src, off + ws, wlen);
+                } else {
+                    let b: char[2];
+                    b[0] = cast(byte, ch);
+                    b[1] = cast(byte, 0);
+                    b86_cstr(c.ab, address(b[0]));
+                    j = j + 1;
+                }
+            }
+            b86_str(c.ab, "\n");
+        }
+    }
+}
+
+function emit86_stmt(c: pointer(Ctx86), idx: i32): void {
+    if (idx < 0 || c.failed != 0) { return; }
+    let np: pointer(ast::AstNode) = ast::ast_get(c.pool, idx);
+
+    if (np.kind == ast::AST_BLOCK()) {
+        let ch: i32 = np.child_head;
+        while (ch >= 0) {
+            emit86_stmt(c, ch);
+            let cp: pointer(ast::AstNode) = ast::ast_get(c.pool, ch);
+            ch = cp.next;
+        }
+        return;
+    }
+    if (np.kind == ast::AST_VAR_DECL()) {
+        let tk: i32 = type_kind_from_tok(c.src, c.tl, np.type_tok);
+        let etk: i32 = tk;
+        if (np.elem_tok >= 0) { etk = type_kind_from_tok(c.src, c.tl, np.elem_tok); }
+        let w: i32 = width8086(tk, np.ptr_depth);
+        if (w <= 0) { w = 2; }
+        c.frame_size = c.frame_size + w;
+        let off: i32 = 0 - c.frame_size;
+        ctx86_add_sym(c, b86_tok_off(c.tl, np.tok_idx), b86_tok_len(c.tl, np.tok_idx), off, 0, 0, 0, tk, np.ptr_depth, etk, 0);
+        if (np.a >= 0) {
+            emit86_expr(c, np.a);
+            let sp: pointer(Sym86) = sym86_at(c.syms, c.sym_count - 1);
+            emit86_sym_store_ax(c, sp);
+        }
+        return;
+    }
+    if (np.kind == ast::AST_ASSIGN()) {
+        let lhs: pointer(ast::AstNode) = ast::ast_get(c.pool, np.a);
+        if (lhs.kind == ast::AST_IDENT()) {
+            let si: i32 = ctx86_find_sym(c, b86_tok_off(c.tl, lhs.tok_idx), b86_tok_len(c.tl, lhs.tok_idx));
+            if (si < 0) { c.failed = 1; return; }
+            emit86_expr(c, np.b);
+            emit86_sym_store_ax(c, sym86_at(c.syms, si));
+            return;
+        }
+        if (lhs.kind == ast::AST_INDEX()) {
+            let etk: i32 = T86_I32();
+            let is_p: i32 = expr86_is_ptr(c, lhs.a, address(etk));
+            let w: i32 = 2;
+            if (is_p != 0) { w = width8086(etk, 0); }
+            emit86_expr(c, np.b);
+            b86_str(c.ab, "    push ax\n");
+            emit86_expr(c, lhs.a);
+            b86_str(c.ab, "    push ax\n");
+            emit86_expr(c, lhs.b);
+            if (w == 2) { b86_str(c.ab, "    shl ax, 1\n"); }
+            b86_str(c.ab, "    pop bx\n    add bx, ax\n    pop ax\n");
+            if (w == 1) { b86_str(c.ab, "    mov [bx], al\n"); }
+            else { b86_str(c.ab, "    mov [bx], ax\n"); }
+            return;
+        }
+        if (lhs.kind == ast::AST_UNARY()) {
+            let etk: i32 = T86_I32();
+            let is_p: i32 = expr86_is_ptr(c, lhs.a, address(etk));
+            let w: i32 = 2;
+            if (is_p != 0) { w = width8086(etk, 0); }
+            emit86_expr(c, np.b);
+            b86_str(c.ab, "    push ax\n");
+            emit86_expr(c, lhs.a);
+            b86_str(c.ab, "    mov bx, ax\n    pop ax\n");
+            if (w == 1) { b86_str(c.ab, "    mov [bx], al\n"); }
+            else { b86_str(c.ab, "    mov [bx], ax\n"); }
+            return;
+        }
+        return;
+    }
+    if (np.kind == ast::AST_IF()) {
+        let lelse: i32 = b86_new_lbl(c);
+        let lend: i32 = b86_new_lbl(c);
+        emit86_expr(c, np.a);
+        b86_str(c.ab, "    cmp ax, 0\n    je ");
+        if (np.c >= 0) { b86_emit_lbl(c, lelse); } else { b86_emit_lbl(c, lend); }
+        b86_str(c.ab, "\n");
+        emit86_stmt(c, np.b);
+        if (np.c >= 0) {
+            b86_str(c.ab, "    jmp ");
+            b86_emit_lbl(c, lend);
+            b86_str(c.ab, "\n");
+            b86_emit_lbl(c, lelse);
+            b86_str(c.ab, ":\n");
+            emit86_stmt(c, np.c);
+        }
+        b86_emit_lbl(c, lend);
+        b86_str(c.ab, ":\n");
+        return;
+    }
+    if (np.kind == ast::AST_WHILE()) {
+        let ltop: i32 = b86_new_lbl(c);
+        let lend: i32 = b86_new_lbl(c);
+        let prev_b: i32 = c.loop_break_lbl;
+        let prev_c: i32 = c.loop_cont_lbl;
+        c.loop_break_lbl = lend;
+        c.loop_cont_lbl = ltop;
+        b86_emit_lbl(c, ltop);
+        b86_str(c.ab, ":\n");
+        emit86_expr(c, np.a);
+        b86_str(c.ab, "    cmp ax, 0\n    je ");
+        b86_emit_lbl(c, lend);
+        b86_str(c.ab, "\n");
+        emit86_stmt(c, np.b);
+        b86_str(c.ab, "    jmp ");
+        b86_emit_lbl(c, ltop);
+        b86_str(c.ab, "\n");
+        b86_emit_lbl(c, lend);
+        b86_str(c.ab, ":\n");
+        c.loop_break_lbl = prev_b;
+        c.loop_cont_lbl = prev_c;
+        return;
+    }
+    if (np.kind == ast::AST_BREAK() && c.loop_break_lbl >= 0) {
+        b86_str(c.ab, "    jmp ");
+        b86_emit_lbl(c, c.loop_break_lbl);
+        b86_str(c.ab, "\n");
+        return;
+    }
+    if (np.kind == ast::AST_CONTINUE() && c.loop_cont_lbl >= 0) {
+        b86_str(c.ab, "    jmp ");
+        b86_emit_lbl(c, c.loop_cont_lbl);
+        b86_str(c.ab, "\n");
+        return;
+    }
+    if (np.kind == ast::AST_RETURN()) {
+        if (np.a >= 0) {
+            emit86_expr(c, np.a);
+            if (c.is_interrupt == 0) {
+                b86_str(c.ab, "    mov [bp-2], ax\n    mov ax, [bp-2]\n");
+            }
+        }
+        if (c.is_interrupt == 0) {
+            b86_str(c.ab, "    mov sp, bp\n    pop bp\n    ret\n");
+        } else {
+            b86_str(c.ab, "    jmp ");
+            b86_emit_lbl(c, 0);
+            b86_str(c.ab, "\n");
+        }
+        return;
+    }
+    if (np.kind == ast::AST_EXPR_STMT()) {
+        emit86_expr(c, np.a);
+        return;
+    }
+    if (np.kind == ast::AST_ASM()) {
+        emit86_inline_asm(c, np);
+        return;
+    }
+}
+
+function count_local_bytes(pool: pointer(ast::AstPool), src: pointer(byte), tl: pointer(lexer::TokenList), idx: i32): i32 {
+    if (idx < 0) { return 0; }
+    let np: pointer(ast::AstNode) = ast::ast_get(pool, idx);
+    if (np.kind == ast::AST_VAR_DECL()) {
+        let w: i32 = width8086(type_kind_from_tok(src, tl, np.type_tok), np.ptr_depth);
+        if (w <= 0) { w = 2; }
+        return w;
+    }
+    if (np.kind == ast::AST_BLOCK()) {
+        let tot: i32 = 0;
+        let ch: i32 = np.child_head;
+        while (ch >= 0) {
+            tot = tot + count_local_bytes(pool, src, tl, ch);
+            let chp: pointer(ast::AstNode) = ast::ast_get(pool, ch);
+            ch = chp.next;
+        }
+        return tot;
+    }
+    if (np.kind == ast::AST_IF()) {
+        return count_local_bytes(pool, src, tl, np.b) + count_local_bytes(pool, src, tl, np.c);
+    }
+    if (np.kind == ast::AST_WHILE()) {
+        return count_local_bytes(pool, src, tl, np.b);
+    }
+    return 0;
+}
+
+function emit86_func(c: pointer(Ctx86), idx: i32, fn_num: i32): void {
+    let np: pointer(ast::AstNode) = ast::ast_get(c.pool, idx);
+    let saved_syms: i32 = c.sym_count;
+    c.fn_idx = fn_num;
+    c.next_lbl = 1;
+    c.frame_size = 0;
+    c.loop_break_lbl = -1;
+    c.loop_cont_lbl = -1;
+
+    let is_naked: i32 = 0;
+    let is_intr: i32 = 0;
+    if ((np.flags & 32) != 0) { is_naked = 1; }
+    if ((np.flags & 64) != 0) { is_intr = 1; }
+    c.is_interrupt = is_intr;
+
+    b86_str(c.ab, "\nmtm_f_");
+    b86_ab_span(c.ab, c.src, b86_tok_off(c.tl, np.tok_idx), b86_tok_len(c.tl, np.tok_idx));
+    b86_str(c.ab, ":\n");
+
+    if (is_naked != 0) {
+        emit86_stmt(c, np.a);
+        c.sym_count = saved_syms;
+        return;
+    }
+
+    if (is_intr != 0) {
+        b86_str(c.ab, "    push ax\n    push bx\n    push cx\n    push dx\n    push si\n    push di\n    push bp\n    mov bp, sp\n");
+    } else {
+        b86_str(c.ab, "    push bp\n    mov bp, sp\n");
+    }
+
+    let pi: i32 = 0;
+    let ch: i32 = np.child_head;
+    while (ch >= 0) {
+        let cp: pointer(ast::AstNode) = ast::ast_get(c.pool, ch);
+        if (cp.kind == ast::AST_PARAM()) {
+            let ptk: i32 = type_kind_from_tok(c.src, c.tl, cp.type_tok);
+            let petk: i32 = ptk;
+            if (cp.elem_tok >= 0) { petk = type_kind_from_tok(c.src, c.tl, cp.elem_tok); }
+            let poff: i32 = 4 + pi * 2;
+            if (is_intr != 0) { poff = poff + 12; }
+            ctx86_add_sym(c, b86_tok_off(c.tl, cp.tok_idx), b86_tok_len(c.tl, cp.tok_idx), poff, 1, 0, 0, ptk, cp.ptr_depth, petk, 0);
+            pi = pi + 1;
+        }
+        ch = cp.next;
+    }
+
+    let lbytes: i32 = count_local_bytes(c.pool, c.src, c.tl, np.a);
+    if (is_intr == 0 && lbytes == 0) {
+        lbytes = 2;
+        c.frame_size = 2;
+    }
+    if (lbytes > 0) {
+        b86_str(c.ab, "    sub sp, ");
+        b86_int(c.ab, lbytes);
+        b86_str(c.ab, "\n");
+    }
+
+    emit86_stmt(c, np.a);
+
+    b86_emit_lbl(c, 0);
+    b86_str(c.ab, ":\n");
+    if (is_intr != 0) {
+        b86_str(c.ab, "    mov sp, bp\n    pop bp\n    pop di\n    pop si\n    pop dx\n    pop cx\n    pop bx\n    pop ax\n    iret\n");
+    } else {
+        b86_str(c.ab, "    mov sp, bp\n    pop bp\n    ret\n");
+    }
+    c.sym_count = saved_syms;
+}
+
+public function emit8086_program(src: pointer(byte), tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool), prog: i32, path: pointer(byte), out_ab: pointer(RomAsmBuf)): i32 {
+    let pp: pointer(ast::AstNode) = ast::ast_get(pool, prog);
+    let has_main: i32 = 0;
+    let cur: i32 = pp.child_head;
+    while (cur >= 0) {
+        let cp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
+        if (cp.kind == ast::AST_FUNC_DEF() && cp.tok_idx >= 0) {
+            if (tokens::buf_eq_lit(src, b86_tok_off(tl, cp.tok_idx), b86_tok_len(tl, cp.tok_idx), "main") != 0) {
+                has_main = 1;
+                break;
+            }
+        }
+        cur = cp.next;
+    }
+    if (has_main == 0) {
+        b86_diag(path, 0, "target 8086-rom needs a 'main' function in the input file (it is the ROM entry point)");
+        return -1;
+    }
+
+    let c: Ctx86;
+    c.src = src;
+    c.tl = tl;
+    c.pool = pool;
+    c.ab = out_ab;
+    c.path = path;
+    c.syms = null;
+    c.sym_count = 0;
+    c.sym_cap = 0;
+    c.frame_size = 0;
+    c.next_lbl = 1;
+    c.fn_idx = 0;
+    c.is_interrupt = 0;
+    c.loop_break_lbl = -1;
+    c.loop_cont_lbl = -1;
+    c.failed = 0;
+
+    b86_str(out_ab, "; matum 16-bit 8086 real-mode ROM\nbits 16\norg 0\n\n_start:\n");
+    b86_str(out_ab, "    cli\n    mov ax, cs\n    mov ds, ax\n    mov ax, 1000h\n    mov es, ax\n");
+    b86_str(out_ab, "    mov si, mtm_data_start\n    mov di, mtm_data_start\n    mov cx, mtm_data_end - mtm_data_start\n");
+    b86_str(out_ab, "    cld\n    rep movsb\n    mov ax, 1000h\n    mov ds, ax\n    mov ss, ax\n    mov sp, 0FFFEh\n");
+    b86_str(out_ab, "    call mtm_f_main\n_halt:\n    cli\n    nop\n    jmp _halt\n");
+
+    cur = pp.child_head;
+    while (cur >= 0) {
+        let cp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
+        if (cp.kind == ast::AST_VAR_DECL()) {
+            let tk: i32 = type_kind_from_tok(src, tl, cp.type_tok);
+            let etk: i32 = tk;
+            if (cp.elem_tok >= 0) { etk = type_kind_from_tok(src, tl, cp.elem_tok); }
+            let is_arr: i32 = 0;
+            if (cp.arr_len > 0) { is_arr = 1; }
+            ctx86_add_sym(address(c), b86_tok_off(tl, cp.tok_idx), b86_tok_len(tl, cp.tok_idx), 0, 0, 1, is_arr, tk, cp.ptr_depth, etk, cp.arr_len);
+        }
+        cur = cp.next;
+    }
+
+    let fn_num: i32 = 1;
+    cur = pp.child_head;
+    while (cur >= 0) {
+        let cp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
+        if (cp.kind == ast::AST_FUNC_DEF()) {
+            emit86_func(address(c), cur, fn_num);
+            if (c.failed != 0) { break; }
+            fn_num = fn_num + 1;
+        }
+        cur = cp.next;
+    }
+
+    if (c.failed == 0) {
+        b86_str(out_ab, "\nmtm_data_start:\n");
+        cur = pp.child_head;
+        while (cur >= 0) {
+            let cp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
+            if (cp.kind == ast::AST_VAR_DECL()) {
+                let tk: i32 = type_kind_from_tok(src, tl, cp.type_tok);
+                let etk: i32 = tk;
+                if (cp.elem_tok >= 0) { etk = type_kind_from_tok(src, tl, cp.elem_tok); }
+                let w: i32 = width8086(tk, cp.ptr_depth);
+                if (cp.arr_len > 0) { w = width8086(etk, 0); }
+                let dir: String = "dw";
+                if (w == 1) { dir = "db"; }
+                b86_str(out_ab, "mtm_g_");
+                b86_ab_span(out_ab, src, b86_tok_off(tl, cp.tok_idx), b86_tok_len(tl, cp.tok_idx));
+                b86_str(out_ab, ": ");
+                if (cp.arr_len > 0) {
+                    b86_str(out_ab, "times ");
+                    b86_int(out_ab, cp.arr_len);
+                    b86_str(out_ab, " ");
+                    b86_str(out_ab, dir);
+                    b86_str(out_ab, " 0\n");
+                } elseif (cp.a >= 0) {
+                    let init_v: i32 = 0;
+                    let ap: pointer(ast::AstNode) = ast::ast_get(pool, cp.a);
+                    if (ap.kind == ast::AST_NUMBER()) {
+                        let uv: u64 = b86_parse_u64_lit(src, b86_tok_off(tl, ap.tok_idx), b86_tok_len(tl, ap.tok_idx));
+                        init_v = cast(i32, uv & cast(u64, 65535));
+                    } elseif (ap.kind == ast::AST_UNARY() && ap.a >= 0) {
+                        let aap: pointer(ast::AstNode) = ast::ast_get(pool, ap.a);
+                        if (aap.kind == ast::AST_NUMBER()) {
+                            let uv: u64 = b86_parse_u64_lit(src, b86_tok_off(tl, aap.tok_idx), b86_tok_len(tl, aap.tok_idx));
+                            init_v = (0 - cast(i32, uv & cast(u64, 65535))) & 65535;
+                        }
+                    }
+                    b86_str(out_ab, dir);
+                    b86_str(out_ab, " ");
+                    b86_ab_hex4(out_ab, init_v);
+                    b86_str(out_ab, "\n");
+                } else {
+                    b86_str(out_ab, dir);
+                    b86_str(out_ab, " 0\n");
+                }
+            }
+            cur = cp.next;
+        }
+        b86_str(out_ab, "mtm_data_end:\n");
+    }
+
+    if (c.syms != null) { free(cast(pointer(byte), c.syms)); }
+    if (c.failed != 0) { return -1; }
+    return 0;
+}
+
+// ============================================================
+// Platform: NASM assemble, 0xE000 data budget & 64KB checksum
+// ============================================================
+
+function b86_copy_lit(dst: pointer(byte), pos: i32, cap: i32, lit: String): i32 {
+    let n: i32 = stdio::str_len(lit);
+    let i: i32 = 0;
+    while (i < n && pos + i + 1 < cap) {
+        dereference(dst + (pos + i)) = cast(byte, stdio::str_byte_at(lit, i));
+        i = i + 1;
+    }
+    dereference(dst + (pos + i)) = cast(byte, 0);
+    return pos + i;
+}
+
+function b86_copy_cstr(dst: pointer(byte), pos: i32, cap: i32, s: pointer(byte)): i32 {
+    let i: i32 = 0;
+    while (cast(i32, dereference(s + i)) != 0 && pos + i + 1 < cap) {
+        dereference(dst + (pos + i)) = dereference(s + i);
+        i = i + 1;
+    }
+    dereference(dst + (pos + i)) = cast(byte, 0);
+    return pos + i;
+}
+
+function b86_getenv(name: String, out: pointer(byte), cap: i32): i32 {
+    let nb: char[64];
+    let _ = b86_copy_lit(address(nb[0]), 0, 64, name);
+    let r: u32 = GetEnvironmentVariableA(address(nb[0]), out, cast(u32, cap));
+    if (r == cast(u32, 0) || r >= cast(u32, cap)) {
+        dereference(out) = cast(byte, 0);
+        return 0;
+    }
+    return cast(i32, r);
+}
+
+function b86_file_exists(path: pointer(byte)): i32 {
+    let attr: u32 = GetFileAttributesA(path);
+    if (attr == cast(u32, 0xffffffff)) { return 0; }
+    return 1;
+}
+
+function b86_find_nasm(out: pointer(byte), cap: i32): void {
+    if (b86_getenv("MATUM_NASM", out, cap) > 0) { return; }
+    let eb: char[1024];
+    if (b86_getenv("LOCALAPPDATA", address(eb[0]), 1024) > 0) {
+        let p: i32 = b86_copy_cstr(out, 0, cap, address(eb[0]));
+        let _ = b86_copy_lit(out, p, cap, "\\Programs\\NASM\\nasm.exe");
+        if (b86_file_exists(out) != 0) { return; }
+    }
+    if (b86_getenv("ProgramFiles", address(eb[0]), 1024) > 0) {
+        let p: i32 = b86_copy_cstr(out, 0, cap, address(eb[0]));
+        let _ = b86_copy_lit(out, p, cap, "\\NASM\\nasm.exe");
+        if (b86_file_exists(out) != 0) { return; }
+    }
+    let _ = b86_copy_lit(out, 0, cap, "nasm");
+}
+
+function b86_write_all(path: pointer(byte), data: pointer(byte), len: i32): i32 {
+    let wh: int = sys::sys_file_open_write(path);
+    if (wh == -1) { return 0; }
+    let written: i32 = 0;
+    while (written < len) {
+        let n: i32 = sys::sys_file_write(wh, data + written, len - written);
+        if (n <= 0) {
+            let _ = sys::sys_file_close(wh);
+            return 0;
+        }
+        written = written + n;
+    }
+    let _ = sys::sys_file_close(wh);
+    return 1;
+}
+
+function b86_read_bin(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
+    let h: usize = CreateFileA(path, cast(u32, 0x80000000), cast(u32, 1), null, cast(u32, 3), cast(u32, 0x80), cast(usize, 0));
+    if (h == cast(usize, -1)) { return null; }
+    let cap: i32 = 70000;
+    let buf: pointer(byte) = malloc(cast(usize, cap));
+    if (buf == null) { let _ = CloseHandle(h); return null; }
+    let total: i32 = 0;
+    while (total < cap) {
+        let nr: u32 = cast(u32, 0);
+        let ok: i32 = ReadFile(h, buf + total, cast(u32, cap - total), address(nr), null);
+        if (ok == 0 || nr == cast(u32, 0)) { break; }
+        total = total + cast(i32, nr);
+    }
+    let _ = CloseHandle(h);
+    dereference(out_len) = total;
+    return buf;
+}
+
+function b86_run_nasm(nasm: pointer(byte), asm_path: pointer(byte), bin_path: pointer(byte)): i32 {
+    let cmd: char[4096];
+    let p: i32 = b86_copy_lit(address(cmd[0]), 0, 4096, "cmd /c \"\"");
+    p = b86_copy_cstr(address(cmd[0]), p, 4096, nasm);
+    p = b86_copy_lit(address(cmd[0]), p, 4096, "\" -f bin -o \"");
+    p = b86_copy_cstr(address(cmd[0]), p, 4096, bin_path);
+    p = b86_copy_lit(address(cmd[0]), p, 4096, "\" \"");
+    p = b86_copy_cstr(address(cmd[0]), p, 4096, asm_path);
+    let _ = b86_copy_lit(address(cmd[0]), p, 4096, "\"\"");
+    return sys::sys_exec_ptr(address(cmd[0]));
+}
+
+public function rom8086_build(ab: pointer(RomAsmBuf), asm_path: pointer(byte), bin_path: pointer(byte), asm_only: i32, src_path: pointer(byte)): i32 {
+    let nasm: char[1024];
+    b86_find_nasm(address(nasm[0]), 1024);
+
+    // 1. Measure mtm_data_end using NASM on payload without reset vector padding
+    let probe_asm: char[1024];
+    let probe_bin: char[1024];
+    let pp: i32 = b86_copy_cstr(address(probe_asm[0]), 0, 1024, asm_path);
+    let _ = b86_copy_lit(address(probe_asm[0]), pp, 1024, ".probe.asm");
+    pp = b86_copy_cstr(address(probe_bin[0]), 0, 1024, asm_path);
+    let _ = b86_copy_lit(address(probe_bin[0]), pp, 1024, ".probe.bin");
+
+    if (b86_write_all(address(probe_asm[0]), ab.buf, ab.len) != 0) {
+        let prc: i32 = b86_run_nasm(address(nasm[0]), address(probe_asm[0]), address(probe_bin[0]));
+        if (prc == 0) {
+            let blen: i32 = 0;
+            let bbuf: pointer(byte) = b86_read_bin(address(probe_bin[0]), address(blen));
+            if (bbuf != null) {
+                free(bbuf);
+                if (blen > 57344) {
+                    let _ = DeleteFileA(address(probe_asm[0]));
+                    let _ = DeleteFileA(address(probe_bin[0]));
+                    b86_diag_prefix(src_path, 0);
+                    b86_write_lit(-12, "data segment budget exceeded: image ends at 0x");
+                    let hx: char[8];
+                    let i: i32 = 3;
+                    let v: i32 = blen;
+                    while (i >= 0) {
+                        let d: i32 = v & 15;
+                        let ch: i32 = 48 + d;
+                        if (d >= 10) { ch = 55 + d; }
+                        hx[i] = cast(byte, ch);
+                        v = v >> 4;
+                        i = i - 1;
+                    }
+                    hx[4] = cast(byte, 0);
+                    b86_write_cstr(-12, address(hx[0]));
+                    b86_write_lit(-12, ", limit 0xE000 (stack reserve 8 KB)\n");
+                    return 1;
+                }
+            }
+        }
+        let _ = DeleteFileA(address(probe_asm[0]));
+        let _ = DeleteFileA(address(probe_bin[0]));
+    }
+
+    // 2. Append reset vector + 64KB padding
+    b86_str(ab, "\n    times 0FFF0h - ($ - $$) db 0\n    jmp 0F000h:_start\n    times 65536 - ($ - $$) db 0\n");
+
+    if (b86_write_all(asm_path, ab.buf, ab.len) == 0) {
+        b86_diag(src_path, 0, "rom8086: cannot write assembly file");
+        return 1;
+    }
+    if (asm_only != 0) { return 0; }
+
+    let rc: i32 = b86_run_nasm(address(nasm[0]), asm_path, bin_path);
+    if (rc != 0) {
+        b86_diag(null, 0, "nasm failed for target 8086-rom");
+        return 1;
+    }
+
+    let img_len: i32 = 0;
+    let img: pointer(byte) = b86_read_bin(bin_path, address(img_len));
+    if (img == null || img_len != 65536) {
+        if (img != null) { free(img); }
+        b86_diag(null, 0, "rom8086: assembled image is not 64KB (65536 bytes)");
+        return 1;
+    }
+
+    let sum: i32 = 0;
+    let i: i32 = 0;
+    while (i < 65535) {
+        sum = sum + (cast(i32, dereference(img + i)) & 255);
+        i = i + 1;
+    }
+    let want: i32 = (256 - (sum & 255)) & 255;
+    if ((cast(i32, dereference(img + 65535)) & 255) != want) {
+        dereference(img + 65535) = cast(byte, want);
+        if (b86_write_all(bin_path, img, 65536) == 0) {
+            free(img);
+            b86_diag(null, 0, "rom8086: failed to write ROM checksum byte");
+            return 1;
+        }
+    }
+    free(img);
+    return 0;
+}

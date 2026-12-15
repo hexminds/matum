@@ -1,10 +1,10 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-15
+last_reviewed: 2026-12-16
 source_of_truth: true
 ---
 
@@ -67,13 +67,13 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 
 | 能力 | C 前端 `src/` | L1 自举前端 `matumc.mtm` | L2 自举编译器 `compiler/` |
 | --- | --- | --- | --- |
-| 语言 | C11 | Matum | Matum（11 模块） |
+| 语言 | C11 | Matum | Matum（12 模块） |
 | 输入 | 文件路径 | stdin / 单文件 | 文件路径 / `--manifest` 多模块 |
 | 输出 | `.asm` / `.exe`（调用平台层） | 汇编文本 | `.asm` / `.mtmi` / `.exe`（`tatum` + `tatum-link`） |
-| 命令行参数 | 完整（`-o`/`-c`/`-S`/`-L`/`--config`/`--tokens`/`--ast`/`--ir` 及包管理） | 不支持 | 完整支持 x64 编译及包管理（`--manifest`/`--check-specs`/`--lock`/`--checksum`/`--verify-lock`/`--fetch`/`--registry`/`--tokens`/`--ast`） |
+| 命令行参数 | 完整（`-o`/`-c`/`-S`/`-L`/`--config`/`--tokens`/`--ast`/`--ir` 及包管理） | 不支持 | 完整支持 x64/8086 编译及包管理（`--manifest`/`--check-specs`/`--lock`/`--checksum`/`--verify-lock`/`--fetch`/`--registry`/`--target=8086-rom`/`--tokens`/`--ast`/`--help`） |
 | 预置库注入 | 自动查找并拼接 | 用户手动包含 | 自动解析 `import` 及默认附加 `memory`/`buffer`（内置 `stdio`） |
 | 模块与四层模型（ADR-0016） | 支持（`[[module]]` + `namespace`/`use` + 只读/获取包管理） | 未支持 | 支持（与 C 前端在 x64 套件全对齐） |
-| 输出方言与目标 | MASM + 8086-rom（GAS 树内保留不交付） | 仅 MASM x64 | 仅 MASM x64（8086-rom 未移植） |
+| 输出方言与目标 | MASM + 8086-rom（GAS 树内保留不交付） | 仅 MASM x64 | MASM x64 + 8086-rom（`nasm -f bin`，`rom8086` 15/15 全绿） |
 | 整数与浮点 | `i64` 全域 + `f32`/`f64` 完整 | 补码截断 `i32` + 部分浮点 | 完整（`basics` 11/11、`datatypes` 35/35 全绿） |
 | 符号表容量 | 动态扩容 | 固定数组（`tok_*` 65536、`loc_*` 512 等） | 动态扩容 + 8192/16384 符号表（`limits` 5/5 全绿） |
 | 中间表示 | 独立三地址码 IR（`ir/`） | AST 直接降级 | AST 直接降级（尚无独立 `--ir` 阶段） |

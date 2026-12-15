@@ -301,6 +301,7 @@ function main(): i32 {
         (Join-Path $RootDir "compiler\src\pkg_meta.mtm"),
         (Join-Path $RootDir "compiler\src\pkg_verify.mtm"),
         (Join-Path $RootDir "compiler\src\pkg_fetch.mtm"),
+        (Join-Path $RootDir "compiler\src\backend_8086.mtm"),
         (Join-Path $RootDir "compiler\src\main.mtm")
     )
     $s2Exe = Join-Path $RootDir "build\_cp_stage2.exe"

@@ -11,6 +11,7 @@ use compiler::codegen_x64;
 use compiler::pkg_meta;
 use compiler::pkg_verify;
 use compiler::pkg_fetch;
+use compiler::backend_8086;
 
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
@@ -1464,6 +1465,70 @@ function print_usage(): void {
     println("  MATUM_REGISTRY        Local registry mirror root for 'registry:' deps");
 }
 
+function derive_ext_path(in_path: pointer(byte), ext: String, out: pointer(byte)): void {
+    let i: i32 = 0;
+    let last_dot: i32 = -1;
+    let last_sep: i32 = -1;
+    while (cast(i32, dereference(in_path + i)) != 0) {
+        let c: i32 = cast(i32, dereference(in_path + i));
+        if (c == 46) { last_dot = i; }
+        if (c == 47 || c == 92) { last_sep = i; }
+        dereference(out + i) = cast(byte, c);
+        i = i + 1;
+    }
+    let stem: i32 = i;
+    if (last_dot > last_sep) { stem = last_dot; }
+    let j: i32 = 0;
+    let elen: i32 = str_len(ext);
+    while (j < elen) {
+        dereference(out + (stem + j)) = cast(byte, str_byte_at(ext, j));
+        j = j + 1;
+    }
+    dereference(out + (stem + elen)) = cast(byte, 0);
+}
+
+function compile_8086_rom(in_path: pointer(byte), asm_path: pointer(byte), bin_path: pointer(byte), asm_only: i32): i32 {
+    let total: i32 = 0;
+    let src: pointer(byte) = read_source_file(in_path, address(total));
+    if (src == null) {
+        println("error: cannot open input file");
+        return 1;
+    }
+    defer free(src);
+
+    diag::diag_reset();
+    let tl: lexer::TokenList;
+    lexer::tok_list_init(address(tl));
+    defer lexer::tok_list_free(address(tl));
+    lexer::lex_source(src, total, address(tl));
+    if (diag::diag_error_count() > 0) {
+        print_diag_with_file(in_path, 0);
+        return 1;
+    }
+
+    let pool: ast::AstPool;
+    ast::ast_pool_init(address(pool));
+    defer ast::ast_pool_free(address(pool));
+    let p: parser::Parser;
+    parser::parser_init(address(p), src, address(tl), address(pool));
+    let prog: i32 = parser::parse_program(address(p));
+    if (diag::diag_error_count() > 0) {
+        print_diag_with_file(in_path, 0);
+        return 1;
+    }
+
+    if (backend_8086::target8086_check_ast(src, address(tl), address(pool), prog, in_path) != 0) {
+        return 1;
+    }
+    let ab: backend_8086::RomAsmBuf;
+    backend_8086::rom_buf_init(address(ab));
+    defer backend_8086::rom_buf_free(address(ab));
+    if (backend_8086::emit8086_program(src, address(tl), address(pool), prog, in_path, address(ab)) != 0) {
+        return 1;
+    }
+    return backend_8086::rom8086_build(address(ab), asm_path, bin_path, asm_only, in_path);
+}
+
 function main(): i32 {
     diag::diag_reset();
 
@@ -1522,6 +1587,7 @@ function main(): i32 {
     let has_cfg: i32 = 0;
     let cfg_buf: char[512];
     let cfglen: i32 = 0;
+    let target_8086: i32 = 0;
 
     let ai: i32 = 1;
     while (ai < argc) {
@@ -1656,6 +1722,16 @@ function main(): i32 {
             clen = sys::sys_argv(ai + 1, c_buf, 512);
             ai = ai + 2;
             continue;
+        }
+        if (alen >= 9 && tokens::buf_eq_lit(address(arg_buf[0]), 0, 9, "--target=") != 0) {
+            if (tokens::buf_eq_lit(address(arg_buf[0]), 9, alen - 9, "8086-rom") != 0) {
+                target_8086 = 1;
+                ai = ai + 1;
+                continue;
+            } else {
+                println("error: unknown target (supported: 8086-rom)");
+                return 1;
+            }
         }
         if (alen > 0 && cast(i32, arg_buf[0]) == 45) {
             let p_str: String = "unknown option: ";
@@ -1817,6 +1893,21 @@ function main(): i32 {
     if (in_count == 0) {
         println("error: no input files");
         return 1;
+    }
+
+    if (target_8086 != 0) {
+        let asm86: char[512];
+        let bin86: char[512];
+        let asm_p: pointer(byte) = address(asm86[0]);
+        let bin_p: pointer(byte) = address(bin86[0]);
+        derive_ext_path(path_pool + in_offs[0], ".asm", asm_p);
+        derive_ext_path(path_pool + in_offs[0], ".bin", bin_p);
+        if (clen > 0) { asm_p = address(c_buf[0]); }
+        elseif (mode == 1 && olen > 0) { asm_p = address(out_buf[0]); }
+        if (mode == 2 && olen > 0) { bin_p = address(out_buf[0]); }
+        let asm_only: i32 = 0;
+        if (mode == 1) { asm_only = 1; }
+        return compile_8086_rom(path_pool + in_offs[0], asm_p, bin_p, asm_only);
     }
 
     let sr: codegen_x64::StructReg;

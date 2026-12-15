@@ -46,6 +46,11 @@ deps = ["pkg_meta", "pkg_verify"]
 sources = ["src/pkg_fetch.mtm"]
 
 [[module]]
+name = "backend_8086"
+deps = ["tokens", "lexer", "ast"]
+sources = ["src/backend_8086.mtm"]
+
+[[module]]
 name = "driver"
-deps = ["diag", "tokens", "lexer", "ast", "parser", "codegen_x64", "pkg_meta", "pkg_verify", "pkg_fetch"]
+deps = ["diag", "tokens", "lexer", "ast", "parser", "codegen_x64", "pkg_meta", "pkg_verify", "pkg_fetch", "backend_8086"]
 sources = ["src/main.mtm"]

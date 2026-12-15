@@ -1,10 +1,10 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.99
+version: 0.100
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-15
+last_reviewed: 2026-12-16
 source_of_truth: true
 ---
 
@@ -21,7 +21,9 @@ source_of_truth: true
 | 测量时间 | `2026-12-15T05:35:00+08:00`（TC-0041 阶段 3 全量脱敏：`.\bootstrap.ps1 -NoClean -Toolchain tatum` + `MATUM_TOOLCHAIN=tatum .\test.ps1` + `.\verify.ps1` 实测）。上一轮 `2026-12-15T05:30:00+08:00` 为 TC-0040 |
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
-| 工作区状态 | **未提交**：`compiler/src/main.mtm`、`tests/compiler_pkg/test.ps1`、`documents/05-high-level-design.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`.ai/task-cards/TC-0085-l2-ast-dump-and-hld-sync.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 工作区状态 | **未提交**：`compiler/src/backend_8086.mtm`、`compiler/src/main.mtm`、`compiler/matum.toml`、`tests/compiler_pkg/test.ps1`、`documents/05-high-level-design.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`.ai/task-cards/TC-0086-l2-backend-8086-rom.md`、`.ai/sessions/SESSION-20261216-01.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0086 落地 L2 `--target=8086-rom` 后端与 NASM ROM 封装，`l2_stage3.exe` 全量 30 套件 317/317（100%）全绿！** 新增 `compiler/src/backend_8086.mtm`（AST 能力门禁、16 位实模式 NASM 发射、RAM 启动桩、`#[naked]`/`#[interrupt]`、段超越/远立即数内联汇编、NASM 真实 `0xE000` 预算守卫与 64KB 校验和定稿），接入 `compiler/matum.toml`（12 模块）、`compiler/src/main.mtm` 与 `tests/compiler_pkg/test.ps1`。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -NoReport` **317 / 317 通过（0 失败）**（含 `rom8086` **15/15**、`compiler_pkg` **20/20**）。
 
 > **TC-0085 落地 L2 `--ast` 转储并同步 HLD §3 双前端能力对照表与路线图 `T-17` 状态。** 在 `compiler/src/main.mtm` 新增 `g_dump_ast` 与 `dump_ast_tree`（`=== AST ===` 递归打印 `AstPool`），在 `tests/compiler_pkg/test.ps1` 新增 `compiler_pkg/dump_ast`（先红后绿）；同步更新 `documents/05-high-level-design.md` §3 为 C / L1 / L2 三列对照表及 `documents/plan/roadmap.md` `T-17` 状态。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 11 模块固定点一致，`compiler_pkg` **18/18 全绿**。
 

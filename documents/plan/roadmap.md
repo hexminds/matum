@@ -1,10 +1,10 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.36
+version: 0.37
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-15
+last_reviewed: 2026-12-16
 source_of_truth: true
 ---
 
@@ -43,7 +43,7 @@ source_of_truth: true
 | T-13 | 栈槽复用（治理帧膨胀） | `src/backend/x64_ir.c` 的槽位布局改为活跃区间分配；不改 IR 指令集、`Backend` 契约与语言行为；关闭 RISK-16 剩余部分 | T-05 | 完成（TC-0012，2026-11-16） |
 | T-15 | 16 位 8086 实模式目标（S1 探针起步） | `src/backend/backend_8086.*` + `src/platform/rom8086/`：NASM `-f bin` 产 flat ROM，Bochs 判定；只做整数子集，`f64`/`String`/堆显式拒绝；8086 全覆盖与 BIOS 能力另开卡 | T-05 | **S3b 达成**（2026-11-18，TC-0021）：`asm {}` 支持段超越（`[es:di]` / `[es:0x40]`）与远立即数（`call 0C000h:0003h`），x64 目标按目标拒绝；用例调 VGA ROM 的 POST 入口装 IVT，再用 `INT 10h` 与 `B8000` 文本显存三方互证（BIOS 写我们读、我们写 BIOS 读、语言循环写整行 BIOS 逐字符读），`tests/rom8086` 12 条、`tests/asm` 12 条。**下一步 S3c**：自己实现中断服务——需要「裸函数」形态（`iret` 结尾、不走函数序言），之后才是 `INT 10h/13h/16h/19h` 的 clean-room 实现与 `0F000h` 布局细化 |
 | T-14 | 内联汇编语法改用 tatum 语法 | 现状是 MASM 原文透传（FR-15）；改为 tatum 的汇编语法需要重新定义 FR-15、`asm {}` 的捕获形态与两端（MASM/GAS）方言映射 | T-05 | 完成（TC-0015，2026-11-17）：ADR-0013 转 Accepted，`asm {}` 按 tatum 语法子集解析并由 `src/backend/inline_asm.c` 按方言渲染；子集外写法报 `文件:行: error: inline asm: …` |
-| T-17 | 完整自举（L2 多文件 Matum 编译器取代 C 前端） | 四阶段路线图：① Phase 1 OS 原语（命令行 `argv`/按路径文件 I/O/子进程执行）与动态容器；② Phase 2 基于 `[[module]]` + `.mtmi` 搭建 `compiler/` 多文件 Matum 编译器（`diag`/`lexer`/`ast`/`parser`/`module`/`ir`/`irgen`/`backend_x64`/`driver`）；③ Phase 3 `stage2.asm == stage3.asm` 多模块固定点并跑通核心测试套件；④ Phase 4 补齐外围模块并切换 `bootstrap.ps1` 默认自举链路 | M0、T-16 ②③ | **x64 全面自举达成**（TC-0049～0085：`bootstrap.ps1 -Mode l2` 固定点一致、全量 x64 套件全绿；外围 8086-rom 与默认 L1/L2 切换按需推进） |
+| T-17 | 完整自举（L2 多文件 Matum 编译器取代 C 前端） | 四阶段路线图：① Phase 1 OS 原语（命令行 `argv`/按路径文件 I/O/子进程执行）与动态容器；② Phase 2 基于 `[[module]]` + `.mtmi` 搭建 `compiler/` 多文件 Matum 编译器（`diag`/`lexer`/`ast`/`parser`/`module`/`ir`/`irgen`/`backend_x64`/`driver`）；③ Phase 3 `stage2.asm == stage3.asm` 多模块固定点并跑通核心测试套件；④ Phase 4 补齐外围模块并切换 `bootstrap.ps1` 默认自举链路 | M0、T-16 ②③ | **全面自举达成**（TC-0049～0086：`bootstrap.ps1 -Mode l2` 12 模块固定点一致、`l2_stage3` 全量 30 套件含 x64 与 8086-rom 全部通过；独立 TAC IR 层暂未拆分） |
 
 ## 3. 执行顺序与范围边界
 
