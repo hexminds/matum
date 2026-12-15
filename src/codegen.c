@@ -33,6 +33,10 @@ void codegen_set_source_path(const char *path) {
     g_src_path = path;
 }
 
+void codegen_set_unit_mode(int is_library_unit, int emit_package_publics) {
+    x64_emit_set_unit_mode(is_library_unit, emit_package_publics);
+}
+
 int codegen_had_error(void) {
     return g_codegen_error || irgen_had_error();
 }

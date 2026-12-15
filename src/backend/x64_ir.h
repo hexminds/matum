@@ -14,4 +14,7 @@ void x64_emit_set_source_path(const char *path);
 /* 上一次 x64_emit_program 是否报过错（内联汇编渲染失败）。 */
 int x64_emit_had_error(void);
 
+/* 设置当前发射单元模式：is_library_unit=1 跳过入口/运行时定义；emit_package_publics=1 为导出函数发射 PUBLIC。 */
+void x64_emit_set_unit_mode(int is_library_unit, int emit_package_publics);
+
 #endif /* MATUM_X64_IR_H */

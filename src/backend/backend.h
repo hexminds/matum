@@ -102,6 +102,11 @@ typedef struct Backend {
                          int is_string, int is_struct);
     void (*emit_bss_array)(CodeBuf *cb, const char *sym, int elem_size,
                            int count);
+
+    /* ---- 独立库模块（非入口 .obj）可选钩子 ---- */
+    void (*emit_library_code_header)(CodeBuf *cb, char (*externs)[64], int count,
+                                     BackendNameFilter need_extern_decl);
+    void (*emit_library_trailer)(CodeBuf *cb);
 } Backend;
 
 /* 按方言选择目标后端；未知值回退到 GAS */

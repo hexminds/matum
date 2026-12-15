@@ -1827,12 +1827,39 @@ static int extern_needs_decl_impl(const char *name) {
     return 1;
 }
 
-/* 收集需要声明的 extern：用户声明 + 目标后端内建 */
+/* 收集需要声明的 extern：用户声明 + 跨模块调用 + 目标后端内建 */
 static int build_externs(char (*out)[64], int cap, const IrProgram *p) {
     int n = 0;
     for (int i = 0; i < p->extern_count && n < cap; i++) {
         snprintf(out[n], 64, "%s", p->externs[i]);
         n++;
+    }
+    for (int f = 0; f < p->func_count && n < cap; f++) {
+        const IrFunc *fn = &p->funcs[f];
+        for (int k = 0; k < fn->code_count && n < cap; k++) {
+            const IrInstr *in = &fn->code[k];
+            if (in->op != IR_CALL || !in->sym_name)
+                continue;
+            int defined = 0;
+            for (int d = 0; d < p->func_count; d++) {
+                if (strcmp(p->funcs[d].name, in->sym_name) == 0) {
+                    defined = 1;
+                    break;
+                }
+            }
+            if (defined)
+                continue;
+            char mangled[64];
+            g_be->mangle_func(in->sym_name, in->sym_is_user, in->sym_overloaded,
+                              in->sym_overload_index, in->sym_plain_extern,
+                              mangled, sizeof(mangled));
+            int dup = 0;
+            for (int j = 0; j < n; j++) {
+                if (strcmp(out[j], mangled) == 0) { dup = 1; break; }
+            }
+            if (!dup)
+                snprintf(out[n++], 64, "%s", mangled);
+        }
     }
     for (int i = 0; i < g_be->builtin_extern_count && n < cap; i++) {
         int dup = 0;
@@ -1845,6 +1872,14 @@ static int build_externs(char (*out)[64], int cap, const IrProgram *p) {
         }
     }
     return n;
+}
+
+static int g_is_library_unit = 0;
+static int g_emit_package_publics = 0;
+
+void x64_emit_set_unit_mode(int is_library_unit, int emit_package_publics) {
+    g_is_library_unit = is_library_unit;
+    g_emit_package_publics = emit_package_publics;
 }
 
 void x64_emit_set_source_path(const char *path) {
@@ -1872,7 +1907,22 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     int extern_cap = 256;
     externs = (char (*)[64])malloc(sizeof(char[64]) * extern_cap);
     extern_count = build_externs(externs, extern_cap, program);
-    g_be->emit_code_header(&cb, externs, extern_count, extern_needs_decl_impl);
+    if (g_emit_package_publics) {
+        for (int i = 0; i < program->func_count; i++) {
+            const IrFunc *fn = &program->funcs[i];
+            if (!fn->is_exported || strcmp(fn->name, "main") == 0)
+                continue;
+            char sym[128];
+            g_be->mangle_func(fn->name, fn->sym_is_user, fn->sym_overloaded,
+                              fn->sym_overload_index, fn->sym_plain_extern,
+                              sym, sizeof(sym));
+            g_be->emit_public(&cb, sym);
+        }
+    }
+    if (g_is_library_unit && g_be->emit_library_code_header)
+        g_be->emit_library_code_header(&cb, externs, extern_count, extern_needs_decl_impl);
+    else
+        g_be->emit_code_header(&cb, externs, extern_count, extern_needs_decl_impl);
     free(externs);
 
     /* 函数 */
@@ -1965,8 +2015,11 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         }
     }
 
-    g_be->emit_file_trailer(&cb, program->need_src_buf, program->need_out_buf,
-                            program->need_src_name);
+    if (g_is_library_unit && g_be->emit_library_trailer)
+        g_be->emit_library_trailer(&cb);
+    else
+        g_be->emit_file_trailer(&cb, program->need_src_buf, program->need_out_buf,
+                                program->need_src_name);
 
     return cb.buf;
 }

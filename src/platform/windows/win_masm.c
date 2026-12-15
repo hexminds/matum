@@ -315,19 +315,25 @@ static int find_tatum_tool(const char *env_name, const char *exe_name,
     return tool_on_path(exe_name, out, out_size);
 }
 
-static int write_tatum_batch(const char *bat_file, const char *tatum_exe,
-                             const char *tatum_link_exe, const char *obj_file,
-                             const char *asm_file, const char *exe_name) {
+static int write_tatum_batch_many(const char *bat_file, const char *tatum_exe,
+                                  const char *tatum_link_exe,
+                                  const char *const *obj_files,
+                                  const char *const *asm_files, int count,
+                                  const char *exe_name) {
     FILE *f = fopen(bat_file, "wb");
     if (!f) return 0;
 
     fprintf(f, "@echo off\r\n");
-    fprintf(f, "\"%s\" --syntax=masm -f win64 -o \"%s\" \"%s\"%s\r\n",
-            tatum_exe, obj_file, asm_file, g_verbose ? "" : " >nul");
-    fprintf(f, "if errorlevel 1 exit /b 1\r\n");
+    for (int i = 0; i < count; i++) {
+        fprintf(f, "\"%s\" --syntax=masm -f win64 -o \"%s\" \"%s\"%s\r\n",
+                tatum_exe, obj_files[i], asm_files[i], g_verbose ? "" : " >nul");
+        fprintf(f, "if errorlevel 1 exit /b 1\r\n");
+    }
     fprintf(f, "\"%s\" --image-base 0x400000 -e matum_start --subsystem console "
-               "-o \"%s\" \"%s\"",
-            tatum_link_exe, exe_name, obj_file);
+               "-o \"%s\"",
+            tatum_link_exe, exe_name);
+    for (int i = 0; i < count; i++)
+        fprintf(f, " \"%s\"", obj_files[i]);
     const char *lib_env = getenv("LIB");
     if (lib_env && *lib_env) {
         char *copy = _strdup(lib_env);
@@ -347,9 +353,10 @@ static int write_tatum_batch(const char *bat_file, const char *tatum_exe,
     return 1;
 }
 
-static int write_batch(const char *bat_file, const char *vcvars,
-                       const char *obj_file, const char *asm_file,
-                       const char *exe_name) {
+static int write_batch_many(const char *bat_file, const char *vcvars,
+                            const char *const *obj_files,
+                            const char *const *asm_files, int count,
+                            const char *exe_name) {
     FILE *f = fopen(bat_file, "wb");
     if (!f) return 0;
 
@@ -360,24 +367,33 @@ static int write_batch(const char *bat_file, const char *vcvars,
         fprintf(f, "call \"%s\" >nul\r\n", vcvars);
         fprintf(f, "if errorlevel 1 exit /b 1\r\n");
     }
-    fprintf(f, "ml64 /nologo /c /Fo \"%s\" \"%s\"%s\r\n", obj_file, asm_file,
-            g_verbose ? "" : " >nul");
-    fprintf(f, "if errorlevel 1 exit /b 1\r\n");
+    for (int i = 0; i < count; i++) {
+        fprintf(f, "ml64 /nologo /c /Fo \"%s\" \"%s\"%s\r\n",
+                obj_files[i], asm_files[i], g_verbose ? "" : " >nul");
+        fprintf(f, "if errorlevel 1 exit /b 1\r\n");
+    }
     fprintf(f, "link /nologo /nodefaultlib /entry:matum_start /incremental:no "
-               "/subsystem:console /out:\"%s\" \"%s\" kernel32.lib%s\r\n",
-            exe_name, obj_file, g_verbose ? "" : " >nul");
+               "/subsystem:console /out:\"%s\"", exe_name);
+    for (int i = 0; i < count; i++)
+        fprintf(f, " \"%s\"", obj_files[i]);
+    fprintf(f, " kernel32.lib%s\r\n", g_verbose ? "" : " >nul");
 
     fclose(f);
     return 1;
 }
 
 int masm_assemble_link(const char *asm_file, const char *exe_name) {
-    char asm_abs[PATH_BUF];
+    return masm_assemble_link_many(&asm_file, 1, exe_name);
+}
+
+int masm_assemble_link_many(const char **asm_files, int asm_count, const char *exe_name) {
+    if (!asm_files || asm_count <= 0)
+        return 1;
+
     char exe_abs[PATH_BUF];
     char exe_dir[PATH_BUF];
     char work_dir[PATH_BUF];
     char vcvars[PATH_BUF];
-    char obj_file[PATH_BUF];
     char bat_file[PATH_BUF];
     char probe_file[PATH_BUF];
     char result_file[PATH_BUF];
@@ -387,7 +403,6 @@ int masm_assemble_link(const char *asm_file, const char *exe_name) {
     /* ml64/link 的中间文件全部放在输出可执行文件目录下的独立临时工作目录里，
      * 且所有路径先转成绝对路径，这样既不会污染源码目录，批处理也能在任意
      * 工作目录下运行 */
-    to_abs_path(asm_file, asm_abs, sizeof(asm_abs));
     to_abs_path(exe_name, exe_abs, sizeof(exe_abs));
     path_dirname(exe_abs, exe_dir, sizeof(exe_dir));
 
@@ -398,40 +413,57 @@ int masm_assemble_link(const char *asm_file, const char *exe_name) {
         return 1;
     }
 
-    join_path(obj_file, sizeof(obj_file), work_dir, "out.obj");
+    char **asm_abs = (char **)calloc((size_t)asm_count, sizeof(char *));
+    char **obj_files = (char **)calloc((size_t)asm_count, sizeof(char *));
+    if (!asm_abs || !obj_files) {
+        free(asm_abs);
+        free(obj_files);
+        remove_work_dir(work_dir);
+        return 1;
+    }
+    for (int i = 0; i < asm_count; i++) {
+        asm_abs[i] = (char *)malloc(PATH_BUF);
+        obj_files[i] = (char *)malloc(PATH_BUF);
+        if (!asm_abs[i] || !obj_files[i]) {
+            for (int j = 0; j <= i; j++) { free(asm_abs[j]); free(obj_files[j]); }
+            free(asm_abs);
+            free(obj_files);
+            remove_work_dir(work_dir);
+            return 1;
+        }
+        to_abs_path(asm_files[i], asm_abs[i], PATH_BUF);
+        char obj_name[64];
+        snprintf(obj_name, sizeof(obj_name), "mod_%d.obj", i);
+        join_path(obj_files[i], PATH_BUF, work_dir, obj_name);
+    }
+
     join_path(bat_file, sizeof(bat_file), work_dir, "build.bat");
     join_path(probe_file, sizeof(probe_file), work_dir, "probe.bat");
     join_path(result_file, sizeof(result_file), work_dir, "vswhere.txt");
 
     const char *tc = getenv("MATUM_TOOLCHAIN");
+    int script_ok = 0;
     if (tc && _stricmp(tc, "tatum") == 0) {
         char tatum_exe[PATH_BUF];
         char tatum_link_exe[PATH_BUF];
         if (!find_tatum_tool("MATUM_TATUM", "tatum.exe", NULL,
                              tatum_exe, sizeof(tatum_exe))) {
             fprintf(stderr, "error: tatum.exe not found (set MATUM_TATUM or add to PATH)\n");
-            remove_work_dir(work_dir);
-            return 1;
-        }
-        if (!find_tatum_tool("MATUM_TATUM_LINK", "tatum-link.exe", tatum_exe,
-                             tatum_link_exe, sizeof(tatum_link_exe))) {
+        } else if (!find_tatum_tool("MATUM_TATUM_LINK", "tatum-link.exe", tatum_exe,
+                                    tatum_link_exe, sizeof(tatum_link_exe))) {
             fprintf(stderr, "error: tatum-link.exe not found (set MATUM_TATUM_LINK or add to PATH)\n");
-            remove_work_dir(work_dir);
-            return 1;
-        }
-        if (g_verbose)
-            fprintf(stderr, "asm: using tatum (%s) + tatum-link (%s)\n",
-                    tatum_exe, tatum_link_exe);
-        if (!write_tatum_batch(bat_file, tatum_exe, tatum_link_exe,
-                               obj_file, asm_abs, exe_abs)) {
-            fprintf(stderr, "error: cannot write tatum build script '%s'\n", bat_file);
-            remove_work_dir(work_dir);
-            return 1;
+        } else {
+            if (g_verbose)
+                fprintf(stderr, "asm: using tatum (%s) + tatum-link (%s)\n",
+                        tatum_exe, tatum_link_exe);
+            script_ok = write_tatum_batch_many(bat_file, tatum_exe, tatum_link_exe,
+                                               (const char *const *)obj_files,
+                                               (const char *const *)asm_abs,
+                                               asm_count, exe_abs);
+            if (!script_ok)
+                fprintf(stderr, "error: cannot write tatum build script '%s'\n", bat_file);
         }
     } else {
-        /* 若进程环境里已备好 ml64/link 且 LIB 可用，就不必再 call vcvars64.bat：
-         * 那是一次纯开销的外部批处理往返，也是本环境唯一观测到的挂起点（BUG-009）。
-         * LIB 必须一并检查——只有 PATH 而缺 LIB 时，link 会找不到 kernel32.lib。 */
         const char *lib_env = getenv("LIB");
         vcvars[0] = '\0';
 
@@ -442,18 +474,34 @@ int masm_assemble_link(const char *asm_file, const char *exe_name) {
         if (have_vc_tools) {
             if (g_verbose)
                 fprintf(stderr, "asm: ml64/link found in PATH, skipping vcvars64.bat\n");
+            script_ok = 1;
         } else if (!find_vcvars(probe_file, result_file, vcvars, sizeof(vcvars))) {
             fprintf(stderr,
                     "error: cannot find Visual Studio vcvars64.bat; "
                     "install the MSVC x64 toolchain or run from a VS developer prompt\n");
-            remove_work_dir(work_dir);
-            return 1;
+        } else {
+            script_ok = 1;
         }
-        if (!write_batch(bat_file, vcvars, obj_file, asm_abs, exe_abs)) {
-            fprintf(stderr, "error: cannot write MASM build script '%s'\n", bat_file);
-            remove_work_dir(work_dir);
-            return 1;
+        if (script_ok) {
+            script_ok = write_batch_many(bat_file, vcvars,
+                                         (const char *const *)obj_files,
+                                         (const char *const *)asm_abs,
+                                         asm_count, exe_abs);
+            if (!script_ok)
+                fprintf(stderr, "error: cannot write MASM build script '%s'\n", bat_file);
         }
+    }
+
+    for (int i = 0; i < asm_count; i++) {
+        free(asm_abs[i]);
+        free(obj_files[i]);
+    }
+    free(asm_abs);
+    free(obj_files);
+
+    if (!script_ok) {
+        remove_work_dir(work_dir);
+        return 1;
     }
 
     char *old_tmp = _strdup(getenv("TMP") ? getenv("TMP") : "");

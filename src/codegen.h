@@ -22,5 +22,6 @@ void codegen_set_ir_dump(int enabled, int user_stmt_start);
 /* 登记输入文件路径：语义阶段（irgen）的诊断用它输出 `<文件>:<行>: error: …`。
  * 传 NULL 时诊断退化为 `error: …`。 */
 void codegen_set_source_path(const char *path);
+void codegen_set_unit_mode(int is_library_unit, int emit_package_publics);
 
 #endif

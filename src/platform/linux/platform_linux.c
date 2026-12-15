@@ -19,6 +19,11 @@ int platform_assemble_link(const char *asm_file, const char *exe_name) {
     return linux_assemble_link(asm_file, exe_name);
 }
 
+int platform_assemble_link_many(const char **asm_files, int asm_count, const char *exe_name) {
+    if (!asm_files || asm_count <= 0) return 1;
+    return linux_assemble_link(asm_files[0], exe_name);
+}
+
 const char *platform_default_exe_name(const char *input_file) {
     static char name[512];
     const char *basename = strrchr(input_file, '/');

@@ -146,12 +146,27 @@ static int is_masm_local_runtime(const char *name) {
            strcmp(name, "memcmp") == 0;
 }
 
-static void masm_code_header(CodeBuf *cb, char (*externs)[64], int count,
-                             BackendNameFilter need_extern_decl) {
+static void masm_emit_externs(CodeBuf *cb, char (*externs)[64], int count,
+                              BackendNameFilter need_extern_decl) {
     for (int i = 0; i < count; i++) {
         if (!is_masm_local_runtime(externs[i]) && need_extern_decl(externs[i]))
             buf_appendf(cb, "EXTERN %s:PROC\n", externs[i]);
     }
+}
+
+static void masm_library_code_header(CodeBuf *cb, char (*externs)[64], int count,
+                                     BackendNameFilter need_extern_decl) {
+    masm_emit_externs(cb, externs, count, need_extern_decl);
+    buf_append(cb, "    .code\n\n");
+}
+
+static void masm_library_trailer(CodeBuf *cb) {
+    buf_append(cb, "\nEND\n");
+}
+
+static void masm_code_header(CodeBuf *cb, char (*externs)[64], int count,
+                             BackendNameFilter need_extern_decl) {
+    masm_emit_externs(cb, externs, count, need_extern_decl);
     buf_append(cb, "PUBLIC main\n");
     buf_append(cb, "PUBLIC matum_start\n");
     buf_append(cb, "    .code\n\n");
@@ -620,4 +635,6 @@ const Backend backend_masm = {
     masm_data_int,
     masm_bss_var,
     masm_bss_array,
+    masm_library_code_header,
+    masm_library_trailer,
 };

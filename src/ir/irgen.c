@@ -334,7 +334,10 @@ static void collect_symbols(ASTNode *program) {
             add_name(&g_user_funcs, &g_user_func_count, &g_user_func_cap, stmt->func_name);
         } else if (stmt->type == AST_EXTERN_DECL) {
             add_function_symbol(stmt);
-            add_name(&g_externs, &g_extern_count, &g_extern_cap, stmt->func_name);
+            if (stmt->is_extern_decl == 2)
+                add_name(&g_user_funcs, &g_user_func_count, &g_user_func_cap, stmt->func_name);
+            else
+                add_name(&g_externs, &g_extern_count, &g_extern_cap, stmt->func_name);
         } else if (stmt->type == AST_ARRAY_DECL) {
             add_global_array_named(stmt->array_name, stmt->var_type);
         } else if (stmt->type == AST_VAR_DECL) {
@@ -932,7 +935,7 @@ static void call_sym_from_decl(ASTNode *decl, IrInstr *in) {
     in->sym_overloaded = (symbol && symbol->overload_count > 1) ? 1 : 0;
     in->sym_overload_index = symbol ? symbol->overload_index : 0;
     in->sym_is_user = decl ? is_user_func(decl->func_name) : 0;
-    in->sym_plain_extern = (decl && decl->type == AST_EXTERN_DECL && decl->is_extern_decl)
+    in->sym_plain_extern = (decl && decl->type == AST_EXTERN_DECL && decl->is_extern_decl == 1)
                                ? 1 : 0;
 }
 
@@ -1930,8 +1933,9 @@ static void lower_function(ASTNode *decl, int from_input) {
     fn->sym_overloaded = (symbol && symbol->overload_count > 1) ? 1 : 0;
     fn->sym_overload_index = symbol ? symbol->overload_index : 0;
     fn->sym_is_user = is_user_func(decl->func_name);
-    fn->sym_plain_extern = (decl->type == AST_EXTERN_DECL && decl->is_extern_decl)
+    fn->sym_plain_extern = (decl->type == AST_EXTERN_DECL && decl->is_extern_decl == 1)
                                ? 1 : 0;
+    fn->is_exported = decl->is_exported;
 
     fn->ret_type = decl->func_ret_type;
     fn->ret_struct = decl->ret_struct_name;

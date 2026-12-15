@@ -824,13 +824,103 @@ int main(int argc, char **argv) {
     ASTNode *ast = NULL;
     int module_had_error = 0;
     if (have_pkg_manifest) {
-        ast = module_load_package(manifest_file, &pkg_manifest, &module_had_error);
+        PackageBuild pkg_build;
+        int ok = module_build_package(manifest_file, &pkg_manifest, &pkg_build);
         manifest_free(&pkg_manifest);
-        if (module_had_error || !ast) {
+        if (!ok || pkg_build.count <= 0) {
             fprintf(stderr, "compilation aborted due to module errors.\n");
+            module_package_build_free(&pkg_build);
             ast_free(runtime_ast);
             return 1;
         }
+
+        const char *ref_out = output_asm ? output_asm : output_exe;
+        char out_dir[1024] = ".";
+        if (ref_out) {
+            const char *s1 = strrchr(ref_out, '/');
+            const char *s2 = strrchr(ref_out, '\\');
+            const char *sep = (s2 && (!s1 || s2 > s1)) ? s2 : s1;
+            if (sep && sep > ref_out) {
+                size_t len = (size_t)(sep - ref_out);
+                if (len >= sizeof(out_dir)) len = sizeof(out_dir) - 1;
+                memcpy(out_dir, ref_out, len);
+                out_dir[len] = '\0';
+            }
+        }
+
+        const char *asm_ext = platform_asm_ext();
+        char **asm_paths = (char **)calloc((size_t)pkg_build.count, sizeof(char *));
+        int build_ok = (asm_paths != NULL);
+        for (int u = 0; u < pkg_build.count && build_ok; u++) {
+            ModuleUnit *unit = &pkg_build.units[u];
+            char mtmi_path[1024];
+            snprintf(mtmi_path, sizeof(mtmi_path), "%s/%s.mtmi", out_dir, unit->name);
+            if (!write_file(mtmi_path, unit->mtmi_text ? unit->mtmi_text : "")) {
+                fprintf(stderr, "error: failed to write interface file '%s'\n", mtmi_path);
+                build_ok = 0;
+                break;
+            }
+
+            ASTNode *compile_ast = unit->ast;
+            ASTNode *entry_merged = NULL;
+            if (unit->is_entry) {
+                entry_merged = ast_new_program();
+                entry_merged->module_name = unit->ast->module_name ? strdup(unit->ast->module_name) : NULL;
+                for (int i = 0; i < runtime_ast->stmt_count; i++)
+                    ast_add_stmt(entry_merged, runtime_ast->stmts[i]);
+                for (int i = 0; i < unit->ast->stmt_count; i++)
+                    ast_add_stmt(entry_merged, unit->ast->stmts[i]);
+                free(runtime_ast->stmts);
+                free(runtime_ast->module_name);
+                free(runtime_ast);
+                runtime_ast = NULL;
+                free(unit->ast->stmts);
+                free(unit->ast->module_name);
+                free(unit->ast);
+                unit->ast = entry_merged;
+                compile_ast = entry_merged;
+            }
+
+            codegen_set_unit_mode(unit->is_entry ? 0 : 1, 1);
+            codegen_set_source_path(manifest_file);
+            char *u_asm = codegen_generate(compile_ast, platform_codegen_target());
+            codegen_set_unit_mode(0, 0);
+            if (codegen_had_error() || !u_asm) {
+                free(u_asm);
+                build_ok = 0;
+                break;
+            }
+
+            asm_paths[u] = (char *)malloc(1024);
+            if (!asm_paths[u]) {
+                free(u_asm);
+                build_ok = 0;
+                break;
+            }
+            snprintf(asm_paths[u], 1024, "%s/%s%s", out_dir, unit->name, asm_ext);
+            if (!write_file(asm_paths[u], u_asm)) {
+                fprintf(stderr, "error: failed to write assembly file '%s'\n", asm_paths[u]);
+                free(u_asm);
+                build_ok = 0;
+                break;
+            }
+            free(u_asm);
+        }
+
+        if (build_ok && !asm_only) {
+            const char *exe_name = output_exe ? output_exe : platform_default_exe_name(manifest_file);
+            if (platform_assemble_link_many((const char **)asm_paths, pkg_build.count, exe_name) != 0) {
+                fprintf(stderr, "error: compilation failed\n");
+                build_ok = 0;
+            }
+        }
+
+        for (int u = 0; u < pkg_build.count; u++)
+            free(asm_paths ? asm_paths[u] : NULL);
+        free(asm_paths);
+        module_package_build_free(&pkg_build);
+        ast_free(runtime_ast);
+        return build_ok ? 0 : 1;
     } else {
         Lexer *lex = lexer_new(source, input_file);
         int token_count;

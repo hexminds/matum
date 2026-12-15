@@ -126,4 +126,75 @@ if (-not $pass) {
     Write-Host "    actual  : $actual (compExit=$compExit, runExit=$runExit)" -ForegroundColor DarkGray
 }
 
+# TC-0043: .mtmi interface file emission & determinism test
+$mtmiDir = Join-Path $RootDir "build\_multimod_mtmi_tmp"
+if (Test-Path $mtmiDir) { Remove-Item $mtmiDir -Recurse -Force -ErrorAction SilentlyContinue }
+New-Item -ItemType Directory -Path $mtmiDir -Force | Out-Null
+$mtmiExe = Join-Path $mtmiDir "pkg_ok.exe"
+$mtmiAsm = Join-Path $mtmiDir "pkg_ok.asm"
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$mOut = & $Compiler --manifest $pkgManifest -c $mtmiAsm -o $mtmiExe 2>&1
+$mExit = $LASTEXITCODE
+$coreMtmi = Join-Path $mtmiDir "core_mod.mtmi"
+$appMtmi = Join-Path $mtmiDir "app.mtmi"
+$coreAsm = Join-Path $mtmiDir "core_mod.asm"
+$appAsm = Join-Path $mtmiDir "app.asm"
+$mtmiOk = $false
+$mtmiActual = ""
+if ($mExit -eq 0 -and (Test-Path $coreMtmi) -and (Test-Path $appMtmi) -and (Test-Path $coreAsm) -and (Test-Path $appAsm)) {
+    $coreText = [System.IO.File]::ReadAllText($coreMtmi, [System.Text.Encoding]::UTF8)
+    $appText = [System.IO.File]::ReadAllText($appMtmi, [System.Text.Encoding]::UTF8)
+    $hasExports = ($coreText -match "core_compute") -and ($coreText -match "Pair") -and ($appText -match "main")
+    $noPrivate = -not ($coreText -match "helper_add") -and -not ($coreText -match "secret_bias")
+    $mtmiOk = $hasExports -and $noPrivate
+    $mtmiActual = "core.mtmi=$($coreText.Length)B, app.mtmi=$($appText.Length)B, exports=$hasExports, noPrivate=$noPrivate"
+} else {
+    $mtmiActual = "exit=$mExit coreMtmi=$(Test-Path $coreMtmi) appMtmi=$(Test-Path $appMtmi) coreAsm=$(Test-Path $coreAsm) appAsm=$(Test-Path $appAsm) out=$((($mOut|Out-String)).Trim())"
+}
+$sw.Stop()
+if ($mtmiOk) { $result.Passed++ } else { $result.Failed++ }
+$result.Total++
+$result.Results = @($result.Results) + @(@{
+    Name = "multimod/mtmi_emit"; Type = "cli"; Expected = "core_mod.mtmi & app.mtmi + per-module .asm"; Actual = $mtmiActual
+    Status = if ($mtmiOk) { "PASS" } else { "FAIL" }; Duration = $sw.ElapsedMilliseconds; Source = ""
+    CompileCommand = "$Compiler --manifest tests/multimod/pkg_ok/matum.toml -c $mtmiAsm -o $mtmiExe"
+    RunCommand = ""; Input = ""; CompileOutput = $mtmiActual; Tokens = ""; Ast = ""; Ir = ""
+})
+Write-Host ("  multimod/mtmi_emit ... " + $(if ($mtmiOk) { "PASS" } else { "FAIL" })) -ForegroundColor $(if ($mtmiOk) { "Green" } else { "Red" })
+if (-not $mtmiOk) { Write-Host "    actual: $mtmiActual" -ForegroundColor DarkGray }
+
+# TC-0043: separate compilation + tatum & tatum-link multi-object linking
+$oldTc = $env:MATUM_TOOLCHAIN
+$env:MATUM_TOOLCHAIN = "tatum"
+$tatumExe = Join-Path $mtmiDir "pkg_tatum.exe"
+$tatumAsm = Join-Path $mtmiDir "pkg_tatum.asm"
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$tCompOut = & $Compiler --manifest $pkgManifest -c $tatumAsm -o $tatumExe 2>&1
+$tCompExit = $LASTEXITCODE
+$tActual = ""
+$tRunExit = -1
+if ($tCompExit -eq 0 -and (Test-Path $tatumExe)) {
+    $tRunOut = & $tatumExe 2>&1
+    $tRunExit = $LASTEXITCODE
+    $tActual = (($tRunOut | Out-String) -replace "`r`n", "`n").Trim()
+} else {
+    $tActual = (($tCompOut | Out-String) -replace "`r`n", "`n").Trim()
+}
+$sw.Stop()
+$env:MATUM_TOOLCHAIN = $oldTc
+if (Test-Path $mtmiDir) { Remove-Item $mtmiDir -Recurse -Force -ErrorAction SilentlyContinue }
+
+$tPass = ($tCompExit -eq 0 -and $tRunExit -eq 0 -and $tActual -eq "42")
+if ($tPass) { $result.Passed++ } else { $result.Failed++ }
+$result.Total++
+$result.Results = @($result.Results) + @(@{
+    Name = "multimod/tatum_separate_link"; Type = "run"; Expected = "42"; Actual = $tActual
+    Status = if ($tPass) { "PASS" } else { "FAIL" }; Duration = $sw.ElapsedMilliseconds; Source = ""
+    CompileCommand = "MATUM_TOOLCHAIN=tatum $Compiler --manifest tests/multimod/pkg_ok/matum.toml -c $tatumAsm -o $tatumExe"
+    RunCommand = $tatumExe; Input = ""; CompileOutput = if ($tCompExit -eq 0) { "" } else { $tActual }
+    Tokens = ""; Ast = ""; Ir = ""
+})
+Write-Host ("  multimod/tatum_separate_link ... " + $(if ($tPass) { "PASS" } else { "FAIL" })) -ForegroundColor $(if ($tPass) { "Green" } else { "Red" })
+if (-not $tPass) { Write-Host "    actual: $tActual (compExit=$tCompExit, runExit=$tRunExit)" -ForegroundColor DarkGray }
+
 return $result
