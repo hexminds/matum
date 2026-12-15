@@ -101,19 +101,19 @@ function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): void {
             if (np != null) { np.ptr_depth = np.ptr_depth + 1; }
             parse_type_into(p, np);
             let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in pointer type");
-            return;
-        }
-        if (np != null) {
-            if (np.ptr_depth > 0) {
-                np.elem_tok = tidx;
-            } else {
-                np.type_tok = tidx;
+        } else {
+            if (np != null) {
+                if (np.ptr_depth > 0) {
+                    np.elem_tok = tidx;
+                } else {
+                    np.type_tok = tidx;
+                }
             }
-        }
-        if (cur_kind(p) == tokens::TK_LPAREN()) {
-            let _ = advance(p);
-            parse_type_into(p, null);
-            let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in type");
+            if (cur_kind(p) == tokens::TK_LPAREN()) {
+                let _ = advance(p);
+                parse_type_into(p, null);
+                let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in type");
+            }
         }
         while (cur_kind(p) == tokens::TK_LBRACKET()) {
             let _ = advance(p);

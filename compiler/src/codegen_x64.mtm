@@ -249,6 +249,8 @@ struct CodegenCtx {
     fn_ret_sidx: pointer(i32);
     fn_nodes: pointer(i32);
     fn_ret_type: pointer(i32);
+    fn_ret_ptr_depth: pointer(i32);
+    fn_ret_elem_size: pointer(i32);
     fn_is_overloaded: pointer(i32);
     fn_count: i32;
     // Enums (up to 64, variants up to 512)
@@ -393,6 +395,14 @@ function node_type_align(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i3
 function node_elem_size(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32 {
     if (np.ptr_depth > 1) { return 8; }
     if (np.ptr_depth == 1) {
+        if (np.elem_tok < 0) { return 8; }
+        return prim_size_span(cg, tok_off(cg, np.elem_tok), tok_len(cg, np.elem_tok));
+    }
+    return node_type_size(cg, np);
+}
+
+function node_base_elem_size(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32 {
+    if (np.ptr_depth > 0) {
         if (np.elem_tok < 0) { return 8; }
         return prim_size_span(cg, tok_off(cg, np.elem_tok), tok_len(cg, np.elem_tok));
     }
@@ -972,6 +982,8 @@ function decoded_str_len(buf: pointer(byte), off: i32, len: i32): i32 {
     return n;
 }
 
+function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_err: i32): i32;
+
 function expr_ptr_depth(cg: pointer(CodegenCtx), idx: i32): i32 {
     if (idx < 0) { return 0; }
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
@@ -980,8 +992,26 @@ function expr_ptr_depth(cg: pointer(CodegenCtx), idx: i32): i32 {
         if (li >= 0) { return dereference(cg.loc_ptr_depth + li); }
     } elseif (np.kind == ast::AST_CAST()) {
         return np.ptr_depth;
+    } elseif (np.kind == ast::AST_CALL()) {
+        let fi: i32 = resolve_func_call(cg, idx, 0);
+        if (fi >= 0) { return dereference(cg.fn_ret_ptr_depth + fi); }
+    } elseif (np.kind == ast::AST_INDEX()) {
+        let base_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (base_np != null && base_np.kind == ast::AST_IDENT()) {
+            let li: i32 = find_local_idx(cg, base_np.text_off, base_np.text_len);
+            if (li >= 0) {
+                if (dereference(cg.loc_is_arr + li) != 0) { return dereference(cg.loc_ptr_depth + li); }
+                let d: i32 = dereference(cg.loc_ptr_depth + li);
+                if (d > 0) { return d - 1; }
+            }
+        }
     } elseif (np.kind == ast::AST_UNARY()) {
         if (np.tok_idx >= 0 && tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address")) {
+            let inner: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+            if (inner != null && inner.kind == ast::AST_IDENT()) {
+                let li: i32 = find_local_idx(cg, inner.text_off, inner.text_len);
+                if (li >= 0) { return dereference(cg.loc_ptr_depth + li) + 1; }
+            }
             return 1;
         }
         let d: i32 = expr_ptr_depth(cg, np.a);
@@ -998,22 +1028,48 @@ function expr_ptr_depth(cg: pointer(CodegenCtx), idx: i32): i32 {
     return 0;
 }
 
-function expr_pointee_size(cg: pointer(CodegenCtx), idx: i32): i32 {
+function expr_pointee_base_size(cg: pointer(CodegenCtx), idx: i32): i32 {
     if (idx < 0) { return 8; }
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (np.kind == ast::AST_IDENT()) {
         let li: i32 = find_local_idx(cg, np.text_off, np.text_len);
         if (li >= 0) { return dereference(cg.loc_elem_sizes + li); }
+        let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
+        if (gi >= 0) { return dereference(cg.glob_sizes + gi); }
     } elseif (np.kind == ast::AST_CAST()) {
-        return node_elem_size(cg, np);
+        return node_base_elem_size(cg, np);
+    } elseif (np.kind == ast::AST_CALL()) {
+        let fi: i32 = resolve_func_call(cg, idx, 0);
+        if (fi >= 0) { return dereference(cg.fn_ret_elem_size + fi); }
+    } elseif (np.kind == ast::AST_INDEX()) {
+        return expr_pointee_base_size(cg, np.a);
+    } elseif (np.kind == ast::AST_UNARY()) {
+        if (np.tok_idx >= 0 && tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address")) {
+            let inner: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+            if (inner != null && inner.kind == ast::AST_IDENT()) {
+                let li: i32 = find_local_idx(cg, inner.text_off, inner.text_len);
+                if (li >= 0) { return dereference(cg.loc_elem_sizes + li); }
+                let gi: i32 = find_global_idx(cg, inner.text_off, inner.text_len);
+                if (gi >= 0) { return dereference(cg.glob_sizes + gi); }
+            }
+            if (inner != null && inner.kind == ast::AST_INDEX()) {
+                return expr_pointee_base_size(cg, inner.a);
+            }
+        }
+        return expr_pointee_base_size(cg, np.a);
     } elseif (np.kind == ast::AST_BINARY()) {
-        return expr_pointee_size(cg, np.a);
+        return expr_pointee_base_size(cg, np.a);
     } elseif (np.kind == ast::AST_FIELD()) {
         let si: i32 = expr_struct_idx(cg, np.a);
         let fi: i32 = find_struct_field(cg, si, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
         if (fi >= 0) { return dereference(cg.sr.fld_elem_sizes + fi); }
     }
     return 8;
+}
+
+function expr_pointee_size(cg: pointer(CodegenCtx), idx: i32): i32 {
+    if (expr_ptr_depth(cg, idx) > 1) { return 8; }
+    return expr_pointee_base_size(cg, idx);
 }
 
 function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_err: i32): i32;
@@ -1099,6 +1155,7 @@ function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
             if (li >= 0) {
                 elem_sz = dereference(cg.loc_elem_sizes + li);
                 if (dereference(cg.loc_is_arr + li)) {
+                    if (dereference(cg.loc_ptr_depth + li) > 0) { elem_sz = 8; }
                     ab_str(ab, "    lea rax, [rbp - ");
                     ab_int(ab, cast(i64, dereference(cg.loc_slots + li)));
                     ab_str(ab, "]\n");
@@ -1743,15 +1800,20 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         }
 
         let ptr_d: i32 = expr_ptr_depth(cg, np.a);
+        let ptr_db: i32 = expr_ptr_depth(cg, np.b);
         let p_scale: i32 = 1;
-        if (ptr_d > 0 && (opk == tokens::TK_PLUS() || opk == tokens::TK_MINUS())) {
+        let is_ptr_diff: i32 = 0;
+        if (ptr_d > 0 && ptr_db > 0 && opk == tokens::TK_MINUS()) {
+            p_scale = expr_pointee_size(cg, np.a);
+            is_ptr_diff = 1;
+        } elseif (ptr_d > 0 && (opk == tokens::TK_PLUS() || opk == tokens::TK_MINUS())) {
             p_scale = expr_pointee_size(cg, np.a);
         }
 
         emit_expr(cg, np.a);
         ab_str(ab, "    push rax\n");
         emit_expr(cg, np.b);
-        if (p_scale > 1) {
+        if (p_scale > 1 && is_ptr_diff == 0) {
             ab_str(ab, "    imul rax, ");
             ab_int(ab, cast(i64, p_scale));
             ab_ch(ab, 10);
@@ -1759,7 +1821,14 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         ab_str(ab, "    mov rcx, rax\n    pop rax\n");
 
         if (opk == tokens::TK_PLUS()) { ab_str(ab, "    add rax, rcx\n"); }
-        elseif (opk == tokens::TK_MINUS()) { ab_str(ab, "    sub rax, rcx\n"); }
+        elseif (opk == tokens::TK_MINUS()) {
+            ab_str(ab, "    sub rax, rcx\n");
+            if (is_ptr_diff != 0 && p_scale > 1) {
+                ab_str(ab, "    cqo\n    mov rcx, ");
+                ab_int(ab, cast(i64, p_scale));
+                ab_str(ab, "\n    idiv rcx\n");
+            }
+        }
         elseif (opk == tokens::TK_STAR()) { ab_str(ab, "    imul rax, rcx\n"); }
         elseif (opk == tokens::TK_SLASH()) { ab_str(ab, "    cqo\n    idiv rcx\n"); }
         elseif (opk == tokens::TK_PERCENT()) { ab_str(ab, "    cqo\n    idiv rcx\n    mov rax, rdx\n"); }
@@ -1813,9 +1882,18 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             let is_str_byte: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "str_byte_at");
             let is_str_eq: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "str_eq");
             let is_str_slice: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "str_slice");
+            let is_mem_copy: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "memory_copy");
+            let is_mem_move: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "memory_move");
+            let is_mem_set: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "memory_set");
+            let is_mem_cmp: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "memory_compare");
+            let is_bb_app: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "byte_buffer_append");
+            let is_bb_read: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "byte_buffer_read");
+            let is_bb_write: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "byte_buffer_write");
             let is_file_close: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "__file_close");
             let resolved_fi: i32 = -1;
-            if (is_str_len == 0 && is_str_byte == 0 && is_str_eq == 0 && is_str_slice == 0 && is_file_close == 0) {
+            if (is_str_len == 0 && is_str_byte == 0 && is_str_eq == 0 && is_str_slice == 0 &&
+                is_mem_copy == 0 && is_mem_move == 0 && is_mem_set == 0 && is_mem_cmp == 0 &&
+                is_bb_app == 0 && is_bb_read == 0 && is_bb_write == 0 && is_file_close == 0) {
                 resolved_fi = resolve_func_call(cg, idx, 1);
                 if (resolved_fi < 0) {
                     add_extern_unique(cg, cname_off, cname_len);
@@ -1845,6 +1923,13 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 elseif (is_str_byte) { ab_str(ab, "__matum_str_byte_at"); }
                 elseif (is_str_eq) { ab_str(ab, "__matum_str_eq"); }
                 elseif (is_str_slice) { ab_str(ab, "__matum_str_slice"); }
+                elseif (is_mem_copy) { ab_str(ab, "__matum_mem_copy"); }
+                elseif (is_mem_move) { ab_str(ab, "__matum_mem_move"); }
+                elseif (is_mem_set) { ab_str(ab, "__matum_mem_set"); }
+                elseif (is_mem_cmp) { ab_str(ab, "__matum_mem_cmp"); }
+                elseif (is_bb_app) { ab_str(ab, "__matum_bb_append"); }
+                elseif (is_bb_read) { ab_str(ab, "__matum_bb_read"); }
+                elseif (is_bb_write) { ab_str(ab, "__matum_bb_write"); }
                 elseif (is_file_close) { ab_str(ab, "CloseHandle"); }
                 elseif (resolved_fi >= 0) { ab_fn_sym(cg, ab, resolved_fi); }
                 else { ab_span(ab, cg.src, cname_off, cname_len); }
@@ -2293,12 +2378,16 @@ function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             if (np.a >= 0) { emit_expr(cg, np.a); }
             return;
         }
-        let elem_sz: i32 = node_elem_size(cg, np);
+        let elem_sz: i32 = node_base_elem_size(cg, np);
         let is_arr: i32 = 0;
         let total_sz: i32 = node_type_size(cg, np);
         if (np.arr_len > 0) {
             is_arr = 1;
-            total_sz = elem_sz * np.arr_len;
+            if (np.ptr_depth > 0) {
+                total_sz = 8 * np.arr_len;
+            } else {
+                total_sz = elem_sz * np.arr_len;
+            }
         }
         let sidx: i32 = node_struct_idx(cg, np);
         let slot: i32 = add_local_ex(cg, name_off, name_len, total_sz, elem_sz, is_arr, np.ptr_depth, sidx);
@@ -2493,7 +2582,7 @@ function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
         let pp: pointer(ast::AstNode) = ast::ast_get(cg.pool, prm);
         let po: i32 = tok_off(cg, pp.tok_idx);
         let pl: i32 = tok_len(cg, pp.tok_idx);
-        let elem_sz: i32 = node_elem_size(cg, pp);
+        let elem_sz: i32 = node_base_elem_size(cg, pp);
         let sz: i32 = node_type_size(cg, pp);
         let sidx: i32 = node_struct_idx(cg, pp);
         let slot: i32 = add_local_ex(cg, po, pl, sz, elem_sz, 0, pp.ptr_depth, sidx);
@@ -2766,6 +2855,128 @@ function emit_runtime_helpers(ab: pointer(AsmBuf)): void {
     ab_str(ab, "    pop rbx\n");
     ab_str(ab, "    ret\n");
     ab_str(ab, "__matum_str_slice ENDP\n\n");
+
+    ab_str(ab, "__matum_mem_copy PROC\n");
+    ab_str(ab, "    mov rax, rcx\n");
+    ab_str(ab, "    test r8, r8\n");
+    ab_str(ab, "    jle __mmc_done\n");
+    ab_str(ab, "    xor r9d, r9d\n");
+    ab_str(ab, "__mmc_loop:\n");
+    ab_str(ab, "    mov r10b, byte ptr [rdx + r9]\n");
+    ab_str(ab, "    mov byte ptr [rcx + r9], r10b\n");
+    ab_str(ab, "    inc r9\n");
+    ab_str(ab, "    cmp r9, r8\n");
+    ab_str(ab, "    jl __mmc_loop\n");
+    ab_str(ab, "__mmc_done:\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_mem_copy ENDP\n\n");
+
+    ab_str(ab, "__matum_mem_move PROC\n");
+    ab_str(ab, "    mov rax, rcx\n");
+    ab_str(ab, "    test r8, r8\n");
+    ab_str(ab, "    jle __mmm_done\n");
+    ab_str(ab, "    cmp rcx, rdx\n");
+    ab_str(ab, "    je __mmm_done\n");
+    ab_str(ab, "    jb __mmm_fwd\n");
+    ab_str(ab, "__mmm_bwd:\n");
+    ab_str(ab, "    dec r8\n");
+    ab_str(ab, "    mov r10b, byte ptr [rdx + r8]\n");
+    ab_str(ab, "    mov byte ptr [rcx + r8], r10b\n");
+    ab_str(ab, "    test r8, r8\n");
+    ab_str(ab, "    jnz __mmm_bwd\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__mmm_fwd:\n");
+    ab_str(ab, "    xor r9d, r9d\n");
+    ab_str(ab, "__mmm_floop:\n");
+    ab_str(ab, "    mov r10b, byte ptr [rdx + r9]\n");
+    ab_str(ab, "    mov byte ptr [rcx + r9], r10b\n");
+    ab_str(ab, "    inc r9\n");
+    ab_str(ab, "    cmp r9, r8\n");
+    ab_str(ab, "    jl __mmm_floop\n");
+    ab_str(ab, "__mmm_done:\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_mem_move ENDP\n\n");
+
+    ab_str(ab, "__matum_mem_set PROC\n");
+    ab_str(ab, "    mov rax, rcx\n");
+    ab_str(ab, "    test r8, r8\n");
+    ab_str(ab, "    jle __mms_done\n");
+    ab_str(ab, "    xor r9d, r9d\n");
+    ab_str(ab, "__mms_loop:\n");
+    ab_str(ab, "    mov byte ptr [rcx + r9], dl\n");
+    ab_str(ab, "    inc r9\n");
+    ab_str(ab, "    cmp r9, r8\n");
+    ab_str(ab, "    jl __mms_loop\n");
+    ab_str(ab, "__mms_done:\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_mem_set ENDP\n\n");
+
+    ab_str(ab, "__matum_mem_cmp PROC\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    test r8, r8\n");
+    ab_str(ab, "    jle __mmcmp_done\n");
+    ab_str(ab, "    xor r9d, r9d\n");
+    ab_str(ab, "__mmcmp_loop:\n");
+    ab_str(ab, "    movzx r10d, byte ptr [rcx + r9]\n");
+    ab_str(ab, "    movzx r11d, byte ptr [rdx + r9]\n");
+    ab_str(ab, "    cmp r10d, r11d\n");
+    ab_str(ab, "    jl __mmcmp_lt\n");
+    ab_str(ab, "    jg __mmcmp_gt\n");
+    ab_str(ab, "    inc r9\n");
+    ab_str(ab, "    cmp r9, r8\n");
+    ab_str(ab, "    jl __mmcmp_loop\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__mmcmp_lt:\n");
+    ab_str(ab, "    mov rax, -1\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__mmcmp_gt:\n");
+    ab_str(ab, "    mov eax, 1\n");
+    ab_str(ab, "__mmcmp_done:\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_mem_cmp ENDP\n\n");
+
+    ab_str(ab, "__matum_bb_append PROC\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    test rdx, rdx\n");
+    ab_str(ab, "    js __mbba_done\n");
+    ab_str(ab, "    cmp rdx, r8\n");
+    ab_str(ab, "    jge __mbba_done\n");
+    ab_str(ab, "    test r9, r9\n");
+    ab_str(ab, "    js __mbba_done\n");
+    ab_str(ab, "    cmp r9, 255\n");
+    ab_str(ab, "    jg __mbba_done\n");
+    ab_str(ab, "    mov byte ptr [rcx + rdx], r9b\n");
+    ab_str(ab, "    mov eax, 1\n");
+    ab_str(ab, "__mbba_done:\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_bb_append ENDP\n\n");
+
+    ab_str(ab, "__matum_bb_read PROC\n");
+    ab_str(ab, "    mov rax, -1\n");
+    ab_str(ab, "    test r8, r8\n");
+    ab_str(ab, "    js __mbbr_done\n");
+    ab_str(ab, "    cmp r8, rdx\n");
+    ab_str(ab, "    jge __mbbr_done\n");
+    ab_str(ab, "    movzx eax, byte ptr [rcx + r8]\n");
+    ab_str(ab, "__mbbr_done:\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_bb_read ENDP\n\n");
+
+    ab_str(ab, "__matum_bb_write PROC\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    test r8, r8\n");
+    ab_str(ab, "    js __mbbw_done\n");
+    ab_str(ab, "    cmp r8, rdx\n");
+    ab_str(ab, "    jge __mbbw_done\n");
+    ab_str(ab, "    test r9, r9\n");
+    ab_str(ab, "    js __mbbw_done\n");
+    ab_str(ab, "    cmp r9, 255\n");
+    ab_str(ab, "    jg __mbbw_done\n");
+    ab_str(ab, "    mov byte ptr [rcx + r8], r9b\n");
+    ab_str(ab, "    mov eax, 1\n");
+    ab_str(ab, "__mbbw_done:\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_bb_write ENDP\n\n");
 }
 
 function emit_data_section(cg: pointer(CodegenCtx)): void {
@@ -2992,6 +3203,8 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.fn_ret_sidx = cast(pointer(i32), malloc(256 * 4));
     cg.fn_nodes = cast(pointer(i32), malloc(256 * 4));
     cg.fn_ret_type = cast(pointer(i32), malloc(256 * 4));
+    cg.fn_ret_ptr_depth = cast(pointer(i32), malloc(256 * 4));
+    cg.fn_ret_elem_size = cast(pointer(i32), malloc(256 * 4));
     cg.fn_is_overloaded = cast(pointer(i32), malloc(256 * 4));
     cg.fn_count = 0;
 
@@ -3071,6 +3284,8 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     defer free(cast(pointer(byte), cg.fn_ret_sidx));
     defer free(cast(pointer(byte), cg.fn_nodes));
     defer free(cast(pointer(byte), cg.fn_ret_type));
+    defer free(cast(pointer(byte), cg.fn_ret_ptr_depth));
+    defer free(cast(pointer(byte), cg.fn_ret_elem_size));
     defer free(cast(pointer(byte), cg.fn_is_overloaded));
     defer free(cast(pointer(byte), cg.en_offs));
     defer free(cast(pointer(byte), cg.en_lens));
@@ -3142,6 +3357,8 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                 dereference(cg.fn_ret_sidx + fi) = rsi;
                 dereference(cg.fn_nodes + fi) = cur;
                 dereference(cg.fn_ret_type + fi) = node_type_tag(address(cg), cp);
+                dereference(cg.fn_ret_ptr_depth + fi) = cp.ptr_depth;
+                dereference(cg.fn_ret_elem_size + fi) = node_base_elem_size(address(cg), cp);
                 dereference(cg.fn_is_overloaded + fi) = 0;
                 cg.fn_count = fi + 1;
             }
@@ -3241,6 +3458,13 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "EXTERN __matum_str_byte_at:PROC\n");
         ab_str(out_ab, "EXTERN __matum_str_eq:PROC\n");
         ab_str(out_ab, "EXTERN __matum_str_slice:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_mem_copy:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_mem_move:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_mem_set:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_mem_cmp:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_bb_append:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_bb_read:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_bb_write:PROC\n");
     }
     let ei: i32 = 0;
     while (ei < cg.ext_count) {
@@ -3269,6 +3493,13 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "PUBLIC __matum_str_byte_at\n");
         ab_str(out_ab, "PUBLIC __matum_str_eq\n");
         ab_str(out_ab, "PUBLIC __matum_str_slice\n");
+        ab_str(out_ab, "PUBLIC __matum_mem_copy\n");
+        ab_str(out_ab, "PUBLIC __matum_mem_move\n");
+        ab_str(out_ab, "PUBLIC __matum_mem_set\n");
+        ab_str(out_ab, "PUBLIC __matum_mem_cmp\n");
+        ab_str(out_ab, "PUBLIC __matum_bb_append\n");
+        ab_str(out_ab, "PUBLIC __matum_bb_read\n");
+        ab_str(out_ab, "PUBLIC __matum_bb_write\n");
     }
     fi = 0;
     while (fi < cg.fn_count) {
