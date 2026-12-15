@@ -1439,6 +1439,31 @@ function read_config_registry_root(cfg_path: pointer(byte), cfg_len: i32, out: p
     return 0;
 }
 
+function print_usage(): void {
+    println("matum compiler v0.0.1");
+    println("Usage: matumc [options] <input.mtm>");
+    println("Options:");
+    println("  -o <file>             Output executable name");
+    println("  -S                    Output assembly only, do not compile");
+    println("  -c <file>             Output assembly file name");
+    println("  --tokens              Print tokens (debug)");
+    println("  --ast                 Print AST (debug)");
+    println("  -L, --lib-path <dir>  Add a library search directory");
+    println("  --config <file>       Read library search directories / registry_root from JSON");
+    println("  --manifest <file>     Validate matum.toml or build package modules");
+    println("  --check-specs         Validate every 'dependencies' spec (requires --manifest)");
+    println("  --checksum <dir>      Print the source-tree SHA-256 checksum");
+    println("  --verify-lock <file>  Check matum.lock against manifest (requires --manifest)");
+    println("  --fetch               Resolve 'path:', 'registry:' and 'git:' dependencies");
+    println("  --registry <dir>      Local registry mirror root for 'registry:' deps");
+    println("  --lock <file>         Validate a matum.lock v1 file");
+    println("  --verbose             Verbose output");
+    println("  --help                Show this help");
+    println("Environment:");
+    println("  MATUM_LIB_PATH        Library search directories");
+    println("  MATUM_REGISTRY        Local registry mirror root for 'registry:' deps");
+}
+
 function main(): i32 {
     diag::diag_reset();
 
@@ -1503,7 +1528,7 @@ function main(): i32 {
         let arg_buf: char[512];
         let alen: i32 = sys::sys_argv(ai, arg_buf, 512);
         if (cstr_eq_lit(address(arg_buf[0]), alen, "--help") || cstr_eq_lit(address(arg_buf[0]), alen, "-h")) {
-            println("matumc - Matum compiler");
+            print_usage();
             return 0;
         }
         if (cstr_eq_lit(address(arg_buf[0]), alen, "--verbose")) {
@@ -1631,6 +1656,19 @@ function main(): i32 {
             clen = sys::sys_argv(ai + 1, c_buf, 512);
             ai = ai + 2;
             continue;
+        }
+        if (alen > 0 && cast(i32, arg_buf[0]) == 45) {
+            let p_str: String = "unknown option: ";
+            let p_len: i32 = str_len(p_str);
+            let ebuf: char[32];
+            let ei: i32 = 0;
+            while (ei < p_len) { ebuf[ei] = cast(byte, str_byte_at(p_str, ei)); ei = ei + 1; }
+            let wr: u32 = 0;
+            let _ = WriteFile(GetStdHandle(-12), address(ebuf[0]), cast(u32, p_len), address(wr), null);
+            let _ = WriteFile(GetStdHandle(-12), address(arg_buf[0]), cast(u32, alen), address(wr), null);
+            ebuf[0] = cast(byte, 10);
+            let _ = WriteFile(GetStdHandle(-12), address(ebuf[0]), cast(u32, 1), address(wr), null);
+            return 1;
         }
         add_input_path(path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_count), null, 0, address(arg_buf[0]), alen);
         ai = ai + 1;

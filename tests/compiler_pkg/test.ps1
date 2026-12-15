@@ -446,6 +446,15 @@ function main(): i32 {
     $astOut = (& $OutExe --ast $helloSrc 2>&1 | Out-String)
     $astOk = ($LASTEXITCODE -eq 0) -and ($astOut -match "=== AST ===") -and ($astOut -match "PROGRAM") -and ($astOut -match "FUNC_DEF")
     Add-Check "compiler_pkg/dump_ast" "run" "=== AST ===" $astOut.Trim() $astOk "--ast dump"
+
+    # 19. --help & unknown option
+    $helpOut = (& $OutExe --help 2>&1 | Out-String)
+    $helpOk = ($LASTEXITCODE -eq 0) -and ($helpOut -match "Usage:") -and ($helpOut -match "--manifest") -and ($helpOut -match "--fetch")
+    Add-Check "compiler_pkg/cli_help" "run" "Usage:" $helpOut.Trim() $helpOk "--help"
+
+    $unkOut = (& $OutExe --bogus-flag 2>&1 | Out-String)
+    $unkOk = ($LASTEXITCODE -ne 0) -and ($unkOut -match "unknown option: --bogus-flag")
+    Add-Check "compiler_pkg/cli_unknown_opt" "compile_error" "unknown option: --bogus-flag" $unkOut.Trim() $unkOk "--bogus-flag"
 } else {
     Add-Check "compiler_pkg/parse_hello" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/parse_self_realloc" "run" "ok" "skipped" $false ""
@@ -464,6 +473,8 @@ function main(): i32 {
     Add-Check "compiler_pkg/err_static_assert" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/manifest_self_build" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/dump_ast" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/cli_help" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/cli_unknown_opt" "compile_error" "unknown option:" "skipped" $false ""
 }
 
 return $result
