@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.93
+version: 0.94
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0075 落地 L2 `class` 面向对象（单继承、`new`/`delete`、方法分发与 `#[must_use]`）对齐。** 在 `compiler/src/ast.mtm` 与 `parser.mtm` 新增 `AST_OBJ_NEW`/`AST_OBJ_DEL`、`class Derived : Base { ... }` 单继承解析（拒绝 `struct` 继承与 `struct` 内方法）及 `#[must_use]` 目标/void 返回校验；在 `compiler/src/codegen_x64.mtm` 扩展 `StructReg` 记录 `st_is_class`/`st_base_idx` 与基类字段继承、实现 `<Class>__<method>` 注册与 `self` 隐式首参注入、`recv.method(args)` 沿继承链解析、`new`/`delete` 堆分配与 `init` 构造调用。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category class -NoReport` **16/16 全绿**、`must_use` **5/5 全绿**。
 
 > **TC-0074 落地 L2 文件 I/O 原语（`__file_open`/`__file_close`/`__file_read`/`__file_write`）与无定长数组参数 `T[]` 指针语义对齐。** 在 `compiler/src/codegen_x64.mtm` 新增 `__matum_file_open`（`CreateFileA`）、`__matum_file_close`（`CloseHandle`）、`__matum_file_read`（`ReadFile`）与 `__matum_file_write`（`WriteFile`）运行时原语及主/库单元 `EXTERN`/`PUBLIC` 分流，并将 `__file_*` 纳入 `is_builtin_extern` 与 `AST_CALL`（`String` 参数按首字段指针传参）；在 `compiler/src/parser.mtm` 为 `T[]` 无定长数组参数补齐 `elem_tok` 与 `ptr_depth` 推导，修复 `buf: char[]` 指针步长与 8 字节加载。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category sys_exec -NoReport` **1/1 全绿**、`control_flow` **1/1 全绿**。
 

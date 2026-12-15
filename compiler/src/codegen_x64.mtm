@@ -106,6 +106,8 @@ public struct StructReg {
     st_sizes: pointer(i32);
     st_aligns: pointer(i32);
     st_must_use: pointer(i32);
+    st_is_class: pointer(i32);
+    st_base_idx: pointer(i32);
     st_field_start: pointer(i32);
     st_field_count: pointer(i32);
     st_count: i32;
@@ -138,6 +140,8 @@ public function struct_reg_init(sr: pointer(StructReg)): void {
     sr.st_sizes = cast(pointer(i32), malloc(128 * 4));
     sr.st_aligns = cast(pointer(i32), malloc(128 * 4));
     sr.st_must_use = cast(pointer(i32), malloc(128 * 4));
+    sr.st_is_class = cast(pointer(i32), malloc(128 * 4));
+    sr.st_base_idx = cast(pointer(i32), malloc(128 * 4));
     sr.st_field_start = cast(pointer(i32), malloc(128 * 4));
     sr.st_field_count = cast(pointer(i32), malloc(128 * 4));
     sr.st_count = 0;
@@ -170,6 +174,8 @@ public function struct_reg_free(sr: pointer(StructReg)): void {
     if (sr.st_sizes != null) { free(cast(pointer(byte), sr.st_sizes)); }
     if (sr.st_aligns != null) { free(cast(pointer(byte), sr.st_aligns)); }
     if (sr.st_must_use != null) { free(cast(pointer(byte), sr.st_must_use)); }
+    if (sr.st_is_class != null) { free(cast(pointer(byte), sr.st_is_class)); }
+    if (sr.st_base_idx != null) { free(cast(pointer(byte), sr.st_base_idx)); }
     if (sr.st_field_start != null) { free(cast(pointer(byte), sr.st_field_start)); }
     if (sr.st_field_count != null) { free(cast(pointer(byte), sr.st_field_count)); }
     if (sr.fld_offs != null) { free(cast(pointer(byte), sr.fld_offs)); }
@@ -252,6 +258,7 @@ struct CodegenCtx {
     fn_ret_ptr_depth: pointer(i32);
     fn_ret_elem_size: pointer(i32);
     fn_is_overloaded: pointer(i32);
+    fn_owner_sidx: pointer(i32);
     fn_count: i32;
     cur_ret_sidx: i32;
     cur_sret_slot: i32;
@@ -273,6 +280,8 @@ struct CodegenCtx {
     st_sizes: pointer(i32);
     st_aligns: pointer(i32);
     st_must_use: pointer(i32);
+    st_is_class: pointer(i32);
+    st_base_idx: pointer(i32);
     st_field_start: pointer(i32);
     st_field_count: pointer(i32);
     st_count: i32;
@@ -550,6 +559,11 @@ function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
 
     let layout_mode: i32 = sp.flags % 4;
     let is_mu: i32 = (sp.flags / 4) % 2;
+    let is_cls: i32 = (sp.flags / 128) % 2;
+    let base_idx: i32 = -1;
+    if (sp.type_tok >= 0) {
+        base_idx = find_struct(cg, tok_off(cg, sp.type_tok), tok_len(cg, sp.type_tok));
+    }
 
     let fidxs: i32[128];
     let faligns: i32[128];
@@ -557,12 +571,14 @@ function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
     let cur: i32 = sp.child_head;
     while (cur >= 0 && nfields < 128) {
         let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
-        let al: i32 = node_type_align(cg, fp);
-        if (al > 8) { al = 8; }
-        if (al < 1) { al = 1; }
-        fidxs[nfields] = cur;
-        faligns[nfields] = al;
-        nfields = nfields + 1;
+        if (fp.kind == ast::AST_FIELD_DECL()) {
+            let al: i32 = node_type_align(cg, fp);
+            if (al > 8) { al = 8; }
+            if (al < 1) { al = 1; }
+            fidxs[nfields] = cur;
+            faligns[nfields] = al;
+            nfields = nfields + 1;
+        }
         cur = fp.next;
     }
 
@@ -587,6 +603,29 @@ function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
     let offset: i32 = 0;
     let max_align: i32 = 1;
     let fcount: i32 = 0;
+    if (base_idx >= 0) {
+        let bstart: i32 = dereference(sr.st_field_start + base_idx);
+        let bcnt: i32 = dereference(sr.st_field_count + base_idx);
+        let bi: i32 = 0;
+        while (bi < bcnt && sr.fld_count < 1024) {
+            let src_fi: i32 = bstart + bi;
+            let dst_fi: i32 = sr.fld_count;
+            dereference(sr.fld_offs + dst_fi) = dereference(sr.fld_offs + src_fi);
+            dereference(sr.fld_lens + dst_fi) = dereference(sr.fld_lens + src_fi);
+            dereference(sr.fld_byte_offs + dst_fi) = dereference(sr.fld_byte_offs + src_fi);
+            dereference(sr.fld_sizes + dst_fi) = dereference(sr.fld_sizes + src_fi);
+            dereference(sr.fld_elem_sizes + dst_fi) = dereference(sr.fld_elem_sizes + src_fi);
+            dereference(sr.fld_ptr_depth + dst_fi) = dereference(sr.fld_ptr_depth + src_fi);
+            dereference(sr.fld_struct_idx + dst_fi) = dereference(sr.fld_struct_idx + src_fi);
+            dereference(sr.fld_is_str + dst_fi) = dereference(sr.fld_is_str + src_fi);
+            dereference(sr.fld_type + dst_fi) = dereference(sr.fld_type + src_fi);
+            sr.fld_count = dst_fi + 1;
+            fcount = fcount + 1;
+            bi = bi + 1;
+        }
+        offset = dereference(sr.st_sizes + base_idx);
+        max_align = dereference(sr.st_aligns + base_idx);
+    }
     let k: i32 = 0;
     while (k < nfields && sr.fld_count < 1024) {
         let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, fidxs[k]);
@@ -625,6 +664,8 @@ function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
     dereference(sr.st_sizes + si) = offset;
     dereference(sr.st_aligns + si) = max_align;
     dereference(sr.st_must_use + si) = is_mu;
+    dereference(sr.st_is_class + si) = is_cls;
+    dereference(sr.st_base_idx + si) = base_idx;
     sr.st_count = si + 1;
 }
 
@@ -711,7 +752,10 @@ function find_struct_field(cg: pointer(CodegenCtx), si: i32, off: i32, len: i32)
 function find_local_idx(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
     let i: i32 = cg.loc_count - 1;
     while (i >= 0) {
-        if (span_eq(cg.src, dereference(cg.loc_offs + i), dereference(cg.loc_lens + i), off, len)) {
+        let lo: i32 = dereference(cg.loc_offs + i);
+        if (lo == -1) {
+            if (tokens::buf_eq_lit(cg.src, off, len, "self")) { return i; }
+        } elseif (span_eq(cg.src, lo, dereference(cg.loc_lens + i), off, len)) {
             return i;
         }
         i = i - 1;
@@ -1075,6 +1119,8 @@ function expr_ptr_depth(cg: pointer(CodegenCtx), idx: i32): i32 {
         if (li >= 0) { return dereference(cg.loc_ptr_depth + li); }
     } elseif (np.kind == ast::AST_CAST()) {
         return np.ptr_depth;
+    } elseif (np.kind == ast::AST_OBJ_NEW()) {
+        return 1;
     } elseif (np.kind == ast::AST_CALL()) {
         let fi: i32 = resolve_func_call(cg, idx, 0);
         if (fi >= 0) { return dereference(cg.fn_ret_ptr_depth + fi); }
@@ -1170,6 +1216,8 @@ function expr_struct_idx(cg: pointer(CodegenCtx), idx: i32): i32 {
         if (fi >= 0) { return dereference(cg.fn_ret_sidx + fi); }
     } elseif (np.kind == ast::AST_CAST()) {
         return node_struct_idx(cg, np);
+    } elseif (np.kind == ast::AST_OBJ_NEW()) {
+        return find_struct(cg, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
     } elseif (np.kind == ast::AST_UNARY()) {
         return expr_struct_idx(cg, np.a);
     } elseif (np.kind == ast::AST_FIELD()) {
@@ -1424,6 +1472,13 @@ function is_masm_kw_sym(src: pointer(byte), off: i32, len: i32): i32 {
 }
 
 function ab_fn_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), fi: i32): void {
+    let owner: i32 = dereference(cg.fn_owner_sidx + fi);
+    if (owner >= 0) {
+        ab_span(ab, cg.sr.names, dereference(cg.sr.st_offs + owner), dereference(cg.sr.st_lens + owner));
+        ab_str(ab, "__");
+        ab_span(ab, cg.src, dereference(cg.fn_offs + fi), dereference(cg.fn_lens + fi));
+        return;
+    }
     let fo: i32 = dereference(cg.fn_offs + fi);
     let fl: i32 = dereference(cg.fn_lens + fi);
     if (is_masm_kw_sym(cg.src, fo, fl) != 0) { ab_str(ab, "mtm_fn_"); }
@@ -1582,6 +1637,38 @@ function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: pointer(i32)
     return TY_I32();
 }
 
+function resolve_method(cg: pointer(CodegenCtx), sidx: i32, moff: i32, mlen: i32): i32 {
+    let cur_si: i32 = sidx;
+    while (cur_si >= 0) {
+        let i: i32 = 0;
+        while (i < cg.fn_count) {
+            if (dereference(cg.fn_owner_sidx + i) == cur_si &&
+                span_eq(cg.src, dereference(cg.fn_offs + i), dereference(cg.fn_lens + i), moff, mlen)) {
+                return i;
+            }
+            i = i + 1;
+        }
+        cur_si = dereference(cg.sr.st_base_idx + cur_si);
+    }
+    return -1;
+}
+
+function resolve_method_lit(cg: pointer(CodegenCtx), sidx: i32, name: String): i32 {
+    let cur_si: i32 = sidx;
+    while (cur_si >= 0) {
+        let i: i32 = 0;
+        while (i < cg.fn_count) {
+            if (dereference(cg.fn_owner_sidx + i) == cur_si &&
+                tokens::buf_eq_lit(cg.src, dereference(cg.fn_offs + i), dereference(cg.fn_lens + i), name)) {
+                return i;
+            }
+            i = i + 1;
+        }
+        cur_si = dereference(cg.sr.st_base_idx + cur_si);
+    }
+    return -1;
+}
+
 function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_err: i32): i32 {
     if (call_idx < 0) { return -1; }
     let call_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, call_idx);
@@ -1593,6 +1680,10 @@ function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_err: i32
         cname_off = callee.text_off;
         cname_len = callee.text_len;
     } elseif (callee != null && callee.kind == ast::AST_FIELD() && callee.tok_idx >= 0) {
+        let recv_si: i32 = expr_struct_idx(cg, callee.a);
+        if (recv_si >= 0) {
+            return resolve_method(cg, recv_si, tok_off(cg, callee.tok_idx), tok_len(cg, callee.tok_idx));
+        }
         cname_off = tok_off(cg, callee.tok_idx);
         cname_len = tok_len(cg, callee.tok_idx);
     }
@@ -1603,7 +1694,8 @@ function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_err: i32
     let overload_count: i32 = 0;
     let i: i32 = 0;
     while (i < cg.fn_count) {
-        if (span_eq(cg.src, dereference(cg.fn_offs + i), dereference(cg.fn_lens + i), cname_off, cname_len)) {
+        if (dereference(cg.fn_owner_sidx + i) < 0 &&
+            span_eq(cg.src, dereference(cg.fn_offs + i), dereference(cg.fn_lens + i), cname_off, cname_len)) {
             overload_count = overload_count + 1;
             single_match = i;
         }
@@ -1905,6 +1997,68 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         ab_str(ab, "    mov rax, ");
         ab_int(ab, cast(i64, al));
         ab_ch(ab, 10);
+        return;
+    }
+
+    if (np.kind == ast::AST_OBJ_NEW()) {
+        let sidx: i32 = find_struct(cg, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
+        if (sidx < 0 || dereference(cg.sr.st_is_class + sidx) == 0) {
+            diag::diag_error(np.line, 0, "new on unknown class");
+            ab_str(ab, "    xor eax, eax\n");
+            return;
+        }
+        let sz: i32 = dereference(cg.sr.st_sizes + sidx);
+        if (sz < 8) { sz = 8; }
+        cg.next_slot = cg.next_slot + 8;
+        let ptr_slot: i32 = cg.next_slot;
+        ab_str(ab, "    mov rcx, ");
+        ab_int(ab, cast(i64, sz));
+        ab_str(ab, "\n    sub rsp, 32\n    call malloc\n    add rsp, 32\n    mov qword ptr [rbp - ");
+        ab_int(ab, cast(i64, ptr_slot));
+        ab_str(ab, "], rax\n    mov rcx, rax\n    xor edx, edx\n    mov r8, ");
+        ab_int(ab, cast(i64, sz));
+        ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n");
+
+        let init_fi: i32 = resolve_method_lit(cg, sidx, "init");
+        let nargs: i32 = 0;
+        let acur: i32 = np.child_head;
+        while (acur >= 0) {
+            nargs = nargs + 1;
+            let anp: pointer(ast::AstNode) = ast::ast_get(cg.pool, acur);
+            acur = anp.next;
+        }
+        if (init_fi < 0) {
+            if (nargs > 0) {
+                diag::diag_error(np.line, 0, "class has no init method to accept constructor arguments");
+            }
+        } else {
+            ab_str(ab, "    mov rax, qword ptr [rbp - ");
+            ab_int(ab, cast(i64, ptr_slot));
+            ab_str(ab, "]\n    push rax\n");
+            let ac: i32 = 1;
+            acur = np.child_head;
+            while (acur >= 0 && ac < 4) {
+                if (expr_struct_idx(cg, acur) >= 0 && expr_ptr_depth(cg, acur) == 0) {
+                    let _ = emit_lvalue_addr(cg, acur);
+                } else {
+                    emit_expr(cg, acur);
+                }
+                ab_str(ab, "    push rax\n");
+                let anp: pointer(ast::AstNode) = ast::ast_get(cg.pool, acur);
+                acur = anp.next;
+                ac = ac + 1;
+            }
+            if (ac >= 4) { ab_str(ab, "    pop r9\n"); }
+            if (ac >= 3) { ab_str(ab, "    pop r8\n"); }
+            if (ac >= 2) { ab_str(ab, "    pop rdx\n"); }
+            if (ac >= 1) { ab_str(ab, "    pop rcx\n"); }
+            ab_str(ab, "    sub rsp, 32\n    call ");
+            ab_fn_sym(cg, ab, init_fi);
+            ab_str(ab, "\n    add rsp, 32\n");
+        }
+        ab_str(ab, "    mov rax, qword ptr [rbp - ");
+        ab_int(ab, cast(i64, ptr_slot));
+        ab_str(ab, "]\n");
         return;
     }
 
@@ -2332,7 +2486,18 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 }
                 return;
             }
-            check_cross_mod_vis(cg, cname_off, cname_len, np.line, np.col);
+            let is_method_call: i32 = 0;
+            let m_recv_node: i32 = -1;
+            if (callee != null && callee.kind == ast::AST_FIELD()) {
+                let r_si: i32 = expr_struct_idx(cg, callee.a);
+                if (r_si >= 0) {
+                    is_method_call = 1;
+                    m_recv_node = callee.a;
+                }
+            }
+            if (is_method_call == 0) {
+                check_cross_mod_vis(cg, cname_off, cname_len, np.line, np.col);
+            }
             let is_putchar: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "putchar") ||
                                   tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print_char");
             let is_print_int: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print_int");
@@ -2384,6 +2549,15 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             }
 
             let ac: i32 = has_sret;
+            if (is_method_call != 0) {
+                if (expr_ptr_depth(cg, m_recv_node) > 0) {
+                    emit_expr(cg, m_recv_node);
+                } else {
+                    let _ = emit_lvalue_addr(cg, m_recv_node);
+                }
+                ab_str(ab, "    push rax\n");
+                ac = ac + 1;
+            }
             let cur: i32 = np.child_head;
             while (cur >= 0 && ac < 16) {
                 if (expr_struct_idx(cg, cur) >= 0 && expr_ptr_depth(cg, cur) == 0) {
@@ -2916,7 +3090,12 @@ function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             }
         } elseif (is_arr == 0 && np.ptr_depth == 0 && sidx >= 0) {
             if (np.a >= 0) {
-                emit_lvalue_addr(cg, np.a);
+                let init_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+                if (init_np != null && init_np.kind == ast::AST_OBJ_NEW()) {
+                    emit_expr(cg, np.a);
+                } else {
+                    let _ = emit_lvalue_addr(cg, np.a);
+                }
                 ab_str(ab, "    mov rdx, rax\n    lea rcx, [rbp - ");
                 ab_int(ab, cast(i64, slot));
                 ab_str(ab, "]\n    mov r8, ");
@@ -3083,6 +3262,16 @@ function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
         return;
     }
 
+    if (np.kind == ast::AST_OBJ_DEL()) {
+        if (expr_ptr_depth(cg, np.a) <= 0) {
+            diag::diag_error(np.line, 0, "delete requires a pointer");
+            return;
+        }
+        emit_expr(cg, np.a);
+        ab_str(ab, "    mov rcx, rax\n    sub rsp, 32\n    call free\n    add rsp, 32\n");
+        return;
+    }
+
     if (np.kind == ast::AST_BREAK()) {
         if (cg.in_defer > 0 && cg.loop_depth <= cg.defer_loop_depth) {
             diag::diag_error(np.line, np.col, "break cannot escape defer");
@@ -3145,6 +3334,22 @@ function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
         ab_str(address(fn_ab), "], rcx\n");
     }
 
+    let owner_sidx: i32 = dereference(cg.fn_owner_sidx + fn_slot);
+    let self_off_abi: i32 = 0;
+    if (owner_sidx >= 0) {
+        self_off_abi = 1;
+        let self_slot: i32 = add_local_ex(cg, -1, 4, 8, 8, 0, 1, owner_sidx);
+        if (has_sret == 0) {
+            ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+            ab_int(address(fn_ab), cast(i64, self_slot));
+            ab_str(address(fn_ab), "], rcx\n");
+        } else {
+            ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+            ab_int(address(fn_ab), cast(i64, self_slot));
+            ab_str(address(fn_ab), "], rdx\n");
+        }
+    }
+
     let prm_slots: i32[16];
     let prm_szs: i32[16];
     let prm_is_st: i32[16];
@@ -3166,7 +3371,7 @@ function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
             dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, pp);
             dereference(cg.loc_type + (cg.loc_count - 1)) = node_type_tag(cg, pp);
         }
-        let abi_pi: i32 = pi + has_sret;
+        let abi_pi: i32 = pi + has_sret + self_off_abi;
         let pty: i32 = node_type_tag(cg, pp);
         if (abi_pi < 4 && pp.ptr_depth == 0 && (pty == TY_F32() || pty == TY_F64())) {
             if (pty == TY_F32()) { ab_str(address(fn_ab), "    movss dword ptr [rbp - "); }
@@ -4095,6 +4300,7 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.fn_ret_ptr_depth = cast(pointer(i32), malloc(256 * 4));
     cg.fn_ret_elem_size = cast(pointer(i32), malloc(256 * 4));
     cg.fn_is_overloaded = cast(pointer(i32), malloc(256 * 4));
+    cg.fn_owner_sidx = cast(pointer(i32), malloc(256 * 4));
     cg.fn_count = 0;
 
     cg.en_offs = cast(pointer(i32), malloc(64 * 4));
@@ -4178,6 +4384,7 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     defer free(cast(pointer(byte), cg.fn_ret_ptr_depth));
     defer free(cast(pointer(byte), cg.fn_ret_elem_size));
     defer free(cast(pointer(byte), cg.fn_is_overloaded));
+    defer free(cast(pointer(byte), cg.fn_owner_sidx));
     defer free(cast(pointer(byte), cg.en_offs));
     defer free(cast(pointer(byte), cg.en_lens));
     defer free(cast(pointer(byte), cg.ev_offs));
@@ -4229,6 +4436,28 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
             }
         } elseif (cp.kind == ast::AST_STRUCT_DECL()) {
             register_struct(address(cg), cur);
+            let owner_si: i32 = find_struct(address(cg), tok_off(address(cg), cp.tok_idx), tok_len(address(cg), cp.tok_idx));
+            let mcur: i32 = cp.child_head;
+            while (mcur >= 0) {
+                let mp: pointer(ast::AstNode) = ast::ast_get(pool, mcur);
+                if (mp.kind == ast::AST_FUNC_DEF() && cg.fn_count < 256) {
+                    let mfi: i32 = cg.fn_count;
+                    dereference(cg.fn_offs + mfi) = tok_off(address(cg), mp.tok_idx);
+                    dereference(cg.fn_lens + mfi) = tok_len(address(cg), mp.tok_idx);
+                    dereference(cg.fn_must_use + mfi) = (mp.flags / 4) % 2;
+                    let mrsi: i32 = -1;
+                    if (mp.ptr_depth == 0) { mrsi = node_struct_idx(address(cg), mp); }
+                    dereference(cg.fn_ret_sidx + mfi) = mrsi;
+                    dereference(cg.fn_nodes + mfi) = mcur;
+                    dereference(cg.fn_ret_type + mfi) = node_type_tag(address(cg), mp);
+                    dereference(cg.fn_ret_ptr_depth + mfi) = mp.ptr_depth;
+                    dereference(cg.fn_ret_elem_size + mfi) = node_base_elem_size(address(cg), mp);
+                    dereference(cg.fn_is_overloaded + mfi) = 0;
+                    dereference(cg.fn_owner_sidx + mfi) = owner_si;
+                    cg.fn_count = mfi + 1;
+                }
+                mcur = mp.next;
+            }
         } elseif (cp.kind == ast::AST_ENUM_DECL()) {
             register_enum(address(cg), cur);
         } elseif (cp.kind == ast::AST_STATIC_ASSERT()) {
@@ -4252,6 +4481,7 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                 dereference(cg.fn_ret_ptr_depth + fi) = cp.ptr_depth;
                 dereference(cg.fn_ret_elem_size + fi) = node_base_elem_size(address(cg), cp);
                 dereference(cg.fn_is_overloaded + fi) = 0;
+                dereference(cg.fn_owner_sidx + fi) = -1;
                 cg.fn_count = fi + 1;
             }
         } elseif (cp.kind == ast::AST_VAR_DECL()) {
@@ -4298,10 +4528,11 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         let ov: i32 = 0;
         let o_off: i32 = dereference(cg.fn_offs + oi);
         let o_len: i32 = dereference(cg.fn_lens + oi);
-        if (tokens::buf_eq_lit(src, o_off, o_len, "main") == 0) {
+        if (dereference(cg.fn_owner_sidx + oi) < 0 && tokens::buf_eq_lit(src, o_off, o_len, "main") == 0) {
             let oj: i32 = 0;
             while (oj < cg.fn_count) {
-                if (oj != oi && span_eq(src, o_off, o_len, dereference(cg.fn_offs + oj), dereference(cg.fn_lens + oj))) {
+                if (oj != oi && dereference(cg.fn_owner_sidx + oj) < 0 &&
+                    span_eq(src, o_off, o_len, dereference(cg.fn_offs + oj), dereference(cg.fn_lens + oj))) {
                     ov = 1;
                     break;
                 }

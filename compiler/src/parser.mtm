@@ -233,6 +233,26 @@ function parse_primary(p: pointer(Parser)): i32 {
         return n;
     }
 
+    if (k == tokens::TK_KEYWORD() && cur_eq(p, "new")) {
+        let _ = advance(p);
+        let cls_tok: i32 = expect_kind(p, tokens::TK_IDENT(), "expected class name after 'new'");
+        let n: i32 = ast::ast_new(p.pool, ast::AST_OBJ_NEW(), ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        np.tok_idx = cls_tok;
+        if (match_kind(p, tokens::TK_LPAREN())) {
+            np.a = 1;
+            if (cur_kind(p) != tokens::TK_RPAREN()) {
+                while (1) {
+                    let arg: i32 = parse_expr(p);
+                    ast::ast_add_child(p.pool, n, arg);
+                    if (match_kind(p, tokens::TK_COMMA()) == 0) { break; }
+                }
+            }
+            let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' after new arguments");
+        }
+        return n;
+    }
+
     if (k == tokens::TK_IDENT()) {
         let tidx: i32 = advance(p);
         let n: i32 = ast::ast_new(p.pool, ast::AST_IDENT(), ln, cl);
@@ -608,6 +628,15 @@ function parse_stmt(p: pointer(Parser)): i32 {
         let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
         return ast::ast_new(p.pool, ast::AST_CONTINUE(), ln, cl);
     }
+    if (k == tokens::TK_KEYWORD() && cur_eq(p, "delete")) {
+        let _ = advance(p);
+        let expr: i32 = parse_expr(p);
+        let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
+        let n: i32 = ast::ast_new(p.pool, ast::AST_OBJ_DEL(), ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        np.a = expr;
+        return n;
+    }
     if (k == tokens::TK_KEYWORD() && cur_eq(p, "defer")) {
         let _ = advance(p);
         let inner: i32 = parse_stmt(p);
@@ -722,13 +751,69 @@ function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
 function parse_struct_decl(p: pointer(Parser)): i32 {
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
+    let is_class: i32 = cur_eq(p, "class");
     let _ = advance(p); // struct or class
     let name: i32 = expect_kind(p, tokens::TK_IDENT(), "expected struct name");
+    let base_tok: i32 = -1;
+    if (match_kind(p, tokens::TK_COLON())) {
+        base_tok = expect_kind(p, tokens::TK_IDENT(), "expected base class name");
+        if (is_class == 0) {
+            diag::diag_error(ln, 0, "only class supports inheritance");
+        }
+    }
     let _ = expect_kind(p, tokens::TK_LBRACE(), "expected '{'");
     let st: i32 = ast::ast_new(p.pool, ast::AST_STRUCT_DECL(), ln, cl);
     let sp: pointer(ast::AstNode) = ast::ast_get(p.pool, st);
     sp.tok_idx = name;
+    sp.type_tok = base_tok;
+    if (is_class != 0) { sp.flags = 128; }
+    let pending_m_mu: i32 = 0;
     while (cur_kind(p) != tokens::TK_RBRACE() && cur_kind(p) != tokens::TK_EOF()) {
+        if (cur_kind(p) == tokens::TK_HASH()) {
+            let mln: i32 = cur_line(p);
+            let mcl: i32 = cur_col(p);
+            let _ = advance(p);
+            let _ = expect_kind(p, tokens::TK_LBRACKET(), "expected '['");
+            let aname: i32 = expect_kind(p, tokens::TK_IDENT(), "expected attribute name");
+            if (aname >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + aname), dereference(p.tl.lens + aname), "must_use")) {
+                if (match_kind(p, tokens::TK_LPAREN())) {
+                    let _ = expect_kind(p, tokens::TK_STRING(), "expected reason string");
+                    let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
+                }
+                let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
+                pending_m_mu = 1;
+            } else {
+                diag::diag_error(mln, mcl, "unknown attribute");
+                while (cur_kind(p) != tokens::TK_RBRACKET() && cur_kind(p) != tokens::TK_EOF()) {
+                    let _ = advance(p);
+                }
+                let _ = match_kind(p, tokens::TK_RBRACKET());
+            }
+            continue;
+        }
+        if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "function")) {
+            let mln: i32 = cur_line(p);
+            let mcl: i32 = cur_col(p);
+            if (is_class == 0) {
+                diag::diag_error(mln, 0, "methods are only allowed in class");
+            }
+            let m: i32 = parse_func_or_extern(p, 0);
+            if (m >= 0 && pending_m_mu != 0) {
+                let mp: pointer(ast::AstNode) = ast::ast_get(p.pool, m);
+                let is_void_m: i32 = 1;
+                if (mp.ptr_depth > 0) { is_void_m = 0; }
+                elseif (mp.type_tok >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + mp.type_tok), dereference(p.tl.lens + mp.type_tok), "void") == 0) {
+                    is_void_m = 0;
+                }
+                if (is_void_m != 0) {
+                    diag::diag_error(mln, mcl, "must_use attribute cannot be applied to void function");
+                }
+                mp.flags = mp.flags + 4;
+                pending_m_mu = 0;
+            }
+            ast::ast_add_child(p.pool, st, m);
+            continue;
+        }
         let fln: i32 = cur_line(p);
         let fcl: i32 = cur_col(p);
         let fname: i32 = expect_kind(p, tokens::TK_IDENT(), "expected field name");
@@ -739,6 +824,7 @@ function parse_struct_decl(p: pointer(Parser)): i32 {
         parse_type_into(p, fp);
         let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
         ast::ast_add_child(p.pool, st, fld);
+        pending_m_mu = 0;
     }
     let _ = expect_kind(p, tokens::TK_RBRACE(), "expected '}'");
     return st;
@@ -950,7 +1036,17 @@ public function parse_program(p: pointer(Parser)): i32 {
             let fn: i32 = parse_func_or_extern(p, 0);
             if (fn >= 0) {
                 let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fn);
-                if (pending_must_use) { fp.flags = fp.flags + 4; }
+                if (pending_must_use) {
+                    let is_void_mu: i32 = 1;
+                    if (fp.ptr_depth > 0) { is_void_mu = 0; }
+                    elseif (fp.type_tok >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + fp.type_tok), dereference(p.tl.lens + fp.type_tok), "void") == 0) {
+                        is_void_mu = 0;
+                    }
+                    if (is_void_mu != 0) {
+                        diag::diag_error(ln, cl, "must_use attribute cannot be applied to void function");
+                    }
+                    fp.flags = fp.flags + 4;
+                }
                 fp.flags = fp.flags + pending_vis * 8;
                 if (pending_naked != 0 && pending_interrupt != 0) {
                     diag::diag_error(ln, cl, "naked and interrupt attributes cannot be combined");
@@ -993,13 +1089,18 @@ public function parse_program(p: pointer(Parser)): i32 {
             let st: i32 = parse_struct_decl(p);
             if (st >= 0) {
                 let sp: pointer(ast::AstNode) = ast::ast_get(p.pool, st);
-                sp.flags = pending_layout + pending_must_use * 4 + pending_vis * 8;
+                sp.flags = sp.flags + pending_layout + pending_must_use * 4 + pending_vis * 8;
                 pending_layout = 0;
                 pending_must_use = 0;
             }
             pending_vis = 0;
             ast::ast_add_child(p.pool, prog, st);
             continue;
+        }
+
+        if (pending_must_use != 0) {
+            diag::diag_error(ln, cl, "must_use attribute must precede a function, struct, or class");
+            pending_must_use = 0;
         }
 
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "let")) {
