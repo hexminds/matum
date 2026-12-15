@@ -1,0 +1,8 @@
+#[interrupt]
+function bad_isr(): int {
+    return 0;
+}
+
+function main(): int {
+    return 0;
+}

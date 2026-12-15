@@ -167,6 +167,8 @@ typedef struct {
     int         sym_is_user;
     int         sym_plain_extern;
     int         is_exported;
+    int         is_naked;
+    int         is_interrupt;
 
     VarType     ret_type;
     const char *ret_struct;

@@ -488,6 +488,9 @@ def main():
         # 没有因为寄存器被 ROM 例程污染而反复重启。
         case_positive_exact(report, compiler, nasm, bochs, workdir,
                             "s3b_seg.mtm", "1" * 4, "s3b_seg")
+        # S3c：#[naked] 与 #[interrupt] 硬件原语（TC-0060）。
+        case_positive_exact(report, compiler, nasm, bochs, workdir,
+                            "s3c_interrupt.mtm", "11", "s3c_interrupt")
         case_image_contract(report, compiler, nasm, workdir)
         case_reject(report, compiler, nasm, workdir,
                     "reject_f64.mtm", "reject_f64",

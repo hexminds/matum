@@ -1025,7 +1025,10 @@ static void emit_sret_return_ptr(EmitCtx *cx) {
 }
 
 static void emit_function_epilogue(EmitCtx *cx) {
-    buf_append(cx->cb, "    mov rsp, rbp\n    pop rbp\n    ret\n");
+    if (cx->fn && cx->fn->is_interrupt)
+        buf_append(cx->cb, "    mov rsp, rbp\n    pop rbp\n    iretq\n");
+    else
+        buf_append(cx->cb, "    mov rsp, rbp\n    pop rbp\n    ret\n");
 }
 
 static void emit_instr(EmitCtx *cx, const IrInstr *in) {
@@ -1760,6 +1763,14 @@ static void emit_function(EmitCtx *cx, IrFunc *fn) {
 
     CodeBuf *out = cx->cb;
     g_be->emit_func_label(out, fname);
+    if (fn->is_naked) {
+        cx->fn = fn;
+        cx->error = 0;
+        for (int i = 0; i < fn->code_count; i++)
+            emit_instr(cx, &fn->code[i]);
+        g_be->emit_func_end(out, fname);
+        return;
+    }
     buf_append(out, "    push rbp\n    mov rbp, rsp\n");
 
     memset(cx->slots, 0, sizeof(Slot) * cx->cap);

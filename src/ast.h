@@ -106,6 +106,8 @@ typedef struct ASTNode {
     int is_external_global; /* 1 = 跨模块外部全局变量（仅声明 EXTERN，不分配存储） */
     StructLayout struct_layout; /* AST_STRUCT_DECL: default / C / auto / packed */
     int is_must_use;        /* #[must_use] on function / extern / struct / class */
+    int is_naked;           /* #[naked] on function */
+    int is_interrupt;       /* #[interrupt] on function */
     int line;               /* 源码行号（0 = 未知），仅用于诊断定位 */
 
     /* AST_PROGRAM, AST_BLOCK */

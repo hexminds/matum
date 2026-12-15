@@ -43,6 +43,22 @@ $TestCases = @(
         File     = "tests/functions/test_overload_unsigned.mtm"
         Type     = "run"
         ExpectOutput = "2`n2`n1`n1"
+    },
+    @{
+        Name     = "functions/naked_x64"
+        File     = "tests/functions/naked_x64.mtm"
+        Type     = "run"
+        ExpectOutput = "42"
+    },
+    @{
+        Name     = "functions/err_naked_non_asm"
+        File     = "tests/functions/err_naked_non_asm.mtm"
+        Type     = "compile_error"
+    },
+    @{
+        Name     = "functions/err_interrupt_non_void"
+        File     = "tests/functions/err_interrupt_non_void.mtm"
+        Type     = "compile_error"
     }
 )
 

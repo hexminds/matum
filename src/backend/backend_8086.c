@@ -727,7 +727,7 @@ static void emit_instr(Ctx *c, IrInstr *in) {
         }
         out(c, "    mov sp, bp");
         out(c, "    pop bp");
-        out(c, "    ret");
+        out(c, c->fn->is_interrupt ? "    iret" : "    ret");
         return;
     }
 
@@ -785,6 +785,11 @@ static void emit_func(Ctx *c, IrFunc *fn) {
     out(c, "");
     out(c, "; function %s", fn->name);
     out(c, "%s:", sym);
+    if (fn->is_naked) {
+        for (int i = 0; i < fn->code_count; i++)
+            emit_instr(c, &fn->code[i]);
+        return;
+    }
     out(c, "    push bp");
     out(c, "    mov bp, sp");
     if (c->frame_size > 0)
@@ -796,7 +801,7 @@ static void emit_func(Ctx *c, IrFunc *fn) {
     /* 兜底收尾：没有显式 return 的路径从这里回去 */
     out(c, "    mov sp, bp");
     out(c, "    pop bp");
-    out(c, "    ret");
+    out(c, fn->is_interrupt ? "    iret" : "    ret");
 }
 
 /* ---------------- 数据段预算（TC-0023 / ADR-0015） ---------------- */

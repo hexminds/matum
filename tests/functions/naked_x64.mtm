@@ -1,0 +1,12 @@
+#[naked]
+function noop_naked(): void {
+    asm {
+        ret
+    }
+}
+
+function main(): int {
+    noop_naked();
+    println(42);
+    return 0;
+}

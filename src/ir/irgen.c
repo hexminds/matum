@@ -2143,6 +2143,8 @@ static void lower_function(ASTNode *decl, int from_input) {
     fn->sym_plain_extern = (decl->type == AST_EXTERN_DECL && decl->is_extern_decl == 1)
                                ? 1 : 0;
     fn->is_exported = decl->is_exported;
+    fn->is_naked = decl->is_naked;
+    fn->is_interrupt = decl->is_interrupt;
 
     fn->ret_type = decl->func_ret_type;
     fn->ret_struct = decl->ret_struct_name;
@@ -2177,6 +2179,16 @@ static void lower_function(ASTNode *decl, int from_input) {
 
         gen_add_local_ex(&cx, decl->params[i]->value, pt, param_struct,
                          is_array, is_array, is_string, 0, 0);
+    }
+
+    if (decl->is_naked && decl->func_body && decl->func_body->type == AST_BLOCK) {
+        for (int i = 0; i < decl->func_body->stmt_count; i++) {
+            ASTNode *st = decl->func_body->stmts[i];
+            if (st->type != AST_ASM) {
+                irgen_error_at(st, "naked function body may only contain asm blocks");
+                break;
+            }
+        }
     }
 
     lower_stmt(&cx, decl->func_body);

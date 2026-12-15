@@ -1509,6 +1509,10 @@ ASTNode *parser_parse_program(Parser *p) {
     int pending_layout_line = 0;
     int has_pending_must_use = 0;
     int pending_must_use_line = 0;
+    int has_pending_naked = 0;
+    int pending_naked_line = 0;
+    int has_pending_interrupt = 0;
+    int pending_interrupt_line = 0;
 
     while (current(p)->type != TOK_EOF && !p->had_error) {
         TokenType t = current(p)->type;
@@ -1543,6 +1547,14 @@ ASTNode *parser_parse_program(Parser *p) {
                 expect(p, TOK_RBRACKET, "]");
                 has_pending_must_use = 1;
                 pending_must_use_line = htok->line;
+            } else if (attr && strcmp(attr->literal, "naked") == 0) {
+                expect(p, TOK_RBRACKET, "]");
+                has_pending_naked = 1;
+                pending_naked_line = htok->line;
+            } else if (attr && strcmp(attr->literal, "interrupt") == 0) {
+                expect(p, TOK_RBRACKET, "]");
+                has_pending_interrupt = 1;
+                pending_interrupt_line = htok->line;
             } else {
                 diag_error(p->path, attr ? attr->line : htok->line, 0,
                            "unknown attribute '%s'", attr ? attr->literal : "");
@@ -1583,6 +1595,21 @@ ASTNode *parser_parse_program(Parser *p) {
                            "must_use attribute must precede a function, extern, struct, or class");
                 p->had_error = 1;
                 has_pending_must_use = 0;
+            }
+        }
+        if ((has_pending_naked || has_pending_interrupt) && t != TOK_HASH) {
+            int ok_target = (t == TOK_FUNCTION);
+            if (!ok_target && (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
+                p->pos + 1 < p->count && p->tokens[p->pos + 1]->type == TOK_FUNCTION) {
+                ok_target = 1;
+            }
+            if (!ok_target) {
+                diag_error(p->path, has_pending_naked ? pending_naked_line : pending_interrupt_line, 0,
+                           has_pending_naked ? "naked attribute must precede a function"
+                                             : "interrupt attribute must precede a function");
+                p->had_error = 1;
+                has_pending_naked = 0;
+                has_pending_interrupt = 0;
             }
         }
 
@@ -1674,6 +1701,29 @@ ASTNode *parser_parse_program(Parser *p) {
                         }
                         func->is_must_use = 1;
                         has_pending_must_use = 0;
+                    }
+                    if (has_pending_naked && has_pending_interrupt) {
+                        diag_error(p->path, pending_naked_line, 0,
+                                   "function cannot be both naked and interrupt");
+                        p->had_error = 1;
+                    }
+                    if (has_pending_naked) {
+                        if (func->func_ret_type != TYPE_VOID) {
+                            diag_error(p->path, pending_naked_line, 0,
+                                       "naked attribute requires void return type");
+                            p->had_error = 1;
+                        }
+                        func->is_naked = 1;
+                        has_pending_naked = 0;
+                    }
+                    if (has_pending_interrupt) {
+                        if (func->func_ret_type != TYPE_VOID) {
+                            diag_error(p->path, pending_interrupt_line, 0,
+                                       "interrupt attribute requires void return type");
+                            p->had_error = 1;
+                        }
+                        func->is_interrupt = 1;
+                        has_pending_interrupt = 0;
                     }
                     ast_add_stmt(program, func);
                 }
@@ -1771,6 +1821,29 @@ ASTNode *parser_parse_program(Parser *p) {
                     }
                     func->is_must_use = 1;
                     has_pending_must_use = 0;
+                }
+                if (has_pending_naked && has_pending_interrupt) {
+                    diag_error(p->path, pending_naked_line, 0,
+                               "function cannot be both naked and interrupt");
+                    p->had_error = 1;
+                }
+                if (has_pending_naked) {
+                    if (func->func_ret_type != TYPE_VOID) {
+                        diag_error(p->path, pending_naked_line, 0,
+                                   "naked attribute requires void return type");
+                        p->had_error = 1;
+                    }
+                    func->is_naked = 1;
+                    has_pending_naked = 0;
+                }
+                if (has_pending_interrupt) {
+                    if (func->func_ret_type != TYPE_VOID) {
+                        diag_error(p->path, pending_interrupt_line, 0,
+                                   "interrupt attribute requires void return type");
+                        p->had_error = 1;
+                    }
+                    func->is_interrupt = 1;
+                    has_pending_interrupt = 0;
                 }
                 ast_add_stmt(program, func);
             }

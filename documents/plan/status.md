@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.78
+version: 0.79
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0060 落地 `#[naked]` 与 `#[interrupt]` 硬件原语（T-15 S3c / `x64` 与 `8086-rom`）。** 在 `parser.c`、`ir/ir.h`、`ir/irgen.c`、`backend/x64_ir.c` 与 `backend/backend_8086.c` 落地 `#[naked]`（强制 `void` 与纯 `asm` 函数体，跳过栈帧序言/尾声）及 `#[interrupt]`（强制 `void`，发射 `iretq` / `iret`，禁止与 `#[naked]` 组合）；实测 `.\test.ps1 -Category functions -NoReport`（8/8 通过）与 `.\test.ps1 -Category rom8086 -NoReport`（15/15 通过，含 Bochs `s3c_interrupt` IVT `0x60` 中断实测）。
 
 > **TC-0059 将 L2 多模块自举接入 `bootstrap.ps1 -Mode l2` 并同步 `roadmap.md`（T-17 核心自举闭环达成）。** 保留默认 `-Mode l1` 单文件固定点（`14553AE1…8DD047`），新增 `-Mode l2` 执行 `stage0 -> l2_stage1 -> l2_stage2 -> l2_stage3` 经 `--manifest compiler/matum.toml` 与 `tatum`/`tatum-link` 产出 8 模块逐字节一致的固定点；实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 与 `-Mode l1` 双双通过。
 
