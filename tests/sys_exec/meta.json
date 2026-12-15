@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "系统原语（命令行/文件/子进程）",
+    "description": "T-17 Phase 1：无 CRT 的命令行参数解析、按路径文件读写与 CreateProcessA 子进程执行"
+  },
+  "en": {
+    "name": "System Primitives (CLI / File / Exec)",
+    "description": "T-17 Phase 1: CRT-free CLI argument parsing, file I/O, and CreateProcessA child execution"
+  },
+  "order": 29
+}

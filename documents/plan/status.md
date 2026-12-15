@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.67
+version: 0.68
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0049 落地 T-17 Phase 1 自举 OS 原语（`src/lib/sys.mtm`）。** 新增无 CRT 的 `sys_argc()`、`sys_argv(index, out_buf, max_len)`（解析 `GetCommandLineA`）与 `sys_exec(cmd)`（`CreateProcessA` + `WaitForSingleObject` + `GetExitCodeProcess` + `CloseHandle`），并在 `msvc` 与 `tatum` 双工具链下通过 `tests/sys_exec/`（`exec_and_io` 验证 `0` / `7` / `-1` 退出码、`argv` 与 `fileio` 往返）。
 
 > **TC-0048 落地 `#[must_use]` 返回值约束与显式丢弃 `let _ = expr;`。** 支持 `#[must_use]` / `#[must_use("...")]` 标注于函数、`extern`、`class` 方法与 `struct`/`class` 定义，禁止对 `void` 函数或非函数/类型目标标注，并在 `AST_EXPR_STMT` 检查未使用返回值（跨模块 `AST_EXTERN_DECL` 同步继承 `is_must_use`）；同步支持 `let _ = expr;` 无类型显式丢弃（`tests/must_use/` 5/5 通过）。
 

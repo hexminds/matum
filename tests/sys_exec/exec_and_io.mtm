@@ -1,0 +1,35 @@
+import "sys";
+import "fileio";
+
+function main(): void {
+    println(sys::sys_exec("cmd /c exit 0"));
+    println(sys::sys_exec("cmd /c exit 7"));
+    println(sys::sys_exec("non_existent_matum_tool_12345.exe"));
+
+    if (sys::sys_argc() >= 1) {
+        println(1);
+    } else {
+        println(0);
+    }
+
+    let arg0: char[256];
+    let alen: i32 = sys::sys_argv(0, arg0, 256);
+    if (alen > 0) {
+        println(1);
+    } else {
+        println(0);
+    }
+
+    let wh: int = fileio::file_open_write("build/sys_exec_tmp.txt");
+    let _ = fileio::file_write_str(wh, "matum-os");
+    let _ = fileio::file_close(wh);
+
+    let rh: int = fileio::file_open_read("build/sys_exec_tmp.txt");
+    let rbuf: char[64];
+    let n: int = fileio::file_read_all(rh, rbuf, 64);
+    let _ = fileio::file_close(rh);
+
+    println(n);
+    println(cast(i32, rbuf[0]));
+    println(cast(i32, rbuf[7]));
+}
