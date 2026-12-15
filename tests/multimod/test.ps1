@@ -197,4 +197,39 @@ $result.Results = @($result.Results) + @(@{
 Write-Host ("  multimod/tatum_separate_link ... " + $(if ($tPass) { "PASS" } else { "FAIL" })) -ForegroundColor $(if ($tPass) { "Green" } else { "Red" })
 if (-not $tPass) { Write-Host "    actual: $tActual (compExit=$tCompExit, runExit=$tRunExit)" -ForegroundColor DarkGray }
 
+# TC-0044: logical namespace decoupling + contextual use + cross-module global
+$nsManifest = Join-Path $RootDir "tests\multimod\ns_use\matum.toml"
+$nsDir = Join-Path $RootDir "build\_multimod_ns_tmp"
+if (Test-Path $nsDir) { Remove-Item $nsDir -Recurse -Force -ErrorAction SilentlyContinue }
+New-Item -ItemType Directory -Path $nsDir -Force | Out-Null
+$nsExe = Join-Path $nsDir "ns_use.exe"
+$nsAsm = Join-Path $nsDir "ns_use.asm"
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$nsCompOut = & $Compiler --manifest $nsManifest -c $nsAsm -o $nsExe 2>&1
+$nsCompExit = $LASTEXITCODE
+$nsActual = ""
+$nsRunExit = -1
+if ($nsCompExit -eq 0 -and (Test-Path $nsExe)) {
+    $nsRunOut = & $nsExe 2>&1
+    $nsRunExit = $LASTEXITCODE
+    $nsActual = (($nsRunOut | Out-String) -replace "`r`n", "`n").Trim()
+} else {
+    $nsActual = (($nsCompOut | Out-String) -replace "`r`n", "`n").Trim()
+}
+$sw.Stop()
+if (Test-Path $nsDir) { Remove-Item $nsDir -Recurse -Force -ErrorAction SilentlyContinue }
+
+$nsPass = ($nsCompExit -eq 0 -and $nsRunExit -eq 0 -and $nsActual -eq "27")
+if ($nsPass) { $result.Passed++ } else { $result.Failed++ }
+$result.Total++
+$result.Results = @($result.Results) + @(@{
+    Name = "multimod/namespace_use"; Type = "run"; Expected = "27"; Actual = $nsActual
+    Status = if ($nsPass) { "PASS" } else { "FAIL" }; Duration = $sw.ElapsedMilliseconds; Source = ""
+    CompileCommand = "$Compiler --manifest tests/multimod/ns_use/matum.toml -c $nsAsm -o $nsExe"
+    RunCommand = $nsExe; Input = ""; CompileOutput = if ($nsCompExit -eq 0) { "" } else { $nsActual }
+    Tokens = ""; Ast = ""; Ir = ""
+})
+Write-Host ("  multimod/namespace_use ... " + $(if ($nsPass) { "PASS" } else { "FAIL" })) -ForegroundColor $(if ($nsPass) { "Green" } else { "Red" })
+if (-not $nsPass) { Write-Host "    actual: $nsActual (compExit=$nsCompExit, runExit=$nsRunExit)" -ForegroundColor DarkGray }
+
 return $result

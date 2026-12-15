@@ -210,6 +210,7 @@ typedef struct {
     const char *init_float;
     int         init_str;   /* IrProgram.strings 索引 */
     int         from_input; /* 调试用：声明来自输入文件（而非预置库） */
+    int         is_external;/* 1 = 跨模块外部全局变量，仅发射 EXTERN */
 } IrGlobal;
 
 typedef struct {

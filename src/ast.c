@@ -287,6 +287,12 @@ ASTNode *ast_new_import(const char *path) {
     return node;
 }
 
+ASTNode *ast_new_use(const char *path) {
+    ASTNode *node = ast_alloc(AST_USE);
+    node->value = safe_strdup(path);
+    return node;
+}
+
 ASTNode *ast_new_block(void) {
     ASTNode *node = ast_alloc(AST_BLOCK);
     node->stmt_cap = 8;
@@ -658,6 +664,7 @@ void ast_free(ASTNode *node) {
     int i;
     switch (node->type) {
         case AST_IMPORT:
+        case AST_USE:
             free(node->value);
             free(node->import_alias);
             break;
@@ -867,6 +874,10 @@ void ast_print(ASTNode *node, int indent) {
     switch (node->type) {
         case AST_IMPORT:
             printf("IMPORT: %s\n", node->value);
+            break;
+
+        case AST_USE:
+            printf("USE: %s\n", node->value);
             break;
 
         case AST_PROGRAM:

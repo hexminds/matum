@@ -164,6 +164,14 @@ static void masm_library_trailer(CodeBuf *cb) {
     buf_append(cb, "\nEND\n");
 }
 
+static void masm_extern_data(CodeBuf *cb, const char *sym, int size) {
+    const char *kind = "QWORD";
+    if (size == 1) kind = "BYTE";
+    else if (size == 2) kind = "WORD";
+    else if (size == 4) kind = "DWORD";
+    buf_appendf(cb, "EXTERN %s:%s\n", sym, kind);
+}
+
 static void masm_code_header(CodeBuf *cb, char (*externs)[64], int count,
                              BackendNameFilter need_extern_decl) {
     masm_emit_externs(cb, externs, count, need_extern_decl);
@@ -637,4 +645,5 @@ const Backend backend_masm = {
     masm_bss_array,
     masm_library_code_header,
     masm_library_trailer,
+    masm_extern_data,
 };

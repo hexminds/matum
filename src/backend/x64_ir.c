@@ -1907,6 +1907,15 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     int extern_cap = 256;
     externs = (char (*)[64])malloc(sizeof(char[64]) * extern_cap);
     extern_count = build_externs(externs, extern_cap, program);
+    if (g_be->emit_extern_data) {
+        for (int i = 0; i < program->global_count; i++) {
+            const IrGlobal *g = &program->globals[i];
+            if (!g->is_external) continue;
+            char sym[128];
+            g_be->mangle_global(g->name, sym, sizeof(sym));
+            g_be->emit_extern_data(&cb, sym, type_size_named(g->type, g->struct_name));
+        }
+    }
     if (g_emit_package_publics) {
         for (int i = 0; i < program->func_count; i++) {
             const IrFunc *fn = &program->funcs[i];
@@ -1967,7 +1976,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     int have_data = 0;
     for (int i = 0; i < program->global_count; i++) {
         const IrGlobal *g = &program->globals[i];
-        if (g->init_kind == IR_INIT_NONE)
+        if (g->is_external || g->init_kind == IR_INIT_NONE)
             continue;
         if (!have_data) {
             buf_append(&cb, "\n    .data\n");
@@ -1993,7 +2002,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     int have_bss = 0;
     for (int i = 0; i < program->global_count; i++) {
         const IrGlobal *g = &program->globals[i];
-        if (g->init_kind != IR_INIT_NONE)
+        if (g->is_external || g->init_kind != IR_INIT_NONE)
             continue;
         if (!have_bss) {
             g_be->emit_bss_section(&cb);

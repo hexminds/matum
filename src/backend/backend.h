@@ -107,6 +107,7 @@ typedef struct Backend {
     void (*emit_library_code_header)(CodeBuf *cb, char (*externs)[64], int count,
                                      BackendNameFilter need_extern_decl);
     void (*emit_library_trailer)(CodeBuf *cb);
+    void (*emit_extern_data)(CodeBuf *cb, const char *sym, int size);
 } Backend;
 
 /* 按方言选择目标后端；未知值回退到 GAS */

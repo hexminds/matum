@@ -37,6 +37,7 @@ const char *tok_type_name(TokenType type) {
         case TOK_PACKAGE:   return "PACKAGE";
         case TOK_PRIVATE:   return "PRIVATE";
         case TOK_MODULE:    return "MODULE";
+        case TOK_NAMESPACE: return "NAMESPACE";
         case TOK_IF:        return "IF";
         case TOK_ELSE:      return "ELSE";
         case TOK_ELSEIF:    return "ELSEIF";

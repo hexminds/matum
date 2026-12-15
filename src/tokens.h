@@ -41,6 +41,7 @@ typedef enum {
     TOK_PACKAGE,
     TOK_PRIVATE,
     TOK_MODULE,
+    TOK_NAMESPACE,
     TOK_IF,
     TOK_ELSE,
     TOK_ELSEIF,

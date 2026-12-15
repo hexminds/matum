@@ -1988,6 +1988,7 @@ static void lower_global_var(ASTNode *stmt, int from_input) {
     g->type = stmt->var_type;
     g->struct_name = stmt->var_struct_name;
     g->is_string = is_string;
+    g->is_external = stmt->is_external_global;
 
     ASTNode *init = stmt->var_init;
     if (!init)

@@ -1360,7 +1360,36 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     return decl;
 }
 
-/* program = [module_decl] { import | [export] (func_def | let_decl) } */
+static char *parse_ns_path(Parser *p, const char *what) {
+    Token *first = expect(p, TOK_IDENT, what);
+    if (!first) return NULL;
+    size_t cap = strlen(first->literal) + 32;
+    char *buf = (char *)malloc(cap);
+    if (!buf) return NULL;
+    strcpy(buf, first->literal);
+    while (current(p)->type == TOK_SCOPE) {
+        advance(p);
+        Token *seg = expect(p, TOK_IDENT, what);
+        if (!seg) break;
+        size_t need = strlen(buf) + 2 + strlen(seg->literal) + 1;
+        if (need > cap) {
+            cap = need * 2;
+            char *tmp = (char *)realloc(buf, cap);
+            if (!tmp) { free(buf); return NULL; }
+            buf = tmp;
+        }
+        strcat(buf, "::");
+        strcat(buf, seg->literal);
+    }
+    return buf;
+}
+
+static char *default_use_alias(const char *ns_path) {
+    const char *last = strrchr(ns_path, ':');
+    return strdup(last ? last + 1 : ns_path);
+}
+
+/* program = [module_decl] { import | use | [export] (func_def | let_decl) } */
 ASTNode *parser_parse_program(Parser *p) {
     ASTNode *program = ast_new_program();
     int module_declaration_allowed = 1;
@@ -1368,14 +1397,16 @@ ASTNode *parser_parse_program(Parser *p) {
     while (current(p)->type != TOK_EOF && !p->had_error) {
         TokenType t = current(p)->type;
 
-        if (t == TOK_MODULE) {
+        if (t == TOK_MODULE || t == TOK_NAMESPACE) {
             Token *module_token = advance(p);
             if (!module_declaration_allowed || program->module_name) {
                 diag_error(p->path, module_token->line, 0, "module declaration must appear once at the beginning of the file");
                 p->had_error = 1;
                 break;
             }
-            char *name = parse_module_name(p);
+            char *name = (t == TOK_NAMESPACE)
+                ? parse_ns_path(p, "namespace name")
+                : parse_module_name(p);
             expect(p, TOK_SEMICOLON, ";");
             if (!p->had_error) {
                 program->module_name = name;
@@ -1402,6 +1433,30 @@ ASTNode *parser_parse_program(Parser *p) {
             ast_add_stmt(program, import_node);
             parser_record_import_alias(p, alias ? strdup(alias)
                                                : default_import_alias(path->literal));
+        } else if (t == TOK_IDENT && strcmp(current(p)->literal, "use") == 0 &&
+                   p->pos + 1 < p->count && p->tokens[p->pos + 1]->type == TOK_IDENT) {
+            module_declaration_allowed = 0;
+            Token *use_token = advance(p);
+            char *path = parse_ns_path(p, "namespace path");
+            char *alias = NULL;
+            if (current(p)->type == TOK_IDENT &&
+                strcmp(current(p)->literal, "as") == 0) {
+                advance(p);
+                Token *alias_token = expect(p, TOK_IDENT, "use alias");
+                alias = alias_token ? strdup(alias_token->literal) : NULL;
+            }
+            expect(p, TOK_SEMICOLON, ";");
+            if (path && !p->had_error) {
+                ASTNode *use_node = ast_new_use(path);
+                use_node->line = use_token->line;
+                use_node->import_alias = alias;
+                ast_add_stmt(program, use_node);
+                parser_record_import_alias(p, alias ? strdup(alias)
+                                                    : default_use_alias(path));
+            } else {
+                free(alias);
+            }
+            free(path);
         } else if (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) {
             module_declaration_allowed = 0;
             Visibility vis = VIS_PUBLIC;

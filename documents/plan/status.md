@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.62
+version: 0.63
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -61,8 +61,8 @@ source_of_truth: true
 ## 3. 测试
 
 命令：`.\verify.ps1`（文档门禁 + 构建 + 全量测试，Debug 产物）
-结果：**277 通过 / 0 失败 / 25 个套件**，退出码 0（新增 `multimod/mtmi_emit` 与 `multimod/tatum_separate_link`，落地 TC-0043 分模块 `.asm`/`.obj` 独立编译、`.mtmi` 接口生成与 `tatum` + `tatum-link` 多目标链接）。
-历史记录：TC-0042 为 **275 通过 / 0 失败 / 25 个套件**；`2026-12-15T04:51:48` 为 **270 通过 / 0 失败 / 24 个套件**。
+结果：**278 通过 / 0 失败 / 25 个套件**，退出码 0（新增 `multimod/namespace_use`，落地 TC-0044 逻辑 `namespace` 多模块合并、上下文 `use` 别名导入与跨模块标量全局变量 `EXTERN`）。
+历史记录：TC-0043 为 **277 通过 / 0 失败 / 25 个套件**；TC-0042 为 **275 通过 / 0 失败 / 25 个套件**；`2026-12-15T04:51:48` 为 **270 通过 / 0 失败 / 24 个套件**。
 
 > 262 → 270 的差额来自 TC-0036 新增的 `git` 套件（8 条：`git/clone`、`git/cached`、`git/lock_ok`、`git/lock_missing`、`git/checksum_mismatch`、`git/short_rev`、`git/core_config_override`、`git/matum_git_missing`；同时 `20c1c9b` 修复了临时仓库未禁用 `commit.gpgsign` 导致在开启 GPG 签名或沙箱环境下夹具初始化失败的问题）。
 

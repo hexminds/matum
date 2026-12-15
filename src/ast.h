@@ -5,6 +5,7 @@
 typedef enum {
     AST_PROGRAM,        /* 程序根节点 */
     AST_IMPORT,         /* import "path.mtm"; */
+    AST_USE,            /* use ns::sym [as alias]; */
     AST_EXTERN_DECL,    /* extern 函数声明 */
     AST_FUNC_DEF,       /* 函数定义 */
     AST_BLOCK,          /* 语句块 { ... } */
@@ -89,6 +90,7 @@ typedef struct ASTNode {
     int is_exported;        /* 顶层函数或变量是否导出 */
     Visibility visibility;  /* 三层可见性：private / package / public */
     int has_explicit_vis;   /* 是否显式标注了可见性修饰符 */
+    int is_external_global; /* 1 = 跨模块外部全局变量（仅声明 EXTERN，不分配存储） */
     int line;               /* 源码行号（0 = 未知），仅用于诊断定位 */
 
     /* AST_PROGRAM, AST_BLOCK */
@@ -211,6 +213,7 @@ typedef struct ASTNode {
 /* 创建 AST 节点 */
 ASTNode *ast_new_program(void);
 ASTNode *ast_new_import(const char *path);
+ASTNode *ast_new_use(const char *path);
 ASTNode *ast_new_block(void);
 ASTNode *ast_new_extern_decl(VarType ret_type, const char *name,
                              ASTNode **params, VarType *param_types, int param_count,

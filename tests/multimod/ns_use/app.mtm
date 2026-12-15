@@ -1,0 +1,13 @@
+namespace app;
+
+import "stdio";
+use demo::math::add;
+use demo::math::mul2 as dbl;
+use demo::math::g_scale;
+
+public function main(): i32 {
+    let s: i32 = add(5, 7);
+    let d: i32 = dbl(s);
+    println(d + g_scale);
+    return 0;
+}
