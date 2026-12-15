@@ -126,6 +126,10 @@ struct CodegenCtx {
     ext_offs: pointer(i32);
     ext_lens: pointer(i32);
     ext_count: i32;
+    // Defined functions in this unit (up to 256)
+    fn_offs: pointer(i32);
+    fn_lens: pointer(i32);
+    fn_count: i32;
     // Structs (up to 128, fields up to 1024)
     st_offs: pointer(i32);
     st_lens: pointer(i32);
@@ -447,7 +451,7 @@ function expr_struct_idx(cg: pointer(CodegenCtx), idx: i32): i32 {
     return -1;
 }
 
-function emit_expr(cg: pointer(CodegenCtx), idx: i32): void;
+function add_extern_unique(cg: pointer(CodegenCtx), off: i32, len: i32): void;
 function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void;
 function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32;
 
@@ -766,6 +770,9 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             }
             let is_str_len: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "str_len");
             let is_str_byte: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "str_byte_at");
+            if (is_str_len == 0 && is_str_byte == 0) {
+                add_extern_unique(cg, cname_off, cname_len);
+            }
 
             let ac: i32 = 0;
             let cur: i32 = np.child_head;
@@ -1271,9 +1278,38 @@ function is_builtin_extern(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
     return 0;
 }
 
-public function emit_program(src: pointer(byte), tl: pointer(lexer::TokenList),
-                             pool: pointer(ast::AstPool), prog: i32,
-                             out_ab: pointer(AsmBuf)): void {
+function is_defined_func(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    let i: i32 = 0;
+    while (i < cg.fn_count) {
+        if (span_eq(cg.src, dereference(cg.fn_offs + i), dereference(cg.fn_lens + i), off, len)) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+function add_extern_unique(cg: pointer(CodegenCtx), off: i32, len: i32): void {
+    if (len <= 0) { return; }
+    if (is_builtin_extern(cg, off, len)) { return; }
+    if (is_defined_func(cg, off, len)) { return; }
+    let i: i32 = 0;
+    while (i < cg.ext_count) {
+        if (span_eq(cg.src, dereference(cg.ext_offs + i), dereference(cg.ext_lens + i), off, len)) {
+            return;
+        }
+        i = i + 1;
+    }
+    if (cg.ext_count < 256) {
+        dereference(cg.ext_offs + cg.ext_count) = off;
+        dereference(cg.ext_lens + cg.ext_count) = len;
+        cg.ext_count = cg.ext_count + 1;
+    }
+}
+
+public function emit_unit(src: pointer(byte), tl: pointer(lexer::TokenList),
+                          pool: pointer(ast::AstPool), prog: i32,
+                          is_lib: i32, out_ab: pointer(AsmBuf)): void {
     let body_ab: AsmBuf;
     asm_buf_init(address(body_ab));
     defer asm_buf_free(address(body_ab));
@@ -1305,6 +1341,10 @@ public function emit_program(src: pointer(byte), tl: pointer(lexer::TokenList),
     cg.ext_offs = cast(pointer(i32), malloc(256 * 4));
     cg.ext_lens = cast(pointer(i32), malloc(256 * 4));
     cg.ext_count = 0;
+
+    cg.fn_offs = cast(pointer(i32), malloc(256 * 4));
+    cg.fn_lens = cast(pointer(i32), malloc(256 * 4));
+    cg.fn_count = 0;
 
     cg.st_offs = cast(pointer(i32), malloc(128 * 4));
     cg.st_lens = cast(pointer(i32), malloc(128 * 4));
@@ -1348,6 +1388,8 @@ public function emit_program(src: pointer(byte), tl: pointer(lexer::TokenList),
     defer free(cast(pointer(byte), cg.glob_sizes));
     defer free(cast(pointer(byte), cg.ext_offs));
     defer free(cast(pointer(byte), cg.ext_lens));
+    defer free(cast(pointer(byte), cg.fn_offs));
+    defer free(cast(pointer(byte), cg.fn_lens));
     defer free(cast(pointer(byte), cg.st_offs));
     defer free(cast(pointer(byte), cg.st_lens));
     defer free(cast(pointer(byte), cg.st_sizes));
@@ -1373,14 +1415,14 @@ public function emit_program(src: pointer(byte), tl: pointer(lexer::TokenList),
         let cp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
         if (cp.kind == ast::AST_STRUCT_DECL()) {
             register_struct(address(cg), cur);
-        } elseif (cp.kind == ast::AST_EXTERN_DECL()) {
-            let eo: i32 = tok_off(address(cg), cp.tok_idx);
-            let el: i32 = tok_len(address(cg), cp.tok_idx);
-            if (is_builtin_extern(address(cg), eo, el) == 0 && cg.ext_count < 256) {
-                dereference(cg.ext_offs + cg.ext_count) = eo;
-                dereference(cg.ext_lens + cg.ext_count) = el;
-                cg.ext_count = cg.ext_count + 1;
+        } elseif (cp.kind == ast::AST_FUNC_DEF()) {
+            if (cg.fn_count < 256) {
+                dereference(cg.fn_offs + cg.fn_count) = tok_off(address(cg), cp.tok_idx);
+                dereference(cg.fn_lens + cg.fn_count) = tok_len(address(cg), cp.tok_idx);
+                cg.fn_count = cg.fn_count + 1;
             }
+        } elseif (cp.kind == ast::AST_EXTERN_DECL()) {
+            add_extern_unique(address(cg), tok_off(address(cg), cp.tok_idx), tok_len(address(cg), cp.tok_idx));
         } elseif (cp.kind == ast::AST_VAR_DECL()) {
             if (cg.glob_count < 256) {
                 let gi: i32 = cg.glob_count;
@@ -1401,7 +1443,9 @@ public function emit_program(src: pointer(byte), tl: pointer(lexer::TokenList),
         cur = cp.next;
     }
 
-    emit_runtime_helpers(address(body_ab));
+    if (is_lib == 0) {
+        emit_runtime_helpers(address(body_ab));
+    }
 
     cur = pp.child_head;
     while (cur >= 0) {
@@ -1412,13 +1456,24 @@ public function emit_program(src: pointer(byte), tl: pointer(lexer::TokenList),
         cur = cp.next;
     }
 
-    ab_str(out_ab, "EXTERN ExitProcess:PROC\n");
-    ab_str(out_ab, "EXTERN GetStdHandle:PROC\n");
-    ab_str(out_ab, "EXTERN WriteFile:PROC\n");
-    ab_str(out_ab, "EXTERN GetProcessHeap:PROC\n");
-    ab_str(out_ab, "EXTERN HeapAlloc:PROC\n");
-    ab_str(out_ab, "EXTERN HeapReAlloc:PROC\n");
-    ab_str(out_ab, "EXTERN HeapFree:PROC\n");
+    if (is_lib == 0) {
+        ab_str(out_ab, "EXTERN ExitProcess:PROC\n");
+        ab_str(out_ab, "EXTERN GetStdHandle:PROC\n");
+        ab_str(out_ab, "EXTERN WriteFile:PROC\n");
+        ab_str(out_ab, "EXTERN GetProcessHeap:PROC\n");
+        ab_str(out_ab, "EXTERN HeapAlloc:PROC\n");
+        ab_str(out_ab, "EXTERN HeapReAlloc:PROC\n");
+        ab_str(out_ab, "EXTERN HeapFree:PROC\n");
+    } else {
+        ab_str(out_ab, "EXTERN malloc:PROC\n");
+        ab_str(out_ab, "EXTERN realloc:PROC\n");
+        ab_str(out_ab, "EXTERN free:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_print_str:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_print_nl:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_print_i64:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_str_len:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_str_byte_at:PROC\n");
+    }
     let ei: i32 = 0;
     while (ei < cg.ext_count) {
         ab_str(out_ab, "EXTERN ");
@@ -1426,12 +1481,40 @@ public function emit_program(src: pointer(byte), tl: pointer(lexer::TokenList),
         ab_str(out_ab, ":PROC\n");
         ei = ei + 1;
     }
-    ab_str(out_ab, "PUBLIC main\n");
-    ab_str(out_ab, "PUBLIC matum_start\n\n");
+    if (is_lib == 0) {
+        ab_str(out_ab, "PUBLIC main\n");
+        ab_str(out_ab, "PUBLIC matum_start\n");
+        ab_str(out_ab, "PUBLIC malloc\n");
+        ab_str(out_ab, "PUBLIC realloc\n");
+        ab_str(out_ab, "PUBLIC free\n");
+        ab_str(out_ab, "PUBLIC __matum_print_str\n");
+        ab_str(out_ab, "PUBLIC __matum_print_nl\n");
+        ab_str(out_ab, "PUBLIC __matum_print_i64\n");
+        ab_str(out_ab, "PUBLIC __matum_str_len\n");
+        ab_str(out_ab, "PUBLIC __matum_str_byte_at\n");
+    }
+    let fi: i32 = 0;
+    while (fi < cg.fn_count) {
+        let fo: i32 = dereference(cg.fn_offs + fi);
+        let fl: i32 = dereference(cg.fn_lens + fi);
+        if (is_lib != 0 || tokens::buf_eq_lit(src, fo, fl, "main") == 0) {
+            ab_str(out_ab, "PUBLIC ");
+            ab_span(out_ab, src, fo, fl);
+            ab_ch(out_ab, 10);
+        }
+        fi = fi + 1;
+    }
+    ab_ch(out_ab, 10);
 
     cg.ab = out_ab;
     emit_data_section(address(cg));
     ab_str(out_ab, "    .code\n\n");
     ab_span(out_ab, body_ab.data, 0, body_ab.len);
     ab_str(out_ab, "END\n");
+}
+
+public function emit_program(src: pointer(byte), tl: pointer(lexer::TokenList),
+                             pool: pointer(ast::AstPool), prog: i32,
+                             out_ab: pointer(AsmBuf)): void {
+    emit_unit(src, tl, pool, prog, 0, out_ab);
 }

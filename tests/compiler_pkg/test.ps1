@@ -253,6 +253,41 @@ function main(): i32 {
     Set-Content -Path $abiSrc -Value $abiCode -Encoding UTF8
     Compile-And-Run-With-Self "compiler_pkg/compile_run_abi" $abiSrc "24`n8`n140`n5`n77`n109"
     Remove-Item -Force -ErrorAction SilentlyContinue $abiSrc
+
+    # 10. Build compiler/ package under MATUM_TOOLCHAIN=tatum
+    $tatumPkgExe = Join-Path $RootDir "build\_cp_tatum_pkg.exe"
+    $oldTc = $env:MATUM_TOOLCHAIN
+    $env:MATUM_TOOLCHAIN = "tatum"
+    $tbOut = (& $Compiler --manifest $Manifest -o $tatumPkgExe 2>&1 | Out-String).Trim()
+    if ($null -eq $oldTc) { Remove-Item Env:\MATUM_TOOLCHAIN -ErrorAction SilentlyContinue } else { $env:MATUM_TOOLCHAIN = $oldTc }
+    $tbOk = ($LASTEXITCODE -eq 0) -and (Test-Path $tatumPkgExe)
+    Add-Check "compiler_pkg/build_pkg_tatum" "run" "exit=0" "exit=$LASTEXITCODE $tbOut" $tbOk "MATUM_TOOLCHAIN=tatum $Compiler --manifest compiler/matum.toml"
+
+    # 11. Direct -o single-command compilation with tatum + tatum-link
+    $dirHelloExe = Join-Path $RootDir "build\_cp_direct_hello.exe"
+    $dhComp = (& $OutExe (Join-Path $RootDir "tests\basics\HelloWorld.mtm") -o $dirHelloExe 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $dirHelloExe)) {
+        $dhOut = (& $dirHelloExe 2>&1 | Out-String).Trim() -replace "`r`n", "`n"
+        Add-Check "compiler_pkg/direct_o_hello" "run" "Hello, World!" $dhOut ($LASTEXITCODE -eq 0 -and $dhOut -eq "Hello, World!") "$OutExe HelloWorld.mtm -o $dirHelloExe"
+    } else {
+        Add-Check "compiler_pkg/direct_o_hello" "run" "Hello, World!" "compile failed: $dhComp" $false "$OutExe HelloWorld.mtm -o $dirHelloExe"
+    }
+    Remove-Item -Force -ErrorAction SilentlyContinue $dirHelloExe, "$dirHelloExe.asm", "$dirHelloExe.obj", $tatumPkgExe
+
+    # 12. Multi-file separate .obj compilation & linking via compiler_mtm
+    $libSrc = Join-Path $RootDir "build\_cp_multi_lib.mtm"
+    $appSrc = Join-Path $RootDir "build\_cp_multi_app.mtm"
+    $multiExe = Join-Path $RootDir "build\_cp_multi.exe"
+    Set-Content -Path $libSrc -Value "public function mul_add(a: i32, b: i32, c: i32): i32 { return a * b + c; }" -Encoding UTF8
+    Set-Content -Path $appSrc -Value "function main(): i32 { println(mul_add(6, 7, 5)); return 0; }" -Encoding UTF8
+    $mComp = (& $OutExe $libSrc $appSrc -o $multiExe 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $multiExe)) {
+        $mOut = (& $multiExe 2>&1 | Out-String).Trim() -replace "`r`n", "`n"
+        Add-Check "compiler_pkg/multifile_link" "run" "47" $mOut ($LASTEXITCODE -eq 0 -and $mOut -eq "47") "$OutExe _cp_multi_lib.mtm _cp_multi_app.mtm -o $multiExe"
+    } else {
+        Add-Check "compiler_pkg/multifile_link" "run" "47" "compile failed: $mComp" $false "$OutExe _cp_multi_lib.mtm _cp_multi_app.mtm -o $multiExe"
+    }
+    Remove-Item -Force -ErrorAction SilentlyContinue $libSrc, $appSrc, $multiExe, "${multiExe}_0.asm", "${multiExe}_0.obj", "${multiExe}_1.asm", "${multiExe}_1.obj"
 } else {
     Add-Check "compiler_pkg/parse_hello" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/parse_self_realloc" "run" "ok" "skipped" $false ""
@@ -262,6 +297,9 @@ function main(): i32 {
     Add-Check "compiler_pkg/compile_run_fib" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/compile_run_sys" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/compile_run_abi" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/build_pkg_tatum" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/direct_o_hello" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/multifile_link" "run" "ok" "skipped" $false ""
 }
 
 return $result
