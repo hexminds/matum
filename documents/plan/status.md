@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.72
+version: 0.73
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0054 扩展 `compiler/` 支持 >4 参 Win64 ABI、`size_of`/`align_of` 与字符串原语。** 新增 `AST_SIZEOF`/`AST_ALIGNOF` 节点与对齐计算，完善 5~16 参函数调用栈帧与 16 字节对齐，并实现 `AST_STRING` 表达式与内置 `__matum_str_len`/`__matum_str_byte_at` 运行时（`tests/compiler_pkg/` 9/9 通过）。
 
 > **TC-0053 扩展 `compiler/` 支持结构体、指针、数组、全局变量、`extern` 与 `defer` 代码生成。** 在 `ast.mtm` / `parser.mtm` 记录指针深度与数组长度元数据，并在 `codegen_x64.mtm` 实现统一左值寻址（`s.field`、`p.field`、`arr[i]`、`address`/`dereference`）、指针步长缩放、全局标量 `.data`、`extern`/堆分配器及 LIFO `defer` 展开（`tests/compiler_pkg/` 8/8 通过）。
 

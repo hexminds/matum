@@ -225,6 +225,34 @@ function main(): i32 {
     Set-Content -Path $sysSrc -Value $sysCode -Encoding UTF8
     Compile-And-Run-With-Self "compiler_pkg/compile_run_sys" $sysSrc "14`n15`n42`n77`n88`n88"
     Remove-Item -Force -ErrorAction SilentlyContinue $sysSrc
+
+    # 9. End-to-end compile & run >4 args Win64 ABI, size_of/align_of, and String ops
+    $abiSrc = Join-Path $RootDir "build\_cp_abi_src.mtm"
+    $abiCode = @'
+struct Box {
+    tag: byte;
+    val: i64;
+    flag: i32;
+}
+
+function sum7(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32): i32 {
+    return a + b * 2 + c * 3 + d * 4 + e * 5 + f * 6 + g * 7;
+}
+
+function main(): i32 {
+    println(size_of(Box));
+    println(align_of(Box));
+    println(sum7(1, 2, 3, 4, 5, 6, 7));
+    let s: String = "Matum";
+    println(str_len(s));
+    println(str_byte_at(s, 0));
+    println(str_byte_at(s, 4));
+    return 0;
+}
+'@
+    Set-Content -Path $abiSrc -Value $abiCode -Encoding UTF8
+    Compile-And-Run-With-Self "compiler_pkg/compile_run_abi" $abiSrc "24`n8`n140`n5`n77`n109"
+    Remove-Item -Force -ErrorAction SilentlyContinue $abiSrc
 } else {
     Add-Check "compiler_pkg/parse_hello" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/parse_self_realloc" "run" "ok" "skipped" $false ""
@@ -233,6 +261,7 @@ function main(): i32 {
     Add-Check "compiler_pkg/compile_run_hello" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/compile_run_fib" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/compile_run_sys" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/compile_run_abi" "run" "ok" "skipped" $false ""
 }
 
 return $result

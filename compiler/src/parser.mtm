@@ -183,11 +183,16 @@ function parse_primary(p: pointer(Parser)): i32 {
     }
 
     if (k == tokens::TK_KEYWORD() && (cur_eq(p, "size_of") || cur_eq(p, "align_of"))) {
+        let is_align: i32 = cur_eq(p, "align_of");
         let _ = advance(p);
         let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '('");
-        parse_type_into(p, null);
+        let kind: i32 = ast::AST_SIZEOF();
+        if (is_align) { kind = ast::AST_ALIGNOF(); }
+        let n: i32 = ast::ast_new(p.pool, kind, ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        parse_type_into(p, np);
         let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
-        return ast::ast_new(p.pool, ast::AST_NUMBER(), ln, cl);
+        return n;
     }
 
     if (k == tokens::TK_KEYWORD() &&
