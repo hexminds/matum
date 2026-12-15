@@ -218,6 +218,15 @@ function compile_one_unit(sr: pointer(codegen_x64::StructReg),
         is_lib = 1;
     }
     codegen_x64::emit_unit_with_structs(sr, src, address(tl), address(pool), prog, is_lib, address(ab));
+    if (diag::diag_error_count() > 0) {
+        print("error:");
+        print(diag::diag_last_line());
+        print(":");
+        print(diag::diag_last_col());
+        print(": ");
+        println(diag::diag_last_msg());
+        return 1;
+    }
 
     if (write_all_file(asm_path, ab.data, ab.len) == 0) {
         println("error: failed to write asm file");

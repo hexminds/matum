@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.75
+version: 0.76
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0057 在自举 `compiler/` 落地现代 Matum 核心特性（`enum`、`#[layout]`、`#[must_use]`、`static_assert` 与多进制字面量）。** 支持 `enum` 常量求值、`#[layout(C/auto/packed)]` 字段重排与紧凑对齐、`#[must_use]` 函数/结构体返回值校验（含 `let _ = expr;`）、顶层与函数内 `static_assert` 常量求值以及 `0x`/`0b`/`0o` 带 `_` 分隔符字面量（`tests/compiler_pkg/` 16/16 通过，含 `self_compile_fixed_point`）。
 
 > **TC-0056 达成 L2 多模块自编译与固定点（T-17 Phase 3：`Stage1 -> Stage2 -> Stage3` 8 个模块 `.asm` 逐字节一致）。** 在 `codegen_x64.mtm` 实现跨文件 `StructReg` 共享注册表、`fld_elem_sizes` 字段指针步长、2-pass 前向声明/外部符号收集及精确动态栈帧大小，修复 `parser.mtm` 在 `AstPool` `realloc` 后的悬空指针写回，并在 `src/lib/sys.mtm` 补齐 `sys_file_close`；`Stage2` 与 `Stage3` 产出的 8 份 `.asm` SHA256 全量相等且 `Stage3` 可正常编译运行 `HelloWorld.mtm`（`tests/compiler_pkg/` 13/13 通过）。
 

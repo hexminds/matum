@@ -35,6 +35,8 @@ public function AST_FIELD_DECL(): i32 { return 28; }
 public function AST_STATIC_ASSERT(): i32 { return 29; }
 public function AST_SIZEOF(): i32 { return 30; }
 public function AST_ALIGNOF(): i32 { return 31; }
+public function AST_ENUM_DECL(): i32 { return 32; }
+public function AST_ENUM_ITEM(): i32 { return 33; }
 
 public struct AstNode {
     kind: i32;
@@ -50,6 +52,7 @@ public struct AstNode {
     elem_tok: i32;
     ptr_depth: i32;
     arr_len: i32;
+    flags: i32;
     next: i32;
     child_head: i32;
     child_tail: i32;
@@ -106,6 +109,7 @@ public function ast_new(pool: pointer(AstPool), kind: i32, line: i32, col: i32):
     np.elem_tok = -1;
     np.ptr_depth = 0;
     np.arr_len = 0;
+    np.flags = 0;
     np.next = -1;
     np.child_head = -1;
     np.child_tail = -1;

@@ -338,6 +338,65 @@ function main(): i32 {
         Remove-Item -Force -ErrorAction SilentlyContinue "${s2Exe}_$mi.asm", "${s2Exe}_$mi.obj", "${s3Exe}_$mi.asm", "${s3Exe}_$mi.obj"
     }
     Remove-Item -Force -ErrorAction SilentlyContinue $s2Exe, $s3Exe, $s3Hello, "$s3Hello.asm", "$s3Hello.obj"
+
+    # 14. Modern Matum features compiled by compiler_mtm: enum, #[layout], #[must_use], static_assert, radix literals
+    $modSrc = Join-Path $RootDir "build\_cp_modern_src.mtm"
+    $modCode = @'
+enum Mode {
+    Idle = 1,
+    Run,
+    Halt = 0x10
+}
+
+#[layout(packed)]
+struct PackedHdr {
+    tag: byte;
+    val: i64;
+}
+
+#[layout(auto)]
+struct AutoBox {
+    a: byte;
+    b: i64;
+    c: byte;
+}
+
+static_assert(size_of(PackedHdr) == 9);
+static_assert(size_of(AutoBox) == 16);
+static_assert(Mode::Run == 2 && Mode::Halt == 16);
+
+#[must_use("check status")]
+function check_ok(x: i32): i32 {
+    return x + Mode::Run;
+}
+
+function main(): i32 {
+    static_assert(align_of(PackedHdr) == 1);
+    let _ = check_ok(0);
+    println(check_ok(0b1010_0101));
+    println(0xFF_00 + 0o10);
+    println(size_of(PackedHdr));
+    println(size_of(AutoBox));
+    return 0;
+}
+'@
+    Set-Content -Path $modSrc -Value $modCode -Encoding UTF8
+    Compile-And-Run-With-Self "compiler_pkg/compile_run_modern" $modSrc "167`n65288`n9`n16"
+    Remove-Item -Force -ErrorAction SilentlyContinue $modSrc
+
+    # 15. #[must_use] compile error in compiler_mtm
+    $errMuSrc = Join-Path $RootDir "build\_cp_err_mu.mtm"
+    Set-Content -Path $errMuSrc -Value "#[must_use]`nfunction f(): i32 { return 1; }`nfunction main(): void { f(); }" -Encoding UTF8
+    $muOut = (& $OutExe $errMuSrc -S (Join-Path $RootDir "build\_cp_err_mu.asm") 2>&1 | Out-String).Trim()
+    Add-Check "compiler_pkg/err_must_use" "run" "unused return value of must_use" $muOut ($LASTEXITCODE -ne 0 -and $muOut -match "unused return value of must_use") "$OutExe _cp_err_mu.mtm"
+    Remove-Item -Force -ErrorAction SilentlyContinue $errMuSrc, (Join-Path $RootDir "build\_cp_err_mu.asm")
+
+    # 16. static_assert failure in compiler_mtm
+    $errSaSrc = Join-Path $RootDir "build\_cp_err_sa.mtm"
+    Set-Content -Path $errSaSrc -Value "static_assert(1 + 2 == 4);`nfunction main(): i32 { return 0; }" -Encoding UTF8
+    $saOut = (& $OutExe $errSaSrc -S (Join-Path $RootDir "build\_cp_err_sa.asm") 2>&1 | Out-String).Trim()
+    Add-Check "compiler_pkg/err_static_assert" "run" "static assertion failed" $saOut ($LASTEXITCODE -ne 0 -and $saOut -match "static assertion failed") "$OutExe _cp_err_sa.mtm"
+    Remove-Item -Force -ErrorAction SilentlyContinue $errSaSrc, (Join-Path $RootDir "build\_cp_err_sa.asm")
 } else {
     Add-Check "compiler_pkg/parse_hello" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/parse_self_realloc" "run" "ok" "skipped" $false ""
@@ -351,6 +410,9 @@ function main(): i32 {
     Add-Check "compiler_pkg/direct_o_hello" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/multifile_link" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/self_compile_fixed_point" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/compile_run_modern" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/err_must_use" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/err_static_assert" "run" "ok" "skipped" $false ""
 }
 
 return $result
