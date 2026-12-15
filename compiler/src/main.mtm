@@ -156,7 +156,7 @@ let g_dump_tokens: i32 = 0;
 
 function dump_token_list(src: pointer(byte), tl: pointer(lexer::TokenList)): void {
     print("=== Tokens (");
-    print(tl.count);
+    print_int(tl.count);
     println(") ===");
     let i: i32 = 0;
     while (i < tl.count) {
@@ -165,7 +165,7 @@ function dump_token_list(src: pointer(byte), tl: pointer(lexer::TokenList)): voi
         let off: i32 = dereference(tl.offs + i);
         let len: i32 = dereference(tl.lens + i);
         print("  line ");
-        print(ln);
+        print_int(ln);
         print(": ");
         if (k == tokens::TK_SCOPE()) { print("SCOPE"); }
         elseif (k == tokens::TK_COLON()) { print(":"); }
@@ -188,9 +188,9 @@ function dump_token_list(src: pointer(byte), tl: pointer(lexer::TokenList)): voi
 function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): void {
     if (stats_mode != 0) {
         print("error:");
-        print(diag::diag_last_line());
+        print_int(diag::diag_last_line());
         print(":");
-        print(diag::diag_last_col());
+        print_int(diag::diag_last_col());
         print(": ");
         println(diag::diag_last_msg());
         return;
@@ -212,10 +212,10 @@ function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): void {
         let _ = WriteFile(GetStdHandle(-11), bp, cast(u32, j), address(wr), null);
     }
     print(":");
-    print(diag::diag_last_line());
+    print_int(diag::diag_last_line());
     if (diag::diag_last_col() > 0) {
         print(":");
-        print(diag::diag_last_col());
+        print_int(diag::diag_last_col());
     }
     print(": error: ");
     if (diag::diag_last_lit_len() > 0 && diag::diag_last_lit_buf() != null) {
@@ -693,6 +693,329 @@ function run_tatum_link(link_tail: pointer(byte), tp: i32): i32 {
     return 0;
 }
 
+function file_exists(path: pointer(byte)): i32 {
+    let fh: int = sys::sys_file_open_read(path);
+    if (fh == -1) { return 0; }
+    let _ = sys::sys_file_close(fh);
+    return 1;
+}
+
+function dir_of_path(p: pointer(byte), plen: i32): i32 {
+    let d: i32 = 0;
+    let i: i32 = 0;
+    while (i < plen) {
+        let ch: i32 = cast(i32, dereference(p + i));
+        if (ch == 47 || ch == 92) { d = i + 1; }
+        i = i + 1;
+    }
+    return d;
+}
+
+function is_abs_path(p: pointer(byte), plen: i32): i32 {
+    if (plen <= 0) { return 0; }
+    let c0: i32 = cast(i32, dereference(p));
+    if (c0 == 47 || c0 == 92) { return 1; }
+    if (plen >= 2 && cast(i32, dereference(p + 1)) == 58) { return 1; }
+    return 0;
+}
+
+function is_bare_import(p: pointer(byte), plen: i32): i32 {
+    let i: i32 = 0;
+    while (i < plen) {
+        let ch: i32 = cast(i32, dereference(p + i));
+        if (ch == 47 || ch == 92) { return 0; }
+        i = i + 1;
+    }
+    if (plen >= 4 &&
+        cast(i32, dereference(p + (plen - 4))) == 46 &&
+        cast(i32, dereference(p + (plen - 3))) == 109 &&
+        cast(i32, dereference(p + (plen - 2))) == 116 &&
+        cast(i32, dereference(p + (plen - 1))) == 109) {
+        return 0;
+    }
+    return 1;
+}
+
+function join_import_path(dst: pointer(byte), dir: pointer(byte), dlen: i32,
+                          spec: pointer(byte), slen: i32, add_mtm: i32): i32 {
+    let pos: i32 = 0;
+    let i: i32 = 0;
+    while (i < dlen && pos < 500) {
+        dereference(dst + pos) = dereference(dir + i);
+        pos = pos + 1;
+        i = i + 1;
+    }
+    if (pos > 0) {
+        let last: i32 = cast(i32, dereference(dst + (pos - 1)));
+        if (last != 47 && last != 92) {
+            dereference(dst + pos) = cast(byte, 47);
+            pos = pos + 1;
+        }
+    }
+    i = 0;
+    while (i < slen && pos < 500) {
+        dereference(dst + pos) = dereference(spec + i);
+        pos = pos + 1;
+        i = i + 1;
+    }
+    if (add_mtm != 0 && pos + 4 < 508) {
+        dereference(dst + pos) = cast(byte, 46);
+        dereference(dst + (pos + 1)) = cast(byte, 109);
+        dereference(dst + (pos + 2)) = cast(byte, 116);
+        dereference(dst + (pos + 3)) = cast(byte, 109);
+        pos = pos + 4;
+    }
+    dereference(dst + pos) = cast(byte, 0);
+    return pos;
+}
+
+function load_config_lib_paths(cfg_path: pointer(byte), cfg_len: i32,
+                               lib_pool: pointer(byte), lib_pool_len: pointer(i32),
+                               lib_offs: pointer(i32), lib_lens: pointer(i32), lib_count: pointer(i32)): void {
+    let jlen: i32 = 0;
+    let jsrc: pointer(byte) = read_source_file(cfg_path, address(jlen));
+    if (jsrc == null) { return; }
+    defer free(jsrc);
+    let cdir_len: i32 = dir_of_path(cfg_path, cfg_len);
+
+    let i: i32 = 0;
+    while (i < jlen) {
+        if (cast(i32, dereference(jsrc + i)) == 34) {
+            let kstart: i32 = i + 1;
+            let k: i32 = kstart;
+            while (k < jlen && cast(i32, dereference(jsrc + k)) != 34) { k = k + 1; }
+            let klen: i32 = k - kstart;
+            if (tokens::buf_eq_lit(jsrc, kstart, klen, "lib_paths") != 0 ||
+                tokens::buf_eq_lit(jsrc, kstart, klen, "lib_path") != 0) {
+                let p: i32 = k + 1;
+                while (p < jlen && cast(i32, dereference(jsrc + p)) != 58) { p = p + 1; }
+                p = p + 1;
+                while (p < jlen && (cast(i32, dereference(jsrc + p)) == 32 || cast(i32, dereference(jsrc + p)) == 9 ||
+                                    cast(i32, dereference(jsrc + p)) == 10 || cast(i32, dereference(jsrc + p)) == 13)) {
+                    p = p + 1;
+                }
+                if (p < jlen && cast(i32, dereference(jsrc + p)) == 34) {
+                    let vstart: i32 = p + 1;
+                    p = vstart;
+                    while (p < jlen && cast(i32, dereference(jsrc + p)) != 34) { p = p + 1; }
+                    let vlen: i32 = p - vstart;
+                    if (vlen > 0) {
+                        if (is_abs_path(jsrc + vstart, vlen) != 0) {
+                            add_input_path(lib_pool, lib_pool_len, lib_offs, lib_lens, lib_count, null, 0, jsrc + vstart, vlen);
+                        } else {
+                            add_input_path(lib_pool, lib_pool_len, lib_offs, lib_lens, lib_count, cfg_path, cdir_len, jsrc + vstart, vlen);
+                        }
+                    }
+                } elseif (p < jlen && cast(i32, dereference(jsrc + p)) == 91) {
+                    p = p + 1;
+                    while (p < jlen && cast(i32, dereference(jsrc + p)) != 93) {
+                        if (cast(i32, dereference(jsrc + p)) == 34) {
+                            let vstart: i32 = p + 1;
+                            p = vstart;
+                            while (p < jlen && cast(i32, dereference(jsrc + p)) != 34) { p = p + 1; }
+                            let vlen: i32 = p - vstart;
+                            if (vlen > 0) {
+                                if (is_abs_path(jsrc + vstart, vlen) != 0) {
+                                    add_input_path(lib_pool, lib_pool_len, lib_offs, lib_lens, lib_count, null, 0, jsrc + vstart, vlen);
+                                } else {
+                                    add_input_path(lib_pool, lib_pool_len, lib_offs, lib_lens, lib_count, cfg_path, cdir_len, jsrc + vstart, vlen);
+                                }
+                            }
+                        }
+                        p = p + 1;
+                    }
+                }
+            }
+            i = k;
+        }
+        i = i + 1;
+    }
+}
+
+function load_env_lib_paths(lib_pool: pointer(byte), lib_pool_len: pointer(i32),
+                            lib_offs: pointer(i32), lib_lens: pointer(i32), lib_count: pointer(i32)): void {
+    let key: char[32];
+    let kn: i32 = cmd_append_str(address(key[0]), 0, "MATUM_LIB_PATH");
+    let _ = kn;
+    let env_buf: char[4096];
+    let elen: i32 = cast(i32, GetEnvironmentVariableA(address(key[0]), address(env_buf[0]), cast(u32, 4096)));
+    if (elen <= 0 || elen >= 4096) { return; }
+    let start: i32 = 0;
+    let i: i32 = 0;
+    while (i <= elen) {
+        let sep: i32 = 0;
+        if (i == elen) {
+            sep = 1;
+        } else {
+            let ch: i32 = cast(i32, env_buf[i]);
+            if (ch == 59) { sep = 1; }
+            elseif (ch == 58 && i - start != 1) { sep = 1; }
+        }
+        if (sep != 0) {
+            let slen: i32 = i - start;
+            if (slen > 0) {
+                add_input_path(lib_pool, lib_pool_len, lib_offs, lib_lens, lib_count, null, 0, address(env_buf[0]) + start, slen);
+            }
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+}
+
+function path_norm_eq_or_suffix(a: pointer(byte), alen: i32, b: pointer(byte), blen: i32): i32 {
+    if (alen == blen) {
+        let i: i32 = 0;
+        while (i < alen) {
+            let ca: i32 = cast(i32, dereference(a + i));
+            let cb: i32 = cast(i32, dereference(b + i));
+            if (ca == 92) { ca = 47; }
+            if (cb == 92) { cb = 47; }
+            if (ca >= 65 && ca <= 90) { ca = ca + 32; }
+            if (cb >= 65 && cb <= 90) { cb = cb + 32; }
+            if (ca != cb) { return 0; }
+            i = i + 1;
+        }
+        return 1;
+    }
+    if (alen > blen) {
+        let sep: i32 = cast(i32, dereference(a + (alen - blen - 1)));
+        if (sep == 47 || sep == 92) {
+            return path_norm_eq_or_suffix(a + (alen - blen), blen, b, blen);
+        }
+    } else {
+        let sep: i32 = cast(i32, dereference(b + (blen - alen - 1)));
+        if (sep == 47 || sep == 92) {
+            return path_norm_eq_or_suffix(a, alen, b + (blen - alen), alen);
+        }
+    }
+    return 0;
+}
+
+function path_already_added(pool: pointer(byte), offs: pointer(i32), lens: pointer(i32), count: i32,
+                            cand: pointer(byte), clen: i32): i32 {
+    let i: i32 = 0;
+    while (i < count) {
+        if (path_norm_eq_or_suffix(pool + dereference(offs + i), dereference(lens + i), cand, clen) != 0) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+function resolve_all_imports(path_pool: pointer(byte), path_pool_len: pointer(i32),
+                             in_offs: pointer(i32), in_lens: pointer(i32), in_count: pointer(i32),
+                             lib_pool: pointer(byte), lib_offs: pointer(i32), lib_lens: pointer(i32), lib_count: i32): i32 {
+    let ui: i32 = 0;
+    while (ui < dereference(in_count)) {
+        let cur_path: pointer(byte) = path_pool + dereference(in_offs + ui);
+        let cur_plen: i32 = dereference(in_lens + ui);
+        let cur_dlen: i32 = dir_of_path(cur_path, cur_plen);
+
+        let slen: i32 = 0;
+        let src: pointer(byte) = read_source_file(cur_path, address(slen));
+        if (src == null) {
+            ui = ui + 1;
+            continue;
+        }
+        diag::diag_reset();
+        let tl: lexer::TokenList;
+        lexer::tok_list_init(address(tl));
+        lexer::lex_source(src, slen, address(tl));
+        if (diag::diag_error_count() > 0) {
+            print_diag_with_file(cur_path, 0);
+            lexer::tok_list_free(address(tl));
+            free(src);
+            return 1;
+        }
+        let pool: ast::AstPool;
+        ast::ast_pool_init(address(pool));
+        let prs: parser::Parser;
+        parser::parser_init(address(prs), src, address(tl), address(pool));
+        let prog: i32 = parser::parse_program(address(prs));
+        if (diag::diag_error_count() > 0) {
+            print_diag_with_file(cur_path, 0);
+            ast::ast_pool_free(address(pool));
+            lexer::tok_list_free(address(tl));
+            free(src);
+            return 1;
+        }
+
+        let prog_np: pointer(ast::AstNode) = ast::ast_get(address(pool), prog);
+        if (prog_np != null) {
+            let cur: i32 = prog_np.child_head;
+            while (cur >= 0) {
+                let np: pointer(ast::AstNode) = ast::ast_get(address(pool), cur);
+                if (np != null && np.kind == ast::AST_IMPORT() && np.tok_idx >= 0) {
+                    let t_off: i32 = dereference(tl.offs + np.tok_idx);
+                    let t_len: i32 = dereference(tl.lens + np.tok_idx);
+                    if (t_len >= 2) {
+                        let spec_off: i32 = t_off + 1;
+                        let spec_len: i32 = t_len - 2;
+                        if (tokens::buf_eq_lit(src, spec_off, spec_len, "stdio") != 0) {
+                            cur = np.next;
+                            continue;
+                        }
+                        let bare: i32 = is_bare_import(src + spec_off, spec_len);
+                        let cand: char[512];
+                        let cand_len: i32 = 0;
+                        let found: i32 = 0;
+
+                        // 1. Relative to importing file directory
+                        cand_len = join_import_path(address(cand[0]), cur_path, cur_dlen, src + spec_off, spec_len, bare);
+                        if (file_exists(address(cand[0])) != 0) {
+                            found = 1;
+                        }
+                        // 2. Configured library search paths
+                        if (found == 0 && bare != 0) {
+                            let li: i32 = 0;
+                            while (li < lib_count) {
+                                let ld: pointer(byte) = lib_pool + dereference(lib_offs + li);
+                                let ldl: i32 = dereference(lib_lens + li);
+                                cand_len = join_import_path(address(cand[0]), ld, ldl, src + spec_off, spec_len, 1);
+                                if (file_exists(address(cand[0])) != 0) {
+                                    found = 1;
+                                    break;
+                                }
+                                li = li + 1;
+                            }
+                        }
+                        // 3. Default src/lib fallback
+                        if (found == 0 && bare != 0) {
+                            let def_dir: char[16];
+                            let ddl: i32 = cmd_append_str(address(def_dir[0]), 0, "src/lib");
+                            cand_len = join_import_path(address(cand[0]), address(def_dir[0]), ddl, src + spec_off, spec_len, 1);
+                            if (file_exists(address(cand[0])) != 0) {
+                                found = 1;
+                            }
+                        }
+
+                        if (found == 0) {
+                            diag::diag_error_lit(np.line, 0, "cannot resolve import", src, spec_off, spec_len);
+                            print_diag_with_file(cur_path, 0);
+                            ast::ast_pool_free(address(pool));
+                            lexer::tok_list_free(address(tl));
+                            free(src);
+                            return 1;
+                        }
+
+                        if (path_already_added(path_pool, in_offs, in_lens, dereference(in_count), address(cand[0]), cand_len) == 0) {
+                            add_input_path(path_pool, path_pool_len, in_offs, in_lens, in_count, null, 0, address(cand[0]), cand_len);
+                        }
+                    }
+                }
+                if (np == null) { break; }
+                cur = np.next;
+            }
+        }
+        ast::ast_pool_free(address(pool));
+        lexer::tok_list_free(address(tl));
+        free(src);
+        ui = ui + 1;
+    }
+    return 0;
+}
+
 function main(): i32 {
     diag::diag_reset();
 
@@ -717,6 +1040,14 @@ function main(): i32 {
     let mod_offs: i32[32];
     let mod_lens: i32[32];
     let mod_count: i32 = 0;
+
+    let lib_pool: pointer(byte) = malloc(32768);
+    if (lib_pool == null) { return 1; }
+    defer free(lib_pool);
+    let lib_pool_len: i32 = 0;
+    let lib_offs: i32[64];
+    let lib_lens: i32[64];
+    let lib_count: i32 = 0;
 
     let mode: i32 = 0; // 0 = stats, 1 = -S, 2 = -o
     let out_buf: char[512];
@@ -766,6 +1097,38 @@ function main(): i32 {
             ai = ai + 2;
             continue;
         }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "-L") && ai + 1 < argc) {
+            let lbuf: char[512];
+            let llen: i32 = sys::sys_argv(ai + 1, lbuf, 512);
+            if (llen > 0) {
+                add_input_path(lib_pool, address(lib_pool_len), address(lib_offs[0]), address(lib_lens[0]), address(lib_count), null, 0, address(lbuf[0]), llen);
+            }
+            ai = ai + 2;
+            continue;
+        }
+        if (alen > 2 && cast(i32, arg_buf[0]) == 45 && cast(i32, arg_buf[1]) == 76) {
+            add_input_path(lib_pool, address(lib_pool_len), address(lib_offs[0]), address(lib_lens[0]), address(lib_count), null, 0, address(arg_buf[0]) + 2, alen - 2);
+            ai = ai + 1;
+            continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--lib-path") && ai + 1 < argc) {
+            let lbuf: char[512];
+            let llen: i32 = sys::sys_argv(ai + 1, lbuf, 512);
+            if (llen > 0) {
+                add_input_path(lib_pool, address(lib_pool_len), address(lib_offs[0]), address(lib_lens[0]), address(lib_count), null, 0, address(lbuf[0]), llen);
+            }
+            ai = ai + 2;
+            continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--config") && ai + 1 < argc) {
+            let cpath: char[512];
+            let cplen: i32 = sys::sys_argv(ai + 1, cpath, 512);
+            if (cplen > 0) {
+                load_config_lib_paths(address(cpath[0]), cplen, lib_pool, address(lib_pool_len), address(lib_offs[0]), address(lib_lens[0]), address(lib_count));
+            }
+            ai = ai + 2;
+            continue;
+        }
         if (cstr_eq_lit(address(arg_buf[0]), alen, "-c") && ai + 1 < argc) {
             clen = sys::sys_argv(ai + 1, c_buf, 512);
             ai = ai + 2;
@@ -774,6 +1137,8 @@ function main(): i32 {
         add_input_path(path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_count), null, 0, address(arg_buf[0]), alen);
         ai = ai + 1;
     }
+
+    load_env_lib_paths(lib_pool, address(lib_pool_len), address(lib_offs[0]), address(lib_lens[0]), address(lib_count));
 
     if (has_manifest) {
         if (load_manifest_sources(address(man_buf[0]), mlen, path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_mods[0]), address(in_count), address(mod_offs[0]), address(mod_lens[0]), address(mod_count)) != 0) {
@@ -784,6 +1149,12 @@ function main(): i32 {
     if (in_count == 0) {
         println("error: no input files");
         return 1;
+    }
+
+    if (has_manifest == 0 && mode == 2) {
+        if (resolve_all_imports(path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_count), lib_pool, address(lib_offs[0]), address(lib_lens[0]), lib_count) != 0) {
+            return 1;
+        }
     }
 
     if (mode == 0) {

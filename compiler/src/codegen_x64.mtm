@@ -1307,9 +1307,36 @@ function ab_ty_tag(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t: i32, sidx: i
     ab_str(ab, "unk");
 }
 
+function is_masm_kw_sym(src: pointer(byte), off: i32, len: i32): i32 {
+    if (tokens::buf_eq_lit(src, off, len, "label") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "ptr") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "byte") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "word") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "dword") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "qword") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "offset") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "proc") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "endp") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "end") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "dup") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "type") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "size") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "length") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "width") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "mask") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "this") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "name") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "page") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "title") != 0) {
+        return 1;
+    }
+    return 0;
+}
+
 function ab_fn_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), fi: i32): void {
     let fo: i32 = dereference(cg.fn_offs + fi);
     let fl: i32 = dereference(cg.fn_lens + fi);
+    if (is_masm_kw_sym(cg.src, fo, fl) != 0) { ab_str(ab, "mtm_fn_"); }
     ab_span(ab, cg.src, fo, fl);
     if (dereference(cg.fn_is_overloaded + fi) == 0) {
         return;
@@ -1634,9 +1661,7 @@ function emit_call_builtin_print(cg: pointer(CodegenCtx), call: pointer(ast::Ast
     }
     emit_expr(cg, arg_idx);
     ab_str(ab, "    mov rcx, rax\n    call __matum_print_i64\n");
-    if (with_nl != 0 || cg.has_import == 0) {
-        ab_str(ab, "    call __matum_print_nl\n");
-    }
+    ab_str(ab, "    call __matum_print_nl\n");
 }
 
 function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
@@ -2093,7 +2118,10 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 elseif (is_bb_write) { ab_str(ab, "__matum_bb_write"); }
                 elseif (is_file_close) { ab_str(ab, "CloseHandle"); }
                 elseif (resolved_fi >= 0) { ab_fn_sym(cg, ab, resolved_fi); }
-                else { ab_span(ab, cg.src, cname_off, cname_len); }
+                else {
+                    if (is_masm_kw_sym(cg.src, cname_off, cname_len) != 0) { ab_str(ab, "mtm_fn_"); }
+                    ab_span(ab, cg.src, cname_off, cname_len);
+                }
                 ab_str(ab, "\n    add rsp, 32\n");
             } else {
                 let frame_bytes: i32 = ac * 8;
@@ -3742,8 +3770,11 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     }
     let ei: i32 = 0;
     while (ei < cg.ext_count) {
+        let eo: i32 = dereference(cg.ext_offs + ei);
+        let el: i32 = dereference(cg.ext_lens + ei);
         ab_str(out_ab, "EXTERN ");
-        ab_span(out_ab, src, dereference(cg.ext_offs + ei), dereference(cg.ext_lens + ei));
+        if (is_masm_kw_sym(src, eo, el) != 0) { ab_str(out_ab, "mtm_fn_"); }
+        ab_span(out_ab, src, eo, el);
         ab_str(out_ab, ":PROC\n");
         ei = ei + 1;
     }

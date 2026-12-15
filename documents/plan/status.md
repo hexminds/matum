@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.89
+version: 0.90
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0071 落地 L2 库搜索路径（`-L`/`MATUM_LIB_PATH`/`--config`）与 `import` 解析。** 在 `parser.mtm` 保存 `AST_IMPORT` 的 `tok_idx`；在 `main.mtm` 补齐 `-L`/`--lib-path`、`MATUM_LIB_PATH`（`GetEnvironmentVariableA`）与 `--config` JSON（`lib_path`/`lib_paths`）解析，在 `-o` 构建模式递归解析 `import "..."`（含规范化路径去重 `path_norm_eq_or_suffix` 与 `cannot resolve import '<name>'` 报错，诊断数字打印改用 `print_int`）；在 `codegen_x64.mtm` 新增 MASM/tatum 关键字函数名防冲突前缀 `mtm_fn_`（如 `label`）并对齐 `print(int)` 换行。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category libpath -NoReport` **5/5 全绿**、`compiler_pkg` **17/17 全绿**。
 
 > **TC-0070 落地 L2 无符号整数运算语义与结构体值拷贝。** 在 `compiler/src/codegen_x64.mtm` 新增 `promote_int_type` 统一整数类型提升规则，对齐 `u32` 32 位回绕截断（`mov eax, eax`）及 `u32`/`u64`/`usize` 无符号除法/取模（`div`）、逻辑右移（`shr`）与无符号比较（`setb`/`setbe`/`seta`/`setae`）；在 `AST_VAR_DECL` / `AST_ASSIGN` 补齐结构体本地与全局值拷贝（`__matum_mem_copy` / `__matum_mem_set`），修复全局结构体 `.data` 字节分配与 `expr_is_string` 的 `AST_FIELD` token 偏移查找。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category datatypes -NoReport` 升至 **24/35**（`test_unsigned_ops`、`test_i64_wide`、`test_struct` 转绿）。
 

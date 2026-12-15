@@ -827,9 +827,12 @@ public function parse_program(p: pointer(Parser)): i32 {
 
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "import")) {
             let _ = advance(p);
-            let _ = expect_kind(p, tokens::TK_STRING(), "expected import path");
+            let imp_tok: i32 = expect_kind(p, tokens::TK_STRING(), "expected import path");
             let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
-            ast::ast_add_child(p.pool, prog, ast::ast_new(p.pool, ast::AST_IMPORT(), ln, cl));
+            let imp_node: i32 = ast::ast_new(p.pool, ast::AST_IMPORT(), ln, cl);
+            let imp_np: pointer(ast::AstNode) = ast::ast_get(p.pool, imp_node);
+            if (imp_np != null) { imp_np.tok_idx = imp_tok; }
+            ast::ast_add_child(p.pool, prog, imp_node);
             continue;
         }
 
