@@ -253,6 +253,8 @@ struct CodegenCtx {
     fn_ret_elem_size: pointer(i32);
     fn_is_overloaded: pointer(i32);
     fn_count: i32;
+    cur_ret_sidx: i32;
+    cur_sret_slot: i32;
     // Enums (up to 64, variants up to 512)
     en_offs: pointer(i32);
     en_lens: pointer(i32);
@@ -1206,6 +1208,13 @@ function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
         return 8;
     }
 
+    if (np.kind == ast::AST_CALL()) {
+        let si: i32 = expr_struct_idx(cg, idx);
+        emit_expr(cg, idx);
+        if (si >= 0) { return dereference(cg.sr.st_sizes + si); }
+        return 8;
+    }
+
     return 8;
 }
 
@@ -1502,7 +1511,47 @@ function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_err: i32
         i = i + 1;
     }
     if (overload_count == 0) { return -1; }
-    if (overload_count == 1) { return single_match; }
+    if (overload_count == 1) {
+        if (emit_err != 0) {
+            let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, dereference(cg.fn_nodes + single_match));
+            if (fp != null) {
+                let prm: i32 = fp.child_head;
+                let arg: i32 = call_np.child_head;
+                let ai: i32 = 1;
+                while (prm >= 0 && arg >= 0) {
+                    let pp: pointer(ast::AstNode) = ast::ast_get(cg.pool, prm);
+                    let ps: i32 = node_struct_idx(cg, pp);
+                    if (ps >= 0 && pp.ptr_depth == 0) {
+                        let arg_sidx: i32 = expr_struct_idx(cg, arg);
+                        let apd: i32 = expr_ptr_depth(cg, arg);
+                        if (apd != 0 || arg_sidx != ps) {
+                            let mb: AsmBuf;
+                            asm_buf_init(address(mb));
+                            ab_str(address(mb), "struct type mismatch in argument ");
+                            ab_int(address(mb), cast(i64, ai));
+                            ab_str(address(mb), ": expected '");
+                            ab_span(address(mb), cg.sr.names, dereference(cg.sr.st_offs + ps), dereference(cg.sr.st_lens + ps));
+                            ab_str(address(mb), "', got '");
+                            if (arg_sidx >= 0 && apd == 0) {
+                                ab_span(address(mb), cg.sr.names, dereference(cg.sr.st_offs + arg_sidx), dereference(cg.sr.st_lens + arg_sidx));
+                            } else {
+                                ab_str(address(mb), "non-struct");
+                            }
+                            ab_str(address(mb), "'");
+                            diag::diag_error_raw(call_np.line, 0, mb.data, mb.len);
+                            asm_buf_free(address(mb));
+                            break;
+                        }
+                    }
+                    prm = pp.next;
+                    let ap: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg);
+                    arg = ap.next;
+                    ai = ai + 1;
+                }
+            }
+        }
+        return single_match;
+    }
 
     let arg_count: i32 = 0;
     let acur: i32 = call_np.child_head;
@@ -2086,10 +2135,32 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 let _ = ch_off;
             }
 
-            let ac: i32 = 0;
+            let has_sret: i32 = 0;
+            if (resolved_fi >= 0) {
+                let rsidx: i32 = dereference(cg.fn_ret_sidx + resolved_fi);
+                let rpd: i32 = dereference(cg.fn_ret_ptr_depth + resolved_fi);
+                if (rsidx >= 0 && rpd == 0) {
+                    has_sret = 1;
+                    let rsz: i32 = dereference(cg.sr.st_sizes + rsidx);
+                    let rrem: i32 = rsz % 8;
+                    if (rrem != 0) { rsz = rsz + (8 - rrem); }
+                    if (rsz < 8) { rsz = 8; }
+                    cg.next_slot = cg.next_slot + rsz;
+                    let sret_slot: i32 = cg.next_slot;
+                    ab_str(ab, "    lea rax, [rbp - ");
+                    ab_int(ab, cast(i64, sret_slot));
+                    ab_str(ab, "]\n    push rax\n");
+                }
+            }
+
+            let ac: i32 = has_sret;
             let cur: i32 = np.child_head;
             while (cur >= 0 && ac < 16) {
-                emit_expr(cg, cur);
+                if (expr_struct_idx(cg, cur) >= 0 && expr_ptr_depth(cg, cur) == 0) {
+                    let _ = emit_lvalue_addr(cg, cur);
+                } else {
+                    emit_expr(cg, cur);
+                }
                 ab_str(ab, "    push rax\n");
                 let cp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
                 cur = cp.next;
@@ -2681,7 +2752,17 @@ function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             diag::diag_error(np.line, np.col, "return is not allowed inside defer");
             return;
         }
-        if (np.a >= 0) {
+        if (cg.cur_ret_sidx >= 0 && np.a >= 0) {
+            let rsz: i32 = dereference(cg.sr.st_sizes + cg.cur_ret_sidx);
+            let _ = emit_lvalue_addr(cg, np.a);
+            ab_str(ab, "    mov rdx, rax\n    mov rcx, qword ptr [rbp - ");
+            ab_int(ab, cast(i64, cg.cur_sret_slot));
+            ab_str(ab, "]\n    mov r8, ");
+            ab_int(ab, cast(i64, rsz));
+            ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n    mov rax, qword ptr [rbp - ");
+            ab_int(ab, cast(i64, cg.cur_sret_slot));
+            ab_str(ab, "]\n");
+        } elseif (np.a >= 0) {
             emit_expr(cg, np.a);
         } else {
             ab_str(ab, "    xor eax, eax\n");
@@ -2788,7 +2869,25 @@ function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
     cg.next_slot = 0;
     cg.defer_count = 0;
     cg.fn_ret_lbl = new_label(cg);
+    cg.cur_ret_sidx = -1;
+    cg.cur_sret_slot = 0;
 
+    let has_sret: i32 = 0;
+    let fn_rsidx: i32 = dereference(cg.fn_ret_sidx + fn_slot);
+    let fn_rpd: i32 = dereference(cg.fn_ret_ptr_depth + fn_slot);
+    if (fn_rsidx >= 0 && fn_rpd == 0) {
+        has_sret = 1;
+        cg.cur_ret_sidx = fn_rsidx;
+        cg.next_slot = cg.next_slot + 8;
+        cg.cur_sret_slot = cg.next_slot;
+        ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+        ab_int(address(fn_ab), cast(i64, cg.cur_sret_slot));
+        ab_str(address(fn_ab), "], rcx\n");
+    }
+
+    let prm_slots: i32[16];
+    let prm_szs: i32[16];
+    let prm_is_st: i32[16];
     let pi: i32 = 0;
     let prm: i32 = fp.child_head;
     while (prm >= 0 && pi < 16) {
@@ -2799,20 +2898,24 @@ function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
         let sz: i32 = node_type_size(cg, pp);
         let sidx: i32 = node_struct_idx(cg, pp);
         let slot: i32 = add_local_ex(cg, po, pl, sz, elem_sz, 0, pp.ptr_depth, sidx);
+        prm_slots[pi] = slot;
+        prm_szs[pi] = sz;
+        if (sidx >= 0 && pp.ptr_depth == 0) { prm_is_st[pi] = 1; } else { prm_is_st[pi] = 0; }
         if (cg.loc_count > 0 && cg.loc_count <= 256) {
             dereference(cg.loc_is_str + (cg.loc_count - 1)) = node_is_string_type(cg, pp);
             dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, pp);
             dereference(cg.loc_type + (cg.loc_count - 1)) = node_type_tag(cg, pp);
         }
-        if (pi < 4) {
+        let abi_pi: i32 = pi + has_sret;
+        if (abi_pi < 4) {
             ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
             ab_int(address(fn_ab), cast(i64, slot));
-            if (pi == 0) { ab_str(address(fn_ab), "], rcx\n"); }
-            elseif (pi == 1) { ab_str(address(fn_ab), "], rdx\n"); }
-            elseif (pi == 2) { ab_str(address(fn_ab), "], r8\n"); }
+            if (abi_pi == 0) { ab_str(address(fn_ab), "], rcx\n"); }
+            elseif (abi_pi == 1) { ab_str(address(fn_ab), "], rdx\n"); }
+            elseif (abi_pi == 2) { ab_str(address(fn_ab), "], r8\n"); }
             else { ab_str(address(fn_ab), "], r9\n"); }
         } else {
-            let stk_off: i32 = 48 + (pi - 4) * 8;
+            let stk_off: i32 = 48 + (abi_pi - 4) * 8;
             ab_str(address(fn_ab), "    mov rax, qword ptr [rbp + ");
             ab_int(address(fn_ab), cast(i64, stk_off));
             ab_str(address(fn_ab), "]\n    mov qword ptr [rbp - ");
@@ -2821,6 +2924,19 @@ function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
         }
         prm = pp.next;
         pi = pi + 1;
+    }
+    let ci: i32 = 0;
+    while (ci < pi) {
+        if (prm_is_st[ci] != 0) {
+            ab_str(address(fn_ab), "    mov rdx, qword ptr [rbp - ");
+            ab_int(address(fn_ab), cast(i64, prm_slots[ci]));
+            ab_str(address(fn_ab), "]\n    lea rcx, [rbp - ");
+            ab_int(address(fn_ab), cast(i64, prm_slots[ci]));
+            ab_str(address(fn_ab), "]\n    mov r8, ");
+            ab_int(address(fn_ab), cast(i64, prm_szs[ci]));
+            ab_str(address(fn_ab), "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+        }
+        ci = ci + 1;
     }
 
     let is_naked: i32 = (fp.flags / 32) % 2;

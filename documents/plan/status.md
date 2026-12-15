@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.90
+version: 0.91
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0072 落地 L2 结构体按值传参/返回 ABI 与形实参类型校验。** 在 `diag.mtm` / `main.mtm` 新增 `diag_error_raw` 原始错误缓冲输出；在 `codegen_x64.mtm` 实现隐式 `sret` 指针返回（`cur_ret_sidx` / `cur_sret_slot`、`AST_CALL` 栈上临时槽位分配与 `emit_lvalue_addr` 支持 `AST_CALL`）、结构体值参数两阶段拷贝隔离及 `>4` 参栈溢传参，并在 `resolve_func_call` 对单函数匹配补充 `struct type mismatch in argument <n>: expected '<T1>', got '<T2>'` 报错。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category datatypes -NoReport` 升至 **27/35**（`test_struct_by_value`、`test_struct_by_value_spill`、`test_struct_by_value_err` 全绿，非浮点整数/结构体/枚举用例全部通过）。
 
 > **TC-0071 落地 L2 库搜索路径（`-L`/`MATUM_LIB_PATH`/`--config`）与 `import` 解析。** 在 `parser.mtm` 保存 `AST_IMPORT` 的 `tok_idx`；在 `main.mtm` 补齐 `-L`/`--lib-path`、`MATUM_LIB_PATH`（`GetEnvironmentVariableA`）与 `--config` JSON（`lib_path`/`lib_paths`）解析，在 `-o` 构建模式递归解析 `import "..."`（含规范化路径去重 `path_norm_eq_or_suffix` 与 `cannot resolve import '<name>'` 报错，诊断数字打印改用 `print_int`）；在 `codegen_x64.mtm` 新增 MASM/tatum 关键字函数名防冲突前缀 `mtm_fn_`（如 `label`）并对齐 `print(int)` 换行。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category libpath -NoReport` **5/5 全绿**、`compiler_pkg` **17/17 全绿**。
 

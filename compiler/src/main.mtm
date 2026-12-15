@@ -218,7 +218,11 @@ function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): void {
         print_int(diag::diag_last_col());
     }
     print(": error: ");
-    if (diag::diag_last_lit_len() > 0 && diag::diag_last_lit_buf() != null) {
+    if (diag::diag_last_raw_len() > 0) {
+        let wr_r: u32 = 0;
+        let _ = WriteFile(GetStdHandle(-11), diag::diag_last_raw_buf(), cast(u32, diag::diag_last_raw_len()), address(wr_r), null);
+        println("");
+    } elseif (diag::diag_last_lit_len() > 0 && diag::diag_last_lit_buf() != null) {
         print(diag::diag_last_msg());
         print(" '");
         let wr2: u32 = 0;
