@@ -1,10 +1,10 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-15
 source_of_truth: true
 ---
 
@@ -65,21 +65,19 @@ main → platform
 
 C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。下表是**唯一**的差异登记处，任一侧能力变化必须先改这张表。
 
-| 能力 | C 前端 `src/` | 自举前端 `matumc.mtm` |
-| --- | --- | --- |
-| 语言 | C11 | Matum |
-| 输入 | 文件路径 | stdin |
-| 输出 | `.asm` / `.exe`（调用平台层） | 汇编文本（stdout） |
-| 命令行参数 | 支持（`-o`/`-c`/`-S`/`-L`/`--config`/`--tokens`/`--ast`/`--ir`） | 不支持 |
-| 预置库注入 | 自动查找并拼接 | 用户手动包含 |
-| 模块系统 `module`/`import`/`export` | 支持（现状态：文件级模块 + 前缀改名，ADR-0005） | 未支持 |
-| 四层模型（Package / Module / Namespace / Symbol，ADR-0016） | 未实现（目标态，T-16） | 未实现，且双前端一致性尚未评估 |
-| 输出方言 | MASM + GAS | 仅 MASM |
-| 非十进制整数字面量、`_` 分隔符 | 支持（`i64` 全域） | 支持（超出按补码截断，`i32` 语义） |
-| 符号表容量 | 动态扩容，无固定上限 | 固定数组（`tok_*` 65536、`loc_*` 512、`glob_*`/`fn_*` 256 等） |
-| 浮点 | `f32`/`f64` 完整 | 见 `matumc.mtm` 实际支持范围（以 `bootstrap` 套件覆盖为准） |
-| 调试输出 | `--tokens`/`--ast`/`--ir` | 无 |
-| 诊断格式 | `<文件>:<行>[:<列>]: error: <原因>`（`diag_error`，TC-0013） | 同形状 `<文件>:<行>: error: <原因>`（`diag_begin`），但**通道是 stdout** 且只覆盖词法/语法三处 |
+| 能力 | C 前端 `src/` | L1 自举前端 `matumc.mtm` | L2 自举编译器 `compiler/` |
+| --- | --- | --- | --- |
+| 语言 | C11 | Matum | Matum（11 模块） |
+| 输入 | 文件路径 | stdin / 单文件 | 文件路径 / `--manifest` 多模块 |
+| 输出 | `.asm` / `.exe`（调用平台层） | 汇编文本 | `.asm` / `.mtmi` / `.exe`（`tatum` + `tatum-link`） |
+| 命令行参数 | 完整（`-o`/`-c`/`-S`/`-L`/`--config`/`--tokens`/`--ast`/`--ir` 及包管理） | 不支持 | 完整支持 x64 编译及包管理（`--manifest`/`--check-specs`/`--lock`/`--checksum`/`--verify-lock`/`--fetch`/`--registry`/`--tokens`/`--ast`） |
+| 预置库注入 | 自动查找并拼接 | 用户手动包含 | 自动解析 `import` 及默认附加 `memory`/`buffer`（内置 `stdio`） |
+| 模块与四层模型（ADR-0016） | 支持（`[[module]]` + `namespace`/`use` + 只读/获取包管理） | 未支持 | 支持（与 C 前端在 x64 套件全对齐） |
+| 输出方言与目标 | MASM + 8086-rom（GAS 树内保留不交付） | 仅 MASM x64 | 仅 MASM x64（8086-rom 未移植） |
+| 整数与浮点 | `i64` 全域 + `f32`/`f64` 完整 | 补码截断 `i32` + 部分浮点 | 完整（`basics` 11/11、`datatypes` 35/35 全绿） |
+| 符号表容量 | 动态扩容 | 固定数组（`tok_*` 65536、`loc_*` 512 等） | 动态扩容 + 8192/16384 符号表（`limits` 5/5 全绿） |
+| 中间表示 | 独立三地址码 IR（`ir/`） | AST 直接降级 | AST 直接降级（尚无独立 `--ir` 阶段） |
+| 诊断格式 | `<文件>:<行>[:<列>]: error: <原因>`（stderr） | `<文件>:<行>: error: <原因>`（stdout） | `<文件>:<行>[:<列>]: error: <原因>`（stderr） |
 
 **规则**：新增语言特性时，若只在一侧实现，必须在本表登记"未实现"，并在 `plan/risks.md` 评估是否需要同步（RISK-01）。
 

@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.98
+version: 0.99
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -21,7 +21,9 @@ source_of_truth: true
 | 测量时间 | `2026-12-15T05:35:00+08:00`（TC-0041 阶段 3 全量脱敏：`.\bootstrap.ps1 -NoClean -Toolchain tatum` + `MATUM_TOOLCHAIN=tatum .\test.ps1` + `.\verify.ps1` 实测）。上一轮 `2026-12-15T05:30:00+08:00` 为 TC-0040 |
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
-| 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`compiler/`、`tests/compiler_pkg/test.ps1`、`.ai/task-cards/TC-0082~0084`、`.ai/sessions/SESSION-20261215-09.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 工作区状态 | **未提交**：`compiler/src/main.mtm`、`tests/compiler_pkg/test.ps1`、`documents/05-high-level-design.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`.ai/task-cards/TC-0085-l2-ast-dump-and-hld-sync.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0085 落地 L2 `--ast` 转储并同步 HLD §3 双前端能力对照表与路线图 `T-17` 状态。** 在 `compiler/src/main.mtm` 新增 `g_dump_ast` 与 `dump_ast_tree`（`=== AST ===` 递归打印 `AstPool`），在 `tests/compiler_pkg/test.ps1` 新增 `compiler_pkg/dump_ast`（先红后绿）；同步更新 `documents/05-high-level-design.md` §3 为 C / L1 / L2 三列对照表及 `documents/plan/roadmap.md` `T-17` 状态。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 11 模块固定点一致，`compiler_pkg` **18/18 全绿**。
 
 > **TC-0082～TC-0084 落地 x64 全面自举（`compiler/` 11 模块固定点 + 全量 x64 29 套件 299/299 全绿）。** 在 `compiler/src/codegen_x64.mtm` 补齐兼容内置函数 `print_str`（修复 `bootstrap/bootstrap_test`）；新增 `compiler/src/pkg_meta.mtm`（移植 `Manifest`/`DepSpec`/`LockFile`）、`compiler/src/pkg_verify.mtm`（移植 `sha256`、`checksum_tree`、`depverify_check`）与 `compiler/src/pkg_fetch.mtm`（移植 Win32 目录/进程捕获与 `fetch_deps` `path:`/`registry:`/`git:` 三分支），并在 `compiler/matum.toml`、`compiler/src/main.mtm`、`bootstrap.ps1`、`tests/compiler_pkg/test.ps1` 接入 `--manifest`/`--check-specs`/`--lock`/`--checksum`/`--verify-lock`/`--fetch`/`--registry`/`--help`/`--verbose`。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 11 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -SkipRom8086 -NoReport` 全部 29 个 x64 套件 **299/299 通过（0 失败）**。
 

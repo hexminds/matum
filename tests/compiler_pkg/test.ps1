@@ -440,6 +440,12 @@ function main(): i32 {
         Remove-Item -Force -ErrorAction SilentlyContinue "${m2Exe}_$mi.asm", "${m2Exe}_$mi.obj", "${m3Exe}_$mi.asm", "${m3Exe}_$mi.obj"
     }
     Remove-Item -Force -ErrorAction SilentlyContinue $m2Exe, $m3Exe, $m3Hello, "$m3Hello.asm", "$m3Hello.obj"
+
+    # 18. --ast dump support
+    $helloSrc = Join-Path $RootDir "tests\basics\HelloWorld.mtm"
+    $astOut = (& $OutExe --ast $helloSrc 2>&1 | Out-String)
+    $astOk = ($LASTEXITCODE -eq 0) -and ($astOut -match "=== AST ===") -and ($astOut -match "PROGRAM") -and ($astOut -match "FUNC_DEF")
+    Add-Check "compiler_pkg/dump_ast" "run" "=== AST ===" $astOut.Trim() $astOk "--ast dump"
 } else {
     Add-Check "compiler_pkg/parse_hello" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/parse_self_realloc" "run" "ok" "skipped" $false ""
@@ -457,6 +463,7 @@ function main(): i32 {
     Add-Check "compiler_pkg/err_must_use" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/err_static_assert" "run" "ok" "skipped" $false ""
     Add-Check "compiler_pkg/manifest_self_build" "run" "ok" "skipped" $false ""
+    Add-Check "compiler_pkg/dump_ast" "run" "ok" "skipped" $false ""
 }
 
 return $result

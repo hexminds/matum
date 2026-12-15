@@ -165,6 +165,84 @@ function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg), in_p
 }
 
 let g_dump_tokens: i32 = 0;
+let g_dump_ast: i32 = 0;
+
+function ast_kind_name(k: i32): String {
+    if (k == ast::AST_PROGRAM()) { return "PROGRAM"; }
+    if (k == ast::AST_NAMESPACE()) { return "NAMESPACE"; }
+    if (k == ast::AST_IMPORT()) { return "IMPORT"; }
+    if (k == ast::AST_USE()) { return "USE"; }
+    if (k == ast::AST_FUNC_DEF()) { return "FUNC_DEF"; }
+    if (k == ast::AST_EXTERN_DECL()) { return "EXTERN_DECL"; }
+    if (k == ast::AST_STRUCT_DECL()) { return "STRUCT_DECL"; }
+    if (k == ast::AST_VAR_DECL()) { return "VAR_DECL"; }
+    if (k == ast::AST_BLOCK()) { return "BLOCK"; }
+    if (k == ast::AST_IF()) { return "IF"; }
+    if (k == ast::AST_WHILE()) { return "WHILE"; }
+    if (k == ast::AST_RETURN()) { return "RETURN"; }
+    if (k == ast::AST_BREAK()) { return "BREAK"; }
+    if (k == ast::AST_CONTINUE()) { return "CONTINUE"; }
+    if (k == ast::AST_DEFER()) { return "DEFER"; }
+    if (k == ast::AST_EXPR_STMT()) { return "EXPR_STMT"; }
+    if (k == ast::AST_ASSIGN()) { return "ASSIGN"; }
+    if (k == ast::AST_CALL()) { return "CALL"; }
+    if (k == ast::AST_BINARY()) { return "BINARY"; }
+    if (k == ast::AST_UNARY()) { return "UNARY"; }
+    if (k == ast::AST_IDENT()) { return "IDENT"; }
+    if (k == ast::AST_NUMBER()) { return "NUMBER"; }
+    if (k == ast::AST_STRING()) { return "STRING"; }
+    if (k == ast::AST_FIELD()) { return "FIELD"; }
+    if (k == ast::AST_INDEX()) { return "INDEX"; }
+    if (k == ast::AST_CAST()) { return "CAST"; }
+    if (k == ast::AST_PARAM()) { return "PARAM"; }
+    if (k == ast::AST_FIELD_DECL()) { return "FIELD_DECL"; }
+    if (k == ast::AST_STATIC_ASSERT()) { return "STATIC_ASSERT"; }
+    if (k == ast::AST_SIZEOF()) { return "SIZEOF"; }
+    if (k == ast::AST_ALIGNOF()) { return "ALIGNOF"; }
+    if (k == ast::AST_ENUM_DECL()) { return "ENUM_DECL"; }
+    if (k == ast::AST_ENUM_ITEM()) { return "ENUM_ITEM"; }
+    if (k == ast::AST_ASM()) { return "ASM"; }
+    if (k == ast::AST_OFFSETOF()) { return "OFFSETOF"; }
+    if (k == ast::AST_FLOAT()) { return "FLOAT"; }
+    if (k == ast::AST_OBJ_NEW()) { return "OBJ_NEW"; }
+    if (k == ast::AST_OBJ_DEL()) { return "OBJ_DEL"; }
+    return "NODE";
+}
+
+function dump_ast_rec(src: pointer(byte), tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool), idx: i32, indent: i32): void {
+    if (idx < 0) { return; }
+    let np: pointer(ast::AstNode) = ast::ast_get(pool, idx);
+    let i: i32 = 0;
+    while (i < indent) {
+        print("  ");
+        i = i + 1;
+    }
+    print(ast_kind_name(np.kind));
+    if (np.tok_idx >= 0 && np.tok_idx < tl.count) {
+        let off: i32 = dereference(tl.offs + np.tok_idx);
+        let len: i32 = dereference(tl.lens + np.tok_idx);
+        if (len > 0) {
+            print(": ");
+            let wr: u32 = 0;
+            let _ = WriteFile(GetStdHandle(-11), src + off, cast(u32, len), address(wr), null);
+        }
+    }
+    println();
+    if (np.a >= 0) { dump_ast_rec(src, tl, pool, np.a, indent + 1); }
+    if (np.b >= 0) { dump_ast_rec(src, tl, pool, np.b, indent + 1); }
+    if (np.c >= 0) { dump_ast_rec(src, tl, pool, np.c, indent + 1); }
+    let ch: i32 = np.child_head;
+    while (ch >= 0) {
+        let cp: pointer(ast::AstNode) = ast::ast_get(pool, ch);
+        dump_ast_rec(src, tl, pool, ch, indent + 1);
+        ch = cp.next;
+    }
+}
+
+function dump_ast_tree(src: pointer(byte), tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool), prog: i32): void {
+    println("=== AST ===");
+    dump_ast_rec(src, tl, pool, prog, 0);
+}
 
 function dump_token_list(src: pointer(byte), tl: pointer(lexer::TokenList)): void {
     print("=== Tokens (");
@@ -283,6 +361,11 @@ function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
         return 1;
     }
 
+    if (g_dump_ast != 0) {
+        dump_ast_tree(src, address(tl), address(pool), prog);
+        if (stats_mode != 0) { return 0; }
+    }
+
     if (stats_mode) {
         let pp: pointer(ast::AstNode) = ast::ast_get(address(pool), prog);
         let fn_count: i32 = 0;
@@ -313,6 +396,11 @@ function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
     if (diag::diag_error_count() > 0) {
         print_diag_with_file(in_path, stats_mode);
         return 1;
+    }
+
+    if (g_dump_ast != 0) {
+        dump_ast_tree(src, address(tl), address(pool), prog);
+        if (stats_mode != 0) { return 0; }
     }
 
     if (mtmi_ab != null) {
@@ -1427,7 +1515,12 @@ function main(): i32 {
             ai = ai + 1;
             continue;
         }
-        if (cstr_eq_lit(address(arg_buf[0]), alen, "--ast") || cstr_eq_lit(address(arg_buf[0]), alen, "--ir")) {
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--ast")) {
+            g_dump_ast = 1;
+            ai = ai + 1;
+            continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--ir")) {
             ai = ai + 1;
             continue;
         }
