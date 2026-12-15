@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.92
+version: 0.93
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0074 落地 L2 文件 I/O 原语（`__file_open`/`__file_close`/`__file_read`/`__file_write`）与无定长数组参数 `T[]` 指针语义对齐。** 在 `compiler/src/codegen_x64.mtm` 新增 `__matum_file_open`（`CreateFileA`）、`__matum_file_close`（`CloseHandle`）、`__matum_file_read`（`ReadFile`）与 `__matum_file_write`（`WriteFile`）运行时原语及主/库单元 `EXTERN`/`PUBLIC` 分流，并将 `__file_*` 纳入 `is_builtin_extern` 与 `AST_CALL`（`String` 参数按首字段指针传参）；在 `compiler/src/parser.mtm` 为 `T[]` 无定长数组参数补齐 `elem_tok` 与 `ptr_depth` 推导，修复 `buf: char[]` 指针步长与 8 字节加载。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category sys_exec -NoReport` **1/1 全绿**、`control_flow` **1/1 全绿**。
 
 > **TC-0073 落地 L2 `f32`/`f64` 浮点字面量、SSE2 运算、隐式/显式转换与格式化输出。** 在 `tokens.mtm` / `ast.mtm` / `lexer.mtm` / `parser.mtm` 新增 `TK_FLOAT` / `AST_FLOAT`（支持 `_` 分隔符与 `e`/`E[+-]exp` 科学计数法）；在 `codegen_x64.mtm` 补齐 `parse_f64_bits`、`.data` 浮点常量池 `matum_flt_*`、`emit_expr_as_type` 宽窄/浮点整数互转、SSE2 算术/一元负号/IEEE-754 NaN 比较（`ucomisd`/`ucomiss`）与 `__matum_print_f64`（`nan`/`inf`/`-inf`/科学计数法/6 位小数四舍五入去尾零）。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category basics -NoReport` **11/11 全绿**、`datatypes` **35/35 全绿**。
 

@@ -124,6 +124,9 @@ function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): void {
                     let nlen: i32 = dereference(p.tl.lens + ntok);
                     np.arr_len = parse_int_lit_simple(p.src, noff, nlen);
                 }
+            } elseif (np != null) {
+                if (np.elem_tok < 0) { np.elem_tok = np.type_tok; }
+                np.ptr_depth = np.ptr_depth + 1;
             }
             let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']' in array type");
         }

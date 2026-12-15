@@ -2349,20 +2349,20 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             let is_bb_app: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "byte_buffer_append");
             let is_bb_read: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "byte_buffer_read");
             let is_bb_write: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "byte_buffer_write");
+            let is_file_open: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "__file_open");
             let is_file_close: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "__file_close");
+            let is_file_read: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "__file_read");
+            let is_file_write: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "__file_write");
             let resolved_fi: i32 = -1;
             if (is_putchar == 0 && is_print_int == 0 && is_print_chars == 0 && is_read_line == 0 &&
                 is_str_len == 0 && is_str_byte == 0 && is_str_eq == 0 && is_str_slice == 0 &&
                 is_mem_copy == 0 && is_mem_move == 0 && is_mem_set == 0 && is_mem_cmp == 0 &&
-                is_bb_app == 0 && is_bb_read == 0 && is_bb_write == 0 && is_file_close == 0) {
+                is_bb_app == 0 && is_bb_read == 0 && is_bb_write == 0 &&
+                is_file_open == 0 && is_file_close == 0 && is_file_read == 0 && is_file_write == 0) {
                 resolved_fi = resolve_func_call(cg, idx, 1);
                 if (resolved_fi < 0) {
                     add_extern_unique(cg, cname_off, cname_len);
                 }
-            }
-            if (is_file_close) {
-                let ch_off: i32 = cg.ext_count;
-                let _ = ch_off;
             }
 
             let has_sret: i32 = 0;
@@ -2388,6 +2388,9 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             while (cur >= 0 && ac < 16) {
                 if (expr_struct_idx(cg, cur) >= 0 && expr_ptr_depth(cg, cur) == 0) {
                     let _ = emit_lvalue_addr(cg, cur);
+                    if ((is_file_open && ac == 0) || (is_file_write && ac == 1)) {
+                        ab_str(ab, "    mov rax, [rax]\n");
+                    }
                 } else {
                     emit_expr(cg, cur);
                 }
@@ -2417,7 +2420,10 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 elseif (is_bb_app) { ab_str(ab, "__matum_bb_append"); }
                 elseif (is_bb_read) { ab_str(ab, "__matum_bb_read"); }
                 elseif (is_bb_write) { ab_str(ab, "__matum_bb_write"); }
-                elseif (is_file_close) { ab_str(ab, "CloseHandle"); }
+                elseif (is_file_open) { ab_str(ab, "__matum_file_open"); }
+                elseif (is_file_close) { ab_str(ab, "__matum_file_close"); }
+                elseif (is_file_read) { ab_str(ab, "__matum_file_read"); }
+                elseif (is_file_write) { ab_str(ab, "__matum_file_write"); }
                 elseif (resolved_fi >= 0) { ab_fn_sym(cg, ab, resolved_fi); }
                 else {
                     if (is_masm_kw_sym(cg.src, cname_off, cname_len) != 0) { ab_str(ab, "mtm_fn_"); }
@@ -3797,6 +3803,47 @@ function emit_runtime_helpers(ab: pointer(AsmBuf)): void {
     ab_str(ab, "    add rsp, 40\n");
     ab_str(ab, "    ret\n");
     ab_str(ab, "__matum_print_f64 ENDP\n\n");
+
+    ab_str(ab, "__matum_file_open PROC\n");
+    ab_str(ab, "    sub rsp, 56\n");
+    ab_str(ab, "    mov dword ptr [rsp + 32], r8d\n");
+    ab_str(ab, "    mov dword ptr [rsp + 40], 128\n");
+    ab_str(ab, "    mov qword ptr [rsp + 48], 0\n");
+    ab_str(ab, "    mov r8d, 3\n");
+    ab_str(ab, "    xor r9d, r9d\n");
+    ab_str(ab, "    call CreateFileA\n");
+    ab_str(ab, "    add rsp, 56\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_file_open ENDP\n\n");
+
+    ab_str(ab, "__matum_file_close PROC\n");
+    ab_str(ab, "    sub rsp, 40\n");
+    ab_str(ab, "    call CloseHandle\n");
+    ab_str(ab, "    add rsp, 40\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_file_close ENDP\n\n");
+
+    ab_str(ab, "__matum_file_read PROC\n");
+    ab_str(ab, "    sub rsp, 56\n");
+    ab_str(ab, "    mov qword ptr [rsp + 32], 0\n");
+    ab_str(ab, "    mov dword ptr [rsp + 40], 0\n");
+    ab_str(ab, "    lea r9, [rsp + 40]\n");
+    ab_str(ab, "    call ReadFile\n");
+    ab_str(ab, "    mov eax, dword ptr [rsp + 40]\n");
+    ab_str(ab, "    add rsp, 56\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_file_read ENDP\n\n");
+
+    ab_str(ab, "__matum_file_write PROC\n");
+    ab_str(ab, "    sub rsp, 56\n");
+    ab_str(ab, "    mov qword ptr [rsp + 32], 0\n");
+    ab_str(ab, "    mov dword ptr [rsp + 40], 0\n");
+    ab_str(ab, "    lea r9, [rsp + 40]\n");
+    ab_str(ab, "    call WriteFile\n");
+    ab_str(ab, "    mov eax, dword ptr [rsp + 40]\n");
+    ab_str(ab, "    add rsp, 56\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_file_write ENDP\n\n");
 }
 
 function emit_data_section(cg: pointer(CodegenCtx)): void {
@@ -3921,7 +3968,11 @@ function emit_data_section(cg: pointer(CodegenCtx)): void {
 function is_builtin_extern(cg: pointer(CodegenCtx), off: i32, len: i32, is_lib: i32): i32 {
     if (tokens::buf_eq_lit(cg.src, off, len, "malloc") ||
         tokens::buf_eq_lit(cg.src, off, len, "realloc") ||
-        tokens::buf_eq_lit(cg.src, off, len, "free")) {
+        tokens::buf_eq_lit(cg.src, off, len, "free") ||
+        tokens::buf_eq_lit(cg.src, off, len, "__file_open") ||
+        tokens::buf_eq_lit(cg.src, off, len, "__file_close") ||
+        tokens::buf_eq_lit(cg.src, off, len, "__file_read") ||
+        tokens::buf_eq_lit(cg.src, off, len, "__file_write")) {
         return 1;
     }
     if (is_lib != 0) { return 0; }
@@ -3929,6 +3980,8 @@ function is_builtin_extern(cg: pointer(CodegenCtx), off: i32, len: i32, is_lib: 
         tokens::buf_eq_lit(cg.src, off, len, "GetStdHandle") ||
         tokens::buf_eq_lit(cg.src, off, len, "WriteFile") ||
         tokens::buf_eq_lit(cg.src, off, len, "ReadFile") ||
+        tokens::buf_eq_lit(cg.src, off, len, "CreateFileA") ||
+        tokens::buf_eq_lit(cg.src, off, len, "CloseHandle") ||
         tokens::buf_eq_lit(cg.src, off, len, "GetProcessHeap") ||
         tokens::buf_eq_lit(cg.src, off, len, "HeapAlloc") ||
         tokens::buf_eq_lit(cg.src, off, len, "HeapReAlloc") ||
@@ -4287,6 +4340,8 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "EXTERN HeapAlloc:PROC\n");
         ab_str(out_ab, "EXTERN HeapReAlloc:PROC\n");
         ab_str(out_ab, "EXTERN HeapFree:PROC\n");
+        ab_str(out_ab, "EXTERN CreateFileA:PROC\n");
+        ab_str(out_ab, "EXTERN CloseHandle:PROC\n");
     } else {
         ab_str(out_ab, "EXTERN malloc:PROC\n");
         ab_str(out_ab, "EXTERN realloc:PROC\n");
@@ -4309,6 +4364,10 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "EXTERN __matum_print_chars:PROC\n");
         ab_str(out_ab, "EXTERN __matum_read_line:PROC\n");
         ab_str(out_ab, "EXTERN __matum_print_f64:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_file_open:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_file_close:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_file_read:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_file_write:PROC\n");
     }
     let ei: i32 = 0;
     while (ei < cg.ext_count) {
@@ -4351,6 +4410,10 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "PUBLIC __matum_print_chars\n");
         ab_str(out_ab, "PUBLIC __matum_read_line\n");
         ab_str(out_ab, "PUBLIC __matum_print_f64\n");
+        ab_str(out_ab, "PUBLIC __matum_file_open\n");
+        ab_str(out_ab, "PUBLIC __matum_file_close\n");
+        ab_str(out_ab, "PUBLIC __matum_file_read\n");
+        ab_str(out_ab, "PUBLIC __matum_file_write\n");
     }
     fi = 0;
     while (fi < cg.fn_count) {
