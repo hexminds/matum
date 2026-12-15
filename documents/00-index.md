@@ -1,10 +1,10 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.13
+version: 0.14
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-15
+last_reviewed: 2026-12-16
 source_of_truth: true
 ---
 
@@ -71,12 +71,14 @@ source_of_truth: true
 | [ADR-0019](./adr/0019-dependency-spec-and-lock-format.md) | 依赖 spec 语法与 `matum.lock` 固定格式（Accepted，L2；T-16 ①，实现已落地——spec/锁/摘要/一致性，TC-0030～0033） |
 | [ADR-0020](./adr/0020-dependency-fetch-boundary-and-cache.md) | 依赖获取的编排边界与缓存布局（Accepted，L3；实现已落地——`path:` TC-0034 / `registry:` TC-0035 / `git:` TC-0036） |
 | [ADR-0021](./adr/0021-win64-crt-free-and-tatum-bootstrap.md) | Windows x64 剥离 CRT 静态库依赖并接入 Tatum 工具链（Accepted，阶段 1 实施中） |
+| [ADR-0022](./adr/0022-x64-freestanding-target.md) | x64 裸机目标（`--target=x64-freestanding`）与无运行时契约（Accepted，T-18a 实施中） |
+| [ADR-0023](./adr/0023-os-interrupt-and-mmio-primitives.md) | x64 裸机中断帧保存与 MMIO / 端口原语契约（Accepted，T-18a/T-18b 实施中） |
 
 ### 3.2 计划与状态
 
 | 文件 | 内容 |
 | --- | --- |
-| [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M4、任务组 T-01～T-16（T-09 废弃、T-16 四层模型）、执行顺序、门禁 G1/G2 |
+| [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M6、任务组 T-01～T-18（T-09 废弃、T-16 四层模型、T-17 完整自举、T-18 x64 裸机 OS），执行顺序、门禁 G1/G2 |
 | [plan/status.md](./plan/status.md) | 当前实测状态与运行数字（**唯一允许写运行数字的地方**） |
 | [plan/risks.md](./plan/risks.md) | 风险登记册 RISK-01～RISK-18，含可观测触发信号与缓解 |
 
@@ -100,6 +102,7 @@ source_of_truth: true
 | 文件 | 内容 | 地位 |
 | --- | --- | --- |
 | [reference/sources.md](./reference/sources.md) | 外部资料出处 S-01～S-08 | 参考 |
+| [reference/bootstrap-guide.md](./reference/bootstrap-guide.md) | Matum 自举指南：环境准备、一键自举、手工三阶段步骤与常见问题 | 指南 |
 | [design/keywords.md](./design/keywords.md) | 语言关键字、字面量、类型与运算符规范 | **语言行为事实源** |
 | [design/design.md](./design/design.md) | 语言设计：类型系统、表达式、语句、转换 | **语言行为事实源** |
 | [design/architecture.md](./design/architecture.md) | 模块系统、库搜索路径、内部结构与算法 | **模块与内部结构事实源** |

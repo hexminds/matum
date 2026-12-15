@@ -17,4 +17,7 @@ int x64_emit_had_error(void);
 /* 设置当前发射单元模式：is_library_unit=1 跳过入口/运行时定义；emit_package_publics=1 为导出函数发射 PUBLIC。 */
 void x64_emit_set_unit_mode(int is_library_unit, int emit_package_publics);
 
+/* 设置裸机（freestanding）模式：enabled=1 不发射宿主运行库符号，可选指定入口符号名。 */
+void x64_emit_set_freestanding(int enabled, const char *entry_symbol);
+
 #endif /* MATUM_X64_IR_H */

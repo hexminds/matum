@@ -11,6 +11,7 @@
 
 int platform_assemble_link(const char *asm_file, const char *exe_name);
 int platform_assemble_link_many(const char **asm_files, int asm_count, const char *exe_name);
+int platform_assemble_freestanding(const char *asm_file, const char *out_file);
 const char *platform_default_exe_name(const char *input_file);
 CodegenTarget platform_codegen_target(void);
 const char *platform_asm_ext(void);

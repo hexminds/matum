@@ -23,5 +23,6 @@ void codegen_set_ir_dump(int enabled, int user_stmt_start);
  * 传 NULL 时诊断退化为 `error: …`。 */
 void codegen_set_source_path(const char *path);
 void codegen_set_unit_mode(int is_library_unit, int emit_package_publics);
+void codegen_set_freestanding(int enabled, const char *entry_symbol);
 
 #endif

@@ -18,6 +18,11 @@
  *   - 调用约定由 Backend 描述，本文件不硬编码寄存器名。
  */
 
+static int g_is_library_unit = 0;
+static int g_emit_package_publics = 0;
+static int g_freestanding = 0;
+static const char *g_freestanding_entry = NULL;
+
 /* ============================================================
  * 栈槽
  * ============================================================ */
@@ -1762,6 +1767,11 @@ static void emit_function(EmitCtx *cx, IrFunc *fn) {
                       fname, sizeof(fname));
 
     CodeBuf *out = cx->cb;
+    if (g_freestanding && !g_is_library_unit && g_freestanding_entry &&
+        strcmp(fn->name, g_freestanding_entry) == 0 &&
+        strcmp(fname, g_freestanding_entry) != 0) {
+        buf_appendf(out, "%s:\n", g_freestanding_entry);
+    }
     g_be->emit_func_label(out, fname);
     if (fn->is_naked) {
         cx->fn = fn;
@@ -1872,25 +1882,29 @@ static int build_externs(char (*out)[64], int cap, const IrProgram *p) {
                 snprintf(out[n++], 64, "%s", mangled);
         }
     }
-    for (int i = 0; i < g_be->builtin_extern_count && n < cap; i++) {
-        int dup = 0;
-        for (int k = 0; k < n; k++) {
-            if (strcmp(out[k], g_be->builtin_externs[i]) == 0) { dup = 1; break; }
-        }
-        if (!dup) {
-            snprintf(out[n], 64, "%s", g_be->builtin_externs[i]);
-            n++;
+    if (!g_freestanding) {
+        for (int i = 0; i < g_be->builtin_extern_count && n < cap; i++) {
+            int dup = 0;
+            for (int k = 0; k < n; k++) {
+                if (strcmp(out[k], g_be->builtin_externs[i]) == 0) { dup = 1; break; }
+            }
+            if (!dup) {
+                snprintf(out[n], 64, "%s", g_be->builtin_externs[i]);
+                n++;
+            }
         }
     }
     return n;
 }
 
-static int g_is_library_unit = 0;
-static int g_emit_package_publics = 0;
-
 void x64_emit_set_unit_mode(int is_library_unit, int emit_package_publics) {
     g_is_library_unit = is_library_unit;
     g_emit_package_publics = emit_package_publics;
+}
+
+void x64_emit_set_freestanding(int enabled, const char *entry_symbol) {
+    g_freestanding = enabled ? 1 : 0;
+    g_freestanding_entry = entry_symbol;
 }
 
 void x64_emit_set_source_path(const char *path) {
@@ -1927,8 +1941,17 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
             g_be->emit_extern_data(&cb, sym, type_size_named(g->type, g->struct_name));
         }
     }
+    if (g_freestanding && !g_is_library_unit && g_freestanding_entry && g_be->emit_public) {
+        for (int i = 0; i < program->func_count; i++) {
+            const IrFunc *fn = &program->funcs[i];
+            if (strcmp(fn->name, g_freestanding_entry) == 0) {
+                g_be->emit_public(&cb, g_freestanding_entry);
+                break;
+            }
+        }
+    }
     if (g_emit_package_publics) {
-        if (!g_is_library_unit && g_be->emit_public) {
+        if (!g_is_library_unit && !g_freestanding && g_be->emit_public) {
             g_be->emit_public(&cb, "malloc");
             g_be->emit_public(&cb, "realloc");
             g_be->emit_public(&cb, "free");
@@ -1937,6 +1960,9 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
             const IrFunc *fn = &program->funcs[i];
             if (!fn->is_exported || strcmp(fn->name, "main") == 0)
                 continue;
+            if (g_freestanding && g_freestanding_entry &&
+                strcmp(fn->name, g_freestanding_entry) == 0)
+                continue;
             char sym[128];
             g_be->mangle_func(fn->name, fn->sym_is_user, fn->sym_overloaded,
                               fn->sym_overload_index, fn->sym_plain_extern,
@@ -1944,7 +1970,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
             g_be->emit_public(&cb, sym);
         }
     }
-    if (g_is_library_unit && g_be->emit_library_code_header)
+    if ((g_is_library_unit || g_freestanding) && g_be->emit_library_code_header)
         g_be->emit_library_code_header(&cb, externs, extern_count, extern_needs_decl_impl);
     else
         g_be->emit_code_header(&cb, externs, extern_count, extern_needs_decl_impl);
@@ -2040,7 +2066,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         }
     }
 
-    if (g_is_library_unit && g_be->emit_library_trailer)
+    if ((g_is_library_unit || g_freestanding) && g_be->emit_library_trailer)
         g_be->emit_library_trailer(&cb);
     else
         g_be->emit_file_trailer(&cb, program->need_src_buf, program->need_out_buf,

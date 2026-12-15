@@ -1,10 +1,10 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.12
+version: 0.13
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-15
+last_reviewed: 2026-12-16
 source_of_truth: false
 ---
 
@@ -68,6 +68,8 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0019 | 依赖 spec 语法与 `matum.lock` 固定格式（三 scheme + 四字段 + 源树摘要） | Accepted（L2，T-16 ①；实现已落地——spec/锁/摘要/一致性，TC-0030～0033） | 包管理 / 锁文件 / 确定性 |
 | ADR-0020 | 依赖获取的编排边界与缓存布局（`path:` 原地 / `registry:` 本地镜像 / `git:` 外部 `git.exe`） | Accepted（L3，2026-12-11 批准；实现已落地——`path:` TC-0034 / `registry:` TC-0035 / `git:` TC-0036） | 包管理 / 安全边界 / 外部工具白名单 |
 | ADR-0021 | Windows x64 剥离 CRT 静态库依赖并接入 Tatum 工具链 | Accepted（2026-12-15 批准；阶段 1 实施中） | 后端 / 自举运行时 / 平台工具链 |
+| ADR-0022 | x64 裸机目标（`--target=x64-freestanding`）与无运行时契约 | Accepted（2026-12-16 批准；T-18a 实施中） | 前端参数 / 后端 / 平台工具链 |
+| ADR-0023 | x64 裸机中断帧保存与 MMIO / 端口原语契约 | Accepted（2026-12-16 批准；T-18a/T-18b 实施中） | x64 后端 / 内联汇编 / 裸机驱动 |
 
 ## 4. 编写规则
 

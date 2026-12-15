@@ -46,6 +46,10 @@ static void print_usage(const char *prog) {
     printf("              with no input file, print the parsed packages and exit\n");
     printf("  --target=8086-rom     Emit a 16-bit real-mode ROM via external NASM\n");
     printf("              (`nasm -f bin`); needs MATUM_NASM or nasm on PATH\n");
+    printf("  --target=x64-freestanding\n");
+    printf("              Emit freestanding x64 MASM asm/object without host runtime\n");
+    printf("  --no-runtime          Do not merge prelude stdio.mtm runtime\n");
+    printf("  --entry <symbol>      Entry symbol for freestanding target (default: kernel_main)\n");
     printf("  --verbose   Verbose output\n");
     printf("  --help      Show this help\n");
     printf("\nEnvironment:\n");
@@ -583,6 +587,9 @@ int main(int argc, char **argv) {
     int dump_ast = 0;
     int dump_ir = 0;
     int target_8086 = 0;
+    int target_freestanding = 0;
+    int no_runtime = 0;
+    const char *entry_symbol = NULL;
     char runtime_path[1024];
     const char *cli_lib_paths[16];
     int cli_lib_path_count = 0;
@@ -638,12 +645,25 @@ int main(int argc, char **argv) {
             }
         } else if (strcmp(argv[i], "--verbose") == 0) {
             g_verbose = 1;
+        } else if (strcmp(argv[i], "--no-runtime") == 0) {
+            no_runtime = 1;
+        } else if (strcmp(argv[i], "--entry") == 0) {
+            if (i + 1 < argc) {
+                entry_symbol = argv[++i];
+            } else {
+                fprintf(stderr, "error: --entry requires <symbol>\n");
+                return 1;
+            }
         } else if (strncmp(argv[i], "--target=", 9) == 0) {
-            /* ADR-0014：16 位 8086 实模式 ROM 是唯一可选的非默认目标 */
+            /* ADR-0014 / ADR-0022 */
             if (strcmp(argv[i] + 9, "8086-rom") == 0) {
                 target_8086 = 1;
+            } else if (strcmp(argv[i] + 9, "x64-freestanding") == 0) {
+                target_freestanding = 1;
+                no_runtime = 1;
             } else {
-                fprintf(stderr, "error: unknown target '%s' (supported: 8086-rom)\n",
+                fprintf(stderr,
+                        "error: unknown target '%s' (supported: 8086-rom, x64-freestanding)\n",
                         argv[i] + 9);
                 return 1;
             }
@@ -790,35 +810,38 @@ int main(int argc, char **argv) {
         }
     }
 
-    char *runtime_source = read_runtime_source(argv[0], runtime_path,
-                                               sizeof(runtime_path));
-    if (!runtime_source) {
-        fprintf(stderr,
-                "error: cannot find standard library stdio.mtm in the library "
-                "search path; set MATUM_LIB_PATH, pass -L/--lib-path, or run "
-                "from the matum source tree\n");
-        free(source);
-        return 1;
-    }
+    ASTNode *runtime_ast = NULL;
+    if (!no_runtime) {
+        char *runtime_source = read_runtime_source(argv[0], runtime_path,
+                                                   sizeof(runtime_path));
+        if (!runtime_source) {
+            fprintf(stderr,
+                    "error: cannot find standard library stdio.mtm in the library "
+                    "search path; set MATUM_LIB_PATH, pass -L/--lib-path, or run "
+                    "from the matum source tree\n");
+            free(source);
+            return 1;
+        }
 
-    int runtime_had_error = 0;
-    ASTNode *runtime_ast = parse_source_to_ast(runtime_source, runtime_path,
-                                              &runtime_had_error);
-    free(runtime_source);
-    if (runtime_had_error) {
-        fprintf(stderr, "compilation aborted due to errors in src/lib/stdio.mtm\n");
-        ast_free(runtime_ast);
-        free(source);
-        return 1;
-    }
-    int runtime_module_error = 0;
-    runtime_ast = module_load_program(runtime_path, runtime_ast,
-                                      &runtime_module_error);
-    if (runtime_module_error || !runtime_ast) {
-        fprintf(stderr, "compilation aborted due to runtime module errors.\n");
-        ast_free(runtime_ast);
-        free(source);
-        return 1;
+        int runtime_had_error = 0;
+        runtime_ast = parse_source_to_ast(runtime_source, runtime_path,
+                                          &runtime_had_error);
+        free(runtime_source);
+        if (runtime_had_error) {
+            fprintf(stderr, "compilation aborted due to errors in src/lib/stdio.mtm\n");
+            ast_free(runtime_ast);
+            free(source);
+            return 1;
+        }
+        int runtime_module_error = 0;
+        runtime_ast = module_load_program(runtime_path, runtime_ast,
+                                          &runtime_module_error);
+        if (runtime_module_error || !runtime_ast) {
+            fprintf(stderr, "compilation aborted due to runtime module errors.\n");
+            ast_free(runtime_ast);
+            free(source);
+            return 1;
+        }
     }
 
     ASTNode *ast = NULL;
@@ -863,7 +886,7 @@ int main(int argc, char **argv) {
 
             ASTNode *compile_ast = unit->ast;
             ASTNode *entry_merged = NULL;
-            if (unit->is_entry) {
+            if (unit->is_entry && runtime_ast) {
                 entry_merged = ast_new_program();
                 entry_merged->module_name = unit->ast->module_name ? strdup(unit->ast->module_name) : NULL;
                 for (int i = 0; i < runtime_ast->stmt_count; i++)
@@ -882,8 +905,11 @@ int main(int argc, char **argv) {
             }
 
             codegen_set_unit_mode(unit->is_entry ? 0 : 1, 1);
+            codegen_set_freestanding(target_freestanding,
+                                     entry_symbol ? entry_symbol : "kernel_main");
             codegen_set_source_path(manifest_file);
             char *u_asm = codegen_generate(compile_ast, platform_codegen_target());
+            codegen_set_freestanding(0, NULL);
             codegen_set_unit_mode(0, 0);
             if (codegen_had_error() || !u_asm) {
                 free(u_asm);
@@ -970,23 +996,26 @@ int main(int argc, char **argv) {
         ast_print(ast, 0);
     }
 
-    ASTNode *merged = ast_new_program();
-    merged->module_name = ast->module_name;
-    merged->module_line = ast->module_line;
-    ast->module_name = NULL;
-    /* 合并顺序：预置库语句在前，输入文件语句在后；记录输入起始下标，
-     * 供 --ir 只输出输入文件产生的函数/全局变量。 */
-    int user_stmt_start = runtime_ast->stmt_count;
-    for (int i = 0; i < runtime_ast->stmt_count; i++)
-        ast_add_stmt(merged, runtime_ast->stmts[i]);
-    for (int i = 0; i < ast->stmt_count; i++)
-        ast_add_stmt(merged, ast->stmts[i]);
+    int user_stmt_start = 0;
+    if (runtime_ast) {
+        ASTNode *merged = ast_new_program();
+        merged->module_name = ast->module_name;
+        merged->module_line = ast->module_line;
+        ast->module_name = NULL;
+        /* 合并顺序：预置库语句在前，输入文件语句在后；记录输入起始下标，
+         * 供 --ir 只输出输入文件产生的函数/全局变量。 */
+        user_stmt_start = runtime_ast->stmt_count;
+        for (int i = 0; i < runtime_ast->stmt_count; i++)
+            ast_add_stmt(merged, runtime_ast->stmts[i]);
+        for (int i = 0; i < ast->stmt_count; i++)
+            ast_add_stmt(merged, ast->stmts[i]);
 
-    free(runtime_ast->stmts);
-    free(runtime_ast);
-    free(ast->stmts);
-    free(ast);
-    ast = merged;
+        free(runtime_ast->stmts);
+        free(runtime_ast);
+        free(ast->stmts);
+        free(ast);
+        ast = merged;
+    }
 
     char *asm_code;
     if (dump_ir) {
@@ -994,10 +1023,13 @@ int main(int argc, char **argv) {
     }
     codegen_set_ir_dump(dump_ir, user_stmt_start);
     codegen_set_source_path(input_file);
+    codegen_set_freestanding(target_freestanding,
+                             entry_symbol ? entry_symbol : "kernel_main");
     if (target_8086)
         asm_code = codegen_generate_8086(ast);
     else
         asm_code = codegen_generate(ast, platform_codegen_target());
+    codegen_set_freestanding(0, NULL);
     if (codegen_had_error()) {
         free(asm_code);
         ast_free(ast);
@@ -1050,6 +1082,26 @@ int main(int argc, char **argv) {
         }
         if (g_verbose)
             printf("ROM image: %s\n", bin_name);
+    } else if (target_freestanding) {
+        char default_obj_file[512];
+        const char *obj_name = output_exe;
+        if (!obj_name) {
+            snprintf(default_obj_file, sizeof(default_obj_file), "%s", input_file);
+            char *dot = strrchr(default_obj_file, '.');
+            if (dot && strcmp(dot + 1, MATUM_SRC_EXT) == 0) {
+                snprintf(dot, sizeof(default_obj_file) - (dot - default_obj_file),
+                         "%s", ".obj");
+            } else {
+                strcat(default_obj_file, ".obj");
+            }
+            obj_name = default_obj_file;
+        }
+        if (platform_assemble_freestanding(output_asm, obj_name) != 0) {
+            fprintf(stderr, "error: freestanding assembly failed\n");
+            return 1;
+        }
+        if (g_verbose)
+            printf("Freestanding object: %s\n", obj_name);
     } else {
         const char *exe_name = output_exe ? output_exe : platform_default_exe_name(input_file);
         int ret = platform_assemble_link(output_asm, exe_name);

@@ -532,4 +532,54 @@ int masm_assemble_link_many(const char **asm_files, int asm_count, const char *e
     return ret;
 }
 
+static int ends_with_ci(const char *s, const char *suffix) {
+    size_t slen = strlen(s);
+    size_t xlen = strlen(suffix);
+    if (slen < xlen) return 0;
+    return _stricmp(s + slen - xlen, suffix) == 0;
+}
+
+int masm_assemble_freestanding(const char *asm_file, const char *out_file) {
+    if (!asm_file || !out_file) return 1;
+
+    char tatum_exe[PATH_BUF];
+    if (!find_tatum_tool("MATUM_TATUM", "tatum.exe", NULL,
+                         tatum_exe, sizeof(tatum_exe))) {
+        fprintf(stderr, "error: tatum.exe not found (set MATUM_TATUM or add to PATH)\n");
+        return 1;
+    }
+
+    char asm_abs[PATH_BUF];
+    char out_abs[PATH_BUF];
+    to_abs_path(asm_file, asm_abs, sizeof(asm_abs));
+    to_abs_path(out_file, out_abs, sizeof(out_abs));
+
+    const char *fmt = "win64";
+    if (ends_with_ci(out_abs, ".bin"))
+        fmt = "bin";
+    else if (ends_with_ci(out_abs, ".o"))
+        fmt = "elf64";
+
+    if (g_verbose)
+        fprintf(stderr, "asm: freestanding tatum (%s) -f %s -> %s\n",
+                tatum_exe, fmt, out_abs);
+
+    char cmd[PATH_BUF * 3];
+    snprintf(cmd, sizeof(cmd),
+             "\"%s\" --syntax=masm -f %s -o \"%s\" \"%s\"",
+             tatum_exe, fmt, out_abs, asm_abs);
+
+    unsigned long timeout = masm_timeout_ms();
+    int timed_out = 0;
+    int ret = run_with_timeout(cmd, timeout, &timed_out);
+    if (timed_out) {
+        fprintf(stderr,
+                "error: tatum exceeded %lu ms and was terminated "
+                "(adjust with MATUM_MASM_TIMEOUT_MS)\n",
+                timeout);
+        return 1;
+    }
+    return ret;
+}
+
 #endif /* _WIN32 */

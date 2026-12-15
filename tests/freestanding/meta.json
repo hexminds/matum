@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "x64 裸机目标",
+    "description": "x64 裸机目标（ADR-0022）：--target=x64-freestanding 与 --no-runtime 跳过宿主运行库与 Win32 胶水，支持自定义入口与 tatum 汇编目标文件生成"
+  },
+  "en": {
+    "name": "x64 freestanding target",
+    "description": "x64 freestanding target (ADR-0022): --target=x64-freestanding and --no-runtime omit host runtime and Win32 glue, supporting custom entry and tatum object generation"
+  },
+  "order": 17
+}

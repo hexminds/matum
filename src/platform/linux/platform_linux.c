@@ -24,6 +24,13 @@ int platform_assemble_link_many(const char **asm_files, int asm_count, const cha
     return linux_assemble_link(asm_files[0], exe_name);
 }
 
+int platform_assemble_freestanding(const char *asm_file, const char *out_file) {
+    (void)asm_file;
+    (void)out_file;
+    fprintf(stderr, "error: x64-freestanding assembly is not implemented on Linux host\n");
+    return 1;
+}
+
 const char *platform_default_exe_name(const char *input_file) {
     static char name[512];
     const char *basename = strrchr(input_file, '/');

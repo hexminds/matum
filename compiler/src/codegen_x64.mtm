@@ -3057,17 +3057,26 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         }
         if (cname_len > 0) {
             resolve_use_alias(cg, address(cname_off), address(cname_len));
-            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print") ||
-                tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print_str")) {
+            if (cg.is_lib != 2 && (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print") ||
+                tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print_str"))) {
                 emit_call_builtin_print(cg, np, 0);
                 return;
             }
-            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "println")) {
+            if (cg.is_lib != 2 && tokens::buf_eq_lit(cg.src, cname_off, cname_len, "println")) {
                 emit_call_builtin_print(cg, np, 1);
                 return;
             }
-            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "puts")) {
+            if (cg.is_lib != 2 && tokens::buf_eq_lit(cg.src, cname_off, cname_len, "puts")) {
                 emit_call_builtin_print(cg, np, 1);
+                return;
+            }
+            if (cg.is_lib == 2 &&
+                (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print") ||
+                 tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print_str") ||
+                 tokens::buf_eq_lit(cg.src, cname_off, cname_len, "println") ||
+                 tokens::buf_eq_lit(cg.src, cname_off, cname_len, "puts")) &&
+                is_defined_func(cg, cname_off, cname_len) == 0) {
+                diag::diag_error(np.line, 0, "call to undeclared function 'println' in freestanding mode");
                 return;
             }
             if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_f32") ||
@@ -3426,8 +3435,18 @@ function asm_is_mnemonic(buf: pointer(byte), off: i32, len: i32): i32 {
         asm_eq_ci(buf, off, len, "jb") || asm_eq_ci(buf, off, len, "jbe") ||
         asm_eq_ci(buf, off, len, "push") || asm_eq_ci(buf, off, len, "pop") ||
         asm_eq_ci(buf, off, len, "call") || asm_eq_ci(buf, off, len, "ret") ||
-        asm_eq_ci(buf, off, len, "iretq") || asm_eq_ci(buf, off, len, "nop") ||
+        asm_eq_ci(buf, off, len, "iretq") || asm_eq_ci(buf, off, len, "iret") ||
+        asm_eq_ci(buf, off, len, "nop") ||
         asm_eq_ci(buf, off, len, "int") || asm_eq_ci(buf, off, len, "syscall") ||
+        asm_eq_ci(buf, off, len, "cli") || asm_eq_ci(buf, off, len, "sti") ||
+        asm_eq_ci(buf, off, len, "hlt") || asm_eq_ci(buf, off, len, "pause") ||
+        asm_eq_ci(buf, off, len, "in") || asm_eq_ci(buf, off, len, "out") ||
+        asm_eq_ci(buf, off, len, "lgdt") || asm_eq_ci(buf, off, len, "lidt") ||
+        asm_eq_ci(buf, off, len, "ltr") || asm_eq_ci(buf, off, len, "sgdt") ||
+        asm_eq_ci(buf, off, len, "sidt") || asm_eq_ci(buf, off, len, "rdmsr") ||
+        asm_eq_ci(buf, off, len, "wrmsr") || asm_eq_ci(buf, off, len, "invlpg") ||
+        asm_eq_ci(buf, off, len, "cpuid") || asm_eq_ci(buf, off, len, "rdtsc") ||
+        asm_eq_ci(buf, off, len, "cld") || asm_eq_ci(buf, off, len, "std") ||
         asm_eq_ci(buf, off, len, "cqo") || asm_eq_ci(buf, off, len, "cdq") ||
         asm_eq_ci(buf, off, len, "xchg") || asm_eq_ci(buf, off, len, "leave")) {
         return 1;
@@ -4886,6 +4905,7 @@ function emit_data_section(cg: pointer(CodegenCtx)): void {
 }
 
 function is_builtin_extern(cg: pointer(CodegenCtx), off: i32, len: i32, is_lib: i32): i32 {
+    if (is_lib == 2) { return 0; }
     if (tokens::buf_eq_lit(cg.src, off, len, "malloc") ||
         tokens::buf_eq_lit(cg.src, off, len, "realloc") ||
         tokens::buf_eq_lit(cg.src, off, len, "free") ||
@@ -5354,7 +5374,7 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "EXTERN HeapFree:PROC\n");
         ab_str(out_ab, "EXTERN CreateFileA:PROC\n");
         ab_str(out_ab, "EXTERN CloseHandle:PROC\n");
-    } else {
+    } elseif (is_lib == 1) {
         ab_str(out_ab, "EXTERN malloc:PROC\n");
         ab_str(out_ab, "EXTERN realloc:PROC\n");
         ab_str(out_ab, "EXTERN free:PROC\n");

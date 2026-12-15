@@ -167,6 +167,7 @@ function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg), in_p
 
 let g_dump_tokens: i32 = 0;
 let g_dump_ast: i32 = 0;
+let g_target_freestanding: i32 = 0;
 
 function ast_kind_name(k: i32): String {
     if (k == ast::AST_PROGRAM()) { return "PROGRAM"; }
@@ -390,7 +391,9 @@ function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
     defer codegen_x64::asm_buf_free(address(ab));
 
     let is_lib: i32 = 0;
-    if (force_single == 0 && has_main_func(src, address(tl), address(pool), prog) == 0) {
+    if (g_target_freestanding != 0) {
+        is_lib = 2;
+    } elseif (force_single == 0 && has_main_func(src, address(tl), address(pool), prog) == 0) {
         is_lib = 1;
     }
     codegen_x64::emit_unit_mod(sr, src, address(tl), address(pool), prog, is_lib, mod_idx, address(ab));
@@ -416,6 +419,54 @@ function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
         return 1;
     }
     return 0;
+}
+
+function cstr_ends_with_ci(s: pointer(byte), slen: i32, suf: String): i32 {
+    let xlen: i32 = str_len(suf);
+    if (slen < xlen) { return 0; }
+    let i: i32 = 0;
+    while (i < xlen) {
+        let a: i32 = cast(i32, dereference(s + (slen - xlen + i)));
+        let b: i32 = str_byte_at(suf, i);
+        if (a >= 65 && a <= 90) { a = a + 32; }
+        if (b >= 65 && b <= 90) { b = b + 32; }
+        if (a != b) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+function assemble_freestanding_one(asm_path: pointer(byte), out_path: pointer(byte)): i32 {
+    let alen: i32 = 0;
+    while (cast(i32, dereference(asm_path + alen)) != 0) { alen = alen + 1; }
+    let olen: i32 = 0;
+    while (cast(i32, dereference(out_path + olen)) != 0) { olen = olen + 1; }
+    let fmt: String = "win64";
+    if (cstr_ends_with_ci(out_path, olen, ".bin") != 0) {
+        fmt = "bin";
+    } elseif (cstr_ends_with_ci(out_path, olen, ".o") != 0) {
+        fmt = "elf64";
+    }
+    let cmd: char[4096];
+    let cp: i32 = cmd_append_str(address(cmd[0]), 0, "cmd /c tatum --syntax=masm -f ");
+    cp = cmd_append_str(address(cmd[0]), cp, fmt);
+    cp = cmd_append_str(address(cmd[0]), cp, " -o \"");
+    cp = cmd_append_cstr(address(cmd[0]), cp, out_path, olen);
+    cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+    cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
+    cp = cmd_append_str(address(cmd[0]), cp, "\" >nul 2>&1");
+    let rc: i32 = sys::sys_exec_ptr(address(cmd[0]));
+    if (rc != 0) {
+        cp = cmd_append_str(address(cmd[0]), 0, "cmd /c ..\\tatum\\build-release\\bin\\Release\\tatum.exe --syntax=masm -f ");
+        cp = cmd_append_str(address(cmd[0]), cp, fmt);
+        cp = cmd_append_str(address(cmd[0]), cp, " -o \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, out_path, olen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\"");
+        rc = sys::sys_exec_ptr(address(cmd[0]));
+    }
+    return rc;
 }
 
 function assemble_one(asm_path: pointer(byte), alen: i32, obj_path: pointer(byte), jlen: i32): i32 {
@@ -1723,13 +1774,29 @@ function main(): i32 {
             ai = ai + 2;
             continue;
         }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--no-runtime")) {
+            ai = ai + 1;
+            continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--entry")) {
+            if (ai + 1 >= argc) {
+                println("error: --entry requires <symbol>");
+                return 1;
+            }
+            ai = ai + 2;
+            continue;
+        }
         if (alen >= 9 && tokens::buf_eq_lit(address(arg_buf[0]), 0, 9, "--target=") != 0) {
             if (tokens::buf_eq_lit(address(arg_buf[0]), 9, alen - 9, "8086-rom") != 0) {
                 target_8086 = 1;
                 ai = ai + 1;
                 continue;
+            } elseif (tokens::buf_eq_lit(address(arg_buf[0]), 9, alen - 9, "x64-freestanding") != 0) {
+                g_target_freestanding = 1;
+                ai = ai + 1;
+                continue;
             } else {
-                println("error: unknown target (supported: 8086-rom)");
+                println("error: unknown target (supported: 8086-rom, x64-freestanding)");
                 return 1;
             }
         }
@@ -1908,6 +1975,30 @@ function main(): i32 {
         let asm_only: i32 = 0;
         if (mode == 1) { asm_only = 1; }
         return compile_8086_rom(path_pool + in_offs[0], asm_p, bin_p, asm_only);
+    }
+
+    if (g_target_freestanding != 0) {
+        let asm_fs: char[512];
+        let obj_fs: char[512];
+        let asm_fp: pointer(byte) = address(asm_fs[0]);
+        let obj_fp: pointer(byte) = address(obj_fs[0]);
+        derive_ext_path(path_pool + in_offs[0], ".asm", asm_fp);
+        derive_ext_path(path_pool + in_offs[0], ".obj", obj_fp);
+        if (clen > 0) { asm_fp = address(c_buf[0]); }
+        elseif (mode == 1 && olen > 0) { asm_fp = address(out_buf[0]); }
+        if (mode == 2 && olen > 0) { obj_fp = address(out_buf[0]); }
+        if (mode == 0) {
+            return compile_one_unit_mod(null, path_pool + in_offs[0], null, null, null, 1, 1, -1);
+        }
+        if (compile_one_unit_mod(null, path_pool + in_offs[0], asm_fp, null, null, 1, 0, -1) != 0) {
+            return 1;
+        }
+        if (mode == 1) { return 0; }
+        if (assemble_freestanding_one(asm_fp, obj_fp) != 0) {
+            println("error: freestanding assembly failed");
+            return 1;
+        }
+        return 0;
     }
 
     let sr: codegen_x64::StructReg;
