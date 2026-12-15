@@ -907,9 +907,43 @@ function path_already_added(pool: pointer(byte), offs: pointer(i32), lens: point
     return 0;
 }
 
+function maybe_add_prelude(path_pool: pointer(byte), path_pool_len: pointer(i32),
+                           in_offs: pointer(i32), in_lens: pointer(i32), in_count: pointer(i32),
+                           lib_pool: pointer(byte), lib_offs: pointer(i32), lib_lens: pointer(i32), lib_count: i32,
+                           name: String): void {
+    let spec_buf: char[32];
+    let slen: i32 = cmd_append_str(address(spec_buf[0]), 0, name);
+    let cand: char[512];
+    let cand_len: i32 = 0;
+    let found: i32 = 0;
+    let li: i32 = 0;
+    while (li < lib_count) {
+        let ld: pointer(byte) = lib_pool + dereference(lib_offs + li);
+        let ldl: i32 = dereference(lib_lens + li);
+        cand_len = join_import_path(address(cand[0]), ld, ldl, address(spec_buf[0]), slen, 1);
+        if (file_exists(address(cand[0])) != 0) {
+            found = 1;
+            break;
+        }
+        li = li + 1;
+    }
+    if (found == 0) {
+        let def_dir: char[16];
+        let ddl: i32 = cmd_append_str(address(def_dir[0]), 0, "src/lib");
+        cand_len = join_import_path(address(cand[0]), address(def_dir[0]), ddl, address(spec_buf[0]), slen, 1);
+        if (file_exists(address(cand[0])) != 0) {
+            found = 1;
+        }
+    }
+    if (found != 0 && path_already_added(path_pool, in_offs, in_lens, dereference(in_count), address(cand[0]), cand_len) == 0) {
+        add_input_path(path_pool, path_pool_len, in_offs, in_lens, in_count, null, 0, address(cand[0]), cand_len);
+    }
+}
+
 function resolve_all_imports(path_pool: pointer(byte), path_pool_len: pointer(i32),
                              in_offs: pointer(i32), in_lens: pointer(i32), in_count: pointer(i32),
                              lib_pool: pointer(byte), lib_offs: pointer(i32), lib_lens: pointer(i32), lib_count: i32): i32 {
+    let orig_in_count: i32 = dereference(in_count);
     let ui: i32 = 0;
     while (ui < dereference(in_count)) {
         let cur_path: pointer(byte) = path_pool + dereference(in_offs + ui);
@@ -1016,6 +1050,10 @@ function resolve_all_imports(path_pool: pointer(byte), path_pool_len: pointer(i3
         lexer::tok_list_free(address(tl));
         free(src);
         ui = ui + 1;
+    }
+    if (orig_in_count == 1) {
+        maybe_add_prelude(path_pool, path_pool_len, in_offs, in_lens, in_count, lib_pool, lib_offs, lib_lens, lib_count, "memory");
+        maybe_add_prelude(path_pool, path_pool_len, in_offs, in_lens, in_count, lib_pool, lib_offs, lib_lens, lib_count, "buffer");
     }
     return 0;
 }

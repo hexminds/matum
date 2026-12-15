@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.94
+version: 0.95
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0076 落地 L2 `memory` 内存管理内核与容器库（`memory.mtm`/`buffer.mtm`）对齐及 `jsonc` 验证。** 在 `compiler/src/codegen_x64.mtm` 将 `memcpy`/`memmove`/`memset`/`memcmp` 纳入 `is_builtin_extern` 与 `AST_CALL`（分发到 `__matum_mem_*` 无 CRT 原语），并在 `StructReg` 新增跨单元类方法表（`m_sidx`/`m_offs`/`m_lens`/`m_must_use`/`m_ret_*`）与 `ext_m_idxs` 外部方法 `EXTERN` 发射（修复 `-S` 模式 `sr == null` 解引用 `use_sr`）；在 `compiler/src/main.mtm` 的 `resolve_all_imports` 中为单文件入口（`orig_in_count == 1`）自动附加 `memory.mtm` 与 `buffer.mtm`。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe` 下 `memory` **5/5**、`jsonc` **6/6**、`compiler_pkg` **17/17**、`arrays` **4/4** 全部通过。
 
 > **TC-0075 落地 L2 `class` 面向对象（单继承、`new`/`delete`、方法分发与 `#[must_use]`）对齐。** 在 `compiler/src/ast.mtm` 与 `parser.mtm` 新增 `AST_OBJ_NEW`/`AST_OBJ_DEL`、`class Derived : Base { ... }` 单继承解析（拒绝 `struct` 继承与 `struct` 内方法）及 `#[must_use]` 目标/void 返回校验；在 `compiler/src/codegen_x64.mtm` 扩展 `StructReg` 记录 `st_is_class`/`st_base_idx` 与基类字段继承、实现 `<Class>__<method>` 注册与 `self` 隐式首参注入、`recv.method(args)` 沿继承链解析、`new`/`delete` 堆分配与 `init` 构造调用。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category class -NoReport` **16/16 全绿**、`must_use` **5/5 全绿**。
 
