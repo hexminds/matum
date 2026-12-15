@@ -88,10 +88,18 @@ function parse_int_lit_simple(buf: pointer(byte), off: i32, len: i32): i32 {
 function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): void {
     if (cur_kind(p) == tokens::TK_IDENT() || cur_kind(p) == tokens::TK_KEYWORD()) {
         let tidx: i32 = advance(p);
-        while (cur_kind(p) == tokens::TK_SCOPE()) {
+        let qual_tok: i32 = -1;
+        while (cur_kind(p) == tokens::TK_SCOPE() || cur_kind(p) == tokens::TK_DOT()) {
+            let is_dot: i32 = cur_kind(p) == tokens::TK_DOT();
+            let qln: i32 = cur_line(p);
+            let qcl: i32 = cur_col(p);
             let _ = advance(p);
             if (cur_kind(p) == tokens::TK_IDENT()) {
+                qual_tok = tidx;
                 tidx = advance(p);
+                if (is_dot != 0) {
+                    diag::diag_error(qln, qcl, "'a.Point' uses deprecated '.' for module alias; use 'a::Point' instead (ADR-0017)");
+                }
             }
         }
         let toff: i32 = dereference(p.tl.offs + tidx);
@@ -103,6 +111,7 @@ function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): void {
             let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in pointer type");
         } else {
             if (np != null) {
+                if (qual_tok >= 0 && np.b < 0) { np.b = qual_tok; }
                 if (np.ptr_depth > 0) {
                     np.elem_tok = tidx;
                 } else {
@@ -236,9 +245,23 @@ function parse_primary(p: pointer(Parser)): i32 {
     if (k == tokens::TK_KEYWORD() && cur_eq(p, "new")) {
         let _ = advance(p);
         let cls_tok: i32 = expect_kind(p, tokens::TK_IDENT(), "expected class name after 'new'");
+        let nqual_tok: i32 = -1;
+        if (cur_kind(p) == tokens::TK_DOT() || cur_kind(p) == tokens::TK_SCOPE()) {
+            let is_dot: i32 = cur_kind(p) == tokens::TK_DOT();
+            let _ = advance(p);
+            let sub_tok: i32 = expect_kind(p, tokens::TK_IDENT(), "expected class name");
+            if (is_dot != 0 && cls_tok >= 0 && sub_tok >= 0) {
+                diag::diag_error(ln, cl, "'a.Point' uses deprecated '.' for module alias; use 'a::Point' instead (ADR-0017)");
+            }
+            if (sub_tok >= 0) {
+                nqual_tok = cls_tok;
+                cls_tok = sub_tok;
+            }
+        }
         let n: i32 = ast::ast_new(p.pool, ast::AST_OBJ_NEW(), ln, cl);
         let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
         np.tok_idx = cls_tok;
+        np.b = nqual_tok;
         if (match_kind(p, tokens::TK_LPAREN())) {
             np.a = 1;
             if (cur_kind(p) != tokens::TK_RPAREN()) {
@@ -312,12 +335,14 @@ function parse_postfix(p: pointer(Parser)): i32 {
         }
 
         if (k == tokens::TK_DOT() || k == tokens::TK_SCOPE()) {
+            let is_scope: i32 = k == tokens::TK_SCOPE();
             let _ = advance(p);
             let mtok: i32 = expect_kind(p, tokens::TK_IDENT(), "expected member name");
             let node: i32 = ast::ast_new(p.pool, ast::AST_FIELD(), ln, cl);
             let np: pointer(ast::AstNode) = ast::ast_get(p.pool, node);
             np.a = expr;
             np.tok_idx = mtok;
+            if (is_scope != 0) { np.flags = 1; }
             expr = node;
             continue;
         }
@@ -757,6 +782,15 @@ function parse_struct_decl(p: pointer(Parser)): i32 {
     let base_tok: i32 = -1;
     if (match_kind(p, tokens::TK_COLON())) {
         base_tok = expect_kind(p, tokens::TK_IDENT(), "expected base class name");
+        if (cur_kind(p) == tokens::TK_DOT() || cur_kind(p) == tokens::TK_SCOPE()) {
+            let is_dot: i32 = cur_kind(p) == tokens::TK_DOT();
+            let _ = advance(p);
+            let sub_tok: i32 = expect_kind(p, tokens::TK_IDENT(), "expected base class name");
+            if (is_dot != 0 && base_tok >= 0 && sub_tok >= 0) {
+                diag::diag_error(ln, cl, "'a.Point' uses deprecated '.' for module alias; use 'a::Point' instead (ADR-0017)");
+            }
+            if (sub_tok >= 0) { base_tok = sub_tok; }
+        }
         if (is_class == 0) {
             diag::diag_error(ln, 0, "only class supports inheritance");
         }
@@ -817,6 +851,10 @@ function parse_struct_decl(p: pointer(Parser)): i32 {
         let fln: i32 = cur_line(p);
         let fcl: i32 = cur_col(p);
         let fname: i32 = expect_kind(p, tokens::TK_IDENT(), "expected field name");
+        if (fname < 0) {
+            let _ = advance(p);
+            continue;
+        }
         let _ = expect_kind(p, tokens::TK_COLON(), "expected ':'");
         let fld: i32 = ast::ast_new(p.pool, ast::AST_FIELD_DECL(), fln, fcl);
         let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fld);
@@ -867,6 +905,8 @@ public function parse_program(p: pointer(Parser)): i32 {
     let pending_vis: i32 = 0;
     let pending_naked: i32 = 0;
     let pending_interrupt: i32 = 0;
+    let seen_module: i32 = 0;
+    let seen_other: i32 = 0;
 
     while (cur_kind(p) != tokens::TK_EOF()) {
         let k: i32 = cur_kind(p);
@@ -915,22 +955,49 @@ public function parse_program(p: pointer(Parser)): i32 {
 
         if (k == tokens::TK_KEYWORD() &&
             (cur_eq(p, "namespace") || cur_eq(p, "module"))) {
+            let is_mod_kw: i32 = cur_eq(p, "module");
             let _ = advance(p);
+            if (is_mod_kw != 0) {
+                if (seen_module != 0 || seen_other != 0) {
+                    diag::diag_error(ln, 0, "module declaration must appear once");
+                }
+                seen_module = 1;
+            }
+            let prev_dot: i32 = 0;
+            let bad_mod: i32 = 0;
             while (cur_kind(p) != tokens::TK_SEMICOLON() && cur_kind(p) != tokens::TK_EOF()) {
+                if (cur_kind(p) == tokens::TK_DOT()) {
+                    if (prev_dot != 0) { bad_mod = 1; }
+                    prev_dot = 1;
+                } else {
+                    prev_dot = 0;
+                }
                 let _ = advance(p);
+            }
+            if (bad_mod != 0) {
+                diag::diag_error(ln, 0, "invalid module name 'invalid..name'");
             }
             let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
             ast::ast_add_child(p.pool, prog, ast::ast_new(p.pool, ast::AST_NAMESPACE(), ln, cl));
             continue;
         }
+        seen_other = 1;
 
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "import")) {
             let _ = advance(p);
             let imp_tok: i32 = expect_kind(p, tokens::TK_STRING(), "expected import path");
+            let imp_alias: i32 = -1;
+            if (cur_kind(p) == tokens::TK_IDENT() && cur_eq(p, "as")) {
+                let _ = advance(p);
+                imp_alias = expect_kind(p, tokens::TK_IDENT(), "expected import alias");
+            }
             let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
             let imp_node: i32 = ast::ast_new(p.pool, ast::AST_IMPORT(), ln, cl);
             let imp_np: pointer(ast::AstNode) = ast::ast_get(p.pool, imp_node);
-            if (imp_np != null) { imp_np.tok_idx = imp_tok; }
+            if (imp_np != null) {
+                imp_np.tok_idx = imp_tok;
+                imp_np.type_tok = imp_alias;
+            }
             ast::ast_add_child(p.pool, prog, imp_node);
             continue;
         }

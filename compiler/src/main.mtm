@@ -916,6 +916,72 @@ function path_already_added(pool: pointer(byte), offs: pointer(i32), lens: point
     return 0;
 }
 
+// Return the input index whose path matches cand, or -1 when absent.
+// Used by circular-import detection to find the target of an import edge.
+function path_find_index(pool: pointer(byte), offs: pointer(i32), lens: pointer(i32), count: i32,
+                         cand: pointer(byte), clen: i32): i32 {
+    let i: i32 = 0;
+    while (i < count) {
+        if (path_norm_eq_or_suffix(pool + dereference(offs + i), dereference(lens + i), cand, clen) != 0) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// Extract the source span of a `module <name>;` / `namespace <name>;` declaration.
+// Stores a contiguous [start,end) covering the declared name tokens (dots and
+// dashes included) into out_off/out_len, plus the declaration line.  Returns 1
+// when a declaration was found, 0 otherwise.  Names are compared verbatim by
+// the caller, matching module.c validate_module_names.
+function extract_module_name(src: pointer(byte), tl: pointer(lexer::TokenList),
+                             out_off: pointer(i32), out_len: pointer(i32), out_line: pointer(i32)): i32 {
+    dereference(out_off) = -1;
+    dereference(out_len) = 0;
+    let i: i32 = 0;
+    while (i < tl.count) {
+        if (dereference(tl.kinds + i) == tokens::TK_KEYWORD()) {
+            let mo: i32 = dereference(tl.offs + i);
+            let ml: i32 = dereference(tl.lens + i);
+            if (tokens::buf_eq_lit(src, mo, ml, "module") != 0 ||
+                tokens::buf_eq_lit(src, mo, ml, "namespace") != 0) {
+                let j: i32 = i + 1;
+                let start: i32 = -1;
+                let end: i32 = -1;
+                while (j < tl.count && dereference(tl.kinds + j) != tokens::TK_SEMICOLON()) {
+                    let to: i32 = dereference(tl.offs + j);
+                    let tn: i32 = dereference(tl.lens + j);
+                    if (start < 0) { start = to; }
+                    end = to + tn;
+                    j = j + 1;
+                }
+                if (start >= 0 && end > start) {
+                    dereference(out_off) = start;
+                    dereference(out_len) = end - start;
+                    dereference(out_line) = dereference(tl.lines + i);
+                    return 1;
+                }
+                return 0;
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+// Compare two module-name spans that may live in different source buffers.
+function module_name_eq(a_src: pointer(byte), a_off: i32, a_len: i32,
+                        b_src: pointer(byte), b_off: i32, b_len: i32): i32 {
+    if (a_len != b_len || a_len <= 0) { return 0; }
+    let i: i32 = 0;
+    while (i < a_len) {
+        if (dereference(a_src + a_off + i) != dereference(b_src + b_off + i)) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
 function maybe_add_prelude(path_pool: pointer(byte), path_pool_len: pointer(i32),
                            in_offs: pointer(i32), in_lens: pointer(i32), in_count: pointer(i32),
                            lib_pool: pointer(byte), lib_offs: pointer(i32), lib_lens: pointer(i32), lib_count: i32,
@@ -949,10 +1015,52 @@ function maybe_add_prelude(path_pool: pointer(byte), path_pool_len: pointer(i32)
     }
 }
 
-function resolve_all_imports(path_pool: pointer(byte), path_pool_len: pointer(i32),
+function default_import_alias_span(spec: pointer(byte), spec_len: i32, out_off: pointer(i32), out_len: pointer(i32)): void {
+    let start: i32 = 0;
+    let i: i32 = 0;
+    while (i < spec_len) {
+        let c: i32 = cast(i32, dereference(spec + i));
+        if (c == 47 || c == 92) { start = i + 1; }
+        i = i + 1;
+    }
+    let end: i32 = spec_len;
+    if (end - start > 4 &&
+        cast(i32, dereference(spec + end - 4)) == 46 &&
+        cast(i32, dereference(spec + end - 3)) == 109 &&
+        cast(i32, dereference(spec + end - 2)) == 116 &&
+        cast(i32, dereference(spec + end - 1)) == 109) {
+        end = end - 4;
+    }
+    dereference(out_off) = start;
+    dereference(out_len) = end - start;
+}
+
+function resolve_all_imports(sr: pointer(codegen_x64::StructReg),
+                             path_pool: pointer(byte), path_pool_len: pointer(i32),
                              in_offs: pointer(i32), in_lens: pointer(i32), in_count: pointer(i32),
+                             in_mods: pointer(i32),
                              lib_pool: pointer(byte), lib_offs: pointer(i32), lib_lens: pointer(i32), lib_count: i32): i32 {
     let orig_in_count: i32 = dereference(in_count);
+    // Parent input index for each resolved file; -1 for root inputs.  An
+    // import edge that points back to an ancestor of the current file is a
+    // circular import (mirrors module.c load_module state==1 detection).
+    let in_parent: i32[64];
+    let pi: i32 = 0;
+    while (pi < 64) { in_parent[pi] = -1; pi = pi + 1; }
+    // Module declarations collected per input for duplicate-name detection.
+    // Names are copied out of each file's (freed) source buffer into mod_pool.
+    let mod_pool: char[1024];
+    let mod_pool_len: i32 = 0;
+    let mod_offs: i32[64];
+    let mod_lens: i32[64];
+    let mod_lines: i32[64];
+    // Library files resolved via bare imports (or prelude) are not subject to
+    // cross-module private-visibility checks: src/lib symbols are usable by
+    // importers regardless of an `export` marker (C frontend treats them as
+    // same-package).  Keep their module index at -1 so codegen skips them.
+    let in_is_lib: i32[64];
+    let mi: i32 = 0;
+    while (mi < 64) { mod_offs[mi] = -1; mod_lens[mi] = 0; mod_lines[mi] = 0; in_is_lib[mi] = 0; mi = mi + 1; }
     let ui: i32 = 0;
     while (ui < dereference(in_count)) {
         let cur_path: pointer(byte) = path_pool + dereference(in_offs + ui);
@@ -988,6 +1096,26 @@ function resolve_all_imports(path_pool: pointer(byte), path_pool_len: pointer(i3
             return 1;
         }
 
+        // Capture this file's module declaration name before src is freed.
+        let m_off: i32 = -1;
+        let m_len: i32 = 0;
+        let m_line: i32 = 0;
+        if (ui < 64 && extract_module_name(src, address(tl), address(m_off), address(m_len), address(m_line)) != 0) {
+            if (mod_pool_len + m_len <= 1024) {
+                let ci: i32 = 0;
+                while (ci < m_len) {
+                    mod_pool[mod_pool_len + ci] = dereference(src + m_off + ci);
+                    ci = ci + 1;
+                }
+                mod_offs[ui] = mod_pool_len;
+                mod_lens[ui] = m_len;
+                mod_lines[ui] = m_line;
+                mod_pool_len = mod_pool_len + m_len;
+            } else {
+                mod_offs[ui] = -1;
+            }
+        }
+
         let prog_np: pointer(ast::AstNode) = ast::ast_get(address(pool), prog);
         if (prog_np != null) {
             let cur: i32 = prog_np.child_head;
@@ -1007,6 +1135,7 @@ function resolve_all_imports(path_pool: pointer(byte), path_pool_len: pointer(i3
                         let cand: char[512];
                         let cand_len: i32 = 0;
                         let found: i32 = 0;
+                        let is_lib_import: i32 = 0;
 
                         // 1. Relative to importing file directory
                         cand_len = join_import_path(address(cand[0]), cur_path, cur_dlen, src + spec_off, spec_len, bare);
@@ -1022,6 +1151,7 @@ function resolve_all_imports(path_pool: pointer(byte), path_pool_len: pointer(i3
                                 cand_len = join_import_path(address(cand[0]), ld, ldl, src + spec_off, spec_len, 1);
                                 if (file_exists(address(cand[0])) != 0) {
                                     found = 1;
+                                    is_lib_import = 1;
                                     break;
                                 }
                                 li = li + 1;
@@ -1034,6 +1164,7 @@ function resolve_all_imports(path_pool: pointer(byte), path_pool_len: pointer(i3
                             cand_len = join_import_path(address(cand[0]), address(def_dir[0]), ddl, src + spec_off, spec_len, 1);
                             if (file_exists(address(cand[0])) != 0) {
                                 found = 1;
+                                is_lib_import = 1;
                             }
                         }
 
@@ -1046,8 +1177,58 @@ function resolve_all_imports(path_pool: pointer(byte), path_pool_len: pointer(i3
                             return 1;
                         }
 
-                        if (path_already_added(path_pool, in_offs, in_lens, dereference(in_count), address(cand[0]), cand_len) == 0) {
+                        // Circular import detection: if the resolved target is
+                        // an ancestor of the importing file in the parent tree,
+                        // report at the importing side (matching module.c).
+                        let dst_idx: i32 = path_find_index(path_pool, in_offs, in_lens, dereference(in_count), address(cand[0]), cand_len);
+                        let target_ui: i32 = dst_idx;
+                        if (dst_idx >= 0) {
+                            let anc: i32 = ui;
+                            let is_cycle: i32 = 0;
+                            while (anc >= 0) {
+                                if (anc == dst_idx) { is_cycle = 1; break; }
+                                anc = in_parent[anc];
+                            }
+                            if (is_cycle != 0) {
+                                diag::diag_error(np.line, 0, "circular import");
+                                print_diag_with_file(cur_path, 0);
+                                ast::ast_pool_free(address(pool));
+                                lexer::tok_list_free(address(tl));
+                                free(src);
+                                return 1;
+                            }
+                        } else {
+                            let added_idx: i32 = dereference(in_count);
                             add_input_path(path_pool, path_pool_len, in_offs, in_lens, in_count, null, 0, address(cand[0]), cand_len);
+                            if (dereference(in_count) > added_idx) {
+                                in_parent[added_idx] = ui;
+                                in_is_lib[added_idx] = is_lib_import;
+                            }
+                            target_ui = added_idx;
+                        }
+                        if (sr != null && target_ui >= 0) {
+                            let al_ptr: pointer(byte) = null;
+                            let al_len: i32 = 0;
+                            if (np.type_tok >= 0) {
+                                al_ptr = src + dereference(tl.offs + np.type_tok);
+                                al_len = dereference(tl.lens + np.type_tok);
+                            } else {
+                                let d_off: i32 = 0;
+                                let d_len: i32 = 0;
+                                default_import_alias_span(src + spec_off, spec_len, address(d_off), address(d_len));
+                                al_ptr = src + spec_off + d_off;
+                                al_len = d_len;
+                            }
+                            if (al_len > 0) {
+                                if (codegen_x64::sr_register_import_alias(sr, ui, al_ptr, 0, al_len, target_ui) != 0) {
+                                    diag::diag_error_lit(np.line, 0, "ambiguous import alias", al_ptr, 0, al_len);
+                                    print_diag_with_file(cur_path, 0);
+                                    ast::ast_pool_free(address(pool));
+                                    lexer::tok_list_free(address(tl));
+                                    free(src);
+                                    return 1;
+                                }
+                            }
                         }
                     }
                 }
@@ -1060,9 +1241,49 @@ function resolve_all_imports(path_pool: pointer(byte), path_pool_len: pointer(i3
         free(src);
         ui = ui + 1;
     }
+    // Duplicate module name detection: two files declaring the same module
+    // name is a conflict.  Report at the first declarer (smallest input index),
+    // mirroring module.c validate_module_names.
+    let da: i32 = 0;
+    while (da < dereference(in_count)) {
+        if (da < 64 && mod_offs[da] >= 0) {
+            let db: i32 = da + 1;
+            while (db < dereference(in_count)) {
+                if (db < 64 && mod_offs[db] >= 0) {
+                    if (module_name_eq(address(mod_pool[0]), mod_offs[da], mod_lens[da],
+                                       address(mod_pool[0]), mod_offs[db], mod_lens[db]) != 0) {
+                        diag::diag_error_lit(mod_lines[da], 0, "duplicate module name",
+                                             address(mod_pool[0]), mod_offs[da], mod_lens[da]);
+                        print_diag_with_file(path_pool + dereference(in_offs + da), 0);
+                        return 1;
+                    }
+                }
+                db = db + 1;
+            }
+        }
+        da = da + 1;
+    }
+
     if (orig_in_count == 1) {
         maybe_add_prelude(path_pool, path_pool_len, in_offs, in_lens, in_count, lib_pool, lib_offs, lib_lens, lib_count, "memory");
         maybe_add_prelude(path_pool, path_pool_len, in_offs, in_lens, in_count, lib_pool, lib_offs, lib_lens, lib_count, "buffer");
+    }
+    // Assign a unique module index to every resolved input so that the
+    // cross-module visibility check and private-symbol name mangling in
+    // codegen (which require cur_mod_idx >= 0) become active in -o mode.
+    let ai: i32 = 0;
+    while (ai < dereference(in_count)) {
+        let ap: pointer(byte) = path_pool + dereference(in_offs + ai);
+        let al: i32 = dereference(in_lens + ai);
+        let prelude_lib: i32 = 0;
+        if (ai > 0 && in_parent[ai] < 0) { prelude_lib = 1; }
+        if (buf_contains_lit(ap, al, "src/lib") != 0) { prelude_lib = 1; }
+        if ((in_is_lib[ai] != 0 || prelude_lib != 0) && ai > 0) {
+            dereference(in_mods + ai) = -1;
+        } else {
+            dereference(in_mods + ai) = ai;
+        }
+        ai = ai + 1;
     }
     return 0;
 }
@@ -1202,8 +1423,12 @@ function main(): i32 {
         return 1;
     }
 
+    let sr: codegen_x64::StructReg;
+    codegen_x64::struct_reg_init(address(sr));
+    defer codegen_x64::struct_reg_free(address(sr));
+
     if (has_manifest == 0 && mode == 2) {
-        if (resolve_all_imports(path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_count), lib_pool, address(lib_offs[0]), address(lib_lens[0]), lib_count) != 0) {
+        if (resolve_all_imports(address(sr), path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_count), address(in_mods[0]), lib_pool, address(lib_offs[0]), address(lib_lens[0]), lib_count) != 0) {
             return 1;
         }
     }
@@ -1215,10 +1440,6 @@ function main(): i32 {
     if (mode == 1) {
         return compile_one_unit_mod(null, path_pool + in_offs[0], address(out_buf[0]), null, null, 1, 0, -1);
     }
-
-    let sr: codegen_x64::StructReg;
-    codegen_x64::struct_reg_init(address(sr));
-    defer codegen_x64::struct_reg_free(address(sr));
 
     if (in_count > 1) {
         let si: i32 = 0;

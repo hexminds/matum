@@ -372,11 +372,24 @@
 
 ---
 
+### BUG-019 L2 自举编译器跨模块全局赋值把立即数当地址写，导致运行时 AV
+
+- **发现时间**：`2026-12-15T22:06:00+08:00`
+- **位置**：`compiler/src/codegen_x64.mtm` 的 `AST_ASSIGN` 分支（约 3265–3288 行）；`emit_lvalue_addr` 对跨模块全局符号的左值寻址
+- **现象**：`l2_stage3.exe -o build/modchk.exe tests/modules/test_modules.mtm` 链接成功（符号隔离正确），但运行 `exit=139`（`0xC0000005`）。`main` 里的 `factor = 8;`（`factor` 是 math.mtm 的 export 全局，主入口只有 `EXTERN factor:QWORD`）被发射成 `mov rax, 8 / pop rcx / mov qword ptr [rcx], rax`——右值立即数 8 被 `pop` 进 rcx 当作写入地址，向地址 8 写内存而崩溃。期望输出 `43/8/10/2` 全程无输出。
+- **判定**：**代码缺陷**（L2 自举编译器左值寻址缺失跨模块全局路径）。主入口单元编译时 `find_global_idx` 找不到定义在别的模块的 `factor`（本单元只有 EXTERN 声明），于是落到通用 `emit_lvalue_addr` 分支；该分支对「外部全局符号」返回的是符号值本身（零初始化为 0 或立即数）而非其地址，导致写入目标错误。C 前端 `src/module.c` 在统一符号分析阶段已解析出这类跨模块全局引用，L2 无对应阶段。
+- **影响**：**中**。阻塞 `modules/test_modules`、`test_struct_by_value_module` 等含「主入口写库模块 export 全局」的用例。C 前端路径不受影响（C 前端 modules 20/20）。
+- **建议修法**：在 `emit_lvalue_addr`（或 `AST_ASSIGN` 的 fallback 前）补一条：当左值是 AST_IDENT 且解析为跨模块全局（`sr_find_sym` 命中 `sym_kind==1`、且 `sym_mod != cg.cur_mod_idx`）时，发射 `lea rax, <symbol>`（取符号地址）后再按右值写入，而不是把符号当指针解引用。需与 TC-0079 的 export 符号修饰共用同一套链接名。
+- **状态**：`Fixed`（在 `emit_lvalue_addr` 的 `AST_IDENT` 分支补齐跨模块 `sr_find_sym` `sym_kind==1` 的 `lea rax, <prefix><sym>` 寻址）
+- **关联**：TC-0078、TC-0079、FR-17
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

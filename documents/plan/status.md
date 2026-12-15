@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.96
+version: 0.97
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0078～TC-0081 / BUG-019 落地 L2 多模块系统（`import ... as`、`::` 静态限定、确定性符号修饰、编译期可见性与二义性诊断）对齐。** 在 `compiler/src/lexer.mtm` 为 `module <name>;` 增加声明态以支持数字开头段名（如 `123.alpha_x-1beta`）；在 `parser.mtm` 完善 `a::Type`、`new a::Type(...)`、`a::sym` 与 ADR-0017 `.` 兼容退出报错；在 `main.mtm` 将 `StructReg` 提前并在 `resolve_all_imports` 注册导入别名与检测 `ambiguous import alias`；在 `codegen_x64.mtm` 修复 `BUG-019`（跨模块全局 `emit_lvalue_addr`）、实现 `mtm_m<idx>__` 碰撞符号修饰、导入顶层函数签名（`fn_ext_mod`）与 `EXTERN` 发射、跨模块结构体按值返回/枚举常量/私有访问/二义性符号检测（并修复 `is_known_bare_ident`/`resolve_func_call`/`is_defined_func` 越界遍历 `fn_local_count`）。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe` 下 `modules` **20/20**、`compiler_pkg` **17/17**、`multimod` **8/8**、`class` **16/16**、`datatypes` **35/35** 全部通过。
 
 > **TC-0077 落地 L2 规模上限扩容（5000+ 符号/字面量）与 Windows 大栈帧逐页探测。** 在 `compiler/src/main.mtm` 将 `read_source_file` 改为 `realloc` 动态扩容（解除 256KB 截断）；在 `compiler/src/codegen_x64.mtm` 将 `StructReg`/`CodegenCtx` 符号、字段、枚举、局部变量、字符串与浮点字面量表扩至 `8192`/`16384`（`sr.names` 扩至 262144 字节），并在 `emit_func` 对 `frame_sz > 4096` 生成 4096 字节逐页探测循环（BUG-011）。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category limits -NoReport` **5/5 全绿**。
 
