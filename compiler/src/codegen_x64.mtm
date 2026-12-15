@@ -1380,6 +1380,20 @@ function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: pointer(i32)
              tokens::buf_eq_lit(cg.src, cname_off, cname_len, "str_slice") != 0)) {
             return TY_STRING();
         }
+        if (cname_len > 0) {
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_i8")) { return TY_I8(); }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_u8")) { return TY_U8(); }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_i16")) { return TY_I16(); }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_u16")) { return TY_U16(); }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_i32") ||
+                tokens::buf_eq_lit(cg.src, cname_off, cname_len, "read_line")) { return TY_I32(); }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_u32")) { return TY_U32(); }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_i64") ||
+                tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_isize") ||
+                tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_number")) { return TY_I64(); }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_u64") ||
+                tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_usize")) { return TY_U64(); }
+        }
         return TY_I32();
     }
     if (np.kind == ast::AST_FIELD()) {
@@ -1571,7 +1585,12 @@ function add_ext_data_unique(cg: pointer(CodegenCtx), off: i32, len: i32): void 
 function emit_call_builtin_print(cg: pointer(CodegenCtx), call: pointer(ast::AstNode), with_nl: i32): void {
     let ab: pointer(AsmBuf) = cg.ab;
     let arg_idx: i32 = call.child_head;
-    if (arg_idx < 0) { return; }
+    if (arg_idx < 0) {
+        if (with_nl != 0) {
+            ab_str(ab, "    call __matum_print_nl\n");
+        }
+        return;
+    }
     let arg: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg_idx);
     if (arg.kind == ast::AST_STRING()) {
         let sid: i32 = add_string(cg, arg.text_off, arg.text_len);
@@ -1871,13 +1890,64 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 emit_call_builtin_print(cg, np, 1);
                 return;
             }
-            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_i64")) {
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_i8")) {
+                if (np.child_head >= 0) {
+                    emit_expr(cg, np.child_head);
+                    ab_str(ab, "    movsx rax, al\n");
+                }
+                return;
+            }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_u8")) {
+                if (np.child_head >= 0) {
+                    emit_expr(cg, np.child_head);
+                    ab_str(ab, "    movzx rax, al\n");
+                }
+                return;
+            }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_i16")) {
+                if (np.child_head >= 0) {
+                    emit_expr(cg, np.child_head);
+                    ab_str(ab, "    movsx rax, ax\n");
+                }
+                return;
+            }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_u16")) {
+                if (np.child_head >= 0) {
+                    emit_expr(cg, np.child_head);
+                    ab_str(ab, "    movzx rax, ax\n");
+                }
+                return;
+            }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_i32")) {
+                if (np.child_head >= 0) {
+                    emit_expr(cg, np.child_head);
+                    ab_str(ab, "    movsxd rax, eax\n");
+                }
+                return;
+            }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_u32")) {
+                if (np.child_head >= 0) {
+                    emit_expr(cg, np.child_head);
+                    ab_str(ab, "    mov eax, eax\n");
+                }
+                return;
+            }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_i64") ||
+                tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_u64") ||
+                tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_isize") ||
+                tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_usize") ||
+                tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_number")) {
                 if (np.child_head >= 0) {
                     emit_expr(cg, np.child_head);
                 }
                 return;
             }
             check_cross_mod_vis(cg, cname_off, cname_len, np.line, np.col);
+            let is_putchar: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "putchar") ||
+                                  tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print_char");
+            let is_print_int: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print_int");
+            let is_print_chars: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print_chars");
+            let is_read_line: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "read_line");
             let is_str_len: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "str_len");
             let is_str_byte: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "str_byte_at");
             let is_str_eq: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "str_eq");
@@ -1891,7 +1961,8 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             let is_bb_write: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "byte_buffer_write");
             let is_file_close: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "__file_close");
             let resolved_fi: i32 = -1;
-            if (is_str_len == 0 && is_str_byte == 0 && is_str_eq == 0 && is_str_slice == 0 &&
+            if (is_putchar == 0 && is_print_int == 0 && is_print_chars == 0 && is_read_line == 0 &&
+                is_str_len == 0 && is_str_byte == 0 && is_str_eq == 0 && is_str_slice == 0 &&
                 is_mem_copy == 0 && is_mem_move == 0 && is_mem_set == 0 && is_mem_cmp == 0 &&
                 is_bb_app == 0 && is_bb_read == 0 && is_bb_write == 0 && is_file_close == 0) {
                 resolved_fi = resolve_func_call(cg, idx, 1);
@@ -1919,7 +1990,11 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 if (ac >= 2) { ab_str(ab, "    pop rdx\n"); }
                 if (ac >= 1) { ab_str(ab, "    pop rcx\n"); }
                 ab_str(ab, "    sub rsp, 32\n    call ");
-                if (is_str_len) { ab_str(ab, "__matum_str_len"); }
+                if (is_putchar) { ab_str(ab, "__matum_putchar"); }
+                elseif (is_print_int) { ab_str(ab, "__matum_print_i64"); }
+                elseif (is_print_chars) { ab_str(ab, "__matum_print_chars"); }
+                elseif (is_read_line) { ab_str(ab, "__matum_read_line"); }
+                elseif (is_str_len) { ab_str(ab, "__matum_str_len"); }
                 elseif (is_str_byte) { ab_str(ab, "__matum_str_byte_at"); }
                 elseif (is_str_eq) { ab_str(ab, "__matum_str_eq"); }
                 elseif (is_str_slice) { ab_str(ab, "__matum_str_slice"); }
@@ -2977,6 +3052,84 @@ function emit_runtime_helpers(ab: pointer(AsmBuf)): void {
     ab_str(ab, "__mbbw_done:\n");
     ab_str(ab, "    ret\n");
     ab_str(ab, "__matum_bb_write ENDP\n\n");
+
+    ab_str(ab, "__matum_putchar PROC\n");
+    ab_str(ab, "    sub rsp, 40\n");
+    ab_str(ab, "    mov byte ptr [rsp + 32], cl\n");
+    ab_str(ab, "    lea rcx, [rsp + 32]\n");
+    ab_str(ab, "    mov edx, 1\n");
+    ab_str(ab, "    call __matum_print_str\n");
+    ab_str(ab, "    add rsp, 40\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_putchar ENDP\n\n");
+
+    ab_str(ab, "__matum_print_chars PROC\n");
+    ab_str(ab, "    sub rsp, 40\n");
+    ab_str(ab, "    test rcx, rcx\n");
+    ab_str(ab, "    jz __mpc_done\n");
+    ab_str(ab, "    xor edx, edx\n");
+    ab_str(ab, "__mpc_len:\n");
+    ab_str(ab, "    cmp byte ptr [rcx + rdx], 0\n");
+    ab_str(ab, "    je __mpc_print\n");
+    ab_str(ab, "    inc edx\n");
+    ab_str(ab, "    jmp __mpc_len\n");
+    ab_str(ab, "__mpc_print:\n");
+    ab_str(ab, "    test edx, edx\n");
+    ab_str(ab, "    jz __mpc_done\n");
+    ab_str(ab, "    call __matum_print_str\n");
+    ab_str(ab, "__mpc_done:\n");
+    ab_str(ab, "    add rsp, 40\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_print_chars ENDP\n\n");
+
+    ab_str(ab, "__matum_read_line PROC\n");
+    ab_str(ab, "    test edx, edx\n");
+    ab_str(ab, "    jle __mrl_zero\n");
+    ab_str(ab, "    push rbx\n");
+    ab_str(ab, "    push rsi\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    push r12\n");
+    ab_str(ab, "    sub rsp, 56\n");
+    ab_str(ab, "    mov rbx, rcx\n");
+    ab_str(ab, "    lea esi, [edx - 1]\n");
+    ab_str(ab, "    xor edi, edi\n");
+    ab_str(ab, "    mov ecx, -10\n");
+    ab_str(ab, "    call GetStdHandle\n");
+    ab_str(ab, "    mov r12, rax\n");
+    ab_str(ab, "__mrl_loop:\n");
+    ab_str(ab, "    cmp edi, esi\n");
+    ab_str(ab, "    jge __mrl_done\n");
+    ab_str(ab, "    mov rcx, r12\n");
+    ab_str(ab, "    lea rdx, [rsp + 44]\n");
+    ab_str(ab, "    mov r8d, 1\n");
+    ab_str(ab, "    lea r9, [rsp + 40]\n");
+    ab_str(ab, "    mov qword ptr [rsp + 32], 0\n");
+    ab_str(ab, "    call ReadFile\n");
+    ab_str(ab, "    test eax, eax\n");
+    ab_str(ab, "    jz __mrl_done\n");
+    ab_str(ab, "    cmp dword ptr [rsp + 40], 0\n");
+    ab_str(ab, "    je __mrl_done\n");
+    ab_str(ab, "    movzx eax, byte ptr [rsp + 44]\n");
+    ab_str(ab, "    cmp al, 10\n");
+    ab_str(ab, "    je __mrl_done\n");
+    ab_str(ab, "    cmp al, 13\n");
+    ab_str(ab, "    je __mrl_loop\n");
+    ab_str(ab, "    mov byte ptr [rbx + rdi], al\n");
+    ab_str(ab, "    inc edi\n");
+    ab_str(ab, "    jmp __mrl_loop\n");
+    ab_str(ab, "__mrl_done:\n");
+    ab_str(ab, "    mov byte ptr [rbx + rdi], 0\n");
+    ab_str(ab, "    mov eax, edi\n");
+    ab_str(ab, "    add rsp, 56\n");
+    ab_str(ab, "    pop r12\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    pop rsi\n");
+    ab_str(ab, "    pop rbx\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__mrl_zero:\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_read_line ENDP\n\n");
 }
 
 function emit_data_section(cg: pointer(CodegenCtx)): void {
@@ -3093,6 +3246,7 @@ function is_builtin_extern(cg: pointer(CodegenCtx), off: i32, len: i32, is_lib: 
     if (tokens::buf_eq_lit(cg.src, off, len, "ExitProcess") ||
         tokens::buf_eq_lit(cg.src, off, len, "GetStdHandle") ||
         tokens::buf_eq_lit(cg.src, off, len, "WriteFile") ||
+        tokens::buf_eq_lit(cg.src, off, len, "ReadFile") ||
         tokens::buf_eq_lit(cg.src, off, len, "GetProcessHeap") ||
         tokens::buf_eq_lit(cg.src, off, len, "HeapAlloc") ||
         tokens::buf_eq_lit(cg.src, off, len, "HeapReAlloc") ||
@@ -3443,6 +3597,7 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "EXTERN ExitProcess:PROC\n");
         ab_str(out_ab, "EXTERN GetStdHandle:PROC\n");
         ab_str(out_ab, "EXTERN WriteFile:PROC\n");
+        ab_str(out_ab, "EXTERN ReadFile:PROC\n");
         ab_str(out_ab, "EXTERN GetProcessHeap:PROC\n");
         ab_str(out_ab, "EXTERN HeapAlloc:PROC\n");
         ab_str(out_ab, "EXTERN HeapReAlloc:PROC\n");
@@ -3465,6 +3620,9 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "EXTERN __matum_bb_append:PROC\n");
         ab_str(out_ab, "EXTERN __matum_bb_read:PROC\n");
         ab_str(out_ab, "EXTERN __matum_bb_write:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_putchar:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_print_chars:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_read_line:PROC\n");
     }
     let ei: i32 = 0;
     while (ei < cg.ext_count) {
@@ -3500,6 +3658,9 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "PUBLIC __matum_bb_append\n");
         ab_str(out_ab, "PUBLIC __matum_bb_read\n");
         ab_str(out_ab, "PUBLIC __matum_bb_write\n");
+        ab_str(out_ab, "PUBLIC __matum_putchar\n");
+        ab_str(out_ab, "PUBLIC __matum_print_chars\n");
+        ab_str(out_ab, "PUBLIC __matum_read_line\n");
     }
     fi = 0;
     while (fi < cg.fn_count) {

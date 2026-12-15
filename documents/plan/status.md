@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.87
+version: 0.88
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0069 落地 L2 `io` 内置函数与整数/枚举转换内置函数。** 在 `compiler/src/codegen_x64.mtm` 补齐 `println()` 无参换行、`print_int` 分发以及 `__matum_putchar`（`putchar`/`print_char`）、`__matum_print_chars`（`print_chars`）和 `__matum_read_line`（`read_line`，基于 `GetStdHandle(-10)` + `ReadFile`）运行时原语；补齐 `to_i8`/`to_u8`/`to_i16`/`to_u16`/`to_i32`/`to_u32`/`to_i64`/`to_u64`/`to_isize`/`to_usize`/`to_number` 指令生成与 `expr_type_tag` 推导。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category io -NoReport` **3/3 全绿**，`datatypes` 升至 **21/35**（`test_integer_cast` 与 `test_enum_to_number` 转绿）。
 
 > **TC-0068 落地 x64 自举 B2f（L2 字面量诊断文案对齐与 `--tokens` 转储）。** 在 `diag.mtm` 新增 `diag_error_lit` 携带错误字面量原文切片，在 `lexer.mtm` 与 `parser.mtm` 对齐 `invalid integer literal` / `invalid octal literal` / `invalid binary literal` / `'-' cannot prefix a hexadecimal, octal or binary literal` 的 `'...'` 原文后缀与行号格式；在 `main.mtm` 新增 `--tokens`（`=== Tokens (N) ===` 格式）并兼容 `-S -c <out>` 参数顺序。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category basics -NoReport` 升至 **10/11**（仅余依赖 `f64` 浮点的 `test_octal_separators`）。
 
