@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.86
+version: 0.87
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0068 落地 x64 自举 B2f（L2 字面量诊断文案对齐与 `--tokens` 转储）。** 在 `diag.mtm` 新增 `diag_error_lit` 携带错误字面量原文切片，在 `lexer.mtm` 与 `parser.mtm` 对齐 `invalid integer literal` / `invalid octal literal` / `invalid binary literal` / `'-' cannot prefix a hexadecimal, octal or binary literal` 的 `'...'` 原文后缀与行号格式；在 `main.mtm` 新增 `--tokens`（`=== Tokens (N) ===` 格式）并兼容 `-S -c <out>` 参数顺序。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category basics -NoReport` 升至 **10/11**（仅余依赖 `f64` 浮点的 `test_octal_separators`）。
 
 > **TC-0067 落地 x64 自举 B2e（L2 `arrays` 内存/缓冲区原语与指针算术）。** 在 `parser.mtm` 修复 `pointer(T)[N]` 指针数组声明解析；在 `codegen_x64.mtm` 新增 `node_base_elem_size`、`expr_pointee_base_size`、`fn_ret_ptr_depth`/`fn_ret_elem_size`、`(ptr - ptr)` 元素差值、`address(arr)` 指针深度推导以及 `__matum_mem_copy` / `__matum_mem_move` / `__matum_mem_set` / `__matum_mem_cmp` / `__matum_bb_append` / `__matum_bb_read` / `__matum_bb_write` 运行时原语。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category arrays -NoReport` **4/4 全绿**。
 

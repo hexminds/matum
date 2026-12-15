@@ -309,10 +309,10 @@ public function lex_source(src: pointer(byte), src_len: i32, tl: pointer(TokenLi
             }
             if (digits_ok == 0) { bad_lit = 1; }
             if (bad_lit != 0) {
-                if (base == 16) { diag::diag_error(line, start_col, "invalid hexadecimal literal"); }
-                elseif (base == 2) { diag::diag_error(line, start_col, "invalid binary literal"); }
-                elseif (base == 8) { diag::diag_error(line, start_col, "invalid octal literal"); }
-                else { diag::diag_error(line, start_col, "invalid integer literal"); }
+                if (base == 16) { diag::diag_error_lit(line, start_col, "invalid hexadecimal literal", src, start, nlen); }
+                elseif (base == 2) { diag::diag_error_lit(line, start_col, "invalid binary literal", src, start, nlen); }
+                elseif (base == 8) { diag::diag_error_lit(line, start_col, "invalid octal literal", src, start, nlen); }
+                else { diag::diag_error_lit(line, start_col, "invalid integer literal", src, start, nlen); }
             }
             tok_push(tl, tokens::TK_NUMBER(), line, start_col, start, nlen);
             continue;

@@ -130,6 +130,9 @@ function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg), in_p
     defer lexer::tok_list_free(address(tl));
 
     lexer::lex_source(src, total, address(tl));
+    if (g_dump_tokens != 0) {
+        dump_token_list(src, address(tl));
+    }
     if (diag::diag_error_count() > 0) {
         return 1;
     }
@@ -147,6 +150,39 @@ function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg), in_p
 
     codegen_x64::struct_reg_collect_mod(sr, src, address(tl), address(pool), prog, mod_idx);
     return 0;
+}
+
+let g_dump_tokens: i32 = 0;
+
+function dump_token_list(src: pointer(byte), tl: pointer(lexer::TokenList)): void {
+    print("=== Tokens (");
+    print(tl.count);
+    println(") ===");
+    let i: i32 = 0;
+    while (i < tl.count) {
+        let k: i32 = dereference(tl.kinds + i);
+        let ln: i32 = dereference(tl.lines + i);
+        let off: i32 = dereference(tl.offs + i);
+        let len: i32 = dereference(tl.lens + i);
+        print("  line ");
+        print(ln);
+        print(": ");
+        if (k == tokens::TK_SCOPE()) { print("SCOPE"); }
+        elseif (k == tokens::TK_COLON()) { print(":"); }
+        elseif (k == tokens::TK_IDENT()) { print("IDENT"); }
+        elseif (k == tokens::TK_NUMBER()) { print("NUMBER"); }
+        elseif (k == tokens::TK_STRING()) { print("STRING"); }
+        elseif (k == tokens::TK_KEYWORD()) { print("KEYWORD"); }
+        elseif (k == tokens::TK_EOF()) { print("EOF"); }
+        else { print("SYMBOL"); }
+        print(" '");
+        if (len > 0) {
+            let wr: u32 = 0;
+            let _ = WriteFile(GetStdHandle(-11), src + off, cast(u32, len), address(wr), null);
+        }
+        println("'");
+        i = i + 1;
+    }
 }
 
 function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): void {
@@ -182,7 +218,15 @@ function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): void {
         print(diag::diag_last_col());
     }
     print(": error: ");
-    println(diag::diag_last_msg());
+    if (diag::diag_last_lit_len() > 0 && diag::diag_last_lit_buf() != null) {
+        print(diag::diag_last_msg());
+        print(" '");
+        let wr2: u32 = 0;
+        let _ = WriteFile(GetStdHandle(-11), diag::diag_last_lit_buf() + diag::diag_last_lit_off(), cast(u32, diag::diag_last_lit_len()), address(wr2), null);
+        println("'");
+    } else {
+        println(diag::diag_last_msg());
+    }
 }
 
 function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
@@ -202,6 +246,9 @@ function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
     defer lexer::tok_list_free(address(tl));
 
     lexer::lex_source(src, total, address(tl));
+    if (g_dump_tokens != 0) {
+        dump_token_list(src, address(tl));
+    }
     if (diag::diag_error_count() > 0) {
         print_diag_with_file(in_path, stats_mode);
         return 1;
@@ -684,10 +731,27 @@ function main(): i32 {
     while (ai < argc) {
         let arg_buf: char[512];
         let alen: i32 = sys::sys_argv(ai, arg_buf, 512);
-        if (cstr_eq_lit(address(arg_buf[0]), alen, "-S") && ai + 1 < argc) {
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--tokens")) {
+            g_dump_tokens = 1;
+            ai = ai + 1;
+            continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--ast") || cstr_eq_lit(address(arg_buf[0]), alen, "--ir")) {
+            ai = ai + 1;
+            continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "-S")) {
             mode = 1;
-            olen = sys::sys_argv(ai + 1, out_buf, 512);
-            ai = ai + 2;
+            if (ai + 1 < argc) {
+                let nxt_buf: char[512];
+                let nlen: i32 = sys::sys_argv(ai + 1, nxt_buf, 512);
+                if (nlen > 0 && cast(i32, nxt_buf[0]) != 45) {
+                    olen = sys::sys_argv(ai + 1, out_buf, 512);
+                    ai = ai + 2;
+                    continue;
+                }
+            }
+            ai = ai + 1;
             continue;
         }
         if (cstr_eq_lit(address(arg_buf[0]), alen, "-o") && ai + 1 < argc) {

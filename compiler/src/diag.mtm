@@ -4,12 +4,18 @@ let g_error_count: i32 = 0;
 let g_last_line: i32 = 0;
 let g_last_col: i32 = 0;
 let g_last_msg: String = "";
+let g_last_lit_buf: pointer(byte) = null;
+let g_last_lit_off: i32 = 0;
+let g_last_lit_len: i32 = 0;
 
 public function diag_reset(): void {
     g_error_count = 0;
     g_last_line = 0;
     g_last_col = 0;
     g_last_msg = "";
+    g_last_lit_buf = null;
+    g_last_lit_off = 0;
+    g_last_lit_len = 0;
 }
 
 public function diag_error_count(): i32 {
@@ -22,7 +28,34 @@ public function diag_error(line: i32, col: i32, msg: String): void {
         g_last_line = line;
         g_last_col = col;
         g_last_msg = msg;
+        g_last_lit_buf = null;
+        g_last_lit_off = 0;
+        g_last_lit_len = 0;
     }
+}
+
+public function diag_error_lit(line: i32, col: i32, msg: String, buf: pointer(byte), off: i32, len: i32): void {
+    g_error_count = g_error_count + 1;
+    if (g_error_count == 1) {
+        g_last_line = line;
+        g_last_col = col;
+        g_last_msg = msg;
+        g_last_lit_buf = buf;
+        g_last_lit_off = off;
+        g_last_lit_len = len;
+    }
+}
+
+public function diag_last_lit_buf(): pointer(byte) {
+    return g_last_lit_buf;
+}
+
+public function diag_last_lit_off(): i32 {
+    return g_last_lit_off;
+}
+
+public function diag_last_lit_len(): i32 {
+    return g_last_lit_len;
 }
 
 public function diag_last_line(): i32 {

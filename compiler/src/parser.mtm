@@ -307,7 +307,7 @@ function parse_unary(p: pointer(Parser)): i32 {
                 if (cast(i32, dereference(p.src + opnd.text_off)) == 48) {
                     let p2: i32 = cast(i32, dereference(p.src + (opnd.text_off + 1)));
                     if (p2 == 120 || p2 == 88 || p2 == 98 || p2 == 66 || p2 == 111 || p2 == 79) {
-                        diag::diag_error(ln, cl, "'-' cannot prefix a hexadecimal, octal or binary literal");
+                        diag::diag_error_lit(ln, 0, "'-' cannot prefix a hexadecimal, octal or binary literal", p.src, opnd.text_off, opnd.text_len);
                     }
                 }
             }
