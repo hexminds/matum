@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.84
+version: 0.85
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-15
@@ -22,6 +22,8 @@ source_of_truth: true
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
 | 工作区状态 | **未提交**：`src/backend/backend_masm.c`、`src/platform/windows/win_masm.c`、`bootstrap.ps1`、`documents/plan/status.md`、`.ai/task-cards/TC-0041-crt-free-heap-and-memory.md`、`.ai/sessions/SESSION-20261215-05.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+
+> **TC-0066 落地 x64 自举 B2d（L2 字符串内置函数与 `\u`/`\U` UTF-8 转义）。** 在 `compiler/src/codegen_x64.mtm` 兼容 `string` 类型别名，新增 `\uXXXX` / `\UXXXXXXXX` UTF-8 长度计算与字节序列发射，在运行时补齐 `__matum_str_eq` / `__matum_str_slice` 并于 `AST_CALL` / `emit_unit_mod` 分发 `str_eq` / `str_slice` / `puts`（同步将 `str_slice` 纳入 `expr_is_string` 与 `expr_type_tag`）。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category strings -NoReport` **2/2 全绿**。
 
 > **TC-0065 落地 x64 自举 B2c（L2 `defer` 逃逸校验、`#[layout]` 目标校验与 `offset_of`）。** 在 `ast.mtm` / `parser.mtm` 新增 `AST_OFFSETOF` 解析与 `#[layout]` 非 `struct`/`class` 目标拒绝（`#[layout] must precede a struct or class`）；在 `codegen_x64.mtm` 落地 `in_defer`/`defer_loop_depth` 控制流逃逸检查（禁止 `defer` 内 `return` 及外层循环 `break`/`continue`）与 `offset_of(Struct, field)` 常量求值/代码生成。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 8 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category defer -NoReport` **4/4**、`-Category layout -NoReport` **5/5** 全绿。
 
