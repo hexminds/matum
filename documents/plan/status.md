@@ -1,10 +1,10 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.100
+version: 0.101
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-16
+last_reviewed: 2026-12-17
 source_of_truth: true
 ---
 
@@ -18,10 +18,13 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-15T05:35:00+08:00`（TC-0041 阶段 3 全量脱敏：`.\bootstrap.ps1 -NoClean -Toolchain tatum` + `MATUM_TOOLCHAIN=tatum .\test.ps1` + `.\verify.ps1` 实测）。上一轮 `2026-12-15T05:30:00+08:00` 为 TC-0040 |
+| 测量时间 | `2026-12-17T02:39:00+08:00`（TC-0090 双前端内核收口：`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` + `.\test.ps1 -Category x64_os -NoReport` + `.\verify.ps1` 实测）。上一轮 `2026-12-15T05:35:00+08:00` 为 TC-0041 |
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
-| 工作区状态 | **未提交**：`compiler/src/backend_8086.mtm`、`compiler/src/main.mtm`、`compiler/matum.toml`、`tests/compiler_pkg/test.ps1`、`documents/05-high-level-design.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`.ai/task-cards/TC-0086-l2-backend-8086-rom.md`、`.ai/sessions/SESSION-20261216-01.md`。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/` 是重建产物，均在 gitignore 内 |
+| 工作区状态 | **未提交**：`tests/x64_os/kernel/kernel.mtm`、`tests/x64_os/test.py`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`.ai/task-cards/TC-0090-t18-string-abi-and-iretq-handoff.md`、`.ai/sessions/SESSION-20261217-01.md`；跨仓来单 `tatum/.ai/inbox/2026-12-16-matum-iretq-native.md`（仅新增，对方仓其余路径未动）。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/`、`tests/_test_tmp/` 是重建产物，均在 gitignore 内 |
+| 全量测试 | **329 / 329 通过（0 失败）**，`.\verify.ps1` 退出码 0、`VERIFY OK`（含 `x64_os` **6/6**：C11 3/3 + L2 3/3；`rom8086` 15/15） |
+
+> **TC-0090 收口 T-18 双前端：内核字符串改用 `pointer(u8)` + NUL 扫描，`l2_stage3.exe` 编译的 x64 内核经 Bochs 3.1 验收与 C11 完全一致。** 根因：`String` 在 C11 是 16 字节 `{ptr,len}`、在 L2 是 8 字节 NUL 指针，`str_len_raw` 的 `address(s)+1` 与 `s[i]`（L2 按 8 字节步长）只对前者成立——红阶段实测 L2 启动输出为 `M4t4n\x00...` 乱码。改 `tests/x64_os/kernel/kernel.mtm`：`str_len_raw`/`kputs`/`cmd_eq`/`cmd_starts_with`/`scancode_to_ascii` 统一走 `pointer(u8)` 逐字节 `dereference`，不动任何前端源码与固定点。`tests/x64_os/test.py` 扩展为同一次运行分别以 C11 与 `bootstrap/l2_stage3.exe` 各跑一组（缺后者打印 `[skip]`，不静默当作通过），实测 **6/6 全绿**（`x64_os/` 3/3 + `x64_os_l2/` 3/3，COM1 boot banner 与 `help`/`info`/`mem`/`echo`/`halt` 全部匹配）。`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块 SHA256 逐字节相等、固定点未变。非阻塞剩余项：`isr.asm` 的 `db 0x48,0xCF` 待 `tatum` `TC-378` 原生 `iretq`，已发 `tatum/.ai/inbox/2026-12-16-matum-iretq-native.md`，待回执后替换。参见路线图 T-18 与 `SESSION-20261217-01`。
 
 > **TC-0086 落地 L2 `--target=8086-rom` 后端与 NASM ROM 封装，`l2_stage3.exe` 全量 30 套件 317/317（100%）全绿！** 新增 `compiler/src/backend_8086.mtm`（AST 能力门禁、16 位实模式 NASM 发射、RAM 启动桩、`#[naked]`/`#[interrupt]`、段超越/远立即数内联汇编、NASM 真实 `0xE000` 预算守卫与 64KB 校验和定稿），接入 `compiler/matum.toml`（12 模块）、`compiler/src/main.mtm` 与 `tests/compiler_pkg/test.ps1`。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点一致，`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -NoReport` **317 / 317 通过（0 失败）**（含 `rom8086` **15/15**、`compiler_pkg` **20/20**）。
 
@@ -198,7 +201,9 @@ source_of_truth: true
 | depspec | 24/24 | fetch | 10/10 |
 | checksum | 6/6 | registry | 12/12 |
 | depverify | 9/9 | git | 8/8 |
-| **合计** | **270/270** | | |
+| **合计** | **329/329**（2026-12-17T02:42:00+08:00 实测，TC-0090；含 `x64_os` C11 3 + L2 3 与 `rom8086` 15） | | |
+
+> 270 → 329 的差额涵盖 TC-0047 之后各批新增用例（317 → 329 的 +12 来自 TC-0086～0089 的 `rom8086`/`compiler_pkg`/`freestanding`/`x64_os` 等，以及 TC-0090 的 `x64_os_l2` 3 条）。本表按实测更新；历史各批的具体分配见 §7 变更记录与各任务卡。
 
 > 152 → 153 是 `rom8086` 套件（TC-0020）：新增 `s3_ram`（可写数据段 5 项逐字符）、`image`（64KB + 校验和 + 复位向量 + 数据镜像契约）、`reject_local_address`（取局部地址），删掉 `reject_write_global` 与 `reject_deref_write`（写门禁已撤销，负向用例失去意义）。145 → 152 是 `rom8086` 套件（TC-0019）。139 → 142 的差额全部来自 `bootstrap` 套件（TC-0016）：容量超限的 3 条 stage1 用例。更早 132 → 139 的差额全部来自 `asm` 套件（TC-0015）：5 条 `compile_error` + 1 条正向 `inline_asm_features` + 1 条 `inline_asm_symbol_index`。再往前 131 → 132 是 `limits/test_big_frame_locals`（TC-0012）：600 个局部变量撑出 4 832 B 帧，因为槽位复用之后 6000 条语句的 `main` 帧只有 16 B，`test_many_statements` 不再走 `emit_stack_alloc` 的探测分支，BUG-011 的回归证明会失效——局部变量不参与复用，所以由它接住这段覆盖。
 >
@@ -293,6 +298,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-17T02:39:00+08:00 | **TC-0090 T-18 收口（未入库）**：`tests/x64_os/kernel/kernel.mtm` 的字符串由 `String` 改为 `pointer(u8)` + NUL 扫描（两端 ABI 分歧：`address(s)+1` 在 L2 读到乱码长度，`s[i]` 按 8 字节步长）；`tests/x64_os/test.py` 扩展为 C11 与 `l2_stage3.exe` 双组 Bochs 验收。实测 `.\test.ps1 -Category x64_os -NoReport` **6/6（x64_os 3/3 + x64_os_l2 3/3）**，`\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点一致。跨仓向 `tatum/.ai/inbox/2026-12-16-matum-iretq-native.md` 发 `TC-378` 原生 `iretq` 交接单（只新增、未动对方仓其余文件）。 | `.\test.ps1 -Category x64_os -NoReport`（6/6）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`、`tatum/.ai/inbox/2026-12-16-matum-iretq-native.md`、`.ai/sessions/SESSION-20261217-01.md` |
 | 2026-12-15T05:35:00+08:00 | **TC-0041 阶段 3 堆分配与内存原语全量脱敏（未入库）**：`backend_masm.c` 过滤 `malloc`/`realloc`/`free`/`memcpy`/`memmove`/`memset`/`memcmp` 外部声明并在 `.code` 段提供 `kernel32`（`GetProcessHeap`/`HeapAlloc`/`HeapReAlloc`/`HeapFree` + `rep movsb`/`stosb`/`cmpsb`）原生实现；`win_masm.c` 默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`（彻底移除 `libcmt.lib`/`libvcruntime.lib`/`oldnames.lib`）；`bootstrap.ps1 -Toolchain tatum` 现让 `stage1` 与 `stage2` 均由 `tatum` + `tatum-link` 完成。实测：`.\bootstrap.ps1 -NoClean -Toolchain tatum` 固定点一致（`14553AE1…8DD047`）；`MATUM_TOOLCHAIN=tatum .\test.ps1` **269/270**（唯一失败 `asm/test_inline_asm` 定位为 `tatum` `add dword ptr [sym], 1` 未用 `REL32_1` 重定位，已向 `tatum/.workbuddy/inbox/` 发交接单）；默认 `.\verify.ps1` **270/270**。 | `.\bootstrap.ps1 -NoClean -Toolchain tatum`、`MATUM_TOOLCHAIN=tatum .\test.ps1 -NoReport`（269/270）、`.\verify.ps1`（270/270） |
 | 2026-12-15T05:30:00+08:00 | **TC-0040 Tatum + tatum-link 自举闭环（ADR-0021 阶段 2，未入库）**：`bootstrap.ps1` 新增 `-Toolchain <msvc\|tatum>`（阶段 2 使用 `tatum --syntax=masm -f win64` + `tatum-link --image-base 0x400000 -e matum_start --subsystem console -l kernel32`），`src/platform/windows/win_masm.c` 新增 `MATUM_TOOLCHAIN=tatum` 分支。实测 `.\bootstrap.ps1 -NoClean -Toolchain tatum` 一次通过，`stage1.asm == stage2.asm` SHA256 均为 **`14553AE1…8DD047`**。注：C 前端对常规程序仍会为 `memory.mtm` 发射 `EXTERN malloc/realloc/free`，因此 `stage1`（及通用程序脱敏）归阶段 3（TC-0041）。 | `.\bootstrap.ps1 -NoClean -Toolchain tatum`（`native bootstrap OK`）、`.\verify.ps1` |
 | 2026-12-15T05:25:00+08:00 | **TC-0038 / TC-0039 剥离自举链 MSVC CRT 依赖（ADR-0021 阶段 1，未入库）**：`backend_masm.c` 与 `matumc.mtm` 新增 `PUBLIC matum_start`（`call main` + `ExitProcess`），`read_file_arg` 改用 `GetCommandLineA` 替代 `__argc`/`__argv`，`masm_os_write`/`masm_os_read` 与 `matumc.mtm` 运行时（`print_str`/`print_chars`/`print_int`/`println`/`print`/`getchar`）全部迁至 `GetStdHandle` + `WriteFile`/`ReadFile`，`stdio_win.mtm` 移除 `_setmode`。`stage1.asm` 仅剩 7 个 `kernel32.dll` `EXTERN`，零 CRT 符号；`link /nodefaultlib /entry:matum_start kernel32.lib` 链接 `stage1.obj` 产出 `stage2_nocrt.exe` 并复现固定点 `14553AE1…8DD047`。 | `.\bootstrap.ps1 -NoClean`（`14553AE1…8DD047`）、`link /nodefaultlib` 验证、`.\verify.ps1` |

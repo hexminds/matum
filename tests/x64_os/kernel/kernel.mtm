@@ -140,16 +140,22 @@ function kputc(ch: u8): void {
     vga_putc(ch);
 }
 
-function str_len_raw(s: String): i64 {
-    let lp: pointer(i64) = cast(pointer(i64), address(s)) + 1;
-    return dereference(lp);
+// NUL-terminated byte-string walk. Both the C11 frontend (String = {ptr,len})
+// and the L2 bootstrap frontend (String = NUL pointer) emit string literals as
+// NUL-terminated bytes, and both scale pointer(u8) indexing by one byte. Using
+// pointer(u8) here keeps this freestanding kernel frontend-agnostic.
+function str_len_raw(p: pointer(u8)): i64 {
+    let n: i64 = 0;
+    while (dereference(p + n) != cast(u8, 0)) {
+        n = n + 1;
+    }
+    return n;
 }
 
-function kputs(s: String): void {
-    let n: i64 = str_len_raw(s);
+function kputs(p: pointer(u8)): void {
     let i: i64 = 0;
-    while (i < n) {
-        kputc(s[i]);
+    while (dereference(p + i) != cast(u8, 0)) {
+        kputc(dereference(p + i));
         i = i + 1;
     }
 }
@@ -240,14 +246,14 @@ function idt_init(): void {
 
 // ---- PS/2 Keyboard Scancode Set 1 ----
 function scancode_to_ascii(sc: i32, shift: i32): u8 {
-    let normal: String = "  1234567890-=  qwertyuiop[]\n asdfghjkl;'` \\zxcvbnm,./ *               789-456+1230.";
-    let shifted: String = "  !@#$%^&*()_+  QWERTYUIOP{}\n ASDFGHJKL:\"~ |ZXCVBNM<>? *               789-456+1230.";
+    let normal: pointer(u8) = "  1234567890-=  qwertyuiop[]\n asdfghjkl;'` \\zxcvbnm,./ *               789-456+1230.";
+    let shifted: pointer(u8) = "  !@#$%^&*()_+  QWERTYUIOP{}\n ASDFGHJKL:\"~ |ZXCVBNM<>? *               789-456+1230.";
     if (sc == 0x0E) { return cast(u8, 8); }   // Backspace
     if (sc == 0x39) { return cast(u8, 32); }  // Space
     let nlen: i64 = str_len_raw(normal);
     if (sc < 0 || cast(i64, sc) >= nlen) { return cast(u8, 0); }
-    if (shift != 0) { return shifted[cast(i64, sc)]; }
-    return normal[cast(i64, sc)];
+    if (shift != 0) { return dereference(shifted + cast(i64, sc)); }
+    return dereference(normal + cast(i64, sc));
 }
 
 export function kbd_irq_handler(): void {
@@ -285,23 +291,23 @@ function kgetc(): u8 {
 }
 
 // ---- Command Line Interpreter (Shell) ----
-function cmd_eq(s: String): i32 {
-    let slen: i64 = str_len_raw(s);
+function cmd_eq(p: pointer(u8)): i32 {
+    let slen: i64 = str_len_raw(p);
     if (cast(i64, g_cmd_len) != slen) { return 0; }
     let i: i32 = 0;
     while (i < g_cmd_len) {
-        if (g_cmd[i] != s[cast(i64, i)]) { return 0; }
+        if (g_cmd[i] != dereference(p + cast(i64, i))) { return 0; }
         i = i + 1;
     }
     return 1;
 }
 
-function cmd_starts_with(prefix: String): i32 {
+function cmd_starts_with(prefix: pointer(u8)): i32 {
     let plen: i64 = str_len_raw(prefix);
     if (cast(i64, g_cmd_len) < plen) { return 0; }
     let i: i64 = 0;
     while (i < plen) {
-        if (g_cmd[cast(i32, i)] != prefix[i]) { return 0; }
+        if (g_cmd[cast(i32, i)] != dereference(prefix + i)) { return 0; }
         i = i + 1;
     }
     return 1;
