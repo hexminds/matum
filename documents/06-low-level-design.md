@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.21
+version: 0.22
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-15
+last_reviewed: 2026-12-17
 source_of_truth: true
 ---
 
@@ -184,6 +184,9 @@ matumc [options] <input.mtm>
   --registry <dir>     指定 registry 本地镜像根（ADR-0020 D1；优先级 --registry > MATUM_REGISTRY > 配置 registry_root > 默认 <manifest 目录>/registry，不存在即报错不联网）
   --tokens|--ast|--ir  打印中间表示（只针对输入文件）
   --target=8086-rom    发射 16 位实模式 ROM（ADR-0014，见 §11）
+  --target=x64-freestanding  发射无宿主运行时的 x64 裸机代码（隐含 --no-runtime，ADR-0022）
+  --no-runtime         跳过预置宿主库 stdio.mtm 的读取与合并（ADR-0022）
+  --entry <symbol>     指定裸机入口符号（默认 kernel_main，ADR-0022）
   --verbose            详细输出
   --help               帮助
 ```

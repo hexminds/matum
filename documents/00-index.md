@@ -1,10 +1,10 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.14
+version: 0.15
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-16
+last_reviewed: 2026-12-17
 source_of_truth: true
 ---
 
@@ -78,7 +78,7 @@ source_of_truth: true
 
 | 文件 | 内容 |
 | --- | --- |
-| [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M6、任务组 T-01～T-18（T-09 废弃、T-16 四层模型、T-17 完整自举、T-18 x64 裸机 OS），执行顺序、门禁 G1/G2 |
+| [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M6、任务组 T-01～T-22（T-09 废弃、T-16 四层模型、T-17 完整自举、T-18～T-22 x64 裸机与 OS 内核演进），执行顺序、门禁 G1/G2 |
 | [plan/status.md](./plan/status.md) | 当前实测状态与运行数字（**唯一允许写运行数字的地方**） |
 | [plan/risks.md](./plan/risks.md) | 风险登记册 RISK-01～RISK-18，含可观测触发信号与缓解 |
 
