@@ -455,6 +455,11 @@ static void emit_instr(Ctx *c, IrInstr *in) {
 
     /* dst = *a */
     case IR_LOAD_IND:
+        if (in->flags & IRF_ATOMIC) {
+            fail(c, "IR operation %d is not supported on target 8086-rom (atomic access; function '%s', S2 subset)",
+                 (int)in->op, c->fn->name);
+            return;
+        }
         load_operand(c, &in->a, "bx");
         if (c->failed)
             return;
@@ -464,6 +469,11 @@ static void emit_instr(Ctx *c, IrInstr *in) {
 
     /* *(dst) = a —— near pointer 指向数据段（RAM），写入生效 */
     case IR_STORE_IND:
+        if (in->flags & IRF_ATOMIC) {
+            fail(c, "IR operation %d is not supported on target 8086-rom (atomic access; function '%s', S2 subset)",
+                 (int)in->op, c->fn->name);
+            return;
+        }
         load_operand(c, &in->dst, "bx");
         if (c->failed)
             return;

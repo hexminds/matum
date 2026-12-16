@@ -61,6 +61,10 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
          "200\n50000\n305419896\n1234567890123\n-123456\n-9876543210"),
         ("volatile_width", "tests/os_primitives/volatile_width.mtm",
          "287454123\n171\n287489775\n48879"),
+        ("atomic_basic", "tests/os_primitives/atomic_basic.mtm",
+         "10\n20\n20\n25\n25\n77\n1\n100\n0\n100\n100"),
+        ("atomic_width", "tests/os_primitives/atomic_width.mtm",
+         "68\n287454123\n171\n171\n172\n287489775\n48879\n-10\n-7\n-5000000000\n9000000000"),
     ]
     for cname, rel, expect in run_cases:
         src = os.path.join(root, rel)
@@ -117,7 +121,54 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
            f"has_call={'call ' in body}",
            ok, dur, probe_src, " ".join(cmd), out)
 
-    # 5-10: compile_error cases (must fail with the specific diagnostic text)
+    # 5: atomic probe for --ir markers and -S instruction audit
+    atomic_src = os.path.join(tmp, "atomic_probe.mtm")
+    with open(atomic_src, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "let g_a: u32 = 0;\n"
+            "function probe(p: pointer(u32), v: u32): u32 {\n"
+            "    atomic_store(p, v);\n"
+            "    let x: u32 = atomic_load(p);\n"
+            "    x = atomic_fetch_add(p, cast(u32, 1));\n"
+            "    x = atomic_exchange(p, v);\n"
+            "    let ok: bool = atomic_compare_exchange(p, v, cast(u32, 7));\n"
+            "    let q: pointer(u8) = cast(pointer(u8), p);\n"
+            "    let b: u8 = atomic_load(q);\n"
+            "    memory_barrier();\n"
+            "    return x + cast(u32, ok) + cast(u32, b);\n"
+            "}\n"
+        )
+    atomic_asm = os.path.join(tmp, "atomic_probe.asm")
+    cmd = [COMPILER, "--ir", "-S", "-c", atomic_asm, atomic_src]
+    rc, out, dur = run_cmd(cmd)
+    markers = ["load_ind.atomic", "store_ind.atomic", "atomic_fetch_add",
+               "atomic_exchange", "atomic_compare_exchange", "fence"]
+    missing = [m for m in markers if m not in out]
+    ok = (rc == 0) and not missing
+    record("os_primitives/ir_atomic_markers", "ir",
+           "all atomic/fence IR markers in --ir dump",
+           f"exit={rc}, missing={missing}", ok, dur, atomic_src, " ".join(cmd), out)
+
+    atomic_asm2 = os.path.join(tmp, "atomic_probe_plain.asm")
+    cmd = [COMPILER, "-S", "-c", atomic_asm2, atomic_src]
+    rc, out, dur = run_cmd(cmd)
+    asm_txt = ""
+    if os.path.exists(atomic_asm2):
+        asm_txt = open(atomic_asm2, "r", encoding="utf-8", errors="replace").read()
+    body = ""
+    start = asm_txt.find("matum_fn_probe PROC")
+    end = asm_txt.find("matum_fn_probe ENDP")
+    if start >= 0 and end > start:
+        body = asm_txt[start:end].lower()
+    need = ["lock xchg", "lock xadd", "lock cmpxchg", "mfence", "sete"]
+    miss = [m for m in need if m not in body]
+    ok = (rc == 0) and (body != "") and (not miss) and ("call " not in body)
+    record("os_primitives/asm_atomic_seq", "asm",
+           "probe body has lock xchg/xadd/cmpxchg, mfence, sete, no call",
+           f"exit={rc}, has_body={body != ''}, missing={miss}, has_call={'call ' in body}",
+           ok, dur, atomic_src, " ".join(cmd), out)
+
+    # 6-15: compile_error cases (must fail with the specific diagnostic text)
     err_cases = [
         ("err_volatile_read_nonptr", "volatile_read() requires a pointer"),
         ("err_volatile_write_nonptr", "volatile_write() requires a pointer"),
@@ -125,6 +176,16 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         ("err_volatile_write_arity", "volatile_write() requires 2 arguments"),
         ("err_volatile_read_float", "volatile_read() requires an integer pointer"),
         ("err_volatile_write_float", "volatile_write() requires an integer pointer"),
+        ("err_atomic_load_nonptr", "atomic_load() requires a pointer"),
+        ("err_atomic_load_arity", "atomic_load() requires 1 argument"),
+        ("err_atomic_load_float", "atomic_load() requires an integer pointer"),
+        ("err_atomic_store_nonptr", "atomic_store() requires a pointer"),
+        ("err_atomic_store_arity", "atomic_store() requires 2 arguments"),
+        ("err_atomic_store_float", "atomic_store() requires an integer pointer"),
+        ("err_atomic_exchange_float", "atomic_exchange() requires an integer pointer"),
+        ("err_atomic_fetch_add_arity", "atomic_fetch_add() requires 2 arguments"),
+        ("err_atomic_cmpxchg_arity", "atomic_compare_exchange() requires 3 arguments"),
+        ("err_memory_barrier_arity", "memory_barrier() requires 0 arguments"),
     ]
     for cname, expect in err_cases:
         src = os.path.join(root, "tests", "os_primitives", cname + ".mtm")
@@ -160,6 +221,35 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
            "exit=0, PUBLIC kernel_main, no Win32 glue",
            f"exit={rc}, has_kernel_main={'PUBLIC kernel_main' in fs_txt}",
            ok, dur, fs_src, " ".join(cmd), out)
+
+    # 16: freestanding target compiles atomic builtins to inline lock/mfence
+    afs_src = os.path.join(tmp, "atomic_freestanding.mtm")
+    with open(afs_src, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "function kernel_main(): void {\n"
+            "    let p: pointer(u32) = cast(pointer(u32), 0xB8000);\n"
+            "    atomic_store(p, cast(u32, 0x0F41));\n"
+            "    let v: u32 = atomic_fetch_add(p, cast(u32, 1));\n"
+            "    let ok: bool = atomic_compare_exchange(p, v, cast(u32, 0x1F42));\n"
+            "    memory_barrier();\n"
+            "    return;\n"
+            "}\n"
+        )
+    afs_asm = os.path.join(tmp, "atomic_freestanding.asm")
+    cmd = [COMPILER, "--target=x64-freestanding", "-S", "-c", afs_asm, afs_src]
+    rc, out, dur = run_cmd(cmd)
+    afs_txt = ""
+    if os.path.exists(afs_asm):
+        afs_txt = open(afs_asm, "r", encoding="utf-8", errors="replace").read()
+    alow = afs_txt.lower()
+    ok = ((rc == 0) and ("PUBLIC kernel_main" in afs_txt)
+          and ("ExitProcess" not in afs_txt) and ("matum_start" not in afs_txt)
+          and ("lock xadd" in alow) and ("mfence" in alow))
+    record("os_primitives/freestanding_atomic", "freestanding",
+           "exit=0, PUBLIC kernel_main, lock xadd + mfence, no Win32 glue",
+           f"exit={rc}, has_kernel_main={'PUBLIC kernel_main' in afs_txt}, "
+           f"has_lock_xadd={'lock xadd' in alow}, has_mfence={'mfence' in alow}",
+           ok, dur, afs_src, " ".join(cmd), out)
 
 # 双前端一致性（I-05 / ADR-0024 决策 4）：同一批语义用例用自举前端
 # bootstrap/l2_stage3.exe（由 bootstrap.ps1 -Mode l2 构建）再跑一遍。
@@ -215,6 +305,71 @@ if os.path.isfile(L2_COMPILER) and os.path.abspath(L2_COMPILER) != os.path.abspa
                "exit=0, PUBLIC kernel_main, no Win32 glue",
                f"exit={rc}, has_kernel_main={'PUBLIC kernel_main' in fs_txt}",
                ok, dur, fs_src, " ".join(cmd), out)
+
+        # L2 atomic asm audit: same inline locked instructions as C11
+        abody = ""
+        l2_atomic_src = os.path.join(tmp, "l2_atomic_probe.mtm")
+        with open(l2_atomic_src, "w", encoding="utf-8", newline="\n") as f:
+            f.write(
+                "let g_a: u32 = 0;\n"
+                "function probe(p: pointer(u32), v: u32): u32 {\n"
+                "    atomic_store(p, v);\n"
+                "    let x: u32 = atomic_load(p);\n"
+                "    x = atomic_fetch_add(p, cast(u32, 1));\n"
+                "    x = atomic_exchange(p, v);\n"
+                "    let ok: bool = atomic_compare_exchange(p, v, cast(u32, 7));\n"
+                "    let q: pointer(u8) = cast(pointer(u8), p);\n"
+                "    let b: u8 = atomic_load(q);\n"
+                "    memory_barrier();\n"
+                "    return x + cast(u32, ok) + cast(u32, b);\n"
+                "}\n"
+            )
+        l2_path = os.path.join(tmp, "l2_atomic_probe.asm")
+        # 自举前端 mode==1 取 -S 后的位置参数作为输出路径（-S -c 会忽略 -c）
+        cmd = [L2_COMPILER, "-S", l2_path, l2_atomic_src]
+        rc, out, dur = run_cmd(cmd)
+        l2_asm = ""
+        if os.path.exists(l2_path):
+            l2_asm = open(l2_path, "r", encoding="utf-8", errors="replace").read()
+        s2 = l2_asm.find("\nprobe PROC")
+        e2 = l2_asm.find("\nprobe ENDP")
+        if s2 >= 0 and e2 > s2:
+            abody = l2_asm[s2:e2].lower()
+        miss2 = [m for m in ["lock xchg", "lock xadd", "lock cmpxchg", "mfence", "sete"]
+                 if m not in abody]
+        ok = (rc == 0) and (abody != "") and (not miss2) and ("call " not in abody)
+        record("os_primitives_l2/asm_atomic_seq", "asm",
+               "probe body has lock xchg/xadd/cmpxchg, mfence, sete, no call",
+               f"exit={rc}, has_body={abody != ''}, missing={miss2}, has_call={'call ' in abody}",
+               ok, dur, l2_atomic_src, " ".join(cmd), out)
+
+        afs_src = os.path.join(tmp, "atomic_freestanding.mtm")
+        with open(afs_src, "w", encoding="utf-8", newline="\n") as f:
+            f.write(
+                "function kernel_main(): void {\n"
+                "    let p: pointer(u32) = cast(pointer(u32), 0xB8000);\n"
+                "    atomic_store(p, cast(u32, 0x0F41));\n"
+                "    let v: u32 = atomic_fetch_add(p, cast(u32, 1));\n"
+                "    let ok: bool = atomic_compare_exchange(p, v, cast(u32, 0x1F42));\n"
+                "    memory_barrier();\n"
+                "    return;\n"
+                "}\n"
+            )
+        afs_asm = os.path.join(tmp, "atomic_freestanding.asm")
+        cmd = [L2_COMPILER, "--target=x64-freestanding", "-S", "-c", afs_asm, afs_src]
+        rc, out, dur = run_cmd(cmd)
+        afs_txt = ""
+        if os.path.exists(afs_asm):
+            afs_txt = open(afs_asm, "r", encoding="utf-8", errors="replace").read()
+        alow = afs_txt.lower()
+        ok = ((rc == 0) and ("PUBLIC kernel_main" in afs_txt)
+              and ("ExitProcess" not in afs_txt) and ("matum_start" not in afs_txt)
+              and ("lock xadd" in alow) and ("mfence" in alow))
+        record("os_primitives_l2/freestanding_atomic", "freestanding",
+               "exit=0, PUBLIC kernel_main, lock xadd + mfence, no Win32 glue",
+               f"exit={rc}, has_kernel_main={'PUBLIC kernel_main' in afs_txt}, "
+               f"has_lock_xadd={'lock xadd' in alow}, has_mfence={'mfence' in alow}",
+               ok, dur, afs_src, " ".join(cmd), out)
 else:
     print("[skip] os_primitives_l2 需要 bootstrap/l2_stage3.exe（由 bootstrap.ps1 -Mode l2 生成）")
 

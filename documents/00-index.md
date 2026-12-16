@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.16
+version: 0.17
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-17
@@ -74,6 +74,7 @@ source_of_truth: true
 | [ADR-0022](./adr/0022-x64-freestanding-target.md) | x64 裸机目标（`--target=x64-freestanding`）与无运行时契约（Accepted，T-18a 实施中） |
 | [ADR-0023](./adr/0023-os-interrupt-and-mmio-primitives.md) | x64 裸机中断帧保存与 MMIO / 端口原语契约（Accepted，T-18a/T-18b 实施中） |
 | [ADR-0024](./adr/0024-volatile-memory-access-builtins.md) | volatile 读写内建（`volatile_read` / `volatile_write`）（Accepted，已落地 TC-0092） |
+| [ADR-0025](./adr/0025-atomic-operations-and-memory-barrier-builtins.md) | 原子操作与内存屏障内建（seq_cst 最小集）（Accepted，T-19 实施中） |
 
 ### 3.2 计划与状态
 

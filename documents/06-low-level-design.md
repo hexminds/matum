@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.23
+version: 0.24
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-17
@@ -83,12 +83,13 @@ source_of_truth: true
 | --- | --- |
 | 指令形态 | 每条至多一个运算符、两个源操作数（`a`、`b`）、一个目标（`dst`） |
 | 操作数种类 | `IRV_TEMP`（临时）、`IRV_LOCAL`（局部）、`IRV_GLOBAL`（全局）、立即数、字符串/浮点字面量索引、函数符号、标签 |
-| 指令集 | 搬运 `MOVE/LOAD/STORE/LOAD_IND/STORE_IND`；数组与地址 `LOAD_ARR/STORE_ARR/ELEM_ADDR/LEA/ADD_IMM`；指针算术 `PTR_ADD/PTR_SUB/PTR_DIFF`；运算 `BINOP/UNOP/CAST/TOBOOL`；聚合 `STRUCT_COPY/ZERO_MEM/NEW/DELETE`；控制流 `LABEL/JMP/JZ/RET`；调用 `CALL/INTRINSIC`；帧与原文 `LOCAL_DECL/ASM/NOP` |
+| 指令集 | 搬运 `MOVE/LOAD/STORE/LOAD_IND/STORE_IND`；原子与屏障 `ATOMIC_FETCH_ADD/ATOMIC_EXCHANGE/ATOMIC_CMPXCHG/FENCE`；数组与地址 `LOAD_ARR/STORE_ARR/ELEM_ADDR/LEA/ADD_IMM`；指针算术 `PTR_ADD/PTR_SUB/PTR_DIFF`；运算 `BINOP/UNOP/CAST/TOBOOL`；聚合 `STRUCT_COPY/ZERO_MEM/NEW/DELETE`；控制流 `LABEL/JMP/JZ/RET`；调用 `CALL/INTRINSIC`；帧与原文 `LOCAL_DECL/ASM/NOP` |
 | 降级拆分规则 | 字段访问 = `ADD_IMM` + `LOAD_IND`；数组访问 = `ELEM_ADDR` + 间接载入；结构体按值 = 地址 + `STRUCT_COPY` |
 | 平台无关性 | 指令中**不得**出现寄存器名、段名、方言符号；`mangle_*` 推迟到发射阶段（I-02） |
 | 调试输出 | `--ir` 只打印 `from_input` 标记的函数/全局（预置库不混入） |
-| 指令标志 | `IRF_FLOAT/F64/WIDE/UNSIGNED/SRET/RET_VAL`；`IRF_VOLATILE`（64，ADR-0024）标在 `LOAD_IND`/`STORE_IND` 上表示 volatile 访问，未来优化遍不得删除、复制、合并、拆分或重排 |
+| 指令标志 | `IRF_FLOAT/F64/WIDE/UNSIGNED/SRET/RET_VAL`；`IRF_VOLATILE`（64，ADR-0024）标在 `LOAD_IND`/`STORE_IND` 上表示 volatile 访问，未来优化遍不得删除、复制、合并、拆分或重排；`IRF_ATOMIC`（128，ADR-0025）标在 `LOAD_IND`/`STORE_IND` 上表示原子访问，未来优化遍不得删除、复制、合并、拆分或重排 |
 | volatile 内建 | `volatile_read(p): T` / `volatile_write(p, v): void`（ADR-0024）：`p` 须为 `pointer(T)`，`T` 限 1/2/4/8 字节整数标量；按 `sizeof(T)` 单次读写，不隐含原子性与内存屏障；`--ir` 显示为 `load_ind.volatile` / `store_ind.volatile`；C11 与自举前端同步识别，无需声明或导入 |
+| 原子与屏障内建 | `atomic_load(p): T` / `atomic_store(p, v): void` / `atomic_fetch_add(p, delta): T` / `atomic_exchange(p, v): T` / `atomic_compare_exchange(p, expected, desired): bool` / `memory_barrier(): void`（ADR-0025）：`p` 须为 `pointer(T)`，`T` 限 1/2/4/8 字节整数标量，统一 seq_cst；`atomic_load` 复用带 `IRF_ATOMIC` 的 `LOAD_IND`，`atomic_store` 复用带 `IRF_ATOMIC` 的 `STORE_IND`，其余走 `ATOMIC_FETCH_ADD`/`ATOMIC_EXCHANGE`/`ATOMIC_CMPXCHG`/`FENCE`；`--ir` 显示为 `load_ind.atomic` / `store_ind.atomic` / `atomic_fetch_add` / `atomic_exchange` / `atomic_compare_exchange` / `fence`；x64 发射 `mov`/`lock xchg`/`lock xadd`/`lock cmpxchg` + `sete al; movzx eax, al`/`mfence`，无 helper；`--target=8086-rom` 对 `IRF_ATOMIC` 显式报错拒绝；C11 与自举前端同步识别，无需声明或导入 |
 
 机器可读定义见 `src/ir/ir.h`。
 

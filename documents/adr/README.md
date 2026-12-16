@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.14
+version: 0.15
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-17
@@ -71,6 +71,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0022 | x64 裸机目标（`--target=x64-freestanding`）与无运行时契约 | Accepted（2026-12-16 批准；T-18a 实施中） | 前端参数 / 后端 / 平台工具链 |
 | ADR-0023 | x64 裸机中断帧保存与 MMIO / 端口原语契约 | Accepted（2026-12-16 批准；T-18a/T-18b 实施中） | x64 后端 / 内联汇编 / 裸机驱动 |
 | ADR-0024 | volatile 读写内建（`volatile_read` / `volatile_write`） | Accepted（2026-12-17 批准；已落地 TC-0092） | 语言 / IR / 双前端 / freestanding |
+| ADR-0025 | 原子操作与内存屏障内建（seq_cst 最小集） | Accepted（2026-12-17 批准；T-19 实施中） | 语言 / IR / x64 后端 / 双前端 / freestanding |
 
 ## 4. 编写规则
 

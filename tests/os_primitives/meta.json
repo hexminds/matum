@@ -1,11 +1,11 @@
 {
   "zh-Hans-CN": {
-    "name": "OS 语言原语（volatile 读写）",
-    "description": "T-19 / ADR-0024：volatile_read / volatile_write 内建按指针元素宽度做单次读写、IR 带 IRF_VOLATILE 标志、x64 单条指令发射，双前端一致"
+    "name": "OS 语言原语（volatile 读写、原子与内存屏障）",
+    "description": "T-19 / ADR-0024、ADR-0025：volatile_read / volatile_write 与 atomic_load / atomic_store / atomic_fetch_add / atomic_exchange / atomic_compare_exchange / memory_barrier 内建按指针元素宽度发射单条/原子指令，IR 带 IRF_VOLATILE / IRF_ATOMIC 标志，双前端一致"
   },
   "en": {
-    "name": "OS language primitives (volatile access)",
-    "description": "T-19 / ADR-0024: volatile_read / volatile_write builtins emit a single sized load/store with IRF_VOLATILE in IR; aligned across both frontends"
+    "name": "OS language primitives (volatile, atomics, barrier)",
+    "description": "T-19 / ADR-0024, ADR-0025: volatile_read / volatile_write and atomic_load / atomic_store / atomic_fetch_add / atomic_exchange / atomic_compare_exchange / memory_barrier builtins emit sized loads/stores and lock-prefixed atomics with IRF_VOLATILE / IRF_ATOMIC in IR; aligned across both frontends"
   },
   "order": 31
 }

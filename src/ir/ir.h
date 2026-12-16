@@ -84,6 +84,10 @@ typedef enum {
     /* 调用与堆 */
     IR_CALL,        /* dst = sym_name(args...)，flags 可含 IRF_SRET */
     IR_INTRINSIC,   /* dst = 内建操作(intrinsic) */
+    IR_ATOMIC_FETCH_ADD, /* dst = 旧值；*a += b（type 为元素类型） */
+    IR_ATOMIC_EXCHANGE,  /* dst = 旧值；*a = b（原子交换） */
+    IR_ATOMIC_CMPXCHG,   /* dst = (*a == b) ? (*a = c, 1) : 0；type 为元素类型 */
+    IR_FENCE,       /* 全内存屏障（seq_cst） */
     IR_NEW,         /* dst = calloc(imm) */
     IR_DELETE,      /* free(a) */
     /* 控制流 */
@@ -113,7 +117,8 @@ enum {
     IRF_UNSIGNED = 8,   /* 无符号比较/除法/右移 */
     IRF_SRET     = 16,  /* 结构体返回/调用使用隐藏 sret 指针 */
     IRF_RET_VAL  = 32,  /* return 带返回值 */
-    IRF_VOLATILE = 64   /* volatile 访问（ADR-0024）：IR_LOAD_IND/IR_STORE_IND 不可被优化遍消除或合并 */
+    IRF_VOLATILE = 64,  /* volatile 访问（ADR-0024）：IR_LOAD_IND/IR_STORE_IND 不可被优化遍消除或合并 */
+    IRF_ATOMIC   = 128  /* 原子访问（ADR-0025）：IR_LOAD_IND/IR_STORE_IND 为 seq_cst 原子读写 */
 };
 
 /* 内建操作编号 */

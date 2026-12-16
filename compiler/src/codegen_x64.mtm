@@ -661,6 +661,17 @@ function volatile_call_kind(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
     return 0;
 }
 
+function atomic_call_kind(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    if (len <= 0) { return 0; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "atomic_load") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "atomic_store") != 0) { return 2; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "atomic_fetch_add") != 0) { return 3; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "atomic_exchange") != 0) { return 4; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "atomic_compare_exchange") != 0) { return 5; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "memory_barrier") != 0) { return 6; }
+    return 0;
+}
+
 function tag_from_size(sz: i32): i32 {
     if (sz == 1) { return TY_I8(); }
     if (sz == 2) { return TY_I16(); }
@@ -2127,6 +2138,13 @@ function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: pointer(i32)
                 return TY_I32();
             }
             if (vk == 2) { return TY_VOID(); }
+            let ak: i32 = atomic_call_kind(cg, vcallee.text_off, vcallee.text_len);
+            if (ak == 1 || ak == 3 || ak == 4) {
+                if (np.child_head >= 0) { return expr_base_type_tag(cg, np.child_head); }
+                return TY_I32();
+            }
+            if (ak == 5) { return TY_BOOL(); }
+            if (ak == 2 || ak == 6) { return TY_VOID(); }
         }
         let rfi: i32 = resolve_func_call(cg, idx, 0);
         if (rfi >= 0) {
@@ -2662,6 +2680,118 @@ function emit_volatile_call(cg: pointer(CodegenCtx), call_idx: i32, vk: i32): vo
     emit_expr(cg, arg1);
     ab_str(ab, "    pop rcx\n");
     emit_store_sized(ab, sz);
+}
+
+function atomic_ptr_diag(line: i32, ak: i32, is_int: i32): void {
+    if (is_int == 0) {
+        if (ak == 1) { diag::diag_error(line, 0, "atomic_load() requires a pointer"); }
+        elseif (ak == 2) { diag::diag_error(line, 0, "atomic_store() requires a pointer"); }
+        elseif (ak == 3) { diag::diag_error(line, 0, "atomic_fetch_add() requires a pointer"); }
+        elseif (ak == 4) { diag::diag_error(line, 0, "atomic_exchange() requires a pointer"); }
+        else { diag::diag_error(line, 0, "atomic_compare_exchange() requires a pointer"); }
+    } else {
+        if (ak == 1) { diag::diag_error(line, 0, "atomic_load() requires an integer pointer"); }
+        elseif (ak == 2) { diag::diag_error(line, 0, "atomic_store() requires an integer pointer"); }
+        elseif (ak == 3) { diag::diag_error(line, 0, "atomic_fetch_add() requires an integer pointer"); }
+        elseif (ak == 4) { diag::diag_error(line, 0, "atomic_exchange() requires an integer pointer"); }
+        else { diag::diag_error(line, 0, "atomic_compare_exchange() requires an integer pointer"); }
+    }
+}
+
+function atomic_arity_diag(line: i32, ak: i32): void {
+    if (ak == 1) { diag::diag_error(line, 0, "atomic_load() requires 1 argument"); }
+    elseif (ak == 2) { diag::diag_error(line, 0, "atomic_store() requires 2 arguments"); }
+    elseif (ak == 3) { diag::diag_error(line, 0, "atomic_fetch_add() requires 2 arguments"); }
+    elseif (ak == 4) { diag::diag_error(line, 0, "atomic_exchange() requires 2 arguments"); }
+    elseif (ak == 5) { diag::diag_error(line, 0, "atomic_compare_exchange() requires 3 arguments"); }
+    else { diag::diag_error(line, 0, "memory_barrier() requires 0 arguments"); }
+}
+
+function atomic_check_ptr(cg: pointer(CodegenCtx), line: i32, arg_idx: i32, ak: i32): i32 {
+    let d: i32 = expr_ptr_depth(cg, arg_idx);
+    if (d == 0) { atomic_ptr_diag(line, ak, 0); return 0; }
+    let btag: i32 = expr_base_type_tag(cg, arg_idx);
+    let ok: i32 = 0;
+    if (d == 1 && expr_struct_idx(cg, arg_idx) < 0) {
+        if (ty_is_integer(btag) != 0 || btag == TY_BOOL() || btag == TY_CHAR()) { ok = 1; }
+    }
+    if (ok == 0) { atomic_ptr_diag(line, ak, 1); return 0; }
+    let sz: i32 = expr_pointee_size(cg, arg_idx);
+    if (sz != 1 && sz != 2 && sz != 4 && sz != 8) { atomic_ptr_diag(line, ak, 1); return 0; }
+    return sz;
+}
+
+function emit_atomic_extend(ab: pointer(AsmBuf), sz: i32): void {
+    if (sz == 1) { ab_str(ab, "    movzx rax, al\n"); }
+    elseif (sz == 2) { ab_str(ab, "    movzx rax, ax\n"); }
+    elseif (sz == 4) { ab_str(ab, "    movsxd rax, eax\n"); }
+}
+
+function emit_atomic_call(cg: pointer(CodegenCtx), call_idx: i32, ak: i32): void {
+    let ab: pointer(AsmBuf) = cg.ab;
+    let call: pointer(ast::AstNode) = ast::ast_get(cg.pool, call_idx);
+    let want: i32 = 1;
+    if (ak == 2 || ak == 3 || ak == 4) { want = 2; }
+    elseif (ak == 5) { want = 3; }
+    elseif (ak == 6) { want = 0; }
+    if (call.child_count != want) { atomic_arity_diag(call.line, ak); return; }
+    if (ak == 6) { ab_str(ab, "    mfence\n"); return; }
+
+    let arg0: i32 = call.child_head;
+    let sz: i32 = atomic_check_ptr(cg, call.line, arg0, ak);
+    if (sz == 0) { return; }
+    if (ak == 1) {
+        emit_expr(cg, arg0);
+        emit_load_sized(ab, sz);
+        return;
+    }
+    let a0np: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg0);
+    let arg1: i32 = a0np.next;
+    if (ak == 2) {
+        emit_expr(cg, arg0);
+        ab_str(ab, "    push rax\n");
+        emit_expr(cg, arg1);
+        ab_str(ab, "    pop r11\n");
+        if (sz == 1) { ab_str(ab, "    lock xchg byte ptr [r11], al\n"); }
+        elseif (sz == 2) { ab_str(ab, "    lock xchg word ptr [r11], ax\n"); }
+        elseif (sz == 4) { ab_str(ab, "    lock xchg dword ptr [r11], eax\n"); }
+        else { ab_str(ab, "    lock xchg qword ptr [r11], rax\n"); }
+        return;
+    }
+    if (ak == 3 || ak == 4) {
+        emit_expr(cg, arg0);
+        ab_str(ab, "    push rax\n");
+        emit_expr(cg, arg1);
+        ab_str(ab, "    pop r11\n");
+        if (ak == 3) {
+            if (sz == 1) { ab_str(ab, "    lock xadd byte ptr [r11], al\n"); }
+            elseif (sz == 2) { ab_str(ab, "    lock xadd word ptr [r11], ax\n"); }
+            elseif (sz == 4) { ab_str(ab, "    lock xadd dword ptr [r11], eax\n"); }
+            else { ab_str(ab, "    lock xadd qword ptr [r11], rax\n"); }
+        } else {
+            if (sz == 1) { ab_str(ab, "    lock xchg byte ptr [r11], al\n"); }
+            elseif (sz == 2) { ab_str(ab, "    lock xchg word ptr [r11], ax\n"); }
+            elseif (sz == 4) { ab_str(ab, "    lock xchg dword ptr [r11], eax\n"); }
+            else { ab_str(ab, "    lock xchg qword ptr [r11], rax\n"); }
+        }
+        emit_atomic_extend(ab, sz);
+        return;
+    }
+    let a1np: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg1);
+    let arg2: i32 = a1np.next;
+    emit_expr(cg, arg0);
+    ab_str(ab, "    push rax\n");
+    emit_expr(cg, arg1);
+    ab_str(ab, "    push rax\n");
+    emit_expr(cg, arg2);
+    ab_str(ab, "    mov rcx, rax\n");
+    ab_str(ab, "    pop rax\n");
+    ab_str(ab, "    pop r11\n");
+    if (sz == 1) { ab_str(ab, "    lock cmpxchg byte ptr [r11], cl\n"); }
+    elseif (sz == 2) { ab_str(ab, "    lock cmpxchg word ptr [r11], cx\n"); }
+    elseif (sz == 4) { ab_str(ab, "    lock cmpxchg dword ptr [r11], ecx\n"); }
+    else { ab_str(ab, "    lock cmpxchg qword ptr [r11], rcx\n"); }
+    ab_str(ab, "    sete al\n    movzx eax, al\n");
 }
 
 function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
@@ -3200,6 +3330,11 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             let vk_call: i32 = volatile_call_kind(cg, cname_off, cname_len);
             if (vk_call != 0) {
                 emit_volatile_call(cg, idx, vk_call);
+                return;
+            }
+            let ak_call: i32 = atomic_call_kind(cg, cname_off, cname_len);
+            if (ak_call != 0) {
+                emit_atomic_call(cg, idx, ak_call);
                 return;
             }
             if (cg.is_lib != 2 && (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print") ||

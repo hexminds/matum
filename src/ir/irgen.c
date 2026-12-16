@@ -325,7 +325,13 @@ static int is_intrinsic(const char *name) {
            strcmp(name, "__file_write") == 0 ||
            strcmp(name, "read_file_arg") == 0 ||
            strcmp(name, "volatile_read") == 0 ||
-           strcmp(name, "volatile_write") == 0;
+           strcmp(name, "volatile_write") == 0 ||
+           strcmp(name, "atomic_load") == 0 ||
+           strcmp(name, "atomic_store") == 0 ||
+           strcmp(name, "atomic_fetch_add") == 0 ||
+           strcmp(name, "atomic_exchange") == 0 ||
+           strcmp(name, "atomic_compare_exchange") == 0 ||
+           strcmp(name, "memory_barrier") == 0;
 }
 
 static void collect_symbols(ASTNode *program) {
@@ -621,6 +627,25 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
                 VarType vt = expr_type_cx(cx, node->args[0]);
                 return type_is_pointer(vt) ? type_pointee(vt) : TYPE_INT;
             }
+            if (strcmp(node->call_name, "atomic_load") == 0 ||
+                strcmp(node->call_name, "atomic_fetch_add") == 0 ||
+                strcmp(node->call_name, "atomic_exchange") == 0) {
+                if (node->arg_count < 1)
+                    return TYPE_INT;
+                VarType vt = expr_type_cx(cx, node->args[0]);
+                if (!type_is_pointer(vt))
+                    return TYPE_INT;
+                VarType pt = type_pointee(vt);
+                int psz = type_is_integer(pt) ? type_size(pt) : 0;
+                if (psz != 1 && psz != 2 && psz != 4 && psz != 8)
+                    return TYPE_INT;
+                return pt;
+            }
+            if (strcmp(node->call_name, "atomic_compare_exchange") == 0)
+                return TYPE_BOOL;
+            if (strcmp(node->call_name, "atomic_store") == 0 ||
+                strcmp(node->call_name, "memory_barrier") == 0)
+                return TYPE_VOID;
             ASTNode *decl = resolve_function_call(cx, node);
             return decl ? decl->func_ret_type : TYPE_INT;
         }
@@ -1478,6 +1503,121 @@ static IrOperand lower_volatile_write(GenCtx *cx, ASTNode *node) {
     return ir_none();
 }
 
+/* ---- 原子操作与内存屏障内建（ADR-0025，seq_cst 最小集） ----
+ * 六个名字按名特判；p 须为 pointer(T)，T 限 1/2/4/8 字节整数标量。
+ * 原子 load/store 复用 IR_LOAD_IND/IR_STORE_IND + IRF_ATOMIC；
+ * RMW 与屏障走 IR_ATOMIC_FETCH_ADD / IR_ATOMIC_EXCHANGE /
+ * IR_ATOMIC_CMPXCHG / IR_FENCE。 */
+static IrOperand lower_atomic_load(GenCtx *cx, ASTNode *node) {
+    if (node->arg_count != 1) {
+        irgen_error_at(node, "atomic_load() requires 1 argument");
+        return ir_imm(0, TYPE_I32);
+    }
+    VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_load");
+    if (t == TYPE_VOID)
+        return ir_imm(0, TYPE_I32);
+    IrOperand ptr = lower_expr(cx, node->args[0]);
+    IrOperand dst = ir_new_temp(cx->fn, t, NULL);
+    IrInstr *in = ir_emit(cx->fn, IR_LOAD_IND);
+    in->dst = dst;
+    in->a = ptr;
+    in->type = t;
+    in->flags |= IRF_ATOMIC;
+    return dst;
+}
+
+static IrOperand lower_atomic_store(GenCtx *cx, ASTNode *node) {
+    if (node->arg_count != 2) {
+        irgen_error_at(node, "atomic_store() requires 2 arguments");
+        return ir_none();
+    }
+    VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_store");
+    if (t == TYPE_VOID)
+        return ir_none();
+    IrOperand ptr = lower_expr(cx, node->args[0]);
+    IrOperand val = lower_expr(cx, node->args[1]);
+    val = emit_conv(cx, val, t, IRC_ASSIGN);
+    IrInstr *in = ir_emit(cx->fn, IR_STORE_IND);
+    in->dst = ptr;
+    in->a = val;
+    in->type = t;
+    in->flags |= IRF_ATOMIC;
+    return ir_none();
+}
+
+static IrOperand lower_atomic_fetch_add(GenCtx *cx, ASTNode *node) {
+    if (node->arg_count != 2) {
+        irgen_error_at(node, "atomic_fetch_add() requires 2 arguments");
+        return ir_imm(0, TYPE_I32);
+    }
+    VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_fetch_add");
+    if (t == TYPE_VOID)
+        return ir_imm(0, TYPE_I32);
+    IrOperand ptr = lower_expr(cx, node->args[0]);
+    IrOperand delta = lower_expr(cx, node->args[1]);
+    delta = emit_conv(cx, delta, t, IRC_ASSIGN);
+    IrOperand dst = ir_new_temp(cx->fn, t, NULL);
+    IrInstr *in = ir_emit(cx->fn, IR_ATOMIC_FETCH_ADD);
+    in->dst = dst;
+    in->a = ptr;
+    in->b = delta;
+    in->type = t;
+    return dst;
+}
+
+static IrOperand lower_atomic_exchange(GenCtx *cx, ASTNode *node) {
+    if (node->arg_count != 2) {
+        irgen_error_at(node, "atomic_exchange() requires 2 arguments");
+        return ir_imm(0, TYPE_I32);
+    }
+    VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_exchange");
+    if (t == TYPE_VOID)
+        return ir_imm(0, TYPE_I32);
+    IrOperand ptr = lower_expr(cx, node->args[0]);
+    IrOperand val = lower_expr(cx, node->args[1]);
+    val = emit_conv(cx, val, t, IRC_ASSIGN);
+    IrOperand dst = ir_new_temp(cx->fn, t, NULL);
+    IrInstr *in = ir_emit(cx->fn, IR_ATOMIC_EXCHANGE);
+    in->dst = dst;
+    in->a = ptr;
+    in->b = val;
+    in->type = t;
+    return dst;
+}
+
+static IrOperand lower_atomic_cmpxchg(GenCtx *cx, ASTNode *node) {
+    if (node->arg_count != 3) {
+        irgen_error_at(node, "atomic_compare_exchange() requires 3 arguments");
+        return ir_imm(0, TYPE_BOOL);
+    }
+    VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_compare_exchange");
+    if (t == TYPE_VOID)
+        return ir_imm(0, TYPE_BOOL);
+    IrOperand ptr = lower_expr(cx, node->args[0]);
+    IrOperand expected = lower_expr(cx, node->args[1]);
+    expected = emit_conv(cx, expected, t, IRC_ASSIGN);
+    IrOperand desired = lower_expr(cx, node->args[2]);
+    desired = emit_conv(cx, desired, t, IRC_ASSIGN);
+    IrOperand dst = ir_new_temp(cx->fn, TYPE_BOOL, NULL);
+    IrInstr *in = ir_emit(cx->fn, IR_ATOMIC_CMPXCHG);
+    in->dst = dst;
+    in->a = ptr;
+    in->b = expected;
+    in->c = desired;
+    in->type = t;
+    return dst;
+}
+
+static IrOperand lower_memory_barrier(GenCtx *cx, ASTNode *node) {
+    if (node->arg_count != 0) {
+        irgen_error_at(node, "memory_barrier() requires 0 arguments");
+        return ir_none();
+    }
+    IrInstr *in = ir_emit(cx->fn, IR_FENCE);
+    in->type = TYPE_VOID;
+    return ir_none();
+}
+
 static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
     const char *name = node->call_name;
 
@@ -1485,6 +1625,18 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
         return lower_volatile_read(cx, node);
     if (strcmp(name, "volatile_write") == 0)
         return lower_volatile_write(cx, node);
+    if (strcmp(name, "atomic_load") == 0)
+        return lower_atomic_load(cx, node);
+    if (strcmp(name, "atomic_store") == 0)
+        return lower_atomic_store(cx, node);
+    if (strcmp(name, "atomic_fetch_add") == 0)
+        return lower_atomic_fetch_add(cx, node);
+    if (strcmp(name, "atomic_exchange") == 0)
+        return lower_atomic_exchange(cx, node);
+    if (strcmp(name, "atomic_compare_exchange") == 0)
+        return lower_atomic_cmpxchg(cx, node);
+    if (strcmp(name, "memory_barrier") == 0)
+        return lower_memory_barrier(cx, node);
 
     if (strcmp(name, "__write_cp") == 0 && node->arg_count == 1)
         return lower_intrinsic(cx, node, IRI_WRITE_CP);

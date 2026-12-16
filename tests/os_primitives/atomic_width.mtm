@@ -1,0 +1,37 @@
+// 原子操作宽度由指针元素类型决定：相邻字节不受影响；窄宽度结果按符号性扩展
+let g_word: u32 = 0;
+let g_i32: i32 = 0;
+let g_i64: i64 = 0;
+
+function main(): int {
+    let p32: pointer(u32) = address(g_word);
+    atomic_store(p32, cast(u32, 0x11223344));
+
+    let p8: pointer(u8) = cast(pointer(u8), p32);
+    print(atomic_load(p8));
+    atomic_store(p8, cast(u8, 0xAB));
+    print(g_word);
+    print(atomic_load(p8));
+
+    let old8: u8 = atomic_fetch_add(p8, cast(u8, 1));
+    print(old8);
+    print(atomic_load(p8));
+
+    let p16: pointer(u16) = cast(pointer(u16), p32);
+    atomic_store(p16, cast(u16, 0xBEEF));
+    print(g_word);
+    print(atomic_load(p16));
+
+    let pi: pointer(i32) = address(g_i32);
+    atomic_store(pi, cast(i32, -10));
+    let oldi: i32 = atomic_fetch_add(pi, cast(i32, 3));
+    print(oldi);
+    print(atomic_load(pi));
+
+    let pi64: pointer(i64) = address(g_i64);
+    atomic_store(pi64, cast(i64, -5000000000));
+    let old64: i64 = atomic_exchange(pi64, cast(i64, 9000000000));
+    print(old64);
+    print(atomic_load(pi64));
+    return 0;
+}

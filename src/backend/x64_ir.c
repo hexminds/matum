@@ -1020,6 +1020,62 @@ static void emit_zero_mem(EmitCtx *cx, const IrInstr *in) {
         buf_append(cb, "    mov byte ptr [r11], 0\n");
 }
 
+/* ============================================================
+ * 原子操作与内存屏障发射（ADR-0025）
+ * 只处理 1/2/4/8 字节整数标量；指令文本只出现在本文件（I-02/I-12）。
+ * ============================================================ */
+
+static void emit_atomic_extend(CodeBuf *cb, VarType type) {
+    int sz = type_size(type);
+    int is_signed = is_signed_integer_type(type);
+    if (sz == 1)
+        buf_append(cb, is_signed ? "    movsx rax, al\n" : "    movzx eax, al\n");
+    else if (sz == 2)
+        buf_append(cb, is_signed ? "    movsx rax, ax\n" : "    movzx eax, ax\n");
+    else if (sz == 4)
+        buf_append(cb, is_signed ? "    movsxd rax, eax\n" : "    mov eax, eax\n");
+}
+
+/* rax = 要写入的值，r11 = 地址；XCHG 返回旧值到 rax 的低位 */
+static void emit_atomic_xchg_mem(CodeBuf *cb, VarType type) {
+    int sz = type_size(type);
+    if (sz == 1)
+        buf_append(cb, "    lock xchg byte ptr [r11], al\n");
+    else if (sz == 2)
+        buf_append(cb, "    lock xchg word ptr [r11], ax\n");
+    else if (sz == 4)
+        buf_append(cb, "    lock xchg dword ptr [r11], eax\n");
+    else
+        buf_append(cb, "    lock xchg qword ptr [r11], rax\n");
+}
+
+/* rax = 加数，r11 = 地址；XADD 把旧值写回 rax 的低位 */
+static void emit_atomic_xadd_mem(CodeBuf *cb, VarType type) {
+    int sz = type_size(type);
+    if (sz == 1)
+        buf_append(cb, "    lock xadd byte ptr [r11], al\n");
+    else if (sz == 2)
+        buf_append(cb, "    lock xadd word ptr [r11], ax\n");
+    else if (sz == 4)
+        buf_append(cb, "    lock xadd dword ptr [r11], eax\n");
+    else
+        buf_append(cb, "    lock xadd qword ptr [r11], rax\n");
+}
+
+/* rax = expected（累加器），rcx = desired，r11 = 地址；结果 bool 到 al */
+static void emit_atomic_cmpxchg_mem(CodeBuf *cb, VarType type) {
+    int sz = type_size(type);
+    if (sz == 1)
+        buf_append(cb, "    lock cmpxchg byte ptr [r11], cl\n");
+    else if (sz == 2)
+        buf_append(cb, "    lock cmpxchg word ptr [r11], cx\n");
+    else if (sz == 4)
+        buf_append(cb, "    lock cmpxchg dword ptr [r11], ecx\n");
+    else
+        buf_append(cb, "    lock cmpxchg qword ptr [r11], rcx\n");
+    buf_append(cb, "    sete al\n    movzx eax, al\n");
+}
+
 static void emit_sret_return_ptr(EmitCtx *cx) {
     CodeBuf *cb = cx->cb;
     Slot *s = slot_find(cx, "__sret");
@@ -1079,6 +1135,7 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
         }
         case IR_LOAD_IND: {
             emit_load_scalar(cx, in->a);
+            /* 原子 load：x64-TSO 下对齐的普通 mov 即 seq_cst 读，宽度/扩展同 typed load */
             emit_load_indirect(cx, in->type);
             emit_store_result(cx, in->dst, in->type);
             break;
@@ -1087,6 +1144,11 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
             VarType vt = in->type;
             emit_load_scalar(cx, in->dst); /* 地址 -> rax */
             buf_append(cb, "    mov r11, rax\n");
+            if (in->flags & IRF_ATOMIC) {
+                emit_load_scalar(cx, in->a);
+                emit_atomic_xchg_mem(cb, vt);
+                break;
+            }
             if (vt == TYPE_STRING) {
                 emit_load_scalar(cx, in->a);
                 buf_append(cb, "    mov qword ptr [r11], rax\n");
@@ -1464,6 +1526,37 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
             break;
         case IR_INTRINSIC:
             emit_intrinsic(cx, in);
+            break;
+        case IR_ATOMIC_FETCH_ADD: {
+            emit_load_scalar(cx, in->a);
+            buf_append(cb, "    mov r11, rax\n");
+            emit_load_scalar(cx, in->b);
+            emit_atomic_xadd_mem(cb, in->type);
+            emit_atomic_extend(cb, in->type);
+            emit_store_result(cx, in->dst, in->type);
+            break;
+        }
+        case IR_ATOMIC_EXCHANGE: {
+            emit_load_scalar(cx, in->a);
+            buf_append(cb, "    mov r11, rax\n");
+            emit_load_scalar(cx, in->b);
+            emit_atomic_xchg_mem(cb, in->type);
+            emit_atomic_extend(cb, in->type);
+            emit_store_result(cx, in->dst, in->type);
+            break;
+        }
+        case IR_ATOMIC_CMPXCHG: {
+            emit_load_scalar(cx, in->a);
+            buf_append(cb, "    mov r11, rax\n");
+            emit_load_scalar(cx, in->c); /* desired -> rcx */
+            buf_append(cb, "    mov rcx, rax\n");
+            emit_load_scalar(cx, in->b); /* expected -> rax（累加器） */
+            emit_atomic_cmpxchg_mem(cb, in->type);
+            emit_store_result(cx, in->dst, TYPE_BOOL);
+            break;
+        }
+        case IR_FENCE:
+            buf_append(cb, "    mfence\n");
             break;
         case IR_NEW:
             emit_new(cx, in);

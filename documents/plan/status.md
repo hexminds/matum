@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.103
+version: 0.104
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-17
@@ -18,11 +18,13 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-17T03:51:15+08:00`（TC-0092 T-19 ① volatile 内建：`.\test.ps1 -Category os_primitives -NoReport` + `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` + `.\test.ps1 -NoReport` 全量实测）。上一轮 `2026-12-17T03:18:00+08:00` 为 TC-0091 |
-| 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
-| 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
-| 工作区状态 | **已提交**：`1747c5d feat(tests): TC-0090 T-18 收口：双前端内核 String ABI 对齐`（6 文件）与 `6d1ec18`（TC-0091 原生 `iretq` 收口）。**未提交**：TC-0092（`ADR-0024` Accepted）的 `src/ir/ir.h`、`src/ir/ir.c`、`src/ir/irgen.c`、`compiler/src/codegen_x64.mtm`、`tests/os_primitives/`、新建 `documents/adr/0024-volatile-memory-access-builtins.md`、`documents/00-index.md`、`documents/adr/README.md`、`documents/06-low-level-design.md`、`documents/03-requirements.md`、`documents/07-traceability.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`.ai/task-cards/TC-0092-t19-volatile-access-builtins.md`、`.ai/sessions/SESSION-20261217-03.md`。`tests/x64_os/kernel/isr.asm` 改动已落盘但被 `.gitignore:11 *.asm` 忽略（自始未纳入 git 追踪），不进提交。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/`、`tests/_test_tmp/` 是重建产物，均在 gitignore 内 |
-| 全量测试 | **349 / 349 通过（0 失败）**，`.\test.ps1 -NoReport` 退出码 0（含 `x64_os` **6/6**：C11 3/3 + L2 3/3；`rom8086` 15/15；`os_primitives` **20/20**：C11 11 + L2 9） |
+| 测量时间 | `2026-12-17T05:03:00+08:00`（TC-0093 T-19 ② 原子操作与内存屏障内建：`.\test.ps1 -Category os_primitives -NoReport` + `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` + `.\test.ps1 -NoReport` 全量实测）。上一轮 `2026-12-17T03:51:15+08:00` 为 TC-0092 |
+| 被测编译器 | `build/matumc.exe`：本轮改动 `src/ir/ir.h`/`src/ir/ir.c`/`src/ir/irgen.c`（`IRF_ATOMIC = 128` 与 `IR_ATOMIC_FETCH_ADD`/`IR_ATOMIC_EXCHANGE`/`IR_ATOMIC_CMPXCHG`/`IR_FENCE` 及六个内建）、`src/backend/x64_ir.c`（`lock xchg`/`lock xadd`/`lock cmpxchg`/`mfence` 内联发射）、`src/backend/backend_8086.c`（`IRF_ATOMIC` 显式拒绝）、`compiler/src/codegen_x64.mtm`（自举前端同步） |
+| 工作区基线提交 | `92f5d9c feat(ir): TC-0092 T-19 volatile_read/volatile_write builtins` |
+| 工作区状态 | **已提交**：`92f5d9c`（TC-0092）及更早的 `1747c5d`、`6d1ec18`。**未提交**：TC-0093（`ADR-0025` Accepted）的 `src/ir/ir.h`、`src/ir/ir.c`、`src/ir/irgen.c`、`src/backend/x64_ir.c`、`src/backend/backend_8086.c`、`compiler/src/codegen_x64.mtm`、`tests/os_primitives/`、新建 `documents/adr/0025-atomic-operations-and-memory-barrier-builtins.md`、`documents/00-index.md`、`documents/adr/README.md`、`documents/06-low-level-design.md`、`documents/03-requirements.md`、`documents/07-traceability.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`.ai/task-cards/TC-0093-t19-atomic-and-barrier-builtins.md`、`.ai/sessions/SESSION-20261217-04.md`。`tests/x64_os/kernel/isr.asm` 被 `.gitignore:11 *.asm` 忽略（自始未纳入 git 追踪），不进提交。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/`、`tests/_test_tmp/` 是重建产物，均在 gitignore 内 |
+| 全量测试 | **378 / 378 通过（0 失败）**，`.\test.ps1 -NoReport` 退出码 0（含 `x64_os` **6/6**：C11 3/3 + L2 3/3；`rom8086` 15/15；`os_primitives` **49/49**：C11 26 + L2 23） |
+
+> **TC-0093 T-19 ② 原子操作与内存屏障内建落地（ADR-0025，Accepted）：C11 与自举双前端同步。** 红阶段（实现前）`tests/os_primitives/` 20/49（原 volatile 20 条通过、29 条 atomic 用例因 `call to undeclared function 'atomic_load'` / `undefined symbol 'atomic_load'` 失败）。实现：C11 在 `src/ir/ir.h` 新增 `IRF_ATOMIC = 128` 与 `IR_ATOMIC_FETCH_ADD`/`IR_ATOMIC_EXCHANGE`/`IR_ATOMIC_CMPXCHG`/`IR_FENCE`，`src/ir/irgen.c` 的 `is_intrinsic`/`expr_type_cx`/`lower_call_expr` 识别六个内建（`atomic_load`/`atomic_store`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`memory_barrier`），校验 `pointer(T)` 且 `T` 为 1/2/4/8 字节整数标量；读写降级为带 `IRF_ATOMIC` 的 `IR_LOAD_IND`/`IR_STORE_IND`，RMW 走四条新指令，`--ir` dump 显示 `load_ind.atomic`/`store_ind.atomic`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`fence`。x64 在 `src/backend/x64_ir.c` 内联发射 `mov`/`lock xchg`/`lock xadd`/`lock cmpxchg` + `sete al; movzx eax, al`/`mfence`，无 helper；`src/backend/backend_8086.c` 对 `IRF_ATOMIC` 显式报错拒绝（`IR operation 5 is not supported on target 8086-rom (atomic access; ...)`）。诊断固定 16 条（6 条 volatile + 10 条 atomic 指针/整数指针/参数个数）。`compiler/src/codegen_x64.mtm` 新增 `atomic_call_kind`/`atomic_ptr_diag`/`atomic_arity_diag`/`atomic_check_ptr`/`emit_atomic_extend`/`emit_atomic_call` 并在 `expr_type_tag`/`emit_expr` 的 `AST_CALL` 同步拦截。实测：`.\test.ps1 -Category os_primitives -NoReport` **49/49**（C11 26 + L2 23：`atomic_basic`、`atomic_width`、`ir_atomic_markers`、`asm_atomic_seq`（函数体内含 `lock xchg`/`lock xadd`/`lock cmpxchg`/`mfence`/`sete` 且无 `call `）、`freestanding_atomic`、10 条 atomic `compile_error`，L2 组新增 `asm_atomic_seq`、`freestanding_atomic`）；`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` **12 模块 SHA256 固定点一致**；`.\test.ps1 -NoReport` 全量 **378/378**（原 349 + 29）。参见路线图 T-19 与 `SESSION-20261217-04`。
 
 > **TC-0092 T-19 ① `volatile_read` / `volatile_write` 内建落地（ADR-0024，Accepted）：C11 与自举双前端同步。** 红阶段（实现前）`tests/os_primitives/` 11 条 0/11（`error: call to undeclared function 'volatile_write'`）。实现：C11 在 `src/ir/ir.h` 新增 `IRF_VOLATILE = 64`，`src/ir/irgen.c` 的 `is_intrinsic`/`expr_type_cx`/`lower_call_expr` 识别两个内建，校验 `pointer(T)` 且 `T` 为 1/2/4/8 字节整数标量后降级为带标志的 `IR_LOAD_IND`/`IR_STORE_IND`（x64 发射单条 `mov`、无 helper），`src/ir/ir.c` 的 dump 显示 `load_ind.volatile` / `store_ind.volatile`；自举 `compiler/src/codegen_x64.mtm` 新增 `type_tok_tag`/`volatile_call_kind`/`expr_base_type_tag`/`volatile_check_ptr`/`emit_volatile_call` 并在 `expr_type_tag` 与 `emit_expr` 的 `AST_CALL` 分支最先拦截。诊断固定 6 条（指针、参数个数、整数指针两两一组）。实测：`.\test.ps1 -Category os_primitives -NoReport` **20/20**（C11 11 + L2 9：`volatile_basic` 6 宽度值、`volatile_width` 相邻字节、`ir_volatile_flag`、`asm_single_mov_no_call`（限定 `matum_fn_probe` 函数体内有 `word ptr` 直接 `mov` 且无 `call `）、6 条 `compile_error`、`freestanding_compile`）；`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` **12 模块 SHA256 固定点一致**；`.\test.ps1 -NoReport` 全量 **349/349**（原 329 + 20）。参见路线图 T-19 与 `SESSION-20261217-03`。
 
@@ -198,15 +200,15 @@ source_of_truth: true
 | class | 16/16 | strings | 2/2 |
 | control_flow | 1/1 | functions | 5/5 |
 | datatypes | 35/35 | io | 3/3 |
-| jsonc | 6/6 | rom8086 | 14/14 |
+| jsonc | 6/6 | rom8086 | 15/15 |
 | manifest | 15/15 | lockfile | 17/17 |
 | depspec | 24/24 | fetch | 10/10 |
 | checksum | 6/6 | registry | 12/12 |
 | depverify | 9/9 | git | 8/8 |
-| os_primitives | 20/20 | | |
-| **合计** | **349/349**（2026-12-17T03:51:15+08:00 实测，TC-0092；含 `x64_os` C11 3 + L2 3、`rom8086` 15 与 `os_primitives` C11 11 + L2 9） | | |
+| os_primitives | 49/49 | | |
+| **合计** | **378/378**（2026-12-17T05:03:00+08:00 实测，TC-0093；含 `x64_os` C11 3 + L2 3、`rom8086` 15 与 `os_primitives` C11 26 + L2 23） | | |
 
-> 329 → 349 的差额全部来自 TC-0092 新增 `os_primitives` 套件 20 条（C11 11 + L2 9）。
+> 349 → 378 的差额全部来自 TC-0093 在 `os_primitives` 新增的 29 条原子/屏障用例（C11 15 + L2 14）。
 
 > 270 → 329 的差额涵盖 TC-0047 之后各批新增用例（317 → 329 的 +12 来自 TC-0086～0089 的 `rom8086`/`compiler_pkg`/`freestanding`/`x64_os` 等，以及 TC-0090 的 `x64_os_l2` 3 条）。本表按实测更新；历史各批的具体分配见 §7 变更记录与各任务卡。
 
@@ -303,6 +305,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-17T05:03:00+08:00 | **TC-0093 T-19 ② 原子操作与内存屏障内建落地（未入库）**：按 `ADR-0025`（Accepted）双前端同步实现 `atomic_load`/`atomic_store`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`memory_barrier`：`IRF_ATOMIC = 128` + 四条新 IR 指令（dump 为 `load_ind.atomic`/`store_ind.atomic`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`fence`）；`pointer(T)` 且 `T` 限 1/2/4/8 字节整数标量，16 条固定诊断文案；x64 内联 `mov`/`lock xchg`/`lock xadd`/`lock cmpxchg` + `sete al; movzx eax, al`/`mfence` 无 helper；8086-rom 对 `IRF_ATOMIC` 显式报错拒绝。`tests/os_primitives/` 扩至 49 条（C11 26 + L2 23）。红阶段 20/49，绿阶段 49/49，全量 378/378，L2 固定点 12 模块一致。 | `.\test.ps1 -Category os_primitives -NoReport`（49/49）、`.\test.ps1 -NoReport`（378/378）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`.ai/task-cards/TC-0093-t19-atomic-and-barrier-builtins.md`、`.ai/sessions/SESSION-20261217-04.md` |
 | 2026-12-17T03:51:15+08:00 | **TC-0092 T-19 ① volatile 内建落地（未入库）**：按 `ADR-0024`（Accepted）双前端同步实现 `volatile_read`/`volatile_write`：`IRF_VOLATILE` 标志 + `load_ind.volatile`/`store_ind.volatile` dump；`pointer(T)` 且 `T` 为 1/2/4/8 字节整数标量，6 条固定诊断文案；x64 单条 `mov` 无 helper。`tests/os_primitives/` 新建 20 条（C11 11 + L2 9）。红阶段 0/11，绿阶段 20/20，全量 349/349，L2 固定点 12 模块一致。 | `.\test.ps1 -Category os_primitives -NoReport`（20/20）、`.\test.ps1 -NoReport`（349/349）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`.ai/task-cards/TC-0092-t19-volatile-access-builtins.md`、`.ai/sessions/SESSION-20261217-03.md` |
 | 2026-12-17T03:18:00+08:00 | **TC-0091 原生 `iretq` 收口（未入库）**：tatum 侧 TC-378（`73d92c4`）已交付且在会话交接里按零写入口径对话回执，本仓将 `tests/x64_os/kernel/isr.asm` 两处 `db 0x48,0xCF` 替换为原生 `iretq`。字节等价已取证：`tatum --syntax=nasm -f win64` 分别汇编两版，`isr.obj` 均 598 字节、逐字节相同。`.\test.ps1 -Category x64_os -NoReport` 双前端 **6/6**，固定点 12 模块一致。跨仓来单保留在 tatum 侧、本仓未替对方删除。 | `.\test.ps1 -Category x64_os -NoReport`（6/6）、tatum `SESSION-20261217-01`、`.ai/task-cards/TC-0091-isr-native-iretq.md` |
 | 2026-12-17T02:39:00+08:00 | **TC-0090 T-18 收口（未入库）**：`tests/x64_os/kernel/kernel.mtm` 的字符串由 `String` 改为 `pointer(u8)` + NUL 扫描（两端 ABI 分歧：`address(s)+1` 在 L2 读到乱码长度，`s[i]` 按 8 字节步长）；`tests/x64_os/test.py` 扩展为 C11 与 `l2_stage3.exe` 双组 Bochs 验收。实测 `.\test.ps1 -Category x64_os -NoReport` **6/6（x64_os 3/3 + x64_os_l2 3/3）**，`\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点一致。跨仓向 `tatum/.ai/inbox/2026-12-16-matum-iretq-native.md` 发 `TC-378` 原生 `iretq` 交接单（只新增、未动对方仓其余文件）。 | `.\test.ps1 -Category x64_os -NoReport`（6/6）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`、`tatum/.ai/inbox/2026-12-16-matum-iretq-native.md`、`.ai/sessions/SESSION-20261217-01.md` |

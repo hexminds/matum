@@ -286,6 +286,10 @@ static const char *ir_op_name(IrOp op) {
         case IR_ZERO_MEM: return "zero_mem";
         case IR_CALL: return "call";
         case IR_INTRINSIC: return "intrinsic";
+        case IR_ATOMIC_FETCH_ADD: return "atomic_fetch_add";
+        case IR_ATOMIC_EXCHANGE: return "atomic_exchange";
+        case IR_ATOMIC_CMPXCHG: return "atomic_compare_exchange";
+        case IR_FENCE: return "fence";
         case IR_NEW: return "new";
         case IR_DELETE: return "delete";
         case IR_LABEL: return "label";
@@ -443,6 +447,9 @@ static void ir_print_instr(const IrInstr *in) {
             if ((in->op == IR_LOAD_IND || in->op == IR_STORE_IND) &&
                 (in->flags & IRF_VOLATILE))
                 printf(".volatile");
+            if ((in->op == IR_LOAD_IND || in->op == IR_STORE_IND) &&
+                (in->flags & IRF_ATOMIC))
+                printf(".atomic");
             ir_print_operand_list(in);
             break;
     }

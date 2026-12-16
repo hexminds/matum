@@ -1,0 +1,5 @@
+let g_val: i32 = 0;
+
+function main(): void {
+    let ok: bool = atomic_compare_exchange(address(g_val), 0);
+}
