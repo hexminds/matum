@@ -1,10 +1,10 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.40
+version: 0.41
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-16
+last_reviewed: 2026-12-17
 source_of_truth: true
 ---
 
@@ -45,7 +45,7 @@ source_of_truth: true
 | T-15 | 16 位 8086 实模式目标（S1 探针起步） | `src/backend/backend_8086.*` + `src/platform/rom8086/`：NASM `-f bin` 产 flat ROM，Bochs 判定；只做整数子集，`f64`/`String`/堆显式拒绝；8086 全覆盖与 BIOS 能力另开卡 | T-05 | **S3b 达成**（2026-11-18，TC-0021）：`asm {}` 支持段超越（`[es:di]` / `[es:0x40]`）与远立即数（`call 0C000h:0003h`），x64 目标按目标拒绝；用例调 VGA ROM 的 POST 入口装 IVT，再用 `INT 10h` 与 `B8000` 文本显存三方互证（BIOS 写我们读、我们写 BIOS 读、语言循环写整行 BIOS 逐字符读），`tests/rom8086` 12 条、`tests/asm` 12 条。**下一步 S3c**：自己实现中断服务——需要「裸函数」形态（`iret` 结尾、不走函数序言），之后才是 `INT 10h/13h/16h/19h` 的 clean-room 实现与 `0F000h` 布局细化 |
 | T-14 | 内联汇编语法改用 tatum 语法 | 现状是 MASM 原文透传（FR-15）；改为 tatum 的汇编语法需要重新定义 FR-15、`asm {}` 的捕获形态与两端（MASM/GAS）方言映射 | T-05 | 完成（TC-0015，2026-11-17）：ADR-0013 转 Accepted，`asm {}` 按 tatum 语法子集解析并由 `src/backend/inline_asm.c` 按方言渲染；子集外写法报 `文件:行: error: inline asm: …` |
 | T-17 | 完整自举（L2 多文件 Matum 编译器取代 C 前端） | 四阶段路线图：① Phase 1 OS 原语（命令行 `argv`/按路径文件 I/O/子进程执行）与动态容器；② Phase 2 基于 `[[module]]` + `.mtmi` 搭建 `compiler/` 多文件 Matum 编译器（`diag`/`lexer`/`ast`/`parser`/`module`/`ir`/`irgen`/`backend_x64`/`driver`）；③ Phase 3 `stage2.asm == stage3.asm` 多模块固定点并跑通核心测试套件；④ Phase 4 补齐外围模块并切换 `bootstrap.ps1` 默认自举链路 | M0、T-16 ②③ | **全面自举达成**（TC-0049～0086：`bootstrap.ps1 -Mode l2` 12 模块固定点一致、`l2_stage3` 全量 30 套件含 x64 与 8086-rom 全部通过；独立 TAC IR 层暂未拆分） |
-| T-18 | x64 裸机目标与 Bochs 命令行 OS（`TC-0087`） | ① ADR-0022/0023 契约冻结；② T-18a `--target=x64-freestanding` 与 `--no-runtime`（C11 与 `compiler/` 双前端 + `tests/freestanding/`）；③ T-18b `tatum` 16→32→64 引导器与 Matum x64 内核（GDT/IDT、PIC、VGA、COM1、PS/2 键盘）；④ T-18c 零宿主依赖 Shell（`help`/`clear`/`echo`/`mem`/`halt`）；⑤ T-18d Bochs 无头串口验收与门禁收口 | T-17、ADR-0022、ADR-0023 | **达成**（`TC-0088`/`TC-0089` 完成 C11 前端与 Bochs Shell 验收；`TC-0090` 收口双前端：内核字符串改用 `pointer(u8)` + NUL 扫描，`x64_os` 套件同时以 C11 与 `l2_stage3.exe` 各跑一组 Bochs 验收、6/6 通过，自举固定点未变）。剩余非阻塞项：`isr.asm` 的 `db 0x48, 0xCF` 待 `tatum` `TC-378` 原生 `iretq`，已发 `tatum/.ai/inbox/2026-12-16-matum-iretq-native.md` 交接单，待对方回执后替换 |
+| T-18 | x64 裸机目标与 Bochs 命令行 OS（`TC-0087`） | ① ADR-0022/0023 契约冻结；② T-18a `--target=x64-freestanding` 与 `--no-runtime`（C11 与 `compiler/` 双前端 + `tests/freestanding/`）；③ T-18b `tatum` 16→32→64 引导器与 Matum x64 内核（GDT/IDT、PIC、VGA、COM1、PS/2 键盘）；④ T-18c 零宿主依赖 Shell（`help`/`clear`/`echo`/`mem`/`halt`）；⑤ T-18d Bochs 无头串口验收与门禁收口 | T-17、ADR-0022、ADR-0023 | **达成**（`TC-0088`/`TC-0089` 完成 C11 前端与 Bochs Shell 验收；`TC-0090` 收口双前端：内核字符串改用 `pointer(u8)` + NUL 扫描，`x64_os` 套件同时以 C11 与 `l2_stage3.exe` 各跑一组 Bochs 验收、6/6 通过，自举固定点未变）。`TC-0091` 收口最后一项：依 `tatum` `TC-378`（提交 `73d92c4`）对话回执，将 `isr.asm` 两处 `db 0x48,0xCF` 替换为原生 `iretq`，`tatum --syntax=nasm -f win64` 汇编产物 598 字节逐字节相同，Bochs 双前端 6/6 |
 | T-19 | OS 编译器与工具链基础能力补齐 | ① 语言原语（需 ADR）：`volatile_read`/`volatile_write`、原子操作与内存屏障内建、函数指针评估、`freestanding` 下自定义 `malloc`/`free` 堆钩子契约；② 跨仓交接 `tatum/.ai/inbox/`：推动 `tatum-link` 支持高半核/裸机基址、VMA/LMA 分离或轻量链接脚本及标准 `elf64` 内核链接 | T-18、ADR-0022、ADR-0023 | 待办（每项语言/ABI 扩展先过 ADR） |
 | T-20 | 内核异常体系与内存管理子系统 | ① 0～31 号异常统一跳板（区分有/无 Error Code）与 `#PF`/`#GP`/`#DF` 寄存器/CR2 转储；② 基于 E820 的物理页帧分配器（PMM）；③ 4 级页表动态映射/解映射（VMM、`invlpg`）、高半核迁移与内核堆（`kmalloc`/`kfree`） | T-18、T-19 | 待办 |
 | T-21 | 定时器、多任务调度与 Ring 3 用户态 | ① PIT / Local APIC 定时器与 IOAPIC 迁移；② 内核线程 TCB、寄存器上下文切换与抢占式轮转调度；③ TSS（`IST`/`RSP0`）、用户态 GDT 段、`syscall`/`sysret` 与首个 Ring 3 用户态进程 | T-20 | 待办 |
