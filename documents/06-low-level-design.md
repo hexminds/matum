@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.22
+version: 0.23
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-17
@@ -87,6 +87,8 @@ source_of_truth: true
 | 降级拆分规则 | 字段访问 = `ADD_IMM` + `LOAD_IND`；数组访问 = `ELEM_ADDR` + 间接载入；结构体按值 = 地址 + `STRUCT_COPY` |
 | 平台无关性 | 指令中**不得**出现寄存器名、段名、方言符号；`mangle_*` 推迟到发射阶段（I-02） |
 | 调试输出 | `--ir` 只打印 `from_input` 标记的函数/全局（预置库不混入） |
+| 指令标志 | `IRF_FLOAT/F64/WIDE/UNSIGNED/SRET/RET_VAL`；`IRF_VOLATILE`（64，ADR-0024）标在 `LOAD_IND`/`STORE_IND` 上表示 volatile 访问，未来优化遍不得删除、复制、合并、拆分或重排 |
+| volatile 内建 | `volatile_read(p): T` / `volatile_write(p, v): void`（ADR-0024）：`p` 须为 `pointer(T)`，`T` 限 1/2/4/8 字节整数标量；按 `sizeof(T)` 单次读写，不隐含原子性与内存屏障；`--ir` 显示为 `load_ind.volatile` / `store_ind.volatile`；C11 与自举前端同步识别，无需声明或导入 |
 
 机器可读定义见 `src/ir/ir.h`。
 

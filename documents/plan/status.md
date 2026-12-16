@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.102
+version: 0.103
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-17
@@ -18,11 +18,13 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-17T03:18:00+08:00`（TC-0091 原生 `iretq` 收口：`tatum` 汇编字节等价 + `.\test.ps1 -Category x64_os -NoReport` + `.\bootstrap.ps1 -Mode l2` + `.\verify.ps1` 实测）。上一轮 `2026-12-17T02:39:00+08:00` 为 TC-0090 |
+| 测量时间 | `2026-12-17T03:51:15+08:00`（TC-0092 T-19 ① volatile 内建：`.\test.ps1 -Category os_primitives -NoReport` + `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` + `.\test.ps1 -NoReport` 全量实测）。上一轮 `2026-12-17T03:18:00+08:00` 为 TC-0091 |
 | 被测编译器 | `build/matumc.exe`：本轮改动 `src/backend/backend_masm.c`（发射 `kernel32` `HeapAlloc` 系列与 `rep movsb`/`stosb`/`cmpsb`）、`src/platform/windows/win_masm.c`（默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`）、`bootstrap.ps1`（`-Toolchain tatum` 时 `stage1` 也走 `tatum` + `tatum-link`）|
 | 工作区基线提交 | `ae15908 feat(bootstrap): TC-0040 接入 Tatum + tatum-link 实现自举闭环` |
-| 工作区状态 | **已提交**：`1747c5d feat(tests): TC-0090 T-18 收口：双前端内核 String ABI 对齐`（6 文件）。**未提交**：TC-0091 原生 `iretq` 收口的 `documents/plan/roadmap.md`、`documents/plan/status.md`、`.ai/task-cards/TC-0091-isr-native-iretq.md`、`.ai/sessions/SESSION-20261217-02.md`；`tests/x64_os/kernel/isr.asm` 改动已落盘但被 `.gitignore:11 *.asm` 忽略（自始未纳入 git 追踪），不进提交。跨仓来单 `tatum/.ai/inbox/2026-12-16-matum-iretq-native.md` 由 tatum 侧按零写入口径在对话里回执（见 `SESSION-20261217-01` Known Issues），本仓未替对方删单、未动对方其他文件。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/`、`tests/_test_tmp/` 是重建产物，均在 gitignore 内 |
-| 全量测试 | **329 / 329 通过（0 失败）**，`.\verify.ps1` 退出码 0、`VERIFY OK`（含 `x64_os` **6/6**：C11 3/3 + L2 3/3；`rom8086` 15/15） |
+| 工作区状态 | **已提交**：`1747c5d feat(tests): TC-0090 T-18 收口：双前端内核 String ABI 对齐`（6 文件）与 `6d1ec18`（TC-0091 原生 `iretq` 收口）。**未提交**：TC-0092（`ADR-0024` Accepted）的 `src/ir/ir.h`、`src/ir/ir.c`、`src/ir/irgen.c`、`compiler/src/codegen_x64.mtm`、`tests/os_primitives/`、新建 `documents/adr/0024-volatile-memory-access-builtins.md`、`documents/00-index.md`、`documents/adr/README.md`、`documents/06-low-level-design.md`、`documents/03-requirements.md`、`documents/07-traceability.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`.ai/task-cards/TC-0092-t19-volatile-access-builtins.md`、`.ai/sessions/SESSION-20261217-03.md`。`tests/x64_os/kernel/isr.asm` 改动已落盘但被 `.gitignore:11 *.asm` 忽略（自始未纳入 git 追踪），不进提交。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/`、`tests/_test_tmp/` 是重建产物，均在 gitignore 内 |
+| 全量测试 | **349 / 349 通过（0 失败）**，`.\test.ps1 -NoReport` 退出码 0（含 `x64_os` **6/6**：C11 3/3 + L2 3/3；`rom8086` 15/15；`os_primitives` **20/20**：C11 11 + L2 9） |
+
+> **TC-0092 T-19 ① `volatile_read` / `volatile_write` 内建落地（ADR-0024，Accepted）：C11 与自举双前端同步。** 红阶段（实现前）`tests/os_primitives/` 11 条 0/11（`error: call to undeclared function 'volatile_write'`）。实现：C11 在 `src/ir/ir.h` 新增 `IRF_VOLATILE = 64`，`src/ir/irgen.c` 的 `is_intrinsic`/`expr_type_cx`/`lower_call_expr` 识别两个内建，校验 `pointer(T)` 且 `T` 为 1/2/4/8 字节整数标量后降级为带标志的 `IR_LOAD_IND`/`IR_STORE_IND`（x64 发射单条 `mov`、无 helper），`src/ir/ir.c` 的 dump 显示 `load_ind.volatile` / `store_ind.volatile`；自举 `compiler/src/codegen_x64.mtm` 新增 `type_tok_tag`/`volatile_call_kind`/`expr_base_type_tag`/`volatile_check_ptr`/`emit_volatile_call` 并在 `expr_type_tag` 与 `emit_expr` 的 `AST_CALL` 分支最先拦截。诊断固定 6 条（指针、参数个数、整数指针两两一组）。实测：`.\test.ps1 -Category os_primitives -NoReport` **20/20**（C11 11 + L2 9：`volatile_basic` 6 宽度值、`volatile_width` 相邻字节、`ir_volatile_flag`、`asm_single_mov_no_call`（限定 `matum_fn_probe` 函数体内有 `word ptr` 直接 `mov` 且无 `call `）、6 条 `compile_error`、`freestanding_compile`）；`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` **12 模块 SHA256 固定点一致**；`.\test.ps1 -NoReport` 全量 **349/349**（原 329 + 20）。参见路线图 T-19 与 `SESSION-20261217-03`。
 
 > **TC-0090 收口 T-18 双前端：内核字符串改用 `pointer(u8)` + NUL 扫描，`l2_stage3.exe` 编译的 x64 内核经 Bochs 3.1 验收与 C11 完全一致。** 根因：`String` 在 C11 是 16 字节 `{ptr,len}`、在 L2 是 8 字节 NUL 指针，`str_len_raw` 的 `address(s)+1` 与 `s[i]`（L2 按 8 字节步长）只对前者成立——红阶段实测 L2 启动输出为 `M4t4n\x00...` 乱码。改 `tests/x64_os/kernel/kernel.mtm`：`str_len_raw`/`kputs`/`cmd_eq`/`cmd_starts_with`/`scancode_to_ascii` 统一走 `pointer(u8)` 逐字节 `dereference`，不动任何前端源码与固定点。`tests/x64_os/test.py` 扩展为同一次运行分别以 C11 与 `bootstrap/l2_stage3.exe` 各跑一组（缺后者打印 `[skip]`，不静默当作通过），实测 **6/6 全绿**（`x64_os/` 3/3 + `x64_os_l2/` 3/3，COM1 boot banner 与 `help`/`info`/`mem`/`echo`/`halt` 全部匹配）。`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块 SHA256 逐字节相等、固定点未变。`TC-0091` 收口最后一项：依 tatum 对话回执（`TC-378` 提交 `73d92c4`），`isr.asm` 两处 `db 0x48,0xCF` 改为原生 `iretq`，`tatum --syntax=nasm -f win64` 汇编产物 598 字节逐字节相同，双前端 Bochs 6/6 仍全绿。参见路线图 T-18 与 `SESSION-20261217-02`。
 
@@ -201,7 +203,10 @@ source_of_truth: true
 | depspec | 24/24 | fetch | 10/10 |
 | checksum | 6/6 | registry | 12/12 |
 | depverify | 9/9 | git | 8/8 |
-| **合计** | **329/329**（2026-12-17T02:42:00+08:00 实测，TC-0090；含 `x64_os` C11 3 + L2 3 与 `rom8086` 15） | | |
+| os_primitives | 20/20 | | |
+| **合计** | **349/349**（2026-12-17T03:51:15+08:00 实测，TC-0092；含 `x64_os` C11 3 + L2 3、`rom8086` 15 与 `os_primitives` C11 11 + L2 9） | | |
+
+> 329 → 349 的差额全部来自 TC-0092 新增 `os_primitives` 套件 20 条（C11 11 + L2 9）。
 
 > 270 → 329 的差额涵盖 TC-0047 之后各批新增用例（317 → 329 的 +12 来自 TC-0086～0089 的 `rom8086`/`compiler_pkg`/`freestanding`/`x64_os` 等，以及 TC-0090 的 `x64_os_l2` 3 条）。本表按实测更新；历史各批的具体分配见 §7 变更记录与各任务卡。
 
@@ -298,6 +303,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-17T03:51:15+08:00 | **TC-0092 T-19 ① volatile 内建落地（未入库）**：按 `ADR-0024`（Accepted）双前端同步实现 `volatile_read`/`volatile_write`：`IRF_VOLATILE` 标志 + `load_ind.volatile`/`store_ind.volatile` dump；`pointer(T)` 且 `T` 为 1/2/4/8 字节整数标量，6 条固定诊断文案；x64 单条 `mov` 无 helper。`tests/os_primitives/` 新建 20 条（C11 11 + L2 9）。红阶段 0/11，绿阶段 20/20，全量 349/349，L2 固定点 12 模块一致。 | `.\test.ps1 -Category os_primitives -NoReport`（20/20）、`.\test.ps1 -NoReport`（349/349）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`.ai/task-cards/TC-0092-t19-volatile-access-builtins.md`、`.ai/sessions/SESSION-20261217-03.md` |
 | 2026-12-17T03:18:00+08:00 | **TC-0091 原生 `iretq` 收口（未入库）**：tatum 侧 TC-378（`73d92c4`）已交付且在会话交接里按零写入口径对话回执，本仓将 `tests/x64_os/kernel/isr.asm` 两处 `db 0x48,0xCF` 替换为原生 `iretq`。字节等价已取证：`tatum --syntax=nasm -f win64` 分别汇编两版，`isr.obj` 均 598 字节、逐字节相同。`.\test.ps1 -Category x64_os -NoReport` 双前端 **6/6**，固定点 12 模块一致。跨仓来单保留在 tatum 侧、本仓未替对方删除。 | `.\test.ps1 -Category x64_os -NoReport`（6/6）、tatum `SESSION-20261217-01`、`.ai/task-cards/TC-0091-isr-native-iretq.md` |
 | 2026-12-17T02:39:00+08:00 | **TC-0090 T-18 收口（未入库）**：`tests/x64_os/kernel/kernel.mtm` 的字符串由 `String` 改为 `pointer(u8)` + NUL 扫描（两端 ABI 分歧：`address(s)+1` 在 L2 读到乱码长度，`s[i]` 按 8 字节步长）；`tests/x64_os/test.py` 扩展为 C11 与 `l2_stage3.exe` 双组 Bochs 验收。实测 `.\test.ps1 -Category x64_os -NoReport` **6/6（x64_os 3/3 + x64_os_l2 3/3）**，`\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点一致。跨仓向 `tatum/.ai/inbox/2026-12-16-matum-iretq-native.md` 发 `TC-378` 原生 `iretq` 交接单（只新增、未动对方仓其余文件）。 | `.\test.ps1 -Category x64_os -NoReport`（6/6）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`、`tatum/.ai/inbox/2026-12-16-matum-iretq-native.md`、`.ai/sessions/SESSION-20261217-01.md` |
 | 2026-12-15T05:35:00+08:00 | **TC-0041 阶段 3 堆分配与内存原语全量脱敏（未入库）**：`backend_masm.c` 过滤 `malloc`/`realloc`/`free`/`memcpy`/`memmove`/`memset`/`memcmp` 外部声明并在 `.code` 段提供 `kernel32`（`GetProcessHeap`/`HeapAlloc`/`HeapReAlloc`/`HeapFree` + `rep movsb`/`stosb`/`cmpsb`）原生实现；`win_masm.c` 默认 `link` 改用 `/nodefaultlib /entry:matum_start kernel32.lib`（彻底移除 `libcmt.lib`/`libvcruntime.lib`/`oldnames.lib`）；`bootstrap.ps1 -Toolchain tatum` 现让 `stage1` 与 `stage2` 均由 `tatum` + `tatum-link` 完成。实测：`.\bootstrap.ps1 -NoClean -Toolchain tatum` 固定点一致（`14553AE1…8DD047`）；`MATUM_TOOLCHAIN=tatum .\test.ps1` **269/270**（唯一失败 `asm/test_inline_asm` 定位为 `tatum` `add dword ptr [sym], 1` 未用 `REL32_1` 重定位，已向 `tatum/.workbuddy/inbox/` 发交接单）；默认 `.\verify.ps1` **270/270**。 | `.\bootstrap.ps1 -NoClean -Toolchain tatum`、`MATUM_TOOLCHAIN=tatum .\test.ps1 -NoReport`（269/270）、`.\verify.ps1`（270/270） |

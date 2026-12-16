@@ -440,6 +440,9 @@ static void ir_print_instr(const IrInstr *in) {
         default:
             /* 其余指令：按 dst <- a, b, c 的通用形式输出 */
             printf("%s", ir_op_name(in->op));
+            if ((in->op == IR_LOAD_IND || in->op == IR_STORE_IND) &&
+                (in->flags & IRF_VOLATILE))
+                printf(".volatile");
             ir_print_operand_list(in);
             break;
     }

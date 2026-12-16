@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.29
+version: 0.30
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-17
@@ -50,7 +50,7 @@ source_of_truth: true
 | FR-27 | 规模上限与按需扩容 | `05-high-level-design.md` §3（自举固定数组） | — | `src/util/`、`matumc.mtm` | `limits/test_many_symbols`（5000 结构体 / 枚举常量 / 全局变量 / 函数）、`limits/test_many_literals`（5000 字符串 + 5000 浮点，TC-0011） | T-08 | 部分 |
 | FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`） | `06-low-level-design.md` §11 | ADR-0014、ADR-0015、ADR-0013 §5 | `src/backend/backend_8086.*`、`src/backend/inline_asm.c`、`src/platform/rom8086/` | `rom8086/`：`smoke`、`emit_loop`、`s2_tables`、`s2_arith`、`s3_ram`、`s3b_seg`、`image`；`compile_error`：`reject_f64`、`reject_i64`、`reject_literal_range`、`reject_local_array`、`reject_local_address`、`reject_data_budget`；`run`：`data_budget_boundary`（含 0xE001 拒绝面）；x64 侧目标拒绝：`asm/inline_asm_seg_x64`、`asm/inline_asm_far_x64` | T-15（S3c 起：自实现中断服务） | 已覆盖（S3b 子集 + 数据段预算守卫） |
 | FR-29 | 四层代码组织模型（Package / Module / Namespace / Symbol），目标态 | `01-charter.md` §3.3、`05-high-level-design.md` §2、`06-low-level-design.md` §1、`02-glossary.md` §1.1 | ADR-0016、ADR-0018（清单格式与解析边界）、ADR-0019（依赖 spec 与锁文件，Accepted，实现已落地）、ADR-0020（依赖获取编排边界与缓存布局，Accepted，实现已落地——`path:` / `registry:` / `git:` 三条获取分支；ADR-0005 已 Superseded，仍为当前实现） | 无（目标未实现；现状仍见 FR-17 / FR-18 行） | 无（每个落地切片须补正例 + 循环依赖/可见性 `compile_error` 断言 + 固定点复验） | T-16（按切片开卡；③ 已收口，① 的清单读取（TC-0029）、锁解析（TC-0030）、spec 语法校验（TC-0031）、源树摘要（TC-0032）、清单/锁一致性（TC-0033）、`path:` 获取（TC-0034）、`registry:` 本地镜像获取（TC-0035）与 `git:` 获取（TC-0036）已落地；版本求解、传递依赖与锁写入未实现） | 缺口（目标已立项，③ 分隔符规则已实现，① 只读链路与三条获取分支已落地，版本求解/锁写入/②④⑤ 未动） |
-| FR-30 | x64 裸机目标（`--target=x64-freestanding`、`--no-runtime`、`--entry`）与 OS 硬件原语 | `06-low-level-design.md` §7 | ADR-0022、ADR-0023、ADR-0013 | `src/main.c`、`src/backend/backend_masm.c`、`src/backend/x64_ir.c`、`compiler/src/` | `tests/freestanding/`（无 Win32 胶水汇编、`tatum` COFF64 目标生成、系统指令内联汇编）与 `tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 验收） | T-18 收口（L2 自举前端 `String` ABI 对齐）、T-19～T-22（OS 内核演进） | 部分（C11 前端 + Bochs 原型内核已通过；L2 自举前端与实用级内核子系统待续） |
+| FR-30 | x64 裸机目标（`--target=x64-freestanding`、`--no-runtime`、`--entry`）与 OS 硬件原语（含 volatile 读写内建） | `06-low-level-design.md` §2、§7 | ADR-0022、ADR-0023、ADR-0013、ADR-0024 | `src/main.c`、`src/backend/backend_masm.c`、`src/backend/x64_ir.c`、`src/ir/ir.h`、`src/ir/ir.c`、`src/ir/irgen.c`、`compiler/src/` | `tests/freestanding/`（无 Win32 胶水汇编、`tatum` COFF64 目标生成、系统指令内联汇编）、`tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 双前端验收）与 `tests/os_primitives/`（volatile 语义/宽度/IR 标记/单条 `mov`/6 条 `compile_error`/双前端 20/20） | T-18 已收口；T-19 ① volatile 内建已落地（TC-0092），T-19 其余原语与 T-20～T-22 待续 | 部分（C11 前端 + Bochs 原型内核 + volatile 内建已通过；其余 OS 原语与实用级内核子系统待续） |
 
 ## 2. 非功能需求
 

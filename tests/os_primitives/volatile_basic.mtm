@@ -1,0 +1,23 @@
+// volatile_read / volatile_write：1/2/4/8 字节整数标量的单次读写
+let g_u8: u8 = 0;
+let g_u16: u16 = 0;
+let g_u32: u32 = 0;
+let g_u64: u64 = 0;
+let g_i32: i32 = 0;
+let g_i64: i64 = 0;
+
+function main(): int {
+    volatile_write(address(g_u8), cast(u8, 200));
+    volatile_write(address(g_u16), cast(u16, 50000));
+    volatile_write(address(g_u32), cast(u32, 305419896));
+    volatile_write(address(g_u64), cast(u64, 1234567890123));
+    volatile_write(address(g_i32), cast(i32, -123456));
+    volatile_write(address(g_i64), cast(i64, -9876543210));
+    print(volatile_read(address(g_u8)));
+    print(volatile_read(address(g_u16)));
+    print(volatile_read(address(g_u32)));
+    print(volatile_read(address(g_u64)));
+    print(volatile_read(address(g_i32)));
+    print(volatile_read(address(g_i64)));
+    return 0;
+}

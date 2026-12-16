@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.15
+version: 0.16
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-17
@@ -73,6 +73,7 @@ source_of_truth: true
 | [ADR-0021](./adr/0021-win64-crt-free-and-tatum-bootstrap.md) | Windows x64 剥离 CRT 静态库依赖并接入 Tatum 工具链（Accepted，阶段 1 实施中） |
 | [ADR-0022](./adr/0022-x64-freestanding-target.md) | x64 裸机目标（`--target=x64-freestanding`）与无运行时契约（Accepted，T-18a 实施中） |
 | [ADR-0023](./adr/0023-os-interrupt-and-mmio-primitives.md) | x64 裸机中断帧保存与 MMIO / 端口原语契约（Accepted，T-18a/T-18b 实施中） |
+| [ADR-0024](./adr/0024-volatile-memory-access-builtins.md) | volatile 读写内建（`volatile_read` / `volatile_write`）（Accepted，已落地 TC-0092） |
 
 ### 3.2 计划与状态
 

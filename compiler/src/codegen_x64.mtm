@@ -628,6 +628,46 @@ function node_type_tag(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32 
     return TY_I32();
 }
 
+function type_tok_tag(cg: pointer(CodegenCtx), tok: i32): i32 {
+    if (tok < 0) { return TY_I32(); }
+    let off: i32 = tok_off(cg, tok);
+    let len: i32 = tok_len(cg, tok);
+    if (tokens::buf_eq_lit(cg.src, off, len, "i8")) { return TY_I8(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "i16")) { return TY_I16(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "i32") ||
+        tokens::buf_eq_lit(cg.src, off, len, "int")) { return TY_I32(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "i64")) { return TY_I64(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "u8") ||
+        tokens::buf_eq_lit(cg.src, off, len, "byte")) { return TY_U8(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "u16")) { return TY_U16(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "u32")) { return TY_U32(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "u64") ||
+        tokens::buf_eq_lit(cg.src, off, len, "usize")) { return TY_U64(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "bool")) { return TY_BOOL(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "char")) { return TY_CHAR(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "f32")) { return TY_F32(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "f64")) { return TY_F64(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "String") ||
+        tokens::buf_eq_lit(cg.src, off, len, "string")) { return TY_STRING(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "void")) { return TY_VOID(); }
+    if (find_struct(cg, off, len) >= 0) { return TY_STRUCT(); }
+    return TY_I32();
+}
+
+function volatile_call_kind(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    if (len <= 0) { return 0; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "volatile_read") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "volatile_write") != 0) { return 2; }
+    return 0;
+}
+
+function tag_from_size(sz: i32): i32 {
+    if (sz == 1) { return TY_I8(); }
+    if (sz == 2) { return TY_I16(); }
+    if (sz == 4) { return TY_I32(); }
+    return TY_I64();
+}
+
 function ty_is_integer(t: i32): i32 {
     if (t >= 1 && t <= 8) { return 1; }
     return 0;
@@ -1600,6 +1640,42 @@ function expr_pointee_size(cg: pointer(CodegenCtx), idx: i32): i32 {
 
 function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_err: i32): i32;
 
+/* volatile 访问内建（ADR-0024）：从指针表达式取被指基础类型标签。
+ * 自举前端的局部/全局指针只单独保存元素大小（loc_tags 缺基础类型位），
+ * 因此只在能精确取到（address(变量)、cast）时取精确标签，其余按元素大小回落。 */
+function expr_base_type_tag(cg: pointer(CodegenCtx), idx: i32): i32 {
+    if (idx < 0) { return TY_I32(); }
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (np == null) { return TY_I32(); }
+    if (np.kind == ast::AST_CAST()) {
+        if (np.ptr_depth > 0 && np.elem_tok >= 0) { return type_tok_tag(cg, np.elem_tok); }
+    }
+    if (np.kind == ast::AST_UNARY()) {
+        if (np.tok_idx >= 0 &&
+            tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address")) {
+            let inner: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+            if (inner != null && inner.kind == ast::AST_IDENT()) {
+                let li: i32 = find_local_idx(cg, inner.text_off, inner.text_len);
+                if (li >= 0) { return dereference(cg.loc_type + li); }
+                let gi: i32 = find_global_idx(cg, inner.text_off, inner.text_len);
+                if (gi >= 0) { return dereference(cg.glob_type + gi); }
+            }
+        }
+    }
+    if (np.kind == ast::AST_IDENT()) {
+        let li: i32 = find_local_idx(cg, np.text_off, np.text_len);
+        if (li >= 0) { return tag_from_size(dereference(cg.loc_elem_sizes + li)); }
+        let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
+        if (gi >= 0) { return tag_from_size(dereference(cg.glob_elem_sizes + gi)); }
+    }
+    if (np.kind == ast::AST_CALL()) {
+        let fi: i32 = resolve_func_call(cg, idx, 0);
+        if (fi >= 0) { return tag_from_size(dereference(cg.fn_ret_elem_size + fi)); }
+    }
+    if (np.kind == ast::AST_BINARY()) { return expr_base_type_tag(cg, np.a); }
+    return tag_from_size(expr_pointee_size(cg, idx));
+}
+
 function expr_struct_idx(cg: pointer(CodegenCtx), idx: i32): i32 {
     if (idx < 0) { return -1; }
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
@@ -2043,6 +2119,15 @@ function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: pointer(i32)
         return node_type_tag(cg, np);
     }
     if (np.kind == ast::AST_CALL()) {
+        let vcallee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (vcallee != null && vcallee.kind == ast::AST_IDENT()) {
+            let vk: i32 = volatile_call_kind(cg, vcallee.text_off, vcallee.text_len);
+            if (vk == 1) {
+                if (np.child_head >= 0) { return expr_base_type_tag(cg, np.child_head); }
+                return TY_I32();
+            }
+            if (vk == 2) { return TY_VOID(); }
+        }
         let rfi: i32 = resolve_func_call(cg, idx, 0);
         if (rfi >= 0) {
             if (out_sidx != null) { dereference(out_sidx) = dereference(cg.fn_ret_sidx + rfi); }
@@ -2522,6 +2607,61 @@ function emit_call_builtin_print(cg: pointer(CodegenCtx), call: pointer(ast::Ast
     emit_expr(cg, arg_idx);
     ab_str(ab, "    mov rcx, rax\n    call __matum_print_i64\n");
     ab_str(ab, "    call __matum_print_nl\n");
+}
+
+function volatile_check_ptr(cg: pointer(CodegenCtx), line: i32, arg_idx: i32, is_write: i32): i32 {
+    let d: i32 = expr_ptr_depth(cg, arg_idx);
+    if (d == 0) {
+        if (is_write != 0) { diag::diag_error(line, 0, "volatile_write() requires a pointer"); }
+        else { diag::diag_error(line, 0, "volatile_read() requires a pointer"); }
+        return 0;
+    }
+    let btag: i32 = expr_base_type_tag(cg, arg_idx);
+    let ok: i32 = 0;
+    if (d == 1 && expr_struct_idx(cg, arg_idx) < 0) {
+        if (ty_is_integer(btag) != 0 || btag == TY_BOOL() || btag == TY_CHAR()) { ok = 1; }
+    }
+    if (ok == 0) {
+        if (is_write != 0) { diag::diag_error(line, 0, "volatile_write() requires an integer pointer"); }
+        else { diag::diag_error(line, 0, "volatile_read() requires an integer pointer"); }
+        return 0;
+    }
+    let sz: i32 = expr_pointee_size(cg, arg_idx);
+    if (sz != 1 && sz != 2 && sz != 4 && sz != 8) {
+        if (is_write != 0) { diag::diag_error(line, 0, "volatile_write() requires an integer pointer"); }
+        else { diag::diag_error(line, 0, "volatile_read() requires an integer pointer"); }
+        return 0;
+    }
+    return sz;
+}
+
+function emit_volatile_call(cg: pointer(CodegenCtx), call_idx: i32, vk: i32): void {
+    let ab: pointer(AsmBuf) = cg.ab;
+    let call: pointer(ast::AstNode) = ast::ast_get(cg.pool, call_idx);
+    let is_write: i32 = 0;
+    if (vk == 2) { is_write = 1; }
+    let want: i32 = 1;
+    if (is_write != 0) { want = 2; }
+    if (call.child_count != want) {
+        if (is_write != 0) { diag::diag_error(call.line, 0, "volatile_write() requires 2 arguments"); }
+        else { diag::diag_error(call.line, 0, "volatile_read() requires 1 argument"); }
+        return;
+    }
+    let arg0: i32 = call.child_head;
+    let sz: i32 = volatile_check_ptr(cg, call.line, arg0, is_write);
+    if (sz == 0) { return; }
+    if (is_write == 0) {
+        emit_expr(cg, arg0);
+        emit_load_sized(ab, sz);
+        return;
+    }
+    let arg0_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg0);
+    let arg1: i32 = arg0_np.next;
+    emit_expr(cg, arg0);
+    ab_str(ab, "    push rax\n");
+    emit_expr(cg, arg1);
+    ab_str(ab, "    pop rcx\n");
+    emit_store_sized(ab, sz);
 }
 
 function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
@@ -3057,6 +3197,11 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         }
         if (cname_len > 0) {
             resolve_use_alias(cg, address(cname_off), address(cname_len));
+            let vk_call: i32 = volatile_call_kind(cg, cname_off, cname_len);
+            if (vk_call != 0) {
+                emit_volatile_call(cg, idx, vk_call);
+                return;
+            }
             if (cg.is_lib != 2 && (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print") ||
                 tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print_str"))) {
                 emit_call_builtin_print(cg, np, 0);

@@ -1,0 +1,15 @@
+// 写入宽度由指针元素类型决定：相邻字节不受影响
+let g_word: u32 = 0x11223344;
+
+function main(): int {
+    let p8: pointer(u8) = cast(pointer(u8), address(g_word));
+    volatile_write(p8, cast(u8, 0xAB));
+    print(g_word);
+    print(volatile_read(p8));
+
+    let p16: pointer(u16) = cast(pointer(u16), address(g_word));
+    volatile_write(p16, cast(u16, 0xBEEF));
+    print(g_word);
+    print(volatile_read(p16));
+    return 0;
+}

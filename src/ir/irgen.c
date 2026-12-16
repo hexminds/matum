@@ -323,7 +323,9 @@ static int is_intrinsic(const char *name) {
            strcmp(name, "__file_close") == 0 ||
            strcmp(name, "__file_read") == 0 ||
            strcmp(name, "__file_write") == 0 ||
-           strcmp(name, "read_file_arg") == 0;
+           strcmp(name, "read_file_arg") == 0 ||
+           strcmp(name, "volatile_read") == 0 ||
+           strcmp(name, "volatile_write") == 0;
 }
 
 static void collect_symbols(ASTNode *program) {
@@ -613,6 +615,12 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         case AST_FUNC_CALL: {
             if (strcmp(node->call_name, "read_file_arg") == 0)
                 return TYPE_INT;
+            if (strcmp(node->call_name, "volatile_read") == 0) {
+                if (node->arg_count != 1)
+                    return TYPE_INT;
+                VarType vt = expr_type_cx(cx, node->args[0]);
+                return type_is_pointer(vt) ? type_pointee(vt) : TYPE_INT;
+            }
             ASTNode *decl = resolve_function_call(cx, node);
             return decl ? decl->func_ret_type : TYPE_INT;
         }
@@ -1409,8 +1417,74 @@ static IrOperand lower_intrinsic(GenCtx *cx, ASTNode *node, int id) {
     return dst;
 }
 
+/* ---- volatile 访问内建（ADR-0024） ----
+ * volatile_read(p): T / volatile_write(p, v): void
+ * p 须为 pointer(T)，T 限定为 1/2/4/8 字节整数标量；降级为带
+ * IRF_VOLATILE 的普通间接 load/store，宽度由 T 决定。 */
+static VarType volatile_pointee_type(GenCtx *cx, ASTNode *call,
+                                     ASTNode *ptr, const char *fn_name) {
+    VarType pt = expr_type_cx(cx, ptr);
+    if (!type_is_pointer(pt)) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "%s() requires a pointer", fn_name);
+        irgen_error_at(call, msg);
+        return TYPE_VOID;
+    }
+    VarType t = type_pointee(pt);
+    int sz = type_is_integer(t) ? type_size(t) : 0;
+    if (sz != 1 && sz != 2 && sz != 4 && sz != 8) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "%s() requires an integer pointer", fn_name);
+        irgen_error_at(call, msg);
+        return TYPE_VOID;
+    }
+    return t;
+}
+
+static IrOperand lower_volatile_read(GenCtx *cx, ASTNode *node) {
+    if (node->arg_count != 1) {
+        irgen_error_at(node, "volatile_read() requires 1 argument");
+        return ir_imm(0, TYPE_I32);
+    }
+    VarType t = volatile_pointee_type(cx, node, node->args[0], "volatile_read");
+    if (t == TYPE_VOID)
+        return ir_imm(0, TYPE_I32);
+    IrOperand ptr = lower_expr(cx, node->args[0]);
+    IrOperand dst = ir_new_temp(cx->fn, t, NULL);
+    IrInstr *in = ir_emit(cx->fn, IR_LOAD_IND);
+    in->dst = dst;
+    in->a = ptr;
+    in->type = t;
+    in->flags |= IRF_VOLATILE;
+    return dst;
+}
+
+static IrOperand lower_volatile_write(GenCtx *cx, ASTNode *node) {
+    if (node->arg_count != 2) {
+        irgen_error_at(node, "volatile_write() requires 2 arguments");
+        return ir_none();
+    }
+    VarType t = volatile_pointee_type(cx, node, node->args[0], "volatile_write");
+    if (t == TYPE_VOID)
+        return ir_none();
+    IrOperand ptr = lower_expr(cx, node->args[0]);
+    IrOperand val = lower_expr(cx, node->args[1]);
+    val = emit_conv(cx, val, t, IRC_ASSIGN);
+    IrInstr *in = ir_emit(cx->fn, IR_STORE_IND);
+    in->dst = ptr;
+    in->a = val;
+    in->type = t;
+    in->flags |= IRF_VOLATILE;
+    return ir_none();
+}
+
 static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
     const char *name = node->call_name;
+
+    if (strcmp(name, "volatile_read") == 0)
+        return lower_volatile_read(cx, node);
+    if (strcmp(name, "volatile_write") == 0)
+        return lower_volatile_write(cx, node);
 
     if (strcmp(name, "__write_cp") == 0 && node->arg_count == 1)
         return lower_intrinsic(cx, node, IRI_WRITE_CP);

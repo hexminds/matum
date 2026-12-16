@@ -112,7 +112,8 @@ enum {
     IRF_WIDE     = 4,   /* 64 位整数路径 */
     IRF_UNSIGNED = 8,   /* 无符号比较/除法/右移 */
     IRF_SRET     = 16,  /* 结构体返回/调用使用隐藏 sret 指针 */
-    IRF_RET_VAL  = 32   /* return 带返回值 */
+    IRF_RET_VAL  = 32,  /* return 带返回值 */
+    IRF_VOLATILE = 64   /* volatile 访问（ADR-0024）：IR_LOAD_IND/IR_STORE_IND 不可被优化遍消除或合并 */
 };
 
 /* 内建操作编号 */
