@@ -297,6 +297,7 @@ def run_group(compiler, prefix):
             os_img_ud = pack_image(tmp, mbr_bin, ldr_bin, krn_exe, "os_ud.img")
             os_img_pf = pack_image(tmp, mbr_bin, ldr_bin, krn_exe, "os_pf.img")
             os_img_pmm = pack_image(tmp, mbr_bin, ldr_bin, krn_exe, "os_pmm.img")
+            os_img_vmm = pack_image(tmp, mbr_bin, ldr_bin, krn_exe, "os_vmm.img")
 
             # Boot 1: shell CLI acceptance
             serial_out, e9_text, dur_run, _booted, _conn = boot_and_drive(tmp, os_img, [
@@ -406,6 +407,23 @@ def run_group(compiler, prefix):
                 "tests/x64_os/kernel/kernel.mtm",
                 "COM1 'pmmtest' alloc/free/exhaust/reset",
                 serial_pmm,
+            )
+
+            # Boot 5: VMM self-test via 'vmmtest' command (map/verify/unmap/#PF)
+            serial_vmm, _e9_vmm, dur_vmm, _booted_vmm, conn_vmm = boot_and_drive(tmp, os_img_vmm, [
+                (b"vmmtest\n", "PF cr2=0x20000000", 5.0),
+            ])
+            vmm_ok = ("VMM map/verify: OK" in serial_vmm) and ("PF cr2=0x20000000" in serial_vmm)
+            record(
+                prefix + "/vmm_self_test",
+                "x64_os",
+                "VMM map/verify: OK + PF cr2=0x20000000 on COM1 after 'vmmtest'",
+                "OK" if vmm_ok else f"conn={conn_vmm} serial={serial_vmm[:400]!r}",
+                vmm_ok,
+                dur_vmm,
+                "tests/x64_os/kernel/kernel.mtm",
+                "COM1 'vmmtest' map/verify/unmap/#PF",
+                serial_vmm,
             )
 
 

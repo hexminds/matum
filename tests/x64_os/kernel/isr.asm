@@ -20,6 +20,7 @@ global isr_spurious_addr
 global isr_exc_stub_table_addr
 global read_cr2
 global trigger_ud
+global invlpg_addr
 
 extern kbd_irq_handler
 extern isr_dispatch
@@ -291,6 +292,11 @@ read_cr2:
 ; void trigger_ud(void) -- executes ud2 to raise #UD (vec 6); never returns
 trigger_ud:
     ud2
+    ret
+
+; void invlpg_addr(u64 addr) -- invalidate TLB entry for linear address in RCX
+invlpg_addr:
+    invlpg [rcx]
     ret
 
 ; Table of 32 exception stub addresses, indexed by vector number.

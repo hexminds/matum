@@ -12,6 +12,7 @@ extern function isr_spurious_addr(): u64;
 extern function isr_exc_stub_table_addr(): u64;
 extern function read_cr2(): u64;
 extern function trigger_ud(): void;
+extern function invlpg_addr(addr: u64): void;
 
 // ---- Global State ----
 let g_vga_row: i32 = 0;
@@ -554,6 +555,99 @@ function pmm_self_test(): void {
     }
 }
 
+// ---- Virtual Memory Manager (VMM): 4-level page table map/unmap ----
+// Page tables are fixed by loader.asm: PML4@0x90000, PDPT@0x91000, PD@0x92000
+// (PD[0..7] are 8x2MiB identity pages, PS bit set). vmm_map_page attaches a
+// fresh 4KiB page table (allocated via PMM) under an empty PDE and writes one
+// PTE; all base addresses are <4 GiB so the 0xFFFFF000 mask is sufficient.
+
+function vmm_map_page(virt: u64, phys: u64, flags: u64): i32 {
+    let pml4_idx: i32 = cast(i32, (virt >> cast(u64, 39)) & cast(u64, 0x1FF));
+    let pdpt_idx: i32 = cast(i32, (virt >> cast(u64, 30)) & cast(u64, 0x1FF));
+    let pd_idx: i32 = cast(i32, (virt >> cast(u64, 21)) & cast(u64, 0x1FF));
+    let pt_idx: i32 = cast(i32, (virt >> cast(u64, 12)) & cast(u64, 0x1FF));
+
+    let pml4: pointer(u64) = cast(pointer(u64), 0x90000);
+    let pml4e: u64 = dereference(pml4 + pml4_idx);
+    if ((pml4e & cast(u64, 1)) == cast(u64, 0)) { return 0; }
+    let pdpt: pointer(u64) = cast(pointer(u64), pml4e & cast(u64, 0xFFFFF000));
+    let pdpte: u64 = dereference(pdpt + pdpt_idx);
+    if ((pdpte & cast(u64, 1)) == cast(u64, 0)) { return 0; }
+    let pd: pointer(u64) = cast(pointer(u64), pdpte & cast(u64, 0xFFFFF000));
+
+    let pde: u64 = dereference(pd + pd_idx);
+    let pt: pointer(u64);
+    if ((pde & cast(u64, 1)) == cast(u64, 0)) {
+        let pt_phys: u64 = pmm_alloc_page();
+        if (pt_phys == cast(u64, 0)) { return 0; }
+        let z: i32 = 0;
+        let zpt: pointer(u64) = cast(pointer(u64), pt_phys);
+        while (z < 256) {
+            dereference(zpt + z) = cast(u64, 0);
+            z = z + 1;
+        }
+        dereference(pd + pd_idx) = pt_phys | cast(u64, 0x3);
+        pt = zpt;
+    } else {
+        if ((pde & cast(u64, 0x80)) != cast(u64, 0)) { return 0; }
+        pt = cast(pointer(u64), pde & cast(u64, 0xFFFFF000));
+    }
+
+    dereference(pt + pt_idx) = phys | flags;
+    invlpg_addr(virt);
+    return 1;
+}
+
+function vmm_unmap_page(virt: u64): void {
+    let pml4_idx: i32 = cast(i32, (virt >> cast(u64, 39)) & cast(u64, 0x1FF));
+    let pdpt_idx: i32 = cast(i32, (virt >> cast(u64, 30)) & cast(u64, 0x1FF));
+    let pd_idx: i32 = cast(i32, (virt >> cast(u64, 21)) & cast(u64, 0x1FF));
+    let pt_idx: i32 = cast(i32, (virt >> cast(u64, 12)) & cast(u64, 0x1FF));
+
+    let pml4: pointer(u64) = cast(pointer(u64), 0x90000);
+    let pml4e: u64 = dereference(pml4 + pml4_idx);
+    if ((pml4e & cast(u64, 1)) == cast(u64, 0)) { return; }
+    let pdpt: pointer(u64) = cast(pointer(u64), pml4e & cast(u64, 0xFFFFF000));
+    let pdpte: u64 = dereference(pdpt + pdpt_idx);
+    if ((pdpte & cast(u64, 1)) == cast(u64, 0)) { return; }
+    let pd: pointer(u64) = cast(pointer(u64), pdpte & cast(u64, 0xFFFFF000));
+
+    let pde: u64 = dereference(pd + pd_idx);
+    if ((pde & cast(u64, 1)) == cast(u64, 0)) { return; }
+    if ((pde & cast(u64, 0x80)) != cast(u64, 0)) { return; }
+    let pt: pointer(u64) = cast(pointer(u64), pde & cast(u64, 0xFFFFF000));
+    dereference(pt + pt_idx) = cast(u64, 0);
+    invlpg_addr(virt);
+}
+
+function vmm_self_test(): void {
+    let magic: u64 = cast(u64, 0x12345678);
+    let data_phys: u64 = pmm_alloc_page();
+    let ok: i32 = 1;
+    if (data_phys == cast(u64, 0)) { ok = 0; }
+    if (vmm_map_page(cast(u64, 0x20000000), data_phys, cast(u64, 0x3)) == 0) { ok = 0; }
+
+    let vp: pointer(u64) = cast(pointer(u64), 0x20000000);
+    dereference(vp) = magic;
+    let via_virt: u64 = dereference(vp);
+    let via_phys: u64 = dereference(cast(pointer(u64), data_phys));
+    if (via_virt != magic) { ok = 0; }
+    if (via_phys != via_virt) { ok = 0; }
+
+    if (ok != 0) {
+        kputs("VMM map/verify: OK (virt=0x20000000 phys=");
+        kput_hex(data_phys);
+        kputs(")\n");
+    } else {
+        kputs("VMM map/verify: FAIL\n");
+        return;
+    }
+
+    vmm_unmap_page(cast(u64, 0x20000000));
+    kputs("VMM unmap: OK, accessing unmapped page (expect #PF)...\n");
+    dereference(vp) = cast(u64, 0);
+}
+
 // ---- Command Line Interpreter (Shell) ----
 function cmd_eq(p: pointer(u8)): i32 {
     let slen: i64 = str_len_raw(p);
@@ -629,7 +723,7 @@ function cmd_mem(): void {
 function shell_exec(): void {
     if (g_cmd_len == 0) { return; }
     if (cmd_eq("help")) {
-        kputs("Commands: help clear echo mem info halt reboot ud pf pmmtest\n");
+        kputs("Commands: help clear echo mem info halt reboot ud pf pmmtest vmmtest\n");
         return;
     }
     if (cmd_eq("clear")) {
@@ -679,6 +773,10 @@ function shell_exec(): void {
     }
     if (cmd_eq("pmmtest")) {
         pmm_self_test();
+        return;
+    }
+    if (cmd_eq("vmmtest")) {
+        vmm_self_test();
         return;
     }
     kputs("Unknown command: ");
