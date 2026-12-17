@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.105
+version: 0.106
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-17
@@ -18,13 +18,15 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-17T14:27:45+08:00`（TC-0094 T-20a 统一异常跳板与诊断转储：`.\test.ps1 -Category x64_os -NoReport` + `.\verify.ps1` + `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 全量实测）。上一轮 `2026-12-17T05:03:00+08:00` 为 TC-0093 |
-| 被测编译器 | `build/matumc.exe` 与 `bootstrap/l2_stage3.exe`（双前端）：本轮不改编译器源码，仅改 `tests/x64_os/kernel/isr.asm`（新增 0～31 号异常 stub + `isr_common_stub` + `read_cr2`/`trigger_ud`）、`tests/x64_os/kernel/kernel.mtm`（`InterruptFrame` + `isr_dispatch` + `ud`/`pf` 命令）与 `tests/x64_os/test.py`（新增 `#UD`/`#PF` Bochs 验收用例） |
-| 工作区基线提交 | `9cb995c docs(plan): T-19～T-22 新增 x64 OS 内核与 Shell 开发计划（AI 接手指南）` |
-| 工作区状态 | **已提交**：`9cb995c`（含 TC-0093 `d2687c3`、TC-0092 `92f5d9c` 及更早的 `6d1ec18` TC-0091、`1747c5d` TC-0090）。**未提交**：TC-0094（T-20a）的 `tests/x64_os/kernel/kernel.mtm`、`tests/x64_os/test.py`、受控文档 `documents/03-requirements.md`、`documents/07-traceability.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`documents/plan/os-kernel-plan.md`、`.ai/task-cards/TC-0094-t20a-unified-exception-stub.md`、`.ai/sessions/SESSION-20261217-05.md`。`tests/x64_os/kernel/isr.asm` 被 `.gitignore:11 *.asm` 忽略（自始未纳入 git 追踪），不进提交。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/`、`tests/_test_tmp/` 是重建产物，均在 gitignore 内 |
-| 全量测试 | **382 / 382 通过（0 失败）**，`.\verify.ps1` 退出码 0（含 `x64_os` **10/10**：C11 5/5 + L2 5/5；`rom8086` 15/15；`os_primitives` **49/49**：C11 26 + L2 23） |
+| 测量时间 | `2026-12-17T15:30:33+08:00`（TC-0095 T-20b 物理页帧分配器（PMM）：`.\test.ps1 -Category x64_os -NoReport` + `.\verify.ps1` + `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 全量实测）。上一轮 `2026-12-17T14:27:45+08:00` 为 TC-0094 |
+| 被测编译器 | `build/matumc.exe` 与 `bootstrap/l2_stage3.exe`（双前端）：本轮不改编译器源码，仅改 `tests/x64_os/kernel/kernel.mtm`（PMM 位图分配器 `pmm_alloc_page`/`pmm_free_page`/`pmm_free_count` + `mem` 命令增强 + `pmmtest` 命令，位图用全局 `u8[]` 数组规避 L2 前端 `dereference(pointer(u8))` 字节存储缺陷）与 `tests/x64_os/test.py`（新增 `pmm_mem_stats`/`pmm_self_test` Bochs 验收用例） |
+| 工作区基线提交 | `16d1a4f chore(tests): 修复 .gitignore 遗漏，纳入手写引导汇编 mbr.asm/loader.asm` |
+| 工作区状态 | **已提交**：`16d1a4f`（含 TC-0094 `861738a`、TC-0093 `d2687c3`、TC-0092 `92f5d9c` 及更早的 `6d1ec18` TC-0091、`1747c5d` TC-0090）。**未提交**：TC-0095（T-20b）的 `tests/x64_os/kernel/kernel.mtm`、`tests/x64_os/test.py`、受控文档 `documents/03-requirements.md`、`documents/07-traceability.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`documents/plan/os-kernel-plan.md`、`.ai/task-cards/TC-0095-t20b-physical-memory-manager.md`、`.ai/sessions/SESSION-20261217-06.md`。`tests/x64_os/boot/mbr.asm`、`tests/x64_os/boot/loader.asm`、`tests/x64_os/kernel/isr.asm` 已随 `16d1a4f`/`861738a` 纳入 git 追踪。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/`、`tests/_test_tmp/` 是重建产物，均在 gitignore 内 |
+| 全量测试 | **386 / 386 通过（0 失败）**，`.\verify.ps1` 退出码 0（含 `x64_os` **14/14**：C11 7/7 + L2 7/7；`rom8086` 15/15；`os_primitives` **49/49**：C11 26 + L2 23） |
 
 > **TC-0094 T-20a 统一异常跳板与诊断转储（ADR-0023「OS 标准做法」分支落地，不改编译器源码）：仅在 `tests/x64_os/` 原型内核落地 0～31 号异常统一入口。** 红阶段（只改 `test.py`）新增 4 条用例（`x64_os/exception_ud`、`x64_os/exception_pf`、`x64_os_l2/exception_ud`、`x64_os_l2/exception_pf`），`ud`/`pf` 落入 `Unknown command`、无 `vec=`/`cr2` 输出，实测 6 PASS / 4 FAIL。实现：`isr.asm` 落地 32 个异常 stub（带 Error Code 向量 8/10/11/12/13/14/17/21/29/30 只 push 向量号，其余先 push 0 再 push 向量号）+ `isr_common_stub`（rax..r15 顺序保存 15 个 GPR，`mov rcx, rbp` 传帧指针，16 字节对齐 + 32 字节影子栈后调用 `isr_dispatch`，返回后恢复并 `add rsp, 16` 丢弃 vec+err 后 `iretq`）+ `read_cr2` + `trigger_ud`（L2 自举前端 inline-asm 白名单拒绝 `ud2`，故 `ud2` 移到汇编侧由 `tatum` 汇编，规避双前端 inline-asm 差异）+ 32 项地址表；`kernel.mtm` 落地 `InterruptFrame` 结构（`#[layout(C)]`）、`isr_dispatch`（打印 `EXC vec= err= rip= cs= rflags=`，`vec==14` 时追加 `PF cr2=`，随后 `cpu_halt_loop` 停机）、`idt_init` 覆盖 0～31 号门、`ud`/`pf` 命令与 help 文案。实测：`.\test.ps1 -Category x64_os -NoReport` **10/10**（C11 5/5 + L2 5/5）；`.\verify.ps1` **382/382**（原 378 + 4）；`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` **12 模块 SHA256 固定点一致**。参见路线图 T-20 与 `SESSION-20261217-05`。
+
+> **TC-0095 T-20b 物理页帧分配器（PMM）（ADR-0023「OS 标准做法」分支落地，不改编译器源码）：仅在 `tests/x64_os/` 原型内核落地 4 KiB 页帧位图分配器。** 红阶段（只改 `test.py`）新增 4 条用例（`x64_os/pmm_mem_stats`、`x64_os/pmm_self_test`、`x64_os_l2/pmm_mem_stats`、`x64_os_l2/pmm_self_test`），`pmmtest` 落入 `Unknown command`、无 `PMM self-test: OK`/`PMM free frames:`，实测 10 PASS / 4 FAIL。实现：`kernel.mtm` 落地 `pmm_init`（解析 `0x5000` E820 表取 `type==1` 最大结束地址，位图先全置 1 再按可用区清 0、`[0, 0x400000 + 位图字节数)` 重标占用）、`pmm_bit_set`/`pmm_bit_clear`/`pmm_bit_get`（`>>3`/`&7` 定位，位掩码用 8 元素查表数组规避双前端变量移位差异）、`pmm_alloc_page`/`pmm_free_page`/`pmm_free_count`、`mem` 命令增强（追加 `PMM total/used/free frames`）与 `pmmtest` 命令（分配/释放/页对齐/边界耗尽/复位自检）。关键修正：位图从 `pointer(u8) + dereference` 改为全局 `u8[2048]` 数组下标访问——L2 前端对 `dereference(pointer(u8))` 赋值错误发射 8 字节 `mov qword`（相邻字节被清零，耗尽循环反复分配同一批帧），数组元素赋值在双前端均发射单字节 `mov byte`，从而逐字节一致。实测：`.\test.ps1 -Category x64_os -NoReport` **14/14**（C11 7/7 + L2 7/7）；`.\verify.ps1` **386/386**（原 382 + 4）；`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` **12 模块 SHA256 固定点一致**。参见路线图 T-20 与 `SESSION-20261217-06`。
 
 > **TC-0093 T-19 ② 原子操作与内存屏障内建落地（ADR-0025，Accepted）：C11 与自举双前端同步。** 红阶段（实现前）`tests/os_primitives/` 20/49（原 volatile 20 条通过、29 条 atomic 用例因 `call to undeclared function 'atomic_load'` / `undefined symbol 'atomic_load'` 失败）。实现：C11 在 `src/ir/ir.h` 新增 `IRF_ATOMIC = 128` 与 `IR_ATOMIC_FETCH_ADD`/`IR_ATOMIC_EXCHANGE`/`IR_ATOMIC_CMPXCHG`/`IR_FENCE`，`src/ir/irgen.c` 的 `is_intrinsic`/`expr_type_cx`/`lower_call_expr` 识别六个内建（`atomic_load`/`atomic_store`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`memory_barrier`），校验 `pointer(T)` 且 `T` 为 1/2/4/8 字节整数标量；读写降级为带 `IRF_ATOMIC` 的 `IR_LOAD_IND`/`IR_STORE_IND`，RMW 走四条新指令，`--ir` dump 显示 `load_ind.atomic`/`store_ind.atomic`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`fence`。x64 在 `src/backend/x64_ir.c` 内联发射 `mov`/`lock xchg`/`lock xadd`/`lock cmpxchg` + `sete al; movzx eax, al`/`mfence`，无 helper；`src/backend/backend_8086.c` 对 `IRF_ATOMIC` 显式报错拒绝（`IR operation 5 is not supported on target 8086-rom (atomic access; ...)`）。诊断固定 16 条（6 条 volatile + 10 条 atomic 指针/整数指针/参数个数）。`compiler/src/codegen_x64.mtm` 新增 `atomic_call_kind`/`atomic_ptr_diag`/`atomic_arity_diag`/`atomic_check_ptr`/`emit_atomic_extend`/`emit_atomic_call` 并在 `expr_type_tag`/`emit_expr` 的 `AST_CALL` 同步拦截。实测：`.\test.ps1 -Category os_primitives -NoReport` **49/49**（C11 26 + L2 23：`atomic_basic`、`atomic_width`、`ir_atomic_markers`、`asm_atomic_seq`（函数体内含 `lock xchg`/`lock xadd`/`lock cmpxchg`/`mfence`/`sete` 且无 `call `）、`freestanding_atomic`、10 条 atomic `compile_error`，L2 组新增 `asm_atomic_seq`、`freestanding_atomic`）；`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` **12 模块 SHA256 固定点一致**；`.\test.ps1 -NoReport` 全量 **378/378**（原 349 + 29）。参见路线图 T-19 与 `SESSION-20261217-04`。
 
@@ -208,7 +210,9 @@ source_of_truth: true
 | checksum | 6/6 | registry | 12/12 |
 | depverify | 9/9 | git | 8/8 |
 | os_primitives | 49/49 | | |
-| **合计** | **382/382**（2026-12-17T14:27:45+08:00 实测，TC-0094；含 `x64_os` C11 5 + L2 5、`rom8086` 15 与 `os_primitives` C11 26 + L2 23） | | |
+| **合计** | **386/386**（2026-12-17T15:30:33+08:00 实测，TC-0095；含 `x64_os` C11 7 + L2 7、`rom8086` 15 与 `os_primitives` C11 26 + L2 23） | | |
+
+> 382 → 386 的差额全部来自 TC-0095 在 `x64_os` 新增的 4 条 PMM 用例（C11 2 + L2 2）。
 
 > 378 → 382 的差额全部来自 TC-0094 在 `x64_os` 新增的 4 条异常用例（C11 2 + L2 2）。
 

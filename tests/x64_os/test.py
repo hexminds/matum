@@ -296,12 +296,13 @@ def run_group(compiler, prefix):
             os_img = pack_image(tmp, mbr_bin, ldr_bin, krn_exe, "os.img")
             os_img_ud = pack_image(tmp, mbr_bin, ldr_bin, krn_exe, "os_ud.img")
             os_img_pf = pack_image(tmp, mbr_bin, ldr_bin, krn_exe, "os_pf.img")
+            os_img_pmm = pack_image(tmp, mbr_bin, ldr_bin, krn_exe, "os_pmm.img")
 
             # Boot 1: shell CLI acceptance
             serial_out, e9_text, dur_run, _booted, _conn = boot_and_drive(tmp, os_img, [
                 (b"help\n", "Commands: help clear echo mem info halt reboot", 3.0),
                 (b"info\n", "Long Mode (64-bit)", 3.0),
-                (b"mem\n", "Usable RAM:", 3.0),
+                (b"mem\n", "PMM free memory:", 3.0),
                 (b"echo hello_matum_x64\n", "hello_matum_x64", 3.0),
                 (b"halt\n", "System halted.", 3.0),
             ])
@@ -338,6 +339,24 @@ def run_group(compiler, prefix):
                 serial_out,
             )
 
+            pmm_mem_ok = (
+                "PMM total frames:" in serial_out
+                and "PMM used frames:" in serial_out
+                and "PMM free frames:" in serial_out
+                and "PMM free memory:" in serial_out
+            )
+            record(
+                prefix + "/pmm_mem_stats",
+                "x64_os",
+                "PMM total/used/free frames + free memory on COM1 after 'mem'",
+                "all matched" if pmm_mem_ok else f"serial={serial_out[:400]!r}",
+                pmm_mem_ok,
+                dur_run,
+                "tests/x64_os/kernel/kernel.mtm",
+                "COM1 'mem' PMM statistics",
+                serial_out,
+            )
+
             # Boot 2: #UD exception (no error code) via 'ud' command
             serial_ud, _e9_ud, dur_ud, _booted_ud, conn_ud = boot_and_drive(tmp, os_img_ud, [
                 (b"ud\n", "vec=6", 3.0),
@@ -370,6 +389,23 @@ def run_group(compiler, prefix):
                 "tests/x64_os/kernel/kernel.mtm",
                 "COM1 'pf' triggers #PF",
                 serial_pf,
+            )
+
+            # Boot 4: PMM self-test via 'pmmtest' command
+            serial_pmm, _e9_pmm, dur_pmm, _booted_pmm, conn_pmm = boot_and_drive(tmp, os_img_pmm, [
+                (b"pmmtest\n", "PMM self-test: OK", 3.0),
+            ])
+            pmm_ok = "PMM self-test: OK" in serial_pmm
+            record(
+                prefix + "/pmm_self_test",
+                "x64_os",
+                "PMM self-test: OK on COM1 after 'pmmtest'",
+                "OK" if pmm_ok else f"conn={conn_pmm} serial={serial_pmm[:400]!r}",
+                pmm_ok,
+                dur_pmm,
+                "tests/x64_os/kernel/kernel.mtm",
+                "COM1 'pmmtest' alloc/free/exhaust/reset",
+                serial_pmm,
             )
 
 

@@ -29,6 +29,23 @@ let g_cmd: u8[128];
 let g_cmd_len: i32 = 0;
 let g_boot_info: pointer(byte) = null;
 
+// ---- Physical Memory Manager (PMM) globals ----
+// Bitmap as a fixed global u8[] array (not pointer + dereference) because the
+// L2 bootstrap frontend narrows array element stores to bytes but emits an
+// 8-byte store for dereference(pointer(u8)) writes. 2048 bytes covers 64 MiB
+// of frames (the 32 MiB guest needs only ~1 KiB), keeping both frontends' code
+// generation identical. The array lives inside the kernel image, below 4 MiB.
+let g_pmm_bitmap: u8[2048];
+let g_pmm_total_frames: u64 = 0;
+let g_pmm_free_frames: u64 = 0;
+let g_pmm_used_frames: u64 = 0;
+let g_pmm_next_hint: u64 = 0;
+// 1<<bit and its 8-bit complement, indexed by frame&7. Avoids variable shift
+// amounts so both frontends emit identical code (lookup is already exercised
+// by g_idt/g_kbd_buf element stores elsewhere in this kernel).
+let g_pmm_mask: u8[8];
+let g_pmm_not_mask: u8[8];
+
 // ---- Serial COM1 (0x3F8) + Bochs Debug Port (0xE9) ----
 function serial_init(): void {
     outb(cast(u16, 0x3F9), cast(u8, 0x00)); // Disable interrupts
@@ -350,6 +367,193 @@ function kgetc(): u8 {
     return cast(u8, 0);
 }
 
+// ---- Physical Memory Manager (PMM): 4 KiB frame bitmap allocator ----
+// One bit per frame; byte index = frame>>3, bit index = frame&7 (looked up in
+// g_pmm_mask / g_pmm_not_mask so no variable shift is emitted by either frontend).
+
+function pmm_bit_set(frame: u64): void {
+    let byte_off: i32 = cast(i32, frame >> cast(u64, 3));
+    let bit: i32 = cast(i32, frame & cast(u64, 7));
+    let mask: u8 = g_pmm_mask[bit];
+    let cur: u8 = g_pmm_bitmap[byte_off];
+    g_pmm_bitmap[byte_off] = cast(u8, cast(i32, cur) | cast(i32, mask));
+}
+
+function pmm_bit_clear(frame: u64): void {
+    let byte_off: i32 = cast(i32, frame >> cast(u64, 3));
+    let bit: i32 = cast(i32, frame & cast(u64, 7));
+    let not_mask: u8 = g_pmm_not_mask[bit];
+    let cur: u8 = g_pmm_bitmap[byte_off];
+    g_pmm_bitmap[byte_off] = cast(u8, cast(i32, cur) & cast(i32, not_mask));
+}
+
+function pmm_bit_get(frame: u64): i32 {
+    let byte_off: i32 = cast(i32, frame >> cast(u64, 3));
+    let bit: i32 = cast(i32, frame & cast(u64, 7));
+    let mask: u8 = g_pmm_mask[bit];
+    let cur: u8 = g_pmm_bitmap[byte_off];
+    if ((cast(i32, cur) & cast(i32, mask)) != 0) { return 1; }
+    return 0;
+}
+
+function pmm_init(): void {
+    g_pmm_mask[0] = cast(u8, 0x01);
+    g_pmm_mask[1] = cast(u8, 0x02);
+    g_pmm_mask[2] = cast(u8, 0x04);
+    g_pmm_mask[3] = cast(u8, 0x08);
+    g_pmm_mask[4] = cast(u8, 0x10);
+    g_pmm_mask[5] = cast(u8, 0x20);
+    g_pmm_mask[6] = cast(u8, 0x40);
+    g_pmm_mask[7] = cast(u8, 0x80);
+    g_pmm_not_mask[0] = cast(u8, 0xFE);
+    g_pmm_not_mask[1] = cast(u8, 0xFD);
+    g_pmm_not_mask[2] = cast(u8, 0xFB);
+    g_pmm_not_mask[3] = cast(u8, 0xF7);
+    g_pmm_not_mask[4] = cast(u8, 0xEF);
+    g_pmm_not_mask[5] = cast(u8, 0xDF);
+    g_pmm_not_mask[6] = cast(u8, 0xBF);
+    g_pmm_not_mask[7] = cast(u8, 0x7F);
+
+    let cnt_ptr: pointer(u32) = cast(pointer(u32), g_boot_info);
+    let count: i32 = cast(i32, dereference(cnt_ptr));
+
+    let max_end: u64 = cast(u64, 0);
+    let i: i32 = 0;
+    while (i < count) {
+        let off: i32 = 8 + i * 24;
+        let base_p: pointer(u64) = cast(pointer(u64), g_boot_info + off);
+        let len_p: pointer(u64) = cast(pointer(u64), g_boot_info + off + 8);
+        let typ_p: pointer(u32) = cast(pointer(u32), g_boot_info + off + 16);
+        if (dereference(typ_p) == cast(u32, 1)) {
+            let end_v: u64 = dereference(base_p) + dereference(len_p);
+            if (end_v > max_end) {
+                max_end = end_v;
+            }
+        }
+        i = i + 1;
+    }
+
+    g_pmm_total_frames = (max_end + cast(u64, 4095)) / cast(u64, 4096);
+    let bmp_bytes: u64 = (g_pmm_total_frames + cast(u64, 7)) / cast(u64, 8);
+
+    // Start all-used (bit 1 == used)
+    let b: i32 = 0;
+    while (cast(u64, b) < bmp_bytes) {
+        g_pmm_bitmap[b] = cast(u8, 0xFF);
+        b = b + 1;
+    }
+
+    // Free every full frame inside type==1 (usable) regions
+    let j: i32 = 0;
+    while (j < count) {
+        let off2: i32 = 8 + j * 24;
+        let base_p2: pointer(u64) = cast(pointer(u64), g_boot_info + off2);
+        let len_p2: pointer(u64) = cast(pointer(u64), g_boot_info + off2 + 8);
+        let typ_p2: pointer(u32) = cast(pointer(u32), g_boot_info + off2 + 16);
+        if (dereference(typ_p2) == cast(u32, 1)) {
+            let first: u64 = (dereference(base_p2) + cast(u64, 4095)) / cast(u64, 4096);
+            let last: u64 = (dereference(base_p2) + dereference(len_p2)) / cast(u64, 4096);
+            let f: u64 = first;
+            while (f < last) {
+                pmm_bit_clear(f);
+                f = f + 1;
+            }
+        }
+        j = j + 1;
+    }
+
+    // Re-mark low memory + kernel + stack + bitmap itself as used
+    let reserved_end: u64 = cast(u64, 0x400000) + bmp_bytes;
+    let reserved_frames: u64 = (reserved_end + cast(u64, 4095)) / cast(u64, 4096);
+    let r: u64 = 0;
+    while (r < reserved_frames) {
+        pmm_bit_set(r);
+        r = r + 1;
+    }
+
+    // Count free frames
+    g_pmm_free_frames = 0;
+    let k: u64 = 0;
+    while (k < g_pmm_total_frames) {
+        if (pmm_bit_get(k) == 0) {
+            g_pmm_free_frames = g_pmm_free_frames + 1;
+        }
+        k = k + 1;
+    }
+    g_pmm_used_frames = g_pmm_total_frames - g_pmm_free_frames;
+    g_pmm_next_hint = 0;
+}
+
+function pmm_alloc_page(): u64 {
+    let scanned: u64 = 0;
+    let f: u64 = g_pmm_next_hint;
+    while (scanned < g_pmm_total_frames) {
+        if (f >= g_pmm_total_frames) {
+            f = 0;
+        }
+        if (pmm_bit_get(f) == 0) {
+            pmm_bit_set(f);
+            g_pmm_free_frames = g_pmm_free_frames - 1;
+            g_pmm_used_frames = g_pmm_used_frames + 1;
+            g_pmm_next_hint = f + 1;
+            return f * cast(u64, 4096);
+        }
+        f = f + 1;
+        scanned = scanned + 1;
+    }
+    return cast(u64, 0);
+}
+
+function pmm_free_page(addr: u64): void {
+    if (addr == cast(u64, 0)) { return; }
+    let frame: u64 = addr / cast(u64, 4096);
+    if (frame >= g_pmm_total_frames) { return; }
+    if (pmm_bit_get(frame) != 0) {
+        pmm_bit_clear(frame);
+        g_pmm_free_frames = g_pmm_free_frames + 1;
+        g_pmm_used_frames = g_pmm_used_frames - 1;
+    }
+}
+
+function pmm_self_test(): void {
+    let f0: u64 = g_pmm_free_frames;
+    let p1: u64 = pmm_alloc_page();
+    let p2: u64 = pmm_alloc_page();
+    let p3: u64 = pmm_alloc_page();
+    let ok: i32 = 1;
+    if (p1 == cast(u64, 0) || p2 == cast(u64, 0) || p3 == cast(u64, 0)) { ok = 0; }
+    if (p1 == p2 || p1 == p3 || p2 == p3) { ok = 0; }
+    if ((p1 & cast(u64, 0xFFF)) != cast(u64, 0)) { ok = 0; }
+    if ((p2 & cast(u64, 0xFFF)) != cast(u64, 0)) { ok = 0; }
+    if ((p3 & cast(u64, 0xFFF)) != cast(u64, 0)) { ok = 0; }
+    if (g_pmm_free_frames != f0 - cast(u64, 3)) { ok = 0; }
+
+    pmm_free_page(p1);
+    pmm_free_page(p2);
+    pmm_free_page(p3);
+    if (g_pmm_free_frames != f0) { ok = 0; }
+
+    let allocated: u64 = 0;
+    let a: u64 = pmm_alloc_page();
+    while (a != cast(u64, 0)) {
+        allocated = allocated + 1;
+        a = pmm_alloc_page();
+    }
+    if (allocated != f0) { ok = 0; }
+    if (g_pmm_free_frames != cast(u64, 0)) { ok = 0; }
+
+    pmm_init();
+    if (g_pmm_free_frames != f0) { ok = 0; }
+
+    if (ok != 0) {
+        kputs("PMM self-test: OK (free=");
+        kput_u64(f0);
+        kputs(")\n");
+    } else {
+        kputs("PMM self-test: FAIL\n");
+    }
+}
+
 // ---- Command Line Interpreter (Shell) ----
 function cmd_eq(p: pointer(u8)): i32 {
     let slen: i64 = str_len_raw(p);
@@ -407,12 +611,25 @@ function cmd_mem(): void {
     kputs("Usable RAM: ");
     kput_u64(usable / cast(u64, 1024));
     kputs(" KiB\n");
+
+    kputs("PMM total frames: ");
+    kput_u64(g_pmm_total_frames);
+    kputs("\n");
+    kputs("PMM used frames: ");
+    kput_u64(g_pmm_used_frames);
+    kputs("\n");
+    kputs("PMM free frames: ");
+    kput_u64(g_pmm_free_frames);
+    kputs("\n");
+    kputs("PMM free memory: ");
+    kput_u64(g_pmm_free_frames * cast(u64, 4));
+    kputs(" KiB\n");
 }
 
 function shell_exec(): void {
     if (g_cmd_len == 0) { return; }
     if (cmd_eq("help")) {
-        kputs("Commands: help clear echo mem info halt reboot ud pf\n");
+        kputs("Commands: help clear echo mem info halt reboot ud pf pmmtest\n");
         return;
     }
     if (cmd_eq("clear")) {
@@ -460,6 +677,10 @@ function shell_exec(): void {
         dereference(fault_ptr) = cast(u64, 0);
         return;
     }
+    if (cmd_eq("pmmtest")) {
+        pmm_self_test();
+        return;
+    }
     kputs("Unknown command: ");
     let j: i32 = 0;
     while (j < g_cmd_len) {
@@ -502,6 +723,7 @@ function shell_loop(): void {
 // ---- Kernel Entry Point ----
 function kernel_main(boot_info: pointer(byte)): void {
     g_boot_info = boot_info;
+    pmm_init();
     serial_init();
     vga_clear();
     pic_init();

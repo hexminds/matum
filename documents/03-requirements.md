@@ -1,7 +1,7 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.14
+version: 0.15
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-17
@@ -70,7 +70,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | FR-27 | 规模上限：符号表、字面量池、结构体/枚举注册表按需扩容，无固定条目上限；扩容失败显式终止 | M | `limits/test_many_symbols`、`limits/test_many_literals` 通过；自举前端的固定数组限制在 `05-high-level-design.md` §3 登记 | I-07 |
 | FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`）：整数子集发射为 16 位汇编，经外部 NASM `-f bin` 产出 flat ROM（无链接步骤）；`f32/f64`、`String`、`new`/`delete` 在该目标上显式拒绝 | S | S1 探针：可启动 ROM 在 Bochs 里留下可比对证据；不支持特性有 `compile_error` 用例，不静默降级 | ADR-0014 |
 | FR-29 | 四层代码组织模型（Package / Module / Namespace / Symbol）**目标态**：Package 分发与依赖（清单/锁/版本/Workspace）、Module 编译单位（多源文件、DAG、三层可见性）、Namespace 逻辑名称层、Symbol 实体归属；链接仍用 host 工具链 | C | **当前状态：未实现**（`07-traceability.md` 标「缺口」，T-16 待办）。本行仅确立目标与验收方向，不得据此宣称可用。每个落地切片另开 ADR/任务卡，验收须含：Package 身份隔离同名 Namespace 的正例、循环依赖 `compile_error` 断言、可见性三层用例、固定点复验；源码语法沿用 `.mtm` + `function`/`let` | ADR-0016 |
-| FR-30 | x64 裸机目标（`--target=x64-freestanding`、`--no-runtime`、`--entry <sym>`）与 OS 原语（`#[naked]`、`#[interrupt]`、系统指令内联汇编、volatile 读写内建 `volatile_read`/`volatile_write`、原子操作与内存屏障内建 `atomic_load`/`atomic_store`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`memory_barrier`）：不注入宿主 `stdio` 与 `kernel32` 运行时，产出纯净 x64 汇编/COFF64 目标文件并与 `tatum` 引导器链接运行 | S | `tests/freestanding/`（无 Win32 胶水汇编与 COFF64 目标生成）、`tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 验收，C11 与 L2 各 5 条）与 `tests/os_primitives/`（volatile 与原子/屏障内建 49/49：语义/宽度/IR 标记/单条 `mov` 与 `lock` 指令/无 helper/16 条诊断/8086-rom 显式拒绝/双前端）通过；T-18 双前端已收口 | ADR-0022、ADR-0023、ADR-0024、ADR-0025 |
+| FR-30 | x64 裸机目标（`--target=x64-freestanding`、`--no-runtime`、`--entry <sym>`）与 OS 原语（`#[naked]`、`#[interrupt]`、系统指令内联汇编、volatile 读写内建 `volatile_read`/`volatile_write`、原子操作与内存屏障内建 `atomic_load`/`atomic_store`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`memory_barrier`）：不注入宿主 `stdio` 与 `kernel32` 运行时，产出纯净 x64 汇编/COFF64 目标文件并与 `tatum` 引导器链接运行 | S | `tests/freestanding/`（无 Win32 胶水汇编与 COFF64 目标生成）、`tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 验收，C11 与 L2 各 7 条）与 `tests/os_primitives/`（volatile 与原子/屏障内建 49/49：语义/宽度/IR 标记/单条 `mov` 与 `lock` 指令/无 helper/16 条诊断/8086-rom 显式拒绝/双前端）通过；T-18 双前端已收口 | ADR-0022、ADR-0023、ADR-0024、ADR-0025 |
 
 ## 4. 非功能需求（NFR）
 
