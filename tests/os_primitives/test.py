@@ -10,6 +10,17 @@ COMPILER = os.environ.get("MATUM_COMPILER", "")
 if not COMPILER:
     COMPILER = os.path.join(root, "build", "matumc.exe")
 
+# 双前端约定差异（I-05 / ADR-0024 决策 4）：自举前端（bootstrap/l2_stage3.exe）
+# 不实现 --ir 转储，且 -S 输出路径与符号命名约定和 C11 前端不同。IS_L2 用于在
+# 直跑 l2_stage3.exe 时跳过 C11 专属用例或适配其 CLI。
+L2_COMPILER = os.path.join(root, "bootstrap", "l2_stage3.exe")
+# Windows 盘符大小写不敏感：os.path.abspath 不会归一化盘符大小写，
+# 需用 os.path.normcase 后再比较，否则 env 的小写 c: 与 __file__ 的大写 C:
+# 会被误判为不同路径，导致 IS_L2 与 L2 段条件判定错误。
+IS_L2 = (os.path.isfile(L2_COMPILER)
+         and os.path.normcase(os.path.abspath(L2_COMPILER))
+         == os.path.normcase(os.path.abspath(COMPILER)))
+
 TMP_BASE = os.path.join(root, "tests", "_test_tmp", "os_primitives")
 os.makedirs(TMP_BASE, exist_ok=True)
 
@@ -92,26 +103,35 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
             "}\n"
         )
     probe_asm = os.path.join(tmp, "volatile_probe.asm")
-    cmd = [COMPILER, "--ir", "-S", "-c", probe_asm, probe_src]
-    rc, out, dur = run_cmd(cmd)
-    ok = (rc == 0) and ("load_ind.volatile" in out) and ("store_ind.volatile" in out)
-    record("os_primitives/ir_volatile_flag", "ir",
-           "load_ind.volatile + store_ind.volatile in --ir dump",
-           f"exit={rc}, load={'load_ind.volatile' in out}, store={'store_ind.volatile' in out}",
-           ok, dur, probe_src, " ".join(cmd), out)
+    if IS_L2:
+        print("[skip] os_primitives/ir_volatile_flag 需要 C11 前端 --ir 转储（自举前端不支持）")
+    else:
+        cmd = [COMPILER, "--ir", "-S", "-c", probe_asm, probe_src]
+        rc, out, dur = run_cmd(cmd)
+        ok = (rc == 0) and ("load_ind.volatile" in out) and ("store_ind.volatile" in out)
+        record("os_primitives/ir_volatile_flag", "ir",
+               "load_ind.volatile + store_ind.volatile in --ir dump",
+               f"exit={rc}, load={'load_ind.volatile' in out}, store={'store_ind.volatile' in out}",
+               ok, dur, probe_src, " ".join(cmd), out)
 
     # 4: -S asm: direct mov-based load/store with no helper call.
-    # 检查范围限定在被测函数 matum_fn_probe 的 PROC..ENDP 体内（整份 asm 含
-    # 入口胶水与运行时的 call，不属于 volatile 降级本身）。
+    # 检查范围限定在被测函数 probe 的 PROC..ENDP 体内（整份 asm 含入口胶水与
+    # 运行时的 call，不属于 volatile 降级本身）。C11 前端符号名为
+    # "matum_fn_probe"，自举前端为 "probe"。
     asm_path = os.path.join(tmp, "volatile_probe_plain.asm")
-    cmd = [COMPILER, "-S", "-c", asm_path, probe_src]
+    if IS_L2:
+        cmd = [COMPILER, "-S", asm_path, probe_src]
+        fn_open, fn_close = "\nprobe PROC", "\nprobe ENDP"
+    else:
+        cmd = [COMPILER, "-S", "-c", asm_path, probe_src]
+        fn_open, fn_close = "matum_fn_probe PROC", "matum_fn_probe ENDP"
     rc, out, dur = run_cmd(cmd)
     asm_txt = ""
     if os.path.exists(asm_path):
         asm_txt = open(asm_path, "r", encoding="utf-8", errors="replace").read()
     body = ""
-    start = asm_txt.find("matum_fn_probe PROC")
-    end = asm_txt.find("matum_fn_probe ENDP")
+    start = asm_txt.find(fn_open)
+    end = asm_txt.find(fn_close)
     if start >= 0 and end > start:
         body = asm_txt[start:end].lower()
     ok = (rc == 0) and (body != "") and ("word ptr" in body) and ("call " not in body)
@@ -139,25 +159,33 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
             "}\n"
         )
     atomic_asm = os.path.join(tmp, "atomic_probe.asm")
-    cmd = [COMPILER, "--ir", "-S", "-c", atomic_asm, atomic_src]
-    rc, out, dur = run_cmd(cmd)
-    markers = ["load_ind.atomic", "store_ind.atomic", "atomic_fetch_add",
-               "atomic_exchange", "atomic_compare_exchange", "fence"]
-    missing = [m for m in markers if m not in out]
-    ok = (rc == 0) and not missing
-    record("os_primitives/ir_atomic_markers", "ir",
-           "all atomic/fence IR markers in --ir dump",
-           f"exit={rc}, missing={missing}", ok, dur, atomic_src, " ".join(cmd), out)
+    if IS_L2:
+        print("[skip] os_primitives/ir_atomic_markers 需要 C11 前端 --ir 转储（自举前端不支持）")
+    else:
+        cmd = [COMPILER, "--ir", "-S", "-c", atomic_asm, atomic_src]
+        rc, out, dur = run_cmd(cmd)
+        markers = ["load_ind.atomic", "store_ind.atomic", "atomic_fetch_add",
+                   "atomic_exchange", "atomic_compare_exchange", "fence"]
+        missing = [m for m in markers if m not in out]
+        ok = (rc == 0) and not missing
+        record("os_primitives/ir_atomic_markers", "ir",
+               "all atomic/fence IR markers in --ir dump",
+               f"exit={rc}, missing={missing}", ok, dur, atomic_src, " ".join(cmd), out)
 
     atomic_asm2 = os.path.join(tmp, "atomic_probe_plain.asm")
-    cmd = [COMPILER, "-S", "-c", atomic_asm2, atomic_src]
+    if IS_L2:
+        cmd = [COMPILER, "-S", atomic_asm2, atomic_src]
+        fn_open, fn_close = "\nprobe PROC", "\nprobe ENDP"
+    else:
+        cmd = [COMPILER, "-S", "-c", atomic_asm2, atomic_src]
+        fn_open, fn_close = "matum_fn_probe PROC", "matum_fn_probe ENDP"
     rc, out, dur = run_cmd(cmd)
     asm_txt = ""
     if os.path.exists(atomic_asm2):
         asm_txt = open(atomic_asm2, "r", encoding="utf-8", errors="replace").read()
     body = ""
-    start = asm_txt.find("matum_fn_probe PROC")
-    end = asm_txt.find("matum_fn_probe ENDP")
+    start = asm_txt.find(fn_open)
+    end = asm_txt.find(fn_close)
     if start >= 0 and end > start:
         body = asm_txt[start:end].lower()
     need = ["lock xchg", "lock xadd", "lock cmpxchg", "mfence", "sete"]
@@ -253,8 +281,10 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
 
 # 双前端一致性（I-05 / ADR-0024 决策 4）：同一批语义用例用自举前端
 # bootstrap/l2_stage3.exe（由 bootstrap.ps1 -Mode l2 构建）再跑一遍。
-L2_COMPILER = os.path.join(root, "bootstrap", "l2_stage3.exe")
-if os.path.isfile(L2_COMPILER) and os.path.abspath(L2_COMPILER) != os.path.abspath(COMPILER):
+# （L2_COMPILER 已在文件顶部定义，此处复用。）
+if (os.path.isfile(L2_COMPILER)
+        and os.path.normcase(os.path.abspath(L2_COMPILER))
+        != os.path.normcase(os.path.abspath(COMPILER))):
     with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         for cname, rel, expect in run_cases:
             src = os.path.join(root, rel)
