@@ -38,6 +38,12 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "7`n42`n43`n20`n10`n20`n30`n2`n10`n10`n1`n9"
     }
+    @{
+        Name     = "arrays/test_global_ptr"
+        File     = "tests/arrays/test_global_ptr.mtm"
+        Type     = "run"
+        ExpectOutput = "17`n34`n51`n221`n238`n255`n16`n32"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Arrays"

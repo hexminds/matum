@@ -1,0 +1,29 @@
+// 全局指针解引用赋值/读取宽度回归（BUG：dereference(pointer(u8)) 曾发射 8 字节 mov qword）
+let g_byte_ptr: pointer(u8) = null;
+
+function main(): int {
+    let buf: u8[8];
+    g_byte_ptr = address(buf[0]);
+    buf[0] = 0xAA;
+    buf[1] = 0xBB;
+    buf[2] = 0xCC;
+    buf[3] = 0xDD;
+    buf[4] = 0xEE;
+    buf[5] = 0xFF;
+    buf[6] = 0x10;
+    buf[7] = 0x20;
+
+    dereference(g_byte_ptr) = 0x11;
+    dereference(g_byte_ptr + 1) = 0x22;
+    dereference(g_byte_ptr + 2) = 0x33;
+
+    print(buf[0]);
+    print(buf[1]);
+    print(buf[2]);
+    print(buf[3]);
+    print(buf[4]);
+    print(buf[5]);
+    print(buf[6]);
+    print(buf[7]);
+    return 0;
+}

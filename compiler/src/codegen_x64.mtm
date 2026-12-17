@@ -1612,7 +1612,7 @@ function expr_pointee_base_size(cg: pointer(CodegenCtx), idx: i32): i32 {
         let li: i32 = find_local_idx(cg, np.text_off, np.text_len);
         if (li >= 0) { return dereference(cg.loc_elem_sizes + li); }
         let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
-        if (gi >= 0) { return dereference(cg.glob_sizes + gi); }
+        if (gi >= 0) { return dereference(cg.glob_elem_sizes + gi); }
     } elseif (np.kind == ast::AST_CAST()) {
         return node_base_elem_size(cg, np);
     } elseif (np.kind == ast::AST_CALL()) {
@@ -1794,7 +1794,7 @@ function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
                 }
             } else {
                 let gi: i32 = find_global_idx(cg, base_np.text_off, base_np.text_len);
-                if (gi >= 0 && dereference(cg.glob_is_arr + gi) != 0) {
+                if (gi >= 0) {
                     elem_sz = dereference(cg.glob_elem_sizes + gi);
                 }
                 emit_expr(cg, np.a);
@@ -5539,7 +5539,7 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                     dereference(cg.glob_arr_lens + gi) = cp.arr_len;
                 } else {
                     dereference(cg.glob_is_arr + gi) = 0;
-                    dereference(cg.glob_elem_sizes + gi) = 8;
+                    dereference(cg.glob_elem_sizes + gi) = node_elem_size(address(cg), cp);
                     dereference(cg.glob_arr_lens + gi) = 0;
                 }
                 let gval: i64 = 0;
