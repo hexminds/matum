@@ -15,6 +15,10 @@
 # 它是判定通道的环境用例，必须入库（ADR-0014 / TC-0018）
 !tests/rom8086/*.asm
 
+# 例外：x64_os 套件里的**手写**异常跳板（isr.asm，非 .mtm 编译产物），
+# 是 0~31 号异常统一入口的汇编实现，必须入库（ADR-0023 / TC-0094）
+!tests/x64_os/kernel/isr.asm
+
 # 8086 ROM 目标的镜像产物（由 nasm 生成，可复现）
 tests/rom8086/*.bin
 

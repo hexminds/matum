@@ -124,8 +124,144 @@ if not os.path.isfile(vga_rom):
     vga_rom = os.path.join(bochs_dir, "VGABIOS-lgpl-latest")
 
 
+def pack_image(tmp, mbr_bin, ldr_bin, krn_exe, name="os.img"):
+    # Pack 10 MiB flat disk image (C=20, H=16, S=63 => 20160 sectors = 10321920 bytes)
+    with open(mbr_bin, "rb") as f:
+        mbr_bytes = f.read()
+    with open(ldr_bin, "rb") as f:
+        ldr_bytes = f.read()
+    with open(krn_exe, "rb") as f:
+        krn_bytes = f.read()
+
+    img_size = 20 * 16 * 63 * 512
+    img = bytearray(img_size)
+    img[0:len(mbr_bytes)] = mbr_bytes
+    img[512:512 + len(ldr_bytes)] = ldr_bytes
+    img[5 * 512:5 * 512 + len(krn_bytes)] = krn_bytes
+    os_img = os.path.join(tmp, name)
+    with open(os_img, "wb") as f:
+        f.write(img)
+    return os_img
+
+
+def boot_and_drive(tmp, os_img, steps):
+    """Boot os_img in Bochs, drive `steps` over COM1, return (serial_out, e9_text, dur, booted)."""
+    # Pick an unused local TCP port for COM1 socket-server
+    s_tmp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s_tmp.bind(("127.0.0.1", 0))
+    port = s_tmp.getsockname()[1]
+    s_tmp.close()
+
+    bochs_log = os.path.join(tmp, "bochs.log")
+    bochsrc = os.path.join(tmp, "os.bochsrc")
+    with open(bochsrc, "w", encoding="utf-8") as f:
+        f.write(
+            f"memory: guest=32, host=32\n"
+            f"romimage: file=\"{bios_rom}\"\n"
+            f"vgaromimage: file=\"{vga_rom}\"\n"
+            f"ata0: enabled=1, ioaddr1=0x1f0, ioaddr2=0x3f0, irq=14\n"
+            f"ata0-master: type=disk, path=\"{os_img}\", mode=flat, cylinders=20, heads=16, spt=63\n"
+            f"boot: disk\n"
+            f"com1: enabled=1, mode=socket-server, dev=127.0.0.1:{port}\n"
+            f"port_e9_hack: enabled=1, all_rings=1\n"
+            f"display_library: nogui\n"
+            f"panic: action=fatal\n"
+            f"error: action=report\n"
+            f"info: action=ignore\n"
+            f"debug: action=ignore\n"
+            f"log: \"{bochs_log}\"\n"
+        )
+
+    t0 = time.time()
+    proc = subprocess.Popen(
+        [BOCHS, "-q", "-f", bochsrc],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+        **no_window_kwargs(),
+    )
+
+    e9_chunks = []
+
+    def drain_e9():
+        try:
+            while True:
+                chunk = proc.stdout.read(256)
+                if not chunk:
+                    break
+                e9_chunks.append(chunk.decode("utf-8", errors="replace"))
+        except Exception:
+            pass
+
+    t_e9 = threading.Thread(target=drain_e9, daemon=True)
+    t_e9.start()
+
+    serial_out = ""
+
+    def read_until(marker, timeout_s=8.0):
+        nonlocal serial_out
+        end_t = time.time() + timeout_s
+        while time.time() < end_t:
+            if marker in serial_out:
+                return True
+            try:
+                data = sock.recv(4096)
+                if data:
+                    serial_out += data.decode("utf-8", errors="replace")
+                else:
+                    time.sleep(0.02)
+            except socket.timeout:
+                pass
+        return marker in serial_out
+
+    sock = None
+    deadline = time.time() + 10.0
+    while time.time() < deadline:
+        try:
+            sock = socket.create_connection(("127.0.0.1", port), timeout=1.0)
+            break
+        except OSError:
+            if proc.poll() is not None:
+                break
+            time.sleep(0.05)
+
+    booted = False
+    conn_status = "sock=none"
+    if sock is None:
+        log_tail = ""
+        try:
+            with open(bochs_log, "r", encoding="utf-8", errors="replace") as lf:
+                log_tail = lf.read()[-400:]
+        except Exception as _e:
+            log_tail = f"<log-read-error {_e!r}>"
+        conn_status = f"sock=none(proc_exit={proc.poll()}) log={log_tail!r}"
+    else:
+        sock.settimeout(0.2)
+        booted = read_until("matum> ", 8.0)
+        conn_status = "booted" if booted else f"no-prompt(len={len(serial_out)})"
+        if booted:
+            for send, marker, timeout in steps:
+                sock.sendall(send)
+                read_until(marker, timeout)
+
+    try:
+        proc.kill()
+        proc.wait(timeout=3)
+    except Exception:
+        pass
+    if sock is not None:
+        try:
+            sock.close()
+        except Exception:
+            pass
+    t_e9.join(timeout=1.0)
+    dur_run = time.time() - t0
+    e9_text = "".join(e9_chunks)
+    return serial_out, e9_text, dur_run, booted, conn_status
+
+
 def run_group(compiler, prefix):
-    """Build and boot the same kernel with one compiler; record 3 cases."""
+    """Build and boot the same kernel with one compiler; record shell + exception cases."""
     with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         mbr_bin = os.path.join(tmp, "mbr.bin")
         ldr_bin = os.path.join(tmp, "loader.bin")
@@ -133,7 +269,6 @@ def run_group(compiler, prefix):
         krn_asm = os.path.join(tmp, "kernel.asm")
         krn_obj = os.path.join(tmp, "kernel.obj")
         krn_exe = os.path.join(tmp, "kernel.exe")
-        os_img = os.path.join(tmp, "os.img")
 
         # 1. Assemble bootloader + ISR + compile Matum kernel + link PE64
         rc1, out1, d1 = run_tool([TATUM, "--syntax=nasm", "-f", "bin", "-o", mbr_bin, os.path.join(SUITE_DIR, "boot", "mbr.asm")])
@@ -156,129 +291,20 @@ def run_group(compiler, prefix):
         )
 
         if build_ok:
-            # Pack 10 MiB flat disk image (C=20, H=16, S=63 => 20160 sectors = 10321920 bytes)
-            with open(mbr_bin, "rb") as f:
-                mbr_bytes = f.read()
-            with open(ldr_bin, "rb") as f:
-                ldr_bytes = f.read()
-            with open(krn_exe, "rb") as f:
-                krn_bytes = f.read()
+            # Bochs locks the disk image exclusively; give each boot its own file
+            # so a freshly-killed VM cannot block the next launch with "image locked".
+            os_img = pack_image(tmp, mbr_bin, ldr_bin, krn_exe, "os.img")
+            os_img_ud = pack_image(tmp, mbr_bin, ldr_bin, krn_exe, "os_ud.img")
+            os_img_pf = pack_image(tmp, mbr_bin, ldr_bin, krn_exe, "os_pf.img")
 
-            img_size = 20 * 16 * 63 * 512
-            img = bytearray(img_size)
-            img[0:len(mbr_bytes)] = mbr_bytes
-            img[512:512 + len(ldr_bytes)] = ldr_bytes
-            img[5 * 512:5 * 512 + len(krn_bytes)] = krn_bytes
-            with open(os_img, "wb") as f:
-                f.write(img)
-
-            # Pick an unused local TCP port for COM1 socket-server
-            s_tmp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            s_tmp.bind(("127.0.0.1", 0))
-            port = s_tmp.getsockname()[1]
-            s_tmp.close()
-
-            bochs_log = os.path.join(tmp, "bochs.log")
-            bochsrc = os.path.join(tmp, "os.bochsrc")
-            with open(bochsrc, "w", encoding="utf-8") as f:
-                f.write(
-                    f"memory: guest=32, host=32\n"
-                    f"romimage: file=\"{bios_rom}\"\n"
-                    f"vgaromimage: file=\"{vga_rom}\"\n"
-                    f"ata0: enabled=1, ioaddr1=0x1f0, ioaddr2=0x3f0, irq=14\n"
-                    f"ata0-master: type=disk, path=\"{os_img}\", mode=flat, cylinders=20, heads=16, spt=63\n"
-                    f"boot: disk\n"
-                    f"com1: enabled=1, mode=socket-server, dev=127.0.0.1:{port}\n"
-                    f"port_e9_hack: enabled=1, all_rings=1\n"
-                    f"display_library: nogui\n"
-                    f"panic: action=fatal\n"
-                    f"error: action=report\n"
-                    f"info: action=ignore\n"
-                    f"debug: action=ignore\n"
-                    f"log: \"{bochs_log}\"\n"
-                )
-
-            t0 = time.time()
-            proc = subprocess.Popen(
-                [BOCHS, "-q", "-f", bochsrc],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL,
-                **no_window_kwargs(),
-            )
-
-            e9_chunks = []
-
-            def drain_e9():
-                try:
-                    while True:
-                        chunk = proc.stdout.read(256)
-                        if not chunk:
-                            break
-                        e9_chunks.append(chunk.decode("utf-8", errors="replace"))
-                except Exception:
-                    pass
-
-            t_e9 = threading.Thread(target=drain_e9, daemon=True)
-            t_e9.start()
-
-            serial_out = ""
-
-            def read_until(marker, timeout_s=8.0):
-                nonlocal serial_out
-                end_t = time.time() + timeout_s
-                while time.time() < end_t:
-                    if marker in serial_out:
-                        return True
-                    try:
-                        data = sock.recv(4096)
-                        if data:
-                            serial_out += data.decode("utf-8", errors="replace")
-                        else:
-                            time.sleep(0.02)
-                    except socket.timeout:
-                        pass
-                return marker in serial_out
-
-            sock = None
-            deadline = time.time() + 10.0
-            while time.time() < deadline:
-                try:
-                    sock = socket.create_connection(("127.0.0.1", port), timeout=1.0)
-                    break
-                except OSError:
-                    if proc.poll() is not None:
-                        break
-                    time.sleep(0.05)
-
-            if sock is not None:
-                sock.settimeout(0.2)
-
-                booted = read_until("matum> ", 8.0)
-                if booted:
-                    sock.sendall(b"help\n")
-                    read_until("Commands: help clear echo mem info halt reboot", 3.0)
-                    sock.sendall(b"info\n")
-                    read_until("Long Mode (64-bit)", 3.0)
-                    sock.sendall(b"mem\n")
-                    read_until("Usable RAM:", 3.0)
-                    sock.sendall(b"echo hello_matum_x64\n")
-                    read_until("hello_matum_x64", 3.0)
-                    sock.sendall(b"halt\n")
-                    read_until("System halted.", 3.0)
-            try:
-                proc.kill()
-                proc.wait(timeout=3)
-            except Exception:
-                pass
-            if sock is not None:
-                try:
-                    sock.close()
-                except Exception:
-                    pass
-            t_e9.join(timeout=1.0)
-            dur_run = time.time() - t0
-            e9_text = "".join(e9_chunks)
+            # Boot 1: shell CLI acceptance
+            serial_out, e9_text, dur_run, _booted, _conn = boot_and_drive(tmp, os_img, [
+                (b"help\n", "Commands: help clear echo mem info halt reboot", 3.0),
+                (b"info\n", "Long Mode (64-bit)", 3.0),
+                (b"mem\n", "Usable RAM:", 3.0),
+                (b"echo hello_matum_x64\n", "hello_matum_x64", 3.0),
+                (b"halt\n", "System halted.", 3.0),
+            ])
 
             boot_ok = "Matum x64 OS booted in 64-bit Long Mode!" in serial_out
             record(
@@ -310,6 +336,40 @@ def run_group(compiler, prefix):
                 "tests/x64_os/kernel/kernel.mtm",
                 "COM1 interactive commands",
                 serial_out,
+            )
+
+            # Boot 2: #UD exception (no error code) via 'ud' command
+            serial_ud, _e9_ud, dur_ud, _booted_ud, conn_ud = boot_and_drive(tmp, os_img_ud, [
+                (b"ud\n", "vec=6", 3.0),
+            ])
+            ud_ok = "vec=6" in serial_ud
+            record(
+                prefix + "/exception_ud",
+                "x64_os",
+                "EXC vec=6 on COM1 after 'ud'",
+                "vec=6" if ud_ok else f"conn={conn_ud} serial={serial_ud[:400]!r}",
+                ud_ok,
+                dur_ud,
+                "tests/x64_os/kernel/kernel.mtm",
+                "COM1 'ud' triggers #UD",
+                serial_ud,
+            )
+
+            # Boot 3: #PF exception (error code) via 'pf' command
+            serial_pf, _e9_pf, dur_pf, _booted_pf, conn_pf = boot_and_drive(tmp, os_img_pf, [
+                (b"pf\n", "cr2=0xDEADBEEF", 3.0),
+            ])
+            pf_ok = "vec=14" in serial_pf and "cr2=0xDEADBEEF" in serial_pf
+            record(
+                prefix + "/exception_pf",
+                "x64_os",
+                "EXC vec=14 + PF cr2=0xDEADBEEF on COM1 after 'pf'",
+                "vec=14,cr2=0xDEADBEEF" if pf_ok else f"conn={conn_pf} serial={serial_pf[:400]!r}",
+                pf_ok,
+                dur_pf,
+                "tests/x64_os/kernel/kernel.mtm",
+                "COM1 'pf' triggers #PF",
+                serial_pf,
             )
 
 

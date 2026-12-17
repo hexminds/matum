@@ -9,6 +9,9 @@ extern function cpu_hlt(): void;
 extern function cpu_halt_loop(): void;
 extern function isr_irq1_addr(): u64;
 extern function isr_spurious_addr(): u64;
+extern function isr_exc_stub_table_addr(): u64;
+extern function read_cr2(): u64;
+extern function trigger_ud(): void;
 
 // ---- Global State ----
 let g_vga_row: i32 = 0;
@@ -198,6 +201,56 @@ function kput_hex(v: u64): void {
     }
 }
 
+// ---- InterruptFrame & exception dispatch ----
+// Layout must match isr_common_stub in isr.asm: after pushing the 15 GPRs
+// (rax first), offsets 0..119 hold r15..rax in reverse order, then vec(120),
+// err(128), rip(136), cs(144), rflags(152). Long-mode same-privilege exceptions
+// do not push SS/RSP.
+#[layout(C)]
+struct InterruptFrame {
+    r15: u64;
+    r14: u64;
+    r13: u64;
+    r12: u64;
+    r11: u64;
+    r10: u64;
+    r9: u64;
+    r8: u64;
+    rbp: u64;
+    rdi: u64;
+    rsi: u64;
+    rdx: u64;
+    rcx: u64;
+    rbx: u64;
+    rax: u64;
+    vec: u64;
+    err: u64;
+    rip: u64;
+    cs: u64;
+    rflags: u64;
+}
+
+export function isr_dispatch(frame: pointer(InterruptFrame)): void {
+    kputs("EXC vec=");
+    kput_u64(frame.vec);
+    kputs(" err=");
+    kput_u64(frame.err);
+    kputs(" rip=");
+    kput_hex(frame.rip);
+    kputs(" cs=");
+    kput_hex(frame.cs);
+    kputs(" rflags=");
+    kput_hex(frame.rflags);
+    kputs("\n");
+    if (frame.vec == cast(u64, 14)) {
+        kputs("PF cr2=");
+        kput_hex(read_cr2());
+        kputs("\n");
+    }
+    kputs("Fatal exception: kernel halted.\n");
+    cpu_halt_loop();
+}
+
 // ---- 64-bit IDT & 8259 PIC ----
 function idt_set_gate(vec: i32, handler: u64): void {
     let lo: u64 = (handler & cast(u64, 0xFFFF)) |
@@ -236,6 +289,13 @@ function idt_init(): void {
         i = i + 1;
     }
     idt_set_gate(0x21, irq1_addr);
+
+    let exc_table: pointer(u64) = cast(pointer(u64), isr_exc_stub_table_addr());
+    let j: i32 = 0;
+    while (j < 32) {
+        idt_set_gate(j, dereference(exc_table + j));
+        j = j + 1;
+    }
 
     let limit_ptr: pointer(u16) = cast(pointer(u16), address(g_idtr[0]));
     dereference(limit_ptr) = cast(u16, 4095);
@@ -352,7 +412,7 @@ function cmd_mem(): void {
 function shell_exec(): void {
     if (g_cmd_len == 0) { return; }
     if (cmd_eq("help")) {
-        kputs("Commands: help clear echo mem info halt reboot\n");
+        kputs("Commands: help clear echo mem info halt reboot ud pf\n");
         return;
     }
     if (cmd_eq("clear")) {
@@ -389,6 +449,15 @@ function shell_exec(): void {
     }
     if (cmd_eq("echo")) {
         kputs("\n");
+        return;
+    }
+    if (cmd_eq("ud")) {
+        trigger_ud();
+        return;
+    }
+    if (cmd_eq("pf")) {
+        let fault_ptr: pointer(u64) = cast(pointer(u64), 0xDEADBEEF);
+        dereference(fault_ptr) = cast(u64, 0);
         return;
     }
     kputs("Unknown command: ");

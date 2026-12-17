@@ -1,7 +1,7 @@
 ---
 title: Matum + Tatum x64 操作系统内核与 Shell 开发计划（AI 接手指南）
 doc_id: OS_KERNEL_PLAN
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-17
@@ -42,13 +42,14 @@ source_of_truth: false
 - **T-19 已落地切片（`TC-0092`、`TC-0093`）**：
   - [ADR-0024](../adr/0024-volatile-memory-access-builtins.md)（`TC-0092`）：`volatile_read` / `volatile_write` 内建，IR 标记 `IRF_VOLATILE`（`.volatile`），x64 发射单条 `mov`。
   - [ADR-0025](../adr/0025-atomic-operations-and-memory-barrier-builtins.md)（`TC-0093`）：`atomic_load` / `atomic_store` / `atomic_fetch_add` / `atomic_exchange` / `atomic_compare_exchange` / `memory_barrier` 六个内建。
+- **T-20a（达成，`TC-0094`）**：0～31 号异常统一跳板与诊断转储——`isr.asm` 落地区分有/无 Error Code 的 32 个异常 stub + `isr_common_stub`（统一压入标准 `InterruptFrame` 后调用 `isr_dispatch`）+ `read_cr2`/`trigger_ud`；`kernel.mtm` 落地 `InterruptFrame` 结构与 `isr_dispatch`（对 `#DF`/`#GP`/`#PF` 打印 VEC/ERR/RIP/CS/RFLAGS 并在 `vec==14` 时打印 CR2 后停机）；Shell 新增 `ud`/`pf` 命令触发 `#UD`/`#PF` 供 Bochs 验收。
 
 ### 2.2 关键代码与测试入口
 | 资产 | 路径 | 说明 |
 | --- | --- | --- |
 | 16 位 MBR 引导 | `tests/x64_os/boot/mbr.asm` | 512B，`INT 13h AH=42h` 加载 `loader.bin` 与内核 |
 | 16→32→64 加载器 | `tests/x64_os/boot/loader.asm` | E820 探测（`0x5000`）、A20、4 级恒等页表（16MiB）、PE64 加载到 `0x100000` |
-| 汇编中断/I/O 胶水 | `tests/x64_os/kernel/isr.asm` | `lidt_load`、`outb`/`inb`、`cpu_sti`/`cli`/`hlt`、`isr_irq1_stub`（`iretq`） |
+| 汇编中断/I/O 胶水 | `tests/x64_os/kernel/isr.asm` | `lidt_load`、`outb`/`inb`、`cpu_sti`/`cli`/`hlt`、`isr_irq1_stub`（`iretq`）、0～31 号异常 stub + `isr_common_stub` + `read_cr2`/`trigger_ud` |
 | Matum x64 内核 | `tests/x64_os/kernel/kernel.mtm` | 8259 PIC、64 位 IDT、VGA `0xB8000`、COM1 `0x3F8`、PS/2 IRQ1 环形队列、基础 Shell |
 | Bochs 验收套件 | `tests/x64_os/test.py` | 镜像构建 + Bochs 3.1 无头串口验收（C11 + L2 双前端） |
 | 裸机与 OS 原语套件 | `tests/freestanding/`、`tests/os_primitives/` | 无宿主胶水汇编/COFF64、volatile/atomic 语义与诊断 |
@@ -82,7 +83,7 @@ source_of_truth: false
 
 | 切片 | 内容与范围 | 前置依赖 | 交付物 | 验收标准（可判定） |
 | --- | --- | --- | --- | --- |
-| **T-20a** 统一异常跳板与诊断转储 | 在 `isr.asm` 落地 0～31 号 CPU 异常统一入口（区分无/有 Error Code 向量，统一压入 `InterruptFrame` 调用 `isr_dispatch`）；在 `kernel.mtm` 实现 `#DF`/`#GP`/`#PF` 捕获并向 COM1/VGA 打印 `VEC`/`ERR`/`RIP`/`RSP`/`CR2` | `T-18`、`ADR-0023` | `isr.asm` + `kernel.mtm` 异常模块 + `tests/x64_os/` 故意触发 `#PF` 或 `#UD` 验证用例 | Bochs 串口输出匹配异常向量号与故障地址，不发生静默 Triple Fault |
+| **T-20a** 统一异常跳板与诊断转储（TC-0094 已达成） | 在 `isr.asm` 落地 0～31 号 CPU 异常统一入口（区分无/有 Error Code 向量，统一压入 `InterruptFrame` 调用 `isr_dispatch`）；在 `kernel.mtm` 实现 `#DF`/`#GP`/`#PF` 捕获并向 COM1/VGA 打印 `VEC`/`ERR`/`RIP`/`RSP`/`CR2` | `T-18`、`ADR-0023` | `isr.asm` + `kernel.mtm` 异常模块 + `tests/x64_os/` 故意触发 `#PF` 或 `#UD` 验证用例 | Bochs 串口输出匹配异常向量号与故障地址，不发生静默 Triple Fault |
 | **T-20b** 物理页帧分配器（PMM） | 解析 `loader.asm` 写入 `0x5000` 的 E820 表，排除内核自身占用与低端保留区，实现 4 KiB 页帧位图分配器（`pmm_alloc_page` / `pmm_free_page` / 统计空闲页） | `T-20a` | `pmm.mtm` + Shell `mem` 命令增强（显示已用/空闲物理页） | 分配/释放/边界耗尽测试通过；Bochs `mem` 命令输出与 E820 可用内存一致 |
 | **T-20c** 动态虚拟内存（VMM）与内核堆 | 实现 4 级页表动态映射/解映射（`vmm_map_page` / `vmm_unmap_page` + `invlpg`）；实现内核堆分配器（`kmalloc`/`kfree`）对接 `T-19d` 堆钩子；内核迁移至高半核（若 `T-19e` 就绪） | `T-20b`、`T-19d` | `vmm.mtm` + `kheap.mtm` | 动态映射新虚拟页并读写成功；`unmap` 后访问触发 `T-20a` `#PF` 且 `CR2` 等于该地址；`new`/`delete` 在内核正常运作 |
 
