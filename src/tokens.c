@@ -53,6 +53,7 @@ const char *tok_type_name(TokenType type) {
         case TOK_STRUCT:    return "STRUCT";
         case TOK_CLASS:     return "CLASS";
         case TOK_ENUM:      return "ENUM";
+        case TOK_TYPE:      return "TYPE";
         case TOK_NEW:       return "NEW";
         case TOK_DELETE:    return "DELETE";
         case TOK_ASM:       return "ASM";

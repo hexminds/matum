@@ -57,6 +57,7 @@ typedef enum {
     TOK_STRUCT,
     TOK_CLASS,
     TOK_ENUM,
+    TOK_TYPE,       /* type 别名/参数化类型声明（ADR-0028） */
     TOK_NEW,
     TOK_DELETE,
     TOK_ASM,        /* 内联汇编: asm { ... } */

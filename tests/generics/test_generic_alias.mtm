@@ -1,0 +1,15 @@
+// tests/generics/test_generic_alias.mtm — type 参数化结构体别名 + 别名到实例化
+type Pair[T] = struct {
+    first: T;
+    second: T;
+};
+
+type IntPair = Pair[i32];
+
+function main(): i32 {
+    static_assert(size_of(Pair[i32]) == 8);
+    static_assert(size_of(Pair[i64]) == 16);
+    static_assert(size_of(IntPair) == 8);
+    println(1);
+    return 0;
+}

@@ -14,6 +14,9 @@ Parser *parser_new(Token **tokens, int count, const char *path) {
     p->import_alias_count = 0;
     for (int i = 0; i < PARSER_MAX_IMPORT_ALIASES; i++)
         p->import_aliases[i] = NULL;
+    p->type_param_count = 0;
+    for (int i = 0; i < PARSER_MAX_TYPE_PARAMS; i++)
+        p->type_param_names[i] = NULL;
     return p;
 }
 
@@ -22,6 +25,8 @@ void parser_free(Parser *p) {
         return;
     for (int i = 0; i < p->import_alias_count; i++)
         free(p->import_aliases[i]);
+    for (int i = 0; i < p->type_param_count; i++)
+        free(p->type_param_names[i]);
     free(p);
 }
 
@@ -103,6 +108,30 @@ static void parser_record_import_alias(Parser *p, char *alias) {
         free(alias);
 }
 
+/* 在当前类型参数作用域内按名字查找类型参数下标（ADR-0028），未找到返回 -1。 */
+static int parser_type_param_index(Parser *p, const char *name) {
+    for (int i = 0; i < p->type_param_count; i++) {
+        if (strcmp(p->type_param_names[i], name) == 0)
+            return i;
+    }
+    return -1;
+}
+
+static void parser_push_type_param(Parser *p, const char *name) {
+    if (p->type_param_count >= PARSER_MAX_TYPE_PARAMS)
+        return;
+    p->type_param_names[p->type_param_count++] = strdup(name);
+}
+
+/* 弹出并释放自 saved_count 之后压入的类型参数（模板体解析结束后恢复外层作用域）。 */
+static void parser_pop_type_params(Parser *p, int saved_count) {
+    while (p->type_param_count > saved_count) {
+        p->type_param_count--;
+        free(p->type_param_names[p->type_param_count]);
+        p->type_param_names[p->type_param_count] = NULL;
+    }
+}
+
 static char *join_qualified_name(const char *left, const char *right) {
     size_t size = strlen(left) + strlen(right) + 2;
     char *name = (char *)malloc(size);
@@ -156,8 +185,9 @@ static Token *expect(Parser *p, TokenType type, const char *msg) {
 }
 
 static int module_name_token(TokenType type) {
+    /* TOK_TYPE 允许出现在模块名片段中（如 ns.type-beta），避免新增关键字破坏既有模块名 */
     return type == TOK_IDENT || type == TOK_NUMBER || type == TOK_FLOAT ||
-           type == TOK_MINUS || type == TOK_DOT;
+           type == TOK_TYPE || type == TOK_MINUS || type == TOK_DOT;
 }
 
 static int valid_module_name(const char *name) {
@@ -241,6 +271,10 @@ static ASTNode *parse_func_def(Parser *p, int is_exported);
 static VarType parse_type_spec(Parser *p);
 static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out);
 static ASTNode *parse_method(Parser *p, const char *class_name);
+static void parse_struct_body(Parser *p, ASTNode *decl, const char *owner_name);
+static ASTNode *parse_type_decl(Parser *p);
+static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out);
+static void free_type_args(TypeArg **args, int count);
 
 static ASTNode *parse_struct_decl(Parser *p) {
     Token *keyword = advance(p); /* 吞掉 struct/class */
@@ -277,6 +311,14 @@ static ASTNode *parse_struct_decl(Parser *p) {
         }
     }
 
+    parse_struct_body(p, decl, name->literal);
+    struct_registry_register(decl, p->path);
+    return decl;
+}
+
+/* 解析 struct/class 体（从 { 到 }），不注册 registry；owner_name 用于类内方法归属。 */
+static void parse_struct_body(Parser *p, ASTNode *decl, const char *owner_name) {
+    int is_class = decl->is_class;
     expect(p, TOK_LBRACE, "{");
 
     while (current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {
@@ -312,7 +354,7 @@ static ASTNode *parse_struct_decl(Parser *p) {
                     diag_error(p->path, current(p)->line, 0, "methods are only allowed in class");
                     p->had_error = 1;
                 }
-                ASTNode *method = parse_method(p, name->literal);
+                ASTNode *method = parse_method(p, owner_name);
                 if (method) {
                     if (method->func_ret_type == TYPE_VOID) {
                         diag_error(p->path, method->line, 0,
@@ -331,7 +373,7 @@ static ASTNode *parse_struct_decl(Parser *p) {
                 diag_error(p->path, current(p)->line, 0, "methods are only allowed in class");
                 p->had_error = 1;
             }
-            ASTNode *method = parse_method(p, name->literal);
+            ASTNode *method = parse_method(p, owner_name);
             if (method)
                 ast_struct_add_method(decl, method);
             continue;
@@ -360,7 +402,136 @@ static ASTNode *parse_struct_decl(Parser *p) {
     }
 
     expect(p, TOK_RBRACE, "}");
-    struct_registry_register(decl, p->path);
+}
+
+/* 解析方括号类型实参列表 [T1, T2, ...]（ADR-0028），括号须已在当前位置。 */
+static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out) {
+    *args_out = NULL;
+    *count_out = 0;
+    expect(p, TOK_LBRACKET, "[");
+    int cap = 0, count = 0;
+    TypeArg *args = NULL;
+    if (current(p)->type != TOK_RBRACKET) {
+        for (;;) {
+            char *sname = NULL;
+            VarType t = parse_type_spec_with_struct(p, &sname);
+            if (type_is_param(t) || type_is_param_ptr(t)) {
+                diag_error(p->path, current(p)->line, 0,
+                           "type argument must be a concrete type");
+                p->had_error = 1;
+                free(sname);
+                sname = NULL;
+                t = TYPE_VOID;
+            }
+            if (t != TYPE_STRUCT && t != TYPE_ENUM) {
+                free(sname);
+                sname = NULL;
+            }
+            if (t == TYPE_STRUCT && sname && struct_registry_lookup(sname) == NULL) {
+                diag_error(p->path, current(p)->line, 0,
+                           "unknown type '%s'", sname);
+                p->had_error = 1;
+                free(sname);
+                sname = NULL;
+                t = TYPE_VOID;
+            }
+            if (count >= cap) {
+                cap = cap ? cap * 2 : 4;
+                args = (TypeArg *)realloc(args, sizeof(TypeArg) * (size_t)cap);
+            }
+            args[count].type = t;
+            args[count].type_name = sname;
+            count++;
+            if (current(p)->type != TOK_COMMA)
+                break;
+            advance(p);
+        }
+    }
+    expect(p, TOK_RBRACKET, "]");
+    *args_out = args;
+    *count_out = count;
+}
+
+static void free_type_args(TypeArg **args, int count) {
+    if (!args || !*args)
+        return;
+    for (int i = 0; i < count; i++)
+        free((*args)[i].type_name);
+    free(*args);
+    *args = NULL;
+}
+
+/* type Name[T1,...] = <type-expr> （ADR-0028）：
+ * 体为 struct { ... } 时是参数化模板；否则为普通别名（含别名实例 Other[U]）。 */
+static ASTNode *parse_type_decl(Parser *p) {
+    Token *kw = advance(p); /* 吞掉 type */
+    Token *name = expect(p, TOK_IDENT, "type alias name");
+    if (!name || name->type != TOK_IDENT)
+        return NULL;
+
+    ASTNode *decl = ast_new_type_decl(name->literal);
+    decl->line = kw->line;
+
+    int saved = p->type_param_count;
+    if (current(p)->type == TOK_LBRACKET) {
+        advance(p); /* 吞掉 [ */
+        if (current(p)->type != TOK_RBRACKET) {
+            for (;;) {
+                Token *tp = expect(p, TOK_IDENT, "type parameter name");
+                if (!tp || tp->type != TOK_IDENT)
+                    break;
+                if (parser_type_param_index(p, tp->literal) >= 0) {
+                    diag_error(p->path, tp->line, 0,
+                               "duplicate type parameter '%s'", tp->literal);
+                    p->had_error = 1;
+                }
+                if (decl->type_param_count < PARSER_MAX_TYPE_PARAMS) {
+                    if (decl->type_param_count == 0)
+                        decl->type_params =
+                            (char **)malloc(sizeof(char *) * PARSER_MAX_TYPE_PARAMS);
+                    decl->type_params[decl->type_param_count++] = strdup(tp->literal);
+                    parser_push_type_param(p, tp->literal);
+                } else {
+                    diag_error(p->path, tp->line, 0, "too many type parameters");
+                    p->had_error = 1;
+                }
+                if (current(p)->type != TOK_COMMA)
+                    break;
+                advance(p);
+            }
+        }
+        expect(p, TOK_RBRACKET, "]");
+    }
+    expect(p, TOK_ASSIGN, "=");
+
+    if (current(p)->type == TOK_STRUCT) {
+        Token *skw = advance(p); /* 吞掉 struct */
+        Token *sname = NULL;
+        if (current(p)->type == TOK_IDENT)
+            sname = advance(p);
+        ASTNode *body = ast_new_struct_decl(sname ? sname->literal : name->literal);
+        body->line = skw->line;
+        parse_struct_body(p, body, name->literal);
+        decl->type_body = body;
+    } else {
+        char *sname = NULL;
+        VarType t = parse_type_spec_with_struct(p, &sname);
+        if (type_is_param(t) || type_is_param_ptr(t)) {
+            diag_error(p->path, kw->line, 0,
+                       "type alias target cannot be a bare type parameter");
+            p->had_error = 1;
+            free(sname);
+            sname = NULL;
+            t = TYPE_VOID;
+        }
+        decl->alias_target_type = t;
+        decl->alias_target_struct = sname;
+    }
+
+    expect(p, TOK_SEMICOLON, ";");
+
+    parser_pop_type_params(p, saved);
+    type_alias_register(decl);
     return decl;
 }
 
@@ -705,6 +876,26 @@ static ASTNode *parse_primary(Parser *p) {
             result = at_line(ast_new_field_access(result, field->literal), field->line);
         }
 
+        /* turbofish（ADR-0028）：值位置禁用 `expr::[T]` 显式类型实参，
+         * 泛型实参一律从实参推断；需显式指定时用局部类型标注。 */
+        if (current(p)->type == TOK_SCOPE) {
+            Token *st = advance(p); /* 吞掉 :: */
+            diag_error(p->path, st->line, 0,
+                       "turbofish syntax ('::[type]') is not supported; annotate the variable type instead");
+            p->had_error = 1;
+            if (current(p)->type == TOK_LBRACKET) {
+                int depth = 1;
+                advance(p);
+                while (depth > 0 && current(p)->type != TOK_EOF) {
+                    TokenType bt = current(p)->type;
+                    if (bt == TOK_LBRACKET) depth++;
+                    else if (bt == TOK_RBRACKET) depth--;
+                    if (depth == 0) { advance(p); break; }
+                    advance(p);
+                }
+            }
+        }
+
         /* 数组访问: expr[expression_index] */
         if (current(p)->type == TOK_LBRACKET) {
             advance(p); /* 吞掉 [ */
@@ -1011,6 +1202,58 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
             free(name);
             name = qualified;
         }
+        /* 类型参数（ADR-0028）：模板体内的 T 直接解析为类型参数。 */
+        int tp = parser_type_param_index(p, name);
+        if (tp >= 0) {
+            free(name);
+            if (struct_name_out)
+                *struct_name_out = NULL;
+            return type_make_param(tp);
+        }
+
+        /* type 别名（ADR-0028）：参数化别名需方括号类型实参触发实例化；
+         * 无参别名直接展开为目标类型。 */
+        TypeAliasDef *alias = type_alias_lookup(name);
+        if (alias) {
+            if (alias->param_count == 0) {
+                free(name);
+                if (struct_name_out)
+                    *struct_name_out = alias->alias_struct
+                        ? strdup(alias->alias_struct) : NULL;
+                return alias->alias_type;
+            }
+            if (current(p)->type == TOK_LBRACKET) {
+                TypeArg *args = NULL;
+                int arg_count = 0;
+                parse_type_arg_list(p, &args, &arg_count);
+                char *inst_name = generic_struct_instantiate(alias, args, arg_count);
+                free_type_args(&args, arg_count);
+                free(name);
+                if (!inst_name) {
+                    diag_error(p->path, first->line, 0,
+                               "type alias '%s' expects %d type argument(s), got %d",
+                               first->literal, alias->param_count, arg_count);
+                    p->had_error = 1;
+                    if (struct_name_out)
+                        *struct_name_out = NULL;
+                    return TYPE_VOID;
+                }
+                if (struct_name_out)
+                    *struct_name_out = inst_name;
+                else
+                    free(inst_name);
+                return TYPE_STRUCT;
+            }
+            diag_error(p->path, first->line, 0,
+                       "type alias '%s' requires %d type argument(s)",
+                       first->literal, alias->param_count);
+            p->had_error = 1;
+            free(name);
+            if (struct_name_out)
+                *struct_name_out = NULL;
+            return TYPE_VOID;
+        }
+
         int is_enum = enum_registry_lookup(name) != NULL;
         if (struct_name_out)
             *struct_name_out = name;
@@ -1469,6 +1712,40 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
 
     expect(p, TOK_FUNCTION, "function");
     Token *name = expect(p, TOK_IDENT, "function name");
+
+    /* 泛型函数类型参数（ADR-0028）：fn name[T1, ...](...) */
+    int saved = p->type_param_count;
+    char **func_type_params = NULL;
+    int func_type_param_count = 0;
+    if (current(p)->type == TOK_LBRACKET) {
+        advance(p); /* 吞掉 [ */
+        if (current(p)->type != TOK_RBRACKET) {
+            for (;;) {
+                Token *tp = expect(p, TOK_IDENT, "type parameter name");
+                if (!tp || tp->type != TOK_IDENT)
+                    break;
+                if (parser_type_param_index(p, tp->literal) >= 0) {
+                    diag_error(p->path, tp->line, 0,
+                               "duplicate type parameter '%s'", tp->literal);
+                    p->had_error = 1;
+                }
+                if (func_type_param_count < PARSER_MAX_TYPE_PARAMS) {
+                    if (func_type_param_count == 0)
+                        func_type_params = (char **)malloc(sizeof(char *) * PARSER_MAX_TYPE_PARAMS);
+                    func_type_params[func_type_param_count++] = strdup(tp->literal);
+                    parser_push_type_param(p, tp->literal);
+                } else {
+                    diag_error(p->path, tp->line, 0, "too many type parameters");
+                    p->had_error = 1;
+                }
+                if (current(p)->type != TOK_COMMA)
+                    break;
+                advance(p);
+            }
+        }
+        expect(p, TOK_RBRACKET, "]");
+    }
+
     expect(p, TOK_LPAREN, "(");
 
     ASTNode **params = NULL;
@@ -1511,6 +1788,10 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
                 if (ptype == TYPE_STRING) {
                     diag_error(p->path, current(p)->line, 0, "String[] parameters are not supported");
                     p->had_error = 1;
+                    parser_pop_type_params(p, saved);
+                    for (int fi = 0; fi < func_type_param_count; fi++)
+                        free(func_type_params[fi]);
+                    free(func_type_params);
                     return NULL;
                 }
                 advance(p);
@@ -1543,6 +1824,9 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
         decl->param_struct_names = param_struct_names;
         decl->ret_struct_name = ret_struct_name;
         decl->is_exported = is_exported;
+        decl->func_type_params = func_type_params;
+        decl->func_type_param_count = func_type_param_count;
+        parser_pop_type_params(p, saved);
         return decl;
     }
 
@@ -1554,6 +1838,9 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     decl->param_struct_names = param_struct_names;
     decl->ret_struct_name = ret_struct_name;
     decl->is_exported = is_exported;
+    decl->func_type_params = func_type_params;
+    decl->func_type_param_count = func_type_param_count;
+    parser_pop_type_params(p, saved);
     return decl;
 }
 
@@ -1871,6 +2158,13 @@ ASTNode *parser_parse_program(Parser *p) {
             decl->has_explicit_vis = 1;
             ast_add_stmt(program, decl);
             expect(p, TOK_SEMICOLON, ";");
+        } else if (t == TOK_TYPE) {
+            module_declaration_allowed = 0;
+            ASTNode *tdecl = parse_type_decl(p);
+            if (tdecl) {
+                tdecl->is_exported = 1;
+                ast_add_stmt(program, tdecl);
+            }
         } else if (is_struct_or_enum_keyword(p)) {
             module_declaration_allowed = 0;
             if (current(p)->type == TOK_ENUM) {

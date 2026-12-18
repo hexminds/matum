@@ -44,6 +44,7 @@ typedef enum {
     AST_NEW,            /* new ClassName(args) */
     AST_DELETE,         /* delete ptr; */
     AST_ASM,            /* asm { ... } 内联汇编（原始文本透传） */
+    AST_TYPE_DECL,      /* type Name[T...] = <type-expr>（ADR-0028） */
 } ASTNodeType;
 
 /* 变量类型 */
@@ -82,7 +83,19 @@ typedef enum {
 #define TYPE_FN_SIG_SHIFT 8
 #define TYPE_FN_SIG_MASK  0xFF
 
+/* 类型参数（ADR-0028）：value = TYPE_PARAM_FLAG | (index << 8)。
+ * pointer(T_k) 单独编码为 TYPE_PARAM_PTR_FLAG | (k << 8)，因为
+ * 类型参数本身无法塞进 TYPE_POINTER_FLAG 的 8 位 base 域。 */
+#define TYPE_PARAM_FLAG      0x40000
+#define TYPE_PARAM_PTR_FLAG  0x80000
+#define TYPE_PARAM_SHIFT     8
+#define TYPE_PARAM_MASK      0xFF
+
 int type_is_pointer(VarType type);
+int type_is_param(VarType type);
+int type_is_param_ptr(VarType type);
+VarType type_make_param(int index);
+int type_param_index(VarType type);
 VarType type_make_pointer(VarType pointee);
 VarType type_pointee(VarType pointer_type);
 int type_is_integer(VarType type);
@@ -234,6 +247,18 @@ typedef struct ASTNode {
     int new_arg_count;
     int new_has_parens;            /* 是否写了 ()；写了才尝试调用 init */
 
+    /* AST_TYPE_DECL（ADR-0028） */
+    char *type_decl_name;          /* 别名名 */
+    char **type_params;            /* 类型参数名列表（无参为 NULL） */
+    int type_param_count;
+    struct ASTNode *type_body;     /* 参数化 struct 模板（AST_STRUCT_DECL），普通别名为 NULL */
+    VarType alias_target_type;     /* 普通别名目标类型 */
+    char *alias_target_struct;     /* 普通别名目标结构体名（TYPE_STRUCT 时） */
+
+    /* AST_FUNC_DEF: 泛型函数模板的类型参数（普通函数为 NULL） */
+    char **func_type_params;       /* 类型参数名列表 */
+    int func_type_param_count;
+
 } ASTNode;
 
 /* 创建 AST 节点 */
@@ -284,6 +309,34 @@ ASTNode *ast_new_new(const char *class_name, ASTNode **args, int arg_count,
                      int has_parens);
 ASTNode *ast_new_delete(ASTNode *expr);
 ASTNode *ast_new_asm(const char *text);
+ASTNode *ast_new_type_decl(const char *name);
+
+/* 泛型单态化的类型实参：type 为具体类型，type_name 为 struct/enum 名（无则 NULL） */
+typedef struct {
+    VarType type;
+    char *type_name;   /* 拥有所有权 */
+} TypeArg;
+
+/* 深克隆 AST 并对类型参数做替换（ADR-0028 单态化）。 */
+ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int arg_count);
+
+/* type 别名注册表（ADR-0028）：参数化 struct 模板与无参别名 */
+typedef struct {
+    char *name;
+    char **param_names;         /* 参数化模板的类型参数名（无参为 NULL） */
+    int param_count;
+    ASTNode *template_struct;   /* 参数化 struct 的 AST_STRUCT_DECL 模板（无参为 NULL） */
+    VarType alias_type;         /* 无参别名目标类型 */
+    char *alias_struct;         /* 无参别名目标结构体名（TYPE_STRUCT 时） */
+} TypeAliasDef;
+
+void type_alias_register(ASTNode *type_decl);
+TypeAliasDef *type_alias_lookup(const char *name);
+/* 实例化参数化 struct 别名，返回具体结构体名（mangled）；失败返回 NULL 并置 had_error 语义。 */
+char *generic_struct_instantiate(TypeAliasDef *def, const TypeArg *args, int arg_count);
+/* 计算泛型实例的 mangled 名（base__T%08x，FNV-1a 32 位，仅由类型实参列表决定）。 */
+char *generic_mangled_name(const char *base, const TypeArg *args, int arg_count);
+void type_alias_reset(void);
 
 /* struct field management */
 void ast_struct_add_field(ASTNode *struct_decl, const char *name, VarType type,

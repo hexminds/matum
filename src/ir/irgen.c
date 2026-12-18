@@ -21,6 +21,7 @@
 static int g_irgen_error = 0;
 static IrProgram *P = NULL;
 static const char *g_src_path = NULL;   /* 输入文件路径，仅用于诊断定位 */
+static int g_user_stmt_start;             /* 用户语句起始下标（前向声明，定义见文末） */
 
 static int g_freestanding = 0;   /* 裸机模式：new/delete 强制要求分配器 */
 
@@ -84,6 +85,47 @@ typedef struct {
 static FunctionSymbol *g_functions = NULL;
 static int g_function_count = 0;
 static int g_function_cap = 0;
+
+/* ---- 泛型函数模板与单态化（ADR-0028） ---- */
+
+typedef struct {
+    ASTNode *decl;         /* 模板 AST_FUNC_DEF（含类型参数，不参与普通重载） */
+    int from_input;
+} GenericTemplate;
+
+static GenericTemplate *g_generic_templates = NULL;
+static int g_generic_template_count = 0;
+static int g_generic_template_cap = 0;
+
+typedef struct {
+    ASTNode *inst;         /* 已具体化、待降级的实例化函数 */
+    int from_input;
+} PendingInstantiation;
+
+static PendingInstantiation *g_pending_inst = NULL;
+static int g_pending_inst_count = 0;
+static int g_pending_inst_cap = 0;
+
+static GenericTemplate *generic_template_named(const char *name) {
+    for (int i = 0; i < g_generic_template_count; i++) {
+        if (strcmp(g_generic_templates[i].decl->func_name, name) == 0)
+            return &g_generic_templates[i];
+    }
+    return NULL;
+}
+
+static void generic_enqueue_inst(ASTNode *inst, int from_input) {
+    for (int i = 0; i < g_pending_inst_count; i++) {
+        if (g_pending_inst[i].inst == inst)
+            return;
+    }
+    g_pending_inst = (PendingInstantiation *)grow_array(
+        g_pending_inst, &g_pending_inst_cap, g_pending_inst_count + 1,
+        sizeof(PendingInstantiation));
+    g_pending_inst[g_pending_inst_count].inst = inst;
+    g_pending_inst[g_pending_inst_count].from_input = from_input;
+    g_pending_inst_count++;
+}
 
 /* ---- 局部变量环境（降级期使用，不包含栈偏移） ---- */
 
@@ -413,11 +455,23 @@ static void collect_symbols(ASTNode *program) {
     g_global_var_count = 0;
     g_function_count = 0;
     g_enum_constant_count = 0;
+    g_generic_template_count = 0;
     for (int i = 0; i < program->stmt_count; i++) {
         ASTNode *stmt = program->stmts[i];
         if (stmt->type == AST_FUNC_DEF) {
-            add_function_symbol(stmt);
-            add_name(&g_user_funcs, &g_user_func_count, &g_user_func_cap, stmt->func_name);
+            if (stmt->func_type_param_count > 0) {
+                /* 泛型函数模板：不参与普通重载，登记后等待实参推断单态化 */
+                g_generic_templates = (GenericTemplate *)grow_array(
+                    g_generic_templates, &g_generic_template_cap,
+                    g_generic_template_count + 1, sizeof(GenericTemplate));
+                g_generic_templates[g_generic_template_count].decl = stmt;
+                g_generic_templates[g_generic_template_count].from_input =
+                    (g_user_stmt_start >= 0 && i >= g_user_stmt_start);
+                g_generic_template_count++;
+            } else {
+                add_function_symbol(stmt);
+                add_name(&g_user_funcs, &g_user_func_count, &g_user_func_cap, stmt->func_name);
+            }
         } else if (stmt->type == AST_EXTERN_DECL) {
             add_function_symbol(stmt);
             if (stmt->is_extern_decl == 2)
@@ -816,8 +870,100 @@ static int expr_is_array_argument(GenCtx *cx, ASTNode *node) {
     return is_global_array(node->value);
 }
 
+static void free_inferred_type_args(TypeArg *args, int count) {
+    for (int i = 0; i < count; i++)
+        free(args[i].type_name);
+    free(args);
+}
+
+/* 由调用实参推断泛型函数模板的类型实参；冲突或无法确定时返回 NULL 并置错误。 */
+static TypeArg *infer_type_args(GenCtx *cx, ASTNode *tmpl,
+                                const ASTNode *call, int *out_count) {
+    *out_count = tmpl->func_type_param_count;
+    if (*out_count <= 0)
+        return NULL;
+    TypeArg *args = (TypeArg *)calloc((size_t)*out_count, sizeof(TypeArg));
+    int *seen = (int *)calloc((size_t)*out_count, sizeof(int));
+
+    for (int i = 0; i < call->arg_count && i < tmpl->param_count; i++) {
+        VarType pt = tmpl->param_types[i];
+        int is_ptr = 0;
+        if (type_is_param_ptr(pt))
+            is_ptr = 1;
+        else if (!type_is_param(pt))
+            continue;
+        int k = type_param_index(pt);
+        if (k < 0 || k >= *out_count)
+            continue;
+
+        VarType actual = expr_type_cx(cx, call->args[i]);
+        const char *actual_struct = expr_struct_name_cx(cx, call->args[i]);
+
+        VarType resolved = is_ptr
+            ? (type_is_pointer(actual) ? type_pointee(actual) : TYPE_VOID)
+            : actual;
+        const char *resolved_struct =
+            (resolved == TYPE_STRUCT || resolved == TYPE_ENUM) ? actual_struct : NULL;
+
+        if (seen[k]) {
+            if (args[k].type != resolved ||
+                !struct_names_equal(args[k].type_name, resolved_struct)) {
+                irgen_error_at(call, "conflicting inferred types for generic parameter");
+                free_inferred_type_args(args, *out_count);
+                free(seen);
+                return NULL;
+            }
+            continue;
+        }
+        seen[k] = 1;
+        args[k].type = resolved;
+        args[k].type_name = resolved_struct ? strdup(resolved_struct) : NULL;
+    }
+    free(seen);
+    return args;
+}
+
+/* 按实参实例化泛型函数；返回已注册的具体化函数声明（降级推迟到定点循环）。 */
+static ASTNode *instantiate_generic_function(GenCtx *cx, GenericTemplate *gt,
+                                             const ASTNode *call) {
+    int arg_count = 0;
+    TypeArg *args = infer_type_args(cx, gt->decl, call, &arg_count);
+    if (!args) {
+        irgen_error_at(call, "cannot infer type arguments for generic function");
+        return NULL;
+    }
+
+    char *mangled = generic_mangled_name(gt->decl->func_name, args, arg_count);
+    if (!mangled) {
+        free_inferred_type_args(args, arg_count);
+        return NULL;
+    }
+
+    ASTNode *existing = find_function_decl_named(mangled, NULL);
+    if (existing) {
+        free(mangled);
+        free_inferred_type_args(args, arg_count);
+        return existing;
+    }
+
+    ASTNode *inst = ast_clone_subst(gt->decl, args, arg_count);
+    free_inferred_type_args(args, arg_count);
+    if (!inst) {
+        free(mangled);
+        return NULL;
+    }
+    free(inst->func_name);
+    inst->func_name = mangled;
+    inst->func_type_param_count = 0;
+    inst->func_type_params = NULL;
+
+    add_function_symbol(inst);
+    add_name(&g_user_funcs, &g_user_func_count, &g_user_func_cap, inst->func_name);
+    generic_enqueue_inst(inst, gt->from_input);
+    return inst;
+}
+
 static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call) {
-    (void)cx;
     ASTNode *single_match = NULL;
     int overload_count = 0;
     for (int i = 0; i < g_function_count; i++) {
@@ -830,6 +976,9 @@ static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call) {
     if (overload_count == 0) {
         if (is_intrinsic(call->call_name))
             return NULL;
+        GenericTemplate *gt = generic_template_named(call->call_name);
+        if (gt)
+            return instantiate_generic_function(cx, gt, call);
         char msg[192];
         snprintf(msg, sizeof(msg), "call to undeclared function '%s'",
                  call->call_name ? call->call_name : "?");
@@ -2843,6 +2992,7 @@ IrProgram *irgen_build(ASTNode *program, int user_stmt_start,
     g_user_stmt_start = user_stmt_start;
     P = (IrProgram *)malloc(sizeof(IrProgram));
     memset(P, 0, sizeof(*P));
+    g_pending_inst_count = 0;
 
     collect_symbols(program);
 
@@ -2851,5 +3001,13 @@ IrProgram *irgen_build(ASTNode *program, int user_stmt_start,
         ir_add_extern(P, g_externs[i]);
 
     lower_program(program);
+
+    /* 泛型单态化定点（ADR-0028）：逐个降级被实例化的泛型函数；
+     * 降级过程中可能递归触发新的实例化，故用索引推进直到队列排空。 */
+    int gi = 0;
+    while (gi < g_pending_inst_count) {
+        PendingInstantiation pi = g_pending_inst[gi++];
+        lower_function(pi.inst, pi.from_input);
+    }
     return P;
 }

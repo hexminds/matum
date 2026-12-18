@@ -1,0 +1,12 @@
+// tests/generics/test_generic_id.mtm — 泛型函数 + 实参推断
+function id[T](x: T): T {
+    return x;
+}
+
+function main(): i32 {
+    let a: int = id(42);
+    let b: int = id(7);
+    println(a);
+    println(b);
+    return 0;
+}

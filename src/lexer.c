@@ -451,6 +451,7 @@ static Token *read_ident(Lexer *lex) {
     if (strcmp(buf, "struct") == 0) return token_new(TOK_STRUCT, buf, lex->line, start_col);
     if (strcmp(buf, "class") == 0) return token_new(TOK_CLASS, buf, lex->line, start_col);
     if (strcmp(buf, "enum") == 0)  return token_new(TOK_ENUM, buf, lex->line, start_col);
+    if (strcmp(buf, "type") == 0)  return token_new(TOK_TYPE, buf, lex->line, start_col);
     if (strcmp(buf, "new") == 0)    return token_new(TOK_NEW, buf, lex->line, start_col);
     if (strcmp(buf, "delete") == 0) return token_new(TOK_DELETE, buf, lex->line, start_col);
     return token_new(TOK_IDENT, buf, lex->line, start_col);
