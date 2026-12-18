@@ -214,6 +214,111 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         out,
     )
 
+    # 7. Heap-hook contract (ADR-0027 / TC-0098): user-provided malloc/realloc/
+    # free must emit unmangled PUBLIC symbols (not matum_fn_*), new/delete wire
+    # to call malloc/free, and no Win32 heap glue leaks into freestanding output.
+    hh_src = os.path.join(tmp, "heap_hook.mtm")
+    hh_asm = os.path.join(tmp, "heap_hook.asm")
+    with open(hh_src, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "class Box {\n"
+            "    v: int;\n"
+            "    function init(x: int): void { self.v = x; }\n"
+            "}\n"
+            "function malloc(size: usize): pointer(byte) {\n"
+            "    return cast(pointer(byte), 0x100000);\n"
+            "}\n"
+            "function realloc(p: pointer(byte), new_size: usize): pointer(byte) {\n"
+            "    return p;\n"
+            "}\n"
+            "function free(p: pointer(byte)): void {\n"
+            "    return;\n"
+            "}\n"
+            "function kernel_main(): int {\n"
+            "    let b: pointer(Box) = new Box(7);\n"
+            "    let q: pointer(byte) = realloc(cast(pointer(byte), b), 16);\n"
+            "    delete b;\n"
+            "    return 0;\n"
+            "}\n"
+        )
+    cmd = [COMPILER, "--target=x64-freestanding", "-S", "-c", hh_asm, hh_src]
+    rc, out, dur = run_cmd(cmd)
+    hh_txt = ""
+    if os.path.exists(hh_asm):
+        with open(hh_asm, "r", encoding="utf-8", errors="replace") as f:
+            hh_txt = f.read()
+    mangled = [s for s in ["matum_fn_malloc", "matum_fn_realloc", "matum_fn_free"]
+               if s in hh_txt]
+    glue = [s for s in ["GetProcessHeap", "HeapAlloc", "HeapFree", "ExitProcess"]
+            if s in hh_txt]
+    ok = ((rc == 0)
+          and ("PUBLIC malloc" in hh_txt)
+          and ("PUBLIC realloc" in hh_txt)
+          and ("PUBLIC free" in hh_txt)
+          and ("call malloc" in hh_txt)
+          and ("call realloc" in hh_txt)
+          and ("call free" in hh_txt)
+          and (len(mangled) == 0)
+          and (len(glue) == 0))
+    record(
+        "freestanding/heap_hook_unmangled_symbols",
+        "freestanding",
+        "exit=0, PUBLIC malloc/realloc/free (unmangled), call malloc/realloc/free, no Win32 heap glue",
+        f"exit={rc}, mangled={mangled}, glue={glue}",
+        ok,
+        dur,
+        hh_src,
+        " ".join(cmd),
+        out,
+    )
+
+    # 8-9. Heap-hook contract: using new/delete without the matching allocator
+    # in freestanding must fail with a readable compile_error (not an undefined
+    # symbol at link time).
+    diag = "freestanding target requires custom allocator (malloc/free) or avoid heap allocation"
+    for cname, body in [
+        ("heap_hook_missing_malloc",
+         "class Box {\n"
+         "    v: int;\n"
+         "    function init(x: int): void { self.v = x; }\n"
+         "}\n"
+         "function kernel_main(): int {\n"
+         "    let b: pointer(Box) = new Box(7);\n"
+         "    return 0;\n"
+         "}\n"),
+        ("heap_hook_missing_free",
+         "class Box {\n"
+         "    v: int;\n"
+         "    function init(x: int): void { self.v = x; }\n"
+         "}\n"
+         "function malloc(size: usize): pointer(byte) {\n"
+         "    return cast(pointer(byte), 0x100000);\n"
+         "}\n"
+         "function kernel_main(): int {\n"
+         "    let b: pointer(Box) = new Box(7);\n"
+         "    delete b;\n"
+         "    return 0;\n"
+         "}\n"),
+    ]:
+        src = os.path.join(tmp, cname + ".mtm")
+        asm = os.path.join(tmp, cname + ".asm")
+        with open(src, "w", encoding="utf-8", newline="\n") as f:
+            f.write(body)
+        cmd = [COMPILER, "--target=x64-freestanding", "-S", "-c", asm, src]
+        rc, out, dur = run_cmd(cmd)
+        ok = (rc != 0) and (diag in out)
+        record(
+            "freestanding/" + cname,
+            "compile_error",
+            f"non-zero exit + {diag!r}",
+            f"exit={rc}, contains={diag in out}",
+            ok,
+            dur,
+            src,
+            " ".join(cmd),
+            out,
+        )
+
 payload = {
     "Passed": passed,
     "Failed": failed,
