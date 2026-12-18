@@ -1,5 +1,6 @@
 #include "rom8086.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,6 +57,53 @@ static const char *find_nasm(char *scratch, size_t cap) {
 /* 把路径包进双引号，避免空格（Windows 上 `Program Files` 很常见） */
 static void quote_path(const char *in, char *out, size_t cap) {
     snprintf(out, cap, "\"%s\"", in);
+}
+
+/* tatum 的默认语法是 `--syntax=tatum`（`;` 不是行注释），而 8086-rom 发射的是
+ * NASM 语法文本，所以走 tatum 时必须显式补 `--syntax=nasm`（跨仓交接单
+ * `TATUM-20261215-rom8086`）。仅当识别到 tatum 时才添加，保证既有 nasm 命令行
+ * 逐字节不变。 */
+static const char *tool_base_name(const char *path) {
+    const char *base = path;
+    for (const char *p = path; *p; p++) {
+        if (*p == '/' || *p == '\\')
+            base = p + 1;
+    }
+    return base;
+}
+
+static int str_eq_ci(const char *a, const char *b) {
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
+            return 0;
+        a++;
+        b++;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static int str_contains_ci(const char *hay, const char *needle) {
+    if (!needle || !*needle)
+        return 0;
+    for (const char *h = hay; *h; h++) {
+        const char *p = h;
+        const char *q = needle;
+        while (*p && *q && tolower((unsigned char)*p) == tolower((unsigned char)*q)) {
+            p++;
+            q++;
+        }
+        if (!*q)
+            return 1;
+    }
+    return 0;
+}
+
+/* 是否走 tatum：显式 `MATUM_TOOLCHAIN=tatum`，或解析出的汇编器名里带 tatum。 */
+static int uses_tatum(const char *tool) {
+    const char *tc = getenv("MATUM_TOOLCHAIN");
+    if (tc && str_eq_ci(tc, "tatum"))
+        return 1;
+    return str_contains_ci(tool_base_name(tool), "tatum");
 }
 
 /* 8086 复位规范要求 ROM 的最后两个字节是「校验和字段」：整块 64KB 的字节和
@@ -137,13 +185,15 @@ int rom8086_assemble(const char *asm_file, const char *bin_file) {
 
     /* -f bin：直出 flat 镜像，无链接步骤；
      * 目标地址由镜像内的 ORG 与复位向量决定，不需要再传 -o 之外的参数。
+     * 走 tatum 时额外补 --syntax=nasm（见 uses_tatum）。
      *
      * Windows 上有个已知坑：`system()` 走 `cmd /c <cmd>`，
      * 当整条命令以引号开头又恰好以引号结尾时，cmd 会吃掉首尾两个引号，
      * 结果把 `"C:\...\nasm.exe" -f bin ...` 变成一个不存在的整体。
      * 因此 Windows 侧把整条命令再包一层引号（`""exe" args""`）。 */
     char inner[3072];
-    snprintf(inner, sizeof(inner), "%s -f bin -o %s %s", q_tool, q_bin, q_asm);
+    const char *syntax = uses_tatum(tool) ? "--syntax=nasm " : "";
+    snprintf(inner, sizeof(inner), "%s %s-f bin -o %s %s", q_tool, syntax, q_bin, q_asm);
     char cmd[3200];
 #if defined(_WIN32)
     snprintf(cmd, sizeof(cmd), "\"%s\"", inner);

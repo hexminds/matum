@@ -93,6 +93,25 @@ def find_nasm():
     )
 
 
+def is_tatum(tool):
+    """工具名里带 tatum 即视为 tatum。"""
+    return bool(tool) and "tatum" in os.path.basename(tool).lower()
+
+
+def asm_argv(tool, *args):
+    """给出调用汇编器的完整参数。
+
+    tatum 默认 `--syntax=tatum`（`;` 不是行注释），而 rom8086 产出 NASM 语法
+    文本，所以走 tatum 时必须显式补 `--syntax=nasm`（跨仓交接单
+    `TATUM-20261215-rom8086`）。NASM 路径不加，保持既有命令行不变。
+    """
+    argv = [tool]
+    if is_tatum(tool):
+        argv.append("--syntax=nasm")
+    argv.extend(args)
+    return argv
+
+
 def find_bochs():
     return find_executable(
         "MATUM_BOCHS",
@@ -242,7 +261,7 @@ def case_smoke(report, nasm, bochs, workdir):
     """手写 asm -> nasm -> bochs：先证明判定通道本身可用，不经过 matum。"""
     src = os.path.join(HERE, "smoke_bios.asm")
     image = os.path.join(workdir, "smoke_bios.bin")
-    proc = subprocess.run([nasm, "-f", "bin", "-o", image, src],
+    proc = subprocess.run(asm_argv(nasm, "-f", "bin", "-o", image, src),
                           capture_output=True, text=True, **hidden_console())
     ok = proc.returncode == 0 and os.path.isfile(image)
     detail = "nasm exit=%d" % proc.returncode

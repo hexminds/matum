@@ -1,10 +1,10 @@
 ---
 title: Matum + Tatum x64 操作系统内核与 Shell 开发计划（AI 接手指南）
 doc_id: OS_KERNEL_PLAN
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-18
 source_of_truth: false
 ---
 
@@ -125,7 +125,7 @@ source_of_truth: false
 | 需求项 | 责任方 | 交互方式 | 状态 |
 | --- | --- | --- | --- |
 | `iretq`/`iretd`/`iretw` 指令编码 | Tatum | `tatum` `TC-378` 已落地 | 已完成并合入 `TC-0091` |
-| `tatum-link` 裸机高半核基址、VMA/LMA 分离或链接脚本、`elf64` 裸机镜像输出 | Tatum | 在 `tatum/.ai/inbox/` 发起交接单（见 `T-19e`） | 待发单 |
+| `tatum-link` 裸机高半核基址、VMA/LMA 分离或链接脚本、`elf64` 裸机镜像输出 | Tatum | `tatum` P28 已交付（`tatum` `TC-382`、`TC-391`~`TC-394`；见 `tatum` `docs/plan/p28-os-kernel-toolchain.md`） | 已交付（`T-19e` 收口，`T-20`~`T-22` 工具链行由同批复用） |
 | `tatum --syntax=nasm` 宏与 16/32/64 混合引导汇编 | Tatum | 现有能力已满足 `mbr.asm` / `loader.asm` / `isr.asm` | 可用 |
 
 ---

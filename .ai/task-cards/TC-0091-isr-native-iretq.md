@@ -2,9 +2,10 @@
 card_id: TC-0091
 title: 用 tatum TC-378 原生 iretq 替换 isr.asm 硬编码
 level: L1
-status: In Progress
+status: Completed
 owner: funnyddq
 created: 2026-12-17
+closed: 2026-12-18
 related_fr: [M6, T-18]
 related_task: [T-18]
 ---
@@ -46,3 +47,9 @@ L1：单文件内实现等价替换，不改公开契约、不改行为；有字
 
 ## 风险与剩余项
 - tatum 侧来单尚未删除：按跨仓零写入默认口径，本仓不替对方删除；由 tatum 会话自行处理。
+
+## 收口（2026-12-18）
+- 处理 tatum 回执 `.ai/inbox/2026-12-16-matum-iretq-native-reply.md`：确认 `isr.asm` 两处保持
+  `iretq`，无 tatum 侧改动需求；`python tests/x64_os/test.py` 双前端 16/16、`.\verify.ps1`
+  `VERIFY OK`（395/395）。按回执 §5 删除该回执单。
+- `tatum/.ai/inbox/2026-12-16-matum-iretq-native.md`（tatum 侧来单）按红线 11 只读，不由本仓删除。
