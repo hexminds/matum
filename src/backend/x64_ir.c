@@ -1941,6 +1941,13 @@ static int name_is_intrinsic(const char *name) {
            strcmp(name, "__file_write") == 0;
 }
 
+/* 堆钩子保留符号（ADR-0027）：malloc/realloc/free 不参与名字改编。 */
+static int is_heap_hook_name(const char *name) {
+    return strcmp(name, "malloc") == 0 ||
+           strcmp(name, "realloc") == 0 ||
+           strcmp(name, "free") == 0;
+}
+
 static const IrProgram *g_cur_program = NULL;
 
 static int extern_needs_decl_impl(const char *name) {
@@ -2051,7 +2058,8 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         for (int i = 0; i < program->func_count; i++) {
             const IrFunc *fn = &program->funcs[i];
             if ((g_freestanding_entry && strcmp(fn->name, g_freestanding_entry) == 0) ||
-                fn->is_exported) {
+                fn->is_exported ||
+                is_heap_hook_name(fn->name)) {
                 g_be->emit_public(&cb, fn->name);
             }
         }

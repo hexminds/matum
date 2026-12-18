@@ -16,4 +16,8 @@ IrProgram *irgen_build(ASTNode *program, int user_stmt_start,
                        const char *src_path);
 int irgen_had_error(void);
 
+/* 设置裸机（freestanding）模式：enabled=1 时 new/delete 要求用户提供
+ * malloc/free（定义或 extern 声明），缺失则在语义阶段报 compile_error。 */
+void irgen_set_freestanding(int enabled);
+
 #endif /* MATUM_IRGEN_H */

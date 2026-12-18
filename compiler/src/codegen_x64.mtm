@@ -2350,6 +2350,28 @@ function fn_name_eq_lit(cg: pointer(CodegenCtx), fi: i32, lit: String): i32 {
     return tokens::buf_eq_lit(cg.src, foff, flen, lit);
 }
 
+function is_defined_func_lit(cg: pointer(CodegenCtx), lit: String): i32 {
+    let i: i32 = 0;
+    while (i < cg.fn_local_count) {
+        if (dereference(cg.fn_owner_sidx + i) < 0 && fn_name_eq_lit(cg, i, lit) != 0) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+function is_extern_declared_lit(cg: pointer(CodegenCtx), lit: String): i32 {
+    let i: i32 = 0;
+    while (i < cg.ext_count) {
+        if (tokens::buf_eq_lit(cg.src, dereference(cg.ext_offs + i), dereference(cg.ext_lens + i), lit) != 0) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
 function resolve_method(cg: pointer(CodegenCtx), sidx: i32, moff: i32, mlen: i32): i32 {
     let cur_si: i32 = sidx;
     while (cur_si >= 0) {
@@ -3016,6 +3038,9 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             diag::diag_error(np.line, 0, "new on unknown class");
             ab_str(ab, "    xor eax, eax\n");
             return;
+        }
+        if (cg.is_lib == 2 && is_defined_func_lit(cg, "malloc") == 0 && is_extern_declared_lit(cg, "malloc") == 0) {
+            diag::diag_error(np.line, 0, "freestanding target requires custom allocator (malloc/free) or avoid heap allocation");
         }
         let sz: i32 = dereference(cg.sr.st_sizes + sidx);
         if (sz < 8) { sz = 8; }
@@ -4587,6 +4612,9 @@ function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
         if (expr_ptr_depth(cg, np.a) <= 0) {
             diag::diag_error(np.line, 0, "delete requires a pointer");
             return;
+        }
+        if (cg.is_lib == 2 && is_defined_func_lit(cg, "free") == 0 && is_extern_declared_lit(cg, "free") == 0) {
+            diag::diag_error(np.line, 0, "freestanding target requires custom allocator (malloc/free) or avoid heap allocation");
         }
         emit_expr(cg, np.a);
         ab_str(ab, "    mov rcx, rax\n    sub rsp, 32\n    call free\n    add rsp, 32\n");

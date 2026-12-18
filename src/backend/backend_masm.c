@@ -11,10 +11,17 @@
 /* ---- 命名 ---- */
 
 /* masm 下给用户函数加前缀，避免 add/sub 等与 MASM 指令重名 */
+/* 堆钩子保留符号（ADR-0027）：不参与 matum_fn_ 名字改编。 */
+static int masm_is_heap_hook(const char *name) {
+    return strcmp(name, "malloc") == 0 ||
+           strcmp(name, "realloc") == 0 ||
+           strcmp(name, "free") == 0;
+}
+
 static void masm_mangle_func(const char *name, int is_user_func, int overloaded,
                              int overload_index, int is_plain_extern,
                              char *out, size_t out_size) {
-    if (strcmp(name, "main") != 0 && is_user_func) {
+    if (strcmp(name, "main") != 0 && is_user_func && !masm_is_heap_hook(name)) {
         if (overloaded)
             snprintf(out, out_size, "matum_fn_%s__ov%d", name, overload_index);
         else

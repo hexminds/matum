@@ -455,6 +455,13 @@ static void module_add_symbol(Module *module, ASTNode *decl, const char *name,
     symbol->visibility = visibility;
 }
 
+/* 堆钩子保留符号（ADR-0027）：malloc/realloc/free 不参与 <模块>__<原名> 名字改编。 */
+static int is_heap_hook_name(const char *name) {
+    return strcmp(name, "malloc") == 0 ||
+           strcmp(name, "realloc") == 0 ||
+           strcmp(name, "free") == 0;
+}
+
 static void module_collect_symbols(ModuleList *modules, int index) {
     Module *module = &modules->items[index];
     ASTNode *ast = module->ast;
@@ -516,7 +523,7 @@ static void module_collect_symbols(ModuleList *modules, int index) {
 
     for (int i = 0; i < module->sym_count; i++) {
         ModuleSymbol *symbol = &module->syms[i];
-        if (!module->prefix[0] || symbol->is_external)
+        if (!module->prefix[0] || symbol->is_external || is_heap_hook_name(symbol->name))
             symbol->canonical = strdup(symbol->name);
         else
             symbol->canonical = concat_names(module->prefix, symbol->name);

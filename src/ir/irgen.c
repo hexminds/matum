@@ -22,6 +22,16 @@ static int g_irgen_error = 0;
 static IrProgram *P = NULL;
 static const char *g_src_path = NULL;   /* 输入文件路径，仅用于诊断定位 */
 
+static int g_freestanding = 0;   /* 裸机模式：new/delete 强制要求分配器 */
+
+/* 分配器缺失诊断文案（ADR-0027 / TC-0098 决策第 5 条），new 与 delete 共用。 */
+static const char *const g_allocator_diag =
+    "freestanding target requires custom allocator (malloc/free) or avoid heap allocation";
+
+void irgen_set_freestanding(int enabled) {
+    g_freestanding = enabled;
+}
+
 /* 带位置的语义诊断：node 为该错误最近的 AST 节点，node->line 为 0
  * 时退化为 `<文件>: error: 原因`（不猜行号）。 */
 static void irgen_error_at(const ASTNode *node, const char *message) {
@@ -1927,6 +1937,8 @@ static IrOperand lower_new(GenCtx *cx, ASTNode *node) {
         irgen_error_at(node, "new on unknown class");
         return ir_null();
     }
+    if (g_freestanding && find_function_decl_named("malloc", NULL) == NULL)
+        irgen_error_at(node, g_allocator_diag);
     IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(TYPE_STRUCT), cls);
     IrInstr *in = ir_emit(cx->fn, IR_NEW);
     in->dst = dst;
@@ -2644,6 +2656,8 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
                 irgen_error_at(node, "delete requires a pointer");
                 break;
             }
+            if (g_freestanding && find_function_decl_named("free", NULL) == NULL)
+                irgen_error_at(node, g_allocator_diag);
             IrOperand ptr = lower_expr(cx, node->expr);
             IrInstr *in = ir_emit(cx->fn, IR_DELETE);
             in->a = ptr;

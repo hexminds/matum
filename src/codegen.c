@@ -39,6 +39,7 @@ void codegen_set_unit_mode(int is_library_unit, int emit_package_publics) {
 
 void codegen_set_freestanding(int enabled, const char *entry_symbol) {
     x64_emit_set_freestanding(enabled, entry_symbol);
+    irgen_set_freestanding(enabled);
 }
 
 int codegen_had_error(void) {
