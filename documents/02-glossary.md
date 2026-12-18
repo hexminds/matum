@@ -1,10 +1,10 @@
 ---
 title: Matum 术语表
 doc_id: GLOSSARY
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-18
 source_of_truth: true
 ---
 
@@ -29,6 +29,9 @@ source_of_truth: true
 | 预置库 | prelude | 编译时自动拼接进根模块的标准库源码（`src/lib/stdio.mtm` 等） | 运行时库、内建库 |
 | 系统库 | system library | `src/lib/` 下按库名导入的模块（`import "jsonc";`） | 标准库（易与 C 标准库混淆，正式文档用「系统库」或「预置库」） |
 | 库搜索路径 | library search path | `-L` / `MATUM_LIB_PATH` / `--config` / 内置默认值构成的目录序列 | include 路径 |
+| 单态化 | monomorphization | 把参数化类型/函数按类型实参组合展开为具体实例的过程（ADR-0028），在 `irgen` 阶段发生 | 特化（口语可）；泛型擦除 |
+| 类型参数 | type parameter | `type Name[T, ...]` 或 `fn f[T, ...]` 中 `[...]` 声明的占位类型，种类仅限 `type` | 模板参数 |
+| 泛型实例 | generic instance | 单态化后的具体类型/函数实例，符号名追加 `__T<hash>`（类型实参规范串 FNV-1a 32 位） | 实例化（口语可，正式文档用「泛型实例」） |
 
 ### 1.1 四层代码组织模型（ADR-0016，目标态，未实现）
 
@@ -53,7 +56,7 @@ source_of_truth: true
 | 影子空间 | shadow space：Windows x64 调用约定要求调用者为 4 个寄存器参数预留的 32 字节 | 保留区、spill 区（spill 是另一件事） |
 | sret | 结构体按值返回的隐藏指针：调用者把结果缓冲区地址作为第 0 个整数参数传入 | 返回值指针、返回缓冲区 |
 | 胖指针 | fat pointer：`String` 的 `{ptr, len}` 双字段表示，非 NUL 结尾（ADR-0008） | 字符串指针 |
-| 命名空间重命名 | mangling：模块合并时把顶层符号改名为 `<模块名>__<原名>` | 名字修饰（口语可，正式文档用「重命名」） |
+| 命名空间重命名 | mangling：模块合并时把顶层符号改名为 `<模块名>__<原名>`；泛型实例追加 `__T<hash>`（ADR-0028） | 名字修饰（口语可，正式文档用「重命名」） |
 | 模块别名 | alias：`import "x.mtm" as y;` 中的 `y`；未写时取文件名。用 `::` 限定其符号（`m::add`），见 ADR-0017（已实现）；旧写法 `m.add` 已升为 error | 前缀、命名空间前缀 |
 
 ## 3. 自举

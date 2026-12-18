@@ -1,10 +1,10 @@
 ---
 title: Matum 项目宪章
 doc_id: CHARTER
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-15
+last_reviewed: 2026-12-18
 source_of_truth: true
 ---
 
@@ -46,7 +46,9 @@ Matum 是**自举的系统编程语言及其编译器**。它用 C11 写一个�
 | 与 C/C++ 源码级兼容 | 仅保留 `extern` 调用与类型别名层面的互操作；语法兼容会绑架设计 |
 | ~~包管理与依赖解析~~（ADR-0016 已解禁为**目标**，实现待 T-16 切片） | **现状**：只有文件级模块 + 库搜索路径，没有版本、没有仓库、没有锁文件；**目标**：四层模型含 `matum.toml`/`matum.lock`、SemVer、Registry/Git/Local Path、Workspace。未落地前不得把目标写成现状 |
 | 稳定的二进制模块 ABI / 独立目标文件 | 模块在合并 AST 后统一编译；ADR-0016 明确**不解禁**此项，链接仍走 host 工具链（MSVC `link.exe` / NASM），I-04 不变 |
-| 泛型、trait、闭包、函数指针、宏系统 | 均未实现；引入需要先过 ADR（`04-tech-selection.md` §5） |
+| trait、闭包、宏系统 | 均未实现；引入需要先过 ADR |
+| ~~泛型~~（ADR-0028 已解禁） | 单态化参数化类型与函数（`type` 别名 + 泛型函数）；实现待 T-19 切片，落地前不得写成现状 |
+| ~~函数指针~~（ADR-0026 已解禁） | `function` 类型与间接调用；实现待 T-19c，落地前不得写成现状 |
 | 32 位 x86、macOS、ARM 后端 | 计划中；Windows x64 仍是主目标。**16 位 8086 实模式 ROM 是第二个目标**（ADR-0014，2026-11-18 接受）。**Linux/GAS 也不在范围**（2026-11-17 决定：FR-20 只承诺 MASM，`backend_gas.c` 与 `src/platform/linux/` 保留但不算交付） |
 | IDE、LSP、调试器、包搜索 | 属工具生态，不是编译器内核职责 |
 

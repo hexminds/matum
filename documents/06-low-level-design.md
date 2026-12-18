@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.26
+version: 0.27
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-18
@@ -136,6 +136,7 @@ source_of_truth: true
 | 根模块 | 不改名（保证 `main`、`print` 稳定） | `main` |
 | 用户函数与重载 | `mangle_func(name, is_user, overloaded, index, is_plain_extern)` 决定；重载按参数模式区分 | 由 `Backend.mangle_func` 实现 |
 | 全局变量 | `mangle_global` | 由 `Backend.mangle_global` 实现 |
+| 泛型实例符号（ADR-0028） | 沿用 `<模块>__<原名>`，泛型实例追加 `__T<hash>`；`hash` 为类型实参规范串（各实参规范名以 `,` 连接）的 FNV-1a 32 位、8 位小写十六进制，确定、无路径、无时间戳 | `core.mtm` 的 `id[i32]` → `core__id__T<8hex>` |
 | 字符串/浮点字面量 | 独立标签 `matum_strN` / `matum_fltN` | 不与数组扩容耦合（避免指针失效） |
 | 标签 | `matum_L<N>`，函数内全局递增 | `matum_L42` |
 | 分配器保留符号（ADR-0027） | `malloc`/`realloc`/`free` 不参与名字改编，未 mangled、可 PUBLIC | `malloc`/`realloc`/`free` |

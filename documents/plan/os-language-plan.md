@@ -1,7 +1,7 @@
 ---
 title: Matum 语言/编译器层 OS/Shell 支撑能力开发计划
 doc_id: OS_LANG_PLAN
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-18
@@ -47,7 +47,7 @@ source_of_truth: false
 | B4 | `slice(T)`/`mut_slice(T)` 长度视图 + 可空 `?pointer` | 当前仅 `String`({ptr,len}) 与裸 `pointer`；命令解析、磁盘缓冲、FS buffer 需携带长度的视图 | T-22 FS |
 | B5 | `const fn` 编译期求值 | GDT/IDT 描述符、页表、CRC 表编译期构建；当前仅 `const`/`static_assert`/`size_of`/`align_of`/`offset_of` | T-20/T-21 描述符表 |
 | B6 | `#[cfg(target_arch/target_env/test)]` | 替代手写目标判断，多目标（x64/8086/UEFI）正交组合 | 全里程碑 |
-| B7 | 单态化泛型（L3 解禁） | 内核容器（Vec/List/HashMap）零成本抽象；当前为宪章 Non-goal | T-20c②、T-22 |
+| B7 | 单态化泛型（L3 解禁） | 内核容器（Vec/List/HashMap）零成本抽象；ADR-0028 已 Accepted（2026-12-18，`type` 关键字 + 方括号类型实参 + `__T<hash>`），T-19 泛型切片待实现 | T-20c②、T-22 |
 
 ### C 层：编译器架构级（next-gen 蓝图，均 L3）
 
@@ -80,5 +80,5 @@ source_of_truth: false
 ## 6. 决策记录（2026-12-18 用户裁定）
 
 1. **P1（A1）立即启动** —— 已批准：ADR-0027（x64 裸机堆钩子契约）`Accepted`，任务卡 TC-0098 已创建（T-19d 待实现）。
-2. **B7 泛型解禁立项** —— 已批准：ADR-0028 `Proposed`，进入 ADR 评审流程。
+2. **B7 泛型解禁立项** —— 已批准并收口：ADR-0028 `Accepted`（落地 `type` 关键字、方括号类型实参、`__T<hash>` mangling），T-19 泛型切片待开卡（TC-0099）。
 3. **C1~C4 进入 next-gen 长期专项 ADR 流程** —— 已批准：ADR-0029（C1 SSA IR）、ADR-0030（C2 三层 stdlib）、ADR-0031（C3 UEFI）、ADR-0032（C4 unsafe 边界）均 `Proposed`。
