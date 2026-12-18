@@ -1,0 +1,15 @@
+/* TC-0097 / ADR-0026：struct 字段保存回调并经字段间接调用 */
+struct Caller {
+    cb: function(int): int;
+}
+function twice(x: int): int {
+    return x * 2;
+}
+function main(): int {
+    let c: Caller;
+    c.cb = address(twice);
+    print(c.cb(21));
+    let f: function(int): int = c.cb;
+    print(f(7));
+    return 0;
+}

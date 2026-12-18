@@ -1,0 +1,7 @@
+/* TC-0097 / ADR-0026 负例：8086-rom 必须显式拒绝函数指针（FR-28） */
+function call_it(f: function(int): int): int {
+    return f(1);
+}
+function main(): int {
+    return 0;
+}

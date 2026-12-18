@@ -1,10 +1,10 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-16
+last_reviewed: 2026-12-18
 source_of_truth: true
 ---
 
@@ -77,6 +77,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 | 整数与浮点 | `i64` 全域 + `f32`/`f64` 完整 | 补码截断 `i32` + 部分浮点 | 完整（`basics` 11/11、`datatypes` 35/35 全绿） |
 | 符号表容量 | 动态扩容 | 固定数组（`tok_*` 65536、`loc_*` 512 等） | 动态扩容 + 8192/16384 符号表（`limits` 5/5 全绿） |
 | 中间表示 | 独立三地址码 IR（`ir/`） | AST 直接降级 | AST 直接降级（尚无独立 `--ir` 阶段） |
+| 受限函数指针（ADR-0026） | 支持（`TYPE_FN` + 签名注册表 + `IRF_INDIRECT`） | **未实现** | 支持（`function(...): R`、`address(fn)`、字段回调、结构式签名诊断；8086-rom 显式拒绝） |
 | 诊断格式 | `<文件>:<行>[:<列>]: error: <原因>`（stderr） | `<文件>:<行>: error: <原因>`（stdout） | `<文件>:<行>[:<列>]: error: <原因>`（stderr） |
 
 **规则**：新增语言特性时，若只在一侧实现，必须在本表登记"未实现"，并在 `plan/risks.md` 评估是否需要同步（RISK-01）。
@@ -89,7 +90,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 2. `lexer` 产出 Token 数组（含 `asm` 块原文）；
 3. `parser` 产出根 AST；
 4. `module` 递归解析 `import`，把依赖模块 AST 合并进根程序，并对非根模块的顶层符号重命名；
-5. `irgen` 遍历合并后的 AST，产出 `IrProgram`（函数、全局、字符串/浮点字面量池）；
+5. `irgen` 遍历合并后的 AST，产出 `IrProgram`（函数、全局、字符串/浮点字面量池）；受限函数地址（ADR-0026）在此阶段降为带函数符号操作数的 `IR_LEA`，间接调用降为带 `IRF_INDIRECT` 的 `IR_CALL`；
 6. `x64_ir` 为每个函数分配栈槽并发射汇编文本到 `CodeBuf`（`IR_ASM` 交给 `inline_asm` 渲染）；
 7. `codegen` 把四个段（`.code`/`.data`/`.data?`/`.const`）拼成完整汇编文本；
 8. `platform` 调用汇编器与链接器生成可执行文件（`-S` 时跳过）。

@@ -1,10 +1,10 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.16
+version: 0.17
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-18
 source_of_truth: true
 ---
 
@@ -53,7 +53,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | FR-10 | `struct`：值类型、字段访问、按值传参与按值返回（sret） | M | `datatypes/test_struct`、`test_struct_by_value`、`test_struct_by_value_spill`、`class/test_class_struct_by_value` 通过；`test_struct_by_value_err` 断言非法形态 | ADR-0003 |
 | FR-11 | `class`：方法、`init` 构造、单继承与多级继承、方法覆盖、`self` 派发、`new`/`delete` | M | `class/` 下 12 个正例与 4 个 `compile_error` 用例通过 | ADR-0003 |
 | FR-12 | `enum`：显式赋值、未赋值递增、`Color.RED` 访问、`to_number` 转整数 | M | `datatypes/test_enum_to_number` 通过；枚举值按 4 字节有符号整数 | ADR-0003 |
-| FR-13 | 函数：定义、调用、重载解析与歧义诊断、前 4 个 GP 槽 + 栈溢出参数、`String` 占 2 槽、结构体占 1 槽 | M | `functions/` 5 个用例通过（含 `test_overload_ambiguous` 断言歧义诊断） | ADR-0007 |
+| FR-13 | 函数：定义、调用、重载解析与歧义诊断、前 4 个 GP 槽 + 栈溢出参数、`String` 占 2 槽、结构体占 1 槽；受限函数指针 `function(T1,...): R`、`address(fn)` 取址与 `fp(args)` 间接调用（ADR-0026，双前端同步） | M | `functions/` 14 个用例通过（含 `test_overload_ambiguous` 歧义诊断、TC-0097 的 3 个函数指针正例与 3 个 `compile_error` 负例：签名不匹配、重载未消歧、8086-rom 拒绝） | ADR-0007、ADR-0026 |
 | FR-14 | 控制流：`if`/`else`、`while`、`break`、`continue`、`return` | M | `control_flow/test_control_flow` 通过；嵌套循环与提前返回行为正确 | I-03 |
 | FR-15 | 内联汇编 `asm { ... }`：词法阶段按花括号深度捕获原文，发射阶段按 tatum 汇编语法子集解析并按目标方言渲染（ADR-0013）；子集外的写法报错，不退回透传 | M | `asm/test_inline_asm` 与 `asm/test_inline_asm_features`（标签/跳转/`lock`/索引寻址/符号+位移/语句分隔）通过；缺 `{`、未闭合 `}` 与 6 条子集拒绝路径（`ptr`、`;` 注释、伪指令、宽度歧义、未闭合块注释、符号与寄存器混用）各有 `compile_error` 用例，断言带 `文件名:行:` | I-04 |
 | FR-16 | 全局变量：已初始化进 `.data`，未初始化 / 数组 / String 进 BSS | M | `datatypes/test_global_typed` 通过；`--ir` 可观察全局声明 | ADR-0007 |
@@ -68,7 +68,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | FR-25 | 测试框架与报告：套件自动发现、`meta.json` 中英文名与排序、`results.json` + `report.html`（含 Token/AST/IR 折叠区） | M | `.\test.ps1` 一条命令跑全部套件并产出报告；失败时退出码非 0 | ADR-0009 |
 | FR-26 | 命令行接口：`-o`、`-c`、`-S`、`-L/--lib-path`、`--config`、`--verbose`、`--help` | M | 每个选项至少被一个用例或脚本覆盖；`--help` 文案与实现一致 | — |
 | FR-27 | 规模上限：符号表、字面量池、结构体/枚举注册表按需扩容，无固定条目上限；扩容失败显式终止 | M | `limits/test_many_symbols`、`limits/test_many_literals` 通过；自举前端的固定数组限制在 `05-high-level-design.md` §3 登记 | I-07 |
-| FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`）：整数子集发射为 16 位汇编，经外部 NASM `-f bin` 产出 flat ROM（无链接步骤）；`f32/f64`、`String`、`new`/`delete` 在该目标上显式拒绝 | S | S1 探针：可启动 ROM 在 Bochs 里留下可比对证据；不支持特性有 `compile_error` 用例，不静默降级 | ADR-0014 |
+| FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`）：整数子集发射为 16 位汇编，经外部 NASM `-f bin` 产出 flat ROM（无链接步骤）；`f32/f64`、`String`、`new`/`delete` 与 `function` 类型/间接调用在该目标上显式拒绝 | S | S1 探针：可启动 ROM 在 Bochs 里留下可比对证据；不支持特性有 `compile_error` 用例，不静默降级；`functions/err_fp_8086` 断言双前端都报错 | ADR-0014、ADR-0026 |
 | FR-29 | 四层代码组织模型（Package / Module / Namespace / Symbol）**目标态**：Package 分发与依赖（清单/锁/版本/Workspace）、Module 编译单位（多源文件、DAG、三层可见性）、Namespace 逻辑名称层、Symbol 实体归属；链接仍用 host 工具链 | C | **当前状态：未实现**（`07-traceability.md` 标「缺口」，T-16 待办）。本行仅确立目标与验收方向，不得据此宣称可用。每个落地切片另开 ADR/任务卡，验收须含：Package 身份隔离同名 Namespace 的正例、循环依赖 `compile_error` 断言、可见性三层用例、固定点复验；源码语法沿用 `.mtm` + `function`/`let` | ADR-0016 |
 | FR-30 | x64 裸机目标（`--target=x64-freestanding`、`--no-runtime`、`--entry <sym>`）与 OS 原语（`#[naked]`、`#[interrupt]`、系统指令内联汇编、volatile 读写内建 `volatile_read`/`volatile_write`、原子操作与内存屏障内建 `atomic_load`/`atomic_store`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`memory_barrier`）：不注入宿主 `stdio` 与 `kernel32` 运行时，产出纯净 x64 汇编/COFF64 目标文件并与 `tatum` 引导器链接运行 | S | `tests/freestanding/`（无 Win32 胶水汇编与 COFF64 目标生成）、`tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 验收，C11 与 L2 各 8 条，含 VMM 动态映射/解映射 `vmmtest` 自检）与 `tests/os_primitives/`（volatile 与原子/屏障内建 49/49：语义/宽度/IR 标记/单条 `mov` 与 `lock` 指令/无 helper/16 条诊断/8086-rom 显式拒绝/双前端）通过；T-18 双前端已收口 | ADR-0022、ADR-0023、ADR-0024、ADR-0025 |
 

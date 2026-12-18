@@ -1,10 +1,10 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.107
+version: 0.108
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-18
 source_of_truth: true
 ---
 
@@ -18,11 +18,13 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-17T17:43:30+08:00`（TC-0096 T-20c VMM 动态映射/解映射：`.\test.ps1 -NoReport` 全量实测）。上一轮 `2026-12-17T15:30:33+08:00` 为 TC-0095 |
-| 被测编译器 | `build/matumc.exe` 与 `bootstrap/l2_stage3.exe`（双前端）：本轮不改编译器源码，仅改 `tests/x64_os/kernel/kernel.mtm`（VMM 动态映射/解映射 `vmm_map_page`/`vmm_unmap_page`/`vmm_self_test` + `vmmtest` 命令，页表条目统一用 64 位指针解引用）与 `tests/x64_os/kernel/isr.asm`（`invlpg_addr` 特权指令汇编封装）及 `tests/x64_os/test.py`（新增第 5 个独立镜像 `os_vmm.img` + `vmm_self_test` Bochs 验收用例） |
+| 测量时间 | `2026-12-18T09:50:02+08:00`（TC-0097 T-19c 受限函数指针实测）。上一轮 `2026-12-17T17:43:30+08:00` 为 TC-0096 |
+| 被测编译器 | `build/matumc.exe`（C11 前端）与 `bootstrap/l2_stage1.exe`/`l2_stage3.exe`（L2 自举前端）：TC-0097 双前端同步改动，L2 固定点 12 模块 SHA256 一致 |
 | 工作区基线提交 | `afc8d48 chore(tests): os_primitives 用例适配 ABI 变更，恢复全量绿色（T-20c 基线）` |
-| 工作区状态 | **已提交**：`afc8d48`（含 TC-0096 之前的 TC-0095 `2abeb53`、`2b6f913` 编译器宽度缺陷修复、TC-0094 `861738a`、TC-0093 `d2687c3`、TC-0092 `92f5d9c` 及更早的 `6d1ec18` TC-0091、`1747c5d` TC-0090）。**未提交**：TC-0096（T-20c VMM 动态映射/解映射）的 `tests/x64_os/kernel/kernel.mtm`、`tests/x64_os/kernel/isr.asm`、`tests/x64_os/test.py`、受控文档 `documents/03-requirements.md`、`documents/07-traceability.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`documents/plan/os-kernel-plan.md`、`.ai/task-cards/TC-0096-t20c-vmm-dynamic-mapping.md`。`tests/x64_os/boot/mbr.asm`、`tests/x64_os/boot/loader.asm` 已随 `16d1a4f`/`861738a` 纳入 git 追踪，本轮未改。`build/`、`bootstrap/`、`tests/test_reports/`、`documents/site/`、`tests/_test_tmp/` 是重建产物，均在 gitignore 内 |
-| 全量测试 | **389 / 389 通过（0 失败）**，`.\test.ps1 -NoReport` 退出码 0（含 `x64_os` **16/16**：C11 8/8 + L2 8/8；`rom8086` 15/15；`os_primitives` **49/49**：C11 26 + L2 23；`arrays` 5/5） |
+| 工作区状态 | **已提交**：`afc8d48` 及此前 TC-0092～0096 各提交。**未提交**：TC-0097 的 `src/ast.{h,c}`、`src/parser.c`、`src/ir/{ir.h,ir.c,irgen.c}`、`src/backend/{x64_common.c,x64_ir.c,backend_8086.c}`、`compiler/src/{parser.mtm,codegen_x64.mtm,backend_8086.mtm}`、6 个 `tests/functions/*fp*` 用例与 `test.ps1`、`documents/adr/0026-restricted-function-pointers.md`、`.ai/task-cards/TC-0097-t19c-restricted-function-pointers.md` 与 6 份受控文档（各 +0.1）。此前 TC-0096 的 VMM 改动亦仍未提交。**未执行 `git commit`**（任务卡禁止） |
+| 全量测试 | `.\test.ps1 -NoReport` 共 **395 条**，实测 **388 通过 / 7 失败**：`functions` **14/14**（含 TC-0097 新增 6 条）、`x64_os` 16/16、`rom8086` 15/15、`os_primitives` 49/49 全绿；`git` 套件 1/8，7 条因宿主 Git-for-Windows `sh.exe` 的 `NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0S5-…): 0xC0000022` 权限错误而无法克隆夹具（与本轮改动无关；同一套件在另一轮单跑曾 8/8 通过）。退出码 1，未宣称全绿 |
+
+> **TC-0097 T-19c 受限函数指针（ADR-0026，Accepted）：C11 与 L2 自举前端同步落地。** C11 侧新增 `TYPE_FN_FLAG`/函数签名注册表（返回类型 + 逐参数类型），`function(T1,...): R` 类型解析，`address(fn)` 经 `IR_LEA` + 函数符号操作数取址，`fp(args)` 与 struct 字段回调经 `IRF_INDIRECT` 的 `IR_CALL` 间接调用，重载取址须 `cast` 到具体 `function` 类型，调用参数/返回类型结构式精确匹配，`pointer(byte)` 显式往返与 `null` 比较可用；x64 按既有 Win64 ABI 发射，8086-rom 对 `function` 与间接调用显式 `compile_error`。L2 侧 `compiler/src/parser.mtm` 解析同一语法，`compiler/src/codegen_x64.mtm` 同步实现函数地址、字段回调、间接调用（tatum/MASM 共同接受 `call qword ptr [rax]`）、签名个数/类型与重载诊断，`compiler/src/backend_8086.mtm` 加显式拒绝。`tests/functions/` 新增 3 正例（`test_function_pointers`、`test_fp_struct_field`、`test_fp_overload_cast`）与 3 负例（`err_fp_sig_mismatch`、`err_fp_overload_uncast`、`err_fp_8086`），C11 套件 **14/14**；双前端手跑 3 正例输出一致、3 负例均给出预期诊断；`--ir` 可见 `lea, func:add` 与 `call.indirect(...)`。`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` **12 模块 SHA256 固定点一致**。全量实测 388/395，7 条 git 用例受宿主 MSYS 命名对象权限错误阻塞（见上表），与本轮改动无关。参见路线图 T-19 与 `.ai/task-cards/TC-0097-t19c-restricted-function-pointers.md`。
 
 > **TC-0094 T-20a 统一异常跳板与诊断转储（ADR-0023「OS 标准做法」分支落地，不改编译器源码）：仅在 `tests/x64_os/` 原型内核落地 0～31 号异常统一入口。** 红阶段（只改 `test.py`）新增 4 条用例（`x64_os/exception_ud`、`x64_os/exception_pf`、`x64_os_l2/exception_ud`、`x64_os_l2/exception_pf`），`ud`/`pf` 落入 `Unknown command`、无 `vec=`/`cr2` 输出，实测 6 PASS / 4 FAIL。实现：`isr.asm` 落地 32 个异常 stub（带 Error Code 向量 8/10/11/12/13/14/17/21/29/30 只 push 向量号，其余先 push 0 再 push 向量号）+ `isr_common_stub`（rax..r15 顺序保存 15 个 GPR，`mov rcx, rbp` 传帧指针，16 字节对齐 + 32 字节影子栈后调用 `isr_dispatch`，返回后恢复并 `add rsp, 16` 丢弃 vec+err 后 `iretq`）+ `read_cr2` + `trigger_ud`（L2 自举前端 inline-asm 白名单拒绝 `ud2`，故 `ud2` 移到汇编侧由 `tatum` 汇编，规避双前端 inline-asm 差异）+ 32 项地址表；`kernel.mtm` 落地 `InterruptFrame` 结构（`#[layout(C)]`）、`isr_dispatch`（打印 `EXC vec= err= rip= cs= rflags=`，`vec==14` 时追加 `PF cr2=`，随后 `cpu_halt_loop` 停机）、`idt_init` 覆盖 0～31 号门、`ud`/`pf` 命令与 help 文案。实测：`.\test.ps1 -Category x64_os -NoReport` **10/10**（C11 5/5 + L2 5/5）；`.\verify.ps1` **382/382**（原 378 + 4）；`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` **12 模块 SHA256 固定点一致**。参见路线图 T-20 与 `SESSION-20261217-05`。
 
@@ -204,17 +206,17 @@ source_of_truth: true
 | basics | 11/11 | memory | 5/5 |
 | bootstrap | 25/25 | modules | 20/20 |
 | class | 16/16 | strings | 2/2 |
-| control_flow | 1/1 | functions | 5/5 |
+| control_flow | 1/1 | functions | 14/14 |
 | datatypes | 35/35 | io | 3/3 |
 | jsonc | 6/6 | rom8086 | 15/15 |
 | manifest | 15/15 | lockfile | 17/17 |
 | depspec | 24/24 | fetch | 10/10 |
 | checksum | 6/6 | registry | 12/12 |
-| depverify | 9/9 | git | 8/8 |
+| depverify | 9/9 | git | 1/8（宿主 MSYS 权限错误；曾单跑 8/8） |
 | os_primitives | 49/49 | | |
-| **合计** | **389/389**（2026-12-17T17:43:30+08:00 实测，TC-0096；含 `x64_os` C11 8 + L2 8、`rom8086` 15 与 `os_primitives` C11 26 + L2 23） | | |
+| **合计** | **388/395**（2026-12-18T09:50:02+08:00 实测，TC-0097；389 → 395 来自 functions 新增 6 条函数指针用例；7 条 git 用例被宿主 MSYS 命名对象权限错误阻塞，见上表） | | |
 
-> 386 → 389 的差额来自 TC-0096 在 `x64_os` 新增的 2 条 VMM 用例（C11 1 + L2 1，14→16）与 `2b6f913` 在 `arrays` 新增的 1 条 `test_global_ptr` 回归用例（4→5）。
+> 389 → 395 的差额来自 TC-0097 在 `functions` 新增的 3 个正例与 3 个负例（套件实测 8→14；表内旧值 5/5 是历史口径，已按本轮实测改为 14/14）。
 
 > 382 → 386 的差额全部来自 TC-0095 在 `x64_os` 新增的 4 条 PMM 用例（C11 2 + L2 2）。
 
@@ -317,6 +319,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-18T09:50:02+08:00 | **TC-0097 T-19c 受限函数指针（未入库）**：按 ADR-0026 双前端同步落地 `function(...): R`、`address(fn)`、`fp(args)` 与 struct 字段回调；C11 新增签名注册表 + `IRF_INDIRECT` + 函数符号 `IR_LEA`，自举前端同步类型解析/间接调用/结构式签名诊断/8086 拒绝；`tests/functions` 新增 3 正例 + 3 负例，C11 14/14、L2 手跑双端正负例一致，固定点 12 模块一致；全量 388/395（7 条 git 用例受宿主 MSYS 命名对象权限错误阻塞，单跑曾 8/8）。 | `.\test.ps1 -Category functions -NoReport`（14/14）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`.\test.ps1 -NoReport`（388/395）、`.ai/task-cards/TC-0097-t19c-restricted-function-pointers.md` |
 | 2026-12-17T17:43:30+08:00 | **TC-0096 T-20c VMM 动态映射/解映射（未入库）**：不改编译器源码，仅在 `tests/x64_os/` 落地 4 级页表动态映射/解映射（ADR-0023「OS 标准做法」分支）。红阶段只改 `test.py` 新增 2 条用例（`vmm_self_test` × 双前端），`vmmtest` 落入 `Unknown command`、14 PASS / 2 FAIL。实现：`isr.asm` 新增 `invlpg_addr`（`invlpg [rcx]` + `ret`，特权指令汇编封装）；`kernel.mtm` 落地 `vmm_map_page`/`vmm_unmap_page`/`vmm_self_test` + `vmmtest` 命令（页表条目统一用 64 位指针解引用）；`test.py` 新增第 5 个独立镜像 `os_vmm.img` + Boot 5。`tests/x64_os/` 由 14 条扩至 16 条（C11 8 + L2 8），全量 386→389（另含 `2b6f913` 的 `arrays/test_global_ptr` 回归 +1）。 | `.\test.ps1 -Category x64_os -NoReport`（16/16）、`.\test.ps1 -NoReport`（389/389）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`.ai/task-cards/TC-0096-t20c-vmm-dynamic-mapping.md` |
 | 2026-12-17T14:27:45+08:00 | **TC-0094 T-20a 统一异常跳板与诊断转储（未入库）**：不改编译器源码，仅在 `tests/x64_os/` 落地 0～31 号 CPU 异常统一入口（ADR-0023「OS 标准做法」分支）。红阶段只改 `test.py` 新增 4 条用例（`exception_ud`/`exception_pf` × 双前端），`ud`/`pf` 落入 `Unknown command`、6 PASS / 4 FAIL。实现：`isr.asm` 32 个异常 stub（带 Error Code 向量只 push 向量号、其余先 push 0）+ `isr_common_stub`（rax..r15 保存 15 个 GPR、`mov rcx,rbp` 传帧、16 字节对齐 + 32 影子栈、`add rsp,16` 后 `iretq`）+ `read_cr2` + `trigger_ud`（`ud2` 移入汇编规避 L2 inline-asm 白名单拒绝）+ 32 项地址表；`kernel.mtm` 落地 `InterruptFrame`（`#[layout(C)]`）、`isr_dispatch`（`EXC vec= err= rip= cs= rflags=`、`vec==14` 追加 `PF cr2=`、停机）、`idt_init` 覆盖 0～31 号门、`ud`/`pf` 命令。`tests/x64_os/` 由 6 条扩至 10 条（C11 5 + L2 5），全量 378→382。 | `.\test.ps1 -Category x64_os -NoReport`（10/10）、`.\verify.ps1`（382/382）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`.ai/task-cards/TC-0094-t20a-unified-exception-stub.md`、`.ai/sessions/SESSION-20261217-05.md` |
 | 2026-12-17T05:03:00+08:00 | **TC-0093 T-19 ② 原子操作与内存屏障内建落地（未入库）**：按 `ADR-0025`（Accepted）双前端同步实现 `atomic_load`/`atomic_store`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`memory_barrier`：`IRF_ATOMIC = 128` + 四条新 IR 指令（dump 为 `load_ind.atomic`/`store_ind.atomic`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`fence`）；`pointer(T)` 且 `T` 限 1/2/4/8 字节整数标量，16 条固定诊断文案；x64 内联 `mov`/`lock xchg`/`lock xadd`/`lock cmpxchg` + `sete al; movzx eax, al`/`mfence` 无 helper；8086-rom 对 `IRF_ATOMIC` 显式报错拒绝。`tests/os_primitives/` 扩至 49 条（C11 26 + L2 23）。红阶段 20/49，绿阶段 49/49，全量 378/378，L2 固定点 12 模块一致。 | `.\test.ps1 -Category os_primitives -NoReport`（49/49）、`.\test.ps1 -NoReport`（378/378）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`.ai/task-cards/TC-0093-t19-atomic-and-barrier-builtins.md`、`.ai/sessions/SESSION-20261217-04.md` |

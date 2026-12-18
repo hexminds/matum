@@ -16,6 +16,7 @@ static const ASTNode *g_missing_base_reported = NULL;
 
 static int struct_field_type_size(VarType t, const char *struct_name) {
     if (type_is_pointer(t)) return 8;
+    if (type_is_fn(t)) return 8;   /* 函数指针字段（ADR-0026）：x64 指针宽度 */
     switch (t) {
         case TYPE_VOID:   return 0;
         case TYPE_BOOL:
@@ -240,6 +241,22 @@ const char *var_type_name(VarType t) {
         }
         return pointer_name;
     }
+    if (type_is_fn(t)) {
+        static char fn_name[256];
+        const FnSig *sig = fn_sig_lookup(type_fn_sig(t));
+        if (!sig)
+            return "function";
+        int used = snprintf(fn_name, sizeof(fn_name), "function(");
+        for (int i = 0; i < sig->param_count; i++) {
+            if (i > 0)
+                used += snprintf(fn_name + used, sizeof(fn_name) - (size_t)used, ", ");
+            used += snprintf(fn_name + used, sizeof(fn_name) - (size_t)used, "%s",
+                             var_type_name(sig->param_types[i]));
+        }
+        snprintf(fn_name + used, sizeof(fn_name) - (size_t)used, "): %s",
+                 var_type_name(sig->ret_type));
+        return fn_name;
+    }
     switch (t) {
         case TYPE_INT:    return "int";
         case TYPE_CHAR:   return "char";
@@ -309,6 +326,20 @@ int type_is_integer(VarType type) {
         default:
             return 0;
     }
+}
+
+int type_is_fn(VarType type) {
+    return (((int)type & TYPE_FN_FLAG) != 0);
+}
+
+VarType type_make_fn(int sig_id) {
+    if (sig_id < 0 || sig_id > TYPE_FN_SIG_MASK)
+        return TYPE_VOID;
+    return (VarType)(TYPE_FN_FLAG | (sig_id << TYPE_FN_SIG_SHIFT));
+}
+
+int type_fn_sig(VarType type) {
+    return ((int)type >> TYPE_FN_SIG_SHIFT) & TYPE_FN_SIG_MASK;
 }
 
 static ASTNode *ast_alloc(ASTNodeType type) {
@@ -689,6 +720,84 @@ int enum_registry_variant_value(const char *enum_name, const char *variant_name)
             return def->variant_values[i];
     }
     return -1;
+}
+
+/* ---- 函数签名注册表（ADR-0026） ---- */
+
+static FnSig *g_fn_sigs = NULL;
+static int g_fn_sig_count = 0;
+static int g_fn_sig_cap = 0;
+
+void fn_sig_reset(void) {
+    for (int i = 0; i < g_fn_sig_count; i++) {
+        free(g_fn_sigs[i].ret_struct_name);
+        for (int j = 0; j < g_fn_sigs[i].param_count; j++)
+            free(g_fn_sigs[i].param_struct_names[j]);
+        free(g_fn_sigs[i].param_types);
+        free(g_fn_sigs[i].param_struct_names);
+    }
+    g_fn_sig_count = 0;
+}
+
+int fn_sig_count(void) {
+    return g_fn_sig_count;
+}
+
+static int fn_sig_equal(const FnSig *a, VarType ret_type, const char *ret_struct,
+                        const VarType *param_types, char *const *param_struct_names,
+                        int param_count) {
+    if (a->ret_type != ret_type || a->param_count != param_count)
+        return 0;
+    if ((a->ret_struct_name != NULL) != (ret_struct != NULL))
+        return 0;
+    if (a->ret_struct_name && ret_struct &&
+        strcmp(a->ret_struct_name, ret_struct) != 0)
+        return 0;
+    for (int i = 0; i < param_count; i++) {
+        if (a->param_types[i] != param_types[i])
+            return 0;
+        const char *as = a->param_struct_names ? a->param_struct_names[i] : NULL;
+        const char *bs = param_struct_names ? param_struct_names[i] : NULL;
+        if ((as != NULL) != (bs != NULL))
+            return 0;
+        if (as && bs && strcmp(as, bs) != 0)
+            return 0;
+    }
+    return 1;
+}
+
+int fn_sig_register(VarType ret_type, const char *ret_struct_name,
+                    const VarType *param_types, char *const *param_struct_names,
+                    int param_count) {
+    for (int i = 0; i < g_fn_sig_count; i++) {
+        if (fn_sig_equal(&g_fn_sigs[i], ret_type, ret_struct_name,
+                         param_types, param_struct_names, param_count))
+            return i;
+    }
+
+    g_fn_sigs = (FnSig *)grow_array(g_fn_sigs, &g_fn_sig_cap,
+                                    g_fn_sig_count + 1, sizeof(FnSig));
+    FnSig *sig = &g_fn_sigs[g_fn_sig_count++];
+    memset(sig, 0, sizeof(*sig));
+    sig->ret_type = ret_type;
+    sig->ret_struct_name = ret_struct_name ? strdup(ret_struct_name) : NULL;
+    sig->param_count = param_count;
+    int slots = param_count > 0 ? param_count : 1;
+    sig->param_types = (VarType *)malloc(sizeof(VarType) * (size_t)slots);
+    sig->param_struct_names = (char **)malloc(sizeof(char *) * (size_t)slots);
+    for (int i = 0; i < param_count; i++) {
+        sig->param_types[i] = param_types[i];
+        sig->param_struct_names[i] =
+            (param_struct_names && param_struct_names[i])
+                ? strdup(param_struct_names[i]) : NULL;
+    }
+    return g_fn_sig_count - 1;
+}
+
+const FnSig *fn_sig_lookup(int sig_id) {
+    if (sig_id < 0 || sig_id >= g_fn_sig_count)
+        return NULL;
+    return &g_fn_sigs[sig_id];
 }
 
 ASTNode *ast_new_field_access(ASTNode *object, const char *field) {

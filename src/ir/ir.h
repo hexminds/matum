@@ -82,7 +82,7 @@ typedef enum {
     IR_STRUCT_COPY, /* *(b) <- *(a)，大小为 imm 字节 */
     IR_ZERO_MEM,    /* *(a) <- 0，大小为 imm 字节 */
     /* 调用与堆 */
-    IR_CALL,        /* dst = sym_name(args...)，flags 可含 IRF_SRET */
+    IR_CALL,        /* dst = sym_name(args...)，flags 可含 IRF_SRET；IRF_INDIRECT 时 a 为函数指针值 */
     IR_INTRINSIC,   /* dst = 内建操作(intrinsic) */
     IR_ATOMIC_FETCH_ADD, /* dst = 旧值；*a += b（type 为元素类型） */
     IR_ATOMIC_EXCHANGE,  /* dst = 旧值；*a = b（原子交换） */
@@ -118,7 +118,8 @@ enum {
     IRF_SRET     = 16,  /* 结构体返回/调用使用隐藏 sret 指针 */
     IRF_RET_VAL  = 32,  /* return 带返回值 */
     IRF_VOLATILE = 64,  /* volatile 访问（ADR-0024）：IR_LOAD_IND/IR_STORE_IND 不可被优化遍消除或合并 */
-    IRF_ATOMIC   = 128  /* 原子访问（ADR-0025）：IR_LOAD_IND/IR_STORE_IND 为 seq_cst 原子读写 */
+    IRF_ATOMIC   = 128, /* 原子访问（ADR-0025）：IR_LOAD_IND/IR_STORE_IND 为 seq_cst 原子读写 */
+    IRF_INDIRECT = 256  /* 间接调用（ADR-0026）：IR_CALL 的 a 为函数指针值，而非符号名 */
 };
 
 /* 内建操作编号 */
@@ -263,6 +264,7 @@ IrOperand ir_local_op(const char *name, VarType type, const char *struct_name,
                       int is_array, int is_param, int is_string);
 IrOperand ir_global_op(const char *name, VarType type, const char *struct_name,
                        int is_array, int is_string);
+IrOperand ir_func_op(const char *name, VarType type); /* 函数符号（IR_LEA 取地址） */
 
 IrFunc *ir_new_func(IrProgram *p);
 IrInstr *ir_emit(IrFunc *f, IrOp op);

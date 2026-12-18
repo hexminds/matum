@@ -1,0 +1,24 @@
+/* TC-0097 / ADR-0026：受限函数指针正例（取址、传参、null、显式往返） */
+function add(a: int, b: int): int {
+    return a + b;
+}
+function sub(a: int, b: int): int {
+    return a - b;
+}
+function apply(f: function(int, int): int, a: int, b: int): int {
+    return f(a, b);
+}
+function main(): int {
+    let fp: function(int, int): int = address(add);
+    print(fp(10, 3));
+    print(apply(fp, 20, 5));
+    print(apply(address(sub), 20, 5));
+    let raw: pointer(byte) = cast(pointer(byte), fp);
+    let back: function(int, int): int = cast(function(int, int): int, raw);
+    print(back(4, 5));
+    fp = null;
+    if (fp == null) {
+        print(1);
+    }
+    return 0;
+}

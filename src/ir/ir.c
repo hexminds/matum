@@ -65,6 +65,14 @@ IrOperand ir_global_op(const char *name, VarType type, const char *struct_name,
     return op;
 }
 
+IrOperand ir_func_op(const char *name, VarType type) {
+    IrOperand op = ir_none();
+    op.kind = IRV_FUNC;
+    op.name = name ? safe_strdup(name) : NULL;
+    op.type = type;
+    return op;
+}
+
 /* ---- 程序构造 ---- */
 
 IrFunc *ir_new_func(IrProgram *p) {
@@ -406,7 +414,13 @@ static void ir_print_instr(const IrInstr *in) {
             printf(")");
             break;
         case IR_CALL:
-            printf("call %s(", in->sym_name ? in->sym_name : "?");
+            if (in->flags & IRF_INDIRECT) {
+                printf("call.indirect(");
+                ir_print_operand(&in->a);
+                printf(")(");
+            } else {
+                printf("call %s(", in->sym_name ? in->sym_name : "?");
+            }
             for (int i = 0; i < in->arg_count; i++) {
                 if (i > 0) printf(", ");
                 ir_print_operand(&in->args[i].op);
@@ -486,4 +500,3 @@ void ir_print_program(const IrProgram *p, int input_only) {
             ir_print_instr(&f->code[k]);
     }
 }
-

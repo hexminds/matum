@@ -92,6 +92,8 @@ static void out(Ctx *c, const char *fmt, ...) {
  * 所以**整数字面量必须在门禁里先过 16 位范围检查**（见 gate_expr），
  * 让截断只可能来自运行期运算溢出，而不是编译器默默把字面量改小。 */
 static int width8086(VarType t) {
+    if (type_is_fn(t))
+        return 0;           /* 16 位 far call 不支持：FR-28 显式拒绝 */
     if (t & TYPE_POINTER_FLAG) {
         VarType base = type_pointee(t);
         if (base == TYPE_VOID)
@@ -400,6 +402,17 @@ static void emit_instr(Ctx *c, IrInstr *in) {
 
     if (c->failed)
         return;
+    if (in->flags & IRF_INDIRECT) {
+        fail(c, "indirect calls through function pointers are not supported on target 8086-rom (function '%s')",
+             c->fn ? c->fn->name : "?");
+        return;
+    }
+    if (in->a.kind == IRV_FUNC || in->b.kind == IRV_FUNC ||
+        in->c.kind == IRV_FUNC || in->dst.kind == IRV_FUNC) {
+        fail(c, "function addresses are not supported on target 8086-rom (function '%s')",
+             c->fn ? c->fn->name : "?");
+        return;
+    }
 
     switch (in->op) {
     case IR_LOCAL_DECL:
@@ -1433,6 +1446,12 @@ static int gate_type(VarType t, const char *what, const char *name, int line,
                      const char *path) {
     const char *nm = name ? name : "?";
 
+    if (type_is_fn(t)) {
+        diag_error(path, line, 0,
+                   "function pointer is not supported on target 8086-rom (%s '%s')",
+                   what, nm);
+        return -1;
+    }
     if (t & TYPE_POINTER_FLAG) {
         VarType base = type_pointee(t);
         if (base != TYPE_VOID && width8086(base) == 0) {

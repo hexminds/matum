@@ -313,6 +313,67 @@ static FunctionSymbol *function_symbol_for_decl(const ASTNode *decl) {
     return NULL;
 }
 
+/* ---- 函数签名注册表对接（ADR-0026） ---- */
+
+/* 按名字找函数声明；count 非 NULL 时回填同名重载个数。 */
+static ASTNode *find_function_decl_named(const char *name, int *count) {
+    ASTNode *first = NULL;
+    if (count)
+        *count = 0;
+    if (!name)
+        return NULL;
+    for (int i = 0; i < g_function_count; i++) {
+        ASTNode *decl = g_functions[i].decl;
+        if (strcmp(decl->func_name, name) != 0)
+            continue;
+        if (!first)
+            first = decl;
+        if (count)
+            (*count)++;
+    }
+    return first;
+}
+
+static int struct_names_equal(const char *a, const char *b) {
+    if (!a && !b)
+        return 1;
+    return a && b && strcmp(a, b) == 0;
+}
+
+/* 声明与已注册的函数签名是否结构式相等（无协变/逆变）。 */
+static int fn_sig_matches_decl(const FnSig *sig, const ASTNode *decl) {
+    if (!sig || !decl || sig->ret_type != decl->func_ret_type ||
+        !struct_names_equal(sig->ret_struct_name, decl->ret_struct_name) ||
+        sig->param_count != decl->param_count)
+        return 0;
+    for (int i = 0; i < sig->param_count; i++) {
+        if (sig->param_types[i] != decl->param_types[i])
+            return 0;
+        const char *a = sig->param_struct_names ? sig->param_struct_names[i] : NULL;
+        const char *b = decl->param_struct_names ? decl->param_struct_names[i] : NULL;
+        if (!struct_names_equal(a, b))
+            return 0;
+    }
+    return 1;
+}
+
+/* 按声明注册（去重）签名，返回可用于 type_make_fn 的 sig_id。 */
+static int fn_sig_from_decl(ASTNode *decl) {
+    return fn_sig_register(decl->func_ret_type, decl->ret_struct_name,
+                           decl->param_types, decl->param_struct_names,
+                           decl->param_count);
+}
+
+/* address(fn) / cast 消歧时按签名挑出唯一重载。 */
+static ASTNode *find_function_decl_by_sig(const char *name, const FnSig *sig) {
+    for (int i = 0; i < g_function_count; i++) {
+        ASTNode *decl = g_functions[i].decl;
+        if (strcmp(decl->func_name, name) == 0 && fn_sig_matches_decl(sig, decl))
+            return decl;
+    }
+    return NULL;
+}
+
 static int is_intrinsic(const char *name) {
     return strcmp(name, "__write_cp") == 0 ||
            strcmp(name, "__read_byte") == 0 ||
@@ -443,6 +504,8 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node);
 static int expr_is_string_cx(GenCtx *cx, ASTNode *node);
 static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call);
 static ASTNode *resolve_method_call(GenCtx *cx, const ASTNode *call);
+static VarType fn_var_type(GenCtx *cx, const char *name);
+static VarType fn_call_ret_type(VarType fn_type);
 
 static int expr_is_float_cx(GenCtx *cx, ASTNode *node) {
     return is_float_type(expr_type_cx(cx, node));
@@ -466,10 +529,23 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node) {
         return struct_registry_field_struct_name(obj_struct, node->field_name);
     }
     if (node->type == AST_FUNC_CALL) {
+        VarType fp_type = fn_var_type(cx, node->call_name);
+        if (type_is_fn(fp_type)) {
+            const FnSig *sig = fn_sig_lookup(type_fn_sig(fp_type));
+            return sig ? sig->ret_struct_name : NULL;
+        }
         ASTNode *decl = resolve_function_call(cx, node);
         return decl ? decl->ret_struct_name : NULL;
     }
     if (node->type == AST_METHOD_CALL) {
+        const char *obj_struct = expr_struct_name_cx(cx, node->receiver);
+        if (obj_struct) {
+            VarType ft = struct_registry_field_type(obj_struct, node->call_name);
+            if (type_is_fn(ft)) {
+                const FnSig *sig = fn_sig_lookup(type_fn_sig(ft));
+                return sig ? sig->ret_struct_name : NULL;
+            }
+        }
         ASTNode *decl = resolve_method_call(cx, node);
         return decl ? decl->ret_struct_name : NULL;
     }
@@ -489,6 +565,9 @@ static int expr_is_string_cx(GenCtx *cx, ASTNode *node) {
         return is_global_string(node->value);
     }
     if (node->type == AST_FUNC_CALL) {
+        VarType fp_type = fn_var_type(cx, node->call_name);
+        if (type_is_fn(fp_type))
+            return fn_call_ret_type(fp_type) == TYPE_STRING;
         ASTNode *decl = resolve_function_call(cx, node);
         return decl && decl->func_ret_type == TYPE_STRING;
     }
@@ -498,10 +577,37 @@ static int expr_is_string_cx(GenCtx *cx, ASTNode *node) {
         return struct_registry_field_type(obj_struct, node->field_name) == TYPE_STRING;
     }
     if (node->type == AST_METHOD_CALL) {
+        const char *obj_struct = expr_struct_name_cx(cx, node->receiver);
+        if (obj_struct) {
+            VarType ft = struct_registry_field_type(obj_struct, node->call_name);
+            if (type_is_fn(ft))
+                return fn_call_ret_type(ft) == TYPE_STRING;
+        }
         ASTNode *decl = resolve_method_call(cx, node);
         return decl && decl->func_ret_type == TYPE_STRING;
     }
     return 0;
+}
+
+/* 标识符若解析为函数类型的局部/全局变量，返回该类型；否则 TYPE_VOID。 */
+static VarType fn_var_type(GenCtx *cx, const char *name) {
+    if (!name)
+        return TYPE_VOID;
+    GenLocal *v = gen_find_local(cx, name);
+    if (v && type_is_fn(v->type))
+        return v->type;
+    if (is_global_var(name)) {
+        VarType gt = find_global_var_type(name);
+        if (type_is_fn(gt))
+            return gt;
+    }
+    return TYPE_VOID;
+}
+
+/* 函数调用结果：函数指针的注册签名中记录返回类型。 */
+static VarType fn_call_ret_type(VarType fn_type) {
+    const FnSig *sig = fn_sig_lookup(type_fn_sig(fn_type));
+    return sig ? sig->ret_type : TYPE_INT;
 }
 
 static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
@@ -606,10 +712,22 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         case AST_UNARY:
             if (strcmp(node->unary_op, "address") == 0) {
                 if (node->unary_expr->type == AST_IDENT) {
-                    GenLocal *v = gen_find_local(cx, node->unary_expr->value);
-                    if ((v && v->is_array) || is_global_array(node->unary_expr->value))
+                    const char *name = node->unary_expr->value;
+                    GenLocal *v = gen_find_local(cx, name);
+                    /* 函数地址：ADR-0026，address(fn) 产生 function 类型。
+                     * 重载时不猜测签名（返回 sig 0 占位），消歧在 lower_cast 完成。 */
+                    if (!v && !is_global_var(name) && !is_global_array(name) &&
+                        !is_global_string(name)) {
+                        int count = 0;
+                        ASTNode *decl = find_function_decl_named(name, &count);
+                        if (count == 1)
+                            return type_make_fn(fn_sig_from_decl(decl));
+                        if (count > 1)
+                            return type_make_fn(0);
+                    }
+                    if ((v && v->is_array) || is_global_array(name))
                         return type_make_pointer(v ? v->type :
-                                                 find_global_array_type(node->unary_expr->value));
+                                                 find_global_array_type(name));
                 }
                 return type_make_pointer(expr_type_cx(cx, node->unary_expr));
             }
@@ -619,6 +737,9 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
             }
             return expr_type_cx(cx, node->unary_expr);
         case AST_FUNC_CALL: {
+            VarType fp_type = fn_var_type(cx, node->call_name);
+            if (type_is_fn(fp_type))
+                return fn_call_ret_type(fp_type);
             if (strcmp(node->call_name, "read_file_arg") == 0)
                 return TYPE_INT;
             if (strcmp(node->call_name, "volatile_read") == 0) {
@@ -660,6 +781,12 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
             return struct_registry_field_type(obj_struct, node->field_name);
         }
         case AST_METHOD_CALL: {
+            const char *obj_struct = expr_struct_name_cx(cx, node->receiver);
+            if (obj_struct) {
+                VarType ft = struct_registry_field_type(obj_struct, node->call_name);
+                if (type_is_fn(ft))
+                    return fn_call_ret_type(ft);
+            }
             ASTNode *decl = resolve_method_call(cx, node);
             return decl ? decl->func_ret_type : TYPE_INT;
         }
@@ -986,7 +1113,7 @@ static void call_sym_from_decl(ASTNode *decl, IrInstr *in) {
 /* 完成一次调用：self_op 非 NONE 时作为第 0 个实参（方法调用） */
 static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name,
                             IrOperand self_op, ASTNode **args, int arg_count,
-                            int param_offset) {
+                            int param_offset, IrOperand indirect_fp) {
     ArgList list;
     memset(&list, 0, sizeof(list));
 
@@ -1028,18 +1155,69 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name,
         in->flags |= IRF_SRET;
         in->c = sret_addr;
     }
-    if (decl) {
+    if (decl && indirect_fp.kind == IRV_NONE) {
         call_sym_from_decl(decl, in);
     } else {
-        in->sym_name = extern_name;
+        in->sym_name = indirect_fp.kind == IRV_NONE ? extern_name : NULL;
         in->sym_is_user = 0;
         in->sym_overloaded = 0;
         in->sym_overload_index = 0;
         in->sym_plain_extern = 0;
     }
+    if (indirect_fp.kind != IRV_NONE) {
+        in->flags |= IRF_INDIRECT;
+        in->a = indirect_fp;
+    }
     in->args = list.v;
     in->arg_count = list.n;
     return dst;
+}
+
+/* 间接调用：签名匹配只在 irgen 做一次（ADR-0026 / I-03）。
+ * 结构式精确匹配，无协变/逆变/隐式转换；ABI 落位复用直接调用的 decl 路径。 */
+static IrOperand lower_fn_call(GenCtx *cx, ASTNode *call_node, VarType fn_type,
+                               IrOperand fp, ASTNode **args, int arg_count) {
+    const FnSig *sig = fn_sig_lookup(type_fn_sig(fn_type));
+    if (!sig) {
+        irgen_error_at(call_node, "invalid function pointer signature");
+        return ir_none();
+    }
+    if (arg_count != sig->param_count) {
+        char msg[160];
+        snprintf(msg, sizeof(msg),
+                 "function pointer call expects %d argument(s), got %d",
+                 sig->param_count, arg_count);
+        irgen_error_at(call_node, msg);
+        return ir_none();
+    }
+    for (int i = 0; i < arg_count; i++) {
+        VarType actual = expr_type_cx(cx, args[i]);
+        VarType expected = sig->param_types[i];
+        int bad = actual != expected;
+        if (!bad && expected == TYPE_STRUCT) {
+            const char *a = expr_struct_name_cx(cx, args[i]);
+            const char *b = sig->param_struct_names ? sig->param_struct_names[i] : NULL;
+            bad = !struct_names_equal(a, b);
+        }
+        if (bad) {
+            char msg[192];
+            snprintf(msg, sizeof(msg),
+                     "function pointer argument %d type mismatch: expected '%s', got '%s'",
+                     i + 1, var_type_name(expected), var_type_name(actual));
+            irgen_error_at(args[i], msg);
+            return ir_none();
+        }
+    }
+
+    ASTNode decl;
+    memset(&decl, 0, sizeof(decl));
+    decl.type = AST_FUNC_DEF;
+    decl.func_ret_type = sig->ret_type;
+    decl.ret_struct_name = sig->ret_struct_name;
+    decl.param_types = sig->param_types;
+    decl.param_struct_names = sig->param_struct_names;
+    decl.param_count = sig->param_count;
+    return lower_call(cx, &decl, NULL, ir_none(), args, arg_count, 0, fp);
 }
 
 /* ---- 表达式降级 ---- */
@@ -1172,13 +1350,17 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
         }
     }
 
-    if (left_pointer || right_pointer) {
+    if (left_pointer || right_pointer || type_is_fn(left_type) ||
+        type_is_fn(right_type)) {
         int is_comparison = strcmp(op, "==") == 0 || strcmp(op, "!=") == 0;
         if (is_comparison) {
+            /* 函数指针与 null 的相等比较按指针宽度处理（ADR-0026 可空语义）。 */
+            int left_cmp_ptr = left_pointer || type_is_fn(left_type);
+            int right_cmp_ptr = right_pointer || type_is_fn(right_type);
             int null_comparison =
-                (node->left->type == AST_NULL && right_pointer) ||
-                (node->right->type == AST_NULL && left_pointer);
-            if (!left_pointer || !right_pointer || left_type != right_type) {
+                (node->left->type == AST_NULL && right_cmp_ptr) ||
+                (node->right->type == AST_NULL && left_cmp_ptr);
+            if (!left_cmp_ptr || !right_cmp_ptr || left_type != right_type) {
                 if (!null_comparison)
                     irgen_error_at(node,
                                    "pointer equality requires matching pointer types (or null)");
@@ -1194,6 +1376,11 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             in->type = TYPE_BOOL;
             in->flags |= IRF_WIDE;
             return dst;
+        }
+        if (type_is_fn(left_type) || type_is_fn(right_type)) {
+            irgen_error_at(node,
+                           "function pointer only supports == and != comparison");
+            return ir_imm(0, TYPE_I32);
         }
 
         int pointer_plus_integer =
@@ -1347,7 +1534,34 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
     if (strcmp(node->unary_op, "address") == 0) {
         ASTNode *operand = node->unary_expr;
         if (operand->type == AST_IDENT) {
-            GenLocal *v = gen_find_local(cx, operand->value);
+            const char *name = operand->value;
+            GenLocal *v = gen_find_local(cx, name);
+            if (!v && !is_global_var(name) && !is_global_array(name) &&
+                !is_global_string(name)) {
+                int count = 0;
+                ASTNode *decl = find_function_decl_named(name, &count);
+                if (count == 1) {
+                    VarType fn_type = type_make_fn(fn_sig_from_decl(decl));
+                    IrOperand dst = ir_new_temp(cx->fn, fn_type, NULL);
+                    IrInstr *in = ir_emit(cx->fn, IR_LEA);
+                    in->dst = dst;
+                    in->a = ir_func_op(name, fn_type);
+                    in->type = fn_type;
+                    call_sym_from_decl(decl, in);
+                    return dst;
+                }
+                char msg[192];
+                if (count > 1) {
+                    snprintf(msg, sizeof(msg),
+                             "cannot take address of overloaded function '%s': "
+                             "cast to a specific function type first", name);
+                } else {
+                    snprintf(msg, sizeof(msg),
+                             "address() of undeclared function '%s'", name);
+                }
+                irgen_error_at(node, msg);
+                return ir_null();
+            }
             if (v) {
                 IrOperand place = ir_local_op(v->name, v->type,
                                               v->struct_name[0] ? v->struct_name : NULL,
@@ -1657,6 +1871,18 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
     if (strcmp(name, "__file_write") == 0 && node->arg_count == 3)
         return lower_intrinsic(cx, node, IRI_FILE_WRITE);
 
+    /* 间接调用：fp(args)，fp 为 function 类型变量/全局（ADR-0026）。 */
+    VarType fp_type = fn_var_type(cx, name);
+    if (type_is_fn(fp_type)) {
+        ASTNode ident;
+        memset(&ident, 0, sizeof(ident));
+        ident.type = AST_IDENT;
+        ident.value = node->call_name;
+        ident.line = node->line;
+        return lower_fn_call(cx, node, fp_type, lower_ident(cx, &ident),
+                             node->args, node->arg_count);
+    }
+
     ASTNode *decl = resolve_function_call(cx, node);
     if (!decl && strcmp(name, "read_file_arg") != 0)
         return ir_imm(0, TYPE_I32);
@@ -1667,15 +1893,31 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
     }
 
     return lower_call(cx, decl, decl ? NULL : name, ir_none(),
-                      node->args, node->arg_count, 0);
+                      node->args, node->arg_count, 0, ir_none());
 }
 
 static IrOperand lower_method_call_expr(GenCtx *cx, ASTNode *node) {
+    /* obj.cb(args)：cb 为 function 类型字段时走间接调用，而非类方法解析。 */
+    const char *obj_struct = expr_struct_name_cx(cx, node->receiver);
+    if (obj_struct) {
+        VarType ft = struct_registry_field_type(obj_struct, node->call_name);
+        if (type_is_fn(ft)) {
+            ASTNode acc;
+            memset(&acc, 0, sizeof(acc));
+            acc.type = AST_FIELD_ACCESS;
+            acc.field_object = node->receiver;
+            acc.field_name = node->call_name;
+            acc.line = node->line;
+            return lower_fn_call(cx, node, ft, lower_expr(cx, &acc),
+                                 node->args, node->arg_count);
+        }
+    }
     ASTNode *decl = resolve_method_call(cx, node);
     if (!decl)
         return ir_imm(0, TYPE_I32);
     IrOperand self = lower_struct_base(cx, node->receiver);
-    return lower_call(cx, decl, NULL, self, node->args, node->arg_count, 1);
+    return lower_call(cx, decl, NULL, self, node->args, node->arg_count, 1,
+                      ir_none());
 }
 
 static IrOperand lower_new(GenCtx *cx, ASTNode *node) {
@@ -1697,7 +1939,7 @@ static IrOperand lower_new(GenCtx *cx, ASTNode *node) {
                 irgen_error_at(node, "wrong number of arguments to new");
             } else {
                 lower_call(cx, init_decl, NULL, dst, node->new_args,
-                           node->new_arg_count, 1);
+                           node->new_arg_count, 1, ir_none());
             }
         } else if (node->new_arg_count > 0) {
             irgen_error_at(node,
@@ -1708,25 +1950,82 @@ static IrOperand lower_new(GenCtx *cx, ASTNode *node) {
 }
 
 static IrOperand lower_cast(GenCtx *cx, ASTNode *node) {
+    VarType target = node->var_type;
     VarType source_type = expr_type_cx(cx, node->expr);
+
+    /* 重载消歧：cast(function(...): R, address(fn)) / cast(function(...): R, fn)
+     * 按目标签名挑出唯一重载，直接产生函数地址（ADR-0026 决策第 3 条）。 */
+    if (type_is_fn(target)) {
+        ASTNode *name_node = NULL;
+        if (node->expr->type == AST_IDENT) {
+            name_node = node->expr;
+        } else if (node->expr->type == AST_UNARY && node->expr->unary_expr &&
+                   strcmp(node->expr->unary_op, "address") == 0 &&
+                   node->expr->unary_expr->type == AST_IDENT) {
+            name_node = node->expr->unary_expr;
+        }
+        if (name_node) {
+            const FnSig *want = fn_sig_lookup(type_fn_sig(target));
+            int count = 0;
+            ASTNode *decl = find_function_decl_named(name_node->value, &count);
+            if (count > 1 && want)
+                decl = find_function_decl_by_sig(name_node->value, want);
+            if (count > 0 && decl) {
+                int sig = fn_sig_from_decl(decl);
+                if (want && sig == type_fn_sig(target)) {
+                    VarType fn_type = type_make_fn(sig);
+                    IrOperand dst = ir_new_temp(cx->fn, fn_type, NULL);
+                    IrInstr *in = ir_emit(cx->fn, IR_LEA);
+                    in->dst = dst;
+                    in->a = ir_func_op(name_node->value, fn_type);
+                    in->type = fn_type;
+                    call_sym_from_decl(decl, in);
+                    return dst;
+                }
+                irgen_error_at(node, "function pointer cast signature mismatch");
+                return ir_none();
+            }
+        }
+    }
+
+    int source_is_fn = type_is_fn(source_type);
+    int target_is_fn = type_is_fn(target);
     int source_is_enum = (source_type == TYPE_ENUM);
     int source_is_float = is_float_type(source_type);
     int source_is_int = type_is_integer(source_type) || source_is_enum;
     int source_is_ptr = type_is_pointer(source_type);
-    int target_is_int = type_is_integer(node->var_type);
-    int target_is_ptr = type_is_pointer(node->var_type);
-    if (source_is_enum && !target_is_int)
-        irgen_error_at(node, "enum values can only be cast to an integer type");
-    if (!((source_is_ptr && (target_is_ptr || target_is_int)) ||
-          (source_is_int && (target_is_ptr || target_is_int)) ||
-          (source_is_float && target_is_int))) {
-        irgen_error_at(node,
-                       "cast requires a pointer or integer source and "
-                       "target type, or a floating-point source and an "
-                       "integer target type");
+    int target_is_int = type_is_integer(target);
+    int target_is_ptr = type_is_pointer(target);
+
+    /* 函数指针与 pointer(byte)/pointer(u8) 之间仅允许显式未检查往返。 */
+    int byte_ptr_source = source_is_ptr &&
+        (type_pointee(source_type) == TYPE_BYTE ||
+         type_pointee(source_type) == TYPE_U8);
+    int byte_ptr_target = target_is_ptr &&
+        (type_pointee(target) == TYPE_BYTE || type_pointee(target) == TYPE_U8);
+    if (source_is_fn || target_is_fn) {
+        int ok = (source_is_fn && target_is_fn) ||
+                 (source_is_fn && byte_ptr_target) ||
+                 (byte_ptr_source && target_is_fn);
+        if (!ok) {
+            irgen_error_at(node,
+                           "function pointer can only be cast to a matching "
+                           "function type or pointer(byte)/pointer(u8)");
+        }
+    } else {
+        if (source_is_enum && !target_is_int)
+            irgen_error_at(node, "enum values can only be cast to an integer type");
+        if (!((source_is_ptr && (target_is_ptr || target_is_int)) ||
+              (source_is_int && (target_is_ptr || target_is_int)) ||
+              (source_is_float && target_is_int))) {
+            irgen_error_at(node,
+                           "cast requires a pointer or integer source and "
+                           "target type, or a floating-point source and an "
+                           "integer target type");
+        }
     }
     IrOperand src = lower_expr(cx, node->expr);
-    return emit_conv(cx, src, node->var_type, IRC_CAST);
+    return emit_conv(cx, src, target, IRC_CAST);
 }
 
 static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
@@ -1774,6 +2073,7 @@ static IrOperand lower_array_access(GenCtx *cx, ASTNode *node) {
 
 static long long type_align_named(VarType t, const char *struct_name) {
     if (type_is_pointer(t)) return 8;
+    if (type_is_fn(t)) return 8;
     if (t == TYPE_STRUCT && struct_name) {
         StructDef *def = struct_registry_lookup(struct_name);
         if (def && def->total_align > 0)
@@ -2211,9 +2511,15 @@ static void check_must_use_expr(GenCtx *cx, ASTNode *expr) {
     const char *kind = "function";
     const char *name = NULL;
     if (expr->type == AST_FUNC_CALL) {
+        if (type_is_fn(fn_var_type(cx, expr->call_name)))
+            return;   /* 间接调用没有 must_use 声明可查 */
         decl = resolve_function_call(cx, expr);
         name = expr->call_name;
     } else if (expr->type == AST_METHOD_CALL) {
+        const char *obj_struct = expr_struct_name_cx(cx, expr->receiver);
+        if (obj_struct && type_is_fn(struct_registry_field_type(
+                                         obj_struct, expr->call_name)))
+            return;
         decl = resolve_method_call(cx, expr);
         kind = "method";
         name = expr->call_name;

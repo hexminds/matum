@@ -76,10 +76,19 @@ typedef enum {
 #define TYPE_POINTER_DEPTH_SHIFT 8
 #define TYPE_POINTER_BASE_MASK 0xFF
 
+/* 受限函数指针类型（ADR-0026）：高位标志位 + 函数签名索引，
+ * 仿 TYPE_POINTER_FLAG 的位编码思路。函数类型本身即指针宽度（x64 8 字节）。 */
+#define TYPE_FN_FLAG     0x20000
+#define TYPE_FN_SIG_SHIFT 8
+#define TYPE_FN_SIG_MASK  0xFF
+
 int type_is_pointer(VarType type);
 VarType type_make_pointer(VarType pointee);
 VarType type_pointee(VarType pointer_type);
 int type_is_integer(VarType type);
+int type_is_fn(VarType type);
+VarType type_make_fn(int sig_id);
+int type_fn_sig(VarType type);
 
 /* 结构体内存布局策略（TC-0046） */
 typedef enum {
@@ -329,5 +338,22 @@ void enum_registry_register(ASTNode *enum_decl);
 EnumDef *enum_registry_lookup(const char *name);
 int enum_registry_variant_value(const char *enum_name, const char *variant_name);
 void enum_registry_reset(void);
+
+/* function signature registry - 函数指针签名表（ADR-0026） */
+typedef struct {
+    VarType ret_type;
+    char *ret_struct_name;    /* 返回类型的结构体/类名（TYPE_STRUCT 时有效） */
+    VarType *param_types;     /* 参数类型列表 */
+    char **param_struct_names;/* 参数的结构体/类名（TYPE_STRUCT 时有效，否则 NULL） */
+    int param_count;
+} FnSig;
+
+/* 注册函数签名并去重，返回签名索引（可传给 type_make_fn） */
+int fn_sig_register(VarType ret_type, const char *ret_struct_name,
+                    const VarType *param_types, char *const *param_struct_names,
+                    int param_count);
+const FnSig *fn_sig_lookup(int sig_id);
+int fn_sig_count(void);
+void fn_sig_reset(void);
 
 #endif /* AST_H */

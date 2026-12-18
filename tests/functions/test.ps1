@@ -59,6 +59,43 @@ $TestCases = @(
         Name     = "functions/err_interrupt_non_void"
         File     = "tests/functions/err_interrupt_non_void.mtm"
         Type     = "compile_error"
+    },
+    @{
+        Name         = "functions/test_function_pointers"
+        File         = "tests/functions/test_function_pointers.mtm"
+        Type         = "run"
+        ExpectOutput = "13`n25`n15`n9`n1"
+    },
+    @{
+        Name         = "functions/test_fp_struct_field"
+        File         = "tests/functions/test_fp_struct_field.mtm"
+        Type         = "run"
+        ExpectOutput = "42`n14"
+    },
+    @{
+        Name         = "functions/test_fp_overload_cast"
+        File         = "tests/functions/test_fp_overload_cast.mtm"
+        Type         = "run"
+        ExpectOutput = "42`nok"
+    },
+    @{
+        Name         = "functions/err_fp_sig_mismatch"
+        File         = "tests/functions/err_fp_sig_mismatch.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "function pointer call expects 1 argument(s), got 2"
+    },
+    @{
+        Name         = "functions/err_fp_overload_uncast"
+        File         = "tests/functions/err_fp_overload_uncast.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "cannot take address of overloaded function 'pick': cast to a specific function type first"
+    },
+    @{
+        Name         = "functions/err_fp_8086"
+        File         = "tests/functions/err_fp_8086.mtm"
+        Type         = "compile_error"
+        CompilerArgs = @("--target=8086-rom")
+        ExpectErrors = "function pointer is not supported on target 8086-rom"
     }
 )
 

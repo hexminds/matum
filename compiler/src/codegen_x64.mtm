@@ -285,6 +285,10 @@ struct CodegenCtx {
     loc_is_str: pointer(i32);
     loc_is_unsigned: pointer(i32);
     loc_type: pointer(i32);
+    loc_fn_ret: pointer(i32);   /* TY_FN 局部的返回类型标签（ADR-0026） */
+    glob_fn_ret: pointer(i32);  /* TY_FN 全局的返回类型标签 */
+    loc_fn_node: pointer(ast::AstNode);  /* TY_FN 局部的完整类型节点（签名检查） */
+    glob_fn_node: pointer(ast::AstNode); /* TY_FN 全局的完整类型节点 */
     loc_count: i32;
     next_slot: i32;
     // Globals (up to 256)
@@ -510,6 +514,7 @@ function prim_size_span(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
 }
 
 function node_type_size(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32 {
+    if (node_is_fn(np) != 0) { return 8; }
     if (np.ptr_depth > 0) { return 8; }
     if (np.b >= 0) {
         let si: i32 = node_struct_idx(cg, np);
@@ -520,6 +525,7 @@ function node_type_size(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32
 }
 
 function node_type_align(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32 {
+    if (node_is_fn(np) != 0) { return 8; }
     if (np.ptr_depth > 0) { return 8; }
     if (np.type_tok < 0) { return 8; }
     let off: i32 = tok_off(cg, np.type_tok);
@@ -599,9 +605,17 @@ function TY_STRING(): i32 { return 13; }
 function TY_STRUCT(): i32 { return 14; }
 function TY_PTR(): i32 { return 15; }
 function TY_VOID(): i32 { return 16; }
+function TY_FN(): i32 { return 17; }   /* 受限函数指针（ADR-0026）：指针宽度 */
+
+function node_is_fn(np: pointer(ast::AstNode)): i32 {
+    if (np == null) { return 0; }
+    if ((np.flags / 1) % 2) { return 1; }
+    return 0;
+}
 
 function node_type_tag(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32 {
     if (np == null) { return TY_I32(); }
+    if (node_is_fn(np) != 0) { return TY_FN(); }
     if (np.ptr_depth > 0) { return TY_PTR(); }
     if (np.type_tok < 0) { return TY_I32(); }
     let off: i32 = tok_off(cg, np.type_tok);
@@ -632,6 +646,7 @@ function type_tok_tag(cg: pointer(CodegenCtx), tok: i32): i32 {
     if (tok < 0) { return TY_I32(); }
     let off: i32 = tok_off(cg, tok);
     let len: i32 = tok_len(cg, tok);
+    if (tokens::buf_eq_lit(cg.src, off, len, "function")) { return TY_FN(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "i8")) { return TY_I8(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "i16")) { return TY_I16(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "i32") ||
@@ -1892,6 +1907,15 @@ function expr_is_string(cg: pointer(CodegenCtx), idx: i32): i32 {
             if (dereference(cg.fn_ret_type + rfi) == TY_STRING()) { return 1; }
             return 0;
         }
+        let vcallee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (vcallee != null && vcallee.kind == ast::AST_IDENT()) {
+            let fp_found: i32 = 0;
+            let fp_ret: i32 = fn_var_ret_tag(cg, vcallee.text_off, vcallee.text_len, address(fp_found));
+            if (fp_found != 0) {
+                if (fp_ret == TY_STRING()) { return 1; }
+                return 0;
+            }
+        }
         let callee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
         let cname_off: i32 = 0;
         let cname_len: i32 = 0;
@@ -2103,6 +2127,61 @@ function promote_int_type(ta: i32, tb: i32): i32 {
     return TY_I32();
 }
 
+/* 按名字查当前编译单元的函数索引（ADR-0026：address(fn) 取址用）。 */
+function find_func_idx_by_name(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    let i: i32 = 0;
+    while (i < cg.fn_count) {
+        if (dereference(cg.fn_owner_sidx + i) < 0 &&
+            span_eq(cg.src, dereference(cg.fn_offs + i), dereference(cg.fn_lens + i), off, len)) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/* TY_FN 变量间接调用的返回类型标签。 */
+function fn_var_ret_tag(cg: pointer(CodegenCtx), off: i32, len: i32, out_found: pointer(i32)): i32 {
+    dereference(out_found) = 0;
+    let li: i32 = find_local_idx(cg, off, len);
+    if (li >= 0 && dereference(cg.loc_type + li) == TY_FN()) {
+        dereference(out_found) = 1;
+        return dereference(cg.loc_fn_ret + li);
+    }
+    let gi: i32 = find_global_idx(cg, off, len);
+    if (gi >= 0 && dereference(cg.glob_type + gi) == TY_FN()) {
+        dereference(out_found) = 1;
+        return dereference(cg.glob_fn_ret + gi);
+    }
+    return TY_I32();
+}
+
+/* ADR-0026 结构式签名匹配：函数类型参数个数与逐位类型标签。 */
+function fn_type_argc(cg: pointer(CodegenCtx), ftp: pointer(ast::AstNode)): i32 {
+    if (ftp == null || ftp.b < 0 || ftp.c < ftp.b) { return 0; }
+    let t: i32 = ftp.b;
+    let n: i32 = 0;
+    while (t <= ftp.c) {
+        if (tok_kind(cg, t) != tokens::TK_COMMA()) { n = n + 1; }
+        t = t + 1;
+    }
+    return n;
+}
+
+function fn_type_arg_tag(cg: pointer(CodegenCtx), ftp: pointer(ast::AstNode), nth: i32): i32 {
+    if (ftp == null) { return TY_I32(); }
+    let t: i32 = ftp.b;
+    let n: i32 = 0;
+    while (t <= ftp.c) {
+        if (tok_kind(cg, t) != tokens::TK_COMMA()) {
+            if (n == nth) { return type_tok_tag(cg, t); }
+            n = n + 1;
+        }
+        t = t + 1;
+    }
+    return TY_I32();
+}
+
 function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: pointer(i32)): i32 {
     if (out_sidx != null) { dereference(out_sidx) = -1; }
     if (idx < 0) { return TY_I32(); }
@@ -2132,6 +2211,9 @@ function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: pointer(i32)
     if (np.kind == ast::AST_CALL()) {
         let vcallee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
         if (vcallee != null && vcallee.kind == ast::AST_IDENT()) {
+            let fp_found: i32 = 0;
+            let fp_ret: i32 = fn_var_ret_tag(cg, vcallee.text_off, vcallee.text_len, address(fp_found));
+            if (fp_found != 0) { return fp_ret; }
             let vk: i32 = volatile_call_kind(cg, vcallee.text_off, vcallee.text_len);
             if (vk == 1) {
                 if (np.child_head >= 0) { return expr_base_type_tag(cg, np.child_head); }
@@ -2208,6 +2290,15 @@ function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: pointer(i32)
             let op_t: i32 = tok_kind(cg, np.tok_idx);
             if (op_t == tokens::TK_AMP() ||
                 tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address")) {
+                let anp: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+                if (anp != null && anp.kind == ast::AST_IDENT()) {
+                    let ali: i32 = find_local_idx(cg, anp.text_off, anp.text_len);
+                    let agi: i32 = find_global_idx(cg, anp.text_off, anp.text_len);
+                    if (ali < 0 && agi < 0 &&
+                        find_func_idx_by_name(cg, anp.text_off, anp.text_len) >= 0) {
+                        return TY_FN();
+                    }
+                }
                 return TY_PTR();
             }
             if (op_t == tokens::TK_MINUS()) {
@@ -2794,6 +2885,82 @@ function emit_atomic_call(cg: pointer(CodegenCtx), call_idx: i32, ak: i32): void
     ab_str(ab, "    sete al\n    movzx eax, al\n");
 }
 
+/* 函数指针目标签名与声明是否结构式相等（ADR-0026 重载消歧）。 */
+function fn_type_matches_func(cg: pointer(CodegenCtx), ftp: pointer(ast::AstNode), fi: i32): i32 {
+    let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, dereference(cg.fn_nodes + fi));
+    if (fp == null) { return 0; }
+    let t: i32 = ftp.b;
+    let last: i32 = ftp.c;
+    let pcur: i32 = fp.child_head;
+    while (t <= last && pcur >= 0) {
+        let pp: pointer(ast::AstNode) = ast::ast_get(cg.pool, pcur);
+        if (type_tok_tag(cg, t) != node_type_tag(cg, pp)) { return 0; }
+        while (t <= last && tok_kind(cg, t) != tokens::TK_COMMA()) { t = t + 1; }
+        t = t + 1;
+        pcur = pp.next;
+    }
+    if (t <= last || pcur >= 0) { return 0; }
+    if (type_tok_tag(cg, ftp.elem_tok) != dereference(cg.fn_ret_type + fi)) { return 0; }
+    return 1;
+}
+
+/* 函数符号地址（ADR-0026）：MASM/tatum 下 lea rax, <mangled fn> 即取址。
+ * ftp 非空时按目标 function 类型消歧重载。 */
+function emit_fn_addr_typed(cg: pointer(CodegenCtx), off: i32, len: i32,
+                            line: i32, ftp: pointer(ast::AstNode)): void {
+    let fi: i32 = find_func_idx_by_name(cg, off, len);
+    let hits: i32 = 0;
+    let hi: i32 = 0;
+    while (hi < cg.fn_count) {
+        if (dereference(cg.fn_owner_sidx + hi) < 0 &&
+            span_eq(cg.src, dereference(cg.fn_offs + hi), dereference(cg.fn_lens + hi), off, len)) {
+            hits = hits + 1;
+        }
+        hi = hi + 1;
+    }
+    if (ftp != null) {
+        let i: i32 = 0;
+        let match: i32 = -1;
+        while (i < cg.fn_count) {
+            if (dereference(cg.fn_owner_sidx + i) < 0 &&
+                span_eq(cg.src, dereference(cg.fn_offs + i), dereference(cg.fn_lens + i), off, len)) {
+                if (fn_type_matches_func(cg, ftp, i) != 0) { match = i; }
+            }
+            i = i + 1;
+        }
+        if (hits > 1) {
+            if (match < 0) {
+                diag::diag_error_lit(line, 0, "no overload matches function pointer type", cg.src, off, len);
+                return;
+            }
+            fi = match;
+        }
+    } elseif (hits > 1) {
+        let mb: AsmBuf;
+        asm_buf_init(address(mb));
+        ab_str(address(mb), "cannot take address of overloaded function '");
+        ab_span(address(mb), cg.src, off, len);
+        ab_str(address(mb), "': cast to a specific function type first");
+        diag::diag_error_raw(line, 0, mb.data, mb.len);
+        asm_buf_free(address(mb));
+        ab_str(cg.ab, "    xor eax, eax\n");
+        return;
+    }
+    if (fi < 0) {
+        diag::diag_error_lit(line, 0, "address() of undeclared function", cg.src, off, len);
+        ab_str(cg.ab, "    xor eax, eax\n");
+        return;
+    }
+    add_ext_method_unique(cg, fi);
+    ab_str(cg.ab, "    lea rax, ");
+    ab_fn_sym(cg, cg.ab, fi);
+    ab_ch(cg.ab, 10);
+}
+
+function emit_fn_addr(cg: pointer(CodegenCtx), off: i32, len: i32, line: i32): void {
+    emit_fn_addr_typed(cg, off, len, line, null);
+}
+
 function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
     if (idx < 0) { return; }
     let ab: pointer(AsmBuf) = cg.ab;
@@ -2993,6 +3160,11 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             ab_str(ab, "]\n");
             return;
         }
+        // ADR-0026: 显式 cast(function(...), fn) 消歧时操作数是裸函数名。
+        if (find_func_idx_by_name(cg, xoff, xlen) >= 0) {
+            emit_fn_addr(cg, xoff, xlen, np.line);
+            return;
+        }
         // BUG-013 / TC-0022: an identifier that resolves to no local, global,
         // module symbol, function, enum constant or extern is undeclared.
         // Report at the semantic/codegen stage instead of leaking a bogus
@@ -3085,12 +3257,44 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
     }
 
     if (np.kind == ast::AST_CAST()) {
+        if (node_is_fn(np) != 0) {
+            let cn: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+            /* 只有操作数确实是函数名时才消歧；函数指针变量必须按值转换。 */
+            if (cn != null && cn.kind == ast::AST_IDENT() &&
+                find_local_idx(cg, cn.text_off, cn.text_len) < 0 &&
+                find_global_idx(cg, cn.text_off, cn.text_len) < 0 &&
+                find_func_idx_by_name(cg, cn.text_off, cn.text_len) >= 0) {
+                emit_fn_addr_typed(cg, cn.text_off, cn.text_len, np.line, np);
+                return;
+            }
+            if (cn != null && cn.kind == ast::AST_UNARY() && cn.tok_idx >= 0 &&
+                tokens::buf_eq_lit(cg.src, tok_off(cg, cn.tok_idx), tok_len(cg, cn.tok_idx), "address")) {
+                let an: pointer(ast::AstNode) = ast::ast_get(cg.pool, cn.a);
+                if (an != null && an.kind == ast::AST_IDENT() &&
+                    find_local_idx(cg, an.text_off, an.text_len) < 0 &&
+                    find_global_idx(cg, an.text_off, an.text_len) < 0 &&
+                    find_func_idx_by_name(cg, an.text_off, an.text_len) >= 0) {
+                    emit_fn_addr_typed(cg, an.text_off, an.text_len, np.line, np);
+                    return;
+                }
+            }
+        }
         emit_expr(cg, np.a);
         return;
     }
 
     if (np.kind == ast::AST_UNARY()) {
         if (np.tok_idx >= 0 && tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address")) {
+            let anp: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+            if (anp != null && anp.kind == ast::AST_IDENT()) {
+                let ali: i32 = find_local_idx(cg, anp.text_off, anp.text_len);
+                let agi: i32 = find_global_idx(cg, anp.text_off, anp.text_len);
+                if (ali < 0 && agi < 0 &&
+                    find_func_idx_by_name(cg, anp.text_off, anp.text_len) >= 0) {
+                    emit_fn_addr(cg, anp.text_off, anp.text_len, np.line);
+                    return;
+                }
+            }
             let _ = emit_lvalue_addr(cg, np.a);
             return;
         }
@@ -3316,6 +3520,67 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
 
     if (np.kind == ast::AST_CALL()) {
         let callee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        let fp_local: i32 = -1;
+        let fp_global: i32 = -1;
+        let fp_field: pointer(ast::AstNode) = null;
+        /* ADR-0026: struct 字段保存的 function 值也可以直接调用 obj.cb(args)。 */
+        if (callee != null && callee.kind == ast::AST_FIELD() && callee.tok_idx >= 0) {
+            let fsi: i32 = expr_struct_idx(cg, callee.a);
+            if (fsi >= 0) {
+                let ffi: i32 = find_struct_field(cg, fsi, tok_off(cg, callee.tok_idx), tok_len(cg, callee.tok_idx));
+                if (ffi >= 0 && dereference(cg.sr.fld_type + ffi) == TY_FN()) { fp_field = callee; }
+            }
+        }
+        if (callee != null && callee.kind == ast::AST_IDENT()) {
+            fp_local = find_local_idx(cg, callee.text_off, callee.text_len);
+            if (fp_local >= 0 && dereference(cg.loc_type + fp_local) != TY_FN()) {
+                fp_local = -1;
+            }
+            if (fp_local < 0) {
+                fp_global = find_global_idx(cg, callee.text_off, callee.text_len);
+                if (fp_global >= 0 && dereference(cg.glob_type + fp_global) != TY_FN()) {
+                    fp_global = -1;
+                }
+            }
+        }
+        /* ADR-0026: 间接调用参数个数/类型必须结构式精确匹配声明的 function 类型。 */
+        if (fp_local >= 0 || fp_global >= 0) {
+            let ftp: pointer(ast::AstNode) = null;
+            if (fp_local >= 0) { ftp = dereference(cg.loc_fn_node + fp_local); }
+            else { ftp = dereference(cg.glob_fn_node + fp_global); }
+            let expected: i32 = fn_type_argc(cg, ftp);
+            let actual: i32 = 0;
+            let arg_cur: i32 = np.child_head;
+            while (arg_cur >= 0) {
+                actual = actual + 1;
+                let argp: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg_cur);
+                if (argp == null) { break; }
+                arg_cur = argp.next;
+            }
+            if (actual != expected) {
+                let eb: AsmBuf;
+                asm_buf_init(address(eb));
+                ab_str(address(eb), "function pointer call expects ");
+                ab_int(address(eb), cast(i64, expected));
+                ab_str(address(eb), " argument(s), got ");
+                ab_int(address(eb), cast(i64, actual));
+                diag::diag_error_raw(np.line, 0, eb.data, eb.len);
+                asm_buf_free(address(eb));
+                return;
+            }
+            let ai: i32 = 0;
+            let arg_cur2: i32 = np.child_head;
+            while (arg_cur2 >= 0 && ai < expected) {
+                if (expr_type_tag(cg, arg_cur2, null) != fn_type_arg_tag(cg, ftp, ai)) {
+                    diag::diag_error(np.line, 0, "function pointer call argument type mismatch");
+                    return;
+                }
+                let argp2: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg_cur2);
+                if (argp2 == null) { break; }
+                arg_cur2 = argp2.next;
+                ai = ai + 1;
+            }
+        }
         let cname_off: i32 = 0;
         let cname_len: i32 = 0;
         if (callee != null && callee.kind == ast::AST_IDENT()) {
@@ -3454,13 +3719,13 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                     }
                 } else {
                     let r_si: i32 = expr_struct_idx(cg, callee.a);
-                    if (r_si >= 0) {
+                    if (r_si >= 0 && fp_field == null) {
                         is_method_call = 1;
                         m_recv_node = callee.a;
                     }
                 }
             }
-            if (is_method_call == 0 && cal_mod < 0) {
+            if (is_method_call == 0 && cal_mod < 0 && fp_field == null) {
                 check_cross_mod_vis(cg, cname_off, cname_len, np.line, np.col);
             }
             let is_putchar: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "putchar") ||
@@ -3493,12 +3758,18 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 is_mem_copy == 0 && is_mem_move == 0 && is_mem_set == 0 && is_mem_cmp == 0 &&
                 is_bb_app == 0 && is_bb_read == 0 && is_bb_write == 0 &&
                 is_file_open == 0 && is_file_close == 0 && is_file_read == 0 && is_file_write == 0) {
-                resolved_fi = resolve_func_call(cg, idx, 1);
+                if (fp_local >= 0 || fp_global >= 0 || fp_field != null) {
+                    resolved_fi = -1;   /* 间接调用：不解析为具名函数 */
+                } else {
+                    resolved_fi = resolve_func_call(cg, idx, 1);
+                }
                 if (resolved_fi < 0) {
-                    if (cal_mod < 0 && is_method_call == 0 && sym_is_ambiguous(cg, cname_off, cname_len) != 0) {
-                        diag::diag_error_lit(np.line, 0, "ambiguous symbol", cg.src, cname_off, cname_len);
+                    if (fp_local < 0 && fp_global < 0 && fp_field == null) {
+                        if (cal_mod < 0 && is_method_call == 0 && sym_is_ambiguous(cg, cname_off, cname_len) != 0) {
+                            diag::diag_error_lit(np.line, 0, "ambiguous symbol", cg.src, cname_off, cname_len);
+                        }
+                        add_extern_unique_mod(cg, cname_off, cname_len, cal_mod);
                     }
-                    add_extern_unique_mod(cg, cname_off, cname_len, cal_mod);
                 } elseif (resolved_fi >= cg.fn_local_count && dereference(cg.fn_owner_sidx + resolved_fi) < 0) {
                     let em_e: i32 = dereference(cg.fn_ext_mod + resolved_fi);
                     add_extern_unique_mod(cg, cname_off, cname_len, em_e);
@@ -3555,8 +3826,32 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 if (ac >= 3) { ab_str(ab, "    pop r8\n"); }
                 if (ac >= 2) { ab_str(ab, "    pop rdx\n"); }
                 if (ac >= 1) { ab_str(ab, "    pop rcx\n"); }
+                if (fp_local >= 0 || fp_global >= 0 || fp_field != null) {
+                    /* ADR-0026：tatum/MASM 共同接受 call qword ptr [rax]；
+                     * 先把函数指针落到暂存槽，再以槽地址间接调用。 */
+                    if (fp_local >= 0) {
+                        ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                        ab_int(ab, cast(i64, dereference(cg.loc_slots + fp_local)));
+                        ab_str(ab, "]\n");
+                    } elseif (fp_global >= 0) {
+                        ab_str(ab, "    mov rax, qword ptr [");
+                        ab_mod_prefix(cg, ab, cname_off, cname_len, cg.cur_mod_idx);
+                        ab_span(ab, cg.src, cname_off, cname_len);
+                        ab_str(ab, "]\n");
+                    } else {
+                        emit_expr(cg, np.a);
+                    }
+                    cg.next_slot = cg.next_slot + 8;
+                    let fp_slot: i32 = cg.next_slot;
+                    ab_str(ab, "    mov qword ptr [rbp - ");
+                    ab_int(ab, cast(i64, fp_slot));
+                    ab_str(ab, "], rax\n    lea rax, [rbp - ");
+                    ab_int(ab, cast(i64, fp_slot));
+                    ab_str(ab, "]\n");
+                }
                 ab_str(ab, "    sub rsp, 32\n    call ");
-                if (is_putchar) { ab_str(ab, "__matum_putchar"); }
+                if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { ab_str(ab, "qword ptr [rax]"); }
+                elseif (is_putchar) { ab_str(ab, "__matum_putchar"); }
                 elseif (is_print_int) { ab_str(ab, "__matum_print_i64"); }
                 elseif (is_print_chars) { ab_str(ab, "__matum_print_chars"); }
                 elseif (is_read_line) { ab_str(ab, "__matum_read_line"); }
@@ -3613,8 +3908,31 @@ function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 ab_int(ab, cast(i64, frame_bytes + (ac - 3) * 8));
                 ab_str(ab, "]\n    mov r9, qword ptr [rsp + ");
                 ab_int(ab, cast(i64, frame_bytes + (ac - 4) * 8));
-                ab_str(ab, "]\n    call ");
-                if (resolved_fi >= 0) { ab_fn_sym(cg, ab, resolved_fi); }
+                ab_str(ab, "]\n");
+                if (fp_local >= 0 || fp_global >= 0 || fp_field != null) {
+                    if (fp_local >= 0) {
+                        ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                        ab_int(ab, cast(i64, dereference(cg.loc_slots + fp_local)));
+                        ab_str(ab, "]\n");
+                    } elseif (fp_global >= 0) {
+                        ab_str(ab, "    mov rax, qword ptr [");
+                        ab_mod_prefix(cg, ab, cname_off, cname_len, cg.cur_mod_idx);
+                        ab_span(ab, cg.src, cname_off, cname_len);
+                        ab_str(ab, "]\n");
+                    } else {
+                        emit_expr(cg, np.a);
+                    }
+                    cg.next_slot = cg.next_slot + 8;
+                    let fp_slot: i32 = cg.next_slot;
+                    ab_str(ab, "    mov qword ptr [rbp - ");
+                    ab_int(ab, cast(i64, fp_slot));
+                    ab_str(ab, "], rax\n    lea rax, [rbp - ");
+                    ab_int(ab, cast(i64, fp_slot));
+                    ab_str(ab, "]\n");
+                }
+                ab_str(ab, "    call ");
+                if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { ab_str(ab, "qword ptr [rax]"); }
+                elseif (resolved_fi >= 0) { ab_fn_sym(cg, ab, resolved_fi); }
                 else {
                     ab_mod_prefix(cg, ab, cname_off, cname_len, sym_owner_mod(cg, cname_off, cname_len));
                     ab_span(ab, cg.src, cname_off, cname_len);
@@ -4060,6 +4378,13 @@ function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             dereference(cg.loc_is_str + (cg.loc_count - 1)) = node_is_string_type(cg, np);
             dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, np);
             dereference(cg.loc_type + (cg.loc_count - 1)) = node_type_tag(cg, np);
+            if (node_is_fn(np) != 0) {
+                dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = type_tok_tag(cg, np.elem_tok);
+                dereference(cg.loc_fn_node + (cg.loc_count - 1)) = np;
+            } else {
+                dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = TY_I32();
+                dereference(cg.loc_fn_node + (cg.loc_count - 1)) = null;
+            }
         }
         let vty: i32 = node_type_tag(cg, np);
         if (is_arr == 0 && (np.ptr_depth > 0 || sidx < 0)) {
@@ -4366,6 +4691,13 @@ function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
             dereference(cg.loc_is_str + (cg.loc_count - 1)) = node_is_string_type(cg, pp);
             dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, pp);
             dereference(cg.loc_type + (cg.loc_count - 1)) = node_type_tag(cg, pp);
+            if (node_is_fn(pp) != 0) {
+                dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = type_tok_tag(cg, pp.elem_tok);
+                dereference(cg.loc_fn_node + (cg.loc_count - 1)) = pp;
+            } else {
+                dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = TY_I32();
+                dereference(cg.loc_fn_node + (cg.loc_count - 1)) = null;
+            }
         }
         let abi_pi: i32 = pi + has_sret + self_off_abi;
         let pty: i32 = node_type_tag(cg, pp);
@@ -5287,6 +5619,10 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.loc_is_str = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_is_unsigned = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_type = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_fn_ret = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_fn_ret = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_fn_node = cast(pointer(ast::AstNode), malloc(8192 * 8));
+    cg.glob_fn_node = cast(pointer(ast::AstNode), malloc(8192 * 8));
     cg.loc_count = 0;
     cg.next_slot = 0;
 
@@ -5387,6 +5723,10 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     defer free(cast(pointer(byte), cg.loc_is_str));
     defer free(cast(pointer(byte), cg.loc_is_unsigned));
     defer free(cast(pointer(byte), cg.loc_type));
+    defer free(cast(pointer(byte), cg.loc_fn_ret));
+    defer free(cast(pointer(byte), cg.glob_fn_ret));
+    defer free(cast(pointer(byte), cg.loc_fn_node));
+    defer free(cast(pointer(byte), cg.glob_fn_node));
     defer free(cast(pointer(byte), cg.glob_offs));
     defer free(cast(pointer(byte), cg.glob_lens));
     defer free(cast(pointer(byte), cg.glob_inits));
@@ -5532,6 +5872,13 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                 dereference(cg.glob_sizes + gi) = node_type_size(address(cg), cp);
                 dereference(cg.glob_is_str + gi) = node_is_string_type(address(cg), cp);
                 dereference(cg.glob_type + gi) = node_type_tag(address(cg), cp);
+                if (node_is_fn(cp) != 0) {
+                    dereference(cg.glob_fn_ret + gi) = type_tok_tag(address(cg), cp.elem_tok);
+                    dereference(cg.glob_fn_node + gi) = cp;
+                } else {
+                    dereference(cg.glob_fn_ret + gi) = TY_I32();
+                    dereference(cg.glob_fn_node + gi) = null;
+                }
                 dereference(cg.glob_struct_idx + gi) = node_struct_idx(address(cg), cp);
                 if (cp.arr_len > 0) {
                     dereference(cg.glob_is_arr + gi) = 1;

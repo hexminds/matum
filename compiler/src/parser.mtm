@@ -86,6 +86,39 @@ function parse_int_lit_simple(buf: pointer(byte), off: i32, len: i32): i32 {
 }
 
 function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): void {
+    /* 受限函数指针类型（ADR-0026）：function(T1, T2, ...): R。
+     * 与 C11 前端同语法；flags 位 1 标记为函数类型，b/c 记录参数 token 区间，
+     * elem_tok 记录返回类型 token，arr_len 记录参数个数。 */
+    if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "function") &&
+        p.pos + 1 < p.tl.count &&
+        dereference(p.tl.kinds + (p.pos + 1)) == tokens::TK_LPAREN()) {
+        let _ = advance(p);
+        let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '(' in function type");
+        let first_param: i32 = p.pos;
+        while (cur_kind(p) != tokens::TK_RPAREN() && cur_kind(p) != tokens::TK_EOF()) {
+            parse_type_into(p, null);
+            if (cur_kind(p) != tokens::TK_COMMA()) { break; }
+            let _ = advance(p);
+        }
+        let last_param: i32 = p.pos - 1;
+        let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in function type");
+        let _ = expect_kind(p, tokens::TK_COLON(), "expected ':' in function type");
+        if (cur_kind(p) != tokens::TK_IDENT() && cur_kind(p) != tokens::TK_KEYWORD()) {
+            diag::diag_error(cur_line(p), cur_col(p), "expected return type in function type");
+            return;
+        }
+        let rtok: i32 = advance(p);
+        if (np != null) {
+            if (np.ptr_depth > 0) {
+                diag::diag_error(cur_line(p), cur_col(p), "nested function types are not supported");
+            }
+            np.flags = np.flags | 1;
+            np.b = first_param;
+            np.c = last_param;
+            np.elem_tok = rtok;
+        }
+        return;
+    }
     if (cur_kind(p) == tokens::TK_IDENT() || cur_kind(p) == tokens::TK_KEYWORD()) {
         let tidx: i32 = advance(p);
         let qual_tok: i32 = -1;

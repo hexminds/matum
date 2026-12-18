@@ -2,6 +2,7 @@
 
 int type_size(VarType t) {
     if (type_is_pointer(t)) return 8;
+    if (type_is_fn(t)) return 8;  /* 函数指针（ADR-0026）：x64 下与指针同宽 */
     switch (t) {
         case TYPE_VOID:   return 0;
         case TYPE_BOOL:
@@ -41,6 +42,7 @@ int is_string_type(VarType t) {
 
 int is_64bit_type(VarType t) {
     if (type_is_pointer(t)) return 1;
+    if (type_is_fn(t)) return 1;  /* 函数指针（ADR-0026）：按 64 位整数载入/存储 */
     switch (t) {
         case TYPE_I64:
         case TYPE_U64:

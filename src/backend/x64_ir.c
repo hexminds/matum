@@ -412,8 +412,9 @@ static void emit_load_result(EmitCtx *cx, IrOperand src, VarType type) {
 }
 
 /* 载入变量的地址到 rax */
-static void emit_address_of(EmitCtx *cx, IrOperand place) {
+static void emit_address_of(EmitCtx *cx, const IrInstr *in) {
     CodeBuf *cb = cx->cb;
+    IrOperand place = in->a;
     if (place.kind == IRV_LOCAL || place.kind == IRV_TEMP) {
         Slot *s = slot_find(cx, place.name);
         if (!s) { buf_append(cb, "    xor eax, eax\n"); return; }
@@ -431,6 +432,13 @@ static void emit_address_of(EmitCtx *cx, IrOperand place) {
         char sym[128];
         mangle_global_name(cx, place.name, sym, sizeof(sym));
         g_be->emit_symbol_lea(cb, "rax", sym);
+    } else if (place.kind == IRV_FUNC) {
+        char fname[160];
+        g_be->mangle_func(in->sym_name ? in->sym_name : "?",
+                          in->sym_is_user, in->sym_overloaded,
+                          in->sym_overload_index, in->sym_plain_extern,
+                          fname, sizeof(fname));
+        g_be->emit_symbol_lea(cb, "rax", fname);
     } else {
         buf_append(cb, "    xor eax, eax\n");
     }
@@ -764,7 +772,12 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
         free(xmm_idx);
     }
 
-    buf_appendf(cb, "    call %s\n", cname);
+    if (in->flags & IRF_INDIRECT) {
+        emit_load_scalar(cx, in->a);
+        buf_append(cb, "    call rax\n");
+    } else {
+        buf_appendf(cb, "    call %s\n", cname);
+    }
     if (stack_bytes > 0)
         buf_appendf(cb, "    add rsp, %d\n", stack_bytes);
 
@@ -1129,7 +1142,7 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
             break;
         }
         case IR_LEA: {
-            emit_address_of(cx, in->a);
+            emit_address_of(cx, in);
             emit_store_scalar(cx, in->dst);
             break;
         }

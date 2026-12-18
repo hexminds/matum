@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.24
+version: 0.25
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-18
 source_of_truth: true
 ---
 
@@ -87,9 +87,10 @@ source_of_truth: true
 | 降级拆分规则 | 字段访问 = `ADD_IMM` + `LOAD_IND`；数组访问 = `ELEM_ADDR` + 间接载入；结构体按值 = 地址 + `STRUCT_COPY` |
 | 平台无关性 | 指令中**不得**出现寄存器名、段名、方言符号；`mangle_*` 推迟到发射阶段（I-02） |
 | 调试输出 | `--ir` 只打印 `from_input` 标记的函数/全局（预置库不混入） |
-| 指令标志 | `IRF_FLOAT/F64/WIDE/UNSIGNED/SRET/RET_VAL`；`IRF_VOLATILE`（64，ADR-0024）标在 `LOAD_IND`/`STORE_IND` 上表示 volatile 访问，未来优化遍不得删除、复制、合并、拆分或重排；`IRF_ATOMIC`（128，ADR-0025）标在 `LOAD_IND`/`STORE_IND` 上表示原子访问，未来优化遍不得删除、复制、合并、拆分或重排 |
+| 指令标志 | `IRF_FLOAT/F64/WIDE/UNSIGNED/SRET/RET_VAL`；`IRF_VOLATILE`（64，ADR-0024）标在 `LOAD_IND`/`STORE_IND` 上表示 volatile 访问，未来优化遍不得删除、复制、合并、拆分或重排；`IRF_ATOMIC`（128，ADR-0025）标在 `LOAD_IND`/`STORE_IND` 上表示原子访问，未来优化遍不得删除、复制、合并、拆分或重排；`IRF_INDIRECT`（256，ADR-0026）标在 `CALL` 上表示间接调用，`a` 为函数指针值，未来优化遍不得把它改写为具名直接调用 |
 | volatile 内建 | `volatile_read(p): T` / `volatile_write(p, v): void`（ADR-0024）：`p` 须为 `pointer(T)`，`T` 限 1/2/4/8 字节整数标量；按 `sizeof(T)` 单次读写，不隐含原子性与内存屏障；`--ir` 显示为 `load_ind.volatile` / `store_ind.volatile`；C11 与自举前端同步识别，无需声明或导入 |
 | 原子与屏障内建 | `atomic_load(p): T` / `atomic_store(p, v): void` / `atomic_fetch_add(p, delta): T` / `atomic_exchange(p, v): T` / `atomic_compare_exchange(p, expected, desired): bool` / `memory_barrier(): void`（ADR-0025）：`p` 须为 `pointer(T)`，`T` 限 1/2/4/8 字节整数标量，统一 seq_cst；`atomic_load` 复用带 `IRF_ATOMIC` 的 `LOAD_IND`，`atomic_store` 复用带 `IRF_ATOMIC` 的 `STORE_IND`，其余走 `ATOMIC_FETCH_ADD`/`ATOMIC_EXCHANGE`/`ATOMIC_CMPXCHG`/`FENCE`；`--ir` 显示为 `load_ind.atomic` / `store_ind.atomic` / `atomic_fetch_add` / `atomic_exchange` / `atomic_compare_exchange` / `fence`；x64 发射 `mov`/`lock xchg`/`lock xadd`/`lock cmpxchg` + `sete al; movzx eax, al`/`mfence`，无 helper；`--target=8086-rom` 对 `IRF_ATOMIC` 显式报错拒绝；C11 与自举前端同步识别，无需声明或导入 |
+| 受限函数指针（ADR-0026） | 类型 `function(T1,...): R`：C11 前端编码为 `TYPE_FN_FLAG | (sig_id << 8)`，签名注册表记录返回类型与逐参数类型；`address(fn)`（单个函数）降为 `IR_LEA` + 函数符号操作数，`fp(args)` 降为带 `IRF_INDIRECT` 的 `IR_CALL`；重载取址须 `cast` 到具体 `function` 类型消歧；调用参数/返回类型结构式精确匹配，无隐式转换；`--ir` 显示 `lea, func:<name>` 与 `call.indirect(...)`；`--target=8086-rom` 显式报错拒绝 |
 
 机器可读定义见 `src/ir/ir.h`。
 
@@ -105,6 +106,7 @@ source_of_truth: true
 | 结构体按值参数 | 占 1 槽，存实参地址，被调者入口复制到自己的栈槽 | 同左 |
 | 结构体按值返回 | 隐藏 sret 指针作为第 0 个整数参数，返回时 `RAX` = 该地址 | 同左 |
 | 方法调用 | `self` 为第 1 个参数；sret 在 `self` 之前 | 同左 |
+| 函数指针间接调用（ADR-0026） | 参数/返回值/sret/影子空间与直接调用一致；被调方函数地址载入易失寄存器后 `call`，寄存器名只在平台发射层出现；8086-rom 显式拒绝 | 同直接调用约定；本目标未交付函数指针 |
 
 已知限制：GAS 的 `call` 落位仍按 Microsoft x64 约定，完整 SysV 调用约定未实现（`plan/risks.md` RISK-02）。
 
@@ -122,6 +124,7 @@ source_of_truth: true
 | `struct` | 字段顺序累加 | 按最大字段对齐 | 值类型，无方法、无继承 |
 | `class` | 同 struct + 单继承前缀布局 | 同上 | 值类型语义；`new` 返回 `pointer(Class)` |
 | `enum` | 4 | 4 | 有符号整数，`to_number` 转 `int` |
+| `function(T1,...): R`（ADR-0026） | 8 | 8 | 指针宽度的受限函数值；只为类型位置，不捕获环境；v1 禁止嵌套函数类型/可变参数/`type` 别名/重载自动消歧；可与 `pointer(byte)`/`pointer(u8)` 显式 `cast` 往返，8086-rom 显式拒绝 |
 
 **契约**：`size(T)` 与字段偏移在降级阶段一次算定并写入 IR，发射阶段不得重算（I-03）。
 

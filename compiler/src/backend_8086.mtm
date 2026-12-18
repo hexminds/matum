@@ -362,6 +362,11 @@ function gate_is_top_var(g: pointer(GateCtx), off: i32, len: i32): i32 {
 }
 
 function gate_check_type(g: pointer(GateCtx), np: pointer(ast::AstNode), line: i32): i32 {
+    if ((np.flags / 1) % 2) {
+        b86_diag(g.path, line, "function pointer is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
     let tk: i32 = type_kind_from_tok(g.src, g.tl, np.type_tok);
     if (np.ptr_depth > 0 && np.elem_tok >= 0) {
         let ek: i32 = type_kind_from_tok(g.src, g.tl, np.elem_tok);

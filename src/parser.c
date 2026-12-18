@@ -643,8 +643,10 @@ static ASTNode *parse_primary(Parser *p) {
         expect(p, TOK_COMMA, ",");
         ASTNode *expr = parse_expr(p);
         expect(p, TOK_RPAREN, ")");
-        if (!type_is_pointer(target) && !type_is_integer(target)) {
-            diag_error(p->path, tok->line, 0, "cast target must be a pointer or integer type");
+        if (!type_is_pointer(target) && !type_is_integer(target) &&
+            !type_is_fn(target)) {
+            diag_error(p->path, tok->line, 0,
+                       "cast target must be a pointer, function, or integer type");
             p->had_error = 1;
         }
         return at_line(ast_new_cast(target, expr), tok->line);
@@ -948,6 +950,8 @@ static ASTNode *parse_expr(Parser *p) {
 
 /* ---- 类型解析 ---- */
 
+static VarType parse_function_type(Parser *p, char **struct_name_out);
+
 /* type_spec = "int" | "char" | "void" | "bool" | "i8" | ... | "usize" | "isize" */
 static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
     TokenType t = current(p)->type;
@@ -957,12 +961,21 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
         /* 透传结构体名：pointer(ClassName) 记录指向的类名，便于 p.field 自动解引用 */
         VarType pointee = parse_type_spec_with_struct(p, struct_name_out);
         expect(p, TOK_RPAREN, ")");
+        if (type_is_fn(pointee)) {
+            diag_error(p->path, tok->line, 0,
+                       "pointer to function type is not supported (nested function type)");
+            p->had_error = 1;
+            return TYPE_VOID;
+        }
         VarType result = type_make_pointer(pointee);
         if (!type_is_pointer(result)) {
             diag_error(p->path, tok->line, 0, "pointer nesting exceeds the supported limit");
             p->had_error = 1;
         }
         return result;
+    }
+    if (t == TOK_FUNCTION) {
+        return parse_function_type(p, struct_name_out);
     }
     if (t == TOK_INT)    { advance(p); return TYPE_I32; }
     if (t == TOK_CHAR)   { advance(p); return TYPE_CHAR; }
@@ -1015,6 +1028,79 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
 /* parse_type_spec: 不关心具体的结构体类型名，仅返回 VarType */
 static VarType parse_type_spec(Parser *p) {
     return parse_type_spec_with_struct(p, NULL);
+}
+
+/* function(param_types...): ret_type —— 受限函数指针类型（ADR-0026）。
+ * 无参数名、无闭包、无嵌套函数类型；参数/返回值仅允许基础标量、struct、pointer。 */
+static VarType parse_function_type(Parser *p, char **struct_name_out) {
+    Token *tok = advance(p); /* 吞掉 'function' */
+    expect(p, TOK_LPAREN, "(");
+
+    VarType *param_types = NULL;
+    char **param_struct_names = NULL;
+    int param_count = 0, param_cap = 0;
+
+    if (current(p)->type != TOK_RPAREN) {
+        for (;;) {
+            char *ps = NULL;
+            VarType pt = parse_type_spec_with_struct(p, &ps);
+            if (type_is_fn(pt)) {
+                diag_error(p->path, tok->line, 0,
+                           "nested function types are not supported");
+                p->had_error = 1;
+                free(ps);
+                ps = NULL;
+                pt = TYPE_VOID;
+            }
+            if (pt != TYPE_STRUCT && !type_is_pointer(pt)) {
+                free(ps);
+                ps = NULL;
+            }
+            if (param_count >= param_cap) {
+                param_cap = param_cap ? param_cap * 2 : 4;
+                param_types = (VarType *)realloc(param_types,
+                    sizeof(VarType) * (size_t)param_cap);
+                param_struct_names = (char **)realloc(param_struct_names,
+                    sizeof(char *) * (size_t)param_cap);
+            }
+            param_types[param_count] = pt;
+            param_struct_names[param_count] = ps;
+            param_count++;
+            if (current(p)->type != TOK_COMMA)
+                break;
+            advance(p);
+        }
+    }
+    expect(p, TOK_RPAREN, ")");
+    expect(p, TOK_COLON, ":");
+
+    char *ret_struct = NULL;
+    VarType ret_type = parse_type_spec_with_struct(p, &ret_struct);
+    if (type_is_fn(ret_type)) {
+        diag_error(p->path, tok->line, 0,
+                   "nested function types are not supported (return type)");
+        p->had_error = 1;
+        free(ret_struct);
+        ret_struct = NULL;
+        ret_type = TYPE_VOID;
+    }
+    if (ret_type != TYPE_STRUCT && !type_is_pointer(ret_type)) {
+        free(ret_struct);
+        ret_struct = NULL;
+    }
+
+    int sig = fn_sig_register(ret_type, ret_struct, param_types,
+                              param_struct_names, param_count);
+
+    for (int i = 0; i < param_count; i++)
+        free(param_struct_names[i]);
+    free(param_types);
+    free(param_struct_names);
+    free(ret_struct);
+
+    if (struct_name_out)
+        *struct_name_out = NULL;
+    return type_make_fn(sig);
 }
 
 /* ---- 语句解析 ---- */

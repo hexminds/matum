@@ -1,0 +1,9 @@
+/* TC-0097 / ADR-0026 负例：间接调用签名必须结构式精确匹配 */
+function ident(x: int): int {
+    return x;
+}
+function main(): int {
+    let f: function(int): int = address(ident);
+    print(f(1, 2));
+    return 0;
+}
