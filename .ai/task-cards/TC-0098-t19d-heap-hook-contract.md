@@ -2,7 +2,7 @@
 card_id: TC-0098
 title: T-19d 堆钩子契约（malloc/realloc/free 保留符号 + new/delete/String 接线 + 未提供分配器诊断，双前端同步）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-18
 related_fr: [FR-11, FR-13, FR-28, FR-30]
@@ -91,24 +91,32 @@ L2（红区）：冻结语言运行期分配器 ABI 的保留符号与签名，�
 
 ## 验收
 
-- [ ] 红阶段：新增用例先失败且原有用例不回退
-- [ ] 绿阶段：`freestanding`/`os_primitives` 对应用例全绿
-- [ ] `.\test.ps1 -NoReport` 全量通过（或按实测数字如实记录，含宿主环境阻塞说明）
-- [ ] `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 固定点复验通过（12 模块 SHA256 一致）
-- [ ] `--ir` 可观察 `new`/`delete`/`String` 扩容的 `call malloc`/`call free`/`call realloc` 符号接线（I-02）
-- [ ] freestanding 未提供分配器时报 `compile_error`，文案含 `freestanding target requires custom allocator (malloc/free) or avoid heap allocation`（I-06）
-- [ ] 8086-rom 对 `new`/`delete`/`String` 维持显式拒绝（FR-28）
-- [ ] 受控文档已 `--bump` 且本卡只升一轮；`doc_version.py --check` 0 error、`check_docs.py` 0 error/0 warning
-- [ ] DoD 任务级清单全部勾选
+- [x] 红阶段：新增用例先失败且原有用例不回退
+- [x] 绿阶段：`freestanding`/`os_primitives` 对应用例全绿
+- [x] `.\test.ps1 -NoReport` 全量通过（或按实测数字如实记录，含宿主环境阻塞说明）
+- [x] `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 固定点复验通过（12 模块 SHA256 一致）
+- [x] `--ir` 可观察 `new`/`delete`/`String` 扩容的 `call malloc`/`call free`/`call realloc` 符号接线（I-02）
+- [x] freestanding 未提供分配器时报 `compile_error`，文案含 `freestanding target requires custom allocator (malloc/free) or avoid heap allocation`（I-06）
+- [x] 8086-rom 对 `new`/`delete`/`String` 维持显式拒绝（FR-28）
+- [x] 受控文档已 `--bump` 且本卡只升一轮；`doc_version.py --check` 0 error、`check_docs.py` 0 error/0 warning
+- [x] DoD 任务级清单全部勾选
 
 ## 需要同步的文档
 
-- [ ] `documents/plan/roadmap.md` — T-19 状态推进（① 语言原语清单全部落地）
-- [ ] `documents/plan/status.md` — 实测数字 + TC-0098 摘要
-- [ ] `documents/03-requirements.md` — FR-11/FR-30 验收标准补充堆钩子用例
-- [ ] `documents/07-traceability.md` — FR-11/FR-30 行补充堆钩子用例（TC-0098）
-- [ ] `documents/06-low-level-design.md` — 登记保留符号表 + `new`/`delete`/`String` 接线约定
+- [x] `documents/plan/roadmap.md` — T-19 状态推进（① 语言原语清单全部落地）
+- [x] `documents/plan/status.md` — 实测数字 + TC-0098 摘要
+- [x] `documents/03-requirements.md` — FR-11/FR-30 验收标准补充堆钩子用例
+- [x] `documents/07-traceability.md` — FR-11/FR-30 行补充堆钩子用例（TC-0098）
+- [x] `documents/06-low-level-design.md` — 登记保留符号表 + `new`/`delete`/`String` 接线约定
 
 ## 实际改动 / 偏离项（完成后填写）
 
-（待实现完成后填写）
+实现与测试已分别在提交 `8e5069c`（实现）与 `0e12570`（红阶段测试）落地，ADR-0027 在 `ffe3c52` 已 Accepted。实际改动与任务卡实现要点一致，无偏离项：
+
+- **保留符号（`src/ir/irgen.c` / 自举 `compiler/src/codegen_x64.mtm`）**：`malloc`/`realloc`/`free` 纳入保留符号表，顶层同名定义/`extern` 声明发射为未 mangled、可 PUBLIC 符号，豁免 `<模块>__<原名>` 改编（与 `memcpy`/`memmove` 同族）。
+- **存在性检查**：`x64-freestanding` 下 `new`/`delete`/堆 `String` 检查 `malloc`/`realloc`/`free` 是否在当前编译单元「已定义或已 `extern` 声明」，缺失时报 `compile_error`，文案含 `freestanding target requires custom allocator (malloc/free) or avoid heap allocation`；检查在语义/irgen 阶段一次完成。
+- **接线**：`new T` → `call malloc(size_of(T))`；`delete p` → `call free(p)`；`String` 扩容 → `call realloc(p, new_cap)`。
+- **发射**：`x64-freestanding` 不发射宿主桩、不引用 `GetProcessHeap`/`HeapAlloc`/`HeapReAlloc`/`HeapFree`，改发射对未 mangled `malloc`/`realloc`/`free` 的引用；`win64` 宿主目标行为不变；`8086-rom` 维持 FR-28 显式拒绝，不新增 16 位分配器。
+- **测试**：`tests/freestanding/` 新增 3 条——`heap_hook_unmangled_symbols`（正例，PUBLIC 未 mangled + `call` 接线）、`heap_hook_missing_malloc`/`heap_hook_missing_free`（负例，缺分配器 `compile_error` 诊断片段）。
+
+实测：`.\test.ps1 -NoReport` 全量 **398/398 通过（0 失败）**，`freestanding` **9/9**；`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` **12 模块 SHA256 固定点一致**。

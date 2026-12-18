@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.25
+version: 0.26
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-18
@@ -119,7 +119,7 @@ source_of_truth: true
 | `i32`/`u32` | 4 | 4 | `int` 是 `i32` 的别名 |
 | `i64`/`u64`/`usize`/`isize`/指针 | 8 | 8 | `usize` 宽度随目标平台（x86-64 为 64 位） |
 | `f32`/`f64` | 4 / 8 | 4 / 8 | IEEE 754 binary32/binary64 |
-| `String` | 16 | 8 | `{ptr, len}` 胖指针，非 NUL 结尾（ADR-0008） |
+| `String` | 16 | 8 | `{ptr, len}` 胖指针，非 NUL 结尾（ADR-0008）；扩容经 `call realloc`（ADR-0027） |
 | 数组 `T[N]` | `N × size(T)` | 按元素对齐 | 下标从 0 起，无运行期边界检查 |
 | `struct` | 字段顺序累加 | 按最大字段对齐 | 值类型，无方法、无继承 |
 | `class` | 同 struct + 单继承前缀布局 | 同上 | 值类型语义；`new` 返回 `pointer(Class)` |
@@ -138,6 +138,9 @@ source_of_truth: true
 | 全局变量 | `mangle_global` | 由 `Backend.mangle_global` 实现 |
 | 字符串/浮点字面量 | 独立标签 `matum_strN` / `matum_fltN` | 不与数组扩容耦合（避免指针失效） |
 | 标签 | `matum_L<N>`，函数内全局递增 | `matum_L42` |
+| 分配器保留符号（ADR-0027） | `malloc`/`realloc`/`free` 不参与名字改编，未 mangled、可 PUBLIC | `malloc`/`realloc`/`free` |
+
+**堆钩子契约（ADR-0027）**：`malloc`/`realloc`/`free` 为语言运行期分配器保留符号，不参与 `<模块>__<原名>` 名字改编、未 mangled、可 PUBLIC。`new T` 接线为 `call malloc(size(T))`（随后构造），`delete p` 接线为 `call free(p)`，`String` 扩容接线为 `call realloc(p, new_cap)`；`realloc(null, n) ≡ malloc(n)`、`free(null)` 为 no-op。`x64-freestanding` 下后端不发射宿主桩，改发射对未 mangled 符号的引用，由用户顶层同名函数或 `extern` 声明 + 外部对象提供；当前编译单元未定义也未 `extern` 声明对应分配器即报 `compile_error`（文案含 `freestanding target requires custom allocator (malloc/free) or avoid heap allocation`）。win64 宿主目标仍发射 `GetProcessHeap`/`HeapAlloc`/`HeapReAlloc`/`HeapFree` 桩；8086-rom 维持 FR-28 显式拒绝，不新增 16 位堆钩子。
 
 ## 6. 诊断契约
 

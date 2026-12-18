@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.109
+version: 0.110
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-18
@@ -18,11 +18,13 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-18T09:50:02+08:00`（TC-0097 T-19c 受限函数指针实测）。上一轮 `2026-12-17T17:43:30+08:00` 为 TC-0096 |
-| 被测编译器 | `build/matumc.exe`（C11 前端）与 `bootstrap/l2_stage1.exe`/`l2_stage3.exe`（L2 自举前端）：TC-0097 双前端同步改动，L2 固定点 12 模块 SHA256 一致 |
-| 工作区基线提交 | `afc8d48 chore(tests): os_primitives 用例适配 ABI 变更，恢复全量绿色（T-20c 基线）` |
-| 工作区状态 | **已提交**：`afc8d48` 及此前 TC-0092～0096 各提交。**未提交**：TC-0097 的 `src/ast.{h,c}`、`src/parser.c`、`src/ir/{ir.h,ir.c,irgen.c}`、`src/backend/{x64_common.c,x64_ir.c,backend_8086.c}`、`compiler/src/{parser.mtm,codegen_x64.mtm,backend_8086.mtm}`、6 个 `tests/functions/*fp*` 用例与 `test.ps1`、`documents/adr/0026-restricted-function-pointers.md`、`.ai/task-cards/TC-0097-t19c-restricted-function-pointers.md` 与 6 份受控文档（各 +0.1）。此前 TC-0096 的 VMM 改动亦仍未提交。**未执行 `git commit`**（任务卡禁止） |
-| 全量测试 | `.\test.ps1 -NoReport` 共 **395 条**，实测 **388 通过 / 7 失败**：`functions` **14/14**（含 TC-0097 新增 6 条）、`x64_os` 16/16、`rom8086` 15/15、`os_primitives` 49/49 全绿；`git` 套件 1/8，7 条因宿主 Git-for-Windows `sh.exe` 的 `NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0S5-…): 0xC0000022` 权限错误而无法克隆夹具（与本轮改动无关；同一套件在另一轮单跑曾 8/8 通过）。退出码 1，未宣称全绿 |
+| 测量时间 | `2026-12-18T14:29:42+08:00`（TC-0098 T-19d 堆钩子契约实测）。上一轮 `2026-12-18T09:50:02+08:00` 为 TC-0097 |
+| 被测编译器 | `build/matumc.exe`（C11 前端）与 `bootstrap/l2_stage1.exe`/`l2_stage3.exe`（L2 自举前端）：TC-0098 双前端同步改动，L2 固定点 12 模块 SHA256 一致 |
+| 工作区基线提交 | `8e5069c feat(freestanding): TC-0098 heap-hook contract (ADR-0027) implementation` |
+| 工作区状态 | **已提交**：`8e5069c`（TC-0098 实现）、`0e12570`（红阶段测试）、`ffe3c52`（ADR-0027 + L3 ADR）。**未提交**：TC-0098 的 4 份受控文档（`03-requirements.md`、`06-low-level-design.md`、`07-traceability.md`、`plan/roadmap.md`）与 `documents/plan/status.md`（本文件，各 +0.1）、`.ai/task-cards/TC-0098-t19d-heap-hook-contract.md`。**未执行 `git commit`**（任务卡禁止） |
+| 全量测试 | `.\test.ps1 -NoReport` 共 **398 条**，实测 **398 通过 / 0 失败**：`freestanding` **9/9**（含 TC-0098 新增 3 条）、`functions` 14/14、`x64_os` 16/16、`rom8086` 15/15、`os_primitives` 49/49 全绿；`git` 套件本轮 8/8（宿主 MSYS 命名对象权限问题未复现）。退出码 0，全绿 |
+
+> **TC-0098 T-19d 堆钩子契约（ADR-0027，Accepted）：C11 与 L2 自举前端同步落地。** `malloc`/`realloc`/`free` 冻结为未 mangled 的运行时分配器保留符号（豁免 `<模块>__<原名>` 名字改编、可 PUBLIC，与 `memcpy`/`memmove` 同族），`new T` → `call malloc(size(T))`、`delete p` → `call free(p)`、`String` 扩容 → `call realloc(p, new_cap)`；`x64-freestanding` 下不发射宿主桩、不引用 `GetProcessHeap`/`HeapAlloc`/`HeapReAlloc`/`HeapFree`，改发射对未 mangled `malloc`/`realloc`/`free` 的引用，由用户二选一提供（Matum 源顶层同名函数或 `extern` 声明 + 外部对象）；当前编译单元既未定义也未 `extern` 声明对应分配器时报 `compile_error`，文案含 `freestanding target requires custom allocator (malloc/free) or avoid heap allocation`（检查在语义/irgen 阶段一次完成）。`win64` 宿主目标行为不变；`8086-rom` 维持 FR-28 显式拒绝，不新增 16 位分配器。`tests/freestanding/` 新增 3 条（`heap_hook_unmangled_symbols` 正例 + `heap_hook_missing_malloc`/`heap_hook_missing_free` 负例），freestanding 套件 **9/9**；`.\test.ps1 -NoReport` 全量 **398/398**。`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` **12 模块 SHA256 固定点一致**。参见路线图 T-19 与 `.ai/task-cards/TC-0098-t19d-heap-hook-contract.md`。
 
 > **TC-0097 T-19c 受限函数指针（ADR-0026，Accepted）：C11 与 L2 自举前端同步落地。** C11 侧新增 `TYPE_FN_FLAG`/函数签名注册表（返回类型 + 逐参数类型），`function(T1,...): R` 类型解析，`address(fn)` 经 `IR_LEA` + 函数符号操作数取址，`fp(args)` 与 struct 字段回调经 `IRF_INDIRECT` 的 `IR_CALL` 间接调用，重载取址须 `cast` 到具体 `function` 类型，调用参数/返回类型结构式精确匹配，`pointer(byte)` 显式往返与 `null` 比较可用；x64 按既有 Win64 ABI 发射，8086-rom 对 `function` 与间接调用显式 `compile_error`。L2 侧 `compiler/src/parser.mtm` 解析同一语法，`compiler/src/codegen_x64.mtm` 同步实现函数地址、字段回调、间接调用（tatum/MASM 共同接受 `call qword ptr [rax]`）、签名个数/类型与重载诊断，`compiler/src/backend_8086.mtm` 加显式拒绝。`tests/functions/` 新增 3 正例（`test_function_pointers`、`test_fp_struct_field`、`test_fp_overload_cast`）与 3 负例（`err_fp_sig_mismatch`、`err_fp_overload_uncast`、`err_fp_8086`），C11 套件 **14/14**；双前端手跑 3 正例输出一致、3 负例均给出预期诊断；`--ir` 可见 `lea, func:add` 与 `call.indirect(...)`。`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` **12 模块 SHA256 固定点一致**。全量实测 388/395，7 条 git 用例受宿主 MSYS 命名对象权限错误阻塞（见上表），与本轮改动无关。参见路线图 T-19 与 `.ai/task-cards/TC-0097-t19c-restricted-function-pointers.md`。
 
