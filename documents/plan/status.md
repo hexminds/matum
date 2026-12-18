@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.108
+version: 0.109
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-18
@@ -319,6 +319,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-18T11:38:50+08:00 | **跨仓交接单收口 ×3（已入库 `a370cba`）**：① `T-19e` 高半核/ELF64 裸机链接由 `tatum` P28 交付，`os-kernel-plan.md` §4/§3 与 `roadmap.md` T-19 ② 同步翻为已交付；② 确认 `tests/x64_os/kernel/isr.asm` 两处保留 `tatum` 原生 `iretq`（无 tatum 侧改动需求），`TC-0091` 收口为 Completed；③ `8086-rom` 走 tatum 时补 `--syntax=nasm`——`src/platform/rom8086/rom8086.c` 与 `tests/rom8086/test.py` 均按「`MATUM_TOOLCHAIN=tatum` 或汇编器名含 tatum」双信号判定，NASM 路径命令行逐字节不变。删除三张已处理 `inbox` 单。全量 `.\verify.ps1` `VERIFY OK`。 | `.\test.ps1 -Category rom8086 -NoReport`（NASM 路径与 `MATUM_NASM=tatum.exe` 路径各 15/15）、`.\test.ps1 -Category x64_os -NoReport`（双前端 16/16）、`.\verify.ps1`（`VERIFY OK`）、`.ai/sessions/SESSION-20261218-02.md` |
 | 2026-12-18T09:50:02+08:00 | **TC-0097 T-19c 受限函数指针（未入库）**：按 ADR-0026 双前端同步落地 `function(...): R`、`address(fn)`、`fp(args)` 与 struct 字段回调；C11 新增签名注册表 + `IRF_INDIRECT` + 函数符号 `IR_LEA`，自举前端同步类型解析/间接调用/结构式签名诊断/8086 拒绝；`tests/functions` 新增 3 正例 + 3 负例，C11 14/14、L2 手跑双端正负例一致，固定点 12 模块一致；全量 388/395（7 条 git 用例受宿主 MSYS 命名对象权限错误阻塞，单跑曾 8/8）。 | `.\test.ps1 -Category functions -NoReport`（14/14）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`.\test.ps1 -NoReport`（388/395）、`.ai/task-cards/TC-0097-t19c-restricted-function-pointers.md` |
 | 2026-12-17T17:43:30+08:00 | **TC-0096 T-20c VMM 动态映射/解映射（未入库）**：不改编译器源码，仅在 `tests/x64_os/` 落地 4 级页表动态映射/解映射（ADR-0023「OS 标准做法」分支）。红阶段只改 `test.py` 新增 2 条用例（`vmm_self_test` × 双前端），`vmmtest` 落入 `Unknown command`、14 PASS / 2 FAIL。实现：`isr.asm` 新增 `invlpg_addr`（`invlpg [rcx]` + `ret`，特权指令汇编封装）；`kernel.mtm` 落地 `vmm_map_page`/`vmm_unmap_page`/`vmm_self_test` + `vmmtest` 命令（页表条目统一用 64 位指针解引用）；`test.py` 新增第 5 个独立镜像 `os_vmm.img` + Boot 5。`tests/x64_os/` 由 14 条扩至 16 条（C11 8 + L2 8），全量 386→389（另含 `2b6f913` 的 `arrays/test_global_ptr` 回归 +1）。 | `.\test.ps1 -Category x64_os -NoReport`（16/16）、`.\test.ps1 -NoReport`（389/389）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`.ai/task-cards/TC-0096-t20c-vmm-dynamic-mapping.md` |
 | 2026-12-17T14:27:45+08:00 | **TC-0094 T-20a 统一异常跳板与诊断转储（未入库）**：不改编译器源码，仅在 `tests/x64_os/` 落地 0～31 号 CPU 异常统一入口（ADR-0023「OS 标准做法」分支）。红阶段只改 `test.py` 新增 4 条用例（`exception_ud`/`exception_pf` × 双前端），`ud`/`pf` 落入 `Unknown command`、6 PASS / 4 FAIL。实现：`isr.asm` 32 个异常 stub（带 Error Code 向量只 push 向量号、其余先 push 0）+ `isr_common_stub`（rax..r15 保存 15 个 GPR、`mov rcx,rbp` 传帧、16 字节对齐 + 32 影子栈、`add rsp,16` 后 `iretq`）+ `read_cr2` + `trigger_ud`（`ud2` 移入汇编规避 L2 inline-asm 白名单拒绝）+ 32 项地址表；`kernel.mtm` 落地 `InterruptFrame`（`#[layout(C)]`）、`isr_dispatch`（`EXC vec= err= rip= cs= rflags=`、`vec==14` 追加 `PF cr2=`、停机）、`idt_init` 覆盖 0～31 号门、`ud`/`pf` 命令。`tests/x64_os/` 由 6 条扩至 10 条（C11 5 + L2 5），全量 378→382。 | `.\test.ps1 -Category x64_os -NoReport`（10/10）、`.\verify.ps1`（382/382）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`.ai/task-cards/TC-0094-t20a-unified-exception-stub.md`、`.ai/sessions/SESSION-20261217-05.md` |

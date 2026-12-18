@@ -1,7 +1,7 @@
 ---
 title: Matum + Tatum x64 操作系统内核与 Shell 开发计划（AI 接手指南）
 doc_id: OS_KERNEL_PLAN
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-18
@@ -75,7 +75,7 @@ source_of_truth: false
 | --- | --- | --- | --- | --- |
 | **T-19c** 函数指针评估与实现 | 评估并设计受限函数指针（如 `fn(Args): Ret` 或等价类型语法），用于 Shell 命令注册表、IDT 回调、VFS 操作表与线程入口；若引入语法需 L2/L3 ADR | `ADR`（先批后写） | `src/` + `compiler/src/` 双前端支持、类型检查与间接 `call` 发射 | `tests/functions/` 或 `tests/os_primitives/` 新增函数指针传参/表分发正例与类型错误反例；`l2` 固定点一致 |
 | **T-19d** `freestanding` 堆钩子与裸机核心库 | ① 明确 `x64-freestanding` 下用户自定义 `malloc`/`realloc`/`free` 签名与链接契约（支持内核 `new`/`delete`）；② 新增纯裸机可复用库（`src/lib/freestanding/` 或 `tests/x64_os/lib/`：`kmem`/`kstr`/`kprintf`/端口与控制寄存器封装） | `ADR-0022` | 契约文档 + 裸机核心库 + `tests/freestanding/` 用例 | 未提供 `malloc` 且使用 `new` 时有明确诊断或链接失败；提供自定义分配器时 `new`/`delete` 在 Bochs 下正常分配释放 |
-| **T-19e** `tatum-link` 高半核/ELF64 裸机链接（跨仓交接） | 向 `tatum/.ai/inbox/` 发交接单：请求 `tatum-link` 支持高半核链接基址（如 `0xFFFFFFFF80000000`）、VMA/LMA 分离或轻量链接脚本与标准 `elf64` 裸机内核输出 | `tatum` 现状调研 | `tatum/.ai/inbox/MATUM-YYYYMMDD-tatum-link-freestanding.md` | 收到 `tatum` 回执后，用 `matumc` + `tatum-link` 产出的高半核内核可被引导器正确加载 |
+| **T-19e** `tatum-link` 高半核/ELF64 裸机链接（跨仓交接，已交付） | 向 `tatum/.ai/inbox/` 发交接单：请求 `tatum-link` 支持高半核链接基址（如 `0xFFFFFFFF80000000`）、VMA/LMA 分离或轻量链接脚本与标准 `elf64` 裸机内核输出 | `tatum` 现状调研 | `tatum` P28 已交付：`--image-base`/`--lma-base`、边界符号（`__bss_end`/`_end` 等，`PROVIDE` 可覆盖）、`--oformat=binary` + `--section-first`、ELF64 `.symtab`/DWARF 透传、`tatum-ar` 静态库（`TC-382`、`TC-391`~`TC-394`） | 已交付（`T-19e` 收口）：`matumc` + `tatum-link` 产出的高半核内核可被引导器加载；`T-20`~`T-22` 工具链行由同批复用（详见 §4） |
 
 ---
 
