@@ -59,6 +59,9 @@ test_out*.txt
 tests/_test_tmp/
 tests/test_reports/
 
+# Python 字节码缓存（测试脚本被导入时生成）
+__pycache__/
+
 # Generated docs site (from tools/gen_docs_site.py; Markdown is the source of truth, see ADR-0011)
 documents/site/
 
