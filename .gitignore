@@ -74,6 +74,7 @@ documents/site/
 .ai/inbox/
 
 # 外部分享工具与截图工具的临时产物
+.trae/
 .trae-html-share-packages/
 .screenshots/
 
