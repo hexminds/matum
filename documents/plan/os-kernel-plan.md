@@ -1,7 +1,7 @@
 ---
 title: Matum + Tatum x64 操作系统内核与 Shell 开发计划（AI 接手指南）
 doc_id: OS_KERNEL_PLAN
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-18
@@ -44,7 +44,7 @@ source_of_truth: false
   - [ADR-0025](../adr/0025-atomic-operations-and-memory-barrier-builtins.md)（`TC-0093`）：`atomic_load` / `atomic_store` / `atomic_fetch_add` / `atomic_exchange` / `atomic_compare_exchange` / `memory_barrier` 六个内建。
 - **T-20a（达成，`TC-0094`）**：0～31 号异常统一跳板与诊断转储——`isr.asm` 落地区分有/无 Error Code 的 32 个异常 stub + `isr_common_stub`（统一压入标准 `InterruptFrame` 后调用 `isr_dispatch`）+ `read_cr2`/`trigger_ud`；`kernel.mtm` 落地 `InterruptFrame` 结构与 `isr_dispatch`（对 `#DF`/`#GP`/`#PF` 打印 VEC/ERR/RIP/CS/RFLAGS 并在 `vec==14` 时打印 CR2 后停机）；Shell 新增 `ud`/`pf` 命令触发 `#UD`/`#PF` 供 Bochs 验收。
 - **T-20b（达成，`TC-0095`）**：4 KiB 页帧位图分配器（PMM）——`kernel.mtm` 落地 `pmm_init`（解析 `0x5000` E820 表取 `type==1` 最大结束地址，位图覆盖 `[0, max_usable_end)` 且先全置 1 再按可用区清 0）、`pmm_bit_set`/`pmm_bit_clear`/`pmm_bit_get`（`>>3`/`&7` 定位 + 8 元素掩码查表）、`pmm_alloc_page`/`pmm_free_page`/`pmm_free_count`；Shell `mem` 命令追加 `PMM total/used/free frames` 统计、新增 `pmmtest` 自检命令；位图用全局 `u8[]` 数组下标访问规避 L2 前端 `dereference(pointer(u8))` 字节存储缺陷，双前端 Bochs 14/14 一致。
-- **T-20c 第一子切片（达成，`TC-0096`）**：动态虚拟内存（VMM）映射/解映射——`kernel.mtm` 落地 `vmm_map_page`/`vmm_unmap_page`（提取四级页表索引，PDE 空缺时经 PMM 分配并清零 4 KiB 页表后写入 `present|writable`，PTE 写入 `phys|flags` / 解映射清零，基址沿用 `loader.asm` 固定布局 PML4@0x90000 / PDPT@0x91000 / PD@0x92000）；`isr.asm` 新增 `invlpg_addr` 汇编封装（`invlpg [rcx]`，规避双前端 inline-asm 白名单差异）；Shell 新增 `vmmtest` 自检命令（映射 `0x20000000`→新页帧→读写双向校验→解映射→访问触发 `#PF` 且 `CR2=0x20000000` 闭环）。内核堆（`kmalloc`/`kfree`，依赖 `T-19d` 堆钩子）与高半核迁移留待后续子切片，双前端 Bochs 16/16 一致。
+- **T-20c 第一子切片（达成，`TC-0096`）**：动态虚拟内存（VMM）映射/解映射——`kernel.mtm` 落地 `vmm_map_page`/`vmm_unmap_page`（提取四级页表索引，PDE 空缺时经 PMM 分配并清零 4 KiB 页表后写入 `present|writable`，PTE 写入 `phys|flags` / 解映射清零，基址沿用 `loader.asm` 固定布局 PML4@0x90000 / PDPT@0x91000 / PD@0x92000）；`isr.asm` 新增 `invlpg_addr` 汇编封装（`invlpg [rcx]`，规避双前端 inline-asm 白名单差异）；Shell 新增 `vmmtest` 自检命令（映射 `0x20000000`→新页帧→读写双向校验→解映射→访问触发 `#PF` 且 `CR2=0x20000000` 闭环）。内核堆（`kmalloc`/`kfree`）已放弃（`TC-0100`），高半核迁移留待后续子切片，双前端 Bochs 16/16 一致。
 
 ### 2.2 关键代码与测试入口
 | 资产 | 路径 | 说明 |
@@ -87,7 +87,7 @@ source_of_truth: false
 | --- | --- | --- | --- | --- |
 | **T-20a** 统一异常跳板与诊断转储（TC-0094 已达成） | 在 `isr.asm` 落地 0～31 号 CPU 异常统一入口（区分无/有 Error Code 向量，统一压入 `InterruptFrame` 调用 `isr_dispatch`）；在 `kernel.mtm` 实现 `#DF`/`#GP`/`#PF` 捕获并向 COM1/VGA 打印 `VEC`/`ERR`/`RIP`/`RSP`/`CR2` | `T-18`、`ADR-0023` | `isr.asm` + `kernel.mtm` 异常模块 + `tests/x64_os/` 故意触发 `#PF` 或 `#UD` 验证用例 | Bochs 串口输出匹配异常向量号与故障地址，不发生静默 Triple Fault |
 | **T-20b** 物理页帧分配器（PMM）（TC-0095 已达成） | 解析 `loader.asm` 写入 `0x5000` 的 E820 表，排除内核自身占用与低端保留区，实现 4 KiB 页帧位图分配器（`pmm_alloc_page` / `pmm_free_page` / 统计空闲页） | `T-20a` | `kernel.mtm` PMM 模块 + Shell `mem` 命令增强（显示已用/空闲物理页）+ `pmmtest` 自检 | 分配/释放/边界耗尽测试通过；Bochs `mem` 命令输出与 E820 可用内存一致 |
-| **T-20c** 动态虚拟内存（VMM）与内核堆 | ① 4 级页表动态映射/解映射（`vmm_map_page` / `vmm_unmap_page` + `invlpg`，TC-0096 已达成）；② 实现内核堆分配器（`kmalloc`/`kfree`）对接 `T-19d` 堆钩子；③ 内核迁移至高半核（若 `T-19e` 就绪） | `T-20b`、`T-19d` | ① 已并入 `kernel.mtm` + `isr.asm`；②③ `kheap.mtm` 等 | ① 动态映射新虚拟页并读写成功；`unmap` 后访问触发 `T-20a` `#PF` 且 `CR2` 等于该地址；②③ `new`/`delete` 在内核正常运作 |
+| **T-20c** 动态虚拟内存（VMM）与内核堆 | ① 4 级页表动态映射/解映射（`vmm_map_page` / `vmm_unmap_page` + `invlpg`，TC-0096 已达成）；② 内核堆分配器（`kmalloc`/`kfree`）对接 `T-19d` 堆钩子（已放弃 `TC-0100`）；③ 内核迁移至高半核（若 `T-19e` 就绪） | `T-20b`、`T-19d` | ① 已并入 `kernel.mtm` + `isr.asm`；②③ `kheap.mtm` 等 | ① 动态映射新虚拟页并读写成功；`unmap` 后访问触发 `T-20a` `#PF` 且 `CR2` 等于该地址；②③ `new`/`delete` 在内核正常运作 |
 
 ---
 
