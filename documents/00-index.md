@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.19
+version: 0.20
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-18
@@ -76,6 +76,12 @@ source_of_truth: true
 | [ADR-0024](./adr/0024-volatile-memory-access-builtins.md) | volatile 读写内建（`volatile_read` / `volatile_write`）（Accepted，已落地 TC-0092） |
 | [ADR-0025](./adr/0025-atomic-operations-and-memory-barrier-builtins.md) | 原子操作与内存屏障内建（seq_cst 最小集）（Accepted，T-19 实施中） |
 | [ADR-0026](./adr/0026-restricted-function-pointers.md) | 受限函数指针（`function` 类型与间接调用）（Accepted，T-19c 待实现） |
+| [ADR-0027](./adr/0027-heap-hook-contract.md) | x64 裸机堆钩子契约（`malloc`/`realloc`/`free` 保留符号与 `new`/`delete` 接线）（Accepted，T-19d 待实现） |
+| [ADR-0028](./adr/0028-monomorphized-generics.md) | 单态化泛型（参数化类型与函数）（Proposed） |
+| [ADR-0029](./adr/0029-block-argument-ssa-ir.md) | Block-Argument SSA 中间表示（IR 重构）（Proposed） |
+| [ADR-0030](./adr/0030-three-tier-stdlib.md) | 三层标准库（`core` / `alloc` / `std`）（Proposed） |
+| [ADR-0031](./adr/0031-uefi-target.md) | UEFI 目标（`--target=uefi`）（Proposed） |
+| [ADR-0032](./adr/0032-unsafe-boundary.md) | `unsafe` 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用）（Proposed） |
 
 ### 3.2 计划与状态
 
@@ -83,6 +89,7 @@ source_of_truth: true
 | --- | --- |
 | [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M6、任务组 T-01～T-22（T-09 废弃、T-16 四层模型、T-17 完整自举、T-18～T-22 x64 裸机与 OS 内核演进），执行顺序、门禁 G1/G2 |
 | [plan/os-kernel-plan.md](./plan/os-kernel-plan.md) | M6（`T-18`～`T-22`）x64 OS 内核与 Shell 完整开发计划（AI 接手指南：基线资产、切片拆解、验收标准、跨仓协同与执行 SOP） |
+| [plan/os-language-plan.md](./plan/os-language-plan.md) | M6 语言/编译器层 OS/Shell 支撑能力开发计划（缺口分层 A/B/C、分阶段推进、依赖与验收；os-kernel-plan.md 的姊妹篇） |
 | [plan/status.md](./plan/status.md) | 当前实测状态与运行数字（**唯一允许写运行数字的地方**） |
 | [plan/risks.md](./plan/risks.md) | 风险登记册 RISK-01～RISK-18，含可观测触发信号与缓解 |
 

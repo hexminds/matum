@@ -1,0 +1,84 @@
+---
+title: Matum 语言/编译器层 OS/Shell 支撑能力开发计划
+doc_id: OS_LANG_PLAN
+version: 0.1
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-12-18
+source_of_truth: false
+---
+
+# Matum 语言/编译器层 OS/Shell 支撑能力开发计划
+
+本文件是 [plan/os-kernel-plan.md](./os-kernel-plan.md) 的姊妹篇。前者覆盖 M6 内核与 Shell 的**应用层**切片；本文件覆盖为支撑这些切片所必需的**语言/编译器层**能力缺口与推进顺序。阶段与门禁唯一权威出处为 [plan/roadmap.md](./roadmap.md)；架构选型蓝图见 [design/next-gen-architecture.md](../design/next-gen-architecture.md)（Draft，未替代当前实现）。
+
+> 定位：`source_of_truth: false`，属派生计划，不新增事实源、不改变任何不变量。
+
+## 1. 范围与边界
+
+- **在范围内**：语言语法/类型系统、内建原语、ABI 契约、IR/后端、标准库分层——即「改 Matum 语言与编译器本身」的工作。
+- **不在范围内**：内核/Shell 的**应用层**逻辑（`kernel.mtm`、`isr.asm`、Shell 命令），见 [plan/os-kernel-plan.md](./os-kernel-plan.md)。
+
+## 2. 基线（语言层已就绪能力）
+
+| 能力 | 载体 | 状态 |
+| --- | --- | --- |
+| `#[naked]` / `#[interrupt]` | TC-0060 | ✅ |
+| 内联汇编（tatum 受限子集） | ADR-0013 | ✅ |
+| `--target=x64-freestanding` + `--no-runtime` + `--entry` | ADR-0022 | ✅ |
+| `volatile_read` / `volatile_write` | ADR-0024 | ✅ |
+| 原子/内存屏障（seq_cst 最小集） | ADR-0025 | ✅ |
+| 受限函数指针 `function(...): R` + 间接调用 | ADR-0026 / TC-0097 | ✅ |
+
+## 3. 未完成缺口（分层）
+
+### A 层：阻塞下一内核里程碑
+
+**A1 堆钩子契约（T-19d）**——`x64-freestanding` 下 `new`/`delete` 与用户自定义 `malloc`/`realloc`/`free` 的签名、链接规则，以及「未提供分配器」时的可读诊断语义。ADR-0022 已预埋方向，缺把签名、命名、诊断冻结成契约。（2026-12-18 已批准：ADR-0027 `Accepted`，TC-0098 已创建，T-19d 待实现。）
+- 阻塞：T-20c② `kmalloc`/`kfree` 内核堆、T-21 线程调度 TCB 分配、Shell 动态数据结构。
+
+### B 层：OS/Shell 演进必需
+
+| # | 缺口 | OS/Shell 为何需要 | 对应里程碑 |
+| --- | --- | --- | --- |
+| B1 | 错误模型：`Result(T,E)` + `?` + `panic`/`#[panic_handler]` | 内核 panic 当前硬编码 `cpu_halt_loop`；VFS/FS/块设备/Shell 需可传播、可恢复的错误 | T-21 系统调用、T-22 FS |
+| B2 | ABI 边界：`extern "C"/"efiapi"/"sysv64"/"win64"` + `#[export_name]` + `#[section]` | 当前仅宿主 Win64 调用约定（及 8086-rom 16 位约定）与 `<模块>__<原名>` mangling；内核以独立 `isr.asm` 承载中断桩；UEFI 需 `efiapi` | T-22 UEFI、链接脚本互操作 |
+| B3 | `mmio_read`/`mmio_write` + `Atomic(T)` + `Ordering` | 当前 `volatile_*` + 按名原子内建（仅 seq_cst）；APIC/IOAPIC/PCI 配置空间需更细内存序与 MMIO 专用语义 | T-21 APIC、T-22 PCI |
+| B4 | `slice(T)`/`mut_slice(T)` 长度视图 + 可空 `?pointer` | 当前仅 `String`({ptr,len}) 与裸 `pointer`；命令解析、磁盘缓冲、FS buffer 需携带长度的视图 | T-22 FS |
+| B5 | `const fn` 编译期求值 | GDT/IDT 描述符、页表、CRC 表编译期构建；当前仅 `const`/`static_assert`/`size_of`/`align_of`/`offset_of` | T-20/T-21 描述符表 |
+| B6 | `#[cfg(target_arch/target_env/test)]` | 替代手写目标判断，多目标（x64/8086/UEFI）正交组合 | 全里程碑 |
+| B7 | 单态化泛型（L3 解禁） | 内核容器（Vec/List/HashMap）零成本抽象；当前为宪章 Non-goal | T-20c②、T-22 |
+
+### C 层：编译器架构级（next-gen 蓝图，均 L3）
+
+| # | 缺口 | 说明 |
+| --- | --- | --- |
+| C1 | Block-Argument SSA IR + 寄存器分配 + 优化遍（内联/DCE/常量折叠/`.mtmi` 跨模块内联） | 当前 mutable-slot TAC、无优化、无寄存器分配（栈槽） |
+| C2 | 标准库三层 `core`/`alloc`/`std` | `alloc` 层显式 Allocator 容器；当前 stdlib 扁平 |
+| C3 | UEFI 目标 `x86_64-unknown-uefi` | 当前仅 x64-freestanding / win64 / 8086-rom |
+| C4 | `unsafe` 边界 + 局部逃逸分析 | 显式区隔指针解引用/整数转指针/FFI/asm；防返回局部栈引用 |
+
+## 4. 分阶段计划与依赖
+
+| 阶段 | 内容 | 治理 | 解锁 |
+| --- | --- | --- | --- |
+| P1 | A1 堆钩子契约（ADR + 任务卡） | L2 | T-20c②、T-21 TCB |
+| P2 | B1 / B2 / B3（各独立 ADR，可并行） | L2/L3 | T-21、T-22、UEFI |
+| P3 | B4 / B5 / B6（L2）+ B7 泛型解禁（L3） | L2 + L3 | T-22 FS、描述符表 |
+| P4 | 内核应用层里程碑（依赖 P1~P3，见 os-kernel-plan.md） | L2 切片 | T-20c②③ / T-21 / T-22 |
+| P5 | C1~C4（触及 I-02/I-03，另立长期专项） | L3 | — |
+
+依赖链：`P1 → T-20c② / T-21 TCB`；`B1 → T-22 FS / 系统调用`；`B2 → UEFI / Ring3 ABI`；`B3 → T-21 APIC / T-22 PCI`；`B4 → T-22 FS`；`B7 → T-20c② / T-21 TCB / T-22`；`P5` 与 P1~P4 解耦。
+
+## 5. 治理与验收
+
+- 每项语言/ABI/IR 契约变更须守 `I-05`（双前端同步 + 固定点）与 `I-10`（ADR 先行）。
+- L3 项（B7、C1~C4）须用户逐项显式批准后才进入 ADR 流程。
+- 每片落地走：任务卡 → 基线 → TDD（先红）→ 双前端实现 → 固定点复验 → `verify.ps1` 全绿。
+- 验收判定标准写在各 ADR 与任务卡；本文件不写运行数字（以 [plan/status.md](./status.md) 为准）。
+
+## 6. 决策记录（2026-12-18 用户裁定）
+
+1. **P1（A1）立即启动** —— 已批准：ADR-0027（x64 裸机堆钩子契约）`Accepted`，任务卡 TC-0098 已创建（T-19d 待实现）。
+2. **B7 泛型解禁立项** —— 已批准：ADR-0028 `Proposed`，进入 ADR 评审流程。
+3. **C1~C4 进入 next-gen 长期专项 ADR 流程** —— 已批准：ADR-0029（C1 SSA IR）、ADR-0030（C2 三层 stdlib）、ADR-0031（C3 UEFI）、ADR-0032（C4 unsafe 边界）均 `Proposed`。

@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.16
+version: 0.17
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-18
@@ -73,6 +73,12 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0024 | volatile 读写内建（`volatile_read` / `volatile_write`） | Accepted（2026-12-17 批准；已落地 TC-0092） | 语言 / IR / 双前端 / freestanding |
 | ADR-0025 | 原子操作与内存屏障内建（seq_cst 最小集） | Accepted（2026-12-17 批准；T-19 实施中） | 语言 / IR / x64 后端 / 双前端 / freestanding |
 | ADR-0026 | 受限函数指针（`function` 类型与间接调用） | Accepted（2026-12-18 批准；T-19c 待实现） | 语言 / IR / 双前端 / freestanding |
+| ADR-0027 | x64 裸机堆钩子契约（`malloc`/`realloc`/`free` 保留符号与 `new`/`delete` 接线） | Accepted（2026-12-18 批准；T-19d 待实现） | 语言 / 名字改编 / IR / x64 后端 / 双前端 / freestanding |
+| ADR-0028 | 单态化泛型（参数化类型与函数） | Proposed（2026-12-18 立项，待评审） | 语言 / 类型系统 / 双前端 |
+| ADR-0029 | Block-Argument SSA 中间表示（IR 重构） | Proposed（2026-12-18 立项，待评审） | IR / backend / 双前端 |
+| ADR-0030 | 三层标准库（`core` / `alloc` / `std`） | Proposed（2026-12-18 立项，待评审） | 语言 / stdlib / 命名空间 |
+| ADR-0031 | UEFI 目标（`--target=uefi`） | Proposed（2026-12-18 立项，待评审） | 后端 / platform |
+| ADR-0032 | `unsafe` 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用） | Proposed（2026-12-18 立项，待评审） | 语言 / 类型系统 / 双前端 |
 
 ## 4. 编写规则
 
