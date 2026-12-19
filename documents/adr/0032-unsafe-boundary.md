@@ -1,10 +1,10 @@
 ---
 title: unsafe 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用）
 adr_id: ADR-0032
-version: 0.1
-status: Proposed
+version: 0.2
+status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-19
 source_of_truth: false
 ---
 
@@ -12,7 +12,7 @@ source_of_truth: false
 
 ## 状态
 
-`Proposed`（2026-12-18 立项，待评审）
+`Accepted`（2026-12-19 批准：评审确认显式 `unsafe` 块/函数标记方案完备、不引入 borrow checker、边界可审计，不变量 I-02/I-03/I-05/I-06 合规。存量 OS 原语调用点迁移成本与 unsafe 操作类别清单在实施任务卡定稿，不阻塞本 ADR）
 
 ## 背景
 

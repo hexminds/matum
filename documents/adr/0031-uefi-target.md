@@ -1,10 +1,10 @@
 ---
 title: UEFI 目标（--target=uefi）
 adr_id: ADR-0031
-version: 0.1
-status: Proposed
+version: 0.2
+status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-19
 source_of_truth: false
 ---
 
@@ -12,11 +12,11 @@ source_of_truth: false
 
 ## 状态
 
-`Proposed`（2026-12-18 立项，待评审）
+`Accepted`（2026-12-19 批准：评审确认 `--target=uefi` 产出 PE32+ `.efi` 属语言级编译器后端能力，仍在 matum 范围内；Boot Services 接线与 PE/COFF 输出器实施细节在实施任务卡定稿，不阻塞本 ADR。补充记录——OS 内核应用层已转 atalanta（2026-12-19 范围冻结），本目标服务于 atalanta 内核/引导组件的编译）
 
 ## 背景
 
-`documents/plan/os-language-plan.md` §3 C3 记录「UEFI 目标」为语言层未完成项：当前目标仅 `win64`（宿主）与 `x64-freestanding`、`8086-rom`。OS 开发需要产出 UEFI 引导程序/固件组件（PE32+ `.efi` 镜像），以替代/补充现有 16 位 `tatum` 引导路径，让 Matum 内核直接以 UEFI 入口启动。
+`documents/plan/os-language-plan.md` §3 C3 记录「UEFI 目标」为语言层未完成项：当前目标仅 `win64`（宿主）与 `x64-freestanding`、`8086-rom`。OS 开发需要产出 UEFI 引导程序/固件组件（PE32+ `.efi` 镜像），以替代/补充现有 16 位 `tatum` 引导路径，让内核（atalanta）直接以 UEFI 入口启动。
 
 ## 约束
 

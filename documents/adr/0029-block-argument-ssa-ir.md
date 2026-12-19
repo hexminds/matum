@@ -1,10 +1,10 @@
 ---
 title: Block-Argument SSA 中间表示（IR 重构）
 adr_id: ADR-0029
-version: 0.1
-status: Proposed
+version: 0.2
+status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-19
 source_of_truth: false
 ---
 
@@ -12,7 +12,7 @@ source_of_truth: false
 
 ## 状态
 
-`Proposed`（2026-12-18 立项，待评审）
+`Accepted`（2026-12-19 批准：评审确认块参数 SSA 方案完备——无 phi 消解负担、`irgen` 直接生成 SSA、lower 到基本块 + jump，不变量 I-02/I-03/I-05 合规，与 next-gen 蓝图一致。IR 重构属编译器内部变更，不受 OS 内核范围冻结影响；实现另开任务卡，固定点哈希变更须一次性、可解释地更新）
 
 ## 背景
 

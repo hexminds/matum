@@ -1,10 +1,10 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.21
+version: 0.22
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-19
 source_of_truth: true
 ---
 
@@ -78,10 +78,10 @@ source_of_truth: true
 | [ADR-0026](./adr/0026-restricted-function-pointers.md) | 受限函数指针（`function` 类型与间接调用）（Accepted，T-19c 待实现） |
 | [ADR-0027](./adr/0027-heap-hook-contract.md) | x64 裸机堆钩子契约（`malloc`/`realloc`/`free` 保留符号与 `new`/`delete` 接线）（Accepted，T-19d 待实现） |
 | [ADR-0028](./adr/0028-monomorphized-generics.md) | 单态化泛型（参数化类型与函数）（Accepted，T-19 已实现） |
-| [ADR-0029](./adr/0029-block-argument-ssa-ir.md) | Block-Argument SSA 中间表示（IR 重构）（Proposed） |
+| [ADR-0029](./adr/0029-block-argument-ssa-ir.md) | Block-Argument SSA 中间表示（IR 重构）（Accepted） |
 | [ADR-0030](./adr/0030-three-tier-stdlib.md) | 三层标准库（`core` / `alloc` / `std`）（Accepted） |
-| [ADR-0031](./adr/0031-uefi-target.md) | UEFI 目标（`--target=uefi`）（Proposed） |
-| [ADR-0032](./adr/0032-unsafe-boundary.md) | `unsafe` 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用）（Proposed） |
+| [ADR-0031](./adr/0031-uefi-target.md) | UEFI 目标（`--target=uefi`）（Accepted） |
+| [ADR-0032](./adr/0032-unsafe-boundary.md) | `unsafe` 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用）（Accepted） |
 
 ### 3.2 计划与状态
 
