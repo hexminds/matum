@@ -183,8 +183,12 @@ function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): void {
         let tpi: i32 = tp_find(p.src, toff, tlen);
         if (tpi >= 0 && cur_kind(p) != tokens::TK_LPAREN()) {
             if (np != null) {
-                np.gen_role = 5;
-                np.gen_tok_first = tpi;
+                /* 泛型函数模板（gen_role=3）的返回类型为 T 时不得覆盖模板标记：
+                 * gen_role/gen_tok_first 保存的是函数类型参数表，不是单点引用。 */
+                if (np.gen_role != 3) {
+                    np.gen_role = 5;
+                    np.gen_tok_first = tpi;
+                }
                 np.type_tok = tidx;
             }
             return;

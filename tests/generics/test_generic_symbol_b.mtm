@@ -1,0 +1,13 @@
+// tests/generics/test_generic_symbol_b.mtm — 跨编译单元实例符号确定性（单元 B）
+function id[T](value: T): T {
+    let copy: T = value;
+    return copy;
+}
+
+function main(): i32 {
+    let first: int = id(7);
+    let second: int = id(9);
+    println(first);
+    println(second);
+    return 0;
+}

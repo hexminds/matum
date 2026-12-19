@@ -919,6 +919,13 @@ static TypeArg *infer_type_args(GenCtx *cx, ASTNode *tmpl,
         args[k].type = resolved;
         args[k].type_name = resolved_struct ? strdup(resolved_struct) : NULL;
     }
+    for (int k = 0; k < *out_count; k++) {
+        if (!seen[k]) {
+            free_inferred_type_args(args, *out_count);
+            free(seen);
+            return NULL;
+        }
+    }
     free(seen);
     return args;
 }

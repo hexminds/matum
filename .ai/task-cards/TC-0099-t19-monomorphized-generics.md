@@ -102,8 +102,8 @@ L2（语言行为 + 命名规则，属 LLD §2「需 ADR」）；ADR-0028 已 `A
 
 - [x] `type` 关键字与参数化类型别名双前端落地，`Vec[i32]`/`Vec[u8]` 各自实例通过（`test_generic_alias`：Pair[i32]=8 / Pair[i64]=16、无参别名 IntPair=8，双前端一致）
 - [x] 泛型函数 `fn id[T](x: T) -> T` 实参推断与显式标注双前端通过（`test_generic_id`、`test_generic_box`）
-- [x] 实例符号 `__T<8hex>` 确定性（无路径、无时间戳）：C11 `generic_mangled_name()` 与 L2 `mono_mangle_token()` 共用规范串 + FNV-1a 32 位；L2 固定点两次编译实例名逐字节一致（注：独立「跨模块实例符号」专例未新增，确定性由固定点 + 重复实例名复用间接覆盖，见 §11 偏离项）
-- [x] `compile_error` 负例双前端一致：`err_type_arg_count`（type argument count mismatch）、`err_unknown_type`（unknown type in type arguments）、`err_turbofish`（turbofish syntax）；「实参无法推断」专例未新增（本卡范围内类型实参由局部标注提供，见 §11）
+- [x] 实例符号 `__T<8hex>` 确定性（无路径、无时间戳）：C11 `generic_mangled_name()` 与 L2 `mono_mangle_token()` 共用规范串 + FNV-1a 32 位；L2 固定点两次编译实例名逐字节一致（**TC-0101 已补直接覆盖**：`test_generic_symbol_a/b` 以 `asm_expect` 断言 `id__Tcaa7f4a5` 在两个独立编译单元、各两次不同临时产物路径编译中均出现且符号集合一致）
+- [x] `compile_error` 负例双前端一致：`err_type_arg_count`（type argument count mismatch）、`err_unknown_type`（unknown type in type arguments）、`err_turbofish`（turbofish syntax）；**TC-0101 已补 `err_infer_type_arg`**（`cannot infer type arguments for generic function`，C11 与 L2 双前端一致）
 - [x] 根 `bootstrap.ps1` 固定点 12 模块一致（`l2_stage2.asm[0..11] == l2_stage3.asm[0..11]`）
 - [x] 全量 `.\verify.ps1` 全绿（**404/404 `VERIFY OK`**，既有 398 + `tests/generics/` 6 条，C11 与 L2 各跑一遍）
 
@@ -124,7 +124,7 @@ L2（语言行为 + 命名规则，属 LLD §2「需 ADR」）；ADR-0028 已 `A
 **关键修复**：stage1（C11 编译 L2 源码）泛型 6/6 通过，但 stage2/stage3（L2 自举编译）`test_generic_alias` 失败（`size_of(Pair[i32])` 得 16 而非 8）——根因是 C11 与 L2 后端对局部数组经 `dereference(arr + k)` 的指针缩放语义不一致。把新增代码中 20 处局部数组指针运算改为 `arr[k]` 方括号索引后，两后端一致（现有 `register_struct()` 亦用方括号）。
 
 **偏离项**（均在 ADR-0028 授权范围内，不扩范围）：
-1. `tests/generics/` 采用 3 正例 + 3 负例（共 6 条），未单列「跨模块实例符号确定性」与「实参无法推断」专例；前者由固定点双次编译名一致与实例名复用间接覆盖，后者因本卡范围只支持局部标注提供类型实参而无独立推断失败路径。
+1. ~~`tests/generics/` 采用 3 正例 + 3 负例（共 6 条），未单列「跨模块实例符号确定性」与「实参无法推断」专例~~ —— **已由 TC-0101 消除**：新增 `test_generic_symbol_a/b`（`asm_expect` 断言 `id__Tcaa7f4a5`）与 `err_infer_type_arg`（`cannot infer type arguments for generic function`），并补齐 L2 泛型函数单态化；`tests/generics/` 9 条双前端各 9/9。
 2. L2 单态化 pass 位于 `codegen_x64.mtm` 发射前（L2 无独立 IR 层），与 C11 的 `irgen` 阶段等价；双前端锁步判定以「语言行为 + 实例符号名 + 诊断文案一致」为准。
 3. 跨模块实例去重与 `.mtmi` 内联仍为后续项（ADR-0028 决策 5），本卡未实现。
 

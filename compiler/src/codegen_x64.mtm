@@ -5913,9 +5913,494 @@ function mono_inst_struct(cg: pointer(CodegenCtx), tmpl_idx: i32,
     return inst;
 }
 
+/* ===== ADR-0028 / TC-0101: 泛型函数单态化（模板收集 -> 推断 -> AST 克隆替换 -> __T<hash>） ===== */
+
+let g_gf_count: i32 = 0;
+let g_gf_off: i32[32];
+let g_gf_len: i32[32];
+let g_gf_node: i32[32];
+
+let g_gi_count: i32 = 0;
+let g_gi_off: i32[32];
+let g_gi_len: i32[32];
+let g_gi_node: i32[32];
+
+let g_gr_count: i32 = 0;
+let g_gr_node: i32[128];
+let g_gr_tok: i32[128];
+
+let g_ms_count: i32 = 0;
+let g_ms_off: i32[16];
+let g_ms_len: i32[16];
+let g_ms_tok: i32[16];
+
+let g_fn_infer: i32[16];
+
+let g_fe_count: i32 = 0;
+let g_fe_off: i32[256];
+let g_fe_len: i32[256];
+let g_fe_tok: i32[256];
+let g_fe_ptr: i32[256];
+let g_fe_arr: i32[256];
+
+function mono_gf_reset(): void {
+    g_gf_count = 0;
+    g_gi_count = 0;
+    g_gr_count = 0;
+    g_ms_count = 0;
+    g_fe_count = 0;
+}
+
+function mono_gf_find(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    let i: i32 = 0;
+    while (i < g_gf_count) {
+        if (span_eq(cg.src, dereference(g_gf_off + i), dereference(g_gf_len + i), off, len) != 0) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+function mono_gi_find(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    let i: i32 = 0;
+    while (i < g_gi_count) {
+        if (span_eq(cg.src, dereference(g_gi_off + i), dereference(g_gi_len + i), off, len) != 0) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+function mono_gr_find(node: i32): i32 {
+    let i: i32 = 0;
+    while (i < g_gr_count) {
+        if (dereference(g_gr_node + i) == node) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+function mono_gr_set(node: i32, tok: i32): void {
+    let i: i32 = mono_gr_find(node);
+    if (i >= 0) { dereference(g_gr_tok + i) = tok; return; }
+    if (g_gr_count < 128) {
+        dereference(g_gr_node + g_gr_count) = node;
+        dereference(g_gr_tok + g_gr_count) = tok;
+        g_gr_count = g_gr_count + 1;
+    }
+}
+
+/* 把 cg.src 中 [off, len) 的规范类型名写入名字池并追加合成 token。 */
+function mono_canon_tok(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    let buf: char[256];
+    let clen: i32 = mono_canon_name(cg.src, off, len, address(buf[0]));
+    let start: i32 = mono_name_add(address(buf[0]), 0, clen);
+    return lexer::tok_append(cg.tl, tokens::TK_IDENT(), 1, 1, start, clen);
+}
+
+/* 字面量默认类型对应的规范名 token：1=i32, 2=String, 3=f64。 */
+function mono_lit_tok(cg: pointer(CodegenCtx), which: i32): i32 {
+    let buf: char[16];
+    let n: i32 = 0;
+    if (which == 1) {
+        buf[0] = cast(byte, 105); buf[1] = cast(byte, 51); buf[2] = cast(byte, 50); n = 3;
+    } elseif (which == 2) {
+        buf[0] = cast(byte, 83); buf[1] = cast(byte, 116); buf[2] = cast(byte, 114);
+        buf[3] = cast(byte, 105); buf[4] = cast(byte, 110); buf[5] = cast(byte, 103); n = 6;
+    } else {
+        buf[0] = cast(byte, 102); buf[1] = cast(byte, 54); buf[2] = cast(byte, 52); n = 3;
+    }
+    let start: i32 = mono_name_add(address(buf[0]), 0, n);
+    return lexer::tok_append(cg.tl, tokens::TK_IDENT(), 1, 1, start, n);
+}
+
+function mono_env_reset(): void {
+    g_fe_count = 0;
+}
+
+function mono_env_add(cg: pointer(CodegenCtx), name_off: i32, name_len: i32,
+                      typetok: i32, pptr: i32, parr: i32): void {
+    if (typetok < 0 || g_fe_count >= 256) { return; }
+    dereference(g_fe_off + g_fe_count) = name_off;
+    dereference(g_fe_len + g_fe_count) = name_len;
+    dereference(g_fe_tok + g_fe_count) = typetok;
+    dereference(g_fe_ptr + g_fe_count) = pptr;
+    dereference(g_fe_arr + g_fe_count) = parr;
+    g_fe_count = g_fe_count + 1;
+}
+
+function mono_env_find(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    let i: i32 = g_fe_count - 1;
+    while (i >= 0) {
+        if (span_eq(cg.src, dereference(g_fe_off + i), dereference(g_fe_len + i), off, len) != 0) {
+            return i;
+        }
+        i = i - 1;
+    }
+    return -1;
+}
+
+/* 把模板类型参数 token 替换为当前实例的具体类型 token（g_ms_* 描述映射）。 */
+function mono_subst_type_tok(cg: pointer(CodegenCtx), tok: i32): i32 {
+    if (tok < 0) { return tok; }
+    let toff: i32 = tok_off(cg, tok);
+    let tlen: i32 = tok_len(cg, tok);
+    let k: i32 = 0;
+    while (k < g_ms_count) {
+        if (span_eq(cg.src, toff, tlen, dereference(g_ms_off + k), dereference(g_ms_len + k)) != 0) {
+            return dereference(g_ms_tok + k);
+        }
+        k = k + 1;
+    }
+    return tok;
+}
+
+function mono_clone_node(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
+                          idx: i32, name_tok: i32): i32;
+
+function mono_clone_child(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
+                          idx: i32, name_tok: i32): i32 {
+    if (idx < 0) { return -1; }
+    return mono_clone_node(cg, pool, idx, name_tok);
+}
+
+/* 克隆一段 AST，替换类型参数 token，清除泛型元数据；name_tok >= 0 时改写函数名。 */
+function mono_clone_node(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
+                          idx: i32, name_tok: i32): i32 {
+    if (idx < 0) { return -1; }
+    let op: pointer(ast::AstNode) = ast::ast_get(pool, idx);
+    if (op == null) { return -1; }
+    let kind: i32 = op.kind;
+    let ln: i32 = op.line;
+    let cl: i32 = op.col;
+    let otok: i32 = op.tok_idx;
+    let otext_off: i32 = op.text_off;
+    let otext_len: i32 = op.text_len;
+    let oa: i32 = op.a;
+    let ob: i32 = op.b;
+    let oc: i32 = op.c;
+    let otype: i32 = op.type_tok;
+    let oelem: i32 = op.elem_tok;
+    let optr: i32 = op.ptr_depth;
+    let oarr: i32 = op.arr_len;
+    let oflags: i32 = op.flags;
+    let och: i32 = op.child_head;
+
+    let n: i32 = ast::ast_new(pool, kind, ln, cl);
+    let np: pointer(ast::AstNode) = ast::ast_get(pool, n);
+    np.tok_idx = otok;
+    np.text_off = otext_off;
+    np.text_len = otext_len;
+    np.a = oa;
+    np.b = ob;
+    np.c = oc;
+    np.type_tok = mono_subst_type_tok(cg, otype);
+    np.elem_tok = mono_subst_type_tok(cg, oelem);
+    np.ptr_depth = optr;
+    np.arr_len = oarr;
+    np.flags = oflags;
+    np.gen_role = 0;
+    np.gen_tok_first = -1;
+    np.gen_tok_count = 0;
+    np.gen_body = -1;
+    if (kind == ast::AST_FUNC_DEF() && name_tok >= 0) {
+        let fnp: pointer(ast::AstNode) = ast::ast_get(pool, n);
+        fnp.tok_idx = name_tok;
+    }
+
+    /* a 为子节点索引的节点种类 */
+    if (kind == ast::AST_CAST() || kind == ast::AST_UNARY() || kind == ast::AST_CALL() ||
+        kind == ast::AST_FIELD() || kind == ast::AST_BINARY() || kind == ast::AST_ASSIGN() ||
+        kind == ast::AST_INDEX() || kind == ast::AST_IF() || kind == ast::AST_WHILE() ||
+        kind == ast::AST_VAR_DECL() || kind == ast::AST_RETURN() || kind == ast::AST_DEFER() ||
+        kind == ast::AST_EXPR_STMT() || kind == ast::AST_STATIC_ASSERT() ||
+        kind == ast::AST_OBJ_DEL() || kind == ast::AST_FUNC_DEF()) {
+        let ca: i32 = mono_clone_child(cg, pool, oa, -1);
+        let npa: pointer(ast::AstNode) = ast::ast_get(pool, n);
+        npa.a = ca;
+    }
+    /* b 为子节点索引的节点种类 */
+    if (kind == ast::AST_BINARY() || kind == ast::AST_ASSIGN() || kind == ast::AST_INDEX() ||
+        kind == ast::AST_IF() || kind == ast::AST_WHILE()) {
+        let cb: i32 = mono_clone_child(cg, pool, ob, -1);
+        let npb: pointer(ast::AstNode) = ast::ast_get(pool, n);
+        npb.b = cb;
+    }
+    if (kind == ast::AST_IF()) {
+        let cc: i32 = mono_clone_child(cg, pool, oc, -1);
+        let npc: pointer(ast::AstNode) = ast::ast_get(pool, n);
+        npc.c = cc;
+    }
+    /* 子节点链：FUNC_DEF（形参）、BLOCK（语句）、CALL（实参）、OBJ_NEW（实参） */
+    if (kind == ast::AST_FUNC_DEF() || kind == ast::AST_BLOCK() ||
+        kind == ast::AST_CALL() || kind == ast::AST_OBJ_NEW()) {
+        let cur: i32 = och;
+        while (cur >= 0) {
+            let chp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
+            let nxt: i32 = chp.next;
+            let cloned: i32 = mono_clone_node(cg, pool, cur, -1);
+            ast::ast_add_child(pool, n, cloned);
+            cur = nxt;
+        }
+    }
+    return n;
+}
+
+/* 推断实参表达式的具体类型 token；无法确定返回 -1。 */
+function mono_infer_expr_tok(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
+                              arg: i32): i32 {
+    if (arg < 0) { return -1; }
+    let ap: pointer(ast::AstNode) = ast::ast_get(pool, arg);
+    if (ap == null) { return -1; }
+    let k: i32 = ap.kind;
+    if (k == ast::AST_NUMBER()) { return mono_lit_tok(cg, 1); }
+    if (k == ast::AST_STRING()) { return mono_lit_tok(cg, 2); }
+    if (k == ast::AST_FLOAT()) { return mono_lit_tok(cg, 3); }
+    if (k == ast::AST_UNARY()) {
+        let inner: pointer(ast::AstNode) = ast::ast_get(pool, ap.a);
+        if (inner != null && inner.kind == ast::AST_NUMBER()) { return mono_lit_tok(cg, 1); }
+        return -1;
+    }
+    if (k == ast::AST_IDENT()) {
+        let ei: i32 = mono_env_find(cg, ap.text_off, ap.text_len);
+        if (ei >= 0) {
+            if (dereference(g_fe_ptr + ei) != 0 || dereference(g_fe_arr + ei) != 0) { return -1; }
+            let ttok: i32 = dereference(g_fe_tok + ei);
+            return mono_canon_tok(cg, tok_off(cg, ttok), tok_len(cg, ttok));
+        }
+        return -1;
+    }
+    if (k == ast::AST_CALL()) {
+        let ri: i32 = mono_gr_find(arg);
+        if (ri >= 0) { return dereference(g_gr_tok + ri); }
+        return -1;
+    }
+    return -1;
+}
+
+/* 处理单个调用点：匹配泛型函数模板 -> 推断类型实参 -> 实例化/复用 -> 改写 callee。 */
+function mono_handle_call(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
+                          prog: i32, call_idx: i32): void {
+    let cnp: pointer(ast::AstNode) = ast::ast_get(pool, call_idx);
+    if (cnp == null) { return; }
+    let callee: pointer(ast::AstNode) = ast::ast_get(pool, cnp.a);
+    if (callee == null || callee.kind != ast::AST_IDENT()) { return; }
+    let coff: i32 = callee.text_off;
+    let clen: i32 = callee.text_len;
+    let gfi: i32 = mono_gf_find(cg, coff, clen);
+    if (gfi < 0) { return; }
+    let tpl_idx: i32 = dereference(g_gf_node + gfi);
+    let tp: pointer(ast::AstNode) = ast::ast_get(pool, tpl_idx);
+    if (tp == null) { return; }
+    let tp_first: i32 = tp.gen_tok_first;
+    let tp_count: i32 = tp.gen_tok_count;
+    if (tp_count <= 0 || tp_count > 16) { return; }
+
+    let k: i32 = 0;
+    while (k < tp_count) { dereference(g_fn_infer + k) = -1; k = k + 1; }
+
+    let prm: i32 = tp.child_head;
+    let arg: i32 = cnp.child_head;
+    while (prm >= 0 && arg >= 0) {
+        let pp: pointer(ast::AstNode) = ast::ast_get(pool, prm);
+        let nxt_prm: i32 = pp.next;
+        let ptype_tok: i32 = pp.type_tok;
+        let pptr: i32 = pp.ptr_depth;
+        let parr: i32 = pp.arr_len;
+        if (ptype_tok >= 0 && pptr == 0 && parr == 0) {
+            let pt_off: i32 = tok_off(cg, ptype_tok);
+            let pt_len: i32 = tok_len(cg, ptype_tok);
+            let kk: i32 = 0;
+            while (kk < tp_count) {
+                let tpt: i32 = tp_first + kk * 2;
+                if (span_eq(cg.src, pt_off, pt_len, tok_off(cg, tpt), tok_len(cg, tpt)) != 0) {
+                    let atok: i32 = mono_infer_expr_tok(cg, pool, arg);
+                    if (atok >= 0) {
+                        let cur: i32 = dereference(g_fn_infer + kk);
+                        if (cur < 0) {
+                            dereference(g_fn_infer + kk) = atok;
+                        } elseif (span_eq(cg.src, tok_off(cg, cur), tok_len(cg, cur),
+                                          tok_off(cg, atok), tok_len(cg, atok)) == 0) {
+                            diag::diag_error(cnp.line, cnp.col,
+                                "conflicting inferred types for generic parameter");
+                            return;
+                        }
+                    }
+                    break;
+                }
+                kk = kk + 1;
+            }
+        }
+        prm = nxt_prm;
+        let ap: pointer(ast::AstNode) = ast::ast_get(pool, arg);
+        arg = ap.next;
+    }
+
+    k = 0;
+    while (k < tp_count) {
+        if (dereference(g_fn_infer + k) < 0) {
+            diag::diag_error(cnp.line, cnp.col,
+                "cannot infer type arguments for generic function");
+            return;
+        }
+        k = k + 1;
+    }
+
+    let iargs: i32[16];
+    k = 0;
+    while (k < tp_count) {
+        iargs[k] = dereference(g_fn_infer + k);
+        k = k + 1;
+    }
+    let mt: i32 = mono_mangle_token(cg, coff, clen, address(iargs[0]), tp_count,
+                                    cnp.line, cnp.col);
+    if (mt < 0) { return; }
+
+    let gi: i32 = mono_gi_find(cg, tok_off(cg, mt), tok_len(cg, mt));
+    if (gi < 0) {
+        g_ms_count = tp_count;
+        k = 0;
+        while (k < tp_count) {
+            let tpt: i32 = tp_first + k * 2;
+            dereference(g_ms_off + k) = tok_off(cg, tpt);
+            dereference(g_ms_len + k) = tok_len(cg, tpt);
+            dereference(g_ms_tok + k) = dereference(g_fn_infer + k);
+            k = k + 1;
+        }
+        let inst: i32 = mono_clone_node(cg, pool, tpl_idx, mt);
+        g_ms_count = 0;
+        if (inst >= 0) {
+            ast::ast_add_child(pool, prog, inst);
+            if (g_gi_count < 32) {
+                dereference(g_gi_node + g_gi_count) = inst;
+                dereference(g_gi_off + g_gi_count) = tok_off(cg, mt);
+                dereference(g_gi_len + g_gi_count) = tok_len(cg, mt);
+                g_gi_count = g_gi_count + 1;
+                gi = g_gi_count - 1;
+            }
+        }
+    }
+
+    let call2: pointer(ast::AstNode) = ast::ast_get(pool, call_idx);
+    let callee2: pointer(ast::AstNode) = ast::ast_get(pool, call2.a);
+    callee2.text_off = tok_off(cg, mt);
+    callee2.text_len = tok_len(cg, mt);
+    callee2.tok_idx = mt;
+
+    if (gi >= 0) {
+        let inst_idx: i32 = dereference(g_gi_node + gi);
+        let instp: pointer(ast::AstNode) = ast::ast_get(pool, inst_idx);
+        if (instp != null && instp.type_tok >= 0) {
+            mono_gr_set(call_idx, instp.type_tok);
+        }
+    }
+}
+
+function mono_env_collect_params(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
+                                  fn_idx: i32): void {
+    let fp: pointer(ast::AstNode) = ast::ast_get(pool, fn_idx);
+    if (fp == null) { return; }
+    let cur: i32 = fp.child_head;
+    while (cur >= 0) {
+        let pp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
+        let nxt: i32 = pp.next;
+        if (pp.kind == ast::AST_PARAM() && pp.tok_idx >= 0) {
+            mono_env_add(cg, tok_off(cg, pp.tok_idx), tok_len(cg, pp.tok_idx),
+                         pp.type_tok, pp.ptr_depth, pp.arr_len);
+        }
+        cur = nxt;
+    }
+}
+
+/* 遍历函数体：登记顺序可见的局部声明，并处理泛型调用点。 */
+function mono_walk_node(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
+                         prog: i32, idx: i32): void {
+    if (idx < 0) { return; }
+    let np: pointer(ast::AstNode) = ast::ast_get(pool, idx);
+    if (np == null) { return; }
+    let kind: i32 = np.kind;
+    if (kind == ast::AST_VAR_DECL()) {
+        if (np.tok_idx >= 0 && np.type_tok >= 0) {
+            mono_env_add(cg, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx),
+                         np.type_tok, np.ptr_depth, np.arr_len);
+        }
+        let ai: i32 = np.a;
+        mono_walk_node(cg, pool, prog, ai);
+        return;
+    }
+    let a_child: i32 = np.a;
+    let b_child: i32 = np.b;
+    let c_child: i32 = np.c;
+    if (kind == ast::AST_CAST() || kind == ast::AST_UNARY() || kind == ast::AST_CALL() ||
+        kind == ast::AST_FIELD() || kind == ast::AST_BINARY() || kind == ast::AST_ASSIGN() ||
+        kind == ast::AST_INDEX() || kind == ast::AST_IF() || kind == ast::AST_WHILE() ||
+        kind == ast::AST_RETURN() || kind == ast::AST_DEFER() || kind == ast::AST_EXPR_STMT() ||
+        kind == ast::AST_STATIC_ASSERT() || kind == ast::AST_OBJ_DEL()) {
+        mono_walk_node(cg, pool, prog, a_child);
+    }
+    if (kind == ast::AST_BINARY() || kind == ast::AST_ASSIGN() || kind == ast::AST_INDEX() ||
+        kind == ast::AST_IF() || kind == ast::AST_WHILE()) {
+        mono_walk_node(cg, pool, prog, b_child);
+    }
+    if (kind == ast::AST_IF()) {
+        mono_walk_node(cg, pool, prog, c_child);
+    }
+    if (kind == ast::AST_BLOCK() || kind == ast::AST_CALL() || kind == ast::AST_OBJ_NEW()) {
+        let chn: pointer(ast::AstNode) = ast::ast_get(pool, idx);
+        let ch: i32 = chn.child_head;
+        while (ch >= 0) {
+            let cp: pointer(ast::AstNode) = ast::ast_get(pool, ch);
+            let nxt: i32 = cp.next;
+            mono_walk_node(cg, pool, prog, ch);
+            ch = nxt;
+        }
+    }
+    if (kind == ast::AST_CALL()) {
+        mono_handle_call(cg, pool, prog, idx);
+    }
+}
+
+/* 泛型函数单态化驱动：收集模板，遍历所有函数（含新克隆实例）处理调用点。 */
+function mono_expand_funcs(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool), prog: i32): void {
+    mono_gf_reset();
+    let i: i32 = 0;
+    while (i < pool.count) {
+        let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (np != null && np.kind == ast::AST_FUNC_DEF() && np.gen_role == 3 &&
+            np.tok_idx >= 0 && g_gf_count < 32) {
+            dereference(g_gf_off + g_gf_count) = tok_off(cg, np.tok_idx);
+            dereference(g_gf_len + g_gf_count) = tok_len(cg, np.tok_idx);
+            dereference(g_gf_node + g_gf_count) = i;
+            g_gf_count = g_gf_count + 1;
+        }
+        i = i + 1;
+    }
+    if (g_gf_count == 0) { return; }
+
+    let pp: pointer(ast::AstNode) = ast::ast_get(pool, prog);
+    if (pp == null) { return; }
+    let cur: i32 = pp.child_head;
+    while (cur >= 0) {
+        let cp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
+        if (cp == null) { break; }
+        let is_fn: i32 = 0;
+        if (cp.kind == ast::AST_FUNC_DEF() && cp.gen_role != 3) { is_fn = 1; }
+        let body: i32 = cp.a;
+        if (is_fn != 0) {
+            mono_env_reset();
+            mono_env_collect_params(cg, pool, cur);
+            mono_walk_node(cg, pool, prog, body);
+        }
+        let again: pointer(ast::AstNode) = ast::ast_get(pool, cur);
+        cur = again.next;
+    }
+}
+
 /* 主 pass：无泛型节点则返回原 src（固定点零影响）；否则扩展 src 并展开实例。 */
 function mono_expand(cg: pointer(CodegenCtx), src: pointer(byte),
-                      src_len: i32, pool: pointer(ast::AstPool)): pointer(byte) {
+                      src_len: i32, pool: pointer(ast::AstPool), prog: i32): pointer(byte) {
     let has: i32 = 0;
     let i: i32 = 0;
     while (i < pool.count) {
@@ -6022,6 +6507,8 @@ function mono_expand(cg: pointer(CodegenCtx), src: pointer(byte),
         }
         i = i + 1;
     }
+    /* 4. 泛型函数单态化（调用点推断 + 实例克隆 + 符号名改写） */
+    mono_expand_funcs(cg, pool, prog);
     return ext;
 }
 
@@ -6051,9 +6538,11 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.sr = use_sr;
 
     /* ADR-0028 / TC-0099: 泛型实例展开。无泛型时返回原 src，固定点零影响。 */
-    let work_src: pointer(byte) = mono_expand(address(cg), src, mono_strlen(src), pool);
-    defer mono_free_ext(work_src, src);
+    let orig_src: pointer(byte) = src;
+    let work_src: pointer(byte) = mono_expand(address(cg), src, mono_strlen(src), pool, prog);
+    defer mono_free_ext(work_src, orig_src);
     cg.src = work_src;
+    src = work_src;
     cg.is_lib = is_lib;
     cg.has_import = 0;
     cg.has_module = 0;

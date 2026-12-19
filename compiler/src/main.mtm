@@ -2016,6 +2016,9 @@ function main(): i32 {
     }
 
     if (mode == 1) {
+        if (clen > 0) {
+            return compile_one_unit_mod(null, path_pool + in_offs[0], address(c_buf[0]), null, null, 1, 0, -1);
+        }
         return compile_one_unit_mod(null, path_pool + in_offs[0], address(out_buf[0]), null, null, 1, 0, -1);
     }
 

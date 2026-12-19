@@ -289,6 +289,63 @@ function Invoke-TestCases {
                 Write-Host "FAIL" -ForegroundColor Red
             }
 
+        } elseif ($t.Type -eq "asm_expect") {
+            # 汇编符号断言：-S -c <tmp.asm> 编译两次（不同临时产物路径），
+            # 断言 ExpectAsm 每个模式在两次产物中出现次数 >= ExpectAsmMin，
+            # 且两次提取出的 __T<8hex> 实例符号集合一致。
+            $expectAsm = @()
+            if ($t.ContainsKey("ExpectAsm") -and $t.ExpectAsm) { $expectAsm = @($t.ExpectAsm) }
+            $minCount = 1
+            if ($t.ContainsKey("ExpectAsmMin") -and $t.ExpectAsmMin) { $minCount = [int]$t.ExpectAsmMin }
+            $asmOk = $true
+            $asmDetail = ""
+            $symSets = @()
+            for ($round = 0; $round -lt 2; $round++) {
+                $asmFile = Join-Path $TempDir ("asm_" + [guid]::NewGuid().ToString("N") + ".asm")
+                $asmArgs = @("-S", "-c", $asmFile) + @($compilerArgs) + @($file)
+                if ($round -eq 0) { $compileCmd = "$Compiler $($asmArgs -join ' ')" }
+                $asmErr = & $Compiler @asmArgs 2>&1
+                $asmExit = $LASTEXITCODE
+                $asmText = ""
+                if (Test-Path -LiteralPath $asmFile) {
+                    $asmText = [System.IO.File]::ReadAllText($asmFile)
+                }
+                Remove-PathSafe -Path $asmFile
+                if ($asmExit -ne 0 -or -not $asmText) {
+                    $asmOk = $false
+                    $asmDetail += "round $round compile failed (exit=$asmExit): " + ($asmErr -join "`n") + "`n"
+                    $symSets += ""
+                } else {
+                    foreach ($pat in $expectAsm) {
+                        $cnt = ([regex]::Matches($asmText, [regex]::Escape($pat))).Count
+                        if ($cnt -lt $minCount) {
+                            $asmOk = $false
+                            $asmDetail += "round $round pattern '$pat' count=$cnt (min=$minCount)`n"
+                        }
+                    }
+                    $found = ([regex]::Matches($asmText, '[A-Za-z_][A-Za-z0-9_]*__T[0-9a-f]{8}') |
+                        ForEach-Object { $_.Value } | Sort-Object -Unique) -join ','
+                    $symSets += $found
+                }
+            }
+            if ($symSets.Count -eq 2 -and $symSets[0] -ne $symSets[1]) {
+                $asmOk = $false
+                $asmDetail += "symbol set differs between compilations: '$($symSets[0])' vs '$($symSets[1])'`n"
+            }
+            if ($symSets.Count -ge 1 -and -not $symSets[0]) {
+                $asmOk = $false
+                $asmDetail += "no __T<8hex> symbol found in asm`n"
+            }
+            $actualOutput = $asmDetail
+            $compileOutput = $asmDetail
+            $duration = $sw.ElapsedMilliseconds
+            if ($asmOk) {
+                $status = "PASS"
+                Write-Host "PASS" -ForegroundColor Green
+            } else {
+                Write-Host "FAIL" -ForegroundColor Red
+            }
+
         } else {
             $compileCmd = "$Compiler $($compileArgs -join ' ')"
             $err = & $Compiler @compileArgs 2>&1

@@ -1,0 +1,10 @@
+// tests/generics/test_generic_symbol_a.mtm — 跨编译单元实例符号确定性（单元 A）
+function id[T](x: T): T {
+    return x;
+}
+
+function main(): i32 {
+    let a: int = id(42);
+    println(a);
+    return 0;
+}

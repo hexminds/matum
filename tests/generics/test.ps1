@@ -50,6 +50,26 @@ $TestCases = @(
         Type         = "compile_error"
         ExpectErrors = "turbofish syntax"
     }
+    @{
+        Name         = "generics/err_infer_type_arg"
+        File         = "tests/generics/err_infer_type_arg.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "cannot infer type arguments for generic function"
+    }
+    @{
+        Name         = "generics/test_generic_symbol_a"
+        File         = "tests/generics/test_generic_symbol_a.mtm"
+        Type         = "asm_expect"
+        ExpectAsm    = @("id__Tcaa7f4a5")
+        ExpectAsmMin = 2
+    }
+    @{
+        Name         = "generics/test_generic_symbol_b"
+        File         = "tests/generics/test_generic_symbol_b.mtm"
+        Type         = "asm_expect"
+        ExpectAsm    = @("id__Tcaa7f4a5")
+        ExpectAsmMin = 2
+    }
 )
 
 return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Monomorphized Generics"
