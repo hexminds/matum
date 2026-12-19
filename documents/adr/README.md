@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.18
+version: 0.19
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-18
@@ -76,7 +76,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0027 | x64 裸机堆钩子契约（`malloc`/`realloc`/`free` 保留符号与 `new`/`delete` 接线） | Accepted（2026-12-18 批准；T-19d 待实现） | 语言 / 名字改编 / IR / x64 后端 / 双前端 / freestanding |
 | ADR-0028 | 单态化泛型（参数化类型与函数） | Accepted（2026-12-18 批准；T-19 待实现） | 语言 / 类型系统 / 双前端 / mangling |
 | ADR-0029 | Block-Argument SSA 中间表示（IR 重构） | Proposed（2026-12-18 立项，待评审） | IR / backend / 双前端 |
-| ADR-0030 | 三层标准库（`core` / `alloc` / `std`） | Proposed（2026-12-18 立项，待评审） | 语言 / stdlib / 命名空间 |
+| ADR-0030 | 三层标准库（`core` / `alloc` / `std`） | Accepted（2026-12-19 批准；T-16 ④ 命名空间与 Runtime 分离待实现） | 语言 / stdlib / 命名空间 |
 | ADR-0031 | UEFI 目标（`--target=uefi`） | Proposed（2026-12-18 立项，待评审） | 后端 / platform |
 | ADR-0032 | `unsafe` 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用） | Proposed（2026-12-18 立项，待评审） | 语言 / 类型系统 / 双前端 |
 

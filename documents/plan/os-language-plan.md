@@ -1,7 +1,7 @@
 ---
 title: Matum 语言/编译器层 OS/Shell 支撑能力开发计划
 doc_id: OS_LANG_PLAN
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-18
@@ -54,7 +54,7 @@ source_of_truth: false
 | # | 缺口 | 说明 |
 | --- | --- | --- |
 | C1 | Block-Argument SSA IR + 寄存器分配 + 优化遍（内联/DCE/常量折叠/`.mtmi` 跨模块内联） | 当前 mutable-slot TAC、无优化、无寄存器分配（栈槽） |
-| C2 | 标准库三层 `core`/`alloc`/`std` | `alloc` 层显式 Allocator 容器；当前 stdlib 扁平 |
+| C2 | 标准库三层 `core`/`alloc`/`std` | `alloc` 层显式 Allocator 容器；当前 stdlib 扁平；ADR-0030 已 Accepted（2026-12-19，三层结构 + 显式 import + `String` 迁 `core`），T-16 ④ 命名空间与 Runtime 分离待实现 |
 | C3 | UEFI 目标 `x86_64-unknown-uefi` | 当前仅 x64-freestanding / win64 / 8086-rom |
 | C4 | `unsafe` 边界 + 局部逃逸分析 | 显式区隔指针解引用/整数转指针/FFI/asm；防返回局部栈引用 |
 
