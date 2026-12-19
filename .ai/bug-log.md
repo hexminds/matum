@@ -398,11 +398,24 @@
 
 ---
 
+### BUG-021 git 套件夹具非幂等，`verify.ps1 -Bootstrap` 的 L2 全量复验二次 `git commit` 报「nothing to commit」
+
+- **发现时间**：`2026-12-20T00:30:09+08:00`
+- **位置**：`tests/git/test.ps1`（第 27–48 行动态夹具：`New-TestWorkDir` 按 `$PID` 命名、`$Repo` 固定为 `git-<PID>/repo.git`）
+- **现象**：`.\verify.ps1 -Bootstrap` 在同一进程内先由 `build.ps1` 跑一遍全量测试、再由 `tests/test.ps1` 用 L2 自举编译器复跑一遍全量测试；两遍 `New-TestWorkDir` 返回同一个 `tests/_test_tmp/git-<PID>`，第二次进 git 套件时 `repo.git` 已含同名提交，夹具里 `git commit -m "fixture"`（第 48 行）命中 `On branch master nothing to commit, working tree clean`（exit=1），随即 `throw "git commit failed"` 使套件失败。单独跑 `.\verify.ps1`（进程内只跑一遍全量）不触发；git 套件单跑、L2 自举固定点（`stage2.asm == stage3.asm`，12 modules）均正常。
+- **判定**：**代码缺陷**（夹具非幂等）。`New-TestWorkDir` 以 `$PID` 作唯一后缀，进程内多次调用返回同一目录，而 git 夹具的 `git init`/`git commit` 假定目录全新；其它套件因逐用例重写夹具文件而恰好幂等，git 套件因「同名提交下 nothing to commit」而暴露。
+- **影响**：**中**。`verify.ps1 -Bootstrap` 的 L2 全量复验阶段必然失败；首次全量测试与普通 `verify.ps1` 不受影响。
+- **建议修法**：夹具第 33 行 `New-Item -ItemType Directory -Force -Path $Repo` 之前先 `if (Test-Path -LiteralPath $Repo) { Remove-Item -LiteralPath $Repo -Recurse -Force }`（或改用 `git commit --allow-empty`），使夹具对同 PID 二次进入幂等；修后以「同进程连跑两遍 git 套件」复验。
+- **状态**：`Open`
+- **关联**：TC-0036（git 依赖获取编排）、`tests/scripts/test_runner.ps1` `New-TestWorkDir`、`verify.ps1`
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
+| `Open` | BUG-021 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
