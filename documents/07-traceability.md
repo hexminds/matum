@@ -1,10 +1,10 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.37
+version: 0.38
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-19
 source_of_truth: true
 ---
 
@@ -51,7 +51,7 @@ source_of_truth: true
 | FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`） | `06-low-level-design.md` §11 | ADR-0014、ADR-0015、ADR-0013 §5、ADR-0026、ADR-0027 | `src/backend/backend_8086.*`、`src/backend/inline_asm.c`、`src/platform/rom8086/`、`compiler/src/backend_8086.mtm` | `rom8086/`：`smoke`、`emit_loop`、`s2_tables`、`s2_arith`、`s3_ram`、`s3b_seg`、`image`；`compile_error`：`reject_f64`、`reject_i64`、`reject_literal_range`、`reject_local_array`、`reject_local_address`、`reject_data_budget`、`functions/err_fp_8086`（双前端 `function` 类型显式拒绝）；`run`：`data_budget_boundary`（含 0xE001 拒绝面）；x64 侧目标拒绝：`asm/inline_asm_seg_x64`、`asm/inline_asm_far_x64` | T-15（S3c 起：自实现中断服务）；T-19c 函数指针拒绝 | 已覆盖（S3b 子集 + 数据段预算守卫 + 函数指针显式拒绝 + 堆钩子不新增 16 位分配器） |
 | FR-29 | 四层代码组织模型（Package / Module / Namespace / Symbol），目标态 | `01-charter.md` §3.3、`05-high-level-design.md` §2、`06-low-level-design.md` §1、`02-glossary.md` §1.1 | ADR-0016、ADR-0018（清单格式与解析边界）、ADR-0019（依赖 spec 与锁文件，Accepted，实现已落地）、ADR-0020（依赖获取编排边界与缓存布局，Accepted，实现已落地——`path:` / `registry:` / `git:` 三条获取分支；ADR-0005 已 Superseded，仍为当前实现） | 无（目标未实现；现状仍见 FR-17 / FR-18 行） | 无（每个落地切片须补正例 + 循环依赖/可见性 `compile_error` 断言 + 固定点复验） | T-16（按切片开卡；③ 已收口，① 的清单读取（TC-0029）、锁解析（TC-0030）、spec 语法校验（TC-0031）、源树摘要（TC-0032）、清单/锁一致性（TC-0033）、`path:` 获取（TC-0034）、`registry:` 本地镜像获取（TC-0035）与 `git:` 获取（TC-0036）已落地；版本求解、传递依赖与锁写入未实现） | 缺口（目标已立项，③ 分隔符规则已实现，① 只读链路与三条获取分支已落地，版本求解/锁写入/②④⑤ 未动） |
 | FR-30 | x64 裸机目标（`--target=x64-freestanding`、`--no-runtime`、`--entry`）与 OS 硬件原语（含 volatile 读写内建、原子操作与内存屏障内建） | `06-low-level-design.md` §2、§7 | ADR-0022、ADR-0023、ADR-0013、ADR-0024、ADR-0025、ADR-0027 | `src/main.c`、`src/backend/backend_masm.c`、`src/backend/backend_8086.c`、`src/backend/x64_ir.c`、`src/ir/ir.h`、`src/ir/ir.c`、`src/ir/irgen.c`、`compiler/src/` | `tests/freestanding/`（无 Win32 胶水汇编、`tatum` COFF64 目标生成、系统指令内联汇编、堆钩子 `heap_hook_unmangled_symbols`/`heap_hook_missing_malloc`/`heap_hook_missing_free`）、`tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 双前端验收）与 `tests/os_primitives/`（volatile 与原子/屏障语义/宽度/IR 标记/单条 `mov` 与 `lock` 指令/16 条 `compile_error`/8086-rom 显式拒绝/双前端 49/49） | T-18 已收口；T-19 语言原语已收口（① volatile 内建 TC-0092、② 原子/屏障内建 TC-0093、③ 受限函数指针 TC-0097、④ 堆钩子契约 TC-0098）与跨仓交接 T-19e 已交付；T-20a 统一异常跳板与诊断转储（TC-0094）、T-20b 物理页帧分配器（TC-0095）、T-20c VMM 动态映射/解映射（TC-0096）已落地，T-20c 内核堆/高半核迁移～T-22 待续 | 部分（C11 前端 + Bochs 原型内核 + volatile 与原子/屏障内建 + 堆钩子契约 + 0～31 号异常统一跳板与 #PF/#UD 诊断转储 + PMM 物理页帧分配器 + VMM 动态映射/解映射已通过；其余 OS 原语与实用级内核子系统待续） |
-| FR-31 | 单态化泛型（`type` 参数化类型别名与泛型函数，单态化） | `05-high-level-design.md` §3 双前端对照、§4 数据流 | ADR-0028 | `src/ir/irgen.c`、`src/codegen.c`、`compiler/src/` | `tests/generics/`（正例 + `compile_error` 负例 + 跨模块实例符号确定性 + 双前端） | T-19 泛型切片（待开卡 TC-0099） | 缺口（ADR-0028 已接受，实现未启动） |
+| FR-31 | 单态化泛型（`type` 参数化类型别名与泛型函数，单态化） | `05-high-level-design.md` §3 双前端对照、§4 数据流 | ADR-0028 / TC-0099 | `src/ast.c`、`src/parser.c`、`src/ir/irgen.c`、`src/codegen.c`、`compiler/src/ast.mtm`、`compiler/src/lexer.mtm`、`compiler/src/parser.mtm`、`compiler/src/codegen_x64.mtm` | `tests/generics/`（6 条：3 正例 + 3 `compile_error` 负例，C11 与 L2 双前端各跑一遍） | T-19 泛型切片（TC-0099 已交付） | 已交付（C11 `irgen` 单态化 + L2 codegen 单态化 pass；`__T<8hex>` FNV-1a 确定性；双前端 6/6；固定点 12 模块一致） |
 
 ## 2. 非功能需求
 

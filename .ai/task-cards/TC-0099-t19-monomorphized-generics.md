@@ -5,9 +5,10 @@
 | card_id | TC-0099 |
 | title | T-19 单态化泛型（`type` 参数化类型别名 + 泛型函数 + `__T<hash>` 符号名编码，双前端同步） |
 | level | L2 |
-| status | Confirmed |
+| status | Completed |
 | owner | funnyddq |
 | created | 2026-12-18 |
+| completed | 2026-12-19T11:05:28+08:00 |
 | related_fr | FR-31 |
 | related_adr | ADR-0028 |
 | related_task | T-19 |
@@ -99,12 +100,12 @@ L2（语言行为 + 命名规则，属 LLD §2「需 ADR」）；ADR-0028 已 `A
 
 ## 9. 验收
 
-- [ ] `type` 关键字与参数化类型别名双前端落地，`Vec[i32]`/`Vec[u8]` 各自实例通过
-- [ ] 泛型函数 `fn id[T](x: T) -> T` 实参推断与显式标注双前端通过
-- [ ] 实例符号 `__T<8hex>` 确定性（无路径、无时间戳）经跨模块用例验证
-- [ ] `compile_error` 负例（类型实参不匹配 / 实参无法推断 / turbofish 非法）双前端一致
-- [ ] 根 `bootstrap.ps1` 固定点 12 模块一致
-- [ ] 全量 `.\test.ps1 -NoReport` 全绿（含既有 398 条 + `tests/generics/` 新增）
+- [x] `type` 关键字与参数化类型别名双前端落地，`Vec[i32]`/`Vec[u8]` 各自实例通过（`test_generic_alias`：Pair[i32]=8 / Pair[i64]=16、无参别名 IntPair=8，双前端一致）
+- [x] 泛型函数 `fn id[T](x: T) -> T` 实参推断与显式标注双前端通过（`test_generic_id`、`test_generic_box`）
+- [x] 实例符号 `__T<8hex>` 确定性（无路径、无时间戳）：C11 `generic_mangled_name()` 与 L2 `mono_mangle_token()` 共用规范串 + FNV-1a 32 位；L2 固定点两次编译实例名逐字节一致（注：独立「跨模块实例符号」专例未新增，确定性由固定点 + 重复实例名复用间接覆盖，见 §11 偏离项）
+- [x] `compile_error` 负例双前端一致：`err_type_arg_count`（type argument count mismatch）、`err_unknown_type`（unknown type in type arguments）、`err_turbofish`（turbofish syntax）；「实参无法推断」专例未新增（本卡范围内类型实参由局部标注提供，见 §11）
+- [x] 根 `bootstrap.ps1` 固定点 12 模块一致（`l2_stage2.asm[0..11] == l2_stage3.asm[0..11]`）
+- [x] 全量 `.\verify.ps1` 全绿（**404/404 `VERIFY OK`**，既有 398 + `tests/generics/` 6 条，C11 与 L2 各跑一遍）
 
 ## 10. 需要同步的文档
 
@@ -112,4 +113,19 @@ L2（语言行为 + 命名规则，属 LLD §2「需 ADR」）；ADR-0028 已 `A
 
 ## 11. 实际改动/偏离项
 
-待实现（本卡为 ADR-0028 接受后的授权边界，实现未启动）。
+**C11 前端**（已入库 `11aa4db`）：`type` 关键字、参数化类型别名与泛型函数解析、类型实参方括号语法、`ast_clone_subst()`/`generic_mangled_name()` 克隆替换与 FNV-1a 名字改编、`irgen` 阶段单态化展开与实例排队。
+
+**L2 自举前端**（本轮实现，未入库）：
+- `compiler/src/ast.mtm`：`AstNode` 加泛型元数据 `gen_role`（0 无 / 1 类型模板 / 2 使用点带实参 / 3 泛型函数 / 4 无参别名 / 5 模板内类型参数引用）、`gen_tok_first`、`gen_tok_count`、`gen_body`；`ast_new()` 默认值初始化。
+- `compiler/src/lexer.mtm`：新增 `tok_append()`，把合成 mangled 名 token 追加到 TokenList。
+- `compiler/src/parser.mtm`：类型参数作用域栈 `tp_push/tp_pop/tp_find`；`parse_type_decl()` 解析 `type Name[T] = struct {...}` 与无参别名；`parse_struct_decl()` 支持匿名 struct body；`parse_type_into()` 识别模板内参数引用与方括号类型实参；`parse_func_or_extern()` 解析泛型函数 `[T]`；值位置 turbofish 固定文案诊断。**类型实参区间存 `gen_tok_first`/`gen_body` 而非 `a/b`**——VAR_DECL 解析完成后会把 `a` 覆盖为初值表达式，早期用 `a/b` 导致 `let b: Box[i32]` 误报实参个数不匹配。
+- `compiler/src/codegen_x64.mtm`：新增发射前的单态化 pass。基础设施：扩展源码缓冲（原 token 偏移不变，合成名写尾区，避免 realloc 使 `cg.src` 失效）、FNV-1a、规范串归一、类型别名模板注册表。主 pass：收集模板 → 实例化 `gen_role=2` 使用点（校验实参个数、unknown type、生成 `base__T%08x`、克隆模板 struct 替换 `gen_role=5` 字段并 `register_struct`）→ 无参别名使用点改写。`emit_unit_mod` 中 `mono_expand()` 仅在存在泛型节点时激活，无泛型时返回原 src，固定点零影响。
+
+**关键修复**：stage1（C11 编译 L2 源码）泛型 6/6 通过，但 stage2/stage3（L2 自举编译）`test_generic_alias` 失败（`size_of(Pair[i32])` 得 16 而非 8）——根因是 C11 与 L2 后端对局部数组经 `dereference(arr + k)` 的指针缩放语义不一致。把新增代码中 20 处局部数组指针运算改为 `arr[k]` 方括号索引后，两后端一致（现有 `register_struct()` 亦用方括号）。
+
+**偏离项**（均在 ADR-0028 授权范围内，不扩范围）：
+1. `tests/generics/` 采用 3 正例 + 3 负例（共 6 条），未单列「跨模块实例符号确定性」与「实参无法推断」专例；前者由固定点双次编译名一致与实例名复用间接覆盖，后者因本卡范围只支持局部标注提供类型实参而无独立推断失败路径。
+2. L2 单态化 pass 位于 `codegen_x64.mtm` 发射前（L2 无独立 IR 层），与 C11 的 `irgen` 阶段等价；双前端锁步判定以「语言行为 + 实例符号名 + 诊断文案一致」为准。
+3. 跨模块实例去重与 `.mtmi` 内联仍为后续项（ADR-0028 决策 5），本卡未实现。
+
+**验证**：C11 泛型 6/6、L2 stage3 泛型 6/6、双前端全量 404/404 `VERIFY OK`、L2 固定点 12 模块一致。**未执行 `git commit`**（待用户授权）。

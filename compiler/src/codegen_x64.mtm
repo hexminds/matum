@@ -11,6 +11,143 @@ extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
 
+/* ===== ADR-0028 / TC-0099: 泛型单态化基础设施 ===== */
+let g_mono_names: pointer(byte) = null;
+let g_mono_names_len: i32 = 0;
+let g_mono_names_cap: i32 = 0;
+
+/* 用 [src 副本 + 合成名尾区] 初始化工作源码缓冲；返回新指针。
+ * 原 token 的 off/len 指向 src 前缀，偏移不变，故仍然有效。 */
+function mono_src_extend(src: pointer(byte), src_len: i32): pointer(byte) {
+    let cap: i32 = src_len + 1048576;
+    let ext: pointer(byte) = malloc(cast(usize, cap));
+    let i: i32 = 0;
+    while (i < src_len) {
+        dereference(ext + i) = dereference(src + i);
+        i = i + 1;
+    }
+    dereference(ext + src_len) = cast(byte, 0);
+    g_mono_names = ext;
+    g_mono_names_cap = cap;
+    g_mono_names_len = src_len;
+    return ext;
+}
+
+function mono_names_init(): void {
+    if (g_mono_names == null) {
+        g_mono_names_cap = 65536;
+        g_mono_names = malloc(cast(usize, g_mono_names_cap));
+    }
+    g_mono_names_len = 0;
+}
+
+/* 把一个合成的 C 字符串追加到名字池，返回其 off。 */
+function mono_name_add(buf: pointer(byte), off: i32, len: i32): i32 {
+    let need: i32 = g_mono_names_len + len + 1;
+    if (need > g_mono_names_cap) { return 0; }
+    let start: i32 = g_mono_names_len;
+    let i: i32 = 0;
+    while (i < len) {
+        dereference(g_mono_names + (start + i)) = dereference(buf + (off + i));
+        i = i + 1;
+    }
+    dereference(g_mono_names + (start + len)) = cast(byte, 0);
+    g_mono_names_len = start + len;
+    return start;
+}
+
+/* FNV-1a 32 位：规范名 buffer 的 [off, off+len) → 无符号 32 位（以 i32 承载位模式）。 */
+function mono_fnv1a(buf: pointer(byte), off: i32, len: i32): i32 {
+    let h: i32 = -2128831035; /* 2166136261u (0x811c9dc5) 的 i32 位模式 */
+    let i: i32 = 0;
+    while (i < len) {
+        h = h ^ cast(i32, dereference(buf + (off + i)));
+        h = h * 16777619;
+        i = i + 1;
+    }
+    return h;
+}
+
+function mono_hex_digit(v: i32): i32 {
+    if (v < 10) { return 48 + v; }
+    return 97 + (v - 10);
+}
+
+/* 把 32 位位模式格式化为 8 位小写十六进制，追加到名字池，返回 off。 */
+function mono_hash_hex(hash: i32): i32 {
+    let start: i32 = g_mono_names_len;
+    let need: i32 = g_mono_names_len + 9;
+    if (need > g_mono_names_cap) { return 0; }
+    let shift: i32 = 28;
+    let i: i32 = 0;
+    while (i < 8) {
+        let nibble: i32 = (hash >> shift) & 15;
+        dereference(g_mono_names + (start + i)) = cast(byte, mono_hex_digit(nibble));
+        shift = shift - 4;
+        i = i + 1;
+    }
+    dereference(g_mono_names + (start + 8)) = cast(byte, 0);
+    g_mono_names_len = start + 8;
+    return start;
+}
+
+/* 把类型 token 文本转成规范名写入 out，返回长度。基础类型做别名归一（int->i32 等）。 */
+function mono_canon_name(src: pointer(byte), off: i32, len: i32, out: pointer(byte)): i32 {
+    if (tokens::buf_eq_lit(src, off, len, "int") != 0) {
+        dereference(out) = cast(byte, 105); dereference(out + 1) = cast(byte, 51); dereference(out + 2) = cast(byte, 50);
+        return 3;
+    }
+    if (tokens::buf_eq_lit(src, off, len, "byte") != 0) {
+        dereference(out) = cast(byte, 117); dereference(out + 1) = cast(byte, 56);
+        return 2;
+    }
+    /* usize/isize/u64 在 C11 var_type_name 中原样返回，这里也保持原文，
+     * 以保证 __T<8hex> 与 C11 前端逐字节一致。 */
+    if (tokens::buf_eq_lit(src, off, len, "string") != 0) {
+        dereference(out) = cast(byte, 83); dereference(out + 1) = cast(byte, 116); dereference(out + 2) = cast(byte, 114);
+        dereference(out + 3) = cast(byte, 105); dereference(out + 4) = cast(byte, 110); dereference(out + 5) = cast(byte, 103);
+        return 6;
+    }
+    let i: i32 = 0;
+    while (i < len) {
+        dereference(out + i) = dereference(src + (off + i));
+        i = i + 1;
+    }
+    return len;
+}
+
+/* 类型别名模板注册表（每个编译单元开始时重置）。 */
+let g_ga_count: i32 = 0;
+let g_ga_name_off: i32[128];
+let g_ga_name_len: i32[128];
+let g_ga_param_count: i32[128];
+let g_ga_node: i32[128];
+
+function ga_reset(): void {
+    g_ga_count = 0;
+}
+
+function ga_find(src: pointer(byte), off: i32, len: i32): i32 {
+    let i: i32 = 0;
+    while (i < g_ga_count) {
+        if (span_eq(src, dereference(g_ga_name_off + i), dereference(g_ga_name_len + i), off, len)) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+function ga_add(src: pointer(byte), off: i32, len: i32, pcount: i32, node: i32): void {
+    if (g_ga_count >= 128) { return; }
+    let i: i32 = g_ga_count;
+    dereference(g_ga_name_off + i) = off;
+    dereference(g_ga_name_len + i) = len;
+    dereference(g_ga_param_count + i) = pcount;
+    dereference(g_ga_node + i) = node;
+    g_ga_count = i + 1;
+}
+
 public struct AsmBuf {
     data: pointer(byte);
     len: i32;
@@ -5610,6 +5747,288 @@ function add_extern_unique(cg: pointer(CodegenCtx), off: i32, len: i32): void {
     add_extern_unique_mod(cg, off, len, -1);
 }
 
+/* ===== ADR-0028 / TC-0099: 泛型单态化 pass（在 emit 之前展开实例） ===== */
+
+function mono_strlen(src: pointer(byte)): i32 {
+    let n: i32 = 0;
+    while (dereference(src + n) != cast(byte, 0)) { n = n + 1; }
+    return n;
+}
+
+/* 收集使用点的类型实参：按逗号切分，取每段首 token，最多 16 个。 */
+function mono_collect_args(cg: pointer(CodegenCtx), use_idx: i32, out: pointer(i32)): i32 {
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, use_idx);
+    if (np == null) { return 0; }
+    let t: i32 = np.gen_tok_first + 1;  /* 左方括号之后的首个 token */
+    let rb: i32 = np.gen_body;         /* 右方括号 token */
+    let n: i32 = 0;
+    let expect_arg: i32 = 1;
+    while (t >= 0 && t < rb && n < 16) {
+        let k: i32 = tok_kind(cg, t);
+        if (k == tokens::TK_COMMA()) {
+            expect_arg = 1;
+        } elseif (expect_arg != 0) {
+            dereference(out + n) = t;
+            n = n + 1;
+            expect_arg = 0;
+        }
+        t = t + 1;
+    }
+    return n;
+}
+
+function mono_known_type(cg: pointer(CodegenCtx), tok: i32): i32 {
+    let off: i32 = tok_off(cg, tok);
+    let len: i32 = tok_len(cg, tok);
+    if (tokens::buf_eq_lit(cg.src, off, len, "i8") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "i16") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "i32") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "i64") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "u8") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "u16") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "u32") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "u64") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "int") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "byte") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "usize") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "isize") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "bool") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "char") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "f32") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "f64") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "string") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "String") != 0) { return 1; }
+    if (find_struct(cg, off, len) >= 0) { return 1; }
+    if (ga_find(cg.src, off, len) >= 0) { return 1; }
+    return 0;
+}
+
+/* 计算 base__T%08x，写入名字池并追加合成 IDENT token。 */
+function mono_mangle_token(cg: pointer(CodegenCtx), base_off: i32, base_len: i32,
+                            args: pointer(i32), argc: i32, line: i32, col: i32): i32 {
+    let canon: char[256];
+    let cp: pointer(byte) = address(canon[0]);
+    let clen: i32 = 0;
+    let i: i32 = 0;
+    while (i < argc) {
+        if (i > 0) {
+            dereference(cp + clen) = cast(byte, 44);
+            clen = clen + 1;
+        }
+        let at: i32 = dereference(args + i);
+        clen = clen + mono_canon_name(cg.src, tok_off(cg, at), tok_len(cg, at), cp + clen);
+        i = i + 1;
+    }
+    dereference(cp + clen) = cast(byte, 0);
+    let hash: i32 = mono_fnv1a(cp, 0, clen);
+    let start: i32 = g_mono_names_len;
+    if (start + base_len + 12 + 1 > g_mono_names_cap) { return -1; }
+    i = 0;
+    while (i < base_len) {
+        dereference(g_mono_names + (start + i)) = dereference(cg.src + (base_off + i));
+        i = i + 1;
+    }
+    dereference(g_mono_names + (start + i)) = cast(byte, 95); i = i + 1;
+    dereference(g_mono_names + (start + i)) = cast(byte, 95); i = i + 1;
+    dereference(g_mono_names + (start + i)) = cast(byte, 84); i = i + 1;
+    let shift: i32 = 28;
+    let j: i32 = 0;
+    while (j < 8) {
+        let nib: i32 = (hash >> shift) & 15;
+        dereference(g_mono_names + (start + i)) = cast(byte, mono_hex_digit(nib));
+        i = i + 1;
+        shift = shift - 4;
+        j = j + 1;
+    }
+    dereference(g_mono_names + (start + i)) = cast(byte, 0);
+    g_mono_names_len = start + i;
+    return lexer::tok_append(cg.tl, tokens::TK_IDENT(), line, col, start, i);
+}
+
+/* 克隆模板 struct 并替换类型参数引用（gen_role=5），注册实例。 */
+function mono_inst_struct(cg: pointer(CodegenCtx), tmpl_idx: i32,
+                          args: pointer(i32), argc: i32, mangled_tok: i32): i32 {
+    let tnp: pointer(ast::AstNode) = ast::ast_get(cg.pool, tmpl_idx);
+    if (tnp == null) { return -1; }
+    let tflags: i32 = tnp.flags;
+    let ttype: i32 = tnp.type_tok;
+    let tline: i32 = tnp.line;
+    let tcol: i32 = tnp.col;
+
+    let ftoks: i32[128];
+    let ftypes: i32[128];
+    let fflags: i32[128];
+    let fptr: i32[128];
+    let felem: i32[128];
+    let farr: i32[128];
+    let froles: i32[128];
+    let fparams: i32[128];
+    let flines: i32[128];
+    let fcols: i32[128];
+    let n: i32 = 0;
+    let cur: i32 = tnp.child_head;
+    while (cur >= 0 && n < 128) {
+        let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+        if (fp.kind == ast::AST_FIELD_DECL()) {
+            ftoks[n] = fp.tok_idx;
+            ftypes[n] = fp.type_tok;
+            fflags[n] = fp.flags;
+            fptr[n] = fp.ptr_depth;
+            felem[n] = fp.elem_tok;
+            farr[n] = fp.arr_len;
+            froles[n] = fp.gen_role;
+            fparams[n] = fp.gen_tok_first;
+            flines[n] = fp.line;
+            fcols[n] = fp.col;
+            n = n + 1;
+        }
+        cur = fp.next;
+    }
+
+    let inst: i32 = ast::ast_new(cg.pool, ast::AST_STRUCT_DECL(), tline, tcol);
+    let inp: pointer(ast::AstNode) = ast::ast_get(cg.pool, inst);
+    inp.tok_idx = mangled_tok;
+    inp.flags = tflags;
+    inp.type_tok = ttype;
+    let k: i32 = 0;
+    while (k < n) {
+        let fi: i32 = ast::ast_new(cg.pool, ast::AST_FIELD_DECL(),
+                                   flines[k], fcols[k]);
+        let fip: pointer(ast::AstNode) = ast::ast_get(cg.pool, fi);
+        fip.tok_idx = ftoks[k];
+        fip.flags = fflags[k];
+        fip.ptr_depth = fptr[k];
+        fip.elem_tok = felem[k];
+        fip.arr_len = farr[k];
+        fip.type_tok = ftypes[k];
+        if (froles[k] == 5) {
+            let pi: i32 = fparams[k];
+            if (pi >= 0 && pi < argc) { fip.type_tok = dereference(args + pi); }
+            fip.gen_role = 0;
+        }
+        ast::ast_add_child(cg.pool, inst, fi);
+        k = k + 1;
+    }
+    register_struct(cg, inst);
+    return inst;
+}
+
+/* 主 pass：无泛型节点则返回原 src（固定点零影响）；否则扩展 src 并展开实例。 */
+function mono_expand(cg: pointer(CodegenCtx), src: pointer(byte),
+                      src_len: i32, pool: pointer(ast::AstPool)): pointer(byte) {
+    let has: i32 = 0;
+    let i: i32 = 0;
+    while (i < pool.count) {
+        let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (np != null && np.gen_role != 0) { has = 1; break; }
+        i = i + 1;
+    }
+    if (has == 0) { return src; }
+
+    let ext: pointer(byte) = mono_src_extend(src, src_len);
+    cg.src = ext;
+    ga_reset();
+
+    /* 1. 收集参数化类型模板 */
+    i = 0;
+    while (i < pool.count) {
+        let dp: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (dp != null && dp.gen_role == 1 && dp.kind == ast::AST_TYPE_DECL() && dp.tok_idx >= 0) {
+            ga_add(ext, tok_off(cg, dp.tok_idx), tok_len(cg, dp.tok_idx), dp.gen_tok_count, dp.gen_body);
+        }
+        i = i + 1;
+    }
+
+    /* 2. 实例化所有 gen_role==2 类型使用点 */
+    i = 0;
+    while (i < pool.count) {
+        let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (np != null && np.gen_role == 2 && np.type_tok >= 0) {
+            let boff: i32 = tok_off(cg, np.type_tok);
+            let blen: i32 = tok_len(cg, np.type_tok);
+            let gi: i32 = ga_find(ext, boff, blen);
+            if (gi >= 0) {
+                let args: i32[16];
+                let argc: i32 = mono_collect_args(cg, i, address(args[0]));
+                let pcount: i32 = dereference(g_ga_param_count + gi);
+                let line: i32 = np.line;
+                let col: i32 = np.col;
+                if (argc != pcount) {
+                    diag::diag_error(line, col, "type argument count mismatch");
+                } else {
+                    let ok: i32 = 1;
+                    let j: i32 = 0;
+                    while (j < argc) {
+                        let at: i32 = dereference(args + j);
+                        if (mono_known_type(cg, at) == 0) {
+                            diag::diag_error_lit(line, col, "unknown type in type arguments '",
+                                                 ext, tok_off(cg, at), tok_len(cg, at));
+                            ok = 0;
+                        }
+                        j = j + 1;
+                    }
+                    if (ok != 0) {
+                        let mt: i32 = mono_mangle_token(cg, boff, blen,
+                                                         address(args[0]), argc, line, col);
+                        if (mt >= 0) {
+                            if (find_struct(cg, tok_off(cg, mt), tok_len(cg, mt)) < 0) {
+                                let _ = mono_inst_struct(cg, dereference(g_ga_node + gi),
+                                                         address(args[0]), argc, mt);
+                            }
+                            let up: pointer(ast::AstNode) = ast::ast_get(pool, i);
+                            up.type_tok = mt;
+                            up.gen_role = 0;
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1;
+    }
+
+    /* 3. 无参别名 type IntPair = Pair[i32]：把别名名的使用点改写到实例 token */
+    let alias_off: i32[64];
+    let alias_len: i32[64];
+    let alias_tok: i32[64];
+    let alias_count: i32 = 0;
+    i = 0;
+    while (i < pool.count) {
+        let dp: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (dp != null && dp.gen_role == 4 && dp.gen_body >= 0 && dp.tok_idx >= 0) {
+            let tp: pointer(ast::AstNode) = ast::ast_get(pool, dp.gen_body);
+            if (tp != null && tp.type_tok >= 0 && tp.gen_role == 0 && alias_count < 64) {
+                dereference(alias_off + alias_count) = tok_off(cg, dp.tok_idx);
+                dereference(alias_len + alias_count) = tok_len(cg, dp.tok_idx);
+                dereference(alias_tok + alias_count) = tp.type_tok;
+                alias_count = alias_count + 1;
+            }
+        }
+        i = i + 1;
+    }
+    i = 0;
+    while (i < pool.count) {
+        let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (np != null && np.type_tok >= 0) {
+            let off: i32 = tok_off(cg, np.type_tok);
+            let len: i32 = tok_len(cg, np.type_tok);
+            let j: i32 = 0;
+            while (j < alias_count) {
+                if (span_eq(ext, off, len, dereference(alias_off + j), dereference(alias_len + j)) != 0) {
+                    np.type_tok = dereference(alias_tok + j);
+                    break;
+                }
+                j = j + 1;
+            }
+        }
+        i = i + 1;
+    }
+    return ext;
+}
+
+function mono_free_ext(ext: pointer(byte), src: pointer(byte)): void {
+    if (ext != src) { free(ext); }
+}
+
 public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                                 tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool),
                                 prog: i32, is_lib: i32, mod_idx: i32, out_ab: pointer(AsmBuf)): void {
@@ -5630,6 +6049,11 @@ public function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.pool = pool;
     cg.ab = address(body_ab);
     cg.sr = use_sr;
+
+    /* ADR-0028 / TC-0099: 泛型实例展开。无泛型时返回原 src，固定点零影响。 */
+    let work_src: pointer(byte) = mono_expand(address(cg), src, mono_strlen(src), pool);
+    defer mono_free_ext(work_src, src);
+    cg.src = work_src;
     cg.is_lib = is_lib;
     cg.has_import = 0;
     cg.has_module = 0;

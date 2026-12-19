@@ -1,10 +1,10 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.111
+version: 0.112
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-19
 source_of_truth: true
 ---
 
@@ -18,11 +18,11 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-18T14:29:42+08:00`（TC-0098 T-19d 堆钩子契约实测）。上一轮 `2026-12-18T09:50:02+08:00` 为 TC-0097 |
-| 被测编译器 | `build/matumc.exe`（C11 前端）与 `bootstrap/l2_stage1.exe`/`l2_stage3.exe`（L2 自举前端）：TC-0098 双前端同步改动，L2 固定点 12 模块 SHA256 一致 |
-| 工作区基线提交 | `080bc5c docs(plan): TC-0098 heap-hook contract documentation sync [ADR-0027]` |
-| 工作区状态 | **已提交**：`080bc5c`（TC-0098 文档同步）、`8e5069c`（TC-0098 实现）、`0e12570`（红阶段测试）、`ffe3c52`（ADR-0027 + L3 ADR）。**未提交**：ADR-0028 单态化泛型解禁（L3）的受控文档——`01-charter.md`、`02-glossary.md`、`03-requirements.md`、`05-high-level-design.md`、`06-low-level-design.md`、`07-traceability.md`、`adr/0028-monomorphized-generics.md`、`adr/README.md`、`plan/os-language-plan.md`、`plan/roadmap.md`、`plan/status.md`（各 +0.1）与 `.ai/task-cards/TC-0099-t19-monomorphized-generics.md`。**未执行 `git commit`**（本轮文档门禁，待提交） |
-| 全量测试 | `.\test.ps1 -NoReport` 共 **398 条**，实测 **398 通过 / 0 失败**：`freestanding` **9/9**（含 TC-0098 新增 3 条）、`functions` 14/14、`x64_os` 16/16、`rom8086` 15/15、`os_primitives` 49/49 全绿；`git` 套件本轮 8/8（宿主 MSYS 命名对象权限问题未复现）。退出码 0，全绿 |
+| 测量时间 | `2026-12-19T11:05:28+08:00`（TC-0099 双前端收口实测）。上一轮 `2026-12-18T15:10:04+08:00` 为 ADR-0028 文档同步 |
+| 被测编译器 | `build/matumc.exe`（C11 前端）与 `bootstrap/l2_stage1.exe`/`l2_stage3.exe`（L2 自举前端）：TC-0099 双前端同步改动，L2 固定点 12 模块 SHA256 一致 |
+| 工作区基线提交 | `7ae5d93 docs(plan): TC-0100 abandon T-20c kernel heap` |
+| 工作区状态 | **已提交**：`a0de769`（ADR-0028 文档同步）、`11aa4db`（TC-0099 C11 前端实现）、`7ae5d93`（TC-0100 内核堆放弃）。**未提交**：本轮 TC-0099 收口的 L2 自举前端实现 4 文件（`compiler/src/ast.mtm`、`lexer.mtm`、`parser.mtm`、`codegen_x64.mtm`）与受控文档 `07-traceability.md`/`plan/roadmap.md`/`plan/status.md`（各 +0.1）及 `.ai/task-cards/TC-0099-t19-monomorphized-generics.md`。**未执行 `git commit`**（待用户授权） |
+| 全量测试 | `.\verify.ps1` **VERIFY OK**：文档门禁 0/0/0 + `.\test.ps1 -NoReport` 共 **404 条**，实测 **404 通过 / 0 失败**（上一轮 398 + TC-0099 `generics` 新增 6）；`generics` 6/6 双前端各跑一遍（C11 `build/matumc.exe` 与 L2 `bootstrap/l2_stage3.exe` 均 6/6），`freestanding` 9/9、`functions` 14/14、`x64_os` 16/16、`rom8086` 15/15、`os_primitives` 49/49、`git` 8/8 全绿；L2 固定点 12 模块 SHA256 一致 |
 
 > **TC-0098 T-19d 堆钩子契约（ADR-0027，Accepted）：C11 与 L2 自举前端同步落地。** `malloc`/`realloc`/`free` 冻结为未 mangled 的运行时分配器保留符号（豁免 `<模块>__<原名>` 名字改编、可 PUBLIC，与 `memcpy`/`memmove` 同族），`new T` → `call malloc(size(T))`、`delete p` → `call free(p)`、`String` 扩容 → `call realloc(p, new_cap)`；`x64-freestanding` 下不发射宿主桩、不引用 `GetProcessHeap`/`HeapAlloc`/`HeapReAlloc`/`HeapFree`，改发射对未 mangled `malloc`/`realloc`/`free` 的引用，由用户二选一提供（Matum 源顶层同名函数或 `extern` 声明 + 外部对象）；当前编译单元既未定义也未 `extern` 声明对应分配器时报 `compile_error`，文案含 `freestanding target requires custom allocator (malloc/free) or avoid heap allocation`（检查在语义/irgen 阶段一次完成）。`win64` 宿主目标行为不变；`8086-rom` 维持 FR-28 显式拒绝，不新增 16 位分配器。`tests/freestanding/` 新增 3 条（`heap_hook_unmangled_symbols` 正例 + `heap_hook_missing_malloc`/`heap_hook_missing_free` 负例），freestanding 套件 **9/9**；`.\test.ps1 -NoReport` 全量 **398/398**。`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` **12 模块 SHA256 固定点一致**。参见路线图 T-19 与 `.ai/task-cards/TC-0098-t19d-heap-hook-contract.md`。
 
@@ -321,6 +321,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-19T11:05:28+08:00 | **TC-0099 T-19 单态化泛型双前端收口（未入库）**：在已入库的 C11 实现（`11aa4db`）之上补齐 L2 自举前端，I-05 锁步达成。`compiler/src/ast.mtm` 给 `AstNode` 加 `gen_role`/`gen_tok_first`/`gen_tok_count`/`gen_body` 泛型元数据；`lexer.mtm` 加 `tok_append()` 合成 token；`parser.mtm` 支持 `type Name[T] = struct {...}`（gen_role=1）与无参别名（gen_role=4）、泛型函数 `[T]`（gen_role=3）、方括号类型实参（gen_role=2，区间存 `gen_tok_first`/`gen_body`，避开 VAR_DECL 对 `a/b` 的初值覆盖）、模板内类型参数引用（gen_role=5）、turbofish 固定文案诊断；`codegen_x64.mtm` 在 `emit_unit_mod` 发射前新增单态化 pass——扩展源码缓冲追加合成名尾区（原 token 偏移不变）、类型实参规范串归一、FNV-1a 32 位 `__T<8hex>` 名、克隆模板 struct 替换字段类型参数并注册实例、无参别名使用点改写、类型实参个数/unknown type 诊断；无泛型节点时 pass 为 no-op 保护固定点。修复 C11 与 L2 后端对局部数组 `dereference(arr+k)` 缩放不一致导致的自举差异，改为 `arr[k]` 方括号索引。受控文档：`07-traceability.md` 0.37→0.38（FR-31 缺口→已交付）、`roadmap.md` 0.52→0.53（T-19 待开卡→已落地）、`status.md` 0.111→0.112（本条目），任务卡 TC-0099 转 Completed。全量 **404/404 `VERIFY OK`**，双前端泛型各 6/6，L2 固定点 12 模块一致。 | `.\verify.ps1`（404/404 `VERIFY OK`）、`.\test.ps1 -Category generics -NoReport`（C11 6/6）、`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category generics -NoReport`（L2 6/6）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`python tools/doc_version.py --bump` |
 | 2026-12-18T15:10:04+08:00 | **ADR-0028 单态化泛型（L3，Accepted）**：`documents/adr/0028-monomorphized-generics.md` 0.2——评审修正背景事实错误（C11 与 L2 前端均从未实现参数化类型），落地 `type` 关键字声明参数化类型别名（`type Vec[T] = struct { ... }`，无参退化 `type Name = <type-expr>`）与泛型函数（`fn name[T](...) -> R`）、方括号类型实参（仅限类型位置 `Vec[i32]`，值位置无 turbofish、实参从实参推断或局部标注 `let v: Vec[i32]`）、`__T<hash>` 符号名编码（类型实参规范串的 FNV-1a 32 位、8 位小写十六进制，确定、无路径、无时间戳）、`irgen` 阶段单态化展开（发射阶段只见完全实例化的具体类型）；解禁宪章 §3.2「泛型」Non-goal。同步：`01-charter.md`（non-goal 表移除泛型）、`02-glossary.md`（新增「单态化」「类型参数」「泛型实例」术语与 `__T<hash>`）、`03-requirements.md`（新增 FR-31）、`05-high-level-design.md`（双前端对照表与 irgen 数据流）、`06-low-level-design.md`（§5 命名契约追加 `__T<hash>`）、`07-traceability.md`（FR-31 行，标「缺口」）、`adr/README.md`（0028 转 Accepted）、`plan/os-language-plan.md`（B7 行）、`plan/roadmap.md`（T-19 追加单态化泛型，待开卡 TC-0099）、`plan/status.md`（本条目）。**仅文档改动，无源码/测试改动**；固定点与全量 398/398 仍为 TC-0098 那轮实测，本轮未复跑。 | `python tools/check_docs.py`、`python tools/doc_version.py --check`、`python tools/gen_docs_site.py --check` |
 | 2026-12-18T11:38:50+08:00 | **跨仓交接单收口 ×3（已入库 `a370cba`）**：① `T-19e` 高半核/ELF64 裸机链接由 `tatum` P28 交付，`os-kernel-plan.md` §4/§3 与 `roadmap.md` T-19 ② 同步翻为已交付；② 确认 `tests/x64_os/kernel/isr.asm` 两处保留 `tatum` 原生 `iretq`（无 tatum 侧改动需求），`TC-0091` 收口为 Completed；③ `8086-rom` 走 tatum 时补 `--syntax=nasm`——`src/platform/rom8086/rom8086.c` 与 `tests/rom8086/test.py` 均按「`MATUM_TOOLCHAIN=tatum` 或汇编器名含 tatum」双信号判定，NASM 路径命令行逐字节不变。删除三张已处理 `inbox` 单。全量 `.\verify.ps1` `VERIFY OK`。 | `.\test.ps1 -Category rom8086 -NoReport`（NASM 路径与 `MATUM_NASM=tatum.exe` 路径各 15/15）、`.\test.ps1 -Category x64_os -NoReport`（双前端 16/16）、`.\verify.ps1`（`VERIFY OK`）、`.ai/sessions/SESSION-20261218-02.md` |
 | 2026-12-18T09:50:02+08:00 | **TC-0097 T-19c 受限函数指针（未入库）**：按 ADR-0026 双前端同步落地 `function(...): R`、`address(fn)`、`fp(args)` 与 struct 字段回调；C11 新增签名注册表 + `IRF_INDIRECT` + 函数符号 `IR_LEA`，自举前端同步类型解析/间接调用/结构式签名诊断/8086 拒绝；`tests/functions` 新增 3 正例 + 3 负例，C11 14/14、L2 手跑双端正负例一致，固定点 12 模块一致；全量 388/395（7 条 git 用例受宿主 MSYS 命名对象权限错误阻塞，单跑曾 8/8）。 | `.\test.ps1 -Category functions -NoReport`（14/14）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`.\test.ps1 -NoReport`（388/395）、`.ai/task-cards/TC-0097-t19c-restricted-function-pointers.md` |

@@ -27,6 +27,14 @@ public function tok_list_init(tl: pointer(TokenList)): void {
     tl.lens = cast(pointer(i32), malloc(cast(usize, tl.cap) * 4));
 }
 
+/* ADR-0028: 追加一个合成 token（实例符号名写在独立 buffer 中）。
+ * 返回新 token 的索引；mangled 名通过 off/len 指向调用方管理的 buffer。 */
+public function tok_append(tl: pointer(TokenList), kind: i32, line: i32, col: i32,
+                           off: i32, len: i32): i32 {
+    tok_push(tl, kind, line, col, off, len);
+    return tl.count - 1;
+}
+
 public function tok_list_free(tl: pointer(TokenList)): void {
     if (tl == null) { return; }
     if (tl.kinds != null) { free(cast(pointer(byte), tl.kinds)); }

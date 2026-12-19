@@ -64,6 +64,16 @@ public struct AstNode {
     child_head: i32;
     child_tail: i32;
     child_count: i32;
+    /* ADR-0028 / TC-0099: 泛型元数据。
+     * gen_role: 0 无; 1 type 声明且 body 为 struct 模板; 2 类型使用点带类型实参;
+     *           3 泛型函数 FUNC_DEF; 4 type 声明且 body 为别名 target
+     * gen_tok_first/gen_tok_count: role 1/3 = 类型参数 token 区间;
+     *                              role 2/4 的目标节点 = 类型实参 token 区间
+     * gen_body: role 1 = 模板 struct 节点 idx; role 4 = 别名 target 类型节点 idx */
+    gen_role: i32;
+    gen_tok_first: i32;
+    gen_tok_count: i32;
+    gen_body: i32;
 }
 
 public struct AstPool {
@@ -121,6 +131,10 @@ public function ast_new(pool: pointer(AstPool), kind: i32, line: i32, col: i32):
     np.child_head = -1;
     np.child_tail = -1;
     np.child_count = 0;
+    np.gen_role = 0;
+    np.gen_tok_first = -1;
+    np.gen_tok_count = 0;
+    np.gen_body = -1;
     return idx;
 }
 
