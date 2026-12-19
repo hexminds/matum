@@ -2,6 +2,7 @@
 #define MATUM_IRGEN_H
 
 #include "ir.h"
+#include "ssa.h"
 
 /*
  * AST -> 三地址码（IR）降级。
@@ -19,5 +20,12 @@ int irgen_had_error(void);
 /* 设置裸机（freestanding）模式：enabled=1 时 new/delete 要求用户提供
  * malloc/free（定义或 extern 声明），缺失则在语义阶段报 compile_error。 */
 void irgen_set_freestanding(int enabled);
+
+/* 启用/关闭 SSA 双发射：enabled=1 时 irgen 在降级同步构建块参数 SSA，
+ * 供 --ssa 观察器读取；关闭（默认）时完全不执行任何 SSA 逻辑（零影响）。 */
+void irgen_set_ssa_dump(int enabled);
+
+/* 获取最近一次 irgen_build 产出的 SSA 程序（未开启双发射时为 NULL）。 */
+const SsaProgram *irgen_get_ssa(void);
 
 #endif /* MATUM_IRGEN_H */

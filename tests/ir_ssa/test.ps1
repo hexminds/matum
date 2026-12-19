@@ -1,4 +1,4 @@
-# tests/ir_ssa/test.ps1 — TC-0102: Block-Argument SSA IR 观察器（C1 第一切片）
+﻿# tests/ir_ssa/test.ps1 — C1 Block-Argument SSA IR 观察器（TC-0102 第一切片 + TC-0103 第二切片）
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""
@@ -18,7 +18,13 @@ $TestCases = @(
         Name      = "ir_ssa/test_ssa_probe"
         File      = "tests/ir_ssa/test_ssa_probe.mtm"
         Type      = "ssa_expect"
-        ExpectSsa = @("block", "br", "jump", "%arg", "ret")
+        ExpectSsa = @("@main", "block", "br", "jump", "ret")
+    }
+    @{
+        Name      = "ir_ssa/test_ssa_real_if"
+        File      = "tests/ir_ssa/test_ssa_real_if.mtm"
+        Type      = "ssa_expect"
+        ExpectSsa = @("@main", "block0", "br", "jump", "ret")
     }
 )
 

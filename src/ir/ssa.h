@@ -96,16 +96,50 @@ typedef struct {
     SsaFunc *funcs;
     int      func_count;
     int      next_value_id;
+    int      next_temp;    /* %tN 展示名计数器 */
+    char   **names;        /* 动态展示名池（ssa_intern 分配，释放时统一回收） */
+    int      name_count;
+    int      name_cap;
 } SsaProgram;
 
 /* ---- 构造/释放 ---- */
 SsaProgram *ssa_new_program(void);
 void ssa_free_program(SsaProgram *p);
 
-/* 结构化探针：对一个受控的 if/else 控制流形态构建最小 SSA
- * （两个后继块各带块参数，BRANCH 两侧显式传实参）。
- * 本切片 TDD 的可观察锚点；irgen 直出 SSA 落地后由真实降级路径取代。 */
-SsaProgram *ssa_probe_structured(void);
+/* 名称池：把展示名拷贝进程序并返回稳定指针（打印期间有效）。 */
+const char *ssa_intern(SsaProgram *p, const char *name);
+
+/* 分配一个新的临时展示名（%t0/%t1…），已 intern。 */
+const char *ssa_temp_name(SsaProgram *p);
+
+/* 分配一个 SSA 值引用（唯一编号 + 类型 + 展示名，展示名已 intern）。 */
+SsaValue ssa_value_new(SsaProgram *p, VarType type, const char *name);
+
+/* 追加一个函数，返回其内部存储指针（f->name 由调用方保证生命周期）。 */
+SsaFunc *ssa_program_add_func(SsaProgram *p, const char *name, VarType ret_type);
+
+/* 追加一个基本块（id 为块内唯一编号）。 */
+SsaBlock *ssa_func_add_block(SsaFunc *f, int id);
+
+/* 追加一个块参数，返回其值引用（参数名已 intern，值名与参数名一致）。 */
+SsaValue ssa_block_add_param(SsaProgram *p, SsaBlock *blk,
+                             const char *name, VarType type);
+
+/* 向当前块追加一条 SSA 指令（单结果、至多两个源操作数）。 */
+void ssa_block_add_instr(SsaBlock *blk, IrOp op, const char *text, VarType type,
+                         SsaValue result, int has_result, SsaValue lhs,
+                         SsaValue rhs, int has_rhs);
+
+/* 终结符：无条件跳转（带实参）。 */
+void ssa_term_jump(SsaBlock *blk, int target, const SsaValue *args, int arg_count);
+
+/* 终结符：条件分支（cond, then(实参…), else(实参…)）。 */
+void ssa_term_branch(SsaBlock *blk, SsaValue cond,
+                     int then_block, const SsaValue *then_args, int then_arg_count,
+                     int else_block, const SsaValue *else_args, int else_arg_count);
+
+/* 终结符：返回（可带返回值）。 */
+void ssa_term_return(SsaBlock *blk, SsaValue value, int has_value);
 
 /* 调试输出：把块参数 SSA 打印为稳定文本（--ssa 观察器用） */
 void ssa_print_program(const SsaProgram *p);

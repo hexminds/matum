@@ -1,0 +1,14 @@
+// test_ssa_real_if.mtm — TC-0103: irgen 直出 SSA（真实 if/else 受控子集）
+// 受控子集：整型字面量、局部声明/赋值、二元运算(+ - >)、if/else、return。
+// 核心可观察形态：r 在 then/else 两侧被写、merge 后被读，SSA 以块参数承载跨块活跃值。
+function main(): int {
+    let a: i32 = 40;
+    let b: i32 = 2;
+    let r: i32 = 0;
+    if (a > b) {
+        r = a + b;
+    } else {
+        r = a - b;
+    }
+    return r;
+}

@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.115
+version: 0.116
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-19
@@ -18,11 +18,11 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-19T14:38:19+08:00`（TC-0102 C1 块参数 SSA 数据结构收口实测；上一轮 `2026-12-19T11:31:42+08:00` 为 TC-0101 直接覆盖收口） |
-| 被测编译器 | `build/matumc.exe`（C11 前端）：TC-0102 C1 落地块参数 SSA 数据结构 + `--ssa` 观察器 + 结构化探针（`src/ir/ssa.c`/`ssa.h`），SSA 构造与真实 `irgen` 直出留待后续切片；L2 自举前端本切片不动 |
-| 工作区基线提交 | `4264b11 feat(generics): TC-0101 generics direct coverage + L2 generic function monomorphization [ADR-0028 / TC-0101]` |
-| 工作区状态 | **未提交**：TC-0102 C1（`src/ir/ssa.c`/`ssa.h`、`src/codegen.c`/`codegen.h`、`src/main.c`、`CMakeLists.txt`、`tests/scripts/test_runner.ps1`、`tests/scripts/gen_html.js`、`tests/ir_ssa/`、`.ai/task-cards/TC-0102-*`）+ 顺手修复 TC-0099 遗留（`matumc.mtm` `type`→`ty`，BUG-020）+ 文档同步（本条目、`06-low-level-design.md` §2.1、`07-traceability.md` FR-22）。**未执行 `git commit`**（待用户授权） |
-| 全量测试 | `.\verify.ps1` **VERIFY OK**：文档门禁 0/0/0 + `.\test.ps1 -NoReport` 共 **408 条**，实测 **408 通过 / 0 失败**（上一轮 407 + TC-0102 `ir_ssa` 新增 1）；`ir_ssa` **1/1**；根 bootstrap 固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047`，与无 SSA 改动时一致，切片零影响） |
+| 测量时间 | `2026-12-19T17:28:28+08:00`（TC-0103 C1 第二切片 irgen 直出 SSA 双发射收口实测；上一轮 `2026-12-19T14:38:19+08:00` 为 TC-0102 块参数 SSA 数据结构收口） |
+| 被测编译器 | `build/matumc.exe`（C11 前端）：TC-0103 C1 第二切片落地 `irgen` 直出 SSA 双发射（受控子集：直行算术 + if/else + return 控制流），`--ssa` 观察器输出真实函数名与控制流形态（`src/ir/ssa.c`/`ssa.h` + `src/ir/irgen.c`）；线性 IR 与后端不动、不退役，固定点零影响；L2 自举前端本切片不动 |
+| 工作区基线提交 | `c3d932d docs(design): 新增指针与引用类型设计规范草案（DESIGN-PTRREF，Draft）` |
+| 工作区状态 | **未提交**：TC-0103 C1 第二切片（`src/ir/ssa.c`/`ssa.h`、`src/ir/irgen.c`/`irgen.h`、`src/codegen.c`、`tests/ir_ssa/`、`.ai/task-cards/TC-0103-*`）+ 文档同步（本条目、`06-low-level-design.md` §2.1、`07-traceability.md` FR-22）。**未执行 `git commit`**（待用户授权） |
+| 全量测试 | `.\verify.ps1` **VERIFY OK**：文档门禁 0/0/0 + `.\test.ps1 -NoReport` 共 **409 条**，实测 **409 通过 / 0 失败**（上一轮 408 + TC-0103 `ir_ssa` 新增 1）；`ir_ssa` **2/2**；根 bootstrap 固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047`，与无 SSA 改动时一致，切片零影响） |
 
 > **TC-0098 T-19d 堆钩子契约（ADR-0027，Accepted）：C11 与 L2 自举前端同步落地。** `malloc`/`realloc`/`free` 冻结为未 mangled 的运行时分配器保留符号（豁免 `<模块>__<原名>` 名字改编、可 PUBLIC，与 `memcpy`/`memmove` 同族），`new T` → `call malloc(size(T))`、`delete p` → `call free(p)`、`String` 扩容 → `call realloc(p, new_cap)`；`x64-freestanding` 下不发射宿主桩、不引用 `GetProcessHeap`/`HeapAlloc`/`HeapReAlloc`/`HeapFree`，改发射对未 mangled `malloc`/`realloc`/`free` 的引用，由用户二选一提供（Matum 源顶层同名函数或 `extern` 声明 + 外部对象）；当前编译单元既未定义也未 `extern` 声明对应分配器时报 `compile_error`，文案含 `freestanding target requires custom allocator (malloc/free) or avoid heap allocation`（检查在语义/irgen 阶段一次完成）。`win64` 宿主目标行为不变；`8086-rom` 维持 FR-28 显式拒绝，不新增 16 位分配器。`tests/freestanding/` 新增 3 条（`heap_hook_unmangled_symbols` 正例 + `heap_hook_missing_malloc`/`heap_hook_missing_free` 负例），freestanding 套件 **9/9**；`.\test.ps1 -NoReport` 全量 **398/398**。`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` **12 模块 SHA256 固定点一致**。参见路线图 T-19 与 `.ai/task-cards/TC-0098-t19d-heap-hook-contract.md`。
 

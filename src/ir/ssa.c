@@ -1,15 +1,14 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "ssa.h"
 
 /* ============================================================
- * 块参数 SSA 中间表示（ADR-0029，C1 第一切片）
+ * 块参数 SSA 中间表示（ADR-0029，C1）
  *
- * 本切片只落地「数据结构 + 打印 + 结构化探针」。探针构造一个受控的
- * if/else 形态（entry 块带函数参数、then/else 块带块参数、BRANCH 两侧
- * 显式传实参、merge 块带块参数并 return），作为 --ssa 观察器的可观察锚点。
- * irgen 直出 SSA（决策 2）与真实 lower（决策 3）属后续切片。
+ * 本文件只提供「数据结构 + 构造器 API + 打印」。真实 SSA 由 irgen
+ * 在降级时同步双发射（TC-0103 第二切片），不再包含固定结构化探针。
  * ============================================================ */
 
 SsaProgram *ssa_new_program(void) {
@@ -33,51 +32,86 @@ void ssa_free_program(SsaProgram *p) {
         free(f->blocks);
     }
     free(p->funcs);
+    for (int i = 0; i < p->name_count; i++)
+        free(p->names[i]);
+    free(p->names);
     free(p);
 }
 
-/* 分配一个 SSA 值引用（唯一编号 + 类型 + 展示名） */
-static SsaValue ssa_val(SsaProgram *p, VarType type, const char *name) {
+const char *ssa_intern(SsaProgram *p, const char *name) {
+    if (!name)
+        return NULL;
+    for (int i = 0; i < p->name_count; i++) {
+        if (strcmp(p->names[i], name) == 0)
+            return p->names[i];
+    }
+    if (p->name_count >= p->name_cap) {
+        p->name_cap = p->name_cap ? p->name_cap * 2 : 16;
+        p->names = realloc(p->names, (size_t)p->name_cap * sizeof(char *));
+    }
+    char *copy = malloc(strlen(name) + 1);
+    strcpy(copy, name);
+    p->names[p->name_count++] = copy;
+    return copy;
+}
+
+const char *ssa_temp_name(SsaProgram *p) {
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%%t%d", p->next_temp++);
+    return ssa_intern(p, buf);
+}
+
+SsaValue ssa_value_new(SsaProgram *p, VarType type, const char *name) {
     SsaValue v;
     v.id = p->next_value_id++;
     v.type = type;
-    v.name = name;
+    v.name = ssa_intern(p, name);
     return v;
 }
 
-/* 构造一个带块参数的块，填充参数值到 values 输出数组 */
-static void ssa_make_block(SsaBlock *blk, int id, const char *const *names,
-                           const VarType *types, int param_count, SsaProgram *p,
-                           SsaValue *out_values) {
+SsaFunc *ssa_program_add_func(SsaProgram *p, const char *name, VarType ret_type) {
+    p->funcs = realloc(p->funcs, (size_t)(p->func_count + 1) * sizeof(SsaFunc));
+    SsaFunc *f = &p->funcs[p->func_count++];
+    memset(f, 0, sizeof(*f));
+    f->name = ssa_intern(p, name);
+    f->ret_type = ret_type;
+    return f;
+}
+
+SsaBlock *ssa_func_add_block(SsaFunc *f, int id) {
+    f->blocks = realloc(f->blocks, (size_t)(f->block_count + 1) * sizeof(SsaBlock));
+    SsaBlock *blk = &f->blocks[f->block_count++];
+    memset(blk, 0, sizeof(*blk));
     blk->id = id;
-    blk->param_count = param_count;
-    blk->params = NULL;
-    blk->instrs = NULL;
-    blk->instr_count = 0;
     blk->term.kind = SSA_TERM_UNREACHABLE;
-    blk->term.cond = (SsaValue){0};
     blk->term.then_block = -1;
     blk->term.else_block = -1;
     blk->term.jump_block = -1;
-    blk->term.has_ret_value = 0;
-
-    if (param_count > 0) {
-        blk->params = calloc((size_t)param_count, sizeof(SsaBlockArg));
-        for (int i = 0; i < param_count; i++) {
-            blk->params[i].name = names[i];
-            blk->params[i].type = types[i];
-            out_values[i] = ssa_val(p, types[i], names[i]);
-        }
-    }
+    return blk;
 }
 
-/* 向块追加一条 SSA 指令 */
-static void ssa_add_instr(SsaBlock *blk, IrOp op, const char *text, VarType type,
-                          SsaValue result, int has_result, SsaValue lhs,
-                          SsaValue rhs, int has_rhs) {
+SsaValue ssa_block_add_param(SsaProgram *p, SsaBlock *blk,
+                             const char *name, VarType type) {
+    const char *n = ssa_intern(p, name);
+    blk->params = realloc(blk->params,
+                          (size_t)(blk->param_count + 1) * sizeof(SsaBlockArg));
+    blk->params[blk->param_count].name = n;
+    blk->params[blk->param_count].type = type;
+    blk->param_count++;
+    SsaValue v;
+    v.id = p->next_value_id++;
+    v.type = type;
+    v.name = n;
+    return v;
+}
+
+void ssa_block_add_instr(SsaBlock *blk, IrOp op, const char *text, VarType type,
+                         SsaValue result, int has_result, SsaValue lhs,
+                         SsaValue rhs, int has_rhs) {
     blk->instrs = realloc(blk->instrs,
                           (size_t)(blk->instr_count + 1) * sizeof(SsaInstr));
     SsaInstr *ins = &blk->instrs[blk->instr_count++];
+    memset(ins, 0, sizeof(*ins));
     ins->op = op;
     ins->text = text;
     ins->type = type;
@@ -86,101 +120,46 @@ static void ssa_add_instr(SsaBlock *blk, IrOp op, const char *text, VarType type
     ins->lhs = lhs;
     ins->rhs = rhs;
     ins->has_rhs = has_rhs;
-    ins->imm = 0;
-    ins->line = 0;
 }
 
-SsaProgram *ssa_probe_structured(void) {
-    SsaProgram *p = ssa_new_program();
-    if (!p)
-        return NULL;
-
-    p->func_count = 1;
-    p->funcs = calloc(1, sizeof(SsaFunc));
-    SsaFunc *f = &p->funcs[0];
-    f->name = "probe";
-    f->ret_type = TYPE_I32;
-
-    f->block_count = 4;
-    f->blocks = calloc(4, sizeof(SsaBlock));
-    SsaBlock *b0 = &f->blocks[0];  /* entry：接收函数参数，计算条件，br */
-    SsaBlock *b1 = &f->blocks[1];  /* then：块参数 + add，jump merge */
-    SsaBlock *b2 = &f->blocks[2];  /* else：块参数 + sub，jump merge */
-    SsaBlock *b3 = &f->blocks[3];  /* merge：块参数 + ret */
-
-    /* entry 块参数即函数参数 */
-    {
-        const char *names[2] = {"x", "y"};
-        VarType types[2] = {TYPE_I32, TYPE_I32};
-        SsaValue vals[2];
-        ssa_make_block(b0, 0, names, types, 2, p, vals);
-        SsaValue x = vals[0];
-        SsaValue y = vals[1];
-
-        SsaValue cond = ssa_val(p, TYPE_BOOL, "%t0");
-        ssa_add_instr(b0, IR_BINOP, "cmp", TYPE_BOOL, cond, 1, x, y, 1);
-
-        b0->term.kind = SSA_TERM_BRANCH;
-        b0->term.cond = cond;
-        b0->term.then_block = 1;
-        b0->term.else_block = 2;
-        b0->term.then_args = malloc(2 * sizeof(SsaValue));
-        b0->term.then_args[0] = x;
-        b0->term.then_args[1] = y;
-        b0->term.then_arg_count = 2;
-        b0->term.else_args = malloc(2 * sizeof(SsaValue));
-        b0->term.else_args[0] = x;
-        b0->term.else_args[1] = y;
-        b0->term.else_arg_count = 2;
+void ssa_term_jump(SsaBlock *blk, int target, const SsaValue *args, int arg_count) {
+    blk->term.kind = SSA_TERM_JUMP;
+    blk->term.jump_block = target;
+    blk->term.jump_args = NULL;
+    blk->term.jump_arg_count = arg_count;
+    if (arg_count > 0) {
+        blk->term.jump_args = malloc((size_t)arg_count * sizeof(SsaValue));
+        memcpy(blk->term.jump_args, args, (size_t)arg_count * sizeof(SsaValue));
     }
+}
 
-    /* then 块 */
-    {
-        const char *names[2] = {"%arg0", "%arg1"};
-        VarType types[2] = {TYPE_I32, TYPE_I32};
-        SsaValue vals[2];
-        ssa_make_block(b1, 1, names, types, 2, p, vals);
-
-        SsaValue r = ssa_val(p, TYPE_I32, "%r0");
-        ssa_add_instr(b1, IR_BINOP, "add", TYPE_I32, r, 1, vals[0], vals[1], 1);
-
-        b1->term.kind = SSA_TERM_JUMP;
-        b1->term.jump_block = 3;
-        b1->term.jump_args = malloc(sizeof(SsaValue));
-        b1->term.jump_args[0] = r;
-        b1->term.jump_arg_count = 1;
+void ssa_term_branch(SsaBlock *blk, SsaValue cond,
+                     int then_block, const SsaValue *then_args, int then_arg_count,
+                     int else_block, const SsaValue *else_args, int else_arg_count) {
+    blk->term.kind = SSA_TERM_BRANCH;
+    blk->term.cond = cond;
+    blk->term.then_block = then_block;
+    blk->term.else_block = else_block;
+    blk->term.then_args = NULL;
+    blk->term.then_arg_count = then_arg_count;
+    if (then_arg_count > 0) {
+        blk->term.then_args = malloc((size_t)then_arg_count * sizeof(SsaValue));
+        memcpy(blk->term.then_args, then_args,
+               (size_t)then_arg_count * sizeof(SsaValue));
     }
-
-    /* else 块 */
-    {
-        const char *names[2] = {"%arg0", "%arg1"};
-        VarType types[2] = {TYPE_I32, TYPE_I32};
-        SsaValue vals[2];
-        ssa_make_block(b2, 2, names, types, 2, p, vals);
-
-        SsaValue r = ssa_val(p, TYPE_I32, "%r0");
-        ssa_add_instr(b2, IR_BINOP, "sub", TYPE_I32, r, 1, vals[0], vals[1], 1);
-
-        b2->term.kind = SSA_TERM_JUMP;
-        b2->term.jump_block = 3;
-        b2->term.jump_args = malloc(sizeof(SsaValue));
-        b2->term.jump_args[0] = r;
-        b2->term.jump_arg_count = 1;
+    blk->term.else_args = NULL;
+    blk->term.else_arg_count = else_arg_count;
+    if (else_arg_count > 0) {
+        blk->term.else_args = malloc((size_t)else_arg_count * sizeof(SsaValue));
+        memcpy(blk->term.else_args, else_args,
+               (size_t)else_arg_count * sizeof(SsaValue));
     }
+}
 
-    /* merge 块 */
-    {
-        const char *names[1] = {"%arg0"};
-        VarType types[1] = {TYPE_I32};
-        SsaValue vals[1];
-        ssa_make_block(b3, 3, names, types, 1, p, vals);
-
-        b3->term.kind = SSA_TERM_RETURN;
-        b3->term.ret_value = vals[0];
-        b3->term.has_ret_value = 1;
-    }
-
-    return p;
+void ssa_term_return(SsaBlock *blk, SsaValue value, int has_value) {
+    blk->term.kind = SSA_TERM_RETURN;
+    blk->term.ret_value = value;
+    blk->term.has_ret_value = has_value;
 }
 
 static void ssa_print_value(const SsaValue *v) {

@@ -36,17 +36,16 @@ void codegen_set_ssa_dump(int enabled) {
     g_dump_ssa = enabled;
 }
 
-/* 打印块参数 SSA 观察器 dump：结构化探针构建最小 SSA 并打印（本切片锚点）。
+/* 打印块参数 SSA 观察器 dump：读取 irgen 双发射产出的真实 SSA 并打印。
  * 标题在此打印（而非 main.c），确保与 --ir 的内容顺序一致、互不干扰。 */
 static void codegen_dump_ssa(void) {
     if (!g_dump_ssa)
         return;
-    SsaProgram *ssa = ssa_probe_structured();
+    const SsaProgram *ssa = irgen_get_ssa();
     if (!ssa)
         return;
     printf("=== IR (SSA) ===\n");
     ssa_print_program(ssa);
-    ssa_free_program(ssa);
 }
 
 void codegen_set_source_path(const char *path) {
@@ -69,6 +68,7 @@ int codegen_had_error(void) {
 char *codegen_generate(ASTNode *program, CodegenTarget target) {
     g_codegen_error = 0;
 
+    irgen_set_ssa_dump(g_dump_ssa);
     IrProgram *ir = irgen_build(program, g_user_stmt_start, g_src_path);
     if (!ir) {
         g_codegen_error = 1;
@@ -106,6 +106,7 @@ char *codegen_generate_8086(ASTNode *program) {
         return NULL;
     }
 
+    irgen_set_ssa_dump(g_dump_ssa);
     IrProgram *ir = irgen_build(program, g_user_stmt_start, g_src_path);
     if (!ir) {
         g_codegen_error = 1;

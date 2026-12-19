@@ -33,6 +33,19 @@ void irgen_set_freestanding(int enabled) {
     g_freestanding = enabled;
 }
 
+/* ---- SSA 双发射开关（ADR-0029，C1 第二切片） ----
+ * 默认关闭：--ssa 未开启时 irgen 不执行任何 SSA 逻辑，零影响。 */
+static int g_build_ssa = 0;
+static SsaProgram *g_ssa_prog = NULL;
+
+void irgen_set_ssa_dump(int enabled) {
+    g_build_ssa = enabled;
+}
+
+const SsaProgram *irgen_get_ssa(void) {
+    return g_ssa_prog;
+}
+
 /* 带位置的语义诊断：node 为该错误最近的 AST 节点，node->line 为 0
  * 时退化为 `<文件>: error: 原因`（不猜行号）。 */
 static void irgen_error_at(const ASTNode *node, const char *message) {
@@ -139,6 +152,12 @@ typedef struct {
     int array_size;
 } GenLocal;
 
+/* SSA 值环境条目：局部名 -> 当前活跃的 SSA 值（双发射用） */
+typedef struct {
+    char name[64];
+    SsaValue val;
+} SsaEnvEntry;
+
 typedef struct {
     GenLocal *locals;
     int count;
@@ -155,6 +174,14 @@ typedef struct {
     int defer_count;
     int defer_active_depth;
     int defer_while_bases[16];
+    /* ---- SSA 双发射状态（g_build_ssa 打开且本函数属于受控子集时有效） ---- */
+    int ssa_on;              /* 本函数是否发射 SSA */
+    SsaBlock *ssa_cur;       /* 当前基本块 */
+    int ssa_next_block_id;   /* 下一个块编号 */
+    SsaEnvEntry *ssa_env;    /* 局部名 -> SsaValue 值环境 */
+    int ssa_env_count;
+    int ssa_env_cap;
+    SsaValue ssa_last;       /* 最近一次 lower_expr 的 SSA 结果 */
 } GenCtx;
 
 /* ---- 小工具 ---- */
@@ -515,6 +542,136 @@ static void genctx_init(GenCtx *cx, IrFunc *fn) {
 
 static void genctx_free(GenCtx *cx) {
     free(cx->locals);
+    free(cx->ssa_env);
+}
+
+/* ---- SSA 双发射辅助 ---- */
+
+static SsaValue ssa_invalid(void) {
+    SsaValue v;
+    v.id = -1;
+    v.type = TYPE_VOID;
+    v.name = NULL;
+    return v;
+}
+
+static int ssa_value_valid(SsaValue v) {
+    return v.id >= 0;
+}
+
+/* 受控子集类型白名单：整型/布尔/枚举（不含浮点、结构体、数组、字符串、指针、函数） */
+static int ssa_type_ok(VarType t) {
+    return type_is_integer(t) || t == TYPE_BOOL || t == TYPE_ENUM;
+}
+
+static SsaValue ssa_env_get(GenCtx *cx, const char *name) {
+    for (int i = 0; i < cx->ssa_env_count; i++) {
+        if (strcmp(cx->ssa_env[i].name, name) == 0)
+            return cx->ssa_env[i].val;
+    }
+    return ssa_invalid();
+}
+
+static void ssa_env_set(GenCtx *cx, const char *name, SsaValue v) {
+    for (int i = 0; i < cx->ssa_env_count; i++) {
+        if (strcmp(cx->ssa_env[i].name, name) == 0) {
+            cx->ssa_env[i].val = v;
+            return;
+        }
+    }
+    if (cx->ssa_env_count >= cx->ssa_env_cap) {
+        cx->ssa_env_cap = cx->ssa_env_cap ? cx->ssa_env_cap * 2 : 16;
+        cx->ssa_env = (SsaEnvEntry *)realloc(cx->ssa_env,
+                                             sizeof(SsaEnvEntry) * cx->ssa_env_cap);
+    }
+    snprintf(cx->ssa_env[cx->ssa_env_count].name,
+             sizeof(cx->ssa_env[cx->ssa_env_count].name), "%s", name);
+    cx->ssa_env[cx->ssa_env_count].val = v;
+    cx->ssa_env_count++;
+}
+
+/* 把当前值绑定到局部名，并发射一条 `x = <值>` 的定义指令（保持可读命名）。 */
+static void ssa_bind_local(GenCtx *cx, const char *name, SsaValue val) {
+    if (!cx->ssa_on || !ssa_value_valid(val))
+        return;
+    SsaValue def = ssa_value_new(g_ssa_prog, val.type, name);
+    ssa_block_add_instr(cx->ssa_cur, IR_MOVE, val.name, val.type, def, 1, val,
+                        ssa_invalid(), 0);
+    ssa_env_set(cx, name, def);
+}
+
+/* 快照当前值环境（分配内存，调用方负责释放）。 */
+static void ssa_snapshot_env(GenCtx *cx, SsaEnvEntry **out, int *count) {
+    int n = cx->ssa_env_count;
+    *count = n;
+    if (n == 0) {
+        *out = NULL;
+        return;
+    }
+    *out = (SsaEnvEntry *)malloc(sizeof(SsaEnvEntry) * n);
+    memcpy(*out, cx->ssa_env, sizeof(SsaEnvEntry) * n);
+}
+
+/* 提取快照中的值数组（用于 jump/branch 实参，调用方负责释放）。 */
+static SsaValue *ssa_snapshot_values(SsaEnvEntry *snap, int count) {
+    if (count == 0)
+        return NULL;
+    SsaValue *vals = (SsaValue *)malloc(sizeof(SsaValue) * count);
+    for (int i = 0; i < count; i++)
+        vals[i] = snap[i].val;
+    return vals;
+}
+
+/* 进入后继块：按快照创建块参数并重设值环境。 */
+static void ssa_enter_block(GenCtx *cx, SsaBlock *blk,
+                            SsaEnvEntry *snap, int count) {
+    cx->ssa_env_count = 0;
+    for (int i = 0; i < count; i++) {
+        SsaValue pv = ssa_block_add_param(g_ssa_prog, blk, snap[i].name,
+                                          snap[i].val.type);
+        ssa_env_set(cx, snap[i].name, pv);
+    }
+    cx->ssa_cur = blk;
+}
+
+/* 合并两个值环境快照的键集（join 块参数）：保持 a 的顺序，追加 b 独有的键。 */
+static SsaEnvEntry *ssa_merge_envs(SsaEnvEntry *a, int ac,
+                                   SsaEnvEntry *b, int bc, int *out_count) {
+    SsaEnvEntry *out = (SsaEnvEntry *)malloc(sizeof(SsaEnvEntry) * (ac + bc));
+    int n = 0;
+    for (int i = 0; i < ac; i++)
+        out[n++] = a[i];
+    for (int j = 0; j < bc; j++) {
+        int found = 0;
+        for (int i = 0; i < n; i++) {
+            if (strcmp(out[i].name, b[j].name) == 0) {
+                found = 1;
+                break;
+            }
+        }
+        if (!found)
+            out[n++] = b[j];
+    }
+    *out_count = n;
+    return out;
+}
+
+/* 按合并后的键集，从某个快照提取对齐的实参数组（缺失键填 invalid）。 */
+static SsaValue *ssa_args_for_keys(SsaEnvEntry *snap, int snap_count,
+                                   SsaEnvEntry *keys, int key_count) {
+    if (key_count == 0)
+        return NULL;
+    SsaValue *args = (SsaValue *)malloc(sizeof(SsaValue) * key_count);
+    for (int i = 0; i < key_count; i++) {
+        args[i] = ssa_invalid();
+        for (int j = 0; j < snap_count; j++) {
+            if (strcmp(snap[j].name, keys[i].name) == 0) {
+                args[i] = snap[j].val;
+                break;
+            }
+        }
+    }
+    return args;
 }
 
 static GenLocal *gen_find_local(GenCtx *cx, const char *name) {
@@ -1413,6 +1570,8 @@ static IrOperand lower_ident(GenCtx *cx, ASTNode *node) {
 
     GenLocal *v = gen_find_local(cx, name);
     if (v) {
+        if (cx->ssa_on && !v->is_array && ssa_type_ok(v->type))
+            cx->ssa_last = ssa_env_get(cx, name);
         IrOperand place = ir_local_op(v->name, v->type,
                                       v->struct_name[0] ? v->struct_name : NULL,
                                       v->is_array, v->is_param, v->is_string);
@@ -1681,7 +1840,9 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
                       is_unsigned_32_type(right_type);
 
     IrOperand a = lower_expr(cx, node->left);
+    SsaValue ssa_a = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand b = lower_expr(cx, node->right);
+    SsaValue ssa_b = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand dst = ir_new_temp(cx->fn, ft, NULL);
     IrInstr *in = ir_emit(cx->fn, IR_BINOP);
     in->dst = dst;
@@ -1693,6 +1854,14 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
         in->flags |= IRF_WIDE;
     if (unsigned_op)
         in->flags |= IRF_UNSIGNED;
+
+    if (cx->ssa_on && ssa_type_ok(ft) &&
+        ssa_value_valid(ssa_a) && ssa_value_valid(ssa_b)) {
+        SsaValue res = ssa_value_new(g_ssa_prog, ft, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_BINOP, op, ft, res, 1,
+                            ssa_a, ssa_b, 1);
+        cx->ssa_last = res;
+    }
     return dst;
 }
 
@@ -2334,10 +2503,16 @@ static void check_static_assert(ASTNode *node) {
 static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
     if (!node)
         return ir_imm(0, TYPE_I32);
+    if (cx->ssa_on)
+        cx->ssa_last = ssa_invalid();
 
     switch (node->type) {
-        case AST_NUMBER:
-            return ir_imm(parse_int_literal(node->value), expr_type_cx(cx, node));
+        case AST_NUMBER: {
+            VarType t = expr_type_cx(cx, node);
+            if (cx->ssa_on && ssa_type_ok(t))
+                cx->ssa_last = ssa_value_new(g_ssa_prog, t, node->value);
+            return ir_imm(parse_int_literal(node->value), t);
+        }
         case AST_ENUM_VARIANT:
             return ir_imm(enum_registry_variant_value(node->enum_name, node->value),
                           TYPE_ENUM);
@@ -2430,6 +2605,8 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
 
     if (node->var_init) {
         IrOperand val = lower_expr(cx, node->var_init);
+        if (cx->ssa_on && ssa_type_ok(node->var_type))
+            ssa_bind_local(cx, node->var_name, cx->ssa_last);
         val = convert_to(cx, val, expr_type_cx(cx, node->var_init), node->var_type);
         IrInstr *in = ir_emit(cx->fn, IR_STORE);
         in->dst = place;
@@ -2455,6 +2632,9 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         in->a = addr;
         in->imm = type_size_named(node->var_type, node->var_struct_name);
         in->type = TYPE_STRUCT;
+    } else if (cx->ssa_on && ssa_type_ok(node->var_type)) {
+        SsaValue zero = ssa_value_new(g_ssa_prog, node->var_type, "0");
+        ssa_bind_local(cx, node->var_name, zero);
     }
 }
 
@@ -2490,6 +2670,8 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
     }
 
     IrOperand val = lower_expr(cx, node->assign_expr);
+    if (cx->ssa_on && av && !av->is_array && ssa_type_ok(target_vt))
+        ssa_bind_local(cx, node->assign_name, cx->ssa_last);
     val = convert_to(cx, val, expr_type_cx(cx, node->assign_expr), target_vt);
     IrInstr *in = ir_emit(cx->fn, IR_STORE);
     in->dst = place;
@@ -2577,16 +2759,113 @@ static void lower_if(GenCtx *cx, ASTNode *node) {
     jz->a = t;
     jz->label = node->else_body ? else_label : end_label;
 
+    /* ---- SSA 双发射：if/else 拆成 then/else/join 三个块，用块参数合并活跃值。
+     * 注意：ssa_func_add_block 会 realloc 块数组，任何 SsaBlock* 指针都可能在下一次
+     * 加块（含嵌套 if/while 触发）后失效，故一律保存块下标、使用前再按下标重取指针，
+     * 避免悬垂指针写坏堆。同时线性 IR 与 SSA 在同一趟遍历内完成，if_body/else_body
+     * 只 lower 一次，杜绝重复发射。 ---- */
+    int do_ssa = cx->ssa_on && ssa_value_valid(cx->ssa_last);
+
+    SsaFunc *sf = NULL;
+    int head_idx = -1, then_idx = -1, else_idx = -1, join_idx = -1;
+    SsaValue ssa_cond = ssa_invalid();
+    SsaEnvEntry *entry_snap = NULL, *then_snap = NULL, *else_snap = NULL;
+    int entry_count = 0, then_count = 0, else_count = 0;
+    SsaValue *entry_args = NULL;
+    int then_id = -1, else_id = -1, join_id = -1;
+    int then_end_idx = -1, else_end_idx = -1;
+
+    if (do_ssa) {
+        sf = &g_ssa_prog->funcs[g_ssa_prog->func_count - 1];
+        head_idx = (int)(cx->ssa_cur - sf->blocks);
+        ssa_cond = cx->ssa_last;
+        ssa_snapshot_env(cx, &entry_snap, &entry_count);
+        entry_args = ssa_snapshot_values(entry_snap, entry_count);
+
+        then_id = cx->ssa_next_block_id++;
+        join_id = cx->ssa_next_block_id++;
+        else_id = node->else_body ? cx->ssa_next_block_id++ : -1;
+
+        int base = sf->block_count;
+        (void)ssa_func_add_block(sf, then_id);
+        (void)ssa_func_add_block(sf, join_id);
+        if (node->else_body)
+            (void)ssa_func_add_block(sf, else_id);
+
+        then_idx = base;
+        join_idx = base + 1;
+        else_idx = node->else_body ? base + 2 : -1;
+
+        ssa_enter_block(cx, &sf->blocks[then_idx], entry_snap, entry_count);
+    }
+
     lower_stmt(cx, node->if_body);
+
+    if (do_ssa) {
+        ssa_snapshot_env(cx, &then_snap, &then_count);
+        then_end_idx = (int)(cx->ssa_cur - sf->blocks);
+    }
+
     if (node->else_body) {
         IrInstr *jp = ir_emit(cx->fn, IR_JMP);
         jp->label = end_label;
         IrInstr *lbl = ir_emit(cx->fn, IR_LABEL);
         lbl->label = else_label;
+        if (do_ssa)
+            ssa_enter_block(cx, &sf->blocks[else_idx], entry_snap, entry_count);
         lower_stmt(cx, node->else_body);
+        if (do_ssa) {
+            ssa_snapshot_env(cx, &else_snap, &else_count);
+            else_end_idx = (int)(cx->ssa_cur - sf->blocks);
+        }
     }
+
     IrInstr *end = ir_emit(cx->fn, IR_LABEL);
     end->label = end_label;
+
+    if (do_ssa) {
+        SsaEnvEntry *keys = NULL;
+        int key_count = 0;
+        if (node->else_body)
+            keys = ssa_merge_envs(then_snap, then_count, else_snap, else_count,
+                                  &key_count);
+        else
+            keys = ssa_merge_envs(then_snap, then_count, entry_snap, entry_count,
+                                  &key_count);
+
+        SsaValue *then_args = ssa_args_for_keys(then_snap, then_count, keys,
+                                                key_count);
+        SsaBlock *then_end = &sf->blocks[then_end_idx];
+        if (then_end->term.kind == SSA_TERM_UNREACHABLE)
+            ssa_term_jump(then_end, join_id, then_args, key_count);
+
+        SsaBlock *head = &sf->blocks[head_idx];
+        if (node->else_body) {
+            SsaValue *else_args = ssa_args_for_keys(else_snap, else_count, keys,
+                                                    key_count);
+            SsaBlock *else_end = &sf->blocks[else_end_idx];
+            if (else_end->term.kind == SSA_TERM_UNREACHABLE)
+                ssa_term_jump(else_end, join_id, else_args, key_count);
+            ssa_term_branch(head, ssa_cond, then_id, entry_args, entry_count,
+                            else_id, entry_args, entry_count);
+            free(else_args);
+        } else {
+            SsaValue *else_args = ssa_args_for_keys(entry_snap, entry_count, keys,
+                                                    key_count);
+            ssa_term_branch(head, ssa_cond, then_id, entry_args, entry_count,
+                            join_id, else_args, key_count);
+            free(else_args);
+        }
+
+        ssa_enter_block(cx, &sf->blocks[join_idx], keys, key_count);
+
+        free(entry_snap);
+        free(entry_args);
+        free(then_snap);
+        free(then_args);
+        free(else_snap);
+        free(keys);
+    }
 }
 
 static void lower_stmt(GenCtx *cx, ASTNode *node);
@@ -2660,6 +2939,10 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
             return;
         }
         IrOperand val = lower_expr(cx, node->expr);
+        if (cx->ssa_on && cx->ssa_cur &&
+            cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE)
+            ssa_term_return(cx->ssa_cur, cx->ssa_last,
+                            ssa_value_valid(cx->ssa_last));
         val = convert_to(cx, val, expr_type_cx(cx, node->expr), cx->ret_type);
         emit_defer_slice(cx, 0);
         IrInstr *in = ir_emit(cx->fn, IR_RET);
@@ -2669,6 +2952,11 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
         return;
     }
     emit_defer_slice(cx, 0);
+    if (cx->ssa_on && cx->ssa_cur &&
+        cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE) {
+        SsaValue none = ssa_invalid();
+        ssa_term_return(cx->ssa_cur, none, 0);
+    }
     IrInstr *in = ir_emit(cx->fn, IR_RET);
     in->type = TYPE_VOID;
 }
@@ -2866,6 +3154,15 @@ static void lower_function(ASTNode *decl, int from_input) {
     if (decl->ret_struct_name)
         snprintf(cx.ret_struct, sizeof(cx.ret_struct), "%s", decl->ret_struct_name);
 
+    /* SSA 双发射：仅对受控子集（整型返回、有函数体）开启，未开启时零影响。 */
+    if (g_build_ssa && decl->func_body && type_is_integer(decl->func_ret_type)) {
+        cx.ssa_on = 1;
+        cx.ssa_next_block_id = 1;
+        SsaFunc *sf = ssa_program_add_func(g_ssa_prog, decl->func_name,
+                                           decl->func_ret_type);
+        cx.ssa_cur = ssa_func_add_block(sf, 0);
+    }
+
     for (int i = 0; i < decl->param_count; i++) {
         const char *param_struct = (decl->owner_class && i == 0)
             ? decl->owner_class
@@ -2881,6 +3178,12 @@ static void lower_function(ASTNode *decl, int from_input) {
 
         gen_add_local_ex(&cx, decl->params[i]->value, pt, param_struct,
                          is_array, is_array, is_string, 0, 0);
+
+        if (cx.ssa_on && !is_array && ssa_type_ok(pt)) {
+            SsaValue pv = ssa_block_add_param(g_ssa_prog, cx.ssa_cur,
+                                              decl->params[i]->value, pt);
+            ssa_env_set(&cx, decl->params[i]->value, pv);
+        }
     }
 
     if (decl->is_naked && decl->func_body && decl->func_body->type == AST_BLOCK) {
@@ -2894,6 +3197,13 @@ static void lower_function(ASTNode *decl, int from_input) {
     }
 
     lower_stmt(&cx, decl->func_body);
+
+    /* SSA 双发射：函数体未显式终结时补一条隐式返回（块参数 SSA 要求每个块都被终结）。 */
+    if (cx.ssa_on && cx.ssa_cur &&
+        cx.ssa_cur->term.kind == SSA_TERM_UNREACHABLE) {
+        SsaValue none = ssa_invalid();
+        ssa_term_return(cx.ssa_cur, none, 0);
+    }
 
     fn->stack_size = 0;
     g_label_seed = fn->next_label;
@@ -3000,6 +3310,10 @@ IrProgram *irgen_build(ASTNode *program, int user_stmt_start,
     P = (IrProgram *)malloc(sizeof(IrProgram));
     memset(P, 0, sizeof(*P));
     g_pending_inst_count = 0;
+
+    /* SSA 双发射：仅当 --ssa 开启时构建程序级容器，否则保持 NULL（零影响）。 */
+    ssa_free_program(g_ssa_prog);
+    g_ssa_prog = g_build_ssa ? ssa_new_program() : NULL;
 
     collect_symbols(program);
 
