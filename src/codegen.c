@@ -3,6 +3,7 @@
 
 #include "codegen.h"
 #include "ir/irgen.h"
+#include "ir/ssa.h"
 #include "backend/x64_ir.h"
 #include "backend/backend_8086.h"
 
@@ -22,11 +23,30 @@ static int g_codegen_error = 0;
 /* --ir 调试输出配置：是否打印、输入文件起始语句下标（-1 = 不筛选） */
 static int g_dump_ir = 0;
 static int g_user_stmt_start = -1;
+/* --ssa 调试输出配置（ADR-0029，C1 第一切片） */
+static int g_dump_ssa = 0;
 static const char *g_src_path = NULL;   /* 输入文件路径，用于语义诊断定位 */
 
 void codegen_set_ir_dump(int enabled, int user_stmt_start) {
     g_dump_ir = enabled;
     g_user_stmt_start = user_stmt_start;
+}
+
+void codegen_set_ssa_dump(int enabled) {
+    g_dump_ssa = enabled;
+}
+
+/* 打印块参数 SSA 观察器 dump：结构化探针构建最小 SSA 并打印（本切片锚点）。
+ * 标题在此打印（而非 main.c），确保与 --ir 的内容顺序一致、互不干扰。 */
+static void codegen_dump_ssa(void) {
+    if (!g_dump_ssa)
+        return;
+    SsaProgram *ssa = ssa_probe_structured();
+    if (!ssa)
+        return;
+    printf("=== IR (SSA) ===\n");
+    ssa_print_program(ssa);
+    ssa_free_program(ssa);
 }
 
 void codegen_set_source_path(const char *path) {
@@ -62,6 +82,7 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
 
     if (g_dump_ir)
         ir_print_program(ir, 1);
+    codegen_dump_ssa();
 
     x64_emit_set_source_path(g_src_path);
     char *asm_text = x64_emit_program(ir, target);
@@ -98,6 +119,7 @@ char *codegen_generate_8086(ASTNode *program) {
 
     if (g_dump_ir)
         ir_print_program(ir, 1);
+    codegen_dump_ssa();
 
     char *asm_text = emit8086_program(ir, g_src_path);
     ir_free_program(ir);

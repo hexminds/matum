@@ -124,6 +124,7 @@ function detailPage(r, idx) {
     html += dumpSection('🔤 Token 序列', r.Tokens, emptyNote);
     html += dumpSection('🌳 AST', r.Ast, emptyNote);
     html += dumpSection('🧩 三地址码（TAC）', r.Ir, emptyNote);
+    html += dumpSection('🔀 块参数 SSA', r.Ssa, emptyNote);
     html += '</div></div>';
 
     html += '</div>';

@@ -107,9 +107,10 @@ function Remove-StaleMasmDirs {
 }
 
 # Capture the compiler's intermediate representations for one test case:
-# token sequence (--tokens), AST (--ast) and three-address code (--ir).
-# The dump uses -S with a throwaway .asm path so it never assembles/links.
-# Returns a hashtable with Tokens / Ast / Ir strings (empty when the
+# token sequence (--tokens), AST (--ast), three-address code (--ir) and
+# block-argument SSA (--ssa). The dump uses -S with a throwaway .asm path so
+# it never assembles/links.
+# Returns a hashtable with Tokens / Ast / Ir / Ssa strings (empty when the
 # compilation stopped before that stage, e.g. compile_error cases).
 function Get-CompilerDumpText {
     param(
@@ -118,9 +119,9 @@ function Get-CompilerDumpText {
         [Parameter(Mandatory)][string]$File,
         [Parameter(Mandatory)][string]$TempDir
     )
-    $out = @{ Tokens = ""; Ast = ""; Ir = "" }
+    $out = @{ Tokens = ""; Ast = ""; Ir = ""; Ssa = "" }
     $dumpAsm = Join-Path $TempDir ("dump_" + [guid]::NewGuid().ToString("N") + ".asm")
-    $dumpArgs = @("--tokens", "--ast", "--ir", "-S", "-c", $dumpAsm) + @($CompilerArgs) + @($File)
+    $dumpArgs = @("--tokens", "--ast", "--ir", "--ssa", "-S", "-c", $dumpAsm) + @($CompilerArgs) + @($File)
     $raw = ""
     try {
         # 丢弃 stderr（诊断信息），只保留中间表示文本
@@ -131,15 +132,17 @@ function Get-CompilerDumpText {
     Remove-PathSafe -Path $dumpAsm
     if (-not $raw) { return $out }
 
-    # 每个阶段以行首标记开始："=== Tokens (N) ==="、"=== AST ==="、"=== IR (TAC) ==="
-    $marker = [regex]'(?m)^=== (Tokens \([0-9]+\)|AST|IR \(TAC\)) ===\r?\n'
+    # 每个阶段以行首标记开始："=== Tokens (N) ==="、"=== AST ==="、
+    # "=== IR (TAC) ==="、"=== IR (SSA) ==="
+    $marker = [regex]'(?m)^=== (Tokens \([0-9]+\)|AST|IR \(TAC\)|IR \(SSA\)) ===\r?\n'
     $parts = $marker.Split($raw)
     for ($i = 1; $i + 1 -lt $parts.Length; $i += 2) {
         $label = $parts[$i]
         $text = $parts[$i + 1].TrimEnd()
         if ($label -match '^Tokens') { $key = 'Tokens' }
         elseif ($label -eq 'AST') { $key = 'Ast' }
-        else { $key = 'Ir' }
+        elseif ($label -eq 'IR (TAC)') { $key = 'Ir' }
+        else { $key = 'Ssa' }
         $limit = 20000
         if ($text.Length -gt $limit) {
             $text = $text.Substring(0, $limit) + "`n... (输出过长，已截断)"
@@ -346,6 +349,43 @@ function Invoke-TestCases {
                 Write-Host "FAIL" -ForegroundColor Red
             }
 
+        } elseif ($t.Type -eq "ssa_expect") {
+            # --ssa 观察器断言：-S -c <tmp.asm> 编译，捕获 stdout 的块参数 SSA
+            # dump，断言 ExpectSsa 每个模式在输出中出现次数 >= ExpectSsaMin。
+            $expectSsa = @()
+            if ($t.ContainsKey("ExpectSsa") -and $t.ExpectSsa) { $expectSsa = @($t.ExpectSsa) }
+            $minCount = 1
+            if ($t.ContainsKey("ExpectSsaMin") -and $t.ExpectSsaMin) { $minCount = [int]$t.ExpectSsaMin }
+            $ssaOk = $true
+            $ssaDetail = ""
+            $asmFile = Join-Path $TempDir ("ssa_" + [guid]::NewGuid().ToString("N") + ".asm")
+            $ssaArgs = @("--ssa", "-S", "-c", $asmFile) + @($compilerArgs) + @($file)
+            $compileCmd = "$Compiler $($ssaArgs -join ' ')"
+            $ssaOut = (& $Compiler @ssaArgs 2>$null | Out-String)
+            $ssaExit = $LASTEXITCODE
+            Remove-PathSafe -Path $asmFile
+            if ($ssaExit -ne 0 -or -not $ssaOut) {
+                $ssaOk = $false
+                $ssaDetail += "compile failed (exit=$ssaExit)`n"
+            } else {
+                foreach ($pat in $expectSsa) {
+                    $cnt = ([regex]::Matches($ssaOut, [regex]::Escape($pat))).Count
+                    if ($cnt -lt $minCount) {
+                        $ssaOk = $false
+                        $ssaDetail += "pattern '$pat' count=$cnt (min=$minCount)`n"
+                    }
+                }
+            }
+            $actualOutput = $ssaDetail
+            $compileOutput = $ssaDetail
+            $duration = $sw.ElapsedMilliseconds
+            if ($ssaOk) {
+                $status = "PASS"
+                Write-Host "PASS" -ForegroundColor Green
+            } else {
+                Write-Host "FAIL" -ForegroundColor Red
+            }
+
         } else {
             $compileCmd = "$Compiler $($compileArgs -join ' ')"
             $err = & $Compiler @compileArgs 2>&1
@@ -418,6 +458,7 @@ function Invoke-TestCases {
             Tokens         = $dumps.Tokens
             Ast            = $dumps.Ast
             Ir             = $dumps.Ir
+            Ssa            = $dumps.Ssa
         }
     }
 

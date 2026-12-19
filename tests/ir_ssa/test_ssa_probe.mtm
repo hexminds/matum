@@ -1,0 +1,13 @@
+// test_ssa_probe.mtm — TC-0102: if/else 结构化探针输入（C1 第一切片）
+function main(): int {
+    let x: i32 = 40;
+    let y: i32 = 2;
+    let r: i32 = 0;
+    if (x > y) {
+        r = x + y;
+    } else {
+        r = x - y;
+    }
+    print(r);
+    return 0;
+}

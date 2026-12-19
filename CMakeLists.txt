@@ -23,6 +23,7 @@ set(SOURCES
     src/codebuf.c
     src/ir/ir.c
     src/ir/irgen.c
+    src/ir/ssa.c
     src/backend/backend.c
     src/backend/x64_common.c
     src/backend/x64_ir.c

@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.39
+version: 0.40
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-19
@@ -42,11 +42,11 @@ source_of_truth: true
 | FR-19 | 预置与系统库 | `06-low-level-design.md` §8 预置库契约 | — | `lib/`、`src/platform/` | `io/test_stdio`、`io/test_println`、`io/test_input`、`memory/test_alloc`、`memory/test_views`、`memory/test_strbuf`、`memory/test_vec`、`memory/test_bytebuffer`、`arrays/test_bytebuffer`、`jsonc/test_basic`…`jsonc/test_errors` | — | 已覆盖 |
 | FR-20 | MASM 与 GAS 双方言 | `06-low-level-design.md` §3 汇编契约 | ADR-0007 | `src/backend/backend_masm.c`、`src/backend/backend_gas.c` | MASM：全部运行时用例；GAS：生成物经 GNU as 2.47 汇编零报错（113 个可编译用例，2026-11-15），无运行时用例 | T-06 | 部分 |
 | FR-21 | 平台抽象层 | `06-low-level-design.md` §7 CLI 与库搜索契约 | ADR-0006 | `src/platform/` | 全部套件经 `platform_assemble_link` 产出可执行文件；`-S` 只产汇编 | — | 已覆盖 |
-| FR-22 | `--tokens` / `--ast` / `--ir` | `06-low-level-design.md` §7 | — | `src/main.c` | `tests/scripts/test_runner.ps1` 生成三份快照；三者可同时启用 | — | 已覆盖 |
+| FR-22 | `--tokens` / `--ast` / `--ir` / `--ssa` | `06-low-level-design.md` §7、§2.1 | — | `src/main.c`、`src/ir/ssa.c` | `tests/scripts/test_runner.ps1` 生成四份快照（Token/AST/TAC/SSA）；四者可同时启用；`ir_ssa/` 套件断言 `--ssa` 块参数 SSA 输出 | — | 已覆盖 |
 | FR-23 | 自举与固定点 | `05-high-level-design.md` §3 双前端对照 | ADR-0004 | `matumc.mtm`（根）、`bootstrap/matumc.mtm` | 固定点：根 `bootstrap.ps1` 实测通过两次（2026-11-15T14:25:11 与 15:09:02，两份 `stage1.asm`/`stage2.asm` 均为 1 422 142 字节，SHA256 `7300B963…ADA944` 相等且两次完全一致）；断言：`bootstrap/` 套件的 `bootstrap_test` 与 `stage1_*` 用例（**前置条件**：`bootstrap/stage1.exe` 存在，否则 10 个 stage1 用例被条件跳过，见 `plan/status.md` §3） | — | 已覆盖 |
 | FR-24 | 诊断与退出码 | `06-low-level-design.md` §6 诊断契约 | — | `src/main.c`、各阶段 `*_diag` | 全部 `compile_error` 用例断言 stderr 片段；`--help` 退出码 0；未声明标识符由 `modules/undefined_ident`、`modules/undefined_ident_in_expr`、`bootstrap/stage1_undefined_ident` 三条用例钉住（TC-0022） | T-07 | 已覆盖 |
 | FR-25 | 测试框架与报告 | `process/tdd-policy.md` | ADR-0009 | `tests/scripts/test_runner.ps1`、`tests/scripts/gen_html.js` | `.\test.ps1` 自动发现全部套件并产出 `results.json` + `report.html` | — | 已覆盖 |
-| FR-26 | 命令行接口 | `06-low-level-design.md` §7 | — | `src/main.c` | `basics/`、`libpath/`、`test.ps1` 参数；`--help` 文案与实现对照 | — | 已覆盖 |
+| FR-26 | 命令行接口 | `06-low-level-design.md` §7、§2.1 | — | `src/main.c` | `basics/`、`libpath/`、`test.ps1` 参数；`--help` 文案与实现对照 | — | 已覆盖 |
 | FR-27 | 规模上限与按需扩容 | `05-high-level-design.md` §3（自举固定数组） | — | `src/util/`、`matumc.mtm` | `limits/test_many_symbols`（5000 结构体 / 枚举常量 / 全局变量 / 函数）、`limits/test_many_literals`（5000 字符串 + 5000 浮点，TC-0011） | T-08 | 部分 |
 | FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`） | `06-low-level-design.md` §11 | ADR-0014、ADR-0015、ADR-0013 §5、ADR-0026、ADR-0027 | `src/backend/backend_8086.*`、`src/backend/inline_asm.c`、`src/platform/rom8086/`、`compiler/src/backend_8086.mtm` | `rom8086/`：`smoke`、`emit_loop`、`s2_tables`、`s2_arith`、`s3_ram`、`s3b_seg`、`image`；`compile_error`：`reject_f64`、`reject_i64`、`reject_literal_range`、`reject_local_array`、`reject_local_address`、`reject_data_budget`、`functions/err_fp_8086`（双前端 `function` 类型显式拒绝）；`run`：`data_budget_boundary`（含 0xE001 拒绝面）；x64 侧目标拒绝：`asm/inline_asm_seg_x64`、`asm/inline_asm_far_x64` | T-15（S3c 起：自实现中断服务）；T-19c 函数指针拒绝 | 已覆盖（S3b 子集 + 数据段预算守卫 + 函数指针显式拒绝 + 堆钩子不新增 16 位分配器） |
 | FR-29 | 四层代码组织模型（Package / Module / Namespace / Symbol），目标态 | `01-charter.md` §3.3、`05-high-level-design.md` §2、`06-low-level-design.md` §1、`02-glossary.md` §1.1 | ADR-0016、ADR-0018（清单格式与解析边界）、ADR-0019（依赖 spec 与锁文件，Accepted，实现已落地）、ADR-0020（依赖获取编排边界与缓存布局，Accepted，实现已落地——`path:` / `registry:` / `git:` 三条获取分支；ADR-0005 已 Superseded，仍为当前实现） | 无（目标未实现；现状仍见 FR-17 / FR-18 行） | 无（每个落地切片须补正例 + 循环依赖/可见性 `compile_error` 断言 + 固定点复验） | T-16（按切片开卡；③ 已收口，① 的清单读取（TC-0029）、锁解析（TC-0030）、spec 语法校验（TC-0031）、源树摘要（TC-0032）、清单/锁一致性（TC-0033）、`path:` 获取（TC-0034）、`registry:` 本地镜像获取（TC-0035）与 `git:` 获取（TC-0036）已落地；版本求解、传递依赖与锁写入未实现） | 缺口（目标已立项，③ 分隔符规则已实现，① 只读链路与三条获取分支已落地，版本求解/锁写入/②④⑤ 未动） |

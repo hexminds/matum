@@ -19,6 +19,11 @@ int codegen_had_error(void);
  * 用于只输出输入文件的函数/全局变量（传 -1 表示不筛选）。 */
 void codegen_set_ir_dump(int enabled, int user_stmt_start);
 
+/* 调试支持（--ssa）：enabled 为真时打印块参数 SSA 观察器 dump（ADR-0029，
+ * C1 第一切片）。本切片走「线性 IR → 结构化探针 → ssa_print_program」的
+ * 最小可观察路径，不接真实 irgen 降级、不改现有发射路径。 */
+void codegen_set_ssa_dump(int enabled);
+
 /* 登记输入文件路径：语义阶段（irgen）的诊断用它输出 `<文件>:<行>: error: …`。
  * 传 NULL 时诊断退化为 `error: …`。 */
 void codegen_set_source_path(const char *path);

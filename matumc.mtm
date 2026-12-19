@@ -497,12 +497,12 @@ function lex_skip_block_comment(): void {
     }
 }
 
-function add_token(type: int, str_start: int): void {
+function add_token(tok_type: int, str_start: int): void {
     if (tok_count >= cap_tok) {
         limit_hit("tokens", cap_tok);
         return;
     }
-    tok_types[tok_count] = type;
+    tok_types[tok_count] = tok_type;
     tok_str_start[tok_count] = str_start;
     tok_line[tok_count] = src_line;
     tok_count = tok_count + 1;
@@ -844,14 +844,14 @@ function advance_tok(): void {
     tok_pos = tok_pos + 1;
 }
 
-function expect_tok(type: int): int {
-    if (tok_types[tok_pos] == type) {
+function expect_tok(ty: int): int {
+    if (tok_types[tok_pos] == ty) {
         advance_tok();
         return 1;
     }
     diag_begin(tok_line[tok_pos]);
     print_str("expected token ");
-    print_int(type);
+    print_int(ty);
     println();
     if (tok_types[tok_pos] != TOK_EOF) {
         advance_tok();
@@ -1014,9 +1014,9 @@ function struct_find(name_off: int): int {
     return -1;
 }
 
-function is_struct_type(type: int): int {
-    if (type >= 4) {
-        if (type < struct_count + 4) { return 1; }
+function is_struct_type(ty: int): int {
+    if (ty >= 4) {
+        if (ty < struct_count + 4) { return 1; }
     }
     return 0;
 }
@@ -1028,46 +1028,46 @@ function is_sep(): int {
     return 0;
 }
 
-function is_pointer_type(type: int): int {
-    if (type >= 10000) { return 1; }
+function is_pointer_type(ty: int): int {
+    if (ty >= 10000) { return 1; }
     return 0;
 }
 
-function pointer_depth(type: int): int {
-    if (is_pointer_type(type) == 0) { return 0; }
-    return (type - 10000) / 256;
+function pointer_depth(ty: int): int {
+    if (is_pointer_type(ty) == 0) { return 0; }
+    return (ty - 10000) / 256;
 }
 
-function pointer_base(type: int): int {
-    let depth: i32 = pointer_depth(type);
-    return type - 10000 - depth * 256;
+function pointer_base(ty: int): int {
+    let depth: i32 = pointer_depth(ty);
+    return ty - 10000 - depth * 256;
 }
 
-function make_pointer_type(type: int): int {
-    let depth: i32 = pointer_depth(type) + 1;
-    let base: i32 = type;
-    if (depth > 1) { base = pointer_base(type); }
+function make_pointer_type(ty: int): int {
+    let depth: i32 = pointer_depth(ty) + 1;
+    let base: i32 = ty;
+    if (depth > 1) { base = pointer_base(ty); }
     return 10000 + depth * 256 + base;
 }
 
-function pointer_pointee(type: int): int {
-    let depth: i32 = pointer_depth(type);
-    let base: i32 = pointer_base(type);
+function pointer_pointee(ty: int): int {
+    let depth: i32 = pointer_depth(ty);
+    let base: i32 = pointer_base(ty);
     if (depth <= 1) { return base; }
     return 10000 + (depth - 1) * 256 + base;
 }
 
-function type_size(type: int): int {
-    if (is_pointer_type(type) == 1) { return 8; }
-    if (type == -2) { return 8; }
-    if (type == 3) { return 16; }
-    if (is_struct_type(type) == 1) { return struct_size[type - 4]; }
+function type_size(ty: int): int {
+    if (is_pointer_type(ty) == 1) { return 8; }
+    if (ty == -2) { return 8; }
+    if (ty == 3) { return 16; }
+    if (is_struct_type(ty) == 1) { return struct_size[ty - 4]; }
     return 4;
 }
 
-function struct_field_find(type: int, name_off: int): int {
-    if (is_struct_type(type) == 0) { return -1; }
-    let owner: i32 = type - 4;
+function struct_field_find(ty: int, name_off: int): int {
+    if (is_struct_type(ty) == 0) { return -1; }
+    let owner: i32 = ty - 4;
     let i: i32 = struct_field_start[owner];
     let end: i32 = i + struct_field_count[owner];
     while (i < end) {
@@ -1147,25 +1147,25 @@ function align8(n: int): int {
     return (n + 7) / 8 * 8;
 }
 
-function loc_add(name_off: int, type: int, is_arr: int, size: int): int {
+function loc_add(name_off: int, ty: int, is_arr: int, size: int): int {
     if (loc_count >= cap_loc) {
         limit_hit("local variables", cap_loc);
         return cap_loc - 1;
     }
     let i: i32 = loc_count;
     loc_name[i] = name_off;
-    loc_type[i] = type;
+    loc_type[i] = ty;
     loc_arr[i] = is_arr;
     loc_size[i] = size;
     loc_param[i] = 0;
     let bytes: i32;
-    if (type == 3) {
+    if (ty == 3) {
         bytes = 16;
     } else {
         if (is_arr == 1) {
-            bytes = size * type_size(type);
+            bytes = size * type_size(ty);
         } else {
-            bytes = type_size(type);
+            bytes = type_size(ty);
         }
     }
     loc_next = loc_next + align8(bytes);
@@ -1174,22 +1174,22 @@ function loc_add(name_off: int, type: int, is_arr: int, size: int): int {
     return i;
 }
 
-function loc_add_param(name_off: int, type: int, is_arr: int, size: int): int {
-    let i: i32 = loc_add(name_off, type, is_arr, size);
+function loc_add_param(name_off: int, ty: int, is_arr: int, size: int): int {
+    let i: i32 = loc_add(name_off, ty, is_arr, size);
     loc_param[i] = 1;
     return i;
 }
 
 let g_glob_init_val: i32;
 
-function glob_add(name_off: int, type: int, is_arr: int, size: int): int {
+function glob_add(name_off: int, ty: int, is_arr: int, size: int): int {
     if (glob_count >= cap_glob) {
         limit_hit("global variables", cap_glob);
         return cap_glob - 1;
     }
     let i: i32 = glob_count;
     glob_name[i] = name_off;
-    glob_type[i] = type;
+    glob_type[i] = ty;
     glob_arr[i] = is_arr;
     glob_size[i] = size;
     glob_init[i] = g_glob_init_val;
@@ -1214,13 +1214,13 @@ function fn_add(name_off: int, ret_type: int): int {
     return i;
 }
 
-function fn_add_param(f: int, type: int, is_arr: int): void {
+function fn_add_param(f: int, ty: int, is_arr: int): void {
     let n: i32 = fn_nparams[f];
     if (n >= 8) {
         limit_hit("parameters per function", 8);
         return;
     }
-    fn_ptype[f * 8 + n] = type;
+    fn_ptype[f * 8 + n] = ty;
     fn_parr[f * 8 + n] = is_arr;
     fn_nparams[f] = n + 1;
 }
@@ -2471,7 +2471,7 @@ function gen_call(name_off: int): int {
 // Statements
 // ============================================================
 
-function emit_struct_copy(type: int, name_off: int, is_global: int, loc_idx: int): void {
+function emit_struct_copy(ty: int, name_off: int, is_global: int, loc_idx: int): void {
     let loop: i32 = new_label();
     let done: i32 = new_label();
     out_append("    mov r8, rax\n");
@@ -2485,7 +2485,7 @@ function emit_struct_copy(type: int, name_off: int, is_global: int, loc_idx: int
         out_append("]\n");
     }
     out_append("    mov ecx, ");
-    out_append_int(type_size(type));
+    out_append_int(type_size(ty));
     out_append("\n");
     emit_label(loop);
     out_append("    test ecx, ecx\n");

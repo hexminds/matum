@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.27
+version: 0.28
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-19
 source_of_truth: true
 ---
 
@@ -93,6 +93,20 @@ source_of_truth: true
 | 受限函数指针（ADR-0026） | 类型 `function(T1,...): R`：C11 前端编码为 `TYPE_FN_FLAG | (sig_id << 8)`，签名注册表记录返回类型与逐参数类型；`address(fn)`（单个函数）降为 `IR_LEA` + 函数符号操作数，`fp(args)` 降为带 `IRF_INDIRECT` 的 `IR_CALL`；重载取址须 `cast` 到具体 `function` 类型消歧；调用参数/返回类型结构式精确匹配，无隐式转换；`--ir` 显示 `lea, func:<name>` 与 `call.indirect(...)`；`--target=8086-rom` 显式报错拒绝 |
 
 机器可读定义见 `src/ir/ir.h`。
+
+### 2.1 块参数 SSA IR（TC-0102 C1，仅数据结构 + 观察器 + 结构化探针）
+
+本切片只落地**数据结构 + `--ssa` 观察器 + 结构化探针**；SSA 构造与真实 `irgen` 直出留待后续切片，固定点零影响。
+
+| 项 | 约定 |
+| --- | --- |
+| 形态 | 无 phi 指令的块参数 SSA：基本块通过**参数**传递跨块活跃值，跳转显式传实参 |
+| 数据结构 | `src/ir/ssa.h`：`SsaProgram`（`SsaFunc[]`）、`SsaFunc`（`SsaBlock[]`、入口块参数）、`SsaBlock`（标签、`SsaInst[]` 指令表、终结符）、`SsaInst`（操作码 + 操作数；操作数为常量/临时/块参数引用） |
+| 平台无关性 | 数据结构不携带寄存器名、段名、ABI 常量（I-02）；`--ssa` 只打印 IR，不发射汇编 |
+| 观察器 | `--ssa` 与 `--tokens`/`--ast`/`--ir` 并存，可同时启用互不干扰；`src/main.c` 解析选项，`src/codegen.c` 的 `codegen_dump_ssa` 在开关关闭时立即返回，不执行任何 SSA 逻辑（早退零影响） |
+| 结构化探针 | `ssa_probe_structured`：对受控 if/else 形态构建最小 SSA（两个后继块经块参数接收 then/else 结果、跳转显式传实参），供 `--ssa` 输出与 `tests/ir_ssa/` 断言 |
+| 测试证据 | `tests/ir_ssa/`（TC-0102）断言 `--ssa` 输出块参数与显式跳转实参 |
+
 
 ## 3. 调用约定契约（x86-64）
 
@@ -192,7 +206,7 @@ matumc [options] <input.mtm>
   --verify-lock <file> 校验 matum.lock 与清单的条目集合/版本/source 形态是否一致（ADR-0019 D4）；须配合 --manifest，不获取、不求解、不写锁
   --fetch              获取依赖：实现 path:（ADR-0020 D1，原地引用不复制）、registry:（本地镜像 + 缓存，D2/D4）与 git:（仅 https://，外部 git.exe 克隆 + 缓存，D5），复算源树摘要并与 --lock 比对（D3）；须配合 --manifest
   --registry <dir>     指定 registry 本地镜像根（ADR-0020 D1；优先级 --registry > MATUM_REGISTRY > 配置 registry_root > 默认 <manifest 目录>/registry，不存在即报错不联网）
-  --tokens|--ast|--ir  打印中间表示（只针对输入文件）
+  --tokens|--ast|--ir|--ssa  打印中间表示（只针对输入文件）
   --target=8086-rom    发射 16 位实模式 ROM（ADR-0014，见 §11）
   --target=x64-freestanding  发射无宿主运行时的 x64 裸机代码（隐含 --no-runtime，ADR-0022）
   --no-runtime         跳过预置宿主库 stdio.mtm 的读取与合并（ADR-0022）
@@ -220,7 +234,7 @@ matumc [options] <input.mtm>
 | 用例类型 | `run`、`run_input`、`compile_error`（见 `02-glossary.md` §4）；`tests/rom8086` 另有 `rom` 形态——编译成镜像后在 Bochs 里跑，断言端口 `0xE9` 输出（§11） |
 | 期望值来源 | 手工推导的 `ExpectOutput` / `ExpectErrors`；不得用被测实现输出反向生成 |
 | 隔离 | 每个套件一个 `tests/_test_tmp/<suite>-<pid>/` 工作目录 |
-| 报告 | `tests/test_reports/results.json` + `report.html`（含 Token/AST/IR 快照） |
+| 报告 | `tests/test_reports/results.json` + `report.html`（含 Token/AST/IR/SSA 快照） |
 | 固定点 | 根 `bootstrap.ps1`：stage2 用 stage1 汇编产物链接后编译 `matumc.mtm`，`Get-FileHash` 比对 `stage1.asm` 与 `stage2.asm` 的 SHA256 |
 
 ## 10. 变更触发

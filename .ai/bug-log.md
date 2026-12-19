@@ -385,11 +385,24 @@
 
 ---
 
+### BUG-020 TC-0099 引入 `type` 关键字破坏 `matumc.mtm` 自举源码参数名，bootstrap 固定点断裂
+
+- **发现时间**：`2026-12-19T14:10:00+08:00`
+- **位置**：`src/lexer.c`（`type` → `TOK_TYPE` 关键字，TC-0099 / commit `11aa4db` 引入）；`matumc.mtm`（15 处 `type` 参数名/引用）
+- **现象**：`.\bootstrap.ps1 -NoClean` 在 stage1 编译 `matumc.mtm` 时报 `matumc.mtm:500:20: error: expected ), got 'type' (TYPE)`。`type` 自 2026-11-17 起就是 `matumc.mtm` 的参数名（`add_token(type: int, ...)`，commit `0250e0f`），TC-0099 于 2026-12-18 把 `type` 提升为关键字后，parser 要求参数名是 `TOK_IDENT`（`src/parser.c`），所有 `type` 参数名变非法。
+- **判定**：**回归**（TC-0099 引入 `type` 关键字未同步 `matumc.mtm` 自举源码的既有 `type` 参数名）。共 15 处：`add_token`、`expect_tok`、`is_struct_type`、`is_pointer_type`、`pointer_depth`、`pointer_base`、`make_pointer_type`、`pointer_pointee`、`type_size`、`struct_field_find`、`loc_add`、`loc_add_param`、`glob_add`、`fn_add_param`、`emit_struct_copy`。
+- **影响**：**高**。bootstrap 固定点（FR-23、I-05）无法现场复跑，`stage1.asm`/`stage2.asm` 无法生成。
+- **修法（已执行）**：把 `matumc.mtm` 里 15 处 `type` 参数名/引用重命名为 `ty`（`add_token` 用 `tok_type`），纯词法重命名、语义等价，不影响生成的汇编；函数名 `type_size`/`is_struct_type`/`is_pointer_type` 与数组名 `loc_type`/`glob_type`/`fn_ptype`/`tok_types` 保持不动。修复后 `.\bootstrap.ps1 -NoClean` 通过，`stage1.asm == stage2.asm`（SHA256 `14553AE1B26044BA5661A54D7311D8D2AAF9D3CE1759D8DE996FB1A03A8DD047`）。
+- **状态**：`Fixed`
+- **关联**：TC-0099（ADR-0028）、TC-0102、FR-23
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
