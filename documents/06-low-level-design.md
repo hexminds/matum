@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.29
+version: 0.30
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-19
@@ -94,9 +94,9 @@ source_of_truth: true
 
 机器可读定义见 `src/ir/ir.h`。
 
-### 2.1 块参数 SSA IR（TC-0102 C1 数据结构 + 观察器 + TC-0103 第二切片 irgen 直出）
+### 2.1 块参数 SSA IR（TC-0102 C1 数据结构 + 观察器 + TC-0103 第二切片 irgen 直出 + TC-0104 第三切片标量完备化）
 
-第一切片落地**数据结构 + `--ssa` 观察器 + 结构化探针**；第二切片（TC-0103）把 `--ssa` 观察器切换到**真实 `irgen` 直出**（受控子集：直行算术 + if/else + return 控制流），固定点零影响。
+第一切片落地**数据结构 + `--ssa` 观察器 + 结构化探针**；第二切片（TC-0103）把 `--ssa` 观察器切换到**真实 `irgen` 直出**（受控子集：直行算术 + if/else + return 控制流）；第三切片（TC-0104）把标量值模型扩展到**浮点 f32/f64 + 一元运算（`- ~ !`）+ 类型转换 cast**。三个切片固定点均零影响。
 
 | 项 | 约定 |
 | --- | --- |
@@ -105,8 +105,8 @@ source_of_truth: true
 | 平台无关性 | 数据结构不携带寄存器名、段名、ABI 常量（I-02）；`--ssa` 只打印 IR，不发射汇编 |
 | 观察器 | `--ssa` 与 `--tokens`/`--ast`/`--ir` 并存，可同时启用互不干扰；`src/main.c` 解析选项，`src/codegen.c` 的 `codegen_dump_ssa` 在开关关闭时立即返回，不执行任何 SSA 逻辑（早退零影响） |
 | 双发射（切片 2） | `irgen` 单次遍历 AST 同步生成线性 IR 与 SSA：`g_build_ssa` 默认关闭，`--ssa` 未开启时 `irgen` 不执行任何 SSA 逻辑（零影响）；开启时在**受控子集**内双发射，`codegen_dump_ssa` 改经 `irgen_get_ssa()` 输出真实函数名（`@main`）与控制流形态（`block`/`br`/`jump`/`ret`），后端仍消费线性 IR 不变 |
-| 受控子集边界 | 仅直行算术（`+ - * / % == != < > <= >=`、`- ~ !`）+ 标量 `var`/赋值 + `if`/`else` + `return` 发射 SSA；while/for、defer、逻辑短路、调用、结构体/数组/指针、原子、cast、浮点、字符串、内联汇编**不发射 SSA**（线性 IR 照旧）。不引入 phi、不改后端、不退役线性 IR、不做优化 pass |
-| 测试证据 | `tests/ir_ssa/`（TC-0102 `test_ssa_probe` + TC-0103 `test_ssa_real_if`）断言 `--ssa` 输出块参数、显式跳转实参、真实函数名与控制流 token |
+| 受控子集边界 | 标量值模型覆盖整型/布尔/枚举 + 浮点 f32/f64，发射直行算术（`+ - * / % == != < > <= >=`、`- ~ !`）+ 标量 `var`/赋值 + `if`/`else` + `return` + 数值类型转换 cast 的 SSA；while/for、defer、逻辑短路、调用、结构体/数组/指针、原子、字符串、内联汇编**不发射 SSA**（线性 IR 照旧）。不引入 phi、不改后端、不退役线性 IR、不做优化 pass |
+| 测试证据 | `tests/ir_ssa/`（TC-0102 `test_ssa_probe` + TC-0103 `test_ssa_real_if` + TC-0104 `test_ssa_scalar_float`）断言 `--ssa` 输出块参数、显式跳转实参、真实函数名、控制流 token 与浮点/一元/转换标量 token |
 
 
 ## 3. 调用约定契约（x86-64）

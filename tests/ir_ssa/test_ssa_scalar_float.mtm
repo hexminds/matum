@@ -1,0 +1,15 @@
+// test_ssa_scalar_float.mtm — TC-0104：SSA 标量完备化（浮点 + 一元 + cast）
+// --ssa 观察器断言：浮点返回函数应产生块参数 SSA（@main / -> f64 / fadd / cast / fneg）。
+function main(): f64 {
+    let a: f64 = 3.14;
+    let b: f64 = 2.71828;
+    let s: f64 = a + b;
+    let n: i32 = cast(i32, a);
+    let neg: f64 = -s;
+    if (n > 2) {
+        s = s - neg;
+    } else {
+        s = s + neg;
+    }
+    return s;
+}

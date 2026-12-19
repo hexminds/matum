@@ -107,7 +107,7 @@ SsaValue ssa_block_add_param(SsaProgram *p, SsaBlock *blk,
 
 void ssa_block_add_instr(SsaBlock *blk, IrOp op, const char *text, VarType type,
                          SsaValue result, int has_result, SsaValue lhs,
-                         SsaValue rhs, int has_rhs) {
+                         SsaValue rhs, int has_rhs, long long imm, int flags) {
     blk->instrs = realloc(blk->instrs,
                           (size_t)(blk->instr_count + 1) * sizeof(SsaInstr));
     SsaInstr *ins = &blk->instrs[blk->instr_count++];
@@ -120,6 +120,8 @@ void ssa_block_add_instr(SsaBlock *blk, IrOp op, const char *text, VarType type,
     ins->lhs = lhs;
     ins->rhs = rhs;
     ins->has_rhs = has_rhs;
+    ins->imm = imm;
+    ins->flags = flags;
 }
 
 void ssa_term_jump(SsaBlock *blk, int target, const SsaValue *args, int arg_count) {
@@ -207,18 +209,24 @@ void ssa_print_program(const SsaProgram *p) {
 
             for (int i = 0; i < blk->instr_count; i++) {
                 const SsaInstr *ins = &blk->instrs[i];
+                const char *prefix =
+                    ((ins->op == IR_BINOP || ins->op == IR_UNOP) &&
+                     (ins->flags & IRF_FLOAT)) ? "f" : "";
                 printf("    ");
                 if (ins->has_result) {
                     ssa_print_value(&ins->result);
-                    printf(" = %s", ins->text ? ins->text : "?");
+                    printf(" = %s%s", prefix, ins->text ? ins->text : "?");
                 } else {
-                    printf("%s", ins->text ? ins->text : "?");
+                    printf("%s%s", prefix, ins->text ? ins->text : "?");
                 }
                 if (ins->has_rhs) {
                     printf(" ");
                     ssa_print_value(&ins->lhs);
                     printf(", ");
                     ssa_print_value(&ins->rhs);
+                } else if (ins->op == IR_UNOP || ins->op == IR_CAST) {
+                    printf(" ");
+                    ssa_print_value(&ins->lhs);
                 }
                 printf("\n");
             }

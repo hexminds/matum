@@ -26,6 +26,12 @@ $TestCases = @(
         Type      = "ssa_expect"
         ExpectSsa = @("@main", "block0", "br", "jump", "ret")
     }
+    @{
+        Name      = "ir_ssa/test_ssa_scalar_float"
+        File      = "tests/ir_ssa/test_ssa_scalar_float.mtm"
+        Type      = "ssa_expect"
+        ExpectSsa = @("@main", "-> f64", "block0", "br", "ret", "cast", "f+")
+    }
 )
 
 return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Block-Argument SSA IR"

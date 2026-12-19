@@ -559,9 +559,11 @@ static int ssa_value_valid(SsaValue v) {
     return v.id >= 0;
 }
 
-/* 受控子集类型白名单：整型/布尔/枚举（不含浮点、结构体、数组、字符串、指针、函数） */
-static int ssa_type_ok(VarType t) {
-    return type_is_integer(t) || t == TYPE_BOOL || t == TYPE_ENUM;
+/* 受控标量子集类型白名单：整型/布尔/枚举/浮点 f32/f64
+ * （不含结构体、数组、字符串、指针、函数）。 */
+static int ssa_scalar_ok(VarType t) {
+    return type_is_integer(t) || t == TYPE_BOOL || t == TYPE_ENUM ||
+           is_float_type(t);
 }
 
 static SsaValue ssa_env_get(GenCtx *cx, const char *name) {
@@ -596,7 +598,7 @@ static void ssa_bind_local(GenCtx *cx, const char *name, SsaValue val) {
         return;
     SsaValue def = ssa_value_new(g_ssa_prog, val.type, name);
     ssa_block_add_instr(cx->ssa_cur, IR_MOVE, val.name, val.type, def, 1, val,
-                        ssa_invalid(), 0);
+                        ssa_invalid(), 0, 0, 0);
     ssa_env_set(cx, name, def);
 }
 
@@ -1263,12 +1265,19 @@ static ASTNode *resolve_method_call(GenCtx *cx, const ASTNode *call) {
 static IrOperand emit_conv(GenCtx *cx, IrOperand src, VarType to, int mode) {
     if (src.kind == IRV_NONE)
         return src;
+    SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand dst = ir_new_temp(cx->fn, to, NULL);
     IrInstr *in = ir_emit(cx->fn, IR_CAST);
     in->dst = dst;
     in->a = src;
     in->type = to;
     in->flags = mode;
+    if (cx->ssa_on && ssa_scalar_ok(to) && ssa_value_valid(ssa_src)) {
+        SsaValue res = ssa_value_new(g_ssa_prog, to, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_CAST, "cast", to, res, 1,
+                            ssa_src, ssa_invalid(), 0, 0, mode);
+        cx->ssa_last = res;
+    }
     return dst;
 }
 
@@ -1570,7 +1579,7 @@ static IrOperand lower_ident(GenCtx *cx, ASTNode *node) {
 
     GenLocal *v = gen_find_local(cx, name);
     if (v) {
-        if (cx->ssa_on && !v->is_array && ssa_type_ok(v->type))
+        if (cx->ssa_on && !v->is_array && ssa_scalar_ok(v->type))
             cx->ssa_last = ssa_env_get(cx, name);
         IrOperand place = ir_local_op(v->name, v->type,
                                       v->struct_name[0] ? v->struct_name : NULL,
@@ -1800,9 +1809,17 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
     if (is_fp) {
         VarType common = is_f64 ? TYPE_F64 : TYPE_F32;
         IrOperand a = lower_expr(cx, node->left);
+        SsaValue ssa_a_raw = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrOperand b = lower_expr(cx, node->right);
+        SsaValue ssa_b_raw = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+        if (cx->ssa_on)
+            cx->ssa_last = ssa_a_raw;
         a = emit_conv(cx, a, common, IRC_TO_FLOAT);
+        SsaValue ssa_a = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+        if (cx->ssa_on)
+            cx->ssa_last = ssa_b_raw;
         b = emit_conv(cx, b, common, IRC_TO_FLOAT);
+        SsaValue ssa_b = cx->ssa_on ? cx->ssa_last : ssa_invalid();
 
         int is_comparison =
             strcmp(op, "==") == 0 || strcmp(op, "!=") == 0 ||
@@ -1820,6 +1837,15 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
         in->flags |= IRF_FLOAT;
         if (is_f64)
             in->flags |= IRF_F64;
+
+        if (cx->ssa_on && ssa_scalar_ok(dst_type) &&
+            ssa_value_valid(ssa_a) && ssa_value_valid(ssa_b)) {
+            SsaValue res = ssa_value_new(g_ssa_prog, dst_type,
+                                         ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_BINOP, op, dst_type, res, 1,
+                                ssa_a, ssa_b, 1, 0, in->flags);
+            cx->ssa_last = res;
+        }
         return dst;
     }
 
@@ -1855,11 +1881,11 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
     if (unsigned_op)
         in->flags |= IRF_UNSIGNED;
 
-    if (cx->ssa_on && ssa_type_ok(ft) &&
+    if (cx->ssa_on && ssa_scalar_ok(ft) &&
         ssa_value_valid(ssa_a) && ssa_value_valid(ssa_b)) {
         SsaValue res = ssa_value_new(g_ssa_prog, ft, ssa_temp_name(g_ssa_prog));
         ssa_block_add_instr(cx->ssa_cur, IR_BINOP, op, ft, res, 1,
-                            ssa_a, ssa_b, 1);
+                            ssa_a, ssa_b, 1, 0, in->flags);
         cx->ssa_last = res;
     }
     return dst;
@@ -1953,6 +1979,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
     int is_fp = expr_is_float_cx(cx, node->unary_expr);
     int wide = is_64bit_type(expr_type_cx(cx, node->unary_expr));
     IrOperand src = lower_expr(cx, node->unary_expr);
+    SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     VarType rt = expr_type_cx(cx, node);
     IrOperand dst = ir_new_temp(cx->fn, rt, NULL);
     IrInstr *in = ir_emit(cx->fn, IR_UNOP);
@@ -1966,6 +1993,12 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             in->flags |= IRF_F64;
     } else if (wide) {
         in->flags |= IRF_WIDE;
+    }
+    if (cx->ssa_on && ssa_scalar_ok(rt) && ssa_value_valid(ssa_src)) {
+        SsaValue res = ssa_value_new(g_ssa_prog, rt, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_UNOP, node->unary_op, rt, res, 1,
+                            ssa_src, ssa_invalid(), 0, 0, in->flags);
+        cx->ssa_last = res;
     }
     return dst;
 }
@@ -2509,11 +2542,13 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
     switch (node->type) {
         case AST_NUMBER: {
             VarType t = expr_type_cx(cx, node);
-            if (cx->ssa_on && ssa_type_ok(t))
+            if (cx->ssa_on && ssa_scalar_ok(t))
                 cx->ssa_last = ssa_value_new(g_ssa_prog, t, node->value);
             return ir_imm(parse_int_literal(node->value), t);
         }
         case AST_ENUM_VARIANT:
+            if (cx->ssa_on && ssa_scalar_ok(TYPE_ENUM))
+                cx->ssa_last = ssa_value_new(g_ssa_prog, TYPE_ENUM, node->value);
             return ir_imm(enum_registry_variant_value(node->enum_name, node->value),
                           TYPE_ENUM);
         case AST_NULL:
@@ -2529,6 +2564,8 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
         case AST_FLOAT: {
             VarType ft = expr_type_cx(cx, node);
             int idx = ir_add_float(P, node->value, ft == TYPE_F64);
+            if (cx->ssa_on && ssa_scalar_ok(ft))
+                cx->ssa_last = ssa_value_new(g_ssa_prog, ft, node->value);
             IrOperand op = ir_none();
             op.kind = IRV_FLOAT;
             op.type = ft;
@@ -2605,7 +2642,7 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
 
     if (node->var_init) {
         IrOperand val = lower_expr(cx, node->var_init);
-        if (cx->ssa_on && ssa_type_ok(node->var_type))
+        if (cx->ssa_on && ssa_scalar_ok(node->var_type))
             ssa_bind_local(cx, node->var_name, cx->ssa_last);
         val = convert_to(cx, val, expr_type_cx(cx, node->var_init), node->var_type);
         IrInstr *in = ir_emit(cx->fn, IR_STORE);
@@ -2625,6 +2662,10 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         in->dst = place;
         in->a = ir_imm(0, node->var_type);
         in->type = node->var_type;
+        if (cx->ssa_on && ssa_scalar_ok(node->var_type)) {
+            SsaValue zero = ssa_value_new(g_ssa_prog, node->var_type, "0");
+            ssa_bind_local(cx, node->var_name, zero);
+        }
     } else if (node->var_type == TYPE_STRUCT) {
         IrOperand addr = emit_lea(cx, place, type_make_pointer(TYPE_STRUCT),
                                   node->var_struct_name);
@@ -2632,7 +2673,7 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         in->a = addr;
         in->imm = type_size_named(node->var_type, node->var_struct_name);
         in->type = TYPE_STRUCT;
-    } else if (cx->ssa_on && ssa_type_ok(node->var_type)) {
+    } else if (cx->ssa_on && ssa_scalar_ok(node->var_type)) {
         SsaValue zero = ssa_value_new(g_ssa_prog, node->var_type, "0");
         ssa_bind_local(cx, node->var_name, zero);
     }
@@ -2670,7 +2711,7 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
     }
 
     IrOperand val = lower_expr(cx, node->assign_expr);
-    if (cx->ssa_on && av && !av->is_array && ssa_type_ok(target_vt))
+    if (cx->ssa_on && av && !av->is_array && ssa_scalar_ok(target_vt))
         ssa_bind_local(cx, node->assign_name, cx->ssa_last);
     val = convert_to(cx, val, expr_type_cx(cx, node->assign_expr), target_vt);
     IrInstr *in = ir_emit(cx->fn, IR_STORE);
@@ -3155,7 +3196,7 @@ static void lower_function(ASTNode *decl, int from_input) {
         snprintf(cx.ret_struct, sizeof(cx.ret_struct), "%s", decl->ret_struct_name);
 
     /* SSA 双发射：仅对受控子集（整型返回、有函数体）开启，未开启时零影响。 */
-    if (g_build_ssa && decl->func_body && type_is_integer(decl->func_ret_type)) {
+    if (g_build_ssa && decl->func_body && ssa_scalar_ok(decl->func_ret_type)) {
         cx.ssa_on = 1;
         cx.ssa_next_block_id = 1;
         SsaFunc *sf = ssa_program_add_func(g_ssa_prog, decl->func_name,
@@ -3179,7 +3220,7 @@ static void lower_function(ASTNode *decl, int from_input) {
         gen_add_local_ex(&cx, decl->params[i]->value, pt, param_struct,
                          is_array, is_array, is_string, 0, 0);
 
-        if (cx.ssa_on && !is_array && ssa_type_ok(pt)) {
+        if (cx.ssa_on && !is_array && ssa_scalar_ok(pt)) {
             SsaValue pv = ssa_block_add_param(g_ssa_prog, cx.ssa_cur,
                                               decl->params[i]->value, pt);
             ssa_env_set(&cx, decl->params[i]->value, pv);
