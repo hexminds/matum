@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.22
+version: 0.23
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-19
@@ -119,6 +119,7 @@ source_of_truth: true
 | [design/architecture.md](./design/architecture.md) | 模块系统、库搜索路径、内部结构与算法 | **模块与内部结构事实源** |
 | [design/next-gen-architecture.md](./design/next-gen-architecture.md) | 面向 OS/BIOS/UEFI 的下一代架构选型蓝图（四层正交、`.o/.mtmi`、Block-Argument SSA、显式 ABI） | **Draft（2026-12-15，架构选型蓝图，未替代当前实现）** |
 | [design/memory.md](./design/memory.md) | 内存模型与分配策略 | 设计 |
+| [design/matum-指针与引用类型设计规范.md](./design/matum-指针与引用类型设计规范.md) | 指针与引用类型设计规范（双轨制：安全引用 + 裸指针、胖指针切片、unsafe 边界） | **Draft（2026-12-19，指针/引用类型设计草案，未替代当前实现）** |
 | [design/模块设计.md](./design/模块设计.md) | 模块系统草案（`require` 方案，含未实现构想） | **Deprecated（2026-12-10，被 ADR-0016 收敛替代），不得当作现状** |
 | [implementation/tac-ir-codegen.md](./implementation/tac-ir-codegen.md) | TAC IR 与代码生成实现说明 | 实现 |
 | [implementation/memory-implementation.md](./implementation/memory-implementation.md) | 内存实现细节 | 实现 |
