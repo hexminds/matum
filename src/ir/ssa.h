@@ -68,6 +68,8 @@ typedef struct {
     SsaValue    lhs;         /* 源操作数 */
     SsaValue    rhs;         /* 源操作数 */
     int         has_rhs;
+    SsaValue   *args;        /* 实参列表（IR_CALL 的 N 个实参） */
+    int         arg_count;
     VarType     type;        /* 结果/操作值类型 */
     long long   imm;         /* 立即数（IR_ADD_IMM 等） */
     int         flags;       /* IRF_* 与 IRC_* 元数据（浮点/宽/无符号/转换模式） */
@@ -130,6 +132,12 @@ SsaValue ssa_block_add_param(SsaProgram *p, SsaBlock *blk,
 void ssa_block_add_instr(SsaBlock *blk, IrOp op, const char *text, VarType type,
                          SsaValue result, int has_result, SsaValue lhs,
                          SsaValue rhs, int has_rhs, long long imm, int flags);
+
+/* 追加一条调用指令（op=IR_CALL，text=callee，args 承载 N 个实参）。
+ * 实参数组由构造器内部拷贝，调用方负责释放传入的 args 内存。 */
+void ssa_block_add_call(SsaBlock *blk, const char *callee, VarType ret_type,
+                        SsaValue result, int has_result,
+                        const SsaValue *args, int arg_count);
 
 /* 终结符：无条件跳转（带实参）。 */
 void ssa_term_jump(SsaBlock *blk, int target, const SsaValue *args, int arg_count);

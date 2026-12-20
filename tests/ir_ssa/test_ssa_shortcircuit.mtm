@@ -1,0 +1,10 @@
+// test_ssa_shortcircuit.mtm — C1 第四切片：&& / || 逻辑短路（结果值经 join 块参数合并）
+function main(): i32 {
+    let a: i32 = 1;
+    let b: i32 = 0;
+    let r: i32 = 0;
+    r = a > 0 && b > 0;
+    let s: i32 = 0;
+    s = a > 0 || b > 0;
+    return r + s;
+}

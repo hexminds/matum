@@ -1,0 +1,10 @@
+// test_ssa_call.mtm — C1 第四切片：函数调用（直接调用 + 函数指针间接调用）
+function add(a: i32, b: i32): i32 {
+    return a + b;
+}
+function main(): i32 {
+    let s: i32 = add(1, 2);
+    let fp: function(i32, i32): i32 = address(add);
+    let t: i32 = fp(3, 4);
+    return s + t;
+}

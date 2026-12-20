@@ -32,6 +32,30 @@ $TestCases = @(
         Type      = "ssa_expect"
         ExpectSsa = @("@main", "-> f64", "block0", "br", "ret", "cast", "f+")
     }
+    @{
+        Name      = "ir_ssa/test_ssa_ptr"
+        File      = "tests/ir_ssa/test_ssa_ptr.mtm"
+        Type      = "ssa_expect"
+        ExpectSsa = @("@main", "lea", "load_ind", "ptr_add", "br", "ret")
+    }
+    @{
+        Name      = "ir_ssa/test_ssa_call"
+        File      = "tests/ir_ssa/test_ssa_call.mtm"
+        Type      = "ssa_expect"
+        ExpectSsa = @("@main", "call", "ret")
+    }
+    @{
+        Name      = "ir_ssa/test_ssa_loop"
+        File      = "tests/ir_ssa/test_ssa_loop.mtm"
+        Type      = "ssa_expect"
+        ExpectSsa = @("@main", "block", "br", "jump", "ret")
+    }
+    @{
+        Name      = "ir_ssa/test_ssa_shortcircuit"
+        File      = "tests/ir_ssa/test_ssa_shortcircuit.mtm"
+        Type      = "ssa_expect"
+        ExpectSsa = @("@main", "br", "jump", "ret")
+    }
 )
 
 return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Block-Argument SSA IR"

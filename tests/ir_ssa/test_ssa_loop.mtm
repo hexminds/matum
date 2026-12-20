@@ -1,0 +1,16 @@
+// test_ssa_loop.mtm — C1 第四切片：while 循环（loop-carried 变量 + break/continue）
+function main(): i32 {
+    let sum: i32 = 0;
+    let i: i32 = 0;
+    while (i < 10) {
+        i = i + 1;
+        if (i == 3) {
+            continue;
+        }
+        if (i == 8) {
+            break;
+        }
+        sum = sum + i;
+    }
+    return sum;
+}

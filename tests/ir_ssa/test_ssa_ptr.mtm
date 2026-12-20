@@ -1,0 +1,13 @@
+// test_ssa_ptr.mtm — C1 第四切片：指针标量流（address/dereference/指针算术/比较/cast）
+// 受控子集：pointer(i32) 标量、address()、dereference()、p+1、p==null、cast(pointer(i32), n)。
+function main(): i32 {
+    let x: i32 = 7;
+    let p: pointer(i32) = address(x);
+    let v: i32 = dereference(p);
+    p = p + 1;
+    let q: pointer(i32) = cast(pointer(i32), v);
+    if (q == null) {
+        v = 0;
+    }
+    return v;
+}

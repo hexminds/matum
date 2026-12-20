@@ -24,6 +24,8 @@ void ssa_free_program(SsaProgram *p) {
         for (int b = 0; b < f->block_count; b++) {
             SsaBlock *blk = &f->blocks[b];
             free(blk->params);
+            for (int i = 0; i < blk->instr_count; i++)
+                free(blk->instrs[i].args);
             free(blk->instrs);
             free(blk->term.then_args);
             free(blk->term.else_args);
@@ -124,6 +126,25 @@ void ssa_block_add_instr(SsaBlock *blk, IrOp op, const char *text, VarType type,
     ins->flags = flags;
 }
 
+void ssa_block_add_call(SsaBlock *blk, const char *callee, VarType ret_type,
+                        SsaValue result, int has_result,
+                        const SsaValue *args, int arg_count) {
+    blk->instrs = realloc(blk->instrs,
+                          (size_t)(blk->instr_count + 1) * sizeof(SsaInstr));
+    SsaInstr *ins = &blk->instrs[blk->instr_count++];
+    memset(ins, 0, sizeof(*ins));
+    ins->op = IR_CALL;
+    ins->text = callee;
+    ins->type = ret_type;
+    ins->result = result;
+    ins->has_result = has_result;
+    ins->arg_count = arg_count;
+    if (arg_count > 0) {
+        ins->args = malloc((size_t)arg_count * sizeof(SsaValue));
+        memcpy(ins->args, args, (size_t)arg_count * sizeof(SsaValue));
+    }
+}
+
 void ssa_term_jump(SsaBlock *blk, int target, const SsaValue *args, int arg_count) {
     blk->term.kind = SSA_TERM_JUMP;
     blk->term.jump_block = target;
@@ -213,20 +234,31 @@ void ssa_print_program(const SsaProgram *p) {
                     ((ins->op == IR_BINOP || ins->op == IR_UNOP) &&
                      (ins->flags & IRF_FLOAT)) ? "f" : "";
                 printf("    ");
-                if (ins->has_result) {
-                    ssa_print_value(&ins->result);
-                    printf(" = %s%s", prefix, ins->text ? ins->text : "?");
+                if (ins->op == IR_CALL) {
+                    if (ins->has_result) {
+                        ssa_print_value(&ins->result);
+                        printf(" = ");
+                    }
+                    printf("call @%s(", ins->text ? ins->text : "?");
+                    ssa_print_value_list(ins->args, ins->arg_count);
+                    printf(")");
                 } else {
-                    printf("%s%s", prefix, ins->text ? ins->text : "?");
-                }
-                if (ins->has_rhs) {
-                    printf(" ");
-                    ssa_print_value(&ins->lhs);
-                    printf(", ");
-                    ssa_print_value(&ins->rhs);
-                } else if (ins->op == IR_UNOP || ins->op == IR_CAST) {
-                    printf(" ");
-                    ssa_print_value(&ins->lhs);
+                    if (ins->has_result) {
+                        ssa_print_value(&ins->result);
+                        printf(" = %s%s", prefix, ins->text ? ins->text : "?");
+                    } else {
+                        printf("%s%s", prefix, ins->text ? ins->text : "?");
+                    }
+                    if (ins->has_rhs) {
+                        printf(" ");
+                        ssa_print_value(&ins->lhs);
+                        printf(", ");
+                        ssa_print_value(&ins->rhs);
+                    } else if (ins->op == IR_UNOP || ins->op == IR_CAST ||
+                               ins->op == IR_LOAD_IND || ins->op == IR_LEA) {
+                        printf(" ");
+                        ssa_print_value(&ins->lhs);
+                    }
                 }
                 printf("\n");
             }
