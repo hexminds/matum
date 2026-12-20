@@ -2,7 +2,7 @@
 card_id: TC-0090
 title: T-18 收口：L2 自举前端编译 x64 内核 String ABI 对齐 + tatum iretq 跨仓交接
 level: L2
-status: In Progress
+status: Done
 owner: funnyddq
 created: 2026-12-16
 related_fr: [M6, T-18]

@@ -2,7 +2,7 @@
 card_id: TC-0092
 title: T-19 ① volatile 读写内建（volatile_read / volatile_write）
 level: L2
-status: In Progress
+status: Done
 owner: funnyddq
 created: 2026-12-17
 related_fr: [FR-30, M6, T-19]

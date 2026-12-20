@@ -2,7 +2,7 @@
 card_id: TC-0093
 title: T-19 ① 原子操作与内存屏障内建（seq_cst 最小集）
 level: L2
-status: In Progress
+status: Done
 owner: funnyddq
 created: 2026-12-17
 related_fr: [FR-30, M6, T-19]
