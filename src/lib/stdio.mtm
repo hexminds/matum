@@ -31,6 +31,7 @@ function print_char(c: int): void {
     putchar(c);
 }
 
+// 打印 int 型整数（十进制，不含换行）。
 export function print_int(n: int): void {
     __io_ensure();
     if (n < 0) {
@@ -48,6 +49,7 @@ function print(n: int): void {
     __io_putc(10);              // '\n'
 }
 
+// 打印 i64 型整数（十进制，不含换行）。
 export function print_i64(n: i64): void {
     __io_ensure();
     if (n < 0) {
@@ -65,16 +67,19 @@ function print(n: i64): void {
     __io_putc(10);              // '\n'
 }
 
+// 输出一个换行。
 export function println(): void {
     __io_ensure();
     __io_putc(10);
 }
 
+// 打印 int 型整数并换行。
 export function println(n: int): void {
     print_int(n);
     __io_putc(10);
 }
 
+// 打印 i64 型整数并换行。
 export function println(n: i64): void {
     print_i64(n);
     __io_putc(10);
@@ -156,16 +161,19 @@ function __print_f64_trim(x: f64): void {
     __print_f64_fixed(x, sci, exponent);
 }
 
+// 打印 f64 浮点数（最简可读格式）并换行。
 export function print(x: f64): void {
     __print_f64_trim(x);
     __io_putc(10);
 }
 
+// 打印 f64 浮点数（最简可读格式）并换行。
 export function println(x: f64): void {
     __print_f64_trim(x);
     __io_putc(10);
 }
 
+// 打印 String 并换行。
 export function println(s: String): void {
     print(s);
     __io_putb(10);
@@ -183,6 +191,7 @@ function print_chars(s: char[]): void {
 
 // ---------- String 切片查询 ----------
 
+// 返回 String 的字节长度（UTF-8 编码字节数）。
 export function str_len(s: String): int {
     return __str_len(s);
 }
@@ -191,14 +200,17 @@ function str_is_empty(s: String): int {
     return __str_len(s) == 0;
 }
 
+// 返回第 i 个字节的值（0 起始，按 UTF-8 字节切片处理）。
 export function str_byte_at(s: String, i: int): int {
     return s[i];
 }
 
+// 返回 [start, end) 字节范围的子切片。
 export function str_slice(s: String, start: int, end: int): String {
     return __str_slice(s, start, end);
 }
 
+// 按字节比较两个 String，相等返回 1，否则返回 0。
 export function str_eq(a: String, b: String): int {
     let na: i32 = __str_len(a);
     let nb: i32 = __str_len(b);
@@ -211,7 +223,7 @@ export function str_eq(a: String, b: String): int {
     return 1;
 }
 
-// String 是 UTF-8 字节切片
+// 打印 String（按 UTF-8 字节逐字节输出，不含换行）。
 export function print(s: String): void {
     __io_ensure();
     let n: i32 = __str_len(s);

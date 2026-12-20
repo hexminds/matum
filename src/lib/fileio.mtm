@@ -15,35 +15,43 @@ import "fileio_intrinsics";
 // OPEN_ALWAYS     = 4
 // FILE_ATTRIBUTE_NORMAL = 0x80 (handled in intrinsic)
 
+// 以只读方式打开文件，返回句柄；失败返回 -1。
 export function file_open_read(path: String): int {
     return __file_open(path, -2147483648, 3);
 }
 
+// 以写入方式打开或创建文件（覆盖已有内容），返回句柄；失败返回 -1。
 export function file_open_write(path: String): int {
     return __file_open(path, 1073741824, 2);
 }
 
+// 以读写方式打开或创建文件，返回句柄；失败返回 -1。
 export function file_open_readwrite(path: String): int {
     return __file_open(path, -1073741824, 2);
 }
 
+// 关闭文件句柄。
 export function file_close(handle: int): int {
     return __file_close(handle);
 }
 
+// 从文件读取至多 count 字节到 buf，返回实际读取字节数；失败返回负值。
 export function file_read(handle: int, buf: char[], count: int): int {
     return __file_read(handle, buf, count);
 }
 
+// 将 buf 中 count 字节写入文件，返回实际写入字节数；失败返回负值。
 export function file_write(handle: int, buf: char[], count: int): int {
     return __file_write(handle, buf, count);
 }
 
+// 将 String 的全部字节写入文件，返回实际写入字节数；失败返回负值。
 export function file_write_str(handle: int, s: String): int {
     let n: i32 = str_len(s);
     return __file_write(handle, s, n);
 }
 
+// 循环读取直至文件结束或填满 max 字节，返回读取总字节数。
 export function file_read_all(handle: int, buf: char[], max: int): int {
     let total: i32 = 0;
     while (total < max) {
