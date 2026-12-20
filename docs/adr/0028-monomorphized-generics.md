@@ -1,7 +1,7 @@
 ---
 title: 单态化泛型（参数化类型与函数）
 adr_id: ADR-0028
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-20
@@ -14,9 +14,11 @@ source_of_truth: false
 
 `Accepted`（2026-12-18 批准：评审修正背景事实错误，落地 `type` 关键字与符号名编码，解禁宪章 §3.2「泛型」Non-goal）
 
+> **2026-12-20 修订 v0.4**：类型实参语法由方括号 `Name[T]` 改为全圆括号 `Name(T)`，与内建 `pointer(T)` 对齐，消除与数组 `T[]`、下标 `a[i]` 的歧义；泛型函数改为两组圆括号 `function name(T)(args): ret`（见决策 3）。代码与 `tests/generics/` 用例现仍为 `[]`，迁移留待后续切片。
+
 ## 背景
 
-`docs/plan/os-language-plan.md` §3 B7 记录「泛型」为语言层未完成项：C11 前端与 L2 自举前端**均从未实现**参数化类型（`type Foo[T] = ...` 或 `fn f[T](...)`）。当前语言只有 `struct`/`class`/`enum` 直接声明与 `pointer(T)` 等内建多态类型，无用户可定义的参数化抽象。OS/Shell 开发需要类型安全的容器与抽象（`Vec<T>`、`List<T>`、`HashMap<K,V>`、`Option<T>`、`Result<T,E>`），当前只能手写 `struct` + `pointer(void)` 加 `cast` 绕过，无类型检查、不可复用、不可审计（如 `src/lib/buffer.mtm` 的 `Vec` 即以 `usize` 元素过渡，待泛型落地后重写）。
+`docs/plan/os-language-plan.md` §3 B7 记录「泛型」为语言层未完成项：C11 前端与 L2 自举前端**均从未实现**参数化类型（`type Foo(T) = ...` 或 `function f(T)(...)`）。当前语言只有 `struct`/`class`/`enum` 直接声明与 `pointer(T)` 等内建多态类型，无用户可定义的参数化抽象。OS/Shell 开发需要类型安全的容器与抽象（`Vec(T)`、`List(T)`、`HashMap(K,V)`、`Option(T)`、`Result(T,E)`），当前只能手写 `struct` + `pointer(void)` 加 `cast` 绕过，无类型检查、不可复用、不可审计（如 `src/lib/buffer.mtm` 的 `Vec` 即以 `usize` 元素过渡，待泛型落地后重写）。
 
 `docs/design/next-gen-architecture.md` 蓝图已建议「单态化泛型」，本 ADR 将其收敛为语言级变更的决策边界，冻结方向、语法与符号名编码，供 L3 切片实施。
 
@@ -41,18 +43,18 @@ source_of_truth: false
 
 1. **采用单态化泛型**：每个类型实参组合生成独立实例，符号名确定性推导（见决策 5）。
 2. **引入 `type` 关键字**声明参数化类型别名（v1 唯一新增关键字）：
-   - `type Name[T1, T2, ...] = <type-expr>`；无参退化 `type Name = <type-expr>`。
-   - `<type-expr>` 为既有类型表达式：`struct { ... }`、`pointer(T)`、定宽整数/浮点、数组 `T[]`、或另一别名实例 `Other[U]`。
+   - `type Name(T1, T2, ...) = <type-expr>`；无参退化 `type Name = <type-expr>`。
+   - `<type-expr>` 为既有类型表达式：`struct { ... }`、`pointer(T)`、定宽整数/浮点、数组 `T[]`、或另一别名实例 `Other(U)`。
    - v1 仅覆盖别名（含参数化 struct 别名）；`enum`/`class` 的参数化（如 `enum Result(T,E)`）留待后续切片。
-3. **泛型函数**：`fn name[T1, T2, ...] (args) -> ret`，类型参数声明位于函数名与参数列表之间。
-4. **类型实参**用方括号，仅出现在类型位置：`Vec[i32]`、`Option[u8]`、`pointer(Vec[i32])`；**值位置不引入 turbofish**，泛型实参一律从实参推断，需显式指定时用局部类型标注（如 `let v: Vec[i32] = ...`），规避 `::` 限定名与数组下标 `[]` 的歧义。
+3. **泛型函数**：`function name(T1, T2, ...)(args): ret`，类型参数表（第一组圆括号）位于函数名之后、值参数表（第二组圆括号）之前；二者天然可区分：类型参数表只含裸标识符，值参数表一律为 `name: type`，无值参数时省略第二组（如 `function probe(T): i32`）。
+4. **类型实参**用圆括号，仅出现在类型位置：`Vec(i32)`、`Option(u8)`、`pointer(Vec(i32))`，与内建 `pointer(T)` 完全一致（`()` 统一表示类型构造器，`[]` 仅保留给数组 `T[]` 与下标 `a[i]`，无歧义）；**值位置不引入 turbofish**，泛型实参一律从实参推断，需显式指定时用局部类型标注（如 `let v: Vec(i32) = ...`）。
 5. **符号名编码**：沿用现有 `<模块>__<原名>`，泛型实例追加 `__T<hash>`，`hash` 为类型实参规范串（各实参规范名以 `,` 连接）的 FNV-1a 32 位，8 位小写十六进制；确定、无路径、无时间戳。跨模块实例去重与 `.mtmi` 跨模块内联为后续项。
 6. **单态化位置**：在 `irgen` 阶段展开（I-02/I-03），发射阶段（x64_ir/codegen）只见完全实例化的具体类型；签名/重载/推断只在 irgen 发生一次。
 7. 参数种类仅限类型参数（`type`），暂不引入 const 泛型 / 生命周期 / 可变参数泛型。
 
 ## 理由
 
-裸机/内核开发要求零运行期开销、无 GC、无隐式分配；单态化是唯一同时满足「类型安全」「零开销」「可内联」「无 RTTI」的方案。`type` 别名关键字与方括号类型实参延续 `pointer(T)` 的既有多态内建风格，`__T<hash>` 编码沿用 `<模块>__<原名>` 既有 mangling 前缀，改动面最小。
+裸机/内核开发要求零运行期开销、无 GC、无隐式分配；单态化是唯一同时满足「类型安全」「零开销」「可内联」「无 RTTI」的方案。`type` 别名关键字与圆括号类型实参延续 `pointer(T)` 的既有多态内建风格，`__T<hash>` 编码沿用 `<模块>__<原名>` 既有 mangling 前缀，改动面最小。
 
 ## 后果
 
