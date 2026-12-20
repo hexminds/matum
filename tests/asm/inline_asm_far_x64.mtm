@@ -1,5 +1,5 @@
 // 远立即数（段:偏移）同理：x64 上没有这种操作数形态，必须按目标拒绝。
-function main(): int {
+unsafe function main(): int {
     asm {
         call 0C000h:0003h
     }

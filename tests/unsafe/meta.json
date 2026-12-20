@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "unsafe 边界与 unsafe 上下文",
+    "description": "ADR-0032：显式 unsafe { } 块与 unsafe function 标记，对裸指针解引用、内联汇编、extern 函数调用、#[naked]/#[interrupt] 定义、volatile_*/atomic_* 内建做调用点检查，不在 unsafe 上下文内即报 compile_error，双前端诊断文案一致"
+  },
+  "en": {
+    "name": "unsafe boundary and unsafe context",
+    "description": "ADR-0032: explicit unsafe { } blocks and unsafe function markers; call-site checks for raw pointer dereference, inline asm, extern calls, #[naked]/#[interrupt] definitions, and volatile_*/atomic_* builtins, reporting compile_error outside an unsafe context; diagnostics aligned across both frontends"
+  },
+  "order": 34
+}

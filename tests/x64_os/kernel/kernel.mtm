@@ -48,7 +48,7 @@ let g_pmm_mask: u8[8];
 let g_pmm_not_mask: u8[8];
 
 // ---- Serial COM1 (0x3F8) + Bochs Debug Port (0xE9) ----
-function serial_init(): void {
+unsafe function serial_init(): void {
     outb(cast(u16, 0x3F9), cast(u8, 0x00)); // Disable interrupts
     outb(cast(u16, 0x3FB), cast(u8, 0x80)); // Enable DLAB
     outb(cast(u16, 0x3F8), cast(u8, 0x03)); // 38400 baud (divisor 3)
@@ -58,7 +58,7 @@ function serial_init(): void {
     outb(cast(u16, 0x3FC), cast(u8, 0x0B)); // IRQs enabled, RTS/DSR set
 }
 
-function serial_putc(ch: u8): void {
+unsafe function serial_putc(ch: u8): void {
     // Also mirror to Bochs 0xE9 debug port
     outb(cast(u16, 0xE9), ch);
     let spins: i32 = 0;
@@ -72,7 +72,7 @@ function serial_putc(ch: u8): void {
     outb(cast(u16, 0x3F8), ch);
 }
 
-function serial_has_rx(): i32 {
+unsafe function serial_has_rx(): i32 {
     let lsr: u8 = inb(cast(u16, 0x3FD));
     if ((cast(i32, lsr) & 0x01) != 0) {
         return 1;
@@ -80,12 +80,12 @@ function serial_has_rx(): i32 {
     return 0;
 }
 
-function serial_getc(): u8 {
+unsafe function serial_getc(): u8 {
     return inb(cast(u16, 0x3F8));
 }
 
 // ---- VGA Text Mode (0xB8000, 80x25) ----
-function vga_set_cursor(row: i32, col: i32): void {
+unsafe function vga_set_cursor(row: i32, col: i32): void {
     let pos: i32 = row * 80 + col;
     outb(cast(u16, 0x3D4), cast(u8, 0x0F));
     outb(cast(u16, 0x3D5), cast(u8, pos & 0xFF));
@@ -93,7 +93,7 @@ function vga_set_cursor(row: i32, col: i32): void {
     outb(cast(u16, 0x3D5), cast(u8, (pos >> 8) & 0xFF));
 }
 
-function vga_clear(): void {
+unsafe function vga_clear(): void {
     let vga: pointer(u16) = cast(pointer(u16), 0xB8000);
     let i: i32 = 0;
     while (i < 2000) {
@@ -105,7 +105,7 @@ function vga_clear(): void {
     vga_set_cursor(0, 0);
 }
 
-function vga_scroll(): void {
+unsafe function vga_scroll(): void {
     let vga: pointer(u16) = cast(pointer(u16), 0xB8000);
     let i: i32 = 0;
     while (i < 1920) {
@@ -119,7 +119,7 @@ function vga_scroll(): void {
     g_vga_row = 24;
 }
 
-function vga_putc(ch: u8): void {
+unsafe function vga_putc(ch: u8): void {
     let c: i32 = cast(i32, ch);
     if (c == 13) {
         g_vga_col = 0;
@@ -165,7 +165,7 @@ function kputc(ch: u8): void {
 // and the L2 bootstrap frontend (String = NUL pointer) emit string literals as
 // NUL-terminated bytes, and both scale pointer(u8) indexing by one byte. Using
 // pointer(u8) here keeps this freestanding kernel frontend-agnostic.
-function str_len_raw(p: pointer(u8)): i64 {
+unsafe function str_len_raw(p: pointer(u8)): i64 {
     let n: i64 = 0;
     while (dereference(p + n) != cast(u8, 0)) {
         n = n + 1;
@@ -173,7 +173,7 @@ function str_len_raw(p: pointer(u8)): i64 {
     return n;
 }
 
-function kputs(p: pointer(u8)): void {
+unsafe function kputs(p: pointer(u8)): void {
     let i: i64 = 0;
     while (dereference(p + i) != cast(u8, 0)) {
         kputc(dereference(p + i));
@@ -248,7 +248,7 @@ struct InterruptFrame {
     rflags: u64;
 }
 
-export function isr_dispatch(frame: pointer(InterruptFrame)): void {
+export unsafe function isr_dispatch(frame: pointer(InterruptFrame)): void {
     kputs("EXC vec=");
     kput_u64(frame.vec);
     kputs(" err=");
@@ -280,7 +280,7 @@ function idt_set_gate(vec: i32, handler: u64): void {
     g_idt[vec * 2 + 1] = hi;
 }
 
-function pic_init(): void {
+unsafe function pic_init(): void {
     // ICW1
     outb(cast(u16, 0x20), cast(u8, 0x11));
     outb(cast(u16, 0xA0), cast(u8, 0x11));
@@ -298,7 +298,7 @@ function pic_init(): void {
     outb(cast(u16, 0xA1), cast(u8, 0xFF));
 }
 
-function idt_init(): void {
+unsafe function idt_init(): void {
     let spurious_addr: u64 = isr_spurious_addr();
     let irq1_addr: u64 = isr_irq1_addr();
     let i: i32 = 0;
@@ -323,7 +323,7 @@ function idt_init(): void {
 }
 
 // ---- PS/2 Keyboard Scancode Set 1 ----
-function scancode_to_ascii(sc: i32, shift: i32): u8 {
+unsafe function scancode_to_ascii(sc: i32, shift: i32): u8 {
     let normal: pointer(u8) = "  1234567890-=  qwertyuiop[]\n asdfghjkl;'` \\zxcvbnm,./ *               789-456+1230.";
     let shifted: pointer(u8) = "  !@#$%^&*()_+  QWERTYUIOP{}\n ASDFGHJKL:\"~ |ZXCVBNM<>? *               789-456+1230.";
     if (sc == 0x0E) { return cast(u8, 8); }   // Backspace
@@ -334,7 +334,7 @@ function scancode_to_ascii(sc: i32, shift: i32): u8 {
     return dereference(normal + cast(i64, sc));
 }
 
-export function kbd_irq_handler(): void {
+export unsafe function kbd_irq_handler(): void {
     let sc: i32 = cast(i32, inb(cast(u16, 0x60)));
     if (sc == 0x2A || sc == 0x36) {
         g_kbd_shift = 1;
@@ -397,7 +397,7 @@ function pmm_bit_get(frame: u64): i32 {
     return 0;
 }
 
-function pmm_init(): void {
+unsafe function pmm_init(): void {
     g_pmm_mask[0] = cast(u8, 0x01);
     g_pmm_mask[1] = cast(u8, 0x02);
     g_pmm_mask[2] = cast(u8, 0x04);
@@ -561,7 +561,7 @@ function pmm_self_test(): void {
 // fresh 4KiB page table (allocated via PMM) under an empty PDE and writes one
 // PTE; all base addresses are <4 GiB so the 0xFFFFF000 mask is sufficient.
 
-function vmm_map_page(virt: u64, phys: u64, flags: u64): i32 {
+unsafe function vmm_map_page(virt: u64, phys: u64, flags: u64): i32 {
     let pml4_idx: i32 = cast(i32, (virt >> cast(u64, 39)) & cast(u64, 0x1FF));
     let pdpt_idx: i32 = cast(i32, (virt >> cast(u64, 30)) & cast(u64, 0x1FF));
     let pd_idx: i32 = cast(i32, (virt >> cast(u64, 21)) & cast(u64, 0x1FF));
@@ -598,7 +598,7 @@ function vmm_map_page(virt: u64, phys: u64, flags: u64): i32 {
     return 1;
 }
 
-function vmm_unmap_page(virt: u64): void {
+unsafe function vmm_unmap_page(virt: u64): void {
     let pml4_idx: i32 = cast(i32, (virt >> cast(u64, 39)) & cast(u64, 0x1FF));
     let pdpt_idx: i32 = cast(i32, (virt >> cast(u64, 30)) & cast(u64, 0x1FF));
     let pd_idx: i32 = cast(i32, (virt >> cast(u64, 21)) & cast(u64, 0x1FF));
@@ -620,7 +620,7 @@ function vmm_unmap_page(virt: u64): void {
     invlpg_addr(virt);
 }
 
-function vmm_self_test(): void {
+unsafe function vmm_self_test(): void {
     let magic: u64 = cast(u64, 0x12345678);
     let data_phys: u64 = pmm_alloc_page();
     let ok: i32 = 1;
@@ -649,7 +649,7 @@ function vmm_self_test(): void {
 }
 
 // ---- Command Line Interpreter (Shell) ----
-function cmd_eq(p: pointer(u8)): i32 {
+unsafe function cmd_eq(p: pointer(u8)): i32 {
     let slen: i64 = str_len_raw(p);
     if (cast(i64, g_cmd_len) != slen) { return 0; }
     let i: i32 = 0;
@@ -660,7 +660,7 @@ function cmd_eq(p: pointer(u8)): i32 {
     return 1;
 }
 
-function cmd_starts_with(prefix: pointer(u8)): i32 {
+unsafe function cmd_starts_with(prefix: pointer(u8)): i32 {
     let plen: i64 = str_len_raw(prefix);
     if (cast(i64, g_cmd_len) < plen) { return 0; }
     let i: i64 = 0;
@@ -671,7 +671,7 @@ function cmd_starts_with(prefix: pointer(u8)): i32 {
     return 1;
 }
 
-function cmd_mem(): void {
+unsafe function cmd_mem(): void {
     let cnt_ptr: pointer(u32) = cast(pointer(u32), g_boot_info);
     let count: i32 = cast(i32, dereference(cnt_ptr));
     kputs("E820 regions: ");
@@ -720,7 +720,7 @@ function cmd_mem(): void {
     kputs(" KiB\n");
 }
 
-function shell_exec(): void {
+unsafe function shell_exec(): void {
     if (g_cmd_len == 0) { return; }
     if (cmd_eq("help")) {
         kputs("Commands: help clear echo mem info halt reboot ud pf pmmtest vmmtest\n");
@@ -819,7 +819,7 @@ function shell_loop(): void {
 }
 
 // ---- Kernel Entry Point ----
-function kernel_main(boot_info: pointer(byte)): void {
+unsafe function kernel_main(boot_info: pointer(byte)): void {
     g_boot_info = boot_info;
     pmm_init();
     serial_init();

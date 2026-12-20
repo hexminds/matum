@@ -1,5 +1,5 @@
 let g_val: i32 = 0;
 
-function main(): void {
+unsafe function main(): void {
     atomic_fetch_add(address(g_val));
 }

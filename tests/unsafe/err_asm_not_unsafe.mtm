@@ -1,0 +1,7 @@
+// 内联汇编不在 unsafe 上下文内 -> compile_error（ADR-0032 决策 1）
+function main(): int {
+    asm {
+        nop
+    }
+    return 0;
+}

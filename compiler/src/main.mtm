@@ -20,11 +20,11 @@ extern function GetEnvironmentVariableA(name: pointer(byte), buf: pointer(byte),
 extern function GetStdHandle(nStdHandle: i32): usize;
 extern function WriteFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: pointer(u32), lpOverlapped: pointer(byte)): i32;
 
-function cstr_eq_lit(buf: pointer(byte), len: i32, lit: String): i32 {
+unsafe function cstr_eq_lit(buf: pointer(byte), len: i32, lit: String): i32 {
     return tokens::buf_eq_lit(buf, 0, len, lit);
 }
 
-function cmd_append_str(dst: pointer(byte), pos: i32, s: String): i32 {
+unsafe function cmd_append_str(dst: pointer(byte), pos: i32, s: String): i32 {
     let n: i32 = str_len(s);
     let i: i32 = 0;
     while (i < n && pos + i < 4090) {
@@ -35,7 +35,7 @@ function cmd_append_str(dst: pointer(byte), pos: i32, s: String): i32 {
     return pos + i;
 }
 
-function cmd_append_cstr(dst: pointer(byte), pos: i32, s: pointer(byte), slen: i32): i32 {
+unsafe function cmd_append_cstr(dst: pointer(byte), pos: i32, s: pointer(byte), slen: i32): i32 {
     let i: i32 = 0;
     while (i < slen && pos + i < 4090) {
         dereference(dst + (pos + i)) = dereference(s + i);
@@ -45,7 +45,7 @@ function cmd_append_cstr(dst: pointer(byte), pos: i32, s: pointer(byte), slen: i
     return pos + i;
 }
 
-function cmd_append_int(dst: pointer(byte), pos: i32, v: i32): i32 {
+unsafe function cmd_append_int(dst: pointer(byte), pos: i32, v: i32): i32 {
     let tmp: char[16];
     let n: i32 = 0;
     let x: i32 = v;
@@ -69,7 +69,7 @@ function cmd_append_int(dst: pointer(byte), pos: i32, v: i32): i32 {
     return p;
 }
 
-function write_all_file(path: pointer(byte), data: pointer(byte), len: i32): i32 {
+unsafe function write_all_file(path: pointer(byte), data: pointer(byte), len: i32): i32 {
     let wh: int = sys::sys_file_open_write(path);
     if (wh == -1) { return 0; }
     let written: i32 = 0;
@@ -85,7 +85,7 @@ function write_all_file(path: pointer(byte), data: pointer(byte), len: i32): i32
     return 1;
 }
 
-function read_source_file(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
+unsafe function read_source_file(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
     let fh: int = sys::sys_file_open_read(path);
     if (fh == -1) { return null; }
     let cap: i32 = 65536;
@@ -113,7 +113,7 @@ function read_source_file(path: pointer(byte), out_len: pointer(i32)): pointer(b
     return src;
 }
 
-function has_main_func(src: pointer(byte), tl: pointer(lexer::TokenList),
+unsafe function has_main_func(src: pointer(byte), tl: pointer(lexer::TokenList),
                        pool: pointer(ast::AstPool), prog: i32): i32 {
     let pp: pointer(ast::AstNode) = ast::ast_get(pool, prog);
     let cur: i32 = pp.child_head;
@@ -129,7 +129,7 @@ function has_main_func(src: pointer(byte), tl: pointer(lexer::TokenList),
     return 0;
 }
 
-function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg), in_path: pointer(byte), mod_idx: i32): i32 {
+unsafe function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg), in_path: pointer(byte), mod_idx: i32): i32 {
     let total: i32 = 0;
     let src: pointer(byte) = read_source_file(in_path, address(total));
     if (src == null) {
@@ -169,7 +169,7 @@ let g_dump_tokens: i32 = 0;
 let g_dump_ast: i32 = 0;
 let g_target_freestanding: i32 = 0;
 
-function ast_kind_name(k: i32): String {
+unsafe function ast_kind_name(k: i32): String {
     if (k == ast::AST_PROGRAM()) { return "PROGRAM"; }
     if (k == ast::AST_NAMESPACE()) { return "NAMESPACE"; }
     if (k == ast::AST_IMPORT()) { return "IMPORT"; }
@@ -211,7 +211,7 @@ function ast_kind_name(k: i32): String {
     return "NODE";
 }
 
-function dump_ast_rec(src: pointer(byte), tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool), idx: i32, indent: i32): void {
+unsafe function dump_ast_rec(src: pointer(byte), tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool), idx: i32, indent: i32): void {
     if (idx < 0) { return; }
     let np: pointer(ast::AstNode) = ast::ast_get(pool, idx);
     let i: i32 = 0;
@@ -241,12 +241,12 @@ function dump_ast_rec(src: pointer(byte), tl: pointer(lexer::TokenList), pool: p
     }
 }
 
-function dump_ast_tree(src: pointer(byte), tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool), prog: i32): void {
+unsafe function dump_ast_tree(src: pointer(byte), tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool), prog: i32): void {
     println("=== AST ===");
     dump_ast_rec(src, tl, pool, prog, 0);
 }
 
-function dump_token_list(src: pointer(byte), tl: pointer(lexer::TokenList)): void {
+unsafe function dump_token_list(src: pointer(byte), tl: pointer(lexer::TokenList)): void {
     print("=== Tokens (");
     print_int(tl.count);
     println(") ===");
@@ -277,7 +277,7 @@ function dump_token_list(src: pointer(byte), tl: pointer(lexer::TokenList)): voi
     }
 }
 
-function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): void {
+unsafe function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): void {
     if (stats_mode != 0) {
         print("error:");
         print_int(diag::diag_last_line());
@@ -325,7 +325,7 @@ function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): void {
     }
 }
 
-function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
+unsafe function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
                               in_path: pointer(byte), asm_path: pointer(byte),
                               mod_asm_path: pointer(byte), mtmi_ab: pointer(codegen_x64::AsmBuf),
                               force_single: i32, stats_mode: i32, mod_idx: i32): i32 {
@@ -421,7 +421,7 @@ function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
     return 0;
 }
 
-function cstr_ends_with_ci(s: pointer(byte), slen: i32, suf: String): i32 {
+unsafe function cstr_ends_with_ci(s: pointer(byte), slen: i32, suf: String): i32 {
     let xlen: i32 = str_len(suf);
     if (slen < xlen) { return 0; }
     let i: i32 = 0;
@@ -436,7 +436,7 @@ function cstr_ends_with_ci(s: pointer(byte), slen: i32, suf: String): i32 {
     return 1;
 }
 
-function assemble_freestanding_one(asm_path: pointer(byte), out_path: pointer(byte)): i32 {
+unsafe function assemble_freestanding_one(asm_path: pointer(byte), out_path: pointer(byte)): i32 {
     let alen: i32 = 0;
     while (cast(i32, dereference(asm_path + alen)) != 0) { alen = alen + 1; }
     let olen: i32 = 0;
@@ -469,7 +469,7 @@ function assemble_freestanding_one(asm_path: pointer(byte), out_path: pointer(by
     return rc;
 }
 
-function assemble_one(asm_path: pointer(byte), alen: i32, obj_path: pointer(byte), jlen: i32): i32 {
+unsafe function assemble_one(asm_path: pointer(byte), alen: i32, obj_path: pointer(byte), jlen: i32): i32 {
     let cmd: char[4096];
     let cp: i32 = cmd_append_str(address(cmd[0]), 0, "cmd /c tatum --syntax=masm -f win64 -o \"");
     cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
@@ -488,7 +488,7 @@ function assemble_one(asm_path: pointer(byte), alen: i32, obj_path: pointer(byte
     return rc;
 }
 
-function add_input_path(pool: pointer(byte), pool_len: pointer(i32),
+unsafe function add_input_path(pool: pointer(byte), pool_len: pointer(i32),
                         offs: pointer(i32), lens: pointer(i32), count: pointer(i32),
                         dir: pointer(byte), dlen: i32,
                         rel: pointer(byte), rlen: i32): void {
@@ -516,7 +516,7 @@ function add_input_path(pool: pointer(byte), pool_len: pointer(i32),
     dereference(pool_len) = pos + 1;
 }
 
-function add_input_lit(pool: pointer(byte), pool_len: pointer(i32),
+unsafe function add_input_lit(pool: pointer(byte), pool_len: pointer(i32),
                        offs: pointer(i32), lens: pointer(i32), count: pointer(i32),
                        lit: String): void {
     let n: i32 = str_len(lit);
@@ -529,7 +529,7 @@ function add_input_lit(pool: pointer(byte), pool_len: pointer(i32),
     add_input_path(pool, pool_len, offs, lens, count, null, 0, address(tmp[0]), i);
 }
 
-function buf_contains_lit(buf: pointer(byte), len: i32, lit: String): i32 {
+unsafe function buf_contains_lit(buf: pointer(byte), len: i32, lit: String): i32 {
     let n: i32 = str_len(lit);
     if (n <= 0 || len < n) { return 0; }
     let i: i32 = 0;
@@ -540,7 +540,7 @@ function buf_contains_lit(buf: pointer(byte), len: i32, lit: String): i32 {
     return 0;
 }
 
-function span_eq_bytes(a: pointer(byte), alen: i32, b: pointer(byte), blen: i32): i32 {
+unsafe function span_eq_bytes(a: pointer(byte), alen: i32, b: pointer(byte), blen: i32): i32 {
     if (alen != blen) { return 0; }
     let i: i32 = 0;
     while (i < alen) {
@@ -550,7 +550,7 @@ function span_eq_bytes(a: pointer(byte), alen: i32, b: pointer(byte), blen: i32)
     return 1;
 }
 
-function mod_dfs_cycle(m: i32, mod_count: i32, color: pointer(i32),
+unsafe function mod_dfs_cycle(m: i32, mod_count: i32, color: pointer(i32),
                        dep_src_mod: pointer(i32), dep_dst_mod: pointer(i32), dep_count: i32): i32 {
     dereference(color + m) = 1;
     let d: i32 = 0;
@@ -573,7 +573,7 @@ function mod_dfs_cycle(m: i32, mod_count: i32, color: pointer(i32),
     return 0;
 }
 
-function load_manifest_sources(mpath: pointer(byte), mlen: i32,
+unsafe function load_manifest_sources(mpath: pointer(byte), mlen: i32,
                                pool: pointer(byte), pool_len: pointer(i32),
                                offs: pointer(i32), lens: pointer(i32),
                                in_mods: pointer(i32), count: pointer(i32),
@@ -801,7 +801,7 @@ function load_manifest_sources(mpath: pointer(byte), mlen: i32,
     return 0;
 }
 
-function run_tatum_link(link_tail: pointer(byte), tp: i32): i32 {
+unsafe function run_tatum_link(link_tail: pointer(byte), tp: i32): i32 {
     let tail_len: i32 = tp;
     let lib_env: pointer(byte) = malloc(2048);
     if (lib_env == null) { return 1; }
@@ -849,14 +849,14 @@ function run_tatum_link(link_tail: pointer(byte), tp: i32): i32 {
     return 0;
 }
 
-function file_exists(path: pointer(byte)): i32 {
+unsafe function file_exists(path: pointer(byte)): i32 {
     let fh: int = sys::sys_file_open_read(path);
     if (fh == -1) { return 0; }
     let _ = sys::sys_file_close(fh);
     return 1;
 }
 
-function dir_of_path(p: pointer(byte), plen: i32): i32 {
+unsafe function dir_of_path(p: pointer(byte), plen: i32): i32 {
     let d: i32 = 0;
     let i: i32 = 0;
     while (i < plen) {
@@ -867,7 +867,7 @@ function dir_of_path(p: pointer(byte), plen: i32): i32 {
     return d;
 }
 
-function is_abs_path(p: pointer(byte), plen: i32): i32 {
+unsafe function is_abs_path(p: pointer(byte), plen: i32): i32 {
     if (plen <= 0) { return 0; }
     let c0: i32 = cast(i32, dereference(p));
     if (c0 == 47 || c0 == 92) { return 1; }
@@ -875,7 +875,7 @@ function is_abs_path(p: pointer(byte), plen: i32): i32 {
     return 0;
 }
 
-function is_bare_import(p: pointer(byte), plen: i32): i32 {
+unsafe function is_bare_import(p: pointer(byte), plen: i32): i32 {
     let i: i32 = 0;
     while (i < plen) {
         let ch: i32 = cast(i32, dereference(p + i));
@@ -892,7 +892,7 @@ function is_bare_import(p: pointer(byte), plen: i32): i32 {
     return 1;
 }
 
-function join_import_path(dst: pointer(byte), dir: pointer(byte), dlen: i32,
+unsafe function join_import_path(dst: pointer(byte), dir: pointer(byte), dlen: i32,
                           spec: pointer(byte), slen: i32, add_mtm: i32): i32 {
     let pos: i32 = 0;
     let i: i32 = 0;
@@ -925,7 +925,7 @@ function join_import_path(dst: pointer(byte), dir: pointer(byte), dlen: i32,
     return pos;
 }
 
-function load_config_lib_paths(cfg_path: pointer(byte), cfg_len: i32,
+unsafe function load_config_lib_paths(cfg_path: pointer(byte), cfg_len: i32,
                                lib_pool: pointer(byte), lib_pool_len: pointer(i32),
                                lib_offs: pointer(i32), lib_lens: pointer(i32), lib_count: pointer(i32)): void {
     let jlen: i32 = 0;
@@ -988,7 +988,7 @@ function load_config_lib_paths(cfg_path: pointer(byte), cfg_len: i32,
     }
 }
 
-function load_env_lib_paths(lib_pool: pointer(byte), lib_pool_len: pointer(i32),
+unsafe function load_env_lib_paths(lib_pool: pointer(byte), lib_pool_len: pointer(i32),
                             lib_offs: pointer(i32), lib_lens: pointer(i32), lib_count: pointer(i32)): void {
     let key: char[32];
     let kn: i32 = cmd_append_str(address(key[0]), 0, "MATUM_LIB_PATH");
@@ -1018,7 +1018,7 @@ function load_env_lib_paths(lib_pool: pointer(byte), lib_pool_len: pointer(i32),
     }
 }
 
-function path_norm_eq_or_suffix(a: pointer(byte), alen: i32, b: pointer(byte), blen: i32): i32 {
+unsafe function path_norm_eq_or_suffix(a: pointer(byte), alen: i32, b: pointer(byte), blen: i32): i32 {
     if (alen == blen) {
         let i: i32 = 0;
         while (i < alen) {
@@ -1047,7 +1047,7 @@ function path_norm_eq_or_suffix(a: pointer(byte), alen: i32, b: pointer(byte), b
     return 0;
 }
 
-function path_already_added(pool: pointer(byte), offs: pointer(i32), lens: pointer(i32), count: i32,
+unsafe function path_already_added(pool: pointer(byte), offs: pointer(i32), lens: pointer(i32), count: i32,
                             cand: pointer(byte), clen: i32): i32 {
     let i: i32 = 0;
     while (i < count) {
@@ -1061,7 +1061,7 @@ function path_already_added(pool: pointer(byte), offs: pointer(i32), lens: point
 
 // Return the input index whose path matches cand, or -1 when absent.
 // Used by circular-import detection to find the target of an import edge.
-function path_find_index(pool: pointer(byte), offs: pointer(i32), lens: pointer(i32), count: i32,
+unsafe function path_find_index(pool: pointer(byte), offs: pointer(i32), lens: pointer(i32), count: i32,
                          cand: pointer(byte), clen: i32): i32 {
     let i: i32 = 0;
     while (i < count) {
@@ -1078,7 +1078,7 @@ function path_find_index(pool: pointer(byte), offs: pointer(i32), lens: pointer(
 // dashes included) into out_off/out_len, plus the declaration line.  Returns 1
 // when a declaration was found, 0 otherwise.  Names are compared verbatim by
 // the caller, matching module.c validate_module_names.
-function extract_module_name(src: pointer(byte), tl: pointer(lexer::TokenList),
+unsafe function extract_module_name(src: pointer(byte), tl: pointer(lexer::TokenList),
                              out_off: pointer(i32), out_len: pointer(i32), out_line: pointer(i32)): i32 {
     dereference(out_off) = -1;
     dereference(out_len) = 0;
@@ -1114,7 +1114,7 @@ function extract_module_name(src: pointer(byte), tl: pointer(lexer::TokenList),
 }
 
 // Compare two module-name spans that may live in different source buffers.
-function module_name_eq(a_src: pointer(byte), a_off: i32, a_len: i32,
+unsafe function module_name_eq(a_src: pointer(byte), a_off: i32, a_len: i32,
                         b_src: pointer(byte), b_off: i32, b_len: i32): i32 {
     if (a_len != b_len || a_len <= 0) { return 0; }
     let i: i32 = 0;
@@ -1125,7 +1125,7 @@ function module_name_eq(a_src: pointer(byte), a_off: i32, a_len: i32,
     return 1;
 }
 
-function maybe_add_prelude(path_pool: pointer(byte), path_pool_len: pointer(i32),
+unsafe function maybe_add_prelude(path_pool: pointer(byte), path_pool_len: pointer(i32),
                            in_offs: pointer(i32), in_lens: pointer(i32), in_count: pointer(i32),
                            lib_pool: pointer(byte), lib_offs: pointer(i32), lib_lens: pointer(i32), lib_count: i32,
                            name: String): void {
@@ -1158,7 +1158,7 @@ function maybe_add_prelude(path_pool: pointer(byte), path_pool_len: pointer(i32)
     }
 }
 
-function default_import_alias_span(spec: pointer(byte), spec_len: i32, out_off: pointer(i32), out_len: pointer(i32)): void {
+unsafe function default_import_alias_span(spec: pointer(byte), spec_len: i32, out_off: pointer(i32), out_len: pointer(i32)): void {
     let start: i32 = 0;
     let i: i32 = 0;
     while (i < spec_len) {
@@ -1178,7 +1178,7 @@ function default_import_alias_span(spec: pointer(byte), spec_len: i32, out_off: 
     dereference(out_len) = end - start;
 }
 
-function resolve_all_imports(sr: pointer(codegen_x64::StructReg),
+unsafe function resolve_all_imports(sr: pointer(codegen_x64::StructReg),
                              path_pool: pointer(byte), path_pool_len: pointer(i32),
                              in_offs: pointer(i32), in_lens: pointer(i32), in_count: pointer(i32),
                              in_mods: pointer(i32),
@@ -1431,7 +1431,7 @@ function resolve_all_imports(sr: pointer(codegen_x64::StructReg),
     return 0;
 }
 
-function read_config_registry_root(cfg_path: pointer(byte), cfg_len: i32, out: pointer(byte), out_cap: i32): i32 {
+unsafe function read_config_registry_root(cfg_path: pointer(byte), cfg_len: i32, out: pointer(byte), out_cap: i32): i32 {
     let jlen: i32 = 0;
     let jsrc: pointer(byte) = read_source_file(cfg_path, address(jlen));
     if (jsrc == null) { return 0; }
@@ -1491,7 +1491,7 @@ function read_config_registry_root(cfg_path: pointer(byte), cfg_len: i32, out: p
     return 0;
 }
 
-function print_usage(): void {
+unsafe function print_usage(): void {
     println("matum compiler v0.0.1");
     println("Usage: matumc [options] <input.mtm>");
     println("Options:");
@@ -1516,7 +1516,7 @@ function print_usage(): void {
     println("  MATUM_REGISTRY        Local registry mirror root for 'registry:' deps");
 }
 
-function derive_ext_path(in_path: pointer(byte), ext: String, out: pointer(byte)): void {
+unsafe function derive_ext_path(in_path: pointer(byte), ext: String, out: pointer(byte)): void {
     let i: i32 = 0;
     let last_dot: i32 = -1;
     let last_sep: i32 = -1;
@@ -1538,7 +1538,7 @@ function derive_ext_path(in_path: pointer(byte), ext: String, out: pointer(byte)
     dereference(out + (stem + elen)) = cast(byte, 0);
 }
 
-function compile_8086_rom(in_path: pointer(byte), asm_path: pointer(byte), bin_path: pointer(byte), asm_only: i32): i32 {
+unsafe function compile_8086_rom(in_path: pointer(byte), asm_path: pointer(byte), bin_path: pointer(byte), asm_only: i32): i32 {
     let total: i32 = 0;
     let src: pointer(byte) = read_source_file(in_path, address(total));
     if (src == null) {
@@ -1580,7 +1580,7 @@ function compile_8086_rom(in_path: pointer(byte), asm_path: pointer(byte), bin_p
     return backend_8086::rom8086_build(address(ab), asm_path, bin_path, asm_only, in_path);
 }
 
-function main(): i32 {
+unsafe function main(): i32 {
     diag::diag_reset();
 
     let argc: i32 = sys::sys_argc();

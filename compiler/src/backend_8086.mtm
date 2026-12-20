@@ -25,17 +25,17 @@ public struct RomAsmBuf {
     cap: i32;
 }
 
-public function rom_buf_init(ab: pointer(RomAsmBuf)): void {
+public unsafe function rom_buf_init(ab: pointer(RomAsmBuf)): void {
     ab.cap = 8192;
     ab.len = 0;
     ab.buf = malloc(cast(usize, ab.cap));
 }
 
-public function rom_buf_free(ab: pointer(RomAsmBuf)): void {
+public unsafe function rom_buf_free(ab: pointer(RomAsmBuf)): void {
     if (ab.buf != null) { free(ab.buf); ab.buf = null; }
 }
 
-function ab_ensure(ab: pointer(RomAsmBuf), need: i32): i32 {
+unsafe function ab_ensure(ab: pointer(RomAsmBuf), need: i32): i32 {
     if (ab.len + need + 1 <= ab.cap) { return 1; }
     let ncap: i32 = ab.cap * 2;
     while (ab.len + need + 1 > ncap) { ncap = ncap * 2; }
@@ -46,7 +46,7 @@ function ab_ensure(ab: pointer(RomAsmBuf), need: i32): i32 {
     return 1;
 }
 
-function b86_str(ab: pointer(RomAsmBuf), s: String): void {
+unsafe function b86_str(ab: pointer(RomAsmBuf), s: String): void {
     let n: i32 = stdio::str_len(s);
     if (n <= 0 || ab_ensure(ab, n) == 0) { return; }
     let i: i32 = 0;
@@ -58,7 +58,7 @@ function b86_str(ab: pointer(RomAsmBuf), s: String): void {
     dereference(ab.buf + ab.len) = cast(byte, 0);
 }
 
-function b86_cstr(ab: pointer(RomAsmBuf), s: pointer(byte)): void {
+unsafe function b86_cstr(ab: pointer(RomAsmBuf), s: pointer(byte)): void {
     if (s == null) { return; }
     let n: i32 = 0;
     while (cast(i32, dereference(s + n)) != 0) { n = n + 1; }
@@ -72,7 +72,7 @@ function b86_cstr(ab: pointer(RomAsmBuf), s: pointer(byte)): void {
     dereference(ab.buf + ab.len) = cast(byte, 0);
 }
 
-function b86_int(ab: pointer(RomAsmBuf), v: i32): void {
+unsafe function b86_int(ab: pointer(RomAsmBuf), v: i32): void {
     let rev: char[24];
     let x: i32 = v;
     if (x < 0) {
@@ -103,13 +103,13 @@ function b86_int(ab: pointer(RomAsmBuf), v: i32): void {
 // Low-level output & string helpers
 // ============================================================
 
-function b86_write_fd(fd: i32, buf: pointer(byte), len: i32): void {
+unsafe function b86_write_fd(fd: i32, buf: pointer(byte), len: i32): void {
     if (buf == null || len <= 0) { return; }
     let wr: u32 = cast(u32, 0);
     let _ = WriteFile(GetStdHandle(fd), buf, cast(u32, len), address(wr), null);
 }
 
-function b86_write_lit(fd: i32, lit: String): void {
+unsafe function b86_write_lit(fd: i32, lit: String): void {
     let n: i32 = stdio::str_len(lit);
     if (n <= 0) { return; }
     let tmp: pointer(byte) = malloc(cast(usize, n + 1));
@@ -124,19 +124,19 @@ function b86_write_lit(fd: i32, lit: String): void {
     free(tmp);
 }
 
-function b86_write_cstr(fd: i32, s: pointer(byte)): void {
+unsafe function b86_write_cstr(fd: i32, s: pointer(byte)): void {
     if (s == null) { return; }
     let n: i32 = 0;
     while (cast(i32, dereference(s + n)) != 0) { n = n + 1; }
     b86_write_fd(fd, s, n);
 }
 
-function b86_write_span(fd: i32, buf: pointer(byte), off: i32, len: i32): void {
+unsafe function b86_write_span(fd: i32, buf: pointer(byte), off: i32, len: i32): void {
     if (buf == null || len <= 0) { return; }
     b86_write_fd(fd, buf + off, len);
 }
 
-function b86_write_int(fd: i32, v: i32): void {
+unsafe function b86_write_int(fd: i32, v: i32): void {
     let buf: char[24];
     let x: i32 = v;
     if (x < 0) {
@@ -164,7 +164,7 @@ function b86_write_int(fd: i32, v: i32): void {
     b86_write_fd(fd, address(buf[0]), n);
 }
 
-function b86_diag_prefix(path: pointer(byte), line: i32): void {
+unsafe function b86_diag_prefix(path: pointer(byte), line: i32): void {
     if (path != null && cast(i32, dereference(path)) != 0) {
         b86_write_cstr(-12, path);
         b86_write_lit(-12, ":");
@@ -176,13 +176,13 @@ function b86_diag_prefix(path: pointer(byte), line: i32): void {
     b86_write_lit(-12, " error: ");
 }
 
-function b86_diag(path: pointer(byte), line: i32, msg: String): void {
+unsafe function b86_diag(path: pointer(byte), line: i32, msg: String): void {
     b86_diag_prefix(path, line);
     b86_write_lit(-12, msg);
     b86_write_lit(-12, "\n");
 }
 
-function b86_span_eq(s1: pointer(byte), o1: i32, l1: i32, s2: pointer(byte), o2: i32, l2: i32): i32 {
+unsafe function b86_span_eq(s1: pointer(byte), o1: i32, l1: i32, s2: pointer(byte), o2: i32, l2: i32): i32 {
     if (l1 != l2) { return 0; }
     let i: i32 = 0;
     while (i < l1) {
@@ -192,7 +192,7 @@ function b86_span_eq(s1: pointer(byte), o1: i32, l1: i32, s2: pointer(byte), o2:
     return 1;
 }
 
-function b86_ab_span(ab: pointer(RomAsmBuf), buf: pointer(byte), off: i32, len: i32): void {
+unsafe function b86_ab_span(ab: pointer(RomAsmBuf), buf: pointer(byte), off: i32, len: i32): void {
     if (len <= 0 || ab_ensure(ab, len) == 0) { return; }
     let i: i32 = 0;
     while (i < len) {
@@ -203,7 +203,7 @@ function b86_ab_span(ab: pointer(RomAsmBuf), buf: pointer(byte), off: i32, len: 
     dereference(ab.buf + ab.len) = cast(byte, 0);
 }
 
-function b86_ab_hex4(ab: pointer(RomAsmBuf), val: i32): void {
+unsafe function b86_ab_hex4(ab: pointer(RomAsmBuf), val: i32): void {
     let buf: char[8];
     let i: i32 = 3;
     let v: i32 = val & 65535;
@@ -224,39 +224,39 @@ function b86_ab_hex4(ab: pointer(RomAsmBuf), val: i32): void {
 // Types & integer literal parsing for 8086
 // ============================================================
 
-function T86_VOID(): i32 { return 0; }
-function T86_BOOL(): i32 { return 1; }
-function T86_CHAR(): i32 { return 2; }
-function T86_I8(): i32 { return 3; }
-function T86_U8(): i32 { return 4; }
-function T86_I16(): i32 { return 5; }
-function T86_U16(): i32 { return 6; }
-function T86_I32(): i32 { return 7; }
-function T86_U32(): i32 { return 8; }
-function T86_I64(): i32 { return 9; }
-function T86_U64(): i32 { return 10; }
-function T86_F32(): i32 { return 11; }
-function T86_F64(): i32 { return 12; }
-function T86_STRING(): i32 { return 13; }
-function T86_STRUCT(): i32 { return 14; }
-function T86_PTR(): i32 { return 15; }
+unsafe function T86_VOID(): i32 { return 0; }
+unsafe function T86_BOOL(): i32 { return 1; }
+unsafe function T86_CHAR(): i32 { return 2; }
+unsafe function T86_I8(): i32 { return 3; }
+unsafe function T86_U8(): i32 { return 4; }
+unsafe function T86_I16(): i32 { return 5; }
+unsafe function T86_U16(): i32 { return 6; }
+unsafe function T86_I32(): i32 { return 7; }
+unsafe function T86_U32(): i32 { return 8; }
+unsafe function T86_I64(): i32 { return 9; }
+unsafe function T86_U64(): i32 { return 10; }
+unsafe function T86_F32(): i32 { return 11; }
+unsafe function T86_F64(): i32 { return 12; }
+unsafe function T86_STRING(): i32 { return 13; }
+unsafe function T86_STRUCT(): i32 { return 14; }
+unsafe function T86_PTR(): i32 { return 15; }
 
-function b86_tok_off(tl: pointer(lexer::TokenList), idx: i32): i32 {
+unsafe function b86_tok_off(tl: pointer(lexer::TokenList), idx: i32): i32 {
     if (idx < 0 || idx >= tl.count) { return 0; }
     return dereference(tl.offs + idx);
 }
 
-function b86_tok_len(tl: pointer(lexer::TokenList), idx: i32): i32 {
+unsafe function b86_tok_len(tl: pointer(lexer::TokenList), idx: i32): i32 {
     if (idx < 0 || idx >= tl.count) { return 0; }
     return dereference(tl.lens + idx);
 }
 
-function b86_tok_kind(tl: pointer(lexer::TokenList), idx: i32): i32 {
+unsafe function b86_tok_kind(tl: pointer(lexer::TokenList), idx: i32): i32 {
     if (idx < 0 || idx >= tl.count) { return 0; }
     return dereference(tl.kinds + idx);
 }
 
-function type_kind_from_tok(src: pointer(byte), tl: pointer(lexer::TokenList), tok: i32): i32 {
+unsafe function type_kind_from_tok(src: pointer(byte), tl: pointer(lexer::TokenList), tok: i32): i32 {
     if (tok < 0) { return T86_I32(); }
     let off: i32 = b86_tok_off(tl, tok);
     let len: i32 = b86_tok_len(tl, tok);
@@ -278,7 +278,7 @@ function type_kind_from_tok(src: pointer(byte), tl: pointer(lexer::TokenList), t
     return T86_STRUCT();
 }
 
-function node_type_kind(src: pointer(byte), tl: pointer(lexer::TokenList), np: pointer(ast::AstNode)): i32 {
+unsafe function node_type_kind(src: pointer(byte), tl: pointer(lexer::TokenList), np: pointer(ast::AstNode)): i32 {
     if (np.ptr_depth > 0) {
         if (np.elem_tok >= 0) {
             let ek: i32 = type_kind_from_tok(src, tl, np.elem_tok);
@@ -291,26 +291,26 @@ function node_type_kind(src: pointer(byte), tl: pointer(lexer::TokenList), np: p
     return type_kind_from_tok(src, tl, np.type_tok);
 }
 
-function width8086(tk: i32, ptr_depth: i32): i32 {
+unsafe function width8086(tk: i32, ptr_depth: i32): i32 {
     if (ptr_depth > 0) { return 2; }
     if (tk == T86_BOOL() || tk == T86_CHAR() || tk == T86_I8() || tk == T86_U8()) { return 1; }
     if (tk == T86_I16() || tk == T86_U16() || tk == T86_I32() || tk == T86_U32() || tk == T86_PTR()) { return 2; }
     return 0;
 }
 
-function signed8086(tk: i32, ptr_depth: i32): i32 {
+unsafe function signed8086(tk: i32, ptr_depth: i32): i32 {
     if (ptr_depth > 0) { return 0; }
     if (tk == T86_CHAR() || tk == T86_I8() || tk == T86_I16() || tk == T86_I32()) { return 1; }
     return 0;
 }
 
-function unsigned8086(tk: i32, ptr_depth: i32): i32 {
+unsafe function unsigned8086(tk: i32, ptr_depth: i32): i32 {
     if (ptr_depth > 0) { return 1; }
     if (tk == T86_BOOL() || tk == T86_U8() || tk == T86_U16() || tk == T86_U32()) { return 1; }
     return 0;
 }
 
-function b86_parse_u64_lit(src: pointer(byte), off: i32, len: i32): u64 {
+unsafe function b86_parse_u64_lit(src: pointer(byte), off: i32, len: i32): u64 {
     let base: u64 = cast(u64, 10);
     let i: i32 = 0;
     if (len >= 2 && cast(i32, dereference(src + off)) == 48) {
@@ -346,7 +346,7 @@ struct GateCtx {
     failed: i32;
 }
 
-function gate_is_top_var(g: pointer(GateCtx), off: i32, len: i32): i32 {
+unsafe function gate_is_top_var(g: pointer(GateCtx), off: i32, len: i32): i32 {
     let pp: pointer(ast::AstNode) = ast::ast_get(g.pool, g.prog);
     let cur: i32 = pp.child_head;
     while (cur >= 0) {
@@ -361,7 +361,7 @@ function gate_is_top_var(g: pointer(GateCtx), off: i32, len: i32): i32 {
     return 0;
 }
 
-function gate_check_type(g: pointer(GateCtx), np: pointer(ast::AstNode), line: i32): i32 {
+unsafe function gate_check_type(g: pointer(GateCtx), np: pointer(ast::AstNode), line: i32): i32 {
     if ((np.flags / 1) % 2) {
         b86_diag(g.path, line, "function pointer is not supported on target 8086-rom");
         g.failed = 1;
@@ -410,7 +410,7 @@ function gate_check_type(g: pointer(GateCtx), np: pointer(ast::AstNode), line: i
     return 0;
 }
 
-function gate_lit(g: pointer(GateCtx), val: u64, neg: i32, line: i32): i32 {
+unsafe function gate_lit(g: pointer(GateCtx), val: u64, neg: i32, line: i32): i32 {
     if (neg != 0) {
         if (val > cast(u64, 32768)) {
             b86_diag_prefix(g.path, line);
@@ -437,7 +437,7 @@ function gate_lit(g: pointer(GateCtx), val: u64, neg: i32, line: i32): i32 {
     return 0;
 }
 
-function gate_expr(g: pointer(GateCtx), idx: i32): i32 {
+unsafe function gate_expr(g: pointer(GateCtx), idx: i32): i32 {
     if (idx < 0 || g.failed != 0) { return 0; }
     let np: pointer(ast::AstNode) = ast::ast_get(g.pool, idx);
     if (np.kind == ast::AST_NUMBER()) {
@@ -515,7 +515,7 @@ function gate_expr(g: pointer(GateCtx), idx: i32): i32 {
     return 0;
 }
 
-function gate_stmt(g: pointer(GateCtx), idx: i32, is_top: i32): i32 {
+unsafe function gate_stmt(g: pointer(GateCtx), idx: i32, is_top: i32): i32 {
     if (idx < 0 || g.failed != 0) { return 0; }
     let np: pointer(ast::AstNode) = ast::ast_get(g.pool, idx);
     if (np.kind == ast::AST_BLOCK()) {
@@ -577,7 +577,7 @@ function gate_stmt(g: pointer(GateCtx), idx: i32, is_top: i32): i32 {
     return 0;
 }
 
-public function target8086_check_ast(src: pointer(byte), tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool), prog: i32, path: pointer(byte)): i32 {
+public unsafe function target8086_check_ast(src: pointer(byte), tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool), prog: i32, path: pointer(byte)): i32 {
     let g: GateCtx;
     g.src = src;
     g.tl = tl;
@@ -631,13 +631,13 @@ struct Ctx86 {
     failed: i32;
 }
 
-function sym86_at(base: pointer(Sym86), idx: i32): pointer(Sym86) {
+unsafe function sym86_at(base: pointer(Sym86), idx: i32): pointer(Sym86) {
     let bp: pointer(byte) = cast(pointer(byte), base);
     let off: usize = cast(usize, idx) * size_of(Sym86);
     return cast(pointer(Sym86), bp + off);
 }
 
-function ctx86_add_sym(c: pointer(Ctx86), off: i32, len: i32, offset: i32, is_param: i32, is_global: i32, is_array: i32, tk: i32, ptr_depth: i32, elem_tk: i32, arr_len: i32): void {
+unsafe function ctx86_add_sym(c: pointer(Ctx86), off: i32, len: i32, offset: i32, is_param: i32, is_global: i32, is_array: i32, tk: i32, ptr_depth: i32, elem_tk: i32, arr_len: i32): void {
     if (c.sym_count >= c.sym_cap) {
         let ncap: i32 = 64;
         if (c.sym_cap > 0) { ncap = c.sym_cap * 2; }
@@ -663,7 +663,7 @@ function ctx86_add_sym(c: pointer(Ctx86), off: i32, len: i32, offset: i32, is_pa
     c.sym_count = c.sym_count + 1;
 }
 
-function ctx86_find_sym(c: pointer(Ctx86), off: i32, len: i32): i32 {
+unsafe function ctx86_find_sym(c: pointer(Ctx86), off: i32, len: i32): i32 {
     let i: i32 = c.sym_count - 1;
     while (i >= 0) {
         let sp: pointer(Sym86) = sym86_at(c.syms, i);
@@ -673,20 +673,20 @@ function ctx86_find_sym(c: pointer(Ctx86), off: i32, len: i32): i32 {
     return -1;
 }
 
-function b86_emit_lbl(c: pointer(Ctx86), lid: i32): void {
+unsafe function b86_emit_lbl(c: pointer(Ctx86), lid: i32): void {
     b86_str(c.ab, ".L86_");
     b86_int(c.ab, c.fn_idx);
     b86_str(c.ab, "_");
     b86_int(c.ab, lid);
 }
 
-function b86_new_lbl(c: pointer(Ctx86)): i32 {
+unsafe function b86_new_lbl(c: pointer(Ctx86)): i32 {
     let id: i32 = c.next_lbl;
     c.next_lbl = c.next_lbl + 1;
     return id;
 }
 
-function expr86_is_ptr(c: pointer(Ctx86), idx: i32, out_elem_tk: pointer(i32)): i32 {
+unsafe function expr86_is_ptr(c: pointer(Ctx86), idx: i32, out_elem_tk: pointer(i32)): i32 {
     if (idx < 0) { return 0; }
     let np: pointer(ast::AstNode) = ast::ast_get(c.pool, idx);
     if (np.kind == ast::AST_IDENT()) {
@@ -742,7 +742,7 @@ function expr86_is_ptr(c: pointer(Ctx86), idx: i32, out_elem_tk: pointer(i32)): 
     return 0;
 }
 
-function expr86_is_unsigned(c: pointer(Ctx86), idx: i32): i32 {
+unsafe function expr86_is_unsigned(c: pointer(Ctx86), idx: i32): i32 {
     if (idx < 0) { return 0; }
     let np: pointer(ast::AstNode) = ast::ast_get(c.pool, idx);
     if (np.kind == ast::AST_IDENT()) {
@@ -762,7 +762,7 @@ function expr86_is_unsigned(c: pointer(Ctx86), idx: i32): i32 {
     return 0;
 }
 
-function emit86_sym_load(c: pointer(Ctx86), sp: pointer(Sym86)): void {
+unsafe function emit86_sym_load(c: pointer(Ctx86), sp: pointer(Sym86)): void {
     let w: i32 = width8086(sp.tk, sp.ptr_depth);
     let sg: i32 = signed8086(sp.tk, sp.ptr_depth);
     if (sp.is_global != 0) {
@@ -812,7 +812,7 @@ function emit86_sym_load(c: pointer(Ctx86), sp: pointer(Sym86)): void {
     }
 }
 
-function emit86_sym_store_ax(c: pointer(Ctx86), sp: pointer(Sym86)): void {
+unsafe function emit86_sym_store_ax(c: pointer(Ctx86), sp: pointer(Sym86)): void {
     let w: i32 = width8086(sp.tk, sp.ptr_depth);
     if (sp.is_global != 0) {
         if (w == 1) { b86_str(c.ab, "    mov [mtm_g_"); }
@@ -836,7 +836,7 @@ function emit86_sym_store_ax(c: pointer(Ctx86), sp: pointer(Sym86)): void {
     else { b86_str(c.ab, "], ax\n"); }
 }
 
-function emit86_expr(c: pointer(Ctx86), idx: i32): void {
+unsafe function emit86_expr(c: pointer(Ctx86), idx: i32): void {
     if (idx < 0 || c.failed != 0) { return; }
     let np: pointer(ast::AstNode) = ast::ast_get(c.pool, idx);
 
@@ -1092,12 +1092,12 @@ function emit86_expr(c: pointer(Ctx86), idx: i32): void {
     }
 }
 
-function is_ident_ch(ch: i32): i32 {
+unsafe function is_ident_ch(ch: i32): i32 {
     if ((ch >= 97 && ch <= 122) || (ch >= 65 && ch <= 90) || (ch >= 48 && ch <= 57) || ch == 95) { return 1; }
     return 0;
 }
 
-function emit86_inline_asm(c: pointer(Ctx86), np: pointer(ast::AstNode)): void {
+unsafe function emit86_inline_asm(c: pointer(Ctx86), np: pointer(ast::AstNode)): void {
     let off: i32 = np.text_off;
     let len: i32 = np.text_len;
     let i: i32 = 0;
@@ -1145,7 +1145,7 @@ function emit86_inline_asm(c: pointer(Ctx86), np: pointer(ast::AstNode)): void {
     }
 }
 
-function emit86_stmt(c: pointer(Ctx86), idx: i32): void {
+unsafe function emit86_stmt(c: pointer(Ctx86), idx: i32): void {
     if (idx < 0 || c.failed != 0) { return; }
     let np: pointer(ast::AstNode) = ast::ast_get(c.pool, idx);
 
@@ -1295,7 +1295,7 @@ function emit86_stmt(c: pointer(Ctx86), idx: i32): void {
     }
 }
 
-function count_local_bytes(pool: pointer(ast::AstPool), src: pointer(byte), tl: pointer(lexer::TokenList), idx: i32): i32 {
+unsafe function count_local_bytes(pool: pointer(ast::AstPool), src: pointer(byte), tl: pointer(lexer::TokenList), idx: i32): i32 {
     if (idx < 0) { return 0; }
     let np: pointer(ast::AstNode) = ast::ast_get(pool, idx);
     if (np.kind == ast::AST_VAR_DECL()) {
@@ -1322,7 +1322,7 @@ function count_local_bytes(pool: pointer(ast::AstPool), src: pointer(byte), tl: 
     return 0;
 }
 
-function emit86_func(c: pointer(Ctx86), idx: i32, fn_num: i32): void {
+unsafe function emit86_func(c: pointer(Ctx86), idx: i32, fn_num: i32): void {
     let np: pointer(ast::AstNode) = ast::ast_get(c.pool, idx);
     let saved_syms: i32 = c.sym_count;
     c.fn_idx = fn_num;
@@ -1392,7 +1392,7 @@ function emit86_func(c: pointer(Ctx86), idx: i32, fn_num: i32): void {
     c.sym_count = saved_syms;
 }
 
-public function emit8086_program(src: pointer(byte), tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool), prog: i32, path: pointer(byte), out_ab: pointer(RomAsmBuf)): i32 {
+public unsafe function emit8086_program(src: pointer(byte), tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool), prog: i32, path: pointer(byte), out_ab: pointer(RomAsmBuf)): i32 {
     let pp: pointer(ast::AstNode) = ast::ast_get(pool, prog);
     let has_main: i32 = 0;
     let cur: i32 = pp.child_head;
@@ -1518,7 +1518,7 @@ public function emit8086_program(src: pointer(byte), tl: pointer(lexer::TokenLis
 // Platform: NASM assemble, 0xE000 data budget & 64KB checksum
 // ============================================================
 
-function b86_copy_lit(dst: pointer(byte), pos: i32, cap: i32, lit: String): i32 {
+unsafe function b86_copy_lit(dst: pointer(byte), pos: i32, cap: i32, lit: String): i32 {
     let n: i32 = stdio::str_len(lit);
     let i: i32 = 0;
     while (i < n && pos + i + 1 < cap) {
@@ -1529,7 +1529,7 @@ function b86_copy_lit(dst: pointer(byte), pos: i32, cap: i32, lit: String): i32 
     return pos + i;
 }
 
-function b86_copy_cstr(dst: pointer(byte), pos: i32, cap: i32, s: pointer(byte)): i32 {
+unsafe function b86_copy_cstr(dst: pointer(byte), pos: i32, cap: i32, s: pointer(byte)): i32 {
     let i: i32 = 0;
     while (cast(i32, dereference(s + i)) != 0 && pos + i + 1 < cap) {
         dereference(dst + (pos + i)) = dereference(s + i);
@@ -1539,7 +1539,7 @@ function b86_copy_cstr(dst: pointer(byte), pos: i32, cap: i32, s: pointer(byte))
     return pos + i;
 }
 
-function b86_getenv(name: String, out: pointer(byte), cap: i32): i32 {
+unsafe function b86_getenv(name: String, out: pointer(byte), cap: i32): i32 {
     let nb: char[64];
     let _ = b86_copy_lit(address(nb[0]), 0, 64, name);
     let r: u32 = GetEnvironmentVariableA(address(nb[0]), out, cast(u32, cap));
@@ -1550,13 +1550,13 @@ function b86_getenv(name: String, out: pointer(byte), cap: i32): i32 {
     return cast(i32, r);
 }
 
-function b86_file_exists(path: pointer(byte)): i32 {
+unsafe function b86_file_exists(path: pointer(byte)): i32 {
     let attr: u32 = GetFileAttributesA(path);
     if (attr == cast(u32, 0xffffffff)) { return 0; }
     return 1;
 }
 
-function b86_find_nasm(out: pointer(byte), cap: i32): void {
+unsafe function b86_find_nasm(out: pointer(byte), cap: i32): void {
     if (b86_getenv("MATUM_NASM", out, cap) > 0) { return; }
     let eb: char[1024];
     if (b86_getenv("LOCALAPPDATA", address(eb[0]), 1024) > 0) {
@@ -1572,7 +1572,7 @@ function b86_find_nasm(out: pointer(byte), cap: i32): void {
     let _ = b86_copy_lit(out, 0, cap, "nasm");
 }
 
-function b86_write_all(path: pointer(byte), data: pointer(byte), len: i32): i32 {
+unsafe function b86_write_all(path: pointer(byte), data: pointer(byte), len: i32): i32 {
     let wh: int = sys::sys_file_open_write(path);
     if (wh == -1) { return 0; }
     let written: i32 = 0;
@@ -1588,7 +1588,7 @@ function b86_write_all(path: pointer(byte), data: pointer(byte), len: i32): i32 
     return 1;
 }
 
-function b86_read_bin(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
+unsafe function b86_read_bin(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
     let h: usize = CreateFileA(path, cast(u32, 0x80000000), cast(u32, 1), null, cast(u32, 3), cast(u32, 0x80), cast(usize, 0));
     if (h == cast(usize, -1)) { return null; }
     let cap: i32 = 70000;
@@ -1606,7 +1606,7 @@ function b86_read_bin(path: pointer(byte), out_len: pointer(i32)): pointer(byte)
     return buf;
 }
 
-function b86_run_nasm(nasm: pointer(byte), asm_path: pointer(byte), bin_path: pointer(byte)): i32 {
+unsafe function b86_run_nasm(nasm: pointer(byte), asm_path: pointer(byte), bin_path: pointer(byte)): i32 {
     let cmd: char[4096];
     let p: i32 = b86_copy_lit(address(cmd[0]), 0, 4096, "cmd /c \"\"");
     p = b86_copy_cstr(address(cmd[0]), p, 4096, nasm);
@@ -1618,7 +1618,7 @@ function b86_run_nasm(nasm: pointer(byte), asm_path: pointer(byte), bin_path: po
     return sys::sys_exec_ptr(address(cmd[0]));
 }
 
-public function rom8086_build(ab: pointer(RomAsmBuf), asm_path: pointer(byte), bin_path: pointer(byte), asm_only: i32, src_path: pointer(byte)): i32 {
+public unsafe function rom8086_build(ab: pointer(RomAsmBuf), asm_path: pointer(byte), bin_path: pointer(byte), asm_only: i32, src_path: pointer(byte)): i32 {
     let nasm: char[1024];
     b86_find_nasm(address(nasm[0]), 1024);
 

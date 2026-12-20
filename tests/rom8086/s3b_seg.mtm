@@ -25,7 +25,7 @@ let msg: i8[4];
 
 // 把 vid_ch 写到文本显存的 vid_off 处。显存段基址是 0xB800，与数据段无关，
 // 所以必须用段超越 [es:di] —— 这是本用例的核心能力。
-function video_put(): void {
+unsafe function video_put(): void {
     asm {
         push es
         push di
@@ -40,7 +40,7 @@ function video_put(): void {
 }
 
 // 调 VGA BIOS 的 POST 入口，让它装 IVT。保护寄存器是必须的（见文件头坑 1）。
-function vga_post(): void {
+unsafe function vga_post(): void {
     asm {
         push bp
         push bx
@@ -58,7 +58,7 @@ function vga_post(): void {
     }
 }
 
-function main(): int {
+unsafe function main(): int {
     vga_post();
 
     // 1 IVT[0x10] 非零：证明 VGA ROM 真的把中断向量装上来了，

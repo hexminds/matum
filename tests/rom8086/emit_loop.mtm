@@ -9,7 +9,7 @@ function add(a: int, b: int): int {
     return a + b;
 }
 
-function main(): int {
+unsafe function main(): int {
     let i: i16;
     i = 0;
     while (i < 3) {

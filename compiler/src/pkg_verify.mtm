@@ -27,11 +27,11 @@ public struct Sha256Ctx {
     buf_len: i32;
 }
 
-function rotr32(x: u32, n: i32): u32 {
+unsafe function rotr32(x: u32, n: i32): u32 {
     return (x >> cast(u32, n)) | (x << cast(u32, 32 - n));
 }
 
-function fill_sha_k(k: pointer(u32)): void {
+unsafe function fill_sha_k(k: pointer(u32)): void {
     dereference(k + 0) = cast(u32, 0x428a2f98);
     dereference(k + 1) = cast(u32, 0x71374491);
     dereference(k + 2) = cast(u32, 0xb5c0fbcf);
@@ -98,7 +98,7 @@ function fill_sha_k(k: pointer(u32)): void {
     dereference(k + 63) = cast(u32, 0xc67178f2);
 }
 
-function sha256_compress(ctx: pointer(Sha256Ctx), block: pointer(byte)): void {
+unsafe function sha256_compress(ctx: pointer(Sha256Ctx), block: pointer(byte)): void {
     let w: u32[64];
     let k: u32[64];
     fill_sha_k(address(k[0]));
@@ -160,7 +160,7 @@ function sha256_compress(ctx: pointer(Sha256Ctx), block: pointer(byte)): void {
     dereference(ctx.h + 7) = dereference(ctx.h + 7) + h;
 }
 
-public function sha256_init(ctx: pointer(Sha256Ctx)): void {
+public unsafe function sha256_init(ctx: pointer(Sha256Ctx)): void {
     ctx.h = cast(pointer(u32), malloc(cast(usize, 32)));
     ctx.buf = malloc(cast(usize, 64));
     dereference(ctx.h + 0) = cast(u32, 0x6a09e667);
@@ -175,7 +175,7 @@ public function sha256_init(ctx: pointer(Sha256Ctx)): void {
     ctx.buf_len = 0;
 }
 
-public function sha256_update(ctx: pointer(Sha256Ctx), data: pointer(byte), len: i32): void {
+public unsafe function sha256_update(ctx: pointer(Sha256Ctx), data: pointer(byte), len: i32): void {
     let p: pointer(byte) = data;
     let rem: i32 = len;
     ctx.total = ctx.total + cast(u64, len);
@@ -197,7 +197,7 @@ public function sha256_update(ctx: pointer(Sha256Ctx), data: pointer(byte), len:
     }
 }
 
-public function sha256_final(ctx: pointer(Sha256Ctx), out: pointer(byte)): void {
+public unsafe function sha256_final(ctx: pointer(Sha256Ctx), out: pointer(byte)): void {
     let bits: u64 = ctx.total * cast(u64, 8);
     let pad: u8[72];
     let i: i32 = 0;
@@ -233,7 +233,7 @@ public function sha256_final(ctx: pointer(Sha256Ctx), out: pointer(byte)): void 
     if (ctx.buf != null) { free(ctx.buf); ctx.buf = null; }
 }
 
-function digest_to_hex(digest: pointer(byte), out_hex: pointer(byte)): void {
+unsafe function digest_to_hex(digest: pointer(byte), out_hex: pointer(byte)): void {
     let i: i32 = 0;
     while (i < 32) {
         let b: i32 = cast(i32, dereference(digest + i)) & 255;
@@ -250,7 +250,7 @@ function digest_to_hex(digest: pointer(byte), out_hex: pointer(byte)): void {
     dereference(out_hex + 64) = cast(byte, 0);
 }
 
-public function sha256_hex(data: pointer(byte), len: i32, out_hex: pointer(byte)): void {
+public unsafe function sha256_hex(data: pointer(byte), len: i32, out_hex: pointer(byte)): void {
     let ctx: Sha256Ctx;
     let digest: u8[32];
     sha256_init(address(ctx));
@@ -276,13 +276,13 @@ struct CkWalk {
     ok: i32;
 }
 
-function ck_entry_at(base: pointer(CkEntry), idx: i32): pointer(CkEntry) {
+unsafe function ck_entry_at(base: pointer(CkEntry), idx: i32): pointer(CkEntry) {
     let bp: pointer(byte) = cast(pointer(byte), base);
     let off: usize = cast(usize, idx) * size_of(CkEntry);
     return cast(pointer(CkEntry), bp + off);
 }
 
-function ck_list_add(w: pointer(CkWalk), rel: pointer(byte), sz: u64, hex: pointer(byte)): i32 {
+unsafe function ck_list_add(w: pointer(CkWalk), rel: pointer(byte), sz: u64, hex: pointer(byte)): i32 {
     if (w.count >= w.cap) {
         let ncap: i32 = 16;
         if (w.cap > 0) { ncap = w.cap * 2; }
@@ -307,7 +307,7 @@ function ck_list_add(w: pointer(CkWalk), rel: pointer(byte), sz: u64, hex: point
     return 1;
 }
 
-function ck_read_bytes(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
+unsafe function ck_read_bytes(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
     let h: usize = CreateFileA(path, cast(u32, 0x80000000), cast(u32, 1), null, cast(u32, 3), cast(u32, 0x80), cast(usize, 0));
     if (h == cast(usize, -1)) { return null; }
     let cap: i32 = 4096;
@@ -344,7 +344,7 @@ function ck_read_bytes(path: pointer(byte), out_len: pointer(i32)): pointer(byte
     return buf;
 }
 
-function ck_join_rel(out: pointer(byte), rel_dir: pointer(byte), name: pointer(byte)): void {
+unsafe function ck_join_rel(out: pointer(byte), rel_dir: pointer(byte), name: pointer(byte)): void {
     let pos: i32 = 0;
     if (cast(i32, dereference(rel_dir)) != 0) {
         let i: i32 = 0;
@@ -365,7 +365,7 @@ function ck_join_rel(out: pointer(byte), rel_dir: pointer(byte), name: pointer(b
     dereference(out + pos) = cast(byte, 0);
 }
 
-function ck_join_abs(out: pointer(byte), dir: pointer(byte), tail: pointer(byte)): void {
+unsafe function ck_join_abs(out: pointer(byte), dir: pointer(byte), tail: pointer(byte)): void {
     let pos: i32 = 0;
     let i: i32 = 0;
     while (cast(i32, dereference(dir + i)) != 0 && pos < 2040) {
@@ -384,7 +384,7 @@ function ck_join_abs(out: pointer(byte), dir: pointer(byte), tail: pointer(byte)
     dereference(out + pos) = cast(byte, 0);
 }
 
-function ck_walk_dir(w: pointer(CkWalk), abs_dir: pointer(byte), rel_dir: pointer(byte)): void {
+unsafe function ck_walk_dir(w: pointer(CkWalk), abs_dir: pointer(byte), rel_dir: pointer(byte)): void {
     if (w.ok == 0) { return; }
     let pat: char[2048];
     let star: char[2];
@@ -446,7 +446,7 @@ function ck_walk_dir(w: pointer(CkWalk), abs_dir: pointer(byte), rel_dir: pointe
     let _ = FindClose(h);
 }
 
-function ck_sort_entries(items: pointer(CkEntry), count: i32): void {
+unsafe function ck_sort_entries(items: pointer(CkEntry), count: i32): void {
     let i: i32 = 1;
     while (i < count) {
         let j: i32 = i;
@@ -469,7 +469,7 @@ function ck_sort_entries(items: pointer(CkEntry), count: i32): void {
     }
 }
 
-public function checksum_tree(root: pointer(byte), out_hex: pointer(byte)): i32 {
+public unsafe function checksum_tree(root: pointer(byte), out_hex: pointer(byte)): i32 {
     if (root == null || cast(i32, dereference(root)) == 0) {
         pkg_meta::pm_diag_q1(null, 0, "cannot read directory '", root, "'");
         return 0;
@@ -557,7 +557,7 @@ public function checksum_tree(root: pointer(byte), out_hex: pointer(byte)): i32 
     return rc;
 }
 
-public function checksum_print(hex: pointer(byte)): void {
+public unsafe function checksum_print(hex: pointer(byte)): void {
     pkg_meta::pm_write_lit(-11, "sha256:");
     pkg_meta::pm_write_cstr(-11, hex);
     pkg_meta::pm_write_lit(-11, "\n");
@@ -567,7 +567,7 @@ public function checksum_print(hex: pointer(byte)): void {
 // DepVerify (ADR-0019 D4)
 // ============================================================
 
-function lock_source_key(source: pointer(byte), out: pointer(byte), cap: i32): void {
+unsafe function lock_source_key(source: pointer(byte), out: pointer(byte), cap: i32): void {
     if (pkg_meta::pm_starts_with_lit(source, "git:") != 0) {
         let p: pointer(byte) = source + 4;
         let hash: pointer(byte) = null;
@@ -597,7 +597,7 @@ function lock_source_key(source: pointer(byte), out: pointer(byte), cap: i32): v
     dereference(out + len) = cast(byte, 0);
 }
 
-public function depverify_check(m: pointer(pkg_meta::Manifest), lf: pointer(pkg_meta::LockFile), manifest_path: pointer(byte), lock_path: pointer(byte)): i32 {
+public unsafe function depverify_check(m: pointer(pkg_meta::Manifest), lf: pointer(pkg_meta::LockFile), manifest_path: pointer(byte), lock_path: pointer(byte)): i32 {
     let ok: i32 = 1;
     let spec_failed: i32 = 0;
     let mcount: i32 = lf.count;

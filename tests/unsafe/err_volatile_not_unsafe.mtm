@@ -1,0 +1,6 @@
+// volatile_read 不在 unsafe 上下文内 -> compile_error（ADR-0032 决策 1）
+function main(): int {
+    let x: u32 = 0;
+    let p: pointer(u32) = address(x);
+    return cast(i32, volatile_read(p));
+}

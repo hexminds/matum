@@ -8,7 +8,7 @@ function ret_int(): int {
     return 3.99;
 }
 
-function main(): int {
+unsafe function main(): int {
     let a: i32 = 2.75;
     print(a);                    // 2
 

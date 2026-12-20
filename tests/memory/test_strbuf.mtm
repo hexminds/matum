@@ -1,5 +1,5 @@
 // tests/memory/test_strbuf.mtm — StrBuf 与 UTF-8 校验
-function main(): int {
+unsafe function main(): int {
     let raw: pointer(byte) = alloc(8);
     let off: usize = 0;
 

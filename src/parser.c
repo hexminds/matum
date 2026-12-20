@@ -343,7 +343,8 @@ static void parse_struct_body(Parser *p, ASTNode *decl, const char *owner_name) 
                     advance(p);
                 if (current(p)->type == TOK_RBRACKET) advance(p);
             }
-            if (method_must_use && current(p)->type != TOK_FUNCTION) {
+            if (method_must_use && current(p)->type != TOK_FUNCTION &&
+                current(p)->type != TOK_UNSAFE) {
                 diag_error(p->path, htok->line, 0,
                            "must_use attribute must precede a method");
                 p->had_error = 1;
@@ -368,7 +369,7 @@ static void parse_struct_body(Parser *p, ASTNode *decl, const char *owner_name) 
             }
             continue;
         }
-        if (current(p)->type == TOK_FUNCTION) {
+        if (current(p)->type == TOK_FUNCTION || current(p)->type == TOK_UNSAFE) {
             if (!is_class) {
                 diag_error(p->path, current(p)->line, 0, "methods are only allowed in class");
                 p->had_error = 1;
@@ -1627,6 +1628,15 @@ static ASTNode *parse_block(Parser *p) {
     return block;
 }
 
+/* unsafe { ... } -- unsafe block (ADR-0032) */
+static ASTNode *parse_unsafe_block(Parser *p) {
+    Token *kw = advance(p); /* consume unsafe */
+    ASTNode *block = parse_block(p);
+    block->is_unsafe = 1;
+    block->line = kw->line;
+    return block;
+}
+
 static ASTNode *parse_static_assert(Parser *p) {
     Token *tok = advance(p);
     expect(p, TOK_LPAREN, "(");
@@ -1689,6 +1699,9 @@ static ASTNode *parse_stmt(Parser *p) {
         case TOK_ASM:
             return parse_asm(p);
 
+        case TOK_UNSAFE:
+            return parse_unsafe_block(p);
+
         case TOK_RBRACE:
         case TOK_EOF:
             return NULL;
@@ -1707,6 +1720,11 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     int is_extern = 0;
     if (current(p)->type == TOK_EXTERN) {
         is_extern = 1;
+        advance(p);
+    }
+    int is_unsafe = 0;
+    if (current(p)->type == TOK_UNSAFE) {
+        is_unsafe = 1;
         advance(p);
     }
 
@@ -1834,6 +1852,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
         decl->param_struct_names = param_struct_names;
         decl->ret_struct_name = ret_struct_name;
         decl->is_exported = is_exported;
+        decl->is_unsafe = is_unsafe;
         decl->func_type_params = func_type_params;
         decl->func_type_param_count = func_type_param_count;
         parser_pop_type_params(p, saved);
@@ -1848,6 +1867,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     decl->param_struct_names = param_struct_names;
     decl->ret_struct_name = ret_struct_name;
     decl->is_exported = is_exported;
+    decl->is_unsafe = is_unsafe;
     decl->func_type_params = func_type_params;
     decl->func_type_param_count = func_type_param_count;
     parser_pop_type_params(p, saved);
@@ -1981,9 +2001,11 @@ ASTNode *parser_parse_program(Parser *p) {
             }
         }
         if ((has_pending_naked || has_pending_interrupt) && t != TOK_HASH) {
-            int ok_target = (t == TOK_FUNCTION);
+            int ok_target = (t == TOK_FUNCTION || t == TOK_UNSAFE);
             if (!ok_target && (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
-                p->pos + 1 < p->count && p->tokens[p->pos + 1]->type == TOK_FUNCTION) {
+                p->pos + 1 < p->count &&
+                (p->tokens[p->pos + 1]->type == TOK_FUNCTION ||
+                 p->tokens[p->pos + 1]->type == TOK_UNSAFE)) {
                 ok_target = 1;
             }
             if (!ok_target) {
@@ -2064,14 +2086,14 @@ ASTNode *parser_parse_program(Parser *p) {
             const char *kw = current(p)->literal;
             advance(p);
             TokenType nt = current(p)->type;
-            if (nt != TOK_FUNCTION && nt != TOK_LET && !is_struct_or_enum_keyword(p)) {
+            if (nt != TOK_FUNCTION && nt != TOK_UNSAFE && nt != TOK_LET && !is_struct_or_enum_keyword(p)) {
                 diag_error(p->path, current(p)->line, 0,
                            "%s must precede a function, type, or global variable", kw);
                 p->had_error = 1;
                 advance(p);
                 continue;
             }
-            if (nt == TOK_FUNCTION) {
+            if (nt == TOK_FUNCTION || nt == TOK_UNSAFE) {
                 ASTNode *func = parse_func_def(p, vis != VIS_PRIVATE);
                 if (func) {
                     func->visibility = vis;
@@ -2199,7 +2221,7 @@ ASTNode *parser_parse_program(Parser *p) {
             module_declaration_allowed = 0;
             ASTNode *sa = parse_static_assert(p);
             if (sa) ast_add_stmt(program, sa);
-        } else if (t == TOK_FUNCTION || t == TOK_EXTERN) {
+        } else if (t == TOK_FUNCTION || t == TOK_EXTERN || t == TOK_UNSAFE) {
             module_declaration_allowed = 0;
             ASTNode *func = parse_func_def(p, 0);
             if (func) {

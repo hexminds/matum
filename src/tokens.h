@@ -61,6 +61,7 @@ typedef enum {
     TOK_NEW,
     TOK_DELETE,
     TOK_ASM,        /* 内联汇编: asm { ... } */
+    TOK_UNSAFE,     /* unsafe block / unsafe function marker (ADR-0032) */
 
     /* 标识符和字面量 */
     TOK_IDENT,

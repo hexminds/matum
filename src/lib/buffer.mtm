@@ -23,7 +23,7 @@
 // Returns STRING_OK() when p[0..n) is valid UTF-8, otherwise an error code.
 // On STRING_ERR_INVALID_UTF8 the failing byte index is stored through
 // error_offset (when error_offset is not null).
-function utf8_validate(p: pointer(byte), n: usize,
+unsafe function utf8_validate(p: pointer(byte), n: usize,
                        error_offset: pointer(usize)): int {
     if (n != 0 && p == null) { return STRING_ERR_INVALID_ARGUMENT(); }
 
@@ -123,7 +123,7 @@ class ByteBuffer {
 
     // Ensure capacity for at least `needed` bytes.
     // Returns 0 on failure; the buffer is then left unchanged.
-    function reserve(needed: usize): bool {
+    unsafe function reserve(needed: usize): bool {
         if (needed < 0 || needed >= 2147483647) { return 0; }
         if (needed <= self.capacity) { return 1; }
 
@@ -172,7 +172,7 @@ class ByteBuffer {
     }
 
     // Byte at index; -1 when out of range.
-    function byte_at(i: usize): int {
+    unsafe function byte_at(i: usize): int {
         if (i >= self.length) { return -1; }
         return dereference(self.data + i);
     }
@@ -219,7 +219,7 @@ class StrBuf {
         return self.length == 0;
     }
 
-    function reserve(needed: usize): bool {
+    unsafe function reserve(needed: usize): bool {
         if (needed < 0 || needed >= 2147483647) { return 0; }
         if (needed <= self.capacity) { return 1; }
 
@@ -269,7 +269,7 @@ class StrBuf {
     }
 
     // Byte at index; -1 when out of range.
-    function byte_at(i: usize): int {
+    unsafe function byte_at(i: usize): int {
         if (i >= self.length) { return -1; }
         return dereference(self.data + i);
     }
@@ -316,7 +316,7 @@ class Vec {
     }
 
     // Ensure capacity for at least `needed` elements (8 bytes each).
-    function reserve(needed: usize): bool {
+    unsafe function reserve(needed: usize): bool {
         if (needed < 0 || needed >= 268435456) { return 0; }   // 2^31 / 8
         if (needed <= self.capacity) { return 1; }
 
@@ -340,7 +340,7 @@ class Vec {
     }
 
     // Append one element. Failure leaves the vector unchanged.
-    function push(v: usize): bool {
+    unsafe function push(v: usize): bool {
         if (usize_add_overflow(self.length, 1)) { return 0; }
         if (self.reserve(self.length + 1) == 0) { return 0; }
         dereference(self.data + self.length) = v;
@@ -349,13 +349,13 @@ class Vec {
     }
 
     // Element at index; 0 when out of range.
-    function get(i: usize): usize {
+    unsafe function get(i: usize): usize {
         if (i >= self.length) { return 0; }
         return dereference(self.data + i);
     }
 
     // Overwrite element at index; 0 when out of range.
-    function set(i: usize, v: usize): bool {
+    unsafe function set(i: usize, v: usize): bool {
         if (i >= self.length) { return 0; }
         dereference(self.data + i) = v;
         return 1;

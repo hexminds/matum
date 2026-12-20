@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     with open(probe_src, "w", encoding="utf-8", newline="\n") as f:
         f.write(
             "let g_v: u16 = 0;\n"
-            "function probe(p: pointer(u16)): u16 {\n"
+            "unsafe function probe(p: pointer(u16)): u16 {\n"
             "    volatile_write(p, cast(u16, 1));\n"
             "    return volatile_read(p);\n"
             "}\n"
@@ -146,7 +146,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     with open(atomic_src, "w", encoding="utf-8", newline="\n") as f:
         f.write(
             "let g_a: u32 = 0;\n"
-            "function probe(p: pointer(u32), v: u32): u32 {\n"
+            "unsafe function probe(p: pointer(u32), v: u32): u32 {\n"
             "    atomic_store(p, v);\n"
             "    let x: u32 = atomic_load(p);\n"
             "    x = atomic_fetch_add(p, cast(u32, 1));\n"
@@ -229,7 +229,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     fs_src = os.path.join(tmp, "volatile_freestanding.mtm")
     with open(fs_src, "w", encoding="utf-8", newline="\n") as f:
         f.write(
-            "function kernel_main(): void {\n"
+            "unsafe function kernel_main(): void {\n"
             "    let p: pointer(u16) = cast(pointer(u16), 0xB8000);\n"
             "    volatile_write(p, cast(u16, 0x0F41));\n"
             "    let v: u16 = volatile_read(p);\n"
@@ -254,7 +254,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     afs_src = os.path.join(tmp, "atomic_freestanding.mtm")
     with open(afs_src, "w", encoding="utf-8", newline="\n") as f:
         f.write(
-            "function kernel_main(): void {\n"
+            "unsafe function kernel_main(): void {\n"
             "    let p: pointer(u32) = cast(pointer(u32), 0xB8000);\n"
             "    atomic_store(p, cast(u32, 0x0F41));\n"
             "    let v: u32 = atomic_fetch_add(p, cast(u32, 1));\n"
@@ -315,7 +315,7 @@ if (os.path.isfile(L2_COMPILER)
         fs_src = os.path.join(tmp, "volatile_freestanding.mtm")
         with open(fs_src, "w", encoding="utf-8", newline="\n") as f:
             f.write(
-                "function kernel_main(): void {\n"
+                "unsafe function kernel_main(): void {\n"
                 "    let p: pointer(u16) = cast(pointer(u16), 0xB8000);\n"
                 "    volatile_write(p, cast(u16, 0x0F41));\n"
                 "    let v: u16 = volatile_read(p);\n"
@@ -342,7 +342,7 @@ if (os.path.isfile(L2_COMPILER)
         with open(l2_atomic_src, "w", encoding="utf-8", newline="\n") as f:
             f.write(
                 "let g_a: u32 = 0;\n"
-                "function probe(p: pointer(u32), v: u32): u32 {\n"
+                "unsafe function probe(p: pointer(u32), v: u32): u32 {\n"
                 "    atomic_store(p, v);\n"
                 "    let x: u32 = atomic_load(p);\n"
                 "    x = atomic_fetch_add(p, cast(u32, 1));\n"
@@ -376,7 +376,7 @@ if (os.path.isfile(L2_COMPILER)
         afs_src = os.path.join(tmp, "atomic_freestanding.mtm")
         with open(afs_src, "w", encoding="utf-8", newline="\n") as f:
             f.write(
-                "function kernel_main(): void {\n"
+                "unsafe function kernel_main(): void {\n"
                 "    let p: pointer(u32) = cast(pointer(u32), 0xB8000);\n"
                 "    atomic_store(p, cast(u32, 0x0F41));\n"
                 "    let v: u32 = atomic_fetch_add(p, cast(u32, 1));\n"

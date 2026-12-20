@@ -3,7 +3,7 @@
 // 端口 0xE9 打一个 '1' 加换行，证明镜像拷进 RAM 后程序仍正常执行。
 let pad: i8[57274];
 
-function main(): int {
+unsafe function main(): int {
     asm {
         mov al, 49
         out 0xE9, al

@@ -1,5 +1,5 @@
 #[naked]
-function bad_naked(): void {
+unsafe function bad_naked(): void {
     let x: int = 1;
 }
 

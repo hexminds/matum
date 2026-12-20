@@ -1,0 +1,12 @@
+// unsafe { } 块：普通函数内通过 unsafe 块进入 unsafe 上下文做裸指针读写（ADR-0032）
+function main(): int {
+    let x: i32 = 5;
+    let p: pointer(i32) = address(x);
+    let sum: i32 = 0;
+    unsafe {
+        dereference(p) = 42;
+        sum = dereference(p);
+    }
+    print(sum);
+    return 0;
+}

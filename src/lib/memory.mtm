@@ -30,12 +30,12 @@ extern function memcmp(left: pointer(byte), right: pointer(byte),
 // ---- L1: allocation primitives ----
 
 // Allocate size bytes; returns null on failure. Contents are unspecified.
-export function alloc(size: usize): pointer(byte) {
+export unsafe function alloc(size: usize): pointer(byte) {
     return malloc(size);
 }
 
 // Free a pointer from alloc/realloc; null is accepted and ignored.
-export function dealloc(p: pointer(byte)): void {
+export unsafe function dealloc(p: pointer(byte)): void {
     if (p != null) { free(p); }
 }
 
@@ -58,25 +58,25 @@ function usize_mul_overflow(a: usize, b: usize): bool {
 // ---- L2: byte operations (zero-length-safe wrappers) ----
 // Non-zero lengths require valid pointers to accessible memory.
 
-function memory_copy(destination: pointer(byte), source: pointer(byte),
+unsafe function memory_copy(destination: pointer(byte), source: pointer(byte),
                      length: usize): pointer(byte) {
     if (length == 0) { return destination; }
     return memcpy(destination, source, length);
 }
 
-function memory_move(destination: pointer(byte), source: pointer(byte),
+unsafe function memory_move(destination: pointer(byte), source: pointer(byte),
                      length: usize): pointer(byte) {
     if (length == 0) { return destination; }
     return memmove(destination, source, length);
 }
 
-function memory_set(destination: pointer(byte), value: int,
+unsafe function memory_set(destination: pointer(byte), value: int,
                     length: usize): pointer(byte) {
     if (length == 0) { return destination; }
     return memset(destination, value, length);
 }
 
-function memory_compare(left: pointer(byte), right: pointer(byte),
+unsafe function memory_compare(left: pointer(byte), right: pointer(byte),
                         length: usize): int {
     if (length == 0) { return 0; }
     return memcmp(left, right, length);

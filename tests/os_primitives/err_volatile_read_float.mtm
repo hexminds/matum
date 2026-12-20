@@ -1,5 +1,5 @@
 let g_val: f64 = 0.0;
 
-function main(): void {
+unsafe function main(): void {
     print(volatile_read(address(g_val)));
 }

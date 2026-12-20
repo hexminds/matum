@@ -17,7 +17,7 @@ public struct TokenList {
     cap: i32;
 }
 
-public function tok_list_init(tl: pointer(TokenList)): void {
+public unsafe function tok_list_init(tl: pointer(TokenList)): void {
     tl.cap = 256;
     tl.count = 0;
     tl.kinds = cast(pointer(i32), malloc(cast(usize, tl.cap) * 4));
@@ -29,13 +29,13 @@ public function tok_list_init(tl: pointer(TokenList)): void {
 
 /* ADR-0028: 追加一个合成 token（实例符号名写在独立 buffer 中）。
  * 返回新 token 的索引；mangled 名通过 off/len 指向调用方管理的 buffer。 */
-public function tok_append(tl: pointer(TokenList), kind: i32, line: i32, col: i32,
+public unsafe function tok_append(tl: pointer(TokenList), kind: i32, line: i32, col: i32,
                            off: i32, len: i32): i32 {
     tok_push(tl, kind, line, col, off, len);
     return tl.count - 1;
 }
 
-public function tok_list_free(tl: pointer(TokenList)): void {
+public unsafe function tok_list_free(tl: pointer(TokenList)): void {
     if (tl == null) { return; }
     if (tl.kinds != null) { free(cast(pointer(byte), tl.kinds)); }
     if (tl.lines != null) { free(cast(pointer(byte), tl.lines)); }
@@ -44,7 +44,7 @@ public function tok_list_free(tl: pointer(TokenList)): void {
     if (tl.lens != null) { free(cast(pointer(byte), tl.lens)); }
 }
 
-function tok_push(tl: pointer(TokenList), kind: i32, line: i32, col: i32, off: i32, len: i32): void {
+unsafe function tok_push(tl: pointer(TokenList), kind: i32, line: i32, col: i32, off: i32, len: i32): void {
     let n: i32 = tl.count;
     let c: i32 = tl.cap;
     if (n >= c) {
@@ -64,22 +64,22 @@ function tok_push(tl: pointer(TokenList), kind: i32, line: i32, col: i32, off: i
     tl.count = n + 1;
 }
 
-function is_alpha(c: i32): i32 {
+unsafe function is_alpha(c: i32): i32 {
     if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95) { return 1; }
     return 0;
 }
 
-function is_digit(c: i32): i32 {
+unsafe function is_digit(c: i32): i32 {
     if (c >= 48 && c <= 57) { return 1; }
     return 0;
 }
 
-function is_alnum(c: i32): i32 {
+unsafe function is_alnum(c: i32): i32 {
     if (is_alpha(c) || is_digit(c)) { return 1; }
     return 0;
 }
 
-public function lex_source(src: pointer(byte), src_len: i32, tl: pointer(TokenList)): void {
+public unsafe function lex_source(src: pointer(byte), src_len: i32, tl: pointer(TokenList)): void {
     let i: i32 = 0;
     let line: i32 = 1;
     let col: i32 = 1;

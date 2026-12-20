@@ -2,7 +2,7 @@
 // 这里直接写入编译器为全局变量 value 生成的符号，验证符号内存操作数确实生效。
 let value: i32;
 
-function main(): int {
+unsafe function main(): int {
     value = 0;
     asm {
         mov eax, 1234

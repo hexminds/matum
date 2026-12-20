@@ -3,7 +3,7 @@
 let value: i32;
 let table: i32[4];
 
-function main(): int {
+unsafe function main(): int {
     asm {
         mov eax, dword [matum_g_table + rcx*4]
     }

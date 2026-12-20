@@ -1,7 +1,7 @@
 // 原子操作与内存屏障：seq_cst 最小集单线程语义
 let g_val: i32 = 10;
 
-function main(): int {
+unsafe function main(): int {
     let p: pointer(i32) = address(g_val);
     print(atomic_load(p));
     atomic_store(p, cast(i32, 20));

@@ -2,7 +2,7 @@ let global_value: i32 = 9;
 function pass_pointer(value: pointer(i32)): pointer(i32) {
     return value;
 }
-function main(): int {
+unsafe function main(): int {
     let value: i32 = 7;
     let pointer_value: pointer(i32) = address(value);
     print(dereference(pointer_value));

@@ -7,7 +7,7 @@
 // 8086 上 `int`/`i32` 都是 16 位表示，故下面的边界都用 16 位思考。
 
 // 证据通道：端口 0xE9（Bochs 的 port_e9_hack），不依赖 BIOS 中断。
-function put(ok: bool): void {
+unsafe function put(ok: bool): void {
     if (ok) {
         asm {
             mov al, 49
@@ -21,7 +21,7 @@ function put(ok: bool): void {
     }
 }
 
-function main(): int {
+unsafe function main(): int {
     // 1 加法
     put(1000 + 234 == 1234);
     // 2 减法（含结果为负）

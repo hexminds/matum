@@ -1,5 +1,5 @@
 // tests/memory/test_views.mtm — L2 memory_move 重叠拷贝 / L3 CStr / L4 StringResult
-function main(): int {
+unsafe function main(): int {
     // memory_move：目标与源重叠（右移），memmove 语义保证正确
     let buf: pointer(byte) = alloc(8);
     dereference(buf) = 65;

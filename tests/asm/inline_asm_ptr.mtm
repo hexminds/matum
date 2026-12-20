@@ -1,7 +1,7 @@
 // `ptr` 是 MASM 的写法，tatum 语法里用宽度前缀代替 —— 必须报错而不是透传。
 let value: i32;
 
-function main(): int {
+unsafe function main(): int {
     asm {
         mov eax, 1
         mov dword ptr [matum_g_value], eax

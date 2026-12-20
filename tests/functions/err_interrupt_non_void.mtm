@@ -1,5 +1,5 @@
 #[interrupt]
-function bad_isr(): int {
+unsafe function bad_isr(): int {
     return 0;
 }
 

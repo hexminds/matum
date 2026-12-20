@@ -13,7 +13,7 @@ let counter: int = 0;
 let table: i8[8];
 let words: u16[4];
 
-function put(ok: bool): void {
+unsafe function put(ok: bool): void {
     if (ok) {
         asm {
             mov al, 49
@@ -41,7 +41,7 @@ function sum_table(n: int): int {
     return s;
 }
 
-function main(): int {
+unsafe function main(): int {
     // 1 初值拷贝：ROM 里的镜像要真的落到 RAM 数据段
     put(seed == 0x5A5A);
 

@@ -1,0 +1,7 @@
+// extern 函数调用不在 unsafe 上下文内 -> compile_error（ADR-0032 决策 2）
+extern function sys_exit(code: i32): void;
+
+function main(): int {
+    sys_exit(0);
+    return 0;
+}

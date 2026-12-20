@@ -1,7 +1,7 @@
 // 全局指针解引用赋值/读取宽度回归（BUG：dereference(pointer(u8)) 曾发射 8 字节 mov qword）
 let g_byte_ptr: pointer(u8) = null;
 
-function main(): int {
+unsafe function main(): int {
     let buf: u8[8];
     g_byte_ptr = address(buf[0]);
     buf[0] = 0xAA;

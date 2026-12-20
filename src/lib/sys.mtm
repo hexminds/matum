@@ -48,7 +48,7 @@ function is_ws(c: i32): i32 {
 }
 
 // Return the number of command-line arguments (including argv[0]).
-export function sys_argc(): i32 {
+export unsafe function sys_argc(): i32 {
     let p: pointer(byte) = GetCommandLineA();
     if (p == null) { return 0; }
     let i: i32 = 0;
@@ -78,7 +78,7 @@ export function sys_argc(): i32 {
 
 // Copy argument `index` (0-based) into `out_buf` (null-terminated).
 // Returns copied byte length, or -1 if `index` is out of range.
-export function sys_argv(index: i32, out_buf: char[], max_len: i32): i32 {
+export unsafe function sys_argv(index: i32, out_buf: char[], max_len: i32): i32 {
     if (index < 0 || max_len <= 0) { return -1; }
     let p: pointer(byte) = GetCommandLineA();
     if (p == null) { return -1; }
@@ -117,7 +117,7 @@ export function sys_argv(index: i32, out_buf: char[], max_len: i32): i32 {
 }
 
 // Execute NUL-terminated command buffer `cmd_ptr` synchronously.
-export function sys_exec_ptr(cmd_ptr: pointer(byte)): i32 {
+export unsafe function sys_exec_ptr(cmd_ptr: pointer(byte)): i32 {
     let si: byte[104];
     let i: i32 = 0;
     while (i < 104) {
@@ -176,7 +176,7 @@ export function sys_exec(cmd: String): i32 {
 
 // Open an existing file for reading from a NUL-terminated byte path.
 // Returns handle as int, or -1 on failure.
-export function sys_file_open_read(path: pointer(byte)): int {
+export unsafe function sys_file_open_read(path: pointer(byte)): int {
     let h: usize = CreateFileA(
         path,
         cast(u32, 2147483648),
@@ -190,7 +190,7 @@ export function sys_file_open_read(path: pointer(byte)): int {
 }
 
 // Read up to `count` bytes from `handle` into `buf`. Returns bytes read, or -1 on error.
-export function sys_file_read(handle: int, buf: pointer(byte), count: i32): i32 {
+export unsafe function sys_file_read(handle: int, buf: pointer(byte), count: i32): i32 {
     let bytes_read: u32 = cast(u32, 0);
     let ok: i32 = ReadFile(
         cast(usize, handle),
@@ -205,7 +205,7 @@ export function sys_file_read(handle: int, buf: pointer(byte), count: i32): i32 
 
 // Open or create a file for writing from a NUL-terminated byte path.
 // Returns handle as int, or -1 on failure.
-export function sys_file_open_write(path: pointer(byte)): int {
+export unsafe function sys_file_open_write(path: pointer(byte)): int {
     let h: usize = CreateFileA(
         path,
         cast(u32, 1073741824),
@@ -219,7 +219,7 @@ export function sys_file_open_write(path: pointer(byte)): int {
 }
 
 // Write up to `count` bytes from `buf` to `handle`. Returns bytes written, or -1 on error.
-export function sys_file_write(handle: int, buf: pointer(byte), count: i32): i32 {
+export unsafe function sys_file_write(handle: int, buf: pointer(byte), count: i32): i32 {
     let bytes_written: u32 = cast(u32, 0);
     let ok: i32 = WriteFile(
         cast(usize, handle),
@@ -233,6 +233,6 @@ export function sys_file_write(handle: int, buf: pointer(byte), count: i32): i32
 }
 
 // Close an open file handle.
-export function sys_file_close(handle: int): int {
+export unsafe function sys_file_close(handle: int): int {
     return CloseHandle(cast(usize, handle));
 }

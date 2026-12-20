@@ -2,7 +2,7 @@
 // 这套写法（ADR-0013 §5）。x64 目标必须报错，不能透传给汇编器。
 let value: i32;
 
-function main(): int {
+unsafe function main(): int {
     asm {
         mov al, [es:0]
     }

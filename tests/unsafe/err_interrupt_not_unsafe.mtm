@@ -1,0 +1,5 @@
+// #[interrupt] 定义必须标记为 unsafe function（ADR-0032 决策 2）
+#[interrupt]
+function isr(): void {
+    return;
+}

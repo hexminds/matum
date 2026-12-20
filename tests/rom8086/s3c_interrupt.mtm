@@ -6,7 +6,7 @@
 let isr_count: u16 = 0;
 
 #[naked]
-function naked_8086(): void {
+unsafe function naked_8086(): void {
     asm {
         mov al, 49
         out 0xE9, al
@@ -15,11 +15,11 @@ function naked_8086(): void {
 }
 
 #[interrupt]
-function isr_60(): void {
+unsafe function isr_60(): void {
     isr_count = isr_count + 1;
 }
 
-function main(): int {
+unsafe function main(): int {
     naked_8086();
 
     asm {

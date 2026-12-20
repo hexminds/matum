@@ -130,6 +130,7 @@ typedef struct ASTNode {
     int is_must_use;        /* #[must_use] on function / extern / struct / class */
     int is_naked;           /* #[naked] on function */
     int is_interrupt;       /* #[interrupt] on function */
+    int is_unsafe;          /* 1 = unsafe function (body is always unsafe context) */
     int line;               /* 源码行号（0 = 未知），仅用于诊断定位 */
 
     /* AST_PROGRAM, AST_BLOCK */

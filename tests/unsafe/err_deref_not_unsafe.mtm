@@ -1,0 +1,7 @@
+// 裸指针解引用不在 unsafe 上下文内 -> compile_error（ADR-0032 决策 1）
+function main(): int {
+    let x: i32 = 5;
+    let p: pointer(i32) = address(x);
+    print(dereference(p));
+    return 0;
+}

@@ -1,7 +1,7 @@
 // 块注释必须闭合；未闭合时按块内行号报错。
 let value: i32;
 
-function main(): int {
+unsafe function main(): int {
     asm {
         mov eax, 1
         /* 注释没有闭合

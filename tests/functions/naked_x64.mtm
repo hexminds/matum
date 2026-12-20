@@ -1,5 +1,5 @@
 #[naked]
-function noop_naked(): void {
+unsafe function noop_naked(): void {
     asm {
         ret
     }

@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     k_asm = os.path.join(tmp, "kernel_min.asm")
     with open(k_src, "w", encoding="utf-8") as f:
         f.write(
-            "function kernel_main(): i64 {\n"
+            "unsafe function kernel_main(): i64 {\n"
             "    let vga: pointer(u16) = cast(pointer(u16), 0xB8000);\n"
             "    dereference(vga) = cast(u16, 0x0F41);\n"
             "    return 42;\n"
@@ -159,10 +159,10 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     with open(i_src, "w", encoding="utf-8") as f:
         f.write(
             "#[naked]\n"
-            "function isr_stub(): void {\n"
+            "unsafe function isr_stub(): void {\n"
             "    asm { cli; hlt }\n"
             "}\n"
-            "function pic_eoi(): void {\n"
+            "unsafe function pic_eoi(): void {\n"
             "    asm { mov dx, 20h; mov al, 20h; out dx, al }\n"
             "}\n"
             "function kernel_main(): void {\n"
@@ -191,7 +191,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     with open(irq_src, "w", encoding="utf-8") as f:
         f.write(
             "#[interrupt]\n"
-            "function irq_noop(): void {\n"
+            "unsafe function irq_noop(): void {\n"
             "    return;\n"
             "}\n"
         )

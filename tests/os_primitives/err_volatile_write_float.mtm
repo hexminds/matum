@@ -1,5 +1,5 @@
 let g_val: f64 = 0.0;
 
-function main(): void {
+unsafe function main(): void {
     volatile_write(address(g_val), 0.0);
 }

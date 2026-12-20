@@ -169,6 +169,7 @@ typedef struct {
     int while_labels[32][2];
     int while_defer_bases[32];
     int scope_depth;
+    int unsafe_depth;
     ASTNode *defer_stmts[128];
     int defer_scopes[128];
     int defer_count;
@@ -470,6 +471,18 @@ static int is_intrinsic(const char *name) {
            strcmp(name, "__file_write") == 0 ||
            strcmp(name, "read_file_arg") == 0 ||
            strcmp(name, "volatile_read") == 0 ||
+           strcmp(name, "volatile_write") == 0 ||
+           strcmp(name, "atomic_load") == 0 ||
+           strcmp(name, "atomic_store") == 0 ||
+           strcmp(name, "atomic_fetch_add") == 0 ||
+           strcmp(name, "atomic_exchange") == 0 ||
+           strcmp(name, "atomic_compare_exchange") == 0 ||
+           strcmp(name, "memory_barrier") == 0;
+}
+
+/* unsafe intrinsics (ADR-0032 decision 2): volatile/atomic/memory_barrier require unsafe context */
+static int is_unsafe_intrinsic(const char *name) {
+    return strcmp(name, "volatile_read") == 0 ||
            strcmp(name, "volatile_write") == 0 ||
            strcmp(name, "atomic_load") == 0 ||
            strcmp(name, "atomic_store") == 0 ||
@@ -2140,6 +2153,10 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
     }
 
     if (strcmp(node->unary_op, "dereference") == 0) {
+        if (cx->unsafe_depth < 1) {
+            irgen_error_at(node, "'dereference' requires an unsafe block or function");
+            return ir_imm(0, TYPE_I32);
+        }
         VarType pointer_type = expr_type_cx(cx, node->unary_expr);
         if (!type_is_pointer(pointer_type)) {
             char msg[128];
@@ -2393,6 +2410,13 @@ static IrOperand lower_memory_barrier(GenCtx *cx, ASTNode *node) {
 static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
     const char *name = node->call_name;
 
+    if (is_unsafe_intrinsic(name) && cx->unsafe_depth < 1) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "'%s' requires an unsafe block or function", name);
+        irgen_error_at(node, msg);
+        return ir_imm(0, TYPE_I32);
+    }
+
     if (strcmp(name, "volatile_read") == 0)
         return lower_volatile_read(cx, node);
     if (strcmp(name, "volatile_write") == 0)
@@ -2445,9 +2469,16 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
     if (!decl && strcmp(name, "read_file_arg") != 0)
         return ir_imm(0, TYPE_I32);
 
-    if (decl && decl->type == AST_EXTERN_DECL && decl->is_extern_decl == 1 &&
-        decl->func_ret_type == TYPE_STRUCT) {
-        irgen_error_at(node, "struct by value is not supported for extern functions");
+    if (decl && decl->type == AST_EXTERN_DECL && decl->is_extern_decl == 1) {
+        if (cx->unsafe_depth < 1) {
+            char msg[160];
+            snprintf(msg, sizeof(msg),
+                     "calling extern function '%s' requires an unsafe block or function",
+                     name);
+            irgen_error_at(node, msg);
+        }
+        if (decl->func_ret_type == TYPE_STRUCT)
+            irgen_error_at(node, "struct by value is not supported for extern functions");
     }
 
     return lower_call(cx, decl, decl ? NULL : name, ir_none(),
@@ -2952,6 +2983,10 @@ static void lower_field_assign(GenCtx *cx, ASTNode *node) {
 }
 
 static void lower_deref_assign(GenCtx *cx, ASTNode *node) {
+    if (cx->unsafe_depth < 1) {
+        irgen_error_at(node, "'dereference' requires an unsafe block or function");
+        return;
+    }
     VarType pointer_type = expr_type_cx(cx, node->deref_target);
     if (!type_is_pointer(pointer_type)) {
         irgen_error_at(node, "dereference assignment requires a pointer");
@@ -3336,6 +3371,8 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
     switch (node->type) {
         case AST_BLOCK: {
             cx->scope_depth++;
+            if (node->is_unsafe)
+                cx->unsafe_depth++;
             for (int i = 0; i < node->stmt_count; i++)
                 lower_stmt(cx, node->stmts[i]);
             int pop_to = cx->defer_count;
@@ -3343,6 +3380,8 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
                 pop_to--;
             emit_defer_slice(cx, pop_to);
             cx->defer_count = pop_to;
+            if (node->is_unsafe)
+                cx->unsafe_depth--;
             cx->scope_depth--;
             break;
         }
@@ -3432,6 +3471,10 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
             check_static_assert(node);
             break;
         case AST_ASM: {
+            if (cx->unsafe_depth < 1) {
+                irgen_error_at(node, "'asm' requires an unsafe block or function");
+                break;
+            }
             IrInstr *in = ir_emit(cx->fn, IR_ASM);
             in->text = node->value;
             in->line = node->line;   /* 'asm' 关键字所在行，backend 据此换算块内行号 */
@@ -3482,6 +3525,10 @@ static void lower_function(ASTNode *decl, int from_input) {
     fn->is_exported = decl->is_exported;
     fn->is_naked = decl->is_naked;
     fn->is_interrupt = decl->is_interrupt;
+    if (decl->is_naked && !decl->is_unsafe)
+        irgen_error_at(decl, "'#[naked]' function must be declared 'unsafe function'");
+    if (decl->is_interrupt && !decl->is_unsafe)
+        irgen_error_at(decl, "'#[interrupt]' function must be declared 'unsafe function'");
 
     fn->ret_type = decl->func_ret_type;
     fn->ret_struct = decl->ret_struct_name;
@@ -3498,6 +3545,7 @@ static void lower_function(ASTNode *decl, int from_input) {
     GenCtx cx;
     genctx_init(&cx, fn);
     cx.ret_type = decl->func_ret_type;
+    cx.unsafe_depth = decl->is_unsafe ? 1 : 0;
     if (decl->ret_struct_name)
         snprintf(cx.ret_struct, sizeof(cx.ret_struct), "%s", decl->ret_struct_name);
 

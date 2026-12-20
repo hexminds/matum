@@ -1,0 +1,13 @@
+// 嵌套 unsafe 上下文：unsafe function 内 unsafe { } 块深度叠加（ADR-0032）
+unsafe function main(): int {
+    let x: i32 = 1;
+    let p: pointer(i32) = address(x);
+    unsafe {
+        dereference(p) = dereference(p) + 1;
+        unsafe {
+            dereference(p) = dereference(p) * 10;
+        }
+    }
+    print(dereference(p));
+    return 0;
+}

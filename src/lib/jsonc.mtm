@@ -194,7 +194,7 @@ class JsonParser {
     }
 
     // 读取字符串字面量，inner 为不含两侧引号的原始切片
-    function read_string(inner: pointer(String)): int {
+    unsafe function read_string(inner: pointer(String)): int {
         self.advance();  // 开引号
         let start: int = self.pos;
         while (1) {
@@ -502,7 +502,7 @@ class JsonParser {
 // ---------------------------------------------------------------- 公共 API
 
 // 解析 JSONC 文本。失败返回 null，并写入错误码（以及出错的行/列，可为 null）。
-export function jsonc_parse(text: String, err_out: pointer(int),
+export unsafe function jsonc_parse(text: String, err_out: pointer(int),
                             line_out: pointer(int),
                             col_out: pointer(int)): pointer(JsonValue) {
     let p: pointer(JsonParser) = new JsonParser(text);
@@ -659,7 +659,7 @@ export function jsonc_number_is_integer(v: pointer(JsonValue)): int {
 }
 
 // 把整数形式的数字取成 int。成功返回 1；非整数或超出 int 范围返回 0。
-export function jsonc_number_as_int(v: pointer(JsonValue), out_val: pointer(int)): int {
+export unsafe function jsonc_number_as_int(v: pointer(JsonValue), out_val: pointer(int)): int {
     if (v == null) { return 0; }
     let node: pointer(JsonValue) = v;
     if (node.kind != JsonType::NUMBER_V) { return 0; }

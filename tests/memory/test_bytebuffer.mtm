@@ -1,5 +1,5 @@
 // tests/memory/test_bytebuffer.mtm — ByteBuffer 拥有型容器
-function main(): int {
+unsafe function main(): int {
     let b: ByteBuffer;
     b.init();
     print(b.is_empty());

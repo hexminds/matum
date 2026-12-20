@@ -10,7 +10,7 @@ let g_last_lit_len: i32 = 0;
 let g_raw_buf: char[512];
 let g_raw_len: i32 = 0;
 
-public function diag_reset(): void {
+public unsafe function diag_reset(): void {
     g_error_count = 0;
     g_last_line = 0;
     g_last_col = 0;
@@ -21,11 +21,11 @@ public function diag_reset(): void {
     g_raw_len = 0;
 }
 
-public function diag_error_count(): i32 {
+public unsafe function diag_error_count(): i32 {
     return g_error_count;
 }
 
-public function diag_error(line: i32, col: i32, msg: String): void {
+public unsafe function diag_error(line: i32, col: i32, msg: String): void {
     g_error_count = g_error_count + 1;
     if (g_error_count == 1) {
         g_last_line = line;
@@ -38,7 +38,7 @@ public function diag_error(line: i32, col: i32, msg: String): void {
     }
 }
 
-public function diag_error_lit(line: i32, col: i32, msg: String, buf: pointer(byte), off: i32, len: i32): void {
+public unsafe function diag_error_lit(line: i32, col: i32, msg: String, buf: pointer(byte), off: i32, len: i32): void {
     g_error_count = g_error_count + 1;
     if (g_error_count == 1) {
         g_last_line = line;
@@ -51,7 +51,7 @@ public function diag_error_lit(line: i32, col: i32, msg: String, buf: pointer(by
     }
 }
 
-public function diag_error_raw(line: i32, col: i32, buf: pointer(byte), len: i32): void {
+public unsafe function diag_error_raw(line: i32, col: i32, buf: pointer(byte), len: i32): void {
     g_error_count = g_error_count + 1;
     if (g_error_count == 1) {
         g_last_line = line;
@@ -72,34 +72,34 @@ public function diag_error_raw(line: i32, col: i32, buf: pointer(byte), len: i32
     }
 }
 
-public function diag_last_raw_buf(): pointer(byte) {
+public unsafe function diag_last_raw_buf(): pointer(byte) {
     return address(g_raw_buf[0]);
 }
 
-public function diag_last_raw_len(): i32 {
+public unsafe function diag_last_raw_len(): i32 {
     return g_raw_len;
 }
 
-public function diag_last_lit_buf(): pointer(byte) {
+public unsafe function diag_last_lit_buf(): pointer(byte) {
     return g_last_lit_buf;
 }
 
-public function diag_last_lit_off(): i32 {
+public unsafe function diag_last_lit_off(): i32 {
     return g_last_lit_off;
 }
 
-public function diag_last_lit_len(): i32 {
+public unsafe function diag_last_lit_len(): i32 {
     return g_last_lit_len;
 }
 
-public function diag_last_line(): i32 {
+public unsafe function diag_last_line(): i32 {
     return g_last_line;
 }
 
-public function diag_last_col(): i32 {
+public unsafe function diag_last_col(): i32 {
     return g_last_col;
 }
 
-public function diag_last_msg(): String {
+public unsafe function diag_last_msg(): String {
     return g_last_msg;
 }

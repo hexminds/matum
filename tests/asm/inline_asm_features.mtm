@@ -3,7 +3,7 @@
 let value: i32;
 let table: i32[4];
 
-function main(): int {
+unsafe function main(): int {
     table[0] = 10;
     table[1] = 20;
     table[2] = 30;

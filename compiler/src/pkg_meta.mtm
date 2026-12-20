@@ -15,14 +15,14 @@ extern function WriteFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesT
 // Low-level string, I/O and diagnostic helpers
 // ============================================================
 
-function pm_write_fd(fd: i32, buf: pointer(byte), len: i32): void {
+unsafe function pm_write_fd(fd: i32, buf: pointer(byte), len: i32): void {
     if (buf == null || len <= 0) { return; }
     let h: usize = GetStdHandle(fd);
     let wr: u32 = 0;
     let _ = WriteFile(h, buf, cast(u32, len), address(wr), null);
 }
 
-public function pm_write_lit(fd: i32, lit: String): void {
+public unsafe function pm_write_lit(fd: i32, lit: String): void {
     let n: i32 = stdio::str_len(lit);
     if (n <= 0) { return; }
     let tmp: pointer(byte) = malloc(cast(usize, n + 1));
@@ -37,7 +37,7 @@ public function pm_write_lit(fd: i32, lit: String): void {
     free(tmp);
 }
 
-public function pm_write_cstr(fd: i32, s: pointer(byte)): void {
+public unsafe function pm_write_cstr(fd: i32, s: pointer(byte)): void {
     if (s == null) { return; }
     let n: i32 = 0;
     while (cast(i32, dereference(s + n)) != 0) {
@@ -46,7 +46,7 @@ public function pm_write_cstr(fd: i32, s: pointer(byte)): void {
     pm_write_fd(fd, s, n);
 }
 
-public function pm_write_int(fd: i32, v: i32): void {
+public unsafe function pm_write_int(fd: i32, v: i32): void {
     let buf: char[24];
     let n: i32 = 0;
     let x: i32 = v;
@@ -74,7 +74,7 @@ public function pm_write_int(fd: i32, v: i32): void {
     pm_write_fd(fd, address(buf[0]), n);
 }
 
-public function pm_strlen(s: pointer(byte)): i32 {
+public unsafe function pm_strlen(s: pointer(byte)): i32 {
     if (s == null) { return 0; }
     let n: i32 = 0;
     while (cast(i32, dereference(s + n)) != 0) {
@@ -83,7 +83,7 @@ public function pm_strlen(s: pointer(byte)): i32 {
     return n;
 }
 
-public function pm_streq(a: pointer(byte), b: pointer(byte)): i32 {
+public unsafe function pm_streq(a: pointer(byte), b: pointer(byte)): i32 {
     if (a == null || b == null) {
         if (a == null && b == null) { return 1; }
         return 0;
@@ -99,7 +99,7 @@ public function pm_streq(a: pointer(byte), b: pointer(byte)): i32 {
     return 0;
 }
 
-public function pm_strcmp(a: pointer(byte), b: pointer(byte)): i32 {
+public unsafe function pm_strcmp(a: pointer(byte), b: pointer(byte)): i32 {
     let i: i32 = 0;
     while (1) {
         let ca: i32 = cast(i32, dereference(a + i));
@@ -111,13 +111,13 @@ public function pm_strcmp(a: pointer(byte), b: pointer(byte)): i32 {
     return 0;
 }
 
-public function pm_streq_lit(s: pointer(byte), lit: String): i32 {
+public unsafe function pm_streq_lit(s: pointer(byte), lit: String): i32 {
     if (s == null) { return 0; }
     let len: i32 = pm_strlen(s);
     return tokens::buf_eq_lit(s, 0, len, lit);
 }
 
-public function pm_starts_with_lit(s: pointer(byte), lit: String): i32 {
+public unsafe function pm_starts_with_lit(s: pointer(byte), lit: String): i32 {
     if (s == null) { return 0; }
     let n: i32 = stdio::str_len(lit);
     let i: i32 = 0;
@@ -130,7 +130,7 @@ public function pm_starts_with_lit(s: pointer(byte), lit: String): i32 {
     return 1;
 }
 
-public function pm_strndup(s: pointer(byte), len: i32): pointer(byte) {
+public unsafe function pm_strndup(s: pointer(byte), len: i32): pointer(byte) {
     let out: pointer(byte) = malloc(cast(usize, len + 1));
     if (out == null) { return null; }
     let i: i32 = 0;
@@ -142,12 +142,12 @@ public function pm_strndup(s: pointer(byte), len: i32): pointer(byte) {
     return out;
 }
 
-public function pm_strdup(s: pointer(byte)): pointer(byte) {
+public unsafe function pm_strdup(s: pointer(byte)): pointer(byte) {
     if (s == null) { return null; }
     return pm_strndup(s, pm_strlen(s));
 }
 
-function pm_strdup_lit(lit: String): pointer(byte) {
+unsafe function pm_strdup_lit(lit: String): pointer(byte) {
     let n: i32 = stdio::str_len(lit);
     let out: pointer(byte) = malloc(cast(usize, n + 1));
     if (out == null) { return null; }
@@ -160,7 +160,7 @@ function pm_strdup_lit(lit: String): pointer(byte) {
     return out;
 }
 
-public function pm_strchr(s: pointer(byte), ch: i32): pointer(byte) {
+public unsafe function pm_strchr(s: pointer(byte), ch: i32): pointer(byte) {
     if (s == null) { return null; }
     let i: i32 = 0;
     while (1) {
@@ -172,7 +172,7 @@ public function pm_strchr(s: pointer(byte), ch: i32): pointer(byte) {
     return null;
 }
 
-function pm_strrchr(s: pointer(byte), ch: i32): pointer(byte) {
+unsafe function pm_strrchr(s: pointer(byte), ch: i32): pointer(byte) {
     if (s == null) { return null; }
     let last: pointer(byte) = null;
     let i: i32 = 0;
@@ -185,7 +185,7 @@ function pm_strrchr(s: pointer(byte), ch: i32): pointer(byte) {
     return last;
 }
 
-public function pm_read_file(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
+public unsafe function pm_read_file(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
     let fh: int = sys::sys_file_open_read(path);
     if (fh == -1) { return null; }
     let cap: i32 = 65536;
@@ -215,7 +215,7 @@ public function pm_read_file(path: pointer(byte), out_len: pointer(i32)): pointe
     return src;
 }
 
-function pm_diag_prefix(path: pointer(byte), line: i32): void {
+unsafe function pm_diag_prefix(path: pointer(byte), line: i32): void {
     if (path != null && cast(i32, dereference(path)) != 0) {
         pm_write_cstr(-12, path);
         pm_write_lit(-12, ":");
@@ -227,13 +227,13 @@ function pm_diag_prefix(path: pointer(byte), line: i32): void {
     pm_write_lit(-12, " error: ");
 }
 
-public function pm_diag_1(path: pointer(byte), line: i32, msg: String): void {
+public unsafe function pm_diag_1(path: pointer(byte), line: i32, msg: String): void {
     pm_diag_prefix(path, line);
     pm_write_lit(-12, msg);
     pm_write_lit(-12, "\n");
 }
 
-public function pm_diag_q1(path: pointer(byte), line: i32, pre: String, arg1: pointer(byte), post: String): void {
+public unsafe function pm_diag_q1(path: pointer(byte), line: i32, pre: String, arg1: pointer(byte), post: String): void {
     pm_diag_prefix(path, line);
     pm_write_lit(-12, pre);
     if (arg1 != null) { pm_write_cstr(-12, arg1); }
@@ -241,7 +241,7 @@ public function pm_diag_q1(path: pointer(byte), line: i32, pre: String, arg1: po
     pm_write_lit(-12, "\n");
 }
 
-public function pm_diag_q2(path: pointer(byte), line: i32, p1: String, a1: pointer(byte), p2: String, a2: pointer(byte), p3: String): void {
+public unsafe function pm_diag_q2(path: pointer(byte), line: i32, p1: String, a1: pointer(byte), p2: String, a2: pointer(byte), p3: String): void {
     pm_diag_prefix(path, line);
     pm_write_lit(-12, p1);
     if (a1 != null) { pm_write_cstr(-12, a1); }
@@ -251,40 +251,40 @@ public function pm_diag_q2(path: pointer(byte), line: i32, p1: String, a1: point
     pm_write_lit(-12, "\n");
 }
 
-function pm_is_alpha(ch: i32): i32 {
+unsafe function pm_is_alpha(ch: i32): i32 {
     if (ch >= 97 && ch <= 122) { return 1; }
     if (ch >= 65 && ch <= 90) { return 1; }
     return 0;
 }
 
-function pm_is_digit(ch: i32): i32 {
+unsafe function pm_is_digit(ch: i32): i32 {
     if (ch >= 48 && ch <= 57) { return 1; }
     return 0;
 }
 
-function pm_is_alnum(ch: i32): i32 {
+unsafe function pm_is_alnum(ch: i32): i32 {
     if (pm_is_alpha(ch) != 0 || pm_is_digit(ch) != 0) { return 1; }
     return 0;
 }
 
-function pm_is_ident_char(ch: i32): i32 {
+unsafe function pm_is_ident_char(ch: i32): i32 {
     if (pm_is_alnum(ch) != 0 || ch == 45 || ch == 95) { return 1; }
     return 0;
 }
 
-function pm_is_hex_digit(ch: i32): i32 {
+unsafe function pm_is_hex_digit(ch: i32): i32 {
     if (pm_is_digit(ch) != 0) { return 1; }
     if (ch >= 97 && ch <= 102) { return 1; }
     if (ch >= 65 && ch <= 70) { return 1; }
     return 0;
 }
 
-function pm_is_ws(ch: i32): i32 {
+unsafe function pm_is_ws(ch: i32): i32 {
     if (ch == 32 || ch == 9 || ch == 13) { return 1; }
     return 0;
 }
 
-function pm_skip_ws_ptr(p: pointer(byte)): pointer(byte) {
+unsafe function pm_skip_ws_ptr(p: pointer(byte)): pointer(byte) {
     while (pm_is_ws(cast(i32, dereference(p))) != 0) {
         p = p + 1;
     }
@@ -295,7 +295,7 @@ function pm_skip_ws_ptr(p: pointer(byte)): pointer(byte) {
 // Shared validators (ADR-0018 D1 / ADR-0019 D2)
 // ============================================================
 
-public function pm_valid_ident(s: pointer(byte)): i32 {
+public unsafe function pm_valid_ident(s: pointer(byte)): i32 {
     if (s == null || cast(i32, dereference(s)) == 0) { return 0; }
     if (pm_is_alpha(cast(i32, dereference(s))) == 0) { return 0; }
     let i: i32 = 0;
@@ -308,7 +308,7 @@ public function pm_valid_ident(s: pointer(byte)): i32 {
     return 1;
 }
 
-public function pm_valid_package_id(s: pointer(byte)): i32 {
+public unsafe function pm_valid_package_id(s: pointer(byte)): i32 {
     if (s == null) { return 0; }
     let dot: pointer(byte) = pm_strchr(s, 46);
     if (dot == null) { return 0; }
@@ -325,7 +325,7 @@ public function pm_valid_package_id(s: pointer(byte)): i32 {
     return ok;
 }
 
-public function pm_valid_semver(s: pointer(byte)): i32 {
+public unsafe function pm_valid_semver(s: pointer(byte)): i32 {
     if (s == null || cast(i32, dereference(s)) == 0) { return 0; }
     let p: pointer(byte) = s;
     let part: i32 = 0;
@@ -356,10 +356,10 @@ public function pm_valid_semver(s: pointer(byte)): i32 {
 // DepSpec (ADR-0019 D1)
 // ============================================================
 
-public function DEPSPEC_NONE(): i32 { return 0; }
-public function DEPSPEC_PATH(): i32 { return 1; }
-public function DEPSPEC_REGISTRY(): i32 { return 2; }
-public function DEPSPEC_GIT(): i32 { return 3; }
+public unsafe function DEPSPEC_NONE(): i32 { return 0; }
+public unsafe function DEPSPEC_PATH(): i32 { return 1; }
+public unsafe function DEPSPEC_REGISTRY(): i32 { return 2; }
+public unsafe function DEPSPEC_GIT(): i32 { return 3; }
 
 public struct DepSpec {
     scheme: i32;
@@ -370,7 +370,7 @@ public struct DepSpec {
     rev: pointer(byte);
 }
 
-public function depspec_init(s: pointer(DepSpec)): void {
+public unsafe function depspec_init(s: pointer(DepSpec)): void {
     s.scheme = DEPSPEC_NONE();
     s.path = null;
     s.package_id = null;
@@ -379,7 +379,7 @@ public function depspec_init(s: pointer(DepSpec)): void {
     s.rev = null;
 }
 
-public function depspec_free(s: pointer(DepSpec)): void {
+public unsafe function depspec_free(s: pointer(DepSpec)): void {
     if (s.path != null) { free(s.path); }
     if (s.package_id != null) { free(s.package_id); }
     if (s.version_req != null) { free(s.version_req); }
@@ -388,7 +388,7 @@ public function depspec_free(s: pointer(DepSpec)): void {
     depspec_init(s);
 }
 
-function spec_err_1(spec: pointer(byte), alias: pointer(byte), path: pointer(byte), line: i32, detail: String): i32 {
+unsafe function spec_err_1(spec: pointer(byte), alias: pointer(byte), path: pointer(byte), line: i32, detail: String): i32 {
     pm_diag_prefix(path, line);
     pm_write_lit(-12, "invalid dependency spec '");
     if (spec != null) { pm_write_cstr(-12, spec); }
@@ -400,7 +400,7 @@ function spec_err_1(spec: pointer(byte), alias: pointer(byte), path: pointer(byt
     return 0;
 }
 
-function spec_err_ch(spec: pointer(byte), alias: pointer(byte), path: pointer(byte), line: i32, p1: String, ch: i32, p2: String): i32 {
+unsafe function spec_err_ch(spec: pointer(byte), alias: pointer(byte), path: pointer(byte), line: i32, p1: String, ch: i32, p2: String): i32 {
     pm_diag_prefix(path, line);
     pm_write_lit(-12, "invalid dependency spec '");
     if (spec != null) { pm_write_cstr(-12, spec); }
@@ -417,7 +417,7 @@ function spec_err_ch(spec: pointer(byte), alias: pointer(byte), path: pointer(by
     return 0;
 }
 
-function spec_err_q(spec: pointer(byte), alias: pointer(byte), path: pointer(byte), line: i32, p1: String, arg: pointer(byte), p2: String): i32 {
+unsafe function spec_err_q(spec: pointer(byte), alias: pointer(byte), path: pointer(byte), line: i32, p1: String, arg: pointer(byte), p2: String): i32 {
     pm_diag_prefix(path, line);
     pm_write_lit(-12, "invalid dependency spec '");
     if (spec != null) { pm_write_cstr(-12, spec); }
@@ -431,22 +431,22 @@ function spec_err_q(spec: pointer(byte), alias: pointer(byte), path: pointer(byt
     return 0;
 }
 
-function is_unreserved(c: i32): i32 {
+unsafe function is_unreserved(c: i32): i32 {
     if (pm_is_alnum(c) != 0 || c == 45 || c == 46 || c == 95 || c == 126) { return 1; }
     return 0;
 }
 
-function is_path_char(c: i32): i32 {
+unsafe function is_path_char(c: i32): i32 {
     if (is_unreserved(c) != 0 || c == 47) { return 1; }
     return 0;
 }
 
-function is_url_char(c: i32): i32 {
+unsafe function is_url_char(c: i32): i32 {
     if (is_unreserved(c) != 0 || c == 47 || c == 63 || c == 61 || c == 38) { return 1; }
     return 0;
 }
 
-function parse_dep_path(spec: pointer(byte), body: pointer(byte), alias: pointer(byte), path_file: pointer(byte), line: i32, out: pointer(DepSpec)): i32 {
+unsafe function parse_dep_path(spec: pointer(byte), body: pointer(byte), alias: pointer(byte), path_file: pointer(byte), line: i32, out: pointer(DepSpec)): i32 {
     if (cast(i32, dereference(body)) == 0) {
         return spec_err_1(spec, alias, path_file, line, "path must not be empty");
     }
@@ -474,7 +474,7 @@ function parse_dep_path(spec: pointer(byte), body: pointer(byte), alias: pointer
     return 1;
 }
 
-function parse_dep_registry(spec: pointer(byte), body: pointer(byte), alias: pointer(byte), path_file: pointer(byte), line: i32, out: pointer(DepSpec)): i32 {
+unsafe function parse_dep_registry(spec: pointer(byte), body: pointer(byte), alias: pointer(byte), path_file: pointer(byte), line: i32, out: pointer(DepSpec)): i32 {
     if (pm_strchr(body, 35) != null) {
         return spec_err_1(spec, alias, path_file, line, "registry spec must not contain '#'");
     }
@@ -513,7 +513,7 @@ function parse_dep_registry(spec: pointer(byte), body: pointer(byte), alias: poi
     return 1;
 }
 
-function parse_dep_git(spec: pointer(byte), body: pointer(byte), alias: pointer(byte), path_file: pointer(byte), line: i32, out: pointer(DepSpec)): i32 {
+unsafe function parse_dep_git(spec: pointer(byte), body: pointer(byte), alias: pointer(byte), path_file: pointer(byte), line: i32, out: pointer(DepSpec)): i32 {
     if (pm_starts_with_lit(body, "https://") == 0) {
         return spec_err_1(spec, alias, path_file, line, "git url must start with https://");
     }
@@ -567,7 +567,7 @@ function parse_dep_git(spec: pointer(byte), body: pointer(byte), alias: pointer(
     return 1;
 }
 
-public function depspec_parse(spec: pointer(byte), alias: pointer(byte), path: pointer(byte), line: i32, out: pointer(DepSpec)): i32 {
+public unsafe function depspec_parse(spec: pointer(byte), alias: pointer(byte), path: pointer(byte), line: i32, out: pointer(DepSpec)): i32 {
     depspec_init(out);
     if (spec == null || cast(i32, dereference(spec)) == 0) {
         return spec_err_1(spec, alias, path, line, "empty spec (expected 'path:', 'registry:' or 'git:')");
@@ -602,7 +602,7 @@ public function depspec_parse(spec: pointer(byte), alias: pointer(byte), path: p
     return rc;
 }
 
-public function depspec_print(alias: pointer(byte), s: pointer(DepSpec)): void {
+public unsafe function depspec_print(alias: pointer(byte), s: pointer(DepSpec)): void {
     pm_write_lit(-11, "spec=");
     if (alias != null) { pm_write_cstr(-11, alias); }
     pm_write_lit(-11, " scheme=");
@@ -629,7 +629,7 @@ public function depspec_print(alias: pointer(byte), s: pointer(DepSpec)): void {
     }
 }
 
-public function depspec_source_key(s: pointer(DepSpec), out: pointer(byte), cap: i32): i32 {
+public unsafe function depspec_source_key(s: pointer(DepSpec), out: pointer(byte), cap: i32): i32 {
     let kind: String = "";
     let val: pointer(byte) = null;
     if (s.scheme == DEPSPEC_PATH()) {
@@ -698,7 +698,7 @@ public struct Manifest {
     module_cap: i32;
 }
 
-public function manifest_init(m: pointer(Manifest)): void {
+public unsafe function manifest_init(m: pointer(Manifest)): void {
     m.name = null;
     m.id = null;
     m.version = null;
@@ -710,7 +710,7 @@ public function manifest_init(m: pointer(Manifest)): void {
     m.module_cap = 0;
 }
 
-function free_str_arr(arr: pointer(pointer(byte)), count: i32): void {
+unsafe function free_str_arr(arr: pointer(pointer(byte)), count: i32): void {
     if (arr == null) { return; }
     let i: i32 = 0;
     while (i < count) {
@@ -721,19 +721,19 @@ function free_str_arr(arr: pointer(pointer(byte)), count: i32): void {
     free(cast(pointer(byte), arr));
 }
 
-public function dep_at(base: pointer(ManifestDep), idx: i32): pointer(ManifestDep) {
+public unsafe function dep_at(base: pointer(ManifestDep), idx: i32): pointer(ManifestDep) {
     let bp: pointer(byte) = cast(pointer(byte), base);
     let off: usize = cast(usize, idx) * size_of(ManifestDep);
     return cast(pointer(ManifestDep), bp + off);
 }
 
-function mod_at(base: pointer(ManifestModule), idx: i32): pointer(ManifestModule) {
+unsafe function mod_at(base: pointer(ManifestModule), idx: i32): pointer(ManifestModule) {
     let bp: pointer(byte) = cast(pointer(byte), base);
     let off: usize = cast(usize, idx) * size_of(ManifestModule);
     return cast(pointer(ManifestModule), bp + off);
 }
 
-public function manifest_free(m: pointer(Manifest)): void {
+public unsafe function manifest_free(m: pointer(Manifest)): void {
     if (m.name != null) { free(m.name); }
     if (m.id != null) { free(m.id); }
     if (m.version != null) { free(m.version); }
@@ -761,7 +761,7 @@ public function manifest_free(m: pointer(Manifest)): void {
     manifest_init(m);
 }
 
-public function manifest_print(m: pointer(Manifest)): void {
+public unsafe function manifest_print(m: pointer(Manifest)): void {
     pm_write_lit(-11, "name=");
     if (m.name != null) { pm_write_cstr(-11, m.name); }
     pm_write_lit(-11, "\nid=");
@@ -773,7 +773,7 @@ public function manifest_print(m: pointer(Manifest)): void {
     pm_write_lit(-11, "\n");
 }
 
-function parse_tom_string(pp: pointer(pointer(byte)), path: pointer(byte), line: i32, field: pointer(byte)): pointer(byte) {
+unsafe function parse_tom_string(pp: pointer(pointer(byte)), path: pointer(byte), line: i32, field: pointer(byte)): pointer(byte) {
     let p: pointer(byte) = pm_skip_ws_ptr(dereference(pp));
     if (cast(i32, dereference(p)) != 34) {
         pm_diag_q1(path, line, "field '", field, "' must be a string");
@@ -808,7 +808,7 @@ function parse_tom_string(pp: pointer(pointer(byte)), path: pointer(byte), line:
     return out;
 }
 
-function add_manifest_dep(m: pointer(Manifest), alias: pointer(byte), spec: pointer(byte), line: i32): i32 {
+unsafe function add_manifest_dep(m: pointer(Manifest), alias: pointer(byte), spec: pointer(byte), line: i32): i32 {
     if (m.dep_count >= m.dep_cap) {
         let ncap: i32 = 8;
         if (m.dep_cap > 0) { ncap = m.dep_cap * 2; }
@@ -831,7 +831,7 @@ function add_manifest_dep(m: pointer(Manifest), alias: pointer(byte), spec: poin
     return 1;
 }
 
-function parse_deps_table(pp: pointer(pointer(byte)), path: pointer(byte), line: i32, m: pointer(Manifest)): i32 {
+unsafe function parse_deps_table(pp: pointer(pointer(byte)), path: pointer(byte), line: i32, m: pointer(Manifest)): i32 {
     let p: pointer(byte) = pm_skip_ws_ptr(dereference(pp));
     if (cast(i32, dereference(p)) != 123) {
         pm_diag_1(path, line, "field 'dependencies' must be an inline table");
@@ -885,7 +885,7 @@ function parse_deps_table(pp: pointer(pointer(byte)), path: pointer(byte), line:
     return 1;
 }
 
-function add_str_item(items_ptr: pointer(pointer(pointer(byte))), count_ptr: pointer(i32), cap_ptr: pointer(i32), val: pointer(byte)): i32 {
+unsafe function add_str_item(items_ptr: pointer(pointer(pointer(byte))), count_ptr: pointer(i32), cap_ptr: pointer(i32), val: pointer(byte)): i32 {
     let count: i32 = dereference(count_ptr);
     let cap: i32 = dereference(cap_ptr);
     let items: pointer(pointer(byte)) = dereference(items_ptr);
@@ -909,7 +909,7 @@ function add_str_item(items_ptr: pointer(pointer(pointer(byte))), count_ptr: poi
     return 1;
 }
 
-function parse_str_array(pp: pointer(pointer(byte)), path: pointer(byte), line: i32, field: pointer(byte), items_ptr: pointer(pointer(pointer(byte))), count_ptr: pointer(i32), cap_ptr: pointer(i32)): i32 {
+unsafe function parse_str_array(pp: pointer(pointer(byte)), path: pointer(byte), line: i32, field: pointer(byte), items_ptr: pointer(pointer(pointer(byte))), count_ptr: pointer(i32), cap_ptr: pointer(i32)): i32 {
     let p: pointer(byte) = pm_skip_ws_ptr(dereference(pp));
     if (cast(i32, dereference(p)) != 91) {
         pm_diag_q1(path, line, "field '", field, "' must be an array");
@@ -945,7 +945,7 @@ function parse_str_array(pp: pointer(pointer(byte)), path: pointer(byte), line: 
     return 1;
 }
 
-function add_manifest_module(m: pointer(Manifest), line: i32): pointer(ManifestModule) {
+unsafe function add_manifest_module(m: pointer(Manifest), line: i32): pointer(ManifestModule) {
     if (m.module_count >= m.module_cap) {
         let ncap: i32 = 8;
         if (m.module_cap > 0) { ncap = m.module_cap * 2; }
@@ -976,7 +976,7 @@ function add_manifest_module(m: pointer(Manifest), line: i32): pointer(ManifestM
     return mp;
 }
 
-function find_mod_idx(m: pointer(Manifest), name: pointer(byte)): i32 {
+unsafe function find_mod_idx(m: pointer(Manifest), name: pointer(byte)): i32 {
     let i: i32 = 0;
     while (i < m.module_count) {
         let mp: pointer(ManifestModule) = mod_at(m.modules, i);
@@ -986,7 +986,7 @@ function find_mod_idx(m: pointer(Manifest), name: pointer(byte)): i32 {
     return -1;
 }
 
-function strip_dot_slash(s: pointer(byte)): pointer(byte) {
+unsafe function strip_dot_slash(s: pointer(byte)): pointer(byte) {
     while (cast(i32, dereference(s)) == 46) {
         let c1: i32 = cast(i32, dereference(s + 1));
         if (c1 == 47 || c1 == 92) {
@@ -998,7 +998,7 @@ function strip_dot_slash(s: pointer(byte)): pointer(byte) {
     return s;
 }
 
-function dfs_mod_cycle(m: pointer(Manifest), path: pointer(byte), idx: i32, color: pointer(i32)): i32 {
+unsafe function dfs_mod_cycle(m: pointer(Manifest), path: pointer(byte), idx: i32, color: pointer(i32)): i32 {
     dereference(color + idx) = 1;
     let mp: pointer(ManifestModule) = mod_at(m.modules, idx);
     let j: i32 = 0;
@@ -1023,7 +1023,7 @@ function dfs_mod_cycle(m: pointer(Manifest), path: pointer(byte), idx: i32, colo
     return 1;
 }
 
-function validate_manifest_modules(m: pointer(Manifest), path: pointer(byte)): i32 {
+unsafe function validate_manifest_modules(m: pointer(Manifest), path: pointer(byte)): i32 {
     let ok: i32 = 1;
     let i: i32 = 0;
     while (i < m.module_count) {
@@ -1116,7 +1116,7 @@ function validate_manifest_modules(m: pointer(Manifest), path: pointer(byte)): i
     return ok;
 }
 
-public function manifest_parse(path: pointer(byte), m: pointer(Manifest)): i32 {
+public unsafe function manifest_parse(path: pointer(byte), m: pointer(Manifest)): i32 {
     manifest_init(m);
     let flen: i32 = 0;
     let text: pointer(byte) = pm_read_file(path, address(flen));
@@ -1330,7 +1330,7 @@ public function manifest_parse(path: pointer(byte), m: pointer(Manifest)): i32 {
     return ok;
 }
 
-public function manifest_check_dep_specs(m: pointer(Manifest), path: pointer(byte)): i32 {
+public unsafe function manifest_check_dep_specs(m: pointer(Manifest), path: pointer(byte)): i32 {
     let ok: i32 = 1;
     let i: i32 = 0;
     while (i < m.dep_count) {
@@ -1366,20 +1366,20 @@ public struct LockFile {
     cap: i32;
 }
 
-public function lockfile_init(lf: pointer(LockFile)): void {
+public unsafe function lockfile_init(lf: pointer(LockFile)): void {
     lf.format_version = 0;
     lf.packages = null;
     lf.count = 0;
     lf.cap = 0;
 }
 
-public function lock_pkg_at(base: pointer(LockPackage), idx: i32): pointer(LockPackage) {
+public unsafe function lock_pkg_at(base: pointer(LockPackage), idx: i32): pointer(LockPackage) {
     let bp: pointer(byte) = cast(pointer(byte), base);
     let off: usize = cast(usize, idx) * size_of(LockPackage);
     return cast(pointer(LockPackage), bp + off);
 }
 
-public function lockfile_free(lf: pointer(LockFile)): void {
+public unsafe function lockfile_free(lf: pointer(LockFile)): void {
     if (lf.packages != null) {
         let i: i32 = 0;
         while (i < lf.count) {
@@ -1395,7 +1395,7 @@ public function lockfile_free(lf: pointer(LockFile)): void {
     lockfile_init(lf);
 }
 
-public function lockfile_print(lf: pointer(LockFile)): void {
+public unsafe function lockfile_print(lf: pointer(LockFile)): void {
     pm_write_lit(-11, "version=");
     pm_write_int(-11, lf.format_version);
     pm_write_lit(-11, "\n");
@@ -1415,14 +1415,14 @@ public function lockfile_print(lf: pointer(LockFile)): void {
     }
 }
 
-function lock_key_name(idx: i32): pointer(byte) {
+unsafe function lock_key_name(idx: i32): pointer(byte) {
     if (idx == 0) { return pm_strdup_lit("name"); }
     if (idx == 1) { return pm_strdup_lit("version"); }
     if (idx == 2) { return pm_strdup_lit("source"); }
     return pm_strdup_lit("checksum");
 }
 
-function parse_lock_quoted(pp: pointer(pointer(byte)), path: pointer(byte), line: i32, field: pointer(byte)): pointer(byte) {
+unsafe function parse_lock_quoted(pp: pointer(pointer(byte)), path: pointer(byte), line: i32, field: pointer(byte)): pointer(byte) {
     let p: pointer(byte) = pm_skip_ws_ptr(dereference(pp));
     if (cast(i32, dereference(p)) != 34) {
         pm_diag_q1(path, line, "field '", field, "' must be a string");
@@ -1463,7 +1463,7 @@ function parse_lock_quoted(pp: pointer(pointer(byte)), path: pointer(byte), line
     return out;
 }
 
-function valid_lock_checksum(s: pointer(byte)): i32 {
+unsafe function valid_lock_checksum(s: pointer(byte)): i32 {
     if (s == null || pm_starts_with_lit(s, "sha256:") == 0) { return 0; }
     let h: pointer(byte) = s + 7;
     if (pm_strlen(h) != 64) { return 0; }
@@ -1476,7 +1476,7 @@ function valid_lock_checksum(s: pointer(byte)): i32 {
     return 1;
 }
 
-function valid_lock_rel_path(s: pointer(byte)): i32 {
+unsafe function valid_lock_rel_path(s: pointer(byte)): i32 {
     if (s == null || cast(i32, dereference(s)) == 0) { return 0; }
     if (cast(i32, dereference(s)) == 47) { return 0; }
     if (pm_strchr(s, 92) != null || pm_strchr(s, 58) != null) { return 0; }
@@ -1496,7 +1496,7 @@ function valid_lock_rel_path(s: pointer(byte)): i32 {
     return 1;
 }
 
-function valid_lock_https_url(s: pointer(byte), len: i32): i32 {
+unsafe function valid_lock_https_url(s: pointer(byte), len: i32): i32 {
     if (len <= 8 || pm_starts_with_lit(s, "https://") == 0) { return 0; }
     let host_start: i32 = 8;
     let slash: i32 = host_start;
@@ -1513,7 +1513,7 @@ function valid_lock_https_url(s: pointer(byte), len: i32): i32 {
     return 0;
 }
 
-function valid_lock_source(s: pointer(byte)): i32 {
+unsafe function valid_lock_source(s: pointer(byte)): i32 {
     if (s == null) { return 0; }
     if (pm_starts_with_lit(s, "local:") != 0) {
         return valid_lock_rel_path(s + 6);
@@ -1540,7 +1540,7 @@ function valid_lock_source(s: pointer(byte)): i32 {
     return 0;
 }
 
-function close_lock_block(key_index: i32, path: pointer(byte), block_line: i32): i32 {
+unsafe function close_lock_block(key_index: i32, path: pointer(byte), block_line: i32): i32 {
     if (key_index >= 4) { return 1; }
     let kname: pointer(byte) = lock_key_name(key_index);
     pm_diag_q1(path, block_line, "field '", kname, "' is missing in [[package]]");
@@ -1548,7 +1548,7 @@ function close_lock_block(key_index: i32, path: pointer(byte), block_line: i32):
     return 0;
 }
 
-function add_lock_pkg(lf: pointer(LockFile), line: i32): i32 {
+unsafe function add_lock_pkg(lf: pointer(LockFile), line: i32): i32 {
     if (lf.count >= lf.cap) {
         let ncap: i32 = 8;
         if (lf.cap > 0) { ncap = lf.cap * 2; }
@@ -1573,7 +1573,7 @@ function add_lock_pkg(lf: pointer(LockFile), line: i32): i32 {
     return 1;
 }
 
-function check_lock_order(lf: pointer(LockFile), i: i32, path: pointer(byte)): i32 {
+unsafe function check_lock_order(lf: pointer(LockFile), i: i32, path: pointer(byte)): i32 {
     if (i == 0) { return 1; }
     let prev: pointer(LockPackage) = lock_pkg_at(lf.packages, i - 1);
     let cur: pointer(LockPackage) = lock_pkg_at(lf.packages, i);
@@ -1589,7 +1589,7 @@ function check_lock_order(lf: pointer(LockFile), i: i32, path: pointer(byte)): i
     return 1;
 }
 
-public function lockfile_parse(path: pointer(byte), lf: pointer(LockFile)): i32 {
+public unsafe function lockfile_parse(path: pointer(byte), lf: pointer(LockFile)): i32 {
     lockfile_init(lf);
     let flen: i32 = 0;
     let text: pointer(byte) = pm_read_file(path, address(flen));

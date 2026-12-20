@@ -4,46 +4,46 @@ extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
 
-public function AST_PROGRAM(): i32 { return 1; }
-public function AST_NAMESPACE(): i32 { return 2; }
-public function AST_IMPORT(): i32 { return 3; }
-public function AST_USE(): i32 { return 4; }
-public function AST_FUNC_DEF(): i32 { return 5; }
-public function AST_EXTERN_DECL(): i32 { return 6; }
-public function AST_STRUCT_DECL(): i32 { return 7; }
-public function AST_VAR_DECL(): i32 { return 8; }
-public function AST_BLOCK(): i32 { return 9; }
-public function AST_IF(): i32 { return 10; }
-public function AST_WHILE(): i32 { return 11; }
-public function AST_RETURN(): i32 { return 12; }
-public function AST_BREAK(): i32 { return 13; }
-public function AST_CONTINUE(): i32 { return 14; }
-public function AST_DEFER(): i32 { return 15; }
-public function AST_EXPR_STMT(): i32 { return 16; }
-public function AST_ASSIGN(): i32 { return 17; }
-public function AST_CALL(): i32 { return 18; }
-public function AST_BINARY(): i32 { return 19; }
-public function AST_UNARY(): i32 { return 20; }
-public function AST_IDENT(): i32 { return 21; }
-public function AST_NUMBER(): i32 { return 22; }
-public function AST_STRING(): i32 { return 23; }
-public function AST_FIELD(): i32 { return 24; }
-public function AST_INDEX(): i32 { return 25; }
-public function AST_CAST(): i32 { return 26; }
-public function AST_PARAM(): i32 { return 27; }
-public function AST_FIELD_DECL(): i32 { return 28; }
-public function AST_STATIC_ASSERT(): i32 { return 29; }
-public function AST_SIZEOF(): i32 { return 30; }
-public function AST_ALIGNOF(): i32 { return 31; }
-public function AST_ENUM_DECL(): i32 { return 32; }
-public function AST_ENUM_ITEM(): i32 { return 33; }
-public function AST_ASM(): i32 { return 34; }
-public function AST_OFFSETOF(): i32 { return 35; }
-public function AST_FLOAT(): i32 { return 36; }
-public function AST_OBJ_NEW(): i32 { return 37; }
-public function AST_OBJ_DEL(): i32 { return 38; }
-public function AST_TYPE_DECL(): i32 { return 39; }
-public function AST_TYPE_PARAM(): i32 { return 40; }
+public unsafe function AST_PROGRAM(): i32 { return 1; }
+public unsafe function AST_NAMESPACE(): i32 { return 2; }
+public unsafe function AST_IMPORT(): i32 { return 3; }
+public unsafe function AST_USE(): i32 { return 4; }
+public unsafe function AST_FUNC_DEF(): i32 { return 5; }
+public unsafe function AST_EXTERN_DECL(): i32 { return 6; }
+public unsafe function AST_STRUCT_DECL(): i32 { return 7; }
+public unsafe function AST_VAR_DECL(): i32 { return 8; }
+public unsafe function AST_BLOCK(): i32 { return 9; }
+public unsafe function AST_IF(): i32 { return 10; }
+public unsafe function AST_WHILE(): i32 { return 11; }
+public unsafe function AST_RETURN(): i32 { return 12; }
+public unsafe function AST_BREAK(): i32 { return 13; }
+public unsafe function AST_CONTINUE(): i32 { return 14; }
+public unsafe function AST_DEFER(): i32 { return 15; }
+public unsafe function AST_EXPR_STMT(): i32 { return 16; }
+public unsafe function AST_ASSIGN(): i32 { return 17; }
+public unsafe function AST_CALL(): i32 { return 18; }
+public unsafe function AST_BINARY(): i32 { return 19; }
+public unsafe function AST_UNARY(): i32 { return 20; }
+public unsafe function AST_IDENT(): i32 { return 21; }
+public unsafe function AST_NUMBER(): i32 { return 22; }
+public unsafe function AST_STRING(): i32 { return 23; }
+public unsafe function AST_FIELD(): i32 { return 24; }
+public unsafe function AST_INDEX(): i32 { return 25; }
+public unsafe function AST_CAST(): i32 { return 26; }
+public unsafe function AST_PARAM(): i32 { return 27; }
+public unsafe function AST_FIELD_DECL(): i32 { return 28; }
+public unsafe function AST_STATIC_ASSERT(): i32 { return 29; }
+public unsafe function AST_SIZEOF(): i32 { return 30; }
+public unsafe function AST_ALIGNOF(): i32 { return 31; }
+public unsafe function AST_ENUM_DECL(): i32 { return 32; }
+public unsafe function AST_ENUM_ITEM(): i32 { return 33; }
+public unsafe function AST_ASM(): i32 { return 34; }
+public unsafe function AST_OFFSETOF(): i32 { return 35; }
+public unsafe function AST_FLOAT(): i32 { return 36; }
+public unsafe function AST_OBJ_NEW(): i32 { return 37; }
+public unsafe function AST_OBJ_DEL(): i32 { return 38; }
+public unsafe function AST_TYPE_DECL(): i32 { return 39; }
+public unsafe function AST_TYPE_PARAM(): i32 { return 40; }
 
 public struct AstNode {
     kind: i32;
@@ -82,13 +82,13 @@ public struct AstPool {
     cap: i32;
 }
 
-public function ast_pool_init(pool: pointer(AstPool)): void {
+public unsafe function ast_pool_init(pool: pointer(AstPool)): void {
     pool.cap = 256;
     pool.count = 0;
     pool.nodes = cast(pointer(AstNode), malloc(cast(usize, pool.cap) * size_of(AstNode)));
 }
 
-public function ast_pool_free(pool: pointer(AstPool)): void {
+public unsafe function ast_pool_free(pool: pointer(AstPool)): void {
     if (pool == null) { return; }
     if (pool.nodes != null) {
         free(cast(pointer(byte), pool.nodes));
@@ -98,13 +98,13 @@ public function ast_pool_free(pool: pointer(AstPool)): void {
     pool.cap = 0;
 }
 
-function ast_ptr_at(pool: pointer(AstPool), idx: i32): pointer(AstNode) {
+unsafe function ast_ptr_at(pool: pointer(AstPool), idx: i32): pointer(AstNode) {
     let base: usize = cast(usize, pool.nodes);
     let addr: usize = base + cast(usize, idx) * size_of(AstNode);
     return cast(pointer(AstNode), addr);
 }
 
-public function ast_new(pool: pointer(AstPool), kind: i32, line: i32, col: i32): i32 {
+public unsafe function ast_new(pool: pointer(AstPool), kind: i32, line: i32, col: i32): i32 {
     if (pool.count >= pool.cap) {
         let nc: i32 = pool.cap * 2;
         pool.nodes = cast(pointer(AstNode), realloc(cast(pointer(byte), pool.nodes), cast(usize, nc) * size_of(AstNode)));
@@ -138,12 +138,12 @@ public function ast_new(pool: pointer(AstPool), kind: i32, line: i32, col: i32):
     return idx;
 }
 
-public function ast_get(pool: pointer(AstPool), idx: i32): pointer(AstNode) {
+public unsafe function ast_get(pool: pointer(AstPool), idx: i32): pointer(AstNode) {
     if (idx < 0 || idx >= pool.count) { return null; }
     return ast_ptr_at(pool, idx);
 }
 
-public function ast_add_child(pool: pointer(AstPool), parent: i32, child: i32): void {
+public unsafe function ast_add_child(pool: pointer(AstPool), parent: i32, child: i32): void {
     if (parent < 0 || child < 0) { return; }
     let p: pointer(AstNode) = ast_ptr_at(pool, parent);
     let c: pointer(AstNode) = ast_ptr_at(pool, child);

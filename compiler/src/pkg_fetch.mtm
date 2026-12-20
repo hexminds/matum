@@ -34,7 +34,7 @@ extern function CloseHandle(hObject: usize): i32;
 // String & path helpers
 // ============================================================
 
-function pf_copy_lit(dst: pointer(byte), pos: i32, cap: i32, lit: String): i32 {
+unsafe function pf_copy_lit(dst: pointer(byte), pos: i32, cap: i32, lit: String): i32 {
     let n: i32 = stdio::str_len(lit);
     let i: i32 = 0;
     while (i < n && pos + i + 1 < cap) {
@@ -45,7 +45,7 @@ function pf_copy_lit(dst: pointer(byte), pos: i32, cap: i32, lit: String): i32 {
     return pos + i;
 }
 
-function pf_copy_cstr(dst: pointer(byte), pos: i32, cap: i32, s: pointer(byte)): i32 {
+unsafe function pf_copy_cstr(dst: pointer(byte), pos: i32, cap: i32, s: pointer(byte)): i32 {
     if (s == null) { return pos; }
     let i: i32 = 0;
     while (cast(i32, dereference(s + i)) != 0 && pos + i + 1 < cap) {
@@ -56,7 +56,7 @@ function pf_copy_cstr(dst: pointer(byte), pos: i32, cap: i32, s: pointer(byte)):
     return pos + i;
 }
 
-function pf_copy_n(dst: pointer(byte), pos: i32, cap: i32, s: pointer(byte), n: i32): i32 {
+unsafe function pf_copy_n(dst: pointer(byte), pos: i32, cap: i32, s: pointer(byte), n: i32): i32 {
     let i: i32 = 0;
     while (i < n && pos + i + 1 < cap) {
         dereference(dst + (pos + i)) = dereference(s + i);
@@ -66,7 +66,7 @@ function pf_copy_n(dst: pointer(byte), pos: i32, cap: i32, s: pointer(byte), n: 
     return pos + i;
 }
 
-function pf_copy_int(dst: pointer(byte), pos: i32, cap: i32, v: i32): i32 {
+unsafe function pf_copy_int(dst: pointer(byte), pos: i32, cap: i32, v: i32): i32 {
     let rev: char[24];
     let n: i32 = 0;
     let x: i32 = v;
@@ -93,7 +93,7 @@ function pf_copy_int(dst: pointer(byte), pos: i32, cap: i32, v: i32): i32 {
     return p;
 }
 
-function pf_getenv(name: String, out: pointer(byte), cap: i32): i32 {
+unsafe function pf_getenv(name: String, out: pointer(byte), cap: i32): i32 {
     let nbuf: char[64];
     let _ = pf_copy_lit(address(nbuf[0]), 0, 64, name);
     let r: u32 = GetEnvironmentVariableA(address(nbuf[0]), out, cast(u32, cap));
@@ -104,14 +104,14 @@ function pf_getenv(name: String, out: pointer(byte), cap: i32): i32 {
     return cast(i32, r);
 }
 
-function pf_path_kind(path: pointer(byte)): i32 {
+unsafe function pf_path_kind(path: pointer(byte)): i32 {
     let attr: u32 = GetFileAttributesA(path);
     if (attr == cast(u32, 0xffffffff)) { return 0; }
     if ((attr & cast(u32, 0x10)) != cast(u32, 0)) { return 1; }
     return 2;
 }
 
-function pf_manifest_dir(manifest_path: pointer(byte), out: pointer(byte), cap: i32): void {
+unsafe function pf_manifest_dir(manifest_path: pointer(byte), out: pointer(byte), cap: i32): void {
     let len: i32 = pkg_meta::pm_strlen(manifest_path);
     let last: i32 = -1;
     let i: i32 = 0;
@@ -131,7 +131,7 @@ function pf_manifest_dir(manifest_path: pointer(byte), out: pointer(byte), cap: 
     }
 }
 
-function pf_join_path(out: pointer(byte), cap: i32, dir: pointer(byte), rel: pointer(byte)): i32 {
+unsafe function pf_join_path(out: pointer(byte), cap: i32, dir: pointer(byte), rel: pointer(byte)): i32 {
     let dlen: i32 = pkg_meta::pm_strlen(dir);
     let rlen: i32 = pkg_meta::pm_strlen(rel);
     if (dlen + 1 + rlen >= cap) { return 0; }
@@ -141,7 +141,7 @@ function pf_join_path(out: pointer(byte), cap: i32, dir: pointer(byte), rel: poi
     return 1;
 }
 
-function pf_mkdir_p(path: pointer(byte)): i32 {
+unsafe function pf_mkdir_p(path: pointer(byte)): i32 {
     let tmp: char[2048];
     let len: i32 = pf_copy_cstr(address(tmp[0]), 0, 2048, path);
     let start: i32 = 0;
@@ -177,7 +177,7 @@ function pf_mkdir_p(path: pointer(byte)): i32 {
     return 0;
 }
 
-function pf_copy_tree(src_dir: pointer(byte), dst_dir: pointer(byte)): i32 {
+unsafe function pf_copy_tree(src_dir: pointer(byte), dst_dir: pointer(byte)): i32 {
     let pat: char[2048];
     let p: i32 = pf_copy_cstr(address(pat[0]), 0, 2048, src_dir);
     let _ = pf_copy_lit(address(pat[0]), p, 2048, "\\*");
@@ -213,7 +213,7 @@ function pf_copy_tree(src_dir: pointer(byte), dst_dir: pointer(byte)): i32 {
     return ok;
 }
 
-function pf_remove_tree(path: pointer(byte)): void {
+unsafe function pf_remove_tree(path: pointer(byte)): void {
     let pat: char[2048];
     let p: i32 = pf_copy_cstr(address(pat[0]), 0, 2048, path);
     let _ = pf_copy_lit(address(pat[0]), p, 2048, "\\*");
@@ -242,7 +242,7 @@ function pf_remove_tree(path: pointer(byte)): void {
     let _ = RemoveDirectoryA(path);
 }
 
-function pf_write_file(path: pointer(byte), content: pointer(byte)): i32 {
+unsafe function pf_write_file(path: pointer(byte), content: pointer(byte)): i32 {
     let wh: int = sys::sys_file_open_write(path);
     if (wh == -1) { return 0; }
     let len: i32 = pkg_meta::pm_strlen(content);
@@ -263,7 +263,7 @@ function pf_write_file(path: pointer(byte), content: pointer(byte)): i32 {
 // Lock lookup helpers
 // ============================================================
 
-function lock_find(lf: pointer(pkg_meta::LockFile), key: pointer(byte)): i32 {
+unsafe function lock_find(lf: pointer(pkg_meta::LockFile), key: pointer(byte)): i32 {
     if (lf == null) { return -1; }
     let i: i32 = 0;
     while (i < lf.count) {
@@ -274,7 +274,7 @@ function lock_find(lf: pointer(pkg_meta::LockFile), key: pointer(byte)): i32 {
     return -1;
 }
 
-function lock_find_git(lf: pointer(pkg_meta::LockFile), src_key: pointer(byte), rev_out: pointer(byte), rev_cap: i32): i32 {
+unsafe function lock_find_git(lf: pointer(pkg_meta::LockFile), src_key: pointer(byte), rev_out: pointer(byte), rev_cap: i32): i32 {
     if (lf == null) { return -1; }
     let sklen: i32 = pkg_meta::pm_strlen(src_key);
     let i: i32 = 0;
@@ -309,7 +309,7 @@ function lock_find_git(lf: pointer(pkg_meta::LockFile), src_key: pointer(byte), 
 // Process execution & git helpers
 // ============================================================
 
-function cmd_append_arg(cmd: pointer(byte), pos: i32, cap: i32, arg: pointer(byte)): i32 {
+unsafe function cmd_append_arg(cmd: pointer(byte), pos: i32, cap: i32, arg: pointer(byte)): i32 {
     if (pos < 0) { return -1; }
     let p: i32 = pos;
     if (p > 0) {
@@ -354,7 +354,7 @@ function cmd_append_arg(cmd: pointer(byte), pos: i32, cap: i32, arg: pointer(byt
     return p;
 }
 
-function pf_run_capture(cwd: pointer(byte), cmdline: pointer(byte), out: pointer(byte), outcap: i32, timeout_ms: i32): i32 {
+unsafe function pf_run_capture(cwd: pointer(byte), cmdline: pointer(byte), out: pointer(byte), outcap: i32, timeout_ms: i32): i32 {
     if (outcap <= 0) { return -1; }
     dereference(out) = cast(byte, 0);
 
@@ -438,7 +438,7 @@ function pf_run_capture(cwd: pointer(byte), cmdline: pointer(byte), out: pointer
     return cast(i32, ec);
 }
 
-function pf_find_git(out: pointer(byte), cap: i32): void {
+unsafe function pf_find_git(out: pointer(byte), cap: i32): void {
     if (pf_getenv("MATUM_GIT", out, cap) > 0) { return; }
     let env_buf: char[1024];
     if (pf_getenv("ProgramFiles", address(env_buf[0]), 1024) > 0) {
@@ -459,7 +459,7 @@ function pf_find_git(out: pointer(byte), cap: i32): void {
     let _ = pf_copy_lit(out, 0, cap, "git");
 }
 
-function pf_git_timeout_ms(): i32 {
+unsafe function pf_git_timeout_ms(): i32 {
     let buf: char[64];
     if (pf_getenv("MATUM_GIT_TIMEOUT_MS", address(buf[0]), 64) > 0) {
         let v: i32 = 0;
@@ -473,13 +473,13 @@ function pf_git_timeout_ms(): i32 {
     return 60000;
 }
 
-function cmd_add_lit(cmd: pointer(byte), pos: i32, cap: i32, lit: String): i32 {
+unsafe function cmd_add_lit(cmd: pointer(byte), pos: i32, cap: i32, lit: String): i32 {
     let tmp: char[128];
     let _ = pf_copy_lit(address(tmp[0]), 0, 128, lit);
     return cmd_append_arg(cmd, pos, cap, address(tmp[0]));
 }
 
-function cmd_git_base(cmd: pointer(byte), cap: i32, git: pointer(byte)): i32 {
+unsafe function cmd_git_base(cmd: pointer(byte), cap: i32, git: pointer(byte)): i32 {
     let p: i32 = cmd_append_arg(cmd, 0, cap, git);
     p = cmd_add_lit(cmd, p, cap, "-c");
     p = cmd_add_lit(cmd, p, cap, "core.hooksPath=");
@@ -490,7 +490,7 @@ function cmd_git_base(cmd: pointer(byte), cap: i32, git: pointer(byte)): i32 {
     return p;
 }
 
-function pf_git_clone(git: pointer(byte), url: pointer(byte), dst: pointer(byte), out: pointer(byte), outcap: i32): i32 {
+unsafe function pf_git_clone(git: pointer(byte), url: pointer(byte), dst: pointer(byte), out: pointer(byte), outcap: i32): i32 {
     let cmd: char[8192];
     let p: i32 = cmd_git_base(address(cmd[0]), 8192, git);
     p = cmd_add_lit(address(cmd[0]), p, 8192, "clone");
@@ -501,7 +501,7 @@ function pf_git_clone(git: pointer(byte), url: pointer(byte), dst: pointer(byte)
     return pf_run_capture(null, address(cmd[0]), out, outcap, pf_git_timeout_ms());
 }
 
-function pf_git_checkout(git: pointer(byte), repo_dir: pointer(byte), commit: pointer(byte), out: pointer(byte), outcap: i32): i32 {
+unsafe function pf_git_checkout(git: pointer(byte), repo_dir: pointer(byte), commit: pointer(byte), out: pointer(byte), outcap: i32): i32 {
     let cmd: char[8192];
     let p: i32 = cmd_git_base(address(cmd[0]), 8192, git);
     p = cmd_add_lit(address(cmd[0]), p, 8192, "checkout");
@@ -510,7 +510,7 @@ function pf_git_checkout(git: pointer(byte), repo_dir: pointer(byte), commit: po
     return pf_run_capture(repo_dir, address(cmd[0]), out, outcap, pf_git_timeout_ms());
 }
 
-function pf_git_rev_parse(git: pointer(byte), repo_dir: pointer(byte), rev: pointer(byte), out: pointer(byte), outcap: i32): i32 {
+unsafe function pf_git_rev_parse(git: pointer(byte), repo_dir: pointer(byte), rev: pointer(byte), out: pointer(byte), outcap: i32): i32 {
     let spec: char[320];
     let sp: i32 = pf_copy_cstr(address(spec[0]), 0, 320, rev);
     let _ = pf_copy_lit(address(spec[0]), sp, 320, "^{commit}");
@@ -523,12 +523,12 @@ function pf_git_rev_parse(git: pointer(byte), repo_dir: pointer(byte), rev: poin
     return pf_run_capture(repo_dir, address(cmd[0]), out, outcap, pf_git_timeout_ms());
 }
 
-function is_lower_hex(c: i32): i32 {
+unsafe function is_lower_hex(c: i32): i32 {
     if ((c >= 48 && c <= 57) || (c >= 97 && c <= 102)) { return 1; }
     return 0;
 }
 
-function is_hex40_lower(s: pointer(byte)): i32 {
+unsafe function is_hex40_lower(s: pointer(byte)): i32 {
     if (pkg_meta::pm_strlen(s) != 40) { return 0; }
     let i: i32 = 0;
     while (i < 40) {
@@ -538,7 +538,7 @@ function is_hex40_lower(s: pointer(byte)): i32 {
     return 1;
 }
 
-function find_commit_in_output(out: pointer(byte), commit: pointer(byte)): i32 {
+unsafe function find_commit_in_output(out: pointer(byte), commit: pointer(byte)): i32 {
     let len: i32 = pkg_meta::pm_strlen(out);
     let i: i32 = 0;
     while (i + 40 <= len) {
@@ -561,7 +561,7 @@ function find_commit_in_output(out: pointer(byte), commit: pointer(byte)): i32 {
     return 0;
 }
 
-function trim_trailing(s: pointer(byte)): void {
+unsafe function trim_trailing(s: pointer(byte)): void {
     let n: i32 = pkg_meta::pm_strlen(s);
     while (n > 0) {
         let c: i32 = cast(i32, dereference(s + (n - 1)));
@@ -574,7 +574,7 @@ function trim_trailing(s: pointer(byte)): void {
     }
 }
 
-function print_git_err(rc: i32, out: pointer(byte)): void {
+unsafe function print_git_err(rc: i32, out: pointer(byte)): void {
     trim_trailing(out);
     if (cast(i32, dereference(out)) != 0) {
         pkg_meta::pm_write_cstr(-12, out);
@@ -585,7 +585,7 @@ function print_git_err(rc: i32, out: pointer(byte)): void {
     }
 }
 
-function read_cached_checksum(cache_dir: pointer(byte), out: pointer(byte), cap: i32): i32 {
+unsafe function read_cached_checksum(cache_dir: pointer(byte), out: pointer(byte), cap: i32): i32 {
     let path: char[2048];
     let p: i32 = pf_copy_cstr(address(path[0]), 0, 2048, cache_dir);
     let _ = pf_copy_lit(address(path[0]), p, 2048, "/SOURCE");
@@ -616,7 +616,7 @@ function read_cached_checksum(cache_dir: pointer(byte), out: pointer(byte), cap:
     return 1;
 }
 
-function commit_atomic_dir(src_dir: pointer(byte), dst_dir: pointer(byte), key: pointer(byte), manifest_path: pointer(byte), line: i32): i32 {
+unsafe function commit_atomic_dir(src_dir: pointer(byte), dst_dir: pointer(byte), key: pointer(byte), manifest_path: pointer(byte), line: i32): i32 {
     let attempt: i32 = 0;
     let committed: i32 = 0;
     let last_err: u32 = cast(u32, 0);
@@ -648,7 +648,7 @@ function commit_atomic_dir(src_dir: pointer(byte), dst_dir: pointer(byte), key: 
     return 0;
 }
 
-function print_fetch_line(is_cached: i32, alias: pointer(byte), src_key: pointer(byte), ver: pointer(byte), got: pointer(byte), cache_rel: pointer(byte), lock_state: String): void {
+unsafe function print_fetch_line(is_cached: i32, alias: pointer(byte), src_key: pointer(byte), ver: pointer(byte), got: pointer(byte), cache_rel: pointer(byte), lock_state: String): void {
     if (is_cached != 0) { pkg_meta::pm_write_lit(-11, "cached="); }
     else { pkg_meta::pm_write_lit(-11, "fetched="); }
     pkg_meta::pm_write_cstr(-11, alias);
@@ -665,7 +665,7 @@ function print_fetch_line(is_cached: i32, alias: pointer(byte), src_key: pointer
     pkg_meta::pm_write_lit(-11, "\n");
 }
 
-function diag_mismatch(manifest_path: pointer(byte), line: i32, src_key: pointer(byte), expected: pointer(byte), got: pointer(byte)): void {
+unsafe function diag_mismatch(manifest_path: pointer(byte), line: i32, src_key: pointer(byte), expected: pointer(byte), got: pointer(byte)): void {
     pkg_meta::pm_write_cstr(-12, manifest_path);
     pkg_meta::pm_write_lit(-12, ":");
     pkg_meta::pm_write_int(-12, line);
@@ -682,7 +682,7 @@ function diag_mismatch(manifest_path: pointer(byte), line: i32, src_key: pointer
 // registry: & git: & path: branches
 // ============================================================
 
-function fetch_one_registry(base: pointer(byte), regroot: pointer(byte), d: pointer(pkg_meta::ManifestDep), spec: pointer(pkg_meta::DepSpec), lf: pointer(pkg_meta::LockFile), manifest_path: pointer(byte)): i32 {
+unsafe function fetch_one_registry(base: pointer(byte), regroot: pointer(byte), d: pointer(pkg_meta::ManifestDep), spec: pointer(pkg_meta::DepSpec), lf: pointer(pkg_meta::LockFile), manifest_path: pointer(byte)): i32 {
     let src_key: char[1024];
     if (pkg_meta::depspec_source_key(spec, address(src_key[0]), 1024) == 0) {
         pkg_meta::pm_diag_q1(manifest_path, d.line, "dependency '", d.alias, "': cannot resolve registry source");
@@ -851,7 +851,7 @@ function fetch_one_registry(base: pointer(byte), regroot: pointer(byte), d: poin
     return 1;
 }
 
-function fetch_one_git(base: pointer(byte), d: pointer(pkg_meta::ManifestDep), spec: pointer(pkg_meta::DepSpec), lf: pointer(pkg_meta::LockFile), manifest_path: pointer(byte)): i32 {
+unsafe function fetch_one_git(base: pointer(byte), d: pointer(pkg_meta::ManifestDep), spec: pointer(pkg_meta::DepSpec), lf: pointer(pkg_meta::LockFile), manifest_path: pointer(byte)): i32 {
     let src_key: char[1024];
     if (pkg_meta::depspec_source_key(spec, address(src_key[0]), 1024) == 0) {
         pkg_meta::pm_diag_q1(manifest_path, d.line, "dependency '", d.alias, "': cannot resolve git source");
@@ -1101,7 +1101,7 @@ function fetch_one_git(base: pointer(byte), d: pointer(pkg_meta::ManifestDep), s
     return 1;
 }
 
-public function fetch_deps(m: pointer(pkg_meta::Manifest), lf: pointer(pkg_meta::LockFile), manifest_path: pointer(byte), registry_root: pointer(byte)): i32 {
+public unsafe function fetch_deps(m: pointer(pkg_meta::Manifest), lf: pointer(pkg_meta::LockFile), manifest_path: pointer(byte), registry_root: pointer(byte)): i32 {
     let base: char[2048];
     pf_manifest_dir(manifest_path, address(base[0]), 2048);
 

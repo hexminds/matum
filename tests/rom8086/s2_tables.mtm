@@ -31,7 +31,7 @@ function sum_words(n: int): int {
     return s;
 }
 
-function main(): int {
+unsafe function main(): int {
     // i8 负数必须做符号扩展：-5 + 5 == 0。
     // 若被零扩展成 251，这里就是 256 != 0。
     let neg_ok: bool = (small + 5) == 0;

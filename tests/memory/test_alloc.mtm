@@ -1,5 +1,5 @@
 // tests/memory/test_alloc.mtm — L1 分配原语与溢出检查
-function main(): int {
+unsafe function main(): int {
     // alloc / dealloc
     let p: pointer(byte) = alloc(16);
     print(p != null);

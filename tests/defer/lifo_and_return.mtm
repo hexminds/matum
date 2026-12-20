@@ -1,6 +1,6 @@
 import "stdio";
 
-function early(flag: i32, out_log: pointer(i32)): i32 {
+unsafe function early(flag: i32, out_log: pointer(i32)): i32 {
     let x: i32 = 10;
     defer {
         dereference(out_log) = dereference(out_log) * 10 + 1;

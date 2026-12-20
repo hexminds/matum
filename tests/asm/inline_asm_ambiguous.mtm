@@ -1,7 +1,7 @@
 // 没有寄存器可推断宽度、也没写宽度前缀时，内存操作数宽度是歧义的。
 let value: i32;
 
-function main(): int {
+unsafe function main(): int {
     value = 0;
     asm {
         mov [matum_g_value], 1

@@ -2,7 +2,7 @@
 // 终点变成 0xE001，必须在编译期被拒绝且不产出 .bin。
 let pad: i8[57275];
 
-function main(): int {
+unsafe function main(): int {
     asm {
         mov al, 49
         out 0xE9, al

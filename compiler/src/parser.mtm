@@ -17,7 +17,7 @@ let g_tp_offs: i32[16];
 let g_tp_lens: i32[16];
 let g_tp_count: i32 = 0;
 
-function tp_push(off: i32, len: i32): i32 {
+unsafe function tp_push(off: i32, len: i32): i32 {
     let saved: i32 = g_tp_count;
     if (g_tp_count < 16) {
         dereference(g_tp_offs + g_tp_count) = off;
@@ -27,11 +27,11 @@ function tp_push(off: i32, len: i32): i32 {
     return saved;
 }
 
-function tp_pop(saved: i32): void {
+unsafe function tp_pop(saved: i32): void {
     g_tp_count = saved;
 }
 
-function tp_find(buf: pointer(byte), off: i32, len: i32): i32 {
+unsafe function tp_find(buf: pointer(byte), off: i32, len: i32): i32 {
     let i: i32 = 0;
     while (i < g_tp_count) {
         let o: i32 = dereference(g_tp_offs + i);
@@ -53,7 +53,7 @@ function tp_find(buf: pointer(byte), off: i32, len: i32): i32 {
     return -1;
 }
 
-public function parser_init(p: pointer(Parser), src: pointer(byte),
+public unsafe function parser_init(p: pointer(Parser), src: pointer(byte),
                             tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool)): void {
     p.src = src;
     p.tl = tl;
@@ -61,35 +61,35 @@ public function parser_init(p: pointer(Parser), src: pointer(byte),
     p.pos = 0;
 }
 
-function cur_kind(p: pointer(Parser)): i32 {
+unsafe function cur_kind(p: pointer(Parser)): i32 {
     if (p.pos >= p.tl.count) { return tokens::TK_EOF(); }
     return dereference(p.tl.kinds + p.pos);
 }
 
-function cur_line(p: pointer(Parser)): i32 {
+unsafe function cur_line(p: pointer(Parser)): i32 {
     if (p.pos >= p.tl.count) { return 0; }
     return dereference(p.tl.lines + p.pos);
 }
 
-function cur_col(p: pointer(Parser)): i32 {
+unsafe function cur_col(p: pointer(Parser)): i32 {
     if (p.pos >= p.tl.count) { return 0; }
     return dereference(p.tl.cols + p.pos);
 }
 
-function cur_eq(p: pointer(Parser), lit: String): i32 {
+unsafe function cur_eq(p: pointer(Parser), lit: String): i32 {
     if (p.pos >= p.tl.count) { return 0; }
     let off: i32 = dereference(p.tl.offs + p.pos);
     let len: i32 = dereference(p.tl.lens + p.pos);
     return tokens::buf_eq_lit(p.src, off, len, lit);
 }
 
-function advance(p: pointer(Parser)): i32 {
+unsafe function advance(p: pointer(Parser)): i32 {
     let idx: i32 = p.pos;
     if (p.pos < p.tl.count) { p.pos = p.pos + 1; }
     return idx;
 }
 
-function match_kind(p: pointer(Parser), kind: i32): i32 {
+unsafe function match_kind(p: pointer(Parser), kind: i32): i32 {
     if (cur_kind(p) == kind) {
         let _ = advance(p);
         return 1;
@@ -97,7 +97,7 @@ function match_kind(p: pointer(Parser), kind: i32): i32 {
     return 0;
 }
 
-function expect_kind(p: pointer(Parser), kind: i32, msg: String): i32 {
+unsafe function expect_kind(p: pointer(Parser), kind: i32, msg: String): i32 {
     if (cur_kind(p) == kind) {
         return advance(p);
     }
@@ -105,7 +105,7 @@ function expect_kind(p: pointer(Parser), kind: i32, msg: String): i32 {
     return -1;
 }
 
-function expect_kw(p: pointer(Parser), kw: String, msg: String): i32 {
+unsafe function expect_kw(p: pointer(Parser), kw: String, msg: String): i32 {
     if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, kw)) {
         return advance(p);
     }
@@ -113,7 +113,7 @@ function expect_kw(p: pointer(Parser), kw: String, msg: String): i32 {
     return -1;
 }
 
-function parse_int_lit_simple(buf: pointer(byte), off: i32, len: i32): i32 {
+unsafe function parse_int_lit_simple(buf: pointer(byte), off: i32, len: i32): i32 {
     let v: i32 = 0;
     let i: i32 = 0;
     while (i < len) {
@@ -126,7 +126,7 @@ function parse_int_lit_simple(buf: pointer(byte), off: i32, len: i32): i32 {
     return v;
 }
 
-function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): void {
+unsafe function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): void {
     /* 受限函数指针类型（ADR-0026）：function(T1, T2, ...): R。
      * 与 C11 前端同语法；flags 位 1 标记为函数类型，b/c 记录参数 token 区间，
      * elem_tok 记录返回类型 token，arr_len 记录参数个数。 */
@@ -252,12 +252,12 @@ function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): void {
     }
 }
 
-function parse_expr(p: pointer(Parser)): i32;
-function parse_stmt(p: pointer(Parser)): i32;
-function parse_block(p: pointer(Parser)): i32;
-function parse_struct_decl(p: pointer(Parser)): i32;
+unsafe function parse_expr(p: pointer(Parser)): i32;
+unsafe function parse_stmt(p: pointer(Parser)): i32;
+unsafe function parse_block(p: pointer(Parser)): i32;
+unsafe function parse_struct_decl(p: pointer(Parser)): i32;
 
-function parse_primary(p: pointer(Parser)): i32 {
+unsafe function parse_primary(p: pointer(Parser)): i32 {
     let k: i32 = cur_kind(p);
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
@@ -407,7 +407,7 @@ function parse_primary(p: pointer(Parser)): i32 {
     return -1;
 }
 
-function parse_postfix(p: pointer(Parser)): i32 {
+unsafe function parse_postfix(p: pointer(Parser)): i32 {
     let expr: i32 = parse_primary(p);
     while (expr >= 0) {
         let k: i32 = cur_kind(p);
@@ -473,7 +473,7 @@ function parse_postfix(p: pointer(Parser)): i32 {
     return expr;
 }
 
-function parse_unary(p: pointer(Parser)): i32 {
+unsafe function parse_unary(p: pointer(Parser)): i32 {
     let k: i32 = cur_kind(p);
     if (k == tokens::TK_MINUS() || k == tokens::TK_BANG() || k == tokens::TK_TILDE()) {
         let ln: i32 = cur_line(p);
@@ -500,7 +500,7 @@ function parse_unary(p: pointer(Parser)): i32 {
     return parse_postfix(p);
 }
 
-function parse_mul(p: pointer(Parser)): i32 {
+unsafe function parse_mul(p: pointer(Parser)): i32 {
     let left: i32 = parse_unary(p);
     while (cur_kind(p) == tokens::TK_STAR() ||
            cur_kind(p) == tokens::TK_SLASH() ||
@@ -519,7 +519,7 @@ function parse_mul(p: pointer(Parser)): i32 {
     return left;
 }
 
-function parse_add(p: pointer(Parser)): i32 {
+unsafe function parse_add(p: pointer(Parser)): i32 {
     let left: i32 = parse_mul(p);
     while (cur_kind(p) == tokens::TK_PLUS() || cur_kind(p) == tokens::TK_MINUS()) {
         let ln: i32 = cur_line(p);
@@ -536,7 +536,7 @@ function parse_add(p: pointer(Parser)): i32 {
     return left;
 }
 
-function parse_shift(p: pointer(Parser)): i32 {
+unsafe function parse_shift(p: pointer(Parser)): i32 {
     let left: i32 = parse_add(p);
     while (cur_kind(p) == tokens::TK_SHL() || cur_kind(p) == tokens::TK_SHR()) {
         let ln: i32 = cur_line(p);
@@ -553,7 +553,7 @@ function parse_shift(p: pointer(Parser)): i32 {
     return left;
 }
 
-function parse_cmp(p: pointer(Parser)): i32 {
+unsafe function parse_cmp(p: pointer(Parser)): i32 {
     let left: i32 = parse_shift(p);
     while (cur_kind(p) == tokens::TK_LT() || cur_kind(p) == tokens::TK_LE() ||
            cur_kind(p) == tokens::TK_GT() || cur_kind(p) == tokens::TK_GE()) {
@@ -571,7 +571,7 @@ function parse_cmp(p: pointer(Parser)): i32 {
     return left;
 }
 
-function parse_eq(p: pointer(Parser)): i32 {
+unsafe function parse_eq(p: pointer(Parser)): i32 {
     let left: i32 = parse_cmp(p);
     while (cur_kind(p) == tokens::TK_EQ() || cur_kind(p) == tokens::TK_NE()) {
         let ln: i32 = cur_line(p);
@@ -588,7 +588,7 @@ function parse_eq(p: pointer(Parser)): i32 {
     return left;
 }
 
-function parse_bitand(p: pointer(Parser)): i32 {
+unsafe function parse_bitand(p: pointer(Parser)): i32 {
     let left: i32 = parse_eq(p);
     while (cur_kind(p) == tokens::TK_AMP()) {
         let ln: i32 = cur_line(p);
@@ -605,7 +605,7 @@ function parse_bitand(p: pointer(Parser)): i32 {
     return left;
 }
 
-function parse_bitxor(p: pointer(Parser)): i32 {
+unsafe function parse_bitxor(p: pointer(Parser)): i32 {
     let left: i32 = parse_bitand(p);
     while (cur_kind(p) == tokens::TK_CARET()) {
         let ln: i32 = cur_line(p);
@@ -622,7 +622,7 @@ function parse_bitxor(p: pointer(Parser)): i32 {
     return left;
 }
 
-function parse_bitor(p: pointer(Parser)): i32 {
+unsafe function parse_bitor(p: pointer(Parser)): i32 {
     let left: i32 = parse_bitxor(p);
     while (cur_kind(p) == tokens::TK_PIPE()) {
         let ln: i32 = cur_line(p);
@@ -639,7 +639,7 @@ function parse_bitor(p: pointer(Parser)): i32 {
     return left;
 }
 
-function parse_and(p: pointer(Parser)): i32 {
+unsafe function parse_and(p: pointer(Parser)): i32 {
     let left: i32 = parse_bitor(p);
     while (cur_kind(p) == tokens::TK_AND()) {
         let ln: i32 = cur_line(p);
@@ -656,7 +656,7 @@ function parse_and(p: pointer(Parser)): i32 {
     return left;
 }
 
-function parse_expr(p: pointer(Parser)): i32 {
+unsafe function parse_expr(p: pointer(Parser)): i32 {
     let left: i32 = parse_and(p);
     while (cur_kind(p) == tokens::TK_OR()) {
         let ln: i32 = cur_line(p);
@@ -673,7 +673,7 @@ function parse_expr(p: pointer(Parser)): i32 {
     return left;
 }
 
-function parse_var_decl(p: pointer(Parser)): i32 {
+unsafe function parse_var_decl(p: pointer(Parser)): i32 {
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
     let _ = advance(p); // let
@@ -703,7 +703,7 @@ function parse_var_decl(p: pointer(Parser)): i32 {
     return n;
 }
 
-function parse_if_stmt(p: pointer(Parser)): i32 {
+unsafe function parse_if_stmt(p: pointer(Parser)): i32 {
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
     let _ = advance(p); // if or elseif
@@ -726,7 +726,7 @@ function parse_if_stmt(p: pointer(Parser)): i32 {
     return n;
 }
 
-function parse_stmt(p: pointer(Parser)): i32 {
+unsafe function parse_stmt(p: pointer(Parser)): i32 {
     let k: i32 = cur_kind(p);
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
@@ -818,6 +818,16 @@ function parse_stmt(p: pointer(Parser)): i32 {
         return n;
     }
 
+    if (k == tokens::TK_KEYWORD() && cur_eq(p, "unsafe")) {
+        let _ = advance(p);
+        let blk: i32 = parse_block(p);
+        let bp: pointer(ast::AstNode) = ast::ast_get(p.pool, blk);
+        bp.flags = bp.flags + 2;
+        bp.line = ln;
+        bp.col = cl;
+        return blk;
+    }
+
     let lhs: i32 = parse_expr(p);
     if (match_kind(p, tokens::TK_ASSIGN())) {
         let rhs: i32 = parse_expr(p);
@@ -835,7 +845,7 @@ function parse_stmt(p: pointer(Parser)): i32 {
     return n;
 }
 
-function parse_block(p: pointer(Parser)): i32 {
+unsafe function parse_block(p: pointer(Parser)): i32 {
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
     let _ = expect_kind(p, tokens::TK_LBRACE(), "expected '{'");
@@ -850,10 +860,15 @@ function parse_block(p: pointer(Parser)): i32 {
     return blk;
 }
 
-function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
+unsafe function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
     if (is_extern) { let _ = advance(p); }
+    let is_unsafe: i32 = 0;
+    if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "unsafe")) {
+        is_unsafe = 1;
+        let _ = advance(p);
+    }
     let _ = expect_kw(p, "function", "expected 'function'");
     let name: i32 = expect_kind(p, tokens::TK_IDENT(), "expected function name");
 
@@ -895,6 +910,7 @@ function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
     let fn: i32 = ast::ast_new(p.pool, kind, ln, cl);
     let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fn);
     fp.tok_idx = name;
+    if (is_unsafe != 0) { fp.flags = fp.flags + 2; }
     if (tp_argc > 0) {
         fp.gen_role = 3;
         fp.gen_tok_first = first_tp_tok;
@@ -935,7 +951,7 @@ function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
 
 /* ADR-0028: type Name(T1,...) = struct { ... }（参数化模板，gen_role=1）
  * 或 type Name = <type-expr>（无参别名，gen_role=4）。 */
-function parse_type_decl(p: pointer(Parser)): i32 {
+unsafe function parse_type_decl(p: pointer(Parser)): i32 {
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
     let _ = advance(p); // 吞 type
@@ -984,7 +1000,7 @@ function parse_type_decl(p: pointer(Parser)): i32 {
     return decl;
 }
 
-function parse_struct_decl(p: pointer(Parser)): i32 {
+unsafe function parse_struct_decl(p: pointer(Parser)): i32 {
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
     let is_class: i32 = cur_eq(p, "class");
@@ -1038,7 +1054,7 @@ function parse_struct_decl(p: pointer(Parser)): i32 {
             }
             continue;
         }
-        if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "function")) {
+        if (cur_kind(p) == tokens::TK_KEYWORD() && (cur_eq(p, "function") || cur_eq(p, "unsafe"))) {
             let mln: i32 = cur_line(p);
             let mcl: i32 = cur_col(p);
             if (is_class == 0) {
@@ -1081,7 +1097,7 @@ function parse_struct_decl(p: pointer(Parser)): i32 {
     return st;
 }
 
-function parse_enum_decl(p: pointer(Parser)): i32 {
+unsafe function parse_enum_decl(p: pointer(Parser)): i32 {
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
     let _ = advance(p); // enum
@@ -1111,7 +1127,7 @@ function parse_enum_decl(p: pointer(Parser)): i32 {
     return en;
 }
 
-public function parse_program(p: pointer(Parser)): i32 {
+public unsafe function parse_program(p: pointer(Parser)): i32 {
     let prog: i32 = ast::ast_new(p.pool, ast::AST_PROGRAM(), 1, 1);
     let pending_layout: i32 = 0;
     let pending_must_use: i32 = 0;
@@ -1308,7 +1324,7 @@ public function parse_program(p: pointer(Parser)): i32 {
             continue;
         }
 
-        if (k == tokens::TK_KEYWORD() && cur_eq(p, "function")) {
+        if (k == tokens::TK_KEYWORD() && (cur_eq(p, "function") || cur_eq(p, "unsafe"))) {
             if (pending_layout != 0) {
                 diag::diag_error(ln, cl, "#[layout] must precede a struct or class");
                 pending_layout = 0;
