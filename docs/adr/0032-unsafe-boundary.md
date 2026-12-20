@@ -1,7 +1,7 @@
 ---
 title: unsafe 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用）
 adr_id: ADR-0032
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-20
@@ -40,6 +40,26 @@ source_of_truth: false
 3. 在 unsafe 上下文之外出现上述操作，报 `compile_error`，文案可读。
 4. 不引入 borrow checker / 生命周期检查；`unsafe` 是「人工审计边界」而非自动安全证明。
 5. 既有 OS 原语（FR-30）语义与 ABI 不变，仅加调用点标注（迁移成本显式评估，实施 ADR 定稿）。
+
+## 决策边界（unsafe 操作清单）
+
+须置于 `unsafe` 上下文（`unsafe { }` 块或 `unsafe function` 函数体）内的操作，共六类：
+
+1. 裸指针解引用 `dereference(...)`（含读 `dereference(p)` 与写 `dereference(p) = v`）。
+2. 内联汇编 `asm { ... }`。
+3. `extern` 函数调用。
+4. `#[naked]` / `#[interrupt]` 函数定义。
+5. `volatile_read` / `volatile_write`。
+6. `atomic_*` / `memory_barrier`。
+
+**明确排除（无需 unsafe）**，与 Rust 语义一致——「创建、传递、复制裸指针是安全的值操作，只有解引用才可能 UB」：
+
+- 创建空裸指针 `null`。
+- 取址 `address(x)`。
+- 类型转换 `cast(T, v)`。
+- 指针的赋值、传递（实参 / 返回值）、复制（值拷贝）。
+
+`unsafe` 只做「调用点 / 上下文」编译期检查（I-03 一次性完成），不做运行时校验：在 `unsafe` 内解引用 `null` 仍属运行时 UB，编译器不拦截。
 
 ## 理由
 
