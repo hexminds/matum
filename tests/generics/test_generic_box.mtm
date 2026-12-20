@@ -1,10 +1,10 @@
 // tests/generics/test_generic_box.mtm — 参数化结构体运行时字段访问 + 显式类型标注
-type Box[T] = struct {
+type Box(T) = struct {
     value: T;
 };
 
 function main(): i32 {
-    let b: Box[i32];
+    let b: Box(i32);
     b.value = 99;
     println(b.value);
     return 0;

@@ -1,11 +1,11 @@
 {
   "zh-Hans-CN": {
     "name": "单态化泛型",
-    "description": "type 关键字、参数化类型/函数、方括号类型实参、FNV-1a 名字改编（ADR-0028 / TC-0099）"
+    "description": "type 关键字、参数化类型/函数、圆括号类型实参、FNV-1a 名字改编（ADR-0028 / TC-0099）"
   },
   "en": {
     "name": "Monomorphized Generics",
-    "description": "type keyword, parameterized types/functions, square-bracket type arguments, FNV-1a mangling (ADR-0028 / TC-0099)"
+    "description": "type keyword, parameterized types/functions, parenthesized type arguments, FNV-1a mangling (ADR-0028 / TC-0099)"
   },
   "order": 32
 }

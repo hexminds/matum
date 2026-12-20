@@ -1,10 +1,10 @@
 // tests/generics/err_unknown_type.mtm — 未定义的类型实参
-type Pair[T] = struct {
+type Pair(T) = struct {
     first: T;
     second: T;
 };
 
 function main(): i32 {
-    let p: Pair[Missing];
+    let p: Pair(Missing);
     return 0;
 }

@@ -5759,8 +5759,8 @@ function mono_strlen(src: pointer(byte)): i32 {
 function mono_collect_args(cg: pointer(CodegenCtx), use_idx: i32, out: pointer(i32)): i32 {
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, use_idx);
     if (np == null) { return 0; }
-    let t: i32 = np.gen_tok_first + 1;  /* 左方括号之后的首个 token */
-    let rb: i32 = np.gen_body;         /* 右方括号 token */
+    let t: i32 = np.gen_tok_first + 1;  /* 左圆括号之后的首个 token */
+    let rb: i32 = np.gen_body;         /* 右圆括号 token */
     let n: i32 = 0;
     let expect_arg: i32 = 1;
     while (t >= 0 && t < rb && n < 16) {
@@ -6471,7 +6471,7 @@ function mono_expand(cg: pointer(CodegenCtx), src: pointer(byte),
         i = i + 1;
     }
 
-    /* 3. 无参别名 type IntPair = Pair[i32]：把别名名的使用点改写到实例 token */
+    /* 3. 无参别名 type IntPair = Pair(i32)：把别名名的使用点改写到实例 token */
     let alias_off: i32[64];
     let alias_len: i32[64];
     let alias_tok: i32[64];

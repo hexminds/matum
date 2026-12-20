@@ -404,14 +404,14 @@ static void parse_struct_body(Parser *p, ASTNode *decl, const char *owner_name) 
     expect(p, TOK_RBRACE, "}");
 }
 
-/* 解析方括号类型实参列表 [T1, T2, ...]（ADR-0028），括号须已在当前位置。 */
+/* 解析圆括号类型实参列表 (T1, T2, ...)（ADR-0028），括号须已在当前位置。 */
 static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out) {
     *args_out = NULL;
     *count_out = 0;
-    expect(p, TOK_LBRACKET, "[");
+    expect(p, TOK_LPAREN, "(");
     int cap = 0, count = 0;
     TypeArg *args = NULL;
-    if (current(p)->type != TOK_RBRACKET) {
+    if (current(p)->type != TOK_RPAREN) {
         for (;;) {
             char *sname = NULL;
             VarType t = parse_type_spec_with_struct(p, &sname);
@@ -447,7 +447,7 @@ static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out) {
             advance(p);
         }
     }
-    expect(p, TOK_RBRACKET, "]");
+    expect(p, TOK_RPAREN, ")");
     *args_out = args;
     *count_out = count;
 }
@@ -461,8 +461,8 @@ static void free_type_args(TypeArg **args, int count) {
     *args = NULL;
 }
 
-/* type Name[T1,...] = <type-expr> （ADR-0028）：
- * 体为 struct { ... } 时是参数化模板；否则为普通别名（含别名实例 Other[U]）。 */
+/* type Name(T1,...) = <type-expr> （ADR-0028）：
+ * 体为 struct { ... } 时是参数化模板；否则为普通别名（含别名实例 Other(U)）。 */
 static ASTNode *parse_type_decl(Parser *p) {
     Token *kw = advance(p); /* 吞掉 type */
     Token *name = expect(p, TOK_IDENT, "type alias name");
@@ -473,9 +473,9 @@ static ASTNode *parse_type_decl(Parser *p) {
     decl->line = kw->line;
 
     int saved = p->type_param_count;
-    if (current(p)->type == TOK_LBRACKET) {
-        advance(p); /* 吞掉 [ */
-        if (current(p)->type != TOK_RBRACKET) {
+    if (current(p)->type == TOK_LPAREN) {
+        advance(p); /* 吞掉 ( */
+        if (current(p)->type != TOK_RPAREN) {
             for (;;) {
                 Token *tp = expect(p, TOK_IDENT, "type parameter name");
                 if (!tp || tp->type != TOK_IDENT)
@@ -500,7 +500,7 @@ static ASTNode *parse_type_decl(Parser *p) {
                 advance(p);
             }
         }
-        expect(p, TOK_RBRACKET, "]");
+        expect(p, TOK_RPAREN, ")");
     }
     expect(p, TOK_ASSIGN, "=");
 
@@ -876,20 +876,20 @@ static ASTNode *parse_primary(Parser *p) {
             result = at_line(ast_new_field_access(result, field->literal), field->line);
         }
 
-        /* turbofish（ADR-0028）：值位置禁用 `expr::[T]` 显式类型实参，
+        /* turbofish（ADR-0028）：值位置禁用 `expr::(T)` 显式类型实参，
          * 泛型实参一律从实参推断；需显式指定时用局部类型标注。 */
         if (current(p)->type == TOK_SCOPE) {
             Token *st = advance(p); /* 吞掉 :: */
             diag_error(p->path, st->line, 0,
-                       "turbofish syntax ('::[type]') is not supported; annotate the variable type instead");
+                       "turbofish syntax ('::(type)') is not supported; annotate the variable type instead");
             p->had_error = 1;
-            if (current(p)->type == TOK_LBRACKET) {
+            if (current(p)->type == TOK_LPAREN) {
                 int depth = 1;
                 advance(p);
                 while (depth > 0 && current(p)->type != TOK_EOF) {
                     TokenType bt = current(p)->type;
-                    if (bt == TOK_LBRACKET) depth++;
-                    else if (bt == TOK_RBRACKET) depth--;
+                    if (bt == TOK_LPAREN) depth++;
+                    else if (bt == TOK_RPAREN) depth--;
                     if (depth == 0) { advance(p); break; }
                     advance(p);
                 }
@@ -1211,7 +1211,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
             return type_make_param(tp);
         }
 
-        /* type 别名（ADR-0028）：参数化别名需方括号类型实参触发实例化；
+        /* type 别名（ADR-0028）：参数化别名需圆括号类型实参触发实例化；
          * 无参别名直接展开为目标类型。 */
         TypeAliasDef *alias = type_alias_lookup(name);
         if (alias) {
@@ -1222,7 +1222,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
                         ? strdup(alias->alias_struct) : NULL;
                 return alias->alias_type;
             }
-            if (current(p)->type == TOK_LBRACKET) {
+            if (current(p)->type == TOK_LPAREN) {
                 TypeArg *args = NULL;
                 int arg_count = 0;
                 parse_type_arg_list(p, &args, &arg_count);
@@ -1713,13 +1713,23 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     expect(p, TOK_FUNCTION, "function");
     Token *name = expect(p, TOK_IDENT, "function name");
 
-    /* 泛型函数类型参数（ADR-0028）：fn name[T1, ...](...) */
+    /* 泛型函数类型参数（ADR-0028）：fn name(T1, ...)(...) —— 第一组括号为类型参数
+     * （裸标识符），第二组为值参数（带 `: 类型` 标注），据此区分。 */
     int saved = p->type_param_count;
     char **func_type_params = NULL;
     int func_type_param_count = 0;
-    if (current(p)->type == TOK_LBRACKET) {
-        advance(p); /* 吞掉 [ */
-        if (current(p)->type != TOK_RBRACKET) {
+    int is_value_params = 0;
+    if (current(p)->type == TOK_LPAREN) {
+        TokenType pk1 = peek_token(p)->type;
+        if (pk1 == TOK_RPAREN) {
+            is_value_params = 1;
+        } else if (pk1 == TOK_IDENT && peek_token_at(p, 2)->type == TOK_COLON) {
+            is_value_params = 1;
+        }
+    }
+    if (!is_value_params && current(p)->type == TOK_LPAREN) {
+        advance(p); /* 吞掉 ( */
+        if (current(p)->type != TOK_RPAREN) {
             for (;;) {
                 Token *tp = expect(p, TOK_IDENT, "type parameter name");
                 if (!tp || tp->type != TOK_IDENT)
@@ -1743,7 +1753,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
                 advance(p);
             }
         }
-        expect(p, TOK_RBRACKET, "]");
+        expect(p, TOK_RPAREN, ")");
     }
 
     expect(p, TOK_LPAREN, "(");

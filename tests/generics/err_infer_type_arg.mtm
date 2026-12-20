@@ -1,5 +1,5 @@
 // tests/generics/err_infer_type_arg.mtm — 泛型函数类型参数无法从实参推断
-function probe[T](): i32 {
+function probe(T)(): i32 {
     return 0;
 }
 

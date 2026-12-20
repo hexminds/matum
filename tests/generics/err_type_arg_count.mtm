@@ -1,10 +1,10 @@
 // tests/generics/err_type_arg_count.mtm — 类型实参个数不匹配
-type Pair[T] = struct {
+type Pair(T) = struct {
     first: T;
     second: T;
 };
 
 function main(): i32 {
-    let p: Pair[i32, u8];
+    let p: Pair(i32, u8);
     return 0;
 }

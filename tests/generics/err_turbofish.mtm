@@ -1,9 +1,9 @@
 // tests/generics/err_turbofish.mtm — turbofish 语法被拒绝
-function id[T](x: T): T {
+function id(T)(x: T): T {
     return x;
 }
 
 function main(): i32 {
-    let a: int = id::[i32](42);
+    let a: int = id::(i32)(42);
     return 0;
 }

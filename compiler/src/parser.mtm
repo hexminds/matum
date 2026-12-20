@@ -207,24 +207,21 @@ function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): void {
                     np.type_tok = tidx;
                 }
             }
-            /* ADR-0028: 方括号类型实参 Pair[i32]。数组维度要求元素是数字字面量，
-             * 类型实参则以标识符/关键字开头，据此区分。类型实参 token 区间记录在
-             * gen_tok_first/gen_tok_count（含左右方括号），并置 gen_role=2。 */
-            if (cur_kind(p) == tokens::TK_LBRACKET() &&
-                p.pos + 1 < p.tl.count &&
-                dereference(p.tl.kinds + (p.pos + 1)) != tokens::TK_NUMBER()) {
+            /* ADR-0028: 圆括号类型实参 Pair(i32)。与 pointer(T) 同构，`()` 统一为
+             * 类型构造器；`[]` 仅保留给数组 T[]。类型实参 token 区间记录在
+             * gen_tok_first/gen_tok_count（含左右圆括号），并置 gen_role=2。 */
+            if (cur_kind(p) == tokens::TK_LPAREN()) {
                 let lb: i32 = p.pos;
                 let _ = advance(p);
-                let first_arg: i32 = p.pos;
                 let argc: i32 = 0;
-                while (cur_kind(p) != tokens::TK_RBRACKET() && cur_kind(p) != tokens::TK_EOF()) {
+                while (cur_kind(p) != tokens::TK_RPAREN() && cur_kind(p) != tokens::TK_EOF()) {
                     parse_type_into(p, null);
                     argc = argc + 1;
                     if (cur_kind(p) != tokens::TK_COMMA()) { break; }
                     let _ = advance(p);
                 }
                 let rb: i32 = p.pos;
-                let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']' in type arguments");
+                let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in type arguments");
                 if (np != null) {
                     /* 类型实参区间存 gen_* 字段：首参固定为 lb+1，右括号存 gen_body。
                      * 不能用 a/b：VAR_DECL 解析完成后会把 a 覆盖为初值表达式。 */
@@ -233,11 +230,6 @@ function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): void {
                     np.gen_tok_count = argc;
                     np.gen_body = rb;
                 }
-            }
-            if (cur_kind(p) == tokens::TK_LPAREN()) {
-                let _ = advance(p);
-                parse_type_into(p, null);
-                let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in type");
             }
         }
         while (cur_kind(p) == tokens::TK_LBRACKET()) {
@@ -453,16 +445,16 @@ function parse_postfix(p: pointer(Parser)): i32 {
 
         if (k == tokens::TK_DOT() || k == tokens::TK_SCOPE()) {
             let is_scope: i32 = k == tokens::TK_SCOPE();
-            /* ADR-0028: 值位置禁用 turbofish `id::[T]` —— 固定文案诊断后跳过。 */
+            /* ADR-0028: 值位置禁用 turbofish `id::(T)` —— 固定文案诊断后跳过。 */
             if (is_scope != 0 && p.pos + 1 < p.tl.count &&
-                dereference(p.tl.kinds + (p.pos + 1)) == tokens::TK_LBRACKET()) {
+                dereference(p.tl.kinds + (p.pos + 1)) == tokens::TK_LPAREN()) {
                 diag::diag_error(ln, cl,
-                    "turbofish syntax ('::[type]') is not supported; annotate the variable type instead");
+                    "turbofish syntax ('::(type)') is not supported; annotate the variable type instead");
                 let _ = advance(p);
-                while (cur_kind(p) != tokens::TK_RBRACKET() && cur_kind(p) != tokens::TK_EOF()) {
+                while (cur_kind(p) != tokens::TK_RPAREN() && cur_kind(p) != tokens::TK_EOF()) {
                     let _ = advance(p);
                 }
-                let _ = match_kind(p, tokens::TK_RBRACKET());
+                let _ = match_kind(p, tokens::TK_RPAREN());
                 break;
             }
             let _ = advance(p);
@@ -865,14 +857,26 @@ function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
     let _ = expect_kw(p, "function", "expected 'function'");
     let name: i32 = expect_kind(p, tokens::TK_IDENT(), "expected function name");
 
-    /* ADR-0028: 泛型函数 function id[T](x: T): T —— 类型参数 [],
-     * 在参数、返回类型与函数体解析期间进入作用域。 */
+    /* ADR-0028: 泛型函数 function id(T)(x: T): T —— 第一组括号为类型参数
+     * （裸标识符），第二组为值参数（带 `: 类型` 标注），据此区分；类型参数在
+     * 参数、返回类型与函数体解析期间进入作用域。 */
     let saved_tp: i32 = g_tp_count;
     let first_tp_tok: i32 = -1;
     let tp_argc: i32 = 0;
-    if (cur_kind(p) == tokens::TK_LBRACKET()) {
+    let is_value_params: i32 = 0;
+    if (cur_kind(p) == tokens::TK_LPAREN() && p.pos + 1 < p.tl.count) {
+        let pk1: i32 = dereference(p.tl.kinds + (p.pos + 1));
+        if (pk1 == tokens::TK_RPAREN()) {
+            is_value_params = 1;
+        } else {
+            let pk2: i32 = -1;
+            if (p.pos + 2 < p.tl.count) { pk2 = dereference(p.tl.kinds + (p.pos + 2)); }
+            if (pk1 == tokens::TK_IDENT() && pk2 == tokens::TK_COLON()) { is_value_params = 1; }
+        }
+    }
+    if (is_value_params == 0 && cur_kind(p) == tokens::TK_LPAREN()) {
         let _ = advance(p);
-        while (cur_kind(p) != tokens::TK_RBRACKET() && cur_kind(p) != tokens::TK_EOF()) {
+        while (cur_kind(p) != tokens::TK_RPAREN() && cur_kind(p) != tokens::TK_EOF()) {
             let tp: i32 = expect_kind(p, tokens::TK_IDENT(), "expected type parameter name");
             if (tp >= 0) {
                 if (first_tp_tok < 0) { first_tp_tok = tp; }
@@ -882,7 +886,7 @@ function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
             if (cur_kind(p) != tokens::TK_COMMA()) { break; }
             let _ = advance(p);
         }
-        let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']' after type parameters");
+        let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' after type parameters");
     }
     let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '('");
 
@@ -929,7 +933,7 @@ function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
     return fn;
 }
 
-/* ADR-0028: type Name[T1,...] = struct { ... }（参数化模板，gen_role=1）
+/* ADR-0028: type Name(T1,...) = struct { ... }（参数化模板，gen_role=1）
  * 或 type Name = <type-expr>（无参别名，gen_role=4）。 */
 function parse_type_decl(p: pointer(Parser)): i32 {
     let ln: i32 = cur_line(p);
@@ -939,9 +943,9 @@ function parse_type_decl(p: pointer(Parser)): i32 {
     let saved: i32 = g_tp_count;
     let first_tp_tok: i32 = -1;
 
-    if (cur_kind(p) == tokens::TK_LBRACKET()) {
+    if (cur_kind(p) == tokens::TK_LPAREN()) {
         let _ = advance(p);
-        while (cur_kind(p) != tokens::TK_RBRACKET() && cur_kind(p) != tokens::TK_EOF()) {
+        while (cur_kind(p) != tokens::TK_RPAREN() && cur_kind(p) != tokens::TK_EOF()) {
             let tp: i32 = expect_kind(p, tokens::TK_IDENT(), "expected type parameter name");
             if (tp >= 0) {
                 if (first_tp_tok < 0) { first_tp_tok = tp; }
@@ -950,7 +954,7 @@ function parse_type_decl(p: pointer(Parser)): i32 {
             if (cur_kind(p) != tokens::TK_COMMA()) { break; }
             let _ = advance(p);
         }
-        let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']' after type parameters");
+        let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' after type parameters");
     }
     let tp_count: i32 = g_tp_count - saved;
     let _ = expect_kind(p, tokens::TK_ASSIGN(), "expected '=' in type declaration");
