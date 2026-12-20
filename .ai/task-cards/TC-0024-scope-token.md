@@ -21,8 +21,8 @@ related_task: [T-16]
 ## 依据（原文引用）
 
 - FR-01：「词法分析：关键字、标识符、运算符、分隔符、`//` 注释与空白跳过……目标态（ADR-0017，未实现）新增 `::` token 专用于限定名、`.` 专用于成员访问」。
-- `documents/adr/0017-namespace-and-member-separators.md` D3：「`src/lexer.c` 需新增 `TOK_SCOPE`（`::`）：两个连续冒号必须优先识别为 `::`，单冒号 `:` 仍用于类型标注与三元/标签等既有用途；`:::` 视为 `::` + `:` 两个 token」。
-- `documents/design/keywords.md` §6 分隔符表（目标态）。
+- `docs/adr/0017-namespace-and-member-separators.md` D3：「`src/lexer.c` 需新增 `TOK_SCOPE`（`::`）：两个连续冒号必须优先识别为 `::`，单冒号 `:` 仍用于类型标注与三元/标签等既有用途；`:::` 视为 `::` + `:` 两个 token」。
+- `docs/design/keywords.md` §6 分隔符表（目标态）。
 
 ## 变更级别与理由
 
@@ -32,8 +32,8 @@ ADR-0017 已 `Accepted`，授权词法改动；本卡是其 T-16 切片 S0。
 ## 加载的上下文
 
 - [x] AGENTS.md
-- [x] `documents/adr/0017-namespace-and-member-separators.md` D3
-- [x] `documents/03-requirements.md` FR-01、`documents/design/keywords.md` §6
+- [x] `docs/adr/0017-namespace-and-member-separators.md` D3
+- [x] `docs/03-requirements.md` FR-01、`docs/design/keywords.md` §6
 - [x] `src/tokens.h`、`src/tokens.c`、`src/lexer.c:495-520`
 - [x] `tests/scripts/test_runner.ps1`（`--tokens` 快照字段）
 
@@ -67,7 +67,7 @@ ADR-0017 已 `Accepted`，授权词法改动；本卡是其 T-16 切片 S0。
 - [x] 红阶段：先写用例并看到失败（记录命令 + 失败数）
 - [x] 绿阶段：`.\test.ps1` 全绿（记录命令 + 通过数）
 - [x] `.\verify.ps1 -DocsOnly` 通过（本卡不改受控文档）
-- [x] `.\bootstrap.ps1 -NoClean` 固定点一致；新 SHA 记入卡末与 `documents/plan/status.md` §2（若固定点结果发生变化）
+- [x] `.\bootstrap.ps1 -NoClean` 固定点一致；新 SHA 记入卡末与 `docs/plan/status.md` §2（若固定点结果发生变化）
 - [x] 受控文档无改动，无需 `--bump`
 - [x] 提示音：done / attention
 - [x] DoD 任务级清单全部勾选

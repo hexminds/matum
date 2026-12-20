@@ -25,7 +25,7 @@ L2：`compiler/src/` 增加跨模块分析阶段与诊断发射，不改公开 C
 
 ## 加载的上下文
 - [ ] AGENTS.md
-- [ ] documents/03-requirements.md（FR-17 / FR-24）
+- [ ] docs/03-requirements.md（FR-17 / FR-24）
 - [ ] src/module.c（validate_module_names / load_module_imports / build_alias_table）
 - [ ] tests/modules/test.ps1（诊断文案契约）
 - [ ] compiler/src/main.mtm、parser.mtm、codegen_x64.mtm
@@ -34,7 +34,7 @@ L2：`compiler/src/` 增加跨模块分析阶段与诊断发射，不改公开 C
 - `compiler/src/main.mtm`
 - `compiler/src/parser.mtm`
 - `compiler/src/codegen_x64.mtm`
-- `documents/plan/status.md`（绿阶段统一升版）
+- `docs/plan/status.md`（绿阶段统一升版）
 
 ## 明确禁止
 - 不改 `tests/modules/` 用例与期望输出
@@ -67,8 +67,8 @@ L2：`compiler/src/` 增加跨模块分析阶段与诊断发射，不改公开 C
 - [ ] 提示音：done / attention
 
 ## 需要同步的文档
-- [ ] `documents/07-traceability.md` FR-17 / FR-24 行
-- [ ] `documents/plan/status.md`
+- [ ] `docs/07-traceability.md` FR-17 / FR-24 行
+- [ ] `docs/plan/status.md`
 
 ## 实际改动 / 偏离项（进行中，2026-12-15T22:35:00+08:00）
 - 状态仍 Draft（未满足全卡验收，仅部分诊断落地）。依赖澄清：`circular import` / `duplicate module name` 两项不依赖 TC-0079/0080，已在 `resolve_all_imports` 先行实现；`ambiguous` / `undefined symbol` / 符号修饰仍依赖 0079/0080。

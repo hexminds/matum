@@ -14,7 +14,7 @@ related_task: [T-20]
 
 ## 放弃决议（2026-12-18）
 
-用户裁定放弃本卡，理由：内核堆分配器属**内核应用层逻辑**，不在语言项目范围（[01-charter.md](../../documents/01-charter.md) §1/§3.1；[os-language-plan.md](../../documents/plan/os-language-plan.md) §1「不在范围内：内核/Shell 的应用层逻辑」）。
+用户裁定放弃本卡，理由：内核堆分配器属**内核应用层逻辑**，不在语言项目范围（[01-charter.md](../../docs/01-charter.md) §1/§3.1；[os-language-plan.md](../../docs/plan/os-language-plan.md) §1「不在范围内：内核/Shell 的应用层逻辑」）。
 
 处置：`tests/x64_os/kernel/kernel.mtm` 与 `tests/x64_os/test.py` 已还原至 HEAD（`git restore`），临时文件 `_tmp_head_kernel.mtm` 已删除；无代码变更保留。ADR-0027 堆钩子契约本身已在 TC-0098（`tests/freestanding/`）落地验证，不受本卡放弃影响。
 
@@ -26,9 +26,9 @@ related_task: [T-20]
 
 ## 依据（原文引用）
 
-- `documents/plan/os-kernel-plan.md` T-20c（原文）：「② 实现内核堆分配器（`kmalloc`/`kfree`）对接 `T-19d` 堆钩子；③ 内核迁移至高半核」；验收标准（原文）：「②③ `new`/`delete` 在内核正常运作」。本卡落地 ② 与 `new`/`delete` 验收；③ 高半核迁移留待后续。
-- `documents/adr/0027-heap-hook-contract.md`（Accepted）：`malloc`/`realloc`/`free` 冻结为未 mangled 的运行时分配器保留符号，`new T` → `call malloc(size(T))`、`delete p` → `call free(p)`；`free(null)` 为 no-op；`realloc(null, n)` 等价 `malloc(n)`。
-- `documents/03-requirements.md` FR-30 验收标准（原文，本轮将同步用例数）：「`tests/x64_os/`（…C11 与 L2 各 8 条，含 VMM 动态映射/解映射 `vmmtest` 自检）」。
+- `docs/plan/os-kernel-plan.md` T-20c（原文）：「② 实现内核堆分配器（`kmalloc`/`kfree`）对接 `T-19d` 堆钩子；③ 内核迁移至高半核」；验收标准（原文）：「②③ `new`/`delete` 在内核正常运作」。本卡落地 ② 与 `new`/`delete` 验收；③ 高半核迁移留待后续。
+- `docs/adr/0027-heap-hook-contract.md`（Accepted）：`malloc`/`realloc`/`free` 冻结为未 mangled 的运行时分配器保留符号，`new T` → `call malloc(size(T))`、`delete p` → `call free(p)`；`free(null)` 为 no-op；`realloc(null, n)` 等价 `malloc(n)`。
+- `docs/03-requirements.md` FR-30 验收标准（原文，本轮将同步用例数）：「`tests/x64_os/`（…C11 与 L2 各 8 条，含 VMM 动态映射/解映射 `vmmtest` 自检）」。
 
 ## 变更级别与理由
 
@@ -37,12 +37,12 @@ L1（黄区）：只改 `tests/x64_os/` 测试资产（`kernel.mtm`）与测试�
 ## 加载的上下文
 
 - [x] AGENTS.md（含红线与不变量）
-- [x] documents/plan/status.md（v0.111，全量 398/398，x64_os 16/16）
-- [x] documents/plan/roadmap.md（T-20 行，状态「进行中（①② 已达成；③ VMM 已达成，内核堆与高半核迁移待办）」）
-- [x] documents/plan/os-kernel-plan.md（T-20c 切片 + §5 AI 接手 SOP）
-- [x] documents/03-requirements.md（FR-30）
-- [x] documents/07-traceability.md（FR-30 行）
-- [x] documents/adr/0027-heap-hook-contract.md（堆钩子签名与语义）
+- [x] docs/plan/status.md（v0.111，全量 398/398，x64_os 16/16）
+- [x] docs/plan/roadmap.md（T-20 行，状态「进行中（①② 已达成；③ VMM 已达成，内核堆与高半核迁移待办）」）
+- [x] docs/plan/os-kernel-plan.md（T-20c 切片 + §5 AI 接手 SOP）
+- [x] docs/03-requirements.md（FR-30）
+- [x] docs/07-traceability.md（FR-30 行）
+- [x] docs/adr/0027-heap-hook-contract.md（堆钩子签名与语义）
 - [x] tests/x64_os/kernel/kernel.mtm（PMM `pmm_alloc_page`、Shell 结构、`isr_dispatch`）
 - [x] tests/x64_os/test.py（`pack_image`/`boot_and_drive`/`run_group`，多镜像规避排他锁）
 - [x] tests/freestanding/test.py（堆钩子正例：`function malloc(size: usize): pointer(byte)` 签名与 `new Box(7)`/`delete b` 接线参照）
@@ -54,7 +54,7 @@ L1（黄区）：只改 `tests/x64_os/` 测试资产（`kernel.mtm`）与测试�
 - `tests/x64_os/test.py`（新增第 6 个独立镜像 `os_heap.img` 与 Boot 6；新增 `heap_self_test` 用例，双前端各一遍）
 - `.ai/task-cards/TC-0100-*.md`（本卡）
 - `.ai/sessions/SESSION-20261218-*.md`（交接记录，新建）
-- 受控文档（各 `+0.1`）：`documents/03-requirements.md`、`documents/07-traceability.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`documents/plan/os-kernel-plan.md`
+- 受控文档（各 `+0.1`）：`docs/03-requirements.md`、`docs/07-traceability.md`、`docs/plan/roadmap.md`、`docs/plan/status.md`、`docs/plan/os-kernel-plan.md`
 
 ## 明确禁止
 

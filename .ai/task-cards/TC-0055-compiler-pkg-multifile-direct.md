@@ -20,21 +20,21 @@ related_task: [T-17]
 3. Update `compiler/src/main.mtm` to accept multiple `.mtm` inputs (`compiler_mtm <a.mtm> <b.mtm> ... -o <out.exe>`), assemble each to `.obj` with `tatum`, and link all `.obj`s with `tatum-link`.
 
 ## Basis
-- `documents/plan/roadmap.md` (`M5 / T-17` Phase 2 & Phase 3).
+- `docs/plan/roadmap.md` (`M5 / T-17` Phase 2 & Phase 3).
 
 ## Change Level & Justification
-- **Level**: `L2` — Extends `compiler/src/` (`codegen_x64.mtm`, `main.mtm`), `tests/compiler_pkg/`, and `documents/plan/status.md`.
+- **Level**: `L2` — Extends `compiler/src/` (`codegen_x64.mtm`, `main.mtm`), `tests/compiler_pkg/`, and `docs/plan/status.md`.
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/plan/roadmap.md`
+- [x] `docs/plan/roadmap.md`
 - [x] `compiler/src/codegen_x64.mtm`, `compiler/src/main.mtm`
 
 ## Allowed Files (Whitelist)
 - `.ai/task-cards/TC-0055-compiler-pkg-multifile-direct.md`
 - `compiler/`
 - `tests/compiler_pkg/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break existing tests or `bootstrap.ps1` fixed point.
@@ -48,4 +48,4 @@ related_task: [T-17]
 ## Acceptance Checklist
 - [x] `.\test.ps1 -Category compiler_pkg -NoReport` passes all cases.
 - [x] `.\verify.ps1` passes completely (`VERIFY OK`).
-- [x] `documents/plan/status.md` bumped and synced.
+- [x] `docs/plan/status.md` bumped and synced.

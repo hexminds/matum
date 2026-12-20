@@ -8,9 +8,9 @@
 
 - **变更级别**：L2（扩展跨模块契约 `src/platform/platform.h`）
 - **依据**：
-  - `documents/01-charter.md` §5 不变量 I-12（「平台相关代码只出现在 `src/platform/**` 与 `src/backend/**`」）
+  - `docs/01-charter.md` §5 不变量 I-12（「平台相关代码只出现在 `src/platform/**` 与 `src/backend/**`」）
   - `AGENTS.md` §11（「绝对禁止：在非 `src/platform/` 处判 `#ifdef _WIN32`」）
-  - `documents/05-high-level-design.md` §2（`src/platform/**` 职责边界）
+  - `docs/05-high-level-design.md` §2（`src/platform/**` 职责边界）
 
 ## 目标
 
@@ -32,7 +32,7 @@
 | `src/fetch.c` | 改用 `platform_*` 原语，移除全部 `#ifdef _WIN32` |
 | `src/module.c` | 改用 `platform_is_abs_path` / `platform_canonicalize_path`，移除 `#ifdef _WIN32` |
 | `src/main.c` | 改用 `platform_is_abs_path` / `platform_getcwd`，移除 `#ifdef _WIN32` |
-| `documents/plan/status.md` | 更新本轮实测数字与变更记录 |
+| `docs/plan/status.md` | 更新本轮实测数字与变更记录 |
 | `.ai/sessions/SESSION-20261215-01.md`（或新交接） | 记录收口结果 |
 
 ## 禁止项

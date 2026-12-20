@@ -1,10 +1,10 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-15
+last_reviewed: 2026-12-20
 source_of_truth: true
 ---
 
@@ -12,7 +12,7 @@ source_of_truth: true
 
 > 本文件是 AI 与人类协作者进入本仓库的唯一入口协议。
 > 它**不重复**受控文档的正文，只规定「怎么做」和「去哪里查」。
-> 事实以 `documents/` 下的受控文档为唯一来源（见 §7）；本文件与它们冲突时，以受控文档为准并立即修正本文件。
+> 事实以 `docs/` 下的受控文档为唯一来源（见 §7）；本文件与它们冲突时，以受控文档为准并立即修正本文件。
 
 ---
 
@@ -22,14 +22,14 @@ source_of_truth: true
 
 1. **不伪造结果**。未执行的测试不许说「已通过」；没看到的数字不许写进文档；失败要原样报出命令和报错。
 2. **不削弱测试**。不许为了变绿删用例、放宽断言、跳过套件、注释掉校验。测试是契约，不是障碍。
-3. **不改不变量**。`documents/01-charter.md` 的 I-01～I-12 是架构宪法。要动其中任何一条，必须先有 Accepted 状态的 ADR，否则停手问人。
+3. **不改不变量**。`docs/01-charter.md` 的 I-01～I-12 是架构宪法。要动其中任何一条，必须先有 Accepted 状态的 ADR，否则停手问人。
 4. **不扩大范围**。只做任务卡（`.ai/task-cards/`）写明的改动。顺手发现的问题记账（`.ai/bug-log.md`），不当场改。
 5. **不越级升版**。受控文档正文改动必须 `version` +0.1 且与本次提交同批；一次提交不许连升两级；只改正文不升版 = 门禁失败。
 6. **不让 IR 泄漏方言**。`src/ir/` 只产平台无关三地址码，出现 `rax` / `xmm0` / `dword ptr` / `.intel_syntax` 等即架构破损。`tools/check_docs.py` 会扫。
 7. **不跳过门禁**。不用 `--no-verify`，不手改 `results.json`，不绕过 `verify.ps1`。门禁报错就修根因。
 8. **不按进程名杀进程**。停自己启动的东西用 PID / 任务 id，禁止 `taskkill /IM`、`pkill -f` 这类批量终止（会误杀用户正在用的程序）。
 9. **不在未授权时提交**。`git commit` / `git push` / 建分支 / 建仓库，动手前必须有用户的明确许可。默认只改工作区。
-10. **不留悬空引用**。新增文档要登记进 `documents/00-index.md`；新增 ID（FR/NFR/RISK/T/ADR）要能被追踪矩阵找到；删除或改名要同步全部引用。
+10. **不留悬空引用**。新增文档要登记进 `docs/00-index.md`；新增 ID（FR/NFR/RISK/T/ADR）要能被追踪矩阵找到；删除或改名要同步全部引用。
 11. **不改它库，跨仓需求走交接单**。本仓之外的一切仓（`platform`、`website`、`identity`、`lucia`、`fourpillars`、`admin`、`tatum` 等）对本会话**只读**：可读文件、可跑只读命令，**不得**编辑、新建、删除、改名，也不得 `git add` / `git commit` 把它们卷进提交。**唯一例外：允许在对方 `.ai/inbox/` 下新建交接单**（用户 2026-12-15 明确许可，替代原 `.workbuddy/inbox/`），约束是只增不删、不改对方已有文件、不动该目录之外任何路径。交接单内容按「事实 → 依据（路径/行号/提交号）→ 请求事项 → 验收建议 → 回执方式」五段写；对方处理完删除来单。并发场景（同一仓另一条工作线）同样适用：先发 inbox，不要伸手改。
 
 ---
@@ -41,7 +41,7 @@ source_of_truth: true
 ```
 用户当前明确指令
   > 受控文档（01-charter 的不变量 > 03-requirements > 05/06 设计契约 > 其余）
-    > 流程文档（documents/process/）
+    > 流程文档（docs/process/）
       > 本文件
         > 既有代码的现状习惯
 ```
@@ -52,11 +52,11 @@ source_of_truth: true
 
 ## 2. 每次任务前必做（DoR）
 
-对应 `documents/process/definition-of-ready.md`，L0/L1 可裁剪，L2/L3 必须全过。
+对应 `docs/process/definition-of-ready.md`，L0/L1 可裁剪，L2/L3 必须全过。
 
-1. **读上下文**：`documents/00-index.md` → 与本任务相关的编号文档 → 相关 ADR → 相关模块源码与测试。
+1. **读上下文**：`docs/00-index.md` → 与本任务相关的编号文档 → 相关 ADR → 相关模块源码与测试。
 2. **定级别**：按 §6 判定 L0/L1/L2/L3。判不准就按高一级处理。
-3. **拿任务卡**：L2/L3 必须有 `.ai/task-cards/TC-XXXX-*.md`，卡里写明白名单文件。没有卡先写卡（模板见 `documents/process/task-card.md`）。
+3. **拿任务卡**：L2/L3 必须有 `.ai/task-cards/TC-XXXX-*.md`，卡里写明白名单文件。没有卡先写卡（模板见 `docs/process/task-card.md`）。
 4. **列影响面**：要改的源文件、测试文件、文档文件；要新增/失效的 ID。
 5. **定验收**：每条验收标准必须是可判定的——能映射到具体用例、具体命令输出或具体文档条目。写不出可判定标准 = 需求没想清楚，回去问。
 6. **查歧义**：影响架构、不变量、公开契约的歧义，先问用户，不猜。
@@ -68,7 +68,7 @@ source_of_truth: true
 
 - 先复述需求再动手：一句话说清「谁、在什么场景、要什么行为、怎么算完成」。
 - 边界条件显式列举：空输入、超长输入、非法字节、缺文件、权限不足、平台差异（MSVC / GAS）。
-- 与现有 FR/NFR 对齐：新需求要么归入已有编号，要么新增编号并登记进 `documents/03-requirements.md` 与 `documents/07-traceability.md`。
+- 与现有 FR/NFR 对齐：新需求要么归入已有编号，要么新增编号并登记进 `docs/03-requirements.md` 与 `docs/07-traceability.md`。
 - 不改需求范围。用户说的是 A，实现 B 就是错，哪怕 B 更好——把 B 写进建议里。
 - 需求与不变量冲突时，冲突本身就是结论：停下来说明「这条需求要求破坏 I-xx」，让人决策。
 
@@ -83,7 +83,7 @@ source_of_truth: true
 - **确定性**：同样的输入必须产出逐字节相同的输出。禁止依赖哈希遍历顺序、时间戳、绝对路径、未初始化内存。
 - **内存**：`String` 是 `{ptr, len}` 胖指针，不是 C 字符串。分配失败必须走诊断路径，不许静默返回 NULL 继续跑。
 - **错误处理**：编译错误走统一诊断出口（带文件、行列、错误码），不许 `printf` 到 stdout 混进产物通道（自举走 stdin/stdout，stdout 只放产物）。
-- **不引入依赖**：新依赖需要 `documents/04-tech-selection.md` 的评估矩阵过一遍 + ADR。能用标准库解决的不引第三方。
+- **不引入依赖**：新依赖需要 `docs/04-tech-selection.md` 的评估矩阵过一遍 + ADR。能用标准库解决的不引第三方。
 - **不做无关重构**：看见烂代码先记账。除非任务卡明确包含，否则不碰。
 - **保持可编译**：每个逻辑改动点后至少编译一次。不要攒一大坨再编译。
 
@@ -91,13 +91,13 @@ source_of_truth: true
 
 ## 5. 测试要求
 
-对应 `documents/process/tdd-policy.md`。默认 TDD：先写会红的用例，再让它绿，再重构。
+对应 `docs/process/tdd-policy.md`。默认 TDD：先写会红的用例，再让它绿，再重构。
 
 - 每次代码改动必须配套测试改动，除非任务卡显式豁免并写明理由。
 - 用例三型：`run`（跑通比对输出）、`run_input`（喂 stdin）、`compile_error`（必须编译失败且诊断匹配）。选型见目标套件的 `meta.json`。
 - 覆盖三条路径：正常路径、边界条件、错误路径。只测 happy path 不算测过。
 - 断言必须校验**具体值**，不许 `assert not null` 式空断言。
-- 例外：`asm { ... }` 原文透传块、GAS 后端在无 Linux 环境时——允许跳过，但必须在任务卡里写明「哪条用例未运行时验证、原因、剩余风险」，并登记进 `documents/plan/risks.md`。
+- 例外：`asm { ... }` 原文透传块、GAS 后端在无 Linux 环境时——允许跳过，但必须在任务卡里写明「哪条用例未运行时验证、原因、剩余风险」，并登记进 `docs/plan/risks.md`。
 - 无法执行测试时，明确说出：哪条命令、什么报错、覆盖不到的范围。不许用「应该没问题」结案。
 
 ---
@@ -109,7 +109,7 @@ source_of_truth: true
 | 级别 | 允许的动作 | 是否需要用户批准 |
 | --- | --- | --- |
 | **只读** | 读文件、跑 `--help`、跑只读的检查脚本 | 否 |
-| **工作区写** | 改 `src/` `tests/` `documents/` `.ai/` `tools/`，跑构建与测试 | 否（默认授权范围） |
+| **工作区写** | 改 `src/` `tests/` `docs/` `.ai/` `tools/`，跑构建与测试 | 否（默认授权范围） |
 | **版本控制写** | `git add/commit/branch/push`、建仓库、删分支 | **必须**先获批 |
 
 工作区写权限**不包含**：删目录、批量改名、改 `.gitignore` 之外的文件、动 `platform/` 下的许可文件。
@@ -133,24 +133,24 @@ source_of_truth: true
 
 | 想知道 | 唯一来源 |
 | --- | --- |
-| 文档总目录、该读哪几篇 | `documents/00-index.md` |
-| 项目是什么、不做什么、不变量、原则 | `documents/01-charter.md` |
-| 某个术语的准确定义 | `documents/02-glossary.md` |
-| 有哪些功能需求 / 非功能需求 | `documents/03-requirements.md` |
-| 为什么用这个工具链/依赖版本 | `documents/04-tech-selection.md` |
-| 分层、模块边界、数据流、双前端关系 | `documents/05-high-level-design.md` |
-| 阶段契约、IR 契约、调用约定、类型布局、命名、诊断、CLI | `documents/06-low-level-design.md` |
-| 需求 ↔ 设计 ↔ 测试的对应关系 | `documents/07-traceability.md` |
-| 安全边界、已知风险面 | `documents/08-security-privacy.md` |
-| 环境怎么配、命令怎么跑、踩过哪些坑 | `documents/09-operations.md` |
-| 某个架构决策为什么这么定 | `documents/adr/README.md` + 对应 ADR |
-| 接下来做什么、做到哪了 | `documents/plan/roadmap.md`、`documents/plan/status.md` |
-| 有哪些风险、缓解到哪一步 | `documents/plan/risks.md` |
-| 流程怎么走（工作流/门禁/交接/通知…） | `documents/process/*.md` |
+| 文档总目录、该读哪几篇 | `docs/00-index.md` |
+| 项目是什么、不做什么、不变量、原则 | `docs/01-charter.md` |
+| 某个术语的准确定义 | `docs/02-glossary.md` |
+| 有哪些功能需求 / 非功能需求 | `docs/03-requirements.md` |
+| 为什么用这个工具链/依赖版本 | `docs/04-tech-selection.md` |
+| 分层、模块边界、数据流、双前端关系 | `docs/05-high-level-design.md` |
+| 阶段契约、IR 契约、调用约定、类型布局、命名、诊断、CLI | `docs/06-low-level-design.md` |
+| 需求 ↔ 设计 ↔ 测试的对应关系 | `docs/07-traceability.md` |
+| 安全边界、已知风险面 | `docs/08-security-privacy.md` |
+| 环境怎么配、命令怎么跑、踩过哪些坑 | `docs/09-operations.md` |
+| 某个架构决策为什么这么定 | `docs/adr/README.md` + 对应 ADR |
+| 接下来做什么、做到哪了 | `docs/plan/roadmap.md`、`docs/plan/status.md` |
+| 有哪些风险、缓解到哪一步 | `docs/plan/risks.md` |
+| 流程怎么走（工作流/门禁/交接/通知…） | `docs/process/*.md` |
 | 本次任务的授权边界 | `.ai/task-cards/TC-XXXX-*.md` |
 | 历史 Bug 与结论 | `.ai/bug-log.md` |
 | 上次干到哪、下次从哪接 | `.ai/sessions/` 最新一篇 |
-| 外部资料出处 | `documents/reference/sources.md` |
+| 外部资料出处 | `docs/reference/sources.md` |
 
 **运行数字不在文档里。** 用例数、通过率、行数、耗时一律现跑现取；文档只写「怎么跑」和「判定标准」。
 
@@ -167,7 +167,7 @@ source_of_truth: true
 ```
 
 要求：MSVC 14.51（VS 18）、Windows SDK 10.0.26100、CMake 4.3.1、Ninja、Python 3.13、Node 22。
-版本表与坑见 `documents/09-operations.md`。
+版本表与坑见 `docs/09-operations.md`。
 
 ### 8.2 构建
 
@@ -177,7 +177,7 @@ source_of_truth: true
 .\build.ps1 -Clean       # 清空 build/ 后重建
 ```
 
-`build/` 里残留旧绝对路径会报 `CMakeCache.txt is different than the directory`——这是仓库搬家的后遗症，删 `build/` 重建即可（见 `documents/09-operations.md` 已知坑表）。
+`build/` 里残留旧绝对路径会报 `CMakeCache.txt is different than the directory`——这是仓库搬家的后遗症，删 `build/` 重建即可（见 `docs/09-operations.md` 已知坑表）。
 
 ### 8.3 测试
 
@@ -189,7 +189,7 @@ source_of_truth: true
 
 产物：`tests/test_reports/results.json`（机器可读）、`tests/test_reports/report.html`（人读，由 `tests/scripts/gen_html.js` 生成）。
 退出码：全部通过 `0`，有失败 `1`——不要用「输出里有 PASS 字样」代替退出码判断。
-套件契约见 `documents/process/tdd-policy.md`。
+套件契约见 `docs/process/tdd-policy.md`。
 
 ### 8.4 统一验证入口
 
@@ -213,7 +213,7 @@ check_docs.py  →  doc_version.py --check  →  gen_docs_site.py --check  →  
 | `python tools/check_docs.py` | 8 条文档规则；`--selftest` 注入已知错误验证规则有效性 |
 | `python tools/doc_version.py --check` | 版本锁：正文改动必须升版、不许连升两级、新文档必须 0.1 |
 | `python tools/doc_version.py --bump <files>` | 批量升版（+0.1） |
-| `python tools/gen_docs_site.py` | Markdown → `documents/site/`（不入库）；`--check` 比对产物 |
+| `python tools/gen_docs_site.py` | Markdown → `docs/site/`（不入库）；`--check` 比对产物 |
 | `python tools/notify.py --type <done\|attention\|fail>` | 提示音；`--dry-run` 只看不发 |
 
 首次克隆后必须执行一次，否则钩子不生效：
@@ -228,7 +228,7 @@ git config core.hooksPath .githooks
 
 ### 9.1 受控文档
 
-受控范围：`documents/01-`～`09-`、`documents/adr/*.md`、`documents/plan/*.md`、`documents/process/*.md`、`documents/reference/*.md`、`documents/design/*.md`、`documents/implementation/*.md`。
+受控范围：`docs/01-`～`09-`、`docs/adr/*.md`、`docs/plan/*.md`、`docs/process/*.md`、`docs/reference/*.md`、`docs/design/*.md`、`docs/implementation/*.md`。
 
 frontmatter 必备六个键：
 
@@ -249,15 +249,15 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 规则：
 - 正文实质改动 → `version` +0.1，且与改动**同一次提交**。禁止连升两级。
 - 只改格式/错别字 → 也升版（L0 不豁免版本锁）。
-- 新增文档 → 从 `0.1` 起步，且必须登记进 `documents/00-index.md`。
-- 状态变更（Draft→Accepted 等）走 `documents/process/document-versioning.md` 的状态机。
-- 详细 SOP 与报错修法见 `documents/process/document-versioning.md`。
+- 新增文档 → 从 `0.1` 起步，且必须登记进 `docs/00-index.md`。
+- 状态变更（Draft→Accepted 等）走 `docs/process/document-versioning.md` 的状态机。
+- 详细 SOP 与报错修法见 `docs/process/document-versioning.md`。
 
 ### 9.2 非受控文档
 
-- 本文件（`AGENTS.md`）特殊：**带 frontmatter、参与版本锁**（与 `documents/` 同规则），但不登记进 `documents/00-index.md`（它是入口不是被索引对象）。
-- `README.md`、`.ai/**`（任务卡、会话交接、缺陷台账）、`documents/index.html`：不进版本锁，不要求 frontmatter。
-- Markdown 是唯一事实源；HTML 是派生产物。新写内容一律写 `.md`，不为 `.md` 手写 HTML 副本（`documents/design/*.html`、`documents/implementation/*.html` 为历史遗留，已标 `Deprecated`，见 ADR-0011）。
+- 本文件（`AGENTS.md`）特殊：**带 frontmatter、参与版本锁**（与 `docs/` 同规则），但不登记进 `docs/00-index.md`（它是入口不是被索引对象）。
+- `README.md`、`.ai/**`（任务卡、会话交接、缺陷台账）、`docs/index.html`：不进版本锁，不要求 frontmatter。
+- Markdown 是唯一事实源；HTML 是派生产物。新写内容一律写 `.md`，不为 `.md` 手写 HTML 副本（`docs/design/*.html`、`docs/implementation/*.html` 为历史遗留，已标 `Deprecated`，见 ADR-0011）。
 - 中文文档用中文标点；代码、路径、命令、标识符用半角。
 
 ---
@@ -278,7 +278,7 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 - **编号锚点必须保留**：`TC-xxxx` / `ADR-xxxx` / `FR-xx` / `RISK-xx` / `BUG-xxx`。丢了锚点，追溯链就断了。
 - 一次提交只做一件事。文档升版与代码改动可以同批（版本锁要求），但无关改动不许混进来。
 - 提交前必须 `.\verify.ps1` 全绿，并把实际输出贴进交付说明。
-- 主分支固定 `master`。本仓库无远端、无 CI，分支策略见 `documents/process/branching-strategy.md`。
+- 主分支固定 `master`。本仓库无远端、无 CI，分支策略见 `docs/process/branching-strategy.md`。
 
 ---
 
@@ -318,9 +318,9 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 - [ ] `.\verify.ps1` 全绿（贴实际输出，不贴「预期」）
 - [ ] 新增/修改用例与需求编号一一对应
 - [ ] 受控文档已按 §9.1 升版，`doc_version.py --check` 通过
-- [ ] 新文档已登记进 `documents/00-index.md`
+- [ ] 新文档已登记进 `docs/00-index.md`
 - [ ] 触及架构决策的，有对应 ADR 且状态正确
-- [ ] `documents/07-traceability.md` 已同步（若需求/用例变化）
+- [ ] `docs/07-traceability.md` 已同步（若需求/用例变化）
 - [ ] `.ai/bug-log.md` 记录了本次发现但未修的问题
 - [ ] `.ai/sessions/` 写了本次交接（干了什么、验证结果、下次从哪接）
 - [ ] `git diff` 里没有无关改动
@@ -331,7 +331,7 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 
 ## 14. 提示音
 
-阶段结束按信号发提示音（协议见 `documents/process/notification-protocol.md`）：
+阶段结束按信号发提示音（协议见 `docs/process/notification-protocol.md`）：
 
 ```powershell
 python tools/notify.py --type done        # 任务完成、门禁全绿

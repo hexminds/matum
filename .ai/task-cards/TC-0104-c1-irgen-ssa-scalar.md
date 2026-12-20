@@ -25,7 +25,7 @@ related_task: [C1]
 - 约束 I-03：「类型推断/重载在 irgen 完成；SSA 构造亦在 irgen 完成，发射阶段不做数据流重建。」
 - FR-22 需求：「调试输出：`--tokens`、`--ast`、`--ir`，只输出输入文件产生的函数与全局变量」；验收：「三者可同时启用且互不干扰；测试运行器据此生成三份中间表示快照」。
 - FR-23 需求：「自举与固定点：`matumc.mtm` 可被 stage0 编译；stage1 与 stage2 汇编 SHA256 一致」。
-- 设计章节：`documents/06-low-level-design.md` §2.1、`documents/design/next-gen-architecture.md`。
+- 设计章节：`docs/06-low-level-design.md` §2.1、`docs/design/next-gen-architecture.md`。
 
 ## 3. 变更级别与理由
 
@@ -33,9 +33,9 @@ L3：继续 ADR-0029 的 SSA 中间端架构性变更。本切片仍仅**新增*
 
 ## 4. 加载的上下文
 
-- [x] `documents/adr/0029-block-argument-ssa-ir.md`
-- [x] `documents/design/next-gen-architecture.md`
-- [x] `documents/06-low-level-design.md` §2.1
+- [x] `docs/adr/0029-block-argument-ssa-ir.md`
+- [x] `docs/design/next-gen-architecture.md`
+- [x] `docs/06-low-level-design.md` §2.1
 - [x] `src/ir/ir.h` / `src/ir/ssa.h` / `src/ir/ssa.c`
 - [x] `src/ir/irgen.c` / `src/ir/irgen.h`（`ssa_type_ok`、`lower_binary` 浮点路径、`lower_unary`、`lower_cast`、`emit_conv`、`lower_ident`、`lower_var_decl`/`lower_assign`、`lower_function` 开关）
 - [x] `tests/ir_ssa/`
@@ -46,7 +46,7 @@ L3：继续 ADR-0029 的 SSA 中间端架构性变更。本切片仍仅**新增*
 - `src/ir/ssa.h` / `src/ir/ssa.c`（`SsaInstr` 增 `flags` 字段；`ssa_block_add_instr` 增 `imm`/`flags` 形参；打印对浮点/一元/转换做可区分渲染）
 - `src/ir/irgen.c`（`ssa_type_ok`→`ssa_scalar_ok`；`AST_FLOAT`/`AST_ENUM_VARIANT` 常量发射；`lower_binary` 浮点路径、`lower_unary`、`lower_cast` 补 SSA 发射；既有 `ssa_block_add_instr` 调用点补 `imm`/`flags` 实参）
 - `tests/ir_ssa/`（新增浮点 + cast + 一元综合用例，`test.ps1` 登记断言）
-- 受控文档与记录：`documents/07-traceability.md`、`documents/plan/status.md`、`documents/06-low-level-design.md`
+- 受控文档与记录：`docs/07-traceability.md`、`docs/plan/status.md`、`docs/06-low-level-design.md`
 
 ## 6. 明确禁止
 
@@ -91,9 +91,9 @@ L3：继续 ADR-0029 的 SSA 中间端架构性变更。本切片仍仅**新增*
 
 ## 10. 需要同步的文档
 
-- [x] `documents/07-traceability.md`（FR-22 观察器：`--ssa` 标量覆盖更新）
-- [x] `documents/plan/status.md`（C1 切片进度、新测试数字 410）
-- [x] `documents/06-low-level-design.md`（§2.1 标注「切片 3：标量完备化（浮点/一元/转换）」）
+- [x] `docs/07-traceability.md`（FR-22 观察器：`--ssa` 标量覆盖更新）
+- [x] `docs/plan/status.md`（C1 切片进度、新测试数字 410）
+- [x] `docs/06-low-level-design.md`（§2.1 标注「切片 3：标量完备化（浮点/一元/转换）」）
 
 ## 11. 实际改动 / 偏离项（完成后填写）
 

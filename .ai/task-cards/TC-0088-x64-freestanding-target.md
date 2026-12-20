@@ -25,4 +25,4 @@ related_task: [T-18]
 - `src/platform/platform.h`、`src/platform/windows/win_masm.c`、`src/platform/windows/platform_win.c`
 - `compiler/src/main.mtm`、`compiler/src/codegen_x64.mtm`
 - `tests/freestanding/*`、`tests/test.ps1`（若需登记新套件）
-- `documents/03-requirements.md`、`documents/06-low-level-design.md`、`documents/07-traceability.md`、`documents/plan/status.md`
+- `docs/03-requirements.md`、`docs/06-low-level-design.md`、`docs/07-traceability.md`、`docs/plan/status.md`

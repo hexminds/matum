@@ -19,21 +19,21 @@ Add `--manifest <matum.toml>` support to `compiler/src/main.mtm` so the self-hos
 3. Automatically include `src/lib/sys.mtm` when `import "sys";` is referenced by package sources, then run the 2-pass `StructReg` + `.asm` -> `tatum` `.obj` -> `tatum-link` `.exe` pipeline.
 
 ## Basis
-- `documents/plan/roadmap.md` (`M5 / T-17` Phase 4).
+- `docs/plan/roadmap.md` (`M5 / T-17` Phase 4).
 
 ## Change Level & Justification
-- **Level**: `L2` — Extends `compiler/src/main.mtm`, `tests/compiler_pkg/`, and `documents/plan/status.md`.
+- **Level**: `L2` — Extends `compiler/src/main.mtm`, `tests/compiler_pkg/`, and `docs/plan/status.md`.
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/plan/roadmap.md`
+- [x] `docs/plan/roadmap.md`
 - [x] `compiler/matum.toml`, `compiler/src/main.mtm`
 
 ## Allowed Files (Whitelist)
 - `.ai/task-cards/TC-0058-compiler-pkg-manifest-driver.md`
 - `compiler/src/main.mtm`
 - `tests/compiler_pkg/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break existing tests, `bootstrap.ps1`, or `self_compile_fixed_point`.
@@ -45,4 +45,4 @@ Add `--manifest <matum.toml>` support to `compiler/src/main.mtm` so the self-hos
 ## Acceptance Checklist
 - [x] `.\test.ps1 -Category compiler_pkg -NoReport` passes all cases.
 - [x] `.\verify.ps1` passes completely (`VERIFY OK`).
-- [x] `documents/plan/status.md` bumped and synced.
+- [x] `docs/plan/status.md` bumped and synced.

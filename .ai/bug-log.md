@@ -1,6 +1,6 @@
 # 缺陷台账
 
-> 本文件是**缺陷记录的唯一出处**（`documents/01-charter.md` §6）。交接记录只写 `BUG-xxx` 编号，不重复现象。
+> 本文件是**缺陷记录的唯一出处**（`docs/01-charter.md` §6）。交接记录只写 `BUG-xxx` 编号，不重复现象。
 > 每次任务中被发现但**不属于本次授权范围**的问题，一律先记在这里，不当场修（`AGENTS.md` §11/§12）。
 > 编号规则：三位递增、永不复用；标题行格式固定为 `### BUG-000 标题`，`tools/check_docs.py` 依赖此格式校验引用。
 
@@ -27,15 +27,15 @@
   4. 根下 `out.c`、`out2.c`、`test_out*.txt`、`build_cmake/`、`out/`（合理）。
 - **判定**：**代码缺陷**（安全边界缺失）。清理动作把「自己产出的路径」写成了「扩展名通配 + 目录名模式」，缺少显式白名单。
 - **影响**：**高**。一次误用会删除审计轨迹与提交门禁；且由于 `-Clean` 是肌肉记忆式的日常命令，误触发概率不低。测试基准本身不受影响（更正此前"会删掉测试基准"的判断）。
-- **附带发现 1**：`documents/09-operations.md` 原写「已改为只删 `build/` 与已知临时目录，仍不触碰 `.git`/`.ai`/`.githooks`」——与代码不符（违背 I-07）。本批已把该行改为「危险操作，禁止使用」并指回本条。
-- **附带发现 2**：`documents/site/`（`gen_docs_site.py` 产物）原本没进 `.gitignore`，生成的 47 个页面会被 `git add` 一起提交，违背 ADR-0011 的「站点不入库」。本批已在 `.gitignore` 补 `documents/site/`。
-- **建议修法**：改为**白名单**删除，只删 `build/`、`tests/test_reports/`、`tests/_test_tmp/`、`documents/site/` 四个由工具生成的路径；逐个 `Remove-Item -LiteralPath`，不使用扩展名通配；删除前打印清单并要求确认；建议把 `-Clean` 改名 `-Reset` 以避免肌肉记忆误触发。
+- **附带发现 1**：`docs/09-operations.md` 原写「已改为只删 `build/` 与已知临时目录，仍不触碰 `.git`/`.ai`/`.githooks`」——与代码不符（违背 I-07）。本批已把该行改为「危险操作，禁止使用」并指回本条。
+- **附带发现 2**：`docs/site/`（`gen_docs_site.py` 产物）原本没进 `.gitignore`，生成的 47 个页面会被 `git add` 一起提交，违背 ADR-0011 的「站点不入库」。本批已在 `.gitignore` 补 `docs/site/`。
+- **建议修法**：改为**白名单**删除，只删 `build/`、`tests/test_reports/`、`tests/_test_tmp/`、`docs/site/` 四个由工具生成的路径；逐个 `Remove-Item -LiteralPath`，不使用扩展名通配；删除前打印清单并要求确认；建议把 `-Clean` 改名 `-Reset` 以避免肌肉记忆误触发。
 - **状态**：`Fixed`（2026-11-15T14:08:00+08:00，TC-0002）
   - `build.ps1` 的 `if ($Clean)` 改为白名单循环，逐条打印 `remove: <rel>` + `Remove-Item -LiteralPath`；
   - 删除「按扩展名递归 `Remove-Item`」与「按 `.` 目录名匹配」两段；
   - 顺手理顺执行顺序：`-Clean` 移到工具链检查之前（清理不需要编译器）；
-  - 验证：临时副本含 `.ai/`、`.githooks/`、`.trae-html-share-packages/`、`documents/design/*.md`、`tests/*.asm`、`tests/*.ps1` 与四个白名单目录，执行后 **6 项全 KEPT、4 项全 removed**。
-- **关联**：RISK-12、`documents/09-operations.md` §4、ADR-0011
+  - 验证：临时副本含 `.ai/`、`.githooks/`、`.trae-html-share-packages/`、`docs/design/*.md`、`tests/*.asm`、`tests/*.ps1` 与四个白名单目录，执行后 **6 项全 KEPT、4 项全 removed**。
+- **关联**：RISK-12、`docs/09-operations.md` §4、ADR-0011
 
 ---
 
@@ -55,7 +55,7 @@
   - 新增校验段：缺 `ucrt\stdio.h` / `um\x64\kernel32.lib` / `rc.exe` / `cl.exe` 时打印 ERROR 清单并 `return`（不用 `exit`，避免 dot-source 把调用方会话关掉）；
   - 验证：`INCLUDE` 出现 4 条 Windows Kits 路径、`LIB` 出现 2 条、`rc` 解析到 `…\Windows Kits\10\bin\10.0.26100.0\x64\rc.exe`。
   - 注意：这只解决 SDK 缺失；`cmake` 仍失败的真实原因见 BUG-006。
-- **关联**：RISK-08、`documents/09-operations.md` §4
+- **关联**：RISK-08、`docs/09-operations.md` §4
 
 ---
 
@@ -68,7 +68,7 @@
 - **判定**：**环境限制**（CMake 行为），非项目缺陷；但错误信息不直观，容易被当成代码问题。
 - **影响**：低。删 `build/` 重建即可。
 - **建议修法**：`build.ps1` 在检测到该错误时自动提示「删除 build/ 后重试」并给出确切命令；或在脚本开头比对缓存的源码目录与当前目录，不一致则提示重建。
-- **状态**：`Degraded`（已写入 `documents/09-operations.md` 已知坑表，脚本未加自动提示）
+- **状态**：`Degraded`（已写入 `docs/09-operations.md` 已知坑表，脚本未加自动提示）
 - **关联**：RISK-08
 
 ---
@@ -105,7 +105,7 @@
 - **状态**：`Fixed`（2026-11-15T14:25:00+08:00，TC-0003）
   - 修复后 `.\bootstrap.ps1 -NoClean` 完整跑通：`native bootstrap OK`，
     `stage1.asm` 与 `stage2.asm` SHA256 均为 `7300B963E6AF5F384B52DD7F83BB5F67B51ADC6513C1C24198C4A6E914ADA944`（各 1 422 142 字节）。
-- **关联**：I-05、RISK-04、GAP-05（已关闭）、`documents/plan/status.md` §5
+- **关联**：I-05、RISK-04、GAP-05（已关闭）、`docs/plan/status.md` §5
 
 ---
 
@@ -120,7 +120,7 @@
 - **影响**：中。自举在配了删除护栏的机器上必然中断；且无谓地把自举耗时拉长一个数量级。
 - **修法**：stage0 显式传 `-SkipTest`。
 - **状态**：`Fixed`（2026-11-15T14:25:00+08:00，TC-0003）
-- **关联**：BUG-004、`documents/09-operations.md` §4
+- **关联**：BUG-004、`docs/09-operations.md` §4
 
 ---
 
@@ -129,14 +129,14 @@
 - **发现时间**：2026-11-15T14:26:00+08:00
 - **位置**：`build.ps1` 的 `if ($Clean) { ... }` 白名单循环
 - **现象**：默认路径跑 `.\bootstrap.ps1` 时，`-Clean` 在删 `tests\_test_tmp`（228 条目）处被宿主拦下，
-  由于 `$ErrorActionPreference = "Stop"`，循环立即终止，排在后面的 `documents\site` 也没清，
+  由于 `$ErrorActionPreference = "Stop"`，循环立即终止，排在后面的 `docs\site` 也没清，
   且 `build/` 在那一轮已被清掉、无法继续。
 - **判定**：**健壮性缺陷**。白名单本身是对的，但「一项失败 = 全部失败」在受限环境下放大成不可用。
 - **影响**：低-中。不影响正确性，但让清理在受限环境中不可预期。
 - **修法**：每项 `try/catch` 独立处理，失败项收集后汇总；有失败时打印清单、给出原因提示并 `exit 1`（不静默）。
   `bootstrap.ps1` 收到非零返回码时打印 `[warn] clean incomplete; continuing` 并继续自举（产物会覆盖写）。
 - **状态**：`Fixed`（2026-11-15T14:26:00+08:00，TC-0003）
-  - 实测：清理输出 `FAILED: tests\_test_tmp` 后仍继续 `remove: documents\site`，随后 `Clean INCOMPLETE` + 退出码 1，
+  - 实测：清理输出 `FAILED: tests\_test_tmp` 后仍继续 `remove: docs\site`，随后 `Clean INCOMPLETE` + 退出码 1，
     `bootstrap.ps1` 打印警告并完成 stage0 构建。
 - **关联**：BUG-004、BUG-001
 
@@ -162,7 +162,7 @@
   - `build.ps1` 在 MSVC 分支探测 `ninja`，命中则 `-G Ninja` 并打印路径；
   - `$Generator` 由字符串改为数组，修正 `MinGW Makefiles` 分支的参数拼接；
   - 验证：`cmake -G Ninja -B build` → `The C compiler identification is MSVC 19.51.36260.0`，`cmake --build` 通过；`.\build.ps1` 全链路成功（Ninja 无缓存时重建 19 个目标）。
-- **关联**：RISK-08、RISK-13、`documents/09-operations.md` §4
+- **关联**：RISK-08、RISK-13、`docs/09-operations.md` §4
 
 ---
 
@@ -198,7 +198,7 @@
   - `tests/bootstrap/test.ps1`：6 处 `Remove-Item` 一并换成 `Remove-PathSafe`。
   - **验证**：`--verbose` 输出 `asm: ml64/link found in PATH, skipping vcvars64.bat`；`MATUM_MASM_TIMEOUT_MS=1` 时 46 ms 内结束并报超时（不再挂）；Release 产物全量 129/129；固定点 SHA256 与改动前**完全一致**（`7300B963…ADA944`），证明未触及代码生成。
   - **验证（超时本身，2026-11-15T15:34）**：当时只做到代码级确认，TC-0005 补了常驻用例 `limits/test_runaway`（`while (1 == 1)`，`TimeoutSec=2`，`ExpectExit=-1`）。全量 130/130 里它 PASS，即真的被 2 秒杀掉并标记 `[TIMEOUT after 2s]`；单独启动该产物 3 秒后仍未退出，证明循环没被优化掉。这条用例本身就是护栏：把 `WaitForExit(ms)` 改回死等，它会挂住而不是假装通过。
-- **关联**：RISK-08、RISK-15、`documents/09-operations.md` §4
+- **关联**：RISK-08、RISK-15、`docs/09-operations.md` §4
 
 ---
 
@@ -221,7 +221,7 @@
   | `test.ps1` | 失败时打印 `FAILURE: N test(s) failed.` 并 `exit 1`（**正确**） |
   | `build.ps1` | `& $TestScript` 之后不读 `$LASTEXITCODE`，末尾无条件 `exit 0`（**缺陷**） |
   | `verify.ps1` | 只看 `build.ps1` 的退出码 → 拿到 0 → `VERIFY OK`（逻辑正确，被上游骗了） |
-- **影响**：**高**。这条链是 `AGENTS.md` 与 `documents/process/ai-workflow.md` §7 里唯一的验证入口；它假绿时，所有"门禁全绿"的结论都失去意义，而且失败会被当成通过写进文档。产生的原因也很隐蔽：`test.ps1` 的 `exit 1` 确实发生了，只是被上一层吃掉。
+- **影响**：**高**。这条链是 `AGENTS.md` 与 `docs/process/ai-workflow.md` §7 里唯一的验证入口；它假绿时，所有"门禁全绿"的结论都失去意义，而且失败会被当成通过写进文档。产生的原因也很隐蔽：`test.ps1` 的 `exit 1` 确实发生了，只是被上一层吃掉。
 - **复现**：任意让测试失败的条件下跑 `.\build.ps1`，观察它仍以 0 退出。本轮实测用 `MATUM_MASM_TIMEOUT_MS=1` 让三个 `limits` 用例全部编译超时。
 - **建议修法**：`build.ps1` 在 `& $TestScript` 之后检查 `$LASTEXITCODE`，非零即带原码 `exit`；`verify.ps1` 无需改动。
 - **状态**：`Fixed`（2026-11-15T17:10:00+08:00，TC-0008）
@@ -231,7 +231,7 @@
   - **验证（正向）**：`.\verify.ps1` 全量 **130/130**、`VERIFY OK`、退出码 0、45 s；
   - **未取证的边角**：`verify.ps1` 的 `VERIFY FAILED` 分支没有跑满全量——1 ms 预算下每个失败用例还要等一轮清理超时，10 分钟只跑到 43/130，主动掐掉。它依赖的输入（`build.ps1` 返回 1）已端到端取证，该分支本身只是 `$LASTEXITCODE` 判断。
 - **附带发现（同批 129/130 的归因）**：发现本缺陷那次 `verify.ps1` 的失败用例是 `limits/test_runaway`，失败在**编译**阶段：`ml64/link exceeded 60000 ms and was terminated`。单独用同一二进制重编同一文件耗时 **2.2 s**，`limits` 套件随后 3/3 通过——属**间歇性环境问题**（`setup_env.ps1` 里的 `vcvars64.bat` 会调被安全策略拉黑的 `reg.exe`，被拦时 `LIB`/`PATH` 可能不全，matumc 于是退回每次编译都 `call vcvars64.bat`，偶尔拖满 60 s 超时）。不是代码回归，但也说明"超时保护"与"退出码正确"缺一不可：前者防僵死，后者防假绿。
-- **关联**：TC-0008、BUG-009、NFR-04、`documents/09-operations.md` §4
+- **关联**：TC-0008、BUG-009、NFR-04、`docs/09-operations.md` §4
 
 ---
 
@@ -256,7 +256,7 @@
   - 全量 **131/131**、15 套件、退出码 0。
 - **不修的部分**：栈帧随语句数线性增长（6000 条 ≈ 48 KB），原因是槽位不复用。本缺陷只修「大帧会崩」，帧膨胀本身属分配策略，改 `layout_function` 风险另评（TC-0010 边界 2）。
 - **状态**：`Fixed`（2026-11-16T02:05:00+08:00，TC-0010）
-- **关联**：TC-0010、RISK-16、NFR-04、`documents/09-operations.md` §4
+- **关联**：TC-0010、RISK-16、NFR-04、`docs/09-operations.md` §4
 
 ---
 
@@ -325,7 +325,7 @@
 - **影响**：**中**。表现为"构建挂了"而报错指向编译器的绝对路径，容易被误判为代码或环境变量问题；`verify.ps1` 的第一条门禁也因此没跑到（日志看起来像部分通过）。
 - **修法（已执行）**：`.\build.ps1 -Clean` 白名单清理后重建。重建后全量 156/156、固定点 `0580094…F02CD` 未变（`plan/status.md` §1/§5）。
 - **可选根治（未做）**：`build.ps1` 在 configure 失败时读取 `CMAKE_C_COMPILER` 并 `Test-Path`，为假则自动提示或执行白名单清理。属独立 L1 卡，本轮授权范围是复基线，不动脚本。
-- **状态**：`Degraded`（降级接受；判定方法与修法已写入 `documents/09-operations.md` §4 坑表）
+- **状态**：`Degraded`（降级接受；判定方法与修法已写入 `docs/09-operations.md` §4 坑表）
 - **关联**：BUG-003、RISK-08、NFR-04、`plan/status.md` §1
 
 ---

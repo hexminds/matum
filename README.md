@@ -32,7 +32,7 @@ matum/
 ├── examples/             # Example programs
 ├── tests/                # PowerShell test suites and generated reports
 ├── tools/                # Doc gates, version lock, and static site generators
-├── documents/            # Controlled project documentation (charter, specs, ADRs, plans)
+├── docs/            # Controlled project documentation (charter, specs, ADRs, plans)
 ├── .ai/                  # Task cards, bug log, and session handoff notes
 ├── .githooks/            # Local Git hooks (pre-commit)
 ├── CMakeLists.txt        # CMake build configuration
@@ -55,7 +55,7 @@ matum/
 - CMake and Ninja
 - Python 3.13+ (for documentation gates and test helpers)
 - Node.js 22+ (for HTML test report generation)
-- See [documents/09-operations.md](documents/09-operations.md) for exact versions and troubleshooting.
+- See [docs/09-operations.md](docs/09-operations.md) for exact versions and troubleshooting.
 
 ### 2. Initialize Hooks and Environment
 
@@ -97,18 +97,18 @@ git config core.hooksPath .githooks
 
 ## Documentation
 
-All controlled project facts live under `documents/`. See [documents/00-index.md](documents/00-index.md) for the full map:
+All controlled project facts live under `docs/`. See [docs/00-index.md](docs/00-index.md) for the full map:
 
-- [Charter](documents/01-charter.md) — Vision, non-goals, engineering principles, and architectural invariants
-- [Requirements](documents/03-requirements.md) — Functional (FR) and non-functional (NFR) requirements
-- [High-Level Design](documents/05-high-level-design.md) / [Low-Level Design](documents/06-low-level-design.md) — Architecture, IR contract, and CLI specs
-- [ADRs](documents/adr/README.md) — Architecture Decision Records
-- [Roadmap](documents/plan/roadmap.md) / [Status](documents/plan/status.md) — Milestones and current measured baseline
+- [Charter](docs/01-charter.md) — Vision, non-goals, engineering principles, and architectural invariants
+- [Requirements](docs/03-requirements.md) — Functional (FR) and non-functional (NFR) requirements
+- [High-Level Design](docs/05-high-level-design.md) / [Low-Level Design](docs/06-low-level-design.md) — Architecture, IR contract, and CLI specs
+- [ADRs](docs/adr/README.md) — Architecture Decision Records
+- [Roadmap](docs/plan/roadmap.md) / [Status](docs/plan/status.md) — Milestones and current measured baseline
 
 ---
 
 ## Contributing and License
 
 - Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before making changes.
-- **Implemented vs. Target Design**: The current implementation targets Windows x64 (MASM / Tatum) with file-level modules; the four-layer package model and `matum::*` stdlib namespace are target designs tracked in [documents/plan/roadmap.md](documents/plan/roadmap.md) and [documents/01-charter.md](documents/01-charter.md) §3.3.
+- **Implemented vs. Target Design**: The current implementation targets Windows x64 (MASM / Tatum) with file-level modules; the four-layer package model and `matum::*` stdlib namespace are target designs tracked in [docs/plan/roadmap.md](docs/plan/roadmap.md) and [docs/01-charter.md](docs/01-charter.md) §3.3.
 - Licensed under the [MIT License](LICENSE).

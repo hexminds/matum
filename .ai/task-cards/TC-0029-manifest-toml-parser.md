@@ -41,11 +41,11 @@ related_task: [T-16]
 
 ## 加载的上下文
 
-- [x] `documents/adr/0018-package-manifest-format-and-parse-boundary.md` D1/D2/D4
+- [x] `docs/adr/0018-package-manifest-format-and-parse-boundary.md` D1/D2/D4
 - [x] `src/main.c` 的现有 `parse_lib_config()`（最小 JSON 配置解析范式）与 CLI 解析段 `:508`
 - [x] `src/utils.h` 诊断出口与 `read_file()` 惯例
 - [x] `tests/libpath/test.ps1`（CLI 选项测试范式）
-- [x] `documents/process/tdd-policy.md`
+- [x] `docs/process/tdd-policy.md`
 
 ## 允许改动的文件（白名单）
 
@@ -54,7 +54,7 @@ related_task: [T-16]
 - `CMakeLists.txt`（仅 `SOURCES` 追加 manifest.c）
 - `tests/manifest/`（新增套件：`test.ps1`、`meta.json`、若干 `.toml` 素材）
 - `.ai/task-cards/README.md`（本卡状态）
-- 受控文档：`documents/plan/status.md`（§2 固定点若变则回填，否则只记 §7）
+- 受控文档：`docs/plan/status.md`（§2 固定点若变则回填，否则只记 §7）
 
 ## 明确禁止
 
@@ -101,7 +101,7 @@ related_task: [T-16]
 
 ## 需要同步的文档
 
-- [x] `documents/plan/status.md` §7（记本卡收口；§2 固定点未变，仅回填产物体积与用例数）
+- [x] `docs/plan/status.md` §7（记本卡收口；§2 固定点未变，仅回填产物体积与用例数）
 
 ## 实际改动 / 偏离项（完成后填写）
 
@@ -117,6 +117,6 @@ related_task: [T-16]
 1. **红阶段记录不完整**：套件落盘前 `.\test.ps1 -Category manifest` 报 `Category 'manifest' not found`（exit 1）；但用例与实现同批落盘，没有单独保留「用例在、`--manifest` 未接线」的红轮输出。绿阶段结论不受影响，但这张卡不能声称有完整 TDD 红轮证据。
 2. **成功路径的断言位置**：共享 runner 的 `run` 型比较的是**产物程序** stdout，而 `--manifest` 单独使用时输出者是编译器本身。故 4 条成功/边界用例（`good`、`with_deps`、`comments`、`empty_deps`）在套件内本地执行编译器并断言 exit 0 + stdout 精确匹配，按 `tests/basics` 的 `token_dump` 先例追加结果行；错误路径仍全部走 runner 的 `compile_error`。没有为这条需求改动共享 runner。
 3. **额外用例**（超出卡内初版 9 条的计划）：`dup_deps`、`bad_id`、`array_value`、`empty_deps`、`with_source` 五条，分别覆盖重复 `dependencies`、`id` 缺少 `owner.` 前缀、数组值被拒（ADR-0018 D1 明确拒绝数组）、空内联表、`--manifest` 与源文件共存。均为加强，未削弱任何既有断言。
-4. **白名单外的元数据修正**：`documents/adr/0018-...md` 的 frontmatter 由 `status: Proposed` 改为 `Accepted`。该 ADR 正文「状态」段与提交 `bc627f2` 的说明早已写 Accepted，frontmatter 是笔误；`doc_version.py` 只比较 frontmatter 之后的正文，故不触发升版（仍 0.1）。
+4. **白名单外的元数据修正**：`docs/adr/0018-...md` 的 frontmatter 由 `status: Proposed` 改为 `Accepted`。该 ADR 正文「状态」段与提交 `bc627f2` 的说明早已写 Accepted，frontmatter 是笔误；`doc_version.py` 只比较 frontmatter 之后的正文，故不触发升版（仍 0.1）。
 5. **`--manifest` 与输入文件共存时不打印清单**：按卡内实现要点 5 的原意（打印只为「只给 `--manifest` 时」便于测试），避免污染正常编译的 stdout。
 

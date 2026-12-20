@@ -17,12 +17,12 @@ related_task: [T-17]
 2. 对齐 `compiler/` 词法/解析/代码生成与 `tests/basics/` 用例的缺口（字面量边界/错误校验、位运算等），提升 `basics` 套件通过率。
 
 ## Change Level & Justification
-- **Level**: `L2` — 修改 `compiler/src/` 多模块源码与 `documents/plan/status.md`。
+- **Level**: `L2` — 修改 `compiler/src/` 多模块源码与 `docs/plan/status.md`。
 
 ## Allowed Files (Whitelist)
 - `.ai/task-cards/TC-0061-l2-diag-and-basics.md`
 - `compiler/src/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Acceptance Checklist
 - [x] `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 固定点一致。

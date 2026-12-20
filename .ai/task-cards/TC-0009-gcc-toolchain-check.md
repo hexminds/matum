@@ -30,7 +30,7 @@ related_risks: [RISK-02]
 - `.ai/`：本卡、索引、会话记录
 - 构建产物：`tests/_test_tmp/gccbuild/`（gitignored，**不入库**）
 
-不允许改动：`src/`、`CMakeLists.txt`、任何套件与用例、`documents/04-tech-selection.md`（GCC 只是验证手段，不改技术选型的依赖清单）。本卡不改 `test.ps1`（无 `-Compiler` 参数时用临时替换产物的办法取证，见「实际做法」）。
+不允许改动：`src/`、`CMakeLists.txt`、任何套件与用例、`docs/04-tech-selection.md`（GCC 只是验证手段，不改技术选型的依赖清单）。本卡不改 `test.ps1`（无 `-Compiler` 参数时用临时替换产物的办法取证，见「实际做法」）。
 
 ## 验收标准
 

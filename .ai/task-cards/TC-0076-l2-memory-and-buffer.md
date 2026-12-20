@@ -19,7 +19,7 @@
 
 - `compiler/src/codegen_x64.mtm`
 - `compiler/src/main.mtm`
-- `documents/plan/status.md`（同步运行记录并升版 `0.94` → `0.95`，同步执行 `python tools/gen_docs_site.py`）
+- `docs/plan/status.md`（同步运行记录并升版 `0.94` → `0.95`，同步执行 `python tools/gen_docs_site.py`）
 - `.ai/task-cards/TC-0076-l2-memory-and-buffer.md`
 
 ## 3. 验收标准

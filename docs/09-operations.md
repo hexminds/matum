@@ -1,0 +1,173 @@
+---
+title: Matum 构建与运维
+doc_id: OPERATIONS
+version: 0.8
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-12-20
+source_of_truth: true
+---
+
+# 构建与运维
+
+本文件是"怎么把东西跑起来"的唯一出处：环境、命令、产物、已知限制、回滚。流程规则见 `process/`，不在此重复。
+
+## 1. 环境要求
+
+| 组件 | 要求 | 验证命令 |
+| --- | --- | --- |
+| Windows 10/11 x64 | 当前唯一实测平台 | — |
+| Visual Studio 2022+（含 C++ 工作负载） | 需要 `cl`、`ml64`、`link`；本机实测 VS 18 Enterprise / MSVC **14.52.37025**（2026-12-10；此前为 14.51.36231，VS 自身更新后已升版） | `. .\setup_env.ps1` 后 `cl`/`ml64`/`link` 均在 PATH |
+| Windows SDK | 提供 `rc`、`mt` 与链接库；本机实测 10.0.26100 | `where rc` |
+| CMake | ≥ 3.16（本机 4.3.1-msvc1） | `cmake --version` |
+| Ninja | 构建默认生成器；缺失时回退 VS 生成器（可能触发 MSBuild 的环境变量重复键问题） | `ninja --version` |
+| PowerShell | 5.1 或 7+ | `$PSVersionTable.PSVersion` |
+| Python | ≥ 3.8（仅文档门禁需要） | `python --version` |
+| Node.js | ≥ 18（仅测试报告需要） | `node --version` |
+
+`setup_env.ps1` 负责找到 `vcvars64.bat`、把编译器与 SDK 的 `PATH`/`INCLUDE`/`LIB` 导入当前会话，并把 `<repo>/src/lib` 追加到 `MATUM_LIB_PATH`。
+
+## 2. 常用命令
+
+| 目的 | 命令 |
+| --- | --- |
+| 构建（Debug）+ 跑全部测试 | `.\build.ps1` |
+| 构建 Release | `.\build.ps1 -Release` |
+| 只构建 | `.\build.ps1 -SkipTest` |
+| 清理产物（白名单：`build/`、`tests/test_reports/`、`tests/_test_tmp/`、`docs/site/`） | `.\build.ps1 -Clean` |
+| 只跑某个套件 | `.\test.ps1 -Category datatypes` |
+| 只跑测试（已有可执行文件） | `.\test.ps1` |
+| 统一验证（文档 + 版本锁 + 可选构建测试） | `.\verify.ps1` |
+| 纯文档改动验证 | `.\verify.ps1 -DocsOnly` |
+| 自举与固定点验证 | `.\bootstrap.ps1`（受限环境用 `-NoClean` 跳过清理） |
+| 文档一致性 | `python tools/check_docs.py`（`--selftest` 自检） |
+| 文档版本锁 | `python tools/doc_version.py --check` |
+| 文档站点生成 | `python tools/gen_docs_site.py`（产物在 `docs/site/`，不入库） |
+| 提示音 | `python tools/notify.py --type done`（`attention` / `fail`） |
+
+构建产物固定在 `build/matumc.exe`（Debug 与 Release 同名，CMake 的 `RUNTIME_OUTPUT_DIRECTORY` 已统一）。测试报告写在 `tests/test_reports/{results.json,report.html}`（gitignore）。
+
+## 3. 首次配置
+
+```powershell
+git config core.hooksPath .githooks   # 启用提交前门禁（每台机器一次）
+. .\setup_env.ps1                     # 新开终端时先执行
+.\build.ps1                           # 首次会跑全量测试
+```
+
+## 4. 已知限制与坑
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `CMakeCache.txt is different than the directory ...` | 仓库被移动/改名过，`build/` 里留着旧绝对路径；或换了生成器 | 删除 `build/` 后重新配置（`.\build.ps1 -Clean` 即可，它只删白名单路径） |
+| `The C compiler identification is unknown`，报错里的路径指向 `...\MSVC\<旧版本号>\bin\Hostx64\x64\cl.exe`，该文件已不存在 | **VS 自身升级**换掉了 MSVC 目录（2026-12-10 实测 14.51 → 14.52），`build/CMakeCache.txt` 仍钉着旧编译器绝对路径。与上一行同源：缓存里的绝对路径过期，只是触发源不是仓库搬家 | `.\build.ps1 -Clean`（白名单清理）后重建。判定方法：`grep CMAKE_C_COMPILER build/CMakeCache.txt`，把路径拿去 `Test-Path`，为假即命中。**换编译器版本后自举固定点不变**（2026-12-10 实测仍为 `0580094…F02CD`），所以重建后直接跑 `.\bootstrap.ps1 -NoClean` 即可确认 |
+| `No CMAKE_C_COMPILER could be found` 或 `rc ... no such file` | `vcvars64.bat` 靠 `reg.exe` 定位 Windows SDK；`reg.exe` 不可用时只导入 MSVC 部分，`INCLUDE`/`LIB` 缺 ucrt/um，`PATH` 缺 `rc` | `setup_env.ps1` 已改为**直接扫描文件系统**补齐 SDK（不依赖注册表），并在缺件时明确报错。若仍失败，按提示安装 SDK 组件 |
+| `The C compiler identification is unknown` + MSBuild 报 `MSB6001`（关键字 `HTTPS_PROXY` 与 `https_proxy` 重复） | 默认 `Visual Studio ...` 生成器走 MSBuild（.NET），遇到环境里仅大小写不同的重复变量会抛异常 | `build.ps1` 已优先使用 **Ninja** 生成器（不经过 MSBuild）。若机器上没有 `ninja`，脚本会警告并回退默认生成器 |
+| 测试因宿主机安全策略中断（大量临时文件删除被拦） | 运行环境对批量删除有护栏 | **已不再中断**（TC-0004）：清理失败只打印一次 `[warn]` 并继续，用例判定不受影响；代价是 `tests/_test_tmp` 留残留。要清干净就手工删或用 `.\build.ps1 -Clean` |
+| `.\bootstrap.ps1` 报 `Clean INCOMPLETE: tests\_test_tmp` 后仍继续 | 白名单清理按项容错，被宿主删除配额拦下的项会登记失败并 `exit 1`；自举侧只警告不阻断（产物会覆盖写） | 属预期行为（BUG-008）。要真正清干净就手工删 `tests/_test_tmp`，或用 `.\bootstrap.ps1 -NoClean` |
+| `.\bootstrap.ps1` 在 `stage1` 清理处抛 `Remove-Item: missing path operand` | 旧实现用逗号列表作位置参数，在部分包装层下丢参（BUG-005） | 已改为逐条 `-LiteralPath`；若仍复现，检查是否运行的是未更新的脚本副本 |
+| 中文输出乱码 | 控制台编码 | `test.ps1` 已设 `[Console]::OutputEncoding = UTF8`；`--tokens` 对控制字符转义 |
+| 全量总数比平常少 10 个（`bootstrap` 显示 10/10 而不是 20/20） | `bootstrap/stage1.exe` 不存在，stage1 段（10 个用例）被 `if (Test-Path …stage1.exe)` 条件跳过。`bootstrap/` 是 `.gitignore` 的可再生产物，跑过 `-Clean` 或清理中断后就会没有 | `test.ps1` 现在会在运行前与汇总处各打一次 `[warn]`（TC-0006），`tests/bootstrap` 内还会留一行 `[skip]`。补全基线：`.\bootstrap.ps1 -NoClean` 再重跑。**少这 10 个不是回归**，完整基线的具体数字见 `plan/status.md` §3 |
+| 报 `error: ml64/link exceeded 60000 ms and was terminated` | 外部工具链单步超过上限（默认 60 s）被主动中止（BUG-009 的超时保护） | 放宽：`$env:MATUM_MASM_TIMEOUT_MS = 180000`。**不要**把超时当成"机器慢"——先按下面一行排查是否真的僵死。现象若只出现在**个别**用例上、同文件单独重编只要 2 s，那是一次偶发而不必查代码（见下一行） |
+| 全量里**单个**用例报上面的 60 s 超时，套件单独复跑却全过 | 环境偶发：`setup_env.ps1` 里的 `cmd /c vcvars64.bat && set` 会调用被安全策略拉黑的 `reg.exe`；被拦时导出的 `LIB`/`PATH` 可能不全，matumc 于是退回"每次编译都 `call vcvars64.bat`"，偶尔拖满 60 s | 先复跑该套件确认是不是一过性；连续复现才当回归查。根治办法是让 `PATH` 上直接有 `ml64`/`link` 且 `LIB` 非空（`setup_env.ps1` 正常情况下就会这样做），此时 matumc 打印 `skipping vcvars64.bat` 并绕开被拉黑的 `reg.exe` |
+| `verify.ps1` 最后打 `VERIFY OK`，但日志里明确写着 `FAILURE: N test(s) failed.` | 曾经的真 bug（BUG-010）：`build.ps1` 调用 `test.ps1` 后不看 `$LASTEXITCODE`，末尾无条件 `exit 0`，`verify.ps1` 被骗 | 已在 TC-0008 修复（`build.ps1` 非零即带原码 `exit`）。**若再次出现**，先看 `build.ps1` 测试调用段是否还在，别去改 `verify.ps1` |
+| 同上，但工具链其实是好的（把预算调到秒级做实验时） | 该预算覆盖整条 `cmd /c call build.bat`：`call vcvars64.bat` 的往返 + `ml64` 汇编都算在里面。走回退分支时实测 1.8–2.7 s（2026-11-15，样本 5 次），偶尔一次会超 4 s | 实验时给 ≥ 30 s；`MATUM_MASM_TIMEOUT_MS=4000` 这类紧预算会产出"假挂起"结论。默认 60 s 对单文件编译是够的 |
+| 排查"到底走没走 vcvars" | 两条分支的日志不同：跳过时打印 `asm: ml64/link found in PATH, skipping vcvars64.bat`（需要 `--verbose`）；回退时没有这行，且 `find_vcvars` 是靠 `vswhere` 的**全路径**定位，**不依赖 `PATH`** | 想复现回退分支：把 `PATH` 剥成 `C:\Windows\System32;C:\Windows` 并清空 `LIB`，编译仍应成功（已验证） |
+| 编出的程序一启动就退出，退出码 `-1073741819`（`0xC0000005`），且**时崩时不崩**；源码里没有指针或递归 | Windows 栈按需提交，序言一次性 `sub rsp, N` 跳过 guard page，写帧底部落进未提交页（BUG-011，TC-0010 已修）。触发门槛：单函数栈帧 ≳ 进入函数时已提交的栈区（6000 条语句 ≈ 48 KB 就稳定复现） | 先看生成的 `.asm` 里该函数的 `sub rsp`：帧 ≥ 4096 时应能看到 `matum_sp<N>` 探测循环，没有就是旧产物，重建即可。若仍崩，用 `cdb -c "sxe av; g" <exe>` 取故障帧——`WARNING: Stack overflow detected` 是同一族的信号 |
+| 用例结果里出现 `[TIMEOUT after 60s]` 并判 `FAIL` | 被测程序死循环或等待 stdin（`test_runner.ps1` 的运行超时） | 用 `$env:MATUM_RUN_TIMEOUT_SEC` 调整；根因通常是用例本身，别只调大超时。**只有 `limits/test_runaway` 是故意超时**（`TimeoutSec=2`），它的 `FAIL` 意味着超时保护本身坏了 |
+| `.\test.ps1` 长时间停在某个用例不前进（既不 PASS 也不 FAIL） | 若仍在跑旧产物/旧脚本，可能是僵死。当前实现已有超时兜底，正常应在 60 s 内给出结论 | 判定顺序：① 看 `matumc` 进程 CPU 是否停在接近 0；② 看 `tests/_test_tmp/<Suite>-<pid>/.matum_masm_*/` 里是否只有 `build.bat` 而没有 `obj`。两条都命中即为挂起，**杀掉自己启动的那个 `matumc` 进程**（不要按进程名批量杀） |
+| 跑 `tests/rom8086` 时反复弹出黑色控制台窗口，窗口里持续刷帧信息（BUG-017） | 从没有控制台的父进程（IDE / 桌面端助手）启动套件时，Windows 会为 NASM / matumc / Bochs 的**每一个**子进程新建一个控制台窗口。bochsrc 的 `display_library: nogui` 只管客户机显示，管不到宿主窗口 | `tests/rom8086/test.py` 的 `hidden_console()` 已对三处子进程统一传 `CREATE_NO_WINDOW` + `SW_HIDE`；POSIX 返回空字典，不影响 Linux。**不要**靠删套餐件解决——14 条是 FR-28 唯一的实机执行证据 |
+| 弹出标题 `WARNING`、正文 `[CPU0] HLT instruction with IF=0!` 的**模态框**，点「确定」前宿主桌面卡死（BUG-018） | ROM 停机序列 `cli` + `hlt`：IF=0 下执行 HLT 被 Bochs 3.1 判为错误用法，弹模态 MessageBox。它不是 Bochs 主窗口（`MainWindowHandle=0`），也不是 stdout 或控制台窗口，所以 `nogui` / `-q` / stdout 过滤 / `CREATE_NO_WINDOW` 全都不管用 | `smoke_bios.asm` 与 `backend_8086.c` 的 `_halt` 序列已把 `hlt` 换成**等长**的 `nop` 后接 `jmp` 自旋。等长不可省：`data_budget_boundary` 把代码段终点卡在 0xE000，短一字节就会让越界用例放行。若仍见此框，先确认 `build/matumc.exe` 是改动后重建的产物 |
+
+> **`.\build.ps1 -Clean` 已改为白名单删除（BUG-001，`Fixed`）。** 只删 `build/`、`tests/test_reports/`、`tests/_test_tmp/`、`docs/site/` 四个工具生成路径，逐条打印并 `-LiteralPath` 删除；`.git/`、`.ai/`、`.githooks/`、`docs/**/*.md`、`src/`、`tests/` 一律不动（根目录零散残留改为手工处理）。`-Clean` 也不再要求工具链可用——清理不需要编译器。
+
+### 4.1 在 Windows 上检验 GAS 生成物（需要 MSYS2 的 as）
+
+`platform_codegen_target()` 在 Windows 上固定返回 `CODEGEN_MASM`，所以日常构建**永远不会**产出 `.s`。要检验 GAS 后端，得绕开平台选择：用 `src/platform/linux/` 的两个文件替掉 `src/platform/windows/`，编一个只用来 `-S` 的临时编译器（不参与发布，产物落在 `tests/_test_tmp/gascheck/`）。
+
+前置：MSYS2 的 binutils 里有 `as.exe`（默认路径 `<MSYS2>\usr\bin\as.exe`）。它是 `x86_64-pc-cygwin` 目标，只能做**语法级**检验。
+
+```powershell
+. .\setup_env.ps1
+$srcs = Get-ChildItem src -Recurse -Filter *.c |
+    Where-Object { $_.FullName -notmatch '\\platform\\windows\\' -and $_.FullName -notmatch '\\string\\' } |
+    ForEach-Object { $_.FullName }        # src\string\string_design 是设计草图，不在 CMake 源码表里
+New-Item -ItemType Directory -Force -Path tests\_test_tmp\gascheck\obj | Out-Null
+cl /nologo /std:c11 /utf-8 /D_CRT_SECURE_NO_WARNINGS /Isrc /Isrc\platform /Isrc\platform\linux `
+   /Fotests\_test_tmp\gascheck\obj\ /Fetests\_test_tmp\gascheck\matumc_gas.exe @srcs
+
+.\tests\_test_tmp\gascheck\matumc_gas.exe -S -c tests\_test_tmp\gascheck\cf.s tests\control_flow\test_control_flow.mtm
+& "$env:MSYS2_ROOT\usr\bin\as.exe" tests\_test_tmp\gascheck\cf.s -o tests\_test_tmp\gascheck\cf.o
+# 没设 MSYS2_ROOT 就写完整路径，例如 C:\Users\<你>\Tools\msys64\usr\bin\as.exe
+```
+
+把最后两行套在 `tests\**\*.mtm` 上批量跑，就是 2026-11-15 取证的完整做法：**113 个可编译用例零汇编报错**；其余未产出 `.s` 的用例全部是套件声明为 `compile_error` 的用例、其辅助模块、需要 `-L` 的 `libpath` 用例，以及两个未被任何套件引用的遗留文件。
+
+两条边界必须记住：
+
+1. **只是语法**。`as` 是 cygwin/PE 目标，ELF 专有的重定位、`.cfi_*`、`@PLT` 形式没被覆盖（当前发射器只用 `.byte/.long/.quad/.zero/.section/.text/.data/.bss/.globl/.intel_syntax`，都是双方言通用伪指令，风险低但非零）。
+2. **链接和运行做不了**。产物调 `malloc/free/memcpy/memset/write/read` 且按 SysV 传参，MSYS2 的 `ld` 只支持 `i386pep/i386pe`，Windows CRT 也没有这些符号（`ld` 实测 `undefined reference to malloc`）。要跑起来仍然只有 Linux 一条路。
+
+### 4.2 用 MSYS2 的 mingw64 GCC 做第二编译器验证
+
+MSVC 是唯一必需工具链（`04-tech-selection.md` §3），但「同一份源码换个编译器还能编、还能跑全套件」是「代码是标准 C11 而不是 MSVC 方言」的直接证据。GCC 只在验证时用，**不进构建链路**。
+
+前置：MSYS2 装了 mingw64 工具链（`pacman --noconfirm -S --needed mingw-w64-x86_64-gcc`，本机实测 16.2.0）。
+
+```powershell
+$msys  = "C:\Users\<你>\Tools\msys64"
+$cmake = "C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+$ninja = "C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe"
+$env:PATH = "$msys\mingw64\bin;" + $env:PATH
+
+& $cmake -S . -B tests\_test_tmp\gccbuild -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" `
+    -DCMAKE_C_COMPILER="$msys\mingw64\bin\gcc.exe" -DCMAKE_BUILD_TYPE=Release
+& $cmake --build tests\_test_tmp\gccbuild
+```
+
+跑套件：根 `test.ps1` 按固定路径探测编译器、没有 `-Compiler` 参数，要跑全量只能临时换产物（**跑完必须还原**）：
+
+```powershell
+Copy-Item build\matumc.exe build\matumc-msvc.bak -Force
+Copy-Item tests\_test_tmp\gccbuild\matumc.exe build\matumc.exe -Force
+# … 跑套件 …
+Copy-Item build\matumc-msvc.bak build\matumc.exe -Force
+Remove-Item build\matumc-msvc.bak
+```
+
+只想跑一套时更省事：各套件脚本**有** `-Compiler` 参数，例如
+`.\tests\modules\test.ps1 -Compiler tests\_test_tmp\gccbuild\matumc.exe`。
+
+2026-11-15 取到的基线：**0 error / 22 warning，15 个套件全部 exit 0、130 PASS**；GCC 产物 288 478 字节（MSVC Release 178 176）。22 条警告里 6 条 `-Wunused-function` 是 MSVC `/W4` 不报的（`x64_ir.c` 两处「声明为 `static` 但从未定义」、`parser.c` 三个未调用函数、`irgen.c` 的 `emit_move`），属待清理的死代码，不是错误。
+
+两条边界：**这不是跨平台证据**（目标仍是 Windows/PE、仍走 MASM）；**一次连续全量可能不稳**——2026-11-15T17:40 那次在进入 `modules` 前停滞 5 分钟以上且无进程活动，改为逐套件跑则全部正常，原因未定性，先用逐套件方式。
+
+## 5. 发布
+
+当前无远端仓库、无 CI、无安装包。发布以"可复现的本地产物"为准：
+
+1. `.\verify.ps1` 全绿（文档门禁 + 构建 + 全量测试 + 固定点）；
+2. 记录环境（MSVC/CMake/Windows SDK 版本）到 `plan/status.md` 的"最近实测"；
+3. 产物：`build/matumc.exe` + `src/lib/`；
+4. 不使用代码签名（已知缺口，见 `08-security-privacy.md` §3）。
+
+**启用 CI 的触发条件**（满足任一即需新增 ADR）：出现远端仓库 / 出现第二名提交者 / 首次对外发布。
+
+## 6. 回滚
+
+| 场景 | 做法 |
+| --- | --- |
+| 编译产物行为异常 | 回到上一个已知良好的提交重新构建；旧 `.exe` 可并存，无数据迁移 |
+| 语言行为变更被否决 | `git revert` 生成新提交；同步把 `07-traceability.md` 对应行状态退回 `Implemented` |
+| 文档门禁误伤（规则过严） | 走 L2 变更修订 `tools/check_docs.py`，**不得**用 `--no-verify` 绕过 |
+| 测试用例期望值写错 | 按"测试写错属 TDD 正常修正"处理，在任务卡记录红/绿证据；不得为通过而放宽正确性判据 |
+
+## 7. 备份与恢复
+
+- 仓库为唯一事实源，`build/`、`tests/_test_tmp/`、`tests/test_reports/`、`docs/site/` 均可再生，**不做备份**。
+- 自举源码 `matumc.mtm` 与 `src/` 必须同时可构建；只删一侧会导致无法复现固定点（`plan/risks.md` RISK-04）。
+- `.ai/` 目录**入库**：任务卡、会话交接、缺陷台账是审计依据，不得 gitignore。
+
+## 8. 运行数字
+
+用例数、套件数、通过率只在 `plan/status.md` 维护，且必须由命令实测（`AGENTS.md` §9 规则 2）。本文件不写数字。

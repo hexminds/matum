@@ -29,7 +29,7 @@ L1：单文件内实现等价替换，不改公开契约、不改行为；有字
 - `tests/x64_os/kernel/isr.asm`
 - `.ai/task-cards/TC-0091-isr-native-iretq.md`（新建）
 - `.ai/sessions/SESSION-2026*.md`（新建或续写）
-- `documents/plan/roadmap.md`（version +0.1）、`documents/plan/status.md`（version +0.1）
+- `docs/plan/roadmap.md`（version +0.1）、`docs/plan/status.md`（version +0.1）
 
 ## 明确禁止
 - 不写 tatum 仓任何路径（含 inbox）；本轮为只读取证。

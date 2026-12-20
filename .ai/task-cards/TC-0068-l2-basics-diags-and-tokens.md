@@ -18,12 +18,12 @@ related_task: [T-17]
 2. `main.mtm`：支持 `--tokens` 打印 `line <line>: <KIND> '<text>'` 格式（兼容 `tests/basics/test.ps1` `scope_token_lex` 断言）。
 
 ## Change Level & Justification
-- **Level**: `L2` — 修改 `compiler/src/diag.mtm`、`compiler/src/lexer.mtm`、`compiler/src/parser.mtm`、`compiler/src/main.mtm` 与 `documents/plan/status.md`。
+- **Level**: `L2` — 修改 `compiler/src/diag.mtm`、`compiler/src/lexer.mtm`、`compiler/src/parser.mtm`、`compiler/src/main.mtm` 与 `docs/plan/status.md`。
 
 ## Allowed Files (Whitelist)
 - `.ai/task-cards/TC-0068-l2-basics-diags-and-tokens.md`
 - `compiler/src/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Acceptance Checklist
 - [x] `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 固定点一致。

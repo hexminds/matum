@@ -16,14 +16,14 @@ related_task: [T-17]
 Close the remaining codegen/runtime gaps so `compiler_mtm` (Stage1, built by Stage0 C `matumc`) compiles all modules of `compiler/src/` + `sys.mtm` + `fileio.mtm` into a working `Stage2` executable, and `Stage2` compiles them again into `Stage3` with identical `.asm` output (`Stage2.asm == Stage3.asm` fixed point!).
 
 ## Basis
-- `documents/plan/roadmap.md` (`M5 / T-17` Phase 3).
+- `docs/plan/roadmap.md` (`M5 / T-17` Phase 3).
 
 ## Change Level & Justification
-- **Level**: `L2` — Extends `compiler/src/codegen_x64.mtm` (and `src/lib/` / `compiler/src/` as needed), `tests/compiler_pkg/`, and `documents/plan/status.md`.
+- **Level**: `L2` — Extends `compiler/src/codegen_x64.mtm` (and `src/lib/` / `compiler/src/` as needed), `tests/compiler_pkg/`, and `docs/plan/status.md`.
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/plan/roadmap.md`
+- [x] `docs/plan/roadmap.md`
 - [x] `compiler/src/codegen_x64.mtm`, `compiler/src/main.mtm`
 
 ## Allowed Files (Whitelist)
@@ -31,7 +31,7 @@ Close the remaining codegen/runtime gaps so `compiler_mtm` (Stage1, built by Sta
 - `src/lib/sys.mtm` (`sys_file_close`)
 - `compiler/`
 - `tests/compiler_pkg/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break existing tests or `bootstrap.ps1` fixed point.
@@ -43,4 +43,4 @@ Close the remaining codegen/runtime gaps so `compiler_mtm` (Stage1, built by Sta
 ## Acceptance Checklist
 - [x] `.\test.ps1 -Category compiler_pkg -NoReport` passes all cases.
 - [x] `.\verify.ps1` passes completely (`VERIFY OK`).
-- [x] `documents/plan/status.md` bumped and synced.
+- [x] `docs/plan/status.md` bumped and synced.

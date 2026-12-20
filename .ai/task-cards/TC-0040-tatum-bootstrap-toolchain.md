@@ -7,7 +7,7 @@
 ## 级别与依据
 
 - **变更级别**：L2（平台工具链驱动扩展）
-- **依据**：`documents/adr/0021-win64-crt-free-and-tatum-bootstrap.md` 阶段 2
+- **依据**：`docs/adr/0021-win64-crt-free-and-tatum-bootstrap.md` 阶段 2
 
 ## 目标
 
@@ -21,7 +21,7 @@
 | --- | --- |
 | `src/platform/windows/win_masm.c` | 增加 `MATUM_TOOLCHAIN=tatum` 分支（调用 `tatum` + `tatum-link`） |
 | `bootstrap.ps1` | 增加 `-Toolchain` 参数支持 `tatum` + `tatum-link` 阶段 2 自举 |
-| `documents/plan/status.md` | 更新本轮实测记录 |
+| `docs/plan/status.md` | 更新本轮实测记录 |
 | `.ai/sessions/SESSION-20261215-04.md` | 记录阶段 2 结果 |
 
 ## 验收标准

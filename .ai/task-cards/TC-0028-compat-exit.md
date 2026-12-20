@@ -35,16 +35,16 @@ related_task: [T-16]
 ## 加载的上下文
 
 - [x] AGENTS.md
-- [x] `documents/adr/0017-namespace-and-member-separators.md` D3、ADR-0016 D1.3
-- [x] `documents/design/keywords.md` §3/§6、`documents/02-glossary.md`、`documents/design/architecture.md` §2.4
-- [x] `documents/07-traceability.md` FR-01、`documents/plan/roadmap.md` T-16
+- [x] `docs/adr/0017-namespace-and-member-separators.md` D3、ADR-0016 D1.3
+- [x] `docs/design/keywords.md` §3/§6、`docs/02-glossary.md`、`docs/design/architecture.md` §2.4
+- [x] `docs/07-traceability.md` FR-01、`docs/plan/roadmap.md` T-16
 - [x] `src/parser.c`、`src/module.c` 的兼容分支
 
 ## 允许改动的文件（白名单）
 
 - `src/parser.c`、`src/module.c`（移除兼容解析分支，旧 `.` 静态限定改为诊断错误）
 - `tests/modules/`：新增旧写法 `compile_error` 用例（断言报错与迁移提示）
-- 受控文档一轮同步：`documents/design/keywords.md` §3/§6、`documents/02-glossary.md`、`documents/design/architecture.md` §2.4、`documents/07-traceability.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`
+- 受控文档一轮同步：`docs/design/keywords.md` §3/§6、`docs/02-glossary.md`、`docs/design/architecture.md` §2.4、`docs/07-traceability.md`、`docs/plan/roadmap.md`、`docs/plan/status.md`
 - `.ai/task-cards/README.md`（本卡状态）、`.ai/sessions/` 新一篇
 
 ## 明确禁止
@@ -81,8 +81,8 @@ related_task: [T-16]
 
 ## 需要同步的文档
 
-- [ ] `documents/design/keywords.md` §3/§6、`documents/02-glossary.md`、`documents/design/architecture.md` §2.4（目标态 → 现状）
-- [ ] `documents/07-traceability.md` FR-01、`documents/plan/roadmap.md` T-16 ③、`documents/plan/status.md`
+- [ ] `docs/design/keywords.md` §3/§6、`docs/02-glossary.md`、`docs/design/architecture.md` §2.4（目标态 → 现状）
+- [ ] `docs/07-traceability.md` FR-01、`docs/plan/roadmap.md` T-16 ③、`docs/plan/status.md`
 - [ ] 本轮 bump 的全部受控文档清单写入卡末
 
 ## 实际改动 / 偏离项（完成后填写）

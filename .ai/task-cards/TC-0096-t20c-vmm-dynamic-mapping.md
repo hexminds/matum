@@ -20,10 +20,10 @@ related_task: [T-20]
 
 ## 依据（原文引用）
 
-- `documents/plan/os-kernel-plan.md` T-20c（原文）：「实现 4 级页表动态映射/解映射（`vmm_map_page` / `vmm_unmap_page` + `invlpg`）；实现内核堆分配器（`kmalloc`/`kfree`）对接 `T-19d` 堆钩子；内核迁移至高半核（若 `T-19e` 就绪）」；验收标准（原文）：「动态映射新虚拟页并读写成功；`unmap` 后访问触发 `T-20a` `#PF` 且 `CR2` 等于该地址；`new`/`delete` 在内核正常运作」。本卡落地前两条（动态映射读写成功 + unmap 后 #PF/CR2），第三条（`new`/`delete`）留待 T-19d。
-- `documents/plan/roadmap.md` T-20（原文）：「③ 动态虚拟内存（VMM）与内核堆」。
-- `documents/adr/0023-os-interrupt-and-mmio-primitives.md`（Accepted）决策：页表布局由 `loader.asm` 固定为 PML4@0x90000、PDPT@0x91000、PD@0x92000（PD[0..7] 为 8×2MiB 恒等映射 0~16 MiB，PS 位置位），CR3=0x90000；VMM 仅在此布局上按 4KiB 页动态挂接一级页表（PT），不改引导器。
-- `documents/03-requirements.md` FR-30 验收标准（原文，本轮将同步用例数）：「`tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 验收，C11 与 L2 各 7 条）」。
+- `docs/plan/os-kernel-plan.md` T-20c（原文）：「实现 4 级页表动态映射/解映射（`vmm_map_page` / `vmm_unmap_page` + `invlpg`）；实现内核堆分配器（`kmalloc`/`kfree`）对接 `T-19d` 堆钩子；内核迁移至高半核（若 `T-19e` 就绪）」；验收标准（原文）：「动态映射新虚拟页并读写成功；`unmap` 后访问触发 `T-20a` `#PF` 且 `CR2` 等于该地址；`new`/`delete` 在内核正常运作」。本卡落地前两条（动态映射读写成功 + unmap 后 #PF/CR2），第三条（`new`/`delete`）留待 T-19d。
+- `docs/plan/roadmap.md` T-20（原文）：「③ 动态虚拟内存（VMM）与内核堆」。
+- `docs/adr/0023-os-interrupt-and-mmio-primitives.md`（Accepted）决策：页表布局由 `loader.asm` 固定为 PML4@0x90000、PDPT@0x91000、PD@0x92000（PD[0..7] 为 8×2MiB 恒等映射 0~16 MiB，PS 位置位），CR3=0x90000；VMM 仅在此布局上按 4KiB 页动态挂接一级页表（PT），不改引导器。
+- `docs/03-requirements.md` FR-30 验收标准（原文，本轮将同步用例数）：「`tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 验收，C11 与 L2 各 7 条）」。
 
 ## 变更级别与理由
 
@@ -32,12 +32,12 @@ L1（黄区）：只改 `tests/x64_os/` 测试资产（`kernel.mtm`、`isr.asm`�
 ## 加载的上下文
 
 - [x] AGENTS.md（含红区与不变量）
-- [x] documents/plan/status.md（v0.106，全量 386/386，x64_os 14/14）
-- [x] documents/plan/roadmap.md（T-20 行，状态「进行中（①② 已达成，③ 待办）」）
-- [x] documents/plan/os-kernel-plan.md（T-20c 切片 + §5 AI 接手 SOP）
-- [x] documents/03-requirements.md（FR-30）
-- [x] documents/07-traceability.md（FR-30 行）
-- [x] documents/process/task-card.md（模板）
+- [x] docs/plan/status.md（v0.106，全量 386/386，x64_os 14/14）
+- [x] docs/plan/roadmap.md（T-20 行，状态「进行中（①② 已达成，③ 待办）」）
+- [x] docs/plan/os-kernel-plan.md（T-20c 切片 + §5 AI 接手 SOP）
+- [x] docs/03-requirements.md（FR-30）
+- [x] docs/07-traceability.md（FR-30 行）
+- [x] docs/process/task-card.md（模板）
 - [x] tests/x64_os/boot/loader.asm（页表布局：PML4@0x90000 / PDPT@0x91000 / PD@0x92000，PD[0..7] 8×2MiB 恒等映射）
 - [x] tests/x64_os/kernel/kernel.mtm（PMM、`isr_dispatch` #PF 打印 `PF cr2=`、Shell 结构）
 - [x] tests/x64_os/kernel/isr.asm（`read_cr2`/`trigger_ud` 先例，特权指令汇编封装）
@@ -51,7 +51,7 @@ L1（黄区）：只改 `tests/x64_os/` 测试资产（`kernel.mtm`、`isr.asm`�
 - `tests/x64_os/test.py`（新增第 5 个独立镜像 `os_vmm.img` 与 Boot 5；新增 `vmm_self_test` 用例，双前端各一遍）
 - `.ai/task-cards/TC-0096-*.md`（本卡）
 - `.ai/sessions/SESSION-20261217-*.md`（交接记录，新建）
-- 受控文档（各 `+0.1`）：`documents/03-requirements.md`、`documents/07-traceability.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`documents/plan/os-kernel-plan.md`
+- 受控文档（各 `+0.1`）：`docs/03-requirements.md`、`docs/07-traceability.md`、`docs/plan/roadmap.md`、`docs/plan/status.md`、`docs/plan/os-kernel-plan.md`
 
 ## 明确禁止
 
@@ -96,11 +96,11 @@ L1（黄区）：只改 `tests/x64_os/` 测试资产（`kernel.mtm`、`isr.asm`�
 
 ## 需要同步的文档
 
-- [x] `documents/plan/roadmap.md` — T-20 状态「进行中（①② 已达成，③ 待办）」→「进行中（①② 已达成，③ VMM 动态映射/解映射已达成（TC-0096），内核堆与高半核迁移待办）」
-- [x] `documents/plan/status.md` — 实测数字（全量 386→389、x64_os 14/14→16/16）+ TC-0096 摘要 + 工作区状态
-- [x] `documents/03-requirements.md` — FR-30 验收「C11 与 L2 各 7 条」→「各 8 条」
-- [x] `documents/07-traceability.md` — FR-30 行「后续任务 / 状态」补 T-20c VMM（TC-0096）已落地
-- [x] `documents/plan/os-kernel-plan.md` — T-20c 切片标注 VMM 子切片达成（TC-0096）、内核堆仍待 T-19d
+- [x] `docs/plan/roadmap.md` — T-20 状态「进行中（①② 已达成，③ 待办）」→「进行中（①② 已达成，③ VMM 动态映射/解映射已达成（TC-0096），内核堆与高半核迁移待办）」
+- [x] `docs/plan/status.md` — 实测数字（全量 386→389、x64_os 14/14→16/16）+ TC-0096 摘要 + 工作区状态
+- [x] `docs/03-requirements.md` — FR-30 验收「C11 与 L2 各 7 条」→「各 8 条」
+- [x] `docs/07-traceability.md` — FR-30 行「后续任务 / 状态」补 T-20c VMM（TC-0096）已落地
+- [x] `docs/plan/os-kernel-plan.md` — T-20c 切片标注 VMM 子切片达成（TC-0096）、内核堆仍待 T-19d
 
 ## 实际改动 / 偏离项（完成后填写）
 

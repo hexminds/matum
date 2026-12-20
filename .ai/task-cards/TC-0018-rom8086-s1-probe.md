@@ -109,8 +109,8 @@ Next at t=0
 - `src/platform/rom8086/`（新增：写 `.asm`、调 `nasm -f bin`、长度填充与校验和）
 - `src/main.c`（新增 `--target=8086-rom` 选项与分派）
 - `tests/rom8086/`（新增套件 + `test.ps1` + `bochsrc` 模板）
-- `documents/06-low-level-design.md`（新增目标契约）、`documents/04-tech-selection.md`（NASM/Bochs 进工具链表）
-- `documents/plan/roadmap.md`、`status.md`、`.ai/**`
+- `docs/06-low-level-design.md`（新增目标契约）、`docs/04-tech-selection.md`（NASM/Bochs 进工具链表）
+- `docs/plan/roadmap.md`、`status.md`、`.ai/**`
 
 ## 明确禁止
 
@@ -144,14 +144,14 @@ Next at t=0
 | `CMakeLists.txt` | 两个新源文件进 `SOURCES` |
 | `tests/rom8086/`（新增） | `smoke_bios.asm`（手写对照 BIOS）、`emit_loop.mtm`、`reject_f64.mtm`、`test.ps1`、`meta.json` |
 | `.gitignore` | `*.asm` 是全仓忽略规则，给 `tests/rom8086/*.asm` 开例外；`tests/rom8086/*.bin` 不入库 |
-| `documents/06-low-level-design.md` | §7 加 CLI 行、§9 加 `rom` 用例形态、新增 §11「16 位 8086 ROM 目标契约」含 Bochs 坑 |
-| `documents/04-tech-selection.md` | §4 登记 nasm / bochs 为外部工具（不打包） |
-| `documents/plan/roadmap.md` | T-15 改为「S1 达成」 |
-| `documents/plan/status.md` | 回填 145 用例、新套件、§7 记录 |
+| `docs/06-low-level-design.md` | §7 加 CLI 行、§9 加 `rom` 用例形态、新增 §11「16 位 8086 ROM 目标契约」含 Bochs 坑 |
+| `docs/04-tech-selection.md` | §4 登记 nasm / bochs 为外部工具（不打包） |
+| `docs/plan/roadmap.md` | T-15 改为「S1 达成」 |
+| `docs/plan/status.md` | 回填 145 用例、新套件、§7 记录 |
 
 ### 偏离项
 
-1. **白名单外的新增文件**：`src/codegen.c`/`.h`、`src/backend/backend.h`、`CMakeLists.txt`、`.gitignore`、`documents/04-tech-selection.md` 不在卡的白名单里。
+1. **白名单外的新增文件**：`src/codegen.c`/`.h`、`src/backend/backend.h`、`CMakeLists.txt`、`.gitignore`、`docs/04-tech-selection.md` 不在卡的白名单里。
    这几处是**目标必须挂上去的接缝**（新 `CodegenTarget` 枚举、发射入口、构建清单、全仓 `*.asm` 忽略规则的例外、依赖登记），
    没有它们新代码进不了构建。没有改 `src/ir/`，也没有碰 x86-64 后端的任何行为。
 2. **整数宽度按 16 位处理**：`i32`/`i16`/`i8` 在 8086 上一律 2 字节，`i64` 与指针直接拒绝。这是 S1 的取舍，写进了 `06` §11。

@@ -19,14 +19,14 @@ Provide the minimal CRT-free OS primitives in Matum (`src/lib/sys.mtm` + Win32 `
 3. Verify `sys_argc` / `sys_argv`, `fileio` read/write by path, and `sys_exec` (exit 0 and non-zero) under both `msvc` and `tatum` toolchains.
 
 ## Basis
-- `documents/plan/roadmap.md` (`M5 / T-17` Phase 1).
+- `docs/plan/roadmap.md` (`M5 / T-17` Phase 1).
 
 ## Change Level & Justification
-- **Level**: `L2` — Adds `src/lib/sys.mtm` and new test suite `tests/sys_exec/`, and updates `documents/plan/roadmap.md` & `documents/plan/status.md`.
+- **Level**: `L2` — Adds `src/lib/sys.mtm` and new test suite `tests/sys_exec/`, and updates `docs/plan/roadmap.md` & `docs/plan/status.md`.
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/plan/roadmap.md`
+- [x] `docs/plan/roadmap.md`
 - [x] `src/lib/fileio.mtm`, `src/lib/fileio_intrinsics.mtm`
 - [x] `src/platform/windows/win_masm.c`
 
@@ -34,8 +34,8 @@ Provide the minimal CRT-free OS primitives in Matum (`src/lib/sys.mtm` + Win32 `
 - `.ai/task-cards/TC-0049-bootstrap-os-primitives.md`
 - `src/lib/sys.mtm`
 - `tests/sys_exec/`
-- `documents/plan/roadmap.md`
-- `documents/plan/status.md`
+- `docs/plan/roadmap.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break existing tests or `bootstrap.ps1` fixed point (`14553AE1...8DD047`).
@@ -48,4 +48,4 @@ Provide the minimal CRT-free OS primitives in Matum (`src/lib/sys.mtm` + Win32 `
 ## Acceptance Checklist
 - [x] `.\test.ps1 -Category sys_exec -NoReport` passes all cases.
 - [x] `.\verify.ps1` passes completely (`VERIFY OK`).
-- [x] `documents/plan/status.md` bumped and synced.
+- [x] `docs/plan/status.md` bumped and synced.

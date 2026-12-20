@@ -22,7 +22,7 @@
 - `compiler/src/diag.mtm`
 - `compiler/src/main.mtm`
 - `compiler/src/codegen_x64.mtm`
-- `documents/plan/status.md`（同步运行记录并升版 `0.90` → `0.91`，同步执行 `python tools/gen_docs_site.py`）
+- `docs/plan/status.md`（同步运行记录并升版 `0.90` → `0.91`，同步执行 `python tools/gen_docs_site.py`）
 - `.ai/task-cards/TC-0072-l2-struct-by-value.md`
 
 ## 3. 验收标准

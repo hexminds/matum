@@ -72,10 +72,10 @@ related_risks: [RISK-15, RISK-08]
 ## 需要同步的文档
 
 - [x] `.ai/bug-log.md` BUG-009 → `Fixed`；BUG-004 → `Degraded`
-- [x] `documents/plan/risks.md` RISK-15 → `已缓解`（高→中）；RISK-10 补 TC-0004 这批改动
-- [x] `documents/plan/status.md` §1/§2/§3/§5/§6/§7 全面更新（Release 产物 129/129）
-- [x] `documents/09-operations.md` §4 坑表：超时两条、清理不中断、119 vs 129 口径
-- [x] `documents/07-traceability.md` FR-23 补「stage1.exe 前置条件」（0.1 → 0.2）
+- [x] `docs/plan/risks.md` RISK-15 → `已缓解`（高→中）；RISK-10 补 TC-0004 这批改动
+- [x] `docs/plan/status.md` §1/§2/§3/§5/§6/§7 全面更新（Release 产物 129/129）
+- [x] `docs/09-operations.md` §4 坑表：超时两条、清理不中断、119 vs 129 口径
+- [x] `docs/07-traceability.md` FR-23 补「stage1.exe 前置条件」（0.1 → 0.2）
 
 ## 实际改动 / 偏离项
 

@@ -23,12 +23,12 @@ related_task: [T-17]
 4. 支持 `use pkg::mod as alias;` / `use pkg::sym;` 符号解析（对齐 `namespace_use`）。
 
 ## Change Level & Justification
-- **Level**: `L2` — 修改 `compiler/src/` 多模块源码与 `documents/plan/status.md`。
+- **Level**: `L2` — 修改 `compiler/src/` 多模块源码与 `docs/plan/status.md`。
 
 ## Allowed Files (Whitelist)
 - `.ai/task-cards/TC-0062-l2-multimod-and-use.md`
 - `compiler/src/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Acceptance Checklist
 - [x] `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 固定点一致。

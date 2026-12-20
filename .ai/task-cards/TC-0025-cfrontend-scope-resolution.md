@@ -35,11 +35,11 @@ ADR-0017 已 `Accepted`；本卡是 T-16 切片 S1。
 ## 加载的上下文
 
 - [x] AGENTS.md
-- [x] `documents/adr/0017-namespace-and-member-separators.md` D1/D2/D3
+- [x] `docs/adr/0017-namespace-and-member-separators.md` D1/D2/D3
 - [x] `src/parser.c`（`:230` `:484` `:556` `:569` `:871` `:946` `:989` 各 `.` 解析点）
 - [x] `src/module.c:577` `qualified_prefix()`
 - [x] `tests/modules/test_namespace_alias.mtm`、`test_namespace_types.mtm`、`tests/datatypes/test_enum*.mtm`
-- [x] `documents/03-requirements.md` FR-01
+- [x] `docs/03-requirements.md` FR-01
 
 ## 允许改动的文件（白名单）
 
@@ -73,7 +73,7 @@ ADR-0017 已 `Accepted`；本卡是 T-16 切片 S1。
 - [x] 红阶段：先写用例并看到失败（记录命令 + 失败数）
 - [x] 绿阶段：`.\test.ps1` 全绿（记录命令 + 通过数）
 - [x] `.\verify.ps1 -DocsOnly` 通过（本卡不改受控文档）
-- [x] 固定点：`.\bootstrap.ps1 -NoClean` 一致（新 SHA 记入卡末与 `documents/plan/status.md` §2）
+- [x] 固定点：`.\bootstrap.ps1 -NoClean` 一致（新 SHA 记入卡末与 `docs/plan/status.md` §2）
 - [x] 受控文档无改动，无需 `--bump`
 - [x] 提示音：done / attention
 - [x] DoD 任务级清单全部勾选

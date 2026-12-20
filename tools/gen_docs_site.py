@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""把 documents/**/*.md（以及 AGENTS.md、README.md）渲染成静态 HTML 站点（ADR-0011）。
+"""把 docs/**/*.md（以及 AGENTS.md、README.md）渲染成静态 HTML 站点（ADR-0011）。
 
-Markdown 是唯一权威；本脚本只负责本地阅读，产物写入 documents/site/（不入库）。
+Markdown 是唯一权威；本脚本只负责本地阅读，产物写入 docs/site/（不入库）。
 只支持本项目实际使用的语法子集：标题、段落、列表、表格、围栏代码、引用块、分隔线，
 行内代码 / 粗体 / 斜体 / 链接。遇到不认识的写法按字面输出，不静默吞内容。
 
 用法：
-  python tools/gen_docs_site.py           # 生成 documents/site/
+  python tools/gen_docs_site.py           # 生成 docs/site/
   python tools/gen_docs_site.py --check   # 校验产物是否与源一致（未生成则报错）
 """
 
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-OUT_DIR = REPO_ROOT / "documents" / "site"
+OUT_DIR = REPO_ROOT / "docs" / "site"
 
 CSS = """
 :root { color-scheme: light dark; }
@@ -221,7 +221,7 @@ def render(md: str) -> tuple[dict[str, str], str]:
 
 
 def fix_links(body: str, doc_rel: str) -> str:
-    """把相对链接按站点布局（documents/ 前缀被剥掉）重新定位。"""
+    """把相对链接按站点布局（docs/ 前缀被剥掉）重新定位。"""
     doc_dir = posixpath.dirname(doc_rel)
 
     def repl(m: re.Match[str]) -> str:
@@ -232,8 +232,8 @@ def fix_links(body: str, doc_rel: str) -> str:
         if not path:
             return m.group(0)
         resolved = posixpath.normpath(posixpath.join(doc_dir, path))
-        if resolved.startswith("documents/"):
-            resolved = resolved[len("documents/") :]
+        if resolved.startswith("docs/"):
+            resolved = resolved[len("docs/") :]
         elif resolved.startswith("../"):
             resolved = posixpath.basename(path)
         return f'href="{html.escape(resolved + sep + frag, quote=True)}"'
@@ -270,7 +270,7 @@ def page(title: str, rel: str, body: str, meta: dict[str, str]) -> str:
 
 def collect_sources() -> list[Path]:
     sources: list[Path] = []
-    for path in sorted((REPO_ROOT / "documents").rglob("*.md")):
+    for path in sorted((REPO_ROOT / "docs").rglob("*.md")):
         if "site" in path.parts:
             continue
         sources.append(path)
@@ -288,13 +288,13 @@ def build_index(rendered: list[tuple[str, str, dict[str, str]]]) -> str:
         groups.setdefault(parent, []).append((rel, title, meta.get("status", "")))
     parts = ["<h1>Matum 文档站点</h1>",
              "<p>本页由 <code>tools/gen_docs_site.py</code> 从 Markdown 生成，"
-             "产物位于 <code>documents/site/</code>，不入库。权威内容始终是同名 <code>.md</code>。</p>"]
+             "产物位于 <code>docs/site/</code>，不入库。权威内容始终是同名 <code>.md</code>。</p>"]
     for parent in sorted(groups):
         label = "仓库根" if parent == "." else parent
         parts.append(f"<h2>{html.escape(label)}</h2><ul class=\"toc\">")
         for rel, title, status in sorted(groups[parent]):
             target = rel[:-3] + ".html" if rel.endswith(".md") else rel + ".html"
-            target = target.replace("documents/", "")
+            target = target.replace("docs/", "")
             badge = " <em>(Deprecated)</em>" if status == "Deprecated" else ""
             parts.append(f'<li><a href="{html.escape(target)}">{html.escape(title)}</a>{badge}</li>')
         parts.append("</ul>")
@@ -316,8 +316,8 @@ def render_pages() -> dict[str, str]:
         title = meta.get("title") or Path(rel).stem
         rendered.append((rel, title, meta))
         out_rel = rel[:-3] + ".html"
-        if out_rel.startswith("documents/"):
-            out_rel = out_rel[len("documents/") :]
+        if out_rel.startswith("docs/"):
+            out_rel = out_rel[len("docs/") :]
         pages[out_rel] = page(title, out_rel, fix_links(body, rel), meta)
     pages["index.html"] = build_index(rendered)
     return pages

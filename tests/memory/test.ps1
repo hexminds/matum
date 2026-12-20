@@ -1,4 +1,4 @@
-﻿# tests/memory/test.ps1 — Memory kernel tests (documents/memory.md)
+﻿# tests/memory/test.ps1 — Memory kernel tests (docs/memory.md)
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""

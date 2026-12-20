@@ -35,7 +35,7 @@ related_task: [T-16]
 ## 加载的上下文
 
 - [x] AGENTS.md
-- [x] `documents/adr/0017-namespace-and-member-separators.md` D1/D2/D3
+- [x] `docs/adr/0017-namespace-and-member-separators.md` D1/D2/D3
 - [x] `src/lib/jsonc.mtm`（`JsonError.*` / `JsonType.*` 枚举变体，91 处命中里的大户）
 - [x] `tests/modules/test_namespace_alias.mtm`、`test_namespace_types.mtm`、`tests/datatypes/test_enum*.mtm`
 - [x] `matumc.mtm`（核查结果：无 `X.Y` 形式枚举变体命中，预计无需迁移，须逐文件确认）
@@ -80,7 +80,7 @@ related_task: [T-16]
 
 ## 需要同步的文档
 
-- [ ] `documents/plan/status.md` §2（若固定点 SHA 变化）
+- [ ] `docs/plan/status.md` §2（若固定点 SHA 变化）
 
 ## 实际改动 / 偏离项（完成后填写）
 

@@ -28,7 +28,7 @@ L2：只改测试内核源码与测试脚本、发跨仓交接单、同步受控
 
 ## 加载的上下文
 - [x] `AGENTS.md`
-- [x] `documents/plan/roadmap.md` T-18 / `documents/plan/status.md`
+- [x] `docs/plan/roadmap.md` T-18 / `docs/plan/status.md`
 - [x] `.ai/sessions/SESSION-20261216-04.md`
 - [x] `tests/x64_os/kernel/kernel.mtm` / `test.py` / `isr.asm`
 - [x] `compiler/src/codegen_x64.mtm`（emit_data_section / __matum_str_len）
@@ -39,8 +39,8 @@ L2：只改测试内核源码与测试脚本、发跨仓交接单、同步受控
 - `tests/x64_os/test.py`
 - `.ai/task-cards/TC-0090-*.md`（新建）
 - `.ai/sessions/SESSION-2026*.md`（新建）
-- `documents/plan/roadmap.md`（version +0.1）
-- `documents/plan/status.md`（version +0.1）
+- `docs/plan/roadmap.md`（version +0.1）
+- `docs/plan/status.md`（version +0.1）
 - `tatum/.ai/inbox/2026-12-16-matum-iretq-native.md`（新建来单，唯一跨仓写入）
 
 ## 明确禁止

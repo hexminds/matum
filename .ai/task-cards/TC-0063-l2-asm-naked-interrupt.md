@@ -16,12 +16,12 @@ related_task: [T-17]
 在 `compiler/src/` 中落地内联汇编 `asm { ... }`（按 `tatum` 语法子集校验与 x64 渲染）以及 `#[naked]` / `#[interrupt]` 函数属性，使 `l2_stage3.exe` 通过 `tests/asm/` 12/12 与 `functions/naked_x64`。
 
 ## Change Level & Justification
-- **Level**: `L2` — 修改 `compiler/src/` 多模块源码与 `documents/plan/status.md`。
+- **Level**: `L2` — 修改 `compiler/src/` 多模块源码与 `docs/plan/status.md`。
 
 ## Allowed Files (Whitelist)
 - `.ai/task-cards/TC-0063-l2-asm-naked-interrupt.md`
 - `compiler/src/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Acceptance Checklist
 - [x] `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 固定点一致。

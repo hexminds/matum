@@ -19,7 +19,7 @@ Complete compile-time ABI & layout introspection on top of `TC-0046`:
 3. `static_assert(const_expr);` (usable at top level or inside functions) -> evaluates constant integer/boolean expressions at compile time and aborts compilation if false (or non-constant).
 
 ## Basis
-- Next-Gen Architecture Blueprint (`documents/design/next-gen-architecture.md` v0.4 §3.8):
+- Next-Gen Architecture Blueprint (`docs/design/next-gen-architecture.md` v0.4 §3.8):
   > `Built-in compile-time introspection and checks: static_assert(cond), size_of(T), align_of(T), and offset_of(Struct, field).`
 
 ## Change Level & Justification
@@ -27,7 +27,7 @@ Complete compile-time ABI & layout introspection on top of `TC-0046`:
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/design/next-gen-architecture.md`
+- [x] `docs/design/next-gen-architecture.md`
 - [x] `src/ast.h`, `src/ast.c`, `src/parser.c`, `src/ir/irgen.c`
 
 ## Allowed Files (Whitelist)
@@ -36,7 +36,7 @@ Complete compile-time ABI & layout introspection on top of `TC-0046`:
 - `src/ast.h`, `src/ast.c`, `src/parser.c`
 - `src/ir/irgen.c`
 - `tests/layout/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break existing `datatypes/` or `class/` tests or `bootstrap` fixed point.
@@ -56,4 +56,4 @@ Complete compile-time ABI & layout introspection on top of `TC-0046`:
 ## Actual Changes / Deviations
 - Modified: `src/tokens.h`, `src/tokens.c`, `src/lexer.c`, `src/ast.h`, `src/ast.c`, `src/parser.c`, `src/ir/irgen.c`.
 - Added `tests/layout/static_assert_ok.mtm`, `tests/layout/err_static_assert.mtm`, and extended `tests/layout/test.ps1`.
-- Synced `documents/plan/status.md` (`0.65 -> 0.66`).
+- Synced `docs/plan/status.md` (`0.65 -> 0.66`).

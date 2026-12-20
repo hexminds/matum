@@ -18,7 +18,7 @@
 ## 2. 影响面白名单
 
 - `compiler/src/codegen_x64.mtm`
-- `documents/plan/status.md`（同步运行记录并升版 `0.88` → `0.89`，同步执行 `python tools/gen_docs_site.py`）
+- `docs/plan/status.md`（同步运行记录并升版 `0.88` → `0.89`，同步执行 `python tools/gen_docs_site.py`）
 - `.ai/task-cards/TC-0070-l2-unsigned-ops-and-struct-copy.md`
 
 ## 3. 验收标准

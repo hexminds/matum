@@ -18,24 +18,24 @@ Integrate the L2 multi-module `compiler/matum.toml` self-hosting pipeline into `
 2. `stage1`: `matumc.exe --manifest compiler/matum.toml -o bootstrap/l2_stage1.exe`.
 3. `stage2`: `l2_stage1.exe --manifest compiler/matum.toml -o bootstrap/l2_stage2.exe`.
 4. `stage3`: `l2_stage2.exe --manifest compiler/matum.toml -o bootstrap/l2_stage3.exe`.
-5. Verify all 8 module `.asm` SHA256 hashes match byte-for-byte between `l2_stage2` and `l2_stage3`, and update `documents/plan/roadmap.md` (`M5 / T-17`) and `documents/plan/status.md`.
+5. Verify all 8 module `.asm` SHA256 hashes match byte-for-byte between `l2_stage2` and `l2_stage3`, and update `docs/plan/roadmap.md` (`M5 / T-17`) and `docs/plan/status.md`.
 
 ## Basis
-- `documents/plan/roadmap.md` (`M5 / T-17` Phase 4).
+- `docs/plan/roadmap.md` (`M5 / T-17` Phase 4).
 
 ## Change Level & Justification
-- **Level**: `L2` — Extends `bootstrap.ps1`, `documents/plan/roadmap.md`, and `documents/plan/status.md`.
+- **Level**: `L2` — Extends `bootstrap.ps1`, `docs/plan/roadmap.md`, and `docs/plan/status.md`.
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/plan/roadmap.md`
+- [x] `docs/plan/roadmap.md`
 - [x] `bootstrap.ps1`
 
 ## Allowed Files (Whitelist)
 - `.ai/task-cards/TC-0059-bootstrap-l2-integration.md`
 - `bootstrap.ps1`
-- `documents/plan/roadmap.md`
-- `documents/plan/status.md`
+- `docs/plan/roadmap.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break default `-Mode l1` `bootstrap.ps1` (`msvc` or `tatum` fixed point `14553AE1...8DD047`).
@@ -49,4 +49,4 @@ Integrate the L2 multi-module `compiler/matum.toml` self-hosting pipeline into `
 - [x] `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` passes.
 - [x] `.\bootstrap.ps1 -NoClean -Toolchain tatum` (`l1`) passes.
 - [ ] `.\verify.ps1` passes completely (`VERIFY OK`).
-- [x] `documents/plan/roadmap.md` and `documents/plan/status.md` bumped and synced.
+- [x] `docs/plan/roadmap.md` and `docs/plan/status.md` bumped and synced.

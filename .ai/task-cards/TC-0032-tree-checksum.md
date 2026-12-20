@@ -49,7 +49,7 @@ ADR-0019 D3：
 
 ## 加载的上下文
 
-- [x] `documents/adr/0019-dependency-spec-and-lock-format.md` D3/D5
+- [x] `docs/adr/0019-dependency-spec-and-lock-format.md` D3/D5
 - [x] `src/platform/platform.h`、`src/platform/linux/platform_linux.c`（平台抽象目前只含汇编/链接）
 - [x] `src/utils.c` 的 `read_file`（整文件读入，已用于清单/锁解析）
 - [x] `src/main.c` 的 `--manifest` / `--lock` / `--check-specs` 接线与参数循环
@@ -63,9 +63,9 @@ ADR-0019 D3：
 - `CMakeLists.txt`（仅 `SOURCES` 追加 `sha256.c`、`checksum.c`）
 - `tests/checksum/`（新增套件：`test.ps1`、`meta.json`、目录树素材）
 - `.ai/task-cards/README.md`、`.ai/task-cards/TC-0032-*.md`（本卡）
-- 受控文档：`documents/06-low-level-design.md` §7（CLI 加 `--checksum`）、
-  `documents/07-traceability.md`（FR-29 行）、`documents/plan/roadmap.md`（T-16 ① 进度）、
-  `documents/plan/status.md`（§1 测量、§3 用例数、§7 记录）
+- 受控文档：`docs/06-low-level-design.md` §7（CLI 加 `--checksum`）、
+  `docs/07-traceability.md`（FR-29 行）、`docs/plan/roadmap.md`（T-16 ① 进度）、
+  `docs/plan/status.md`（§1 测量、§3 用例数、§7 记录）
 
 ## 明确禁止
 
@@ -123,10 +123,10 @@ ADR-0019 D3：
 
 ## 需要同步的文档
 
-- [x] `documents/06-low-level-design.md` §7 CLI 增加 `--checksum <dir>`
-- [x] `documents/07-traceability.md` FR-29 行（摘要计算已实现，获取仍未实现）
-- [x] `documents/plan/roadmap.md` T-16 ① 进度
-- [x] `documents/plan/status.md` §1 测量 / §3 用例数 / §7 收口记录
+- [x] `docs/06-low-level-design.md` §7 CLI 增加 `--checksum <dir>`
+- [x] `docs/07-traceability.md` FR-29 行（摘要计算已实现，获取仍未实现）
+- [x] `docs/plan/roadmap.md` T-16 ① 进度
+- [x] `docs/plan/status.md` §1 测量 / §3 用例数 / §7 收口记录
 
 ## 实际改动 / 偏离项（完成后填写）
 

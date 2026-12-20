@@ -35,9 +35,9 @@ L2：新增 `compiler/src/backend_8086.mtm` 模块并修改 `compiler/matum.toml
 - `compiler/src/main.mtm`
 - `compiler/matum.toml`
 - `tests/compiler_pkg/test.ps1`
-- `documents/05-high-level-design.md`
-- `documents/plan/roadmap.md`
-- `documents/plan/status.md`
+- `docs/05-high-level-design.md`
+- `docs/plan/roadmap.md`
+- `docs/plan/status.md`
 
 ## 明确禁止
 - 不得修改 `src/` 下 C 版编译器代码或 `tests/rom8086/` 测试期望。
@@ -61,5 +61,5 @@ L2：新增 `compiler/src/backend_8086.mtm` 模块并修改 `compiler/matum.toml
 
 ## 实际改动 / 偏离项（完成后填写）
 - 新增 `compiler/src/backend_8086.mtm`，并在 `compiler/matum.toml`、`compiler/src/main.mtm`、`tests/compiler_pkg/test.ps1` 接入 `--target=8086-rom`（12 模块）。
-- 更新 `documents/05-high-level-design.md`、`documents/plan/roadmap.md`、`documents/plan/status.md` 并 `--bump` 升版。
+- 更新 `docs/05-high-level-design.md`、`docs/plan/roadmap.md`、`docs/plan/status.md` 并 `--bump` 升版。
 - 实测：`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点一致；`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -NoReport` 全部 30 个套件 **317 / 317 通过（0 失败）**（含 `rom8086` 15/15、`compiler_pkg` 20/20）。

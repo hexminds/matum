@@ -29,7 +29,7 @@ related_task: [T-01, T-02, T-03, T-04]
 - 宪章 I-08：「受控文档每次实质修改 `version` 恰好 +0.1，且升版与提交绑定」
 - 宪章 I-11：「每条 FR 可追到设计章节、ADR、模块与测试套件/用例」
 - ADR-0001（Accepted）：采用 lucia 风格文档治理框架，并给出四条可执行边界
-- ADR-0012（Accepted）：保留 `documents/` 目录名与既有文件名
+- ADR-0012（Accepted）：保留 `docs/` 目录名与既有文件名
 
 ## 变更级别与理由
 
@@ -44,8 +44,8 @@ related_task: [T-01, T-02, T-03, T-04]
 - [x] `lucia/docs/process/*.md`（ai-workflow、document-versioning、task-card、tdd-policy、change-control、definition-of-done、definition-of-ready、session-handoff、branching-strategy、notification-protocol）
 - [x] `lucia/docs/adr/README.md`、`0000-template.md`
 - [x] `tatum/docs/00-index.md`（同类移植先例：只移植机制，不重排既有文档名）
-- [x] `documents/design/{architecture,design,keywords,memory,模块设计}.md`
-- [x] `documents/implementation/{tac-ir-codegen,memory-implementation}.md`
+- [x] `docs/design/{architecture,design,keywords,memory,模块设计}.md`
+- [x] `docs/implementation/{tac-ir-codegen,memory-implementation}.md`
 - [x] `CMakeLists.txt`、`build.ps1`、`test.ps1`、`setup_env.ps1`、`.gitignore`、`.gitattributes`、`.editorconfig`
 - [x] `src/main.c`、`src/platform/platform.h`、`src/backend/backend.h`
 - [x] `tests/scripts/{test_runner.ps1,gen_html.js}` 与各套件 `test.ps1` 的 `$TestCases`
@@ -54,8 +54,8 @@ related_task: [T-01, T-02, T-03, T-04]
 
 新增：
 
-- `documents/00-index.md`、`01-charter.md`～`09-operations.md`
-- `documents/adr/**`、`documents/plan/**`、`documents/process/**`、`documents/reference/**`
+- `docs/00-index.md`、`01-charter.md`～`09-operations.md`
+- `docs/adr/**`、`docs/plan/**`、`docs/process/**`、`docs/reference/**`
 - `.ai/**`（README、task-cards、sessions、bug-log）
 - `tools/check_docs.py`、`tools/doc_version.py`、`tools/gen_docs_site.py`、`tools/notify.py`
 - `verify.ps1`、`.githooks/pre-commit`
@@ -63,9 +63,9 @@ related_task: [T-01, T-02, T-03, T-04]
 修改：
 
 - `AGENTS.md`（重写）
-- `documents/design/*.md`、`documents/implementation/*.md`（补 frontmatter）
-- `documents/index.html`（改为只链 `.md`）
-- `documents/design/*.html`、`documents/implementation/*.html`（加 Deprecated 横幅）
+- `docs/design/*.md`、`docs/implementation/*.md`（补 frontmatter）
+- `docs/index.html`（改为只链 `.md`）
+- `docs/design/*.html`、`docs/implementation/*.html`（加 Deprecated 横幅）
 
 ## 明确禁止
 
@@ -84,7 +84,7 @@ related_task: [T-01, T-02, T-03, T-04]
 3. **追踪矩阵闭合**：27 条 FR + 8 条 NFR 全部映射到设计章节、ADR、实现位置、测试证据，并单列覆盖缺口。
 4. **门禁脚本可自检**：`check_docs.py --selftest` 构造最小合法仓库再逐条注入 9 类已知错误，验证规则确实生效——不做「永远返回 0」的假门禁。
 5. **版本锁靠 git 比对**：`doc_version.py` 用 `git show HEAD:<path>` 取基线，判定「正文改了没升版」「连升两级」「只升版不改内容」，不依赖人自觉。
-6. **幂等站点生成**：`gen_docs_site.py` 把 Markdown 渲染到 `documents/site/`（不入库），`--check` 比对产物，保证生成可复现。
+6. **幂等站点生成**：`gen_docs_site.py` 把 Markdown 渲染到 `docs/site/`（不入库），`--check` 比对产物，保证生成可复现。
 7. **统一入口**：`verify.ps1` 串起 check_docs → doc_version → docs_site --check → build/test，支持 `-DocsOnly` / `-NoTests` / `-Staged`。
 
 ## 测试计划（先于实现填写）
@@ -124,11 +124,11 @@ related_task: [T-01, T-02, T-03, T-04]
 
 新增受控文档：
 
-- 主干：`documents/00-index.md`、`01-charter.md`、`02-glossary.md`、`03-requirements.md`、`04-tech-selection.md`、`05-high-level-design.md`、`06-low-level-design.md`、`07-traceability.md`、`08-security-privacy.md`、`09-operations.md`
-- ADR：`documents/adr/{README,0000-template,0001…0012}.md`
-- 计划：`documents/plan/{roadmap,risks,status}.md`
-- 流程：`documents/process/` 下 10 份
-- 参考：`documents/reference/sources.md`
+- 主干：`docs/00-index.md`、`01-charter.md`、`02-glossary.md`、`03-requirements.md`、`04-tech-selection.md`、`05-high-level-design.md`、`06-low-level-design.md`、`07-traceability.md`、`08-security-privacy.md`、`09-operations.md`
+- ADR：`docs/adr/{README,0000-template,0001…0012}.md`
+- 计划：`docs/plan/{roadmap,risks,status}.md`
+- 流程：`docs/process/` 下 10 份
+- 参考：`docs/reference/sources.md`
 
 新增运行时记录：`.ai/{README.md,bug-log.md,task-cards/README.md,task-cards/TC-0001-governance-framework.md,sessions/SESSION-20261115-01.md}`
 
@@ -147,7 +147,7 @@ related_task: [T-01, T-02, T-03, T-04]
 3. **`build.ps1 -Clean` 的白名单修复未实现**：只在文档层按「已缓解」写，实际代码仍是原样，已在 `bug-log.md` 登记 BUG-001，RISK-12 状态标为「已缓解」偏乐观，应以 BUG-001 为准。
 4. **全量测试未取到完整结论**：`.\test.ps1` 到 `datatypes` 被宿主安全策略打断（BUG-004），`plan/status.md` 只能记录"已确认通过的套件"，不写总量。
 5. **`.trae-html-share-packages/`** 为外部工具产物，既未入库也未忽略，未做处理（不属本卡白名单）。
-6. **`documents/design/architecture.md` 与 `architecture.html` 已有未提交改动**（非本卡所做，先于本卡存在），本卡未触碰，避免覆盖（RISK-10）。
+6. **`docs/design/architecture.md` 与 `architecture.html` 已有未提交改动**（非本卡所做，先于本卡存在），本卡未触碰，避免覆盖（RISK-10）。
 
 ### 未解决问题
 
@@ -155,7 +155,7 @@ related_task: [T-01, T-02, T-03, T-04]
 - BUG-001 的代码修复（`-Clean` 白名单）。
 - BUG-002 的 `setup_env.ps1` SDK 路径补齐。
 - 既有 `design/*.md`、`implementation/*.md` 的 frontmatter 尚未补（T-02 未完部分）。
-- `documents/index.html` 尚未改为只链 `.md`，历史 `.html` 副本尚未加 `Deprecated` 横幅。
+- `docs/index.html` 尚未改为只链 `.md`，历史 `.html` 副本尚未加 `Deprecated` 横幅。
 
 ### 提示音
 

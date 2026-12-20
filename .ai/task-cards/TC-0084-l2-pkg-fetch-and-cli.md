@@ -34,7 +34,7 @@ L2：新增 `compiler/src/pkg_fetch.mtm` 模块并修改 `compiler/matum.toml`�
 - `compiler/src/main.mtm`
 - `compiler/matum.toml`
 - `tests/compiler_pkg/test.ps1`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## 明确禁止
 - 不得修改 `src/` 下 C 版编译器代码或 `tests/fetch/`、`tests/registry/`、`tests/git/` 测试期望。

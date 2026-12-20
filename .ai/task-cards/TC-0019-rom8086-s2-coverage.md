@@ -52,8 +52,8 @@ S1 只证明了「matum 产的 ROM 能在 Bochs 里跑起来」。S2 要让这�
 - `src/backend/backend_8086.c` / `.h`
 - `tests/rom8086/**`（含 `test.py`）
 - `src/ir/irgen.c`（仅限 BUG-012 的负数全局初值修复）
-- `documents/06-low-level-design.md` §11、`documents/adr/0014-*.md`（负面后果补一条）
-- `documents/plan/roadmap.md`、`documents/plan/status.md`、`.ai/**`
+- `docs/06-low-level-design.md` §11、`docs/adr/0014-*.md`（负面后果补一条）
+- `docs/plan/roadmap.md`、`docs/plan/status.md`、`.ai/**`
 
 ## 明确禁止
 
@@ -80,8 +80,8 @@ S1 只证明了「matum 产的 ROM 能在 Bochs 里跑起来」。S2 要让这�
 | `tests/rom8086/test.ps1` | 退化为薄壳：转发参数、解析 `MATUM_TEST_JSON:` 行，交给根编排器 |
 | `tests/rom8086/s2_tables.mtm` / `s2_arith.mtm`（新增） | 正向用例 |
 | `tests/rom8086/reject_*.mtm`（新增 5 条，`reject_i32` 改名为 `reject_i64`） | 负向用例 |
-| `documents/06-low-level-design.md` §11 | 宽度模型、字面量范围、无符号语义、全局只读、数组指针五行契约；`test.ps1` 引用改 `test.py` |
-| `documents/adr/0014-*.md` | 负面后果补「`u8/u16` 提升陷阱」一条（0.1 → 0.2） |
+| `docs/06-low-level-design.md` §11 | 宽度模型、字面量范围、无符号语义、全局只读、数组指针五行契约；`test.ps1` 引用改 `test.py` |
+| `docs/adr/0014-*.md` | 负面后果补「`u8/u16` 提升陷阱」一条（0.1 → 0.2） |
 
 ### 偏离项与过程记录
 

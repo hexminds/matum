@@ -23,7 +23,7 @@ related_task: [T-19]
 
 ## 依据
 
-- `documents/adr/0025-atomic-operations-and-memory-barrier-builtins.md`（Accepted，2026-12-17 用户批准）。
+- `docs/adr/0025-atomic-operations-and-memory-barrier-builtins.md`（Accepted，2026-12-17 用户批准）。
 - 现状：`src/` 与 `compiler/src/` 无任何原子/屏障内建；`asm { ... }` 可写 `lock`
   前缀但不能作表达式、无类型/宽度检查与 IR 标记。
 - tatum 实测（`build/bin/Debug/tatum.exe --syntax=masm -f win64`）：`lock xadd`、
@@ -49,8 +49,8 @@ L2：新增语言内建与 IR 契约（`IRF_ATOMIC` 与 4 条新 IR 指令），
 - `tests/os_primitives/`（扩展用例：语义、宽度、IR、汇编、`compile_error`、freestanding、双前端）
 - `.ai/task-cards/TC-0093-*.md`（新建）
 - `.ai/sessions/SESSION-2026*.md`（新建）
-- `documents/adr/0025-*.md`、`documents/00-index.md`、`documents/adr/README.md`
-- `documents/06-low-level-design.md`、`03-requirements.md`、`07-traceability.md`、
+- `docs/adr/0025-*.md`、`docs/00-index.md`、`docs/adr/README.md`
+- `docs/06-low-level-design.md`、`03-requirements.md`、`07-traceability.md`、
   `plan/roadmap.md`、`plan/status.md`（version 各 +0.1）
 
 ## 明确禁止

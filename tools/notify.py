@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Matum 提示音（documents/process/notification-protocol.md）。
+"""Matum 提示音（docs/process/notification-protocol.md）。
 
   done      上行二音 880 → 1174 Hz   任务完成
   attention 下行三音 660 → 523 → 440 Hz  停下等待交互

@@ -6,7 +6,7 @@
   2. doc_id 全局唯一（ADR 用 adr_id，且与文件名一致）
   3. ADR 编号从 0001 起连续、与 adr/README.md 索引一致
   4. Markdown 相对链接指向的文件存在
-  5. documents/ 下每个 .md 都被 00-index.md 登记
+  5. docs/ 下每个 .md 都被 00-index.md 登记
   6. 文档中引用的 FR/NFR/ADR/T/RISK/BUG 编号都能找到定义
   7. 每条 FR/NFR 都在 07-traceability.md 中有对应行
   8. src/ir/ 中不得出现汇编方言文本与寄存器名（宪章 I-02）
@@ -37,13 +37,13 @@ REQUIRED_KEYS = {
     "source_of_truth",
 }
 
-# 索引文件（文档地图），必须登记 documents/ 下所有文档
-INDEX_FILE = "documents/00-index.md"
-REQ_FILE = "documents/03-requirements.md"
-TRACE_FILE = "documents/07-traceability.md"
-ADR_INDEX = "documents/adr/README.md"
-ROADMAP_FILE = "documents/plan/roadmap.md"
-RISKS_FILE = "documents/plan/risks.md"
+# 索引文件（文档地图），必须登记 docs/ 下所有文档
+INDEX_FILE = "docs/00-index.md"
+REQ_FILE = "docs/03-requirements.md"
+TRACE_FILE = "docs/07-traceability.md"
+ADR_INDEX = "docs/adr/README.md"
+ROADMAP_FILE = "docs/plan/roadmap.md"
+RISKS_FILE = "docs/plan/risks.md"
 BUGLOG_FILE = ".ai/bug-log.md"
 
 # src/ir/ 禁止出现的方言与寄存器（I-02）。IR_ARG_XMM 是 ABI 类别，不在禁止列表内。
@@ -115,7 +115,7 @@ def parse_frontmatter(text: str):
 
 
 def iter_markdown_files(root: Path):
-    docs = sorted((root / "documents").rglob("*.md"))
+    docs = sorted((root / "docs").rglob("*.md"))
     for path in docs:
         if "site" in path.parts:
             continue
@@ -184,9 +184,9 @@ def check_frontmatter(root: Path, rep: Report):
 
 
 def check_adr_numbering(root: Path, rep: Report):
-    adr_dir = root / "documents" / "adr"
+    adr_dir = root / "docs" / "adr"
     if not adr_dir.exists():
-        rep.error("documents/adr/ 不存在")
+        rep.error("docs/adr/ 不存在")
         return
     numbers = []
     for path in sorted(adr_dir.glob("*.md")):
@@ -195,7 +195,7 @@ def check_adr_numbering(root: Path, rep: Report):
             continue
         numbers.append(int(m.group(1)))
     if not numbers:
-        rep.error("documents/adr/ 下没有任何 ADR")
+        rep.error("docs/adr/ 下没有任何 ADR")
         return
     expected = list(range(1, max(numbers) + 1))
     missing = sorted(set(expected) - set(numbers))
@@ -256,7 +256,7 @@ def check_index_coverage(root: Path, rep: Report):
         if not clean:
             continue
         linked.add((index_path.parent / clean).resolve())
-    for path in (root / "documents").rglob("*.md"):
+    for path in (root / "docs").rglob("*.md"):
         if "site" in path.parts:
             continue
         if path.resolve() == index_path.resolve():
@@ -286,7 +286,7 @@ def check_id_references(root: Path, rep: Report):
     known_fr = defined_fr(root)
     known_adr = {
         "ADR-" + p.name[:4]
-        for p in (root / "documents" / "adr").glob("*.md")
+        for p in (root / "docs" / "adr").glob("*.md")
         if re.match(r"\d{4}-", p.name) and not p.name.startswith("0000")
     }
     known_t = table_ids(root / ROADMAP_FILE, r"^\|\s*(T-\d{2})\s*\|")
@@ -396,7 +396,7 @@ def _fm_adr(n: int) -> str:
 def _build_valid_tree(root: Path) -> None:
     _write(root / "AGENTS.md", _fm("AGENTS") + "# AGENTS\n引用 ADR-0001 与 FR-01。\n")
     _write(
-        root / "documents/00-index.md",
+        root / "docs/00-index.md",
         _fm("INDEX")
         + "# 索引\n\n| 文件 |\n| --- |\n"
         + "| [宪章](./01-charter.md) |\n| [需求](./03-requirements.md) |\n"
@@ -404,19 +404,19 @@ def _build_valid_tree(root: Path) -> None:
         + "| [ADR-0001](./adr/0001-x.md) |\n| [路线图](./plan/roadmap.md) |\n"
         + "| [风险](./plan/risks.md) |\n",
     )
-    _write(root / "documents/01-charter.md", _fm("CHARTER") + "# 宪章\n不变量 I-01。\n")
+    _write(root / "docs/01-charter.md", _fm("CHARTER") + "# 宪章\n不变量 I-01。\n")
     _write(
-        root / "documents/03-requirements.md",
+        root / "docs/03-requirements.md",
         _fm("REQ") + "# 需求\n\n| ID | 需求 |\n| --- | --- |\n| FR-01 | 词法 |\n",
     )
     _write(
-        root / "documents/07-traceability.md",
+        root / "docs/07-traceability.md",
         _fm("TRACE") + "# 追踪\n\n| FR | 测试 |\n| --- | --- |\n| FR-01 | basics |\n",
     )
-    _write(root / "documents/plan/roadmap.md", _fm("ROADMAP") + "# 路线\n\n| ID | 任务 |\n| --- | --- |\n| T-01 | 框架 |\n")
-    _write(root / "documents/plan/risks.md", _fm("RISKS") + "# 风险\n\n| ID | 风险 |\n| --- | --- |\n| RISK-01 | 漂移 |\n")
-    _write(root / "documents/adr/README.md", _fm("ADR-INDEX") + "# ADR\n\n| 编号 | 标题 |\n| --- | --- |\n| ADR-0001 | 框架 |\n")
-    _write(root / "documents/adr/0001-x.md", _fm_adr(1) + "# ADR-0001\n")
+    _write(root / "docs/plan/roadmap.md", _fm("ROADMAP") + "# 路线\n\n| ID | 任务 |\n| --- | --- |\n| T-01 | 框架 |\n")
+    _write(root / "docs/plan/risks.md", _fm("RISKS") + "# 风险\n\n| ID | 风险 |\n| --- | --- |\n| RISK-01 | 漂移 |\n")
+    _write(root / "docs/adr/README.md", _fm("ADR-INDEX") + "# ADR\n\n| 编号 | 标题 |\n| --- | --- |\n| ADR-0001 | 框架 |\n")
+    _write(root / "docs/adr/0001-x.md", _fm_adr(1) + "# ADR-0001\n")
     _write(root / ".ai/bug-log.md", "# Bug 台账\n\n### BUG-001 示例\n")
     _write(root / "src/ir/ir.c", "/* 平台无关 */\nint x = 1;\n")
 
@@ -440,31 +440,31 @@ def selftest() -> int:
 
     def add_doc_missing_key(root: Path) -> None:
         _write(
-            root / "documents/02-glossary.md",
+            root / "docs/02-glossary.md",
             "---\ntitle: 术语\ndoc_id: GLOSSARY\nstatus: Accepted\n---\n\n# 术语\n",
         )
 
     def dup_doc_id(root: Path) -> None:
-        _write(root / "documents/02-glossary.md", _fm("CHARTER") + "# 重复 ID\n")
+        _write(root / "docs/02-glossary.md", _fm("CHARTER") + "# 重复 ID\n")
 
     def broken_link(root: Path) -> None:
         _write(
-            root / "documents/02-glossary.md",
+            root / "docs/02-glossary.md",
             _fm("GLOSSARY") + "# 术语\n见 [不存在](./09-nope.md)。\n",
         )
 
     def adr_gap(root: Path) -> None:
-        _write(root / "documents/adr/0003-y.md", _fm_adr(3) + "# ADR-0003\n")
+        _write(root / "docs/adr/0003-y.md", _fm_adr(3) + "# ADR-0003\n")
 
     def index_missing(root: Path) -> None:
-        _write(root / "documents/02-glossary.md", _fm("GLOSSARY") + "# 术语\n")
+        _write(root / "docs/02-glossary.md", _fm("GLOSSARY") + "# 术语\n")
 
     def dangling_fr(root: Path) -> None:
-        _write(root / "documents/02-glossary.md", _fm("GLOSSARY") + "# 术语\n见 FR-99。\n")
+        _write(root / "docs/02-glossary.md", _fm("GLOSSARY") + "# 术语\n见 FR-99。\n")
 
     def missing_trace(root: Path) -> None:
         _write(
-            root / "documents/03-requirements.md",
+            root / "docs/03-requirements.md",
             _fm("REQ") + "# 需求\n\n| ID | 需求 |\n| --- | --- |\n| FR-01 | 词法 |\n| FR-02 | 语法 |\n",
         )
 
@@ -473,7 +473,7 @@ def selftest() -> int:
 
     def bad_status(root: Path) -> None:
         _write(
-            root / "documents/02-glossary.md",
+            root / "docs/02-glossary.md",
             _fm("GLOSSARY").replace("status: Accepted", "status: Done") + "# 术语\n",
         )
 

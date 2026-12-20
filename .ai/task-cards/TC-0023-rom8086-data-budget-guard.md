@@ -28,7 +28,7 @@ related_task: [T-15]
 - `06-low-level-design.md` §11「数据段预算」行：**「数据镜像与栈共用 `0x1000` 段的 64KB：镜像结束位置
   必须低于栈底 `0xFFFE`，实际可用约 `0xF000 - 代码长度`。当前无编译期守卫，靠用例与文档约束
   （ADR-0015 已登记为已知缺口）」**。
-- `documents/adr/0015-8086-writable-ram-data-segment.md`：「当轮只有文档与用例约束，没有编译期守卫——**这是已知缺口**，登记为后续卡」。
+- `docs/adr/0015-8086-writable-ram-data-segment.md`：「当轮只有文档与用例约束，没有编译期守卫——**这是已知缺口**，登记为后续卡」。
 - NFR-05：容量不足显式终止而非静默截断。
 
 ## 变更级别与理由
@@ -40,8 +40,8 @@ related_task: [T-15]
 ## 加载的上下文
 
 - [x] AGENTS.md
-- [x] `documents/06-low-level-design.md` §11（段模型 / 数据驻留 / 数据段预算）
-- [x] `documents/adr/0014-8086-real-mode-target.md`、`0015-8086-writable-ram-data-segment.md`
+- [x] `docs/06-low-level-design.md` §11（段模型 / 数据驻留 / 数据段预算）
+- [x] `docs/adr/0014-8086-real-mode-target.md`、`0015-8086-writable-ram-data-segment.md`
 - [x] `src/backend/backend_8086.c`（`mtm_data_start` / `mtm_data_end` 的发射点）
 - [x] `src/platform/rom8086/rom8086.c`（`nasm` 之后的镜像定稿与校验和）
 - [x] `tests/rom8086/test.py`（`meta.json` 的 `compile_error` 形态与 Bochs 判定方式）
@@ -51,8 +51,8 @@ related_task: [T-15]
 - `src/backend/backend_8086.c`、`src/backend/backend_8086.h`（守卫与诊断）
 - `src/platform/rom8086/rom8086.c`（若判定需要镜像总长，则在此复核一次；两者只允许一处判定）
 - `tests/rom8086/`：新增 `reject_data_budget.mtm` + `meta.json` 用例项；`test.py` 若需新断言类型则最小改动
-- 受控文档：`documents/06-low-level-design.md` §11、`documents/adr/0015-8086-writable-ram-data-segment.md`
-  （把"已知缺口"改为"已由编译期守卫关闭 + 阈值"）、`documents/07-traceability.md`（FR-28 用例列）
+- 受控文档：`docs/06-low-level-design.md` §11、`docs/adr/0015-8086-writable-ram-data-segment.md`
+  （把"已知缺口"改为"已由编译期守卫关闭 + 阈值"）、`docs/07-traceability.md`（FR-28 用例列）
 - `.ai/task-cards/README.md`、`.ai/sessions/` 新一篇
 
 ## 明确禁止

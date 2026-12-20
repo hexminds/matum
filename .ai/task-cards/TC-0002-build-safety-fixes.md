@@ -26,7 +26,7 @@ related_task: [T-04, T-05]
 - NFR-04 验收标准：「`.\build.ps1` 与 `.\build.ps1 -Release` 均可成功」
 - FR-25 验收标准：「`.\test.ps1` 一条命令跑全部套件并产出报告；失败时退出码非 0」（依赖 `-Clean` 不破坏测试目录）
 - `.ai/bug-log.md` BUG-001、BUG-002（现象、根因、判定、建议修法）
-- `documents/09-operations.md` §4 坑表（当前已将 `-Clean` 标为禁止使用，本卡负责让它可解禁）
+- `docs/09-operations.md` §4 坑表（当前已将 `-Clean` 标为禁止使用，本卡负责让它可解禁）
 
 ## 变更级别与理由
 
@@ -37,8 +37,8 @@ related_task: [T-04, T-05]
 ## 加载的上下文
 
 - [x] `AGENTS.md`
-- [x] `documents/09-operations.md` §1、§2、§4
-- [x] `documents/process/change-control.md`（影响面检查）
+- [x] `docs/09-operations.md` §1、§2、§4
+- [x] `docs/process/change-control.md`（影响面检查）
 - [x] `.ai/bug-log.md` BUG-001 / BUG-002
 - [x] `build.ps1`、`setup_env.ps1`、`CMakeLists.txt`、`test.ps1` 全文
 
@@ -46,8 +46,8 @@ related_task: [T-04, T-05]
 
 - `build.ps1`（仅 `if ($Clean) { ... }` 段与相关提示文本）
 - `setup_env.ps1`（新增 SDK 定位段与校验段）
-- `documents/09-operations.md`（解除「禁止使用 `-Clean`」的警告，改成正常说明；按 §9.1 升版 +0.1）
-- `documents/plan/status.md`（记录修复后的实测构建结果；升版 +0.1）
+- `docs/09-operations.md`（解除「禁止使用 `-Clean`」的警告，改成正常说明；按 §9.1 升版 +0.1）
+- `docs/plan/status.md`（记录修复后的实测构建结果；升版 +0.1）
 - `.ai/bug-log.md`（BUG-001 / BUG-002 置为 `Fixed`，写修复内容）
 - `.ai/sessions/SESSION-20261115-02.md`（本轮交接）
 - `.ai/task-cards/TC-0002-*.md`（本卡）与 `.ai/task-cards/README.md`（索引）
@@ -66,7 +66,7 @@ related_task: [T-04, T-05]
 ### 1. `build.ps1 -Clean` 白名单化
 
 ```powershell
-$CleanTargets = @("build", "tests\test_reports", "tests\_test_tmp", "documents\site")
+$CleanTargets = @("build", "tests\test_reports", "tests\_test_tmp", "docs\site")
 foreach ($rel in $CleanTargets) {
     $p = Join-Path $Root $rel
     if (Test-Path -LiteralPath $p) {
@@ -97,7 +97,7 @@ foreach ($rel in $CleanTargets) {
 
 ## 测试计划（先于实现填写）
 
-- **红阶段（BUG-001）**：在临时目录构造假仓库（含 `.ai/`、`.githooks/`、`documents/site/`、`tests/test_reports/`、`build/`、`tests/x.asm`），复制 `build.ps1` 进去跑 `-Clean`，断言 `.ai/`、`.githooks/`、`tests/x.asm` 存活 → 现状必失败。
+- **红阶段（BUG-001）**：在临时目录构造假仓库（含 `.ai/`、`.githooks/`、`docs/site/`、`tests/test_reports/`、`build/`、`tests/x.asm`），复制 `build.ps1` 进去跑 `-Clean`，断言 `.ai/`、`.githooks/`、`tests/x.asm` 存活 → 现状必失败。
 - **红阶段（BUG-002）**：`. .\setup_env.ps1` 后 `cmake -B build` → 现状报 `No CMAKE_C_COMPILER could be found`（已实测）。
 - **绿阶段**：同一临时目录脚本全通过；`cmake -B build` 配置成功，`.\build.ps1 -SkipTest` 构建成功；`.\test.ps1` 129/129。
 
@@ -126,15 +126,15 @@ foreach ($rel in $CleanTargets) {
 | --- | --- |
 | `build.ps1` | ① `-Clean` 改为白名单（4 个路径，逐条打印 + `-LiteralPath`），删掉「扩展名通配」与「`.` 目录名匹配」两段；② `-Clean` 移到工具链检查之前（清理不需要编译器）；③ MSVC 分支探测 `ninja` 并优先 `-G Ninja`，缺失时警告回退；④ `$Generator` 统一为数组，修正 `MinGW Makefiles` 分支拼接 |
 | `setup_env.ps1` | 新增 `Get-SdkVersionDirs` / `Add-EnvPathList` 与 SDK 补齐段（扫描文件系统，**不依赖 `reg.exe`**）；新增缺件校验段（`stdio.h`、`kernel32.lib`、`rc.exe`、`cl.exe`），失败 `return` 而非 `exit`；工具清单增打印 `rc` 与 `sdk` |
-| `documents/09-operations.md` | §1 增 Ninja 行；§2 增 `-Clean` 白名单说明；§4 三条坑改为「已修」口径并新增 MSBuild 重复键坑 |
-| `documents/plan/status.md` | 重测并更新：构建改走 CMake+Ninja 且成功；全量 129/129（CMake 产物）；§5 未验证面更新；§6 复现命令改回 `.\build.ps1`；§7 追加变更记录 |
-| `documents/plan/risks.md` | RISK-08 缓解措施更新；RISK-12 → 已缓解；新增 RISK-13 |
+| `docs/09-operations.md` | §1 增 Ninja 行；§2 增 `-Clean` 白名单说明；§4 三条坑改为「已修」口径并新增 MSBuild 重复键坑 |
+| `docs/plan/status.md` | 重测并更新：构建改走 CMake+Ninja 且成功；全量 129/129（CMake 产物）；§5 未验证面更新；§6 复现命令改回 `.\build.ps1`；§7 追加变更记录 |
+| `docs/plan/risks.md` | RISK-08 缓解措施更新；RISK-12 → 已缓解；新增 RISK-13 |
 | `.ai/bug-log.md` | BUG-001 / BUG-002 → `Fixed` 并记录验证；新增 BUG-006（MSBuild `MSB6001` 重复键）→ `Fixed`；汇总表更新 |
 
 ### 验证证据
 
-- **`-Clean`**：临时副本内构造 `.ai/bug-log.md`、`.githooks/`、`.trae-html-share-packages/`、`documents/design/architecture.md`、`tests/test_arrays.asm`、`tests/test.ps1` 与 4 个白名单目录 →
-  输出 `remove: build` / `remove: tests\test_reports` / `remove: tests\_test_tmp` / `remove: documents\site`，
+- **`-Clean`**：临时副本内构造 `.ai/bug-log.md`、`.githooks/`、`.trae-html-share-packages/`、`docs/design/architecture.md`、`tests/test_arrays.asm`、`tests/test.ps1` 与 4 个白名单目录 →
+  输出 `remove: build` / `remove: tests\test_reports` / `remove: tests\_test_tmp` / `remove: docs\site`，
   断言结果 **6 项全 KEPT、4 项全 removed**。
 - **环境**：`. .\setup_env.ps1` 后 `INCLUDE` 出现 4 条 Windows Kits 路径、`LIB` 2 条、`rc` 解析到 `…\bin\10.0.26100.0\x64\rc.exe`。
 - **构建**：`.\build.ps1 -SkipTest` → `Generator: Ninja` → `Build succeeded: build\matumc.exe`（366 080 字节）。

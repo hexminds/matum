@@ -18,10 +18,10 @@ related_task: [T-20]
 
 ## 依据（原文引用）
 
-- `documents/plan/roadmap.md` T-20 ②（原文）：「② 基于 E820 的物理页帧分配器（PMM）」。
-- `documents/plan/os-kernel-plan.md` T-20b（原文）：「解析 `loader.asm` 写入 `0x5000` 的 E820 表，排除内核自身占用与低端保留区，实现 4 KiB 页帧位图分配器（`pmm_alloc_page` / `pmm_free_page` / 统计空闲页）」；验收标准（原文）：「分配/释放/边界耗尽测试通过；Bochs `mem` 命令输出与 E820 可用内存一致」。
-- `documents/03-requirements.md` FR-30 验收标准（原文，本轮将同步用例数）：「`tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 验收，C11 与 L2 各 5 条）」。
-- `documents/adr/0023-os-interrupt-and-mmio-primitives.md`（Accepted）决策 1：E820 表已由 `loader.asm` 写入 `0x5000`（前 4 字节为区域计数，其后每区域 24 字节：base 8B / len 8B / type 4B / attr 4B），PMM 仅读取该表，不改引导器布局。
+- `docs/plan/roadmap.md` T-20 ②（原文）：「② 基于 E820 的物理页帧分配器（PMM）」。
+- `docs/plan/os-kernel-plan.md` T-20b（原文）：「解析 `loader.asm` 写入 `0x5000` 的 E820 表，排除内核自身占用与低端保留区，实现 4 KiB 页帧位图分配器（`pmm_alloc_page` / `pmm_free_page` / 统计空闲页）」；验收标准（原文）：「分配/释放/边界耗尽测试通过；Bochs `mem` 命令输出与 E820 可用内存一致」。
+- `docs/03-requirements.md` FR-30 验收标准（原文，本轮将同步用例数）：「`tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 验收，C11 与 L2 各 5 条）」。
+- `docs/adr/0023-os-interrupt-and-mmio-primitives.md`（Accepted）决策 1：E820 表已由 `loader.asm` 写入 `0x5000`（前 4 字节为区域计数，其后每区域 24 字节：base 8B / len 8B / type 4B / attr 4B），PMM 仅读取该表，不改引导器布局。
 
 ## 变更级别与理由
 
@@ -30,12 +30,12 @@ L1（黄区）：只改 `tests/x64_os/` 测试资产（`kernel.mtm`）与测试�
 ## 加载的上下文
 
 - [x] AGENTS.md（含红区与不变量）
-- [x] documents/plan/status.md（v0.105，全量 382/382，x64_os 10/10）
-- [x] documents/plan/roadmap.md（T-20 行，状态「进行中（① 已达成，② ③ 待办）」）
-- [x] documents/plan/os-kernel-plan.md（T-20b 切片 + §5 AI 接手 SOP）
-- [x] documents/03-requirements.md（FR-30）
-- [x] documents/07-traceability.md（FR-30 行）
-- [x] documents/process/task-card.md（模板）
+- [x] docs/plan/status.md（v0.105，全量 382/382，x64_os 10/10）
+- [x] docs/plan/roadmap.md（T-20 行，状态「进行中（① 已达成，② ③ 待办）」）
+- [x] docs/plan/os-kernel-plan.md（T-20b 切片 + §5 AI 接手 SOP）
+- [x] docs/03-requirements.md（FR-30）
+- [x] docs/07-traceability.md（FR-30 行）
+- [x] docs/process/task-card.md（模板）
 - [x] tests/x64_os/boot/loader.asm（E820 表布局：`0x5000` 前 4 字节计数，每区域 24 字节）
 - [x] tests/x64_os/kernel/kernel.mtm（当前 `cmd_mem` 仅统计展示 E820，无分配逻辑）
 - [x] tests/x64_os/test.py（`pack_image`/`boot_and_drive`/`run_group`，三镜像规避排他锁）
@@ -47,7 +47,7 @@ L1（黄区）：只改 `tests/x64_os/` 测试资产（`kernel.mtm`）与测试�
 - `tests/x64_os/test.py`（新增 `mem` 统计与 `pmmtest` Bochs 用例，双前端各跑一组；新增第 4 个独立镜像规避排他锁）
 - `.ai/task-cards/TC-0095-*.md`（本卡）
 - `.ai/sessions/SESSION-20261217-*.md`（交接记录，新建）
-- 受控文档（各 `+0.1`）：`documents/03-requirements.md`、`documents/07-traceability.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`documents/plan/os-kernel-plan.md`
+- 受控文档（各 `+0.1`）：`docs/03-requirements.md`、`docs/07-traceability.md`、`docs/plan/roadmap.md`、`docs/plan/status.md`、`docs/plan/os-kernel-plan.md`
 
 ## 明确禁止
 
@@ -98,11 +98,11 @@ L1（黄区）：只改 `tests/x64_os/` 测试资产（`kernel.mtm`）与测试�
 
 ## 需要同步的文档
 
-- [x] `documents/plan/roadmap.md` — T-20 状态「进行中（① 已达成，② ③ 待办）」→「进行中（①② 已达成，③ 待办）」
-- [x] `documents/plan/status.md` — 实测数字（全量 382→386、x64_os 10/10→14/14）+ TC-0095 摘要 + 工作区状态
-- [x] `documents/03-requirements.md` — FR-30 验收「C11 与 L2 各 5 条」→「各 7 条」
-- [x] `documents/07-traceability.md` — FR-30 行「后续任务 / 状态」补 T-20b（TC-0095）已落地
-- [x] `documents/plan/os-kernel-plan.md` — T-20b 切片标注达成（TC-0095）
+- [x] `docs/plan/roadmap.md` — T-20 状态「进行中（① 已达成，② ③ 待办）」→「进行中（①② 已达成，③ 待办）」
+- [x] `docs/plan/status.md` — 实测数字（全量 382→386、x64_os 10/10→14/14）+ TC-0095 摘要 + 工作区状态
+- [x] `docs/03-requirements.md` — FR-30 验收「C11 与 L2 各 5 条」→「各 7 条」
+- [x] `docs/07-traceability.md` — FR-30 行「后续任务 / 状态」补 T-20b（TC-0095）已落地
+- [x] `docs/plan/os-kernel-plan.md` — T-20b 切片标注达成（TC-0095）
 
 ## 实际改动 / 偏离项（完成后填写）
 
@@ -110,4 +110,4 @@ L1（黄区）：只改 `tests/x64_os/` 测试资产（`kernel.mtm`）与测试�
 - `tests/x64_os/test.py`：新增第 4 个独立镜像 `os_pmm.img`（Boot 4）规避 Bochs 排他锁；新增 4 条用例 `pmm_mem_stats`/`pmm_self_test`（C11 与 L2 各一遍），断言 `PMM free frames:`/`PMM total frames:` 与 `PMM self-test: OK`。
 - **偏离项 1（位图存储）**：实现要点原设计 `g_pmm_bitmap: pointer(u8)` + `dereference` 读写。实测发现 L2 自举前端对 `dereference(pointer(u8))` 赋值错误发射 8 字节 `mov qword ptr [rcx], rax`（相邻字节被清零，耗尽循环反复分配同一批帧），C11 则发射单字节 `mov byte ptr [rcx], al`。改为全局 `u8[]` 数组 + 下标访问后双前端均发射单字节 `mov byte`，逐字节一致，无需改编译器源码，符合 L1 黄区约束。
 - **偏离项 2（位图尺寸）**：实现要点未明确位图字节数，落地为 `u8[2048]`（覆盖 16 MiB 恒等映射上界，位图自身占用仍计入 `[0, 0x400000 + 位图字节数)` 重标区间）。
-- 受控文档 5 份各 `+0.1`：`03-requirements.md` 0.14→0.15、`07-traceability.md` 0.32→0.33、`plan/roadmap.md` 0.44→0.45、`plan/status.md` 0.105→0.106、`plan/os-kernel-plan.md` 0.2→0.3。文档站点 `documents/site/*.html` 已重新生成。
+- 受控文档 5 份各 `+0.1`：`03-requirements.md` 0.14→0.15、`07-traceability.md` 0.32→0.33、`plan/roadmap.md` 0.44→0.45、`plan/status.md` 0.105→0.106、`plan/os-kernel-plan.md` 0.2→0.3。文档站点 `docs/site/*.html` 已重新生成。

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Matum 提交前门禁（documents/process/ai-workflow.md §7 / ADR-0010）
+# Matum 提交前门禁（docs/process/ai-workflow.md §7 / ADR-0010）
 #
 # 覆盖：文档结构一致性 + 文档版本锁（快，不依赖 VS 工具链）
 # 不覆盖：构建与测试（需要 vcvars 环境，交给 .\verify.ps1；见 AGENTS.md §9）
@@ -22,7 +22,7 @@ done
 
 if [ -z "$PY" ]; then
     echo "[pre-commit] 未找到 Python，无法运行文档门禁。" >&2
-    echo "[pre-commit] 安装 Python 3.8+ 后重试（见 documents/04-tech-selection.md §3）。" >&2
+    echo "[pre-commit] 安装 Python 3.8+ 后重试（见 docs/04-tech-selection.md §3）。" >&2
     exit 1
 fi
 

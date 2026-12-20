@@ -55,7 +55,7 @@ ADR-0020「后果」段的实现顺序建议写的是「①`path:` + 缓存骨�
 
 ## 加载的上下文
 
-- [x] `documents/adr/0020-dependency-fetch-boundary-and-cache.md` D1/D3/D6/D7
+- [x] `docs/adr/0020-dependency-fetch-boundary-and-cache.md` D1/D3/D6/D7
 - [x] `src/manifest.h`（`Manifest{deps,dep_count,dir?}`、`ManifestDep{alias,spec,line}`）
 - [x] `src/lockfile.h`（`LockFile`、`LockPackage{name,version,source,checksum,line}`）
 - [x] `src/depspec.h`（`DepSpec`、`depspec_parse`、`depspec_print`）
@@ -76,9 +76,9 @@ ADR-0020「后果」段的实现顺序建议写的是「①`path:` + 缓存骨�
 - `CMakeLists.txt`（仅 `SOURCES` 追加 `fetch.c`）
 - `tests/fetch/`（新增套件：`test.ps1`、`meta.json`、`.toml` + `.lock` 素材）
 - `.ai/task-cards/README.md`、`.ai/task-cards/TC-0034-*.md`（本卡）
-- 受控文档：`documents/06-low-level-design.md` §7（CLI 加 `--fetch`）、
-  `documents/07-traceability.md`（FR-29 行）、`documents/plan/roadmap.md`（T-16 ①）、
-  `documents/plan/status.md`（§1 测量、§3 用例数、§7 记录）
+- 受控文档：`docs/06-low-level-design.md` §7（CLI 加 `--fetch`）、
+  `docs/07-traceability.md`（FR-29 行）、`docs/plan/roadmap.md`（T-16 ①）、
+  `docs/plan/status.md`（§1 测量、§3 用例数、§7 记录）
 
 ## 明确禁止
 
@@ -159,10 +159,10 @@ CLI 契约（本地断言）：
 
 ## 需要同步的文档
 
-- [x] `documents/06-low-level-design.md` §7 CLI 增加 `--fetch`；§6 样例行补 `not a directory` 与 `checksum mismatch`
-- [x] `documents/07-traceability.md` FR-29 行（`path:` 获取已落地，registry/git 未实现）
-- [x] `documents/plan/roadmap.md` T-16 ①（获取面开 `path:` 一条）
-- [x] `documents/plan/status.md` §1 测量 / §3 用例数 / §7 记录（Debug 502 272 / Release 256 000）
+- [x] `docs/06-low-level-design.md` §7 CLI 增加 `--fetch`；§6 样例行补 `not a directory` 与 `checksum mismatch`
+- [x] `docs/07-traceability.md` FR-29 行（`path:` 获取已落地，registry/git 未实现）
+- [x] `docs/plan/roadmap.md` T-16 ①（获取面开 `path:` 一条）
+- [x] `docs/plan/status.md` §1 测量 / §3 用例数 / §7 记录（Debug 502 272 / Release 256 000）
 
 ## 实际改动 / 偏离项（完成后填写）
 

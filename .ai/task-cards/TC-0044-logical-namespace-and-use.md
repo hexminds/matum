@@ -19,9 +19,9 @@ Implement Slice ③ of T-16 (decoupling logical namespaces from physical `[[modu
 3. Support cross-`.obj` references to `public`/`package` global scalar variables (`EXTERN matum_g_<sym>:QWORD`).
 
 ## Basis (Verbatim References)
-- FR-29 Acceptance Criteria (`documents/03-requirements.md`):
+- FR-29 Acceptance Criteria (`docs/03-requirements.md`):
   > 「每个落地切片另开 ADR/任务卡，验收须含：Package 身份隔离同名 Namespace 的正例、循环依赖 `compile_error` 断言、可见性三层用例、固定点复验；源码语法沿用 `.mtm` + `function`/`let`」
-- Next-Gen Architecture Blueprint (`documents/design/next-gen-architecture.md` v0.4 §3.1):
+- Next-Gen Architecture Blueprint (`docs/design/next-gen-architecture.md` v0.4 §3.1):
   > `Multiple modules (e.g., arch_x86_64 and arch_riscv64) may contribute to the same logical namespace (e.g., kernel::arch::mmu).`
 
 ## Change Level & Justification
@@ -29,7 +29,7 @@ Implement Slice ③ of T-16 (decoupling logical namespaces from physical `[[modu
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/design/next-gen-architecture.md`
+- [x] `docs/design/next-gen-architecture.md`
 - [x] `src/tokens.h`, `src/lexer.c`, `src/ast.h`, `src/parser.c`, `src/module.c`
 
 ## Allowed Files (Whitelist)
@@ -40,7 +40,7 @@ Implement Slice ③ of T-16 (decoupling logical namespaces from physical `[[modu
 - `src/ir/ir.h`, `src/ir/irgen.c`
 - `src/backend/backend.h`, `src/backend/backend_masm.c`, `src/backend/x64_ir.c`
 - `tests/multimod/`
-- `documents/plan/roadmap.md`, `documents/plan/status.md`
+- `docs/plan/roadmap.md`, `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break `tests/limits/` (`function use(...)`), `tests/modules/` (20/20), or `bootstrap` fixed point.
@@ -59,4 +59,4 @@ Implement Slice ③ of T-16 (decoupling logical namespaces from physical `[[modu
 ## Actual Changes / Deviations
 - Modified: `src/tokens.h`, `src/tokens.c`, `src/lexer.c`, `src/ast.h`, `src/ast.c`, `src/parser.c`, `src/module.c`, `src/ir/ir.h`, `src/ir/irgen.c`, `src/backend/backend.h`, `src/backend/backend_masm.c`, `src/backend/x64_ir.c`.
 - Added `tests/multimod/ns_use/` and `multimod/namespace_use` in `tests/multimod/test.ps1`.
-- Synced `documents/plan/roadmap.md` (`0.32 -> 0.33`) and `documents/plan/status.md` (`0.62 -> 0.63`).
+- Synced `docs/plan/roadmap.md` (`0.32 -> 0.33`) and `docs/plan/status.md` (`0.62 -> 0.63`).

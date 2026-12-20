@@ -20,14 +20,14 @@ Extend `compiler/` (`T-17` Phase 2) with arena-allocated AST nodes and a recursi
 4. `compiler/src/main.mtm` & `compiler/matum.toml`: wire `ast` and `parser` modules into `driver` and report AST node/declaration counts + syntax diagnostics.
 
 ## Basis
-- `documents/plan/roadmap.md` (`M5 / T-17` Phase 2).
+- `docs/plan/roadmap.md` (`M5 / T-17` Phase 2).
 
 ## Change Level & Justification
-- **Level**: `L2` — Extends `compiler/` package, `tests/compiler_pkg/`, and `documents/plan/status.md`.
+- **Level**: `L2` — Extends `compiler/` package, `tests/compiler_pkg/`, and `docs/plan/status.md`.
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/plan/roadmap.md`
+- [x] `docs/plan/roadmap.md`
 - [x] `compiler/matum.toml`, `compiler/src/tokens.mtm`, `compiler/src/lexer.mtm`, `compiler/src/main.mtm`
 
 ## Allowed Files (Whitelist)
@@ -35,7 +35,7 @@ Extend `compiler/` (`T-17` Phase 2) with arena-allocated AST nodes and a recursi
 - `compiler/`
 - `src/ir/irgen.c` (fix `AST_EXTERN_DECL` struct-by-value check so `pointer(Struct)` returns are allowed)
 - `tests/compiler_pkg/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break existing tests or `bootstrap.ps1` fixed point.
@@ -50,4 +50,4 @@ Extend `compiler/` (`T-17` Phase 2) with arena-allocated AST nodes and a recursi
 ## Acceptance Checklist
 - [x] `.\test.ps1 -Category compiler_pkg -NoReport` passes all cases.
 - [x] `.\verify.ps1` passes completely (`VERIFY OK`).
-- [x] `documents/plan/status.md` bumped and synced.
+- [x] `docs/plan/status.md` bumped and synced.

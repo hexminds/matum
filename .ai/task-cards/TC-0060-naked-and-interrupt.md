@@ -23,15 +23,15 @@ Implement `#[naked]` and `#[interrupt]` function attributes across `parser.c`, `
 3. Rejects `#[naked]` / `#[interrupt]` on non-function targets, non-`void` functions, `#[naked]` + `#[interrupt]` combined, or non-`asm` statements inside `#[naked]`.
 
 ## Basis
-- `documents/design/next-gen-architecture.md` v0.4 §3.7 (`#[naked]`, `#[interrupt]`).
-- `documents/plan/roadmap.md` (`T-15` S3c).
+- `docs/design/next-gen-architecture.md` v0.4 §3.7 (`#[naked]`, `#[interrupt]`).
+- `docs/plan/roadmap.md` (`T-15` S3c).
 
 ## Change Level & Justification
-- **Level**: `L2` — Extends `ast.h`, `parser.c`, `ir/ir.h`, `ir/irgen.c`, `backend/x64_ir.c`, `backend/backend_8086.c`, `tests/rom8086/`, `tests/functions/`, and `documents/plan/status.md`.
+- **Level**: `L2` — Extends `ast.h`, `parser.c`, `ir/ir.h`, `ir/irgen.c`, `backend/x64_ir.c`, `backend/backend_8086.c`, `tests/rom8086/`, `tests/functions/`, and `docs/plan/status.md`.
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/design/next-gen-architecture.md`
+- [x] `docs/design/next-gen-architecture.md`
 - [x] `src/ast.h`, `src/parser.c`, `src/ir/ir.h`, `src/ir/irgen.c`, `src/backend/x64_ir.c`, `src/backend/backend_8086.c`
 
 ## Allowed Files (Whitelist)
@@ -40,7 +40,7 @@ Implement `#[naked]` and `#[interrupt]` function attributes across `parser.c`, `
 - `src/ir/ir.h`, `src/ir/irgen.c`
 - `src/backend/x64_ir.c`, `src/backend/backend_8086.c`
 - `tests/rom8086/`, `tests/functions/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break existing tests or `bootstrap.ps1` (`l1` / `l2`).
@@ -56,4 +56,4 @@ Implement `#[naked]` and `#[interrupt]` function attributes across `parser.c`, `
 ## Acceptance Checklist
 - [x] `.\test.ps1 -Category functions -NoReport` and `.\test.ps1 -Category rom8086 -NoReport` pass all cases.
 - [x] `.\verify.ps1` passes completely (`VERIFY OK`).
-- [x] `documents/plan/status.md` bumped and synced.
+- [x] `docs/plan/status.md` bumped and synced.

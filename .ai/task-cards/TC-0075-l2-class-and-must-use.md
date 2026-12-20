@@ -23,7 +23,7 @@
 - `compiler/src/ast.mtm`
 - `compiler/src/parser.mtm`
 - `compiler/src/codegen_x64.mtm`
-- `documents/plan/status.md`（同步运行记录并升版 `0.93` → `0.94`，同步执行 `python tools/gen_docs_site.py`）
+- `docs/plan/status.md`（同步运行记录并升版 `0.93` → `0.94`，同步执行 `python tools/gen_docs_site.py`）
 - `.ai/task-cards/TC-0075-l2-class-and-must-use.md`
 
 ## 3. 验收标准

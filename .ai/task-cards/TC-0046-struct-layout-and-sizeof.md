@@ -23,7 +23,7 @@ Implement explicit struct layout attributes and compile-time size introspection:
 3. Implement `size_of(Type)` compile-time expression folding to integer constant bytes.
 
 ## Basis
-- Next-Gen Architecture Blueprint (`documents/design/next-gen-architecture.md` v0.4 §2 & §3.3):
+- Next-Gen Architecture Blueprint (`docs/design/next-gen-architecture.md` v0.4 §2 & §3.3):
   > `Reorderable by Default (#[layout(auto)]) + Explicit #[layout(C)] / #[layout(packed)]` and `size_of(T)`.
 
 ## Change Level & Justification
@@ -31,7 +31,7 @@ Implement explicit struct layout attributes and compile-time size introspection:
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/design/next-gen-architecture.md`
+- [x] `docs/design/next-gen-architecture.md`
 - [x] `src/ast.h`, `src/ast.c`, `src/parser.c`, `src/ir/irgen.c`
 
 ## Allowed Files (Whitelist)
@@ -40,7 +40,7 @@ Implement explicit struct layout attributes and compile-time size introspection:
 - `src/ast.h`, `src/ast.c`, `src/parser.c`
 - `src/ir/irgen.c`
 - `tests/layout/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break existing `datatypes/` or `class/` struct layout tests.
@@ -62,4 +62,4 @@ Implement explicit struct layout attributes and compile-time size introspection:
 ## Actual Changes / Deviations
 - Modified: `src/tokens.h`, `src/tokens.c`, `src/lexer.c`, `src/ast.h`, `src/ast.c`, `src/parser.c`, `src/ir/irgen.c`.
 - Added suite: `tests/layout/` (`meta.json`, `test.ps1`, `layout_modes.mtm`, `err_invalid_layout.mtm`, `err_layout_on_func.mtm`).
-- Synced `documents/plan/status.md` (`0.64 -> 0.65`).
+- Synced `docs/plan/status.md` (`0.64 -> 0.65`).

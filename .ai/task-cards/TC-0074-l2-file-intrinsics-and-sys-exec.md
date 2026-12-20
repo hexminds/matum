@@ -16,7 +16,7 @@
 
 - `compiler/src/codegen_x64.mtm`
 - `compiler/src/parser.mtm`（`T[]` 无定长数组参数补齐 `elem_tok` 与 `ptr_depth`）
-- `documents/plan/status.md`（同步运行记录并升版 `0.92` → `0.93`，同步执行 `python tools/gen_docs_site.py`）
+- `docs/plan/status.md`（同步运行记录并升版 `0.92` → `0.93`，同步执行 `python tools/gen_docs_site.py`）
 - `.ai/task-cards/TC-0074-l2-file-intrinsics-and-sys-exec.md`
 
 ## 3. 验收标准

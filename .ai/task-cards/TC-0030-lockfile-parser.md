@@ -39,12 +39,12 @@ related_task: [T-16]
 
 ## 加载的上下文
 
-- [x] `documents/adr/0019-dependency-spec-and-lock-format.md` D1/D2/D3/D4/D5
-- [x] `documents/adr/0018-package-manifest-format-and-parse-boundary.md` D1～D3
+- [x] `docs/adr/0019-dependency-spec-and-lock-format.md` D1/D2/D3/D4/D5
+- [x] `docs/adr/0018-package-manifest-format-and-parse-boundary.md` D1～D3
 - [x] `src/manifest.c`（逐行扫描、字段行号、`valid_ident` / `valid_package_id` / `valid_semver`）
 - [x] `src/main.c` 的 `--manifest` 接线（TC-0029）
 - [x] `tests/manifest/test.ps1`（`compile_error` 走 runner、成功路径本地断言 stdout 的范式）
-- [x] `documents/process/tdd-policy.md`
+- [x] `docs/process/tdd-policy.md`
 
 ## 允许改动的文件（白名单）
 
@@ -55,8 +55,8 @@ related_task: [T-16]
 - `CMakeLists.txt`（仅 `SOURCES` 追加 `lockfile.c`）
 - `tests/lockfile/`（新增套件：`test.ps1`、`meta.json`、`.lock` 素材）
 - `.ai/task-cards/README.md`（本卡状态）
-- 受控文档：`documents/06-low-level-design.md` §7（CLI 加 `--lock`）、`documents/plan/status.md`
-  （§3 用例数、§7 记录、§2 固定点若变则回填）、`documents/07-traceability.md`（FR-29 行）
+- 受控文档：`docs/06-low-level-design.md` §7（CLI 加 `--lock`）、`docs/plan/status.md`
+  （§3 用例数、§7 记录、§2 固定点若变则回填）、`docs/07-traceability.md`（FR-29 行）
 
 ## 明确禁止
 
@@ -108,9 +108,9 @@ related_task: [T-16]
 
 ## 需要同步的文档
 
-- [x] `documents/06-low-level-design.md` §7 CLI 增加 `--lock <file>`
-- [x] `documents/plan/status.md` §3（用例数）与 §7（收口记录）
-- [x] `documents/07-traceability.md` FR-29 行（锁解析已实现，独立于依赖获取）
+- [x] `docs/06-low-level-design.md` §7 CLI 增加 `--lock <file>`
+- [x] `docs/plan/status.md` §3（用例数）与 §7（收口记录）
+- [x] `docs/07-traceability.md` FR-29 行（锁解析已实现，独立于依赖获取）
 
 ## 实际改动 / 偏离项（完成后填写）
 
@@ -138,9 +138,9 @@ related_task: [T-16]
    这不是 TDD 红轮证据，本卡不声称有完整红轮。
 2. **额外用例**：`no_blank`（缺空行）、`missing_file`、`with_source` 三条超出计划列入的 12 条，
    分别覆盖空行规则、读文件失败与 CLI 共存；均为加强。
-3. **白名单外的文档同步**：`documents/plan/roadmap.md` 0.22→0.23（T-16 ① 状态与 ADR-0019 引用），
+3. **白名单外的文档同步**：`docs/plan/roadmap.md` 0.22→0.23（T-16 ① 状态与 ADR-0019 引用），
    不在卡内白名单，但不更新会留下「锁解析待开卡」的过期描述（红线 10）。
-4. **跨卡文档补漏**：`documents/06-low-level-design.md` §7 的 CLI 块在 TC-0029 时漏了 `--manifest`，
+4. **跨卡文档补漏**：`docs/06-low-level-design.md` §7 的 CLI 块在 TC-0029 时漏了 `--manifest`，
    本卡同一次升版（0.14→0.15）一并补上 `--manifest` 与 `--lock` 两行。
 5. **空行规则从严**：ADR-0019 D2 写「块间恰好一个空行」，解析器按字面执行（零个或多个都报错），
    正例素材与未来写锁工具必须遵守；这是契约选择，不是实现疏漏。

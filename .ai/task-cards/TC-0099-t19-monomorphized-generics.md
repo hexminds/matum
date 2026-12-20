@@ -35,12 +35,12 @@ L2（语言行为 + 命名规则，属 LLD §2「需 ADR」）；ADR-0028 已 `A
 
 ## 4. 加载的上下文
 
-- `documents/adr/0028-monomorphized-generics.md`（v0.2，Accepted）
-- `documents/03-requirements.md` §3 FR-31
-- `documents/05-high-level-design.md` §3 双前端对照、§4 irgen 数据流
-- `documents/06-low-level-design.md` §5 命名与符号契约
-- `documents/07-traceability.md` FR-31 行
-- `documents/plan/roadmap.md` T-19
+- `docs/adr/0028-monomorphized-generics.md`（v0.2，Accepted）
+- `docs/03-requirements.md` §3 FR-31
+- `docs/05-high-level-design.md` §3 双前端对照、§4 irgen 数据流
+- `docs/06-low-level-design.md` §5 命名与符号契约
+- `docs/07-traceability.md` FR-31 行
+- `docs/plan/roadmap.md` T-19
 - `.ai/task-cards/TC-0097-t19c-restricted-function-pointers.md`、`TC-0098-t19d-heap-hook-contract.md`（双前端同步与固定点复验先例）
 
 ## 5. 允许改动的文件（白名单）

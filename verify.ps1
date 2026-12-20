@@ -1,4 +1,4 @@
-﻿# verify.ps1 - Matum 统一验证入口（documents/process/ai-workflow.md §7）
+﻿# verify.ps1 - Matum 统一验证入口（docs/process/ai-workflow.md §7）
 #
 # 用法：
 #   .\verify.ps1               # 文档门禁 + 版本锁 + 构建 + 全量测试
@@ -36,7 +36,7 @@ function Find-Python {
 
 $Python = Find-Python
 if (-not $Python) {
-    Write-Host "未找到 Python。文档门禁需要 Python 3.8+（见 documents/04-tech-selection.md §3）。" -ForegroundColor Red
+    Write-Host "未找到 Python。文档门禁需要 Python 3.8+（见 docs/04-tech-selection.md §3）。" -ForegroundColor Red
     exit 1
 }
 
@@ -81,7 +81,7 @@ Write-Step "文档版本锁 doc_version"
 if ($LASTEXITCODE -ne 0) { $failed += "doc_version" }
 
 # ---- 3. 文档站点产物（如已生成） ----
-if (Test-Path "documents/site") {
+if (Test-Path "docs/site") {
     Write-Step "文档站点一致性"
     & $Python tools/gen_docs_site.py --check
     if ($LASTEXITCODE -ne 0) { $failed += "docs_site" }

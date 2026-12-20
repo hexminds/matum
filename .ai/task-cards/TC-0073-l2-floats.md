@@ -25,7 +25,7 @@
 - `compiler/src/lexer.mtm`
 - `compiler/src/parser.mtm`
 - `compiler/src/codegen_x64.mtm`
-- `documents/plan/status.md`（同步运行记录并升版 `0.91` → `0.92`，同步执行 `python tools/gen_docs_site.py`）
+- `docs/plan/status.md`（同步运行记录并升版 `0.91` → `0.92`，同步执行 `python tools/gen_docs_site.py`）
 - `.ai/task-cards/TC-0073-l2-floats.md`
 
 ## 3. 验收标准

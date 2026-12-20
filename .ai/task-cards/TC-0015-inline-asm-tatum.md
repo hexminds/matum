@@ -16,7 +16,7 @@ related_risks: []
 
 T-14（2026-11-16 用户指示）：`asm { ... }` 现在是**目标汇编器的原文**——MASM 下 `mov dword ptr [sym], eax`，GAS 下同一符号要写 `[rip + sym]`。同一份 `.mtm` 无法同时喂给两个后端，且 asm 块是唯一不受编译器检查、报错行号还指向 `.asm` 的地方。
 
-设计已写在 `documents/adr/0013-inline-asm-tatum-subset.md`（Proposed）：在 `src/backend/` 解析 tatum 语法的一个明确子集，按 MASM / GAS 两张规则表渲染。
+设计已写在 `docs/adr/0013-inline-asm-tatum-subset.md`（Proposed）：在 `src/backend/` 解析 tatum 语法的一个明确子集，按 MASM / GAS 两张规则表渲染。
 
 ## 前置条件
 
@@ -35,7 +35,7 @@ T-14（2026-11-16 用户指示）：`asm { ... }` 现在是**目标汇编器的�
 - 新增 `src/backend/inline_asm.c`、`src/backend/inline_asm.h`（解析 + 渲染）
 - `src/backend/x64_ir.c`（`IR_ASM` 分支改为调用渲染器）、`src/ir/ir.c`/`ir.h`（`IR_ASM` 若需携带源行号）
 - `tests/asm/*.mtm`、`tests/asm/inline_asm.asm`、`tests/asm/test.ps1`、`tests/asm/meta.json`
-- `documents/03-requirements.md`（FR-15）、`documents/05-high-level-design.md`、`documents/06-low-level-design.md`（asm 契约与迁移对照表）、`documents/07-traceability.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`
+- `docs/03-requirements.md`（FR-15）、`docs/05-high-level-design.md`、`docs/06-low-level-design.md`（asm 契约与迁移对照表）、`docs/07-traceability.md`、`docs/plan/roadmap.md`、`docs/plan/status.md`
 - `.ai/` 本卡与会话记录
 
 不允许改动：`matumc.mtm`（自举前端无 `asm {}` 块，见 ADR-0013 的不变量检查）、`src/lexer.*` 的捕获逻辑（继续按花括号深度捕获原文）、其他套件。

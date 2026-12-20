@@ -1,4 +1,4 @@
-// Kernel memory layer (see documents/design/memory.md):
+// Kernel memory layer (see docs/design/memory.md):
 //   L1 allocation primitives: alloc / realloc / dealloc
 //   L2 byte operations:       memory_copy / memory_move / memory_set / memory_compare
 //   L3 borrowed views:        Slice / Str / CStr (plain data, non-owning)

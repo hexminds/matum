@@ -25,8 +25,8 @@ L2：`compiler/src/` 解析与代码生成的符号解析路径改动，涉及 A
 
 ## 加载的上下文
 - [ ] AGENTS.md
-- [ ] documents/03-requirements.md（FR-17）
-- [ ] documents/adr/0017-*（:: 分隔符）
+- [ ] docs/03-requirements.md（FR-17）
+- [ ] docs/adr/0017-*（:: 分隔符）
 - [ ] src/module.c（resolve_type_symbol / resolve_value_symbol / module_alias_index / default_alias_from_path）
 - [ ] compiler/src/ast.mtm、parser.mtm、codegen_x64.mtm
 
@@ -34,7 +34,7 @@ L2：`compiler/src/` 解析与代码生成的符号解析路径改动，涉及 A
 - `compiler/src/ast.mtm`（如需新增限定名节点或 flags 位）
 - `compiler/src/parser.mtm`
 - `compiler/src/codegen_x64.mtm`
-- `documents/plan/status.md`（绿阶段统一升版）
+- `docs/plan/status.md`（绿阶段统一升版）
 
 ## 明确禁止
 - 不改 `tests/modules/` 用例与期望输出
@@ -62,8 +62,8 @@ L2：`compiler/src/` 解析与代码生成的符号解析路径改动，涉及 A
 - [ ] 提示音：done / attention
 
 ## 需要同步的文档
-- [ ] `documents/07-traceability.md` FR-17 / ADR-0017 行
-- [ ] `documents/plan/status.md`
+- [ ] `docs/07-traceability.md` FR-17 / ADR-0017 行
+- [ ] `docs/plan/status.md`
 
 ## 实际改动 / 偏离项（完成后填写）
 待填写。依赖 TC-0079 的模块符号修饰。

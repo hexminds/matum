@@ -21,14 +21,14 @@ Start `T-17` Phase 2 by scaffolding the multi-module Matum compiler package unde
 5. `compiler/src/main.mtm`: CLI driver reading a source file via `sys_argv` + `fileio`, lexing it, and printing token count / diagnostics.
 
 ## Basis
-- `documents/plan/roadmap.md` (`M5 / T-17` Phase 2).
+- `docs/plan/roadmap.md` (`M5 / T-17` Phase 2).
 
 ## Change Level & Justification
-- **Level**: `L2` — Adds `compiler/` package sources, `tests/compiler_pkg/`, and updates `documents/plan/status.md`.
+- **Level**: `L2` — Adds `compiler/` package sources, `tests/compiler_pkg/`, and updates `docs/plan/status.md`.
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/plan/roadmap.md`
+- [x] `docs/plan/roadmap.md`
 - [x] `tests/multimod/ns_use/matum.toml`
 - [x] `src/lib/sys.mtm`, `src/lib/fileio.mtm`, `src/lib/memory.mtm`
 
@@ -39,7 +39,7 @@ Start `T-17` Phase 2 by scaffolding the multi-module Matum compiler package unde
 - `src/module.c` (`AST_DEFER` & `AST_IF` `elseif` namespace rewrite fixes)
 - `src/backend/backend_masm.c`, `src/backend/x64_ir.c` (`malloc`/`realloc`/`free` `PUBLIC`/`EXTERN` for multi-module units)
 - `tests/compiler_pkg/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break existing tests or `bootstrap.ps1` fixed point.
@@ -51,4 +51,4 @@ Start `T-17` Phase 2 by scaffolding the multi-module Matum compiler package unde
 ## Acceptance Checklist
 - [x] `.\test.ps1 -Category compiler_pkg -NoReport` passes all cases.
 - [x] `.\verify.ps1` passes completely (`VERIFY OK`).
-- [x] `documents/plan/status.md` bumped and synced.
+- [x] `docs/plan/status.md` bumped and synced.

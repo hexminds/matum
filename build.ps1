@@ -77,7 +77,7 @@ if ($Clean) {
         "build",
         "tests\test_reports",
         "tests\_test_tmp",
-        "documents\site"
+        "docs\site"
     )
 
     $removed = 0
@@ -111,7 +111,7 @@ if ($Clean) {
         exit 1
     }
 
-    Write-Host "Clean done. Kept: .git/ .ai/ .githooks/ documents/*.md src/ tests/" -ForegroundColor Green
+    Write-Host "Clean done. Kept: .git/ .ai/ .githooks/ docs/*.md src/ tests/" -ForegroundColor Green
     exit 0
 }
 

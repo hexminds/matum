@@ -25,8 +25,8 @@ L2：新增 `compiler/src/pkg_meta.mtm` 模块并修改 `compiler/matum.toml`、
 
 ## 加载的上下文
 - [x] `AGENTS.md`
-- [x] `documents/plan/roadmap.md`
-- [x] `documents/plan/status.md`
+- [x] `docs/plan/roadmap.md`
+- [x] `docs/plan/status.md`
 - [x] `src/manifest.h` / `src/manifest.c`
 - [x] `src/depspec.c`
 - [x] `src/lockfile.h` / `src/lockfile.c`
@@ -39,7 +39,7 @@ L2：新增 `compiler/src/pkg_meta.mtm` 模块并修改 `compiler/matum.toml`、
 - `compiler/src/main.mtm`
 - `bootstrap.ps1`
 - `tests/compiler_pkg/test.ps1`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## 明确禁止
 - 不得修改 `src/` 下 C 版编译器代码或 `tests/manifest/`、`tests/depspec/`、`tests/lockfile/` 测试期望。

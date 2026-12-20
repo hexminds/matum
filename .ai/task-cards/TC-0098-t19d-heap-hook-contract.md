@@ -27,8 +27,8 @@ related_task: [T-19]
 
 ## 依据（原文引用）
 
-- `documents/adr/0027-heap-hook-contract.md`（Accepted，2026-12-18 批准）决策第 1～8 条：「`malloc`、`realloc`、`free` 为语言运行期分配器 ABI 的保留名，不参与 `<模块>__<原名>` 名字改编」「`realloc(null, n)` 语义等价于 `malloc(n)`」「`free(null)` 为 no-op」「`new T` → `malloc(size_of(T))`…`String` 扩容 → `realloc(p, new_cap)`」「`x64-freestanding` 下后端不发射宿主桩…改为发射对未 mangled `malloc`/`realloc`/`free` 的引用」「报 `compile_error`，文案含 `freestanding target requires custom allocator (malloc/free) or avoid heap allocation`」「win64 宿主目标行为不变」「8086-rom 维持 FR-28 既有拒绝」。
-- `documents/03-requirements.md` FR-11（`new`/`delete`）、FR-13（函数与调用约定，分配器签名 ABI）、FR-28（8086-rom 拒绝）、FR-30（x64 裸机目标与 OS 原语）。
+- `docs/adr/0027-heap-hook-contract.md`（Accepted，2026-12-18 批准）决策第 1～8 条：「`malloc`、`realloc`、`free` 为语言运行期分配器 ABI 的保留名，不参与 `<模块>__<原名>` 名字改编」「`realloc(null, n)` 语义等价于 `malloc(n)`」「`free(null)` 为 no-op」「`new T` → `malloc(size_of(T))`…`String` 扩容 → `realloc(p, new_cap)`」「`x64-freestanding` 下后端不发射宿主桩…改为发射对未 mangled `malloc`/`realloc`/`free` 的引用」「报 `compile_error`，文案含 `freestanding target requires custom allocator (malloc/free) or avoid heap allocation`」「win64 宿主目标行为不变」「8086-rom 维持 FR-28 既有拒绝」。
+- `docs/03-requirements.md` FR-11（`new`/`delete`）、FR-13（函数与调用约定，分配器签名 ABI）、FR-28（8086-rom 拒绝）、FR-30（x64 裸机目标与 OS 原语）。
 - ADR-0027「不变量合规检查」：I-02 / I-03 / I-05 / I-06 / I-10 均受影响，实现须逐项满足。
 
 ## 变更级别与理由
@@ -38,12 +38,12 @@ L2（红区）：冻结语言运行期分配器 ABI 的保留符号与签名，�
 ## 加载的上下文
 
 - [x] AGENTS.md（含红区与不变量）
-- [x] documents/adr/0027-heap-hook-contract.md（本卡授权边界）
-- [x] documents/plan/status.md（v0.109，最近实测 388/395）
-- [x] documents/plan/roadmap.md（T-19 行）
-- [x] documents/03-requirements.md（FR-11、FR-13、FR-28、FR-30）
-- [x] documents/06-low-level-design.md（名字改编与保留符号、调用约定）
-- [x] documents/process/task-card.md（模板）
+- [x] docs/adr/0027-heap-hook-contract.md（本卡授权边界）
+- [x] docs/plan/status.md（v0.109，最近实测 388/395）
+- [x] docs/plan/roadmap.md（T-19 行）
+- [x] docs/03-requirements.md（FR-11、FR-13、FR-28、FR-30）
+- [x] docs/06-low-level-design.md（名字改编与保留符号、调用约定）
+- [x] docs/process/task-card.md（模板）
 - [x] src/backend/x64_ir.c（`new`/`delete` lowering 与 freestanding 下宿主桩跳过发射）
 - [x] src/backend/backend_masm.c（宿主堆桩 `malloc`/`realloc`/`free`）
 - [x] src/ir/irgen.c（`new`/`delete` 调用 lowering）
@@ -61,7 +61,7 @@ L2（红区）：冻结语言运行期分配器 ABI 的保留符号与签名，�
 - `tests/freestanding/` 或 `tests/os_primitives/`（正例 + `compile_error` 负例 + `test.ps1` 登记）
 - `.ai/task-cards/TC-0098-*.md`（本卡）
 - `.ai/sessions/SESSION-20261218-*.md`（交接记录，新建）
-- 受控文档（各 `+0.1`）：`documents/03-requirements.md`（FR-11/FR-30 用例数）、`documents/07-traceability.md`、`documents/plan/roadmap.md`（T-19 状态）、`documents/plan/status.md`（数字）、`documents/06-low-level-design.md`（保留符号表 + 接线约定）
+- 受控文档（各 `+0.1`）：`docs/03-requirements.md`（FR-11/FR-30 用例数）、`docs/07-traceability.md`、`docs/plan/roadmap.md`（T-19 状态）、`docs/plan/status.md`（数字）、`docs/06-low-level-design.md`（保留符号表 + 接线约定）
 
 ## 明确禁止
 
@@ -103,11 +103,11 @@ L2（红区）：冻结语言运行期分配器 ABI 的保留符号与签名，�
 
 ## 需要同步的文档
 
-- [x] `documents/plan/roadmap.md` — T-19 状态推进（① 语言原语清单全部落地）
-- [x] `documents/plan/status.md` — 实测数字 + TC-0098 摘要
-- [x] `documents/03-requirements.md` — FR-11/FR-30 验收标准补充堆钩子用例
-- [x] `documents/07-traceability.md` — FR-11/FR-30 行补充堆钩子用例（TC-0098）
-- [x] `documents/06-low-level-design.md` — 登记保留符号表 + `new`/`delete`/`String` 接线约定
+- [x] `docs/plan/roadmap.md` — T-19 状态推进（① 语言原语清单全部落地）
+- [x] `docs/plan/status.md` — 实测数字 + TC-0098 摘要
+- [x] `docs/03-requirements.md` — FR-11/FR-30 验收标准补充堆钩子用例
+- [x] `docs/07-traceability.md` — FR-11/FR-30 行补充堆钩子用例（TC-0098）
+- [x] `docs/06-low-level-design.md` — 登记保留符号表 + `new`/`delete`/`String` 接线约定
 
 ## 实际改动 / 偏离项（完成后填写）
 

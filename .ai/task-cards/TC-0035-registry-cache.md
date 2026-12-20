@@ -49,11 +49,11 @@ related_task: [T-16]
 ## 加载的上下文
 
 - [x] AGENTS.md（§0 红线、§6 分级、§7 单一事实源）
-- [x] `documents/plan/roadmap.md`（T-16 ① 当前状态）
-- [x] `documents/plan/status.md`（运行数字基线，未读全——仅取 §3 口径）
+- [x] `docs/plan/roadmap.md`（T-16 ① 当前状态）
+- [x] `docs/plan/status.md`（运行数字基线，未读全——仅取 §3 口径）
 - [x] `.ai/sessions/SESSION-20261211-12.md`（上次交接与「下一步」）
-- [x] `documents/adr/0019-*.md`（spec/source/摘要口径）
-- [x] `documents/adr/0020-*.md`（获取编排与缓存布局）
+- [x] `docs/adr/0019-*.md`（spec/source/摘要口径）
+- [x] `docs/adr/0020-*.md`（获取编排与缓存布局）
 - [x] `src/fetch.c` / `fetch.h`、`depspec.c/.h`、`checksum.c/.h`、`main.c`（现状）
 - [x] `tests/fetch/test.ps1`、`tests/checksum/test.ps1`（CLI 断言与 fixture 风格）
 
@@ -133,11 +133,11 @@ Python `hashlib` 按 ADR-0019 D3 口径独立算出后写死）、`regroot/acme/
 
 ## 需要同步的文档
 
-- [x] `documents/06-low-level-design.md`（CLI：`--registry`、`--fetch` 文案更新）
-- [x] `documents/07-traceability.md`（FR-29 行：获取切片进展）
-- [x] `documents/plan/roadmap.md`（T-16 ①：registry 已落地、缓存骨架就位）
-- [x] `documents/plan/status.md`（运行数字：262/262、Debug 516 608 / Release 261 632）
-- [x] `documents/adr/README.md` / `00-index.md`（ADR-0019/0020 状态改为「实现已落地」）
+- [x] `docs/06-low-level-design.md`（CLI：`--registry`、`--fetch` 文案更新）
+- [x] `docs/07-traceability.md`（FR-29 行：获取切片进展）
+- [x] `docs/plan/roadmap.md`（T-16 ①：registry 已落地、缓存骨架就位）
+- [x] `docs/plan/status.md`（运行数字：262/262、Debug 516 608 / Release 261 632）
+- [x] `docs/adr/README.md` / `00-index.md`（ADR-0019/0020 状态改为「实现已落地」）
 
 ## 实际改动 / 偏离项（完成后填写）
 

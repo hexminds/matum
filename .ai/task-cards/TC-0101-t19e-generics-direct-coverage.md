@@ -32,8 +32,8 @@ L2：改语言错误行为（新增无法推断诊断）、L2 代码生成（泛
 
 ## 4. 加载的上下文
 
-- `documents/adr/0028-monomorphized-generics.md`
-- `documents/03-requirements.md` FR-31
+- `docs/adr/0028-monomorphized-generics.md`
+- `docs/03-requirements.md` FR-31
 - `src/ir/irgen.c`（C11 泛型函数推断/实例化）
 - `compiler/src/codegen_x64.mtm`（L2 单态化 pass、函数表与调用解析）
 - `compiler/src/parser.mtm` / `compiler/src/ast.mtm`（泛型 AST 元数据）
@@ -47,7 +47,7 @@ L2：改语言错误行为（新增无法推断诊断）、L2 代码生成（泛
 - `tests/scripts/test_runner.ps1`（新增 `asm_expect` 用例类型）
 - `tests/generics/`（新增 `err_infer_type_arg.mtm`、`test_generic_symbol_a.mtm`、`test_generic_symbol_b.mtm`；更新 `test.ps1`）
 - `compiler/src/parser.mtm`（泛型函数返回类型为 `T` 时不覆盖模板标记 `gen_role=3` / `gen_tok_first`）
-- 受控文档与记录：`documents/07-traceability.md`、`documents/plan/status.md`、`documents/plan/roadmap.md`、`.ai/task-cards/TC-0099-t19-monomorphized-generics.md`
+- 受控文档与记录：`docs/07-traceability.md`、`docs/plan/status.md`、`docs/plan/roadmap.md`、`.ai/task-cards/TC-0099-t19-monomorphized-generics.md`
 
 ## 6. 明确禁止
 
@@ -95,9 +95,9 @@ L2：改语言错误行为（新增无法推断诊断）、L2 代码生成（泛
 
 ## 10. 需要同步的文档
 
-- `documents/07-traceability.md` FR-31 行（补直接覆盖证据）
-- `documents/plan/status.md` §1/§7（新测试数字与变更记录）
-- `documents/plan/roadmap.md` T-19 条目（测试数 6→9、全量 404→407、TC-0101 直接覆盖）
+- `docs/07-traceability.md` FR-31 行（补直接覆盖证据）
+- `docs/plan/status.md` §1/§7（新测试数字与变更记录）
+- `docs/plan/roadmap.md` T-19 条目（测试数 6→9、全量 404→407、TC-0101 直接覆盖）
 - `.ai/task-cards/TC-0099-t19-monomorphized-generics.md` §9/§11（偏离项消除）
 
 ## 11. 实际改动/偏离项

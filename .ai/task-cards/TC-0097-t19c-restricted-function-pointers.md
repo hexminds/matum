@@ -30,9 +30,9 @@ v1 禁止项（ADR-0026 决策第 10 条）：闭包/lambda/捕获、嵌套函�
 
 ## 依据（原文引用）
 
-- `documents/adr/0026-restricted-function-pointers.md`（Accepted，2026-12-18 批准）决策第 1～10 条：「新增 `function(T1, T2, ...): R`…」「重载函数名不可直接取址，必须 `cast` 到具体 `function` 类型消歧后才允许」「`IR_CALL` 增加间接标志 `IRF_INDIRECT`，被调方为操作数 `a`」「`8086-rom`：`function` 类型与间接调用一律 `compile_error`」「C11 与 L2 同步实现；固定点复验通过」。
-- `documents/03-requirements.md` FR-13（原文）：「函数：定义、调用、重载解析与歧义诊断、前 4 个 GP 槽 + 栈溢出参数、`String` 占 2 槽、结构体占 1 槽」——本卡将 FR-13 验收标准补充函数指针用例（正例 + `compile_error` 负例）。
-- `documents/03-requirements.md` FR-28（原文）：`8086-rom` 对不支持特性必须显式 `compile_error`，不得静默降级。
+- `docs/adr/0026-restricted-function-pointers.md`（Accepted，2026-12-18 批准）决策第 1～10 条：「新增 `function(T1, T2, ...): R`…」「重载函数名不可直接取址，必须 `cast` 到具体 `function` 类型消歧后才允许」「`IR_CALL` 增加间接标志 `IRF_INDIRECT`，被调方为操作数 `a`」「`8086-rom`：`function` 类型与间接调用一律 `compile_error`」「C11 与 L2 同步实现；固定点复验通过」。
+- `docs/03-requirements.md` FR-13（原文）：「函数：定义、调用、重载解析与歧义诊断、前 4 个 GP 槽 + 栈溢出参数、`String` 占 2 槽、结构体占 1 槽」——本卡将 FR-13 验收标准补充函数指针用例（正例 + `compile_error` 负例）。
+- `docs/03-requirements.md` FR-28（原文）：`8086-rom` 对不支持特性必须显式 `compile_error`，不得静默降级。
 - ADR-0026「不变量合规检查」：I-02 / I-03 / I-05 / I-06 / I-10 均受影响，实现须逐项满足。
 
 ## 变更级别与理由
@@ -42,13 +42,13 @@ L2（红区）：新增语言特性，触及类型系统（`VarType` 编码 + �
 ## 加载的上下文
 
 - [x] AGENTS.md（含红区与不变量）
-- [x] documents/adr/0026-restricted-function-pointers.md（本卡授权边界）
-- [x] documents/plan/status.md（v0.107，全量 389/389）
-- [x] documents/plan/roadmap.md（T-19 行）
-- [x] documents/03-requirements.md（FR-13、FR-28）
-- [x] documents/05-high-level-design.md §4（函数类型目标语法）
-- [x] documents/06-low-level-design.md（类型系统与 IR 指令集）
-- [x] documents/process/task-card.md（模板）
+- [x] docs/adr/0026-restricted-function-pointers.md（本卡授权边界）
+- [x] docs/plan/status.md（v0.107，全量 389/389）
+- [x] docs/plan/roadmap.md（T-19 行）
+- [x] docs/03-requirements.md（FR-13、FR-28）
+- [x] docs/05-high-level-design.md §4（函数类型目标语法）
+- [x] docs/06-low-level-design.md（类型系统与 IR 指令集）
+- [x] docs/process/task-card.md（模板）
 - [x] src/ast.h、src/ast.c（类型编码与 struct 注册表先例）
 - [x] src/parser.c（`parse_type_spec_with_struct`）
 - [x] src/ir/ir.h、src/ir/irgen.c（IR 指令与 `address`/间接调用落位）
@@ -67,7 +67,7 @@ L2（红区）：新增语言特性，触及类型系统（`VarType` 编码 + �
 - `tests/functions/`（正例 + `compile_error` 负例 + `test.ps1` 登记）
 - `.ai/task-cards/TC-0097-*.md`（本卡）
 - `.ai/sessions/SESSION-20261218-*.md`（交接记录，新建）
-- 受控文档（各 `+0.1`）：`documents/03-requirements.md`（FR-13 用例数）、`documents/07-traceability.md`、`documents/plan/roadmap.md`（T-19 状态）、`documents/plan/status.md`（数字）、`documents/05-high-level-design.md`（§4 语法）、`documents/06-low-level-design.md`（签名注册表 + `IRF_INDIRECT`）
+- 受控文档（各 `+0.1`）：`docs/03-requirements.md`（FR-13 用例数）、`docs/07-traceability.md`、`docs/plan/roadmap.md`（T-19 状态）、`docs/plan/status.md`（数字）、`docs/05-high-level-design.md`（§4 语法）、`docs/06-low-level-design.md`（签名注册表 + `IRF_INDIRECT`）
 
 ## 明确禁止
 
@@ -109,12 +109,12 @@ L2（红区）：新增语言特性，触及类型系统（`VarType` 编码 + �
 
 ## 需要同步的文档
 
-- [x] `documents/plan/roadmap.md` — T-19 状态推进（函数指针评估已落地）
-- [x] `documents/plan/status.md` — 实测数字 + TC-0097 摘要（含宿主 git 阻塞说明）
-- [x] `documents/03-requirements.md` — FR-13/FR-28 验收标准补充函数指针用例与 8086 拒绝
-- [x] `documents/07-traceability.md` — FR-13/FR-28 行补充函数指针用例（TC-0097）
-- [x] `documents/05-high-level-design.md` — §3 对照表登记双前端能力（L1 未实现）、§4 数据流加 `IR_LEA`/`IRF_INDIRECT`
-- [x] `documents/06-low-level-design.md` — 登记签名注册表、`IRF_INDIRECT`、函数类型布局与间接调用约定
+- [x] `docs/plan/roadmap.md` — T-19 状态推进（函数指针评估已落地）
+- [x] `docs/plan/status.md` — 实测数字 + TC-0097 摘要（含宿主 git 阻塞说明）
+- [x] `docs/03-requirements.md` — FR-13/FR-28 验收标准补充函数指针用例与 8086 拒绝
+- [x] `docs/07-traceability.md` — FR-13/FR-28 行补充函数指针用例（TC-0097）
+- [x] `docs/05-high-level-design.md` — §3 对照表登记双前端能力（L1 未实现）、§4 数据流加 `IR_LEA`/`IRF_INDIRECT`
+- [x] `docs/06-low-level-design.md` — 登记签名注册表、`IRF_INDIRECT`、函数类型布局与间接调用约定
 
 ## 实际改动 / 偏离项（完成后填写）
 
@@ -127,5 +127,5 @@ L2（红区）：新增语言特性，触及类型系统（`VarType` 编码 + �
 - 全量门禁因宿主 Git-for-Windows `sh.exe` 的 `NtCreateDirectoryObject(...): 0xC0000022`
   权限错误未能通过：`git/` 7/8 失败，其余 30 套件含 `functions` 14/14 全绿；
   `.\verify.ps1` 同样止步于 build+test 的这 7 条。未改测试、未放宽断言、未伪造通过。
-- 受控文档各 +0.1，仅升一轮；`documents/site/` 已重新生成（66 页）。
+- 受控文档各 +0.1，仅升一轮；`docs/site/` 已重新生成（66 页）。
 - 未执行 `git commit`（卡内明确禁止）。交接见 `.ai/sessions/SESSION-20261218-01.md`。

@@ -49,12 +49,12 @@ related_task: [T-16]
 
 ## 加载的上下文
 
-- [x] `documents/adr/0019-dependency-spec-and-lock-format.md` D1/D4/D5
-- [x] `documents/adr/0018-package-manifest-format-and-parse-boundary.md` D1/D2
+- [x] `docs/adr/0019-dependency-spec-and-lock-format.md` D1/D4/D5
+- [x] `docs/adr/0018-package-manifest-format-and-parse-boundary.md` D1/D2
 - [x] `src/manifest.c` / `.h`（`parse_deps`、`manifest_valid_ident` / `manifest_valid_package_id` / `manifest_valid_semver`）
 - [x] `src/main.c` 的 `--manifest` / `--lock` 接线与参数循环（未知选项 → `unknown option` + exit 1）
 - [x] `tests/manifest/test.ps1`、`tests/lockfile/test.ps1`（`compile_error` 走 runner、成功路径本地断言 stdout）
-- [x] `documents/process/tdd-policy.md`
+- [x] `docs/process/tdd-policy.md`
 
 ## 允许改动的文件（白名单）
 
@@ -65,9 +65,9 @@ related_task: [T-16]
 - `CMakeLists.txt`（仅 `SOURCES` 追加 `depspec.c`）
 - `tests/depspec/`（新增套件：`test.ps1`、`meta.json`、`.toml` 素材）
 - `.ai/task-cards/README.md`、`.ai/task-cards/TC-0031-*.md`（本卡）
-- 受控文档：`documents/06-low-level-design.md` §7（CLI 加 `--check-specs`）、
-  `documents/07-traceability.md`（FR-29 行）、`documents/plan/roadmap.md`（T-16 ① 进度）、
-  `documents/plan/status.md`（§1 测量、§3 用例数、§7 记录）
+- 受控文档：`docs/06-low-level-design.md` §7（CLI 加 `--check-specs`）、
+  `docs/07-traceability.md`（FR-29 行）、`docs/plan/roadmap.md`（T-16 ① 进度）、
+  `docs/plan/status.md`（§1 测量、§3 用例数、§7 记录）
 
 ## 明确禁止
 
@@ -129,10 +129,10 @@ related_task: [T-16]
 
 ## 需要同步的文档
 
-- [x] `documents/06-low-level-design.md` §7 CLI 增加 `--check-specs`；§6 诊断样例行补一条 spec 诊断
-- [x] `documents/07-traceability.md` FR-29 行（spec 语法校验已实现，获取仍未实现）
-- [x] `documents/plan/roadmap.md` T-16 ① 进度
-- [x] `documents/plan/status.md` §1 测量 / §3 用例数 / §7 收口记录
+- [x] `docs/06-low-level-design.md` §7 CLI 增加 `--check-specs`；§6 诊断样例行补一条 spec 诊断
+- [x] `docs/07-traceability.md` FR-29 行（spec 语法校验已实现，获取仍未实现）
+- [x] `docs/plan/roadmap.md` T-16 ① 进度
+- [x] `docs/plan/status.md` §1 测量 / §3 用例数 / §7 收口记录
 
 ## 实际改动 / 偏离项（完成后填写）
 

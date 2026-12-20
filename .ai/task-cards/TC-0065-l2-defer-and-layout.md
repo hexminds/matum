@@ -19,12 +19,12 @@ related_task: [T-17]
 3. 支持 `offset_of(Struct, field)` 解析、常量求值（`static_assert`）与运行时表达式发射。
 
 ## Change Level & Justification
-- **Level**: `L2` — 修改 `compiler/src/ast.mtm`、`compiler/src/parser.mtm`、`compiler/src/codegen_x64.mtm` 与 `documents/plan/status.md`。
+- **Level**: `L2` — 修改 `compiler/src/ast.mtm`、`compiler/src/parser.mtm`、`compiler/src/codegen_x64.mtm` 与 `docs/plan/status.md`。
 
 ## Allowed Files (Whitelist)
 - `.ai/task-cards/TC-0065-l2-defer-and-layout.md`
 - `compiler/src/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Acceptance Checklist
 - [x] `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 固定点一致。

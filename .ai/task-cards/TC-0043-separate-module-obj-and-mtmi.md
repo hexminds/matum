@@ -19,9 +19,9 @@ Upgrade multi-module package builds (`matumc --manifest <matum.toml> -o <out.exe
 3. Emit a deterministic `<module>.mtmi` interface file for each `[[module]]` containing `package`/`public` symbol signatures and struct/enum metadata.
 
 ## Basis (Verbatim References)
-- FR-29 Acceptance Criteria (`documents/03-requirements.md`):
+- FR-29 Acceptance Criteria (`docs/03-requirements.md`):
   > 「每个落地切片另开 ADR/任务卡，验收须含：Package 身份隔离同名 Namespace 的正例、循环依赖 `compile_error` 断言、可见性三层用例、固定点复验；源码语法沿用 `.mtm` + `function`/`let`」
-- Next-Gen Architecture Blueprint (`documents/design/next-gen-architecture.md` v0.4 §2 & §3.4):
+- Next-Gen Architecture Blueprint (`docs/design/next-gen-architecture.md` v0.4 §2 & §3.4):
   > `Separate Compilation Units producing .o / .obj + External/Custom Linkers (lld, ld, link, tatum-link)` & `<module>.mtmi Interface File`.
 
 ## Change Level & Justification
@@ -29,7 +29,7 @@ Upgrade multi-module package builds (`matumc --manifest <matum.toml> -o <out.exe
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/design/next-gen-architecture.md`
+- [x] `docs/design/next-gen-architecture.md`
 - [x] `src/platform/platform.h`, `src/platform/windows/win_masm.c`
 - [x] `src/backend/x64_ir.c`, `src/backend/backend_masm.c`
 - [x] `src/module.h`, `src/module.c`, `src/main.c`
@@ -42,7 +42,7 @@ Upgrade multi-module package builds (`matumc --manifest <matum.toml> -o <out.exe
 - `src/backend/backend.h`, `src/backend/backend_masm.c`, `src/backend/backend_gas.c`, `src/backend/x64_ir.h`, `src/backend/x64_ir.c`
 - `src/module.h`, `src/module.c`, `src/main.c`
 - `tests/multimod/`
-- `documents/plan/roadmap.md`, `documents/plan/status.md`
+- `docs/plan/roadmap.md`, `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - No target dialects or register names in `src/ir/`.
@@ -63,4 +63,4 @@ Upgrade multi-module package builds (`matumc --manifest <matum.toml> -o <out.exe
 ## Actual Changes / Deviations
 - Modified: `src/platform/platform.h`, `src/platform/windows/win_masm.h`, `src/platform/windows/win_masm.c`, `src/platform/windows/platform_win.c`, `src/platform/linux/platform_linux.c`, `src/ir/ir.h`, `src/ir/irgen.c`, `src/codegen.h`, `src/codegen.c`, `src/backend/backend.h`, `src/backend/backend_masm.c`, `src/backend/x64_ir.h`, `src/backend/x64_ir.c`, `src/module.h`, `src/module.c`, `src/main.c`.
 - Extended: `tests/multimod/test.ps1` with `multimod/mtmi_emit` and `multimod/tatum_separate_link`.
-- Synced `documents/plan/roadmap.md` (`0.31 -> 0.32`) and `documents/plan/status.md` (`0.61 -> 0.62`).
+- Synced `docs/plan/roadmap.md` (`0.31 -> 0.32`) and `docs/plan/status.md` (`0.61 -> 0.62`).

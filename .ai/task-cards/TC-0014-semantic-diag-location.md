@@ -47,7 +47,7 @@ error: unknown base struct 'X' for 'Y'
 - `src/ir/irgen.c`、`src/ir/irgen.h`（`irgen_build` 签名、`irgen_error_at`）
 - `src/main.c`（传路径）
 - `tests/class/test.ps1`、`tests/datatypes/test.ps1`、`tests/functions/test.ps1`（断言收紧）
-- `documents/06-low-level-design.md` §6（删掉「语义层无位置」的现状说明）、`documents/07-traceability.md`（GAP-04 关闭）、`documents/plan/roadmap.md`、`documents/plan/status.md`
+- `docs/06-low-level-design.md` §6（删掉「语义层无位置」的现状说明）、`docs/07-traceability.md`（GAP-04 关闭）、`docs/plan/roadmap.md`、`docs/plan/status.md`
 - `.ai/` 本卡与会话记录
 
 不允许改动：`src/lexer.*`、`src/module.c` 的既有诊断（TC-0013 刚定稿）、`matumc.mtm`（自举前端没有这套 AST，差异已在 §3 登记）、`src/backend/*`、其他套件。

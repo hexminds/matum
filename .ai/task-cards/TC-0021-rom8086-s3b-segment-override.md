@@ -60,8 +60,8 @@ ADR-0013 §5、`06` §11 的 asm 契约与 ROM 调用约定；bug-log 记账。
 
 - `src/backend/inline_asm.c`（段超越、远立即数、目标门禁）
 - `tests/rom8086/**`、`tests/asm/**`
-- `documents/adr/0013-inline-asm-tatum-subset.md`、`documents/06-low-level-design.md` §11
-- `documents/plan/roadmap.md`、`documents/plan/status.md`、`.ai/**`
+- `docs/adr/0013-inline-asm-tatum-subset.md`、`docs/06-low-level-design.md` §11
+- `docs/plan/roadmap.md`、`docs/plan/status.md`、`.ai/**`
 
 ## 明确禁止
 
@@ -87,9 +87,9 @@ ADR-0013 §5、`06` §11 的 asm 契约与 ROM 调用约定；bug-log 记账。
 | `tests/rom8086/test.py` | 用例表 11 → 12，加 `s3b_seg`（整行 `1111`） |
 | `tests/asm/inline_asm_seg_x64.mtm` / `inline_asm_far_x64.mtm`（新增） | x64 目标拒绝段超越与远立即数 |
 | `tests/asm/test.ps1` | 用例表 10 → 12 |
-| `documents/adr/0013-*.md` | 0.3 → 0.4，新增 §5「段超越与远立即数」及负面后果、复审触发条件 |
-| `documents/06-low-level-design.md` §11 | 0.10 → 0.11，asm 语法表补两行；新增「调用 ROM 例程的约定」 |
-| `documents/plan/roadmap.md` | 0.16 → 0.17，T-15 转「S3b 达成」 |
+| `docs/adr/0013-*.md` | 0.3 → 0.4，新增 §5「段超越与远立即数」及负面后果、复审触发条件 |
+| `docs/06-low-level-design.md` §11 | 0.10 → 0.11，asm 语法表补两行；新增「调用 ROM 例程的约定」 |
+| `docs/plan/roadmap.md` | 0.16 → 0.17，T-15 转「S3b 达成」 |
 
 ### 偏离项与过程记录
 

@@ -20,7 +20,7 @@
 - `compiler/src/parser.mtm`
 - `compiler/src/main.mtm`
 - `compiler/src/codegen_x64.mtm`（MASM/tatum 关键字函数名防冲突前缀 `mtm_fn_` 与 `print(int)` 换行对齐）
-- `documents/plan/status.md`（同步运行记录并升版 `0.89` → `0.90`，同步执行 `python tools/gen_docs_site.py`）
+- `docs/plan/status.md`（同步运行记录并升版 `0.89` → `0.90`，同步执行 `python tools/gen_docs_site.py`）
 - `.ai/task-cards/TC-0071-l2-libpath-and-imports.md`
 
 ## 3. 验收标准

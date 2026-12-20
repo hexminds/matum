@@ -47,10 +47,10 @@ related_task: [T-04]
 
 - `bootstrap.ps1`（预清理段、stage0 调用参数、`-Clean` 返回码处理）
 - `build.ps1`（仅 `if ($Clean) { ... }` 段的容错）
-- `documents/plan/status.md`（固定点实测结果、未验证面、复现命令、变更记录）
-- `documents/07-traceability.md`（FR-23 / NFR-01 状态、GAP-05 关闭）
-- `documents/plan/roadmap.md`（Gate G1 勾选）
-- `documents/09-operations.md`（坑表两条、命令表一行）
+- `docs/plan/status.md`（固定点实测结果、未验证面、复现命令、变更记录）
+- `docs/07-traceability.md`（FR-23 / NFR-01 状态、GAP-05 关闭）
+- `docs/plan/roadmap.md`（Gate G1 勾选）
+- `docs/09-operations.md`（坑表两条、命令表一行）
 - `.ai/bug-log.md`（BUG-005 / 007 / 008 置 `Fixed`）
 - `.ai/task-cards/TC-0003-*.md`（本卡）、`.ai/task-cards/README.md`（索引）
 - `.ai/sessions/SESSION-20261115-03.md`（本轮交接）
@@ -114,10 +114,10 @@ foreach ($p in @($Stage1Exe, $Stage1Asm, $Stage1Obj, $Stage2Exe, $Stage2Asm, $St
 | --- | --- |
 | `bootstrap.ps1` | ① 预清理由逗号列表改为 `foreach` + `Test-Path -LiteralPath` + 逐条删除；② stage0 调用 `build.ps1` 加 `-SkipTest`；③ `-Clean` 返回非零时打印 `[warn] clean incomplete; continuing` 而不中断 |
 | `build.ps1` | `-Clean` 白名单循环改为逐项 `try/catch`：失败项收集、汇总打印 `Clean INCOMPLETE`、给出原因提示并 `exit 1`；新增项全清时仍打印 `Clean done.` |
-| `documents/07-traceability.md` | FR-23 / NFR-01 → 已覆盖（附 SHA256 实测）；GAP-05 从缺口表移入 §3.1 已关闭缺口 |
-| `documents/plan/status.md` | §1 产物改 Release 175 616 字节；§2 增自举固定点行；§5 未验证面按事实改写（新增"产物不留存"一行）；§6 增自举命令；§7 追加 14:26 记录 |
-| `documents/plan/roadmap.md` | Gate G1 五项勾选并补证据时间；`verify -DocsOnly` 保留未勾、注明受 T-05 阻塞 |
-| `documents/09-operations.md` | 命令表自举行补 `-NoClean`；坑表增 `Clean INCOMPLETE`（预期行为）与 `missing path operand`（已修）两条 |
+| `docs/07-traceability.md` | FR-23 / NFR-01 → 已覆盖（附 SHA256 实测）；GAP-05 从缺口表移入 §3.1 已关闭缺口 |
+| `docs/plan/status.md` | §1 产物改 Release 175 616 字节；§2 增自举固定点行；§5 未验证面按事实改写（新增"产物不留存"一行）；§6 增自举命令；§7 追加 14:26 记录 |
+| `docs/plan/roadmap.md` | Gate G1 五项勾选并补证据时间；`verify -DocsOnly` 保留未勾、注明受 T-05 阻塞 |
+| `docs/09-operations.md` | 命令表自举行补 `-NoClean`；坑表增 `Clean INCOMPLETE`（预期行为）与 `missing path operand`（已修）两条 |
 | `.ai/bug-log.md` | BUG-004 补"配额按 turn 累计"观察；BUG-005 → `Fixed` 并记 SHA 证据；新增 BUG-007 / BUG-008 → `Fixed`；汇总表更新 |
 
 ### 验证证据
@@ -144,7 +144,7 @@ exit=0
 Cleaning (whitelist)...
   remove: tests\_test_tmp
   FAILED: tests\_test_tmp
-  remove: documents\site
+  remove: docs\site
 Clean INCOMPLETE: tests\_test_tmp
 [warn] clean incomplete; continuing (artifacts will be regenerated)
 Build succeeded: build\matumc.exe

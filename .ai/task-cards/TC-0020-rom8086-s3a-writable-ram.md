@@ -57,8 +57,8 @@ S2 的镜像模型是**单段只读**：`CS = DS = 0xF000`，代码与全局数�
 - `src/backend/backend_8086.c`
 - `src/platform/rom8086/rom8086.c`
 - `tests/rom8086/**`
-- `documents/adr/0015-*.md`（新增）、`documents/adr/README.md`
-- `documents/06-low-level-design.md` §11、`documents/plan/roadmap.md`、`documents/plan/status.md`、`.ai/**`
+- `docs/adr/0015-*.md`（新增）、`docs/adr/README.md`
+- `docs/06-low-level-design.md` §11、`docs/plan/roadmap.md`、`docs/plan/status.md`、`.ai/**`
 
 ## 明确禁止
 
@@ -86,9 +86,9 @@ S2 的镜像模型是**单段只读**：`CS = DS = 0xF000`，代码与全局数�
 | `tests/rom8086/reject_write_global.mtm` / `reject_deref_write.mtm`（删除） | 门禁已撤销，负向用例失去意义 |
 | `tests/rom8086/test.py` | 新增 `case_image_contract()`；用例表改为 11 条；套件头注释补 ADR-0015 / TC-0020 |
 | `tests/rom8086/s2_tables.mtm` | 头注释从「ROM 只读」改为「数据段可写，本用例只读」 |
-| `documents/adr/0015-*.md`（新增） | 段模型变更决策、备选方案、负面后果、复审触发条件 |
-| `documents/06-low-level-design.md` §11 | 段模型、数据驻留、校验和、全局可写、数据段预算、寄存器契约、`asm {}` 段超越限制（0.9 → 0.10） |
-| `documents/plan/roadmap.md` | T-15 转「S3a 达成」，S3b 的前置条件写明（0.15 → 0.16） |
+| `docs/adr/0015-*.md`（新增） | 段模型变更决策、备选方案、负面后果、复审触发条件 |
+| `docs/06-low-level-design.md` §11 | 段模型、数据驻留、校验和、全局可写、数据段预算、寄存器契约、`asm {}` 段超越限制（0.9 → 0.10） |
+| `docs/plan/roadmap.md` | T-15 转「S3a 达成」，S3b 的前置条件写明（0.15 → 0.16） |
 | `.ai/bug-log.md` | BUG-014（Fixed） |
 
 ### 偏离项与过程记录
@@ -110,7 +110,7 @@ S2 的镜像模型是**单段只读**：`CS = DS = 0xF000`，代码与全局数�
 5. **数据段预算没有编译期守卫**：数据镜像与栈共用 64KB，超过约 `0xF000 - 代码长度` 就会撞栈。
    本轮只有文档与用例约束，已登记在 ADR-0015 的负面后果与复审触发条件里。
 6. **顺手修了门禁工具的一次假红**：`tools/gen_docs_site.py --check` 原先把「重新生成后比对」写到
-   `documents/.site-check` 临时目录，再 `rmtree` 掉。宿主的删除配额用尽时（RISK-13/14）**进程会被直接掐掉**
+   `docs/.site-check` 临时目录，再 `rmtree` 掉。宿主的删除配额用尽时（RISK-13/14）**进程会被直接掐掉**
    ——不是抛异常，`try/except` 兜不住——于是**一次干净的改动连红四次 docs_site**，而真实的 block 信息
    被管道过滤掉，只看到"文档门禁失败"。
    修法：把渲染抽成 `render_pages()`（纯内存，返回 `{相对路径: HTML}`），`--check` 直接比对，**不再写临时目录**；

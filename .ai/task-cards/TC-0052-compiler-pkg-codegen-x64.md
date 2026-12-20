@@ -19,14 +19,14 @@ Extend `compiler/` (`T-17` Phase 2) with `codegen_x64.mtm` and driver emission/l
 3. `compiler/src/main.mtm` & `compiler/matum.toml`: add `-S <out.asm>` and `-o <out.exe>` (invoking `tatum` + `tatum-link` via `sys::sys_exec`) while preserving 1-arg parse-stats mode.
 
 ## Basis
-- `documents/plan/roadmap.md` (`M5 / T-17` Phase 2).
+- `docs/plan/roadmap.md` (`M5 / T-17` Phase 2).
 
 ## Change Level & Justification
-- **Level**: `L2` — Extends `src/lib/sys.mtm`, `compiler/`, `tests/compiler_pkg/`, and `documents/plan/status.md`.
+- **Level**: `L2` — Extends `src/lib/sys.mtm`, `compiler/`, `tests/compiler_pkg/`, and `docs/plan/status.md`.
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/plan/roadmap.md`
+- [x] `docs/plan/roadmap.md`
 - [x] `src/lib/sys.mtm`, `compiler/matum.toml`, `compiler/src/ast.mtm`, `compiler/src/main.mtm`
 
 ## Allowed Files (Whitelist)
@@ -34,7 +34,7 @@ Extend `compiler/` (`T-17` Phase 2) with `codegen_x64.mtm` and driver emission/l
 - `src/lib/sys.mtm`
 - `compiler/`
 - `tests/compiler_pkg/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break existing tests or `bootstrap.ps1` fixed point.
@@ -47,4 +47,4 @@ Extend `compiler/` (`T-17` Phase 2) with `codegen_x64.mtm` and driver emission/l
 ## Acceptance Checklist
 - [x] `.\test.ps1 -Category compiler_pkg -NoReport` passes all cases.
 - [x] `.\verify.ps1` passes completely (`VERIFY OK`).
-- [x] `documents/plan/status.md` bumped and synced.
+- [x] `docs/plan/status.md` bumped and synced.

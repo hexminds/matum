@@ -21,7 +21,7 @@ Implement Phase B Slice ③ (`#[must_use]` return-value checking and explicit `l
 5. Support `let _ = expr;` (without requiring `: type`) as an explicit discard in both block statements and `irgen.c`.
 
 ## Basis
-- Next-Gen Architecture Blueprint (`documents/design/next-gen-architecture.md` v0.4 §3.6):
+- Next-Gen Architecture Blueprint (`docs/design/next-gen-architecture.md` v0.4 §3.6):
   > `#[must_use]` so errors/status codes cannot be silently discarded (must be used or explicitly ignored via `let _ = ...;`).
 
 ## Change Level & Justification
@@ -29,14 +29,14 @@ Implement Phase B Slice ③ (`#[must_use]` return-value checking and explicit `l
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/design/next-gen-architecture.md`
+- [x] `docs/design/next-gen-architecture.md`
 - [x] `src/ast.h`, `src/ast.c`, `src/parser.c`, `src/module.c`, `src/ir/irgen.c`
 
 ## Allowed Files (Whitelist)
 - `.ai/task-cards/TC-0048-must-use-and-discard.md`
 - `src/ast.h`, `src/ast.c`, `src/parser.c`, `src/module.c`, `src/ir/irgen.c`
 - `tests/must_use/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break existing tests or `bootstrap` fixed point.
@@ -52,4 +52,4 @@ Implement Phase B Slice ③ (`#[must_use]` return-value checking and explicit `l
 ## Acceptance Checklist
 - [x] `.\test.ps1 -Category must_use -NoReport` passes all cases.
 - [x] `.\verify.ps1` passes completely (`VERIFY OK`).
-- [x] `documents/plan/status.md` bumped and synced.
+- [x] `docs/plan/status.md` bumped and synced.

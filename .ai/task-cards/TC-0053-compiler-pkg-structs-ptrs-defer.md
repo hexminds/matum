@@ -22,21 +22,21 @@ Expand `compiler/src/ast.mtm`, `parser.mtm`, and `codegen_x64.mtm` to compile th
 6. Deterministic `defer` cleanup (LIFO unwinding on scope exit, `return`, `break`, and `continue`).
 
 ## Basis
-- `documents/plan/roadmap.md` (`M5 / T-17` Phase 2).
+- `docs/plan/roadmap.md` (`M5 / T-17` Phase 2).
 
 ## Change Level & Justification
-- **Level**: `L2` — Extends `compiler/src/` (`ast.mtm`, `parser.mtm`, `codegen_x64.mtm`), `tests/compiler_pkg/`, and `documents/plan/status.md`.
+- **Level**: `L2` — Extends `compiler/src/` (`ast.mtm`, `parser.mtm`, `codegen_x64.mtm`), `tests/compiler_pkg/`, and `docs/plan/status.md`.
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/plan/roadmap.md`
+- [x] `docs/plan/roadmap.md`
 - [x] `compiler/src/ast.mtm`, `compiler/src/parser.mtm`, `compiler/src/codegen_x64.mtm`
 
 ## Allowed Files (Whitelist)
 - `.ai/task-cards/TC-0053-compiler-pkg-structs-ptrs-defer.md`
 - `compiler/`
 - `tests/compiler_pkg/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break existing tests or `bootstrap.ps1` fixed point.
@@ -48,4 +48,4 @@ Expand `compiler/src/ast.mtm`, `parser.mtm`, and `codegen_x64.mtm` to compile th
 ## Acceptance Checklist
 - [x] `.\test.ps1 -Category compiler_pkg -NoReport` passes all cases.
 - [x] `.\verify.ps1` passes completely (`VERIFY OK`).
-- [x] `documents/plan/status.md` bumped and synced.
+- [x] `docs/plan/status.md` bumped and synced.

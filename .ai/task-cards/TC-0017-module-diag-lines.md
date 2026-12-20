@@ -35,9 +35,9 @@ Gate G2 有两条一直没勾：`compile_error` 用例全部带行号断言、�
 - `src/parser.c`（填 `module_line`、填 `AST_IMPORT` 的行号）
 - `src/main.c`（合并后的程序根带 `module_line`）
 - `tests/modules/test.ps1`、`tests/libpath/test.ps1`、`tests/bootstrap/test.ps1`（断言收紧）
-- `documents/06-low-level-design.md`（§6 诊断契约补模块阶段样例）
-- `documents/plan/roadmap.md`（G2 勾选）
-- `documents/plan/status.md`
+- `docs/06-low-level-design.md`（§6 诊断契约补模块阶段样例）
+- `docs/plan/roadmap.md`（G2 勾选）
+- `docs/plan/status.md`
 - `.ai/task-cards/TC-0017-*.md`、`.ai/task-cards/README.md`
 
 ## 明确禁止

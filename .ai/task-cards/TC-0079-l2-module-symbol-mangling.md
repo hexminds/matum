@@ -25,7 +25,7 @@ L2：`compiler/src/` 内部代码生成的符号修饰规则改动，涉及函�
 
 ## 加载的上下文
 - [x] AGENTS.md
-- [x] documents/03-requirements.md（FR-17）
+- [x] docs/03-requirements.md（FR-17）
 - [x] src/module.c（module_prefix_for / resolve_value_symbol）
 - [x] compiler/src/codegen_x64.mtm（ab_fn_sym / emit_unit_mod / emit_data_section）
 - [x] compiler/src/main.mtm（resolve_all_imports / in_mods 分配）
@@ -33,7 +33,7 @@ L2：`compiler/src/` 内部代码生成的符号修饰规则改动，涉及函�
 
 ## 允许改动的文件（白名单）
 - `compiler/src/codegen_x64.mtm`
-- `documents/plan/status.md`（同步运行记录并升版，本卡只升一轮）
+- `docs/plan/status.md`（同步运行记录并升版，本卡只升一轮）
 
 ## 明确禁止
 - 不改 `tests/modules/` 下任何用例与期望输出
@@ -62,8 +62,8 @@ L2：`compiler/src/` 内部代码生成的符号修饰规则改动，涉及函�
 - [ ] 提示音：done / attention
 
 ## 需要同步的文档
-- [ ] `documents/07-traceability.md` FR-17 行状态（若需要）
-- [ ] `documents/plan/status.md` 运行记录与版本
+- [ ] `docs/07-traceability.md` FR-17 行状态（若需要）
+- [ ] `docs/plan/status.md` 运行记录与版本
 
 ## 实际改动 / 偏离项（进行中，2026-12-15T22:08:00+08:00）
 - 前置修复（本卡范围内）：`main.mtm` 的 `resolve_all_imports` 新增 `in_mods` 参数，为 `-o` 模式展开的每个输入分配模块号（原为全 -1，导致 `ab_fn_sym` 的私有符号隔离与 `check_cross_mod_vis` 全部失效）。`codegen_x64.mtm` 的 `check_cross_mod_vis` 改为本模块优先 + 库单元跳过 + 带符号名的诊断文案。

@@ -1,6 +1,6 @@
 # 任务卡目录
 
-每张任务卡是**一次实现任务的授权边界**（模板见 `documents/process/task-card.md`）。
+每张任务卡是**一次实现任务的授权边界**（模板见 `docs/process/task-card.md`）。
 
 - 命名：`TC-<四位序号>-<slug>.md`，序号永不复用。
 - 状态：`Draft → Confirmed → Done`（或 `Abandoned`）。

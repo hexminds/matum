@@ -25,7 +25,7 @@ related_task: [C1]
 - 约束 I-03：「类型推断/重载在 irgen 完成；SSA 构造亦在 irgen 完成，发射阶段不做数据流重建。」
 - FR-22 需求：「调试输出：`--tokens`、`--ast`、`--ir`，只输出输入文件产生的函数与全局变量」；验收：「三者可同时启用且互不干扰；测试运行器据此生成三份中间表示快照」。
 - FR-23 需求：「自举与固定点：`matumc.mtm` 可被 stage0 编译；stage1 与 stage2 汇编 SHA256 一致」。
-- 设计章节：`documents/06-low-level-design.md` §2.1（第一切片登记的 SSA 数据模型）、`documents/design/next-gen-architecture.md`（Block-Argument SSA 蓝图）。
+- 设计章节：`docs/06-low-level-design.md` §2.1（第一切片登记的 SSA 数据模型）、`docs/design/next-gen-architecture.md`（Block-Argument SSA 蓝图）。
 
 ## 3. 变更级别与理由
 
@@ -33,16 +33,16 @@ L3：继续 ADR-0029 的 SSA 中间端架构性变更（I-02 约束对象）。�
 
 ## 4. 加载的上下文
 
-- [x] `documents/adr/0029-block-argument-ssa-ir.md`
-- [x] `documents/design/next-gen-architecture.md`
-- [x] `documents/plan/os-language-plan.md` §3 C1
-- [x] `documents/06-low-level-design.md`
+- [x] `docs/adr/0029-block-argument-ssa-ir.md`
+- [x] `docs/design/next-gen-architecture.md`
+- [x] `docs/plan/os-language-plan.md` §3 C1
+- [x] `docs/06-low-level-design.md`
 - [x] `src/ir/ir.h`（现行线性 IR 结构）
 - [x] `src/ir/ssa.h` / `src/ir/ssa.c`（第一切片数据结构与固定探针）
 - [x] `src/ir/irgen.c` / `src/ir/irgen.h`（降级路径：`lower_function`/`lower_stmt`/`lower_if`/`lower_binary`/`lower_unary`/`lower_return`）
 - [x] `src/codegen.c`（`codegen_dump_ssa` 现走 `ssa_probe_structured`）
 - [x] `tests/ir_ssa/`（第一切片测试套件）
-- [x] `documents/process/task-card.md` / `documents/process/ai-workflow.md`
+- [x] `docs/process/task-card.md` / `docs/process/ai-workflow.md`
 - [x] `.ai/task-cards/TC-0102-*.md`（第一切片格式与边界参考）
 
 ## 5. 允许改动的文件（白名单）
@@ -51,7 +51,7 @@ L3：继续 ADR-0029 的 SSA 中间端架构性变更（I-02 约束对象）。�
 - `src/ir/irgen.h` / `src/ir/irgen.c`（新增 `irgen_set_ssa_dump` / `irgen_get_ssa`；`GenCtx` 增 SSA 状态；受控子集内同步发射 SSA）
 - `src/codegen.c`（`codegen_dump_ssa` 改用真实 `irgen_get_ssa()` 输出）
 - `tests/ir_ssa/`（新增真实 if/else 用例；必要时更新既有断言以匹配真实 SSA 命名）
-- 受控文档与记录：`documents/07-traceability.md`、`documents/plan/status.md`、`documents/06-low-level-design.md`
+- 受控文档与记录：`docs/07-traceability.md`、`docs/plan/status.md`、`docs/06-low-level-design.md`
 
 ## 6. 明确禁止
 
@@ -95,9 +95,9 @@ L3：继续 ADR-0029 的 SSA 中间端架构性变更（I-02 约束对象）。�
 
 ## 10. 需要同步的文档
 
-- [ ] `documents/07-traceability.md`（FR-22 观察器：`--ssa` 真实直出 / C1 第二片状态）
-- [ ] `documents/plan/status.md`（C1 切片进度、新测试数字）
-- [ ] `documents/06-low-level-design.md`（§2.1 标注「切片 2：irgen 直出（受控子集）」）
+- [ ] `docs/07-traceability.md`（FR-22 观察器：`--ssa` 真实直出 / C1 第二片状态）
+- [ ] `docs/plan/status.md`（C1 切片进度、新测试数字）
+- [ ] `docs/06-low-level-design.md`（§2.1 标注「切片 2：irgen 直出（受控子集）」）
 
 ## 11. 实际改动 / 偏离项（完成后填写）
 

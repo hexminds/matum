@@ -19,21 +19,21 @@ Extend `compiler/src/` (`ast.mtm`, `parser.mtm`, `codegen_x64.mtm`) with the rem
 3. `AST_STRING` expressions (`lea rax, matum_str_K`) and built-in `str_len` / `str_byte_at` runtime helpers (supporting both `str_len(...)` and `stdio::str_len(...)`).
 
 ## Basis
-- `documents/plan/roadmap.md` (`M5 / T-17` Phase 2).
+- `docs/plan/roadmap.md` (`M5 / T-17` Phase 2).
 
 ## Change Level & Justification
-- **Level**: `L2` — Extends `compiler/src/` (`ast.mtm`, `parser.mtm`, `codegen_x64.mtm`), `tests/compiler_pkg/`, and `documents/plan/status.md`.
+- **Level**: `L2` — Extends `compiler/src/` (`ast.mtm`, `parser.mtm`, `codegen_x64.mtm`), `tests/compiler_pkg/`, and `docs/plan/status.md`.
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/plan/roadmap.md`
+- [x] `docs/plan/roadmap.md`
 - [x] `compiler/src/ast.mtm`, `compiler/src/parser.mtm`, `compiler/src/codegen_x64.mtm`
 
 ## Allowed Files (Whitelist)
 - `.ai/task-cards/TC-0054-compiler-pkg-abi-sizeof-strings.md`
 - `compiler/`
 - `tests/compiler_pkg/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - Do NOT break existing tests or `bootstrap.ps1` fixed point.
@@ -45,4 +45,4 @@ Extend `compiler/src/` (`ast.mtm`, `parser.mtm`, `codegen_x64.mtm`) with the rem
 ## Acceptance Checklist
 - [x] `.\test.ps1 -Category compiler_pkg -NoReport` passes all cases.
 - [x] `.\verify.ps1` passes completely (`VERIFY OK`).
-- [x] `documents/plan/status.md` bumped and synced.
+- [x] `docs/plan/status.md` bumped and synced.

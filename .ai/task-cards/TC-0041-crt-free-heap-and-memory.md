@@ -7,7 +7,7 @@
 ## 级别与依据
 
 - **变更级别**：L2（消除 Windows MASM 目标最后一批 CRT 符号，使 `stage1` 与通用程序全量脱离 CRT）
-- **依据**：`documents/adr/0021-win64-crt-free-and-tatum-bootstrap.md` 阶段 3
+- **依据**：`docs/adr/0021-win64-crt-free-and-tatum-bootstrap.md` 阶段 3
 
 ## 目标
 
@@ -25,5 +25,5 @@
 | `src/backend/backend_masm.c` | 过滤 CRT 符号 `EXTERN`、声明 `kernel32` 堆 API 并发射 7 个内存/堆例程 |
 | `src/platform/windows/win_masm.c` | 移除 `libcmt.lib`/`libvcruntime.lib`/`oldnames.lib`，改用 `/nodefaultlib /entry:matum_start kernel32.lib` |
 | `bootstrap.ps1` | `-Toolchain tatum` 时 `stage1` 与 `stage2` 均走 `tatum` + `tatum-link` |
-| `documents/plan/status.md` | 更新本轮实测状态 |
+| `docs/plan/status.md` | 更新本轮实测状态 |
 | `.ai/sessions/SESSION-20261215-05.md` | 记录阶段 3 验收结果 |

@@ -19,12 +19,12 @@ related_task: [T-17]
 3. 调用点按实参推断类型匹配最佳重载；若存在歧义（`test_overload_ambiguous`）或无匹配重载，报编译错误。
 
 ## Change Level & Justification
-- **Level**: `L2` — 修改 `compiler/src/codegen_x64.mtm` 与 `documents/plan/status.md`。
+- **Level**: `L2` — 修改 `compiler/src/codegen_x64.mtm` 与 `docs/plan/status.md`。
 
 ## Allowed Files (Whitelist)
 - `.ai/task-cards/TC-0064-l2-function-overloads.md`
 - `compiler/src/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Acceptance Checklist
 - [x] `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 固定点一致。

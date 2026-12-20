@@ -17,7 +17,7 @@
 
 - `compiler/src/codegen_x64.mtm`
 - `compiler/src/main.mtm`（`read_source_file` 动态 `realloc` 扩容，解除 256KB 输入上限）
-- `documents/plan/status.md`（同步运行记录并升版 `0.95` → `0.96`，同步执行 `python tools/gen_docs_site.py`）
+- `docs/plan/status.md`（同步运行记录并升版 `0.95` → `0.96`，同步执行 `python tools/gen_docs_site.py`）
 - `.ai/task-cards/TC-0077-l2-limits-and-stack-probe.md`
 
 ## 3. 验收标准

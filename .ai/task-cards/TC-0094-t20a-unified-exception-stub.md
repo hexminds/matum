@@ -18,10 +18,10 @@ related_task: [T-20]
 
 ## 依据（原文引用）
 
-- `documents/plan/roadmap.md` T-20 ①（原文）：「① 0～31 号异常统一跳板（区分有/无 Error Code）与 `#PF`/`#GP`/`#DF` 寄存器/CR2 转储」。
-- `documents/plan/os-kernel-plan.md` T-20a 内容与范围（原文）：「在 `isr.asm` 落地 0～31 号 CPU 异常统一入口（区分无/有 Error Code 向量，统一压入 `InterruptFrame` 调用 `isr_dispatch`）；在 `kernel.mtm` 实现 `#DF`/`#GP`/`#PF` 捕获并向 COM1/VGA 打印 `VEC`/`ERR`/`RIP`/`RSP`/`CR2`」；验收标准（原文）：「Bochs 串口输出匹配异常向量号与故障地址，不发生静默 Triple Fault」。
-- `documents/03-requirements.md` FR-30 验收标准（原文，本轮将同步用例数）：「`tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 验收，C11 与 L2 各 3 条）」。
-- `documents/adr/0023-os-interrupt-and-mmio-primitives.md`（Accepted，2026-12-17）决策 1 之「OS 标准做法（推荐）」（原文）：「IDT 入口统一指向 `tatum` 编写（或 `#[naked]`）的统一跳板（`isr_common_stub`），按固定结构压入中断号、错误码与 15 个通用寄存器，再以 SysV/Win64 ABI 调用 Matum 编写的 `isr_dispatch(frame: pointer(InterruptFrame))`，返回后恢复现场并 `iretq`」。
+- `docs/plan/roadmap.md` T-20 ①（原文）：「① 0～31 号异常统一跳板（区分有/无 Error Code）与 `#PF`/`#GP`/`#DF` 寄存器/CR2 转储」。
+- `docs/plan/os-kernel-plan.md` T-20a 内容与范围（原文）：「在 `isr.asm` 落地 0～31 号 CPU 异常统一入口（区分无/有 Error Code 向量，统一压入 `InterruptFrame` 调用 `isr_dispatch`）；在 `kernel.mtm` 实现 `#DF`/`#GP`/`#PF` 捕获并向 COM1/VGA 打印 `VEC`/`ERR`/`RIP`/`RSP`/`CR2`」；验收标准（原文）：「Bochs 串口输出匹配异常向量号与故障地址，不发生静默 Triple Fault」。
+- `docs/03-requirements.md` FR-30 验收标准（原文，本轮将同步用例数）：「`tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 验收，C11 与 L2 各 3 条）」。
+- `docs/adr/0023-os-interrupt-and-mmio-primitives.md`（Accepted，2026-12-17）决策 1 之「OS 标准做法（推荐）」（原文）：「IDT 入口统一指向 `tatum` 编写（或 `#[naked]`）的统一跳板（`isr_common_stub`），按固定结构压入中断号、错误码与 15 个通用寄存器，再以 SysV/Win64 ABI 调用 Matum 编写的 `isr_dispatch(frame: pointer(InterruptFrame))`，返回后恢复现场并 `iretq`」。
 
 ## 变更级别与理由
 
@@ -30,13 +30,13 @@ L1（黄区）：只改 `tests/x64_os/` 测试资产（`isr.asm`、`kernel.mtm`�
 ## 加载的上下文
 
 - [x] AGENTS.md（含红区与不变量，来自上一会话）
-- [x] documents/plan/status.md（v0.104，全量 378/378，x64_os 6/6）
-- [x] documents/plan/roadmap.md（T-20 行，状态「待办」）
-- [x] documents/plan/os-kernel-plan.md（T-20a 切片 + §5 AI 接手 SOP）
-- [x] documents/03-requirements.md（FR-30）
-- [x] documents/07-traceability.md（FR-30 行）
-- [x] documents/adr/0023-os-interrupt-and-mmio-primitives.md
-- [x] documents/process/task-card.md（模板）
+- [x] docs/plan/status.md（v0.104，全量 378/378，x64_os 6/6）
+- [x] docs/plan/roadmap.md（T-20 行，状态「待办」）
+- [x] docs/plan/os-kernel-plan.md（T-20a 切片 + §5 AI 接手 SOP）
+- [x] docs/03-requirements.md（FR-30）
+- [x] docs/07-traceability.md（FR-30 行）
+- [x] docs/adr/0023-os-interrupt-and-mmio-primitives.md
+- [x] docs/process/task-card.md（模板）
 - [x] tests/x64_os/kernel/isr.asm
 - [x] tests/x64_os/kernel/kernel.mtm
 - [x] tests/x64_os/test.py
@@ -50,7 +50,7 @@ L1（黄区）：只改 `tests/x64_os/` 测试资产（`isr.asm`、`kernel.mtm`�
 - `tests/x64_os/test.py`（新增 `#UD`/`#PF` Bochs 用例，双前端各跑一组）
 - `.ai/task-cards/TC-0094-*.md`（本卡）
 - `.ai/sessions/SESSION-20261217-*.md`（交接记录，新建）
-- 受控文档（各 `+0.1`）：`documents/03-requirements.md`、`documents/07-traceability.md`、`documents/plan/roadmap.md`、`documents/plan/status.md`、`documents/plan/os-kernel-plan.md`
+- 受控文档（各 `+0.1`）：`docs/03-requirements.md`、`docs/07-traceability.md`、`docs/plan/roadmap.md`、`docs/plan/status.md`、`docs/plan/os-kernel-plan.md`
 
 ## 明确禁止
 
@@ -96,11 +96,11 @@ L1（黄区）：只改 `tests/x64_os/` 测试资产（`isr.asm`、`kernel.mtm`�
 
 ## 需要同步的文档
 
-- [x] `documents/plan/roadmap.md` — T-20 状态「待办」→「进行中（① 已达成，② ③ 待办）」
-- [x] `documents/plan/status.md` — 实测数字（全量 378→382、x64_os 6/6→10/10）+ TC-0094 摘要 + 工作区状态
-- [x] `documents/03-requirements.md` — FR-30 验收「C11 与 L2 各 3 条」→「各 5 条」
-- [x] `documents/07-traceability.md` — FR-30 行「后续任务 / 状态」补 T-20a（TC-0094）已落地
-- [x] `documents/plan/os-kernel-plan.md` — T-20a 切片标注达成（TC-0094）
+- [x] `docs/plan/roadmap.md` — T-20 状态「待办」→「进行中（① 已达成，② ③ 待办）」
+- [x] `docs/plan/status.md` — 实测数字（全量 378→382、x64_os 6/6→10/10）+ TC-0094 摘要 + 工作区状态
+- [x] `docs/03-requirements.md` — FR-30 验收「C11 与 L2 各 3 条」→「各 5 条」
+- [x] `docs/07-traceability.md` — FR-30 行「后续任务 / 状态」补 T-20a（TC-0094）已落地
+- [x] `docs/plan/os-kernel-plan.md` — T-20a 切片标注达成（TC-0094）
 
 ## 实际改动 / 偏离项（完成后填写）
 
@@ -114,7 +114,7 @@ L1（黄区）：只改 `tests/x64_os/` 测试资产（`isr.asm`、`kernel.mtm`�
 - 绿阶段：`.\test.ps1 -Category x64_os -NoReport` → **10/10**（C11 5/5 + L2 5/5）；`.\verify.ps1` → **382/382**；`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` → 12 模块 SHA256 固定点一致；`python tools/doc_version.py --check` → 0 error。
 
 **版本升级清单（各 +0.1，仅一轮）：**
-- `documents/03-requirements.md` 0.13→0.14；`documents/07-traceability.md` 0.31→0.32；`documents/plan/roadmap.md` 0.43→0.44；`documents/plan/status.md` 0.104→0.105；`documents/plan/os-kernel-plan.md` 0.1→0.2。
+- `docs/03-requirements.md` 0.13→0.14；`docs/07-traceability.md` 0.31→0.32；`docs/plan/roadmap.md` 0.43→0.44；`docs/plan/status.md` 0.104→0.105；`docs/plan/os-kernel-plan.md` 0.1→0.2。
 
 **偏离项：**
 - `ud2` 未按原「Shell 内联 `asm { ud2 }`」方案落地：L2 自举前端 `check_mnemonic` 白名单拒绝 `ud2`（C11 前端放行），故将 `ud2` 移入 `isr.asm` 作为 `trigger_ud()`、`kernel.mtm` 经 extern 调用，规避双前端 inline-asm 差异（仍在白名单内、不触碰编译器源码）。

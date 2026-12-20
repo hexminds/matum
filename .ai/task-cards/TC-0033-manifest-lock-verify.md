@@ -41,7 +41,7 @@ related_task: [T-16]
 
 ## 加载的上下文
 
-- [x] `documents/adr/0019-dependency-spec-and-lock-format.md` D1～D5
+- [x] `docs/adr/0019-dependency-spec-and-lock-format.md` D1～D5
 - [x] `src/manifest.h`（`Manifest` / `ManifestDep{alias, spec, line}`）、`src/lockfile.h`（`LockPackage`）
 - [x] `src/depspec.h`（`DepSpec{scheme, path, package_id, version_req, url, rev}`）
 - [x] `src/lockfile.c` 的块解析（`block_line` 已在作用域内，可直接落到结构体）
@@ -56,9 +56,9 @@ related_task: [T-16]
 - `CMakeLists.txt`（仅 `SOURCES` 追加 `depverify.c`）
 - `tests/depverify/`（新增套件：`test.ps1`、`meta.json`、`.toml` + `.lock` 素材）
 - `.ai/task-cards/README.md`、`.ai/task-cards/TC-0033-*.md`（本卡）
-- 受控文档：`documents/06-low-level-design.md` §7（CLI 加 `--verify-lock`）、
-  `documents/07-traceability.md`（FR-29 行）、`documents/plan/roadmap.md`（T-16 ① 收口）、
-  `documents/plan/status.md`（§1 测量、§3 用例数、§7 记录）
+- 受控文档：`docs/06-low-level-design.md` §7（CLI 加 `--verify-lock`）、
+  `docs/07-traceability.md`（FR-29 行）、`docs/plan/roadmap.md`（T-16 ① 收口）、
+  `docs/plan/status.md`（§1 测量、§3 用例数、§7 记录）
 
 ## 明确禁止
 
@@ -125,10 +125,10 @@ related_task: [T-16]
 
 ## 需要同步的文档
 
-- [x] `documents/06-low-level-design.md` §7 CLI 增加 `--verify-lock <lock>`
-- [x] `documents/07-traceability.md` FR-29 行（一致性校验已实现，T-16 ① 只读闭环）
-- [x] `documents/plan/roadmap.md` T-16 ① 标为只读部分闭环
-- [x] `documents/plan/status.md` §1 测量 / §3 用例数 / §7 收口记录
+- [x] `docs/06-low-level-design.md` §7 CLI 增加 `--verify-lock <lock>`
+- [x] `docs/07-traceability.md` FR-29 行（一致性校验已实现，T-16 ① 只读闭环）
+- [x] `docs/plan/roadmap.md` T-16 ① 标为只读部分闭环
+- [x] `docs/plan/status.md` §1 测量 / §3 用例数 / §7 收口记录
 
 ## 实际改动 / 偏离项（完成后填写）
 

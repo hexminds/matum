@@ -19,9 +19,9 @@ Implement Slice ② of T-16 (Four-Layer Code Organization Model):
 3. Support three-tier visibility (`private` / `package` / `public`, keeping `export` as a backward-compatible alias for `public`) across top-level functions, structs, enums, and globals.
 
 ## Basis (Verbatim References)
-- FR-29 Acceptance Criteria (`documents/03-requirements.md`):
+- FR-29 Acceptance Criteria (`docs/03-requirements.md`):
   > 「**当前状态：未实现**（`07-traceability.md` 标「缺口」，T-16 待办）。本行仅确立目标与验收方向，不得据此宣称可用。每个落地切片另开 ADR/任务卡，验收须含：Package 身份隔离同名 Namespace 的正例、循环依赖 `compile_error` 断言、可见性三层用例、固定点复验；源码语法沿用 `.mtm` + `function`/`let`」
-- Roadmap (`documents/plan/roadmap.md` T-16):
+- Roadmap (`docs/plan/roadmap.md` T-16):
   > `② Module 多源文件 + DAG + 三层可见性`
 - ADR: `ADR-0016` (Accepted — Four-Layer Architecture), `ADR-0018` (Accepted — Manifest Format & Parse Boundary).
 
@@ -30,11 +30,11 @@ Implement Slice ② of T-16 (Four-Layer Code Organization Model):
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/03-requirements.md`
-- [x] `documents/plan/roadmap.md`
-- [x] `documents/adr/0016-four-layer-package-architecture.md`
-- [x] `documents/adr/0018-package-manifest-format-and-parse-boundary.md`
-- [x] `documents/process/task-card.md`
+- [x] `docs/03-requirements.md`
+- [x] `docs/plan/roadmap.md`
+- [x] `docs/adr/0016-four-layer-package-architecture.md`
+- [x] `docs/adr/0018-package-manifest-format-and-parse-boundary.md`
+- [x] `docs/process/task-card.md`
 - [x] `src/manifest.h`, `src/module.h`, `src/module.c`, `src/tokens.h`, `src/ast.h`
 
 ## Allowed Files (Whitelist)
@@ -45,7 +45,7 @@ Implement Slice ② of T-16 (Four-Layer Code Organization Model):
 - `src/module.h`, `src/module.c`
 - `src/main.c`
 - `tests/` (new `multimod/` suite or extensions; existing `manifest/` and `modules/` tests must remain untouched and passing)
-- `documents/07-traceability.md`, `documents/plan/roadmap.md`, `documents/plan/status.md` (status sync upon completion)
+- `docs/07-traceability.md`, `docs/plan/roadmap.md`, `docs/plan/status.md` (status sync upon completion)
 
 ## Explicitly Forbidden
 - Do NOT break existing `manifest/` (15/15) or `modules/` (20/20) test cases.

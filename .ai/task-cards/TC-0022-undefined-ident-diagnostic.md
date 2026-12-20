@@ -35,8 +35,8 @@ related_task: []
 ## 加载的上下文
 
 - [x] AGENTS.md
-- [x] `documents/06-low-level-design.md` §6、§11
-- [x] `documents/03-requirements.md` FR-24、NFR-05/06
+- [x] `docs/06-low-level-design.md` §6、§11
+- [x] `docs/03-requirements.md` FR-24、NFR-05/06
 - [x] `.ai/bug-log.md` BUG-013
 - [x] `src/ir/irgen.c`（`lower_expr` 的全局回退路径，约 1027 行）、`src/module.c`（`resolve_value_symbol`）
 - [x] `matumc.mtm`（`glob_find` 的 6 处回退调用：1390/1401/1409/1444/1503/1580/1607/1706/2479/2602）
@@ -48,8 +48,8 @@ related_task: []
 - `matumc.mtm`（把 6 处 `l<0 → glob_find` 的回退收敛成一个 `sym_resolve()`，返回 局部/全局/函数/类型/未知）
 - `tests/datatypes/` 或新建 `tests/modules/` 下的 2 条 `compile_error` 用例（C 前端）
 - `tests/bootstrap/meta.json`、`tests/bootstrap/bootstrap_test`（stage1 侧 1～2 条同口径断言）
-- 受控文档：`documents/06-low-level-design.md`（§6 补一条"未声明标识符属语义错误"）、
-  `documents/07-traceability.md`（FR-24 行的用例列）
+- 受控文档：`docs/06-low-level-design.md`（§6 补一条"未声明标识符属语义错误"）、
+  `docs/07-traceability.md`（FR-24 行的用例列）
 - `.ai/bug-log.md`（BUG-013 转 `Fixed`）、`.ai/task-cards/README.md`、`.ai/sessions/` 新一篇
 
 ## 明确禁止
@@ -106,7 +106,7 @@ related_task: []
 | `matumc.mtm` | `load_ident` 增 `line` 形参（调用点传 `tok_line[tok_pos - 1]`）、尾部改报 `undefined symbol` 并置 `g_fatal`；新增 `print_pool_name()` |
 | `tests/modules/undefined_ident.mtm`、`undefined_ident_expr.mtm`、`tests/modules/test.ps1` | 2 条 `compile_error`，断言带 `文件名:行:` |
 | `tests/bootstrap/stage1_undefined_ident.mtm`、`tests/bootstrap/test.ps1` | stage1 侧 1 条同口径断言 |
-| `documents/06-low-level-design.md`（0.11→0.12）、`documents/07-traceability.md`（0.13→0.14）、`documents/plan/status.md`（0.35→0.36） | 诊断契约、FR-24 用例列、运行数字与固定点 |
+| `docs/06-low-level-design.md`（0.11→0.12）、`docs/07-traceability.md`（0.13→0.14）、`docs/plan/status.md`（0.35→0.36） | 诊断契约、FR-24 用例列、运行数字与固定点 |
 | `.ai/bug-log.md` | BUG-013 → `Fixed` |
 
 **证据**

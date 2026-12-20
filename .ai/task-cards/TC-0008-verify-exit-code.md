@@ -31,7 +31,7 @@ VERIFY OK
 | `build.ps1` | `& $TestScript` 之后**不看 `$LASTEXITCODE`**，末尾无条件 `exit 0` |
 | `verify.ps1` | 只看 `build.ps1` 的退出码 → 得到 0 → `VERIFY OK` |
 
-这条链是 `AGENTS.md`/`documents/process/ai-workflow.md` 里唯一的验证入口。它一旦假绿，前面所有「门禁全绿」的结论都失去意义——包括已经写进 `status.md` 的那些。
+这条链是 `AGENTS.md`/`docs/process/ai-workflow.md` 里唯一的验证入口。它一旦假绿，前面所有「门禁全绿」的结论都失去意义——包括已经写进 `status.md` 的那些。
 
 ## 目标
 
@@ -103,4 +103,4 @@ error: compilation failed (exit code -1)
 
 - 状态：`Done`（2026-11-15T17:20:00+08:00）
 - 验证：V1/V2/V4/V5 通过，V3 部分取证（输入侧已证）；修复后全量 130/130 + `VERIFY OK` + 退出码 0
-- 未提交：`build.ps1` 与 `.ai/`、`documents/` 一起待提交
+- 未提交：`build.ps1` 与 `.ai/`、`docs/` 一起待提交

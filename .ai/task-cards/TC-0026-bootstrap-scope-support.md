@@ -23,7 +23,7 @@ related_task: [T-16]
 
 - ADR-0017 D4：「`matumc.mtm`（自举前端）必须同步支持 `::` token 与解析；在它支持之前，宿主前端不得单独切换语法（I-12/RISK-01）」。
 - ADR-0017 D4：「固定点（I-05）比较的是 stage1/stage2 的 `.asm` SHA256，本 ADR 生效前不得改变任何现有用例的语义输出；迁移期间先以「双前端都能解析旧写法 + 新写法」过渡，再统一切换」。
-- `01-charter.md` I-05 / I-12；`documents/plan/risks.md` RISK-01。
+- `01-charter.md` I-05 / I-12；`docs/plan/risks.md` RISK-01。
 
 ## 变更级别与理由
 
@@ -33,7 +33,7 @@ ADR-0017 已 `Accepted`；本卡是 T-16 切片 S2，是后续存量迁移（TC-
 ## 加载的上下文
 
 - [x] AGENTS.md
-- [x] `documents/adr/0017-namespace-and-member-separators.md` D4
+- [x] `docs/adr/0017-namespace-and-member-separators.md` D4
 - [x] `matumc.mtm`（词法 `:413`、解析 `:1423` `:1619` `:1787` `:2565`、token 常量段 `:96` `:115`）
 - [x] `bootstrap.ps1`（stage0→stage2 全链与固定点 SHA256 比对）
 - [x] `tests/bootstrap/test.ps1`（stage1 侧同口径断言写法）
@@ -44,7 +44,7 @@ ADR-0017 已 `Accepted`；本卡是 T-16 切片 S2，是后续存量迁移（TC-
 - `matumc.mtm`（根，唯一手写源：新增 `TOK_SCOPE` 常量、词法 `::` 优先、解析器静态链）
 - `bootstrap/stage1.mtm`、`bootstrap/stage2.mtm`（由 `bootstrap.ps1` 从根 `matumc.mtm` 覆盖生成，不手改）
 - `tests/bootstrap/`：新增 stage1 侧 `::` 断言与旧写法迁移提示断言（含 `test.ps1`/`meta.json` 若需登记）
-- `documents/plan/status.md` §2（记录新固定点 SHA，一轮 +0.1）
+- `docs/plan/status.md` §2（记录新固定点 SHA，一轮 +0.1）
 
 ## 明确禁止
 
@@ -78,7 +78,7 @@ ADR-0017 已 `Accepted`；本卡是 T-16 切片 S2，是后续存量迁移（TC-
 
 ## 需要同步的文档
 
-- [ ] `documents/plan/status.md` §2 固定点 SHA 与决策记录
+- [ ] `docs/plan/status.md` §2 固定点 SHA 与决策记录
 
 ## 实际改动 / 偏离项（完成后填写）
 

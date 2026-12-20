@@ -21,7 +21,7 @@
 - `compiler/src/parser.mtm`
 - `compiler/src/codegen_x64.mtm`
 - `compiler/src/main.mtm`
-- `documents/plan/status.md`（同步运行记录并升版 `0.96` → `0.97`，同步执行 `python tools/gen_docs_site.py`）
+- `docs/plan/status.md`（同步运行记录并升版 `0.96` → `0.97`，同步执行 `python tools/gen_docs_site.py`）
 - `.ai/task-cards/TC-0078-l2-modules-alignment.md`
 
 ## 3. 验收标准

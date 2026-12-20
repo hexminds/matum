@@ -34,10 +34,10 @@ I-10 约束的是「语言行为、跨模块契约、后端接口」的变更，
 ## 加载的上下文
 
 - [x] `AGENTS.md`
-- [x] `documents/03-requirements.md`（NFR-05、FR-15/FR-27）
-- [x] `documents/06-low-level-design.md` §6 诊断契约
-- [x] `documents/07-traceability.md`（GAP-02 行）
-- [x] `documents/plan/roadmap.md`（T-08）、`documents/plan/status.md` §5
+- [x] `docs/03-requirements.md`（NFR-05、FR-15/FR-27）
+- [x] `docs/06-low-level-design.md` §6 诊断契约
+- [x] `docs/07-traceability.md`（GAP-02 行）
+- [x] `docs/plan/roadmap.md`（T-08）、`docs/plan/status.md` §5
 - [x] `matumc.mtm`（全局缓冲区、`lex`、`loc_add`/`glob_add`/`fn_add`、`out_append*`、`main`）
 - [x] `tests/bootstrap/test.ps1`（stage1 段的断言方式）
 
@@ -66,11 +66,11 @@ I-10 约束的是「语言行为、跨模块契约、后端接口」的变更，
 - `matumc.mtm`
 - `tests/bootstrap/test.ps1`
 - `tests/bootstrap/gen_limit_input.ps1`（新增，生成超限输入；产物放 `tests/_test_tmp`，不入库）
-- `documents/06-low-level-design.md`（新增自举前端资源上限表）
-- `documents/03-requirements.md`（NFR-05 验收列补一条）
-- `documents/07-traceability.md`（GAP-02 收窄）
-- `documents/plan/roadmap.md`（T-08 状态）
-- `documents/plan/status.md`
+- `docs/06-low-level-design.md`（新增自举前端资源上限表）
+- `docs/03-requirements.md`（NFR-05 验收列补一条）
+- `docs/07-traceability.md`（GAP-02 收窄）
+- `docs/plan/roadmap.md`（T-08 状态）
+- `docs/plan/status.md`
 - `.ai/task-cards/TC-0016-bootstrap-array-limits.md`、`.ai/task-cards/README.md`
 - `.ai/sessions/SESSION-20261117-04.md`
 

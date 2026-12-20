@@ -1,4 +1,4 @@
-// Owning containers (kernel layer L5, see documents/design/memory.md):
+// Owning containers (kernel layer L5, see docs/design/memory.md):
 //   ByteBuffer - owned, growable byte storage
 //   StrBuf     - owned, growable UTF-8 text (append validates UTF-8)
 //   Vec        - owned, growable array of usize (stopgap until generics)

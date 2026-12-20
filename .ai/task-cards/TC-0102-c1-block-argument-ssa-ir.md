@@ -29,7 +29,7 @@ related_task: [C1]
 - 约束 I-03：「类型推断/重载在 irgen 完成；SSA 构造亦在 irgen 完成，发射阶段不做数据流重建。」
 - FR-22 需求：「调试输出：`--tokens`、`--ast`、`--ir`，只输出输入文件产生的函数与全局变量」；验收：「三者可同时启用且互不干扰；测试运行器据此生成三份中间表示快照」。
 - FR-23 需求：「自举与固定点：`matumc.mtm` 可被 stage0 编译；stage1 与 stage2 汇编 SHA256 一致」。
-- 设计章节：`documents/06-low-level-design.md`（现行线性 TAC IR 契约）、`documents/design/next-gen-architecture.md`（Block-Argument SSA 蓝图）。
+- 设计章节：`docs/06-low-level-design.md`（现行线性 TAC IR 契约）、`docs/design/next-gen-architecture.md`（Block-Argument SSA 蓝图）。
 
 ## 3. 变更级别与理由
 
@@ -37,16 +37,16 @@ L3：引入平台无关 IR 的新表示层（I-02 约束对象），是编译器
 
 ## 4. 加载的上下文
 
-- [x] `documents/adr/0029-block-argument-ssa-ir.md`
-- [x] `documents/design/next-gen-architecture.md`
-- [x] `documents/plan/os-language-plan.md` §3 C1
-- [x] `documents/06-low-level-design.md`
-- [x] `documents/03-requirements.md`（FR-22、FR-23、NFR-01）
-- [x] `documents/01-charter.md`（I-02/I-03/I-05/I-06/I-10）
+- [x] `docs/adr/0029-block-argument-ssa-ir.md`
+- [x] `docs/design/next-gen-architecture.md`
+- [x] `docs/plan/os-language-plan.md` §3 C1
+- [x] `docs/06-low-level-design.md`
+- [x] `docs/03-requirements.md`（FR-22、FR-23、NFR-01）
+- [x] `docs/01-charter.md`（I-02/I-03/I-05/I-06/I-10）
 - [x] `src/ir/ir.h`（现行线性 IR 结构）
-- [x] `documents/process/task-card.md`（模板）
+- [x] `docs/process/task-card.md`（模板）
 - [x] `.ai/task-cards/TC-0101-*.md`（格式参考）
-- [x] `documents/process/ai-workflow.md`
+- [x] `docs/process/ai-workflow.md`
 - [x] `AGENTS.md`
 
 ## 5. 允许改动的文件（白名单）
@@ -59,7 +59,7 @@ L3：引入平台无关 IR 的新表示层（I-02 约束对象），是编译器
 - `tests/scripts/test_runner.ps1`（采集 `--ssa` dump 写入 results.json）
 - `tests/ir_ssa/`（新增套件与用例）
 - `tests/scripts/gen_html.js`（报告新增 SSA 折叠区，参照 IR 区块）
-- 受控文档与记录：`documents/07-traceability.md`、`documents/plan/status.md`、`documents/06-low-level-design.md`
+- 受控文档与记录：`docs/07-traceability.md`、`docs/plan/status.md`、`docs/06-low-level-design.md`
 
 ## 6. 明确禁止
 
@@ -102,9 +102,9 @@ L3：引入平台无关 IR 的新表示层（I-02 约束对象），是编译器
 
 ## 10. 需要同步的文档
 
-- [x] `documents/07-traceability.md`（FR-22 观察器扩展 / C1 首片状态）
-- [x] `documents/plan/status.md`（C1 切片进度、新测试数字）
-- [x] `documents/06-low-level-design.md`（登记 SSA 数据模型章节，标注「切片 1：数据结构」）
+- [x] `docs/07-traceability.md`（FR-22 观察器扩展 / C1 首片状态）
+- [x] `docs/plan/status.md`（C1 切片进度、新测试数字）
+- [x] `docs/06-low-level-design.md`（登记 SSA 数据模型章节，标注「切片 1：数据结构」）
 
 ## 11. 实际改动 / 偏离项（完成后填写）
 
@@ -117,7 +117,7 @@ L3：引入平台无关 IR 的新表示层（I-02 约束对象），是编译器
 - `tests/scripts/test_runner.ps1`：新增 `ssa_expect` 用例分支；`--ssa` dump 采集写入 `Ssa` 字段。
 - `tests/scripts/gen_html.js`：测试报告新增「块参数 SSA」折叠区。
 - `tests/ir_ssa/`（新增）：`test_ssa_probe.mtm`（if/else 探针输入）、`test.ps1`（`ssa_expect` 断言 `block`/`br`/`jump`/`%arg`/`ret`）、`meta.json`。
-- 受控文档：`documents/06-low-level-design.md`（§2.1 新增 SSA 数据模型 + §7 选项行 `--ssa` + §9 报告行）、`documents/07-traceability.md`（FR-22 行）、`documents/plan/status.md`（§1/§7）。
+- 受控文档：`docs/06-low-level-design.md`（§2.1 新增 SSA 数据模型 + §7 选项行 `--ssa` + §9 报告行）、`docs/07-traceability.md`（FR-22 行）、`docs/plan/status.md`（§1/§7）。
 - 顺手修复（BUG-020，非本卡白名单，经用户「顺手修复」授权）：`matumc.mtm` 15 处 `type` 参数名/引用 → `ty`（`add_token` → `tok_type`），函数名/数组名不动，恢复 bootstrap 固定点验证。
 
 **证据**：

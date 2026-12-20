@@ -21,7 +21,7 @@ related_task: [T-19]
 
 ## 依据
 
-- `documents/adr/0024-volatile-memory-access-builtins.md`（Accepted，2026-12-17 用户批准）。
+- `docs/adr/0024-volatile-memory-access-builtins.md`（Accepted，2026-12-17 用户批准）。
 - 红阶段实测（实现前）：`tests/os_primitives/` 11 条 C11 用例 0/11，主因
   `error: call to undeclared function 'volatile_write'`，证实内建尚不存在。
 - 先例：`address()` / `dereference()` 为 parser/irgen 特例；`IR_INTRINSIC` +
@@ -40,7 +40,7 @@ L2：新增语言内建与 IR 指令标志（改 IR 契约），有 ADR-0024；�
 - `tests/os_primitives/`（新建套件：`meta.json`、`test.ps1`、`test.py`、10 个 `.mtm` 用例）
 - `.ai/task-cards/TC-0092-*.md`（新建）
 - `.ai/sessions/SESSION-2026*.md`（新建）
-- `documents/06-low-level-design.md`、`03-requirements.md`、`07-traceability.md`、
+- `docs/06-low-level-design.md`、`03-requirements.md`、`07-traceability.md`、
   `plan/roadmap.md`、`plan/status.md`（version 各 +0.1）
 
 ## 明确禁止

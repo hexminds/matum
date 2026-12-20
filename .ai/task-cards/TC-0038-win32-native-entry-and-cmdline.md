@@ -7,7 +7,7 @@
 ## 级别与依据
 
 - **变更级别**：L2（修改后端与自举前端运行时契约）
-- **依据**：`documents/adr/0021-win64-crt-free-and-tatum-bootstrap.md`
+- **依据**：`docs/adr/0021-win64-crt-free-and-tatum-bootstrap.md`
 
 ## 目标
 

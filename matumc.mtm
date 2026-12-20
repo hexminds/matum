@@ -559,7 +559,7 @@ function dec_text(value: int, buf: char[]): void {
 
 // Emit the unified diagnostic prefix "<file>:<line>: error: " on stdout.
 // The file part is skipped when compiling from stdin (empty src_name).
-// See documents/06-low-level-design.md §6.
+// See docs/06-low-level-design.md §6.
 function diag_begin(line: int): void {
     if (src_name[0] != 0) {
         print_chars(src_name, 0);

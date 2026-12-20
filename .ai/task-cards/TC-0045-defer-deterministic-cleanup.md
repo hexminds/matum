@@ -18,7 +18,7 @@ Implement `defer <stmt>` / `defer { ... }` deterministic cleanup in Matum:
 2. Reject `return` inside `defer` and reject `break`/`continue` that attempt to jump out of a `defer` block.
 
 ## Basis
-- Next-Gen Architecture Blueprint (`documents/design/next-gen-architecture.md` v0.4 §3.5):
+- Next-Gen Architecture Blueprint (`docs/design/next-gen-architecture.md` v0.4 §3.5):
   > `defer executes cleanup in LIFO order on scope exit without C++ exception tables.`
 
 ## Change Level & Justification
@@ -26,7 +26,7 @@ Implement `defer <stmt>` / `defer { ... }` deterministic cleanup in Matum:
 
 ## Loaded Context
 - [x] `AGENTS.md`
-- [x] `documents/design/next-gen-architecture.md`
+- [x] `docs/design/next-gen-architecture.md`
 - [x] `src/tokens.h`, `src/ast.h`, `src/parser.c`, `src/ir/irgen.c`
 
 ## Allowed Files (Whitelist)
@@ -35,7 +35,7 @@ Implement `defer <stmt>` / `defer { ... }` deterministic cleanup in Matum:
 - `src/ast.h`, `src/ast.c`, `src/parser.c`
 - `src/ir/irgen.c`
 - `tests/defer/`
-- `documents/plan/status.md`
+- `docs/plan/status.md`
 
 ## Explicitly Forbidden
 - No runtime exception/unwinding tables; no target dialects in `src/ir/`.
@@ -58,4 +58,4 @@ Implement `defer <stmt>` / `defer { ... }` deterministic cleanup in Matum:
 ## Actual Changes / Deviations
 - Modified: `src/tokens.h`, `src/tokens.c`, `src/lexer.c`, `src/ast.h`, `src/ast.c`, `src/parser.c`, `src/ir/irgen.c`.
 - Added suite: `tests/defer/` (`meta.json`, `test.ps1`, `lifo_and_return.mtm`, `loop_break_continue.mtm`, `err_return_in_defer.mtm`, `err_break_escape.mtm`).
-- Synced `documents/plan/status.md` (`0.63 -> 0.64`).
+- Synced `docs/plan/status.md` (`0.63 -> 0.64`).
