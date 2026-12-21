@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.25
+version: 0.26
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -83,6 +83,7 @@ source_of_truth: true
 | [ADR-0031](./adr/0031-uefi-target.md) | UEFI 目标（`--target=uefi`）（Accepted） |
 | [ADR-0032](./adr/0032-unsafe-boundary.md) | `unsafe` 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用）（Accepted） |
 | [ADR-0033](./adr/0033-reference-types.md) | 引用类型 `ref(T)` / `mut ref(T)`、只读原始指针 `pointer(immut T)` 与 `const` 限定符（Proposed） |
+| [ADR-0034](./adr/0034-explicit-allocator-trait.md) | 显式分配器契约（`Allocator` trait 与静态单态化分派）（Proposed；ADR-0027 复审触发，未批准） |
 
 ### 3.2 计划与状态
 
