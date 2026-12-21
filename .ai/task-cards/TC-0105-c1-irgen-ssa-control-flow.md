@@ -2,7 +2,7 @@
 card_id: TC-0105
 title: C1 第四切片——irgen 直出 SSA（控制流与指针标量流：指针 + 调用 + 循环 + 逻辑短路）
 level: L3
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-20
 related_fr: [FR-22, FR-23]
@@ -106,24 +106,28 @@ L3：继续 ADR-0029 的 SSA 中间端架构性变更。本切片仍仅**新增*
 
 ## 9. 验收
 
-- [ ] 红阶段：先写用例并看到失败（`.\test.ps1 -Category ir_ssa -NoReport`：新 4 用例失败）
-- [ ] 绿阶段：实现后 `.\test.ps1 -Category ir_ssa -NoReport` 全绿；`.\test.ps1 -NoReport` 全量 **414/414**（原 410 + `ir_ssa` 新增 4）
-- [ ] `.\verify.ps1` **VERIFY OK**（文档门禁 0/0/0 + 全量 414/414）
-- [ ] `bootstrap` 固定点一致：`--ssa` 未开启时 stage1/stage2 汇编 SHA256 不变（切片零影响）
-- [ ] 受控文档已 `--bump` 且本卡只升一轮
-- [ ] 提示音：done
-- [ ] DoD 任务级清单全部勾选
+- [x] 红阶段：先写用例并看到失败（`.\test.ps1 -Category ir_ssa -NoReport`：新 4 用例失败）
+- [x] 绿阶段：实现后 `.\test.ps1 -Category ir_ssa -NoReport` 全绿；`.\test.ps1 -NoReport` 全量 **414/414**（原 410 + `ir_ssa` 新增 4）
+- [x] `.\verify.ps1` **VERIFY OK**（文档门禁 0/0/0 + 全量 414/414）
+- [x] `bootstrap` 固定点一致：`--ssa` 未开启时 stage1/stage2 汇编 SHA256 不变（切片零影响）
+- [x] 受控文档已 `--bump` 且本卡只升一轮
+- [x] 提示音：done
+- [x] DoD 任务级清单全部勾选
 
 ## 10. 需要同步的文档
 
-- [ ] `docs/07-traceability.md`（FR-22 观察器：`--ssa` 覆盖更新）
-- [ ] `docs/plan/status.md`（C1 切片进度、新测试数字 414）
-- [ ] `docs/06-low-level-design.md`（§2.1 标注「切片 4：控制流与指针标量流（指针/调用/循环/短路）」）
+- [x] `docs/07-traceability.md`（FR-22 观察器：`--ssa` 覆盖更新）
+- [x] `docs/plan/status.md`（C1 切片进度、新测试数字 414）
+- [x] `docs/06-low-level-design.md`（§2.1 标注「切片 4：控制流与指针标量流（指针/调用/循环/短路）」）
 
 ## 11. 实际改动 / 偏离项（完成后填写）
 
 ### 实际改动
-（待实现后填写）
+- **实现**：`src/ir/ssa.h`/`ssa.c` 的 `SsaInstr` 增 `SsaValue *args; int arg_count;` 字段，新增 `ssa_block_add_call` 构造器并在 `ssa_free_program` 逐指令释放 `args`；打印扩展 `call`/单操作数 `load_ind`/`lea`/`store_ind`/`ptr_add` 渲染。`src/ir/irgen.c` 的 `ssa_scalar_ok` 扩展指针/函数指针类型，补 `AST_NULL` 常量发射、`lower_unary` 的 `address`（`IR_LEA`）/`dereference`（`IR_LOAD_IND`）路径、`lower_binary` 指针比较/指针算术（`IR_PTR_ADD`）路径、`lower_deref_assign`（`IR_STORE_IND`）、`lower_cast` 指针↔整型、`lower_call`/`lower_call_expr`（`IR_CALL` 承载 N 实参）、`lower_while`（header/body/exit 三块结构 + 回边块参数 jump）、`lower_logical`（`&&`/`||` 分支式短路 + join 块参数合并结果值）、`lower_stmt` 的 `AST_CONTINUE`/`AST_BREAK` SSA jump；`GenCtx` 增循环 SSA 上下文字段（`while_ssa_header`/`while_ssa_exit`/`while_ssa_keys`）。
+- **测试**：`tests/ir_ssa/` 新增 `test_ssa_ptr`/`test_ssa_call`/`test_ssa_loop`/`test_ssa_shortcircuit` 4 条，`test.ps1` 登记 `ssa_expect` 断言。
+- **绿阶段**：`.\test.ps1 -Category ir_ssa -NoReport` **7/7**；`.\test.ps1 -NoReport` 全量 **414/414**；`.\verify.ps1` **VERIFY OK**（文档门禁 0/0/0 + 全量 414/414）。
+- **固定点**：`--ssa` 未开启时 stage1/stage2 汇编 SHA256 不变（`14553AE1…8DD047`），切片零影响。
+- **禁止项自查**：未引入 phi、未改后端、未退役线性 IR、未做优化 pass、未改 L2 前端、SSA 覆盖未越出本切片边界（结构体/数组/字符串值、字段访问、数组下标、`new`/`delete`、defer、asm、原子/易变仍不发射 SSA）。
 
 ### 偏离项
-（待实现后填写）
+- `SsaInstr` 结构扩展（增 `args`/`arg_count`）与 `ssa_block_add_instr` 调用点变化属计划内（§6 已明示），未修改既有测试期望值以放宽断言；无其他偏离。

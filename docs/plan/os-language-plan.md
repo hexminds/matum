@@ -1,7 +1,7 @@
 ---
 title: Matum 语言/编译器层 OS/Shell 支撑能力开发计划
 doc_id: OS_LANG_PLAN
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -53,10 +53,10 @@ source_of_truth: false
 
 | # | 缺口 | 说明 |
 | --- | --- | --- |
-| C1 | Block-Argument SSA IR + 寄存器分配 + 优化遍（内联/DCE/常量折叠/`.mtmi` 跨模块内联） | 当前 mutable-slot TAC、无优化、无寄存器分配（栈槽）；ADR-0029 已 Accepted（2026-12-19，块参数 SSA + `irgen` 直接生成 + lower 到基本块/jump），实现待开卡 |
+| C1 | Block-Argument SSA IR + 寄存器分配 + 优化遍（内联/DCE/常量折叠/`.mtmi` 跨模块内联） | 当前 mutable-slot TAC、无优化、无寄存器分配（栈槽）；ADR-0029 已 Accepted（2026-12-19，块参数 SSA + `irgen` 直接生成 + lower 到基本块/jump），`--ssa` 块参数 SSA IR 观察器四切片已落地（TC-0102 数据结构 + 观察器、TC-0103 `irgen` 直出、TC-0104 标量完备化、TC-0105 控制流与指针标量流）；寄存器分配、lower 到基本块/jump 与优化遍待开卡 |
 | C2 | 标准库三层 `core`/`alloc`/`std` | `alloc` 层显式 Allocator 容器；当前 stdlib 扁平；ADR-0030 已 Accepted（2026-12-19，三层结构 + 显式 import + `String` 迁 `core`），T-16 ④ 命名空间与 Runtime 分离待实现 |
 | C3 | UEFI 目标 `x86_64-unknown-uefi` | 当前仅 x64-freestanding / win64 / 8086-rom；ADR-0031 已 Accepted（2026-12-19，`--target=uefi` 产 PE32+ `.efi`，入口 `EfiMain(handle, system_table)`，Microsoft x64 调用约定），实现待开卡 |
-| C4 | `unsafe` 边界 + 局部逃逸分析 | 显式区隔指针解引用/整数转指针/FFI/asm；防返回局部栈引用；ADR-0032 已 Accepted（2026-12-19，显式 `unsafe` 块/函数标记，不引入 borrow checker），实现待开卡 |
+| C4 | `unsafe` 边界 + 局部逃逸分析 | 显式区隔指针解引用/整数转指针/FFI/asm；防返回局部栈引用；ADR-0032 已 Accepted（2026-12-19，显式 `unsafe` 块/函数标记，不引入 borrow checker），TC-0106 显式 `unsafe` 边界（块/函数标记 + 六类操作上下文检查，双前端同步）已落地；局部逃逸分析待开卡 |
 | C5 | 引用类型 `ref(T)`/`mut ref(T)`、只读原始指针 `pointer(immut T)` 与通用 `const` 限定符 | 四类别名（`ref`/`mut ref`/`pointer(T)`/`pointer(immut T)`）+ 写透禁止（纯类型检查）+ `const`/`immut` 正交 + cast 宽化/窄化 + `borrow`/`borrow_mut` 创建语法 + 引用解引用安全边界 + 重绑定语义；ADR-0033 已 Accepted（2026-12-21），TC-0107 第一切片 + TC-0108 第二切片（决策 8/9/10）已交付 |
 
 ## 4. 分阶段计划与依赖

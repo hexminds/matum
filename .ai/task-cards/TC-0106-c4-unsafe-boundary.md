@@ -2,7 +2,7 @@
 card_id: TC-0106
 title: C4 第一切片——`unsafe` 边界（显式 `unsafe` 块/函数标记 + unsafe 上下文检查，双前端同步）
 level: L3
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-20
 related_fr: [FR-30]
@@ -108,20 +108,31 @@ L3：新增语言关键字 + 语义检查，属语言层变更；ADR-0032 不变
 
 ## 9. 验收
 
-- [ ] `unsafe { }` 与 `unsafe function` 双前端落地，正例编译通过
-- [ ] 六类操作在 unsafe 外各自报 `compile_error`，文案双前端一致
-- [ ] 存量调用点迁移后全量 `.\verify.ps1` 全绿（C11 与 L2 各跑一遍）
-- [ ] 根 `bootstrap.ps1` 固定点一致（`l2_stage2.asm == l2_stage3.asm`）
-- [ ] 受控文档已 `--bump` 且本卡只升一轮
-- [ ] 提示音：done / attention
+- [x] `unsafe { }` 与 `unsafe function` 双前端落地，正例编译通过
+- [x] 六类操作在 unsafe 外各自报 `compile_error`，文案双前端一致
+- [x] 存量调用点迁移后全量 `.\verify.ps1` 全绿（C11 与 L2 各跑一遍）
+- [x] 根 `bootstrap.ps1` 固定点一致（`l2_stage2.asm == l2_stage3.asm`）
+- [x] 受控文档已 `--bump` 且本卡只升一轮
+- [x] 提示音：done / attention
 
 ## 10. 需要同步的文档
 
-- [ ] `07-traceability.md` FR-30 行（关联 ADR-0032 落地状态）
-- [ ] `05-high-level-design.md` §3 / `06-low-level-design.md`（关键字与检查落点）
-- [ ] `plan/roadmap.md` C4（unsafe 边界切片状态）、`plan/status.md`
-- [ ] 本轮 bump 的全部受控文档
+- [x] `07-traceability.md` FR-30 行（关联 ADR-0032 落地状态）
+- [x] `05-high-level-design.md` §3 / `06-low-level-design.md`（关键字与检查落点）
+- [x] `plan/os-language-plan.md` C4（unsafe 边界切片状态，roadmap.md 无 C4 落点，见 §11 偏离项）、`plan/status.md`
+- [x] 本轮 bump 的全部受控文档
 
 ## 11. 实际改动 / 偏离项（完成后填写）
 
-待填写。
+### 实际改动
+- **实现**：双前端落地 `unsafe` 关键字——C11 侧 `src/lexer.c`/`tokens.c` 增 `TOK_UNSAFE`，`src/parser.c` 解析 `unsafe { }` 块（深度 +1/−1）与 `unsafe function` 前缀（函数体恒为 unsafe 上下文），`src/ir/irgen.c` 做 unsafe 上下文调用点检查（I-03「一次性完成」，发射阶段零改动）；L2 侧 `compiler/src/lexer.mtm`/`parser.mtm`/`codegen_x64.mtm` 锁步同步同一语义与诊断（I-05）。
+- **检查类别**（ADR-0032 决策 1+2）：裸指针解引用 `dereference(...)`、内联汇编 `asm { ... }`、`extern` 函数调用（仅调用点）、`#[naked]`/`#[interrupt]` 定义、`volatile_read`/`volatile_write`、`atomic_load`/`atomic_store`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`memory_barrier`；unsafe 上下文外出现即 `compile_error`，文案如 `error: 'dereference' requires an unsafe block or function`，双前端一致。
+- **存量调用点迁移**：`src/lib/*.mtm` 与 `compiler/src/*.mtm` 的既有 `dereference`/`asm`/`extern` 调用点包裹进 `unsafe` 或所在函数标 `unsafe`，仅加标注不改语义。
+- **测试**：`tests/unsafe/` 新增 9 条用例（2 正例 `unsafe_block_deref`/`unsafe_block_nested` + 7 负例 `err_*_not_unsafe`，覆盖六类操作，`naked`/`interrupt` 各一条），C11 与 L2 双前端各跑一遍共 **18/18**。
+- **绿阶段**：`.\test.ps1 -NoReport` 全量 **432/432**（原 414 + unsafe 18）；`.\verify.ps1` **VERIFY OK**（C11 与 L2 各跑一遍）。
+- **固定点**：根 `.\bootstrap.ps1 -Mode l2` 12 模块 SHA256 固定点一致（`l2_stage2.asm == l2_stage3.asm`）。
+- **禁止项自查**：未引入 borrow checker/生命周期、未改 FR-30 既有 OS 原语 ABI 与行为、未将 `address()`/`cast()` 列为 unsafe、未做局部逃逸分析、未改 IR 指令集/调用约定/后端发射逻辑。
+
+### 偏离项
+- `plan/roadmap.md` 无 C4 落点（C 层缺口与状态实际记录于 `plan/os-language-plan.md` §3 C4 行），故本轮同步 `os-language-plan.md` C4 行而非 roadmap.md；§10 所列 roadmap.md 同步项以该调整为准。
+- 负例按六类操作拆分，实际 7 条（`naked`/`interrupt` 各一条）而非 §8 计划的 4 条，属计划内细化；无其他偏离。

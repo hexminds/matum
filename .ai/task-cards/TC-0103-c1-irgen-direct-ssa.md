@@ -2,7 +2,7 @@
 card_id: TC-0103
 title: C1 第二切片——irgen 直出 SSA（双发射，受控子集）
 level: L3
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-19
 related_fr: [FR-22, FR-23]
@@ -85,19 +85,19 @@ L3：继续 ADR-0029 的 SSA 中间端架构性变更（I-02 约束对象）。�
 
 ## 9. 验收
 
-- [ ] 红阶段：先写用例并看到失败（`.\test.ps1 -Category ir_ssa -NoReport`：`ir_ssa/test_ssa_real_if` 失败，`@main` 缺失）
-- [ ] 绿阶段：实现后 `.\test.ps1 -Category ir_ssa -NoReport` 全绿；`.\test.ps1 -NoReport` 全量 **409/409**（原 408 + `ir_ssa` 新增 1）
-- [ ] `.\verify.ps1` **VERIFY OK**（文档门禁 0/0/0 + 全量 409/409）
-- [ ] `bootstrap` 固定点一致：`--ssa` 未开启时 stage1/stage2 汇编 SHA256 不变（切片零影响）
-- [ ] 受控文档已 `--bump` 且本卡只升一轮
-- [ ] 提示音：done
-- [ ] DoD 任务级清单全部勾选
+- [x] 红阶段：先写用例并看到失败（`.\test.ps1 -Category ir_ssa -NoReport`：`ir_ssa/test_ssa_real_if` 失败，`@main` 缺失）
+- [x] 绿阶段：实现后 `.\test.ps1 -Category ir_ssa -NoReport` 全绿；`.\test.ps1 -NoReport` 全量 **409/409**（原 408 + `ir_ssa` 新增 1）
+- [x] `.\verify.ps1` **VERIFY OK**（文档门禁 0/0/0 + 全量 409/409）
+- [x] `bootstrap` 固定点一致：`--ssa` 未开启时 stage1/stage2 汇编 SHA256 不变（切片零影响）
+- [x] 受控文档已 `--bump` 且本卡只升一轮
+- [x] 提示音：done
+- [x] DoD 任务级清单全部勾选
 
 ## 10. 需要同步的文档
 
-- [ ] `docs/07-traceability.md`（FR-22 观察器：`--ssa` 真实直出 / C1 第二片状态）
-- [ ] `docs/plan/status.md`（C1 切片进度、新测试数字）
-- [ ] `docs/06-low-level-design.md`（§2.1 标注「切片 2：irgen 直出（受控子集）」）
+- [x] `docs/07-traceability.md`（FR-22 观察器：`--ssa` 真实直出 / C1 第二片状态）
+- [x] `docs/plan/status.md`（C1 切片进度、新测试数字）
+- [x] `docs/06-low-level-design.md`（§2.1 标注「切片 2：irgen 直出（受控子集）」）
 
 ## 11. 实际改动 / 偏离项（完成后填写）
 
