@@ -7171,8 +7171,10 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.loc_tflags = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_fn_ret = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_fn_ret = cast(pointer(i32), malloc(8192 * 4));
-    cg.loc_fn_node = cast(pointer(ast::AstNode), malloc(8192 * 8));
-    cg.glob_fn_node = cast(pointer(ast::AstNode), malloc(8192 * 8));
+    /* pointer(ast::AstNode) 指针算术按 size_of(ast::AstNode) 缩放，容量 8192 个节点，
+     * 必须按 8192 * size_of(ast::AstNode) 字节分配（BUG-027）。 */
+    cg.loc_fn_node = cast(pointer(ast::AstNode), malloc(cast(usize, 8192) * size_of(ast::AstNode)));
+    cg.glob_fn_node = cast(pointer(ast::AstNode), malloc(cast(usize, 8192) * size_of(ast::AstNode)));
     cg.loc_count = 0;
     cg.next_slot = 0;
 

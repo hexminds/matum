@@ -477,11 +477,25 @@
 
 ---
 
+### BUG-027 L2 自举前端 `loc_fn_node`/`glob_fn_node` 按 `pointer(ast::AstNode)` 缩放但按 8 字节/项分配，746 个全局起堆越界
+
+- **发现时间**：`2026-12-21T23:58:00+08:00`
+- **位置**：`compiler/src/codegen_x64.mtm` `emit_unit_mod` 初始化 `cg.loc_fn_node`/`cg.glob_fn_node`（`malloc(8192 * 8)`）；写点 `dereference(cg.glob_fn_node + gi)`（注册）与 `dereference(cg.loc_fn_node + idx)`（局部）
+- **现象**：L2 自举编译器编译 `tests/limits/test_many_symbols.mtm` 段错误（`exit 139` / Windows `0xC0000005`）。最小化 `let gN: i32;` 生成 0..N：N≤745 正常；N=746 起 `.data` 中部分全局标签变空或变成 `le`/`let`，引用解析也失效（`g2 = 5` 退化为无 `lea` 的悬空 `pop rcx`）；N 增大时坏项数线性增长（坏标签对数 = N-745，封顶 36 对，步长 22）。
+- **判定**：**代码缺陷**（堆越界写）。`pointer(ast::AstNode)` 的 `+ idx` 按 `size_of(ast::AstNode)`（88 字节）缩放，`8192 * 8` 只容纳 744 个节点；第 746 个全局索引 745 越界写 24 字节，踩坏相邻 `glob_lens[2..3]`（L2 运行时 HeapAlloc 布局）。C11 构建的 `l2_stage1.exe` 编译同一输入正常，L2 构建的 `l2_stage2/3` 复现；临时插桩打印首次异常写落在 `gi=745` 的 `glob_fn_node` 写入处。
+- **影响**：中。L2 前端编译任何 ≥746 个全局变量或同量级函数类型节点的源文件都会踩堆（符号表损坏/崩溃），`verify.ps1 -Bootstrap` 的 L2 复验因此永远失败一条；C11 前端不受影响。
+- **修法**：两处分配改为 `malloc(cast(usize, 8192) * size_of(ast::AstNode))`（容量语义 8192 个节点不变）；仅改分配大小，不改字段类型与其它表。
+- **状态**：`Fixed`（TC-0120，`2026-12-22T00:12:36+08:00`）
+- **修复**：`compiler/src/codegen_x64.mtm` 两行分配按 `size_of(ast::AstNode)` 缩放并加 BUG-027 注释。红阶段：L2 `limits` 4/5（`test_many_symbols` 段错误 `exit 139`），`g746` 输出空标签；绿阶段：`limits` 5/5，`test_many_symbols` 输出 `7 4999 4999 4999`，`g746`/`g750`/`g1000` 异常标签 0；L2 自举固定点 12 模块 SHA256 一致；`verify.ps1` `VERIFY OK` 469/469（三项文档门禁 0 error）；L2 全量 **409/427**（较修复前 408/427 增 1 条通过，剩 18 条既有差异：`ir_ssa` 14、`functions` 3、`basics/scope_token_lex` 1，无新增失败）。
+- **关联**：TC-0120（修复）、TC-0119（`verify.ps1 -Bootstrap` 暴露入口）、FR-27、FR-33、T-08、BUG-011（Windows 大帧相关背景）
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
