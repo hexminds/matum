@@ -587,10 +587,23 @@ static ASTNode *parse_trait_decl(Parser *p) {
     ASTNode *decl = ast_new_trait_decl(name->literal);
     decl->line = kw->line;
 
-    if (p->trait_name_count < PARSER_MAX_TRAITS)
+    /* ADR-0035 决策 7：重复 trait 名报 compile_error；不重复登记。 */
+    int duplicate_trait = 0;
+    for (int ti = 0; ti < p->trait_name_count; ti++) {
+        if (strcmp(p->trait_names[ti], name->literal) == 0) {
+            duplicate_trait = 1;
+            break;
+        }
+    }
+    if (duplicate_trait) {
+        diag_error(p->path, name->line, 0, "duplicate trait '%s'", name->literal);
+        p->had_error = 1;
+    } else if (p->trait_name_count < PARSER_MAX_TRAITS) {
         p->trait_names[p->trait_name_count++] = strdup(name->literal);
-    else
+    } else {
         diag_error(p->path, name->line, 0, "too many traits");
+        p->had_error = 1;
+    }
 
     expect(p, TOK_LBRACE, "{");
     while (current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {

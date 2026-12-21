@@ -1,0 +1,94 @@
+// tests/allocator/test_trait_full_allocator_arena.mtm — TC-0122 正例：
+// Allocator 完整签名族（alloc_raw + free_raw / Sized Free）+ 纯用户态 Arena 参考实现
+// ADR-0034 决策 1/5、ADR-0035 决策 1/4/5
+
+type Result(T, E) = struct {
+    ok: T;
+    error: E;
+};
+
+trait Allocator {
+    function alloc_raw(size: usize, align: usize): Result(pointer(byte), i32);
+    function free_raw(p: pointer(byte), size: usize, align: usize): void;
+}
+
+/* 纯用户态 Arena 状态：共享游标 + 容量 + 释放记账，无 OS/物理页依赖。 */
+struct ArenaState {
+    base: pointer(byte);
+    cap: usize;
+    cursor: usize;
+    freed_blocks: i32;
+    freed_bytes: usize;
+}
+
+struct Arena {
+    state: pointer(ArenaState);
+}
+
+unsafe function alloc_raw(a: Arena, size: usize, align: usize): Result(pointer(byte), i32) {
+    let st: pointer(ArenaState) = a.state;
+    let r: Result(pointer(byte), i32);
+    r.ok = null;
+    r.error = 1;
+    let cur: usize = st.cursor;
+    let al: usize = align;
+    if (al == 0) { al = 1; }
+    let pad: usize = (al - (cur % al)) % al;
+    let aligned: usize = cur + pad;
+    if (aligned + size > st.cap) {
+        return r;
+    }
+    st.cursor = aligned + size;
+    r.ok = st.base + aligned;
+    r.error = 0;
+    return r;
+}
+
+unsafe function free_raw(a: Arena, p: pointer(byte), size: usize, align: usize): void {
+    let st: pointer(ArenaState) = a.state;
+    st.freed_blocks = st.freed_blocks + 1;
+    st.freed_bytes = st.freed_bytes + size + align;
+}
+
+/* 约束泛型函数只经 trait 方法访问分配器，静态单态化为直接 call。 */
+function arena_alloc(A: Allocator)(a: A, n: usize): Result(pointer(byte), i32) {
+    return alloc_raw(a, n, 8);
+}
+
+function arena_free(A: Allocator)(a: A, p: pointer(byte), n: usize): void {
+    free_raw(a, p, n, 8);
+}
+
+unsafe function main(): i32 {
+    let buf: byte[64];
+    let st: ArenaState;
+    st.base = address(buf[0]);
+    st.cap = 64;
+    st.cursor = 0;
+    st.freed_blocks = 0;
+    st.freed_bytes = 0;
+    let a: Arena;
+    a.state = address(st);
+
+    let r1: Result(pointer(byte), i32) = arena_alloc(a, 1);
+    let r2: Result(pointer(byte), i32) = arena_alloc(a, 8);
+    if (r1.error != 0 || r2.error != 0) {
+        println(99);
+        return 0;
+    }
+    dereference(r1.ok) = 7;
+    dereference(r2.ok) = 9;
+    println(dereference(r1.ok));   // 7
+    println(dereference(r2.ok));   // 9
+    println(st.cursor);            // 16：1 字节后按 8 字节对齐补齐
+
+    let r3: Result(pointer(byte), i32) = arena_alloc(a, 100);
+    println(r3.error);             // 1：超出容量返回错误码
+    println(st.cursor);            // 16：失败不推进游标
+
+    arena_free(a, r1.ok, 1);
+    arena_free(a, r2.ok, 8);
+    println(st.freed_blocks);      // 2
+    println(st.freed_bytes);       // (1 + 8) + (8 + 8) = 25
+    return 0;
+}

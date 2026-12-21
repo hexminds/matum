@@ -1,4 +1,4 @@
-﻿# tests/allocator/test.ps1 — TC-0116: trait 声明 / A: Trait 约束 / 静态单态化分派
+﻿# tests/allocator/test.ps1 — TC-0116 / TC-0122: trait 声明 / A: Trait 约束 / 静态单态化分派 / 完整签名族
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""
@@ -50,6 +50,42 @@ $TestCases = @(
         Type = "compile_error"
         ExpectErrors = "cannot be used as a type"
     }
+    @{
+        Name         = "allocator/test_trait_full_allocator_arena"
+        File         = "tests/allocator/test_trait_full_allocator_arena.mtm"
+        Type         = "run"
+        ExpectOutput = "7`n9`n16`n1`n16`n2`n25"
+    }
+    @{
+        Name         = "allocator/test_trait_two_allocators"
+        File         = "tests/allocator/test_trait_two_allocators.mtm"
+        Type         = "run"
+        ExpectOutput = "25`n1026"
+    }
+    @{
+        Name         = "allocator/test_trait_two_type_params"
+        File         = "tests/allocator/test_trait_two_type_params.mtm"
+        Type         = "run"
+        ExpectOutput = "2029"
+    }
+    @{
+        Name         = "allocator/err_duplicate_trait"
+        File         = "tests/allocator/err_duplicate_trait.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "duplicate trait 'Allocator'"
+    }
+    @{
+        Name         = "allocator/err_missing_free_raw"
+        File         = "tests/allocator/err_missing_free_raw.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "does not implement trait 'Allocator': missing 'free_raw' with matching signature"
+    }
+    @{
+        Name         = "allocator/err_free_raw_sized_mismatch"
+        File         = "tests/allocator/err_free_raw_sized_mismatch.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "does not implement trait 'Allocator': missing 'free_raw' with matching signature"
+    }
 )
 
-return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Allocator trait v1 slice 1"
+return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Allocator trait v1 slice 1+2"

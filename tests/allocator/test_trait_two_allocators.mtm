@@ -1,0 +1,58 @@
+// tests/allocator/test_trait_two_allocators.mtm — TC-0122 正例：
+// 两个类型实现同一 Allocator trait，泛型调用各自静态分派到本类型实现
+
+type Result(T, E) = struct {
+    ok: T;
+    error: E;
+};
+
+trait Allocator {
+    function alloc_raw(size: usize, align: usize): Result(pointer(byte), i32);
+    function free_raw(p: pointer(byte), size: usize, align: usize): void;
+}
+
+struct Arena {
+    tag: i32;
+}
+
+struct Pool {
+    tag: i32;
+}
+
+function alloc_raw(a: Arena, size: usize, align: usize): Result(pointer(byte), i32) {
+    let r: Result(pointer(byte), i32);
+    r.ok = null;
+    r.error = a.tag + size + align;
+    return r;
+}
+
+function free_raw(a: Arena, p: pointer(byte), size: usize, align: usize): void {
+    a.tag = a.tag + size;
+}
+
+function alloc_raw(p: Pool, size: usize, align: usize): Result(pointer(byte), i32) {
+    let r: Result(pointer(byte), i32);
+    r.ok = null;
+    r.error = p.tag + 1000 + size + align;
+    return r;
+}
+
+function free_raw(p: Pool, q: pointer(byte), size: usize, align: usize): void {
+    p.tag = p.tag + size * 2;
+}
+
+function dispatch(A: Allocator)(a: A, n: usize): i32 {
+    let r: Result(pointer(byte), i32) = alloc_raw(a, n, 8);
+    free_raw(a, r.ok, n, 8);
+    return r.error;
+}
+
+function main(): i32 {
+    let a: Arena;
+    a.tag = 1;
+    let p: Pool;
+    p.tag = 2;
+    println(dispatch(a, 16));   // 1 + 16 + 8 = 25
+    println(dispatch(p, 16));   // 2 + 1000 + 16 + 8 = 1026
+    return 0;
+}

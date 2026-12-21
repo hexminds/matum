@@ -535,11 +535,54 @@
 
 ---
 
+### BUG-031 C11 跨模块 trait 实现匹配失败（模块重命名未覆盖 trait 声明与实现函数名）
+
+- **发现时间**：2026-12-22T01:07:03+08:00
+- **位置**：`src/module.c` `rename_top_level_declarations`（无 `AST_TRAIT_DECL` 分支）；`src/ir/irgen.c` `trait_impl_has_method`
+- **现象**：`module demo.alloc;` 中定义 `trait Allocator { ... }`、`export struct Arena` 并导出 `alloc_raw(a: Arena, ...)`，调用方模块 `import "alloclib"` 后报：
+  `probe_use_mod.mtm:14: error: type 'demo_alloc__Arena' does not implement trait 'Allocator': missing 'alloc_raw' with matching signature`
+- **判定**：**代码缺陷**（跨模块 trait 实现缺口）。模块重命名把顶层实现函数 `alloc_raw` 改写为 `demo_alloc__alloc_raw`，而 `trait_impl_has_method` 仍按未改写的 trait 方法名比对；`rename_top_level_declarations` 也未处理 `AST_TRAIT_DECL`（trait 方法签名中的模块内类型/别名引用未重写、trait 名未按模块符号规范化）。
+- **影响**：中。`Allocator`/`Arena` 无法落入 `alloc` 层标准库模块供其它模块消费；单文件内 trait 契约不受影响（`tests/allocator/` 12/12 双前端通过）。
+- **修法**：模块重命名与符号收集覆盖 `AST_TRAIT_DECL`（trait 名/方法签名类型引用），并让 `trait_impl_has_method` 在规范化后的符号表内匹配实现函数名；另开任务卡处理。
+- **状态**：`Open`
+- **关联**：TC-0122（发现于第二刀调研）、FR-33、ADR-0035
+
+---
+
+### BUG-032 L2 跨模块导出泛型未实例化 / 结构体按值返回缺 sret 约定
+
+- **发现时间**：2026-12-22T01:07:03+08:00
+- **位置**：`compiler/src/main.mtm`（分单元编译，`.mtmi` 只写不读）、`compiler/src/codegen_x64.mtm`（跨单元调用点无被调函数签名）
+- **现象**：
+  1. 导出泛型函数跨模块调用：`probe_use_mod.mtm` 用 L2 编译报 `tatum-link: error[LK005]: undefined symbol 'arena_alloc'`（模板仅在本单元登记，调用方单元未实例化/发射实例）。
+  2. 跨模块结构体按值返回：`module demo.lib3; export struct Box ...; export function make(v: i32): Box`，调用方 `let b: Box = make(7);` 编译链接成功但运行段错误（生成汇编显示调用方按普通单参约定 `mov rcx, 7` 调用，被调方 `make` 把 `rcx` 当隐藏 sret 指针、`rdx` 当 `v`，返回写向非法地址）。同型结构体按值**传参**与标量返回正常。
+- **判定**：**代码缺陷**（L2 多模块编译契约缺口）。分单元编译但无被调方签名元数据交换（`.mtmi` 仅写出未读取），调用方按未知外部函数约定降级。
+- **影响**：中。阻塞 `alloc` 层模块化参考实现（跨模块 trait + `Result` 结构体返回）在 L2 的等价验收（I-05）；simple 跨模块标量/结构体传参正常。
+- **修法**：L2 跨单元读取 `.mtmi`（或等价签名表）获取导出函数返回/参数结构体契约并用于调用点 lowering；导出泛型模板需在调用方单元实例化。另开任务卡处理。
+- **状态**：`Open`
+- **关联**：TC-0122（发现于第二刀调研）、FR-33、FR-29、I-05
+
+---
+
+### BUG-033 L2 泛型函数返回参数化类型（`Result(T,E)` 等）时模板标记被类型使用点覆盖
+
+- **发现时间**：2026-12-22T01:07:03+08:00
+- **位置**：`compiler/src/parser.mtm` `parse_type_into`（解析 `Name(...)` 类型实参时无条件写 `np.gen_role = 2`，覆盖 `FUNC_DEF` 的模板标记 `gen_role = 3`）
+- **现象**：`function alloc(A: Allocator)(a: A, n: usize): Result(pointer(byte), i32) { return alloc_raw(a, n, 8); }` 在 L2 编译报 `struct type mismatch in argument 1: expected 'Arena', got 'non-struct'`；C11 同源正常。泛型函数返回普通 `struct` 或返回 `i32` 时正常，仅当返回类型为参数化类型使用点（`Result(...)`）触发。
+- **判定**：**代码缺陷**。`AST_FUNC_DEF` 的 `gen_role=3` 被返回类型使用点的 `gen_role=2` 覆盖，模板随后被单态化 pass 当作普通使用点清成 `gen_role=0` 并直接发射（参数 `A` 解不出结构体，trait 调用实参变 `non-struct`）；同时模板单态化失效。
+- **影响**：中。trait 方法按契约返回 `Result(T,E)`，任何返回 `Result` 的约束泛型包装函数在 L2 都无法编译；直接调用 `Result`-返回的泛型函数在未使用受约束参数时还会静默按普通函数发射（潜在误编译）。
+- **修法**：`AstNode` 增加 `ret_use_lb`/`ret_use_rb` 字段记录模板返回类型的参数化使用点，`parse_type_into` 在 `gen_role==3` 时不覆盖模板标记；`mono_expand` 递归展开 `ret_use_*` 使用点（提取 `mono_expand_type_use` 与 `mono_collect_type_args_at`，保留模板 `gen_role=3`）。
+- **状态**：`Fixed`（TC-0122，`2026-12-22T01:07:03+08:00`）
+- **修复**：`compiler/src/ast.mtm`/`parser.mtm`/`codegen_x64.mtm` 按上述修法落地；红阶段 `.tmp_test/g6.mtm` L2 报 `struct type mismatch in argument 1: expected 'Arena', got 'non-struct'`，绿阶段输出 `6`（C11 同为 `6`）；`tests/allocator/test_trait_full_allocator_arena` L2 12/12 套件通过；L2 自举固定点 12 模块 SHA256 一致。
+- **关联**：TC-0122、FR-33、FR-31、ADR-0028、ADR-0035
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030 |
+| `Open` | BUG-031、BUG-032 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-033 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

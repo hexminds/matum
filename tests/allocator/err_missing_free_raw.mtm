@@ -1,0 +1,35 @@
+// tests/allocator/err_missing_free_raw.mtm — TC-0122 负例：
+// Allocator 完整签名族要求同时提供 alloc_raw 与 free_raw，仅实现前者报缺失 free_raw
+
+type Result(T, E) = struct {
+    ok: T;
+    error: E;
+};
+
+trait Allocator {
+    function alloc_raw(size: usize, align: usize): Result(pointer(byte), i32);
+    function free_raw(p: pointer(byte), size: usize, align: usize): void;
+}
+
+struct Half {
+    tag: i32;
+}
+
+function alloc_raw(h: Half, size: usize, align: usize): Result(pointer(byte), i32) {
+    let r: Result(pointer(byte), i32);
+    r.ok = null;
+    r.error = h.tag;
+    return r;
+}
+
+function consume(A: Allocator)(a: A, n: usize): i32 {
+    let r: Result(pointer(byte), i32) = alloc_raw(a, n, 8);
+    return r.error;
+}
+
+function main(): i32 {
+    let h: Half;
+    h.tag = 1;
+    println(consume(h, 8));
+    return 0;
+}

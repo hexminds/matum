@@ -87,6 +87,11 @@ public struct AstNode {
     gen_tok_first: i32;
     gen_tok_count: i32;
     gen_body: i32;
+    /* TC-0122: 泛型函数模板（gen_role=3）的返回类型若为参数化类型使用点
+     * （如 `Result(pointer(byte), i32)`），记录左右圆括号 token，
+     * 不覆盖模板标记；普通使用点（gen_role=2）仍用上面的 gen_* 字段。 */
+    ret_use_lb: i32;
+    ret_use_rb: i32;
 }
 
 public struct AstPool {
@@ -148,6 +153,8 @@ public unsafe function ast_new(pool: pointer(AstPool), kind: i32, line: i32, col
     np.gen_tok_first = -1;
     np.gen_tok_count = 0;
     np.gen_body = -1;
+    np.ret_use_lb = -1;
+    np.ret_use_rb = -1;
     return idx;
 }
 

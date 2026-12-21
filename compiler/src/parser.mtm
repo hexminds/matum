@@ -383,10 +383,18 @@ unsafe function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): 
                 if (np != null) {
                     /* 类型实参区间存 gen_* 字段：首参固定为 lb+1，右括号存 gen_body。
                      * 不能用 a/b：VAR_DECL 解析完成后会把 a 覆盖为初值表达式。 */
-                    np.gen_role = 2;
-                    np.gen_tok_first = lb;
-                    np.gen_tok_count = argc;
-                    np.gen_body = rb;
+                    if (np.gen_role == 3) {
+                        /* ADR-0028/TC-0122: 泛型函数模板的返回类型为参数化类型使用点，
+                         * 不能覆盖模板标记 gen_role=3（否则模板被当普通函数发射），
+                         * 改记 ret_use_*，由单态化展开阶段一并实例化。 */
+                        np.ret_use_lb = lb;
+                        np.ret_use_rb = rb;
+                    } else {
+                        np.gen_role = 2;
+                        np.gen_tok_first = lb;
+                        np.gen_tok_count = argc;
+                        np.gen_body = rb;
+                    }
                 }
             }
         }
@@ -1116,7 +1124,14 @@ unsafe function parse_trait_decl(p: pointer(Parser)): i32 {
     let _ = advance(p); /* 吞 trait */
     let name: i32 = expect_kind(p, tokens::TK_IDENT(), "expected trait name");
     if (name >= 0) {
-        trait_register(dereference(p.tl.offs + name), dereference(p.tl.lens + name));
+        let noff: i32 = dereference(p.tl.offs + name);
+        let nlen: i32 = dereference(p.tl.lens + name);
+        /* ADR-0035 决策 7：重复 trait 名报 compile_error；不重复登记。 */
+        if (trait_find(p.src, noff, nlen) >= 0) {
+            diag::diag_error_lit(ln, cl, "duplicate trait", p.src, noff, nlen);
+        } else {
+            trait_register(noff, nlen);
+        }
     }
     let decl: i32 = ast::ast_new(p.pool, ast::AST_TRAIT_DECL(), ln, cl);
     let dp: pointer(ast::AstNode) = ast::ast_get(p.pool, decl);

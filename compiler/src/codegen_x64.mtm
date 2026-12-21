@@ -6226,14 +6226,12 @@ unsafe function mono_parse_type_desc(cg: pointer(CodegenCtx), start: i32, limit:
     return t + 1;
 }
 
-/* 收集使用点的类型实参：按顶层逗号切分，解析为类型描述符，最多 16 个。 */
-unsafe function mono_collect_type_args(cg: pointer(CodegenCtx), use_idx: i32,
-                                 out_tok: pointer(i32), out_ptr: pointer(i32),
-                                 out_arr: pointer(i32), out_flags: pointer(i32)): i32 {
-    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, use_idx);
-    if (np == null) { return 0; }
-    let t: i32 = np.gen_tok_first + 1;  /* 左圆括号之后的首个 token */
-    let rb: i32 = np.gen_body;         /* 右圆括号 token */
+/* 收集使用点的类型实参：按顶层逗号切分，解析为类型描述符，最多 16 个。
+ * lb/rb 为类型实参列表左右圆括号 token。 */
+unsafe function mono_collect_type_args_at(cg: pointer(CodegenCtx), lb: i32, rb: i32,
+                                     out_tok: pointer(i32), out_ptr: pointer(i32),
+                                     out_arr: pointer(i32), out_flags: pointer(i32)): i32 {
+    let t: i32 = lb + 1;  /* 左圆括号之后的首个 token */
     let n: i32 = 0;
     while (t >= 0 && t < rb && n < 16) {
         if (tok_kind(cg, t) == tokens::TK_COMMA()) { t = t + 1; continue; }
@@ -6249,6 +6247,15 @@ unsafe function mono_collect_type_args(cg: pointer(CodegenCtx), use_idx: i32,
         t = nxt;
     }
     return n;
+}
+
+unsafe function mono_collect_type_args(cg: pointer(CodegenCtx), use_idx: i32,
+                                 out_tok: pointer(i32), out_ptr: pointer(i32),
+                                 out_arr: pointer(i32), out_flags: pointer(i32)): i32 {
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, use_idx);
+    if (np == null) { return 0; }
+    return mono_collect_type_args_at(cg, np.gen_tok_first, np.gen_body,
+                                     out_tok, out_ptr, out_arr, out_flags);
 }
 
 /* 把一个类型描述符的规范名追加写入 out[start..]，返回新长度。
@@ -7151,6 +7158,58 @@ unsafe function mono_expand_funcs(cg: pointer(CodegenCtx), pool: pointer(ast::As
     }
 }
 
+/* 实例化单个参数化类型使用点：按 lb..rb 收集类型实参、生成/复用实例 struct
+ * 并把该节点的 type_tok 改写为实例 token。clear_role!=0 时把 gen_role 清零
+ * （普通 gen_role=2 使用点）；泛型模板返回类型使用点传 0 以保留 gen_role=3。 */
+unsafe function mono_expand_type_use(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
+                                i: i32, lb: i32, rb: i32, clear_role: i32): void {
+    let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
+    if (np == null || np.type_tok < 0) { return; }
+    let boff: i32 = tok_off(cg, np.type_tok);
+    let blen: i32 = tok_len(cg, np.type_tok);
+    let gi: i32 = ga_find(cg.src, boff, blen);
+    if (gi < 0) { return; }
+    let atoks: i32[16];
+    let aptr: i32[16];
+    let aarr: i32[16];
+    let aflags: i32[16];
+    let argc: i32 = mono_collect_type_args_at(cg, lb, rb, address(atoks[0]),
+                                              address(aptr[0]), address(aarr[0]),
+                                              address(aflags[0]));
+    let pcount: i32 = dereference(g_ga_param_count + gi);
+    let line: i32 = np.line;
+    let col: i32 = np.col;
+    if (argc != pcount) {
+        diag::diag_error(line, col, "type argument count mismatch");
+        return;
+    }
+    let ok: i32 = 1;
+    let j: i32 = 0;
+    while (j < argc) {
+        let at: i32 = dereference(address(atoks[0]) + j);
+        if (mono_known_type(cg, at) == 0) {
+            diag::diag_error_lit(line, col, "unknown type in type arguments '",
+                                 cg.src, tok_off(cg, at), tok_len(cg, at));
+            ok = 0;
+        }
+        j = j + 1;
+    }
+    if (ok == 0) { return; }
+    let mt: i32 = mono_mangle_token_desc(cg, boff, blen,
+                                         address(atoks[0]), address(aptr[0]),
+                                         address(aflags[0]), argc, line, col);
+    if (mt < 0) { return; }
+    if (find_struct(cg, tok_off(cg, mt), tok_len(cg, mt)) < 0) {
+        let _ = mono_inst_struct(cg, dereference(g_ga_node + gi),
+                                 address(atoks[0]), address(aptr[0]),
+                                 address(aarr[0]), address(aflags[0]),
+                                 argc, mt);
+    }
+    let up: pointer(ast::AstNode) = ast::ast_get(pool, i);
+    up.type_tok = mt;
+    if (clear_role != 0) { up.gen_role = 0; }
+}
+
 /* 主 pass：无泛型节点则返回原 src（固定点零影响）；否则扩展 src 并展开实例。 */
 unsafe function mono_expand(cg: pointer(CodegenCtx), src: pointer(byte),
                       src_len: i32, pool: pointer(ast::AstPool), prog: i32): pointer(byte) {
@@ -7177,57 +7236,20 @@ unsafe function mono_expand(cg: pointer(CodegenCtx), src: pointer(byte),
         i = i + 1;
     }
 
-    /* 2. 实例化所有 gen_role==2 类型使用点 */
+    /* 2. 实例化所有 gen_role==2 类型使用点，以及泛型函数模板（gen_role==3）
+     *    返回类型上的参数化类型使用点（ret_use_*，不覆盖模板标记） */
     i = 0;
     while (i < pool.count) {
         let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
         if (np != null && np.gen_role == 2 && np.type_tok >= 0) {
-            let boff: i32 = tok_off(cg, np.type_tok);
-            let blen: i32 = tok_len(cg, np.type_tok);
-            let gi: i32 = ga_find(ext, boff, blen);
-            if (gi >= 0) {
-                let atoks: i32[16];
-                let aptr: i32[16];
-                let aarr: i32[16];
-                let aflags: i32[16];
-                let argc: i32 = mono_collect_type_args(cg, i, address(atoks[0]),
-                                                       address(aptr[0]), address(aarr[0]),
-                                                       address(aflags[0]));
-                let pcount: i32 = dereference(g_ga_param_count + gi);
-                let line: i32 = np.line;
-                let col: i32 = np.col;
-                if (argc != pcount) {
-                    diag::diag_error(line, col, "type argument count mismatch");
-                } else {
-                    let ok: i32 = 1;
-                    let j: i32 = 0;
-                    while (j < argc) {
-                        let at: i32 = dereference(address(atoks[0]) + j);
-                        if (mono_known_type(cg, at) == 0) {
-                            diag::diag_error_lit(line, col, "unknown type in type arguments '",
-                                                 ext, tok_off(cg, at), tok_len(cg, at));
-                            ok = 0;
-                        }
-                        j = j + 1;
-                    }
-                    if (ok != 0) {
-                        let mt: i32 = mono_mangle_token_desc(cg, boff, blen,
-                                                             address(atoks[0]), address(aptr[0]),
-                                                             address(aflags[0]), argc, line, col);
-                        if (mt >= 0) {
-                            if (find_struct(cg, tok_off(cg, mt), tok_len(cg, mt)) < 0) {
-                                let _ = mono_inst_struct(cg, dereference(g_ga_node + gi),
-                                                         address(atoks[0]), address(aptr[0]),
-                                                         address(aarr[0]), address(aflags[0]),
-                                                         argc, mt);
-                            }
-                            let up: pointer(ast::AstNode) = ast::ast_get(pool, i);
-                            up.type_tok = mt;
-                            up.gen_role = 0;
-                        }
-                    }
-                }
-            }
+            mono_expand_type_use(cg, pool, i, np.gen_tok_first, np.gen_body, 1);
+        } elseif (np != null && np.gen_role == 3 && np.ret_use_lb >= 0) {
+            let use_lb: i32 = np.ret_use_lb;
+            let use_rb: i32 = np.ret_use_rb;
+            mono_expand_type_use(cg, pool, i, use_lb, use_rb, 0);
+            let up3: pointer(ast::AstNode) = ast::ast_get(pool, i);
+            up3.ret_use_lb = -1;
+            up3.ret_use_rb = -1;
         }
         i = i + 1;
     }

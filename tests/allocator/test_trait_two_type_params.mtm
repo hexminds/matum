@@ -1,0 +1,45 @@
+// tests/allocator/test_trait_two_type_params.mtm — TC-0122 正例：
+// 两个带约束的类型参数（A: Allocator, B: Allocator）各自静态分派
+
+trait Allocator {
+    function alloc_raw(size: usize, align: usize): i32;
+    function free_raw(size: usize): i32;
+}
+
+struct First {
+    tag: i32;
+}
+
+struct Second {
+    tag: i32;
+}
+
+function alloc_raw(a: First, size: usize, align: usize): i32 {
+    return a.tag + size + align;
+}
+
+function free_raw(a: First, size: usize): i32 {
+    return a.tag + size;
+}
+
+function alloc_raw(b: Second, size: usize, align: usize): i32 {
+    return b.tag + 1000 + size + align;
+}
+
+function free_raw(b: Second, size: usize): i32 {
+    return b.tag + 1000 + size;
+}
+
+function combo(A: Allocator, B: Allocator)(a: A, b: B): i32 {
+    return alloc_raw(a, 2, 8) + alloc_raw(b, 3, 8) + free_raw(a, 1) + free_raw(b, 1);
+}
+
+function main(): i32 {
+    let a: First;
+    a.tag = 1;
+    let b: Second;
+    b.tag = 2;
+    // (1+2+8) + (2+1000+3+8) + (1+1) + (2+1000+1)
+    println(combo(a, b));   // 2029
+    return 0;
+}

@@ -1,0 +1,13 @@
+// tests/allocator/err_duplicate_trait.mtm — TC-0122 负例：重复 trait 名声明（ADR-0035 决策 7）
+trait Allocator {
+    function alloc_raw(size: usize, align: usize): pointer(byte);
+}
+
+trait Allocator {
+    function alloc_raw(size: usize, align: usize): pointer(byte);
+}
+
+function main(): i32 {
+    println(0);
+    return 0;
+}
