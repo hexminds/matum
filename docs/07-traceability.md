@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.48
+version: 0.49
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -42,7 +42,7 @@ source_of_truth: true
 | FR-19 | 预置与系统库 | `06-low-level-design.md` §8 预置库契约 | — | `lib/`、`src/platform/` | `io/test_stdio`、`io/test_println`、`io/test_input`、`memory/test_alloc`、`memory/test_views`、`memory/test_strbuf`、`memory/test_vec`、`memory/test_bytebuffer`、`arrays/test_bytebuffer`、`jsonc/test_basic`…`jsonc/test_errors` | — | 已覆盖 |
 | FR-20 | MASM 与 GAS 双方言 | `06-low-level-design.md` §3 汇编契约 | ADR-0007 | `src/backend/backend_masm.c`、`src/backend/backend_gas.c` | MASM：全部运行时用例；GAS：生成物经 GNU as 2.47 汇编零报错（113 个可编译用例，2026-11-15），无运行时用例 | T-06 | 部分 |
 | FR-21 | 平台抽象层 | `06-low-level-design.md` §7 CLI 与库搜索契约 | ADR-0006 | `src/platform/` | 全部套件经 `platform_assemble_link` 产出可执行文件；`-S` 只产汇编 | — | 已覆盖 |
-| FR-22 | `--tokens` / `--ast` / `--ir` / `--ssa` | `06-low-level-design.md` §7、§2.1 | — | `src/main.c`、`src/ir/ssa.c`、`src/ir/irgen.c` | `tests/scripts/test_runner.ps1` 生成四份快照（Token/AST/TAC/SSA）；四者可同时启用；`ir_ssa/` 套件断言 `--ssa` 真实 `irgen` 直出块参数 SSA 输出（标量覆盖：整型/布尔/枚举 + 浮点 f32/f64 + 一元 `- ~ !` + cast；TC-0105 起覆盖指针标量流 + 直接/间接调用 + `while` 循环 + 逻辑短路；TC-0109 起覆盖数组下标读/写 + 数组元素地址 + 结构体标量字段读/写 + 结构体值拷贝） | — | 已覆盖 |
+| FR-22 | `--tokens` / `--ast` / `--ir` / `--ssa` | `06-low-level-design.md` §7、§2.1 | — | `src/main.c`、`src/ir/ssa.c`、`src/ir/irgen.c` | `tests/scripts/test_runner.ps1` 生成四份快照（Token/AST/TAC/SSA）；四者可同时启用；`ir_ssa/` 套件断言 `--ssa` 真实 `irgen` 直出块参数 SSA 输出（标量覆盖：整型/布尔/枚举 + 浮点 f32/f64 + 一元 `- ~ !` + cast；TC-0105 起覆盖指针标量流 + 直接/间接调用 + `while` 循环 + 逻辑短路；TC-0109 起覆盖数组下标读/写 + 数组元素地址 + 结构体标量字段读/写 + 结构体值拷贝；TC-0110 起覆盖 String by-value（字符串字面量 + `__str_len`/`__str_slice`）+ `new`/`delete` + 原子/易变内建（`load_ind`/`store_ind` + `IRF_VOLATILE`/`IRF_ATOMIC`）） | — | 已覆盖 |
 | FR-23 | 自举与固定点 | `05-high-level-design.md` §3 双前端对照 | ADR-0004 | `matumc.mtm`（根）、`bootstrap/matumc.mtm` | 固定点：根 `bootstrap.ps1` 实测通过两次（2026-11-15T14:25:11 与 15:09:02，两份 `stage1.asm`/`stage2.asm` 均为 1 422 142 字节，SHA256 `7300B963…ADA944` 相等且两次完全一致）；断言：`bootstrap/` 套件的 `bootstrap_test` 与 `stage1_*` 用例（**前置条件**：`bootstrap/stage1.exe` 存在，否则 10 个 stage1 用例被条件跳过，见 `plan/status.md` §3） | — | 已覆盖 |
 | FR-24 | 诊断与退出码 | `06-low-level-design.md` §6 诊断契约 | — | `src/main.c`、各阶段 `*_diag` | 全部 `compile_error` 用例断言 stderr 片段；`--help` 退出码 0；未声明标识符由 `modules/undefined_ident`、`modules/undefined_ident_in_expr`、`bootstrap/stage1_undefined_ident` 三条用例钉住（TC-0022） | T-07 | 已覆盖 |
 | FR-25 | 测试框架与报告 | `process/tdd-policy.md` | ADR-0009 | `tests/scripts/test_runner.ps1`、`tests/scripts/gen_html.js` | `.\test.ps1` 自动发现全部套件并产出 `results.json` + `report.html` | — | 已覆盖 |

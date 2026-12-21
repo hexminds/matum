@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.124
+version: 0.125
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -18,11 +18,13 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-21T16:05:11+08:00`（TC-0109 C1 第五切片聚合类型 SSA 收口实测；上一轮 `2026-12-21T14:12:32+08:00` 为 TC-0108 引用类型第二切片收口） |
-| 被测编译器 | `build/matumc.exe`（C11 前端）+ `bootstrap/l2_stage3.exe`（L2 自举前端）：TC-0109 落地 C1 第五切片聚合类型 SSA（数组下标读/写、数组元素地址、结构体标量字段读/写、结构体值拷贝） |
-| 工作区基线提交 | `bf065b4 feat(ssa): TC-0109 C1 slice-5 aggregate SSA (array subscript / struct field / struct copy) [ADR-0029 / TC-0109]` |
-| 工作区状态 | **已提交**，工作区干净（`git status` 无未提交内容）：TC-0109 代码已随 `bf065b4` 落地，本轮收口提交补齐其余受控文档同步与任务卡流转 |
-| 全量测试 | `.\test.ps1 -NoReport` 共 **451 条**，实测 **451 通过 / 0 失败**（上一轮记录 447；此后 TC-0109 `ir_ssa` +4）；`ir_ssa` **11/11**；根 bootstrap 固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047`，与 TC-0108 一致），L2 自举 12 模块固定点一致 |
+| 测量时间 | `2026-12-21T20:03:17+08:00`（TC-0110 C1 第六切片 String by-value/new/delete/原子/易变内建 SSA 收口实测；上一轮 `2026-12-21T16:05:11+08:00` 为 TC-0109 聚合类型 SSA 收口） |
+| 被测编译器 | `build/matumc.exe`（C11 前端）+ `bootstrap/l2_stage3.exe`（L2 自举前端）：TC-0110 落地 C1 第六切片 SSA（String by-value 字符串字面量/`__str_len`/`__str_slice`、`new`/`delete`、原子/易变内建） |
+| 工作区基线提交 | `9462564 feat(ssa): TC-0110 C1 slice-6 SSA (String by-value / new/delete / atomic/volatile builtins) [ADR-0029 / TC-0110]` |
+| 工作区状态 | **已提交**，工作区干净（`git status` 无未提交内容）：TC-0110 代码已随 `9462564` 落地，本轮收口提交补齐其余受控文档同步与任务卡流转 |
+| 全量测试 | `.\test.ps1 -NoReport` 共 **454 条**，实测 **454 通过 / 0 失败**（上一轮记录 451；此后 TC-0110 `ir_ssa` +3）；`ir_ssa` **14/14**；根 bootstrap 固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047`，与 TC-0109 一致），L2 自举 12 模块固定点一致 |
+
+> **TC-0110 C1 第六切片 SSA（String by-value + new/delete + 原子/易变内建）（ADR-0029，Accepted）。** 在 TC-0109「聚合类型」基础上，把 `--ssa` 双发射扩展到三类：**String by-value**（字符串字面量 `TYPE_STRING` 入 SSA 值白名单 + `__str_len`/`__str_slice` 内建 `IR_INTRINSIC`）、**`new`/`delete`**（`IR_NEW` → `new` 带结构体总大小 imm、`IR_DELETE` → `delete`）、**原子/易变内建**（`volatile_read`/`volatile_write`/`atomic_load`/`atomic_store` → `load_ind`/`store_ind` + `IRF_VOLATILE`/`IRF_ATOMIC` 标志、`atomic_fetch_add`/`atomic_exchange`/`atomic_cmpxchg` → `atomic_compare_exchange`、`memory_barrier`）。`ssa.c` 打印扩展 `IR_INTRINSIC`/`IR_DELETE`/`IR_ATOMIC_CMPXCHG` 渲染与 `IRF_VOLATILE`/`IRF_ATOMIC` 后缀，`irgen.c` 各类路径补 SSA 双发射；字符串/类实例本身仍内存驻留，普通函数 `String` 实参 by-value 传参与结构体 sret 仍不发射 SSA。`tests/ir_ssa/` 新增 `test_ssa_string`/`test_ssa_new_delete`/`test_ssa_atomic_volatile` 3 条，套件 **11/11 → 14/14**；`.\test.ps1 -NoReport` 全量 **451→454**（+3）；根 bootstrap 固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047` 与 TC-0109 一致），L2 自举 12 模块固定点一致。未引入 phi、未改后端、未退役线性 IR、未做优化 pass、未改 L2 前端。参见路线图 C1 与 `.ai/task-cards/TC-0110-c1-irgen-ssa-string-newdelete-atomic.md`。
 
 > **TC-0109 C1 第五切片聚合类型 SSA（数组下标访问 + 结构体字段访问 + 结构体值拷贝）（ADR-0029，Accepted）。** 在 TC-0105「控制流与指针标量流」基础上，把 `--ssa` 双发射扩展到**聚合类型（数组/结构体）的标量访问与值拷贝**：数组下标读/写（`IR_LOAD_ARR` → `load_arr`、`IR_STORE_ARR` → `store_arr` 三操作数）、数组元素地址（`IR_ELEM_ADDR` → `elem_addr`）、结构体标量字段读/写（`IR_ADD_IMM` → `add_imm` 基址指针值 + 标量 `IR_LOAD_IND`/`IR_STORE_IND` → `load_ind`/`store_ind`）、结构体值拷贝（`IR_STRUCT_COPY` → `struct_copy`，含目标地址 `lea`）。`SsaInstr` 增 `args`/`arg_count` 复用、`ssa_block_add_instr_args` 构造器支撑三操作数指令，`ssa_print_program` 扩展 `store_arr`/`load_arr`/`elem_addr`/`add_imm`/`store_ind`/`struct_copy` 渲染；数组/结构体本身仍内存驻留，仅其产生的标量/指针值入 SSA 值模型，结构体按值传参/返回（sret）、字符串值、`new`/`delete`、defer、asm、原子/易变仍不发射 SSA。`tests/ir_ssa/` 新增 `test_ssa_array`/`test_ssa_struct_field`/`test_ssa_struct_copy`/`test_ssa_agg_flow` 4 条，套件 **7/7 → 11/11**；`.\test.ps1 -NoReport` 全量 **447/447 → 451/451**；`--ssa` 未开启时 stage1/stage2 汇编 SHA256 不变（`14553AE1…8DD047`），L2 自举 12 模块固定点一致。未引入 phi、未改后端、未退役线性 IR、未做优化 pass、未改 L2 前端。参见路线图 C1 与 `.ai/task-cards/TC-0109-c1-irgen-ssa-aggregates.md`。
 
@@ -235,8 +237,8 @@ source_of_truth: true
 | generics | 9/9 | sys_exec | 1/1 |
 | git | 8/8 | unsafe | 18/18 |
 | io | 3/3 | x64_os | 16/16 |
-| ir_ssa | 11/11 | | |
-| **合计** | **451/451**（2026-12-21T16:05:11+08:00 实测，TC-0109；447 → 451 来自 TC-0109 `ir_ssa` +4） | | |
+| ir_ssa | 14/14 | | |
+| **合计** | **454/454**（2026-12-21T20:03:17+08:00 实测，TC-0110；451 → 454 来自 TC-0110 `ir_ssa` +3） | | |
 
 > 389 → 395 的差额来自 TC-0097 在 `functions` 新增的 3 个正例与 3 个负例（套件实测 8→14；表内旧值 5/5 是历史口径，已按本轮实测改为 14/14）。
 
@@ -341,6 +343,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-21T20:03:17+08:00 | **TC-0110 C1 第六切片 SSA（String by-value + new/delete + 原子/易变内建）（ADR-0029，Accepted）收口（已入库 `9462564`）**：把 `--ssa` 双发射扩展到三类——String by-value（字符串字面量 `TYPE_STRING` 入 SSA 值白名单 + `__str_len`/`__str_slice` 内建 `IR_INTRINSIC`）、`new`/`delete`（`IR_NEW` → `new` 带结构体总大小 imm、`IR_DELETE` → `delete`）、原子/易变内建（`volatile_read`/`volatile_write`/`atomic_load`/`atomic_store` → `load_ind`/`store_ind` + `IRF_VOLATILE`/`IRF_ATOMIC` 标志、`atomic_fetch_add`/`atomic_exchange`/`atomic_cmpxchg` → `atomic_compare_exchange`、`memory_barrier`）。`ssa.c` 打印扩展 `IR_INTRINSIC`/`IR_DELETE`/`IR_ATOMIC_CMPXCHG` 渲染与 `IRF_VOLATILE`/`IRF_ATOMIC` 后缀，`irgen.c` 各类路径补 SSA 双发射；字符串/类实例本身仍内存驻留，普通函数 `String` 实参 by-value 传参与结构体 sret 仍不发射 SSA。`tests/ir_ssa/` 新增 `test_ssa_string`/`test_ssa_new_delete`/`test_ssa_atomic_volatile` 3 条，套件 **11/11 → 14/14**；`.\test.ps1 -NoReport` 全量 **451→454**（+3）；根 bootstrap 固定点 `stage1.asm`==`stage2.asm`（SHA256 `14553AE1…8DD047` 与 TC-0109 一致），L2 自举 12 模块固定点一致。受控文档：`06-low-level-design.md` 0.32→0.33（§2.1 第六切片）、`07-traceability.md` 0.48→0.49（FR-22 行）、`status.md` 0.124→0.125（本条目）。未引入 phi、未改后端、未退役线性 IR、未做优化 pass、未改 L2 前端。 | `.\test.ps1 -Category ir_ssa -NoReport`（14/14）、`.\test.ps1 -NoReport`（454/454）、`.\bootstrap.ps1 -NoClean`（固定点 `14553AE1…8DD047`）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`python tools/doc_version.py --check`（0 error）、`.ai/task-cards/TC-0110-c1-irgen-ssa-string-newdelete-atomic.md` |
 | 2026-12-21T16:05:11+08:00 | **TC-0109 C1 第五切片聚合类型 SSA（ADR-0029，Accepted）收口（已入库 `bf065b4`）**：把 `--ssa` 双发射扩展到聚合类型（数组/结构体）的标量访问与值拷贝——数组下标读/写（`load_arr`/`store_arr` 三操作数）、数组元素地址（`elem_addr`）、结构体标量字段读/写（`add_imm` 基址 + 标量 `load_ind`/`store_ind`）、结构体值拷贝（`struct_copy`）。`ssa.h`/`ssa.c` 增 `ssa_block_add_instr_args` 构造器与 `store_arr`/`load_arr`/`elem_addr`/`add_imm`/`store_ind`/`struct_copy` 渲染，`irgen.c` 各聚合路径补 SSA 双发射；数组/结构体本身仍内存驻留，结构体按值传参/返回（sret）、字符串值、`new`/`delete`、defer、asm、原子/易变仍不发射 SSA。`tests/ir_ssa/` 新增 `test_ssa_array`/`test_ssa_struct_field`/`test_ssa_struct_copy`/`test_ssa_agg_flow` 4 条，套件 **7/7 → 11/11**；`.\test.ps1 -NoReport` 全量 **447→451**（+4）；根 bootstrap 固定点 `stage1.asm`==`stage2.asm`（SHA256 `14553AE1…8DD047` 与 TC-0108 一致），L2 自举 12 模块固定点一致。受控文档：`06-low-level-design.md` 0.31→0.32（§2.1 第五切片）、`07-traceability.md` 0.47→0.48（FR-22 行）、`status.md` 0.123→0.124（本条目）。未引入 phi、未改后端、未退役线性 IR、未做优化 pass、未改 L2 前端。 | `.\test.ps1 -Category ir_ssa -NoReport`（11/11）、`.\test.ps1 -NoReport`（451/451）、`.\bootstrap.ps1 -NoClean`（固定点 `14553AE1…8DD047`）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`python tools/doc_version.py --check`（0 error）、`.ai/task-cards/TC-0109-c1-irgen-ssa-aggregates.md` |
 | 2026-12-21T14:12:32+08:00 | **TC-0108 引用类型第二切片（ADR-0033 决策 8/9/10，Accepted）双前端收口（已入库 `8adffa6`）**：落地 `borrow(x)`/`borrow_mut(x)` 创建语法（与 `address` 分家，安全操作、要求左值、`borrow_mut` 要求非 `const` 绑定）、解引用安全边界（`dereference` 作用于 `ref(T)`/`mut ref(T)` 安全、作用于 `pointer(...)` 仍须 `unsafe`）与重绑定语义（默认可重赋值、`const` 禁止）；`borrow`/`borrow_mut` 复用 `address` 的 `IR_LEA` 降级链路（不新增 IR 指令、后端零改动），C11 与 L2 双前端锁步同步（I-05）。`tests/refs/` 迁移第一切片写法 + 新增 7 条，套件 **8/8 → 15/15**；`.\test.ps1 -NoReport` 全量 **440→447**（+7）；根 bootstrap 固定点 `stage1.asm`==`stage2.asm`（SHA256 `14553AE1…8DD047` 与 TC-0107 一致），L2 自举 12 模块固定点一致。受控文档：glossary + requirements FR-32 + traceability FR-32 行 + keywords/design/architecture + os-language-plan C5 行 + status.md（本条目）。 | `.\test.ps1 -Category refs -NoReport`（15/15）、`.\test.ps1 -NoReport`（447/447）、`.\bootstrap.ps1 -NoClean`（固定点 `14553AE1…8DD047`）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`python tools/doc_version.py --check`（0 error）、`.ai/task-cards/TC-0108-reference-types-s2.md` |
 | 2026-12-21T10:46:27+08:00 | **TC-0107 引用类型第一切片（ADR-0033，Accepted）双前端收口（已入库 `6dfa40b`）**：落地引用类型第一切片——`ref(T)`（只读引用）/`mut ref(T)`（可变引用）、`pointer(immut T)`（只读原始指针）与通用 `const` 限定符（`const T` 解糖为 `immut T`），构成「引用 vs 指针」×「只读 vs 可变」正交双轴；语义点含 `ref(T)`/`pointer(immut T)` 写透禁止、`const` 绑定重赋值禁止、`pointer(T)`→`pointer(immut T)` 隐式宽化与反向显式 `cast`，C11 与 L2 双前端锁步同步（I-05）。`tests/refs/` 新增 8 条（1 正例 + 7 条 `compile_error`），**8/8**；`.\test.ps1 -NoReport` 全量 **432→440**（+8）；根 bootstrap 固定点 `stage1.asm`==`stage2.asm`（SHA256 `14553AE1…8DD047`），L2 自举 12 模块固定点一致。受控文档：architecture/keywords/design/ptrref 规范 + requirements FR-32 + traceability FR-32 行 + os-language-plan C5 行 + status.md（本条目）。未落地（远期 DESIGN-PTRREF）：`ptr` 重命名、切片 `[]T`、后缀解引用 `.*`、`Option<ref T>`。 | `.\test.ps1 -Category refs -NoReport`（8/8）、`.\test.ps1 -NoReport`（440/440）、`.\bootstrap.ps1 -NoClean`（固定点 `14553AE1…8DD047`）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`python tools/doc_version.py --check`（0 error）、`.ai/task-cards/TC-0107-reference-types.md` |

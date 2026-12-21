@@ -2,7 +2,7 @@
 card_id: TC-0110
 title: C1 第六切片——irgen 直出 SSA（String by-value + new/delete + 原子/易变内建）
 level: L3
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-21
 related_fr: [FR-22, FR-23]
@@ -100,20 +100,32 @@ L3：继续 ADR-0029 的 SSA 中间端架构性变更。本切片仍仅**新增*
 
 ## 9. 验收
 
-- [ ] 红阶段：先写用例并看到失败
-- [ ] 绿阶段：`.\test.ps1 -Category ir_ssa -NoReport` 全绿；`.\test.ps1 -NoReport` 全量 **454/454**（原 451 + `ir_ssa` 新增 3）
-- [ ] `.\verify.ps1` **VERIFY OK**
-- [ ] `bootstrap` 固定点一致：`--ssa` 未开启时 stage1/stage2 汇编 SHA256 不变（切片零影响）
-- [ ] 受控文档已 `--bump` 且本卡只升一轮
-- [ ] 提示音：done
-- [ ] DoD 任务级清单全部勾选
+- [x] 红阶段：先写用例并看到失败
+- [x] 绿阶段：`.\test.ps1 -Category ir_ssa -NoReport` 全绿；`.\test.ps1 -NoReport` 全量 **454/454**（原 451 + `ir_ssa` 新增 3）
+- [x] `.\verify.ps1` **VERIFY OK**
+- [x] `bootstrap` 固定点一致：`--ssa` 未开启时 stage1/stage2 汇编 SHA256 不变（切片零影响）
+- [x] 受控文档已 `--bump` 且本卡只升一轮
+- [x] 提示音：done
+- [x] DoD 任务级清单全部勾选
 
 ## 10. 需要同步的文档
 
-- [ ] `docs/07-traceability.md`（FR-22 观察器：`--ssa` 覆盖更新）
-- [ ] `docs/plan/status.md`（C1 切片进度、新测试数字 454）
-- [ ] `docs/06-low-level-design.md`（§2.1 标注「切片 6：String by-value + new/delete + 原子/易变内建」）
+- [x] `docs/07-traceability.md`（FR-22 观察器：`--ssa` 覆盖更新）
+- [x] `docs/plan/status.md`（C1 切片进度、新测试数字 454）
+- [x] `docs/06-low-level-design.md`（§2.1 标注「切片 6：String by-value + new/delete + 原子/易变内建」）
 
 ## 11. 实际改动 / 偏离项（完成后填写）
 
-（收口时填写）
+### 实际改动
+
+- **实现（ssa.c 打印扩展）**：ssa_print_program 新增 IR_INTRINSIC（函数调用式渲染 str_len/str_slice）、IR_DELETE（delete %p）、IR_ATOMIC_CMPXCHG（tomic_compare_exchange %p, %expected, %desired）渲染分支，以及 IRF_VOLATILE/IRF_ATOMIC 标志位后缀（load_ind.volatile/store_ind.volatile/load_ind.atomic/store_ind.atomic）；不改 SsaInstr 结构。
+- **实现（irgen.c）**：ssa_scalar_ok 白名单扩展 TYPE_STRING；新增 intrinsic_ssa_name 辅助 + lower_intrinsic 的 str_len/str_slice 双发射；lower_expr 的 AST_STRING 字面量双发射（ssa_value_new(TYPE_STRING, ...)）；lower_new（IR_NEW→
+ew，imm=结构体总大小）与 lower_stmt AST_DELETE（IR_DELETE→delete）；六个原子/易变/屏障内建双发射（olatile_read/tomic_load→load_ind + flags、olatile_write/tomic_store→store_ind + flags、tomic_fetch_add/tomic_exchange/tomic_cmpxchg/memory_barrier）。全部由 if (cx->ssa_on) 守卫；字符串/类实例本身仍内存驻留，普通函数 String 实参 by-value 传参、结构体 sret 仍不发射 SSA。
+- **测试**：	ests/ir_ssa/ 新增 	est_ssa_string/	est_ssa_new_delete/	est_ssa_atomic_volatile 3 条综合用例，	est.ps1 登记 ssa_expect 断言。
+- **绿阶段**：.\test.ps1 -Category ir_ssa -NoReport **14/14**；.\test.ps1 -NoReport 全量 **454/454**；.\verify.ps1 **VERIFY OK**（文档门禁 0/0/0 + 全量 454/454）。
+- **固定点**：--ssa 未开启时 stage1.asm == stage2.asm（SHA256 14553AE1…8DD047，与 TC-0109 一致），切片零影响。
+- **禁止项自查**：未引入 phi、未改后端、未退役线性 IR、未做优化 pass、未改 L2 前端、未把字符串/类实例建模为 SSA 值、ssa_scalar_ok 仅新增 TYPE_STRING、普通函数 String 实参/sret 不发射 SSA、未改原子/易变内建语义、SSA 覆盖未越出本切片边界。
+
+### 偏离项
+
+- 无功能性偏离。受控文档按规则各升一轮： 6-low-level-design.md 0.32→0.33、 7-traceability.md 0.48→0.49、status.md 0.124→0.125。
