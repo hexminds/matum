@@ -440,9 +440,9 @@
 - **现象**：C11 前端用 `null` 字面量作函数指针实参时，报 `function pointer argument 1 type mismatch: expected 'pointer(u8)', got 'pointer(u8)'`——两个类型名相同，诊断不可读。
 - **根因**：`src/ir/irgen.c:1644-1645` 在同一条 `snprintf` 中先后调用 `var_type_name(expected)` 与 `var_type_name(actual)`；`src/ast.c:226-280` 的 `var_type_name` 对指针类型复用静态缓冲区 `pointer_name`，第二次调用在格式化前覆盖了第一次的结果。实际类型是 `pointer(void)`（`src/ir/irgen.c:894`）与 `pointer(byte)`，严格不匹配属 ADR-0026 设计，不是误判。
 - **判定**：代码缺陷（诊断显示），不影响编译正确性。
-- **建议**：在 irgen 诊断处先把两个类型名分别拷入独立缓冲区再格式化，或修改 `var_type_name` 提供显式输出缓冲参数；须新增诊断文案正例。
-- **状态**：`Open`
-- **关联**：TC-0113、ADR-0026、NFR-05
+- **修复**：TC-0114 在诊断处先把两个类型名分别拷入独立缓冲区（`expected_name` / `actual_name`）再格式化；不改 `var_type_name` 签名。修复后诊断 `expected 'pointer(u8)', got 'pointer(void)'`；红阶段实测纠正了原先推断的 two-name 顺序——expected 是形参 `pointer(byte)`（显示 `u8`），actual 才是 `null` 的 `pointer(void)`。新增 `err_fp_arg_null_type.mtm` 断言具体文案。
+- **状态**：`Fixed`（2026-12-21T21:44:41+08:00）
+- **关联**：TC-0113、TC-0114、ADR-0026、NFR-05
 
 ---
 
@@ -450,7 +450,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-021、BUG-024 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-022、BUG-023 |
+| `Open` | BUG-021 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-022、BUG-023、BUG-024 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

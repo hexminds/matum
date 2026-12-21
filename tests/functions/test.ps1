@@ -132,6 +132,12 @@ $TestCases = @(
         Type         = "compile_error"
         CompilerArgs = @("--target=8086-rom")
         ExpectErrors = "function pointer is not supported on target 8086-rom"
+    },
+    @{
+        Name         = "functions/err_fp_arg_null_type"
+        File         = "tests/functions/err_fp_arg_null_type.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "expected 'pointer(u8)', got 'pointer(void)'"
     }
 )
 

@@ -1640,9 +1640,15 @@ static IrOperand lower_fn_call(GenCtx *cx, ASTNode *call_node, VarType fn_type,
         }
         if (bad) {
             char msg[192];
+            /* var_type_name 对复合类型返回静态缓冲区（src/ast.c），同一条 snprintf
+             * 内连续调用时后一次会覆盖前一次的结果（BUG-024）。先各自拷贝到独立缓冲区。 */
+            char expected_name[96];
+            char actual_name[96];
+            snprintf(expected_name, sizeof(expected_name), "%s", var_type_name(expected));
+            snprintf(actual_name, sizeof(actual_name), "%s", var_type_name(actual));
             snprintf(msg, sizeof(msg),
                      "function pointer argument %d type mismatch: expected '%s', got '%s'",
-                     i + 1, var_type_name(expected), var_type_name(actual));
+                     i + 1, expected_name, actual_name);
             irgen_error_at(args[i], msg);
             return ir_none();
         }

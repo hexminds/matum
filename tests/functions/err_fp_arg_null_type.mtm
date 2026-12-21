@@ -1,0 +1,12 @@
+function pick(p: pointer(byte)): pointer(byte) {
+    return p;
+}
+function pick(x: int): pointer(byte) {
+    return null;
+}
+function main(): int {
+    let f: function(pointer(byte)): pointer(byte) =
+        cast(function(pointer(byte)): pointer(byte), address(pick));
+    let p: pointer(byte) = f(null);
+    return 0;
+}
