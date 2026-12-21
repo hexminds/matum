@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.27
+version: 0.28
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -84,6 +84,7 @@ source_of_truth: true
 | [ADR-0032](./adr/0032-unsafe-boundary.md) | `unsafe` 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用）（Accepted） |
 | [ADR-0033](./adr/0033-reference-types.md) | 引用类型 `ref(T)` / `mut ref(T)`、只读原始指针 `pointer(immut T)` 与 `const` 限定符（Proposed） |
 | [ADR-0034](./adr/0034-explicit-allocator-trait.md) | 显式分配器契约（`Allocator` trait 与静态单态化分派）（Accepted，v1 冻结契约；动态擦除延后待 ADR-0028 复审） |
+| [ADR-0035](./adr/0035-allocator-trait-v1-slice1.md) | 显式分配器 v1 第一刀：trait 声明、签名注册与静态单态化分派（Accepted，TC-0116 实施中） |
 
 ### 3.2 计划与状态
 

@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.25
+version: 0.26
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -81,6 +81,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0032 | `unsafe` 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用） | Accepted（2026-12-19 批准；实现待开任务卡） | 语言 / 类型系统 / 双前端 |
 | ADR-0033 | 引用类型 `ref(T)` / `mut ref(T)`、只读原始指针 `pointer(immut T)` 与 `const` 限定符 | Accepted（2026-12-21；三个开放项已裁定） | 语言 / 类型系统 / 双前端 |
 | ADR-0034 | 显式分配器契约（`Allocator` trait 与静态单态化分派） | Accepted（2026-12-21 批准；v1 冻结契约，动态擦除延后待 ADR-0028 复审） | 语言 / 类型系统 / 标准库 / 双前端 |
+| ADR-0035 | 显式分配器 v1 第一刀：trait 声明、签名注册与静态单态化分派 | Accepted（2026-12-21 批准，L3；三项设计点已确认，TC-0116 实施中） | 语言 / 类型系统 / irgen / 双前端 |
 
 ## 4. 编写规则
 
