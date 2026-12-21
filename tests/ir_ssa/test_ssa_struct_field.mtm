@@ -1,0 +1,19 @@
+// test_ssa_struct_field.mtm — C1 第五切片：结构体标量字段读写 + 嵌套（add_imm/store_ind/load_ind/lea）
+struct Inner {
+    value: i32;
+}
+
+struct Point {
+    x: i32;
+    y: i32;
+    inner: Inner;
+}
+
+function main(): i32 {
+    let p: Point;
+    p.x = 1;
+    p.y = 2;
+    p.inner.value = 3;
+    let s: i32 = p.x + p.y + p.inner.value;
+    return s;
+}

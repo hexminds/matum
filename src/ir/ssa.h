@@ -139,6 +139,12 @@ void ssa_block_add_call(SsaBlock *blk, const char *callee, VarType ret_type,
                         SsaValue result, int has_result,
                         const SsaValue *args, int arg_count);
 
+/* 追加一条多实参指令（如 IR_STORE_ARR），args 承载 N 个源操作数。
+ * 实参数组由构造器内部拷贝，调用方负责释放传入的 args 内存。 */
+void ssa_block_add_instr_args(SsaBlock *blk, IrOp op, const char *text, VarType type,
+                              SsaValue result, int has_result,
+                              const SsaValue *args, int arg_count);
+
 /* 终结符：无条件跳转（带实参）。 */
 void ssa_term_jump(SsaBlock *blk, int target, const SsaValue *args, int arg_count);
 

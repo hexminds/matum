@@ -145,6 +145,25 @@ void ssa_block_add_call(SsaBlock *blk, const char *callee, VarType ret_type,
     }
 }
 
+void ssa_block_add_instr_args(SsaBlock *blk, IrOp op, const char *text, VarType type,
+                              SsaValue result, int has_result,
+                              const SsaValue *args, int arg_count) {
+    blk->instrs = realloc(blk->instrs,
+                          (size_t)(blk->instr_count + 1) * sizeof(SsaInstr));
+    SsaInstr *ins = &blk->instrs[blk->instr_count++];
+    memset(ins, 0, sizeof(*ins));
+    ins->op = op;
+    ins->text = text;
+    ins->type = type;
+    ins->result = result;
+    ins->has_result = has_result;
+    ins->arg_count = arg_count;
+    if (arg_count > 0) {
+        ins->args = malloc((size_t)arg_count * sizeof(SsaValue));
+        memcpy(ins->args, args, (size_t)arg_count * sizeof(SsaValue));
+    }
+}
+
 void ssa_term_jump(SsaBlock *blk, int target, const SsaValue *args, int arg_count) {
     blk->term.kind = SSA_TERM_JUMP;
     blk->term.jump_block = target;
@@ -242,6 +261,17 @@ void ssa_print_program(const SsaProgram *p) {
                     printf("call @%s(", ins->text ? ins->text : "?");
                     ssa_print_value_list(ins->args, ins->arg_count);
                     printf(")");
+                } else if (ins->op == IR_STORE_ARR) {
+                    printf("store_arr ");
+                    ssa_print_value_list(ins->args, ins->arg_count);
+                } else if (ins->op == IR_ADD_IMM) {
+                    if (ins->has_result) {
+                        ssa_print_value(&ins->result);
+                        printf(" = ");
+                    }
+                    printf("add_imm ");
+                    ssa_print_value(&ins->lhs);
+                    printf(", %lld", ins->imm);
                 } else {
                     if (ins->has_result) {
                         ssa_print_value(&ins->result);

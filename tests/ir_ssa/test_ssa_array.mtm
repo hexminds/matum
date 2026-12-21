@@ -1,0 +1,10 @@
+// test_ssa_array.mtm — C1 第五切片：数组下标读写 + 元素地址（store_arr/load_arr/elem_addr/lea）
+unsafe function main(): i32 {
+    let a: i32 [4];
+    a[0] = 1;
+    a[1] = 2;
+    let x: i32 = a[0];
+    let p: pointer(i32) = address(a[1]);
+    let v: i32 = dereference(p);
+    return x + v;
+}

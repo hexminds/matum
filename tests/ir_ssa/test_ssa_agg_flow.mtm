@@ -1,0 +1,20 @@
+// test_ssa_agg_flow.mtm — C1 第五切片：聚合访问喂入控制流（store_arr/load_arr/add_imm + block/br/jump）
+struct Acc {
+    sum: i32;
+}
+
+function main(): i32 {
+    let a: i32 [4];
+    let acc: Acc;
+    acc.sum = 0;
+    let i: i32 = 0;
+    while (i < 4) {
+        a[i] = i * 10;
+        acc.sum = acc.sum + a[i];
+        i = i + 1;
+    }
+    if (acc.sum > 10) {
+        return acc.sum;
+    }
+    return 0;
+}
