@@ -1,0 +1,7 @@
+// test_ssa_string.mtm — C1 第六切片：String 字面量 + __str_len/__str_slice 内建
+function main(): int {
+    let a: String = "hello";
+    let n: int = __str_len(a);
+    let c: String = __str_slice(a, 1, 3);
+    return n;
+}

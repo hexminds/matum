@@ -272,12 +272,37 @@ void ssa_print_program(const SsaProgram *p) {
                     printf("add_imm ");
                     ssa_print_value(&ins->lhs);
                     printf(", %lld", ins->imm);
-                } else {
+                } else if (ins->op == IR_INTRINSIC) {
                     if (ins->has_result) {
                         ssa_print_value(&ins->result);
-                        printf(" = %s%s", prefix, ins->text ? ins->text : "?");
+                        printf(" = ");
+                    }
+                    printf("%s(", ins->text ? ins->text : "?");
+                    ssa_print_value_list(ins->args, ins->arg_count);
+                    printf(")");
+                } else if (ins->op == IR_DELETE) {
+                    printf("delete ");
+                    ssa_print_value(&ins->lhs);
+                } else if (ins->op == IR_ATOMIC_CMPXCHG) {
+                    if (ins->has_result) {
+                        ssa_print_value(&ins->result);
+                        printf(" = ");
+                    }
+                    printf("atomic_compare_exchange ");
+                    ssa_print_value_list(ins->args, ins->arg_count);
+                } else {
+                    const char *suffix = "";
+                    if (ins->flags & IRF_VOLATILE)
+                        suffix = ".volatile";
+                    else if (ins->flags & IRF_ATOMIC)
+                        suffix = ".atomic";
+                    if (ins->has_result) {
+                        ssa_print_value(&ins->result);
+                        printf(" = %s%s%s", prefix, ins->text ? ins->text : "?",
+                               suffix);
                     } else {
-                        printf("%s%s", prefix, ins->text ? ins->text : "?");
+                        printf("%s%s%s", prefix, ins->text ? ins->text : "?",
+                               suffix);
                     }
                     if (ins->has_rhs) {
                         printf(" ");

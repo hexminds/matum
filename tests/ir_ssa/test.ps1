@@ -1,4 +1,4 @@
-﻿# tests/ir_ssa/test.ps1 — C1 Block-Argument SSA IR 观察器（TC-0102 第一切片 + TC-0103 第二切片）
+# tests/ir_ssa/test.ps1 — C1 Block-Argument SSA IR 观察器（TC-0102 第一切片 + TC-0103 第二切片）
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""
@@ -79,6 +79,24 @@ $TestCases = @(
         File      = "tests/ir_ssa/test_ssa_agg_flow.mtm"
         Type      = "ssa_expect"
         ExpectSsa = @("@main", "store_arr", "load_arr", "add_imm", "block", "br", "jump", "ret")
+    }
+    @{
+        Name      = "ir_ssa/test_ssa_string"
+        File      = "tests/ir_ssa/test_ssa_string.mtm"
+        Type      = "ssa_expect"
+        ExpectSsa = @("@main", "hello", "str_len", "str_slice", "ret")
+    }
+    @{
+        Name      = "ir_ssa/test_ssa_new_delete"
+        File      = "tests/ir_ssa/test_ssa_new_delete.mtm"
+        Type      = "ssa_expect"
+        ExpectSsa = @("@main", "new", "delete", "load_ind", "store_ind", "ret")
+    }
+    @{
+        Name      = "ir_ssa/test_ssa_atomic_volatile"
+        File      = "tests/ir_ssa/test_ssa_atomic_volatile.mtm"
+        Type      = "ssa_expect"
+        ExpectSsa = @("@main", "load_ind.atomic", "store_ind.atomic", "load_ind.volatile", "store_ind.volatile", "atomic_fetch_add", "atomic_exchange", "atomic_compare_exchange", "fence", "ret")
     }
 )
 

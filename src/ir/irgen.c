@@ -578,11 +578,12 @@ static int ssa_value_valid(SsaValue v) {
 }
 
 /* 受控标量子集类型白名单：整型/布尔/枚举/浮点 f32/f64、
- * 指针 pointer(T)、函数指针 function(...)
- * （不含结构体、数组、字符串）。 */
+ * 指针 pointer(T)、函数指针 function(...)、字符串 String。
+ * （不含结构体、数组）。 */
 static int ssa_scalar_ok(VarType t) {
     return type_is_integer(t) || t == TYPE_BOOL || t == TYPE_ENUM ||
-           is_float_type(t) || type_is_pointer(t) || type_is_fn(t);
+           is_float_type(t) || type_is_pointer(t) || type_is_fn(t) ||
+           t == TYPE_STRING;
 }
 
 static SsaValue ssa_env_get(GenCtx *cx, const char *name) {
@@ -2324,12 +2325,35 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
     return dst;
 }
 
+static const char *intrinsic_ssa_name(int id) {
+    switch (id) {
+    case IRI_WRITE_CP: return "write_cp";
+    case IRI_READ_BYTE: return "read_byte";
+    case IRI_STR_LEN: return "str_len";
+    case IRI_WRITE_BYTE: return "write_byte";
+    case IRI_STR_SLICE: return "str_slice";
+    case IRI_FILE_OPEN: return "file_open";
+    case IRI_FILE_CLOSE: return "file_close";
+    case IRI_FILE_READ: return "file_read";
+    case IRI_FILE_WRITE: return "file_write";
+    default: return "intrinsic";
+    }
+}
+
 static IrOperand lower_intrinsic(GenCtx *cx, ASTNode *node, int id) {
     ArgList list;
     memset(&list, 0, sizeof(list));
+    SsaValue ssa_args[8];
+    int ssa_ok = cx->ssa_on ? 1 : 0;
     for (int i = 0; i < node->arg_count; i++) {
         IrOperand v = lower_expr(cx, node->args[i]);
         VarType at = expr_type_cx(cx, node->args[i]);
+        if (cx->ssa_on && i < 8) {
+            SsaValue sv = cx->ssa_last;
+            if (!ssa_value_valid(sv))
+                ssa_ok = 0;
+            ssa_args[i] = sv;
+        }
         arglist_add(&list, v, at, IR_ARG_GP);
     }
     VarType rt = TYPE_I32;
@@ -2342,6 +2366,14 @@ static IrOperand lower_intrinsic(GenCtx *cx, ASTNode *node, int id) {
     in->type = rt;
     in->args = list.v;
     in->arg_count = list.n;
+    if (ssa_ok && node->arg_count <= 8 && ssa_scalar_ok(rt)) {
+        SsaValue res = ssa_value_new(g_ssa_prog, rt, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr_args(cx->ssa_cur, IR_INTRINSIC, intrinsic_ssa_name(id),
+                                 rt, res, 1, ssa_args, node->arg_count);
+        cx->ssa_last = res;
+    } else if (cx->ssa_on) {
+        cx->ssa_last = ssa_invalid();
+    }
     return dst;
 }
 
@@ -2378,12 +2410,19 @@ static IrOperand lower_volatile_read(GenCtx *cx, ASTNode *node) {
     if (t == TYPE_VOID)
         return ir_imm(0, TYPE_I32);
     IrOperand ptr = lower_expr(cx, node->args[0]);
+    SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand dst = ir_new_temp(cx->fn, t, NULL);
     IrInstr *in = ir_emit(cx->fn, IR_LOAD_IND);
     in->dst = dst;
     in->a = ptr;
     in->type = t;
     in->flags |= IRF_VOLATILE;
+    if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr)) {
+        SsaValue res = ssa_value_new(g_ssa_prog, t, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", t, res, 1,
+                            ssa_ptr, ssa_invalid(), 0, 0, in->flags);
+        cx->ssa_last = res;
+    }
     return dst;
 }
 
@@ -2396,13 +2435,19 @@ static IrOperand lower_volatile_write(GenCtx *cx, ASTNode *node) {
     if (t == TYPE_VOID)
         return ir_none();
     IrOperand ptr = lower_expr(cx, node->args[0]);
+    SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand val = lower_expr(cx, node->args[1]);
     val = emit_conv(cx, val, t, IRC_ASSIGN);
+    SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrInstr *in = ir_emit(cx->fn, IR_STORE_IND);
     in->dst = ptr;
     in->a = val;
     in->type = t;
     in->flags |= IRF_VOLATILE;
+    if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr) &&
+        ssa_value_valid(ssa_val))
+        ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", t,
+                            ssa_invalid(), 0, ssa_ptr, ssa_val, 1, 0, in->flags);
     return ir_none();
 }
 
@@ -2420,12 +2465,19 @@ static IrOperand lower_atomic_load(GenCtx *cx, ASTNode *node) {
     if (t == TYPE_VOID)
         return ir_imm(0, TYPE_I32);
     IrOperand ptr = lower_expr(cx, node->args[0]);
+    SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand dst = ir_new_temp(cx->fn, t, NULL);
     IrInstr *in = ir_emit(cx->fn, IR_LOAD_IND);
     in->dst = dst;
     in->a = ptr;
     in->type = t;
     in->flags |= IRF_ATOMIC;
+    if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr)) {
+        SsaValue res = ssa_value_new(g_ssa_prog, t, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", t, res, 1,
+                            ssa_ptr, ssa_invalid(), 0, 0, in->flags);
+        cx->ssa_last = res;
+    }
     return dst;
 }
 
@@ -2438,13 +2490,19 @@ static IrOperand lower_atomic_store(GenCtx *cx, ASTNode *node) {
     if (t == TYPE_VOID)
         return ir_none();
     IrOperand ptr = lower_expr(cx, node->args[0]);
+    SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand val = lower_expr(cx, node->args[1]);
     val = emit_conv(cx, val, t, IRC_ASSIGN);
+    SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrInstr *in = ir_emit(cx->fn, IR_STORE_IND);
     in->dst = ptr;
     in->a = val;
     in->type = t;
     in->flags |= IRF_ATOMIC;
+    if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr) &&
+        ssa_value_valid(ssa_val))
+        ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", t,
+                            ssa_invalid(), 0, ssa_ptr, ssa_val, 1, 0, in->flags);
     return ir_none();
 }
 
@@ -2457,14 +2515,23 @@ static IrOperand lower_atomic_fetch_add(GenCtx *cx, ASTNode *node) {
     if (t == TYPE_VOID)
         return ir_imm(0, TYPE_I32);
     IrOperand ptr = lower_expr(cx, node->args[0]);
+    SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand delta = lower_expr(cx, node->args[1]);
     delta = emit_conv(cx, delta, t, IRC_ASSIGN);
+    SsaValue ssa_delta = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand dst = ir_new_temp(cx->fn, t, NULL);
     IrInstr *in = ir_emit(cx->fn, IR_ATOMIC_FETCH_ADD);
     in->dst = dst;
     in->a = ptr;
     in->b = delta;
     in->type = t;
+    if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr) &&
+        ssa_value_valid(ssa_delta)) {
+        SsaValue res = ssa_value_new(g_ssa_prog, t, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_ATOMIC_FETCH_ADD, "atomic_fetch_add",
+                            t, res, 1, ssa_ptr, ssa_delta, 1, 0, 0);
+        cx->ssa_last = res;
+    }
     return dst;
 }
 
@@ -2477,14 +2544,23 @@ static IrOperand lower_atomic_exchange(GenCtx *cx, ASTNode *node) {
     if (t == TYPE_VOID)
         return ir_imm(0, TYPE_I32);
     IrOperand ptr = lower_expr(cx, node->args[0]);
+    SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand val = lower_expr(cx, node->args[1]);
     val = emit_conv(cx, val, t, IRC_ASSIGN);
+    SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand dst = ir_new_temp(cx->fn, t, NULL);
     IrInstr *in = ir_emit(cx->fn, IR_ATOMIC_EXCHANGE);
     in->dst = dst;
     in->a = ptr;
     in->b = val;
     in->type = t;
+    if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr) &&
+        ssa_value_valid(ssa_val)) {
+        SsaValue res = ssa_value_new(g_ssa_prog, t, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_ATOMIC_EXCHANGE, "atomic_exchange",
+                            t, res, 1, ssa_ptr, ssa_val, 1, 0, 0);
+        cx->ssa_last = res;
+    }
     return dst;
 }
 
@@ -2497,10 +2573,13 @@ static IrOperand lower_atomic_cmpxchg(GenCtx *cx, ASTNode *node) {
     if (t == TYPE_VOID)
         return ir_imm(0, TYPE_BOOL);
     IrOperand ptr = lower_expr(cx, node->args[0]);
+    SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand expected = lower_expr(cx, node->args[1]);
     expected = emit_conv(cx, expected, t, IRC_ASSIGN);
+    SsaValue ssa_expected = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand desired = lower_expr(cx, node->args[2]);
     desired = emit_conv(cx, desired, t, IRC_ASSIGN);
+    SsaValue ssa_desired = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand dst = ir_new_temp(cx->fn, TYPE_BOOL, NULL);
     IrInstr *in = ir_emit(cx->fn, IR_ATOMIC_CMPXCHG);
     in->dst = dst;
@@ -2508,6 +2587,19 @@ static IrOperand lower_atomic_cmpxchg(GenCtx *cx, ASTNode *node) {
     in->b = expected;
     in->c = desired;
     in->type = t;
+    if (cx->ssa_on && ssa_value_valid(ssa_ptr) &&
+        ssa_value_valid(ssa_expected) && ssa_value_valid(ssa_desired)) {
+        SsaValue args[3];
+        args[0] = ssa_ptr;
+        args[1] = ssa_expected;
+        args[2] = ssa_desired;
+        SsaValue res =
+            ssa_value_new(g_ssa_prog, TYPE_BOOL, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr_args(cx->ssa_cur, IR_ATOMIC_CMPXCHG,
+                                 "atomic_compare_exchange", TYPE_BOOL, res, 1,
+                                 args, 3);
+        cx->ssa_last = res;
+    }
     return dst;
 }
 
@@ -2518,6 +2610,10 @@ static IrOperand lower_memory_barrier(GenCtx *cx, ASTNode *node) {
     }
     IrInstr *in = ir_emit(cx->fn, IR_FENCE);
     in->type = TYPE_VOID;
+    if (cx->ssa_on)
+        ssa_block_add_instr(cx->ssa_cur, IR_FENCE, "fence", TYPE_VOID,
+                            ssa_invalid(), 0, ssa_invalid(), ssa_invalid(),
+                            0, 0, 0);
     return ir_none();
 }
 
@@ -2636,6 +2732,14 @@ static IrOperand lower_new(GenCtx *cx, ASTNode *node) {
     IrInstr *in = ir_emit(cx->fn, IR_NEW);
     in->dst = dst;
     in->imm = sz;
+    if (cx->ssa_on) {
+        SsaValue res = ssa_value_new(g_ssa_prog, type_make_pointer(TYPE_STRUCT),
+                                     ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_NEW, "new",
+                            type_make_pointer(TYPE_STRUCT), res, 1,
+                            ssa_invalid(), ssa_invalid(), 0, sz, 0);
+        cx->ssa_last = res;
+    }
 
     if (node->new_has_parens) {
         ASTNode *init_decl = find_method_decl(cls, "init");
@@ -2920,6 +3024,8 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
             return ir_null();
         case AST_STRING: {
             int idx = ir_add_string(P, node->value);
+            if (cx->ssa_on && ssa_scalar_ok(TYPE_STRING))
+                cx->ssa_last = ssa_value_new(g_ssa_prog, TYPE_STRING, node->value);
             IrOperand op = ir_none();
             op.kind = IRV_STR;
             op.type = TYPE_STRING;
@@ -3697,9 +3803,14 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
             if (g_freestanding && find_function_decl_named("free", NULL) == NULL)
                 irgen_error_at(node, g_allocator_diag);
             IrOperand ptr = lower_expr(cx, node->expr);
+            SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrInstr *in = ir_emit(cx->fn, IR_DELETE);
             in->a = ptr;
             in->type = pt;
+            if (cx->ssa_on && ssa_scalar_ok(pt) && ssa_value_valid(ssa_ptr))
+                ssa_block_add_instr(cx->ssa_cur, IR_DELETE, "delete", pt,
+                                    ssa_invalid(), 0, ssa_ptr, ssa_invalid(),
+                                    0, 0, 0);
             break;
         }
         default:
