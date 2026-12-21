@@ -491,11 +491,55 @@
 
 ---
 
+### BUG-028 L2 前端函数指针诊断文案与 C11 不一致（重载取址无匹配 / 间接调用实参类型）
+
+- **发现时间**：`2026-12-22T00:23:25+08:00`
+- **位置**：`compiler/src/codegen_x64.mtm` `emit_fn_addr_typed`（`ftp != null && hits > 1 && match < 0` 路径原报 `no overload matches function pointer type`）；`emit_expr` `AST_CALL` 间接调用实参类型检查（原报 `function pointer call argument type mismatch`）
+- **现象**：L2 全量 `functions` 套件 3 条 compile_error 失败：
+  - `err_fp_overload_pointer_return`、`err_fp_pointer_param_count`：期望 `cannot take address of overloaded function 'pick': cast to a specific function type first`，L2 输出 `no overload matches function pointer type`；
+  - `err_fp_arg_null_type`：期望 `function pointer argument 1 type mismatch: expected 'pointer(u8)', got 'pointer(void)'`，L2 输出 `function pointer call argument type mismatch`。
+- **判定**：**L2 诊断文案与类型展示缺失**（非语义差异，3 条用例的错误判定本身正确）。C11 在重载取址无匹配与未指定签名两种路径复用同一句 `cannot take address of overloaded function '<name>': cast to a specific function type first`；间接调用实参错误带参数序号与 expected/actual 类型名（`null` 为 `pointer(void)`，`byte` 在类型系统中归一化为 `u8`）。
+- **影响**：低～中。仅影响 compile_error 文案比对（NFR-05 / `05-high-level-design.md` §3 诊断格式双前端对齐）；不影响代码生成，但使 `verify.ps1 -Bootstrap` 的 L2 全量复验失败 3 条。
+- **修法**：L2 新增函数类型参数起始定位与类型 token 展示名（`pointer`/`ref`/`mut ref`/`const` 构造器、`int→i32`/`byte→u8` 归一化）、表达式实际类型展示名（`null→pointer(void)`、cast 节点）及重载取址统一诊断辅助；两处改用 C11 同款文案。
+- **状态**：`Fixed`（TC-0121，`2026-12-22T00:49:30+08:00`）
+- **修复**：`compiler/src/codegen_x64.mtm` 新增 `fn_type_param_start`/`type_tokens_name`/`ty_tag_name`/`expr_type_name`/`diag_overloaded_fn_addr` 并替换两处诊断；红阶段 L2 `functions` 18/21，绿阶段 L2 `functions` 21/21，3 条输出与 C11 逐字一致；L2 固定点 12 模块一致；`verify.ps1 -Bootstrap` VERIFY OK。
+- **关联**：TC-0121、TC-0112/TC-0113/TC-0114（同批用例来源）、ADR-0026、FR-13、NFR-05
+
+---
+
+### BUG-029 L2 自举前端 CLI 不识别 `--ssa`，四合一组合转储整条失败（`basics/scope_token_lex`）
+
+- **发现时间**：`2026-12-22T00:23:25+08:00`
+- **位置**：`compiler/src/main.mtm` 命令行选项解析（`--ir` 已静默忽略，`--ssa` 落到 `unknown option`）
+- **现象**：`tests/scripts/test_runner.ps1` `Get-CompilerDumpText` 以 `--tokens --ast --ir --ssa -S -c <tmp.asm>` 一次调用采集四份快照；L2 因 `unknown option: --ssa` 立即退出（`rc=1`）且 stdout 为空。`basics/test.ps1` 的 `scope_token_lex` 断言 Tokens 中的 `SCOPE '::'`（`test_scope_token.mtm` 在第 5/6 行），得到 `SCOPE=0`，`basics` 10/11。单独调用 `--tokens` 时 L2 输出格式与计数本身正确。
+- **判定**：**L2 CLI 兼容性缺口**（双前端差异：L2 无独立 `--ir` 阶段且不实现 `--ssa` 转储，见 `05-high-level-design.md` §3；`--ir` 早已按兼容忽略处理，`--ssa` 漏掉）。非词法/转储内容错误。
+- **影响**：低。所有走 `Get-CompilerDumpText` 的 L2 复验用例快照都会为空，唯一断言 Tokens 的 `scope_token_lex` 因此失败；`verify.ps1 -Bootstrap` L2 全量复验失败 1 条。
+- **修法**：`compiler/src/main.mtm` 选项解析中接受 `--ssa` 并静默忽略（与 `--ir` 同语义，注释说明仅兼容组合转储、不输出 SSA）。
+- **状态**：`Fixed`（TC-0121，`2026-12-22T00:49:30+08:00`）
+- **修复**：`compiler/src/main.mtm` 在 `--ir` 分支后新增 `--ssa` 兼容忽略；红阶段 L2 `basics` 10/11（`scope_token_lex` `SCOPE=0`），绿阶段组合参数下 `test_scope_token.mtm` 输出 `SCOPE '::'` ×2、line 4 `: ':'`、line 6 `SCOPE '::'` 均命中，L2 `basics` 11/11。
+- **关联**：TC-0121、`tests/scripts/test_runner.ps1` `Get-CompilerDumpText`、FR-22、ADR-0024、NFR-05
+
+---
+
+### BUG-030 `ir_ssa` 套件未按双前端能力差异跳过 L2 自举前端
+
+- **发现时间**：`2026-12-22T00:23:25+08:00`
+- **位置**：`tests/ir_ssa/test.ps1`（14 条 `ssa_expect` 用例全部断言 C11 `--ssa` 转储）
+- **现象**：`test.ps1 -Compiler bootstrap\l2_stage3.exe` 下 `ir_ssa` 0/14 全 FAIL。L2 自举前端按设计「AST 直接降级（尚无独立 `--ir` 阶段）」（`05-high-level-design.md` §3），不实现 `--ssa` 输出；`Get-CompilerDumpText`/套件调用 `--ssa` 得到空输出。
+- **判定**：**测试套件未适配双前端能力差异**（非编译器缺陷；与 `tests/os_primitives/test.py` 已有 `IS_L2` 跳过 C11 专属 `--ir` 转储用例同类）。
+- **影响**：中。`verify.ps1 -Bootstrap` 的 L2 全量复验永远多出 14 条失败，掩盖真正的 L2 回归；C11 全量套件 14/14 通过不受影响。
+- **修法**：`tests/ir_ssa/test.ps1` 开头按规范化绝对路径识别编译器是否为 `bootstrap/l2_stage3.exe`；是则打印 `[skip]` 说明并返回 `Passed=0/Failed=0/Total=0` 的空结果；不改 C11 测试内容与断言。
+- **状态**：`Fixed`（TC-0121，`2026-12-22T00:49:30+08:00`）
+- **修复**：`tests/ir_ssa/test.ps1` 新增 L2 检测与跳过分支；验证：`test.ps1 -Category ir_ssa -NoReport -Compiler bootstrap\l2_stage3.exe` 输出 `[skip]`、exit=0；C11 `ir_ssa` 14/14；`verify.ps1 -Bootstrap` VERIFY OK。
+- **关联**：TC-0121、`verify.ps1 -Bootstrap`、`tests/os_primitives/test.py`（先例）、FR-22、FR-23、I-05
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

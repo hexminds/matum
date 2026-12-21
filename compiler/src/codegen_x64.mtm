@@ -1956,6 +1956,7 @@ unsafe function add_extern_unique_mod(cg: pointer(CodegenCtx), off: i32, len: i3
 unsafe function add_ext_data_unique_mod(cg: pointer(CodegenCtx), off: i32, len: i32, mod_idx: i32): void;
 unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void;
 unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32;
+unsafe function type_tokens_name(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t: i32, last: i32): void;
 
 unsafe function emit_load_sized(ab: pointer(AsmBuf), sz: i32): void {
     if (sz == 1) { ab_str(ab, "    movzx rax, byte ptr [rax]\n"); }
@@ -2439,6 +2440,102 @@ unsafe function fn_type_arg_tag(cg: pointer(CodegenCtx), ftp: pointer(ast::AstNo
     return TY_I32();
 }
 
+/* 第 nth 个函数类型参数的起始 token（与 fn_type_arg_tag 同一切分规则，BUG-028）。 */
+unsafe function fn_type_param_start(cg: pointer(CodegenCtx), ftp: pointer(ast::AstNode), nth: i32): i32 {
+    if (ftp == null || ftp.b < 0 || ftp.c < ftp.b) { return -1; }
+    let t: i32 = ftp.b;
+    let n: i32 = 0;
+    while (t <= ftp.c) {
+        if (n == nth) { return t; }
+        n = n + 1;
+        t = fn_type_param_last(cg, t, ftp.c) + 1;
+        if (t <= ftp.c && tok_kind(cg, t) == tokens::TK_COMMA()) { t = t + 1; }
+    }
+    return -1;
+}
+
+/* 类型 token 区间 → 与 C11 var_type_name 一致的诊断展示名（BUG-028）。
+ * 归一化别名（int→i32、byte→u8），支持 pointer/ref/mut ref/const 构造器。 */
+unsafe function type_tokens_name(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t: i32, last: i32): void {
+    if (t < 0 || last < t) { ab_str(ab, "void"); return; }
+    let off: i32 = tok_off(cg, t);
+    let len: i32 = tok_len(cg, t);
+    if (tokens::buf_eq_lit(cg.src, off, len, "pointer") != 0 &&
+        t + 2 <= last && tok_kind(cg, t + 1) == tokens::TK_LPAREN() &&
+        tok_kind(cg, last) == tokens::TK_RPAREN()) {
+        let inner: i32 = t + 2;
+        if (inner < last &&
+            tokens::buf_eq_lit(cg.src, tok_off(cg, inner), tok_len(cg, inner), "immut") != 0) {
+            ab_str(ab, "pointer(immut ");
+            type_tokens_name(cg, ab, inner + 1, last - 1);
+            ab_ch(ab, 41);
+            return;
+        }
+        ab_str(ab, "pointer(");
+        type_tokens_name(cg, ab, inner, last - 1);
+        ab_ch(ab, 41);
+        return;
+    }
+    if (t + 2 <= last && tok_kind(cg, t + 1) == tokens::TK_LPAREN() &&
+        tok_kind(cg, last) == tokens::TK_RPAREN() &&
+        tokens::buf_eq_lit(cg.src, off, len, "ref") != 0) {
+        ab_str(ab, "ref(");
+        type_tokens_name(cg, ab, t + 2, last - 1);
+        ab_ch(ab, 41);
+        return;
+    }
+    if (t + 3 <= last && tok_kind(cg, t + 2) == tokens::TK_LPAREN() &&
+        tok_kind(cg, last) == tokens::TK_RPAREN() &&
+        tokens::buf_eq_lit(cg.src, off, len, "mut") != 0 &&
+        tokens::buf_eq_lit(cg.src, tok_off(cg, t + 1), tok_len(cg, t + 1), "ref") != 0) {
+        ab_str(ab, "mut ref(");
+        type_tokens_name(cg, ab, t + 3, last - 1);
+        ab_ch(ab, 41);
+        return;
+    }
+    if (tokens::buf_eq_lit(cg.src, off, len, "const") != 0 && t < last) {
+        ab_str(ab, "const ");
+        type_tokens_name(cg, ab, t + 1, last);
+        return;
+    }
+    if (t == last) {
+        if (tokens::buf_eq_lit(cg.src, off, len, "int") != 0) { ab_str(ab, "i32"); return; }
+        if (tokens::buf_eq_lit(cg.src, off, len, "byte") != 0) { ab_str(ab, "u8"); return; }
+        ab_span(ab, cg.src, off, len);
+        return;
+    }
+    let i: i32 = t;
+    while (i <= last) {
+        if (i > t) { ab_ch(ab, 32); }
+        ab_span(ab, cg.src, tok_off(cg, i), tok_len(cg, i));
+        i = i + 1;
+    }
+}
+
+unsafe function ty_tag_name(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t: i32, sidx: i32): void {
+    if (t == TY_I8()) { ab_str(ab, "i8"); return; }
+    if (t == TY_I16()) { ab_str(ab, "i16"); return; }
+    if (t == TY_I32()) { ab_str(ab, "i32"); return; }
+    if (t == TY_I64()) { ab_str(ab, "i64"); return; }
+    if (t == TY_U8()) { ab_str(ab, "u8"); return; }
+    if (t == TY_U16()) { ab_str(ab, "u16"); return; }
+    if (t == TY_U32()) { ab_str(ab, "u32"); return; }
+    if (t == TY_U64()) { ab_str(ab, "u64"); return; }
+    if (t == TY_BOOL()) { ab_str(ab, "bool"); return; }
+    if (t == TY_CHAR()) { ab_str(ab, "char"); return; }
+    if (t == TY_F32()) { ab_str(ab, "f32"); return; }
+    if (t == TY_F64()) { ab_str(ab, "f64"); return; }
+    if (t == TY_STRING()) { ab_str(ab, "String"); return; }
+    if (t == TY_VOID()) { ab_str(ab, "void"); return; }
+    if (t == TY_PTR()) { ab_str(ab, "pointer"); return; }
+    if (t == TY_FN()) { ab_str(ab, "function"); return; }
+    if (t == TY_STRUCT() && sidx >= 0 && cg.sr != null) {
+        ab_span(ab, cg.sr.names, dereference(cg.sr.st_offs + sidx), dereference(cg.sr.st_lens + sidx));
+        return;
+    }
+    ab_str(ab, "unknown");
+}
+
 unsafe function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: pointer(i32)): i32 {
     if (out_sidx != null) { dereference(out_sidx) = -1; }
     if (idx < 0) { return TY_I32(); }
@@ -2585,6 +2682,44 @@ unsafe function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: point
         return promote_int_type(ta, tb);
     }
     return TY_I32();
+}
+
+/* 实参实际类型展示名（与 C11 var_type_name 对齐，BUG-028）：
+ * null 字面量是 pointer(void)；cast 用节点自身类型描述；其余按类型标签回退。 */
+unsafe function expr_type_name(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), idx: i32): void {
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (np == null) { ab_str(ab, "void"); return; }
+    if (np.kind == ast::AST_NUMBER() && np.tok_idx >= 0 &&
+        tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "null") != 0) {
+        ab_str(ab, "pointer(void)");
+        return;
+    }
+    if (np.kind == ast::AST_CAST()) {
+        let depth: i32 = np.ptr_depth;
+        let i: i32 = 0;
+        while (i < depth) {
+            ab_str(ab, "pointer(");
+            i = i + 1;
+        }
+        if (depth > 0 && np.elem_tok >= 0) {
+            let eoff: i32 = tok_off(cg, np.elem_tok);
+            let elen: i32 = tok_len(cg, np.elem_tok);
+            if (tokens::buf_eq_lit(cg.src, eoff, elen, "int") != 0) { ab_str(ab, "i32"); }
+            elseif (tokens::buf_eq_lit(cg.src, eoff, elen, "byte") != 0) { ab_str(ab, "u8"); }
+            else { ab_span(ab, cg.src, eoff, elen); }
+        } else {
+            ty_tag_name(cg, ab, node_type_tag(cg, np), node_struct_idx(cg, np));
+        }
+        i = 0;
+        while (i < depth) {
+            ab_ch(ab, 41);
+            i = i + 1;
+        }
+        return;
+    }
+    let sidx: i32 = -1;
+    let t: i32 = expr_type_tag(cg, idx, address(sidx));
+    ty_tag_name(cg, ab, t, sidx);
 }
 
 unsafe function fn_name_eq(cg: pointer(CodegenCtx), fi: i32, off: i32, len: i32): i32 {
@@ -3209,6 +3344,17 @@ unsafe function fn_type_matches_func(cg: pointer(CodegenCtx), ftp: pointer(ast::
     return 1;
 }
 
+/* 重载函数取址但目标签名不匹配/未给签名时的统一诊断（与 C11 文案对齐，BUG-028）。 */
+unsafe function diag_overloaded_fn_addr(cg: pointer(CodegenCtx), line: i32, off: i32, len: i32): void {
+    let mb: AsmBuf;
+    asm_buf_init(address(mb));
+    ab_str(address(mb), "cannot take address of overloaded function '");
+    ab_span(address(mb), cg.src, off, len);
+    ab_str(address(mb), "': cast to a specific function type first");
+    diag::diag_error_raw(line, 0, mb.data, mb.len);
+    asm_buf_free(address(mb));
+}
+
 /* 函数符号地址（ADR-0026）：MASM/tatum 下 lea rax, <mangled fn> 即取址。
  * ftp 非空时按目标 function 类型消歧重载。 */
 unsafe function emit_fn_addr_typed(cg: pointer(CodegenCtx), off: i32, len: i32,
@@ -3235,19 +3381,13 @@ unsafe function emit_fn_addr_typed(cg: pointer(CodegenCtx), off: i32, len: i32,
         }
         if (hits > 1) {
             if (match < 0) {
-                diag::diag_error_lit(line, 0, "no overload matches function pointer type", cg.src, off, len);
+                diag_overloaded_fn_addr(cg, line, off, len);
                 return;
             }
             fi = match;
         }
     } elseif (hits > 1) {
-        let mb: AsmBuf;
-        asm_buf_init(address(mb));
-        ab_str(address(mb), "cannot take address of overloaded function '");
-        ab_span(address(mb), cg.src, off, len);
-        ab_str(address(mb), "': cast to a specific function type first");
-        diag::diag_error_raw(line, 0, mb.data, mb.len);
-        asm_buf_free(address(mb));
+        diag_overloaded_fn_addr(cg, line, off, len);
         ab_str(cg.ab, "    xor eax, eax\n");
         return;
     }
@@ -3921,7 +4061,20 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             let arg_cur2: i32 = np.child_head;
             while (arg_cur2 >= 0 && ai < expected) {
                 if (expr_type_tag(cg, arg_cur2, null) != fn_type_arg_tag(cg, ftp, ai)) {
-                    diag::diag_error(np.line, 0, "function pointer call argument type mismatch");
+                    let pt_start: i32 = fn_type_param_start(cg, ftp, ai);
+                    let pt_end: i32 = -1;
+                    if (pt_start >= 0) { pt_end = fn_type_param_last(cg, pt_start, ftp.c); }
+                    let mb: AsmBuf;
+                    asm_buf_init(address(mb));
+                    ab_str(address(mb), "function pointer argument ");
+                    ab_int(address(mb), cast(i64, ai + 1));
+                    ab_str(address(mb), " type mismatch: expected '");
+                    type_tokens_name(cg, address(mb), pt_start, pt_end);
+                    ab_str(address(mb), "', got '");
+                    expr_type_name(cg, address(mb), arg_cur2);
+                    ab_str(address(mb), "'");
+                    diag::diag_error_raw(np.line, 0, mb.data, mb.len);
+                    asm_buf_free(address(mb));
                     return;
                 }
                 let argp2: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg_cur2);

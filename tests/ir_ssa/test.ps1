@@ -13,6 +13,16 @@ if (-not $Compiler) {
     else { $Compiler = Join-Path $RootDir "matumc.exe" }
 }
 
+# 双前端约定差异（I-05 / ADR-0024 决策 4）：--ssa 是 C11 前端观察器；
+# 自举前端（bootstrap/l2_stage3.exe）不实现 --ir/--ssa 转储，直跑 L2 时整段跳过。
+$l2Compiler = Join-Path $RootDir "bootstrap\l2_stage3.exe"
+if ((Test-Path -LiteralPath $l2Compiler) -and
+    ([System.IO.Path]::GetFullPath($Compiler).ToLowerInvariant() -eq
+     [System.IO.Path]::GetFullPath($l2Compiler).ToLowerInvariant())) {
+    Write-Host "[skip] ir_ssa 套件断言 C11 前端 --ssa 转储（自举前端不实现 --ssa，见 05-high-level-design.md §3）" -ForegroundColor Yellow
+    return @{ Passed = 0; Failed = 0; Total = 0; Results = @(); WorkDir = "" }
+}
+
 $TestCases = @(
     @{
         Name      = "ir_ssa/test_ssa_probe"

@@ -1666,6 +1666,12 @@ unsafe function main(): i32 {
             ai = ai + 1;
             continue;
         }
+        /* 双前端约定差异（I-05 / ADR-0024 决策 4）：自举前端不实现 --ir/--ssa 转储，
+         * 静默接受以兼容测试运行器的四合一组合转储参数（BUG-029）。 */
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--ssa")) {
+            ai = ai + 1;
+            continue;
+        }
         if (cstr_eq_lit(address(arg_buf[0]), alen, "-S")) {
             mode = 1;
             if (ai + 1 < argc) {
