@@ -1,7 +1,7 @@
 ---
 title: Matum 术语表
 doc_id: GLOSSARY
-version: 0.8
+version: 0.9
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -32,6 +32,9 @@ source_of_truth: true
 | 单态化 | monomorphization | 把参数化类型/函数按类型实参组合展开为具体实例的过程（ADR-0028），在 `irgen` 阶段发生 | 特化（口语可）；泛型擦除 |
 | 类型参数 | type parameter | `type Name[T, ...]` 或 `function f[T, ...]` 中 `[...]` 声明的占位类型，种类仅限 `type` | 模板参数 |
 | 泛型实例 | generic instance | 单态化后的具体类型/函数实例，符号名追加 `__T<hash>`（类型实参规范串 FNV-1a 32 位） | 实例化（口语可，正式文档用「泛型实例」） |
+| 分配器契约 | Allocator trait | 声明分配器必须提供的签名族（`alloc_raw`/`free_raw`）的语言级契约（ADR-0034，目标态未实现）；v1 只做静态单态化分派，实现类型显式传入，不用全局可变状态 | 全局分配器、`#[global_allocator]`；动态擦除 vtable（不在 v1） |
+| 静态单态化分派 | static monomorphized dispatch | 把带分配器类型参数的调用在 `irgen` 展开为具体实例、无虚表/RTTI/运行期间接调用的分派方式（ADR-0034 v1） | 动态分发、trait 对象（ADR-0028 未复审前禁止） |
+| Sized Free | sized free | 释放操作强制携带被释放块的大小与对齐（`free_raw(slice, align)`），省去元数据反查（ADR-0034 v1） | 无大小释放、`free(ptr)` 裸释放（仅指保留符号兼容实现） |
 
 ### 1.1 四层代码组织模型（ADR-0016，目标态，未实现）
 

@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.26
+version: 0.27
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -32,7 +32,7 @@ source_of_truth: true
 | --- | --- | --- | --- |
 | 01 | [项目宪章](./01-charter.md) | 愿景、范围与 Non-goals、工程原则 P-01～P-06、架构不变量 I-01～I-12、单一事实源表 | Accepted |
 | 02 | [术语表](./02-glossary.md) | 编译链路 / 表示与数据 / 自举 / 测试 / 流程 五组术语，含「禁止用法」 | Accepted |
-| 03 | [需求规格](./03-requirements.md) | 角色与场景 UC-01～UC-07、功能需求 FR-01～FR-32（FR-29 为目标态、FR-32 未实现）、非功能需求 NFR-01～NFR-08 | Accepted |
+| 03 | [需求规格](./03-requirements.md) | 角色与场景 UC-01～UC-07、功能需求 FR-01～FR-33（FR-29/FR-33 为目标态未实现）、非功能需求 NFR-01～NFR-08 | Accepted |
 | 04 | [技术选型](./04-tech-selection.md) | 选型原则、评估矩阵、依赖版本表、暂不引入清单 | Accepted |
 | 05 | [概要设计](./05-high-level-design.md) | 系统上下文、分层与依赖方向、**双前端能力对照**、数据流、进程模型、可替换点 | Accepted |
 | 06 | [详细设计](./06-low-level-design.md) | 阶段契约、IR 契约、调用约定、类型布局、命名改编、诊断、CLI、预置库、测试契约 | Accepted |
@@ -76,14 +76,14 @@ source_of_truth: true
 | [ADR-0024](./adr/0024-volatile-memory-access-builtins.md) | volatile 读写内建（`volatile_read` / `volatile_write`）（Accepted，已落地 TC-0092） |
 | [ADR-0025](./adr/0025-atomic-operations-and-memory-barrier-builtins.md) | 原子操作与内存屏障内建（seq_cst 最小集）（Accepted，T-19 实施中） |
 | [ADR-0026](./adr/0026-restricted-function-pointers.md) | 受限函数指针（`function` 类型与间接调用）（Accepted，T-19c 待实现） |
-| [ADR-0027](./adr/0027-heap-hook-contract.md) | x64 裸机堆钩子契约（`malloc`/`realloc`/`free` 保留符号与 `new`/`delete` 接线）（Accepted，T-19d 待实现） |
+| [ADR-0027](./adr/0027-heap-hook-contract.md) | x64 裸机堆钩子契约（`malloc`/`realloc`/`free` 保留符号与 `new`/`delete` 接线）（Superseded，静态契约部分由 ADR-0034 替代；保留符号在 win64 宿主仍作兼容实现） |
 | [ADR-0028](./adr/0028-monomorphized-generics.md) | 单态化泛型（参数化类型与函数）（Accepted，T-19 已实现） |
 | [ADR-0029](./adr/0029-block-argument-ssa-ir.md) | Block-Argument SSA 中间表示（IR 重构）（Accepted） |
 | [ADR-0030](./adr/0030-three-tier-stdlib.md) | 三层标准库（`core` / `alloc` / `std`）（Accepted） |
 | [ADR-0031](./adr/0031-uefi-target.md) | UEFI 目标（`--target=uefi`）（Accepted） |
 | [ADR-0032](./adr/0032-unsafe-boundary.md) | `unsafe` 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用）（Accepted） |
 | [ADR-0033](./adr/0033-reference-types.md) | 引用类型 `ref(T)` / `mut ref(T)`、只读原始指针 `pointer(immut T)` 与 `const` 限定符（Proposed） |
-| [ADR-0034](./adr/0034-explicit-allocator-trait.md) | 显式分配器契约（`Allocator` trait 与静态单态化分派）（Proposed；ADR-0027 复审触发，未批准） |
+| [ADR-0034](./adr/0034-explicit-allocator-trait.md) | 显式分配器契约（`Allocator` trait 与静态单态化分派）（Accepted，v1 冻结契约；动态擦除延后待 ADR-0028 复审） |
 
 ### 3.2 计划与状态
 

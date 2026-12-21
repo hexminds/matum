@@ -1,8 +1,8 @@
 ---
 title: 显式分配器契约（Allocator trait 与静态单态化分派）
 adr_id: ADR-0034
-version: 0.1
-status: Proposed
+version: 0.2
+status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
 source_of_truth: false
@@ -12,17 +12,19 @@ source_of_truth: false
 
 ## 状态
 
-`Proposed`（2026-12-21 起草，尚未批准，**不具约束力**）
+`Accepted`（2026-12-21 批准，v1 范围具约束力；2026-12-21 起草为 `Proposed`）
 
-本 ADR 是 ADR-0027「复审触发条件」第一条（"需要属性式/多实例分配器、`Allocator` trait 体系——出现首个需求方即复审本 ADR"）被触发后的正式提案。若 `Accepted`，按 ADR-README §2 的状态机处理：ADR-0027 标记为 `Superseded（由 ADR-0034 替代）`，ADR-0028 的「不引入 trait/接口对象」条款按本 ADR 决策 2 的边界局部失效（仅静态单态化部分），动态擦除另行复审。
+本 ADR 是 ADR-0027「复审触发条件」第一条（"需要属性式/多实例分配器、`Allocator` trait 体系——出现首个需求方即复审本 ADR"）被触发后的正式提案，现已批准。按 ADR-README §2 的状态机处理：ADR-0027 标记为 `Superseded（由 ADR-0034 替代其静态分配契约部分）`；`malloc`/`realloc`/`free` 保留符号在 win64 宿主目标继续作为兼容实现（见本 ADR 决策 4）。
 
-**本草案不改动任何既有 ADR 的状态，也不授权任何代码改动。**
+**ADR-0028 的「不引入 trait/接口对象 / 虚表 / RTTI」条款对本 ADR 的 v1（纯静态单态化分派）继续有效，不构成失效**——静态单态化在 `irgen` 消解为具体实例，不产生运行期分派。仅当未来启用动态擦除（决策 2 列为 v2）时，才须先复审 ADR-0028 并新开 ADR；在此之前不得实现或预留运行期分派路径。
+
+**本 ADR 授权 v1 契约（决策 1～8）；具体语法与代码落地由独立 ADR + 任务卡按阶段实施，FR-33 为对应需求。**
 
 ## 背景
 
 以下均为已核实事实，不含结论：
 
-1. ADR-0027（Accepted）把 `malloc`/`realloc`/`free` 冻结为未 mangled 保留符号，`new T` → `call malloc`、`delete p` → `call free`、堆 `String` 扩容 → `realloc`；其约束明确写有"不引入 `Allocator` trait 体系"，复审触发条件明确写有"需要 `Allocator` trait 体系——出现首个需求方即复审"。
+1. ADR-0027（起草本 ADR 时为 `Accepted`，2026-12-21 起为 `Superseded`）把 `malloc`/`realloc`/`free` 冻结为未 mangled 保留符号，`new T` → `call malloc`、`delete p` → `call free`、堆 `String` 扩容 → `realloc`；其约束明确写有"不引入 `Allocator` trait 体系"，复审触发条件明确写有"需要 `Allocator` trait 体系——出现首个需求方即复审"。其保留符号实现在 win64 宿主继续有效。
 2. ADR-0028（Accepted）采纳单态化泛型、拒绝运行期动态分发（备选方案表第 3 行"运行期动态分发（trait 对象）→ 拒绝，理由：需要虚表 + RTTI，违反约束"），并规定类型实参用圆括号、泛型函数用两组圆括号。
 3. `docs/design/next-gen-architecture.md`（Draft，目标态）§"Stdlib Tiers"已提出 `alloc` 层"**no hidden global `malloc`**"、容器形如 `Vec(T, A)` / `StringBuf(A)` 带显式 `Allocator`，并声明 `core` 层提供 `Allocator` 接口。该蓝图明确标注"未替代当前实现"。
 4. 2026-12-21 的交互式方案评审形成八项决策，记录于 `.workbuddy/memory/2026-12-21.md`：第 1 题选择引入 `trait Allocator`（静态单态化默认 + 动态擦除按需）；第 4 题选择保持 matum 语法骨架并保留后续增量加语法糖的能力；第 5 题选择 Buddy/SLUB/TLSF 归 atalanta 内核、matum 只保留 trait 契约与纯用户态 Arena；第 8 题选择分阶段逐项 ADR。
@@ -36,9 +38,9 @@ source_of_truth: false
 - I-03：类型推断、方法选择、单态化实例解析只在 `irgen` 完成一次，发射阶段不得二次推断。
 - I-05：C11 与 L2 自举前端同步，固定点 12 模块 SHA256 一致。
 - I-06：每个能力须有正例与 `compile_error` 负例，负例断言诊断文案片段。
-- I-07：本 ADR 处 `Proposed`，不得把目标态写成既有能力。
-- I-10：语言行为与跨模块契约变更必须先有 `Accepted` ADR；本草案获批前不得据此改代码。
-- I-11：新能力须可追到 FR / 设计 / ADR / 模块 / 测试；本草案获批时须同步新增 FR 与追踪矩阵行。
+- I-07：本 ADR 已 `Accepted`，但 v1 能力尚未实现，设计/追踪文档中仍须标注目标态，不得写成既有能力。
+- I-10：语言行为与跨模块契约变更必须先有 `Accepted` ADR；本 ADR 已批准，具体语法与代码仍由独立 ADR + 任务卡授权后实施。
+- I-11：新能力须可追到 FR / 设计 / ADR / 模块 / 测试；本 ADR 已同步新增 FR-33 与追踪矩阵行，代码与测试行待后续切片补。
 - 语法骨架保持（第 4 题）：圆括号类型实参、`pointer(T)`、`dereference(p)`、`ref(T)`；不引入尖括号、`ptr`、`p.*`、`[]T`、`using allocator`。后续语法糖只在独立 ADR 中增量添加。
 - 不引入物理内存管理（第 5 题）：Buddy / SLUB / TLSF 归 atalanta 内核仓；matum 标准库只保留纯用户态 Arena（无 OS、无物理页依赖）。
 - 本 ADR 不引入完整借用检查器、`Box(T,A)` 自动 `Drop`、`#[non_blocking]` 效果标记、`AllocFlags.Atomic` 的编译期拦截——分别属于第 2/3/6/7 题的独立切片。
@@ -91,9 +93,9 @@ source_of_truth: false
   - 静态单态化带来实例数与编译时间增长（ADR-0028 已登记的负向后果）。
   - 动态擦除被推迟，若 ADR-0028 长期不复审，跨模块通用容器接口无法统一。
 - **中性 / 后续义务**：
-  - 获批后须同步：新增 FR（编号由 `03-requirements.md` 按连续性分配，本草案不预设）、`07-traceability.md` 行、`03-requirements.md` 需求表、`05-high-level-design.md` 双前端对照、`06-low-level-design.md` 类型与诊断契约、`02-glossary.md` 术语。
-  - ADR-0027 状态改 `Superseded` 并在正文顶部写明替代者；ADR-0028 局部条款失效须在复审 ADR 中明确。
-  - 独立 ADR：`Result(T,E)` 阶段一、借用检查器、`Box(T,A)` 自动 Drop、`AllocFlags.Atomic` 静态检查、动态擦除复审。
+  - 批准时已同步（TC-0115）：新增 FR-33、`07-traceability.md` FR-33 行、`03-requirements.md` 需求表、`05-high-level-design.md` 双前端对照、`06-low-level-design.md` 类型与诊断契约、`02-glossary.md` 术语。
+  - ADR-0027 已改 `Superseded` 并在正文顶部写明替代者；ADR-0028 条款**未失效**（v1 纯静态单态化不触发运行期分派），动态擦除启用时另开复审 ADR。
+  - 独立 ADR（待开）：`Result(T,E)` 阶段一、借用检查器、`Box(T,A)` 自动 Drop、`AllocFlags.Atomic` 静态检查、动态擦除复审；trait 语法与双前端实现任务卡。
   - 独立任务卡与测试：trait 正例、未传分配器负例、双前端固定点复验。
 
 ## 不变量合规检查
@@ -106,11 +108,11 @@ source_of_truth: false
 | I-04 | 否 | 不改变外部汇编器/链接器出口 |
 | I-05 | 是 | 双前端同步实现，固定点 12 模块 SHA256 一致 |
 | I-06 | 是 | trait 能力须配正例 + `compile_error` 负例（断言诊断片段） |
-| I-07 | 是 | 本 ADR 为 `Proposed`，全部内容标注为目标态，不写成既有能力 |
-| I-08 | 是 | 本文件新增即 0.1；索引与 ADR-README 同步升版 +0.1 |
+| I-07 | 是 | 本 ADR 已 `Accepted`，但 v1 尚未实现；设计/追踪文档须标注目标态，不写成既有能力 |
+| I-08 | 是 | 本文件新增 0.1、批准升 0.2；索引与 ADR-README 同批升版 +0.1 |
 | I-09 | 否 | 不涉及生成物 |
-| I-10 | 是 | 本 ADR 是 L3 变更的授权记录；`Accepted` 前不得据此改代码 |
-| I-11 | 是 | 获批时须新增 FR 并同步追踪矩阵；草案阶段 FR 行尚缺，属已知缺口 |
+| I-10 | 是 | 本 ADR 是 L3 变更的授权记录；具体语法/代码仍由独立 ADR + 任务卡授权 |
+| I-11 | 是 | 已新增 FR-33 并同步追踪矩阵行；代码/测试行待后续切片补 |
 | I-12 | 否 | 平台代码边界不变 |
 
 ## 复审触发条件
@@ -118,7 +120,7 @@ source_of_truth: false
 - ADR-0028 就"运行期动态分发"复审通过，或出现首个跨模块通用容器接口需求方——启动动态擦除切片。
 - 出现第二个需要分配的容器类型而仍无法共享 trait 契约——复审 v1 的签名族是否过窄。
 - 双前端固定点连续两次失败且定位到 trait 单态化差异——暂停实施并复审分派策略。
-- `Result(T,E)` 阶段一 ADR 未获批且已有三个以上 trait 消费方——复审是否允许阶段一改用现有 null + 错误码桥接。
+- `Result(T,E)` 阶段一 ADR 未通过且已有三个以上 trait 消费方——复审是否允许阶段一改用现有 null + 错误码桥接。
 - atalanta 仓的分配器实现需要不同的契约形状（如必须传 `flags`）——本 ADR 与跨仓边界一并复审。
 
 ## 关联
@@ -128,4 +130,4 @@ source_of_truth: false
 - 需求：FR-11（`new`/`delete`）、FR-13（函数与调用约定）、FR-31（单态化泛型）、FR-28（8086-rom 拒绝）、NFR-01（确定性）、NFR-05（诊断可定位）
 - 文档：`design/next-gen-architecture.md`（蓝图标注 Draft）、`design/memory.md`、`implementation/memory-implementation.md`、`06-low-level-design.md`
 - ADR：ADR-0026（函数指针，已落地）、ADR-0027（堆钩子，触发本复审）、ADR-0028（单态化泛型）、ADR-0030（三层 stdlib）、ADR-0032（unsafe 边界）
-- 追踪矩阵：`07-traceability.md`（获批后新增分配器契约对应行，编号由需求文档分配）
+- 追踪矩阵：`07-traceability.md`（已新增 FR-33 分配器契约对应行，实现/测试证据待后续切片补）

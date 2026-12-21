@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.34
+version: 0.35
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -140,6 +140,7 @@ source_of_truth: true
 | `class` | 同 struct + 单继承前缀布局 | 同上 | 值类型语义；`new` 返回 `pointer(Class)` |
 | `enum` | 4 | 4 | 有符号整数，`to_number` 转 `int` |
 | `function(T1,...): R`（ADR-0026） | 8 | 8 | 指针宽度的受限函数值；只为类型位置，不捕获环境；`R` 允许基础标量、`struct` 名与 `pointer(T)` 复合类型（双前端同口径，TC-0111）；v1 禁止嵌套函数类型/可变参数/`type` 别名/重载自动消歧；可与 `pointer(byte)`/`pointer(u8)` 显式 `cast` 往返，8086-rom 显式拒绝 |
+| `Allocator` trait 与参数化 `Result(T,E)`（ADR-0034，**目标态，未实现**） | 待定 | 待定 | trait 声明分配器签名族（`alloc_raw(size, align)` / `free_raw(slice, align)`，Sized Free；实现类型显式传入）；v1 仅静态单态化分派，在 `irgen` 展开为具体实例，无虚表/RTTI/运行期间接调用；错误类型用 `type Result(T,E) = struct{ok,error}` 形状；语法沿用圆括号骨架。布局与符号细节由后续实现 ADR 定稿，本表不预设 |
 
 **契约**：`size(T)` 与字段偏移在降级阶段一次算定并写入 IR，发射阶段不得重算（I-03）。
 
@@ -155,6 +156,9 @@ source_of_truth: true
 | 字符串/浮点字面量 | 独立标签 `matum_strN` / `matum_fltN` | 不与数组扩容耦合（避免指针失效） |
 | 标签 | `matum_L<N>`，函数内全局递增 | `matum_L42` |
 | 分配器保留符号（ADR-0027） | `malloc`/`realloc`/`free` 不参与名字改编，未 mangled、可 PUBLIC | `malloc`/`realloc`/`free` |
+| 静态单态化分派实例（ADR-0034，**目标态，未实现**） | 带 `Allocator` 类型参数的调用在 `irgen` 展开为具体实例；沿用 `<模块>__<原名>`，不引入 vtable/RTTI/运行期分派符号；具体命名细则由后续实现 ADR 定稿 | 待定 |
+
+**静态分配契约（ADR-0034，目标态）**：ADR-0034 已 `Accepted`，v1 冻结 `Allocator` trait + 静态单态化分派；`malloc`/`realloc`/`free` 保留符号在 win64 宿主继续作兼容实现（见 ADR-0027，已 `Superseded` 其静态契约部分）。分派在 `irgen` 一次消解为具体实例，发射阶段只见具体调用，IR 与平台代码不得出现虚表/寄存器/汇编方言。动态擦除（`ptr + vtable`）不在 v1，须先复审 ADR-0028。语法与符号落地由后续独立 ADR + 任务卡完成，当前无对应实现。
 
 **堆钩子契约（ADR-0027）**：`malloc`/`realloc`/`free` 为语言运行期分配器保留符号，不参与 `<模块>__<原名>` 名字改编、未 mangled、可 PUBLIC。`new T` 接线为 `call malloc(size(T))`（随后构造），`delete p` 接线为 `call free(p)`，`String` 扩容接线为 `call realloc(p, new_cap)`；`realloc(null, n) ≡ malloc(n)`、`free(null)` 为 no-op。`x64-freestanding` 下后端不发射宿主桩，改发射对未 mangled 符号的引用，由用户顶层同名函数或 `extern` 声明 + 外部对象提供；当前编译单元未定义也未 `extern` 声明对应分配器即报 `compile_error`（文案含 `freestanding target requires custom allocator (malloc/free) or avoid heap allocation`）。win64 宿主目标仍发射 `GetProcessHeap`/`HeapAlloc`/`HeapReAlloc`/`HeapFree` 桩；8086-rom 维持 FR-28 显式拒绝，不新增 16 位堆钩子。
 
@@ -168,6 +172,7 @@ source_of_truth: true
 | 出口 | 统一经 `src/utils.c` 的 `diag_error(file, line, col, fmt, ...)`；一处拼前缀，避免各阶段各写一套 |
 | 退出码 | 成功 0；任何编译失败 1；`--help` 0 |
 | 变体 | 词法/语法/语义（符号、类型、重载、模块可见性）/内联汇编五类，文案片段被 `compile_error` 用例断言；行号可用时断言里带上 `文件名:行:` |
+| 分配器契约诊断（ADR-0034，**目标态，未实现**） | 未显式传入分配器却调用需分配的 `alloc` 层 API 时报 `compile_error`；freestanding 下未定义/未 `extern` 声明分配器沿用 ADR-0027 文案（含 `malloc`/`free` 关键词）至迁移 ADR 改变语义。具体文案片段由后续实现 ADR 与 `compile_error` 用例钉住 |
 | 禁止 | 裸数字错误码；"error" 之后无定位信息；把警告当错误静默降级 |
 
 样例行：

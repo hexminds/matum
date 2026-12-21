@@ -1,10 +1,10 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.8
+version: 0.9
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-21
 source_of_truth: true
 ---
 
@@ -79,6 +79,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 | 中间表示 | 独立三地址码 IR（`ir/`） | AST 直接降级 | AST 直接降级（尚无独立 `--ir` 阶段） |
 | 受限函数指针（ADR-0026） | 支持（`TYPE_FN` + 签名注册表 + `IRF_INDIRECT`） | **未实现** | 支持（`function(...): R`、`address(fn)`、字段回调、结构式签名诊断；8086-rom 显式拒绝） |
 | 单态化泛型（ADR-0028） | **未实现**（T-19 泛型切片待做） | **未实现** | **未实现**（T-19 泛型切片待做） |
+| 显式分配器契约（ADR-0034，v1 静态单态化，**目标态**） | **未实现**（契约已 Accepted，待独立 ADR + 任务卡） | **未实现** | **未实现**（两侧须同步实现；动态擦除不在 v1，须先复审 ADR-0028） |
 | 诊断格式 | `<文件>:<行>[:<列>]: error: <原因>`（stderr） | `<文件>:<行>: error: <原因>`（stdout） | `<文件>:<行>[:<列>]: error: <原因>`（stderr） |
 
 **规则**：新增语言特性时，若只在一侧实现，必须在本表登记"未实现"，并在 `plan/risks.md` 评估是否需要同步（RISK-01）。

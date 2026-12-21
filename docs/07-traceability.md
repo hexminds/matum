@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.49
+version: 0.50
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -53,6 +53,7 @@ source_of_truth: true
 | FR-30 | x64 裸机目标（`--target=x64-freestanding`、`--no-runtime`、`--entry`）与 OS 硬件原语（含 volatile 读写内建、原子操作与内存屏障内建） | `06-low-level-design.md` §2、§7 | ADR-0022、ADR-0023、ADR-0013、ADR-0024、ADR-0025、ADR-0027、ADR-0032 | `src/main.c`、`src/backend/backend_masm.c`、`src/backend/backend_8086.c`、`src/backend/x64_ir.c`、`src/ir/ir.h`、`src/ir/ir.c`、`src/ir/irgen.c`、`compiler/src/` | `tests/freestanding/`（无 Win32 胶水汇编、`tatum` COFF64 目标生成、系统指令内联汇编、堆钩子 `heap_hook_unmangled_symbols`/`heap_hook_missing_malloc`/`heap_hook_missing_free`）、`tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 双前端验收）与 `tests/os_primitives/`（volatile 与原子/屏障语义/宽度/IR 标记/单条 `mov` 与 `lock` 指令/16 条 `compile_error`/8086-rom 显式拒绝/双前端 49/49）、`tests/unsafe/`（unsafe 边界：2 正例 + 7 负例，双前端 18/18） | T-18 已收口；T-19 语言原语已收口（① volatile 内建 TC-0092、② 原子/屏障内建 TC-0093、③ 受限函数指针 TC-0097、④ 堆钩子契约 TC-0098）与跨仓交接 T-19e 已交付；C4 unsafe 边界 TC-0106 已交付（ADR-0032，六类操作调用点检查，双前端 18/18）；T-20a 统一异常跳板与诊断转储（TC-0094）、T-20b 物理页帧分配器（TC-0095）、T-20c VMM 动态映射/解映射（TC-0096）已落地，T-20c 内核堆/高半核迁移～T-22 待续 | 部分（C11 前端 + Bochs 原型内核 + volatile 与原子/屏障内建 + 堆钩子契约 + 0～31 号异常统一跳板与 #PF/#UD 诊断转储 + PMM 物理页帧分配器 + VMM 动态映射/解映射已通过；其余 OS 原语与实用级内核子系统待续） |
 | FR-31 | 单态化泛型（`type` 参数化类型别名与泛型函数，单态化） | `05-high-level-design.md` §3 双前端对照、§4 数据流 | ADR-0028 / TC-0099 / TC-0101 | `src/ast.c`、`src/parser.c`、`src/ir/irgen.c`、`src/codegen.c`、`compiler/src/ast.mtm`、`compiler/src/lexer.mtm`、`compiler/src/parser.mtm`、`compiler/src/codegen_x64.mtm`、`compiler/src/main.mtm` | `tests/generics/`（9 条：3 正例 + 4 `compile_error` 负例 + 2 汇编符号断言 `asm_expect`，C11 与 L2 双前端各跑一遍） | T-19 泛型切片（TC-0099 已交付；TC-0101 补齐直接覆盖） | 已交付（C11 `irgen` 单态化 + L2 codegen 单态化 pass 含泛型函数实例克隆与调用点改写；`__T<8hex>` FNV-1a 确定性经 `test_generic_symbol_a/b` 两次编译汇编断言 `id__Tcaa7f4a5`；`err_infer_type_arg` 双前端 `cannot infer type arguments for generic function`；双前端 9/9；固定点 12 模块一致） |
 | FR-32 | 引用类型 `ref(T)` / `mut ref(T)`、只读原始指针 `pointer(immut T)`、通用 `const` 限定符，及 `borrow`/`borrow_mut` 创建语法、引用解引用安全边界与重绑定语义 | `design/architecture.md` §6.2.1、`design/keywords.md` §1.5、`design/design.md` §1.5/§2.3、`design/matum-指针与引用类型设计规范.md` §6（子集关系） | ADR-0033 | `src/lexer.c`、`src/tokens.c`、`src/tokens.h`、`src/ast.c`、`src/parser.c`、`src/ir/irgen.c`、`compiler/src/tokens.mtm`、`compiler/src/ast.mtm`、`compiler/src/parser.mtm`、`compiler/src/codegen_x64.mtm` | `tests/refs/`（15 条：`borrow`/`borrow_mut` 创建、解引用安全边界、重绑定正例 + 非左值/`const` 绑定/裸指针 `unsafe`/`const` 重绑定 `compile_error` 负例，C11 与 L2 双前端各跑一遍） | TC-0107（第一切片）、TC-0108（第二切片，决策 8/9/10）已交付 | 已交付（第一 + 第二切片） |
+| FR-33 | 显式分配器契约（`Allocator` trait v1 静态单态化分派，**目标态**） | `05-high-level-design.md` §3 双前端对照、`06-low-level-design.md` §4 类型契约 / §6 诊断契约 / §5 命名契约；`design/memory.md` | ADR-0034（Accepted，TC-0115 立项；ADR-0027 静态契约部分已 Superseded） | 无（契约已冻结，语法与代码待后续 ADR + 任务卡实现） | 无（落地切片须补：trait 声明与静态单态化正例、无分配器调用 `compile_error` 负例断言诊断片段、Sized Free 签名校验、`Result(T,E)` 形状、纯用户态 `Arena` 参考实现，双前端 + 固定点复验） | 待开：`Result(T,E)` 阶段一、trait 语法与双前端实现、诊断、`Arena` 参考实现各切片 ADR + 任务卡；动态擦除须先复审 ADR-0028 | 缺口（契约 Accepted，未落任何语法/代码；动态擦除明确不进 v1） |
 
 ## 2. 非功能需求
 

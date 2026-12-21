@@ -1,10 +1,10 @@
 ---
 title: x64 裸机堆钩子契约（malloc/realloc/free 保留符号与 new/delete 接线）
 adr_id: ADR-0027
-version: 0.1
-status: Accepted
+version: 0.2
+status: Superseded
 owner: funnyddq
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-21
 source_of_truth: false
 ---
 
@@ -12,7 +12,9 @@ source_of_truth: false
 
 ## 状态
 
-`Accepted`（2026-12-18 批准，P1 启动）
+`Superseded`（2026-12-21，静态分配契约部分由 [ADR-0034](./0034-explicit-allocator-trait.md) 替代；2026-12-18 曾为 `Accepted`）
+
+> **替代范围**：ADR-0034 的 `Allocator` trait + 静态单态化分派成为新的分配器顶层契约；本 ADR 冻结的 `malloc`/`realloc`/`free` 未 mangled 保留符号在 win64 宿主目标继续作为兼容实现存在，未被删除或改签名。`new`/`delete` 的最终语义（是否切到 trait/RAII 路径）由第 3 题 RAII 迁移 ADR 决定，本 ADR 不改其现行 lowering。动态擦除不在 ADR-0034 v1 范围，须先复审 ADR-0028。
 
 ## 背景
 
