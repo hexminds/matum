@@ -74,6 +74,7 @@ public unsafe function is_keyword_span(buf: pointer(byte), off: i32, len: i32): 
     if (buf_eq_lit(buf, off, len, "class")) { return 1; }
     if (buf_eq_lit(buf, off, len, "enum")) { return 1; }
     if (buf_eq_lit(buf, off, len, "type")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "trait")) { return 1; }
     if (buf_eq_lit(buf, off, len, "extern")) { return 1; }
     if (buf_eq_lit(buf, off, len, "export")) { return 1; }
     if (buf_eq_lit(buf, off, len, "public")) { return 1; }

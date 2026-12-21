@@ -1,0 +1,9 @@
+// tests/allocator/err_trait_as_type.mtm — trait 名不得当类型用
+trait Allocator {
+    function alloc_raw(size: usize, align: usize): pointer(byte);
+}
+
+function main(): i32 {
+    let a: Allocator;
+    return 0;
+}

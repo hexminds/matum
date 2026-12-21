@@ -6,6 +6,7 @@
 
 #define PARSER_MAX_IMPORT_ALIASES 64
 #define PARSER_MAX_TYPE_PARAMS    16
+#define PARSER_MAX_TRAITS         64
 
 typedef struct {
     Token **tokens;     /* Token 数组 */
@@ -21,6 +22,10 @@ typedef struct {
     /* 当前作用域的类型参数名列表（泛型模板体解析用，栈式保存/恢复）。 */
     char   *type_param_names[PARSER_MAX_TYPE_PARAMS];
     int     type_param_count;
+
+    /* 本文件已声明的 trait 名，用于阻止 trait 被当类型用（ADR-0035）。 */
+    char   *trait_names[PARSER_MAX_TRAITS];
+    int     trait_name_count;
 } Parser;
 
 /* 创建语法分析器。path 为源文件路径（诊断定位用，可为 NULL） */

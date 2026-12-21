@@ -1,0 +1,11 @@
+// tests/allocator/err_trait_method_body.mtm — trait 方法声明带函数体
+trait Allocator {
+    function alloc_raw(size: usize, align: usize): pointer(byte) {
+        return null;
+    }
+}
+
+function main(): i32 {
+    println(0);
+    return 0;
+}

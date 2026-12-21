@@ -1,7 +1,7 @@
 ---
 title: 显式分配器 v1 第一刀：trait 声明、签名注册与静态单态化分派
 adr_id: ADR-0035
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -15,6 +15,8 @@ source_of_truth: false
 `Accepted`（2026-12-21 批准，L3；用户同日确认三项设计点并授权开工）
 
 本 ADR 是 ADR-0034 决策 1/2/3 的**首个实现切片**：把 `Allocator` trait 从契约落到可编译、可测试的机制。对应需求 FR-33，属 L3 变更（新增语言关键字 + 类型系统契约）。实施范围以 TC-0116（Confirmed）为准；具体语法、注册/检查机制、诊断按本 ADR 决策 1～9 执行。
+
+**实施状态（2026-12-21）**：TC-0116 第一刀已落地——C11 与 L2 双前端实现 trait 声明、`A: TraitName` 约束、签名族注册/一致性校验与静态单态化分派；`tests/allocator/` 6/6（C11 与 L2），L2 固定点 12 模块 SHA256 一致。本 ADR 范围限于第一刀；`Allocator` 完整签名族（`free_raw`/Sized Free 校验）、`alloc` 层容器显式分配器参数、未传分配器调用诊断、`Arena` 参考实现与 `Result(T,E)` 推广仍未实现。
 
 **用户已确认的三项设计点**（2026-12-21）：决策 1 的「首参隐含实现类型、不引入 `Self` 关键字」、决策 3 的「`A: TraitName` 约束标注」、决策 6 的「本刀包含最小 Result 形状（type 参数化别名），错误码暂用 `i32`」。
 
@@ -37,7 +39,7 @@ source_of_truth: false
 - I-03：方法签名匹配、trait 一致性检查、单态化实例解析只在 `irgen` 发生一次，发射阶段不二次推断。
 - I-05：C11 与 L2 双前端同步实现，根 `bootstrap.ps1` 固定点 12 模块 SHA256 一致。
 - I-06：每个 trait 能力须有正例与 `compile_error` 负例，负例断言诊断文案片段。
-- I-07：本 ADR 已 `Accepted`，但本刀尚未实现；设计/追踪文档中仍须标注目标态，不得写成既有能力。
+- I-07：本刀实施前设计/追踪文档须标注目标态；第一刀落地后（2026-12-21，TC-0116）按实际实现范围更新为部分实现，未实现面仍须显式标注，不得写成既有能力。
 - I-10：新增语言关键字属 L3，须本 ADR `Accepted` + 用户显式批准 + 任务卡后才可改代码。
 - I-11：能力须可追到 FR-33 / 设计 / 本 ADR / 模块 / 测试。
 - 语法骨架保持（ADR-0034 约束）：圆括号类型实参、`pointer(T)`、`dereference(p)`、`ref(T)`；不引入尖括号、`ptr`、`p.*`、`[]T`、`using allocator`、`Self` 关键字。

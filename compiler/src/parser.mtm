@@ -17,6 +17,41 @@ let g_tp_offs: i32[16];
 let g_tp_lens: i32[16];
 let g_tp_count: i32 = 0;
 
+/* ADR-0035: 当前编译单元已声明的 trait 名（用于拒绝 trait 名当类型用）。 */
+let g_trait_offs: i32[16];
+let g_trait_lens: i32[16];
+let g_trait_count: i32 = 0;
+
+unsafe function trait_register(offs: i32, lens: i32): void {
+    if (g_trait_count < 16) {
+        dereference(address(g_trait_offs[0]) + g_trait_count) = offs;
+        dereference(address(g_trait_lens[0]) + g_trait_count) = lens;
+        g_trait_count = g_trait_count + 1;
+    }
+}
+
+unsafe function trait_find(buf: pointer(byte), off: i32, len: i32): i32 {
+    let i: i32 = 0;
+    while (i < g_trait_count) {
+        let o: i32 = dereference(address(g_trait_offs[0]) + i);
+        let l: i32 = dereference(address(g_trait_lens[0]) + i);
+        if (l == len) {
+            let same: i32 = 1;
+            let k: i32 = 0;
+            while (k < len) {
+                if (dereference(buf + (off + k)) != dereference(buf + (o + k))) {
+                    same = 0;
+                    break;
+                }
+                k = k + 1;
+            }
+            if (same != 0) { return i; }
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
 unsafe function tp_push(off: i32, len: i32): i32 {
     let saved: i32 = g_tp_count;
     if (g_tp_count < 16) {
@@ -59,6 +94,43 @@ public unsafe function parser_init(p: pointer(Parser), src: pointer(byte),
     p.tl = tl;
     p.pool = pool;
     p.pos = 0;
+    g_trait_count = 0;
+}
+
+/* ADR-0035: 泛型函数第一组括号是类型参数表还是值参数表，仅靠 `(` 后两个
+ * token 无法区分（`A: Allocator` 与 `a: i32` 同形）。括号配对扫描：匹配的 `)`
+ * 后紧跟另一个 `(` 即两层括号 —— 第一组为类型参数表。其余（含畸形输入）沿用
+ * 原有 `(` 后两个 token 的启发式，保证既有诊断文案不变。 */
+unsafe function first_group_followed_by_paren(p: pointer(Parser)): i32 {
+    if (cur_kind(p) != tokens::TK_LPAREN()) { return 0; }
+    let idx: i32 = p.pos;
+    let depth: i32 = 0;
+    while (idx < p.tl.count) {
+        let k: i32 = dereference(p.tl.kinds + idx);
+        if (k == tokens::TK_LPAREN()) {
+            depth = depth + 1;
+        } elseif (k == tokens::TK_RPAREN()) {
+            depth = depth - 1;
+            if (depth == 0) {
+                if (idx + 1 < p.tl.count &&
+                    dereference(p.tl.kinds + (idx + 1)) == tokens::TK_LPAREN()) {
+                    return 1;
+                }
+                break;
+            }
+        }
+        idx = idx + 1;
+    }
+    if (p.pos + 1 >= p.tl.count) { return 0; }
+    let pk1: i32 = dereference(p.tl.kinds + (p.pos + 1));
+    if (pk1 == tokens::TK_RPAREN()) { return 0; }
+    if (pk1 == tokens::TK_IDENT()) {
+        if (p.pos + 2 < p.tl.count &&
+            dereference(p.tl.kinds + (p.pos + 2)) == tokens::TK_COLON()) {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 unsafe function cur_kind(p: pointer(Parser)): i32 {
@@ -248,6 +320,11 @@ unsafe function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): 
         }
         let toff: i32 = dereference(p.tl.offs + tidx);
         let tlen: i32 = dereference(p.tl.lens + tidx);
+        /* ADR-0035: trait 名不得当类型用（trait 只是约束契约，不是类型）。 */
+        if (trait_find(p.src, toff, tlen) >= 0) {
+            diag::diag_error(dereference(p.tl.lines + tidx), dereference(p.tl.cols + tidx),
+                             "trait cannot be used as a type");
+        }
         /* ADR-0028: 模板体内的类型参数 T 解析为参数引用（gen_role=5），
          * gen_tok_first 存参数在作用域栈中的索引。 */
         let tpi: i32 = tp_find(p.src, toff, tlen);
@@ -962,14 +1039,8 @@ unsafe function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
     let tp_argc: i32 = 0;
     let is_value_params: i32 = 0;
     if (cur_kind(p) == tokens::TK_LPAREN() && p.pos + 1 < p.tl.count) {
-        let pk1: i32 = dereference(p.tl.kinds + (p.pos + 1));
-        if (pk1 == tokens::TK_RPAREN()) {
-            is_value_params = 1;
-        } else {
-            let pk2: i32 = -1;
-            if (p.pos + 2 < p.tl.count) { pk2 = dereference(p.tl.kinds + (p.pos + 2)); }
-            if (pk1 == tokens::TK_IDENT() && pk2 == tokens::TK_COLON()) { is_value_params = 1; }
-        }
+        /* ADR-0035: 括号配对消歧 `(A: Trait)(...)` 与 `(a: i32)`。 */
+        if (first_group_followed_by_paren(p) == 0) { is_value_params = 1; }
     }
     if (is_value_params == 0 && cur_kind(p) == tokens::TK_LPAREN()) {
         let _ = advance(p);
@@ -979,6 +1050,11 @@ unsafe function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
                 if (first_tp_tok < 0) { first_tp_tok = tp; }
                 let _ = tp_push(dereference(p.tl.offs + tp), dereference(p.tl.lens + tp));
                 tp_argc = tp_argc + 1;
+                /* ADR-0035：`A: TraitName` 约束标注；约束校验在单态化时做。 */
+                if (cur_kind(p) == tokens::TK_COLON()) {
+                    let _ = advance(p);
+                    let _ = expect_kind(p, tokens::TK_IDENT(), "expected trait name after ':'");
+                }
             }
             if (cur_kind(p) != tokens::TK_COMMA()) { break; }
             let _ = advance(p);
@@ -1029,6 +1105,42 @@ unsafe function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
     fp_done.a = body;
     tp_pop(saved_tp);
     return fn;
+}
+
+/* ADR-0035: trait Name { function m(...): R; ... } —— 签名族声明。
+ * 方法签名节点复用 AST_EXTERN_DECL 形状（tok_idx=方法名，子链为 AST_PARAM，
+ * 节点自身携带返回类型元数据）；不带函数体，带体即报错。 */
+unsafe function parse_trait_decl(p: pointer(Parser)): i32 {
+    let ln: i32 = cur_line(p);
+    let cl: i32 = cur_col(p);
+    let _ = advance(p); /* 吞 trait */
+    let name: i32 = expect_kind(p, tokens::TK_IDENT(), "expected trait name");
+    if (name >= 0) {
+        trait_register(dereference(p.tl.offs + name), dereference(p.tl.lens + name));
+    }
+    let decl: i32 = ast::ast_new(p.pool, ast::AST_TRAIT_DECL(), ln, cl);
+    let dp: pointer(ast::AstNode) = ast::ast_get(p.pool, decl);
+    dp.tok_idx = name;
+    let _ = expect_kind(p, tokens::TK_LBRACE(), "expected '{' after trait name");
+    while (cur_kind(p) != tokens::TK_RBRACE() && cur_kind(p) != tokens::TK_EOF()) {
+        if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "function")) {
+            let mln: i32 = cur_line(p);
+            let mcl: i32 = cur_col(p);
+            let m: i32 = parse_func_or_extern(p, 0);
+            if (m >= 0) {
+                let mp: pointer(ast::AstNode) = ast::ast_get(p.pool, m);
+                if (mp.kind == ast::AST_FUNC_DEF()) {
+                    diag::diag_error(mln, mcl, "trait method cannot have a body");
+                }
+                ast::ast_add_child(p.pool, decl, m);
+            }
+        } else {
+            diag::diag_error(cur_line(p), cur_col(p), "expected 'function' in trait declaration");
+            let _ = advance(p);
+        }
+    }
+    let _ = expect_kind(p, tokens::TK_RBRACE(), "expected '}' after trait body");
+    return decl;
 }
 
 /* ADR-0028: type Name(T1,...) = struct { ... }（参数化模板，gen_role=1）
@@ -1386,6 +1498,13 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             }
             pending_vis = 0;
             ast::ast_add_child(p.pool, prog, en);
+            continue;
+        }
+
+        if (k == tokens::TK_KEYWORD() && cur_eq(p, "trait")) {
+            let td: i32 = parse_trait_decl(p);
+            pending_vis = 0;
+            ast::ast_add_child(p.pool, prog, td);
             continue;
         }
 

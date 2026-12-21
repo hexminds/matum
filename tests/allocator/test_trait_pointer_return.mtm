@@ -1,0 +1,35 @@
+// tests/allocator/test_trait_pointer_return.mtm — trait 方法返回 pointer(T) 的签名匹配与静态分派
+// ADR-0035 决策 4：实现签名须与 trait 声明一致（含 pointer(byte) 返回类型）。
+
+let g_sink: byte[4];
+
+struct Tag {
+    seed: i32;
+}
+
+trait Picker {
+    function get_ptr(bias: usize): pointer(byte);
+}
+
+function get_ptr(t: Tag, bias: usize): pointer(byte) {
+    if (t.seed < bias) {
+        return null;
+    }
+    return address(g_sink[0]);
+}
+
+function has_ptr(A: Picker)(a: A, bias: usize): i32 {
+    let p: pointer(byte) = get_ptr(a, bias);
+    if (p == null) {
+        return 0;
+    }
+    return 1;
+}
+
+function main(): i32 {
+    let t: Tag;
+    t.seed = 7;
+    println(has_ptr(t, 3));   // 1（非空指针）
+    println(has_ptr(t, 9));   // 0（null）
+    return 0;
+}

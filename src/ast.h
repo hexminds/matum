@@ -45,6 +45,7 @@ typedef enum {
     AST_DELETE,         /* delete ptr; */
     AST_ASM,            /* asm { ... } 内联汇编（原始文本透传） */
     AST_TYPE_DECL,      /* type Name[T...] = <type-expr>（ADR-0028） */
+    AST_TRAIT_DECL,     /* trait Name { function m(...): R; ... }（ADR-0035） */
 } ASTNodeType;
 
 /* 变量类型 */
@@ -284,6 +285,12 @@ typedef struct ASTNode {
     /* AST_FUNC_DEF: 泛型函数模板的类型参数（普通函数为 NULL） */
     char **func_type_params;       /* 类型参数名列表 */
     int func_type_param_count;
+    char **func_type_bounds;       /* 各类型参数的 trait 约束名（NULL = 无约束），与 func_type_params 等长 */
+
+    /* AST_TRAIT_DECL（ADR-0035） */
+    char *trait_name;              /* trait 名 */
+    struct ASTNode **trait_methods;/* 签名列表（AST_EXTERN_DECL 形状，无函数体） */
+    int trait_method_count;
 
 } ASTNode;
 
@@ -298,6 +305,7 @@ ASTNode *ast_new_extern_decl(VarType ret_type, const char *name,
 ASTNode *ast_new_func_def(VarType ret_type, const char *name,
                           ASTNode **params, VarType *param_types, int param_count,
                           int *is_array_param, ASTNode *body);
+ASTNode *ast_new_trait_decl(const char *name);
 ASTNode *ast_new_var_decl(VarType type, const char *name, ASTNode *init);
 ASTNode *ast_new_array_decl(VarType type, const char *name, int size);
 ASTNode *ast_new_assign(const char *name, ASTNode *expr);

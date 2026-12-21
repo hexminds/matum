@@ -1,0 +1,19 @@
+// tests/allocator/err_missing_impl.mtm — 具体类型未提供 trait 要求的方法
+trait Allocator {
+    function alloc_raw(size: usize, align: usize): pointer(byte);
+}
+
+struct Bad {
+    value: i32;
+}
+
+function consume(A: Allocator)(a: A): pointer(byte) {
+    return alloc_raw(a, 8, 8);
+}
+
+function main(): i32 {
+    let b: Bad;
+    b.value = 0;
+    consume(b);
+    return 0;
+}

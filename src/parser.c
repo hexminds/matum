@@ -17,6 +17,9 @@ Parser *parser_new(Token **tokens, int count, const char *path) {
     p->type_param_count = 0;
     for (int i = 0; i < PARSER_MAX_TYPE_PARAMS; i++)
         p->type_param_names[i] = NULL;
+    p->trait_name_count = 0;
+    for (int i = 0; i < PARSER_MAX_TRAITS; i++)
+        p->trait_names[i] = NULL;
     return p;
 }
 
@@ -27,6 +30,8 @@ void parser_free(Parser *p) {
         free(p->import_aliases[i]);
     for (int i = 0; i < p->type_param_count; i++)
         free(p->type_param_names[i]);
+    for (int i = 0; i < p->trait_name_count; i++)
+        free(p->trait_names[i]);
     free(p);
 }
 
@@ -47,6 +52,39 @@ static Token *peek_token_at(Parser *p, int offset) {
     if (index >= p->count)
         index = p->count - 1;
     return p->tokens[index];
+}
+
+/* 当前位于函数名的第一组 '('：找到其匹配的 ')'，判断后面是否紧跟另一组 '('。
+ * 若是，则第一组是类型参数表（泛型函数），第二组是值参数表（ADR-0028/0035）。
+ * 这样即使类型参数写成 `A: Trait`（token 模式与值参数 `a: i32` 相同）也能无歧义判别。 */
+static int func_first_group_is_type_params(Parser *p) {
+    if (p->pos >= p->count || p->tokens[p->pos]->type != TOK_LPAREN)
+        return 0;
+    int depth = 0;
+    for (int i = p->pos; i < p->count; i++) {
+        TokenType tt = p->tokens[i]->type;
+        if (tt == TOK_LPAREN) depth++;
+        else if (tt == TOK_RPAREN) {
+            depth--;
+            if (depth == 0) {
+                int j = i + 1;
+                if (j < p->count && p->tokens[j]->type == TOK_LPAREN)
+                    return 1;
+                break;
+            }
+        }
+    }
+    /* 其余（含畸形输入）沿用原有 `(` 后两个 token 的启发式，保证既有诊断
+     * 文案不变：`()` 或 `IDENT :` 是值参数表，否则按类型参数表处理。 */
+    if (p->pos + 1 >= p->count)
+        return 0;
+    TokenType k1 = p->tokens[p->pos + 1]->type;
+    if (k1 == TOK_RPAREN)
+        return 0;
+    if (k1 == TOK_IDENT && p->pos + 2 < p->count &&
+        p->tokens[p->pos + 2]->type == TOK_COLON)
+        return 0;
+    return 1;
 }
 
 /* 给刚创建的节点打上源码行号。0 表示未知，诊断时省略行号而不是猜一个。 */
@@ -273,6 +311,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out);
 static ASTNode *parse_method(Parser *p, const char *class_name);
 static void parse_struct_body(Parser *p, ASTNode *decl, const char *owner_name);
 static ASTNode *parse_type_decl(Parser *p);
+static ASTNode *parse_trait_decl(Parser *p);
 static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out);
 static void free_type_args(TypeArg **args, int count);
 
@@ -533,6 +572,110 @@ static ASTNode *parse_type_decl(Parser *p) {
 
     parser_pop_type_params(p, saved);
     type_alias_register(decl);
+    return decl;
+}
+
+/* trait Name { function m(params): R; ... }（ADR-0035）
+ * 方法签名以分号结尾、无函数体；存为 AST_EXTERN_DECL 形状，参数首项在一致性检查时
+ * 由具体类型替换。trait 名不是类型，不得出现在类型位置。 */
+static ASTNode *parse_trait_decl(Parser *p) {
+    Token *kw = advance(p); /* 吞掉 trait */
+    Token *name = expect(p, TOK_IDENT, "trait name");
+    if (!name || name->type != TOK_IDENT)
+        return NULL;
+
+    ASTNode *decl = ast_new_trait_decl(name->literal);
+    decl->line = kw->line;
+
+    if (p->trait_name_count < PARSER_MAX_TRAITS)
+        p->trait_names[p->trait_name_count++] = strdup(name->literal);
+    else
+        diag_error(p->path, name->line, 0, "too many traits");
+
+    expect(p, TOK_LBRACE, "{");
+    while (current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {
+        if (current(p)->type != TOK_FUNCTION) {
+            diag_error(p->path, current(p)->line, 0,
+                       "trait body only accepts function signatures");
+            p->had_error = 1;
+            advance(p);
+            continue;
+        }
+        Token *fnkw = advance(p); /* 吞掉 function */
+        Token *mname = expect(p, TOK_IDENT, "trait method name");
+        if (!mname || mname->type != TOK_IDENT)
+            break;
+
+        expect(p, TOK_LPAREN, "(");
+        ASTNode **params = NULL;
+        VarType *param_types = NULL;
+        char **param_struct_names = NULL;
+        int *is_array_param = NULL;
+        int param_count = 0, param_cap = 0;
+        if (current(p)->type == TOK_IDENT) {
+            param_cap = 4;
+            params = (ASTNode **)malloc(sizeof(ASTNode *) * param_cap);
+            param_types = (VarType *)malloc(sizeof(VarType) * param_cap);
+            param_struct_names = (char **)calloc(param_cap, sizeof(char *));
+            is_array_param = (int *)malloc(sizeof(int) * param_cap);
+            do {
+                Token *pname = expect(p, TOK_IDENT, "parameter name");
+                expect(p, TOK_COLON, ":");
+                char *sname = NULL;
+                VarType pt = parse_type_spec_with_struct(p, &sname);
+                if (pt != TYPE_STRUCT && !type_is_pointer(pt)) {
+                    free(sname);
+                    sname = NULL;
+                }
+                if (param_count >= param_cap) {
+                    param_cap *= 2;
+                    params = (ASTNode **)realloc(params, sizeof(ASTNode *) * param_cap);
+                    param_types = (VarType *)realloc(param_types, sizeof(VarType) * param_cap);
+                    param_struct_names = (char **)realloc(param_struct_names, sizeof(char *) * param_cap);
+                    is_array_param = (int *)realloc(is_array_param, sizeof(int) * param_cap);
+                }
+                params[param_count] = at_line(ast_new_ident(pname->literal), pname->line);
+                param_types[param_count] = pt;
+                param_struct_names[param_count] = sname;
+                is_array_param[param_count] = 0;
+                param_count++;
+            } while (current(p)->type == TOK_COMMA && advance(p));
+        }
+        expect(p, TOK_RPAREN, ")");
+        expect(p, TOK_COLON, ":");
+        char *rsname = NULL;
+        VarType rt = parse_type_spec_with_struct(p, &rsname);
+        if (rt != TYPE_STRUCT && !type_is_pointer(rt)) {
+            free(rsname);
+            rsname = NULL;
+        }
+
+        ASTNode *sig = ast_new_extern_decl(rt, mname->literal, params, param_types,
+                                           param_count, is_array_param, 0);
+        sig->param_struct_names = param_struct_names;
+        sig->ret_struct_name = rsname;
+        sig->line = fnkw->line;
+        if (current(p)->type == TOK_LBRACE) {
+            diag_error(p->path, current(p)->line, 0,
+                       "trait method cannot have a body");
+            p->had_error = 1;
+            /* 跳过函数体，尽量继续解析其余签名 */
+            int depth = 0;
+            do {
+                if (current(p)->type == TOK_LBRACE) depth++;
+                else if (current(p)->type == TOK_RBRACE) depth--;
+                if (current(p)->type == TOK_EOF) break;
+                advance(p);
+            } while (depth > 0);
+        } else {
+            expect(p, TOK_SEMICOLON, ";");
+        }
+
+        decl->trait_methods = (ASTNode **)realloc(
+            decl->trait_methods, sizeof(ASTNode *) * (decl->trait_method_count + 1));
+        decl->trait_methods[decl->trait_method_count++] = sig;
+    }
+    expect(p, TOK_RBRACE, "}");
     return decl;
 }
 
@@ -1288,6 +1431,21 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
             return type_make_param(tp);
         }
 
+        /* trait 名不是类型（ADR-0035）：只能出现在 A: Trait 约束里。 */
+        int is_trait_name = 0;
+        for (int ti = 0; ti < p->trait_name_count; ti++) {
+            if (strcmp(p->trait_names[ti], name) == 0) { is_trait_name = 1; break; }
+        }
+        if (is_trait_name) {
+            diag_error(p->path, first->line, 0,
+                       "trait '%s' cannot be used as a type", name);
+            p->had_error = 1;
+            free(name);
+            if (struct_name_out)
+                *struct_name_out = NULL;
+            return TYPE_VOID;
+        }
+
         /* type 别名（ADR-0028）：参数化别名需圆括号类型实参触发实例化；
          * 无参别名直接展开为目标类型。 */
         TypeAliasDef *alias = type_alias_lookup(name);
@@ -1811,15 +1969,14 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
      * （裸标识符），第二组为值参数（带 `: 类型` 标注），据此区分。 */
     int saved = p->type_param_count;
     char **func_type_params = NULL;
+    char **func_type_bounds = NULL;   /* ADR-0035: 各类型参数的 trait 约束名 */
     int func_type_param_count = 0;
     int is_value_params = 0;
     if (current(p)->type == TOK_LPAREN) {
-        TokenType pk1 = peek_token(p)->type;
-        if (pk1 == TOK_RPAREN) {
+        /* 两层括号 = 第一组类型参数、第二组值参数；否则第一组即值参数。
+         * 覆盖 ADR-0028 裸标识符与 ADR-0035 `A: Trait` 两种写法。 */
+        if (!func_first_group_is_type_params(p))
             is_value_params = 1;
-        } else if (pk1 == TOK_IDENT && peek_token_at(p, 2)->type == TOK_COLON) {
-            is_value_params = 1;
-        }
     }
     if (!is_value_params && current(p)->type == TOK_LPAREN) {
         advance(p); /* 吞掉 ( */
@@ -1834,9 +1991,21 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
                     p->had_error = 1;
                 }
                 if (func_type_param_count < PARSER_MAX_TYPE_PARAMS) {
-                    if (func_type_param_count == 0)
+                    if (func_type_param_count == 0) {
                         func_type_params = (char **)malloc(sizeof(char *) * PARSER_MAX_TYPE_PARAMS);
-                    func_type_params[func_type_param_count++] = strdup(tp->literal);
+                        func_type_bounds = (char **)calloc(PARSER_MAX_TYPE_PARAMS, sizeof(char *));
+                    }
+                    func_type_params[func_type_param_count] = strdup(tp->literal);
+                    /* ADR-0035: 可选 `: TraitName` 约束 */
+                    if (current(p)->type == TOK_COLON) {
+                        advance(p);
+                        Token *bound = expect(p, TOK_IDENT, "trait bound name");
+                        if (bound && bound->type == TOK_IDENT)
+                            func_type_bounds[func_type_param_count] = strdup(bound->literal);
+                        else
+                            p->had_error = 1;
+                    }
+                    func_type_param_count++;
                     parser_push_type_param(p, tp->literal);
                 } else {
                     diag_error(p->path, tp->line, 0, "too many type parameters");
@@ -1893,9 +2062,12 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
                     diag_error(p->path, current(p)->line, 0, "String[] parameters are not supported");
                     p->had_error = 1;
                     parser_pop_type_params(p, saved);
-                    for (int fi = 0; fi < func_type_param_count; fi++)
+                    for (int fi = 0; fi < func_type_param_count; fi++) {
                         free(func_type_params[fi]);
+                        if (func_type_bounds) free(func_type_bounds[fi]);
+                    }
                     free(func_type_params);
+                    free(func_type_bounds);
                     return NULL;
                 }
                 advance(p);
@@ -1931,6 +2103,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
         decl->is_unsafe = is_unsafe;
         decl->func_type_params = func_type_params;
         decl->func_type_param_count = func_type_param_count;
+        decl->func_type_bounds = func_type_bounds;
         parser_pop_type_params(p, saved);
         return decl;
     }
@@ -1946,6 +2119,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     decl->is_unsafe = is_unsafe;
     decl->func_type_params = func_type_params;
     decl->func_type_param_count = func_type_param_count;
+    decl->func_type_bounds = func_type_bounds;
     parser_pop_type_params(p, saved);
     return decl;
 }
@@ -2269,6 +2443,13 @@ ASTNode *parser_parse_program(Parser *p) {
         } else if (t == TOK_TYPE) {
             module_declaration_allowed = 0;
             ASTNode *tdecl = parse_type_decl(p);
+            if (tdecl) {
+                tdecl->is_exported = 1;
+                ast_add_stmt(program, tdecl);
+            }
+        } else if (t == TOK_TRAIT) {
+            module_declaration_allowed = 0;
+            ASTNode *tdecl = parse_trait_decl(p);
             if (tdecl) {
                 tdecl->is_exported = 1;
                 ast_add_stmt(program, tdecl);

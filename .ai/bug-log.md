@@ -446,11 +446,24 @@
 
 ---
 
+### BUG-025 L2 前端对数组名做 `+` 指针算术不按元素大小缩放（与 C11 不一致）
+
+- **发现时间**：`2026-12-21T22:50:28+08:00`
+- **位置**：`compiler/src/codegen_x64.mtm` 的 `expr_ptr_depth`（约 1768–1810 行，`AST_BINARY` 指针算术缩放判定）与 `emit_expr` 的数组/全局数组取址路径
+- **现象**：在 L2 自举编译器（`l2_stage1.exe` / `l2_stage2.exe`）下，局部数组 `a: i32[4]` 的 `dereference(a + i)` 按字节偏移而非 4 字节步长寻址：i=0..3 输出 `1 / 33554432 / 131072 / 512`；C11 `build/matumc.exe` 对同一程序输出 `1 / 2 / 3 / 4`。改用 `pointer(i32)` 变量或 `dereference(address(a[0]) + i)` 后两侧均输出 `1 2 3 4`。全局数组 `g: i32[4]` 同样不缩放（`g_gf_off + g_gf_count`、`g_ga_* + i` 等既有编译源码模式均命中）。
+- **判定**：**代码缺陷**（L2 前端 `expr_ptr_depth` 对 `AST_IDENT` 只返回 `loc_ptr_depth`，未把局部/全局数组的 `loc_is_arr`/`glob_is_arr` 视为 decay 后 `ptr_depth + 1`，导致 `AST_BINARY` 的 `p_scale` 取 1）。C11 前端与语言契约按元素大小缩放。TC-0116 实现 L2 trait 时先在 `mono_expand` 的 `atoks + j` 处触发 `0xC0000005`（`l2_stage2.exe` 编译正例崩溃），改 `address(atoks[0]) + j` 后恢复；仅新增代码规避，未修根因。
+- **影响**：**高**（L2 自举编译器对含数组下标算术的源码生成错误地址；自举固定点因 stage2/stage3 同样错误而掩盖；C11 前端不受影响）。当前 `tests/allocator` 新增代码已改用 `address(arr[0]) + idx` 或经 `pointer(i32)` 参数传递，不依赖该路径。
+- **建议修法**：在 `expr_ptr_depth` 的 `AST_IDENT` 分支识别 `loc_is_arr`（`+1`）并为全局数组补充 `glob_ptr_depth`/`glob_is_arr` 信息（`glob_is_arr` 已存在、`expr_pointee_base_size` 已读 `glob_elem_sizes`）；同步 `count`/`AST_INDEX` 分支回归，补一个双前端 `run` 对拍用例（局部数组 + 全局数组 + `pointer(i32)` 三条路径），并复验 L2 固定点 12 模块。属 ADR-0035 之外的前端缺陷，另开任务卡。
+- **状态**：`Open`
+- **关联**：TC-0116（发现于 L2 trait 实现排障）、TC-0099（泛型单态化源码中大量数组指针算术）、FR-33
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-021 |
+| `Open` | BUG-021、BUG-025 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-022、BUG-023、BUG-024 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

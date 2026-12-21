@@ -44,6 +44,9 @@ public unsafe function AST_OBJ_NEW(): i32 { return 37; }
 public unsafe function AST_OBJ_DEL(): i32 { return 38; }
 public unsafe function AST_TYPE_DECL(): i32 { return 39; }
 public unsafe function AST_TYPE_PARAM(): i32 { return 40; }
+/* ADR-0035: trait 声明节点。tok_idx=trait 名 token；child 链表为方法签名
+ * （AST_EXTERN_DECL 形状）；gen_tok_first=类型参数 token（若泛型 trait）。 */
+public unsafe function AST_TRAIT_DECL(): i32 { return 41; }
 
 /* ADR-0033：类型标志位。与 C11 前端高位编码一致，复用 AstNode.flags 高位。
  * 位 256  const   绑定不可重赋值（T* const）

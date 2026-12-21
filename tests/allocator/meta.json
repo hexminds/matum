@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "显式分配器契约 v1 第一刀",
+    "description": "trait 声明、A: Trait 约束、签名注册与静态单态化分派（ADR-0035 / TC-0116）"
+  },
+  "en": {
+    "name": "Explicit Allocator Contract v1 Slice 1",
+    "description": "trait declaration, A: Trait bound, signature registry and static monomorphized dispatch (ADR-0035 / TC-0116)"
+  },
+  "order": 33
+}

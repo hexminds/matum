@@ -110,6 +110,20 @@ static GenericTemplate *g_generic_templates = NULL;
 static int g_generic_template_count = 0;
 static int g_generic_template_cap = 0;
 
+/* ---- trait 签名族注册表（ADR-0035） ---- */
+static ASTNode **g_traits = NULL;
+static int g_trait_count = 0;
+static int g_trait_cap = 0;
+
+static ASTNode *trait_named(const char *name) {
+    for (int i = 0; i < g_trait_count; i++) {
+        if (strcmp(g_traits[i]->trait_name, name) == 0)
+            return g_traits[i];
+    }
+    return NULL;
+}
+
+
 typedef struct {
     ASTNode *inst;         /* 已具体化、待降级的实例化函数 */
     int from_input;
@@ -501,9 +515,14 @@ static void collect_symbols(ASTNode *program) {
     g_function_count = 0;
     g_enum_constant_count = 0;
     g_generic_template_count = 0;
+    g_trait_count = 0;
     for (int i = 0; i < program->stmt_count; i++) {
         ASTNode *stmt = program->stmts[i];
-        if (stmt->type == AST_FUNC_DEF) {
+        if (stmt->type == AST_TRAIT_DECL) {
+            g_traits = (ASTNode **)grow_array(
+                g_traits, &g_trait_cap, g_trait_count + 1, sizeof(ASTNode *));
+            g_traits[g_trait_count++] = stmt;
+        } else if (stmt->type == AST_FUNC_DEF) {
             if (stmt->func_type_param_count > 0) {
                 /* 泛型函数模板：不参与普通重载，登记后等待实参推断单态化 */
                 g_generic_templates = (GenericTemplate *)grow_array(
@@ -1135,6 +1154,74 @@ static TypeArg *infer_type_args(GenCtx *cx, ASTNode *tmpl,
     return args;
 }
 
+/* ADR-0035: 检查具体类型是否满足 trait 约束。
+ * trait 方法签名 `m(P1..Pn): R` 要求实现提供 `m(self: Concrete, P1..Pn): R`
+ * ——首参隐含为实现类型，其余参数与返回类型逐项精确匹配。 */
+static int trait_impl_has_method(const char *trait_name, const ASTNode *method,
+                                 const TypeArg *concrete) {
+    for (int i = 0; i < g_function_count; i++) {
+        ASTNode *impl = g_functions[i].decl;
+        if (!impl->func_name || strcmp(impl->func_name, method->func_name) != 0)
+            continue;
+        if (impl->param_count != method->param_count + 1)
+            continue;
+        /* 首参 = 实现类型 */
+        if (impl->param_types[0] != concrete->type)
+            continue;
+        const char *impl_struct = (impl->param_struct_names && impl->param_types[0] == TYPE_STRUCT)
+            ? impl->param_struct_names[0] : NULL;
+        if (!struct_names_equal(impl_struct, concrete->type_name))
+            continue;
+        /* 其余参数 */
+        int ok = 1;
+        for (int k = 0; k < method->param_count; k++) {
+            if (impl->param_types[k + 1] != method->param_types[k]) { ok = 0; break; }
+            const char *a = method->param_struct_names ? method->param_struct_names[k] : NULL;
+            const char *b = (impl->param_struct_names && method->param_types[k] == TYPE_STRUCT)
+                ? impl->param_struct_names[k + 1] : NULL;
+            if (!struct_names_equal(a, b)) { ok = 0; break; }
+        }
+        if (!ok) continue;
+        if (impl->func_ret_type != method->func_ret_type) continue;
+        const char *ra = method->ret_struct_name;
+        const char *rb = (impl->func_ret_type == TYPE_STRUCT) ? impl->ret_struct_name : NULL;
+        if (!struct_names_equal(ra, rb)) continue;
+        return 1;
+    }
+    return 0;
+}
+
+static int check_trait_bounds(const ASTNode *tmpl, const TypeArg *args, int arg_count,
+                              const ASTNode *call) {
+    if (!tmpl->func_type_bounds)
+        return 1;
+    for (int k = 0; k < tmpl->func_type_param_count && k < arg_count; k++) {
+        const char *tname = tmpl->func_type_bounds[k];
+        if (!tname)
+            continue;
+        ASTNode *tr = trait_named(tname);
+        if (!tr) {
+            char msg[192];
+            snprintf(msg, sizeof(msg), "unknown trait '%s' in bound", tname);
+            irgen_error_at(call, msg);
+            return 0;
+        }
+        for (int m = 0; m < tr->trait_method_count; m++) {
+            ASTNode *sig = tr->trait_methods[m];
+            if (!trait_impl_has_method(tr->trait_name, sig, &args[k])) {
+                char msg[320];
+                snprintf(msg, sizeof(msg),
+                         "type '%s' does not implement trait '%s': missing '%s' with matching signature",
+                         args[k].type_name ? args[k].type_name : "type", tname,
+                         sig->func_name ? sig->func_name : "?");
+                irgen_error_at(call, msg);
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
 /* 按实参实例化泛型函数；返回已注册的具体化函数声明（降级推迟到定点循环）。 */
 static ASTNode *instantiate_generic_function(GenCtx *cx, GenericTemplate *gt,
                                              const ASTNode *call) {
@@ -1142,6 +1229,10 @@ static ASTNode *instantiate_generic_function(GenCtx *cx, GenericTemplate *gt,
     TypeArg *args = infer_type_args(cx, gt->decl, call, &arg_count);
     if (!args) {
         irgen_error_at(call, "cannot infer type arguments for generic function");
+        return NULL;
+    }
+    if (!check_trait_bounds(gt->decl, args, arg_count, call)) {
+        free_inferred_type_args(args, arg_count);
         return NULL;
     }
 
@@ -3986,6 +4077,12 @@ static void lower_program(ASTNode *program) {
                 lower_global_array(stmt, from_input);
                 break;
             case AST_FUNC_DEF:
+                /* ADR-0035：泛型模板不直接降级。模板体对类型参数的调用只有在
+                 * 实例化后才能解析；直接降级模板会让缺实现的约束检查晚于
+                 * 模板体里的 undeclared 报错。实例化产物（func_type_param_count=0）
+                 * 由 irgen_build 的定点队列逐个降级。 */
+                if (stmt->func_type_param_count > 0)
+                    break;
                 lower_function(stmt, from_input);
                 break;
             case AST_STRUCT_DECL:
