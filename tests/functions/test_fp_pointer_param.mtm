@@ -1,0 +1,21 @@
+/* TC-0113 / BUG-023：函数指针参数含 pointer(byte)，重载须选中 pointer 版本 */
+function pick(p: pointer(byte)): pointer(byte) {
+    return p;
+}
+function pick(x: int): pointer(byte) {
+    return null;
+}
+function main(): int {
+    let f: function(pointer(byte)): pointer(byte) =
+        cast(function(pointer(byte)): pointer(byte), address(pick));
+    let q: pointer(byte) = alloc(1);
+    unsafe {
+        dereference(q) = 77;
+    }
+    let p: pointer(byte) = f(q);
+    unsafe {
+        print(dereference(p));
+        dealloc(p);
+    }
+    return 0;
+}

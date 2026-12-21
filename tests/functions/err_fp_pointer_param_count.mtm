@@ -1,0 +1,12 @@
+/* TC-0113 / BUG-023 负例：函数指针参数个数与所有重载均不匹配 */
+function pick(p: pointer(byte)): pointer(byte) {
+    return p;
+}
+function pick(x: int): pointer(byte) {
+    return null;
+}
+function main(): int {
+    let f: function(pointer(byte), int): pointer(byte) =
+        cast(function(pointer(byte), int): pointer(byte), address(pick));
+    return 0;
+}

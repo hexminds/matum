@@ -423,15 +423,26 @@
 - **修复**：L2 codegen 新增 `fn_type_ret_tag`（`ptr_depth > 0 → TY_PTR`），`fn_type_matches_func` 与 `loc_fn_ret`/`glob_fn_ret` 三处写入统一改用该函数；正例 `test_fp_overload_pointer_return`、负例 `err_fp_overload_pointer_return` 入 functions 套件。L2 固定点 12 模块一致，verify 458/458。
 - **关联**：TC-0111、TC-0112、ADR-0026、FR-13
 
-### BUG-023 函数指针参数含 pointer(T) 参与重载取址消歧时双前端均失败
+### BUG-023 函数指针参数含 pointer(T) 时 L2 错选重载并误计参数个数
 
 - **发现时间**：`2026-12-21T21:22:00+08:00`
-- **现象**：`function(pointer(byte)): pointer(byte)` 目标签名对 `pick(pointer(byte))` / `pick(int)` 重载取址时，C11 报 `function pointer argument 1 type mismatch: expected 'pointer(u8)', got 'pointer(u8)'`，L2 报 `no overload matches function pointer type 'pick'`；两前端均无法消歧。
-- **判定**：**代码缺陷**（C11 参数比较把同一个 pointer 类型判为不等；L2 参数 token tag 用 `type_tok_tag(pointer)` 得 TY_I32，与定义侧 TY_PTR 不等）。与 BUG-022 的根因相邻但位置不同（参数比对链），不在 TC-0112 范围内。
-- **影响**：低——仅影响「重载 + 函数指针参数含复合类型 + 取址消歧」组合；当前测试集无此组合。标量参数重载消歧（既有 `test_fp_overload_cast`）正常。
-- **建议**：新开任务卡分别修 C11 与 L2 的参数 tag/结构式比对；须双前端同步并复验固定点。
+- **现象**（`2026-12-21T21:31+08:00` 复核纠正）：目标签名 `function(pointer(byte)): pointer(byte)` 对 `pick(pointer(byte))` / `pick(int)` 取址时，**C11 消歧正确**（选中 `matum_fn_pick__ov0`）；**L2 静默选中 `pick__ov_i32`（int 版本）**。L2 间接调用该指针时报 `function pointer call expects 4 argument(s), got 1`。此前记录的「C11 参数类型不匹配」是另一场景：用 `null` 字面量作实参（`f(null)`）时 C11 在 irgen 报 `expected 'pointer(u8)', got 'pointer(u8)'`，与重载消歧无关，改用有类型的 pointer 变量即可通过。
+- **判定**：**L2 代码缺陷**——`fn_type_argc` / `fn_type_arg_tag` / `fn_type_matches_func` 按单个 token 逐个参数计数与比对，`pointer(byte)` 的 4 个 token（`pointer`、`(`、`byte`、`)`）被当成 4 个参数；`type_tok_tag(pointer)` 得 TY_I32，与 `pick(int)` 的 int 参数相等，故静默错选。C11 侧 `null` 字面量实参的类型推导差异属独立小问题，不在本条范围。
+- **影响**：中——L2 对「函数指针参数含复合类型」会静默生成调用**错误函数**的代码，非仅报错；标量参数重载消歧（既有 `test_fp_overload_cast`）正常。
+- **建议**：新开任务卡修 L2 参数 token 遍历（跳过类型构造器括号、复合类型 tag 取 TY_PTR），正例断言实际输出值（不能只断言编译通过），负例守参数个数不匹配；双前端固定点复验。
+- **状态**：`Fixed`（TC-0113，`2026-12-21T21:37:00+08:00`）
+- **修复**：L2 新增 `fn_type_param_last`（按配对括号/顶层逗号切分参数）与 `fn_type_param_tag`（`pointer(...)` → TY_PTR），`fn_type_argc` / `fn_type_arg_tag` / `fn_type_matches_func` 统一改用；正例 `test_fp_pointer_param`（输出 77）、负例 `err_fp_pointer_param_count` 入 functions 套件。L2 固定点 12 模块一致，verify 460/460。
+- **关联**：TC-0112、TC-0113、ADR-0026、FR-13
+
+### BUG-024 函数指针实参类型不匹配诊断因静态缓冲区复用显示重复类型名
+
+- **发现时间**：`2026-12-21T21:36:00+08:00`
+- **现象**：C11 前端用 `null` 字面量作函数指针实参时，报 `function pointer argument 1 type mismatch: expected 'pointer(u8)', got 'pointer(u8)'`——两个类型名相同，诊断不可读。
+- **根因**：`src/ir/irgen.c:1644-1645` 在同一条 `snprintf` 中先后调用 `var_type_name(expected)` 与 `var_type_name(actual)`；`src/ast.c:226-280` 的 `var_type_name` 对指针类型复用静态缓冲区 `pointer_name`，第二次调用在格式化前覆盖了第一次的结果。实际类型是 `pointer(void)`（`src/ir/irgen.c:894`）与 `pointer(byte)`，严格不匹配属 ADR-0026 设计，不是误判。
+- **判定**：代码缺陷（诊断显示），不影响编译正确性。
+- **建议**：在 irgen 诊断处先把两个类型名分别拷入独立缓冲区再格式化，或修改 `var_type_name` 提供显式输出缓冲参数；须新增诊断文案正例。
 - **状态**：`Open`
-- **关联**：TC-0112、ADR-0026、FR-13
+- **关联**：TC-0113、ADR-0026、NFR-05
 
 ---
 
@@ -439,7 +450,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-021、BUG-023 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-022 |
+| `Open` | BUG-021、BUG-024 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-022、BUG-023 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

@@ -2361,14 +2361,42 @@ unsafe function fn_var_ret_tag(cg: pointer(CodegenCtx), off: i32, len: i32, out_
     return TY_I32();
 }
 
+/* TC-0113 / BUG-023：函数类型参数按「类型」而非「token」切分。
+ * pointer(T) 等类型构造器占多个 token，按 token 数会把一个参数算成多个。 */
+unsafe function fn_type_param_last(cg: pointer(CodegenCtx), t: i32, last: i32): i32 {
+    let i: i32 = t;
+    let depth: i32 = 0;
+    while (i <= last) {
+        let k: i32 = tok_kind(cg, i);
+        if (k == tokens::TK_LPAREN()) {
+            depth = depth + 1;
+        } elseif (k == tokens::TK_RPAREN()) {
+            if (depth == 0) { return i - 1; }
+            depth = depth - 1;
+        } elseif (k == tokens::TK_COMMA() && depth == 0) {
+            return i - 1;
+        }
+        i = i + 1;
+    }
+    return last;
+}
+
+unsafe function fn_type_param_tag(cg: pointer(CodegenCtx), t: i32): i32 {
+    let off: i32 = tok_off(cg, t);
+    let len: i32 = tok_len(cg, t);
+    if (tokens::buf_eq_lit(cg.src, off, len, "pointer")) { return TY_PTR(); }
+    return type_tok_tag(cg, t);
+}
+
 /* ADR-0026 结构式签名匹配：函数类型参数个数与逐位类型标签。 */
 unsafe function fn_type_argc(cg: pointer(CodegenCtx), ftp: pointer(ast::AstNode)): i32 {
     if (ftp == null || ftp.b < 0 || ftp.c < ftp.b) { return 0; }
     let t: i32 = ftp.b;
     let n: i32 = 0;
     while (t <= ftp.c) {
-        if (tok_kind(cg, t) != tokens::TK_COMMA()) { n = n + 1; }
-        t = t + 1;
+        n = n + 1;
+        t = fn_type_param_last(cg, t, ftp.c) + 1;
+        if (t <= ftp.c && tok_kind(cg, t) == tokens::TK_COMMA()) { t = t + 1; }
     }
     return n;
 }
@@ -2378,11 +2406,10 @@ unsafe function fn_type_arg_tag(cg: pointer(CodegenCtx), ftp: pointer(ast::AstNo
     let t: i32 = ftp.b;
     let n: i32 = 0;
     while (t <= ftp.c) {
-        if (tok_kind(cg, t) != tokens::TK_COMMA()) {
-            if (n == nth) { return type_tok_tag(cg, t); }
-            n = n + 1;
-        }
-        t = t + 1;
+        if (n == nth) { return fn_type_param_tag(cg, t); }
+        n = n + 1;
+        t = fn_type_param_last(cg, t, ftp.c) + 1;
+        if (t <= ftp.c && tok_kind(cg, t) == tokens::TK_COMMA()) { t = t + 1; }
     }
     return TY_I32();
 }
@@ -3147,9 +3174,9 @@ unsafe function fn_type_matches_func(cg: pointer(CodegenCtx), ftp: pointer(ast::
     let pcur: i32 = fp.child_head;
     while (t <= last && pcur >= 0) {
         let pp: pointer(ast::AstNode) = ast::ast_get(cg.pool, pcur);
-        if (type_tok_tag(cg, t) != node_type_tag(cg, pp)) { return 0; }
-        while (t <= last && tok_kind(cg, t) != tokens::TK_COMMA()) { t = t + 1; }
-        t = t + 1;
+        if (fn_type_param_tag(cg, t) != node_type_tag(cg, pp)) { return 0; }
+        t = fn_type_param_last(cg, t, last) + 1;
+        if (t <= last && tok_kind(cg, t) == tokens::TK_COMMA()) { t = t + 1; }
         pcur = pp.next;
     }
     if (t <= last || pcur >= 0) { return 0; }
