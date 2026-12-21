@@ -1,10 +1,10 @@
 ---
 title: Matum 语言/编译器层 OS/Shell 支撑能力开发计划
 doc_id: OS_LANG_PLAN
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-21
 source_of_truth: false
 ---
 
@@ -45,7 +45,7 @@ source_of_truth: false
 | B2 | ABI 边界：`extern "C"/"efiapi"/"sysv64"/"win64"` + `#[export_name]` + `#[section]` | 当前仅宿主 Win64 调用约定（及 8086-rom 16 位约定）与 `<模块>__<原名>` mangling；内核以独立 `isr.asm` 承载中断桩；UEFI 需 `efiapi` | T-22 UEFI、链接脚本互操作 |
 | B3 | `mmio_read`/`mmio_write` + `Atomic(T)` + `Ordering` | 当前 `volatile_*` + 按名原子内建（仅 seq_cst）；APIC/IOAPIC/PCI 配置空间需更细内存序与 MMIO 专用语义 | T-21 APIC、T-22 PCI |
 | B4 | `slice(T)`/`mut_slice(T)` 长度视图 + 可空 `?pointer` | 当前仅 `String`({ptr,len}) 与裸 `pointer`；命令解析、磁盘缓冲、FS buffer 需携带长度的视图 | T-22 FS |
-| B5 | `const fn` 编译期求值 | GDT/IDT 描述符、页表、CRC 表编译期构建；当前仅 `const`/`static_assert`/`size_of`/`align_of`/`offset_of` | T-20/T-21 描述符表 |
+| B5 | `comptime function` 编译期求值 | GDT/IDT 描述符、页表、CRC 表编译期构建；当前仅 `static_assert`/`size_of`/`align_of`/`offset_of` | T-20/T-21 描述符表 |
 | B6 | `#[cfg(target_arch/target_env/test)]` | 替代手写目标判断，多目标（x64/8086/UEFI）正交组合 | 全里程碑 |
 | B7 | 单态化泛型（L3 解禁） | 内核容器（Vec/List/HashMap）零成本抽象；ADR-0028 已 Accepted（2026-12-18，`type` 关键字 + 方括号类型实参 + `__T<hash>`），T-19 泛型切片待实现 | T-20c②、T-22 |
 

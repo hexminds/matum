@@ -1,10 +1,10 @@
 ---
 title: Matum 术语表
 doc_id: GLOSSARY
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-21
 source_of_truth: true
 ---
 
@@ -30,7 +30,7 @@ source_of_truth: true
 | 系统库 | system library | `src/lib/` 下按库名导入的模块（`import "jsonc";`） | 标准库（易与 C 标准库混淆，正式文档用「系统库」或「预置库」） |
 | 库搜索路径 | library search path | `-L` / `MATUM_LIB_PATH` / `--config` / 内置默认值构成的目录序列 | include 路径 |
 | 单态化 | monomorphization | 把参数化类型/函数按类型实参组合展开为具体实例的过程（ADR-0028），在 `irgen` 阶段发生 | 特化（口语可）；泛型擦除 |
-| 类型参数 | type parameter | `type Name[T, ...]` 或 `fn f[T, ...]` 中 `[...]` 声明的占位类型，种类仅限 `type` | 模板参数 |
+| 类型参数 | type parameter | `type Name[T, ...]` 或 `function f[T, ...]` 中 `[...]` 声明的占位类型，种类仅限 `type` | 模板参数 |
 | 泛型实例 | generic instance | 单态化后的具体类型/函数实例，符号名追加 `__T<hash>`（类型实参规范串 FNV-1a 32 位） | 实例化（口语可，正式文档用「泛型实例」） |
 
 ### 1.1 四层代码组织模型（ADR-0016，目标态，未实现）
@@ -56,6 +56,12 @@ source_of_truth: true
 | 影子空间 | shadow space：Windows x64 调用约定要求调用者为 4 个寄存器参数预留的 32 字节 | 保留区、spill 区（spill 是另一件事） |
 | sret | 结构体按值返回的隐藏指针：调用者把结果缓冲区地址作为第 0 个整数参数传入 | 返回值指针、返回缓冲区 |
 | 胖指针 | fat pointer：`String` 的 `{ptr, len}` 双字段表示，非 NUL 结尾（ADR-0008） | 字符串指针 |
+| 引用 | reference：只读引用类型 `ref(T)`，不可写透（`dereference(r) = x` 编译期报错）；运行时为 8 字节地址，复用指针降级链路（ADR-0033） | 指针、Rust `&T`（口语可） |
+| 可变引用 | mutable reference：可变引用类型 `mut ref(T)`，可写透；独占性暂不强制，留给后续借用检查器（ADR-0033） | 可变指针、Rust `&mut T`（口语可） |
+| 只读原始指针 | immutable raw pointer：只读原始指针类型 `pointer(immut T)`，可空、可算术、不可写透（对应 Rust `*const T` / C `const T*`）；`immut` 只出现在 `pointer(...)` 实参内，不单独成类型（ADR-0033） | 可变原始指针 `pointer(T)`；`const T*`（`const` 表 pointee 只读，本语言用 `immut`） |
+| const 限定符 | const qualifier：通用「不可重赋值/不可重绑定」限定符 `const T`，作用于任意类型（`const i32`、`const pointer(T)`、`const pointer(immut T)`、`const String`），仅禁止变量初始化后重赋值，不改变运行时表示；与 `immut`（pointee 只读）正交（ADR-0033） | 编译期常量（条目位置 `comptime X = ...`，next-gen 规划，另立关键字）；与 `immut` 混为一谈 |
+| 写透 | write-through：通过引用修改被指向对象，即 `dereference(r) = x`；`ref(T)` 禁止写透、`mut ref(T)` 允许写透（ADR-0033） | 与「重绑定」混为一谈（写透改对象，重绑定改指向） |
+| 重绑定 | reseat / rebind：修改引用变量指向哪个对象，即 `r = other`；是否允许待 Matum 仓决定（ADR-0033） | 与「写透」混为一谈 |
 | 命名空间重命名 | mangling：模块合并时把顶层符号改名为 `<模块名>__<原名>`；泛型实例追加 `__T<hash>`（ADR-0028） | 名字修饰（口语可，正式文档用「重命名」） |
 | 模块别名 | alias：`import "x.mtm" as y;` 中的 `y`；未写时取文件名。用 `::` 限定其符号（`m::add`），见 ADR-0017（已实现）；旧写法 `m.add` 已升为 error | 前缀、命名空间前缀 |
 

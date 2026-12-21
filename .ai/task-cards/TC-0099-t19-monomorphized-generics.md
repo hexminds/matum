@@ -19,10 +19,10 @@
 
 ## 2. 依据
 
-- FR-31（原文）：`type` 参数化类型别名（`type Vec[T] = struct { ... }`）与泛型函数（`fn id[T](x: T) -> T`）；类型实参用方括号（`Vec[i32]`）仅限类型位置，值位置无 turbofish（实参推断或局部标注）；`irgen` 阶段单态化展开，实例符号 `__T<hash>`（类型实参规范串 FNV-1a 32 位、8 位小写十六进制），确定性、无 RTTI、零运行期分配。
+- FR-31（原文）：`type` 参数化类型别名（`type Vec[T] = struct { ... }`）与泛型函数（`function id[T](x: T): T`）；类型实参用方括号（`Vec[i32]`）仅限类型位置，值位置无 turbofish（实参推断或局部标注）；`irgen` 阶段单态化展开，实例符号 `__T<hash>`（类型实参规范串 FNV-1a 32 位、8 位小写十六进制），确定性、无 RTTI、零运行期分配。
 - ADR-0028 决策（1–7）：
   1. `type` 关键字引入：`type Vec[T] = struct { ... }`（参数化）与 `type Name = <type-expr>`（无参退化）。
-  2. 泛型函数：`fn name[T](...) -> R`。
+  2. 泛型函数：`function name[T](...): R`。
   3. 方括号类型实参仅限类型位置；值位置无 turbofish，实参从实参推断或局部标注 `let v: Vec[i32]`。
   4. `irgen` 阶段单态化展开，发射阶段只见完全实例化的具体类型。
   5. 跨模块实例去重与 `.mtmi` 跨模块内联为**后续项**（本卡不做）。
@@ -74,7 +74,7 @@ L2（语言行为 + 命名规则，属 LLD §2「需 ADR」）；ADR-0028 已 `A
 ## 7. 实现要点
 
 1. `type` 关键字：lexer 新增 token，parser 新增顶层声明；`type Vec[T] = struct { ... }` 与无参 `type Name = <type-expr>` 两条语法。
-2. 泛型函数 `fn id[T](x: T) -> T`：类型参数作用域限于声明体与签名。
+2. 泛型函数 `function id[T](x: T): T`：类型参数作用域限于声明体与签名。
 3. 类型实参 `Vec[i32]` 仅限类型位置；值位置实参从实参推断，推断失败或需显式时用局部标注 `let v: Vec[i32]`。
 4. 单态化在 `irgen` 阶段完成：每次不同规范类型实参生成独立实例；发射阶段只见具体类型。
 5. 实例符号 `core__id__T<8hex>`：`<8hex>` = FNV-1a 32 位（类型实参规范串，各实参规范名以 `,` 连接）的 8 位小写十六进制；确定、无路径、无时间戳。
@@ -101,7 +101,7 @@ L2（语言行为 + 命名规则，属 LLD §2「需 ADR」）；ADR-0028 已 `A
 ## 9. 验收
 
 - [x] `type` 关键字与参数化类型别名双前端落地，`Vec[i32]`/`Vec[u8]` 各自实例通过（`test_generic_alias`：Pair[i32]=8 / Pair[i64]=16、无参别名 IntPair=8，双前端一致）
-- [x] 泛型函数 `fn id[T](x: T) -> T` 实参推断与显式标注双前端通过（`test_generic_id`、`test_generic_box`）
+- [x] 泛型函数 `function id[T](x: T): T` 实参推断与显式标注双前端通过（`test_generic_id`、`test_generic_box`）
 - [x] 实例符号 `__T<8hex>` 确定性（无路径、无时间戳）：C11 `generic_mangled_name()` 与 L2 `mono_mangle_token()` 共用规范串 + FNV-1a 32 位；L2 固定点两次编译实例名逐字节一致（**TC-0101 已补直接覆盖**：`test_generic_symbol_a/b` 以 `asm_expect` 断言 `id__Tcaa7f4a5` 在两个独立编译单元、各两次不同临时产物路径编译中均出现且符号集合一致）
 - [x] `compile_error` 负例双前端一致：`err_type_arg_count`（type argument count mismatch）、`err_unknown_type`（unknown type in type arguments）、`err_turbofish`（turbofish syntax）；**TC-0101 已补 `err_infer_type_arg`**（`cannot infer type arguments for generic function`，C11 与 L2 双前端一致）
 - [x] 根 `bootstrap.ps1` 固定点 12 模块一致（`l2_stage2.asm[0..11] == l2_stage3.asm[0..11]`）

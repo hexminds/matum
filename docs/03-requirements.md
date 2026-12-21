@@ -1,10 +1,10 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.19
+version: 0.20
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-21
 source_of_truth: true
 ---
 
@@ -71,7 +71,8 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`）：整数子集发射为 16 位汇编，经外部 NASM `-f bin` 产出 flat ROM（无链接步骤）；`f32/f64`、`String`、`new`/`delete` 与 `function` 类型/间接调用在该目标上显式拒绝；堆钩子契约（ADR-0027）不新增 16 位分配器 | S | S1 探针：可启动 ROM 在 Bochs 里留下可比对证据；不支持特性有 `compile_error` 用例，不静默降级；`functions/err_fp_8086` 断言双前端都报错；8086-rom 维持 `new`/`delete`/`String` 显式拒绝 | ADR-0014、ADR-0026、ADR-0027 |
 | FR-29 | 四层代码组织模型（Package / Module / Namespace / Symbol）**目标态**：Package 分发与依赖（清单/锁/版本/Workspace）、Module 编译单位（多源文件、DAG、三层可见性）、Namespace 逻辑名称层、Symbol 实体归属；链接仍用 host 工具链 | C | **当前状态：未实现**（`07-traceability.md` 标「缺口」，T-16 待办）。本行仅确立目标与验收方向，不得据此宣称可用。每个落地切片另开 ADR/任务卡，验收须含：Package 身份隔离同名 Namespace 的正例、循环依赖 `compile_error` 断言、可见性三层用例、固定点复验；源码语法沿用 `.mtm` + `function`/`let` | ADR-0016 |
 | FR-30 | x64 裸机目标（`--target=x64-freestanding`、`--no-runtime`、`--entry <sym>`）与 OS 原语（`#[naked]`、`#[interrupt]`、系统指令内联汇编、volatile 读写内建 `volatile_read`/`volatile_write`、原子操作与内存屏障内建 `atomic_load`/`atomic_store`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`memory_barrier`）：不注入宿主 `stdio` 与 `kernel32` 运行时，产出纯净 x64 汇编/COFF64 目标文件并与 `tatum` 引导器链接运行 | S | `tests/freestanding/`（无 Win32 胶水汇编与 COFF64 目标生成）、`tests/x64_os/`（`tatum` 16→32→64 引导 + Matum 内核 + Bochs Shell 验收，C11 与 L2 各 8 条，含 VMM 动态映射/解映射 `vmmtest` 自检）与 `tests/os_primitives/`（volatile 与原子/屏障内建 49/49：语义/宽度/IR 标记/单条 `mov` 与 `lock` 指令/无 helper/16 条诊断/8086-rom 显式拒绝/双前端）通过；T-18 双前端已收口 | ADR-0022、ADR-0023、ADR-0024、ADR-0025 |
-| FR-31 | 单态化泛型：`type` 参数化类型别名（`type Vec[T] = struct { ... }`）与泛型函数（`fn id[T](x: T) -> T`）；类型实参用方括号（`Vec[i32]`）仅限类型位置，值位置无 turbofish（实参推断或局部标注）；`irgen` 阶段单态化展开，实例符号 `__T<hash>`（类型实参规范串 FNV-1a 32 位、8 位小写十六进制），确定性、无 RTTI、零运行期分配 | M | `tests/generics/` 正例（`Vec[i32]` 与 `Vec[u8]` 各自实例、泛型函数实参推断与显式标注、跨模块实例符号确定性）与 `compile_error` 负例（类型实参不匹配、实参无法推断、turbofish 位置非法）；C11 与 L2 双前端一致，根 `bootstrap.ps1` 固定点复验 | ADR-0028 |
+| FR-31 | 单态化泛型：`type` 参数化类型别名（`type Vec[T] = struct { ... }`）与泛型函数（`function id[T](x: T): T`）；类型实参用方括号（`Vec[i32]`）仅限类型位置，值位置无 turbofish（实参推断或局部标注）；`irgen` 阶段单态化展开，实例符号 `__T<hash>`（类型实参规范串 FNV-1a 32 位、8 位小写十六进制），确定性、无 RTTI、零运行期分配 | M | `tests/generics/` 正例（`Vec[i32]` 与 `Vec[u8]` 各自实例、泛型函数实参推断与显式标注、跨模块实例符号确定性）与 `compile_error` 负例（类型实参不匹配、实参无法推断、turbofish 位置非法）；C11 与 L2 双前端一致，根 `bootstrap.ps1` 固定点复验 | ADR-0028 |
+| FR-32 | 引用类型 `ref(T)`（只读，不可写透）与 `mut ref(T)`（可变，可写透），及只读原始指针 `pointer(immut T)`（可空、可算术、不可写透），与可变原始指针 `pointer(T)` 并存（对齐 Rust `&T`/`&mut T`/`*const T`/`*mut T`）；通用 `const` 限定符（不可重赋值绑定，`const i32`、`const pointer(T)`、`const pointer(immut T)`、`const String` 均允许），与 `immut`（pointee 只读）正交。立即强制（纯类型检查，无需借用检查器）：`ref(T)` 与 `pointer(immut T)` 禁止写透（`dereference(...) = x` 编译期报错）、`mut ref(T)` 与 `pointer(T)` 允许写透、`const` 绑定重赋值报错；cast 纪律：`pointer(T)` → `pointer(immut T)` 免费宽化、反向需显式 `cast`；暂不强制（留给后续借用检查器）：`mut ref(T)` 独占性；术语：写透 = `dereference(r) = x`、重绑定 = `r = other`；冲突/重复形式（`const const T`、`immut i32`、`mut ref(immut T)`、`pointer(immut immut T)`）编译报错。开放项（待裁定）：是否可重绑定、显式/自动解引用、引用创建语法 | S | **当前状态：未实现**（ADR-0033 Proposed，三个开放项待裁定）。本行仅确立目标与验收方向，不得据此宣称可用。验收须含 `tests/refs/` 正例（`mut ref`/`pointer(T)` 写透）与 `compile_error` 负例（对 `ref`/`pointer(immut T)` 写透），双前端一致，固定点复验 | ADR-0033 |
 
 ## 4. 非功能需求（NFR）
 

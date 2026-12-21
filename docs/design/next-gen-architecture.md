@@ -1,10 +1,10 @@
 ---
 title: Next-Gen Matum Architecture Blueprint (OS / BIOS / UEFI Systems Language)
 doc_id: NEXT_GEN_ARCH
-version: 0.4
+version: 0.5
 status: Draft
 owner: funnyddq
-last_reviewed: 2026-12-15
+last_reviewed: 2026-12-21
 source_of_truth: false
 ---
 
@@ -124,7 +124,7 @@ flowchart TB
   ```text
   _M<len><pkg_id>_<len><ns_part_1>_..._<len><symbol_name>[$<generic_args>]
   ```
-  Two external packages defining `namespace common { public fn init() }` will never collide at link time.
+  Two external packages defining `namespace common { public function init() }` will never collide at link time.
 
 - **External ABI, Hardware & Linker Script Exports**:
   Any symbol crossing into BIOS, UEFI, C, assembly, or `linker.ld` must opt out of mangling and specify its exact layout/calling convention:
@@ -149,13 +149,13 @@ flowchart TB
 
   #[export_name("efi_main")]
   #[section(".text.efi")]
-  public extern "efiapi" fn uefi_entry(img: usize, st: *EfiSystemTable) -> usize {
+  public extern "efiapi" function uefi_entry(img: usize, st: *EfiSystemTable) -> usize {
       ...
   }
 
   #[naked]
   #[export_name("isr_timer")]
-  public fn timer_stub() { ... }
+  public function timer_stub() { ... }
   ```
   Supported calling conventions explicitly decouple target ABI from host OS (e.g., `extern "efiapi"` always emits MS x64 ABI even when cross-compiling from Linux).
 
@@ -225,12 +225,12 @@ Designed for environments where C++ exception stack unwinding (`.eh_frame` / RTT
 
 ### 3.8 Compile-Time Evaluation & Conditional Compilation
 
-- **Restricted Pure `const` / `const fn` + Static Assertions**:
-  - `const` defines compile-time constants; `const fn` marks pure functions evaluable both at compile time (for GDT/IDT descriptors, page tables, CRC tables) and at runtime.
+- **Restricted Pure `comptime` / `comptime function` + Static Assertions**:
+  - `comptime` defines compile-time constants; `comptime function` marks pure functions evaluable both at compile time (for GDT/IDT descriptors, page tables, CRC tables) and at runtime.
   - Built-in compile-time introspection and checks: `static_assert(cond)`, `size_of(T)`, `align_of(T)`, and `offset_of(Struct, field)`.
-  - `.mtmi` interface files preserve `const` values and `const fn` signatures cleanly across independent compilation units without requiring Zig-style dynamic type-returning `comptime`.
+  - `.mtmi` interface files preserve `comptime` values and `comptime function` signatures cleanly across independent compilation units without requiring Zig's dynamic (type-returning) `comptime`.
 - **No C Text Preprocessor (`#define` / `#ifdef` / `#include`)**:
-  - Text-based preprocessing is **removed**. Constants and inline functions (`#[inline] fn`) replace `#define` macros.
+  - Text-based preprocessing is **removed**. Constants and inline functions (`#[inline] function`) replace `#define` macros.
   - Conditional compilation uses AST-level attributes (`#[cfg(target_arch = "x86_64")]`, `#[cfg(target_env = "uefi")]`, `#[cfg(test)]`) attached only to complete syntax nodes, plus `if cfg!(...)` expressions whose inactive branches are statically pruned before codegen.
   - No macro system is included in the initial language version, keeping parsing, IDE tooling, and `.mtmi` generation simple and deterministic.
 
@@ -244,7 +244,7 @@ To serve both bare-metal firmware/OS kernels and hosted tools (including the sel
   - **`std` (Hosted OS Layer)**: For Windows/Linux user-space binaries (`matumc` compiler, CLI tools). Wraps `kernel32.dll` / POSIX syscalls directly (zero CRT) to provide `SystemAllocator`, `std::fs`, `std::io`, `std::env`, and `std::process` (for invoking `tatum` and `tatum-link`).
 - **Build Target Kind (`freestanding` vs. `bin` in `matum.toml`)**:
   - `kind = "freestanding"` (BIOS, UEFI, OS kernels): The compiler injects no startup stub and no default panic handler; the target defines its own entry (`#[export_name("efi_main")]` / `#[naked] _start`) and `#[panic_handler]`.
-  - `kind = "bin"` (Hosted CLI / Self-hosting compiler): `std` injects a minimal CRT-free entrypoint stub (`matum_start`) and default console `#[panic_handler]`, converting OS arguments into `public fn main(args: slice(slice(u8))) -> i32`.
+  - `kind = "bin"` (Hosted CLI / Self-hosting compiler): `std` injects a minimal CRT-free entrypoint stub (`matum_start`) and default console `#[panic_handler]`, converting OS arguments into `public function main(args: slice(slice(u8))) -> i32`.
 
 ---
 
@@ -262,7 +262,7 @@ To validate implementations against this blueprint, test suites must cover the f
 | **Memory, Pointers & Safety** | • `ref`/`mut_ref` auto-deref `.`, slice `[]`, and postfix `.*` compile to zero-overhead instructions.<br>• `?ref`/`?pointer` unwrap safely.<br>• `mmio_write` preserves repeated hardware writes under SSA optimization. | • Returning a local stack `ref`/`slice` fails local escape analysis.<br>• Dereferencing `pointer(T)`, casting `usize` to `pointer(T)`, or `asm { ... }` outside `unsafe` fails.<br>• Accessing `?ref` without null check fails. |
 | **Error Handling & `panic`** | • `Result(ref(T), SmallErr)` folds into 8 bytes under `#[layout(auto)]`.<br>• `?` triggers `defer` in LIFO order before returning.<br>• `#[panic_handler]` executes on `panic(...)` without `.eh_frame`. | • Discarding a `Result` or `#[must_use]` FFI return without `let _ =` fails.<br>• Missing or duplicate `#[panic_handler]` in a binary target fails at compile/link time. |
 | **Hardware, `asm` & Atomics** | • `#[naked]` emits zero prologue/epilogue; `#[interrupt]` emits `iret`/`iretq`.<br>• Named `asm { ... }` constraints (`inout("eax")`) avoid redundant `mov` instructions.<br>• `Atomic(T)` emits ordered hardware barriers (`lock`/fence). | • Calling `asm { ... }` or `mmio_read` outside `unsafe` fails.<br>• Non-asm statements inside a `#[naked]` function fail.<br>• Using C-style `volatile` keyword fails syntax check. |
-| **Compile-time & `#[cfg]`** | • `const fn` populates static tables at compile time.<br>• `static_assert(size_of(T) == N)` validates ABI layouts.<br>• `#[cfg(...)]` prunes target-specific modules cleanly. | • Side effects or `unsafe` pointer casts inside `const fn` fail.<br>• Failing `static_assert` aborts compilation with exact layout values.<br>• C `#define` / `#ifdef` directives fail cleanly. |
+| **Compile-time & `#[cfg]`** | • `comptime function` populates static tables at compile time.<br>• `static_assert(size_of(T) == N)` validates ABI layouts.<br>• `#[cfg(...)]` prunes target-specific modules cleanly. | • Side effects or `unsafe` pointer casts inside `comptime function` fail.<br>• Failing `static_assert` aborts compilation with exact layout values.<br>• C `#define` / `#ifdef` directives fail cleanly. |
 | **Stdlib Tiers & Self-Hosting** | • `freestanding` targets compile with `core`/`alloc` only and zero CRT symbols.<br>• `bin` targets receive `args: slice(slice(u8))` in `main` and self-host via `tatum` + `tatum-link` with identical `stage1`/`stage2` outputs. | • Importing `std::fs`/`std::process` in a `kind = "freestanding"` target fails.<br>• Calling `alloc` containers without an explicit `Allocator` fails. |
 
 ---
