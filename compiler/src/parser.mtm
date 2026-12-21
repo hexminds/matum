@@ -404,7 +404,8 @@ unsafe function parse_primary(p: pointer(Parser)): i32 {
     }
 
     if (k == tokens::TK_KEYWORD() &&
-        (cur_eq(p, "address") || cur_eq(p, "dereference"))) {
+        (cur_eq(p, "address") || cur_eq(p, "dereference") ||
+         cur_eq(p, "borrow") || cur_eq(p, "borrow_mut"))) {
         let tidx: i32 = advance(p);
         let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '('");
         let arg: i32 = parse_expr(p);

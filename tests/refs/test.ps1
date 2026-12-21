@@ -21,6 +21,12 @@ $TestCases = @(
         ExpectOutput = "7`n99`n99`n99`n12`n5`n88`n88"
     }
     @{
+        Name     = "refs/test_ref_borrow"
+        File     = "tests/refs/test_ref_borrow.mtm"
+        Type     = "run"
+        ExpectOutput = "7`n99`n100`n20"
+    }
+    @{
         Name     = "refs/err_ref_write"
         File     = "tests/refs/err_ref_write.mtm"
         Type     = "compile_error"
@@ -61,6 +67,42 @@ $TestCases = @(
         File     = "tests/refs/err_mut_ref_immut.mtm"
         Type     = "compile_error"
         ExpectErrors = "immut is only allowed inside pointer(...)"
+    }
+    @{
+        Name     = "refs/err_borrow_nonlvalue"
+        File     = "tests/refs/err_borrow_nonlvalue.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "borrow() requires a variable or array element"
+    }
+    @{
+        Name     = "refs/err_borrow_mut_const"
+        File     = "tests/refs/err_borrow_mut_const.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "borrow_mut() requires a non-const binding"
+    }
+    @{
+        Name     = "refs/err_deref_ptr_unsafe"
+        File     = "tests/refs/err_deref_ptr_unsafe.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "'dereference' requires an unsafe block or function"
+    }
+    @{
+        Name     = "refs/err_deref_pimmut_unsafe"
+        File     = "tests/refs/err_deref_pimmut_unsafe.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "'dereference' requires an unsafe block or function"
+    }
+    @{
+        Name     = "refs/err_const_ref_rebind"
+        File     = "tests/refs/err_const_ref_rebind.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "cannot assign to const variable"
+    }
+    @{
+        Name     = "refs/err_const_mref_rebind"
+        File     = "tests/refs/err_const_mref_rebind.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "cannot assign to const variable"
     }
 )
 

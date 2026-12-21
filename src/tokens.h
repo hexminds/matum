@@ -29,6 +29,8 @@ typedef enum {
     TOK_POINTER,
     TOK_ADDRESS,
     TOK_DEREFERENCE,
+    TOK_BORROW,
+    TOK_BORROW_MUT,
     TOK_CAST,
     TOK_SIZEOF,
     TOK_ALIGNOF,

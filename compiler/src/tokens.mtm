@@ -90,6 +90,9 @@ public unsafe function is_keyword_span(buf: pointer(byte), off: i32, len: i32): 
     if (buf_eq_lit(buf, off, len, "cast")) { return 1; }
     if (buf_eq_lit(buf, off, len, "address")) { return 1; }
     if (buf_eq_lit(buf, off, len, "dereference")) { return 1; }
+    /* ADR-0033：引用创建语法 borrow()/borrow_mut()。 */
+    if (buf_eq_lit(buf, off, len, "borrow")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "borrow_mut")) { return 1; }
     if (buf_eq_lit(buf, off, len, "new")) { return 1; }
     if (buf_eq_lit(buf, off, len, "delete")) { return 1; }
     if (buf_eq_lit(buf, off, len, "null")) { return 1; }

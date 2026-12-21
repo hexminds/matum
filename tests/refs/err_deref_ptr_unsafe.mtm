@@ -1,0 +1,6 @@
+function main(): int {
+    let x: i32 = 7;
+    let p: pointer(i32) = address(x);
+    print(dereference(p));
+    return 0;
+}

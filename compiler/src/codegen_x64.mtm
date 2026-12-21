@@ -1336,6 +1336,12 @@ unsafe function tflags_is_readonly_ptr(tf: i32): i32 {
     if ((tf / ast::TF_PIMMUT()) % 2) { return 1; }
     return 0;
 }
+unsafe function tflags_is_ref(tf: i32): i32 {
+    return (tf / ast::TF_REF()) % 2;
+}
+unsafe function tflags_is_mref(tf: i32): i32 {
+    return (tf / ast::TF_MREF()) % 2;
+}
 
 /* ADR-0033：解析表达式的类型标志位。IDENT 查局部/全局表，CAST 读节点 flags。 */
 unsafe function expr_tflags(cg: pointer(CodegenCtx), idx: i32): i32 {
@@ -1350,6 +1356,14 @@ unsafe function expr_tflags(cg: pointer(CodegenCtx), idx: i32): i32 {
         return 0;
     }
     if (np.kind == ast::AST_CAST()) { return np.flags; }
+    if (np.kind == ast::AST_UNARY() && np.tok_idx >= 0) {
+        if (tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow")) {
+            return ast::TF_REF();
+        }
+        if (tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow_mut")) {
+            return ast::TF_MREF();
+        }
+    }
     return 0;
 }
 
@@ -1766,7 +1780,10 @@ unsafe function expr_ptr_depth(cg: pointer(CodegenCtx), idx: i32): i32 {
             }
         }
     } elseif (np.kind == ast::AST_UNARY()) {
-        if (np.tok_idx >= 0 && tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address")) {
+        if (np.tok_idx >= 0 &&
+            (tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address") ||
+             tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow") ||
+             tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow_mut"))) {
             let inner: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
             if (inner != null && inner.kind == ast::AST_IDENT()) {
                 let li: i32 = find_local_idx(cg, inner.text_off, inner.text_len);
@@ -1804,7 +1821,10 @@ unsafe function expr_pointee_base_size(cg: pointer(CodegenCtx), idx: i32): i32 {
     } elseif (np.kind == ast::AST_INDEX()) {
         return expr_pointee_base_size(cg, np.a);
     } elseif (np.kind == ast::AST_UNARY()) {
-        if (np.tok_idx >= 0 && tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address")) {
+        if (np.tok_idx >= 0 &&
+            (tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address") ||
+             tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow") ||
+             tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow_mut"))) {
             let inner: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
             if (inner != null && inner.kind == ast::AST_IDENT()) {
                 let li: i32 = find_local_idx(cg, inner.text_off, inner.text_len);
@@ -1846,7 +1866,9 @@ unsafe function expr_base_type_tag(cg: pointer(CodegenCtx), idx: i32): i32 {
     }
     if (np.kind == ast::AST_UNARY()) {
         if (np.tok_idx >= 0 &&
-            tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address")) {
+            (tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address") ||
+             tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow") ||
+             tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow_mut"))) {
             let inner: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
             if (inner != null && inner.kind == ast::AST_IDENT()) {
                 let li: i32 = find_local_idx(cg, inner.text_off, inner.text_len);
@@ -1955,7 +1977,8 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
     if (np.kind == ast::AST_UNARY()) {
         // dereference(ptr)
         if (np.tok_idx >= 0 && tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "dereference")) {
-            if (cg.unsafe_depth < 1) {
+            let otf: i32 = expr_tflags(cg, np.a);
+            if (tflags_is_ref(otf) == 0 && tflags_is_mref(otf) == 0 && cg.unsafe_depth < 1) {
                 diag::diag_error(np.line, np.col, "'dereference' requires an unsafe block or function");
             }
         }
@@ -2462,7 +2485,9 @@ unsafe function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: point
         if (np.tok_idx >= 0) {
             let op_t: i32 = tok_kind(cg, np.tok_idx);
             if (op_t == tokens::TK_AMP() ||
-                tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address")) {
+                tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address") ||
+                tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow") ||
+                tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow_mut")) {
                 let anp: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
                 if (anp != null && anp.kind == ast::AST_IDENT()) {
                     let ali: i32 = find_local_idx(cg, anp.text_off, anp.text_len);
@@ -3520,8 +3545,34 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             let _ = emit_lvalue_addr(cg, np.a);
             return;
         }
+        if (np.tok_idx >= 0 &&
+            (tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow") ||
+             tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow_mut"))) {
+            let is_mut: i32 = tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow_mut");
+            let ok_lv: i32 = 0;
+            let opnp: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+            if (opnp != null && opnp.kind == ast::AST_INDEX()) { ok_lv = 1; }
+            if (opnp != null && opnp.kind == ast::AST_IDENT()) {
+                let ali2: i32 = find_local_idx(cg, opnp.text_off, opnp.text_len);
+                let agi2: i32 = find_global_idx(cg, opnp.text_off, opnp.text_len);
+                if (ali2 >= 0 || agi2 >= 0) { ok_lv = 1; }
+            }
+            if (ok_lv == 0) {
+                if (is_mut != 0) {
+                    diag::diag_error(np.line, np.col, "borrow_mut() requires a variable or array element");
+                } else {
+                    diag::diag_error(np.line, np.col, "borrow() requires a variable or array element");
+                }
+            }
+            if (is_mut != 0 && tflags_is_const(expr_tflags(cg, np.a)) != 0) {
+                diag::diag_error(np.line, np.col, "borrow_mut() requires a non-const binding");
+            }
+            let _ = emit_lvalue_addr(cg, np.a);
+            return;
+        }
         if (np.tok_idx >= 0 && tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "dereference")) {
-            if (cg.unsafe_depth < 1) {
+            let otf: i32 = expr_tflags(cg, np.a);
+            if (tflags_is_ref(otf) == 0 && tflags_is_mref(otf) == 0 && cg.unsafe_depth < 1) {
                 diag::diag_error(np.line, np.col, "'dereference' requires an unsafe block or function");
             }
             let sz: i32 = expr_pointee_size(cg, np.a);

@@ -776,6 +776,15 @@ static ASTNode *parse_primary(Parser *p) {
                                      expr), tok->line);
     }
 
+    if (tok->type == TOK_BORROW || tok->type == TOK_BORROW_MUT) {
+        TokenType op = advance(p)->type;
+        expect(p, TOK_LPAREN, "(");
+        ASTNode *expr = parse_expr(p);
+        expect(p, TOK_RPAREN, ")");
+        return at_line(ast_new_unary(op == TOK_BORROW ? "borrow" : "borrow_mut",
+                                     expr), tok->line);
+    }
+
     if (tok->type == TOK_SIZEOF || tok->type == TOK_ALIGNOF) {
         TokenType kind = tok->type;
         advance(p);

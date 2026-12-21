@@ -1,0 +1,7 @@
+function main(): int {
+    let x: i32 = 7;
+    let p: pointer(i32) = address(x);
+    let q: pointer(immut i32) = p;
+    print(dereference(q));
+    return 0;
+}

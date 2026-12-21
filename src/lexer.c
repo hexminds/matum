@@ -424,6 +424,8 @@ static Token *read_ident(Lexer *lex) {
     if (strcmp(buf, "pointer") == 0) return token_new(TOK_POINTER, buf, lex->line, start_col);
     if (strcmp(buf, "address") == 0) return token_new(TOK_ADDRESS, buf, lex->line, start_col);
     if (strcmp(buf, "dereference") == 0) return token_new(TOK_DEREFERENCE, buf, lex->line, start_col);
+    if (strcmp(buf, "borrow") == 0) return token_new(TOK_BORROW, buf, lex->line, start_col);
+    if (strcmp(buf, "borrow_mut") == 0) return token_new(TOK_BORROW_MUT, buf, lex->line, start_col);
     if (strcmp(buf, "cast") == 0)    return token_new(TOK_CAST, buf, lex->line, start_col);
     if (strcmp(buf, "size_of") == 0) return token_new(TOK_SIZEOF, buf, lex->line, start_col);
     if (strcmp(buf, "align_of") == 0) return token_new(TOK_ALIGNOF, buf, lex->line, start_col);

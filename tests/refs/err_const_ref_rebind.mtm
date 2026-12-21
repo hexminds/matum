@@ -1,0 +1,7 @@
+function main(): int {
+    let x: i32 = 5;
+    let y: i32 = 6;
+    let r: const ref(i32) = borrow(x);
+    r = borrow(y);
+    return 0;
+}

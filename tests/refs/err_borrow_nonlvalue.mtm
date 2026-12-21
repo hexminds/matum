@@ -1,0 +1,5 @@
+function main(): int {
+    let x: i32 = 5;
+    let r: ref(i32) = borrow(x + 1);
+    return 0;
+}

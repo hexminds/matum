@@ -983,6 +983,22 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
                 }
                 return type_make_pointer(expr_type_cx(cx, node->unary_expr));
             }
+            if (strcmp(node->unary_op, "borrow") == 0 ||
+                strcmp(node->unary_op, "borrow_mut") == 0) {
+                int is_mut = strcmp(node->unary_op, "borrow_mut") == 0;
+                if (node->unary_expr->type == AST_IDENT) {
+                    const char *name = node->unary_expr->value;
+                    GenLocal *v = gen_find_local(cx, name);
+                    if ((v && v->is_array) || is_global_array(name)) {
+                        VarType elem = v ? v->type :
+                                     find_global_array_type(name);
+                        return is_mut ? type_make_mref(elem)
+                                      : type_make_ref(elem);
+                    }
+                }
+                VarType inner = expr_type_cx(cx, node->unary_expr);
+                return is_mut ? type_make_mref(inner) : type_make_ref(inner);
+            }
             if (strcmp(node->unary_op, "dereference") == 0) {
                 VarType operand_type = expr_type_cx(cx, node->unary_expr);
                 return type_is_pointer(operand_type) ? type_pointee(operand_type) : TYPE_INT;
@@ -2152,17 +2168,88 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
         return ir_null();
     }
 
-    if (strcmp(node->unary_op, "dereference") == 0) {
-        if (cx->unsafe_depth < 1) {
-            irgen_error_at(node, "'dereference' requires an unsafe block or function");
-            return ir_imm(0, TYPE_I32);
+    if (strcmp(node->unary_op, "borrow") == 0 ||
+        strcmp(node->unary_op, "borrow_mut") == 0) {
+        int is_mut = strcmp(node->unary_op, "borrow_mut") == 0;
+        ASTNode *operand = node->unary_expr;
+        if (operand->type == AST_IDENT) {
+            const char *name = operand->value;
+            GenLocal *v = gen_find_local(cx, name);
+            if (!v && !is_global_var(name) && !is_global_array(name) &&
+                !is_global_string(name)) {
+                irgen_error_at(node, is_mut
+                    ? "borrow_mut() requires a variable or array element"
+                    : "borrow() requires a variable or array element");
+                return ir_null();
+            }
+            if (v) {
+                if (is_mut && type_is_const(v->type)) {
+                    irgen_error_at(node,
+                        "borrow_mut() requires a non-const binding");
+                    return ir_null();
+                }
+                IrOperand place = ir_local_op(v->name, v->type,
+                                              v->struct_name[0] ? v->struct_name : NULL,
+                                              v->is_array, v->is_param, v->is_string);
+                VarType pt = is_mut ? type_make_mref(v->type)
+                                    : type_make_ref(v->type);
+                IrOperand dst = emit_lea(cx, place, pt,
+                                         v->struct_name[0] ? v->struct_name : NULL);
+                ssa_emit_lea(cx, v->name, pt);
+                return dst;
+            }
+            VarType gt = is_global_array(name)
+                ? find_global_array_type(name)
+                : find_global_var_type(name);
+            if (is_mut && type_is_const(gt)) {
+                irgen_error_at(node, "borrow_mut() requires a non-const binding");
+                return ir_null();
+            }
+            IrOperand place = ir_global_op(name, gt,
+                                           find_global_var_struct_name(name),
+                                           is_global_array(name),
+                                           is_global_string(name));
+            VarType pt = is_mut ? type_make_mref(gt) : type_make_ref(gt);
+            IrOperand dst = emit_lea(cx, place, pt,
+                                     find_global_var_struct_name(name));
+            ssa_emit_lea(cx, name, pt);
+            return dst;
         }
+        if (operand->type == AST_ARRAY_ACCESS) {
+            IrOperand idx = lower_expr(cx, operand->array_access_index);
+            VarType elem = expr_type_cx(cx, operand);
+            if (is_mut && type_is_const(elem)) {
+                irgen_error_at(node, "borrow_mut() requires a non-const binding");
+                return ir_null();
+            }
+            VarType pt = is_mut ? type_make_mref(elem) : type_make_ref(elem);
+            IrOperand dst = ir_new_temp(cx->fn, pt, NULL);
+            IrInstr *in = ir_emit(cx->fn, IR_ELEM_ADDR);
+            in->dst = dst;
+            in->a = idx;
+            in->c = array_place_operand(cx, operand->array_access_name);
+            in->type = elem;
+            in->imm = type_size(elem);
+            return dst;
+        }
+        irgen_error_at(node, is_mut
+            ? "borrow_mut() requires a variable or array element"
+            : "borrow() requires a variable or array element");
+        return ir_null();
+    }
+
+    if (strcmp(node->unary_op, "dereference") == 0) {
         VarType pointer_type = expr_type_cx(cx, node->unary_expr);
         if (!type_is_pointer(pointer_type)) {
             char msg[128];
             snprintf(msg, sizeof(msg), "dereference() requires a pointer, got %s",
                      var_type_name(pointer_type));
             irgen_error_at(node, msg);
+            return ir_imm(0, TYPE_I32);
+        }
+        if (!type_is_ref(pointer_type) && !type_is_mref(pointer_type) &&
+            cx->unsafe_depth < 1) {
+            irgen_error_at(node, "'dereference' requires an unsafe block or function");
             return ir_imm(0, TYPE_I32);
         }
         VarType pointee = type_pointee(pointer_type);
@@ -2987,13 +3074,14 @@ static void lower_field_assign(GenCtx *cx, ASTNode *node) {
 }
 
 static void lower_deref_assign(GenCtx *cx, ASTNode *node) {
-    if (cx->unsafe_depth < 1) {
-        irgen_error_at(node, "'dereference' requires an unsafe block or function");
-        return;
-    }
     VarType pointer_type = expr_type_cx(cx, node->deref_target);
     if (!type_is_pointer(pointer_type)) {
         irgen_error_at(node, "dereference assignment requires a pointer");
+        return;
+    }
+    if (!type_is_ref(pointer_type) && !type_is_mref(pointer_type) &&
+        cx->unsafe_depth < 1) {
+        irgen_error_at(node, "'dereference' requires an unsafe block or function");
         return;
     }
     if (type_is_readonly_ptr(pointer_type)) {

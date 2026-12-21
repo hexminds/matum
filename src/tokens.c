@@ -26,6 +26,8 @@ const char *tok_type_name(TokenType type) {
         case TOK_POINTER:    return "POINTER";
         case TOK_ADDRESS:    return "ADDRESS";
         case TOK_DEREFERENCE:return "DEREFERENCE";
+        case TOK_BORROW:    return "BORROW";
+        case TOK_BORROW_MUT:return "BORROW_MUT";
         case TOK_CAST:       return "CAST";
         case TOK_SIZEOF:        return "SIZEOF";
         case TOK_ALIGNOF:       return "ALIGNOF";
