@@ -1,8 +1,8 @@
 ---
 title: 引用类型 ref(T)/mut ref(T)、只读原始指针 pointer(immut T) 与 const 限定符
 adr_id: ADR-0033
-version: 0.1
-status: Proposed
+version: 0.2
+status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
 source_of_truth: false
@@ -12,7 +12,7 @@ source_of_truth: false
 
 ## 状态
 
-`Proposed`（待批准）
+`Accepted`（2026-12-21 批准；三个开放项已裁定，见决策 8/9/10）
 
 ## 背景
 
@@ -73,7 +73,7 @@ source_of_truth: false
 4. 语法已为借用检查预留形状：`ref(T)`/`mut ref(T)` 直接映射 `&T`/`&mut T`，届时无需改语法，只有依赖别名可变引用的代码开始报错。
 5. 术语定死：
    - **写透** = `dereference(r) = x`（修改被指向对象）——`ref(T)` 禁止。
-   - **重绑定** = `r = other`（修改引用指向谁）——需单独决定是否允许。
+   - **重绑定** = `r = other`（修改引用指向谁）——默认可重赋值，`const` 禁止（见决策 10）。
 6. 新增只读原始指针 `pointer(immut T)`（对应 Rust `*const T` / C `const T*`），与 `pointer(T)`（可变原始指针）并列，构成引用/指针四类：`ref(T)` / `mut ref(T)` / `pointer(T)` / `pointer(immut T)`。
    - `immut` 只出现在 `pointer(...)` 的类型实参位置，表示只读 pointee；不单独成类型声明（无 `immut i32`）、不出现在 `ref(...)`（`ref`/`mut ref` 已内建只读/可变）。`mut ref(immut T)`（自相矛盾）与 `pointer(immut immut T)`（重复）编译报错。
    - cast 纪律（纯类型检查，无需借用检查器）：`pointer(T)` → `pointer(immut T)` 免费宽化（隐式）；`pointer(immut T)` → `pointer(T)` 必须显式 `cast(pointer(T), p)`（窄化）。
@@ -83,12 +83,20 @@ source_of_truth: false
    - 冲突/重复形式报错：`const const T`（重复）。
    - `const` 仅作用于绑定重赋值，不改变类型运行时表示。编译期常量另立关键字 `comptime`（`comptime X: T = expr`，next-gen 规划），与 `const` 字面不同、无位置歧义。
 
-## 开放项（待 Matum 仓决定）
+8. 引用创建（开放项 4 裁定，2026-12-21）：新增具名内建 `borrow(x)` / `borrow_mut(x)`，与 `address`/`dereference` 同族（函数调用风格），作为引用创建语法：
+   - `borrow(x)` → `ref(T)`（只读引用）；`borrow_mut(x)` → `mut ref(T)`（可变引用）。
+   - 不复用 `address(x)`：`address` 语义为「取地址」，产出可空、可算术的 `pointer(T)`；`borrow`/`borrow_mut` 语义为「借用」，产出非空、纯借用的引用，字面即分家，避免「取地址」与「借用」语义混同。
+   - 不采用 `ref x` / `ref(x)` 前缀：`ref(` 已被 ADR-0028 冻结为类型构造器符号（`ref(T)` 是类型），值位置复用 `ref(` 会让同一 token 序列在类型/值位置各指一义（类型 vs 借用），只能靠上下文区分；具名内建走 `address`/`dereference` 族，零歧义、零新语法类别。
+   - `borrow(x)`/`borrow_mut(x)` 是**安全**操作（非空借用），不在 ADR-0032 的 `unsafe` 边界内；均要求 `x` 为左值；`borrow_mut(x)` 要求 `x` 为非 `const` 绑定（`const x` 下 `borrow_mut(x)` 报 `compile_error`）。
+9. 解引用（开放项 2 裁定，2026-12-21）：引用解引用**保持显式 `dereference(r)`，不引入自动解引用**。对齐 Rust 的显式 `*r`（取值/赋值/算术必须显式 `*`）；Rust 的方法调用/字段访问自动解引用在 matum 无对应场景（`class` 方法 `self` 注入非「引用自动解引用」），不在本 ADR 引入。读 `dereference(r)`；写透 `dereference(r) = x`（仅 `mut ref(T)` 合法，见决策 2）。**`dereference` 作用于 `ref(T)`/`mut ref(T)` 是安全操作**（引用非空、纯借用），不受 ADR-0032 `unsafe` 约束；作用于 `pointer(...)` 仍须 `unsafe`（既有规则不变）。
+10. 重绑定（开放项 1 裁定，2026-12-21）：引用绑定**默认可重赋值**（`r = other` 允许，改变指向）；`const` 限定符禁止重赋值（`const ref(T)` / `const mut ref(T)` 不可重绑定）。对齐 Rust：引用本身是值，能否改指向由绑定 mutability（matum 的 `const`）决定，与 pointee mutability（`ref`/`mut ref`）正交——`let r: ref(i32) = borrow(x); r = borrow(y);` 合法；`let r: const ref(i32) = borrow(x); r = borrow(y);` 报 `compile_error`。
 
-1. 引用是否可重绑定（reseatable）。
-2. 引用解引用是显式 `dereference(r)` 还是自动解引用。
-3. ~~`pointer(T)` 是否加只读/可变变体~~ —— **已裁定（2026-12-21）**：新增只读原始指针 `pointer(immut T)`（决策 6）与通用 `const` 限定符（决策 7），覆盖 `const pointer(T)`（不可重绑定）与 `const pointer(immut T)`（不可重绑定 + 只读 pointee）。
-4. 引用如何创建（复用 `address(x)`，还是新增 `ref x` 之类的语法）。
+## 开放项（已全部裁定，2026-12-21）
+
+1. 引用是否可重绑定（reseatable）—— **已裁定**：默认可重赋值，`const` 禁止（决策 10）。
+2. 引用解引用是显式 `dereference(r)` 还是自动解引用 —— **已裁定**：显式 `dereference(r)`，不自动解引用（决策 9）。
+3. ~~`pointer(T)` 是否加只读/可变变体~~ —— **已裁定（2026-12-21）**：新增只读原始指针 `pointer(immut T)`（决策 6）与通用 `const` 限定符（决策 7）。
+4. 引用如何创建 —— **已裁定**：`borrow(x)` / `borrow_mut(x)`（决策 8）。
 
 ## 理由
 
@@ -104,7 +112,7 @@ source_of_truth: false
 - 中性/后续义务：
   - `design/architecture.md` §6.2.1 需改写（推翻「只有指针、没有引用」的结论）；`design/keywords.md`、`design/design.md` 增补语法与语义（语言行为事实源）。
   - `docs/design/matum-指针与引用类型设计规范.md`（DESIGN-PTRREF，Draft）需说明与本 ADR 的子集关系：本 ADR 采纳其「安全引用」方向，否决 `ptr` 重命名/切片/`.*` 部分。
-  - 剩余三个开放项（重绑定、解引用语法、创建语法）需在本 ADR 获批并落地前逐项裁定，裁定结果须回填本 ADR 或另立 ADR；`pointer` 只读变体（`pointer(immut T)`，决策 6）与 `const` 限定符（决策 7）已于本次裁定。
+  - 三个开放项（重绑定、解引用语法、创建语法）已逐项裁定并回填（决策 8/9/10）：重绑定默认可重赋值（`const` 禁止）、解引用显式 `dereference(r)`（引用解引用为安全操作）、创建用 `borrow(x)`/`borrow_mut(x)`（安全）；第二切片任务卡按此实现。`pointer` 只读变体（决策 6）与 `const` 限定符（决策 7）已于 TC-0107 落地。
   - 新增 FR-32、术语表「引用 / 可变引用 / 只读原始指针 / 写透 / 重绑定 / const 限定符」、追踪矩阵行；`plan/roadmap.md`、`plan/status.md` 记录。
 
 ## 不变量合规检查
@@ -121,7 +129,7 @@ source_of_truth: false
 
 ## 复审触发条件
 
-- 开放项 1/2/4 任一裁定落地时，回填本 ADR。
+- ~~开放项 1/2/4 任一裁定落地时，回填本 ADR~~ —— 已回填（2026-12-21，决策 8/9/10）。
 - 引入编译期常量关键字 `comptime`（`comptime X: T = expr`，next-gen 规划）时，复审其与本 ADR `const` 类型限定符的语义边界（两者字面不同，无位置歧义）。
 - 引入切片 `[]T` 或重命名 `pointer`→`ptr` 时，复审本 ADR 的「引用子集」边界。
 - 引入借用检查/生命周期（next-gen）时，复审「暂不强制」的独占性条款。

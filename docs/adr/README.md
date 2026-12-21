@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.22
+version: 0.23
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -79,7 +79,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0030 | 三层标准库（`core` / `alloc` / `std`） | Accepted（2026-12-19 批准；T-16 ④ 命名空间与 Runtime 分离待实现） | 语言 / stdlib / 命名空间 |
 | ADR-0031 | UEFI 目标（`--target=uefi`） | Accepted（2026-12-19 批准；实现待开任务卡） | 后端 / platform |
 | ADR-0032 | `unsafe` 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用） | Accepted（2026-12-19 批准；实现待开任务卡） | 语言 / 类型系统 / 双前端 |
-| ADR-0033 | 引用类型 `ref(T)` / `mut ref(T)`、只读原始指针 `pointer(immut T)` 与 `const` 限定符 | Proposed（2026-12-21） | 语言 / 类型系统 / 双前端 |
+| ADR-0033 | 引用类型 `ref(T)` / `mut ref(T)`、只读原始指针 `pointer(immut T)` 与 `const` 限定符 | Accepted（2026-12-21；三个开放项已裁定） | 语言 / 类型系统 / 双前端 |
 
 ## 4. 编写规则
 
