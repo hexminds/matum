@@ -419,8 +419,19 @@
 - **判定**：**代码缺陷**（返回 tag 比对未考虑 `ptr_depth`）。非重载场景（本卡正例）不触发：`emit_fn_addr_typed` 仅在重载时走 `fn_type_matches_func`，单函数直接取址，故 TC-0111 正例双前端均编译通过、16/16 绿。
 - **影响**：**低**。仅影响"同名重载函数 + 函数指针返回 pointer 类型 + 取址消歧"的组合场景；当前测试集无此组合。
 - **建议修法**：让 `fn_type_matches_func` 依据函数类型节点的 `ptr_depth` 推导返回 tag（`ptr_depth>0` → `TY_PTR`），而非直接用 `type_tok_tag(elem_tok)`；同步复核 `expr_is_str_fn`/`loc_fn_ret` 的 String 判断路径。涉及 `codegen_x64.mtm`（可能 `ast.mtm`），须新开任务卡并复验双前端固定点（I-05）。
+- **状态**：`Fixed`（TC-0112，`2026-12-21T21:27:00+08:00`）
+- **修复**：L2 codegen 新增 `fn_type_ret_tag`（`ptr_depth > 0 → TY_PTR`），`fn_type_matches_func` 与 `loc_fn_ret`/`glob_fn_ret` 三处写入统一改用该函数；正例 `test_fp_overload_pointer_return`、负例 `err_fp_overload_pointer_return` 入 functions 套件。L2 固定点 12 模块一致，verify 458/458。
+- **关联**：TC-0111、TC-0112、ADR-0026、FR-13
+
+### BUG-023 函数指针参数含 pointer(T) 参与重载取址消歧时双前端均失败
+
+- **发现时间**：`2026-12-21T21:22:00+08:00`
+- **现象**：`function(pointer(byte)): pointer(byte)` 目标签名对 `pick(pointer(byte))` / `pick(int)` 重载取址时，C11 报 `function pointer argument 1 type mismatch: expected 'pointer(u8)', got 'pointer(u8)'`，L2 报 `no overload matches function pointer type 'pick'`；两前端均无法消歧。
+- **判定**：**代码缺陷**（C11 参数比较把同一个 pointer 类型判为不等；L2 参数 token tag 用 `type_tok_tag(pointer)` 得 TY_I32，与定义侧 TY_PTR 不等）。与 BUG-022 的根因相邻但位置不同（参数比对链），不在 TC-0112 范围内。
+- **影响**：低——仅影响「重载 + 函数指针参数含复合类型 + 取址消歧」组合；当前测试集无此组合。标量参数重载消歧（既有 `test_fp_overload_cast`）正常。
+- **建议**：新开任务卡分别修 C11 与 L2 的参数 tag/结构式比对；须双前端同步并复验固定点。
 - **状态**：`Open`
-- **关联**：TC-0111、ADR-0026、FR-13
+- **关联**：TC-0112、ADR-0026、FR-13
 
 ---
 
@@ -428,7 +439,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-021、BUG-022 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020 |
+| `Open` | BUG-021、BUG-023 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-022 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

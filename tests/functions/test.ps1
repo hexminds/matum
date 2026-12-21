@@ -85,6 +85,18 @@ $TestCases = @(
         ExpectErrors = "nested function types are not supported"
     },
     @{
+        Name         = "functions/test_fp_overload_pointer_return"
+        File         = "tests/functions/test_fp_overload_pointer_return.mtm"
+        Type         = "run"
+        ExpectOutput = "1"
+    },
+    @{
+        Name         = "functions/err_fp_overload_pointer_return"
+        File         = "tests/functions/err_fp_overload_pointer_return.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "cannot take address of overloaded function 'pick'"
+    },
+    @{
         Name         = "functions/test_fp_overload_cast"
         File         = "tests/functions/test_fp_overload_cast.mtm"
         Type         = "run"

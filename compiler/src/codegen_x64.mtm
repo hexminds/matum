@@ -809,6 +809,15 @@ unsafe function type_tok_tag(cg: pointer(CodegenCtx), tok: i32): i32 {
     return TY_I32();
 }
 
+/* TC-0112 / BUG-022：函数类型的返回 tag 统一推导。
+ * TC-0111 起返回类型 pointer(T) 的 ptr_depth 写回函数类型节点、
+ * elem_tok 指向最内层元素；只看 elem_tok 会把 pointer(byte) 误判为 TY_U8。 */
+unsafe function fn_type_ret_tag(cg: pointer(CodegenCtx), ftp: pointer(ast::AstNode)): i32 {
+    if (ftp == null) { return TY_I32(); }
+    if (ftp.ptr_depth > 0) { return TY_PTR(); }
+    return type_tok_tag(cg, ftp.elem_tok);
+}
+
 unsafe function volatile_call_kind(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
     if (len <= 0) { return 0; }
     if (tokens::buf_eq_lit(cg.src, off, len, "volatile_read") != 0) { return 1; }
@@ -3144,7 +3153,7 @@ unsafe function fn_type_matches_func(cg: pointer(CodegenCtx), ftp: pointer(ast::
         pcur = pp.next;
     }
     if (t <= last || pcur >= 0) { return 0; }
-    if (type_tok_tag(cg, ftp.elem_tok) != dereference(cg.fn_ret_type + fi)) { return 0; }
+    if (fn_type_ret_tag(cg, ftp) != dereference(cg.fn_ret_type + fi)) { return 0; }
     return 1;
 }
 
@@ -4685,7 +4694,7 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, np);
             dereference(cg.loc_type + (cg.loc_count - 1)) = node_type_tag(cg, np);
             if (node_is_fn(np) != 0) {
-                dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = type_tok_tag(cg, np.elem_tok);
+                dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = fn_type_ret_tag(cg, np);
                 dereference(cg.loc_fn_node + (cg.loc_count - 1)) = np;
             } else {
                 dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = TY_I32();
@@ -5023,7 +5032,7 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
             dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, pp);
             dereference(cg.loc_type + (cg.loc_count - 1)) = node_type_tag(cg, pp);
             if (node_is_fn(pp) != 0) {
-                dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = type_tok_tag(cg, pp.elem_tok);
+                dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = fn_type_ret_tag(cg, pp);
                 dereference(cg.loc_fn_node + (cg.loc_count - 1)) = pp;
             } else {
                 dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = TY_I32();
@@ -6992,7 +7001,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                 dereference(cg.glob_type + gi) = node_type_tag(address(cg), cp);
                 dereference(cg.glob_tflags + gi) = cp.flags;
                 if (node_is_fn(cp) != 0) {
-                    dereference(cg.glob_fn_ret + gi) = type_tok_tag(address(cg), cp.elem_tok);
+                    dereference(cg.glob_fn_ret + gi) = fn_type_ret_tag(address(cg), cp);
                     dereference(cg.glob_fn_node + gi) = cp;
                 } else {
                     dereference(cg.glob_fn_ret + gi) = TY_I32();

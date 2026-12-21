@@ -1,0 +1,12 @@
+/* TC-0112 / BUG-022 负例：目标签名不匹配任何重载（i64 参数） */
+function pick(x: int): pointer(byte) {
+    return null;
+}
+function pick(x: String): pointer(byte) {
+    return null;
+}
+function main(): int {
+    let f: function(i64): pointer(byte) =
+        cast(function(i64): pointer(byte), address(pick));
+    return 0;
+}

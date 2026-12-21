@@ -1,0 +1,14 @@
+/* TC-0112 / BUG-022：重载取址消歧时函数指针返回 pointer(T) 的 tag 比对 */
+function pick(x: int): pointer(byte) {
+    return cast(pointer(byte), x);
+}
+function pick(x: String): pointer(byte) {
+    return null;
+}
+function main(): int {
+    let f: function(int): pointer(byte) =
+        cast(function(int): pointer(byte), address(pick));
+    let p: pointer(byte) = f(9);
+    if (p == null) { print(0); } else { print(1); }
+    return 0;
+}
