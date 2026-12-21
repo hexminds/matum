@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.33
+version: 0.34
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -139,7 +139,7 @@ source_of_truth: true
 | `struct` | 字段顺序累加 | 按最大字段对齐 | 值类型，无方法、无继承 |
 | `class` | 同 struct + 单继承前缀布局 | 同上 | 值类型语义；`new` 返回 `pointer(Class)` |
 | `enum` | 4 | 4 | 有符号整数，`to_number` 转 `int` |
-| `function(T1,...): R`（ADR-0026） | 8 | 8 | 指针宽度的受限函数值；只为类型位置，不捕获环境；v1 禁止嵌套函数类型/可变参数/`type` 别名/重载自动消歧；可与 `pointer(byte)`/`pointer(u8)` 显式 `cast` 往返，8086-rom 显式拒绝 |
+| `function(T1,...): R`（ADR-0026） | 8 | 8 | 指针宽度的受限函数值；只为类型位置，不捕获环境；`R` 允许基础标量、`struct` 名与 `pointer(T)` 复合类型（双前端同口径，TC-0111）；v1 禁止嵌套函数类型/可变参数/`type` 别名/重载自动消歧；可与 `pointer(byte)`/`pointer(u8)` 显式 `cast` 往返，8086-rom 显式拒绝 |
 
 **契约**：`size(T)` 与字段偏移在降级阶段一次算定并写入 IR，发射阶段不得重算（I-03）。
 

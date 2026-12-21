@@ -73,6 +73,18 @@ $TestCases = @(
         ExpectOutput = "42`n14"
     },
     @{
+        Name         = "functions/test_fp_return_pointer"
+        File         = "tests/functions/test_fp_return_pointer.mtm"
+        Type         = "run"
+        ExpectOutput = "65`n66"
+    },
+    @{
+        Name         = "functions/err_fp_nested_return"
+        File         = "tests/functions/err_fp_nested_return.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "nested function types are not supported"
+    },
+    @{
         Name         = "functions/test_fp_overload_cast"
         File         = "tests/functions/test_fp_overload_cast.mtm"
         Type         = "run"

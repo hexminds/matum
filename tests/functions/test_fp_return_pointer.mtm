@@ -1,0 +1,28 @@
+/* TC-0111 / ADR-0026：函数指针返回 pointer(byte)，局部变量 + struct 字段两处 */
+struct AllocVTable {
+    alloc_fn: function(int): pointer(byte);
+}
+function alloc_byte(n: int): pointer(byte) {
+    let p: pointer(byte) = alloc(1);
+    unsafe {
+        dereference(p) = n;
+    }
+    return p;
+}
+function main(): int {
+    let fp: function(int): pointer(byte) = address(alloc_byte);
+    let p: pointer(byte) = fp(65);
+    unsafe {
+        print(dereference(p));
+        dealloc(p);
+    }
+
+    let vt: AllocVTable;
+    vt.alloc_fn = address(alloc_byte);
+    let q: pointer(byte) = vt.alloc_fn(66);
+    unsafe {
+        print(dereference(q));
+        dealloc(q);
+    }
+    return 0;
+}

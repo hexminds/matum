@@ -144,19 +144,35 @@ unsafe function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): 
         let last_param: i32 = p.pos - 1;
         let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in function type");
         let _ = expect_kind(p, tokens::TK_COLON(), "expected ':' in function type");
-        if (cur_kind(p) != tokens::TK_IDENT() && cur_kind(p) != tokens::TK_KEYWORD()) {
-            diag::diag_error(cur_line(p), cur_col(p), "expected return type in function type");
+        /* TC-0111：返回类型支持复合类型 pointer(T)，与 C11 parse_type_spec_with_struct 对齐。
+         * ADR-0026 决策 10：v1 禁止嵌套函数类型。 */
+        if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "function") &&
+            p.pos + 1 < p.tl.count &&
+            dereference(p.tl.kinds + (p.pos + 1)) == tokens::TK_LPAREN()) {
+            diag::diag_error(cur_line(p), cur_col(p), "nested function types are not supported");
+            /* 消费掉嵌套类型，避免外层再报次级 expected ';'。 */
+            parse_type_into(p, null);
             return;
         }
-        let rtok: i32 = advance(p);
-        if (np != null) {
-            if (np.ptr_depth > 0) {
-                diag::diag_error(cur_line(p), cur_col(p), "nested function types are not supported");
+        if (cur_eq(p, "pointer") &&
+            p.pos + 1 < p.tl.count &&
+            dereference(p.tl.kinds + (p.pos + 1)) == tokens::TK_LPAREN()) {
+            /* 复用类型解析：pointer 的深度与元素 token 写回函数类型节点，
+             * elem_tok 指向最内层元素（byte / struct 名），与 C11 返回 VarType 对齐。
+             * pointer 词法类别是 IDENT（非 KEYWORD），故只按文本 + 后随 '(' 判定。 */
+            parse_type_into(p, np);
+        } else {
+            if (cur_kind(p) != tokens::TK_IDENT() && cur_kind(p) != tokens::TK_KEYWORD()) {
+                diag::diag_error(cur_line(p), cur_col(p), "expected return type in function type");
+                return;
             }
+            let rtok: i32 = advance(p);
+            if (np != null) { np.elem_tok = rtok; }
+        }
+        if (np != null) {
             np.flags = np.flags | 1;
             np.b = first_param;
             np.c = last_param;
-            np.elem_tok = rtok;
         }
         return;
     }

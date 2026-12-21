@@ -411,11 +411,24 @@
 
 ---
 
+### BUG-022 函数指针返回 `pointer(T)` 参与重载取址消歧时返回 tag 比对漏匹配（L2 前端）
+
+- **发现时间**：`2026-12-21T21:20:00+08:00`
+- **位置**：`compiler/src/codegen_x64.mtm`（`fn_type_matches_func` 第 3147 行：`type_tok_tag(cg, ftp.elem_tok) != fn_ret_type[fi]`）
+- **现象**：TC-0111 使函数类型 `function(int): pointer(byte)` 的返回类型解析成功后，函数类型节点的 `elem_tok` 指向最内层元素 token（`byte`）、`ptr_depth=1`。`fn_type_matches_func` 用 `type_tok_tag(elem_tok)` 得到 `TY_U8`，而函数定义侧 `fn_ret_type` 为 `TY_PTR`（`node_type_tag` 对 `ptr_depth>0` 的返回值），两者不等 → 重载取址（`hits>1`）时该候选被判为不匹配。
+- **判定**：**代码缺陷**（返回 tag 比对未考虑 `ptr_depth`）。非重载场景（本卡正例）不触发：`emit_fn_addr_typed` 仅在重载时走 `fn_type_matches_func`，单函数直接取址，故 TC-0111 正例双前端均编译通过、16/16 绿。
+- **影响**：**低**。仅影响"同名重载函数 + 函数指针返回 pointer 类型 + 取址消歧"的组合场景；当前测试集无此组合。
+- **建议修法**：让 `fn_type_matches_func` 依据函数类型节点的 `ptr_depth` 推导返回 tag（`ptr_depth>0` → `TY_PTR`），而非直接用 `type_tok_tag(elem_tok)`；同步复核 `expr_is_str_fn`/`loc_fn_ret` 的 String 判断路径。涉及 `codegen_x64.mtm`（可能 `ast.mtm`），须新开任务卡并复验双前端固定点（I-05）。
+- **状态**：`Open`
+- **关联**：TC-0111、ADR-0026、FR-13
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-021 |
+| `Open` | BUG-021、BUG-022 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

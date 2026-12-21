@@ -1,0 +1,5 @@
+/* TC-0111 / ADR-0026 负例：函数指针返回类型不得为嵌套函数类型 */
+function main(): int {
+    let f: function(int): function(int): int;
+    return 0;
+}
