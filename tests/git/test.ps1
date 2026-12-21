@@ -30,6 +30,11 @@ $Url   = "https://test.local/repo.git"
 $utf8  = New-Object System.Text.UTF8Encoding($false)
 
 # 源树内容固定为 LF（无 BOM）。`.git/` 被 checksum_tree 排除、天然不参与摘要。
+# BUG-021：同一进程内多次运行本套件（如 verify.ps1 -Bootstrap 的 L2 复验）时
+# New-TestWorkDir 返回同一目录，先清掉上次的仓库夹具，保证 git init/commit 幂等。
+if (Test-Path -LiteralPath $Repo) {
+    Remove-Item -LiteralPath $Repo -Recurse -Force
+}
 New-Item -ItemType Directory -Force -Path $Repo | Out-Null
 [System.IO.File]::WriteAllText((Join-Path $Repo "lib.mtm"), "module lib`nvalue = 42`n", $utf8)
 New-Item -ItemType Directory -Force -Path (Join-Path $Repo "src") | Out-Null

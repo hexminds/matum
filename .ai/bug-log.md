@@ -406,8 +406,9 @@
 - **判定**：**代码缺陷**（夹具非幂等）。`New-TestWorkDir` 以 `$PID` 作唯一后缀，进程内多次调用返回同一目录，而 git 夹具的 `git init`/`git commit` 假定目录全新；其它套件因逐用例重写夹具文件而恰好幂等，git 套件因「同名提交下 nothing to commit」而暴露。
 - **影响**：**中**。`verify.ps1 -Bootstrap` 的 L2 全量复验阶段必然失败；首次全量测试与普通 `verify.ps1` 不受影响。
 - **建议修法**：夹具第 33 行 `New-Item -ItemType Directory -Force -Path $Repo` 之前先 `if (Test-Path -LiteralPath $Repo) { Remove-Item -LiteralPath $Repo -Recurse -Force }`（或改用 `git commit --allow-empty`），使夹具对同 PID 二次进入幂等；修后以「同进程连跑两遍 git 套件」复验。
-- **状态**：`Open`
-- **关联**：TC-0036（git 依赖获取编排）、`tests/scripts/test_runner.ps1` `New-TestWorkDir`、`verify.ps1`
+- **状态**：`Fixed`（TC-0119，`2026-12-21T23:34:22+08:00`）
+- **修复**：`tests/git/test.ps1` 在创建 `$Repo` 前清理已存在目录。红阶段同进程连跑两遍：第一遍 8/8、第二遍 `git commit failed (exit=1)`；绿阶段两遍均 8/8，`test.ps1 -Category git -NoReport` 8/8；`verify.ps1` 469/469；`verify.ps1 -Bootstrap` 的 L2 git 套件 8/8（原失败点消失），但整条命令仍因 L2 既有 19 条非 git 失败返回 `test-l2`（`ir_ssa` 14、`functions` 3、`basics/scope_token_lex` 1、`limits/test_many_symbols` 1，属 L2 对齐缺口，另记）。
+- **关联**：TC-0036（git 依赖获取编排）、TC-0119（修复）、`tests/scripts/test_runner.ps1` `New-TestWorkDir`、`verify.ps1`
 
 ---
 
@@ -480,7 +481,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-021 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026 |
+| `Open` | （无） |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
