@@ -2,7 +2,7 @@
 card_id: TC-0109
 title: C1 第五切片——irgen 直出 SSA（聚合类型：数组下标 + 结构体字段 + 结构体值拷贝）
 level: L3
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-21
 related_fr: [FR-22, FR-23]
@@ -100,26 +100,32 @@ L3：继续 ADR-0029 的 SSA 中间端架构性变更。本切片仍仅**新增*
 
 ## 9. 验收
 
-- [ ] 红阶段：先写用例并看到失败（`.\test.ps1 -Category ir_ssa -NoReport`：新 4 用例失败）
-- [ ] 绿阶段：实现后 `.\test.ps1 -Category ir_ssa -NoReport` 全绿；`.\test.ps1 -NoReport` 全量 **451/451**（原 447 + `ir_ssa` 新增 4）
-- [ ] `.\verify.ps1` **VERIFY OK**（文档门禁 0/0/0 + 全量 451/451）
-- [ ] `bootstrap` 固定点一致：`--ssa` 未开启时 stage1/stage2 汇编 SHA256 不变（切片零影响）
-- [ ] 受控文档已 `--bump` 且本卡只升一轮
-- [ ] 提示音：done
-- [ ] DoD 任务级清单全部勾选
+- [x] 红阶段：先写用例并看到失败（`.\test.ps1 -Category ir_ssa -NoReport`：新 4 用例失败）
+- [x] 绿阶段：实现后 `.\test.ps1 -Category ir_ssa -NoReport` 全绿；`.\test.ps1 -NoReport` 全量 **451/451**（原 447 + `ir_ssa` 新增 4）
+- [x] `.\verify.ps1` **VERIFY OK**（文档门禁 0/0/0 + 全量 451/451）
+- [x] `bootstrap` 固定点一致：`--ssa` 未开启时 stage1/stage2 汇编 SHA256 不变（切片零影响）
+- [x] 受控文档已 `--bump` 且本卡只升一轮
+- [x] 提示音：done
+- [x] DoD 任务级清单全部勾选
 
 ## 10. 需要同步的文档
 
-- [ ] `docs/07-traceability.md`（FR-22 观察器：`--ssa` 覆盖更新）
-- [ ] `docs/plan/status.md`（C1 切片进度、新测试数字 451）
-- [ ] `docs/06-low-level-design.md`（§2.1 标注「切片 5：聚合类型（数组下标/结构体字段/结构体值拷贝）」）
+- [x] `docs/07-traceability.md`（FR-22 观察器：`--ssa` 覆盖更新）
+- [x] `docs/plan/status.md`（C1 切片进度、新测试数字 451）
+- [x] `docs/06-low-level-design.md`（§2.1 标注「切片 5：聚合类型（数组下标/结构体字段/结构体值拷贝）」）
 
 ## 11. 实际改动 / 偏离项（完成后填写）
 
 ### 实际改动
 
-待实现后填写。
+- **实现（`ssa.h`/`ssa.c` 打印扩展）**：`ssa_print_program` 新增 `load_arr`/`store_arr`/`elem_addr`/`add_imm`/`struct_copy` 渲染分支（对应 `IR_LOAD_ARR`/`IR_STORE_ARR`/`IR_ELEM_ADDR`/`IR_ADD_IMM`/`IR_STRUCT_COPY`），复用既有 `SsaInstr` 的 `lhs`/`rhs`/`args`/`imm` 字段承载操作数，不改结构。
+- **实现（`irgen.c`）**：`lower_array_access`（`IR_LOAD_ARR`→`load_arr`）、`lower_array_assign`（`IR_STORE_ARR`→`store_arr`）、`lower_unary` 的 `address`/`borrow`/`borrow_mut` 数组元素路径（`IR_ELEM_ADDR`→`elem_addr`）、`lower_struct_base`（为聚合基址产生 SSA 指针值）、`lower_field_access`（`IR_ADD_IMM`→`add_imm` + 标量 `IR_LOAD_IND`→`load_ind`，嵌套结构体字段返回 `add_imm` 指针值）、`lower_field_assign`（`add_imm` + `IR_STORE_IND`→`store_ind`）、`lower_var_decl`/`lower_assign`/`lower_field_assign` 的 `IR_STRUCT_COPY`→`struct_copy`。全部由 `if (cx->ssa_on)` 守卫；`ssa_scalar_ok` 判定不变（聚合类型仍排除）；`lower_return` 的 sret `IR_STRUCT_COPY` 不发射 SSA。
+- **测试**：`tests/ir_ssa/` 新增 `test_ssa_array`/`test_ssa_struct_field`/`test_ssa_struct_copy`/`test_ssa_agg_flow` 4 条综合用例，`test.ps1` 登记 `ssa_expect` 断言。
+- **绿阶段**：`.\test.ps1 -Category ir_ssa -NoReport` **11/11**；`.\test.ps1 -NoReport` 全量 **451/451**；`.\verify.ps1` **VERIFY OK**（文档门禁 0/0/0 + 全量 451/451）。
+- **固定点**：`--ssa` 未开启时 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047`，与 TC-0108 一致），L2 自举 12 模块固定点一致，切片零影响。
+- **禁止项自查**：未引入 phi、未改后端、未退役线性 IR、未做优化 pass、未改 L2 前端、未把聚合/字符串建模为 SSA 值、`ssa_scalar_ok` 不变、sret 路径不发射 SSA、SSA 覆盖未越出本切片边界。
 
 ### 偏离项
 
-待实现后填写。
+- 无功能性偏离。受控文档按规则各升一轮：`06-low-level-design.md` 0.31→0.32、`07-traceability.md` 0.47→0.48、`status.md` 0.123→0.124。
+- 备注（非本切片引入）：`.\verify.ps1 -Bootstrap` 的 L2 全量复验在 git 依赖获取套件偶发 `git commit failed (exit=1)`。根因为预先存在的测试夹具非幂等——`verify.ps1`/`build.ps1`/`test.ps1` 经 `&` 调用同进程运行（`$PID` 不变），第二次全量测试（L2 复验）复用同一 `git-<PID>` 工作目录，夹具已提交致「nothing to commit」。git 套件单独运行 8/8 全绿、`.\verify.ps1`（文档门禁 + 全量）VERIFY OK，均与本切片无关。
