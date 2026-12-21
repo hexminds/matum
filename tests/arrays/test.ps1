@@ -44,6 +44,12 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "17`n34`n51`n221`n238`n255`n16`n32"
     }
+    @{
+        Name     = "arrays/test_ptr_arith_arrays"
+        File     = "tests/arrays/test_ptr_arith_arrays.mtm"
+        Type     = "run"
+        ExpectOutput = "1`n2`n3`n4`n11`n22`n33`n44`n4`n44`n3`n300"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Arrays"

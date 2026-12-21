@@ -436,6 +436,7 @@ struct CodegenCtx {
     glob_sizes: pointer(i32);
     glob_is_str: pointer(i32);
     glob_is_arr: pointer(i32);
+    glob_ptr_depth: pointer(i32);
     glob_elem_sizes: pointer(i32);
     glob_arr_lens: pointer(i32);
     glob_type: pointer(i32);
@@ -1770,7 +1771,17 @@ unsafe function expr_ptr_depth(cg: pointer(CodegenCtx), idx: i32): i32 {
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (np.kind == ast::AST_IDENT()) {
         let li: i32 = find_local_idx(cg, np.text_off, np.text_len);
-        if (li >= 0) { return dereference(cg.loc_ptr_depth + li); }
+        if (li >= 0) {
+            let ld: i32 = dereference(cg.loc_ptr_depth + li);
+            if (dereference(cg.loc_is_arr + li) != 0) { return ld + 1; }
+            return ld;
+        }
+        let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
+        if (gi >= 0) {
+            let gd: i32 = dereference(cg.glob_ptr_depth + gi);
+            if (dereference(cg.glob_is_arr + gi) != 0) { return gd + 1; }
+            return gd;
+        }
     } elseif (np.kind == ast::AST_CAST()) {
         return np.ptr_depth;
     } elseif (np.kind == ast::AST_OBJ_NEW()) {
@@ -1787,6 +1798,12 @@ unsafe function expr_ptr_depth(cg: pointer(CodegenCtx), idx: i32): i32 {
                 let d: i32 = dereference(cg.loc_ptr_depth + li);
                 if (d > 0) { return d - 1; }
             }
+            let gi: i32 = find_global_idx(cg, base_np.text_off, base_np.text_len);
+            if (gi >= 0) {
+                let gd: i32 = dereference(cg.glob_ptr_depth + gi);
+                if (dereference(cg.glob_is_arr + gi) != 0) { return gd; }
+                if (gd > 0) { return gd - 1; }
+            }
         }
     } elseif (np.kind == ast::AST_UNARY()) {
         if (np.tok_idx >= 0 &&
@@ -1797,6 +1814,8 @@ unsafe function expr_ptr_depth(cg: pointer(CodegenCtx), idx: i32): i32 {
             if (inner != null && inner.kind == ast::AST_IDENT()) {
                 let li: i32 = find_local_idx(cg, inner.text_off, inner.text_len);
                 if (li >= 0) { return dereference(cg.loc_ptr_depth + li) + 1; }
+                let gi: i32 = find_global_idx(cg, inner.text_off, inner.text_len);
+                if (gi >= 0) { return dereference(cg.glob_ptr_depth + gi) + 1; }
             }
             return 1;
         }
@@ -7145,6 +7164,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.glob_sizes = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_is_str = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_is_arr = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_ptr_depth = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_elem_sizes = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_arr_lens = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_type = cast(pointer(i32), malloc(8192 * 4));
@@ -7248,6 +7268,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     defer free(cast(pointer(byte), cg.glob_sizes));
     defer free(cast(pointer(byte), cg.glob_is_str));
     defer free(cast(pointer(byte), cg.glob_is_arr));
+    defer free(cast(pointer(byte), cg.glob_ptr_depth));
     defer free(cast(pointer(byte), cg.glob_elem_sizes));
     defer free(cast(pointer(byte), cg.glob_arr_lens));
     defer free(cast(pointer(byte), cg.glob_type));
@@ -7400,6 +7421,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                     dereference(cg.glob_fn_node + gi) = null;
                 }
                 dereference(cg.glob_struct_idx + gi) = node_struct_idx(address(cg), cp);
+                dereference(cg.glob_ptr_depth + gi) = cp.ptr_depth;
                 if (cp.arr_len > 0) {
                     dereference(cg.glob_is_arr + gi) = 1;
                     dereference(cg.glob_elem_sizes + gi) = node_elem_size(address(cg), cp);

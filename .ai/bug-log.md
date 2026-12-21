@@ -454,8 +454,22 @@
 - **判定**：**代码缺陷**（L2 前端 `expr_ptr_depth` 对 `AST_IDENT` 只返回 `loc_ptr_depth`，未把局部/全局数组的 `loc_is_arr`/`glob_is_arr` 视为 decay 后 `ptr_depth + 1`，导致 `AST_BINARY` 的 `p_scale` 取 1）。C11 前端与语言契约按元素大小缩放。TC-0116 实现 L2 trait 时先在 `mono_expand` 的 `atoks + j` 处触发 `0xC0000005`（`l2_stage2.exe` 编译正例崩溃），改 `address(atoks[0]) + j` 后恢复；仅新增代码规避，未修根因。
 - **影响**：**高**（L2 自举编译器对含数组下标算术的源码生成错误地址；自举固定点因 stage2/stage3 同样错误而掩盖；C11 前端不受影响）。当前 `tests/allocator` 新增代码已改用 `address(arr[0]) + idx` 或经 `pointer(i32)` 参数传递，不依赖该路径。
 - **建议修法**：在 `expr_ptr_depth` 的 `AST_IDENT` 分支识别 `loc_is_arr`（`+1`）并为全局数组补充 `glob_ptr_depth`/`glob_is_arr` 信息（`glob_is_arr` 已存在、`expr_pointee_base_size` 已读 `glob_elem_sizes`）；同步 `count`/`AST_INDEX` 分支回归，补一个双前端 `run` 对拍用例（局部数组 + 全局数组 + `pointer(i32)` 三条路径），并复验 L2 固定点 12 模块。属 ADR-0035 之外的前端缺陷，另开任务卡。
+- **状态**：`Fixed`（TC-0117，`2026-12-21T23:18:00+08:00`）
+- **修复**：L2 `codegen_x64.mtm` 的 `CodegenCtx` 新增 `glob_ptr_depth`（分配/释放/全局注册写入 `cp.ptr_depth`）；`expr_ptr_depth` 的 `AST_IDENT` 对 `loc_is_arr`/`glob_is_arr` 做 decay（`ptr_depth + 1`），`AST_INDEX` 与取址分支补全局对称处理。新增 `tests/arrays/test_ptr_arith_arrays.mtm`（局部/全局 `i32` 数组 + 局部/全局 `pointer(i32)` + 指针差 + 全局 `i64` 数组）；红阶段 L2 arrays 5/6、输出 `1 33554432 131072 512 ...`，绿阶段 C11/L2 双端 6/6；`verify.ps1` 468/468；L2 固定点 12 模块一致；L2 全量 407/426（19 条既有失败，无新增）。
+- **关联**：TC-0116（发现于 L2 trait 实现排障）、TC-0117（修复）、TC-0099（泛型单态化源码中大量数组指针算术）、FR-33
+
+---
+
+### BUG-026 L2 前端 `int + pointer/array` 操作数顺序仍按右侧指针缩放
+
+- **发现时间**：`2026-12-21T23:14:00+08:00`
+- **位置**：`compiler/src/codegen_x64.mtm` 的 `AST_BINARY` 指针算术发射（约 3675–3752 行：`p_scale` 取 `expr_pointee_size(np.a)`，随后无条件对右操作数 `np.b` 乘 `p_scale`）
+- **现象**：`dereference(i + p)` 与 `dereference(i + a)`（`p: pointer(i32)`、`a: i32[4]`、`i=2`）在 C11 输出 `30`、`30`；L2 输出 `1310720`、`1310720`（右操作数是指针却被乘 4，等价于地址被放大：`a` 地址 `0x...` × 4）。`p + i` 与 `a + i` 本身正常（BUG-025 修复后数组名左操作数也正常）。
+- **判定**：**代码缺陷**（既有通用指针算术缺陷，与 BUG-025 的数组 decay 无关：BUG-025 修复前 `p + i` 正常但 `i + p` 同样错误）。C11 将加法按可交换处理，只缩放整数侧；L2 未判断哪一侧是指针。
+- **影响**：低～中。仅命中 `int + pointer` / `int + array` 写法；既有测试与编译源码多用 `ptr + int`，未暴露。修复需按操作数实际指针深度决定缩放左或右操作数，并同步 `p_scale` 的取地址来源。
+- **建议修法**：发射 `AST_BINARY` 时记录哪侧为指针（`ptr_d > 0` 对应 `np.a`，否则 `np.b`），仅对整数侧乘 `p_scale`；指针差仍按左操作数取 `p_scale`。新开任务卡补双前端对拍用例（`i + p`、`i + a`、局部/全局）并复验 L2 固定点。
 - **状态**：`Open`
-- **关联**：TC-0116（发现于 L2 trait 实现排障）、TC-0099（泛型单态化源码中大量数组指针算术）、FR-33
+- **关联**：TC-0117（回归探针发现）、BUG-025、FR-33
 
 ---
 
@@ -463,7 +477,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-021、BUG-025 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-022、BUG-023、BUG-024 |
+| `Open` | BUG-021、BUG-026 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-022、BUG-023、BUG-024、BUG-025 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

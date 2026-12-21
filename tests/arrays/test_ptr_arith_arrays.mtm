@@ -1,0 +1,45 @@
+// tests/arrays/test_ptr_arith_arrays.mtm — BUG-025/TC-0117：
+// 局部数组、全局数组与全局指针的 + 指针算术须按元素字节大小缩放（双前端一致）。
+
+let g_arr: i32[4];
+let g_ptr: pointer(i32);
+let g_big: i64[3];
+
+unsafe function main(): int {
+    let a: i32[4];
+    a[0] = 1;
+    a[1] = 2;
+    a[2] = 3;
+    a[3] = 4;
+
+    let i: i32 = 0;
+    while (i < 4) {
+        println(dereference(a + i));
+        i = i + 1;
+    }
+
+    g_arr[0] = 11;
+    g_arr[1] = 22;
+    g_arr[2] = 33;
+    g_arr[3] = 44;
+
+    i = 0;
+    while (i < 4) {
+        println(dereference(g_arr + i));
+        i = i + 1;
+    }
+
+    let p: pointer(i32) = address(a[0]);
+    println(dereference(p + 3));
+
+    g_ptr = address(g_arr[0]);
+    println(dereference(g_ptr + 3));
+
+    println((g_arr + 3) - g_arr);
+
+    g_big[0] = 100;
+    g_big[1] = 200;
+    g_big[2] = 300;
+    println(dereference(g_big + 2));
+    return 0;
+}
