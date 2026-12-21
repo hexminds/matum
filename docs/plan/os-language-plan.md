@@ -1,7 +1,7 @@
 ---
 title: Matum 语言/编译器层 OS/Shell 支撑能力开发计划
 doc_id: OS_LANG_PLAN
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -57,6 +57,7 @@ source_of_truth: false
 | C2 | 标准库三层 `core`/`alloc`/`std` | `alloc` 层显式 Allocator 容器；当前 stdlib 扁平；ADR-0030 已 Accepted（2026-12-19，三层结构 + 显式 import + `String` 迁 `core`），T-16 ④ 命名空间与 Runtime 分离待实现 |
 | C3 | UEFI 目标 `x86_64-unknown-uefi` | 当前仅 x64-freestanding / win64 / 8086-rom；ADR-0031 已 Accepted（2026-12-19，`--target=uefi` 产 PE32+ `.efi`，入口 `EfiMain(handle, system_table)`，Microsoft x64 调用约定），实现待开卡 |
 | C4 | `unsafe` 边界 + 局部逃逸分析 | 显式区隔指针解引用/整数转指针/FFI/asm；防返回局部栈引用；ADR-0032 已 Accepted（2026-12-19，显式 `unsafe` 块/函数标记，不引入 borrow checker），实现待开卡 |
+| C5 | 引用类型 `ref(T)`/`mut ref(T)`、只读原始指针 `pointer(immut T)` 与通用 `const` 限定符 | 四类别名（`ref`/`mut ref`/`pointer(T)`/`pointer(immut T)`）+ 写透禁止（纯类型检查）+ `const`/`immut` 正交 + cast 宽化/窄化；ADR-0033 已 Proposed（2026-12-21），TC-0107 第一切片（已决策部分）已交付；三个开放项（重绑定 / 解引用语法 / 创建语法）待裁定 |
 
 ## 4. 分阶段计划与依赖
 
@@ -66,14 +67,14 @@ source_of_truth: false
 | P2 | B1 / B2 / B3（各独立 ADR，可并行） | L2/L3 | T-21、T-22、UEFI |
 | P3 | B4 / B5 / B6（L2）+ B7 泛型解禁（L3） | L2 + L3 | T-22 FS、描述符表 |
 | P4 | 内核应用层里程碑（依赖 P1~P3，见 os-kernel-plan.md） | L2 切片 | T-20c②③ / T-21 / T-22 |
-| P5 | C1~C4（触及 I-02/I-03，另立长期专项） | L3 | — |
+| P5 | C1~C5（触及 I-02/I-03，另立长期专项） | L3 | — |
 
 依赖链：`P1 → T-20c② / T-21 TCB`；`B1 → T-22 FS / 系统调用`；`B2 → UEFI / Ring3 ABI`；`B3 → T-21 APIC / T-22 PCI`；`B4 → T-22 FS`；`B7 → T-20c② / T-21 TCB / T-22`；`P5` 与 P1~P4 解耦。
 
 ## 5. 治理与验收
 
 - 每项语言/ABI/IR 契约变更须守 `I-05`（双前端同步 + 固定点）与 `I-10`（ADR 先行）。
-- L3 项（B7、C1~C4）须用户逐项显式批准后才进入 ADR 流程。
+- L3 项（B7、C1~C5）须用户逐项显式批准后才进入 ADR 流程。
 - 每片落地走：任务卡 → 基线 → TDD（先红）→ 双前端实现 → 固定点复验 → `verify.ps1` 全绿。
 - 验收判定标准写在各 ADR 与任务卡；本文件不写运行数字（以 [plan/status.md](./status.md) 为准）。
 
@@ -82,3 +83,4 @@ source_of_truth: false
 1. **P1（A1）立即启动** —— 已批准：ADR-0027（x64 裸机堆钩子契约）`Accepted`，任务卡 TC-0098 已创建（T-19d 待实现）。
 2. **B7 泛型解禁立项** —— 已批准并收口：ADR-0028 `Accepted`（落地 `type` 关键字、方括号类型实参、`__T<hash>` mangling），T-19 泛型切片待开卡（TC-0099）。
 3. **C1~C4 进入 next-gen 长期专项 ADR 流程** —— 已批准并收口：ADR-0029（C1 SSA IR）、ADR-0030（C2 三层 stdlib）、ADR-0031（C3 UEFI）、ADR-0032（C4 unsafe 边界）均 `Accepted`（2026-12-19），实现各自待开任务卡。
+4. **C5 引用类型立项** —— 已批准并部分收口：ADR-0033 `Proposed`（2026-12-21，`ref(T)`/`mut ref(T)`/`pointer(immut T)`/`const` 四类别名 + 写透禁止 + cast 纪律），TC-0107 第一切片（已决策部分）已交付；三个开放项（重绑定 / 解引用语法 / 创建语法）待裁定后回填。

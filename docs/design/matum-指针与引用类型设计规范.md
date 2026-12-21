@@ -1,10 +1,10 @@
 ---
 title: Matum 语言指针与引用类型设计规范
 doc_id: DESIGN-PTRREF
-version: 0.1
+version: 0.2
 status: Draft
 owner: funnyddq
-last_reviewed: 2026-12-19
+last_reviewed: 2026-12-21
 source_of_truth: false
 ---
 
@@ -154,3 +154,16 @@ fn next_madt_entry(curr: ptr MadtEntryHeader) -> ptr MadtEntryHeader {
     };
 }
 ```
+
+---
+
+## 6. 与 ADR-0033 的关系（子集关系）
+
+本规范是**更大的双轨制设计**（安全引用 + 裸指针 + 胖指针切片），覆盖 `ptr` 重命名、切片 `[]T`、后缀解引用 `.*`、`Option<ref T>`、MMIO 易变指针等远期能力。
+
+**ADR-0033（2026-12-21，引用类型）只采纳本规范的「安全引用」方向**，落地为已实现子集：
+
+- 采纳：`ref(T)`（只读引用）与 `mut ref(T)`（可变引用），与 `pointer(T)` 并存；另落地只读原始指针 `pointer(immut T)` 与通用 `const` 限定符（`const` 关绑定、`immut` 关 pointee，正交）。
+- 否决/未授权（本规范中但 ADR-0033 不落地）：`ptr` 重命名（保留 `pointer`）、切片 `[]T` / `[]const T` / `[]mut T`、后缀解引用 `.*`、`Option<ref T>`、MMIO 易变指针修饰符。
+
+因此本规范的 §2 类型矩阵、§3 运算符语义、§4 `unsafe` 边界中凡涉及 `ptr`、切片、`.*`、`Option` 的内容均为**目标设计**，不代表当前实现；当前已实现的语言事实源见 `design/design.md` §1.5 与 `design/architecture.md` §6.2.1（ADR-0033 子集）。

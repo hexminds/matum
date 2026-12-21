@@ -2,7 +2,7 @@
 card_id: TC-0107
 title: 引用类型 ref(T)/mut ref(T)、只读原始指针 pointer(immut T) 与 const 限定符 第一切片（双前端同步）
 level: L3
-status: Draft
+status: Done
 owner: funnyddq
 created: 2026-12-21
 related_fr: [FR-32]
@@ -107,22 +107,36 @@ L3：新增语言关键字 + 类型构造器 + 语义检查，属语言层变更
 
 ## 9. 验收
 
-- [ ] `ref(T)`/`mut ref(T)`/`pointer(immut T)` 类型双前端落地，正例编译通过
-- [ ] 对 `ref(T)`/`pointer(immut T)` 写透报 `compile_error`、`mut ref(T)`/`pointer(T)` 写透通过，文案双前端一致
-- [ ] `pointer(T)` → `pointer(immut T)` 隐式宽化、反向显式 `cast` 双前端一致
-- [ ] `const i32`/`const pointer(T)`/`const pointer(immut T)` 双前端落地，正例编译通过
-- [ ] 对 `const` 限定变量重赋值报 `compile_error`，文案双前端一致
-- [ ] `pointer(T)`/`address`/`dereference` 既有用例全量不回归
-- [ ] 根 `bootstrap.ps1` 固定点一致
-- [ ] 受控文档已 `--bump` 且本卡只升一轮
-- [ ] 提示音：done / attention
+- [x] `ref(T)`/`mut ref(T)`/`pointer(immut T)` 类型双前端落地，正例编译通过
+- [x] 对 `ref(T)`/`pointer(immut T)` 写透报 `compile_error`、`mut ref(T)`/`pointer(T)` 写透通过，文案双前端一致
+- [x] `pointer(T)` → `pointer(immut T)` 隐式宽化、反向显式 `cast` 双前端一致
+- [x] `const i32`/`const pointer(T)`/`const pointer(immut T)` 双前端落地，正例编译通过
+- [x] 对 `const` 限定变量重赋值报 `compile_error`，文案双前端一致
+- [x] `pointer(T)`/`address`/`dereference` 既有用例全量不回归
+- [x] 根 `bootstrap.ps1` 固定点一致
+- [x] 受控文档已 `--bump` 且本卡只升一轮
+- [x] 提示音：done
 
 ## 10. 需要同步的文档
 
-- [ ] `03-requirements.md` 新增 FR-32（引用类型、只读原始指针与 const 限定符）
-- [ ] `02-glossary.md` 新增「引用 / 可变引用 / 只读原始指针 / 写透 / 重绑定 / const 限定符」
-- [ ] `07-traceability.md` 新增 FR-32 行
-- [ ] `design/keywords.md` / `design/design.md` 增补 `ref`/`mut`/`immut` 语法语义
-- [ ] `design/architecture.md` §6.2.1 改写（推翻「只有指针、没有引用」）
-- [ ] `design/matum-指针与引用类型设计规范.md` 标注与本 ADR 的子集关系
-- [ ] `plan/roadmap.md` / `plan/status.md` 记录进度
+- [x] `03-requirements.md` 新增 FR-32（引用类型、只读原始指针与 const 限定符）
+- [x] `02-glossary.md` 新增「引用 / 可变引用 / 只读原始指针 / 写透 / 重绑定 / const 限定符」
+- [x] `07-traceability.md` 新增 FR-32 行
+- [x] `design/keywords.md` / `design/design.md` 增补 `ref`/`mut`/`immut` 语法语义
+- [x] `design/architecture.md` §6.2.1 改写（推翻「只有指针、没有引用」）
+- [x] `design/matum-指针与引用类型设计规范.md` 标注与本 ADR 的子集关系
+- [x] `plan/roadmap.md` / `plan/status.md` 记录进度
+
+## 11. 实际改动 / 偏离项（完成后填写）
+
+### 实际改动
+
+- C11 前端：`src/lexer.c`/`src/tokens.c` 新增 `ref`/`mut`/`immut`/`const` 关键字；`src/parser.c` 类型位置识别 `ref(T)`/`mut ref(T)`/`pointer(immut T)`/`const T` 前缀；`src/ast.h` 新增 `TYPE_REF_FLAG`/`TYPE_MREF_FLAG`/`TYPE_PIMMUT_FLAG`/`TYPE_CONST_FLAG` 位编码；`src/ir/irgen.c` 落地写透禁止与 `const` 重赋值禁止检查、`pointer(T)`→`pointer(immut T)` 隐式宽化与反向显式 `cast`。
+- L2 自举前端：`compiler/src/lexer.mtm`/`tokens.mtm`/`parser.mtm`/`ast.mtm`/`codegen_x64.mtm` 同步落地（无独立 IR 层，语义检查/降级在 `codegen_x64.mtm`）。
+- 测试：`tests/refs/` 8 条（1 正例 + 7 `compile_error` 负例）双前端各 8/8；全量 `.\test.ps1 -NoReport` 440/440；根 `bootstrap.ps1` 固定点 SHA256 一致。
+- 受控文档升版（`--bump`，各 +0.1）：`03-requirements.md` 0.20→0.21、`07-traceability.md` 0.44→0.45、`design/architecture.md` 0.3→0.4、`design/design.md` 0.1→0.2、`design/keywords.md` 0.3→0.4、`design/matum-指针与引用类型设计规范.md` 0.1→0.2、`plan/os-language-plan.md` 0.5→0.6、`plan/status.md` 0.120→0.121。
+
+### 偏离项
+
+- ADR-0033 三个开放项（重绑定 / 解引用语法 / 引用创建语法）未裁定，本卡不实现相关能力，已按 §1/§7 登记为缺口（计划内）。
+- `plan/roadmap.md` 无 C 层（C1～C5）任务组条目，C 层计划与进度记录在 `plan/os-language-plan.md`（已新增 C5 行）与 `plan/status.md`；roadmap.md 无需改动。

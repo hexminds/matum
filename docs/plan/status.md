@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.120
+version: 0.121
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -18,11 +18,13 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-19T19:26:58+08:00`（TC-0104 C1 第三切片 irgen 直出 SSA 标量完备化收口实测；上一轮 `2026-12-19T17:28:28+08:00` 为 TC-0103 C1 第二切片 irgen 直出 SSA 双发射收口） |
-| 被测编译器 | `build/matumc.exe`（C11 前端）：TC-0104 C1 第三切片把 `--ssa` 双发射的标量值模型扩展到**浮点 f32/f64 + 一元运算（`- ~ !`）+ 类型转换 cast**，并补齐枚举常量引用与整型一元缺口（`src/ir/ssa.h`/`ssa.c` + `src/ir/irgen.c`）；线性 IR 与后端不动、不退役，`--ssa` 未开启时固定点零影响；L2 自举前端本切片不动 |
-| 工作区基线提交 | `ba7eae1 docs: rename documents/ to docs/ (ADR-0012 superseded)` |
-| 工作区状态 | **已提交**，工作区干净（`git status` 无未提交内容）：TC-0104 已随 `5717d31` 落地，其后 `070fdd7`（BUG-021 记账）、`80eabb8`（stdlib 文档注释）、`ba7eae1`（documents→docs 目录重命名）三个文档提交已收口 |
-| 全量测试 | `.\test.ps1 -NoReport` 共 **410 条**，实测 **410 通过 / 0 失败**（上一轮 409 + TC-0104 `ir_ssa` 新增 1）；`ir_ssa` **3/3**；根 bootstrap 固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047`，与 TC-0103 无 SSA 改动时一致，切片零影响） |
+| 测量时间 | `2026-12-21T10:46:27+08:00`（TC-0107 引用类型第一切片收口实测；上一轮 `2026-12-19T19:26:58+08:00` 为 TC-0104 C1 第三切片 irgen 直出 SSA 标量完备化收口） |
+| 被测编译器 | `build/matumc.exe`（C11 前端）+ `bootstrap/l2_stage3.exe`（L2 自举前端）：TC-0107 落地引用类型第一切片 `ref(T)`/`mut ref(T)`、只读原始指针 `pointer(immut T)` 与通用 `const` 限定符（ADR-0033），C11 与 L2 双前端锁步同步（I-05） |
+| 工作区基线提交 | `6dfa40b feat(refs): TC-0107 reference types & const qualifier (C11+L2 frontends) [ADR-0033 / TC-0107]` |
+| 工作区状态 | **已提交**，工作区干净（`git status` 无未提交内容）：TC-0107 代码已随 `6dfa40b` 落地，ADR-0033 决策文档随 `e564482` 落地，本轮收口提交补齐其余受控文档同步与任务卡流转 |
+| 全量测试 | `.\test.ps1 -NoReport` 共 **440 条**，实测 **440 通过 / 0 失败**（上一轮记录 410；此后 TC-0105 `ir_ssa` +4、TC-0106 `unsafe` +18、TC-0107 `refs` +8）；`refs` **8/8**；根 bootstrap 固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047`），L2 自举 12 模块固定点一致 |
+
+> **TC-0107 引用类型第一切片（`ref(T)`/`mut ref(T)`/`pointer(immut T)`/`const`）（ADR-0033，Accepted）。** 落地引用类型的**第一切片**：新增 `ref(T)`（只读引用）与 `mut ref(T)`（可变引用）两种引用类型、`pointer(immut T)`（只读原始指针）与通用 `const` 限定符（`const T` 解糖为 `immut T`），构成「引用 vs 指针」×「只读 vs 可变」的正交双轴。C11 前端解析 `ref`/`mut ref`/`pointer(immut ...)` 语法并做类型检查；L2 自举前端锁步同步同一语义与诊断（I-05），双前端固定点一致。**未落地（远期目标，DESIGN-PTRREF）**：`ptr` 重命名、切片 `[]T`、后缀解引用 `.*`、`Option<ref T>`——均不属本切片范围。`tests/refs/` 新增 8 条（1 正例 `test_ref_basics` + 7 条 `compile_error` 负例），**8/8**；`.\test.ps1 -NoReport` 全量 **440/440**；`.\bootstrap.ps1 -NoClean` 根固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047`），`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点一致。事实源同步 architecture/keywords/design/ptrref 规范 + requirements FR-32 + traceability + os-language-plan C5。参见 os-language-plan P5 与 `.ai/task-cards/TC-0107-reference-types.md`。
 
 > **TC-0104 C1 第三切片 irgen 直出 SSA 标量完备化（浮点 f32/f64 + 一元 `- ~ !` + cast）（ADR-0029，Accepted）。** 在 TC-0103「受控子集（直行整型算术 + if/else + return）」基础上，把 `--ssa` 双发射的标量值模型从「整型/布尔/枚举」扩展到**浮点 + 一元运算 + 类型转换**：`src/ir/ssa.h` 的 `SsaInstr` 增 `flags` 字段（镜像线性 IR 的 `IRF_FLOAT|IRF_F64|IRF_WIDE|IRF_UNSIGNED` 与 `IRC_*` 转换模式），`ssa_block_add_instr` 追加 `imm`/`flags` 形参；`src/ir/irgen.c` 把 `ssa_type_ok` 改名 `ssa_scalar_ok`（判定含 `is_float_type`），补 `AST_FLOAT`/`AST_ENUM_VARIANT` 常量发射、`lower_binary` 浮点路径、`lower_unary`（`- ~ !`）、`lower_cast`（数值转换）与浮点零初始化的 SSA 发射，`--ssa` 打印对浮点指令渲染 `f<op>`、一元渲染运算符、cast 渲染 `cast`。`tests/ir_ssa/` 新增 `test_ssa_scalar_float`（`function main(): f64`，含浮点算术、cast、一元 `-`/`!`、if 分支）。实测：`.\test.ps1 -Category ir_ssa -NoReport` **3/3**；`.\test.ps1 -NoReport` 全量 **410/410**（原 409 + 1）；根 `.\bootstrap.ps1 -NoClean` 固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047` 与 TC-0103 一致，`--ssa` 未开启零影响）。指针/调用/循环/短路/结构体/数组/字符串/原子仍不发射 SSA（各另开卡）。参见路线图 C1 与 `.ai/task-cards/TC-0104-c1-irgen-ssa-scalar.md`。
 
@@ -205,20 +207,26 @@ source_of_truth: true
 
 | 套件 | 通过/总数 | 套件 | 通过/总数 |
 | --- | --- | --- | --- |
-| arrays | 5/5 | libpath | 5/5 |
-| asm | 12/12 | limits | 5/5 |
-| basics | 11/11 | memory | 5/5 |
-| bootstrap | 25/25 | modules | 20/20 |
-| class | 16/16 | strings | 2/2 |
-| control_flow | 1/1 | functions | 14/14 |
-| datatypes | 35/35 | io | 3/3 |
-| jsonc | 6/6 | rom8086 | 15/15 |
-| manifest | 15/15 | lockfile | 17/17 |
-| depspec | 24/24 | fetch | 10/10 |
-| checksum | 6/6 | registry | 12/12 |
-| depverify | 9/9 | git | 1/8（宿主 MSYS 权限错误；曾单跑 8/8） |
-| os_primitives | 49/49 | | |
-| **合计** | **388/395**（2026-12-18T09:50:02+08:00 实测，TC-0097；389 → 395 来自 functions 新增 6 条函数指针用例；7 条 git 用例被宿主 MSYS 命名对象权限错误阻塞，见上表） | | |
+| arrays | 5/5 | jsonc | 6/6 |
+| asm | 12/12 | layout | 5/5 |
+| basics | 11/11 | libpath | 5/5 |
+| bootstrap | 25/25 | limits | 5/5 |
+| checksum | 6/6 | lockfile | 17/17 |
+| class | 16/16 | manifest | 15/15 |
+| compiler_pkg | 20/20 | memory | 5/5 |
+| control_flow | 1/1 | modules | 20/20 |
+| datatypes | 35/35 | multimod | 8/8 |
+| defer | 4/4 | must_use | 5/5 |
+| depspec | 24/24 | os_primitives | 49/49 |
+| depverify | 9/9 | refs | 8/8 |
+| fetch | 10/10 | registry | 12/12 |
+| freestanding | 9/9 | rom8086 | 15/15 |
+| functions | 14/14 | strings | 2/2 |
+| generics | 9/9 | sys_exec | 1/1 |
+| git | 8/8 | unsafe | 18/18 |
+| io | 3/3 | x64_os | 16/16 |
+| ir_ssa | 7/7 | | |
+| **合计** | **440/440**（2026-12-21T10:46:27+08:00 实测，TC-0107；410 → 440 来自 TC-0105 `ir_ssa` +4、TC-0106 `unsafe` +18、TC-0107 `refs` +8） | | |
 
 > 389 → 395 的差额来自 TC-0097 在 `functions` 新增的 3 个正例与 3 个负例（套件实测 8→14；表内旧值 5/5 是历史口径，已按本轮实测改为 14/14）。
 
@@ -323,6 +331,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-21T10:46:27+08:00 | **TC-0107 引用类型第一切片（ADR-0033，Accepted）双前端收口（已入库 `6dfa40b`）**：落地引用类型第一切片——`ref(T)`（只读引用）/`mut ref(T)`（可变引用）、`pointer(immut T)`（只读原始指针）与通用 `const` 限定符（`const T` 解糖为 `immut T`），构成「引用 vs 指针」×「只读 vs 可变」正交双轴；语义点含 `ref(T)`/`pointer(immut T)` 写透禁止、`const` 绑定重赋值禁止、`pointer(T)`→`pointer(immut T)` 隐式宽化与反向显式 `cast`，C11 与 L2 双前端锁步同步（I-05）。`tests/refs/` 新增 8 条（1 正例 + 7 条 `compile_error`），**8/8**；`.\test.ps1 -NoReport` 全量 **432→440**（+8）；根 bootstrap 固定点 `stage1.asm`==`stage2.asm`（SHA256 `14553AE1…8DD047`），L2 自举 12 模块固定点一致。受控文档：architecture/keywords/design/ptrref 规范 + requirements FR-32 + traceability FR-32 行 + os-language-plan C5 行 + status.md（本条目）。未落地（远期 DESIGN-PTRREF）：`ptr` 重命名、切片 `[]T`、后缀解引用 `.*`、`Option<ref T>`。 | `.\test.ps1 -Category refs -NoReport`（8/8）、`.\test.ps1 -NoReport`（440/440）、`.\bootstrap.ps1 -NoClean`（固定点 `14553AE1…8DD047`）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`python tools/doc_version.py --check`（0 error）、`.ai/task-cards/TC-0107-reference-types.md` |
 | 2026-12-19T14:38:19+08:00 | **TC-0102 C1 第一切片：块参数 SSA IR 数据结构 + `--ssa` 观察器（未入库）**：按 ADR-0029 决策 1 落地块参数 SSA 数据模型——`src/ir/ssa.h`/`ssa.c`（`SsaProgram`/`SsaFunc`/`SsaBlock`/`SsaBlockArg`/`SsaValue`/`SsaInst`/`SsaTerminator`，全平台无关，I-02 无寄存器名/段名/ABI 常量）+ `ssa_print_program`（`--ssa` 稳定文本）+ `ssa_probe_structured`（受控 if/else 最小 SSA 结构化探针）；`src/main.c` 新增 `--ssa` 与 `--tokens`/`--ast`/`--ir` 并存互不干扰（FR-22）；`src/codegen.c`/`codegen.h` 新增 `codegen_dump_ssa`（开关关闭即早退，默认零影响）。本切片只落「数据结构 + 观察器 + 结构化探针」，不引入临时桥梁，SSA 构造与真实 `irgen` 直出（决策 2）留待后续切片。测试：`tests/ir_ssa/` 新增 `ssa_expect` 断言（`block`/`br`/`jump`/`%arg`/`ret`），`test_runner.ps1` 采集 `--ssa`、`gen_html.js` 报告新增「块参数 SSA」折叠区。红阶段 `ir_ssa` 0/1；绿阶段 `ir_ssa` 1/1、`.\verify.ps1` **408/408 `VERIFY OK`**（文档门禁 0/0/0）；根 bootstrap 固定点 `stage1.asm`==`stage2.asm` SHA256 `14553AE1…8DD047`，与无 SSA 改动时逐字节一致（本切片零影响）。**顺手修复 TC-0099 遗留**：`matumc.mtm` 15 处 `type` 参数名与 `TOK_TYPE` 关键字冲突致 bootstrap 固定点验证失败，统一改 `ty`（`add_token` 用 `tok_type`），函数名/数组名不动，记 BUG-020。受控文档：`06-low-level-design.md` 0.27→0.28（§2.1 + §7 `--ssa` + §9 报告）、`07-traceability.md` 0.39→0.40（FR-22 行）、`status.md` 0.114→0.115（本条目）。 | `.\test.ps1 -Category ir_ssa -NoReport`（红 0/1 → 绿 1/1）、`.\verify.ps1`（408/408 `VERIFY OK`）、`.\bootstrap.ps1 -NoClean`（固定点 `14553AE1…8DD047`）、`python tools/doc_version.py --check`（0 error）、`.ai/task-cards/TC-0102-c1-block-argument-ssa-ir.md`、`.ai/bug-log.md` BUG-020 |
 | 2026-12-19T12:32:46+08:00 | **范围冻结：x64 OS 内核实现转 atalanta**：按 `.trae/rules/project_rules.md` 范围边界，matum 专注语言本身，x64 OS 内核实现（内存管理、调度、驱动、VGA/PIC/ISR 等实际实现）不属于本项目范围，归属 atalanta 项目（待建仓）。路线图 T-20 剩余子项（高半核迁移）、T-21（定时器/多任务调度/Ring 3 用户态）、T-22（存储驱动/文件系统/用户程序加载）标记为「转atalanta（待建仓）」；`--target=x64-freestanding` 保留为语言级能力（编译器生成裸机目标代码），测试中的内核风格代码仅作为验证裸机代码生成能力的夹具，不构成内核实现。本轮仅文档改动（`roadmap.md` 0.54→0.55、`status.md` 0.113→0.114），无源码/测试改动，固定点与全量数字未复跑。 | `.trae/rules/project_rules.md`、`plan/roadmap.md` T-20/T-21/T-22 |
 | 2026-12-19T11:31:42+08:00 | **TC-0101 T-19e 泛型直接覆盖（已入库 `4264b11`）**：消除 TC-0099 §11 偏离项 1/2。① `tests/scripts/test_runner.ps1` 新增 `asm_expect` 类型（`-S -c <tmp.asm>` 两次编译、断言 `ExpectAsm` 出现次数与两次 `__T<8hex>` 符号集合一致）；新增 `tests/generics/test_generic_symbol_a/b.mtm`（两个独立编译单元实例化 `id(42)`/`id(7)`，断言 `id__Tcaa7f4a5`）与 `err_infer_type_arg.mtm`。② C11 `src/ir/irgen.c` `infer_type_args()` 对未见类型参数返回 NULL，触发固定文案 `cannot infer type arguments for generic function`。③ L2 `compiler/src/codegen_x64.mtm` 补齐泛型函数单态化：收集 `gen_role=3` 模板、函数内调用点推断实参（字面量/字符串/浮点/单目负号/局部与参数类型/嵌套泛型调用结果）、克隆 AST 并替换类型参数 token、`base__T%08x` 符号、调用点改写与 `cannot infer`/`conflicting inferred types` 诊断；`parser.mtm` 修正泛型函数返回类型为 `T` 时覆写模板标记 `gen_role=3`/`gen_tok_first` 的缺陷；`main.mtm` `-S -c <path>` 与 C11 对齐；`emit_unit_mod` 扩展 src 后后续比较统一指向扩展缓冲。红阶段：C11 8/9（`err_infer_type_arg` 失败）、L2 stage3 6/9（新增 3 条全败）；绿阶段双前端各 9/9，`.\verify.ps1` **407/407 `VERIFY OK`**，L2 固定点 12 模块 SHA256 一致。受控文档：`07-traceability.md` 0.38→0.39（FR-31 补 TC-0101 直接覆盖证据）、`roadmap.md` 0.53→0.54（T-19 条目更新）、`status.md` 0.112→0.113（本条目）。 | `.\test.ps1 -Category generics -NoReport`（C11 9/9）、`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -Category generics -NoReport`（L2 9/9）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`.\verify.ps1`（407/407 `VERIFY OK`）、`.ai/task-cards/TC-0101-t19e-generics-direct-coverage.md` |

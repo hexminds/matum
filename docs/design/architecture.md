@@ -1,17 +1,17 @@
 ---
 title: Matum 编译器架构文档
 doc_id: DESIGN-ARCH
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-21
 source_of_truth: true
 ---
 
 # Matum 编译器架构文档
 
-**版本：** 1.0  
-**日期：** 2025-10-25  
+**版本：** 1.0
+**日期：** 2025-10-25
 **项目地址：** `c:\Users\marcv\src\matum`
 
 ---
@@ -230,7 +230,7 @@ int main(int argc, char **argv) {
 // matumc.mtm 的 main()
 int main() {
     init_tok_types();          // 初始化 token 类型常量
-    
+
     // 从 stdin 读取全部源码
     src_len = 0;
     while (1) {
@@ -239,7 +239,7 @@ int main() {
         src_buf[src_len] = ch;
         src_len = src_len + 1;
     }
-    
+
     lex();                     // 词法分析
     tok_pos = 0;               // 重置 token 位置
     parse_program();           // 解析并生成汇编到 stdout
@@ -603,7 +603,12 @@ type          := primitive_type | 'pointer' '(' type ')'
 | `String` | 16 字节 | 切片 {ptr, len} |
 | `void` | - | 无返回值 |
 | `type[]` | 4×N 字节 | 数组（N 个元素） |
-| `pointer(T)` | 8 字节 | 指向 `T` 的原始指针，可嵌套 |
+| `pointer(T)` | 8 字节 | 指向 `T` 的原始指针（可变 pointee，可写透），可嵌套 |
+| `pointer(immut T)` | 8 字节 | 只读原始指针（pointee 不可写透），可空、可算术 |
+| `ref(T)` | 8 字节 | 只读引用（不可写透），复用指针降级链路 |
+| `mut ref(T)` | 8 字节 | 可变引用（可写透），独占性暂不强制 |
+
+`const` 是正交于上表的「不可重赋值」限定符（`const T`），作用于任意类型的绑定：`const i32`、`const pointer(T)`、`const pointer(immut T)`、`const String` 均允许；`const` 关「绑定能否重赋值」、`immut` 关「pointee 能否写透」，两者正交（ADR-0033）。
 
 指针通过显式操作使用，不使用 `*` 解引用语法：
 
@@ -648,25 +653,27 @@ dereference(p) = 99;
 
 `pointer(C)` 上的 `.field` 与 `.method()` 会自动按指针解引用（与 `self` 的派发方式一致），因此无需 `->` 之类的专用语法。
 
-#### 6.2.1 为什么只有指针、没有引用
+#### 6.2.1 指针与引用并存（ADR-0033）
 
-C++ 同时提供指针 `T*` 与引用 `T&`，是因为二者承担不同的语义保证，而 C++ 的历史与功能（运算符重载、模板、拷贝/移动语义）恰好同时需要这两档：
+2026-12-21 之前 Matum 只保留 `pointer(T)`、不引入引用类型；该结论已由 ADR-0033 推翻。现在引用类型与原始指针**并存**，构成四类别名语义：
 
-| | 引用 `T&` | 指针 `T*` |
-|------|-----------|-----------|
-| 能否为空 | 否 | 是（`nullptr`） |
-| 能否重新绑定 | 否（初始化即固定） | 是 |
-| 指针算术 | 无 | 有 |
-| 运行时表示 | 基本不存在（编译期别名） | 真实的地址值 |
-| 语义 | 一定存在对象的别名 | 地址 / 可能不存在的对象 |
+| 类型 | 可变性 | 可空 | 算术 | 写透 |
+|------|--------|------|------|------|
+| `ref(T)` | 只读引用 | 否 | 无 | 禁止（`dereference(r) = x` 编译期报错） |
+| `mut ref(T)` | 可变引用 | 否 | 无 | 允许 |
+| `pointer(T)` | 可变原始指针 | 是（`null`） | 有 | 允许 |
+| `pointer(immut T)` | 只读原始指针 | 是（`null`） | 有 | 禁止 |
 
-Matum 只保留 `pointer(T)`，不引入引用类型，原因如下：
+引入引用的动机（ADR-0033）：在 OS / UEFI / 内核与库代码场景，`pointer(T)` 无法静态表达「只读、借用而非可操纵地址」——出参 / 输入输出参数只能用裸指针，无法区分「借用」与「拥有、可空、可算术的地址」。新增 `ref(T)` / `mut ref(T)`（对齐 Rust `&T` / `&mut T`）与 `pointer(immut T)`（对齐 `*const T`）补齐该表达。
 
-1. C++ 需要引用的一大半动机（运算符重载、模板、拷贝构造/移动语义）Matum 都没有；缺少这层价值网络，第二套引用类型只剩下“别名”一层，收益很薄。
-2. 引用最主要的表面好处——`p.field` / `p.method()` 不必写 `->`——Matum 已通过 `pointer(C)` 上的自动解引用获得。
-3. 引入引用会立刻带出为空性、生命周期/悬垂、`const` 等一连串类型系统问题，与 Matum 极简、无生命周期/借用检查的定位相冲突。
+边界与后续义务：
 
-因此当需要表达更强的不变量时，方向应是在同一指针类型上追加限定（如非空、不可变），而不是新增一套 `T&` 语法。
+1. **复用指针降级链路**：引用运行时表示与 `pointer(T)` 相同（x64 8 字节地址），不新增 IR 指令，后端零改动。
+2. **立即强制的写透禁止是纯类型检查**（等价 C `const T*`），在 irgen 一次性完成，无需借用检查器（I-03）。
+3. **暂不强制**：`mut ref(T)` 独占性——留给后续借用检查器，现阶段允许别名可变引用。
+4. **开放项**（待 Matum 仓裁定）：引用是否可重绑定（reseatable）、引用解引用是显式 `dereference(r)` 还是自动解引用、引用如何创建。未裁定前相关能力不实现。
+5. `const` 与 `immut` 正交：`const` 关「绑定能否重赋值」、`immut` 关「pointee 能否写透」，可任意组合（`const pointer(immut T)` = C `const T* const`）。
+6. cast 纪律：`pointer(T)` → `pointer(immut T)` 隐式宽化；反向需显式 `cast(pointer(T), p)`。
 
 ### 6.3 运算符优先级（从低到高）
 
@@ -744,7 +751,7 @@ is_float_type 等）与寄存器级发射片段（结构体复制等）；
   第3参数 → R8  (32位: R8D)
   第4参数 → R9  (32位: R9D)
   第5+参数 → 栈上 [RSP+32], [RSP+40], ...
-  
+
 返回值:
   整数 → EAX/RAX
   String → RAX(ptr), RDX(len)
@@ -775,9 +782,9 @@ func PROC
     push rbp
     mov rbp, rsp
     sub rsp, N          ; N = 对齐(局部变量大小 + 影子空间, 16)
-    
+
     ; ... 函数体 ...
-    
+
     mov rsp, rbp
     pop rbp
     ret
@@ -981,7 +988,7 @@ lib/
 ```matum
 void init_builtins() {
     g_main_name = str_alloc_str("main");
-    
+
     // 这些函数由标准库提供，不需要生成代码
     fn_add(str_alloc_str("str_len"), 0);    fn_builtin[f] = 1;
     fn_add(str_alloc_str("print_str"), 2);   fn_builtin[f] = 1;
