@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.121
+version: 0.122
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -18,11 +18,13 @@ source_of_truth: true
 
 | 项 | 值 |
 | --- | --- |
-| 测量时间 | `2026-12-21T10:46:27+08:00`（TC-0107 引用类型第一切片收口实测；上一轮 `2026-12-19T19:26:58+08:00` 为 TC-0104 C1 第三切片 irgen 直出 SSA 标量完备化收口） |
-| 被测编译器 | `build/matumc.exe`（C11 前端）+ `bootstrap/l2_stage3.exe`（L2 自举前端）：TC-0107 落地引用类型第一切片 `ref(T)`/`mut ref(T)`、只读原始指针 `pointer(immut T)` 与通用 `const` 限定符（ADR-0033），C11 与 L2 双前端锁步同步（I-05） |
-| 工作区基线提交 | `6dfa40b feat(refs): TC-0107 reference types & const qualifier (C11+L2 frontends) [ADR-0033 / TC-0107]` |
-| 工作区状态 | **已提交**，工作区干净（`git status` 无未提交内容）：TC-0107 代码已随 `6dfa40b` 落地，ADR-0033 决策文档随 `e564482` 落地，本轮收口提交补齐其余受控文档同步与任务卡流转 |
-| 全量测试 | `.\test.ps1 -NoReport` 共 **440 条**，实测 **440 通过 / 0 失败**（上一轮记录 410；此后 TC-0105 `ir_ssa` +4、TC-0106 `unsafe` +18、TC-0107 `refs` +8）；`refs` **8/8**；根 bootstrap 固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047`），L2 自举 12 模块固定点一致 |
+| 测量时间 | `2026-12-21T14:12:32+08:00`（TC-0108 引用类型第二切片收口实测；上一轮 `2026-12-21T10:46:27+08:00` 为 TC-0107 引用类型第一切片收口） |
+| 被测编译器 | `build/matumc.exe`（C11 前端）+ `bootstrap/l2_stage3.exe`（L2 自举前端）：TC-0108 落地引用类型第二切片 `borrow`/`borrow_mut` 创建语法、引用解引用安全边界与重绑定语义（ADR-0033 决策 8/9/10），C11 与 L2 双前端锁步同步（I-05） |
+| 工作区基线提交 | `8adffa6 feat(refs): TC-0108 borrow/borrow_mut creation syntax, deref safety boundary & rebinding (C11+L2 frontends) [ADR-0033 / TC-0108]` |
+| 工作区状态 | **已提交**，工作区干净（`git status` 无未提交内容）：TC-0108 代码已随 `8adffa6` 落地，ADR-0033 决策 8/9/10 随 `32392ef` 落地，本轮收口提交补齐其余受控文档同步与任务卡流转 |
+| 全量测试 | `.\test.ps1 -NoReport` 共 **447 条**，实测 **447 通过 / 0 失败**（上一轮记录 440；此后 TC-0108 `refs` +7）；`refs` **15/15**；根 bootstrap 固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047`，与 TC-0107 一致），L2 自举 12 模块固定点一致 |
+
+> **TC-0108 引用类型第二切片（`borrow`/`borrow_mut` 创建语法、解引用安全边界、重绑定语义）（ADR-0033 决策 8/9/10，Accepted）。** 落地引用类型**第二切片**：新增 `borrow(x)`/`borrow_mut(x)` 内建创建语法（与 `address`/`dereference` 同族，安全操作、要求左值、`borrow_mut` 要求非 `const` 绑定）；解引用显式 `dereference(r)` 作用于 `ref(T)`/`mut ref(T)` 为安全操作、作用于 `pointer(...)` 仍须 `unsafe`；重绑定默认可重赋值、`const` 禁止（与 pointee 可变性正交）。C11 前端复用 `address` 的 `IR_LEA` 降级链路（不新增 IR 指令、后端零改动）；L2 自举前端锁步同步同一语义与诊断（I-05），双前端固定点一致。`tests/refs/` 迁移第一切片 `test_ref_basics` 到 `borrow`/`borrow_mut` 并新增引用创建/解引用安全边界/重绑定正反例共 7 条，套件 **8/8 → 15/15**；`.\test.ps1 -NoReport` 全量 **440/440 → 447/447**；根 bootstrap 固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047` 与 TC-0107 一致），`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点一致。事实源同步 glossary/requirements FR-32/traceability/keywords/design/architecture + os-language-plan C5。参见 `.ai/task-cards/TC-0108-reference-types-s2.md`。
 
 > **TC-0107 引用类型第一切片（`ref(T)`/`mut ref(T)`/`pointer(immut T)`/`const`）（ADR-0033，Accepted）。** 落地引用类型的**第一切片**：新增 `ref(T)`（只读引用）与 `mut ref(T)`（可变引用）两种引用类型、`pointer(immut T)`（只读原始指针）与通用 `const` 限定符（`const T` 解糖为 `immut T`），构成「引用 vs 指针」×「只读 vs 可变」的正交双轴。C11 前端解析 `ref`/`mut ref`/`pointer(immut ...)` 语法并做类型检查；L2 自举前端锁步同步同一语义与诊断（I-05），双前端固定点一致。**未落地（远期目标，DESIGN-PTRREF）**：`ptr` 重命名、切片 `[]T`、后缀解引用 `.*`、`Option<ref T>`——均不属本切片范围。`tests/refs/` 新增 8 条（1 正例 `test_ref_basics` + 7 条 `compile_error` 负例），**8/8**；`.\test.ps1 -NoReport` 全量 **440/440**；`.\bootstrap.ps1 -NoClean` 根固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047`），`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点一致。事实源同步 architecture/keywords/design/ptrref 规范 + requirements FR-32 + traceability + os-language-plan C5。参见 os-language-plan P5 与 `.ai/task-cards/TC-0107-reference-types.md`。
 
@@ -218,7 +220,7 @@ source_of_truth: true
 | datatypes | 35/35 | multimod | 8/8 |
 | defer | 4/4 | must_use | 5/5 |
 | depspec | 24/24 | os_primitives | 49/49 |
-| depverify | 9/9 | refs | 8/8 |
+| depverify | 9/9 | refs | 15/15 |
 | fetch | 10/10 | registry | 12/12 |
 | freestanding | 9/9 | rom8086 | 15/15 |
 | functions | 14/14 | strings | 2/2 |
@@ -226,7 +228,7 @@ source_of_truth: true
 | git | 8/8 | unsafe | 18/18 |
 | io | 3/3 | x64_os | 16/16 |
 | ir_ssa | 7/7 | | |
-| **合计** | **440/440**（2026-12-21T10:46:27+08:00 实测，TC-0107；410 → 440 来自 TC-0105 `ir_ssa` +4、TC-0106 `unsafe` +18、TC-0107 `refs` +8） | | |
+| **合计** | **447/447**（2026-12-21T14:12:32+08:00 实测，TC-0108；440 → 447 来自 TC-0108 `refs` +7） | | |
 
 > 389 → 395 的差额来自 TC-0097 在 `functions` 新增的 3 个正例与 3 个负例（套件实测 8→14；表内旧值 5/5 是历史口径，已按本轮实测改为 14/14）。
 
@@ -331,6 +333,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-21T14:12:32+08:00 | **TC-0108 引用类型第二切片（ADR-0033 决策 8/9/10，Accepted）双前端收口（已入库 `8adffa6`）**：落地 `borrow(x)`/`borrow_mut(x)` 创建语法（与 `address` 分家，安全操作、要求左值、`borrow_mut` 要求非 `const` 绑定）、解引用安全边界（`dereference` 作用于 `ref(T)`/`mut ref(T)` 安全、作用于 `pointer(...)` 仍须 `unsafe`）与重绑定语义（默认可重赋值、`const` 禁止）；`borrow`/`borrow_mut` 复用 `address` 的 `IR_LEA` 降级链路（不新增 IR 指令、后端零改动），C11 与 L2 双前端锁步同步（I-05）。`tests/refs/` 迁移第一切片写法 + 新增 7 条，套件 **8/8 → 15/15**；`.\test.ps1 -NoReport` 全量 **440→447**（+7）；根 bootstrap 固定点 `stage1.asm`==`stage2.asm`（SHA256 `14553AE1…8DD047` 与 TC-0107 一致），L2 自举 12 模块固定点一致。受控文档：glossary + requirements FR-32 + traceability FR-32 行 + keywords/design/architecture + os-language-plan C5 行 + status.md（本条目）。 | `.\test.ps1 -Category refs -NoReport`（15/15）、`.\test.ps1 -NoReport`（447/447）、`.\bootstrap.ps1 -NoClean`（固定点 `14553AE1…8DD047`）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`python tools/doc_version.py --check`（0 error）、`.ai/task-cards/TC-0108-reference-types-s2.md` |
 | 2026-12-21T10:46:27+08:00 | **TC-0107 引用类型第一切片（ADR-0033，Accepted）双前端收口（已入库 `6dfa40b`）**：落地引用类型第一切片——`ref(T)`（只读引用）/`mut ref(T)`（可变引用）、`pointer(immut T)`（只读原始指针）与通用 `const` 限定符（`const T` 解糖为 `immut T`），构成「引用 vs 指针」×「只读 vs 可变」正交双轴；语义点含 `ref(T)`/`pointer(immut T)` 写透禁止、`const` 绑定重赋值禁止、`pointer(T)`→`pointer(immut T)` 隐式宽化与反向显式 `cast`，C11 与 L2 双前端锁步同步（I-05）。`tests/refs/` 新增 8 条（1 正例 + 7 条 `compile_error`），**8/8**；`.\test.ps1 -NoReport` 全量 **432→440**（+8）；根 bootstrap 固定点 `stage1.asm`==`stage2.asm`（SHA256 `14553AE1…8DD047`），L2 自举 12 模块固定点一致。受控文档：architecture/keywords/design/ptrref 规范 + requirements FR-32 + traceability FR-32 行 + os-language-plan C5 行 + status.md（本条目）。未落地（远期 DESIGN-PTRREF）：`ptr` 重命名、切片 `[]T`、后缀解引用 `.*`、`Option<ref T>`。 | `.\test.ps1 -Category refs -NoReport`（8/8）、`.\test.ps1 -NoReport`（440/440）、`.\bootstrap.ps1 -NoClean`（固定点 `14553AE1…8DD047`）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`python tools/doc_version.py --check`（0 error）、`.ai/task-cards/TC-0107-reference-types.md` |
 | 2026-12-19T14:38:19+08:00 | **TC-0102 C1 第一切片：块参数 SSA IR 数据结构 + `--ssa` 观察器（未入库）**：按 ADR-0029 决策 1 落地块参数 SSA 数据模型——`src/ir/ssa.h`/`ssa.c`（`SsaProgram`/`SsaFunc`/`SsaBlock`/`SsaBlockArg`/`SsaValue`/`SsaInst`/`SsaTerminator`，全平台无关，I-02 无寄存器名/段名/ABI 常量）+ `ssa_print_program`（`--ssa` 稳定文本）+ `ssa_probe_structured`（受控 if/else 最小 SSA 结构化探针）；`src/main.c` 新增 `--ssa` 与 `--tokens`/`--ast`/`--ir` 并存互不干扰（FR-22）；`src/codegen.c`/`codegen.h` 新增 `codegen_dump_ssa`（开关关闭即早退，默认零影响）。本切片只落「数据结构 + 观察器 + 结构化探针」，不引入临时桥梁，SSA 构造与真实 `irgen` 直出（决策 2）留待后续切片。测试：`tests/ir_ssa/` 新增 `ssa_expect` 断言（`block`/`br`/`jump`/`%arg`/`ret`），`test_runner.ps1` 采集 `--ssa`、`gen_html.js` 报告新增「块参数 SSA」折叠区。红阶段 `ir_ssa` 0/1；绿阶段 `ir_ssa` 1/1、`.\verify.ps1` **408/408 `VERIFY OK`**（文档门禁 0/0/0）；根 bootstrap 固定点 `stage1.asm`==`stage2.asm` SHA256 `14553AE1…8DD047`，与无 SSA 改动时逐字节一致（本切片零影响）。**顺手修复 TC-0099 遗留**：`matumc.mtm` 15 处 `type` 参数名与 `TOK_TYPE` 关键字冲突致 bootstrap 固定点验证失败，统一改 `ty`（`add_token` 用 `tok_type`），函数名/数组名不动，记 BUG-020。受控文档：`06-low-level-design.md` 0.27→0.28（§2.1 + §7 `--ssa` + §9 报告）、`07-traceability.md` 0.39→0.40（FR-22 行）、`status.md` 0.114→0.115（本条目）。 | `.\test.ps1 -Category ir_ssa -NoReport`（红 0/1 → 绿 1/1）、`.\verify.ps1`（408/408 `VERIFY OK`）、`.\bootstrap.ps1 -NoClean`（固定点 `14553AE1…8DD047`）、`python tools/doc_version.py --check`（0 error）、`.ai/task-cards/TC-0102-c1-block-argument-ssa-ir.md`、`.ai/bug-log.md` BUG-020 |
 | 2026-12-19T12:32:46+08:00 | **范围冻结：x64 OS 内核实现转 atalanta**：按 `.trae/rules/project_rules.md` 范围边界，matum 专注语言本身，x64 OS 内核实现（内存管理、调度、驱动、VGA/PIC/ISR 等实际实现）不属于本项目范围，归属 atalanta 项目（待建仓）。路线图 T-20 剩余子项（高半核迁移）、T-21（定时器/多任务调度/Ring 3 用户态）、T-22（存储驱动/文件系统/用户程序加载）标记为「转atalanta（待建仓）」；`--target=x64-freestanding` 保留为语言级能力（编译器生成裸机目标代码），测试中的内核风格代码仅作为验证裸机代码生成能力的夹具，不构成内核实现。本轮仅文档改动（`roadmap.md` 0.54→0.55、`status.md` 0.113→0.114），无源码/测试改动，固定点与全量数字未复跑。 | `.trae/rules/project_rules.md`、`plan/roadmap.md` T-20/T-21/T-22 |

@@ -1,7 +1,7 @@
 ---
 title: Matum 数据类型设计（当前实现与目标设计）
 doc_id: DESIGN-LANG
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -161,8 +161,8 @@ let x: i32 = dereference(p);            // 解引用
 
 ```matum
 let x: i32 = 10;
-let r: ref(i32) = address(x);         // 只读引用，不可写透
-let m: mut ref(i32) = address(x);     // 可变引用，可写透
+let r: ref(i32) = borrow(x);          // 只读引用，不可写透
+let m: mut ref(i32) = borrow_mut(x);  // 可变引用，可写透
 let pc: pointer(immut i32) = address(x);  // 只读原始指针，不可写透
 dereference(m) = 20;                  // mut ref 可写透
 // dereference(r) = 20;               // 报错：cannot write through read-only reference
@@ -174,7 +174,7 @@ dereference(m) = 20;                  // mut ref 可写透
 - 写透禁止是纯类型检查（等价 C `const T*`），在 irgen 一次性完成，无需借用检查器。
 - `const` 是正交的「不可重赋值」限定符：`const i32`、`const pointer(T)`（不可重绑定）、`const pointer(immut T)`（不可重绑定 + 只读 pointee）均允许；`const` 关「绑定」、`immut` 关「pointee」。
 - cast 纪律：`pointer(T)` → `pointer(immut T)` 隐式宽化；反向需显式 `cast(pointer(T), p)`。
-- 暂不强制 `mut ref(T)` 独占性（留给后续借用检查器）；引用创建/重绑定/解引用语法三个开放项待裁定。
+- 暂不强制 `mut ref(T)` 独占性（留给后续借用检查器）。引用创建经 `borrow(x)`/`borrow_mut(x)`（安全操作，要求左值，`borrow_mut` 要求非 `const` 绑定）；解引用显式 `dereference(r)`，作用于 `ref(T)`/`mut ref(T)` 为安全操作、作用于 `pointer(...)` 仍须 `unsafe`；重绑定默认可重赋值、`const` 禁止（ADR-0033 决策 8/9/10）。
 
 **数组**
 

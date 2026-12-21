@@ -2,7 +2,7 @@
 card_id: TC-0108
 title: 引用类型第二切片——borrow/borrow_mut 创建语法、引用解引用安全边界与重绑定语义（双前端同步）
 level: L3
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-21
 related_fr: [FR-32]
@@ -104,24 +104,33 @@ L3：新增语言内建 + 语义检查边界调整，属语言层变更；ADR-00
 
 ## 9. 验收
 
-- [ ] `borrow(x)`/`borrow_mut(x)` 双前端落地，正例编译通过
-- [ ] `dereference` 作用于 `ref(T)`/`mut ref(T)` 无 `unsafe` 即可用，作用于裸指针仍须 `unsafe`，双前端一致
-- [ ] 重绑定：默认 `ref(T)`/`mut ref(T)` 可重赋值，`const ref(T)`/`const mut ref(T)` 报 `compile_error`，双前端一致
-- [ ] `borrow` 非左值、`borrow_mut` 于 const 绑定报 `compile_error`，双前端一致
-- [ ] 第一切片 `tests/refs/` 迁移到 `borrow`/`borrow_mut` 后全量不回归；`pointer`/`address`/`dereference` 既有用例全量不回归
-- [ ] 根 `bootstrap.ps1` 固定点一致
-- [ ] 受控文档已 `--bump` 且本卡只升一轮
-- [ ] 提示音：done
+- [x] `borrow(x)`/`borrow_mut(x)` 双前端落地，正例编译通过
+- [x] `dereference` 作用于 `ref(T)`/`mut ref(T)` 无 `unsafe` 即可用，作用于裸指针仍须 `unsafe`，双前端一致
+- [x] 重绑定：默认 `ref(T)`/`mut ref(T)` 可重赋值，`const ref(T)`/`const mut ref(T)` 报 `compile_error`，双前端一致
+- [x] `borrow` 非左值、`borrow_mut` 于 const 绑定报 `compile_error`，双前端一致
+- [x] 第一切片 `tests/refs/` 迁移到 `borrow`/`borrow_mut` 后全量不回归；`pointer`/`address`/`dereference` 既有用例全量不回归
+- [x] 根 `bootstrap.ps1` 固定点一致
+- [x] 受控文档已 `--bump` 且本卡只升一轮
+- [x] 提示音：done
 
 ## 10. 需要同步的文档
 
-- [ ] `03-requirements.md` FR-32（补充引用创建语法 `borrow`/`borrow_mut`、解引用安全边界、重绑定语义）
-- [ ] `02-glossary.md`（如术语表需，增补 `borrow`/`borrow_mut` 内建说明）
-- [ ] `07-traceability.md` FR-32 行（决策 8/9/10 落地状态）
-- [ ] `design/keywords.md` / `design/design.md` 增补 `borrow`/`borrow_mut` 内建语法语义
-- [ ] `plan/os-language-plan.md` C5 行（「三个开放项待裁定」→「已裁定，第二切片实现中/已交付」）
-- [ ] `plan/status.md` 记录进度
+- [x] `03-requirements.md` FR-32（补充引用创建语法 `borrow`/`borrow_mut`、解引用安全边界、重绑定语义）
+- [x] `02-glossary.md`（如术语表需，增补 `borrow`/`borrow_mut` 内建说明）
+- [x] `07-traceability.md` FR-32 行（决策 8/9/10 落地状态）
+- [x] `design/keywords.md` / `design/design.md` / `design/architecture.md` 增补 `borrow`/`borrow_mut` 内建语法语义与解引用安全边界（移除「开放项待裁定」标注）
+- [x] `plan/os-language-plan.md` C5 行（「三个开放项待裁定」→「已裁定，第二切片实现中/已交付」）
+- [x] `plan/status.md` 记录进度
 
 ## 11. 实际改动 / 偏离项（完成后填写）
 
-（待填写）
+### 实际改动
+
+- C11 前端：`src/tokens.h`/`src/tokens.c`/`src/lexer.c` 新增 `borrow`/`borrow_mut` 关键字（`TOK_BORROW`/`TOK_BORROW_MUT`）；`src/parser.c` `parse_primary` 新增 `borrow(x)`/`borrow_mut(x)` 一元内建分支（仿 `address`/`dereference`）；`src/ast.c`/`src/ast.h` `expr_type_cx` 对 `borrow`/`borrow_mut` 返回 `ref(T)`/`mut ref(T)`；`src/ir/irgen.c` `lower_unary` 复用 `address` 的 `IR_LEA` 发射路径（不新增 IR 指令），`dereference` 读/写分支按引用 vs 裸指针分家 `unsafe` 边界，`borrow_mut` 对 `const` 绑定报错，重绑定经既有 `const` 重赋值检查覆盖。
+- L2 自举前端：`compiler/src/tokens.mtm`/`lexer.mtm` 新增 `borrow`/`borrow_mut` 关键字；`compiler/src/parser.mtm` 新增一元解析分支；`compiler/src/codegen_x64.mtm` 同步落地语义/发射/unsafe 边界（无独立 IR 层）。
+- 测试：`tests/refs/` 迁移第一切片 `test_ref_basics` 到 `borrow`/`borrow_mut` 并新增引用创建/解引用安全边界/重绑定正反例共 7 条，套件 8→15 条；`.\test.ps1 -NoReport` 全量 447/447；根 `bootstrap.ps1 -NoClean` 固定点 `14553AE1…8DD047`（与 TC-0107 一致），`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点一致。
+- 受控文档升版（`--bump`，各 +0.1）：`02-glossary.md` 0.7→0.8、`03-requirements.md` 0.21→0.22、`07-traceability.md` 0.45→0.46、`design/keywords.md` 0.4→0.5、`design/design.md` 0.2→0.3、`design/architecture.md` 0.4→0.5、`plan/os-language-plan.md` 0.6→0.7、`plan/status.md` 0.121→0.122。
+
+### 偏离项
+
+无。

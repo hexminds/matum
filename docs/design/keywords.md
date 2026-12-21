@@ -1,7 +1,7 @@
 ---
 title: Matum 语言关键字参考
 doc_id: DESIGN-KEYWORDS
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -164,8 +164,8 @@ function read_count(c: pointer(immut i32)): i32 {
 }
 
 let x: i32 = 10;
-let r: ref(i32) = address(x);      // 只读引用，不可写透
-let m: mut ref(i32) = address(x);  // 可变引用，可写透
+let r: ref(i32) = borrow(x);          // 只读引用，不可写透
+let m: mut ref(i32) = borrow_mut(x);  // 可变引用，可写透
 dereference(m) = 20;               // 合法：mut ref 可写透
 // dereference(r) = 20;            // 编译期报错：cannot write through read-only reference
 
@@ -178,6 +178,9 @@ const answer: i32 = 42;            // const 绑定，初始化后不可重赋值
 - `immut` 只允许出现在 `pointer(...)` 实参内；`immut i32`、`mut ref(immut T)`、`pointer(immut immut T)` 编译报错。
 - `const const T`（重复 const）编译报错。
 - cast 纪律：`pointer(T)` → `pointer(immut T)` 隐式宽化；反向需显式 `cast(pointer(T), p)`。
+- 引用创建：`borrow(x)` → `ref(T)`、`borrow_mut(x)` → `mut ref(T)`（安全操作，要求 `x` 为左值，`borrow_mut` 要求非 `const` 绑定；与 `address` 的「取地址」语义分家）。
+- 解引用：`dereference(r)` 作用于 `ref(T)`/`mut ref(T)` 为安全操作；作用于 `pointer(...)` 仍须 `unsafe`。
+- 重绑定：引用默认可重赋值（`r = other`），`const ref(T)`/`const mut ref(T)` 不可。
 - 冲突/重复形式报错，诊断文案双前端一致。
 
 ---
@@ -641,6 +644,8 @@ function main(): int {
 | `delete` | 内存 | — |
 | `address` | 内建函数 | — |
 | `dereference` | 内建函数 | — |
+| `borrow` | 内建函数 | — |
+| `borrow_mut` | 内建函数 | — |
 | `cast` | 内建函数 | — |
 | `to_i8` ~ `to_u64` | 内建函数 | — |
 | `to_usize` / `to_isize` | 内建函数 | — |

@@ -1,7 +1,7 @@
 ---
 title: Matum 编译器架构文档
 doc_id: DESIGN-ARCH
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-21
@@ -671,7 +671,7 @@ dereference(p) = 99;
 1. **复用指针降级链路**：引用运行时表示与 `pointer(T)` 相同（x64 8 字节地址），不新增 IR 指令，后端零改动。
 2. **立即强制的写透禁止是纯类型检查**（等价 C `const T*`），在 irgen 一次性完成，无需借用检查器（I-03）。
 3. **暂不强制**：`mut ref(T)` 独占性——留给后续借用检查器，现阶段允许别名可变引用。
-4. **开放项**（待 Matum 仓裁定）：引用是否可重绑定（reseatable）、引用解引用是显式 `dereference(r)` 还是自动解引用、引用如何创建。未裁定前相关能力不实现。
+4. **已裁定（ADR-0033 决策 8/9/10，2026-12-21）**：引用经 `borrow(x)` / `borrow_mut(x)` 创建（与 `address` 分家，安全操作、要求左值）；解引用显式 `dereference(r)`（作用于 `ref(T)`/`mut ref(T)` 为安全操作、作用于 `pointer(...)` 仍须 `unsafe`，不引入自动解引用）；重绑定默认可重赋值、`const` 禁止。
 5. `const` 与 `immut` 正交：`const` 关「绑定能否重赋值」、`immut` 关「pointee 能否写透」，可任意组合（`const pointer(immut T)` = C `const T* const`）。
 6. cast 纪律：`pointer(T)` → `pointer(immut T)` 隐式宽化；反向需显式 `cast(pointer(T), p)`。
 
