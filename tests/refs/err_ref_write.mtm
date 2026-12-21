@@ -1,0 +1,3 @@
+unsafe function write_ref(r: ref(i32)): void {
+    dereference(r) = 99;
+}

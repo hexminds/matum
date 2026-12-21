@@ -45,6 +45,16 @@ public unsafe function AST_OBJ_DEL(): i32 { return 38; }
 public unsafe function AST_TYPE_DECL(): i32 { return 39; }
 public unsafe function AST_TYPE_PARAM(): i32 { return 40; }
 
+/* ADR-0033：类型标志位。与 C11 前端高位编码一致，复用 AstNode.flags 高位。
+ * 位 256  const   绑定不可重赋值（T* const）
+ * 位 512  ref     ref(T) 只读引用
+ * 位 1024 mref    mut ref(T) 可变引用
+ * 位 2048 pimmut  pointer(immut T) 只读原始指针 */
+public unsafe function TF_CONST(): i32 { return 256; }
+public unsafe function TF_REF(): i32 { return 512; }
+public unsafe function TF_MREF(): i32 { return 1024; }
+public unsafe function TF_PIMMUT(): i32 { return 2048; }
+
 public struct AstNode {
     kind: i32;
     line: i32;

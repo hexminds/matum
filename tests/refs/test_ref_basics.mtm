@@ -1,0 +1,51 @@
+unsafe function read_ref(r: ref(i32)): i32 {
+    return dereference(r);
+}
+
+unsafe function read_pimmut(p: pointer(immut i32)): i32 {
+    return dereference(p);
+}
+
+unsafe function write_mref(r: mut ref(i32)): void {
+    dereference(r) = 99;
+}
+
+unsafe function widen_read(p: pointer(immut i32)): i32 {
+    return dereference(p);
+}
+
+unsafe function write_const_ptr(p: const pointer(i32)): void {
+    dereference(p) = 88;
+}
+
+unsafe function main(): int {
+    let x: i32 = 7;
+    let p: pointer(i32) = address(x);
+
+    let r: ref(i32) = p;
+    print(read_ref(r));
+
+    let m: mut ref(i32) = p;
+    write_mref(m);
+    print(x);
+
+    let q: pointer(immut i32) = p;
+    print(read_pimmut(q));
+    print(widen_read(p));
+
+    let back: pointer(i32) = cast(pointer(i32), q);
+    dereference(back) = 12;
+    print(x);
+
+    let c: const i32 = 5;
+    print(c);
+
+    let cp: const pointer(i32) = p;
+    write_const_ptr(cp);
+    print(x);
+
+    let cpi: const pointer(immut i32) = q;
+    print(dereference(cpi));
+
+    return 0;
+}

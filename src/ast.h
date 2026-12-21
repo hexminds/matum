@@ -91,6 +91,19 @@ typedef enum {
 #define TYPE_PARAM_SHIFT     8
 #define TYPE_PARAM_MASK      0xFF
 
+/* 引用类型与只读指针（ADR-0033）：
+ *   ref(T)          -> TYPE_REF_FLAG    | pointee（只读引用）
+ *   mut ref(T)      -> TYPE_MREF_FLAG   | pointee（可变引用）
+ *   pointer(immut T)-> TYPE_PIMMUT_FLAG | pointee（只读原始指针）
+ * 三者均与 TYPE_POINTER_FLAG 一样是「指针宽度」类型，编码直接以 pointee
+ * 作为低位内容（pointee 自身可能是 pointer(T)/ref(T)/struct 等）。 */
+#define TYPE_REF_FLAG       0x100000
+#define TYPE_MREF_FLAG      0x200000
+#define TYPE_PIMMUT_FLAG    0x400000
+/* const T：不可重赋值绑定（ADR-0033）。非结构性限定符，不改变运行时表示，
+ * 只约束变量初始化后的重赋值。 */
+#define TYPE_CONST_FLAG     0x800000
+
 int type_is_pointer(VarType type);
 int type_is_param(VarType type);
 int type_is_param_ptr(VarType type);
@@ -98,6 +111,18 @@ VarType type_make_param(int index);
 int type_param_index(VarType type);
 VarType type_make_pointer(VarType pointee);
 VarType type_pointee(VarType pointer_type);
+int type_is_ref(VarType type);
+int type_is_mref(VarType type);
+int type_is_pimmut(VarType type);
+int type_is_const(VarType type);
+/* 只读引用或只读原始指针：不可写透（dereference(...) = 报错） */
+int type_is_readonly_ptr(VarType type);
+/* 剥掉 const 限定符，返回结构性类型（TYPE_CONST_FLAG 清零） */
+VarType type_strip_const(VarType type);
+VarType type_make_ref(VarType pointee);
+VarType type_make_mref(VarType pointee);
+VarType type_make_pimmut(VarType pointee);
+VarType type_make_const(VarType t);
 int type_is_integer(VarType type);
 int type_is_fn(VarType type);
 VarType type_make_fn(int sig_id);

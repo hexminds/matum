@@ -1,6 +1,7 @@
 #include "x64_common.h"
 
 int type_size(VarType t) {
+    t = type_strip_const(t);
     if (type_is_pointer(t)) return 8;
     if (type_is_fn(t)) return 8;  /* 函数指针（ADR-0026）：x64 下与指针同宽 */
     switch (t) {
@@ -37,10 +38,11 @@ int type_size_named(VarType t, const char *struct_name) {
 }
 
 int is_string_type(VarType t) {
-    return t == TYPE_STRING;
+    return type_strip_const(t) == TYPE_STRING;
 }
 
 int is_64bit_type(VarType t) {
+    t = type_strip_const(t);
     if (type_is_pointer(t)) return 1;
     if (type_is_fn(t)) return 1;  /* 函数指针（ADR-0026）：按 64 位整数载入/存储 */
     switch (t) {
@@ -56,10 +58,12 @@ int is_64bit_type(VarType t) {
 }
 
 int is_float_type(VarType t) {
+    t = type_strip_const(t);
     return t == TYPE_F32 || t == TYPE_F64;
 }
 
 int is_1byte_type(VarType t) {
+    t = type_strip_const(t);
     switch (t) {
         case TYPE_BOOL:
         case TYPE_I8:
@@ -71,10 +75,11 @@ int is_1byte_type(VarType t) {
 }
 
 int is_2byte_type(VarType t) {
-    return t == TYPE_I16 || t == TYPE_U16;
+    return type_strip_const(t) == TYPE_I16 || type_strip_const(t) == TYPE_U16;
 }
 
 int is_signed_integer_type(VarType t) {
+    t = type_strip_const(t);
     switch (t) {
         case TYPE_INT:
         case TYPE_CHAR:
@@ -92,10 +97,12 @@ int is_signed_integer_type(VarType t) {
 /* 「无符号 32 位」按宽度判定，而不是只认 TYPE_U32：
  * usize 若与 32 位指针同宽，也归入这一类。 */
 int is_unsigned_32_type(VarType t) {
+    t = type_strip_const(t);
     return t == TYPE_U32 || (t == TYPE_USIZE && type_size(t) == 4);
 }
 
 int is_unsigned_64_type(VarType t) {
+    t = type_strip_const(t);
     return t == TYPE_U64 || (t == TYPE_USIZE && type_size(t) == 8);
 }
 

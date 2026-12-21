@@ -160,6 +160,60 @@ unsafe function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): 
         }
         return;
     }
+    /* ADR-0033：const 限定符（绑定不可重赋值）。 */
+    if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "const")) {
+        let cln: i32 = cur_line(p);
+        let ccl: i32 = cur_col(p);
+        let _ = advance(p);
+        parse_type_into(p, np);
+        if (np != null) {
+            if ((np.flags / ast::TF_CONST()) % 2) {
+                diag::diag_error(cln, ccl, "duplicate const qualifier");
+            }
+            np.flags = np.flags | ast::TF_CONST();
+        }
+        return;
+    }
+    /* ADR-0033：mut ref(T) 可变引用。 */
+    if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "mut")) {
+        let mln: i32 = cur_line(p);
+        let mcl: i32 = cur_col(p);
+        let _ = advance(p);
+        if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "ref")) {
+            let _ = advance(p);
+            let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '(' after ref");
+            if (np != null) {
+                np.ptr_depth = np.ptr_depth + 1;
+                np.flags = np.flags | ast::TF_MREF();
+            }
+            parse_type_into(p, np);
+            let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in reference type");
+            return;
+        }
+        diag::diag_error(mln, mcl, "expected ref after mut");
+        return;
+    }
+    /* ADR-0033：ref(T) 只读引用。 */
+    if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "ref")) {
+        let _ = advance(p);
+        let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '(' after ref");
+        if (np != null) {
+            np.ptr_depth = np.ptr_depth + 1;
+            np.flags = np.flags | ast::TF_REF();
+        }
+        parse_type_into(p, np);
+        let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in reference type");
+        return;
+    }
+    /* ADR-0033：immut 仅允许出现在 pointer(...) 内部。 */
+    if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "immut")) {
+        let iln: i32 = cur_line(p);
+        let icl: i32 = cur_col(p);
+        diag::diag_error(iln, icl, "immut is only allowed inside pointer(...)");
+        let _ = advance(p);
+        parse_type_into(p, np);
+        return;
+    }
     if (cur_kind(p) == tokens::TK_IDENT() || cur_kind(p) == tokens::TK_KEYWORD()) {
         let tidx: i32 = advance(p);
         let qual_tok: i32 = -1;
@@ -196,6 +250,17 @@ unsafe function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): 
         if (tokens::buf_eq_lit(p.src, toff, tlen, "pointer") && cur_kind(p) == tokens::TK_LPAREN()) {
             let _ = advance(p);
             if (np != null) { np.ptr_depth = np.ptr_depth + 1; }
+            /* ADR-0033：pointer(immut T) 只读原始指针。 */
+            if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "immut")) {
+                let iln: i32 = cur_line(p);
+                let icl: i32 = cur_col(p);
+                let _ = advance(p);
+                if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "immut")) {
+                    diag::diag_error(iln, icl, "duplicate immut qualifier");
+                    let _ = advance(p);
+                }
+                if (np != null) { np.flags = np.flags | ast::TF_PIMMUT(); }
+            }
             parse_type_into(p, np);
             let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in pointer type");
         } else {

@@ -1,0 +1,5 @@
+function main(): int {
+    let x: const i32 = 5;
+    x = 6;
+    return x;
+}

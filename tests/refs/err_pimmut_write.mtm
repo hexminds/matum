@@ -1,0 +1,3 @@
+unsafe function write_pimmut(p: pointer(immut i32)): void {
+    dereference(p) = 99;
+}

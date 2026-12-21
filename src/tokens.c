@@ -58,6 +58,10 @@ const char *tok_type_name(TokenType type) {
         case TOK_DELETE:    return "DELETE";
         case TOK_ASM:       return "ASM";
         case TOK_UNSAFE:    return "UNSAFE";
+        case TOK_REF:       return "REF";
+        case TOK_MUT:       return "MUT";
+        case TOK_IMMUT:     return "IMMUT";
+        case TOK_CONST:     return "CONST";
         case TOK_IDENT:     return "IDENT";
         case TOK_NUMBER:    return "NUMBER";
         case TOK_FLOAT:     return "FLOAT";

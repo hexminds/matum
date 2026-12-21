@@ -1,0 +1,4 @@
+function main(): int {
+    let x: pointer(immut immut i32) = 0;
+    return 0;
+}

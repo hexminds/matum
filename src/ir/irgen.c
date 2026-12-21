@@ -2911,6 +2911,10 @@ static void lower_array_decl(GenCtx *cx, ASTNode *node) {
 static void lower_assign(GenCtx *cx, ASTNode *node) {
     GenLocal *av = gen_find_local(cx, node->assign_name);
     VarType target_vt = av ? av->type : find_global_var_type(node->assign_name);
+    if (type_is_const(target_vt)) {
+        irgen_error_at(node, "cannot assign to const variable");
+        return;
+    }
     const char *target_struct = av
         ? (av->struct_name[0] ? av->struct_name : NULL)
         : find_global_var_struct_name(node->assign_name);
@@ -2990,6 +2994,12 @@ static void lower_deref_assign(GenCtx *cx, ASTNode *node) {
     VarType pointer_type = expr_type_cx(cx, node->deref_target);
     if (!type_is_pointer(pointer_type)) {
         irgen_error_at(node, "dereference assignment requires a pointer");
+        return;
+    }
+    if (type_is_readonly_ptr(pointer_type)) {
+        irgen_error_at(node, type_is_ref(type_strip_const(pointer_type))
+                               ? "cannot write through read-only reference"
+                               : "cannot write through read-only pointer");
         return;
     }
     VarType value_type = type_pointee(pointer_type);

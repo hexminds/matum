@@ -422,6 +422,7 @@ struct CodegenCtx {
     loc_is_str: pointer(i32);
     loc_is_unsigned: pointer(i32);
     loc_type: pointer(i32);
+    loc_tflags: pointer(i32);   /* ADR-0033：局部/参数的类型标志位（const/ref/pimmut） */
     loc_fn_ret: pointer(i32);   /* TY_FN 局部的返回类型标签（ADR-0026） */
     glob_fn_ret: pointer(i32);  /* TY_FN 全局的返回类型标签 */
     loc_fn_node: pointer(ast::AstNode);  /* TY_FN 局部的完整类型节点（签名检查） */
@@ -438,6 +439,7 @@ struct CodegenCtx {
     glob_elem_sizes: pointer(i32);
     glob_arr_lens: pointer(i32);
     glob_type: pointer(i32);
+    glob_tflags: pointer(i32);  /* ADR-0033：全局的类型标志位（const/ref/pimmut） */
     glob_struct_idx: pointer(i32);
     glob_count: i32;
     // Externs (up to 256)
@@ -1325,8 +1327,35 @@ unsafe function find_global_idx(cg: pointer(CodegenCtx), off: i32, len: i32): i3
     return -1;
 }
 
+/* ADR-0033：从类型标志位提取属性。 */
+unsafe function tflags_is_const(tf: i32): i32 {
+    return (tf / ast::TF_CONST()) % 2;
+}
+unsafe function tflags_is_readonly_ptr(tf: i32): i32 {
+    if ((tf / ast::TF_REF()) % 2) { return 1; }
+    if ((tf / ast::TF_PIMMUT()) % 2) { return 1; }
+    return 0;
+}
+
+/* ADR-0033：解析表达式的类型标志位。IDENT 查局部/全局表，CAST 读节点 flags。 */
+unsafe function expr_tflags(cg: pointer(CodegenCtx), idx: i32): i32 {
+    if (idx < 0) { return 0; }
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (np == null) { return 0; }
+    if (np.kind == ast::AST_IDENT()) {
+        let li: i32 = find_local_idx(cg, np.text_off, np.text_len);
+        if (li >= 0) { return dereference(cg.loc_tflags + li); }
+        let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
+        if (gi >= 0) { return dereference(cg.glob_tflags + gi); }
+        return 0;
+    }
+    if (np.kind == ast::AST_CAST()) { return np.flags; }
+    return 0;
+}
+
 unsafe function add_local_ex(cg: pointer(CodegenCtx), off: i32, len: i32,
-                      sz: i32, elem_sz: i32, is_arr: i32, ptr_d: i32, sidx: i32): i32 {
+                      sz: i32, elem_sz: i32, is_arr: i32, ptr_d: i32, sidx: i32,
+                      tflags: i32): i32 {
     if (cg.loc_count >= 8192) { return 8; }
     let alloc_sz: i32 = sz;
     let rem: i32 = alloc_sz % 8;
@@ -1344,6 +1373,7 @@ unsafe function add_local_ex(cg: pointer(CodegenCtx), off: i32, len: i32,
     dereference(cg.loc_struct_idx + idx) = sidx;
     dereference(cg.loc_is_str + idx) = 0;
     dereference(cg.loc_is_unsigned + idx) = 0;
+    dereference(cg.loc_tflags + idx) = tflags;
     cg.loc_count = idx + 1;
     return cg.next_slot;
 }
@@ -4598,7 +4628,7 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             }
         }
         let sidx: i32 = node_struct_idx(cg, np);
-        let slot: i32 = add_local_ex(cg, name_off, name_len, total_sz, elem_sz, is_arr, np.ptr_depth, sidx);
+        let slot: i32 = add_local_ex(cg, name_off, name_len, total_sz, elem_sz, is_arr, np.ptr_depth, sidx, np.flags);
         if (cg.loc_count > 0 && cg.loc_count <= 8192) {
             dereference(cg.loc_is_str + (cg.loc_count - 1)) = node_is_string_type(cg, np);
             dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, np);
@@ -4658,6 +4688,19 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
     }
 
     if (np.kind == ast::AST_ASSIGN()) {
+        /* ADR-0033：只读引用/只读原始指针禁止写透（dereference(p) = x）。 */
+        let lhs0: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (lhs0 != null && lhs0.kind == ast::AST_UNARY() && lhs0.tok_idx >= 0 &&
+            tokens::buf_eq_lit(cg.src, tok_off(cg, lhs0.tok_idx), tok_len(cg, lhs0.tok_idx), "dereference")) {
+            let otf: i32 = expr_tflags(cg, lhs0.a);
+            if (tflags_is_readonly_ptr(otf) != 0) {
+                if ((otf / ast::TF_REF()) % 2) {
+                    diag::diag_error(lhs0.line, lhs0.col, "cannot write through read-only reference");
+                } else {
+                    diag::diag_error(lhs0.line, lhs0.col, "cannot write through read-only pointer");
+                }
+            }
+        }
         if (expr_struct_idx(cg, np.a) >= 0 && expr_ptr_depth(cg, np.a) == 0) {
             let dst_sz: i32 = emit_lvalue_addr(cg, np.a);
             ab_str(ab, "    push rax\n");
@@ -4681,6 +4724,9 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
         if (lhs != null && lhs.kind == ast::AST_IDENT()) {
             let li: i32 = find_local_idx(cg, lhs.text_off, lhs.text_len);
             if (li >= 0) {
+                if (tflags_is_const(dereference(cg.loc_tflags + li)) != 0) {
+                    diag::diag_error(lhs.line, lhs.col, "cannot assign to const variable");
+                }
                 emit_expr_as_type(cg, np.b, lty);
                 ab_str(ab, "    mov qword ptr [rbp - ");
                 ab_int(ab, cast(i64, dereference(cg.loc_slots + li)));
@@ -4689,6 +4735,9 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             }
             let gi: i32 = find_global_idx(cg, lhs.text_off, lhs.text_len);
             if (gi >= 0) {
+                if (tflags_is_const(dereference(cg.glob_tflags + gi)) != 0) {
+                    diag::diag_error(lhs.line, lhs.col, "cannot assign to const variable");
+                }
                 emit_expr_as_type(cg, np.b, lty);
                 ab_str(ab, "    mov qword ptr [");
                 ab_mod_prefix(cg, ab, lhs.text_off, lhs.text_len, cg.cur_mod_idx);
@@ -4890,7 +4939,7 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
     let self_off_abi: i32 = 0;
     if (owner_sidx >= 0) {
         self_off_abi = 1;
-        let self_slot: i32 = add_local_ex(cg, -1, 4, 8, 8, 0, 1, owner_sidx);
+        let self_slot: i32 = add_local_ex(cg, -1, 4, 8, 8, 0, 1, owner_sidx, 0);
         if (has_sret == 0) {
             ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
             ab_int(address(fn_ab), cast(i64, self_slot));
@@ -4914,7 +4963,7 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
         let elem_sz: i32 = node_base_elem_size(cg, pp);
         let sz: i32 = node_type_size(cg, pp);
         let sidx: i32 = node_struct_idx(cg, pp);
-        let slot: i32 = add_local_ex(cg, po, pl, sz, elem_sz, 0, pp.ptr_depth, sidx);
+        let slot: i32 = add_local_ex(cg, po, pl, sz, elem_sz, 0, pp.ptr_depth, sidx, pp.flags);
         prm_slots[pi] = slot;
         prm_szs[pi] = sz;
         if (sidx >= 0 && pp.ptr_depth == 0) { prm_is_st[pi] = 1; } else { prm_is_st[pi] = 0; }
@@ -6634,6 +6683,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.loc_is_str = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_is_unsigned = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_type = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_tflags = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_fn_ret = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_fn_ret = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_fn_node = cast(pointer(ast::AstNode), malloc(8192 * 8));
@@ -6650,6 +6700,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.glob_elem_sizes = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_arr_lens = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_type = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_tflags = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_struct_idx = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_count = 0;
 
@@ -6888,6 +6939,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                 dereference(cg.glob_sizes + gi) = node_type_size(address(cg), cp);
                 dereference(cg.glob_is_str + gi) = node_is_string_type(address(cg), cp);
                 dereference(cg.glob_type + gi) = node_type_tag(address(cg), cp);
+                dereference(cg.glob_tflags + gi) = cp.flags;
                 if (node_is_fn(cp) != 0) {
                     dereference(cg.glob_fn_ret + gi) = type_tok_tag(address(cg), cp.elem_tok);
                     dereference(cg.glob_fn_node + gi) = cp;

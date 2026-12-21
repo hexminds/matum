@@ -455,6 +455,10 @@ static Token *read_ident(Lexer *lex) {
     if (strcmp(buf, "new") == 0)    return token_new(TOK_NEW, buf, lex->line, start_col);
     if (strcmp(buf, "unsafe") == 0) return token_new(TOK_UNSAFE, buf, lex->line, start_col);
     if (strcmp(buf, "delete") == 0) return token_new(TOK_DELETE, buf, lex->line, start_col);
+    if (strcmp(buf, "ref") == 0)   return token_new(TOK_REF, buf, lex->line, start_col);
+    if (strcmp(buf, "mut") == 0)   return token_new(TOK_MUT, buf, lex->line, start_col);
+    if (strcmp(buf, "immut") == 0) return token_new(TOK_IMMUT, buf, lex->line, start_col);
+    if (strcmp(buf, "const") == 0) return token_new(TOK_CONST, buf, lex->line, start_col);
     return token_new(TOK_IDENT, buf, lex->line, start_col);
 }
 

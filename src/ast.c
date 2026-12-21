@@ -15,6 +15,7 @@ static int g_struct_cap = 0;
 static const ASTNode *g_missing_base_reported = NULL;
 
 static int struct_field_type_size(VarType t, const char *struct_name) {
+    t = type_strip_const(t);
     if (type_is_pointer(t)) return 8;
     if (type_is_fn(t)) return 8;   /* 函数指针字段（ADR-0026）：x64 指针宽度 */
     switch (t) {
@@ -224,6 +225,32 @@ int struct_registry_total_size(const char *struct_name) {
 
 const char *var_type_name(VarType t) {
     static char pointer_name[64];
+    /* const 可包住任意类型（const i32 / const pointer(T) / const ref(T)），
+     * 必须最先处理，否则会被内层 type_is_pointer/type_is_param 提前吃光。 */
+    if (type_is_const(t)) {
+        static char const_name[96];
+        snprintf(const_name, sizeof(const_name), "const %s",
+                 var_type_name(type_strip_const(t)));
+        return const_name;
+    }
+    if (type_is_ref(t)) {
+        static char ref_name[64];
+        snprintf(ref_name, sizeof(ref_name), "ref(%s)",
+                 var_type_name(type_pointee(t)));
+        return ref_name;
+    }
+    if (type_is_mref(t)) {
+        static char mref_name[64];
+        snprintf(mref_name, sizeof(mref_name), "mut ref(%s)",
+                 var_type_name(type_pointee(t)));
+        return mref_name;
+    }
+    if (type_is_pimmut(t)) {
+        static char pimmut_name[64];
+        snprintf(pimmut_name, sizeof(pimmut_name), "pointer(immut %s)",
+                 var_type_name(type_pointee(t)));
+        return pimmut_name;
+    }
     if (type_is_param(t)) {
         static char param_name[24];
         snprintf(param_name, sizeof(param_name), "T%d", type_param_index(t));
@@ -292,9 +319,36 @@ const char *var_type_name(VarType t) {
     }
 }
 
+VarType type_strip_const(VarType type) {
+    return (VarType)((int)type & ~TYPE_CONST_FLAG);
+}
+
+int type_is_const(VarType type) {
+    return (((int)type & TYPE_CONST_FLAG) != 0);
+}
+
+int type_is_ref(VarType type) {
+    return (((int)type & TYPE_REF_FLAG) != 0);
+}
+
+int type_is_mref(VarType type) {
+    return (((int)type & TYPE_MREF_FLAG) != 0);
+}
+
+int type_is_pimmut(VarType type) {
+    return (((int)type & TYPE_PIMMUT_FLAG) != 0);
+}
+
+int type_is_readonly_ptr(VarType type) {
+    type = type_strip_const(type);
+    return type_is_ref(type) || type_is_pimmut(type);
+}
+
 int type_is_pointer(VarType type) {
+    type = type_strip_const(type);
     return (((int)type & TYPE_POINTER_FLAG) != 0) ||
-           (((int)type & TYPE_PARAM_PTR_FLAG) != 0);
+           (((int)type & TYPE_PARAM_PTR_FLAG) != 0) ||
+           type_is_ref(type) || type_is_mref(type) || type_is_pimmut(type);
 }
 
 VarType type_make_pointer(VarType pointee) {
@@ -312,8 +366,14 @@ VarType type_make_pointer(VarType pointee) {
 }
 
 VarType type_pointee(VarType pointer_type) {
+    pointer_type = type_strip_const(pointer_type);
     if (type_is_param_ptr(pointer_type))
         return type_make_param(type_param_index(pointer_type));
+    /* ref(T) / mut ref(T) / pointer(immut T)：直接以低位内容为 pointee */
+    if (type_is_ref(pointer_type) || type_is_mref(pointer_type) ||
+        type_is_pimmut(pointer_type))
+        return (VarType)((int)pointer_type &
+                         ~(TYPE_REF_FLAG | TYPE_MREF_FLAG | TYPE_PIMMUT_FLAG));
     int depth = ((int)pointer_type >> TYPE_POINTER_DEPTH_SHIFT) & 0xFF;
     int base = (int)pointer_type & TYPE_POINTER_BASE_MASK;
     if (depth <= 1)
@@ -321,7 +381,24 @@ VarType type_pointee(VarType pointer_type) {
     return (VarType)(TYPE_POINTER_FLAG | ((depth - 1) << TYPE_POINTER_DEPTH_SHIFT) | base);
 }
 
+VarType type_make_ref(VarType pointee) {
+    return (VarType)((int)type_strip_const(pointee) | TYPE_REF_FLAG);
+}
+
+VarType type_make_mref(VarType pointee) {
+    return (VarType)((int)type_strip_const(pointee) | TYPE_MREF_FLAG);
+}
+
+VarType type_make_pimmut(VarType pointee) {
+    return (VarType)((int)type_strip_const(pointee) | TYPE_PIMMUT_FLAG);
+}
+
+VarType type_make_const(VarType t) {
+    return (VarType)((int)t | TYPE_CONST_FLAG);
+}
+
 int type_is_integer(VarType type) {
+    type = type_strip_const(type);
     switch (type) {
         case TYPE_INT:
         case TYPE_CHAR:
@@ -344,6 +421,7 @@ int type_is_integer(VarType type) {
 }
 
 int type_is_fn(VarType type) {
+    type = type_strip_const(type);
     return (((int)type & TYPE_FN_FLAG) != 0);
 }
 
@@ -358,10 +436,12 @@ int type_fn_sig(VarType type) {
 }
 
 int type_is_param(VarType type) {
+    type = type_strip_const(type);
     return (((int)type & (TYPE_PARAM_FLAG | TYPE_PARAM_PTR_FLAG)) == TYPE_PARAM_FLAG);
 }
 
 int type_is_param_ptr(VarType type) {
+    type = type_strip_const(type);
     return (((int)type & TYPE_PARAM_PTR_FLAG) != 0);
 }
 

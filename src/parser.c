@@ -1147,9 +1147,76 @@ static VarType parse_function_type(Parser *p, char **struct_name_out);
 /* type_spec = "int" | "char" | "void" | "bool" | "i8" | ... | "usize" | "isize" */
 static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
     TokenType t = current(p)->type;
+    if (t == TOK_CONST) {
+        Token *tok = advance(p);
+        VarType inner = parse_type_spec_with_struct(p, struct_name_out);
+        if (type_is_const(inner)) {
+            diag_error(p->path, tok->line, 0, "duplicate const qualifier");
+            p->had_error = 1;
+            return type_strip_const(inner);
+        }
+        return type_make_const(inner);
+    }
+    if (t == TOK_REF) {
+        Token *tok = advance(p);
+        expect(p, TOK_LPAREN, "(");
+        VarType pointee = parse_type_spec_with_struct(p, struct_name_out);
+        expect(p, TOK_RPAREN, ")");
+        if (type_is_fn(pointee)) {
+            diag_error(p->path, tok->line, 0,
+                       "reference to function type is not supported (nested function type)");
+            p->had_error = 1;
+            return TYPE_VOID;
+        }
+        return type_make_ref(pointee);
+    }
+    if (t == TOK_MUT) {
+        Token *tok = advance(p);
+        if (current(p)->type == TOK_REF) {
+            advance(p);
+            expect(p, TOK_LPAREN, "(");
+            VarType pointee = parse_type_spec_with_struct(p, struct_name_out);
+            expect(p, TOK_RPAREN, ")");
+            if (type_is_fn(pointee)) {
+                diag_error(p->path, tok->line, 0,
+                           "reference to function type is not supported (nested function type)");
+                p->had_error = 1;
+                return TYPE_VOID;
+            }
+            return type_make_mref(pointee);
+        }
+        diag_error(p->path, tok->line, 0, "expected ref after mut");
+        p->had_error = 1;
+        return TYPE_VOID;
+    }
+    if (t == TOK_IMMUT) {
+        Token *tok = advance(p);
+        diag_error(p->path, tok->line, 0, "immut is only allowed inside pointer(...)");
+        p->had_error = 1;
+        /* 继续解析以尽可能恢复，但类型无效 */
+        return parse_type_spec_with_struct(p, struct_name_out);
+    }
     if (t == TOK_POINTER) {
         Token *tok = advance(p);
         expect(p, TOK_LPAREN, "(");
+        if (current(p)->type == TOK_IMMUT) {
+            Token *immut_tok = advance(p);
+            if (current(p)->type == TOK_IMMUT) {
+                diag_error(p->path, immut_tok->line, 0, "duplicate immut qualifier");
+                p->had_error = 1;
+                advance(p);
+            }
+            /* 透传结构体名：pointer(immut ClassName) 记录指向的类名 */
+            VarType pointee = parse_type_spec_with_struct(p, struct_name_out);
+            expect(p, TOK_RPAREN, ")");
+            if (type_is_fn(pointee)) {
+                diag_error(p->path, tok->line, 0,
+                           "pointer to function type is not supported (nested function type)");
+                p->had_error = 1;
+                return TYPE_VOID;
+            }
+            return type_make_pimmut(pointee);
+        }
         /* 透传结构体名：pointer(ClassName) 记录指向的类名，便于 p.field 自动解引用 */
         VarType pointee = parse_type_spec_with_struct(p, struct_name_out);
         expect(p, TOK_RPAREN, ")");

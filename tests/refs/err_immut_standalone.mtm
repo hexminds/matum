@@ -1,0 +1,4 @@
+function main(): int {
+    let x: immut i32 = 5;
+    return x;
+}

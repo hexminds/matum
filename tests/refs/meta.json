@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "引用类型与 const 限定符",
+    "description": "ADR-0033 第一切片：ref(T)/mut ref(T)/pointer(immut T) 类型构造器与 const 限定符；ref(T)/pointer(immut T) 写透禁止、const 绑定重赋值禁止、pointer(T)→pointer(immut T) 隐式宽化与反向显式 cast，双前端文案一致"
+  },
+  "en": {
+    "name": "reference types and const qualifier",
+    "description": "ADR-0033 first slice: ref(T)/mut ref(T)/pointer(immut T) type constructors and const qualifier; write-through prohibition on ref(T)/pointer(immut T), const binding reassignment prohibition, pointer(T)→pointer(immut T) implicit widening with explicit cast back, diagnostics aligned across both frontends"
+  },
+  "order": 35
+}
