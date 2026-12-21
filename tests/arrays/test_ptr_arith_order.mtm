@@ -1,0 +1,54 @@
+// tests/arrays/test_ptr_arith_order.mtm — BUG-026/TC-0118：
+// 右操作数为指针/数组时，`int + pointer` / `int + array` 须缩放左侧整数（双前端一致），
+// 指针差 (i + p) - p 仍按指针元素大小求商。
+
+let g_arr: i32[4];
+let g_big: i64[3];
+let g_ptr: pointer(i32);
+let g_ptr64: pointer(i64);
+
+unsafe function main(): int {
+    let a: i32[4];
+    a[0] = 1;
+    a[1] = 2;
+    a[2] = 3;
+    a[3] = 4;
+
+    let i: i32 = 2;
+    println(dereference(i + a));
+
+    let p: pointer(i32) = address(a[0]);
+    println(dereference(i + p));
+
+    g_arr[0] = 10;
+    g_arr[1] = 20;
+    g_arr[2] = 30;
+    g_arr[3] = 40;
+    println(dereference(i + g_arr));
+
+    g_ptr = address(g_arr[0]);
+    println(dereference(i + g_ptr));
+
+    let b: i64[3];
+    b[0] = 7;
+    b[1] = 8;
+    b[2] = 9;
+    println(dereference(i + b));
+
+    let q: pointer(i64) = address(b[0]);
+    println(dereference(i + q));
+    println((i + q) - q);
+
+    g_big[0] = 100;
+    g_big[1] = 200;
+    g_big[2] = 300;
+    println(dereference(i + g_big));
+
+    g_ptr64 = address(g_big[0]);
+    println(dereference(i + g_ptr64));
+    println((i + g_ptr64) - g_ptr64);
+
+    let u: u32 = 2;
+    println(dereference(u + p));
+    return 0;
+}

@@ -1866,6 +1866,8 @@ unsafe function expr_pointee_base_size(cg: pointer(CodegenCtx), idx: i32): i32 {
         }
         return expr_pointee_base_size(cg, np.a);
     } elseif (np.kind == ast::AST_BINARY()) {
+        if (expr_ptr_depth(cg, np.a) > 0) { return expr_pointee_base_size(cg, np.a); }
+        if (expr_ptr_depth(cg, np.b) > 0) { return expr_pointee_base_size(cg, np.b); }
         return expr_pointee_base_size(cg, np.a);
     } elseif (np.kind == ast::AST_FIELD()) {
         let si: i32 = expr_struct_idx(cg, np.a);
@@ -1916,7 +1918,11 @@ unsafe function expr_base_type_tag(cg: pointer(CodegenCtx), idx: i32): i32 {
         let fi: i32 = resolve_func_call(cg, idx, 0);
         if (fi >= 0) { return tag_from_size(dereference(cg.fn_ret_elem_size + fi)); }
     }
-    if (np.kind == ast::AST_BINARY()) { return expr_base_type_tag(cg, np.a); }
+    if (np.kind == ast::AST_BINARY()) {
+        if (expr_ptr_depth(cg, np.a) > 0) { return expr_base_type_tag(cg, np.a); }
+        if (expr_ptr_depth(cg, np.b) > 0) { return expr_base_type_tag(cg, np.b); }
+        return expr_base_type_tag(cg, np.a);
+    }
     return tag_from_size(expr_pointee_size(cg, idx));
 }
 
@@ -3694,12 +3700,19 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         let ptr_d: i32 = expr_ptr_depth(cg, np.a);
         let ptr_db: i32 = expr_ptr_depth(cg, np.b);
         let p_scale: i32 = 1;
+        let scale_a: i32 = 1;
+        let scale_b: i32 = 1;
         let is_ptr_diff: i32 = 0;
         if (ptr_d > 0 && ptr_db > 0 && opk == tokens::TK_MINUS()) {
             p_scale = expr_pointee_size(cg, np.a);
             is_ptr_diff = 1;
         } elseif (ptr_d > 0 && (opk == tokens::TK_PLUS() || opk == tokens::TK_MINUS())) {
             p_scale = expr_pointee_size(cg, np.a);
+            scale_b = p_scale;
+        } elseif (ptr_db > 0 && opk == tokens::TK_PLUS()) {
+            /* BUG-026：指针在右侧（int + pointer/array）时缩放左侧整数。 */
+            p_scale = expr_pointee_size(cg, np.b);
+            scale_a = p_scale;
         }
 
         let ta: i32 = expr_type_tag(cg, np.a, null);
@@ -3761,18 +3774,23 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         }
 
         emit_expr(cg, np.a);
+        if (scale_a > 1) {
+            ab_str(ab, "    imul rax, ");
+            ab_int(ab, cast(i64, scale_a));
+            ab_ch(ab, 10);
+        }
         ab_str(ab, "    push rax\n");
         emit_expr(cg, np.b);
-        if (p_scale > 1 && is_ptr_diff == 0) {
+        if (scale_b > 1) {
             ab_str(ab, "    imul rax, ");
-            ab_int(ab, cast(i64, p_scale));
+            ab_int(ab, cast(i64, scale_b));
             ab_ch(ab, 10);
         }
         ab_str(ab, "    mov rcx, rax\n    pop rax\n");
 
         if (opk == tokens::TK_PLUS()) {
             ab_str(ab, "    add rax, rcx\n");
-            if (op_ty == TY_U32() && ptr_d == 0) { ab_str(ab, "    mov eax, eax\n"); }
+            if (op_ty == TY_U32() && ptr_d == 0 && ptr_db == 0) { ab_str(ab, "    mov eax, eax\n"); }
         }
         elseif (opk == tokens::TK_MINUS()) {
             ab_str(ab, "    sub rax, rcx\n");
@@ -3780,7 +3798,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 ab_str(ab, "    cqo\n    mov rcx, ");
                 ab_int(ab, cast(i64, p_scale));
                 ab_str(ab, "\n    idiv rcx\n");
-            } elseif (op_ty == TY_U32() && ptr_d == 0) {
+            } elseif (op_ty == TY_U32() && ptr_d == 0 && ptr_db == 0) {
                 ab_str(ab, "    mov eax, eax\n");
             }
         }

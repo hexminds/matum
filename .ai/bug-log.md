@@ -468,8 +468,11 @@
 - **判定**：**代码缺陷**（既有通用指针算术缺陷，与 BUG-025 的数组 decay 无关：BUG-025 修复前 `p + i` 正常但 `i + p` 同样错误）。C11 将加法按可交换处理，只缩放整数侧；L2 未判断哪一侧是指针。
 - **影响**：低～中。仅命中 `int + pointer` / `int + array` 写法；既有测试与编译源码多用 `ptr + int`，未暴露。修复需按操作数实际指针深度决定缩放左或右操作数，并同步 `p_scale` 的取地址来源。
 - **建议修法**：发射 `AST_BINARY` 时记录哪侧为指针（`ptr_d > 0` 对应 `np.a`，否则 `np.b`），仅对整数侧乘 `p_scale`；指针差仍按左操作数取 `p_scale`。新开任务卡补双前端对拍用例（`i + p`、`i + a`、局部/全局）并复验 L2 固定点。
-- **状态**：`Open`
-- **关联**：TC-0117（回归探针发现）、BUG-025、FR-33
+- **修法**：`AST_BINARY` 记录缩放侧（`scale_a`/`scale_b`）：左指针 `+`/`-` 缩放右整数、右指针 `+` 缩放左整数、指针差不缩放改为事后求商；`u32` 零扩展加 `ptr_db == 0`；`expr_pointee_base_size`/`expr_base_type_tag` 遇到 `AST_BINARY` 选择指针侧。
+- **状态**：`Fixed`（TC-0118，`2026-12-21T23:27:12+08:00`）
+- **修复**：`compiler/src/codegen_x64.mtm` 按上述修法落地；新增 `tests/arrays/test_ptr_arith_order.mtm`（局部/全局 `i32` 数组与 `pointer(i32)`、局部/全局 `i64` 数组与 `pointer(i64)`、`(i + q) - q`、`u32 + pointer`）。红阶段 L2 arrays 6/7、输出 `131072 131072 1310720 1310720 0 0 0 0 0 0 131072`；绿阶段 C11/L2 双端 7/7、输出 `3 3 30 30 9 9 2 300 300 2 3`；`verify.ps1` 469/469；L2 固定点 12 模块一致；L2 全量 408/427（19 条既有失败，无新增）。
+- **遗留**：`int - pointer` C11 报 `unsupported pointer operation`，L2 仍不诊断（范围外未改）。
+- **关联**：TC-0117（回归探针发现）、TC-0118（修复）、BUG-025、FR-33、FR-08
 
 ---
 
@@ -477,7 +480,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-021、BUG-026 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-022、BUG-023、BUG-024、BUG-025 |
+| `Open` | BUG-021 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
