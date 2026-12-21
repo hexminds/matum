@@ -275,6 +275,7 @@ public struct StructReg {
     m_ret_sidx: pointer(i32);
     m_ret_ptr_depth: pointer(i32);
     m_ret_type: pointer(i32);
+    m_ret_elem_size: pointer(i32);
     m_count: i32;
     imp_src_mod: pointer(i32);
     imp_offs: pointer(i32);
@@ -332,6 +333,7 @@ public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
     sr.m_ret_sidx = cast(pointer(i32), malloc(512 * 4));
     sr.m_ret_ptr_depth = cast(pointer(i32), malloc(512 * 4));
     sr.m_ret_type = cast(pointer(i32), malloc(512 * 4));
+    sr.m_ret_elem_size = cast(pointer(i32), malloc(512 * 4));
     sr.m_count = 0;
     sr.imp_src_mod = cast(pointer(i32), malloc(256 * 4));
     sr.imp_offs = cast(pointer(i32), malloc(256 * 4));
@@ -385,6 +387,7 @@ public unsafe function struct_reg_free(sr: pointer(StructReg)): void {
     if (sr.m_ret_sidx != null) { free(cast(pointer(byte), sr.m_ret_sidx)); }
     if (sr.m_ret_ptr_depth != null) { free(cast(pointer(byte), sr.m_ret_ptr_depth)); }
     if (sr.m_ret_type != null) { free(cast(pointer(byte), sr.m_ret_type)); }
+    if (sr.m_ret_elem_size != null) { free(cast(pointer(byte), sr.m_ret_elem_size)); }
     if (sr.imp_src_mod != null) { free(cast(pointer(byte), sr.imp_src_mod)); }
     if (sr.imp_offs != null) { free(cast(pointer(byte), sr.imp_offs)); }
     if (sr.imp_lens != null) { free(cast(pointer(byte), sr.imp_lens)); }
@@ -1225,6 +1228,7 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                         dereference(sr.m_ret_sidx + mi) = mrsi;
                         dereference(sr.m_ret_ptr_depth + mi) = mp.ptr_depth;
                         dereference(sr.m_ret_type + mi) = node_type_tag(address(cg), mp);
+                        dereference(sr.m_ret_elem_size + mi) = node_base_elem_size(address(cg), mp);
                         sr.m_count = mi + 1;
                     }
                     mc = mp.next;
@@ -1279,6 +1283,7 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                 dereference(sr.m_ret_sidx + mi) = frsi;
                 dereference(sr.m_ret_ptr_depth + mi) = cp.ptr_depth;
                 dereference(sr.m_ret_type + mi) = node_type_tag(address(cg), cp);
+                dereference(sr.m_ret_elem_size + mi) = node_base_elem_size(address(cg), cp);
                 sr.m_count = mi + 1;
             }
         } elseif (cp.kind == ast::AST_VAR_DECL()) {
@@ -2820,6 +2825,29 @@ unsafe function resolve_method_lit(cg: pointer(CodegenCtx), sidx: i32, name: Str
     return -1;
 }
 
+/* TC-0123 / BUG-032: resolve return contract for unqualified cross-unit calls.
+ * Local names are searched first; when none match, look up the unique entry in
+ * the StructReg-derived external function table (index >= fn_local_count,
+ * fn_owner_sidx < 0, fn_nodes < 0). One hit returns that entry so the call site
+ * reuses the local sret / return-type paths; zero or several hits return -1. */
+unsafe function resolve_extern_sr_func(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    if (cg.sr == null) { return -1; }
+    let hit: i32 = -1;
+    let hits: i32 = 0;
+    let i: i32 = cg.fn_local_count;
+    while (i < cg.fn_count) {
+        if (dereference(cg.fn_owner_sidx + i) < 0 &&
+            dereference(cg.fn_nodes + i) < 0 &&
+            fn_name_eq(cg, i, off, len) != 0) {
+            hit = i;
+            hits = hits + 1;
+        }
+        i = i + 1;
+    }
+    if (hits == 1) { return hit; }
+    return -1;
+}
+
 unsafe function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_err: i32): i32 {
     if (call_idx < 0) { return -1; }
     let call_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, call_idx);
@@ -2870,7 +2898,7 @@ unsafe function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_e
         }
         i = i + 1;
     }
-    if (overload_count == 0) { return -1; }
+    if (overload_count == 0) { return resolve_extern_sr_func(cg, cname_off, cname_len); }
     if (overload_count == 1) {
         if (emit_err != 0) {
             let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, dereference(cg.fn_nodes + single_match));
@@ -7674,7 +7702,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
             dereference(cg.fn_nodes + fi) = -1;
             dereference(cg.fn_ret_type + fi) = dereference(use_sr.m_ret_type + mi_imp);
             dereference(cg.fn_ret_ptr_depth + fi) = dereference(use_sr.m_ret_ptr_depth + mi_imp);
-            dereference(cg.fn_ret_elem_size + fi) = 8;
+            dereference(cg.fn_ret_elem_size + fi) = dereference(use_sr.m_ret_elem_size + mi_imp);
             dereference(cg.fn_is_overloaded + fi) = 0;
             if (m_si < 0) {
                 dereference(cg.fn_owner_sidx + fi) = -1;

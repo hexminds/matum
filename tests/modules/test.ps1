@@ -26,6 +26,13 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "3`n7`n11`n3`n9"
     }
+    # TC-0123 / BUG-032: 无别名 import 跨单元结构体按值返回（sret 契约）
+    @{
+        Name     = "modules/test_struct_return_cross_module"
+        File     = "tests/modules/test_struct_return_cross_module.mtm"
+        Type     = "run"
+        ExpectOutput = "3`n5`n7`n13`n11`n22"
+    }
     @{
         Name     = "modules/test_private_access"
         File     = "tests/modules/test_private_access.mtm"

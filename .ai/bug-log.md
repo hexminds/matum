@@ -555,12 +555,12 @@
 - **位置**：`compiler/src/main.mtm`（分单元编译，`.mtmi` 只写不读）、`compiler/src/codegen_x64.mtm`（跨单元调用点无被调函数签名）
 - **现象**：
   1. 导出泛型函数跨模块调用：`probe_use_mod.mtm` 用 L2 编译报 `tatum-link: error[LK005]: undefined symbol 'arena_alloc'`（模板仅在本单元登记，调用方单元未实例化/发射实例）。
-  2. 跨模块结构体按值返回：`module demo.lib3; export struct Box ...; export function make(v: i32): Box`，调用方 `let b: Box = make(7);` 编译链接成功但运行段错误（生成汇编显示调用方按普通单参约定 `mov rcx, 7` 调用，被调方 `make` 把 `rcx` 当隐藏 sret 指针、`rdx` 当 `v`，返回写向非法地址）。同型结构体按值**传参**与标量返回正常。
+  2. 跨模块结构体按值返回：`module demo.lib3; export struct Box ...; export function make(v: i32): Box`，调用方 `let b: Box = make(7);` 编译链接成功但运行段错误（生成汇编显示调用方按普通单参约定 `mov rcx, 7` 调用，被调方 `make` 把 `rcx` 当隐藏 sret 指针、`rdx` 当 `v`，返回写向非法地址）。同型结构体按值**传参**与标量返回正常。**（第二例已修复：TC-0123）**
 - **判定**：**代码缺陷**（L2 多模块编译契约缺口）。分单元编译但无被调方签名元数据交换（`.mtmi` 仅写出未读取），调用方按未知外部函数约定降级。
 - **影响**：中。阻塞 `alloc` 层模块化参考实现（跨模块 trait + `Result` 结构体返回）在 L2 的等价验收（I-05）；simple 跨模块标量/结构体传参正常。
-- **修法**：L2 跨单元读取 `.mtmi`（或等价签名表）获取导出函数返回/参数结构体契约并用于调用点 lowering；导出泛型模板需在调用方单元实例化。另开任务卡处理。
-- **状态**：`Open`
-- **关联**：TC-0122（发现于第二刀调研）、FR-33、FR-29、I-05
+- **修法**：第二例已在 TC-0123 修复——L2 在 `StructReg` 派生的外部函数表内按名解析唯一命中项（`resolve_extern_sr_func`），复用本地函数的 sret 返回契约路径（`has_sret`/sret 槽位尺寸/返回结构体索引/返回类型标签/`ab_fn_sym` 符号发射），无需读 `.mtmi`；第一例导出泛型模板仍需在调用方单元实例化，另开任务卡处理。
+- **状态**：`Open`（第二例已修复：TC-0123；第一例导出泛型跨模块实例化仍 Open）
+- **关联**：TC-0122（发现于第二刀调研）、TC-0123（第二例修复）、FR-33、FR-29、I-05
 
 ---
 

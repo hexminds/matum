@@ -1,0 +1,17 @@
+// TC-0123 / BUG-032：无别名 import 的跨单元结构体按值返回（sret 契约）
+module app;
+
+import "ret_byvalue_lib.mtm";
+
+function main(): int {
+    let b: Box = make_box(3, 5);
+    print(b.v);
+    print(b.w);
+    let c: Box = bump(b, 4);
+    print(c.v);
+    print(c.w);
+    let d: Box = bump(make_box(1, 2), 10);
+    print(d.v);
+    print(d.w);
+    return 0;
+}

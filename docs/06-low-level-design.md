@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.37
+version: 0.38
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-22
@@ -140,7 +140,7 @@ source_of_truth: true
 | `class` | 同 struct + 单继承前缀布局 | 同上 | 值类型语义；`new` 返回 `pointer(Class)` |
 | `enum` | 4 | 4 | 有符号整数，`to_number` 转 `int` |
 | `function(T1,...): R`（ADR-0026） | 8 | 8 | 指针宽度的受限函数值；只为类型位置，不捕获环境；`R` 允许基础标量、`struct` 名与 `pointer(T)` 复合类型（双前端同口径，TC-0111）；v1 禁止嵌套函数类型/可变参数/`type` 别名/重载自动消歧；可与 `pointer(byte)`/`pointer(u8)` 显式 `cast` 往返，8086-rom 显式拒绝 |
-| `trait` 声明与参数化 `Result(T,E)`（ADR-0034 / ADR-0035） | 无运行期布局 | 无运行期布局 | 语法 `trait Name { function m(...): R; }`：第一个参数隐含为「实现类型」（不写 `Self`），方法签名以分号结尾无函数体；实现方以普通函数提供签名匹配的实现；泛型函数类型参数表用 `A: TraitName` 标注约束，`irgen` 建 trait 签名族注册表并在单态化时校验具体类型提供「声明签名前补实现类型参数」后完全匹配的函数；v1 仅静态单态化分派，实例符号沿用 `__T<hash>`，调用点解析为具体实现的直接 `call`，无虚表/RTTI/`call.indirect`；`Result(T,E)` 用 ADR-0028 参数化 struct 别名表达（错误码暂用 `i32`）；动态擦除不在 v1（须先复审 ADR-0028）。第一刀已实现 trait 声明/约束/校验/静态分派；第二刀（TC-0122）补全 `Allocator` 完整签名族（`alloc_raw` + `free_raw`/Sized Free）校验、重复 trait 名诊断与纯用户态 `Arena` 参考实现样例（单文件测试夹具）；`alloc` 层标准库模块与容器迁移尚未实现（跨模块缺口见 BUG-031/032） |
+| `trait` 声明与参数化 `Result(T,E)`（ADR-0034 / ADR-0035） | 无运行期布局 | 无运行期布局 | 语法 `trait Name { function m(...): R; }`：第一个参数隐含为「实现类型」（不写 `Self`），方法签名以分号结尾无函数体；实现方以普通函数提供签名匹配的实现；泛型函数类型参数表用 `A: TraitName` 标注约束，`irgen` 建 trait 签名族注册表并在单态化时校验具体类型提供「声明签名前补实现类型参数」后完全匹配的函数；v1 仅静态单态化分派，实例符号沿用 `__T<hash>`，调用点解析为具体实现的直接 `call`，无虚表/RTTI/`call.indirect`；`Result(T,E)` 用 ADR-0028 参数化 struct 别名表达（错误码暂用 `i32`）；动态擦除不在 v1（须先复审 ADR-0028）。第一刀已实现 trait 声明/约束/校验/静态分派；第二刀（TC-0122）补全 `Allocator` 完整签名族（`alloc_raw` + `free_raw`/Sized Free）校验、重复 trait 名诊断与纯用户态 `Arena` 参考实现样例（单文件测试夹具）；`alloc` 层标准库模块与容器迁移尚未实现（跨模块缺口见 BUG-031 与 BUG-032 第一例；BUG-032 第二例跨模块结构体按值返回 sret 已由 TC-0123 修复） |
 
 **契约**：`size(T)` 与字段偏移在降级阶段一次算定并写入 IR，发射阶段不得重算（I-03）。
 

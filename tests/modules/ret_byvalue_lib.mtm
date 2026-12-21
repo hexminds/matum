@@ -1,0 +1,20 @@
+module retbyvalue.lib;
+
+struct Box {
+    v: int;
+    w: int;
+}
+
+export function make_box(v: int, w: int): Box {
+    let b: Box;
+    b.v = v;
+    b.w = w;
+    return b;
+}
+
+export function bump(b: Box, d: int): Box {
+    let r: Box;
+    r.v = b.v + d;
+    r.w = b.w + d * 2;
+    return r;
+}
