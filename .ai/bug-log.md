@@ -621,7 +621,7 @@
 - **修法**：C11 前端 `src/parser.c` 在 `parse_primary` 数组下标后缀后补上 `.field` 成员访问链，并在 `parse_assign_or_call` 数组元素赋值处补上 `.field` 字段赋值链；同时补全后端类型推导链 `src/ir/irgen.c`：全局/局部数组登记表新增结构体元素名存储、`expr_struct_name_cx` 与 `lower_struct_base` 新增 `AST_ARRAY_ACCESS` 分支、`lower_global_array`/`lower_array_decl` 记录 `var_struct_name`、`ast.c` 克隆 `AST_ARRAY_DECL` 的 `var_struct_name`。
 - **复现**：`struct Rec { p: pointer(byte); n: int; }`、`let g_rec: Rec[4];`、`g_rec[i].p = ...;` 用 `build\matumc.exe` 编译报 `expected =, got '.'`。
 - **状态**：`Fixed`（`2026-12-22T12:00:00+08:00`）
-- **修复**：按上述修法落地后，`build\matumc.exe` 可解析并正确生成 `arr[i].field` 存取代码；移除 `tests/arrays/test_global_struct_array.mtm` 的 `SkipCompiler = "matumc"` 标记，C11/L2 双前端均通过（输出 `11 13`）；`tests/arrays` C11 9/9（此前 8/8 + 1 例 skip）。
+- **修复**：按上述修法落地后，`build\matumc.exe` 可解析并正确生成 `arr[i].field` 存取代码；移除 `tests/arrays/test_global_struct_array.mtm` 的 `SkipCompiler = "matumc"` 标记，C11/L2 双前端均通过（输出 `11 13`）；新增 `tests/arrays/test_local_struct_array.mtm` 覆盖局部结构体数组字段存取（C11/L2 双前端均通过，输出 `7 103`）；`tests/arrays` 10/10。
 - **关联**：BUG-034、BUG-035、TC-0124
 
 ---

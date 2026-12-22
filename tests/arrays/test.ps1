@@ -1,4 +1,4 @@
-﻿# tests/arrays/test.ps1 — Array, buffer, memory, pointer tests
+# tests/arrays/test.ps1 — Array, buffer, memory, pointer tests
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""
@@ -67,6 +67,12 @@ $TestCases = @(
         File     = "tests/arrays/test_global_struct_array.mtm"
         Type     = "run"
         ExpectOutput = "11`n13"
+    }
+    @{
+        Name     = "arrays/test_local_struct_array"
+        File     = "tests/arrays/test_local_struct_array.mtm"
+        Type     = "run"
+        ExpectOutput = "7`n103"
     }
 )
 

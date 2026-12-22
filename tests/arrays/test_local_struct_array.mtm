@@ -1,0 +1,26 @@
+// 局部结构体数组字段存取回归（BUG-036）：
+// 局部数组 arr[i].field 的解析、类型推导与字段偏移寻址必须全链路正确，
+// 与全局结构体数组（test_global_struct_array.mtm）对拍。
+struct Rec {
+    p: pointer(byte);
+    n: int;
+}
+
+unsafe function main(): int {
+    let buf: byte[8];
+    buf[0] = 0;
+    let arr: Rec[4];
+    let i: int = 0;
+    while (i < 4) {
+        arr[i].p = address(buf[0]);
+        arr[i].n = i + 100;
+        i = i + 1;
+    }
+    let rp: pointer(byte) = arr[3].p;
+    dereference(rp) = 7;
+    let v: int = cast(int, buf[0]);
+    print(v);
+    let rn: int = arr[3].n;
+    print(rn);
+    return 0;
+}
