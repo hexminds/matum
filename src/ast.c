@@ -1460,6 +1460,7 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
         case AST_ARRAY_DECL:
             n->array_name = safe_strdup(node->array_name);
             n->array_size = node->array_size;
+            n->var_struct_name = subst_struct_name(node->var_type, node->var_struct_name, args, argc);
             break;
 
         case AST_ASSIGN:

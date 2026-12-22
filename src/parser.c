@@ -1062,6 +1062,14 @@ static ASTNode *parse_primary(Parser *p) {
                 ast_free(result);
                 result = ast_new_array_access(base_name, index);
             }
+
+            /* 数组访问后的字段访问链：arr[i].field[.field...]（BUG-036） */
+            while (current(p)->type == TOK_DOT) {
+                advance(p); /* 吞掉 . */
+                Token *field = expect(p, TOK_IDENT, "field name");
+                result = at_line(ast_new_field_access(result, field->literal),
+                                 field->line);
+            }
         }
 
         /* 函数调用: func(args) */
@@ -1580,10 +1588,10 @@ static ASTNode *parse_var_decl(Parser *p) {
 
     /* 数组声明: let IDENT : type [N] */
     if (current(p)->type == TOK_LBRACKET) {
-        free(struct_name);
         if (type == TYPE_STRING) {
             diag_error(p->path, current(p)->line, 0, "String arrays are not supported");
             p->had_error = 1;
+            free(struct_name);
             return NULL;
         }
         advance(p); /* 吞掉 [ */
@@ -1591,7 +1599,13 @@ static ASTNode *parse_var_decl(Parser *p) {
         int size = (int)parse_int_literal(size_tok->literal);
         expect(p, TOK_RBRACKET, "]");
         expect(p, TOK_SEMICOLON, ";");
-        return at_line(ast_new_array_decl(type, name->literal, size), name->line);
+        ASTNode *decl = at_line(ast_new_array_decl(type, name->literal, size),
+                                name->line);
+        if (type == TYPE_STRUCT && struct_name)
+            decl->var_struct_name = struct_name;
+        else
+            free(struct_name);
+        return decl;
     }
 
     /* 普通变量声明 */
@@ -1649,12 +1663,33 @@ static ASTNode *parse_assign_or_call(Parser *p) {
         return ast_new_expr_stmt(call);
     }
 
-    /* 数组元素赋值: arr[idx] = expr */
+    /* 数组元素赋值: arr[idx] = expr
+       数组元素字段赋值: arr[i].field[.field...] = expr（BUG-036） */
     if (peek_token(p)->type == TOK_LBRACKET) {
         advance(p); /* 吞掉 IDENT */
         advance(p); /* 吞掉 [ */
         ASTNode *index = parse_expr(p);
         expect(p, TOK_RBRACKET, "]");
+
+        /* 数组元素后的字段访问链 */
+        if (current(p)->type == TOK_DOT) {
+            ASTNode *obj = at_line(ast_new_array_access(name->literal, index),
+                                   name->line);
+            while (current(p)->type == TOK_DOT) {
+                advance(p); /* 吞掉 . */
+                Token *field = expect(p, TOK_IDENT, "field name");
+                if (current(p)->type != TOK_DOT) {
+                    /* 最终字段赋值: arr[i].field = expr */
+                    expect(p, TOK_ASSIGN, "=");
+                    ASTNode *expr = parse_expr(p);
+                    expect(p, TOK_SEMICOLON, ";");
+                    return at_line(ast_new_field_assign(obj, field->literal, expr),
+                                   field->line);
+                }
+                obj = at_line(ast_new_field_access(obj, field->literal), field->line);
+            }
+        }
+
         expect(p, TOK_ASSIGN, "=");
         ASTNode *expr = parse_expr(p);
         expect(p, TOK_SEMICOLON, ";");
@@ -2383,10 +2418,10 @@ ASTNode *parser_parse_program(Parser *p) {
             VarType vtype = parse_type_spec_with_struct(p, &struct_name);
             ASTNode *decl = NULL;
             if (current(p)->type == TOK_LBRACKET) {
-                free(struct_name);
                 if (vtype == TYPE_STRING) {
                     diag_error(p->path, current(p)->line, 0, "String arrays are not supported");
                     p->had_error = 1;
+                    free(struct_name);
                     return program;
                 }
                 advance(p);
@@ -2395,6 +2430,10 @@ ASTNode *parser_parse_program(Parser *p) {
                 decl = at_line(ast_new_array_decl(vtype, var_name->literal,
                                                   (int)parse_int_literal(size_token->literal)),
                                var_name->line);
+                if (vtype == TYPE_STRUCT && struct_name)
+                    decl->var_struct_name = struct_name;
+                else
+                    free(struct_name);
             } else {
                 ASTNode *init = NULL;
                 if (current(p)->type == TOK_ASSIGN) {
@@ -2499,10 +2538,10 @@ ASTNode *parser_parse_program(Parser *p) {
             VarType vtype = parse_type_spec_with_struct(p, &struct_name);
 
             if (current(p)->type == TOK_LBRACKET) {
-                free(struct_name);
                 if (vtype == TYPE_STRING) {
                     diag_error(p->path, current(p)->line, 0, "String arrays are not supported");
                     p->had_error = 1;
+                    free(struct_name);
                     return program;
                 }
                 advance(p);
@@ -2511,6 +2550,10 @@ ASTNode *parser_parse_program(Parser *p) {
                 ASTNode *adecl = at_line(ast_new_array_decl(vtype, var_name->literal,
                                                             (int)parse_int_literal(size_token->literal)),
                                          var_name->line);
+                if (vtype == TYPE_STRUCT && struct_name)
+                    adecl->var_struct_name = struct_name;
+                else
+                    free(struct_name);
                 ast_add_stmt(program, adecl);
             } else {
                 ASTNode *init = NULL;

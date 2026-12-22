@@ -71,6 +71,8 @@ static int  g_global_array_count = 0;
 static int  g_global_array_cap = 0;
 static VarType *g_global_array_types = NULL;
 static int  g_global_array_types_cap = 0;
+static char (*g_global_array_struct_names)[64] = NULL;
+static int  g_global_array_struct_names_cap = 0;
 static char (*g_global_strings)[64] = NULL;
 static int  g_global_string_count = 0;
 static int  g_global_string_cap = 0;
@@ -270,10 +272,14 @@ static void add_global_var_named(const char *name, VarType vt, const char *struc
     g_global_var_count++;
 }
 
-static void add_global_array_named(const char *name, VarType vt) {
+static void add_global_array_named(const char *name, VarType vt, const char *struct_name) {
     for (int i = 0; i < g_global_array_count; i++) {
         if (strcmp(g_global_arrays[i], name) == 0) {
             g_global_array_types[i] = vt;
+            if (vt == TYPE_STRUCT && struct_name)
+                snprintf(g_global_array_struct_names[i], 64, "%s", struct_name);
+            else
+                g_global_array_struct_names[i][0] = '\0';
             return;
         }
     }
@@ -282,9 +288,24 @@ static void add_global_array_named(const char *name, VarType vt) {
     g_global_array_types = (VarType *)grow_array(g_global_array_types,
                                                  &g_global_array_types_cap,
                                                  g_global_array_count + 1, sizeof(VarType));
+    g_global_array_struct_names = (char (*)[64])grow_array(
+        g_global_array_struct_names, &g_global_array_struct_names_cap,
+        g_global_array_count + 1, 64);
     snprintf(g_global_arrays[g_global_array_count], 64, "%s", name);
     g_global_array_types[g_global_array_count] = vt;
+    if (vt == TYPE_STRUCT && struct_name)
+        snprintf(g_global_array_struct_names[g_global_array_count], 64, "%s", struct_name);
+    else
+        g_global_array_struct_names[g_global_array_count][0] = '\0';
     g_global_array_count++;
+}
+
+static const char *find_global_array_struct_name(const char *name) {
+    for (int i = 0; i < g_global_array_count; i++) {
+        if (strcmp(g_global_arrays[i], name) == 0)
+            return g_global_array_struct_names[i][0] ? g_global_array_struct_names[i] : NULL;
+    }
+    return NULL;
 }
 
 static void add_enum_constant_named(const char *name, int value) {
@@ -543,7 +564,8 @@ static void collect_symbols(ASTNode *program) {
             else
                 add_name(&g_externs, &g_extern_count, &g_extern_cap, stmt->func_name);
         } else if (stmt->type == AST_ARRAY_DECL) {
-            add_global_array_named(stmt->array_name, stmt->var_type);
+            add_global_array_named(stmt->array_name, stmt->var_type,
+                                   stmt->var_struct_name);
         } else if (stmt->type == AST_VAR_DECL) {
             add_global_var_named(stmt->var_name, stmt->var_type, stmt->var_struct_name);
             if (stmt->var_type == TYPE_STRING)
@@ -773,6 +795,7 @@ static void hidden_name(GenCtx *cx, const char *prefix, char *out, size_t out_si
 
 static VarType expr_type_cx(GenCtx *cx, ASTNode *node);
 static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node);
+static IrOperand array_place_operand(GenCtx *cx, const char *name);
 static int expr_is_string_cx(GenCtx *cx, ASTNode *node);
 static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call);
 static ASTNode *resolve_method_call(GenCtx *cx, const ASTNode *call);
@@ -794,6 +817,12 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node) {
         if (v)
             return v->struct_name[0] ? v->struct_name : NULL;
         return find_global_var_struct_name(node->value);
+    }
+    if (node->type == AST_ARRAY_ACCESS) {
+        GenLocal *v = gen_find_local(cx, node->array_access_name);
+        if (v)
+            return v->struct_name[0] ? v->struct_name : NULL;
+        return find_global_array_struct_name(node->array_access_name);
     }
     if (node->type == AST_FIELD_ACCESS) {
         const char *obj_struct = expr_struct_name_cx(cx, node->field_object);
@@ -1496,6 +1525,32 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
         IrOperand dst = emit_lea(cx, place, gpt,
                                  find_global_var_struct_name(node->value));
         ssa_emit_lea(cx, node->value, gpt);
+        return dst;
+    }
+    if (node->type == AST_ARRAY_ACCESS) {
+        /* arr[i] 作为结构体基址：取数组元素地址（BUG-036） */
+        const char *elem_struct = expr_struct_name_cx(cx, node);
+        IrOperand idx = lower_expr(cx, node->array_access_index);
+        SsaValue ssa_idx = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+        VarType elem = expr_type_cx(cx, node);
+        IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(elem), elem_struct);
+        IrInstr *in = ir_emit(cx->fn, IR_ELEM_ADDR);
+        in->dst = dst;
+        in->a = idx;
+        in->c = array_place_operand(cx, node->array_access_name);
+        in->type = elem;
+        in->imm = (elem == TYPE_STRUCT && elem_struct)
+            ? type_size_named(elem, elem_struct) : type_size(elem);
+        if (cx->ssa_on && ssa_value_valid(ssa_idx)) {
+            SsaValue base_v = ssa_value_new(g_ssa_prog, type_make_pointer(elem),
+                                            node->array_access_name);
+            SsaValue res = ssa_value_new(g_ssa_prog, type_make_pointer(elem),
+                                         ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_ELEM_ADDR, "elem_addr",
+                                type_make_pointer(elem), res, 1,
+                                base_v, ssa_idx, 1, 0, 0);
+            cx->ssa_last = res;
+        }
         return dst;
     }
     if (node->type == AST_FIELD_ACCESS) {
@@ -3256,8 +3311,8 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
 }
 
 static void lower_array_decl(GenCtx *cx, ASTNode *node) {
-    gen_add_local_ex(cx, node->array_name, node->var_type, NULL, 1, 0, 0,
-                     node->array_size, 1);
+    gen_add_local_ex(cx, node->array_name, node->var_type, node->var_struct_name,
+                     1, 0, 0, node->array_size, 1);
 }
 
 static void lower_assign(GenCtx *cx, ASTNode *node) {
@@ -4062,6 +4117,7 @@ static void lower_global_array(ASTNode *stmt, int from_input) {
     IrGlobal *g = ir_add_global(P, stmt->array_name, IRG_ARRAY);
     g->from_input = from_input;
     g->type = stmt->var_type;
+    g->struct_name = stmt->var_struct_name;
     g->array_size = stmt->array_size;
 }
 

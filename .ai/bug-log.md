@@ -618,9 +618,10 @@
 - **现象**：`g_rec[i].p = ...`、`g_rec[0].n = ...`、`print(g_rec[3].n)` 等结构体数组元素字段存取在 C11 前端报 `expected =, got '.'` 解析错误（字面量下标与变量下标均失败）；L2 前端（`bootstrap\l2_stage3.exe`）可正常解析并生成正确代码。
 - **判定**：**C11 前端能力缺口**（解析器缺陷，非 L2 代码生成）。C11 解析器不支持「数组下标后接成员访问」`arr[idx].field`；L2 与语言契约支持该语法。
 - **影响**：低。当前无既有测试用例依赖 `arr[i].field`；仅 BUG-035 新增回归用例 `tests/arrays/test_global_struct_array.mtm` 需要该语法，已通过测试套件 `SkipCompiler = "matumc"` 机制在 C11 下跳过。修复前 C11 前端对结构体数组字段存取的源码均无法编译。
-- **修法**（范围外，未实施）：C11 解析器在解析数组下标后缀表达式后支持 `.field` 成员访问。
+- **修法**：C11 前端 `src/parser.c` 在 `parse_primary` 数组下标后缀后补上 `.field` 成员访问链，并在 `parse_assign_or_call` 数组元素赋值处补上 `.field` 字段赋值链；同时补全后端类型推导链 `src/ir/irgen.c`：全局/局部数组登记表新增结构体元素名存储、`expr_struct_name_cx` 与 `lower_struct_base` 新增 `AST_ARRAY_ACCESS` 分支、`lower_global_array`/`lower_array_decl` 记录 `var_struct_name`、`ast.c` 克隆 `AST_ARRAY_DECL` 的 `var_struct_name`。
 - **复现**：`struct Rec { p: pointer(byte); n: int; }`、`let g_rec: Rec[4];`、`g_rec[i].p = ...;` 用 `build\matumc.exe` 编译报 `expected =, got '.'`。
-- **状态**：`Open`
+- **状态**：`Fixed`（`2026-12-22T12:00:00+08:00`）
+- **修复**：按上述修法落地后，`build\matumc.exe` 可解析并正确生成 `arr[i].field` 存取代码；移除 `tests/arrays/test_global_struct_array.mtm` 的 `SkipCompiler = "matumc"` 标记，C11/L2 双前端均通过（输出 `11 13`）；`tests/arrays` C11 9/9（此前 8/8 + 1 例 skip）。
 - **关联**：BUG-034、BUG-035、TC-0124
 
 ---
@@ -629,7 +630,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-036 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035 |
+| `Open` | （无） |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

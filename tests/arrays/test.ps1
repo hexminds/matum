@@ -67,7 +67,6 @@ $TestCases = @(
         File     = "tests/arrays/test_global_struct_array.mtm"
         Type     = "run"
         ExpectOutput = "11`n13"
-        SkipCompiler = "matumc"
     }
 )
 
