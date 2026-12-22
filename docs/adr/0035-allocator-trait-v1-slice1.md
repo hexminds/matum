@@ -1,7 +1,7 @@
 ---
 title: 显式分配器 v1 第一刀：trait 声明、签名注册与静态单态化分派
 adr_id: ADR-0035
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-22
@@ -27,7 +27,7 @@ source_of_truth: false
 以下为已核实事实：
 
 1. ADR-0034（Accepted，0.2）冻结 v1 契约：`Allocator` trait + 静态单态化分派；动态擦除不在 v1，须先复审 ADR-0028。决策 1 明确"最终语法细节由 LLD 定稿，本 ADR 只冻结语义边界，不冻结具体 token 序列"——**本 ADR 即该定稿处**。
-2. ADR-0028（Accepted，0.4）的单态化泛型已落地：代码与 `tests/generics/` 实际语法为圆括号泛型函数 `function probe(T)(): i32`、参数化类型别名 `type Box(T) = struct { ... }`，实例符号 `__T<hash>`（FNV-1a 32 位）；`irgen` 阶段展开。
+2. ADR-0028（Accepted，0.5）的单态化泛型已落地：代码与 `tests/generics/` 实际语法为方括号泛型函数 `function probe[T](): i32`、参数化类型别名 `type Box(T) = struct { ... }`，实例符号 `__T<hash>`（FNV-1a 32 位）；`irgen` 阶段展开。
 3. `trait` 在 `src/`、`compiler/src/`、`tests/` 全树无任何出现，**未被占用**，可作为新关键字引入而不破坏存量源码。
 4. class 方法语法 `function name(args): ret { ... }` 已落地并有测试（`tests/class/test_class_basic.mtm`）；函数重载按参数模式消歧、歧义报 `compile_error`（FR-13）已落地。
 5. ADR-0034 前置能力已修复并上线：TC-0111/0112/0113/0114 使函数指针可返回 `pointer(T)`、重载取址正确消歧、复合参数正确切分、C11 诊断缓冲区不再复用；BUG-022/023/024 均 Fixed。
@@ -81,10 +81,10 @@ source_of_truth: false
    function free_raw(a: Arena, p: pointer(byte), size: usize, align: usize): void { ... }
    ```
 
-3. **约束标注**：泛型函数的类型参数用 `A: TraitName` 标注，写在类型参数表内（复用 ADR-0028 `function name(T)(args)` 语法，仅给 `T` 追加 `: TraitName`）：
+3. **约束标注**：泛型函数的类型参数用 `A: TraitName` 标注，写在类型参数表内（复用 ADR-0028 `function name[T]` 语法，仅给 `T` 追加 `: TraitName`）：
 
    ```
-   function allocate(A: Allocator)(a: A, n: usize): Result(pointer(byte), i32) {
+   function allocate[A: Allocator](a: A, n: usize): Result(pointer(byte), i32) {
        return alloc_raw(a, n, 8);
    }
    ```

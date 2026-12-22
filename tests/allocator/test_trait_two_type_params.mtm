@@ -30,7 +30,7 @@ function free_raw(b: Second, size: usize): i32 {
     return b.tag + 1000 + size;
 }
 
-function combo(A: Allocator, B: Allocator)(a: A, b: B): i32 {
+function combo[A: Allocator, B: Allocator](a: A, b: B): i32 {
     return alloc_raw(a, 2, 8) + alloc_raw(b, 3, 8) + free_raw(a, 1) + free_raw(b, 1);
 }
 

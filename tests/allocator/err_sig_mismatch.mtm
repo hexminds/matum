@@ -11,7 +11,7 @@ function alloc_raw(w: Wrong, size: usize, align: usize): i32 {
     return 0;
 }
 
-function consume(A: Allocator)(a: A): pointer(byte) {
+function consume[A: Allocator](a: A): pointer(byte) {
     return alloc_raw(a, 8, 8);
 }
 

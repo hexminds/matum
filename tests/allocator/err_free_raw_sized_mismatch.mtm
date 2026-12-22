@@ -26,7 +26,7 @@ function free_raw(u: Unsized, p: pointer(byte), size: usize): void {
     u.tag = u.tag + 1;
 }
 
-function consume(A: Allocator)(a: A, n: usize): i32 {
+function consume[A: Allocator](a: A, n: usize): i32 {
     let r: Result(pointer(byte), i32) = alloc_raw(a, n, 8);
     free_raw(a, r.ok, n, 8);
     return r.error;

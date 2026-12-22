@@ -21,7 +21,7 @@ function alloc_raw(a: Arena, size: usize, align: usize): Result(pointer(byte), i
 }
 
 /* 泛型函数体只调用 trait 方法，不访问类型参数的具体字段。 */
-function consume(A: Allocator)(a: A, n: usize): i32 {
+function consume[A: Allocator](a: A, n: usize): i32 {
     let r: Result(pointer(byte), i32) = alloc_raw(a, n, 8);
     return r.error;
 }

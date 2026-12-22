@@ -54,39 +54,6 @@ static Token *peek_token_at(Parser *p, int offset) {
     return p->tokens[index];
 }
 
-/* 当前位于函数名的第一组 '('：找到其匹配的 ')'，判断后面是否紧跟另一组 '('。
- * 若是，则第一组是类型参数表（泛型函数），第二组是值参数表（ADR-0028/0035）。
- * 这样即使类型参数写成 `A: Trait`（token 模式与值参数 `a: i32` 相同）也能无歧义判别。 */
-static int func_first_group_is_type_params(Parser *p) {
-    if (p->pos >= p->count || p->tokens[p->pos]->type != TOK_LPAREN)
-        return 0;
-    int depth = 0;
-    for (int i = p->pos; i < p->count; i++) {
-        TokenType tt = p->tokens[i]->type;
-        if (tt == TOK_LPAREN) depth++;
-        else if (tt == TOK_RPAREN) {
-            depth--;
-            if (depth == 0) {
-                int j = i + 1;
-                if (j < p->count && p->tokens[j]->type == TOK_LPAREN)
-                    return 1;
-                break;
-            }
-        }
-    }
-    /* 其余（含畸形输入）沿用原有 `(` 后两个 token 的启发式，保证既有诊断
-     * 文案不变：`()` 或 `IDENT :` 是值参数表，否则按类型参数表处理。 */
-    if (p->pos + 1 >= p->count)
-        return 0;
-    TokenType k1 = p->tokens[p->pos + 1]->type;
-    if (k1 == TOK_RPAREN)
-        return 0;
-    if (k1 == TOK_IDENT && p->pos + 2 < p->count &&
-        p->tokens[p->pos + 2]->type == TOK_COLON)
-        return 0;
-    return 1;
-}
-
 /* 给刚创建的节点打上源码行号。0 表示未知，诊断时省略行号而不是猜一个。 */
 static ASTNode *at_line(ASTNode *node, int line) {
     if (node)
@@ -1961,7 +1928,7 @@ static ASTNode *parse_stmt(Parser *p) {
     }
 }
 
-/* func_def = [ "extern" ] "function" IDENT "(" [params] ")" ":" type (block | ";") */
+/* func_def = [ "extern" ] "function" IDENT [ "[" type-params "]" ] "(" [params] ")" ":" type (block | ";") */
 /* params = IDENT ":" type { "," IDENT ":" type } */
 static ASTNode *parse_func_def(Parser *p, int is_exported) {
     int is_extern = 0;
@@ -1978,22 +1945,15 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     expect(p, TOK_FUNCTION, "function");
     Token *name = expect(p, TOK_IDENT, "function name");
 
-    /* 泛型函数类型参数（ADR-0028）：fn name(T1, ...)(...) —— 第一组括号为类型参数
-     * （裸标识符），第二组为值参数（带 `: 类型` 标注），据此区分。 */
+    /* 泛型函数类型参数（ADR-0028）：function name[T1, ...](...) —— 类型参数用方括号
+     * 置于函数名之后，与值参数圆括号 (name: type) 无歧义。 */
     int saved = p->type_param_count;
     char **func_type_params = NULL;
     char **func_type_bounds = NULL;   /* ADR-0035: 各类型参数的 trait 约束名 */
     int func_type_param_count = 0;
-    int is_value_params = 0;
-    if (current(p)->type == TOK_LPAREN) {
-        /* 两层括号 = 第一组类型参数、第二组值参数；否则第一组即值参数。
-         * 覆盖 ADR-0028 裸标识符与 ADR-0035 `A: Trait` 两种写法。 */
-        if (!func_first_group_is_type_params(p))
-            is_value_params = 1;
-    }
-    if (!is_value_params && current(p)->type == TOK_LPAREN) {
-        advance(p); /* 吞掉 ( */
-        if (current(p)->type != TOK_RPAREN) {
+    if (current(p)->type == TOK_LBRACKET) {
+        advance(p); /* 吞掉 [ */
+        if (current(p)->type != TOK_RBRACKET) {
             for (;;) {
                 Token *tp = expect(p, TOK_IDENT, "type parameter name");
                 if (!tp || tp->type != TOK_IDENT)
@@ -2029,7 +1989,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
                 advance(p);
             }
         }
-        expect(p, TOK_RPAREN, ")");
+        expect(p, TOK_RBRACKET, "]");
     }
 
     expect(p, TOK_LPAREN, "(");

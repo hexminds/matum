@@ -1,5 +1,5 @@
 // tests/generics/test_generic_symbol_b.mtm — 跨编译单元实例符号确定性（单元 B）
-function id(T)(value: T): T {
+function id[T](value: T): T {
     let copy: T = value;
     return copy;
 }

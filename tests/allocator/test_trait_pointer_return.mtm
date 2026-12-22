@@ -18,7 +18,7 @@ function get_ptr(t: Tag, bias: usize): pointer(byte) {
     return address(g_sink[0]);
 }
 
-function has_ptr(A: Picker)(a: A, bias: usize): i32 {
+function has_ptr[A: Picker](a: A, bias: usize): i32 {
     let p: pointer(byte) = get_ptr(a, bias);
     if (p == null) {
         return 0;

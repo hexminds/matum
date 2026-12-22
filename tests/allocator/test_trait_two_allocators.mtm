@@ -41,7 +41,7 @@ function free_raw(p: Pool, q: pointer(byte), size: usize, align: usize): void {
     p.tag = p.tag + size * 2;
 }
 
-function dispatch(A: Allocator)(a: A, n: usize): i32 {
+function dispatch[A: Allocator](a: A, n: usize): i32 {
     let r: Result(pointer(byte), i32) = alloc_raw(a, n, 8);
     free_raw(a, r.ok, n, 8);
     return r.error;

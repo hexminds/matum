@@ -22,7 +22,7 @@ function alloc_raw(h: Half, size: usize, align: usize): Result(pointer(byte), i3
     return r;
 }
 
-function consume(A: Allocator)(a: A, n: usize): i32 {
+function consume[A: Allocator](a: A, n: usize): i32 {
     let r: Result(pointer(byte), i32) = alloc_raw(a, n, 8);
     return r.error;
 }

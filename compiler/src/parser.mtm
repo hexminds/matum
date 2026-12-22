@@ -97,42 +97,6 @@ public unsafe function parser_init(p: pointer(Parser), src: pointer(byte),
     g_trait_count = 0;
 }
 
-/* ADR-0035: 泛型函数第一组括号是类型参数表还是值参数表，仅靠 `(` 后两个
- * token 无法区分（`A: Allocator` 与 `a: i32` 同形）。括号配对扫描：匹配的 `)`
- * 后紧跟另一个 `(` 即两层括号 —— 第一组为类型参数表。其余（含畸形输入）沿用
- * 原有 `(` 后两个 token 的启发式，保证既有诊断文案不变。 */
-unsafe function first_group_followed_by_paren(p: pointer(Parser)): i32 {
-    if (cur_kind(p) != tokens::TK_LPAREN()) { return 0; }
-    let idx: i32 = p.pos;
-    let depth: i32 = 0;
-    while (idx < p.tl.count) {
-        let k: i32 = dereference(p.tl.kinds + idx);
-        if (k == tokens::TK_LPAREN()) {
-            depth = depth + 1;
-        } elseif (k == tokens::TK_RPAREN()) {
-            depth = depth - 1;
-            if (depth == 0) {
-                if (idx + 1 < p.tl.count &&
-                    dereference(p.tl.kinds + (idx + 1)) == tokens::TK_LPAREN()) {
-                    return 1;
-                }
-                break;
-            }
-        }
-        idx = idx + 1;
-    }
-    if (p.pos + 1 >= p.tl.count) { return 0; }
-    let pk1: i32 = dereference(p.tl.kinds + (p.pos + 1));
-    if (pk1 == tokens::TK_RPAREN()) { return 0; }
-    if (pk1 == tokens::TK_IDENT()) {
-        if (p.pos + 2 < p.tl.count &&
-            dereference(p.tl.kinds + (p.pos + 2)) == tokens::TK_COLON()) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 unsafe function cur_kind(p: pointer(Parser)): i32 {
     if (p.pos >= p.tl.count) { return tokens::TK_EOF(); }
     return dereference(p.tl.kinds + p.pos);
@@ -1039,20 +1003,15 @@ unsafe function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
     let _ = expect_kw(p, "function", "expected 'function'");
     let name: i32 = expect_kind(p, tokens::TK_IDENT(), "expected function name");
 
-    /* ADR-0028: 泛型函数 function id(T)(x: T): T —— 第一组括号为类型参数
-     * （裸标识符），第二组为值参数（带 `: 类型` 标注），据此区分；类型参数在
-     * 参数、返回类型与函数体解析期间进入作用域。 */
+    /* ADR-0028: 泛型函数 function id[T](x: T): T —— 类型参数用方括号置于
+     * 函数名之后，与值参数圆括号 (name: type) 无歧义；类型参数在参数、返回
+     * 类型与函数体解析期间进入作用域。 */
     let saved_tp: i32 = g_tp_count;
     let first_tp_tok: i32 = -1;
     let tp_argc: i32 = 0;
-    let is_value_params: i32 = 0;
-    if (cur_kind(p) == tokens::TK_LPAREN() && p.pos + 1 < p.tl.count) {
-        /* ADR-0035: 括号配对消歧 `(A: Trait)(...)` 与 `(a: i32)`。 */
-        if (first_group_followed_by_paren(p) == 0) { is_value_params = 1; }
-    }
-    if (is_value_params == 0 && cur_kind(p) == tokens::TK_LPAREN()) {
+    if (cur_kind(p) == tokens::TK_LBRACKET()) {
         let _ = advance(p);
-        while (cur_kind(p) != tokens::TK_RPAREN() && cur_kind(p) != tokens::TK_EOF()) {
+        while (cur_kind(p) != tokens::TK_RBRACKET() && cur_kind(p) != tokens::TK_EOF()) {
             let tp: i32 = expect_kind(p, tokens::TK_IDENT(), "expected type parameter name");
             if (tp >= 0) {
                 if (first_tp_tok < 0) { first_tp_tok = tp; }
@@ -1067,7 +1026,7 @@ unsafe function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
             if (cur_kind(p) != tokens::TK_COMMA()) { break; }
             let _ = advance(p);
         }
-        let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' after type parameters");
+        let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']' after type parameters");
     }
     let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '('");
 

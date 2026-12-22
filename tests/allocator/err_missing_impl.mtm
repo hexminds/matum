@@ -7,7 +7,7 @@ struct Bad {
     value: i32;
 }
 
-function consume(A: Allocator)(a: A): pointer(byte) {
+function consume[A: Allocator](a: A): pointer(byte) {
     return alloc_raw(a, 8, 8);
 }
 

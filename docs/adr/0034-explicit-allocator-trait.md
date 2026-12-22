@@ -1,10 +1,10 @@
 ---
 title: 显式分配器契约（Allocator trait 与静态单态化分派）
 adr_id: ADR-0034
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-22
 source_of_truth: false
 ---
 
@@ -63,7 +63,7 @@ source_of_truth: false
    - `alloc_raw(size: usize, align: usize)` 返回分配结果；
    - `free_raw(slice, align)` ——释放强制携带大小与对齐（Sized Free），省去元数据反查；
    - 参数中显式携带实现类型（对应 RFC 的 `self: ref mut A`），**不使用全局可变状态**。
-2. **分派策略**：v1 只有静态单态化。`function f(A)(alloc: A, ...)` 形式在 `irgen` 展开为具体实例，无虚表、无 RTTI、无运行期间接调用。动态擦除（`ptr + vtable`）**不在 v1 范围**，其前置条件是 ADR-0028 就"运行期分派"复审通过并新开 ADR；在此之前不得实现或预留运行期分派路径。
+2. **分派策略**：v1 只有静态单态化。`function f[A](alloc: A, ...)` 形式在 `irgen` 展开为具体实例，无虚表、无 RTTI、无运行期间接调用。动态擦除（`ptr + vtable`）**不在 v1 范围**，其前置条件是 ADR-0028 就"运行期分派"复审通过并新开 ADR；在此之前不得实现或预留运行期分派路径。
 3. **错误类型**：trait 方法返回参数化 `Result(T, E)`，采用 ADR-0028 决策 2 允许的 `type Result(T, E) = struct { ok: T; error: E; }` 形式（非 enum、无模式匹配）。本 ADR 只冻结签名形状；`Result` 的推广与错误码枚举化由独立 ADR 定义，不在本 ADR 重复定义。
 4. **与 ADR-0027 的关系**：本 ADR `Accepted` 后，ADR-0027 标 `Superseded`；`malloc`/`realloc`/`free` 保留符号在 win64 宿主目标继续作为**兼容实现**存在，但不再是唯一合法分配契约。`new`/`delete` 语义是否切换为 trait/RAII 路径，由第 3 题（RAII）的迁移 ADR 决定，本 ADR 不改 `new`/`delete` 的现行 lowering。
 5. **标准库落点**：trait 定义归 ADR-0030 的 `alloc` 层，`alloc` 层容器带显式 `Allocator` 参数；`core` 层保持无堆。纯用户态 `Arena` 是 v1 的首个参考实现（基于游标、整块重置，不依赖 OS/物理页）。Buddy / SLUB / TLSF 不在本仓实现。

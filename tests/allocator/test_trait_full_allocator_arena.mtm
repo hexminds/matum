@@ -51,11 +51,11 @@ unsafe function free_raw(a: Arena, p: pointer(byte), size: usize, align: usize):
 }
 
 /* 约束泛型函数只经 trait 方法访问分配器，静态单态化为直接 call。 */
-function arena_alloc(A: Allocator)(a: A, n: usize): Result(pointer(byte), i32) {
+function arena_alloc[A: Allocator](a: A, n: usize): Result(pointer(byte), i32) {
     return alloc_raw(a, n, 8);
 }
 
-function arena_free(A: Allocator)(a: A, p: pointer(byte), n: usize): void {
+function arena_free[A: Allocator](a: A, p: pointer(byte), n: usize): void {
     free_raw(a, p, n, 8);
 }
 

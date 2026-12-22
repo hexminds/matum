@@ -1,5 +1,5 @@
 // tests/generics/test_generic_id.mtm — 泛型函数 + 实参推断
-function id(T)(x: T): T {
+function id[T](x: T): T {
     return x;
 }
 
