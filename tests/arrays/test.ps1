@@ -56,6 +56,19 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "3`n3`n30`n30`n9`n9`n2`n300`n300`n2`n3"
     }
+    @{
+        Name     = "arrays/test_global_ptr_array"
+        File     = "tests/arrays/test_global_ptr_array.mtm"
+        Type     = "run"
+        ExpectOutput = "9"
+    }
+    @{
+        Name     = "arrays/test_global_struct_array"
+        File     = "tests/arrays/test_global_struct_array.mtm"
+        Type     = "run"
+        ExpectOutput = "11`n13"
+        SkipCompiler = "matumc"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Arrays"

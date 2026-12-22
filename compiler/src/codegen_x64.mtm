@@ -1948,6 +1948,8 @@ unsafe function expr_struct_idx(cg: pointer(CodegenCtx), idx: i32): i32 {
         return find_struct(cg, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
     } elseif (np.kind == ast::AST_UNARY()) {
         return expr_struct_idx(cg, np.a);
+    } elseif (np.kind == ast::AST_INDEX()) {
+        return expr_struct_idx(cg, np.a);
     } elseif (np.kind == ast::AST_FIELD()) {
         let si: i32 = expr_struct_idx(cg, np.a);
         let fi: i32 = find_struct_field(cg, si, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
@@ -2047,6 +2049,9 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
                 let gi: i32 = find_global_idx(cg, base_np.text_off, base_np.text_len);
                 if (gi >= 0) {
                     elem_sz = dereference(cg.glob_elem_sizes + gi);
+                    if (dereference(cg.glob_is_arr + gi) != 0 && dereference(cg.glob_ptr_depth + gi) > 0) {
+                        elem_sz = 8;
+                    }
                 }
                 emit_expr(cg, np.a);
             }
@@ -6000,6 +6005,9 @@ unsafe function emit_data_section(cg: pointer(CodegenCtx)): void {
         ab_span(ab, cg.src, dereference(cg.glob_offs + g), dereference(cg.glob_lens + g));
         if (dereference(cg.glob_is_arr + g) != 0) {
             let total_b: i32 = dereference(cg.glob_elem_sizes + g) * dereference(cg.glob_arr_lens + g);
+            if (dereference(cg.glob_ptr_depth + g) > 0) {
+                total_b = 8 * dereference(cg.glob_arr_lens + g);
+            }
             if (total_b < 1) { total_b = 8; }
             ab_str(ab, " DB ");
             ab_int(ab, cast(i64, total_b));

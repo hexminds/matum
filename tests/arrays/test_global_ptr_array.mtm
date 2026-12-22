@@ -1,0 +1,22 @@
+// 全局「指针元素数组」回归（BUG-034）：
+// pointer(byte)[N] 的每个元素必须是 8 字节指针，下标缩放与数据段尺寸
+// 都要按指针宽度 8 计算，不能按被指类型 byte 的大小 1 计算。
+let g_parr: pointer(byte)[4];
+
+unsafe function main(): int {
+    let buf: byte[8];
+    let i: int = 0;
+    while (i < 8) {
+        buf[i] = 0;
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 4) {
+        g_parr[i] = address(buf[0]);
+        i = i + 1;
+    }
+    dereference(g_parr[2]) = 9;
+    let v: int = cast(int, buf[0]);
+    print(v);
+    return 0;
+}

@@ -589,9 +589,10 @@
   - 对照：`i32[64]` 同类下标生成正确（`imul 4` + `mov dword ptr`）。
 - **判定**：**代码缺陷**（L2 代码生成）。全局数组的元素尺寸被错误地取成被指对象大小而不是指针宽度，`pointer(byte)` 数组的写入退化为单字节。
 - **影响**：中。任何在全局位置使用指针元素数组的 L2 代码都会静默破坏相邻数据；局部指针数组（`larr[i]`）正常。
-- **修法**：待修。TC-0124 先规避：登记表改为单一堆块 + 手工偏移（`mono_imp_*_at/put`），不用全局指针数组。
-- **复现**：`.tmp_test/ptrarr.mtm`（L2 输出 `7` 后崩溃，C11 正常）。
-- **状态**：`Open`
+- **修法**：`emit_lvalue_addr` 的 AST_INDEX 全局分支在 `glob_is_arr != 0 && glob_ptr_depth > 0` 时强制 `elem_sz = 8`（下标缩放）；`emit_data_section` 全局数组发射分支在 `glob_ptr_depth > 0` 时强制 `total_b = 8 * arr_len`（数据段尺寸）。
+- **复现**：`.tmp_test/ptrarr.mtm`（L2 输出 `7` 后崩溃）。纯指针数组下标 `g_parr[i]` 部分 C11 正常；但该夹具还含结构体数组字段存取 `g_rec[i].p`，C11 stage0 前端无法解析该语法（见 BUG-036），故「C11 正常」仅指纯指针数组下标部分。
+- **状态**：`Fixed`（TC-0124，`2026-12-22T11:48:43+08:00`）
+- **修复**：`compiler/src/codegen_x64.mtm` 按上述修法落地；`.tmp_test/ptrarr.mtm` L2 输出 `7 9 11 13`；新增回归用例 `tests/arrays/test_global_ptr_array.mtm`（C11/L2 双前端通过，输出 `9`）；L2 自举固定点 12 模块 SHA256 一致；`tests/modules` 22/22、`tests/arrays` L2 9/9、C11 8/8（1 例 skip）。
 - **关联**：TC-0124、FR-31、I-01、I-06
 
 ---
@@ -603,9 +604,24 @@
 - **现象**：`.tmp_test/recarr.mtm`：`struct Rec { p: pointer(byte); n: i32; }`、`let g_rec: Rec[4];`，循环内 `g_rec[i].p = ...; g_rec[i].n = i + 10;`。生成汇编中 `.n` 的写入落在元素基址（`+0`，即 `.p` 的位置），读取同样忽略 `+8` 字段偏移；随后通过被覆盖的 `g_rec[3].p` 解引用导致 `0xC0000005`。数据段尺寸 `DB 64 DUP(0)`（4×16）正确，元素跨度 `imul 16` 正确。
 - **判定**：**代码缺陷**（L2 代码生成）。数组元素字段偏移未参与地址计算。
 - **影响**：中。全局结构体数组（含登记表式布局）不可靠；局部结构体数组与全局标量数组未发现同型问题。
-- **修法**：待修。TC-0124 规避方式同 BUG-034（堆块 + 手工偏移）。
-- **状态**：`Open`
+- **修法**：`expr_struct_idx` 新增 AST_INDEX 分支，递归取基节点的结构体索引，使全局结构体数组元素的字段偏移能被正确识别并在地址计算中叠加。
+- **状态**：`Fixed`（TC-0124，`2026-12-22T11:48:43+08:00`）
+- **修复**：`compiler/src/codegen_x64.mtm` 按上述修法落地；`.tmp_test/recarr.mtm` L2 输出 `11 13`；新增回归用例 `tests/arrays/test_global_struct_array.mtm`（因 C11 stage0 无法解析 `arr[i].field`，见 BUG-036，仅 L2 前端运行，输出 `11 13`）；L2 自举固定点 12 模块 SHA256 一致；`tests/modules` 22/22、`tests/arrays` L2 9/9、C11 8/8（1 例 skip）。
 - **关联**：TC-0124、FR-31、I-01、I-06
+
+---
+
+### BUG-036 C11 stage0 前端无法解析数组元素字段存取 `arr[i].field`
+
+- **发现时间**：2026-12-22T11:58:14+08:00
+- **位置**：C11 stage0 前端 `build\matumc.exe` 解析器
+- **现象**：`g_rec[i].p = ...`、`g_rec[0].n = ...`、`print(g_rec[3].n)` 等结构体数组元素字段存取在 C11 前端报 `expected =, got '.'` 解析错误（字面量下标与变量下标均失败）；L2 前端（`bootstrap\l2_stage3.exe`）可正常解析并生成正确代码。
+- **判定**：**C11 前端能力缺口**（解析器缺陷，非 L2 代码生成）。C11 解析器不支持「数组下标后接成员访问」`arr[idx].field`；L2 与语言契约支持该语法。
+- **影响**：低。当前无既有测试用例依赖 `arr[i].field`；仅 BUG-035 新增回归用例 `tests/arrays/test_global_struct_array.mtm` 需要该语法，已通过测试套件 `SkipCompiler = "matumc"` 机制在 C11 下跳过。修复前 C11 前端对结构体数组字段存取的源码均无法编译。
+- **修法**（范围外，未实施）：C11 解析器在解析数组下标后缀表达式后支持 `.field` 成员访问。
+- **复现**：`struct Rec { p: pointer(byte); n: int; }`、`let g_rec: Rec[4];`、`g_rec[i].p = ...;` 用 `build\matumc.exe` 编译报 `expected =, got '.'`。
+- **状态**：`Open`
+- **关联**：BUG-034、BUG-035、TC-0124
 
 ---
 
@@ -613,7 +629,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-034、BUG-035 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033 |
+| `Open` | BUG-036 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

@@ -1,0 +1,26 @@
+// 全局结构体数组字段偏移回归（BUG-035）：
+// g_rec[i].n 的存取必须叠加字段偏移（+8），而不是落在元素基址（.p 位置）。
+struct Rec {
+    p: pointer(byte);
+    n: int;
+}
+
+let g_rec: Rec[4];
+
+unsafe function main(): int {
+    let buf: byte[8];
+    buf[0] = 0;
+    let i: int = 0;
+    while (i < 4) {
+        g_rec[i].p = address(buf[0]);
+        g_rec[i].n = i + 10;
+        i = i + 1;
+    }
+    let rp: pointer(byte) = g_rec[3].p;
+    dereference(rp) = 11;
+    let v: int = cast(int, buf[0]);
+    print(v);
+    let rn: int = g_rec[3].n;
+    print(rn);
+    return 0;
+}

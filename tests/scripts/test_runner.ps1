@@ -193,6 +193,13 @@ function Invoke-TestCases {
             continue
         }
 
+        # 可选：按编译器跳过。SkipCompiler 为正则，匹配编译路径（如 "matumc" 表示
+        # 仅 C11 stage0 前端），用于跳过某前端尚不支持的语法/能力的用例（BUG-036）。
+        if ($t.ContainsKey("SkipCompiler") -and $t.SkipCompiler -and $Compiler -match $t.SkipCompiler) {
+            Write-Host "  [SKIP] $name (compiler skipped: $($t.SkipCompiler))" -ForegroundColor DarkGray
+            continue
+        }
+
         Write-Host "  $name ... " -ForegroundColor White -NoNewline
 
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
