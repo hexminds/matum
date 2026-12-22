@@ -490,6 +490,10 @@ static void module_collect_symbols(ModuleList *modules, int index) {
                 module_add_symbol(module, stmt, stmt->struct_name, 0, 1, 0,
                                   type_vis != VIS_PRIVATE, type_vis);
                 break;
+            case AST_TRAIT_DECL:
+                module_add_symbol(module, stmt, stmt->trait_name, 0, 1, 0,
+                                  type_vis != VIS_PRIVATE, type_vis);
+                break;
             case AST_ENUM_DECL:
                 module_add_symbol(module, stmt, stmt->enum_name, 0, 1, 1,
                                   type_vis != VIS_PRIVATE, type_vis);
@@ -1223,6 +1227,14 @@ static void rename_top_level_declarations(ModuleList *modules, int index) {
                 }
                 rewrite_type_slot(modules, index, &stmt->ret_struct_name,
                                   &stmt->func_ret_type, 1, stmt->line);
+                for (int b = 0; stmt->func_type_bounds && b < stmt->func_type_param_count; b++) {
+                    if (!stmt->func_type_bounds[b])
+                        continue;
+                    ModuleSymbol *bsym = module_find_symbol(module, stmt->func_type_bounds[b],
+                                                           1, -1);
+                    if (bsym)
+                        replace_name(&stmt->func_type_bounds[b], bsym->canonical);
+                }
                 break;
             }
             case AST_VAR_DECL: {
@@ -1271,6 +1283,25 @@ static void rename_top_level_declarations(ModuleList *modules, int index) {
                                                           1, -1);
                 if (symbol)
                     replace_name(&stmt->enum_name, symbol->canonical);
+                break;
+            }
+            case AST_TRAIT_DECL: {
+                ModuleSymbol *tsym = module_find_symbol(module, stmt->trait_name, 1, -1);
+                if (tsym)
+                    replace_name(&stmt->trait_name, tsym->canonical);
+                for (int m = 0; m < stmt->trait_method_count; m++) {
+                    ASTNode *method = stmt->trait_methods[m];
+                    ModuleSymbol *msym = module_find_symbol(module, method->func_name, 0, 1);
+                    if (msym)
+                        replace_name(&method->func_name, msym->canonical);
+                    for (int p = 0; method->param_struct_names && p < method->param_count; p++) {
+                        rewrite_type_slot(modules, index,
+                                          &method->param_struct_names[p],
+                                          &method->param_types[p], 1, method->line);
+                    }
+                    rewrite_type_slot(modules, index, &method->ret_struct_name,
+                                      &method->func_ret_type, 1, method->line);
+                }
                 break;
             }
             default:

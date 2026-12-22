@@ -544,7 +544,8 @@
 - **判定**：**代码缺陷**（跨模块 trait 实现缺口）。模块重命名把顶层实现函数 `alloc_raw` 改写为 `demo_alloc__alloc_raw`，而 `trait_impl_has_method` 仍按未改写的 trait 方法名比对；`rename_top_level_declarations` 也未处理 `AST_TRAIT_DECL`（trait 方法签名中的模块内类型/别名引用未重写、trait 名未按模块符号规范化）。
 - **影响**：中。`Allocator`/`Arena` 无法落入 `alloc` 层标准库模块供其它模块消费；单文件内 trait 契约不受影响（`tests/allocator/` 12/12 双前端通过）。
 - **修法**：模块重命名与符号收集覆盖 `AST_TRAIT_DECL`（trait 名/方法签名类型引用），并让 `trait_impl_has_method` 在规范化后的符号表内匹配实现函数名；另开任务卡处理。
-- **状态**：`Open`
+- **状态**：`Fixed`（`2026-12-22T08:49:25+08:00`）
+- **修复**：`src/module.c` `module_collect_symbols` 与 `rename_top_level_declarations` 新增 `AST_TRAIT_DECL` 分支：trait 名登记为类型符号并按模块符号表规范化，trait 方法名随同模块内实现函数名改写为规范名（`trait_impl_has_method` 按名比对自然命中），方法签名参数/返回类型复用 `rewrite_type_slot` 重写，`func_type_bounds` 约束名同步规范化。`.tmp_test` 跨模块用例绿阶段输出 `42/16/1/24`（与单文件参考一致）；`tests/allocator` 12/12、`tests/modules` 21/21、`tests/generics` 9/9 通过。
 - **关联**：TC-0122（发现于第二刀调研）、FR-33、ADR-0035
 
 ---
@@ -582,7 +583,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-031、BUG-032 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-033 |
+| `Open` | BUG-032 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-033 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

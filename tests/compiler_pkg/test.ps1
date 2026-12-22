@@ -131,8 +131,8 @@ if ($buildOk) {
     # 5. Parse syntax error
     Set-Content -Path $BadSyntax -Value 'function broken(: i32 { return 0; }' -Encoding UTF8
     $synOut = (& $OutExe $BadSyntax 2>&1 | Out-String).Trim()
-    $synOk = ($LASTEXITCODE -ne 0) -and ($synOut -match "(?s)error:1\s*:\d+\s*: expected type parameter name")
-    Add-Check "compiler_pkg/parse_err_syntax" "run" "expected type parameter name" $synOut $synOk "$OutExe $BadSyntax"
+    $synOk = ($LASTEXITCODE -ne 0) -and ($synOut -match "(?s)error:1\s*:\d+\s*: expected parameter name")
+    Add-Check "compiler_pkg/parse_err_syntax" "run" "expected parameter name" $synOut $synOk "$OutExe $BadSyntax"
     Remove-Item -Force -ErrorAction SilentlyContinue $BadSyntax
 
     # 6. End-to-end compile & run HelloWorld.mtm via compiler_mtm -S + tatum + tatum-link
