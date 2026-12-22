@@ -1,0 +1,108 @@
+// src/lib/alloc.mtm — alloc 层标准库（ADR-0030 三层 stdlib / ADR-0034 显式分配器契约）
+// 提供 Result(T,E) 参数化别名、Allocator trait、纯用户态 Arena 参考实现，以及
+// 显式分配器容器 VecCore（init/push/deinit，操作函数显式携带分配器参数）。
+// 说明：容器结构体命名为 VecCore，规避 prelude（src/lib/buffer.mtm）中无模块声明
+// 的 class Vec 与 alloc 层容器在全局结构体注册表（按纯名字符串匹配、无命名空间
+// 隔离）中的同名字段覆盖。
+
+module alloc;
+
+type Result(T, E) = struct {
+    ok: T;
+    error: E;
+};
+
+trait Allocator {
+    function alloc_raw(size: usize, align: usize): Result(pointer(byte), i32);
+    function free_raw(p: pointer(byte), size: usize, align: usize): void;
+}
+
+/* 纯用户态 Arena 状态：共享游标 + 容量 + 释放记账，无 OS/物理页依赖。 */
+export struct ArenaState {
+    base: pointer(byte);
+    cap: usize;
+    cursor: usize;
+    freed_blocks: i32;
+    freed_bytes: usize;
+}
+
+export struct Arena {
+    state: pointer(ArenaState);
+}
+
+export unsafe function alloc_raw(a: Arena, size: usize, align: usize): Result(pointer(byte), i32) {
+    let st: pointer(ArenaState) = a.state;
+    let r: Result(pointer(byte), i32);
+    r.ok = null;
+    r.error = 1;
+    let cur: usize = st.cursor;
+    let al: usize = align;
+    if (al == 0) { al = 1; }
+    let aligned: usize = cur + ((al - (cur % al)) % al);
+    if (aligned + size > st.cap) {
+        return r;
+    }
+    st.cursor = aligned + size;
+    r.ok = st.base + aligned;
+    r.error = 0;
+    return r;
+}
+
+export unsafe function free_raw(a: Arena, p: pointer(byte), size: usize, align: usize): void {
+    let st: pointer(ArenaState) = a.state;
+    st.freed_blocks = st.freed_blocks + 1;
+    st.freed_bytes = st.freed_bytes + size + align;
+}
+
+/* 显式分配器容器：字节级指针 + 长度/容量/对齐记账，所有操作显式携带分配器。 */
+export struct VecCore {
+    data: pointer(byte);
+    length: usize;
+    capacity: usize;
+    align: usize;
+}
+
+export unsafe function vec_init[A](v: pointer(VecCore), a: A): void {
+    v.data = null;
+    v.length = 0;
+    v.capacity = 0;
+    v.align = 0;
+}
+
+export unsafe function vec_push[T, A: Allocator](v: pointer(VecCore), a: A, x: T): bool {
+    let es: usize = size_of(T);
+    let ea: usize = align_of(T);
+    if (v.length + es > v.capacity) {
+        let new_cap: usize = v.capacity;
+        if (new_cap == 0) { new_cap = 16; }
+        while (new_cap < v.length + es) { new_cap = new_cap * 2; }
+        let r: Result(pointer(byte), i32) = alloc_raw(a, new_cap, ea);
+        if (r.error != 0) { return 0; }
+        if (v.data != null) {
+            let i: usize = 0;
+            while (i < v.length) {
+                dereference(r.ok + i) = dereference(v.data + i);
+                i = i + 1;
+            }
+            free_raw(a, v.data, v.capacity, v.align);
+        }
+        v.data = r.ok;
+        v.capacity = new_cap;
+        v.align = ea;
+    }
+    let dst: pointer(byte) = v.data + v.length;
+    let slot: pointer(T) = cast(pointer(T), dst);
+    dereference(slot) = x;
+    v.length = v.length + es;
+    return 1;
+}
+
+export unsafe function vec_deinit[A: Allocator](v: pointer(VecCore), a: A): void {
+    if (v.data != null) {
+        free_raw(a, v.data, v.capacity, v.align);
+    }
+    v.data = null;
+    v.length = 0;
+    v.capacity = 0;
+    v.align = 0;
+}

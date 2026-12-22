@@ -1,0 +1,13 @@
+// tests/allocator/err_missing_allocator_arg.mtm — TC-0125 负例：
+// 调用 alloc 层需要分配器的泛型函数（vec_push）时未显式传入分配器实参，
+// 导致分配器类型参数 A 无法推断 → cannot infer type arguments for generic function。
+
+module app;
+
+import "alloc";
+
+unsafe function main(): i32 {
+    let v: VecCore;
+    let ok: bool = vec_push(address(v), 7);
+    return 0;
+}

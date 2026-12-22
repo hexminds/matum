@@ -626,11 +626,41 @@
 
 ---
 
+### BUG-037 L2 裸库名导入（`import "lib"`）下结构体注册表模块归属标记未写入导致字段偏移错误
+
+- **发现时间**：2026-12-22T22:00:00+08:00
+- **位置**：`compiler/src/codegen_x64.mtm` 的 `struct_reg_collect_mod`
+- **现象**：L2 编译 `tests/allocator/test_alloc_layer_vec.mtm`（`import "alloc"` 裸库名导入，模块下标 `mod_idx=-1`）触发访问违规崩溃；`vec_push__Tb2f0ee32` 函数栈帧从正确的 176 字节错误变为 160 字节，`Arena` 结构体参数的字段访问偏移整体上移 8 字节，触发栈越界写入。C11 前端编译同一输入正常。
+- **判定**：**代码缺陷**（L2 代码生成）。`struct_reg_collect_mod` 原逻辑 `if (mod_idx >= 0 && sr.m_count < 512)` 在 `mod_idx < 0`（裸库名导入）时跳过整条记录的模块归属标记 `m_sidx` 写入，`sr.m_sidx + mi` 保留未初始化值，结构体字段偏移查表错位。
+- **影响**：中。凡「裸库名导入（`import "lib"`，非相对/绝对路径）+ 该库定义结构体/类」的 L2 编译都会产生错误的字段偏移，静默破坏或崩溃。
+- **修法**：`struct_reg_collect_mod` 将条件改为 `if (sr.m_count < 512)`，`mod_idx >= 0` 时赋 `-1 - mod_idx`、否则赋 `-1`（保留记录但标记无模块归属），`m_offs`/`m_lens`/`m_must_use` 照常写入。
+- **复现**：`import "alloc"` 后用 `VecCore`/`Arena` 编译到 L2，访问 `vec_push` 内 `Arena` 字段即崩溃。
+- **状态**：`Fixed`（`2026-12-22T22:49:21+08:00`，TC-0125）
+- **修复**：`compiler/src/codegen_x64.mtm` 按上述修法落地；L2 编译并运行 `test_alloc_layer_vec.mtm` 输出 `7 9 16 12 16 1 20`；`tests/allocator/` 14/14（C11 与 L2）；L2 自举固定点 12 模块 SHA256 一致。
+- **关联**：TC-0125、FR-33、ADR-0030、ADR-0035、I-01、I-06
+
+---
+
+### BUG-038 L2 跨模块调用对 MASM 关键字函数（如 `label`）引用端缺少 `mtm_fn_` 前缀导致运行时访问违规
+
+- **发现时间**：2026-12-22T22:50:00+08:00
+- **位置**：`compiler/src/codegen_x64.mtm` 的 `ab_fn_sym` 跨模块引用分支（`fo < 0` 导入函数）
+- **现象**：`verify.ps1 -Bootstrap` 运行时 4 条 `tests/libpath/` 用例崩溃（exit=-1073741819 / 0xc0000005）。`tests/libpath/test_import_by_name.mtm`（`import "mathx"`）调用库中 `label()` 函数（`label` 为 MASM 保留字）即崩溃；`tests/libpath/lib/mathx.mtm` 定义端自动生成 `mtm_fn_label` 符号，EXTERN 声明循环也生成 `mtm_fn_label`，但引用端 `ab_fn_sym` 跨模块分支生成裸名 `label`，call 指令跳转目标非法，运行时访问违规。
+- **判定**：**代码缺陷**（L2 代码生成）。`ab_fn_sym` 的 `fo < 0`（导入函数）分支生成跨模块调用引用符号时未做 `is_masm_kw_sym` 判断，而本地函数定义分支与 EXTERN 声明循环都一致地给 MASM 保留字追加 `mtm_fn_` 前缀；引用端与定义端/EXTERN 端前缀不一致。该缺陷在 BUG-037 修复前被掩盖（裸库名导入的函数未写入 `sr.m_*` 表，不经过该分支），BUG-037 修复后暴露。
+- **影响**：高。凡「跨模块调用以 MASM 保留字命名的函数」（如 `label`/`ptr`/`proc`/`size`/`length` 等 20 个关键字）均运行时崩溃或跳转错乱。
+- **修法**：`ab_fn_sym` 跨模块引用分支在生成模块前缀之后、写函数名 span 之前，新增 `is_masm_kw_sym(cg.sr.names, m_offs, m_lens)` 判断，命中则追加 `mtm_fn_`，与定义端/EXTERN 端保持一致。
+- **复现**：`import "mathx"` 后调用 `label()`，L2 编译运行即崩溃。
+- **状态**：`Fixed`（`2026-12-22T23:29:26+08:00`，TC-0125）
+- **修复**：`compiler/src/codegen_x64.mtm` 按上述修法落地；`tests/libpath/` 5/5（含 4 条运行用例）通过，无崩溃；`bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点 SHA256 一致；全量 `test.ps1 -Compiler bootstrap\l2_stage3.exe -SkipRom8086 -NoReport` 411/411（Failed 0）。
+- **关联**：BUG-037、TC-0125
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

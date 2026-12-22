@@ -1,4 +1,4 @@
-﻿# tests/allocator/test.ps1 — TC-0116 / TC-0122: trait 声明 / A: Trait 约束 / 静态单态化分派 / 完整签名族
+﻿# tests/allocator/test.ps1 — TC-0116 / TC-0122 / TC-0125: trait 声明 / A: Trait 约束 / 静态单态化分派 / 完整签名族 / alloc 层容器
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""
@@ -86,6 +86,18 @@ $TestCases = @(
         Type         = "compile_error"
         ExpectErrors = "does not implement trait 'Allocator': missing 'free_raw' with matching signature"
     }
+    @{
+        Name         = "allocator/test_alloc_layer_vec"
+        File         = "tests/allocator/test_alloc_layer_vec.mtm"
+        Type         = "run"
+        ExpectOutput = "7`n9`n16`n12`n16`n1`n20"
+    }
+    @{
+        Name         = "allocator/err_missing_allocator_arg"
+        File         = "tests/allocator/err_missing_allocator_arg.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "cannot infer type arguments for generic function"
+    }
 )
 
-return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Allocator trait v1 slice 1+2"
+return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Allocator trait v1 slice 1+2+3"

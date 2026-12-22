@@ -1,7 +1,7 @@
 ---
 title: 显式分配器 v1 第一刀：trait 声明、签名注册与静态单态化分派
 adr_id: ADR-0035
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-22
@@ -19,6 +19,8 @@ source_of_truth: false
 **实施状态（2026-12-21）**：TC-0116 第一刀已落地——C11 与 L2 双前端实现 trait 声明、`A: TraitName` 约束、签名族注册/一致性校验与静态单态化分派；`tests/allocator/` 6/6（C11 与 L2），L2 固定点 12 模块 SHA256 一致。本 ADR 范围限于第一刀；`Allocator` 完整签名族（`free_raw`/Sized Free 校验）、`alloc` 层容器显式分配器参数、未传分配器调用诊断、`Arena` 参考实现与 `Result(T,E)` 推广仍未实现。
 
 **实施状态补充（2026-12-22，TC-0122 第二刀）**：补全决策 7 中的重复 trait 名诊断（C11 与 L2 均报 `duplicate trait '<Name>'`），补齐 `Allocator` 完整签名族（`alloc_raw` + `free_raw`/Sized Free）与多实现/多约束类型参数的校验用例，并交付纯用户态 `Arena` 单文件参考实现样例（`tests/allocator/test_trait_full_allocator_arena.mtm`，基于游标与共享状态，不依赖 OS/物理页）；同时修复 L2 泛型函数返回参数化 `Result(T,E)` 时模板标记被类型使用点覆盖的缺陷（BUG-033）。`alloc` 层标准库模块与容器显式分配器参数、未传分配器调用 `compile_error`、`Result(T,E)` 推广仍未实现；跨模块 trait 实现/导出泛型/结构体按值返回缺口已记账 BUG-031/032。
+
+**实施状态补充（2026-12-22，TC-0125 第三刀）**：落地 `alloc` 层标准库模块 `src/lib/alloc.mtm`（`module alloc;`，导出 `Result(T,E)` 参数化别名、`Allocator` trait、纯用户态 `Arena`/`ArenaState` 参考实现与显式分配器容器 `VecCore` 及 `vec_init`/`vec_push`/`vec_deinit`），容器操作显式携带分配器参数；容器名 `VecCore` 规避 prelude 无模块声明 `class Vec` 的全局结构体注册表同名字段覆盖。新增正例 `test_alloc_layer_vec`（`import "alloc"` + `VecCore` 完整生命周期，输出 7/9/16/12/16/1/20）与负例 `err_missing_allocator_arg`（未显式传入分配器报 `cannot infer type arguments for generic function`）；`tests/allocator/` 扩至 14 条（6 正例 + 8 负例），C11 与 L2 双前端 14/14 通过，固定点 12 模块 SHA256 一致。同时修复 L2 裸库名导入（`import "alloc"`，`mod_idx=-1`）下结构体注册表模块归属标记未写入、导致字段偏移错误与栈越界的缺陷（BUG-037，`codegen_x64.mtm` 的 `struct_reg_collect_mod`）。`Result(T,E)` 推广仍未实现；跨模块 trait 实现/导出泛型/结构体按值返回缺口已记账 BUG-031/032。
 
 **用户已确认的三项设计点**（2026-12-21）：决策 1 的「首参隐含实现类型、不引入 `Self` 关键字」、决策 3 的「`A: TraitName` 约束标注」、决策 6 的「本刀包含最小 Result 形状（type 参数化别名），错误码暂用 `i32`」。
 
@@ -125,7 +127,7 @@ source_of_truth: false
 - **中性 / 后续义务**：
   - 本 ADR `Accepted` 后须同步 FR-33 追踪矩阵行状态、`05`/`06` 设计文档的 trait 语法与诊断条目、`02-glossary.md` 术语。
   - 独立 ADR：`Result(T,E)` 推广、借用检查器、`Box(T,A)` 自动 Drop、`AllocFlags.Atomic` 静态检查、动态擦除复审。
-  - 任务卡：本刀实施卡（TC-0116），含正例/负例/双前端/固定点验收。
+  - 任务卡：本刀实施卡（TC-0116）及后续切片（TC-0122、TC-0125），含正例/负例/双前端/固定点验收。
 
 ## 不变量合规检查
 

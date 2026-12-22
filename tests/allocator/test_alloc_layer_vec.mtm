@@ -1,0 +1,44 @@
+// tests/allocator/test_alloc_layer_vec.mtm — TC-0125 正例：
+// alloc 层标准库（import "alloc"）+ VecCore 显式分配器容器（vec_init/vec_push/vec_deinit）
+// ADR-0030 三层 stdlib / ADR-0034 决策 1/5
+
+module app;
+
+import "alloc";
+
+unsafe function main(): i32 {
+    let buf: byte[64];
+    let st: ArenaState;
+    st.base = address(buf[0]);
+    st.cap = 64;
+    st.cursor = 0;
+    st.freed_blocks = 0;
+    st.freed_bytes = 0;
+    let a: Arena;
+    a.state = address(st);
+
+    let v: VecCore;
+    vec_init(address(v), a);
+
+    let ok1: bool = vec_push(address(v), a, 7);
+    let ok2: bool = vec_push(address(v), a, 9);
+    let ok3: bool = vec_push(address(v), a, 16);
+    if (ok1 == 0 || ok2 == 0 || ok3 == 0) {
+        println(99);
+        return 0;
+    }
+
+    let p0: pointer(i32) = cast(pointer(i32), v.data + 0);
+    let p1: pointer(i32) = cast(pointer(i32), v.data + 4);
+    let p2: pointer(i32) = cast(pointer(i32), v.data + 8);
+    println(dereference(p0));   // 7
+    println(dereference(p1));   // 9
+    println(dereference(p2));   // 16
+    println(v.length);          // 12（3 个 i32）
+    println(v.capacity);        // 16（初始容量）
+
+    vec_deinit(address(v), a);
+    println(st.freed_blocks);   // 1
+    println(st.freed_bytes);    // 16 + 4 = 20（Sized Free 记账）
+    return 0;
+}

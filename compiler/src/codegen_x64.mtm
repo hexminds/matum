@@ -1272,9 +1272,13 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
             if (node_is_string_type(address(cg), cp)) {
                 sr_register_str_fn(sr, src, fo, fl);
             }
-            if (mod_idx >= 0 && sr.m_count < 512) {
+            if (sr.m_count < 512) {
                 let mi: i32 = sr.m_count;
-                dereference(sr.m_sidx + mi) = -1 - mod_idx;
+                if (mod_idx >= 0) {
+                    dereference(sr.m_sidx + mi) = -1 - mod_idx;
+                } else {
+                    dereference(sr.m_sidx + mi) = -1;
+                }
                 dereference(sr.m_offs + mi) = sr_intern(sr, src, fo, fl);
                 dereference(sr.m_lens + mi) = fl;
                 dereference(sr.m_must_use + mi) = (cp.flags / 4) % 2;
@@ -2312,6 +2316,12 @@ unsafe function ab_fn_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), fi: i32)
                 ab_ch(ab, 95);
                 ab_ch(ab, 95);
             }
+        }
+        /* BUG-038: cross-module call refs must match the def-site MASM keyword
+         * prefix (label -> mtm_fn_label), otherwise the call targets the bare
+         * name and diverges from the definition. */
+        if (is_masm_kw_sym(cg.sr.names, dereference(cg.sr.m_offs + mi), dereference(cg.sr.m_lens + mi)) != 0) {
+            ab_str(ab, "mtm_fn_");
         }
         ab_span(ab, cg.sr.names, dereference(cg.sr.m_offs + mi), dereference(cg.sr.m_lens + mi));
         return;
