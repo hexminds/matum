@@ -33,6 +33,13 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "3`n5`n7`n13`n11`n22"
     }
+    # TC-0124 / BUG-032: 跨单元导出泛型模板实例化（单态化 + 跨单元 sret）
+    @{
+        Name     = "modules/test_generic_cross_module"
+        File     = "tests/modules/test_generic_cross_module.mtm"
+        Type     = "run"
+        ExpectOutput = "42`n16`n1`n24`n42"
+    }
     @{
         Name     = "modules/test_private_access"
         File     = "tests/modules/test_private_access.mtm"

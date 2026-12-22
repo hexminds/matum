@@ -6540,6 +6540,411 @@ let g_fe_tok: i32[256];
 let g_fe_ptr: i32[256];
 let g_fe_arr: i32[256];
 
+/* BUG-032: cross-module generic template import registry. main.mtm registers
+ * each input unit's src/token/AST before compiling; emit_unit_mod merges the
+ * AST of directly-imported units into the current unit so cross-module generic
+ * fns / parameterized types / traits can be monomorphized, eliminating the
+ * undefined-symbol reference. Each slot records the input unit index (the key
+ * used by StructReg.imp_* in the no-manifest path) and the module index (the
+ * key used by the manifest dependency edges in g_dep_*).
+ *
+ * BUG-034: L2 对全局“指针元素数组”（如 pointer(byte)[64]）的元素尺寸/写入宽度
+ * 生成错误，故登记表用单一堆块 + 手工偏移，避免全局指针数组。
+ * 槽位跨度 40 字节：+0 src(usize)、+8 src_len(i32)、+16 tl(usize)、
+ * +24 pool(usize)、+32 unit(i32)、+36 mod(i32)。 */
+let g_imp_base: pointer(byte) = null;
+let g_imp_base_inited: i32 = 0;
+let g_imp_count: i32 = 0;
+let g_imp_bytes: i32 = 0;
+let g_imp_cap: i32 = 64;
+
+/* BUG-032: manifest dependency edges (module index -> module index). Only used
+ * when a manifest build compiles one unit per module and StructReg.imp_* stays
+ * empty. */
+let g_dep_count: i32 = 0;
+let g_dep_src: i32[64];
+let g_dep_dst: i32[64];
+/* 本单元实际合并过的依赖条目数（>0 时才需要刷新依赖函数的外部签名）。 */
+let g_imp_merged: i32 = 0;
+
+unsafe function mono_imp_stride(): i32 { return 40; }
+
+unsafe function mono_imp_slot(idx: i32): pointer(byte) {
+    return g_imp_base + idx * mono_imp_stride();
+}
+
+unsafe function mono_imp_ensure(): i32 {
+    if (g_imp_base_inited != 0) { return 1; }
+    g_imp_bytes = g_imp_cap * mono_imp_stride();
+    g_imp_base = malloc(cast(usize, g_imp_bytes));
+    if (g_imp_base == null) { return 0; }
+    g_imp_base_inited = 1;
+    return 1;
+}
+
+unsafe function mono_imp_put_ptr(slot: pointer(byte), off: i32, p: pointer(byte)): void {
+    dereference(cast(pointer(usize), slot + off)) = cast(usize, p);
+}
+
+unsafe function mono_imp_get_ptr(slot: pointer(byte), off: i32): pointer(byte) {
+    return cast(pointer(byte), dereference(cast(pointer(usize), slot + off)));
+}
+
+unsafe function mono_imp_put_i32(slot: pointer(byte), off: i32, v: i32): void {
+    dereference(cast(pointer(i32), slot + off)) = v;
+}
+
+unsafe function mono_imp_get_i32(slot: pointer(byte), off: i32): i32 {
+    return dereference(cast(pointer(i32), slot + off));
+}
+
+unsafe function mono_imp_src_at(i: i32): pointer(byte) {
+    return mono_imp_get_ptr(mono_imp_slot(i), 0);
+}
+
+unsafe function mono_imp_len_at(i: i32): i32 {
+    return mono_imp_get_i32(mono_imp_slot(i), 8);
+}
+
+unsafe function mono_imp_tl_at(i: i32): pointer(lexer::TokenList) {
+    return cast(pointer(lexer::TokenList), mono_imp_get_ptr(mono_imp_slot(i), 16));
+}
+
+unsafe function mono_imp_pool_at(i: i32): pointer(ast::AstPool) {
+    return cast(pointer(ast::AstPool), mono_imp_get_ptr(mono_imp_slot(i), 24));
+}
+
+unsafe function mono_imp_unit_at(i: i32): i32 {
+    return mono_imp_get_i32(mono_imp_slot(i), 32);
+}
+
+unsafe function mono_imp_mod_at(i: i32): i32 {
+    return mono_imp_get_i32(mono_imp_slot(i), 36);
+}
+
+public unsafe function mono_imp_reset(): void {
+    g_imp_count = 0;
+    g_dep_count = 0;
+}
+
+public unsafe function mono_imp_add_dep(src_mod: i32, dst_mod: i32): void {
+    if (g_dep_count < 64 && src_mod >= 0 && dst_mod >= 0) {
+        g_dep_src[g_dep_count] = src_mod;
+        g_dep_dst[g_dep_count] = dst_mod;
+        g_dep_count = g_dep_count + 1;
+    }
+}
+
+/* Register one input unit. Only units containing generic nodes are kept (others
+ * have nothing to monomorphize); the registered copy owns its src/token/AST and
+ * is released by mono_imp_free. */
+public unsafe function mono_imp_add(src: pointer(byte), src_len: i32,
+                            tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool),
+                            unit_idx: i32, mod_idx: i32): void {
+    if (g_imp_count >= 64 || src == null || src_len <= 0 || tl == null || pool == null) { return; }
+    if (mono_pool_has_generics(pool) == 0) { return; }
+    if (mono_imp_ensure() == 0) { return; }
+    let nsrc: pointer(byte) = malloc(cast(usize, src_len + 1));
+    if (nsrc == null) { return; }
+    let i: i32 = 0;
+    while (i < src_len) {
+        dereference(nsrc + i) = dereference(src + i);
+        i = i + 1;
+    }
+    dereference(nsrc + src_len) = cast(byte, 0);
+    let ntl: pointer(lexer::TokenList) = lexer::tok_list_new();
+    let npool: pointer(ast::AstPool) = ast::ast_pool_new();
+    if (ntl == null || npool == null) {
+        free(nsrc);
+        if (ntl != null) {
+            lexer::tok_list_free(ntl);
+            free(cast(pointer(byte), ntl));
+        }
+        if (npool != null) {
+            ast::ast_pool_free(npool);
+            free(cast(pointer(byte), npool));
+        }
+        return;
+    }
+    i = 0;
+    while (i < tl.count) {
+        lexer::tok_append(ntl, dereference(tl.kinds + i), dereference(tl.lines + i),
+                          dereference(tl.cols + i), dereference(tl.offs + i),
+                          dereference(tl.lens + i));
+        i = i + 1;
+    }
+    let _ = mono_import_clone_pool(npool, pool, 0, 0);
+    let slot: pointer(byte) = mono_imp_slot(g_imp_count);
+    mono_imp_put_ptr(slot, 0, nsrc);
+    mono_imp_put_i32(slot, 8, src_len);
+    mono_imp_put_ptr(slot, 16, cast(pointer(byte), ntl));
+    mono_imp_put_ptr(slot, 24, cast(pointer(byte), npool));
+    mono_imp_put_i32(slot, 32, unit_idx);
+    mono_imp_put_i32(slot, 36, mod_idx);
+    g_imp_count = g_imp_count + 1;
+}
+
+public unsafe function mono_imp_free(): void {
+    let i: i32 = 0;
+    while (i < g_imp_count) {
+        let srcp: pointer(byte) = mono_imp_src_at(i);
+        if (srcp != null) { free(srcp); }
+        let tlp: pointer(lexer::TokenList) = mono_imp_tl_at(i);
+        if (tlp != null) {
+            lexer::tok_list_free(tlp);
+            free(cast(pointer(byte), tlp));
+        }
+        let poolp: pointer(ast::AstPool) = mono_imp_pool_at(i);
+        if (poolp != null) {
+            ast::ast_pool_free(poolp);
+            free(cast(pointer(byte), poolp));
+        }
+        i = i + 1;
+    }
+    if (g_imp_base != null) {
+        free(g_imp_base);
+        g_imp_base = null;
+    }
+    g_imp_base_inited = 0;
+    g_imp_count = 0;
+    g_dep_count = 0;
+}
+
+/* token/node index remap: dependency indices shift into the current unit. */
+unsafe function mono_imp_remap_tok(tok: i32, tok_base: i32): i32 {
+    if (tok < 0) { return tok; }
+    return tok + tok_base;
+}
+
+unsafe function mono_imp_remap_node(idx: i32, pool_base: i32): i32 {
+    if (idx < 0) { return idx; }
+    return pool_base + idx;
+}
+
+/* Append a dependency's source bytes into the working source buffer. */
+unsafe function mono_import_append_src(cg: pointer(CodegenCtx), imp_src: pointer(byte), imp_src_len: i32): i32 {
+    if (imp_src == null || imp_src_len <= 0) { return -1; }
+    let need: i32 = g_mono_names_len + imp_src_len;
+    if (need > g_mono_names_cap) { return -1; }
+    let base: i32 = g_mono_names_len;
+    let i: i32 = 0;
+    while (i < imp_src_len) {
+        dereference(g_mono_names + (base + i)) = dereference(imp_src + i);
+        i = i + 1;
+    }
+    g_mono_names_len = need;
+    return base;
+}
+
+/* Append a dependency's tokens into the current token list. */
+unsafe function mono_import_append_tokens(cg: pointer(CodegenCtx), imp_tl: pointer(lexer::TokenList), src_base: i32): i32 {
+    if (imp_tl == null) { return -1; }
+    let tok_base: i32 = cg.tl.count;
+    let t: i32 = 0;
+    while (t < imp_tl.count) {
+        lexer::tok_append(cg.tl, dereference(imp_tl.kinds + t),
+                          dereference(imp_tl.lines + t), dereference(imp_tl.cols + t),
+                          src_base + dereference(imp_tl.offs + t),
+                          dereference(imp_tl.lens + t));
+        t = t + 1;
+    }
+    return tok_base;
+}
+
+/* BUG-032：AstNode 的 b 字段语义随 kind 变化：
+ *   - AST_OBJ_NEW：b 是限定名 token（alias::Type）；
+ *   - flags 含函数类型标记（bit0）时，b/c 是首个/末个参数节点；
+ *   - 类型承载节点（var/param/field/cast/size_of/align_of/函数签名）的 b 是限定名 token；
+ *   - 其余（if/while/binary/index/assign 等）的 b 是节点索引。 */
+unsafe function mono_imp_b_is_token(kind: i32, flags: i32): i32 {
+    if (kind == ast::AST_OBJ_NEW()) { return 1; }
+    if (flags % 2 != 0) { return 0; }
+    if (kind == ast::AST_VAR_DECL() || kind == ast::AST_PARAM() || kind == ast::AST_FIELD_DECL() ||
+        kind == ast::AST_CAST() || kind == ast::AST_SIZEOF() || kind == ast::AST_ALIGNOF() ||
+        kind == ast::AST_FUNC_DEF() || kind == ast::AST_EXTERN_DECL()) {
+        return 1;
+    }
+    return 0;
+}
+
+/* Clone a dependency AST linearly into the current pool (order preserved). */
+unsafe function mono_import_clone_pool(pool: pointer(ast::AstPool),
+                                  imp_pool: pointer(ast::AstPool), tok_base: i32, src_base: i32): i32 {
+    if (imp_pool == null) { return -1; }
+    let pool_base: i32 = pool.count;
+    let i: i32 = 0;
+    while (i < imp_pool.count) {
+        let op: pointer(ast::AstNode) = ast::ast_get(imp_pool, i);
+        if (op == null) { break; }
+        let n: i32 = ast::ast_new(pool, op.kind, op.line, op.col);
+        let np: pointer(ast::AstNode) = ast::ast_get(pool, n);
+        np.tok_idx = mono_imp_remap_tok(op.tok_idx, tok_base);
+        np.text_off = op.text_off;
+        np.text_len = op.text_len;
+        if (op.text_off >= 0 && (op.kind == ast::AST_IDENT() || op.kind == ast::AST_NUMBER() ||
+                                 op.kind == ast::AST_FLOAT() || op.kind == ast::AST_STRING() ||
+                                 op.kind == ast::AST_ASM())) {
+            np.text_off = op.text_off + src_base;
+        }
+        /* a/c 除 AST_OBJ_NEW 的 a 是构造标志外，均为节点索引。 */
+        if (op.kind == ast::AST_OBJ_NEW()) {
+            np.a = op.a;
+        } else {
+            np.a = mono_imp_remap_node(op.a, pool_base);
+        }
+        if (mono_imp_b_is_token(op.kind, op.flags) != 0) {
+            np.b = mono_imp_remap_tok(op.b, tok_base);
+        } else {
+            np.b = mono_imp_remap_node(op.b, pool_base);
+        }
+        np.c = mono_imp_remap_node(op.c, pool_base);
+        np.type_tok = mono_imp_remap_tok(op.type_tok, tok_base);
+        np.elem_tok = mono_imp_remap_tok(op.elem_tok, tok_base);
+        np.ptr_depth = op.ptr_depth;
+        np.arr_len = op.arr_len;
+        np.flags = op.flags;
+        np.next = mono_imp_remap_node(op.next, pool_base);
+        np.child_head = mono_imp_remap_node(op.child_head, pool_base);
+        np.child_tail = mono_imp_remap_node(op.child_tail, pool_base);
+        np.child_count = op.child_count;
+        np.gen_role = op.gen_role;
+        /* gen_tok_first：模板参数列表（role 2/3）是 token，类型参数引用（role 5）是作用域下标。 */
+        if (op.gen_role == 2 || op.gen_role == 3) {
+            np.gen_tok_first = mono_imp_remap_tok(op.gen_tok_first, tok_base);
+        } else {
+            np.gen_tok_first = op.gen_tok_first;
+        }
+        np.gen_tok_count = op.gen_tok_count;
+        /* gen_body：类型使用点（role 2）是右括号 token，模板体（role 1/4）是节点索引。 */
+        if (op.gen_role == 2) {
+            np.gen_body = mono_imp_remap_tok(op.gen_body, tok_base);
+        } else {
+            if (op.gen_role == 1 || op.gen_role == 4) {
+                np.gen_body = mono_imp_remap_node(op.gen_body, pool_base);
+            } else {
+                np.gen_body = op.gen_body;
+            }
+        }
+        np.ret_use_lb = mono_imp_remap_tok(op.ret_use_lb, tok_base);
+        np.ret_use_rb = mono_imp_remap_tok(op.ret_use_rb, tok_base);
+        i = i + 1;
+    }
+    return pool_base;
+}
+
+/* Merge a single dependency module into the current unit. */
+unsafe function mono_import_merge(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
+                            imp_src: pointer(byte), imp_src_len: i32,
+                            imp_tl: pointer(lexer::TokenList), imp_pool: pointer(ast::AstPool)): void {
+    if (imp_src == null || imp_tl == null || imp_pool == null) { return; }
+    let src_base: i32 = mono_import_append_src(cg, imp_src, imp_src_len);
+    if (src_base < 0) { return; }
+    let tok_base: i32 = mono_import_append_tokens(cg, imp_tl, src_base);
+    if (tok_base < 0) { return; }
+    let _ = mono_import_clone_pool(pool, imp_pool, tok_base, src_base);
+}
+
+/* Whether a pool contains any generic node. */
+unsafe function mono_pool_has_generics(pool: pointer(ast::AstPool)): i32 {
+    if (pool == null) { return 0; }
+    let i: i32 = 0;
+    while (i < pool.count) {
+        let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (np != null && np.gen_role != 0) { return 1; }
+        i = i + 1;
+    }
+    return 0;
+}
+
+/* BUG-032: registry lookup by input unit index / by module index. */
+unsafe function mono_imp_find_unit(unit_idx: i32): i32 {
+    let j: i32 = 0;
+    while (j < g_imp_count) {
+        if (mono_imp_unit_at(j) == unit_idx) { return j; }
+        j = j + 1;
+    }
+    return -1;
+}
+
+unsafe function mono_imp_find_mod(mod_idx: i32): i32 {
+    if (mod_idx < 0) { return -1; }
+    let j: i32 = 0;
+    while (j < g_imp_count) {
+        if (mono_imp_mod_at(j) == mod_idx) { return j; }
+        j = j + 1;
+    }
+    return -1;
+}
+
+/* Whether a directly-imported unit of this one carries generic templates.
+ * StructReg.imp_* edges are keyed by input unit index (resolve_all_imports);
+ * manifest builds instead register module-level edges in g_dep_*. */
+unsafe function mono_imp_dep_has_generics(cg: pointer(CodegenCtx), unit_idx: i32, mod_idx: i32): i32 {
+    if (cg == null || cg.sr == null) { return 0; }
+    let i: i32 = 0;
+    while (i < cg.sr.imp_count) {
+        if (dereference(cg.sr.imp_src_mod + i) == unit_idx) {
+            let j: i32 = mono_imp_find_unit(dereference(cg.sr.imp_dst_mod + i));
+            if (j >= 0 && mono_pool_has_generics(mono_imp_pool_at(j)) != 0) { return 1; }
+        }
+        i = i + 1;
+    }
+    if (mod_idx >= 0) {
+        i = 0;
+        while (i < g_dep_count) {
+            if (g_dep_src[i] == mod_idx) {
+                let j: i32 = mono_imp_find_mod(g_dep_dst[i]);
+                if (j >= 0 && mono_pool_has_generics(mono_imp_pool_at(j)) != 0) { return 1; }
+            }
+            i = i + 1;
+        }
+    }
+    return 0;
+}
+
+unsafe function mono_imp_merge_one(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
+                             j: i32, done: pointer(i32), done_count: pointer(i32)): void {
+    if (j < 0 || j >= g_imp_count) { return; }
+    if (mono_pool_has_generics(mono_imp_pool_at(j)) == 0) { return; }
+    let k: i32 = 0;
+    while (k < dereference(done_count)) {
+        if (dereference(done + k) == j) { return; }
+        k = k + 1;
+    }
+    if (dereference(done_count) >= 64) { return; }
+    dereference(done + dereference(done_count)) = j;
+    dereference(done_count) = dereference(done_count) + 1;
+    g_imp_merged = g_imp_merged + 1;
+    mono_import_merge(cg, pool, mono_imp_src_at(j), mono_imp_len_at(j),
+                      mono_imp_tl_at(j), mono_imp_pool_at(j));
+}
+
+/* Merge the AST of every directly-imported unit that carries generics. */
+unsafe function mono_imp_merge_deps(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
+                              unit_idx: i32, mod_idx: i32): void {
+    if (cg == null || cg.sr == null) { return; }
+    let done: i32[64];
+    let done_count: i32 = 0;
+    let i: i32 = 0;
+    while (i < cg.sr.imp_count) {
+        if (dereference(cg.sr.imp_src_mod + i) == unit_idx) {
+            mono_imp_merge_one(cg, pool, mono_imp_find_unit(dereference(cg.sr.imp_dst_mod + i)),
+                               address(done[0]), address(done_count));
+        }
+        i = i + 1;
+    }
+    if (mod_idx >= 0) {
+        i = 0;
+        while (i < g_dep_count) {
+            if (g_dep_src[i] == mod_idx) {
+                mono_imp_merge_one(cg, pool, mono_imp_find_mod(g_dep_dst[i]),
+                                   address(done[0]), address(done_count));
+            }
+            i = i + 1;
+        }
+    }
+}
+
 unsafe function mono_gf_reset(): void {
     g_gf_count = 0;
     g_gi_count = 0;
@@ -7238,9 +7643,44 @@ unsafe function mono_expand_type_use(cg: pointer(CodegenCtx), pool: pointer(ast:
     if (clear_role != 0) { up.gen_role = 0; }
 }
 
+/* BUG-032 / TC-0124：合并依赖后再单态化，依赖函数的返回类型（可能是参数化
+ * 类型的实例）才可解析。这里用池中的 FUNC_DEF 节点刷新外部函数条目的返回
+ * 签名（struct 下标 / 指针深度 / 类型标签 / 元素尺寸），保证调用点 sret 约定
+ * 与该函数定义单元一致。 */
+unsafe function mono_refresh_dep_sigs(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool)): void {
+    if (g_imp_merged == 0 || cg == null || pool == null) { return; }
+    let i: i32 = 0;
+    while (i < pool.count) {
+        let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (np != null && np.kind == ast::AST_FUNC_DEF() && np.gen_role != 3 && np.tok_idx >= 0) {
+            let off: i32 = tok_off(cg, np.tok_idx);
+            let len: i32 = tok_len(cg, np.tok_idx);
+            let fi: i32 = cg.fn_local_count;
+            while (fi < cg.fn_count) {
+                if (dereference(cg.fn_owner_sidx + fi) < 0 &&
+                    dereference(cg.fn_nodes + fi) < 0 &&
+                    fn_name_eq(cg, fi, off, len) != 0) {
+                    if (np.ptr_depth == 0) {
+                        let rsidx: i32 = node_struct_idx(cg, np);
+                        if (rsidx >= 0) { dereference(cg.fn_ret_sidx + fi) = rsidx; }
+                    }
+                    dereference(cg.fn_ret_ptr_depth + fi) = np.ptr_depth;
+                    dereference(cg.fn_ret_type + fi) = node_type_tag(cg, np);
+                    dereference(cg.fn_ret_elem_size + fi) = node_base_elem_size(cg, np);
+                    break;
+                }
+                fi = fi + 1;
+            }
+        }
+        i = i + 1;
+    }
+}
+
 /* 主 pass：无泛型节点则返回原 src（固定点零影响）；否则扩展 src 并展开实例。 */
 unsafe function mono_expand(cg: pointer(CodegenCtx), src: pointer(byte),
-                      src_len: i32, pool: pointer(ast::AstPool), prog: i32): pointer(byte) {
+                      src_len: i32, pool: pointer(ast::AstPool), prog: i32,
+                      mod_idx: i32, unit_idx: i32): pointer(byte) {
+    g_imp_merged = 0;
     let has: i32 = 0;
     let i: i32 = 0;
     while (i < pool.count) {
@@ -7248,11 +7688,15 @@ unsafe function mono_expand(cg: pointer(CodegenCtx), src: pointer(byte),
         if (np != null && np.gen_role != 0) { has = 1; break; }
         i = i + 1;
     }
-    if (has == 0) { return src; }
+    /* BUG-032: 本单元无泛型，但直接导入的单元带泛型模板时也要展开（调用点在本单元）。 */
+    if (has == 0 && mono_imp_dep_has_generics(cg, unit_idx, mod_idx) == 0) { return src; }
 
     let ext: pointer(byte) = mono_src_extend(src, src_len);
     cg.src = ext;
     ga_reset();
+
+    /* BUG-032: 合并直接导入单元的 AST，使跨单元泛型模板/参数化类型可使用。 */
+    mono_imp_merge_deps(cg, pool, unit_idx, mod_idx);
 
     /* 1. 收集参数化类型模板 */
     i = 0;
@@ -7329,7 +7773,8 @@ unsafe function mono_free_ext(ext: pointer(byte), src: pointer(byte)): void {
 
 public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                                 tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool),
-                                prog: i32, is_lib: i32, mod_idx: i32, out_ab: pointer(AsmBuf)): void {
+                                prog: i32, is_lib: i32, mod_idx: i32, unit_idx: i32,
+                                out_ab: pointer(AsmBuf)): void {
     let body_ab: AsmBuf;
     asm_buf_init(address(body_ab));
     defer asm_buf_free(address(body_ab));
@@ -7350,7 +7795,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
 
     /* ADR-0028 / TC-0099: 泛型实例展开。无泛型时返回原 src，固定点零影响。 */
     let orig_src: pointer(byte) = src;
-    let work_src: pointer(byte) = mono_expand(address(cg), src, mono_strlen(src), pool, prog);
+    let work_src: pointer(byte) = mono_expand(address(cg), src, mono_strlen(src), pool, prog, mod_idx, unit_idx);
     defer mono_free_ext(work_src, orig_src);
     cg.src = work_src;
     src = work_src;
@@ -7748,6 +8193,11 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     if (is_lib == 0) {
         emit_runtime_helpers(address(body_ab));
     }
+
+    /* BUG-032 / TC-0124：依赖单元函数的返回类型若含参数化类型，收集阶段尚未
+     * 实例化，外部签名记录里的返回 struct 下标为 -1。合并并单态化完成后，用
+     * 池中的 FUNC_DEF 刷新这些外部条目的返回签名，保证跨单元 sret 约定一致。 */
+    mono_refresh_dep_sigs(address(cg), pool);
 
     let fi: i32 = 0;
     while (fi < cg.fn_local_count) {

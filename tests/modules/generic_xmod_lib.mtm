@@ -1,0 +1,62 @@
+// TC-0124 / BUG-032：跨单元导出泛型模板（含受 trait 约束的分配器形态）
+module tests.generic_xmod_lib;
+
+type Result(T, E) = struct {
+    ok: T;
+    error: E;
+};
+
+trait Allocator {
+    function alloc_raw(size: usize, align: usize): Result(pointer(byte), i32);
+    function free_raw(p: pointer(byte), size: usize, align: usize): void;
+}
+
+export struct ArenaState {
+    base: pointer(byte);
+    cap: usize;
+    cursor: usize;
+    freed_blocks: i32;
+    freed_bytes: usize;
+}
+
+export struct Arena {
+    state: pointer(ArenaState);
+}
+
+export unsafe function alloc_raw(a: Arena, size: usize, align: usize): Result(pointer(byte), i32) {
+    let st: pointer(ArenaState) = a.state;
+    let r: Result(pointer(byte), i32);
+    r.ok = null;
+    r.error = 1;
+    let cur: usize = st.cursor;
+    let al: usize = align;
+    if (al == 0) { al = 1; }
+    let aligned: usize = cur + ((al - (cur % al)) % al);
+    if (aligned + size > st.cap) {
+        return r;
+    }
+    st.cursor = aligned + size;
+    r.ok = st.base + aligned;
+    r.error = 0;
+    return r;
+}
+
+export unsafe function free_raw(a: Arena, p: pointer(byte), size: usize, align: usize): void {
+    let st: pointer(ArenaState) = a.state;
+    st.freed_blocks = st.freed_blocks + 1;
+    st.freed_bytes = st.freed_bytes + size + align;
+}
+
+export function arena_alloc[A: Allocator](a: A, n: usize): pointer(byte) {
+    let r: Result(pointer(byte), i32) = alloc_raw(a, n, 8);
+    if (r.error != 0) { return null; }
+    return r.ok;
+}
+
+export function arena_free[A: Allocator](a: A, p: pointer(byte), n: usize): void {
+    free_raw(a, p, n, 8);
+}
+
+export function pair_sum[T](a: T, b: T): T {
+    return a + b;
+}

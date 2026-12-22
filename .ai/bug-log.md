@@ -559,9 +559,9 @@
   2. 跨模块结构体按值返回：`module demo.lib3; export struct Box ...; export function make(v: i32): Box`，调用方 `let b: Box = make(7);` 编译链接成功但运行段错误（生成汇编显示调用方按普通单参约定 `mov rcx, 7` 调用，被调方 `make` 把 `rcx` 当隐藏 sret 指针、`rdx` 当 `v`，返回写向非法地址）。同型结构体按值**传参**与标量返回正常。**（第二例已修复：TC-0123）**
 - **判定**：**代码缺陷**（L2 多模块编译契约缺口）。分单元编译但无被调方签名元数据交换（`.mtmi` 仅写出未读取），调用方按未知外部函数约定降级。
 - **影响**：中。阻塞 `alloc` 层模块化参考实现（跨模块 trait + `Result` 结构体返回）在 L2 的等价验收（I-05）；simple 跨模块标量/结构体传参正常。
-- **修法**：第二例已在 TC-0123 修复——L2 在 `StructReg` 派生的外部函数表内按名解析唯一命中项（`resolve_extern_sr_func`），复用本地函数的 sret 返回契约路径（`has_sret`/sret 槽位尺寸/返回结构体索引/返回类型标签/`ab_fn_sym` 符号发射），无需读 `.mtmi`；第一例导出泛型模板仍需在调用方单元实例化，另开任务卡处理。
-- **状态**：`Open`（第二例已修复：TC-0123；第一例导出泛型跨模块实例化仍 Open）
-- **关联**：TC-0122（发现于第二刀调研）、TC-0123（第二例修复）、FR-33、FR-29、I-05
+- **修法**：第二例已在 TC-0123 修复——L2 在 `StructReg` 派生的外部函数表内按名解析唯一命中项（`resolve_extern_sr_func`），复用本地函数的 sret 返回契约路径（`has_sret`/sret 槽位尺寸/返回结构体索引/返回类型标签/`ab_fn_sym` 符号发射），无需读 `.mtmi`。第一例由 TC-0124 修复：主驱动收集阶段登记各输入单元设备（`codegen_x64::mono_imp_add`，仅含泛型节点者登记并深拷贝 src/token/AST），编译某单元时把它直接导入且含泛型的依赖单元 AST 合并进当前 pool（`mono_imp_merge_deps`；按字段语义重定位 token/节点/`gen_*` 索引），沿用 `mono_expand` 在调用点实例化并发射实例；合并后由 `mono_refresh_dep_sigs` 用池中 `FUNC_DEF` 刷新外部函数表返回签名（返回参数化类型的跨单元调用恢复 sret 契约）。
+- **状态**：`Fixed`（第二例 TC-0123；第一例 TC-0124，`tests/modules/test_generic_cross_module` 输出 42/16/1/24/42，双前端 modules 22/22）
+- **关联**：TC-0122（发现于第二刀调研）、TC-0123（第二例修复）、TC-0124（第一例修复）、FR-33、FR-29、I-05
 
 ---
 
@@ -579,11 +579,41 @@
 
 ---
 
+### BUG-034 L2 全局「指针元素数组」元素尺寸与写入宽度生成错误
+
+- **发现时间**：2026-12-22T11:40:00+08:00
+- **位置**：`compiler/src/codegen_x64.mtm` 全局数据发射 + 数组下标寻址（`pointer(T)[N]` 元素尺寸按 `size_of(T)` 计算）
+- **现象**：TC-0124 首次实现用全局指针数组做模板登记表时，运行期退出码 `0xC0000005`，`mono_imp_add` 写入后读回指针为 `192`。检查 `bootstrap*/codegen_x64.asm` 数据段：
+  - `g_imp_src: pointer(byte)[64]` 只发 `DB 64 DUP(0)`（应为 512 字节），`g_imp_src[g_imp_count] = p` 发成 `mov byte ptr [g_imp_src + count], al`（无 ×8 缩放、只写 1 字节）；
+  - `g_imp_tl: pointer(TokenList)[64]` 按 `imul rax, 48`（`sizeof(TokenList)`）定位元素，应为 ×8；
+  - 对照：`i32[64]` 同类下标生成正确（`imul 4` + `mov dword ptr`）。
+- **判定**：**代码缺陷**（L2 代码生成）。全局数组的元素尺寸被错误地取成被指对象大小而不是指针宽度，`pointer(byte)` 数组的写入退化为单字节。
+- **影响**：中。任何在全局位置使用指针元素数组的 L2 代码都会静默破坏相邻数据；局部指针数组（`larr[i]`）正常。
+- **修法**：待修。TC-0124 先规避：登记表改为单一堆块 + 手工偏移（`mono_imp_*_at/put`），不用全局指针数组。
+- **复现**：`.tmp_test/ptrarr.mtm`（L2 输出 `7` 后崩溃，C11 正常）。
+- **状态**：`Open`
+- **关联**：TC-0124、FR-31、I-01、I-06
+
+---
+
+### BUG-035 L2 全局结构体数组元素的字段偏移被忽略
+
+- **发现时间**：2026-12-22T11:40:00+08:00
+- **位置**：`compiler/src/codegen_x64.mtm` 全局结构体数组元素的字段存取
+- **现象**：`.tmp_test/recarr.mtm`：`struct Rec { p: pointer(byte); n: i32; }`、`let g_rec: Rec[4];`，循环内 `g_rec[i].p = ...; g_rec[i].n = i + 10;`。生成汇编中 `.n` 的写入落在元素基址（`+0`，即 `.p` 的位置），读取同样忽略 `+8` 字段偏移；随后通过被覆盖的 `g_rec[3].p` 解引用导致 `0xC0000005`。数据段尺寸 `DB 64 DUP(0)`（4×16）正确，元素跨度 `imul 16` 正确。
+- **判定**：**代码缺陷**（L2 代码生成）。数组元素字段偏移未参与地址计算。
+- **影响**：中。全局结构体数组（含登记表式布局）不可靠；局部结构体数组与全局标量数组未发现同型问题。
+- **修法**：待修。TC-0124 规避方式同 BUG-034（堆块 + 手工偏移）。
+- **状态**：`Open`
+- **关联**：TC-0124、FR-31、I-01、I-06
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-032 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-033 |
+| `Open` | BUG-034、BUG-035 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

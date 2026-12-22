@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.38
+version: 0.39
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-22
@@ -161,6 +161,8 @@ source_of_truth: true
 **静态分配契约（ADR-0034 / ADR-0035）**：ADR-0034 已 `Accepted`，v1 冻结 `Allocator` trait + 静态单态化分派；`malloc`/`realloc`/`free` 保留符号在 win64 宿主继续作兼容实现（见 ADR-0027，已 `Superseded` 其静态契约部分）。ADR-0035 第一刀（TC-0116）已落地 `trait` 声明、`A: TraitName` 约束、`irgen` 签名族注册与静态一致性校验、静态单态化分派为直接 `call`（C11 与 L2 双前端一致，固定点 12 模块 SHA256 一致）；分派在 `irgen` 一次消解为具体实例，发射阶段只见具体调用，IR 与平台代码不得出现虚表/寄存器/汇编方言。动态擦除（`ptr + vtable`）不在 v1，须先复审 ADR-0028。第二刀（TC-0122）已落地 `Allocator` 完整签名族（`alloc_raw` + `free_raw`/Sized Free）校验与重复 trait 名诊断，并交付纯用户态 `Arena` 单文件参考实现样例；`alloc` 层标准库模块显式分配器参数、未传分配器调用诊断与 `Result(T,E)` 推广尚未实现，由后续切片交付。
 
 **堆钩子契约（ADR-0027）**：`malloc`/`realloc`/`free` 为语言运行期分配器保留符号，不参与 `<模块>__<原名>` 名字改编、未 mangled、可 PUBLIC。`new T` 接线为 `call malloc(size(T))`（随后构造），`delete p` 接线为 `call free(p)`，`String` 扩容接线为 `call realloc(p, new_cap)`；`realloc(null, n) ≡ malloc(n)`、`free(null)` 为 no-op。`x64-freestanding` 下后端不发射宿主桩，改发射对未 mangled 符号的引用，由用户顶层同名函数或 `extern` 声明 + 外部对象提供；当前编译单元未定义也未 `extern` 声明对应分配器即报 `compile_error`（文案含 `freestanding target requires custom allocator (malloc/free) or avoid heap allocation`）。win64 宿主目标仍发射 `GetProcessHeap`/`HeapAlloc`/`HeapReAlloc`/`HeapFree` 桩；8086-rom 维持 FR-28 显式拒绝，不新增 16 位堆钩子。
+
+**跨单元泛型模板可见性（TC-0124 / BUG-032）**：L2 分单元编译时，泛型模板只存在于定义单元；调用方单元要实例化就必须能看见模板。契约固定为：主驱动在收集阶段登记每个输入单元的设备（`src` / token / AST，仅含泛型节点者入表），编译某单元时把它**直接导入**的、含泛型节点的依赖单元 AST 合并进当前 `pool`（追加 token、source 与节点，且按字段语义重定位索引），随后沿用既有 `mono_expand` 在调用点完成实例克隆与符号改写，实例仍在**调用方单元**发射，符号规则不变。合并后须用依赖函数在池中的 `FUNC_DEF` 节点刷新外部函数表的返回签名（返回 struct 下标/指针深度/类型标签/元素尺寸），否则返回参数化类型的跨单元调用会丢失 sret 约定。范围限制：只做直接依赖一层的模板合并（模板体内再调用其它单元的泛型另计）；清单模式按模块级依赖边（`mono_imp_add_dep`）登记，无清单模式按输入单元下标登记；不读 `.mtmi`、不引入链接期元数据交换。
 
 ## 6. 诊断契约
 

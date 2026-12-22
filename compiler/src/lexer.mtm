@@ -27,6 +27,15 @@ public unsafe function tok_list_init(tl: pointer(TokenList)): void {
     tl.lens = cast(pointer(i32), malloc(cast(usize, tl.cap) * 4));
 }
 
+/* BUG-032 / TC-0124: 堆上构造 TokenList。size_of 放在本模块内求值（无限定类型名），
+ * 避免调用方用 `size_of(lexer::TokenList)` 时按未知结构体降级成指针尺寸。 */
+public unsafe function tok_list_new(): pointer(TokenList) {
+    let p: pointer(TokenList) = cast(pointer(TokenList), malloc(cast(usize, size_of(TokenList))));
+    if (p == null) { return null; }
+    tok_list_init(p);
+    return p;
+}
+
 /* ADR-0028: 追加一个合成 token（实例符号名写在独立 buffer 中）。
  * 返回新 token 的索引；mangled 名通过 off/len 指向调用方管理的 buffer。 */
 public unsafe function tok_append(tl: pointer(TokenList), kind: i32, line: i32, col: i32,

@@ -106,6 +106,15 @@ public unsafe function ast_pool_init(pool: pointer(AstPool)): void {
     pool.nodes = cast(pointer(AstNode), malloc(cast(usize, pool.cap) * size_of(AstNode)));
 }
 
+/* BUG-032 / TC-0124: 堆上构造 AstPool。size_of 放在本模块内求值（无限定类型名），
+ * 避免调用方用 `size_of(ast::AstPool)` 时按未知结构体降级成指针尺寸。 */
+public unsafe function ast_pool_new(): pointer(AstPool) {
+    let p: pointer(AstPool) = cast(pointer(AstPool), malloc(cast(usize, size_of(AstPool))));
+    if (p == null) { return null; }
+    ast_pool_init(p);
+    return p;
+}
+
 public unsafe function ast_pool_free(pool: pointer(AstPool)): void {
     if (pool == null) { return; }
     if (pool.nodes != null) {

@@ -129,7 +129,7 @@ unsafe function has_main_func(src: pointer(byte), tl: pointer(lexer::TokenList),
     return 0;
 }
 
-unsafe function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg), in_path: pointer(byte), mod_idx: i32): i32 {
+unsafe function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg), in_path: pointer(byte), mod_idx: i32, unit_idx: i32): i32 {
     let total: i32 = 0;
     let src: pointer(byte) = read_source_file(in_path, address(total));
     if (src == null) {
@@ -162,6 +162,8 @@ unsafe function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg
     }
 
     codegen_x64::struct_reg_collect_mod(sr, src, address(tl), address(pool), prog, mod_idx);
+    /* BUG-032 / TC-0124: 含泛型节点的单元登记进模板表，供导入方单元合并实例化。 */
+    codegen_x64::mono_imp_add(src, total, address(tl), address(pool), unit_idx, mod_idx);
     return 0;
 }
 
@@ -328,7 +330,8 @@ unsafe function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): v
 unsafe function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
                               in_path: pointer(byte), asm_path: pointer(byte),
                               mod_asm_path: pointer(byte), mtmi_ab: pointer(codegen_x64::AsmBuf),
-                              force_single: i32, stats_mode: i32, mod_idx: i32): i32 {
+                              force_single: i32, stats_mode: i32, mod_idx: i32,
+                              unit_idx: i32): i32 {
     let total: i32 = 0;
     let src: pointer(byte) = read_source_file(in_path, address(total));
     if (src == null) {
@@ -396,7 +399,7 @@ unsafe function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
     } elseif (force_single == 0 && has_main_func(src, address(tl), address(pool), prog) == 0) {
         is_lib = 1;
     }
-    codegen_x64::emit_unit_mod(sr, src, address(tl), address(pool), prog, is_lib, mod_idx, address(ab));
+    codegen_x64::emit_unit_mod(sr, src, address(tl), address(pool), prog, is_lib, mod_idx, unit_idx, address(ab));
     if (diag::diag_error_count() > 0) {
         print_diag_with_file(in_path, stats_mode);
         return 1;
@@ -780,6 +783,8 @@ unsafe function load_manifest_sources(mpath: pointer(byte), mlen: i32,
             return 1;
         }
         dep_dst_mod[d] = found;
+        /* BUG-032 / TC-0124: 清单模式按模块登记依赖边，供跨单元泛型模板合并。 */
+        codegen_x64::mono_imp_add_dep(dep_src_mod[d], found);
         d = d + 1;
     }
 
@@ -1582,6 +1587,9 @@ unsafe function compile_8086_rom(in_path: pointer(byte), asm_path: pointer(byte)
 
 unsafe function main(): i32 {
     diag::diag_reset();
+    /* BUG-032 / TC-0124: 泛型模板登记表按进程生命周期初始化/释放。 */
+    codegen_x64::mono_imp_reset();
+    defer codegen_x64::mono_imp_free();
 
     let argc: i32 = sys::sys_argc();
     if (argc < 2) {
@@ -1994,9 +2002,9 @@ unsafe function main(): i32 {
         elseif (mode == 1 && olen > 0) { asm_fp = address(out_buf[0]); }
         if (mode == 2 && olen > 0) { obj_fp = address(out_buf[0]); }
         if (mode == 0) {
-            return compile_one_unit_mod(null, path_pool + in_offs[0], null, null, null, 1, 1, -1);
+            return compile_one_unit_mod(null, path_pool + in_offs[0], null, null, null, 1, 1, -1, -1);
         }
-        if (compile_one_unit_mod(null, path_pool + in_offs[0], asm_fp, null, null, 1, 0, -1) != 0) {
+        if (compile_one_unit_mod(null, path_pool + in_offs[0], asm_fp, null, null, 1, 0, -1, -1) != 0) {
             return 1;
         }
         if (mode == 1) { return 0; }
@@ -2018,20 +2026,20 @@ unsafe function main(): i32 {
     }
 
     if (mode == 0) {
-        return compile_one_unit_mod(null, path_pool + in_offs[0], null, null, null, 1, 1, -1);
+        return compile_one_unit_mod(null, path_pool + in_offs[0], null, null, null, 1, 1, -1, -1);
     }
 
     if (mode == 1) {
         if (clen > 0) {
-            return compile_one_unit_mod(null, path_pool + in_offs[0], address(c_buf[0]), null, null, 1, 0, -1);
+            return compile_one_unit_mod(null, path_pool + in_offs[0], address(c_buf[0]), null, null, 1, 0, -1, -1);
         }
-        return compile_one_unit_mod(null, path_pool + in_offs[0], address(out_buf[0]), null, null, 1, 0, -1);
+        return compile_one_unit_mod(null, path_pool + in_offs[0], address(out_buf[0]), null, null, 1, 0, -1, -1);
     }
 
     if (in_count > 1) {
         let si: i32 = 0;
         while (si < in_count) {
-            if (collect_structs_from_file_mod(address(sr), path_pool + in_offs[si], in_mods[si]) != 0) {
+            if (collect_structs_from_file_mod(address(sr), path_pool + in_offs[si], in_mods[si], si) != 0) {
                 return 1;
             }
             si = si + 1;
@@ -2106,7 +2114,7 @@ unsafe function main(): i32 {
                 mtmi_ptr = address(mtmi_bufs);
             }
         }
-        if (compile_one_unit_mod(address(sr), path_pool + in_offs[ui], address(asm_path[0]), mod_asm_ptr, mtmi_ptr, force_single, 0, cur_m) != 0) {
+        if (compile_one_unit_mod(address(sr), path_pool + in_offs[ui], address(asm_path[0]), mod_asm_ptr, mtmi_ptr, force_single, 0, cur_m, ui) != 0) {
             if (mtmi_inited) { codegen_x64::asm_buf_free(address(mtmi_bufs)); }
             return 1;
         }
