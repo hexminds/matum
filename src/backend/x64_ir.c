@@ -749,8 +749,11 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
                     /* String 实参占两个 GP 槽（ptr + len）：先把长度暂存到 r10，
                      * 避免把 ptr 写入 rdx 后覆盖长度。 */
                     if (idx < limit) {
+                        int save_rdx = (strcmp(g_be->name, "x86_64-linux-gas") == 0 && idx == 0);
+                        if (save_rdx) buf_append(cb, "    mov r11, rdx\n");
                         emit_load_scalar(cx, arg->op); /* rax = ptr, rdx = len */
                         buf_append(cb, "    mov r10, rdx\n");
+                        if (save_rdx) buf_append(cb, "    mov rdx, r11\n");
                         buf_appendf(cb, "    mov %s, rax\n", g_be->call_gp_regs[idx]);
                         if (idx + 1 < limit)
                             buf_appendf(cb, "    mov %s, r10\n",

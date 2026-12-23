@@ -170,6 +170,7 @@ unsafe function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg
 let g_dump_tokens: i32 = 0;
 let g_dump_ast: i32 = 0;
 let g_target_freestanding: i32 = 0;
+let g_target_linux: i32 = 0;
 
 unsafe function ast_kind_name(k: i32): String {
     if (k == ast::AST_PROGRAM()) { return "PROGRAM"; }
@@ -476,6 +477,23 @@ unsafe function assemble_freestanding_one(asm_path: pointer(byte), out_path: poi
 
 unsafe function assemble_one(asm_path: pointer(byte), alen: i32, obj_path: pointer(byte), jlen: i32): i32 {
     let cmd: char[4096];
+    if (g_target_linux != 0) {
+        let cp: i32 = cmd_append_str(address(cmd[0]), 0, "tatum --syntax=nasm -f elf64 -o \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\"");
+        let rc: i32 = sys::sys_exec_ptr(address(cmd[0]));
+        if (rc != 0) {
+            cp = cmd_append_str(address(cmd[0]), 0, "../tatum/build-release/bin/tatum --syntax=nasm -f elf64 -o \"");
+            cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
+            cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+            cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
+            cp = cmd_append_str(address(cmd[0]), cp, "\"");
+            rc = sys::sys_exec_ptr(address(cmd[0]));
+        }
+        return rc;
+    }
     let cp: i32 = cmd_append_str(address(cmd[0]), 0, "cmd /c tatum --syntax=masm -f win64 -o \"");
     cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
     cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
@@ -810,6 +828,24 @@ unsafe function load_manifest_sources(mpath: pointer(byte), mlen: i32,
 
 unsafe function run_tatum_link(link_tail: pointer(byte), tp: i32): i32 {
     let tail_len: i32 = tp;
+    if (g_target_linux != 0) {
+        let cmd: pointer(byte) = malloc(4096);
+        if (cmd == null) { return 1; }
+        defer free(cmd);
+        let cp: i32 = cmd_append_str(cmd, 0, "tatum-link -e _start");
+        cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+        let rc: i32 = sys::sys_exec_ptr(cmd);
+        if (rc != 0) {
+            cp = cmd_append_str(cmd, 0, "../tatum/build-release/bin/tatum-link -e _start");
+            cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+            rc = sys::sys_exec_ptr(cmd);
+        }
+        if (rc != 0) {
+            println("error: tatum-link failed");
+            return 1;
+        }
+        return 0;
+    }
     let lib_env: pointer(byte) = malloc(2048);
     if (lib_env == null) { return 1; }
     defer free(lib_env);
@@ -1811,8 +1847,13 @@ unsafe function main(): i32 {
                 g_target_freestanding = 1;
                 ai = ai + 1;
                 continue;
+            } elseif (tokens::buf_eq_lit(address(arg_buf[0]), 9, alen - 9, "linux-x64") != 0) {
+                g_target_linux = 1;
+                codegen_x64::set_linux_x64(1);
+                ai = ai + 1;
+                continue;
             } else {
-                println("error: unknown target (supported: 8086-rom, x64-freestanding)");
+                println("error: unknown target (supported: 8086-rom, x64-freestanding, linux-x64)");
                 return 1;
             }
         }
@@ -2078,7 +2119,12 @@ unsafe function main(): i32 {
     let link_tail: pointer(byte) = malloc(4096);
     if (link_tail == null) { return 1; }
     defer free(link_tail);
-    let tp: i32 = cmd_append_str(link_tail, 0, " --image-base 0x400000 -e matum_start --subsystem console -o \"");
+    let tp: i32 = 0;
+    if (g_target_linux != 0) {
+        tp = cmd_append_str(link_tail, 0, " -o \"");
+    } else {
+        tp = cmd_append_str(link_tail, 0, " --image-base 0x400000 -e matum_start --subsystem console -o \"");
+    }
     tp = cmd_append_cstr(link_tail, tp, address(out_buf[0]), olen);
     tp = cmd_append_str(link_tail, tp, "\"");
 
