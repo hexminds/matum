@@ -33,7 +33,8 @@ out2.c
 
 # CMake build directory
 build/
-build_cmake/
+# Release 树：Linux/macOS 单配置生成器（Unix Makefiles）下与 build/ 的 Debug 树分开（参照 tatum 布局）
+build-release/
 out/
 
 # IDE
