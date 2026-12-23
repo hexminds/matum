@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.40
+version: 0.41
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-22
+last_reviewed: 2026-12-23
 source_of_truth: true
 ---
 
@@ -138,9 +138,10 @@ source_of_truth: true
 | 数组 `T[N]` | `N × size(T)` | 按元素对齐 | 下标从 0 起，无运行期边界检查 |
 | `struct` | 字段顺序累加 | 按最大字段对齐 | 值类型，无方法、无继承 |
 | `class` | 同 struct + 单继承前缀布局 | 同上 | 值类型语义；`new` 返回 `pointer(Class)` |
-| `enum` | 4 | 4 | 有符号整数，`to_number` 转 `int` |
+| `enum`（tagless，FR-12） | 4 | 4 | 有符号整数，`to_number` 转 `int` |
+| `enum`（带负载，ADR-0037 / TC-0126） | `align_up(4, P_align) + union_size`，按总对齐向上取整 | `max(4, P_align)` | 判别位 `i32` 置于偏移 0；负载区从 `align_up(4, P_align)` 起，为各变体负载类型的 union（`P_align = max(各负载对齐)`，`union_size = max(各变体按自身对齐顺序累加的大小)`）；无负载变体负载区为 0，退化为 tagless；`to_number` 只读判别位 `i32`；构造 `Enum::Variant(args)` 发射「判别位 `IR_STORE` + 按布局偏移逐个 `IR_STORE_IND`」（L2 为直接寄存器/栈槽写入），先零化整个槽位；编译期确定，无堆、无 RTTI |
 | `function(T1,...): R`（ADR-0026） | 8 | 8 | 指针宽度的受限函数值；只为类型位置，不捕获环境；`R` 允许基础标量、`struct` 名与 `pointer(T)` 复合类型（双前端同口径，TC-0111）；v1 禁止嵌套函数类型/可变参数/`type` 别名/重载自动消歧；可与 `pointer(byte)`/`pointer(u8)` 显式 `cast` 往返，8086-rom 显式拒绝 |
-| `trait` 声明与参数化 `Result(T,E)`（ADR-0034 / ADR-0035） | 无运行期布局 | 无运行期布局 | 语法 `trait Name { function m(...): R; }`：第一个参数隐含为「实现类型」（不写 `Self`），方法签名以分号结尾无函数体；实现方以普通函数提供签名匹配的实现；泛型函数类型参数表用 `A: TraitName` 标注约束，`irgen` 建 trait 签名族注册表并在单态化时校验具体类型提供「声明签名前补实现类型参数」后完全匹配的函数；v1 仅静态单态化分派，实例符号沿用 `__T<hash>`，调用点解析为具体实现的直接 `call`，无虚表/RTTI/`call.indirect`；`Result(T,E)` 用 ADR-0028 参数化 struct 别名表达（错误码暂用 `i32`）；动态擦除不在 v1（须先复审 ADR-0028）。第一刀已实现 trait 声明/约束/校验/静态分派；第二刀（TC-0122）补全 `Allocator` 完整签名族（`alloc_raw` + `free_raw`/Sized Free）校验、重复 trait 名诊断与纯用户态 `Arena` 参考实现样例（单文件测试夹具）；第三刀（TC-0125）落地 `alloc` 层标准库模块 `src/lib/alloc.mtm`（`module alloc;`，导出 `Result(T,E)` 参数化别名、`Allocator` trait、`Arena`/`ArenaState` 参考实现与显式分配器容器 `VecCore`，`vec_init`/`vec_push`/`vec_deinit` 显式携带分配器参数；容器名 `VecCore` 规避 prelude `class Vec` 的全局结构体注册表字段覆盖，见 BUG-036），未显式传入分配器却调用需分配的 `alloc` 层泛型 API 报 `compile_error`（`cannot infer type arguments for generic function`）；`Result(T,E)` 推广尚未实现（跨模块 trait 实现缺口 BUG-031 已修复，导出泛型跨模块实例化缺口 BUG-032 第一例已由 TC-0124 修复） |
+| `trait` 声明与参数化 `Result(T,E)`（ADR-0034 / ADR-0035） | 无运行期布局 | 无运行期布局 | 语法 `trait Name { function m(...): R; }`：第一个参数隐含为「实现类型」（不写 `Self`），方法签名以分号结尾无函数体；实现方以普通函数提供签名匹配的实现；泛型函数类型参数表用 `A: TraitName` 标注约束，`irgen` 建 trait 签名族注册表并在单态化时校验具体类型提供「声明签名前补实现类型参数」后完全匹配的函数；v1 仅静态单态化分派，实例符号沿用 `__T<hash>`，调用点解析为具体实现的直接 `call`，无虚表/RTTI/`call.indirect`；`Result(T,E)` 用 ADR-0028 参数化 struct 别名表达（错误码暂用 `i32`）；动态擦除不在 v1（须先复审 ADR-0028）。第一刀已实现 trait 声明/约束/校验/静态分派；第二刀（TC-0122）补全 `Allocator` 完整签名族（`alloc_raw` + `free_raw`/Sized Free）校验、重复 trait 名诊断与纯用户态 `Arena` 参考实现样例（单文件测试夹具）；第三刀（TC-0125）落地 `alloc` 层标准库模块 `src/lib/alloc.mtm`（`module alloc;`，导出 `Result(T,E)` 参数化别名、`Allocator` trait、`Arena`/`ArenaState` 参考实现与显式分配器容器 `VecCore`，`vec_init`/`vec_push`/`vec_deinit` 显式携带分配器参数；容器名 `VecCore` 规避 prelude `class Vec` 的全局结构体注册表字段覆盖，见 BUG-036），未显式传入分配器却调用需分配的 `alloc` 层泛型 API 报 `compile_error`（`cannot infer type arguments for generic function`）；S1 带负载枚举已由 TC-0126 双前端落地（ADR-0037），`Result(T,E)` 迁 `core` 推广留待 S4（跨模块 trait 实现缺口 BUG-031 已修复，导出泛型跨模块实例化缺口 BUG-032 第一例已由 TC-0124 修复） |
 
 **契约**：`size(T)` 与字段偏移在降级阶段一次算定并写入 IR，发射阶段不得重算（I-03）。
 

@@ -1726,7 +1726,7 @@ static ASTNode *parse_var_decl(Parser *p) {
         expect(p, TOK_SEMICOLON, ";");
         ASTNode *decl = at_line(ast_new_array_decl(type, name->literal, size),
                                 name->line);
-        if (type == TYPE_STRUCT && struct_name)
+        if ((type == TYPE_STRUCT || type == TYPE_ENUM) && struct_name)
             decl->var_struct_name = struct_name;
         else
             free(struct_name);
@@ -1742,7 +1742,7 @@ static ASTNode *parse_var_decl(Parser *p) {
 
     expect(p, TOK_SEMICOLON, ";");
     ASTNode *decl = at_line(ast_new_var_decl(type, name->literal, init), name->line);
-    if (struct_name && (type == TYPE_STRUCT || type_is_pointer(type))) {
+    if (struct_name && (type == TYPE_STRUCT || type == TYPE_ENUM || type_is_pointer(type))) {
         decl->var_struct_name = struct_name;
     } else {
         free(struct_name);
@@ -2555,7 +2555,7 @@ ASTNode *parser_parse_program(Parser *p) {
                 decl = at_line(ast_new_array_decl(vtype, var_name->literal,
                                                   (int)parse_int_literal(size_token->literal)),
                                var_name->line);
-                if (vtype == TYPE_STRUCT && struct_name)
+                if ((vtype == TYPE_STRUCT || vtype == TYPE_ENUM) && struct_name)
                     decl->var_struct_name = struct_name;
                 else
                     free(struct_name);
@@ -2567,7 +2567,7 @@ ASTNode *parser_parse_program(Parser *p) {
                 }
                 decl = at_line(ast_new_var_decl(vtype, var_name->literal, init),
                                var_name->line);
-                if (vtype == TYPE_STRUCT && struct_name)
+                if ((vtype == TYPE_STRUCT || vtype == TYPE_ENUM) && struct_name)
                     decl->var_struct_name = struct_name;
                 else
                     free(struct_name);
@@ -2675,7 +2675,7 @@ ASTNode *parser_parse_program(Parser *p) {
                 ASTNode *adecl = at_line(ast_new_array_decl(vtype, var_name->literal,
                                                             (int)parse_int_literal(size_token->literal)),
                                          var_name->line);
-                if (vtype == TYPE_STRUCT && struct_name)
+                if ((vtype == TYPE_STRUCT || vtype == TYPE_ENUM) && struct_name)
                     adecl->var_struct_name = struct_name;
                 else
                     free(struct_name);
@@ -2688,7 +2688,7 @@ ASTNode *parser_parse_program(Parser *p) {
                 }
                 ASTNode *decl = at_line(ast_new_var_decl(vtype, var_name->literal, init),
                                         var_name->line);
-                if (vtype == TYPE_STRUCT && struct_name)
+                if ((vtype == TYPE_STRUCT || vtype == TYPE_ENUM) && struct_name)
                     decl->var_struct_name = struct_name;
                 else
                     free(struct_name);

@@ -1,7 +1,7 @@
 ---
 title: Result 推广 S1：带负载枚举（enum 泛型参数、变体负载与构造表达式）
 adr_id: ADR-0037
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-23
@@ -101,6 +101,14 @@ source_of_truth: false
 
 | 需求 | 关系 | 说明 |
 | --- | --- | --- |
-| FR-34 | 部分实现 | S1 落地带负载枚举；`Result` 迁 `core`（S4）、`match`（S2）、`?`（S3）待后续切片 |
+| FR-34 | 部分实现（S1 已落地） | S1 带负载枚举由 TC-0126 双前端交付；`Result` 迁 `core`（S4）、`match`（S2）、`?`（S3）待后续切片 |
 | FR-33 | 关联 | 与 allocator trait v1 同属「泛型 + 类型安全抽象」路线 |
 | NFR-01 | 满足 | 符号名确定性、无时间戳/路径 |
+
+## 落地记录（TC-0126，2026-12-23）
+
+- **C11 前端**：`src/ast.h` / `src/ast.c` 扩展 `AST_ENUM_DECL`、`EnumDef` 的泛型参数与变体负载字段，`enum_payload_layout` 统一计算负载 union 布局；`src/parser.c` 解析类型参数表、变体负载与 `Enum::Variant(args)`；`src/ir/irgen.c` 按 `resolve_payload_enum_variant` 推断实例并逐个校验实参，降级为判别位 `IR_STORE` + 负载 `IR_STORE_IND`，实例清空 `enum_type_params` 使 `param_count == 0`；`src/backend/x64_common.c` 与 `src/backend/x64_ir.c` 按 `enum_registry_lookup` 返回真实 `total_size`。
+- **L2 自举前端**：`compiler/src/parser.mtm` 以 `gen_role=6` 标注泛型 enum 模板、以 `AST_ENUM_ITEM` 的 `AST_TYPE_PARAM` 子节点承载变体负载；`compiler/src/codegen_x64.mtm` 扩展 `register_enum` 布局、新增 `mono_inst_enum` 与实例实参反查表 `g_gn_*`，在 `AST_VAR_DECL` / `AST_ASSIGN` 先零化槽位再写判别位与负载；`to_number` 对枚举变量只读偏移 0 的 `i32` 判别位。
+- **行为细节**：整数字面量负载允许窄到宽（如 `i32` 字面量传给 `i64` 负载）并做符号/零扩宽，拒绝窄化与整数/浮点混用；浮点负载按 `f32`/`f64` 转换写入。
+- **验证**：C11 与 L2 `generics 16/16`、`datatypes 36/36`；`verify.ps1 -Bootstrap` 全量通过（C11 490/490、L2 `-SkipRom8086` 419/419，文档门禁 0 error）；`bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点一致。
+- **偏离项**：无（本切片未触及 `src/lib/alloc.mtm`，未实现 `match`/`?`，存量 tagless enum 行为不变）。

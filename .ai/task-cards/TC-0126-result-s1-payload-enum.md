@@ -2,7 +2,7 @@
 card_id: TC-0126
 title: Result 推广 S1：带负载枚举（enum 泛型参数、变体负载与构造表达式）
 level: L3
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-23T10:30:00+08:00
 related_fr: [FR-34]
@@ -12,7 +12,7 @@ related_task: [TC-0099, TC-0101]
 
 # TC-0126 Result 推广 S1：带负载枚举（enum 泛型参数、变体负载与构造表达式）
 
-> **状态：Confirmed**（2026-12-23，ADR-0037 已 `Accepted`，据此授权 S1 纯语言能力切片）。依据 ADR-0028 单态化泛型与 ADR-0036 切片分解，按 TDD 推进，C11 与 L2 双前端同步。
+> **状态：Done**（2026-12-23T11:26:00+08:00，S1 纯语言能力切片双前端落地并通过 `verify.ps1 -Bootstrap`）。依据 ADR-0028 单态化泛型与 ADR-0036 切片分解，按 TDD 推进，C11 与 L2 双前端同步。
 
 ## 目标
 
@@ -86,22 +86,28 @@ L3：扩展 `enum` 语义与 AST/IR 表示（`AST_ENUM_DECL`/`EnumDef` 注册表
 
 ## 验收
 
-- [ ] 红阶段：先写用例并看到失败（记录命令 + 失败数）
-- [ ] 绿阶段：实现后 `.\test.ps1 -Category generics -NoReport` 与 `.\test.ps1 -Category datatypes -NoReport` 全绿（C11 与 L2 双前端一致，记录命令 + 通过数）
-- [ ] `.\verify.ps1 -Bootstrap` 通过（全量含 `generics`/`datatypes`/`allocator`/`jsonc`/`modules`）
-- [ ] `bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 固定点 12 模块 SHA256 一致（改动涉及代码生成）
-- [ ] 受控文档已 `--bump` 且本卡只升一轮（`python tools/doc_version.py --check` 0 error）
-- [ ] `python tools/check_docs.py` 0 error / 0 warning
-- [ ] 提示音：done / attention
-- [ ] DoD 任务级清单全部勾选
+- [x] 红阶段：先写用例并看到失败（记录命令 + 失败数）
+- [x] 绿阶段：实现后 `.\test.ps1 -Category generics -NoReport` 与 `.\test.ps1 -Category datatypes -NoReport` 全绿（C11 与 L2 双前端一致，记录命令 + 通过数）
+- [x] `.\verify.ps1 -Bootstrap` 通过（全量含 `generics`/`datatypes`/`allocator`/`jsonc`/`modules`）
+- [x] `bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 固定点 12 模块 SHA256 一致（改动涉及代码生成）
+- [x] 受控文档已 `--bump` 且本卡只升一轮（`python tools/doc_version.py --check` 0 error）
+- [x] `python tools/check_docs.py` 0 error / 0 warning
+- [x] 提示音：done / attention
+- [x] DoD 任务级清单全部勾选
 
 ## 需要同步的文档
 
-- [ ] `docs/07-traceability.md` FR-34 行状态更新（S1 已落地，待 S2）
-- [ ] `docs/03-requirements.md` FR-34 状态更新
-- [ ] `docs/06-low-level-design.md`（如需登记带负载 enum 判别位/负载联合布局）
-- [ ] `docs/adr/0037-result-s1-payload-enum.md`（version +0.1，记录落地与偏离）
+- [x] `docs/07-traceability.md` FR-34 行状态更新（S1 已落地，待 S2）
+- [x] `docs/03-requirements.md` FR-34 状态更新
+- [x] `docs/06-low-level-design.md`（如需登记带负载 enum 判别位/负载联合布局）
+- [x] `docs/adr/0037-result-s1-payload-enum.md`（version +0.1，记录落地与偏离）
+- [x] `docs/00-index.md`（FR-34 状态摘要同步）
 
-## 实际改动 / 偏离项（完成后填写）
+## 实际改动 / 偏离项（2026-12-23T11:26:00+08:00）
 
-（待实现后填写：改动文件清单、红/绿证据、版本升级清单、提示音、与文档的任何不符、未解决问题；无则写「无」。）
+- **C11 前端**：`src/ast.h`（`enum_payload_layout` 导出声明）、`src/ast.c`（`struct_field_type_size` 支持 TYPE_ENUM；统一负载尺寸/对齐计算；修复三变体以上扩容越界；`generic_enum_instantiate` 清空 `enum_type_params`）、`src/parser.c`（枚举变量保留 `struct_name`）、`src/ir/irgen.c`（`gen_add_local_ex`/`type_align_named` 支持 TYPE_ENUM；新增 `enum_variant_index`/`enum_payload_type_match`/`resolve_payload_enum_variant`/`emit_enum_zero`/`emit_enum_payload_writes`，`lower_var_decl`/`lower_assign` 零化后写判别位与负载）、`src/backend/x64_common.c`（`type_size_named` 返回真实 enum 布局大小）、`src/backend/x64_ir.c`（栈槽与 BSS 数组元素尺寸）。
+- **L2 自举前端**：`compiler/src/parser.mtm`（`parse_enum_decl` 解析类型参数表 `gen_role=6`、变体负载 `AST_TYPE_PARAM` 子节点、void 负载诊断）、`compiler/src/codegen_x64.mtm`（`CodegenCtx` 增枚举布局字段与 `loc_enum_idx`/`glob_enum_idx`；`prim_size_span`/`node_type_align`/`enum_payload_node_size`/`register_enum` 布局；`ge_*`、`mono_inst_enum`、`g_gn_*` 实例实参反查与去重；`enum_find_variant`/`enum_ctor_callee`/`enum_from_expected`/`enum_payload_arg_ok`/`emit_enum_payload_arg`/`emit_enum_ctor_to`/`expr_enum_idx`；`AST_VAR_DECL`/`AST_ASSIGN` 零化+构造；`to_number` 只读 i32 判别位；5 条诊断）。
+- **红/绿证据**：红阶段新增 8 条用例在双前端均失败；绿阶段 C11 `generics 16/16`、`datatypes 36/36`，L2 `generics 16/16`、`datatypes 36/36`；`bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点一致（模块 5 SHA256 `6AF5AE517A8109E0AEF6DD95EC48FE70A9DDBAD0C570DB5CD3586A0B12991611`）；`verify.ps1 -Bootstrap` `VERIFY OK`（C11 490/490、L2 `-SkipRom8086` 419/419，`check_docs` 0 error / 0 warning、`doc_version` 0 error、`docs_site` 0 error）。
+- **版本升级清单**（各 +0.1，无连升）：`docs/00-index.md` 0.30→0.31、`docs/03-requirements.md` 0.29→0.30、`docs/06-low-level-design.md` 0.40→0.41、`docs/07-traceability.md` 0.56→0.57、`docs/adr/0037-result-s1-payload-enum.md` 0.1→0.2。
+- **偏离项**：无。未触及 `src/lib/alloc.mtm`，未实现 `match`/`?`，存量 tagless enum 全量零回归。
+- **未解决问题**：无（本卡范围）。未执行 `git commit`/`git push`（未授权）。

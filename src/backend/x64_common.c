@@ -34,6 +34,10 @@ int type_size_named(VarType t, const char *struct_name) {
         int sz = struct_registry_total_size(struct_name);
         if (sz > 0) return sz;
     }
+    if (t == TYPE_ENUM && struct_name && struct_name[0]) {
+        EnumDef *edef = enum_registry_lookup(struct_name);
+        if (edef && edef->total_size > 0) return edef->total_size;
+    }
     return type_size(t);
 }
 

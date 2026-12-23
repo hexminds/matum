@@ -148,6 +148,50 @@ unsafe function ga_add(src: pointer(byte), off: i32, len: i32, pcount: i32, node
     g_ga_count = i + 1;
 }
 
+/* ADR-0037: 泛型 enum 模板注册表（gen_role=6） */
+let g_ge_count: i32 = 0;
+let g_ge_name_off: i32[64];
+let g_ge_name_len: i32[64];
+let g_ge_param_count: i32[64];
+let g_ge_node: i32[64];
+
+/* ADR-0037: 泛型 enum 实例的类型实参映射（按实例 token 反查，供构造表达式推断） */
+let g_gn_count: i32 = 0;
+let g_gn_tmpl: i32[64];
+let g_gn_tok: i32[64];
+let g_gn_argc: i32[64];
+let g_gn_atok: i32[512];
+let g_gn_aptr: i32[512];
+let g_gn_aarr: i32[512];
+let g_gn_aflags: i32[512];
+
+unsafe function ge_reset(): void {
+    g_ge_count = 0;
+    g_gn_count = 0;
+}
+
+unsafe function ge_find(src: pointer(byte), off: i32, len: i32): i32 {
+    let i: i32 = 0;
+    while (i < g_ge_count) {
+        if (span_eq(src, dereference(g_ge_name_off + i), dereference(g_ge_name_len + i), off, len)) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+unsafe function ge_add(src: pointer(byte), off: i32, len: i32, pcount: i32, node: i32): void {
+    if (g_ge_count >= 64) { return; }
+    if (ge_find(src, off, len) >= 0) { return; }
+    let i: i32 = g_ge_count;
+    dereference(g_ge_name_off + i) = off;
+    dereference(g_ge_name_len + i) = len;
+    dereference(g_ge_param_count + i) = pcount;
+    dereference(g_ge_node + i) = node;
+    g_ge_count = i + 1;
+}
+
 public struct AsmBuf {
     data: pointer(byte);
     len: i32;
@@ -422,6 +466,7 @@ struct CodegenCtx {
     loc_is_arr: pointer(i32);
     loc_ptr_depth: pointer(i32);
     loc_struct_idx: pointer(i32);
+    loc_enum_idx: pointer(i32);   /* ADR-0037: 局部/参数的枚举下标（-1 表示非枚举） */
     loc_is_str: pointer(i32);
     loc_is_unsigned: pointer(i32);
     loc_type: pointer(i32);
@@ -445,6 +490,7 @@ struct CodegenCtx {
     glob_type: pointer(i32);
     glob_tflags: pointer(i32);  /* ADR-0033：全局的类型标志位（const/ref/pimmut） */
     glob_struct_idx: pointer(i32);
+    glob_enum_idx: pointer(i32);  /* ADR-0037: 全局的枚举下标（-1 表示非枚举） */
     glob_count: i32;
     // Externs (up to 256)
     ext_offs: pointer(i32);
@@ -488,6 +534,13 @@ struct CodegenCtx {
     en_offs: pointer(i32);
     en_lens: pointer(i32);
     en_count: i32;
+    /* ADR-0037: 带负载枚举布局（判别位 i32 + 负载联合） */
+    en_total_size: pointer(i32);
+    en_payload_off: pointer(i32);
+    en_align: pointer(i32);
+    en_is_generic: pointer(i32);
+    en_param_count: pointer(i32);
+    en_node: pointer(i32);
     ev_offs: pointer(i32);
     ev_lens: pointer(i32);
     ev_eidx: pointer(i32);
@@ -639,8 +692,20 @@ unsafe function find_struct(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
     return find_struct_in_mod(cg, -1, off, len);
 }
 
+unsafe function find_enum_idx(cg: pointer(CodegenCtx), off: i32, len: i32): i32;
+unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void;
+unsafe function emit_expr_as_type(cg: pointer(CodegenCtx), idx: i32, dst_ty: i32): void;
+unsafe function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: pointer(i32)): i32;
+
 unsafe function prim_size_span(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
     if (len <= 0) { return 8; }
+    if (cg.en_total_size != null && cg.en_count >= 0 && cg.en_count <= 512) {
+        let pei: i32 = find_enum_idx(cg, off, len);
+        if (pei >= 0) {
+            let psz: i32 = dereference(cg.en_total_size + pei);
+            if (psz > 4) { return psz; }
+        }
+    }
     if (tokens::buf_eq_lit(cg.src, off, len, "byte") ||
         tokens::buf_eq_lit(cg.src, off, len, "u8") ||
         tokens::buf_eq_lit(cg.src, off, len, "i8") ||
@@ -676,6 +741,13 @@ unsafe function node_type_align(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
     let len: i32 = tok_len(cg, np.type_tok);
     let si: i32 = find_struct(cg, off, len);
     if (si >= 0) { return dereference(cg.sr.st_aligns + si); }
+    if (cg.en_align != null && cg.en_count >= 0 && cg.en_count <= 512) {
+        let pei: i32 = find_enum_idx(cg, off, len);
+        if (pei >= 0) {
+            let pal: i32 = dereference(cg.en_align + pei);
+            if (pal > 4) { return pal; }
+        }
+    }
     let sz: i32 = prim_size_span(cg, off, len);
     if (sz > 8) { return 8; }
     if (sz < 1) { return 1; }
@@ -710,6 +782,13 @@ unsafe function node_struct_idx(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
         }
     }
     return find_struct(cg, tok_off(cg, tidx), tok_len(cg, tidx));
+}
+
+/* ADR-0037: 类型承载节点对应的枚举下标（含模块限定名），非枚举返回 -1 */
+unsafe function node_enum_idx(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32 {
+    if (np == null || np.ptr_depth > 0 || np.arr_len > 0 || np.type_tok < 0) { return -1; }
+    let tidx: i32 = np.type_tok;
+    return find_enum_idx(cg, tok_off(cg, tidx), tok_len(cg, tidx));
 }
 
 unsafe function node_is_string_type(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32 {
@@ -1685,14 +1764,57 @@ unsafe function eval_const_int(cg: pointer(CodegenCtx), idx: i32, out_ok: pointe
     return 0;
 }
 
+/* ADR-0037: 负载类型节点的尺寸/对齐（与 C11 enum_payload_layout 对齐） */
+unsafe function enum_payload_node_size(cg: pointer(CodegenCtx), np: pointer(ast::AstNode),
+                                 out_align: pointer(i32)): i32 {
+    if (np.ptr_depth > 0) { dereference(out_align) = 8; return 8; }
+    let off: i32 = tok_off(cg, np.type_tok);
+    let len: i32 = tok_len(cg, np.type_tok);
+    let ei: i32 = find_enum_idx(cg, off, len);
+    if (ei >= 0) {
+        let al: i32 = dereference(cg.en_align + ei);
+        if (al < 1) { al = 4; }
+        dereference(out_align) = al;
+        return dereference(cg.en_total_size + ei);
+    }
+    let si: i32 = find_struct(cg, off, len);
+    if (si >= 0) {
+        let al: i32 = dereference(cg.sr.st_aligns + si);
+        if (al < 1) { al = 4; }
+        dereference(out_align) = al;
+        return dereference(cg.sr.st_sizes + si);
+    }
+    let sz: i32 = prim_size_span(cg, off, len);
+    let al: i32 = sz;
+    if (al > 8) { al = 8; }
+    if (al < 1) { al = 4; }
+    dereference(out_align) = al;
+    return sz;
+}
+
 unsafe function register_enum(cg: pointer(CodegenCtx), en_idx: i32): void {
     if (cg.en_count >= 64) { return; }
     let ep: pointer(ast::AstNode) = ast::ast_get(cg.pool, en_idx);
     let ei: i32 = cg.en_count;
     dereference(cg.en_offs + ei) = tok_off(cg, ep.tok_idx);
     dereference(cg.en_lens + ei) = tok_len(cg, ep.tok_idx);
+    dereference(cg.en_node + ei) = en_idx;
+    dereference(cg.en_is_generic + ei) = 0;
+    dereference(cg.en_param_count + ei) = 0;
+    dereference(cg.en_total_size + ei) = 4;
+    dereference(cg.en_payload_off + ei) = 4;
+    dereference(cg.en_align + ei) = 4;
     cg.en_count = ei + 1;
 
+    /* 泛型 enum 模板不注册变体常量，等待类型标注/实参推断单态化（ADR-0037） */
+    if (ep.gen_role == 6) {
+        dereference(cg.en_is_generic + ei) = 1;
+        dereference(cg.en_param_count + ei) = ep.gen_tok_count;
+        return;
+    }
+
+    let union_size: i32 = 0;
+    let union_align: i32 = 1;
     let next_val: i64 = 0;
     let cur: i32 = ep.child_head;
     while (cur >= 0 && cg.ev_count < 8192) {
@@ -1708,7 +1830,319 @@ unsafe function register_enum(cg: pointer(CodegenCtx), en_idx: i32): void {
         dereference(cg.ev_vals + vi) = next_val;
         cg.ev_count = vi + 1;
         next_val = next_val + 1;
+
+        let off: i32 = 0;
+        let valign: i32 = 1;
+        let tc: i32 = ip.child_head;
+        while (tc >= 0) {
+            let tp: pointer(ast::AstNode) = ast::ast_get(cg.pool, tc);
+            let al: i32 = 4;
+            let sz: i32 = enum_payload_node_size(cg, tp, address(al));
+            off = ((off + al - 1) / al) * al;
+            off = off + sz;
+            if (al > valign) { valign = al; }
+            tc = tp.next;
+        }
+        if (off > union_size) { union_size = off; }
+        if (valign > union_align) { union_align = valign; }
         cur = ip.next;
+    }
+    if (union_size > 0) {
+        let poff: i32 = ((4 + union_align - 1) / union_align) * union_align;
+        let tal: i32 = union_align;
+        if (tal < 4) { tal = 4; }
+        let tsz: i32 = ((poff + union_size + tal - 1) / tal) * tal;
+        dereference(cg.en_payload_off + ei) = poff;
+        dereference(cg.en_align + ei) = tal;
+        dereference(cg.en_total_size + ei) = tsz;
+    }
+}
+
+/* ===== ADR-0037: Enum::Variant 构造表达式（判别位 + 负载联合） ===== */
+
+unsafe function enum_is_int_tag(t: i32): i32 {
+    if (t >= TY_I8() && t <= TY_CHAR()) { return 1; }
+    return 0;
+}
+
+unsafe function enum_find_variant(cg: pointer(CodegenCtx), ei: i32, off: i32, len: i32,
+                             out_item: pointer(i32)): i32 {
+    dereference(out_item) = -1;
+    if (ei < 0) { return -1; }
+    let ep: pointer(ast::AstNode) = ast::ast_get(cg.pool, dereference(cg.en_node + ei));
+    if (ep == null) { return -1; }
+    let ord: i32 = 0;
+    let cur: i32 = ep.child_head;
+    while (cur >= 0) {
+        let ip: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+        if (ip.tok_idx >= 0 &&
+            span_eq(cg.src, tok_off(cg, ip.tok_idx), tok_len(cg, ip.tok_idx), off, len) != 0) {
+            dereference(out_item) = cur;
+            return ord;
+        }
+        let ipn: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+        cur = ipn.next;
+        ord = ord + 1;
+    }
+    return -1;
+}
+
+/* 识别 Enum::Variant 或 Enum::Variant(args)；ei 可能是泛型模板下标。 */
+unsafe function enum_ctor_callee(cg: pointer(CodegenCtx), idx: i32,
+                            out_ei: pointer(i32), out_base_off: pointer(i32), out_base_len: pointer(i32),
+                            out_var_off: pointer(i32), out_var_len: pointer(i32),
+                            out_call: pointer(i32), out_argc: pointer(i32)): i32 {
+    dereference(out_call) = 0;
+    dereference(out_argc) = 0;
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (np == null) { return 0; }
+    let target: i32 = idx;
+    if (np.kind == ast::AST_CALL()) {
+        dereference(out_call) = 1;
+        target = np.a;
+        let ac: i32 = np.child_head;
+        while (ac >= 0) {
+            dereference(out_argc) = dereference(out_argc) + 1;
+            let ap: pointer(ast::AstNode) = ast::ast_get(cg.pool, ac);
+            if (ap == null) { break; }
+            ac = ap.next;
+        }
+    }
+    let callee: pointer(ast::AstNode) = ast::ast_get(cg.pool, target);
+    if (callee == null || callee.kind != ast::AST_FIELD() || callee.tok_idx < 0) { return 0; }
+    if ((callee.flags / 1) % 2 == 0) { return 0; }
+    let base: pointer(ast::AstNode) = ast::ast_get(cg.pool, callee.a);
+    if (base == null || base.kind != ast::AST_IDENT()) { return 0; }
+    let ei: i32 = find_enum_idx(cg, base.text_off, base.text_len);
+    if (ei < 0) { return 0; }
+    dereference(out_ei) = ei;
+    dereference(out_base_off) = base.text_off;
+    dereference(out_base_len) = base.text_len;
+    dereference(out_var_off) = tok_off(cg, callee.tok_idx);
+    dereference(out_var_len) = tok_len(cg, callee.tok_idx);
+    return 1;
+}
+
+unsafe function is_enum_ctor_expr(cg: pointer(CodegenCtx), idx: i32): i32 {
+    let ei: i32 = 0;
+    let bo: i32 = 0;
+    let bl: i32 = 0;
+    let vo: i32 = 0;
+    let vl: i32 = 0;
+    let ic: i32 = 0;
+    let ac: i32 = 0;
+    return enum_ctor_callee(cg, idx, address(ei), address(bo), address(bl),
+                            address(vo), address(vl), address(ic), address(ac));
+}
+
+unsafe function expr_enum_idx(cg: pointer(CodegenCtx), idx: i32): i32 {
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (np == null || np.kind != ast::AST_IDENT()) { return -1; }
+    if (cg.loc_enum_idx != null) {
+        let li: i32 = find_local_idx(cg, np.text_off, np.text_len);
+        if (li >= 0) { return dereference(cg.loc_enum_idx + li); }
+    }
+    if (cg.glob_enum_idx != null) {
+        let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
+        if (gi >= 0) { return dereference(cg.glob_enum_idx + gi); }
+    }
+    return -1;
+}
+
+/* 泛型枚举模板按声明处类型标注的实例反推具体单态化枚举。 */
+unsafe function enum_from_expected(cg: pointer(CodegenCtx), tmpl_ei: i32, exp_ei: i32): i32 {
+    if (tmpl_ei < 0 || exp_ei < 0) { return -1; }
+    if (cg.en_is_generic != null && dereference(cg.en_is_generic + tmpl_ei) == 0) { return tmpl_ei; }
+    let enode: pointer(ast::AstNode) = ast::ast_get(cg.pool, dereference(cg.en_node + exp_ei));
+    if (enode == null || enode.tok_idx < 0) { return -1; }
+    let eoff: i32 = tok_off(cg, enode.tok_idx);
+    let elen: i32 = tok_len(cg, enode.tok_idx);
+    let tmpl_node: i32 = dereference(cg.en_node + tmpl_ei);
+    let i: i32 = 0;
+    while (i < g_gn_count) {
+        let mt: i32 = dereference(g_gn_tok + i);
+        if (dereference(g_gn_tmpl + i) == tmpl_node && mt >= 0 &&
+            span_eq(cg.src, tok_off(cg, mt), tok_len(cg, mt), eoff, elen) != 0) {
+            return find_enum_idx(cg, eoff, elen);
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+unsafe function enum_payload_tag(cg: pointer(CodegenCtx), pnode: pointer(ast::AstNode)): i32 {
+    if (pnode.ptr_depth > 0) { return TY_PTR(); }
+    return node_type_tag(cg, pnode);
+}
+
+unsafe function enum_payload_arg_ok(cg: pointer(CodegenCtx), arg_idx: i32,
+                               pnode: pointer(ast::AstNode)): i32 {
+    let ptag: i32 = enum_payload_tag(cg, pnode);
+    let atag: i32 = expr_type_tag(cg, arg_idx, null);
+    if (ptag == atag) { return 1; }
+    if (enum_is_int_tag(ptag) != 0 && enum_is_int_tag(atag) != 0) { return 1; }
+    return 0;
+}
+
+unsafe function emit_enum_payload_arg(cg: pointer(CodegenCtx), arg_idx: i32,
+                                 pnode: pointer(ast::AstNode), abs_off: i32): void {
+    let ab: pointer(AsmBuf) = cg.ab;
+    let al: i32 = 4;
+    let sz: i32 = enum_payload_node_size(cg, pnode, address(al));
+    let ptag: i32 = enum_payload_tag(cg, pnode);
+    let atag: i32 = expr_type_tag(cg, arg_idx, null);
+    if (ptag == TY_F32() || ptag == TY_F64()) {
+        emit_expr_as_type(cg, arg_idx, ptag);
+        ab_str(ab, "    mov r11, qword ptr [rsp]\n");
+        if (ptag == TY_F32()) {
+            ab_str(ab, "    movss dword ptr [r11 + ");
+        } else {
+            ab_str(ab, "    movsd qword ptr [r11 + ");
+        }
+        ab_int(ab, cast(i64, abs_off));
+        ab_str(ab, "], xmm0\n");
+        return;
+    }
+    emit_expr(cg, arg_idx);
+    if (sz == 8 && atag != TY_I64() && atag != TY_U64()) {
+        if (atag == TY_I8()) { ab_str(ab, "    movsx rax, al\n"); }
+        elseif (atag == TY_U8() || atag == TY_CHAR()) { ab_str(ab, "    movzx rax, al\n"); }
+        elseif (atag == TY_I16()) { ab_str(ab, "    movsx rax, ax\n"); }
+        elseif (atag == TY_U16()) { ab_str(ab, "    movzx rax, ax\n"); }
+        elseif (atag == TY_I32()) { ab_str(ab, "    movsxd rax, eax\n"); }
+        elseif (atag == TY_U32()) { ab_str(ab, "    mov eax, eax\n"); }
+    }
+    ab_str(ab, "    mov r11, qword ptr [rsp]\n");
+    if (sz == 1) { ab_str(ab, "    mov byte ptr [r11 + "); }
+    elseif (sz == 2) { ab_str(ab, "    mov word ptr [r11 + "); }
+    elseif (sz == 4) { ab_str(ab, "    mov dword ptr [r11 + "); }
+    else { ab_str(ab, "    mov qword ptr [r11 + "); }
+    ab_int(ab, cast(i64, abs_off));
+    if (sz == 1) { ab_str(ab, "], al\n"); }
+    elseif (sz == 2) { ab_str(ab, "], ax\n"); }
+    elseif (sz == 4) { ab_str(ab, "], eax\n"); }
+    else { ab_str(ab, "], rax\n"); }
+}
+
+/* 目标地址须由调用方 push 在 [rsp]；先写判别位，再按联合布局写各负载。 */
+unsafe function emit_enum_ctor_to(cg: pointer(CodegenCtx), idx: i32, exp_ei: i32): void {
+    let ab: pointer(AsmBuf) = cg.ab;
+    let ei: i32 = -1;
+    let bo: i32 = 0;
+    let bl: i32 = 0;
+    let vo: i32 = 0;
+    let vl: i32 = 0;
+    let is_call: i32 = 0;
+    let argc: i32 = 0;
+    if (enum_ctor_callee(cg, idx, address(ei), address(bo), address(bl),
+                         address(vo), address(vl), address(is_call), address(argc)) == 0) {
+        return;
+    }
+    let item: i32 = -1;
+    let ord: i32 = enum_find_variant(cg, ei, vo, vl, address(item));
+    if (ord < 0) { return; }
+
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    let eb: AsmBuf;
+    asm_buf_init(address(eb));
+    ab_str(address(eb), "enum variant '");
+    ab_span(address(eb), cg.src, bo, bl);
+    ab_str(address(eb), "::");
+    ab_span(address(eb), cg.src, vo, vl);
+
+    if (cg.en_is_generic != null && dereference(cg.en_is_generic + ei) != 0) {
+        let resolved: i32 = enum_from_expected(cg, ei, exp_ei);
+        if (resolved < 0) {
+            ab_str(address(eb), "' cannot infer type arguments");
+            diag::diag_error_raw(np.line, 0, eb.data, eb.len);
+            asm_buf_free(address(eb));
+            return;
+        }
+        ei = resolved;
+        ord = enum_find_variant(cg, ei, vo, vl, address(item));
+        if (ord < 0) {
+            asm_buf_free(address(eb));
+            return;
+        }
+    }
+
+    let ip: pointer(ast::AstNode) = ast::ast_get(cg.pool, item);
+    let pcount: i32 = ip.gen_tok_count;
+    if (is_call != 0) {
+        if (pcount == 0) {
+            ab_str(address(eb), "' takes no payload arguments");
+            diag::diag_error_raw(np.line, 0, eb.data, eb.len);
+            asm_buf_free(address(eb));
+            return;
+        }
+        if (argc != pcount) {
+            ab_str(address(eb), "' expects ");
+            ab_int(address(eb), cast(i64, pcount));
+            ab_str(address(eb), " payload argument(s), got ");
+            ab_int(address(eb), cast(i64, argc));
+            diag::diag_error_raw(np.line, 0, eb.data, eb.len);
+            asm_buf_free(address(eb));
+            return;
+        }
+        let ac0: i32 = np.child_head;
+        let k0: i32 = 0;
+        let tc0: i32 = ip.child_head;
+        while (tc0 >= 0 && k0 < pcount) {
+            let tp0: pointer(ast::AstNode) = ast::ast_get(cg.pool, tc0);
+            if (ac0 < 0 || enum_payload_arg_ok(cg, ac0, tp0) == 0) {
+                ab_str(address(eb), "' payload type mismatch in argument ");
+                ab_int(address(eb), cast(i64, k0 + 1));
+                diag::diag_error_raw(np.line, 0, eb.data, eb.len);
+                asm_buf_free(address(eb));
+                return;
+            }
+            let ap0: pointer(ast::AstNode) = ast::ast_get(cg.pool, ac0);
+            ac0 = ap0.next;
+            let tcn0: pointer(ast::AstNode) = ast::ast_get(cg.pool, tc0);
+            tc0 = tcn0.next;
+            k0 = k0 + 1;
+        }
+    } elseif (pcount > 0) {
+        ab_str(address(eb), "' expects ");
+        ab_int(address(eb), cast(i64, pcount));
+        ab_str(address(eb), " payload argument(s), got 0");
+        diag::diag_error_raw(np.line, 0, eb.data, eb.len);
+        asm_buf_free(address(eb));
+        return;
+    }
+    asm_buf_free(address(eb));
+
+    let ev: i64 = 0;
+    if (find_enum_val(cg, ei, vo, vl, address(ev)) == 0) { return; }
+    ab_str(ab, "    mov r11, qword ptr [rsp]\n    mov dword ptr [r11], ");
+    ab_int(ab, ev);
+    ab_ch(ab, 10);
+
+    if (is_call != 0 && pcount > 0) {
+        let poff: i32 = dereference(cg.en_payload_off + ei);
+        let off: i32 = 0;
+        let tc: i32 = ip.child_head;
+        let ai: i32 = 0;
+        while (tc >= 0 && ai < pcount) {
+            let tp: pointer(ast::AstNode) = ast::ast_get(cg.pool, tc);
+            let al: i32 = 4;
+            let psz: i32 = enum_payload_node_size(cg, tp, address(al));
+            off = ((off + al - 1) / al) * al;
+            let arg_idx: i32 = np.child_head;
+            let k: i32 = 0;
+            while (k < ai && arg_idx >= 0) {
+                let ap: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg_idx);
+                arg_idx = ap.next;
+                k = k + 1;
+            }
+            if (arg_idx >= 0) {
+                emit_enum_payload_arg(cg, arg_idx, tp, poff + off);
+            }
+            off = off + psz;
+            let tcn: pointer(ast::AstNode) = ast::ast_get(cg.pool, tc);
+            tc = tcn.next;
+            ai = ai + 1;
+        }
     }
 }
 
@@ -3712,6 +4146,23 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             }
             let ei: i32 = find_enum_idx(cg, base.text_off, base.text_len);
             let ev: i64 = 0;
+            if (ei >= 0 && np.tok_idx >= 0 && cg.en_is_generic != null &&
+                dereference(cg.en_is_generic + ei) != 0) {
+                let gitem: i32 = -1;
+                if (enum_find_variant(cg, ei, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx),
+                                      address(gitem)) >= 0) {
+                    let eb0: AsmBuf;
+                    asm_buf_init(address(eb0));
+                    ab_str(address(eb0), "cannot infer type arguments for enum variant '");
+                    ab_span(address(eb0), cg.src, base.text_off, base.text_len);
+                    ab_str(address(eb0), "::");
+                    ab_span(address(eb0), cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
+                    ab_ch(address(eb0), 39);
+                    diag::diag_error_raw(np.line, 0, eb0.data, eb0.len);
+                    asm_buf_free(address(eb0));
+                    return;
+                }
+            }
             if (ei >= 0 && np.tok_idx >= 0 &&
                 find_enum_val(cg, ei, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), address(ev))) {
                 ab_str(ab, "    mov rax, ");
@@ -4240,7 +4691,13 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             }
             if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_number")) {
                 if (np.child_head >= 0) {
-                    emit_expr(cg, np.child_head);
+                    /* ADR-0037: 带负载 enum 的 to_number 只取判别位 i32，不读负载区 */
+                    if (expr_enum_idx(cg, np.child_head) >= 0) {
+                        let _ = emit_lvalue_addr(cg, np.child_head);
+                        ab_str(ab, "    movsxd rax, dword ptr [rax]\n");
+                    } else {
+                        emit_expr(cg, np.child_head);
+                    }
                 }
                 return;
             }
@@ -4948,8 +5405,12 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             }
         }
         let sidx: i32 = node_struct_idx(cg, np);
+        let eidx: i32 = node_enum_idx(cg, np);
         let slot: i32 = add_local_ex(cg, name_off, name_len, total_sz, elem_sz, is_arr, np.ptr_depth, sidx, np.flags);
         if (cg.loc_count > 0 && cg.loc_count <= 8192) {
+            if (cg.loc_enum_idx != null) {
+                dereference(cg.loc_enum_idx + (cg.loc_count - 1)) = eidx;
+            }
             dereference(cg.loc_is_str + (cg.loc_count - 1)) = node_is_string_type(cg, np);
             dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, np);
             dereference(cg.loc_type + (cg.loc_count - 1)) = node_type_tag(cg, np);
@@ -4962,6 +5423,31 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             }
         }
         let vty: i32 = node_type_tag(cg, np);
+        if (is_arr == 0 && np.ptr_depth == 0 && eidx >= 0) {
+            /* ADR-0037: 带负载 enum 局部变量先零化判别位与负载区，再构造写入 */
+            ab_str(ab, "    lea rcx, [rbp - ");
+            ab_int(ab, cast(i64, slot));
+            ab_str(ab, "]\n    xor edx, edx\n    mov r8, ");
+            ab_int(ab, cast(i64, total_sz));
+            ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n");
+            if (np.a >= 0) {
+                if (is_enum_ctor_expr(cg, np.a) != 0) {
+                    ab_str(ab, "    lea rax, [rbp - ");
+                    ab_int(ab, cast(i64, slot));
+                    ab_str(ab, "]\n    push rax\n");
+                    emit_enum_ctor_to(cg, np.a, eidx);
+                    ab_str(ab, "    add rsp, 8\n");
+                } else {
+                    let _ = emit_lvalue_addr(cg, np.a);
+                    ab_str(ab, "    mov rdx, rax\n    lea rcx, [rbp - ");
+                    ab_int(ab, cast(i64, slot));
+                    ab_str(ab, "]\n    mov r8, ");
+                    ab_int(ab, cast(i64, total_sz));
+                    ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+                }
+            }
+            return;
+        }
         if (is_arr == 0 && (np.ptr_depth > 0 || sidx < 0)) {
             if (vty == TY_F32() || vty == TY_F64()) {
                 if (np.a >= 0) {
@@ -5020,6 +5506,34 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
                     diag::diag_error(lhs0.line, lhs0.col, "cannot write through read-only pointer");
                 }
             }
+        }
+        /* ADR-0037: 枚举变体构造赋值——零化目标槽位后写判别位与负载 */
+        let rhs_ctor: i32 = is_enum_ctor_expr(cg, np.b);
+        let assign_ei: i32 = -1;
+        if (rhs_ctor != 0) {
+            let lhs_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+            if (lhs_np != null && lhs_np.kind == ast::AST_IDENT()) {
+                let a_li: i32 = find_local_idx(cg, lhs_np.text_off, lhs_np.text_len);
+                if (a_li >= 0 && cg.loc_enum_idx != null) {
+                    assign_ei = dereference(cg.loc_enum_idx + a_li);
+                } else {
+                    let a_gi: i32 = find_global_idx(cg, lhs_np.text_off, lhs_np.text_len);
+                    if (a_gi >= 0 && cg.glob_enum_idx != null) {
+                        assign_ei = dereference(cg.glob_enum_idx + a_gi);
+                    }
+                }
+            }
+        }
+        if (rhs_ctor != 0 && assign_ei >= 0) {
+            let _ = emit_lvalue_addr(cg, np.a);
+            ab_str(ab, "    mov rcx, rax\n    xor edx, edx\n    mov r8, ");
+            ab_int(ab, cast(i64, dereference(cg.en_total_size + assign_ei)));
+            ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n");
+            let _ = emit_lvalue_addr(cg, np.a);
+            ab_str(ab, "    push rax\n");
+            emit_enum_ctor_to(cg, np.b, assign_ei);
+            ab_str(ab, "    add rsp, 8\n");
+            return;
         }
         if (expr_struct_idx(cg, np.a) >= 0 && expr_ptr_depth(cg, np.a) == 0) {
             let dst_sz: i32 = emit_lvalue_addr(cg, np.a);
@@ -6528,6 +7042,74 @@ unsafe function mono_inst_struct(cg: pointer(CodegenCtx), tmpl_idx: i32,
     return inst;
 }
 
+/* ADR-0037: 克隆泛型 enum 模板并替换变体负载中的类型参数，返回实例节点 idx。
+ * 实例节点须由调用方追加到 AST_PROGRAM，以便后续 register_enum 计算布局。 */
+unsafe function mono_inst_enum(cg: pointer(CodegenCtx), tmpl_idx: i32,
+                        arg_tok: pointer(i32), arg_ptr: pointer(i32),
+                        arg_arr: pointer(i32), arg_flags: pointer(i32),
+                        argc: i32, mangled_tok: i32): i32 {
+    let t0: pointer(ast::AstNode) = ast::ast_get(cg.pool, tmpl_idx);
+    if (t0 == null) { return -1; }
+    let tline: i32 = t0.line;
+    let tcol: i32 = t0.col;
+    let inst: i32 = ast::ast_new(cg.pool, ast::AST_ENUM_DECL(), tline, tcol);
+    let inp: pointer(ast::AstNode) = ast::ast_get(cg.pool, inst);
+    inp.tok_idx = mangled_tok;
+    inp.gen_role = 0;
+
+    let troot: pointer(ast::AstNode) = ast::ast_get(cg.pool, tmpl_idx);
+    let cur: i32 = troot.child_head;
+    while (cur >= 0) {
+        let ip0: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+        let iline: i32 = ip0.line;
+        let icol: i32 = ip0.col;
+        let itok: i32 = ip0.tok_idx;
+        let ival: i32 = ip0.a;
+        let ipc: i32 = ip0.gen_tok_count;
+        let item: i32 = ast::ast_new(cg.pool, ast::AST_ENUM_ITEM(), iline, icol);
+        let ip: pointer(ast::AstNode) = ast::ast_get(cg.pool, item);
+        ip.tok_idx = itok;
+        ip.a = ival;
+        ip.gen_tok_count = ipc;
+
+        let icur: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+        let tc: i32 = icur.child_head;
+        while (tc >= 0) {
+            let tp0: pointer(ast::AstNode) = ast::ast_get(cg.pool, tc);
+            let tline2: i32 = tp0.line;
+            let tcol2: i32 = tp0.col;
+            let ttype: i32 = tp0.type_tok;
+            let tptr: i32 = tp0.ptr_depth;
+            let telem: i32 = tp0.elem_tok;
+            let tarr: i32 = tp0.arr_len;
+            let tflags: i32 = tp0.flags;
+            let trole: i32 = tp0.gen_role;
+            let tparam: i32 = tp0.gen_tok_first;
+            let tn: i32 = ast::ast_new(cg.pool, ast::AST_TYPE_PARAM(), tline2, tcol2);
+            let tnp2: pointer(ast::AstNode) = ast::ast_get(cg.pool, tn);
+            tnp2.type_tok = ttype;
+            tnp2.ptr_depth = tptr;
+            tnp2.elem_tok = telem;
+            tnp2.arr_len = tarr;
+            tnp2.flags = tflags;
+            if (trole == 5 && tparam >= 0 && tparam < argc) {
+                tnp2.type_tok = dereference(arg_tok + tparam);
+                tnp2.ptr_depth = tptr + dereference(arg_ptr + tparam);
+                tnp2.arr_len = tarr + dereference(arg_arr + tparam);
+                tnp2.flags = (tflags / 256 + dereference(arg_flags + tparam) / 256) * 256;
+                tnp2.gen_role = 0;
+            }
+            ast::ast_add_child(cg.pool, item, tn);
+            let tcn: pointer(ast::AstNode) = ast::ast_get(cg.pool, tc);
+            tc = tcn.next;
+        }
+        ast::ast_add_child(cg.pool, inst, item);
+        let icurn: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+        cur = icurn.next;
+    }
+    return inst;
+}
+
 /* ===== ADR-0028 / TC-0101: 泛型函数单态化（模板收集 -> 推断 -> AST 克隆替换 -> __T<hash>） ===== */
 
 let g_gf_count: i32 = 0;
@@ -7613,13 +8195,17 @@ unsafe function mono_expand_funcs(cg: pointer(CodegenCtx), pool: pointer(ast::As
  * 并把该节点的 type_tok 改写为实例 token。clear_role!=0 时把 gen_role 清零
  * （普通 gen_role=2 使用点）；泛型模板返回类型使用点传 0 以保留 gen_role=3。 */
 unsafe function mono_expand_type_use(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
-                                i: i32, lb: i32, rb: i32, clear_role: i32): void {
+                                prog: i32, i: i32, lb: i32, rb: i32, clear_role: i32): void {
     let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
     if (np == null || np.type_tok < 0) { return; }
     let boff: i32 = tok_off(cg, np.type_tok);
     let blen: i32 = tok_len(cg, np.type_tok);
     let gi: i32 = ga_find(cg.src, boff, blen);
-    if (gi < 0) { return; }
+    let ge: i32 = -1;
+    if (gi < 0) {
+        ge = ge_find(cg.src, boff, blen);
+        if (ge < 0) { return; }
+    }
     let atoks: i32[16];
     let aptr: i32[16];
     let aarr: i32[16];
@@ -7627,7 +8213,9 @@ unsafe function mono_expand_type_use(cg: pointer(CodegenCtx), pool: pointer(ast:
     let argc: i32 = mono_collect_type_args_at(cg, lb, rb, address(atoks[0]),
                                               address(aptr[0]), address(aarr[0]),
                                               address(aflags[0]));
-    let pcount: i32 = dereference(g_ga_param_count + gi);
+    let pcount: i32 = 0;
+    if (gi >= 0) { pcount = dereference(g_ga_param_count + gi); }
+    else { pcount = dereference(g_ge_param_count + ge); }
     let line: i32 = np.line;
     let col: i32 = np.col;
     if (argc != pcount) {
@@ -7650,11 +8238,51 @@ unsafe function mono_expand_type_use(cg: pointer(CodegenCtx), pool: pointer(ast:
                                          address(atoks[0]), address(aptr[0]),
                                          address(aflags[0]), argc, line, col);
     if (mt < 0) { return; }
-    if (find_struct(cg, tok_off(cg, mt), tok_len(cg, mt)) < 0) {
-        let _ = mono_inst_struct(cg, dereference(g_ga_node + gi),
-                                 address(atoks[0]), address(aptr[0]),
-                                 address(aarr[0]), address(aflags[0]),
-                                 argc, mt);
+    if (gi >= 0) {
+        if (find_struct(cg, tok_off(cg, mt), tok_len(cg, mt)) < 0) {
+            let _ = mono_inst_struct(cg, dereference(g_ga_node + gi),
+                                     address(atoks[0]), address(aptr[0]),
+                                     address(aarr[0]), address(aflags[0]),
+                                     argc, mt);
+        }
+    } else {
+        let dup: i32 = 0;
+        let kk: i32 = 0;
+        while (kk < g_gn_count) {
+            let kt: i32 = dereference(g_gn_tok + kk);
+            if (span_eq(cg.src, tok_off(cg, kt), tok_len(cg, kt),
+                        tok_off(cg, mt), tok_len(cg, mt)) != 0) { dup = 1; }
+            kk = kk + 1;
+        }
+        if (dup == 0) {
+            let inst: i32 = mono_inst_enum(cg, dereference(g_ge_node + ge),
+                                           address(atoks[0]), address(aptr[0]),
+                                           address(aarr[0]), address(aflags[0]),
+                                           argc, mt);
+            if (inst >= 0) {
+                let pp: pointer(ast::AstNode) = ast::ast_get(pool, prog);
+                ast::ast_add_child(pool, prog, inst);
+            }
+        }
+        if (g_gn_count < 64 && argc <= 8) {
+            let slot: i32 = g_gn_count * 8;
+            let atp: pointer(i32) = address(g_gn_atok[0]) + slot;
+            let app: pointer(i32) = address(g_gn_aptr[0]) + slot;
+            let aarp: pointer(i32) = address(g_gn_aarr[0]) + slot;
+            let afp: pointer(i32) = address(g_gn_aflags[0]) + slot;
+            let j2: i32 = 0;
+            while (j2 < argc) {
+                dereference(atp + j2) = dereference(address(atoks[0]) + j2);
+                dereference(app + j2) = dereference(address(aptr[0]) + j2);
+                dereference(aarp + j2) = dereference(address(aarr[0]) + j2);
+                dereference(afp + j2) = dereference(address(aflags[0]) + j2);
+                j2 = j2 + 1;
+            }
+            dereference(g_gn_tmpl + g_gn_count) = dereference(g_ge_node + ge);
+            dereference(g_gn_tok + g_gn_count) = mt;
+            dereference(g_gn_argc + g_gn_count) = argc;
+            g_gn_count = g_gn_count + 1;
+        }
     }
     let up: pointer(ast::AstNode) = ast::ast_get(pool, i);
     up.type_tok = mt;
@@ -7712,6 +8340,7 @@ unsafe function mono_expand(cg: pointer(CodegenCtx), src: pointer(byte),
     let ext: pointer(byte) = mono_src_extend(src, src_len);
     cg.src = ext;
     ga_reset();
+    ge_reset();
 
     /* BUG-032: 合并直接导入单元的 AST，使跨单元泛型模板/参数化类型可使用。 */
     mono_imp_merge_deps(cg, pool, unit_idx, mod_idx);
@@ -7722,6 +8351,8 @@ unsafe function mono_expand(cg: pointer(CodegenCtx), src: pointer(byte),
         let dp: pointer(ast::AstNode) = ast::ast_get(pool, i);
         if (dp != null && dp.gen_role == 1 && dp.kind == ast::AST_TYPE_DECL() && dp.tok_idx >= 0) {
             ga_add(ext, tok_off(cg, dp.tok_idx), tok_len(cg, dp.tok_idx), dp.gen_tok_count, dp.gen_body);
+        } elseif (dp != null && dp.gen_role == 6 && dp.kind == ast::AST_ENUM_DECL() && dp.tok_idx >= 0) {
+            ge_add(ext, tok_off(cg, dp.tok_idx), tok_len(cg, dp.tok_idx), dp.gen_tok_count, i);
         }
         i = i + 1;
     }
@@ -7732,11 +8363,11 @@ unsafe function mono_expand(cg: pointer(CodegenCtx), src: pointer(byte),
     while (i < pool.count) {
         let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
         if (np != null && np.gen_role == 2 && np.type_tok >= 0) {
-            mono_expand_type_use(cg, pool, i, np.gen_tok_first, np.gen_body, 1);
+            mono_expand_type_use(cg, pool, prog, i, np.gen_tok_first, np.gen_body, 1);
         } elseif (np != null && np.gen_role == 3 && np.ret_use_lb >= 0) {
             let use_lb: i32 = np.ret_use_lb;
             let use_rb: i32 = np.ret_use_rb;
-            mono_expand_type_use(cg, pool, i, use_lb, use_rb, 0);
+            mono_expand_type_use(cg, pool, prog, i, use_lb, use_rb, 0);
             let up3: pointer(ast::AstNode) = ast::ast_get(pool, i);
             up3.ret_use_lb = -1;
             up3.ret_use_rb = -1;
@@ -7831,6 +8462,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.loc_is_arr = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_ptr_depth = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_struct_idx = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_enum_idx = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_is_str = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_is_unsigned = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_type = cast(pointer(i32), malloc(8192 * 4));
@@ -7856,6 +8488,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.glob_type = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_tflags = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_struct_idx = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_enum_idx = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_count = 0;
 
     cg.ext_offs = cast(pointer(i32), malloc(256 * 4));
@@ -7893,6 +8526,12 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
 
     cg.en_offs = cast(pointer(i32), malloc(512 * 4));
     cg.en_lens = cast(pointer(i32), malloc(512 * 4));
+    cg.en_total_size = cast(pointer(i32), malloc(512 * 4));
+    cg.en_payload_off = cast(pointer(i32), malloc(512 * 4));
+    cg.en_align = cast(pointer(i32), malloc(512 * 4));
+    cg.en_is_generic = cast(pointer(i32), malloc(512 * 4));
+    cg.en_param_count = cast(pointer(i32), malloc(512 * 4));
+    cg.en_node = cast(pointer(i32), malloc(512 * 4));
     cg.en_count = 0;
     cg.ev_offs = cast(pointer(i32), malloc(8192 * 4));
     cg.ev_lens = cast(pointer(i32), malloc(8192 * 4));
@@ -7941,6 +8580,8 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     defer free(cast(pointer(byte), cg.loc_is_arr));
     defer free(cast(pointer(byte), cg.loc_ptr_depth));
     defer free(cast(pointer(byte), cg.loc_struct_idx));
+    defer free(cast(pointer(byte), cg.loc_enum_idx));
+    defer free(cast(pointer(byte), cg.glob_enum_idx));
     defer free(cast(pointer(byte), cg.loc_is_str));
     defer free(cast(pointer(byte), cg.loc_is_unsigned));
     defer free(cast(pointer(byte), cg.loc_type));
@@ -8107,6 +8748,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                     dereference(cg.glob_fn_node + gi) = null;
                 }
                 dereference(cg.glob_struct_idx + gi) = node_struct_idx(address(cg), cp);
+                dereference(cg.glob_enum_idx + gi) = node_enum_idx(address(cg), cp);
                 dereference(cg.glob_ptr_depth + gi) = cp.ptr_depth;
                 if (cp.arr_len > 0) {
                     dereference(cg.glob_is_arr + gi) = 1;

@@ -1265,15 +1265,40 @@ unsafe function parse_struct_decl(p: pointer(Parser)): i32 {
     return st;
 }
 
+/* ADR-0037: enum Name(T1,...) { Variant, Variant(T1, T2), ... }
+ * 泛型类型参数记在 AST_ENUM_DECL.gen_role=6 / gen_tok_first / gen_tok_count；
+ * 变体负载类型以 AST_TYPE_PARAM 子节点挂在 AST_ENUM_ITEM 下。 */
 unsafe function parse_enum_decl(p: pointer(Parser)): i32 {
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
     let _ = advance(p); // enum
     let name: i32 = expect_kind(p, tokens::TK_IDENT(), "expected enum name");
+    let saved: i32 = g_tp_count;
+    let first_tp_tok: i32 = -1;
+    let tp_count: i32 = 0;
+    if (cur_kind(p) == tokens::TK_LPAREN()) {
+        let _ = advance(p);
+        while (cur_kind(p) != tokens::TK_RPAREN() && cur_kind(p) != tokens::TK_EOF()) {
+            let tp: i32 = expect_kind(p, tokens::TK_IDENT(), "expected type parameter name");
+            if (tp >= 0) {
+                if (first_tp_tok < 0) { first_tp_tok = tp; }
+                tp_count = tp_count + 1;
+                let _ = tp_push(dereference(p.tl.offs + tp), dereference(p.tl.lens + tp));
+            }
+            if (cur_kind(p) != tokens::TK_COMMA()) { break; }
+            let _ = advance(p);
+        }
+        let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' after type parameters");
+    }
     let _ = expect_kind(p, tokens::TK_LBRACE(), "expected '{'");
     let en: i32 = ast::ast_new(p.pool, ast::AST_ENUM_DECL(), ln, cl);
     let ep: pointer(ast::AstNode) = ast::ast_get(p.pool, en);
     ep.tok_idx = name;
+    if (tp_count > 0) {
+        ep.gen_role = 6;
+        ep.gen_tok_first = first_tp_tok;
+        ep.gen_tok_count = tp_count;
+    }
     while (cur_kind(p) != tokens::TK_RBRACE() && cur_kind(p) != tokens::TK_EOF()) {
         let iln: i32 = cur_line(p);
         let icl: i32 = cur_col(p);
@@ -1286,12 +1311,33 @@ unsafe function parse_enum_decl(p: pointer(Parser)): i32 {
         let ip: pointer(ast::AstNode) = ast::ast_get(p.pool, item);
         ip.tok_idx = iname;
         ip.a = val;
+        if (cur_kind(p) == tokens::TK_LPAREN()) {
+            let _ = advance(p);
+            let pcount: i32 = 0;
+            while (cur_kind(p) != tokens::TK_RPAREN() && cur_kind(p) != tokens::TK_EOF()) {
+                let pln: i32 = cur_line(p);
+                let pcl: i32 = cur_col(p);
+                if ((cur_kind(p) == tokens::TK_KEYWORD() || cur_kind(p) == tokens::TK_IDENT()) &&
+                    cur_eq(p, "void")) {
+                    diag::diag_error(pln, pcl, "payload type cannot be 'void'");
+                }
+                let tnode: i32 = ast::ast_new(p.pool, ast::AST_TYPE_PARAM(), pln, pcl);
+                parse_type_into(p, ast::ast_get(p.pool, tnode));
+                ast::ast_add_child(p.pool, item, tnode);
+                pcount = pcount + 1;
+                if (cur_kind(p) != tokens::TK_COMMA()) { break; }
+                let _ = advance(p);
+            }
+            let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' after payload types");
+            ip.gen_tok_count = pcount;
+        }
         ast::ast_add_child(p.pool, en, item);
         if (match_kind(p, tokens::TK_COMMA()) == 0) {
             let _ = match_kind(p, tokens::TK_SEMICOLON());
         }
     }
     let _ = expect_kind(p, tokens::TK_RBRACE(), "expected '}'");
+    let _ = tp_pop(saved);
     return en;
 }
 

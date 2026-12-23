@@ -41,6 +41,10 @@ static int struct_field_type_size(VarType t, const char *struct_name) {
             int size = struct_name ? struct_registry_total_size(struct_name) : 0;
             return size > 0 ? size : 4;
         }
+        case TYPE_ENUM: {
+            EnumDef *edef = struct_name ? enum_registry_lookup(struct_name) : NULL;
+            return (edef && edef->total_size > 0) ? edef->total_size : 4;
+        }
         default:          return 4;
     }
 }
@@ -779,6 +783,22 @@ void ast_enum_add_variant(ASTNode *enum_decl, const char *name, int value) {
     enum_decl->enum_variant_names[enum_decl->enum_variant_count] = strdup(name);
     enum_decl->enum_variant_values[enum_decl->enum_variant_count] = value;
     enum_decl->enum_variant_count++;
+    /* 负载数组在首次设置负载后才分配，须始终与变体容量同步（ADR-0037） */
+    if (enum_decl->enum_variant_payload_counts) {
+        int n = enum_decl->enum_variant_cap;
+        enum_decl->enum_variant_payload_counts = (int *)realloc(
+            enum_decl->enum_variant_payload_counts, sizeof(int) * n);
+        enum_decl->enum_variant_payload_types = (VarType **)realloc(
+            enum_decl->enum_variant_payload_types, sizeof(VarType *) * n);
+        enum_decl->enum_variant_payload_struct_names = (char ***)realloc(
+            enum_decl->enum_variant_payload_struct_names, sizeof(char **) * n);
+        memset(enum_decl->enum_variant_payload_counts + enum_decl->enum_variant_count, 0,
+               sizeof(int) * (n - enum_decl->enum_variant_count));
+        memset(enum_decl->enum_variant_payload_types + enum_decl->enum_variant_count, 0,
+               sizeof(VarType *) * (n - enum_decl->enum_variant_count));
+        memset(enum_decl->enum_variant_payload_struct_names + enum_decl->enum_variant_count, 0,
+               sizeof(char **) * (n - enum_decl->enum_variant_count));
+    }
 }
 
 void ast_enum_set_type_params(ASTNode *enum_decl, char **type_params, int count) {
@@ -801,9 +821,11 @@ void ast_enum_set_variant_payload(ASTNode *enum_decl, int variant_index,
     if (variant_index < 0 || variant_index >= enum_decl->enum_variant_count)
         return;
     if (!enum_decl->enum_variant_payload_counts) {
-        enum_decl->enum_variant_payload_counts = (int *)calloc(enum_decl->enum_variant_count, sizeof(int));
-        enum_decl->enum_variant_payload_types = (VarType **)calloc(enum_decl->enum_variant_count, sizeof(VarType *));
-        enum_decl->enum_variant_payload_struct_names = (char ***)calloc(enum_decl->enum_variant_count, sizeof(char **));
+        int cap = enum_decl->enum_variant_count > enum_decl->enum_variant_cap
+            ? enum_decl->enum_variant_count : enum_decl->enum_variant_cap;
+        enum_decl->enum_variant_payload_counts = (int *)calloc(cap, sizeof(int));
+        enum_decl->enum_variant_payload_types = (VarType **)calloc(cap, sizeof(VarType *));
+        enum_decl->enum_variant_payload_struct_names = (char ***)calloc(cap, sizeof(char **));
     }
     if (enum_decl->enum_variant_payload_types[variant_index]) {
         int old_count = enum_decl->enum_variant_payload_counts[variant_index];
@@ -860,33 +882,38 @@ static void enum_def_free(EnumDef *def) {
     free(def->variant_payload_counts);
 }
 
-static int enum_payload_align(VarType t, const char *struct_name) {
+void enum_payload_layout(VarType t, const char *struct_name, int *out_size, int *out_align) {
     t = type_strip_const(t);
-    if (type_is_pointer(t) || type_is_fn(t)) return 8;
-    switch (t) {
+    int align;
+    if (type_is_pointer(t) || type_is_fn(t)) align = 8;
+    else switch (t) {
         case TYPE_BOOL:
         case TYPE_I8:
         case TYPE_U8:
         case TYPE_BYTE:
-        case TYPE_CHAR:   return 1;
+        case TYPE_CHAR:   align = 1; break;
         case TYPE_I16:
-        case TYPE_U16:    return 2;
-        case TYPE_I32:
-        case TYPE_U32:
-        case TYPE_F32:
-        case TYPE_INT:    return 4;
+        case TYPE_U16:    align = 2; break;
         case TYPE_I64:
         case TYPE_U64:
         case TYPE_F64:
         case TYPE_USIZE:
-        case TYPE_ISIZE:  return 8;
-        case TYPE_STRING: return 8;
+        case TYPE_ISIZE:  align = 8; break;
+        case TYPE_STRING: align = 8; break;
         case TYPE_STRUCT: {
             StructDef *sub = struct_registry_lookup(struct_name);
-            return (sub && sub->total_align > 0) ? sub->total_align : 4;
+            align = (sub && sub->total_align > 0) ? sub->total_align : 4;
+            break;
         }
-        default:          return 4;
+        case TYPE_ENUM: {
+            EnumDef *sub = struct_name ? enum_registry_lookup(struct_name) : NULL;
+            align = (sub && sub->total_align > 0) ? sub->total_align : 4;
+            break;
+        }
+        default:          align = 4; break;
     }
+    if (out_size) *out_size = struct_field_type_size(t, struct_name);
+    if (out_align) *out_align = align;
 }
 
 void enum_registry_reset(void) {
@@ -960,8 +987,8 @@ void enum_registry_register(ASTNode *enum_decl) {
             VarType pt = def->variant_payload_types[i][j];
             const char *ps = (def->variant_payload_struct_names && def->variant_payload_struct_names[i])
                 ? def->variant_payload_struct_names[i][j] : NULL;
-            int sz = struct_field_type_size(pt, ps);
-            int al = enum_payload_align(pt, ps);
+            int sz = 0, al = 1;
+            enum_payload_layout(pt, ps, &sz, &al);
             off = (off + al - 1) & ~(al - 1);
             off += sz;
             if (al > valign) valign = al;
@@ -1512,6 +1539,12 @@ char *generic_enum_instantiate(EnumDef *def, const TypeArg *args, int arg_count)
     }
     free(inst->enum_name);
     inst->enum_name = strdup(mangled);
+    /* 单态化实例不再带类型参数，注册表 param_count 必须为 0（ADR-0037） */
+    for (int k = 0; k < inst->enum_type_param_count; k++)
+        free(inst->enum_type_params[k]);
+    free(inst->enum_type_params);
+    inst->enum_type_params = NULL;
+    inst->enum_type_param_count = 0;
     enum_registry_register(inst);
     ast_free(inst);
     return mangled;

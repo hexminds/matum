@@ -774,7 +774,7 @@ static GenLocal *gen_add_local_ex(GenCtx *cx, const char *name, VarType type,
     v->is_param = is_param;
     v->is_string = is_string;
     v->array_size = array_size;
-    if (struct_name && (type == TYPE_STRUCT || type_is_pointer(type)))
+    if (struct_name && (type == TYPE_STRUCT || type == TYPE_ENUM || type_is_pointer(type)))
         snprintf(v->struct_name, sizeof(v->struct_name), "%s", struct_name);
 
     if (declare) {
@@ -1490,6 +1490,188 @@ static void ssa_emit_lea(GenCtx *cx, const char *place_name, VarType ptr_type) {
 
 static IrOperand lower_expr(GenCtx *cx, ASTNode *node);
 static void lower_stmt(GenCtx *cx, ASTNode *node);
+static IrOperand convert_to(GenCtx *cx, IrOperand value, VarType from, VarType to);
+
+/* ---- ADR-0037：带负载枚举变体解析与判别位/负载写入 ---- */
+
+static int enum_variant_index(const EnumDef *def, const char *variant) {
+    if (!def || !variant) return -1;
+    for (int i = 0; i < def->variant_count; i++)
+        if (strcmp(def->variant_names[i], variant) == 0) return i;
+    return -1;
+}
+
+static int enum_payload_type_match(VarType expected, const char *expected_name,
+                                   VarType actual, const char *actual_name) {
+    expected = type_strip_const(expected);
+    actual = type_strip_const(actual);
+    if (expected == TYPE_STRUCT || expected == TYPE_ENUM ||
+        actual == TYPE_STRUCT || actual == TYPE_ENUM)
+        return expected == actual && expected_name && actual_name &&
+               strcmp(expected_name, actual_name) == 0;
+    if (is_float_type(expected) || is_float_type(actual) ||
+        type_is_pointer(expected) || type_is_pointer(actual) ||
+        type_is_fn(expected) || type_is_fn(actual))
+        return expected == actual;
+    /* 整数负载允许由窄整数扩宽（与既有 IR_STORE 的 convert_to 语义一致），
+     * 拒绝窄化与浮点/整数混用。 */
+    return type_is_integer(expected) && type_is_integer(actual) &&
+           type_size(expected) >= type_size(actual);
+}
+
+/* 解析变体构造的枚举实例、校验实参个数/类型；失败时发诊断并返回 NULL。
+ * expected_enum 是接收位置类型标注给出的枚举实例名（用于无负载变体推断）。 */
+static EnumDef *resolve_payload_enum_variant(GenCtx *cx, ASTNode *node,
+                                             const char *expected_enum) {
+    if (!node || node->type != AST_ENUM_VARIANT) return NULL;
+    EnumDef *base = enum_registry_lookup(node->enum_name);
+    if (!base) return NULL;
+    int vidx = enum_variant_index(base, node->value);
+    if (vidx < 0) return NULL;
+
+    const char *inst_name = base->name;
+    int has_expected = 0;
+    if (base->param_count > 0) {
+        TypeArg *args = (TypeArg *)calloc((size_t)base->param_count, sizeof(TypeArg));
+        int *known = (int *)calloc((size_t)base->param_count, sizeof(int));
+        int pcount = base->variant_payload_counts ? base->variant_payload_counts[vidx] : 0;
+        int nargs = node->arg_count < pcount ? node->arg_count : pcount;
+        int consistent = 1;
+        for (int j = 0; j < nargs && consistent; j++) {
+            VarType pt = base->variant_payload_types[vidx][j];
+            if (!type_is_param(pt)) continue;
+            int k = type_param_index(pt);
+            if (k < 0 || k >= base->param_count) continue;
+            ASTNode *arg = node->args[j];
+            VarType at = expr_type_cx(cx, arg);
+            const char *an = expr_struct_name_cx(cx, arg);
+            if (at == TYPE_VOID) { consistent = 0; break; }
+            char *owned = (at == TYPE_STRUCT || at == TYPE_ENUM) && an ? strdup(an) : NULL;
+            if (known[k]) {
+                if (args[k].type != at ||
+                    ((owned || args[k].type_name) &&
+                     (!owned || !args[k].type_name ||
+                      strcmp(owned, args[k].type_name) != 0)))
+                    consistent = 0;
+                free(owned);
+            } else {
+                args[k].type = at;
+                args[k].type_name = owned;
+                known[k] = 1;
+            }
+        }
+        char *inferred = NULL;
+        if (consistent) {
+            int all = 1;
+            for (int k = 0; k < base->param_count; k++)
+                if (!known[k]) { all = 0; break; }
+            if (all)
+                inferred = generic_enum_instantiate(base, args, base->param_count);
+        }
+        for (int k = 0; k < base->param_count; k++)
+            free(args[k].type_name);
+        free(args);
+        free(known);
+
+        if (inferred) {
+            inst_name = inferred;
+        } else if (expected_enum) {
+            EnumDef *cand = enum_registry_lookup(expected_enum);
+            size_t blen = strlen(base->name);
+            if (cand && cand->param_count == 0 &&
+                strncmp(expected_enum, base->name, blen) == 0 &&
+                strncmp(expected_enum + blen, "__T", 3) == 0) {
+                inst_name = expected_enum;
+                has_expected = 1;
+            }
+        }
+        if (!inferred && !has_expected) {
+            char msg[192];
+            snprintf(msg, sizeof(msg),
+                     "cannot infer type arguments for enum variant '%s::%s'",
+                     node->enum_name, node->value);
+            irgen_error_at(node, msg);
+            return NULL;
+        }
+    }
+
+    EnumDef *def = enum_registry_lookup(inst_name);
+    if (!def) return NULL;
+    int pcount = def->variant_payload_counts ? def->variant_payload_counts[vidx] : 0;
+    if (node->arg_count != pcount) {
+        char msg[192];
+        if (pcount == 0)
+            snprintf(msg, sizeof(msg),
+                     "enum variant '%s::%s' takes no payload arguments",
+                     node->enum_name, node->value);
+        else
+            snprintf(msg, sizeof(msg),
+                     "enum variant '%s::%s' expects %d payload argument%s, got %d",
+                     node->enum_name, node->value, pcount, pcount == 1 ? "" : "s",
+                     node->arg_count);
+        irgen_error_at(node, msg);
+        return NULL;
+    }
+    for (int j = 0; j < pcount; j++) {
+        VarType expected = def->variant_payload_types[vidx][j];
+        const char *ename = (def->variant_payload_struct_names &&
+                             def->variant_payload_struct_names[vidx])
+            ? def->variant_payload_struct_names[vidx][j] : NULL;
+        ASTNode *arg = node->args[j];
+        if (!enum_payload_type_match(expected, ename,
+                                     expr_type_cx(cx, arg), expr_struct_name_cx(cx, arg))) {
+            char msg[192];
+            snprintf(msg, sizeof(msg),
+                     "payload type mismatch in argument %d of enum variant '%s::%s'",
+                     j + 1, node->enum_name, node->value);
+            irgen_error_at(arg, msg);
+            return NULL;
+        }
+    }
+    return def;
+}
+
+static void emit_enum_zero(GenCtx *cx, IrOperand place, const EnumDef *def) {
+    if (!def || def->total_size <= 4) return;
+    IrOperand addr = emit_lea(cx, place, type_make_pointer(TYPE_ENUM), def->name);
+    IrInstr *z = ir_emit(cx->fn, IR_ZERO_MEM);
+    z->a = addr;
+    z->imm = def->total_size;
+    z->type = TYPE_ENUM;
+}
+
+/* 按布局把构造实参逐个写入 place 的负载区；place 为枚举局部/全局槽位 */
+static void emit_enum_payload_writes(GenCtx *cx, IrOperand place,
+                                     const EnumDef *def, int vidx, ASTNode *node) {
+    if (!def->payload_size || !node->args || node->arg_count <= 0) return;
+    IrOperand base = emit_lea(cx, place, type_make_pointer(TYPE_ENUM), def->name);
+    int off = def->payload_offset;
+    for (int j = 0; j < node->arg_count; j++) {
+        VarType pt = def->variant_payload_types[vidx][j];
+        const char *ps = (def->variant_payload_struct_names &&
+                          def->variant_payload_struct_names[vidx])
+            ? def->variant_payload_struct_names[vidx][j] : NULL;
+        int sz = 0, al = 1;
+        enum_payload_layout(pt, ps, &sz, &al);
+        off = (off + al - 1) & ~(al - 1);
+        IrOperand dst = base;
+        if (off > 0) {
+            dst = ir_new_temp(cx->fn, type_make_pointer(TYPE_ENUM), def->name);
+            IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
+            add->dst = dst;
+            add->a = base;
+            add->imm = off;
+            add->type = dst.type;
+        }
+        IrOperand val = lower_expr(cx, node->args[j]);
+        val = convert_to(cx, val, expr_type_cx(cx, node->args[j]), pt);
+        IrInstr *st = ir_emit(cx->fn, IR_STORE_IND);
+        st->dst = dst;
+        st->a = val;
+        st->type = pt;
+        off += sz;
+    }
+}
 
 /* 结构体表达式的基址（值类型取地址，指针类型取指针值） */
 static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
@@ -3068,6 +3250,12 @@ static long long type_align_named(VarType t, const char *struct_name) {
             return def->total_align;
         return 8;
     }
+    if (t == TYPE_ENUM && struct_name) {
+        EnumDef *def = enum_registry_lookup(struct_name);
+        if (def && def->total_align > 0)
+            return def->total_align;
+        return 4;
+    }
     int sz = type_size(t);
     if (sz > 8) sz = 8;
     return sz < 1 ? 1 : sz;
@@ -3164,11 +3352,14 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
                 cx->ssa_last = ssa_value_new(g_ssa_prog, t, node->value);
             return ir_imm(parse_int_literal(node->value), t);
         }
-        case AST_ENUM_VARIANT:
+        case AST_ENUM_VARIANT: {
+            EnumDef *def = resolve_payload_enum_variant(cx, node, NULL);
+            int tag = def ? enum_registry_variant_value(def->name, node->value)
+                          : enum_registry_variant_value(node->enum_name, node->value);
             if (cx->ssa_on && ssa_scalar_ok(TYPE_ENUM))
                 cx->ssa_last = ssa_value_new(g_ssa_prog, TYPE_ENUM, node->value);
-            return ir_imm(enum_registry_variant_value(node->enum_name, node->value),
-                          TYPE_ENUM);
+            return ir_imm(tag, TYPE_ENUM);
+        }
         case AST_NULL:
             if (cx->ssa_on)
                 cx->ssa_last =
@@ -3248,6 +3439,29 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
                      0, 0, is_string, 0, 1);
     IrOperand place = ir_local_op(node->var_name, node->var_type,
                                   node->var_struct_name, 0, 0, is_string);
+
+    EnumDef *enum_def = (node->var_type == TYPE_ENUM && node->var_struct_name)
+        ? enum_registry_lookup(node->var_struct_name) : NULL;
+    if (enum_def)
+        emit_enum_zero(cx, place, enum_def);
+
+    /* ADR-0037：带负载枚举变体构造——判别位 + 负载写入 */
+    if (enum_def && node->var_init && node->var_init->type == AST_ENUM_VARIANT) {
+        EnumDef *vdef = resolve_payload_enum_variant(cx, node->var_init,
+                                                     node->var_struct_name);
+        int vidx = vdef ? enum_variant_index(vdef, node->var_init->value) : -1;
+        int tag = (vdef && vidx >= 0)
+            ? vdef->variant_values[vidx]
+            : enum_registry_variant_value(node->var_init->enum_name,
+                                          node->var_init->value);
+        IrInstr *st = ir_emit(cx->fn, IR_STORE);
+        st->dst = place;
+        st->a = ir_imm(tag, TYPE_ENUM);
+        st->type = TYPE_ENUM;
+        if (vdef && vidx >= 0)
+            emit_enum_payload_writes(cx, place, vdef, vidx, node->var_init);
+        return;
+    }
 
     if (node->var_type == TYPE_STRUCT && node->var_init &&
         expr_struct_name_cx(cx, node->var_init)) {
@@ -3350,6 +3564,27 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
                                 TYPE_STRUCT, ssa_invalid(), 0,
                                 ssa_src, ssa_dst, 1, 0, 0);
         }
+        return;
+    }
+
+    /* ADR-0037：带负载枚举重新构造赋值——清零 + 判别位 + 负载写入 */
+    if (target_vt == TYPE_ENUM && target_struct &&
+        node->assign_expr && node->assign_expr->type == AST_ENUM_VARIANT) {
+        EnumDef *target_def = enum_registry_lookup(target_struct);
+        EnumDef *vdef = resolve_payload_enum_variant(cx, node->assign_expr,
+                                                     target_struct);
+        int vidx = vdef ? enum_variant_index(vdef, node->assign_expr->value) : -1;
+        int tag = (vdef && vidx >= 0)
+            ? vdef->variant_values[vidx]
+            : enum_registry_variant_value(node->assign_expr->enum_name,
+                                          node->assign_expr->value);
+        if (target_def) emit_enum_zero(cx, place, target_def);
+        IrInstr *st = ir_emit(cx->fn, IR_STORE);
+        st->dst = place;
+        st->a = ir_imm(tag, TYPE_ENUM);
+        st->type = TYPE_ENUM;
+        if (vdef && vidx >= 0)
+            emit_enum_payload_writes(cx, place, vdef, vidx, node->assign_expr);
         return;
     }
 

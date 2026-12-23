@@ -116,11 +116,11 @@ static int slot_size_for(VarType type, const char *struct_name,
     if (is_array) {
         if (is_param)
             return 8;
-        int elem = struct_name && type == TYPE_STRUCT
+        int elem = struct_name && (type == TYPE_STRUCT || type == TYPE_ENUM)
             ? type_size_named(type, struct_name) : type_size(type);
         return elem * (array_size > 0 ? array_size : 1);
     }
-    if (type == TYPE_STRUCT)
+    if (type == TYPE_STRUCT || type == TYPE_ENUM)
         return type_size_named(type, struct_name);
     return type_size(type);
 }
@@ -2169,7 +2169,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         g_be->emit_public(&cb, sym);
         buf_appendf(&cb, "%s:\n", sym);
         if (g->kind == IRG_ARRAY) {
-            int elem_size = g->struct_name && g->type == TYPE_STRUCT
+            int elem_size = g->struct_name && (g->type == TYPE_STRUCT || g->type == TYPE_ENUM)
                 ? type_size_named(g->type, g->struct_name) : type_size(g->type);
             g_be->emit_bss_array(&cb, sym, elem_size, g->array_size);
         } else {

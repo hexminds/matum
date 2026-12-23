@@ -447,6 +447,8 @@ typedef struct {
 
 /* 实例化参数化 enum，返回具体枚举名（mangled）；失败返回 NULL。 */
 char *generic_enum_instantiate(EnumDef *def, const TypeArg *args, int arg_count);
+/* 带负载枚举负载类型的尺寸/对齐（布局唯一计算入口，ADR-0037） */
+void enum_payload_layout(VarType t, const char *struct_name, int *out_size, int *out_align);
 void enum_registry_register(ASTNode *enum_decl);
 EnumDef *enum_registry_lookup(const char *name);
 int enum_registry_variant_value(const char *enum_name, const char *variant_name);
