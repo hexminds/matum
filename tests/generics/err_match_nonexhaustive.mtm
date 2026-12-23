@@ -1,0 +1,12 @@
+// tests/generics/err_match_nonexhaustive.mtm - ADR-0038 S2 负例：缺少变体且无通配臂（TC-0127）
+enum Choice {
+    A(i32),
+    B(i32),
+    C
+}
+
+function main(): i32 {
+    let c: Choice = Choice::A(1);
+    let v: i32 = match c { A(x) => x, B(y) => y };
+    return v;
+}

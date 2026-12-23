@@ -1,10 +1,10 @@
 ---
 title: Matum 数据类型设计（当前实现与目标设计）
 doc_id: DESIGN-LANG
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-23
 source_of_truth: true
 ---
 
@@ -210,6 +210,7 @@ enum Color {
 - `struct`：值类型，只有字段，不能有方法、不能继承；已支持按值传参与按值返回（sret 隐藏指针）。
 - `class`：值类型，可有方法、`init` 和单继承；`new ClassName(...)` 在堆上创建 `pointer(ClassName)`，`delete` 释放。类没有析构函数。
 - `enum`：变体按 4 字节有符号整数表示，可显式赋值，未赋值时取前一个变体值 +1；通过 `Color.RED` 访问；不支持尾随逗号。
+- 带负载 enum（ADR-0037）与 `match` 模式匹配（ADR-0038）：`enum Option(T) { Some(T), None }` 判别位位于偏移 0，负载按布局存放；`match x { Some(v) => v, None => 0 }` 按变体分支并绑定标量负载，`_` 通配必须最后，无 `_` 时必须穷尽全部变体（S2 限定 scrutinee 为枚举变量、绑定与臂结果为标量，不支持闭包/高阶/动态分派）。
 
 ### 1.6 字符串与容器
 

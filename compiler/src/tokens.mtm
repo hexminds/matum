@@ -46,6 +46,8 @@ public unsafe function TK_SHL(): i32 { return 40; }
 public unsafe function TK_SHR(): i32 { return 41; }
 public unsafe function TK_ASM(): i32 { return 42; }
 public unsafe function TK_FLOAT(): i32 { return 43; }
+/* ADR-0038 S2: match 臂分隔符 => */
+public unsafe function TK_FATARROW(): i32 { return 44; }
 
 public unsafe function buf_eq_lit(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
     let n: i32 = stdio::str_len(lit);
@@ -67,6 +69,8 @@ public unsafe function is_keyword_span(buf: pointer(byte), off: i32, len: i32): 
     if (buf_eq_lit(buf, off, len, "else")) { return 1; }
     if (buf_eq_lit(buf, off, len, "elseif")) { return 1; }
     if (buf_eq_lit(buf, off, len, "while")) { return 1; }
+    /* ADR-0038：match 关键字（S2 模式匹配）。 */
+    if (buf_eq_lit(buf, off, len, "match")) { return 1; }
     if (buf_eq_lit(buf, off, len, "return")) { return 1; }
     if (buf_eq_lit(buf, off, len, "break")) { return 1; }
     if (buf_eq_lit(buf, off, len, "continue")) { return 1; }

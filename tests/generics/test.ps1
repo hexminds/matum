@@ -112,6 +112,90 @@ $TestCases = @(
         Type         = "compile_error"
         ExpectErrors = "payload type cannot be 'void'"
     }
+    @{
+        Name         = "generics/test_match_result"
+        File         = "tests/generics/test_match_result.mtm"
+        Type         = "run"
+        ExpectOutput = "42`n8`n42`n18`n1"
+    }
+    @{
+        Name         = "generics/test_match_multi_payload"
+        File         = "tests/generics/test_match_multi_payload.mtm"
+        Type         = "run"
+        ExpectOutput = "0`n14`n30`n99`n5"
+    }
+    @{
+        Name         = "generics/test_match_tagless"
+        File         = "tests/generics/test_match_tagless.mtm"
+        Type         = "run"
+        ExpectOutput = "20`n0`n9"
+    }
+    @{
+        Name         = "generics/test_match_generic"
+        File         = "tests/generics/test_match_generic.mtm"
+        Type         = "run"
+        ExpectOutput = "42`n18`n5`n13`n3`n40"
+    }
+    @{
+        Name         = "generics/err_match_nonexhaustive"
+        File         = "tests/generics/err_match_nonexhaustive.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "non-exhaustive match: missing variant 'Choice::C'"
+    }
+    @{
+        Name         = "generics/err_match_unknown_variant"
+        File         = "tests/generics/err_match_unknown_variant.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "enum 'Choice' has no variant 'Z'"
+    }
+    @{
+        Name         = "generics/err_match_duplicate_arm"
+        File         = "tests/generics/err_match_duplicate_arm.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "duplicate match arm for variant 'Choice::A'"
+    }
+    @{
+        Name         = "generics/err_match_bind_count"
+        File         = "tests/generics/err_match_bind_count.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "enum variant 'Choice::A' expects 2 binding(s), got 1"
+    }
+    @{
+        Name         = "generics/err_match_non_enum"
+        File         = "tests/generics/err_match_non_enum.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "match requires an enum variable"
+    }
+    @{
+        Name         = "generics/err_match_wildcard_last"
+        File         = "tests/generics/err_match_wildcard_last.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "wildcard arm must be last in match"
+    }
+    @{
+        Name         = "generics/err_match_dup_binding"
+        File         = "tests/generics/err_match_dup_binding.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "duplicate binding 'x' in match arm"
+    }
+    @{
+        Name         = "generics/err_match_aggregate_payload"
+        File         = "tests/generics/err_match_aggregate_payload.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "match binding of aggregate payload is not supported"
+    }
+    @{
+        Name         = "generics/err_match_arm_type"
+        File         = "tests/generics/err_match_arm_type.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "match arm type mismatch: expected 'bool', got 'i32'"
+    }
+    @{
+        Name         = "generics/err_match_empty"
+        File         = "tests/generics/err_match_empty.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "match requires at least one arm"
+    }
 )
 
 return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Monomorphized Generics"

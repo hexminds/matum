@@ -210,6 +210,8 @@ unsafe function ast_kind_name(k: i32): String {
     if (k == ast::AST_FLOAT()) { return "FLOAT"; }
     if (k == ast::AST_OBJ_NEW()) { return "OBJ_NEW"; }
     if (k == ast::AST_OBJ_DEL()) { return "OBJ_DEL"; }
+    if (k == ast::AST_MATCH()) { return "MATCH"; }
+    if (k == ast::AST_MATCH_ARM()) { return "MATCH_ARM"; }
     return "NODE";
 }
 

@@ -1,0 +1,11 @@
+// tests/generics/err_match_bind_count.mtm - ADR-0038 S2 负例：绑定个数与负载个数不匹配（TC-0127）
+enum Choice {
+    A(i32, i32),
+    B
+}
+
+function main(): i32 {
+    let c: Choice = Choice::A(1, 2);
+    let v: i32 = match c { A(x) => x, B => 0 };
+    return v;
+}

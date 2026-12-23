@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.31
+version: 0.32
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-23
@@ -87,6 +87,7 @@ source_of_truth: true
 | [ADR-0035](./adr/0035-allocator-trait-v1-slice1.md) | 显式分配器 v1 第一刀：trait 声明、签名注册与静态单态化分派（Accepted，TC-0116 第一刀已落地：C11 + L2，固定点 12 模块一致） |
 | [ADR-0036](./adr/0036-result-t-e-promotion.md) | Result(T,E) 推广（阶段二）：带负载枚举、模式匹配与 `?` 错误传播（Accepted，上位契约，冻结三个拍板点与 S1→S4 切片顺序） |
 | [ADR-0037](./adr/0037-result-s1-payload-enum.md) | Result 推广 S1：带负载枚举（enum 泛型参数、变体负载与构造表达式）（Accepted，纯语言能力切片，`Result` 迁移并入 S4） |
+| [ADR-0038](./adr/0038-result-s2-match.md) | Result 推广 S2：match 模式匹配（变体解构、绑定与穷尽性检查）（Accepted，TC-0127 已落地：C11 + L2） |
 
 ### 3.2 计划与状态
 

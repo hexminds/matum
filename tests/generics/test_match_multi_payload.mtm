@@ -1,0 +1,22 @@
+// tests/generics/test_match_multi_payload.mtm - ADR-0038 S2 match：多负载绑定、忽略绑定与通配（TC-0127）
+enum Shape {
+    Point,
+    Circle(i32),
+    Line(i32, i32)
+}
+
+function main(): i32 {
+    let p: Shape = Shape::Point;
+    let c: Shape = Shape::Circle(7);
+    let l: Shape = Shape::Line(3, 4);
+    println(match p { Point => 0, Circle(r) => r, Line(a, b) => a + b });
+    let c2: i32 = match c { Point => -1, Circle(r) => r * 2, _ => 0 };
+    println(c2);
+    let l2: i32 = match l { Point => 0, Circle(_) => 1, Line(a, _) => a * 10 };
+    println(l2);
+    let w: i32 = match l { Point => 0, _ => 99 };
+    println(w);
+    let alt: i32 = match p { Point => 5, _ => 6 };
+    println(alt);
+    return 0;
+}

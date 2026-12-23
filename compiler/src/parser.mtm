@@ -387,10 +387,72 @@ unsafe function parse_stmt(p: pointer(Parser)): i32;
 unsafe function parse_block(p: pointer(Parser)): i32;
 unsafe function parse_struct_decl(p: pointer(Parser)): i32;
 
+/* ADR-0038 S2: match 表达式（纯链式判别位分支由 codegen 降级）。 */
+unsafe function parse_match(p: pointer(Parser)): i32 {
+    let ln: i32 = cur_line(p);
+    let cl: i32 = cur_col(p);
+    let kwtok: i32 = advance(p);
+    let scrut: i32 = parse_expr(p);
+    let m: i32 = ast::ast_new(p.pool, ast::AST_MATCH(), ln, cl);
+    let mp: pointer(ast::AstNode) = ast::ast_get(p.pool, m);
+    mp.tok_idx = kwtok;
+    mp.a = scrut;
+    let _ = expect_kind(p, tokens::TK_LBRACE(), "expected '{' after match");
+    if (cur_kind(p) == tokens::TK_RBRACE()) {
+        diag::diag_error(cur_line(p), cur_col(p), "match requires at least one arm");
+    }
+    while (cur_kind(p) != tokens::TK_RBRACE() && cur_kind(p) != tokens::TK_EOF()) {
+        let aln: i32 = cur_line(p);
+        let acl: i32 = cur_col(p);
+        let vt: i32 = -1;
+        if (cur_kind(p) == tokens::TK_IDENT()) {
+            vt = advance(p);
+        } else {
+            diag::diag_error(aln, acl, "expected match pattern");
+            break;
+        }
+        let arm: i32 = ast::ast_new(p.pool, ast::AST_MATCH_ARM(), aln, acl);
+        let ap: pointer(ast::AstNode) = ast::ast_get(p.pool, arm);
+        ap.tok_idx = vt;
+        if (cur_kind(p) == tokens::TK_LPAREN()) {
+            let _ = advance(p);
+            if (cur_kind(p) != tokens::TK_RPAREN()) {
+                while (1) {
+                    let bln: i32 = cur_line(p);
+                    let bcl: i32 = cur_col(p);
+                    let btok: i32 = expect_kind(p, tokens::TK_IDENT(), "expected binding name");
+                    if (btok >= 0) {
+                        let bn: i32 = ast::ast_new(p.pool, ast::AST_IDENT(), bln, bcl);
+                        let bp: pointer(ast::AstNode) = ast::ast_get(p.pool, bn);
+                        bp.tok_idx = btok;
+                        bp.text_off = dereference(p.tl.offs + btok);
+                        bp.text_len = dereference(p.tl.lens + btok);
+                        ast::ast_add_child(p.pool, arm, bn);
+                    }
+                    if (match_kind(p, tokens::TK_COMMA()) == 0) { break; }
+                }
+            }
+            let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' after bindings");
+        }
+        let _ = expect_kind(p, tokens::TK_FATARROW(), "expected '=>' after match pattern");
+        let body: i32 = parse_expr(p);
+        let ap2: pointer(ast::AstNode) = ast::ast_get(p.pool, arm);
+        ap2.a = body;
+        ast::ast_add_child(p.pool, m, arm);
+        if (match_kind(p, tokens::TK_COMMA()) == 0) { break; }
+    }
+    let _ = expect_kind(p, tokens::TK_RBRACE(), "expected '}' after match arms");
+    return m;
+}
+
 unsafe function parse_primary(p: pointer(Parser)): i32 {
     let k: i32 = cur_kind(p);
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
+
+    if (k == tokens::TK_KEYWORD() && cur_eq(p, "match")) {
+        return parse_match(p);
+    }
 
     if (k == tokens::TK_NUMBER()) {
         let tidx: i32 = advance(p);

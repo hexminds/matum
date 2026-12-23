@@ -1,0 +1,11 @@
+// tests/generics/err_match_empty.mtm - ADR-0038 S2 负例：空 match（TC-0127）
+enum Choice {
+    A,
+    B
+}
+
+function main(): i32 {
+    let c: Choice = Choice::A;
+    let v: i32 = match c { };
+    return v;
+}

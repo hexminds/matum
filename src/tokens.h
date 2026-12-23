@@ -52,6 +52,7 @@ typedef enum {
     TOK_ELSE,
     TOK_ELSEIF,
     TOK_WHILE,
+    TOK_MATCH,      /* match 表达式（ADR-0038 S2） */
     TOK_RETURN,
     TOK_CONTINUE,
     TOK_BREAK,
@@ -83,6 +84,7 @@ typedef enum {
     TOK_SLASH,      /* / */
     TOK_PERCENT,    /* % */
     TOK_ASSIGN,     /* = */
+    TOK_FATARROW,   /* => （ADR-0038 S2） */
     TOK_EQ,         /* == */
     TOK_NE,         /* != */
     TOK_LT,         /* < */

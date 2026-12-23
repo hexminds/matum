@@ -48,6 +48,7 @@ const char *tok_type_name(TokenType type) {
         case TOK_ELSE:      return "ELSE";
         case TOK_ELSEIF:    return "ELSEIF";
         case TOK_WHILE:     return "WHILE";
+        case TOK_MATCH:     return "MATCH";
         case TOK_RETURN:    return "RETURN";
         case TOK_CONTINUE:  return "CONTINUE";
         case TOK_BREAK:     return "BREAK";
@@ -75,6 +76,7 @@ const char *tok_type_name(TokenType type) {
         case TOK_SLASH:     return "/";
         case TOK_PERCENT:   return "%";
         case TOK_ASSIGN:    return "=";
+        case TOK_FATARROW:  return "=>";
         case TOK_EQ:        return "==";
         case TOK_NE:        return "!=";
         case TOK_LT:        return "<";

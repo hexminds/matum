@@ -574,6 +574,37 @@ ASTNode *ast_new_while(ASTNode *cond, ASTNode *body) {
     return node;
 }
 
+ASTNode *ast_new_match(ASTNode *scrutinee) {
+    ASTNode *node = ast_alloc(AST_MATCH);
+    node->expr = scrutinee;
+    node->var_type = TYPE_VOID; /* 未降级前的哨兵；lower_match 写入结果类型 */
+    return node;
+}
+
+ASTNode *ast_new_match_arm(const char *variant, ASTNode **bindings,
+                           int binding_count, ASTNode *body) {
+    ASTNode *node = ast_alloc(AST_MATCH_ARM);
+    node->value = safe_strdup(variant ? variant : "");
+    node->expr = body;
+    node->param_count = binding_count;
+    if (binding_count > 0) {
+        node->params = (ASTNode **)malloc(sizeof(ASTNode *) * binding_count);
+        for (int i = 0; i < binding_count; i++)
+            node->params[i] = bindings ? bindings[i] : NULL;
+    }
+    return node;
+}
+
+void ast_match_add_arm(ASTNode *match, ASTNode *arm) {
+    if (!match || !arm)
+        return;
+    int n = match->match_arm_count;
+    match->match_arms = (ASTNode **)realloc(match->match_arms,
+                                            sizeof(ASTNode *) * (n + 1));
+    match->match_arms[n] = arm;
+    match->match_arm_count = n + 1;
+}
+
 ASTNode *ast_new_return(ASTNode *expr) {
     ASTNode *node = ast_alloc(AST_RETURN);
     node->expr = expr;
@@ -1332,6 +1363,21 @@ void ast_free(ASTNode *node) {
             ast_free(node->while_body);
             break;
 
+        case AST_MATCH:
+            ast_free(node->expr);
+            for (i = 0; i < node->match_arm_count; i++)
+                ast_free(node->match_arms[i]);
+            free(node->match_arms);
+            break;
+
+        case AST_MATCH_ARM:
+            free(node->value);
+            for (i = 0; i < node->param_count; i++)
+                ast_free(node->params[i]);
+            free(node->params);
+            ast_free(node->expr);
+            break;
+
         case AST_RETURN:
         case AST_EXPR_STMT:
         case AST_DEFER:
@@ -1814,6 +1860,28 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
             n->while_body = ast_clone_subst(node->while_body, args, argc);
             break;
 
+        case AST_MATCH:
+            n->expr = ast_clone_subst(node->expr, args, argc);
+            n->var_type = node->var_type;
+            n->match_arm_count = node->match_arm_count;
+            if (node->match_arm_count > 0) {
+                n->match_arms = (ASTNode **)malloc(sizeof(ASTNode *) * node->match_arm_count);
+                for (i = 0; i < node->match_arm_count; i++)
+                    n->match_arms[i] = ast_clone_subst(node->match_arms[i], args, argc);
+            }
+            break;
+
+        case AST_MATCH_ARM:
+            n->value = safe_strdup(node->value);
+            n->expr = ast_clone_subst(node->expr, args, argc);
+            n->param_count = node->param_count;
+            if (node->param_count > 0) {
+                n->params = (ASTNode **)malloc(sizeof(ASTNode *) * node->param_count);
+                for (i = 0; i < node->param_count; i++)
+                    n->params[i] = ast_clone_subst(node->params[i], args, argc);
+            }
+            break;
+
         case AST_RETURN:
         case AST_EXPR_STMT:
         case AST_DEFER:
@@ -1977,6 +2045,27 @@ void ast_print(ASTNode *node, int indent) {
             printf("WHILE\n");
             ast_print(node->while_cond, indent + 1);
             ast_print(node->while_body, indent + 1);
+            break;
+
+        case AST_MATCH:
+            printf("MATCH\n");
+            printf("  SCRUTINEE:\n");
+            ast_print(node->expr, indent + 2);
+            for (int mi = 0; mi < node->match_arm_count; mi++) {
+                printf("  ARM:\n");
+                ast_print(node->match_arms[mi], indent + 2);
+            }
+            break;
+
+        case AST_MATCH_ARM:
+            printf("MATCH_ARM: %s\n", node->value ? node->value : "");
+            for (int bi = 0; bi < node->param_count; bi++) {
+                print_indent(indent + 1);
+                printf("BIND:\n");
+                ast_print(node->params[bi], indent + 2);
+            }
+            printf("  BODY:\n");
+            ast_print(node->expr, indent + 2);
             break;
 
         case AST_RETURN:

@@ -1,0 +1,10 @@
+// tests/generics/err_match_dup_binding.mtm - ADR-0038 S2 负例：同一模式内绑定名重复（TC-0127）
+enum Pair {
+    P(i32, i32)
+}
+
+function main(): i32 {
+    let p: Pair = Pair::P(1, 2);
+    let v: i32 = match p { P(x, x) => x };
+    return v;
+}

@@ -174,6 +174,12 @@ typedef struct {
     SsaValue val;
 } SsaEnvEntry;
 
+/* ADR-0038 match 绑定表条目：源码绑定名 -> 隐藏局部副本（臂内可见，臂外弹出） */
+typedef struct {
+    char name[64];
+    GenLocal local;
+} MatchBindEntry;
+
 typedef struct {
     GenLocal *locals;
     int count;
@@ -204,6 +210,9 @@ typedef struct {
     int while_ssa_exit[32];       /* exit 块编号（break 目标） */
     SsaEnvEntry *while_ssa_keys[32];  /* header 块参数键集（对齐实参用） */
     int while_ssa_key_count[32];
+    /* ADR-0038 match 绑定作用域（LIFO） */
+    MatchBindEntry match_binds[64];
+    int match_bind_count;
 } GenCtx;
 
 /* ---- 小工具 ---- */
@@ -747,7 +756,7 @@ static SsaValue *ssa_args_for_keys(SsaEnvEntry *snap, int snap_count,
     return args;
 }
 
-static GenLocal *gen_find_local(GenCtx *cx, const char *name) {
+static GenLocal *gen_find_local_raw(GenCtx *cx, const char *name) {
     for (int i = 0; i < cx->count; i++) {
         if (strcmp(cx->locals[i].name, name) == 0)
             return &cx->locals[i];
@@ -755,11 +764,19 @@ static GenLocal *gen_find_local(GenCtx *cx, const char *name) {
     return NULL;
 }
 
+static GenLocal *gen_find_local(GenCtx *cx, const char *name) {
+    for (int i = cx->match_bind_count - 1; i >= 0; i--) {
+        if (strcmp(cx->match_binds[i].name, name) == 0)
+            return &cx->match_binds[i].local;
+    }
+    return gen_find_local_raw(cx, name);
+}
+
 static GenLocal *gen_add_local_ex(GenCtx *cx, const char *name, VarType type,
                                   const char *struct_name, int is_array,
                                   int is_param, int is_string, int array_size,
                                   int declare) {
-    GenLocal *existing = gen_find_local(cx, name);
+    GenLocal *existing = gen_find_local_raw(cx, name);
     if (existing)
         return existing;
     if (cx->count >= cx->cap) {
@@ -801,6 +818,89 @@ static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call);
 static ASTNode *resolve_method_call(GenCtx *cx, const ASTNode *call);
 static VarType fn_var_type(GenCtx *cx, const char *name);
 static VarType fn_call_ret_type(VarType fn_type);
+static int enum_variant_index(const EnumDef *def, const char *variant);
+
+/* ---- ADR-0038：match 辅助（类型推断预览与绑定校验共用） ---- */
+
+static int match_type_is_scalar(VarType t) {
+    t = type_strip_const(t);
+    if (type_is_param(t) || type_is_param_ptr(t)) return 0;
+    if (t == TYPE_VOID || t == TYPE_STRUCT || t == TYPE_ENUM || t == TYPE_STRING)
+        return 0;
+    return type_is_integer(t) || is_float_type(t) || type_is_pointer(t) || type_is_fn(t);
+}
+
+static int match_integer_only(VarType t) {
+    t = type_strip_const(t);
+    if (t == TYPE_BOOL || t == TYPE_CHAR) return 0;
+    return type_is_integer(t);
+}
+
+/* 整数臂按字节宽度取最宽类型；其余必须逐位相同。 */
+static VarType match_unify_pair(VarType a, VarType b, int *ok) {
+    a = type_strip_const(a);
+    b = type_strip_const(b);
+    if (a == b) { *ok = 1; return a; }
+    if (match_integer_only(a) && match_integer_only(b)) {
+        *ok = 1;
+        return type_size(a) >= type_size(b) ? a : b;
+    }
+    *ok = 0;
+    return a;
+}
+
+static const char *match_type_display_into(VarType t, char *buf, size_t n) {
+    snprintf(buf, n, "%s", var_type_name(type_strip_const(t)));
+    return buf;
+}
+
+static EnumDef *match_scrutinee_enum(GenCtx *cx, ASTNode *scrut) {
+    if (!scrut || scrut->type != AST_IDENT) return NULL;
+    GenLocal *v = gen_find_local(cx, scrut->value);
+    if (v) {
+        if (v->type == TYPE_ENUM && v->struct_name[0])
+            return enum_registry_lookup(v->struct_name);
+        return NULL;
+    }
+    if (find_global_var_type(scrut->value) == TYPE_ENUM) {
+        const char *gs = find_global_var_struct_name(scrut->value);
+        if (gs && gs[0]) return enum_registry_lookup(gs);
+    }
+    return NULL;
+}
+
+/* 只压入绑定类型预览（不发射 IR / 不新增局部），返回旧表深度。 */
+static int match_push_preview_bindings(GenCtx *cx, const EnumDef *def, int vidx,
+                                       ASTNode *arm) {
+    int saved = cx->match_bind_count;
+    if (!def || vidx < 0 || !arm) return saved;
+    int pc = def->variant_payload_counts ? def->variant_payload_counts[vidx] : 0;
+    for (int j = 0; j < pc && j < arm->param_count; j++) {
+        const char *bn = arm->params[j] ? arm->params[j]->value : "";
+        if (strcmp(bn, "_") == 0) continue;
+        if (cx->match_bind_count >= 64) break;
+        MatchBindEntry *e = &cx->match_binds[cx->match_bind_count++];
+        memset(e, 0, sizeof(*e));
+        snprintf(e->name, sizeof(e->name), "%s", bn);
+        snprintf(e->local.name, sizeof(e->local.name), "%s", bn);
+        e->local.type = def->variant_payload_types[vidx][j];
+    }
+    return saved;
+}
+
+/* 未降级前的 match 类型查询：按第一臂预览推断结果类型。 */
+static VarType match_expr_type_cx(GenCtx *cx, ASTNode *node) {
+    EnumDef *def = match_scrutinee_enum(cx, node->expr);
+    if (!def || node->match_arm_count <= 0) return TYPE_I32;
+    ASTNode *arm = node->match_arms[0];
+    int vidx = -1;
+    if (arm->value && strcmp(arm->value, "_") != 0)
+        vidx = enum_variant_index(def, arm->value);
+    int saved = match_push_preview_bindings(cx, def, vidx, arm);
+    VarType t = expr_type_cx(cx, arm->expr);
+    cx->match_bind_count = saved;
+    return t;
+}
 
 static int expr_is_float_cx(GenCtx *cx, ASTNode *node) {
     return is_float_type(expr_type_cx(cx, node));
@@ -852,6 +952,8 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node) {
     }
     if (node->type == AST_NEW)
         return node->new_class_name;
+    if (node->type == AST_MATCH)
+        return NULL; /* S2 结果类型限定为标量 */
     return NULL;
 }
 
@@ -937,6 +1039,10 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         }
         case AST_ENUM_VARIANT:
             return TYPE_ENUM;
+        case AST_MATCH:
+            if (node->var_type != TYPE_VOID)
+                return node->var_type;
+            return match_expr_type_cx(cx, node);
         case AST_STRING:
             return TYPE_STRING;
         case AST_NULL:
@@ -1491,6 +1597,7 @@ static void ssa_emit_lea(GenCtx *cx, const char *place_name, VarType ptr_type) {
 static IrOperand lower_expr(GenCtx *cx, ASTNode *node);
 static void lower_stmt(GenCtx *cx, ASTNode *node);
 static IrOperand convert_to(GenCtx *cx, IrOperand value, VarType from, VarType to);
+static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node);
 
 /* ---- ADR-0037：带负载枚举变体解析与判别位/负载写入 ---- */
 
@@ -3388,6 +3495,8 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
         }
         case AST_IDENT:
             return lower_ident(cx, node);
+        case AST_MATCH:
+            return lower_match_expr(cx, node);
         case AST_CAST:
             return lower_cast(cx, node);
         case AST_SIZEOF:
@@ -3426,6 +3535,263 @@ static IrOperand convert_to(GenCtx *cx, IrOperand value, VarType from, VarType t
     if (is_float_type(to))
         return emit_conv(cx, value, to, IRC_TO_FLOAT);
     return emit_conv(cx, value, to, IRC_ASSIGN);
+}
+
+/* ---- ADR-0038：match 表达式降级（纯链式判别位比较，不引入新 IR） ---- */
+
+static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
+    EnumDef *def = match_scrutinee_enum(cx, node->expr);
+    if (!def) {
+        irgen_error_at(node, "match requires an enum variable");
+        return ir_imm(0, TYPE_I32);
+    }
+    int arm_count = node->match_arm_count;
+    if (arm_count <= 0) {
+        irgen_error_at(node, "match requires at least one arm");
+        return ir_imm(0, TYPE_I32);
+    }
+
+    int *seen = (int *)calloc((size_t)(def->variant_count > 0 ? def->variant_count : 1),
+                              sizeof(int));
+    if (!seen) {
+        irgen_error_at(node, "out of memory");
+        return ir_imm(0, TYPE_I32);
+    }
+    int wildcard_seen = 0;
+    int bad = 0;
+    for (int i = 0; i < arm_count; i++) {
+        ASTNode *arm = node->match_arms[i];
+        const char *vname = arm->value ? arm->value : "";
+        if (strcmp(vname, "_") == 0) {
+            if (arm->param_count > 0) {
+                irgen_error_at(arm, "wildcard arm cannot have bindings");
+                bad = 1;
+            }
+            if (i != arm_count - 1) {
+                irgen_error_at(arm, "wildcard arm must be last in match");
+                bad = 1;
+            }
+            wildcard_seen = 1;
+            continue;
+        }
+        int vidx = enum_variant_index(def, vname);
+        if (vidx < 0) {
+            char msg[192];
+            snprintf(msg, sizeof(msg), "enum '%s' has no variant '%s'", def->name, vname);
+            irgen_error_at(arm, msg);
+            bad = 1;
+            continue;
+        }
+        if (seen[vidx]) {
+            char msg[192];
+            snprintf(msg, sizeof(msg), "duplicate match arm for variant '%s::%s'",
+                     def->name, vname);
+            irgen_error_at(arm, msg);
+            bad = 1;
+            continue;
+        }
+        seen[vidx] = 1;
+        int pc = def->variant_payload_counts ? def->variant_payload_counts[vidx] : 0;
+        if (arm->param_count != pc) {
+            char msg[192];
+            snprintf(msg, sizeof(msg),
+                     "enum variant '%s::%s' expects %d binding(s), got %d",
+                     def->name, vname, pc, arm->param_count);
+            irgen_error_at(arm, msg);
+            bad = 1;
+            continue;
+        }
+        for (int j = 0; j < arm->param_count; j++) {
+            const char *bn = arm->params[j] ? arm->params[j]->value : "";
+            if (strcmp(bn, "_") != 0) {
+                for (int k = 0; k < j; k++) {
+                    const char *prev = arm->params[k] ? arm->params[k]->value : "";
+                    if (strcmp(prev, "_") != 0 && strcmp(prev, bn) == 0) {
+                        char msg[192];
+                        snprintf(msg, sizeof(msg), "duplicate binding '%s' in match arm", bn);
+                        irgen_error_at(arm->params[j] ? arm->params[j] : arm, msg);
+                        bad = 1;
+                        break;
+                    }
+                }
+                VarType pt = def->variant_payload_types[vidx][j];
+                if (!match_type_is_scalar(pt)) {
+                    irgen_error_at(arm->params[j] ? arm->params[j] : arm,
+                                   "match binding of aggregate payload is not supported");
+                    bad = 1;
+                }
+            }
+        }
+    }
+    if (!wildcard_seen) {
+        for (int i = 0; i < def->variant_count; i++) {
+            if (!seen[i]) {
+                char msg[192];
+                snprintf(msg, sizeof(msg),
+                         "non-exhaustive match: missing variant '%s::%s'",
+                         def->name, def->variant_names[i]);
+                irgen_error_at(node, msg);
+                bad = 1;
+                break;
+            }
+        }
+    }
+    free(seen);
+    if (bad)
+        return ir_imm(0, TYPE_I32);
+
+    /* 臂类型检查：预览绑定后推断；整数类按宽度对齐，其余类型须一致。 */
+    VarType rtype = TYPE_VOID;
+    int have_result = 0;
+    int type_bad = 0;
+    for (int i = 0; i < arm_count; i++) {
+        ASTNode *arm = node->match_arms[i];
+        int vidx = (arm->value && strcmp(arm->value, "_") != 0)
+            ? enum_variant_index(def, arm->value) : -1;
+        int saved = match_push_preview_bindings(cx, def, vidx, arm);
+        VarType at = expr_type_cx(cx, arm->expr);
+        cx->match_bind_count = saved;
+        if (!match_type_is_scalar(at)) {
+            irgen_error_at(arm->expr, "match arm result type must be scalar");
+            type_bad = 1;
+            continue;
+        }
+        if (!have_result) {
+            rtype = at;
+            have_result = 1;
+        } else {
+            int ok = 0;
+            VarType common = match_unify_pair(rtype, at, &ok);
+            if (!ok) {
+                char b1[96], b2[96], msg[256];
+                match_type_display_into(rtype, b1, sizeof(b1));
+                match_type_display_into(at, b2, sizeof(b2));
+                snprintf(msg, sizeof(msg),
+                         "match arm type mismatch: expected '%s', got '%s'", b1, b2);
+                irgen_error_at(arm->expr, msg);
+                type_bad = 1;
+            } else {
+                rtype = common;
+            }
+        }
+    }
+    if (!have_result || type_bad)
+        return ir_imm(0, have_result ? rtype : TYPE_I32);
+
+    /* 判别位读取源：scrutinee 变量地址 */
+    IrOperand base = lower_struct_base(cx, node->expr);
+    IrOperand tag = ir_new_temp(cx->fn, TYPE_I32, NULL);
+    IrInstr *ldtag = ir_emit(cx->fn, IR_LOAD_IND);
+    ldtag->dst = tag;
+    ldtag->a = base;
+    ldtag->type = TYPE_I32;
+
+    /* 隐藏结果槽 */
+    char rname[64];
+    hidden_name(cx, "mr", rname, sizeof(rname));
+    gen_add_local_ex(cx, rname, rtype, NULL, 0, 0, 0, 0, 1);
+    IrOperand rplace = ir_local_op(rname, rtype, NULL, 0, 0, 0);
+    IrInstr *init = ir_emit(cx->fn, IR_STORE);
+    init->dst = rplace;
+    init->a = ir_imm(0, rtype);
+    init->type = rtype;
+
+    int end_label = ir_new_label(cx->fn);
+    for (int i = 0; i < arm_count; i++) {
+        ASTNode *arm = node->match_arms[i];
+        const char *vname = arm->value ? arm->value : "";
+        int is_wild = strcmp(vname, "_") == 0;
+        int vidx = is_wild ? -1 : enum_variant_index(def, vname);
+        int next_label = -1;
+        int saved_mb = cx->match_bind_count;
+
+        if (!is_wild) {
+            next_label = ir_new_label(cx->fn);
+            IrOperand cmp = ir_new_temp(cx->fn, TYPE_I32, NULL);
+            IrInstr *bin = ir_emit(cx->fn, IR_BINOP);
+            bin->dst = cmp;
+            bin->a = tag;
+            bin->b = ir_imm(def->variant_values[vidx], TYPE_I32);
+            bin->text = "==";
+            bin->type = TYPE_I32;
+            IrInstr *jz = ir_emit(cx->fn, IR_JZ);
+            jz->a = cmp;
+            jz->label = next_label;
+
+            int off = def->payload_offset;
+            int pc = def->variant_payload_counts ? def->variant_payload_counts[vidx] : 0;
+            for (int j = 0; j < pc; j++) {
+                VarType pt = def->variant_payload_types[vidx][j];
+                const char *ps = (def->variant_payload_struct_names &&
+                                  def->variant_payload_struct_names[vidx])
+                    ? def->variant_payload_struct_names[vidx][j] : NULL;
+                int sz = 0, al = 1;
+                enum_payload_layout(pt, ps, &sz, &al);
+                off = (off + al - 1) & ~(al - 1);
+                if (j < arm->param_count) {
+                    const char *bn = arm->params[j] ? arm->params[j]->value : "";
+                    if (strcmp(bn, "_") != 0) {
+                        char hname[64];
+                        hidden_name(cx, "mb", hname, sizeof(hname));
+                        gen_add_local_ex(cx, hname, pt, NULL, 0, 0, 0, 0, 1);
+                        if (cx->match_bind_count < 64) {
+                            MatchBindEntry *e = &cx->match_binds[cx->match_bind_count++];
+                            memset(e, 0, sizeof(*e));
+                            snprintf(e->name, sizeof(e->name), "%s", bn);
+                            snprintf(e->local.name, sizeof(e->local.name), "%s", hname);
+                            e->local.type = pt;
+                        }
+                        IrOperand addr = base;
+                        if (off > 0) {
+                            addr = ir_new_temp(cx->fn, type_make_pointer(TYPE_ENUM), def->name);
+                            IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
+                            add->dst = addr;
+                            add->a = base;
+                            add->imm = off;
+                            add->type = addr.type;
+                        }
+                        IrOperand val = ir_new_temp(cx->fn, pt, NULL);
+                        IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
+                        ld->dst = val;
+                        ld->a = addr;
+                        ld->type = pt;
+                        IrOperand lplace = ir_local_op(hname, pt, NULL, 0, 0, 0);
+                        IrInstr *st = ir_emit(cx->fn, IR_STORE);
+                        st->dst = lplace;
+                        st->a = val;
+                        st->type = pt;
+                    }
+                }
+                off += sz;
+            }
+        }
+
+        VarType at = expr_type_cx(cx, arm->expr);
+        IrOperand val = lower_expr(cx, arm->expr);
+        val = convert_to(cx, val, at, rtype);
+        IrInstr *st = ir_emit(cx->fn, IR_STORE);
+        st->dst = rplace;
+        st->a = val;
+        st->type = rtype;
+        IrInstr *jp = ir_emit(cx->fn, IR_JMP);
+        jp->label = end_label;
+        cx->match_bind_count = saved_mb;
+
+        if (!is_wild) {
+            IrInstr *lbl = ir_emit(cx->fn, IR_LABEL);
+            lbl->label = next_label;
+        }
+    }
+    IrInstr *endl = ir_emit(cx->fn, IR_LABEL);
+    endl->label = end_label;
+
+    IrOperand out = ir_new_temp(cx->fn, rtype, NULL);
+    IrInstr *ldr = ir_emit(cx->fn, IR_LOAD);
+    ldr->dst = out;
+    ldr->a = rplace;
+    ldr->type = rtype;
+    node->var_type = rtype;
+    return out;
 }
 
 static void lower_var_decl(GenCtx *cx, ASTNode *node) {

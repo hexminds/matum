@@ -46,6 +46,8 @@ typedef enum {
     AST_ASM,            /* asm { ... } 内联汇编（原始文本透传） */
     AST_TYPE_DECL,      /* type Name[T...] = <type-expr>（ADR-0028） */
     AST_TRAIT_DECL,     /* trait Name { function m(...): R; ... }（ADR-0035） */
+    AST_MATCH,          /* match 表达式（ADR-0038 S2） */
+    AST_MATCH_ARM,      /* match 臂：value=变体名/"_"，params=绑定名，expr=臂表达式 */
 } ASTNodeType;
 
 /* 变量类型 */
@@ -293,10 +295,15 @@ typedef struct ASTNode {
     int func_type_param_count;
     char **func_type_bounds;       /* 各类型参数的 trait 约束名（NULL = 无约束），与 func_type_params 等长 */
 
-    /* AST_TRAIT_DECL（ADR-0035） */
+    /*     AST_TRAIT_DECL（ADR-0035） */
     char *trait_name;              /* trait 名 */
     struct ASTNode **trait_methods;/* 签名列表（AST_EXTERN_DECL 形状，无函数体） */
     int trait_method_count;
+
+    /* AST_MATCH（ADR-0038 S2）：expr 为 scrutinee，match_arms 为 AST_MATCH_ARM 数组 */
+    struct ASTNode **match_arms;
+    int match_arm_count;
+
 
 } ASTNode;
 
@@ -318,6 +325,10 @@ ASTNode *ast_new_assign(const char *name, ASTNode *expr);
 ASTNode *ast_new_array_assign(const char *name, ASTNode *index, ASTNode *expr);
 ASTNode *ast_new_if(ASTNode *cond, ASTNode *body, ASTNode *else_body);
 ASTNode *ast_new_while(ASTNode *cond, ASTNode *body);
+ASTNode *ast_new_match(ASTNode *scrutinee);
+ASTNode *ast_new_match_arm(const char *variant, ASTNode **bindings,
+                           int binding_count, ASTNode *body);
+void ast_match_add_arm(ASTNode *match, ASTNode *arm);
 ASTNode *ast_new_return(ASTNode *expr);
 ASTNode *ast_new_continue(void);
 ASTNode *ast_new_break(void);

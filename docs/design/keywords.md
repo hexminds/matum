@@ -1,10 +1,10 @@
 ---
 title: Matum 语言关键字参考
 doc_id: DESIGN-KEYWORDS
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-23
 source_of_truth: true
 ---
 
@@ -192,6 +192,7 @@ const answer: i32 = 42;            // const 绑定，初始化后不可重赋值
 | `if` | `if (条件) { ... }` | 条件分支 |
 | `else` | `if (...) { ... } else { ... }` | else 分支，紧跟 `if` 之后 |
 | `while` | `while (条件) { ... }` | 循环，条件为真时重复执行 |
+| `match` | `match 枚举变量 { 变体(绑定...) => 表达式, _ => 表达式 }` | 枚举模式匹配（ADR-0038：变体解构、可选标量负载绑定、`_` 通配、穷尽性检查；纯表达式，可作语句加 `;`） |
 | `return` | `return 表达式;` | 从函数返回，带返回值 |
 | `break` | `break;` | 跳出当前 `while` 循环 |
 | `continue` | `continue;` | 跳过当前迭代，进入下一次循环 |
@@ -467,6 +468,7 @@ let p: pointer(byte) = cast(pointer(byte), q);
 | `{` `}` | 花括号 | 代码块、函数体 |
 | `[` `]` | 方括号 | 数组声明、数组访问 |
 | `::` | 双冒号 | 限定名分隔符：Package / Module / Namespace / 类型 / 别名的静态名字链（`m::add`、`matum::memory::Page`、`Color::RED`）；见 ADR-0017（Accepted，已实现：词法 `TOK_SCOPE` + 双前端解析 + 存量迁移；旧 `m.add` 写法已升为 error） |
+| `=>` | 粗箭头 | `match` 臂模式与结果表达式的分隔符（ADR-0038） |
 
 ---
 
@@ -654,6 +656,7 @@ function main(): int {
 | `if` | 控制流 | — |
 | `else` | 控制流 | — |
 | `while` | 控制流 | — |
+| `match` | 模式匹配 | — |
 | `return` | 控制流 | — |
 | `break` | 控制流 | — |
 | `continue` | 控制流 | — |

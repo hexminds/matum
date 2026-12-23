@@ -1176,6 +1176,21 @@ static void rewrite_expr(ASTNode *node, ModuleList *modules, int index,
         case AST_ENUM_VARIANT:
             rewrite_enum_variant_node(modules, index, node);
             break;
+        case AST_MATCH: {
+            rewrite_expr(node->expr, modules, index, locals);
+            for (int i = 0; i < node->match_arm_count; i++) {
+                ASTNode *arm = node->match_arms[i];
+                int base = locals->count;
+                for (int j = 0; j < arm->param_count; j++) {
+                    const char *bn = arm->params[j] ? arm->params[j]->value : NULL;
+                    if (bn && strcmp(bn, "_") != 0)
+                        local_push(locals, bn);
+                }
+                rewrite_expr(arm->expr, modules, index, locals);
+                locals->count = base;
+            }
+            break;
+        }
         case AST_DEREF_ASSIGN:
             rewrite_expr(node->deref_target, modules, index, locals);
             rewrite_expr(node->deref_value, modules, index, locals);

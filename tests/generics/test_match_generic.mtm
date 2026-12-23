@@ -1,0 +1,33 @@
+// tests/generics/test_match_generic.mtm - ADR-0038 S2 match：泛型枚举、嵌套表达式与整数臂对齐（TC-0127）
+enum Option(T) {
+    None,
+    Some(T)
+}
+
+function pick(flag: i32): i32 {
+    let a: Option(i32) = Option::Some(9);
+    let b: Option(i32) = Option::None;
+    if (flag != 0) {
+        return match a { None => 0, Some(v) => v * 2 };
+    }
+    return match b { Some(v) => v, None => 5 };
+}
+
+function main(): i32 {
+    let a: Option(i32) = Option::Some(41);
+    let b: Option(i32) = Option::None;
+    let x: i32 = match a { None => 0, Some(v) => v + 1 };
+    println(x);
+    println(pick(1));
+    println(pick(0));
+    let big: i64 = 12;
+    let c: Option(i64) = Option::Some(big);
+    let w: i64 = match c { None => 0, Some(v) => v + 1 };
+    println(w);
+    let z: i32 = match b { None => 3, Some(_) => 4 };
+    println(z);
+    let q: i32 = 0;
+    q = match a { Some(v) => v - 1, None => -1 };
+    println(q);
+    return 0;
+}

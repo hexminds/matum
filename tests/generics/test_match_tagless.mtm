@@ -1,0 +1,17 @@
+// tests/generics/test_match_tagless.mtm - ADR-0038 S2 match：tagless 枚举穷尽匹配（TC-0127）
+enum Color {
+    RED,
+    GREEN,
+    BLUE
+}
+
+function main(): i32 {
+    let c: Color = Color::GREEN;
+    let v: i32 = match c { RED => 10, GREEN => 20, BLUE => 30 };
+    println(v);
+    let w: i32 = match c { RED => 1, _ => 0 };
+    println(w);
+    let d: Color = Color::BLUE;
+    println(match d { RED => 7, GREEN => 8, BLUE => 9 });
+    return 0;
+}

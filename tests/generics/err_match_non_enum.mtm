@@ -1,0 +1,6 @@
+// tests/generics/err_match_non_enum.mtm - ADR-0038 S2 负例：scrutinee 不是枚举变量（TC-0127）
+function main(): i32 {
+    let n: i32 = 5;
+    let v: i32 = match n { A => 0, _ => 1 };
+    return v;
+}

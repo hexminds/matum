@@ -446,6 +446,7 @@ static Token *read_ident(Lexer *lex) {
     if (strcmp(buf, "else") == 0)   return token_new(TOK_ELSE, buf, lex->line, start_col);
     if (strcmp(buf, "elseif") == 0) return token_new(TOK_ELSEIF, buf, lex->line, start_col);
     if (strcmp(buf, "while") == 0)  return token_new(TOK_WHILE, buf, lex->line, start_col);
+    if (strcmp(buf, "match") == 0)  return token_new(TOK_MATCH, buf, lex->line, start_col);
     if (strcmp(buf, "return") == 0) return token_new(TOK_RETURN, buf, lex->line, start_col);
     if (strcmp(buf, "continue") == 0) return token_new(TOK_CONTINUE, buf, lex->line, start_col);
     if (strcmp(buf, "break") == 0) return token_new(TOK_BREAK, buf, lex->line, start_col);
@@ -535,6 +536,10 @@ Token *lexer_next_token(Lexer *lex) {
         }
 
         /* 双字符 Token */
+        if (c == '=' && peek(lex) == '>') {
+            advance(lex); advance(lex);
+            return token_new(TOK_FATARROW, "=>", lex->line, col);
+        }
         if (c == '=' && peek(lex) == '=') {
             advance(lex); advance(lex);
             return token_new(TOK_EQ, "==", lex->line, col);

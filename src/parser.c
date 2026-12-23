@@ -270,6 +270,7 @@ static int is_struct_or_enum_keyword(Parser *p) {
 
 /* ---- 前向声明 ---- */
 static ASTNode *parse_expr(Parser *p);
+static ASTNode *parse_match(Parser *p);
 static ASTNode *parse_block(Parser *p);
 static ASTNode *parse_stmt(Parser *p);
 static ASTNode *parse_func_def(Parser *p, int is_exported);
@@ -900,9 +901,71 @@ static int parse_to_cast_type(const char *name, VarType *out) {
     return 0;
 }
 
+/* match 表达式（ADR-0038 S2）：match <enum-var> { pat => expr, ... [,_] } */
+static ASTNode *parse_match(Parser *p) {
+    Token *kw = advance(p); /* 吞掉 match */
+    ASTNode *scrut = parse_expr(p);
+    ASTNode *node = at_line(ast_new_match(scrut), kw->line);
+    expect(p, TOK_LBRACE, "{");
+    if (current(p)->type == TOK_RBRACE) {
+        diag_error(p->path, current(p)->line, current(p)->col,
+                   "match requires at least one arm");
+        p->had_error = 1;
+    }
+    while (current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {
+        Token *vt = current(p);
+        if (vt->type != TOK_IDENT) {
+            diag_error(p->path, vt->line, vt->col, "expected match pattern");
+            p->had_error = 1;
+            break;
+        }
+        advance(p); /* 吞掉变体名或通配符 _ */
+        ASTNode **bindings = NULL;
+        int bcount = 0, bcap = 0;
+        if (current(p)->type == TOK_LPAREN) {
+            advance(p); /* 吞掉 ( */
+            if (current(p)->type != TOK_RPAREN) {
+                for (;;) {
+                    Token *bt = expect(p, TOK_IDENT, "binding name");
+                    if (bt && bt->type == TOK_IDENT) {
+                        if (bcount >= bcap) {
+                            bcap = bcap ? bcap * 2 : 4;
+                            bindings = (ASTNode **)realloc(bindings,
+                                                          sizeof(ASTNode *) * bcap);
+                        }
+                        bindings[bcount++] = at_line(ast_new_ident(bt->literal), bt->line);
+                    }
+                    if (current(p)->type == TOK_COMMA) {
+                        advance(p);
+                        continue;
+                    }
+                    break;
+                }
+            }
+            expect(p, TOK_RPAREN, ")");
+        }
+        expect(p, TOK_FATARROW, "=>");
+        ASTNode *body = parse_expr(p);
+        ASTNode *arm = at_line(ast_new_match_arm(vt->literal, bindings, bcount, body),
+                               vt->line);
+        free(bindings);
+        ast_match_add_arm(node, arm);
+        if (current(p)->type == TOK_COMMA) {
+            advance(p);
+            continue;
+        }
+        break;
+    }
+    expect(p, TOK_RBRACE, "}");
+    return node;
+}
+
 /* primary = NUMBER | STRING | IDENT [ "[" expr "]" | "(" args ")" ] | "(" expr ")" */
 static ASTNode *parse_primary(Parser *p) {
     Token *tok = current(p);
+
+    if (tok->type == TOK_MATCH)
+        return parse_match(p);
 
     if (tok->type == TOK_NUMBER) {
         advance(p);
@@ -2054,6 +2117,12 @@ static ASTNode *parse_stmt(Parser *p) {
 
         case TOK_WHILE:
             return parse_while(p);
+
+        case TOK_MATCH: {
+            ASTNode *e = parse_expr(p);
+            expect(p, TOK_SEMICOLON, ";");
+            return ast_new_expr_stmt(e);
+        }
 
         case TOK_RETURN:
             return parse_return(p);

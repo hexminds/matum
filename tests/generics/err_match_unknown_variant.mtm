@@ -1,0 +1,10 @@
+// tests/generics/err_match_unknown_variant.mtm - ADR-0038 S2 负例：未知变体名（TC-0127）
+enum Choice {
+    A(i32)
+}
+
+function main(): i32 {
+    let c: Choice = Choice::A(1);
+    let v: i32 = match c { A(x) => x, Z(y) => y };
+    return v;
+}

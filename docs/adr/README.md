@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.28
+version: 0.29
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-22
@@ -84,6 +84,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0035 | 显式分配器 v1 第一刀：trait 声明、签名注册与静态单态化分派 | Accepted（2026-12-21 批准，L3；TC-0116 第一刀已落地：C11 + L2，固定点 12 模块一致） | 语言 / 类型系统 / irgen / 双前端 |
 | ADR-0036 | Result(T,E) 推广（阶段二）：带负载枚举、模式匹配与 `?` 错误传播 | Accepted（2026-12-22 批准，L3；上位契约，冻结三个拍板点与 S1→S4 切片顺序，待逐切片开任务卡） | 语言 / 类型系统 / irgen / 双前端 |
 | ADR-0037 | Result 推广 S1：带负载枚举（enum 泛型参数、变体负载与构造表达式） | Accepted（2026-12-23 批准，L3；纯语言能力切片，`Result` 迁移并入 S4，待 TC-0126 落地） | 语言 / 类型系统 / irgen / 双前端 |
+| ADR-0038 | Result 推广 S2：match 模式匹配（变体解构、绑定与穷尽性检查） | Accepted（2026-12-23 批准，L3；TC-0127 已落地：C11 + L2，固定点 12 模块一致） | 语言 / 类型系统 / irgen / 双前端 |
 
 ## 4. 编写规则
 

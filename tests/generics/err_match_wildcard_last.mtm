@@ -1,0 +1,11 @@
+// tests/generics/err_match_wildcard_last.mtm - ADR-0038 S2 负例：通配臂不在最后（TC-0127）
+enum Choice {
+    A,
+    B
+}
+
+function main(): i32 {
+    let c: Choice = Choice::A;
+    let v: i32 = match c { _ => 1, A => 2 };
+    return v;
+}

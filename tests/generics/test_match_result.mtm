@@ -1,0 +1,25 @@
+// tests/generics/test_match_result.mtm - ADR-0038 S2 match：带负载枚举解构（ADR-0036 / TC-0127）
+enum Outcome {
+    Ok(i32),
+    Err(i32)
+}
+
+function classify(r: i32): i32 {
+    let o: Outcome = Outcome::Ok(r);
+    return match o { Ok(v) => v * 2 + 2, Err(e) => e - 1 };
+}
+
+function main(): i32 {
+    let a: Outcome = Outcome::Ok(41);
+    let b: Outcome = Outcome::Err(9);
+    let x: i32 = match a { Ok(v) => v + 1, Err(e) => e - 1 };
+    let y: i32 = match b { Ok(v) => v + 1, Err(e) => e - 1 };
+    println(x);
+    println(y);
+    println(classify(20));
+    let z: i32 = 0;
+    z = match b { Ok(v) => v, Err(e) => e * 2 };
+    println(z);
+    println(match a { Ok(v) => v - 40, Err(e) => e });
+    return 0;
+}

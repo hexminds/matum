@@ -1,0 +1,12 @@
+// tests/generics/err_match_arm_type.mtm - ADR-0038 S2 负例：臂结果类型不一致（TC-0127）
+enum Choice {
+    A,
+    B
+}
+
+function main(): i32 {
+    let c: Choice = Choice::A;
+    let b: bool = 1 == 1;
+    let v: i32 = match c { A => b, B => 1 };
+    return v;
+}

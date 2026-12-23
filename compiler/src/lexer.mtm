@@ -405,6 +405,10 @@ public unsafe function lex_source(src: pointer(byte), src_len: i32, tl: pointer(
             tok_push(tl, tokens::TK_SCOPE(), line, col, i, 2);
             i = i + 2; col = col + 2; continue;
         }
+        if (ch == 61 && next_ch == 62) {
+            tok_push(tl, tokens::TK_FATARROW(), line, col, i, 2);
+            i = i + 2; col = col + 2; continue;
+        }
         if (ch == 61 && next_ch == 61) {
             tok_push(tl, tokens::TK_EQ(), line, col, i, 2);
             i = i + 2; col = col + 2; continue;

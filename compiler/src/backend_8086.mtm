@@ -440,6 +440,11 @@ unsafe function gate_lit(g: pointer(GateCtx), val: u64, neg: i32, line: i32): i3
 unsafe function gate_expr(g: pointer(GateCtx), idx: i32): i32 {
     if (idx < 0 || g.failed != 0) { return 0; }
     let np: pointer(ast::AstNode) = ast::ast_get(g.pool, idx);
+    if (np.kind == ast::AST_MATCH()) {
+        b86_diag(g.path, np.line, "match is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
     if (np.kind == ast::AST_NUMBER()) {
         let v: u64 = b86_parse_u64_lit(g.src, b86_tok_off(g.tl, np.tok_idx), b86_tok_len(g.tl, np.tok_idx));
         return gate_lit(g, v, 0, np.line);
@@ -518,6 +523,11 @@ unsafe function gate_expr(g: pointer(GateCtx), idx: i32): i32 {
 unsafe function gate_stmt(g: pointer(GateCtx), idx: i32, is_top: i32): i32 {
     if (idx < 0 || g.failed != 0) { return 0; }
     let np: pointer(ast::AstNode) = ast::ast_get(g.pool, idx);
+    if (np.kind == ast::AST_MATCH()) {
+        b86_diag(g.path, np.line, "match is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
     if (np.kind == ast::AST_BLOCK()) {
         let ch: i32 = np.child_head;
         while (ch >= 0) {
