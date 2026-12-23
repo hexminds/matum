@@ -74,3 +74,39 @@ endif()
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR})
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR})
+
+# Auto-configure local git hooks (aligned with tatum TC-412) so every clone on
+# Windows, Linux, or macOS activates .githooks/pre-commit on first CMake
+# configure without external dependencies. Uses EXISTS on .git so both
+# standard clones and git worktrees (where .git is a file) work. Never
+# overwrites an existing custom core.hooksPath; skipped in CI or when opted out.
+option(MATUM_INSTALL_GIT_HOOKS
+    "Configure local git core.hooksPath to .githooks during CMake configure" ON)
+if(MATUM_INSTALL_GIT_HOOKS
+   AND NOT DEFINED ENV{CI}
+   AND EXISTS "${PROJECT_SOURCE_DIR}/.git")
+    find_package(Git QUIET)
+    if(Git_FOUND)
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" config --local --get core.hooksPath
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+            OUTPUT_VARIABLE _matum_hooks_path
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+        )
+        if(_matum_hooks_path STREQUAL "")
+            execute_process(
+                COMMAND "${GIT_EXECUTABLE}" config --local core.hooksPath .githooks
+                WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+                RESULT_VARIABLE _matum_hooks_rc
+            )
+            if(_matum_hooks_rc EQUAL 0)
+                message(STATUS "Configured git core.hooksPath = .githooks")
+            endif()
+        elseif(NOT _matum_hooks_path STREQUAL ".githooks")
+            message(STATUS
+                "git core.hooksPath is already set to '${_matum_hooks_path}'; "
+                "leaving unchanged (expected '.githooks')")
+        endif()
+    endif()
+endif()

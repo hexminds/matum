@@ -59,10 +59,10 @@ matum/
 
 ### 2. Initialize Hooks and Environment
 
-Configure Git hooks once after cloning, then load the build tools into your PowerShell session:
+CMake configure (including `.\build.ps1`) automatically sets `git config --local core.hooksPath .githooks` when unset (disable with `-DMATUM_INSTALL_GIT_HOOKS=OFF`). For doc-only setups before running CMake, use `tools/setup_hooks.py`:
 
 ```powershell
-git config core.hooksPath .githooks
+python tools/setup_hooks.py           # or: python tools/setup_hooks.py --check
 . .\setup_env.ps1
 ```
 

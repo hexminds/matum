@@ -1,10 +1,10 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.8
+version: 0.9
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-23
 source_of_truth: true
 ---
 
@@ -49,11 +49,18 @@ source_of_truth: true
 
 ## 3. 首次配置
 
+首次执行 CMake 配置（例如运行 `.\build.ps1`）时，`CMakeLists.txt` 会自动在本地仓库设置 `git config --local core.hooksPath .githooks`（支持常规克隆与 `git worktree`；若已有自定义 `core.hooksPath` 则保留不覆盖；在 `CI` 环境变量下或传入 `-DMATUM_INSTALL_GIT_HOOKS=OFF` 时跳过）。
+
+若在运行 CMake 之前只提交文档/脚本，或需要检查钩子状态，可使用纯 Python 标准库脚本或克隆参数：
+
 ```powershell
-git config core.hooksPath .githooks   # 启用提交前门禁（每台机器一次）
+python tools/setup_hooks.py           # 配置 core.hooksPath = .githooks（不覆盖自定义值）
+python tools/setup_hooks.py --check   # 只检查是否已配置为 .githooks
 . .\setup_env.ps1                     # 新开终端时先执行
-.\build.ps1                           # 首次会跑全量测试
+.\build.ps1                           # 首次会跑全量测试（同时自动配置钩子）
 ```
+
+也可在克隆时直接启用：`git clone -c core.hooksPath=.githooks <url>`。
 
 ## 4. 已知限制与坑
 

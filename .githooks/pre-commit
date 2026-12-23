@@ -9,12 +9,19 @@
 
 set -e
 
+unset PYTHONPATH https_proxy http_proxy
+
 ROOT=$(git rev-parse --show-toplevel)
 cd "$ROOT"
 
 PY=""
 for candidate in python python3 py; do
-    if command -v "$candidate" >/dev/null 2>&1; then
+    if ! command -v "$candidate" >/dev/null 2>&1; then
+        continue
+    fi
+    # Skip Windows python3.exe App Execution Alias which passes `command -v`
+    # but fails silently when invoked non-interactively.
+    if "$candidate" -c 'import sys' >/dev/null 2>&1; then
         PY="$candidate"
         break
     fi
