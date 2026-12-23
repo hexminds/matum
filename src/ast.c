@@ -781,6 +781,51 @@ void ast_enum_add_variant(ASTNode *enum_decl, const char *name, int value) {
     enum_decl->enum_variant_count++;
 }
 
+void ast_enum_set_type_params(ASTNode *enum_decl, char **type_params, int count) {
+    for (int i = 0; i < enum_decl->enum_type_param_count; i++)
+        free(enum_decl->enum_type_params[i]);
+    free(enum_decl->enum_type_params);
+    enum_decl->enum_type_params = NULL;
+    enum_decl->enum_type_param_count = 0;
+    if (count <= 0 || !type_params)
+        return;
+    enum_decl->enum_type_params = (char **)malloc(sizeof(char *) * count);
+    for (int i = 0; i < count; i++)
+        enum_decl->enum_type_params[i] = strdup(type_params[i]);
+    enum_decl->enum_type_param_count = count;
+}
+
+void ast_enum_set_variant_payload(ASTNode *enum_decl, int variant_index,
+                                  const VarType *types, char *const *struct_names,
+                                  int count) {
+    if (variant_index < 0 || variant_index >= enum_decl->enum_variant_count)
+        return;
+    if (!enum_decl->enum_variant_payload_counts) {
+        enum_decl->enum_variant_payload_counts = (int *)calloc(enum_decl->enum_variant_count, sizeof(int));
+        enum_decl->enum_variant_payload_types = (VarType **)calloc(enum_decl->enum_variant_count, sizeof(VarType *));
+        enum_decl->enum_variant_payload_struct_names = (char ***)calloc(enum_decl->enum_variant_count, sizeof(char **));
+    }
+    if (enum_decl->enum_variant_payload_types[variant_index]) {
+        int old_count = enum_decl->enum_variant_payload_counts[variant_index];
+        for (int i = 0; i < old_count; i++)
+            free(enum_decl->enum_variant_payload_struct_names[variant_index][i]);
+        free(enum_decl->enum_variant_payload_struct_names[variant_index]);
+        free(enum_decl->enum_variant_payload_types[variant_index]);
+    }
+    enum_decl->enum_variant_payload_counts[variant_index] = count;
+    enum_decl->enum_variant_payload_types[variant_index] = NULL;
+    enum_decl->enum_variant_payload_struct_names[variant_index] = NULL;
+    if (count <= 0)
+        return;
+    enum_decl->enum_variant_payload_types[variant_index] = (VarType *)malloc(sizeof(VarType) * count);
+    enum_decl->enum_variant_payload_struct_names[variant_index] = (char **)calloc(count, sizeof(char *));
+    for (int i = 0; i < count; i++) {
+        enum_decl->enum_variant_payload_types[variant_index][i] = types[i];
+        enum_decl->enum_variant_payload_struct_names[variant_index][i] =
+            (struct_names && struct_names[i]) ? strdup(struct_names[i]) : NULL;
+    }
+}
+
 ASTNode *ast_new_enum_variant(const char *enum_name, const char *variant_name) {
     ASTNode *node = ast_alloc(AST_ENUM_VARIANT);
     node->enum_name = strdup(enum_name);
@@ -792,25 +837,68 @@ static EnumDef *g_enum_defs = NULL;
 static int g_enum_count = 0;
 static int g_enum_cap = 0;
 
-void enum_registry_reset(void) {
-    for (int i = 0; i < g_enum_count; i++) {
-        free(g_enum_defs[i].name);
-        for (int j = 0; j < g_enum_defs[i].variant_count; j++)
-            free(g_enum_defs[i].variant_names[j]);
-        free(g_enum_defs[i].variant_names);
-        free(g_enum_defs[i].variant_values);
+static void enum_def_free(EnumDef *def) {
+    free(def->name);
+    for (int j = 0; j < def->variant_count; j++) {
+        free(def->variant_names[j]);
+        if (def->variant_payload_struct_names && def->variant_payload_struct_names[j]) {
+            int pc = def->variant_payload_counts ? def->variant_payload_counts[j] : 0;
+            for (int k = 0; k < pc; k++)
+                free(def->variant_payload_struct_names[j][k]);
+            free(def->variant_payload_struct_names[j]);
+        }
+        if (def->variant_payload_types)
+            free(def->variant_payload_types[j]);
     }
+    free(def->variant_names);
+    free(def->variant_values);
+    for (int j = 0; j < def->param_count; j++)
+        free(def->param_names[j]);
+    free(def->param_names);
+    free(def->variant_payload_types);
+    free(def->variant_payload_struct_names);
+    free(def->variant_payload_counts);
+}
+
+static int enum_payload_align(VarType t, const char *struct_name) {
+    t = type_strip_const(t);
+    if (type_is_pointer(t) || type_is_fn(t)) return 8;
+    switch (t) {
+        case TYPE_BOOL:
+        case TYPE_I8:
+        case TYPE_U8:
+        case TYPE_BYTE:
+        case TYPE_CHAR:   return 1;
+        case TYPE_I16:
+        case TYPE_U16:    return 2;
+        case TYPE_I32:
+        case TYPE_U32:
+        case TYPE_F32:
+        case TYPE_INT:    return 4;
+        case TYPE_I64:
+        case TYPE_U64:
+        case TYPE_F64:
+        case TYPE_USIZE:
+        case TYPE_ISIZE:  return 8;
+        case TYPE_STRING: return 8;
+        case TYPE_STRUCT: {
+            StructDef *sub = struct_registry_lookup(struct_name);
+            return (sub && sub->total_align > 0) ? sub->total_align : 4;
+        }
+        default:          return 4;
+    }
+}
+
+void enum_registry_reset(void) {
+    for (int i = 0; i < g_enum_count; i++)
+        enum_def_free(&g_enum_defs[i]);
     g_enum_count = 0;
 }
 
 void enum_registry_register(ASTNode *enum_decl) {
     for (int i = 0; i < g_enum_count; i++) {
         if (strcmp(g_enum_defs[i].name, enum_decl->enum_name) == 0) {
-            free(g_enum_defs[i].name);
-            for (int j = 0; j < g_enum_defs[i].variant_count; j++)
-                free(g_enum_defs[i].variant_names[j]);
-            free(g_enum_defs[i].variant_names);
-            free(g_enum_defs[i].variant_values);
+            enum_def_free(&g_enum_defs[i]);
             g_enum_defs[i] = g_enum_defs[--g_enum_count];
             break;
         }
@@ -827,6 +915,66 @@ void enum_registry_register(ASTNode *enum_decl) {
         def->variant_names[i] = strdup(enum_decl->enum_variant_names[i]);
         def->variant_values[i] = enum_decl->enum_variant_values[i];
     }
+
+    /* ADR-0037：类型参数 + 每变体负载类型 */
+    def->param_count = enum_decl->enum_type_param_count;
+    def->param_names = NULL;
+    if (def->param_count > 0) {
+        def->param_names = (char **)malloc(sizeof(char *) * def->param_count);
+        for (int i = 0; i < def->param_count; i++)
+            def->param_names[i] = strdup(enum_decl->enum_type_params[i]);
+    }
+    def->variant_payload_types = NULL;
+    def->variant_payload_struct_names = NULL;
+    def->variant_payload_counts = NULL;
+    if (enum_decl->enum_variant_payload_counts) {
+        def->variant_payload_counts = (int *)malloc(sizeof(int) * def->variant_count);
+        def->variant_payload_types = (VarType **)calloc(def->variant_count, sizeof(VarType *));
+        def->variant_payload_struct_names = (char ***)calloc(def->variant_count, sizeof(char **));
+        for (int i = 0; i < def->variant_count; i++) {
+            int pc = enum_decl->enum_variant_payload_counts[i];
+            def->variant_payload_counts[i] = pc;
+            if (pc > 0) {
+                def->variant_payload_types[i] = (VarType *)malloc(sizeof(VarType) * pc);
+                def->variant_payload_struct_names[i] = (char **)calloc(pc, sizeof(char *));
+                for (int j = 0; j < pc; j++) {
+                    def->variant_payload_types[i][j] = enum_decl->enum_variant_payload_types[i][j];
+                    if (enum_decl->enum_variant_payload_struct_names &&
+                        enum_decl->enum_variant_payload_struct_names[i] &&
+                        enum_decl->enum_variant_payload_struct_names[i][j])
+                        def->variant_payload_struct_names[i][j] = strdup(enum_decl->enum_variant_payload_struct_names[i][j]);
+                }
+            }
+        }
+    }
+
+    /* ADR-0037：布局 —— 判别位 4 字节 + 负载 union（大小/对齐取各变体最大值） */
+    int union_size = 0;
+    int union_align = 1;
+    for (int i = 0; i < def->variant_count; i++) {
+        int pc = def->variant_payload_counts ? def->variant_payload_counts[i] : 0;
+        int off = 0;
+        int valign = 1;
+        for (int j = 0; j < pc; j++) {
+            VarType pt = def->variant_payload_types[i][j];
+            const char *ps = (def->variant_payload_struct_names && def->variant_payload_struct_names[i])
+                ? def->variant_payload_struct_names[i][j] : NULL;
+            int sz = struct_field_type_size(pt, ps);
+            int al = enum_payload_align(pt, ps);
+            off = (off + al - 1) & ~(al - 1);
+            off += sz;
+            if (al > valign) valign = al;
+        }
+        if (off > union_size) union_size = off;
+        if (valign > union_align) union_align = valign;
+    }
+    def->payload_offset = (4 + union_align - 1) & ~(union_align - 1);
+    int total_align = union_align > 4 ? union_align : 4;
+    def->payload_size = union_size;
+    def->payload_align = union_align;
+    def->total_align = total_align;
+    def->total_size = ((def->payload_offset + union_size + total_align - 1) & ~(total_align - 1));
+    if (def->total_size < 4) def->total_size = 4;
 }
 
 EnumDef *enum_registry_lookup(const char *name) {
@@ -1085,9 +1233,24 @@ void ast_free(ASTNode *node) {
             free(node->enum_name);
             for (i = 0; i < node->enum_variant_count; i++) {
                 free(node->enum_variant_names[i]);
+                if (node->enum_variant_payload_struct_names &&
+                    node->enum_variant_payload_struct_names[i]) {
+                    int pc = node->enum_variant_payload_counts ? node->enum_variant_payload_counts[i] : 0;
+                    for (int k = 0; k < pc; k++)
+                        free(node->enum_variant_payload_struct_names[i][k]);
+                    free(node->enum_variant_payload_struct_names[i]);
+                }
+                if (node->enum_variant_payload_types)
+                    free(node->enum_variant_payload_types[i]);
             }
             free(node->enum_variant_names);
             free(node->enum_variant_values);
+            for (i = 0; i < node->enum_type_param_count; i++)
+                free(node->enum_type_params[i]);
+            free(node->enum_type_params);
+            free(node->enum_variant_payload_types);
+            free(node->enum_variant_payload_struct_names);
+            free(node->enum_variant_payload_counts);
             break;
 
         case AST_ENUM_VARIANT:
@@ -1508,6 +1671,33 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
             for (i = 0; i < node->enum_variant_count; i++) {
                 n->enum_variant_names[i] = strdup(node->enum_variant_names[i]);
                 n->enum_variant_values[i] = node->enum_variant_values[i];
+            }
+            if (node->enum_type_param_count > 0) {
+                n->enum_type_param_count = node->enum_type_param_count;
+                n->enum_type_params = (char **)malloc(sizeof(char *) * node->enum_type_param_count);
+                for (i = 0; i < node->enum_type_param_count; i++)
+                    n->enum_type_params[i] = strdup(node->enum_type_params[i]);
+            }
+            if (node->enum_variant_payload_counts) {
+                n->enum_variant_payload_counts = (int *)malloc(sizeof(int) * (node->enum_variant_count ? node->enum_variant_count : 1));
+                n->enum_variant_payload_types = (VarType **)calloc(node->enum_variant_count ? node->enum_variant_count : 1, sizeof(VarType *));
+                n->enum_variant_payload_struct_names = (char ***)calloc(node->enum_variant_count ? node->enum_variant_count : 1, sizeof(char **));
+                for (i = 0; i < node->enum_variant_count; i++) {
+                    int pc = node->enum_variant_payload_counts[i];
+                    n->enum_variant_payload_counts[i] = pc;
+                    if (pc > 0) {
+                        n->enum_variant_payload_types[i] = (VarType *)malloc(sizeof(VarType) * pc);
+                        n->enum_variant_payload_struct_names[i] = (char **)calloc(pc, sizeof(char *));
+                        for (int j = 0; j < pc; j++) {
+                            VarType pt = node->enum_variant_payload_types[i][j];
+                            const char *ps = (node->enum_variant_payload_struct_names &&
+                                              node->enum_variant_payload_struct_names[i])
+                                ? node->enum_variant_payload_struct_names[i][j] : NULL;
+                            n->enum_variant_payload_types[i][j] = subst_var_type(pt, args, argc);
+                            n->enum_variant_payload_struct_names[i][j] = subst_struct_name(pt, ps, args, argc);
+                        }
+                    }
+                }
             }
             break;
 

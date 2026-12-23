@@ -254,6 +254,12 @@ typedef struct ASTNode {
     int *enum_variant_values;     /* variant integer values */
     int enum_variant_count;
     int enum_variant_cap;
+    /* ADR-0037 带负载枚举（判别联合） */
+    char **enum_type_params;                   /* 泛型类型参数名列表（无参为 NULL） */
+    int enum_type_param_count;
+    VarType **enum_variant_payload_types;      /* [variant_count]，每变体负载类型数组（无负载为 NULL） */
+    char ***enum_variant_payload_struct_names; /* [variant_count]，TYPE_STRUCT 时有效 */
+    int *enum_variant_payload_counts;          /* [variant_count]，每变体负载个数（0 = 无负载） */
 
     /* AST_FIELD_ACCESS & AST_FIELD_ASSIGN */
     struct ASTNode *field_object;  /* the struct expression */
@@ -377,6 +383,12 @@ void ast_struct_add_field(ASTNode *struct_decl, const char *name, VarType type,
                           const char *struct_name);
 void ast_struct_add_method(ASTNode *struct_decl, ASTNode *method);
 void ast_enum_add_variant(ASTNode *enum_decl, const char *name, int value);
+/* ADR-0037：设置泛型 enum 类型参数名（深拷贝） */
+void ast_enum_set_type_params(ASTNode *enum_decl, char **type_params, int count);
+/* ADR-0037：为已添加的变体设置负载类型（深拷贝）。variant_index 从 0 起。 */
+void ast_enum_set_variant_payload(ASTNode *enum_decl, int variant_index,
+                                  const VarType *types, char *const *struct_names,
+                                  int count);
 
 /* 向 program/block 添加语句 */
 void ast_add_stmt(ASTNode *block, ASTNode *stmt);
@@ -419,6 +431,17 @@ typedef struct {
     char **variant_names;
     int *variant_values;
     int variant_count;
+    /* ADR-0037 带负载枚举 */
+    char **param_names;
+    int param_count;
+    VarType **variant_payload_types;
+    char ***variant_payload_struct_names;
+    int *variant_payload_counts;
+    int total_size;      /* 判别位 + 负载 union 的布局总大小 */
+    int total_align;
+    int payload_offset;  /* 负载 union 偏移（判别位之后对齐） */
+    int payload_size;    /* union 大小 = max 各变体负载大小 */
+    int payload_align;   /* union 对齐 = max 各变体负载对齐 */
 } EnumDef;
 
 void enum_registry_register(ASTNode *enum_decl);
