@@ -1,0 +1,28 @@
+// tests/generics/test_qmark_defer.mtm - ADR-0039 S3 ? 早退执行 defer LIFO（TC-0128）
+enum Outcome {
+    Ok(i32),
+    Err(i32)
+}
+
+function fail_if(flag: i32, v: i32): Outcome {
+    if (flag != 0) {
+        return Outcome::Err(v);
+    }
+    return Outcome::Ok(v);
+}
+
+function run_case(flag: i32): Outcome {
+    defer println(1);
+    defer println(2);
+    let x: i32 = fail_if(flag, 9)?;
+    defer println(3);
+    return Outcome::Ok(x + 1);
+}
+
+function main(): i32 {
+    let a: Outcome = run_case(1);
+    println(match a { Ok(v) => v, Err(e) => 0 - e });
+    let b: Outcome = run_case(0);
+    println(match b { Ok(v) => v, Err(e) => 0 - e });
+    return 0;
+}

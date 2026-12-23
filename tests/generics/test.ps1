@@ -196,6 +196,54 @@ $TestCases = @(
         Type         = "compile_error"
         ExpectErrors = "match requires at least one arm"
     }
+    @{
+        Name         = "generics/test_qmark_basic"
+        File         = "tests/generics/test_qmark_basic.mtm"
+        Type         = "run"
+        ExpectOutput = "42`n-7`n20`n-5"
+    }
+    @{
+        Name         = "generics/test_qmark_defer"
+        File         = "tests/generics/test_qmark_defer.mtm"
+        Type         = "run"
+        ExpectOutput = "2`n1`n-9`n3`n2`n1`n10"
+    }
+    @{
+        Name         = "generics/test_qmark_generic"
+        File         = "tests/generics/test_qmark_generic.mtm"
+        Type         = "run"
+        ExpectOutput = "42`n-10`n-88"
+    }
+    @{
+        Name         = "generics/err_qmark_non_result"
+        File         = "tests/generics/err_qmark_non_result.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "'?' operator requires a Result type"
+    }
+    @{
+        Name         = "generics/err_qmark_non_result_fn"
+        File         = "tests/generics/err_qmark_non_result_fn.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "'?' can only be used in a function returning a Result"
+    }
+    @{
+        Name         = "generics/err_qmark_err_type_mismatch"
+        File         = "tests/generics/err_qmark_err_type_mismatch.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "'?' cannot propagate error 'i64' into function returning 'i32'"
+    }
+    @{
+        Name         = "generics/err_qmark_aggregate_payload"
+        File         = "tests/generics/err_qmark_aggregate_payload.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "'?' on aggregate payload is not supported"
+    }
+    @{
+        Name         = "generics/err_qmark_in_defer"
+        File         = "tests/generics/err_qmark_in_defer.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "'?' is not allowed inside a defer block"
+    }
 )
 
 return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Monomorphized Generics"

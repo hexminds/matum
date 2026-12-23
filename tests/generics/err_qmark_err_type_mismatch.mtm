@@ -1,0 +1,19 @@
+// tests/generics/err_qmark_err_type_mismatch.mtm - ADR-0039: ? 错误类型不匹配
+enum Result(T, E) {
+    Ok(T),
+    Err(E)
+}
+
+function callee(): Result(i32, i64) {
+    let e: i64 = 5;
+    return Result::Err(e);
+}
+
+function caller(): Result(i32, i32) {
+    let x: i32 = callee()?;
+    return Result::Ok(x);
+}
+
+function main(): i32 {
+    return 0;
+}

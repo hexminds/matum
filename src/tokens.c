@@ -103,6 +103,7 @@ const char *tok_type_name(TokenType type) {
         case TOK_LBRACKET:  return "[";
         case TOK_RBRACKET:  return "]";
         case TOK_HASH:      return "#";
+        case TOK_QUESTION:  return "?";
         case TOK_EOF:       return "EOF";
         case TOK_ILLEGAL:   return "ILLEGAL";
         default:            return "UNKNOWN";

@@ -48,6 +48,8 @@ public unsafe function TK_ASM(): i32 { return 42; }
 public unsafe function TK_FLOAT(): i32 { return 43; }
 /* ADR-0038 S2: match 臂分隔符 => */
 public unsafe function TK_FATARROW(): i32 { return 44; }
+/* ADR-0039 S3: 后缀错误传播运算符 ? */
+public unsafe function TK_QUESTION(): i32 { return 45; }
 
 public unsafe function buf_eq_lit(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
     let n: i32 = stdio::str_len(lit);

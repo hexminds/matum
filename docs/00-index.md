@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.32
+version: 0.33
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-23
@@ -88,6 +88,7 @@ source_of_truth: true
 | [ADR-0036](./adr/0036-result-t-e-promotion.md) | Result(T,E) 推广（阶段二）：带负载枚举、模式匹配与 `?` 错误传播（Accepted，上位契约，冻结三个拍板点与 S1→S4 切片顺序） |
 | [ADR-0037](./adr/0037-result-s1-payload-enum.md) | Result 推广 S1：带负载枚举（enum 泛型参数、变体负载与构造表达式）（Accepted，纯语言能力切片，`Result` 迁移并入 S4） |
 | [ADR-0038](./adr/0038-result-s2-match.md) | Result 推广 S2：match 模式匹配（变体解构、绑定与穷尽性检查）（Accepted，TC-0127 已落地：C11 + L2） |
+| [ADR-0039](./adr/0039-result-s3-question-mark.md) | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO）（Accepted，TC-0128 已落地：C11 + L2） |
 
 ### 3.2 计划与状态
 

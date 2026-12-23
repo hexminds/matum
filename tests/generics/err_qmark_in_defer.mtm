@@ -1,0 +1,18 @@
+// tests/generics/err_qmark_in_defer.mtm - ADR-0039: defer 块内禁止 ?
+enum Result(T, E) {
+    Ok(T),
+    Err(E)
+}
+
+function f(): Result(i32, i32) {
+    let r: Result(i32, i32) = Result::Ok(1);
+    defer {
+        let x: i32 = r?;
+        println(x);
+    }
+    return Result::Ok(0);
+}
+
+function main(): i32 {
+    return 0;
+}

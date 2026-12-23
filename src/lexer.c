@@ -533,6 +533,7 @@ Token *lexer_next_token(Lexer *lex) {
             case '.': advance(lex); return token_new(TOK_DOT, ".", lex->line, col);
             case '~': advance(lex); return token_new(TOK_TILDE, "~", lex->line, col);
             case '^': advance(lex); return token_new(TOK_CARET, "^", lex->line, col);
+            case '?': advance(lex); return token_new(TOK_QUESTION, "?", lex->line, col);
         }
 
         /* 双字符 Token */

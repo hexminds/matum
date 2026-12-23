@@ -812,6 +812,7 @@ static void hidden_name(GenCtx *cx, const char *prefix, char *out, size_t out_si
 
 static VarType expr_type_cx(GenCtx *cx, ASTNode *node);
 static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node);
+static VarType question_expr_type_cx(GenCtx *cx, ASTNode *node);
 static IrOperand array_place_operand(GenCtx *cx, const char *name);
 static int expr_is_string_cx(GenCtx *cx, ASTNode *node);
 static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call);
@@ -954,6 +955,10 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node) {
         return node->new_class_name;
     if (node->type == AST_MATCH)
         return NULL; /* S2 结果类型限定为标量 */
+    if (node->type == AST_QUESTION)
+        return NULL; /* S3 结果类型限定为标量 */
+    if (node->type == AST_ENUM_VARIANT && node->enum_name && node->enum_name[0])
+        return node->enum_name;
     return NULL;
 }
 
@@ -1043,6 +1048,10 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
             if (node->var_type != TYPE_VOID)
                 return node->var_type;
             return match_expr_type_cx(cx, node);
+        case AST_QUESTION:
+            if (node->var_type != TYPE_VOID)
+                return node->var_type;
+            return question_expr_type_cx(cx, node);
         case AST_STRING:
             return TYPE_STRING;
         case AST_NULL:
@@ -1598,6 +1607,7 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node);
 static void lower_stmt(GenCtx *cx, ASTNode *node);
 static IrOperand convert_to(GenCtx *cx, IrOperand value, VarType from, VarType to);
 static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node);
+static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node);
 
 /* ---- ADR-0037：带负载枚举变体解析与判别位/负载写入 ---- */
 
@@ -1738,20 +1748,25 @@ static EnumDef *resolve_payload_enum_variant(GenCtx *cx, ASTNode *node,
     return def;
 }
 
-static void emit_enum_zero(GenCtx *cx, IrOperand place, const EnumDef *def) {
+/* 在指针地址 addr 处清零整个枚举（判别位 + 负载区）；addr 已指向枚举基址。 */
+static void emit_enum_zero_at(GenCtx *cx, IrOperand addr, const EnumDef *def) {
     if (!def || def->total_size <= 4) return;
-    IrOperand addr = emit_lea(cx, place, type_make_pointer(TYPE_ENUM), def->name);
     IrInstr *z = ir_emit(cx->fn, IR_ZERO_MEM);
     z->a = addr;
     z->imm = def->total_size;
     z->type = TYPE_ENUM;
 }
 
-/* 按布局把构造实参逐个写入 place 的负载区；place 为枚举局部/全局槽位 */
-static void emit_enum_payload_writes(GenCtx *cx, IrOperand place,
-                                     const EnumDef *def, int vidx, ASTNode *node) {
+static void emit_enum_zero(GenCtx *cx, IrOperand place, const EnumDef *def) {
+    if (!def || def->total_size <= 4) return;
+    IrOperand addr = emit_lea(cx, place, type_make_pointer(TYPE_ENUM), def->name);
+    emit_enum_zero_at(cx, addr, def);
+}
+
+/* 按布局把构造实参逐个写入 addr 指向的负载区；addr 已指向枚举基址。 */
+static void emit_enum_payload_writes_at(GenCtx *cx, IrOperand addr,
+                                        const EnumDef *def, int vidx, ASTNode *node) {
     if (!def->payload_size || !node->args || node->arg_count <= 0) return;
-    IrOperand base = emit_lea(cx, place, type_make_pointer(TYPE_ENUM), def->name);
     int off = def->payload_offset;
     for (int j = 0; j < node->arg_count; j++) {
         VarType pt = def->variant_payload_types[vidx][j];
@@ -1761,12 +1776,12 @@ static void emit_enum_payload_writes(GenCtx *cx, IrOperand place,
         int sz = 0, al = 1;
         enum_payload_layout(pt, ps, &sz, &al);
         off = (off + al - 1) & ~(al - 1);
-        IrOperand dst = base;
+        IrOperand dst = addr;
         if (off > 0) {
             dst = ir_new_temp(cx->fn, type_make_pointer(TYPE_ENUM), def->name);
             IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
             add->dst = dst;
-            add->a = base;
+            add->a = addr;
             add->imm = off;
             add->type = dst.type;
         }
@@ -1778,6 +1793,51 @@ static void emit_enum_payload_writes(GenCtx *cx, IrOperand place,
         st->type = pt;
         off += sz;
     }
+}
+
+/* 按布局把构造实参逐个写入 place 的负载区；place 为枚举局部/全局槽位 */
+static void emit_enum_payload_writes(GenCtx *cx, IrOperand place,
+                                     const EnumDef *def, int vidx, ASTNode *node) {
+    if (!def->payload_size || !node->args || node->arg_count <= 0) return;
+    IrOperand base = emit_lea(cx, place, type_make_pointer(TYPE_ENUM), def->name);
+    emit_enum_payload_writes_at(cx, base, def, vidx, node);
+}
+
+/* 判断命名类型是否为「带负载枚举」：需 sret 按值传递（判别位 + 负载整体复制）。
+ * 无负载枚举（tagless）总大小为 4，按普通标量返回判别位即可。 */
+static EnumDef *payload_enum_lookup(VarType type, const char *name) {
+    if (type != TYPE_ENUM || !name || !name[0])
+        return NULL;
+    EnumDef *def = enum_registry_lookup(name);
+    if (!def || def->payload_size <= 0)
+        return NULL;
+    return def;
+}
+
+/* 构造一个带负载枚举变体到隐藏命名槽位，返回其基址。
+ * 必须用命名局部槽位（全程存活、不参与临时值复用）而非 ir_new_temp：
+ * 临时值槽位会被后定义的同尺寸临时值接管，导致「取地址后槽位被覆盖」的
+ * 别名破坏（判别位/负载整体丢失）。 */
+static IrOperand emit_enum_variant_construct(GenCtx *cx, ASTNode *node,
+                                             const EnumDef *def) {
+    EnumDef *vdef = resolve_payload_enum_variant(cx, node, def->name);
+    int vidx = vdef ? enum_variant_index(vdef, node->value) : -1;
+    int tag = (vdef && vidx >= 0)
+        ? vdef->variant_values[vidx]
+        : enum_registry_variant_value(node->enum_name, node->value);
+    char name[64];
+    hidden_name(cx, "enumtmp", name, sizeof(name));
+    gen_add_local_ex(cx, name, TYPE_ENUM, def->name, 0, 0, 0, 0, 1);
+    IrOperand place = ir_local_op(name, TYPE_ENUM, def->name, 0, 0, 0);
+    IrOperand addr = emit_lea(cx, place, type_make_pointer(TYPE_ENUM), def->name);
+    emit_enum_zero_at(cx, addr, def);
+    IrInstr *st = ir_emit(cx->fn, IR_STORE);
+    st->dst = place;
+    st->a = ir_imm(tag, TYPE_ENUM);
+    st->type = TYPE_ENUM;
+    if (vdef && vidx >= 0)
+        emit_enum_payload_writes_at(cx, addr, vdef, vidx, node);
+    return addr;
 }
 
 /* 结构体表达式的基址（值类型取地址，指针类型取指针值） */
@@ -1972,17 +2032,20 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name,
     IrOperand sret_addr = ir_none();
     VarType ret_type = decl ? decl->func_ret_type : TYPE_I32;
     const char *ret_struct = decl ? decl->ret_struct_name : NULL;
-    int need_sret = decl && ret_type == TYPE_STRUCT && ret_struct && ret_struct[0];
+    int struct_sret = decl && ret_type == TYPE_STRUCT && ret_struct && ret_struct[0];
+    EnumDef *ret_enum = struct_sret ? NULL : payload_enum_lookup(ret_type, ret_struct);
+    int need_sret = struct_sret || (ret_enum != NULL);
 
     if (need_sret) {
         char name[64];
         char prefix[32];
         snprintf(prefix, sizeof(prefix), "sret");
         hidden_name(cx, prefix, name, sizeof(name));
-        gen_add_local_ex(cx, name, TYPE_STRUCT, ret_struct, 0, 0, 0, 0, 1);
-        sret_addr = emit_lea(cx, ir_local_op(name, TYPE_STRUCT, ret_struct,
+        VarType slot_type = struct_sret ? TYPE_STRUCT : TYPE_ENUM;
+        gen_add_local_ex(cx, name, slot_type, ret_struct, 0, 0, 0, 0, 1);
+        sret_addr = emit_lea(cx, ir_local_op(name, slot_type, ret_struct,
                                              0, 0, 0),
-                             type_make_pointer(TYPE_STRUCT), ret_struct);
+                             type_make_pointer(slot_type), ret_struct);
     }
 
     if (self_op.kind != IRV_NONE)
@@ -1999,7 +2062,7 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name,
     const char *ret_struct_use = need_sret ? ret_struct : NULL;
     VarType dst_type;
     if (need_sret)
-        dst_type = type_make_pointer(TYPE_STRUCT);
+        dst_type = type_make_pointer(struct_sret ? TYPE_STRUCT : TYPE_ENUM);
     else if (ret_type == TYPE_VOID)
         dst_type = TYPE_VOID;
     else
@@ -3497,6 +3560,8 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
             return lower_ident(cx, node);
         case AST_MATCH:
             return lower_match_expr(cx, node);
+        case AST_QUESTION:
+            return lower_question_expr(cx, node);
         case AST_CAST:
             return lower_cast(cx, node);
         case AST_SIZEOF:
@@ -3538,6 +3603,218 @@ static IrOperand convert_to(GenCtx *cx, IrOperand value, VarType from, VarType t
 }
 
 /* ---- ADR-0038：match 表达式降级（纯链式判别位比较，不引入新 IR） ---- */
+
+static void emit_defer_slice(GenCtx *cx, int min_idx);
+
+/* 识别 ADR-0039 S3 Result 形状：带负载枚举且变体集恰为 {Ok, Err}（顺序无关），各恰好 1 个负载。 */
+static int enum_is_result_shape(const EnumDef *def, int *ok_idx_out, int *err_idx_out) {
+    if (!def || def->variant_count != 2 || !def->variant_payload_counts ||
+        !def->variant_payload_types)
+        return 0;
+    int ok_idx = enum_variant_index(def, "Ok");
+    int err_idx = enum_variant_index(def, "Err");
+    if (ok_idx < 0 || err_idx < 0 || ok_idx == err_idx)
+        return 0;
+    if (def->variant_payload_counts[ok_idx] != 1 ||
+        def->variant_payload_counts[err_idx] != 1)
+        return 0;
+    if (ok_idx_out) *ok_idx_out = ok_idx;
+    if (err_idx_out) *err_idx_out = err_idx;
+    return 1;
+}
+
+static int enum_payload_offset_for(const EnumDef *def, int vidx) {
+    VarType pt = def->variant_payload_types[vidx][0];
+    const char *ps = (def->variant_payload_struct_names &&
+                      def->variant_payload_struct_names[vidx])
+        ? def->variant_payload_struct_names[vidx][0] : NULL;
+    int sz = 0, al = 1;
+    enum_payload_layout(pt, ps, &sz, &al);
+    return (def->payload_offset + al - 1) & ~(al - 1);
+}
+
+static EnumDef *question_scrutinee_enum(GenCtx *cx, ASTNode *scrut) {
+    if (!scrut) return NULL;
+    if (scrut->type == AST_IDENT)
+        return match_scrutinee_enum(cx, scrut);
+    if (expr_type_cx(cx, scrut) != TYPE_ENUM)
+        return NULL;
+    const char *sname = expr_struct_name_cx(cx, scrut);
+    if (!sname || !sname[0])
+        return NULL;
+    return enum_registry_lookup(sname);
+}
+
+static VarType question_expr_type_cx(GenCtx *cx, ASTNode *node) {
+    if (!node || !node->expr)
+        return TYPE_I32;
+    EnumDef *def = question_scrutinee_enum(cx, node->expr);
+    int ok_idx = -1, err_idx = -1;
+    if (!enum_is_result_shape(def, &ok_idx, &err_idx))
+        return TYPE_I32;
+    return def->variant_payload_types[ok_idx][0];
+}
+
+static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
+    if (cx->defer_active_depth > 0) {
+        irgen_error_at(node, "'?' is not allowed inside a defer block");
+        return ir_imm(0, TYPE_I32);
+    }
+
+    EnumDef *src_def = question_scrutinee_enum(cx, node->expr);
+    int src_ok = -1, src_err = -1;
+    if (!enum_is_result_shape(src_def, &src_ok, &src_err)) {
+        irgen_error_at(node, "'?' operator requires a Result type");
+        return ir_imm(0, TYPE_I32);
+    }
+
+    EnumDef *fn_def = payload_enum_lookup(cx->ret_type, cx->ret_struct);
+    int fn_ok = -1, fn_err = -1;
+    if (!enum_is_result_shape(fn_def, &fn_ok, &fn_err)) {
+        irgen_error_at(node, "'?' can only be used in a function returning a Result");
+        return ir_imm(0, TYPE_I32);
+    }
+
+    VarType t_ok = src_def->variant_payload_types[src_ok][0];
+    VarType t_err = src_def->variant_payload_types[src_err][0];
+    VarType fn_t_err = fn_def->variant_payload_types[fn_err][0];
+    if (!match_type_is_scalar(t_ok) || !match_type_is_scalar(t_err)) {
+        irgen_error_at(node, "'?' on aggregate payload is not supported");
+        return ir_imm(0, TYPE_I32);
+    }
+    if (t_err != fn_t_err) {
+        char b1[96], b2[96], msg[256];
+        match_type_display_into(t_err, b1, sizeof(b1));
+        match_type_display_into(fn_t_err, b2, sizeof(b2));
+        snprintf(msg, sizeof(msg),
+                 "'?' cannot propagate error '%s' into function returning '%s'",
+                 b1, b2);
+        irgen_error_at(node, msg);
+        return ir_imm(0, t_ok);
+    }
+
+    node->var_type = t_ok;
+
+    /* 1. 求值 scrutinee 并复制到隐藏命名临时槽（保证地址稳定且不参与临时复用） */
+    IrOperand src_addr;
+    if (node->expr->type == AST_ENUM_VARIANT)
+        src_addr = emit_enum_variant_construct(cx, node->expr, src_def);
+    else
+        src_addr = lower_struct_base(cx, node->expr);
+
+    char tname[64];
+    hidden_name(cx, "qres", tname, sizeof(tname));
+    gen_add_local_ex(cx, tname, TYPE_ENUM, src_def->name, 0, 0, 0, 0, 1);
+    IrOperand tplace = ir_local_op(tname, TYPE_ENUM, src_def->name, 0, 0, 0);
+    IrOperand base = emit_lea(cx, tplace, type_make_pointer(TYPE_ENUM), src_def->name);
+    IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
+    cp->a = src_addr;
+    cp->b = base;
+    cp->imm = src_def->total_size;
+    cp->type = TYPE_ENUM;
+
+    /* 2. 读取偏移 0 的判别位，与 Err 变体实际判别值比较 */
+    IrOperand tag = ir_new_temp(cx->fn, TYPE_I32, NULL);
+    IrInstr *ldtag = ir_emit(cx->fn, IR_LOAD_IND);
+    ldtag->dst = tag;
+    ldtag->a = base;
+    ldtag->type = TYPE_I32;
+
+    IrOperand cmp = ir_new_temp(cx->fn, TYPE_I32, NULL);
+    IrInstr *bin = ir_emit(cx->fn, IR_BINOP);
+    bin->dst = cmp;
+    bin->a = tag;
+    bin->b = ir_imm(src_def->variant_values[src_err], TYPE_I32);
+    bin->text = "==";
+    bin->type = TYPE_I32;
+
+    int ok_label = ir_new_label(cx->fn);
+    IrInstr *jz = ir_emit(cx->fn, IR_JZ);
+    jz->a = cmp;
+    jz->label = ok_label;
+
+    /* 3. Err 早退路径：读取 Err 负载 → 写函数 sret 槽 → defer LIFO → IR_RET(IRF_SRET) */
+    int src_err_off = enum_payload_offset_for(src_def, src_err);
+    IrOperand err_src_ptr = base;
+    if (src_err_off > 0) {
+        err_src_ptr = ir_new_temp(cx->fn, type_make_pointer(TYPE_ENUM), src_def->name);
+        IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
+        add->dst = err_src_ptr;
+        add->a = base;
+        add->imm = src_err_off;
+        add->type = err_src_ptr.type;
+    }
+    IrOperand err_val = ir_new_temp(cx->fn, t_err, NULL);
+    IrInstr *lderr = ir_emit(cx->fn, IR_LOAD_IND);
+    lderr->dst = err_val;
+    lderr->a = err_src_ptr;
+    lderr->type = t_err;
+
+    char etname[64];
+    hidden_name(cx, "qerr", etname, sizeof(etname));
+    gen_add_local_ex(cx, etname, TYPE_ENUM, fn_def->name, 0, 0, 0, 0, 1);
+    IrOperand etplace = ir_local_op(etname, TYPE_ENUM, fn_def->name, 0, 0, 0);
+    IrOperand etaddr = emit_lea(cx, etplace, type_make_pointer(TYPE_ENUM), fn_def->name);
+    emit_enum_zero_at(cx, etaddr, fn_def);
+    IrInstr *sttag = ir_emit(cx->fn, IR_STORE);
+    sttag->dst = etplace;
+    sttag->a = ir_imm(fn_def->variant_values[fn_err], TYPE_ENUM);
+    sttag->type = TYPE_ENUM;
+
+    int fn_err_off = enum_payload_offset_for(fn_def, fn_err);
+    IrOperand err_dst_ptr = etaddr;
+    if (fn_err_off > 0) {
+        err_dst_ptr = ir_new_temp(cx->fn, type_make_pointer(TYPE_ENUM), fn_def->name);
+        IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
+        add->dst = err_dst_ptr;
+        add->a = etaddr;
+        add->imm = fn_err_off;
+        add->type = err_dst_ptr.type;
+    }
+    IrInstr *sterr = ir_emit(cx->fn, IR_STORE_IND);
+    sterr->dst = err_dst_ptr;
+    sterr->a = err_val;
+    sterr->type = t_err;
+
+    IrOperand sret_place = ir_local_op("__sret",
+                                       type_make_pointer(TYPE_VOID), NULL, 0, 1, 0);
+    IrOperand sret_dst = ir_new_temp(cx->fn, type_make_pointer(TYPE_VOID), NULL);
+    IrInstr *lds = ir_emit(cx->fn, IR_LOAD);
+    lds->dst = sret_dst;
+    lds->a = sret_place;
+    lds->type = sret_dst.type;
+    IrInstr *rcp = ir_emit(cx->fn, IR_STRUCT_COPY);
+    rcp->a = etaddr;
+    rcp->b = sret_dst;
+    rcp->imm = fn_def->total_size;
+    rcp->type = TYPE_ENUM;
+
+    emit_defer_slice(cx, 0);
+    IrInstr *ret = ir_emit(cx->fn, IR_RET);
+    ret->flags |= IRF_SRET;
+    ret->type = TYPE_VOID;
+
+    /* 4. Ok 路径：读取 Ok 负载作为结果值继续 */
+    IrInstr *lbl = ir_emit(cx->fn, IR_LABEL);
+    lbl->label = ok_label;
+
+    int src_ok_off = enum_payload_offset_for(src_def, src_ok);
+    IrOperand ok_src_ptr = base;
+    if (src_ok_off > 0) {
+        ok_src_ptr = ir_new_temp(cx->fn, type_make_pointer(TYPE_ENUM), src_def->name);
+        IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
+        add->dst = ok_src_ptr;
+        add->a = base;
+        add->imm = src_ok_off;
+        add->type = ok_src_ptr.type;
+    }
+    IrOperand ok_val = ir_new_temp(cx->fn, t_ok, NULL);
+    IrInstr *ldok = ir_emit(cx->fn, IR_LOAD_IND);
+    ldok->dst = ok_val;
+    ldok->a = ok_src_ptr;
+    ldok->type = t_ok;
+    return ok_val;
+}
 
 static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
     EnumDef *def = match_scrutinee_enum(cx, node->expr);
@@ -3851,6 +4128,30 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         return;
     }
 
+    /* 带负载枚举按值复制（如 let x = f() 且 f 返回 Result）：整体复制判别位 + 负载 */
+    if (enum_def && enum_def->payload_size > 0 && node->var_init &&
+        node->var_init->type != AST_ENUM_VARIANT &&
+        expr_struct_name_cx(cx, node->var_init)) {
+        int sz = enum_def->total_size;
+        IrOperand src = lower_struct_base(cx, node->var_init);
+        SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+        IrOperand dst_addr = emit_lea(cx, place, type_make_pointer(TYPE_ENUM),
+                                      node->var_struct_name);
+        ssa_emit_lea(cx, node->var_name, type_make_pointer(TYPE_ENUM));
+        SsaValue ssa_dst = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+        IrInstr *in = ir_emit(cx->fn, IR_STRUCT_COPY);
+        in->a = src;
+        in->b = dst_addr;
+        in->imm = sz;
+        in->type = TYPE_ENUM;
+        if (cx->ssa_on && ssa_value_valid(ssa_src) && ssa_value_valid(ssa_dst)) {
+            ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy",
+                                TYPE_ENUM, ssa_invalid(), 0,
+                                ssa_src, ssa_dst, 1, 0, 0);
+        }
+        return;
+    }
+
     if (node->var_init) {
         IrOperand val = lower_expr(cx, node->var_init);
         if (cx->ssa_on && ssa_scalar_ok(node->var_type))
@@ -3952,6 +4253,36 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
         if (vdef && vidx >= 0)
             emit_enum_payload_writes(cx, place, vdef, vidx, node->assign_expr);
         return;
+    }
+
+    /* 带负载枚举按值复制赋值（如 x = f() 且 f 返回 Result）：整体复制判别位 + 负载 */
+    {
+        EnumDef *target_def = (target_vt == TYPE_ENUM && target_struct)
+            ? enum_registry_lookup(target_struct) : NULL;
+        if (target_def && target_def->payload_size > 0 &&
+            node->assign_expr &&
+            node->assign_expr->type != AST_ENUM_VARIANT &&
+            expr_struct_name_cx(cx, node->assign_expr)) {
+            int sz = target_def->total_size;
+            IrOperand src = lower_struct_base(cx, node->assign_expr);
+            SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+            IrOperand dst_addr = emit_lea(cx, place, type_make_pointer(TYPE_ENUM),
+                                          target_struct);
+            ssa_emit_lea(cx, node->assign_name, type_make_pointer(TYPE_ENUM));
+            SsaValue ssa_dst = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+            IrInstr *in = ir_emit(cx->fn, IR_STRUCT_COPY);
+            in->a = src;
+            in->b = dst_addr;
+            in->imm = sz;
+            in->type = TYPE_ENUM;
+            if (cx->ssa_on && ssa_value_valid(ssa_src) &&
+                ssa_value_valid(ssa_dst)) {
+                ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy",
+                                    TYPE_ENUM, ssa_invalid(), 0,
+                                    ssa_src, ssa_dst, 1, 0, 0);
+            }
+            return;
+        }
     }
 
     IrOperand val = lower_expr(cx, node->assign_expr);
@@ -4339,9 +4670,17 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
         return;
     }
     if (node->expr) {
-        if (cx->ret_type == TYPE_STRUCT && cx->ret_struct[0]) {
-            int sz = struct_registry_total_size(cx->ret_struct);
-            IrOperand src = lower_struct_base(cx, node->expr);
+        int is_struct_sret = (cx->ret_type == TYPE_STRUCT && cx->ret_struct[0]);
+        EnumDef *ret_enum = is_struct_sret ? NULL
+            : payload_enum_lookup(cx->ret_type, cx->ret_struct);
+        if (is_struct_sret || ret_enum) {
+            int sz = is_struct_sret ? struct_registry_total_size(cx->ret_struct)
+                                    : ret_enum->total_size;
+            IrOperand src;
+            if (ret_enum && node->expr->type == AST_ENUM_VARIANT)
+                src = emit_enum_variant_construct(cx, node->expr, ret_enum);
+            else
+                src = lower_struct_base(cx, node->expr);
             /* 目标必须是 sret 槽中保存的指针值（调用者提供的缓冲区地址），
              * 而不是 sret 槽自身的地址。 */
             IrOperand sret_place = ir_local_op("__sret",
@@ -4357,7 +4696,7 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
             cp->a = src;
             cp->b = dst;
             cp->imm = sz;
-            cp->type = TYPE_STRUCT;
+            cp->type = is_struct_sret ? TYPE_STRUCT : TYPE_ENUM;
             emit_defer_slice(cx, 0);
             IrInstr *in = ir_emit(cx->fn, IR_RET);
             in->flags |= IRF_SRET;
@@ -4602,7 +4941,9 @@ static void lower_function(ASTNode *decl, int from_input) {
     fn->ret_struct = decl->ret_struct_name;
     fn->is_void = decl->func_ret_type == TYPE_VOID;
     fn->sret = (decl->func_ret_type == TYPE_STRUCT &&
-                decl->ret_struct_name && decl->ret_struct_name[0]);
+                decl->ret_struct_name && decl->ret_struct_name[0]) ||
+               (payload_enum_lookup(decl->func_ret_type,
+                                    decl->ret_struct_name) != NULL);
     fn->sret_name = fn->sret ? "__sret" : NULL;
 
     if (decl->param_count > 0) {

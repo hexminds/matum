@@ -213,6 +213,7 @@ unsafe function ast_kind_name(k: i32): String {
     if (k == ast::AST_OBJ_DEL()) { return "OBJ_DEL"; }
     if (k == ast::AST_MATCH()) { return "MATCH"; }
     if (k == ast::AST_MATCH_ARM()) { return "MATCH_ARM"; }
+    if (k == ast::AST_QUESTION()) { return "QUESTION"; }
     return "NODE";
 }
 
@@ -266,6 +267,7 @@ unsafe function dump_token_list(src: pointer(byte), tl: pointer(lexer::TokenList
         print(": ");
         if (k == tokens::TK_SCOPE()) { print("SCOPE"); }
         elseif (k == tokens::TK_COLON()) { print(":"); }
+        elseif (k == tokens::TK_QUESTION()) { print("?"); }
         elseif (k == tokens::TK_IDENT()) { print("IDENT"); }
         elseif (k == tokens::TK_NUMBER()) { print("NUMBER"); }
         elseif (k == tokens::TK_STRING()) { print("STRING"); }
@@ -463,6 +465,16 @@ unsafe function assemble_freestanding_one(asm_path: pointer(byte), out_path: poi
     cp = cmd_append_str(address(cmd[0]), cp, "\" >nul 2>&1");
     let rc: i32 = sys::sys_exec_ptr(address(cmd[0]));
     if (rc != 0) {
+        cp = cmd_append_str(address(cmd[0]), 0, "cmd /c ..\\tatum\\build\\release\\bin\\tatum.exe --syntax=masm -f ");
+        cp = cmd_append_str(address(cmd[0]), cp, fmt);
+        cp = cmd_append_str(address(cmd[0]), cp, " -o \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, out_path, olen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\" >nul 2>&1");
+        rc = sys::sys_exec_ptr(address(cmd[0]));
+    }
+    if (rc != 0) {
         cp = cmd_append_str(address(cmd[0]), 0, "cmd /c ..\\tatum\\build-release\\bin\\Release\\tatum.exe --syntax=masm -f ");
         cp = cmd_append_str(address(cmd[0]), cp, fmt);
         cp = cmd_append_str(address(cmd[0]), cp, " -o \"");
@@ -485,6 +497,14 @@ unsafe function assemble_one(asm_path: pointer(byte), alen: i32, obj_path: point
         cp = cmd_append_str(address(cmd[0]), cp, "\"");
         let rc: i32 = sys::sys_exec_ptr(address(cmd[0]));
         if (rc != 0) {
+            cp = cmd_append_str(address(cmd[0]), 0, "../tatum/build/release/bin/tatum --syntax=nasm -f elf64 -o \"");
+            cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
+            cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+            cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
+            cp = cmd_append_str(address(cmd[0]), cp, "\"");
+            rc = sys::sys_exec_ptr(address(cmd[0]));
+        }
+        if (rc != 0) {
             cp = cmd_append_str(address(cmd[0]), 0, "../tatum/build-release/bin/tatum --syntax=nasm -f elf64 -o \"");
             cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
             cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
@@ -500,6 +520,14 @@ unsafe function assemble_one(asm_path: pointer(byte), alen: i32, obj_path: point
     cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
     cp = cmd_append_str(address(cmd[0]), cp, "\" >nul 2>&1");
     let rc: i32 = sys::sys_exec_ptr(address(cmd[0]));
+    if (rc != 0) {
+        cp = cmd_append_str(address(cmd[0]), 0, "cmd /c ..\\tatum\\build\\release\\bin\\tatum.exe --syntax=masm -f win64 -o \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\" >nul 2>&1");
+        rc = sys::sys_exec_ptr(address(cmd[0]));
+    }
     if (rc != 0) {
         cp = cmd_append_str(address(cmd[0]), 0, "cmd /c ..\\tatum\\build-release\\bin\\Release\\tatum.exe --syntax=masm -f win64 -o \"");
         cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
@@ -836,6 +864,11 @@ unsafe function run_tatum_link(link_tail: pointer(byte), tp: i32): i32 {
         cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
         let rc: i32 = sys::sys_exec_ptr(cmd);
         if (rc != 0) {
+            cp = cmd_append_str(cmd, 0, "../tatum/build/release/bin/tatum-link -e _start");
+            cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+            rc = sys::sys_exec_ptr(cmd);
+        }
+        if (rc != 0) {
             cp = cmd_append_str(cmd, 0, "../tatum/build-release/bin/tatum-link -e _start");
             cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
             rc = sys::sys_exec_ptr(cmd);
@@ -880,6 +913,12 @@ unsafe function run_tatum_link(link_tail: pointer(byte), tp: i32): i32 {
     cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
     cp = cmd_append_str(cmd, cp, " >nul 2>&1");
     let rc: i32 = sys::sys_exec_ptr(cmd);
+    if (rc != 0) {
+        cp = cmd_append_str(cmd, 0, "cmd /c ..\\tatum\\build\\release\\bin\\tatum-link.exe");
+        cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+        cp = cmd_append_str(cmd, cp, " >nul 2>&1");
+        rc = sys::sys_exec_ptr(cmd);
+    }
     if (rc != 0) {
         cp = cmd_append_str(cmd, 0, "cmd /c ..\\tatum\\build-release\\bin\\Release\\tatum-link.exe");
         cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);

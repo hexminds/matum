@@ -51,6 +51,8 @@ public unsafe function AST_TRAIT_DECL(): i32 { return 41; }
  * （tok_idx=变体名或 _，child 链=绑定名 AST_IDENT，a=臂表达式）。 */
 public unsafe function AST_MATCH(): i32 { return 42; }
 public unsafe function AST_MATCH_ARM(): i32 { return 43; }
+/* ADR-0039 S3: 后缀 ? 错误传播表达式（a=scrutinee）。 */
+public unsafe function AST_QUESTION(): i32 { return 44; }
 
 /* ADR-0033：类型标志位。与 C11 前端高位编码一致，复用 AstNode.flags 高位。
  * 位 256  const   绑定不可重赋值（T* const）

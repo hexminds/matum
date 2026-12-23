@@ -1191,6 +1191,9 @@ static void rewrite_expr(ASTNode *node, ModuleList *modules, int index,
             }
             break;
         }
+        case AST_QUESTION:
+            rewrite_expr(node->expr, modules, index, locals);
+            break;
         case AST_DEREF_ASSIGN:
             rewrite_expr(node->deref_target, modules, index, locals);
             rewrite_expr(node->deref_value, modules, index, locals);

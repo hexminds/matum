@@ -1,0 +1,33 @@
+// tests/generics/test_qmark_basic.mtm - ADR-0039 S3 ? 错误传播基础正例（TC-0128）
+enum Outcome {
+    Ok(i32),
+    Err(i32)
+}
+
+function make_res(fail: i32, val: i32): Outcome {
+    if (fail != 0) {
+        return Outcome::Err(val);
+    }
+    return Outcome::Ok(val);
+}
+
+function add_one(fail: i32, val: i32): Outcome {
+    let v: i32 = make_res(fail, val)?;
+    return Outcome::Ok(v + 1);
+}
+
+function direct_expr(fail: i32, val: i32): Outcome {
+    return Outcome::Ok(make_res(fail, val)? * 2);
+}
+
+function main(): i32 {
+    let r1: Outcome = add_one(0, 41);
+    println(match r1 { Ok(v) => v, Err(e) => 0 - e });
+    let r2: Outcome = add_one(1, 7);
+    println(match r2 { Ok(v) => v, Err(e) => 0 - e });
+    let r3: Outcome = direct_expr(0, 10);
+    println(match r3 { Ok(v) => v, Err(e) => 0 - e });
+    let r4: Outcome = direct_expr(1, 5);
+    println(match r4 { Ok(v) => v, Err(e) => 0 - e });
+    return 0;
+}

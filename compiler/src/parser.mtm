@@ -624,6 +624,15 @@ unsafe function parse_postfix(p: pointer(Parser)): i32 {
             continue;
         }
 
+        if (k == tokens::TK_QUESTION()) {
+            let _ = advance(p);
+            let qn: i32 = ast::ast_new(p.pool, ast::AST_QUESTION(), ln, cl);
+            let qp: pointer(ast::AstNode) = ast::ast_get(p.pool, qn);
+            qp.a = expr;
+            expr = qn;
+            continue;
+        }
+
         if (k == tokens::TK_LBRACKET()) {
             let _ = advance(p);
             let idx: i32 = parse_expr(p);

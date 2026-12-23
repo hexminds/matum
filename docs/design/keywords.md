@@ -1,7 +1,7 @@
 ---
 title: Matum 语言关键字参考
 doc_id: DESIGN-KEYWORDS
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-23
@@ -469,6 +469,7 @@ let p: pointer(byte) = cast(pointer(byte), q);
 | `[` `]` | 方括号 | 数组声明、数组访问 |
 | `::` | 双冒号 | 限定名分隔符：Package / Module / Namespace / 类型 / 别名的静态名字链（`m::add`、`matum::memory::Page`、`Color::RED`）；见 ADR-0017（Accepted，已实现：词法 `TOK_SCOPE` + 双前端解析 + 存量迁移；旧 `m.add` 写法已升为 error） |
 | `=>` | 粗箭头 | `match` 臂模式与结果表达式的分隔符（ADR-0038） |
+| `?` | 后缀错误传播 | 作用于 `Result(T,E)` 形状（`Ok`/`Err` 各 1 负载）表达式：`Ok` 取负载继续，`Err` 执行 `defer` LIFO 后早退返回（ADR-0039，非关键字） |
 
 ---
 

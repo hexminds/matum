@@ -1,0 +1,11 @@
+// tests/generics/err_qmark_non_result_fn.mtm - ADR-0039: 非 Result 返回函数内使用 ?
+enum Result(T, E) {
+    Ok(T),
+    Err(E)
+}
+
+function main(): i32 {
+    let r: Result(i32, i32) = Result::Ok(1);
+    let x: i32 = r?;
+    return x;
+}

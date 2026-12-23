@@ -1281,7 +1281,17 @@ static ASTNode *parse_primary(Parser *p) {
     return ast_new_number("0");
 }
 
-/* unary = "-" unary | "~" unary | primary */
+/* postfix = primary { "?" } （ADR-0039 S3） */
+static ASTNode *parse_postfix(Parser *p) {
+    ASTNode *expr = parse_primary(p);
+    while (current(p)->type == TOK_QUESTION) {
+        Token *q = advance(p);
+        expr = at_line(ast_new_question(expr), q->line);
+    }
+    return expr;
+}
+
+/* unary = "-" unary | "~" unary | postfix */
 static ASTNode *parse_unary(Parser *p) {
     if (current(p)->type == TOK_MINUS) {
         Token *minus = advance(p);
@@ -1301,7 +1311,7 @@ static ASTNode *parse_unary(Parser *p) {
         ASTNode *expr = parse_unary(p);
         return at_line(ast_new_unary("~", expr), tilde->line);
     }
-    return parse_primary(p);
+    return parse_postfix(p);
 }
 
 /* muldiv = unary { ("*" | "/" | "%") unary } */
@@ -2242,7 +2252,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
             expect(p, TOK_COLON, ":");
             char *pstruct_name = NULL;
             VarType ptype = parse_type_spec_with_struct(p, &pstruct_name);
-            if (ptype != TYPE_STRUCT && !type_is_pointer(ptype)) {
+            if (ptype != TYPE_STRUCT && ptype != TYPE_ENUM && !type_is_pointer(ptype)) {
                 free(pstruct_name);
                 pstruct_name = NULL;
             }
@@ -2287,7 +2297,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     expect(p, TOK_COLON, ":");
     char *ret_struct_name = NULL;
     VarType ret_type = parse_type_spec_with_struct(p, &ret_struct_name);
-    if (ret_type != TYPE_STRUCT && !type_is_pointer(ret_type)) {
+    if (ret_type != TYPE_STRUCT && ret_type != TYPE_ENUM && !type_is_pointer(ret_type)) {
         free(ret_struct_name);
         ret_struct_name = NULL;
     }

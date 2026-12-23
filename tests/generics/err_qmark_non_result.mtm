@@ -1,0 +1,15 @@
+// tests/generics/err_qmark_non_result.mtm - ADR-0039: 非 Result 类型上使用 ?
+enum Result(T, E) {
+    Ok(T),
+    Err(E)
+}
+
+function f(): Result(i32, i32) {
+    let x: i32 = 42;
+    let y: i32 = x?;
+    return Result::Ok(y);
+}
+
+function main(): i32 {
+    return 0;
+}

@@ -48,6 +48,7 @@ typedef enum {
     AST_TRAIT_DECL,     /* trait Name { function m(...): R; ... }（ADR-0035） */
     AST_MATCH,          /* match 表达式（ADR-0038 S2） */
     AST_MATCH_ARM,      /* match 臂：value=变体名/"_"，params=绑定名，expr=臂表达式 */
+    AST_QUESTION,       /* expr? 后缀错误传播（ADR-0039 S3） */
 } ASTNodeType;
 
 /* 变量类型 */
@@ -329,6 +330,7 @@ ASTNode *ast_new_match(ASTNode *scrutinee);
 ASTNode *ast_new_match_arm(const char *variant, ASTNode **bindings,
                            int binding_count, ASTNode *body);
 void ast_match_add_arm(ASTNode *match, ASTNode *arm);
+ASTNode *ast_new_question(ASTNode *expr);
 ASTNode *ast_new_return(ASTNode *expr);
 ASTNode *ast_new_continue(void);
 ASTNode *ast_new_break(void);

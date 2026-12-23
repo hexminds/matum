@@ -113,6 +113,7 @@ typedef enum {
     TOK_LBRACKET,   /* [ */
     TOK_RBRACKET,   /* ] */
     TOK_HASH,       /* # */
+    TOK_QUESTION,   /* ? （后缀错误传播运算符，ADR-0039 S3） */
 
     /* 特殊 */
     TOK_EOF,

@@ -605,6 +605,13 @@ void ast_match_add_arm(ASTNode *match, ASTNode *arm) {
     match->match_arm_count = n + 1;
 }
 
+ASTNode *ast_new_question(ASTNode *expr) {
+    ASTNode *node = ast_alloc(AST_QUESTION);
+    node->expr = expr;
+    node->var_type = TYPE_VOID; /* 未降级前的哨兵；lower_question_expr 写入 Ok 负载类型 */
+    return node;
+}
+
 ASTNode *ast_new_return(ASTNode *expr) {
     ASTNode *node = ast_alloc(AST_RETURN);
     node->expr = expr;
@@ -1378,6 +1385,10 @@ void ast_free(ASTNode *node) {
             ast_free(node->expr);
             break;
 
+        case AST_QUESTION:
+            ast_free(node->expr);
+            break;
+
         case AST_RETURN:
         case AST_EXPR_STMT:
         case AST_DEFER:
@@ -1882,6 +1893,11 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
             }
             break;
 
+        case AST_QUESTION:
+            n->expr = ast_clone_subst(node->expr, args, argc);
+            n->var_type = node->var_type;
+            break;
+
         case AST_RETURN:
         case AST_EXPR_STMT:
         case AST_DEFER:
@@ -2066,6 +2082,11 @@ void ast_print(ASTNode *node, int indent) {
             }
             printf("  BODY:\n");
             ast_print(node->expr, indent + 2);
+            break;
+
+        case AST_QUESTION:
+            printf("QUESTION\n");
+            ast_print(node->expr, indent + 1);
             break;
 
         case AST_RETURN:
