@@ -21,7 +21,7 @@ int platform_assemble_link(const char *asm_file, const char *exe_name) {
 
 int platform_assemble_link_many(const char **asm_files, int asm_count, const char *exe_name) {
     if (!asm_files || asm_count <= 0) return 1;
-    return linux_assemble_link(asm_files[0], exe_name);
+    return linux_assemble_link_many(asm_files, asm_count, exe_name);
 }
 
 int platform_assemble_freestanding(const char *asm_file, const char *out_file) {

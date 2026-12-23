@@ -923,62 +923,123 @@ static void emit_intrinsic(EmitCtx *cx, const IrInstr *in) {
             break;
         }
         case IRI_FILE_OPEN: {
-            buf_append(cb, "    sub rsp, 64\n");
-            emit_load_scalar(cx, args[2].op);
-            buf_append(cb, "    mov dword ptr [rsp + 32], eax\n");
-            emit_load_scalar(cx, args[1].op);
-            buf_append(cb, "    mov [rsp + 48], eax\n");
-            emit_load_scalar(cx, args[0].op);
-            buf_append(cb, "    mov rcx, rax\n");
-            buf_append(cb, "    mov edx, dword ptr [rsp + 48]\n");
-            buf_append(cb, "    mov r8d, 3\n");
-            buf_append(cb, "    xor r9d, r9d\n");
-            buf_append(cb, "    mov dword ptr [rsp + 40], 128\n");
-            buf_append(cb, "    mov qword ptr [rsp + 48], 0\n");
-            buf_append(cb, "    call CreateFileA\n");
-            buf_append(cb, "    add rsp, 64\n");
+            if (strcmp(g_be->name, "x86_64-linux-gas") == 0) {
+                /* linux_sys_open: map GENERIC_WRITE (0x40000000) -> O_WRONLY|O_CREAT|O_TRUNC */
+                static int lfo_id = 0;
+                int id = ++lfo_id;
+                buf_append(cb, "    sub rsp, 32\n");
+                emit_load_scalar(cx, args[1].op);
+                buf_append(cb, "    mov dword ptr [rsp], eax\n");
+                emit_load_scalar(cx, args[0].op);
+                buf_append(cb, "    mov rdi, rax\n");
+                buf_append(cb, "    mov eax, dword ptr [rsp]\n");
+                buf_append(cb, "    xor esi, esi\n");
+                buf_append(cb, "    test eax, 0x40000000\n");
+                buf_appendf(cb, "    jz .lfo_rd_%d\n", id);
+                buf_append(cb, "    mov esi, 0x241\n");
+                buf_appendf(cb, ".lfo_rd_%d:\n", id);
+                buf_append(cb, "    mov edx, 0x1A4\n");
+                buf_append(cb, "    mov eax, 2\n");
+                buf_append(cb, "    syscall\n");
+                buf_append(cb, "    add rsp, 32\n");
+            } else {
+                buf_append(cb, "    sub rsp, 64\n");
+                emit_load_scalar(cx, args[2].op);
+                buf_append(cb, "    mov dword ptr [rsp + 32], eax\n");
+                emit_load_scalar(cx, args[1].op);
+                buf_append(cb, "    mov [rsp + 48], eax\n");
+                emit_load_scalar(cx, args[0].op);
+                buf_append(cb, "    mov rcx, rax\n");
+                buf_append(cb, "    mov edx, dword ptr [rsp + 48]\n");
+                buf_append(cb, "    mov r8d, 3\n");
+                buf_append(cb, "    xor r9d, r9d\n");
+                buf_append(cb, "    mov dword ptr [rsp + 40], 128\n");
+                buf_append(cb, "    mov qword ptr [rsp + 48], 0\n");
+                buf_append(cb, "    call CreateFileA\n");
+                buf_append(cb, "    add rsp, 64\n");
+            }
             break;
         }
         case IRI_FILE_CLOSE: {
-            emit_load_scalar(cx, args[0].op);
-            buf_append(cb, "    mov rcx, rax\n");
-            buf_append(cb, "    sub rsp, 32\n");
-            buf_append(cb, "    call CloseHandle\n");
-            buf_append(cb, "    add rsp, 32\n");
+            if (strcmp(g_be->name, "x86_64-linux-gas") == 0) {
+                emit_load_scalar(cx, args[0].op);
+                buf_append(cb, "    mov rdi, rax\n");
+                buf_append(cb, "    mov eax, 3\n");
+                buf_append(cb, "    syscall\n");
+                buf_append(cb, "    test rax, rax\n");
+                buf_append(cb, "    setns al\n");
+                buf_append(cb, "    movzx eax, al\n");
+            } else {
+                emit_load_scalar(cx, args[0].op);
+                buf_append(cb, "    mov rcx, rax\n");
+                buf_append(cb, "    sub rsp, 32\n");
+                buf_append(cb, "    call CloseHandle\n");
+                buf_append(cb, "    add rsp, 32\n");
+            }
             break;
         }
         case IRI_FILE_READ: {
-            buf_append(cb, "    sub rsp, 64\n");
-            emit_load_scalar(cx, args[2].op);
-            buf_append(cb, "    mov [rsp + 56], rax\n");
-            emit_load_scalar(cx, args[1].op);
-            buf_append(cb, "    mov [rsp + 48], rax\n");
-            emit_load_scalar(cx, args[0].op);
-            buf_append(cb, "    mov rcx, rax\n");
-            buf_append(cb, "    mov rdx, [rsp + 48]\n");
-            buf_append(cb, "    mov r8, [rsp + 56]\n");
-            buf_append(cb, "    lea r9, [rsp + 40]\n");
-            buf_append(cb, "    mov qword ptr [rsp + 32], 0\n");
-            buf_append(cb, "    call ReadFile\n");
-            buf_append(cb, "    mov eax, dword ptr [rsp + 40]\n");
-            buf_append(cb, "    add rsp, 64\n");
+            if (strcmp(g_be->name, "x86_64-linux-gas") == 0) {
+                buf_append(cb, "    sub rsp, 32\n");
+                emit_load_scalar(cx, args[2].op);
+                buf_append(cb, "    mov [rsp + 16], rax\n");
+                emit_load_scalar(cx, args[1].op);
+                buf_append(cb, "    mov [rsp + 8], rax\n");
+                emit_load_scalar(cx, args[0].op);
+                buf_append(cb, "    mov rdi, rax\n");
+                buf_append(cb, "    mov rsi, [rsp + 8]\n");
+                buf_append(cb, "    mov rdx, [rsp + 16]\n");
+                buf_append(cb, "    xor eax, eax\n");
+                buf_append(cb, "    syscall\n");
+                buf_append(cb, "    add rsp, 32\n");
+            } else {
+                buf_append(cb, "    sub rsp, 64\n");
+                emit_load_scalar(cx, args[2].op);
+                buf_append(cb, "    mov [rsp + 56], rax\n");
+                emit_load_scalar(cx, args[1].op);
+                buf_append(cb, "    mov [rsp + 48], rax\n");
+                emit_load_scalar(cx, args[0].op);
+                buf_append(cb, "    mov rcx, rax\n");
+                buf_append(cb, "    mov rdx, [rsp + 48]\n");
+                buf_append(cb, "    mov r8, [rsp + 56]\n");
+                buf_append(cb, "    lea r9, [rsp + 40]\n");
+                buf_append(cb, "    mov qword ptr [rsp + 32], 0\n");
+                buf_append(cb, "    call ReadFile\n");
+                buf_append(cb, "    mov eax, dword ptr [rsp + 40]\n");
+                buf_append(cb, "    add rsp, 64\n");
+            }
             break;
         }
         case IRI_FILE_WRITE: {
-            buf_append(cb, "    sub rsp, 64\n");
-            emit_load_scalar(cx, args[2].op);
-            buf_append(cb, "    mov [rsp + 56], rax\n");
-            emit_load_scalar(cx, args[1].op);
-            buf_append(cb, "    mov [rsp + 48], rax\n");
-            emit_load_scalar(cx, args[0].op);
-            buf_append(cb, "    mov rcx, rax\n");
-            buf_append(cb, "    mov rdx, [rsp + 48]\n");
-            buf_append(cb, "    mov r8, [rsp + 56]\n");
-            buf_append(cb, "    lea r9, [rsp + 40]\n");
-            buf_append(cb, "    mov qword ptr [rsp + 32], 0\n");
-            buf_append(cb, "    call WriteFile\n");
-            buf_append(cb, "    mov eax, dword ptr [rsp + 40]\n");
-            buf_append(cb, "    add rsp, 64\n");
+            if (strcmp(g_be->name, "x86_64-linux-gas") == 0) {
+                buf_append(cb, "    sub rsp, 32\n");
+                emit_load_scalar(cx, args[2].op);
+                buf_append(cb, "    mov [rsp + 16], rax\n");
+                emit_load_scalar(cx, args[1].op);
+                buf_append(cb, "    mov [rsp + 8], rax\n");
+                emit_load_scalar(cx, args[0].op);
+                buf_append(cb, "    mov rdi, rax\n");
+                buf_append(cb, "    mov rsi, [rsp + 8]\n");
+                buf_append(cb, "    mov rdx, [rsp + 16]\n");
+                buf_append(cb, "    mov eax, 1\n");
+                buf_append(cb, "    syscall\n");
+                buf_append(cb, "    add rsp, 32\n");
+            } else {
+                buf_append(cb, "    sub rsp, 64\n");
+                emit_load_scalar(cx, args[2].op);
+                buf_append(cb, "    mov [rsp + 56], rax\n");
+                emit_load_scalar(cx, args[1].op);
+                buf_append(cb, "    mov [rsp + 48], rax\n");
+                emit_load_scalar(cx, args[0].op);
+                buf_append(cb, "    mov rcx, rax\n");
+                buf_append(cb, "    mov rdx, [rsp + 48]\n");
+                buf_append(cb, "    mov r8, [rsp + 56]\n");
+                buf_append(cb, "    lea r9, [rsp + 40]\n");
+                buf_append(cb, "    mov qword ptr [rsp + 32], 0\n");
+                buf_append(cb, "    call WriteFile\n");
+                buf_append(cb, "    mov eax, dword ptr [rsp + 40]\n");
+                buf_append(cb, "    add rsp, 64\n");
+            }
             break;
         }
         default:

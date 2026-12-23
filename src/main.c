@@ -101,7 +101,7 @@ static char *read_stdio_pair(const char *common_path, const char *platform_path)
     char owned_buffer_path[1024];
     char fileio_path[1024];
     if (!sibling_lib_path(buffer_path, sizeof(buffer_path), common_path,
-                          "bytebuffer.mtm") ||
+                          "ByteBuffer.mtm") ||
         !sibling_lib_path(memory_path, sizeof(memory_path), common_path,
                           "memory.mtm") ||
         !sibling_lib_path(owned_buffer_path, sizeof(owned_buffer_path),
