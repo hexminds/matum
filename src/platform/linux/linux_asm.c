@@ -1,51 +1,57 @@
 #include "linux_asm.h"
 #include "../../utils.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
-
-/* Rewrite MASM/GAS size qualifiers ("byte ptr ", "word ptr ", "dword ptr ",
- * "qword ptr ") and "[rip + sym]" into NASM syntax for tatum --syntax=nasm. */
-static int normalize_to_nasm(const char *in_path, const char *out_path) {
-    FILE *fi = fopen(in_path, "rb");
-    if (!fi) return 0;
-    fseek(fi, 0, SEEK_END);
-    long sz = ftell(fi);
-    fseek(fi, 0, SEEK_SET);
-    char *buf = (char *)malloc((size_t)sz + 1);
-    if (!buf) { fclose(fi); return 0; }
-    size_t nr = fread(buf, 1, (size_t)sz, fi);
-    buf[nr] = '\0';
-    fclose(fi);
-
-    FILE *fo = fopen(out_path, "wb");
-    if (!fo) { free(buf); return 0; }
-
-    size_t i = 0;
-    while (i < nr) {
-        if (strncmp(buf + i, " ptr ", 5) == 0) {
-            fputc(' ', fo);
-            i += 5;
-        } else if (strncmp(buf + i, "[rip + ", 7) == 0) {
-            fputs("[rel ", fo);
-            i += 7;
-        } else {
-            fputc(buf[i], fo);
-            i++;
-        }
-    }
-    fclose(fo);
-    free(buf);
-    return 1;
-}
 
 static int run_cmd(const char *cmd) {
     if (g_verbose)
         printf("Exec: %s\n", cmd);
     fflush(stdout);
     return system(cmd);
+}
+
+static int run_tatum(char *const argv[]) {
+    if (g_verbose) {
+        printf("Exec:");
+        for (int i = 0; argv[i]; i++)
+            printf(" %s", argv[i]);
+        printf("\n");
+        fflush(stdout);
+    }
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        fprintf(stderr, "error: failed to start Tatum assembler: %s\n", strerror(errno));
+        return 1;
+    }
+    if (pid == 0) {
+        execvp(argv[0], argv);
+        if (errno == ENOENT)
+            fprintf(stderr, "error: Tatum assembler 'tatum' not found on PATH\n");
+        else
+            fprintf(stderr, "error: failed to execute Tatum assembler: %s\n", strerror(errno));
+        _exit(127);
+    }
+
+    int status;
+    pid_t waited;
+    do {
+        waited = waitpid(pid, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+    if (waited < 0) {
+        fprintf(stderr, "error: failed waiting for Tatum assembler: %s\n", strerror(errno));
+        return 1;
+    }
+    if (WIFEXITED(status))
+        return WEXITSTATUS(status);
+    if (WIFSIGNALED(status))
+        return 128 + WTERMSIG(status);
+    return 1;
 }
 
 int linux_assemble_link(const char *asm_file, const char *exe_name) {
@@ -57,23 +63,17 @@ int linux_assemble_link_many(const char **asm_files, int asm_count, const char *
     if (!asm_files || asm_count <= 0) return 1;
     char link_cmd[4096];
     int pos = snprintf(link_cmd, sizeof(link_cmd), "tatum-link -e _start -o %s", exe_name);
-    char tmp_asm[64][512];
     char tmp_obj[64][512];
     int count = asm_count < 64 ? asm_count : 64;
     int rc = 0;
 
     for (int i = 0; i < count; i++) {
-        snprintf(tmp_asm[i], sizeof(tmp_asm[i]), "/tmp/matum_%d_%d.asm", (int)getpid(), i);
         snprintf(tmp_obj[i], sizeof(tmp_obj[i]), "/tmp/matum_%d_%d.o", (int)getpid(), i);
-        if (!normalize_to_nasm(asm_files[i], tmp_asm[i])) {
-            fprintf(stderr, "error: failed to prepare assembly for tatum: %s\n", asm_files[i]);
-            rc = 1;
-            break;
-        }
-        char asm_cmd[1024];
-        snprintf(asm_cmd, sizeof(asm_cmd),
-                 "tatum --syntax=nasm -f elf64 -o %s %s", tmp_obj[i], tmp_asm[i]);
-        rc = run_cmd(asm_cmd);
+        char *asm_argv[] = {
+            "tatum", "--syntax=tatum", "-f", "elf64",
+            "-o", tmp_obj[i], (char *)asm_files[i], NULL,
+        };
+        rc = run_tatum(asm_argv);
         if (rc != 0) break;
         pos += snprintf(link_cmd + pos, sizeof(link_cmd) - (size_t)pos, " %s", tmp_obj[i]);
     }
@@ -83,8 +83,15 @@ int linux_assemble_link_many(const char **asm_files, int asm_count, const char *
     }
 
     for (int i = 0; i < count; i++) {
-        unlink(tmp_asm[i]);
         unlink(tmp_obj[i]);
     }
     return rc;
+}
+
+int linux_assemble_freestanding(const char *asm_file, const char *out_file) {
+    char *argv[] = {
+        "tatum", "--syntax=tatum", "-f", "elf64",
+        "-o", (char *)out_file, (char *)asm_file, NULL,
+    };
+    return run_tatum(argv);
 }

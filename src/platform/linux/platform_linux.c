@@ -25,10 +25,7 @@ int platform_assemble_link_many(const char **asm_files, int asm_count, const cha
 }
 
 int platform_assemble_freestanding(const char *asm_file, const char *out_file) {
-    (void)asm_file;
-    (void)out_file;
-    fprintf(stderr, "error: x64-freestanding assembly is not implemented on Linux host\n");
-    return 1;
+    return linux_assemble_freestanding(asm_file, out_file);
 }
 
 const char *platform_default_exe_name(const char *input_file) {

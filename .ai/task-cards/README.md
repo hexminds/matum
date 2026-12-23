@@ -42,6 +42,8 @@
 | TC-0031 | T-16 ①c：依赖 spec 语法校验与 `--check-specs` 入口 | L2 | Done |
 | TC-0032 | T-16 ①d：Package 源树摘要计算与 `--checksum` 入口 | L2 | Done |
 | TC-0033 | T-16 ①e：清单与锁一致性校验与 `--verify-lock` 入口 | L2 | Done |
+| TC-0129 | Linux C11 前端生成 x64-freestanding ELF64 目标 | L3 | Done |
+| TC-0130 | Linux L1/L2 自举默认使用 Tatum 原生语法 | L2 | Confirmed |
 
 ## T-16 分隔符切片依赖顺序
 

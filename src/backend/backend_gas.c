@@ -158,8 +158,8 @@ static void gas_emit_externs(CodeBuf *cb, char (*externs)[64], int count,
 }
 
 static void gas_file_header(CodeBuf *cb) {
+    buf_append(cb, "#macro matum_public(symbol: ident) { global symbol }\n");
     buf_append(cb, "bits 64\n");
-    buf_append(cb, "default rel\n");
 }
 
 static void gas_library_code_header(CodeBuf *cb, char (*externs)[64], int count,
@@ -758,7 +758,7 @@ static void gas_float_const(CodeBuf *cb, const char *value, int is_f64) {
 }
 
 static void gas_public(CodeBuf *cb, const char *sym) {
-    buf_appendf(cb, "global %s\n", sym);
+    buf_appendf(cb, "matum_public(%s)\n", sym);
 }
 
 static void gas_data_sym_qword(CodeBuf *cb, const char *label) {

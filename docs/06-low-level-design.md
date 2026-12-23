@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.43
+version: 0.44
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-23
@@ -50,7 +50,7 @@ source_of_truth: true
 | `mov eax, [rip + sym]`（GAS 写法） | `mov eax, [sym]` | 是否加 `rip` 由目标方言决定 |
 | `mov eax, [sym + rcx*4]` | `lea rdx, sym` + `mov eax, [rdx + rcx*4]` | 符号不能与寄存器混用（LNK2017） |
 
-渲染差异只有两处：符号内存操作数在 GAS 下加 `rip +`（仅当操作数里没有寄存器）；宽度前缀统一写成 `<size> ptr [...]`（GAS Intel 语法同样接受 `ptr`）。
+按目标渲染：Windows MASM 使用 `<size> ptr [...]`；Linux 后端输出 Tatum 原生语法，宽度限定不写 `ptr`，符号内存操作数由 Tatum 按 x64 RIP-relative 规则处理。`backend_gas.c` 是历史文件名，不表示输出 GNU GAS 方言。
 
 ### 1.2 自举前端的资源上限（TC-0016）
 
@@ -111,19 +111,18 @@ source_of_truth: true
 
 ## 3. 调用约定契约（x86-64）
 
-| 项 | MASM（Windows x64） | GAS（当前实现） |
+| 项 | MASM（Windows x64） | Linux x86-64（SysV AMD64） |
 | --- | --- | --- |
-| 整数/指针参数寄存器 | `RCX, RDX, R8, R9` | 序言按 SysV 读取 `RDI, RSI, RDX, RCX, R8, R9` |
-| 浮点参数 | `XMM0..XMM3`（与 GP 槽独立计数） | 同左（由 `Backend` 数据表描述） |
-| 第 5+ 参数 | 调用者写入 `[RSP+32]` 起，被调者从 `[RBP+48]` 读 | 由 `Backend.stack_param_base` 描述 |
-| 影子空间 | 32 字节（必须预留） | 无 |
-| `String` 实参 | 占 2 个整数槽（ptr、len），**逆序落位**避免 `RDX` 被覆盖 | 同左 |
-| 结构体按值参数 | 占 1 槽，存实参地址，被调者入口复制到自己的栈槽 | 同左 |
-| 结构体按值返回 | 隐藏 sret 指针作为第 0 个整数参数，返回时 `RAX` = 该地址 | 同左 |
-| 方法调用 | `self` 为第 1 个参数；sret 在 `self` 之前 | 同左 |
-| 函数指针间接调用（ADR-0026） | 参数/返回值/sret/影子空间与直接调用一致；被调方函数地址载入易失寄存器后 `call`，寄存器名只在平台发射层出现；8086-rom 显式拒绝 | 同直接调用约定；本目标未交付函数指针 |
+| 整数/指针参数寄存器 | `RCX, RDX, R8, R9` | `RDI, RSI, RDX, RCX, R8, R9`（6 个 GP 槽） |
+| 浮点参数寄存器 | `XMM0..XMM3`（由既有 `Backend` 数据表描述） | `XMM0..XMM7`，与 GP 寄存器池分别计数 |
+| 栈参数 | 调用者预留 32 字节影子空间；溢出参数从 `[RSP+32]` 起 | 无影子空间；溢出标量与 MEMORY 类聚合值按栈参数区传递，被调者首个栈参数从 `[RBP+16]` 读 |
+| `String` 实参 | 占 2 个整数槽（ptr、len），逆序落位避免 `RDX` 被覆盖 | `{ptr,len}` 按两个 INTEGER 八字节分类；寄存器不足时整体放栈 |
+| 聚合值按值参数 | 占 1 槽，传源地址并由被调者入口复制到自己的栈槽 | 按最多两个八字节分类为 INTEGER/SSE，分别占用 GP/XMM 池；聚合值所需寄存器任一池不足时整体放栈；大于 16 字节或不可分类时按内存参数放栈 |
+| 聚合值按值返回 | 隐藏 sret 指针作为第 0 个整数参数，返回时 `RAX` = 该地址 | 至多 16 字节且可分类时用 `RAX`/`RDX` 与 `XMM0`/`XMM1` 返回；内存类返回使用隐藏 sret 指针（`RDI`） |
+| 方法调用 | `self` 为第 1 个参数；sret 在 `self` 之前 | `self` 指针占 GP 槽；隐藏 sret（若需要）先占 `RDI` |
+| 函数指针间接调用（ADR-0026） | 参数/返回值/sret/影子空间与直接调用一致；被调方函数地址载入易失寄存器后 `call` | 参数/返回值按同一 SysV 规则分配，目标地址经寄存器间接调用 |
 
-已知限制：GAS 的 `call` 落位仍按 Microsoft x64 约定，完整 SysV 调用约定未实现（`plan/risks.md` RISK-02）。
+Linux 分类器遵循当前语言类型布局：每个八字节按字段递归合并为 INTEGER 或 SSE；整数与 SSE 混合时整数类优先。无未对齐字段时，至多两个八字节可直接通过寄存器传递。C11 `irgen` 仍拒绝 `extern` 函数按值返回 struct（诊断 `struct by value is not supported for extern functions`）；`extern` struct 按值参数可用，且由 `tests/freestanding/test_linux.py` 的 C 调用方/被调方互操作覆盖。Windows MASM 路径保持既有行为。
 
 ## 4. 类型与布局契约
 
@@ -247,7 +246,7 @@ matumc [options] <input.mtm>
 | 期望值来源 | 手工推导的 `ExpectOutput` / `ExpectErrors`；不得用被测实现输出反向生成 |
 | 隔离 | 每个套件一个 `tests/_test_tmp/<suite>-<pid>/` 工作目录 |
 | 报告 | `tests/test_reports/results.json` + `report.html`（含 Token/AST/IR/SSA 快照） |
-| 固定点 | 根 `bootstrap.ps1`：stage2 用 stage1 汇编产物链接后编译 `matumc.mtm`，`Get-FileHash` 比对 `stage1.asm` 与 `stage2.asm` 的 SHA256 |
+| 固定点 | Windows 根 `bootstrap.ps1`：stage2 用 stage1 汇编产物链接后编译 `matumc.mtm`，比对 `stage1.asm` 与 `stage2.asm` 的 SHA256；Linux `bootstrap.sh`：验证 L1 汇编固定点及 L2 相邻阶段模块/静态 ELF64 固定点，默认 `tatum --syntax=tatum`，可显式选 `--asm-dialect=nasm` |
 
 ## 10. 变更触发
 

@@ -96,5 +96,5 @@ L3：新增后缀运算符 token `?`、新增 AST 节点与表达式的语义/�
 - **L2 自举前端**：`compiler/src/{tokens,lexer,ast,parser,main,backend_8086,codegen_x64}.mtm`（补齐 `TK_QUESTION`/`AST_QUESTION`、`fn_payload_enum_ret_idx`、`cur_ret_eidx`、payload enum `sret`、`emit_question`、`emit_lvalue_addr` 对 `AST_QUESTION` 的分发、`mono_clone_node`/`mono_walk_node` 与 8086-rom 显式拒绝）。
 - **测试**：`tests/generics/` 新增 3 正例（`test_qmark_basic`、`test_qmark_defer`、`test_qmark_generic`）与 5 负例（`err_qmark_non_result`、`err_qmark_non_result_fn`、`err_qmark_err_type_mismatch`、`err_qmark_aggregate_payload`、`err_qmark_in_defer`）并登记进 `tests/generics/test.ps1`。
 - **偏离项**：
-  1. 本会话接手时发现远端 Ubuntu 工作区同时存在同号未提交任务 `TC-0128-linux-x64-freestanding.md` / `ADR-0039-linux-x64-freestanding.md`；按用户指令本轮仅处理本地工作，远端工作区未改动，编号冲突待后续合并时重编其一。
+  1. 同步时发现本地 Linux freestanding 任务与本卡、ADR-0039 编号冲突；按全局唯一规则将其重编号为 TC-0129 / ADR-0040，保留本卡与 ADR-0039。
   2. 测试夹具中 `show(o: Outcome)` 按值传 payload enum 形参未纳入 ADR-0039 范围，正例改用局部 `let r = ...; println(match r ...)` 验收 `?` 语义，避免无关 ABI 扩面。

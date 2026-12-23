@@ -1,10 +1,10 @@
 ---
 title: Matum 风险登记册
 doc_id: RISKS
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-23
 source_of_truth: true
 ---
 
@@ -15,7 +15,7 @@ source_of_truth: true
 | ID | 风险 | 触发信号（可观测） | 影响 | 缓解 | 等级 |
 | --- | --- | --- | --- | --- | --- |
 | RISK-01 | 双前端语义漂移：C 前端与 `matumc.mtm` 对同一源码给出不同结果 | `bootstrap` 套件新增 `stage1_err_*` 用例开始需要"只对一侧断言"；HLD §3 对照表新增"未实现"行 | 高（自举可信度崩塌） | 固定点比对（2026-11-15 起实测可用，见 `plan/status.md` §2）+ 差异表必须逐项登记；新语言特性默认两侧都要实现，否则登记 | 高 |
-| RISK-02 | GAS 路径未运行时验证 | 全部测试在 Windows 上用 MASM 跑。**2026-11-15 进展**：装上 MSYS2 后，GAS 生成物首次交给真实的 GNU as（binutils 2.47，`x86_64-pc-cygwin`）检验，113 个可编译用例全部零报错——**语法层已不是空白**。但链接需要 Linux libc（产物调 `malloc/free/memcpy/write/read`，SysV 传参），运行需要 Linux 内核；MSYS2 的 `ld` 只有 `i386pep/i386pe`（无 ELF 仿真），`wsl.exe` 仍在 Program Blacklist | 中（原「高」降级：语法已证，语义与运行时未证） | **已关闭（2026-11-17，范围收缩）**：使用者明确「不需要 GAS 语法兼容」，GAS/Linux 不再是交付目标，FR-20 已改为只承诺 MASM；`src/backend/backend_gas.c` 与 `src/platform/linux/` 保留在树里（仍参与编译），但不再声称支持。风险随"承诺范围"收缩而消失，**不是**被验证过 | 已关闭 |
+| RISK-02 | Linux C11 后端的验证范围有限 | `tests/freestanding/test_linux.py` 在 Linux GCC/Tatum 环境失败；SysV C 互操作未覆盖的语言类型出现错误落位；有人将目标回归结果误述为 Linux 全量或 macOS 支持 | 中（Linux C11 特定目标的 ABI 回归尚非全量；macOS 未实现） | **部分缓解（TC-0129）**：Linux 普通目标、freestanding ELF64、SysV 标量/浮点/聚合/String 互操作有定向回归；不支持的 extern struct 按值返回明确记录；保留旧 GNU as 探针为历史证据。Linux 全量语言套件及 macOS/Mach-O 另行立项 | 中 |
 | RISK-03 | 文档与实现漂移 | 文档描述的能力找不到对应测试；`check_docs.py` 出现悬空引用 | 中（决策失真） | 受控文档 + 追踪矩阵 + 门禁；HTML 副本已降级（ADR-0011） | 中 |
 | RISK-04 | 无远端、无 CI | 所有验证只在本地；提交历史是唯一审计轨迹 | 中（回归只能靠自觉） | 每批必跑 `verify.ps1`；提交信息带 FR/ADR/T 编号；T-10 在触发条件满足时启动 | 中 |
 | RISK-05 | 会话上下文丢失 | 新一轮会话重复提出已被否决的方案；交接记录缺失 | 中（返工） | `.ai/sessions/` 每轮必写；ADR 索引作为"已否决方案"清单 | 中 |

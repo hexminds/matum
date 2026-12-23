@@ -9255,9 +9255,14 @@ unsafe function mono_free_ext(ext: pointer(byte), src: pointer(byte)): void {
 
 
 let g_linux_x64: i32 = 0;
+let g_linux_nasm_compat: i32 = 0;
 
 public unsafe function set_linux_x64(flag: i32): void {
     g_linux_x64 = flag;
+}
+
+public unsafe function set_linux_nasm_compat(flag: i32): void {
+    g_linux_nasm_compat = flag;
 }
 
 unsafe function is_linux_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
@@ -9826,8 +9831,11 @@ unsafe function emit_line_strip_ptr(ab: pointer(AsmBuf), buf: pointer(byte), off
     ab_ch(ab, 10);
 }
 
-unsafe function convert_masm_to_linux_nasm(src_ab: pointer(AsmBuf), out_ab: pointer(AsmBuf), is_lib: i32): void {
-    ab_str(out_ab, "bits 64\ndefault rel\n");
+unsafe function convert_masm_to_linux(src_ab: pointer(AsmBuf), out_ab: pointer(AsmBuf), is_lib: i32, nasm_compat: i32): void {
+    ab_str(out_ab, "bits 64\n");
+    if (nasm_compat != 0) {
+        ab_str(out_ab, "default rel\n");
+    }
     let buf: pointer(byte) = src_ab.data;
     let total: i32 = src_ab.len;
     let pos: i32 = 0;
@@ -10502,7 +10510,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     if (g_linux_x64 != 0) {
         let nasm_ab: AsmBuf;
         asm_buf_init(address(nasm_ab));
-        convert_masm_to_linux_nasm(out_ab, address(nasm_ab), is_lib);
+        convert_masm_to_linux(out_ab, address(nasm_ab), is_lib, g_linux_nasm_compat);
         free(out_ab.data);
         out_ab.data = nasm_ab.data;
         out_ab.len = nasm_ab.len;

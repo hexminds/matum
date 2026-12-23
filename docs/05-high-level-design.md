@@ -1,10 +1,10 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.10
+version: 0.11
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-23
 source_of_truth: true
 ---
 
@@ -15,10 +15,10 @@ source_of_truth: true
 ## 1. 系统上下文
 
 ```
-┌──────────────┐    .mtm 源码    ┌────────────────┐    .asm/.s    ┌───────────┐
-│  使用者/脚本  │ ─────────────▶ │  matumc        │ ───────────▶ │ ml64 + link│
-│              │                │ （宿主前端）    │              │ 或 as + ld │
-└──────────────┘                └────────────────┘              └─────┬─────┘
+┌──────────────┐    .mtm 源码    ┌────────────────┐    .asm/.s    ┌────────────────────┐
+│  使用者/脚本  │ ─────────────▶ │  matumc        │ ───────────▶ │ 平台汇编器与链接器 │
+│              │                │ （宿主前端）    │              │                    │
+└──────────────┘                └────────────────┘              └─────────┬──────────┘
                                         ▲                             │
                                         │ 源码（stdin）                ▼
                                  ┌──────┴───────┐              ┌────────────┐
@@ -27,7 +27,8 @@ source_of_truth: true
                                  └──────────────┘
 ```
 
-- **唯一外部依赖**：平台汇编器与链接器（`ml64`/`link`、`as`/`ld`）。
+- **平台外部依赖**：Windows 使用 `ml64`/`link`；Linux x86_64 使用 `tatum`/`tatum-link`。Linux stage0 由 GCC/CMake 构建。
+- **Linux C11 ABI**：Linux x86-64 后端遵守 SysV AMD64；普通目标由 Tatum 汇编并链接，`x64-freestanding` 只生成 ELF64 relocatable object，不注入 Linux syscall 或运行时胶水。聚合值与返回值分类契约见 `06-low-level-design.md` §3；该支持不代表 macOS/Mach-O 已实现。
 - **无网络、无服务、无运行时守护进程**：一次调用完成一次编译。
 - **两种前端**：C 前端（`src/`，功能完整）与自举前端（`matumc.mtm`，能力子集），二者共享语言规范但不共享代码。
 
@@ -73,7 +74,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 | 命令行参数 | 完整（`-o`/`-c`/`-S`/`-L`/`--config`/`--tokens`/`--ast`/`--ir` 及包管理） | 不支持 | 完整支持 x64/8086 编译及包管理（`--manifest`/`--check-specs`/`--lock`/`--checksum`/`--verify-lock`/`--fetch`/`--registry`/`--target=8086-rom`/`--tokens`/`--ast`/`--help`） |
 | 预置库注入 | 自动查找并拼接 | 用户手动包含 | 自动解析 `import` 及默认附加 `memory`/`buffer`（内置 `stdio`） |
 | 模块与四层模型（ADR-0016） | 支持（`[[module]]` + `namespace`/`use` + 只读/获取包管理） | 未支持 | 支持（与 C 前端在 x64 套件全对齐） |
-| 输出方言与目标 | MASM + 8086-rom（GAS 树内保留不交付） | 仅 MASM x64 | MASM x64 + 8086-rom（`nasm -f bin`，`rom8086` 15/15 全绿） |
+| 输出方言与目标 | Windows MASM、Linux x64 Tatum 原生语法、8086-rom | Windows MASM x64；Linux L1 使用 Tatum 原生语法（默认），保留 NASM 兼容模式 | Windows MASM x64；Linux x64 Tatum 原生语法（默认），保留 NASM 兼容模式；8086-rom（`nasm -f bin`） |
 | 整数与浮点 | `i64` 全域 + `f32`/`f64` 完整 | 补码截断 `i32` + 部分浮点 | 完整（`basics` 11/11、`datatypes` 35/35 全绿） |
 | 符号表容量 | 动态扩容 | 固定数组（`tok_*` 65536、`loc_*` 512 等） | 动态扩容 + 8192/16384 符号表（`limits` 5/5 全绿） |
 | 中间表示 | 独立三地址码 IR（`ir/`） | AST 直接降级 | AST 直接降级（尚无独立 `--ir` 阶段） |
@@ -102,7 +103,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 ## 5. 进程与并发模型
 
 - **单进程、单线程、同步**：编译器没有线程、没有异步 IO、没有后台任务。
-- **子进程**：仅平台层为汇编/链接派生 `ml64`、`link`、`as`、`ld`。
+- **子进程**：平台层派生汇编器与链接器：Windows `ml64`/`link`，Linux `tatum`/`tatum-link`；Linux 自举另由脚本调用 CMake/GCC。
 - **测试并发**：测试套件按"每个套件一个独立工作目录 `tests/_test_tmp/<suite>-<pid>/`"隔离，可并行运行（`tests/scripts/test_runner.ps1`）。
 - **确定性要求**：禁止引入依赖时间、随机数、目录遍历顺序、绝对路径的状态（I-05）。
 
@@ -110,7 +111,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 
 | 可替换点 | 当前实现 | 替换影响面 | 需要 |
 | --- | --- | --- | --- |
-| 目标后端 | MASM + GAS | 新增后端只加 `backend/` 文件 + 在 `backend_select()` 登记 | ADR（L2） |
+| 目标后端 | Windows MASM + Linux Tatum 原生语法 | 新增后端只加 `backend/` 文件 + 在 `backend_select()` 登记 | ADR（L2） |
 | 目标架构 | x86-64 | 需重写 `x64_ir.c` 的指令选择与 ABI 数据 | ADR（L3） |
 | IR 形态 | 三地址码 | 影响 `irgen` 与 `x64_ir` 两侧；可加优化遍而不改后端接口 | ADR（L2） |
 | 预置库注入方式 | 源码拼接 | 影响 `main.c` 与自举前端 | ADR（L2） |

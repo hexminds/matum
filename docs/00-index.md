@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.33
+version: 0.34
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-23
@@ -89,6 +89,8 @@ source_of_truth: true
 | [ADR-0037](./adr/0037-result-s1-payload-enum.md) | Result 推广 S1：带负载枚举（enum 泛型参数、变体负载与构造表达式）（Accepted，纯语言能力切片，`Result` 迁移并入 S4） |
 | [ADR-0038](./adr/0038-result-s2-match.md) | Result 推广 S2：match 模式匹配（变体解构、绑定与穷尽性检查）（Accepted，TC-0127 已落地：C11 + L2） |
 | [ADR-0039](./adr/0039-result-s3-question-mark.md) | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO）（Accepted，TC-0128 已落地：C11 + L2） |
+| [ADR-0040](./adr/0040-linux-x64-freestanding.md) | Linux C11 前端支持 x64-freestanding ELF64 目标（Accepted，TC-0129 已完成 SysV AMD64 定向验证） |
+| [ADR-0041](./adr/0041-linux-tatum-native-bootstrap.md) | Linux L1/L2 自举采用 Tatum 原生语法（Accepted，TC-0130） |
 
 ### 3.2 计划与状态
 

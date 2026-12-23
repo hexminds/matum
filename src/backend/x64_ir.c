@@ -623,7 +623,513 @@ static void emit_jump_if_zero(EmitCtx *cx, IrOperand cond, int label) {
     buf_appendf(cb, "    jz matum_L%d\n", label);
 }
 
+typedef enum {
+    SYSV_NO_CLASS,
+    SYSV_INTEGER,
+    SYSV_SSE
+} SysvClass;
+
+typedef struct {
+    int size;
+    int chunks;
+    int aggregate;
+    int memory;
+    SysvClass classes[2];
+} SysvValue;
+
+typedef struct {
+    SysvValue value;
+    int regs[2];
+    int stack_offset;
+    int on_stack;
+} SysvArgPlan;
+
+static int sysv_enabled(void) {
+    return g_be && strcmp(g_be->name, "x86_64-linux-gas") == 0;
+}
+
+static int sysv_enum_has_payload(const char *name) {
+    EnumDef *def = name ? enum_registry_lookup(name) : NULL;
+    if (!def || !def->variant_payload_counts)
+        return 0;
+    for (int i = 0; i < def->variant_count; i++) {
+        if (def->variant_payload_counts[i] > 0)
+            return 1;
+    }
+    return 0;
+}
+
+static int sysv_type_align(VarType type, const char *name) {
+    if (type_is_pointer(type) || type_is_fn(type) || type == TYPE_STRING)
+        return 8;
+    if (type == TYPE_STRUCT) {
+        StructDef *def = name ? struct_registry_lookup(name) : NULL;
+        return def && def->total_align > 0 ? def->total_align : 1;
+    }
+    if (type == TYPE_ENUM && sysv_enum_has_payload(name)) {
+        EnumDef *def = enum_registry_lookup(name);
+        return def && def->total_align > 0 ? def->total_align : 4;
+    }
+    int size = type_size(type);
+    if (size > 8) size = 8;
+    return size > 0 ? size : 1;
+}
+
+static void sysv_merge_class(SysvValue *value, int offset, int size,
+                             SysvClass cls) {
+    if (size <= 0)
+        return;
+    int first = offset / 8;
+    int last = (offset + size - 1) / 8;
+    if (first < 0 || last >= 2) {
+        value->memory = 1;
+        return;
+    }
+    for (int i = first; i <= last; i++) {
+        if (value->classes[i] == SYSV_NO_CLASS)
+            value->classes[i] = cls;
+        else if (value->classes[i] != cls)
+            value->classes[i] = SYSV_INTEGER;
+    }
+}
+
+static int sysv_classify_at(SysvValue *value, VarType type,
+                            const char *name, int base, int depth) {
+    if (value->memory)
+        return 0;
+    if (depth > 32) {
+        value->memory = 1;
+        return 0;
+    }
+    if (type_is_pointer(type) || type_is_fn(type)) {
+        sysv_merge_class(value, base, 8, SYSV_INTEGER);
+        return 1;
+    }
+    if (type == TYPE_STRING) {
+        sysv_merge_class(value, base, 16, SYSV_INTEGER);
+        return 1;
+    }
+    if (type == TYPE_STRUCT) {
+        StructDef *def = name ? struct_registry_lookup(name) : NULL;
+        if (!def) {
+            value->memory = 1;
+            return 0;
+        }
+        for (int i = 0; i < def->field_count; i++) {
+            VarType ft = def->field_types[i];
+            const char *fs = def->field_struct_names[i];
+            int offset = base + def->field_offsets[i];
+            int align = sysv_type_align(ft, fs);
+            if (align > 1 && offset % align != 0) {
+                value->memory = 1;
+                return 0;
+            }
+            if (!sysv_classify_at(value, ft, fs, offset, depth + 1))
+                return 0;
+        }
+        return 1;
+    }
+    if (type == TYPE_ENUM && sysv_enum_has_payload(name)) {
+        EnumDef *def = enum_registry_lookup(name);
+        if (!def) {
+            value->memory = 1;
+            return 0;
+        }
+        sysv_merge_class(value, base, 4, SYSV_INTEGER);
+        for (int i = 0; i < def->variant_count; i++) {
+            int count = def->variant_payload_counts[i];
+            int offset = 0;
+            for (int j = 0; j < count; j++) {
+                VarType ft = def->variant_payload_types[i][j];
+                const char *fs = def->variant_payload_struct_names[i]
+                    ? def->variant_payload_struct_names[i][j] : NULL;
+                int size = 0, align = 1;
+                enum_payload_layout(ft, fs, &size, &align);
+                offset = align_to(offset, align);
+                int field_offset = base + def->payload_offset + offset;
+                if (align > 1 && field_offset % align != 0) {
+                    value->memory = 1;
+                    return 0;
+                }
+                if (!sysv_classify_at(value, ft, fs, field_offset, depth + 1))
+                    return 0;
+                offset += size;
+            }
+        }
+        return 1;
+    }
+    sysv_merge_class(value, base, type_size(type),
+                     is_float_type(type) ? SYSV_SSE : SYSV_INTEGER);
+    return 1;
+}
+
+static SysvValue sysv_describe_value(VarType type, const char *name,
+                                     int force_aggregate) {
+    SysvValue value;
+    memset(&value, 0, sizeof(value));
+    value.size = type_size_named(type, name);
+    value.aggregate = force_aggregate || type == TYPE_STRING ||
+        type == TYPE_STRUCT || sysv_enum_has_payload(name);
+    if (value.size < 1)
+        value.size = 1;
+    if (value.aggregate) {
+        if (value.size > 16) {
+            value.memory = 1;
+            return value;
+        }
+        value.chunks = (value.size + 7) / 8;
+        if (value.chunks < 1)
+            value.chunks = 1;
+        if (!sysv_classify_at(&value, type, name, 0, 0))
+            value.memory = 1;
+        if (value.classes[0] == SYSV_NO_CLASS &&
+            (value.chunks == 1 || value.classes[1] == SYSV_NO_CLASS))
+            value.classes[0] = SYSV_INTEGER;
+        return value;
+    }
+    value.chunks = 1;
+    value.classes[0] = is_float_type(type) ? SYSV_SSE : SYSV_INTEGER;
+    return value;
+}
+
+static SysvArgPlan *sysv_alloc_plans(int count) {
+    size_t plan_count = (size_t)(count > 0 ? count : 1);
+    SysvArgPlan *plans = (SysvArgPlan *)calloc(plan_count, sizeof(SysvArgPlan));
+    if (!plans) {
+        diag_error(g_emit_path, 0, 0,
+                   "out of memory planning SysV ABI arguments");
+        g_emit_error = 1;
+    }
+    return plans;
+}
+
+static void sysv_assign_arg(SysvArgPlan *plan, int *gp, int *xmm,
+                            int *stack) {
+    SysvValue *value = &plan->value;
+    int gp_needed = 0, xmm_needed = 0;
+    plan->regs[0] = plan->regs[1] = -1;
+    if (!value->memory) {
+        for (int i = 0; i < value->chunks; i++) {
+            if (value->classes[i] == SYSV_INTEGER)
+                gp_needed++;
+            else if (value->classes[i] == SYSV_SSE)
+                xmm_needed++;
+        }
+    }
+    if (value->memory || *gp + gp_needed > g_be->call_max_gp ||
+        *xmm + xmm_needed > g_be->call_max_xmm) {
+        plan->on_stack = 1;
+        plan->stack_offset = *stack;
+        *stack += align_to(value->size, 8);
+        if (*stack == plan->stack_offset)
+            *stack += 8;
+        return;
+    }
+    for (int i = 0; i < value->chunks; i++) {
+        if (value->classes[i] == SYSV_INTEGER)
+            plan->regs[i] = (*gp)++;
+        else if (value->classes[i] == SYSV_SSE)
+            plan->regs[i] = (*xmm)++;
+    }
+}
+
+static void sysv_mem_ref(char *out, size_t out_size,
+                         const char *base, int offset) {
+    if (offset == 0)
+        snprintf(out, out_size, "[%s]", base);
+    else
+        snprintf(out, out_size, "[%s + %d]", base, offset);
+}
+
+static void sysv_load_chunk_to_reg(CodeBuf *cb, const char *base,
+                                   int offset, int bytes, SysvClass cls,
+                                   const char *reg) {
+    char mem[64];
+    sysv_mem_ref(mem, sizeof(mem), base, offset);
+    if (cls == SYSV_SSE) {
+        if (bytes >= 8)
+            buf_appendf(cb, "    movq %s, qword ptr %s\n", reg, mem);
+        else
+            buf_appendf(cb, "    movd %s, dword ptr %s\n", reg, mem);
+        return;
+    }
+    if (bytes >= 8) {
+        buf_appendf(cb, "    mov %s, qword ptr %s\n", reg, mem);
+    } else if (bytes >= 4) {
+        buf_appendf(cb, "    mov r10d, dword ptr %s\n    mov %s, r10\n",
+                    mem, reg);
+    } else if (bytes >= 2) {
+        buf_appendf(cb, "    movzx r10d, word ptr %s\n    mov %s, r10\n",
+                    mem, reg);
+    } else {
+        buf_appendf(cb, "    movzx r10d, byte ptr %s\n    mov %s, r10\n",
+                    mem, reg);
+    }
+}
+
+static void sysv_store_reg_to_chunk(CodeBuf *cb, const char *base,
+                                   int offset, int bytes, SysvClass cls,
+                                   const char *reg) {
+    char mem[64];
+    sysv_mem_ref(mem, sizeof(mem), base, offset);
+    if (cls == SYSV_SSE) {
+        if (bytes >= 8)
+            buf_appendf(cb, "    movq qword ptr %s, %s\n", mem, reg);
+        else
+            buf_appendf(cb, "    movd dword ptr %s, %s\n", mem, reg);
+        return;
+    }
+    if (bytes >= 8) {
+        buf_appendf(cb, "    mov qword ptr %s, %s\n", mem, reg);
+    } else {
+        buf_appendf(cb, "    mov r10, %s\n", reg);
+        if (bytes >= 4)
+            buf_appendf(cb, "    mov dword ptr %s, r10d\n", mem);
+        else if (bytes >= 2)
+            buf_appendf(cb, "    mov word ptr %s, r10w\n", mem);
+        else
+            buf_appendf(cb, "    mov byte ptr %s, r10b\n", mem);
+    }
+}
+
+static int sysv_param_is_aggregate(const IrParam *param) {
+    return !param->is_array &&
+        (param->type == TYPE_STRING || param->type == TYPE_STRUCT ||
+         (param->type == TYPE_ENUM &&
+          sysv_enum_has_payload(param->struct_name)));
+}
+
+static int sysv_return_is_direct(VarType type, const char *name,
+                                 SysvValue *out) {
+    if (type != TYPE_STRUCT &&
+        !(type == TYPE_ENUM && sysv_enum_has_payload(name)))
+        return 0;
+    *out = sysv_describe_value(type, name, 1);
+    return !out->memory;
+}
+
+static void sysv_emit_value_address(EmitCtx *cx, IrOperand op,
+                                    VarType value_type) {
+    CodeBuf *cb = cx->cb;
+    if ((op.kind == IRV_LOCAL || op.kind == IRV_TEMP) &&
+        !type_is_pointer(op.type) &&
+        (op.type == TYPE_STRUCT || op.type == TYPE_ENUM)) {
+        Slot *slot = slot_find(cx, op.name);
+        if (slot)
+            buf_appendf(cb, "    lea rax, [rbp %d]\n", slot->off);
+        else
+            buf_append(cb, "    xor eax, eax\n");
+    } else if (op.kind == IRV_GLOBAL &&
+               (value_type == TYPE_STRUCT || value_type == TYPE_ENUM)) {
+        char sym[128];
+        mangle_global_name(cx, op.name, sym, sizeof(sym));
+        g_be->emit_symbol_lea(cb, "rax", sym);
+    } else {
+        emit_load_scalar(cx, op);
+    }
+}
+
+static void sysv_emit_string_pair(EmitCtx *cx, IrOperand op,
+                                  const char *ptr_reg, const char *len_reg) {
+    CodeBuf *cb = cx->cb;
+    if (op.kind == IRV_LOCAL || op.kind == IRV_TEMP) {
+        Slot *slot = slot_find(cx, op.name);
+        if (slot) {
+            buf_appendf(cb, "    mov %s, qword ptr [rbp %d]\n",
+                        ptr_reg, slot->off);
+            buf_appendf(cb, "    mov %s, qword ptr [rbp %d]\n",
+                        len_reg, slot->len_off);
+            return;
+        }
+    } else if (op.kind == IRV_GLOBAL) {
+        char sym[128];
+        mangle_global_name(cx, op.name, sym, sizeof(sym));
+        g_be->emit_symbol_lea(cb, "r11", sym);
+        buf_appendf(cb, "    mov %s, qword ptr [r11]\n", ptr_reg);
+        buf_appendf(cb, "    mov %s, qword ptr [r11 + 8]\n", len_reg);
+        return;
+    } else if (op.kind == IRV_STR) {
+        const IrLit *lit = &cx->prog->strings[op.lit_index];
+        g_be->emit_symbol_lea(cb, ptr_reg, lit->label);
+        buf_appendf(cb, "    mov %s, %d\n", len_reg,
+                    (int)strlen(lit->value));
+        return;
+    }
+    emit_load_scalar(cx, op);
+    buf_appendf(cb, "    mov %s, rax\n    mov %s, rdx\n",
+                ptr_reg, len_reg);
+}
+
+static void sysv_emit_call(EmitCtx *cx, const IrInstr *in) {
+    CodeBuf *cb = cx->cb;
+    char cname[160];
+    g_be->mangle_func(in->sym_name ? in->sym_name : "?",
+                      in->sym_is_user, in->sym_overloaded,
+                      in->sym_overload_index, in->sym_plain_extern,
+                      cname, sizeof(cname));
+
+    SysvValue ret_value;
+    memset(&ret_value, 0, sizeof(ret_value));
+    int direct_sret = (in->flags & IRF_SRET) &&
+        sysv_return_is_direct(in->type, in->dst.struct_name, &ret_value);
+    int hidden_sret = (in->flags & IRF_SRET) && !direct_sret;
+    SysvArgPlan *plans = sysv_alloc_plans(in->arg_count);
+    if (!plans)
+        return;
+    int gp = hidden_sret ? 1 : 0, xmm = 0, spill = 0;
+    for (int i = 0; i < in->arg_count; i++) {
+        IrCallArg *arg = &in->args[i];
+        int pointer_value = arg->mode != IR_ARG_STRUCT &&
+            type_is_pointer(arg->op.type);
+        int aggregate = arg->mode == IR_ARG_STRUCT ||
+            (!pointer_value && arg->pass_type == TYPE_STRUCT &&
+             !arg->op.is_array) ||
+            arg->pass_type == TYPE_STRING ||
+            (arg->pass_type == TYPE_ENUM &&
+             sysv_enum_has_payload(arg->op.struct_name));
+        VarType abi_type = pointer_value ? arg->op.type : arg->pass_type;
+        plans[i].value = sysv_describe_value(
+            abi_type, arg->op.struct_name, aggregate);
+        sysv_assign_arg(&plans[i], &gp, &xmm, &spill);
+    }
+
+    int stack_bytes = align_to(spill, 16);
+    if (stack_bytes < 16)
+        stack_bytes = 16;
+    buf_appendf(cb, "    sub rsp, %d\n", stack_bytes);
+
+    for (int i = 0; i < in->arg_count; i++) {
+        SysvArgPlan *plan = &plans[i];
+        if (!plan->on_stack)
+            continue;
+        IrCallArg *arg = &in->args[i];
+        char dst[64];
+        sysv_mem_ref(dst, sizeof(dst), "rsp", plan->stack_offset);
+        if (arg->pass_type == TYPE_STRING) {
+            emit_load_scalar(cx, arg->op);
+            buf_appendf(cb, "    mov qword ptr %s, rax\n"
+                            "    mov qword ptr [rsp + %d], rdx\n",
+                        dst, plan->stack_offset + 8);
+        } else if (plan->value.aggregate) {
+            sysv_emit_value_address(cx, arg->op, arg->pass_type);
+            buf_append(cb, "    mov r10, rax\n");
+            buf_appendf(cb, "    lea r11, [rsp + %d]\n",
+                        plan->stack_offset);
+            buf_append(cb, "    mov rax, r10\n");
+            emit_struct_copy_regs(cb, plan->value.size);
+        } else if (arg->mode == IR_ARG_XMM) {
+            emit_load_float(cx, arg->op);
+            buf_appendf(cb, arg->pass_type == TYPE_F64
+                ? "    movsd qword ptr %s, xmm0\n"
+                : "    movss dword ptr %s, xmm0\n", dst);
+        } else {
+            emit_load_scalar(cx, arg->op);
+            buf_appendf(cb, "    mov qword ptr %s, rax\n", dst);
+        }
+    }
+
+    for (int i = in->arg_count - 1; i >= 0; i--) {
+        SysvArgPlan *plan = &plans[i];
+        if (plan->on_stack)
+            continue;
+        IrCallArg *arg = &in->args[i];
+        if (arg->pass_type == TYPE_STRING) {
+            sysv_emit_string_pair(cx, arg->op,
+                                  g_be->call_gp_regs[plan->regs[0]],
+                                  g_be->call_gp_regs[plan->regs[1]]);
+        } else if (plan->value.aggregate) {
+            sysv_emit_value_address(cx, arg->op, arg->pass_type);
+            buf_append(cb, "    mov r11, rax\n");
+            for (int c = 0; c < plan->value.chunks; c++) {
+                int offset = c * 8;
+                int bytes = plan->value.size - offset;
+                if (bytes > 8) bytes = 8;
+                if (plan->value.classes[c] == SYSV_INTEGER) {
+                    sysv_load_chunk_to_reg(
+                        cb, "r11", offset, bytes, SYSV_INTEGER,
+                        g_be->call_gp_regs[plan->regs[c]]);
+                } else if (plan->value.classes[c] == SYSV_SSE) {
+                    char xmmreg[16];
+                    snprintf(xmmreg, sizeof(xmmreg), "xmm%d", plan->regs[c]);
+                    sysv_load_chunk_to_reg(cb, "r11", offset, bytes,
+                                           SYSV_SSE, xmmreg);
+                }
+            }
+        } else if (arg->mode == IR_ARG_XMM) {
+            emit_load_float(cx, arg->op);
+            buf_appendf(cb, arg->pass_type == TYPE_F64
+                ? "    movsd %s, xmm0\n" : "    movss %s, xmm0\n",
+                g_be->call_xmm_regs[plan->regs[0]]);
+        } else {
+            emit_load_scalar(cx, arg->op);
+            buf_appendf(cb, "    mov %s, rax\n",
+                        g_be->call_gp_regs[plan->regs[0]]);
+        }
+    }
+    if (hidden_sret) {
+        emit_load_scalar(cx, in->c);
+        buf_appendf(cb, "    mov %s, rax\n", g_be->call_gp_regs[0]);
+    }
+
+    if (in->flags & IRF_INDIRECT) {
+        emit_load_scalar(cx, in->a);
+        buf_append(cb, "    call rax\n");
+    } else {
+        buf_appendf(cb, "    call %s\n", cname);
+    }
+    buf_appendf(cb, "    add rsp, %d\n", stack_bytes);
+
+    if (in->flags & IRF_SRET) {
+        if (direct_sret) {
+            buf_append(cb, "    sub rsp, 32\n"
+                           "    mov qword ptr [rsp], rax\n"
+                           "    mov qword ptr [rsp + 8], rdx\n"
+                           "    movq qword ptr [rsp + 16], xmm0\n"
+                           "    movq qword ptr [rsp + 24], xmm1\n");
+            emit_load_scalar(cx, in->c);
+            buf_append(cb, "    mov r11, rax\n");
+            buf_append(cb, "    mov rax, qword ptr [rsp]\n"
+                           "    mov rdx, qword ptr [rsp + 8]\n"
+                           "    movq xmm0, qword ptr [rsp + 16]\n"
+                           "    movq xmm1, qword ptr [rsp + 24]\n");
+            int gp_ret = 0, xmm_ret = 0;
+            for (int c = 0; c < ret_value.chunks; c++) {
+                int offset = c * 8;
+                int bytes = ret_value.size - offset;
+                if (bytes > 8) bytes = 8;
+                if (ret_value.classes[c] == SYSV_INTEGER) {
+                    const char *reg = gp_ret++ == 0 ? "rax" : "rdx";
+                    sysv_store_reg_to_chunk(cb, "r11", offset, bytes,
+                                            SYSV_INTEGER, reg);
+                } else if (ret_value.classes[c] == SYSV_SSE) {
+                    const char *reg = xmm_ret++ == 0 ? "xmm0" : "xmm1";
+                    sysv_store_reg_to_chunk(cb, "r11", offset, bytes,
+                                            SYSV_SSE, reg);
+                }
+            }
+            buf_append(cb, "    add rsp, 32\n");
+        }
+        emit_load_scalar(cx, in->c);
+        IrOperand dst = in->dst;
+        dst.type = type_make_pointer(TYPE_VOID);
+        emit_store_scalar(cx, dst);
+        free(plans);
+        return;
+    }
+    if (in->type != TYPE_VOID) {
+        if (in->flags & IRF_FLOAT)
+            emit_store_float(cx, in->dst, (in->flags & IRF_F64) != 0);
+        else
+            emit_store_scalar(cx, in->dst);
+    }
+    free(plans);
+}
+
 static void emit_call(EmitCtx *cx, const IrInstr *in) {
+    if (sysv_enabled()) {
+        sysv_emit_call(cx, in);
+        return;
+    }
     CodeBuf *cb = cx->cb;
 
     char cname[160];
@@ -1156,6 +1662,29 @@ static void emit_atomic_cmpxchg_mem(CodeBuf *cb, VarType type) {
 static void emit_sret_return_ptr(EmitCtx *cx) {
     CodeBuf *cb = cx->cb;
     Slot *s = slot_find(cx, "__sret");
+    if (sysv_enabled() && cx->fn && s) {
+        SysvValue value;
+        if (sysv_return_is_direct(cx->fn->ret_type, cx->fn->ret_struct,
+                                  &value)) {
+            buf_appendf(cb, "    mov r11, qword ptr [rbp %d]\n", s->off);
+            int gp_ret = 0, xmm_ret = 0;
+            for (int c = 0; c < value.chunks; c++) {
+                int offset = c * 8;
+                int bytes = value.size - offset;
+                if (bytes > 8) bytes = 8;
+                if (value.classes[c] == SYSV_INTEGER) {
+                    const char *reg = gp_ret++ == 0 ? "rax" : "rdx";
+                    sysv_load_chunk_to_reg(cb, "r11", offset, bytes,
+                                           SYSV_INTEGER, reg);
+                } else if (value.classes[c] == SYSV_SSE) {
+                    const char *reg = xmm_ret++ == 0 ? "xmm0" : "xmm1";
+                    sysv_load_chunk_to_reg(cb, "r11", offset, bytes,
+                                           SYSV_SSE, reg);
+                }
+            }
+            return;
+        }
+    }
     if (s) {
         buf_appendf(cb, "    mov rax, qword ptr [rbp %d]\n", s->off);
         if (s->off != 0) { /* 保留结构一致性 */ }
@@ -1740,6 +2269,11 @@ static void layout_function(EmitCtx *cx, IrFunc *fn) {
     if (fn->sret_name)
         slot_add(cx, fn->sret_name, type_make_pointer(TYPE_VOID), NULL,
                  0, 0, 0, 0, 1);
+    SysvValue sret_value;
+    if (sysv_enabled() && fn->sret_name &&
+        sysv_return_is_direct(fn->ret_type, fn->ret_struct, &sret_value))
+        slot_add(cx, "__matum_sysv_sret_buffer", fn->ret_type, fn->ret_struct,
+                 0, 0, 0, 0, 0);
 
     for (int i = 0; i < fn->param_count; i++) {
         IrParam *p = &fn->params[i];
@@ -1791,11 +2325,134 @@ static int param_is_struct_value(const IrParam *p) {
            !p->is_array && !type_is_pointer(p->type);
 }
 
+static SysvValue sysv_describe_param(const IrParam *param) {
+    if (param->is_array)
+        return sysv_describe_value(TYPE_USIZE, NULL, 0);
+    return sysv_describe_value(
+        param->type, param->struct_name,
+        sysv_param_is_aggregate(param));
+}
+
+static void sysv_store_stack_scalar(CodeBuf *cb, int source_offset,
+                                    int destination_offset, int size) {
+    buf_appendf(cb, "    mov r10, qword ptr [rbp + %d]\n",
+                source_offset);
+    if (size >= 8)
+        buf_appendf(cb, "    mov qword ptr [rbp %d], r10\n",
+                    destination_offset);
+    else if (size >= 4)
+        buf_appendf(cb, "    mov dword ptr [rbp %d], r10d\n",
+                    destination_offset);
+    else if (size >= 2)
+        buf_appendf(cb, "    mov word ptr [rbp %d], r10w\n",
+                    destination_offset);
+    else
+        buf_appendf(cb, "    mov byte ptr [rbp %d], r10b\n",
+                    destination_offset);
+}
+
+static void emit_params_sysv(EmitCtx *cx, IrFunc *fn, CodeBuf *cb) {
+    SysvArgPlan *plans = sysv_alloc_plans(fn->param_count);
+    if (!plans)
+        return;
+    SysvValue return_value;
+    int direct_sret = fn->sret_name &&
+        sysv_return_is_direct(fn->ret_type, fn->ret_struct, &return_value);
+    int gp = 0, xmm = 0, stack = 0;
+    if (fn->sret_name && !direct_sret)
+        gp++;
+    for (int i = 0; i < fn->param_count; i++) {
+        plans[i].value = sysv_describe_param(&fn->params[i]);
+        sysv_assign_arg(&plans[i], &gp, &xmm, &stack);
+    }
+
+    if (fn->sret_name) {
+        Slot *s = slot_find(cx, fn->sret_name);
+        if (s && direct_sret) {
+            Slot *buffer = slot_find(cx, "__matum_sysv_sret_buffer");
+            if (buffer) {
+                buf_appendf(cb, "    lea rax, [rbp %d]\n"
+                                "    mov qword ptr [rbp %d], rax\n",
+                            buffer->off, s->off);
+            }
+        } else if (s) {
+            buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n",
+                        s->off, g_be->param_regs64[0]);
+        }
+    }
+
+    gp = fn->sret_name && !direct_sret ? 1 : 0;
+    xmm = 0;
+    for (int i = 0; i < fn->param_count; i++) {
+        IrParam *param = &fn->params[i];
+        Slot *slot = slot_find(cx, param->name);
+        SysvArgPlan *plan = &plans[i];
+        if (!slot)
+            continue;
+
+        if (plan->on_stack) {
+            int source = g_be->stack_param_base + plan->stack_offset;
+            if (plan->value.aggregate) {
+                buf_appendf(cb, "    lea rax, [rbp + %d]\n"
+                                "    lea r11, [rbp %d]\n",
+                            source, slot->off);
+                emit_struct_copy_regs(cb, plan->value.size);
+            } else if (is_float_type(param->type)) {
+                buf_appendf(cb, param->type == TYPE_F64
+                    ? "    movsd xmm0, qword ptr [rbp + %d]\n"
+                    : "    movss xmm0, dword ptr [rbp + %d]\n", source);
+                buf_appendf(cb, param->type == TYPE_F64
+                    ? "    movsd qword ptr [rbp %d], xmm0\n"
+                    : "    movss dword ptr [rbp %d], xmm0\n", slot->off);
+            } else {
+                int size = param->is_array ? 8 : type_size(param->type);
+                sysv_store_stack_scalar(cb, source, slot->off, size);
+            }
+            continue;
+        }
+
+        if (plan->value.aggregate) {
+            buf_appendf(cb, "    lea r11, [rbp %d]\n", slot->off);
+            for (int c = 0; c < plan->value.chunks; c++) {
+                int offset = c * 8;
+                int bytes = plan->value.size - offset;
+                if (bytes > 8) bytes = 8;
+                if (plan->value.classes[c] == SYSV_INTEGER) {
+                    sysv_store_reg_to_chunk(
+                        cb, "r11", offset, bytes, SYSV_INTEGER,
+                        g_be->param_regs64[plan->regs[c]]);
+                } else if (plan->value.classes[c] == SYSV_SSE) {
+                    char xmmreg[16];
+                    snprintf(xmmreg, sizeof(xmmreg), "xmm%d", plan->regs[c]);
+                    sysv_store_reg_to_chunk(cb, "r11", offset, bytes,
+                                            SYSV_SSE, xmmreg);
+                }
+            }
+        } else if (is_float_type(param->type)) {
+            const char *xmmreg = g_be->call_xmm_regs[plan->regs[0]];
+            buf_appendf(cb, param->type == TYPE_F64
+                ? "    movsd qword ptr [rbp %d], %s\n"
+                : "    movss dword ptr [rbp %d], %s\n",
+                slot->off, xmmreg);
+        } else {
+            int size = param->is_array ? 8 : type_size(param->type);
+            buf_appendf(cb, "    lea r11, [rbp %d]\n", slot->off);
+            sysv_store_reg_to_chunk(cb, "r11", 0, size, SYSV_INTEGER,
+                                    g_be->param_regs64[plan->regs[0]]);
+        }
+    }
+    free(plans);
+}
+
 static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
+    if (sysv_enabled()) {
+        emit_params_sysv(cx, fn, body);
+        return;
+    }
     CodeBuf *cb = body;
     const char **pr32 = g_be->param_regs32;
     const char **pr64 = g_be->param_regs64;
-    const char *pxmm[] = {"xmm0", "xmm1", "xmm2", "xmm3"};
+    const char **pxmm = g_be->call_xmm_regs;
     int max_slots = g_be->max_param_slots;
 
     int gp = 0, xmm = 0, stack = 0;
@@ -1835,7 +2492,7 @@ static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
         }
 
         if (is_float_type(p->type)) {
-            if (xmm < 4) {
+            if (xmm < g_be->call_max_xmm) {
                 buf_appendf(cb, p->type == TYPE_F64
                     ? "    movsd qword ptr [rbp %d], %s\n"
                     : "    movss dword ptr [rbp %d], %s\n",
@@ -2092,6 +2749,24 @@ int x64_emit_had_error(void) {
     return g_emit_error;
 }
 
+static void normalize_gas_to_tatum(CodeBuf *cb) {
+    if (g_target != CODEGEN_GAS)
+        return;
+
+    char *src = cb->buf;
+    char *dst = cb->buf;
+    while (*src) {
+        if (strncmp(src, " ptr ", 5) == 0) {
+            *dst++ = ' ';
+            src += 5;
+        } else {
+            *dst++ = *src++;
+        }
+    }
+    *dst = '\0';
+    cb->len = (int)(dst - cb->buf);
+}
+
 char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     g_be = backend_select(target);
     g_target = target;
@@ -2199,7 +2874,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         if (g->is_external || g->init_kind == IR_INIT_NONE)
             continue;
         if (!have_data) {
-            buf_append(&cb, "\n    .data\n");
+            g_be->emit_rodata_section(&cb);
             have_data = 1;
         }
         char sym[128];
@@ -2250,5 +2925,6 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         g_be->emit_file_trailer(&cb, program->need_src_buf, program->need_out_buf,
                                 program->need_src_name);
 
+    normalize_gas_to_tatum(&cb);
     return cb.buf;
 }

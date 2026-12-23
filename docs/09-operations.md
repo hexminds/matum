@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.10
+version: 0.11
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-23
@@ -16,7 +16,9 @@ source_of_truth: true
 
 | 组件 | 要求 | 验证命令 |
 | --- | --- | --- |
-| Windows 10/11 x64 | 当前唯一实测平台 | — |
+| Windows 10/11 x64 | Windows 构建、自举与运行测试平台 | — |
+| Linux x86_64 | GCC/CMake 构建 C11 stage0；Tatum 原生语法生成普通目标与 freestanding ELF64；Tatum 与 `tatum-link` 用于 L1/L2 自举 | `gcc --version`、`cmake --version`、`tatum --help` |
+| macOS | 不在 TC-0130 验收范围，尚未验证 | — |
 | Visual Studio 2022+（含 C++ 工作负载） | 需要 `cl`、`ml64`、`link`；本机实测 VS 18 Enterprise / MSVC **14.52.37025**（2026-12-10；此前为 14.51.36231，VS 自身更新后已升版） | `. .\setup_env.ps1` 后 `cl`/`ml64`/`link` 均在 PATH |
 | Windows SDK | 提供 `rc`、`mt` 与链接库；本机实测 10.0.26100 | `where rc` |
 | CMake | ≥ 3.16（本机 4.3.1-msvc1） | `cmake --version` |
@@ -36,6 +38,11 @@ source_of_truth: true
 | 跨平台构建 Debug + Release | `python tools/build.py -c both` |
 | 跨平台构建并跑测试（Windows） | `python tools/build.py -c release --test` |
 | 清理指定 preset 目录并重建 | `python tools/build.py -c debug --clean` |
+| Linux L1/L2 默认 Tatum 原生语法自举并检查固定点 | `./bootstrap.sh --mode all` |
+| Linux native 与 NASM 兼容路径集成回归 | `python3 tests/bootstrap_linux/test.py` |
+| Linux 显式选择 NASM 兼容发射 | `./bootstrap.sh --mode all --asm-dialect=nasm` |
+| 构建 Linux C11 stage0 | `cmake --build build` |
+| Linux 普通目标、freestanding ELF64 与 SysV C ABI 互操作回归 | `PATH="<Tatum bin>:$PATH" MATUM_COMPILER=build/matumc python3 tests/freestanding/test_linux.py` |
 | 构建（Debug）+ 跑全部测试 | `.\build.ps1` |
 | 构建 Release | `.\build.ps1 -Release` |
 | 只构建 | `.\build.ps1 -SkipTest` |
@@ -93,9 +100,9 @@ python tools/setup_hooks.py --check   # 只检查是否已配置为 .githooks
 
 > **`.\build.ps1 -Clean` 已改为白名单删除（BUG-001，`Fixed`）。** 只删 `build/`、`tests/test_reports/`、`tests/_test_tmp/`、`docs/site/` 四个工具生成路径，逐条打印并 `-LiteralPath` 删除；`.git/`、`.ai/`、`.githooks/`、`docs/**/*.md`、`src/`、`tests/` 一律不动（根目录零散残留改为手工处理）。`-Clean` 也不再要求工具链可用——清理不需要编译器。
 
-### 4.1 在 Windows 上检验 GAS 生成物（需要 MSYS2 的 as）
+### 4.1 历史记录：在 Windows 上语法检查旧 GAS 生成物（需要 MSYS2 的 as）
 
-`platform_codegen_target()` 在 Windows 上固定返回 `CODEGEN_MASM`，所以日常构建**永远不会**产出 `.s`。要检验 GAS 后端，得绕开平台选择：用 `src/platform/linux/` 的两个文件替掉 `src/platform/windows/`，编一个只用来 `-S` 的临时编译器（不参与发布，产物落在 `tests/_test_tmp/gascheck/`）。
+本节只记录 2026-11-15 的 GNU as 语法探针，不代表当前 Linux 后端或交付验证。当前 Linux C11 后端使用 Tatum 原生语法；构建和回归命令见 §2，`tests/freestanding/test_linux.py` 覆盖当前交付路径。以下历史方法仅用于复现旧 GAS 输出证据。
 
 前置：MSYS2 的 binutils 里有 `as.exe`（默认路径 `<MSYS2>\usr\bin\as.exe`）。它是 `x86_64-pc-cygwin` 目标，只能做**语法级**检验。
 

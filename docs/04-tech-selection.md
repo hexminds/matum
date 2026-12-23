@@ -1,10 +1,10 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-23
 source_of_truth: true
 ---
 
@@ -28,7 +28,7 @@ source_of_truth: true
 | 构建系统 | CMake ≥ 3.16 | MSBuild 手写 / Makefile / 直接 cl 脚本 | Makefile 在 Windows 上依赖额外 shell；直接 cl 脚本无法表达 Debug/Release 与依赖 |
 | 目标代码落地 | 外部汇编器 + 链接器 | 自研汇编器 / 自研 ELF/PE 写出 | 自研会让"编译器是否正确"与"目标格式是否正确"耦合，破坏可验证性（ADR-0006） |
 | 目标架构 | x86-64 | 32 位 x86 / ARM64 | 寄存器与 ABI 复杂度最低、工具链最成熟；ARM64 需重写后端且当前无验证环境 |
-| 汇编方言 | MASM + GAS（Intel 语法） | 只做 MASM / AT&T 语法 | 单一方言无法覆盖 Linux；AT&T 与现有发射模板差异过大 |
+| 汇编方言 | Windows MASM；Linux C11 使用 Tatum 原生 x64 语法 | 只做 MASM / GNU GAS AT&T | 单一方言无法覆盖 Linux；AT&T 与现有发射模板差异过大；Linux 目标由 Tatum 原生语法处理，不依赖 GNU as |
 | 中间表示 | 自研三地址码 | LLVM IR / 无 IR（AST 直发） | LLVM 是巨型依赖且与自举目标冲突；无 IR 已被证明维护困难（ADR-0003） |
 | 自举 I/O | stdin/stdout | 文件 I/O / 命令行 | 自举编译器不能用依赖运行时的文件 API（鸡生蛋问题，ADR-0004） |
 | 测试编排 | PowerShell 套件 + JSON/HTML 报告 | CTest / Pester / 自研 runner | CTest 无法表达"编译后运行并断言 stdout"的用例形态；Pester 增加依赖（ADR-0009） |
@@ -54,6 +54,7 @@ source_of_truth: true
 - **测试与门禁**：Python 标准库（`pathlib`/`re`/`json`/`subprocess`/`argparse`）、Node 内置模块（`fs`/`path`）、PowerShell 内置 cmdlet。
 - **生成物**：`build/matumc.exe`、`tests/test_reports/{results.json,report.html}`、`docs/site/**`（均不入库或入库但非事实源）。
 - **外部工具（不打包、只调命令行）**：`nasm`（`-f bin` 出 16 位 flat 镜像，`--target=8086-rom` 的唯一汇编器，I-04）与 `bochs`（跑 ROM，`port_e9_hack` 作执行证据）。两者都只在 8086 目标与 `tests/rom8086` 里用到；缺失时该套件显式跳过，不影响 x86-64 链路。路径分别由 `MATUM_NASM` / `MATUM_BOCHS` 覆盖。
+- **Linux x86-64 外部工具**：`tatum` 使用 `--syntax=tatum` 汇编 Linux 后端发射的原生语法；freestanding 以 `-f elf64` 生成 relocatable object，普通目标再调用 `tatum-link`。二者是目标工具链，不链接进编译器；缺失时明确失败，不静默回退。`tests/freestanding/test_linux.py` 需可用 GCC C 编译器作为互操作驱动。
 - **外部工具（依赖获取，ADR-0020）**：`git`（`--fetch` 时克隆 `git:` 依赖，`https://` 专用）。**不是库依赖**——不引入 libgit2/libcurl，NFR-02 不变。只在 `--fetch` 且清单含 `git:` 依赖时调用；缺失即报错，不做内置实现（ADR-0020 D7）。调用时固定 `-c core.hooksPath= -c core.autocrlf=false -c advice.detachedHead=false`，不执行依赖包内脚本。路径由 `MATUM_GIT` 覆盖。**当前未实现**：`--fetch` 与缓存目录都还不存在，本行登记的是已冻结的决策（ADR-0020 Accepted），不是已落地能力。
 
 ## 5. 暂不引入（白名单外一律需 ADR）

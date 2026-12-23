@@ -48,7 +48,7 @@ static void print_usage(const char *prog) {
     printf("  --target=8086-rom     Emit a 16-bit real-mode ROM via external NASM\n");
     printf("              (`nasm -f bin`); needs MATUM_NASM or nasm on PATH\n");
     printf("  --target=x64-freestanding\n");
-    printf("              Emit freestanding x64 MASM asm/object without host runtime\n");
+    printf("              Emit freestanding x64 assembly/object without host runtime\n");
     printf("  --no-runtime          Do not merge prelude stdio.mtm runtime\n");
     printf("  --entry <symbol>      Entry symbol for freestanding target (default: kernel_main)\n");
     printf("  --verbose   Verbose output\n");

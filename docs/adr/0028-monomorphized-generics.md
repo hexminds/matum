@@ -1,10 +1,10 @@
 ---
 title: 单态化泛型（参数化类型与函数）
 adr_id: ADR-0028
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-22
+last_reviewed: 2026-12-23
 source_of_truth: false
 ---
 
@@ -20,7 +20,7 @@ source_of_truth: false
 
 ## 背景
 
-`docs/plan/os-language-plan.md` §3 B7 记录「泛型」为语言层未完成项：C11 前端与 L2 自举前端**均从未实现**参数化类型（`type Foo(T) = ...` 或 `function f[T](...)`）。当前语言只有 `struct`/`class`/`enum` 直接声明与 `pointer(T)` 等内建多态类型，无用户可定义的参数化抽象。OS/Shell 开发需要类型安全的容器与抽象（`Vec(T)`、`List(T)`、`HashMap(K,V)`、`Option(T)`、`Result(T,E)`），当前只能手写 `struct` + `pointer(void)` 加 `cast` 绕过，无类型检查、不可复用、不可审计（如 `src/lib/buffer.mtm` 的 `Vec` 即以 `usize` 元素过渡，待泛型落地后重写）。
+`docs/plan/os-language-plan.md` §3 B7 记录「泛型」为语言层未完成项：C11 前端与 L2 自举前端**均从未实现**参数化类型（`type Foo(T) = ...` 或 `function f[T]` 后接值参数表）。当前语言只有 `struct`/`class`/`enum` 直接声明与 `pointer(T)` 等内建多态类型，无用户可定义的参数化抽象。OS/Shell 开发需要类型安全的容器与抽象（`Vec(T)`、`List(T)`、`HashMap(K,V)`、`Option(T)`、`Result(T,E)`），当前只能手写 `struct` + `pointer(void)` 加 `cast` 绕过，无类型检查、不可复用、不可审计（如 `src/lib/buffer.mtm` 的 `Vec` 即以 `usize` 元素过渡，待泛型落地后重写）。
 
 `docs/design/next-gen-architecture.md` 蓝图已建议「单态化泛型」，本 ADR 将其收敛为语言级变更的决策边界，冻结方向、语法与符号名编码，供 L3 切片实施。
 

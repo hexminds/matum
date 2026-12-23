@@ -171,6 +171,8 @@ let g_dump_tokens: i32 = 0;
 let g_dump_ast: i32 = 0;
 let g_target_freestanding: i32 = 0;
 let g_target_linux: i32 = 0;
+let g_linux_nasm_compat: i32 = 0;
+let g_linux_asm_dialect_set: i32 = 0;
 
 unsafe function ast_kind_name(k: i32): String {
     if (k == ast::AST_PROGRAM()) { return "PROGRAM"; }
@@ -490,14 +492,20 @@ unsafe function assemble_freestanding_one(asm_path: pointer(byte), out_path: poi
 unsafe function assemble_one(asm_path: pointer(byte), alen: i32, obj_path: pointer(byte), jlen: i32): i32 {
     let cmd: char[4096];
     if (g_target_linux != 0) {
-        let cp: i32 = cmd_append_str(address(cmd[0]), 0, "tatum --syntax=nasm -f elf64 -o \"");
+        let syntax: String = "tatum";
+        if (g_linux_nasm_compat != 0) { syntax = "nasm"; }
+        let cp: i32 = cmd_append_str(address(cmd[0]), 0, "tatum --syntax=");
+        cp = cmd_append_str(address(cmd[0]), cp, syntax);
+        cp = cmd_append_str(address(cmd[0]), cp, " -f elf64 -o \"");
         cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
         cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
         cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
         cp = cmd_append_str(address(cmd[0]), cp, "\"");
         let rc: i32 = sys::sys_exec_ptr(address(cmd[0]));
         if (rc != 0) {
-            cp = cmd_append_str(address(cmd[0]), 0, "../tatum/build/release/bin/tatum --syntax=nasm -f elf64 -o \"");
+            cp = cmd_append_str(address(cmd[0]), 0, "../tatum/build/release/bin/tatum --syntax=");
+            cp = cmd_append_str(address(cmd[0]), cp, syntax);
+            cp = cmd_append_str(address(cmd[0]), cp, " -f elf64 -o \"");
             cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
             cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
             cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
@@ -505,7 +513,9 @@ unsafe function assemble_one(asm_path: pointer(byte), alen: i32, obj_path: point
             rc = sys::sys_exec_ptr(address(cmd[0]));
         }
         if (rc != 0) {
-            cp = cmd_append_str(address(cmd[0]), 0, "../tatum/build-release/bin/tatum --syntax=nasm -f elf64 -o \"");
+            cp = cmd_append_str(address(cmd[0]), 0, "../tatum/build-release/bin/tatum --syntax=");
+            cp = cmd_append_str(address(cmd[0]), cp, syntax);
+            cp = cmd_append_str(address(cmd[0]), cp, " -f elf64 -o \"");
             cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
             cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
             cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
@@ -1896,6 +1906,20 @@ unsafe function main(): i32 {
                 return 1;
             }
         }
+        if (alen >= 14 && tokens::buf_eq_lit(address(arg_buf[0]), 0, 14, "--asm-dialect=") != 0) {
+            if (tokens::buf_eq_lit(address(arg_buf[0]), 14, alen - 14, "tatum") != 0) {
+                g_linux_nasm_compat = 0;
+            } elseif (tokens::buf_eq_lit(address(arg_buf[0]), 14, alen - 14, "nasm") != 0) {
+                g_linux_nasm_compat = 1;
+            } else {
+                println("error: --asm-dialect must be tatum or nasm");
+                return 1;
+            }
+            g_linux_asm_dialect_set = 1;
+            codegen_x64::set_linux_nasm_compat(g_linux_nasm_compat);
+            ai = ai + 1;
+            continue;
+        }
         if (alen > 0 && cast(i32, arg_buf[0]) == 45) {
             let p_str: String = "unknown option: ";
             let p_len: i32 = str_len(p_str);
@@ -1911,6 +1935,11 @@ unsafe function main(): i32 {
         }
         add_input_path(path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_count), null, 0, address(arg_buf[0]), alen);
         ai = ai + 1;
+    }
+
+    if (g_linux_asm_dialect_set != 0 && g_target_linux == 0) {
+        println("error: --asm-dialect requires --target=linux-x64");
+        return 1;
     }
 
     load_env_lib_paths(lib_pool, address(lib_pool_len), address(lib_offs[0]), address(lib_lens[0]), address(lib_count));

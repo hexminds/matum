@@ -9,13 +9,21 @@ if ! command -v tatum >/dev/null 2>&1 && [ -x "$ROOT/../tatum/build-release/bin/
 fi
 
 MODE="all"
+ASM_DIALECT="tatum"
 while [ $# -gt 0 ]; do
     case "$1" in
         --mode) MODE="$2"; shift 2 ;;
         --mode=*) MODE="${1#*=}"; shift ;;
-        *) echo "usage: $0 [--mode l1|l2|all]" >&2; exit 2 ;;
+        --asm-dialect) ASM_DIALECT="$2"; shift 2 ;;
+        --asm-dialect=*) ASM_DIALECT="${1#*=}"; shift ;;
+        *) echo "usage: $0 [--mode l1|l2|all] [--asm-dialect tatum|nasm]" >&2; exit 2 ;;
     esac
 done
+
+if [ "$ASM_DIALECT" != "tatum" ] && [ "$ASM_DIALECT" != "nasm" ]; then
+    echo "error: --asm-dialect must be tatum or nasm" >&2
+    exit 2
+fi
 
 BUILD_DIR="$ROOT/build"
 BOOT_DIR="$ROOT/bootstrap"
@@ -33,15 +41,15 @@ if [ "$MODE" = "l1" ] || [ "$MODE" = "all" ]; then
 
     echo "=== [L1 stage1] bootstrap/stage1 matumc_linux.mtm -> bootstrap/stage1.asm ==="
     rm -f "$ROOT/matumc_linux.asm"
-    "$BOOT_DIR/stage1" "$ROOT/matumc_linux.mtm"
+    "$BOOT_DIR/stage1" "$ROOT/matumc_linux.mtm" "--asm-dialect=$ASM_DIALECT"
     mv "$ROOT/matumc_linux.asm" "$BOOT_DIR/stage1.asm"
 
-    echo "=== [L1 stage2] tatum + tatum-link -> bootstrap/stage2 ==="
-    tatum --syntax=nasm -f elf64 -o "$BOOT_DIR/stage2.o" "$BOOT_DIR/stage1.asm"
+    echo "=== [L1 stage2] tatum ($ASM_DIALECT) + tatum-link -> bootstrap/stage2 ==="
+    tatum --syntax="$ASM_DIALECT" -f elf64 -o "$BOOT_DIR/stage2.o" "$BOOT_DIR/stage1.asm"
     tatum-link -e _start -o "$BOOT_DIR/stage2" "$BOOT_DIR/stage2.o"
 
     echo "=== [L1 stage2] bootstrap/stage2 matumc_linux.mtm -> bootstrap/stage2.asm ==="
-    "$BOOT_DIR/stage2" "$ROOT/matumc_linux.mtm"
+    "$BOOT_DIR/stage2" "$ROOT/matumc_linux.mtm" "--asm-dialect=$ASM_DIALECT"
     mv "$ROOT/matumc_linux.asm" "$BOOT_DIR/stage2.asm"
 
     H1=$(sha256sum "$BOOT_DIR/stage1.asm" | awk "{print \$1}")
@@ -59,11 +67,11 @@ if [ "$MODE" = "l2" ] || [ "$MODE" = "all" ]; then
     rm -rf "$BOOT_DIR/l2_s2" "$BOOT_DIR/l2_s3"
     mkdir -p "$BOOT_DIR/l2_s2" "$BOOT_DIR/l2_s3"
 
-    echo "=== [L2 stage2] l2_stage1 --target=linux-x64 --manifest compiler/matum.toml -> l2_stage2 ==="
-    "$BOOT_DIR/l2_stage1" --target=linux-x64 --manifest "$ROOT/compiler/matum.toml" -o "$BOOT_DIR/l2_s2/l2_stage2"
+    echo "=== [L2 stage2] l2_stage1 --target=linux-x64 --asm-dialect=$ASM_DIALECT -> l2_stage2 ==="
+    "$BOOT_DIR/l2_stage1" --target=linux-x64 "--asm-dialect=$ASM_DIALECT" --manifest "$ROOT/compiler/matum.toml" -o "$BOOT_DIR/l2_s2/l2_stage2"
 
-    echo "=== [L2 stage3] l2_stage2 --target=linux-x64 --manifest compiler/matum.toml -> l2_stage3 ==="
-    "$BOOT_DIR/l2_s2/l2_stage2" --target=linux-x64 --manifest "$ROOT/compiler/matum.toml" -o "$BOOT_DIR/l2_s3/l2_stage3"
+    echo "=== [L2 stage3] l2_stage2 --target=linux-x64 --asm-dialect=$ASM_DIALECT -> l2_stage3 ==="
+    "$BOOT_DIR/l2_s2/l2_stage2" --target=linux-x64 "--asm-dialect=$ASM_DIALECT" --manifest "$ROOT/compiler/matum.toml" -o "$BOOT_DIR/l2_s3/l2_stage3"
 
     for m in diag tokens lexer ast parser codegen_x64 pkg_meta pkg_verify pkg_fetch backend_8086 driver; do
         M2=$(sha256sum "$BOOT_DIR/l2_s2/$m.asm" | awk "{print \$1}")

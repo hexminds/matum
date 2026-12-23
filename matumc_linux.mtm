@@ -141,6 +141,7 @@ unsafe function init_tok_types(): void {
 
 let src_buf: i8 [131072];
 let src_len: i32;
+let asm_nasm_compat: i32;
 let src_pos: i32;
 let src_line: i32;
 let src_col: i32;
@@ -1327,14 +1328,16 @@ unsafe function rodata_byte(b: int): void {
 }
 
 // emit label and bytes; returns label id
-// ml64 rejects DB lines with too many operands (A2042), so the bytes of a
-// long string are split across continuation "DB" lines of at most 16 bytes.
+// Keep data-directive operand counts within the native Tatum and MASM limits.
 unsafe function add_strlit(off: int): int {
     let id: i32 = strlit_count;
     strlit_count = strlit_count + 1;
     rodata_append("matum_str");
     rodata_append_int(id);
+    if (asm_nasm_compat == 0) { rodata_append(":"); }
     rodata_append(" db ");
+    let line_limit: i32 = 4;
+    if (asm_nasm_compat != 0) { line_limit = 16; }
     let i: i32 = 0;
     let col: i32 = 0;
     let first: i32 = 1;
@@ -1350,7 +1353,7 @@ unsafe function add_strlit(off: int): int {
             if (c == 34) { c = 34; }
             if (c == 92) { c = 92; }
         }
-        if (col == 16) {
+        if (col == line_limit) {
             rodata_append("\n    db ");
             col = 0;
             first = 1;
@@ -3086,6 +3089,9 @@ unsafe function parse_top_level(): void {
     let ret_type: i32 = parse_type_spec();
 
     let f: i32 = fn_add(name_off, ret_type);
+    if (is_extern == 1 && str_eq_lit(name_off, "GetCommandLineA") == 1) {
+        fn_builtin[f] = 1;
+    }
     loc_count = 0;
     loc_next = 0;
 
@@ -3242,9 +3248,38 @@ unsafe function init_builtins(): void {
     fn_builtin[f] = 1;
 }
 
+extern function GetCommandLineA(): pointer(i8);
+
+unsafe function detect_nasm_compat(): void {
+    let cmd: pointer(i8) = GetCommandLineA();
+    if (cmd == null) { return; }
+
+    let pos: i32 = 0;
+    while (cast(i32, dereference(cmd + pos)) != 0) {
+        if (cast(i32, dereference(cmd + pos)) == 61) {
+            if (cast(i32, dereference(cmd + pos + 1)) == 110) {
+                if (cast(i32, dereference(cmd + pos + 2)) == 97) {
+                    if (cast(i32, dereference(cmd + pos + 3)) == 115) {
+                        if (cast(i32, dereference(cmd + pos + 4)) == 109) {
+                            let after: i32 = cast(i32, dereference(cmd + pos + 5));
+                            if (after == 0 || after == 32) {
+                                asm_nasm_compat = 1;
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        pos = pos + 1;
+    }
+}
+
 unsafe function emit_runtime(): void {
     out_append("bits 64\n");
-    out_append("default rel\n");
+    if (asm_nasm_compat != 0) {
+        out_append("default rel\n");
+    }
     out_append("section .text\n");
     out_append("global _start\n");
     out_append("global main\n\n");
@@ -3259,6 +3294,17 @@ unsafe function emit_runtime(): void {
     out_append("    mov edi, eax\n");
     out_append("    mov eax, 60\n");
     out_append("    syscall\n\n");
+
+    out_append("GetCommandLineA:\n");
+    out_append("    mov rax, [rel __mtm_argc]\n");
+    out_append("    cmp rax, 3\n");
+    out_append("    jl get_cmdline_empty\n");
+    out_append("    mov rax, [rel __mtm_argv]\n");
+    out_append("    mov rax, [rax + 16]\n");
+    out_append("    ret\n");
+    out_append("get_cmdline_empty:\n");
+    out_append("    lea rax, [rel matum_g_empty_arg]\n");
+    out_append("    ret\n\n");
 
     out_append("str_len:\n");
     out_append("    mov eax, esi\n");
@@ -3367,6 +3413,25 @@ unsafe function emit_runtime(): void {
     out_append("    push r12\n");
     out_append("    push r13\n");
     out_append("    sub rsp, 24\n");
+    out_append("    mov dword [rel matum_g_asm_nasm_compat], 0\n");
+    out_append("    mov rax, [rel __mtm_argc]\n");
+    out_append("    cmp rax, 3\n");
+    out_append("    jl check_file_arg\n");
+    out_append("    mov rbx, [rel __mtm_argv]\n");
+    out_append("    mov rax, [rbx + 16]\n");
+    out_append("    lea rdx, [rel matum_g_asm_nasm_compat_arg]\n");
+    out_append("check_asm_dialect_arg:\n");
+    out_append("    movzx ecx, byte [rax]\n");
+    out_append("    cmp cl, byte [rdx]\n");
+    out_append("    jne check_file_arg\n");
+    out_append("    test cl, cl\n");
+    out_append("    jz set_nasm_compat\n");
+    out_append("    inc rax\n");
+    out_append("    inc rdx\n");
+    out_append("    jmp check_asm_dialect_arg\n");
+    out_append("set_nasm_compat:\n");
+    out_append("    mov dword [rel matum_g_asm_nasm_compat], 1\n");
+    out_append("check_file_arg:\n");
     out_append("    mov rax, [rel __mtm_argc]\n");
     out_append("    cmp rax, 2\n");
     out_append("    jl no_file_arg\n");
@@ -3435,6 +3500,9 @@ unsafe function emit_runtime(): void {
     if (g_has_src_name == 0) {
         out_append("matum_g_src_name: resd 512\n");
     }
+    out_append("section .rodata\n");
+    out_append("matum_g_empty_arg: db 0\n");
+    out_append("matum_g_asm_nasm_compat_arg: db \"--asm-dialect=nasm\", 0\n");
     out_append("section .text\n\n");
 }
 
@@ -3547,6 +3615,9 @@ unsafe function parse_top_level_fwd(): void {
     let ret_type: i32 = parse_type_spec();
 
     let f: i32 = fn_add(name_off, ret_type);
+    if (is_extern == 1 && str_eq_lit(name_off, "GetCommandLineA") == 1) {
+        fn_builtin[f] = 1;
+    }
     let i: i32 = 0;
     while (i < pcount) {
         fn_add_param(f, ptypes[i], parrs[i]);
@@ -3580,7 +3651,9 @@ unsafe function parse_program(): void {
     loc_count = 0;
     loc_next = 0;
 
-    out_append(".code\n");
+    if (asm_nasm_compat != 0) {
+        out_append(".code\n");
+    }
     init_builtins();
 
     /* Pass 1: pre-scan all function signatures */
@@ -3637,6 +3710,7 @@ unsafe function parse_program(): void {
 // ============================================================
 
 unsafe function main(): int {
+    detect_nasm_compat();
     init_tok_types();
 
     let n: i32 = read_file_arg();
