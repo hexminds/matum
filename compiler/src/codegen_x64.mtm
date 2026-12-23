@@ -8420,6 +8420,677 @@ unsafe function mono_free_ext(ext: pointer(byte), src: pointer(byte)): void {
     if (ext != src) { free(ext); }
 }
 
+
+let g_linux_x64: i32 = 0;
+
+public unsafe function set_linux_x64(flag: i32): void {
+    g_linux_x64 = flag;
+}
+
+unsafe function is_linux_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (tokens::buf_eq_lit(buf, off, len, "ExitProcess") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetStdHandle") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "WriteFile") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "ReadFile") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetProcessHeap") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "HeapAlloc") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "HeapReAlloc") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "HeapFree") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "CreateFileA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "CloseHandle") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetCommandLineA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetEnvironmentVariableA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "CreateProcessA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "WaitForSingleObject") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetExitCodeProcess") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetFileAttributesA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "DeleteFileA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "CreateDirectoryA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "RemoveDirectoryA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "MoveFileA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "CopyFileA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetCurrentProcessId") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "Sleep") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetLastError") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "FindFirstFileA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "FindNextFileA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "FindClose") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "CreatePipe") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "SetHandleInformation") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "TerminateProcess") != 0) { return 1; }
+    return 0;
+}
+
+unsafe function emit_linux_win64_shims(ab: pointer(AsmBuf)): void {
+    ab_str(ab, "\nsection .text\n");
+    ab_str(ab, "global _start\n");
+    ab_str(ab, "global ExitProcess\n");
+    ab_str(ab, "global GetStdHandle\n");
+    ab_str(ab, "global WriteFile\n");
+    ab_str(ab, "global ReadFile\n");
+    ab_str(ab, "global GetProcessHeap\n");
+    ab_str(ab, "global HeapAlloc\n");
+    ab_str(ab, "global HeapReAlloc\n");
+    ab_str(ab, "global HeapFree\n");
+    ab_str(ab, "global CreateFileA\n");
+    ab_str(ab, "global CloseHandle\n");
+    ab_str(ab, "global GetCommandLineA\n");
+    ab_str(ab, "global GetEnvironmentVariableA\n");
+    ab_str(ab, "global CreateProcessA\n");
+    ab_str(ab, "global WaitForSingleObject\n");
+    ab_str(ab, "global GetExitCodeProcess\n");
+    ab_str(ab, "global GetFileAttributesA\n");
+    ab_str(ab, "global DeleteFileA\n");
+    ab_str(ab, "global CreateDirectoryA\n");
+    ab_str(ab, "global RemoveDirectoryA\n");
+    ab_str(ab, "global MoveFileA\n");
+    ab_str(ab, "global CopyFileA\n");
+    ab_str(ab, "global GetCurrentProcessId\n");
+    ab_str(ab, "global Sleep\n");
+    ab_str(ab, "global GetLastError\n");
+    ab_str(ab, "global FindFirstFileA\n");
+    ab_str(ab, "global FindNextFileA\n");
+    ab_str(ab, "global FindClose\n");
+    ab_str(ab, "global CreatePipe\n");
+    ab_str(ab, "global SetHandleInformation\n");
+    ab_str(ab, "global TerminateProcess\n\n");
+
+    ab_str(ab, "_start:\n");
+    ab_str(ab, "    mov rcx, [rsp]\n");
+    ab_str(ab, "    mov [rel __mtm_argc], rcx\n");
+    ab_str(ab, "    lea rax, [rsp + 8]\n");
+    ab_str(ab, "    mov [rel __mtm_argv], rax\n");
+    ab_str(ab, "    lea rdx, [rax + rcx*8 + 8]\n");
+    ab_str(ab, "    mov [rel __mtm_envp], rdx\n");
+    ab_str(ab, "    xor rbp, rbp\n");
+    ab_str(ab, "    sub rsp, 8\n");
+    ab_str(ab, "    jmp matum_start\n\n");
+
+    /* ExitProcess(ecx) */
+    ab_str(ab, "ExitProcess:\n");
+    ab_str(ab, "    mov edi, ecx\n");
+    ab_str(ab, "    mov eax, 60\n");
+    ab_str(ab, "    syscall\n\n");
+
+    /* GetProcessHeap() -> 1 */
+    ab_str(ab, "GetProcessHeap:\n");
+    ab_str(ab, "    mov eax, 1\n");
+    ab_str(ab, "    ret\n\n");
+
+    /* HeapAlloc(rcx=heap, edx=flags, r8=size) via sys_brk(12) with 16B header */
+    ab_str(ab, "HeapAlloc:\n");
+    ab_str(ab, "    push rbx\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    mov rbx, r8\n");
+    ab_str(ab, "    add rbx, 31\n");
+    ab_str(ab, "    and rbx, -16\n");
+    ab_str(ab, "    mov rax, [rel __mtm_brk_cur]\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jnz .ha_have\n");
+    ab_str(ab, "    mov eax, 12\n");
+    ab_str(ab, "    xor edi, edi\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    mov [rel __mtm_brk_cur], rax\n");
+    ab_str(ab, ".ha_have:\n");
+    ab_str(ab, "    mov r9, rax\n");
+    ab_str(ab, "    lea rdi, [rax + rbx]\n");
+    ab_str(ab, "    mov eax, 12\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    cmp rax, rdi\n");
+    ab_str(ab, "    jb .ha_fail\n");
+    ab_str(ab, "    mov [rel __mtm_brk_cur], rax\n");
+    ab_str(ab, "    sub rbx, 16\n");
+    ab_str(ab, "    mov [r9], rbx\n");
+    ab_str(ab, "    lea rax, [r9 + 16]\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    pop rbx\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, ".ha_fail:\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    pop rbx\n");
+    ab_str(ab, "    ret\n\n");
+
+    /* HeapReAlloc(rcx=heap, edx=flags, r8=ptr, r9=new_size) */
+    ab_str(ab, "HeapReAlloc:\n");
+    ab_str(ab, "    push rbx\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    push rsi\n");
+    ab_str(ab, "    push r12\n");
+    ab_str(ab, "    mov r12, r8\n");
+    ab_str(ab, "    mov rbx, r9\n");
+    ab_str(ab, "    mov r8, r9\n");
+    ab_str(ab, "    call HeapAlloc\n");
+    ab_str(ab, "    test r12, r12\n");
+    ab_str(ab, "    jz .hra_done\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jz .hra_done\n");
+    ab_str(ab, "    mov rcx, [r12 - 16]\n");
+    ab_str(ab, "    cmp rcx, rbx\n");
+    ab_str(ab, "    jbe .hra_cp\n");
+    ab_str(ab, "    mov rcx, rbx\n");
+    ab_str(ab, ".hra_cp:\n");
+    ab_str(ab, "    mov rdi, rax\n");
+    ab_str(ab, "    mov rsi, r12\n");
+    ab_str(ab, "    rep movsb\n");
+    ab_str(ab, ".hra_done:\n");
+    ab_str(ab, "    pop r12\n");
+    ab_str(ab, "    pop rsi\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    pop rbx\n");
+    ab_str(ab, "    ret\n\n");
+
+    ab_str(ab, "HeapFree:\n");
+    ab_str(ab, "    mov eax, 1\n");
+    ab_str(ab, "    ret\n\n");
+
+    /* GetStdHandle(ecx): -10->0, -12->2, else 1 */
+    ab_str(ab, "GetStdHandle:\n");
+    ab_str(ab, "    cmp ecx, -10\n");
+    ab_str(ab, "    je .gsh_in\n");
+    ab_str(ab, "    cmp ecx, -12\n");
+    ab_str(ab, "    je .gsh_err\n");
+    ab_str(ab, "    mov eax, 1\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, ".gsh_in:\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, ".gsh_err:\n");
+    ab_str(ab, "    mov eax, 2\n");
+    ab_str(ab, "    ret\n\n");
+
+    /* CreateFileA(rcx=path, edx=access, ...) */
+    ab_str(ab, "CreateFileA:\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    push rsi\n");
+    ab_str(ab, "    mov rdi, rcx\n");
+    ab_str(ab, "    xor esi, esi\n");
+    ab_str(ab, "    test edx, 0x40000000\n");
+    ab_str(ab, "    jz .cfa_rd\n");
+    ab_str(ab, "    mov esi, 0x241\n");
+    ab_str(ab, ".cfa_rd:\n");
+    ab_str(ab, "    mov edx, 0x1A4\n");
+    ab_str(ab, "    mov eax, 2\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jns .cfa_ok\n");
+    ab_str(ab, "    mov rax, -1\n");
+    ab_str(ab, ".cfa_ok:\n");
+    ab_str(ab, "    pop rsi\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    ret\n\n");
+
+    /* ReadFile(rcx=fd, rdx=buf, r8d=count, r9=&nread) */
+    ab_str(ab, "ReadFile:\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    push rsi\n");
+    ab_str(ab, "    push r9\n");
+    ab_str(ab, "    mov rdi, rcx\n");
+    ab_str(ab, "    mov rsi, rdx\n");
+    ab_str(ab, "    mov edx, r8d\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    pop r9\n");
+    ab_str(ab, "    pop rsi\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    js .rf_err\n");
+    ab_str(ab, "    test r9, r9\n");
+    ab_str(ab, "    jz .rf_ok\n");
+    ab_str(ab, "    mov dword [r9], eax\n");
+    ab_str(ab, ".rf_ok:\n");
+    ab_str(ab, "    mov eax, 1\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, ".rf_err:\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    ret\n\n");
+
+    /* WriteFile(rcx=fd, rdx=buf, r8d=count, r9=&nwritten) */
+    ab_str(ab, "WriteFile:\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    push rsi\n");
+    ab_str(ab, "    push r9\n");
+    ab_str(ab, "    mov rdi, rcx\n");
+    ab_str(ab, "    mov rsi, rdx\n");
+    ab_str(ab, "    mov edx, r8d\n");
+    ab_str(ab, "    mov eax, 1\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    pop r9\n");
+    ab_str(ab, "    pop rsi\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    js .wf_err\n");
+    ab_str(ab, "    test r9, r9\n");
+    ab_str(ab, "    jz .wf_ok\n");
+    ab_str(ab, "    mov dword [r9], eax\n");
+    ab_str(ab, ".wf_ok:\n");
+    ab_str(ab, "    mov eax, 1\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, ".wf_err:\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    ret\n\n");
+
+    /* CloseHandle(rcx=fd) */
+    ab_str(ab, "CloseHandle:\n");
+    ab_str(ab, "    cmp rcx, 3\n");
+    ab_str(ab, "    jl .ch_ok\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    mov rdi, rcx\n");
+    ab_str(ab, "    mov eax, 3\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, ".ch_ok:\n");
+    ab_str(ab, "    mov eax, 1\n");
+    ab_str(ab, "    ret\n\n");
+
+    /* GetCommandLineA() */
+    ab_str(ab, "GetCommandLineA:\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    push rsi\n");
+    ab_str(ab, "    cmp byte [rel __mtm_cmdline_init], 0\n");
+    ab_str(ab, "    jnz .gcl_done\n");
+    ab_str(ab, "    mov byte [rel __mtm_cmdline_init], 1\n");
+    ab_str(ab, "    lea rdi, [rel __mtm_cmdline]\n");
+    ab_str(ab, "    mov r8, [rel __mtm_argc]\n");
+    ab_str(ab, "    mov r9, [rel __mtm_argv]\n");
+    ab_str(ab, "    xor r10, r10\n");
+    ab_str(ab, ".gcl_arg:\n");
+    ab_str(ab, "    cmp r10, r8\n");
+    ab_str(ab, "    jge .gcl_end\n");
+    ab_str(ab, "    test r10, r10\n");
+    ab_str(ab, "    jz .gcl_nosp\n");
+    ab_str(ab, "    mov byte [rdi], 32\n");
+    ab_str(ab, "    inc rdi\n");
+    ab_str(ab, ".gcl_nosp:\n");
+    ab_str(ab, "    mov rsi, [r9 + r10*8]\n");
+    ab_str(ab, ".gcl_cp:\n");
+    ab_str(ab, "    mov al, [rsi]\n");
+    ab_str(ab, "    test al, al\n");
+    ab_str(ab, "    jz .gcl_next\n");
+    ab_str(ab, "    mov [rdi], al\n");
+    ab_str(ab, "    inc rsi\n");
+    ab_str(ab, "    inc rdi\n");
+    ab_str(ab, "    jmp .gcl_cp\n");
+    ab_str(ab, ".gcl_next:\n");
+    ab_str(ab, "    inc r10\n");
+    ab_str(ab, "    jmp .gcl_arg\n");
+    ab_str(ab, ".gcl_end:\n");
+    ab_str(ab, "    mov byte [rdi], 0\n");
+    ab_str(ab, ".gcl_done:\n");
+    ab_str(ab, "    lea rax, [rel __mtm_cmdline]\n");
+    ab_str(ab, "    pop rsi\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    ret\n\n");
+
+    /* GetEnvironmentVariableA(rcx=name, rdx=buf, r8d=size) */
+    ab_str(ab, "GetEnvironmentVariableA:\n");
+    ab_str(ab, "    mov r9, [rel __mtm_envp]\n");
+    ab_str(ab, "    test r9, r9\n");
+    ab_str(ab, "    jz .gev_none\n");
+    ab_str(ab, ".gev_loop:\n");
+    ab_str(ab, "    mov r10, [r9]\n");
+    ab_str(ab, "    test r10, r10\n");
+    ab_str(ab, "    jz .gev_none\n");
+    ab_str(ab, "    mov r11, rcx\n");
+    ab_str(ab, "    push r10\n");
+    ab_str(ab, ".gev_cmp:\n");
+    ab_str(ab, "    mov al, [r11]\n");
+    ab_str(ab, "    test al, al\n");
+    ab_str(ab, "    jz .gev_eq\n");
+    ab_str(ab, "    cmp al, [r10]\n");
+    ab_str(ab, "    jne .gev_next\n");
+    ab_str(ab, "    inc r11\n");
+    ab_str(ab, "    inc r10\n");
+    ab_str(ab, "    jmp .gev_cmp\n");
+    ab_str(ab, ".gev_eq:\n");
+    ab_str(ab, "    cmp byte [r10], 61\n");
+    ab_str(ab, "    jne .gev_next\n");
+    ab_str(ab, "    pop rax\n");
+    ab_str(ab, "    inc r10\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, ".gev_cp:\n");
+    ab_str(ab, "    mov cl, [r10 + rax]\n");
+    ab_str(ab, "    test cl, cl\n");
+    ab_str(ab, "    jz .gev_term\n");
+    ab_str(ab, "    lea r11d, [eax + 1]\n");
+    ab_str(ab, "    cmp r11d, r8d\n");
+    ab_str(ab, "    jae .gev_term\n");
+    ab_str(ab, "    mov [rdx + rax], cl\n");
+    ab_str(ab, "    inc eax\n");
+    ab_str(ab, "    jmp .gev_cp\n");
+    ab_str(ab, ".gev_term:\n");
+    ab_str(ab, "    test r8d, r8d\n");
+    ab_str(ab, "    jz .gev_ret\n");
+    ab_str(ab, "    mov byte [rdx + rax], 0\n");
+    ab_str(ab, ".gev_ret:\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, ".gev_next:\n");
+    ab_str(ab, "    pop r10\n");
+    ab_str(ab, "    add r9, 8\n");
+    ab_str(ab, "    jmp .gev_loop\n");
+    ab_str(ab, ".gev_none:\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    ret\n\n");
+
+    /* CreateProcessA(rcx=app, rdx=cmdline, ..., [rsp+80]=pi) via fork(57)+execve(59) */
+    ab_str(ab, "CreateProcessA:\n");
+    ab_str(ab, "    push rbx\n");
+    ab_str(ab, "    push r12\n");
+    ab_str(ab, "    mov r12, rdx\n");
+    ab_str(ab, "    mov rbx, [rsp + 96]\n");
+    ab_str(ab, "    mov eax, 57\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    js .cp_fail\n");
+    ab_str(ab, "    jz .cp_child\n");
+    ab_str(ab, "    test rbx, rbx\n");
+    ab_str(ab, "    jz .cp_ok\n");
+    ab_str(ab, "    mov [rbx], rax\n");
+    ab_str(ab, "    mov qword [rbx + 8], 0\n");
+    ab_str(ab, ".cp_ok:\n");
+    ab_str(ab, "    mov eax, 1\n");
+    ab_str(ab, "    pop r12\n");
+    ab_str(ab, "    pop rbx\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, ".cp_child:\n");
+    ab_str(ab, "    sub rsp, 32\n");
+    ab_str(ab, "    lea rax, [rel __mtm_sh_path]\n");
+    ab_str(ab, "    mov [rsp], rax\n");
+    ab_str(ab, "    lea rax, [rel __mtm_sh_flag]\n");
+    ab_str(ab, "    mov [rsp + 8], rax\n");
+    ab_str(ab, "    mov [rsp + 16], r12\n");
+    ab_str(ab, "    mov qword [rsp + 24], 0\n");
+    ab_str(ab, "    lea rdi, [rel __mtm_sh_path]\n");
+    ab_str(ab, "    mov rsi, rsp\n");
+    ab_str(ab, "    mov rdx, [rel __mtm_envp]\n");
+    ab_str(ab, "    mov eax, 59\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    mov edi, 127\n");
+    ab_str(ab, "    mov eax, 60\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, ".cp_fail:\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    pop r12\n");
+    ab_str(ab, "    pop rbx\n");
+    ab_str(ab, "    ret\n\n");
+
+    /* WaitForSingleObject(rcx=pid, edx=ms) via wait4(61) */
+    ab_str(ab, "WaitForSingleObject:\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    push rsi\n");
+    ab_str(ab, "    sub rsp, 16\n");
+    ab_str(ab, "    mov dword [rsp], 0\n");
+    ab_str(ab, "    mov rdi, rcx\n");
+    ab_str(ab, "    mov rsi, rsp\n");
+    ab_str(ab, "    xor edx, edx\n");
+    ab_str(ab, "    xor r10d, r10d\n");
+    ab_str(ab, "    mov eax, 61\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    mov eax, dword [rsp]\n");
+    ab_str(ab, "    shr eax, 8\n");
+    ab_str(ab, "    and eax, 255\n");
+    ab_str(ab, "    mov dword [rel __mtm_last_exit], eax\n");
+    ab_str(ab, "    add rsp, 16\n");
+    ab_str(ab, "    pop rsi\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    ret\n\n");
+
+    /* GetExitCodeProcess(rcx=pid, rdx=&code) */
+    ab_str(ab, "GetExitCodeProcess:\n");
+    ab_str(ab, "    mov eax, dword [rel __mtm_last_exit]\n");
+    ab_str(ab, "    test rdx, rdx\n");
+    ab_str(ab, "    jz .gec_ok\n");
+    ab_str(ab, "    mov dword [rdx], eax\n");
+    ab_str(ab, ".gec_ok:\n");
+    ab_str(ab, "    mov eax, 1\n");
+    ab_str(ab, "    ret\n\n");
+
+    ab_str(ab, "GetFileAttributesA:\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    push rsi\n");
+    ab_str(ab, "    sub rsp, 152\n");
+    ab_str(ab, "    mov rdi, rcx\n");
+    ab_str(ab, "    mov rsi, rsp\n");
+    ab_str(ab, "    mov eax, 4\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    js .gfa_err\n");
+    ab_str(ab, "    mov eax, dword [rsp + 24]\n");
+    ab_str(ab, "    and eax, 0xF000\n");
+    ab_str(ab, "    cmp eax, 0x4000\n");
+    ab_str(ab, "    jne .gfa_file\n");
+    ab_str(ab, "    mov eax, 16\n");
+    ab_str(ab, "    jmp .gfa_ret\n");
+    ab_str(ab, ".gfa_file:\n");
+    ab_str(ab, "    mov eax, 128\n");
+    ab_str(ab, "    jmp .gfa_ret\n");
+    ab_str(ab, ".gfa_err:\n");
+    ab_str(ab, "    mov eax, -1\n");
+    ab_str(ab, ".gfa_ret:\n");
+    ab_str(ab, "    add rsp, 152\n");
+    ab_str(ab, "    pop rsi\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    ret\n\n");
+
+    ab_str(ab, "DeleteFileA:\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    mov rdi, rcx\n");
+    ab_str(ab, "    mov eax, 87\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    setns al\n");
+    ab_str(ab, "    movzx eax, al\n");
+    ab_str(ab, "    ret\n\n");
+
+    ab_str(ab, "CreateDirectoryA:\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    push rsi\n");
+    ab_str(ab, "    mov rdi, rcx\n");
+    ab_str(ab, "    mov esi, 0x1ED\n");
+    ab_str(ab, "    mov eax, 83\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    pop rsi\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    setns al\n");
+    ab_str(ab, "    movzx eax, al\n");
+    ab_str(ab, "    ret\n\n");
+
+    ab_str(ab, "RemoveDirectoryA:\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    mov rdi, rcx\n");
+    ab_str(ab, "    mov eax, 84\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    setns al\n");
+    ab_str(ab, "    movzx eax, al\n");
+    ab_str(ab, "    ret\n\n");
+
+    ab_str(ab, "MoveFileA:\n");
+    ab_str(ab, "    push rdi\n");
+    ab_str(ab, "    push rsi\n");
+    ab_str(ab, "    mov rdi, rcx\n");
+    ab_str(ab, "    mov rsi, rdx\n");
+    ab_str(ab, "    mov eax, 82\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    pop rsi\n");
+    ab_str(ab, "    pop rdi\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    setns al\n");
+    ab_str(ab, "    movzx eax, al\n");
+    ab_str(ab, "    ret\n\n");
+
+    ab_str(ab, "GetCurrentProcessId:\n");
+    ab_str(ab, "    mov eax, 39\n");
+    ab_str(ab, "    syscall\n");
+    ab_str(ab, "    ret\n\n");
+
+    ab_str(ab, "CopyFileA:\n");
+    ab_str(ab, "Sleep:\n");
+    ab_str(ab, "GetLastError:\n");
+    ab_str(ab, "FindNextFileA:\n");
+    ab_str(ab, "FindClose:\n");
+    ab_str(ab, "CreatePipe:\n");
+    ab_str(ab, "SetHandleInformation:\n");
+    ab_str(ab, "TerminateProcess:\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    ret\n\n");
+
+    ab_str(ab, "FindFirstFileA:\n");
+    ab_str(ab, "    mov rax, -1\n");
+    ab_str(ab, "    ret\n\n");
+
+    ab_str(ab, "section .data\n");
+    ab_str(ab, "__mtm_sh_path: db '/bin/sh', 0\n");
+    ab_str(ab, "__mtm_sh_flag: db '-c', 0\n");
+    ab_str(ab, "section .bss\n");
+    ab_str(ab, "__mtm_brk_cur: resq 1\n");
+    ab_str(ab, "__mtm_argc: resq 1\n");
+    ab_str(ab, "__mtm_argv: resq 1\n");
+    ab_str(ab, "__mtm_envp: resq 1\n");
+    ab_str(ab, "__mtm_last_exit: resd 1\n");
+    ab_str(ab, "__mtm_cmdline_init: resb 1\n");
+    ab_str(ab, "__mtm_cmdline: resb 8192\n");
+}
+
+unsafe function line_starts_with(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
+    let n: i32 = str_len(lit);
+    if (len < n) { return 0; }
+    return tokens::buf_eq_lit(buf, off, n, lit);
+}
+
+unsafe function line_ends_with(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
+    let n: i32 = str_len(lit);
+    if (len < n) { return 0; }
+    return tokens::buf_eq_lit(buf, off + len - n, n, lit);
+}
+
+unsafe function find_sub_in_line(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
+    let n: i32 = str_len(lit);
+    if (n <= 0 || len < n) { return -1; }
+    let i: i32 = 0;
+    while (i <= len - n) {
+        if (tokens::buf_eq_lit(buf, off + i, n, lit) != 0) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+unsafe function emit_line_strip_ptr(ab: pointer(AsmBuf), buf: pointer(byte), off: i32, len: i32): void {
+    let i: i32 = 0;
+    while (i < len) {
+        if (i + 5 <= len && tokens::buf_eq_lit(buf, off + i, 5, " ptr ") != 0) {
+            ab_ch(ab, 32);
+            i = i + 5;
+        } else {
+            ab_ch(ab, cast(i32, dereference(buf + (off + i))));
+            i = i + 1;
+        }
+    }
+    ab_ch(ab, 10);
+}
+
+unsafe function convert_masm_to_linux_nasm(src_ab: pointer(AsmBuf), out_ab: pointer(AsmBuf), is_lib: i32): void {
+    ab_str(out_ab, "bits 64\ndefault rel\n");
+    let buf: pointer(byte) = src_ab.data;
+    let total: i32 = src_ab.len;
+    let pos: i32 = 0;
+    while (pos < total) {
+        let start: i32 = pos;
+        while (pos < total && cast(i32, dereference(buf + pos)) != 10) {
+            pos = pos + 1;
+        }
+        let llen: i32 = pos - start;
+        if (pos < total) { pos = pos + 1; }
+        if (llen > 0 && cast(i32, dereference(buf + (start + llen - 1))) == 13) {
+            llen = llen - 1;
+        }
+
+        if (llen == 0) {
+            ab_ch(out_ab, 10);
+            continue;
+        }
+        if (tokens::buf_eq_lit(buf, start, llen, "END") != 0) {
+            continue;
+        }
+        if (tokens::buf_eq_lit(buf, start, llen, "    .data") != 0) {
+            ab_str(out_ab, "section .data\n");
+            continue;
+        }
+        if (tokens::buf_eq_lit(buf, start, llen, "    .code") != 0) {
+            ab_str(out_ab, "section .text\n");
+            continue;
+        }
+        if (line_starts_with(buf, start, llen, "EXTERN ") != 0) {
+            let colon: i32 = find_sub_in_line(buf, start, llen, ":");
+            let sym_len: i32 = llen - 7;
+            if (colon > 7) { sym_len = colon - 7; }
+            if (is_lib == 0 && is_linux_shim_sym(buf, start + 7, sym_len) != 0) {
+                continue;
+            }
+            ab_str(out_ab, "extern ");
+            ab_span(out_ab, buf, start + 7, sym_len);
+            ab_ch(out_ab, 10);
+            continue;
+        }
+        if (line_starts_with(buf, start, llen, "PUBLIC ") != 0) {
+            ab_str(out_ab, "global ");
+            ab_span(out_ab, buf, start + 7, llen - 7);
+            ab_ch(out_ab, 10);
+            continue;
+        }
+        if (line_ends_with(buf, start, llen, " PROC") != 0) {
+            ab_span(out_ab, buf, start, llen - 5);
+            ab_str(out_ab, ":\n");
+            continue;
+        }
+        if (line_ends_with(buf, start, llen, " ENDP") != 0) {
+            continue;
+        }
+        if (line_starts_with(buf, start, llen, "    lea ") != 0) {
+            let comma: i32 = find_sub_in_line(buf, start, llen, ", ");
+            if (comma > 0 && comma + 2 < llen && cast(i32, dereference(buf + (start + comma + 2))) != 91) {
+                ab_span(out_ab, buf, start, comma + 2);
+                ab_str(out_ab, "[rel ");
+                ab_span(out_ab, buf, start + comma + 2, llen - (comma + 2));
+                ab_str(out_ab, "]\n");
+                continue;
+            }
+        }
+        let db_pos: i32 = find_sub_in_line(buf, start, llen, " DB ");
+        if (db_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
+            let dup_pos: i32 = find_sub_in_line(buf, start, llen, " DUP(0)");
+            if (dup_pos > db_pos) {
+                ab_span(out_ab, buf, start, db_pos);
+                ab_str(out_ab, ": times ");
+                ab_span(out_ab, buf, start + db_pos + 4, dup_pos - (db_pos + 4));
+                ab_str(out_ab, " db 0\n");
+            } else {
+                ab_span(out_ab, buf, start, db_pos);
+                ab_str(out_ab, ": db ");
+                ab_span(out_ab, buf, start + db_pos + 4, llen - (db_pos + 4));
+                ab_ch(out_ab, 10);
+            }
+            continue;
+        }
+        let dq_pos: i32 = find_sub_in_line(buf, start, llen, " DQ ");
+        if (dq_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
+            ab_span(out_ab, buf, start, dq_pos);
+            ab_str(out_ab, ": dq ");
+            ab_span(out_ab, buf, start + dq_pos + 4, llen - (dq_pos + 4));
+            ab_ch(out_ab, 10);
+            continue;
+        }
+        emit_line_strip_ptr(out_ab, buf, start, llen);
+    }
+    if (is_lib == 0) {
+        emit_linux_win64_shims(out_ab);
+    }
+}
+
 public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                                 tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool),
                                 prog: i32, is_lib: i32, mod_idx: i32, unit_idx: i32,
@@ -8995,6 +9666,15 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     ab_str(out_ab, "    .code\n\n");
     ab_span(out_ab, body_ab.data, 0, body_ab.len);
     ab_str(out_ab, "END\n");
+    if (g_linux_x64 != 0) {
+        let nasm_ab: AsmBuf;
+        asm_buf_init(address(nasm_ab));
+        convert_masm_to_linux_nasm(out_ab, address(nasm_ab), is_lib);
+        free(out_ab.data);
+        out_ab.data = nasm_ab.data;
+        out_ab.len = nasm_ab.len;
+        out_ab.cap = nasm_ab.cap;
+    }
     if (sr == null) {
         struct_reg_free(address(local_sr));
     }
