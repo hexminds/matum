@@ -296,13 +296,20 @@ static int find_tatum_tool(const char *env_name, const char *exe_name,
         if (file_exists(out))
             return 1;
     }
-    /* 探测常见相对开发目录（..\tatum\build-release\bin\Release 等） */
+    /* 优先级：ENV > sibling > PATH > 相对开发目录（优先 Ninja 单配置 build/release/bin） */
+    if (tool_on_path(exe_name, out, out_size))
+        return 1;
     const char *rel_dirs[] = {
-        "..\\tatum\\build-release\\bin\\Release",
+        "..\\tatum\\build\\release\\bin",
+        "..\\tatum\\build\\bin",
         "..\\tatum\\build-release\\bin",
+        "..\\tatum\\build-release\\bin\\Release",
         "..\\tatum\\build\\bin\\Release",
-        "..\\..\\tatum\\build-release\\bin\\Release",
-        "..\\..\\tatum\\build-release\\bin"
+        "..\\tatum\\build\\debug\\bin",
+        "..\\..\\tatum\\build\\release\\bin",
+        "..\\..\\tatum\\build\\bin",
+        "..\\..\\tatum\\build-release\\bin",
+        "..\\..\\tatum\\build-release\\bin\\Release"
     };
     for (int i = 0; i < (int)(sizeof(rel_dirs) / sizeof(rel_dirs[0])); i++) {
         char cand[PATH_BUF];
@@ -312,7 +319,7 @@ static int find_tatum_tool(const char *env_name, const char *exe_name,
             return 1;
         }
     }
-    return tool_on_path(exe_name, out, out_size);
+    return 0;
 }
 
 static int write_tatum_batch_many(const char *bat_file, const char *tatum_exe,

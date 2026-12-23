@@ -174,16 +174,20 @@ try {
     if ($Toolchain -eq "tatum") {
         $TatumExe = $env:MATUM_TATUM
         if (-not $TatumExe) {
+            $cmd = Get-Command tatum.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $TatumExe = $cmd.Source }
+        }
+        if (-not $TatumExe) {
+            $parentDir = Split-Path -Parent $Root
             foreach ($cand in @(
-                (Join-Path (Split-Path -Parent $Root) "tatum\build-release\bin\Release\tatum.exe"),
-                (Join-Path (Split-Path -Parent $Root) "tatum\build-release\bin\tatum.exe"),
-                (Join-Path (Split-Path -Parent $Root) "tatum\build\bin\Release\tatum.exe")
+                (Join-Path $parentDir "tatum\build\release\bin\tatum.exe"),
+                (Join-Path $parentDir "tatum\build\bin\tatum.exe"),
+                (Join-Path $parentDir "tatum\build-release\bin\tatum.exe"),
+                (Join-Path $parentDir "tatum\build-release\bin\Release\tatum.exe"),
+                (Join-Path $parentDir "tatum\build\bin\Release\tatum.exe"),
+                (Join-Path $parentDir "tatum\build\debug\bin\tatum.exe")
             )) {
                 if (Test-Path -LiteralPath $cand) { $TatumExe = $cand; break }
-            }
-            if (-not $TatumExe) {
-                $cmd = Get-Command tatum.exe -ErrorAction SilentlyContinue
-                if ($cmd) { $TatumExe = $cmd.Source }
             }
         }
         $TatumLinkExe = $env:MATUM_TATUM_LINK
