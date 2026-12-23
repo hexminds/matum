@@ -16,7 +16,7 @@ param(
     [switch]$NoClean,
     [switch]$Debug,
     [ValidateSet("msvc", "tatum")]
-    [string]$Toolchain = "msvc",
+    [string]$Toolchain = "tatum",
     [ValidateSet("l1", "l2", "all")]
     [string]$Mode = "l1",
     [string]$OutDir = "bootstrap"

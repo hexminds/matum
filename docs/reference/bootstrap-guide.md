@@ -1,10 +1,10 @@
 ---
 title: Matum 自举指南
 doc_id: REF-BOOTSTRAP
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-23
 source_of_truth: false
 ---
 
@@ -47,11 +47,14 @@ git config core.hooksPath .githooks
 仓库根目录的 `bootstrap.ps1` 封装了完整的自动化自举流程：
 
 ```powershell
-# 仅执行 L2 多模块自举（12 模块固定点校验）
-.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2
+# 仅执行 L2 多模块自举（12 模块固定点校验；工具链默认 tatum）
+.\bootstrap.ps1 -NoClean -Mode l2
 
 # 同时执行 L2（12 模块）与 L1（matumc.mtm）双固定点校验
-.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode all
+.\bootstrap.ps1 -NoClean -Mode all
+
+# 如需改用 MSVC（ml64/link）工具链，显式指定：
+.\bootstrap.ps1 -NoClean -Toolchain msvc -Mode l2
 ```
 
 **判定标准**：脚本退出码为 `0`，且终端打印 `native L2 bootstrap OK (12 modules)` 与 `l2_stage2.asm[0..11] == l2_stage3.asm[0..11]`。最终自举编译器位于 `bootstrap\l2_stage3.exe`。
@@ -72,7 +75,7 @@ git config core.hooksPath .githooks
 
 ### 步骤 2：Stage 0 → Stage 1（首次用 C 编译器编译 Matum 编译器）
 
-设置工具链为 `tatum`，用 `build\matumc.exe` 解析包清单 `compiler/matum.toml` 并编译全部 12 个模块，生成 `l2_stage1.exe`：
+设置工具链为 `tatum`（默认值，可省略；如需 MSVC 改为 `msvc`），用 `build\matumc.exe` 解析包清单 `compiler/matum.toml` 并编译全部 12 个模块，生成 `l2_stage1.exe`：
 
 ```powershell
 $env:MATUM_TOOLCHAIN = "tatum"

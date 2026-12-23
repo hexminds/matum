@@ -443,7 +443,7 @@ int masm_assemble_link_many(const char **asm_files, int asm_count, const char *e
 
     const char *tc = getenv("MATUM_TOOLCHAIN");
     int script_ok = 0;
-    if (tc && _stricmp(tc, "tatum") == 0) {
+    if (!(tc && _stricmp(tc, "msvc") == 0)) {
         char tatum_exe[PATH_BUF];
         char tatum_link_exe[PATH_BUF];
         if (!find_tatum_tool("MATUM_TATUM", "tatum.exe", NULL,

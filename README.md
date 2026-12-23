@@ -86,11 +86,11 @@ python tools/setup_hooks.py           # or: python tools/setup_hooks.py --check
 ### 4. Self-Hosting Bootstrap
 
 ```powershell
-# Two-stage fixed-point bootstrap using default MSVC toolchain
+# Two-stage fixed-point bootstrap using the default Tatum toolchain
 .\bootstrap.ps1
 
-# Two-stage fixed-point bootstrap using Tatum toolchain
-.\bootstrap.ps1 -NoClean -Toolchain tatum
+# Two-stage fixed-point bootstrap using the MSVC toolchain
+.\bootstrap.ps1 -NoClean -Toolchain msvc
 ```
 
 ---
