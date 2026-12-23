@@ -61,6 +61,10 @@ if(MSVC)
     target_compile_definitions(matumc PRIVATE _CRT_SECURE_NO_WARNINGS)
 else()
     target_compile_options(matumc PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    # 严格 C11（CMAKE_C_EXTENSIONS OFF）下 glibc 不暴露 POSIX 的 strdup 声明。
+    # _XOPEN_SOURCE=700 会推导出 _POSIX_C_SOURCE=200809L，使 strdup 在 <string.h>
+    # 中可见；feature test macro 必须在编译器命令行定义才能早于所有系统头生效。
+    target_compile_definitions(matumc PRIVATE _XOPEN_SOURCE=700)
 endif()
 
 if(WIN32)
