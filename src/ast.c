@@ -908,6 +908,7 @@ void enum_registry_register(ASTNode *enum_decl) {
 
     EnumDef *def = &g_enum_defs[g_enum_count++];
     def->name = strdup(enum_decl->enum_name);
+    def->template_decl = enum_decl;
     def->variant_count = enum_decl->enum_variant_count;
     def->variant_names = (char **)malloc(sizeof(char *) * def->variant_count);
     def->variant_values = (int *)malloc(sizeof(int) * def->variant_count);
@@ -1256,6 +1257,9 @@ void ast_free(ASTNode *node) {
         case AST_ENUM_VARIANT:
             free(node->enum_name);
             free(node->value);
+            for (i = 0; i < node->arg_count; i++)
+                ast_free(node->args[i]);
+            free(node->args);
             break;
 
         case AST_FIELD_ACCESS:
@@ -1492,6 +1496,27 @@ char *generic_struct_instantiate(TypeAliasDef *def, const TypeArg *args, int arg
     return mangled;
 }
 
+char *generic_enum_instantiate(EnumDef *def, const TypeArg *args, int arg_count) {
+    if (!def || !def->template_decl || arg_count != def->param_count)
+        return NULL;
+    char *mangled = generic_mangled_name(def->name, args, arg_count);
+    if (!mangled)
+        return NULL;
+    if (enum_registry_lookup(mangled) != NULL)
+        return mangled;
+
+    ASTNode *inst = ast_clone_subst(def->template_decl, args, arg_count);
+    if (!inst) {
+        free(mangled);
+        return NULL;
+    }
+    free(inst->enum_name);
+    inst->enum_name = strdup(mangled);
+    enum_registry_register(inst);
+    ast_free(inst);
+    return mangled;
+}
+
 void type_alias_reset(void) {
     for (int i = 0; i < g_type_alias_count; i++)
         type_alias_def_free(&g_type_aliases[i]);
@@ -1704,6 +1729,12 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
         case AST_ENUM_VARIANT:
             n->enum_name = safe_strdup(node->enum_name);
             n->value = safe_strdup(node->value);
+            if (node->arg_count > 0) {
+                n->arg_count = node->arg_count;
+                n->args = (ASTNode **)malloc(sizeof(ASTNode *) * node->arg_count);
+                for (i = 0; i < node->arg_count; i++)
+                    n->args[i] = ast_clone_subst(node->args[i], args, argc);
+            }
             break;
 
         case AST_FIELD_ACCESS:

@@ -678,6 +678,43 @@ static ASTNode *parse_enum_decl(Parser *p) {
     ASTNode *decl = ast_new_enum_decl(name->literal);
     decl->line = name->line;
 
+    /* 泛型类型参数表 (T1, T2, ...)（ADR-0037），与 type 别名语法一致 */
+    int saved = p->type_param_count;
+    int tp_count = 0;
+    char **tp_names = NULL;
+    if (current(p)->type == TOK_LPAREN) {
+        advance(p); /* 吞掉 ( */
+        if (current(p)->type != TOK_RPAREN) {
+            tp_names = (char **)malloc(sizeof(char *) * PARSER_MAX_TYPE_PARAMS);
+            for (;;) {
+                Token *tp = expect(p, TOK_IDENT, "type parameter name");
+                if (!tp || tp->type != TOK_IDENT)
+                    break;
+                if (parser_type_param_index(p, tp->literal) >= 0) {
+                    diag_error(p->path, tp->line, 0,
+                               "duplicate type parameter '%s'", tp->literal);
+                    p->had_error = 1;
+                }
+                if (tp_count < PARSER_MAX_TYPE_PARAMS) {
+                    tp_names[tp_count++] = strdup(tp->literal);
+                    parser_push_type_param(p, tp->literal);
+                } else {
+                    diag_error(p->path, tp->line, 0, "too many type parameters");
+                    p->had_error = 1;
+                }
+                if (current(p)->type != TOK_COMMA)
+                    break;
+                advance(p);
+            }
+        }
+        expect(p, TOK_RPAREN, ")");
+    }
+    if (tp_count > 0)
+        ast_enum_set_type_params(decl, tp_names, tp_count);
+    for (int i = 0; i < tp_count; i++)
+        free(tp_names[i]);
+    free(tp_names);
+
     expect(p, TOK_LBRACE, "{");
 
     int next_value = 0;
@@ -712,7 +749,47 @@ static ASTNode *parse_enum_decl(Parser *p) {
             }
         }
 
+        int variant_index = decl->enum_variant_count;
         ast_enum_add_variant(decl, variant_name->literal, value);
+
+        /* 变体负载 (T1, T2, ...)（ADR-0037） */
+        if (current(p)->type == TOK_LPAREN) {
+            advance(p); /* 吞掉 ( */
+            int pc = 0, pcap = 0;
+            VarType *ptypes = NULL;
+            char **pstruct = NULL;
+            if (current(p)->type != TOK_RPAREN) {
+                for (;;) {
+                    char *sname = NULL;
+                    VarType t = parse_type_spec_with_struct(p, &sname);
+                    if (t == TYPE_VOID) {
+                        diag_error(p->path, variant_name->line, 0,
+                                   "payload type cannot be 'void'");
+                        p->had_error = 1;
+                    }
+                    if (pc >= pcap) {
+                        pcap = pcap ? pcap * 2 : 4;
+                        ptypes = (VarType *)realloc(ptypes,
+                            sizeof(VarType) * (size_t)pcap);
+                        pstruct = (char **)realloc(pstruct,
+                            sizeof(char *) * (size_t)pcap);
+                    }
+                    ptypes[pc] = t;
+                    pstruct[pc] = sname;
+                    pc++;
+                    if (current(p)->type != TOK_COMMA)
+                        break;
+                    advance(p);
+                }
+            }
+            expect(p, TOK_RPAREN, ")");
+            ast_enum_set_variant_payload(decl, variant_index, ptypes, pstruct, pc);
+            for (int i = 0; i < pc; i++)
+                free(pstruct[i]);
+            free(pstruct);
+            free(ptypes);
+        }
+
         next_value = value + 1;
 
         if (current(p)->type == TOK_COMMA) {
@@ -727,6 +804,7 @@ static ASTNode *parse_enum_decl(Parser *p) {
     }
 
     expect(p, TOK_RBRACE, "}");
+    parser_pop_type_params(p, saved);
     enum_registry_register(decl);
     return decl;
 }
@@ -1107,6 +1185,14 @@ static ASTNode *parse_primary(Parser *p) {
                 return call;
             }
 
+            /* 带负载枚举变体构造: Enum::Variant(args)（ADR-0037） */
+            if (result->type == AST_ENUM_VARIANT) {
+                result->args = args;
+                result->arg_count = arg_count;
+                free(base_name);
+                return result;
+            }
+
             /* 普通函数调用 */
             ast_free(result);
             ASTNode *call = at_line(ast_new_func_call(base_name, args, arg_count),
@@ -1477,12 +1563,51 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
             return TYPE_VOID;
         }
 
-        int is_enum = enum_registry_lookup(name) != NULL;
+        EnumDef *edef = enum_registry_lookup(name);
+        if (edef) {
+            if (edef->param_count > 0) {
+                if (current(p)->type == TOK_LPAREN) {
+                    TypeArg *args = NULL;
+                    int arg_count = 0;
+                    parse_type_arg_list(p, &args, &arg_count);
+                    char *inst_name = generic_enum_instantiate(edef, args, arg_count);
+                    free_type_args(&args, arg_count);
+                    free(name);
+                    if (!inst_name) {
+                        diag_error(p->path, first->line, 0,
+                                   "enum '%s' expects %d type argument(s), got %d",
+                                   first->literal, edef->param_count, arg_count);
+                        p->had_error = 1;
+                        if (struct_name_out)
+                            *struct_name_out = NULL;
+                        return TYPE_VOID;
+                    }
+                    if (struct_name_out)
+                        *struct_name_out = inst_name;
+                    else
+                        free(inst_name);
+                    return TYPE_ENUM;
+                }
+                diag_error(p->path, first->line, 0,
+                           "enum '%s' requires %d type argument(s)",
+                           first->literal, edef->param_count);
+                p->had_error = 1;
+                free(name);
+                if (struct_name_out)
+                    *struct_name_out = NULL;
+                return TYPE_VOID;
+            }
+            if (struct_name_out)
+                *struct_name_out = name;
+            else
+                free(name);
+            return TYPE_ENUM;
+        }
         if (struct_name_out)
             *struct_name_out = name;
         else
             free(name);
-        return is_enum ? TYPE_ENUM : TYPE_STRUCT;
+        return TYPE_STRUCT;
     }
 
     diag_error(p->path, current(p)->line, 0, "expected type, got '%s'", current(p)->literal);

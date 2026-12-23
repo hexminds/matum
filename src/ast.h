@@ -442,8 +442,11 @@ typedef struct {
     int payload_offset;  /* 负载 union 偏移（判别位之后对齐） */
     int payload_size;    /* union 大小 = max 各变体负载大小 */
     int payload_align;   /* union 对齐 = max 各变体负载对齐 */
+    ASTNode *template_decl; /* 泛型模板 AST（借用，属程序 AST，注册表不拥有） */
 } EnumDef;
 
+/* 实例化参数化 enum，返回具体枚举名（mangled）；失败返回 NULL。 */
+char *generic_enum_instantiate(EnumDef *def, const TypeArg *args, int arg_count);
 void enum_registry_register(ASTNode *enum_decl);
 EnumDef *enum_registry_lookup(const char *name);
 int enum_registry_variant_value(const char *enum_name, const char *variant_name);
