@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-23
@@ -31,6 +31,11 @@ source_of_truth: true
 
 | 目的 | 命令 |
 | --- | --- |
+| 跨平台构建 Debug（推荐，自动加载 MSVC 环境 + Ninja preset） | `python tools/build.py` |
+| 跨平台构建 Release | `python tools/build.py -c release` |
+| 跨平台构建 Debug + Release | `python tools/build.py -c both` |
+| 跨平台构建并跑测试（Windows） | `python tools/build.py -c release --test` |
+| 清理指定 preset 目录并重建 | `python tools/build.py -c debug --clean` |
 | 构建（Debug）+ 跑全部测试 | `.\build.ps1` |
 | 构建 Release | `.\build.ps1 -Release` |
 | 只构建 | `.\build.ps1 -SkipTest` |
@@ -45,7 +50,7 @@ source_of_truth: true
 | 文档站点生成 | `python tools/gen_docs_site.py`（产物在 `docs/site/`，不入库） |
 | 提示音 | `python tools/notify.py --type done`（`attention` / `fail`） |
 
-构建产物固定在 `build/matumc.exe`（Debug 与 Release 同名，CMake 的 `RUNTIME_OUTPUT_DIRECTORY` 已统一）。测试报告写在 `tests/test_reports/{results.json,report.html}`（gitignore）。
+构建产物：使用 `python tools/build.py`（`CMakePresets.json`）时固定在 `build/debug/matumc[.exe]` 与 `build/release/matumc[.exe]`（Windows/Linux 统一 Ninja 单配置扁平布局）；使用旧版 `.\build.ps1` 时固定在 `build/matumc.exe`。测试报告写在 `tests/test_reports/{results.json,report.html}`（gitignore）。
 
 ## 3. 首次配置
 
