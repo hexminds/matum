@@ -1,0 +1,10 @@
+// tests/generics/err_payload_tagless_args.mtm - 对无负载变体带实参构造
+enum Shape {
+    Point,
+    Circle(i32)
+}
+
+function main(): i32 {
+    let p: Shape = Shape::Point(1);
+    return 0;
+}

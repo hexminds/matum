@@ -1,0 +1,10 @@
+// tests/generics/err_payload_infer_none.mtm - 无负载变体无法推断泛型实例
+enum Option(T) {
+    None,
+    Some(T)
+}
+
+function main(): i32 {
+    println(to_number(Option::None));
+    return 0;
+}

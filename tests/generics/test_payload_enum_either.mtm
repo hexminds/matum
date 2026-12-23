@@ -1,0 +1,14 @@
+// tests/generics/test_payload_enum_either.mtm - 泛型带负载枚举：双类型参数 + 多变体
+enum Either(T, U) {
+    Left(T),
+    Right(U)
+}
+
+function main(): i32 {
+    static_assert(size_of(Either(i32, i64)) == 16);
+    let l: Either(i32, i64) = Either::Left(42);
+    let r: Either(i32, i64) = Either::Right(7);
+    println(to_number(l));
+    println(to_number(r));
+    return 0;
+}

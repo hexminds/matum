@@ -1,0 +1,8 @@
+// tests/generics/err_payload_illegal_type.mtm - 非法负载类型
+enum Bad {
+    V(void)
+}
+
+function main(): i32 {
+    return 0;
+}

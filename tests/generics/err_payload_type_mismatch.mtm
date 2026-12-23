@@ -1,0 +1,10 @@
+// tests/generics/err_payload_type_mismatch.mtm - 负载类型不匹配
+enum Shape {
+    Point,
+    Circle(i32)
+}
+
+function main(): i32 {
+    let c: Shape = Shape::Circle(3.14);
+    return 0;
+}

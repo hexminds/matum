@@ -1,0 +1,10 @@
+// tests/generics/err_payload_arg_count.mtm - 构造实参个数不匹配
+enum Option(T) {
+    None,
+    Some(T)
+}
+
+function main(): i32 {
+    let s: Option(i32) = Option::Some(1, 2);
+    return 0;
+}

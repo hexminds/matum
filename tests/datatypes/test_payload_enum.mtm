@@ -1,0 +1,17 @@
+// test_payload_enum.mtm - 带负载枚举（非泛型）：判别位 + 负载联合布局与构造
+enum Shape {
+    Point,
+    Circle(i32),
+    Line(i32, i32)
+}
+
+function main(): i32 {
+    static_assert(size_of(Shape) == 12);
+    let p: Shape = Shape::Point;
+    let c: Shape = Shape::Circle(42);
+    let l: Shape = Shape::Line(7, 8);
+    print(to_number(p));
+    print(to_number(c));
+    print(to_number(l));
+    return 0;
+}

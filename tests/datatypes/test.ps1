@@ -225,6 +225,12 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "10`n30`n20"
     }
+    @{
+        Name     = "datatypes/test_payload_enum"
+        File     = "tests/datatypes/test_payload_enum.mtm"
+        Type     = "run"
+        ExpectOutput = "0`n1`n2"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Data Types"
