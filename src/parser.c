@@ -161,6 +161,8 @@ static void error_alias_dot(Parser *p, const char *left, const char *right, int 
 static int is_static_qualifier(const Parser *p, const ASTNode *n) {
     if (!n || n->type != AST_IDENT)
         return 0;
+    if (n->value && !strchr(n->value, '.'))
+        return 1;
     if (enum_registry_lookup(n->value))
         return 1;
     if (parser_is_import_alias(p, n->value))
@@ -423,6 +425,31 @@ static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out) {
         for (;;) {
             char *sname = NULL;
             VarType t = parse_type_spec_with_struct(p, &sname);
+            if (t == TYPE_STRUCT && sname) {
+                EnumDef *edef = enum_registry_lookup(sname);
+                if (!edef) {
+                    const char *dot = strchr(sname, '.');
+                    if (dot) {
+                        edef = enum_registry_lookup(dot + 1);
+                        if (!edef) {
+                            char *prefix = strndup(sname, (size_t)(dot - sname));
+                            if (prefix && parser_is_import_alias(p, prefix))
+                                t = TYPE_ENUM;
+                            free(prefix);
+                        }
+                    }
+                    else if (strcmp(sname, "AllocError") == 0 &&
+                             parser_is_import_alias(p, "core")) {
+                        t = TYPE_ENUM;
+                    }
+                    else if (strcmp(sname, "StringError") == 0 &&
+                             parser_is_import_alias(p, "core")) {
+                        t = TYPE_ENUM;
+                    }
+                }
+                if (edef)
+                    t = TYPE_ENUM;
+            }
             if (type_is_param(t) || type_is_param_ptr(t)) {
                 diag_error(p->path, current(p)->line, 0,
                            "type argument must be a concrete type");
@@ -1132,7 +1159,9 @@ static ASTNode *parse_primary(Parser *p) {
         while (current(p)->type == TOK_DOT ||
                (current(p)->type == TOK_SCOPE && is_static_qualifier(p, result))) {
             /* 检查是否是 enum 变体访问；具体枚举由 module.c 在命名空间解析后校验 */
-            if (result->type == AST_IDENT && enum_registry_lookup(result->value)) {
+            if (result->type == AST_IDENT &&
+                (enum_registry_lookup(result->value) ||
+                 current(p)->type == TOK_SCOPE)) {
                 advance(p); /* 吞掉 . 或 :: */
                 Token *variant = expect(p, TOK_IDENT, "variant name");
                 ASTNode *ev = at_line(ast_new_enum_variant(result->value,
@@ -1593,6 +1622,18 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
             return TYPE_VOID;
         }
 
+        if (parser_is_import_alias(p, "core") &&
+            (strcmp(name, "AllocError") == 0 || strcmp(name, "StringError") == 0 ||
+             strcmp(name, "core.AllocError") == 0 || strcmp(name, "core.StringError") == 0)) {
+            char *qualified = strchr(name, '.') ? strdup(name) : strdup(name);
+            if (struct_name_out)
+                *struct_name_out = qualified;
+            else
+                free(qualified);
+            free(name);
+            return TYPE_ENUM;
+        }
+
         /* type 别名（ADR-0028）：参数化别名需圆括号类型实参触发实例化；
          * 无参别名直接展开为目标类型。 */
         TypeAliasDef *alias = type_alias_lookup(name);
@@ -1637,6 +1678,11 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
         }
 
         EnumDef *edef = enum_registry_lookup(name);
+        if (!edef) {
+            const char *dot = strchr(name, '.');
+            if (dot)
+                edef = enum_registry_lookup(dot + 1);
+        }
         if (edef) {
             if (edef->param_count > 0) {
                 if (current(p)->type == TOK_LPAREN) {
@@ -1674,6 +1720,24 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
                 *struct_name_out = name;
             else
                 free(name);
+            return TYPE_ENUM;
+        }
+        if (current(p)->type == TOK_LPAREN) {
+            TypeArg *args = NULL;
+            int arg_count = 0;
+            parse_type_arg_list(p, &args, &arg_count);
+            char *inst_name = generic_mangled_name(name, args, arg_count);
+            free_type_args(&args, arg_count);
+            free(name);
+            if (!inst_name) {
+                if (struct_name_out)
+                    *struct_name_out = NULL;
+                return TYPE_VOID;
+            }
+            if (struct_name_out)
+                *struct_name_out = inst_name;
+            else
+                free(inst_name);
             return TYPE_ENUM;
         }
         if (struct_name_out)

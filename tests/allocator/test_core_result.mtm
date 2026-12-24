@@ -1,0 +1,13 @@
+// TC-0131 red/green: core Result + AllocError
+module app;
+
+import "core";
+
+function main(): i32 {
+    let r: Result(i32, AllocError) = Result::Ok(41);
+    println(match r {
+        Ok(v) => v,
+        Err(_) => 0
+    });
+    return 0;
+}

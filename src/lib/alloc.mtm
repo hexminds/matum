@@ -6,14 +6,10 @@
 // 隔离）中的同名字段覆盖。
 
 module alloc;
-
-type Result(T, E) = struct {
-    ok: T;
-    error: E;
-};
+import "core";
 
 trait Allocator {
-    function alloc_raw(size: usize, align: usize): Result(pointer(byte), i32);
+    function alloc_raw(size: usize, align: usize): Result(pointer(byte), core::AllocError);
     function free_raw(p: pointer(byte), size: usize, align: usize): void;
 }
 
@@ -30,22 +26,17 @@ export struct Arena {
     state: pointer(ArenaState);
 }
 
-export unsafe function alloc_raw(a: Arena, size: usize, align: usize): Result(pointer(byte), i32) {
+export unsafe function alloc_raw(a: Arena, size: usize, align: usize): Result(pointer(byte), core::AllocError) {
     let st: pointer(ArenaState) = a.state;
-    let r: Result(pointer(byte), i32);
-    r.ok = null;
-    r.error = 1;
     let cur: usize = st.cursor;
     let al: usize = align;
     if (al == 0) { al = 1; }
     let aligned: usize = cur + ((al - (cur % al)) % al);
     if (aligned + size > st.cap) {
-        return r;
+        return Result::Err(core::AllocError::OUT_OF_MEMORY);
     }
     st.cursor = aligned + size;
-    r.ok = st.base + aligned;
-    r.error = 0;
-    return r;
+    return Result::Ok(st.base + aligned);
 }
 
 export unsafe function free_raw(a: Arena, p: pointer(byte), size: usize, align: usize): void {
@@ -76,17 +67,22 @@ export unsafe function vec_push[T, A: Allocator](v: pointer(VecCore), a: A, x: T
         let new_cap: usize = v.capacity;
         if (new_cap == 0) { new_cap = 16; }
         while (new_cap < v.length + es) { new_cap = new_cap * 2; }
-        let r: Result(pointer(byte), i32) = alloc_raw(a, new_cap, ea);
-        if (r.error != 0) { return 0; }
+        let r: Result(pointer(byte), core::AllocError) = alloc_raw(a, new_cap, ea);
+        let rnull: pointer(byte) = null;
+        let rptr: pointer(byte) = match r {
+            Ok(p) => p,
+            Err(_) => rnull
+        };
+        if (rptr == null) { return 0; }
         if (v.data != null) {
             let i: usize = 0;
             while (i < v.length) {
-                dereference(r.ok + i) = dereference(v.data + i);
+                dereference(rptr + i) = dereference(v.data + i);
                 i = i + 1;
             }
             free_raw(a, v.data, v.capacity, v.align);
         }
-        v.data = r.ok;
+        v.data = rptr;
         v.capacity = new_cap;
         v.align = ea;
     }

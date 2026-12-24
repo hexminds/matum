@@ -1660,6 +1660,8 @@ static EnumDef *resolve_payload_enum_variant(GenCtx *cx, ASTNode *node,
             int k = type_param_index(pt);
             if (k < 0 || k >= base->param_count) continue;
             ASTNode *arg = node->args[j];
+            if (arg && arg->type == AST_NULL)
+                continue;
             VarType at = expr_type_cx(cx, arg);
             const char *an = expr_struct_name_cx(cx, arg);
             if (at == TYPE_VOID) { consistent = 0; break; }
@@ -1735,6 +1737,8 @@ static EnumDef *resolve_payload_enum_variant(GenCtx *cx, ASTNode *node,
                              def->variant_payload_struct_names[vidx])
             ? def->variant_payload_struct_names[vidx][j] : NULL;
         ASTNode *arg = node->args[j];
+        if (arg && arg->type == AST_NULL && type_is_pointer(expected))
+            continue;
         if (!enum_payload_type_match(expected, ename,
                                      expr_type_cx(cx, arg), expr_struct_name_cx(cx, arg))) {
             char msg[192];

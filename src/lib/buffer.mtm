@@ -19,6 +19,8 @@
 //    library-level policy checked in reserve(), not a codegen limit
 //    (overflow helpers detect wraparound at 2^64 in memory.mtm).
 
+import "core";
+
 // ---- UTF-8 validation (strict; port of sys_string.c) ----
 // Returns STRING_OK() when p[0..n) is valid UTF-8, otherwise an error code.
 // On STRING_ERR_INVALID_UTF8 the failing byte index is stored through
@@ -95,6 +97,21 @@ unsafe function utf8_validate(p: pointer(byte), n: usize,
         return STRING_ERR_INVALID_UTF8();
     }
     return STRING_OK();
+}
+
+export unsafe function utf8_validate_result(p: pointer(byte), n: usize,
+                                           error_offset: pointer(usize)): Result(usize, StringError) {
+    let code: int = utf8_validate(p, n, error_offset);
+    if (code == STRING_OK()) {
+        return Result::Ok(n);
+    }
+    if (code == STRING_ERR_INVALID_ARGUMENT()) {
+        return Result::Err(StringError::INVALID_ARGUMENT);
+    }
+    if (code == STRING_ERR_INVALID_UTF8()) {
+        return Result::Err(StringError::INVALID_UTF8);
+    }
+    return Result::Err(StringError::INVALID_ARGUMENT);
 }
 
 // ---- ByteBuffer: owned, growable byte storage ----

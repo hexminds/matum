@@ -14,6 +14,84 @@
 #include "platform/platform.h"
 #include "platform/rom8086/rom8086.h"
 
+static void pre_register_imported_enums(const char *source, const char *source_path,
+                                        int depth) {
+    if (!source || depth > 32)
+        return;
+
+    Lexer *import_lexer = lexer_new(source, source_path);
+    int import_token_count = 0;
+    Token **import_tokens = lexer_tokenize(import_lexer, &import_token_count);
+    Parser *import_parser = parser_new(import_tokens, import_token_count, source_path);
+    ASTNode *import_ast = parser_parse_program(import_parser);
+    if (!import_parser->had_error && import_ast) {
+        for (int i = 0; i < import_ast->stmt_count; i++) {
+            ASTNode *stmt = import_ast->stmts[i];
+            if (stmt->type == AST_ENUM_DECL)
+                enum_registry_register(stmt);
+        }
+    }
+    ast_free(import_ast);
+    parser_free(import_parser);
+    for (int i = 0; i < import_token_count; i++)
+        token_free(import_tokens[i]);
+    free(import_tokens);
+    lexer_free(import_lexer);
+
+    const char *cursor = source;
+    while ((cursor = strstr(cursor, "import")) != NULL) {
+        const char *quote = strchr(cursor, '"');
+        if (!quote || quote - cursor > 20)
+            break;
+        quote++;
+        const char *end = strchr(quote, '"');
+        if (!end)
+            break;
+        size_t length = (size_t)(end - quote);
+        char name[1024];
+        if (length >= sizeof(name))
+            break;
+        memcpy(name, quote, length);
+        name[length] = '\0';
+
+        char imported_path[4096];
+        int found = 0;
+        for (int i = 0; i < module_search_path_count(); i++) {
+            const char *dir = module_search_path_at(i);
+            if (!dir)
+                continue;
+            snprintf(imported_path, sizeof(imported_path), "%s/%s.mtm", dir, name);
+            char *imported = read_file(imported_path);
+            if (!imported)
+                continue;
+            pre_register_imported_enums(imported, imported_path, depth + 1);
+            free(imported);
+            found = 1;
+            break;
+        }
+        if (!found) {
+            char sibling[4096];
+            const char *slash = strrchr(source_path, '/');
+            if (!slash)
+                slash = strrchr(source_path, '\\');
+            if (slash) {
+                size_t prefix = (size_t)(slash - source_path + 1);
+                if (prefix + length + 4 < sizeof(sibling)) {
+                    memcpy(sibling, source_path, prefix);
+                    memcpy(sibling + prefix, name, length);
+                    memcpy(sibling + prefix + length, ".mtm", 5);
+                    char *imported = read_file(sibling);
+                    if (imported) {
+                        pre_register_imported_enums(imported, sibling, depth + 1);
+                        free(imported);
+                    }
+                }
+            }
+        }
+        cursor = end + 1;
+    }
+}
+
 static void print_usage(const char *prog) {
     printf("matum compiler v0.0.1\n");
     printf("Usage: %s [options] <input." MATUM_SRC_EXT ">\n", prog);
@@ -827,6 +905,7 @@ int main(int argc, char **argv) {
             return 1;
         }
 
+        pre_register_imported_enums(runtime_source, runtime_path, 0);
         int runtime_had_error = 0;
         runtime_ast = parse_source_to_ast(runtime_source, runtime_path,
                                           &runtime_had_error);
@@ -952,6 +1031,7 @@ int main(int argc, char **argv) {
         ast_free(runtime_ast);
         return build_ok ? 0 : 1;
     } else {
+        pre_register_imported_enums(source, input_file, 0);
         Lexer *lex = lexer_new(source, input_file);
         int token_count;
         Token **tokens = lexer_tokenize(lex, &token_count);

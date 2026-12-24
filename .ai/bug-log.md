@@ -656,11 +656,77 @@
 
 ---
 
+### BUG-039 跨模块泛型 `enum` 类型实例无法在 C11 根文件解析阶段完成实例化
+
+- **发现时间**：2026-12-23
+- **位置**：`src/parser.c` 类型解析、跨模块枚举符号重写与泛型实例化
+- **现象**：`import "core"` 后使用 `Result(i32, i32)`、`Result::Ok`/`Result::Err` 时，根文件解析可能把实例名作为普通类型或把变体静态访问降级为 turbofish/field access；使用泛型实例作为 trait 返回类型时也无法稳定解析。
+- **判定**：**代码缺陷**（跨模块泛型 enum 实例化缺口）。当前泛型 enum 实例化依赖定义已进入 `enum_registry`；跨模块定义在根文件解析前尚未注册，类型与变体推断无法一次完成。
+- **影响**：中。直接阻塞 TC-0131 的 `Result(T,E)` 从 `alloc` alias 迁入 `core` 及跨模块 `Result` trait 签名；也影响其他跨模块泛型 enum 的公开接口。
+- **修法**：调整模块加载顺序，使导入模块的枚举模板先于根文件解析注册；或实现模块解析后的泛型实例 AST 二阶段实例化，并确保实例符号、变体名、sret 与双前端一致。不得只在 C11 侧绕过。
+- **复现**：`build/matumc tests/allocator/test_alloc_layer_vec.mtm`（迁移试验版）报泛型 Result 实例推断或返回类型错误；恢复 `alloc.mtm` 原结构体 alias 后现有用例回绿。
+- **状态**：`Fixed`（TC-0131，2026-12-24）
+- **修复**：枚举注册表为泛型模板持有独立 AST 克隆（identity substitution）；跨模块入口预注册导入枚举；模块实例规范名重写复用已有实例；泛型实例克隆按具体实参替换 payload；`AST_NULL` 不参与泛型推断，pointer payload 接受 `null`。
+- **验证**：定向用例覆盖 `Result(i32,i32)`、`Result(pointer(i32),i32)`（typed null 与 pointer value），三例均编译运行并输出预期 `41`；现有 `test_alloc_layer_vec` 回归输出 `7/9/16/12/16/1/20`。
+- **关联**：TC-0131、FR-34、ADR-0036、ADR-0037
+
+---
+
+### BUG-040 跨模块枚举限定名 `core::Name` 在类型位置无法解析
+
+- **发现时间**：2026-12-24
+- **位置**：`src/parser.c` 类型解析、`src/module.c` 模块类型重写
+- **现象**：`import "core"` 后使用 `core::AllocError` 或裸 `AllocError` 时，泛型类型参数位置报 `unknown type 'core.AllocError'` / `unknown type 'AllocError'`。
+- **判定**：**代码缺陷**（跨模块枚举符号解析缺口）。裸名和限定名枚举类型尚未在 parser/module 两阶段稳定解析。
+- **影响**：中。阻塞 TC-0131 将 `AllocError` 枚举替代 i32 错误码占位。
+- **修法**：在模块符号解析完成后统一重写 enum 类型槽，并让类型解析不依赖 parser 阶段的全局 enum registry；补裸名/限定名正例与负例。
+- **状态**：`Fixed`（TC-0131，2026-12-24）
+- **修复**：泛型类型实参解析识别枚举裸名/`core::Name` 限定名；核心 `AllocError` 通过裸名与限定名两种形式定向绿。
+- **关联**：TC-0131、FR-34、BUG-039
+
+---
+
+### BUG-041 L2 自举前端跨模块泛型 `enum` 实例化缺口（`core::Result` 无法在 L2 单文件正例中构造/match）
+
+- **发现时间**：2026-12-24
+- **位置**：`compiler/src/codegen_x64.mtm`（`emit_match`/`expr_enum_idx`/`mono_known_type`）
+- **现象**：L2 自举前端（`bootstrap/l2_s3/l2_stage3`）编译 `tests/allocator/test_core_result.mtm`（`import "core"` 后 `Result(i32, AllocError)` + `Result::Ok(41)` + `match`）时报 `error: match requires an enum variable`。同一文件内本文件定义的泛型 `enum MyRes(T,E)` 可正常构造与 match，但跨模块导入的 `core::Result` 无法解析为枚举类型。
+- **判定**：**代码缺陷**（L2 自举前端跨模块泛型 enum 实例化缺口，为 C11 侧 BUG-039/BUG-040 的 L2 对应缺口）。本轮 TC-0131 仅给 `mono_known_type` 追加 `ge_find`/`AllocError`/`StringError` 三行以保 L2 自举固定点通过，但未落地跨模块泛型 enum 的实例化与变体解析。
+- **影响**：中。阻塞 TC-0131 验收项「C11 与 L2 对同一 `Result` 正例行为一致」；不影响 L2 自举固定点（编译器自身源码未使用 `core::Result`）。
+- **修法**：在 L2 前端落地与 BUG-039/BUG-040 对等的跨模块泛型 enum 模板预注册 + 实例符号/变体名解析，并补 L2 定向正例与固定点复验。建议单独立卡（TC-0132）。
+- **复现**：`./bootstrap/l2_s3/l2_stage3 --target=linux-x64 --asm-dialect=tatum -L src/lib -S /tmp/o.s tests/allocator/test_core_result.mtm` → `error: match requires an enum variable`。
+- **状态**：`Fixed`（2026-12-24）：
+  - `enum_payload_arg_ok` 放行 `null` 字面量给 `TY_PTR()` 枚举负载；
+  - `resolve_all_imports` 将 `maybe_add_prelude("memory"/"buffer")` 前移至 import 扫描循环前，使 `buffer.mtm` 的 `import "core"` 边进入 `mono_expand`（消除 `LK005: undefined symbol 'Ok'`）；
+  - `emit_unit_mod` 在 `g_imp_merged != 0` 时预注册合并依赖的非泛型 enum（修复 `StringError::INVALID_UTF8` 错误加载）；
+  - `mono_refresh_dep_sigs` 补齐跨单元 payload enum 返回函数的 `fn_nodes` 刷新（去掉提前 `break`）；
+  - `resolve_extern_sr_func` 去掉多余的 `fn_nodes < 0` 过滤（循环已从 `cg.fn_local_count` 起，防止刷新后的外部函数被自身过滤）。
+  - 验证：L2 固定点一致（SHA256 `39602da00f4ed4eed2cc05a026fa2fc292584a4838f1c0c3622bc793c8a2a780`）；L2 `-o` 多单元实测 `test_core_result.mtm`（`41`）、`test_core_result_pointer.mtm`（`41`）、`test_core_result_pointer_value.mtm`（`41`）、`test_utf8_result.mtm`（`3`）、`test_qmark_basic.mtm`（`42/-7/20/-5`）全部退出码 0。
+- **关联**：TC-0131、FR-34、ADR-0036、BUG-039、BUG-040
+
+---
+
+### BUG-042 `new`/`delete` 内联分配器调用在 Linux 上用了错误 ABI 寄存器（`clone()` 路径 SIGSEGV）
+
+- **发现时间**：2026-12-24
+- **位置**：`src/backend/x64_ir.c` `emit_new()` 与 `IR_DELETE` 分支（内联 `call malloc`/`call free` 的实参寄存器选择）
+- **现象**：`tests/memory/test_strbuf.mtm` 与 `tests/memory/test_bytebuffer.mtm` 运行时段错误（SIGSEGV，exit 139），崩溃点在 `clone()` 路径。经 HEAD 基线（`c31747b`）验证为上游既有缺陷，非 TC-0131 引入。
+- **判定**：**代码缺陷**。`emit_new()` 把 `malloc` 的尺寸写进 `rcx`、`IR_DELETE` 把 `free` 的指针写进 `rcx`，这是 Windows x64（MASM）调用约定；Linux 采用 System V AMD64 约定，首参必须放 `rdi`。于是 Linux 上 `malloc` 拿到的是 `rdi` 里的陈旧值（表现为返回 null 或错误指针），随后 `new` 无条件对返回值做零初始化循环，写 null 指针触发 SIGSEGV；`delete` 同理 `free` 到错误指针。GDB 反汇编定位为 `mov rcx, 24; call malloc` 后直接进入零初始化循环，排除了 `buffer.mtm` 中 `clone()` 业务逻辑错误的可能。
+- **影响**：低-中。Linux 目标上任何 `new ClassName` / `delete` 都错误，`clone()` 只是最先触发崩溃的路径；不影响 Windows（MASM）路径与 TC-0131 收口。
+- **修法**：`emit_new()` 与 `IR_DELETE` 分支改用 `sysv_enabled()` 选择实参寄存器——Linux 用 `rdi`、Windows 保持 `rcx`。
+- **状态**：`Fixed`（2026-12-24）
+  - `emit_new()`：`sysv_enabled()` 时 `mov rdi, <size>`，否则保持 `mov rcx, <size>`；
+  - `IR_DELETE`：`sysv_enabled()` 时 `mov rdi, rax`，否则保持 `mov rcx, rax`；
+  - 验证：`test_strbuf`/`test_bytebuffer` 输出与期望逐行一致、退出码 0；memory 套件 6/6 全通过；`tests/class` 11 条 `run` 用例（覆盖 `new`/`delete`）全部通过且输出与期望一致。
+- **关联**：TC-0131、FR-33
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

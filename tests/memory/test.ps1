@@ -44,6 +44,12 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "65`n68`n65`n68`n65`n65`n68`n0`n3`n1`n0`n0"
     }
+    @{
+        Name     = "memory/test_utf8_result"
+        File     = "tests/memory/test_utf8_result.mtm"
+        Type     = "run"
+        ExpectOutput = "3"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Memory Kernel"

@@ -1,0 +1,17 @@
+module app;
+
+import "core";
+import "buffer";
+
+unsafe function main(): i32 {
+    let buf: byte[2];
+    buf[0] = 65;
+    buf[1] = 128;
+    let r: Result(usize, StringError) = utf8_validate_result(address(buf[0]), 2, null);
+    let code: i32 = match r {
+        Ok(v) => 0,
+        Err(_) => 3
+    };
+    println(code);
+    return 0;
+}

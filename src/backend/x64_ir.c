@@ -1567,7 +1567,10 @@ static void emit_intrinsic(EmitCtx *cx, const IrInstr *in) {
 static void emit_new(EmitCtx *cx, const IrInstr *in) {
     CodeBuf *cb = cx->cb;
     int sz = (int)in->imm;
-    buf_appendf(cb, "    mov rcx, %d\n", sz);
+    if (sysv_enabled())
+        buf_appendf(cb, "    mov rdi, %d\n", sz);
+    else
+        buf_appendf(cb, "    mov rcx, %d\n", sz);
     buf_append(cb, "    sub rsp, 32\n    call malloc\n    add rsp, 32\n");
     emit_store_scalar(cx, in->dst);
     int lab = g_extra_label++;
@@ -2169,7 +2172,10 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
             break;
         case IR_DELETE: {
             emit_load_scalar(cx, in->a);
-            buf_append(cb, "    mov rcx, rax\n");
+            if (sysv_enabled())
+                buf_append(cb, "    mov rdi, rax\n");
+            else
+                buf_append(cb, "    mov rcx, rax\n");
             buf_append(cb, "    sub rsp, 32\n    call free\n    add rsp, 32\n");
             break;
         }

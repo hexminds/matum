@@ -2003,6 +2003,13 @@ unsafe function enum_payload_arg_ok(cg: pointer(CodegenCtx), arg_idx: i32,
     let atag: i32 = expr_type_tag(cg, arg_idx, null);
     if (ptag == atag) { return 1; }
     if (enum_is_int_tag(ptag) != 0 && enum_is_int_tag(atag) != 0) { return 1; }
+    if (ptag == TY_PTR()) {
+        let anp: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg_idx);
+        if (anp != null && anp.kind == ast::AST_NUMBER() && anp.tok_idx >= 0 &&
+            tokens::buf_eq_lit(cg.src, tok_off(cg, anp.tok_idx), tok_len(cg, anp.tok_idx), "null") != 0) {
+            return 1;
+        }
+    }
     return 0;
 }
 
@@ -3695,7 +3702,6 @@ unsafe function resolve_extern_sr_func(cg: pointer(CodegenCtx), off: i32, len: i
     let i: i32 = cg.fn_local_count;
     while (i < cg.fn_count) {
         if (dereference(cg.fn_owner_sidx + i) < 0 &&
-            dereference(cg.fn_nodes + i) < 0 &&
             fn_name_eq(cg, i, off, len) != 0) {
             hit = i;
             hits = hits + 1;
@@ -7748,6 +7754,9 @@ unsafe function mono_known_type(cg: pointer(CodegenCtx), tok: i32): i32 {
     if (tokens::buf_eq_lit(cg.src, off, len, "String") != 0) { return 1; }
     if (find_struct(cg, off, len) >= 0) { return 1; }
     if (ga_find(cg.src, off, len) >= 0) { return 1; }
+    if (ge_find(cg.src, off, len) >= 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "AllocError") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "StringError") != 0) { return 1; }
     return 0;
 }
 
@@ -9142,11 +9151,17 @@ unsafe function mono_refresh_dep_sigs(cg: pointer(CodegenCtx), pool: pointer(ast
                     if (np.ptr_depth == 0) {
                         let rsidx: i32 = node_struct_idx(cg, np);
                         if (rsidx >= 0) { dereference(cg.fn_ret_sidx + fi) = rsidx; }
+                        else {
+                            let reidx: i32 = node_enum_idx(cg, np);
+                            if (reidx >= 0 && cg.en_total_size != null &&
+                                dereference(cg.en_total_size + reidx) > 4) {
+                                dereference(cg.fn_nodes + fi) = i;
+                            }
+                        }
                     }
                     dereference(cg.fn_ret_ptr_depth + fi) = np.ptr_depth;
                     dereference(cg.fn_ret_type + fi) = node_type_tag(cg, np);
                     dereference(cg.fn_ret_elem_size + fi) = node_base_elem_size(cg, np);
-                    break;
                 }
                 fi = fi + 1;
             }
@@ -9956,6 +9971,9 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
 
     /* ADR-0028 / TC-0099: 泛型实例展开。无泛型时返回原 src，固定点零影响。 */
     let orig_src: pointer(byte) = src;
+    /* BUG-041: 每单元编译前清空泛型 enum 模板/实例注册表，避免上一单元的残留
+     * 模板在 mono_expand 早退（本单元无泛型）时被误注册进本单元 en_offs。 */
+    ge_reset();
     let work_src: pointer(byte) = mono_expand(address(cg), src, mono_strlen(src), pool, prog, mod_idx, unit_idx);
     defer mono_free_ext(work_src, orig_src);
     cg.src = work_src;
@@ -10290,6 +10308,28 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
             }
         }
         cur = cp.next;
+    }
+
+    /* BUG-041: 跨模块泛型 enum 模板（gen_role=6）预注册进 en_offs，使
+     * Enum::Variant 构造表达式能经 find_enum_idx 找到模板并反推实例。 */
+    let ge_i: i32 = 0;
+    while (ge_i < g_ge_count) {
+        register_enum(address(cg), dereference(g_ge_node + ge_i));
+        ge_i = ge_i + 1;
+    }
+    /* BUG-041: 合并依赖后，将依赖单元的非泛型 enum 也注册进本单元 en_offs，
+     * 使 buffer.mtm 中的 StringError::INVALID_UTF8 可求值且跨单元 enum sret 可解析。 */
+    if (g_imp_merged != 0) {
+        let ei_m: i32 = 0;
+        while (ei_m < pool.count) {
+            let emp: pointer(ast::AstNode) = ast::ast_get(pool, ei_m);
+            if (emp != null && emp.kind == ast::AST_ENUM_DECL() && emp.gen_role != 6 && emp.tok_idx >= 0) {
+                if (find_enum_idx(address(cg), tok_off(address(cg), emp.tok_idx), tok_len(address(cg), emp.tok_idx)) < 0) {
+                    register_enum(address(cg), ei_m);
+                }
+            }
+            ei_m = ei_m + 1;
+        }
     }
 
     cg.fn_local_count = cg.fn_count;

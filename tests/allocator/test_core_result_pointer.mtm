@@ -1,0 +1,14 @@
+module app;
+
+import "core";
+
+function main(): i32 {
+    let r: Result(pointer(i32), i32) = Result::Ok(null);
+    let pn: pointer(i32) = null;
+    let p: pointer(i32) = match r {
+        Ok(v) => v,
+        Err(e) => pn
+    };
+    if (p == null) { println(41); }
+    return 0;
+}

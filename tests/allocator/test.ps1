@@ -98,6 +98,24 @@ $TestCases = @(
         Type         = "compile_error"
         ExpectErrors = "cannot infer type arguments for generic function"
     }
+    @{
+        Name         = "allocator/test_core_result"
+        File         = "tests/allocator/test_core_result.mtm"
+        Type         = "run"
+        ExpectOutput = "41"
+    }
+    @{
+        Name         = "allocator/test_core_result_pointer"
+        File         = "tests/allocator/test_core_result_pointer.mtm"
+        Type         = "run"
+        ExpectOutput = "41"
+    }
+    @{
+        Name         = "allocator/test_core_result_pointer_value"
+        File         = "tests/allocator/test_core_result_pointer_value.mtm"
+        Type         = "run"
+        ExpectOutput = "41"
+    }
 )
 
 return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Allocator trait v1 slice 1+2+3"

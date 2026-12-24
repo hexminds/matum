@@ -2,7 +2,8 @@
 //   L1 allocation primitives: alloc / realloc / dealloc
 //   L2 byte operations:       memory_copy / memory_move / memory_set / memory_compare
 //   L3 borrowed views:        Slice / Str / CStr (plain data, non-owning)
-//   L4 error model:           STRING_* error codes + StringResult
+// L4 error model:           legacy STRING_* codes + StringResult; new APIs
+//                           use core Result(T,E) and StringError
 //
 // Notes:
 //  - alloc/realloc return null on allocation failure; dealloc(null) is a no-op.

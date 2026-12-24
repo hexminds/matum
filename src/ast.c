@@ -898,6 +898,8 @@ static int g_enum_count = 0;
 static int g_enum_cap = 0;
 
 static void enum_def_free(EnumDef *def) {
+    ast_free(def->template_decl);
+    def->template_decl = NULL;
     free(def->name);
     for (int j = 0; j < def->variant_count; j++) {
         free(def->variant_names[j]);
@@ -973,7 +975,20 @@ void enum_registry_register(ASTNode *enum_decl) {
 
     EnumDef *def = &g_enum_defs[g_enum_count++];
     def->name = strdup(enum_decl->enum_name);
-    def->template_decl = enum_decl;
+    if (enum_decl->enum_type_param_count > 0) {
+        TypeArg *identity = (TypeArg *)calloc(
+            (size_t)enum_decl->enum_type_param_count, sizeof(TypeArg));
+        if (identity) {
+            for (int k = 0; k < enum_decl->enum_type_param_count; k++)
+                identity[k].type = type_make_param(k);
+            def->template_decl =
+                ast_clone_subst(enum_decl, identity,
+                                enum_decl->enum_type_param_count);
+            free(identity);
+        }
+    } else {
+        def->template_decl = ast_clone_subst(enum_decl, NULL, 0);
+    }
     def->variant_count = enum_decl->enum_variant_count;
     def->variant_names = (char **)malloc(sizeof(char *) * def->variant_count);
     def->variant_values = (int *)malloc(sizeof(int) * def->variant_count);
@@ -1041,6 +1056,21 @@ void enum_registry_register(ASTNode *enum_decl) {
     def->total_align = total_align;
     def->total_size = ((def->payload_offset + union_size + total_align - 1) & ~(total_align - 1));
     if (def->total_size < 4) def->total_size = 4;
+}
+
+void enum_registry_rename_instance(const char *from_name, const char *to_name) {
+    if (!from_name || !to_name)
+        return;
+    for (int i = 0; i < g_enum_count; i++) {
+        if (strcmp(g_enum_defs[i].name, from_name) == 0) {
+            char *next = strdup(to_name);
+            if (!next)
+                return;
+            free(g_enum_defs[i].name);
+            g_enum_defs[i].name = next;
+            return;
+        }
+    }
 }
 
 EnumDef *enum_registry_lookup(const char *name) {

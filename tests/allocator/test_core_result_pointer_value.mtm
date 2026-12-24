@@ -1,0 +1,16 @@
+module app;
+
+import "core";
+
+unsafe function main(): i32 {
+    let x: i32 = 41;
+    let px: pointer(i32) = address(x);
+    let r: Result(pointer(i32), i32) = Result::Ok(px);
+    let p: pointer(i32) = match r {
+        Ok(v) => v,
+        Err(e) => px
+    };
+    if (p == null) { println(0); return 0; }
+    println(dereference(p));
+    return 0;
+}

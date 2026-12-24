@@ -910,6 +910,31 @@ static void rewrite_type_slot(ModuleList *modules, int index, char **slot,
                               VarType *type, int update_kind, int line) {
     if (!slot || !*slot)
         return;
+    const char *instance_marker = strstr(*slot, "__T");
+    if (instance_marker) {
+        size_t base_len = (size_t)(instance_marker - *slot);
+        char *base_name = (char *)malloc(base_len + 1);
+        if (base_name) {
+            memcpy(base_name, *slot, base_len);
+            base_name[base_len] = '\0';
+            ModuleSymbol *base_symbol = NULL;
+            int base_result = resolve_type_symbol(modules, index, base_name,
+                                                  line, &base_symbol);
+            if (base_result == 1 && base_symbol && base_symbol->is_enum) {
+                char *canonical = concat_names(base_symbol->canonical, instance_marker);
+                if (canonical) {
+                    enum_registry_rename_instance(*slot, canonical);
+                    replace_name(slot, canonical);
+                    free(canonical);
+                    if (update_kind && type)
+                        *type = TYPE_ENUM;
+                }
+            }
+            free(base_name);
+            if (base_result == 1)
+                return;
+        }
+    }
     ModuleSymbol *symbol = NULL;
     int result = resolve_type_symbol(modules, index, *slot, line, &symbol);
     if (result < 0) {
