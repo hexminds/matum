@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.127
+version: 0.128
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-24
@@ -24,11 +24,12 @@ source_of_truth: true
 | 工作区状态 | **未提交**；TC-0130 文档/自举改动与此前待处理工作均保留在工作区 |
 | Linux 自举验证 | 默认 native `./bootstrap.sh --mode all` 退出码 0：L1 stage1/stage2 汇编 SHA256 均为 `562ab7a2226a055f06f83dbc2f38cac4eee1126f2d44ce5d6e20b1999d8c5e99`，L2 stage2/stage3 ELF SHA256 均为 `6b45cacea09a25ed7bd47c46ff3a0031fb7c437e4a4352f383993f253ea53cad`；`python3 tests/bootstrap_linux/test.py` 的 native 与 NASM 兼容路径均通过。未运行 Linux 全量测试或 macOS 验证 |
 | TC-0129 Linux C11 目标验证（2026-12-23T23:45:03+08:00） | `cmake --build build` 成功，编译器保留 `gp32`/`gp64` 两条既有未定义静态函数声明警告；`PATH="<Tatum bin>:$PATH" MATUM_COMPILER=build/matumc python3 tests/freestanding/test_linux.py` 通过 7 项检查，含 GCC C/SysV struct、String、栈回退与类方法 self 互操作；`./bootstrap.sh --mode l1` 退出码 0，L1 stage1/stage2 SHA256 均为 `562ab7a2226a055f06f83dbc2f38cac4eee1126f2d44ce5d6e20b1999d8c5e99`。extern struct 按值返回仍不支持；未运行 Linux 全量语言套件或 macOS |
-| Windows 全量测试（最近一次） | `.\test.ps1 -NoReport`：454/454（2026-12-21）；根 Windows bootstrap 与 L2 固定点证据见此前记录 |
+| Windows 全量测试（最近一次） | `.\test.ps1 -NoReport`：**500/500**（2026-12-24）；全部用例绿，含 allocator 17/17、memory 6/6 等定向套件 |
 | TC-0131 S4 部分迁移（2026-12-24） | CMake build 与 Linux L1 固定点通过；`core.mtm` 新增 `AllocError`/`StringError`，`alloc.mtm` 使用 `Result(pointer(byte), core::AllocError)`，`utf8_validate_result` 新 API通过；定向 allocator 正例 9/9、负例 8/8，memory 新用例与现有 views 用例通过。全量测试与 L2 双前端全量未跑，旧 API 全库迁移未完成 |
 | TC-0131 收尾复核（2026-12-24） | 文档门禁、版本锁与站点检查均通过；定向 allocator/memory 6 例通过；`./bootstrap.sh --mode l1` stage1/stage2 SHA256 均为 `562ab7a2226a055f06f83dbc2f38cac4eee1126f2d44ce5d6e20b1999d8c5e99`；未运行全量测试或 L2 固定点 |
 | TC-0131 续接验证（2026-12-24） | `./bootstrap.sh --mode l2` 与 `python3 tests/bootstrap_linux/test.py` 串行通过；L2 stage2/stage3 ELF64 SHA256 均为 `6b45cacea09a25ed7bd47c46ff3a0031fb7c437e4a4352f383993f253ea53cad`；脚本未保留可复用 l2_stage3，因此本轮未用该二进制跑定向套件。并行运行过的集成失败为产物竞争已串行消除；未运行全量语言套件 |
 | TC-0131 收口复核（2026-12-24，L2 双前端定向复验） | 用持久 `bootstrap/l2_s3/l2_stage3` 复验跨模块 `core::Result` 单文件正例：`./bootstrap/l2_s3/l2_stage3 -L src/lib -S /tmp/o.s tests/allocator/test_core_result.mtm` 报 `error: match requires an enum variable`，本文件内定义的泛型 enum 可正常构造/match——登记 BUG-041（L2 自举前端跨模块泛型 enum 实例化缺口，C11 侧 BUG-039/040 的 L2 对应缺口）。`test_strbuf`/`test_bytebuffer` 段错误经基线 `c31747b` 验证为上游既有缺陷，登记 BUG-042。两项均不属 TC-0131 stdlib 迁移范围，TC-0131 保持 Confirmed，建议 TC-0132 收口 BUG-041 |
+| TC-0131 全量收口（2026-12-24） | 旧 `memory`/`buffer` API 全库迁移完成；修复初始化可写全局被误发到只读 `.const` 段导致的运行时访问违例（新增 `emit_data_section` 后端接口改发 `.data`）；BUG-039/040/041/042 均转 Fixed（0 Open）；提交 `278d2cb`；L2 双前端固定点 `39602da0…` 一致 |
 
 > **TC-0110 C1 第六切片 SSA（String by-value + new/delete + 原子/易变内建）（ADR-0029，Accepted）。** 在 TC-0109「聚合类型」基础上，把 `--ssa` 双发射扩展到三类：**String by-value**（字符串字面量 `TYPE_STRING` 入 SSA 值白名单 + `__str_len`/`__str_slice` 内建 `IR_INTRINSIC`）、**`new`/`delete`**（`IR_NEW` → `new` 带结构体总大小 imm、`IR_DELETE` → `delete`）、**原子/易变内建**（`volatile_read`/`volatile_write`/`atomic_load`/`atomic_store` → `load_ind`/`store_ind` + `IRF_VOLATILE`/`IRF_ATOMIC` 标志、`atomic_fetch_add`/`atomic_exchange`/`atomic_cmpxchg` → `atomic_compare_exchange`、`memory_barrier`）。`ssa.c` 打印扩展 `IR_INTRINSIC`/`IR_DELETE`/`IR_ATOMIC_CMPXCHG` 渲染与 `IRF_VOLATILE`/`IRF_ATOMIC` 后缀，`irgen.c` 各类路径补 SSA 双发射；字符串/类实例本身仍内存驻留，普通函数 `String` 实参 by-value 传参与结构体 sret 仍不发射 SSA。`tests/ir_ssa/` 新增 `test_ssa_string`/`test_ssa_new_delete`/`test_ssa_atomic_volatile` 3 条，套件 **11/11 → 14/14**；`.\test.ps1 -NoReport` 全量 **451→454**（+3）；根 bootstrap 固定点 `stage1.asm` == `stage2.asm`（SHA256 `14553AE1…8DD047` 与 TC-0109 一致），L2 自举 12 模块固定点一致。未引入 phi、未改后端、未退役线性 IR、未做优化 pass、未改 L2 前端。参见路线图 C1 与 `.ai/task-cards/TC-0110-c1-irgen-ssa-string-newdelete-atomic.md`。
 

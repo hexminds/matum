@@ -2,7 +2,7 @@
 card_id: TC-0131
 title: Result 推广 S4：core 层迁移与错误码枚举化
 level: L3
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-23
 related_fr: [FR-33, FR-34]
@@ -81,7 +81,7 @@ L3：改变公开标准库落点与分配器返回类型，涉及语言模块可
 - 已新增跨模块泛型 enum 定向用例 `tests/allocator/test_core_result*.mtm`；C11 定向编译运行通过。
 - BUG-039 已修复：泛型模板 AST 独立持有且实例按实参替换 payload。
 - BUG-040 已修复：裸名/限定名 `AllocError` 与 `StringError` 枚举类型参数可解析。
-- 剩余工作：旧 `memory`/`buffer` API 全库迁移、L2 跨模块泛型 enum 实例化（BUG-041）、全量回归。
+- 剩余工作：无——旧 `memory`/`buffer` API 全库迁移、L2 跨模块泛型 enum 实例化（BUG-041）、全量回归均已完成（见下方收口记录）。
 
 - `2026-12-24`：BUG-039 与 BUG-040 均修复并转 Fixed；定向 i32/pointer/probe 与 bare/qualified `AllocError` 用例绿。
 - `2026-12-24`：`alloc.mtm` 改用 `Result(pointer(byte), core::AllocError)`；alloc 容器定向绿；全库迁移未完成，TC-0131 仍为 Confirmed。
@@ -89,3 +89,4 @@ L3：改变公开标准库落点与分配器返回类型，涉及语言模块可
 - `2026-12-24`：BUG-042 已修复并转 Fixed——根因在 `src/backend/x64_ir.c` 的 `emit_new()`/`IR_DELETE`：内联 `call malloc`/`call free` 的实参始终写入 `rcx`（Windows x64 约定），Linux 应采用 System V 的 `rdi`，导致 `malloc` 收到陈旧尺寸、`new` 对 null 指针零初始化而 SIGSEGV。改用 `sysv_enabled()` 选择 `rdi`/`rcx` 后，`test_strbuf`/`test_bytebuffer` 输出与期望一致、退出码 0；memory 套件 6/6 全通过；`tests/class` 11 条 `run` 用例（覆盖 `new`/`delete`）全部通过。BUG-042 已从 TC-0131 遗留项中消除；BUG-041 仍待 TC-0132 收口。
 
 - `2026-12-24`：BUG-041 已彻底修复并转 Fixed（0 Open bug）；L2 `-o` 多单元下 5/5 正例与 C11 逐行一致，`test_utf8_result.mtm` 输出 `3`，`L2 BOOTSTRAP FIXED-POINT OK`（`39602da0…`）。
+- `2026-12-24`：TC-0131 收口为 Done——旧 `memory`/`buffer` API 全库迁移完成（`memory.mtm` 移除 `StringResult`，`utf8_validate` 直返 `Result(usize, StringError)`）；修复初始化可写全局被误发到只读 `.const` 段导致的运行时访问违例（新增 `emit_data_section` 后端接口改发 `.data`）；全量 `.\test.ps1 -NoReport` **500/500**；代码提交 `278d2cb`；文档门禁/版本锁通过。BUG-039/040/041/042 均转 Fixed（0 Open）。
