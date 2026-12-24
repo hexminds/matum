@@ -2,7 +2,7 @@
 card_id: TC-0130
 title: Linux L1/L2 自举默认使用 Tatum 原生语法
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-23
 related_fr: [FR-23]
@@ -59,3 +59,5 @@ Linux 自举使用 GCC 构建 C11 stage0，并在 L1/L2 阶段默认通过 Tatum
 - 最新集成测试退出码为 0；native 与 NASM 兼容路径都通过。文档版本锁与 `git diff --check` 通过。
 - `check_docs.py` 仍报告 ADR-0028 与 `plan/status.md` 中两条原有断链；未扩大范围修复。Linux 全量运行套件与 macOS 验证未执行。
 - Windows 自举文件、TC-0129 的实现文件均未修改。
+
+- `2026-12-24`：TC-0130 收口为 Done——`check_docs.py` 0 error/0 warning（此前登记的两条既有断链已消失），`doc_version.py --check` 0 error，`gen_docs_site.py --check` 0 error（已重新生成站点消除过期 HTML），`git diff --check` 通过。Linux 全量语言套件与 macOS 验证仍未执行（本卡验收范围外，保留偏离记录）。
