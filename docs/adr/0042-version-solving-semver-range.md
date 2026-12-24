@@ -1,7 +1,7 @@
 ---
 title: ADR-0042 依赖版本求解与 SemVer 范围语义
 adr_id: ADR-0042
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-24
@@ -178,7 +178,7 @@ semver         := MAJOR "." MINOR "." PATCH [ "-" prerelease ]
   - 与 ADR-0019 的衔接：本 ADR 解禁 D5 中的「版本求解与 SemVer 范围语义」一项；**`matum.lock` 格式不变**（`version` 仍是精确 SemVer）。
   - 需同步的文档：`docs/07-traceability.md` FR-29 行（已同步本 ADR）；`docs/plan/roadmap.md` T-16 行的「版本求解未实现」在实现卡落地后再更新；`docs/plan/risks.md` 建议新增「本地 registry 镜像可被写入 → 求解结果受环境影响」条目（落地时登记，本 ADR 不预占 RISK 编号）。
   - 后续独立 ADR：依赖树递归；锁写入与 `--locked` / `--frozen`；HTTP registry 与签名。
-  - 实现卡（已批准，待开；L2/L3 各一）：`src/semver.c/h`（比较器 + 范围解析）、`src/resolve.c/h`（候选枚举 + 求解）、扩展 `src/depspec.c` 的 `version-req` 解析、扩展 `src/depverify.c` 的「锁版本是否满足约束」判定、CLI `--resolve`（只打印求解结果，不落盘）。
+  - 实现卡（已批准并开卡，状态 `Confirmed`，待实现）：**TC-0136**（`src/semver.c/h` 比较器 + 范围解析；扩展 `src/depspec.c` 的 `version-req` 解析）、**TC-0137**（`src/resolve.c/h` 候选枚举 + 求解；扩展 `src/depverify.c` 的「锁版本是否满足约束」判定；CLI `--resolve` 只打印不落盘）。
 
 ## 不变量合规检查
 
@@ -221,3 +221,4 @@ semver         := MAJOR "." MINOR "." PATCH [ "-" prerelease ]
 | --- | --- | --- |
 | 0.1 | 2026-12-24 | 初稿：冻结范围语法（D1）、SemVer 比较与预发布优先级（D2）、候选来源与枚举（D3）、三层求解算法（D4）、`*` 处置（D5）、冲突与不可满足（D6）、求解结果与锁的分工（D7）、诊断文案（D8）、非目标（D9）；状态 Proposed。 |
 | 0.1 | 2026-12-24 | funnyddq 批准 L3，状态转 Accepted。版本保持 0.1（新文档首次提交前不 bump）。 |
+| 0.2 | 2026-12-24 | 补记实现卡已开：「后果」段的实现卡清单细化为 TC-0136（SemVer 比较器与范围解析）与 TC-0137（求解器与 `--resolve`），状态 `Confirmed`、待实现；同步 `docs/plan/roadmap.md` T-16 行与 `docs/07-traceability.md` FR-29 行。 |

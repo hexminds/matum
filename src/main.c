@@ -9,6 +9,7 @@
 #include "checksum.h"
 #include "depverify.h"
 #include "fetch.h"
+#include "resolve.h"
 #include "codegen.h"
 #include "utils.h"
 #include "platform/platform.h"
@@ -119,6 +120,9 @@ static void print_usage(const char *prog) {
     printf("  --fetch               Resolve 'path:' dependencies in place and cache\n");
     printf("              'registry:' and 'git:' sources under .matum/deps\n");
     printf("              (ADR-0020 D1/D3/D4); requires --manifest\n");
+    printf("  --resolve             Resolve dependency versions (lock-first then\n");
+    printf("              constraint intersection) and print results read-only\n");
+    printf("              (ADR-0042 D3-D7); requires --manifest, never writes matum.lock\n");
     printf("  --registry <dir>      Local registry mirror root for 'registry:' deps;\n");
     printf("              overrides MATUM_REGISTRY and config registry_root\n");
     printf("  --lock <file>         Validate a matum.lock v1 file (format only);\n");
@@ -662,6 +666,7 @@ int main(int argc, char **argv) {
     const char *checksum_dir = NULL;
     const char *verify_lock = NULL;
     int fetch_deps_flag = 0;
+    int resolve_flag = 0;
     const char *registry_arg = NULL;
 
     for (int i = 1; i < argc; i++) {
@@ -700,6 +705,8 @@ int main(int argc, char **argv) {
             verify_lock = argv[++i];
         } else if (strcmp(argv[i], "--fetch") == 0) {
             fetch_deps_flag = 1;
+        } else if (strcmp(argv[i], "--resolve") == 0) {
+            resolve_flag = 1;
         } else if (strcmp(argv[i], "--registry") == 0) {
             if (i + 1 < argc) {
                 registry_arg = argv[++i];
@@ -750,6 +757,10 @@ int main(int argc, char **argv) {
     }
     if (fetch_deps_flag && !manifest_file) {
         fprintf(stderr, "error: --fetch requires --manifest <file>\n");
+        return 1;
+    }
+    if (resolve_flag && !manifest_file) {
+        fprintf(stderr, "error: --resolve requires --manifest <file>\n");
         return 1;
     }
 
@@ -810,6 +821,55 @@ int main(int argc, char **argv) {
                 manifest_free(&manifest);
                 return 1;
             }
+        }
+        if (resolve_flag) {
+            /* 只读输出（ADR-0042 D7）：不写 matum.lock，只打印选定结果。
+             * 锁优先路径读锁：显式 --lock > 默认 <manifest 目录>/matum.lock（存在才读）。 */
+            LockFile lock;
+            int have_lock = 0;
+            const char *effective_lock = lock_file;
+            char default_lock[1024];
+            if (!effective_lock) {
+                snprintf(default_lock, sizeof(default_lock), "%s", manifest_file);
+                char *slash = strrchr(default_lock, '\\');
+                char *slash2 = strrchr(default_lock, '/');
+                if (slash2 && (!slash || slash2 > slash))
+                    slash = slash2;
+                if (slash)
+                    snprintf(slash + 1,
+                             sizeof(default_lock) - (size_t)(slash + 1 - default_lock),
+                             "matum.lock");
+                else
+                    snprintf(default_lock, sizeof(default_lock), "matum.lock");
+                if (platform_path_kind(default_lock) == 2)
+                    effective_lock = default_lock;
+            }
+            if (effective_lock) {
+                if (!lockfile_parse(effective_lock, &lock)) {
+                    manifest_free(&manifest);
+                    return 1;
+                }
+                have_lock = 1;
+            }
+            /* registry 根优先级与 --fetch 相同（ADR-0020 D2）。 */
+            char registry_root[1024];
+            registry_root[0] = '\0';
+            if (registry_arg && *registry_arg)
+                snprintf(registry_root, sizeof(registry_root), "%s", registry_arg);
+            else if (getenv("MATUM_REGISTRY") && *getenv("MATUM_REGISTRY"))
+                snprintf(registry_root, sizeof(registry_root), "%s",
+                         getenv("MATUM_REGISTRY"));
+            else if (config_file)
+                read_config_registry_root(config_file, registry_root,
+                                          sizeof(registry_root));
+
+            int resolve_ok = resolve_deps(&manifest, have_lock ? &lock : NULL,
+                                          manifest_file,
+                                          registry_root[0] ? registry_root : NULL);
+            if (have_lock)
+                lockfile_free(&lock);
+            manifest_free(&manifest);
+            return resolve_ok ? 0 : 1;
         }
         if (!input_file) {
             if (!check_specs && !verify_lock && !fetch_deps_flag &&

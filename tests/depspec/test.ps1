@@ -13,6 +13,10 @@ if (-not $Compiler) {
     else { $Compiler = Join-Path $RootDir "matumc.exe" }
 }
 
+# 范围表达式（^ / ~ / >= / ||）解析属 C11 编译驱动层（TC-0136/0137，ADR-0042 C6 规定
+# 自举前端不参与、任务卡禁止改动 compiler/src/*.mtm）。自举前端 l2_stage3 仍只接受
+# 精确 semver 或 '*'，故所有范围相关用例带 SkipCompiler="l2_stage3"，在 L2 复验下跳过。
+
 # --- 错误路径：共享 runner 的 compile_error 断言（stderr 诊断匹配，字面量子串）
 # 素材行号固定：dependencies 在第 6 行（见 tests/depspec/*.toml 的统一头部）。
 $TestCases = @(
@@ -73,18 +77,46 @@ $TestCases = @(
         ExpectErrors = "registry_single.toml:6: error: invalid dependency spec 'registry:v1' for alias 'a': registry id must be of the form owner.name"
     }
     @{
-        Name     = "depspec/registry_range"
+        # ADR-0042 D1：build 元数据不在锁格式与范围语法内，明确拒绝
+        Name     = "depspec/registry_range_build"
+        SkipCompiler = "l2_stage3"
         File     = "tests/manifest/empty.mtm"
         Type     = "compile_error"
-        CompilerArgs = @("--manifest", "tests/depspec/registry_range.toml", "--check-specs")
-        ExpectErrors = "registry_range.toml:6: error: invalid dependency spec 'registry:acme.json@^1.2.3' for alias 'a': registry version must be an exact semver or '*'"
+        CompilerArgs = @("--manifest", "tests/depspec/registry_range_build.toml", "--check-specs")
+        ExpectErrors = "registry_range_build.toml:6: error: invalid dependency spec 'registry:acme.json@1.2.3+build' for alias 'a': registry version range is invalid: build metadata ('+') is not supported"
+    }
+    @{
+        # ADR-0042 D1：部分版本（缺段）一律拒绝，不做补零解释
+        Name     = "depspec/registry_range_partial"
+        SkipCompiler = "l2_stage3"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/depspec/registry_range_partial.toml", "--check-specs")
+        ExpectErrors = "registry_range_partial.toml:6: error: invalid dependency spec 'registry:acme.json@>=1.2' for alias 'a': registry version range is invalid: expected three-part version MAJOR.MINOR.PATCH"
+    }
+    @{
+        Name     = "depspec/registry_range_bad_op"
+        SkipCompiler = "l2_stage3"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/depspec/registry_range_bad_op.toml", "--check-specs")
+        ExpectErrors = "registry_range_bad_op.toml:6: error: invalid dependency spec 'registry:acme.json@^^1.2.3' for alias 'a': registry version range is invalid: expected a version like 1.2.3"
+    }
+    @{
+        Name     = "depspec/registry_range_dangling"
+        SkipCompiler = "l2_stage3"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/depspec/registry_range_dangling.toml", "--check-specs")
+        ExpectErrors = "registry_range_dangling.toml:6: error: invalid dependency spec 'registry:acme.json@>=1.2.3<' for alias 'a': registry version range is invalid: expected a version like 1.2.3"
     }
     @{
         Name     = "depspec/registry_two_part"
+        SkipCompiler = "l2_stage3"
         File     = "tests/manifest/empty.mtm"
         Type     = "compile_error"
         CompilerArgs = @("--manifest", "tests/depspec/registry_two_part.toml", "--check-specs")
-        ExpectErrors = "registry_two_part.toml:6: error: invalid dependency spec 'registry:acme.json@1.2' for alias 'a': registry version must be an exact semver or '*'"
+        ExpectErrors = "registry_two_part.toml:6: error: invalid dependency spec 'registry:acme.json@1.2' for alias 'a': registry version range is invalid: expected three-part version MAJOR.MINOR.PATCH"
     }
     @{
         Name     = "depspec/registry_at_twice"
@@ -168,6 +200,48 @@ $cliCases = @(
         ExpectOutput = "spec=a scheme=registry target=acme.json version=* rev=-"
     }
     @{
+        # ADR-0042 D1：范围表达式被接受，并打印归一化展开（^1.2.3 ≡ >=1.2.3, <2.0.0）
+        Name         = "depspec/registry_range"
+        SkipCompiler = "l2_stage3"
+        Args         = @("--manifest", "tests/depspec/registry_range.toml", "--check-specs")
+        ExpectOutput = "spec=a scheme=registry target=acme.json version=^1.2.3 rev=-`nrange=a req=^1.2.3 expanded=>=1.2.3,<2.0.0"
+    }
+    @{
+        # ^0.2.3 的上界是 0.3.0（不是 1.0.0）
+        Name         = "depspec/registry_range_caret_zero"
+        SkipCompiler = "l2_stage3"
+        Args         = @("--manifest", "tests/depspec/registry_range_caret_zero.toml", "--check-specs")
+        ExpectOutput = "spec=a scheme=registry target=acme.json version=^0.2.3 rev=-`nrange=a req=^0.2.3 expanded=>=0.2.3,<0.3.0"
+    }
+    @{
+        # ^0.0.3 退化为精确版本
+        Name         = "depspec/registry_range_caret_zz"
+        SkipCompiler = "l2_stage3"
+        Args         = @("--manifest", "tests/depspec/registry_range_caret_zz.toml", "--check-specs")
+        ExpectOutput = "spec=a scheme=registry target=acme.json version=^0.0.3 rev=-`nrange=a req=^0.0.3 expanded==0.0.3"
+    }
+    @{
+        # ~1.2.3 ≡ >=1.2.3, <1.3.0
+        Name         = "depspec/registry_range_tilde"
+        SkipCompiler = "l2_stage3"
+        Args         = @("--manifest", "tests/depspec/registry_range_tilde.toml", "--check-specs")
+        ExpectOutput = "spec=a scheme=registry target=acme.json version=~1.2.3 rev=-`nrange=a req=~1.2.3 expanded=>=1.2.3,<1.3.0"
+    }
+    @{
+        # || 是并集
+        Name         = "depspec/registry_range_union"
+        SkipCompiler = "l2_stage3"
+        Args         = @("--manifest", "tests/depspec/registry_range_union.toml", "--check-specs")
+        ExpectOutput = "spec=a scheme=registry target=acme.json version=^1.0.0||^2.0.0 rev=-`nrange=a req=^1.0.0||^2.0.0 expanded=>=1.0.0,<2.0.0||>=2.0.0,<3.0.0"
+    }
+    @{
+        # 显式交集：>=1.2.3 与 <2.0.0 直接拼接（无空格、无逗号）
+        Name         = "depspec/registry_range_explicit"
+        SkipCompiler = "l2_stage3"
+        Args         = @("--manifest", "tests/depspec/registry_range_explicit.toml", "--check-specs")
+        ExpectOutput = "spec=a scheme=registry target=acme.json version=>=1.2.3<2.0.0 rev=-`nrange=a req=>=1.2.3<2.0.0 expanded=>=1.2.3,<2.0.0"
+    }
+    @{
         # 短 rev 原样保留，不补齐成 40 位（补齐只发生在写锁文件时）
         Name         = "depspec/git_short"
         Args         = @("--manifest", "tests/depspec/git_short.toml", "--check-specs")
@@ -187,6 +261,10 @@ $cliCases = @(
 
 $cliResults = @()
 foreach ($c in $cliCases) {
+    if ($c.ContainsKey("SkipCompiler") -and $c.SkipCompiler -and $Compiler -match $c.SkipCompiler) {
+        Write-Host "  $($c.Name) ... [SKIP] (compiler skipped: $($c.SkipCompiler))" -ForegroundColor DarkGray
+        continue
+    }
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $raw = & $Compiler @($c.Args) 2>&1
     $exit = $LASTEXITCODE

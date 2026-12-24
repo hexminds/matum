@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "依赖求解器 + --resolve 只读输出",
+    "description": "通过 --manifest <file> --resolve 对 registry: 依赖做锁优先→约束求交→就高不就低三层求解（候选枚举自本地镜像，按目录名 UTF-8 字节序升序），只打印 resolved= 结果、不写 matum.lock（ADR-0042 D3–D7）"
+  },
+  "en": {
+    "name": "Dependency Resolver + --resolve Read-Only Output",
+    "description": "Resolve registry: dependency versions via --manifest <file> --resolve using lock-first, then constraint intersection, then highest-wins (candidates enumerated from a local mirror sorted by UTF-8 byte order), printing resolved= lines without ever writing matum.lock (ADR-0042 D3-D7)"
+  },
+  "order": 24
+}

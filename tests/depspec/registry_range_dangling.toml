@@ -1,0 +1,6 @@
+# TC-0136 依赖版本范围解析（ADR-0042 D1）：比较符后缺版本
+[package]
+name = "spec"
+id = "test.spec"
+version = "0.1.0"
+dependencies = { a = "registry:acme.json@>=1.2.3<" }

@@ -13,6 +13,10 @@ if (-not $Compiler) {
     else { $Compiler = Join-Path $RootDir "matumc.exe" }
 }
 
+# 范围约束（^1.2.3 等）比对属 C11 编译驱动层（TC-0136/0137，ADR-0042 C6 规定自举前端
+# 不参与、任务卡禁止改动 compiler/src/*.mtm）。自举前端 l2_stage3 仍只接受精确 semver 或
+# '*'，故范围相关用例带 SkipCompiler="l2_stage3"，在 L2 复验下跳过。
+
 # --- 错误路径：共享 runner 的 compile_error 断言（stderr 诊断匹配，字面量子串）
 # 素材行号固定：清单 dependencies 在第 5 行；锁第二条 [[package]] 在第 9 行。
 $TestCases = @(
@@ -47,6 +51,16 @@ $TestCases = @(
         CompilerArgs = @("--manifest", "tests/depverify/dup_source.toml",
                          "--verify-lock", "tests/depverify/dup_source.lock")
         ExpectErrors = "dup_source.lock:9: error: two lock entries share source 'local:../math'"
+    }
+    @{
+        # ADR-0042 D6/D8：锁钉住的版本不满足清单约束时报错
+        Name     = "depverify/range_mismatch"
+        SkipCompiler = "l2_stage3"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/depverify/range_mismatch.toml",
+                         "--verify-lock", "tests/depverify/range_mismatch.lock")
+        ExpectErrors = "range_mismatch.toml:5: error: locked version '2.0.0' for 'acme.json' does not satisfy constraint '^1.2.3'"
     }
     @{
         # 先校验 spec 语法再比对：非法 spec 报 spec 诊断，而不是「锁里找不到」
@@ -84,6 +98,14 @@ $cliCases = @(
         ExpectOutput = "dep=git source=git:https://example.com/a.git version=-`nverified=1"
     }
     @{
+        # ADR-0042 D4：锁钉住的版本落在清单约束内即通过
+        Name         = "depverify/range_ok"
+        SkipCompiler = "l2_stage3"
+        Args         = @("--manifest", "tests/depverify/range_ok.toml",
+                         "--verify-lock", "tests/depverify/range_ok.lock")
+        ExpectOutput = "dep=json source=registry:acme.json version=1.2.3`nverified=1"
+    }
+    @{
         Name          = "depverify/requires_manifest"
         Args          = @("--verify-lock", "tests/depverify/ok.lock")
         ExpectError   = "error: --verify-lock requires --manifest <file>"
@@ -92,6 +114,10 @@ $cliCases = @(
 
 $cliResults = @()
 foreach ($c in $cliCases) {
+    if ($c.ContainsKey("SkipCompiler") -and $c.SkipCompiler -and $Compiler -match $c.SkipCompiler) {
+        Write-Host "  $($c.Name) ... [SKIP] (compiler skipped: $($c.SkipCompiler))" -ForegroundColor DarkGray
+        continue
+    }
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $raw = & $Compiler @($c.Args) 2>&1
     $exit = $LASTEXITCODE

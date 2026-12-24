@@ -14,11 +14,13 @@ set(SOURCES
     src/module.c
     src/manifest.c
     src/depspec.c
+    src/semver.c
     src/lockfile.c
     src/sha256.c
     src/checksum.c
     src/depverify.c
     src/fetch.c
+    src/resolve.c
     src/codegen.c
     src/codebuf.c
     src/ir/ir.c

@@ -8,6 +8,8 @@
 
 #include <stddef.h>
 
+#include "semver.h"
+
 typedef enum {
     DEPSPEC_NONE = 0,
     DEPSPEC_PATH = 1,
@@ -19,9 +21,11 @@ typedef struct {
     DepScheme scheme;
     char *path;        /* DEPSPEC_PATH：相对路径原文 */
     char *package_id;  /* DEPSPEC_REGISTRY：owner.name */
-    char *version_req; /* DEPSPEC_REGISTRY：精确 semver 或 "*"（省略时归一化为 "*"） */
+    char *version_req; /* DEPSPEC_REGISTRY：精确 semver、范围表达式或 "*"（省略时归一化为 "*"） */
     char *url;         /* DEPSPEC_GIT：https://... */
     char *rev;         /* DEPSPEC_GIT：7～40 位 hex；省略时为 NULL */
+    SemRange range;    /* DEPSPEC_REGISTRY：解析后的范围（has_range=1 时有效） */
+    int has_range;     /* 1 = version_req 是范围表达式；0 = 精确版本或 "*" */
 } DepSpec;
 
 void depspec_init(DepSpec *s);
@@ -37,6 +41,7 @@ int depspec_parse(const char *spec, const char *alias, const char *path, int lin
  *   spec=<alias> scheme=<path|registry|git> target=<...> version=<v|-> rev=<r|->
  * 只有 registry 的 version 非 "-"（省略时打印 "*"）；只有 git 的 rev 可能非 "-"。 */
 void depspec_print(const char *alias, const DepSpec *s);
+void depspec_print_range(const char *alias, const DepSpec *s);
 
 /* 把已解析的 spec 归一化为与 matum.lock 的 source 同形的键（ADR-0019 D2 三型）：
  *   path:<rel>            -> local:<rel>

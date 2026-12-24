@@ -3,16 +3,18 @@
  * 判定四件事（D4 原文：缺条目、多条目、版本不满足、source 不匹配）：
  *   1. 清单每条依赖都能在锁里找到同 source 的条目；
  *   2. 锁里每条条目都被某条依赖命中（不允许多余条目）；
- *   3. registry 依赖的精确版本与锁钉住的版本相等（`*` 接受任意）；
+ *   3. registry 依赖的锁钉住版本满足清单约束（`*` 接受任意；精确版本要求相等；
+ *      范围表达式用 ADR-0042 的匹配判定，TC-0137）；
  *   4. 同一 source 在锁里出现两次即歧义，报错。
  *
- * 不做的事（D5）：获取、版本范围语义、校验和比对、锁写入。 */
+ * 不做的事（D5）：获取、校验和比对、锁写入。 */
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "depverify.h"
 #include "depspec.h"
+#include "semver.h"
 #include "utils.h"
 
 #define DEPVERIFY_KEY_MAX 1024
@@ -89,14 +91,26 @@ int depverify_check(const Manifest *m, const LockFile *lf,
 
         const LockPackage *pkg = &lf->packages[hit];
         if (spec.scheme == DEPSPEC_REGISTRY && spec.version_req &&
-            strcmp(spec.version_req, "*") != 0 &&
-            strcmp(spec.version_req, pkg->version) != 0) {
-            diag_error(manifest_path, d->line, 0,
-                       "dependency '%s' requires version '%s' but the lock pins '%s'",
-                       d->alias, spec.version_req, pkg->version);
-            ok = 0;
-            depspec_free(&spec);
-            continue;
+            strcmp(spec.version_req, "*") != 0) {
+            int satisfied;
+            if (spec.has_range)
+                satisfied = semver_range_accepts_exact(&spec.range, pkg->version);
+            else
+                satisfied = (strcmp(spec.version_req, pkg->version) == 0);
+            if (!satisfied) {
+                if (spec.has_range) {
+                    diag_error(manifest_path, d->line, 0,
+                               "locked version '%s' for '%s' does not satisfy constraint '%s'",
+                               pkg->version, spec.package_id, spec.version_req);
+                } else {
+                    diag_error(manifest_path, d->line, 0,
+                               "dependency '%s' requires version '%s' but the lock pins '%s'",
+                               d->alias, spec.version_req, pkg->version);
+                }
+                ok = 0;
+                depspec_free(&spec);
+                continue;
+            }
         }
 
         printf("dep=%s source=%s version=%s\n", d->alias, key,

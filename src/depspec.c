@@ -6,11 +6,14 @@
  *                | "git:" https-url [ "#" rev ]
  *   rel-path    := 1*( unreserved / "/" / "." / ".." )   ; 相对路径，禁绝对路径与反斜杠
  *   package-id  := ident "." ident
- *   version-req := "*" | semver
+ *   version-req := "*" | range-expr
+ *   range-expr  := clause *( "||" clause )         ; 分句取并
+ *   clause      := comparator *( comparator )      ; 分句内取交
+ *   comparator  := [ "^" | "~" | ">=" | ">" | "<=" | "<" | "=" ] semver
  *   rev         := 7*40HEXDIG
  *   https-url   := "https://" 1*( unreserved / "/" / "." / "-" / "_" / "~" / "?" / "=" / "&" )
  *
- * 只做语法判定，不解析版本范围、不获取依赖（ADR-0019 D5）。 */
+ * 只做语法判定与范围解析（SemVer 语义见 ADR-0042），不获取依赖（ADR-0019 D5）。 */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +31,8 @@ void depspec_init(DepSpec *s) {
     s->version_req = NULL;
     s->url = NULL;
     s->rev = NULL;
+    semver_range_init(&s->range);
+    s->has_range = 0;
 }
 
 void depspec_free(DepSpec *s) {
@@ -36,6 +41,7 @@ void depspec_free(DepSpec *s) {
     free(s->version_req);
     free(s->url);
     free(s->rev);
+    semver_range_free(&s->range);
     depspec_init(s);
 }
 
@@ -127,9 +133,16 @@ static int parse_registry(const char *spec, const char *body, const char *alias,
                           "registry id must be of the form owner.name");
 
     const char *ver = at ? at + 1 : "*";
-    if (strcmp(ver, "*") != 0 && !manifest_valid_semver(ver))
-        return spec_error(spec, alias, path_file, line,
-                          "registry version must be an exact semver or '*'");
+    if (strcmp(ver, "*") != 0) {
+        char detail[256];
+        if (!semver_range_parse(ver, &out->range, detail, sizeof(detail)))
+            return spec_error(spec, alias, path_file, line,
+                              "registry version range is invalid: %s", detail);
+        if (strpbrk(ver, "^~><=|"))
+            out->has_range = 1;
+        else
+            semver_range_free(&out->range); /* 精确版本：丢弃解析结果 */
+    }
 
     out->package_id = dup_body(id, id_len);
     out->version_req = dup_body(ver, strlen(ver));
@@ -251,6 +264,18 @@ void depspec_print(const char *alias, const DepSpec *s) {
     }
     printf("spec=%s scheme=%s target=%s version=%s rev=%s\n",
            alias ? alias : "", scheme, target, version, rev);
+    if (s->has_range)
+        depspec_print_range(alias, s);
+}
+
+void depspec_print_range(const char *alias, const DepSpec *s) {
+    char expanded[512];
+    if (!semver_range_expand(&s->range, expanded, sizeof(expanded)))
+        return; /* 不应发生：已通过解析的范围必可展开 */
+    printf("range=%s req=%s expanded=%s\n",
+           alias ? alias : "",
+           s->version_req ? s->version_req : "",
+           expanded);
 }
 
 int depspec_source_key(const DepSpec *s, char *out, size_t cap) {
