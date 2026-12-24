@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.137
+version: 0.138
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-24
@@ -332,7 +332,8 @@ ERROR docs/01-charter.md: 文档内容已变更但未升级版本（HEAD 0.1）�
 #    -NoClean 跳过清理：默认路径会在 tests/_test_tmp 的批量删除处被宿主配额拦下（BUG-004）
 .\bootstrap.ps1 -NoClean
 
-# 4) 测试（预期 240 / 0 失败 / 21 套件；rom8086 需要外部 nasm + bochs，缺了会少 14 个）
+# 4) 测试（当前实测数字见 §1「最近一次实测」；rom8086 需要外部 nasm + bochs、
+#    bootstrap 套件需要 bootstrap/stage1.exe，缺任一即为条件跳过而非回归）
 .\test.ps1
 
 # 5) 白名单清理（只删 build/、tests/test_reports/、tests/_test_tmp/、docs/site/）
