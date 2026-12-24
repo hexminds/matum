@@ -20,13 +20,13 @@ $BadSyntax = Join-Path $RootDir "build\compiler_pkg_bad_syntax.mtm"
 
 $TatumExe = $env:MATUM_TATUM
 if (-not $TatumExe) {
-    $cand = Join-Path (Split-Path -Parent $RootDir) "tatum\build-release\bin\Release\tatum.exe"
+    $cand = Join-Path (Split-Path -Parent $RootDir) "tatum\build\release\bin\tatum.exe"
     if (Test-Path $cand) { $TatumExe = $cand }
     else { $TatumExe = "tatum" }
 }
 $TatumLinkExe = $env:MATUM_TATUM_LINK
 if (-not $TatumLinkExe) {
-    $cand = Join-Path (Split-Path -Parent $RootDir) "tatum\build-release\bin\Release\tatum-link.exe"
+    $cand = Join-Path (Split-Path -Parent $RootDir) "tatum\build\release\bin\tatum-link.exe"
     if (Test-Path $cand) { $TatumLinkExe = $cand }
     else { $TatumLinkExe = "tatum-link" }
 }

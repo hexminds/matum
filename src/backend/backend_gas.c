@@ -735,6 +735,10 @@ static void gas_rodata_section(CodeBuf *cb) {
     buf_append(cb, "\nsection .data\n");
 }
 
+static void gas_data_section(CodeBuf *cb) {
+    buf_append(cb, "\nsection .data\n");
+}
+
 static void gas_bss_section(CodeBuf *cb) {
     buf_append(cb, "\nsection .bss\n");
 }
@@ -841,6 +845,7 @@ const Backend backend_gas = {
     gas_file_trailer,
 
     gas_rodata_section,
+    gas_data_section,
     gas_bss_section,
     gas_db,
     gas_float_const,

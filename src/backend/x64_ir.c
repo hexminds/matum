@@ -2880,7 +2880,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         if (g->is_external || g->init_kind == IR_INIT_NONE)
             continue;
         if (!have_data) {
-            g_be->emit_rodata_section(&cb);
+            g_be->emit_data_section(&cb);
             have_data = 1;
         }
         char sym[128];

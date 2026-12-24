@@ -8,7 +8,8 @@ unsafe function main(): int {
     dereference(raw + 1) = 228;
     dereference(raw + 2) = 189;
     dereference(raw + 3) = 160;
-    print(utf8_validate(raw, 4, address(off)));
+    let r0: Result(usize, StringError) = utf8_validate(raw, 4, address(off));
+    print(match r0 { Ok(_) => 0, Err(_) => 3 });
     print(off);
 
     let sb: StrBuf;
@@ -27,31 +28,36 @@ unsafe function main(): int {
     dereference(raw) = 128;
     print(sb.append_text(raw, 1));
     print(sb.length);
-    print(utf8_validate(raw, 1, address(off)));
+    let r1: Result(usize, StringError) = utf8_validate(raw, 1, address(off));
+    print(match r1 { Ok(_) => 0, Err(_) => 3 });
     print(off);
 
     // 截断的 2 字节序列
     dereference(raw) = 195;
-    print(utf8_validate(raw, 1, address(off)));
+    let r2: Result(usize, StringError) = utf8_validate(raw, 1, address(off));
+    print(match r2 { Ok(_) => 0, Err(_) => 3 });
 
     // 过长编码：0xE0 0x80 0x80
     dereference(raw) = 224;
     dereference(raw + 1) = 128;
     dereference(raw + 2) = 128;
-    print(utf8_validate(raw, 3, address(off)));
+    let r3: Result(usize, StringError) = utf8_validate(raw, 3, address(off));
+    print(match r3 { Ok(_) => 0, Err(_) => 3 });
 
     // UTF-16 代理区：0xED 0xA0 0x80
     dereference(raw) = 237;
     dereference(raw + 1) = 160;
     dereference(raw + 2) = 128;
-    print(utf8_validate(raw, 3, address(off)));
+    let r4: Result(usize, StringError) = utf8_validate(raw, 3, address(off));
+    print(match r4 { Ok(_) => 0, Err(_) => 3 });
 
     // 合法 4 字节：0xF0 0x90 0x80 0x80（U+10000）
     dereference(raw) = 240;
     dereference(raw + 1) = 144;
     dereference(raw + 2) = 128;
     dereference(raw + 3) = 128;
-    print(utf8_validate(raw, 4, address(off)));
+    let r5: Result(usize, StringError) = utf8_validate(raw, 4, address(off));
+    print(match r5 { Ok(_) => 0, Err(_) => 3 });
 
     // as_str 导出借用视图
     let out: Str;

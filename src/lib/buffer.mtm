@@ -22,12 +22,12 @@
 import "core";
 
 // ---- UTF-8 validation (strict; port of sys_string.c) ----
-// Returns STRING_OK() when p[0..n) is valid UTF-8, otherwise an error code.
-// On STRING_ERR_INVALID_UTF8 the failing byte index is stored through
-// error_offset (when error_offset is not null).
-unsafe function utf8_validate(p: pointer(byte), n: usize,
-                       error_offset: pointer(usize)): int {
-    if (n != 0 && p == null) { return STRING_ERR_INVALID_ARGUMENT(); }
+// Returns Result::Ok(n) when p[0..n) is valid UTF-8, otherwise
+// Result::Err(StringError::X). On error the failing byte index is stored
+// through error_offset (when error_offset is not null).
+export unsafe function utf8_validate(p: pointer(byte), n: usize,
+                       error_offset: pointer(usize)): Result(usize, StringError) {
+    if (n != 0 && p == null) { return Result::Err(StringError::INVALID_ARGUMENT); }
 
     let i: usize = 0;
     while (i < n) {
@@ -47,24 +47,24 @@ unsafe function utf8_validate(p: pointer(byte), n: usize,
                 }
             }
             if (error_offset != null) { dereference(error_offset) = i; }
-            return STRING_ERR_INVALID_UTF8();
+            return Result::Err(StringError::INVALID_UTF8);
         }
 
         if (b0 >= 224 && b0 <= 239) {           // 0xE0..0xEF: 3-byte lead
             if (i + 2 >= n) {
                 if (error_offset != null) { dereference(error_offset) = i; }
-                return STRING_ERR_INVALID_UTF8();
+                return Result::Err(StringError::INVALID_UTF8);
             }
             let b1: int = dereference(p + i + 1);
             let b2: int = dereference(p + i + 2);
             if (b1 < 128 || b1 >= 192 || b2 < 128 || b2 >= 192) {
                 if (error_offset != null) { dereference(error_offset) = i; }
-                return STRING_ERR_INVALID_UTF8();
+                return Result::Err(StringError::INVALID_UTF8);
             }
             if ((b0 == 224 && b1 < 160) ||      // overlong
                 (b0 == 237 && b1 >= 160)) {     // UTF-16 surrogate
                 if (error_offset != null) { dereference(error_offset) = i; }
-                return STRING_ERR_INVALID_UTF8();
+                return Result::Err(StringError::INVALID_UTF8);
             }
             i = i + 3;
             continue;
@@ -73,7 +73,7 @@ unsafe function utf8_validate(p: pointer(byte), n: usize,
         if (b0 >= 240 && b0 <= 244) {           // 0xF0..0xF4: 4-byte lead
             if (i + 3 >= n) {
                 if (error_offset != null) { dereference(error_offset) = i; }
-                return STRING_ERR_INVALID_UTF8();
+                return Result::Err(StringError::INVALID_UTF8);
             }
             let b1: int = dereference(p + i + 1);
             let b2: int = dereference(p + i + 2);
@@ -81,12 +81,12 @@ unsafe function utf8_validate(p: pointer(byte), n: usize,
             if (b1 < 128 || b1 >= 192 || b2 < 128 || b2 >= 192 ||
                 b3 < 128 || b3 >= 192) {
                 if (error_offset != null) { dereference(error_offset) = i; }
-                return STRING_ERR_INVALID_UTF8();
+                return Result::Err(StringError::INVALID_UTF8);
             }
             if ((b0 == 240 && b1 < 144) ||      // overlong
                 (b0 == 244 && b1 > 143)) {      // above U+10FFFF
                 if (error_offset != null) { dereference(error_offset) = i; }
-                return STRING_ERR_INVALID_UTF8();
+                return Result::Err(StringError::INVALID_UTF8);
             }
             i = i + 4;
             continue;
@@ -94,25 +94,11 @@ unsafe function utf8_validate(p: pointer(byte), n: usize,
 
         // 0x80..0xC1 and 0xF5..0xFF can never start a valid sequence.
         if (error_offset != null) { dereference(error_offset) = i; }
-        return STRING_ERR_INVALID_UTF8();
-    }
-    return STRING_OK();
-}
-
-export unsafe function utf8_validate_result(p: pointer(byte), n: usize,
-                                           error_offset: pointer(usize)): Result(usize, StringError) {
-    let code: int = utf8_validate(p, n, error_offset);
-    if (code == STRING_OK()) {
-        return Result::Ok(n);
-    }
-    if (code == STRING_ERR_INVALID_ARGUMENT()) {
-        return Result::Err(StringError::INVALID_ARGUMENT);
-    }
-    if (code == STRING_ERR_INVALID_UTF8()) {
         return Result::Err(StringError::INVALID_UTF8);
     }
-    return Result::Err(StringError::INVALID_ARGUMENT);
+    return Result::Ok(n);
 }
+
 
 // ---- ByteBuffer: owned, growable byte storage ----
 
@@ -262,7 +248,12 @@ class StrBuf {
     function append_text(p: pointer(byte), n: usize): bool {
         if (n == 0) { return 1; }
         if (p == null) { return 0; }
-        if (utf8_validate(p, n, null) != STRING_OK()) { return 0; }
+        let r: Result(usize, StringError) = utf8_validate(p, n, null);
+        let valid: int = match r {
+            Ok(_) => 1,
+            Err(_) => 0
+        };
+        if (valid == 0) { return 0; }
         if (usize_add_overflow(self.length, n)) { return 0; }
         let total: usize = self.length + n;
         if (self.reserve(total) == 0) { return 0; }

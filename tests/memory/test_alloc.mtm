@@ -36,10 +36,10 @@ unsafe function main(): int {
     memory_set(a, 0, 0);
     print(memory_compare(a, b, 0));
 
-    // 错误码常量
-    print(STRING_OK());
-    print(STRING_ERR_OUT_OF_MEMORY());
-    print(STRING_ERR_INVALID_UTF8());
+    // 错误码（core.StringError）
+    print(to_number(StringError::NONE));
+    print(to_number(StringError::OUT_OF_MEMORY));
+    print(to_number(StringError::INVALID_UTF8));
 
     dealloc(a);
     dealloc(b);

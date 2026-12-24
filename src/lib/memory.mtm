@@ -2,8 +2,7 @@
 //   L1 allocation primitives: alloc / realloc / dealloc
 //   L2 byte operations:       memory_copy / memory_move / memory_set / memory_compare
 //   L3 borrowed views:        Slice / Str / CStr (plain data, non-owning)
-// L4 error model:           legacy STRING_* codes + StringResult; new APIs
-//                           use core Result(T,E) and StringError
+// L4 error model:           core Result(T,E) + StringError (src/lib/core.mtm)
 //
 // Notes:
 //  - alloc/realloc return null on allocation failure; dealloc(null) is a no-op.
@@ -100,22 +99,4 @@ struct Str {
 // Borrowed NUL-terminated byte string; UTF-8 is NOT implied.
 struct CStr {
     ptr: pointer(byte);
-}
-
-// ---- L4: error model ----
-// The language has no enum, so error codes are functions returning constants.
-// StringResult carries an error code plus an offset (used to locate UTF-8
-// validation failures; 0 elsewhere).
-
-function STRING_OK(): int { return 0; }
-function STRING_ERR_INVALID_ARGUMENT(): int { return 1; }
-function STRING_ERR_OUT_OF_MEMORY(): int { return 2; }
-function STRING_ERR_INVALID_UTF8(): int { return 3; }
-function STRING_ERR_EMBEDDED_NUL(): int { return 4; }
-function STRING_ERR_OUT_OF_BOUNDS(): int { return 5; }
-function STRING_ERR_OVERFLOW(): int { return 6; }
-
-struct StringResult {
-    error: int;
-    offset: usize;
 }

@@ -92,6 +92,7 @@ typedef struct Backend {
 
     /* ---- 数据段发射 ---- */
     void (*emit_rodata_section)(CodeBuf *cb);
+    void (*emit_data_section)(CodeBuf *cb);
     void (*emit_bss_section)(CodeBuf *cb);
     void (*emit_db)(CodeBuf *cb, unsigned int byte);
     void (*emit_float_const)(CodeBuf *cb, const char *value, int is_f64);

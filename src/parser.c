@@ -432,7 +432,12 @@ static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out) {
                     if (dot) {
                         edef = enum_registry_lookup(dot + 1);
                         if (!edef) {
-                            char *prefix = strndup(sname, (size_t)(dot - sname));
+                            size_t plen = (size_t)(dot - sname);
+                            char *prefix = malloc(plen + 1);
+                            if (prefix) {
+                                memcpy(prefix, sname, plen);
+                                prefix[plen] = '\0';
+                            }
                             if (prefix && parser_is_import_alias(p, prefix))
                                 t = TYPE_ENUM;
                             free(prefix);
@@ -1157,7 +1162,9 @@ static ASTNode *parse_primary(Parser *p) {
            or static chain: EnumName::VariantName / Alias::Type::Variant（ADR-0017）
            '::' 只在左侧仍是静态名字时被接受；值/实例的成员访问只认 '.'。 */
         while (current(p)->type == TOK_DOT ||
-               (current(p)->type == TOK_SCOPE && is_static_qualifier(p, result))) {
+               (current(p)->type == TOK_SCOPE &&
+                peek_token(p)->type != TOK_LPAREN &&
+                is_static_qualifier(p, result))) {
             /* 检查是否是 enum 变体访问；具体枚举由 module.c 在命名空间解析后校验 */
             if (result->type == AST_IDENT &&
                 (enum_registry_lookup(result->value) ||

@@ -531,6 +531,10 @@ static void masm_rodata_section(CodeBuf *cb) {
     buf_append(cb, "\n    .const\n");
 }
 
+static void masm_data_section(CodeBuf *cb) {
+    buf_append(cb, "\n    .data\n");
+}
+
 static void masm_bss_section(CodeBuf *cb) {
     buf_append(cb, "\n    .data?\n");
 }
@@ -645,6 +649,7 @@ const Backend backend_masm = {
     masm_file_trailer,
 
     masm_rodata_section,
+    masm_data_section,
     masm_bss_section,
     masm_db,
     masm_float_const,
