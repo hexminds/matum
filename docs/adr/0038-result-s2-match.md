@@ -1,10 +1,10 @@
 ---
 title: Result 推广 S2：match 模式匹配（变体解构、绑定与穷尽性检查）
 adr_id: ADR-0038
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-24
 source_of_truth: false
 ---
 
@@ -24,6 +24,15 @@ source_of_truth: false
 - ADR-0036 决策 2 已冻结 S2 语法骨架：`match <expr> { <Variant>(<bind>)? => <expr>, _ => <expr> }`，无 `_` 时缺变体必须 `compile_error`。
 - 当前双前端均无 `match` 关键字、无 `=>` token、无 match AST 节点；L2 自举源码 `compiler/src/codegen_x64.mtm` 有局部变量名为 `match`，引入关键字前须改名。
 - C11 与 L2 的 enum 运行时表示一致（判别位偏移 0，负载偏移/对齐规则一致）；`match` 可完全降级为既有 IR/汇编分支与标量读写，无需新 IR 指令，也不引入 RTTI/虚表/堆。
+
+### 语言谱系与业界先例
+
+`match` 表达式并非本语言独创，而是继承自 ML 家族的成熟机制，本切片的语法与语义选择有明确的业界参照：
+
+- **起源**：模式匹配思想最早由 ML 奠定——ISWIM（Peter Landin，1966）的 `where` 子句已含构造子解构雏形；Hope（1978）首次系统化实现代数数据类型（ADT）的构造子模式匹配；Standard ML（SML，1984）以 `case … of` 定型，成为后续几乎所有语言中模式匹配的范本。
+- **`match` 关键词**：直接来源是 Caml/OCaml 的 `match … with`（Caml 1985，OCaml 1996）。
+- **现代生态**：OCaml/F#/Haskell/Scala/Rust/Python（3.10+）/Erlang/Elixir 将模式匹配作为一等公民并附带穷尽性检查；Swift/Zig/C#/Java/Kotlin（`when`）以增强版 `switch` 提供等价能力；JavaScript/TypeScript（提案尚在早期）/C/C++ 基本无原生支持。
+- **本切片定位**：matum 的 `match`（`=>` 分隔臂、枚举穷尽性、标量负载绑定、臂结果类型一致检查）在形态上最接近 Rust/Swift 一线，属系统语言当前主流的模式匹配形态。S2 的「负载与臂结果仅限标量」约束，是为在零新增 IR 指令的前提下纯降级到既有分支与标量读写；待 S3 `?` 或 S4 `Result` 迁移需要聚合负载/聚合结果时再扩展（见「复审触发条件」）。
 
 ## 约束
 
