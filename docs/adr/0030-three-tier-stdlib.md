@@ -1,10 +1,10 @@
 ---
 title: 三层标准库（core / alloc / std）
 adr_id: ADR-0030
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-24
 source_of_truth: false
 ---
 
@@ -12,7 +12,7 @@ source_of_truth: false
 
 ## 状态
 
-`Accepted`（2026-12-19 批准：评审确认三层结构与裁剪规则冻结完备，与 ADR-0027 堆钩子、ADR-0028 泛型衔接一致；补充记录——现存自举源码 `matumc.mtm` 声明 `module core;`，与 `core` 层命名存在占位冲突，须在 T-16 ④ 命名空间落地时一并处理，不阻塞本 ADR）
+`Accepted`（2026-12-19 批准：评审确认三层结构与裁剪规则冻结完备，与 ADR-0027 堆钩子、ADR-0028 泛型衔接一致；补充记录——现存自举源码 `matumc.mtm` 声明 `module core;`，与 `core` 层命名存在占位冲突，须在 T-16 ④ 命名空间落地时一并处理，不阻塞本 ADR；TC-0132 切片 3 已将其改名 `module matumc;`，占位冲突解除）
 
 ## 背景
 

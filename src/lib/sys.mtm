@@ -1,6 +1,6 @@
 // matum sys library - CRT-free CLI arguments & child process execution (Windows)
 
-module core.sys;
+module std.sys;
 
 extern function GetCommandLineA(): pointer(byte);
 extern function CreateFileA(

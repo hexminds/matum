@@ -3,7 +3,7 @@
 // Native backend: emits x86-64 MASM assembly.
 // Compile with: matumc matumc.mtm -o stage1.exe
 
-module core;
+module matumc;
 
 // getchar / print_str / print_int / println 由标准库 lib/stdio.mtm 提供。
 

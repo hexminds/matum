@@ -111,6 +111,12 @@ L2：ADR-0030（L3）已 Accepted 冻结三层结构与裁剪规则；本卡是�
 - D2（memory.mtm L1 拆分）：切片 4 是否纳入本卡由评审决定；不纳入则 core.memory 暂保留 L1 堆原语并登记偏离项，待后续 alloc 层容器化时拆分。
 - D3（import 按文件名解耦）：import "stdio_intrinsics" 仍按文件名解析，mangling 前缀变化不影响 import 串；但自举前端 compiler/src 若用限定名引用 core.sys/core.stdio_intrinsics 等，须同步改 :: 限定名。
 
+- D4（切片 1 阻塞：C11 预置源码级串联约束）：C11 前端 read_stdio_pair()（src/main.c）在源码层把 6 个匿名文件（stdio.mtm + ByteBuffer.mtm + memory.mtm + buffer.mtm + fileio_intrinsics.mtm + 平台 stdio_linux/stdio_win）拼接为单一源码缓冲再解析，而 parser 每条缓冲仅容一条 module 声明（parser.c:2557）。故切片 1 直接给这 6 个文件补 module 声明会使 C11 前端解析拼接预置时报错。须先改造 read_stdio_pair 才能落地，两条候选：A. 拼接时剥离各文件 module 声明——会导致 C11 与 L2 前端对同一模块命名不一致，违反 I-05；B. 按文件分别加载为独立模块，与 L2 前端 maybe_add_prelude 对齐——正确但改动较大，须触及 merge 逻辑与 codegen 对匿名预置的假设。切片 1 暂缓，待评审确定方案后实施。
+
 ## 实际改动 / 偏离项
 
-（实施中记录）
+- 切片 2（纠错层前缀，已完成）：sys.mtm `core.sys;`→`std.sys;`、stdio_intrinsics.mtm `core.stdio_intrinsics;`→`std.stdio_intrinsics;`、fileio.mtm `core.fileio;`→`std.fileio;`、jsonc.mtm `core.jsonc;`→`alloc.jsonc;`。import 均按文件名解析，mangling 前缀变化不影响 import 串；全库无 `core::sys`/`core::fileio`/`core::stdio_intrinsics`/`core::jsonc` 残留限定名。
+- 切片 3（解除占位冲突，已完成）：matumc.mtm / matumc_linux.mtm `module core;`→`module matumc;`。L1 自举入口经 emit_runtime 硬编码名，不受影响；C11 前端对 matumc.mtm 的 mangling 前缀由 `core__` 改为 `matumc__`，消除与 core.mtm 同名冲突。
+- 切片 1（补匿名声明，暂缓）：见 D4。C11 预置串联约束未解除，7 个匿名文件（memory/ByteBuffer/buffer/stdio/stdio_linux/stdio_win/fileio_intrinsics）暂不补声明。
+- 切片 4（可选，未启动）：memory.mtm L1 堆原语拆分待评审（D2）。
+- 验证：`.\test.ps1 -NoReport` 500/500；`.\bootstrap.ps1 -Mode all` L1 `stage1.asm == stage2.asm`（SHA256 `14553AE1…8DD047`）、L2 12 模块 `l2_stage2.asm == l2_stage3.asm`；文档门禁 check_docs.py 与 doc_version.py --check 通过。
