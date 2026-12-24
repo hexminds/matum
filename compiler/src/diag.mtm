@@ -7,6 +7,7 @@ let g_last_msg: String = "";
 let g_last_lit_buf: pointer(byte) = null;
 let g_last_lit_off: i32 = 0;
 let g_last_lit_len: i32 = 0;
+let g_lit_buf: char[256];
 let g_raw_buf: char[512];
 let g_raw_len: i32 = 0;
 
@@ -44,9 +45,23 @@ public unsafe function diag_error_lit(line: i32, col: i32, msg: String, buf: poi
         g_last_line = line;
         g_last_col = col;
         g_last_msg = msg;
-        g_last_lit_buf = buf;
-        g_last_lit_off = off;
-        g_last_lit_len = len;
+        if (buf != null && len > 0) {
+            let ln: i32 = len;
+            if (ln > 255) { ln = 255; }
+            let li: i32 = 0;
+            while (li < ln) {
+                g_lit_buf[li] = dereference(buf + off + li);
+                li = li + 1;
+            }
+            g_lit_buf[ln] = cast(byte, 0);
+            g_last_lit_buf = address(g_lit_buf[0]);
+            g_last_lit_off = 0;
+            g_last_lit_len = ln;
+        } else {
+            g_last_lit_buf = buf;
+            g_last_lit_off = off;
+            g_last_lit_len = len;
+        }
         g_raw_len = 0;
     }
 }

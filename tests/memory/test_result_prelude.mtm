@@ -1,0 +1,15 @@
+// tests/memory/test_result_prelude.mtm — TC-0135 / BUG-043：
+// 无 module/import 的根单元经预置库（core.memory / alloc.buffer → core）使用
+// 跨模块泛型枚举 Result(usize, StringError) 并 match，双前端语义一致。
+unsafe function main(): i32 {
+    let buf: byte[2];
+    buf[0] = 65;
+    buf[1] = 128;
+    let r: Result(usize, StringError) = utf8_validate(address(buf[0]), 2, null);
+    let code: i32 = match r {
+        Ok(_) => 0,
+        Err(_) => 3
+    };
+    println(code);
+    return 0;
+}

@@ -50,6 +50,12 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "3"
     }
+    @{
+        Name     = "memory/test_result_prelude"
+        File     = "tests/memory/test_result_prelude.mtm"
+        Type     = "run"
+        ExpectOutput = "3"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Memory Kernel"

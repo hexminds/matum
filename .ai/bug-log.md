@@ -734,7 +734,13 @@
 - **判定**：**既有缺陷，非 TC-0132/0133/0134 引入**。以 `e316d66`（本轮 T-16 ④ 切片前最后一个提交）只读导出快照编译出的基线 L2 编译器 `l2_stage1.exe` 在同一工作区逐条对比：上述 5 条编译期错误逐字相同，`test_alloc` 基线与当前均运行 exit 139；故 `verify.ps1 -Bootstrap` 的 `test-l2` 失败与 BUG-041 的 Fixed 结论存在偏差，需单独立卡修复。
 - **影响**：中。C11 全量 `verify.ps1` 513/513 与 L1/L2 固定点均不受影响；L2 全量双前端复验不能作为全绿门禁，I-05 的语义一致性在跨模块泛型 enum 与四合一转储路径上仍有缺口。
 - **修法**：分三刀——① 在 L2 `codegen_x64.mtm` 补齐跨模块泛型 enum 模板预注册与实例变体解析（重验 BUG-041 全部用例）；② 修复 L2 对 `1::2` 的语法接受与诊断输出通道，使四合一转储 stdout 只含中间表示；③ 定位 `memory/test_alloc` L2 运行崩溃根因。若需 L2 freestanding 合并库 EXTERN，另开卡评估。
-- **关联**：T-16 ⑤、BUG-029、BUG-041、BUG-042、TC-0133
+- **状态**：`Fixed`（2026-12-24，TC-0135）
+  - 跨模块泛型模板传递可见性（`mono_imp_closure_units/mods` + 预置隐式导入边 `sr_register_import_edge` + 限定类型实参 `mod::Type` + 指针算术 `TY_PTR` + 依赖节点可见性范围隔离 `mono_mr_*` / `mono_node_can_see_tmpl`）：修复 `memory/test_strbuf`、`memory/test_views`、`allocator/test_alloc_layer_vec`、`allocator/test_trait_*` 与 `modules/test_generic_cross_module`；
+  - `compiler/src/main.mtm`：修复 `dump_ast_rec` 误递归非节点字段导致的 `memory/test_vec` AST 转储无限递归（原表现为套件在 `test_views` 前挂起）并删除重复 `dump_ast_tree`；修复 `resolve_all_imports` 在 `--tokens` 下 parse 失败提前返回前输出 token 序列（`basics/scope_token_lex`）；
+  - `compiler/src/diag.mtm`：`diag_error_lit` 拷贝至静态缓冲 `g_lit_buf`，修复 `cg.src` 释放后打印空名 `''`（`modules/test_export_conflict`、`modules/undefined_ident`、`modules/undefined_ident_in_expr`）；
+  - `compiler/src/codegen_x64.mtm` + `compiler/src/main.mtm`：freestanding 路径接入 `resolve_all_imports(..., skip_prelude=1)` 与 `struct_reg_collect_mod`，将 `AST_EXTERN_DECL` 登记为 `sym_kind=3`（过滤出跨模块同名冲突判定）并在 `is_lib == 2` 时去重输出 `EXTERN <name>:PROC`（`freestanding/core_memory_no_heap_refs`）；
+  - 验证：L1 `stage1.asm == stage2.asm`、L2 12 模块 `l2_stage2.asm == l2_stage3.asm`；L2 全量 **466/466（0 失败）**；C11 全量 **514/514（0 失败）**；文档门禁全 0 error。
+- **关联**：T-16 ⑤、BUG-029、BUG-041、BUG-042、TC-0133、TC-0135
 
 ---
 
@@ -742,7 +748,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-043 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042 |
+| `Open` | （无） |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

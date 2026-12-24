@@ -220,7 +220,8 @@ unsafe function ast_kind_name(k: i32): String {
 }
 
 unsafe function dump_ast_rec(src: pointer(byte), tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool), idx: i32, indent: i32): void {
-    if (idx < 0) { return; }
+    if (idx < 0 || idx >= pool.count || indent > 64) { return; }
+    if (indent > 0 && idx == 0) { return; }
     let np: pointer(ast::AstNode) = ast::ast_get(pool, idx);
     let i: i32 = 0;
     while (i < indent) {
@@ -238,8 +239,20 @@ unsafe function dump_ast_rec(src: pointer(byte), tl: pointer(lexer::TokenList), 
         }
     }
     println();
-    if (np.a >= 0) { dump_ast_rec(src, tl, pool, np.a, indent + 1); }
-    if (np.b >= 0) { dump_ast_rec(src, tl, pool, np.b, indent + 1); }
+    if (np.a >= 0 && np.kind != ast::AST_OBJ_NEW()) {
+        dump_ast_rec(src, tl, pool, np.a, indent + 1);
+    }
+    let b_is_tok: i32 = 0;
+    if (np.kind == ast::AST_OBJ_NEW()) { b_is_tok = 1; }
+    elseif (np.flags % 2 == 0 &&
+            (np.kind == ast::AST_VAR_DECL() || np.kind == ast::AST_PARAM() || np.kind == ast::AST_FIELD_DECL() ||
+             np.kind == ast::AST_CAST() || np.kind == ast::AST_SIZEOF() || np.kind == ast::AST_ALIGNOF() ||
+             np.kind == ast::AST_FUNC_DEF() || np.kind == ast::AST_EXTERN_DECL())) {
+        b_is_tok = 1;
+    }
+    if (np.b >= 0 && b_is_tok == 0) {
+        dump_ast_rec(src, tl, pool, np.b, indent + 1);
+    }
     if (np.c >= 0) { dump_ast_rec(src, tl, pool, np.c, indent + 1); }
     let ch: i32 = np.child_head;
     while (ch >= 0) {
@@ -410,11 +423,6 @@ unsafe function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
     if (diag::diag_error_count() > 0) {
         print_diag_with_file(in_path, stats_mode);
         return 1;
-    }
-
-    if (g_dump_ast != 0) {
-        dump_ast_tree(src, address(tl), address(pool), prog);
-        if (stats_mode != 0) { return 0; }
     }
 
     if (mtmi_ab != null) {
@@ -1220,7 +1228,7 @@ unsafe function module_name_eq(a_src: pointer(byte), a_off: i32, a_len: i32,
 unsafe function maybe_add_prelude(path_pool: pointer(byte), path_pool_len: pointer(i32),
                            in_offs: pointer(i32), in_lens: pointer(i32), in_count: pointer(i32),
                            lib_pool: pointer(byte), lib_offs: pointer(i32), lib_lens: pointer(i32), lib_count: i32,
-                           name: String): void {
+                           name: String): i32 {
     let spec_buf: char[32];
     let slen: i32 = cmd_append_str(address(spec_buf[0]), 0, name);
     let cand: char[512];
@@ -1245,9 +1253,13 @@ unsafe function maybe_add_prelude(path_pool: pointer(byte), path_pool_len: point
             found = 1;
         }
     }
+    let added: i32 = -1;
     if (found != 0 && path_already_added(path_pool, in_offs, in_lens, dereference(in_count), address(cand[0]), cand_len) == 0) {
+        added = dereference(in_count);
         add_input_path(path_pool, path_pool_len, in_offs, in_lens, in_count, null, 0, address(cand[0]), cand_len);
+        if (dereference(in_count) <= added) { added = -1; }
     }
+    return added;
 }
 
 // ADR-0030 decision 5: --target=x64-freestanding admits only core/alloc layers.
@@ -1409,9 +1421,14 @@ unsafe function resolve_all_imports(sr: pointer(codegen_x64::StructReg),
     let mi: i32 = 0;
     while (mi < 64) { mod_offs[mi] = -1; mod_lens[mi] = 0; mod_lines[mi] = 0; in_is_lib[mi] = 0; mi = mi + 1; }
     if (orig_in_count == 1 && skip_prelude == 0) {
-        maybe_add_prelude(path_pool, path_pool_len, in_offs, in_lens, in_count, lib_pool, lib_offs, lib_lens, lib_count, "memory");
-        maybe_add_prelude(path_pool, path_pool_len, in_offs, in_lens, in_count, lib_pool, lib_offs, lib_lens, lib_count, "alloc_heap");
-        maybe_add_prelude(path_pool, path_pool_len, in_offs, in_lens, in_count, lib_pool, lib_offs, lib_lens, lib_count, "buffer");
+        /* BUG-043 / TC-0135: 预置文件是根单元的隐式依赖，登记导入边使泛型模板
+         * 传递闭包（root -> alloc.buffer -> core）可达。 */
+        let pre_m: i32 = maybe_add_prelude(path_pool, path_pool_len, in_offs, in_lens, in_count, lib_pool, lib_offs, lib_lens, lib_count, "memory");
+        if (sr != null && pre_m >= 0) { codegen_x64::sr_register_import_edge(sr, 0, pre_m); }
+        let pre_h: i32 = maybe_add_prelude(path_pool, path_pool_len, in_offs, in_lens, in_count, lib_pool, lib_offs, lib_lens, lib_count, "alloc_heap");
+        if (sr != null && pre_h >= 0) { codegen_x64::sr_register_import_edge(sr, 0, pre_h); }
+        let pre_b: i32 = maybe_add_prelude(path_pool, path_pool_len, in_offs, in_lens, in_count, lib_pool, lib_offs, lib_lens, lib_count, "buffer");
+        if (sr != null && pre_b >= 0) { codegen_x64::sr_register_import_edge(sr, 0, pre_b); }
     }
     let ui: i32 = 0;
     while (ui < dereference(in_count)) {
@@ -1441,6 +1458,9 @@ unsafe function resolve_all_imports(sr: pointer(codegen_x64::StructReg),
         parser::parser_init(address(prs), src, address(tl), address(pool));
         let prog: i32 = parser::parse_program(address(prs));
         if (diag::diag_error_count() > 0) {
+            if (ui == 0 && g_dump_tokens != 0) {
+                dump_token_list(src, address(tl));
+            }
             print_diag_with_file(cur_path, 0);
             ast::ast_pool_free(address(pool));
             lexer::tok_list_free(address(tl));
@@ -2232,7 +2252,22 @@ unsafe function main(): i32 {
         if (mode == 0) {
             return compile_one_unit_mod(null, path_pool + in_offs[0], null, null, null, 1, 1, -1, -1);
         }
-        if (compile_one_unit_mod(null, path_pool + in_offs[0], asm_fp, null, null, 1, 0, -1, -1) != 0) {
+        let fs_sr: codegen_x64::StructReg;
+        codegen_x64::struct_reg_init(address(fs_sr));
+        defer codegen_x64::struct_reg_free(address(fs_sr));
+        if (resolve_all_imports(address(fs_sr), path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_count), address(in_mods[0]), lib_pool, address(lib_offs[0]), address(lib_lens[0]), lib_count, 1) != 0) {
+            return 1;
+        }
+        if (in_count > 1) {
+            let fsi: i32 = 1;
+            while (fsi < in_count) {
+                if (collect_structs_from_file_mod(address(fs_sr), path_pool + in_offs[fsi], in_mods[fsi], fsi) != 0) {
+                    return 1;
+                }
+                fsi = fsi + 1;
+            }
+        }
+        if (compile_one_unit_mod(address(fs_sr), path_pool + in_offs[0], asm_fp, null, null, 1, 0, in_mods[0], 0) != 0) {
             return 1;
         }
         if (mode == 1) { return 0; }
