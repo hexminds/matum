@@ -722,11 +722,27 @@
 
 ---
 
+### BUG-043 L2 自举前端全量套件 6 条既有漂移（T-16 ⑤ 复验登记）
+
+- **发现时间**：2026-12-24T14:54:47+08:00
+- **位置**：`compiler/src/codegen_x64.mtm`（跨模块泛型 enum 实例化与 `1::2` 四种参数转储）、`compiler/src/main.mtm`（freestanding 单单元导入合并）
+- **现象**：`.\test.ps1 -Compiler bootstrap/l2_stage3.exe -NoReport` 459/465（6 failed）：
+  - `allocator/test_alloc_layer_vec`、`memory/test_strbuf`、`memory/test_views`：`error: match requires an enum variable`（跨模块 `core::Result` 实例化缺口，BUG-041 同类）；
+  - `memory/test_alloc`：编译成功但运行 SIGSEGV（139，Windows 宿主 exit `-1073741819`）；
+  - `basics/scope_token_lex`：四合一转储 `--tokens --ast --ir --ssa -S -c` 时 L2 把 `test_scope_token.mtm:5:25: error: expected member name` 写到 stdout，runner 取不到 `=== Tokens ===` 段，得 `SCOPE=0`；
+  - `freestanding/core_memory_no_heap_refs`：L2 freestanding 单单元编译不合并库模块 EXTERN，断言 `EXTERN memcpy:PROC` 失败（TC-0133 已登记）。
+- **判定**：**既有缺陷，非 TC-0132/0133/0134 引入**。以 `e316d66`（本轮 T-16 ④ 切片前最后一个提交）只读导出快照编译出的基线 L2 编译器 `l2_stage1.exe` 在同一工作区逐条对比：上述 5 条编译期错误逐字相同，`test_alloc` 基线与当前均运行 exit 139；故 `verify.ps1 -Bootstrap` 的 `test-l2` 失败与 BUG-041 的 Fixed 结论存在偏差，需单独立卡修复。
+- **影响**：中。C11 全量 `verify.ps1` 513/513 与 L1/L2 固定点均不受影响；L2 全量双前端复验不能作为全绿门禁，I-05 的语义一致性在跨模块泛型 enum 与四合一转储路径上仍有缺口。
+- **修法**：分三刀——① 在 L2 `codegen_x64.mtm` 补齐跨模块泛型 enum 模板预注册与实例变体解析（重验 BUG-041 全部用例）；② 修复 L2 对 `1::2` 的语法接受与诊断输出通道，使四合一转储 stdout 只含中间表示；③ 定位 `memory/test_alloc` L2 运行崩溃根因。若需 L2 freestanding 合并库 EXTERN，另开卡评估。
+- **关联**：T-16 ⑤、BUG-029、BUG-041、BUG-042、TC-0133
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
+| `Open` | BUG-043 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
