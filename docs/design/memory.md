@@ -1,10 +1,10 @@
 ---
 title: Matum 内存管理设计（内核类型与函数）
 doc_id: DESIGN-MEMORY
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-24
 source_of_truth: false
 ---
 
@@ -54,7 +54,7 @@ source_of_truth: false
 Matum 的“内核”由两部分组成：
 
 1. **编译器 intrinsic**：只有编译器 / 平台才能实现的部分（syscall、格式化输出、文件句柄），在 `src/codegen.c` 的 `is_intrinsic` 中登记。
-2. **预置源（prelude）**：随每个程序自动编译的 `.mtm` 源，由 `src/main.c` 的 `read_stdio_pair` 拼接：`stdio.mtm` + `bytebuffer.mtm` + `memory.mtm` + `buffer.mtm` + `fileio_intrinsics.mtm` + 平台 stdio。
+2. **预置源（prelude）**：随每个程序自动编译的 `.mtm` 源，由 `src/main.c` 的 `read_stdio_pair` 定位并按文件独立加载（TC-0132 切片 1 解除源码级串联）：`stdio.mtm` + `ByteBuffer.mtm` + `memory.mtm` + `buffer.mtm` + `fileio_intrinsics.mtm` + 平台 stdio；每个文件均声明自己的 `module`，与 L2 `maybe_add_prelude` 对齐。
 
 原则：**能用 `.mtm` 表达的一律放 prelude，不进入 codegen**（避免 codegen 膨胀、保护自举）。
 

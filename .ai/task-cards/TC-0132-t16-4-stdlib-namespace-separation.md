@@ -111,12 +111,12 @@ L2：ADR-0030（L3）已 Accepted 冻结三层结构与裁剪规则；本卡是�
 - D2（memory.mtm L1 拆分）：切片 4 是否纳入本卡由评审决定；不纳入则 core.memory 暂保留 L1 堆原语并登记偏离项，待后续 alloc 层容器化时拆分。
 - D3（import 按文件名解耦）：import "stdio_intrinsics" 仍按文件名解析，mangling 前缀变化不影响 import 串；但自举前端 compiler/src 若用限定名引用 core.sys/core.stdio_intrinsics 等，须同步改 :: 限定名。
 
-- D4（切片 1 阻塞：C11 预置源码级串联约束）：C11 前端 read_stdio_pair()（src/main.c）在源码层把 6 个匿名文件（stdio.mtm + ByteBuffer.mtm + memory.mtm + buffer.mtm + fileio_intrinsics.mtm + 平台 stdio_linux/stdio_win）拼接为单一源码缓冲再解析，而 parser 每条缓冲仅容一条 module 声明（parser.c:2557）。故切片 1 直接给这 6 个文件补 module 声明会使 C11 前端解析拼接预置时报错。须先改造 read_stdio_pair 才能落地，两条候选：A. 拼接时剥离各文件 module 声明——会导致 C11 与 L2 前端对同一模块命名不一致，违反 I-05；B. 按文件分别加载为独立模块，与 L2 前端 maybe_add_prelude 对齐——正确但改动较大，须触及 merge 逻辑与 codegen 对匿名预置的假设。切片 1 暂缓，待评审确定方案后实施。
+- D4（切片 1 阻塞：C11 预置源码级串联约束，已解除）：原 C11 前端 read_stdio_pair()（src/main.c）在源码层把 6 个匿名文件（stdio.mtm + ByteBuffer.mtm + memory.mtm + buffer.mtm + fileio_intrinsics.mtm + 平台 stdio_linux/stdio_win）拼接为单一源码缓冲再解析，而 parser 每条缓冲仅容一条 module 声明（parser.c:2557）。已按候选 B 实施：read_stdio_pair 改为返回 6 个独立文件路径，main() 逐文件 parse_source_to_ast + pre_register_imported_enums，再经新接口 module_load_program_with_prelude()（src/module.c）按文件加载为独立预置模块；预置单元标记 `is_prelude`，与普通库模块一样不施加跨模块符号修饰和可见性门禁，且按原串联顺序合并（emit_order 稳定排序），从而与 L2 maybe_add_prelude 对齐（I-05）并保持既有预置符号 ABI 与生成汇编逐字节不变。候选 A（剥离 module 声明）未采用，因其会破坏双前端命名一致性。
 
 ## 实际改动 / 偏离项
 
 - 切片 2（纠错层前缀，已完成）：sys.mtm `core.sys;`→`std.sys;`、stdio_intrinsics.mtm `core.stdio_intrinsics;`→`std.stdio_intrinsics;`、fileio.mtm `core.fileio;`→`std.fileio;`、jsonc.mtm `core.jsonc;`→`alloc.jsonc;`。import 均按文件名解析，mangling 前缀变化不影响 import 串；全库无 `core::sys`/`core::fileio`/`core::stdio_intrinsics`/`core::jsonc` 残留限定名。
 - 切片 3（解除占位冲突，已完成）：matumc.mtm / matumc_linux.mtm `module core;`→`module matumc;`。L1 自举入口经 emit_runtime 硬编码名，不受影响；C11 前端对 matumc.mtm 的 mangling 前缀由 `core__` 改为 `matumc__`，消除与 core.mtm 同名冲突。
-- 切片 1（补匿名声明，暂缓）：见 D4。C11 预置串联约束未解除，7 个匿名文件（memory/ByteBuffer/buffer/stdio/stdio_linux/stdio_win/fileio_intrinsics）暂不补声明。
+- 切片 1（补匿名声明，已完成）：7 个匿名文件补齐 `module` 声明——memory.mtm `core.memory`、ByteBuffer.mtm `core.bytebuffer`、buffer.mtm `alloc.buffer`、stdio.mtm `std.stdio`、stdio_linux.mtm `std.stdio_linux`、stdio_win.mtm `std.stdio_win`、fileio_intrinsics.mtm `std.fileio_intrinsics`；C11 预置按文件独立加载（D4 解除），13 个 src/lib/*.mtm 全部有分层 module 声明，tests/modules/test.ps1 新增 `modules/stdlib_module_declarations` 回归断言。
 - 切片 4（可选，未启动）：memory.mtm L1 堆原语拆分待评审（D2）。
-- 验证：`.\test.ps1 -NoReport` 500/500；`.\bootstrap.ps1 -Mode all` L1 `stage1.asm == stage2.asm`（SHA256 `14553AE1…8DD047`）、L2 12 模块 `l2_stage2.asm == l2_stage3.asm`；文档门禁 check_docs.py 与 doc_version.py --check 通过。
+- 验证：`.\test.ps1 -NoReport` 501/501（含新增 `modules/stdlib_module_declarations`）；`.\bootstrap.ps1 -NoClean -Mode all` L1 `stage1.asm == stage2.asm`（SHA256 `14553AE1…8DD047`，与基线 stage1.asm 逐字节一致）、L2 12 模块 `l2_stage2.asm == l2_stage3.asm`；文档门禁 check_docs.py 与 doc_version.py --check 通过。

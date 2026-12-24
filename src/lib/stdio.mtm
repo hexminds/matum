@@ -3,6 +3,8 @@
 //   stdio_win.mtm / stdio_linux.mtm
 // 中实现，编译器会按目标平台自动选择。
 
+module std.stdio;
+
 import "stdio_intrinsics";
 
 // 平台后端

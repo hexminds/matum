@@ -77,6 +77,9 @@ typedef struct {
     ASTNode *ast;
     int state;
     int in_same_package;   /* 1 = 同一 matum.toml 声明的 [[module]] */
+    int is_root;           /* 1 = 入口/根模块（保留原名以维持入口点） */
+    int is_prelude;        /* 1 = C11 前端按文件独立加载的预置库单元 */
+    int emit_order;        /* 合并到最终 AST 时的稳定排序键；-1 = 默认逆序 */
     char *pkg_mod_name;    /* [[module]].name（仅多文件包模块使用） */
     char *ns_name;         /* 逻辑 namespace（如 demo::math） */
     char *prefix;          /* 命名空间前缀；根模块为空串 */
@@ -293,6 +296,7 @@ static int load_module(ModuleList *modules, const char *path, ASTNode *provided_
 
     int module_index = modules->count++;
     memset(&modules->items[module_index], 0, sizeof(Module));
+    modules->items[module_index].emit_order = -1;
     modules->items[module_index].path = strdup(canonical_path);
     modules->items[module_index].ast = provided_ast;
     modules->items[module_index].state = 1;
@@ -335,7 +339,7 @@ static int module_import_index(const ModuleList *modules, int module_index,
 
 static int validate_module_names(const ModuleList *modules) {
     for (int i = 0; i < modules->count; i++) {
-        if (modules->items[i].in_same_package)
+        if (modules->items[i].in_same_package || modules->items[i].is_prelude)
             continue;
         const char *name_i = modules->items[i].ast->module_name;
         if (!name_i)
@@ -401,10 +405,11 @@ static char *default_alias_from_path(const char *path) {
     return alias;
 }
 
-/* 根模块（index 0）保留原名字以维持入口点和运行时符号；
+/* 根模块与预置库单元保留原名字以维持入口点和运行时符号；
  * 其它模块使用 <规范化模块名>__ 前缀。 */
-static char *module_prefix_for(const char *module_name, int index) {
-    if (index == 0)
+static char *module_prefix_for(const char *module_name, int index,
+                               int is_root, int is_prelude) {
+    if (is_root || is_prelude)
         return strdup("");
 
     char sanitized[520];
@@ -796,6 +801,8 @@ static int resolve_type_symbol(ModuleList *modules, int index, const char *name,
 static int symbol_accessible(const Module *from_mod, const Module *target_mod,
                              const ModuleSymbol *symbol) {
     if (from_mod == target_mod)
+        return 1;
+    if (from_mod->is_prelude && target_mod->is_prelude)
         return 1;
     if (symbol->visibility == VIS_PUBLIC)
         return 1;
@@ -1396,7 +1403,11 @@ static void register_module_types(ModuleList *modules) {
 
 static void validate_module_prefixes(ModuleList *modules) {
     for (int i = 1; i < modules->count; i++) {
+        if (modules->items[i].is_prelude)
+            continue;
         for (int j = i + 1; j < modules->count; j++) {
+            if (modules->items[j].is_prelude)
+                continue;
             if (strcmp(modules->items[i].prefix, modules->items[j].prefix) == 0) {
                 diag_error(modules->items[i].path,
                            modules->items[i].ast->module_line, 0,
@@ -1451,14 +1462,16 @@ static void free_modules(ModuleList *modules) {
     free(modules->items);
 }
 
-static ASTNode *finalize_modules(ModuleList *modules, int *had_error) {
+static ASTNode *finalize_modules(ModuleList *modules, int *had_error,
+                                 int *out_prelude_stmt_count) {
     if (!modules->had_error && validate_module_names(modules))
         modules->had_error = 1;
 
     if (!modules->had_error) {
         for (int i = 0; i < modules->count; i++)
             modules->items[i].prefix = module_prefix_for(
-                modules->items[i].ast->module_name, i);
+                modules->items[i].ast->module_name, i,
+                modules->items[i].is_root, modules->items[i].is_prelude);
         validate_module_prefixes(modules);
     }
     if (!modules->had_error) {
@@ -1482,11 +1495,45 @@ static ASTNode *finalize_modules(ModuleList *modules, int *had_error) {
         return NULL;
     }
 
+    int *order = (int *)malloc(sizeof(int) * (size_t)(modules->count > 0 ? modules->count : 1));
+    if (!order) {
+        *had_error = 1;
+        free_modules(modules);
+        return NULL;
+    }
+    for (int i = 0; i < modules->count; i++)
+        order[i] = i;
+    /* 按 emit_order 稳定排序；未设置时保持原逆序（与既有行为逐字节一致）。 */
+    for (int i = 1; i < modules->count; i++) {
+        int idx = order[i];
+        int key = modules->items[idx].emit_order >= 0
+                      ? modules->items[idx].emit_order
+                      : modules->count - 1 - idx;
+        int j = i - 1;
+        while (j >= 0) {
+            int prev = order[j];
+            int pkey = modules->items[prev].emit_order >= 0
+                           ? modules->items[prev].emit_order
+                           : modules->count - 1 - prev;
+            if (pkey <= key)
+                break;
+            order[j + 1] = order[j];
+            j--;
+        }
+        order[j + 1] = idx;
+    }
+
+    int root_idx = (modules->count > 0) ? order[modules->count - 1] : -1;
+    if (out_prelude_stmt_count)
+        *out_prelude_stmt_count = 0;
     ASTNode *program = ast_new_program();
-    if (modules->count > 0 && modules->items[0].ast->module_name)
-        program->module_name = strdup(modules->items[0].ast->module_name);
-    for (int m = modules->count - 1; m >= 0; m--) {
+    if (root_idx >= 0 && modules->items[root_idx].ast->module_name)
+        program->module_name = strdup(modules->items[root_idx].ast->module_name);
+    for (int k = 0; k < modules->count; k++) {
+        int m = order[k];
         ASTNode *module_ast = modules->items[m].ast;
+        int is_prelude_stmt = modules->items[m].emit_order >= 0 &&
+                              modules->items[m].emit_order < 100;
         for (int i = 0; i < module_ast->stmt_count; i++) {
             ASTNode *stmt = module_ast->stmts[i];
             if (stmt->type == AST_IMPORT) {
@@ -1494,12 +1541,15 @@ static ASTNode *finalize_modules(ModuleList *modules, int *had_error) {
                 continue;
             }
             ast_add_stmt(program, stmt);
+            if (is_prelude_stmt && out_prelude_stmt_count)
+                (*out_prelude_stmt_count)++;
         }
         free(module_ast->stmts);
         free(module_ast->module_name);
         free(module_ast);
         modules->items[m].ast = NULL;
     }
+    free(order);
     for (int i = 0; i < modules->count; i++) {
         free(modules->items[i].path);
         free_module_metadata(&modules->items[i]);
@@ -1514,7 +1564,64 @@ ASTNode *module_load_program(const char *root_path, ASTNode *root_ast,
     ModuleList modules = {0};
     if (load_module(&modules, root_path, root_ast, 0) < 0)
         modules.had_error = 1;
-    return finalize_modules(&modules, had_error);
+    else
+        modules.items[0].is_root = 1;
+    return finalize_modules(&modules, had_error, NULL);
+}
+
+ASTNode *module_load_program_with_prelude(const char *root_path, ASTNode *root_ast,
+                                          const PreludeUnit *prelude, int prelude_count,
+                                          int *had_error, int *out_prelude_stmt_count) {
+    ModuleList modules = {0};
+    /* 预置单元按文件独立加载，各自保留 module 声明；与 L2 maybe_add_prelude
+     * 一样不参与跨模块符号修饰和可见性门禁，避免改动既有预置符号 ABI。 */
+    for (int i = 0; i < prelude_count; i++) {
+        if (modules.had_error) {
+            ast_free(prelude[i].ast);
+            continue;
+        }
+        int idx = load_module(&modules, prelude[i].path, prelude[i].ast, 0);
+        if (idx >= 0)
+            modules.items[idx].is_prelude = 1;
+    }
+    if (root_ast) {
+        if (modules.had_error)
+            ast_free(root_ast);
+        else if (load_module(&modules, root_path, root_ast, 0) < 0)
+            modules.had_error = 1;
+    }
+    if (!modules.had_error) {
+        int root_idx = -1;
+        if (root_ast) {
+            char canon[MODULE_PATH_CAP];
+            if (canonicalize_path(root_path, canon, sizeof(canon)))
+                root_idx = find_module(&modules, canon);
+        }
+        /* 预置单元的导入（如 stdio_intrinsics / core）排在最前，其后按原
+         * 串联顺序排 6 个预置文件；用户导入次之，用户入口最后。 */
+        for (int i = 0; i < modules.count; i++) {
+            int pu = -1;
+            for (int p = 0; p < prelude_count; p++) {
+                char canon[MODULE_PATH_CAP];
+                if (canonicalize_path(prelude[p].path, canon, sizeof(canon)) &&
+                    strcmp(modules.items[i].path, canon) == 0) {
+                    pu = p;
+                    break;
+                }
+            }
+            if (pu >= 0)
+                modules.items[i].emit_order = 1 + pu;
+            else if (i == root_idx) {
+                modules.items[i].is_root = 1;
+                modules.items[i].emit_order = 1000;
+            }
+            else if (root_idx >= 0 && i > root_idx)
+                modules.items[i].emit_order = 100 + (modules.count - 1 - i);
+            else
+                modules.items[i].emit_order = 0;
+        }
+    }
+    return finalize_modules(&modules, had_error, out_prelude_stmt_count);
 }
 
 static int find_entry_manifest_module(const Manifest *manifest) {
@@ -1641,7 +1748,7 @@ ASTNode *module_load_package(const char *manifest_path, const Manifest *manifest
         free_modules(&modules);
         return NULL;
     }
-    return finalize_modules(&modules, had_error);
+    return finalize_modules(&modules, had_error, NULL);
 }
 
 static ASTNode *clone_extern_from_func(const ASTNode *fn_decl, const char *canonical_name) {
@@ -1712,7 +1819,7 @@ int module_build_package(const char *manifest_path, const Manifest *manifest,
     if (!modules.had_error) {
         for (int i = 0; i < modules.count; i++)
             modules.items[i].prefix = module_prefix_for(
-                modules.items[i].ast->module_name, i);
+                modules.items[i].ast->module_name, i, i == 0, 0);
         validate_module_prefixes(&modules);
     }
     if (!modules.had_error) {

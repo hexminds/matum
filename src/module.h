@@ -8,6 +8,21 @@
 ASTNode *module_load_program(const char *root_path, ASTNode *root_ast,
                              int *had_error);
 
+/* 一个已按文件独立解析的预置单元（C11 前端按文件加载，避免源码级串联
+ * 导致每缓冲只能有一条 module 声明的约束；与 L2 maybe_add_prelude 对齐）。 */
+typedef struct {
+    const char *path;
+    ASTNode *ast;
+} PreludeUnit;
+
+/* Takes ownership of root_ast and all prelude[].ast (on every path).
+ * root_path/root_ast may both be NULL to load only the prelude units.
+ * When out_prelude_stmt_count is non-NULL, receives the number of statements
+ * originating from prelude units (used by --ir to skip runtime functions). */
+ASTNode *module_load_program_with_prelude(const char *root_path, ASTNode *root_ast,
+                                          const PreludeUnit *prelude, int prelude_count,
+                                          int *had_error, int *out_prelude_stmt_count);
+
 /* Loads and merges a multi-module package defined in matum.toml. */
 ASTNode *module_load_package(const char *manifest_path, const Manifest *manifest,
                              int *had_error);

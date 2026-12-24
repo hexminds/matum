@@ -19,6 +19,8 @@
 //    library-level policy checked in reserve(), not a codegen limit
 //    (overflow helpers detect wraparound at 2^64 in memory.mtm).
 
+module alloc.buffer;
+
 import "core";
 
 // ---- UTF-8 validation (strict; port of sys_string.c) ----

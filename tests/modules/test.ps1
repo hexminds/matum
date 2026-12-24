@@ -182,4 +182,59 @@ $legacyResults = @(@{
     RunCommand = ""; Input = ""; CompileOutput = $legacyErr; Tokens = ""; Ast = ""; Ir = ""
 })
 $result.Results = @($result.Results) + $legacyResults
+
+# ------------------------------------------------------------
+# TC-0132 切片 1：13 个 src/lib/*.mtm 均须有按 core/alloc/std 分层归类的
+# module 声明（无匿名模块）；C11 前端按文件独立加载预置单元，
+# 因此这些声明不再触发「每缓冲仅容一条 module 声明」约束。
+# ------------------------------------------------------------
+$expectedStdlibModules = @{
+    "core.mtm"               = "core"
+    "memory.mtm"             = "core.memory"
+    "ByteBuffer.mtm"         = "core.bytebuffer"
+    "alloc.mtm"              = "alloc"
+    "buffer.mtm"             = "alloc.buffer"
+    "jsonc.mtm"              = "alloc.jsonc"
+    "sys.mtm"                = "std.sys"
+    "stdio_intrinsics.mtm"   = "std.stdio_intrinsics"
+    "stdio.mtm"              = "std.stdio"
+    "stdio_linux.mtm"        = "std.stdio_linux"
+    "stdio_win.mtm"          = "std.stdio_win"
+    "fileio_intrinsics.mtm"  = "std.fileio_intrinsics"
+    "fileio.mtm"             = "std.fileio"
+}
+$declFailures = @()
+$declCount = 0
+$declTexts = @()
+foreach ($entry in $expectedStdlibModules.GetEnumerator() | Sort-Object Name) {
+    $declCount += 1
+    $libFile = Join-Path $RootDir "src\lib\$($entry.Key)"
+    $libText = if (Test-Path $libFile) { [IO.File]::ReadAllText($libFile, [Text.Encoding]::UTF8) } else { "" }
+    $declTexts += "$($entry.Key)=$($entry.Value)"
+    $m = [regex]::Match($libText, "(?m)^\s*module\s+([A-Za-z0-9_.]+)\s*;")
+    if (-not $m.Success -or $m.Groups[1].Value -ne $entry.Value) {
+        $found = if ($m.Success) { $m.Groups[1].Value } else { "<none>" }
+        $declFailures += "$($entry.Key): expected '$($entry.Value)', got '$found'"
+    }
+}
+$declPassed = ($declFailures.Count -eq 0)
+if ($declPassed) {
+    Write-Host "  modules/stdlib_module_declarations ... PASS" -ForegroundColor Green
+} else {
+    Write-Host "  modules/stdlib_module_declarations ... FAIL ($($declFailures -join '; '))" -ForegroundColor Red
+}
+$result.Passed += [int]$declPassed
+$result.Failed += [int](-not $declPassed)
+$result.Total += 1
+$declResults = @(@{
+    Name = "modules/stdlib_module_declarations"; Type = "compile_error"
+    Expected = "all $declCount src/lib/*.mtm files declare the expected core/alloc/std module name"
+    Actual = if ($declPassed) { "all $declCount matched" } else { $declFailures -join '; ' }
+    Status = if ($declPassed) { "PASS" } else { "FAIL" }
+    Duration = 0
+    Source = ($declTexts -join "`n")
+    CompileCommand = ""; RunCommand = ""; Input = ""
+    CompileOutput = ""; Tokens = ""; Ast = ""; Ir = ""
+})
+$result.Results = @($result.Results) + $declResults
 return $result

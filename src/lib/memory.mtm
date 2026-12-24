@@ -12,6 +12,8 @@
 //  - Borrowed views must not outlive their backing storage (no language-level
 //    lifetime checks yet; enforced by convention).
 
+module core.memory;
+
 // ---- platform C runtime ----
 
 extern function malloc(size: usize): pointer(byte);

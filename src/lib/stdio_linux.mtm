@@ -2,6 +2,8 @@
 // 终端本身使用 UTF-8，不需要控制台代码页初始化；
 // 换行直接输出 LF。
 
+module std.stdio_linux;
+
 import "stdio_intrinsics";
 
 function __io_init(): void {

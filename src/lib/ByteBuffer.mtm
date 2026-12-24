@@ -6,6 +6,8 @@
 // The non-owning Slice view now lives in memory.mtm (kernel layer L3), and
 // the owning ByteBuffer lives in buffer.mtm (kernel layer L5, a class).
 
+module core.bytebuffer;
+
 function byte_buffer_read(data: byte[], length: int, index: int): int {
     if (length < 0 || index < 0 || index >= length) { return -1; }
     return data[index];

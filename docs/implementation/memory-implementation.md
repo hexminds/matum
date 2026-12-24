@@ -1,10 +1,10 @@
 ---
 title: Matum 内存管理实现说明
 doc_id: IMPL-MEMORY
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-24
 source_of_truth: false
 ---
 
@@ -29,9 +29,9 @@ source_of_truth: false
 
 - `src/lib/bytebuffer.mtm`：`Slice` 迁入 memory.mtm，删除旧 `struct ByteBuffer`（被 class 取代），保留 4 个自由函数。
 - `src/codegen.c`：MASM extern 列表补充 `realloc`。
-- `src/main.c`：`read_stdio_pair` 拼接链加入 buffer.mtm（stdio → bytebuffer → memory → buffer → fileio_intrinsics → 平台 stdio）。`fileio_intrinsics.mtm` 使 `__file_*` intrinsic 对所有程序可见（自举编译器 `matumc.mtm` 直接调用它们）。
+- `src/main.c`：`read_stdio_pair` 定位并按文件独立加载 buffer.mtm（stdio → ByteBuffer → memory → buffer → fileio_intrinsics → 平台 stdio，TC-0132 切片 1 起不再源码级拼接）。`fileio_intrinsics.mtm` 使 `__file_*` intrinsic 对所有程序可见（自举编译器 `matumc.mtm` 直接调用它们）。
 
-上述文件全部经 prelude 机制自动拼入每个 Matum 程序，无需显式 import。
+上述文件全部经 prelude 机制自动加载进每个 Matum 程序，无需显式 import。
 
 ## 2. L1：分配原语与溢出助手
 

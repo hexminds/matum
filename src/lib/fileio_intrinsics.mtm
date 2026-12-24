@@ -1,7 +1,9 @@
 // File I/O intrinsics (CreateFileA / ReadFile / WriteFile / CloseHandle).
-// No `module` declaration here: this file is concatenated into the compiler
-// prelude (src/main.c) so the declarations are visible to every program,
-// while src/lib/fileio.mtm imports it by path for the wrapper functions.
+// Loaded as an independent prelude module by src/main.c so the declarations
+// are visible to every program, while src/lib/fileio.mtm imports it by path
+// for the wrapper functions.
+module std.fileio_intrinsics;
+
 export function __file_open(path: String, access: int, creation: int): int;
 export function __file_close(handle: int): int;
 export function __file_read(handle: int, buf: char[], count: int): int;

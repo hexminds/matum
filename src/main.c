@@ -168,12 +168,23 @@ static int sibling_lib_path(char *out, size_t out_size, const char *base,
     return 1;
 }
 
-/* Read and concatenate the prelude: stdio.mtm (common) + bytebuffer.mtm +
- * memory.mtm + buffer.mtm + fileio_intrinsics.mtm + platform stdio.
+#define PRELUDE_MAX_FILES 6
+
+typedef struct {
+    char paths[PRELUDE_MAX_FILES][1024];
+    int count;
+} PreludePaths;
+
+/* Resolve the prelude file list (stdio.mtm + ByteBuffer.mtm + memory.mtm +
+ * buffer.mtm + fileio_intrinsics.mtm + platform stdio).  Each file is parsed
+ * separately by main() and loaded as its own module via
+ * module_load_program_with_prelude(), so every file can declare its own
+ * `module` without hitting the one-declaration-per-buffer parser limit.
  * fileio_intrinsics declares the __file_* intrinsics so that programs which
  * do raw file I/O without importing src/lib/fileio.mtm (notably the
  * self-hosted compiler matumc.mtm) can call them directly. */
-static char *read_stdio_pair(const char *common_path, const char *platform_path) {
+static int read_stdio_pair(const char *common_path, const char *platform_path,
+                           PreludePaths *out) {
     char buffer_path[1024];
     char memory_path[1024];
     char owned_buffer_path[1024];
@@ -186,51 +197,20 @@ static char *read_stdio_pair(const char *common_path, const char *platform_path)
                           common_path, "buffer.mtm") ||
         !sibling_lib_path(fileio_path, sizeof(fileio_path), common_path,
                           "fileio_intrinsics.mtm"))
-        return NULL;
+        return 0;
 
-    if (!readable_file(common_path) || !readable_file(platform_path) ||
-        !readable_file(buffer_path) || !readable_file(memory_path) ||
-        !readable_file(owned_buffer_path) || !readable_file(fileio_path))
-        return NULL;
-
-    char *common = read_file(common_path);
-    char *buffer = read_file(buffer_path);
-    char *memory = read_file(memory_path);
-    char *owned_buffer = read_file(owned_buffer_path);
-    char *fileio = read_file(fileio_path);
-    char *platform = read_file(platform_path);
-    if (!common || !buffer || !memory || !owned_buffer || !fileio ||
-        !platform) {
-        free(common);
-        free(buffer);
-        free(memory);
-        free(owned_buffer);
-        free(fileio);
-        free(platform);
-        return NULL;
+    const char *names[PRELUDE_MAX_FILES] = {
+        common_path, buffer_path, memory_path,
+        owned_buffer_path, fileio_path, platform_path
+    };
+    out->count = 0;
+    for (int i = 0; i < PRELUDE_MAX_FILES; i++) {
+        if (!readable_file(names[i]))
+            return 0;
+        snprintf(out->paths[out->count], sizeof(out->paths[0]), "%s", names[i]);
+        out->count++;
     }
-
-    size_t len = strlen(common) + strlen(buffer) + strlen(memory) +
-                 strlen(owned_buffer) + strlen(fileio) + strlen(platform) + 6;
-    char *out = (char *)malloc(len);
-    if (!out) {
-        free(common);
-        free(buffer);
-        free(memory);
-        free(owned_buffer);
-        free(fileio);
-        free(platform);
-        return NULL;
-    }
-    snprintf(out, len, "%s\n%s\n%s\n%s\n%s\n%s", common, buffer, memory,
-             owned_buffer, fileio, platform);
-    free(common);
-    free(buffer);
-    free(memory);
-    free(owned_buffer);
-    free(fileio);
-    free(platform);
-    return out;
+    return 1;
 }
 
 /* ============================================================
@@ -573,8 +553,8 @@ static int read_config_registry_root(const char *config_path, char *out,
     return found;
 }
 
-static char *read_runtime_source(const char *argv0, char *runtime_path,
-                                 size_t runtime_path_size) {
+static int read_runtime_source(const char *argv0, PreludePaths *out,
+                               char *runtime_path, size_t runtime_path_size) {
     char path[1024];
     char platform[1024];
     const char *stdio_plat = platform_stdio_file();
@@ -593,10 +573,9 @@ static char *read_runtime_source(const char *argv0, char *runtime_path,
         char dir[1024];
         directory_of(env, dir, sizeof(dir));
         snprintf(platform, sizeof(platform), "%s/%s", dir, stdio_plat);
-        char *source = read_stdio_pair(env, platform);
-        if (source) {
+        if (read_stdio_pair(env, platform, out)) {
             snprintf(runtime_path, runtime_path_size, "%s", env);
-            return source;
+            return 1;
         }
     }
 
@@ -608,15 +587,14 @@ static char *read_runtime_source(const char *argv0, char *runtime_path,
         snprintf(platform, sizeof(platform), "%s/%s", dir, stdio_plat);
         if (!readable_file(path) || !readable_file(platform))
             continue;
-        char *source = read_stdio_pair(path, platform);
-        if (source) {
+        if (read_stdio_pair(path, platform, out)) {
             snprintf(runtime_path, runtime_path_size, "%s", path);
-            return source;
+            return 1;
         }
     }
 
     (void)argv0;
-    return NULL;
+    return 0;
 }
 
 /* 调试输出 token 字面量时转义控制字符，避免换行/制表符破坏单行格式。 */
@@ -893,10 +871,12 @@ int main(int argc, char **argv) {
     }
 
     ASTNode *runtime_ast = NULL;
+    PreludePaths prelude_paths;
+    PreludeUnit prelude[PRELUDE_MAX_FILES];
+    int prelude_count = 0;
     if (!no_runtime) {
-        char *runtime_source = read_runtime_source(argv[0], runtime_path,
-                                                   sizeof(runtime_path));
-        if (!runtime_source) {
+        if (!read_runtime_source(argv[0], &prelude_paths, runtime_path,
+                                 sizeof(runtime_path))) {
             fprintf(stderr,
                     "error: cannot find standard library stdio.mtm in the library "
                     "search path; set MATUM_LIB_PATH, pass -L/--lib-path, or run "
@@ -905,21 +885,36 @@ int main(int argc, char **argv) {
             return 1;
         }
 
-        pre_register_imported_enums(runtime_source, runtime_path, 0);
-        int runtime_had_error = 0;
-        runtime_ast = parse_source_to_ast(runtime_source, runtime_path,
-                                          &runtime_had_error);
-        free(runtime_source);
-        if (runtime_had_error) {
-            fprintf(stderr, "compilation aborted due to errors in src/lib/stdio.mtm\n");
-            ast_free(runtime_ast);
-            free(source);
-            return 1;
+        for (int i = 0; i < prelude_paths.count; i++) {
+            const char *p = prelude_paths.paths[i];
+            char *p_src = read_file(p);
+            if (!p_src) {
+                fprintf(stderr, "error: cannot read prelude file '%s'\n", p);
+                for (int j = 0; j < prelude_count; j++) ast_free(prelude[j].ast);
+                free(source);
+                return 1;
+            }
+            pre_register_imported_enums(p_src, p, 0);
+            int p_err = 0;
+            ASTNode *p_ast = parse_source_to_ast(p_src, p, &p_err);
+            free(p_src);
+            if (p_err || !p_ast) {
+                fprintf(stderr, "compilation aborted due to errors in prelude '%s'\n", p);
+                ast_free(p_ast);
+                for (int j = 0; j < prelude_count; j++) ast_free(prelude[j].ast);
+                free(source);
+                return 1;
+            }
+            prelude[prelude_count].path = p;
+            prelude[prelude_count].ast = p_ast;
+            prelude_count++;
         }
-        int runtime_module_error = 0;
-        runtime_ast = module_load_program(runtime_path, runtime_ast,
-                                          &runtime_module_error);
-        if (runtime_module_error || !runtime_ast) {
+
+        int runtime_had_error = 0;
+        runtime_ast = module_load_program_with_prelude(NULL, NULL, prelude,
+                                                      prelude_count,
+                                                      &runtime_had_error, NULL);
+        if (runtime_had_error || !runtime_ast) {
             fprintf(stderr, "compilation aborted due to runtime module errors.\n");
             ast_free(runtime_ast);
             free(source);
