@@ -9,7 +9,7 @@
 #include "checksum.h"
 #include "depverify.h"
 #include "fetch.h"
-#include "resolve.h"
+#include "depclosure.h"
 #include "codegen.h"
 #include "utils.h"
 #include "platform/platform.h"
@@ -863,9 +863,10 @@ int main(int argc, char **argv) {
                 read_config_registry_root(config_file, registry_root,
                                           sizeof(registry_root));
 
-            int resolve_ok = resolve_deps(&manifest, have_lock ? &lock : NULL,
-                                          manifest_file,
-                                          registry_root[0] ? registry_root : NULL);
+            /* 闭包化（ADR-0043 D7）：求解对象是依赖闭包全集，不只是根清单的直接依赖。 */
+            int resolve_ok = depclosure_resolve(&manifest, have_lock ? &lock : NULL,
+                                                manifest_file,
+                                                registry_root[0] ? registry_root : NULL);
             if (have_lock)
                 lockfile_free(&lock);
             manifest_free(&manifest);

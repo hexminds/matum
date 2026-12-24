@@ -1,0 +1,5 @@
+[package]
+name = "app"
+id = "demo.app"
+version = "0.1.0"
+dependencies = { a = "registry:acme.cyca@^1.0.0" }

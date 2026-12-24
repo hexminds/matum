@@ -21,6 +21,7 @@ set(SOURCES
     src/depverify.c
     src/fetch.c
     src/resolve.c
+    src/depclosure.c
     src/codegen.c
     src/codebuf.c
     src/ir/ir.c

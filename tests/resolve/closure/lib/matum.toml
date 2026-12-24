@@ -1,0 +1,5 @@
+[package]
+name = "lib"
+id = "acme.lib"
+version = "2.0.0"
+dependencies = { json = "registry:acme.json@^1.2.3" }

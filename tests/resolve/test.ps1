@@ -25,6 +25,13 @@ $sum123    = "sha256:e91e03f23dc5b70cecec5537ceadee20f6c7c04dd8281697084ce88b67e
 $sum190    = "sha256:17fc5f28c3bb907872446f0e5d51f42229b5322411d4439a4bf6de174d435501"
 $sumPre129 = "sha256:116338e8e7a51c388c6b8047427f218a290245a7b0fe865e1b28aa660a89daf6"
 
+# TC-0138 闭包夹具的源树摘要（ADR-0019 D3 口径独立复算，与实现无关）：
+# 每个闭包包目录只有一个 matum.toml；acme.json/1.2.9 为同层汇合用例的选定版本。
+$sum129    = "sha256:20c6ad8090280ae9b42ff9c54aaea0a583a8c189541e0b6f009cf50cd6448001"
+$sumApp    = "sha256:6e8facf3207f41cda6e2a91453ec81ff64cd79e22d9da305e1fbcd9962b9ac52"
+$sumApp2   = "sha256:c5354db76f0f928520aaa67d008657b6c1b2f59b0e9558cebf8aecd59c896287"
+$sumLibPath = "sha256:f25625c7aac2e0452cd7d15e9dca021738451857c1596ce55a1e40317b416dfa"
+
 $reg = "tests/resolve/registry"
 
 # --- 错误路径：共享 runner 的 compile_error 断言（stderr 诊断字面量子串匹配）
@@ -64,6 +71,42 @@ $TestCases = @(
         Type     = "compile_error"
         CompilerArgs = @("--manifest", "tests/resolve/no_published.toml", "--resolve", "--registry", $reg)
         ExpectErrors = "tests/resolve/no_published.toml:5: error: no published version found for 'acme.none'"
+    }
+    # --- TC-0138 闭包用例（ADR-0043 D2/D4/D5/D6/D8）
+    @{
+        Name     = "resolve/closure_circular"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/closure_cycle_root.toml", "--resolve", "--registry", $reg)
+        ExpectErrors = "tests/resolve/registry/acme.cycb/1.0.0/matum.toml:5: error: circular dependency detected: acme.cyca -> acme.cycb -> acme.cyca"
+    }
+    @{
+        Name     = "resolve/closure_id_mismatch"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/closure_wrongid_root.toml", "--resolve", "--registry", $reg)
+        ExpectErrors = "tests/resolve/registry/acme.wrongid/1.0.0/matum.toml:3: error: referenced package id 'acme.wrongid' does not match manifest id 'acme.other' (tests/resolve/registry/acme.wrongid/1.0.0/matum.toml:3)"
+    }
+    @{
+        Name     = "resolve/closure_version_mismatch"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/closure_badver_root.toml", "--resolve", "--registry", $reg)
+        ExpectErrors = "tests/resolve/registry/acme.badver/1.0.0/matum.toml:4: error: manifest version '9.9.9' does not match resolved version '1.0.0' for 'acme.badver' (tests/resolve/registry/acme.badver/1.0.0/matum.toml:4)"
+    }
+    @{
+        Name     = "resolve/closure_multi_source"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/closure_multisource_root.toml", "--resolve", "--registry", $reg)
+        ExpectErrors = "tests/resolve/closure_multisource_root.toml:5: error: package 'acme.lib' is resolved from multiple sources: 'local:closure/lib' vs 'registry:acme.lib'"
+    }
+    @{
+        Name     = "resolve/closure_cross_layer_conflict"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/closure_conflict_root.toml", "--resolve", "--registry", $reg)
+        ExpectErrors = "tests/resolve/registry/acme.conflict/1.0.0/matum.toml:5: error: version conflict for 'acme.json': constraints [1.9.0, ^2.0.0] have no common candidate`ntests/resolve/registry/acme.conflict/1.0.0/matum.toml:5: error: required by json (tests/resolve/closure_conflict_root.toml:5), acme.conflict (tests/resolve/registry/acme.conflict/1.0.0/matum.toml:5)"
     }
 )
 
@@ -107,6 +150,22 @@ $cliCases = @(
         Name        = "resolve/requires_manifest"
         Args        = @("--resolve")
         ExpectError = "error: --resolve requires --manifest <file>"
+    }
+    # --- TC-0138 闭包正例（ADR-0043 D1/D3/D7）
+    @{
+        Name         = "resolve/closure_transitive"
+        Args         = @("--manifest", "tests/resolve/closure_root.toml", "--resolve", "--registry", $reg)
+        ExpectOutput = "resolved=app id=acme.app version=1.0.0 source=registry:acme.app checksum=$sumApp`nresolved=acme.app id=acme.json version=1.9.0 source=registry:acme.json checksum=$sum190`nresolved=2"
+    }
+    @{
+        Name         = "resolve/closure_path_manifest"
+        Args         = @("--manifest", "tests/resolve/closure_path_root.toml", "--resolve", "--registry", $reg)
+        ExpectOutput = "resolved=lib id=acme.lib version=2.0.0 source=local:closure/lib checksum=$sumLibPath`nresolved=acme.lib id=acme.json version=1.9.0 source=registry:acme.json checksum=$sum190`nresolved=2"
+    }
+    @{
+        Name         = "resolve/closure_same_layer_merge"
+        Args         = @("--manifest", "tests/resolve/closure_merge_root.toml", "--resolve", "--registry", $reg)
+        ExpectOutput = "resolved=p1 id=acme.app version=1.0.0 source=registry:acme.app checksum=$sumApp`nresolved=p2 id=acme.app2 version=1.0.0 source=registry:acme.app2 checksum=$sumApp2`nresolved=acme.app id=acme.json version=1.2.9 source=registry:acme.json checksum=$sum129`nresolved=3"
     }
 )
 
@@ -172,6 +231,52 @@ foreach ($c in $cliCases) {
         Write-Host "    expected: $expect" -ForegroundColor DarkGray
         Write-Host "    actual  : $actual (exit=$exit)" -ForegroundColor DarkGray
     }
+}
+
+# --- resolve/closure_git_manifest：git: 依赖的清单只在「已获取/已缓存的工作树」里可读
+# （ADR-0043 D1）。--resolve 只读不获取，故这里按 ADR-0020 D2 的缓存键布局在临时目录里
+# 造出 <base>/.matum/deps/git-<key>/matum.toml（key = git- + sha256("git:<url>\n<commit>") 前 16 位）。
+$gitSw = [System.Diagnostics.Stopwatch]::StartNew()
+$gitWork = Join-Path $result.WorkDir "gitcase"
+$gitPkgDir = Join-Path $gitWork ".matum\deps\git-039041450758398f"
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$lf = [char]10
+New-Item -ItemType Directory -Force -Path $gitPkgDir | Out-Null
+$gitRootManifest = @("[package]", 'name = "app"', 'id = "demo.app"', 'version = "0.1.0"', 'dependencies = { g = "git:https://example.com/g.git#0123456789abcdef0123456789abcdef01234567" }') -join $lf
+$gitPkgManifest = @("[package]", 'name = "gitpkg"', 'id = "acme.gitpkg"', 'version = "1.0.0"', 'dependencies = { json = "registry:acme.json@^1.2.3" }') -join $lf
+[System.IO.File]::WriteAllText((Join-Path $gitWork "matum.toml"), $gitRootManifest, $utf8NoBom)
+[System.IO.File]::WriteAllText((Join-Path $gitPkgDir "matum.toml"), $gitPkgManifest, $utf8NoBom)
+$gitRaw = & $Compiler @("--manifest", (Join-Path $gitWork "matum.toml"), "--resolve", "--registry", $reg) 2>&1
+$gitExit = $LASTEXITCODE
+$gitActual = (($gitRaw | Out-String) -replace [char]13, "").Trim()
+$gitExpect = @("resolved=g id=acme.gitpkg version=1.0.0 source=git:https://example.com/g.git checksum=-", "resolved=acme.gitpkg id=acme.json version=1.9.0 source=registry:acme.json checksum=$sum190", "resolved=2") -join $lf
+$gitPass = ($gitExit -eq 0 -and $gitActual -eq $gitExpect)
+$gitSw.Stop()
+
+if ($gitPass) { $result.Passed++ } else { $result.Failed++ }
+$result.Total++
+$cliResults += @{
+    Name           = "resolve/closure_git_manifest"
+    Type           = "cli"
+    Expected       = $gitExpect -replace [char]10, '\n'
+    Actual         = $gitActual + " (exit=$gitExit)"
+    Status         = if ($gitPass) { "PASS" } else { "FAIL" }
+    Duration       = $gitSw.ElapsedMilliseconds
+    Source         = ""
+    CompileCommand = "$Compiler --manifest <tmp>/gitcase/matum.toml --resolve --registry $reg"
+    RunCommand     = ""
+    Input          = ""
+    CompileOutput  = if ($gitPass) { "" } else { $gitActual }
+    Tokens         = ""
+    Ast            = ""
+    Ir             = ""
+}
+$gitMark = if ($gitPass) { "PASS" } else { "FAIL" }
+$gitColor = if ($gitPass) { "Green" } else { "Red" }
+Write-Host "  resolve/closure_git_manifest ... $gitMark" -ForegroundColor $gitColor
+if (-not $gitPass) {
+    Write-Host "    expected: $gitExpect" -ForegroundColor DarkGray
+    Write-Host "    actual  : $gitActual (exit=$gitExit)" -ForegroundColor DarkGray
 }
 
 # --- resolve/writes_nothing：--resolve 只打印、不写 matum.lock、不改清单（ADR-0042 D7）

@@ -1,7 +1,7 @@
 ---
 title: Matum 风险登记册
 doc_id: RISKS
-version: 0.11
+version: 0.12
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-23
@@ -33,6 +33,8 @@ source_of_truth: true
 | RISK-17 | 四层模型（ADR-0016）切片落地时破坏双前端一致性/固定点，或文档混淆现状态与目标态 | 任一 T-16 切片出现：自举前端 `matumc.mtm` 无法在可接受改动内支持新 Module/Namespace 语法；固定点连续两次失败；文档出现「四层已实现」而代码仍是 ADR-0005 模型；`::` 与 `.` 的限定名解析产生二义性 | 高（自举可信度崩塌 + I-07 文档失实） | ADR-0016 已在宪章 §3.3 / 术语表 §1.1 / HLD §2 / LLD §1 分写目标态与现状态；每个切片按 `process/change-control.md` 单独判级开卡、测试先行、固定点复验；`::` 分隔符须另开 L2 ADR 定案后方可动 lexer/parser。**当前为「目标态未实现」，触发信号出现即升级复审** | 中（目标态） |
 | RISK-18 | 依赖获取被用户全局 git 配置挟持，同一 `matum.lock` 在不同机器取到不同源码 | `--fetch` 成功但复算摘要与锁不符；同一 lock 在两台机器上 `fetched=` 行的 `checksum=` 不同；`git config --get-all url.*.insteadOf` 非空；`core.autocrlf=true` 导致行尾变化 | 中（供应链完整性；目前无签名兜底） | **部分缓解（ADR-0020 D5）**：调用固定 `-c core.hooksPath= -c core.autocrlf=false -c advice.detachedHead=false`，只接受 `https://`，不做 `--depth=1`，不执行包内脚本；获取后**强制复算源树摘要与锁比对**，不匹配即拒绝——这是唯一兜底。**未缓解**：`url.*.insteadOf` 与代理/凭据助手仍生效，本仓不接管全局配置。触发即按 `08-security-privacy.md` §7 走事件响应并评估是否要求签名（另开 ADR） | 中 |
 | RISK-19 | 本地 registry 镜像可被写入，求解结果受镜像内容影响 | `--resolve` 对同一 manifest + 同一 lock 在不同镜像内容下产出不同 `version`/`checksum`；registry 根下出现非 SemVer 形状目录或重复版本目录 | 中（无锁求解结果随环境漂移，可复现性受镜像治理影响） | 求解只读 registry 不写镜像（ADR-0042 D3）；候选枚举仅遍历 registry 根下指定包的子目录、过滤非 SemVer 形状目录并按目录名 UTF-8 字节序升序排序；`--resolve` 不写任何文件（含 matum.lock），锁命中时直接复用锁中 checksum 不重算。镜像自身的写入权限与内容治理属 registry 管理面，不在编译器内闭环 | 中 |
+| RISK-20 | 无清单叶子绕过身份校验 | 依赖源码树缺少 matum.toml | 中 | ADR-0043 D1 兼容旧包；有清单时校验身份，缺清单时沿用 spec | 中 |
+| RISK-21 | 跨层冲突依赖声明顺序 | 调整声明顺序后贪心选择不同版本或报冲突 | 中 | ADR-0043 D3 固定声明序 BFS，跨层冲突显式报错，不回溯 | 中 |
 
 ## 复审规则
 

@@ -1,0 +1,4 @@
+[package]
+name = "wrong-id"
+id = "acme.other"
+version = "1.0.0"

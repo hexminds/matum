@@ -1,0 +1,5 @@
+[package]
+name = "conflict"
+id = "acme.conflict"
+version = "1.0.0"
+dependencies = { json = "registry:acme.json@^2.0.0" }

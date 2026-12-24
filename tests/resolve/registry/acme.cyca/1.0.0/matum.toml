@@ -1,0 +1,5 @@
+[package]
+name = "cyca"
+id = "acme.cyca"
+version = "1.0.0"
+dependencies = { b = "registry:acme.cycb@^1.0.0" }

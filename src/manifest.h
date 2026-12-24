@@ -34,6 +34,8 @@ typedef struct {
     ManifestModule *modules;
     int module_count;
     int module_cap;
+    int id_line;
+    int version_line;
 } Manifest;
 
 void manifest_init(Manifest *m);

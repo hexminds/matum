@@ -22,6 +22,8 @@ void manifest_init(Manifest *m) {
     m->modules = NULL;
     m->module_count = 0;
     m->module_cap = 0;
+    m->id_line = 0;
+    m->version_line = 0;
 }
 
 static void free_str_array(char **arr, int count) {
@@ -337,7 +339,7 @@ int manifest_parse(const char *path, Manifest *m) {
     enum { SEC_NONE = 0, SEC_PACKAGE = 1, SEC_MODULE = 2 } sec = SEC_NONE;
     int seen_package = 0, ok = 1;
     int deps_seen = 0;
-    int name_line = 0, id_line = 0, version_line = 0;
+    int name_line = 0;
     char *cursor = text;
     char *line_start = text;
     int line_no = 0;
@@ -425,8 +427,8 @@ int manifest_parse(const char *path, Manifest *m) {
                 *slot = parse_string(&p, path, line_no, key);
                 if (!*slot) { ok = 0; goto next_line; }
                 if (slot == &m->name) name_line = line_no;
-                else if (slot == &m->id) id_line = line_no;
-                else version_line = line_no;
+                else if (slot == &m->id) m->id_line = line_no;
+                else m->version_line = line_no;
             } else {
                 diag_error(path, line_no, 0, "unknown field '%s'", key);
                 ok = 0;
@@ -496,11 +498,11 @@ int manifest_parse(const char *path, Manifest *m) {
         ok = 0;
     }
     if (ok && !manifest_valid_package_id(m->id)) {
-        diag_error(path, id_line, 0, "invalid package id '%s'", m->id);
+        diag_error(path, m->id_line, 0, "invalid package id '%s'", m->id);
         ok = 0;
     }
     if (ok && !manifest_valid_semver(m->version)) {
-        diag_error(path, version_line, 0, "invalid semantic version '%s'", m->version);
+        diag_error(path, m->version_line, 0, "invalid semantic version '%s'", m->version);
         ok = 0;
     }
     if (ok && m->module_count > 0 && !manifest_validate_modules(m, path)) {

@@ -1,0 +1,4 @@
+[package]
+name = "bad-ver"
+id = "acme.badver"
+version = "9.9.9"

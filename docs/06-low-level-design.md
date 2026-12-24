@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.46
+version: 0.47
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-24
@@ -214,7 +214,7 @@ matumc [options] <input.mtm>
   --lock <file>        校验 matum.lock v1 格式（ADR-0019，只读不获取）；只给此项时打印包列表并退出 0
   --checksum <dir>     计算 Package 源树规范化摘要（ADR-0019 D3，纯本地，排除 . 段与 matum.lock，符号链接报错）；只给此项时打印 sha256:<hex> 并退出 0
   --verify-lock <file> 校验 matum.lock 与清单的条目集合/版本/source 形态是否一致（ADR-0019 D4）；须配合 --manifest，不获取、不求解、不写锁
-  --resolve            求解依赖版本并只读打印（ADR-0042 三层：锁优先 → 约束求交 → 就高不就低），逐行输出 resolved=<alias> id=<id> version=<v> source=<key> checksum=sha256:<hex>，末尾汇总 resolved=<n>；须配合 --manifest，不写 matum.lock
+  --resolve            按 ADR-0043 声明序 BFS 求解传递依赖闭包（无清单包视为叶子），求解依赖版本并只读打印（ADR-0042 三层：锁优先 → 约束求交 → 就高不就低），逐行输出 resolved=<alias> id=<id> version=<v> source=<key> checksum=sha256:<hex>，末尾汇总 resolved=<n>；须配合 --manifest，不写 matum.lock
   --fetch              获取依赖：实现 path:（ADR-0020 D1，原地引用不复制）、registry:（本地镜像 + 缓存，D2/D4）与 git:（仅 https://，外部 git.exe 克隆 + 缓存，D5），复算源树摘要并与 --lock 比对（D3）；须配合 --manifest
   --registry <dir>     指定 registry 本地镜像根（ADR-0020 D1；优先级 --registry > MATUM_REGISTRY > 配置 registry_root > 默认 <manifest 目录>/registry，不存在即报错不联网）
   --tokens|--ast|--ir|--ssa  打印中间表示（只针对输入文件）

@@ -1,0 +1,5 @@
+[package]
+name = "app"
+id = "demo.app"
+version = "0.1.0"
+dependencies = { p1 = "registry:acme.app@^1.0.0", p2 = "registry:acme.app2@^1.0.0" }
