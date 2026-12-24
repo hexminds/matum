@@ -1250,6 +1250,117 @@ unsafe function maybe_add_prelude(path_pool: pointer(byte), path_pool_len: point
     }
 }
 
+// ADR-0030 decision 5: --target=x64-freestanding admits only core/alloc layers.
+// Check the root module declaration and each direct import's declared `module`
+// name (not its file name) before single-unit freestanding compilation.
+unsafe function is_std_layer_name(buf: pointer(byte), len: i32): i32 {
+    if (buf == null || len <= 0) { return 0; }
+    if (len == 3 && tokens::buf_eq_lit(buf, 0, 3, "std") != 0) { return 1; }
+    if (len >= 4 && tokens::buf_eq_lit(buf, 0, 4, "std.") != 0) { return 1; }
+    return 0;
+}
+
+unsafe function reject_std_layer(in_path: pointer(byte), line: i32,
+                                 mod_buf: pointer(byte), mod_len: i32): void {
+    let msg: char[256];
+    let pos: i32 = 0;
+    pos = cmd_append_str(address(msg[0]), pos, "std layer module '");
+    pos = cmd_append_cstr(address(msg[0]), pos, mod_buf, mod_len);
+    pos = cmd_append_str(address(msg[0]), pos,
+                         "' is not allowed for --target=x64-freestanding (only core/alloc)");
+    diag::diag_error_raw(line, 0, address(msg[0]), pos);
+    print_diag_with_file(in_path, 0);
+}
+
+unsafe function check_freestanding_layers(root_path: pointer(byte),
+                                          lib_pool: pointer(byte), lib_offs: pointer(i32),
+                                          lib_lens: pointer(i32), lib_count: i32): i32 {
+    let slen: i32 = 0;
+    let src: pointer(byte) = read_source_file(root_path, address(slen));
+    if (src == null) { return 0; }
+    defer free(src);
+    let tl: lexer::TokenList;
+    lexer::tok_list_init(address(tl));
+    defer lexer::tok_list_free(address(tl));
+    diag::diag_reset();
+    lexer::lex_source(src, slen, address(tl));
+    if (diag::diag_error_count() > 0) {
+        print_diag_with_file(root_path, 0);
+        return 1;
+    }
+
+    let m_off: i32 = 0;
+    let m_len: i32 = 0;
+    let m_line: i32 = 0;
+    if (extract_module_name(src, address(tl), address(m_off), address(m_len), address(m_line)) != 0) {
+        if (is_std_layer_name(src + m_off, m_len) != 0) {
+            reject_std_layer(root_path, m_line, src + m_off, m_len);
+            return 1;
+        }
+    }
+
+    let cur_dir_len: i32 = dir_of_path(root_path, slen);
+    let i: i32 = 0;
+    while (i + 1 < tl.count) {
+        if (dereference(tl.kinds + i) == tokens::TK_KEYWORD() &&
+            tokens::buf_eq_lit(src, dereference(tl.offs + i), dereference(tl.lens + i), "import") != 0 &&
+            dereference(tl.kinds + (i + 1)) == tokens::TK_STRING()) {
+            let spec_off: i32 = dereference(tl.offs + (i + 1)) + 1;
+            let spec_len: i32 = dereference(tl.lens + (i + 1)) - 2;
+            let import_line: i32 = dereference(tl.lines + i);
+            if (spec_len > 0) {
+                let bare: i32 = is_bare_import(src + spec_off, spec_len);
+                let cand: char[512];
+                let cand_len: i32 = 0;
+                let found: i32 = 0;
+                cand_len = join_import_path(address(cand[0]), root_path, cur_dir_len, src + spec_off, spec_len, bare);
+                if (file_exists(address(cand[0])) != 0) { found = 1; }
+                if (found == 0 && bare != 0) {
+                    let li: i32 = 0;
+                    while (li < lib_count) {
+                        let ld: pointer(byte) = lib_pool + dereference(lib_offs + li);
+                        let ldl: i32 = dereference(lib_lens + li);
+                        cand_len = join_import_path(address(cand[0]), ld, ldl, src + spec_off, spec_len, 1);
+                        if (file_exists(address(cand[0])) != 0) { found = 1; break; }
+                        li = li + 1;
+                    }
+                }
+                if (found == 0 && bare != 0) {
+                    let def_dir: char[16];
+                    let ddl: i32 = cmd_append_str(address(def_dir[0]), 0, "src/lib");
+                    cand_len = join_import_path(address(cand[0]), address(def_dir[0]), ddl, src + spec_off, spec_len, 1);
+                    if (file_exists(address(cand[0])) != 0) { found = 1; }
+                }
+                if (found != 0) {
+                    let tlen: i32 = 0;
+                    let tsrc: pointer(byte) = read_source_file(address(cand[0]), address(tlen));
+                    if (tsrc != null) {
+                        let ttl: lexer::TokenList;
+                        lexer::tok_list_init(address(ttl));
+                        diag::diag_reset();
+                        lexer::lex_source(tsrc, tlen, address(ttl));
+                        let toff: i32 = 0;
+                        let tmlen: i32 = 0;
+                        let tmline: i32 = 0;
+                        let rejected: i32 = 0;
+                        if (diag::diag_error_count() == 0 &&
+                            extract_module_name(tsrc, address(ttl), address(toff), address(tmlen), address(tmline)) != 0 &&
+                            is_std_layer_name(tsrc + toff, tmlen) != 0) {
+                            reject_std_layer(root_path, import_line, tsrc + toff, tmlen);
+                            rejected = 1;
+                        }
+                        lexer::tok_list_free(address(ttl));
+                        free(tsrc);
+                        if (rejected != 0) { return 1; }
+                    }
+                }
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
 unsafe function default_import_alias_span(spec: pointer(byte), spec_len: i32, out_off: pointer(i32), out_len: pointer(i32)): void {
     let start: i32 = 0;
     let i: i32 = 0;
@@ -2105,6 +2216,10 @@ unsafe function main(): i32 {
     }
 
     if (g_target_freestanding != 0) {
+        if (check_freestanding_layers(path_pool + in_offs[0], lib_pool,
+                                      address(lib_offs[0]), address(lib_lens[0]), lib_count) != 0) {
+            return 1;
+        }
         let asm_fs: char[512];
         let obj_fs: char[512];
         let asm_fp: pointer(byte) = address(asm_fs[0]);

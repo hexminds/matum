@@ -191,6 +191,23 @@ static int resolve_import_path(const char *module_path, const char *import_path,
     return canonicalize_path(candidate, out, out_size);
 }
 
+/* ADR-0030 decision 5: freestanding admits only core/alloc layers. */
+static int g_reject_std_layer = 0;
+
+void module_set_reject_std_layer(int enable) {
+    g_reject_std_layer = enable ? 1 : 0;
+}
+
+static int is_std_layer_name(const char *name) {
+    return name && (strcmp(name, "std") == 0 || strncmp(name, "std.", 4) == 0);
+}
+
+static void diag_std_layer_rejected(const char *path, int line, const char *name) {
+    diag_error(path, line, 0,
+               "std layer module '%s' is not allowed for --target=x64-freestanding (only core/alloc)",
+               name);
+}
+
 static int find_module(const ModuleList *modules, const char *path) {
     for (int i = 0; i < modules->count; i++) {
         if (strcmp(modules->items[i].path, path) == 0)
@@ -254,7 +271,16 @@ static void load_module_imports(ModuleList *modules, int module_index,
             modules->had_error = 1;
             break;
         }
-        load_module(modules, imported_path, NULL, stmt->line);
+        int target_idx = load_module(modules, imported_path, NULL, stmt->line);
+        if (target_idx < 0)
+            break;
+        if (g_reject_std_layer && modules->items[target_idx].ast &&
+            is_std_layer_name(modules->items[target_idx].ast->module_name)) {
+            diag_std_layer_rejected(canonical_path, stmt->line,
+                                    modules->items[target_idx].ast->module_name);
+            modules->had_error = 1;
+            break;
+        }
     }
 }
 
@@ -1468,6 +1494,19 @@ static void free_modules(ModuleList *modules) {
 
 static ASTNode *finalize_modules(ModuleList *modules, int *had_error,
                                  int *out_prelude_stmt_count) {
+    if (g_reject_std_layer) {
+        for (int i = 0; i < modules->count; i++) {
+            if (!modules->items[i].is_root || !modules->items[i].ast)
+                continue;
+            const char *name = modules->items[i].ast->module_name;
+            if (is_std_layer_name(name)) {
+                diag_std_layer_rejected(modules->items[i].path,
+                                        modules->items[i].ast->module_line, name);
+                modules->had_error = 1;
+                break;
+            }
+        }
+    }
     if (!modules->had_error && validate_module_names(modules))
         modules->had_error = 1;
 

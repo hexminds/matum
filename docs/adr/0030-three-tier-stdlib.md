@@ -1,7 +1,7 @@
 ---
 title: 三层标准库（core / alloc / std）
 adr_id: ADR-0030
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-24
@@ -12,7 +12,7 @@ source_of_truth: false
 
 ## 状态
 
-`Accepted`（2026-12-19 批准：评审确认三层结构与裁剪规则冻结完备，与 ADR-0027 堆钩子、ADR-0028 泛型衔接一致；补充记录——现存自举源码 `matumc.mtm` 声明 `module core;`，与 `core` 层命名存在占位冲突，须在 T-16 ④ 命名空间落地时一并处理，不阻塞本 ADR；TC-0132 切片 3 已将其改名 `module matumc;`，占位冲突解除）
+`Accepted`（2026-12-19 批准：评审确认三层结构与裁剪规则冻结完备，与 ADR-0027 堆钩子、ADR-0028 泛型衔接一致；补充记录——现存自举源码 `matumc.mtm` 声明 `module core;`，与 `core` 层命名存在占位冲突，须在 T-16 ④ 命名空间落地时一并处理，不阻塞本 ADR；TC-0132 切片 3 已将其改名 `module matumc;`，占位冲突解除；TC-0132/0133 已落地 14 个标准库模块的分层声明与 `core.memory` L1 拆至 `alloc.heap`，TC-0134 已落地决策 5 的分层编译门禁）
 
 ## 背景
 
@@ -39,7 +39,7 @@ source_of_truth: false
 2. 一律显式 import，编译器不隐式注入。
 3. `String` 迁移至 `core`（fat pointer 本身无堆），堆 `String` 增长能力归 `alloc`；`new`/`delete` 接线保持 ADR-0027 契约，不因分层改变 ABI。
 4. 命名空间落地依赖 T-16 ④（另开 ADR/任务卡），本 ADR 只冻结三层结构与裁剪规则。
-5. 分层编译：`--target=x64-freestanding` 缺省只允许 `core`/`alloc`，`std` 显式拒绝（或须显式目标能力声明，实施 ADR 定稿）。
+5. 分层编译：`--target=x64-freestanding` 缺省只允许 `core`/`alloc`，`std` 显式拒绝（或须显式目标能力声明，实施 ADR 定稿）。**已落地（TC-0134）**：按被导入文件（及主输入）的 `module` 声明判定层归属，`std` / `std.*` 报 `std layer module '<name>' is not allowed for --target=x64-freestanding (only core/alloc)` 并带 `文件:行:`；C11 与 L2 双前端同步。决策 2 的「编译器不得隐式注入标准库符号」未因本决策改变，仍为存量 prelude 机制，需另开 L3 卡处理。
 
 ## 理由
 

@@ -359,6 +359,132 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         out,
     )
 
+    # 11. TC-0134 / ADR-0030 decision 5: --target=x64-freestanding admits only
+    # core/alloc layers and explicitly rejects std layer modules by their
+    # `module` declaration (I-06: positive capability + compile_error negative
+    # cases asserting diagnostic text, not just exit codes).
+    lib_dir = os.path.join(root, "src", "lib")
+
+    def write_case(fname, text):
+        path = os.path.join(tmp, fname)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        return path
+
+    layer_pos_src = write_case(
+        "layer_core_alloc.mtm",
+        "import \"memory\";\n"
+        "import \"alloc_heap\";\n"
+        "unsafe function kernel_main(): int {\n"
+        "    let dst: pointer(byte) = cast(pointer(byte), 0x10000);\n"
+        "    let s: Slice;\n"
+        "    s.data = dst;\n"
+        "    s.length = 4;\n"
+        "    dereference(s.data) = 65;\n"
+        "    return cast(int, s.length);\n"
+        "}\n",
+    )
+    layer_pos_asm = os.path.join(tmp, "layer_core_alloc.asm")
+    cmd = [COMPILER, "--target=x64-freestanding", "-L", lib_dir, "-S", "-c", layer_pos_asm, layer_pos_src]
+    rc, out, dur = run_cmd(cmd)
+    pos_txt = ""
+    if os.path.exists(layer_pos_asm):
+        with open(layer_pos_asm, "r", encoding="utf-8", errors="replace") as f:
+            pos_txt = f.read()
+    ok = (rc == 0) and ("PUBLIC kernel_main" in pos_txt)
+    record(
+        "freestanding/core_alloc_layers_allowed",
+        "freestanding",
+        "exit=0, core.memory + alloc.heap allowed, PUBLIC kernel_main",
+        f"exit={rc}, has_main={'PUBLIC kernel_main' in pos_txt}",
+        ok,
+        dur,
+        layer_pos_src,
+        " ".join(cmd),
+        out,
+    )
+
+    std_modules = [
+        "stdio", "sys", "stdio_intrinsics", "stdio_linux", "stdio_win",
+        "fileio", "fileio_intrinsics",
+    ]
+    for idx, mod in enumerate(std_modules):
+        neg_src = write_case(
+            f"std_layer_{mod}.mtm",
+            f"import \"{mod}\";\n"
+            "unsafe function kernel_main(): i64 { return 0; }\n",
+        )
+        neg_asm = os.path.join(tmp, f"std_layer_{mod}.asm")
+        cmd = [COMPILER, "--target=x64-freestanding", "-L", lib_dir, "-S", "-c", neg_asm, neg_src]
+        rc, out, dur = run_cmd(cmd)
+        has_module = f"std layer module 'std.{mod}'" in out
+        has_target = "x64-freestanding" in out
+        has_loc = ("error:" in out) and (":1:" in out)
+        ok = (rc != 0) and has_module and has_target and has_loc
+        record(
+            f"freestanding/std_layer_rejected_{mod}",
+            "compile_error",
+            f"non-zero exit + std layer module 'std.{mod}' + x64-freestanding + file:line",
+            f"exit={rc}, module={has_module}, target={has_target}, loc={has_loc}",
+            ok,
+            dur,
+            neg_src,
+            " ".join(cmd),
+            out,
+        )
+
+    # Layer gate must follow the `module` declaration rather than the file name.
+    custom_std_src = write_case(
+        "custom_std_decl.mtm",
+        "module std.custom;\n"
+        "export function custom_helper(): i64 { return 1; }\n",
+    )
+    decl_neg_src = write_case(
+        "std_layer_custom_decl.mtm",
+        "import \"custom_std_decl\";\n"
+        "unsafe function kernel_main(): i64 { return 0; }\n",
+    )
+    decl_neg_asm = os.path.join(tmp, "std_layer_custom_decl.asm")
+    cmd = [COMPILER, "--target=x64-freestanding", "-L", tmp, "-S", "-c", decl_neg_asm, decl_neg_src]
+    rc, out, dur = run_cmd(cmd)
+    has_module = "std layer module 'std.custom'" in out
+    has_target = "x64-freestanding" in out
+    has_loc = ("error:" in out) and (":1:" in out)
+    ok = (rc != 0) and has_module and has_target and has_loc
+    record(
+        "freestanding/std_layer_rejected_by_module_decl",
+        "compile_error",
+        "non-zero exit + std layer module 'std.custom' + x64-freestanding + file:line",
+        f"exit={rc}, module={has_module}, target={has_target}, loc={has_loc}",
+        ok,
+        dur,
+        decl_neg_src,
+        " ".join(cmd),
+        out,
+    )
+
+    # Host target must still import std normally (no false positives).
+    host_std_src = write_case(
+        "host_std_allowed.mtm",
+        "import \"stdio\";\n"
+        "function kernel_main(): void { println(\"ok\"); }\n",
+    )
+    host_std_asm = os.path.join(tmp, "host_std_allowed.asm")
+    cmd = [COMPILER, "-L", lib_dir, "-S", "-c", host_std_asm, host_std_src]
+    rc, out, dur = run_cmd(cmd)
+    ok = rc == 0
+    record(
+        "freestanding/host_target_std_allowed",
+        "compile_error",
+        "exit=0 for std import on host target",
+        f"exit={rc}",
+        ok,
+        dur,
+        host_std_src,
+        " ".join(cmd),
+        out,
+    )
+
 payload = {
     "Passed": passed,
     "Failed": failed,

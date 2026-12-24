@@ -49,6 +49,10 @@ void module_package_build_free(PackageBuild *build);
  * order they were added. */
 void module_clear_search_paths(void);
 int module_add_search_path(const char *dir);
+
+/* ADR-0030 decision 5: when enabled (--target=x64-freestanding), modules
+ * declaring `std` / `std.*` are rejected on import with a diagnostic. */
+void module_set_reject_std_layer(int enable);
 int module_search_path_count(void);
 const char *module_search_path_at(int index);
 

@@ -725,6 +725,7 @@ int main(int argc, char **argv) {
             } else if (strcmp(argv[i] + 9, "x64-freestanding") == 0) {
                 target_freestanding = 1;
                 no_runtime = 1;
+                module_set_reject_std_layer(1); /* ADR-0030 decision 5 */
             } else {
                 fprintf(stderr,
                         "error: unknown target '%s' (supported: 8086-rom, x64-freestanding)\n",
