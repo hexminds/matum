@@ -804,6 +804,10 @@ static int symbol_accessible(const Module *from_mod, const Module *target_mod,
         return 1;
     if (from_mod->is_prelude && target_mod->is_prelude)
         return 1;
+    /* ADR-0027 堆钩子是未修饰的外部符号，不施加模块私有可见性门禁
+     * （如 alloc.buffer 经 alloc.heap 使用 extern realloc）。 */
+    if (symbol->is_external && is_heap_hook_name(symbol->name))
+        return 1;
     if (symbol->visibility == VIS_PUBLIC)
         return 1;
     if (symbol->visibility == VIS_PACKAGE)

@@ -1,0 +1,29 @@
+// src/lib/alloc_heap.mtm — L1 heap allocation primitives (ADR-0030 alloc layer).
+// Split out of core.memory: the core layer must be free of heap allocation and
+// OS dependencies (FR-33 / ADR-0030 decision 1). Freestanding kernels use only
+// core.memory L2/L3; heap capability belongs to the alloc layer.
+//
+// Notes:
+//  - alloc/realloc return null on allocation failure; dealloc(null) is a no-op.
+//  - realloc is the raw C primitive: realloc(null, n) behaves like alloc(n).
+//  - malloc/realloc/free keep unmangled names per the ADR-0027 heap-hook contract.
+
+module alloc.heap;
+
+// ---- platform C runtime (heap hooks) ----
+
+extern function malloc(size: usize): pointer(byte);
+extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
+extern function free(p: pointer(byte)): void;
+
+// ---- L1: allocation primitives ----
+
+// Allocate size bytes; returns null on failure. Contents are unspecified.
+export unsafe function alloc(size: usize): pointer(byte) {
+    return malloc(size);
+}
+
+// Free a pointer from alloc/realloc; null is accepted and ignored.
+export unsafe function dealloc(p: pointer(byte)): void {
+    if (p != null) { free(p); }
+}

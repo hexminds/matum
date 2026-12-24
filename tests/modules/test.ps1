@@ -193,6 +193,7 @@ $expectedStdlibModules = @{
     "memory.mtm"             = "core.memory"
     "ByteBuffer.mtm"         = "core.bytebuffer"
     "alloc.mtm"              = "alloc"
+    "alloc_heap.mtm"         = "alloc.heap"
     "buffer.mtm"             = "alloc.buffer"
     "jsonc.mtm"              = "alloc.jsonc"
     "sys.mtm"                = "std.sys"
@@ -237,4 +238,52 @@ $declResults = @(@{
     CompileOutput = ""; Tokens = ""; Ast = ""; Ir = ""
 })
 $result.Results = @($result.Results) + $declResults
+
+# ------------------------------------------------------------
+# TC-0133：core.memory 不得包含 L1 堆原语；L1 归属 alloc.heap
+# （FR-33「core 层保持无堆」/ ADR-0030 决策 1）
+# ------------------------------------------------------------
+$coreMemFile = Join-Path $RootDir "src\lib\memory.mtm"
+$allocHeapFile = Join-Path $RootDir "src\lib\alloc_heap.mtm"
+$coreMemText = if (Test-Path $coreMemFile) { [IO.File]::ReadAllText($coreMemFile, [Text.Encoding]::UTF8) } else { "" }
+$allocHeapText = if (Test-Path $allocHeapFile) { [IO.File]::ReadAllText($allocHeapFile, [Text.Encoding]::UTF8) } else { "" }
+$heapDeclRe = '(?m)^\s*extern\s+function\s+(malloc|realloc|free)\s*\('
+$heapFnRe = '(?m)^\s*export\s+(unsafe\s+)?function\s+(alloc|dealloc)\s*\('
+$heapReasons = @()
+if ([regex]::IsMatch($coreMemText, $heapDeclRe) -or [regex]::IsMatch($coreMemText, $heapFnRe)) {
+    $heapReasons += "core.memory still declares L1 heap primitives"
+}
+if (-not [regex]::IsMatch($allocHeapText, '(?m)^\s*module\s+alloc\.heap\s*;')) {
+    $heapReasons += "alloc_heap.mtm missing 'module alloc.heap;'"
+}
+foreach ($sym in @("malloc", "realloc", "free")) {
+    if (-not [regex]::IsMatch($allocHeapText, "(?m)^\s*extern\s+function\s+$sym\s*\(")) {
+        $heapReasons += "alloc.heap missing extern $sym"
+    }
+}
+foreach ($sym in @("alloc", "dealloc")) {
+    if (-not [regex]::IsMatch($allocHeapText, "(?m)^\s*export\s+(unsafe\s+)?function\s+$sym\s*\(")) {
+        $heapReasons += "alloc.heap missing export function $sym"
+    }
+}
+$heapPassed = ($heapReasons.Count -eq 0)
+if ($heapPassed) {
+    Write-Host "  modules/core_memory_no_heap ... PASS" -ForegroundColor Green
+} else {
+    Write-Host "  modules/core_memory_no_heap ... FAIL ($($heapReasons -join '; '))" -ForegroundColor Red
+}
+$result.Passed += [int]$heapPassed
+$result.Failed += [int](-not $heapPassed)
+$result.Total += 1
+$heapResults = @(@{
+    Name = "modules/core_memory_no_heap"; Type = "compile_error"
+    Expected = "core.memory contains no malloc/realloc/free/alloc/dealloc; alloc.heap owns all L1 heap primitives"
+    Actual = if ($heapPassed) { "L1 heap primitives isolated in alloc.heap" } else { $heapReasons -join '; ' }
+    Status = if ($heapPassed) { "PASS" } else { "FAIL" }
+    Duration = 0
+    Source = ($coreMemText + "`n" + $allocHeapText)
+    CompileCommand = ""; RunCommand = ""; Input = ""
+    CompileOutput = ""; Tokens = ""; Ast = ""; Ir = ""
+})
+$result.Results = @($result.Results) + $heapResults
 return $result

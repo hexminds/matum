@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理设计（内核类型与函数）
 doc_id: DESIGN-MEMORY
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-24
@@ -54,14 +54,15 @@ source_of_truth: false
 Matum 的“内核”由两部分组成：
 
 1. **编译器 intrinsic**：只有编译器 / 平台才能实现的部分（syscall、格式化输出、文件句柄），在 `src/codegen.c` 的 `is_intrinsic` 中登记。
-2. **预置源（prelude）**：随每个程序自动编译的 `.mtm` 源，由 `src/main.c` 的 `read_stdio_pair` 定位并按文件独立加载（TC-0132 切片 1 解除源码级串联）：`stdio.mtm` + `ByteBuffer.mtm` + `memory.mtm` + `buffer.mtm` + `fileio_intrinsics.mtm` + 平台 stdio；每个文件均声明自己的 `module`，与 L2 `maybe_add_prelude` 对齐。
+2. **预置源（prelude）**：随每个程序自动编译的 `.mtm` 源，由 `src/main.c` 的 `read_stdio_pair` 定位并按文件独立加载（TC-0132 切片 1 解除源码级串联）：`stdio.mtm` + `ByteBuffer.mtm` + `memory.mtm` + `alloc_heap.mtm` + `buffer.mtm` + `fileio_intrinsics.mtm` + 平台 stdio；每个文件均声明自己的 `module`，与 L2 `maybe_add_prelude` 对齐。
 
 原则：**能用 `.mtm` 表达的一律放 prelude，不进入 codegen**（避免 codegen 膨胀、保护自举）。
 
 ## 2. 现状
 
 - 预置库已有：
-  - `src/lib/memory.mtm`：`extern` 的 `malloc` / `realloc` / `free`、`memcpy` / `memmove` / `memset` / `memcmp`；导出 `alloc` / `dealloc`、usize 溢出助手、借用视图 `Slice` / `Str` / `CStr`、错误码常量函数与 `StringResult`，以及做空长度保护的 `memory_copy` / `memory_move` / `memory_set` / `memory_compare` 包装。
+  - `src/lib/memory.mtm`（`module core.memory;`）：`extern` 的 `memcpy` / `memmove` / `memset` / `memcmp`；usize 溢出助手、借用视图 `Slice` / `Str` / `CStr`、错误码常量函数与 `StringResult`，以及做空长度保护的 `memory_copy` / `memory_move` / `memory_set` / `memory_compare` 包装。按 FR-33 / ADR-0030 保持无堆。
+  - `src/lib/alloc_heap.mtm`（`module alloc.heap;`）：L1 堆原语，含 `extern` 的 `malloc` / `realloc` / `free` 与导出 `alloc` / `dealloc`（TC-0133 从 `core.memory` 拆出）。
   - `src/lib/bytebuffer.mtm`：仅保留固定容量缓冲区的 4 个自由函数 `byte_buffer_read/write/append/append_bytes`，存储由调用方提供、**非拥有**（见其文件头注释）。`Slice` 已迁至 `memory.mtm`，旧的 `struct ByteBuffer` 已由 `buffer.mtm` 的 class 取代。
   - `src/lib/buffer.mtm`：拥有型 class `ByteBuffer` / `StrBuf` / `Vec`，以及 `utf8_validate`。
 - `new` / `delete` 已实现：`new` 走 `malloc` + 清零（可选调用 `init`），`delete` 走 `free`；**没有析构函数**。
@@ -87,7 +88,7 @@ Matum 的“内核”由两部分组成：
 | 层 | 内容 | 归属 | 位置 |
 |---|---|---|---|
 | L0 平台原语 | syscall、格式化打印、文件句柄 | intrinsic | codegen（`is_intrinsic`） |
-| L1 分配原语 | `alloc` / `realloc` / `dealloc` | 函数 | `src/lib/memory.mtm` |
+| L1 分配原语 | `alloc` / `realloc` / `dealloc` | 函数 | `src/lib/alloc_heap.mtm`（alloc 层，TC-0133） |
 | L2 字节操作 | `memcpy` / `memmove` / `memset` / `memcmp` | 函数 | `src/lib/memory.mtm` |
 | L3 借用视图 | `Slice` / `Str` / `CStr` | struct | `src/lib/memory.mtm` |
 | L4 错误模型 | 错误码常量 + `*Result` | struct | `src/lib/memory.mtm` |
@@ -96,6 +97,8 @@ Matum 的“内核”由两部分组成：
 ## 5. 类型与函数清单
 
 ### 5.1 分配原语（L1，函数）
+
+以下堆原语位于 `src/lib/alloc_heap.mtm`（`module alloc.heap;`，TC-0133 从 `core.memory` 拆出）；usize 溢出助手仍位于 `src/lib/memory.mtm`。
 
 ```matum
 extern function malloc(size: usize): pointer(byte);
@@ -242,7 +245,7 @@ C 原型把 `Allocator` 定义为“函数指针结构体”。Matum **没有函
 
 ## 10. 实现说明（2026-10-28，2026-10-29 同步更新）
 
-已按 §8 落地（L1/L3/L5/L4，未建 `Allocator`），代码位置：`src/lib/memory.mtm`、`src/lib/buffer.mtm`、`tests/memory/`。API 与使用约定详见 [../implementation/memory-implementation.md](../implementation/memory-implementation.md)。实现过程中确认了以下编译器现状与设计取舍：
+已按 §8 落地（L1/L3/L5/L4，未建 `Allocator`），代码位置：`src/lib/memory.mtm`、`src/lib/alloc_heap.mtm`（L1 堆原语，TC-0133 拆出）、`src/lib/buffer.mtm`、`tests/memory/`。API 与使用约定详见 [../implementation/memory-implementation.md](../implementation/memory-implementation.md)。实现过程中确认了以下编译器现状与设计取舍：
 
 1. **struct 按值传参 / 返回已由编译器支持**（sret 隐藏指针，见 [architecture.md](architecture.md) §7.1.1）。视图仍不以返回值传递，统一改用 pointer 出参，如 `as_slice(out: pointer(Slice)): void`、`as_str(out: pointer(Str)): void`，避免逐次调用复制整块结构体。
 2. **pointer-to-struct 形参现已记录 struct 类型名**，可直接字段访问。库内保留 `let o: pointer(Slice) = out;` 的局部拷贝写法，语义不变。

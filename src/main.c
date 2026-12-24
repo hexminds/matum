@@ -168,7 +168,7 @@ static int sibling_lib_path(char *out, size_t out_size, const char *base,
     return 1;
 }
 
-#define PRELUDE_MAX_FILES 6
+#define PRELUDE_MAX_FILES 7
 
 typedef struct {
     char paths[PRELUDE_MAX_FILES][1024];
@@ -176,23 +176,27 @@ typedef struct {
 } PreludePaths;
 
 /* Resolve the prelude file list (stdio.mtm + ByteBuffer.mtm + memory.mtm +
- * buffer.mtm + fileio_intrinsics.mtm + platform stdio).  Each file is parsed
- * separately by main() and loaded as its own module via
+ * alloc_heap.mtm + buffer.mtm + fileio_intrinsics.mtm + platform stdio).
+ * Each file is parsed separately by main() and loaded as its own module via
  * module_load_program_with_prelude(), so every file can declare its own
  * `module` without hitting the one-declaration-per-buffer parser limit.
- * fileio_intrinsics declares the __file_* intrinsics so that programs which
- * do raw file I/O without importing src/lib/fileio.mtm (notably the
- * self-hosted compiler matumc.mtm) can call them directly. */
+ * alloc_heap.mtm owns the L1 heap primitives (alloc layer); core.memory stays
+ * heap-free. fileio_intrinsics declares the __file_* intrinsics so that
+ * programs which do raw file I/O without importing src/lib/fileio.mtm
+ * (notably the self-hosted compiler matumc.mtm) can call them directly. */
 static int read_stdio_pair(const char *common_path, const char *platform_path,
                            PreludePaths *out) {
     char buffer_path[1024];
     char memory_path[1024];
+    char alloc_heap_path[1024];
     char owned_buffer_path[1024];
     char fileio_path[1024];
     if (!sibling_lib_path(buffer_path, sizeof(buffer_path), common_path,
                           "ByteBuffer.mtm") ||
         !sibling_lib_path(memory_path, sizeof(memory_path), common_path,
                           "memory.mtm") ||
+        !sibling_lib_path(alloc_heap_path, sizeof(alloc_heap_path), common_path,
+                          "alloc_heap.mtm") ||
         !sibling_lib_path(owned_buffer_path, sizeof(owned_buffer_path),
                           common_path, "buffer.mtm") ||
         !sibling_lib_path(fileio_path, sizeof(fileio_path), common_path,
@@ -200,7 +204,7 @@ static int read_stdio_pair(const char *common_path, const char *platform_path,
         return 0;
 
     const char *names[PRELUDE_MAX_FILES] = {
-        common_path, buffer_path, memory_path,
+        common_path, buffer_path, memory_path, alloc_heap_path,
         owned_buffer_path, fileio_path, platform_path
     };
     out->count = 0;

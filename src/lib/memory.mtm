@@ -1,12 +1,11 @@
 // Kernel memory layer (see docs/design/memory.md):
-//   L1 allocation primitives: alloc / realloc / dealloc
 //   L2 byte operations:       memory_copy / memory_move / memory_set / memory_compare
 //   L3 borrowed views:        Slice / Str / CStr (plain data, non-owning)
+//   L1 heap primitives (alloc / realloc / dealloc): src/lib/alloc_heap.mtm
+//     (alloc layer; core.memory stays heap-free per FR-33 / ADR-0030)
 // L4 error model:           core Result(T,E) + StringError (src/lib/core.mtm)
 //
 // Notes:
-//  - alloc/realloc return null on allocation failure; dealloc(null) is a no-op.
-//  - realloc is the raw C primitive: realloc(null, n) behaves like alloc(n).
 //  - usize arithmetic is 64-bit unsigned; the overflow helpers below detect
 //    wraparound at 2^64.
 //  - Borrowed views must not outlive their backing storage (no language-level
@@ -14,11 +13,7 @@
 
 module core.memory;
 
-// ---- platform C runtime ----
-
-extern function malloc(size: usize): pointer(byte);
-extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
-extern function free(p: pointer(byte)): void;
+// ---- platform C runtime (byte operations) ----
 
 extern function memcpy(destination: pointer(byte), source: pointer(byte),
                        length: usize): pointer(byte);
@@ -29,19 +24,7 @@ extern function memset(destination: pointer(byte), value: int,
 extern function memcmp(left: pointer(byte), right: pointer(byte),
                        length: usize): int;
 
-// ---- L1: allocation primitives ----
-
-// Allocate size bytes; returns null on failure. Contents are unspecified.
-export unsafe function alloc(size: usize): pointer(byte) {
-    return malloc(size);
-}
-
-// Free a pointer from alloc/realloc; null is accepted and ignored.
-export unsafe function dealloc(p: pointer(byte)): void {
-    if (p != null) { free(p); }
-}
-
-// ---- L1 helpers: usize overflow checks (64-bit unsigned arithmetic) ----
+// ---- usize overflow checks (64-bit unsigned arithmetic) ----
 
 // True if a + b wraps around 2^64.
 function usize_add_overflow(a: usize, b: usize): bool {

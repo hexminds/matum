@@ -1299,6 +1299,7 @@ unsafe function resolve_all_imports(sr: pointer(codegen_x64::StructReg),
     while (mi < 64) { mod_offs[mi] = -1; mod_lens[mi] = 0; mod_lines[mi] = 0; in_is_lib[mi] = 0; mi = mi + 1; }
     if (orig_in_count == 1 && skip_prelude == 0) {
         maybe_add_prelude(path_pool, path_pool_len, in_offs, in_lens, in_count, lib_pool, lib_offs, lib_lens, lib_count, "memory");
+        maybe_add_prelude(path_pool, path_pool_len, in_offs, in_lens, in_count, lib_pool, lib_offs, lib_lens, lib_count, "alloc_heap");
         maybe_add_prelude(path_pool, path_pool_len, in_offs, in_lens, in_count, lib_pool, lib_offs, lib_lens, lib_count, "buffer");
     }
     let ui: i32 = 0;

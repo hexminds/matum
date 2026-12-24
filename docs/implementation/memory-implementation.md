@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理实现说明
 doc_id: IMPL-MEMORY
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-24
@@ -19,7 +19,8 @@ source_of_truth: false
 
 | 层 | 内容 | 位置 |
 |---|---|---|
-| L1 | 分配原语 `alloc` / `dealloc` + usize 溢出助手 | `src/lib/memory.mtm` |
+| L1 | 分配原语 `alloc` / `dealloc` / `extern realloc`（alloc 层） | `src/lib/alloc_heap.mtm` |
+| — | usize 溢出助手（core 层，无堆） | `src/lib/memory.mtm` |
 | L2 | 字节操作 `memory_copy` / `memory_move` / `memory_set` / `memory_compare` | `src/lib/memory.mtm` |
 | L3 | 借用视图 `Slice` / `Str` / `CStr`（struct） | `src/lib/memory.mtm` |
 | L4 | 错误码常量函数 + `StringResult` | `src/lib/memory.mtm` |
@@ -29,11 +30,13 @@ source_of_truth: false
 
 - `src/lib/bytebuffer.mtm`：`Slice` 迁入 memory.mtm，删除旧 `struct ByteBuffer`（被 class 取代），保留 4 个自由函数。
 - `src/codegen.c`：MASM extern 列表补充 `realloc`。
-- `src/main.c`：`read_stdio_pair` 定位并按文件独立加载 buffer.mtm（stdio → ByteBuffer → memory → buffer → fileio_intrinsics → 平台 stdio，TC-0132 切片 1 起不再源码级拼接）。`fileio_intrinsics.mtm` 使 `__file_*` intrinsic 对所有程序可见（自举编译器 `matumc.mtm` 直接调用它们）。
+- `src/main.c`：`read_stdio_pair` 定位并按文件独立加载 7 个预置文件（stdio → ByteBuffer → memory → alloc_heap → buffer → fileio_intrinsics → 平台 stdio，TC-0132 切片 1 起不再源码级拼接，TC-0133 加入 `alloc_heap.mtm`）。`fileio_intrinsics.mtm` 使 `__file_*` intrinsic 对所有程序可见（自举编译器 `matumc.mtm` 直接调用它们）。
 
 上述文件全部经 prelude 机制自动加载进每个 Matum 程序，无需显式 import。
 
 ## 2. L1：分配原语与溢出助手
+
+堆原语位于 `src/lib/alloc_heap.mtm`（`module alloc.heap;`），由 `src/lib/buffer.mtm` 显式 `import "alloc_heap";` 依赖；`core.memory` 不含 `malloc`/`realloc`/`free`/`alloc`/`dealloc`（FR-33 / ADR-0030，TC-0133）。堆钩子 extern 按 ADR-0027 保持未修饰裸名。
 
 ```matum
 function alloc(size: usize): pointer(byte)          // malloc 包装，失败返回 null

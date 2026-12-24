@@ -22,6 +22,7 @@
 module alloc.buffer;
 
 import "core";
+import "alloc_heap";
 
 // ---- UTF-8 validation (strict; port of sys_string.c) ----
 // Returns Result::Ok(n) when p[0..n) is valid UTF-8, otherwise
