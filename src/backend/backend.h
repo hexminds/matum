@@ -113,5 +113,6 @@ typedef struct Backend {
 
 /* 按方言选择目标后端；未知值回退到 GAS */
 const Backend *backend_select(CodegenTarget target);
+const Backend *backend_select_win64_tatum(void);
 
 #endif /* BACKEND_H */

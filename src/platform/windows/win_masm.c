@@ -590,3 +590,35 @@ int masm_assemble_freestanding(const char *asm_file, const char *out_file) {
 }
 
 #endif /* _WIN32 */
+
+int masm_assemble_win64_tatum(const char *asm_file, const char *out_file) {
+    char tool[PATH_BUF], asm_abs[PATH_BUF], out_abs[PATH_BUF], cmd[PATH_BUF * 3];
+    if (!asm_file || !out_file) return 1;
+    if (!find_tatum_tool("MATUM_TATUM", "tatum.exe", NULL, tool, sizeof(tool))) {
+        fprintf(stderr, "error: tatum.exe not found (set MATUM_TATUM or add to PATH)\n");
+        return 1;
+    }
+    to_abs_path(asm_file, asm_abs, sizeof(asm_abs));
+    to_abs_path(out_file, out_abs, sizeof(out_abs));
+    snprintf(cmd, sizeof(cmd), "\"%s\" --syntax=tatum -f win64 -o \"%s\" \"%s\"", tool, out_abs, asm_abs);
+    int timed_out = 0;
+    int ret = run_with_timeout(cmd, masm_timeout_ms(), &timed_out);
+    if (timed_out) fprintf(stderr, "error: tatum assembly timed out\n");
+    return timed_out ? 1 : ret;
+}
+
+int masm_link_static_kex(const char *obj_file, const char *out_file) {
+    char tool[PATH_BUF], obj_abs[PATH_BUF], out_abs[PATH_BUF], cmd[PATH_BUF * 3];
+    if (!find_tatum_tool("MATUM_TATUM_LINK", "tatum-link.exe", NULL, tool, sizeof(tool))) {
+        fprintf(stderr, "error: tatum-link.exe not found (set MATUM_TATUM_LINK or add to PATH)\n");
+        return 1;
+    }
+    to_abs_path(obj_file, obj_abs, sizeof(obj_abs));
+    to_abs_path(out_file, out_abs, sizeof(out_abs));
+    snprintf(cmd, sizeof(cmd), "\"%s\" --target=kex --image-base=0x8000000000 -e _start -o \"%s\" \"%s\"",
+             tool, out_abs, obj_abs);
+    int timed_out = 0;
+    int ret = run_with_timeout(cmd, masm_timeout_ms(), &timed_out);
+    if (timed_out) fprintf(stderr, "error: Tatum KEX link timed out\n");
+    return timed_out ? 1 : ret;
+}

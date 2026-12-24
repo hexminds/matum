@@ -30,4 +30,8 @@ void codegen_set_source_path(const char *path);
 void codegen_set_unit_mode(int is_library_unit, int emit_package_publics);
 void codegen_set_freestanding(int enabled, const char *entry_symbol);
 
+void codegen_set_win64_tatum(int enabled);
+
+void codegen_set_user_program(int enabled);
+
 #endif

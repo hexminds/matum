@@ -485,6 +485,143 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         out,
     )
 
+    # Win64 ABI with Tatum syntax is independent of the host default ABI.
+    win_src = write_case("win64_abi.mtm",
+        "let value: i64 = 7;\n"
+        "export function add(a: i64, b: i64, c: i64, d: i64, e: i64): i64 { "
+        "return value + a + b + c + d + e; }\n")
+    win_asm = os.path.join(tmp, "win64_abi.asm")
+    cmd = [COMPILER, "--target=x64-freestanding", "--object-format=win64",
+           "--entry", "add", "-S", "-c", win_asm, win_src]
+    rc, out, dur = run_cmd(cmd)
+    asm = open(win_asm, encoding="utf-8").read() if rc == 0 else ""
+    required = ["mov qword [rbp -8], rcx", "mov qword [rbp -16], rdx",
+                "mov qword [rbp -24], r8", "mov qword [rbp -32], r9",
+                "[rbp + 48]", "[rel "]
+    ok = rc == 0 and all(part in asm for part in required)
+    record("freestanding/win64_tatum_abi", "freestanding", str(required),
+           f"exit={rc}, missing={[part for part in required if part not in asm]}",
+           ok, dur, win_src, " ".join(cmd), out)
+
+    cmd = [COMPILER, "--object-format=win64", "-S", "-c", win_asm, win_src]
+    rc, out, dur = run_cmd(cmd)
+    record("freestanding/win64_requires_target", "compile_error",
+           "error: --object-format=win64 requires", f"exit={rc}",
+           rc != 0 and "--object-format=win64 requires" in out,
+           dur, win_src, " ".join(cmd), out)
+
+    user_src = write_case("user_program.mtm",
+        'export function main(): i32 { sys_putstr("hello from ring 3"); return 0; }\n')
+    user_asm = os.path.join(tmp, "user_program.asm")
+    cmd = [COMPILER, "--target=x64-freestanding", "--user-program",
+           "-S", "-c", user_asm, user_src]
+    rc, out, dur = run_cmd(cmd)
+    if rc == 0:
+        with open(user_asm, encoding="utf-8") as f:
+            asm = f.read()
+    else:
+        asm = ""
+    required = ["_start:", "mov rcx, [rsp]", "lea r8, [rdx + rcx*8 + 8]",
+                "sub rsp, 32", "call main", "call sys_exit", "sys_putstr:",
+                "mov rdi, rcx", "syscall", "mov eax, 1", "[rel matum_str",
+                "section .rdata"]
+    record("freestanding/atalanta_startup", "freestanding", str(required),
+           f"exit={rc}, missing={[part for part in required if part not in asm]}",
+           rc == 0 and all(part in asm for part in required),
+           dur, user_src, " ".join(cmd), out)
+
+    import struct
+    obj_a = os.path.join(tmp, "user_a.obj")
+    obj_b = os.path.join(tmp, "user_b.obj")
+    cmd = [COMPILER, "--target=x64-freestanding", "--user-program",
+           "-c", user_asm, "-o", obj_a, user_src]
+    rc, out, dur = run_cmd(cmd)
+    cmd_b = [COMPILER, "--target=x64-freestanding", "--user-program",
+             "-c", user_asm, "-o", obj_b, user_src]
+    rc_b, out_b, _ = run_cmd(cmd_b)
+    a = open(obj_a, "rb").read() if rc == 0 else b""
+    b = open(obj_b, "rb").read() if rc_b == 0 else b""
+    sections = {}
+    reltypes = []
+    if len(a) >= 20 and a[:2] == bytes([0x64, 0x86]):
+        count = struct.unpack_from("<H", a, 2)[0]
+        for i in range(count):
+            off = 20 + i * 40
+            name = a[off:off + 8].rstrip(bytes([0]))
+            sections[name] = struct.unpack_from("<I", a, off + 36)[0]
+            reloc_off = struct.unpack_from("<I", a, off + 24)[0]
+            reloc_count = struct.unpack_from("<H", a, off + 32)[0]
+            for j in range(reloc_count):
+                reltypes.append(struct.unpack_from("<H", a, reloc_off + j * 10 + 8)[0])
+    ok = (rc == 0 and rc_b == 0 and a == b and b".text" in sections
+          and b".rdata" in sections and sections[b".text"] & 0x20000000
+          and not sections[b".text"] & 0x80000000
+          and not sections[b".rdata"] & 0xA0000000
+          and reltypes and all(t == 4 for t in reltypes))
+    record("freestanding/atalanta_coff_pic", "freestanding",
+           "deterministic COFF, RX text, R rodata, REL32 relocations",
+           f"exit={rc}/{rc_b}, sections={sections}, relocations={reltypes}",
+           bool(ok), dur, user_src, " ".join(cmd), out + out_b)
+
+    missing_main = write_case("missing_user_main.mtm",
+        "export function helper(): i32 { return 0; }\n")
+    cmd = [COMPILER, "--target=x64-freestanding", "--user-program",
+           "-S", "-c", user_asm, missing_main]
+    rc, out, dur = run_cmd(cmd)
+    record("freestanding/atalanta_requires_main", "compile_error",
+           "static user program requires main", f"exit={rc}",
+           rc != 0 and "static user program requires main" in out,
+           dur, missing_main, " ".join(cmd), out)
+
+    asm_src = write_case("user_asm.mtm",
+        "unsafe function main(): i32 { asm { nop } return 0; }\n")
+    cmd = [COMPILER, "--target=x64-freestanding", "--user-program",
+           "-S", "-c", user_asm, asm_src]
+    rc, out, dur = run_cmd(cmd)
+    record("freestanding/atalanta_reject_asm", "compile_error",
+           "inline assembly is not supported in static user programs", f"exit={rc}",
+           rc != 0 and "inline assembly is not supported in static user programs" in out,
+           dur, asm_src, " ".join(cmd), out)
+
+    # Read KEX independently of the linker and check the Atalanta loader contract.
+    import zlib
+    kex_src = write_case("atalanta_image.mtm",
+        'let initialized: i64 = 7;\n'
+        'let counter: i64;\n'
+        'export function main(): i32 { counter = initialized; '
+        'sys_putstr("hello from ring 3"); return 0; }\n')
+    image_a = os.path.join(tmp, "a.kex")
+    image_b = os.path.join(tmp, "b.kex")
+    cmd = [COMPILER, "--target=x64-freestanding", "--format=kex", "--static",
+           "--pie=no", "--no-relocations", "--entry=_start",
+           "-c", user_asm, "-o", image_a, kex_src]
+    rc, out, dur = run_cmd(cmd)
+    cmd_b = cmd.copy()
+    cmd_b[cmd_b.index(image_a)] = image_b
+    rc_b, out_b, _ = run_cmd(cmd_b)
+    a = open(image_a, "rb").read() if rc == 0 else b""
+    b = open(image_b, "rb").read() if rc_b == 0 else b""
+    valid = False
+    if len(a) >= 72:
+        h = struct.unpack_from("<IHHHHIQQIIQIIQII", a)
+        segs = [struct.unpack_from("<IIQQQQQ", a, h[7] + i * h[9])
+                for i in range(h[8])]
+        valid = (h[:6] == (0x58454B7F, 2, 0, 1, 1, 0x32)
+                 and h[9] == 48 and h[11] == 0 and h[12] == 24
+                 and h[13] == 0x8000000000 and h[14] == 12
+                 and zlib.crc32(a[:68] + bytes(4)) == h[15]
+                 and [seg[1] for seg in segs] == [5, 1, 3]
+                 and all(seg[0] == 1 and seg[2] % 4096 == 0
+                         and seg[3] % 4096 == 0 and seg[4] <= seg[5]
+                         and seg[2] + seg[4] <= len(a) for seg in segs)
+                 and segs[0][3] <= h[6] < segs[0][3] + segs[0][4]
+                 and segs[2][5] > segs[2][4])
+    record("freestanding/atalanta_kex_image", "freestanding",
+           "deterministic KEX v2, loader base, CRC, RX/R/RW and BSS",
+           f"exit={rc}/{rc_b}, valid={valid}, identical={a == b}",
+           rc == 0 and rc_b == 0 and valid and a == b,
+           dur, kex_src, " ".join(cmd), out + out_b)
+
 payload = {
     "Passed": passed,
     "Failed": failed,

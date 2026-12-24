@@ -24,6 +24,18 @@ int platform_assemble_link_many(const char **asm_files, int asm_count, const cha
     return linux_assemble_link_many(asm_files, asm_count, exe_name);
 }
 
+int platform_link_static_kex(const char *obj_file, const char *out_file) {
+    char *argv[] = {"tatum-link", "--target=kex", "--image-base=0x8000000000", "-e", "_start", "-o",
+                    (char *)out_file, (char *)obj_file, NULL};
+    return linux_assemble_tatum(argv);
+}
+
+int platform_assemble_win64_tatum(const char *asm_file, const char *out_file) {
+    char *argv[] = {"tatum", "--syntax=tatum", "-f", "win64", "-o",
+                    (char *)out_file, (char *)asm_file, NULL};
+    return linux_assemble_tatum(argv);
+}
+
 int platform_assemble_freestanding(const char *asm_file, const char *out_file) {
     return linux_assemble_freestanding(asm_file, out_file);
 }

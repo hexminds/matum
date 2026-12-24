@@ -27,6 +27,10 @@ static int g_user_stmt_start = -1;
 static int g_dump_ssa = 0;
 static const char *g_src_path = NULL;   /* 输入文件路径，用于语义诊断定位 */
 
+void codegen_set_user_program(int enabled) { x64_emit_set_user_program(enabled); }
+
+void codegen_set_win64_tatum(int enabled) { x64_emit_set_win64_tatum(enabled); }
+
 void codegen_set_ir_dump(int enabled, int user_stmt_start) {
     g_dump_ir = enabled;
     g_user_stmt_start = user_stmt_start;

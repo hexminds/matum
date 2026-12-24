@@ -19,6 +19,14 @@ int platform_assemble_link_many(const char **asm_files, int asm_count, const cha
     return masm_assemble_link_many(asm_files, asm_count, exe_name);
 }
 
+int platform_link_static_kex(const char *obj_file, const char *out_file) {
+    return masm_link_static_kex(obj_file, out_file);
+}
+
+int platform_assemble_win64_tatum(const char *asm_file, const char *out_file) {
+    return masm_assemble_win64_tatum(asm_file, out_file);
+}
+
 int platform_assemble_freestanding(const char *asm_file, const char *out_file) {
     return masm_assemble_freestanding(asm_file, out_file);
 }

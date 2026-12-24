@@ -20,4 +20,8 @@ void x64_emit_set_unit_mode(int is_library_unit, int emit_package_publics);
 /* 设置裸机（freestanding）模式：enabled=1 不发射宿主运行库符号，可选指定入口符号名。 */
 void x64_emit_set_freestanding(int enabled, const char *entry_symbol);
 
+void x64_emit_set_win64_tatum(int enabled);
+
+void x64_emit_set_user_program(int enabled);
+
 #endif /* MATUM_X64_IR_H */

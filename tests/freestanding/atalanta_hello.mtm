@@ -1,0 +1,4 @@
+export function main(): i32 {
+    sys_putstr("hello from ring 3");
+    return 0;
+}

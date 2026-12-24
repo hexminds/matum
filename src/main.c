@@ -132,6 +132,9 @@ static void print_usage(const char *prog) {
     printf("  --target=x64-freestanding\n");
     printf("              Emit freestanding x64 assembly/object without host runtime\n");
     printf("  --no-runtime          Do not merge prelude stdio.mtm runtime\n");
+    printf("  --format=kex          Link a static Atalanta KEX with Tatum\n");
+    printf("  --user-program        Emit Atalanta startup and syscall wrappers (Win64 COFF)\n");
+    printf("  --object-format=win64  Use Tatum Win64 COFF and Win64 ABI for freestanding objects\n");
     printf("  --entry <symbol>      Entry symbol for freestanding target (default: kernel_main)\n");
     printf("  --verbose   Verbose output\n");
     printf("  --help      Show this help\n");
@@ -654,6 +657,10 @@ int main(int argc, char **argv) {
     int dump_ssa = 0;
     int target_8086 = 0;
     int target_freestanding = 0;
+    int win64_tatum = 0;
+    int user_program = 0;
+    int format_kex = 0;
+    int static_options = 0;
     int no_runtime = 0;
     const char *entry_symbol = NULL;
     char runtime_path[1024];
@@ -716,6 +723,21 @@ int main(int argc, char **argv) {
             }
         } else if (strcmp(argv[i], "--verbose") == 0) {
             g_verbose = 1;
+        } else if (strcmp(argv[i], "--format=kex") == 0) {
+            format_kex = 1;
+            user_program = 1;
+            win64_tatum = 1;
+        } else if (strcmp(argv[i], "--static") == 0 ||
+                   strcmp(argv[i], "--pie=no") == 0 ||
+                   strcmp(argv[i], "--no-relocations") == 0) {
+            static_options = 1;
+        } else if (strcmp(argv[i], "--entry=_start") == 0) {
+            entry_symbol = "_start";
+        } else if (strcmp(argv[i], "--user-program") == 0) {
+            user_program = 1;
+            win64_tatum = 1;
+        } else if (strcmp(argv[i], "--object-format=win64") == 0) {
+            win64_tatum = 1;
         } else if (strcmp(argv[i], "--no-runtime") == 0) {
             no_runtime = 1;
         } else if (strcmp(argv[i], "--entry") == 0) {
@@ -747,6 +769,19 @@ int main(int argc, char **argv) {
         }
     }
 
+    if (static_options && !format_kex) {
+        fprintf(stderr, "error: --static, --pie=no and --no-relocations require --format=kex\n");
+        return 1;
+    }
+    if (user_program && entry_symbol && strcmp(entry_symbol, "_start") != 0) {
+        fprintf(stderr, "error: --user-program requires entry _start\n");
+        return 1;
+    }
+    if (user_program) entry_symbol = "_start";
+    if (win64_tatum && (!target_freestanding || manifest_file || target_8086)) {
+        fprintf(stderr, "error: --object-format=win64 requires a single-file x64-freestanding target\n");
+        return 1;
+    }
     if (check_specs && !manifest_file) {
         fprintf(stderr, "error: --check-specs requires --manifest <file>\n");
         return 1;
@@ -1136,6 +1171,19 @@ int main(int argc, char **argv) {
         }
     }
 
+    if (user_program) {
+        int runtime_error = 0;
+        runtime_ast = parse_source_to_ast(
+            "function sys_putstr(s: string): void { return; }\n"
+            "function sys_exit(status: i32): void { return; }\n",
+            "<atalanta-user-runtime>", &runtime_error);
+        if (runtime_error || !runtime_ast) {
+            ast_free(ast);
+            ast_free(runtime_ast);
+            free(source);
+            return 1;
+        }
+    }
     if (dump_ast) {
         printf("=== AST ===\n");
         ast_print(ast, 0);
@@ -1171,10 +1219,15 @@ int main(int argc, char **argv) {
     codegen_set_source_path(input_file);
     codegen_set_freestanding(target_freestanding,
                              entry_symbol ? entry_symbol : "kernel_main");
-    if (target_8086)
+    if (target_8086) {
         asm_code = codegen_generate_8086(ast);
-    else
-        asm_code = codegen_generate(ast, platform_codegen_target());
+    } else {
+        codegen_set_user_program(user_program);
+        codegen_set_win64_tatum(win64_tatum);
+        asm_code = codegen_generate(ast, win64_tatum ? CODEGEN_GAS : platform_codegen_target());
+        codegen_set_win64_tatum(0);
+        codegen_set_user_program(0);
+    }
     codegen_set_freestanding(0, NULL);
     if (codegen_had_error()) {
         free(asm_code);
@@ -1228,6 +1281,28 @@ int main(int argc, char **argv) {
         }
         if (g_verbose)
             printf("ROM image: %s\n", bin_name);
+    } else if (format_kex) {
+        char obj_file[1024], default_kex[512];
+        const char *out = output_exe;
+        if (!out) {
+            snprintf(default_kex, sizeof(default_kex), "%s.kex", input_file);
+            out = default_kex;
+        }
+        int n = snprintf(obj_file, sizeof(obj_file), "%s.matum-%d.obj", out, platform_pid());
+        if (n < 0 || (size_t)n >= sizeof(obj_file)) {
+            fprintf(stderr, "error: KEX object path too long\n");
+            return 1;
+        }
+        if (platform_assemble_win64_tatum(output_asm, obj_file) != 0) {
+            fprintf(stderr, "error: freestanding assembly failed\n");
+            return 1;
+        }
+        int link_result = platform_link_static_kex(obj_file, out);
+        remove(obj_file);
+        if (link_result != 0) {
+            fprintf(stderr, "error: Tatum static KEX link failed (exit code %d)\n", link_result);
+            return 1;
+        }
     } else if (target_freestanding) {
         char default_obj_file[512];
         const char *obj_name = output_exe;
@@ -1242,7 +1317,8 @@ int main(int argc, char **argv) {
             }
             obj_name = default_obj_file;
         }
-        if (platform_assemble_freestanding(output_asm, obj_name) != 0) {
+        if ((win64_tatum ? platform_assemble_win64_tatum(output_asm, obj_name) :
+             platform_assemble_freestanding(output_asm, obj_name)) != 0) {
             fprintf(stderr, "error: freestanding assembly failed\n");
             return 1;
         }

@@ -15,7 +15,7 @@ static int run_cmd(const char *cmd) {
     return system(cmd);
 }
 
-static int run_tatum(char *const argv[]) {
+int linux_assemble_tatum(char *const argv[]) {
     if (g_verbose) {
         printf("Exec:");
         for (int i = 0; argv[i]; i++)
@@ -73,7 +73,7 @@ int linux_assemble_link_many(const char **asm_files, int asm_count, const char *
             "tatum", "--syntax=tatum", "-f", "elf64",
             "-o", tmp_obj[i], (char *)asm_files[i], NULL,
         };
-        rc = run_tatum(asm_argv);
+        rc = linux_assemble_tatum(asm_argv);
         if (rc != 0) break;
         pos += snprintf(link_cmd + pos, sizeof(link_cmd) - (size_t)pos, " %s", tmp_obj[i]);
     }
@@ -93,5 +93,5 @@ int linux_assemble_freestanding(const char *asm_file, const char *out_file) {
         "tatum", "--syntax=tatum", "-f", "elf64",
         "-o", (char *)out_file, (char *)asm_file, NULL,
     };
-    return run_tatum(argv);
+    return linux_assemble_tatum(argv);
 }

@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.47
+version: 0.48
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-24
@@ -201,6 +201,14 @@ error: cannot read config file 'matum.json'
 未声明标识符（TC-0022 / BUG-013）：语义阶段就判定，报 `undefined symbol '<名字>'`，**不发出任何符号引用**。合法性判定看五种解析结果——全局变量 / 顶层数组 / 全局字符串 / 函数名 / 枚举常量——任一命中即放行；模块限定名在 `module.c` 改名之后才会进入 `irgen`，所以判定只见到改名后的名字，不会误杀合法导入。旧行为是把 `matum_g_<名字>` 交给 `ml64`/`link`（或自举前端静默发 `mov eax, 0`），错误的位置与原因都指向下游工具，违反 NFR-05。同一类缺陷的另外两条入口本来就已覆盖：未声明**函数调用**报 `call to undeclared function '<名字>'`，对未声明对象的**字段访问**报 `unknown field in field access`。
 
 ## 7. 命令行与库搜索契约
+
+### Atalanta 静态用户程序（ADR-0044）
+
+`--target=x64-freestanding --object-format=win64` 选择 Tatum Win64 COFF 与 Win64 参数布局。
+`--user-program` 生成 _start、sys_putstr、sys_exit 和只读字面量段。
+入口按 argc、argv、envp 调用 main，保留栈上的 auxv。用户程序禁止外部符号及内联汇编。
+`--format=kex` 通过 Tatum 链接器请求静态、无加载重定位的 KEX。使用 Tatum `--target=kex --image-base=0x8000000000 -e _start`；链接失败时返回错误。
+
 
 ```
 matumc [options] <input.mtm>

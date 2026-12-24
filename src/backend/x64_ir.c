@@ -21,6 +21,11 @@
 static int g_is_library_unit = 0;
 static int g_emit_package_publics = 0;
 static int g_freestanding = 0;
+static int g_win64_tatum = 0;
+static int g_user_program = 0;
+void x64_emit_set_user_program(int enabled) { g_user_program = enabled; }
+
+void x64_emit_set_win64_tatum(int enabled) { g_win64_tatum = enabled; }
 static const char *g_freestanding_entry = NULL;
 
 /* ============================================================
@@ -2134,6 +2139,13 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
             emit_call(cx, in);
             break;
         case IR_INTRINSIC:
+            if (g_user_program && in->intrinsic != IRI_STR_LEN &&
+                in->intrinsic != IRI_STR_SLICE) {
+                diag_error(g_emit_path, in->line, 0,
+                           "host I/O intrinsics are not supported in static user programs");
+                g_emit_error = 1;
+                break;
+            }
             emit_intrinsic(cx, in);
             break;
         case IR_ATOMIC_FETCH_ADD: {
@@ -2168,9 +2180,21 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
             buf_append(cb, "    mfence\n");
             break;
         case IR_NEW:
+            if (g_user_program) {
+                diag_error(g_emit_path, in->line, 0,
+                           "heap allocation is not supported in static user programs");
+                g_emit_error = 1;
+                break;
+            }
             emit_new(cx, in);
             break;
         case IR_DELETE: {
+            if (g_user_program) {
+                diag_error(g_emit_path, in->line, 0,
+                           "heap deallocation is not supported in static user programs");
+                g_emit_error = 1;
+                break;
+            }
             emit_load_scalar(cx, in->a);
             if (sysv_enabled())
                 buf_append(cb, "    mov rdi, rax\n");
@@ -2195,6 +2219,12 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
             break;
         }
         case IR_ASM: {
+            if (g_user_program) {
+                diag_error(g_emit_path, in->line, 0,
+                           "inline assembly is not supported in static user programs");
+                g_emit_error = 1;
+                break;
+            }
             if (in->text) {
                 if (inline_asm_render(cb, in->text, in->line, g_emit_path,
                                       g_target) != 0)
@@ -2606,6 +2636,16 @@ static void emit_function(EmitCtx *cx, IrFunc *fn) {
         buf_appendf(out, "%s:\n", fn->name);
     }
     g_be->emit_func_label(out, fname);
+    if (g_user_program && strcmp(fn->name, "sys_putstr") == 0) {
+        buf_append(out, "    push rdi\n    mov rdi, rcx\n    xor eax, eax\n"
+                        "    syscall\n    pop rdi\n    ret\n\n");
+        return;
+    }
+    if (g_user_program && strcmp(fn->name, "sys_exit") == 0) {
+        buf_append(out, "    mov rdi, rcx\n    mov eax, 1\n    syscall\n"
+                        "matum_user_exit_returned:\n    jmp matum_user_exit_returned\n\n");
+        return;
+    }
     if (fn->is_naked) {
         cx->fn = fn;
         cx->error = 0;
@@ -2774,11 +2814,32 @@ static void normalize_gas_to_tatum(CodeBuf *cb) {
 }
 
 char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
-    g_be = backend_select(target);
+    g_be = g_win64_tatum && target == CODEGEN_GAS
+        ? backend_select_win64_tatum() : backend_select(target);
     g_target = target;
     g_probe_label = 0;
     g_cur_program = program;
     g_emit_error = 0;
+    if (g_user_program) {
+        int main_found = 0;
+        for (int i = 0; i < program->func_count; i++) {
+            const IrFunc *fn = &program->funcs[i];
+            if (strcmp(fn->name, "main") == 0 && !fn->sym_overloaded &&
+                !fn->is_void && (fn->ret_type == TYPE_I32 || fn->ret_type == TYPE_INT) &&
+                (fn->param_count == 0 || fn->param_count == 3))
+                main_found = 1;
+        }
+        if (!main_found) {
+            diag_error(g_emit_path, 0, 0,
+                       "static user program requires main returning i32 with zero or three parameters");
+            g_emit_error = 1;
+        }
+        if (program->extern_count > 0) {
+            diag_error(g_emit_path, 0, 0,
+                       "external symbols are not supported in static user programs");
+            g_emit_error = 1;
+        }
+    }
 
     CodeBuf cb;
     buf_init(&cb);
@@ -2834,6 +2895,14 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     else
         g_be->emit_code_header(&cb, externs, extern_count, extern_needs_decl_impl);
     free(externs);
+    if (g_user_program) {
+        buf_append(&cb, "global _start\n_start:\n"
+            "    mov rcx, [rsp]\n"
+            "    lea rdx, [rsp + 8]\n"
+            "    lea r8, [rdx + rcx*8 + 8]\n"
+            "    and rsp, -16\n    sub rsp, 32\n"
+            "    call main\n    mov ecx, eax\n    call sys_exit\n");
+    }
 
     /* 函数 */
     EmitCtx cx;
@@ -2887,6 +2956,12 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         g_be->mangle_global(g->name, sym, sizeof(sym));
         g_be->emit_public(&cb, sym);
         buf_appendf(&cb, "%s:\n", sym);
+        if (g->init_kind == IR_INIT_STRING && g_win64_tatum) {
+            fprintf(stderr, "%s: error: static PIC cannot initialize global String '%s' with an absolute address; assign it at runtime\n",
+                    g_emit_path ? g_emit_path : "<input>", g->name);
+            g_emit_error = 1;
+            continue;
+        }
         if (g->init_kind == IR_INIT_STRING) {
             const char *label = program->strings[g->init_str].label;
             g_be->emit_data_sym_qword(&cb, label);

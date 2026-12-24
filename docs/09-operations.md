@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.13
+version: 0.14
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-23
@@ -59,6 +59,10 @@ source_of_truth: true
 | 依赖版本求解（只读，不写 `matum.lock`） | `matumc --manifest <manifest.toml> --resolve`（ADR-0042 三层求解与 ADR-0043 声明序 BFS 闭包；跨层冲突报错且不回溯，逐行 `resolved=<alias> id=... version=... source=... checksum=...`，见 `06-low-level-design.md` §7） |
 
 构建产物：使用 `python tools/build.py`（`CMakePresets.json`）时固定在 `build/debug/matumc[.exe]` 与 `build/release/matumc[.exe]`（Windows/Linux 统一 Ninja 单配置扁平布局）；使用旧版 `.\build.ps1` 时固定在 `build/matumc.exe`。测试报告写在 `tests/test_reports/{results.json,report.html}`（gitignore）。
+
+Atalanta 用户对象可用 `matumc --target=x64-freestanding --user-program -c user.asm -o user.obj user.mtm`。
+静态镜像请求使用 `--format=kex --static --pie=no --no-relocations --entry=_start`。
+需要支持静态 KEX 的 Tatum 链接器。Matum 使用 `--target=kex --image-base=0x8000000000 -e _start`，基址符合 Atalanta 加载范围。
 
 ## 3. 首次配置
 
