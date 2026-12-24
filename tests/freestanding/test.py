@@ -319,6 +319,46 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
             out,
         )
 
+    # 10. TC-0133: core.memory L3 views in freestanding pull in byte-op externs
+    # but zero heap-hook references (FR-33 / ADR-0030 "core has no heap").
+    cm_src = os.path.join(tmp, "core_memory_only.mtm")
+    cm_asm = os.path.join(tmp, "core_memory_only.asm")
+    with open(cm_src, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "import \"memory\";\n"
+            "unsafe function kernel_main(): int {\n"
+            "    let dst: pointer(byte) = cast(pointer(byte), 0x10000);\n"
+            "    let s: Slice;\n"
+            "    s.data = dst;\n"
+            "    s.length = 4;\n"
+            "    dereference(s.data) = 65;\n"
+            "    return cast(int, s.length);\n"
+            "}\n"
+        )
+    cmd = [COMPILER, "--target=x64-freestanding", "-S", "-c", cm_asm, cm_src]
+    rc, out, dur = run_cmd(cmd)
+    cm_txt = ""
+    if os.path.exists(cm_asm):
+        with open(cm_asm, "r", encoding="utf-8", errors="replace") as f:
+            cm_txt = f.read()
+    heap_refs = [sym for sym in ("malloc", "realloc", "free") if sym in cm_txt]
+    has_core_bytes = "EXTERN memcpy:PROC" in cm_txt
+    ok = ((rc == 0)
+          and ("PUBLIC kernel_main" in cm_txt)
+          and has_core_bytes
+          and (len(heap_refs) == 0))
+    record(
+        "freestanding/core_memory_no_heap_refs",
+        "freestanding",
+        "exit=0, PUBLIC kernel_main, core.memory byte externs, zero malloc/realloc/free",
+        f"exit={rc}, has_core_bytes={has_core_bytes}, heap_refs={heap_refs}",
+        ok,
+        dur,
+        cm_src,
+        " ".join(cmd),
+        out,
+    )
+
 payload = {
     "Passed": passed,
     "Failed": failed,

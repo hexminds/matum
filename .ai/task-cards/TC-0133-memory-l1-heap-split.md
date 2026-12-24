@@ -72,17 +72,17 @@ L2：新增标准库模块、调整预置清单与公开符号归属，触及跨
 
 - 新增 / 修改的用例：
   - `tests/modules/test.ps1`：扩展 `modules/stdlib_module_declarations` 至 14 文件（含 `alloc_heap.mtm = alloc.heap`）；新增 `modules/core_memory_no_heap`：断言 `src/lib/memory.mtm` 无 `extern function malloc/realloc/free` 与 `alloc/dealloc` 定义，且 `src/lib/alloc_heap.mtm` 含之。
-  - 保留 `tests/memory/test_alloc.mtm` 全量断言（裸名兼容）；新增 freestanding 负例（纯 `core.memory` 视图程序不引用 `malloc`/`free` extern），若实现可行则落地于 `tests/freestanding/test.py`。
+  - 保留 `tests/memory/test_alloc.mtm` 全量断言（裸名兼容）；新增 `tests/freestanding/test.py` 用例 `freestanding/core_memory_no_heap_refs`：仅 `import "memory"` + `Slice` 的 freestanding 产物含 `EXTERN memcpy:PROC`、`PUBLIC kernel_main`，且零 `malloc`/`realloc`/`free` 引用（探测对照：`import "alloc_heap"` + `alloc` 会产生 `EXTERN malloc/realloc/free`，断言具判别力）。
 - 红阶段命令与预期失败：先加两条 modules 断言 → `.\test.ps1 -Category modules -NoReport`，预期 `modules/stdlib_module_declarations`（13≠14）与 `modules/core_memory_no_heap` 失败。
 - 绿阶段命令：`.\test.ps1 -NoReport` 全绿（≥ 501/501，含新增断言）；`.\bootstrap.ps1 -NoClean -Mode all` L1/L2 固定点一致。
 
 ## 验收
 
 - [x] 红阶段：`.\test.ps1 -Category modules -NoReport` → 22/24（2 failed：`stdlib_module_declarations`、`core_memory_no_heap`）
-- [x] 绿阶段：`.\test.ps1 -NoReport` → **502/502**（含新增 `modules/core_memory_no_heap`）
+- [x] 绿阶段：`.\test.ps1 -NoReport` → **503/503**（含 `modules/core_memory_no_heap` 与 `freestanding/core_memory_no_heap_refs`）
 - [x] `.\bootstrap.ps1 -NoClean -Mode all`：L1 `stage1.asm == stage2.asm`（SHA256 `14553AE1…8DD047`，与基线逐字节一致）、L2 12 模块固定点一致
 - [x] `python tools/check_docs.py`、`python tools/doc_version.py --check`、`python tools/gen_docs_site.py --check` 全 0 error
-- [x] 受控文档已升一轮：`docs/design/memory.md` 0.3、`docs/implementation/memory-implementation.md` 0.3、`docs/plan/status.md` 0.133
+- [x] 受控文档已升版：`docs/design/memory.md` 0.3、`docs/implementation/memory-implementation.md` 0.3、`docs/plan/status.md` 0.133→0.134（补强用例单独一批）
 - [x] 提示音：done（2026-12-24T14:07:20+08:00 收口）
 
 ## 实际改动 / 偏离项
@@ -90,3 +90,4 @@ L2：新增标准库模块、调整预置清单与公开符号归属，触及跨
 - 与「实现要点 3」的偏差：`buffer.mtm` 未采用 `use alloc.heap as heap;` / `heap::` 限定调用。原因：parser 不支持 `export extern`，而 `realloc` 是 ADR-0027 未修饰堆钩子，跨模块限定引用与裸名引用均触发 `symbol 'realloc' is private`。最终采用 `import "alloc_heap";` 显式声明依赖 + 保持裸名调用，并在 `src/module.c` 的 `symbol_accessible` 对 `is_external && is_heap_hook_name` 放行门禁（仅 malloc/realloc/free 三个符号），双路径 ABI 一致。
 - `src/main.c` 预置清单 6→7；`compiler/src/main.mtm` 增 `maybe_add_prelude("alloc_heap")`。
 - `tests/modules/test.ps1`：`stdlib_module_declarations` 13→14 文件；新增 `core_memory_no_heap` 锁定 core.memory 无堆与 alloc.heap 归属。
+- 补强批（提交 `65e3367` 之后）：`tests/freestanding/test.py` 新增 `freestanding/core_memory_no_heap_refs` 产物级断言，`docs/plan/status.md` 升 0.134，全量 503/503。
