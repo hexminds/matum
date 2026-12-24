@@ -1,10 +1,10 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.31
+version: 0.32
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-24
 source_of_truth: false
 ---
 
@@ -88,6 +88,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0039 | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO） | Accepted（2026-12-23 批准，L3；TC-0128 已落地：C11 + L2，固定点 12 模块一致） | 语言 / 类型系统 / irgen / 双前端 |
 | ADR-0040 | Linux C11 前端支持 x64-freestanding ELF64 目标 | Accepted（2026-12-23 用户批准；TC-0129 完成目标实现与 SysV ABI 定向验证，extern struct 返回限制见 ADR 正文） | C11 backend / Linux platform / 目标 ABI |
 | ADR-0041 | Linux L1/L2 自举采用 Tatum 原生语法 | Accepted（2026-12-23 用户决定；TC-0130） | Linux bootstrap / L1 / L2 |
+| ADR-0042 | 依赖版本求解与 SemVer 范围语义（锁优先 → 约束求交 → 就高不就低） | Accepted（2026-12-24 用户批准；实现待开卡） | 包管理 / 可复现性 / 诊断 |
 
 ## 4. 编写规则
 
