@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.44
+version: 0.45
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-24
 source_of_truth: true
 ---
 
@@ -291,3 +291,14 @@ matumc [options] <input.mtm>
   才可用。我们自己的 handler 要替代它，必须在 POST 之后覆盖对应表项。
 
 **关于 `romimage` 的一个坑（写在这里避免再踩）**：Bochs 3.1 的 `romimage:` **不要**写 `address=`。`load_BIOS` 把镜像写到 `romaddress & BIOS_MASK` 处，而读路径用 `BIOS_MAP_LAST128K()` 把 `0xE0000-0xFFFFF` 映到 4MB 缓冲的最后 128KB；一旦显式给出 `address=0xE0000/0xF0000`，两边错位，ROM 在客户机里读回来全是 `0xFF`。表象是"复位后 CPU 执行 `0x0000` 段的零字节，跑到 `EIP=0x10000` 越界，报 `prefetch: EIP [00010000] > CS.limit [0000ffff]`"，而且与镜像内容无关（`jmp $` 的复位向量也一样）。省略 `address=` 时 `romaddress = ~(size-1)`，两边才对得上。`tests/rom8086/test.py` 里生成 `bochsrc` 的那段代码带着这条注释。
+
+## 12. L2 自举前端内部契约（BUG-043 / TC-0135）
+
+以下四条约束用于防止 L2（`compiler/src/*.mtm`）跨模块泛型、诊断与 AST 遍历出现同类回归：
+
+| 契约项 | 约定 |
+| --- | --- |
+| 诊断与全局缓冲所有权 | 写入全局状态（如 `diag.mtm`）的字节切片必须在入口处值拷贝到自有静态缓冲（如 `g_lit_buf`、`g_raw_buf`），禁止保存 `cg.src` 等可被 `defer mono_free_ext` 释放的调用方指针 |
+| 跨模块模板可见性 | 任何合并多单元 AST 的模板表（`g_ga_*`、`g_ge_*`）禁止仅按名字返回首个命中；`ge_add` 按节点索引去重，查找必须遍历全部同名条目并经 `mono_node_can_see_tmpl` 校验导入闭包可达性 |
+| 共享符号表 `sym_kind` | `StructReg.sym_*` 中 `sym_kind = 3` 专用于 freestanding `extern` 声明汇总，不参与定义符号查找、歧义判定、跨模块同名改名、裸标识符判定与私有访问校验；新增 `sym_kind` 取值时须全仓审计所有读取点 |
+| AST 复用槽位遍历 | `AstNode.a/b/c` 按 `kind` 与 `flags` 复用节点索引与 token 索引；通用递归遍历器（如 `dump_ast_rec`、`mono_import_clone_pool`）必须先判定槽位类型，禁止把 token 索引 `0` 当成 `AST_PROGRAM` 根节点递归 |

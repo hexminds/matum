@@ -1,10 +1,10 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-24
 source_of_truth: true
 ---
 
@@ -86,6 +86,11 @@ source_of_truth: true
 - **不引入依赖**：新依赖需要 `docs/04-tech-selection.md` 的评估矩阵过一遍 + ADR。能用标准库解决的不引第三方。
 - **不做无关重构**：看见烂代码先记账。除非任务卡明确包含，否则不碰。
 - **保持可编译**：每个逻辑改动点后至少编译一次。不要攒一大坨再编译。
+- **L2 自举前端额外护栏**（BUG-043 / TC-0135，契约见 `docs/06-low-level-design.md` §12）：
+  - 写入全局状态（如 `diag`）的字节切片必须值拷贝，禁止保存 `cg.src` 等临时源缓冲指针；
+  - 往共享表新增枚举值/标志位（如 `sym_kind`）必须全仓 `grep` 全部读取点并显式过滤；
+  - 跨模块合并的模板表禁止裸按名字返回首个命中，查找须带可见性谓词；
+  - 改动 `compiler/src/*.mtm` 后必跑 `.\bootstrap.ps1 -NoClean -Mode l2` 与全量 `.\test.ps1 -Compiler bootstrap\l2_stage3.exe -NoReport`（`verify.ps1` 默认只跑 C11）。
 
 ---
 
