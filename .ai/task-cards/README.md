@@ -45,6 +45,7 @@
 | TC-0129 | Linux C11 前端生成 x64-freestanding ELF64 目标 | L3 | Done |
 | TC-0130 | Linux L1/L2 自举默认使用 Tatum 原生语法 | L2 | Done |
 | TC-0131 | Result 推广 S4：core 层迁移与错误码枚举化 | L3 | Done |
+| TC-0132 | T-16 ④：三层标准库命名空间分离（core/alloc/std） | L2 | Open |
 
 ## T-16 分隔符切片依赖顺序
 
