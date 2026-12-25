@@ -1,7 +1,7 @@
 ---
 title: ADR-0044 Atalanta 静态用户程序代码生成
 adr_id: ADR-0044
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -13,6 +13,11 @@ source_of_truth: false
 ## 状态
 
 Accepted，2026-12-25 用户批准。
+
+**实现进度**：TC-0140 已交付并验收（Done）。Matum 侧 Win64 COFF 对象、启动与 syscall 包装、
+静态 KEX 链接已落地；Linux 由双方从源码独立复验，Tatum `57fb359a` 链接产物 SHA-256
+`950a7f7d0f0c99215fdf5283f80a840b184d4448e73919695bc6cc200f3f9c50`；Atalanta 提交
+`8c8a30f`/`822e19b`/`03342e1` 完成加载、`syscall`/`sysret` 快速路径执行与退出回收验证。
 
 ## 背景
 
