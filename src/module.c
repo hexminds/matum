@@ -538,6 +538,12 @@ static void module_collect_symbols(ModuleList *modules, int index) {
      * 例如 stdio_intrinsics 提供的编译器内建函数。 */
     for (int i = 0; i < module->sym_count; i++) {
         ModuleSymbol *symbol = &module->syms[i];
+        if (symbol->decl &&
+            (symbol->decl->type == AST_VAR_DECL || symbol->decl->type == AST_ARRAY_DECL) &&
+            symbol->decl->is_extern_let) {
+            symbol->is_external = 1;
+            continue;
+        }
         if (!symbol->decl || symbol->decl->type != AST_EXTERN_DECL)
             continue;
         if (symbol->decl->is_extern_decl) {
@@ -1916,6 +1922,26 @@ int module_build_package(const char *manifest_path, const Manifest *manifest,
                 if (sym->is_function && sym->decl->type == AST_FUNC_DEF) {
                     ast_add_stmt(uast, clone_extern_from_func(
                         sym->decl, sym->canonical ? sym->canonical : sym->name));
+                } else if (!sym->is_function && !sym->is_type &&
+                           sym->decl->is_extern_let &&
+                           (sym->decl->type == AST_VAR_DECL || sym->decl->type == AST_ARRAY_DECL)) {
+                    ASTNode *ext_g = NULL;
+                    const char *cname = sym->canonical ? sym->canonical : sym->name;
+                    if (sym->decl->type == AST_ARRAY_DECL) {
+                        ext_g = ast_new_array_decl(sym->decl->var_type, cname,
+                                                   sym->decl->array_size);
+                    } else {
+                        ext_g = ast_new_var_decl(sym->decl->var_type, cname, NULL);
+                    }
+                    if (ext_g) {
+                        ext_g->is_extern_let = 1;
+                        ext_g->is_external_global = 1;
+                        ext_g->visibility = sym->decl->visibility;
+                        ext_g->is_exported = sym->decl->is_exported;
+                        if (sym->decl->var_struct_name)
+                            ext_g->var_struct_name = strdup(sym->decl->var_struct_name);
+                        ast_add_stmt(uast, ext_g);
+                    }
                 } else if (!sym->is_function && !sym->is_type &&
                            sym->decl->type == AST_VAR_DECL &&
                            sym->decl->var_type != TYPE_STRING &&

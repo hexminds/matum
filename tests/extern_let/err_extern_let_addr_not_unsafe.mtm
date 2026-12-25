@@ -1,0 +1,6 @@
+extern let g_x: u64;
+
+function main(): i32 {
+    let p: pointer(u64) = address(g_x);
+    return 0;
+}

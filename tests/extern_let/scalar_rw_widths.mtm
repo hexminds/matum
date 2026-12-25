@@ -1,0 +1,32 @@
+extern let g_e_u8: u8;
+extern let g_e_u16: u16;
+extern let g_e_u32: u32;
+extern let g_e_u64: u64;
+extern let g_e_i32: i32;
+
+function shadow_helper(): u64 {
+    let g_e_u8: u64 = 42;
+    return g_e_u8;
+}
+
+function kernel_main(): i64 {
+    unsafe {
+        if (g_e_u8 != 5) { return 1; }
+        if (g_e_u16 != 1001) { return 2; }
+        if (g_e_u32 != 70000) { return 3; }
+        if (g_e_u64 != 1234567890123) { return 4; }
+        if (g_e_i32 != -77) { return 5; }
+        g_e_u8 = 201;
+        g_e_u16 = 65000;
+        g_e_u32 = 123456789;
+        g_e_u64 = 9876543210123;
+        g_e_i32 = -321;
+        if (g_e_u8 != 201) { return 6; }
+        if (g_e_u16 != 65000) { return 7; }
+        if (g_e_u32 != 123456789) { return 8; }
+        if (g_e_u64 != 9876543210123) { return 9; }
+        if (g_e_i32 != -321) { return 10; }
+    }
+    if (shadow_helper() != 42) { return 11; }
+    return 0;
+}

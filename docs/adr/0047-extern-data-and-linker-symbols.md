@@ -1,7 +1,7 @@
 ---
 title: ADR-0047 外部数据符号声明（extern let）与未来链接模型演进
 adr_id: ADR-0047
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -16,7 +16,7 @@ source_of_truth: false
 
 变更级别：**L2**（新增语言声明形态、扩展 IR 全局符号契约、触及 `unsafe` 边界与双平台汇编发射；不改变既有不变量 I-01～I-12）。
 
-实施安排（用户 2026-12-25 拍板）：原 **S1（C11 最小闭环）与 S4（L2 自举前端对齐）合并为同一张任务卡一次在 C11 与 L2 双前端落地**，不走 C11 先行分期；实施任务卡编号为 **TC-0162**（独立开卡，不在 TC-0161 内实现）。TC-0162 落地前 `extern let` 代码尚未实现（I-07）。
+实施安排（用户 2026-12-25 拍板）：原 **S1（C11 最小闭环）与 S4（L2 自举前端对齐）合并为同一张任务卡一次在 C11 与 L2 双前端落地**，不走 C11 先行分期；实施任务卡编号为 **TC-0162**（独立开卡，不在 TC-0161 内实现），S1+S4 已于 2026-12-25 由 TC-0162 双前端落地。
 
 ## 背景
 
@@ -131,7 +131,7 @@ extern let __bss_end: byte;
 
 | 切片 | 内容 | 级别 | 触发条件 |
 | --- | --- | --- | --- |
-| **S1（最小闭环，与 S4 同卡 TC-0162）** | 顶层 `extern let name: Type;`、类型/无初值/重复冲突检查、`unsafe` 读写检查、`IRGlobal.is_extern`、Windows COFF64 + Linux ELF64 发射、8086-rom 显式拒绝；覆盖正常读写、取址、`extern let` 链接脚本边界、`unsafe` 负例与类型冲突负例 | L2 | ADR 已批准（2026-12-25），待开 TC-0162 与 S4 同步实施 |
+| **S1（最小闭环，与 S4 同卡 TC-0162）** | 顶层 `extern let name: Type;`、类型/无初值/重复冲突检查、`unsafe` 读写检查、`IRGlobal.is_extern`、Windows COFF64 + Linux ELF64 发射、8086-rom 显式拒绝；覆盖正常读写、取址、`extern let` 链接脚本边界、`unsafe` 负例与类型冲突负例 | L2 | ADR 已批准（2026-12-25），已由 TC-0162 与 S4 同步交付 |
 | **S2（安全强化与链接脚本）** | 对接 ADR-0033 只读语义（`immut`/`const` 外部数据）与纯地址符号（`#[linker_symbol]` 或 `void` 静态禁读写、仅允许 `address()`）；可选 `#[link_name("real_sym")]` 解决关键字/前缀冲突 | L2 | 内核/Atalanta 出现多处链接脚本符号或 C 关键字冲突 |
 | **S3（高级链接与 ABI）** | `#[weak]` 弱符号、`#[section("...")]` 自定义段（同时适用于定义性 `let`）、`#[thread_local]`（TLS）、ELF64 PIC/GOT 与 Windows `dllimport`（`__imp_` 间接寻址） | L2/L3 | 引入动态库加载、SMP 每核变量或 PIE 目标 |
 | **S4（L2 对齐并入 TC-0162；UEFI 目标另行开卡）** | L2 自举前端（`compiler/src/*.mtm`）在 TC-0162 与 S1 同卡完整对齐 S1（遵循 `docs/06-low-level-design.md` §12 契约）；UEFI 目标接入留后续独立任务卡 | L2 | L2 S1 部分随 TC-0162 触发；UEFI 部分随 ADR-0031 目标落地触发 |
@@ -151,7 +151,7 @@ extern let __bss_end: byte;
   - 为后续只读外部数据、`#[link_name]`、弱符号、TLS、PIC/GOT 提供清晰无破坏的升级路线。
 - **负面**：
   - 增加 AST/IR/后端一类新的全局符号状态（`is_extern`），所有遍历全局变量的 pass（如死代码消除、初始化发射、L2 `sr.sym_*` 审计）都必须显式区分 `is_extern`；
-  - TC-0162 尚未落地前 `extern let` 在双前端均未实现（已在 `05-high-level-design.md` 双前端对照表标「目标态（Accepted，TC-0162 待实现）」）；因 S1+S4 同卡实施，不再产生 C11 先行、L2 后补的阶段性差异。
+  - S1 与 S4 已由 TC-0162 同卡双前端同步落地，未产生 C11 先行、L2 后补的阶段性差异。
 - **中性 / 后续义务**：
   - 契约链同步（随 ADR-0047 批准批次完成）：`docs/03-requirements.md`（新增 FR-35）、`docs/05-high-level-design.md`（双前端能力对照）、`docs/06-low-level-design.md`（语法、IR、后端与诊断契约）、`docs/07-traceability.md`（FR-35 行）、`docs/design/keywords.md`（`extern` 用法表）。
 
@@ -165,7 +165,7 @@ extern let __bss_end: byte;
 | I-04 | 否 | 继续由外部汇编器/链接器完成目标文件生成与链接 |
 | I-05 | 是（合规） | 用户裁定 S1+S4 在 TC-0162 同卡双前端落地，不设 L2 滞后分期 |
 | I-06 | 否 | 正常/边界/错误路径均有独立可判定用例（TC-0162 验收） |
-| I-07 | 是（合规） | 已 `Accepted` 但代码未实现，文档如实标「目标态，TC-0162 待实现」 |
+| I-07 | 是（合规） | 契约先行经 `Accepted` 冻结后由 TC-0162 同步实现落地，文档状态与代码一致 |
 | I-08 | 否 | 确定性：原名发射、按需输出、顺序固定 |
 | I-09 | 否 | 不影响 `String` 胖指针布局 |
 | I-10 | 是 | 本 ADR 即为该 L2 语言/IR 变更的拟授权记录 |

@@ -1,0 +1,6 @@
+extern let g_x: u64;
+extern let g_x: u32;
+
+function main(): i32 {
+    return 0;
+}

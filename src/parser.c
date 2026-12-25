@@ -1911,6 +1911,65 @@ static ASTNode *parse_var_decl(Parser *p) {
     return decl;
 }
 
+/* extern let: "extern" "let" IDENT ":" type [ "[" NUMBER "]" ] ";"（ADR-0047，仅顶层） */
+static ASTNode *parse_extern_let(Parser *p, Visibility vis, int has_vis) {
+    Token *kw = current(p);
+    advance(p); /* extern */
+    expect(p, TOK_LET, "let");
+    Token *name = expect(p, TOK_IDENT, "variable name");
+    expect(p, TOK_COLON, ":");
+    char *struct_name = NULL;
+    VarType type = parse_type_spec_with_struct(p, &struct_name);
+    ASTNode *decl = NULL;
+
+    if (current(p)->type == TOK_LBRACKET) {
+        advance(p); /* [ */
+        Token *size_tok = expect(p, TOK_NUMBER, "array size");
+        int size = size_tok ? (int)parse_int_literal(size_tok->literal) : 0;
+        expect(p, TOK_RBRACKET, "]");
+        if (current(p)->type == TOK_ASSIGN) {
+            diag_error(p->path, current(p)->line, current(p)->col,
+                       "extern let cannot have an initializer");
+            p->had_error = 1;
+            advance(p);
+            (void)parse_expr(p);
+        }
+        decl = at_line(ast_new_array_decl(type, name ? name->literal : "_", size),
+                       kw->line);
+        if ((type == TYPE_STRUCT || type == TYPE_ENUM) && struct_name)
+            decl->var_struct_name = struct_name;
+        else
+            free(struct_name);
+    } else {
+        if (current(p)->type == TOK_ASSIGN) {
+            diag_error(p->path, current(p)->line, current(p)->col,
+                       "extern let cannot have an initializer");
+            p->had_error = 1;
+            advance(p);
+            (void)parse_expr(p);
+        }
+        decl = at_line(ast_new_var_decl(type, name ? name->literal : "_", NULL),
+                       kw->line);
+        if (struct_name && (type == TYPE_STRUCT || type == TYPE_ENUM || type_is_pointer(type)))
+            decl->var_struct_name = struct_name;
+        else
+            free(struct_name);
+    }
+    expect(p, TOK_SEMICOLON, ";");
+    if (type == TYPE_VOID) {
+        diag_error(p->path, kw->line, kw->col,
+                   "extern let type must have a computable size");
+        p->had_error = 1;
+    }
+    if (decl) {
+        decl->is_extern_let = 1;
+        decl->visibility = vis;
+        decl->has_explicit_vis = has_vis;
+        decl->is_exported = (has_vis && vis != VIS_PRIVATE);
+    }
+    return decl;
+}
+
 /* 赋值或数组赋值或函数调用: IDENT ( "=" expr | "[" expr "]" "=" expr | "(" args ")" ) ";" */
 static ASTNode *parse_assign_or_call(Parser *p) {
     Token *name = current(p);
@@ -2200,6 +2259,21 @@ static ASTNode *parse_stmt(Parser *p) {
     switch (type) {
         case TOK_LET:
             return parse_var_decl(p);
+
+        case TOK_EXTERN:
+            if (peek_token(p)->type == TOK_LET) {
+                diag_error(p->path, current(p)->line, current(p)->col,
+                           "extern let is only allowed at top level");
+                p->had_error = 1;
+                advance(p); /* extern */
+                (void)parse_var_decl(p);
+                return NULL;
+            }
+            diag_error(p->path, current(p)->line, current(p)->col,
+                       "unexpected token '%s'", current(p)->literal);
+            p->had_error = 1;
+            advance(p);
+            return NULL;
 
         case TOK_IDENT:
             return parse_assign_or_call(p);
@@ -2685,11 +2759,18 @@ ASTNode *parser_parse_program(Parser *p) {
             const char *kw = current(p)->literal;
             advance(p);
             TokenType nt = current(p)->type;
-            if (nt != TOK_FUNCTION && nt != TOK_UNSAFE && nt != TOK_LET && !is_struct_or_enum_keyword(p)) {
+            int is_extern_let_tok = (nt == TOK_EXTERN && peek_token(p)->type == TOK_LET);
+            if (nt != TOK_FUNCTION && nt != TOK_UNSAFE && nt != TOK_LET &&
+                !is_extern_let_tok && !is_struct_or_enum_keyword(p)) {
                 diag_error(p->path, current(p)->line, 0,
                            "%s must precede a function, type, or global variable", kw);
                 p->had_error = 1;
                 advance(p);
+                continue;
+            }
+            if (is_extern_let_tok) {
+                ASTNode *decl = parse_extern_let(p, vis, 1);
+                if (decl) ast_add_stmt(program, decl);
                 continue;
             }
             if (nt == TOK_FUNCTION || nt == TOK_UNSAFE) {
@@ -2841,6 +2922,10 @@ ASTNode *parser_parse_program(Parser *p) {
             module_declaration_allowed = 0;
             ASTNode *sa = parse_static_assert(p);
             if (sa) ast_add_stmt(program, sa);
+        } else if (t == TOK_EXTERN && peek_token(p)->type == TOK_LET) {
+            module_declaration_allowed = 0;
+            ASTNode *decl = parse_extern_let(p, VIS_PUBLIC, 0);
+            if (decl) ast_add_stmt(program, decl);
         } else if (t == TOK_FUNCTION || t == TOK_EXTERN || t == TOK_UNSAFE) {
             module_declaration_allowed = 0;
             ASTNode *func = parse_func_def(p, 0);

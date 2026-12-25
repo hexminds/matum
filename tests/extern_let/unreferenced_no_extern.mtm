@@ -1,0 +1,6 @@
+extern let g_never_defined_a: u64;
+extern let g_never_defined_b: u32;
+
+function kernel_main(): i64 {
+    return 0;
+}

@@ -219,7 +219,9 @@ typedef struct {
     const char *init_float;
     int         init_str;   /* IrProgram.strings 索引 */
     int         from_input; /* 调试用：声明来自输入文件（而非预置库） */
-    int         is_external;/* 1 = 跨模块外部全局变量，仅发射 EXTERN */
+    int         is_external;/* 1 = 外部全局，不分配本单元存储 */
+    int         is_extern;  /* 1 = 外部数据符号引用（保留原始链接名、按需发射声明） */
+    int         is_readonly;/* 预留：1 = 只读外部数据符号 */
 } IrGlobal;
 
 typedef struct {

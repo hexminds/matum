@@ -1,0 +1,10 @@
+export extern let g_e_u64: u64;
+public extern let g_e_u32: u32;
+
+function kernel_main(): i64 {
+    unsafe {
+        if (g_e_u64 != 1234567890123) { return 1; }
+        if (g_e_u32 != 70000) { return 2; }
+    }
+    return 0;
+}

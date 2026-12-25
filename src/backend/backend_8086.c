@@ -1649,6 +1649,12 @@ int target8086_check_ast(ASTNode *program, int user_stmt_start, const char *path
         ASTNode *n = program->stmts[i];
         if (!n)
             continue;
+        if ((n->type == AST_VAR_DECL || n->type == AST_ARRAY_DECL) && n->is_extern_let) {
+            diag_error(path, n->line, 0,
+                       "extern let is not supported on the 8086-rom target");
+            g_gate_failed = 1;
+            return -1;
+        }
         if (n->type == AST_ARRAY_DECL) {
             /* 顶层数组是允许的：它落在 ROM 段内，地址可以被 16 位指针表达 */
             if (gate_type(n->var_type, "array", n->array_name, n->line, path) != 0) {

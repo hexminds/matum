@@ -85,6 +85,11 @@ static int  g_global_var_names_cap = 0;
 static int  g_global_var_types_cap = 0;
 static int  g_global_var_struct_names_cap = 0;
 
+/* ADR-0047 外部数据符号名表（原名，区别于本单元定义的全局） */
+static char (*g_extern_var_names)[64] = NULL;
+static int  g_extern_var_count = 0;
+static int  g_extern_var_cap = 0;
+
 static char (*g_enum_constant_names)[128] = NULL;
 static int  *g_enum_constant_values = NULL;
 static int  g_enum_constant_count = 0;
@@ -345,6 +350,22 @@ static VarType find_global_var_type(const char *name) {
     return TYPE_INT;
 }
 
+static int is_extern_var(const char *name) {
+    return name_in_list(g_extern_var_names, g_extern_var_count, name);
+}
+
+static void check_extern_var_access(GenCtx *cx, const ASTNode *node, const char *name) {
+    if (!is_extern_var(name))
+        return;
+    if (cx->unsafe_depth < 1) {
+        char msg[256];
+        snprintf(msg, sizeof(msg),
+                 "accessing extern variable '%s' requires an unsafe block or function",
+                 name);
+        irgen_error_at(node, msg);
+    }
+}
+
 static int is_enum_constant(const char *name) {
     for (int i = 0; i < g_enum_constant_count; i++) {
         if (strcmp(g_enum_constant_names[i], name) == 0)
@@ -536,12 +557,63 @@ static int is_unsafe_intrinsic(const char *name) {
            strcmp(name, "memory_barrier") == 0;
 }
 
+static const char *top_var_decl_name(const ASTNode *s) {
+    if (!s) return NULL;
+    if (s->type == AST_ARRAY_DECL) return s->array_name;
+    if (s->type == AST_VAR_DECL) return s->var_name;
+    return NULL;
+}
+
+static int extern_let_same_type(const ASTNode *a, const ASTNode *b) {
+    int aa = (a->type == AST_ARRAY_DECL);
+    int ab = (b->type == AST_ARRAY_DECL);
+    if (aa != ab) return 0;
+    if (a->var_type != b->var_type) return 0;
+    if (aa && a->array_size != b->array_size) return 0;
+    if ((a->var_struct_name == NULL) != (b->var_struct_name == NULL)) return 0;
+    if (a->var_struct_name && strcmp(a->var_struct_name, b->var_struct_name) != 0)
+        return 0;
+    return 1;
+}
+
+static void check_extern_let_decls(ASTNode *program) {
+    for (int i = 0; i < program->stmt_count; i++) {
+        ASTNode *a = program->stmts[i];
+        const char *na = top_var_decl_name(a);
+        if (!na) continue;
+        if (a->is_extern_let && type_size_named(a->var_type, a->var_struct_name) <= 0) {
+            char msg[256];
+            snprintf(msg, sizeof(msg),
+                     "extern let type must have a computable size ('%s')", na);
+            irgen_error_at(a, msg);
+        }
+        for (int j = i + 1; j < program->stmt_count; j++) {
+            ASTNode *b = program->stmts[j];
+            const char *nb = top_var_decl_name(b);
+            if (!nb || strcmp(na, nb) != 0) continue;
+            if (!a->is_extern_let && !b->is_extern_let) continue;
+            if (a->is_extern_let && b->is_extern_let && extern_let_same_type(a, b))
+                continue;
+            char msg[256];
+            if (a->is_extern_let && b->is_extern_let)
+                snprintf(msg, sizeof(msg),
+                         "conflicting types for extern variable '%s'", na);
+            else
+                snprintf(msg, sizeof(msg),
+                         "duplicate global variable '%s'", na);
+            irgen_error_at(a, msg);
+            return;
+        }
+    }
+}
+
 static void collect_symbols(ASTNode *program) {
     g_user_func_count = 0;
     g_extern_count = 0;
     g_global_array_count = 0;
     g_global_string_count = 0;
     g_global_var_count = 0;
+    g_extern_var_count = 0;
     g_function_count = 0;
     g_enum_constant_count = 0;
     g_generic_template_count = 0;
@@ -813,7 +885,7 @@ static void hidden_name(GenCtx *cx, const char *prefix, char *out, size_t out_si
 static VarType expr_type_cx(GenCtx *cx, ASTNode *node);
 static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node);
 static VarType question_expr_type_cx(GenCtx *cx, ASTNode *node);
-static IrOperand array_place_operand(GenCtx *cx, const char *name);
+static IrOperand array_place_operand(GenCtx *cx, const char *name, const ASTNode *site);
 static int expr_is_string_cx(GenCtx *cx, ASTNode *node);
 static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call);
 static ASTNode *resolve_method_call(GenCtx *cx, const ASTNode *call);
@@ -1970,6 +2042,7 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
             ssa_emit_lea(cx, v->name, type_make_pointer(TYPE_STRUCT));
             return dst;
         }
+        check_extern_var_access(cx, node, node->value);
         VarType gt = find_global_var_type(node->value);
         IrOperand place = ir_global_op(node->value, gt,
                                        find_global_var_struct_name(node->value),
@@ -1990,7 +2063,7 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
         IrInstr *in = ir_emit(cx->fn, IR_ELEM_ADDR);
         in->dst = dst;
         in->a = idx;
-        in->c = array_place_operand(cx, node->array_access_name);
+        in->c = array_place_operand(cx, node->array_access_name, node);
         in->type = elem;
         in->imm = (elem == TYPE_STRUCT && elem_struct)
             ? type_size_named(elem, elem_struct) : type_size(elem);
@@ -2018,13 +2091,14 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
 }
 
 /* 数组/字符串所在位置的操作数 */
-static IrOperand array_place_operand(GenCtx *cx, const char *name) {
+static IrOperand array_place_operand(GenCtx *cx, const char *name, const ASTNode *site) {
     GenLocal *v = gen_find_local(cx, name);
     if (v) {
         return ir_local_op(v->name, v->type,
                            v->struct_name[0] ? v->struct_name : NULL,
                            1, v->is_param, v->is_string);
     }
+    check_extern_var_access(cx, site, name);
     if (is_global_string(name))
         return ir_global_op(name, TYPE_STRING, NULL, 0, 1);
     return ir_global_op(name, find_global_array_type(name), NULL, 1, 0);
@@ -2328,6 +2402,7 @@ static IrOperand lower_ident(GenCtx *cx, ASTNode *node) {
         return dst;
     }
 
+    check_extern_var_access(cx, node, name);
     if (!ident_is_known(name))
         return undefined_ident_error(node, name);
 
@@ -2736,6 +2811,8 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
         ASTNode *operand = node->unary_expr;
         if (operand->type == AST_IDENT) {
             const char *name = operand->value;
+            if (!gen_find_local(cx, name))
+                check_extern_var_access(cx, node, name);
             GenLocal *v = gen_find_local(cx, name);
             if (!v && !is_global_var(name) && !is_global_array(name) &&
                 !is_global_string(name)) {
@@ -2796,7 +2873,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             IrInstr *in = ir_emit(cx->fn, IR_ELEM_ADDR);
             in->dst = dst;
             in->a = idx;
-            in->c = array_place_operand(cx, operand->array_access_name);
+            in->c = array_place_operand(cx, operand->array_access_name, operand);
             in->type = elem;
             in->imm = (elem == TYPE_STRUCT && elem_struct)
                 ? type_size_named(elem, elem_struct) : type_size(elem);
@@ -2876,7 +2953,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             IrInstr *in = ir_emit(cx->fn, IR_ELEM_ADDR);
             in->dst = dst;
             in->a = idx;
-            in->c = array_place_operand(cx, operand->array_access_name);
+            in->c = array_place_operand(cx, operand->array_access_name, operand);
             in->type = elem;
             in->imm = (elem == TYPE_STRUCT && elem_struct)
                 ? type_size_named(elem, elem_struct) : type_size(elem);
@@ -3518,7 +3595,7 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
 static IrOperand lower_array_access(GenCtx *cx, ASTNode *node) {
     IrOperand idx = lower_expr(cx, node->array_access_index);
     SsaValue ssa_idx = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    IrOperand place = array_place_operand(cx, node->array_access_name);
+    IrOperand place = array_place_operand(cx, node->array_access_name, node);
     VarType elem = expr_type_cx(cx, node);
     IrOperand dst = ir_new_temp(cx->fn, elem, NULL);
     IrInstr *in = ir_emit(cx->fn, IR_LOAD_ARR);
@@ -4406,6 +4483,8 @@ static void lower_array_decl(GenCtx *cx, ASTNode *node) {
 
 static void lower_assign(GenCtx *cx, ASTNode *node) {
     GenLocal *av = gen_find_local(cx, node->assign_name);
+    if (!av)
+        check_extern_var_access(cx, node, node->assign_name);
     VarType target_vt = av ? av->type : find_global_var_type(node->assign_name);
     if (type_is_const(target_vt)) {
         irgen_error_at(node, "cannot assign to const variable");
@@ -4613,7 +4692,7 @@ static void lower_array_assign(GenCtx *cx, ASTNode *node) {
     IrInstr *in = ir_emit(cx->fn, IR_STORE_ARR);
     in->a = idx;
     in->b = val;
-    in->c = array_place_operand(cx, node->array_assign_name);
+    in->c = array_place_operand(cx, node->array_assign_name, node);
     in->type = elem_t;
     if (cx->ssa_on && ssa_scalar_ok(elem_t) &&
         ssa_value_valid(ssa_idx) && ssa_value_valid(ssa_val)) {
@@ -5231,7 +5310,9 @@ static void lower_global_var(ASTNode *stmt, int from_input) {
     g->type = stmt->var_type;
     g->struct_name = stmt->var_struct_name;
     g->is_string = is_string;
-    g->is_external = stmt->is_external_global;
+    g->is_external = stmt->is_external_global || stmt->is_extern_let;
+    g->is_extern = stmt->is_extern_let;
+    g->is_readonly = 0;
 
     ASTNode *init = stmt->var_init;
     if (!init)
@@ -5266,6 +5347,9 @@ static void lower_global_var(ASTNode *stmt, int from_input) {
 static void lower_global_array(ASTNode *stmt, int from_input) {
     IrGlobal *g = ir_add_global(P, stmt->array_name, IRG_ARRAY);
     g->from_input = from_input;
+    g->is_external = stmt->is_external_global || stmt->is_extern_let;
+    g->is_extern = stmt->is_extern_let;
+    g->is_readonly = 0;
     g->type = stmt->var_type;
     g->struct_name = stmt->var_struct_name;
     g->array_size = stmt->array_size;
@@ -5334,7 +5418,20 @@ IrProgram *irgen_build(ASTNode *program, int user_stmt_start,
     ssa_free_program(g_ssa_prog);
     g_ssa_prog = g_build_ssa ? ssa_new_program() : NULL;
 
+    check_extern_let_decls(program);
     collect_symbols(program);
+    for (int i = 0; i < program->stmt_count; i++) {
+        ASTNode *stmt = program->stmts[i];
+        const char *nm = top_var_decl_name(stmt);
+        if (nm && stmt->is_extern_let &&
+            !name_in_list(g_extern_var_names, g_extern_var_count, nm)) {
+            g_extern_var_names = (char (*)[64])grow_array(
+                g_extern_var_names, &g_extern_var_cap,
+                g_extern_var_count + 1, 64);
+            snprintf(g_extern_var_names[g_extern_var_count], 64, "%s", nm);
+            g_extern_var_count++;
+        }
+    }
 
     /* 用户声明的 extern 全部记录，是否需要在程序头声明由后端过滤 */
     for (int i = 0; i < g_extern_count; i++)

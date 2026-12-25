@@ -243,8 +243,22 @@ static Slot *slot_add_reusable(EmitCtx *cx, const char *name, VarType type,
 static const char *gp32(VarType t);
 static const char *gp64(VarType t);
 
+static int global_is_extern_link(const IrProgram *prog, const char *name) {
+    if (!prog || !name)
+        return 0;
+    for (int i = 0; i < prog->global_count; i++) {
+        const IrGlobal *g = &prog->globals[i];
+        if (g->is_extern && strcmp(g->name, name) == 0)
+            return 1;
+    }
+    return 0;
+}
+
 static void mangle_global_name(EmitCtx *cx, const char *name, char *out, size_t n) {
-    (void)cx;
+    if (global_is_extern_link(cx->prog, name)) {
+        snprintf(out, n, "%s", name);
+        return;
+    }
     g_be->mangle_global(name, out, n);
 }
 
@@ -2742,6 +2756,8 @@ static const IrProgram *g_cur_program = NULL;
 static int extern_needs_decl_impl(const char *name) {
     if (name_is_intrinsic(name))
         return 0;
+    if (global_is_extern_link(g_cur_program, name))
+        return 0;
     for (int i = 0; i < g_cur_program->func_count; i++) {
         if (strcmp(g_cur_program->funcs[i].name, name) == 0 &&
             g_cur_program->funcs[i].sym_is_user)
@@ -2874,12 +2890,50 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     externs = (char (*)[64])malloc(sizeof(char[64]) * extern_cap);
     extern_count = build_externs(externs, extern_cap, program);
     if (g_be->emit_extern_data) {
+        char emitted[256][128];
+        int emitted_count = 0;
         for (int i = 0; i < program->global_count; i++) {
             const IrGlobal *g = &program->globals[i];
-            if (!g->is_external) continue;
-            char sym[128];
-            g_be->mangle_global(g->name, sym, sizeof(sym));
-            g_be->emit_extern_data(&cb, sym, type_size_named(g->type, g->struct_name));
+            if (g->is_extern) {
+                /* 外部数据符号仅在实际被 IR 引用时按需发射，原名不改名 */
+                int used = 0;
+                for (int f = 0; f < program->func_count && !used; f++) {
+                    const IrFunc *fn = &program->funcs[f];
+                    for (int k = 0; k < fn->code_count && !used; k++) {
+                        const IrInstr *in = &fn->code[k];
+                        const IrOperand *ops[4] = { &in->dst, &in->a, &in->b, &in->c };
+                        for (int o = 0; o < 4 && !used; o++) {
+                            if (ops[o]->kind == IRV_GLOBAL && ops[o]->name &&
+                                strcmp(ops[o]->name, g->name) == 0)
+                                used = 1;
+                        }
+                        for (int ai = 0; ai < in->arg_count && !used; ai++) {
+                            const IrOperand *ao = &in->args[ai].op;
+                            if (ao->kind == IRV_GLOBAL && ao->name &&
+                                strcmp(ao->name, g->name) == 0)
+                                used = 1;
+                        }
+                    }
+                }
+                if (!used)
+                    continue;
+                int dup = 0;
+                for (int d = 0; d < emitted_count; d++) {
+                    if (strcmp(emitted[d], g->name) == 0) { dup = 1; break; }
+                }
+                if (dup)
+                    continue;
+                if (emitted_count < 256)
+                    snprintf(emitted[emitted_count++], 128, "%s", g->name);
+                int sz = type_size_named(g->type, g->struct_name);
+                int width_code = (g->kind == IRG_ARRAY || g->type == TYPE_STRUCT || g->is_string ||
+                                  (sz != 1 && sz != 2 && sz != 4 && sz != 8)) ? -1 : sz;
+                g_be->emit_extern_data(&cb, g->name, width_code);
+            } else if (g->is_external) {
+                char sym[128];
+                g_be->mangle_global(g->name, sym, sizeof(sym));
+                g_be->emit_extern_data(&cb, sym, type_size_named(g->type, g->struct_name));
+            }
         }
     }
     if (g_freestanding && !g_is_library_unit && g_be->emit_public) {

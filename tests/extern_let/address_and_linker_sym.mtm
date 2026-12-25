@@ -1,0 +1,12 @@
+extern let __linker_a: byte;
+extern let __linker_b: byte;
+
+function kernel_main(): i64 {
+    unsafe {
+        let pa: pointer(byte) = address(__linker_a);
+        if (dereference(pa) != 11) { return 1; }
+        dereference(pa) = 77;
+        if (dereference(pa) != 77) { return 2; }
+    }
+    return 0;
+}

@@ -1169,11 +1169,32 @@
 
 ---
 
+### BUG-064 外部 `tatum` 汇编器 `-f win64` COFF64 长符号名 Name 联合写成 ASCII `"/N"` 导致 MSVC `link` 无法解析 `PUBLIC` 符号
+
+- **发现时间**：2026-12-25T22:40:00+08:00（TC-0162 `extern let` 测试夹具探针实测）
+- **位置**：仓库外 `../tatum` 的 COFF64 目标文件写出器（本机 `../tatum` 提交 `7ee6547f`）；触发入口为 matum `matumc --target=x64-freestanding -c` 内部调用 `tatum` 汇编 `.asm`
+- **现象**：仅含 `unsafe function kernel_main(): i64 { return 42; }` 的源码经 `matumc --target=x64-freestanding -c c11.asm -o c11.obj` 产出 `.obj` 后，用 MSVC `link /nodefaultlib /entry:kernel_main ...` 链接报 `LNK2019: 无法解析的外部符号 kernel_main` / `LNK1120`（尽管 `c11.asm` 中有 `PUBLIC kernel_main` 且标签存在）。解析 `.obj` 符号表原始字节：外部符号 #3 的 8 字节 Name 字段是 ASCII `b'/25\x00\x00\x00\x00\x00'`，节符号 #2 为 `b'/4\x00\x00\x00\x00\x00'`，而字符串表中 `kernel_main` 确在偏移 25；正确 COFF 编码应为前 4 字节 `Zeros=0` + 后 4 字节二进制偏移 `25`。同一份 `.asm` 改用 `ml64 /c` 汇编后链接成功且运行退出码为 42。
+- **判定**：外部依赖 `tatum` 的代码缺陷（COFF `IMAGE_SYMBOL.Name` 字符串表引用未按 `Zeros=0` + `Offset` 二进制结构写入，导致 MSVC `link.exe` 把 `"/25"` 当内联符号名）。受 `AGENTS.md` 红线 11 约束，matum 本仓不改 `../tatum` 代码。
+- **状态**：`Open`（已向 `../tatum/.ai/inbox/MATUM-TC0162-tatum-coff64-long-symbol-name.md` 提交跨仓交接单；TC-0162 `tests/extern_let/` 的 `run` 用例改用 `ml64` 汇编 `-S` 输出再 `link` 以独立验证 COFF64 链接与运行时行为）
+
+---
+
+### BUG-065 L2 自举 `register_struct` 单结构体字段收集硬上限 128（`nfields < 128`），超限字段静默漏注册导致尾部字段访问错位/崩溃
+
+- **发现时间**：2026-12-25T23:30:00+08:00（TC-0162 为 `CodegenCtx` 增加 5 个字段触发自举 `l2_stage2` 访问违例实测）
+- **位置**：`compiler/src/codegen_x64.mtm` `register_struct`（约 1139–1143 行：`let fidxs: i32[128];`、`while (cur >= 0 && nfields < 128)`），以及 `StructReg.fld_*` 池固定 16384 项
+- **现象**：`CodegenCtx` 原有约 127 个字段，位于字段表中部的字段偏移注册正常；在 `glob_count` 后新增 5 个字段使总字段数超过 128 后，排在末尾的第 128 名之后的字段（如 `unsafe_depth` 等）被 `nfields < 128` 条件截断而不写入 `sr` 字段偏移表。L2 自举编译出的 `l2_stage2.exe` 随后连普通 `let g: u8 = 5;` 都触发 `0xC0000005` 访问违例（栈上 `cg` 字段偏移读取错误）。
+- **判定**：L2 既有编译器代码缺陷/硬限制。结构体字段超 128 时不报错、不扩容，静默漏注册尾部字段，错误延迟到使用被挤出字段时才以野偏移形式爆发，难以排查。
+- **状态**：`Open`（TC-0162 不扩大范围去改 `register_struct` 容量/动态化；TC-0162 在 L2 侧改为用模块级并行数组状态，不给 `CodegenCtx` 新增字段。已在 `docs/06-low-level-design.md` §12 增列护栏说明，建议后续单独任务卡将 `fidxs`/`faligns` 与 128 上限改为动态表或超限时编译期显式诊断）
+- **关联**：`docs/06-low-level-design.md` §12、`TC-0162`
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
+| `Open` | BUG-064、BUG-065 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

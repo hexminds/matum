@@ -175,10 +175,11 @@ static void masm_library_trailer(CodeBuf *cb) {
 }
 
 static void masm_extern_data(CodeBuf *cb, const char *sym, int size) {
-    const char *kind = "QWORD";
+    const char *kind = "BYTE";
     if (size == 1) kind = "BYTE";
     else if (size == 2) kind = "WORD";
     else if (size == 4) kind = "DWORD";
+    else if (size == 8) kind = "QWORD";
     buf_appendf(cb, "EXTERN %s:%s\n", sym, kind);
 }
 

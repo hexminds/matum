@@ -1,7 +1,7 @@
 ---
 title: Matum 语言关键字参考
 doc_id: DESIGN-KEYWORDS
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -255,7 +255,7 @@ function main(): int {
 | `module` | `module name;` | 声明当前源文件的模块名；名称允许点分段，段内仅允许字母、数字、`_`、`-`；每个文件最多一次且必须位于文件开头 |
 | `function` | `function name(参数: 类型, ...): 返回类型 { ... }` | 定义函数 |
 | `extern` | `extern function name(参数: 类型, ...): 返回类型;` | 声明外部函数（由链接器提供实现） |
-| `extern`（数据，目标态） | `extern let name: 类型;`（仅顶层、无初值、不可改名的外部数据符号） | ADR-0047 已 Accepted，待 TC-0162 双前端同卡落地；代码未实现前使用会报语法错误，读写须在 `unsafe` 内 |
+| `extern`（数据，已实现） | `extern let name: 类型;`（仅顶层、无初值、不改名的外部数据符号） | ADR-0047，已由 TC-0162 在 C11 与 L2 双前端落地；读写与 `address()` 取址须在 `unsafe` 内，8086-rom 显式拒绝 |
 | `let` | `let name: 类型 [= 表达式];` | 声明局部或全局变量 |
 | `struct` | `struct Name { field: 类型; ... }` | 定义值类型结构体（无方法、无继承） |
 | `class` | `class Name [: Base] { field: 类型; function ... }` | 定义类（可有方法与 `init`，支持单继承） |

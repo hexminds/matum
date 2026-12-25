@@ -1,7 +1,7 @@
 ---
 title: Matum 类型系统演进与 UTF-8 / C 字符串支持计划
 doc_id: PLAN-TYPE-UTF8
-version: 0.8
+version: 0.9
 status: Draft
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -158,7 +158,7 @@ source_of_truth: true
 ## 7. 关联
 
 - 架构与规范：`docs/01-charter.md`（I-02 / I-05 / I-07 / I-08）、`docs/06-low-level-design.md` §4 / §12
-- 关联 ADR：`ADR-0008`（`String` 胖指针）、`ADR-0030`（三层标准库）、`ADR-0032`（`unsafe` 边界）、`ADR-0033`（引用与 `immut`）、`ADR-0036～0039`（`Result` / `match` / `?`）、`ADR-0044`（Atalanta 静态程序）、`ADR-0047`（`extern let`，Accepted，待 TC-0162）、`ADR-0048`（聚合负载扩展）、`ADR-0049`（`packed`/`align(N)` 与默认布局，TC-0161）
+- 关联 ADR：`ADR-0008`（`String` 胖指针）、`ADR-0030`（三层标准库）、`ADR-0032`（`unsafe` 边界）、`ADR-0033`（引用与 `immut`）、`ADR-0036～0039`（`Result` / `match` / `?`）、`ADR-0044`（Atalanta 静态程序）、`ADR-0047`（`extern let`，Accepted，TC-0162 已交付）、`ADR-0048`（聚合负载扩展）、`ADR-0049`（`packed`/`align(N)` 与默认布局，TC-0161）
 - 姊妹计划：`docs/plan/os-kernel-plan.md`、`docs/plan/os-language-plan.md`、`docs/plan/semver-lock-improvement-plan.md`
 
 ---
@@ -169,5 +169,5 @@ source_of_truth: true
 | --- | --- | --- |
 | T1a | Done（TC-0152，2026-12-25） | `utf8_validate` 下沉 `core.memory`；落地 `is_valid_scalar`、`utf8_char_len`、`utf8_encode_rune`、`is_char_boundary`、`utf8_decode_next`、`utf8_decode_lossy_next`、`str_len_chars`、`str_starts_with` / `str_ends_with` / `str_eq` / `str_find_byte` / `str_find_str`（均零堆，读 `Str.ptr` 的标 `unsafe`）；`tests/memory/test_utf8_primitives.mtm`、`test_utf8_views.mtm` 与 `tests/freestanding` 的 `core_utf8_no_heap` 守卫 |
 | T1b | Done（TC-0154，2026-12-25） | `str_slice_checked(s, start, end): Result(Str, StringError)` 落地 `src/lib/memory.mtm`（零堆；`start > end` / `end > length` → `OUT_OF_BOUNDS`，非字符边界 → `INVALID_UTF8`，null 视图非零长 → `INVALID_ARGUMENT`；成功返回借用切片 `Str{ptr: s.ptr + start, length: end - start}`）；`tests/memory/test_str_slice_checked.mtm` 覆盖 ASCII/3 字节中文/4 字节 Emoji、空切片/整串、中点切分两向拒绝、越界与 null/空视图、`?` 传播 Ok/Err；`tests/freestanding` 的 `core_utf8_no_heap` 守卫同步调用并断言无堆引用；C11 与 L2 `memory` 10/10、`freestanding` 28/28 |
-| T0 | ① Done（TC-0153，2026-12-25）；② Done（TC-0160，2026-12-25）；③ Done（TC-0161，2026-12-25）；④ ADR-0047 已 Accepted，代码待 TC-0162（S1+S4 同卡） | ① 聚合负载（`struct`/`Str`/`Slice`/嵌套 `enum`）构造复制、`match` 绑定/聚合臂结果与 `?` 传播：ADR-0048 于 2026-12-25 批准，TC-0153 已落地（C11 与 L2 双前端）；② `core` 零堆 `Option(T)`（`Some(T)`/`None`）与泛型 `Slice(T)`（`data: pointer(T)`、`length: usize`）已由 TC-0160 落地：`Slice(T)` 与 `core.memory` 非泛型字节 `Slice` 共存（无括号 `Slice` 为非泛型 struct、`Slice(T)` 为泛型实例），`Option(Slice(i32))` 与 `Result(Slice(u8), AllocError)`（含 `?`）双前端可用，C11 同步修复跨模块参数化 `type` 别名模板悬空与本地同名枚举后缀遮蔽缺陷，L2 补嵌套泛型类型实参实例化；泛型函数签名内裸 `T` 作类型实参、`?` 作用于 `Option`、`Option(T)::` 路径构造仍为 v1 边界；③ 已由 TC-0161 落地 `#[packed]`（`#[layout(packed)]` 等价别名）、`#[align(N)]`（N ∈ {1,2,4,8,16}，`total_align` 取 max 且 `size_of` 补齐、字段偏移不变）、裸 struct 默认字段对齐 C11/L2 统一（min size 8）与 x86-64 局部/全局/struct 数组元素地址对齐承诺（ADR-0049，同时修复 `address(struct_arr[i])` 步长），N>16 高对齐不在 v1；④ ADR-0047 已批准为 Accepted 并冻结 S1+S4 双前端同卡契约（FR-35），代码实现归后续任务卡 TC-0162，尚未实现 |
+| T0 | ① Done（TC-0153，2026-12-25）；② Done（TC-0160，2026-12-25）；③ Done（TC-0161，2026-12-25）；④ Done（TC-0162，2026-12-25） | ① 聚合负载（`struct`/`Str`/`Slice`/嵌套 `enum`）构造复制、`match` 绑定/聚合臂结果与 `?` 传播：ADR-0048 于 2026-12-25 批准，TC-0153 已落地（C11 与 L2 双前端）；② `core` 零堆 `Option(T)`（`Some(T)`/`None`）与泛型 `Slice(T)`（`data: pointer(T)`、`length: usize`）已由 TC-0160 落地：`Slice(T)` 与 `core.memory` 非泛型字节 `Slice` 共存（无括号 `Slice` 为非泛型 struct、`Slice(T)` 为泛型实例），`Option(Slice(i32))` 与 `Result(Slice(u8), AllocError)`（含 `?`）双前端可用，C11 同步修复跨模块参数化 `type` 别名模板悬空与本地同名枚举后缀遮蔽缺陷，L2 补嵌套泛型类型实参实例化；泛型函数签名内裸 `T` 作类型实参、`?` 作用于 `Option`、`Option(T)::` 路径构造仍为 v1 边界；③ 已由 TC-0161 落地 `#[packed]`（`#[layout(packed)]` 等价别名）、`#[align(N)]`（N ∈ {1,2,4,8,16}，`total_align` 取 max 且 `size_of` 补齐、字段偏移不变）、裸 struct 默认字段对齐 C11/L2 统一（min size 8）与 x86-64 局部/全局/struct 数组元素地址对齐承诺（ADR-0049，同时修复 `address(struct_arr[i])` 步长），N>16 高对齐不在 v1；④ 已由 TC-0162 落地 ADR-0047 `extern let` S1+S4 双前端同卡实现（FR-35：仅顶层无初值、原名按需 `EXTERN`、幂等/冲突诊断、`unsafe` 边界、8086-rom 显式拒绝；C11 与 L2 双前端 `tests/extern_let/` 覆盖，固定点一致；S2 只读/纯地址符号、S3 `weak`/TLS/PIC 与 UEFI 留后续切片） |
 | T2 | Done（TC-0155，2026-12-25） | `core.memory` 零堆 `CStr` 双向转换（`cstr_from_ptr` / `cstr_len` / `cstr_to_bytes` / `cstr_from_bytes_with_nul` / `cstr_to_str` / `cstr_to_str_lossy` / `cstr_to_str_unchecked` / `str_to_cstr_buf`）；`alloc.buffer` 拥有型 `CString`（`cstring_from_str` / `cstring_free` / `cstring_as_cstr`，落在预置 `src/lib/buffer.mtm`）；`tests/memory/test_cstr.mtm`、`test_cstring.mtm` 覆盖空串/内嵌 `\0`/缓冲不足/非法 UTF-8/`U+FFFD` 有损回退与 `?` 传播；`tests/freestanding` 的 `core_utf8_no_heap` 守卫扩展 CStr 零堆；C11 与 L2 `memory` 12/12。偏离：`CString` 未使用显式 `Allocator` 参数，与 `StrBuf` 一致走堆钩子（当时受 BUG-056 限制，BUG-056 已由 TC-0156 修复，`CString` 暂保持现状）；Atalanta 静态程序跨仓互操作未在本仓实测 |

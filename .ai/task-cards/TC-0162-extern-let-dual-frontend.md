@@ -2,7 +2,7 @@
 card_id: TC-0162
 title: 落地 extern let 外部数据符号声明（ADR-0047 S1+S4 同卡双前端）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-25
 related_fr: [FR-35]
@@ -71,7 +71,7 @@ L2：新增顶层语言声明形态 `extern let`、扩展 `IRGlobal`（增 `is_e
 - C11：`src/ast.h`、`src/ast.c`、`src/parser.c`、`src/module.c`、`src/ir/ir.h`、`src/ir/ir.c`（如需）、`src/ir/irgen.c`、`src/backend/x64_ir.c`、`src/backend/backend_masm.c`、`src/backend/backend_gas.c`、`src/backend/backend_8086.c`
 - L2：`compiler/src/ast.mtm`、`compiler/src/parser.mtm`、`compiler/src/codegen_x64.mtm`、`compiler/src/backend_8086.mtm`
 - 测试：新建 `tests/extern_let/`（`meta.json`、`test.ps1`、`test.py`、正/边界/负例 `.mtm` 用例文件；套件自动经 `tests/*/test.ps1` 发现）；`docs/06-low-level-design.md` §9 若列有套件清单需同步（升版与第 2 轮合并计算）
-- 收口文档（第 2 轮升 `+0.1`）：`docs/03-requirements.md`、`docs/05-high-level-design.md`、`docs/06-low-level-design.md`、`docs/07-traceability.md`、`docs/00-index.md`（若 `extern let` 描述行需去「待 TC-0162」）、`docs/plan/status.md`、`docs/plan/type-system-and-utf8-plan.md`、`docs/design/keywords.md`（若改 `extern` 行状态）——只改实际涉及的正文文档并各升一轮
+- 收口文档（第 2 轮升 `+0.1`）：`docs/03-requirements.md`、`docs/05-high-level-design.md`、`docs/06-low-level-design.md`、`docs/07-traceability.md`、`docs/00-index.md`（若 `extern let` 描述行需去「待 TC-0162」）、`docs/plan/status.md`、`docs/plan/type-system-and-utf8-plan.md`、`docs/design/keywords.md`（若改 `extern` 行状态）、`docs/adr/README.md`、`docs/adr/0047-extern-data-and-linker-symbols.md`（同步去掉「代码未实现」过时表述以符合 I-07）——只改实际涉及的正文文档并各升一轮
 - 非受控：`.ai/task-cards/TC-0162-extern-let-dual-frontend.md`、`.ai/task-cards/README.md`、`.ai/bug-log.md`（如发现不一致记账）、`.ai/sessions/SESSION-20261225-28.md`
 
 明确禁止：`src/ir/` 出现寄存器/助记符/`EXTERN` 汇编字符串、`01-charter.md`、其他仓库文件、本白名单外的源码文件（除非先向用户申请扩白名单）。
@@ -112,4 +112,15 @@ TDD 顺序：先建测试目录并在实现前跑 C11（`build\matumc.exe`）与
 ## 偏离说明
 
 - 任务卡模板建议一张卡一轮受控文档升版；本卡按用户显式授权「两次提交、不 push」拆分为契约状态批与实现收口批两轮，每轮每个受控文档仅 `+0.1`，与 `doc_version.py` 版本锁规则一致。
-- ADR-0047 正文本次不改（已 Accepted 0.2 覆盖全部 S1 决策），避免多余升版；`is_external` 与 `is_extern` 并存关系在 `06-low-level-design.md` §2/§4 写清，保证代码与受控文档一致。
+- ADR-0047 契约决策未改动；仅在实现批将其 4 处「TC-0162 待实现/代码尚未实现」状态表述同步为已落地（`0.2` → `0.3`，符合 I-07）。`is_external` 与 `is_extern` 并存关系在 `06-low-level-design.md` §2 写清，保证代码与受控文档一致。
+
+## 实际完成记录（2026-12-25）
+
+- C11：全部按白名单落地（`backend_gas.c` 无需改动——既有 `gas_extern_data` 已输出 `extern <name>`；`src/ir/ir.c` 无需改动——`ir_add_global` 既有 `memset` 初始化新字段为 0）。
+- L2：`extern let` 使用新增 AST kind `AST_EXTERN_LET_DECL()`（45），类型解析复用 `parse_type_into`，全局槽位复用 `cg.glob_*` 并配**模块级**并行状态 `el_glob_is_extern` / `el_ext_*`（不占用 `CodegenCtx` 字段，避开 `BUG-065` 的 `nfields < 128` 静默截断缺陷，不新增 `sr.sym_kind` 值，不进 `pub_glob`）。
+- 测试：TDD 红阶段实现前 C11 与 L2 `extern_let` 均 **1/14**（13 红）。实现后 C11 与 L2 `extern_let` 均 **14/14**（正例经 `ml64` 汇编 `-S` 产物并与外部数据 `.obj` 用 MSVC `link` 真实链接运行验证）。
+- 验证：
+  - C11 `.\verify.ps1` 实测 **691/691**，0 失败，`VERIFY OK`，退出码 0。
+  - `.\bootstrap.ps1 -NoClean -Mode l2` 退出码 0，12 模块固定点一致。
+  - L2 全量实测 **510/552**（Failed 42），失败名集合与基线 `.build_tmp/l2_baseline42_clean.txt` 比对**新增 0、消失 0**。
+- 顺手发现未修（已记账，未扩大范围）：`BUG-064`（外部 `tatum` COFF64 长符号名编码缺陷，已发 `../tatum/.ai/inbox/` 交接单）、`BUG-065`（L2 `register_struct` 128 字段上限静默截断，已在 `06` §12 增列护栏）。

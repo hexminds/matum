@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.150
+version: 0.151
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -15,6 +15,15 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0162（2026-12-25）落地 ADR-0047 `extern let` S1+S4 双前端同卡（FR-35）：C11 与 L2 支持顶层 `[export|public] extern let name: type;`
+（仅顶层、显式类型、无初值、原始链接名不改名、同类型幂等去重、类型冲突/定义性 `let` 同名冲突诊断、`unsafe` 外读/写/`address()` 报错、
+后端按需 `EXTERN`、8086-rom 显式拒绝）。新建 `tests/extern_let/` 套件（5 正例 + 9 负例，正例以 `ml64` 汇编 `-S` 输出并与外部数据定义
+`.obj` 真实链接为最小 PE 运行断言退出码与 `EXTERN` 宽度）。红阶段（实现前）C11 与 L2 `extern_let` 均 **1/14**（各 13 条新用例失败）；
+绿阶段 C11 `extern_let` 双前端均 **14/14**，C11 `verify.ps1`实测 **691/691**（0 失败，`VERIFY OK`，退出码 0）。
+`bootstrap.ps1 -NoClean -Mode l2`退出码 0，12 模块固定点一致。L2 全量 `test.ps1 -Compiler bootstrap/l2_stage3.exe -NoReport`
+实测 **510/552**（Failed **42**），提取失败名集合与基线 42 条（`l2_baseline42_clean.txt`）比对：**新增 0、消失 0**。
+契约批提交 `9c93feb`，实现批见 `.ai/sessions/SESSION-20261225-28.md`。
 
 TC-0161（2026-12-25）落地计划 T0③ 并批准 ADR-0047：C11 与 L2 双前端新增 `#[packed]`（`#[layout(packed)]` 等价简写）与
 `#[align(N)]`（N ∈ {1,2,4,8,16}，字段偏移不变、`total_align = max(基础对齐, N)`、`size_of` 按 `total_align` 补齐），C11 裸 struct

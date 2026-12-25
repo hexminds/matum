@@ -905,6 +905,45 @@ unsafe function parse_var_decl(p: pointer(Parser)): i32 {
     return n;
 }
 
+unsafe function extern_followed_by_let(p: pointer(Parser)): i32 {
+    if (cur_kind(p) != tokens::TK_KEYWORD() || cur_eq(p, "extern") == 0) { return 0; }
+    let ni: i32 = p.pos + 1;
+    if (ni >= p.tl.count) { return 0; }
+    if (dereference(p.tl.kinds + ni) != tokens::TK_KEYWORD()) { return 0; }
+    return tokens::buf_eq_lit(p.src, dereference(p.tl.offs + ni), dereference(p.tl.lens + ni), "let");
+}
+
+unsafe function parse_extern_let_decl(p: pointer(Parser)): i32 {
+    let ln: i32 = cur_line(p);
+    let cl: i32 = cur_col(p);
+    let _ = advance(p); /* extern */
+    let _ = expect_kw(p, "let", "expected 'let' after extern");
+    let name: i32 = expect_kind(p, tokens::TK_IDENT(), "expected extern variable name");
+    let n: i32 = ast::ast_new(p.pool, ast::AST_EXTERN_LET_DECL(), ln, cl);
+    let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+    np.tok_idx = name;
+    if (cur_kind(p) != tokens::TK_COLON()) {
+        diag::diag_error(ln, cl, "expected ':' in extern let type");
+        while (cur_kind(p) != tokens::TK_SEMICOLON() && cur_kind(p) != tokens::TK_EOF()) {
+            let _ = advance(p);
+        }
+        if (cur_kind(p) == tokens::TK_SEMICOLON()) { let _ = advance(p); }
+        return n;
+    }
+    let _ = advance(p); /* : */
+    parse_type_into(p, np);
+    if (np.type_tok >= 0 &&
+        tokens::buf_eq_lit(p.src, dereference(p.tl.offs + np.type_tok), dereference(p.tl.lens + np.type_tok), "void") != 0) {
+        diag::diag_error(ln, cl, "extern let type must have a computable size");
+    }
+    if (match_kind(p, tokens::TK_ASSIGN())) {
+        diag::diag_error(ln, cl, "extern let cannot have an initializer");
+        let _ = parse_expr(p);
+    }
+    let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';' after extern let");
+    return n;
+}
+
 unsafe function parse_if_stmt(p: pointer(Parser)): i32 {
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
@@ -932,6 +971,11 @@ unsafe function parse_stmt(p: pointer(Parser)): i32 {
     let k: i32 = cur_kind(p);
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
+    if (extern_followed_by_let(p) != 0) {
+        diag::diag_error(ln, cl, "extern let is only allowed at top level");
+        let _ = advance(p); /* extern */
+        return parse_var_decl(p);
+    }
 
     if (k == tokens::TK_LBRACE()) {
         return parse_block(p);
@@ -1672,6 +1716,16 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
         }
 
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "extern")) {
+            if (extern_followed_by_let(p) != 0) {
+                let en: i32 = parse_extern_let_decl(p);
+                if (en >= 0) {
+                    let ep: pointer(ast::AstNode) = ast::ast_get(p.pool, en);
+                    ep.flags = ep.flags + pending_vis * 8;
+                    ast::ast_add_child(p.pool, prog, en);
+                }
+                pending_vis = 0;
+                continue;
+            }
             if (pending_layout != 0) {
                 diag::diag_error(ln, cl, "#[layout] must precede a struct or class");
                 pending_layout = 0;

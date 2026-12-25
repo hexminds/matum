@@ -3187,6 +3187,136 @@ unsafe function emit_store_sized(ab: pointer(AsmBuf), sz: i32): void {
     else { ab_str(ab, "    mov qword ptr [rcx], rax\n"); }
 }
 
+let el_glob_is_extern: pointer(i32) = null;
+let el_ext_offs: pointer(i32) = null;
+let el_ext_lens: pointer(i32) = null;
+let el_ext_sizes: pointer(i32) = null;
+let el_ext_count: i32 = 0;
+
+unsafe function cg_name_eq(cg: pointer(CodegenCtx), aoff: i32, alen: i32, boff: i32, blen: i32): i32 {
+    if (alen != blen) { return 0; }
+    let i: i32 = 0;
+    while (i < alen) {
+        if (dereference(cg.src + aoff + i) != dereference(cg.src + boff + i)) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+unsafe function global_extern_width(cg: pointer(CodegenCtx), gi: i32): i32 {
+    let sz: i32 = dereference(cg.glob_sizes + gi);
+    if (dereference(cg.glob_is_arr + gi) != 0 || dereference(cg.glob_struct_idx + gi) >= 0) { return 1; }
+    if (sz == 1 || sz == 2 || sz == 4 || sz == 8) { return sz; }
+    return 1;
+}
+
+unsafe function add_extern_let_ref(cg: pointer(CodegenCtx), noff: i32, nlen: i32, sz: i32): void {
+    let i: i32 = 0;
+    while (i < el_ext_count) {
+        if (cg_name_eq(cg, dereference(el_ext_offs + i), dereference(el_ext_lens + i), noff, nlen) != 0) {
+            return;
+        }
+        i = i + 1;
+    }
+    if (el_ext_count < 256) {
+        let idx: i32 = el_ext_count;
+        dereference(el_ext_offs + idx) = noff;
+        dereference(el_ext_lens + idx) = nlen;
+        dereference(el_ext_sizes + idx) = sz;
+        el_ext_count = idx + 1;
+    }
+}
+
+unsafe function check_extern_let_unsafe(cg: pointer(CodegenCtx), line: i32, noff: i32, nlen: i32): void {
+    if (cg.unsafe_depth >= 1) { return; }
+    let eb: AsmBuf;
+    asm_buf_init(address(eb));
+    ab_str(address(eb), "accessing extern variable '");
+    ab_span(address(eb), cg.src, noff, nlen);
+    ab_str(address(eb), "' requires an unsafe block or function");
+    diag::diag_error_raw(line, 0, eb.data, eb.len);
+    asm_buf_free(address(eb));
+}
+
+unsafe function report_extern_let_err(line: i32, prefix: String, src: pointer(byte), noff: i32, nlen: i32): void {
+    let eb: AsmBuf;
+    asm_buf_init(address(eb));
+    ab_str(address(eb), prefix);
+    ab_span(address(eb), src, noff, nlen);
+    ab_str(address(eb), "'");
+    diag::diag_error_raw(line, 0, eb.data, eb.len);
+    asm_buf_free(address(eb));
+}
+
+unsafe function register_extern_let_global(cg: pointer(CodegenCtx), src: pointer(byte), cp: pointer(ast::AstNode)): void {
+    if (cp.tok_idx < 0 || cg.glob_count >= 8192) { return; }
+    let noff: i32 = tok_off(cg, cp.tok_idx);
+    let nlen: i32 = tok_len(cg, cp.tok_idx);
+    let csz: i32 = node_type_size(cg, cp);
+    let ctype: i32 = node_type_tag(cg, cp);
+    let csidx: i32 = node_struct_idx(cg, cp);
+    let carr: i32 = 0;
+    if (cp.arr_len > 0) { carr = cp.arr_len; }
+    let k: i32 = 0;
+    while (k < cg.glob_count) {
+        if (cg_name_eq(cg, dereference(cg.glob_offs + k), dereference(cg.glob_lens + k), noff, nlen) != 0) {
+            if (dereference(el_glob_is_extern + k) == 0) {
+                report_extern_let_err(cp.line, "duplicate global variable '", src, noff, nlen);
+                return;
+            }
+            if (dereference(cg.glob_sizes + k) == csz &&
+                dereference(cg.glob_type + k) == ctype &&
+                dereference(cg.glob_arr_lens + k) == carr &&
+                dereference(cg.glob_struct_idx + k) == csidx &&
+                dereference(cg.glob_ptr_depth + k) == cp.ptr_depth) {
+                return;
+            }
+            report_extern_let_err(cp.line, "conflicting types for extern variable '", src, noff, nlen);
+            return;
+        }
+        k = k + 1;
+    }
+    let gi: i32 = cg.glob_count;
+    dereference(cg.glob_offs + gi) = noff;
+    dereference(cg.glob_lens + gi) = nlen;
+    dereference(cg.glob_sizes + gi) = csz;
+    dereference(cg.glob_is_str + gi) = node_is_string_type(cg, cp);
+    dereference(cg.glob_type + gi) = ctype;
+    dereference(cg.glob_tflags + gi) = 0;
+    dereference(cg.glob_fn_ret + gi) = TY_I32();
+    dereference(cg.glob_fn_node + gi) = null;
+    dereference(cg.glob_struct_idx + gi) = csidx;
+    dereference(cg.glob_enum_idx + gi) = node_enum_idx(cg, cp);
+    dereference(cg.glob_ptr_depth + gi) = cp.ptr_depth;
+    if (cp.arr_len > 0) {
+        dereference(cg.glob_is_arr + gi) = 1;
+        dereference(cg.glob_elem_sizes + gi) = node_elem_size(cg, cp);
+        dereference(cg.glob_arr_lens + gi) = cp.arr_len;
+    } else {
+        dereference(cg.glob_is_arr + gi) = 0;
+        dereference(cg.glob_elem_sizes + gi) = csz;
+        dereference(cg.glob_arr_lens + gi) = 0;
+    }
+    dereference(cg.glob_inits + gi) = 0;
+    dereference(el_glob_is_extern + gi) = 1;
+    cg.glob_count = gi + 1;
+}
+
+unsafe function def_let_hits_extern(cg: pointer(CodegenCtx), cp: pointer(ast::AstNode)): i32 {
+    if (cp.tok_idx < 0) { return 0; }
+    let noff: i32 = tok_off(cg, cp.tok_idx);
+    let nlen: i32 = tok_len(cg, cp.tok_idx);
+    let k: i32 = 0;
+    while (k < cg.glob_count) {
+        if (dereference(el_glob_is_extern + k) != 0 &&
+            cg_name_eq(cg, dereference(cg.glob_offs + k), dereference(cg.glob_lens + k), noff, nlen) != 0) {
+            return 1;
+        }
+        k = k + 1;
+    }
+    return 0;
+}
+
 unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
     // Emits address into rax and returns element byte size
     let ab: pointer(AsmBuf) = cg.ab;
@@ -3204,6 +3334,14 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
         }
         let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
         if (gi >= 0) {
+            if (dereference(el_glob_is_extern + gi) != 0) {
+                check_extern_let_unsafe(cg, np.line, np.text_off, np.text_len);
+                add_extern_let_ref(cg, np.text_off, np.text_len, global_extern_width(cg, gi));
+                ab_str(ab, "    lea rax, ");
+                ab_span(ab, cg.src, np.text_off, np.text_len);
+                ab_ch(ab, 10);
+                return dereference(cg.glob_sizes + gi);
+            }
             ab_str(ab, "    lea rax, ");
             ab_mod_prefix(cg, ab, np.text_off, np.text_len, cg.cur_mod_idx);
             ab_span(ab, cg.src, np.text_off, np.text_len);
@@ -5399,6 +5537,23 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         }
         let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
         if (gi >= 0) {
+            if (dereference(el_glob_is_extern + gi) != 0) {
+                let esz: i32 = dereference(cg.glob_sizes + gi);
+                let egt: i32 = dereference(cg.glob_type + gi);
+                check_extern_let_unsafe(cg, np.line, np.text_off, np.text_len);
+                add_extern_let_ref(cg, np.text_off, np.text_len, global_extern_width(cg, gi));
+                ab_str(ab, "    lea rax, ");
+                ab_span(ab, cg.src, np.text_off, np.text_len);
+                ab_ch(ab, 10);
+                if (dereference(cg.glob_is_arr + gi) != 0 || dereference(cg.glob_struct_idx + gi) >= 0 || esz > 8) {
+                    return;
+                }
+                if (egt == TY_F32()) { ab_str(ab, "    movss xmm0, dword ptr [rax]\n"); return; }
+                if (egt == TY_F64()) { ab_str(ab, "    movsd xmm0, qword ptr [rax]\n"); return; }
+                if (esz == 4 && egt != TY_I32()) { ab_str(ab, "    mov eax, dword ptr [rax]\n"); }
+                else { emit_load_sized(ab, esz); }
+                return;
+            }
             if (dereference(cg.glob_is_arr + gi) != 0) {
                 ab_str(ab, "    lea rax, ");
                 ab_mod_prefix(cg, ab, np.text_off, np.text_len, cg.cur_mod_idx);
@@ -6932,6 +7087,16 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             }
             let gi: i32 = find_global_idx(cg, lhs.text_off, lhs.text_len);
             if (gi >= 0) {
+                if (dereference(el_glob_is_extern + gi) != 0) {
+                    check_extern_let_unsafe(cg, lhs.line, lhs.text_off, lhs.text_len);
+                    add_extern_let_ref(cg, lhs.text_off, lhs.text_len, global_extern_width(cg, gi));
+                    emit_expr_as_type(cg, np.b, lty);
+                    ab_str(ab, "    push rax\n    lea rax, ");
+                    ab_span(ab, cg.src, lhs.text_off, lhs.text_len);
+                    ab_str(ab, "\n    mov rcx, rax\n    pop rax\n");
+                    emit_store_sized(ab, dereference(cg.glob_sizes + gi));
+                    return;
+                }
                 if (tflags_is_const(dereference(cg.glob_tflags + gi)) != 0) {
                     diag::diag_error(lhs.line, lhs.col, "cannot assign to const variable");
                 }
@@ -7923,6 +8088,7 @@ unsafe function emit_data_section(cg: pointer(CodegenCtx)): void {
 
     let g: i32 = 0;
     while (g < cg.glob_count) {
+        if (dereference(el_glob_is_extern + g) == 0) {
         let gsi: i32 = dereference(cg.glob_struct_idx + g);
         if (gsi >= 0 && dereference(cg.glob_ptr_depth + g) == 0) {
             let gal: i32 = dereference(cg.sr.st_aligns + gsi);
@@ -7953,6 +8119,7 @@ unsafe function emit_data_section(cg: pointer(CodegenCtx)): void {
             ab_str(ab, " DQ ");
             ab_int(ab, dereference(cg.glob_inits + g));
             ab_ch(ab, 10);
+        }
         }
         g = g + 1;
     }
@@ -10860,6 +11027,13 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.glob_struct_idx = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_enum_idx = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_count = 0;
+    if (el_glob_is_extern == null) { el_glob_is_extern = cast(pointer(i32), malloc(8192 * 4)); }
+    if (el_ext_offs == null) {
+        el_ext_offs = cast(pointer(i32), malloc(256 * 4));
+        el_ext_lens = cast(pointer(i32), malloc(256 * 4));
+        el_ext_sizes = cast(pointer(i32), malloc(256 * 4));
+    }
+    el_ext_count = 0;
 
     cg.ext_offs = cast(pointer(i32), malloc(256 * 4));
     cg.ext_lens = cast(pointer(i32), malloc(256 * 4));
@@ -11101,11 +11275,18 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                     cg.fn_count = fi + 1;
                 }
             }
+        } elseif (cp.kind == ast::AST_EXTERN_LET_DECL()) {
+            register_extern_let_global(address(cg), src, cp);
         } elseif (cp.kind == ast::AST_VAR_DECL()) {
-            if (cg.glob_count < 8192) {
+            if (def_let_hits_extern(address(cg), cp) != 0) {
+                let ex_noff: i32 = tok_off(address(cg), cp.tok_idx);
+                let ex_nlen: i32 = tok_len(address(cg), cp.tok_idx);
+                report_extern_let_err(cp.line, "duplicate global variable '", src, ex_noff, ex_nlen);
+            } elseif (cg.glob_count < 8192) {
                 let gi: i32 = cg.glob_count;
                 dereference(cg.glob_offs + gi) = tok_off(address(cg), cp.tok_idx);
                 dereference(cg.glob_lens + gi) = tok_len(address(cg), cp.tok_idx);
+                dereference(el_glob_is_extern + gi) = 0;
                 dereference(cg.glob_sizes + gi) = node_type_size(address(cg), cp);
                 dereference(cg.glob_is_str + gi) = node_is_string_type(address(cg), cp);
                 dereference(cg.glob_type + gi) = node_type_tag(address(cg), cp);
@@ -11250,7 +11431,6 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
      * 实例化，外部签名记录里的返回 struct 下标为 -1。合并并单态化完成后，用
      * 池中的 FUNC_DEF 刷新这些外部条目的返回签名，保证跨单元 sret 约定一致。 */
     mono_refresh_dep_sigs(address(cg), pool);
-
     let fi: i32 = 0;
     while (fi < cg.fn_local_count) {
         emit_func(address(cg), fi);
@@ -11364,6 +11544,19 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, ":QWORD\n");
         edi = edi + 1;
     }
+    let eli: i32 = 0;
+    while (eli < el_ext_count) {
+        let eoff: i32 = dereference(el_ext_offs + eli);
+        let elen: i32 = dereference(el_ext_lens + eli);
+        let esz: i32 = dereference(el_ext_sizes + eli);
+        ab_str(out_ab, "EXTERN ");
+        ab_span(out_ab, src, eoff, elen);
+        if (esz == 2) { ab_str(out_ab, ":WORD\n"); }
+        elseif (esz == 4) { ab_str(out_ab, ":DWORD\n"); }
+        elseif (esz == 8) { ab_str(out_ab, ":QWORD\n"); }
+        else { ab_str(out_ab, ":BYTE\n"); }
+        eli = eli + 1;
+    }
     if (is_lib == 0) {
         ab_str(out_ab, "PUBLIC main\n");
         ab_str(out_ab, "PUBLIC matum_start\n");
@@ -11418,7 +11611,6 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         pgi = pgi + 1;
     }
     ab_ch(out_ab, 10);
-
     cg.ab = out_ab;
     emit_data_section(address(cg));
     ab_str(out_ab, "    .code\n\n");

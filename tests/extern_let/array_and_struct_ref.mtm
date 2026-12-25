@@ -1,0 +1,25 @@
+struct ExtPair {
+    lo: u64;
+    hi: u64;
+}
+
+extern let g_e_arr4: byte[4];
+extern let g_e_arr4: byte[4];
+extern let g_e_pair: ExtPair;
+
+function kernel_main(): i64 {
+    unsafe {
+        if (g_e_arr4[0] != 10) { return 1; }
+        if (g_e_arr4[3] != 40) { return 2; }
+        g_e_arr4[1] = 99;
+        if (g_e_arr4[1] != 99) { return 3; }
+        let base: usize = cast(usize, address(g_e_pair));
+        let p0: pointer(u64) = cast(pointer(u64), base);
+        let p1: pointer(u64) = cast(pointer(u64), base + 8);
+        if (dereference(p0) != 111) { return 4; }
+        if (dereference(p1) != 222) { return 5; }
+        dereference(p1) = 333;
+        if (dereference(p1) != 333) { return 6; }
+    }
+    return 0;
+}

@@ -1,0 +1,4 @@
+function main(): i32 {
+    extern let x: u64;
+    return 0;
+}

@@ -528,6 +528,11 @@ unsafe function gate_expr(g: pointer(GateCtx), idx: i32): i32 {
 unsafe function gate_stmt(g: pointer(GateCtx), idx: i32, is_top: i32): i32 {
     if (idx < 0 || g.failed != 0) { return 0; }
     let np: pointer(ast::AstNode) = ast::ast_get(g.pool, idx);
+    if (np.kind == ast::AST_EXTERN_LET_DECL()) {
+        b86_diag(g.path, np.line, "extern let is not supported on the 8086-rom target");
+        g.failed = 1;
+        return -1;
+    }
     if (np.kind == ast::AST_MATCH()) {
         b86_diag(g.path, np.line, "match is not supported on target 8086-rom");
         g.failed = 1;
