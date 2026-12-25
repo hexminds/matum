@@ -29,6 +29,26 @@ static int main_check_len(const char *src, size_t cap, const char *what, const c
     return 1;
 }
 
+/* BUG-048 / TC-0148：库搜索路径、配置路径与锁/运行时路径上限与下游
+ * MATUM_LOCK_PATH_MAX / CL_PATH_MAX / FETCH_PATH_MAX / VERIFY_PATH_MAX（2048）对齐；
+ * 超限走诊断或跳过候选，禁止 snprintf 静默截断。 */
+#define MAIN_PATH_MAX 2048
+
+/* 路径列表（-L / MATUM_LIB_PATH）整表上限保持既有 4096 容量，单项仍受 MAIN_PATH_MAX 约束。 */
+#define MAIN_PATH_LIST_MAX 4096
+
+/* 把 "<a>/<b>" 写入 out；超限返回 0（不写入；禁止静默截断）。 */
+static int join_path(char *out, size_t out_size, const char *a, const char *b) {
+    size_t a_len = strlen(a);
+    size_t b_len = strlen(b);
+    if (a_len + 1 + b_len >= out_size)
+        return 0;
+    memcpy(out, a, a_len);
+    out[a_len] = '/';
+    memcpy(out + a_len + 1, b, b_len + 1);
+    return 1;
+}
+
 static void pre_register_imported_enums(const char *source, const char *source_path,
                                         int depth) {
     if (!source || depth > 32)
@@ -177,7 +197,10 @@ static int readable_file(const char *path) {
  * src/lib). Returns 0 when the path does not fit. */
 static int sibling_lib_path(char *out, size_t out_size, const char *base,
                             const char *name) {
-    snprintf(out, out_size, "%s", base);
+    size_t base_len = strlen(base);
+    if (base_len >= out_size)
+        return 0;
+    memcpy(out, base, base_len + 1);
     char *slash = strrchr(out, '\\');
     char *slash2 = strrchr(out, '/');
     if (slash2 && (!slash || slash2 > slash))
@@ -199,7 +222,7 @@ static int sibling_lib_path(char *out, size_t out_size, const char *base,
 #define PRELUDE_MAX_FILES 7
 
 typedef struct {
-    char paths[PRELUDE_MAX_FILES][1024];
+    char paths[PRELUDE_MAX_FILES][MAIN_PATH_MAX];
     int count;
 } PreludePaths;
 
@@ -214,11 +237,11 @@ typedef struct {
  * (notably the self-hosted compiler matumc.mtm) can call them directly. */
 static int read_stdio_pair(const char *common_path, const char *platform_path,
                            PreludePaths *out) {
-    char buffer_path[1024];
-    char memory_path[1024];
-    char alloc_heap_path[1024];
-    char owned_buffer_path[1024];
-    char fileio_path[1024];
+    char buffer_path[MAIN_PATH_MAX];
+    char memory_path[MAIN_PATH_MAX];
+    char alloc_heap_path[MAIN_PATH_MAX];
+    char owned_buffer_path[MAIN_PATH_MAX];
+    char fileio_path[MAIN_PATH_MAX];
     if (!sibling_lib_path(buffer_path, sizeof(buffer_path), common_path,
                           "ByteBuffer.mtm") ||
         !sibling_lib_path(memory_path, sizeof(memory_path), common_path,
@@ -239,7 +262,10 @@ static int read_stdio_pair(const char *common_path, const char *platform_path,
     for (int i = 0; i < PRELUDE_MAX_FILES; i++) {
         if (!readable_file(names[i]))
             return 0;
-        snprintf(out->paths[out->count], sizeof(out->paths[0]), "%s", names[i]);
+        size_t name_len = strlen(names[i]);
+        if (name_len >= sizeof(out->paths[0]))
+            return 0;
+        memcpy(out->paths[out->count], names[i], name_len + 1);
         out->count++;
     }
     return 1;
@@ -253,27 +279,43 @@ static int is_absolute_path(const char *path) {
     return platform_is_abs_path(path);
 }
 
-static void directory_of(const char *path, char *out, size_t out_size) {
-    snprintf(out, out_size, "%s", path);
+/* 目录部分写入 out；path 超出 out 容量时返回 0（不写入、不截断，BUG-048 / TC-0148）。 */
+static int directory_of(const char *path, char *out, size_t out_size) {
+    size_t len = strlen(path);
+    if (len >= out_size)
+        return 0;
+    memcpy(out, path, len + 1);
     char *slash = strrchr(out, '\\');
     char *slash2 = strrchr(out, '/');
     if (slash2 && (!slash || slash2 > slash))
         slash = slash2;
     if (slash) {
         *slash = '\0';
-        if (out[0] == '\0')
-            snprintf(out, out_size, ".");
+        if (out[0] == '\0') {
+            if (out_size < 2)
+                return 0;
+            out[0] = '.';
+            out[1] = '\0';
+        }
     } else {
-        snprintf(out, out_size, ".");
+        if (out_size < 2)
+            return 0;
+        out[0] = '.';
+        out[1] = '\0';
     }
+    return 1;
 }
 
-/* Split a ';' (Windows) or ':' (POSIX) separated list into search dirs. */
-static void add_lib_path_list(const char *value) {
+/* Split a ';' (Windows) or ':' (POSIX) separated list into search dirs.
+ * BUG-048 / TC-0148：整表超 MAIN_PATH_LIST_MAX 或单项超 MAIN_PATH_MAX 时在 anchor 上报诊断
+ * 并返回 0，禁止截断后把截短的目录当搜索路径。 */
+static int add_lib_path_list(const char *value, const char *anchor) {
     if (!value || !*value)
-        return;
-    char copy[4096];
-    snprintf(copy, sizeof(copy), "%s", value);
+        return 1;
+    char copy[MAIN_PATH_LIST_MAX];
+    if (!main_check_len(value, sizeof(copy), "library path list", anchor))
+        return 0;
+    memcpy(copy, value, strlen(value) + 1);
     char sep = platform_path_list_separator();
     char *item = copy;
     while (item && *item) {
@@ -286,45 +328,67 @@ static void add_lib_path_list(const char *value) {
         while (end > item && (end[-1] == ' ' || end[-1] == '\t' ||
                               end[-1] == '\r' || end[-1] == '\n'))
             *--end = '\0';
-        if (*item)
+        if (*item) {
+            if (!main_check_len(item, MAIN_PATH_MAX, "library path", anchor))
+                return 0;
             module_add_search_path(item);
+        }
         if (!next)
             break;
         item = next + 1;
     }
+    return 1;
 }
 
-/* Config-file paths are relative to the config file, not the cwd. */
-static void add_config_lib_path(const char *value, const char *base_dir) {
+/* Config-file paths are relative to the config file, not the cwd.
+ * BUG-048 / TC-0148：绝对路径值或拼接总长超 MAIN_PATH_MAX 时在 config 路径上报诊断并返回 0。 */
+static int add_config_lib_path(const char *value, const char *base_dir,
+                               const char *config_path) {
     if (!value || !*value)
-        return;
+        return 1;
     if (is_absolute_path(value)) {
+        if (!main_check_len(value, MAIN_PATH_MAX, "library path", config_path))
+            return 0;
         module_add_search_path(value);
-        return;
+        return 1;
     }
-    char resolved[4096];
-    snprintf(resolved, sizeof(resolved), "%s/%s", base_dir, value);
+    size_t base_len = strlen(base_dir);
+    size_t value_len = strlen(value);
+    size_t total = base_len + 1 + value_len;
+    if (total >= MAIN_PATH_MAX) {
+        diag_error(config_path, 0, 0,
+                   "library path is too long (%zu bytes, limit %zu bytes)", total,
+                   MAIN_PATH_MAX - 1);
+        return 0;
+    }
+    char resolved[MAIN_PATH_MAX];
+    memcpy(resolved, base_dir, base_len);
+    resolved[base_len] = '/';
+    memcpy(resolved + base_len + 1, value, value_len + 1);
     module_add_search_path(resolved);
+    return 1;
 }
 
 /* Defaults mirror the locations the compiler historically searched for the
  * prelude, so running from the repository or a build directory still works
- * without MATUM_LIB_PATH. They are appended last, after user paths. */
+ * without MATUM_LIB_PATH. They are appended last, after user paths.
+ * BUG-048 / TC-0148：argv0 派生的默认候选放不下时直接跳过（默认值，不静默截断）。 */
 static void add_default_lib_paths(const char *argv0) {
     const char *candidates[] = {"src/lib", "../src/lib", "../../src/lib"};
     for (int i = 0; i < 3; i++)
         module_add_search_path(candidates[i]);
 
     if (argv0 && *argv0) {
-        char exe_dir[1024];
-        char path[1024];
-        directory_of(argv0, exe_dir, sizeof(exe_dir));
-        snprintf(path, sizeof(path), "%s/src/lib", exe_dir);
-        module_add_search_path(path);
-        snprintf(path, sizeof(path), "%s/../src/lib", exe_dir);
-        module_add_search_path(path);
-        snprintf(path, sizeof(path), "%s/lib", exe_dir);
-        module_add_search_path(path);
+        char exe_dir[MAIN_PATH_MAX];
+        char path[MAIN_PATH_MAX];
+        if (!directory_of(argv0, exe_dir, sizeof(exe_dir)))
+            return;
+        if (join_path(path, sizeof(path), exe_dir, "src/lib"))
+            module_add_search_path(path);
+        if (join_path(path, sizeof(path), exe_dir, "../src/lib"))
+            module_add_search_path(path);
+        if (join_path(path, sizeof(path), exe_dir, "lib"))
+            module_add_search_path(path);
     }
 }
 
@@ -441,17 +505,43 @@ static int json_skip_value(const char **p) {
     return 1;
 }
 
+/* 解析一个 lib_path / lib_paths 字符串值并登记为搜索路径（BUG-048 / TC-0148）。
+ * 返回 1 成功；0 = JSON 非法或已报诊断（diag_reported 置 1，避免再叠打印 invalid config）。 */
+static int parse_lib_config_value(const char **pp, const char *base_dir,
+                                  const char *config_path, int *diag_reported) {
+    char value[MAIN_PATH_MAX];
+    size_t value_len = 0;
+    int overflow = 0;
+    if (!json_parse_string_ex(pp, value, sizeof(value), &value_len, &overflow))
+        return 0;
+    if (overflow) {
+        diag_error(config_path, 0, 0,
+                   "library path is too long (%zu bytes, limit %zu bytes)", value_len,
+                   sizeof(value) - 1);
+        *diag_reported = 1;
+        return 0;
+    }
+    if (!add_config_lib_path(value, base_dir, config_path)) {
+        *diag_reported = 1;
+        return 0;
+    }
+    return 1;
+}
+
 static int parse_lib_config(const char *config_path) {
+    if (!main_check_len(config_path, MAIN_PATH_MAX, "config path", config_path))
+        return 0;
     char *text = read_file(config_path);
     if (!text) {
         fprintf(stderr, "error: cannot read config file '%s'\n", config_path);
         return 0;
     }
-    char base_dir[1024];
+    char base_dir[MAIN_PATH_MAX];
     directory_of(config_path, base_dir, sizeof(base_dir));
 
     const char *p = text;
     int ok = 1;
+    int diag_reported = 0;
     json_skip_ws(&p);
     if (*p != '{') {
         ok = 0;
@@ -477,12 +567,10 @@ static int parse_lib_config(const char *config_path) {
             json_skip_ws(&p);
 
             if (strcmp(key, "lib_path") == 0) {
-                char value[1024];
-                if (!json_parse_string(&p, value, sizeof(value))) {
+                if (!parse_lib_config_value(&p, base_dir, config_path, &diag_reported)) {
                     ok = 0;
                     break;
                 }
-                add_config_lib_path(value, base_dir);
             } else if (strcmp(key, "lib_paths") == 0) {
                 if (*p != '[') {
                     ok = 0;
@@ -495,12 +583,10 @@ static int parse_lib_config(const char *config_path) {
                         p++;
                         break;
                     }
-                    char value[1024];
-                    if (!json_parse_string(&p, value, sizeof(value))) {
+                    if (!parse_lib_config_value(&p, base_dir, config_path, &diag_reported)) {
                         ok = 0;
                         break;
                     }
-                    add_config_lib_path(value, base_dir);
                     json_skip_ws(&p);
                     if (*p == ',') {
                         p++;
@@ -535,7 +621,7 @@ static int parse_lib_config(const char *config_path) {
     }
 
     free(text);
-    if (!ok)
+    if (!ok && !diag_reported)
         fprintf(stderr, "error: invalid config file '%s'\n", config_path);
     return ok;
 }
@@ -546,18 +632,17 @@ static int parse_lib_config(const char *config_path) {
  * 返回 1 = 找到并写入 out；0 = 未找到/不可读；-1 = 超限或非法（已报诊断，BUG-047 / TC-0147）。 */
 static int read_config_registry_root(const char *config_path, char *out,
                                      size_t out_size) {
-    char *text = read_file(config_path);
-    if (!text)
-        return 0;
-
     char base_dir[MAIN_REGISTRY_MAX];
     size_t config_len = strlen(config_path);
     if (config_len >= sizeof(base_dir)) {
         diag_error(config_path, 0, 0, "config path is too long (%zu bytes, limit %zu bytes)",
                    config_len, sizeof(base_dir) - 1);
-        free(text);
         return -1;
     }
+    char *text = read_file(config_path);
+    if (!text)
+        return 0;
+
     directory_of(config_path, base_dir, sizeof(base_dir));
 
     const char *p = text;
@@ -663,13 +748,15 @@ static int resolve_registry_root(const char *registry_arg, const char *config_fi
     return 1;
 }
 
+/* 解析标准库预置文件位置。返回 1 成功、0 未找到（走通用错误）、-1 路径超限或异常
+ * （已报诊断，BUG-048 / TC-0148）。 */
 static int read_runtime_source(const char *argv0, PreludePaths *out,
                                char *runtime_path, size_t runtime_path_size) {
-    char path[1024];
-    char platform[1024];
+    char path[MAIN_PATH_MAX];
+    char platform[MAIN_PATH_MAX];
     const char *stdio_plat = platform_stdio_file();
     const char *env = getenv("MATUM_RUNTIME");
-    char current_dir[1024];
+    char current_dir[MAIN_PATH_MAX];
 
     if (platform_getcwd(current_dir, sizeof(current_dir))) {
         if (g_verbose)
@@ -680,11 +767,23 @@ static int read_runtime_source(const char *argv0, PreludePaths *out,
     }
 
     if (env && *env) {
-        char dir[1024];
-        directory_of(env, dir, sizeof(dir));
-        snprintf(platform, sizeof(platform), "%s/%s", dir, stdio_plat);
+        size_t env_len = strlen(env);
+        if (env_len >= MAIN_PATH_MAX || env_len >= runtime_path_size) {
+            diag_error("MATUM_RUNTIME", 0, 0,
+                       "runtime path is too long (%zu bytes, limit %zu bytes)", env_len,
+                       MAIN_PATH_MAX - 1);
+            return -1;
+        }
+        char dir[MAIN_PATH_MAX];
+        if (!directory_of(env, dir, sizeof(dir)) ||
+            !join_path(platform, sizeof(platform), dir, stdio_plat)) {
+            diag_error("MATUM_RUNTIME", 0, 0,
+                       "runtime path is too long (%zu bytes, limit %zu bytes)", env_len,
+                       MAIN_PATH_MAX - 1);
+            return -1;
+        }
         if (read_stdio_pair(env, platform, out)) {
-            snprintf(runtime_path, runtime_path_size, "%s", env);
+            memcpy(runtime_path, env, env_len + 1);
             return 1;
         }
     }
@@ -693,12 +792,22 @@ static int read_runtime_source(const char *argv0, PreludePaths *out,
         const char *dir = module_search_path_at(i);
         if (!dir || !*dir)
             continue;
-        snprintf(path, sizeof(path), "%s/stdio.mtm", dir);
-        snprintf(platform, sizeof(platform), "%s/%s", dir, stdio_plat);
+        /* 候选拼接放不下时跳过（模块目录本身受 MAIN_PATH_MAX 约束，不截断使用）。 */
+        if (!join_path(path, sizeof(path), dir, "stdio.mtm"))
+            continue;
+        if (!join_path(platform, sizeof(platform), dir, stdio_plat))
+            continue;
         if (!readable_file(path) || !readable_file(platform))
             continue;
         if (read_stdio_pair(path, platform, out)) {
-            snprintf(runtime_path, runtime_path_size, "%s", path);
+            size_t path_len = strlen(path);
+            if (path_len >= runtime_path_size) {
+                diag_error(dir, 0, 0,
+                           "runtime path is too long (%zu bytes, limit %zu bytes)", path_len,
+                           runtime_path_size - 1);
+                return -1;
+            }
+            memcpy(runtime_path, path, path_len + 1);
             return 1;
         }
     }
@@ -745,17 +854,28 @@ static ASTNode *parse_source_to_ast(const char *source, const char *path,
     return ast;
 }
 
-/* 默认锁路径 = <manifest 目录>/matum.lock（ADR-0045 D4）。 */
-static void default_lock_path(const char *manifest_path, char *out, size_t cap) {
-    snprintf(out, cap, "%s", manifest_path);
-    char *slash = strrchr(out, '\\');
-    char *slash2 = strrchr(out, '/');
+/* 默认锁路径 = <manifest 目录>/matum.lock（ADR-0045 D4）。
+ * 成功返回 1 并写入 out；派生结果超出 cap 时在 manifest 路径上报诊断并返回 0，
+ * 禁止截断到另一条锁路径（BUG-048 / TC-0148）。 */
+static int default_lock_path(const char *manifest_path, char *out, size_t cap) {
+    const char *slash = strrchr(manifest_path, '\\');
+    const char *slash2 = strrchr(manifest_path, '/');
     if (slash2 && (!slash || slash2 > slash))
         slash = slash2;
-    if (slash)
-        snprintf(slash + 1, cap - (size_t)(slash + 1 - out), "matum.lock");
-    else
-        snprintf(out, cap, "matum.lock");
+    static const char lock_name[] = "matum.lock";
+    size_t name_len = sizeof(lock_name) - 1;
+    size_t prefix = slash ? (size_t)(slash + 1 - manifest_path) : 0;
+    size_t total = prefix + name_len;
+    if (total >= cap) {
+        diag_error(manifest_path, 0, 0,
+                   "lock file path is too long (%zu bytes, limit %zu bytes)", total,
+                   cap - 1);
+        return 0;
+    }
+    if (prefix)
+        memcpy(out, manifest_path, prefix);
+    memcpy(out + prefix, lock_name, name_len + 1);
+    return 1;
 }
 
 int main(int argc, char **argv) {
@@ -775,7 +895,7 @@ int main(int argc, char **argv) {
     int static_options = 0;
     int no_runtime = 0;
     const char *entry_symbol = NULL;
-    char runtime_path[1024];
+    char runtime_path[MAIN_PATH_MAX];
     const char *cli_lib_paths[16];
     int cli_lib_path_count = 0;
     const char *config_file = NULL;
@@ -955,9 +1075,12 @@ int main(int argc, char **argv) {
         /* ADR-0045 D5/D6：--locked / --frozen 只读守卫，排在 verify-lock 与 fetch 之前。 */
         if (locked_flag || frozen_flag) {
             const char *guard_lock = verify_lock ? verify_lock : lock_file;
-            char guard_default[1024];
+            char guard_default[MAIN_PATH_MAX];
             if (!guard_lock) {
-                default_lock_path(manifest_file, guard_default, sizeof(guard_default));
+                if (!default_lock_path(manifest_file, guard_default, sizeof(guard_default))) {
+                    manifest_free(&manifest);
+                    return 1;
+                }
                 guard_lock = guard_default;
             }
             if (platform_path_kind(guard_lock) != 2) {
@@ -1048,19 +1171,12 @@ int main(int argc, char **argv) {
             LockFile lock;
             int have_lock = 0;
             const char *effective_lock = lock_file;
-            char default_lock[1024];
+            char default_lock[MAIN_PATH_MAX];
             if (!effective_lock) {
-                snprintf(default_lock, sizeof(default_lock), "%s", manifest_file);
-                char *slash = strrchr(default_lock, '\\');
-                char *slash2 = strrchr(default_lock, '/');
-                if (slash2 && (!slash || slash2 > slash))
-                    slash = slash2;
-                if (slash)
-                    snprintf(slash + 1,
-                             sizeof(default_lock) - (size_t)(slash + 1 - default_lock),
-                             "matum.lock");
-                else
-                    snprintf(default_lock, sizeof(default_lock), "matum.lock");
+                if (!default_lock_path(manifest_file, default_lock, sizeof(default_lock))) {
+                    manifest_free(&manifest);
+                    return 1;
+                }
                 if (platform_path_kind(default_lock) == 2)
                     effective_lock = default_lock;
             }
@@ -1094,9 +1210,12 @@ int main(int argc, char **argv) {
             /* ADR-0045 D4：显式触发、锁优先求解、逐包复算 checksum、全量原子重写；
              * 不获取依赖、不隐式联网（D3/D4）。 */
             const char *input_lock = lock_file;
-            char input_default[1024];
+            char input_default[MAIN_PATH_MAX];
             if (!input_lock) {
-                default_lock_path(manifest_file, input_default, sizeof(input_default));
+                if (!default_lock_path(manifest_file, input_default, sizeof(input_default))) {
+                    manifest_free(&manifest);
+                    return 1;
+                }
                 if (platform_path_kind(input_default) == 2)
                     input_lock = input_default;
             }
@@ -1109,11 +1228,22 @@ int main(int argc, char **argv) {
                 }
                 have_lock = 1;
             }
-            char target_lock[1024];
-            if (update_lock_file)
-                snprintf(target_lock, sizeof(target_lock), "%s", update_lock_file);
-            else
-                default_lock_path(manifest_file, target_lock, sizeof(target_lock));
+            char target_lock[MAIN_PATH_MAX];
+            if (update_lock_file) {
+                if (!main_check_len(update_lock_file, sizeof(target_lock), "lock file path",
+                                    "--update-lock")) {
+                    if (have_lock)
+                        lockfile_free(&lock);
+                    manifest_free(&manifest);
+                    return 1;
+                }
+                memcpy(target_lock, update_lock_file, strlen(update_lock_file) + 1);
+            } else if (!default_lock_path(manifest_file, target_lock, sizeof(target_lock))) {
+                if (have_lock)
+                    lockfile_free(&lock);
+                manifest_free(&manifest);
+                return 1;
+            }
             char registry_root[MAIN_REGISTRY_MAX];
             if (!resolve_registry_root(registry_arg, config_file, registry_root,
                                        sizeof(registry_root))) {
@@ -1179,9 +1309,12 @@ int main(int argc, char **argv) {
 
     /* Precedence: --lib-path/-L, then MATUM_LIB_PATH, then --config, then
      * built-in defaults (repository / executable-relative locations). */
-    for (int i = 0; i < cli_lib_path_count; i++)
-        add_lib_path_list(cli_lib_paths[i]);
-    add_lib_path_list(getenv("MATUM_LIB_PATH"));
+    for (int i = 0; i < cli_lib_path_count; i++) {
+        if (!add_lib_path_list(cli_lib_paths[i], "--lib-path"))
+            return 1;
+    }
+    if (!add_lib_path_list(getenv("MATUM_LIB_PATH"), "MATUM_LIB_PATH"))
+        return 1;
     if (config_file && !parse_lib_config(config_file)) {
         return 1;
     }
@@ -1200,8 +1333,14 @@ int main(int argc, char **argv) {
     PreludeUnit prelude[PRELUDE_MAX_FILES];
     int prelude_count = 0;
     if (!no_runtime) {
-        if (!read_runtime_source(argv[0], &prelude_paths, runtime_path,
-                                 sizeof(runtime_path))) {
+        int runtime_res = read_runtime_source(argv[0], &prelude_paths, runtime_path,
+                                              sizeof(runtime_path));
+        if (runtime_res < 0) {
+            /* 路径超限等已由 read_runtime_source 报诊断（BUG-048 / TC-0148）。 */
+            free(source);
+            return 1;
+        }
+        if (runtime_res == 0) {
             fprintf(stderr,
                     "error: cannot find standard library stdio.mtm in the library "
                     "search path; set MATUM_LIB_PATH, pass -L/--lib-path, or run "

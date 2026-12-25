@@ -23,6 +23,9 @@ $cache1  = ".matum/deps/$key1"
 # TC-0147 / BUG-047：registry 根超过与下游对齐的 2047 字节上限时必须诊断，不得静默截断。
 $tooLongRegistryRoot = "r" * 2048
 
+# TC-0148 / BUG-048：--update-lock 显式锁路径超过 2047 字节上限时必须诊断，不得静默截断。
+$tooLongLockPath = "l" * 2048
+
 # 缓存根 = <manifest 所在目录>/.matum（本套件 manifest 与 test.ps1 同目录）
 $cacheRoot = Join-Path $PSScriptRoot ".matum"
 
@@ -133,6 +136,11 @@ $cliCases = @(
         Name         = "registry/tc0147_config_registry_too_long"
         Args         = @("--manifest", "tests/registry/fetch.toml", "--fetch", "--config", "tests/registry/tc0147_registry_root_too_long.json")
         ExpectError  = "tests/registry/tc0147_registry_root_too_long.json: error: registry root is too long (2048 bytes, limit 2047 bytes)"
+    }
+    @{
+        Name        = "registry/tc0148_update_lock_target_too_long"
+        Args        = @("--manifest", "tests/registry/fetch.toml", "--update-lock", $tooLongLockPath)
+        ExpectError = "--update-lock: error: lock file path is too long (2048 bytes, limit 2047 bytes)"
     }
     @{
         Name        = "registry/registry_requires_arg"

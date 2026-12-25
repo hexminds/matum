@@ -1,7 +1,7 @@
 ---
 title: Matum 风险登记册
 doc_id: RISKS
-version: 0.14
+version: 0.15
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -38,6 +38,7 @@ source_of_truth: true
 | RISK-22 | 无清单 `path:` / `git:` 叶子的 `name` 与 `source` 同形，锁里字段冗余 | 锁文件出现 `name` 与 `source` 完全相同的 `[[package]]` 块；后续出现要求 `name` 严格唯一且不带 scheme 的诉求 | 低（字段冗余不影响校验，但破坏 `name` 作为身份唯一标识的预期） | **复审（TC-0141，2026-12-25）**：ADR-0045 D2 明确这是身份缺位下的既定冗余，不发明伪 id；ADR-0046 D1–D3 用 `name → version → source` 跨字段一致性把合法叶子形态钉死（`local:<rel>` + `"-"` + 同名 source；`git:<url>` + `"-"` + `<name>#<40hex>`），`--verify-lock` 仍按 source 匹配。如需收紧须新 ADR（ADR-0045 复审触发条件 2 / ADR-0046 复审触发条件 2） | 低 |
 | RISK-23 | `--frozen` 下源码缺失延迟到编译/获取阶段才报错 | `--frozen` 时锁条目存在但本地缓存（`git:`）或镜像目录（`registry:`）缺失，报错延迟到编译或 fetch 阶段才暴露 | 低-中（用户误以为 `--frozen` 可跳过 `--fetch`） | **复审（TC-0141，2026-12-25）**：ADR-0045 D6 锁只给 source 映射、不保证源码就位；`depverify_frozen` 已落地，缺锁条目报 `no lock entry for '<id>'`，缺源码沿用 C7 诊断定位；`06-low-level-design.md` §7 明示 `--frozen` 隐含「锁必须存在」且不求解、不获取，不可与 `--update-lock` / `--resolve` / `--fetch` 同用 | 低 |
 | RISK-24 | `matum.lock` v1 合法值域扩展导致旧解析器互操作断裂 | 第三方工具或未升级的旧版 `matumc` 读取含 `local:<rel>` / `git:<url>` 叶子 `name`、`version = "-"` 的锁时报 `invalid package name` / `invalid package version` | 低-中（跨工具/跨版本读锁失败，但正式 Package 条目不受影响） | ADR-0046 保持 `version = 1` 且只扩展取值域，v1 正式包条目逐字节仍合法；写入与解析共用同一套取值域判定（C5），禁止写出读不回的锁；若第三方工具需读 v1 叶子条目，按 ADR-0046 复审触发条件 1 评估升 `version = 2` | 低 |
+| RISK-25 | `src/main.c` 派生默认锁路径（`default_lock_path` 及其 `guard_default` / `default_lock` / `input_default` 分支）的溢出诊断分支无法在 Windows 运行验证 | 有人构造 ≥ 2038 字节的 `--manifest` 路径并期望命中 `lock file path is too long`，但 `manifest_parse` 先因 `MAX_PATH` 打不开清单文件；Linux 侧无对应用例 | 低（仅影响超长 manifest 路径输入，短路径行为未变；锁写入另有 `lockfile.c` 自身检长兜底） | **接受剩余风险（TC-0148，2026-12-25）**：`default_lock_path` 改为先算总长再写入、超限报 `lock file path is too long` 诊断；构造与 `--update-lock <2048>` 可运行验证同源（`main_check_len` / 2048 上限）；有 Linux 套件或长路径环境时补跑 | 低 |
 
 ## 复审规则
 

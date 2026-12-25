@@ -834,8 +834,35 @@
   config 路径/base_dir/value 检长并报诊断；`add_config_lib_path`/`add_lib_path_list` 拼接
   前检长；`directory_of` 改返回长度/溢出状态；默认锁路径与运行时路径锚 `--lock` /
   `MATUM_RUNTIME` / `--manifest` 报诊断；补超长 lib_path/锁路径回归用例。
+- **状态**：`Fixed`（TC-0148，2026-12-25）：`MAIN_PATH_MAX 2048` / `MAIN_PATH_LIST_MAX 4096`
+  + `join_path`；`directory_of` 返回溢出状态、`default_lock_path` 返回溢出诊断；
+  `parse_lib_config` / `add_config_lib_path` / `add_lib_path_list` / `read_runtime_source`
+  / `--update-lock` 显式锁路径超限一律 `diag_error`（预览：红 `libpath` 5/12、`registry`
+  18/19 → 绿 12/12、19/19）；`PreludePaths.paths` / `runtime_path` / 四个锁默认缓冲提到 2048。
+  派生默认锁路径溢出分支在 Windows 不可运行验证，登记 RISK-25。
+- **关联**：BUG-047、TC-0147、TC-0148、ADR-0020、RISK-25
+
+---
+
+### BUG-049 `src/main.c` 构建产物输出路径缓冲仍存在静默截断
+
+- **发现时间**：2026-12-25T14:2x+08:00（TC-0148 修 BUG-048 时盘点发现，按红线 §0.4 只记账）
+- **位置**：`src/main.c` 包构建分支 `out_dir[1024]`（拷贝时被 `len >= sizeof(out_dir)` 静默
+  截到 1023）、`mtmi_path[1024]`、`asm_paths[u] = malloc(1024)` + `snprintf`；单文件输出
+  `default_asm_file[512]`、`default_bin_file[512]`、`default_kex[512]`、
+  `default_obj_file[512]`（`snprintf` 拷贝输入路径后 `strcat` 扩展名）、`obj_file[1024]`
+  （已检长）外其余均无溢出检查。
+- **现象**：输入/输出路径接近或超过 511（或包构建 1023）字节时，`snprintf` / `strcat`
+  静默截断或越界写入（`strcat` 在 511 字节输入 + 扩展名时写穿缓冲），产物写到截短的
+  另一条文件名或破坏栈。
+- **判定**：**代码缺陷（同源静默截断 + 潜在缓冲区写穿）**。不属 BUG-048 白名单（TC-0148
+  只授权库搜索/配置/锁/运行时路径），按红线 §0.4 记账。
+- **影响**：中-高。超长 `-o` / `-c` / 输入路径可写错产物位置；`strcat` 写穿属内存安全。
+- **修法**：统一用 `join_path` / 检长构造产物路径，上限对齐 `MAIN_PATH_MAX`（或按平台
+  `MAX_PATH` 评估后写文档）；超限 `diag_error` 锚 `-o` / `-c` / 输入文件；补超长输出
+  路径回归用例（含 `default_asm_file` 511→512 边界）。
 - **状态**：`Open`（待开卡）
-- **关联**：BUG-047、TC-0147、ADR-0020
+- **关联**：BUG-048、TC-0148、ADR-0020
 
 ---
 
@@ -843,7 +870,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-048 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047 |
+| `Open` | BUG-049 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
