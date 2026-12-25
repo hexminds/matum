@@ -5,8 +5,15 @@
     python tests/limits/gen_scale.py            # 默认 5000
     python tests/limits/gen_scale.py 300        # 覆盖规模
 
-生成 test_many_symbols.mtm、test_many_literals.mtm 与 test_big_frame_locals.mtm，
+生成 test_many_symbols.mtm、test_many_literals.mtm、test_big_frame_locals.mtm、
+test_struct_many_fields.mtm 与 test_field_pool_growth.mtm，
 行尾统一 CRLF、文件末尾单换行，与仓库内既有测试用例一致。
+
+后两个为 BUG-065 / FR-27 回归（TC-0163）：
+- test_struct_many_fields：单结构体 300 个 i32 字段、300 个 i64 字段与
+  140 个交错 byte/i64 字段的 #[layout(auto)]（旧 L2 register_struct 局部 fidxs 固定 128）。
+- test_field_pool_growth：12 个结构体 × 1500 个长名 i32 字段 = 18000 字段（>16384），
+  长字段名总量约 40 万字节（>262144 sr.names 池），专门踩旧 sr.fld_* / sr.names 硬截断。
 
 规模语义见 test.ps1 中对应用例的期望输出：改动规模必须同步改那里。
 
@@ -105,6 +112,80 @@ def gen_big_frame_locals(n: int) -> list[str]:
     return out
 
 
+def gen_struct_many_fields() -> list[str]:
+    out = [
+        "// test_struct_many_fields.mtm - 单结构体字段数 > 128 回归（BUG-065 / TC-0163）",
+        "// 由 tests/limits/gen_scale.py 生成，勿手工编辑。",
+        "struct BigA {",
+    ]
+    out += [f"    fa{i}: i32;" for i in range(300)]
+    out.append("}")
+    out.append("struct BigB {")
+    out += [f"    fb{i}: i64;" for i in range(300)]
+    out.append("}")
+    out.append("#[layout(auto)]")
+    out.append("struct AutoMix {")
+    for i in range(70):
+        out.append(f"    am_b{i}: byte;")
+        out.append(f"    am_q{i}: i64;")
+    out.append("}")
+    out += [
+        "function main(): int {",
+        "    let a: BigA;",
+        "    a.fa0 = 1;",
+        "    a.fa127 = 127;",
+        "    a.fa128 = 128;",
+        "    a.fa299 = 299;",
+        "    print(size_of(BigA));",
+        "    print(a.fa0 + a.fa127 + a.fa128 + a.fa299);",
+        "    let b: BigB;",
+        "    b.fb0 = 10;",
+        "    b.fb128 = 1280;",
+        "    b.fb299 = 2990;",
+        "    print(size_of(BigB));",
+        "    print(b.fb0 + b.fb128 + b.fb299);",
+        "    let m: AutoMix;",
+        "    m.am_b0 = 3;",
+        "    m.am_b69 = 69;",
+        "    m.am_q0 = 1000;",
+        "    m.am_q69 = 1069;",
+        "    print(size_of(AutoMix));",
+        "    print(m.am_b0 + m.am_b69 + m.am_q0 + m.am_q69);",
+        "    return 0;",
+        "}",
+    ]
+    return out
+
+
+def gen_field_pool_growth() -> list[str]:
+    out = [
+        "// test_field_pool_growth.mtm - 共享字段池 >16384 与名字池 >262144 扩容回归（BUG-065 / TC-0163）",
+        "// 由 tests/limits/gen_scale.py 生成，勿手工编辑。",
+    ]
+    for s in range(12):
+        out.append(f"struct PoolS{s} {{")
+        out += [f"    pool_field_long_name_{j}: i32;" for j in range(1500)]
+        out.append("}")
+    out += [
+        "function main(): int {",
+        "    let a: PoolS10;",
+        "    a.pool_field_long_name_0 = 10;",
+        "    a.pool_field_long_name_1383 = 1383;",
+        "    a.pool_field_long_name_1384 = 1384;",
+        "    a.pool_field_long_name_1499 = 1499;",
+        "    let b: PoolS11;",
+        "    b.pool_field_long_name_0 = 20;",
+        "    b.pool_field_long_name_1499 = 1799;",
+        "    print(size_of(PoolS10));",
+        "    print(size_of(PoolS11));",
+        "    print(a.pool_field_long_name_0 + a.pool_field_long_name_1383 + a.pool_field_long_name_1384 + a.pool_field_long_name_1499);",
+        "    print(b.pool_field_long_name_0 + b.pool_field_long_name_1499);",
+        "    return 0;",
+        "}",
+    ]
+    return out
+
+
 def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_N
     if n < 2:
@@ -113,8 +194,10 @@ def main() -> int:
     _write(HERE / "test_many_symbols.mtm", gen_symbols(n))
     _write(HERE / "test_many_literals.mtm", gen_literals(n))
     _write(HERE / "test_big_frame_locals.mtm", gen_big_frame_locals(LOCALS_N))
+    _write(HERE / "test_struct_many_fields.mtm", gen_struct_many_fields())
+    _write(HERE / "test_field_pool_growth.mtm", gen_field_pool_growth())
     print(f"generated: {n} structs/enums/globals/functions, {n}+{n} literals, "
-          f"{LOCALS_N} locals")
+          f"{LOCALS_N} locals, struct_many_fields and field_pool_growth")
     return 0
 
 

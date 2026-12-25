@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.54
+version: 0.55
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-26
 source_of_truth: true
 ---
 
@@ -336,4 +336,5 @@ matumc [options] <input.mtm>
 | 跨模块模板可见性 | 任何合并多单元 AST 的模板表（`g_ga_*`、`g_ge_*`）禁止仅按名字返回首个命中；`ge_add` 按节点索引去重，查找必须遍历全部同名条目并经 `mono_node_can_see_tmpl` 校验导入闭包可达性 |
 | 共享符号表 `sym_kind` | `StructReg.sym_*` 中 `sym_kind = 3` 专用于 freestanding `extern` 声明汇总，不参与定义符号查找、歧义判定、跨模块同名改名、裸标识符判定与私有访问校验；新增 `sym_kind` 取值时须全仓审计所有读取点 |
 | AST 复用槽位遍历 | `AstNode.a/b/c` 按 `kind` 与 `flags` 复用节点索引与 token 索引；通用递归遍历器（如 `dump_ast_rec`、`mono_import_clone_pool`）必须先判定槽位类型，禁止把 token 索引 `0` 当成 `AST_PROGRAM` 根节点递归 |
-| 结构体字段注册上限与 `extern let` 状态外置 | `register_struct` 单结构体仅注册前 128 个字段（`fidxs: i32[128]`），超 128 静默截断尾部字段（BUG-065）；`CodegenCtx` 等大结构体不得再向字段表插入新字段，新增并行状态应放在模块级全局变量；L2 `extern let` 用独立 AST 节点 `AST_EXTERN_LET_DECL`（kind 45）承载类型/数组长度解析，复用 `cg.glob_*` 类型槽位并配模块级 `el_glob_is_extern` 标志数组，不入 `sr.sym_*`、不进 `pub_glob`、不分配 `.data` 存储，被引用时记录 `el_ext_*` 并在文件头输出 `EXTERN`（Linux 经 `convert_masm_to_linux` 转为 `extern`） |
+| 结构体字段池按需扩容 | L2 `register_struct` 先扫描 AST 子链精确计数字段数并动态分配字段索引/对齐临时数组（无 `nfields < 128` 截断），`StructReg` 的 `sr.fld_*`（`fld_cap`）与 `sr.names`（`names_cap`）按需倍增 `realloc`；分配失败走 `diag::diag_error` 并回滚 `fld_count`、释放临时数组、不递增 `st_count`，严禁静默截断（BUG-065 已修复，FR-27 / TC-0163） |
+| `extern let` L2 状态外置约定 | L2 `extern let` 用独立 AST 节点 `AST_EXTERN_LET_DECL`（kind 45）承载类型/数组长度解析，复用 `cg.glob_*` 类型槽位并配模块级 `el_glob_is_extern` 标志数组（该外置方式最初为规避 BUG-065 而采用，BUG-065 修复后仍作为本特性既有实现保留），不入 `sr.sym_*`、不进 `pub_glob`、不分配 `.data` 存储，被引用时记录 `el_ext_*` 并在文件头输出 `EXTERN`（Linux 经 `convert_masm_to_linux` 转为 `extern`） |

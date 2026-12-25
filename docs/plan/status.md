@@ -1,10 +1,10 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.151
+version: 0.152
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-26
 source_of_truth: true
 ---
 
@@ -15,6 +15,15 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0163（2026-12-25）修复 L2 BUG-065（FR-27 / NFR-05）：去掉 `register_struct` 的 128 字段硬上限，
+`StructReg` 字段池（`sr.fld_*`）与名字池（`sr.names`）改为倍增 `realloc` 动态扩容，OOM 走统一诊断并回滚。
+新建 2 条回归用例（由 `tests/limits/gen_scale.py` 生成）：`limits/test_struct_many_fields`（300 字段 + `layout(auto)` 140 交错字段）
+与 `limits/test_field_pool_growth`（12×1500=18000 字段跨 16384 池边界且名字总量超 262144）。
+TDD 红阶段（实现前）：`limits` C11 **7/7**、L2 **5/7**（L2 两条新用例 exit=0 但输出错误，如 `size_of` 算成 512）。
+绿阶段：`limits` 双前端均 **7/7**；`bootstrap.ps1 -NoClean -Mode l2` 退出码 0、12 模块固定点一致；
+L2 全量 **512/554**（Failed **42**），失败名集合与基线 42 条比对**新增 0、消失 0**；
+C11 `verify.ps1` 实测 **693/693**（0 失败，`limits` 7/7，`VERIFY OK`，退出码 0）。改动收口时在工作区（未 commit）。
 
 TC-0162（2026-12-25）落地 ADR-0047 `extern let` S1+S4 双前端同卡（FR-35）：C11 与 L2 支持顶层 `[export|public] extern let name: type;`
 （仅顶层、显式类型、无初值、原始链接名不改名、同类型幂等去重、类型冲突/定义性 `let` 同名冲突诊断、`unsafe` 外读/写/`address()` 报错、

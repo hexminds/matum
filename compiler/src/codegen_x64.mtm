@@ -300,6 +300,7 @@ unsafe function ab_int(ab: pointer(AsmBuf), v: i64): void {
 public struct StructReg {
     names: pointer(byte);
     names_len: i32;
+    names_cap: i32;
     st_offs: pointer(i32);
     st_lens: pointer(i32);
     st_sizes: pointer(i32);
@@ -321,6 +322,7 @@ public struct StructReg {
     fld_is_str: pointer(i32);
     fld_type: pointer(i32);
     fld_count: i32;
+    fld_cap: i32;
     str_fn_offs: pointer(i32);
     str_fn_lens: pointer(i32);
     str_fn_count: i32;
@@ -358,6 +360,7 @@ public struct StructReg {
 public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
     sr.names = malloc(262144);
     sr.names_len = 0;
+    sr.names_cap = 262144;
     sr.st_offs = cast(pointer(i32), malloc(8192 * 4));
     sr.st_lens = cast(pointer(i32), malloc(8192 * 4));
     sr.st_sizes = cast(pointer(i32), malloc(8192 * 4));
@@ -379,6 +382,7 @@ public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
     sr.fld_is_str = cast(pointer(i32), malloc(16384 * 4));
     sr.fld_type = cast(pointer(i32), malloc(16384 * 4));
     sr.fld_count = 0;
+    sr.fld_cap = 16384;
     sr.str_fn_offs = cast(pointer(i32), malloc(512 * 4));
     sr.str_fn_lens = cast(pointer(i32), malloc(512 * 4));
     sr.str_fn_count = 0;
@@ -628,7 +632,17 @@ unsafe function tok_kind(cg: pointer(CodegenCtx), tidx: i32): i32 {
 }
 
 unsafe function sr_intern(sr: pointer(StructReg), src: pointer(byte), off: i32, len: i32): i32 {
-    if (sr.names_len + len >= 262144) { return 0; }
+    if (sr.names_len + len >= sr.names_cap) {
+        let nc: i32 = sr.names_cap * 2;
+        while (nc <= sr.names_len + len) { nc = nc * 2; }
+        let np: pointer(byte) = realloc(sr.names, cast(usize, nc));
+        if (np == null) {
+            diag::diag_error(0, 0, "out of memory growing struct name pool");
+            return -1;
+        }
+        sr.names = np;
+        sr.names_cap = nc;
+    }
     let start: i32 = sr.names_len;
     let i: i32 = 0;
     while (i < len) {
@@ -637,6 +651,43 @@ unsafe function sr_intern(sr: pointer(StructReg), src: pointer(byte), off: i32, 
     }
     sr.names_len = start + len;
     return start;
+}
+
+/* BUG-065 / TC-0163 / FR-27: sr.fld_* 并行池按需倍增；任一分配失败时保留旧容量并走统一诊断。 */
+unsafe function sr_ensure_fld_cap(sr: pointer(StructReg), extra: i32): i32 {
+    if (sr.fld_count + extra <= sr.fld_cap) { return 0; }
+    let nc: i32 = sr.fld_cap * 2;
+    while (nc < sr.fld_count + extra) { nc = nc * 2; }
+    let nb: i32 = nc * 4;
+    let p1: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.fld_offs), cast(usize, nb)));
+    if (p1 == null) { diag::diag_error(0, 0, "out of memory growing struct field table"); return -1; }
+    sr.fld_offs = p1;
+    let p2: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.fld_lens), cast(usize, nb)));
+    if (p2 == null) { diag::diag_error(0, 0, "out of memory growing struct field table"); return -1; }
+    sr.fld_lens = p2;
+    let p3: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.fld_byte_offs), cast(usize, nb)));
+    if (p3 == null) { diag::diag_error(0, 0, "out of memory growing struct field table"); return -1; }
+    sr.fld_byte_offs = p3;
+    let p4: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.fld_sizes), cast(usize, nb)));
+    if (p4 == null) { diag::diag_error(0, 0, "out of memory growing struct field table"); return -1; }
+    sr.fld_sizes = p4;
+    let p5: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.fld_elem_sizes), cast(usize, nb)));
+    if (p5 == null) { diag::diag_error(0, 0, "out of memory growing struct field table"); return -1; }
+    sr.fld_elem_sizes = p5;
+    let p6: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.fld_ptr_depth), cast(usize, nb)));
+    if (p6 == null) { diag::diag_error(0, 0, "out of memory growing struct field table"); return -1; }
+    sr.fld_ptr_depth = p6;
+    let p7: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.fld_struct_idx), cast(usize, nb)));
+    if (p7 == null) { diag::diag_error(0, 0, "out of memory growing struct field table"); return -1; }
+    sr.fld_struct_idx = p7;
+    let p8: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.fld_is_str), cast(usize, nb)));
+    if (p8 == null) { diag::diag_error(0, 0, "out of memory growing struct field table"); return -1; }
+    sr.fld_is_str = p8;
+    let p9: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.fld_type), cast(usize, nb)));
+    if (p9 == null) { diag::diag_error(0, 0, "out of memory growing struct field table"); return -1; }
+    sr.fld_type = p9;
+    sr.fld_cap = nc;
+    return 0;
 }
 
 unsafe function sr_eq(sr: pointer(StructReg), off1: i32, len1: i32, src: pointer(byte), off2: i32, len2: i32): i32 {
@@ -1106,8 +1157,10 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
     let soff: i32 = tok_off(cg, sp.tok_idx);
     let slen: i32 = tok_len(cg, sp.tok_idx);
     if (find_struct_in_mod(cg, cg.cur_mod_idx, soff, slen) >= 0) { return; }
+    let st_name_off: i32 = sr_intern(sr, cg.src, soff, slen);
+    if (st_name_off < 0) { return; }
     let si: i32 = sr.st_count;
-    dereference(sr.st_offs + si) = sr_intern(sr, cg.src, soff, slen);
+    dereference(sr.st_offs + si) = st_name_off;
     dereference(sr.st_lens + si) = slen;
     dereference(sr.st_field_start + si) = sr.fld_count;
 
@@ -1126,19 +1179,36 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
         base_idx = find_struct(cg, tok_off(cg, sp.type_tok), tok_len(cg, sp.type_tok));
     }
 
-    let fidxs: i32[128];
-    let faligns: i32[128];
     let nfields: i32 = 0;
+    let scan: i32 = sp.child_head;
+    while (scan >= 0) {
+        let spn: pointer(ast::AstNode) = ast::ast_get(cg.pool, scan);
+        if (spn.kind == ast::AST_FIELD_DECL()) { nfields = nfields + 1; }
+        scan = spn.next;
+    }
+    let fidxs: pointer(i32) = null;
+    let faligns: pointer(i32) = null;
+    if (nfields > 0) {
+        fidxs = cast(pointer(i32), malloc(cast(usize, nfields * 4)));
+        faligns = cast(pointer(i32), malloc(cast(usize, nfields * 4)));
+        if (fidxs == null || faligns == null) {
+            if (fidxs != null) { free(cast(pointer(byte), fidxs)); }
+            if (faligns != null) { free(cast(pointer(byte), faligns)); }
+            diag::diag_error(sp.line, 0, "out of memory allocating struct field layout scratch");
+            return;
+        }
+    }
+    let fill_idx: i32 = 0;
     let cur: i32 = sp.child_head;
-    while (cur >= 0 && nfields < 128) {
+    while (cur >= 0) {
         let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
         if (fp.kind == ast::AST_FIELD_DECL()) {
             let al: i32 = node_type_align(cg, fp);
             if (al > 16) { al = 16; }
             if (al < 1) { al = 1; }
-            fidxs[nfields] = cur;
-            faligns[nfields] = al;
-            nfields = nfields + 1;
+            dereference(fidxs + fill_idx) = cur;
+            dereference(faligns + fill_idx) = al;
+            fill_idx = fill_idx + 1;
         }
         cur = fp.next;
     }
@@ -1147,28 +1217,37 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
         // #[layout(auto)]: descending alignment stable insertion sort
         let i: i32 = 1;
         while (i < nfields) {
-            let kf: i32 = fidxs[i];
-            let ka: i32 = faligns[i];
+            let kf: i32 = dereference(fidxs + i);
+            let ka: i32 = dereference(faligns + i);
             let j: i32 = i - 1;
-            while (j >= 0 && faligns[j] < ka) {
-                fidxs[j + 1] = fidxs[j];
-                faligns[j + 1] = faligns[j];
+            while (j >= 0 && dereference(faligns + j) < ka) {
+                dereference(fidxs + (j + 1)) = dereference(fidxs + j);
+                dereference(faligns + (j + 1)) = dereference(faligns + j);
                 j = j - 1;
             }
-            fidxs[j + 1] = kf;
-            faligns[j + 1] = ka;
+            dereference(fidxs + (j + 1)) = kf;
+            dereference(faligns + (j + 1)) = ka;
             i = i + 1;
         }
     }
 
+    let bcnt_total: i32 = 0;
+    if (base_idx >= 0) { bcnt_total = dereference(sr.st_field_count + base_idx); }
+    if (sr_ensure_fld_cap(sr, bcnt_total + nfields) != 0) {
+        if (fidxs != null) { free(cast(pointer(byte), fidxs)); }
+        if (faligns != null) { free(cast(pointer(byte), faligns)); }
+        return;
+    }
+    let fld_start: i32 = sr.fld_count;
     let offset: i32 = 0;
     let max_align: i32 = 1;
     let fcount: i32 = 0;
+    let ok: i32 = 1;
     if (base_idx >= 0) {
         let bstart: i32 = dereference(sr.st_field_start + base_idx);
         let bcnt: i32 = dereference(sr.st_field_count + base_idx);
         let bi: i32 = 0;
-        while (bi < bcnt && sr.fld_count < 16384) {
+        while (bi < bcnt) {
             let src_fi: i32 = bstart + bi;
             let dst_fi: i32 = sr.fld_count;
             dereference(sr.fld_offs + dst_fi) = dereference(sr.fld_offs + src_fi);
@@ -1188,10 +1267,10 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
         max_align = dereference(sr.st_aligns + base_idx);
     }
     let k: i32 = 0;
-    while (k < nfields && sr.fld_count < 16384) {
-        let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, fidxs[k]);
+    while (k < nfields && ok != 0) {
+        let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, dereference(fidxs + k));
         let fsz: i32 = node_type_size(cg, fp);
-        let align: i32 = faligns[k];
+        let align: i32 = dereference(faligns + k);
         if (layout_mode == 3) { align = 1; }
         if (align > max_align) { max_align = align; }
         let rem: i32 = offset % align;
@@ -1200,20 +1279,28 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
         let fi: i32 = sr.fld_count;
         let foff: i32 = tok_off(cg, fp.tok_idx);
         let flen: i32 = tok_len(cg, fp.tok_idx);
-        dereference(sr.fld_offs + fi) = sr_intern(sr, cg.src, foff, flen);
-        dereference(sr.fld_lens + fi) = flen;
-        dereference(sr.fld_byte_offs + fi) = offset;
-        dereference(sr.fld_sizes + fi) = fsz;
-        dereference(sr.fld_elem_sizes + fi) = node_elem_size(cg, fp);
-        dereference(sr.fld_ptr_depth + fi) = fp.ptr_depth;
-        dereference(sr.fld_struct_idx + fi) = node_struct_idx(cg, fp);
-        dereference(sr.fld_is_str + fi) = node_is_string_type(cg, fp);
-        dereference(sr.fld_type + fi) = node_type_tag(cg, fp);
-        sr.fld_count = fi + 1;
-        fcount = fcount + 1;
-        offset = offset + fsz;
+        let f_name_off: i32 = sr_intern(sr, cg.src, foff, flen);
+        if (f_name_off < 0) {
+            ok = 0;
+        } else {
+            dereference(sr.fld_offs + fi) = f_name_off;
+            dereference(sr.fld_lens + fi) = flen;
+            dereference(sr.fld_byte_offs + fi) = offset;
+            dereference(sr.fld_sizes + fi) = fsz;
+            dereference(sr.fld_elem_sizes + fi) = node_elem_size(cg, fp);
+            dereference(sr.fld_ptr_depth + fi) = fp.ptr_depth;
+            dereference(sr.fld_struct_idx + fi) = node_struct_idx(cg, fp);
+            dereference(sr.fld_is_str + fi) = node_is_string_type(cg, fp);
+            dereference(sr.fld_type + fi) = node_type_tag(cg, fp);
+            sr.fld_count = fi + 1;
+            fcount = fcount + 1;
+            offset = offset + fsz;
+        }
         k = k + 1;
     }
+    if (fidxs != null) { free(cast(pointer(byte), fidxs)); }
+    if (faligns != null) { free(cast(pointer(byte), faligns)); }
+    if (ok == 0) { sr.fld_count = fld_start; return; }
     let total_align: i32 = max_align;
     if (explicit_al > total_align) { total_align = explicit_al; }
     if (layout_mode != 3 || explicit_al > 1) {

@@ -1,10 +1,10 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.15
+version: 0.16
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-26
 source_of_truth: true
 ---
 
@@ -76,7 +76,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 | 模块与四层模型（ADR-0016） | 支持（`[[module]]` + `namespace`/`use` + 只读/获取包管理） | 未支持 | 支持（与 C 前端在 x64 套件全对齐） |
 | 输出方言与目标 | Windows MASM、Linux x64 Tatum 原生语法、8086-rom | Windows MASM x64；Linux L1 使用 Tatum 原生语法（默认），保留 NASM 兼容模式 | Windows MASM x64；Linux x64 Tatum 原生语法（默认），保留 NASM 兼容模式；8086-rom（`nasm -f bin`） |
 | 整数与浮点 | `i64` 全域 + `f32`/`f64` 完整 | 补码截断 `i32` + 部分浮点 | 完整（`basics` 11/11、`datatypes` 35/35 全绿） |
-| 符号表容量 | 动态扩容 | 固定数组（`tok_*` 65536、`loc_*` 512 等） | 动态扩容 + 8192/16384 符号表（`limits` 5/5 全绿） |
+| 符号表容量 | 动态扩容 | 固定数组（`tok_*` 65536、`loc_*` 512 等） | 动态扩容（结构体字段注册临时表、`sr.fld_*` 与名字池按需倍增 `realloc`，无固定字段条目上限；FR-27 / BUG-065） |
 | 中间表示 | 独立三地址码 IR（`ir/`） | AST 直接降级 | AST 直接降级（尚无独立 `--ir` 阶段） |
 | 受限函数指针（ADR-0026） | 支持（`TYPE_FN` + 签名注册表 + `IRF_INDIRECT`） | **未实现** | 支持（`function(...): R`、`address(fn)`、字段回调、结构式签名诊断；8086-rom 显式拒绝） |
 | 单态化泛型（ADR-0028） | **未实现**（T-19 泛型切片待做） | **未实现** | **未实现**（T-19 泛型切片待做） |

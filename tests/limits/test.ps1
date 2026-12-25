@@ -53,6 +53,20 @@ $TestCases = @(
     }
     # 超时保护回归：被测程序死循环时必须被杀死并标记 [TIMEOUT]，
     # 而不是让整套测试挂住。TimeoutSec 只给 2 秒，避免拖慢全量测试。
+    # BUG-065 / TC-0163：L2 单结构体字段注册曾硬截断在 128（fidxs: i32[128]），
+    # 共享 sr.fld_* 池与 sr.names 池曾硬截断在 16384 / 262144 字节；FR-27 要求按需扩容。
+    @{
+        Name     = "limits/test_struct_many_fields"
+        File     = "tests/limits/test_struct_many_fields.mtm"
+        Type     = "run"
+        ExpectOutput = "1200`n555`n2400`n4280`n632`n2141"
+    }
+    @{
+        Name     = "limits/test_field_pool_growth"
+        File     = "tests/limits/test_field_pool_growth.mtm"
+        Type     = "run"
+        ExpectOutput = "6000`n6000`n4276`n1819"
+    }
     @{
         Name     = "limits/test_runaway"
         File     = "tests/limits/test_runaway.mtm"

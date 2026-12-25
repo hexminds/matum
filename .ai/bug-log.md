@@ -1185,8 +1185,8 @@
 - **位置**：`compiler/src/codegen_x64.mtm` `register_struct`（约 1139–1143 行：`let fidxs: i32[128];`、`while (cur >= 0 && nfields < 128)`），以及 `StructReg.fld_*` 池固定 16384 项
 - **现象**：`CodegenCtx` 原有约 127 个字段，位于字段表中部的字段偏移注册正常；在 `glob_count` 后新增 5 个字段使总字段数超过 128 后，排在末尾的第 128 名之后的字段（如 `unsafe_depth` 等）被 `nfields < 128` 条件截断而不写入 `sr` 字段偏移表。L2 自举编译出的 `l2_stage2.exe` 随后连普通 `let g: u8 = 5;` 都触发 `0xC0000005` 访问违例（栈上 `cg` 字段偏移读取错误）。
 - **判定**：L2 既有编译器代码缺陷/硬限制。结构体字段超 128 时不报错、不扩容，静默漏注册尾部字段，错误延迟到使用被挤出字段时才以野偏移形式爆发，难以排查。
-- **状态**：`Open`（TC-0162 不扩大范围去改 `register_struct` 容量/动态化；TC-0162 在 L2 侧改为用模块级并行数组状态，不给 `CodegenCtx` 新增字段。已在 `docs/06-low-level-design.md` §12 增列护栏说明，建议后续单独任务卡将 `fidxs`/`faligns` 与 128 上限改为动态表或超限时编译期显式诊断）
-- **关联**：`docs/06-low-level-design.md` §12、`TC-0162`
+- **状态**：`Fixed`（2026-12-25，TC-0163：① `register_struct` 去掉 `fidxs: i32[128]`/`nfields < 128` 硬截断，先扫 AST 子链精确计数字段数并动态 `malloc` 临时索引/对齐数组，支持 `#[layout(auto)]` 任意字段数稳定排序与任意字段数偏移计算；② `StructReg` 增加 `names_cap`/`fld_cap` 容量字段，`sr.names` 与 `sr.fld_*`（9 个并行数组）在 `sr_intern`/`sr_ensure_fld_cap` 中按需倍增 `realloc`；③ 所有扩容/字段名 intern 失败走统一诊断出口 `diag::diag_error`，`register_struct` 回滚 `sr.fld_count`、释放临时缓冲且不递增 `st_count`，不产生越界写入或半成品结构体。TDD 红基线：C11 `limits` **7/7**，L2 **5/7**（`test_struct_many_fields` 期望 `1200/555/2400/4280/632/2141` 实测输出 `512/1024/1024/8970/576/3210`，`test_field_pool_growth` 期望 `6000/6000/4276/1819` 实测输出 `512/512/5996/3598`）；绿阶段双前端 `limits` 均 **7/7**，`bootstrap.ps1 -NoClean -Mode l2` 退出码 0、12 模块固定点一致，L2 全量 **512/554**（Failed 42，失败名集合与基线 42 条比对新增 0、消失 0），C11 `.\verify.ps1` **693/693**、`VERIFY OK`。OOM 分配失败路径未做真实物理内存耗尽实测，经代码审查确认临时指针判空与回滚。改动在工作区收口时状态为未提交——用户本轮未授权 commit）
+- **关联**：`docs/06-low-level-design.md` §12、`TC-0162`、`TC-0163`
 
 ---
 
@@ -1194,7 +1194,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-064、BUG-065 |
+| `Open` | BUG-064 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
