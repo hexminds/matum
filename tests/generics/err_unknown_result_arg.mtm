@@ -1,0 +1,8 @@
+// tests/generics/err_unknown_result_arg.mtm — TC-0156 / BUG-056 负例
+// 未知结构体作 Result 类型实参仍须在 C11 解析阶段报 unknown type。
+import "core";
+
+function main(): i32 {
+    let r: Result(Missing, StringError);
+    return 0;
+}

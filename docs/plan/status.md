@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.144
+version: 0.145
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -15,6 +15,19 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0156（2026-12-25）修复 BUG-056：`src/main.c` 跨模块入口预注册扩展为
+`pre_register_imported_types`——先递归依赖再解析当前文件，除 `enum` 外同时登记导入模块的
+`struct` 声明（使根文件解析期泛型类型实参校验与实例布局能看到非预置模块结构体），并修正
+import 文本扫描在注释/文件名含 `import` 子串时提前终止的问题。新增
+`tests/generics/test_imported_struct_type_arg.mtm`（夹具 `imported_types_mod.mtm`：
+`Result(ImportedBox, StringError)` 与 `Holder(ImportedBox)` 布局 `static_assert`、Ok/Err、
+`?` 传播）与负例 `err_unknown_result_arg.mtm`。`generics` C11 与 L2 均 **49/49**
+（基线 47/47）；红阶段 C11 48/49（新正例 `unknown type 'ImportedBox'`）。全量
+`.\verify.ps1`：**660/660**、`VERIFY OK`、退出码 0（三项文档门禁 0 error，`doc_version`
+89 份、站点 92 页）；`.\bootstrap.ps1 -NoClean -Mode all` 退出码 0：L1
+`stage1.asm == stage2.asm`（SHA256 `14553AE1…8DD047` 未变）、L2 12 模块固定点一致。
+BUG-056 状态置 `Fixed`。工作区未提交（基线 `900893c`）。
 
 TC-0155（2026-12-25）落地计划 T2「C 字符串双向兼容」：`src/lib/memory.mtm` 新增零堆
 `CStr` 双向转换原语（`cstr_from_ptr` / `cstr_len` / `cstr_to_bytes` /

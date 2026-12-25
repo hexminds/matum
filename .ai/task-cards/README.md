@@ -61,6 +61,7 @@
 | TC-0153 | T0 ①：聚合负载（构造复制、match 绑定/聚合臂结果、? 传播） | L2 | Done |
 | TC-0154 | T1b：core.memory 落地零堆 str_slice_checked | L2 | Done |
 | TC-0155 | T2：CStr 双向转换 API 与 alloc 层 CString | L2 | Done |
+| TC-0156 | 修复 BUG-056：C11 跨模块预注册导入结构体（泛型类型实参） | L2 | Done |
 
 ## T-16 分隔符切片依赖顺序
 

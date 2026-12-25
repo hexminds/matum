@@ -1,0 +1,60 @@
+// tests/generics/test_imported_struct_type_arg.mtm — TC-0156 / BUG-056
+// 非预置模块导出的结构体作泛型类型实参：
+// Result(ImportedBox, StringError) 的载荷布局/构造/match 与 type Holder(T) 实例化。
+import "core";
+import "imported_types_mod";
+
+type Holder(T) = struct {
+    value: T;
+    tag: i32;
+};
+
+function same_ptr(a: pointer(byte), b: pointer(byte)): i32 {
+    if (a == b) { return 1; }
+    return -1;
+}
+
+function err_code(e: StringError): i32 {
+    return match e {
+        INVALID_ARGUMENT => 1,
+        EMBEDDED_NUL => 4,
+        _ => 9
+    };
+}
+
+function wrap(v: ImportedBox): Result(ImportedBox, StringError) {
+    return Result::Ok(v);
+}
+
+function take(v: ImportedBox): Result(i64, StringError) {
+    let got: ImportedBox = wrap(v)?;
+    return Result::Ok(got.value);
+}
+
+function main(): i32 {
+    static_assert(size_of(Result(ImportedBox, StringError)) == 24);
+    static_assert(size_of(Holder(ImportedBox)) == 24);
+
+    let src: byte[16];
+    let v: ImportedBox;
+    v.value = 12345;
+    v.tag = 7;
+
+    let r: Result(ImportedBox, StringError) = Result::Ok(v);
+    print(match r { Ok(b) => b.tag, Err(_) => -1 });
+    print(match r { Ok(b) => cast(i32, b.value) % 1000, Err(_) => -1 });
+
+    let e: Result(ImportedBox, StringError) = Result::Err(StringError::EMBEDDED_NUL);
+    print(match e { Ok(_) => 0, Err(err) => err_code(err) });
+
+    let h: Holder(ImportedBox);
+    h.value = v;
+    h.tag = 9;
+    print(h.tag);
+    print(cast(i32, h.value.value) % 1000);
+
+    let q: Result(i64, StringError) = take(v);
+    print(match q { Ok(n) => cast(i32, n) % 1000, Err(_) => -1 });
+    print(same_ptr(address(src[0]), address(src[0])));
+    return 0;
+}

@@ -1,0 +1,8 @@
+// tests/generics/imported_types_mod.mtm — TC-0156 / BUG-056 夹具：
+// 非预置模块（模块声明非预置，也非 import 自 src/lib）导出的结构体。
+module imported_types_mod;
+
+export struct ImportedBox {
+    value: i64;
+    tag: i32;
+}

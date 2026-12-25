@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理实现说明
 doc_id: IMPL-MEMORY
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -154,7 +154,7 @@ export unsafe function str_to_cstr_buf(s: Str, out: pointer(byte), cap: usize): 
 - `cstr_to_str`：经 `utf8_validate(ptr, len, null)`，非法 → `INVALID_UTF8`。
 - `cstr_to_str_lossy`：逐 `utf8_decode_lossy_next` → `utf8_encode_rune` 写入调用方缓冲；`cs.ptr == null` 或 `out == null` → `INVALID_ARGUMENT`，容量不足 → `OUT_OF_BOUNDS`。
 - `str_to_cstr_buf`：内嵌 `\0` → `EMBEDDED_NUL`；`out == null` 或视图非法 → `INVALID_ARGUMENT`；`s.length + 1` 溢出 → `OVERFLOW`；`cap < s.length + 1` → `OUT_OF_BOUNDS`（不写 `out`）；成功拷贝并补 `\0`。
-- `CString`（`export struct CString { data: pointer(byte); length: usize; }`）位于 `src/lib/buffer.mtm`（预置 `alloc.buffer`）：`cstring_from_str(s: Str): Result(CString, StringError)`（内嵌 `\0` → `EMBEDDED_NUL`，`alloc` 失败 → `OUT_OF_MEMORY`，末尾补 `\0`）、`cstring_free(cs)`（`dealloc`）、`cstring_as_cstr(cs): CStr`（零堆借用视图）。与 `StrBuf`/`ByteBuffer`/`Vec` 一致使用堆钩子；因 C11 `parse_type_arg_list` 只接受解析期已注册结构体作泛型类型实参（BUG-056），`CString` 放在预置模块而非 `alloc.mtm`，未提供显式 `Allocator` 参数版本。
+- `CString`（`export struct CString { data: pointer(byte); length: usize; }`）位于 `src/lib/buffer.mtm`（预置 `alloc.buffer`）：`cstring_from_str(s: Str): Result(CString, StringError)`（内嵌 `\0` → `EMBEDDED_NUL`，`alloc` 失败 → `OUT_OF_MEMORY`，末尾补 `\0`）、`cstring_free(cs)`（`dealloc`）、`cstring_as_cstr(cs): CStr`（零堆借用视图）。与 `StrBuf`/`ByteBuffer`/`Vec` 一致使用堆钩子；当时因 BUG-056（C11 解析期只接受已注册结构体作泛型类型实参）放在预置模块而非 `alloc.mtm`，未提供显式 `Allocator` 参数版本；BUG-056 已由 TC-0156 通过跨模块预注册导入结构体修复，`CString` 暂保持现状。
 
 ## 6. 所有权与使用约定（务必遵守）
 

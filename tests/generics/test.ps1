@@ -298,6 +298,18 @@ $TestCases = @(
         Type         = "compile_error"
         ExpectErrors = "'?' is not allowed inside a defer block"
     }
+    @{
+        Name         = "generics/test_imported_struct_type_arg"
+        File         = "tests/generics/test_imported_struct_type_arg.mtm"
+        Type         = "run"
+        ExpectOutput = "7`n345`n4`n9`n345`n345`n1"
+    }
+    @{
+        Name         = "generics/err_unknown_result_arg"
+        File         = "tests/generics/err_unknown_result_arg.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "unknown type"
+    }
 )
 
 return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Monomorphized Generics"

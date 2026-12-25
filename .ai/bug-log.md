@@ -1017,8 +1017,24 @@
   不立即报错，保留名字到 module 解析阶段统一 `resolve_type_symbol`；补消费模块
   `import` 后使用 `Result(ImportedStruct, StringError)` 的双前端正例与未知类型负例。
   另开任务卡，勿混入 TC-0155。
-- **状态**：`Open`
-- **关联**：FR-34、FR-31、TC-0155（发现）
+- **状态**：`Fixed`（TC-0156，2026-12-25）
+- **修复**：
+  - `src/main.c`：`pre_register_imported_enums` 扩展为 `pre_register_imported_types`，先递归
+    `import` 依赖再解析当前文件，除 `AST_ENUM_DECL` 外把 `AST_STRUCT_DECL` 也
+    `struct_registry_register` 进全局表（根文件解析期类型实参校验与泛型实例布局因此可见
+    导入的非预置模块结构体）；同时修正 import 文本扫描——校验 `import` 词边界并要求其后
+    跳过空白即为 `"`，不再因注释/文件名含 `import` 子串而提前终止扫描。
+  - 测试：新增 `tests/generics/imported_types_mod.mtm`（夹具导出 `ImportedBox`）、
+    `tests/generics/test_imported_struct_type_arg.mtm`（`Result(ImportedBox, StringError)`
+    与 `Holder(ImportedBox)` 布局 `static_assert` 24/24、Ok/Err 字段读、`?` 传播）与负例
+    `tests/generics/err_unknown_result_arg.mtm`（未知实参仍报 `unknown type`）。
+  - 验证：红阶段 C11 `generics` 48/49（新正例 `unknown type 'ImportedBox'`）→ 绿阶段
+    C11 与 L2 `generics` 均 **49/49**（L2 改动前该路径本已可编译）；全量 `.\verify.ps1`
+    **VERIFY OK**（见 `docs/plan/status.md`）；`.\bootstrap.ps1 -NoClean -Mode all`
+    固定点一致（未改 L2 编译器源码）。
+  - 后续：`CString` 仍暂留预置 `buffer.mtm`（与 `StrBuf` 一致走堆钩子），是否迁回
+    `alloc.mtm` 的显式 `Allocator` 版本另议。
+- **关联**：FR-34、FR-31、TC-0155（发现）、TC-0156（修复）
 
 ---
 
@@ -1026,7 +1042,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-054、BUG-055、BUG-056 |
+| `Open` | BUG-054、BUG-055 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

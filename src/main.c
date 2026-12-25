@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 #include "lexer.h"
@@ -111,35 +112,29 @@ static int check_unit_artifact_path(const char *out_dir, const char *name,
     return 1;
 }
 
-static void pre_register_imported_enums(const char *source, const char *source_path,
+/* 跨模块入口预注册（BUG-039 / BUG-056）：在根文件解析前，递归扫描 import 并
+ * 解析被导入模块，把其中的 enum 与 struct 声明登记进全局注册表，使根文件
+ * 解析阶段的泛型实例化/类型实参校验能看到导入类型（含结构体布局）。
+ * 先递归依赖、后注册本文件，保证字段/基类引用的依赖类型已就绪。 */
+static void pre_register_imported_types(const char *source, const char *source_path,
                                         int depth) {
     if (!source || depth > 32)
         return;
 
-    Lexer *import_lexer = lexer_new(source, source_path);
-    int import_token_count = 0;
-    Token **import_tokens = lexer_tokenize(import_lexer, &import_token_count);
-    Parser *import_parser = parser_new(import_tokens, import_token_count, source_path);
-    ASTNode *import_ast = parser_parse_program(import_parser);
-    if (!import_parser->had_error && import_ast) {
-        for (int i = 0; i < import_ast->stmt_count; i++) {
-            ASTNode *stmt = import_ast->stmts[i];
-            if (stmt->type == AST_ENUM_DECL)
-                enum_registry_register(stmt);
-        }
-    }
-    ast_free(import_ast);
-    parser_free(import_parser);
-    for (int i = 0; i < import_token_count; i++)
-        token_free(import_tokens[i]);
-    free(import_tokens);
-    lexer_free(import_lexer);
-
     const char *cursor = source;
     while ((cursor = strstr(cursor, "import")) != NULL) {
-        const char *quote = strchr(cursor, '"');
-        if (!quote || quote - cursor > 20)
-            break;
+        if ((cursor > source && (isalnum((unsigned char)cursor[-1]) || cursor[-1] == '_')) ||
+            isalnum((unsigned char)cursor[6]) || cursor[6] == '_') {
+            cursor += 6;
+            continue;
+        }
+        const char *quote = cursor + 6;
+        while (*quote == ' ' || *quote == '\t')
+            quote++;
+        if (*quote != '"') {
+            cursor += 6;
+            continue;
+        }
         quote++;
         const char *end = strchr(quote, '"');
         if (!end)
@@ -161,7 +156,7 @@ static void pre_register_imported_enums(const char *source, const char *source_p
             char *imported = read_file(imported_path);
             if (!imported)
                 continue;
-            pre_register_imported_enums(imported, imported_path, depth + 1);
+            pre_register_imported_types(imported, imported_path, depth + 1);
             free(imported);
             found = 1;
             break;
@@ -179,7 +174,7 @@ static void pre_register_imported_enums(const char *source, const char *source_p
                     memcpy(sibling + prefix + length, ".mtm", 5);
                     char *imported = read_file(sibling);
                     if (imported) {
-                        pre_register_imported_enums(imported, sibling, depth + 1);
+                        pre_register_imported_types(imported, sibling, depth + 1);
                         free(imported);
                     }
                 }
@@ -187,6 +182,27 @@ static void pre_register_imported_enums(const char *source, const char *source_p
         }
         cursor = end + 1;
     }
+
+    Lexer *import_lexer = lexer_new(source, source_path);
+    int import_token_count = 0;
+    Token **import_tokens = lexer_tokenize(import_lexer, &import_token_count);
+    Parser *import_parser = parser_new(import_tokens, import_token_count, source_path);
+    ASTNode *import_ast = parser_parse_program(import_parser);
+    if (!import_parser->had_error && import_ast) {
+        for (int i = 0; i < import_ast->stmt_count; i++) {
+            ASTNode *stmt = import_ast->stmts[i];
+            if (stmt->type == AST_ENUM_DECL)
+                enum_registry_register(stmt);
+            else if (stmt->type == AST_STRUCT_DECL)
+                struct_registry_register(stmt, source_path);
+        }
+    }
+    ast_free(import_ast);
+    parser_free(import_parser);
+    for (int i = 0; i < import_token_count; i++)
+        token_free(import_tokens[i]);
+    free(import_tokens);
+    lexer_free(import_lexer);
 }
 
 static void print_usage(const char *prog) {
@@ -1476,7 +1492,7 @@ int main(int argc, char **argv) {
                 free(source);
                 return 1;
             }
-            pre_register_imported_enums(p_src, p, 0);
+            pre_register_imported_types(p_src, p, 0);
             int p_err = 0;
             ASTNode *p_ast = parse_source_to_ast(p_src, p, &p_err);
             free(p_src);
@@ -1638,7 +1654,7 @@ int main(int argc, char **argv) {
         ast_free(runtime_ast);
         return build_ok ? 0 : 1;
     } else {
-        pre_register_imported_enums(source, input_file, 0);
+        pre_register_imported_types(source, input_file, 0);
         Lexer *lex = lexer_new(source, input_file);
         int token_count;
         Token **tokens = lexer_tokenize(lex, &token_count);

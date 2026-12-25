@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理设计（内核类型与函数）
 doc_id: DESIGN-MEMORY
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -304,4 +304,4 @@ export unsafe function str_to_cstr_buf(s: Str, out: pointer(byte), cap: usize): 
 - `cstr_to_str` 走严格 `utf8_validate`，非法 → `INVALID_UTF8`；`cstr_to_str_unchecked` 仅限已知合法常量热路径（按 ADR-0032 标 `unsafe`）。
 - `cstr_to_str_lossy` 按 `utf8_decode_lossy_next` 的 maximal subpart 规则把非法序列替换为 `U+FFFD` 写入调用方缓冲（`out == null` → `INVALID_ARGUMENT`，容量不足 → `OUT_OF_BOUNDS`），全程零堆。
 - `str_to_cstr_buf` 检查内嵌 `\0`（`EMBEDDED_NUL`）、`out == null`（`INVALID_ARGUMENT`）、`s.length + 1` 溢出（`OVERFLOW`）与容量不足（`OUT_OF_BOUNDS`，失败不写 `out`），成功拷贝并补 `\0`。
-- 拥有型 `CString` 落在预置模块 `src/lib/buffer.mtm`（`module alloc.buffer`，与 `StrBuf` 同层），`data[length]` 恒为 `\0`，提供 `cstring_from_str(s)`（内嵌 `\0` → `EMBEDDED_NUL`，分配失败 → `OUT_OF_MEMORY`）、`cstring_free(cs)` 与零堆借用视图 `cstring_as_cstr(cs)`；实现用 `alloc`/`dealloc` 堆钩子（与 `StrBuf`/`ByteBuffer`/`Vec` 一致），未采用 `Allocator` 显式分配器参数（C11 `parse_type_arg_list` 限制使非预置模块结构体不能作泛型类型实参，见 BUG-056）。
+- 拥有型 `CString` 落在预置模块 `src/lib/buffer.mtm`（`module alloc.buffer`，与 `StrBuf` 同层），`data[length]` 恒为 `\0`，提供 `cstring_from_str(s)`（内嵌 `\0` → `EMBEDDED_NUL`，分配失败 → `OUT_OF_MEMORY`）、`cstring_free(cs)` 与零堆借用视图 `cstring_as_cstr(cs)`；实现用 `alloc`/`dealloc` 堆钩子（与 `StrBuf`/`ByteBuffer`/`Vec` 一致），未采用 `Allocator` 显式分配器参数；当时因 BUG-056（C11 非预置模块结构体作泛型类型实参受限）放在预置模块，BUG-056 已由 TC-0156 修复，`CString` 暂保持现状，迁回 `alloc.mtm` 显式分配器版本留待后续评估。
