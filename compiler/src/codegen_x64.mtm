@@ -2231,6 +2231,19 @@ unsafe function enum_payload_arg_ok(cg: pointer(CodegenCtx), arg_idx: i32,
     return 0;
 }
 
+/* 判断节点是否为整数字面量或负号字面量（供 8 字节负载避免重复 32 位截断）。 */
+unsafe function enum_arg_is_int_lit(cg: pointer(CodegenCtx), arg_idx: i32): i32 {
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg_idx);
+    if (np == null) { return 0; }
+    if (np.kind == ast::AST_NUMBER()) { return 1; }
+    if (np.kind == ast::AST_UNARY() && np.a >= 0 && np.tok_idx >= 0 &&
+        tok_kind(cg, np.tok_idx) == tokens::TK_MINUS()) {
+        let sub: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (sub != null && sub.kind == ast::AST_NUMBER()) { return 1; }
+    }
+    return 0;
+}
+
 unsafe function emit_enum_payload_arg(cg: pointer(CodegenCtx), arg_idx: i32,
                                  pnode: pointer(ast::AstNode), abs_off: i32): void {
     let ab: pointer(AsmBuf) = cg.ab;
@@ -2266,7 +2279,9 @@ unsafe function emit_enum_payload_arg(cg: pointer(CodegenCtx), arg_idx: i32,
         return;
     }
     emit_expr(cg, arg_idx);
-    if (sz == 8 && atag != TY_I64() && atag != TY_U64()) {
+    /* 整数字面量（含负号字面量）已由 emit_expr 装入完整 64 位 rax，不能按默认 TY_I32 标签截断。 */
+    let is_lit: i32 = enum_arg_is_int_lit(cg, arg_idx);
+    if (sz == 8 && atag != TY_I64() && atag != TY_U64() && is_lit == 0) {
         if (atag == TY_I8()) { ab_str(ab, "    movsx rax, al\n"); }
         elseif (atag == TY_U8() || atag == TY_CHAR()) { ab_str(ab, "    movzx rax, al\n"); }
         elseif (atag == TY_I16()) { ab_str(ab, "    movsx rax, ax\n"); }
@@ -2476,6 +2491,27 @@ unsafe function fn_payload_enum_ret_idx(cg: pointer(CodegenCtx), fi: i32): i32 {
     let ei: i32 = node_enum_idx(cg, fnp);
     if (ei < 0) { return -1; }
     if (cg.en_total_size != null && dereference(cg.en_total_size + ei) > 4) { return ei; }
+    return -1;
+}
+
+/* 第 ordinal 个形参（0 起）的枚举注册下标；非枚举形参或越界返回 -1（BUG-057）。 */
+unsafe function fn_param_enum_idx(cg: pointer(CodegenCtx), fi: i32, ordinal: i32): i32 {
+    if (fi < 0 || fi >= cg.fn_count || ordinal < 0) { return -1; }
+    let fn_node: i32 = dereference(cg.fn_nodes + fi);
+    if (fn_node < 0) { return -1; }
+    let fnp: pointer(ast::AstNode) = ast::ast_get(cg.pool, fn_node);
+    if (fnp == null) { return -1; }
+    let cur: i32 = fnp.child_head;
+    let i: i32 = 0;
+    while (cur >= 0) {
+        if (i == ordinal) {
+            let pp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+            return node_enum_idx(cg, pp);
+        }
+        let cp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+        cur = cp.next;
+        i = i + 1;
+    }
     return -1;
 }
 
@@ -3301,6 +3337,49 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
     }
 
     return 8;
+}
+
+/* BUG-057 / ADR-0037：把带负载枚举实参物化为内联值并把源地址留在 rax（返回布局总尺寸）。
+ * 构造表达式先分配临时槽、零化后走 emit_enum_ctor_to；其余左值/函数返回值经 emit_lvalue_addr 取地址。 */
+unsafe function emit_enum_value_addr(cg: pointer(CodegenCtx), idx: i32, exp_ei: i32): i32 {
+    let ab: pointer(AsmBuf) = cg.ab;
+    if (is_enum_ctor_expr(cg, idx) != 0) {
+        let ei: i32 = exp_ei;
+        if (ei < 0 || (cg.en_is_generic != null && dereference(cg.en_is_generic + ei) != 0)) {
+            ei = expr_payload_enum_idx(cg, idx);
+        }
+        if (ei >= 0 && cg.en_is_generic != null && dereference(cg.en_is_generic + ei) != 0 && exp_ei >= 0) {
+            ei = enum_from_expected(cg, ei, exp_ei);
+        }
+        if (ei < 0) {
+            ab_str(ab, "    xor eax, eax\n");
+            return 0;
+        }
+        let tsz: i32 = dereference(cg.en_total_size + ei);
+        let alloc_sz: i32 = tsz;
+        if (alloc_sz % 8 != 0) { alloc_sz = alloc_sz + (8 - (alloc_sz % 8)); }
+        if (alloc_sz < 8) { alloc_sz = 8; }
+        cg.next_slot = cg.next_slot + alloc_sz;
+        let slot: i32 = cg.next_slot;
+        ab_str(ab, "    lea rcx, [rbp - ");
+        ab_int(ab, cast(i64, slot));
+        ab_str(ab, "]\n    xor edx, edx\n    mov r8, ");
+        ab_int(ab, cast(i64, tsz));
+        ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n    lea rax, [rbp - ");
+        ab_int(ab, cast(i64, slot));
+        ab_str(ab, "]\n    push rax\n");
+        emit_enum_ctor_to(cg, idx, ei);
+        ab_str(ab, "    add rsp, 8\n    lea rax, [rbp - ");
+        ab_int(ab, cast(i64, slot));
+        ab_str(ab, "]\n");
+        return tsz;
+    }
+    let _ = emit_lvalue_addr(cg, idx);
+    let sz: i32 = 0;
+    let ei2: i32 = expr_payload_enum_idx(cg, idx);
+    if (ei2 >= 0) { sz = dereference(cg.en_total_size + ei2); }
+    if (sz == 0 && exp_ei >= 0) { sz = dereference(cg.en_total_size + exp_ei); }
+    return sz;
 }
 
 unsafe function expr_is_string(cg: pointer(CodegenCtx), idx: i32): i32 {
@@ -6086,8 +6165,19 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 ac = ac + 1;
             }
             let cur: i32 = np.child_head;
+            let arg_ord: i32 = 0;
             while (cur >= 0 && ac < 16) {
-                if (expr_struct_idx(cg, cur) >= 0 && expr_ptr_depth(cg, cur) == 0) {
+                /* BUG-057：带负载枚举按值实参同 struct 传源地址；构造/调用结果先物化到内联栈槽。 */
+                let blk_ei: i32 = fn_param_enum_idx(cg, resolved_fi, arg_ord);
+                if (blk_ei < 0 || dereference(cg.en_total_size + blk_ei) <= 4) {
+                    let alt_ei: i32 = expr_payload_enum_idx(cg, cur);
+                    if (alt_ei >= 0 && dereference(cg.en_total_size + alt_ei) > 4) { blk_ei = alt_ei; }
+                }
+                if (expr_ptr_depth(cg, cur) == 0 && blk_ei >= 0 &&
+                    dereference(cg.en_total_size + blk_ei) > 4 &&
+                    (cg.en_is_generic == null || dereference(cg.en_is_generic + blk_ei) == 0)) {
+                    let _ = emit_enum_value_addr(cg, cur, blk_ei);
+                } elseif (expr_struct_idx(cg, cur) >= 0 && expr_ptr_depth(cg, cur) == 0) {
                     let _ = emit_lvalue_addr(cg, cur);
                     if ((is_file_open && ac == 0) || (is_file_write && ac == 1)) {
                         ab_str(ab, "    mov rax, [rax]\n");
@@ -6099,6 +6189,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 let cp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
                 cur = cp.next;
                 ac = ac + 1;
+                arg_ord = arg_ord + 1;
             }
             if (ac <= 4) {
                 if (ac >= 4) { ab_str(ab, "    pop r9\n"); }
@@ -7080,10 +7171,12 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
         let elem_sz: i32 = node_base_elem_size(cg, pp);
         let sz: i32 = node_type_size(cg, pp);
         let sidx: i32 = node_struct_idx(cg, pp);
+        let pei: i32 = node_enum_idx(cg, pp);
         let slot: i32 = add_local_ex(cg, po, pl, sz, elem_sz, 0, pp.ptr_depth, sidx, pp.flags);
         prm_slots[pi] = slot;
         prm_szs[pi] = sz;
-        if (sidx >= 0 && pp.ptr_depth == 0) { prm_is_st[pi] = 1; } else { prm_is_st[pi] = 0; }
+        /* BUG-057：带负载枚举形参同 struct 按值入口从源地址整块复制；tagless 枚举仍为标量槽。 */
+        if ((sidx >= 0 || (pei >= 0 && dereference(cg.en_total_size + pei) > 4)) && pp.ptr_depth == 0) { prm_is_st[pi] = 1; } else { prm_is_st[pi] = 0; }
         if (cg.loc_count > 0 && cg.loc_count <= 8192) {
             dereference(cg.loc_is_str + (cg.loc_count - 1)) = node_is_string_type(cg, pp);
             dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, pp);

@@ -1078,8 +1078,25 @@
 - **建议修法**：核查 L2 调用实参对 `AST_ENUM_VARIANT` 构造与 `AST_FUNC_CALL` 枚举返回值的类型/地址物化，
   以及按值枚举参数的槽位尺寸与整块复制宽度（对齐 C11 的 `IR_ARG_STRUCT` + `total_size` 口径）；修复后去掉上述
   `SkipCompiler` 并把三类形态并入双前端 `run` 正例。另开任务卡，勿混入 TC-0157。
-- **状态**：`Open`
-- **关联**：ADR-0037、ADR-0048、FR-34、BUG-054（对照发现）、TC-0157（发现）
+- **状态**：`Fixed`（2026-12-25，TC-0159）
+  - 根因：L2 `compiler/src/codegen_x64.mtm` 三处叠加——① `emit_expr` 的 `AST_CALL` 实参循环只对 struct
+    （`expr_struct_idx >= 0`）走 `emit_lvalue_addr` 传源地址，枚举构造 `Enum::Variant(...)` 落入 `emit_expr` 被当成普通
+    函数调用（链接 undefined symbol `A` 或误报 extern 调用），枚举返回调用结果与局部枚举也只按标量值传递；② 被调方
+    `emit_func` 形参落槽 `prm_is_st` 只认 `sidx >= 0`（struct），带负载枚举参数槽直接写入调用方传来的值/地址而不从源地址
+    整块复制；③ `emit_enum_payload_arg` 对 8 字节负载按 `expr_type_tag`（大整数字面量默认 `TY_I32`）执行 `movsxd rax, eax`，
+    把超出 32 位的字面量负载截成低 32 位。
+  - 修复：新增 `fn_param_enum_idx`（按形参序号取枚举类型下标）与 `emit_enum_value_addr`（构造实参在栈帧分配并零化临时槽、
+    调 `emit_enum_ctor_to` 物化后返回其地址；非构造实参经 `emit_lvalue_addr` 取地址，sret 调用结果即 sret 槽地址）；实参循环对
+    `en_total_size > 4` 且非泛型模板的枚举改传物化源地址；`emit_func` 形参落槽把 `en_total_size > 4` 的枚举形参纳入 `prm_is_st`
+    走既有入口 `__matum_mem_copy` 整块复制（tagless 枚举仍走标量路径）；`emit_enum_payload_arg` 对整数字面量/负号字面量负载跳过
+    重复 32 位重扩展（`enum_arg_is_int_lit`）。
+  - 测试：`test_payload_enum_by_value_direct` 去掉 `SkipCompiler = "l2_stage3"` 转双前端；新增双前端
+    `tests/datatypes/test_payload_enum_by_value_agg.mtm`（转发、负宽字面量 `-10000000000`、无负载变体、按值参数改写不影响实参、
+    结构体负载嵌套构造/调用结果直传、9 参数宽枚举+结构体负载枚举+tagless 枚举寄存器与栈溢出混排，期望
+    `10000000001/-10000000000/-4/243/240/7/33/101/44/8453`）。
+  - 验证：红阶段 C11 `datatypes` 40/40、L2 `datatypes` 38/40；绿阶段 C11 与 L2 `datatypes` 均 **40/40**、`generics` 均 **49/49**；
+    `.\bootstrap.ps1 -NoClean -Mode l2` 退出码 0、12 模块固定点一致；全量验证与 `verify.ps1` 结果见 `docs/plan/status.md`。
+- **关联**：ADR-0037、ADR-0048、FR-34、BUG-054（对照发现）、TC-0157（发现）、TC-0159（修复）
 
 ---
 
@@ -1087,7 +1104,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-057 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056 |
+| `Open` | （无） |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

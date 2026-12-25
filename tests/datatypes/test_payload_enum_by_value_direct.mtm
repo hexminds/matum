@@ -1,6 +1,4 @@
-// test_payload_enum_by_value_direct.mtm - BUG-054：C11 直接变体构造/调用结果/宽与结构体负载按值实参
-// L2 在实参位置直接写 Enum::Variant(...) 或函数调用结果会误解析为函数调用或丢负载（见 BUG-057），
-// 宽负载与结构体负载枚举按值传参在 L2 亦存在既有缺口（同见 BUG-057），故本条仅对 C11 断言。
+// test_payload_enum_by_value_direct.mtm - BUG-054/BUG-057：直接变体构造/调用结果/宽与结构体负载按值实参（双前端）
 enum R {
     A(i32),
     B(i32)

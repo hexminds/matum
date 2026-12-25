@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.147
+version: 0.148
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -15,6 +15,27 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0159（2026-12-25）修复 BUG-057：L2 自举前端 `compiler/src/codegen_x64.mtm` 带负载枚举按值传参对齐
+struct 的 Win64「传源地址 + 入口整块复制」契约——新增 `emit_enum_value_addr` 把实参位置的枚举构造
+（含 `Enum::Empty` 无负载变体）物化到零化后的栈槽并传源地址、非构造实参经 `emit_lvalue_addr` 取地址
+（函数返回枚举走 sret 槽地址），配合 `fn_param_enum_idx` 识别形参期望枚举类型；`emit_func` 形参落槽对
+`en_total_size > 4` 的枚举参数复用 `__matum_mem_copy` 从源地址整块复制（tagless 枚举保持标量路径）；并修正
+`emit_enum_payload_arg` 对整数字面量/负号字面量负载的多余 `movsxd` 截断（`enum_arg_is_int_lit`），消除大整数
+字面量（如 `10000000000`）被按默认 `TY_I32` 截成低 32 位的问题。测试：`datatypes/test_payload_enum_by_value_direct`
+去掉 `SkipCompiler = "l2_stage3"` 转双前端，新增双前端 `tests/datatypes/test_payload_enum_by_value_agg.mtm`
+（覆盖转发、负宽字面量 `-10000000000`、无负载变体、按值参数改写隔离、结构体负载嵌套调用与 9 参数寄存器/栈溢出混排，
+期望 `10000000001/-10000000000/-4/243/240/7/33/101/44/8453`）。改前基线 `datatypes` C11 **39/39**、L2 **38/38**
+（1 条跳过）；红阶段 C11 `datatypes` **40/40**、L2 `datatypes` **38/40**（两条目标用例 exit=1）；绿阶段 C11 与 L2
+`datatypes` 均 **40/40**、`generics` 均 **49/49**（含既有枚举/match/`?` 负例保护）。`.\bootstrap.ps1 -NoClean -Mode l2`
+退出码 0，`l2_stage2.asm[0..11] == l2_stage3.asm[0..11]` 12 模块 SHA256 固定点一致。L2 全量
+`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -NoReport` 实测 **484/526**（Failed 42，为 `outpath` 15、
+`freestanding` 8、`registry` 7、`libpath` 7、`lockfile` 2、`manifest` 2、`allocator` 1）；用脚本同时解析
+`... FAIL` 与 Python 子脚本 `[FAIL] <name>` 两种格式提取失败测试名集合，与改前基线 **482/524**（Failed 42）
+的失败集合比对：新增失败 **0**、消失失败 **0**，基线失败的 42 条逐条相同（多出的 2 条 Pass 即放开跳过与新增的
+两条 `datatypes` 用例）。全量 `.\verify.ps1` 实测 **665/665**、`VERIFY OK`、退出码 0（`check_docs`
+0 error / 0 warning、`doc_version` 0 error（89 份）、`docs_site` 0 error（92 页））。基线提交 `739671a`
+（BUG-055 已提交），本轮工作区未提交。
 
 TC-0158（2026-12-25）修复 BUG-055：L2 自举前端 `compiler/src/codegen_x64.mtm` `expr_type_tag` 的
 `AST_UNARY` 分支补 `dereference` 点穿基础类型标签推断（`expr_ptr_depth` 大于 1 时仍为指针标签，否则返回

@@ -247,8 +247,13 @@ $TestCases = @(
         Name     = "datatypes/test_payload_enum_by_value_direct"
         File     = "tests/datatypes/test_payload_enum_by_value_direct.mtm"
         Type     = "run"
-        SkipCompiler = "l2_stage3"
         ExpectOutput = "42`n107`n109`n10000000000`n7000000006`n-5`n1234`n58"
+    }
+    @{
+        Name     = "datatypes/test_payload_enum_by_value_agg"
+        File     = "tests/datatypes/test_payload_enum_by_value_agg.mtm"
+        Type     = "run"
+        ExpectOutput = "10000000001`n-10000000000`n-4`n243`n240`n7`n33`n101`n44`n8453"
     }
 )
 

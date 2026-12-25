@@ -1,0 +1,81 @@
+// test_payload_enum_by_value_agg.mtm - BUG-057：带负载枚举按值传参的转发、嵌套调用与栈溢出边界（双前端）
+enum Wide {
+    W1(i64),
+    W2(i32, i64),
+    Empty
+}
+
+struct Pair {
+    x: i32;
+    y: i64;
+}
+
+enum Boxed {
+    P(Pair),
+    N(i32)
+}
+
+enum Color {
+    RED,
+    GREEN,
+    BLUE
+}
+
+function show_wide(w: Wide): i64 {
+    return match w { W1(v) => v, W2(a, b) => a + b, Empty => -5 };
+}
+
+function show_boxed(b: Boxed): i64 {
+    return match b { P(p) => p.y + p.x, N(v) => v };
+}
+
+function make_boxed(k: i32): Boxed {
+    if (k == 0) {
+        return Boxed::N(7);
+    }
+    let p: Pair;
+    p.x = k;
+    p.y = cast(i64, k) * 10;
+    return Boxed::P(p);
+}
+
+function forward_wide(w: Wide): i64 {
+    return show_wide(w) + 1;
+}
+
+function forward_boxed(b: Boxed): i64 {
+    return show_boxed(b);
+}
+
+function mutate_wide(w: Wide): i64 {
+    let first: i64 = show_wide(w);
+    w = Wide::W2(1, 2);
+    return first + show_wide(w);
+}
+
+function color_bit(c: Color): i32 {
+    return match c { RED => 1, GREEN => 2, BLUE => 4 };
+}
+
+function mix9(w1: Wide, a1: i32, b1: Boxed, a2: i32, c: Color, a3: i64, w2: Wide, a4: i32, b2: Boxed): i64 {
+    return show_wide(w1) + cast(i64, a1) + show_boxed(b1) + cast(i64, a2) +
+        cast(i64, color_bit(c)) + a3 + show_wide(w2) + cast(i64, a4) + show_boxed(b2);
+}
+
+function main(): i32 {
+    print(forward_wide(Wide::W1(10000000000)));
+    print(show_wide(Wide::W1(-10000000000)));
+    print(forward_wide(Wide::Empty));
+    let w: Wide = Wide::W2(40, 200);
+    print(mutate_wide(w));
+    print(show_wide(w));
+    print(show_boxed(make_boxed(0)));
+    print(show_boxed(make_boxed(3)));
+    let p2: Pair;
+    p2.x = 11;
+    p2.y = 90;
+    print(forward_boxed(Boxed::P(p2)));
+    print(forward_boxed(make_boxed(4)));
+    print(mix9(Wide::W1(5), 1, Boxed::N(2), 3, Color::BLUE, 400, Wide::W2(7, 8000), 9, make_boxed(2)));
+    return 0;
+}
