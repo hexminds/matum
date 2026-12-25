@@ -36,6 +36,8 @@ static int struct_field_type_size(VarType t, const char *struct_name) {
         case TYPE_F64:
         case TYPE_USIZE:
         case TYPE_ISIZE:  return 8;
+        case TYPE_I128:
+        case TYPE_U128:   return 16;
         case TYPE_STRING: return 16;
         case TYPE_STRUCT: {
             int size = struct_name ? struct_registry_total_size(struct_name) : 0;
@@ -354,10 +356,12 @@ const char *var_type_name(VarType t) {
         case TYPE_I16:    return "i16";
         case TYPE_I32:    return "i32";
         case TYPE_I64:    return "i64";
+        case TYPE_I128:   return "i128";
         case TYPE_U8:     return "u8";
         case TYPE_U16:    return "u16";
         case TYPE_U32:    return "u32";
         case TYPE_U64:    return "u64";
+        case TYPE_U128:   return "u128";
         case TYPE_F32:    return "f32";
         case TYPE_F64:    return "f64";
         case TYPE_BYTE:   return "byte";
@@ -457,10 +461,12 @@ int type_is_integer(VarType type) {
         case TYPE_I16:
         case TYPE_I32:
         case TYPE_I64:
+        case TYPE_I128:
         case TYPE_U8:
         case TYPE_U16:
         case TYPE_U32:
         case TYPE_U64:
+        case TYPE_U128:
         case TYPE_BYTE:
         case TYPE_USIZE:
         case TYPE_ISIZE:
@@ -985,6 +991,8 @@ void enum_payload_layout(VarType t, const char *struct_name, int *out_size, int 
         case TYPE_F64:
         case TYPE_USIZE:
         case TYPE_ISIZE:  align = 8; break;
+        case TYPE_I128:
+        case TYPE_U128:   align = 16; break;
         case TYPE_STRING: align = 8; break;
         case TYPE_STRUCT: {
             StructDef *sub = struct_registry_lookup(struct_name);

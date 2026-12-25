@@ -1580,10 +1580,12 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
     if (t == TOK_I16)    { advance(p); return TYPE_I16; }
     if (t == TOK_I32)    { advance(p); return TYPE_I32; }
     if (t == TOK_I64)    { advance(p); return TYPE_I64; }
+    if (t == TOK_I128)   { advance(p); return TYPE_I128; }
     if (t == TOK_U8)     { advance(p); return TYPE_U8; }
     if (t == TOK_U16)    { advance(p); return TYPE_U16; }
     if (t == TOK_U32)    { advance(p); return TYPE_U32; }
     if (t == TOK_U64)    { advance(p); return TYPE_U64; }
+    if (t == TOK_U128)   { advance(p); return TYPE_U128; }
     if (t == TOK_F32)    { advance(p); return TYPE_F32; }
     if (t == TOK_F64)    { advance(p); return TYPE_F64; }
     if (t == TOK_BYTE)   { advance(p); return TYPE_U8; }

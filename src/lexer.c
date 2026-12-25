@@ -408,6 +408,8 @@ static Token *read_ident(Lexer *lex) {
     if (strcmp(buf, "i32") == 0)    return token_new(TOK_I32, buf, lex->line, start_col);
     if (strcmp(buf, "i64") == 0 || strcmp(buf, "long") == 0)
         return token_new(TOK_I64, buf, lex->line, start_col);
+    if (strcmp(buf, "i128") == 0)
+        return token_new(TOK_I128, buf, lex->line, start_col);
     if (strcmp(buf, "u8") == 0)     return token_new(TOK_U8, buf, lex->line, start_col);
     if (strcmp(buf, "u16") == 0 || strcmp(buf, "word") == 0)
         return token_new(TOK_U16, buf, lex->line, start_col);
@@ -415,6 +417,8 @@ static Token *read_ident(Lexer *lex) {
         return token_new(TOK_U32, buf, lex->line, start_col);
     if (strcmp(buf, "u64") == 0 || strcmp(buf, "qword") == 0)
         return token_new(TOK_U64, buf, lex->line, start_col);
+    if (strcmp(buf, "u128") == 0)
+        return token_new(TOK_U128, buf, lex->line, start_col);
     if (strcmp(buf, "f32") == 0)    return token_new(TOK_F32, buf, lex->line, start_col);
     if (strcmp(buf, "f64") == 0)    return token_new(TOK_F64, buf, lex->line, start_col);
     if (strcmp(buf, "byte") == 0)   return token_new(TOK_BYTE, buf, lex->line, start_col);
