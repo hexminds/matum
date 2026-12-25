@@ -133,4 +133,29 @@ Invoke-OutpathCase -Result $result -Name "outpath/package_output_path_too_long" 
     -CliArgs @("--manifest", $pkgManifest, "-o", $longPkgO) `
     -ExpectFragment "-o: error: interface file path is too long (2048 bytes, limit 2047 bytes)"
 
+# BUG-050 / TC-0150: derived default executable name from a 2048-byte bare
+# input basename. -c short path bypasses the default assembly derivation so the
+# executable-name precheck is reached before reading the source.
+$isWinOs = ($env:OS -eq "Windows_NT")
+$longExeInput = "x" * 2048
+$exeSuffixLen = if ($isWinOs) { 4 } else { 0 }
+$exeNeed = $longExeInput.Length + $exeSuffixLen
+Invoke-OutpathCase -Result $result -Name "outpath/tc0150_default_exe_path_too_long" `
+    -CliArgs @("-c", "tc0150_no_write.asm", $longExeInput) `
+    -ExpectFragment ("error: output file path is too long ($exeNeed bytes, limit 2047 bytes)")
+
+# BUG-050 / TC-0150 (Windows MASM path): -o is 2038 'd' + "/out.exe" = 2046
+# bytes, accepted by main's -o check, but the platform layer must append the
+# temporary MASM working directory name (~25 bytes) and reject the overflow
+# before creating anything (Windows only: Linux uses the GAS/tatum path).
+if ($isWinOs) {
+    $longOutDir = "d" * 2038
+    $longOut = $longOutDir + "/out.exe"
+    $dummyAsm = Join-Path $RootDir "build\_outpath_tc0150_dummy.asm"
+    $hello = Join-Path $RootDir "tests\basics\HelloWorld.mtm"
+    Invoke-OutpathCase -Result $result -Name "outpath/tc0150_masm_workdir_path_too_long" `
+        -CliArgs @("-c", $dummyAsm, "-o", $longOut, $hello) `
+        -ExpectFragment "error: temporary MASM working directory path is too long ("
+}
+
 return $result

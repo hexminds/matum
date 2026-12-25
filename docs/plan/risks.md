@@ -1,7 +1,7 @@
 ---
 title: Matum 风险登记册
 doc_id: RISKS
-version: 0.15
+version: 0.16
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -39,6 +39,7 @@ source_of_truth: true
 | RISK-23 | `--frozen` 下源码缺失延迟到编译/获取阶段才报错 | `--frozen` 时锁条目存在但本地缓存（`git:`）或镜像目录（`registry:`）缺失，报错延迟到编译或 fetch 阶段才暴露 | 低-中（用户误以为 `--frozen` 可跳过 `--fetch`） | **复审（TC-0141，2026-12-25）**：ADR-0045 D6 锁只给 source 映射、不保证源码就位；`depverify_frozen` 已落地，缺锁条目报 `no lock entry for '<id>'`，缺源码沿用 C7 诊断定位；`06-low-level-design.md` §7 明示 `--frozen` 隐含「锁必须存在」且不求解、不获取，不可与 `--update-lock` / `--resolve` / `--fetch` 同用 | 低 |
 | RISK-24 | `matum.lock` v1 合法值域扩展导致旧解析器互操作断裂 | 第三方工具或未升级的旧版 `matumc` 读取含 `local:<rel>` / `git:<url>` 叶子 `name`、`version = "-"` 的锁时报 `invalid package name` / `invalid package version` | 低-中（跨工具/跨版本读锁失败，但正式 Package 条目不受影响） | ADR-0046 保持 `version = 1` 且只扩展取值域，v1 正式包条目逐字节仍合法；写入与解析共用同一套取值域判定（C5），禁止写出读不回的锁；若第三方工具需读 v1 叶子条目，按 ADR-0046 复审触发条件 1 评估升 `version = 2` | 低 |
 | RISK-25 | `src/main.c` 派生默认锁路径（`default_lock_path` 及其 `guard_default` / `default_lock` / `input_default` 分支）的溢出诊断分支无法在 Windows 运行验证 | 有人构造 ≥ 2038 字节的 `--manifest` 路径并期望命中 `lock file path is too long`，但 `manifest_parse` 先因 `MAX_PATH` 打不开清单文件；Linux 侧无对应用例 | 低（仅影响超长 manifest 路径输入，短路径行为未变；锁写入另有 `lockfile.c` 自身检长兜底） | **接受剩余风险（TC-0148，2026-12-25）**：`default_lock_path` 改为先算总长再写入、超限报 `lock file path is too long` 诊断；构造与 `--update-lock <2048>` 可运行验证同源（`main_check_len` / 2048 上限）；有 Linux 套件或长路径环境时补跑 | 低 |
+| RISK-26 | 平台层（BUG-050 / TC-0150）若干检长分支无法在本机运行验证 | 有人构造触发下列分支并期望新诊断，却先失败在其他检查：(a) 包构建默认 exe 名超 2047 字节的 `--manifest <超长路径>` 先因清单打不开失败；(b) Windows 下 `platform_win.c` 目录遍历（`mkdir_p`/`copy_tree`/`remove_tree`/`list_dir`）超限分支受 `MAX_PATH` 无法创建 2048 字节真实目录；(c) `win_masm.c` 除临时工作目录外的 `-c`/对象/脚本路径超限分支同理；(d) `linux_asm.c` 的 `linker command line is too long` 与 `platform_linux.c` 目录拼接在本机无 Linux 运行环境 | 低（这些分支只在 2048 字节边界触发；可运行路径已由 TC-0150 的 2 条用例与既有套件覆盖） | **接受剩余风险（TC-0150，2026-12-25）**：分支均为「先算长度、超限拒绝/跳过」的防御逻辑，短路径行为不变；Windows 上 `default_exe` 派生与 MASM 临时工作目录超限 2 条用例已实跑；Linux 侧与 Windows 同构待有环境补跑 `tests/outpath`（含 `tc0150_*`）；触发即按 BUG 流程补用例 | 低 |
 
 ## 复审规则
 

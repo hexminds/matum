@@ -15,7 +15,13 @@ int platform_assemble_link_many(const char **asm_files, int asm_count, const cha
 int platform_assemble_freestanding(const char *asm_file, const char *out_file);
 int platform_link_static_kex(const char *obj_file, const char *out_file);
 int platform_assemble_win64_tatum(const char *asm_file, const char *out_file);
-const char *platform_default_exe_name(const char *input_file);
+/* Derive default executable basename from input_file: strip directories and the
+ * final extension, then append the platform suffix (".exe" on Windows).
+ * Writes a NUL-terminated name into out and returns 1 when it fits out_cap.
+ * On overflow returns 0 without writing, storing the required length (suffix
+ * included, NUL excluded) in *needed when needed != NULL. (BUG-050 / TC-0150) */
+int platform_default_exe_name(const char *input_file, char *out, size_t out_cap,
+                              size_t *needed);
 CodegenTarget platform_codegen_target(void);
 const char *platform_asm_ext(void);
 const char *platform_stdio_file(void);

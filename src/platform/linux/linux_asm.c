@@ -62,7 +62,12 @@ int linux_assemble_link(const char *asm_file, const char *exe_name) {
 int linux_assemble_link_many(const char **asm_files, int asm_count, const char *exe_name) {
     if (!asm_files || asm_count <= 0) return 1;
     char link_cmd[4096];
-    int pos = snprintf(link_cmd, sizeof(link_cmd), "tatum-link -e _start -o %s", exe_name);
+    int n = snprintf(link_cmd, sizeof(link_cmd), "tatum-link -e _start -o %s", exe_name);
+    if (n < 0 || (size_t)n >= sizeof(link_cmd)) {
+        fprintf(stderr, "error: linker command line is too long\n");
+        return 1;
+    }
+    size_t pos = (size_t)n;
     char tmp_obj[64][512];
     int count = asm_count < 64 ? asm_count : 64;
     int rc = 0;
@@ -75,7 +80,13 @@ int linux_assemble_link_many(const char **asm_files, int asm_count, const char *
         };
         rc = linux_assemble_tatum(asm_argv);
         if (rc != 0) break;
-        pos += snprintf(link_cmd + pos, sizeof(link_cmd) - (size_t)pos, " %s", tmp_obj[i]);
+        n = snprintf(link_cmd + pos, sizeof(link_cmd) - pos, " %s", tmp_obj[i]);
+        if (n < 0 || (size_t)n >= sizeof(link_cmd) - pos) {
+            fprintf(stderr, "error: linker command line is too long\n");
+            rc = 1;
+            break;
+        }
+        pos += (size_t)n;
     }
 
     if (rc == 0) {

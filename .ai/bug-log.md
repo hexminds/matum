@@ -882,8 +882,24 @@
 - **修法**：`platform_default_exe_name` 改为调用方传缓冲/返回状态并检长诊断；平台层
   内部路径拼接逐处检长（或统一上限并在超限时返回错误）；补超长 basename / 近限 `-o`
   回归用例；需评估是否动平台接口契约（L2，需任务卡）。
-- **状态**：`Open`（待开卡）
-- **关联**：BUG-049、TC-0149、ADR-0006
+- **修复（TC-0150，2026-12-25）**：
+  - `platform.h`：`platform_default_exe_name(input, out, out_cap, &needed)` 返回 1/0，
+    溢出时写所需长度不写 out；`platform_win.c`（去扩展 + `.exe`）与 `platform_linux.c`
+    （去扩展）实现；`main.c` 单文件预检（读源前）与包构建分支预检诊断
+    `output file path is too long (N bytes, limit 2047 bytes)`，usage 用小缓冲回退。
+  - `win_masm.c`：`PATH_BUF 2048`；`join_path`/`to_abs_path`/`path_dirname` 改返回 int；
+    `make_work_dir` 区分 -1 超限并报
+    `temporary MASM working directory path is too long (...)`；汇编/对象/批处理/命令行
+    拼接逐处检长报 `<what> is too long (...)`；工具探测超限跳过候选。
+  - `linux_asm.c`：`link_cmd` 首拼与逐对象拼接检查 `snprintf` 返回值，超限报
+    `linker command line is too long` 并返回 1（消除 `pos` 超限后 size 下溢写穿）。
+  - `platform_win.c` / `platform_linux.c`：`mkdir_p`/`copy_tree`/`remove_tree`/`list_dir`
+    拼接改先判长；mk/copy/list 返回 0，remove 跳过超限子项，禁止截断后使用。
+  - 回归：`tests/outpath` 新增 `tc0150_default_exe_path_too_long`、
+    `tc0150_masm_workdir_path_too_long`（红 7/9 → 绿 9/9）；受影响套件全绿；
+    `verify.ps1` 全量 637/637；RISK-26 登记不可运行验证分支。
+- **状态**：`Fixed`（TC-0150）
+- **关联**：BUG-049、TC-0149、TC-0150、ADR-0006、RISK-26
 
 ---
 
@@ -891,7 +907,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-050 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049 |
+| `Open` | （无） |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

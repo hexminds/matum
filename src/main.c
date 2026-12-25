@@ -175,7 +175,10 @@ static void print_usage(const char *prog) {
     printf("matum compiler v0.0.1\n");
     printf("Usage: %s [options] <input." MATUM_SRC_EXT ">\n", prog);
     printf("Options:\n");
-    printf("  -o <file>   Output executable name (default: program.mtm -> %s)\n", platform_default_exe_name("program.mtm"));
+    char exe_demo[64];
+    if (!platform_default_exe_name("program.mtm", exe_demo, sizeof(exe_demo), NULL))
+        snprintf(exe_demo, sizeof(exe_demo), "program");
+    printf("  -o <file>   Output executable name (default: program.mtm -> %s)\n", exe_demo);
     printf("  -S          Output assembly only, do not compile\n");
     printf("  -c <file>   Output assembly file name (default: derived from input)\n");
     printf("  --tokens    Print tokens (debug)\n");
@@ -1375,6 +1378,7 @@ int main(int argc, char **argv) {
     char default_bin_file[MAIN_PATH_MAX] = "";
     char default_kex[MAIN_PATH_MAX] = "";
     char default_obj_file[MAIN_PATH_MAX] = "";
+    char default_exe_file[MAIN_PATH_MAX] = "";
     if (!have_pkg_manifest) {
         const char *default_asm_ext = target_8086 ? ".asm" : platform_asm_ext();
         if (!output_asm &&
@@ -1396,6 +1400,17 @@ int main(int argc, char **argv) {
                                         input_file, ".obj", 1, "object file path",
                                         input_file))
                     return 1;
+            } else {
+                /* BUG-050 / TC-0150：普通链接的默认可执行文件名由平台层派生
+                 * （Windows 追加 .exe）；超 2047 字节在读源前诊断，不再截到 512。 */
+                size_t need = 0;
+                if (!platform_default_exe_name(input_file, default_exe_file,
+                                               sizeof(default_exe_file), &need)) {
+                    diag_error(input_file, 0, 0,
+                               "output file path is too long (%zu bytes, limit %zu bytes)",
+                               need, sizeof(default_exe_file) - 1);
+                    return 1;
+                }
             }
         }
     }
@@ -1491,6 +1506,22 @@ int main(int argc, char **argv) {
             return 1;
         }
 
+        /* BUG-050 / TC-0150：包构建默认可执行文件名由 manifest 路径派生
+         * （平台后缀），超限在写任何产物前诊断。 */
+        char pkg_default_exe[MAIN_PATH_MAX] = "";
+        if (!output_exe && !asm_only) {
+            size_t need = 0;
+            if (!platform_default_exe_name(manifest_file, pkg_default_exe,
+                                           sizeof(pkg_default_exe), &need)) {
+                diag_error(manifest_file, 0, 0,
+                           "output file path is too long (%zu bytes, limit %zu bytes)",
+                           need, sizeof(pkg_default_exe) - 1);
+                module_package_build_free(&pkg_build);
+                ast_free(runtime_ast);
+                return 1;
+            }
+        }
+
         const char *asm_ext = platform_asm_ext();
         for (int u = 0; u < pkg_build.count; u++) {
             ModuleUnit *unit = &pkg_build.units[u];
@@ -1567,7 +1598,7 @@ int main(int argc, char **argv) {
         }
 
         if (build_ok && !asm_only) {
-            const char *exe_name = output_exe ? output_exe : platform_default_exe_name(manifest_file);
+            const char *exe_name = output_exe ? output_exe : pkg_default_exe;
             if (platform_assemble_link_many((const char **)asm_paths, pkg_build.count, exe_name) != 0) {
                 fprintf(stderr, "error: compilation failed\n");
                 build_ok = 0;
@@ -1742,7 +1773,7 @@ int main(int argc, char **argv) {
         if (g_verbose)
             printf("Freestanding object: %s\n", obj_name);
     } else {
-        const char *exe_name = output_exe ? output_exe : platform_default_exe_name(input_file);
+        const char *exe_name = output_exe ? output_exe : default_exe_file;
         int ret = platform_assemble_link(output_asm, exe_name);
 
         if (ret != 0) {

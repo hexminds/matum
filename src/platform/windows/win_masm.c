@@ -10,7 +10,9 @@
 #include <io.h>
 #include <windows.h>
 
-#define PATH_BUF 1024
+/* BUG-050 / TC-0150：与 main 的 MAIN_PATH_MAX / platform 的 PLAT_PATH_MAX（2048）对齐，
+ * 路径拼接改检长诊断，禁止 snprintf 静默截断。 */
+#define PATH_BUF 2048
 
 static int file_exists(const char *path) {
     return _access(path, 0) == 0;
@@ -26,21 +28,38 @@ static void delete_file_retry(const char *path) {
     }
 }
 
-static void join_path(char *out, size_t out_size, const char *dir, const char *name) {
-    size_t len = strlen(dir);
-    if (len > 0 && (dir[len - 1] == '\\' || dir[len - 1] == '/'))
-        snprintf(out, out_size, "%s%s", dir, name);
-    else
-        snprintf(out, out_size, "%s\\%s", dir, name);
+/* 拼接 "<dir>\<name>"；放不下返回 0 且不写入（BUG-050 / TC-0150）。 */
+static int join_path(char *out, size_t out_size, const char *dir, const char *name) {
+    size_t dlen = strlen(dir);
+    size_t nlen = strlen(name);
+    int sep = !(dlen > 0 && (dir[dlen - 1] == '\\' || dir[dlen - 1] == '/'));
+    size_t need = dlen + (size_t)sep + nlen + 1;
+    if (need > out_size)
+        return 0;
+    memcpy(out, dir, dlen);
+    if (sep)
+        out[dlen] = '\\';
+    memcpy(out + dlen + (size_t)sep, name, nlen + 1);
+    return 1;
 }
 
-/* 把路径转成绝对路径，使批处理可在任意工作目录下运行 */
-static void to_abs_path(const char *path, char *out, size_t out_size) {
-    if (_fullpath(out, path, out_size) == NULL)
-        snprintf(out, out_size, "%s", path);
+static void report_path_too_long(const char *what, size_t need, size_t cap) {
+    fprintf(stderr, "error: %s is too long (%zu bytes, limit %zu bytes)\n", what, need,
+            cap - 1);
 }
 
-static void path_dirname(const char *path, char *out, size_t out_size) {
+/* 把路径转成绝对路径，使批处理可在任意工作目录下运行；放不下返回 0（不截断）。 */
+static int to_abs_path(const char *path, char *out, size_t out_size) {
+    if (_fullpath(out, path, out_size) != NULL)
+        return 1;
+    size_t len = strlen(path);
+    if (len >= out_size)
+        return 0;
+    memcpy(out, path, len + 1);
+    return 1;
+}
+
+static int path_dirname(const char *path, char *out, size_t out_size) {
     const char *slash = strrchr(path, '\\');
     const char *slash2 = strrchr(path, '/');
     if (slash2 && (!slash || slash2 > slash))
@@ -49,25 +68,34 @@ static void path_dirname(const char *path, char *out, size_t out_size) {
     if (slash) {
         size_t len = (size_t)(slash - path);
         if (len >= out_size)
-            len = out_size - 1;
+            return 0;
         memcpy(out, path, len);
         out[len] = '\0';
     } else {
-        snprintf(out, out_size, ".");
+        if (out_size < 2)
+            return 0;
+        out[0] = '.';
+        out[1] = '\0';
     }
+    return 1;
 }
 
 /* 为本次编译在可写出 (输出可执行文件所在目录) 创建独立临时工作目录，
- * 避免把 MASM 中间文件写进源码目录 */
+ * 避免把 MASM 中间文件写进源码目录。返回 1 成功、0 创建失败、
+ * -1 路径超限（已打印诊断）。(BUG-050 / TC-0150) */
 static int make_work_dir(const char *base_dir, char *out, size_t out_size) {
     char name[64];
     snprintf(name, sizeof(name), ".matum_masm_%d_%lu", _getpid(),
              (unsigned long)GetTickCount());
-    join_path(out, out_size, base_dir, name);
+    if (!join_path(out, out_size, base_dir, name)) {
+        report_path_too_long("temporary MASM working directory path",
+                             strlen(base_dir) + 1 + strlen(name), out_size);
+        return -1;
+    }
 
     if (CreateDirectoryA(out, NULL))
         return 1;
-    return GetLastError() == ERROR_ALREADY_EXISTS;
+    return GetLastError() == ERROR_ALREADY_EXISTS ? 1 : 0;
 }
 
 /* 删除临时工作目录内的所有文件，再删除目录本身。
@@ -78,7 +106,8 @@ static int make_work_dir(const char *base_dir, char *out, size_t out_size) {
 static void remove_work_dir(const char *dir) {
     for (int attempt = 0; attempt < 15; attempt++) {
         char pattern[PATH_BUF];
-        join_path(pattern, sizeof(pattern), dir, "*");
+        if (!join_path(pattern, sizeof(pattern), dir, "*"))
+            return; /* 路径超限：放弃尽力清理 */
 
         WIN32_FIND_DATAA fd;
         HANDLE h = FindFirstFileA(pattern, &fd);
@@ -88,7 +117,8 @@ static void remove_work_dir(const char *dir) {
                     strcmp(fd.cFileName, "..") == 0)
                     continue;
                 char fp[PATH_BUF];
-                join_path(fp, sizeof(fp), dir, fd.cFileName);
+                if (!join_path(fp, sizeof(fp), dir, fd.cFileName))
+                    continue;
                 SetFileAttributesA(fp, FILE_ATTRIBUTE_NORMAL);
                 DeleteFileA(fp);
             } while (FindNextFileA(h, &fd));
@@ -102,6 +132,20 @@ static void remove_work_dir(const char *dir) {
             return;
         Sleep(30);
     }
+}
+
+static void free_unit_paths(char **asm_abs, char **obj_files, int count,
+                            const char *work_dir) {
+    for (int i = 0; i < count; i++) {
+        if (asm_abs)
+            free(asm_abs[i]);
+        if (obj_files)
+            free(obj_files[i]);
+    }
+    free(asm_abs);
+    free(obj_files);
+    if (work_dir)
+        remove_work_dir(work_dir);
 }
 
 static void trim(char *s) {
@@ -141,9 +185,10 @@ static int tool_on_path(const char *tool, char *out, size_t out_size) {
                 memmove(dir, dir + 1, len - 2);
                 dir[len - 2] = '\0';
             }
-            join_path(cand, sizeof(cand), dir, tool);
-            if (file_exists(cand)) {
-                snprintf(out, out_size, "%s", cand);
+            if (join_path(cand, sizeof(cand), dir, tool) && file_exists(cand)) {
+                if (strlen(cand) >= out_size)
+                    return 0;
+                memcpy(out, cand, strlen(cand) + 1);
                 return 1;
             }
         }
@@ -220,29 +265,32 @@ static int find_vcvars(const char *probe_file, const char *result_file,
     char path[PATH_BUF];
 
     const char *vcinstalldir = getenv("VCINSTALLDIR");
-    if (vcinstalldir && *vcinstalldir) {
-        join_path(path, sizeof(path), vcinstalldir, "Auxiliary\\Build\\vcvars64.bat");
-        if (file_exists(path)) {
-            snprintf(out, out_size, "%s", path);
-            return 1;
-        }
+    if (vcinstalldir && *vcinstalldir &&
+        join_path(path, sizeof(path), vcinstalldir, "Auxiliary\\Build\\vcvars64.bat") &&
+        file_exists(path)) {
+        if (strlen(path) >= out_size)
+            return 0;
+        memcpy(out, path, strlen(path) + 1);
+        return 1;
     }
 
     const char *vsinstalldir = getenv("VSINSTALLDIR");
-    if (vsinstalldir && *vsinstalldir) {
-        join_path(path, sizeof(path), vsinstalldir, "VC\\Auxiliary\\Build\\vcvars64.bat");
-        if (file_exists(path)) {
-            snprintf(out, out_size, "%s", path);
-            return 1;
-        }
+    if (vsinstalldir && *vsinstalldir &&
+        join_path(path, sizeof(path), vsinstalldir, "VC\\Auxiliary\\Build\\vcvars64.bat") &&
+        file_exists(path)) {
+        if (strlen(path) >= out_size)
+            return 0;
+        memcpy(out, path, strlen(path) + 1);
+        return 1;
     }
 
     const char *pf86 = getenv("ProgramFiles(x86)");
     char vswhere[PATH_BUF];
+    int have_vswhere = 0;
     if (pf86 && *pf86)
-        join_path(vswhere, sizeof(vswhere), pf86,
-                  "Microsoft Visual Studio\\Installer\\vswhere.exe");
-    else
+        have_vswhere = join_path(vswhere, sizeof(vswhere), pf86,
+                                 "Microsoft Visual Studio\\Installer\\vswhere.exe");
+    if (!have_vswhere)
         snprintf(vswhere, sizeof(vswhere),
                  "C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe");
 
@@ -261,7 +309,11 @@ static int find_vcvars(const char *probe_file, const char *result_file,
 
     /* call 是 cmd 内置命令，CreateProcess 不会像 system() 那样自动套一层 cmd */
     char cmd[PATH_BUF * 2];
-    snprintf(cmd, sizeof(cmd), "cmd.exe /c call \"%s\"", probe_file);
+    int cn = snprintf(cmd, sizeof(cmd), "cmd.exe /c call \"%s\"", probe_file);
+    if (cn < 0 || (size_t)cn >= sizeof(cmd)) {
+        delete_file_retry(probe_file);
+        return 0;
+    }
     int rc = run_with_timeout(cmd, VSWHERE_TIMEOUT_MS, NULL);
     delete_file_retry(probe_file);
 
@@ -269,8 +321,9 @@ static int find_vcvars(const char *probe_file, const char *result_file,
         char *content = read_file(result_file);
         if (content) {
             trim(content);
-            if (*content && file_exists(content)) {
-                snprintf(out, out_size, "%s", content);
+            size_t clen = strlen(content);
+            if (*content && clen < out_size && file_exists(content)) {
+                memcpy(out, content, clen + 1);
                 free(content);
                 delete_file_retry(result_file);
                 return 1;
@@ -286,14 +339,16 @@ static int find_tatum_tool(const char *env_name, const char *exe_name,
                            const char *sibling_hint, char *out, size_t out_size) {
     const char *env = getenv(env_name);
     if (env && *env && file_exists(env)) {
-        snprintf(out, out_size, "%s", env);
+        size_t elen = strlen(env);
+        if (elen >= out_size)
+            return 0;
+        memcpy(out, env, elen + 1);
         return 1;
     }
     if (sibling_hint && *sibling_hint) {
         char dir[PATH_BUF];
-        path_dirname(sibling_hint, dir, sizeof(dir));
-        join_path(out, out_size, dir, exe_name);
-        if (file_exists(out))
+        if (path_dirname(sibling_hint, dir, sizeof(dir)) &&
+            join_path(out, out_size, dir, exe_name) && file_exists(out))
             return 1;
     }
     /* 优先级：ENV > sibling > PATH > 相对开发目录（优先 Ninja 单配置 build/release/bin） */
@@ -313,9 +368,11 @@ static int find_tatum_tool(const char *env_name, const char *exe_name,
     };
     for (int i = 0; i < (int)(sizeof(rel_dirs) / sizeof(rel_dirs[0])); i++) {
         char cand[PATH_BUF];
-        join_path(cand, sizeof(cand), rel_dirs[i], exe_name);
+        if (!join_path(cand, sizeof(cand), rel_dirs[i], exe_name))
+            continue;
         if (file_exists(cand)) {
-            to_abs_path(cand, out, out_size);
+            if (!to_abs_path(cand, out, out_size))
+                continue;
             return 1;
         }
     }
@@ -410,10 +467,19 @@ int masm_assemble_link_many(const char **asm_files, int asm_count, const char *e
     /* ml64/link 的中间文件全部放在输出可执行文件目录下的独立临时工作目录里，
      * 且所有路径先转成绝对路径，这样既不会污染源码目录，批处理也能在任意
      * 工作目录下运行 */
-    to_abs_path(exe_name, exe_abs, sizeof(exe_abs));
-    path_dirname(exe_abs, exe_dir, sizeof(exe_dir));
+    if (!to_abs_path(exe_name, exe_abs, sizeof(exe_abs))) {
+        report_path_too_long("output file path", strlen(exe_name), sizeof(exe_abs));
+        return 1;
+    }
+    if (!path_dirname(exe_abs, exe_dir, sizeof(exe_dir))) {
+        report_path_too_long("output directory path", strlen(exe_abs), sizeof(exe_dir));
+        return 1;
+    }
 
-    if (!make_work_dir(exe_dir, work_dir, sizeof(work_dir))) {
+    int mk = make_work_dir(exe_dir, work_dir, sizeof(work_dir));
+    if (mk < 0)
+        return 1;
+    if (mk == 0) {
         fprintf(stderr,
                 "error: cannot create temporary MASM working directory under '%s'\n",
                 exe_dir);
@@ -432,21 +498,42 @@ int masm_assemble_link_many(const char **asm_files, int asm_count, const char *e
         asm_abs[i] = (char *)malloc(PATH_BUF);
         obj_files[i] = (char *)malloc(PATH_BUF);
         if (!asm_abs[i] || !obj_files[i]) {
-            for (int j = 0; j <= i; j++) { free(asm_abs[j]); free(obj_files[j]); }
-            free(asm_abs);
-            free(obj_files);
-            remove_work_dir(work_dir);
+            free_unit_paths(asm_abs, obj_files, asm_count, work_dir);
             return 1;
         }
-        to_abs_path(asm_files[i], asm_abs[i], PATH_BUF);
         char obj_name[64];
         snprintf(obj_name, sizeof(obj_name), "mod_%d.obj", i);
-        join_path(obj_files[i], PATH_BUF, work_dir, obj_name);
+        if (!to_abs_path(asm_files[i], asm_abs[i], PATH_BUF)) {
+            report_path_too_long("assembly file path", strlen(asm_files[i]), PATH_BUF);
+            free_unit_paths(asm_abs, obj_files, asm_count, work_dir);
+            return 1;
+        }
+        if (!join_path(obj_files[i], PATH_BUF, work_dir, obj_name)) {
+            report_path_too_long("object file path",
+                                 strlen(work_dir) + 1 + strlen(obj_name), PATH_BUF);
+            free_unit_paths(asm_abs, obj_files, asm_count, work_dir);
+            return 1;
+        }
     }
 
-    join_path(bat_file, sizeof(bat_file), work_dir, "build.bat");
-    join_path(probe_file, sizeof(probe_file), work_dir, "probe.bat");
-    join_path(result_file, sizeof(result_file), work_dir, "vswhere.txt");
+    if (!join_path(bat_file, sizeof(bat_file), work_dir, "build.bat")) {
+        report_path_too_long("MASM build script path", strlen(work_dir) + 1 + 9,
+                             sizeof(bat_file));
+        free_unit_paths(asm_abs, obj_files, asm_count, work_dir);
+        return 1;
+    }
+    if (!join_path(probe_file, sizeof(probe_file), work_dir, "probe.bat")) {
+        report_path_too_long("MASM probe script path", strlen(work_dir) + 1 + 9,
+                             sizeof(probe_file));
+        free_unit_paths(asm_abs, obj_files, asm_count, work_dir);
+        return 1;
+    }
+    if (!join_path(result_file, sizeof(result_file), work_dir, "vswhere.txt")) {
+        report_path_too_long("MASM probe result path", strlen(work_dir) + 1 + 11,
+                             sizeof(result_file));
+        free_unit_paths(asm_abs, obj_files, asm_count, work_dir);
+        return 1;
+    }
 
     const char *tc = getenv("MATUM_TOOLCHAIN");
     int script_ok = 0;
@@ -511,14 +598,20 @@ int masm_assemble_link_many(const char **asm_files, int asm_count, const char *e
         return 1;
     }
 
+    char cmd[PATH_BUF * 2];
+    int cn = snprintf(cmd, sizeof(cmd), "cmd.exe /c call \"%s\"", bat_file);
+    if (cn < 0 || (size_t)cn >= sizeof(cmd)) {
+        report_path_too_long("MASM command line", strlen(bat_file) + 18, sizeof(cmd));
+        remove_work_dir(work_dir);
+        return 1;
+    }
+
     char *old_tmp = _strdup(getenv("TMP") ? getenv("TMP") : "");
     char *old_temp = _strdup(getenv("TEMP") ? getenv("TEMP") : "");
     _putenv_s("TMP", work_dir);
     _putenv_s("TEMP", work_dir);
     _putenv_s("TMPDIR", work_dir);
 
-    char cmd[PATH_BUF * 2];
-    snprintf(cmd, sizeof(cmd), "cmd.exe /c call \"%s\"", bat_file);
     unsigned long timeout = masm_timeout_ms();
     int timed_out = 0;
     int ret = run_with_timeout(cmd, timeout, &timed_out);
@@ -558,8 +651,14 @@ int masm_assemble_freestanding(const char *asm_file, const char *out_file) {
 
     char asm_abs[PATH_BUF];
     char out_abs[PATH_BUF];
-    to_abs_path(asm_file, asm_abs, sizeof(asm_abs));
-    to_abs_path(out_file, out_abs, sizeof(out_abs));
+    if (!to_abs_path(asm_file, asm_abs, sizeof(asm_abs))) {
+        report_path_too_long("assembly file path", strlen(asm_file), sizeof(asm_abs));
+        return 1;
+    }
+    if (!to_abs_path(out_file, out_abs, sizeof(out_abs))) {
+        report_path_too_long("output file path", strlen(out_file), sizeof(out_abs));
+        return 1;
+    }
 
     const char *fmt = "win64";
     if (ends_with_ci(out_abs, ".bin"))
@@ -572,9 +671,14 @@ int masm_assemble_freestanding(const char *asm_file, const char *out_file) {
                 tatum_exe, fmt, out_abs);
 
     char cmd[PATH_BUF * 3];
-    snprintf(cmd, sizeof(cmd),
-             "\"%s\" --syntax=masm -f %s -o \"%s\" \"%s\"",
-             tatum_exe, fmt, out_abs, asm_abs);
+    int cn = snprintf(cmd, sizeof(cmd),
+                      "\"%s\" --syntax=masm -f %s -o \"%s\" \"%s\"",
+                      tatum_exe, fmt, out_abs, asm_abs);
+    if (cn < 0 || (size_t)cn >= sizeof(cmd)) {
+        report_path_too_long("tatum command line", cn < 0 ? 0 : (size_t)cn,
+                             sizeof(cmd));
+        return 1;
+    }
 
     unsigned long timeout = masm_timeout_ms();
     int timed_out = 0;
@@ -598,9 +702,22 @@ int masm_assemble_win64_tatum(const char *asm_file, const char *out_file) {
         fprintf(stderr, "error: tatum.exe not found (set MATUM_TATUM or add to PATH)\n");
         return 1;
     }
-    to_abs_path(asm_file, asm_abs, sizeof(asm_abs));
-    to_abs_path(out_file, out_abs, sizeof(out_abs));
-    snprintf(cmd, sizeof(cmd), "\"%s\" --syntax=tatum -f win64 -o \"%s\" \"%s\"", tool, out_abs, asm_abs);
+    if (!to_abs_path(asm_file, asm_abs, sizeof(asm_abs))) {
+        report_path_too_long("assembly file path", strlen(asm_file), sizeof(asm_abs));
+        return 1;
+    }
+    if (!to_abs_path(out_file, out_abs, sizeof(out_abs))) {
+        report_path_too_long("output file path", strlen(out_file), sizeof(out_abs));
+        return 1;
+    }
+    int cn = snprintf(cmd, sizeof(cmd),
+                      "\"%s\" --syntax=tatum -f win64 -o \"%s\" \"%s\"", tool,
+                      out_abs, asm_abs);
+    if (cn < 0 || (size_t)cn >= sizeof(cmd)) {
+        report_path_too_long("tatum command line", cn < 0 ? 0 : (size_t)cn,
+                             sizeof(cmd));
+        return 1;
+    }
     int timed_out = 0;
     int ret = run_with_timeout(cmd, masm_timeout_ms(), &timed_out);
     if (timed_out) fprintf(stderr, "error: tatum assembly timed out\n");
@@ -613,10 +730,23 @@ int masm_link_static_kex(const char *obj_file, const char *out_file) {
         fprintf(stderr, "error: tatum-link.exe not found (set MATUM_TATUM_LINK or add to PATH)\n");
         return 1;
     }
-    to_abs_path(obj_file, obj_abs, sizeof(obj_abs));
-    to_abs_path(out_file, out_abs, sizeof(out_abs));
-    snprintf(cmd, sizeof(cmd), "\"%s\" --target=kex --image-base=0x8000000000 -e _start -o \"%s\" \"%s\"",
-             tool, out_abs, obj_abs);
+    if (!to_abs_path(obj_file, obj_abs, sizeof(obj_abs))) {
+        report_path_too_long("object file path", strlen(obj_file), sizeof(obj_abs));
+        return 1;
+    }
+    if (!to_abs_path(out_file, out_abs, sizeof(out_abs))) {
+        report_path_too_long("output file path", strlen(out_file), sizeof(out_abs));
+        return 1;
+    }
+    int cn = snprintf(cmd, sizeof(cmd),
+                      "\"%s\" --target=kex --image-base=0x8000000000 -e _start "
+                      "-o \"%s\" \"%s\"",
+                      tool, out_abs, obj_abs);
+    if (cn < 0 || (size_t)cn >= sizeof(cmd)) {
+        report_path_too_long("tatum-link command line", cn < 0 ? 0 : (size_t)cn,
+                             sizeof(cmd));
+        return 1;
+    }
     int timed_out = 0;
     int ret = run_with_timeout(cmd, masm_timeout_ms(), &timed_out);
     if (timed_out) fprintf(stderr, "error: Tatum KEX link timed out\n");

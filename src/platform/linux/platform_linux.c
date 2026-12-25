@@ -40,22 +40,23 @@ int platform_assemble_freestanding(const char *asm_file, const char *out_file) {
     return linux_assemble_freestanding(asm_file, out_file);
 }
 
-const char *platform_default_exe_name(const char *input_file) {
-    static char name[512];
+int platform_default_exe_name(const char *input_file, char *out, size_t out_cap,
+                              size_t *needed) {
     const char *basename = strrchr(input_file, '/');
-    if (!basename) basename = input_file;
-    else basename++;
+    if (!basename)
+        basename = input_file;
+    else
+        basename++;
 
     const char *ext = strrchr(basename, '.');
-    if (ext) {
-        size_t len = (size_t)(ext - basename);
-        if (len >= sizeof(name)) len = sizeof(name) - 1;
-        memcpy(name, basename, len);
-        name[len] = '\0';
-    } else {
-        snprintf(name, sizeof(name), "%s", basename);
-    }
-    return name;
+    size_t base_len = ext ? (size_t)(ext - basename) : strlen(basename);
+    if (needed)
+        *needed = base_len;
+    if (base_len >= out_cap)
+        return 0;
+    memcpy(out, basename, base_len);
+    out[base_len] = '\0';
+    return 1;
 }
 
 CodegenTarget platform_codegen_target(void) {
@@ -110,9 +111,18 @@ int platform_file_sync(FILE *f) {
     return fsync(fileno(f));
 }
 
+/* 拼接 "<dir>/<name>" 进 PLAT_PATH_MAX 缓冲；超限返回 0，不截断（BUG-050 / TC-0150）。 */
+static int plat_path_join(char *out, size_t out_size, const char *dir, const char *name) {
+    int n = snprintf(out, out_size, "%s/%s", dir, name);
+    return n >= 0 && (size_t)n < out_size;
+}
+
 int platform_mkdir_p(const char *path) {
     char tmp[PLAT_PATH_MAX];
-    snprintf(tmp, sizeof(tmp), "%s", path);
+    size_t path_len = strlen(path);
+    if (path_len >= sizeof(tmp))
+        return 0;
+    memcpy(tmp, path, path_len + 1);
     for (char *p = tmp; *p; p++) {
         if (*p == '/' || *p == '\\') {
             char saved = *p;
@@ -180,8 +190,11 @@ int platform_copy_tree(const char *src_dir, const char *dst_dir) {
             continue;
 
         char src[PLAT_PATH_MAX], dst[PLAT_PATH_MAX];
-        snprintf(src, sizeof(src), "%s/%s", src_dir, name);
-        snprintf(dst, sizeof(dst), "%s/%s", dst_dir, name);
+        if (!plat_path_join(src, sizeof(src), src_dir, name) ||
+            !plat_path_join(dst, sizeof(dst), dst_dir, name)) {
+            ok = 0;
+            break;
+        }
 
         struct stat st;
         if (lstat(src, &st) != 0) {
@@ -217,7 +230,8 @@ void platform_remove_tree(const char *path) {
         if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
             continue;
         char full[PLAT_PATH_MAX];
-        snprintf(full, sizeof(full), "%s/%s", path, name);
+        if (!plat_path_join(full, sizeof(full), path, name))
+            continue;
         struct stat st;
         if (lstat(full, &st) != 0)
             continue;
@@ -235,13 +249,17 @@ int platform_list_dir(const char *abs_dir, PlatformDirFn cb, void *ctx) {
     if (!d)
         return 0;
 
+    int ok = 1;
     struct dirent *ent;
     while ((ent = readdir(d)) != NULL) {
         const char *name = ent->d_name;
         if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
             continue;
         char full[PLAT_PATH_MAX];
-        snprintf(full, sizeof(full), "%s/%s", abs_dir, name);
+        if (!plat_path_join(full, sizeof(full), abs_dir, name)) {
+            ok = 0;
+            break;
+        }
         struct stat st;
         if (lstat(full, &st) != 0)
             continue;
@@ -252,7 +270,7 @@ int platform_list_dir(const char *abs_dir, PlatformDirFn cb, void *ctx) {
     }
 
     closedir(d);
-    return 1;
+    return ok;
 }
 
 int platform_pid(void) {

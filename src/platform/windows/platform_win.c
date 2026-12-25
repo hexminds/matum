@@ -32,24 +32,27 @@ int platform_assemble_freestanding(const char *asm_file, const char *out_file) {
     return masm_assemble_freestanding(asm_file, out_file);
 }
 
-const char *platform_default_exe_name(const char *input_file) {
-    static char name[512];
+int platform_default_exe_name(const char *input_file, char *out, size_t out_cap,
+                              size_t *needed) {
     const char *basename = strrchr(input_file, '/');
-    if (!basename) basename = strrchr(input_file, '\\');
-    if (!basename) basename = input_file;
-    else basename++;
+    const char *bs2 = strrchr(input_file, '\\');
+    if (!basename || (bs2 && bs2 > basename))
+        basename = bs2;
+    if (!basename)
+        basename = input_file;
+    else
+        basename++;
 
     const char *ext = strrchr(basename, '.');
-    if (ext) {
-        size_t len = (size_t)(ext - basename);
-        if (len >= sizeof(name)) len = sizeof(name) - 5;
-        memcpy(name, basename, len);
-        name[len] = '\0';
-    } else {
-        snprintf(name, sizeof(name), "%s", basename);
-    }
-    strcat(name, ".exe");
-    return name;
+    size_t base_len = ext ? (size_t)(ext - basename) : strlen(basename);
+    size_t need = base_len + 4; /* ".exe" */
+    if (needed)
+        *needed = need;
+    if (need >= out_cap)
+        return 0;
+    memcpy(out, basename, base_len);
+    memcpy(out + base_len, ".exe", 5);
+    return 1;
 }
 
 CodegenTarget platform_codegen_target(void) {
@@ -108,9 +111,18 @@ int platform_file_sync(FILE *f) {
     return FlushFileBuffers((HANDLE)handle) ? 0 : -1;
 }
 
+/* 拼接 "<dir>\<name>" 进 PLAT_PATH_MAX 缓冲；超限返回 0，不截断（BUG-050 / TC-0150）。 */
+static int plat_path_join(char *out, size_t out_size, const char *dir, const char *name) {
+    int n = snprintf(out, out_size, "%s\\%s", dir, name);
+    return n >= 0 && (size_t)n < out_size;
+}
+
 int platform_mkdir_p(const char *path) {
     char tmp[PLAT_PATH_MAX];
-    snprintf(tmp, sizeof(tmp), "%s", path);
+    size_t path_len = strlen(path);
+    if (path_len >= sizeof(tmp))
+        return 0;
+    memcpy(tmp, path, path_len + 1);
     char *p = tmp;
     /* 跳过驱动器盘符（如 "C:" / "C:\"）：裸盘符不是可创建目录。 */
     if (tmp[0] && tmp[1] == ':') {
@@ -172,7 +184,8 @@ static int copy_file_bin(const char *src, const char *dst) {
 
 int platform_copy_tree(const char *src_dir, const char *dst_dir) {
     char pattern[PLAT_PATH_MAX];
-    snprintf(pattern, sizeof(pattern), "%s\\*", src_dir);
+    if (!plat_path_join(pattern, sizeof(pattern), src_dir, "*"))
+        return 0;
 
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(pattern, &fd);
@@ -188,8 +201,11 @@ int platform_copy_tree(const char *src_dir, const char *dst_dir) {
             continue;
 
         char src[PLAT_PATH_MAX], dst[PLAT_PATH_MAX];
-        snprintf(src, sizeof(src), "%s\\%s", src_dir, name);
-        snprintf(dst, sizeof(dst), "%s\\%s", dst_dir, name);
+        if (!plat_path_join(src, sizeof(src), src_dir, name) ||
+            !plat_path_join(dst, sizeof(dst), dst_dir, name)) {
+            ok = 0;
+            break;
+        }
 
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
             continue;
@@ -212,7 +228,10 @@ int platform_copy_tree(const char *src_dir, const char *dst_dir) {
 
 void platform_remove_tree(const char *path) {
     char pattern[PLAT_PATH_MAX];
-    snprintf(pattern, sizeof(pattern), "%s\\*", path);
+    if (!plat_path_join(pattern, sizeof(pattern), path, "*")) {
+        RemoveDirectoryA(path);
+        return;
+    }
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(pattern, &fd);
     if (h == INVALID_HANDLE_VALUE) {
@@ -224,7 +243,8 @@ void platform_remove_tree(const char *path) {
         if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
             continue;
         char full[PLAT_PATH_MAX];
-        snprintf(full, sizeof(full), "%s\\%s", path, name);
+        if (!plat_path_join(full, sizeof(full), path, name))
+            continue;
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
             platform_remove_tree(full);
         else
@@ -236,13 +256,15 @@ void platform_remove_tree(const char *path) {
 
 int platform_list_dir(const char *abs_dir, PlatformDirFn cb, void *ctx) {
     char pattern[PLAT_PATH_MAX];
-    snprintf(pattern, sizeof(pattern), "%s\\*", abs_dir);
+    if (!plat_path_join(pattern, sizeof(pattern), abs_dir, "*"))
+        return 0;
 
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(pattern, &fd);
     if (h == INVALID_HANDLE_VALUE)
         return 0;
 
+    int ok = 1;
     do {
         const char *name = fd.cFileName;
         if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
@@ -254,7 +276,7 @@ int platform_list_dir(const char *abs_dir, PlatformDirFn cb, void *ctx) {
     } while (FindNextFileA(h, &fd));
 
     FindClose(h);
-    return 1;
+    return ok;
 }
 
 int platform_pid(void) {
