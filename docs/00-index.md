@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.46
+version: 0.47
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -99,6 +99,7 @@ source_of_truth: true
 | [ADR-0047](./adr/0047-extern-data-and-linker-symbols.md) | 外部数据符号声明（`extern let`）与未来链接模型演进（Accepted，L2；S1+S4 已由 TC-0162 双前端同卡落地） |
 | [ADR-0048](./adr/0048-aggregate-payload-match-and-question-mark.md) | Result 推广扩展：聚合负载的绑定、聚合臂结果与 `?` 传播（Accepted，L2，TC-0153） |
 | [ADR-0049](./adr/0049-packed-align-and-default-layout.md) | 显式布局属性（`#[packed]`、`#[align(N)]`）、统一裸 struct 默认布局与存储地址对齐承诺（Accepted，L2，TC-0161） |
+| [ADR-0050](./adr/0050-i128-u128.md) | i128 / u128 整数类型支持（Proposed，待用户批准，L3） |
 
 ### 3.2 计划与状态
 
@@ -153,7 +154,7 @@ source_of_truth: true
 ---
 title: 文档标题              # 必填，人类可读
 doc_id: REQ                  # 必填，全局唯一；ADR 用 adr_id: ADR-0001
-version: 0.2                 # 必填，major.minor；实质修改恰好 +0.1
+version: 0.1                 # 必填，major.minor；实质修改恰好 +0.1
 status: Accepted             # 必填；Draft | Accepted | Deprecated（ADR 另有 Proposed | Superseded | Rejected）
 owner: funnyddq              # 必填，责任人
 last_reviewed: 2026-11-17    # 必填，YYYY-MM-DD，升版时同步更新
@@ -170,7 +171,7 @@ source_of_truth: true        # 必填；true = 该类事实的权威出处，fal
 ## 5. 新增文档的登记流程
 
 1. 判断归属：主干（占空缺编号）/ `adr/` / `plan/` / `process/` / `design/` / `implementation/` / `reference/`。
-2. 加 frontmatter，`version: 0.1`，`last_reviewed` 写当天。
+2. 加 frontmatter，`version: 0.153`，`last_reviewed` 写当天。
 3. 在**本文件对应表格**里加一行链接（漏了 `check_docs.py` 会报「未登记」）。
 4. 若引入新的 ID 类别（如 `GAP-xx`），同步 `tools/check_docs.py` 的校验规则并跑 `--selftest`。
 5. 跑 `python tools/check_docs.py` 与 `python tools/doc_version.py --check` 双绿。
