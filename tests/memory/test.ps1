@@ -56,6 +56,18 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "3"
     }
+    @{
+        Name     = "memory/test_utf8_primitives"
+        File     = "tests/memory/test_utf8_primitives.mtm"
+        Type     = "run"
+        ExpectOutput = "1`n1`n1`n0`n0`n1`n1`n0`n1`n1`n2`n2`n3`n3`n4`n4`n0`n0`n1`n65`n2`n195`n169`n3`n228`n189`n160`n4`n240`n159`n152`n128`n-1`n-1`n-1`n-1`n-1`n0`n65`n1`n20320`n4`n128512`n8`n0`n8`n0`n0`n0`n0`n0`n0`n0`n8`n9`n0`n0`n660001`n203210004`n1285130008`n655340008`n655340001`n655340002`n655340003`n655340002`n655340002`n660003`n655340003`n655340002`n655340001`n655340001`n655340001`n8`n3`n1"
+    }
+    @{
+        Name     = "memory/test_utf8_views"
+        File     = "tests/memory/test_utf8_views.mtm"
+        Type     = "run"
+        ExpectOutput = "1`n1`n0`n0`n1`n0`n0`n0`n1`n0`n3`n0`n1`n1`n1`n0`n0`n0`n1`n1`n1`n0`n0`n0`n1`n1`n1`n0`n0`n1`n1`n0`n1`n3`n7`n5`n-1`n-1`n7`n-1`n-1`n1`n4`n0`n-1`n-1`n-1`n1`n0`n8`n-1`n-1`n-1"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Memory Kernel"

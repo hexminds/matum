@@ -1,0 +1,107 @@
+// tests/memory/test_utf8_views.mtm — TC-0152 T1a Str 视图：字符边界 / 字符计数 /
+// 前缀后缀 / 相等 / 字节与子串检索（零堆，仅 core + memory）。
+import "core";
+import "memory";
+
+unsafe function main(): i32 {
+    let v: byte[8];
+    v[0] = 0x41;   // A
+    v[1] = 0xE4;   // 你 3 字节
+    v[2] = 0xBD;
+    v[3] = 0xA0;
+    v[4] = 0xF0;   // 😀 4 字节
+    v[5] = 0x9F;
+    v[6] = 0x98;
+    v[7] = 0x80;
+    let s: Str;
+    s.ptr = address(v[0]);
+    s.length = 8;
+
+    // is_char_boundary：0/1/4/8 是边界，9 越界
+    print(is_char_boundary(s, 0));
+    print(is_char_boundary(s, 1));
+    print(is_char_boundary(s, 2));
+    print(is_char_boundary(s, 3));
+    print(is_char_boundary(s, 4));
+    print(is_char_boundary(s, 5));
+    print(is_char_boundary(s, 6));
+    print(is_char_boundary(s, 7));
+    print(is_char_boundary(s, 8));
+    print(is_char_boundary(s, 9));
+
+    // str_len_chars
+    print(cast(i32, str_len_chars(s)));
+    let empty: Str;
+    empty.ptr = null;
+    empty.length = 0;
+    print(cast(i32, str_len_chars(empty)));
+    print(is_char_boundary(empty, 0));
+
+    // 子视图：A / A你 / 你 / 😀
+    let a: Str;
+    a.ptr = address(v[0]);
+    a.length = 1;
+    let a_ni: Str;
+    a_ni.ptr = address(v[0]);
+    a_ni.length = 4;
+    let ni: Str;
+    ni.ptr = address(v[1]);
+    ni.length = 3;
+    let emoji: Str;
+    emoji.ptr = address(v[4]);
+    emoji.length = 4;
+    let long9: Str;
+    long9.ptr = address(v[0]);
+    long9.length = 9;
+
+    // str_starts_with
+    print(str_starts_with(s, a));
+    print(str_starts_with(s, a_ni));
+    print(str_starts_with(s, ni));
+    print(str_starts_with(s, emoji));
+    print(str_starts_with(s, long9));
+    print(str_starts_with(s, empty));
+    print(str_starts_with(s, s));
+
+    // str_ends_with
+    print(str_ends_with(s, emoji));
+    print(str_ends_with(s, ni));
+    print(str_ends_with(s, a));
+    print(str_ends_with(s, long9));
+    print(str_ends_with(s, empty));
+    print(str_ends_with(s, s));
+
+    // str_eq
+    print(str_eq(s, s));
+    print(str_eq(s, a));
+    print(str_eq(a, empty));
+    print(str_eq(empty, empty));
+    print(str_eq(a_ni, a_ni));
+
+    // str_find_byte
+    print(cast(i32, str_find_byte(s, cast(byte, 0x41), 0)));
+    print(cast(i32, str_find_byte(s, cast(byte, 0xE4), 0)));
+    print(cast(i32, str_find_byte(s, cast(byte, 0xA0), 0)));
+    print(cast(i32, str_find_byte(s, cast(byte, 0x80), 0)));
+    print(cast(i32, str_find_byte(s, cast(byte, 0x9F), 0)));
+    print(cast(i32, str_find_byte(s, cast(byte, 0x5A), 0)));
+    print(cast(i32, str_find_byte(s, cast(byte, 0x41), 1)));
+    print(cast(i32, str_find_byte(s, cast(byte, 0x80), 7)));
+    print(cast(i32, str_find_byte(s, cast(byte, 0x80), 8)));
+    print(cast(i32, str_find_byte(s, cast(byte, 0x41), 9)));
+
+    // str_find_str
+    print(cast(i32, str_find_str(s, ni, 0)));
+    print(cast(i32, str_find_str(s, emoji, 0)));
+    print(cast(i32, str_find_str(s, a, 0)));
+    print(cast(i32, str_find_str(s, a, 1)));
+    print(cast(i32, str_find_str(s, ni, 2)));
+    print(cast(i32, str_find_str(s, a, 8)));
+    print(cast(i32, str_find_str(s, ni, 1)));
+    print(cast(i32, str_find_str(s, empty, 0)));
+    print(cast(i32, str_find_str(s, empty, 8)));
+    print(cast(i32, str_find_str(s, empty, 9)));
+    print(cast(i32, str_find_str(s, long9, 0)));
+    print(cast(i32, str_find_str(s, a, 9)));
+    return 0;
+}

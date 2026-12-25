@@ -57,6 +57,7 @@
 | TC-0149 | 修复 BUG-049：main.c 构建产物输出路径与派生默认名改为检长诊断 | L2 | Done |
 | TC-0150 | 修复 BUG-050：平台层默认产物名与内部路径拼接改为检长诊断 | L2 | Done |
 | TC-0151 | 方案 A：main.c 的 OS 路径失败点追加 Windows MAX_PATH 提示（BUG-051） | L2 | Done |
+| TC-0152 | T1a：core.memory 零堆 UTF-8 原语集（标量负载部分） | L2 | Done |
 
 ## T-16 分隔符切片依赖顺序
 

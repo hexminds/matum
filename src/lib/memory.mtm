@@ -13,6 +13,8 @@
 
 module core.memory;
 
+import "core";
+
 // ---- platform C runtime (byte operations) ----
 
 extern function memcpy(destination: pointer(byte), source: pointer(byte),
@@ -27,14 +29,14 @@ extern function memcmp(left: pointer(byte), right: pointer(byte),
 // ---- usize overflow checks (64-bit unsigned arithmetic) ----
 
 // True if a + b wraps around 2^64.
-function usize_add_overflow(a: usize, b: usize): bool {
+export function usize_add_overflow(a: usize, b: usize): bool {
     let s: usize = a + b;
     return s < a;
 }
 
 // True if a * b wraps around 2^64. The wrapped product divided back by a
 // no longer yields b exactly when overflow occurred.
-function usize_mul_overflow(a: usize, b: usize): bool {
+export function usize_mul_overflow(a: usize, b: usize): bool {
     if (a == 0 || b == 0) { return 0; }
     let m: usize = a * b;
     return m / a != b;
@@ -43,25 +45,25 @@ function usize_mul_overflow(a: usize, b: usize): bool {
 // ---- L2: byte operations (zero-length-safe wrappers) ----
 // Non-zero lengths require valid pointers to accessible memory.
 
-unsafe function memory_copy(destination: pointer(byte), source: pointer(byte),
+export unsafe function memory_copy(destination: pointer(byte), source: pointer(byte),
                      length: usize): pointer(byte) {
     if (length == 0) { return destination; }
     return memcpy(destination, source, length);
 }
 
-unsafe function memory_move(destination: pointer(byte), source: pointer(byte),
+export unsafe function memory_move(destination: pointer(byte), source: pointer(byte),
                      length: usize): pointer(byte) {
     if (length == 0) { return destination; }
     return memmove(destination, source, length);
 }
 
-unsafe function memory_set(destination: pointer(byte), value: int,
+export unsafe function memory_set(destination: pointer(byte), value: int,
                     length: usize): pointer(byte) {
     if (length == 0) { return destination; }
     return memset(destination, value, length);
 }
 
-unsafe function memory_compare(left: pointer(byte), right: pointer(byte),
+export unsafe function memory_compare(left: pointer(byte), right: pointer(byte),
                         length: usize): int {
     if (length == 0) { return 0; }
     return memcmp(left, right, length);
@@ -85,3 +87,397 @@ struct Str {
 struct CStr {
     ptr: pointer(byte);
 }
+
+// ---- core UTF-8 primitives (zero heap; TC-0152 / plan T1a) ----
+//
+// Strict RFC 3629 validation/decoding rules (shared with utf8_validate):
+// reject overlong encodings, UTF-16 surrogates U+D800..U+DFFF, code points
+// above U+10FFFF, truncated sequences and isolated continuation bytes.
+// `Str` views are borrowed raw pointers; every function that dereferences
+// `Str.ptr` is `unsafe` (ADR-0032). No function here allocates.
+
+// Strict UTF-8 validation (moved down from alloc.buffer so core stays
+// heap-free). Returns Ok(n) when p[0..n) is valid UTF-8, otherwise
+// Err(StringError::INVALID_UTF8) and stores the first bad byte offset
+// through error_offset (when non-null). n == 0 with p == null is valid.
+export unsafe function utf8_validate(p: pointer(byte), n: usize,
+                       error_offset: pointer(usize)): Result(usize, StringError) {
+    if (n != 0 && p == null) { return Result::Err(StringError::INVALID_ARGUMENT); }
+
+    let i: usize = 0;
+    while (i < n) {
+        let b0: int = dereference(p + i);
+
+        if (b0 <= 127) {                        // 0x00..0x7F ASCII
+            i = i + 1;
+            continue;
+        }
+
+        if (b0 >= 194 && b0 <= 223) {           // 0xC2..0xDF: 2-byte lead
+            if (i + 1 < n) {
+                let b1: int = dereference(p + i + 1);
+                if (b1 >= 128 && b1 < 192) {
+                    i = i + 2;
+                    continue;
+                }
+            }
+            if (error_offset != null) { dereference(error_offset) = i; }
+            return Result::Err(StringError::INVALID_UTF8);
+        }
+
+        if (b0 >= 224 && b0 <= 239) {           // 0xE0..0xEF: 3-byte lead
+            if (i + 2 >= n) {
+                if (error_offset != null) { dereference(error_offset) = i; }
+                return Result::Err(StringError::INVALID_UTF8);
+            }
+            let b1: int = dereference(p + i + 1);
+            let b2: int = dereference(p + i + 2);
+            if (b1 < 128 || b1 >= 192 || b2 < 128 || b2 >= 192) {
+                if (error_offset != null) { dereference(error_offset) = i; }
+                return Result::Err(StringError::INVALID_UTF8);
+            }
+            if ((b0 == 224 && b1 < 160) ||      // overlong
+                (b0 == 237 && b1 >= 160)) {     // UTF-16 surrogate
+                if (error_offset != null) { dereference(error_offset) = i; }
+                return Result::Err(StringError::INVALID_UTF8);
+            }
+            i = i + 3;
+            continue;
+        }
+
+        if (b0 >= 240 && b0 <= 244) {           // 0xF0..0xF4: 4-byte lead
+            if (i + 3 >= n) {
+                if (error_offset != null) { dereference(error_offset) = i; }
+                return Result::Err(StringError::INVALID_UTF8);
+            }
+            let b1: int = dereference(p + i + 1);
+            let b2: int = dereference(p + i + 2);
+            let b3: int = dereference(p + i + 3);
+            if (b1 < 128 || b1 >= 192 || b2 < 128 || b2 >= 192 ||
+                b3 < 128 || b3 >= 192) {
+                if (error_offset != null) { dereference(error_offset) = i; }
+                return Result::Err(StringError::INVALID_UTF8);
+            }
+            if ((b0 == 240 && b1 < 144) ||      // overlong
+                (b0 == 244 && b1 > 143)) {      // above U+10FFFF
+                if (error_offset != null) { dereference(error_offset) = i; }
+                return Result::Err(StringError::INVALID_UTF8);
+            }
+            i = i + 4;
+            continue;
+        }
+
+        // 0x80..0xC1 and 0xF5..0xFF can never start a valid sequence.
+        if (error_offset != null) { dereference(error_offset) = i; }
+        return Result::Err(StringError::INVALID_UTF8);
+    }
+    return Result::Ok(n);
+}
+
+// True when cp is a Unicode scalar value: 0..=D7FF or E000..=10FFFF.
+export function is_valid_scalar(cp: u32): bool {
+    if (cp <= 0xD7FF) { return 1; }
+    if (cp >= 0xE000 && cp <= 0x10FFFF) { return 1; }
+    return 0;
+}
+
+// UTF-8 encoded length of a scalar value (1..=4); 0 when cp is not a scalar.
+export function utf8_char_len(cp: u32): usize {
+    if (is_valid_scalar(cp) == 0) { return 0; }
+    if (cp <= 0x7F) { return 1; }
+    if (cp <= 0x7FF) { return 2; }
+    if (cp <= 0xFFFF) { return 3; }
+    return 4;
+}
+
+// Encode one scalar value into out[0..cap). Needs no heap.
+// Err(INVALID_ARGUMENT) for a non-scalar or null out; Err(OUT_OF_BOUNDS)
+// when cap is too small. Returns Ok(1..=4) with the bytes written.
+export unsafe function utf8_encode_rune(cp: u32, out: pointer(byte),
+                       cap: usize): Result(usize, StringError) {
+    let n: usize = utf8_char_len(cp);
+    if (n == 0) { return Result::Err(StringError::INVALID_ARGUMENT); }
+    if (cap < n) { return Result::Err(StringError::OUT_OF_BOUNDS); }
+    if (out == null) { return Result::Err(StringError::INVALID_ARGUMENT); }
+
+    if (n == 1) {
+        dereference(out) = cast(byte, cp);
+        return Result::Ok(n);
+    }
+    if (n == 2) {
+        dereference(out) = cast(byte, 192 | cast(int, cp >> 6));
+        dereference(out + 1) = cast(byte, 128 | cast(int, cp & 63));
+        return Result::Ok(n);
+    }
+    if (n == 3) {
+        dereference(out) = cast(byte, 224 | cast(int, cp >> 12));
+        dereference(out + 1) = cast(byte, 128 | cast(int, (cp >> 6) & 63));
+        dereference(out + 2) = cast(byte, 128 | cast(int, cp & 63));
+        return Result::Ok(n);
+    }
+    dereference(out) = cast(byte, 240 | cast(int, cp >> 18));
+    dereference(out + 1) = cast(byte, 128 | cast(int, (cp >> 12) & 63));
+    dereference(out + 2) = cast(byte, 128 | cast(int, (cp >> 6) & 63));
+    dereference(out + 3) = cast(byte, 128 | cast(int, cp & 63));
+    return Result::Ok(n);
+}
+
+// True when idx is a byte boundary of the UTF-8 view: idx == 0,
+// idx == length, or the byte at idx is not a continuation byte (10xxxxxx).
+// idx > length returns false. An empty view (ptr may be null) has only 0.
+export unsafe function is_char_boundary(s: Str, idx: usize): bool {
+    if (idx > s.length) { return 0; }
+    if (idx == 0 || idx == s.length) { return 1; }
+    if (s.ptr == null) { return 0; }
+    let b: int = dereference(s.ptr + idx);
+    return (b & 0xC0) != 0x80;
+}
+
+// Strictly decode one scalar value at *pos and advance *pos on success.
+// Errors leave *pos unchanged: INVALID_ARGUMENT for a null pos (or a
+// null view with non-zero length), OUT_OF_BOUNDS when *pos >= length,
+// INVALID_UTF8 for an ill-formed sequence at *pos.
+export unsafe function utf8_decode_next(s: Str, pos: pointer(usize)): Result(u32, StringError) {
+    if (pos == null) { return Result::Err(StringError::INVALID_ARGUMENT); }
+    if (s.length != 0 && s.ptr == null) { return Result::Err(StringError::INVALID_ARGUMENT); }
+    let i: usize = dereference(pos);
+    if (i >= s.length) { return Result::Err(StringError::OUT_OF_BOUNDS); }
+
+    let b0: int = dereference(s.ptr + i);
+    if (b0 <= 127) {
+        dereference(pos) = i + 1;
+        return Result::Ok(cast(u32, b0));
+    }
+    if (b0 >= 194 && b0 <= 223) {
+        if (i + 1 >= s.length) { return Result::Err(StringError::INVALID_UTF8); }
+        let b1: int = dereference(s.ptr + i + 1);
+        if (b1 < 128 || b1 >= 192) { return Result::Err(StringError::INVALID_UTF8); }
+        dereference(pos) = i + 2;
+        return Result::Ok((cast(u32, b0 - 192) << 6) |
+                          cast(u32, b1 - 128));
+    }
+    if (b0 >= 224 && b0 <= 239) {
+        if (i + 2 >= s.length) { return Result::Err(StringError::INVALID_UTF8); }
+        let b1: int = dereference(s.ptr + i + 1);
+        let b2: int = dereference(s.ptr + i + 2);
+        if (b1 < 128 || b1 >= 192 || b2 < 128 || b2 >= 192) {
+            return Result::Err(StringError::INVALID_UTF8);
+        }
+        if ((b0 == 224 && b1 < 160) || (b0 == 237 && b1 >= 160)) {
+            return Result::Err(StringError::INVALID_UTF8);
+        }
+        dereference(pos) = i + 3;
+        return Result::Ok((cast(u32, b0 - 224) << 12) |
+                          (cast(u32, b1 - 128) << 6) |
+                          cast(u32, b2 - 128));
+    }
+    if (b0 >= 240 && b0 <= 244) {
+        if (i + 3 >= s.length) { return Result::Err(StringError::INVALID_UTF8); }
+        let b1: int = dereference(s.ptr + i + 1);
+        let b2: int = dereference(s.ptr + i + 2);
+        let b3: int = dereference(s.ptr + i + 3);
+        if (b1 < 128 || b1 >= 192 || b2 < 128 || b2 >= 192 ||
+            b3 < 128 || b3 >= 192) {
+            return Result::Err(StringError::INVALID_UTF8);
+        }
+        if ((b0 == 240 && b1 < 144) || (b0 == 244 && b1 > 143)) {
+            return Result::Err(StringError::INVALID_UTF8);
+        }
+        dereference(pos) = i + 4;
+        return Result::Ok((cast(u32, b0 - 240) << 18) |
+                          (cast(u32, b1 - 128) << 12) |
+                          (cast(u32, b2 - 128) << 6) |
+                          cast(u32, b3 - 128));
+    }
+    return Result::Err(StringError::INVALID_UTF8);
+}
+
+// Lossy decode of one sequence at *pos: valid input decodes and advances
+// exactly like utf8_decode_next. Ill-formed input consumes the Unicode
+// maximal subpart (1..=3 bytes) and returns U+FFFD; at end of input it
+// returns U+FFFD without advancing.
+export unsafe function utf8_decode_lossy_next(s: Str, pos: pointer(usize)): u32 {
+    if (pos == null) { return cast(u32, 0xFFFD); }
+    if (s.length != 0 && s.ptr == null) { return cast(u32, 0xFFFD); }
+    let i: usize = dereference(pos);
+    if (i >= s.length) { return cast(u32, 0xFFFD); }
+
+    let b0: int = dereference(s.ptr + i);
+    if (b0 <= 127) {
+        dereference(pos) = i + 1;
+        return cast(u32, b0);
+    }
+    if (b0 >= 194 && b0 <= 223) {
+        if (i + 1 < s.length) {
+            let b1: int = dereference(s.ptr + i + 1);
+            if (b1 >= 128 && b1 < 192) {
+                dereference(pos) = i + 2;
+                return (cast(u32, b0 - 192) << 6) | cast(u32, b1 - 128);
+            }
+        }
+        dereference(pos) = i + 1;
+        return cast(u32, 0xFFFD);
+    }
+    if (b0 >= 224 && b0 <= 239) {
+        let consumed: usize = 1;
+        let b1_ok: int = 0;
+        let b1: int = 0;
+        if (i + 1 < s.length) {
+            b1 = dereference(s.ptr + i + 1);
+            if (b1 >= 128 && b1 < 192) {
+                let bad: int = 0;
+                if (b0 == 224 && b1 < 160) { bad = 1; }
+                if (b0 == 237 && b1 >= 160) { bad = 1; }
+                if (bad == 0) { b1_ok = 1; }
+            }
+        }
+        if (b1_ok != 0) {
+            consumed = 2;
+            if (i + 2 < s.length) {
+                let b2: int = dereference(s.ptr + i + 2);
+                if (b2 >= 128 && b2 < 192) {
+                    dereference(pos) = i + 3;
+                    return (cast(u32, b0 - 224) << 12) |
+                           (cast(u32, b1 - 128) << 6) |
+                           cast(u32, b2 - 128);
+                }
+            }
+        }
+        dereference(pos) = i + consumed;
+        return cast(u32, 0xFFFD);
+    }
+    if (b0 >= 240 && b0 <= 244) {
+        let consumed: usize = 1;
+        let b1_ok: int = 0;
+        let b1: int = 0;
+        if (i + 1 < s.length) {
+            b1 = dereference(s.ptr + i + 1);
+            if (b1 >= 128 && b1 < 192) {
+                let bad: int = 0;
+                if (b0 == 240 && b1 < 144) { bad = 1; }
+                if (b0 == 244 && b1 > 143) { bad = 1; }
+                if (bad == 0) { b1_ok = 1; }
+            }
+        }
+        if (b1_ok != 0) {
+            consumed = 2;
+            let b2_ok: int = 0;
+            let b2: int = 0;
+            if (i + 2 < s.length) {
+                b2 = dereference(s.ptr + i + 2);
+                if (b2 >= 128 && b2 < 192) { b2_ok = 1; }
+            }
+            if (b2_ok != 0) {
+                consumed = 3;
+                if (i + 3 < s.length) {
+                    let b3: int = dereference(s.ptr + i + 3);
+                    if (b3 >= 128 && b3 < 192) {
+                        dereference(pos) = i + 4;
+                        return (cast(u32, b0 - 240) << 18) |
+                               (cast(u32, b1 - 128) << 12) |
+                               (cast(u32, b2 - 128) << 6) |
+                               cast(u32, b3 - 128);
+                    }
+                }
+            }
+        }
+        dereference(pos) = i + consumed;
+        return cast(u32, 0xFFFD);
+    }
+    dereference(pos) = i + 1;
+    return cast(u32, 0xFFFD);
+}
+
+// Number of scalar values in s, counted with lossy decoding (valid UTF-8
+// yields the exact scalar count; each ill-formed maximal subpart counts 1).
+export unsafe function str_len_chars(s: Str): usize {
+    if (s.length == 0) { return 0; }
+    if (s.ptr == null) { return 0; }
+    let pos: usize = 0;
+    let n: usize = 0;
+    while (pos < s.length) {
+        let cp: u32 = utf8_decode_lossy_next(s, address(pos));
+        n = n + 1;
+    }
+    return n;
+}
+
+// Byte-wise comparison / search on Str views (no locale, no allocation).
+
+export unsafe function str_eq(a: Str, b: Str): bool {
+    if (a.length != b.length) { return 0; }
+    if (a.length == 0) { return 1; }
+    if (a.ptr == null || b.ptr == null) { return 0; }
+    let i: usize = 0;
+    while (i < a.length) {
+        if (dereference(a.ptr + i) != dereference(b.ptr + i)) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+export unsafe function str_starts_with(s: Str, prefix: Str): bool {
+    if (prefix.length > s.length) { return 0; }
+    if (prefix.length == 0) { return 1; }
+    if (s.ptr == null || prefix.ptr == null) { return 0; }
+    let i: usize = 0;
+    while (i < prefix.length) {
+        if (dereference(s.ptr + i) != dereference(prefix.ptr + i)) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+export unsafe function str_ends_with(s: Str, suffix: Str): bool {
+    if (suffix.length > s.length) { return 0; }
+    if (suffix.length == 0) { return 1; }
+    if (s.ptr == null || suffix.ptr == null) { return 0; }
+    let base: usize = s.length - suffix.length;
+    let i: usize = 0;
+    while (i < suffix.length) {
+        if (dereference(s.ptr + base + i) != dereference(suffix.ptr + i)) {
+            return 0;
+        }
+        i = i + 1;
+    }
+    return 1;
+}
+
+// First index >= from whose byte equals b, or -1.
+export unsafe function str_find_byte(s: Str, b: byte, from: usize): isize {
+    if (from > s.length) { return -1; }
+    if (s.ptr == null) { return -1; }
+    let target: int = 255 & cast(int, b);
+    let i: usize = from;
+    while (i < s.length) {
+        if (dereference(s.ptr + i) == target) { return cast(isize, i); }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// First byte offset >= from where needle occurs in s, or -1. An empty
+// needle matches at from when from <= s.length.
+export unsafe function str_find_str(s: Str, needle: Str, from: usize): isize {
+    if (from > s.length) { return -1; }
+    if (needle.length == 0) { return cast(isize, from); }
+    if (needle.length > s.length - from) { return -1; }
+    if (s.ptr == null || needle.ptr == null) { return -1; }
+    let last: usize = s.length - needle.length;
+    let i: usize = from;
+    while (i <= last) {
+        let j: usize = 0;
+        let matched: int = 1;
+        while (j < needle.length) {
+            if (dereference(s.ptr + i + j) != dereference(needle.ptr + j)) {
+                matched = 0;
+                break;
+            }
+            j = j + 1;
+        }
+        if (matched != 0) { return cast(isize, i); }
+        i = i + 1;
+    }
+    return -1;
+}
+

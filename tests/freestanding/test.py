@@ -622,6 +622,49 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
            rc == 0 and rc_b == 0 and valid and a == b,
            dur, kex_src, " ".join(cmd), out + out_b)
 
+    # TC-0152: core.memory UTF-8 primitives stay heap-free under freestanding.
+    utf8_src = write_case("utf8_kernel.mtm",
+        "import \"core\";\n"
+        "import \"memory\";\n"
+        "unsafe function kernel_main(): i64 {\n"
+        "    let raw: byte[3];\n"
+        "    raw[0] = 0xE4;\n"
+        "    raw[1] = 0xBD;\n"
+        "    raw[2] = 0xA0;\n"
+        "    let s: Str;\n"
+        "    s.ptr = address(raw[0]);\n"
+        "    s.length = 3;\n"
+        "    let pos: usize = 0;\n"
+        "    let r: Result(u32, StringError) = utf8_decode_next(s, address(pos));\n"
+        "    let cp: i64 = match r { Ok(c) => cast(i64, c), Err(_) => -1 };\n"
+        "    return cp + cast(i64, pos) + cast(i64, str_len_chars(s));\n"
+        "}\n")
+    utf8_asm = os.path.join(tmp, "utf8_kernel.asm")
+    lib_dir = os.path.join(root, "src", "lib")
+    cmd = [COMPILER, "-L", lib_dir, "--target=x64-freestanding", "-S", "-c",
+           utf8_asm, utf8_src]
+    rc, out, dur = run_cmd(cmd)
+    utf8_text = ""
+    if rc == 0 and os.path.exists(utf8_asm):
+        with open(utf8_asm, "r", encoding="utf-8", errors="replace") as f:
+            utf8_text = f.read()
+    forbidden_heap = ["malloc", "realloc", "free", "HeapAlloc", "GetProcessHeap"]
+    leaks = [sym for sym in forbidden_heap if sym in utf8_text]
+    ok = (rc == 0 and "PUBLIC kernel_main" in utf8_text
+          and "core_memory__utf8_decode_next" in utf8_text
+          and len(utf8_text) > 0 and len(leaks) == 0)
+    record(
+        "freestanding/core_utf8_no_heap",
+        "freestanding",
+        "exit=0, PUBLIC kernel_main, core.memory UTF-8 call, zero heap references",
+        f"exit={rc}, leaks={leaks}",
+        ok,
+        dur,
+        utf8_src,
+        " ".join(cmd),
+        out,
+    )
+
 payload = {
     "Passed": passed,
     "Failed": failed,

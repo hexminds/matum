@@ -22,86 +22,11 @@
 module alloc.buffer;
 
 import "core";
+import "memory";
 import "alloc_heap";
 
-// ---- UTF-8 validation (strict; port of sys_string.c) ----
-// Returns Result::Ok(n) when p[0..n) is valid UTF-8, otherwise
-// Result::Err(StringError::X). On error the failing byte index is stored
-// through error_offset (when error_offset is not null).
-export unsafe function utf8_validate(p: pointer(byte), n: usize,
-                       error_offset: pointer(usize)): Result(usize, StringError) {
-    if (n != 0 && p == null) { return Result::Err(StringError::INVALID_ARGUMENT); }
-
-    let i: usize = 0;
-    while (i < n) {
-        let b0: int = dereference(p + i);
-
-        if (b0 <= 127) {                        // 0x00..0x7F ASCII
-            i = i + 1;
-            continue;
-        }
-
-        if (b0 >= 194 && b0 <= 223) {           // 0xC2..0xDF: 2-byte lead
-            if (i + 1 < n) {
-                let b1: int = dereference(p + i + 1);
-                if (b1 >= 128 && b1 < 192) {
-                    i = i + 2;
-                    continue;
-                }
-            }
-            if (error_offset != null) { dereference(error_offset) = i; }
-            return Result::Err(StringError::INVALID_UTF8);
-        }
-
-        if (b0 >= 224 && b0 <= 239) {           // 0xE0..0xEF: 3-byte lead
-            if (i + 2 >= n) {
-                if (error_offset != null) { dereference(error_offset) = i; }
-                return Result::Err(StringError::INVALID_UTF8);
-            }
-            let b1: int = dereference(p + i + 1);
-            let b2: int = dereference(p + i + 2);
-            if (b1 < 128 || b1 >= 192 || b2 < 128 || b2 >= 192) {
-                if (error_offset != null) { dereference(error_offset) = i; }
-                return Result::Err(StringError::INVALID_UTF8);
-            }
-            if ((b0 == 224 && b1 < 160) ||      // overlong
-                (b0 == 237 && b1 >= 160)) {     // UTF-16 surrogate
-                if (error_offset != null) { dereference(error_offset) = i; }
-                return Result::Err(StringError::INVALID_UTF8);
-            }
-            i = i + 3;
-            continue;
-        }
-
-        if (b0 >= 240 && b0 <= 244) {           // 0xF0..0xF4: 4-byte lead
-            if (i + 3 >= n) {
-                if (error_offset != null) { dereference(error_offset) = i; }
-                return Result::Err(StringError::INVALID_UTF8);
-            }
-            let b1: int = dereference(p + i + 1);
-            let b2: int = dereference(p + i + 2);
-            let b3: int = dereference(p + i + 3);
-            if (b1 < 128 || b1 >= 192 || b2 < 128 || b2 >= 192 ||
-                b3 < 128 || b3 >= 192) {
-                if (error_offset != null) { dereference(error_offset) = i; }
-                return Result::Err(StringError::INVALID_UTF8);
-            }
-            if ((b0 == 240 && b1 < 144) ||      // overlong
-                (b0 == 244 && b1 > 143)) {      // above U+10FFFF
-                if (error_offset != null) { dereference(error_offset) = i; }
-                return Result::Err(StringError::INVALID_UTF8);
-            }
-            i = i + 4;
-            continue;
-        }
-
-        // 0x80..0xC1 and 0xF5..0xFF can never start a valid sequence.
-        if (error_offset != null) { dereference(error_offset) = i; }
-        return Result::Err(StringError::INVALID_UTF8);
-    }
-    return Result::Ok(n);
-}
-
+// utf8_validate now lives in core.memory (zero-heap, TC-0152); StrBuf
+// calls it through the import above.
 
 // ---- ByteBuffer: owned, growable byte storage ----
 

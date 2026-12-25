@@ -1,0 +1,213 @@
+// tests/memory/test_utf8_primitives.mtm — TC-0152 T1a core.memory 零堆 UTF-8 原语
+// 仅导入 core + memory（不依赖 alloc.buffer），验证标量/编码/解码/有损解码。
+import "core";
+import "memory";
+
+function encode_len(cp: u32, cap: usize): i32 {
+    let buf: byte[8];
+    let r: Result(usize, StringError) = utf8_encode_rune(cp, address(buf[0]), cap);
+    return match r { Ok(n) => cast(i32, n), Err(_) => -1 };
+}
+
+// 编码为 (value + 1) * 10000 + pos：Err 时 value=-1，只剩 pos（验证不推进）。
+unsafe function dec_at(p: pointer(byte), n: usize, at: usize): i32 {
+    let s: Str;
+    s.ptr = p;
+    s.length = n;
+    let pos: usize = at;
+    let r: Result(u32, StringError) = utf8_decode_next(s, address(pos));
+    let val: i32 = match r { Ok(c) => cast(i32, c), Err(_) => -1 };
+    return (val + 1) * 10000 + cast(i32, pos);
+}
+
+unsafe function lossy_at(p: pointer(byte), n: usize, at: usize): i32 {
+    let s: Str;
+    s.ptr = p;
+    s.length = n;
+    let pos: usize = at;
+    let cp: u32 = utf8_decode_lossy_next(s, address(pos));
+    return (cast(i32, cp) + 1) * 10000 + cast(i32, pos);
+}
+
+unsafe function main(): i32 {
+    // ---- is_valid_scalar ----
+    print(is_valid_scalar(cast(u32, 0)));
+    print(is_valid_scalar(cast(u32, 0x41)));
+    print(is_valid_scalar(cast(u32, 0xD7FF)));
+    print(is_valid_scalar(cast(u32, 0xD800)));
+    print(is_valid_scalar(cast(u32, 0xDFFF)));
+    print(is_valid_scalar(cast(u32, 0xE000)));
+    print(is_valid_scalar(cast(u32, 0x10FFFF)));
+    print(is_valid_scalar(cast(u32, 0x110000)));
+
+    // ---- utf8_char_len ----
+    print(cast(i32, utf8_char_len(cast(u32, 0))));
+    print(cast(i32, utf8_char_len(cast(u32, 0x7F))));
+    print(cast(i32, utf8_char_len(cast(u32, 0x80))));
+    print(cast(i32, utf8_char_len(cast(u32, 0x7FF))));
+    print(cast(i32, utf8_char_len(cast(u32, 0x800))));
+    print(cast(i32, utf8_char_len(cast(u32, 0xFFFF))));
+    print(cast(i32, utf8_char_len(cast(u32, 0x10000))));
+    print(cast(i32, utf8_char_len(cast(u32, 0x10FFFF))));
+    print(cast(i32, utf8_char_len(cast(u32, 0xD800))));
+    print(cast(i32, utf8_char_len(cast(u32, 0x110000))));
+
+    // ---- utf8_encode_rune: A / é(U+00E9) / 你(U+4F60) / 😀(U+1F600) ----
+    let b: byte[8];
+    let r0: Result(usize, StringError) = utf8_encode_rune(cast(u32, 0x41), address(b[0]), 8);
+    print(match r0 { Ok(n) => cast(i32, n), Err(_) => -1 });
+    print(cast(i32, b[0]));
+
+    let r1: Result(usize, StringError) = utf8_encode_rune(cast(u32, 0xE9), address(b[0]), 8);
+    print(match r1 { Ok(n) => cast(i32, n), Err(_) => -1 });
+    print(cast(i32, b[0]));
+    print(cast(i32, b[1]));
+
+    let r2: Result(usize, StringError) = utf8_encode_rune(cast(u32, 0x4F60), address(b[0]), 8);
+    print(match r2 { Ok(n) => cast(i32, n), Err(_) => -1 });
+    print(cast(i32, b[0]));
+    print(cast(i32, b[1]));
+    print(cast(i32, b[2]));
+
+    let r3: Result(usize, StringError) = utf8_encode_rune(cast(u32, 0x1F600), address(b[0]), 8);
+    print(match r3 { Ok(n) => cast(i32, n), Err(_) => -1 });
+    print(cast(i32, b[0]));
+    print(cast(i32, b[1]));
+    print(cast(i32, b[2]));
+    print(cast(i32, b[3]));
+
+    // 错误路径：非法标量 / 容量不足 / 空输出指针
+    print(encode_len(cast(u32, 0xD800), 8));
+    print(encode_len(cast(u32, 0x110000), 8));
+    print(encode_len(cast(u32, 0x41), 0));
+    print(encode_len(cast(u32, 0x4F60), 2));
+    print(encode_len(cast(u32, 0x1F600), 3));
+    let rn: Result(usize, StringError) = utf8_encode_rune(cast(u32, 0x41), null, 1);
+    print(match rn { Ok(_) => 1, Err(_) => 0 });
+
+    // ---- utf8_decode_next: 合法 A(你)😀 连续解码 ----
+    let v: byte[8];
+    v[0] = 0x41;
+    v[1] = 0xE4;
+    v[2] = 0xBD;
+    v[3] = 0xA0;
+    v[4] = 0xF0;
+    v[5] = 0x9F;
+    v[6] = 0x98;
+    v[7] = 0x80;
+    let s: Str;
+    s.ptr = address(v[0]);
+    s.length = 8;
+    let pos: usize = 0;
+    let d0: Result(u32, StringError) = utf8_decode_next(s, address(pos));
+    print(match d0 { Ok(c) => cast(i32, c), Err(_) => -1 });
+    print(cast(i32, pos));
+    let d1: Result(u32, StringError) = utf8_decode_next(s, address(pos));
+    print(match d1 { Ok(c) => cast(i32, c), Err(_) => -1 });
+    print(cast(i32, pos));
+    let d2: Result(u32, StringError) = utf8_decode_next(s, address(pos));
+    print(match d2 { Ok(c) => cast(i32, c), Err(_) => -1 });
+    print(cast(i32, pos));
+    let d3: Result(u32, StringError) = utf8_decode_next(s, address(pos));
+    print(match d3 { Ok(_) => 1, Err(_) => 0 });
+    print(cast(i32, pos));
+
+    // 错误输入：Err 且 pos 不推进
+    let bad: byte[4];
+    // 过长编码 2 字节 C0 AF
+    bad[0] = 0xC0;
+    bad[1] = 0xAF;
+    print(dec_at(address(bad[0]), 2, 0));
+    // 过长编码 3 字节 E0 80 80
+    bad[0] = 0xE0;
+    bad[1] = 0x80;
+    bad[2] = 0x80;
+    print(dec_at(address(bad[0]), 3, 0));
+    // 代理项 ED A0 80
+    bad[0] = 0xED;
+    bad[1] = 0xA0;
+    bad[2] = 0x80;
+    print(dec_at(address(bad[0]), 3, 0));
+    // 超 U+10FFFF: F4 90 80 80
+    bad[0] = 0xF4;
+    bad[1] = 0x90;
+    bad[2] = 0x80;
+    bad[3] = 0x80;
+    print(dec_at(address(bad[0]), 4, 0));
+    // 截断的 3 字节 E4 BD
+    bad[0] = 0xE4;
+    bad[1] = 0xBD;
+    print(dec_at(address(bad[0]), 2, 0));
+    // 截断的 4 字节 F0 9F 98
+    bad[0] = 0xF0;
+    bad[1] = 0x9F;
+    bad[2] = 0x98;
+    print(dec_at(address(bad[0]), 3, 0));
+    // 孤立续字节 80
+    bad[0] = 0x80;
+    print(dec_at(address(bad[0]), 1, 0));
+    // 从末尾与越界位置开始
+    print(dec_at(address(v[0]), 8, 8));
+    print(dec_at(address(v[0]), 8, 9));
+
+    // null pos / null ptr 视图拒绝
+    let dn0: Result(u32, StringError) = utf8_decode_next(s, null);
+    print(match dn0 { Ok(_) => 1, Err(_) => 0 });
+    let ns: Str;
+    ns.ptr = null;
+    ns.length = 1;
+    let np: usize = 0;
+    let dn1: Result(u32, StringError) = utf8_decode_next(ns, address(np));
+    print(match dn1 { Ok(_) => 1, Err(_) => 0 });
+
+    // ---- utf8_decode_lossy_next ----
+    // 合法序列与推进
+    print(lossy_at(address(v[0]), 8, 0));
+    print(lossy_at(address(v[0]), 8, 1));
+    print(lossy_at(address(v[0]), 8, 4));
+    print(lossy_at(address(v[0]), 8, 8));
+    // 过长编码 E0 80 80：每个非法字节各替换一次
+    bad[0] = 0xE0;
+    bad[1] = 0x80;
+    bad[2] = 0x80;
+    print(lossy_at(address(bad[0]), 3, 0));
+    print(lossy_at(address(bad[0]), 3, 1));
+    print(lossy_at(address(bad[0]), 3, 2));
+    // 截断 E4 BD：maximal subpart 消费 2 字节
+    bad[0] = 0xE4;
+    bad[1] = 0xBD;
+    print(lossy_at(address(bad[0]), 2, 0));
+    // E4 BD 41：一个替换后正常解码 A
+    bad[2] = 0x41;
+    print(lossy_at(address(bad[0]), 3, 0));
+    print(lossy_at(address(bad[0]), 3, 2));
+    // 截断 F0 9F 98：消费 3 字节
+    bad[0] = 0xF0;
+    bad[1] = 0x9F;
+    bad[2] = 0x98;
+    print(lossy_at(address(bad[0]), 3, 0));
+    // F0 9F 41：b2 非法，消费 2 字节
+    bad[2] = 0x41;
+    print(lossy_at(address(bad[0]), 3, 0));
+    // 代理项 ED A0 80：b1 非法，逐字节替换
+    bad[0] = 0xED;
+    bad[1] = 0xA0;
+    bad[2] = 0x80;
+    print(lossy_at(address(bad[0]), 3, 0));
+    // 非法起始字节 C0 / 孤立续字节 80
+    bad[0] = 0xC0;
+    print(lossy_at(address(bad[0]), 1, 0));
+    bad[0] = 0x80;
+    print(lossy_at(address(bad[0]), 1, 0));
+
+    // ---- utf8_validate（从 core.memory 下沉后仍可用）----
+    let off: usize = 99;
+    let vr: Result(usize, StringError) = utf8_validate(s.ptr, s.length, address(off));
+    print(match vr { Ok(n) => cast(i32, n), Err(_) => -1 });
+    bad[0] = 0x41;
+    bad[1] = 0x80;
+    let vi: Result(usize, StringError) = utf8_validate(address(bad[0]), 2, address(off));
+    print(match vi { Ok(_) => 0, Err(_) => 3 });
+    print(cast(i32, off));
+    return 0;
+}

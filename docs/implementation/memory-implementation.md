@@ -1,10 +1,10 @@
 ---
 title: Matum 内存管理实现说明
 doc_id: IMPL-MEMORY
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-25
 source_of_truth: false
 ---
 
@@ -23,8 +23,8 @@ source_of_truth: false
 | — | usize 溢出助手（core 层，无堆） | `src/lib/memory.mtm` |
 | L2 | 字节操作 `memory_copy` / `memory_move` / `memory_set` / `memory_compare` | `src/lib/memory.mtm` |
 | L3 | 借用视图 `Slice` / `Str` / `CStr`（struct） | `src/lib/memory.mtm` |
-| L4 | 错误码常量函数 + `StringResult` | `src/lib/memory.mtm` |
-| L5 | 拥有型容器 `ByteBuffer` / `StrBuf` / `Vec`（class）+ `utf8_validate` | `src/lib/buffer.mtm` |
+| L4 | 错误模型 `StringError` 与 `Result(T,E)`（core）+ core 零堆 UTF-8 原语（TC-0152） | `src/lib/core.mtm`、`src/lib/memory.mtm` |
+| L5 | 拥有型容器 `ByteBuffer` / `StrBuf` / `Vec`（class）；`utf8_validate` 已于 TC-0152 下沉 `core.memory` | `src/lib/buffer.mtm` |
 
 配套改动：
 
@@ -110,14 +110,26 @@ v.push(x): bool / v.get(i): usize / v.set(i, x): bool / v.reserve(n): bool
 
 元素按 8 字节存储，库层容量上限 2^31 / 8 = 268435456。`get` 越界返回 0，`set` 越界返回 0（false）。
 
-### utf8_validate
+### core.memory 零堆 UTF-8 原语（TC-0152）
 
 ```matum
-function utf8_validate(p: pointer(byte), n: usize,
-                       error_offset: pointer(usize)): int
+export unsafe function utf8_validate(p: pointer(byte), n: usize,
+                       error_offset: pointer(usize)): Result(usize, StringError)
+export function is_valid_scalar(cp: u32): bool
+export function utf8_char_len(cp: u32): usize
+export unsafe function utf8_encode_rune(cp: u32, out: pointer(byte), cap: usize): Result(usize, StringError)
+export unsafe function is_char_boundary(s: Str, idx: usize): bool
+export unsafe function utf8_decode_next(s: Str, pos: pointer(usize)): Result(u32, StringError)
+export unsafe function utf8_decode_lossy_next(s: Str, pos: pointer(usize)): u32
+export unsafe function str_len_chars(s: Str): usize
+export unsafe function str_eq(a: Str, b: Str): bool
+export unsafe function str_starts_with(s: Str, prefix: Str): bool
+export unsafe function str_ends_with(s: Str, suffix: Str): bool
+export unsafe function str_find_byte(s: Str, b: byte, from: usize): isize
+export unsafe function str_find_str(s: Str, needle: Str, from: usize): isize
 ```
 
-严格 UTF-8 校验（移植自 `src/string/string_design/sys_string.c`）：拒绝续字节作起始、过长编码、UTF-16 代理区、U+10FFFF 以上。失败时经 `error_offset` 写出出错字节下标（可为 null）。
+严格 UTF-8 校验（移植自 `src/string/string_design/sys_string.c`）：拒绝续字节作起始、过长编码、UTF-16 代理区、U+10FFFF 以上。失败时经 `error_offset` 写出出错字节下标（可为 null）。`utf8_decode_next` 出错不推进 `*pos`；`utf8_decode_lossy_next` 遇非法/截断按 maximal subpart 消费 1～3 字节并返回 `U+FFFD`；`utf8_encode_rune` 非法输入 `INVALID_ARGUMENT`、容量不足 `OUT_OF_BOUNDS`。全部零堆，读 `Str.ptr` 的函数标 `unsafe`（ADR-0032）。`str_slice_checked(...): Result(Str, StringError)` 依赖聚合负载枚举，延后到计划 T0。
 
 ## 6. 所有权与使用约定（务必遵守）
 
@@ -139,7 +151,7 @@ function utf8_validate(p: pointer(byte), n: usize,
 
 ## 8. 测试
 
-`tests/memory/` 五个用例（order 11，类别名"内存管理内核"）：
+`tests/memory/` 用例（order 11，类别名"内存管理内核"）：
 
 | 用例 | 覆盖点 |
 |---|---|
@@ -147,13 +159,17 @@ function utf8_validate(p: pointer(byte), n: usize,
 | `test_bytebuffer.mtm` | 0→8→16 倍增扩容、clone 深拷贝独立性、`reserve(2147483647)` 失败原子性 |
 | `test_strbuf.mtm` | 合法 UTF-8（ASCII、3 字节"你"、4 字节 U+10000）接受；非法（0x80 起始、截断 0xC3、过长 E0 80 80、代理区 ED A0 80）拒绝 + 错误偏移 |
 | `test_vec.mtm` | 4→8→16 扩容、push/get/set、越界语义 |
-| `test_views.mtm` | memory_move 左/右重叠拷贝、CStr NUL 结尾串、StringResult 承载 utf8_validate 错误码与偏移 |
+| `test_views.mtm` | memory_move 左/右重叠拷贝、CStr NUL 结尾串、`Result(usize, StringError)` 承载 utf8_validate 错误码与偏移 |
+| `test_utf8_primitives.mtm` | 标量合法性、字符长度、1～4 字节编码与错误路径、严格解码/有损解码（过长编码、代理项、超 U+10FFFF、截断、孤立续字节、maximal subpart） |
+| `test_utf8_views.mtm` | 字符边界、字符计数、前缀/后缀/相等、字节与子串检索（空 needle、越界、负例） |
+
+`tests/freestanding/` 的 `core_utf8_no_heap` 以 `--target=x64-freestanding` 编译调用 core.memory UTF-8 的根单元，断言产物汇编无 `malloc` / `realloc` / `free` 引用。
 
 运行方式：
 
 ```powershell
 .\test.ps1 -Category memory -NoReport   # 单跑本类别
-.\test.ps1 -NoReport                    # 全量回归（当前 96/96）
+.\test.ps1 -NoReport                    # 全量回归（数字以 verify.ps1 实跑为准）
 ```
 
 ## 9. 后续方向（未决）

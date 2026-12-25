@@ -1,10 +1,10 @@
 ---
 title: Matum 内存管理设计（内核类型与函数）
 doc_id: DESIGN-MEMORY
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-25
 source_of_truth: false
 ---
 
@@ -61,10 +61,10 @@ Matum 的“内核”由两部分组成：
 ## 2. 现状
 
 - 预置库已有：
-  - `src/lib/memory.mtm`（`module core.memory;`）：`extern` 的 `memcpy` / `memmove` / `memset` / `memcmp`；usize 溢出助手、借用视图 `Slice` / `Str` / `CStr`、错误码常量函数与 `StringResult`，以及做空长度保护的 `memory_copy` / `memory_move` / `memory_set` / `memory_compare` 包装。按 FR-33 / ADR-0030 保持无堆。
+  - `src/lib/memory.mtm`（`module core.memory;`）：`extern` 的 `memcpy` / `memmove` / `memset` / `memcmp`；usize 溢出助手、借用视图 `Slice` / `Str` / `CStr`、错误码枚举 `StringError` 与 `Result(T,E)` 使用，以及做空长度保护的 `memory_copy` / `memory_move` / `memory_set` / `memory_compare` 包装。按 FR-33 / ADR-0030 保持无堆；TC-0152 起还承载 core 零堆 UTF-8 原语（严格校验 `utf8_validate`、标量判定/长度、编解码、字符边界、字符计数、字节比较与检索），读 `Str.ptr` 的原语按 ADR-0032 标 `unsafe`。
   - `src/lib/alloc_heap.mtm`（`module alloc.heap;`）：L1 堆原语，含 `extern` 的 `malloc` / `realloc` / `free` 与导出 `alloc` / `dealloc`（TC-0133 从 `core.memory` 拆出）。
   - `src/lib/bytebuffer.mtm`：仅保留固定容量缓冲区的 4 个自由函数 `byte_buffer_read/write/append/append_bytes`，存储由调用方提供、**非拥有**（见其文件头注释）。`Slice` 已迁至 `memory.mtm`，旧的 `struct ByteBuffer` 已由 `buffer.mtm` 的 class 取代。
-  - `src/lib/buffer.mtm`：拥有型 class `ByteBuffer` / `StrBuf` / `Vec`，以及 `utf8_validate`。
+  - `src/lib/buffer.mtm`（`module alloc.buffer;`）：拥有型 class `ByteBuffer` / `StrBuf` / `Vec`；`utf8_validate` 已于 TC-0152 下沉至 `core.memory`，`StrBuf.append_text` 经 `import "memory"` 调用。
 - `new` / `delete` 已实现：`new` 走 `malloc` + 清零（可选调用 `init`），`delete` 走 `free`；**没有析构函数**。
 - 语言约束（直接影响类型设计）：
   - 已有 `enum`：变体按 4 字节有符号整数表示，可用 `to_number(v)` / `to_int(v)` 转为整数；仍无 `const`、无函数指针、无 `virtual` / vtable（方法为静态解析）。
@@ -153,7 +153,7 @@ class ByteBuffer {
   2. `init` 提供构造、`deinit` 提供显式析构，命名与语言现有关键字一致；
   3. class 仍是值类型，句柄可栈上（`let b: ByteBuffer; b.init();`），也可 `new ByteBuffer()` 放堆上。
 - **为什么视图经 pointer 出参**：编译器虽已支持 struct 按值返回，但每次调用复制整块结构体不划算，故 `as_slice` / `as_str` 写作 `out: pointer(...)`。
-- owned 的 UTF-8 字符串已实现为 **`StrBuf`**（API 与 `ByteBuffer` 对称：`append_text` / `append_str` / `as_str` / `clone`，append 前经 `utf8_validate` 校验）；`Vec` 是泛型缺位前的 `usize` 元素数组过渡方案。
+- owned 的 UTF-8 字符串已实现为 **`StrBuf`**（API 与 `ByteBuffer` 对称：`append_text` / `append_str` / `as_str` / `clone`，append 前经 `core.memory` 的 `utf8_validate` 校验）；`Vec` 是泛型缺位前的 `usize` 元素数组过渡方案。
 
 ### 5.5 错误模型（L4，**struct** + 常量函数）
 
@@ -255,3 +255,26 @@ C 原型把 `Allocator` 定义为“函数指针结构体”。Matum **没有函
 6. **无 `true` / `false` 字面量**：bool 以 `1` / `0` 表达。
 
 §7.1–7.3 语义已按文档结论固定：`init` / `deinit` 显式配对、`clone()` 深拷贝 + 禁止按值拷贝拥有型容器（约定）、`reserve` / `append` 失败不改变原状态。以上均已写入 `buffer.mtm` 头注释并由 `tests/memory/` 用例覆盖（全量回归 96/96 通过）。
+
+---
+
+## 11. core.memory 零堆 UTF-8 原语（TC-0152）
+
+```matum
+export unsafe function utf8_validate(p: pointer(byte), n: usize,
+                       error_offset: pointer(usize)): Result(usize, StringError)
+export function is_valid_scalar(cp: u32): bool
+export function utf8_char_len(cp: u32): usize
+export unsafe function utf8_encode_rune(cp: u32, out: pointer(byte), cap: usize): Result(usize, StringError)
+export unsafe function is_char_boundary(s: Str, idx: usize): bool
+export unsafe function utf8_decode_next(s: Str, pos: pointer(usize)): Result(u32, StringError)
+export unsafe function utf8_decode_lossy_next(s: Str, pos: pointer(usize)): u32
+export unsafe function str_len_chars(s: Str): usize
+export unsafe function str_eq(a: Str, b: Str): bool
+export unsafe function str_starts_with(s: Str, prefix: Str): bool
+export unsafe function str_ends_with(s: Str, suffix: Str): bool
+export unsafe function str_find_byte(s: Str, b: byte, from: usize): isize
+export unsafe function str_find_str(s: Str, needle: Str, from: usize): isize
+```
+
+严格 UTF-8 校验（移植自 `src/string/string_design/sys_string.c`）：拒绝续字节作起始、过长编码、UTF-16 代理区、U+10FFFF 以上。失败时经 `error_offset` 写出出错字节下标（可为 null）。解码/编码/有损替换（`U+FFFD`，按 maximal subpart 消费 1～3 字节）与字节检索均只用标量返回，零堆分配；读 `Str.ptr` 的原语按 ADR-0032 标 `unsafe`。`str_slice_checked(...): Result(Str, StringError)` 需聚合负载枚举，延后到计划 T0。
