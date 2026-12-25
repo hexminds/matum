@@ -508,3 +508,145 @@ export unsafe function str_slice_checked(s: Str, start: usize, end: usize): Resu
     return Result::Ok(out);
 }
 
+// ---- C string (CStr) bidirectional compatibility (zero heap; TC-0155 / plan T2) ----
+//
+// CStr is a borrowed NUL-terminated byte string; UTF-8 is NOT implied.
+// Conversions into Str validate strictly (or explicitly opt out via the
+// _unchecked / _lossy variants per ADR-0030 / ADR-0032). No function here
+// allocates; every function touching the pointee is unsafe.
+
+// Wrap a raw C string pointer. The caller guarantees p is non-null, readable
+// and terminated by '\0'.
+export unsafe function cstr_from_ptr(p: pointer(immut byte)): CStr {
+    let cs: CStr;
+    cs.ptr = cast(pointer(byte), p);
+    return cs;
+}
+
+// Byte length of cs, excluding the terminating '\0'. A null view yields 0.
+export unsafe function cstr_len(cs: CStr): usize {
+    if (cs.ptr == null) { return 0; }
+    let n: usize = 0;
+    while (dereference(cs.ptr + n) != 0) {
+        n = n + 1;
+    }
+    return n;
+}
+
+// Borrow the bytes before the terminating '\0' as a Slice (length excludes it).
+export unsafe function cstr_to_bytes(cs: CStr): Slice {
+    let out: Slice;
+    out.data = cs.ptr;
+    out.length = cstr_len(cs);
+    return out;
+}
+
+// Build a CStr from a byte slice that must end in exactly one '\0'.
+// Err(INVALID_ARGUMENT): empty slice, null data, or last byte is not '\0'.
+// Err(EMBEDDED_NUL): a '\0' appears before the last byte.
+// On success the view borrows the slice storage (zero heap).
+export unsafe function cstr_from_bytes_with_nul(b: Slice): Result(CStr, StringError) {
+    if (b.length == 0) { return Result::Err(StringError::INVALID_ARGUMENT); }
+    if (b.data == null) { return Result::Err(StringError::INVALID_ARGUMENT); }
+    if (dereference(b.data + b.length - 1) != 0) {
+        return Result::Err(StringError::INVALID_ARGUMENT);
+    }
+    let i: usize = 0;
+    while (i + 1 < b.length) {
+        if (dereference(b.data + i) == 0) {
+            return Result::Err(StringError::EMBEDDED_NUL);
+        }
+        i = i + 1;
+    }
+    let cs: CStr;
+    cs.ptr = b.data;
+    return Result::Ok(cs);
+}
+
+// Strict CStr -> Str: runs utf8_validate over the bytes before '\0'.
+// Err(INVALID_ARGUMENT) for a null view; Err(INVALID_UTF8) for ill-formed bytes.
+export unsafe function cstr_to_str(cs: CStr): Result(Str, StringError) {
+    if (cs.ptr == null) { return Result::Err(StringError::INVALID_ARGUMENT); }
+    let n: usize = cstr_len(cs);
+    let r: Result(usize, StringError) = utf8_validate(cs.ptr, n, null);
+    let ok: int = match r { Ok(_) => 1, Err(_) => 0 };
+    if (ok == 0) { return Result::Err(StringError::INVALID_UTF8); }
+    let s: Str;
+    s.ptr = cs.ptr;
+    s.length = n;
+    return Result::Ok(s);
+}
+
+// Lossy CStr -> Str into a caller-provided buffer. Valid sequences decode
+// normally; ill-formed input becomes U+FFFD following the same maximal-subpart
+// rule as utf8_decode_lossy_next. Err(INVALID_ARGUMENT) for a null view or a
+// null out; Err(OUT_OF_BOUNDS) when cap cannot hold the converted bytes.
+// The returned Str borrows `out`. Zero heap.
+export unsafe function cstr_to_str_lossy(cs: CStr, out: pointer(byte),
+                       cap: usize): Result(Str, StringError) {
+    if (cs.ptr == null) { return Result::Err(StringError::INVALID_ARGUMENT); }
+    if (out == null) { return Result::Err(StringError::INVALID_ARGUMENT); }
+    let src: Str;
+    src.ptr = cs.ptr;
+    src.length = cstr_len(cs);
+    let pos: usize = 0;
+    let written: usize = 0;
+    while (pos < src.length) {
+        let cp: u32 = utf8_decode_lossy_next(src, address(pos));
+        let need: usize = utf8_char_len(cp);
+        if (cap - written < need) {
+            return Result::Err(StringError::OUT_OF_BOUNDS);
+        }
+        let r: Result(usize, StringError) =
+            utf8_encode_rune(cp, out + written, cap - written);
+        let ok: int = match r { Ok(_) => 1, Err(_) => 0 };
+        if (ok == 0) { return Result::Err(StringError::OUT_OF_BOUNDS); }
+        written = written + need;
+    }
+    let res: Str;
+    res.ptr = out;
+    res.length = written;
+    return Result::Ok(res);
+}
+
+// Unchecked CStr -> Str: no UTF-8 validation. Only for inputs already known
+// to be valid (kernel hot paths / static ASCII constants). Null view -> empty.
+export unsafe function cstr_to_str_unchecked(cs: CStr): Str {
+    let s: Str;
+    s.ptr = cs.ptr;
+    s.length = cstr_len(cs);
+    return s;
+}
+
+// Copy a Str into a caller-provided buffer as a NUL-terminated CStr.
+// Err(INVALID_ARGUMENT): null view with non-zero length, or null out.
+// Err(EMBEDDED_NUL): s contains a '\0' before its end.
+// Err(OVERFLOW): s.length + 1 wraps usize.
+// Err(OUT_OF_BOUNDS): cap < s.length + 1. Failure leaves `out` untouched.
+export unsafe function str_to_cstr_buf(s: Str, out: pointer(byte),
+                       cap: usize): Result(CStr, StringError) {
+    if (s.length != 0 && s.ptr == null) {
+        return Result::Err(StringError::INVALID_ARGUMENT);
+    }
+    let i: usize = 0;
+    while (i < s.length) {
+        if (dereference(s.ptr + i) == 0) {
+            return Result::Err(StringError::EMBEDDED_NUL);
+        }
+        i = i + 1;
+    }
+    if (out == null) { return Result::Err(StringError::INVALID_ARGUMENT); }
+    if (usize_add_overflow(s.length, 1)) {
+        return Result::Err(StringError::OVERFLOW);
+    }
+    let total: usize = s.length + 1;
+    if (total > cap) { return Result::Err(StringError::OUT_OF_BOUNDS); }
+    if (s.length != 0) {
+        memory_copy(out, s.ptr, s.length);
+    }
+    dereference(out + s.length) = 0;
+    let cs: CStr;
+    cs.ptr = out;
+    return Result::Ok(cs);
+}
+

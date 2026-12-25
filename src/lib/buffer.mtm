@@ -297,3 +297,57 @@ class Vec {
         return 1;
     }
 }
+
+// ---- CString: owned NUL-terminated byte string (plan T2) ----
+// Borrowed CStr lives in core.memory; CString owns its heap storage.
+// data[length] is always 0; UTF-8 is NOT implied by the type (convert via
+// core.memory cstr_to_str / cstr_to_str_lossy). Call cstring_free to release.
+// Lives in this prelude module (alloc.buffer) so that `Result(CString, ...)`
+// is parseable in consumer modules (imported non-prelude structs cannot be
+// used as generic type arguments yet; see BUG-056).
+
+export struct CString {
+    data: pointer(byte);
+    length: usize;
+}
+
+export unsafe function cstring_from_str(s: Str): Result(CString, StringError) {
+    if (s.length != 0 && s.ptr == null) {
+        return Result::Err(StringError::INVALID_ARGUMENT);
+    }
+    let i: usize = 0;
+    while (i < s.length) {
+        if (dereference(s.ptr + i) == 0) {
+            return Result::Err(StringError::EMBEDDED_NUL);
+        }
+        i = i + 1;
+    }
+    if (usize_add_overflow(s.length, 1)) {
+        return Result::Err(StringError::OVERFLOW);
+    }
+    let total: usize = s.length + 1;
+    let p: pointer(byte) = alloc(total);
+    if (p == null) {
+        return Result::Err(StringError::OUT_OF_MEMORY);
+    }
+    if (s.length != 0) {
+        memory_copy(p, s.ptr, s.length);
+    }
+    dereference(p + s.length) = 0;
+    let out: CString;
+    out.data = p;
+    out.length = s.length;
+    return Result::Ok(out);
+}
+
+export unsafe function cstring_free(cs: CString): void {
+    if (cs.data != null) {
+        dealloc(cs.data);
+    }
+}
+
+export function cstring_as_cstr(cs: CString): CStr {
+    let out: CStr;
+    out.ptr = cs.data;
+    return out;
+}

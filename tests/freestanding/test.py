@@ -622,7 +622,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
            rc == 0 and rc_b == 0 and valid and a == b,
            dur, kex_src, " ".join(cmd), out + out_b)
 
-    # TC-0152 / TC-0154: core.memory UTF-8 primitives stay heap-free under freestanding.
+    # TC-0152 / TC-0154 / TC-0155: core.memory UTF-8 + CStr primitives stay heap-free.
     utf8_src = write_case("utf8_kernel.mtm",
         "import \"core\";\n"
         "import \"memory\";\n"
@@ -639,7 +639,32 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         "    let cp: i64 = match r { Ok(c) => cast(i64, c), Err(_) => -1 };\n"
         "    let sl: Result(Str, StringError) = str_slice_checked(s, 0, 3);\n"
         "    let sln: i64 = match sl { Ok(sub) => cast(i64, sub.length), Err(_) => -1 };\n"
-        "    return cp + cast(i64, pos) + cast(i64, str_len_chars(s)) + sln;\n"
+        "    let cb: byte[4];\n"
+        "    cb[0] = 65;\n"
+        "    cb[1] = 0;\n"
+        "    cb[2] = 0;\n"
+        "    cb[3] = 0;\n"
+        "    let cs: CStr = cstr_from_ptr(address(cb[0]));\n"
+        "    let cl: i64 = cast(i64, cstr_len(cs));\n"
+        "    let cr: Result(Str, StringError) = cstr_to_str(cs);\n"
+        "    let cn: i64 = match cr { Ok(v) => cast(i64, v.length), Err(_) => -1 };\n"
+        "    let sb: Slice;\n"
+        "    sb.data = address(cb[0]);\n"
+        "    sb.length = 2;\n"
+        "    let nb: Result(CStr, StringError) = cstr_from_bytes_with_nul(sb);\n"
+        "    let nbl: i64 = match nb { Ok(c) => cast(i64, cstr_len(c)), Err(_) => -1 };\n"
+        "    let bs: Slice = cstr_to_bytes(cs);\n"
+        "    let bsl: i64 = cast(i64, bs.length);\n"
+        "    let us: Str = cstr_to_str_unchecked(cs);\n"
+        "    let usl: i64 = cast(i64, us.length);\n"
+        "    let lossy: byte[16];\n"
+        "    let lr: Result(Str, StringError) = cstr_to_str_lossy(cs, address(lossy[0]), 16);\n"
+        "    let ll: i64 = match lr { Ok(v) => cast(i64, v.length), Err(_) => -1 };\n"
+        "    let outb: byte[8];\n"
+        "    let wr: Result(CStr, StringError) = str_to_cstr_buf(s, address(outb[0]), 8);\n"
+        "    let wl: i64 = match wr { Ok(c) => cast(i64, cstr_len(c)), Err(_) => -1 };\n"
+        "    return cp + cast(i64, pos) + cast(i64, str_len_chars(s)) + sln\n"
+        "         + cl + cn + nbl + bsl + usl + ll + wl;\n"
         "}\n")
     utf8_asm = os.path.join(tmp, "utf8_kernel.asm")
     lib_dir = os.path.join(root, "src", "lib")
@@ -652,14 +677,20 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
             utf8_text = f.read()
     forbidden_heap = ["malloc", "realloc", "free", "HeapAlloc", "GetProcessHeap"]
     leaks = [sym for sym in forbidden_heap if sym in utf8_text]
+    cstr_symbols = ["core_memory__cstr_from_ptr", "core_memory__cstr_len",
+                    "core_memory__cstr_to_str", "core_memory__cstr_to_str_lossy",
+                    "core_memory__cstr_to_str_unchecked",
+                    "core_memory__cstr_from_bytes_with_nul",
+                    "core_memory__str_to_cstr_buf"]
     ok = (rc == 0 and "PUBLIC kernel_main" in utf8_text
           and "core_memory__utf8_decode_next" in utf8_text
           and "core_memory__str_slice_checked" in utf8_text
+          and all(sym in utf8_text for sym in cstr_symbols)
           and len(utf8_text) > 0 and len(leaks) == 0)
     record(
         "freestanding/core_utf8_no_heap",
         "freestanding",
-        "exit=0, PUBLIC kernel_main, core.memory UTF-8 + slice call, zero heap references",
+        "exit=0, PUBLIC kernel_main, core.memory UTF-8 + slice + CStr calls, zero heap references",
         f"exit={rc}, leaks={leaks}",
         ok,
         dur,

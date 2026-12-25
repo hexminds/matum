@@ -1,0 +1,298 @@
+// tests/memory/test_cstr.mtm — TC-0155 T2: core.memory CStr 双向转换 API
+// 零堆：from_ptr / len / to_bytes / from_bytes_with_nul / to_str /
+// to_str_lossy / to_str_unchecked / str_to_cstr_buf 与 ? 传播。
+import "core";
+import "memory";
+
+function same_ptr(a: pointer(byte), b: pointer(byte)): i32 {
+    if (a == b) { return 1; }
+    return 0;
+}
+
+unsafe function view_byte_at(s: Str, i: usize): i32 {
+    return cast(i32, dereference(s.ptr + i));
+}
+
+function err_code(e: StringError): i32 {
+    return match e {
+        INVALID_ARGUMENT => 1,
+        OUT_OF_MEMORY => 2,
+        INVALID_UTF8 => 3,
+        EMBEDDED_NUL => 4,
+        OUT_OF_BOUNDS => 5,
+        OVERFLOW => 6,
+        _ => 9
+    };
+}
+
+unsafe function cstr_len_from_bytes(b: Slice): Result(usize, StringError) {
+    let cs: CStr = cstr_from_bytes_with_nul(b)?;
+    return Result::Ok(cstr_len(cs));
+}
+
+unsafe function cstr_str_len(cs: CStr): Result(usize, StringError) {
+    let s: Str = cstr_to_str(cs)?;
+    return Result::Ok(s.length);
+}
+
+unsafe function main(): i32 {
+    // "Hi\0" / "\0" / 你\0 / "A" + 0x80 + \0
+    let b_hi: byte[3];
+    b_hi[0] = 72;
+    b_hi[1] = 105;
+    b_hi[2] = 0;
+
+    let b_empty: byte[1];
+    b_empty[0] = 0;
+
+    let b_utf8: byte[4];
+    b_utf8[0] = 0xE4;
+    b_utf8[1] = 0xBD;
+    b_utf8[2] = 0xA0;
+    b_utf8[3] = 0;
+
+    let b_bad: byte[3];
+    b_bad[0] = 65;
+    b_bad[1] = 128;
+    b_bad[2] = 0;
+
+    // 1. from_ptr / len / to_bytes / to_str / to_str_unchecked ("Hi")
+    let cs1: CStr = cstr_from_ptr(address(b_hi[0]));
+    print(cast(i32, cstr_len(cs1)));
+    let sl1: Slice = cstr_to_bytes(cs1);
+    print(cast(i32, sl1.length));
+    print(same_ptr(sl1.data, address(b_hi[0])));
+    let r1: Result(Str, StringError) = cstr_to_str(cs1);
+    print(match r1 { Ok(s) => cast(i32, s.length), Err(_) => -1 });
+    print(match r1 { Ok(s) => view_byte_at(s, 0), Err(_) => -1 });
+    print(match r1 { Ok(s) => view_byte_at(s, 1), Err(_) => -1 });
+    let u1: Str = cstr_to_str_unchecked(cs1);
+    print(cast(i32, u1.length));
+
+    // 2. 空 CStr ("\0")
+    let cs2: CStr = cstr_from_ptr(address(b_empty[0]));
+    print(cast(i32, cstr_len(cs2)));
+    let r2: Result(Str, StringError) = cstr_to_str(cs2);
+    print(match r2 { Ok(s) => cast(i32, s.length), Err(_) => -1 });
+
+    // 3. null CStr 视图
+    let cs3: CStr;
+    cs3.ptr = null;
+    print(cast(i32, cstr_len(cs3)));
+    let sl3: Slice = cstr_to_bytes(cs3);
+    print(cast(i32, sl3.length));
+    let r3: Result(Str, StringError) = cstr_to_str(cs3);
+    print(match r3 { Ok(_) => 0, Err(e) => err_code(e) });
+    let u3: Str = cstr_to_str_unchecked(cs3);
+    print(cast(i32, u3.length));
+
+    // 4. 合法 UTF-8（你，3 字节）
+    let cs4: CStr = cstr_from_ptr(address(b_utf8[0]));
+    print(cast(i32, cstr_len(cs4)));
+    let r4: Result(Str, StringError) = cstr_to_str(cs4);
+    print(match r4 { Ok(s) => cast(i32, s.length), Err(_) => -1 });
+    print(match r4 { Ok(s) => view_byte_at(s, 0), Err(_) => -1 });
+    print(match r4 { Ok(s) => view_byte_at(s, 2), Err(_) => -1 });
+
+    // 5. 非法 UTF-8（A 0x80）
+    let cs5: CStr = cstr_from_ptr(address(b_bad[0]));
+    print(cast(i32, cstr_len(cs5)));
+    let r5: Result(Str, StringError) = cstr_to_str(cs5);
+    print(match r5 { Ok(_) => 0, Err(e) => err_code(e) });
+    let u5: Str = cstr_to_str_unchecked(cs5);
+    print(cast(i32, u5.length));
+    print(view_byte_at(u5, 1));
+
+    // 6. cstr_from_bytes_with_nul
+    let b_abc: byte[4];
+    b_abc[0] = 65;
+    b_abc[1] = 66;
+    b_abc[2] = 67;
+    b_abc[3] = 0;
+    let sl_abc: Slice;
+    sl_abc.data = address(b_abc[0]);
+    sl_abc.length = 4;
+    let r6: Result(CStr, StringError) = cstr_from_bytes_with_nul(sl_abc);
+    print(match r6 { Ok(c) => cast(i32, cstr_len(c)), Err(_) => -1 });
+    print(match r6 { Ok(c) => same_ptr(c.ptr, address(b_abc[0])), Err(_) => -1 });
+
+    let sl_nul: Slice;
+    sl_nul.data = address(b_empty[0]);
+    sl_nul.length = 1;
+    let r7: Result(CStr, StringError) = cstr_from_bytes_with_nul(sl_nul);
+    print(match r7 { Ok(c) => cast(i32, cstr_len(c)), Err(_) => -1 });
+
+    let sl_zero: Slice;
+    sl_zero.data = null;
+    sl_zero.length = 0;
+    let r8: Result(CStr, StringError) = cstr_from_bytes_with_nul(sl_zero);
+    print(match r8 { Ok(_) => 0, Err(e) => err_code(e) });
+
+    let sl_null1: Slice;
+    sl_null1.data = null;
+    sl_null1.length = 1;
+    let r9: Result(CStr, StringError) = cstr_from_bytes_with_nul(sl_null1);
+    print(match r9 { Ok(_) => 0, Err(e) => err_code(e) });
+
+    let sl_noterm: Slice;
+    sl_noterm.data = address(b_abc[0]);
+    sl_noterm.length = 2;
+    let r10: Result(CStr, StringError) = cstr_from_bytes_with_nul(sl_noterm);
+    print(match r10 { Ok(_) => 0, Err(e) => err_code(e) });
+
+    let b_emb: byte[4];
+    b_emb[0] = 65;
+    b_emb[1] = 0;
+    b_emb[2] = 66;
+    b_emb[3] = 0;
+    let sl_emb: Slice;
+    sl_emb.data = address(b_emb[0]);
+    sl_emb.length = 4;
+    let r11: Result(CStr, StringError) = cstr_from_bytes_with_nul(sl_emb);
+    print(match r11 { Ok(_) => 0, Err(e) => err_code(e) });
+
+    let b_emb0: byte[3];
+    b_emb0[0] = 0;
+    b_emb0[1] = 65;
+    b_emb0[2] = 0;
+    let sl_emb0: Slice;
+    sl_emb0.data = address(b_emb0[0]);
+    sl_emb0.length = 3;
+    let r12: Result(CStr, StringError) = cstr_from_bytes_with_nul(sl_emb0);
+    print(match r12 { Ok(_) => 0, Err(e) => err_code(e) });
+
+    // 7. cstr_to_str_lossy
+    let out: byte[32];
+    let lo1: Result(Str, StringError) = cstr_to_str_lossy(cs1, address(out[0]), 32);
+    print(match lo1 { Ok(s) => cast(i32, s.length), Err(_) => -1 });
+    print(match lo1 { Ok(s) => view_byte_at(s, 0), Err(_) => -1 });
+    print(match lo1 { Ok(s) => view_byte_at(s, 1), Err(_) => -1 });
+
+    let lo2: Result(Str, StringError) = cstr_to_str_lossy(cs4, address(out[0]), 32);
+    print(match lo2 { Ok(s) => cast(i32, s.length), Err(_) => -1 });
+    print(match lo2 { Ok(s) => view_byte_at(s, 0), Err(_) => -1 });
+    print(match lo2 { Ok(s) => view_byte_at(s, 1), Err(_) => -1 });
+    print(match lo2 { Ok(s) => view_byte_at(s, 2), Err(_) => -1 });
+
+    let lo3: Result(Str, StringError) = cstr_to_str_lossy(cs5, address(out[0]), 32);
+    print(match lo3 { Ok(s) => cast(i32, s.length), Err(_) => -1 });
+    print(match lo3 { Ok(s) => view_byte_at(s, 0), Err(_) => -1 });
+    print(match lo3 { Ok(s) => view_byte_at(s, 1), Err(_) => -1 });
+    print(match lo3 { Ok(s) => view_byte_at(s, 2), Err(_) => -1 });
+    print(match lo3 { Ok(s) => view_byte_at(s, 3), Err(_) => -1 });
+
+    // 截断的 3 字节序列 E4 BD
+    let b_trunc: byte[3];
+    b_trunc[0] = 0xE4;
+    b_trunc[1] = 0xBD;
+    b_trunc[2] = 0;
+    let cs_trunc: CStr = cstr_from_ptr(address(b_trunc[0]));
+    let lo4: Result(Str, StringError) = cstr_to_str_lossy(cs_trunc, address(out[0]), 32);
+    print(match lo4 { Ok(s) => cast(i32, s.length), Err(_) => -1 });
+    print(match lo4 { Ok(s) => view_byte_at(s, 2), Err(_) => -1 });
+
+    // 过长编码 E0 80 80 → 3 个 U+FFFD
+    let b_over: byte[4];
+    b_over[0] = 0xE0;
+    b_over[1] = 0x80;
+    b_over[2] = 0x80;
+    b_over[3] = 0;
+    let cs_over: CStr = cstr_from_ptr(address(b_over[0]));
+    let lo5: Result(Str, StringError) = cstr_to_str_lossy(cs_over, address(out[0]), 32);
+    print(match lo5 { Ok(s) => cast(i32, s.length), Err(_) => -1 });
+
+    // 代理区 ED A0 80 → 3 个 U+FFFD
+    let b_sur: byte[4];
+    b_sur[0] = 0xED;
+    b_sur[1] = 0xA0;
+    b_sur[2] = 0x80;
+    b_sur[3] = 0;
+    let cs_sur: CStr = cstr_from_ptr(address(b_sur[0]));
+    let lo6: Result(Str, StringError) = cstr_to_str_lossy(cs_sur, address(out[0]), 32);
+    print(match lo6 { Ok(s) => cast(i32, s.length), Err(_) => -1 });
+
+    // 容量不足：Hi 需 2 字节，cap=1
+    let lo7: Result(Str, StringError) = cstr_to_str_lossy(cs1, address(out[0]), 1);
+    print(match lo7 { Ok(_) => 0, Err(e) => err_code(e) });
+
+    // 容量不足：A + 非法续字节（A 写 1 字节后余 1 字节，U+FFFD 需 3）
+    let lo8: Result(Str, StringError) = cstr_to_str_lossy(cs5, address(out[0]), 2);
+    print(match lo8 { Ok(_) => 0, Err(e) => err_code(e) });
+
+    // null out / null cs / 空串 cap=0
+    let lo9: Result(Str, StringError) = cstr_to_str_lossy(cs1, null, 32);
+    print(match lo9 { Ok(_) => 0, Err(e) => err_code(e) });
+    let lo10: Result(Str, StringError) = cstr_to_str_lossy(cs3, address(out[0]), 32);
+    print(match lo10 { Ok(_) => 0, Err(e) => err_code(e) });
+    let lo11: Result(Str, StringError) = cstr_to_str_lossy(cs2, address(out[0]), 0);
+    print(match lo11 { Ok(s) => cast(i32, s.length), Err(_) => -1 });
+
+    // 8. str_to_cstr_buf
+    let s_hi: Str;
+    s_hi.ptr = address(b_hi[0]);
+    s_hi.length = 2;
+    let buf1: byte[8];
+    let c1: Result(CStr, StringError) = str_to_cstr_buf(s_hi, address(buf1[0]), 8);
+    print(match c1 { Ok(c) => cast(i32, cstr_len(c)), Err(_) => -1 });
+    print(match c1 { Ok(c) => same_ptr(c.ptr, address(buf1[0])), Err(_) => -1 });
+    print(cast(i32, buf1[0]));
+    print(cast(i32, buf1[1]));
+    print(cast(i32, buf1[2]));
+
+    let s_utf8: Str;
+    s_utf8.ptr = address(b_utf8[0]);
+    s_utf8.length = 3;
+    let buf2: byte[8];
+    let c2: Result(CStr, StringError) = str_to_cstr_buf(s_utf8, address(buf2[0]), 4);
+    print(match c2 { Ok(c) => cast(i32, cstr_len(c)), Err(_) => -1 });
+    print(cast(i32, buf2[0]));
+    print(cast(i32, buf2[1]));
+    print(cast(i32, buf2[2]));
+    print(cast(i32, buf2[3]));
+
+    let s_empty: Str;
+    s_empty.ptr = null;
+    s_empty.length = 0;
+    let buf3: byte[2];
+    buf3[0] = 77;
+    let c3: Result(CStr, StringError) = str_to_cstr_buf(s_empty, address(buf3[0]), 1);
+    print(match c3 { Ok(c) => cast(i32, cstr_len(c)), Err(_) => -1 });
+    print(cast(i32, buf3[0]));
+
+    let s_emb: Str;
+    s_emb.ptr = address(b_emb[0]);
+    s_emb.length = 3;
+    let buf4: byte[8];
+    buf4[0] = 99;
+    let c4: Result(CStr, StringError) = str_to_cstr_buf(s_emb, address(buf4[0]), 8);
+    print(match c4 { Ok(_) => 0, Err(e) => err_code(e) });
+    print(cast(i32, buf4[0]));
+
+    let buf5: byte[4];
+    buf5[0] = 88;
+    let c5: Result(CStr, StringError) = str_to_cstr_buf(s_hi, address(buf5[0]), 2);
+    print(match c5 { Ok(_) => 0, Err(e) => err_code(e) });
+    print(cast(i32, buf5[0]));
+
+    let np: pointer(byte) = null;
+    let c6: Result(CStr, StringError) = str_to_cstr_buf(s_hi, np, 8);
+    print(match c6 { Ok(_) => 0, Err(e) => err_code(e) });
+
+    let s_null4: Str;
+    s_null4.ptr = null;
+    s_null4.length = 4;
+    let buf6: byte[8];
+    let c7: Result(CStr, StringError) = str_to_cstr_buf(s_null4, address(buf6[0]), 8);
+    print(match c7 { Ok(_) => 0, Err(e) => err_code(e) });
+
+    // 9. ? 传播：Result(CStr, StringError) 与 Result(Str, StringError)
+    let q1: Result(usize, StringError) = cstr_len_from_bytes(sl_abc);
+    print(match q1 { Ok(n) => cast(i32, n), Err(_) => -1 });
+    let q2: Result(usize, StringError) = cstr_len_from_bytes(sl_noterm);
+    print(match q2 { Ok(_) => 0, Err(e) => err_code(e) });
+    let q3: Result(usize, StringError) = cstr_str_len(cs4);
+    print(match q3 { Ok(n) => cast(i32, n), Err(_) => -1 });
+    let q4: Result(usize, StringError) = cstr_str_len(cs5);
+    print(match q4 { Ok(_) => 0, Err(e) => err_code(e) });
+    return 0;
+}

@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理设计（内核类型与函数）
 doc_id: DESIGN-MEMORY
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -281,3 +281,27 @@ export unsafe function str_slice_checked(s: Str, start: usize, end: usize): Resu
 严格 UTF-8 校验（移植自 `src/string/string_design/sys_string.c`）：拒绝续字节作起始、过长编码、UTF-16 代理区、U+10FFFF 以上。失败时经 `error_offset` 写出出错字节下标（可为 null）。解码/编码/有损替换（`U+FFFD`，按 maximal subpart 消费 1～3 字节）与字节检索均只用标量返回，零堆分配；读 `Str.ptr` 的原语按 ADR-0032 标 `unsafe`。
 
 `str_slice_checked(s, start, end)`（TC-0154 / 计划 T1b）返回借用切片 `s[start..end)`：要求 `start <= end <= s.length`（否则 `OUT_OF_BOUNDS`），且 `start`/`end` 均为 `is_char_boundary`（否则 `INVALID_UTF8`，禁止在多字节字符中间切分）；视图 `length != 0` 而 `ptr == null` 报 `INVALID_ARGUMENT`。成功时 `Ok(Str{ptr: s.ptr + start, length: end - start})`，零堆分配；`Result(Str, StringError)` 的聚合负载由 ADR-0048 / TC-0153 支持。
+
+---
+
+## 12. C 字符串（`CStr` / `CString`）双向兼容（TC-0155 / 计划 T2）
+
+`core.memory`（零堆、`unsafe` 读指针）提供 `CStr` 双向转换原语：
+
+```matum
+export unsafe function cstr_from_ptr(p: pointer(immut byte)): CStr
+export unsafe function cstr_len(cs: CStr): usize
+export unsafe function cstr_to_bytes(cs: CStr): Slice
+export unsafe function cstr_from_bytes_with_nul(b: Slice): Result(CStr, StringError)
+export unsafe function cstr_to_str(cs: CStr): Result(Str, StringError)
+export unsafe function cstr_to_str_lossy(cs: CStr, out: pointer(byte), cap: usize): Result(Str, StringError)
+export unsafe function cstr_to_str_unchecked(cs: CStr): Str
+export unsafe function str_to_cstr_buf(s: Str, out: pointer(byte), cap: usize): Result(CStr, StringError)
+```
+
+- `CStr` 借用 NUL 结尾字节串，**不保证 UTF-8**；`Str` 与 `CStr` 在类型系统里不隐式互转，所有转换经上表 API。
+- `cstr_from_bytes_with_nul`：空切片 / `data == null` / 末字节非 `\0` → `INVALID_ARGUMENT`；终止符前出现 `\0` → `EMBEDDED_NUL`。
+- `cstr_to_str` 走严格 `utf8_validate`，非法 → `INVALID_UTF8`；`cstr_to_str_unchecked` 仅限已知合法常量热路径（按 ADR-0032 标 `unsafe`）。
+- `cstr_to_str_lossy` 按 `utf8_decode_lossy_next` 的 maximal subpart 规则把非法序列替换为 `U+FFFD` 写入调用方缓冲（`out == null` → `INVALID_ARGUMENT`，容量不足 → `OUT_OF_BOUNDS`），全程零堆。
+- `str_to_cstr_buf` 检查内嵌 `\0`（`EMBEDDED_NUL`）、`out == null`（`INVALID_ARGUMENT`）、`s.length + 1` 溢出（`OVERFLOW`）与容量不足（`OUT_OF_BOUNDS`，失败不写 `out`），成功拷贝并补 `\0`。
+- 拥有型 `CString` 落在预置模块 `src/lib/buffer.mtm`（`module alloc.buffer`，与 `StrBuf` 同层），`data[length]` 恒为 `\0`，提供 `cstring_from_str(s)`（内嵌 `\0` → `EMBEDDED_NUL`，分配失败 → `OUT_OF_MEMORY`）、`cstring_free(cs)` 与零堆借用视图 `cstring_as_cstr(cs)`；实现用 `alloc`/`dealloc` 堆钩子（与 `StrBuf`/`ByteBuffer`/`Vec` 一致），未采用 `Allocator` 显式分配器参数（C11 `parse_type_arg_list` 限制使非预置模块结构体不能作泛型类型实参，见 BUG-056）。

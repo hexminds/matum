@@ -74,6 +74,18 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "2`n66`n67`n1`n3`n228`n160`n4`n128`n1`n0`n11`n1`n4`n4`n4`n5`n5`n5`n1`n0`n7`n4"
     }
+    @{
+        Name     = "memory/test_cstr"
+        File     = "tests/memory/test_cstr.mtm"
+        Type     = "run"
+        ExpectOutput = "2`n2`n1`n2`n72`n105`n2`n0`n0`n0`n0`n1`n0`n3`n3`n228`n160`n2`n3`n2`n128`n3`n1`n0`n1`n1`n1`n4`n4`n2`n72`n105`n3`n228`n189`n160`n4`n65`n239`n191`n189`n3`n189`n9`n9`n5`n5`n1`n1`n0`n2`n1`n72`n105`n0`n3`n228`n189`n160`n0`n0`n0`n4`n99`n5`n88`n1`n1`n3`n1`n3`n3"
+    }
+    @{
+        Name     = "memory/test_cstring"
+        File     = "tests/memory/test_cstring.mtm"
+        Type     = "run"
+        ExpectOutput = "2`n65`n66`n0`n2`n1`n2`n0`n0`n3`n228`n189`n160`n0`n3`n4`n1"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Memory Kernel"

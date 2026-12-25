@@ -994,11 +994,39 @@
 
 ---
 
+### BUG-056 C11 解析期拒绝以非预置模块结构体作泛型类型实参（`Result(ImportedStruct, ...)`）
+
+- **发现日期**：2026-12-25（TC-0155 实施 T2 时探针）
+- **位置**：`src/parser.c` `parse_type_arg_list` 第 470–477 行（`struct_registry_lookup(sname) == NULL` 即报 `unknown type '%s'`）。
+- **现象**：在 `module app; import "alloc";` 的消费模块里写
+  `let r: Result(CString, StringError) = cstring_from_str(a, s);`（`CString` 定义于
+  `src/lib/alloc.mtm`，非预置模块），C11 报 `unknown type 'CString'`；同一文件里
+  `let x: CString;` 解析正常，且 `alloc.mtm` 自身可编译。原因：解析类型实参时
+  `CString` 尚未注册进全局 `struct_registry`（被导入模块的解析晚于主文件，预置模块
+  `Str`/`Buffer` 类型则先注册故可用）。
+- **判定**：**C11 代码缺陷（既有，非 TC-0155 引入）**。类型实参的合法性判定放在词法/语法
+  阶段过早，应推迟到 `module.c` 命名空间解析完成后（与 `rewrite_type_slot` 同口径）。
+- **影响**：中。任何「非预置模块导出的结构体」都不能直接作为 `Result(T, E)` 等泛型类型
+  实参的实参类型，消费方被迫绕行（不能标注类型、不能声明对应变量）；L2 同源是否受影响
+  未单独确认。
+- **临时规避**：TC-0155 把 `CString` 定义在预置模块 `src/lib/buffer.mtm`
+  （`module alloc.buffer`，与 `StrBuf` 同层），消费方即可正常书写
+  `Result(CString, StringError)`；代价是 `cstring_from_str` 未带显式 `Allocator`
+  参数（与 `StrBuf` 一致走 `alloc`/`dealloc` 堆钩子）。
+- **建议修法**：`parse_type_arg_list` 对未在 `struct_registry` 命中的 `TYPE_STRUCT`
+  不立即报错，保留名字到 module 解析阶段统一 `resolve_type_symbol`；补消费模块
+  `import` 后使用 `Result(ImportedStruct, StringError)` 的双前端正例与未知类型负例。
+  另开任务卡，勿混入 TC-0155。
+- **状态**：`Open`
+- **关联**：FR-34、FR-31、TC-0155（发现）
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-054、BUG-055 |
+| `Open` | BUG-054、BUG-055、BUG-056 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

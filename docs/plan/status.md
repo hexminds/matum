@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.143
+version: 0.144
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -15,6 +15,22 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0155（2026-12-25）落地计划 T2「C 字符串双向兼容」：`src/lib/memory.mtm` 新增零堆
+`CStr` 双向转换原语（`cstr_from_ptr` / `cstr_len` / `cstr_to_bytes` /
+`cstr_from_bytes_with_nul` / `cstr_to_str` / `cstr_to_str_lossy` /
+`cstr_to_str_unchecked` / `str_to_cstr_buf`），`src/lib/buffer.mtm`（预置
+`alloc.buffer`）新增拥有型 `CString`（`cstring_from_str` / `cstring_free` /
+`cstring_as_cstr`）。`tests/memory/test_cstr.mtm`（72 项输出）与 `test_cstring.mtm`
+（17 项输出）覆盖空串、内嵌 `\0`、缓冲不足、非法 UTF-8、`U+FFFD` 有损回退、`?` 传播；
+`tests/freestanding/test.py` 的 `core_utf8_no_heap` 守卫扩展 CStr 调用与零堆断言。
+`.\test.ps1 -Category memory -NoReport` C11 与 L2 均 **12/12**；`freestanding` C11
+**28/28**；`.\verify.ps1` 输出 **658/658**、`VERIFY OK`、退出码 0（三项文档门禁 0 error，
+`doc_version` 比对 89 份、站点 92 页）；`.\bootstrap.ps1 -NoClean -Mode all` 退出码 0：
+L1 `stage1.asm == stage2.asm`（SHA256 `14553AE1…8DD047` 未变）、L2 12 模块
+`l2_stage2.asm == l2_stage3.asm` 固定点一致。L2 `allocator` 16/17 与基线一致
+（`test_alloc_layer_vec` 既有失败）。工作区未提交（基线 `8072e8d`）。发现既有缺陷
+BUG-056（C11 `parse_type_arg_list` 不允许非预置模块结构体作泛型类型实参，Open）。
 
 TC-0154（2026-12-25）落地 `core.memory` 零堆切片原语 `str_slice_checked`（计划 T1b）：
 `src/lib/memory.mtm` 新增 `export unsafe function str_slice_checked(s: Str, start: usize,

@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理实现说明
 doc_id: IMPL-MEMORY
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -134,6 +134,28 @@ export unsafe function str_slice_checked(s: Str, start: usize, end: usize): Resu
 
 `str_slice_checked(s, start, end)`（TC-0154 / 计划 T1b）：`start > end` 或 `end > s.length` → `OUT_OF_BOUNDS`；任一界不是字符边界 → `INVALID_UTF8`；`length != 0 && ptr == null` → `INVALID_ARGUMENT`；成功 `Ok(Str{ptr: s.ptr + start, length: end - start})`，零堆，返回视图借用原存储。
 
+### C 字符串（CStr / CString，TC-0155 / 计划 T2）
+
+`core.memory` 零堆 `CStr` 双向转换原语：
+
+```matum
+export unsafe function cstr_from_ptr(p: pointer(immut byte)): CStr
+export unsafe function cstr_len(cs: CStr): usize
+export unsafe function cstr_to_bytes(cs: CStr): Slice
+export unsafe function cstr_from_bytes_with_nul(b: Slice): Result(CStr, StringError)
+export unsafe function cstr_to_str(cs: CStr): Result(Str, StringError)
+export unsafe function cstr_to_str_lossy(cs: CStr, out: pointer(byte), cap: usize): Result(Str, StringError)
+export unsafe function cstr_to_str_unchecked(cs: CStr): Str
+export unsafe function str_to_cstr_buf(s: Str, out: pointer(byte), cap: usize): Result(CStr, StringError)
+```
+
+- `cstr_from_ptr` / `cstr_len` / `cstr_to_bytes` / `cstr_to_str_unchecked`：`pointer(immut byte)` 包装、NUL 扫描（不含终止符）、字节 `Slice` 视图、无校验 `Str` 视图；`ptr == null` 时 `cstr_len`/`cstr_to_bytes` 返回 0/空，`cstr_to_str` 返回 `INVALID_ARGUMENT`。
+- `cstr_from_bytes_with_nul`：空切片或 `data == null` 或末字节非 `\0` → `INVALID_ARGUMENT`；终止符前出现 `\0` → `EMBEDDED_NUL`。
+- `cstr_to_str`：经 `utf8_validate(ptr, len, null)`，非法 → `INVALID_UTF8`。
+- `cstr_to_str_lossy`：逐 `utf8_decode_lossy_next` → `utf8_encode_rune` 写入调用方缓冲；`cs.ptr == null` 或 `out == null` → `INVALID_ARGUMENT`，容量不足 → `OUT_OF_BOUNDS`。
+- `str_to_cstr_buf`：内嵌 `\0` → `EMBEDDED_NUL`；`out == null` 或视图非法 → `INVALID_ARGUMENT`；`s.length + 1` 溢出 → `OVERFLOW`；`cap < s.length + 1` → `OUT_OF_BOUNDS`（不写 `out`）；成功拷贝并补 `\0`。
+- `CString`（`export struct CString { data: pointer(byte); length: usize; }`）位于 `src/lib/buffer.mtm`（预置 `alloc.buffer`）：`cstring_from_str(s: Str): Result(CString, StringError)`（内嵌 `\0` → `EMBEDDED_NUL`，`alloc` 失败 → `OUT_OF_MEMORY`，末尾补 `\0`）、`cstring_free(cs)`（`dealloc`）、`cstring_as_cstr(cs): CStr`（零堆借用视图）。与 `StrBuf`/`ByteBuffer`/`Vec` 一致使用堆钩子；因 C11 `parse_type_arg_list` 只接受解析期已注册结构体作泛型类型实参（BUG-056），`CString` 放在预置模块而非 `alloc.mtm`，未提供显式 `Allocator` 参数版本。
+
 ## 6. 所有权与使用约定（务必遵守）
 
 1. **显式析构**：语言无析构函数，`delete` 仅 free。每个容器必须 `init` / `deinit` 显式配对。
@@ -166,8 +188,10 @@ export unsafe function str_slice_checked(s: Str, start: usize, end: usize): Resu
 | `test_utf8_primitives.mtm` | 标量合法性、字符长度、1～4 字节编码与错误路径、严格解码/有损解码（过长编码、代理项、超 U+10FFFF、截断、孤立续字节、maximal subpart） |
 | `test_utf8_views.mtm` | 字符边界、字符计数、前缀/后缀/相等、字节与子串检索（空 needle、越界、负例） |
 | `test_str_slice_checked.mtm` | `str_slice_checked` 范围与字符边界检查：ASCII/中文 3 字节/Emoji 4 字节切片、空切片与整串、中点切分两向拒绝、`start > end` 与越界、null 视图/空视图、`?` 传播 Ok/Err 两路 |
+| `test_cstr.mtm` | `CStr` 双向转换：`from_ptr`/`len`/`to_bytes`/`to_str`/`to_str_unchecked`、`from_bytes_with_nul` 空切片/无终止符/内嵌 `\0`、`to_str_lossy` 合法 ASCII/UTF-8、截断 3 字节、过长编码与代理区回退 `U+FFFD`、容量不足、null 视图/out、`str_to_cstr_buf` 正常/空串/内嵌 `\0`/容量不足失败不写/越界、`?` 传播 Ok/Err |
+| `test_cstring.mtm` | alloc 层 `CString`：ASCII 与 3 字节 UTF-8 构造（含末尾 `\0`）、空串、`cstring_as_cstr` 借用视图与 `cstr_to_str` 衔接、内嵌 `\0` 与 null 视图拒绝 |
 
-`tests/freestanding/` 的 `core_utf8_no_heap` 以 `--target=x64-freestanding` 编译调用 core.memory UTF-8（含 `str_slice_checked`）的根单元，断言产物汇编含 `core_memory__utf8_decode_next` / `core_memory__str_slice_checked` 且无 `malloc` / `realloc` / `free` 引用。
+`tests/freestanding/` 的 `core_utf8_no_heap` 以 `--target=x64-freestanding` 编译调用 core.memory UTF-8、`str_slice_checked` 与 `CStr` 原语（`cstr_from_ptr`/`cstr_len`/`cstr_to_bytes`/`cstr_from_bytes_with_nul`/`cstr_to_str`/`cstr_to_str_lossy`/`cstr_to_str_unchecked`/`str_to_cstr_buf`）的根单元，断言产物汇编含对应 `core_memory__*` 符号且无 `malloc` / `realloc` / `free` 引用。
 
 运行方式：
 

@@ -1,0 +1,110 @@
+// tests/memory/test_cstring.mtm — TC-0155 T2: alloc 层 CString
+// 拥有型 NUL 结尾字节串（from_str / free / as_cstr）+ C strlen 互操作。
+module app;
+
+import "core";
+import "memory";
+
+function err_code(e: StringError): i32 {
+    return match e {
+        INVALID_ARGUMENT => 1,
+        OUT_OF_MEMORY => 2,
+        INVALID_UTF8 => 3,
+        EMBEDDED_NUL => 4,
+        OUT_OF_BOUNDS => 5,
+        OVERFLOW => 6,
+        _ => 9
+    };
+}
+
+unsafe function cstring_byte(c: CString, i: usize): i32 {
+    return cast(i32, dereference(c.data + i));
+}
+
+unsafe function cstring_view_len(c: CString): i32 {
+    let cs: CStr = cstring_as_cstr(c);
+    return cast(i32, cstr_len(cs));
+}
+
+function cstring_view_same(c: CString): i32 {
+    let cs: CStr = cstring_as_cstr(c);
+    if (cs.ptr == c.data) { return 1; }
+    return 0;
+}
+
+unsafe function cstring_to_str_len(c: CString): i32 {
+    let cs: CStr = cstring_as_cstr(c);
+    let r: Result(Str, StringError) = cstr_to_str(cs);
+    return match r { Ok(s) => cast(i32, s.length), Err(_) => -1 };
+}
+
+unsafe function main(): i32 {
+    let none_cs: CString;
+    none_cs.data = null;
+    none_cs.length = 0;
+
+    // 1. ASCII "AB" → 3 字节（含 NUL）
+    let src1: byte[2];
+    src1[0] = 65;
+    src1[1] = 66;
+    let s1: Str;
+    s1.ptr = address(src1[0]);
+    s1.length = 2;
+    let r1: Result(CString, StringError) = cstring_from_str(s1);
+    print(match r1 { Ok(c) => cast(i32, c.length), Err(_) => -1 });
+    let cs1: CString = match r1 { Ok(c) => c, Err(_) => none_cs };
+    print(cstring_byte(cs1, 0));
+    print(cstring_byte(cs1, 1));
+    print(cstring_byte(cs1, 2));
+    print(cstring_view_len(cs1));
+    print(cstring_view_same(cs1));
+    print(cstring_to_str_len(cs1));
+    cstring_free(cs1);
+
+    // 2. 空 Str（null 指针、长度 0）→ 只存 \0
+    let s_empty: Str;
+    s_empty.ptr = null;
+    s_empty.length = 0;
+    let r2: Result(CString, StringError) = cstring_from_str(s_empty);
+    print(match r2 { Ok(c) => cast(i32, c.length), Err(_) => -1 });
+    let cs2: CString = match r2 { Ok(c) => c, Err(_) => none_cs };
+    print(cstring_byte(cs2, 0));
+    cstring_free(cs2);
+
+    // 3. UTF-8 3 字节（你）
+    let src3: byte[3];
+    src3[0] = 0xE4;
+    src3[1] = 0xBD;
+    src3[2] = 0xA0;
+    let s3: Str;
+    s3.ptr = address(src3[0]);
+    s3.length = 3;
+    let r3: Result(CString, StringError) = cstring_from_str(s3);
+    print(match r3 { Ok(c) => cast(i32, c.length), Err(_) => -1 });
+    let cs3: CString = match r3 { Ok(c) => c, Err(_) => none_cs };
+    print(cstring_byte(cs3, 0));
+    print(cstring_byte(cs3, 1));
+    print(cstring_byte(cs3, 2));
+    print(cstring_byte(cs3, 3));
+    print(cstring_to_str_len(cs3));
+    cstring_free(cs3);
+
+    // 4. 内嵌 NUL 拒绝
+    let src_emb: byte[3];
+    src_emb[0] = 65;
+    src_emb[1] = 0;
+    src_emb[2] = 66;
+    let s_emb: Str;
+    s_emb.ptr = address(src_emb[0]);
+    s_emb.length = 3;
+    let r4: Result(CString, StringError) = cstring_from_str(s_emb);
+    print(match r4 { Ok(_) => 0, Err(e) => err_code(e) });
+
+    // 5. null 视图 + 非零长度 → INVALID_ARGUMENT
+    let s_null: Str;
+    s_null.ptr = null;
+    s_null.length = 4;
+    let r5: Result(CString, StringError) = cstring_from_str(s_null);
+    print(match r5 { Ok(_) => 0, Err(e) => err_code(e) });
+    return 0;
+}
