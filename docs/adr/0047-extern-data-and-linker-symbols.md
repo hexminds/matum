@@ -1,8 +1,8 @@
 ---
 title: ADR-0047 外部数据符号声明（extern let）与未来链接模型演进
 adr_id: ADR-0047
-version: 0.1
-status: Proposed
+version: 0.2
+status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
 source_of_truth: false
@@ -12,9 +12,11 @@ source_of_truth: false
 
 ## 状态
 
-`Proposed`（2026-12-25 起草，待评审）。
+`Accepted`（2026-12-25 起草并同日经用户评审批准，L2）。
 
-变更级别：**L2**（新增语言声明形态、扩展 IR 全局符号契约、触及 `unsafe` 边界与双平台汇编发射；不改变既有不变量 I-01～I-12）。批准前仅作设计草案，不得据此直接修改编译器代码。
+变更级别：**L2**（新增语言声明形态、扩展 IR 全局符号契约、触及 `unsafe` 边界与双平台汇编发射；不改变既有不变量 I-01～I-12）。
+
+实施安排（用户 2026-12-25 拍板）：原 **S1（C11 最小闭环）与 S4（L2 自举前端对齐）合并为同一张任务卡一次在 C11 与 L2 双前端落地**，不走 C11 先行分期；实施任务卡编号为 **TC-0162**（独立开卡，不在 TC-0161 内实现）。TC-0162 落地前 `extern let` 代码尚未实现（I-07）。
 
 ## 背景
 
@@ -38,7 +40,7 @@ extern function name(param: Type): RetType;
 - **C2（ADR-0032 `unsafe` 边界）**：外部数据符号绕过本单元类型/初始化/别名/线程安全检查，其读写与外部共享状态访问必须纳入 `unsafe` 边界。
 - **C3（ADR-0006 外部汇编与链接器）**：不自研链接器，所有重定位与符号解析交给外部汇编器/链接器（Tatum / `tatum-link` / `ml64` / `link` / `ld`）。
 - **C4（P-01 确定性）**：外部符号不进行依赖模块加载顺序的名称改编；发射顺序按 AST/IR 出现顺序确定。
-- **C5（I-05 双前端演进）**：长期需在 C11 与 L2 自举前端保持语义一致；允许按切片分期落地，但未支持的目标/前端必须显式报错，不得静默忽略。
+- **C5（I-05 双前端一致）**：C11 与 L2 自举前端在 TC-0162 同一任务卡内同步落地 S1 语义；8086-rom 等不支持目标必须显式报错，不得静默忽略。
 - **C6（向后兼容）**：不得破坏既有 `extern function`、普通 `let` 全局变量与模块改名规则（ADR-0005 / ADR-0016）。
 
 ## 备选方案
@@ -129,10 +131,10 @@ extern let __bss_end: byte;
 
 | 切片 | 内容 | 级别 | 触发条件 |
 | --- | --- | --- | --- |
-| **S1（最小闭环）** | 顶层 `extern let name: Type;`、类型/无初值/重复冲突检查、`unsafe` 读写检查、`IRGlobal.is_extern`、Windows COFF64 + Linux ELF64 发射、8086-rom 显式拒绝；覆盖正常读写、取址、`extern let` 链接脚本边界、`unsafe` 负例与类型冲突负例 | L2 | 本 ADR 批准后开卡 |
+| **S1（最小闭环，与 S4 同卡 TC-0162）** | 顶层 `extern let name: Type;`、类型/无初值/重复冲突检查、`unsafe` 读写检查、`IRGlobal.is_extern`、Windows COFF64 + Linux ELF64 发射、8086-rom 显式拒绝；覆盖正常读写、取址、`extern let` 链接脚本边界、`unsafe` 负例与类型冲突负例 | L2 | ADR 已批准（2026-12-25），待开 TC-0162 与 S4 同步实施 |
 | **S2（安全强化与链接脚本）** | 对接 ADR-0033 只读语义（`immut`/`const` 外部数据）与纯地址符号（`#[linker_symbol]` 或 `void` 静态禁读写、仅允许 `address()`）；可选 `#[link_name("real_sym")]` 解决关键字/前缀冲突 | L2 | 内核/Atalanta 出现多处链接脚本符号或 C 关键字冲突 |
 | **S3（高级链接与 ABI）** | `#[weak]` 弱符号、`#[section("...")]` 自定义段（同时适用于定义性 `let`）、`#[thread_local]`（TLS）、ELF64 PIC/GOT 与 Windows `dllimport`（`__imp_` 间接寻址） | L2/L3 | 引入动态库加载、SMP 每核变量或 PIE 目标 |
-| **S4（全目标与双前端收敛）** | L2 自举前端（`compiler/src/*.mtm`）完整对齐 S1/S2（遵循 `docs/06-low-level-design.md` §12 契约）；UEFI 目标接入 | L2 | L2 需要直接编写/编译引用 `extern let` 的内核模块 |
+| **S4（L2 对齐并入 TC-0162；UEFI 目标另行开卡）** | L2 自举前端（`compiler/src/*.mtm`）在 TC-0162 与 S1 同卡完整对齐 S1（遵循 `docs/06-low-level-design.md` §12 契约）；UEFI 目标接入留后续独立任务卡 | L2 | L2 S1 部分随 TC-0162 触发；UEFI 部分随 ADR-0031 目标落地触发 |
 
 ## 理由
 
@@ -149,9 +151,9 @@ extern let __bss_end: byte;
   - 为后续只读外部数据、`#[link_name]`、弱符号、TLS、PIC/GOT 提供清晰无破坏的升级路线。
 - **负面**：
   - 增加 AST/IR/后端一类新的全局符号状态（`is_extern`），所有遍历全局变量的 pass（如死代码消除、初始化发射、L2 `sr.sym_*` 审计）都必须显式区分 `is_extern`；
-  - 在 S4 落地前，C11 与 L2 在 `extern let` 上会存在阶段性能力差异（须在 `05-high-level-design.md` 双前端对照表中诚实标注）。
+  - TC-0162 尚未落地前 `extern let` 在双前端均未实现（已在 `05-high-level-design.md` 双前端对照表标「目标态（Accepted，TC-0162 待实现）」）；因 S1+S4 同卡实施，不再产生 C11 先行、L2 后补的阶段性差异。
 - **中性 / 后续义务**：
-  - 批准后需同步：`docs/03-requirements.md`（补充需求条目）、`docs/05-high-level-design.md`（双前端能力对照）、`docs/06-low-level-design.md`（语法、IR、后端与诊断契约）、`docs/07-traceability.md`（追踪矩阵）、`docs/design/keywords.md`（`extern` 用法表）。
+  - 契约链同步（随 ADR-0047 批准批次完成）：`docs/03-requirements.md`（新增 FR-35）、`docs/05-high-level-design.md`（双前端能力对照）、`docs/06-low-level-design.md`（语法、IR、后端与诊断契约）、`docs/07-traceability.md`（FR-35 行）、`docs/design/keywords.md`（`extern` 用法表）。
 
 ## 不变量合规检查
 
@@ -161,9 +163,9 @@ extern let __bss_end: byte;
 | I-02 | 是（合规） | 仅在 `src/ir/` 新增平台无关的 `is_extern` / `is_readonly` 语义字段，不含任何平台方言 |
 | I-03 | 否 | 语义解析仍在 AST/IR 降级前完成一次 |
 | I-04 | 否 | 继续由外部汇编器/链接器完成目标文件生成与链接 |
-| I-05 | 是（过渡期） | S1 先落地 C11、L2 在 S4 对齐，期间 L2 须显式报错且如实登记差异 |
-| I-06 | 否 | 正常/边界/错误路径均有独立可判定用例 |
-| I-07 | 否 | 未批准前保持 `Proposed`，文档不将目标态写成现状 |
+| I-05 | 是（合规） | 用户裁定 S1+S4 在 TC-0162 同卡双前端落地，不设 L2 滞后分期 |
+| I-06 | 否 | 正常/边界/错误路径均有独立可判定用例（TC-0162 验收） |
+| I-07 | 是（合规） | 已 `Accepted` 但代码未实现，文档如实标「目标态，TC-0162 待实现」 |
 | I-08 | 否 | 确定性：原名发射、按需输出、顺序固定 |
 | I-09 | 否 | 不影响 `String` 胖指针布局 |
 | I-10 | 是 | 本 ADR 即为该 L2 语言/IR 变更的拟授权记录 |
@@ -172,13 +174,13 @@ extern let __bss_end: byte;
 
 ## 复审触发条件
 
-1. 首个 Matum 内核/Atalanta 用例需要直接引用超过 2 个链接脚本符号（触发 S1 开卡或 S2 `#[linker_symbol]` 评审）。
+1. TC-0162（S1+S4 同卡）启动实施；若其范围超出 S1 触及只读/纯地址符号，另立子任务并触发 S2 `#[linker_symbol]` 评审。
 2. 出现跨平台符号名冲突（例如 Windows 下划线修饰、MASM 保留字冲突），触发 `#[link_name]` 提前至 S2。
 3. `tests/freestanding/` 或 `tests/x64_os/` 引入多核（SMP）或动态链接需求，触发 S3（TLS / PIC / GOT / `dllimport`）评审。
-4. L2 自举前端需要直接编译引用 `extern let` 的源码，触发 S4 对齐任务卡。
+4. L2 自举前端需要直接编译引用 `extern let` 的源码时，确认 TC-0162 已覆盖 S1 对齐（S4 的 L2 部分不再单独延期）。
 
 ## 关联
 
-- 需求：FR-13、FR-20（批准时评估是否新增独立 FR 或并入既有条目）
+- 需求：FR-35（外部数据符号 `extern let`）、FR-13、FR-30
 - 关联 ADR：ADR-0006（外部工具链）、ADR-0014（8086 能力门禁）、ADR-0022（`x64-freestanding`）、ADR-0024（`volatile`）、ADR-0025（`atomic`）、ADR-0031（UEFI）、ADR-0032（`unsafe` 边界）、ADR-0033（引用与 `const`/`immut`）、ADR-0040（Linux `x64-freestanding`）、ADR-0044（Atalanta 静态程序）
 - 文档：`docs/06-low-level-design.md` §2/§5/§6/§12、`docs/design/keywords.md`、`docs/07-traceability.md`

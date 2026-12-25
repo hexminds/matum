@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.39
+version: 0.40
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -93,8 +93,9 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0044 | Atalanta 静态用户程序代码生成 | Accepted（2026-12-25 用户批准） | 后端 / ABI / 工具链 |
 | ADR-0045 | 锁文件写入与 `--locked` / `--frozen`（锁落盘与只读构建开关） | Accepted（2026-12-25 用户批准，L3；实现已落地 TC-0141） | 包管理 / 锁文件 / CLI / 可复现性 |
 | ADR-0046 | `matum.lock` v1 无清单叶子身份与版本校验口径修订 | Accepted（2026-12-25 用户批准，L3；保持 `version = 1`，TC-0141） | 包管理 / 锁文件 / 可复现性 |
-| ADR-0047 | 外部数据符号声明（`extern let`）与未来链接模型演进 | Proposed（2026-12-25 起草，L2；S1～S4 分阶段草案） | 语言 / IR / 后端 / `unsafe` / freestanding |
+| ADR-0047 | 外部数据符号声明（`extern let`）与未来链接模型演进 | Accepted（2026-12-25 用户批准，L2；S1+S4 同卡由后续 TC-0162 实施，代码未落地） | 语言 / IR / 后端 / `unsafe` / freestanding |
 | ADR-0048 | Result 推广扩展：聚合负载的绑定、聚合臂结果与 `?` 传播 | Accepted（2026-12-25 用户批准，L2；TC-0153 实施；扩展 ADR-0038/0039 的标量负载限制） | 语言 / 类型系统 / irgen / 双前端 |
+| ADR-0049 | 显式布局属性（`packed`、`align(N)`）、统一裸 struct 默认布局与存储地址对齐承诺 | Accepted（2026-12-25 用户批准，L2；TC-0161 实施） | 语言 / 类型布局 / 后端 / 双前端 |
 
 ## 4. 编写规则
 

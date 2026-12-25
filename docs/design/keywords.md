@@ -1,10 +1,10 @@
 ---
 title: Matum 语言关键字参考
 doc_id: DESIGN-KEYWORDS
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-25
 source_of_truth: true
 ---
 
@@ -255,6 +255,7 @@ function main(): int {
 | `module` | `module name;` | 声明当前源文件的模块名；名称允许点分段，段内仅允许字母、数字、`_`、`-`；每个文件最多一次且必须位于文件开头 |
 | `function` | `function name(参数: 类型, ...): 返回类型 { ... }` | 定义函数 |
 | `extern` | `extern function name(参数: 类型, ...): 返回类型;` | 声明外部函数（由链接器提供实现） |
+| `extern`（数据，目标态） | `extern let name: 类型;`（仅顶层、无初值、不可改名的外部数据符号） | ADR-0047 已 Accepted，待 TC-0162 双前端同卡落地；代码未实现前使用会报语法错误，读写须在 `unsafe` 内 |
 | `let` | `let name: 类型 [= 表达式];` | 声明局部或全局变量 |
 | `struct` | `struct Name { field: 类型; ... }` | 定义值类型结构体（无方法、无继承） |
 | `class` | `class Name [: Base] { field: 类型; function ... }` | 定义类（可有方法与 `init`，支持单继承） |
@@ -301,6 +302,21 @@ export function add(a: i32, b: i32): i32 {
 ```
 
 模块名由一个或多个非空段组成，以 `.` 分隔；段内仅允许 `0-9`、`a-z`、`A-Z`、`_`、`-`，不允许开头/结尾的点或连续点。模块名必须在同一次编译加载的模块图中唯一；未写名称的文件保持匿名模块。Matum 编译器的自举源码 `matumc.mtm` 声明为 `module core;`。每个文件仅加载一次；循环导入、重复模块名、别名冲突和访问模块私有符号都会报错。
+
+### 3.1 声明属性（`#[...]`）
+
+属性写在顶层声明之前（`#[name]` 或 `#[name(arg)]`），同一声明前的多个属性依次解析：
+
+| 属性 | 目标 | 语义与状态 |
+|------|------|------------|
+| `#[layout(C)]` / `#[layout(auto)]` / `#[layout(packed)]` | `struct` / `class` | 字段布局模式：自然对齐 / 自有字段按对齐降序稳定排序 / 字段对齐 1 紧凑打包；挂错目标报 `layout attribute must precede a struct or class` |
+| `#[packed]` | `struct` / `class` | `#[layout(packed)]` 的等价简写别名（ADR-0049，TC-0161 实施中），与 `#[layout(...)]` 共用模式槽，后写覆盖先写；非目标报 `layout attribute must precede a struct or class` |
+| `#[align(N)]` | `struct` / `class` | 类型对齐下限（ADR-0049，TC-0161 实施中）：N 必须是 `{1,2,4,8,16}` 中的整数字面量，否则报 `align attribute requires N to be a power of two between 1 and 16`；字段偏移不变，`align_of` 取 `max(基础对齐, N)`，`size_of` 补齐到 `align_of` 整数倍；非目标报 `align attribute must precede a struct or class` |
+| `#[must_use]` / `#[must_use("原因")]` | `function` / `extern` / `struct` / `class` | 返回值/类型未使用告警标记 |
+| `#[naked]` | `function` / `unsafe` | 裸机函数序言不自动插入（ADR-0023，FR-30） |
+| `#[interrupt]` | `function` / `unsafe` | 中断返回函数（返回类型须 `void`，ADR-0023） |
+
+未在上述表中的属性名报 `unknown attribute '<name>'`。裸 `struct` 默认布局（未写 `#[layout(...)]`）字段对齐为自然字段对齐（嵌套 struct 取子 struct `total_align`），`size_of` 最小为 8（ADR-0049，TC-0161 将 C11 统一到该口径）。
 
 每个模块的顶层符号（函数、全局变量、数组、结构体/类、枚举）在合并时会加上模块名前缀做隔离，因此不同模块可以定义同名符号。跨模块访问有两种写法：
 

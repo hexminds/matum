@@ -1,10 +1,10 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.11
+version: 0.12
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-25
 source_of_truth: true
 ---
 
@@ -82,6 +82,8 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 | 单态化泛型（ADR-0028） | **未实现**（T-19 泛型切片待做） | **未实现** | **未实现**（T-19 泛型切片待做） |
 | 显式分配器契约（ADR-0034 / ADR-0035，v1 静态单态化） | **部分实现**（trait 声明、`A: Trait` 约束、签名族注册/校验与静态单态化分派；`Allocator` 完整签名族/容器迁移/Arena 待后续切片） | **未实现** | **部分实现**（与 C11 同步：trait 声明/约束/校验/静态分派；无独立 `--ir` 输出，静态分派由 `-S` 汇编与运行结果验证；动态擦除不在 v1，须先复审 ADR-0028） |
 | 诊断格式 | `<文件>:<行>[:<列>]: error: <原因>`（stderr） | `<文件>:<行>: error: <原因>`（stdout） | `<文件>:<行>[:<列>]: error: <原因>`（stderr） |
+| 结构体布局属性与默认布局（ADR-0049） | `#[layout(auto/C/packed)]` 已支持；`#[packed]`、`#[align(N)]`（N ∈ {1,2,4,8,16}）、裸默认自然字段对齐（min size 8）与 x86-64 变量地址对齐为 **TC-0161 实施中** | 未支持 | 既有 `#[layout(auto/C/packed)]` 的裸 mode 0 已是自然字段对齐（min size 8）；`#[packed]`、`#[align(N)]` 与变量地址对齐为 **TC-0161 实施中**（与 C11 同契约） |
+| 外部数据符号 `extern let`（ADR-0047） | **目标态（Accepted，TC-0162 待实现，代码未支持）**；S1 与 S4 同卡落地 | 未支持 | **目标态（Accepted，TC-0162 与 C11 同卡落地）** |
 
 **规则**：新增语言特性时，若只在一侧实现，必须在本表登记"未实现"，并在 `plan/risks.md` 评估是否需要同步（RISK-01）。
 
