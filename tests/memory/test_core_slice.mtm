@@ -1,0 +1,112 @@
+// tests/memory/test_core_slice.mtm — TC-0160 / 计划 T0②
+// 泛型 Slice(T) 与 core.memory 非泛型 Slice 共存：data/length 字段、指针读写、
+// 按值传参/返回、Result(Slice(u8), AllocError) 与 ? Ok/Err 传播、Option(Slice(u8))（双前端）。
+import "core";
+import "memory";
+
+unsafe function sum3(s: Slice(i32)): i32 {
+    if (s.length != 3) { return -1; }
+    return dereference(s.data) + dereference(s.data + 1) + dereference(s.data + 2);
+}
+
+unsafe function make_slice3(base: pointer(i32), off: usize): Slice(i32) {
+    let out: Slice(i32);
+    out.data = base + off;
+    out.length = 3;
+    return out;
+}
+
+function byte_slice_or_fail(arr: pointer(byte), ok: i32): Result(Slice(u8), AllocError) {
+    if (ok == 0) {
+        return Result::Err(AllocError::OUT_OF_MEMORY);
+    }
+    let out: Slice(u8);
+    out.data = arr;
+    out.length = 4;
+    return Result::Ok(out);
+}
+
+unsafe function consume_byte_slice(arr: pointer(byte), ok: i32): Result(usize, AllocError) {
+    let s: Slice(u8) = byte_slice_or_fail(arr, ok)?;
+    return Result::Ok(s.length + cast(usize, dereference(s.data + 2)));
+}
+
+unsafe function main(): i32 {
+    static_assert(size_of(Slice(i32)) == 16);
+    static_assert(size_of(Slice(u8)) == 16);
+
+    // 1. 旧非泛型 Slice 与泛型 Slice(T) 同文件混用
+    let buf: byte[6];
+    buf[0] = 72;
+    buf[1] = 105;
+    buf[2] = 0;
+    buf[3] = 7;
+    buf[4] = 8;
+    buf[5] = 9;
+    let cs: CStr = cstr_from_ptr(address(buf[0]));
+    let raw: Slice = cstr_to_bytes(cs);
+    print(cast(i64, raw.length));
+    print(cast(i64, cstr_len(cs)));
+    let full: Slice;
+    full.data = raw.data;
+    full.length = raw.length + 1;
+    let back: Result(CStr, StringError) = cstr_from_bytes_with_nul(full);
+    let back_len: i64 = match back {
+        Ok(c) => cast(i64, cstr_len(c)),
+        Err(_) => cast(i64, -1)
+    };
+    print(back_len);
+    let back_excl: Result(CStr, StringError) = cstr_from_bytes_with_nul(raw);
+    print(match back_excl {
+        Ok(_) => 0,
+        Err(_) => -9
+    });
+
+    let us: Slice(u8);
+    us.data = address(buf[3]);
+    us.length = 3;
+    dereference(us.data) = 42;
+    print(dereference(us.data));
+    print(cast(i64, us.length));
+
+    // 2. 泛型 Slice(i32) 按值传参 / 返回
+    let arr: i32[5];
+    arr[0] = 100;
+    arr[1] = 200;
+    arr[2] = 300;
+    arr[3] = 400;
+    arr[4] = 500;
+    let sub: Slice(i32) = make_slice3(address(arr[0]), 1);
+    print(cast(i64, sub.length));
+    print(sum3(sub));
+
+    // 3. Result(Slice(u8), AllocError) 与 ? Ok/Err 两路径
+    let uarr: byte[6];
+    uarr[0] = 1;
+    uarr[1] = 2;
+    uarr[2] = 30;
+    uarr[3] = 4;
+    uarr[4] = 0;
+    uarr[5] = 0;
+    let q_ok: Result(usize, AllocError) = consume_byte_slice(address(uarr[0]), 1);
+    let ok_val: i64 = match q_ok {
+        Ok(n) => cast(i64, n),
+        Err(_) => cast(i64, -1)
+    };
+    print(ok_val);
+    let q_err: Result(usize, AllocError) = consume_byte_slice(address(uarr[0]), 0);
+    let err_val: i64 = match q_err {
+        Ok(n) => cast(i64, n),
+        Err(_) => -5
+    };
+    print(err_val);
+
+    // 4. Option(Slice(u8))
+    let osu: Option(Slice(u8)) = Option::Some(us);
+    let ov: i64 = match osu {
+        Some(v) => cast(i64, v.length) * 100 + cast(i64, dereference(v.data)),
+        None => cast(i64, -1)
+    };
+    print(ov);
+    return 0;
+}

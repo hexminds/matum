@@ -23,3 +23,16 @@ export enum Result(T, E) {
     Ok(T),
     Err(E)
 }
+
+// 可选值（零堆；None 构造需类型标注或上下文推断；? 只作用于 Result）
+export enum Option(T) {
+    Some(T),
+    None
+}
+
+// 泛型借用切片（type 声明默认导出，与 core.memory 非泛型字节 Slice 共存：
+// 无括号 Slice 为非泛型字节视图，Slice(T) 为泛型实例，字段同为 data/length）
+type Slice(T) = struct {
+    data: pointer(T);
+    length: usize;
+};

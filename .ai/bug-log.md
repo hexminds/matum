@@ -1100,11 +1100,50 @@
 
 ---
 
+### BUG-058 C11 参数化 `type` 别名模板借用指针被模块临时 AST 释放导致实例字段丢失
+
+- **发现时间**：2026-12-25T21:06:28+08:00（TC-0160 在 `core` 引入 `type Slice(T)` 并跨模块使用）
+- **位置**：`src/ast.c` `type_alias_register`（`def->template_struct = decl->type_body` 借用指针）与 `type_alias_def_free`（未释放 `template_struct`），对比 `enum_registry_register`（深拷贝 `template_decl`）
+- **现象**：在被 prelude/导入链提前解析的模块（如 `core`）中写 `type Slice(T) = struct { data: pointer(T); length: usize; };`，用户文件实例化 `Slice(u8)` 得到 `size_of == 8`（正常应为 16），访问字段报 `unknown field in field access`。调试打印显示 `generic_struct_instantiate` 创建的实例 `fc=0`（0 字段）：`main.c` `pre_register_imported_types` 解析完模块后 `ast_free(import_ast)` 释放 `decl->type_body`（`ast_free` 会递归释放 `type_body`），使 `TypeAliasDef.template_struct` 指向已释放内存，后被复用成 `field_count == 0`。
+- **判定**：**C11 代码缺陷（既有）**。本文件内 `type` 别名因根 AST 生命周期长未暴露；跨模块 `type` 别名模板在预注册临时 AST 释放后即悬空。
+- **影响**：高（若跨模块 `type` 别名被广泛使用）。静默生成错误布局或字段查找失败。
+- **状态**：`Fixed`（2026-12-25，TC-0160，随本卡工作区未提交）
+  - 修复：`type_alias_register` 改为以 identity `TypeArg`（`type_make_param(k)`）经 `ast_clone_subst` 深拷贝 `decl->type_body`（避免 `argc=0` 把类型参数 `T` 替换为 `TYPE_VOID`），`type_alias_def_free` 配套 `ast_free(def->template_struct)`。
+  - 测试：`tests/memory/test_core_slice.mtm`（`Slice(i32)`/`Slice(u8)` 跨模块实例字段与尺寸）、`tests/generics/err_slice_nominal_mismatch.mtm`。
+
+---
+
+### BUG-059 C11 预置模块同名枚举后缀条目遮蔽根模块本地同名 enum
+
+- **发现时间**：2026-12-25T21:06:28+08:00（TC-0160 在 `core` 新增 `Option(T)` 后 `test_payload_enum_option` 回归红）
+- **位置**：`src/ast.c` `enum_registry_resolve_name`（`best` 后缀匹配优先于 `exact` 精确匹配）与 `src/main.c` `pre_register_imported_types`（模块临时 AST 枚举以短名预注册入全局表）
+- **现象**：`core` 经预置链解析后 `enum_registry` 存在 `core__Option`（规范名）与短名占位条目。根文件声明本地 `enum Option(T) { None, Some(T) }`（`None` 值 0、`Some` 值 1）并在 `main` 中写 `let n: Option(i32) = Option::None;`，解析与 irgen 时 `enum_registry_lookup("Option")` / `enum_registry_resolve_name("Option")` 因 `best` 后缀匹配优先返回 `core__Option`（`Some` 值 0、`None` 值 1），导致 `test_payload_enum_option` 运行输出 `1\n0` 而非期望 `0\n1`；`core.Result` 因本地 `Result` 变体顺序同为 `Ok, Err` 而未显形。
+- **判定**：**C11 代码缺陷（既有）**。`enum_registry_resolve_name` 让带模块前缀的规范名压过根模块用户真实的本地同名定义，违反本地声明优先原则。
+- **影响**：中。凡 `core` 预置泛型枚举名（`Option`、后续新增同名枚举）与用户本地同名 enum 都会错绑。
+- **状态**：`Fixed`（2026-12-25，TC-0160，随本卡工作区未提交）
+  - 修复：`EnumDef` 增加 `pre_registered` 标记；`enum_registry_register` 设 0，新增 `enum_registry_register_pre` 供 `pre_register_imported_types` 标记短名占位；`enum_registry_resolve_name` 在精确命中条目的 `pre_registered == 0`（真实本地/模块定义）时优先返回 `exact`，其余情况保持原 `best`（规范名）优先逻辑不变。
+  - 测试：既有 `tests/generics/test_payload_enum_option.mtm`（本地 `Option` 与 `core.Option` 同名共存）与新增 `tests/memory/test_core_option.mtm`（`import "core"` 的 `Option`）在 C11/L2 双前端通过。
+
+---
+
+### BUG-060 L2 泛型 struct 指针字段单态化未更新 `elem_tok` 导致点穿按 8 字节读与缩放
+
+- **发现时间**：2026-12-25T21:06:28+08:00（TC-0160 绿阶段 L2 `test_core_slice` / `test_core_option` 输出错误值）
+- **位置**：`compiler/src/codegen_x64.mtm` `mono_inst_struct`（替换泛型字段类型参数分支）与 `node_elem_size` / `node_struct_idx`（指针深度为 1 时读 `np.elem_tok`）
+- **现象**：实例化 `Slice(i32)` 后 `dereference(sl.data)` 输出 `85899345930`（一次读取 8 字节，把 `arr[0]=10` 与 `arr[1]=20` 拼成 `20<<32 | 10`），`dereference(sl.data + 2)` 按 8 字节步长越界读到 `0`；期望分别输出 `10` 和 `30`（元素 4 字节）。非指针字段或 `Slice(u8)` 标量赋值路径掩盖了该问题。
+- **判定**：**L2 代码缺陷（既有）**。`mono_inst_struct` 对 `gen_role=5` 类型参数字段只改写 `fip.type_tok`，未同步改写指针元素 token `fip.elem_tok`（仍指向模板形参 `T`），`node_elem_size` 对 `prim_size_span("T")` 回退为 8。
+- **影响**：中。所有指针元素依赖 `T` 泛型实参的泛型 struct 指针字段在算术缩放与解引用读写时按错误宽度处理。
+- **状态**：`Fixed`（2026-12-25，TC-0160，随本卡工作区未提交）
+  - 修复：`mono_inst_struct` 在替换 `type_tok` 时同步把指针/已有点穿字段的 `elem_tok` 更新为实参 token（`arg_tok[pi]`）；同卡补齐 `mono_parse_type_desc` 对内层 `Slice(i32)` 等嵌套泛型实例作类型实参的实例化支持（抽出共享 `mono_expand_type_range`）。
+  - 测试：`tests/memory/test_core_slice.mtm` 与 `test_core_option.mtm`（L2 均 15/15 内通过）。
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

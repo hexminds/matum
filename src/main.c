@@ -192,7 +192,7 @@ static void pre_register_imported_types(const char *source, const char *source_p
         for (int i = 0; i < import_ast->stmt_count; i++) {
             ASTNode *stmt = import_ast->stmts[i];
             if (stmt->type == AST_ENUM_DECL)
-                enum_registry_register(stmt);
+                enum_registry_register_pre(stmt);
             else if (stmt->type == AST_STRUCT_DECL)
                 struct_registry_register(stmt, source_path);
         }

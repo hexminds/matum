@@ -663,8 +663,17 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         "    let outb: byte[8];\n"
         "    let wr: Result(CStr, StringError) = str_to_cstr_buf(s, address(outb[0]), 8);\n"
         "    let wl: i64 = match wr { Ok(c) => cast(i64, cstr_len(c)), Err(_) => -1 };\n"
+        "    let gs: Slice(u8);\n"
+        "    gs.data = address(cb[0]);\n"
+        "    gs.length = 2;\n"
+        "    let og: Option(Slice(u8)) = Option::Some(gs);\n"
+        "    let ogl: i64 = match og { Some(v) => cast(i64, v.length), None => -1 };\n"
+        "    let rsg: Result(Slice(u8), AllocError) = Result::Ok(gs);\n"
+        "    let rsl: i64 = match rsg { Ok(v) => cast(i64, v.length), Err(_) => -1 };\n"
+        "    let oi: Option(i32) = Option::None;\n"
+        "    let oil: i64 = match oi { Some(v) => cast(i64, v), None => 10 };\n"
         "    return cp + cast(i64, pos) + cast(i64, str_len_chars(s)) + sln\n"
-        "         + cl + cn + nbl + bsl + usl + ll + wl;\n"
+        "         + cl + cn + nbl + bsl + usl + ll + wl + ogl + rsl + oil - 16;\n"
         "}\n")
     utf8_asm = os.path.join(tmp, "utf8_kernel.asm")
     lib_dir = os.path.join(root, "src", "lib")
@@ -690,7 +699,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     record(
         "freestanding/core_utf8_no_heap",
         "freestanding",
-        "exit=0, PUBLIC kernel_main, core.memory UTF-8 + slice + CStr calls, zero heap references",
+        "exit=0, PUBLIC kernel_main, core.memory UTF-8 + slice + CStr + core Option/Slice calls, zero heap references",
         f"exit={rc}, leaks={leaks}",
         ok,
         dur,

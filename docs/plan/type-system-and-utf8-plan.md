@@ -1,7 +1,7 @@
 ---
 title: Matum 类型系统演进与 UTF-8 / C 字符串支持计划
 doc_id: PLAN-TYPE-UTF8
-version: 0.6
+version: 0.7
 status: Draft
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -126,6 +126,8 @@ source_of_truth: true
 | `Str` → `CStr`（零堆） | `str_to_cstr_buf(s: Str, out: pointer(byte), cap: usize): Result(CStr, StringError)` | 检查 `s` 无内嵌 `\0` 且 `s.length + 1 <= cap`，拷贝并补 `\0` |
 | `Str` → `CString`（堆） | `cstring_from_str(alloc, s: Str): Result(CString, ...)` | `alloc` 层显式分配器构造拥有型 NUL 结尾串 |
 
+> 注（TC-0160）：T2 已落地的 `cstr_to_bytes` / `cstr_from_bytes_with_nul` 仍使用 `core.memory` 非泛型字节 `Slice`（`data: pointer(byte)`）；`core` 新增的泛型 `Slice(T)` 与之共存，无括号 `Slice` 与 `Slice(u8)` 是不同名义类型。上表 `Slice(u8)` 标注代表目标视图类型，既有签名迁移到 `Slice(u8)` 不在 TC-0160 内，留待后续切片统一。
+
 **设计底线**：
 - 绝不在类型系统里隐式把 `Str` 当成 `CStr` 或把 `CStr` 当成 `Str`；
 - Atalanta 内核内部接口（VFS 路径、进程名、命令行、日志、Shell）统一用 **`Str` / `StrBuf`**；只在 C/汇编/UEFI 边界显式经 `CStr` 转换。
@@ -167,5 +169,5 @@ source_of_truth: true
 | --- | --- | --- |
 | T1a | Done（TC-0152，2026-12-25） | `utf8_validate` 下沉 `core.memory`；落地 `is_valid_scalar`、`utf8_char_len`、`utf8_encode_rune`、`is_char_boundary`、`utf8_decode_next`、`utf8_decode_lossy_next`、`str_len_chars`、`str_starts_with` / `str_ends_with` / `str_eq` / `str_find_byte` / `str_find_str`（均零堆，读 `Str.ptr` 的标 `unsafe`）；`tests/memory/test_utf8_primitives.mtm`、`test_utf8_views.mtm` 与 `tests/freestanding` 的 `core_utf8_no_heap` 守卫 |
 | T1b | Done（TC-0154，2026-12-25） | `str_slice_checked(s, start, end): Result(Str, StringError)` 落地 `src/lib/memory.mtm`（零堆；`start > end` / `end > length` → `OUT_OF_BOUNDS`，非字符边界 → `INVALID_UTF8`，null 视图非零长 → `INVALID_ARGUMENT`；成功返回借用切片 `Str{ptr: s.ptr + start, length: end - start}`）；`tests/memory/test_str_slice_checked.mtm` 覆盖 ASCII/3 字节中文/4 字节 Emoji、空切片/整串、中点切分两向拒绝、越界与 null/空视图、`?` 传播 Ok/Err；`tests/freestanding` 的 `core_utf8_no_heap` 守卫同步调用并断言无堆引用；C11 与 L2 `memory` 10/10、`freestanding` 28/28 |
-| T0 | ① Done（TC-0153，2026-12-25）；②～④ 未开始 | ① 聚合负载（`struct`/`Str`/`Slice`/嵌套 `enum`）构造复制、`match` 绑定/聚合臂结果与 `?` 传播：ADR-0048 于 2026-12-25 批准，TC-0153 已落地（C11 与 L2 双前端）；②～④ 仍未开始 |
+| T0 | ① Done（TC-0153，2026-12-25）；② Done（TC-0160，2026-12-25）；③④ 未开始 | ① 聚合负载（`struct`/`Str`/`Slice`/嵌套 `enum`）构造复制、`match` 绑定/聚合臂结果与 `?` 传播：ADR-0048 于 2026-12-25 批准，TC-0153 已落地（C11 与 L2 双前端）；② `core` 零堆 `Option(T)`（`Some(T)`/`None`）与泛型 `Slice(T)`（`data: pointer(T)`、`length: usize`）已由 TC-0160 落地：`Slice(T)` 与 `core.memory` 非泛型字节 `Slice` 共存（无括号 `Slice` 为非泛型 struct、`Slice(T)` 为泛型实例），`Option(Slice(i32))` 与 `Result(Slice(u8), AllocError)`（含 `?`）双前端可用，C11 同步修复跨模块参数化 `type` 别名模板悬空与本地同名枚举后缀遮蔽缺陷，L2 补嵌套泛型类型实参实例化；泛型函数签名内裸 `T` 作类型实参、`?` 作用于 `Option`、`Option(T)::` 路径构造仍为 v1 边界；③④ 仍未开始 |
 | T2 | Done（TC-0155，2026-12-25） | `core.memory` 零堆 `CStr` 双向转换（`cstr_from_ptr` / `cstr_len` / `cstr_to_bytes` / `cstr_from_bytes_with_nul` / `cstr_to_str` / `cstr_to_str_lossy` / `cstr_to_str_unchecked` / `str_to_cstr_buf`）；`alloc.buffer` 拥有型 `CString`（`cstring_from_str` / `cstring_free` / `cstring_as_cstr`，落在预置 `src/lib/buffer.mtm`）；`tests/memory/test_cstr.mtm`、`test_cstring.mtm` 覆盖空串/内嵌 `\0`/缓冲不足/非法 UTF-8/`U+FFFD` 有损回退与 `?` 传播；`tests/freestanding` 的 `core_utf8_no_heap` 守卫扩展 CStr 零堆；C11 与 L2 `memory` 12/12。偏离：`CString` 未使用显式 `Allocator` 参数，与 `StrBuf` 一致走堆钩子（当时受 BUG-056 限制，BUG-056 已由 TC-0156 修复，`CString` 暂保持现状）；Atalanta 静态程序跨仓互操作未在本仓实测 |

@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.148
+version: 0.149
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -15,6 +15,23 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0160（2026-12-25 21:15 前后）落地计划 T0②：`src/lib/core.mtm` 新增零堆 `Option(T)`（`Some(T)`/`None`）与参数化别名
+`type Slice(T) = struct { data: pointer(T); length: usize; };`，与 `core.memory` 非泛型字节 `Slice` 共存（无括号 `Slice`
+为非泛型 struct，`Slice(T)` 为泛型实例，不同名义类型），并补齐 L2 嵌套泛型实例作类型实参（`Option(Slice(i32))`）与
+`Result(Slice(u8), AllocError)` 的 `?` 传播。实施中根治三项既有编译器缺陷并记账：BUG-058（C11 `TypeAliasDef.template_struct`
+借用指针随预注册临时 AST 释放悬空，改 identity 深拷贝并释放）、BUG-059（C11 预置枚举后缀名 `core__Option` 遮蔽根模块本地同名
+`enum Option`，加 `pre_registered` 占位标记使真实本地精确条目优先）、BUG-060（L2 泛型 struct 指针字段单态化漏改 `elem_tok`
+导致点穿按 8 字节读写/缩放，替换时同步更新 `elem_tok`）。测试：2 正例（`memory/test_core_option`、`memory/test_core_slice`）
+与 2 负例（`generics/err_slice_arg_count`、`generics/err_slice_nominal_mismatch`），并扩展 `freestanding/core_utf8_no_heap`
+断言 `Option` / `Slice(T)` / `Result(Slice(u8), AllocError)` 裸机零堆引用。红阶段 C11 与 L2 `memory` 均 **13/15**、
+`generics` 均 **49/51**（4 条新用例全红、既有全绿）；绿阶段 C11 `memory` **15/15**、`generics` **51/51**、`datatypes`
+**40/40**、`allocator` **17/17**、`freestanding` **28/28**；L2 `memory` **15/15**、`generics` **51/51**、`datatypes`
+**40/40**、`compiler_pkg` **20/20**、`allocator` **16/17**（唯一失败 `test_alloc_layer_vec` 为基线既有）。`.\bootstrap.ps1 -NoClean -Mode l2`
+退出码 0，12 模块 `l2_stage2.asm == l2_stage3.asm` SHA256 固定点一致。L2 全量 `.\test.ps1 -Compiler bootstrap\l2_stage3.exe -NoReport`
+在无并发编辑/无文件锁干扰下实测 **488/530**（Failed **42**，分布：`outpath` 15、`freestanding` 8、`libpath` 7、`registry` 7、
+`lockfile` 2、`manifest` 2、`allocator` 1）；与改前基线失败集合比对新增 **0**、消失 **0**（`484/526` → `488/530`，净增 4 条
+全部为新用例通过）。`.\verify.ps1` 判定标准：四门禁全绿且退出码 0（本卡最终实测退出码见会话交接）。
 
 TC-0159（2026-12-25）修复 BUG-057：L2 自举前端 `compiler/src/codegen_x64.mtm` 带负载枚举按值传参对齐
 struct 的 Win64「传源地址 + 入口整块复制」契约——新增 `emit_enum_value_addr` 把实参位置的枚举构造

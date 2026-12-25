@@ -381,7 +381,7 @@ typedef struct {
     char *name;
     char **param_names;         /* 参数化模板的类型参数名（无参为 NULL） */
     int param_count;
-    ASTNode *template_struct;   /* 参数化 struct 的 AST_STRUCT_DECL 模板（无参为 NULL） */
+    ASTNode *template_struct;   /* 参数化 struct 的 AST_STRUCT_DECL 模板（深拷贝自有；无参为 NULL） */
     VarType alias_type;         /* 无参别名目标类型 */
     char *alias_struct;         /* 无参别名目标结构体名（TYPE_STRUCT 时） */
 } TypeAliasDef;
@@ -461,7 +461,8 @@ typedef struct {
     int payload_offset;  /* 负载 union 偏移（判别位之后对齐） */
     int payload_size;    /* union 大小 = max 各变体负载大小 */
     int payload_align;   /* union 对齐 = max 各变体负载对齐 */
-    ASTNode *template_decl; /* 泛型模板 AST（借用，属程序 AST，注册表不拥有） */
+    ASTNode *template_decl; /* 泛型模板 AST（注册表自有深拷贝） */
+    int pre_registered;     /* 非 0 表示模块预注册短名占位条目（精确同名真定义优先） */
 } EnumDef;
 
 /* 实例化参数化 enum，返回具体枚举名（mangled）；失败返回 NULL。 */
@@ -469,6 +470,7 @@ char *generic_enum_instantiate(EnumDef *def, const TypeArg *args, int arg_count)
 /* 带负载枚举负载类型的尺寸/对齐（布局唯一计算入口，ADR-0037） */
 void enum_payload_layout(VarType t, const char *struct_name, int *out_size, int *out_align);
 void enum_registry_register(ASTNode *enum_decl);
+void enum_registry_register_pre(ASTNode *enum_decl);
 void enum_registry_rename_instance(const char *from_name, const char *to_name);
 EnumDef *enum_registry_lookup(const char *name);
 int enum_registry_variant_value(const char *enum_name, const char *variant_name);

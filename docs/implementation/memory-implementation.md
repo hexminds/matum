@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理实现说明
 doc_id: IMPL-MEMORY
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -24,6 +24,7 @@ source_of_truth: false
 | L2 | 字节操作 `memory_copy` / `memory_move` / `memory_set` / `memory_compare` | `src/lib/memory.mtm` |
 | L3 | 借用视图 `Slice` / `Str` / `CStr`（struct） | `src/lib/memory.mtm` |
 | L4 | 错误模型 `StringError` 与 `Result(T,E)`（core）+ core 零堆 UTF-8 原语（TC-0152） | `src/lib/core.mtm`、`src/lib/memory.mtm` |
+| core 泛型类型 | 零堆 `Option(T)`（`Some(T)`/`None`）与参数化别名 `Slice(T)`（TC-0160） | `src/lib/core.mtm` |
 | L5 | 拥有型容器 `ByteBuffer` / `StrBuf` / `Vec`（class）；`utf8_validate` 已于 TC-0152 下沉 `core.memory` | `src/lib/buffer.mtm` |
 
 配套改动：
@@ -60,6 +61,7 @@ struct Str   { ptr: pointer(byte);  length: usize; }   // 借用的 UTF-8 文本
 struct CStr  { ptr: pointer(byte); }                   // 借用的 NUL 结尾串
 ```
 
+- `core` 另提供泛型别名 `type Slice(T) = struct { data: pointer(T); length: usize; };`（字段同为 `data`/`length`）：无括号 `Slice` 取上表非泛型字节 struct，`Slice(T)` 取泛型实例（如 `Slice(i32)`、`Slice(u8)`），二者为不同名义类型（C11 参数化别名无括号时回退查同名 struct；L2 泛型实例 token 走 `__T<hash>` 命名互不冲突）。L2 支持嵌套泛型实例作类型实参（如 `Option(Slice(i32))`），用法与双前端测试见 `tests/memory/test_core_slice.mtm` / `test_core_option.mtm`。
 - 视图不拥有内存，**不得长于其后备存储**（无语言级生命周期检查，靠约定）。
 - 编译器现已支持 **struct 按值传参 / 返回**，但视图仍统一经 pointer 出参传递（避免每次调用复制整块结构体），见 §5 的 `as_slice` / `as_str`。
 

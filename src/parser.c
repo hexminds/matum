@@ -1674,6 +1674,23 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
                     free(inst_name);
                 return TYPE_STRUCT;
             }
+            /* 共存回退（TC-0160）：参数化别名（如 core 的 Slice(T)）与同名非泛型 struct
+             * （如 core.memory 的 Slice）并存时，无圆括号写法解析为非泛型 struct。 */
+            {
+                StructDef *co_sd = struct_registry_lookup(name);
+                if (!co_sd) {
+                    const char *dot = strchr(name, '.');
+                    if (dot)
+                        co_sd = struct_registry_lookup(dot + 1);
+                }
+                if (co_sd) {
+                    if (struct_name_out)
+                        *struct_name_out = name;
+                    else
+                        free(name);
+                    return TYPE_STRUCT;
+                }
+            }
             diag_error(p->path, first->line, 0,
                        "type alias '%s' requires %d type argument(s)",
                        first->literal, alias->param_count);

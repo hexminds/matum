@@ -1021,6 +1021,7 @@ void enum_registry_register(ASTNode *enum_decl) {
 
     EnumDef *def = &g_enum_defs[g_enum_count++];
     def->name = strdup(enum_decl->enum_name);
+    def->pre_registered = 0;
     if (enum_decl->enum_type_param_count > 0) {
         TypeArg *identity = (TypeArg *)calloc(
             (size_t)enum_decl->enum_type_param_count, sizeof(TypeArg));
@@ -1104,6 +1105,21 @@ void enum_registry_register(ASTNode *enum_decl) {
     if (def->total_size < 4) def->total_size = 4;
 }
 
+/* TC-0160：模块预注册扫描写入的短名占位条目。命名空间重写后规范条目为
+ * "<mod>__<Name>"，短名占位仅作解析期后备，精确同名真实定义（如根文件本地
+ * enum Option）优先于该占位及规范名后缀匹配。 */
+void enum_registry_register_pre(ASTNode *enum_decl) {
+    if (!enum_decl || !enum_decl->enum_name)
+        return;
+    enum_registry_register(enum_decl);
+    for (int i = 0; i < g_enum_count; i++) {
+        if (strcmp(g_enum_defs[i].name, enum_decl->enum_name) == 0) {
+            g_enum_defs[i].pre_registered = 1;
+            return;
+        }
+    }
+}
+
 void enum_registry_rename_instance(const char *from_name, const char *to_name) {
     if (!from_name || !to_name)
         return;
@@ -1126,13 +1142,15 @@ const char *enum_registry_resolve_name(const char *name) {
     const char *exact = NULL;
     size_t best_len = 0;
     int ties = 0;
+    int exact_pre = 0;
     for (int i = 0; i < g_enum_count; i++) {
         const char *n = g_enum_defs[i].name;
         if (!n)
             continue;
-        if (strcmp(n, name) == 0)
+        if (strcmp(n, name) == 0) {
             exact = n;
-        else if (!registry_name_suffix_match(n, name))
+            exact_pre = g_enum_defs[i].pre_registered;
+        } else if (!registry_name_suffix_match(n, name))
             continue;
         size_t len = strlen(n);
         if (len > best_len) {
@@ -1143,6 +1161,8 @@ const char *enum_registry_resolve_name(const char *name) {
             ties++;
         }
     }
+    if (exact && !exact_pre)
+        return exact;
     if (best && ties == 1)
         return best;
     return exact;
@@ -1611,6 +1631,8 @@ static char *generic_canonical_name(const TypeArg *args, int arg_count) {
 }
 
 static void type_alias_def_free(TypeAliasDef *def) {
+    ast_free(def->template_struct);
+    def->template_struct = NULL;
     free(def->name);
     if (def->param_names) {
         for (int i = 0; i < def->param_count; i++)
@@ -1641,7 +1663,21 @@ void type_alias_register(ASTNode *decl) {
         for (int i = 0; i < decl->type_param_count; i++)
             def->param_names[i] = strdup(decl->type_params[i]);
     }
-    def->template_struct = decl->type_body;
+    def->template_struct = NULL;
+    if (decl->type_body) {
+        if (decl->type_param_count > 0) {
+            TypeArg *identity = (TypeArg *)calloc((size_t)decl->type_param_count, sizeof(TypeArg));
+            if (identity) {
+                for (int k = 0; k < decl->type_param_count; k++)
+                    identity[k].type = type_make_param(k);
+                def->template_struct = ast_clone_subst(decl->type_body, identity,
+                                                       decl->type_param_count);
+                free(identity);
+            }
+        } else {
+            def->template_struct = ast_clone_subst(decl->type_body, NULL, 0);
+        }
+    }
     def->alias_type = decl->alias_target_type;
     def->alias_struct = decl->alias_target_struct ? strdup(decl->alias_target_struct) : NULL;
 }

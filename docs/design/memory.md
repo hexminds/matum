@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理设计（内核类型与函数）
 doc_id: DESIGN-MEMORY
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -120,12 +120,14 @@ function dealloc(p: pointer(byte)): void;          // free 包装，null 安全
 ### 5.3 借用视图（L3，**struct**）
 
 ```matum
-struct Slice { data: pointer(byte); length: usize; }   // 任意字节，不拥有
-struct Str   { ptr: pointer(byte);  length: usize; }   // 借用的 UTF-8 文本
-struct CStr  { ptr: pointer(byte); }                   // 借用的 NUL 结尾串（不保证 UTF-8）
+struct Slice { data: pointer(byte); length: usize; }        // core.memory：任意字节，不拥有
+type Slice(T) = struct { data: pointer(T); length: usize; }; // core：泛型借用切片（TC-0160）
+struct Str   { ptr: pointer(byte);  length: usize; }        // 借用的 UTF-8 文本
+struct CStr  { ptr: pointer(byte); }                        // 借用的 NUL 结尾串（不保证 UTF-8）
 ```
 
 - **为什么 struct**：POD、可平凡拷贝、零成本；无需方法；与现有 `Slice` 保持一致。
+- **`Slice` 共存约定（TC-0160）**：`core.mtm` 的 `type Slice(T)` 与 `core.memory` 的非泛型 `struct Slice` 共存——无括号 `Slice` 解析为非泛型字节 struct，`Slice(T)`（圆括号类型实参）解析为泛型实例，两者是不同名义类型；`cstr_to_bytes` / `cstr_from_bytes_with_nul` 等既有接口继续使用非泛型 `Slice`（迁移到 `Slice(u8)` 留待后续切片）。同层的 `Option(T)` 为零堆泛型枚举 `Some(T)` / `None`，`None` 构造需类型标注或上下文推断。
 - 生命周期：借用视图不得长于其后备存储（当前无生命周期检查，靠约定与文档约束）。
 
 ### 5.4 拥有容器（L5，**class**）
@@ -239,7 +241,7 @@ C 原型把 `Allocator` 定义为“函数指针结构体”。Matum **没有函
 
 - 是否引入自动析构（`delete` / 作用域退出调用 `deinit`）？
 - 拷贝语义已采用 `clone()` + 约定禁止按值拷贝；是否在语言层强制禁用仍是未决项。
-- 是否需要 `Span(T)` 之类的泛型视图？（当前无泛型，暂以 `Slice` 覆盖字节场景。）
+- 泛型切片 `Slice(T)` 已落地于 `core`（TC-0160）；是否引入 `Span(T)` 语法糖或生命周期参数仍是未决项。
 - 是否需要 `Vec` 之外的容器（如 `Map`）？不属于内存基础，另行设计。
 - prelude 是否改为按需 `import`，以减小每个程序的编译体积？
 

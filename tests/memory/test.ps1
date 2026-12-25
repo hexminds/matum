@@ -92,6 +92,18 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "65`n66`n131`n228`n0`n-42`n67"
     }
+    @{
+        Name     = "memory/test_core_option"
+        File     = "tests/memory/test_core_option.mtm"
+        Type     = "run"
+        ExpectOutput = "42`n-1`n5000000000`n-99`n3065`n-7`n430`n-123"
+    }
+    @{
+        Name     = "memory/test_core_slice"
+        File     = "tests/memory/test_core_slice.mtm"
+        Type     = "run"
+        ExpectOutput = "2`n2`n2`n-9`n42`n3`n3`n900`n34`n-5`n342"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Memory Kernel"

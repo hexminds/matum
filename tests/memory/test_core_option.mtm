@@ -1,0 +1,79 @@
+// tests/memory/test_core_option.mtm — TC-0160 / 计划 T0②
+// core 层 Option(T)：Some 实参推断 + 类型标注、None 标注推断、match 绑定、
+// 按值传参、标量/聚合负载、嵌套泛型实参 Option(Slice(i32)) 与 size_of 布局（双前端）。
+import "core";
+import "memory";
+
+function pick_i32(o: Option(i32)): i32 {
+    let v: Option(i32) = o;
+    return match v {
+        Some(x) => x,
+        None => -1
+    };
+}
+
+function pick_i64(o: Option(i64)): i64 {
+    let v: Option(i64) = o;
+    return match v {
+        Some(x) => x,
+        None => -99
+    };
+}
+
+unsafe function pick_str(o: Option(Str)): i64 {
+    let v: Option(Str) = o;
+    return match v {
+        Some(s) => cast(i64, s.length) * 1000 + cast(i64, dereference(s.ptr)),
+        None => -7
+    };
+}
+
+unsafe function main(): i32 {
+    static_assert(size_of(Option(i32)) == 8);
+    static_assert(size_of(Option(i64)) == 16);
+    static_assert(size_of(Slice(i32)) == 16);
+
+    let a: Option(i32) = Option::Some(42);
+    let b: Option(i32) = Option::None;
+    print(pick_i32(a));
+    print(pick_i32(b));
+
+    let c: Option(i64) = Option::Some(5000000000);
+    let d: Option(i64) = Option::None;
+    print(pick_i64(c));
+    print(pick_i64(d));
+
+    let bytes: byte[3];
+    bytes[0] = 65;
+    bytes[1] = 0;
+    bytes[2] = 0;
+    let s: Str;
+    s.ptr = address(bytes[0]);
+    s.length = 3;
+    let os: Option(Str) = Option::Some(s);
+    let on: Option(Str) = Option::None;
+    print(pick_str(os));
+    print(pick_str(on));
+
+    let arr: i32[4];
+    arr[0] = 10;
+    arr[1] = 20;
+    arr[2] = 30;
+    arr[3] = 40;
+    let sl: Slice(i32);
+    sl.data = address(arr[0]);
+    sl.length = 4;
+    let osl: Option(Slice(i32)) = Option::Some(sl);
+    let osl_none: Option(Slice(i32)) = Option::None;
+    let r1: i64 = match osl {
+        Some(v) => cast(i64, v.length) * 100 + cast(i64, dereference(v.data + 2)),
+        None => cast(i64, -1)
+    };
+    let r2: i64 = match osl_none {
+        Some(v) => cast(i64, v.length),
+        None => cast(i64, -123)
+    };
+    print(r1);
+    print(r2);
+    return 0;
+}

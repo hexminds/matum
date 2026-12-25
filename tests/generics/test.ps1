@@ -310,6 +310,18 @@ $TestCases = @(
         Type         = "compile_error"
         ExpectErrors = "unknown type"
     }
+    @{
+        Name         = "generics/err_slice_arg_count"
+        File         = "tests/generics/err_slice_arg_count.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "type argument"
+    }
+    @{
+        Name         = "generics/err_slice_nominal_mismatch"
+        File         = "tests/generics/err_slice_nominal_mismatch.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "struct type mismatch in argument 1"
+    }
 )
 
 return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Monomorphized Generics"

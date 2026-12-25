@@ -1,0 +1,7 @@
+// tests/generics/err_slice_arg_count.mtm — TC-0160：Slice(T) 实参个数不匹配
+import "core";
+
+function main(): i32 {
+    let bad: Slice(i32, u8);
+    return 0;
+}
