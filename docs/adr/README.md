@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.36
+version: 0.37
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -91,7 +91,8 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0042 | 依赖版本求解与 SemVer 范围语义（锁优先 → 约束求交 → 就高不就低） | Accepted（2026-12-24 用户批准；实现已落地 TC-0136/0137） | 包管理 / 可复现性 / 诊断 |
 | ADR-0043 | 依赖树递归（传递依赖闭包与逐层贪心求解） | Accepted（2026-12-24 用户批准；实现待开卡 TC-0138/0139） | 包管理 / 可复现性 / 诊断 |
 | ADR-0044 | Atalanta 静态用户程序代码生成 | Accepted（2026-12-25 用户批准） | 后端 / ABI / 工具链 |
-| ADR-0045 | 锁文件写入与 `--locked` / `--frozen`（锁落盘与只读构建开关） | Accepted（2026-12-25 用户批准，L3；实现待开卡 TC-0141） | 包管理 / 锁文件 / CLI / 可复现性 |
+| ADR-0045 | 锁文件写入与 `--locked` / `--frozen`（锁落盘与只读构建开关） | Accepted（2026-12-25 用户批准，L3；实现已落地 TC-0141） | 包管理 / 锁文件 / CLI / 可复现性 |
+| ADR-0046 | `matum.lock` v1 无清单叶子身份与版本校验口径修订 | Accepted（2026-12-25 用户批准，L3；保持 `version = 1`，TC-0141） | 包管理 / 锁文件 / 可复现性 |
 
 ## 4. 编写规则
 

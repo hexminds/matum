@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.49
+version: 0.50
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -219,11 +219,14 @@ matumc [options] <input.mtm>
   --config <file>      从 JSON 读 lib_paths / lib_path
   --manifest <file>    校验受限 TOML 清单（ADR-0018）；只给此项时打印 name/id/version/deps 并退出 0
   --check-specs        逐条校验 dependencies 的 spec 语法（ADR-0019 D1，只解析不获取）；须配合 --manifest，每条依赖打印一行归一化 spec
-  --lock <file>        校验 matum.lock v1 格式（ADR-0019，只读不获取）；只给此项时打印包列表并退出 0
+  --lock <file>        校验 matum.lock v1 格式（ADR-0019 + ADR-0046 叶子取值域，只读不获取）；只给此项时打印包列表并退出 0
   --checksum <dir>     计算 Package 源树规范化摘要（ADR-0019 D3，纯本地，排除 . 段与 matum.lock，符号链接报错）；只给此项时打印 sha256:<hex> 并退出 0
   --verify-lock <file> 按 ADR-0043 D7 校验闭包与锁的条目集合、版本约束和 source；须配合 --manifest，只读已有清单，不获取、不写锁
   --resolve            按 ADR-0043 声明序 BFS 求解传递依赖闭包（无清单包视为叶子），求解依赖版本并只读打印（ADR-0042 三层：锁优先 → 约束求交 → 就高不就低），逐行输出 resolved=<alias> id=<id> version=<v> source=<key> checksum=sha256:<hex>，末尾汇总 resolved=<n>；须配合 --manifest，不写 matum.lock
   --fetch              按 ADR-0043 声明序 BFS 获取依赖闭包：实现 path:（ADR-0020 D1，原地引用不复制）、registry:（本地镜像 + 缓存，D2/D4）与 git:（仅 https://，外部 git.exe 克隆 + 缓存，D5），复算源树摘要并与 --lock 比对（D3）；须配合 --manifest
+  --update-lock [<file>] 按 ADR-0045 D1–D4 与 ADR-0046 全量重写依赖闭包快照（缺省 <manifest 目录>/matum.lock；锁优先求解 → 逐包复算 checksum → 按 (name, version) 升序 → <file>.tmp-<pid> 校验读回后原子替换）；须配合 --manifest，不 fetch、不隐式联网，成功打印 updated=<n>
+  --locked             按 ADR-0045 D5 做只读守卫：锁必须存在且与闭包一致，缺锁报 `no lock file present, run --update-lock first`，过期报 `lock file is out of date, run --update-lock`；不写锁、不获取；须配合 --manifest
+  --frozen             按 ADR-0045 D6 做只读守卫：锁为唯一真相，不求解、不获取、不写锁；隐含锁必须存在（缺锁同 --locked），缺条目报 `no lock entry for '<id>'`；不可与 --update-lock / --resolve / --fetch 同用；须配合 --manifest
   --registry <dir>     指定 registry 本地镜像根（ADR-0020 D1；优先级 --registry > MATUM_REGISTRY > 配置 registry_root > 默认 <manifest 目录>/registry，不存在即报错不联网）
   --tokens|--ast|--ir|--ssa  打印中间表示（只针对输入文件）
   --target=8086-rom    发射 16 位实模式 ROM（ADR-0014，见 §11）

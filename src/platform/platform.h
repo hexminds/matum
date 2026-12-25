@@ -31,6 +31,9 @@ char *platform_getcwd(char *buf, size_t size);
 /* 0 = not found, 1 = directory, 2 = non-directory file */
 int platform_path_kind(const char *path);
 int platform_mkdir_p(const char *path);
+/* 原子替换文件：成功返回 0，失败返回非 0（Windows 用 MoveFileExW + REPLACE_EXISTING，
+ * POSIX 用 rename）。供锁文件 tmp-<pid> → 目标落盘使用（ADR-0045 D4 / I-12）。 */
+int platform_rename_replace(const char *from, const char *to);
 int platform_copy_tree(const char *src_dir, const char *dst_dir);
 void platform_remove_tree(const char *path);
 

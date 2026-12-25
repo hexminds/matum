@@ -1,0 +1,4 @@
+[package]
+name = "json"
+id = "acme.json"
+version = "1.2.3"

@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "锁文件写入与 --locked / --frozen 只读开关",
+    "description": "通过 --update-lock [<file>] 按 ADR-0045 D1–D6 与 ADR-0046 全量原子写出依赖闭包快照，验证字节形态、name 映射、checksum 逐包复算、失败清理与 --locked / --frozen 只读判定"
+  },
+  "en": {
+    "name": "Lockfile Writing and --locked / --frozen Read-Only Switches",
+    "description": "Write full dependency closure snapshots atomically via --update-lock [<file>] (ADR-0045 D1-D6, ADR-0046), checking byte layout, name mapping, checksum recomputation, failure cleanup, and --locked / --frozen guards"
+  },
+  "order": 36
+}

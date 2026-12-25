@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.39
+version: 0.40
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -95,6 +95,7 @@ source_of_truth: true
 | [ADR-0043](./adr/0043-dependency-tree-recursion.md) | 依赖树递归（传递依赖闭包与逐层贪心求解）（Accepted，2026-12-24 批准；实现待开卡 TC-0138/0139） |
 | [ADR-0044](./adr/0044-atalanta-static-user-code.md) | Atalanta 静态用户程序代码生成（Accepted） |
 | [ADR-0045](./adr/0045-lock-writing-and-locked-frozen.md) | 锁文件写入与 `--locked` / `--frozen`（锁落盘与只读构建开关）（Accepted） |
+| [ADR-0046](./adr/0046-lock-leaf-identity-validation.md) | `matum.lock` v1 无清单叶子身份与版本校验口径修订（Accepted，保持 `version = 1`） |
 
 ### 3.2 计划与状态
 

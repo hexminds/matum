@@ -94,6 +94,10 @@ int platform_path_kind(const char *path) {
     return (attr & FILE_ATTRIBUTE_DIRECTORY) ? 1 : 2;
 }
 
+int platform_rename_replace(const char *from, const char *to) {
+    return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING) ? 0 : -1;
+}
+
 int platform_mkdir_p(const char *path) {
     char tmp[PLAT_PATH_MAX];
     snprintf(tmp, sizeof(tmp), "%s", path);

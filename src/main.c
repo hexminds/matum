@@ -123,6 +123,13 @@ static void print_usage(const char *prog) {
     printf("  --resolve             Resolve dependency versions (lock-first then\n");
     printf("              constraint intersection) and print results read-only\n");
     printf("              (ADR-0042 D3-D7); requires --manifest, never writes matum.lock\n");
+    printf("  --update-lock [<file>] Write the full dependency closure to matum.lock\n");
+    printf("              (default: <manifest dir>/matum.lock; ADR-0045 D1-D4),\n");
+    printf("              requires --manifest, never fetches\n");
+    printf("  --locked              Read-only guard: lock must exist and match the closure\n");
+    printf("              (ADR-0045 D5); requires --manifest\n");
+    printf("  --frozen              Read-only guard: lock is the sole truth, no solving or\n");
+    printf("              fetching (ADR-0045 D6); requires --manifest\n");
     printf("  --registry <dir>      Local registry mirror root for 'registry:' deps;\n");
     printf("              overrides MATUM_REGISTRY and config registry_root\n");
     printf("  --lock <file>         Validate a matum.lock v1 file (format only);\n");
@@ -646,6 +653,19 @@ static ASTNode *parse_source_to_ast(const char *source, const char *path,
     return ast;
 }
 
+/* 默认锁路径 = <manifest 目录>/matum.lock（ADR-0045 D4）。 */
+static void default_lock_path(const char *manifest_path, char *out, size_t cap) {
+    snprintf(out, cap, "%s", manifest_path);
+    char *slash = strrchr(out, '\\');
+    char *slash2 = strrchr(out, '/');
+    if (slash2 && (!slash || slash2 > slash))
+        slash = slash2;
+    if (slash)
+        snprintf(slash + 1, cap - (size_t)(slash + 1 - out), "matum.lock");
+    else
+        snprintf(out, cap, "matum.lock");
+}
+
 int main(int argc, char **argv) {
     char *input_file = NULL;
     char *output_exe = NULL;
@@ -674,6 +694,10 @@ int main(int argc, char **argv) {
     const char *verify_lock = NULL;
     int fetch_deps_flag = 0;
     int resolve_flag = 0;
+    int update_lock_flag = 0;
+    const char *update_lock_file = NULL;
+    int locked_flag = 0;
+    int frozen_flag = 0;
     const char *registry_arg = NULL;
 
     for (int i = 1; i < argc; i++) {
@@ -714,6 +738,14 @@ int main(int argc, char **argv) {
             fetch_deps_flag = 1;
         } else if (strcmp(argv[i], "--resolve") == 0) {
             resolve_flag = 1;
+        } else if (strcmp(argv[i], "--update-lock") == 0) {
+            update_lock_flag = 1;
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                update_lock_file = argv[++i];
+        } else if (strcmp(argv[i], "--locked") == 0) {
+            locked_flag = 1;
+        } else if (strcmp(argv[i], "--frozen") == 0) {
+            frozen_flag = 1;
         } else if (strcmp(argv[i], "--registry") == 0) {
             if (i + 1 < argc) {
                 registry_arg = argv[++i];
@@ -798,6 +830,23 @@ int main(int argc, char **argv) {
         fprintf(stderr, "error: --resolve requires --manifest <file>\n");
         return 1;
     }
+    if (update_lock_flag && !manifest_file) {
+        fprintf(stderr, "error: --update-lock requires --manifest <file>\n");
+        return 1;
+    }
+    if ((locked_flag || frozen_flag) && !manifest_file) {
+        fprintf(stderr, "error: --%s requires --manifest <file>\n",
+                frozen_flag ? "frozen" : "locked");
+        return 1;
+    }
+    if (frozen_flag && update_lock_flag) {
+        fprintf(stderr, "error: --frozen cannot be combined with --update-lock\n");
+        return 1;
+    }
+    if (frozen_flag && (fetch_deps_flag || resolve_flag)) {
+        fprintf(stderr, "error: --frozen cannot be combined with --fetch or --resolve\n");
+        return 1;
+    }
 
     Manifest pkg_manifest;
     int have_pkg_manifest = 0;
@@ -810,6 +859,45 @@ int main(int argc, char **argv) {
         if (check_specs && !manifest_check_dep_specs(&manifest, manifest_file)) {
             manifest_free(&manifest);
             return 1;
+        }
+        /* ADR-0045 D5/D6：--locked / --frozen 只读守卫，排在 verify-lock 与 fetch 之前。 */
+        if (locked_flag || frozen_flag) {
+            const char *guard_lock = verify_lock ? verify_lock : lock_file;
+            char guard_default[1024];
+            if (!guard_lock) {
+                default_lock_path(manifest_file, guard_default, sizeof(guard_default));
+                guard_lock = guard_default;
+            }
+            if (platform_path_kind(guard_lock) != 2) {
+                diag_error(guard_lock, 0, 0, "no lock file present, run --update-lock first");
+                manifest_free(&manifest);
+                return 1;
+            }
+            LockFile guard_lf;
+            if (!lockfile_parse(guard_lock, &guard_lf)) {
+                manifest_free(&manifest);
+                return 1;
+            }
+            char guard_registry[1024];
+            guard_registry[0] = '\0';
+            if (registry_arg && *registry_arg)
+                snprintf(guard_registry, sizeof(guard_registry), "%s", registry_arg);
+            else if (getenv("MATUM_REGISTRY") && *getenv("MATUM_REGISTRY"))
+                snprintf(guard_registry, sizeof(guard_registry), "%s", getenv("MATUM_REGISTRY"));
+            else if (config_file)
+                read_config_registry_root(config_file, guard_registry, sizeof(guard_registry));
+            int guard_ok = frozen_flag
+                ? depverify_frozen(&manifest, &guard_lf, manifest_file, guard_lock,
+                                   guard_registry[0] ? guard_registry : NULL)
+                : depverify_check_quiet(&manifest, &guard_lf, manifest_file, guard_lock,
+                                        guard_registry[0] ? guard_registry : NULL);
+            lockfile_free(&guard_lf);
+            if (!guard_ok) {
+                if (locked_flag)
+                    diag_error(guard_lock, 0, 0, "lock file is out of date, run --update-lock");
+                manifest_free(&manifest);
+                return 1;
+            }
         }
         if (verify_lock) {
             LockFile lock;
@@ -915,6 +1003,47 @@ int main(int argc, char **argv) {
                 lockfile_free(&lock);
             manifest_free(&manifest);
             return resolve_ok ? 0 : 1;
+        }
+        if (update_lock_flag) {
+            /* ADR-0045 D4：显式触发、锁优先求解、逐包复算 checksum、全量原子重写；
+             * 不获取依赖、不隐式联网（D3/D4）。 */
+            const char *input_lock = lock_file;
+            char input_default[1024];
+            if (!input_lock) {
+                default_lock_path(manifest_file, input_default, sizeof(input_default));
+                if (platform_path_kind(input_default) == 2)
+                    input_lock = input_default;
+            }
+            LockFile lock;
+            int have_lock = 0;
+            if (input_lock) {
+                if (!lockfile_parse(input_lock, &lock)) {
+                    manifest_free(&manifest);
+                    return 1;
+                }
+                have_lock = 1;
+            }
+            char target_lock[1024];
+            if (update_lock_file)
+                snprintf(target_lock, sizeof(target_lock), "%s", update_lock_file);
+            else
+                default_lock_path(manifest_file, target_lock, sizeof(target_lock));
+            char registry_root[1024];
+            registry_root[0] = '\0';
+            if (registry_arg && *registry_arg)
+                snprintf(registry_root, sizeof(registry_root), "%s", registry_arg);
+            else if (getenv("MATUM_REGISTRY") && *getenv("MATUM_REGISTRY"))
+                snprintf(registry_root, sizeof(registry_root), "%s", getenv("MATUM_REGISTRY"));
+            else if (config_file)
+                read_config_registry_root(config_file, registry_root, sizeof(registry_root));
+            int write_ok = depclosure_write_lock(&manifest, have_lock ? &lock : NULL,
+                                                 manifest_file,
+                                                 registry_root[0] ? registry_root : NULL,
+                                                 target_lock);
+            if (have_lock)
+                lockfile_free(&lock);
+            manifest_free(&manifest);
+            return write_ok ? 0 : 1;
         }
         if (!input_file) {
             if (!check_specs && !verify_lock && !fetch_deps_flag &&

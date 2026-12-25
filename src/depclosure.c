@@ -12,8 +12,9 @@
  *   D7 输出每包一行 resolved=<alias-or-id> id=<id> version=<v> source=<key> checksum=<c>，
  *      末尾 resolved=<n> 计闭包包数；只打印不落盘。
  *
- * TC-0139 扩展 --fetch 闭包；--verify-lock 在 depverify.c 校验已有清单。锁写入另开 ADR
- * （ADR-0043 D9）。属 C 前端编译驱动层；自举前端不参与（ADR-0043 C6）。 */
+ * TC-0139 扩展 --fetch 闭包；--verify-lock 在 depverify.c 校验已有清单。
+ * TC-0141 扩展 --update-lock 闭包快照写入（ADR-0045 / ADR-0046）。属 C 前端编译驱动层；
+ * 自举前端不参与（ADR-0043 C6 / ADR-0045 C6）。 */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,6 +44,9 @@ typedef struct {
     char identity[CL_KEY_MAX];
     char id[CL_ID_MAX];
     char src_key[CL_KEY_MAX];
+    char lock_name[CL_KEY_MAX];   /* ADR-0045 D2：锁 name */
+    char lock_source[CL_KEY_MAX]; /* ADR-0045 D3：锁 source（git 带 #<40hex>） */
+    char lock_version[CL_VER_MAX]; /* ADR-0046 D2：锁 version（无清单叶子为 "-"） */
     char version[CL_VER_MAX];
     char checksum[80];
     char alias[CL_ID_MAX];
@@ -82,6 +86,9 @@ typedef struct {
     const char *regroot;
     const char *root_path;
     int fetching;
+    int writing;
+    const char *lock_path;
+    LockFile out;
     DepGraph graph;
     ClNodes nodes;
     ClPending *next;
@@ -321,10 +328,8 @@ static int cl_add_edge(Ctx *ctx, const ClPending *p, int target) {
 
 /* 校验并建立节点：环检测 → 同 id 多 source → 建节点。
  * 返回节点下标；失败返回 -1（诊断已报，ctx->ok 已清零）。 */
-static int cl_commit_node(Ctx *ctx, const ClPending *p, const char *key, const char *identity,
-                          const char *id, const char *src_key, const char *version,
-                          const char *checksum, const char *pkg_dir) {
-    int anc = cl_chain_find(&ctx->nodes, p->parent, identity);
+static int cl_commit_node(Ctx *ctx, const ClPending *p, const ClNode *candidate) {
+    int anc = cl_chain_find(&ctx->nodes, p->parent, candidate->identity);
     if (anc >= 0) {
         char text[CL_KEY_MAX];
         cl_cycle_text(&ctx->nodes, anc, p->parent, text, sizeof(text));
@@ -333,11 +338,11 @@ static int cl_commit_node(Ctx *ctx, const ClPending *p, const char *key, const c
         return -1;
     }
 
-    int same = cl_find_by_id(&ctx->nodes, id);
-    if (same >= 0 && strcmp(ctx->nodes.items[same].src_key, src_key) != 0) {
+    int same = cl_find_by_id(&ctx->nodes, candidate->id);
+    if (same >= 0 && strcmp(ctx->nodes.items[same].src_key, candidate->src_key) != 0) {
         diag_error(p->origin_path, p->origin_line, 0,
-                   "package '%s' is resolved from multiple sources: '%s' vs '%s'", id,
-                   ctx->nodes.items[same].src_key, src_key);
+                   "package '%s' is resolved from multiple sources: '%s' vs '%s'", candidate->id,
+                   ctx->nodes.items[same].src_key, candidate->src_key);
         ctx->ok = 0;
         return -1;
     }
@@ -347,19 +352,11 @@ static int cl_commit_node(Ctx *ctx, const ClPending *p, const char *key, const c
         return -2; /* 已展开的身份无需再次入队。 */
     }
 
-    ClNode node;
-    memset(&node, 0, sizeof(node));
-    snprintf(node.key, sizeof(node.key), "%s", key);
-    snprintf(node.identity, sizeof(node.identity), "%s", identity);
-    snprintf(node.id, sizeof(node.id), "%s", id);
-    snprintf(node.src_key, sizeof(node.src_key), "%s", src_key);
-    snprintf(node.version, sizeof(node.version), "%s", version);
-    snprintf(node.checksum, sizeof(node.checksum), "%s", checksum);
+    ClNode node = *candidate;
     snprintf(node.alias, sizeof(node.alias), "%s", p->origin_alias);
     node.parent = p->parent;
     snprintf(node.decl_path, sizeof(node.decl_path), "%s", p->origin_path);
     node.decl_line = p->origin_line;
-    snprintf(node.pkg_dir, sizeof(node.pkg_dir), "%s", pkg_dir);
 
     int idx = cl_node_add(&ctx->nodes, &node);
     if (idx < 0) {
@@ -515,7 +512,20 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
         snprintf(key, sizeof(key), "spec:%s", src_key);
     }
 
-    int idx = cl_commit_node(ctx, p0, key, identity, id, src_key, version, checksum, pkg_dir);
+    ClNode node;
+    memset(&node, 0, sizeof(node));
+    snprintf(node.key, sizeof(node.key), "%s", key);
+    snprintf(node.identity, sizeof(node.identity), "%s", identity);
+    snprintf(node.id, sizeof(node.id), "%s", id);
+    snprintf(node.src_key, sizeof(node.src_key), "%s", src_key);
+    snprintf(node.lock_name, sizeof(node.lock_name), "%s", id);
+    snprintf(node.lock_source, sizeof(node.lock_source), "%s", src_key);
+    snprintf(node.lock_version, sizeof(node.lock_version), "%s", version);
+    snprintf(node.version, sizeof(node.version), "%s", version);
+    snprintf(node.checksum, sizeof(node.checksum), "%s", checksum);
+    snprintf(node.pkg_dir, sizeof(node.pkg_dir), "%s", pkg_dir);
+
+    int idx = cl_commit_node(ctx, p0, &node);
     if (idx < 0) {
         if (has_manifest)
             manifest_free(&pm);
@@ -592,7 +602,21 @@ static void cl_handle_path(Ctx *ctx, ClPending *p) {
         snprintf(version, sizeof(version), "-");
     }
 
-    int idx = cl_commit_node(ctx, p, key, identity, id, src_key, version, checksum, full);
+    ClNode node;
+    memset(&node, 0, sizeof(node));
+    snprintf(node.key, sizeof(node.key), "%s", key);
+    snprintf(node.identity, sizeof(node.identity), "%s", identity);
+    snprintf(node.id, sizeof(node.id), "%s", id);
+    snprintf(node.src_key, sizeof(node.src_key), "%s", src_key);
+    /* ADR-0045 D2：有清单取清单 id；无清单叶子取 spec 归一化串（local:<rel>）。 */
+    snprintf(node.lock_name, sizeof(node.lock_name), "%s", has_manifest ? pm.id : src_key);
+    snprintf(node.lock_source, sizeof(node.lock_source), "%s", src_key);
+    snprintf(node.lock_version, sizeof(node.lock_version), "%s", version);
+    snprintf(node.version, sizeof(node.version), "%s", version);
+    snprintf(node.checksum, sizeof(node.checksum), "%s", checksum);
+    snprintf(node.pkg_dir, sizeof(node.pkg_dir), "%s", full);
+
+    int idx = cl_commit_node(ctx, p, &node);
     if (idx < 0) {
         if (has_manifest)
             manifest_free(&pm);
@@ -623,9 +647,8 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
     for (int i = 0; i < ctx->nodes.count; i++) {
         ClNode *existing = &ctx->nodes.items[i];
         if (strcmp(existing->src_key, src_key) == 0) {
-            cl_commit_node(ctx, p, existing->key, existing->identity, existing->id,
-                           existing->src_key, existing->version, existing->checksum,
-                           existing->pkg_dir);
+            ClNode candidate = *existing;
+            cl_commit_node(ctx, p, &candidate);
             return;
         }
     }
@@ -717,7 +740,41 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
         snprintf(key, sizeof(key), "spec:%s@%s", src_key, commit);
     }
 
-    int idx = cl_commit_node(ctx, p, key, identity, id, src_key, version, checksum, pkg_dir);
+    /* ADR-0045 D3：写锁需要完整 40 位 commit 且缓存已就位；不隐式联网。 */
+    if (ctx->writing && (strlen(commit) != 40 || !pkg_dir[0])) {
+        diag_error(p->origin_path, p->origin_line, 0,
+                   "cannot compute checksum for '%s': run --fetch first", id);
+        ctx->ok = 0;
+        if (has_manifest)
+            manifest_free(&pm);
+        return;
+    }
+
+    char lock_source[CL_KEY_MAX];
+    snprintf(lock_source, sizeof(lock_source), "%s", src_key);
+    if (strlen(commit) == 40) {
+        size_t n = strlen(lock_source);
+        snprintf(lock_source + n, sizeof(lock_source) - n, "#%s", commit);
+    }
+    char lock_version[CL_VER_MAX];
+    snprintf(lock_version, sizeof(lock_version), "%s",
+             has_manifest ? (pm.version ? pm.version : version) : "-");
+
+    ClNode node;
+    memset(&node, 0, sizeof(node));
+    snprintf(node.key, sizeof(node.key), "%s", key);
+    snprintf(node.identity, sizeof(node.identity), "%s", identity);
+    snprintf(node.id, sizeof(node.id), "%s", id);
+    snprintf(node.src_key, sizeof(node.src_key), "%s", src_key);
+    /* ADR-0045 D2：有清单取清单 id；无清单叶子取 spec 归一化串（git:<url>）。 */
+    snprintf(node.lock_name, sizeof(node.lock_name), "%s", has_manifest ? pm.id : src_key);
+    snprintf(node.lock_source, sizeof(node.lock_source), "%s", lock_source);
+    snprintf(node.lock_version, sizeof(node.lock_version), "%s", lock_version);
+    snprintf(node.version, sizeof(node.version), "%s", version);
+    snprintf(node.checksum, sizeof(node.checksum), "%s", checksum);
+    snprintf(node.pkg_dir, sizeof(node.pkg_dir), "%s", pkg_dir);
+
+    int idx = cl_commit_node(ctx, p, &node);
     if (idx < 0) {
         if (has_manifest)
             manifest_free(&pm);
@@ -801,12 +858,16 @@ static void cl_process_layer(Ctx *ctx, ClPending *layer, int layer_count) {
 /* ---- 入口 ------------------------------------------------------------------- */
 
 static int depclosure_run(const Manifest *root, const LockFile *lf, const char *manifest_path,
-                          const char *registry_root, int fetching) {
+                          const char *registry_root, int fetching, int writing,
+                          const char *lock_path) {
     Ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
+    lockfile_init(&ctx.out);
     ctx.lf = lf;
     ctx.root_path = manifest_path;
     ctx.fetching = fetching;
+    ctx.writing = writing;
+    ctx.lock_path = lock_path;
     ctx.ok = 1;
 
     char base[CL_PATH_MAX];
@@ -853,16 +914,56 @@ static int depclosure_run(const Manifest *root, const LockFile *lf, const char *
             break;
     }
 
-    /* 输出（D7）：每包一行，末尾汇总计闭包包数。 */
-    for (int i = 0; !fetching && i < ctx.nodes.count; i++) {
+    /* ADR-0045 D1/D3：闭包全集 → 逐包复算 checksum → 锁条目集合（全量快照）。 */
+    if (writing && ctx.ok) {
+        ctx.out.format_version = 1;
+        for (int i = 0; i < ctx.nodes.count; i++) {
+            ClNode *n = &ctx.nodes.items[i];
+            char hex[65];
+            if (!checksum_tree(n->pkg_dir, hex)) {
+                ctx.ok = 0;
+                break;
+            }
+            LockPackage *grown = (LockPackage *)grow_array(ctx.out.packages, &ctx.out.cap,
+                                                           ctx.out.count + 1,
+                                                           sizeof(LockPackage));
+            if (!grown) {
+                ctx.ok = 0;
+                break;
+            }
+            ctx.out.packages = grown;
+            LockPackage *lp = &grown[ctx.out.count];
+            char csum[80];
+            snprintf(csum, sizeof(csum), "sha256:%s", hex);
+            memset(lp, 0, sizeof(*lp));
+            lp->name = safe_strdup(n->lock_name[0] ? n->lock_name : n->id);
+            lp->version = safe_strdup(n->lock_version[0] ? n->lock_version : n->version);
+            lp->source = safe_strdup(n->lock_source[0] ? n->lock_source : n->src_key);
+            lp->checksum = safe_strdup(csum);
+            if (!lp->name || !lp->version || !lp->source || !lp->checksum) {
+                ctx.ok = 0;
+                break;
+            }
+            ctx.out.count++;
+        }
+        if (ctx.ok && !lockfile_write(lock_path, &ctx.out)) {
+            ctx.ok = 0;
+        } else if (ctx.ok) {
+            printf("updated=%d\n", ctx.out.count);
+        }
+    }
+
+    /* 只打印（D7）：每包一行，末尾汇总计闭包包数；写锁与获取模式不打印 resolved=。 */
+    for (int i = 0; !fetching && !writing && i < ctx.nodes.count; i++) {
         ClNode *n = &ctx.nodes.items[i];
         printf("resolved=%s id=%s version=%s source=%s checksum=%s\n", n->alias, n->id,
                n->version, n->src_key, n->checksum);
     }
-    if (ctx.ok && !fetching)
+    if (ctx.ok && !fetching && !writing)
         printf("resolved=%d\n", ctx.nodes.count);
 
     cl_pending_free(layer, layer_count);
+    lockfile_free(&ctx.out);
     free(ctx.nodes.items);
     free(ctx.graph.edges);
     return ctx.ok;
@@ -870,10 +971,15 @@ static int depclosure_run(const Manifest *root, const LockFile *lf, const char *
 
 int depclosure_resolve(const Manifest *root, const LockFile *lf, const char *manifest_path,
                        const char *registry_root) {
-    return depclosure_run(root, lf, manifest_path, registry_root, 0);
+    return depclosure_run(root, lf, manifest_path, registry_root, 0, 0, NULL);
 }
 
 int depclosure_fetch(const Manifest *root, const LockFile *lf, const char *manifest_path,
                      const char *registry_root) {
-    return depclosure_run(root, lf, manifest_path, registry_root, 1);
+    return depclosure_run(root, lf, manifest_path, registry_root, 1, 0, NULL);
+}
+
+int depclosure_write_lock(const Manifest *root, const LockFile *lf, const char *manifest_path,
+                          const char *registry_root, const char *lock_path) {
+    return depclosure_run(root, lf, manifest_path, registry_root, 0, 1, lock_path);
 }

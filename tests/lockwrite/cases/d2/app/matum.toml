@@ -1,0 +1,4 @@
+[package]
+name = "pkg"
+id = "demo.pkg"
+version = "1.0.0"

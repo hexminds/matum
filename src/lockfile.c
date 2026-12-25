@@ -1,7 +1,8 @@
-/* lockfile.c — ADR-0019 / TC-0030 `matum.lock` v1 只读解析
+/* lockfile.c — ADR-0019 / TC-0030 `matum.lock` v1 解析 + ADR-0045 / ADR-0046 写入
  *
- * 只校验格式：`version = 1`、`[[package]]` 四字段、键顺序、条目排序、source 三型与
- * checksum 摘要格式。不获取依赖、不求解版本、不计算/比对校验和、不写锁文件。
+ * 校验格式：`version = 1`、`[[package]]` 四字段、键顺序、条目排序、source 三型、
+ * checksum 摘要格式，以及 ADR-0046 的正式包/无清单叶子两类取值域与跨字段一致性。
+ * 不获取依赖、不求解版本、不比对校验和。
  * 与 `matum.toml` 解析器相互独立（ADR-0019 D4）：不接受 `[package]`、不接受注释。 */
 
 #include <stdio.h>
@@ -10,9 +11,11 @@
 #include <ctype.h>
 #include "lockfile.h"
 #include "manifest.h"
+#include "platform/platform.h"
 #include "utils.h"
 
 static const char *const PACKAGE_KEYS[4] = {"name", "version", "source", "checksum"};
+#define LOCK_BLOCK_MAX 4096
 
 void lockfile_init(LockFile *lf) {
     lf->format_version = 0;
@@ -169,6 +172,34 @@ static int valid_source(const char *s) {
         return 1;
     }
     return 0;
+}
+
+/* ADR-0046 D1：无清单叶子 name = local:<rel> 或 git:<https-url>（不含 #rev）。 */
+static int is_leaf_name(const char *s) {
+    if (!s)
+        return 0;
+    if (strncmp(s, "local:", 6) == 0)
+        return valid_rel_path(s + 6);
+    if (strncmp(s, "git:", 4) == 0)
+        return valid_https_url(s + 4, strlen(s + 4)) && strchr(s + 4, '#') == NULL;
+    return 0;
+}
+
+/* ADR-0046 D3：git:<url>#<commit> 的 # 之后必须是完整 40 位 commit。 */
+static int valid_git_source_rev(const char *source) {
+    if (strncmp(source, "git:", 4) != 0)
+        return 0;
+    const char *hash = strrchr(source + 4, '#');
+    if (!hash)
+        return 0;
+    const char *rev = hash + 1;
+    if (strlen(rev) != 40)
+        return 0;
+    for (const char *p = rev; *p; p++) {
+        if (!is_hex(*p))
+            return 0;
+    }
+    return 1;
 }
 
 /* 关闭当前块：四个字段必须齐全。 */
@@ -379,15 +410,43 @@ int lockfile_parse(const char *path, LockFile *lf) {
     if (ok) {
         for (int i = 0; i < lf->count; i++) {
             LockPackage *pkg = &lf->packages[i];
-            if (!manifest_valid_package_id(pkg->name)) {
-                diag_error(path, 0, 0, "invalid package name '%s'", pkg->name);
-                ok = 0;
-                break;
-            }
-            if (!manifest_valid_semver(pkg->version)) {
-                diag_error(path, 0, 0, "invalid package version '%s'", pkg->version);
-                ok = 0;
-                break;
+            if (is_leaf_name(pkg->name)) {
+                /* ADR-0046 D2/D3：叶子版本固定 "-"，source 由 name 唯一决定。 */
+                if (strcmp(pkg->version, "-") != 0) {
+                    diag_error(path, 0, 0,
+                               "invalid leaf entry '%s': version must be '-'", pkg->name);
+                    ok = 0;
+                    break;
+                }
+                if (strncmp(pkg->name, "local:", 6) == 0) {
+                    if (strcmp(pkg->source, pkg->name) != 0) {
+                        diag_error(path, 0, 0,
+                                   "invalid leaf entry '%s': source must equal name", pkg->name);
+                        ok = 0;
+                        break;
+                    }
+                } else {
+                    size_t n = strlen(pkg->name);
+                    if (strncmp(pkg->source, pkg->name, n) != 0 || pkg->source[n] != '#' ||
+                        !valid_git_source_rev(pkg->source)) {
+                        diag_error(path, 0, 0,
+                                   "invalid leaf entry '%s': git source must be '<name>#<40 hex>'",
+                                   pkg->name);
+                        ok = 0;
+                        break;
+                    }
+                }
+            } else {
+                if (!manifest_valid_package_id(pkg->name)) {
+                    diag_error(path, 0, 0, "invalid package name '%s'", pkg->name);
+                    ok = 0;
+                    break;
+                }
+                if (!manifest_valid_semver(pkg->version)) {
+                    diag_error(path, 0, 0, "invalid package version '%s'", pkg->version);
+                    ok = 0;
+                    break;
+                }
             }
             if (!valid_source(pkg->source)) {
                 diag_error(path, 0, 0, "invalid source '%s'", pkg->source);
@@ -406,4 +465,127 @@ int lockfile_parse(const char *path, LockFile *lf) {
     free(text);
     if (!ok) lockfile_free(lf);
     return ok;
+}
+
+static int lock_pkg_cmp(const void *a, const void *b) {
+    const LockPackage *x = (const LockPackage *)a;
+    const LockPackage *y = (const LockPackage *)b;
+    int cmp = strcmp(x->name, y->name);
+    return cmp != 0 ? cmp : strcmp(x->version, y->version);
+}
+
+static int append_text(char **buf, size_t *cap, size_t *off, const char *text) {
+    size_t len = strlen(text);
+    if (*off + len + 1 > *cap) {
+        size_t ncap = *cap ? *cap * 2 : 256;
+        while (*off + len + 1 > ncap)
+            ncap *= 2;
+        char *tmp = (char *)realloc(*buf, ncap);
+        if (!tmp)
+            return 0;
+        *buf = tmp;
+        *cap = ncap;
+    }
+    memcpy(*buf + *off, text, len);
+    *off += len;
+    (*buf)[*off] = '\0';
+    return 1;
+}
+
+/* ADR-0045 D1/D4：全量重写 + 原子落盘（tmp-<pid> → 校验读回 → rename）。 */
+int lockfile_write(const char *path, const LockFile *lf) {
+    if (!path || !lf)
+        return 0;
+
+    LockFile sorted;
+    lockfile_init(&sorted);
+    sorted.format_version = 1;
+    if (lf->count > 0) {
+        sorted.packages = (LockPackage *)calloc((size_t)lf->count, sizeof(LockPackage));
+        if (!sorted.packages) {
+            diag_error(path, 0, 0, "out of memory writing lock file");
+            return 0;
+        }
+        sorted.cap = lf->count;
+        for (int i = 0; i < lf->count; i++) {
+            LockPackage *dst = &sorted.packages[i];
+            const LockPackage *src = &lf->packages[i];
+            dst->name = safe_strdup(src->name);
+            dst->version = safe_strdup(src->version);
+            dst->source = safe_strdup(src->source);
+            dst->checksum = safe_strdup(src->checksum);
+            dst->line = 0;
+            if (!dst->name || !dst->version || !dst->source || !dst->checksum) {
+                lockfile_free(&sorted);
+                diag_error(path, 0, 0, "out of memory writing lock file");
+                return 0;
+            }
+            sorted.count++;
+        }
+        qsort(sorted.packages, (size_t)sorted.count, sizeof(LockPackage), lock_pkg_cmp);
+    }
+
+    size_t cap = 256, off = 0;
+    char *buf = (char *)malloc(cap);
+    if (!buf) {
+        lockfile_free(&sorted);
+        diag_error(path, 0, 0, "out of memory writing lock file");
+        return 0;
+    }
+    buf[0] = '\0';
+    int ok = append_text(&buf, &cap, &off, "version = 1\n\n");
+    for (int i = 0; ok && i < sorted.count; i++) {
+        const LockPackage *pkg = &sorted.packages[i];
+        char block[LOCK_BLOCK_MAX];
+        int n = snprintf(block, sizeof(block),
+                         "%s[[package]]\nname = \"%s\"\nversion = \"%s\"\n"
+                         "source = \"%s\"\nchecksum = \"%s\"\n",
+                         i ? "\n" : "", pkg->name, pkg->version, pkg->source, pkg->checksum);
+        if (n < 0 || (size_t)n >= sizeof(block))
+            ok = 0;
+        else
+            ok = append_text(&buf, &cap, &off, block);
+    }
+    lockfile_free(&sorted);
+    if (!ok) {
+        free(buf);
+        diag_error(path, 0, 0, "cannot serialize lock file");
+        return 0;
+    }
+
+    char tmp_path[1024];
+    int n = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp-%d", path, platform_pid());
+    if (n < 0 || (size_t)n >= sizeof(tmp_path)) {
+        free(buf);
+        diag_error(path, 0, 0, "lock file path is too long");
+        return 0;
+    }
+    FILE *f = fopen(tmp_path, "wb");
+    if (!f) {
+        free(buf);
+        diag_error(path, 0, 0, "cannot write lock file");
+        return 0;
+    }
+    size_t written = fwrite(buf, 1, off, f);
+    int close_rc = fclose(f);
+    free(buf);
+    if (written != off || close_rc != 0) {
+        remove(tmp_path);
+        diag_error(path, 0, 0, "cannot write lock file");
+        return 0;
+    }
+
+    LockFile check;
+    if (!lockfile_parse(tmp_path, &check)) {
+        remove(tmp_path);
+        return 0;
+    }
+    lockfile_free(&check);
+
+    if (platform_rename_replace(tmp_path, path) != 0) {
+        remove(tmp_path);
+        diag_error(path, 0, 0, "cannot rename lock file into place");
+        return 0;
+    }
+    return 1;
 }

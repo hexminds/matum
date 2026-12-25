@@ -1,8 +1,8 @@
 ---
 title: ADR-0045 锁文件写入与 --locked / --frozen（锁落盘与只读构建开关）
 adr_id: ADR-0045
-version: 0.1
-status: Proposed
+version: 0.2
+status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
 source_of_truth: false
@@ -25,6 +25,13 @@ ADR-0020 D7、ADR-0042 D9、ADR-0043 D9 的禁令继续有效）；`--resolve` /
 本 ADR 是 ADR-0019 D5、ADR-0020 D7、ADR-0042 D9、ADR-0043 D9 中共同列为「锁写入」非目标的**解禁记录**：
 只解禁「锁的写入 / 更新 / `--locked` / `--frozen`」这一项，四份 ADR 的其余非目标（HTTP registry、签名、
 Workspace、同一 id 多版本共存、增量重求解）一律不变。
+
+**实现进度（TC-0141，2026-12-25，未提交）**：D1–D7 已落地，`tests/lockwrite/` 15 条先红后绿；
+`--update-lock` 与 `--locked` / `--frozen` 可用，既有 `--resolve` / `--fetch` / `--verify-lock` 只读语义不变。
+D2 无清单叶子的 `name` / `version` 取值域与 ADR-0019 D2 旧解析器的冲突由 **ADR-0046** 消解
+（保持 `version = 1`，D1 的「id → name」与 D2 冲突处以 D2 优先）。D4 的原子替换按 I-12 封装为
+`platform_rename_replace`（Windows `MoveFileExA` + `MOVEFILE_REPLACE_EXISTING`，Linux `rename`）。
+运行数字见 `docs/plan/status.md`。
 
 ## 背景与问题
 
@@ -170,7 +177,7 @@ ADR-0019 D2 写作时 `path:` / `git:` 依赖尚无包身份，其「name 为 Pa
 
 | 方案 | 优点 | 缺点 | 结论 |
 | --- | --- | --- | --- |
-| A 显式 `--update-lock` 全量重写 + `--locked` / `--frozen` 只读（本 ADR） | 只解禁一个口子；写锁是纯函数、逐字节可复现；既有只读 CLI 与 44 条用例零改动；`name` 映射一次性补全 | 无清单叶子 name 与 source 冗余；git 依赖写锁前必须先 fetch；`--frozen` 的「锁说什么就是什么」可能让用户误以为能跳过 fetch | **采纳（待批准）** |
+| A 显式 `--update-lock` 全量重写 + `--locked` / `--frozen` 只读（本 ADR） | 只解禁一个口子；写锁是纯函数、逐字节可复现；既有只读 CLI 与 124 条依赖用例零改动；`name` 映射一次性补全 | 无清单叶子 name 与 source 冗余；git 依赖写锁前必须先 fetch；`--frozen` 的「锁说什么就是什么」可能让用户误以为能跳过 fetch | **采纳（已批准并落地 TC-0141）** |
 | B 求解成功后自动写锁（`--resolve` 顺带落盘） | 用户少敲一个开关 | 违背 ADR-0019 D4「不得静默改写」；`--resolve` 变成有副作用的命令，可复现审计被破坏 | 否决 |
 | C 锁写入采用增量合并（保留不在闭包的旧条目） | 理论上可支持多工作流共存 | 锁会积累与当前闭包无关的条目，`--verify-lock` 的「多余条目」判定立即与之一致性冲突；ADR-0019 D2 的锁是「依赖真相快照」，不是「累积台账」 | 否决 |
 | D `--frozen` 也允许从缓存离线补齐缺失源码 | 离线体验完整 | 需要定义「缓存命中但锁无条目」的第二套匹配规则，与 D6「锁为唯一真相」正面冲突；把获取语义塞进只读开关 | 否决 |
@@ -231,12 +238,12 @@ ADR-0019 D2 写作时 `path:` / `git:` 依赖尚无包身份，其「name 为 Pa
 | I-04 外部汇编器与链接器 | 否 | 与目标码无关 |
 | I-05 输出确定性（固定点） | 否 | 自举前端不读清单/锁（C6），stage1/stage2 不受影响 |
 | I-06 每个特性有测试用例 | 是（需保证） | 实现卡须为 D1 字节形态、D2 name 映射、D3 git 未缓存报错、D4 原子写、D5/D6 四条新文案各配用例 |
-| I-07 文档与实现一致 | 是（需保证） | 本 ADR 为 Proposed；批准且实现落地前文档不得写成已实现 |
+| I-07 文档与实现一致 | 是（已保证） | 本 ADR 已 Accepted 且由 TC-0141 落地；CLI 契约见 `06-low-level-design.md` §7，追踪见 `07-traceability.md` FR-29 行 |
 | I-08 受控文档版本锁 | 是 | 新文档 0.1；同步的索引/追踪文档 +0.1 |
 | I-09 生成物不是事实源 | 否 | 锁是受控输入而非生成物 |
 | I-10 契约变更先有 Accepted ADR | 是 | 本 ADR 即授权记录；批准前不得写实现 |
 | I-11 FR 可追到设计/ADR/测试 | 是 | FR-29 行随实现落地同步 |
-| I-12 平台相关代码只在 platform/backend | 是（需保证） | 原子 `rename` 复用既有平台封装，不新增平台散落代码 |
+| I-12 平台相关代码只在 platform/backend | 是（已保证） | 原子替换封装为 `platform_rename_replace`，位于 `src/platform/platform.h` 与 Windows/Linux 平台实现 |
 
 ## 复审触发条件
 
@@ -257,7 +264,7 @@ ADR-0019 D2 写作时 `path:` / `git:` 依赖尚无包身份，其「name 为 Pa
   ADR-0020（获取编排）、ADR-0042（版本求解）、ADR-0043（递归闭包）
 - 文档：`docs/plan/roadmap.md`（T-16 ① 最后一项）、`docs/06-low-level-design.md` §7、
   `docs/07-traceability.md` FR-29 行、`docs/plan/risks.md`
-- 任务：T-16 ① 的收尾项（锁写入）；实现卡 TC-0141 待批准后开
+- 任务：T-16 ① 的收尾项（锁写入）；实现卡 TC-0141 已落地（配套 ADR-0046）
 
 ## 变更记录
 
@@ -265,3 +272,4 @@ ADR-0019 D2 写作时 `path:` / `git:` 依赖尚无包身份，其「name 为 Pa
 | --- | --- | --- |
 | 0.1 | 2026-12-25 | 初稿：冻结写入单位与字节形态（D1）、name 字段映射（D2）、source/checksum 写入值与前置条件（D3）、`--update-lock` 触发与原子写（D4）、`--locked`（D5）、`--frozen`（D6）、诊断文案（D7）、非目标（D8）；状态 Proposed，待 funnyddq 批准 L3。 |
 | 0.1 | 2026-12-25 | funnyddq 批准 L3，状态 Proposed → Accepted。版本保持 0.1（新文档首次提交前不 bump）。 |
+| 0.2 | 2026-12-25 | TC-0141 落地：补实现进度、ADR-0046 叶子取值域消解与 `platform_rename_replace`（I-12）说明；frontmatter `status` 与正文 `Accepted` 对齐。 |

@@ -46,7 +46,7 @@
 | TC-0130 | Linux L1/L2 自举默认使用 Tatum 原生语法 | L2 | Done |
 | TC-0131 | Result 推广 S4：core 层迁移与错误码枚举化 | L3 | Done |
 | TC-0132 | T-16 ④：三层标准库命名空间分离（core/alloc/std） | L2 | Open |
-| TC-0141 | `--update-lock` 锁写入与 `--locked` / `--frozen` 只读构建开关 | L2 | Draft |
+| TC-0141 | `--update-lock` 锁写入与 `--locked` / `--frozen` 只读构建开关 | L2 | Confirmed |
 
 ## T-16 分隔符切片依赖顺序
 

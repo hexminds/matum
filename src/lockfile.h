@@ -1,8 +1,8 @@
 #ifndef LOCKFILE_H
 #define LOCKFILE_H
 
-/* ADR-0019 / TC-0030: `matum.lock` v1 只读模型。
- * 只解析与校验格式：不获取依赖、不做版本求解、不计算/比对校验和、不写锁文件。 */
+/* ADR-0019 / TC-0030 + ADR-0045 / ADR-0046：`matum.lock` v1 读写模型。
+ * 解析与写入格式，不获取依赖、不做版本求解、不比对校验和。 */
 
 typedef struct {
     char *name;     /* Package 正式 ID：owner.name */
@@ -30,5 +30,10 @@ int lockfile_parse(const char *path, LockFile *lf);
  *   package=<name> <version> <source> <checksum>   （每个包一行，保持锁文件顺序）
  */
 void lockfile_print(const LockFile *lf);
+
+/* ADR-0045 D1/D4：按 (name, version) 字节序升序、固定键序、块间恰一个空行原子写出
+ * `<path>.tmp-<pid>` → 校验读回 → rename 覆盖 `<path>`；失败删除 tmp、不改原锁。
+ * 成功返回 1，失败经 diag_error 报错并返回 0。 */
+int lockfile_write(const char *path, const LockFile *lf);
 
 #endif /* LOCKFILE_H */

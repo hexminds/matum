@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.139
+version: 0.140
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -15,6 +15,14 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0141（2026-12-25）已落地 `--update-lock` 锁写入与 `--locked` / `--frozen` 只读开关
+（ADR-0045 / ADR-0046）。设置 Tatum `build/release/bin` 到 PATH 后，`.\verify.ps1` 输出
+**596/596**、`VERIFY OK`、退出码 0（含 `x64_os` 16/16、`lockwrite` 15/15，既有 124 条
+依赖用例零改动回归）；未设该路径时 `.\test.ps1 -NoReport` 为 **580/580**（`x64_os` 条件跳过）。
+`.\bootstrap.ps1 -NoClean -Mode all` 退出码 0：L1 `stage1.asm == stage2.asm`（SHA256
+`14553AE1…8DD047` 未变）、L2 12 模块 `l2_stage2.asm == l2_stage3.asm` 固定点一致。
+工作区未提交（基线 `04d6c3b`）。
 
 TC-0139（2026-12-25）已接入 `--fetch` 与 `--verify-lock` 闭包。Windows 上设置 Tatum
 release/bin 到 PATH 后，`.\verify.ps1` 输出 **581/581**、`VERIFY OK`，退出码 0，
@@ -287,8 +295,8 @@ stage2/stage3 汇编固定点一致。新增闭包用例仅覆盖 C11 驱动层�
 | 入口汇总（干净工作区） | `VERIFY OK（docs-only）`，退出码 0 | `.\verify.ps1 -DocsOnly` |
 | 文档一致性 | 0 error / 0 warning | `python tools/check_docs.py` |
 | 门禁自检 | `SELFTEST OK：9/9` | `python tools/check_docs.py --selftest` |
-| 版本锁 | 0 error（比对 **53** 份已入库文档） | `python tools/doc_version.py --check` |
-| 文档站点 | 与 `docs/site/` 产物一致（**54** 页；注意 `--check` 在 `docs/site/` 不存在时直接报错，`-Clean` 之后要先跑一次 `gen_docs_site.py`） | `python tools/gen_docs_site.py --check` |
+| 版本锁 | 0 error（比对 **84** 份已纳入版本锁的文档） | `python tools/doc_version.py --check` |
+| 文档站点 | 与 `docs/site/` 产物一致（**88** 页；注意 `--check` 在 `docs/site/` 不存在时直接报错，`-Clean` 之后要先跑一次 `gen_docs_site.py`） | `python tools/gen_docs_site.py --check` |
 
 **版本锁已进入真实周期。** 2026-11-15 的两条提交（`a2063d9`、`bce50f7`）把 46 份受控文档纳入 HEAD，此后改动正文必须同步升版。已做负向验证：给 `01-charter.md` 追加一行注释而不升版，`doc_version.py` 报
 
@@ -362,6 +370,7 @@ python tools/gen_docs_site.py --check
 
 | 时间 | 变化 | 证据 |
 | --- | --- | --- |
+| 2026-12-25（未提交） | **TC-0141 锁写入与 `--locked` / `--frozen`（ADR-0045 / ADR-0046）**：新增 `tests/lockwrite/` 15 条（先红 0/15 → 后绿 15/15）；`src/lockfile.c/h` 增 `lockfile_write` 并按 ADR-0046 扩展叶子 `name`/`version` 取值域与跨字段一致性校验，`src/depclosure.c/h` 增 `depclosure_write_lock`（闭包快照 + 逐包复算 checksum），`src/depverify.c/h` 增 `depverify_check_quiet` / `depverify_frozen`，`src/platform/platform.h` + Windows/Linux 平台实现增 `platform_rename_replace`（I-12），`src/main.c` 增三个 CLI 开关。受控文档同步：`00-index.md` 0.39→0.40、`adr/README.md` 0.36→0.37、新增 ADR-0046 0.1、`0045` 0.1→0.2、`06-low-level-design.md` 0.49→0.50、`07-traceability.md` 0.70→0.71、`roadmap.md` 0.64→0.65、`status.md` 0.139→0.140、`risks.md` 0.13→0.14（RISK-22/23 复审 + RISK-24） | `.\test.ps1 -Category lockwrite -NoReport`（红 0/15 → 绿 15/15）、`.\test.ps1 -NoReport`（580/580，exit 0）、`.\verify.ps1`（596/596 `VERIFY OK`，exit 0；Tatum `build/release/bin` 在 PATH）、`.\bootstrap.ps1 -NoClean -Mode all`（L1 `14553AE1…8DD047`、L2 12 模块固定点一致）、`.ai/task-cards/TC-0141-lock-writing-and-locked-frozen.md` |
 | 2026-12-21T20:03:17+08:00 | **TC-0110 C1 第六切片 SSA（String by-value + new/delete + 原子/易变内建）（ADR-0029，Accepted）收口（已入库 `9462564`）**：把 `--ssa` 双发射扩展到三类——String by-value（字符串字面量 `TYPE_STRING` 入 SSA 值白名单 + `__str_len`/`__str_slice` 内建 `IR_INTRINSIC`）、`new`/`delete`（`IR_NEW` → `new` 带结构体总大小 imm、`IR_DELETE` → `delete`）、原子/易变内建（`volatile_read`/`volatile_write`/`atomic_load`/`atomic_store` → `load_ind`/`store_ind` + `IRF_VOLATILE`/`IRF_ATOMIC` 标志、`atomic_fetch_add`/`atomic_exchange`/`atomic_cmpxchg` → `atomic_compare_exchange`、`memory_barrier`）。`ssa.c` 打印扩展 `IR_INTRINSIC`/`IR_DELETE`/`IR_ATOMIC_CMPXCHG` 渲染与 `IRF_VOLATILE`/`IRF_ATOMIC` 后缀，`irgen.c` 各类路径补 SSA 双发射；字符串/类实例本身仍内存驻留，普通函数 `String` 实参 by-value 传参与结构体 sret 仍不发射 SSA。`tests/ir_ssa/` 新增 `test_ssa_string`/`test_ssa_new_delete`/`test_ssa_atomic_volatile` 3 条，套件 **11/11 → 14/14**；`.\test.ps1 -NoReport` 全量 **451→454**（+3）；根 bootstrap 固定点 `stage1.asm`==`stage2.asm`（SHA256 `14553AE1…8DD047` 与 TC-0109 一致），L2 自举 12 模块固定点一致。受控文档：`06-low-level-design.md` 0.32→0.33（§2.1 第六切片）、`07-traceability.md` 0.48→0.49（FR-22 行）、`status.md` 0.124→0.125（本条目）。未引入 phi、未改后端、未退役线性 IR、未做优化 pass、未改 L2 前端。 | `.\test.ps1 -Category ir_ssa -NoReport`（14/14）、`.\test.ps1 -NoReport`（454/454）、`.\bootstrap.ps1 -NoClean`（固定点 `14553AE1…8DD047`）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`python tools/doc_version.py --check`（0 error）、`.ai/task-cards/TC-0110-c1-irgen-ssa-string-newdelete-atomic.md` |
 | 2026-12-21T16:05:11+08:00 | **TC-0109 C1 第五切片聚合类型 SSA（ADR-0029，Accepted）收口（已入库 `bf065b4`）**：把 `--ssa` 双发射扩展到聚合类型（数组/结构体）的标量访问与值拷贝——数组下标读/写（`load_arr`/`store_arr` 三操作数）、数组元素地址（`elem_addr`）、结构体标量字段读/写（`add_imm` 基址 + 标量 `load_ind`/`store_ind`）、结构体值拷贝（`struct_copy`）。`ssa.h`/`ssa.c` 增 `ssa_block_add_instr_args` 构造器与 `store_arr`/`load_arr`/`elem_addr`/`add_imm`/`store_ind`/`struct_copy` 渲染，`irgen.c` 各聚合路径补 SSA 双发射；数组/结构体本身仍内存驻留，结构体按值传参/返回（sret）、字符串值、`new`/`delete`、defer、asm、原子/易变仍不发射 SSA。`tests/ir_ssa/` 新增 `test_ssa_array`/`test_ssa_struct_field`/`test_ssa_struct_copy`/`test_ssa_agg_flow` 4 条，套件 **7/7 → 11/11**；`.\test.ps1 -NoReport` 全量 **447→451**（+4）；根 bootstrap 固定点 `stage1.asm`==`stage2.asm`（SHA256 `14553AE1…8DD047` 与 TC-0108 一致），L2 自举 12 模块固定点一致。受控文档：`06-low-level-design.md` 0.31→0.32（§2.1 第五切片）、`07-traceability.md` 0.47→0.48（FR-22 行）、`status.md` 0.123→0.124（本条目）。未引入 phi、未改后端、未退役线性 IR、未做优化 pass、未改 L2 前端。 | `.\test.ps1 -Category ir_ssa -NoReport`（11/11）、`.\test.ps1 -NoReport`（451/451）、`.\bootstrap.ps1 -NoClean`（固定点 `14553AE1…8DD047`）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`python tools/doc_version.py --check`（0 error）、`.ai/task-cards/TC-0109-c1-irgen-ssa-aggregates.md` |
 | 2026-12-21T14:12:32+08:00 | **TC-0108 引用类型第二切片（ADR-0033 决策 8/9/10，Accepted）双前端收口（已入库 `8adffa6`）**：落地 `borrow(x)`/`borrow_mut(x)` 创建语法（与 `address` 分家，安全操作、要求左值、`borrow_mut` 要求非 `const` 绑定）、解引用安全边界（`dereference` 作用于 `ref(T)`/`mut ref(T)` 安全、作用于 `pointer(...)` 仍须 `unsafe`）与重绑定语义（默认可重赋值、`const` 禁止）；`borrow`/`borrow_mut` 复用 `address` 的 `IR_LEA` 降级链路（不新增 IR 指令、后端零改动），C11 与 L2 双前端锁步同步（I-05）。`tests/refs/` 迁移第一切片写法 + 新增 7 条，套件 **8/8 → 15/15**；`.\test.ps1 -NoReport` 全量 **440→447**（+7）；根 bootstrap 固定点 `stage1.asm`==`stage2.asm`（SHA256 `14553AE1…8DD047` 与 TC-0107 一致），L2 自举 12 模块固定点一致。受控文档：glossary + requirements FR-32 + traceability FR-32 行 + keywords/design/architecture + os-language-plan C5 行 + status.md（本条目）。 | `.\test.ps1 -Category refs -NoReport`（15/15）、`.\test.ps1 -NoReport`（447/447）、`.\bootstrap.ps1 -NoClean`（固定点 `14553AE1…8DD047`）、`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2`（12 modules）、`python tools/doc_version.py --check`（0 error）、`.ai/task-cards/TC-0108-reference-types-s2.md` |
