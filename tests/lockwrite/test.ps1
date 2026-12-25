@@ -287,5 +287,20 @@ Add-CustomResult "lockwrite/leaf_bad_combo" $blOk `
     "nonzero exit + 'invalid leaf entry'" "exit=$($blRun.Exit) err=$($blRun.Err.Trim())" `
     "$Compiler --lock <bad_leaf.lock>"
 
+# --- SL-07 / TC-0143：依赖声明顺序不同仍写出逐字节一致的锁 ---------------------
+$s7a = New-CaseDir "d1"
+$s7b = New-CaseDir "d1"
+$s7bManifest = Join-Path $s7b "matum.toml"
+Write-Text $s7bManifest "[package]`nname = `"app`"`nid = `"demo.app`"`nversion = `"1.0.0`"`ndependencies = { util = `"registry:beta.util@2.0.0`", json = `"registry:acme.json@1.2.3`" }`n"
+$s7aRun = Invoke-Raw @("--manifest", (Join-Path $s7a "matum.toml"), "--update-lock", "--registry", $reg)
+$s7bRun = Invoke-Raw @("--manifest", $s7bManifest, "--update-lock", "--registry", $reg)
+$s7aText = Read-Text (Join-Path $s7a "matum.lock")
+$s7bText = Read-Text (Join-Path $s7b "matum.lock")
+$s7Ok = ($s7aRun.Exit -eq 0 -and $s7bRun.Exit -eq 0 -and
+         $s7aText -eq $d1Expect -and $s7bText -eq $d1Expect)
+Add-CustomResult "lockwrite/sl07_input_order_independent" $s7Ok $d1Expect `
+    "a=[$s7aText] b=[$s7bText] exit=$($s7aRun.Exit)/$($s7bRun.Exit)" `
+    "$Compiler --manifest <tmp>/d1/matum.toml --update-lock (two dependency orders)"
+
 $result.Results = @($result.Results) + $cliResults
 return $result

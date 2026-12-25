@@ -92,6 +92,21 @@ $TestCases = @(
         CompilerArgs = @("--manifest", "tests/manifest/array_value.toml")
         ExpectErrors = "array_value.toml:2: error: field 'name' must be a string"
     }
+    # --- SL-04 / TC-0142：清单与锁共用 semver_parse 唯一校验器 ---
+    @{
+        Name     = "manifest/sl04_leading_zero"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/manifest/sl04_leading_zero.toml")
+        ExpectErrors = "sl04_leading_zero.toml:4: error: invalid semantic version '01.2.3'"
+    }
+    @{
+        Name     = "manifest/sl04_overflow"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/manifest/sl04_overflow.toml")
+        ExpectErrors = "sl04_overflow.toml:4: error: invalid semantic version '999999999999.0.0'"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Manifest"

@@ -1,0 +1,6 @@
+# SL-12 显式 = 运算符
+[package]
+name = "spec"
+id = "test.spec"
+version = "0.1.0"
+dependencies = { a = "registry:acme.json@=1.2.3" }

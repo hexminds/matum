@@ -2,6 +2,7 @@
 #define PLATFORM_H
 
 #include <stddef.h>
+#include <stdio.h>
 #include "../../codegen.h"
 
 /*
@@ -34,6 +35,8 @@ int platform_mkdir_p(const char *path);
 /* 原子替换文件：成功返回 0，失败返回非 0（Windows 用 MoveFileExW + REPLACE_EXISTING，
  * POSIX 用 rename）。供锁文件 tmp-<pid> → 目标落盘使用（ADR-0045 D4 / I-12）。 */
 int platform_rename_replace(const char *from, const char *to);
+/* 刷写已 fflush 的 FILE* 到持久存储（调用方先 fflush）：成功 0，失败非 0（SL-11 / I-12）。 */
+int platform_file_sync(FILE *f);
 int platform_copy_tree(const char *src_dir, const char *dst_dir);
 void platform_remove_tree(const char *path);
 

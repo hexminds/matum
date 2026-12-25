@@ -431,8 +431,15 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
         origins[i].alias = p->origin_alias;
     }
 
+    int li = -1;
+    if (!resolve_lock_find_checked(ctx->lf, src_key, ctx->lock_path, &li)) {
+        free(members);
+        free(origins);
+        ctx->ok = 0;
+        return;
+    }
     if (ctx->fetching && n == 1 && members[0]->version_req &&
-        strcmp(members[0]->version_req, "*") == 0 && resolve_lock_find(ctx->lf, src_key) < 0) {
+        strcmp(members[0]->version_req, "*") == 0 && li < 0) {
         ClPending *first = &layer[g->members[0]];
         fetch_closure_item(&first->spec, "*", first->origin_alias, first->origin_path,
                            first->origin_line, ctx->root_path, ctx->regroot, ctx->lf, NULL);
@@ -444,7 +451,7 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
     int solved;
     if (ctx->fetching && n == 1 && !members[0]->has_range &&
         members[0]->version_req && strcmp(members[0]->version_req, "*") != 0 &&
-        resolve_lock_find(ctx->lf, src_key) < 0) {
+        li < 0) {
         /* 精确版本直接交给获取层，保留缺失源目录的既有诊断。 */
         snprintf(version, sizeof(version), "%s", members[0]->version_req);
         snprintf(checksum, sizeof(checksum), "-");
@@ -574,7 +581,11 @@ static void cl_handle_path(Ctx *ctx, ClPending *p) {
         ctx->ok = 0;
         return;
     }
-    int li = resolve_lock_find(ctx->lf, src_key);
+    int li = -1;
+    if (!resolve_lock_find_checked(ctx->lf, src_key, ctx->lock_path, &li)) {
+        ctx->ok = 0;
+        return;
+    }
     if (li >= 0)
         snprintf(checksum, sizeof(checksum), "%s", ctx->lf->packages[li].checksum);
 
@@ -661,7 +672,11 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
         ctx->ok = 0;
         return;
     }
-    int li = resolve_lock_find_git(ctx->lf, p->spec.url);
+    int li = -1;
+    if (!resolve_lock_find_git_checked(ctx->lf, p->spec.url, ctx->lock_path, &li)) {
+        ctx->ok = 0;
+        return;
+    }
     if (li >= 0 && !commit[0]) {
         const char *src = ctx->lf->packages[li].source;
         const char *hash = strchr(src + 4, '#');

@@ -1,0 +1,5 @@
+[package]
+name = "app"
+id = "demo.app"
+version = "0.1.0"
+dependencies = { json = "registry:acme.preord3@>=1.0.0-2" }

@@ -29,10 +29,21 @@ int resolve_solve_registry(const char *package_id, DepSpec *const *members,
                             char *out_version, size_t version_cap,
                             char *out_checksum, size_t checksum_cap);
 
-/* 锁条目查找：按归一化 source 键精确匹配（registry:<id> / local:<rel>）；找不到返回 -1。 */
+/* 锁条目查找：按归一化 source 键精确匹配（registry:<id> / local:<rel>）；
+ * 找不到返回 -1，唯一命中返回下标，重复 source 返回 -2（SL-05 歧义）。 */
 int resolve_lock_find(const LockFile *lf, const char *key);
 
-/* 锁条目查找：git:<url>#<40hex> 按「前缀 + 分隔符」匹配 URL；找不到返回 -1。 */
+/* 带诊断的锁查找：唯一命中或未找到返回 1（*out_index 写入下标或 -1）；
+ * 重复 source 报与 depverify.c 一致的文案并返回 0。 */
+int resolve_lock_find_checked(const LockFile *lf, const char *key,
+                              const char *lock_path, int *out_index);
+
+/* 锁条目查找：git:<url>#<40hex> 按「前缀 + 分隔符」匹配 URL；找不到返回 -1，
+ * 重复返回 -2（SL-05）。 */
 int resolve_lock_find_git(const LockFile *lf, const char *url);
+
+/* git 锁查找带诊断版：重复 source 报错并返回 0，否则返回 1。 */
+int resolve_lock_find_git_checked(const LockFile *lf, const char *url,
+                                  const char *lock_path, int *out_index);
 
 #endif /* MATUM_RESOLVE_H */

@@ -10,6 +10,7 @@
 #include <ctype.h>
 #include "manifest.h"
 #include "depspec.h"
+#include "semver.h"
 #include "utils.h"
 
 void manifest_init(Manifest *m) {
@@ -93,32 +94,14 @@ int manifest_valid_package_id(const char *s) {
     return manifest_valid_ident(owner) && manifest_valid_ident(dot + 1);
 }
 
-/* SemVer: MAJOR.MINOR.PATCH 三段十进制，可选 -prerelease（标识符字符）。 */
+/* SL-04：全仓唯一 SemVer 合法性校验实现为 semver_parse()，此处直接转发，
+ * 避免 manifest/lockfile/resolve/depverify 双套校验器漂移。 */
 int manifest_valid_semver(const char *s) {
-    if (!s || !*s)
+    SemVer v;
+    if (!semver_parse(s, &v))
         return 0;
-    const char *p = s;
-    for (int part = 0; part < 3; part++) {
-        if (!isdigit((unsigned char)*p))
-            return 0;
-        while (isdigit((unsigned char)*p))
-            p++;
-        if (part < 2) {
-            if (*p != '.')
-                return 0;
-            p++;
-        }
-    }
-    if (*p == '-') {
-        p++;
-        if (!*p)
-            return 0;
-        for (; *p; p++) {
-            if (!is_ident_char(*p))
-                return 0;
-        }
-    }
-    return *p == '\0';
+    semver_free(&v);
+    return 1;
 }
 
 /* 解析双引号字符串：返回 malloc 的值，失败置 err 供诊断。 */

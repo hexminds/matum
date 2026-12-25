@@ -26,67 +26,168 @@
 
 /* ---- 锁查找 ----------------------------------------------------------------- */
 
-/* 在锁里按 source 精确查找，返回下标或 -1（path:/registry: 的 source 在锁里是原形）。 */
+/* 重复 source 的统一诊断（与 depverify.c 的 ADR-0019 D4 口径一致）。 */
+static int dup_source_error(const LockFile *lf, int match_index, const char *key,
+                            const char *lock_path) {
+    int line = (lf && match_index >= 0) ? lf->packages[match_index].line : 0;
+    diag_error(lock_path, line, 0, "two lock entries share source '%s'", key);
+    return 0;
+}
+
+/* 在锁里按 source 精确查找，返回下标或 -1；重复 source 返回 -2（SL-05）。 */
 int resolve_lock_find(const LockFile *lf, const char *key) {
     if (!lf)
         return -1;
+    int hit = -1;
     for (int i = 0; i < lf->count; i++) {
-        if (strcmp(lf->packages[i].source, key) == 0)
-            return i;
+        if (strcmp(lf->packages[i].source, key) == 0) {
+            if (hit >= 0)
+                return -2;
+            hit = i;
+        }
     }
-    return -1;
+    return hit;
 }
 
-/* git: 清单 source 是 git:<url>，锁里是 git:<url>#<40hex>，按前缀+分隔符匹配。 */
+/* 带诊断的锁查找：唯一命中或未找到返回 1，重复 source 报统一文案并返回 0。 */
+int resolve_lock_find_checked(const LockFile *lf, const char *key,
+                              const char *lock_path, int *out_index) {
+    int hit = resolve_lock_find(lf, key);
+    if (hit == -2) {
+        int seen = 0, second = -1;
+        for (int i = 0; lf && i < lf->count; i++) {
+            if (strcmp(lf->packages[i].source, key) == 0 && ++seen == 2) {
+                second = i;
+                break;
+            }
+        }
+        return dup_source_error(lf, second, key, lock_path);
+    }
+    if (out_index)
+        *out_index = hit;
+    return 1;
+}
+
+/* git: 清单 source 是 git:<url>，锁里是 git:<url>#<40hex>，按前缀+分隔符匹配。
+ * 重复 source 返回 -2（SL-05）。 */
 int resolve_lock_find_git(const LockFile *lf, const char *url) {
     if (!lf)
         return -1;
     char key[RESOLVE_KEY_MAX];
     snprintf(key, sizeof(key), "git:%s", url);
     size_t klen = strlen(key);
+    int hit = -1;
     for (int i = 0; i < lf->count; i++) {
         const char *src = lf->packages[i].source;
-        if (strncmp(src, key, klen) == 0 && src[klen] == '#')
-            return i;
+        if (strncmp(src, key, klen) == 0 && src[klen] == '#') {
+            if (hit >= 0)
+                return -2;
+            hit = i;
+        }
     }
-    return -1;
+    return hit;
+}
+
+int resolve_lock_find_git_checked(const LockFile *lf, const char *url,
+                                  const char *lock_path, int *out_index) {
+    int hit = resolve_lock_find_git(lf, url);
+    if (hit == -2) {
+        char key[RESOLVE_KEY_MAX];
+        snprintf(key, sizeof(key), "git:%s", url);
+        int seen = 0, second = -1;
+        for (int i = 0; lf && i < lf->count; i++) {
+            const char *src = lf->packages[i].source;
+            if (strncmp(src, key, strlen(key)) == 0 && src[strlen(key)] == '#' &&
+                ++seen == 2) {
+                second = i;
+                break;
+            }
+        }
+        return dup_source_error(lf, second, key, lock_path);
+    }
+    if (out_index)
+        *out_index = hit;
+    return 1;
 }
 
 /* ---- 候选枚举（registry） ----------------------------------------------------- */
 
 typedef struct {
-    char **names;
+    char **items;
+    int count;
+    int cap;
+} StrList;
+
+/* SL-06：候选在枚举期只解析一次 SemVer，选择循环不再反复 semver_parse。 */
+typedef struct {
+    char *name;
+    SemVer ver;
+} Candidate;
+
+typedef struct {
+    Candidate *items;
     int count;
     int cap;
 } CandidateList;
 
+static void str_list_init(StrList *sl) {
+    sl->items = NULL;
+    sl->count = 0;
+    sl->cap = 0;
+}
+
+static void str_list_free(StrList *sl) {
+    for (int i = 0; i < sl->count; i++)
+        free(sl->items[i]);
+    free(sl->items);
+    str_list_init(sl);
+}
+
+static void str_list_add(StrList *sl, const char *name) {
+    if (sl->count == sl->cap) {
+        int ncap = sl->cap ? sl->cap * 2 : 8;
+        char **nn = (char **)realloc(sl->items, (size_t)ncap * sizeof(char *));
+        if (!nn)
+            return;
+        sl->items = nn;
+        sl->cap = ncap;
+    }
+    sl->items[sl->count] = strdup(name);
+    if (!sl->items[sl->count])
+        return;
+    sl->count++;
+}
+
 static void candidates_init(CandidateList *cl) {
-    cl->names = NULL;
+    cl->items = NULL;
     cl->count = 0;
     cl->cap = 0;
 }
 
 static void candidates_free(CandidateList *cl) {
-    for (int i = 0; i < cl->count; i++)
-        free(cl->names[i]);
-    free(cl->names);
-    cl->names = NULL;
-    cl->count = 0;
-    cl->cap = 0;
+    for (int i = 0; i < cl->count; i++) {
+        free(cl->items[i].name);
+        semver_free(&cl->items[i].ver);
+    }
+    free(cl->items);
+    candidates_init(cl);
 }
 
-static void candidates_add(CandidateList *cl, const char *name) {
+static void candidates_add(CandidateList *cl, const char *name, SemVer *ver) {
     if (cl->count == cl->cap) {
         int ncap = cl->cap ? cl->cap * 2 : 8;
-        char **nn = (char **)realloc(cl->names, (size_t)ncap * sizeof(char *));
+        Candidate *nn = (Candidate *)realloc(cl->items, (size_t)ncap * sizeof(Candidate));
         if (!nn)
             return;
-        cl->names = nn;
+        cl->items = nn;
         cl->cap = ncap;
     }
-    cl->names[cl->count] = strdup(name);
-    if (!cl->names[cl->count])
+    Candidate *dst = &cl->items[cl->count];
+    dst->name = strdup(name);
+    if (!dst->name)
         return;
+    dst->ver = *ver;
+    ver->prerelease = NULL; /* 所有权移入候选列表 */
     cl->count++;
 }
 
@@ -96,32 +197,77 @@ static int name_cmp(const void *a, const void *b) {
     return strcmp(sa, sb);
 }
 
+static int candidate_cmp(const void *a, const void *b) {
+    const Candidate *x = (const Candidate *)a;
+    const Candidate *y = (const Candidate *)b;
+    return strcmp(x->name, y->name);
+}
+
+/* 把目录名列表格式化为 "[v1, v2, ...]"，供 ADR-0042 D8 诊断追加。 */
+static void format_list(char **items, int count, char *out, size_t cap) {
+    size_t off = 0;
+    if (cap == 0)
+        return;
+    out[0] = '\0';
+    for (int i = 0; i < count; i++) {
+        int n = snprintf(out + off, cap - off, "%s%s", i ? ", " : "[", items[i]);
+        if (n < 0 || (size_t)n >= cap - off) { out[cap - 1] = '\0'; return; }
+        off += (size_t)n;
+    }
+    int n = snprintf(out + off, cap - off, "]");
+    if (n < 0 || (size_t)n >= cap - off)
+        out[cap - 1] = '\0';
+}
+
+static void format_candidates(const CandidateList *cl, char *out, size_t cap) {
+    if (cap == 0)
+        return;
+    size_t off = 0;
+    out[0] = '\0';
+    for (int i = 0; i < cl->count; i++) {
+        int n = snprintf(out + off, cap - off, "%s%s", i ? ", " : "[", cl->items[i].name);
+        if (n < 0 || (size_t)n >= cap - off) { out[cap - 1] = '\0'; return; }
+        off += (size_t)n;
+    }
+    int n = snprintf(out + off, cap - off, "]");
+    if (n < 0 || (size_t)n >= cap - off)
+        out[cap - 1] = '\0';
+}
+
 typedef struct {
     CandidateList *list;
+    StrList *visible;
 } EnumCtx;
 
 static int enum_cb(const char *name, int is_dir, int is_symlink, void *ctx) {
     EnumCtx *e = (EnumCtx *)ctx;
-    if (!is_dir || is_symlink)
-        return 1; /* 只收真实目录；文件/符号链接跳过 */
+    if (!is_dir)
+        return 1; /* 只收目录；文件跳过 */
+    str_list_add(e->visible, name); /* 全部可见目录名（含非版本目录），供 D8 诊断 */
+    if (is_symlink)
+        return 1; /* 候选只收真实目录 */
     SemVer v;
     if (!semver_parse(name, &v))
         return 1; /* 非版本形状目录忽略，不报错 */
+    candidates_add(e->list, name, &v);
     semver_free(&v);
-    candidates_add(e->list, name);
     return 1;
 }
 
 /* 枚举 <regroot>/<id>/ 下一级子目录中形如 MAJOR.MINOR.PATCH[-pre] 的版本目录，
- * 按目录名 UTF-8 字节序升序返回。目录不存在/打不开时列表为空（调用方报「无合法版本」）。 */
-static void enumerate_candidates(const char *regroot, const char *id, CandidateList *list) {
+ * 按目录名 UTF-8 字节序升序返回；visible 收集全部可见目录名（D8 诊断）。
+ * 目录不存在/打不开时列表为空（调用方报「无合法版本」）。 */
+static void enumerate_candidates(const char *regroot, const char *id,
+                                 CandidateList *list, StrList *visible) {
     char dir[RESOLVE_PATH_MAX];
     snprintf(dir, sizeof(dir), "%s/%s", regroot, id);
     EnumCtx ctx;
     ctx.list = list;
+    ctx.visible = visible;
     if (!platform_list_dir(dir, enum_cb, &ctx))
         return;
-    qsort(list->names, (size_t)list->count, sizeof(char *), name_cmp);
+    qsort(list->items, (size_t)list->count, sizeof(Candidate), candidate_cmp);
+    qsort(visible->items, (size_t)visible->count, sizeof(char *), name_cmp);
 }
 
 /* ---- 约束串（冲突诊断用，ADR-0043 D6：相同约束去重显示） --------------------- */
@@ -166,7 +312,9 @@ int resolve_solve_registry(const char *package_id, DepSpec *const *members,
     if (lf) {
         char src_key[RESOLVE_KEY_MAX];
         snprintf(src_key, sizeof(src_key), "registry:%s", package_id);
-        int li = resolve_lock_find(lf, src_key);
+        int li = -1;
+        if (!resolve_lock_find_checked(lf, src_key, NULL, &li))
+            return 0;
         if (li >= 0) {
             const char *lv = lf->packages[li].version;
             for (int k = 0; k < n; k++) {
@@ -199,71 +347,73 @@ int resolve_solve_registry(const char *package_id, DepSpec *const *members,
         }
     }
 
-    /* 枚举候选。 */
+    /* 枚举候选与全部可见目录名（ADR-0042 D3 / D8）。 */
     CandidateList cand;
+    StrList visible;
     candidates_init(&cand);
-    enumerate_candidates(regroot, package_id, &cand);
+    str_list_init(&visible);
+    enumerate_candidates(regroot, package_id, &cand, &visible);
     if (cand.count == 0) {
-        diag_error(first->path, first->line, 0, "no published version found for '%s'",
-                   package_id);
+        char list_buf[RESOLVE_PATH_MAX];
+        format_list(visible.items, visible.count, list_buf, sizeof(list_buf));
+        diag_error(first->path, first->line, 0,
+                   "no published version found for '%s'; visible entries: %s",
+                   package_id, list_buf);
+        str_list_free(&visible);
         candidates_free(&cand);
         return 0;
     }
 
-    /* 可行集（约束求交）内择优（就高不就低）。 */
-    const char *best = NULL;
+    /* 可行集（约束求交）内择优（就高不就低），复用枚举期已解析的 SemVer。 */
+    int best = -1;
     for (int i = 0; i < cand.count; i++) {
-        const char *cv = cand.names[i];
         int sat = 1;
         for (int k = 0; k < n && sat; k++) {
             const DepSpec *s = members[k];
-            sat = s->has_range ? semver_range_accepts_exact(&s->range, cv)
-                               : (strcmp(s->version_req, cv) == 0);
+            sat = s->has_range ? semver_range_matches(&s->range, &cand.items[i].ver)
+                               : (strcmp(s->version_req, cand.items[i].name) == 0);
         }
         if (!sat)
             continue;
-        if (!best) {
-            best = cv;
-            continue;
-        }
-        SemVer a, b;
-        if (semver_parse(best, &a) && semver_parse(cv, &b)) {
-            if (semver_compare(&b, &a) > 0)
-                best = cv;
-            semver_free(&a);
-            semver_free(&b);
-        }
+        if (best < 0 || semver_compare(&cand.items[i].ver, &cand.items[best].ver) > 0)
+            best = i;
     }
 
-    if (!best) {
+    if (best < 0) {
+        char list_buf[RESOLVE_PATH_MAX];
+        format_candidates(&cand, list_buf, sizeof(list_buf));
         if (n == 1) {
             const DepSpec *s = members[0];
             diag_error(first->path, first->line, 0,
-                       "no candidate version for '%s' satisfies '%s'", package_id,
-                       s->version_req);
+                       "no candidate version for '%s' satisfies '%s'; candidates: %s",
+                       package_id, s->version_req, list_buf);
         } else {
             char buf[RESOLVE_KEY_MAX];
             join_constraints(members, n, buf, sizeof(buf));
             diag_error(first->path, first->line, 0,
-                       "version conflict for '%s': constraints [%s] have no common candidate",
-                       package_id, buf);
+                       "version conflict for '%s': constraints [%s] have no common candidate; candidates: %s",
+                       package_id, buf, list_buf);
         }
+        str_list_free(&visible);
         candidates_free(&cand);
         return 0;
     }
 
-    snprintf(out_version, version_cap, "%s", best);
+    const char *chosen = cand.items[best].name;
+    snprintf(out_version, version_cap, "%s", chosen);
 
     /* 无锁求解路径的 checksum 按 ADR-0019 D3 口径复算源树摘要。 */
     char vdir[RESOLVE_PATH_MAX];
-    snprintf(vdir, sizeof(vdir), "%s/%s/%s", regroot, package_id, best);
+    snprintf(vdir, sizeof(vdir), "%s/%s/%s", regroot, package_id, chosen);
     char hex[65];
     if (!checksum_tree(vdir, hex)) {
+        str_list_free(&visible);
         candidates_free(&cand);
         return 0;
     }
     snprintf(out_checksum, checksum_cap, "sha256:%s", hex);
 
+    str_list_free(&visible);
     candidates_free(&cand);
     return 1;
 }

@@ -11,6 +11,7 @@
 #include <ctype.h>
 #include "lockfile.h"
 #include "manifest.h"
+#include "semver.h"
 #include "platform/platform.h"
 #include "utils.h"
 
@@ -442,11 +443,13 @@ int lockfile_parse(const char *path, LockFile *lf) {
                     ok = 0;
                     break;
                 }
-                if (!manifest_valid_semver(pkg->version)) {
+                SemVer ver;
+                if (!semver_parse(pkg->version, &ver)) {
                     diag_error(path, 0, 0, "invalid package version '%s'", pkg->version);
                     ok = 0;
                     break;
                 }
+                semver_free(&ver);
             }
             if (!valid_source(pkg->source)) {
                 diag_error(path, 0, 0, "invalid source '%s'", pkg->source);
@@ -467,11 +470,16 @@ int lockfile_parse(const char *path, LockFile *lf) {
     return ok;
 }
 
+/* SL-07：主键 (name, version) 遵循 ADR-0045 D1；第三键 source 保证同主键极端输入下
+ * 输出仍由输入顺序无关（确定性 P-01 / NFR-01）。 */
 static int lock_pkg_cmp(const void *a, const void *b) {
     const LockPackage *x = (const LockPackage *)a;
     const LockPackage *y = (const LockPackage *)b;
     int cmp = strcmp(x->name, y->name);
-    return cmp != 0 ? cmp : strcmp(x->version, y->version);
+    if (cmp != 0)
+        return cmp;
+    cmp = strcmp(x->version, y->version);
+    return cmp != 0 ? cmp : strcmp(x->source, y->source);
 }
 
 static int append_text(char **buf, size_t *cap, size_t *off, const char *text) {
@@ -553,7 +561,7 @@ int lockfile_write(const char *path, const LockFile *lf) {
         return 0;
     }
 
-    char tmp_path[1024];
+    char tmp_path[MATUM_LOCK_PATH_MAX];
     int n = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp-%d", path, platform_pid());
     if (n < 0 || (size_t)n >= sizeof(tmp_path)) {
         free(buf);
@@ -567,9 +575,12 @@ int lockfile_write(const char *path, const LockFile *lf) {
         return 0;
     }
     size_t written = fwrite(buf, 1, off, f);
+    /* SL-11：fflush + 平台层 fsync/FlushFileBuffers，避免掉电残留空文件；
+     * 任一步失败仍删除 tmp、不改原锁。 */
+    int flush_ok = (written == off) && (fflush(f) == 0) && (platform_file_sync(f) == 0);
     int close_rc = fclose(f);
     free(buf);
-    if (written != off || close_rc != 0) {
+    if (!flush_ok || close_rc != 0) {
         remove(tmp_path);
         diag_error(path, 0, 0, "cannot write lock file");
         return 0;

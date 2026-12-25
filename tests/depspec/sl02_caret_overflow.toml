@@ -1,0 +1,6 @@
+# SL-02 ^ 上界 major+1 回绕拒绝
+[package]
+name = "spec"
+id = "test.spec"
+version = "0.1.0"
+dependencies = { a = "registry:acme.json@^4294967295.0.0" }

@@ -776,11 +776,24 @@
 
 ---
 
+### BUG-046 `depclosure.c` 的 `CL_VER_MAX=128` 静默截断超长锁版本
+
+- **发现时间**：2026-12-25T12:56:00+08:00
+- **位置**：`src/depclosure.c:38`（`#define CL_VER_MAX 128`）及行 460 `resolve_solve_registry(..., version, sizeof(version), ...)`
+- **现象**：TC-0144 编写 SL-10 超长预发布标识用例时，锁里 `version = "1.0.0-0a<300 个 0>"`（共 309 字节）经 `--resolve --lock` 输出为 127 字节截断版本（`resolved=json ... version=1.0.0-0a000...` 缺少尾部）。截断同时影响闭包求解传给目录定位的版本字符串。
+- **判定**：**既有缺陷，非 TC-0142/0143/0144 引入**。不在 TC-0144 白名单（`src/depclosure.c` 未列入），按红线 §0.4 仅记账不动手。
+- **影响**：中。`>= 128` 字节的合法 SemVer 版本在 `--resolve` / `--lock` / `--update-lock` 闭包路径被静默截断，可能定位到错误版本目录或输出与锁不一致的版本；不触碰不变量，但违背「不伪造结果」的口径。
+- **修法**：把 `CL_VER_MAX` 与 SemVer 合法长度上限对齐（或改为按长度动态分配），并在截断前走诊断而非 `snprintf` 静默截断；补 `tests/resolve/` 超长版本回显用例。
+- **状态**：`Open`
+- **关联**：ADR-0042、TC-0144、SL-10
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
+| `Open` | BUG-046 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

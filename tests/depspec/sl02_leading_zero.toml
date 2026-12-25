@@ -1,0 +1,6 @@
+# SL-02 版本数值前导零拒绝
+[package]
+name = "spec"
+id = "test.spec"
+version = "0.1.0"
+dependencies = { a = "registry:acme.json@01.2.3" }

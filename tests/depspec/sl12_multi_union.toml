@@ -1,0 +1,6 @@
+# SL-12 多分句交并（交集直接拼接，无逗号分隔符）
+[package]
+name = "spec"
+id = "test.spec"
+version = "0.1.0"
+dependencies = { a = "registry:acme.json@>=1.0.0<1.5.0||>=2.0.0<3.0.0" }

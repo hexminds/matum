@@ -176,6 +176,72 @@ $TestCases = @(
         CompilerArgs = @("--manifest", "tests/manifest/with_deps.toml", "--check-specs")
         ExpectErrors = "with_deps.toml:6: error: invalid dependency spec 'registry:v1' for alias 'json': registry id must be of the form owner.name"
     }
+    # --- SL-02 / TC-0142：前导零、溢出与 ^/~ 上界回绕（SemVer 2.0.0） ---
+    @{
+        Name     = "depspec/sl02_leading_zero"
+        SkipCompiler = "l2_stage3"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/depspec/sl02_leading_zero.toml", "--check-specs")
+        ExpectErrors = "sl02_leading_zero.toml:6: error: invalid dependency spec 'registry:acme.json@01.2.3' for alias 'a': registry version range is invalid: version numbers must not have leading zeros"
+    }
+    @{
+        Name     = "depspec/sl02_leading_zero_range"
+        SkipCompiler = "l2_stage3"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/depspec/sl02_leading_zero_range.toml", "--check-specs")
+        ExpectErrors = "sl02_leading_zero_range.toml:6: error: invalid dependency spec 'registry:acme.json@^01.2.3' for alias 'a': registry version range is invalid: version numbers must not have leading zeros"
+    }
+    @{
+        Name     = "depspec/sl02_overflow"
+        SkipCompiler = "l2_stage3"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/depspec/sl02_overflow.toml", "--check-specs")
+        ExpectErrors = "sl02_overflow.toml:6: error: invalid dependency spec 'registry:acme.json@999999999999.0.0' for alias 'a': registry version range is invalid: version number is out of range"
+    }
+    @{
+        Name     = "depspec/sl02_caret_overflow"
+        SkipCompiler = "l2_stage3"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/depspec/sl02_caret_overflow.toml", "--check-specs")
+        ExpectErrors = "sl02_caret_overflow.toml:6: error: invalid dependency spec 'registry:acme.json@^4294967295.0.0' for alias 'a': registry version range is invalid: version range upper bound overflow"
+    }
+    @{
+        Name     = "depspec/sl02_tilde_overflow"
+        SkipCompiler = "l2_stage3"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/depspec/sl02_tilde_overflow.toml", "--check-specs")
+        ExpectErrors = "sl02_tilde_overflow.toml:6: error: invalid dependency spec 'registry:acme.json@~0.4294967295.0' for alias 'a': registry version range is invalid: version range upper bound overflow"
+    }
+    # --- SL-12 / TC-0144：ADR-0042 D1 不支持运算符边界 ---
+    @{
+        Name     = "depspec/sl12_reject_neq"
+        SkipCompiler = "l2_stage3"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/depspec/sl12_reject_neq.toml", "--check-specs")
+        ExpectErrors = "sl12_reject_neq.toml:6: error: invalid dependency spec 'registry:acme.json@!=1.2.3' for alias 'a': registry version range is invalid: expected a version like 1.2.3"
+    }
+    @{
+        Name     = "depspec/sl12_reject_comma"
+        SkipCompiler = "l2_stage3"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/depspec/sl12_reject_comma.toml", "--check-specs")
+        ExpectErrors = "sl12_reject_comma.toml:6: error: invalid dependency spec 'registry:acme.json@>=1.0.0,<2.0.0' for alias 'a': registry version range is invalid: expected a version like 1.2.3"
+    }
+    @{
+        Name     = "depspec/sl12_reject_range_space"
+        SkipCompiler = "l2_stage3"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/depspec/sl12_reject_range_space.toml", "--check-specs")
+        ExpectErrors = "spec must be ASCII without spaces or tabs"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Dependency Spec"
@@ -256,6 +322,25 @@ $cliCases = @(
         Name          = "depspec/requires_manifest"
         Args          = @("--check-specs")
         ExpectError   = "error: --check-specs requires --manifest <file>"
+    }
+    # --- SL-12 / TC-0144：边界展开矩阵 ---
+    @{
+        Name         = "depspec/sl12_tilde_zero_zero"
+        SkipCompiler = "l2_stage3"
+        Args         = @("--manifest", "tests/depspec/sl12_tilde_zero_zero.toml", "--check-specs")
+        ExpectOutput = "spec=a scheme=registry target=acme.json version=~0.0.3 rev=-`nrange=a req=~0.0.3 expanded=>=0.0.3,<0.1.0"
+    }
+    @{
+        Name         = "depspec/sl12_explicit_eq"
+        SkipCompiler = "l2_stage3"
+        Args         = @("--manifest", "tests/depspec/sl12_explicit_eq.toml", "--check-specs")
+        ExpectOutput = "spec=a scheme=registry target=acme.json version==1.2.3 rev=-`nrange=a req==1.2.3 expanded==1.2.3"
+    }
+    @{
+        Name         = "depspec/sl12_multi_union"
+        SkipCompiler = "l2_stage3"
+        Args         = @("--manifest", "tests/depspec/sl12_multi_union.toml", "--check-specs")
+        ExpectOutput = "spec=a scheme=registry target=acme.json version=>=1.0.0<1.5.0||>=2.0.0<3.0.0 rev=-`nrange=a req=>=1.0.0<1.5.0||>=2.0.0<3.0.0 expanded=>=1.0.0,<1.5.0||>=2.0.0,<3.0.0"
     }
 )
 

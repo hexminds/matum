@@ -104,6 +104,12 @@ int platform_rename_replace(const char *from, const char *to) {
     return rename(from, to);
 }
 
+int platform_file_sync(FILE *f) {
+    if (!f)
+        return -1;
+    return fsync(fileno(f));
+}
+
 int platform_mkdir_p(const char *path) {
     char tmp[PLAT_PATH_MAX];
     snprintf(tmp, sizeof(tmp), "%s", path);

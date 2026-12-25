@@ -55,7 +55,12 @@ void semver_range_init(SemRange *r);
 void semver_range_free(SemRange *r);
 
 /* 解析版本范围表达式（含裸精确版本）。失败返回 0 并写 detail（不含换行）。
- * 成功返回 1，out 持有解析结果；失败时 out 已回到空状态。 */
+ * 成功返回 1，out 持有解析结果；失败时 out 已回到空状态。
+ *
+ * 支持的语法严格按 ADR-0042 D1：
+ *   "*" | 比较符集（"||" 分句并集，分句内交集）；运算符 ^ ~ >= > <= < =，裸版本等价 "="
+ * 明确不支持：`!=`、部分版本（如 >=1.2）、`+build` 元数据、空格、逗号分隔符；
+ * 这些输入一律返回 0，不静默放宽或补零。 */
 int semver_range_parse(const char *text, SemRange *out, char *detail, size_t detail_cap);
 
 /* 判定版本是否落入范围：分句间取并、分句内取交。

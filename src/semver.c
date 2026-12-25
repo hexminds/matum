@@ -5,13 +5,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <limits.h>
 #include "semver.h"
 #include "utils.h"
 
 /* ---- 诊断文案（ADR-0042 D1）：depspec 层再加前缀 "registry version range is invalid: "。 */
-static const char *ERR_PARTIAL = "expected three-part version MAJOR.MINOR.PATCH";
-static const char *ERR_BUILD   = "build metadata ('+') is not supported";
-static const char *ERR_VERSION = "expected a version like 1.2.3";
+static const char *ERR_PARTIAL      = "expected three-part version MAJOR.MINOR.PATCH";
+static const char *ERR_BUILD        = "build metadata ('+') is not supported";
+static const char *ERR_VERSION      = "expected a version like 1.2.3";
+static const char *ERR_LEADING_ZERO = "version numbers must not have leading zeros";
+static const char *ERR_OVERFLOW     = "version number is out of range";
+static const char *ERR_BOUND_OVERFLOW = "version range upper bound overflow";
 
 static void set_detail(char *detail, size_t cap, const char *msg) {
     if (detail && cap > 0)
@@ -31,22 +35,44 @@ void semver_free(SemVer *v) {
     v->major = v->minor = v->patch = 0;
 }
 
+/* 解析单个十进制版本段：拒绝前导零与超出 UINT_MAX 的数值（SemVer 2.0.0 / SL-02）。 */
+static int parse_component(const char **pp, unsigned *out, char *detail, size_t cap) {
+    const char *p = *pp;
+    if (!isdigit((unsigned char)*p)) { set_detail(detail, cap, ERR_VERSION); return 0; }
+    if (*p == '0' && isdigit((unsigned char)p[1])) {
+        set_detail(detail, cap, ERR_LEADING_ZERO);
+        return 0;
+    }
+    unsigned long long v = 0;
+    while (isdigit((unsigned char)*p)) {
+        unsigned d = (unsigned)(*p - '0');
+        if (v > ((unsigned long long)UINT_MAX - d) / 10) {
+            set_detail(detail, cap, ERR_OVERFLOW);
+            return 0;
+        }
+        v = v * 10 + d;
+        p++;
+    }
+    *out = (unsigned)v;
+    *pp = p;
+    return 1;
+}
+
 /* 在 *pp 处解析 MAJOR.MINOR.PATCH[-prerelease]；成功推进 *pp 并填充 out。
  * 失败返回 0（detail 写入原因），out 不被修改。 */
 static int parse_version_at(const char **pp, SemVer *out, char *detail, size_t cap) {
     const char *p = *pp;
-    unsigned long long major = 0, minor = 0, patch = 0;
+    unsigned major = 0, minor = 0, patch = 0;
 
-    if (!isdigit((unsigned char)*p)) { set_detail(detail, cap, ERR_VERSION); return 0; }
-    while (isdigit((unsigned char)*p)) { major = major * 10 + (unsigned)(*p - '0'); p++; }
+    if (!parse_component(&p, &major, detail, cap)) return 0;
     if (*p != '.') { set_detail(detail, cap, ERR_PARTIAL); return 0; }
     p++;
     if (!isdigit((unsigned char)*p)) { set_detail(detail, cap, ERR_PARTIAL); return 0; }
-    while (isdigit((unsigned char)*p)) { minor = minor * 10 + (unsigned)(*p - '0'); p++; }
+    if (!parse_component(&p, &minor, detail, cap)) return 0;
     if (*p != '.') { set_detail(detail, cap, ERR_PARTIAL); return 0; }
     p++;
     if (!isdigit((unsigned char)*p)) { set_detail(detail, cap, ERR_PARTIAL); return 0; }
-    while (isdigit((unsigned char)*p)) { patch = patch * 10 + (unsigned)(*p - '0'); p++; }
+    if (!parse_component(&p, &patch, detail, cap)) return 0;
 
     char *pre = NULL;
     if (*p == '-') {
@@ -66,9 +92,9 @@ static int parse_version_at(const char **pp, SemVer *out, char *detail, size_t c
         pre[len] = '\0';
     }
 
-    out->major = (unsigned)major;
-    out->minor = (unsigned)minor;
-    out->patch = (unsigned)patch;
+    out->major = major;
+    out->minor = minor;
+    out->patch = patch;
     out->prerelease = pre;
     *pp = p;
     return 1;
@@ -88,23 +114,37 @@ int semver_parse(const char *text, SemVer *out) {
 
 /* ---- SemVer 2.0.0 优先级比较 ---- */
 
-/* 单个预发布标识符比较：数字段 < 字母段；数字段按数值；字母段按 ASCII。 */
-static int compare_ident(const char *a, const char *b) {
-    int a_num = isdigit((unsigned char)*a);
-    int b_num = isdigit((unsigned char)*b);
+/* SL-01：仅全字符为 [0-9] 才是纯数字段；1alpha、0rc1 等混合段按字母段处理。 */
+static int is_all_digits(const char *s, size_t len) {
+    if (len == 0)
+        return 0;
+    for (size_t i = 0; i < len; i++) {
+        if (!isdigit((unsigned char)s[i]))
+            return 0;
+    }
+    return 1;
+}
+
+/* SL-10：预发布标识符切片比较（无栈缓冲拷贝、无长度退化分支）。
+ * 纯数字段 < 字母段；数字段按数值；字母段按 ASCII 字典序。 */
+static int compare_ident_n(const char *a, size_t la, const char *b, size_t lb) {
+    int a_num = is_all_digits(a, la);
+    int b_num = is_all_digits(b, lb);
     if (a_num && !b_num) return -1;
     if (!a_num && b_num) return 1;
     if (a_num && b_num) {
-        while (*a == '0') a++;
-        while (*b == '0') b++;
-        size_t la = strlen(a), lb = strlen(b);
+        while (la > 1 && *a == '0') { a++; la--; }
+        while (lb > 1 && *b == '0') { b++; lb--; }
         if (la != lb) return la < lb ? -1 : 1;
-        return strcmp(a, b);
+        return strncmp(a, b, la);
     }
-    return strcmp(a, b);
+    size_t n = la < lb ? la : lb;
+    int c = strncmp(a, b, n);
+    if (c != 0) return c;
+    return la < lb ? -1 : (la > lb ? 1 : 0);
 }
 
-/* 逐段比较预发布标识（两侧均非 NULL）。 */
+/* 逐段比较预发布标识（两侧均非 NULL），直接传 (ptr, len) 切片。 */
 static int compare_prerelease(const char *a, const char *b) {
     for (;;) {
         const char *a_end = strchr(a, '.');
@@ -112,13 +152,7 @@ static int compare_prerelease(const char *a, const char *b) {
         size_t a_len = a_end ? (size_t)(a_end - a) : strlen(a);
         size_t b_len = b_end ? (size_t)(b_end - b) : strlen(b);
 
-        char abuf[256], bbuf[256];
-        if (a_len >= sizeof(abuf) || b_len >= sizeof(bbuf))
-            return strcmp(a, b); /* 极端长标识：退化为整串比较 */
-        memcpy(abuf, a, a_len); abuf[a_len] = '\0';
-        memcpy(bbuf, b, b_len); bbuf[b_len] = '\0';
-
-        int c = compare_ident(abuf, bbuf);
+        int c = compare_ident_n(a, a_len, b, b_len);
         if (c != 0) return c;
 
         if (!a_end && !b_end) return 0;
@@ -205,8 +239,10 @@ static SemOp parse_op(const char **pp, char *detail, size_t cap) {
     return SEMOP_INVALID;
 }
 
-/* 展开 `^`/`~` 为比较符，返回添加的比较符数（1 或 2）。base 所有权视情况移入。 */
-static int expand_caret_tilde(SemRange *r, char kind, SemVer *base) {
+/* 展开 `^`/`~` 为比较符，返回添加的比较符数（1 或 2）；上界溢出返回 -1。
+ * base 所有权视情况移入。 */
+static int expand_caret_tilde(SemRange *r, char kind, SemVer *base,
+                              char *detail, size_t cap) {
     if (kind == '^' && base->major == 0 && base->minor == 0) {
         add_comparator(r, SEMOP_EQ, base); /* ^0.0.x ≡ =0.0.x */
         return 1;
@@ -214,9 +250,24 @@ static int expand_caret_tilde(SemRange *r, char kind, SemVer *base) {
     SemVer up;
     up.prerelease = NULL;
     if (kind == '^') {
-        if (base->major > 0) { up.major = base->major + 1; up.minor = 0; up.patch = 0; }
-        else { up.major = 0; up.minor = base->minor + 1; up.patch = 0; }
+        if (base->major > 0) {
+            if (base->major == UINT_MAX) {
+                set_detail(detail, cap, ERR_BOUND_OVERFLOW);
+                return -1;
+            }
+            up.major = base->major + 1; up.minor = 0; up.patch = 0;
+        } else {
+            if (base->minor == UINT_MAX) {
+                set_detail(detail, cap, ERR_BOUND_OVERFLOW);
+                return -1;
+            }
+            up.major = 0; up.minor = base->minor + 1; up.patch = 0;
+        }
     } else { /* ~ */
+        if (base->minor == UINT_MAX) {
+            set_detail(detail, cap, ERR_BOUND_OVERFLOW);
+            return -1;
+        }
         up.major = base->major; up.minor = base->minor + 1; up.patch = 0;
     }
     add_comparator(r, SEMOP_GTE, base); /* >=base */
@@ -254,8 +305,11 @@ int semver_range_parse(const char *text, SemRange *out, char *detail, size_t det
             SemVer base;
             if (!parse_version_at(&p, &base, detail, detail_cap))
                 return range_fail(out);
-            clause_comps += expand_caret_tilde(out, kind, &base);
+            int added = expand_caret_tilde(out, kind, &base, detail, detail_cap);
             semver_free(&base);
+            if (added < 0)
+                return range_fail(out);
+            clause_comps += added;
         } else {
             SemOp op;
             if (*p == '=' || *p == '>' || *p == '<') {

@@ -4,6 +4,9 @@
 /* ADR-0019 / TC-0030 + ADR-0045 / ADR-0046：`matum.lock` v1 读写模型。
  * 解析与写入格式，不获取依赖、不做版本求解、不比对校验和。 */
 
+/* 路径缓冲上限与 resolve.c / depverify.c 的 2048 对齐（SL-09）。 */
+#define MATUM_LOCK_PATH_MAX 2048
+
 typedef struct {
     char *name;     /* Package 正式 ID：owner.name */
     char *version;  /* 精确 SemVer */

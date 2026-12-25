@@ -1,0 +1,6 @@
+# SL-12 ~0.0.3 展开边界
+[package]
+name = "spec"
+id = "test.spec"
+version = "0.1.0"
+dependencies = { a = "registry:acme.json@~0.0.3" }

@@ -1,7 +1,7 @@
 ---
 title: SemVer 与 matum.lock 改进计划
 doc_id: PLAN-SEMVER-LOCK
-version: 0.1
+version: 0.2
 status: Draft
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -69,3 +69,15 @@ source_of_truth: true
 
 - **与 TC-0141（锁写入与 `--locked`/`--frozen`）协调**：SL-04、SL-07、SL-09、SL-11 都涉及 `src/lockfile.c`，若 TC-0141 正在并行改动 `lockfile.c`，应错开或合并在同一提交序列内，避免冲突。
 - **测试基线**：每阶段完成后均须通过 `.\verify.ps1` 全量门禁（C11 + 文档门禁）。自举前端不参与 SemVer/锁求解（ADR-0042 C6）。
+
+---
+
+## 5. 执行状态（2026-12-25）
+
+| 卡片 | 覆盖条目 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| TC-0142 | SL-01、SL-02、SL-03、SL-04 | 已落地 | 混合段判定、前导零/溢出/回绕拒绝、D8 候选列表诊断、SemVer 校验器收敛到 `semver_parse()` |
+| TC-0143 | SL-05、SL-06、SL-07 | 已落地 | 重复 `source` 锁口径统一、`CandidateList` 单次解析、`lock_pkg_cmp` 第三键 `source` |
+| TC-0144 | SL-09、SL-10、SL-11、SL-12 | 已落地 | 路径缓冲统一 2048、切片比较消除 256 字节退化、`platform_file_sync()` + 锁校验前刷盘、边界测试矩阵与 `semver.h` 注释 |
+| 暂缓 | SL-08 | 未实施 | 用户 2026-12-25 决策：SL-08 需先修订已 Accepted 的 ADR-0042 预发布匹配作用域并获批准，本轮不动已冻结契约；后续须另开卡并先改 ADR |
+| 另记 | BUG-046 | Open | `src/depclosure.c` `CL_VER_MAX=128` 会静默截断超过 127 字节的合法版本（不在本轮白名单）；当前实现按 SemVer 比较语义仍正确，但长版本回显/目录定位需后续修复 |

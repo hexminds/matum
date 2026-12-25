@@ -108,12 +108,59 @@ $TestCases = @(
         CompilerArgs = @("--manifest", "tests/resolve/closure_conflict_root.toml", "--resolve", "--registry", $reg)
         ExpectErrors = "tests/resolve/registry/acme.conflict/1.0.0/matum.toml:5: error: version conflict for 'acme.json': constraints [1.9.0, ^2.0.0] have no common candidate`ntests/resolve/registry/acme.conflict/1.0.0/matum.toml:5: error: required by json (tests/resolve/closure_conflict_root.toml:5), acme.conflict (tests/resolve/registry/acme.conflict/1.0.0/matum.toml:5)"
     }
+    # --- SL-03 / TC-0142：ADR-0042 D8 候选清单诊断（追加在原诊断末尾，不改既有断言） ---
+    @{
+        Name     = "resolve/sl03_no_candidate_lists_candidates"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/conflict.toml", "--resolve", "--registry", $reg)
+        ExpectErrors = "tests/resolve/conflict.toml:5: error: no candidate version for 'acme.json' satisfies '^3.0.0'; candidates: [1.2.3, 1.2.9, 1.3.0-alpha, 1.9.0, 2.0.0]"
+    }
+    @{
+        Name     = "resolve/sl03_version_conflict_lists_candidates"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/group_conflict.toml", "--resolve", "--registry", $reg)
+        ExpectErrors = "tests/resolve/group_conflict.toml:5: error: version conflict for 'acme.json': constraints [^1.2.3, ^2.0.0] have no common candidate; candidates: [1.2.3, 1.2.9, 1.3.0-alpha, 1.9.0, 2.0.0]"
+    }
+    @{
+        Name     = "resolve/sl03_no_published_lists_visible"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/sl03_no_published.toml", "--resolve", "--registry", $reg)
+        ExpectErrors = "tests/resolve/sl03_no_published.toml:5: error: no published version found for 'acme.nopub'; visible entries: [latest, tmp]"
+    }
+    # --- SL-05 / TC-0143：重复 source 锁在 --resolve 与 --verify-lock 均明确报错 ---
+    @{
+        Name     = "resolve/sl05_dup_source_resolve"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/sl05_dup_source.toml", "--resolve", "--registry", $reg, "--lock", "tests/resolve/sl05_dup_source.lock")
+        ExpectErrors = "two lock entries share source 'registry:acme.json'"
+    }
+    @{
+        Name     = "resolve/sl05_dup_source_verify"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/sl05_dup_source.toml", "--verify-lock", "tests/resolve/sl05_dup_source.lock", "--registry", $reg)
+        ExpectErrors = "sl05_dup_source.lock:9: error: two lock entries share source 'registry:acme.json'"
+    }
+    # SL-10 / TC-0144：上界为 300 位纯数字标识时，1.0.0-2/9/10 按数值均小于上界，
+    # 旧实现按整串 strcmp 会把 2/9 判成大于上界并误选 1.0.0-9。
+    @{
+        Name     = "resolve/sl10_long_prerelease_reject"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/sl10_long_prerelease.toml", "--resolve", "--registry", $reg)
+        ExpectErrors = "tests/resolve/sl10_long_prerelease.toml:5: error: no candidate version for 'acme.preord4' satisfies '>=1.0.0-100"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Resolve"
 
 # --- 正常路径 + CLI 契约：被测对象是编译器自身的 stdout，故在本套件内断言
 # （与 tests/fetch、tests/registry、tests/depverify 同法）。
+
 $cliCases = @(
     @{
         Name         = "resolve/lock_priority"
@@ -166,6 +213,28 @@ $cliCases = @(
         Name         = "resolve/closure_same_layer_merge"
         Args         = @("--manifest", "tests/resolve/closure_merge_root.toml", "--resolve", "--registry", $reg)
         ExpectOutput = "resolved=p1 id=acme.app version=1.0.0 source=registry:acme.app checksum=$sumApp`nresolved=p2 id=acme.app2 version=1.0.0 source=registry:acme.app2 checksum=$sumApp2`nresolved=acme.app id=acme.json version=1.2.9 source=registry:acme.json checksum=$sum129`nresolved=3"
+    }
+    # --- SL-01 / TC-0142：预发布混合段判定与字母段高于纯数字段 ---
+    @{
+        Name         = "resolve/sl01_diff_digit_alnum"
+        Args         = @("--manifest", "tests/resolve/sl01_diff_digit_alnum.toml", "--resolve", "--registry", $reg)
+        ExpectOutput = "resolved=json id=acme.preord version=1.0.0-2a source=registry:acme.preord checksum=sha256:e1471b77bb5ff66c27f9349e2ba97827605ed7aa001a7e2a60a92bc118b49820`nresolved=1"
+    }
+    @{
+        Name         = "resolve/sl01_leading_zero_ident"
+        Args         = @("--manifest", "tests/resolve/sl01_leading_zero_ident.toml", "--resolve", "--registry", $reg)
+        ExpectOutput = "resolved=json id=acme.preord2 version=1.0.0-01a source=registry:acme.preord2 checksum=sha256:0e4d30b0ace8acbc8db3591cff1a87d17a770d0d78e519b67fcca1eb1c6035cf`nresolved=1"
+    }
+    @{
+        Name         = "resolve/sl01_alpha_after_num"
+        Args         = @("--manifest", "tests/resolve/sl01_alpha_after_num.toml", "--resolve", "--registry", $reg)
+        ExpectOutput = "resolved=json id=acme.preord3 version=1.0.0-alpha source=registry:acme.preord3 checksum=sha256:eab685e8d8bb3024e9a6f31dac09e9e326d5836bc80ff090d95b40c1c0f88b4b`nresolved=1"
+    }
+    # --- SL-10 / TC-0144：上界为 300 位纯数字标识，<= 应接受全部三个纯数字候选并取数值最高者 ---
+    @{
+        Name         = "resolve/sl10_long_prerelease_accept"
+        Args         = @("--manifest", "tests/resolve/sl10_long_prerelease_accept.toml", "--resolve", "--registry", $reg)
+        ExpectOutput = "resolved=json id=acme.preord4 version=1.0.0-10 source=registry:acme.preord4 checksum=sha256:cf7abc51eae2453a9aeec34a21c9f4315975fd1a6e04d4fff4a01a9df42ec691`nresolved=1"
     }
 )
 

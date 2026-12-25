@@ -1,5 +1,6 @@
 #include <ctype.h>
 #include <direct.h>
+#include <io.h>
 #include <process.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,6 +97,15 @@ int platform_path_kind(const char *path) {
 
 int platform_rename_replace(const char *from, const char *to) {
     return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING) ? 0 : -1;
+}
+
+int platform_file_sync(FILE *f) {
+    if (!f)
+        return -1;
+    intptr_t handle = _get_osfhandle(_fileno(f));
+    if (handle == -1)
+        return -1;
+    return FlushFileBuffers((HANDLE)handle) ? 0 : -1;
 }
 
 int platform_mkdir_p(const char *path) {
