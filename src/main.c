@@ -15,6 +15,20 @@
 #include "platform/platform.h"
 #include "platform/rom8086/rom8086.h"
 
+/* BUG-047 / TC-0147：registry 根上限与下游 CL_PATH_MAX / FETCH_PATH_MAX（2048）对齐，
+ * 超限一律诊断，禁止 snprintf 静默截断到 1023 字节。 */
+#define MAIN_REGISTRY_MAX 2048
+
+static int main_check_len(const char *src, size_t cap, const char *what, const char *anchor) {
+    size_t len = strlen(src);
+    if (len >= cap) {
+        diag_error(anchor, 0, 0, "%s is too long (%zu bytes, limit %zu bytes)", what, len,
+                   cap - 1);
+        return 0;
+    }
+    return 1;
+}
+
 static void pre_register_imported_enums(const char *source, const char *source_path,
                                         int depth) {
     if (!source || depth > 32)
@@ -323,11 +337,20 @@ static void json_skip_ws(const char **p) {
         (*p)++;
 }
 
-static int json_parse_string(const char **p, char *out, size_t out_size) {
+/* 与 json_parse_string 相同，但通过 decoded_len/overflow 报告原始字符串解码后的总字节数，
+ * 供调用方在固定缓冲不足时走检长诊断而不是静默截断（BUG-047 / TC-0147）。
+ * overflow 为 1 时 out 只保留容量内的前缀，内容不可直接使用。 */
+static int json_parse_string_ex(const char **p, char *out, size_t out_size,
+                                size_t *decoded_len, int *overflow) {
+    if (decoded_len)
+        *decoded_len = 0;
+    if (overflow)
+        *overflow = 0;
     if (**p != '"')
         return 0;
     (*p)++;
     size_t n = 0;
+    size_t full_len = 0;
     while (**p && **p != '"') {
         char c = **p;
         if (c == '\\') {
@@ -366,6 +389,7 @@ static int json_parse_string(const char **p, char *out, size_t out_size) {
                 c = e;
             }
         }
+        full_len++;
         if (n + 1 < out_size)
             out[n++] = c;
         (*p)++;
@@ -374,7 +398,15 @@ static int json_parse_string(const char **p, char *out, size_t out_size) {
         return 0;
     (*p)++;
     out[n] = '\0';
+    if (decoded_len)
+        *decoded_len = full_len;
+    if (overflow)
+        *overflow = full_len >= out_size;
     return 1;
+}
+
+static int json_parse_string(const char **p, char *out, size_t out_size) {
+    return json_parse_string_ex(p, out, out_size, NULL, NULL);
 }
 
 static int json_skip_value(const char **p) {
@@ -510,14 +542,22 @@ static int parse_lib_config(const char *config_path) {
 
 /* 从配置 JSON 里读 registry_root（相对配置目录解析），供 --fetch 的 registry 根
  * 优先级使用（ADR-0020 D2：--registry > MATUM_REGISTRY > 配置 > 默认根）。
- * 与 parse_lib_config 共用同一套 JSON 解析原语，避免第二份 JSON 遍历逻辑漂移。 */
+ * 与 parse_lib_config 共用同一套 JSON 解析原语，避免第二份 JSON 遍历逻辑漂移。
+ * 返回 1 = 找到并写入 out；0 = 未找到/不可读；-1 = 超限或非法（已报诊断，BUG-047 / TC-0147）。 */
 static int read_config_registry_root(const char *config_path, char *out,
                                      size_t out_size) {
     char *text = read_file(config_path);
     if (!text)
         return 0;
 
-    char base_dir[1024];
+    char base_dir[MAIN_REGISTRY_MAX];
+    size_t config_len = strlen(config_path);
+    if (config_len >= sizeof(base_dir)) {
+        diag_error(config_path, 0, 0, "config path is too long (%zu bytes, limit %zu bytes)",
+                   config_len, sizeof(base_dir) - 1);
+        free(text);
+        return -1;
+    }
     directory_of(config_path, base_dir, sizeof(base_dir));
 
     const char *p = text;
@@ -541,13 +581,38 @@ static int read_config_registry_root(const char *config_path, char *out,
             json_skip_ws(&p);
 
             if (strcmp(key, "registry_root") == 0) {
-                char value[1024];
-                if (!json_parse_string(&p, value, sizeof(value)))
+                char value[MAIN_REGISTRY_MAX];
+                size_t value_len = 0;
+                int overflow = 0;
+                if (!json_parse_string_ex(&p, value, sizeof(value), &value_len, &overflow))
                     break;
-                if (is_absolute_path(value))
-                    snprintf(out, out_size, "%s", value);
-                else
-                    snprintf(out, out_size, "%s/%s", base_dir, value);
+                if (overflow) {
+                    diag_error(config_path, 0, 0,
+                               "registry root is too long (%zu bytes, limit %zu bytes)",
+                               value_len, sizeof(value) - 1);
+                    found = -1;
+                    break;
+                }
+                if (is_absolute_path(value)) {
+                    if (!main_check_len(value, out_size, "registry root", config_path)) {
+                        found = -1;
+                        break;
+                    }
+                    memcpy(out, value, value_len + 1);
+                } else {
+                    size_t base_len = strlen(base_dir);
+                    size_t total = base_len + 1 + value_len;
+                    if (total >= out_size) {
+                        diag_error(config_path, 0, 0,
+                                   "registry root is too long (%zu bytes, limit %zu bytes)",
+                                   total, out_size - 1);
+                        found = -1;
+                        break;
+                    }
+                    memcpy(out, base_dir, base_len);
+                    out[base_len] = '/';
+                    memcpy(out + base_len + 1, value, value_len + 1);
+                }
                 found = 1;
                 break;
             }
@@ -569,6 +634,33 @@ static int read_config_registry_root(const char *config_path, char *out,
 
     free(text);
     return found;
+}
+
+/* registry 根优先级：--registry > MATUM_REGISTRY > 配置 registry_root > 默认（下游决定）。
+ * 超限显式诊断；返回 0 表示失败（已报诊断），成功时 out 为根路径或空串（无来源）。
+ * BUG-047 / TC-0147：缓冲上限与下游 CL_PATH_MAX / FETCH_PATH_MAX 对齐，禁止静默截断。 */
+static int resolve_registry_root(const char *registry_arg, const char *config_file,
+                                 char *out, size_t out_size) {
+    out[0] = '\0';
+    if (registry_arg && *registry_arg) {
+        if (!main_check_len(registry_arg, out_size, "registry root", "--registry"))
+            return 0;
+        memcpy(out, registry_arg, strlen(registry_arg) + 1);
+        return 1;
+    }
+    const char *env = getenv("MATUM_REGISTRY");
+    if (env && *env) {
+        if (!main_check_len(env, out_size, "registry root", "MATUM_REGISTRY"))
+            return 0;
+        memcpy(out, env, strlen(env) + 1);
+        return 1;
+    }
+    if (config_file) {
+        int r = read_config_registry_root(config_file, out, out_size);
+        if (r < 0)
+            return 0;
+    }
+    return 1;
 }
 
 static int read_runtime_source(const char *argv0, PreludePaths *out,
@@ -878,14 +970,13 @@ int main(int argc, char **argv) {
                 manifest_free(&manifest);
                 return 1;
             }
-            char guard_registry[1024];
-            guard_registry[0] = '\0';
-            if (registry_arg && *registry_arg)
-                snprintf(guard_registry, sizeof(guard_registry), "%s", registry_arg);
-            else if (getenv("MATUM_REGISTRY") && *getenv("MATUM_REGISTRY"))
-                snprintf(guard_registry, sizeof(guard_registry), "%s", getenv("MATUM_REGISTRY"));
-            else if (config_file)
-                read_config_registry_root(config_file, guard_registry, sizeof(guard_registry));
+            char guard_registry[MAIN_REGISTRY_MAX];
+            if (!resolve_registry_root(registry_arg, config_file, guard_registry,
+                                       sizeof(guard_registry))) {
+                lockfile_free(&guard_lf);
+                manifest_free(&manifest);
+                return 1;
+            }
             int guard_ok = frozen_flag
                 ? depverify_frozen(&manifest, &guard_lf, manifest_file, guard_lock,
                                    guard_registry[0] ? guard_registry : NULL)
@@ -905,14 +996,13 @@ int main(int argc, char **argv) {
                 manifest_free(&manifest);
                 return 1;
             }
-            char verify_registry[1024];
-            verify_registry[0] = '\0';
-            if (registry_arg && *registry_arg)
-                snprintf(verify_registry, sizeof(verify_registry), "%s", registry_arg);
-            else if (getenv("MATUM_REGISTRY") && *getenv("MATUM_REGISTRY"))
-                snprintf(verify_registry, sizeof(verify_registry), "%s", getenv("MATUM_REGISTRY"));
-            else if (config_file)
-                read_config_registry_root(config_file, verify_registry, sizeof(verify_registry));
+            char verify_registry[MAIN_REGISTRY_MAX];
+            if (!resolve_registry_root(registry_arg, config_file, verify_registry,
+                                       sizeof(verify_registry))) {
+                lockfile_free(&lock);
+                manifest_free(&manifest);
+                return 1;
+            }
             int verify_ok = depverify_check(&manifest, &lock, manifest_file, verify_lock,
                                             verify_registry[0] ? verify_registry : NULL);
             lockfile_free(&lock);
@@ -934,16 +1024,14 @@ int main(int argc, char **argv) {
             }
             /* registry 根优先级：--registry > MATUM_REGISTRY > 配置 registry_root >
              * 默认 <manifest 目录>/registry（ADR-0020 D2）。 */
-            char registry_root[1024];
-            registry_root[0] = '\0';
-            if (registry_arg && *registry_arg)
-                snprintf(registry_root, sizeof(registry_root), "%s", registry_arg);
-            else if (getenv("MATUM_REGISTRY") && *getenv("MATUM_REGISTRY"))
-                snprintf(registry_root, sizeof(registry_root), "%s",
-                         getenv("MATUM_REGISTRY"));
-            else if (config_file)
-                read_config_registry_root(config_file, registry_root,
-                                          sizeof(registry_root));
+            char registry_root[MAIN_REGISTRY_MAX];
+            if (!resolve_registry_root(registry_arg, config_file, registry_root,
+                                       sizeof(registry_root))) {
+                if (have_lock)
+                    lockfile_free(&lock);
+                manifest_free(&manifest);
+                return 1;
+            }
 
             int fetch_ok = depclosure_fetch(&manifest, have_lock ? &lock : NULL, manifest_file,
                                             registry_root[0] ? registry_root : NULL);
@@ -984,16 +1072,14 @@ int main(int argc, char **argv) {
                 have_lock = 1;
             }
             /* registry 根优先级与 --fetch 相同（ADR-0020 D2）。 */
-            char registry_root[1024];
-            registry_root[0] = '\0';
-            if (registry_arg && *registry_arg)
-                snprintf(registry_root, sizeof(registry_root), "%s", registry_arg);
-            else if (getenv("MATUM_REGISTRY") && *getenv("MATUM_REGISTRY"))
-                snprintf(registry_root, sizeof(registry_root), "%s",
-                         getenv("MATUM_REGISTRY"));
-            else if (config_file)
-                read_config_registry_root(config_file, registry_root,
-                                          sizeof(registry_root));
+            char registry_root[MAIN_REGISTRY_MAX];
+            if (!resolve_registry_root(registry_arg, config_file, registry_root,
+                                       sizeof(registry_root))) {
+                if (have_lock)
+                    lockfile_free(&lock);
+                manifest_free(&manifest);
+                return 1;
+            }
 
             /* 闭包化（ADR-0043 D7）：求解对象是依赖闭包全集，不只是根清单的直接依赖。 */
             int resolve_ok = depclosure_resolve(&manifest, have_lock ? &lock : NULL,
@@ -1028,14 +1114,14 @@ int main(int argc, char **argv) {
                 snprintf(target_lock, sizeof(target_lock), "%s", update_lock_file);
             else
                 default_lock_path(manifest_file, target_lock, sizeof(target_lock));
-            char registry_root[1024];
-            registry_root[0] = '\0';
-            if (registry_arg && *registry_arg)
-                snprintf(registry_root, sizeof(registry_root), "%s", registry_arg);
-            else if (getenv("MATUM_REGISTRY") && *getenv("MATUM_REGISTRY"))
-                snprintf(registry_root, sizeof(registry_root), "%s", getenv("MATUM_REGISTRY"));
-            else if (config_file)
-                read_config_registry_root(config_file, registry_root, sizeof(registry_root));
+            char registry_root[MAIN_REGISTRY_MAX];
+            if (!resolve_registry_root(registry_arg, config_file, registry_root,
+                                       sizeof(registry_root))) {
+                if (have_lock)
+                    lockfile_free(&lock);
+                manifest_free(&manifest);
+                return 1;
+            }
             int write_ok = depclosure_write_lock(&manifest, have_lock ? &lock : NULL,
                                                  manifest_file,
                                                  registry_root[0] ? registry_root : NULL,

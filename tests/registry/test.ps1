@@ -20,6 +20,9 @@ $zeroSum = "sha256:0000000000000000000000000000000000000000000000000000000000000
 $key1    = "registry-f21d65217863c84e"
 $cache1  = ".matum/deps/$key1"
 
+# TC-0147 / BUG-047：registry 根超过与下游对齐的 2047 字节上限时必须诊断，不得静默截断。
+$tooLongRegistryRoot = "r" * 2048
+
 # 缓存根 = <manifest 所在目录>/.matum（本套件 manifest 与 test.ps1 同目录）
 $cacheRoot = Join-Path $PSScriptRoot ".matum"
 
@@ -98,6 +101,38 @@ $cliCases = @(
         Name         = "registry/root_config"
         Args         = @("--manifest", "tests/registry/root_config.toml", "--fetch", "--config", "tests/registry/root_config.json")
         ExpectOutput = "fetched=r source=registry:acme.json version=1.0.0 checksum=$sumAlt cache=$cache1 lock=none"
+    }
+    @{
+        # TC-0147 / BUG-047：--registry 超 2047 字节，五处入口统一由 main.c 检长诊断。
+        Name         = "registry/tc0147_cli_registry_fetch_too_long"
+        Args         = @("--manifest", "tests/registry/fetch.toml", "--fetch", "--registry", $tooLongRegistryRoot)
+        ExpectError  = "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"
+    }
+    @{
+        Name         = "registry/tc0147_env_registry_resolve_too_long"
+        Args         = @("--manifest", "tests/resolve/star_locked.toml", "--resolve")
+        Env          = @{ MATUM_REGISTRY = $tooLongRegistryRoot }
+        ExpectError  = "MATUM_REGISTRY: error: registry root is too long (2048 bytes, limit 2047 bytes)"
+    }
+    @{
+        Name         = "registry/tc0147_locked_registry_too_long"
+        Args         = @("--manifest", "tests/registry/lock_ok.toml", "--fetch", "--locked", "--lock", "tests/registry/lock_ok.lock", "--registry", $tooLongRegistryRoot)
+        ExpectError  = "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"
+    }
+    @{
+        Name         = "registry/tc0147_verify_lock_registry_too_long"
+        Args         = @("--manifest", "tests/registry/lock_ok.toml", "--verify-lock", "tests/registry/lock_ok.lock", "--registry", $tooLongRegistryRoot)
+        ExpectError  = "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"
+    }
+    @{
+        Name         = "registry/tc0147_update_lock_registry_too_long"
+        Args         = @("--manifest", "tests/registry/fetch.toml", "--update-lock", "--registry", $tooLongRegistryRoot)
+        ExpectError  = "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"
+    }
+    @{
+        Name         = "registry/tc0147_config_registry_too_long"
+        Args         = @("--manifest", "tests/registry/fetch.toml", "--fetch", "--config", "tests/registry/tc0147_registry_root_too_long.json")
+        ExpectError  = "tests/registry/tc0147_registry_root_too_long.json: error: registry root is too long (2048 bytes, limit 2047 bytes)"
     }
     @{
         Name        = "registry/registry_requires_arg"

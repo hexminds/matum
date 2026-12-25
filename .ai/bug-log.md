@@ -801,8 +801,41 @@
 - **判定**：**代码缺陷（同源静默截断）**，非 TC-0146 引入；因不在 TC-0146 白名单未当场改，按红线 §0.4 记账。
 - **影响**：中。超长 `--registry`/`MATUM_REGISTRY` 被截断后可指向错误镜像或误报「目录不存在」，违背「不伪造结果」。
 - **修法**：与 TC-0146 同口径改为检长诊断（超限 `diag_error` 报 `<what> is too long (<n> bytes, limit <cap-1> bytes)`，锚 CLI 或配置文件行）；对齐缓冲上限与下游 `CL_PATH_MAX`（或改为有界校验后传长度）；补超长 `--registry`/配置回归用例。
+- **状态**：`Fixed`（2026-12-25，TC-0147）
+  - `src/main.c`：新增 `MAIN_REGISTRY_MAX 2048`（与 `CL_PATH_MAX` / `FETCH_PATH_MAX` 对齐）与
+    `main_check_len`；`json_parse_string_ex` 报告解码总长/溢出；`read_config_registry_root`
+    对 config 路径、`registry_root` 值及相对拼接总长超限报诊断；新增 `resolve_registry_root`
+    统一五处入口（`--fetch` / `--resolve` / `--update-lock` / `--locked`·`--frozen` /
+    `--verify-lock`）的优先级与检长，超限报
+    `<--registry|MATUM_REGISTRY|config>: error: registry root is too long (N bytes, limit 2047 bytes)`。
+  - 回归（`tests/registry`，先红 12/18 → 绿 18/18）：6 条 tc0147 用例覆盖 CLI/环境变量/配置
+    与五个入口；夹具 `tests/registry/tc0147_registry_root_too_long.json`。
+  - 全量 `.\verify.ps1` 620/620 `VERIFY OK`；`.\bootstrap.ps1 -NoClean` 固定点
+    `14553AE1…8DD047` 一致。
+- **关联**：TC-0146、TC-0147、ADR-0019、ADR-0020
+
+---
+
+### BUG-048 `src/main.c` 其余配置/路径读取仍存在同源静默截断
+
+- **发现时间**：2026-12-25T14:24:33+08:00（TC-0147 修 BUG-047 时盘点发现，按红线 §0.4 只记账）
+- **位置**：`src/main.c` 的 `parse_lib_config`（`base_dir[1024]`、`value[1024]`）、
+  `add_config_lib_path`（`resolved[4096]`）、`add_lib_path_list`（`copy[4096]`）、
+  `directory_of`（`snprintf` 拷贝）、锁/运行时默认路径缓冲（`guard_default[1024]`、
+  `default_lock[1024]`、`input_default[1024]`、`target_lock[1024]` 等）
+- **现象**：配置 `lib_path` / `lib_paths`、`MATUM_LIB_PATH`、`--config` 目录解析与锁/运行时
+  路径仍可能被 `snprintf` 或 `json_parse_string` 静默截断到缓冲容量-1，超长输入被改写为
+  另一条路径或截短的库路径，且无任何诊断。
+- **判定**：**代码缺陷（同源静默截断）**。不属 BUG-047 白名单（TC-0147 只授权 registry 根
+  来源与 `read_config_registry_root`），按红线 §0.4 记账。
+- **影响**：中。超长配置库路径或锁/运行时路径会被静默改写到错误位置，可能落到错误库目录或
+  错误锁文件，违背「不伪造结果」。
+- **修法**：沿用 TC-0147 的 `main_check_len` / 检长 JSON 解析口径：`parse_lib_config` 对
+  config 路径/base_dir/value 检长并报诊断；`add_config_lib_path`/`add_lib_path_list` 拼接
+  前检长；`directory_of` 改返回长度/溢出状态；默认锁路径与运行时路径锚 `--lock` /
+  `MATUM_RUNTIME` / `--manifest` 报诊断；补超长 lib_path/锁路径回归用例。
 - **状态**：`Open`（待开卡）
-- **关联**：TC-0146、ADR-0019、ADR-0020
+- **关联**：BUG-047、TC-0147、ADR-0020
 
 ---
 
@@ -810,7 +843,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-047 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046 |
+| `Open` | BUG-048 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
