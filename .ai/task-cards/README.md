@@ -54,6 +54,7 @@
 | TC-0146 | 收口 BUG-046 同源截断点（depclosure/resolve/fetch 标识、源键与路径） | L2 | Done |
 | TC-0147 | 修复 BUG-047：main.c 的 registry 根来源与配置读取改为检长诊断 | L2 | Done |
 | TC-0148 | 修复 BUG-048：main.c 的库路径、配置路径与锁/运行时路径改为检长诊断 | L2 | Done |
+| TC-0149 | 修复 BUG-049：main.c 构建产物输出路径与派生默认名改为检长诊断 | L2 | Done |
 
 ## T-16 分隔符切片依赖顺序
 

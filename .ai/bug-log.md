@@ -861,8 +861,29 @@
 - **修法**：统一用 `join_path` / 检长构造产物路径，上限对齐 `MAIN_PATH_MAX`（或按平台
   `MAX_PATH` 评估后写文档）；超限 `diag_error` 锚 `-o` / `-c` / 输入文件；补超长输出
   路径回归用例（含 `default_asm_file` 511→512 边界）。
+- **状态**：`Fixed`（TC-0149）
+- **关联**：BUG-048、TC-0148、TC-0149、ADR-0020
+
+---
+
+### BUG-050 平台层 `platform_default_exe_name` 与汇编/链接临时路径仍可能静默截断
+
+- **发现时间**：2026-12-25T14:5x+08:00（TC-0149 修 BUG-049 时盘点 `src/platform/` 发现，按红线 §0.4 只记账）
+- **位置**：`src/platform/windows/platform_win.c` 与 `src/platform/linux/platform_linux.c` 的
+  `platform_default_exe_name`（`static char name[512]`：basename 超长时 `len` 被截到
+  `sizeof(name)-5` 或 `-1` 后静默拼 `.exe` / 直接截断）；`win_masm.c` / `platform_win.c`
+  内 `PLAT_PATH_MAX 2048` 的 `snprintf` 路径拼接（main 现允许 2047 字节的 `-o`/`-c`，
+  平台层再拼临时文件名/相对路径时可能被截到 2047 字节而不报错）。
+- **现象**：单文件不带 `-o` 编译且输入 basename 超过 ~507 字节时，默认可执行文件名被
+  静默截短；`-o`/`-c` 接近 2047 字节时平台层内部临时路径静默截断。
+- **判定**：**代码缺陷（平台层同源静默截断）**；不属 TC-0149 白名单（本卡只修 `src/main.c`），
+  按红线 §0.4 记账。
+- **影响**：中。超长输入/输出路径可能写错产物名或在平台层内部报错失真；不涉及写穿。
+- **修法**：`platform_default_exe_name` 改为调用方传缓冲/返回状态并检长诊断；平台层
+  内部路径拼接逐处检长（或统一上限并在超限时返回错误）；补超长 basename / 近限 `-o`
+  回归用例；需评估是否动平台接口契约（L2，需任务卡）。
 - **状态**：`Open`（待开卡）
-- **关联**：BUG-048、TC-0148、ADR-0020
+- **关联**：BUG-049、TC-0149、ADR-0006
 
 ---
 
@@ -870,7 +891,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-049 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048 |
+| `Open` | BUG-050 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

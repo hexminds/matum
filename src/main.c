@@ -49,6 +49,50 @@ static int join_path(char *out, size_t out_size, const char *a, const char *b) {
     return 1;
 }
 
+/* BUG-049 / TC-0149：由输入路径派生默认产物名。replace_src_ext != 0 时仅当输入
+ * 以 MATUM_SRC_EXT 结尾才替换该扩展，否则追加 new_ext。结果必须小于 cap，超限按
+ * "<what> is too long (N bytes, limit M bytes)" 诊断（锚 anchor），禁止截断/写穿。 */
+static int derive_output_path(char *out, size_t cap, const char *input,
+                              const char *new_ext, int replace_src_ext,
+                              const char *what, const char *anchor) {
+    size_t base_len = strlen(input);
+    if (replace_src_ext) {
+        const char *slash = strrchr(input, '/');
+        const char *slash2 = strrchr(input, '\\');
+        const char *base = input;
+        if (slash)
+            base = slash + 1;
+        if (slash2 && slash2 + 1 > base)
+            base = slash2 + 1;
+        const char *dot = strrchr(base, '.');
+        if (dot && strcmp(dot + 1, MATUM_SRC_EXT) == 0)
+            base_len = (size_t)(dot - input);
+    }
+    size_t ext_len = strlen(new_ext);
+    size_t need = base_len + ext_len;
+    if (need >= cap) {
+        diag_error(anchor, 0, 0, "%s is too long (%zu bytes, limit %zu bytes)", what, need,
+                   cap - 1);
+        return 0;
+    }
+    memcpy(out, input, base_len);
+    memcpy(out + base_len, new_ext, ext_len + 1);
+    return 1;
+}
+
+/* 包构建单元产物路径 "<out_dir>/<unit><suffix>" 的检长（BUG-049 / TC-0149）。 */
+static int check_unit_artifact_path(const char *out_dir, const char *name,
+                                    const char *suffix, const char *what,
+                                    const char *anchor) {
+    size_t need = strlen(out_dir) + 1 + strlen(name) + strlen(suffix);
+    if (need >= MAIN_PATH_MAX) {
+        diag_error(anchor, 0, 0, "%s is too long (%zu bytes, limit %zu bytes)", what, need,
+                   MAIN_PATH_MAX - 1);
+        return 0;
+    }
+    return 1;
+}
+
 static void pre_register_imported_enums(const char *source, const char *source_path,
                                         int depth) {
     if (!source || depth > 32)
@@ -918,8 +962,12 @@ int main(int argc, char **argv) {
             return 0;
         } else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             output_exe = argv[++i];
+            if (!main_check_len(output_exe, MAIN_PATH_MAX, "output file path", "-o"))
+                return 1;
         } else if (strcmp(argv[i], "-c") == 0 && i + 1 < argc) {
             output_asm = argv[++i];
+            if (!main_check_len(output_asm, MAIN_PATH_MAX, "assembly file path", "-c"))
+                return 1;
         } else if (strcmp(argv[i], "-S") == 0) {
             asm_only = 1;
         } else if (strcmp(argv[i], "--tokens") == 0) {
@@ -1320,6 +1368,38 @@ int main(int argc, char **argv) {
     }
     add_default_lib_paths(argv[0]);
 
+    /* BUG-049 / TC-0149：单文件分支的默认产物名由输入路径派生；在读源与代码生成
+     * 之前按实际分支预检并派生到 MAIN_PATH_MAX 缓冲，禁止 snprintf 静默截断与
+     * strcat 写穿。超限锚输入文件诊断。 */
+    char default_asm_file[MAIN_PATH_MAX] = "";
+    char default_bin_file[MAIN_PATH_MAX] = "";
+    char default_kex[MAIN_PATH_MAX] = "";
+    char default_obj_file[MAIN_PATH_MAX] = "";
+    if (!have_pkg_manifest) {
+        const char *default_asm_ext = target_8086 ? ".asm" : platform_asm_ext();
+        if (!output_asm &&
+            !derive_output_path(default_asm_file, sizeof(default_asm_file), input_file,
+                                default_asm_ext, 1, "assembly file path", input_file))
+            return 1;
+        if (!output_exe && !asm_only) {
+            if (target_8086) {
+                if (!derive_output_path(default_bin_file, sizeof(default_bin_file),
+                                        input_file, ".bin", 1, "ROM image path",
+                                        input_file))
+                    return 1;
+            } else if (format_kex) {
+                if (!derive_output_path(default_kex, sizeof(default_kex), input_file,
+                                        ".kex", 0, "KEX image path", input_file))
+                    return 1;
+            } else if (target_freestanding) {
+                if (!derive_output_path(default_obj_file, sizeof(default_obj_file),
+                                        input_file, ".obj", 1, "object file path",
+                                        input_file))
+                    return 1;
+            }
+        }
+    }
+
     char *source = NULL;
     if (!have_pkg_manifest) {
         source = read_file(input_file);
@@ -1400,25 +1480,35 @@ int main(int argc, char **argv) {
         }
 
         const char *ref_out = output_asm ? output_asm : output_exe;
-        char out_dir[1024] = ".";
-        if (ref_out) {
-            const char *s1 = strrchr(ref_out, '/');
-            const char *s2 = strrchr(ref_out, '\\');
-            const char *sep = (s2 && (!s1 || s2 > s1)) ? s2 : s1;
-            if (sep && sep > ref_out) {
-                size_t len = (size_t)(sep - ref_out);
-                if (len >= sizeof(out_dir)) len = sizeof(out_dir) - 1;
-                memcpy(out_dir, ref_out, len);
-                out_dir[len] = '\0';
-            }
+        const char *out_anchor = output_asm ? "-c" : "-o";
+        char out_dir[MAIN_PATH_MAX] = ".";
+        if (ref_out && !directory_of(ref_out, out_dir, sizeof(out_dir))) {
+            diag_error(out_anchor, 0, 0,
+                       "output directory path is too long (limit %zu bytes)",
+                       sizeof(out_dir) - 1);
+            module_package_build_free(&pkg_build);
+            ast_free(runtime_ast);
+            return 1;
         }
 
         const char *asm_ext = platform_asm_ext();
+        for (int u = 0; u < pkg_build.count; u++) {
+            ModuleUnit *unit = &pkg_build.units[u];
+            if (!check_unit_artifact_path(out_dir, unit->name, ".mtmi",
+                                          "interface file path", out_anchor) ||
+                !check_unit_artifact_path(out_dir, unit->name, asm_ext,
+                                          "assembly file path", out_anchor)) {
+                module_package_build_free(&pkg_build);
+                ast_free(runtime_ast);
+                return 1;
+            }
+        }
+
         char **asm_paths = (char **)calloc((size_t)pkg_build.count, sizeof(char *));
         int build_ok = (asm_paths != NULL);
         for (int u = 0; u < pkg_build.count && build_ok; u++) {
             ModuleUnit *unit = &pkg_build.units[u];
-            char mtmi_path[1024];
+            char mtmi_path[MAIN_PATH_MAX];
             snprintf(mtmi_path, sizeof(mtmi_path), "%s/%s.mtmi", out_dir, unit->name);
             if (!write_file(mtmi_path, unit->mtmi_text ? unit->mtmi_text : "")) {
                 fprintf(stderr, "error: failed to write interface file '%s'\n", mtmi_path);
@@ -1459,13 +1549,14 @@ int main(int argc, char **argv) {
                 break;
             }
 
-            asm_paths[u] = (char *)malloc(1024);
+            size_t asm_need = strlen(out_dir) + 1 + strlen(unit->name) + strlen(asm_ext);
+            asm_paths[u] = (char *)malloc(asm_need + 1);
             if (!asm_paths[u]) {
                 free(u_asm);
                 build_ok = 0;
                 break;
             }
-            snprintf(asm_paths[u], 1024, "%s/%s%s", out_dir, unit->name, asm_ext);
+            snprintf(asm_paths[u], asm_need + 1, "%s/%s%s", out_dir, unit->name, asm_ext);
             if (!write_file(asm_paths[u], u_asm)) {
                 fprintf(stderr, "error: failed to write assembly file '%s'\n", asm_paths[u]);
                 free(u_asm);
@@ -1598,19 +1689,8 @@ int main(int argc, char **argv) {
         free(source);
         return 1;
     }
-    const char *asm_ext = target_8086 ? ".asm" : platform_asm_ext();
-
-    char default_asm_file[512];
-    if (!output_asm) {
-        snprintf(default_asm_file, sizeof(default_asm_file), "%s", input_file);
-        char *dot = strrchr(default_asm_file, '.');
-        if (dot && strcmp(dot + 1, MATUM_SRC_EXT) == 0) {
-            snprintf(dot, sizeof(default_asm_file) - (dot - default_asm_file), "%s", asm_ext);
-        } else {
-            strcat(default_asm_file, asm_ext);
-        }
+    if (!output_asm)
         output_asm = default_asm_file;
-    }
 
     if (!write_file(output_asm, asm_code)) {
         fprintf(stderr, "error: failed to write assembly file '%s'\n", output_asm);
@@ -1625,19 +1705,7 @@ int main(int argc, char **argv) {
             printf("Assembly generation complete. -S was specified, skipping assemble.\n");
     } else if (target_8086) {
         /* 16 位 ROM：外部 NASM `-f bin` 直出 flat 镜像，不需要链接器 */
-        char default_bin_file[512];
-        const char *bin_name = output_exe;
-        if (!bin_name) {
-            snprintf(default_bin_file, sizeof(default_bin_file), "%s", input_file);
-            char *dot = strrchr(default_bin_file, '.');
-            if (dot && strcmp(dot + 1, MATUM_SRC_EXT) == 0) {
-                snprintf(dot, sizeof(default_bin_file) - (dot - default_bin_file),
-                         "%s", ".bin");
-            } else {
-                strcat(default_bin_file, ".bin");
-            }
-            bin_name = default_bin_file;
-        }
+        const char *bin_name = output_exe ? output_exe : default_bin_file;
         if (rom8086_assemble(output_asm, bin_name) != 0) {
             fprintf(stderr, "error: ROM assembly failed\n");
             return 1;
@@ -1645,15 +1713,13 @@ int main(int argc, char **argv) {
         if (g_verbose)
             printf("ROM image: %s\n", bin_name);
     } else if (format_kex) {
-        char obj_file[1024], default_kex[512];
-        const char *out = output_exe;
-        if (!out) {
-            snprintf(default_kex, sizeof(default_kex), "%s.kex", input_file);
-            out = default_kex;
-        }
+        char obj_file[MAIN_PATH_MAX];
+        const char *out = output_exe ? output_exe : default_kex;
         int n = snprintf(obj_file, sizeof(obj_file), "%s.matum-%d.obj", out, platform_pid());
         if (n < 0 || (size_t)n >= sizeof(obj_file)) {
-            fprintf(stderr, "error: KEX object path too long\n");
+            diag_error(output_exe ? "-o" : input_file, 0, 0,
+                       "KEX object file path is too long (%zu bytes, limit %zu bytes)",
+                       (size_t)(n < 0 ? 0 : n), sizeof(obj_file) - 1);
             return 1;
         }
         if (platform_assemble_win64_tatum(output_asm, obj_file) != 0) {
@@ -1667,19 +1733,7 @@ int main(int argc, char **argv) {
             return 1;
         }
     } else if (target_freestanding) {
-        char default_obj_file[512];
-        const char *obj_name = output_exe;
-        if (!obj_name) {
-            snprintf(default_obj_file, sizeof(default_obj_file), "%s", input_file);
-            char *dot = strrchr(default_obj_file, '.');
-            if (dot && strcmp(dot + 1, MATUM_SRC_EXT) == 0) {
-                snprintf(dot, sizeof(default_obj_file) - (dot - default_obj_file),
-                         "%s", ".obj");
-            } else {
-                strcat(default_obj_file, ".obj");
-            }
-            obj_name = default_obj_file;
-        }
+        const char *obj_name = output_exe ? output_exe : default_obj_file;
         if ((win64_tatum ? platform_assemble_win64_tatum(output_asm, obj_name) :
              platform_assemble_freestanding(output_asm, obj_name)) != 0) {
             fprintf(stderr, "error: freestanding assembly failed\n");

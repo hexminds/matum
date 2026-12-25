@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "构建产物输出路径",
+    "description": "验证 -o / -c 显式输出路径与默认派生产物路径（汇编 / ROM / KEX / 目标文件 / 包接口文件）超过 2047 字节时给出显式诊断，不再静默截断或越界写入（BUG-049 / TC-0149）"
+  },
+  "en": {
+    "name": "Build Output Paths",
+    "description": "Verifies explicit -o / -c output paths and derived default artifact paths (assembly / ROM / KEX / object / package interface) report explicit diagnostics above 2047 bytes instead of silently truncating or overflowing (BUG-049 / TC-0149)"
+  },
+  "order": 37
+}
