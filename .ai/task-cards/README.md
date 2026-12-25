@@ -67,6 +67,7 @@
 | TC-0159 | 修复 BUG-057：L2 带负载枚举按值实参物化与按值参数整块复制缺口 | L2 | Done |
 | TC-0160 | T0②：core 层 Option(T) 与泛型 Slice(T) 共存落地及 L2 嵌套泛型类型实参 | L2 | Done |
 | TC-0161 | T0③：#[packed] / #[align(N)] 与裸 struct 默认布局统一，批准 ADR-0047 | L2 | Done |
+| TC-0162 | 落地 `extern let` 外部数据符号声明（ADR-0047 S1+S4 双前端同卡） | L2 | Confirmed |
 
 ## T-16 分隔符切片依赖顺序
 

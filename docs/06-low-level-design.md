@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.52
+version: 0.53
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -91,7 +91,7 @@ source_of_truth: true
 | volatile 内建 | `volatile_read(p): T` / `volatile_write(p, v): void`（ADR-0024）：`p` 须为 `pointer(T)`，`T` 限 1/2/4/8 字节整数标量；按 `sizeof(T)` 单次读写，不隐含原子性与内存屏障；`--ir` 显示为 `load_ind.volatile` / `store_ind.volatile`；C11 与自举前端同步识别，无需声明或导入 |
 | 原子与屏障内建 | `atomic_load(p): T` / `atomic_store(p, v): void` / `atomic_fetch_add(p, delta): T` / `atomic_exchange(p, v): T` / `atomic_compare_exchange(p, expected, desired): bool` / `memory_barrier(): void`（ADR-0025）：`p` 须为 `pointer(T)`，`T` 限 1/2/4/8 字节整数标量，统一 seq_cst；`atomic_load` 复用带 `IRF_ATOMIC` 的 `LOAD_IND`，`atomic_store` 复用带 `IRF_ATOMIC` 的 `STORE_IND`，其余走 `ATOMIC_FETCH_ADD`/`ATOMIC_EXCHANGE`/`ATOMIC_CMPXCHG`/`FENCE`；`--ir` 显示为 `load_ind.atomic` / `store_ind.atomic` / `atomic_fetch_add` / `atomic_exchange` / `atomic_compare_exchange` / `fence`；x64 发射 `mov`/`lock xchg`/`lock xadd`/`lock cmpxchg` + `sete al; movzx eax, al`/`mfence`，无 helper；`--target=8086-rom` 对 `IRF_ATOMIC` 显式报错拒绝；C11 与自举前端同步识别，无需声明或导入 |
 | 受限函数指针（ADR-0026） | 类型 `function(T1,...): R`：C11 前端编码为 `TYPE_FN_FLAG | (sig_id << 8)`，签名注册表记录返回类型与逐参数类型；`address(fn)`（单个函数）降为 `IR_LEA` + 函数符号操作数，`fp(args)` 降为带 `IRF_INDIRECT` 的 `IR_CALL`；重载取址须 `cast` 到具体 `function` 类型消歧；调用参数/返回类型结构式精确匹配，无隐式转换；`--ir` 显示 `lea, func:<name>` 与 `call.indirect(...)`；`--target=8086-rom` 显式报错拒绝 |
-| 外部数据符号全局项（ADR-0047，**目标态，TC-0162 待实现**） | `IRGlobal` 增加平台无关字段 `int is_extern`（`0` 本单元定义，`1` 外部引用）与预留 `int is_readonly`（v1 固定 0）；`irgen` 对 `extern let` 只产生普通全局引用（`IRV_GLOBAL` + 读/写/地址），不生成存储分配、不编码汇编宽度/伪指令/`__imp_`；常量折叠与优化不得假定 `is_extern == 1` 初值为 0 或跨调用不变；后端仅对**实际被引用**的外部符号发射外部声明（MASM `EXTERN <name>:BYTE/WORD/DWORD/QWORD`（聚合用 `BYTE` 配 `lea` 取址），ELF64 发射 `extern <name>` 走 RIP-relative），原名发射不改名；8086-rom 编译期报 `extern let is not supported on the 8086-rom target` |
+| 外部数据符号全局项（ADR-0047，**TC-0162 实施中**） | `IRGlobal` 增加平台无关字段 `int is_extern`（`0` 本单元定义，`1` 外部引用）与预留 `int is_readonly`（v1 固定 0）；既有 `is_external` 字段保留表示「不分配本单元存储」（`extern let` 同时置 `is_external = 1` 复用存储豁免，凭 `is_extern` 区分走原始链接名与按需发射），`irgen` 对 `extern let` 只产生普通全局引用（`IRV_GLOBAL` + 读/写/地址），不生成存储分配、不编码汇编宽度/伪指令/`__imp_`；常量折叠与优化不得假定 `is_extern == 1` 初值为 0 或跨调用不变；后端仅对**实际被引用**的外部符号发射外部声明（MASM `EXTERN <name>:BYTE/WORD/DWORD/QWORD`（聚合用 `BYTE` 配 `lea` 取址），ELF64 发射 `extern <name>` 走 RIP-relative），原名发射不改名；8086-rom 编译期报 `extern let is not supported on the 8086-rom target` |
 
 机器可读定义见 `src/ir/ir.h`。
 
@@ -157,7 +157,7 @@ Linux 分类器遵循当前语言类型布局：每个八字节按字段递归�
 | 变量真实地址对齐（BUG-062，x86-64） | 对 `align_of(T) = A`（A ∈ {1,2,4,8,16}）的 struct/class：C11 局部栈槽（`slot_add`/`slot_add_reusable`，A=16 不复用 8 对齐 pool）与 L2 `add_local_ex` 在分配前按 A 对齐栈偏移（依赖序言后 `rbp ≡ 0 mod 16`）；全局 struct/struct 数组在 `.data` 与 BSS 符号标签前发射数据段对齐伪指令（MASM/Tatum `ALIGN A`，仅 A ≥ 2 时输出，GAS 后端对应数据对齐指令）；由 `size_of` 为 `total_align` 整数倍保证数组元素与（非 packed）嵌套字段地址满足 `% A == 0`；`new` 堆对象依赖 `malloc` 16 字节对齐。8086-rom 只保证布局元数据一致，不承诺 16 位存储地址对齐；N > 16 不在 v1 |
 | L2 内部编码 | `AST_STRUCT_DECL` 的 `sp.flags`：bits 0..1 `layout_mode`、bit 2 `must_use`、bits 3..4 `vis`、bits 5..6 函数 `naked`/`interrupt`、bit 7 `is_cls` 不变；bits 8..10 存 `align_code`（0=无，1..5 对应 1/2/4/8/16）。所有 struct `flags` 读取点按掩码取位，`mono_inst_struct` 经 `flags` 克隆继承 `align_code` |
 
-**外部数据符号声明契约（ADR-0047，Accepted，目标态：TC-0162 S1+S4 同卡实现，当前代码未支持）**：
+**外部数据符号声明契约（ADR-0047，Accepted，TC-0162 S1+S4 同卡实施中，代码尚未交付）**：
 
 - 语法：`[export | public] extern let name: type;`（S1 不新增属性）。只允许顶层，函数内报 `extern let is only allowed at top level`；禁止 `= expr`（报 `extern let cannot have an initializer`）；必须写 `: type`，且类型大小/对齐在本单元可计算。
 - 名称与冲突：保留原始链接名（不追加模块前缀、不受 `mangle_global` 改名），可见性沿用模块规则；同一单元/跨模块同名同类型幂等去重，同名不同类型或与定义性 `let` 同名报重复定义/类型冲突诊断。
@@ -198,7 +198,7 @@ Linux 分类器遵循当前语言类型布局：每个八字节按字段递归�
 | 变体 | 词法/语法/语义（符号、类型、重载、模块可见性）/内联汇编五类，文案片段被 `compile_error` 用例断言；行号可用时断言里带上 `文件名:行:` |
 | 分配器契约诊断（ADR-0034 / ADR-0035） | 已实现（第一/第二/第三刀，文案被 `tests/allocator/` 断言）：缺实现或签名不匹配 `type '<T>' does not implement trait '<Trait>': missing '<method>' with matching signature`；trait 方法带函数体 `trait method cannot have a body`；trait 名当类型 `trait '<Name>' cannot be used as a type`；重复 trait 声明 `duplicate trait '<Name>'`；非法的 trait 约束标注 `expected trait name after ':'`；未显式传入分配器却调用需分配的 `alloc` 层泛型 API `cannot infer type arguments for generic function`。`match` 模式匹配诊断（ADR-0038 / TC-0127）已实现（文案见 §5 类型布局表 `match` 行，被 `tests/generics/err_match_*` 断言）；未实现：`Result(T,E)` 迁移相关诊断与 `?` 传播诊断；freestanding 下未定义/未 `extern` 声明分配器沿用 ADR-0027 文案（含 `malloc`/`free` 关键词）至迁移 ADR 改变语义 |
 | 布局属性诊断（ADR-0049 / TC-0161） | 已实现，双前端同一文案片段：`align attribute requires N to be a power of two between 1 and 16`（N=0、非 2 的幂、N>16、负数、浮点或标识符等非 N 整数字面量）；`align attribute must precede a struct or class`（`#[align(N)]` 修饰 function/extern/let/enum/type/module 等非 struct/class 目标）；`layout attribute must precede a struct or class`（`#[packed]` 或 `#[layout(...)]` 挂错目标，沿用既有文案）；未知属性仍为 `unknown attribute '<name>'` |
-| `extern let` 诊断（ADR-0047，目标态，TC-0162 实现） | 函数内局部声明：`extern let is only allowed at top level`；带初始化式：`extern let cannot have an initializer`；`unsafe` 外读写/取址：`accessing extern variable '<name>' requires an unsafe block or function`；8086-rom 目标：`extern let is not supported on the 8086-rom target`；同名类型冲突/与定义 `let` 冲突复用重复定义诊断并在 TC-0162 测试断言中锁定具体文案 |
+| `extern let` 诊断（ADR-0047，TC-0162 实施中） | 函数内局部声明：`extern let is only allowed at top level`；带初始化式：`extern let cannot have an initializer`；`unsafe` 外读写/取址：`accessing extern variable '<name>' requires an unsafe block or function`；8086-rom 目标：`extern let is not supported on the 8086-rom target`；同名类型冲突：`conflicting types for extern variable '<name>'`；与定义 `let` 同名：`duplicate global variable '<name>'`（TC-0162 测试断言逐字锁定） |
 | 禁止 | 裸数字错误码；"error" 之后无定位信息；把警告当错误静默降级 |
 
 样例行：
