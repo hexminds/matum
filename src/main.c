@@ -34,6 +34,24 @@ static int main_check_len(const char *src, size_t cap, const char *what, const c
  * 超限走诊断或跳过候选，禁止 snprintf 静默截断。 */
 #define MAIN_PATH_MAX 2048
 
+/* BUG-051 / TC-0151：Win32 ANSI 文件/进程 API 受 MAX_PATH（260 字符）约束，main 的
+ * 2048 字节只是防截断上限而非可用路径承诺。仅在 OS 调用失败后按长度追加提示，不在
+ * 调用前按 260 预拒绝（Linux PATH_MAX 4096，开启长路径的 Windows 260+ 合法）。 */
+#define MAIN_WIN_MAX_PATH 260
+
+static void path_failure_hint(const char *path) {
+    if (!path)
+        return;
+    size_t len = strlen(path);
+    if (len < MAIN_WIN_MAX_PATH)
+        return;
+    fprintf(stderr,
+            "hint: path is %zu bytes; Windows cannot open paths over 260 characters "
+            "unless long-path support is enabled (LongPathsEnabled); enable it or "
+            "use a shorter path\n",
+            len);
+}
+
 /* 路径列表（-L / MATUM_LIB_PATH）整表上限保持既有 4096 容量，单项仍受 MAIN_PATH_MAX 约束。 */
 #define MAIN_PATH_LIST_MAX 4096
 
@@ -581,6 +599,7 @@ static int parse_lib_config(const char *config_path) {
     char *text = read_file(config_path);
     if (!text) {
         fprintf(stderr, "error: cannot read config file '%s'\n", config_path);
+        path_failure_hint(config_path);
         return 0;
     }
     char base_dir[MAIN_PATH_MAX];
@@ -687,8 +706,10 @@ static int read_config_registry_root(const char *config_path, char *out,
         return -1;
     }
     char *text = read_file(config_path);
-    if (!text)
+    if (!text) {
+        path_failure_hint(config_path);
         return 0;
+    }
 
     directory_of(config_path, base_dir, sizeof(base_dir));
 
@@ -1419,6 +1440,7 @@ int main(int argc, char **argv) {
     if (!have_pkg_manifest) {
         source = read_file(input_file);
         if (!source) {
+            path_failure_hint(input_file);
             return 1;
         }
     }
@@ -1449,6 +1471,7 @@ int main(int argc, char **argv) {
             char *p_src = read_file(p);
             if (!p_src) {
                 fprintf(stderr, "error: cannot read prelude file '%s'\n", p);
+                path_failure_hint(p);
                 for (int j = 0; j < prelude_count; j++) ast_free(prelude[j].ast);
                 free(source);
                 return 1;
@@ -1543,6 +1566,7 @@ int main(int argc, char **argv) {
             snprintf(mtmi_path, sizeof(mtmi_path), "%s/%s.mtmi", out_dir, unit->name);
             if (!write_file(mtmi_path, unit->mtmi_text ? unit->mtmi_text : "")) {
                 fprintf(stderr, "error: failed to write interface file '%s'\n", mtmi_path);
+                path_failure_hint(mtmi_path);
                 build_ok = 0;
                 break;
             }
@@ -1590,6 +1614,7 @@ int main(int argc, char **argv) {
             snprintf(asm_paths[u], asm_need + 1, "%s/%s%s", out_dir, unit->name, asm_ext);
             if (!write_file(asm_paths[u], u_asm)) {
                 fprintf(stderr, "error: failed to write assembly file '%s'\n", asm_paths[u]);
+                path_failure_hint(asm_paths[u]);
                 free(u_asm);
                 build_ok = 0;
                 break;
@@ -1601,6 +1626,7 @@ int main(int argc, char **argv) {
             const char *exe_name = output_exe ? output_exe : pkg_default_exe;
             if (platform_assemble_link_many((const char **)asm_paths, pkg_build.count, exe_name) != 0) {
                 fprintf(stderr, "error: compilation failed\n");
+                path_failure_hint(exe_name);
                 build_ok = 0;
             }
         }
@@ -1725,6 +1751,7 @@ int main(int argc, char **argv) {
 
     if (!write_file(output_asm, asm_code)) {
         fprintf(stderr, "error: failed to write assembly file '%s'\n", output_asm);
+        path_failure_hint(output_asm);
         return 1;
     }
 
@@ -1739,6 +1766,7 @@ int main(int argc, char **argv) {
         const char *bin_name = output_exe ? output_exe : default_bin_file;
         if (rom8086_assemble(output_asm, bin_name) != 0) {
             fprintf(stderr, "error: ROM assembly failed\n");
+            path_failure_hint(bin_name);
             return 1;
         }
         if (g_verbose)
@@ -1755,12 +1783,14 @@ int main(int argc, char **argv) {
         }
         if (platform_assemble_win64_tatum(output_asm, obj_file) != 0) {
             fprintf(stderr, "error: freestanding assembly failed\n");
+            path_failure_hint(obj_file);
             return 1;
         }
         int link_result = platform_link_static_kex(obj_file, out);
         remove(obj_file);
         if (link_result != 0) {
             fprintf(stderr, "error: Tatum static KEX link failed (exit code %d)\n", link_result);
+            path_failure_hint(out);
             return 1;
         }
     } else if (target_freestanding) {
@@ -1768,6 +1798,7 @@ int main(int argc, char **argv) {
         if ((win64_tatum ? platform_assemble_win64_tatum(output_asm, obj_name) :
              platform_assemble_freestanding(output_asm, obj_name)) != 0) {
             fprintf(stderr, "error: freestanding assembly failed\n");
+            path_failure_hint(obj_name);
             return 1;
         }
         if (g_verbose)
@@ -1778,6 +1809,7 @@ int main(int argc, char **argv) {
 
         if (ret != 0) {
             fprintf(stderr, "error: compilation failed (exit code %d)\n", ret);
+            path_failure_hint(exe_name);
             return 1;
         }
 

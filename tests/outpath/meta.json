@@ -1,11 +1,11 @@
 {
   "zh-Hans-CN": {
     "name": "构建产物输出路径",
-    "description": "验证 -o / -c 显式输出路径、默认派生产物路径（汇编 / ROM / KEX / 目标文件 / 包接口文件）与平台层默认 exe 名 / MASM 临时目录超过 2047 字节时给出显式诊断，不再静默截断或越界写入（BUG-049 / TC-0149，BUG-050 / TC-0150）"
+    "description": "验证 -o / -c 显式输出路径、默认派生产物路径（汇编 / ROM / KEX / 目标文件 / 包接口文件）与平台层默认 exe 名 / MASM 临时目录超过 2047 字节时给出显式诊断，不再静默截断或越界写入（BUG-049 / TC-0149，BUG-050 / TC-0150）；并验证 260–2047 字节路径在 OS 打开/写入/链接失败时追加 Windows MAX_PATH 提示、短路径失败不提示（BUG-051 / TC-0151）"
   },
   "en": {
     "name": "Build Output Paths",
-    "description": "Verifies explicit -o / -c output paths, derived default artifact paths (assembly / ROM / KEX / object / package interface) and platform-derived default exe name / MASM temporary directory report explicit diagnostics above 2047 bytes instead of silently truncating or overflowing (BUG-049 / TC-0149, BUG-050 / TC-0150)"
+    "description": "Verifies explicit -o / -c output paths, derived default artifact paths (assembly / ROM / KEX / object / package interface) and platform-derived default exe name / MASM temporary directory report explicit diagnostics above 2047 bytes instead of silently truncating or overflowing (BUG-049 / TC-0149, BUG-050 / TC-0150); also verifies 260-2047 byte paths append a Windows MAX_PATH hint after OS open/write/link failures while short-path failures print no hint (BUG-051 / TC-0151)"
   },
   "order": 37
 }

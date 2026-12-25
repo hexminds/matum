@@ -90,15 +90,28 @@ function Invoke-OutpathCase {
         [hashtable]$Result,
         [string]$Name,
         [string[]]$CliArgs,
-        [string]$ExpectFragment
+        [string[]]$ExpectFragment,
+        [string[]]$RejectFragment = @()
     )
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $raw = & $Compiler @CliArgs 2>&1
     $exit = $LASTEXITCODE
     $sw.Stop()
     $actual = ((@($raw) | ForEach-Object { "$_" }) -join "`n").Trim()
-    $pass = ($exit -ne 0 -and $actual.Contains($ExpectFragment))
-    Add-OutpathResult -Result $Result -Name $Name -Expected $ExpectFragment `
+    $fragmentsOk = $true
+    foreach ($frag in $ExpectFragment) {
+        if (-not $actual.Contains($frag)) { $fragmentsOk = $false }
+    }
+    $rejectedOk = $true
+    foreach ($frag in $RejectFragment) {
+        if ($actual.Contains($frag)) { $rejectedOk = $false }
+    }
+    $pass = ($exit -ne 0 -and $fragmentsOk -and $rejectedOk)
+    $expectedText = (@($ExpectFragment) -join " + ")
+    if (@($RejectFragment).Count -gt 0) {
+        $expectedText += " (reject: " + (@($RejectFragment) -join ", ") + ")"
+    }
+    Add-OutpathResult -Result $Result -Name $Name -Expected $expectedText `
         -Actual ("exit=$exit; " + $actual) -Pass $pass -DurationMs $sw.ElapsedMilliseconds `
         -Command ("matumc " + ($CliArgs -join " "))
 }
@@ -157,5 +170,51 @@ if ($isWinOs) {
         -CliArgs @("-c", $dummyAsm, "-o", $longOut, $hello) `
         -ExpectFragment "error: temporary MASM working directory path is too long ("
 }
+
+# BUG-051 / TC-0151: Windows ANSI path limit (260 chars). Paths in the
+# 260..2047-byte window pass main.c length checks and fail at the OS call; the
+# failure point appends a hint line. No pre-rejection before the OS call, and
+# short-path failures must not print the hint.
+$hello151 = Join-Path $RootDir "tests\basics\HelloWorld.mtm"
+$shortAsm151 = Join-Path $RootDir "build\_outpath_tc0151_short.asm"
+$longDir300 = "w" * 300
+$hintTail = "; Windows cannot open paths over 260 characters unless long-path support is enabled (LongPathsEnabled); enable it or use a shorter path"
+
+# Input open failure: 300-byte nonexistent input, short -c so no default
+# artifact derivation masks the read failure.
+Invoke-OutpathCase -Result $result -Name "outpath/tc0151_input_open_fail_hint" `
+    -CliArgs @("-S", "-c", $shortAsm151, ("p" * 300)) `
+    -ExpectFragment @("error: cannot open file", ("hint: path is 300 bytes" + $hintTail))
+
+# Assembly write failure: 308-byte nonexistent -c output path.
+Invoke-OutpathCase -Result $result -Name "outpath/tc0151_assembly_write_fail_hint" `
+    -CliArgs @("-S", "-c", ($longDir300 + "/out.asm"), $hello151) `
+    -ExpectFragment @("error: failed to write assembly file", "hint: path is 308 bytes" + $hintTail)
+
+# Package build: first unit "app" gives "<300>/app.mtmi" = 309 bytes.
+$longPkgC151 = $longDir300 + "/out.asm"
+$longPkgO151 = $longDir300 + "/out.exe"
+Invoke-OutpathCase -Result $result -Name "outpath/tc0151_package_interface_write_fail_hint" `
+    -CliArgs @("--manifest", $pkgManifest, "-c", $longPkgC151, "-o", $longPkgO151) `
+    -ExpectFragment @("error: failed to write interface file", "hint: path is 309 bytes" + $hintTail)
+
+# Config read failure: 300-byte stem + ".json" = 305 bytes.
+Invoke-OutpathCase -Result $result -Name "outpath/tc0151_config_read_fail_hint" `
+    -CliArgs @("--config", (("j" * 300) + ".json"), "-S", "-c", $shortAsm151, $hello151) `
+    -ExpectFragment @("error: cannot read config file", "hint: path is 305 bytes" + $hintTail)
+
+# Linker output failure: assembly is written to build/, the 308-byte exe path
+# cannot be opened by the assembler/linker step, and the link failure branch
+# hints on the output path.
+$dummyAsm151 = Join-Path $RootDir "build\_outpath_tc0151_dummy.asm"
+Invoke-OutpathCase -Result $result -Name "outpath/tc0151_link_output_fail_hint" `
+    -CliArgs @("-c", $dummyAsm151, "-o", ($longDir300 + "/out.exe"), $hello151) `
+    -ExpectFragment @("error: compilation failed", "hint: path is 308 bytes" + $hintTail)
+
+# Negative control: a short-path write failure must not print the hint.
+Invoke-OutpathCase -Result $result -Name "outpath/tc0151_short_path_failure_no_hint" `
+    -CliArgs @("-S", "-c", "zz_no_such_dir_tc0151/out.asm", $hello151) `
+    -ExpectFragment @("error: failed to write assembly file") `
+    -RejectFragment @("hint:")
 
 return $result

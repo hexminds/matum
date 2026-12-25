@@ -903,11 +903,45 @@
 
 ---
 
+### BUG-051 Windows 上 260–2047 字节路径在 OS 失败点无可操作提示
+
+- **发现时间**：2026-12-25T15:24:00+08:00
+- **位置**：`src/main.c` 的文件/链接失败分支（`read_file` / `write_file` /
+  `parse_lib_config` / `read_config_registry_root` / prelude / 包构建 / 各平台链接调用）；
+  相关根因在 `src/platform/windows/*.c` 使用 ANSI 文件与进程 API（`fopen` /
+  `MoveFileExA` / `FindFirstFileA` / `CreateProcessA` / `_access`），受 Win32
+  `MAX_PATH`（260 字符）约束。
+- **现象**：`main.c` 的 2048 字节检长通过后，260–2047 字节的路径落到 Windows OS 调用
+  会失败，但 stderr 只有 `error: cannot open file '...'`、`error: failed to write
+  assembly file '...'` 或 `error: compilation failed (exit code N)`，用户无从判断是
+  路径超过 `MAX_PATH`。实测 `-S -c <300 字节目录>/out.asm`、`--config <300 字节>.json`、
+  `-o <300 字节目录>/out.exe` 均无任何长度提示。
+- **判定**：**代码缺陷（诊断可操作性缺口，非截断/越界）**。`MAIN_PATH_MAX 2048` 是
+  防截断的安全上限，不是 Windows 可用路径承诺；`docs/09-operations.md` 与 RISK-26 已
+  记录本机为何无法构造 2048 字节真实目录。
+- **影响**：低。只影响 260–2047 字节路径失败时的可诊断性，不影响短路径与退出码。
+- **建议修法（方案 A，已由 TC-0151 实施）**：不在调用前按 260 预拒绝（Linux
+  `PATH_MAX` 4096、开启长路径的 Windows 260+ 合法）；在 `main.c` 的 OS 打开/写入/
+  链接失败分支、路径长度 ≥ 260 时追加一行
+  `hint: path is N bytes; Windows cannot open paths over 260 characters unless
+  long-path support is enabled (LongPathsEnabled); enable it or use a shorter path`。
+  端到端 >260 支持（平台层宽 API + `\\?\`，方案 C）未做，另开卡。
+- **状态**：`Fixed`（2026-12-25T15:34:00+08:00，TC-0151）
+  - `src/main.c` 新增 `path_failure_hint(path)`（`MAIN_WIN_MAX_PATH 260`，纯长度判断，
+    无平台 `#ifdef`）；接入读失败（config / registry config / 输入源 / prelude）、
+    写失败（包 `.mtmi` / 包汇编 / 单文件汇编）与平台失败（ROM / KEX 汇编与链接 /
+    freestanding / 普通链接 / 包链接）分支。
+  - 回归：`tests/outpath/test.ps1` 新增 6 条（`tc0151_*`，含短路径不提示反例）；
+    红 10/15（5 failed）→ 绿 15/15；受影响套件与 `verify.ps1` 见 SESSION-20261225-16。
+- **关联**：TC-0151、FR-24、ADR-0006、RISK-26
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
