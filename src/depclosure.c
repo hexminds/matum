@@ -35,7 +35,21 @@
 #define CL_PATH_MAX 2048
 #define CL_KEY_MAX 1024
 #define CL_ID_MAX 256
-#define CL_VER_MAX 128
+#define CL_VER_MAX 1024 /* BUG-046：与 CL_KEY_MAX 同量级；超限走诊断，禁止静默截断 */
+
+/* 版本串检长写入（BUG-046）：超限经 diag_error 报错并返回 0，成功返回 1。 */
+static int cl_copy_version(char *dst, size_t cap, const char *src, const char *label,
+                           const char *path, int line) {
+    size_t len = strlen(src);
+    if (len >= cap) {
+        diag_error(path, line, 0,
+                   "version string for '%s' is too long (%zu bytes, limit %zu bytes)", label,
+                   len, cap - 1);
+        return 0;
+    }
+    memcpy(dst, src, len + 1);
+    return 1;
+}
 
 /* 闭包中的一个包实例。identity 是 D1 的「包身份」，id 是输出用的包 id
  * （有清单时等于清单 id，否则是 spec 的目标串），key 是实例去重键。 */
@@ -453,7 +467,14 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
         members[0]->version_req && strcmp(members[0]->version_req, "*") != 0 &&
         li < 0) {
         /* 精确版本直接交给获取层，保留缺失源目录的既有诊断。 */
-        snprintf(version, sizeof(version), "%s", members[0]->version_req);
+        if (!cl_copy_version(version, sizeof(version), members[0]->version_req,
+                             g->package_id, layer[g->members[0]].origin_path,
+                             layer[g->members[0]].origin_line)) {
+            free(members);
+            free(origins);
+            ctx->ok = 0;
+            return;
+        }
         snprintf(checksum, sizeof(checksum), "-");
         solved = 1;
     } else {
@@ -478,7 +499,14 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
 
     /* 定位源码树并读清单（有清单则身份以清单为准，D4 强校验）。 */
     char pkg_dir[CL_PATH_MAX];
-    snprintf(pkg_dir, sizeof(pkg_dir), "%s/%s/%s", ctx->regroot, g->package_id, version);
+    int pdir_n = snprintf(pkg_dir, sizeof(pkg_dir), "%s/%s/%s", ctx->regroot, g->package_id,
+                          version);
+    if (pdir_n < 0 || (size_t)pdir_n >= sizeof(pkg_dir)) {
+        diag_error(first->origin_path, first->origin_line, 0,
+                   "package path for '%s' is too long", g->package_id);
+        ctx->ok = 0;
+        return;
+    }
     char pm_path[CL_PATH_MAX];
     Manifest pm;
     int has_manifest = cl_load_manifest(pkg_dir, pm_path, sizeof(pm_path), &pm);
@@ -605,7 +633,12 @@ static void cl_handle_path(Ctx *ctx, ClPending *p) {
         snprintf(id, sizeof(id), "%s", pm.id);
         snprintf(identity, sizeof(identity), "id:%s", pm.id);
         snprintf(key, sizeof(key), "id:%s@%s", pm.id, full);
-        snprintf(version, sizeof(version), "%s", pm.version);
+        if (!cl_copy_version(version, sizeof(version), pm.version, pm.id, pm_path,
+                             pm.version_line)) {
+            ctx->ok = 0;
+            manifest_free(&pm);
+            return;
+        }
     } else {
         snprintf(id, sizeof(id), "%s", p->spec.path);
         snprintf(identity, sizeof(identity), "spec:%s", src_key);
@@ -687,12 +720,22 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
         snprintf(commit, sizeof(commit), "%s", p->spec.rev);
 
     char version[CL_VER_MAX];
-    if (p->spec.rev)
-        snprintf(version, sizeof(version), "%s", p->spec.rev);
-    else if (li >= 0)
-        snprintf(version, sizeof(version), "%s", ctx->lf->packages[li].version);
-    else
-        snprintf(version, sizeof(version), "-");
+    const char *ver_label = p->spec.url ? p->spec.url : p->origin_alias;
+    if (p->spec.rev) {
+        if (!cl_copy_version(version, sizeof(version), p->spec.rev, ver_label,
+                             p->origin_path, p->origin_line)) {
+            ctx->ok = 0;
+            return;
+        }
+    } else if (li >= 0) {
+        if (!cl_copy_version(version, sizeof(version), ctx->lf->packages[li].version,
+                             ver_label, ctx->lock_path, ctx->lf->packages[li].line)) {
+            ctx->ok = 0;
+            return;
+        }
+    } else {
+        memcpy(version, "-", 2);
+    }
 
     char checksum[80];
     if (li >= 0)
@@ -747,8 +790,13 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
         snprintf(id, sizeof(id), "%s", pm.id);
         snprintf(identity, sizeof(identity), "id:%s", pm.id);
         snprintf(key, sizeof(key), "id:%s@%s", pm.id, pkg_dir);
-        if (pm.version)
-            snprintf(version, sizeof(version), "%s", pm.version);
+        if (pm.version &&
+            !cl_copy_version(version, sizeof(version), pm.version, pm.id, pm_path,
+                             pm.version_line)) {
+            ctx->ok = 0;
+            manifest_free(&pm);
+            return;
+        }
     } else {
         snprintf(id, sizeof(id), "%s", p->spec.url);
         snprintf(identity, sizeof(identity), "spec:%s", src_key);

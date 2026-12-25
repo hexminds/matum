@@ -24,6 +24,20 @@
 #define RESOLVE_PATH_MAX 2048
 #define RESOLVE_KEY_MAX 1024
 
+/* 版本串检长写入输出缓冲（BUG-046）：超限经 diag_error 报错并返回 0，禁止静默截断。 */
+static int write_version_out(const char *package_id, const DepOrigin *origin, const char *ver,
+                             char *out, size_t cap) {
+    size_t len = strlen(ver);
+    if (len >= cap) {
+        diag_error(origin->path, origin->line, 0,
+                   "version string for '%s' is too long (%zu bytes, limit %zu bytes)",
+                   package_id, len, cap - 1);
+        return 0;
+    }
+    memcpy(out, ver, len + 1);
+    return 1;
+}
+
 /* ---- 锁查找 ----------------------------------------------------------------- */
 
 /* 重复 source 的统一诊断（与 depverify.c 的 ADR-0019 D4 口径一致）。 */
@@ -331,7 +345,8 @@ int resolve_solve_registry(const char *package_id, DepSpec *const *members,
                     return 0;
                 }
             }
-            snprintf(out_version, version_cap, "%s", lv);
+            if (!write_version_out(package_id, first, lv, out_version, version_cap))
+                return 0;
             snprintf(out_checksum, checksum_cap, "%s", lf->packages[li].checksum);
             return 1;
         }
@@ -400,7 +415,11 @@ int resolve_solve_registry(const char *package_id, DepSpec *const *members,
     }
 
     const char *chosen = cand.items[best].name;
-    snprintf(out_version, version_cap, "%s", chosen);
+    if (!write_version_out(package_id, first, chosen, out_version, version_cap)) {
+        str_list_free(&visible);
+        candidates_free(&cand);
+        return 0;
+    }
 
     /* 无锁求解路径的 checksum 按 ADR-0019 D3 口径复算源树摘要。 */
     char vdir[RESOLVE_PATH_MAX];

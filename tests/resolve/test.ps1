@@ -34,6 +34,9 @@ $sumLibPath = "sha256:f25625c7aac2e0452cd7d15e9dca021738451857c1596ce55a1e40317b
 
 $reg = "tests/resolve/registry"
 
+# BUG-046 / TC-0145：308 字节锁版本（> 旧 CL_VER_MAX=128）必须完整回显；超过 1023 字节走诊断。
+$longLockVer = "1.0.0-0a" + ("0" * 300)
+
 # --- 错误路径：共享 runner 的 compile_error 断言（stderr 诊断字面量子串匹配）
 # 素材行号固定：dependencies 在第 5 行（见 tests/resolve/*.toml 的统一头部）。
 $TestCases = @(
@@ -154,6 +157,21 @@ $TestCases = @(
         CompilerArgs = @("--manifest", "tests/resolve/sl10_long_prerelease.toml", "--resolve", "--registry", $reg)
         ExpectErrors = "tests/resolve/sl10_long_prerelease.toml:5: error: no candidate version for 'acme.preord4' satisfies '>=1.0.0-100"
     }
+    # --- BUG-046 / TC-0145：超长版本不得静默截断；超过缓冲上限必须诊断 ---
+    @{
+        Name     = "resolve/bug046_overlong_lock_version"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/bug046_overlong_lock_version.toml", "--resolve", "--registry", $reg, "--lock", "tests/resolve/bug046_overlong_lock_version.lock")
+        ExpectErrors = "tests/resolve/bug046_overlong_lock_version.toml:5: error: version string for 'acme.json' is too long (1108 bytes, limit 1023 bytes)"
+    }
+    @{
+        Name     = "resolve/bug046_long_manifest_version"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/bug046_long_manifest_root.toml", "--resolve", "--registry", $reg)
+        ExpectErrors = "tests/resolve/bug046_longver_pkg/matum.toml:4: error: version string for 'acme.longver' is too long (1108 bytes, limit 1023 bytes)"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Resolve"
@@ -235,6 +253,12 @@ $cliCases = @(
         Name         = "resolve/sl10_long_prerelease_accept"
         Args         = @("--manifest", "tests/resolve/sl10_long_prerelease_accept.toml", "--resolve", "--registry", $reg)
         ExpectOutput = "resolved=json id=acme.preord4 version=1.0.0-10 source=registry:acme.preord4 checksum=sha256:cf7abc51eae2453a9aeec34a21c9f4315975fd1a6e04d4fff4a01a9df42ec691`nresolved=1"
+    }
+    # --- BUG-046 / TC-0145：308 字节锁版本经 --resolve --lock 必须逐字节完整回显 ---
+    @{
+        Name         = "resolve/bug046_long_lock_version"
+        Args         = @("--manifest", "tests/resolve/bug046_long_lock_version.toml", "--resolve", "--registry", $reg, "--lock", "tests/resolve/bug046_long_lock_version.lock")
+        ExpectOutput = "resolved=json id=acme.json version=$longLockVer source=registry:acme.json checksum=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef`nresolved=1"
     }
 )
 

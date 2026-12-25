@@ -50,6 +50,7 @@
 | TC-0142 | Phase 1 SemVer 规范正确性与 ADR-0042 D8 候选诊断（SL-01～SL-04） | L2 | Done |
 | TC-0143 | Phase 2 求解器与锁写入稳健性（SL-05～SL-07） | L2 | Done |
 | TC-0144 | Phase 3 边界与持久化硬化（SL-09～SL-12） | L2 | Done |
+| TC-0145 | 修复 BUG-046 depclosure/resolve 版本串静默截断 | L2 | Done |
 
 ## T-16 分隔符切片依赖顺序
 
