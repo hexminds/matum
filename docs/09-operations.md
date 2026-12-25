@@ -1,10 +1,10 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.14
+version: 0.15
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-25
 source_of_truth: true
 ---
 
@@ -56,6 +56,7 @@ source_of_truth: true
 | 文档版本锁 | `python tools/doc_version.py --check` |
 | 文档站点生成 | `python tools/gen_docs_site.py`（产物在 `docs/site/`，不入库） |
 | 提示音 | `python tools/notify.py --type done`（`attention` / `fail`） |
+| 获取与校验依赖闭包 | `matumc --manifest <manifest.toml> --fetch` 获取并校验源树，缓存位于根项目；`matumc --manifest <manifest.toml> --verify-lock <matum.lock>` 只读检查已有源树清单和锁，不获取依赖。两者均可用 `--registry <dir>` 指定镜像 |
 | 依赖版本求解（只读，不写 `matum.lock`） | `matumc --manifest <manifest.toml> --resolve`（ADR-0042 三层求解与 ADR-0043 声明序 BFS 闭包；跨层冲突报错且不回溯，逐行 `resolved=<alias> id=... version=... source=... checksum=...`，见 `06-low-level-design.md` §7） |
 
 构建产物：使用 `python tools/build.py`（`CMakePresets.json`）时固定在 `build/debug/matumc[.exe]` 与 `build/release/matumc[.exe]`（Windows/Linux 统一 Ninja 单配置扁平布局）；使用旧版 `.\build.ps1` 时固定在 `build/matumc.exe`。测试报告写在 `tests/test_reports/{results.json,report.html}`（gitignore）。

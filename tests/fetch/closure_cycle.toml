@@ -1,0 +1,5 @@
+[package]
+name = "root"
+id = "demo.root"
+version = "1.0.0"
+dependencies = { a = "registry:acme.cyca@1.0.0", b = "registry:acme.cycb@1.0.0" }

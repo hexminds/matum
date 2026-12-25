@@ -430,7 +430,8 @@ static const char *git_err(int rc, char *out) {
  * `git clone`（不浅克隆、不执行脚本）→ `rev-parse` 校验 → `checkout` 落工作树
  * → 摘要 + 锁比对 → 写 SOURCE → `rename` 原子落盘。成功返回 1，失败报错返回 0。 */
 static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
-                         const LockFile *lf, const char *manifest_path) {
+                         const LockFile *lf, const char *manifest_path,
+                         char *resolved_commit) {
     char src_key[FETCH_KEY_MAX];
     if (!depspec_source_key(spec, src_key, sizeof(src_key))) {
         diag_error(manifest_path, d->line, 0,
@@ -497,6 +498,9 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
         }
         have_commit = 1;
     }
+
+    if (resolved_commit)
+        snprintf(resolved_commit, 41, "%s", commit);
 
     /* 4. 缓存键：git- + sha256("git:<url>\n<40 位 commit>") 前 16 位小写 hex。 */
     char seed[FETCH_KEY_MAX];
@@ -692,7 +696,7 @@ int fetch_deps(const Manifest *m, const LockFile *lf, const char *manifest_path,
             continue;
         }
         if (spec.scheme == DEPSPEC_GIT) {
-            if (!fetch_one_git(base, d, &spec, lf, manifest_path))
+            if (!fetch_one_git(base, d, &spec, lf, manifest_path, NULL))
                 ok = 0;
             depspec_free(&spec);
             continue;
@@ -760,4 +764,42 @@ int fetch_deps(const Manifest *m, const LockFile *lf, const char *manifest_path,
         depspec_free(&spec);
     }
     return ok;
+}
+
+/* 获取闭包中的单个已求解条目。缓存始终属于根项目，path 则相对于声明方。 */
+int fetch_closure_item(const DepSpec *spec, const char *version, const char *alias,
+                       const char *decl_path, int line, const char *root_path,
+                       const char *registry_root, const LockFile *lf, char *commit) {
+    char base[FETCH_PATH_MAX];
+    manifest_dir(root_path, base, sizeof(base));
+    char regroot[FETCH_PATH_MAX];
+    if (registry_root && *registry_root)
+        snprintf(regroot, sizeof(regroot), "%s", registry_root);
+    else
+        join_path(regroot, sizeof(regroot), base, "registry");
+    ManifestDep dep;
+    dep.alias = (char *)alias;
+    dep.spec = NULL;
+    dep.line = line;
+    DepSpec selected = *spec;
+    if (spec->scheme == DEPSPEC_REGISTRY) {
+        selected.version_req = (char *)version;
+        return fetch_one_registry(base, regroot, &dep, &selected, lf, decl_path);
+    }
+    if (spec->scheme == DEPSPEC_GIT)
+        return fetch_one_git(base, &dep, &selected, lf, decl_path, commit);
+    if (spec->scheme == DEPSPEC_PATH) {
+        /* 路径相对于声明方，不使用根项目缓存目录。 */
+        char raw[FETCH_PATH_MAX];
+        int n = snprintf(raw, sizeof(raw), "path:%s", spec->path);
+        if (n < 0 || (size_t)n >= sizeof(raw))
+            return 0;
+        dep.spec = raw;
+        Manifest one;
+        manifest_init(&one);
+        one.deps = &dep;
+        one.dep_count = 1;
+        return fetch_deps(&one, lf, decl_path, registry_root);
+    }
+    return 0;
 }

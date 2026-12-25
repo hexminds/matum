@@ -78,6 +78,42 @@ $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $R
 # --- 正例 + CLI 契约：被测对象是编译器自身输出，在本套件内断言。
 $cliCases = @(
     @{
+        Name = "depverify/closure_cross_root_cycle"
+        SkipCompiler = "l2_stage3"
+        Args = @("--manifest", "tests/fetch/closure_cycle.toml", "--verify-lock", "tests/depverify/closure/cycle.lock", "--registry", "tests/resolve/registry")
+        ExpectError = "circular dependency detected: acme.cyca -> acme.cycb -> acme.cyca"
+    }
+    @{
+        Name = "depverify/closure_version_mismatch"
+        SkipCompiler = "l2_stage3"
+        Args = @("--manifest", "tests/fetch/closure.toml", "--verify-lock", "tests/depverify/closure/registry_bad_version.lock", "--registry", "tests/resolve/registry")
+        ExpectError = "locked version '2.0.0' for 'acme.json' does not satisfy constraint '^1.2.3'"
+    }
+    @{
+        Name = "depverify/closure_registry"
+        SkipCompiler = "l2_stage3"
+        Args = @("--manifest", "tests/fetch/closure.toml", "--verify-lock", "tests/depverify/closure/registry.lock", "--registry", "tests/resolve/registry")
+        ExpectOutput = "dep=app source=registry:acme.app version=1.0.0`ndep=json source=registry:acme.json version=1.9.0`nverified=2"
+    }
+    @{
+        Name = "depverify/closure_ok"
+        SkipCompiler = "l2_stage3"
+        Args = @("--manifest", "tests/depverify/closure/matum.toml", "--verify-lock", "tests/depverify/closure/ok.lock")
+        ExpectOutput = "dep=app source=local:./app version=-`ndep=leaf source=local:../leaf version=-`nverified=2"
+    }
+    @{
+        Name = "depverify/closure_missing"
+        SkipCompiler = "l2_stage3"
+        Args = @("--manifest", "tests/depverify/closure/matum.toml", "--verify-lock", "tests/depverify/closure/missing.lock")
+        ExpectError = "dependency 'leaf' has no entry in the lock file (source 'local:../leaf')"
+    }
+    @{
+        Name = "depverify/closure_extra"
+        SkipCompiler = "l2_stage3"
+        Args = @("--manifest", "tests/depverify/closure/matum.toml", "--verify-lock", "tests/depverify/closure/extra.lock")
+        ExpectError = "lock entry 'local:other' is not required by the manifest"
+    }
+    @{
         Name         = "depverify/ok"
         Args         = @("--manifest", "tests/depverify/ok.toml",
                          "--verify-lock", "tests/depverify/ok.lock")

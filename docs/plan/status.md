@@ -1,10 +1,10 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.138
+version: 0.139
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-25
 source_of_truth: true
 ---
 
@@ -15,6 +15,12 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0139（2026-12-25）已接入 `--fetch` 与 `--verify-lock` 闭包。Windows 上设置 Tatum
+release/bin 到 PATH 后，`.\verify.ps1` 输出 **581/581**、`VERIFY OK`，退出码 0，
+含 x64_os 16/16。此前未设置该路径的一次验证为 565/565，x64_os 跳过。
+`.\bootstrap.ps1 -NoClean -Mode all` 退出码 0，L1 stage1/stage2 与 L2
+stage2/stage3 汇编固定点一致。新增闭包用例仅覆盖 C11 驱动层，L2 自举前端按设计跳过。
 
 | 项 | 值 |
 | --- | --- |

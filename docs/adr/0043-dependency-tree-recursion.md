@@ -1,10 +1,10 @@
 ---
 title: ADR-0043 依赖树递归（传递依赖闭包与逐层贪心求解）
 adr_id: ADR-0043
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-25
 source_of_truth: false
 ---
 
@@ -21,7 +21,7 @@ source_of_truth: false
 被依赖包自己的 `matum.toml` 从不被读取；`path:` / `git:` 依赖没有包身份（`--resolve` 的 `id`
 打印的是路径或 URL 原文）；锁校验的「多余条目」判定只对直接依赖成立。
 
-**实现进度**：TC-0138 已完成 `--resolve` 闭包；`--fetch` 与 `--verify-lock` 闭包仍待 TC-0139。
+**实现进度**：TC-0138 已完成 `--resolve` 闭包，TC-0139 实现 `--fetch` 与 `--verify-lock` 闭包。锁写入仍属非目标。
 
 ## 背景与问题
 

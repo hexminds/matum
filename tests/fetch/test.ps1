@@ -65,7 +65,65 @@ $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $R
 $treeSum = "sha256:c171ba76024282fb95a736e3bb3ade9c2b3a89da16865e67c6987ceed6a3af60"
 $singleSum = "sha256:a753b67c2b5c618c87fb544fcca325ccc77777132626e3f3214223c23123ac69"
 
+# 闭包获取使用临时项目，保证首次获取与缓存命中互相独立于工作区。
+$closureDir = Join-Path $result.WorkDir "closure"
+New-Item -ItemType Directory -Force -Path $closureDir | Out-Null
+$closureManifest = Join-Path $closureDir "matum.toml"
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot "closure.toml") -Destination $closureManifest
+$closureRegistry = Join-Path $RootDir "tests/resolve/registry"
+$closureAppSum = "sha256:6e8facf3207f41cda6e2a91453ec81ff64cd79e22d9da305e1fbcd9962b9ac52"
+$closureJsonSum = "sha256:17fc5f28c3bb907872446f0e5d51f42229b5322411d4439a4bf6de174d435501"
+# 独立按 ADR-0019 D3 计算仅含一个文件的夹具摘要。
+function Get-ClosureFixtureChecksum([string]$File) {
+    $bytes = [System.IO.File]::ReadAllBytes($File)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $fileHash = ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace("-", "").ToLowerInvariant()
+        $record = "matum.toml" + [char]0 + $bytes.Length + [char]0 + $fileHash + [char]10
+        $digest = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($record))
+        return "sha256:" + ([BitConverter]::ToString($digest)).Replace("-", "").ToLowerInvariant()
+    } finally { $sha.Dispose() }
+}
+$pathDir = Join-Path $result.WorkDir "closure-path"
+Copy-Item -LiteralPath (Join-Path $RootDir "tests/depverify/closure") -Destination $pathDir -Recurse
+$pathAppSum = Get-ClosureFixtureChecksum (Join-Path $pathDir "app/matum.toml")
+$pathLeafSum = Get-ClosureFixtureChecksum (Join-Path $pathDir "leaf/matum.toml")
+$cycleDir = Join-Path $result.WorkDir "closure-cycle"
+New-Item -ItemType Directory -Force -Path $cycleDir | Out-Null
+$cycleManifest = Join-Path $cycleDir "matum.toml"
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot "closure_cycle.toml") -Destination $cycleManifest
 $cliCases = @(
+    @{
+        Name = "fetch/closure_cross_root_cycle"
+        SkipCompiler = "l2_stage3"
+        Args = @("--manifest", $cycleManifest, "--fetch", "--registry", $closureRegistry)
+        ExpectError = "circular dependency detected: acme.cyca -> acme.cycb -> acme.cyca"
+    }
+    @{
+        Name = "fetch/closure_path"
+        SkipCompiler = "l2_stage3"
+        Args = @("--manifest", (Join-Path $pathDir "matum.toml"), "--fetch")
+        ExpectOutput = "fetched=app source=local:./app version=- checksum=$pathAppSum cache=- lock=none`nfetched=demo.app source=local:../leaf version=- checksum=$pathLeafSum cache=- lock=none"
+        UnchangedFile = (Join-Path $pathDir "ok.lock")
+    }
+    @{
+        Name = "fetch/closure_registry"
+        SkipCompiler = "l2_stage3"
+        Args = @("--manifest", $closureManifest, "--fetch", "--registry", $closureRegistry)
+        ExpectOutput = "fetched=app source=registry:acme.app version=1.0.0 checksum=$closureAppSum cache=.matum/deps/registry-00b0eb7ffea2789e lock=none`nfetched=acme.app source=registry:acme.json version=1.9.0 checksum=$closureJsonSum cache=.matum/deps/registry-8d97a475ad59d105 lock=none"
+    }
+    @{
+        Name = "fetch/closure_checksum_mismatch"
+        SkipCompiler = "l2_stage3"
+        Args = @("--manifest", $closureManifest, "--fetch", "--registry", $closureRegistry, "--lock", (Join-Path $RootDir "tests/fetch/closure_bad.lock"))
+        ExpectError = "checksum mismatch for 'registry:acme.json': expected 'sha256:0000000000000000000000000000000000000000000000000000000000000000', got '$closureJsonSum'"
+    }
+    @{
+        Name = "fetch/closure_cached"
+        SkipCompiler = "l2_stage3"
+        Args = @("--manifest", $closureManifest, "--fetch", "--registry", $closureRegistry)
+        ExpectOutput = "cached=app source=registry:acme.app version=1.0.0 checksum=$closureAppSum cache=.matum/deps/registry-00b0eb7ffea2789e lock=none`ncached=acme.app source=registry:acme.json version=1.9.0 checksum=$closureJsonSum cache=.matum/deps/registry-8d97a475ad59d105 lock=none"
+    }
     @{
         # path 依赖不进缓存、不带版本：version=- 与 cache=- 是 ADR-0020 D1 的显式声明
         Name         = "fetch/path"
@@ -98,9 +156,22 @@ $cliCases = @(
 
 $cliResults = @()
 foreach ($c in $cliCases) {
+    if ($c.ContainsKey("SkipCompiler") -and $Compiler -match $c.SkipCompiler) {
+        Write-Host "  $($c.Name) ... [SKIP] (compiler skipped: $($c.SkipCompiler))" -ForegroundColor DarkGray
+        continue
+    }
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $before = $null
+    if ($c.ContainsKey("UnchangedFile")) {
+        $before = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($c.UnchangedFile))
+    }
     $raw = & $Compiler @($c.Args) 2>&1
     $exit = $LASTEXITCODE
+    $unchanged = $true
+    if ($c.ContainsKey("UnchangedFile")) {
+        $unchanged = (Test-Path -LiteralPath $c.UnchangedFile) -and
+            ($before -eq [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($c.UnchangedFile)))
+    }
     $sw.Stop()
 
     $actual = (($raw | Out-String) -replace "`r`n", "`n").Trim()
@@ -111,6 +182,7 @@ foreach ($c in $cliCases) {
         $expect = ($c.ExpectOutput -replace '`n', "`n").Trim()
         $pass = ($exit -eq 0 -and $actual -eq $expect)
     }
+    $pass = $pass -and $unchanged
     if ($pass) { $result.Passed++ } else { $result.Failed++ }
     $result.Total++
 

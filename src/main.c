@@ -115,11 +115,11 @@ static void print_usage(const char *prog) {
     printf("              requires --manifest <file>, prints one line per dependency\n");
     printf("  --checksum <dir>      Print the source-tree checksum of a package root\n");
     printf("              (ADR-0019 D3); with no input file, print and exit\n");
-    printf("  --verify-lock <file>  Check matum.lock against the manifest entries,\n");
-    printf("              versions and source forms (ADR-0019 D4); requires --manifest\n");
-    printf("  --fetch               Resolve 'path:' dependencies in place and cache\n");
+    printf("  --verify-lock <file>  Check the dependency closure against matum.lock\n");
+    printf("              (ADR-0043 D7); requires --manifest, never fetches\n");
+    printf("  --fetch               Fetch the dependency closure, using paths in place\n");
     printf("              'registry:' and 'git:' sources under .matum/deps\n");
-    printf("              (ADR-0020 D1/D3/D4); requires --manifest\n");
+    printf("              (ADR-0020 / ADR-0043 D7); requires --manifest\n");
     printf("  --resolve             Resolve dependency versions (lock-first then\n");
     printf("              constraint intersection) and print results read-only\n");
     printf("              (ADR-0042 D3-D7); requires --manifest, never writes matum.lock\n");
@@ -817,7 +817,16 @@ int main(int argc, char **argv) {
                 manifest_free(&manifest);
                 return 1;
             }
-            int verify_ok = depverify_check(&manifest, &lock, manifest_file, verify_lock);
+            char verify_registry[1024];
+            verify_registry[0] = '\0';
+            if (registry_arg && *registry_arg)
+                snprintf(verify_registry, sizeof(verify_registry), "%s", registry_arg);
+            else if (getenv("MATUM_REGISTRY") && *getenv("MATUM_REGISTRY"))
+                snprintf(verify_registry, sizeof(verify_registry), "%s", getenv("MATUM_REGISTRY"));
+            else if (config_file)
+                read_config_registry_root(config_file, verify_registry, sizeof(verify_registry));
+            int verify_ok = depverify_check(&manifest, &lock, manifest_file, verify_lock,
+                                            verify_registry[0] ? verify_registry : NULL);
             lockfile_free(&lock);
             if (!verify_ok) {
                 manifest_free(&manifest);
@@ -848,8 +857,8 @@ int main(int argc, char **argv) {
                 read_config_registry_root(config_file, registry_root,
                                           sizeof(registry_root));
 
-            int fetch_ok = fetch_deps(&manifest, have_lock ? &lock : NULL, manifest_file,
-                                      registry_root[0] ? registry_root : NULL);
+            int fetch_ok = depclosure_fetch(&manifest, have_lock ? &lock : NULL, manifest_file,
+                                            registry_root[0] ? registry_root : NULL);
             if (have_lock)
                 lockfile_free(&lock);
             if (!fetch_ok) {

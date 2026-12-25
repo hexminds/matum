@@ -23,4 +23,8 @@
 int depclosure_resolve(const Manifest *root, const LockFile *lf, const char *manifest_path,
                         const char *registry_root);
 
+/* 获取闭包中的依赖，按声明序输出，不写锁。 */
+int depclosure_fetch(const Manifest *root, const LockFile *lf, const char *manifest_path,
+                     const char *registry_root);
+
 #endif /* MATUM_DEPCLOSURE_H */

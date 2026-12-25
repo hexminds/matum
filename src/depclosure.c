@@ -12,7 +12,7 @@
  *   D7 输出每包一行 resolved=<alias-or-id> id=<id> version=<v> source=<key> checksum=<c>，
  *      末尾 resolved=<n> 计闭包包数；只打印不落盘。
  *
- * 本卡只做 --resolve 的闭包化；--fetch / --verify-lock 的闭包化属 TC-0139，锁写入另开 ADR
+ * TC-0139 扩展 --fetch 闭包；--verify-lock 在 depverify.c 校验已有清单。锁写入另开 ADR
  * （ADR-0043 D9）。属 C 前端编译驱动层；自举前端不参与（ADR-0043 C6）。 */
 
 #include <stdio.h>
@@ -21,7 +21,9 @@
 
 #include "checksum.h"
 #include "depclosure.h"
+#include "depgraph.h"
 #include "depspec.h"
+#include "fetch.h"
 #include "manifest.h"
 #include "resolve.h"
 #include "semver.h"
@@ -78,6 +80,9 @@ typedef struct {
 typedef struct {
     const LockFile *lf;
     const char *regroot;
+    const char *root_path;
+    int fetching;
+    DepGraph graph;
     ClNodes nodes;
     ClPending *next;
     int next_count;
@@ -288,6 +293,32 @@ static void cl_cross_layer_conflict(Ctx *ctx, const ClNode *solved, const char *
 
 /* ---- 节点建立 --------------------------------------------------------------- */
 
+static int cl_add_edge(Ctx *ctx, const ClPending *p, int target) {
+    int *path = NULL, count = 0;
+    int result = depgraph_add(&ctx->graph, p->parent, target, ctx->nodes.count, &path, &count);
+    if (result < 0) {
+        ctx->ok = 0;
+        return 0;
+    }
+    if (result == 0) {
+        char text[CL_KEY_MAX];
+        size_t off = 0;
+        text[0] = '\0';
+        for (int i = 0; i < count; i++) {
+            int n = snprintf(text + off, sizeof(text) - off, "%s%s",
+                             i ? " -> " : "", ctx->nodes.items[path[i]].id);
+            if (n < 0 || (size_t)n >= sizeof(text) - off)
+                break;
+            off += (size_t)n;
+        }
+        diag_error(p->origin_path, p->origin_line, 0, "circular dependency detected: %s", text);
+        free(path);
+        ctx->ok = 0;
+        return 0;
+    }
+    return 1;
+}
+
 /* 校验并建立节点：环检测 → 同 id 多 source → 建节点。
  * 返回节点下标；失败返回 -1（诊断已报，ctx->ok 已清零）。 */
 static int cl_commit_node(Ctx *ctx, const ClPending *p, const char *key, const char *identity,
@@ -311,6 +342,11 @@ static int cl_commit_node(Ctx *ctx, const ClPending *p, const char *key, const c
         return -1;
     }
 
+    if (same >= 0) {
+        cl_add_edge(ctx, p, same);
+        return -2; /* 已展开的身份无需再次入队。 */
+    }
+
     ClNode node;
     memset(&node, 0, sizeof(node));
     snprintf(node.key, sizeof(node.key), "%s", key);
@@ -330,6 +366,8 @@ static int cl_commit_node(Ctx *ctx, const ClPending *p, const char *key, const c
         ctx->ok = 0;
         return -1;
     }
+    if (!cl_add_edge(ctx, p, idx))
+        return -1;
     return idx;
 }
 
@@ -370,7 +408,10 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
                 return;
             }
         }
-        return; /* 复用已解节点：版本、摘要、展开都已在更早的层完成 */
+        for (int i = 0; i < g->member_count; i++)
+            if (!cl_add_edge(ctx, &layer[g->members[i]], existing))
+                return;
+        return; /* 复用已解节点。 */
     }
 
     /* 同层求解：约束取交集（ADR-0042 D4）。 */
@@ -393,12 +434,40 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
         origins[i].alias = p->origin_alias;
     }
 
-    int solved = resolve_solve_registry(g->package_id, members, origins, n, ctx->lf,
-                                         ctx->regroot, version, sizeof(version), checksum,
-                                         sizeof(checksum));
+    if (ctx->fetching && n == 1 && members[0]->version_req &&
+        strcmp(members[0]->version_req, "*") == 0 && resolve_lock_find(ctx->lf, src_key) < 0) {
+        ClPending *first = &layer[g->members[0]];
+        fetch_closure_item(&first->spec, "*", first->origin_alias, first->origin_path,
+                           first->origin_line, ctx->root_path, ctx->regroot, ctx->lf, NULL);
+        free(members);
+        free(origins);
+        ctx->ok = 0;
+        return;
+    }
+    int solved;
+    if (ctx->fetching && n == 1 && !members[0]->has_range &&
+        members[0]->version_req && strcmp(members[0]->version_req, "*") != 0 &&
+        resolve_lock_find(ctx->lf, src_key) < 0) {
+        /* 精确版本直接交给获取层，保留缺失源目录的既有诊断。 */
+        snprintf(version, sizeof(version), "%s", members[0]->version_req);
+        snprintf(checksum, sizeof(checksum), "-");
+        solved = 1;
+    } else {
+        solved = resolve_solve_registry(g->package_id, members, origins, n, ctx->lf,
+                                        ctx->regroot, version, sizeof(version), checksum,
+                                        sizeof(checksum));
+    }
     free(members);
     free(origins);
     if (!solved) {
+        ctx->ok = 0;
+        return;
+    }
+
+    ClPending *first = &layer[g->members[0]];
+    if (ctx->fetching &&
+        !fetch_closure_item(&first->spec, version, first->origin_alias, first->origin_path,
+                            first->origin_line, ctx->root_path, ctx->regroot, ctx->lf, NULL)) {
         ctx->ok = 0;
         return;
     }
@@ -452,6 +521,12 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
             manifest_free(&pm);
         return;
     }
+    for (int i = 1; i < g->member_count; i++)
+        if (!cl_add_edge(ctx, &layer[g->members[i]], idx)) {
+            if (has_manifest)
+                manifest_free(&pm);
+            return;
+        }
     if (has_manifest) {
         if (!cl_push_pkg_deps(ctx, idx, &pm, pm_path))
             manifest_free(&pm);
@@ -523,6 +598,14 @@ static void cl_handle_path(Ctx *ctx, ClPending *p) {
             manifest_free(&pm);
         return;
     }
+    if (ctx->fetching &&
+        !fetch_closure_item(&p->spec, NULL, p->origin_alias, p->origin_path, p->origin_line,
+                            ctx->root_path, ctx->regroot, ctx->lf, NULL)) {
+        ctx->ok = 0;
+        if (has_manifest)
+            manifest_free(&pm);
+        return;
+    }
     if (has_manifest) {
         cl_push_pkg_deps(ctx, idx, &pm, pm_path);
         manifest_free(&pm);
@@ -537,10 +620,26 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
         return;
     }
 
+    for (int i = 0; i < ctx->nodes.count; i++) {
+        ClNode *existing = &ctx->nodes.items[i];
+        if (strcmp(existing->src_key, src_key) == 0) {
+            cl_commit_node(ctx, p, existing->key, existing->identity, existing->id,
+                           existing->src_key, existing->version, existing->checksum,
+                           existing->pkg_dir);
+            return;
+        }
+    }
+
     char commit[64];
     commit[0] = '\0';
+    if (ctx->fetching &&
+        !fetch_closure_item(&p->spec, NULL, p->origin_alias, p->origin_path, p->origin_line,
+                            ctx->root_path, ctx->regroot, ctx->lf, commit)) {
+        ctx->ok = 0;
+        return;
+    }
     int li = resolve_lock_find_git(ctx->lf, p->spec.url);
-    if (li >= 0) {
+    if (li >= 0 && !commit[0]) {
         const char *src = ctx->lf->packages[li].source;
         const char *hash = strchr(src + 4, '#');
         if (hash)
@@ -574,7 +673,9 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
         char cache_key[CL_KEY_MAX];
         snprintf(cache_key, sizeof(cache_key), "git-%.16s", key_hex);
         char cache_dir[CL_PATH_MAX];
-        snprintf(cache_dir, sizeof(cache_dir), "%s/.matum/deps/%s", p->base_dir, cache_key);
+        char cache_base[CL_PATH_MAX];
+        cl_manifest_dir(ctx->root_path, cache_base, sizeof(cache_base));
+        snprintf(cache_dir, sizeof(cache_dir), "%s/.matum/deps/%s", cache_base, cache_key);
         if (platform_path_kind(cache_dir) == 1)
             snprintf(pkg_dir, sizeof(pkg_dir), "%s", cache_dir);
     }
@@ -699,11 +800,13 @@ static void cl_process_layer(Ctx *ctx, ClPending *layer, int layer_count) {
 
 /* ---- 入口 ------------------------------------------------------------------- */
 
-int depclosure_resolve(const Manifest *root, const LockFile *lf, const char *manifest_path,
-                        const char *registry_root) {
+static int depclosure_run(const Manifest *root, const LockFile *lf, const char *manifest_path,
+                          const char *registry_root, int fetching) {
     Ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.lf = lf;
+    ctx.root_path = manifest_path;
+    ctx.fetching = fetching;
     ctx.ok = 1;
 
     char base[CL_PATH_MAX];
@@ -751,15 +854,26 @@ int depclosure_resolve(const Manifest *root, const LockFile *lf, const char *man
     }
 
     /* 输出（D7）：每包一行，末尾汇总计闭包包数。 */
-    for (int i = 0; i < ctx.nodes.count; i++) {
+    for (int i = 0; !fetching && i < ctx.nodes.count; i++) {
         ClNode *n = &ctx.nodes.items[i];
         printf("resolved=%s id=%s version=%s source=%s checksum=%s\n", n->alias, n->id,
                n->version, n->src_key, n->checksum);
     }
-    if (ctx.ok)
+    if (ctx.ok && !fetching)
         printf("resolved=%d\n", ctx.nodes.count);
 
     cl_pending_free(layer, layer_count);
     free(ctx.nodes.items);
+    free(ctx.graph.edges);
     return ctx.ok;
+}
+
+int depclosure_resolve(const Manifest *root, const LockFile *lf, const char *manifest_path,
+                       const char *registry_root) {
+    return depclosure_run(root, lf, manifest_path, registry_root, 0);
+}
+
+int depclosure_fetch(const Manifest *root, const LockFile *lf, const char *manifest_path,
+                     const char *registry_root) {
+    return depclosure_run(root, lf, manifest_path, registry_root, 1);
 }

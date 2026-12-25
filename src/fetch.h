@@ -11,6 +11,7 @@
 
 #include "manifest.h"
 #include "lockfile.h"
+#include "depspec.h"
 
 /* 按清单逐条获取依赖并输出结果行。
  *
@@ -31,5 +32,10 @@
  * 全部成功返回 1；任一条失败经 diag_error 报错并返回 0（不中断遍历，一次报全）。 */
 int fetch_deps(const Manifest *m, const LockFile *lf, const char *manifest_path,
                const char *registry_root);
+
+/* 获取一个闭包条目；path 由闭包层在声明目录原地校验。git 成功时写入 40 位 commit。 */
+int fetch_closure_item(const DepSpec *spec, const char *version, const char *alias,
+                       const char *decl_path, int line, const char *root_path,
+                       const char *registry_root, const LockFile *lf, char *commit);
 
 #endif /* MATUM_FETCH_H */
