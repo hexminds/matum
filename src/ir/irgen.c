@@ -820,6 +820,9 @@ static ASTNode *resolve_method_call(GenCtx *cx, const ASTNode *call);
 static VarType fn_var_type(GenCtx *cx, const char *name);
 static VarType fn_call_ret_type(VarType fn_type);
 static int enum_variant_index(const EnumDef *def, const char *variant);
+static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node);
+static EnumDef *question_scrutinee_enum(GenCtx *cx, ASTNode *scrut);
+static int enum_is_result_shape(const EnumDef *def, int *ok_idx_out, int *err_idx_out);
 
 /* ---- ADR-0038：match 辅助（类型推断预览与绑定校验共用） ---- */
 
@@ -837,6 +840,55 @@ static int match_integer_only(VarType t) {
     return type_is_integer(t);
 }
 
+/* ADR-0048：聚合类型（TYPE_STRUCT / TYPE_ENUM）可作为 match 绑定、臂结果与 ? 负载。 */
+static int match_type_is_aggregate(VarType t) {
+    t = type_strip_const(t);
+    return t == TYPE_STRUCT || t == TYPE_ENUM;
+}
+
+/* match 绑定与臂结果允许的类型：标量或聚合；TYPE_STRING / 数组 / void 继续拒绝。 */
+static int match_type_supported(VarType t) {
+    return match_type_is_scalar(t) || match_type_is_aggregate(t);
+}
+
+static const char *canonical_agg_name(const char *name);
+
+static const char *match_payload_struct_name(const EnumDef *def, int vidx, int j) {
+    if (!def || !def->variant_payload_struct_names || vidx < 0 ||
+        !def->variant_payload_struct_names[vidx])
+        return NULL;
+    const char *n = def->variant_payload_struct_names[vidx][j];
+    if (!n || !n[0]) return NULL;
+    const char *cn = canonical_agg_name(n);
+    return cn ? cn : n;
+}
+
+/* 聚合类型名归一化为注册表持有名的稳定指针（供 AST 节点借用保存）。 */
+static const char *canonical_agg_name(const char *name) {
+    if (!name || !name[0]) return NULL;
+    const char *en = enum_registry_resolve_name(name);
+    if (en) return en;
+    const char *sn = struct_registry_resolve_name(name);
+    if (sn) return sn;
+    return NULL;
+}
+
+/* 名义类型名比较：两侧都归一化为规范注册名后逐字比较（ADR-0048）。 */
+static int agg_names_equal(VarType kind, const char *a, const char *b) {
+    if (!a || !b) return 0;
+    if (strcmp(a, b) == 0) return 1;
+    kind = type_strip_const(kind);
+    const char *ca = NULL, *cb = NULL;
+    if (kind == TYPE_ENUM) {
+        ca = enum_registry_resolve_name(a);
+        cb = enum_registry_resolve_name(b);
+    } else if (kind == TYPE_STRUCT) {
+        ca = struct_registry_resolve_name(a);
+        cb = struct_registry_resolve_name(b);
+    }
+    return ca && cb && strcmp(ca, cb) == 0;
+}
+
 /* 整数臂按字节宽度取最宽类型；其余必须逐位相同。 */
 static VarType match_unify_pair(VarType a, VarType b, int *ok) {
     a = type_strip_const(a);
@@ -850,8 +902,13 @@ static VarType match_unify_pair(VarType a, VarType b, int *ok) {
     return a;
 }
 
-static const char *match_type_display_into(VarType t, char *buf, size_t n) {
-    snprintf(buf, n, "%s", var_type_name(type_strip_const(t)));
+static const char *match_type_display_into(VarType t, const char *name,
+                                           char *buf, size_t n) {
+    t = type_strip_const(t);
+    if ((t == TYPE_STRUCT || t == TYPE_ENUM) && name && name[0])
+        snprintf(buf, n, "%s", name);
+    else
+        snprintf(buf, n, "%s", var_type_name(t));
     return buf;
 }
 
@@ -885,6 +942,9 @@ static int match_push_preview_bindings(GenCtx *cx, const EnumDef *def, int vidx,
         snprintf(e->name, sizeof(e->name), "%s", bn);
         snprintf(e->local.name, sizeof(e->local.name), "%s", bn);
         e->local.type = def->variant_payload_types[vidx][j];
+        const char *ps = match_payload_struct_name(def, vidx, j);
+        if (ps)
+            snprintf(e->local.struct_name, sizeof(e->local.struct_name), "%s", ps);
     }
     return saved;
 }
@@ -953,10 +1013,28 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node) {
     }
     if (node->type == AST_NEW)
         return node->new_class_name;
-    if (node->type == AST_MATCH)
-        return NULL; /* S2 结果类型限定为标量 */
-    if (node->type == AST_QUESTION)
-        return NULL; /* S3 结果类型限定为标量 */
+    if (node->type == AST_MATCH) {
+        if (node->agg_struct_name && node->agg_struct_name[0])
+            return node->agg_struct_name;
+        EnumDef *def = match_scrutinee_enum(cx, node->expr);
+        if (!def || node->match_arm_count <= 0) return NULL;
+        ASTNode *arm = node->match_arms[0];
+        int vidx = -1;
+        if (arm->value && strcmp(arm->value, "_") != 0)
+            vidx = enum_variant_index(def, arm->value);
+        int saved = match_push_preview_bindings(cx, def, vidx, arm);
+        const char *rn = expr_struct_name_cx(cx, arm->expr);
+        cx->match_bind_count = saved;
+        return canonical_agg_name(rn);
+    }
+    if (node->type == AST_QUESTION) {
+        if (node->agg_struct_name && node->agg_struct_name[0])
+            return node->agg_struct_name;
+        EnumDef *def = question_scrutinee_enum(cx, node->expr);
+        int ok_idx = -1, err_idx = -1;
+        if (!enum_is_result_shape(def, &ok_idx, &err_idx)) return NULL;
+        return canonical_agg_name(match_payload_struct_name(def, ok_idx, 0));
+    }
     if (node->type == AST_ENUM_VARIANT && node->enum_name && node->enum_name[0])
         return node->enum_name;
     return NULL;
@@ -1624,8 +1702,8 @@ static int enum_payload_type_match(VarType expected, const char *expected_name,
     actual = type_strip_const(actual);
     if (expected == TYPE_STRUCT || expected == TYPE_ENUM ||
         actual == TYPE_STRUCT || actual == TYPE_ENUM)
-        return expected == actual && expected_name && actual_name &&
-               strcmp(expected_name, actual_name) == 0;
+        return expected == actual &&
+               agg_names_equal(expected, expected_name, actual_name);
     if (is_float_type(expected) || is_float_type(actual) ||
         type_is_pointer(expected) || type_is_pointer(actual) ||
         type_is_fn(expected) || type_is_fn(actual))
@@ -1767,6 +1845,18 @@ static void emit_enum_zero(GenCtx *cx, IrOperand place, const EnumDef *def) {
     emit_enum_zero_at(cx, addr, def);
 }
 
+/* 负载类型是否按内存块（取源地址整块复制）：结构体与带负载枚举是；
+ * 无负载（tagless）枚举的表示是 4 字节标量值，按标量存储路径处理。 */
+static int payload_type_is_block(VarType pt, const char *ps) {
+    if (pt == TYPE_STRUCT)
+        return 1;
+    if (pt == TYPE_ENUM) {
+        EnumDef *ed = enum_registry_lookup(ps);
+        return ed && ed->payload_size > 0;
+    }
+    return 0;
+}
+
 /* 按布局把构造实参逐个写入 addr 指向的负载区；addr 已指向枚举基址。 */
 static void emit_enum_payload_writes_at(GenCtx *cx, IrOperand addr,
                                         const EnumDef *def, int vidx, ASTNode *node) {
@@ -1789,12 +1879,22 @@ static void emit_enum_payload_writes_at(GenCtx *cx, IrOperand addr,
             add->imm = off;
             add->type = dst.type;
         }
-        IrOperand val = lower_expr(cx, node->args[j]);
-        val = convert_to(cx, val, expr_type_cx(cx, node->args[j]), pt);
-        IrInstr *st = ir_emit(cx->fn, IR_STORE_IND);
-        st->dst = dst;
-        st->a = val;
-        st->type = pt;
+        if (payload_type_is_block(pt, ps)) {
+            /* ADR-0048：聚合负载按布局尺寸整块复制（不新增 IR/运行时 helper） */
+            IrOperand src = lower_struct_base(cx, node->args[j]);
+            IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
+            cp->a = src;
+            cp->b = dst;
+            cp->imm = sz;
+            cp->type = pt;
+        } else {
+            IrOperand val = lower_expr(cx, node->args[j]);
+            val = convert_to(cx, val, expr_type_cx(cx, node->args[j]), pt);
+            IrInstr *st = ir_emit(cx->fn, IR_STORE_IND);
+            st->dst = dst;
+            st->a = val;
+            st->type = pt;
+        }
         off += sz;
     }
 }
@@ -1969,7 +2069,8 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
         if (param_is_struct_value(decl, pidx)) {
             const char *expected_struct = decl->param_struct_names[pidx];
             const char *actual_struct = expr_struct_name_cx(cx, arg);
-            if (actual_struct && strcmp(actual_struct, expected_struct) != 0) {
+            if (actual_struct && !agg_names_equal(TYPE_STRUCT, actual_struct,
+                                                  expected_struct)) {
                 char msg[192];
                 snprintf(msg, sizeof(msg),
                          "struct type mismatch in argument %d: expected '%s', got '%s'",
@@ -3682,14 +3783,24 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     VarType t_ok = src_def->variant_payload_types[src_ok][0];
     VarType t_err = src_def->variant_payload_types[src_err][0];
     VarType fn_t_err = fn_def->variant_payload_types[fn_err][0];
-    if (!match_type_is_scalar(t_ok) || !match_type_is_scalar(t_err)) {
+    const char *t_err_name = match_payload_struct_name(src_def, src_err, 0);
+    const char *fn_t_err_name = match_payload_struct_name(fn_def, fn_err, 0);
+    const char *t_ok_name = match_payload_struct_name(src_def, src_ok, 0);
+    if (!match_type_supported(t_ok) || !match_type_supported(t_err)) {
         irgen_error_at(node, "'?' on aggregate payload is not supported");
         return ir_imm(0, TYPE_I32);
     }
-    if (t_err != fn_t_err) {
+    int err_same;
+    if (match_type_is_aggregate(t_err) || match_type_is_aggregate(fn_t_err)) {
+        err_same = type_strip_const(t_err) == type_strip_const(fn_t_err) &&
+                   agg_names_equal(t_err, t_err_name, fn_t_err_name);
+    } else {
+        err_same = (t_err == fn_t_err);
+    }
+    if (!err_same) {
         char b1[96], b2[96], msg[256];
-        match_type_display_into(t_err, b1, sizeof(b1));
-        match_type_display_into(fn_t_err, b2, sizeof(b2));
+        match_type_display_into(t_err, t_err_name, b1, sizeof(b1));
+        match_type_display_into(fn_t_err, fn_t_err_name, b2, sizeof(b2));
         snprintf(msg, sizeof(msg),
                  "'?' cannot propagate error '%s' into function returning '%s'",
                  b1, b2);
@@ -3698,6 +3809,8 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     }
 
     node->var_type = t_ok;
+    if (match_type_is_aggregate(t_ok))
+        node->agg_struct_name = t_ok_name;
 
     /* 1. 求值 scrutinee 并复制到隐藏命名临时槽（保证地址稳定且不参与临时复用） */
     IrOperand src_addr;
@@ -3748,11 +3861,14 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
         add->imm = src_err_off;
         add->type = err_src_ptr.type;
     }
-    IrOperand err_val = ir_new_temp(cx->fn, t_err, NULL);
-    IrInstr *lderr = ir_emit(cx->fn, IR_LOAD_IND);
-    lderr->dst = err_val;
-    lderr->a = err_src_ptr;
-    lderr->type = t_err;
+    IrOperand err_val = ir_none();
+    if (!match_type_is_aggregate(t_err)) {
+        err_val = ir_new_temp(cx->fn, t_err, NULL);
+        IrInstr *lderr = ir_emit(cx->fn, IR_LOAD_IND);
+        lderr->dst = err_val;
+        lderr->a = err_src_ptr;
+        lderr->type = t_err;
+    }
 
     char etname[64];
     hidden_name(cx, "qerr", etname, sizeof(etname));
@@ -3775,10 +3891,19 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
         add->imm = fn_err_off;
         add->type = err_dst_ptr.type;
     }
-    IrInstr *sterr = ir_emit(cx->fn, IR_STORE_IND);
-    sterr->dst = err_dst_ptr;
-    sterr->a = err_val;
-    sterr->type = t_err;
+    if (match_type_is_aggregate(t_err)) {
+        /* ADR-0048：Err 聚合负载整块复制到返回枚举的 Err 负载偏移 */
+        IrInstr *ecp = ir_emit(cx->fn, IR_STRUCT_COPY);
+        ecp->a = err_src_ptr;
+        ecp->b = err_dst_ptr;
+        ecp->imm = type_size_named(type_strip_const(t_err), t_err_name);
+        ecp->type = type_strip_const(t_err);
+    } else {
+        IrInstr *sterr = ir_emit(cx->fn, IR_STORE_IND);
+        sterr->dst = err_dst_ptr;
+        sterr->a = err_val;
+        sterr->type = t_err;
+    }
 
     IrOperand sret_place = ir_local_op("__sret",
                                        type_make_pointer(TYPE_VOID), NULL, 0, 1, 0);
@@ -3812,6 +3937,8 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
         add->imm = src_ok_off;
         add->type = ok_src_ptr.type;
     }
+    if (match_type_is_aggregate(t_ok))
+        return ok_src_ptr;
     IrOperand ok_val = ir_new_temp(cx->fn, t_ok, NULL);
     IrInstr *ldok = ir_emit(cx->fn, IR_LOAD_IND);
     ldok->dst = ok_val;
@@ -3896,7 +4023,7 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
                     }
                 }
                 VarType pt = def->variant_payload_types[vidx][j];
-                if (!match_type_is_scalar(pt)) {
+                if (!match_type_supported(pt)) {
                     irgen_error_at(arm->params[j] ? arm->params[j] : arm,
                                    "match binding of aggregate payload is not supported");
                     bad = 1;
@@ -3921,8 +4048,9 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
     if (bad)
         return ir_imm(0, TYPE_I32);
 
-    /* 臂类型检查：预览绑定后推断；整数类按宽度对齐，其余类型须一致。 */
+    /* 臂类型检查：预览绑定后推断；整数类按宽度对齐，聚合须同为同名类型/结构体/枚举。 */
     VarType rtype = TYPE_VOID;
+    const char *rstruct = NULL;
     int have_result = 0;
     int type_bad = 0;
     for (int i = 0; i < arm_count; i++) {
@@ -3931,22 +4059,41 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
             ? enum_variant_index(def, arm->value) : -1;
         int saved = match_push_preview_bindings(cx, def, vidx, arm);
         VarType at = expr_type_cx(cx, arm->expr);
+        const char *aname = expr_struct_name_cx(cx, arm->expr);
         cx->match_bind_count = saved;
-        if (!match_type_is_scalar(at)) {
+        if (!match_type_supported(at)) {
             irgen_error_at(arm->expr, "match arm result type must be scalar");
             type_bad = 1;
             continue;
         }
+        if (!match_type_is_aggregate(at))
+            aname = NULL;
+        else
+            aname = canonical_agg_name(aname);
         if (!have_result) {
             rtype = at;
+            rstruct = match_type_is_aggregate(at) ? aname : NULL;
             have_result = 1;
+        } else if (match_type_is_aggregate(at) || match_type_is_aggregate(rtype)) {
+            int ok = match_type_is_aggregate(at) && match_type_is_aggregate(rtype) &&
+                     type_strip_const(rtype) == type_strip_const(at) &&
+                     agg_names_equal(rtype, rstruct, aname);
+            if (!ok) {
+                char b1[96], b2[96], msg[256];
+                match_type_display_into(rtype, rstruct, b1, sizeof(b1));
+                match_type_display_into(at, aname, b2, sizeof(b2));
+                snprintf(msg, sizeof(msg),
+                         "match arm type mismatch: expected '%s', got '%s'", b1, b2);
+                irgen_error_at(arm->expr, msg);
+                type_bad = 1;
+            }
         } else {
             int ok = 0;
             VarType common = match_unify_pair(rtype, at, &ok);
             if (!ok) {
                 char b1[96], b2[96], msg[256];
-                match_type_display_into(rtype, b1, sizeof(b1));
-                match_type_display_into(at, b2, sizeof(b2));
+                match_type_display_into(rtype, NULL, b1, sizeof(b1));
+                match_type_display_into(at, NULL, b2, sizeof(b2));
                 snprintf(msg, sizeof(msg),
                          "match arm type mismatch: expected '%s', got '%s'", b1, b2);
                 irgen_error_at(arm->expr, msg);
@@ -3959,6 +4106,11 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
     if (!have_result || type_bad)
         return ir_imm(0, have_result ? rtype : TYPE_I32);
 
+    int is_agg_result = match_type_is_aggregate(rtype);
+    if (is_agg_result)
+        node->agg_struct_name = rstruct;
+    const char *res_struct = is_agg_result ? rstruct : NULL;
+
     /* 判别位读取源：scrutinee 变量地址 */
     IrOperand base = lower_struct_base(cx, node->expr);
     IrOperand tag = ir_new_temp(cx->fn, TYPE_I32, NULL);
@@ -3970,12 +4122,14 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
     /* 隐藏结果槽 */
     char rname[64];
     hidden_name(cx, "mr", rname, sizeof(rname));
-    gen_add_local_ex(cx, rname, rtype, NULL, 0, 0, 0, 0, 1);
-    IrOperand rplace = ir_local_op(rname, rtype, NULL, 0, 0, 0);
-    IrInstr *init = ir_emit(cx->fn, IR_STORE);
-    init->dst = rplace;
-    init->a = ir_imm(0, rtype);
-    init->type = rtype;
+    gen_add_local_ex(cx, rname, rtype, res_struct, 0, 0, 0, 0, 1);
+    IrOperand rplace = ir_local_op(rname, rtype, res_struct, 0, 0, 0);
+    if (!is_agg_result) {
+        IrInstr *init = ir_emit(cx->fn, IR_STORE);
+        init->dst = rplace;
+        init->a = ir_imm(0, rtype);
+        init->type = rtype;
+    }
 
     int end_label = ir_new_label(cx->fn);
     for (int i = 0; i < arm_count; i++) {
@@ -4014,13 +4168,16 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
                     if (strcmp(bn, "_") != 0) {
                         char hname[64];
                         hidden_name(cx, "mb", hname, sizeof(hname));
-                        gen_add_local_ex(cx, hname, pt, NULL, 0, 0, 0, 0, 1);
+                        gen_add_local_ex(cx, hname, pt, ps, 0, 0, 0, 0, 1);
                         if (cx->match_bind_count < 64) {
                             MatchBindEntry *e = &cx->match_binds[cx->match_bind_count++];
                             memset(e, 0, sizeof(*e));
                             snprintf(e->name, sizeof(e->name), "%s", bn);
                             snprintf(e->local.name, sizeof(e->local.name), "%s", hname);
                             e->local.type = pt;
+                            if (ps)
+                                snprintf(e->local.struct_name,
+                                         sizeof(e->local.struct_name), "%s", ps);
                         }
                         IrOperand addr = base;
                         if (off > 0) {
@@ -4031,29 +4188,50 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
                             add->imm = off;
                             add->type = addr.type;
                         }
-                        IrOperand val = ir_new_temp(cx->fn, pt, NULL);
-                        IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
-                        ld->dst = val;
-                        ld->a = addr;
-                        ld->type = pt;
-                        IrOperand lplace = ir_local_op(hname, pt, NULL, 0, 0, 0);
-                        IrInstr *st = ir_emit(cx->fn, IR_STORE);
-                        st->dst = lplace;
-                        st->a = val;
-                        st->type = pt;
+                        IrOperand lplace = ir_local_op(hname, pt, ps, 0, 0, 0);
+                        if (match_type_is_aggregate(pt)) {
+                            /* ADR-0048：聚合负载按值复制到带名义名的隐藏局部 */
+                            IrOperand laddr = emit_lea(cx, lplace, type_make_pointer(pt), ps);
+                            IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
+                            cp->a = addr;
+                            cp->b = laddr;
+                            cp->imm = sz;
+                            cp->type = pt;
+                        } else {
+                            IrOperand val = ir_new_temp(cx->fn, pt, NULL);
+                            IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
+                            ld->dst = val;
+                            ld->a = addr;
+                            ld->type = pt;
+                            IrInstr *st = ir_emit(cx->fn, IR_STORE);
+                            st->dst = lplace;
+                            st->a = val;
+                            st->type = pt;
+                        }
                     }
                 }
                 off += sz;
             }
         }
 
-        VarType at = expr_type_cx(cx, arm->expr);
-        IrOperand val = lower_expr(cx, arm->expr);
-        val = convert_to(cx, val, at, rtype);
-        IrInstr *st = ir_emit(cx->fn, IR_STORE);
-        st->dst = rplace;
-        st->a = val;
-        st->type = rtype;
+        if (is_agg_result) {
+            int sz = type_size_named(type_strip_const(rtype), res_struct);
+            IrOperand src = lower_struct_base(cx, arm->expr);
+            IrOperand dst = emit_lea(cx, rplace, type_make_pointer(rtype), res_struct);
+            IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
+            cp->a = src;
+            cp->b = dst;
+            cp->imm = sz;
+            cp->type = type_strip_const(rtype);
+        } else {
+            VarType at = expr_type_cx(cx, arm->expr);
+            IrOperand val = lower_expr(cx, arm->expr);
+            val = convert_to(cx, val, at, rtype);
+            IrInstr *st = ir_emit(cx->fn, IR_STORE);
+            st->dst = rplace;
+            st->a = val;
+            st->type = rtype;
+        }
         IrInstr *jp = ir_emit(cx->fn, IR_JMP);
         jp->label = end_label;
         cx->match_bind_count = saved_mb;
@@ -4066,12 +4244,16 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
     IrInstr *endl = ir_emit(cx->fn, IR_LABEL);
     endl->label = end_label;
 
+    node->var_type = rtype;
+    if (is_agg_result) {
+        /* ADR-0048：聚合结果求值为结果槽地址（与结构体值表达式同形态） */
+        return emit_lea(cx, rplace, type_make_pointer(rtype), res_struct);
+    }
     IrOperand out = ir_new_temp(cx->fn, rtype, NULL);
     IrInstr *ldr = ir_emit(cx->fn, IR_LOAD);
     ldr->dst = out;
     ldr->a = rplace;
     ldr->type = rtype;
-    node->var_type = rtype;
     return out;
 }
 

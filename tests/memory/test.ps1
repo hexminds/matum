@@ -68,6 +68,12 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "1`n1`n0`n0`n1`n0`n0`n0`n1`n0`n3`n0`n1`n1`n1`n0`n0`n0`n1`n1`n1`n0`n0`n0`n1`n1`n1`n0`n0`n1`n1`n0`n1`n3`n7`n5`n-1`n-1`n7`n-1`n-1`n1`n4`n0`n-1`n-1`n-1`n1`n0`n8`n-1`n-1`n-1"
     }
+    @{
+        Name     = "memory/test_str_slice_checked"
+        File     = "tests/memory/test_str_slice_checked.mtm"
+        Type     = "run"
+        ExpectOutput = "2`n1"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Memory Kernel"

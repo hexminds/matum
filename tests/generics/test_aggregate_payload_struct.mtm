@@ -1,0 +1,47 @@
+// tests/generics/test_aggregate_payload_struct.mtm - ADR-0048 T0 ①：结构体负载构造与 match 绑定（TC-0153）
+struct Box {
+    a: i32;
+    b: i32;
+}
+
+struct Pair {
+    x: i32;
+    y: i32;
+}
+
+enum E {
+    B(Box),
+    P(Pair, i32),
+    N
+}
+
+function mk_box(x: i32, y: i32): Box {
+    let b: Box;
+    b.a = x;
+    b.b = y;
+    return b;
+}
+
+function mk_pair(x: i32, y: i32): Pair {
+    let p: Pair;
+    p.x = x;
+    p.y = y;
+    return p;
+}
+
+function main(): i32 {
+    let b: Box = mk_box(3, 4);
+    let e: E = E::B(b);
+    let r: i32 = match e { B(v) => v.a * 10 + v.b, P(p, n) => p.x + n, N => -1 };
+    print(r);
+
+    let p: Pair = mk_pair(5, 6);
+    let e2: E = E::P(p, 7);
+    let r2: i32 = match e2 { B(v) => v.a, P(q, n) => q.x * 100 + q.y * 10 + n, N => 0 };
+    print(r2);
+
+    let e3: E = E::N;
+    let r3: i32 = match e3 { B(_) => 1, P(_, _) => 2, _ => 3 };
+    print(r3);
+    return 0;
+}

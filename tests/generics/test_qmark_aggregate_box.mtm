@@ -1,0 +1,30 @@
+// tests/generics/test_qmark_aggregate_box.mtm - ADR-0048 T0 ①：原聚合负载 ? 负例迁移为等价正例（TC-0153）
+struct Box {
+    v: i32;
+}
+
+enum BadRes {
+    Ok(Box),
+    Err(i32)
+}
+
+function mk_bad(): BadRes {
+    let b: Box;
+    b.v = 9;
+    return BadRes::Ok(b);
+}
+
+function f(): BadRes {
+    let r: BadRes = mk_bad();
+    let x: Box = r?;
+    let out: Box;
+    out.v = x.v + 1;
+    return BadRes::Ok(out);
+}
+
+function main(): i32 {
+    let r: BadRes = f();
+    let got: i32 = match r { Ok(b) => b.v, Err(e) => e };
+    println(got);
+    return 0;
+}

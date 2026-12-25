@@ -1,0 +1,46 @@
+// tests/memory/test_str_slice_checked.mtm — ADR-0048 T0 ① / T1b 前置位：Result(Str, StringError) 聚合负载（TC-0153）
+import "core";
+import "memory";
+
+// 目标签名（T1b 本体在 memory.mtm 未实现前先在测试内验证编译/运行能力）
+unsafe function str_slice_checked(s: Str, start: usize, end: usize): Result(Str, StringError) {
+    if (start > end) {
+        return Result::Err(StringError::OUT_OF_BOUNDS);
+    }
+    if (end > s.length) {
+        return Result::Err(StringError::OUT_OF_BOUNDS);
+    }
+    if (is_char_boundary(s, start) == 0) {
+        return Result::Err(StringError::INVALID_UTF8);
+    }
+    if (is_char_boundary(s, end) == 0) {
+        return Result::Err(StringError::INVALID_UTF8);
+    }
+    let out: Str;
+    out.ptr = s.ptr + start;
+    out.length = end - start;
+    return Result::Ok(out);
+}
+
+unsafe function main(): i32 {
+    let v: byte[4];
+    v[0] = 65;
+    v[1] = 66;
+    v[2] = 67;
+    v[3] = 68;
+    let s: Str;
+    s.ptr = address(v[0]);
+    s.length = 4;
+
+    let r: Result(Str, StringError) = str_slice_checked(s, 1, 3);
+    let n: usize = match r { Ok(sub) => sub.length, Err(_) => 0 };
+    print(cast(i32, n));
+
+    let bad: Result(Str, StringError) = str_slice_checked(s, 3, 2);
+    let tag: i32 = match bad {
+        Ok(_) => 0,
+        Err(e) => match e { OUT_OF_BOUNDS => 1, _ => 2 }
+    };
+    print(tag);
+    return 0;
+}

@@ -1,0 +1,44 @@
+// tests/generics/test_match_aggregate_result.mtm - ADR-0048 T0 ①：match 聚合臂结果（TC-0153）
+struct Box {
+    a: i32;
+    b: i32;
+}
+
+enum R {
+    Ok(Box),
+    Err(i32)
+}
+
+function mk_box(x: i32): Box {
+    let b: Box;
+    b.a = x;
+    b.b = x + 1;
+    return b;
+}
+
+function pick(x: i32): Box {
+    let r: R = R::Ok(mk_box(x));
+    return match r { Ok(v) => v, Err(e) => mk_box(e) };
+}
+
+function sum(x: i32): i32 {
+    let b: Box = pick(x);
+    return b.a * 10 + b.b;
+}
+
+function main(): i32 {
+    let r: R = R::Ok(mk_box(4));
+    let b: Box = match r { Ok(v) => v, Err(_) => mk_box(0) };
+    print(b.a * 100 + b.b);
+
+    let out: Box;
+    out = match r { Ok(v) => v, Err(_) => mk_box(9) };
+    print(out.a * 10 + out.b);
+
+    print(sum(7));
+
+    let r2: R = R::Err(3);
+    let b2: Box = match r2 { Ok(v) => v, Err(e) => mk_box(e) };
+    print(b2.a);
+    return 0;
+}

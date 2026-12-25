@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.43
+version: 0.44
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -97,6 +97,7 @@ source_of_truth: true
 | [ADR-0045](./adr/0045-lock-writing-and-locked-frozen.md) | 锁文件写入与 `--locked` / `--frozen`（锁落盘与只读构建开关）（Accepted） |
 | [ADR-0046](./adr/0046-lock-leaf-identity-validation.md) | `matum.lock` v1 无清单叶子身份与版本校验口径修订（Accepted，保持 `version = 1`） |
 | [ADR-0047](./adr/0047-extern-data-and-linker-symbols.md) | 外部数据符号声明（`extern let`）与未来链接模型演进（Proposed，L2 草案） |
+| [ADR-0048](./adr/0048-aggregate-payload-match-and-question-mark.md) | Result 推广扩展：聚合负载的绑定、聚合臂结果与 `?` 传播（Accepted，L2，TC-0153） |
 
 ### 3.2 计划与状态
 

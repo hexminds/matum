@@ -1,0 +1,39 @@
+// tests/generics/test_aggregate_payload_nested_enum.mtm - ADR-0048 T0 ①：嵌套带负载枚举与 Slice 负载（TC-0153）
+import "core";
+import "memory";
+
+enum Inner {
+    I(i32),
+    J(i32)
+}
+
+enum Outer {
+    O(Inner),
+    S(Slice)
+}
+
+function main(): i32 {
+    let in1: Inner = Inner::I(5);
+    let o: Outer = Outer::O(in1);
+    let v: i32 = match o {
+        O(x) => match x { I(k) => k * 2, J(k) => k },
+        S(_) => -1
+    };
+    print(v);
+
+    let in2: Inner = Inner::J(9);
+    let o2: Outer = Outer::O(in2);
+    let w: i32 = match o2 {
+        O(x) => match x { I(k) => k, J(k) => k + 1 },
+        S(_) => 0
+    };
+    print(w);
+
+    let sl: Slice;
+    sl.data = null;
+    sl.length = 12;
+    let o3: Outer = Outer::S(sl);
+    let len: usize = match o3 { O(_) => 0, S(s) => s.length };
+    print(cast(i32, len));
+    return 0;
+}

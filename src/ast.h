@@ -305,6 +305,9 @@ typedef struct ASTNode {
     struct ASTNode **match_arms;
     int match_arm_count;
 
+    /* ADR-0048：聚合结果表达式（match / ?）的结构体或枚举注册名（借用，不释放） */
+    const char *agg_struct_name;
+
 
 } ASTNode;
 
@@ -436,6 +439,9 @@ int struct_registry_field_offset(const char *struct_name, const char *field_name
 VarType struct_registry_field_type(const char *struct_name, const char *field_name);
 const char *struct_registry_field_struct_name(const char *struct_name, const char *field_name);
 int struct_registry_total_size(const char *struct_name);
+/* ADR-0048：名义类型名归一化（精确优先；未带模块前缀的简名按唯一后缀匹配） */
+const char *struct_registry_resolve_name(const char *name);
+const char *enum_registry_resolve_name(const char *name);
 void struct_registry_reset(void);
 
 /* enum registry - global table of enum definitions */

@@ -179,10 +179,10 @@ $TestCases = @(
         ExpectErrors = "duplicate binding 'x' in match arm"
     }
     @{
-        Name         = "generics/err_match_aggregate_payload"
-        File         = "tests/generics/err_match_aggregate_payload.mtm"
-        Type         = "compile_error"
-        ExpectErrors = "match binding of aggregate payload is not supported"
+        Name         = "generics/test_match_aggregate_payload"
+        File         = "tests/generics/test_match_aggregate_payload.mtm"
+        Type         = "run"
+        ExpectOutput = "42`n7"
     }
     @{
         Name         = "generics/err_match_arm_type"
@@ -233,10 +233,64 @@ $TestCases = @(
         ExpectErrors = "'?' cannot propagate error 'i64' into function returning 'i32'"
     }
     @{
-        Name         = "generics/err_qmark_aggregate_payload"
-        File         = "tests/generics/err_qmark_aggregate_payload.mtm"
+        Name         = "generics/test_qmark_aggregate_box"
+        File         = "tests/generics/test_qmark_aggregate_box.mtm"
+        Type         = "run"
+        ExpectOutput = "10"
+    }
+    @{
+        Name         = "generics/test_aggregate_payload_struct"
+        File         = "tests/generics/test_aggregate_payload_struct.mtm"
+        Type         = "run"
+        ExpectOutput = "34`n567`n3"
+    }
+    @{
+        Name         = "generics/test_aggregate_payload_str"
+        File         = "tests/generics/test_aggregate_payload_str.mtm"
+        Type         = "run"
+        ExpectOutput = "4`n1`n7`n5"
+    }
+    @{
+        Name         = "generics/test_aggregate_payload_nested_enum"
+        File         = "tests/generics/test_aggregate_payload_nested_enum.mtm"
+        Type         = "run"
+        ExpectOutput = "10`n10`n12"
+    }
+    @{
+        Name         = "generics/test_match_aggregate_result"
+        File         = "tests/generics/test_match_aggregate_result.mtm"
+        Type         = "run"
+        ExpectOutput = "405`n45`n78`n3"
+    }
+    @{
+        Name         = "generics/test_qmark_aggregate_payload"
+        File         = "tests/generics/test_qmark_aggregate_payload.mtm"
+        Type         = "run"
+        ExpectOutput = "1121`n2`n1`n60`n6`n8"
+    }
+    @{
+        Name         = "generics/err_match_aggregate_result_mismatch"
+        File         = "tests/generics/err_match_aggregate_result_mismatch.mtm"
         Type         = "compile_error"
-        ExpectErrors = "'?' on aggregate payload is not supported"
+        ExpectErrors = "match arm type mismatch: expected 'Box', got 'Other'"
+    }
+    @{
+        Name         = "generics/err_qmark_aggregate_err_mismatch"
+        File         = "tests/generics/err_qmark_aggregate_err_mismatch.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "'?' cannot propagate error"
+    }
+    @{
+        Name         = "generics/err_payload_aggregate_struct_mismatch"
+        File         = "tests/generics/err_payload_aggregate_struct_mismatch.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "payload type mismatch"
+    }
+    @{
+        Name         = "generics/err_match_aggregate_bind_count"
+        File         = "tests/generics/err_match_aggregate_bind_count.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "enum variant 'E::B' expects 2 binding(s), got 1"
     }
     @{
         Name         = "generics/err_qmark_in_defer"

@@ -1,10 +1,10 @@
 ---
 title: Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO）
 adr_id: ADR-0039
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-25
 source_of_truth: false
 ---
 
@@ -17,6 +17,8 @@ source_of_truth: false
 本 ADR 是 ADR-0036 切片分解中的 **S3 实现切片**：在带负载枚举（ADR-0037）与 `match`（ADR-0038）之上新增后缀 `?` 运算符，实现「`Ok` 取负载继续、`Err` 按 `defer` LIFO 早退返回」的错误传播。对应需求 FR-34 的 S3 部分，属 L3 变更（新增运算符 token、AST 节点与双前端语义）。
 
 **边界**：本 ADR **不含** `Result` 迁 `core`（S4）、**不含** `src/lib/alloc.mtm` 改动、**不含** 错误码枚举化与全库迁移、**不含** 闭包/高阶函数/动态分派（ADR-0036 约束）、**不含** `panic`/`!` 类型。存量 tagless enum、带负载枚举构造与 `match` 行为不变。
+
+**扩展（ADR-0048，2026-12-25 批准）**：S3 中「`?` 的 `Ok`/`Err` 负载仅限标量」的限制由 ADR-0048 解除（`TYPE_STRUCT` / `TYPE_ENUM` 负载可经 `?` 传播，`Ok` 取负载字段地址、`Err` 整块复制早退）；形状识别、`defer` LIFO、`#[must_use]` 与其余决策继续有效，本 ADR 不标 `Superseded`。
 
 ## 背景
 

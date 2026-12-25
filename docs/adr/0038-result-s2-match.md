@@ -1,10 +1,10 @@
 ---
 title: Result 推广 S2：match 模式匹配（变体解构、绑定与穷尽性检查）
 adr_id: ADR-0038
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-25
 source_of_truth: false
 ---
 
@@ -17,6 +17,8 @@ source_of_truth: false
 本 ADR 是 ADR-0036 切片分解中的 **S2 实现切片**：为带负载枚举（ADR-0037）增加 `match` 表达式，支持变体模式、可选负载绑定、通配符 `_` 与穷尽性检查。对应需求 FR-34 的 S2 部分，属 L3 变更（新增关键字 `match`、新运算符 `=>`、AST 新节点与双前端语义）。
 
 **边界**：本 ADR **不含** `Result` 迁 `core`（S4）、**不含** `src/lib/alloc.mtm` 改动、**不含** `?`（S3）、**不含** 闭包/高阶函数/动态分派（ADR-0036 约束）。存量 tagless enum 与带负载枚举构造行为不变。
+
+**扩展（ADR-0048，2026-12-25 批准）**：S2 中「`match` 聚合负载绑定与聚合臂结果仅限标量」的限制由 ADR-0048 解除（`TYPE_STRUCT` / `TYPE_ENUM` 可作为负载被绑定与作为臂结果）；语法、穷尽性、`defer` LIFO 与其余决策继续有效，本 ADR 不标 `Superseded`。
 
 ## 背景
 

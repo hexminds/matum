@@ -1,7 +1,7 @@
 ---
 title: Matum 类型系统演进与 UTF-8 / C 字符串支持计划
 doc_id: PLAN-TYPE-UTF8
-version: 0.2
+version: 0.3
 status: Draft
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -156,7 +156,7 @@ source_of_truth: true
 ## 7. 关联
 
 - 架构与规范：`docs/01-charter.md`（I-02 / I-05 / I-07 / I-08）、`docs/06-low-level-design.md` §4 / §12
-- 关联 ADR：`ADR-0008`（`String` 胖指针）、`ADR-0030`（三层标准库）、`ADR-0032`（`unsafe` 边界）、`ADR-0033`（引用与 `immut`）、`ADR-0036～0039`（`Result` / `match` / `?`）、`ADR-0044`（Atalanta 静态程序）、`ADR-0047`（`extern let` 草案）
+- 关联 ADR：`ADR-0008`（`String` 胖指针）、`ADR-0030`（三层标准库）、`ADR-0032`（`unsafe` 边界）、`ADR-0033`（引用与 `immut`）、`ADR-0036～0039`（`Result` / `match` / `?`）、`ADR-0044`（Atalanta 静态程序）、`ADR-0047`（`extern let` 草案）、`ADR-0048`（聚合负载扩展草案）
 - 姊妹计划：`docs/plan/os-kernel-plan.md`、`docs/plan/os-language-plan.md`、`docs/plan/semver-lock-improvement-plan.md`
 
 ---
@@ -166,5 +166,5 @@ source_of_truth: true
 | 切片 | 状态 | 说明 |
 | --- | --- | --- |
 | T1a | Done（TC-0152，2026-12-25） | `utf8_validate` 下沉 `core.memory`；落地 `is_valid_scalar`、`utf8_char_len`、`utf8_encode_rune`、`is_char_boundary`、`utf8_decode_next`、`utf8_decode_lossy_next`、`str_len_chars`、`str_starts_with` / `str_ends_with` / `str_eq` / `str_find_byte` / `str_find_str`（均零堆，读 `Str.ptr` 的标 `unsafe`）；`tests/memory/test_utf8_primitives.mtm`、`test_utf8_views.mtm` 与 `tests/freestanding` 的 `core_utf8_no_heap` 守卫 |
-| T1b | 待 T0 ① | `str_slice_checked(...): Result(Str, StringError)` 需带负载枚举开放聚合负载（`struct` 作 payload 当前报 `err_payload_illegal_type`，`match` 聚合绑定与 `?` 聚合负载未支持）；T1 其余原语已由 TC-0152 完成 |
-| T0 / T2～T4 | 未开始 | 需另开 ADR 与任务卡 |
+| T1b | 待 T0 ① 完成（TC-0153 实施中） | `str_slice_checked(...): Result(Str, StringError)` 依赖 TC-0153 聚合负载支持（`match` 聚合绑定/聚合臂结果与 `?` 传播）；T1 其余原语已由 TC-0152 完成 |
+| T0 | ① 实施中（TC-0153，ADR-0048 Accepted） | ① 聚合负载（`struct`/`Str`/`Slice`/嵌套 `enum`）构造复制、`match` 绑定/聚合臂结果与 `?` 传播：ADR-0048 于 2026-12-25 批准，按 TC-0153 实施；②～④ 仍未开始 |

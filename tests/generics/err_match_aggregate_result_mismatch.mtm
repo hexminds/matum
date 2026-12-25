@@ -1,0 +1,23 @@
+// tests/generics/err_match_aggregate_result_mismatch.mtm - ADR-0048 负例：聚合臂结果名义类型不一致（TC-0153）
+struct Box {
+    a: i32;
+}
+
+struct Other {
+    a: i32;
+}
+
+enum E {
+    A,
+    B
+}
+
+function main(): i32 {
+    let e: E = E::A;
+    let b: Box;
+    b.a = 1;
+    let o: Other;
+    o.a = 2;
+    let r: Box = match e { A => b, B => o };
+    return r.a;
+}

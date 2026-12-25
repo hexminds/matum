@@ -1,0 +1,20 @@
+// tests/generics/err_payload_aggregate_struct_mismatch.mtm - ADR-0048 负例：聚合负载构造结构体名不匹配（TC-0153）
+struct Box {
+    a: i32;
+}
+
+struct Other {
+    a: i32;
+}
+
+enum E {
+    B(Box),
+    N
+}
+
+function main(): i32 {
+    let o: Other;
+    o.a = 1;
+    let e: E = E::B(o);
+    return 0;
+}

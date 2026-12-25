@@ -1,0 +1,91 @@
+// tests/generics/test_qmark_aggregate_payload.mtm - ADR-0048 T0 ①：聚合负载 ? 传播与 defer LIFO（TC-0153）
+import "core";
+import "memory";
+
+struct Box {
+    a: i32;
+    b: i32;
+}
+
+enum R {
+    Ok(Box),
+    Err(Box)
+}
+
+enum Res {
+    Ok(Str),
+    Err(StringError)
+}
+
+function mk_box(x: i32): Box {
+    let b: Box;
+    b.a = x;
+    b.b = x * 2;
+    return b;
+}
+
+function ok_path(x: i32): R {
+    let r: R = R::Ok(mk_box(x));
+    let b: Box = r?;
+    let out: Box;
+    out.a = b.a + 1;
+    out.b = b.b + 1;
+    return R::Ok(out);
+}
+
+function err_path(x: i32): R {
+    defer print(1);
+    let r: R = R::Err(mk_box(x));
+    defer print(2);
+    let b: Box = r?;
+    print(99);
+    return R::Ok(b);
+}
+
+function str_ok(p: pointer(byte), n: usize): Res {
+    let s: Str;
+    s.ptr = p;
+    s.length = n;
+    let r: Res = Res::Ok(s);
+    let got: Str = r?;
+    let out: Str;
+    out.ptr = got.ptr;
+    out.length = got.length + 2;
+    return Res::Ok(out);
+}
+
+function str_err(): Res {
+    let s: Str;
+    s.ptr = null;
+    s.length = 0;
+    let r: Res = Res::Err(StringError::OUT_OF_BOUNDS);
+    let got: Str = r?;
+    return Res::Ok(got);
+}
+
+function main(): i32 {
+    let r1: R = ok_path(10);
+    let n1: i32 = match r1 { Ok(b) => b.a * 100 + b.b, Err(b) => 0 - b.a };
+    print(n1);
+
+    let r2: R = err_path(5);
+    let n2: i32 = match r2 { Ok(b) => b.a, Err(b) => b.a * 10 + b.b };
+    print(n2);
+
+    let buf: byte[4];
+    buf[0] = 65;
+    buf[1] = 66;
+    buf[2] = 67;
+    buf[3] = 68;
+    let r3: Res = str_ok(address(buf[0]), 4);
+    let n3: usize = match r3 { Ok(s) => s.length, Err(_) => 0 };
+    print(cast(i32, n3));
+
+    let r4: Res = str_err();
+    let tag: i32 = match r4 {
+        Ok(s) => cast(i32, s.length),
+        Err(e) => match e { OUT_OF_BOUNDS => 8, _ => 0 }
+    };
+    print(tag);
+    return 0;
+}

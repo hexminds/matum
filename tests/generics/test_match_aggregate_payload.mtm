@@ -1,0 +1,21 @@
+// tests/generics/test_match_aggregate_payload.mtm - ADR-0048 T0 ①：原聚合负载 match 负例迁移为等价正例（TC-0153）
+struct Box {
+    v: i32;
+}
+
+enum E {
+    B(Box),
+    N
+}
+
+function main(): i32 {
+    let bx: Box;
+    bx.v = 21;
+    let e: E = E::B(bx);
+    let r: i32 = match e { B(b) => b.v * 2, N => 0 };
+    println(r);
+    let e2: E = E::N;
+    let r2: i32 = match e2 { B(b) => b.v, N => 7 };
+    println(r2);
+    return 0;
+}

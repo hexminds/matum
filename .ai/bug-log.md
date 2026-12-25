@@ -935,13 +935,52 @@
     红 10/15（5 failed）→ 绿 15/15；受影响套件与 `verify.ps1` 见 SESSION-20261225-16。
 - **关联**：TC-0151、FR-24、ADR-0006、RISK-26
 
+### BUG-052 计划文档误称结构体负载报 err_payload_illegal_type
+
+- **发现日期**：2026-12-25T16:15:00+08:00
+- **位置**：`docs/plan/type-system-and-utf8-plan.md` §8 T1b 行（0.2）；`.ai/task-cards/TC-0152-*.md` 目标段与偏离项；`.ai/sessions/SESSION-20261225-17.md`
+- **现象**：三处写「`struct` 作 payload 当前报 `err_payload_illegal_type`」。实测 C11 编译器对 `enum Res { Ok(Str), Err(StringError) }` 的声明、`Res::Ok(s)` 构造与返回均能编译通过（exit 0）；解析器只拒绝 `void` 负载（`src/parser.c` `payload type cannot be 'void'`，负例 `tests/generics/err_payload_illegal_type.mtm` 断言的正是该文案）。真正的拒绝点是 `match binding of aggregate payload is not supported`、`match arm result type must be scalar`、`'?' on aggregate payload is not supported`，另有构造复制缺失（BUG-053）。
+- **修法**：修正受控文档 `docs/plan/type-system-and-utf8-plan.md` §8 T1b 行并升版 0.2→0.3（本轮 BUG-052 归档时完成）；`.ai/` 历史记录保留不改写，以本条为准。
+- **状态**：`Fixed`（2026-12-25T16:15:00+08:00，TC-0153 起草附带文档修订）
+- **关联**：BUG-053、ADR-0048、TC-0152、TC-0153
+
+### BUG-053 带负载枚举的聚合负载构造未按尺寸整块复制
+
+- **发现日期**：2026-12-25T16:15:00+08:00
+- **位置**：
+  - C11：`src/ir/irgen.c` `emit_enum_payload_writes_at`（对每个构造实参统一 `IR_STORE_IND`）；`src/backend/x64_ir.c` `IR_STORE_IND` 只对 `TYPE_STRING` 双字、浮点、标量宽度分支，`TYPE_STRUCT`/`TYPE_ENUM` 落入标量单次存储；
+  - L2：`compiler/src/codegen_x64.mtm` `enum_payload_arg_ok`（只比标量标签）、`emit_enum_payload_arg`（`emit_expr` 后按 1/2/4/8 字节单次存储）。
+- **现象**：结构体/枚举负载（如 `Str` 16 字节、结构体多字段、嵌套带负载枚举）在构造时不会被整块复制到负载联合区；C11 探针 `Res::Ok(s)` 能编译但负载字节不可依赖。目前无读取负载字段的正例，因此全量测试未暴露。
+- **建议修法**：C11 聚合负载改用 `IR_STRUCT_COPY`（源 `lower_struct_base`、目的 `addr+off`、尺寸 `enum_payload_layout`）；L2 聚合负载按尺寸内联复制并在 `enum_payload_arg_ok` 比较结构体/枚举名。范围与验收见 ADR-0048 / TC-0153。
+- **状态**：`Fixed`（2026-12-25，TC-0153）
+  - C11：`emit_enum_payload_writes_at` 对聚合负载（`TYPE_STRUCT`/`TYPE_ENUM`，含 tagless/带负载）改用 `IR_STRUCT_COPY`（源 `lower_struct_base(arg)`、目的 `addr+off`、尺寸 `enum_payload_layout`），并校验名义名（`agg_names_equal`，规范化 `<mod>__<name>` 与简名等价）；`build_call_args` 同口径比对结构体名。
+  - L2：`enum_payload_arg_ok` 比较 `node_agg_ref`/`expr_agg_ref`（`StructReg`/`en_*` 下标编码身份），`emit_enum_payload_arg` 对块聚合调用 `__matum_mem_copy` 按 `agg_ref_size` 整块复制；诊断沿用 `payload type mismatch in argument N of enum variant 'E::V'`。
+  - 回归：`tests/generics/test_aggregate_payload_struct`、`test_aggregate_payload_str`、`test_aggregate_payload_nested_enum`、`err_payload_aggregate_struct_mismatch`；C11 与 L2 双前端 generics 47/47。
+- **关联**：ADR-0037、ADR-0048、FR-34、TC-0153
+
+### BUG-054 带负载枚举按值作函数参数在 C11 前端丢负载（L2 正确）
+
+- **发现日期**：2026-12-25（TC-0153 实施探针对拍）
+- **位置**：C11 前端 `src/ir/irgen.c` 函数调用实参降级/枚举值按值传参路径（未定位到具体行）。
+- **现象**：探针
+  `enum R { A(i32), B(i32) }`、`function show(r: R): i32 { return match r { A(v) => v, B(e) => e + 100 }; }`，
+  `main` 调用 `show(R::A(42))` 与 `show(R::B(7))`：
+  - C11 `build/matumc.exe` 输出 `0` / `100`（参数负载被清零，只剩判别位或零值）；
+  - L2 `bootstrap/l2_stage3.exe` 输出 `42` / `107`（正确）。
+  同一程序两端编译均 exit 0，无诊断；直接对局部枚举值 `match`（不经函数参数）两端均正确。
+- **判定**：**C11 代码缺陷（既有，非 TC-0153 引入）**。ADR-0037 的判别联合按值传参/复制在 C11 调用实参路径未整块复制负载；L2 已按结构体/聚合实参路径处理。TC-0153 新测试均未依赖该路径（枚举负载均先经 `match` 绑定或按值返回/构造后在本函数内使用）。
+- **影响**：**中**。C11 前端对「带载荷枚举按值作为函数实参」静默生成错误结果，无诊断；不触发固定点（`matumc.mtm` 不使用该模式），L2 自举与既有 656 条 C11 用例均不受影响。
+- **建议修法**：在 C11 调用实参降级处对 `TYPE_ENUM`（含带负载）按 `enum_total_size` 复制/传址，或按 ABI 约定整块压栈；补 C11+L2 双前端 `run` 对拍正例（`A(v)`/`B(e)` 双变体、多参数、与标量混用）；另开任务卡，勿混入 TC-0153。
+- **状态**：`Open`
+- **关联**：ADR-0037、ADR-0048、FR-34、TC-0153（发现）、BUG-053
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051 |
+| `Open` | BUG-054 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.141
+version: 0.142
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -15,6 +15,18 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0153（2026-12-25）落地聚合负载扩展（ADR-0048，计划 T0 ①）：C11 与 L2 双前端支持
+带负载枚举的聚合负载构造复制、`match` 绑定/聚合臂结果与 `?` 传播。`.\verify.ps1`
+输出 **656/656**、`VERIFY OK`、退出码 0（`generics` 47/47 含新增 9 条与迁移 2 条；`memory`
+10/10 含 T1b 前置位 `test_str_slice_checked`；`freestanding` 28/28）。
+`.\bootstrap.ps1 -NoClean -Mode all` 退出码 0：L1 `stage1.asm == stage2.asm`（SHA256
+`14553AE1…8DD047` 未变）、L2 12 模块 `l2_stage2.asm == l2_stage3.asm` 固定点一致（module 5
+因 `str_eq` 内建特判变化，其余 11 个模块 SHA256 同基线）。L2 全量
+`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -SkipRom8086 -NoReport` 为 **460/502**
+（42 条失败与基线 `3d25acb` 的 435/477 中 42 条完全同集，均为 L2 驱动层不支持 C11 驱动
+专属 CLI 选项的历史缺口，非本卡回归）。工作区未提交（基线 `3d25acb`）。发现既有缺陷
+BUG-054（C11 前端带负载枚举按值传参丢负载，L2 正确，Open）。
 
 TC-0152（2026-12-25）落地 `core.memory` 零堆 UTF-8 原语集（计划 T1a）。`.\verify.ps1`
 输出 **646/646**、`VERIFY OK`、退出码 0（`memory` 9/9 含 2 条新增；`freestanding`
@@ -301,8 +313,8 @@ stage2/stage3 汇编固定点一致。新增闭包用例仅覆盖 C11 驱动层�
 | 入口汇总（干净工作区） | `VERIFY OK（docs-only）`，退出码 0 | `.\verify.ps1 -DocsOnly` |
 | 文档一致性 | 0 error / 0 warning | `python tools/check_docs.py` |
 | 门禁自检 | `SELFTEST OK：9/9` | `python tools/check_docs.py --selftest` |
-| 版本锁 | 0 error（比对 **84** 份已纳入版本锁的文档） | `python tools/doc_version.py --check` |
-| 文档站点 | 与 `docs/site/` 产物一致（**88** 页；注意 `--check` 在 `docs/site/` 不存在时直接报错，`-Clean` 之后要先跑一次 `gen_docs_site.py`） | `python tools/gen_docs_site.py --check` |
+| 版本锁 | 0 error（比对 **88** 份已纳入版本锁的文档） | `python tools/doc_version.py --check` |
+| 文档站点 | 与 `docs/site/` 产物一致（**92** 页；注意 `--check` 在 `docs/site/` 不存在时直接报错，`-Clean` 之后要先跑一次 `gen_docs_site.py`） | `python tools/gen_docs_site.py --check` |
 
 **版本锁已进入真实周期。** 2026-11-15 的两条提交（`a2063d9`、`bce50f7`）把 46 份受控文档纳入 HEAD，此后改动正文必须同步升版。已做负向验证：给 `01-charter.md` 追加一行注释而不升版，`doc_version.py` 报
 

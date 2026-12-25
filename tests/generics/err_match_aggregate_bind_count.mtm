@@ -1,0 +1,15 @@
+// tests/generics/err_match_aggregate_bind_count.mtm - ADR-0048 负例：聚合负载 match 绑定个数不匹配（TC-0153）
+struct Box {
+    a: i32;
+}
+
+enum E {
+    B(Box, Box),
+    N
+}
+
+function main(): i32 {
+    let e: E = E::N;
+    let r: i32 = match e { B(x) => 1, N => 0 };
+    return r;
+}

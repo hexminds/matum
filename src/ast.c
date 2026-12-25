@@ -184,9 +184,55 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
     struct_decl->struct_size = def->total_size;
 }
 
-StructDef *struct_registry_lookup(const char *name) {
+/* ADR-0048：名义类型名可能未带模块前缀（如 "Str"），而注册表保存规范名
+ * （如 "core_memory__Str"）。精确命中优先；否则按唯一 "<prefix>__<name>" 后缀匹配。
+ * 同一短名可能同时残留未改写条目与规范条目时，取更限定的唯一规范名。 */
+static int registry_name_suffix_match(const char *full, const char *name) {
+    if (!full || !name || !name[0])
+        return 0;
+    size_t fl = strlen(full);
+    size_t nl = strlen(name);
+    if (fl <= nl + 2)
+        return 0;
+    return full[fl - nl - 2] == '_' && full[fl - nl - 1] == '_' &&
+           strcmp(full + (fl - nl), name) == 0;
+}
+
+const char *struct_registry_resolve_name(const char *name) {
+    if (!name || !name[0])
+        return NULL;
+    const char *best = NULL;
+    const char *exact = NULL;
+    size_t best_len = 0;
+    int ties = 0;
     for (int i = 0; i < g_struct_count; i++) {
-        if (strcmp(g_struct_defs[i].name, name) == 0)
+        const char *n = g_struct_defs[i].name;
+        if (!n)
+            continue;
+        if (strcmp(n, name) == 0)
+            exact = n;
+        else if (!registry_name_suffix_match(n, name))
+            continue;
+        size_t len = strlen(n);
+        if (len > best_len) {
+            best = n;
+            best_len = len;
+            ties = 1;
+        } else if (len == best_len && best && strcmp(n, best) != 0) {
+            ties++;
+        }
+    }
+    if (best && ties == 1)
+        return best;
+    return exact;
+}
+
+StructDef *struct_registry_lookup(const char *name) {
+    const char *canon = struct_registry_resolve_name(name);
+    if (!canon)
+        return NULL;
+    for (int i = 0; i < g_struct_count; i++) {
+        if (strcmp(g_struct_defs[i].name, canon) == 0)
             return &g_struct_defs[i];
     }
     return NULL;
@@ -1073,9 +1119,41 @@ void enum_registry_rename_instance(const char *from_name, const char *to_name) {
     }
 }
 
-EnumDef *enum_registry_lookup(const char *name) {
+const char *enum_registry_resolve_name(const char *name) {
+    if (!name || !name[0])
+        return NULL;
+    const char *best = NULL;
+    const char *exact = NULL;
+    size_t best_len = 0;
+    int ties = 0;
     for (int i = 0; i < g_enum_count; i++) {
-        if (strcmp(g_enum_defs[i].name, name) == 0)
+        const char *n = g_enum_defs[i].name;
+        if (!n)
+            continue;
+        if (strcmp(n, name) == 0)
+            exact = n;
+        else if (!registry_name_suffix_match(n, name))
+            continue;
+        size_t len = strlen(n);
+        if (len > best_len) {
+            best = n;
+            best_len = len;
+            ties = 1;
+        } else if (len == best_len && best && strcmp(n, best) != 0) {
+            ties++;
+        }
+    }
+    if (best && ties == 1)
+        return best;
+    return exact;
+}
+
+EnumDef *enum_registry_lookup(const char *name) {
+    const char *canon = enum_registry_resolve_name(name);
+    if (!canon)
+        return NULL;
+    for (int i = 0; i < g_enum_count; i++) {
+        if (strcmp(g_enum_defs[i].name, canon) == 0)
             return &g_enum_defs[i];
     }
     return NULL;
