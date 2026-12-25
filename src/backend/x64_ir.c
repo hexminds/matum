@@ -2356,9 +2356,12 @@ static void layout_function(EmitCtx *cx, IrFunc *fn) {
  * 函数发射
  * ============================================================ */
 
-static int param_is_struct_value(const IrParam *p) {
-    return p->type == TYPE_STRUCT && p->struct_name && p->struct_name[0] &&
-           !p->is_array && !type_is_pointer(p->type);
+static int param_is_aggregate_value(const IrParam *p) {
+    if (!p->struct_name || !p->struct_name[0] || p->is_array)
+        return 0;
+    if (p->type == TYPE_STRUCT)
+        return !type_is_pointer(p->type);
+    return p->type == TYPE_ENUM && sysv_enum_has_payload(p->struct_name);
 }
 
 static SysvValue sysv_describe_param(const IrParam *param) {
@@ -2512,8 +2515,8 @@ static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
         Slot *s = slot_find(cx, p->name);
         if (!s) continue;
 
-        if (param_is_struct_value(p)) {
-            int sz = struct_registry_total_size(p->struct_name);
+        if (param_is_aggregate_value(p)) {
+            int sz = type_size_named(p->type, p->struct_name);
             if (gp < max_slots)
                 buf_appendf(cb, "    mov rax, %s\n", pr64[gp]);
             else if (g_be->read_stack_params) {

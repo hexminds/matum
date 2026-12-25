@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.145
+version: 0.146
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -15,6 +15,22 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0157（2026-12-25）修复 BUG-054：C11 带负载枚举按值作函数参数只传判别位丢负载。`src/ir/irgen.c`
+`build_call_args` 对带负载枚举形参改用 `IR_ARG_STRUCT` 传源地址（变体构造经
+`emit_enum_variant_construct` 物化到隐藏命名槽，其余经 `lower_struct_base`；`pass_type` 保留
+`TYPE_ENUM` 供 SysV 按枚举分类），tagless 枚举仍走标量路径；`src/backend/x64_ir.c` 原
+`param_is_struct_value` 改为 `param_is_aggregate_value` 纳入带负载枚举，Win64 `emit_params`
+复制尺寸改用 `type_size_named`。新增 `datatypes/test_payload_enum_by_value`、
+`test_payload_enum_by_value_spill`（双前端）与 `test_payload_enum_by_value_direct`（C11 定向，
+因 L2 实参位置缺口 BUG-057 带 `SkipCompiler = "l2_stage3"`）。红阶段 C11 `datatypes` 36/38
+（新增前两条失败），L2 对照 38/38；绿阶段 C11 `datatypes` **39/39**、L2 `datatypes` **38/38**
+（另 1 条 SKIP）；全量 `.\verify.ps1` **663/663**（`check_docs`/`doc_version`/`docs_site` 均 0 error，
+`doc_version` 比对 89 份、站点 92 页）；`.\bootstrap.ps1 -NoClean -Mode all` 退出码 0，L1
+`stage1.asm == stage2.asm`（SHA256 `14553AE1…8DD047` 未变）、L2 12 模块固定点一致。BUG-054 置
+`Fixed`；新发现 L2 实参位置枚举构造/函数结果传参及宽/聚合负载按值传参缺口记为 BUG-057（`Open`）。
+Linux SysV 聚合传参分支代码路径与结构体复用一致，本机为 Windows 未实跑 Linux 二进制。
+BUG-055 仍 `Open`。基线 `d3706bb`，未提交。
 
 TC-0156（2026-12-25）修复 BUG-056：`src/main.c` 跨模块入口预注册扩展为
 `pre_register_imported_types`——先递归依赖再解析当前文件，除 `enum` 外同时登记导入模块的

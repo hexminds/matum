@@ -971,8 +971,17 @@
 - **判定**：**C11 代码缺陷（既有，非 TC-0153 引入）**。ADR-0037 的判别联合按值传参/复制在 C11 调用实参路径未整块复制负载；L2 已按结构体/聚合实参路径处理。TC-0153 新测试均未依赖该路径（枚举负载均先经 `match` 绑定或按值返回/构造后在本函数内使用）。
 - **影响**：**中**。C11 前端对「带载荷枚举按值作为函数实参」静默生成错误结果，无诊断；不触发固定点（`matumc.mtm` 不使用该模式），L2 自举与既有 656 条 C11 用例均不受影响。
 - **建议修法**：在 C11 调用实参降级处对 `TYPE_ENUM`（含带负载）按 `enum_total_size` 复制/传址，或按 ABI 约定整块压栈；补 C11+L2 双前端 `run` 对拍正例（`A(v)`/`B(e)` 双变体、多参数、与标量混用）；另开任务卡，勿混入 TC-0153。
-- **状态**：`Open`
-- **关联**：ADR-0037、ADR-0048、FR-34、TC-0153（发现）、BUG-053
+- **状态**：`Fixed`（2026-12-25，TC-0157）
+  - 根因：C11 `src/ir/irgen.c` `build_call_args` 的 `param_is_struct_value` 只认 `TYPE_STRUCT`，带负载
+    `TYPE_ENUM` 实参落入标量分支只传 4 字节判别位；被调方 `src/backend/x64_ir.c` `param_is_struct_value`
+    同样只复制 `TYPE_STRUCT`，`emit_params` 只把 4 字节寄存器值写入参数槽。
+  - 修复：`build_call_args` 对带负载枚举形参（`payload_enum_lookup` 命中）改用 `IR_ARG_STRUCT` 传源地址
+    （`AST_ENUM_VARIANT` 走 `emit_enum_variant_construct` 物化到隐藏命名槽，其余走 `lower_struct_base`，
+    `pass_type` 保留 `TYPE_ENUM` 供 SysV 按枚举分类）；`x64_ir.c` `param_is_struct_value` 改名
+    `param_is_aggregate_value` 并纳入带负载枚举，Win64 `emit_params` 复制尺寸改用 `type_size_named`。
+  - 验证：红阶段 C11 `datatypes` 36/38（新增 2 条失败）→ 绿阶段 C11 `datatypes` 39/39、L2 `datatypes`
+    38/38（`test_payload_enum_by_value_direct` 因 BUG-057 对 L2 跳过）；原探针 C11 输出 `42/107`。
+- **关联**：ADR-0037、ADR-0048、FR-34、TC-0153（发现）、BUG-053、TC-0157（修复）、BUG-057（实施中新发现的 L2 同源表达缺口）
 
 ---
 
@@ -1038,11 +1047,38 @@
 
 ---
 
+### BUG-057 L2 函数实参位置的枚举值表达式与宽/聚合负载枚举按值传参缺口
+
+- **发现日期**：2026-12-25（TC-0157 双前端对拍测试时探针）
+- **位置**：L2 `compiler/src/codegen_x64.mtm` 函数调用实参降级与枚举按值传参/复制路径（未定位到具体行）。
+- **现象**（`bootstrap/l2_stage3.exe` 实测，C11 在 TC-0157 修复后均正确）：
+  1. 实参位置直接写带负载构造器 `show_r(R::A(42))`：L2 编译期通过或报
+     `error: calling extern function 'B' requires an unsafe block or function`，链接报
+     `tatum-link: error[LK005]: undefined symbol 'A'`（把变体名当函数调用）；先 `let r: R = R::A(42);` 再传参则正常。
+  2. 函数返回枚举直接作实参 `show_r(make_r(0, 55))`（`make_r` 返回 `R::B(55)`）：L2 编译 exit 0、运行输出 `0`
+     （期望 `155`）；先赋给局部变量 `let r3: R = make_r(1, 77);` 再传参则 L2 输出 `177`（正确）。
+  3. 非 8 字节或聚合负载枚举按值传参：如 `Wide`（`W1(i64)`/`W2(i32,i64)`/`Empty`）与 `Boxed`（结构体负载），
+     即使先 `let` 绑定再传参，L2 也输出 `0`/`4198620` 等错误值（期望 `10000000000`/`7000000006`/`58`）；
+     而 8 字节 `R { A(i32), B(i32) }` 局部变量按值传参 L2 正常。
+- **判定**：**L2 代码缺陷（既有，非 TC-0157 引入）**。C11 这三类形态经 TC-0157 修复后均正确；L2 只在「先 `let`
+  绑定为 8 字节标量负载枚举局部、再按值传参」的窄口径下正确，与 BUG-054 初版记录中的 `show(R::A(42))` 字面实参描述不符
+  （该描述在现行 L2 上未复现，实际须先经 `let` 绑定）。
+- **影响**：中。L2 对实参位置直接枚举构造/函数结果传参、以及大负载/结构体负载枚举按值传参静默出错或链接失败。
+- **临时规避**：构造结果先赋给局部变量（仅适用于 8 字节标量负载枚举）；`test_payload_enum_by_value_direct`
+  暂以 `SkipCompiler = "l2_stage3"` 仅对 C11 断言。
+- **建议修法**：核查 L2 调用实参对 `AST_ENUM_VARIANT` 构造与 `AST_FUNC_CALL` 枚举返回值的类型/地址物化，
+  以及按值枚举参数的槽位尺寸与整块复制宽度（对齐 C11 的 `IR_ARG_STRUCT` + `total_size` 口径）；修复后去掉上述
+  `SkipCompiler` 并把三类形态并入双前端 `run` 正例。另开任务卡，勿混入 TC-0157。
+- **状态**：`Open`
+- **关联**：ADR-0037、ADR-0048、FR-34、BUG-054（对照发现）、TC-0157（发现）
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-054、BUG-055 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053 |
+| `Open` | BUG-055、BUG-057 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-056 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

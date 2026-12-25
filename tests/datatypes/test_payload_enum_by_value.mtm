@@ -1,0 +1,71 @@
+// test_payload_enum_by_value.mtm - BUG-054：带负载枚举按值作函数参数保留判别位与负载
+enum R {
+    A(i32),
+    B(i32)
+}
+
+enum Color {
+    RED,
+    GREEN,
+    BLUE
+}
+
+function show_r(r: R): i32 {
+    return match r { A(v) => v, B(e) => e + 100 };
+}
+
+function forward_r(r: R): i32 {
+    return show_r(r) + 1;
+}
+
+function mutate_param(r: R): i32 {
+    let first: i32 = show_r(r);
+    r = R::B(999);
+    return first;
+}
+
+function make_r(tag: i32, v: i32): R {
+    if (tag == 0) {
+        return R::A(v);
+    }
+    return R::B(v);
+}
+
+function mix(a: i32, b: i32, r: R, c: i32): i32 {
+    return a + b + show_r(r) + c;
+}
+
+function sum2(a: R, b: R, k: i32): i32 {
+    return show_r(a) * 2 + show_r(b) + k;
+}
+
+function tag_of(c: Color): i32 {
+    return match c { RED => 10, GREEN => 20, BLUE => 30 };
+}
+
+function main(): i32 {
+    let ra: R = R::A(42);
+    let rb: R = R::B(7);
+    print(show_r(ra));
+    print(show_r(rb));
+    let v: R = R::A(99);
+    print(show_r(v));
+    let rb50: R = R::B(50);
+    print(forward_r(rb50));
+    print(forward_r(v));
+    print(mutate_param(v));
+    print(show_r(v));
+    let made: R = make_r(1, 77);
+    print(show_r(made));
+    let rmix: R = R::B(20);
+    print(mix(3, 4, rmix, 5));
+    print(sum2(ra, rb, 7));
+    print(sum2(rb, ra, -10));
+    let rz: R = R::B(0);
+    print(show_r(rz));
+    let cblue: Color = Color::BLUE;
+    let cgreen: Color = Color::GREEN;
+    print(tag_of(cblue));
+    print(tag_of(cgreen));
+    return 0;
+}

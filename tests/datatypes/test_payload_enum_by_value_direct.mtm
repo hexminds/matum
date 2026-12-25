@@ -1,0 +1,54 @@
+// test_payload_enum_by_value_direct.mtm - BUG-054：C11 直接变体构造/调用结果/宽与结构体负载按值实参
+// L2 在实参位置直接写 Enum::Variant(...) 或函数调用结果会误解析为函数调用或丢负载（见 BUG-057），
+// 宽负载与结构体负载枚举按值传参在 L2 亦存在既有缺口（同见 BUG-057），故本条仅对 C11 断言。
+enum R {
+    A(i32),
+    B(i32)
+}
+
+enum Wide {
+    W1(i64),
+    W2(i32, i64),
+    Empty
+}
+
+struct Pair {
+    x: i32;
+    y: i64;
+}
+
+enum Boxed {
+    P(Pair),
+    N(i32)
+}
+
+function show_r(r: R): i32 {
+    return match r { A(v) => v, B(e) => e + 100 };
+}
+
+function make_r(v: i32): R {
+    return R::B(v);
+}
+
+function show_wide(w: Wide): i64 {
+    return match w { W1(v) => v, W2(a, b) => a + b, Empty => -5 };
+}
+
+function show_boxed(b: Boxed): i64 {
+    return match b { P(p) => p.y + p.x, N(v) => v };
+}
+
+function main(): i32 {
+    print(show_r(R::A(42)));
+    print(show_r(R::B(7)));
+    print(show_r(make_r(9)));
+    print(show_wide(Wide::W1(10000000000)));
+    print(show_wide(Wide::W2(6, 7000000000)));
+    print(show_wide(Wide::Empty));
+    print(show_boxed(Boxed::N(1234)));
+    let p: Pair;
+    p.x = 8;
+    p.y = 50;
+    print(show_boxed(Boxed::P(p)));
+    return 0;
+}

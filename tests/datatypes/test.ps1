@@ -231,6 +231,25 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "0`n1`n2"
     }
+    @{
+        Name     = "datatypes/test_payload_enum_by_value"
+        File     = "tests/datatypes/test_payload_enum_by_value.mtm"
+        Type     = "run"
+        ExpectOutput = "42`n107`n99`n151`n100`n99`n99`n177`n132`n198`n246`n100`n30`n20"
+    }
+    @{
+        Name     = "datatypes/test_payload_enum_by_value_spill"
+        File     = "tests/datatypes/test_payload_enum_by_value_spill.mtm"
+        Type     = "run"
+        ExpectOutput = "129`n316"
+    }
+    @{
+        Name     = "datatypes/test_payload_enum_by_value_direct"
+        File     = "tests/datatypes/test_payload_enum_by_value_direct.mtm"
+        Type     = "run"
+        SkipCompiler = "l2_stage3"
+        ExpectOutput = "42`n107`n109`n10000000000`n7000000006`n-5`n1234`n58"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Data Types"

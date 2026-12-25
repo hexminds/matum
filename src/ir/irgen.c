@@ -2084,6 +2084,24 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
             continue;
         }
 
+        /* BUG-054：带负载枚举按值传参与结构体同口径——调用者传源地址，被调者按 total_size 复制；
+         * tagless 枚举（payload_size == 0）仍走下方标量判别位路径。 */
+        if (decl && decl->param_struct_names && pidx >= 0 && pidx < decl->param_count &&
+            type_strip_const(expected_type) == TYPE_ENUM &&
+            !(decl->is_array_param && decl->is_array_param[pidx])) {
+            EnumDef *param_enum = payload_enum_lookup(type_strip_const(expected_type),
+                                                      decl->param_struct_names[pidx]);
+            if (param_enum) {
+                IrOperand src = arg->type == AST_ENUM_VARIANT
+                    ? emit_enum_variant_construct(cx, arg, param_enum)
+                    : lower_struct_base(cx, arg);
+                arglist_add(out, src, TYPE_ENUM, IR_ARG_STRUCT);
+                if (ssa_ok)
+                    *ssa_ok = 0;
+                continue;
+            }
+        }
+
         if (is_str) {
             IrOperand val = lower_expr(cx, arg);
             arglist_add(out, val, TYPE_STRING, IR_ARG_GP);
