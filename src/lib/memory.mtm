@@ -481,3 +481,30 @@ export unsafe function str_find_str(s: Str, needle: Str, from: usize): isize {
     return -1;
 }
 
+// Checked UTF-8 slice: returns Ok(s[start..end)) when start <= end <= length
+// and both ends fall on character boundaries (never splits a multi-byte
+// sequence). Err(INVALID_ARGUMENT) for a null view with non-zero length,
+// Err(OUT_OF_BOUNDS) for a bad range, Err(INVALID_UTF8) for a boundary
+// inside a sequence. Zero heap; the result borrows the backing storage.
+export unsafe function str_slice_checked(s: Str, start: usize, end: usize): Result(Str, StringError) {
+    if (s.length != 0 && s.ptr == null) {
+        return Result::Err(StringError::INVALID_ARGUMENT);
+    }
+    if (start > end) {
+        return Result::Err(StringError::OUT_OF_BOUNDS);
+    }
+    if (end > s.length) {
+        return Result::Err(StringError::OUT_OF_BOUNDS);
+    }
+    if (is_char_boundary(s, start) == 0) {
+        return Result::Err(StringError::INVALID_UTF8);
+    }
+    if (is_char_boundary(s, end) == 0) {
+        return Result::Err(StringError::INVALID_UTF8);
+    }
+    let out: Str;
+    out.ptr = s.ptr + start;
+    out.length = end - start;
+    return Result::Ok(out);
+}
+

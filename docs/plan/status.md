@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.142
+version: 0.143
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -15,6 +15,19 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0154（2026-12-25）落地 `core.memory` 零堆切片原语 `str_slice_checked`（计划 T1b）：
+`src/lib/memory.mtm` 新增 `export unsafe function str_slice_checked(s: Str, start: usize,
+end: usize): Result(Str, StringError)`（范围与字符边界检查、零堆），
+`tests/memory/test_str_slice_checked.mtm` 改为调用库函数并扩充覆盖（ASCII/中文 3 字节/
+Emoji 4 字节切片、空切片、整串、中点切分两向、`start > end` 与越界、null/空视图、
+`?` 传播 Ok/Err），`tests/freestanding/test.py` 的 `core_utf8_no_heap` 守卫同步调用并
+断言 `core_memory__str_slice_checked` 与零堆。`.\test.ps1 -NoReport` 输出 **656/656**、
+退出码 0（`memory` 10/10；`freestanding` 28/28）；L2
+`.\test.ps1 -Category memory -Compiler bootstrap\l2_stage3.exe -NoReport` **10/10**。
+`.\bootstrap.ps1 -NoClean -Mode all` 退出码 0：L1 `stage1.asm == stage2.asm`（SHA256
+`14553AE1…8DD047` 未变）、L2 12 模块 `l2_stage2.asm == l2_stage3.asm` 固定点一致。
+工作区未提交（基线 `20ead3f`）。
 
 TC-0153（2026-12-25）落地聚合负载扩展（ADR-0048，计划 T0 ①）：C11 与 L2 双前端支持
 带负载枚举的聚合负载构造复制、`match` 绑定/聚合臂结果与 `?` 传播。`.\verify.ps1`
@@ -313,7 +326,7 @@ stage2/stage3 汇编固定点一致。新增闭包用例仅覆盖 C11 驱动层�
 | 入口汇总（干净工作区） | `VERIFY OK（docs-only）`，退出码 0 | `.\verify.ps1 -DocsOnly` |
 | 文档一致性 | 0 error / 0 warning | `python tools/check_docs.py` |
 | 门禁自检 | `SELFTEST OK：9/9` | `python tools/check_docs.py --selftest` |
-| 版本锁 | 0 error（比对 **88** 份已纳入版本锁的文档） | `python tools/doc_version.py --check` |
+| 版本锁 | 0 error（比对 **89** 份已纳入版本锁的文档） | `python tools/doc_version.py --check` |
 | 文档站点 | 与 `docs/site/` 产物一致（**92** 页；注意 `--check` 在 `docs/site/` 不存在时直接报错，`-Clean` 之后要先跑一次 `gen_docs_site.py`） | `python tools/gen_docs_site.py --check` |
 
 **版本锁已进入真实周期。** 2026-11-15 的两条提交（`a2063d9`、`bce50f7`）把 46 份受控文档纳入 HEAD，此后改动正文必须同步升版。已做负向验证：给 `01-charter.md` 追加一行注释而不升版，`doc_version.py` 报

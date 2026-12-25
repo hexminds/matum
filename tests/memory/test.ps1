@@ -72,7 +72,7 @@ $TestCases = @(
         Name     = "memory/test_str_slice_checked"
         File     = "tests/memory/test_str_slice_checked.mtm"
         Type     = "run"
-        ExpectOutput = "2`n1"
+        ExpectOutput = "2`n66`n67`n1`n3`n228`n160`n4`n128`n1`n0`n11`n1`n4`n4`n4`n5`n5`n5`n1`n0`n7`n4"
     }
 )
 

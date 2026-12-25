@@ -1,46 +1,137 @@
-// tests/memory/test_str_slice_checked.mtm — ADR-0048 T0 ① / T1b 前置位：Result(Str, StringError) 聚合负载（TC-0153）
+// tests/memory/test_str_slice_checked.mtm — TC-0154 T1b: core.memory
+// str_slice_checked（范围 + 字符边界检查的零堆 UTF-8 切片；Result(Str, StringError)）
 import "core";
 import "memory";
 
-// 目标签名（T1b 本体在 memory.mtm 未实现前先在测试内验证编译/运行能力）
-unsafe function str_slice_checked(s: Str, start: usize, end: usize): Result(Str, StringError) {
-    if (start > end) {
-        return Result::Err(StringError::OUT_OF_BOUNDS);
-    }
-    if (end > s.length) {
-        return Result::Err(StringError::OUT_OF_BOUNDS);
-    }
-    if (is_char_boundary(s, start) == 0) {
-        return Result::Err(StringError::INVALID_UTF8);
-    }
-    if (is_char_boundary(s, end) == 0) {
-        return Result::Err(StringError::INVALID_UTF8);
-    }
-    let out: Str;
-    out.ptr = s.ptr + start;
-    out.length = end - start;
-    return Result::Ok(out);
+function same_ptr(a: pointer(byte), b: pointer(byte)): i32 {
+    if (a == b) { return 1; }
+    return 0;
+}
+
+unsafe function byte_at(s: Str, i: usize): i32 {
+    return cast(i32, dereference(s.ptr + i));
+}
+
+// ? 传播：Ok 取回切片；越界/中点切分以 Err 早退。
+unsafe function slice_tail(s: Str, from_byte: usize): Result(Str, StringError) {
+    let part: Str = str_slice_checked(s, from_byte, s.length)?;
+    return Result::Ok(part);
 }
 
 unsafe function main(): i32 {
-    let v: byte[4];
+    // bytes: "ABCD" | U+4F60 你 (E4 BD A0) | U+1F600 😀 (F0 9F 98 80)
+    let v: byte[11];
     v[0] = 65;
     v[1] = 66;
     v[2] = 67;
     v[3] = 68;
+    v[4] = 0xE4;
+    v[5] = 0xBD;
+    v[6] = 0xA0;
+    v[7] = 0xF0;
+    v[8] = 0x9F;
+    v[9] = 0x98;
+    v[10] = 0x80;
     let s: Str;
     s.ptr = address(v[0]);
-    s.length = 4;
+    s.length = 11;
 
-    let r: Result(Str, StringError) = str_slice_checked(s, 1, 3);
-    let n: usize = match r { Ok(sub) => sub.length, Err(_) => 0 };
-    print(cast(i32, n));
+    // 1. ASCII 切片 [1, 3) -> "BC"
+    let r1: Result(Str, StringError) = str_slice_checked(s, 1, 3);
+    print(match r1 { Ok(sub) => cast(i32, sub.length), Err(_) => -1 });
+    print(match r1 { Ok(sub) => byte_at(sub, 0), Err(_) => -1 });
+    print(match r1 { Ok(sub) => byte_at(sub, 1), Err(_) => -1 });
+    print(match r1 { Ok(sub) => same_ptr(sub.ptr, address(v[1])), Err(_) => -1 });
 
-    let bad: Result(Str, StringError) = str_slice_checked(s, 3, 2);
-    let tag: i32 = match bad {
+    // 2. 3 字节字符 [4, 7)
+    let r2: Result(Str, StringError) = str_slice_checked(s, 4, 7);
+    print(match r2 { Ok(sub) => cast(i32, sub.length), Err(_) => -1 });
+    print(match r2 { Ok(sub) => byte_at(sub, 0), Err(_) => -1 });
+    print(match r2 { Ok(sub) => byte_at(sub, 2), Err(_) => -1 });
+
+    // 3. 4 字节字符 [7, 11)
+    let r3: Result(Str, StringError) = str_slice_checked(s, 7, 11);
+    print(match r3 { Ok(sub) => cast(i32, sub.length), Err(_) => -1 });
+    print(match r3 { Ok(sub) => byte_at(sub, 3), Err(_) => -1 });
+    print(match r3 { Ok(sub) => same_ptr(sub.ptr, address(v[7])), Err(_) => -1 });
+
+    // 4. 边界处空切片 [4, 4)
+    let r4: Result(Str, StringError) = str_slice_checked(s, 4, 4);
+    print(match r4 { Ok(sub) => cast(i32, sub.length), Err(_) => -1 });
+
+    // 5. 整串 [0, 11)
+    let r5: Result(Str, StringError) = str_slice_checked(s, 0, s.length);
+    print(match r5 { Ok(sub) => cast(i32, sub.length), Err(_) => -1 });
+    print(match r5 { Ok(sub) => same_ptr(sub.ptr, s.ptr), Err(_) => -1 });
+
+    // 6. 起点落在 3 字节字符中间 [5, 7) -> INVALID_UTF8
+    let r6: Result(Str, StringError) = str_slice_checked(s, 5, 7);
+    print(match r6 {
         Ok(_) => 0,
-        Err(e) => match e { OUT_OF_BOUNDS => 1, _ => 2 }
-    };
-    print(tag);
+        Err(e) => match e { INVALID_ARGUMENT => 1, INVALID_UTF8 => 4, OUT_OF_BOUNDS => 5, _ => 9 }
+    });
+
+    // 7. 终点落在 3 字节字符中间 [4, 6) -> INVALID_UTF8
+    let r7: Result(Str, StringError) = str_slice_checked(s, 4, 6);
+    print(match r7 {
+        Ok(_) => 0,
+        Err(e) => match e { INVALID_ARGUMENT => 1, INVALID_UTF8 => 4, OUT_OF_BOUNDS => 5, _ => 9 }
+    });
+
+    // 8. 终点落在 4 字节字符中间 [7, 9) -> INVALID_UTF8
+    let r8: Result(Str, StringError) = str_slice_checked(s, 7, 9);
+    print(match r8 {
+        Ok(_) => 0,
+        Err(e) => match e { INVALID_ARGUMENT => 1, INVALID_UTF8 => 4, OUT_OF_BOUNDS => 5, _ => 9 }
+    });
+
+    // 9. start > end [3, 2) -> OUT_OF_BOUNDS
+    let r9: Result(Str, StringError) = str_slice_checked(s, 3, 2);
+    print(match r9 {
+        Ok(_) => 0,
+        Err(e) => match e { INVALID_ARGUMENT => 1, INVALID_UTF8 => 4, OUT_OF_BOUNDS => 5, _ => 9 }
+    });
+
+    // 10. end > length [9, 12) -> OUT_OF_BOUNDS
+    let r10: Result(Str, StringError) = str_slice_checked(s, 9, 12);
+    print(match r10 {
+        Ok(_) => 0,
+        Err(e) => match e { INVALID_ARGUMENT => 1, INVALID_UTF8 => 4, OUT_OF_BOUNDS => 5, _ => 9 }
+    });
+
+    // 11. start > length [12, 12) -> OUT_OF_BOUNDS
+    let r11: Result(Str, StringError) = str_slice_checked(s, 12, 12);
+    print(match r11 {
+        Ok(_) => 0,
+        Err(e) => match e { INVALID_ARGUMENT => 1, INVALID_UTF8 => 4, OUT_OF_BOUNDS => 5, _ => 9 }
+    });
+
+    // 12. null 视图且长度非零 -> INVALID_ARGUMENT
+    let ns: Str;
+    ns.ptr = null;
+    ns.length = 4;
+    let r12: Result(Str, StringError) = str_slice_checked(ns, 0, 0);
+    print(match r12 {
+        Ok(_) => 0,
+        Err(e) => match e { INVALID_ARGUMENT => 1, INVALID_UTF8 => 4, OUT_OF_BOUNDS => 5, _ => 9 }
+    });
+
+    // 13. 空视图（null 指针、长度 0）[0, 0) -> Ok(空)
+    let es: Str;
+    es.ptr = null;
+    es.length = 0;
+    let r13: Result(Str, StringError) = str_slice_checked(es, 0, 0);
+    print(match r13 { Ok(sub) => cast(i32, sub.length), Err(_) => -1 });
+
+    // 14. ? 传播：Ok 路径返回 [4, 11) 共 7 字节
+    let r14: Result(Str, StringError) = slice_tail(s, 4);
+    print(match r14 { Ok(sub) => cast(i32, sub.length), Err(_) => -1 });
+
+    // 15. ? 传播：Err 路径保持 INVALID_UTF8
+    let r15: Result(Str, StringError) = slice_tail(s, 5);
+    print(match r15 {
+        Ok(_) => 0,
+        Err(e) => match e { INVALID_ARGUMENT => 1, INVALID_UTF8 => 4, OUT_OF_BOUNDS => 5, _ => 9 }
+    });
     return 0;
 }

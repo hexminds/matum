@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理设计（内核类型与函数）
 doc_id: DESIGN-MEMORY
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -275,6 +275,9 @@ export unsafe function str_starts_with(s: Str, prefix: Str): bool
 export unsafe function str_ends_with(s: Str, suffix: Str): bool
 export unsafe function str_find_byte(s: Str, b: byte, from: usize): isize
 export unsafe function str_find_str(s: Str, needle: Str, from: usize): isize
+export unsafe function str_slice_checked(s: Str, start: usize, end: usize): Result(Str, StringError)
 ```
 
-严格 UTF-8 校验（移植自 `src/string/string_design/sys_string.c`）：拒绝续字节作起始、过长编码、UTF-16 代理区、U+10FFFF 以上。失败时经 `error_offset` 写出出错字节下标（可为 null）。解码/编码/有损替换（`U+FFFD`，按 maximal subpart 消费 1～3 字节）与字节检索均只用标量返回，零堆分配；读 `Str.ptr` 的原语按 ADR-0032 标 `unsafe`。`str_slice_checked(...): Result(Str, StringError)` 需聚合负载枚举，延后到计划 T0。
+严格 UTF-8 校验（移植自 `src/string/string_design/sys_string.c`）：拒绝续字节作起始、过长编码、UTF-16 代理区、U+10FFFF 以上。失败时经 `error_offset` 写出出错字节下标（可为 null）。解码/编码/有损替换（`U+FFFD`，按 maximal subpart 消费 1～3 字节）与字节检索均只用标量返回，零堆分配；读 `Str.ptr` 的原语按 ADR-0032 标 `unsafe`。
+
+`str_slice_checked(s, start, end)`（TC-0154 / 计划 T1b）返回借用切片 `s[start..end)`：要求 `start <= end <= s.length`（否则 `OUT_OF_BOUNDS`），且 `start`/`end` 均为 `is_char_boundary`（否则 `INVALID_UTF8`，禁止在多字节字符中间切分）；视图 `length != 0` 而 `ptr == null` 报 `INVALID_ARGUMENT`。成功时 `Ok(Str{ptr: s.ptr + start, length: end - start})`，零堆分配；`Result(Str, StringError)` 的聚合负载由 ADR-0048 / TC-0153 支持。

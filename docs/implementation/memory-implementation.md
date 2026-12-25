@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理实现说明
 doc_id: IMPL-MEMORY
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -110,7 +110,7 @@ v.push(x): bool / v.get(i): usize / v.set(i, x): bool / v.reserve(n): bool
 
 元素按 8 字节存储，库层容量上限 2^31 / 8 = 268435456。`get` 越界返回 0，`set` 越界返回 0（false）。
 
-### core.memory 零堆 UTF-8 原语（TC-0152）
+### core.memory 零堆 UTF-8 原语（TC-0152 / TC-0154）
 
 ```matum
 export unsafe function utf8_validate(p: pointer(byte), n: usize,
@@ -127,9 +127,12 @@ export unsafe function str_starts_with(s: Str, prefix: Str): bool
 export unsafe function str_ends_with(s: Str, suffix: Str): bool
 export unsafe function str_find_byte(s: Str, b: byte, from: usize): isize
 export unsafe function str_find_str(s: Str, needle: Str, from: usize): isize
+export unsafe function str_slice_checked(s: Str, start: usize, end: usize): Result(Str, StringError)
 ```
 
-严格 UTF-8 校验（移植自 `src/string/string_design/sys_string.c`）：拒绝续字节作起始、过长编码、UTF-16 代理区、U+10FFFF 以上。失败时经 `error_offset` 写出出错字节下标（可为 null）。`utf8_decode_next` 出错不推进 `*pos`；`utf8_decode_lossy_next` 遇非法/截断按 maximal subpart 消费 1～3 字节并返回 `U+FFFD`；`utf8_encode_rune` 非法输入 `INVALID_ARGUMENT`、容量不足 `OUT_OF_BOUNDS`。全部零堆，读 `Str.ptr` 的函数标 `unsafe`（ADR-0032）。`str_slice_checked(...): Result(Str, StringError)` 依赖聚合负载枚举，延后到计划 T0。
+严格 UTF-8 校验（移植自 `src/string/string_design/sys_string.c`）：拒绝续字节作起始、过长编码、UTF-16 代理区、U+10FFFF 以上。失败时经 `error_offset` 写出出错字节下标（可为 null）。`utf8_decode_next` 出错不推进 `*pos`；`utf8_decode_lossy_next` 遇非法/截断按 maximal subpart 消费 1～3 字节并返回 `U+FFFD`；`utf8_encode_rune` 非法输入 `INVALID_ARGUMENT`、容量不足 `OUT_OF_BOUNDS`。全部零堆，读 `Str.ptr` 的函数标 `unsafe`（ADR-0032）。
+
+`str_slice_checked(s, start, end)`（TC-0154 / 计划 T1b）：`start > end` 或 `end > s.length` → `OUT_OF_BOUNDS`；任一界不是字符边界 → `INVALID_UTF8`；`length != 0 && ptr == null` → `INVALID_ARGUMENT`；成功 `Ok(Str{ptr: s.ptr + start, length: end - start})`，零堆，返回视图借用原存储。
 
 ## 6. 所有权与使用约定（务必遵守）
 
@@ -162,8 +165,9 @@ export unsafe function str_find_str(s: Str, needle: Str, from: usize): isize
 | `test_views.mtm` | memory_move 左/右重叠拷贝、CStr NUL 结尾串、`Result(usize, StringError)` 承载 utf8_validate 错误码与偏移 |
 | `test_utf8_primitives.mtm` | 标量合法性、字符长度、1～4 字节编码与错误路径、严格解码/有损解码（过长编码、代理项、超 U+10FFFF、截断、孤立续字节、maximal subpart） |
 | `test_utf8_views.mtm` | 字符边界、字符计数、前缀/后缀/相等、字节与子串检索（空 needle、越界、负例） |
+| `test_str_slice_checked.mtm` | `str_slice_checked` 范围与字符边界检查：ASCII/中文 3 字节/Emoji 4 字节切片、空切片与整串、中点切分两向拒绝、`start > end` 与越界、null 视图/空视图、`?` 传播 Ok/Err 两路 |
 
-`tests/freestanding/` 的 `core_utf8_no_heap` 以 `--target=x64-freestanding` 编译调用 core.memory UTF-8 的根单元，断言产物汇编无 `malloc` / `realloc` / `free` 引用。
+`tests/freestanding/` 的 `core_utf8_no_heap` 以 `--target=x64-freestanding` 编译调用 core.memory UTF-8（含 `str_slice_checked`）的根单元，断言产物汇编含 `core_memory__utf8_decode_next` / `core_memory__str_slice_checked` 且无 `malloc` / `realloc` / `free` 引用。
 
 运行方式：
 

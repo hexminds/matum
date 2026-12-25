@@ -976,11 +976,29 @@
 
 ---
 
+### BUG-055 L2 在 `match` 聚合绑定分支内对 `dereference(binding.ptr)` 的类型推断错误
+
+- **发现日期**：2026-12-25（TC-0154 实施测试时探针）
+- **位置**：`compiler/src/codegen_x64.mtm` `emit_match` 聚合绑定（`g_pb_aggs`）与 `expr_type_tag` 对 `AST_DEREF(AST_FIELD(binding, ...))` 的推断（未定位到具体行）。
+- **现象**：探针 `.tmp_test/bug55_probe.mtm`：
+  `let r: Result(Str, StringError) = str_slice_checked(s, 0, 2);`
+  `let b: i32 = match r { Ok(sub) => dereference(sub.ptr), Err(_) => -1 };`
+  - C11 `build/matumc.exe`：exit 0，输出 `65`；
+  - L2 `bootstrap/l2_stage3.exe`：exit 1，`bug55_probe.mtm:12: error: match arm type mismatch: expected 'pointer', got 'i32'`。
+  即 L2 把 `Ok(sub) => dereference(sub.ptr)` 这一臂推断成 `pointer` 而非 `byte`，导致与 `Err(_) => -1`（`i32`）臂统一失败。`is_char_boundary(s, idx)` 等函数形参 `Str` 内 `dereference(s.ptr + i)` 正常；测试改为 `byte_at(sub, 0)`（把 `Str` 传给普通函数）在双前端均正确。
+- **判定**：**L2 代码缺陷（既有，非 TC-0154 引入）**。C11 同源表达式正常；`sub` 为 `match` 聚合绑定（隐藏局部、带 `struct_name`）时字段指针解引用的结果类型标签未取到 pointee 基础类型，回落成指针标签。
+- **影响**：低／中。L2 前端对「聚合负载绑定字段的指针解引用」直接写在 `match` 臂内会误报臂类型不匹配；赋值到局部或经普通函数传参可绕开。
+- **建议修法**：`expr_type_tag` / `node_base_elem_size` 对 `AST_DEREF` 的字段访问（尤其 `match` 聚合绑定局部）统一按 `StructReg` 字段类型解析；补 C11+L2 双前端对拍用例。另开任务卡，勿混入 TC-0154。
+- **状态**：`Open`
+- **关联**：ADR-0048、FR-34、FR-31、TC-0153（聚合绑定落地）、TC-0154（发现）
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-054 |
+| `Open` | BUG-054、BUG-055 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

@@ -1,7 +1,7 @@
 ---
 title: Matum 类型系统演进与 UTF-8 / C 字符串支持计划
 doc_id: PLAN-TYPE-UTF8
-version: 0.3
+version: 0.4
 status: Draft
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -166,5 +166,5 @@ source_of_truth: true
 | 切片 | 状态 | 说明 |
 | --- | --- | --- |
 | T1a | Done（TC-0152，2026-12-25） | `utf8_validate` 下沉 `core.memory`；落地 `is_valid_scalar`、`utf8_char_len`、`utf8_encode_rune`、`is_char_boundary`、`utf8_decode_next`、`utf8_decode_lossy_next`、`str_len_chars`、`str_starts_with` / `str_ends_with` / `str_eq` / `str_find_byte` / `str_find_str`（均零堆，读 `Str.ptr` 的标 `unsafe`）；`tests/memory/test_utf8_primitives.mtm`、`test_utf8_views.mtm` 与 `tests/freestanding` 的 `core_utf8_no_heap` 守卫 |
-| T1b | 待 T0 ① 完成（TC-0153 实施中） | `str_slice_checked(...): Result(Str, StringError)` 依赖 TC-0153 聚合负载支持（`match` 聚合绑定/聚合臂结果与 `?` 传播）；T1 其余原语已由 TC-0152 完成 |
-| T0 | ① 实施中（TC-0153，ADR-0048 Accepted） | ① 聚合负载（`struct`/`Str`/`Slice`/嵌套 `enum`）构造复制、`match` 绑定/聚合臂结果与 `?` 传播：ADR-0048 于 2026-12-25 批准，按 TC-0153 实施；②～④ 仍未开始 |
+| T1b | Done（TC-0154，2026-12-25） | `str_slice_checked(s, start, end): Result(Str, StringError)` 落地 `src/lib/memory.mtm`（零堆；`start > end` / `end > length` → `OUT_OF_BOUNDS`，非字符边界 → `INVALID_UTF8`，null 视图非零长 → `INVALID_ARGUMENT`；成功返回借用切片 `Str{ptr: s.ptr + start, length: end - start}`）；`tests/memory/test_str_slice_checked.mtm` 覆盖 ASCII/3 字节中文/4 字节 Emoji、空切片/整串、中点切分两向拒绝、越界与 null/空视图、`?` 传播 Ok/Err；`tests/freestanding` 的 `core_utf8_no_heap` 守卫同步调用并断言无堆引用；C11 与 L2 `memory` 10/10、`freestanding` 28/28 |
+| T0 | ① Done（TC-0153，2026-12-25）；②～④ 未开始 | ① 聚合负载（`struct`/`Str`/`Slice`/嵌套 `enum`）构造复制、`match` 绑定/聚合臂结果与 `?` 传播：ADR-0048 于 2026-12-25 批准，TC-0153 已落地（C11 与 L2 双前端）；②～④ 仍未开始 |

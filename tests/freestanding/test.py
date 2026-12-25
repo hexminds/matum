@@ -622,7 +622,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
            rc == 0 and rc_b == 0 and valid and a == b,
            dur, kex_src, " ".join(cmd), out + out_b)
 
-    # TC-0152: core.memory UTF-8 primitives stay heap-free under freestanding.
+    # TC-0152 / TC-0154: core.memory UTF-8 primitives stay heap-free under freestanding.
     utf8_src = write_case("utf8_kernel.mtm",
         "import \"core\";\n"
         "import \"memory\";\n"
@@ -637,7 +637,9 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         "    let pos: usize = 0;\n"
         "    let r: Result(u32, StringError) = utf8_decode_next(s, address(pos));\n"
         "    let cp: i64 = match r { Ok(c) => cast(i64, c), Err(_) => -1 };\n"
-        "    return cp + cast(i64, pos) + cast(i64, str_len_chars(s));\n"
+        "    let sl: Result(Str, StringError) = str_slice_checked(s, 0, 3);\n"
+        "    let sln: i64 = match sl { Ok(sub) => cast(i64, sub.length), Err(_) => -1 };\n"
+        "    return cp + cast(i64, pos) + cast(i64, str_len_chars(s)) + sln;\n"
         "}\n")
     utf8_asm = os.path.join(tmp, "utf8_kernel.asm")
     lib_dir = os.path.join(root, "src", "lib")
@@ -652,11 +654,12 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     leaks = [sym for sym in forbidden_heap if sym in utf8_text]
     ok = (rc == 0 and "PUBLIC kernel_main" in utf8_text
           and "core_memory__utf8_decode_next" in utf8_text
+          and "core_memory__str_slice_checked" in utf8_text
           and len(utf8_text) > 0 and len(leaks) == 0)
     record(
         "freestanding/core_utf8_no_heap",
         "freestanding",
-        "exit=0, PUBLIC kernel_main, core.memory UTF-8 call, zero heap references",
+        "exit=0, PUBLIC kernel_main, core.memory UTF-8 + slice call, zero heap references",
         f"exit={rc}, leaks={leaks}",
         ok,
         dur,
