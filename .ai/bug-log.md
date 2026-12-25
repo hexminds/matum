@@ -1175,7 +1175,7 @@
 - **位置**：仓库外 `../tatum` 的 COFF64 目标文件写出器（本机 `../tatum` 提交 `7ee6547f`）；触发入口为 matum `matumc --target=x64-freestanding -c` 内部调用 `tatum` 汇编 `.asm`
 - **现象**：仅含 `unsafe function kernel_main(): i64 { return 42; }` 的源码经 `matumc --target=x64-freestanding -c c11.asm -o c11.obj` 产出 `.obj` 后，用 MSVC `link /nodefaultlib /entry:kernel_main ...` 链接报 `LNK2019: 无法解析的外部符号 kernel_main` / `LNK1120`（尽管 `c11.asm` 中有 `PUBLIC kernel_main` 且标签存在）。解析 `.obj` 符号表原始字节：外部符号 #3 的 8 字节 Name 字段是 ASCII `b'/25\x00\x00\x00\x00\x00'`，节符号 #2 为 `b'/4\x00\x00\x00\x00\x00'`，而字符串表中 `kernel_main` 确在偏移 25；正确 COFF 编码应为前 4 字节 `Zeros=0` + 后 4 字节二进制偏移 `25`。同一份 `.asm` 改用 `ml64 /c` 汇编后链接成功且运行退出码为 42。
 - **判定**：外部依赖 `tatum` 的代码缺陷（COFF `IMAGE_SYMBOL.Name` 字符串表引用未按 `Zeros=0` + `Offset` 二进制结构写入，导致 MSVC `link.exe` 把 `"/25"` 当内联符号名）。受 `AGENTS.md` 红线 11 约束，matum 本仓不改 `../tatum` 代码。
-- **状态**：`Open`（已向 `../tatum/.ai/inbox/MATUM-TC0162-tatum-coff64-long-symbol-name.md` 提交跨仓交接单；TC-0162 `tests/extern_let/` 的 `run` 用例改用 `ml64` 汇编 `-S` 输出再 `link` 以独立验证 COFF64 链接与运行时行为）
+- **状态**：`Fixed`（tatum 提交 `6522c142` 修复 COFF64 长符号名 Name 字段编码；matum 侧 BUG-064 关闭）跨仓交接单；TC-0162 `tests/extern_let/` 的 `run` 用例改用 `ml64` 汇编 `-S` 输出再 `link` 以独立验证 COFF64 链接与运行时行为）
 
 ---
 
@@ -1188,13 +1188,21 @@
 - **状态**：`Fixed`（2026-12-25，TC-0163：① `register_struct` 去掉 `fidxs: i32[128]`/`nfields < 128` 硬截断，先扫 AST 子链精确计数字段数并动态 `malloc` 临时索引/对齐数组，支持 `#[layout(auto)]` 任意字段数稳定排序与任意字段数偏移计算；② `StructReg` 增加 `names_cap`/`fld_cap` 容量字段，`sr.names` 与 `sr.fld_*`（9 个并行数组）在 `sr_intern`/`sr_ensure_fld_cap` 中按需倍增 `realloc`；③ 所有扩容/字段名 intern 失败走统一诊断出口 `diag::diag_error`，`register_struct` 回滚 `sr.fld_count`、释放临时缓冲且不递增 `st_count`，不产生越界写入或半成品结构体。TDD 红基线：C11 `limits` **7/7**，L2 **5/7**（`test_struct_many_fields` 期望 `1200/555/2400/4280/632/2141` 实测输出 `512/1024/1024/8970/576/3210`，`test_field_pool_growth` 期望 `6000/6000/4276/1819` 实测输出 `512/512/5996/3598`）；绿阶段双前端 `limits` 均 **7/7**，`bootstrap.ps1 -NoClean -Mode l2` 退出码 0、12 模块固定点一致，L2 全量 **512/554**（Failed 42，失败名集合与基线 42 条比对新增 0、消失 0），C11 `.\verify.ps1` **693/693**、`VERIFY OK`。OOM 分配失败路径未做真实物理内存耗尽实测，经代码审查确认临时指针判空与回滚。改动在工作区收口时状态为未提交——用户本轮未授权 commit）
 - **关联**：`docs/06-low-level-design.md` §12、`TC-0162`、`TC-0163`
 
+## BUG-065 — 跨仓确认：tatum ADR-0260 / TC-411 移除 --frontend/-a/--assemble，统一 --syntax
+
+- **现象**：tatum 侧完成 CLI 与公开 C API 破坏性变更（移除 `--frontend`/`-a`/`--assemble`，统一为 `--syntax`；C API 改为 `TatumOptions.mode`/`TATUM_MODE_*`）。matum 为下游消费方，需确认调用层兼容。
+- **位置**：全仓 grep；`bootstrap.ps1:212`、`bootstrap.sh:48`、`compiler/src/main.mtm` 多处；`src/platform/*`。
+- **判定**：matum 仅以子进程调用 tatum，所有调用已使用 `--syntax=`；未检索到 `--frontend`/`-a`/`--assemble`/`TATUM_FRONTEND_*`/`TatumOptions`/`tatum.h` 引用。公开 C API 变更不影响 matum。验收建议 1/2/3 全部满足（grep 无命中；调用层兼容）。
+- **状态**：`Fixed`（2026-12-25，确认记录；无代码改动）。
+- **关联**：tatum ADR-0260 / TC-411；matum 交接单 `TATUM-TC411-unify-cli-dialects.md`（已处理并删除）。
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-064 |
+| `Open` | （无） |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
