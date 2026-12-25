@@ -998,8 +998,17 @@
 - **判定**：**L2 代码缺陷（既有，非 TC-0154 引入）**。C11 同源表达式正常；`sub` 为 `match` 聚合绑定（隐藏局部、带 `struct_name`）时字段指针解引用的结果类型标签未取到 pointee 基础类型，回落成指针标签。
 - **影响**：低／中。L2 前端对「聚合负载绑定字段的指针解引用」直接写在 `match` 臂内会误报臂类型不匹配；赋值到局部或经普通函数传参可绕开。
 - **建议修法**：`expr_type_tag` / `node_base_elem_size` 对 `AST_DEREF` 的字段访问（尤其 `match` 聚合绑定局部）统一按 `StructReg` 字段类型解析；补 C11+L2 双前端对拍用例。另开任务卡，勿混入 TC-0154。
-- **状态**：`Open`
-- **关联**：ADR-0048、FR-34、FR-31、TC-0153（聚合绑定落地）、TC-0154（发现）
+- **状态**：`Fixed`（2026-12-25，TC-0158）
+  - 根因：`dereference(...)` 在 AST 中为 `AST_UNARY`（`tok_idx` 为关键字 `dereference`），而 `codegen_x64.mtm`
+    `expr_type_tag` 的 `AST_UNARY` 分支只特判了 `address`/`borrow`/`borrow_mut` 与 `-`，`dereference` 落入默认分支
+    递归返回操作数的类型标签——`sub.ptr` 是指针，于是 `dereference(sub.ptr)` 被误判为 `TY_PTR`，与 `Err` 臂的
+    `i32` 统一失败报 `expected 'pointer', got 'i32'`。此前未误报处多因外层有 `cast(i32, ...)` 或普通函数包装绕开。
+  - 修复：`expr_type_tag` `AST_UNARY` 分支补 `"dereference"` 分支——`expr_ptr_depth(np.a) > 1` 返回 `TY_PTR()`，
+    否则返回 `expr_base_type_tag(np.a)`（与 `volatile_read` 点穿基础类型同口径）；`node_base_elem_size` 原本正确未改。
+  - 验证：新增双前端 `tests/memory/test_deref_match_arm.mtm`（红阶段 L2 `memory` 12/13、C11 13/13；绿阶段双前端
+    `memory` 均 13/13、`generics` 均 49/49）；L2 12 模块固定点一致；L2 全量 42 条失败均为改前既有基线（无新增）；
+    `verify.ps1` 664/664 全绿。
+- **关联**：ADR-0048、FR-34、FR-31、TC-0153（聚合绑定落地）、TC-0154（发现）、TC-0158（修复）
 
 ---
 
@@ -1078,7 +1087,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-055、BUG-057 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-056 |
+| `Open` | BUG-057 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

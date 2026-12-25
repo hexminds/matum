@@ -1,0 +1,44 @@
+// tests/memory/test_deref_match_arm.mtm — TC-0158 / BUG-055：
+// match 臂内直接对绑定字段指针解引用（dereference(sub.ptr)）的类型标签与代码生成（C11 与 L2 双前端）
+import "core";
+import "memory";
+
+unsafe function main(): i32 {
+    // bytes: 'A' (65) 'B' (66) 'C' (67) | U+4F60 你 (E4 BD A0 = 228 189 160)
+    let v: byte[6];
+    v[0] = 65;
+    v[1] = 66;
+    v[2] = 67;
+    v[3] = 228;
+    v[4] = 189;
+    v[5] = 160;
+    let s: Str;
+    s.ptr = address(v[0]);
+    s.length = 6;
+
+    // 1. Ok 臂直接 dereference(sub.ptr)，与 Err 的 i32 臂统一为整数（BUG-055 原始探针形态）
+    let r1: Result(Str, StringError) = str_slice_checked(s, 0, 2);
+    print(match r1 { Ok(sub) => dereference(sub.ptr), Err(_) => -1 });
+
+    // 2. 聚合绑定字段指针算术后的解引用
+    print(match r1 { Ok(sub) => dereference(sub.ptr + 1), Err(_) => -1 });
+
+    // 3. 同一臂内多次解引用参与算术
+    print(match r1 { Ok(sub) => cast(i32, dereference(sub.ptr)) + cast(i32, dereference(sub.ptr + 1)), Err(_) => -1 });
+
+    // 4. 首臂 Err(i32) 在前、Ok(byte 负载字段解引用，值 228 > 127) 在后
+    let r2: Result(Str, StringError) = str_slice_checked(s, 3, 6);
+    print(match r2 { Err(_) => -1, Ok(sub) => dereference(sub.ptr) });
+
+    // 5. 边界空切片 [2, 2)：Ok 分支只读长度，不触碰解引用
+    let r3: Result(Str, StringError) = str_slice_checked(s, 2, 2);
+    print(match r3 { Ok(sub) => cast(i32, sub.length), Err(_) => -1 });
+
+    // 6. 越界 Err 路径：Ok 臂含解引用但运行期不执行，返回 -42
+    let r4: Result(Str, StringError) = str_slice_checked(s, 2, 99);
+    print(match r4 { Ok(sub) => dereference(sub.ptr), Err(_) => -42 });
+
+    // 7. 非 match 绑定的普通局部 Str 字段指针在 match 臂内解引用
+    print(match r4 { Ok(sub) => dereference(sub.ptr), Err(_) => cast(i32, dereference(s.ptr + 2)) });
+    return 0;
+}

@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.146
+version: 0.147
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -15,6 +15,21 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0158（2026-12-25）修复 BUG-055：L2 自举前端 `compiler/src/codegen_x64.mtm` `expr_type_tag` 的
+`AST_UNARY` 分支补 `dereference` 点穿基础类型标签推断（`expr_ptr_depth` 大于 1 时仍为指针标签，否则返回
+`expr_base_type_tag`），消除把操作数指针标签（`TY_PTR`）误作解引用结果类型导致的 `match` 臂误报
+`match arm type mismatch: expected 'pointer', got 'i32'`。新增双前端用例
+`tests/memory/test_deref_match_arm.mtm`（注册于 `tests/memory/test.ps1`，覆盖聚合绑定字段解引用、
+指针算术解引用、高位字节值 228、边界空切片、越界 Err 路径与普通局部字段解引用，期望输出
+`65/66/131/228/0/-42/67`）。红阶段 C11 `memory` **13/13**、L2 `memory` **12/13**（仅新用例失败）；
+绿阶段 C11 与 L2 `memory` 均 **13/13**、`generics` 均 **49/49**（含 `err_match_arm_type` 负例）；
+`.\bootstrap.ps1 -NoClean -Mode l2` 退出码 0，12 模块 `l2_stage2.asm == l2_stage3.asm` SHA256 固定点一致；
+`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -NoReport` 实测 **482/524**（42 failed 均为 L2 驱动层既有失败：
+`allocator` 1、`freestanding` 8、`libpath` 7、`lockfile` 2、`manifest` 2、`outpath` 15、`registry` 7，
+与改前同口径基线 42 条逐条相同，无新增失败）。全量 `.\verify.ps1` 实测 **664/664**、`VERIFY OK`、
+退出码 0（`check_docs`/`doc_version`/`docs_site` 均 0 error，`doc_version` 比对 89 份、站点 92 页）。
+基线提交 `8df5aa9`，工作区未提交。
 
 TC-0157（2026-12-25）修复 BUG-054：C11 带负载枚举按值作函数参数只传判别位丢负载。`src/ir/irgen.c`
 `build_call_args` 对带负载枚举形参改用 `IR_ARG_STRUCT` 传源地址（变体构造经

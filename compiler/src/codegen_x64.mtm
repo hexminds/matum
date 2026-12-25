@@ -3868,6 +3868,12 @@ unsafe function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: point
                 }
                 return TY_PTR();
             }
+            /* BUG-055 / TC-0158: dereference(ptr) 的结果类型是点穿后的基础类型，
+             * 而非操作数指针本身（与 volatile_read 取 expr_base_type_tag 同口径）。 */
+            if (tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "dereference")) {
+                if (expr_ptr_depth(cg, np.a) > 1) { return TY_PTR(); }
+                return expr_base_type_tag(cg, np.a);
+            }
             if (op_t == tokens::TK_MINUS()) {
                 return expr_type_tag(cg, np.a, out_sidx);
             }

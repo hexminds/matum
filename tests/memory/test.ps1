@@ -86,6 +86,12 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "2`n65`n66`n0`n2`n1`n2`n0`n0`n3`n228`n189`n160`n0`n3`n4`n1"
     }
+    @{
+        Name     = "memory/test_deref_match_arm"
+        File     = "tests/memory/test_deref_match_arm.mtm"
+        Type     = "run"
+        ExpectOutput = "65`n66`n131`n228`n0`n-42`n67"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Memory Kernel"

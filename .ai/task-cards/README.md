@@ -63,6 +63,7 @@
 | TC-0155 | T2：CStr 双向转换 API 与 alloc 层 CString | L2 | Done |
 | TC-0156 | 修复 BUG-056：C11 跨模块预注册导入结构体（泛型类型实参） | L2 | Done |
 | TC-0157 | 修复 BUG-054：C11 带负载枚举按值作函数参数丢负载 | L2 | Done |
+| TC-0158 | 修复 BUG-055：L2 expr_type_tag 对 dereference 误判为指针类型 | L2 | Done |
 
 ## T-16 分隔符切片依赖顺序
 
