@@ -18,6 +18,7 @@
 #include <string.h>
 #include <errno.h>
 #include <time.h>
+#include <stdarg.h>
 #include "fetch.h"
 #include "checksum.h"
 #include "depspec.h"
@@ -27,6 +28,43 @@
 
 #define FETCH_PATH_MAX 2048
 #define FETCH_KEY_MAX 1024
+
+/* 检长（TC-0146）：超限经 diag_error 报错并返回 0，禁止 snprintf 静默截断。
+ * 文案 `<what> for '<label>' is too long (<n> bytes, limit <cap-1> bytes)`；label 为 NULL 省略 `for`。 */
+static int fetch_check_len(const char *src, size_t cap, const char *what, const char *label,
+                           const char *path, int line) {
+    size_t len = strlen(src);
+    if (len >= cap) {
+        if (label)
+            diag_error(path, line, 0, "%s for '%s' is too long (%zu bytes, limit %zu bytes)",
+                       what, label, len, cap - 1);
+        else
+            diag_error(path, line, 0, "%s is too long (%zu bytes, limit %zu bytes)", what, len,
+                       cap - 1);
+        return 0;
+    }
+    return 1;
+}
+
+/* 检长格式化：超限清空 dst 并按同文案诊断。 */
+static int fetch_format_checked(char *dst, size_t cap, const char *what, const char *label,
+                                const char *path, int line, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(dst, cap, fmt, ap);
+    va_end(ap);
+    if (n < 0 || (size_t)n >= cap) {
+        dst[0] = '\0';
+        if (label)
+            diag_error(path, line, 0, "%s for '%s' is too long (%d bytes, limit %zu bytes)",
+                       what, label, n < 0 ? 0 : n, cap - 1);
+        else
+            diag_error(path, line, 0, "%s is too long (%d bytes, limit %zu bytes)", what,
+                       n < 0 ? 0 : n, cap - 1);
+        return 0;
+    }
+    return 1;
+}
 
 /* 清单文件所在目录；无目录部分时返回 "."。 */
 static void manifest_dir(const char *manifest_path, char *out, size_t cap) {
@@ -191,7 +229,9 @@ static int lock_find_git(const LockFile *lf, const char *src_key,
  * 直接信任取货时已验证过的摘要。 */
 static int read_cached_checksum(const char *cache_dir, char *out, size_t cap) {
     char path[FETCH_PATH_MAX];
-    snprintf(path, sizeof(path), "%s/SOURCE", cache_dir);
+    if (!fetch_format_checked(path, sizeof(path), "cache path", NULL, NULL, 0, "%s/SOURCE",
+                              cache_dir))
+        return 0;
     char *content = read_file(path);
     if (!content)
         return 0;
@@ -247,7 +287,10 @@ static int fetch_one_registry(const char *base, const char *regroot,
 
     /* 2. 源目录：<registry_root>/<id>/<ver>/（id 保持 owner.name 两段，不做路径转义）。 */
     char src_dir[FETCH_PATH_MAX];
-    snprintf(src_dir, sizeof(src_dir), "%s/%s/%s", regroot, spec->package_id, version);
+    if (!fetch_format_checked(src_dir, sizeof(src_dir), "registry source path", d->alias,
+                              manifest_path, d->line, "%s/%s/%s", regroot, spec->package_id,
+                              version))
+        return 0;
     int kind = path_kind(src_dir);
     if (kind == 0) {
         diag_error(manifest_path, d->line, 0,
@@ -264,7 +307,9 @@ static int fetch_one_registry(const char *base, const char *regroot,
 
     /* 3. 缓存键：registry- + sha256("<registry:<id>>\n<version>") 前 16 位小写 hex。 */
     char seed[FETCH_KEY_MAX];
-    snprintf(seed, sizeof(seed), "%s\n%s", src_key, version);
+    if (!fetch_format_checked(seed, sizeof(seed), "cache key", d->alias, manifest_path, d->line,
+                              "%s\n%s", src_key, version))
+        return 0;
     char key_hex[65];
     sha256_hex((const unsigned char *)seed, strlen(seed), key_hex);
     char key[FETCH_KEY_MAX];
@@ -274,16 +319,22 @@ static int fetch_one_registry(const char *base, const char *regroot,
     char deps_root[FETCH_PATH_MAX];
     char cache_dir[FETCH_PATH_MAX];
     char cache_rel[FETCH_PATH_MAX];
-    snprintf(deps_root, sizeof(deps_root), "%s/.matum/deps", base);
-    snprintf(cache_dir, sizeof(cache_dir), "%s/%s", deps_root, key);
-    snprintf(cache_rel, sizeof(cache_rel), ".matum/deps/%s", key);
+    if (!fetch_format_checked(deps_root, sizeof(deps_root), "cache path", d->alias,
+                              manifest_path, d->line, "%s/.matum/deps", base) ||
+        !fetch_format_checked(cache_dir, sizeof(cache_dir), "cache path", d->alias,
+                              manifest_path, d->line, "%s/%s", deps_root, key) ||
+        !fetch_format_checked(cache_rel, sizeof(cache_rel), "cache path", d->alias,
+                              manifest_path, d->line, ".matum/deps/%s", key))
+        return 0;
 
     int lock_idx = lf ? lock_find(lf, src_key) : -1;
 
     /* 5. 幂等命中：<key>/ 存在且有 SOURCE → 对源目录复算摘要（缓存目录含 SOURCE，
      *       不能直接算），输出 cached= 前缀。 */
     char source_file[FETCH_PATH_MAX];
-    snprintf(source_file, sizeof(source_file), "%s/SOURCE", cache_dir);
+    if (!fetch_format_checked(source_file, sizeof(source_file), "cache path", d->alias,
+                              manifest_path, d->line, "%s/SOURCE", cache_dir))
+        return 0;
     if (path_kind(cache_dir) == 1 && path_kind(source_file) == 2) {
         char hex[65];
         if (!checksum_tree(src_dir, hex))
@@ -321,7 +372,9 @@ static int fetch_one_registry(const char *base, const char *regroot,
     }
 
     char tmp_dir[FETCH_PATH_MAX];
-    snprintf(tmp_dir, sizeof(tmp_dir), "%s/%s.tmp-%d", deps_root, key, fetch_pid());
+    if (!fetch_format_checked(tmp_dir, sizeof(tmp_dir), "cache path", d->alias, manifest_path,
+                              d->line, "%s/%s.tmp-%d", deps_root, key, fetch_pid()))
+        return 0;
     remove_tree(tmp_dir);
 
     if (!mkdir_one(tmp_dir)) {
@@ -364,7 +417,9 @@ static int fetch_one_registry(const char *base, const char *regroot,
     }
 
     /* 8. 写 SOURCE（两行：原始 source、解析后版本）。 */
-    snprintf(source_file, sizeof(source_file), "%s/SOURCE", tmp_dir);
+    if (!fetch_format_checked(source_file, sizeof(source_file), "cache path", d->alias,
+                              manifest_path, d->line, "%s/SOURCE", tmp_dir))
+        return 0;
     char source_content[FETCH_KEY_MAX * 2];
     snprintf(source_content, sizeof(source_content), "%s\n%s\n", src_key, version);
     if (!write_file(source_file, source_content)) {
@@ -462,7 +517,9 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
     const char *tool = find_git(git, sizeof(git));
 
     char deps_root[FETCH_PATH_MAX];
-    snprintf(deps_root, sizeof(deps_root), "%s/.matum/deps", base);
+    if (!fetch_format_checked(deps_root, sizeof(deps_root), "cache path", d->alias,
+                              manifest_path, d->line, "%s/.matum/deps", base))
+        return 0;
 
     /* 3. 短 rev（7～39 位 hex）且无锁：先克隆到 scratch 再 `rev-parse` 解析。 */
     char scratch_dir[FETCH_PATH_MAX];
@@ -474,8 +531,10 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
                        deps_root);
             return 0;
         }
-        snprintf(scratch_dir, sizeof(scratch_dir), "%s/git-resolve.tmp-%d", deps_root,
-                 fetch_pid());
+        if (!fetch_format_checked(scratch_dir, sizeof(scratch_dir), "cache path", d->alias,
+                                  manifest_path, d->line, "%s/git-resolve.tmp-%d", deps_root,
+                                  fetch_pid()))
+            return 0;
         remove_tree(scratch_dir);
         char out[8192];
         int rc = git_clone(tool, url, scratch_dir, out, sizeof(out));
@@ -512,12 +571,23 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
 
     char cache_dir[FETCH_PATH_MAX];
     char cache_rel[FETCH_PATH_MAX];
-    snprintf(cache_dir, sizeof(cache_dir), "%s/%s", deps_root, key);
-    snprintf(cache_rel, sizeof(cache_rel), ".matum/deps/%s", key);
+    if (!fetch_format_checked(cache_dir, sizeof(cache_dir), "cache path", d->alias,
+                              manifest_path, d->line, "%s/%s", deps_root, key) ||
+        !fetch_format_checked(cache_rel, sizeof(cache_rel), "cache path", d->alias,
+                              manifest_path, d->line, ".matum/deps/%s", key)) {
+        if (have_scratch)
+            remove_tree(scratch_dir);
+        return 0;
+    }
 
     /* 5. 幂等命中：<key>/ 存在且有 SOURCE → 读回取货时写下的摘要，输出 cached=。 */
     char source_file[FETCH_PATH_MAX];
-    snprintf(source_file, sizeof(source_file), "%s/SOURCE", cache_dir);
+    if (!fetch_format_checked(source_file, sizeof(source_file), "cache path", d->alias,
+                              manifest_path, d->line, "%s/SOURCE", cache_dir)) {
+        if (have_scratch)
+            remove_tree(scratch_dir);
+        return 0;
+    }
     if (path_kind(cache_dir) == 1 && path_kind(source_file) == 2) {
         char stored[80];
         if (!read_cached_checksum(cache_dir, stored, sizeof(stored))) {
@@ -563,7 +633,12 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
     }
 
     char tmp_dir[FETCH_PATH_MAX];
-    snprintf(tmp_dir, sizeof(tmp_dir), "%s/%s.tmp-%d", deps_root, key, fetch_pid());
+    if (!fetch_format_checked(tmp_dir, sizeof(tmp_dir), "cache path", d->alias, manifest_path,
+                              d->line, "%s/%s.tmp-%d", deps_root, key, fetch_pid())) {
+        if (have_scratch)
+            remove_tree(scratch_dir);
+        return 0;
+    }
 
     char materialized[FETCH_PATH_MAX];
     char out[8192];
@@ -629,7 +704,11 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
     }
 
     /* 10. 写 SOURCE（三行：source、commit、hex 摘要）。 */
-    snprintf(source_file, sizeof(source_file), "%s/SOURCE", materialized);
+    if (!fetch_format_checked(source_file, sizeof(source_file), "cache path", d->alias,
+                              manifest_path, d->line, "%s/SOURCE", materialized)) {
+        remove_tree(materialized);
+        return 0;
+    }
     char source_content[FETCH_KEY_MAX + 256];
     snprintf(source_content, sizeof(source_content), "%s\n%s\n%s\n", src_key, commit, hex);
     if (!write_file(source_file, source_content)) {
@@ -672,13 +751,19 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
 int fetch_deps(const Manifest *m, const LockFile *lf, const char *manifest_path,
                const char *registry_root) {
     char base[FETCH_PATH_MAX];
+    if (!fetch_check_len(manifest_path, sizeof(base), "manifest path", NULL, NULL, 0))
+        return 0;
     manifest_dir(manifest_path, base, sizeof(base));
 
     char regroot[FETCH_PATH_MAX];
-    if (registry_root && *registry_root)
+    if (registry_root && *registry_root) {
+        if (!fetch_check_len(registry_root, sizeof(regroot), "registry root", NULL, NULL, 0))
+            return 0;
         snprintf(regroot, sizeof(regroot), "%s", registry_root);
-    else
-        join_path(regroot, sizeof(regroot), base, "registry");
+    } else if (!join_path(regroot, sizeof(regroot), base, "registry")) {
+        diag_error(NULL, 0, 0, "registry root is too long");
+        return 0;
+    }
 
     int ok = 1;
     for (int i = 0; i < m->dep_count; i++) {
@@ -733,6 +818,8 @@ int fetch_deps(const Manifest *m, const LockFile *lf, const char *manifest_path,
 
         char key[FETCH_KEY_MAX];
         if (!depspec_source_key(&spec, key, sizeof(key))) {
+            diag_error(manifest_path, d->line, 0, "dependency '%s': source key is too long",
+                       d->alias);
             ok = 0;
             depspec_free(&spec);
             continue;
@@ -771,12 +858,18 @@ int fetch_closure_item(const DepSpec *spec, const char *version, const char *ali
                        const char *decl_path, int line, const char *root_path,
                        const char *registry_root, const LockFile *lf, char *commit) {
     char base[FETCH_PATH_MAX];
+    if (!fetch_check_len(root_path, sizeof(base), "manifest path", NULL, NULL, 0))
+        return 0;
     manifest_dir(root_path, base, sizeof(base));
     char regroot[FETCH_PATH_MAX];
-    if (registry_root && *registry_root)
+    if (registry_root && *registry_root) {
+        if (!fetch_check_len(registry_root, sizeof(regroot), "registry root", NULL, NULL, 0))
+            return 0;
         snprintf(regroot, sizeof(regroot), "%s", registry_root);
-    else
-        join_path(regroot, sizeof(regroot), base, "registry");
+    } else if (!join_path(regroot, sizeof(regroot), base, "registry")) {
+        diag_error(NULL, 0, 0, "registry root is too long");
+        return 0;
+    }
     ManifestDep dep;
     dep.alias = (char *)alias;
     dep.spec = NULL;
@@ -792,8 +885,10 @@ int fetch_closure_item(const DepSpec *spec, const char *version, const char *ali
         /* 路径相对于声明方，不使用根项目缓存目录。 */
         char raw[FETCH_PATH_MAX];
         int n = snprintf(raw, sizeof(raw), "path:%s", spec->path);
-        if (n < 0 || (size_t)n >= sizeof(raw))
+        if (n < 0 || (size_t)n >= sizeof(raw)) {
+            diag_error(decl_path, line, 0, "dependency '%s': path is too long", alias);
             return 0;
+        }
         dep.spec = raw;
         Manifest one;
         manifest_init(&one);

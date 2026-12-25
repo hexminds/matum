@@ -793,11 +793,24 @@
 
 ---
 
+### BUG-047 `src/main.c` 的 `registry_root[1024]` 等 CLI/配置来源静默截断
+
+- **发现时间**：2026-12-25T12:40:00+08:00（TC-0146 盘点同源截断点时发现，按「不在白名单只记账」登记）
+- **位置**：`src/main.c` 五处 `registry_root[1024]` / `guard_registry[1024]` / `verify_registry[1024]` 及 `read_config_registry_root` 的 `base_dir[1024]` / `value[1024]`
+- **现象**：拷贝 `--registry` / `MATUM_REGISTRY` / 配置项时用 `snprintf` 静默截断到 1023 字节；下游 `depclosure`/`resolve`/`fetch` 路径上限为 2047（`CL_PATH_MAX` / `FETCH_PATH_MAX`），≥1024 的合法注册表根会被无声改写成另一条路径，随后落到错误候选/缓存目录或报出与用户输入不符的路径。
+- **判定**：**代码缺陷（同源静默截断）**，非 TC-0146 引入；因不在 TC-0146 白名单未当场改，按红线 §0.4 记账。
+- **影响**：中。超长 `--registry`/`MATUM_REGISTRY` 被截断后可指向错误镜像或误报「目录不存在」，违背「不伪造结果」。
+- **修法**：与 TC-0146 同口径改为检长诊断（超限 `diag_error` 报 `<what> is too long (<n> bytes, limit <cap-1> bytes)`，锚 CLI 或配置文件行）；对齐缓冲上限与下游 `CL_PATH_MAX`（或改为有界校验后传长度）；补超长 `--registry`/配置回归用例。
+- **状态**：`Open`（待开卡）
+- **关联**：TC-0146、ADR-0019、ADR-0020
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
+| `Open` | BUG-047 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

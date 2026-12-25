@@ -13,6 +13,9 @@ if (-not $Compiler) {
     else { $Compiler = Join-Path $RootDir "matumc.exe" }
 }
 
+# TC-0146：registry 根 810 字节（与 tests/resolve 同构；id 255 + 版本 1023 拼出 2090 字节源路径）
+$tc146RegRoot = "r" * 810
+
 # --- 错误路径：共享 runner 的 compile_error 断言（stderr 诊断匹配，字面量子串）
 # 素材行号固定：dependencies 在第 6 行（见 tests/fetch/*.toml 的统一头部）。
 $TestCases = @(
@@ -55,6 +58,16 @@ $TestCases = @(
         Type     = "compile_error"
         CompilerArgs = @("--manifest", "tests/fetch/git.toml", "--fetch")
         ExpectErrors = "git.toml:6: error: dependency 'g': cannot resolve git revision without a lock entry for 'git:https://example.com/a.git'"
+    }
+    @{
+        # TC-0146：registry 源目录路径超 CL_PATH_MAX-1（id 255 + 版本 1023 + registry 根 810
+        # = 2090 字节）时必须诊断，不得静默截断路径后按错路径判定「不存在」。
+        Name     = "fetch/tc0146_registry_source_path_too_long"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        SkipCompiler = "l2_stage3"
+        CompilerArgs = @("--manifest", "tests/fetch/tc0146_registry_source_path.toml", "--fetch", "--registry", $tc146RegRoot, "--lock", "tests/fetch/tc0146_registry_source_path.lock")
+        ExpectErrors = "tests/fetch/tc0146_registry_source_path.toml:5: error: registry source path for 'm' is too long (2090 bytes, limit 2047 bytes)"
     }
 )
 

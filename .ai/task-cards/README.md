@@ -51,6 +51,7 @@
 | TC-0143 | Phase 2 求解器与锁写入稳健性（SL-05～SL-07） | L2 | Done |
 | TC-0144 | Phase 3 边界与持久化硬化（SL-09～SL-12） | L2 | Done |
 | TC-0145 | 修复 BUG-046 depclosure/resolve 版本串静默截断 | L2 | Done |
+| TC-0146 | 收口 BUG-046 同源截断点（depclosure/resolve/fetch 标识、源键与路径） | L2 | Done |
 
 ## T-16 分隔符切片依赖顺序
 

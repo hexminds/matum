@@ -37,6 +37,16 @@ $reg = "tests/resolve/registry"
 # BUG-046 / TC-0145：308 字节锁版本（> 旧 CL_VER_MAX=128）必须完整回显；超过 1023 字节走诊断。
 $longLockVer = "1.0.0-0a" + ("0" * 300)
 
+# TC-0146 同源截断点夹具参数（与 tests/resolve/tc0146_* 夹具一致）：
+#   $tc146LongId   = 255 字节合法 package id（< CL_ID_MAX，锁/清单均可承载）
+#   $tc146LongVer  = 1023 字节合法 SemVer（< CL_VER_MAX）
+#   $tc146RegRoot  = 810 字节 registry 根；三者拼出 2090 字节包路径（> CL_PATH_MAX-1 = 2047）
+#   $tc146ManifestId = 305 字节清单 id（> CL_ID_MAX-1 = 255）
+$tc146LongId     = "a." + ("b" * 253)
+$tc146LongVer    = "1.0.0-0a" + ("0" * 1015)
+$tc146RegRoot    = "r" * 810
+$tc146ManifestId = "acme." + ("a" * 300)
+
 # --- 错误路径：共享 runner 的 compile_error 断言（stderr 诊断字面量子串匹配）
 # 素材行号固定：dependencies 在第 5 行（见 tests/resolve/*.toml 的统一头部）。
 $TestCases = @(
@@ -171,6 +181,35 @@ $TestCases = @(
         Type     = "compile_error"
         CompilerArgs = @("--manifest", "tests/resolve/bug046_long_manifest_root.toml", "--resolve", "--registry", $reg)
         ExpectErrors = "tests/resolve/bug046_longver_pkg/matum.toml:4: error: version string for 'acme.longver' is too long (1108 bytes, limit 1023 bytes)"
+    }
+    # --- TC-0146：同源截断点——超长标识/清单 id/包路径必须诊断，不得静默截断 ---
+    @{
+        Name     = "resolve/tc0146_path_too_long"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/tc0146_path_too_long.toml", "--resolve", "--registry", $reg)
+        ExpectErrors = "tests/resolve/tc0146_path_too_long.toml:5: error: dependency path for 'lib' is too long (300 bytes, limit 255 bytes)"
+    }
+    @{
+        Name     = "resolve/tc0146_git_url_too_long"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/tc0146_git_url_too_long.toml", "--resolve", "--registry", $reg)
+        ExpectErrors = "tests/resolve/tc0146_git_url_too_long.toml:5: error: git url for 'lib' is too long (308 bytes, limit 255 bytes)"
+    }
+    @{
+        Name     = "resolve/tc0146_manifest_id_too_long"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/tc0146_manifest_id_too_long.toml", "--resolve", "--registry", $reg)
+        ExpectErrors = "tests/resolve/tc0146_longid_pkg/matum.toml:3: error: package id for 'lib' is too long (305 bytes, limit 255 bytes)"
+    }
+    @{
+        Name     = "resolve/tc0146_package_path_too_long"
+        File     = "tests/manifest/empty.mtm"
+        Type     = "compile_error"
+        CompilerArgs = @("--manifest", "tests/resolve/tc0146_package_path_too_long.toml", "--resolve", "--registry", $tc146RegRoot, "--lock", "tests/resolve/tc0146_package_path_too_long.lock")
+        ExpectErrors = "tests/resolve/tc0146_package_path_too_long.toml:5: error: package path for '$tc146LongId' is too long (2090 bytes, limit 2047 bytes)"
     }
 )
 

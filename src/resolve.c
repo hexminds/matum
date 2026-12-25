@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
 
 #include "checksum.h"
 #include "depspec.h"
@@ -23,6 +24,22 @@
 
 #define RESOLVE_PATH_MAX 2048
 #define RESOLVE_KEY_MAX 1024
+
+/* 检长格式化（TC-0146）：超限清空 dst 并经 diag_error 报错返回 0，禁止 snprintf 静默截断。 */
+static int resolve_format_checked(char *dst, size_t cap, const char *what, const char *label,
+                                  const char *path, int line, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(dst, cap, fmt, ap);
+    va_end(ap);
+    if (n < 0 || (size_t)n >= cap) {
+        dst[0] = '\0';
+        diag_error(path, line, 0, "%s for '%s' is too long (%d bytes, limit %zu bytes)", what,
+                   label, n < 0 ? 0 : n, cap - 1);
+        return 0;
+    }
+    return 1;
+}
 
 /* 版本串检长写入输出缓冲（BUG-046）：超限经 diag_error 报错并返回 0，禁止静默截断。 */
 static int write_version_out(const char *package_id, const DepOrigin *origin, const char *ver,
@@ -82,13 +99,16 @@ int resolve_lock_find_checked(const LockFile *lf, const char *key,
     return 1;
 }
 
-/* git: 清单 source 是 git:<url>，锁里是 git:<url>#<40hex>，按前缀+分隔符匹配。
- * 重复 source 返回 -2（SL-05）。 */
-int resolve_lock_find_git(const LockFile *lf, const char *url) {
+/* 构建 git:<url> 锁查找键；超限返回 0（不截断，由调用方决定诊断或按未命中处理）。 */
+static int git_lock_key(const char *url, char *out, size_t cap) {
+    int n = snprintf(out, cap, "git:%s", url);
+    return n > 0 && (size_t)n < cap;
+}
+
+/* 在锁里按「git:<url> + '#'」前缀匹配；重复 source 返回 -2，找不到返回 -1。 */
+static int lock_find_git_key(const LockFile *lf, const char *key) {
     if (!lf)
         return -1;
-    char key[RESOLVE_KEY_MAX];
-    snprintf(key, sizeof(key), "git:%s", url);
     size_t klen = strlen(key);
     int hit = -1;
     for (int i = 0; i < lf->count; i++) {
@@ -102,12 +122,24 @@ int resolve_lock_find_git(const LockFile *lf, const char *url) {
     return hit;
 }
 
+/* 锁条目查找：git:<url>#<40hex> 按「前缀 + 分隔符」匹配 URL；找不到返回 -1，
+ * 重复返回 -2（SL-05）。键超限时返回 -1（不静默截断；带诊断版报长度错误）。 */
+int resolve_lock_find_git(const LockFile *lf, const char *url) {
+    char key[RESOLVE_KEY_MAX];
+    if (!git_lock_key(url, key, sizeof(key)))
+        return -1;
+    return lock_find_git_key(lf, key);
+}
+
+/* git 锁查找带诊断版：键超限/重复 source 报错并返回 0，否则返回 1。 */
 int resolve_lock_find_git_checked(const LockFile *lf, const char *url,
                                   const char *lock_path, int *out_index) {
-    int hit = resolve_lock_find_git(lf, url);
+    char key[RESOLVE_KEY_MAX];
+    if (!resolve_format_checked(key, sizeof(key), "source key", url, lock_path, 0, "git:%s",
+                                url))
+        return 0;
+    int hit = lock_find_git_key(lf, key);
     if (hit == -2) {
-        char key[RESOLVE_KEY_MAX];
-        snprintf(key, sizeof(key), "git:%s", url);
         int seen = 0, second = -1;
         for (int i = 0; lf && i < lf->count; i++) {
             const char *src = lf->packages[i].source;
@@ -270,18 +302,22 @@ static int enum_cb(const char *name, int is_dir, int is_symlink, void *ctx) {
 
 /* 枚举 <regroot>/<id>/ 下一级子目录中形如 MAJOR.MINOR.PATCH[-pre] 的版本目录，
  * 按目录名 UTF-8 字节序升序返回；visible 收集全部可见目录名（D8 诊断）。
- * 目录不存在/打不开时列表为空（调用方报「无合法版本」）。 */
-static void enumerate_candidates(const char *regroot, const char *id,
-                                 CandidateList *list, StrList *visible) {
+ * 目录不存在/打不开时列表为空（调用方报「无合法版本」）；路径拼接超限报诊断并返回 0。 */
+static int enumerate_candidates(const char *regroot, const char *id,
+                                CandidateList *list, StrList *visible,
+                                const DepOrigin *origin) {
     char dir[RESOLVE_PATH_MAX];
-    snprintf(dir, sizeof(dir), "%s/%s", regroot, id);
+    if (!resolve_format_checked(dir, sizeof(dir), "registry path", id, origin->path,
+                                origin->line, "%s/%s", regroot, id))
+        return 0;
     EnumCtx ctx;
     ctx.list = list;
     ctx.visible = visible;
     if (!platform_list_dir(dir, enum_cb, &ctx))
-        return;
+        return 1;
     qsort(list->items, (size_t)list->count, sizeof(Candidate), candidate_cmp);
     qsort(visible->items, (size_t)visible->count, sizeof(char *), name_cmp);
+    return 1;
 }
 
 /* ---- 约束串（冲突诊断用，ADR-0043 D6：相同约束去重显示） --------------------- */
@@ -325,7 +361,9 @@ int resolve_solve_registry(const char *package_id, DepSpec *const *members,
     /* 锁优先：锁含该 id 条目 → 锁版本须满足全部约束（「*」由锁钉住，恒满足）。 */
     if (lf) {
         char src_key[RESOLVE_KEY_MAX];
-        snprintf(src_key, sizeof(src_key), "registry:%s", package_id);
+        if (!resolve_format_checked(src_key, sizeof(src_key), "source key", package_id,
+                                    first->path, first->line, "registry:%s", package_id))
+            return 0;
         int li = -1;
         if (!resolve_lock_find_checked(lf, src_key, NULL, &li))
             return 0;
@@ -367,7 +405,11 @@ int resolve_solve_registry(const char *package_id, DepSpec *const *members,
     StrList visible;
     candidates_init(&cand);
     str_list_init(&visible);
-    enumerate_candidates(regroot, package_id, &cand, &visible);
+    if (!enumerate_candidates(regroot, package_id, &cand, &visible, first)) {
+        str_list_free(&visible);
+        candidates_free(&cand);
+        return 0;
+    }
     if (cand.count == 0) {
         char list_buf[RESOLVE_PATH_MAX];
         format_list(visible.items, visible.count, list_buf, sizeof(list_buf));
@@ -423,7 +465,12 @@ int resolve_solve_registry(const char *package_id, DepSpec *const *members,
 
     /* 无锁求解路径的 checksum 按 ADR-0019 D3 口径复算源树摘要。 */
     char vdir[RESOLVE_PATH_MAX];
-    snprintf(vdir, sizeof(vdir), "%s/%s/%s", regroot, package_id, chosen);
+    if (!resolve_format_checked(vdir, sizeof(vdir), "package path", package_id, first->path,
+                                first->line, "%s/%s/%s", regroot, package_id, chosen)) {
+        str_list_free(&visible);
+        candidates_free(&cand);
+        return 0;
+    }
     char hex[65];
     if (!checksum_tree(vdir, hex)) {
         str_list_free(&visible);

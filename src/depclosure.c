@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
 
 #include "checksum.h"
 #include "depclosure.h"
@@ -37,18 +38,57 @@
 #define CL_ID_MAX 256
 #define CL_VER_MAX 1024 /* BUG-046：与 CL_KEY_MAX 同量级；超限走诊断，禁止静默截断 */
 
-/* 版本串检长写入（BUG-046）：超限经 diag_error 报错并返回 0，成功返回 1。 */
-static int cl_copy_version(char *dst, size_t cap, const char *src, const char *label,
-                           const char *path, int line) {
+/* 检长（BUG-046 / TC-0146）：超限经 diag_error 报错并返回 0，成功返回 1。
+ * 文案统一 `<what> for '<label>' is too long (<n> bytes, limit <cap-1> bytes)`；
+ * label 为 NULL 时省去 `for '<label>'`（全局参数类错误）。 */
+static int cl_check_len(const char *src, size_t cap, const char *what, const char *label,
+                        const char *path, int line) {
     size_t len = strlen(src);
     if (len >= cap) {
-        diag_error(path, line, 0,
-                   "version string for '%s' is too long (%zu bytes, limit %zu bytes)", label,
-                   len, cap - 1);
+        if (label)
+            diag_error(path, line, 0, "%s for '%s' is too long (%zu bytes, limit %zu bytes)",
+                       what, label, len, cap - 1);
+        else
+            diag_error(path, line, 0, "%s is too long (%zu bytes, limit %zu bytes)", what, len,
+                       cap - 1);
         return 0;
     }
-    memcpy(dst, src, len + 1);
     return 1;
+}
+
+/* 检长拷贝（BUG-046 / TC-0146）：源码里任何固定缓冲都不得用 snprintf 静默截断。 */
+static int cl_copy_checked(char *dst, size_t cap, const char *src, const char *what,
+                           const char *label, const char *path, int line) {
+    if (!cl_check_len(src, cap, what, label, path, line))
+        return 0;
+    memcpy(dst, src, strlen(src) + 1);
+    return 1;
+}
+
+/* 检长格式化：超限清空 dst 并按同文案诊断。 */
+static int cl_format_checked(char *dst, size_t cap, const char *what, const char *label,
+                             const char *path, int line, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(dst, cap, fmt, ap);
+    va_end(ap);
+    if (n < 0 || (size_t)n >= cap) {
+        dst[0] = '\0';
+        if (label)
+            diag_error(path, line, 0, "%s for '%s' is too long (%d bytes, limit %zu bytes)",
+                       what, label, n < 0 ? 0 : n, cap - 1);
+        else
+            diag_error(path, line, 0, "%s is too long (%d bytes, limit %zu bytes)", what,
+                       n < 0 ? 0 : n, cap - 1);
+        return 0;
+    }
+    return 1;
+}
+
+/* 版本串检长写入（BUG-046）：文案 `version string for '<label>' ...` 逐字节不变。 */
+static int cl_copy_version(char *dst, size_t cap, const char *src, const char *label,
+                           const char *path, int line) {
+    return cl_copy_checked(dst, cap, src, "version string", label, path, line);
 }
 
 /* 闭包中的一个包实例。identity 是 D1 的「包身份」，id 是输出用的包 id
@@ -176,11 +216,35 @@ static int cl_find_by_key(const ClNodes *ns, const char *key) {
     return -1;
 }
 
+/* 依赖声明入口检长（TC-0146）：作为包 id 使用的 spec 目标串与源键不得超限。
+ * 通过后，后续节点字段（id/src_key/identity/key/lock_source）由入口上界可证有界。 */
+static int cl_validate_spec(const DepSpec *s, const char *alias, const char *path, int line) {
+    if (s->scheme == DEPSPEC_REGISTRY) {
+        if (s->package_id &&
+            !cl_check_len(s->package_id, CL_ID_MAX, "package id", alias, path, line))
+            return 0;
+    } else if (s->scheme == DEPSPEC_PATH) {
+        if (s->path && !cl_check_len(s->path, CL_ID_MAX, "dependency path", alias, path, line))
+            return 0;
+    } else if (s->scheme == DEPSPEC_GIT) {
+        if (s->url && !cl_check_len(s->url, CL_ID_MAX, "git url", alias, path, line))
+            return 0;
+    }
+    char key[CL_KEY_MAX];
+    if (!depspec_source_key(s, key, sizeof(key))) {
+        diag_error(path, line, 0, "source key for '%s' is too long", alias);
+        return 0;
+    }
+    return 1;
+}
+
 /* ---- 队列 ------------------------------------------------------------------- */
 
 static int cl_pending_push(ClPending **arr, int *count, int *cap, const DepSpec *spec,
                             const char *origin_path, int origin_line,
                             const char *origin_alias, int parent, const char *base_dir) {
+    if (!cl_validate_spec(spec, origin_alias, origin_path, origin_line))
+        return 0;
     if (*count == *cap) {
         int ncap = *cap ? *cap * 2 : 8;
         ClPending *tmp = (ClPending *)realloc(*arr, (size_t)ncap * sizeof(ClPending));
@@ -210,10 +274,12 @@ static void cl_pending_free(ClPending *arr, int count) {
 /* ---- 依赖包清单 ------------------------------------------------------------- */
 
 /* 读依赖包源码树根的 matum.toml。返回 1 = 有清单且解析成功；0 = 无清单（叶子）；
- * -1 = 有清单但解析失败（诊断已由 manifest_parse 给出）。 */
+ * -1 = 有清单但解析失败或路径超限（诊断已由 manifest_parse / cl_format_checked 给出）。 */
 static int cl_load_manifest(const char *pkg_dir, char *out_path, size_t path_cap,
-                             Manifest *out) {
-    snprintf(out_path, path_cap, "%s/matum.toml", pkg_dir);
+                             Manifest *out, const char *label, const char *path, int line) {
+    if (!cl_format_checked(out_path, path_cap, "manifest path", label, path, line,
+                           "%s/matum.toml", pkg_dir))
+        return -1;
     if (platform_path_kind(out_path) != 2)
         return 0;
     if (!manifest_parse(out_path, out))
@@ -386,8 +452,14 @@ static int cl_commit_node(Ctx *ctx, const ClPending *p, const ClNode *candidate)
 
 /* registry: 分组求解 + 身份校验（D3/D4）。 */
 static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
+    ClPending *first = &layer[g->members[0]];
     char src_key[CL_KEY_MAX];
-    snprintf(src_key, sizeof(src_key), "registry:%s", g->package_id);
+    if (!cl_format_checked(src_key, sizeof(src_key), "source key", first->origin_alias,
+                           first->origin_path, first->origin_line, "registry:%s",
+                           g->package_id)) {
+        ctx->ok = 0;
+        return;
+    }
 
     /* 跨层：闭包里已有同 id 的包？同 source 则复用（并校验约束），不同 source 则 D5 报错。 */
     int existing = cl_find_by_id(&ctx->nodes, g->package_id);
@@ -454,7 +526,6 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
     }
     if (ctx->fetching && n == 1 && members[0]->version_req &&
         strcmp(members[0]->version_req, "*") == 0 && li < 0) {
-        ClPending *first = &layer[g->members[0]];
         fetch_closure_item(&first->spec, "*", first->origin_alias, first->origin_path,
                            first->origin_line, ctx->root_path, ctx->regroot, ctx->lf, NULL);
         free(members);
@@ -489,7 +560,6 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
         return;
     }
 
-    ClPending *first = &layer[g->members[0]];
     if (ctx->fetching &&
         !fetch_closure_item(&first->spec, version, first->origin_alias, first->origin_path,
                             first->origin_line, ctx->root_path, ctx->regroot, ctx->lf, NULL)) {
@@ -499,17 +569,16 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
 
     /* 定位源码树并读清单（有清单则身份以清单为准，D4 强校验）。 */
     char pkg_dir[CL_PATH_MAX];
-    int pdir_n = snprintf(pkg_dir, sizeof(pkg_dir), "%s/%s/%s", ctx->regroot, g->package_id,
-                          version);
-    if (pdir_n < 0 || (size_t)pdir_n >= sizeof(pkg_dir)) {
-        diag_error(first->origin_path, first->origin_line, 0,
-                   "package path for '%s' is too long", g->package_id);
+    if (!cl_format_checked(pkg_dir, sizeof(pkg_dir), "package path", g->package_id,
+                           first->origin_path, first->origin_line, "%s/%s/%s", ctx->regroot,
+                           g->package_id, version)) {
         ctx->ok = 0;
         return;
     }
     char pm_path[CL_PATH_MAX];
     Manifest pm;
-    int has_manifest = cl_load_manifest(pkg_dir, pm_path, sizeof(pm_path), &pm);
+    int has_manifest = cl_load_manifest(pkg_dir, pm_path, sizeof(pm_path), &pm, g->package_id,
+                                        first->origin_path, first->origin_line);
     if (has_manifest < 0) {
         ctx->ok = 0;
         return;
@@ -534,6 +603,7 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
     }
 
     ClPending *p0 = &layer[g->members[0]];
+    /* id 已在入口检长（< CL_ID_MAX），registry 组合键上界 'spec:' + 'registry:' + 255 < CL_KEY_MAX。 */
     char id[CL_ID_MAX];
     char identity[CL_KEY_MAX];
     char key[CL_KEY_MAX];
@@ -606,6 +676,8 @@ static void cl_handle_path(Ctx *ctx, ClPending *p) {
 
     char src_key[CL_KEY_MAX];
     if (!depspec_source_key(&p->spec, src_key, sizeof(src_key))) {
+        diag_error(p->origin_path, p->origin_line, 0, "source key for '%s' is too long",
+                   p->origin_alias);
         ctx->ok = 0;
         return;
     }
@@ -619,7 +691,8 @@ static void cl_handle_path(Ctx *ctx, ClPending *p) {
 
     char pm_path[CL_PATH_MAX];
     Manifest pm;
-    int has_manifest = cl_load_manifest(full, pm_path, sizeof(pm_path), &pm);
+    int has_manifest = cl_load_manifest(full, pm_path, sizeof(pm_path), &pm, p->origin_alias,
+                                        p->origin_path, p->origin_line);
     if (has_manifest < 0) {
         ctx->ok = 0;
         return;
@@ -630,9 +703,16 @@ static void cl_handle_path(Ctx *ctx, ClPending *p) {
     char key[CL_KEY_MAX];
     char version[CL_VER_MAX];
     if (has_manifest) {
-        snprintf(id, sizeof(id), "%s", pm.id);
-        snprintf(identity, sizeof(identity), "id:%s", pm.id);
-        snprintf(key, sizeof(key), "id:%s@%s", pm.id, full);
+        if (!cl_copy_checked(id, sizeof(id), pm.id, "package id", p->origin_alias, pm_path,
+                             pm.id_line) ||
+            !cl_format_checked(identity, sizeof(identity), "package identity", p->origin_alias,
+                               pm_path, pm.id_line, "id:%s", pm.id) ||
+            !cl_format_checked(key, sizeof(key), "package key", p->origin_alias, pm_path,
+                               pm.id_line, "id:%s@%s", pm.id, full)) {
+            ctx->ok = 0;
+            manifest_free(&pm);
+            return;
+        }
         if (!cl_copy_version(version, sizeof(version), pm.version, pm.id, pm_path,
                              pm.version_line)) {
             ctx->ok = 0;
@@ -640,10 +720,16 @@ static void cl_handle_path(Ctx *ctx, ClPending *p) {
             return;
         }
     } else {
+        /* spec.path 已在入口检长（< CL_ID_MAX）；full/src_key 由 cl_join / 入口上界可证有界。 */
         snprintf(id, sizeof(id), "%s", p->spec.path);
-        snprintf(identity, sizeof(identity), "spec:%s", src_key);
-        snprintf(key, sizeof(key), "spec:%s@%s", src_key, full);
-        snprintf(version, sizeof(version), "-");
+        if (!cl_format_checked(identity, sizeof(identity), "package identity", p->origin_alias,
+                               p->origin_path, p->origin_line, "spec:%s", src_key) ||
+            !cl_format_checked(key, sizeof(key), "package key", p->origin_alias,
+                               p->origin_path, p->origin_line, "spec:%s@%s", src_key, full)) {
+            ctx->ok = 0;
+            return;
+        }
+        memcpy(version, "-", 2);
     }
 
     ClNode node;
@@ -684,6 +770,8 @@ static void cl_handle_path(Ctx *ctx, ClPending *p) {
 static void cl_handle_git(Ctx *ctx, ClPending *p) {
     char src_key[CL_KEY_MAX];
     if (!depspec_source_key(&p->spec, src_key, sizeof(src_key))) {
+        diag_error(p->origin_path, p->origin_line, 0, "source key for '%s' is too long",
+                   p->origin_alias);
         ctx->ok = 0;
         return;
     }
@@ -756,7 +844,12 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
         char cache_dir[CL_PATH_MAX];
         char cache_base[CL_PATH_MAX];
         cl_manifest_dir(ctx->root_path, cache_base, sizeof(cache_base));
-        snprintf(cache_dir, sizeof(cache_dir), "%s/.matum/deps/%s", cache_base, cache_key);
+        if (!cl_format_checked(cache_dir, sizeof(cache_dir), "package path", p->origin_alias,
+                               p->origin_path, p->origin_line, "%s/.matum/deps/%s",
+                               cache_base, cache_key)) {
+            ctx->ok = 0;
+            return;
+        }
         if (platform_path_kind(cache_dir) == 1)
             snprintf(pkg_dir, sizeof(pkg_dir), "%s", cache_dir);
     }
@@ -776,7 +869,8 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
     pm.id_line = 0;
     pm.version_line = 0;
     if (pkg_dir[0]) {
-        has_manifest = cl_load_manifest(pkg_dir, pm_path, sizeof(pm_path), &pm);
+        has_manifest = cl_load_manifest(pkg_dir, pm_path, sizeof(pm_path), &pm, p->origin_alias,
+                                        p->origin_path, p->origin_line);
         if (has_manifest < 0) {
             ctx->ok = 0;
             return;
@@ -787,9 +881,16 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
     char identity[CL_KEY_MAX];
     char key[CL_KEY_MAX];
     if (has_manifest) {
-        snprintf(id, sizeof(id), "%s", pm.id);
-        snprintf(identity, sizeof(identity), "id:%s", pm.id);
-        snprintf(key, sizeof(key), "id:%s@%s", pm.id, pkg_dir);
+        if (!cl_copy_checked(id, sizeof(id), pm.id, "package id", p->origin_alias, pm_path,
+                             pm.id_line) ||
+            !cl_format_checked(identity, sizeof(identity), "package identity", p->origin_alias,
+                               pm_path, pm.id_line, "id:%s", pm.id) ||
+            !cl_format_checked(key, sizeof(key), "package key", p->origin_alias, pm_path,
+                               pm.id_line, "id:%s@%s", pm.id, pkg_dir)) {
+            ctx->ok = 0;
+            manifest_free(&pm);
+            return;
+        }
         if (pm.version &&
             !cl_copy_version(version, sizeof(version), pm.version, pm.id, pm_path,
                              pm.version_line)) {
@@ -798,6 +899,7 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
             return;
         }
     } else {
+        /* url 已在入口检长（< CL_ID_MAX），commit 恒 ≤ 40 字节：组合键上界 308 < CL_KEY_MAX。 */
         snprintf(id, sizeof(id), "%s", p->spec.url);
         snprintf(identity, sizeof(identity), "spec:%s", src_key);
         snprintf(key, sizeof(key), "spec:%s@%s", src_key, commit);
@@ -934,12 +1036,23 @@ static int depclosure_run(const Manifest *root, const LockFile *lf, const char *
     ctx.ok = 1;
 
     char base[CL_PATH_MAX];
+    if (!cl_check_len(manifest_path, sizeof(base), "manifest path", NULL, NULL, 0)) {
+        lockfile_free(&ctx.out);
+        return 0;
+    }
     cl_manifest_dir(manifest_path, base, sizeof(base));
     char regroot[CL_PATH_MAX];
-    if (registry_root && *registry_root)
-        snprintf(regroot, sizeof(regroot), "%s", registry_root);
-    else
-        cl_join(regroot, sizeof(regroot), base, "registry");
+    if (registry_root && *registry_root) {
+        if (!cl_copy_checked(regroot, sizeof(regroot), registry_root, "registry root", NULL,
+                             NULL, 0)) {
+            lockfile_free(&ctx.out);
+            return 0;
+        }
+    } else if (!cl_join(regroot, sizeof(regroot), base, "registry")) {
+        diag_error(NULL, 0, 0, "registry root is too long");
+        lockfile_free(&ctx.out);
+        return 0;
+    }
     ctx.regroot = regroot;
 
     /* 第 0 层：根清单的直接依赖。 */
