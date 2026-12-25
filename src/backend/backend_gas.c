@@ -799,6 +799,10 @@ static const char *gas_param_regs64[] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"}
 static const char *gas_call_gp[] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"};
 static const char *gas_call_xmm[] = {"xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7"};
 
+static void gas_data_align(CodeBuf *cb, int align) {
+    buf_appendf(cb, "    align %d\n", align);
+}
+
 const Backend backend_gas = {
     "x86_64-linux-gas",
 
@@ -858,4 +862,5 @@ const Backend backend_gas = {
     gas_library_code_header,
     gas_library_trailer,
     gas_extern_data,
+    gas_data_align,
 };

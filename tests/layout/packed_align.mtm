@@ -1,0 +1,177 @@
+import "stdio";
+
+#[packed]
+struct P1 {
+    a: u8;
+    b: u32;
+    c: u16;
+}
+
+#[layout(packed)]
+struct PRef {
+    a: u8;
+    b: u32;
+    c: u16;
+}
+
+#[align(16)]
+struct A16 {
+    a: u8;
+    b: u32;
+}
+
+#[align(8)]
+struct A8 {
+    a: u16;
+    b: u8;
+}
+
+#[align(4)]
+struct A4 {
+    x: u8;
+}
+
+#[align(2)]
+struct A2 {
+    x: u8;
+    y: u8;
+}
+
+#[packed]
+#[align(16)]
+struct PA16 {
+    a: u8;
+    b: u32;
+}
+
+#[align(16)]
+struct Inner16 {
+    v: u8;
+}
+
+struct OuterDefault {
+    tag: u8;
+    inner: Inner16;
+    tail: u8;
+}
+
+struct Hdr {
+    a: u8;
+    b: u32;
+    c: u16;
+}
+
+#[align(16)]
+struct G16 {
+    x: u8;
+}
+
+#[align(1)]
+struct A1Low {
+    a: u32;
+}
+
+#[align(16)]
+#[packed]
+struct RevPA {
+    a: u8;
+    b: u32;
+}
+
+#[align(8)]
+public struct PubA8 {
+    a: u8;
+}
+
+let g16: G16;
+let g_arr: G16[5];
+let g8: A8;
+
+static_assert(offset_of(P1, a) == offset_of(PRef, a));
+static_assert(offset_of(P1, b) == offset_of(PRef, b));
+static_assert(offset_of(P1, c) == offset_of(PRef, c));
+static_assert(size_of(P1) == size_of(PRef));
+static_assert(align_of(P1) == align_of(PRef));
+static_assert(size_of(P1) == 7);
+static_assert(align_of(P1) == 1);
+
+static_assert(offset_of(A16, a) == 0);
+static_assert(offset_of(A16, b) == 4);
+static_assert(size_of(A16) == 16);
+static_assert(align_of(A16) == 16);
+
+static_assert(offset_of(A8, a) == 0);
+static_assert(offset_of(A8, b) == 2);
+static_assert(size_of(A8) == 8);
+static_assert(align_of(A8) == 8);
+
+static_assert(size_of(A4) == 8);
+static_assert(align_of(A4) == 4);
+static_assert(size_of(A2) == 8);
+static_assert(align_of(A2) == 2);
+
+static_assert(offset_of(PA16, a) == 0);
+static_assert(offset_of(PA16, b) == 1);
+static_assert(size_of(PA16) == 16);
+static_assert(align_of(PA16) == 16);
+
+static_assert(offset_of(OuterDefault, tag) == 0);
+static_assert(offset_of(OuterDefault, inner) == 16);
+static_assert(offset_of(OuterDefault, tail) == 32);
+static_assert(size_of(Inner16) == 16);
+static_assert(align_of(Inner16) == 16);
+static_assert(size_of(OuterDefault) == 48);
+static_assert(align_of(OuterDefault) == 16);
+
+static_assert(offset_of(Hdr, a) == 0);
+static_assert(offset_of(Hdr, b) == 4);
+static_assert(offset_of(Hdr, c) == 8);
+static_assert(size_of(Hdr) == 12);
+static_assert(align_of(Hdr) == 4);
+static_assert(offset_of(A1Low, a) == 0);
+static_assert(size_of(A1Low) == 8);
+static_assert(align_of(A1Low) == 4);
+static_assert(offset_of(RevPA, a) == 0);
+static_assert(offset_of(RevPA, b) == 1);
+static_assert(size_of(RevPA) == 16);
+static_assert(align_of(RevPA) == 16);
+static_assert(size_of(PubA8) == 8);
+static_assert(align_of(PubA8) == 8);
+
+function check_helper(): i32 {
+    let h: A16;
+    let h_arr: A16[4];
+    if (cast(usize, address(h)) % 16 != 0) { return 1; }
+    if (cast(usize, address(h_arr)) % 16 != 0) { return 2; }
+    if (cast(usize, address(h_arr[3])) % 16 != 0) { return 3; }
+    return 0;
+}
+
+function main(): i32 {
+    let l16: A16;
+    let l_arr: A16[6];
+    let o: OuterDefault;
+    let arr16: A16[7];
+
+    println(size_of(P1));
+    println(size_of(A16));
+    println(size_of(PA16));
+    println(offset_of(OuterDefault, inner));
+    println(size_of(Hdr));
+
+    if (check_helper() != 0) { return 10; }
+    if (cast(usize, address(l16)) % 16 != 0) { return 11; }
+    if (cast(usize, address(l_arr)) % 16 != 0) { return 12; }
+    if (cast(usize, address(l_arr[5])) % 16 != 0) { return 13; }
+    if (cast(usize, address(arr16[6])) % 16 != 0) { return 14; }
+    if (cast(usize, address(o)) % 16 != 0) { return 15; }
+    if (cast(usize, cast(pointer(u8), address(o)) + offset_of(OuterDefault, inner)) % 16 != 0) { return 16; }
+    if (cast(usize, address(g16)) % 16 != 0) { return 17; }
+    if (cast(usize, address(g_arr)) % 16 != 0) { return 18; }
+    if (cast(usize, address(g_arr[4])) % 16 != 0) { return 19; }
+    if (cast(usize, address(g8)) % 8 != 0) { return 20; }
+
+    g16.x = 7;
+    println(g16.x + 12);
+    return 0;
+}

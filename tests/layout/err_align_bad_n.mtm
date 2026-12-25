@@ -1,0 +1,4 @@
+#[align(3)]
+struct Bad {
+    a: u8;
+}

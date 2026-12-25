@@ -151,15 +151,12 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
         }
     }
 
-    int max_align = (layout == LAYOUT_DEFAULT) ? 8 : 1;
+    int max_align = 1;
     for (int i = 0; i < def->field_count; i++) {
         int sz = struct_field_type_size(def->field_types[i], def->field_struct_names[i]);
         int align;
         if (layout == LAYOUT_PACKED) {
             align = 1;
-        } else if (layout == LAYOUT_DEFAULT) {
-            align = sz > 8 ? 8 : sz;
-            if (align < 4) align = 4;
         } else {
             if (def->field_types[i] == TYPE_STRUCT && def->field_struct_names[i]) {
                 StructDef *sub = struct_registry_lookup(def->field_struct_names[i]);
@@ -168,13 +165,16 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
                 align = sz > 8 ? 8 : sz;
             }
             if (align < 1) align = 1;
-            if (align > max_align) max_align = align;
         }
+        if (align > max_align) max_align = align;
         offset = (offset + align - 1) & ~(align - 1);
         def->field_offsets[i] = offset;
         offset += sz;
     }
     int total_align = (layout == LAYOUT_PACKED) ? 1 : max_align;
+    if (struct_decl->explicit_align > total_align)
+        total_align = struct_decl->explicit_align;
+    if (total_align < 1) total_align = 1;
     def->total_align = total_align;
     def->total_size = (offset + total_align - 1) & ~(total_align - 1);
     if (layout == LAYOUT_DEFAULT && def->total_size < 8)
@@ -1791,6 +1791,7 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
     n->has_explicit_vis = node->has_explicit_vis;
     n->is_external_global = node->is_external_global;
     n->struct_layout = node->struct_layout;
+    n->explicit_align = node->explicit_align;
     n->is_must_use = node->is_must_use;
     n->is_naked = node->is_naked;
     n->is_interrupt = node->is_interrupt;

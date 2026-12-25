@@ -603,6 +603,10 @@ static const char *masm_builtin_externs[] = {
     "CreateFileA", "CloseHandle", "ReadFile", "WriteFile"
 };
 
+static void masm_data_align(CodeBuf *cb, int align) {
+    buf_appendf(cb, "    ALIGN %d\n", align);
+}
+
 const Backend backend_masm = {
     "x86_64-windows-masm",
 
@@ -661,4 +665,5 @@ const Backend backend_masm = {
     masm_library_code_header,
     masm_library_trailer,
     masm_extern_data,
+    masm_data_align,
 };

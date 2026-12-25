@@ -1,7 +1,7 @@
 ---
 title: Matum 语言关键字参考
 doc_id: DESIGN-KEYWORDS
-version: 0.8
+version: 0.9
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -310,13 +310,13 @@ export function add(a: i32, b: i32): i32 {
 | 属性 | 目标 | 语义与状态 |
 |------|------|------------|
 | `#[layout(C)]` / `#[layout(auto)]` / `#[layout(packed)]` | `struct` / `class` | 字段布局模式：自然对齐 / 自有字段按对齐降序稳定排序 / 字段对齐 1 紧凑打包；挂错目标报 `layout attribute must precede a struct or class` |
-| `#[packed]` | `struct` / `class` | `#[layout(packed)]` 的等价简写别名（ADR-0049，TC-0161 实施中），与 `#[layout(...)]` 共用模式槽，后写覆盖先写；非目标报 `layout attribute must precede a struct or class` |
-| `#[align(N)]` | `struct` / `class` | 类型对齐下限（ADR-0049，TC-0161 实施中）：N 必须是 `{1,2,4,8,16}` 中的整数字面量，否则报 `align attribute requires N to be a power of two between 1 and 16`；字段偏移不变，`align_of` 取 `max(基础对齐, N)`，`size_of` 补齐到 `align_of` 整数倍；非目标报 `align attribute must precede a struct or class` |
+| `#[packed]` | `struct` / `class` | `#[layout(packed)]` 的等价简写别名（ADR-0049，TC-0161 已落地），与 `#[layout(...)]` 共用模式槽，后写覆盖先写；非目标报 `layout attribute must precede a struct or class` |
+| `#[align(N)]` | `struct` / `class` | 类型对齐下限（ADR-0049，TC-0161 已落地）：N 必须是 `{1,2,4,8,16}` 中的整数字面量，否则报 `align attribute requires N to be a power of two between 1 and 16`；字段偏移不变，`align_of` 取 `max(基础对齐, N)`，`size_of` 补齐到 `align_of` 整数倍；非目标报 `align attribute must precede a struct or class` |
 | `#[must_use]` / `#[must_use("原因")]` | `function` / `extern` / `struct` / `class` | 返回值/类型未使用告警标记 |
 | `#[naked]` | `function` / `unsafe` | 裸机函数序言不自动插入（ADR-0023，FR-30） |
 | `#[interrupt]` | `function` / `unsafe` | 中断返回函数（返回类型须 `void`，ADR-0023） |
 
-未在上述表中的属性名报 `unknown attribute '<name>'`。裸 `struct` 默认布局（未写 `#[layout(...)]`）字段对齐为自然字段对齐（嵌套 struct 取子 struct `total_align`），`size_of` 最小为 8（ADR-0049，TC-0161 将 C11 统一到该口径）。
+未在上述表中的属性名报 `unknown attribute '<name>'`。裸 `struct` 默认布局（未写 `#[layout(...)]`）字段对齐为自然字段对齐（嵌套 struct 取子 struct `total_align`），`size_of` 最小为 8（ADR-0049，C11 与 L2 已由 TC-0161 统一到该口径）。
 
 每个模块的顶层符号（函数、全局变量、数组、结构体/类、枚举）在合并时会加上模块名前缀做隔离，因此不同模块可以定义同名符号。跨模块访问有两种写法：
 

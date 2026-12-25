@@ -145,6 +145,17 @@ static Slot *slot_record(EmitCtx *cx, const char *name, int size, int off) {
     return s;
 }
 
+/* ADR-0049 D4：struct 变量/struct 数组槽位按其 total_align（≤16）对齐。 */
+static int slot_struct_align(VarType type, const char *struct_name, int is_string) {
+    if (is_string || type_is_pointer(type) || type_strip_const(type) != TYPE_STRUCT || !struct_name)
+        return 1;
+    StructDef *def = struct_registry_lookup(struct_name);
+    int a = def ? def->total_align : 1;
+    if (a < 1) a = 1;
+    if (a > 16) a = 16;
+    return a;
+}
+
 /* 全程存活的槽位（参数、sret、local_decl）：从帧顶依次追加，不参与复用。 */
 static Slot *slot_add(EmitCtx *cx, const char *name, VarType type,
                       const char *struct_name, int is_array, int is_param,
@@ -158,6 +169,8 @@ static Slot *slot_add(EmitCtx *cx, const char *name, VarType type,
     size = align_to(size, 8);
     if (size < 8)
         size = 8;
+    if (!is_sret)
+        cx->stack_size = align_to(cx->stack_size, slot_struct_align(type, struct_name, is_string));
     cx->stack_size += size;
     Slot *s = slot_record(cx, name, size, -cx->stack_size);
     s->type = type;
@@ -186,28 +199,34 @@ static Slot *slot_add_reusable(EmitCtx *cx, const char *name, VarType type,
     if (size < 8)
         size = 8;
 
+    int salign = slot_struct_align(type, struct_name, is_string);
     int off = 0;
     int reused = 0;
-    for (int i = 0; i < cx->pool_count; i++) {
-        if (cx->pool[i].size == size && cx->pool[i].free_at < def_pos) {
-            off = cx->pool[i].off;
-            cx->pool[i].free_at = last_use;
-            reused = 1;
-            break;
+    if (salign <= 8) {
+        for (int i = 0; i < cx->pool_count; i++) {
+            if (cx->pool[i].size == size && cx->pool[i].free_at < def_pos) {
+                off = cx->pool[i].off;
+                cx->pool[i].free_at = last_use;
+                reused = 1;
+                break;
+            }
         }
     }
     if (!reused) {
+        cx->stack_size = align_to(cx->stack_size, salign);
         cx->stack_size += size;
         off = -cx->stack_size;
-        if (cx->pool_count >= cx->pool_cap) {
-            cx->pool_cap = cx->pool_cap ? cx->pool_cap * 2 : 64;
-            cx->pool = (SlotPoolEntry *)realloc(
-                cx->pool, sizeof(SlotPoolEntry) * (size_t)cx->pool_cap);
+        if (salign <= 8) {
+            if (cx->pool_count >= cx->pool_cap) {
+                cx->pool_cap = cx->pool_cap ? cx->pool_cap * 2 : 64;
+                cx->pool = (SlotPoolEntry *)realloc(
+                    cx->pool, sizeof(SlotPoolEntry) * (size_t)cx->pool_cap);
+            }
+            cx->pool[cx->pool_count].off = off;
+            cx->pool[cx->pool_count].size = size;
+            cx->pool[cx->pool_count].free_at = last_use;
+            cx->pool_count++;
         }
-        cx->pool[cx->pool_count].off = off;
-        cx->pool[cx->pool_count].size = size;
-        cx->pool[cx->pool_count].free_at = last_use;
-        cx->pool_count++;
     }
 
     Slot *s = slot_record(cx, name, size, off);
@@ -2958,6 +2977,9 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         char sym[128];
         g_be->mangle_global(g->name, sym, sizeof(sym));
         g_be->emit_public(&cb, sym);
+        int galign = slot_struct_align(g->type, g->struct_name, g->is_string);
+        if (galign > 1 && g_be->emit_data_align)
+            g_be->emit_data_align(&cb, galign);
         buf_appendf(&cb, "%s:\n", sym);
         if (g->init_kind == IR_INIT_STRING && g_win64_tatum) {
             fprintf(stderr, "%s: error: static PIC cannot initialize global String '%s' with an absolute address; assign it at runtime\n",
@@ -2990,6 +3012,9 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         char sym[128];
         g_be->mangle_global(g->name, sym, sizeof(sym));
         g_be->emit_public(&cb, sym);
+        int galign = slot_struct_align(g->type, g->struct_name, g->is_string);
+        if (galign > 1 && g_be->emit_data_align)
+            g_be->emit_data_align(&cb, galign);
         buf_appendf(&cb, "%s:\n", sym);
         if (g->kind == IRG_ARRAY) {
             int elem_size = g->struct_name && (g->type == TYPE_STRUCT || g->type == TYPE_ENUM)

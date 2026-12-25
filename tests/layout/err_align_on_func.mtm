@@ -1,0 +1,4 @@
+#[align(16)]
+function f(): i32 {
+    return 1;
+}

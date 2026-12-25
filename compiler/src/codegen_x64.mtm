@@ -1114,6 +1114,13 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
     let layout_mode: i32 = sp.flags % 4;
     let is_mu: i32 = (sp.flags / 4) % 2;
     let is_cls: i32 = (sp.flags / 128) % 2;
+    let align_code: i32 = (sp.flags / 256) % 8;
+    let explicit_al: i32 = 0;
+    if (align_code == 1) { explicit_al = 1; }
+    elseif (align_code == 2) { explicit_al = 2; }
+    elseif (align_code == 3) { explicit_al = 4; }
+    elseif (align_code == 4) { explicit_al = 8; }
+    elseif (align_code == 5) { explicit_al = 16; }
     let base_idx: i32 = -1;
     if (sp.type_tok >= 0) {
         base_idx = find_struct(cg, tok_off(cg, sp.type_tok), tok_len(cg, sp.type_tok));
@@ -1127,7 +1134,7 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
         let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
         if (fp.kind == ast::AST_FIELD_DECL()) {
             let al: i32 = node_type_align(cg, fp);
-            if (al > 8) { al = 8; }
+            if (al > 16) { al = 16; }
             if (al < 1) { al = 1; }
             fidxs[nfields] = cur;
             faligns[nfields] = al;
@@ -1207,16 +1214,20 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
         offset = offset + fsz;
         k = k + 1;
     }
+    let total_align: i32 = max_align;
+    if (explicit_al > total_align) { total_align = explicit_al; }
+    if (layout_mode != 3 || explicit_al > 1) {
+        let rem_a: i32 = offset % total_align;
+        if (rem_a != 0) { offset = offset + (total_align - rem_a); }
+    }
     if (layout_mode != 3) {
-        let rem_a: i32 = offset % max_align;
-        if (rem_a != 0) { offset = offset + (max_align - rem_a); }
         if (offset < 8) { offset = 8; }
     } else {
         if (offset < 1) { offset = 1; }
     }
     dereference(sr.st_field_count + si) = fcount;
     dereference(sr.st_sizes + si) = offset;
-    dereference(sr.st_aligns + si) = max_align;
+    dereference(sr.st_aligns + si) = total_align;
     dereference(sr.st_must_use + si) = is_mu;
     dereference(sr.st_is_class + si) = is_cls;
     dereference(sr.st_base_idx + si) = base_idx;
@@ -1614,6 +1625,14 @@ unsafe function add_local_ex(cg: pointer(CodegenCtx), off: i32, len: i32,
     let rem: i32 = alloc_sz % 8;
     if (rem != 0) { alloc_sz = alloc_sz + (8 - rem); }
     if (alloc_sz < 8) { alloc_sz = 8; }
+    if (sidx >= 0 && ptr_d == 0) {
+        let tal: i32 = dereference(cg.sr.st_aligns + sidx);
+        if (tal > 16) { tal = 16; }
+        if (tal > 1) {
+            let rslot_a: i32 = cg.next_slot % tal;
+            if (rslot_a != 0) { cg.next_slot = cg.next_slot + (tal - rslot_a); }
+        }
+    }
     cg.next_slot = cg.next_slot + alloc_sz;
     let idx: i32 = cg.loc_count;
     dereference(cg.loc_offs + idx) = off;
@@ -7904,6 +7923,15 @@ unsafe function emit_data_section(cg: pointer(CodegenCtx)): void {
 
     let g: i32 = 0;
     while (g < cg.glob_count) {
+        let gsi: i32 = dereference(cg.glob_struct_idx + g);
+        if (gsi >= 0 && dereference(cg.glob_ptr_depth + g) == 0) {
+            let gal: i32 = dereference(cg.sr.st_aligns + gsi);
+            if (gal >= 2 && gal <= 16) {
+                ab_str(ab, "    ALIGN ");
+                ab_int(ab, cast(i64, gal));
+                ab_ch(ab, 10);
+            }
+        }
         ab_mod_prefix(cg, ab, dereference(cg.glob_offs + g), dereference(cg.glob_lens + g), cg.cur_mod_idx);
         ab_span(ab, cg.src, dereference(cg.glob_offs + g), dereference(cg.glob_lens + g));
         if (dereference(cg.glob_is_arr + g) != 0) {

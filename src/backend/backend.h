@@ -109,6 +109,9 @@ typedef struct Backend {
                                      BackendNameFilter need_extern_decl);
     void (*emit_library_trailer)(CodeBuf *cb);
     void (*emit_extern_data)(CodeBuf *cb, const char *sym, int size);
+
+    /* 数据段符号标签前的对齐伪指令（ADR-0049，align 为 2 的幂字节数） */
+    void (*emit_data_align)(CodeBuf *cb, int align);
 } Backend;
 
 /* 按方言选择目标后端；未知值回退到 GAS */

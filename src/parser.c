@@ -2460,6 +2460,9 @@ ASTNode *parser_parse_program(Parser *p) {
     int has_pending_layout = 0;
     StructLayout pending_layout = LAYOUT_DEFAULT;
     int pending_layout_line = 0;
+    int has_pending_align = 0;
+    int pending_align = 0;
+    int pending_align_line = 0;
     int has_pending_must_use = 0;
     int pending_must_use_line = 0;
     int has_pending_naked = 0;
@@ -2491,6 +2494,37 @@ ASTNode *parser_parse_program(Parser *p) {
                 }
                 has_pending_layout = 1;
                 pending_layout_line = htok->line;
+            } else if (attr && strcmp(attr->literal, "packed") == 0) {
+                expect(p, TOK_RBRACKET, "]");
+                pending_layout = LAYOUT_PACKED;
+                has_pending_layout = 1;
+                pending_layout_line = htok->line;
+            } else if (attr && strcmp(attr->literal, "align") == 0) {
+                expect(p, TOK_LPAREN, "(");
+                Token *ntok = current(p);
+                long nval = 0;
+                int valid_n = 0;
+                if (ntok->type == TOK_NUMBER) {
+                    char *endp = NULL;
+                    nval = strtol(ntok->literal, &endp, 0);
+                    if (endp && *endp == '\0' &&
+                        (nval == 1 || nval == 2 || nval == 4 || nval == 8 || nval == 16))
+                        valid_n = 1;
+                }
+                if (!valid_n) {
+                    diag_error(p->path, ntok->line, 0,
+                               "align attribute requires N to be a power of two between 1 and 16");
+                    p->had_error = 1;
+                }
+                if (ntok->type != TOK_RPAREN && ntok->type != TOK_RBRACKET && ntok->type != TOK_EOF)
+                    advance(p);
+                expect(p, TOK_RPAREN, ")");
+                expect(p, TOK_RBRACKET, "]");
+                if (valid_n) {
+                    pending_align = (int)nval;
+                    has_pending_align = 1;
+                    pending_align_line = htok->line;
+                }
             } else if (attr && strcmp(attr->literal, "must_use") == 0) {
                 if (current(p)->type == TOK_LPAREN) {
                     advance(p);
@@ -2519,7 +2553,7 @@ ASTNode *parser_parse_program(Parser *p) {
             continue;
         }
 
-        if (has_pending_layout) {
+        if (has_pending_layout && t != TOK_HASH) {
             int ok_target = (t == TOK_STRUCT || t == TOK_CLASS);
             if (!ok_target && (t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
                 p->pos + 1 < p->count &&
@@ -2532,6 +2566,21 @@ ASTNode *parser_parse_program(Parser *p) {
                 p->had_error = 1;
                 has_pending_layout = 0;
                 pending_layout = LAYOUT_DEFAULT;
+            }
+        }
+        if (has_pending_align && t != TOK_HASH) {
+            int ok_target = (t == TOK_STRUCT || t == TOK_CLASS);
+            if (!ok_target && (t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
+                p->pos + 1 < p->count &&
+                (p->tokens[p->pos + 1]->type == TOK_STRUCT || p->tokens[p->pos + 1]->type == TOK_CLASS)) {
+                ok_target = 1;
+            }
+            if (!ok_target) {
+                diag_error(p->path, pending_align_line, 0,
+                           "align attribute must precede a struct or class");
+                p->had_error = 1;
+                has_pending_align = 0;
+                pending_align = 0;
             }
         }
         if (has_pending_must_use && t != TOK_HASH) {
@@ -2695,6 +2744,11 @@ ASTNode *parser_parse_program(Parser *p) {
                         has_pending_layout = 0;
                         pending_layout = LAYOUT_DEFAULT;
                     }
+                    if (nt != TOK_ENUM && has_pending_align) {
+                        decl->explicit_align = pending_align;
+                        has_pending_align = 0;
+                        pending_align = 0;
+                    }
                     if (nt != TOK_ENUM && has_pending_must_use) {
                         decl->is_must_use = 1;
                         has_pending_must_use = 0;
@@ -2770,6 +2824,11 @@ ASTNode *parser_parse_program(Parser *p) {
                         decl->struct_layout = pending_layout;
                         has_pending_layout = 0;
                         pending_layout = LAYOUT_DEFAULT;
+                    }
+                    if (has_pending_align) {
+                        decl->explicit_align = pending_align;
+                        has_pending_align = 0;
+                        pending_align = 0;
                     }
                     if (has_pending_must_use) {
                         decl->is_must_use = 1;

@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.149
+version: 0.150
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -15,6 +15,18 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0161（2026-12-25）落地计划 T0③ 并批准 ADR-0047：C11 与 L2 双前端新增 `#[packed]`（`#[layout(packed)]` 等价简写）与
+`#[align(N)]`（N ∈ {1,2,4,8,16}，字段偏移不变、`total_align = max(基础对齐, N)`、`size_of` 按 `total_align` 补齐），C11 裸 struct
+`LAYOUT_DEFAULT` 字段对齐统一到与 `LAYOUT_C` 一致并保留 min `size_of=8`（修复 BUG-061，L2 mode 0 不变），x86-64 局部栈槽、
+全局 `.data`/BSS 符号标签前对齐伪指令（ml64 `ALIGN n`、tatum `align n`/`ALIGN n`）保证变量真实地址 `% align_of(T) == 0`（修复 BUG-062）。
+顺带修复 `address(struct_arr[i])`/`borrow*` 的 `ELEM_ADDR` 步长原用 `type_size(TYPE_STRUCT)`（登记为 BUG-063）。`extern let` 本卡只把
+ADR-0047 转 Accepted 并冻结 S1+S4 同卡契约（FR-35），代码归后续 TC-0162 实现。布局套件新增 1 正例 `layout/packed_align` 与 7 负例
+（`err_align_bad_n/zero/large/nonint/on_func/on_enum`、`err_packed_on_func`）：红阶段改源码前 C11 与 L2 `layout` 均 **5/13**（8 条新用例全红、
+5 条既有全过）；绿阶段 C11 与 L2 `layout` 均 **13/13**。`.\verify.ps1` C11 全量实测 **677/677**（0 失败，`VERIFY OK`，退出码 0，无既有断言被修改）。
+`.\bootstrap.ps1 -NoClean -Mode l2` 退出码 0，12 模块 `l2_stage2.asm == l2_stage3.asm` SHA256 固定点一致。L2 全量
+`.\test.ps1 -Compiler bootstrap\l2_stage3.exe -NoReport` 实测 **496/538**（Failed **42**），提取失败名集合与基线 42 条（`l2_baseline42_clean.txt`）
+比对：**新增 0、消失 0**（净增 8 条全部为新用例通过）。契约冻结批提交 `e6c3d9c`，实现批提交见 `.ai/sessions/SESSION-20261225-27.md`。
 
 TC-0160（2026-12-25 21:15 前后）落地计划 T0②：`src/lib/core.mtm` 新增零堆 `Option(T)`（`Some(T)`/`None`）与参数化别名
 `type Slice(T) = struct { data: pointer(T); length: usize; };`，与 `core.memory` 非泛型字节 `Slice` 共存（无括号 `Slice`
@@ -317,7 +329,7 @@ stage2/stage3 汇编固定点一致。新增闭包用例仅覆盖 C11 驱动层�
 ## 3. 测试
 
 命令：`.\verify.ps1`（文档门禁 + 构建 + 全量测试，Debug 产物）
-结果：**287 通过 / 0 失败 / 27 个套件**，退出码 0（新增 `layout/static_assert_ok` 与 `layout/err_static_assert`，落地 TC-0047 `static_assert`、`align_of(T)` 与 `offset_of(S, field)`）。
+结果（TC-0161 最新实测）：**677 通过 / 0 失败**，退出码 0（`layout` 13/13；历史 TC-0160 为 **669 通过 / 0 失败**，TC-0047 为 **287 通过 / 0 失败 / 27 个套件**）。
 历史记录：TC-0046 为 **285 通过 / 0 失败 / 27 个套件**；TC-0045 为 **282 通过 / 0 失败 / 26 个套件**；`2026-12-15T04:51:48` 为 **270 通过 / 0 失败 / 24 个套件**。
 
 > 262 → 270 的差额来自 TC-0036 新增的 `git` 套件（8 条：`git/clone`、`git/cached`、`git/lock_ok`、`git/lock_missing`、`git/checksum_mismatch`、`git/short_rev`、`git/core_config_override`、`git/matum_git_missing`；同时 `20c1c9b` 修复了临时仓库未禁用 `commit.gpgsign` 导致在开启 GPG 签名或沙箱环境下夹具初始化失败的问题）。
@@ -375,7 +387,7 @@ stage2/stage3 汇编固定点一致。新增闭包用例仅覆盖 C11 驱动层�
 | 套件 | 通过/总数 | 套件 | 通过/总数 |
 | --- | --- | --- | --- |
 | arrays | 5/5 | jsonc | 6/6 |
-| asm | 12/12 | layout | 5/5 |
+| asm | 12/12 | layout | 13/13 |
 | basics | 11/11 | libpath | 5/5 |
 | bootstrap | 25/25 | limits | 5/5 |
 | checksum | 6/6 | lockfile | 17/17 |

@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.51
+version: 0.52
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-25
@@ -147,7 +147,7 @@ Linux 分类器遵循当前语言类型布局：每个八字节按字段递归�
 
 **契约**：`size(T)` 与字段偏移在降级阶段一次算定并写入 IR，发射阶段不得重算（I-03）。
 
-**struct/class 布局模式与属性契约（ADR-0049，TC-0161 实施中）**：
+**struct/class 布局模式与属性契约（ADR-0049，TC-0161 已落地）**：
 
 | 项 | 契约 |
 | --- | --- |
@@ -197,7 +197,7 @@ Linux 分类器遵循当前语言类型布局：每个八字节按字段递归�
 | 退出码 | 成功 0；任何编译失败 1；`--help` 0 |
 | 变体 | 词法/语法/语义（符号、类型、重载、模块可见性）/内联汇编五类，文案片段被 `compile_error` 用例断言；行号可用时断言里带上 `文件名:行:` |
 | 分配器契约诊断（ADR-0034 / ADR-0035） | 已实现（第一/第二/第三刀，文案被 `tests/allocator/` 断言）：缺实现或签名不匹配 `type '<T>' does not implement trait '<Trait>': missing '<method>' with matching signature`；trait 方法带函数体 `trait method cannot have a body`；trait 名当类型 `trait '<Name>' cannot be used as a type`；重复 trait 声明 `duplicate trait '<Name>'`；非法的 trait 约束标注 `expected trait name after ':'`；未显式传入分配器却调用需分配的 `alloc` 层泛型 API `cannot infer type arguments for generic function`。`match` 模式匹配诊断（ADR-0038 / TC-0127）已实现（文案见 §5 类型布局表 `match` 行，被 `tests/generics/err_match_*` 断言）；未实现：`Result(T,E)` 迁移相关诊断与 `?` 传播诊断；freestanding 下未定义/未 `extern` 声明分配器沿用 ADR-0027 文案（含 `malloc`/`free` 关键词）至迁移 ADR 改变语义 |
-| 布局属性诊断（ADR-0049 / TC-0161） | 契约已冻结，双前端同一文案片段：`align attribute requires N to be a power of two between 1 and 16`（N=0、非 2 的幂、N>16、负数、浮点或标识符等非 N 整数字面量）；`align attribute must precede a struct or class`（`#[align(N)]` 修饰 function/extern/let/enum/type/module 等非 struct/class 目标）；`layout attribute must precede a struct or class`（`#[packed]` 或 `#[layout(...)]` 挂错目标，沿用既有文案）；未知属性仍为 `unknown attribute '<name>'` |
+| 布局属性诊断（ADR-0049 / TC-0161） | 已实现，双前端同一文案片段：`align attribute requires N to be a power of two between 1 and 16`（N=0、非 2 的幂、N>16、负数、浮点或标识符等非 N 整数字面量）；`align attribute must precede a struct or class`（`#[align(N)]` 修饰 function/extern/let/enum/type/module 等非 struct/class 目标）；`layout attribute must precede a struct or class`（`#[packed]` 或 `#[layout(...)]` 挂错目标，沿用既有文案）；未知属性仍为 `unknown attribute '<name>'` |
 | `extern let` 诊断（ADR-0047，目标态，TC-0162 实现） | 函数内局部声明：`extern let is only allowed at top level`；带初始化式：`extern let cannot have an initializer`；`unsafe` 外读写/取址：`accessing extern variable '<name>' requires an unsafe block or function`；8086-rom 目标：`extern let is not supported on the 8086-rom target`；同名类型冲突/与定义 `let` 冲突复用重复定义诊断并在 TC-0162 测试断言中锁定具体文案 |
 | 禁止 | 裸数字错误码；"error" 之后无定位信息；把警告当错误静默降级 |
 

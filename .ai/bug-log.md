@@ -1145,7 +1145,7 @@
 - **位置**：`src/ast.c` `struct_registry_register`（`LAYOUT_DEFAULT` 字段最小对齐 4、`max_align` 初值 8）对比 `compiler/src/codegen_x64.mtm` `register_struct`（mode 0 走自然字段对齐）
 - **现象**：同一裸 `struct Hdr { a: u8; b: u32; c: u16; }`，`#[layout(C)]` 双前端均为 offsets `(0,4,8)`、size=12、align=4，而裸默认 C11 为 size=16/align=8、L2 为 size=12/align=4，违反 I-05 双前端一致。
 - **判定**：**代码缺陷（历史兼容分歧）**。TC-0046（f260bae）引入 `#[layout]` 时为兼容保留 C11 旧默认；L2 后补 `layout` 时 mode 0 与 mode 1 走了自然字段对齐路径。
-- **状态**：`Open`（由 TC-0161 / ADR-0049 D3 统一：C11 `LAYOUT_DEFAULT` 走与 `LAYOUT_C` 相同字段对齐并保留最小 `size_of=8`，L2 mode 0 不变）
+- **状态**：`Fixed`（2026-12-25，TC-0161：C11 `LAYOUT_DEFAULT` 走与 `LAYOUT_C` 相同字段对齐并保留最小 `size_of=8`，L2 mode 0 不变；双前端 `layout/packed_align` 断言 `Hdr` 裸默认 offsets (0,4,8)、size 12、align 4 通过）
 
 ---
 
@@ -1155,7 +1155,17 @@
 - **位置**：`src/backend/x64_ir.c`（`slot_add` 与全局 `.data`/BSS 循环无对齐伪指令）、`compiler/src/codegen_x64.mtm`（`add_local_ex` 与全局 `.data` 标签前无 `ALIGN`）
 - **现象**：`align_of(T)` 已返回 struct `total_align`，但全局 struct 变量按声明顺序紧邻排放且无对齐伪指令，实测全局对齐 16 的 struct 变量地址 `% 16` 分别为 3（C11）与 6（L2）；局部栈槽也只按 8 字节粒度累加偏移。
 - **判定**：**代码缺陷**。`size_of` 补齐只保证数组步长，不保证单个变量或栈槽首地址满足 `align_of(T)`。
-- **状态**：`Open`（由 TC-0161 / ADR-0049 D4 修复：x86-64 局部栈槽与全局符号标签前按 `total_align`（≤16）对齐）
+- **状态**：`Fixed`（2026-12-25，TC-0161：x86-64 局部栈槽 `slot_add`/`slot_add_reusable`/L2 `add_local_ex` 与全局 `.data`/BSS 符号标签前按 `total_align`（≤16）对齐，全局发射 `ALIGN n`/`align n`；双前端 `layout/packed_align` 运行时 `% 16 == 0` 断言通过）
+
+---
+
+### BUG-063 C11 `address(struct_arr[i])` 与 `borrow` 数组元素步长用 `type_size(TYPE_STRUCT)` 导致地址算错
+
+- **发现时间**：2026-12-25T23:10:00+08:00（TC-0161 `layout/packed_align` 中 `address(h_arr[3]) % 16` 实测为 12 而 `h_arr` 基址为 0）
+- **位置**：`src/ir/irgen.c` `address(...)`、`borrow`/`borrow_mut` 的 `AST_ARRAY_ACCESS` 分支（`IR_ELEM_ADDR` 的 `in->imm = type_size(elem)` 且 `dst` 的 `struct_name` 为 `NULL`）
+- **现象**：`#[align(16)] struct A16 { a: u8; b: u32; }`，`size_of(A16) = 16`，`address(h_arr)` `% 16 == 0`，但 `address(h_arr[3]) % 16` 为 12（元素步长按 `type_size(TYPE_STRUCT)` 而非 16 计算）。
+- **判定**：**C11 代码缺陷（既有）**。同文件普通 `arr[i]` 作为 struct 基址路径已用 `type_size_named(elem, elem_struct)`（BUG-036 修复模式），`address`/`borrow`/`borrow_mut` 三处遗漏同步。
+- **状态**：`Fixed`（2026-12-25，TC-0161：三处 `ELEM_ADDR` 改为 `elem_struct = expr_struct_name_cx(...)`，struct 元素 `in->imm = type_size_named(elem, elem_struct)` 并传给 `ir_new_temp`；`layout/packed_align` 对局部/全局 struct 数组下标取址 `% 16 == 0` 双前端通过）
 
 ---
 
@@ -1163,7 +1173,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-061、BUG-062 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060 |
+| `Open` | （无） |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

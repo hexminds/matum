@@ -44,6 +44,54 @@ $TestCases = @(
         Type         = "compile_error"
         ExpectErrors = "static assertion failed"
     }
+    @{
+        Name         = "layout/packed_align"
+        File         = "tests/layout/packed_align.mtm"
+        Type         = "run"
+        ExpectOutput = "7`n16`n16`n16`n12`n19"
+    }
+    @{
+        Name         = "layout/err_align_bad_n"
+        File         = "tests/layout/err_align_bad_n.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "align attribute requires N to be a power of two between 1 and 16"
+    }
+    @{
+        Name         = "layout/err_align_zero"
+        File         = "tests/layout/err_align_zero.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "align attribute requires N to be a power of two between 1 and 16"
+    }
+    @{
+        Name         = "layout/err_align_large"
+        File         = "tests/layout/err_align_large.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "align attribute requires N to be a power of two between 1 and 16"
+    }
+    @{
+        Name         = "layout/err_align_nonint"
+        File         = "tests/layout/err_align_nonint.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "align attribute requires N to be a power of two between 1 and 16"
+    }
+    @{
+        Name         = "layout/err_align_on_func"
+        File         = "tests/layout/err_align_on_func.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "align attribute must precede a struct or class"
+    }
+    @{
+        Name         = "layout/err_packed_on_func"
+        File         = "tests/layout/err_packed_on_func.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "layout attribute must precede a struct or class"
+    }
+    @{
+        Name         = "layout/err_align_on_enum"
+        File         = "tests/layout/err_align_on_enum.mtm"
+        Type         = "compile_error"
+        ExpectErrors = "align attribute must precede a struct or class"
+    }
 )
 
 return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Struct Layout & size_of"

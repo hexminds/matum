@@ -1,0 +1,4 @@
+#[align(64)]
+struct BadLarge {
+    a: u8;
+}

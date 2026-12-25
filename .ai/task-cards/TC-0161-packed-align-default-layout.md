@@ -2,7 +2,7 @@
 card_id: TC-0161
 title: T0③ 落地 #[packed] / #[align(N)] 与裸 struct 默认布局统一，并批准 ADR-0047
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-25
 related_fr: [FR-36, FR-35]
@@ -18,7 +18,7 @@ related_task: []
 
 ## 依据（原文引用）
 
-- FR-36 验收标准（本卡新增写入 `docs/03-requirements.md`）：「`#[packed]` 与 `#[layout(packed)]` 字段偏移/size_of/align_of 完全一致；`#[align(N)]` 字段偏移保持基础布局不变、`align_of = max(基础对齐, N)`、`size_of` 为 `align_of` 整数倍；裸 struct 默认字段偏移与 `#[layout(C)]` 一致且 C11/L2 默认 `size_of`/`align_of` 一致；N ∉ {1,2,4,8,16} 或非整数字面量报 `align attribute requires N to be a power of two between 1 and 16`，非 struct/class 目标报 `layout attribute must precede a struct or class`（`#[packed]`）或 `align attribute must precede a struct or class`（`#[align(N)]`）；x86-64 局部、全局、数组元素、嵌套字段运行时地址均满足 `% align_of(T) == 0`」
+- FR-36 验收标准（本卡新增写入 `docs/03-requirements.md`）：「`#[packed]` 与 `#[layout(packed)]` 字段偏移/size_of/align_of 完全一致；`#[align(N)]` 字段偏移保持基础布局不变、`align_of = max(基础对齐, N)`、`size_of` 为 `align_of` 整数倍；裸 struct 默认字段偏移与 `#[layout(C)]` 一致且 C11/L2 默认 `size_of`/`align_of` 一致；N ∉ {1,2,4,8,16} 或非整数字面量报 `align attribute requires N to be a power of two between 1 and 16`，非 struct/class 目标报 `layout attribute must precede a struct or class`（`#[packed]`/`#[layout]`）或 `align attribute must precede a struct or class`（`#[align(N)]`）；x86-64 局部、全局、数组元素、嵌套字段运行时地址均满足 `% align_of(T) == 0`」
 - FR-35（ADR-0047 `extern let`）：本卡只完成 ADR-0047 `Accepted` 与契约链冻结，代码实现归 TC-0162（S1+S4 同卡）。
 - 设计章节：`06-low-level-design.md` §4 类型与布局契约 / §6 诊断契约 / §12 L2 契约；`05-high-level-design.md` §3 双前端能力对照；`design/keywords.md` §3。
 - ADR：ADR-0049（Accepted，本卡新建）、ADR-0047（本卡由 Proposed 转 Accepted）、ADR-0048（格式先例）、TC-0046 / ADR-0046 前布局历史（BUG-061 默认布局分歧）。
@@ -60,7 +60,7 @@ L2：新增语言属性语法（`#[packed]`、`#[align(N)]`）、改变裸 struc
 - `docs/design/keywords.md`
 
 ### 第 2 批（实现与收口提交）
-- `src/ast.h`、`src/ast.c`、`src/parser.c`
+- `src/ast.h`、`src/ast.c`、`src/parser.c`、`src/ir/irgen.c`（补 `address(arr[i])`/`borrow*` 对 struct 数组元素的 `ELEM_ADDR` 步长 `type_size_named` 与 `struct_name`，否则 D4 数组元素地址断言按错误步长计算）
 - `src/backend/backend.h`、`src/backend/backend_masm.c`、`src/backend/backend_gas.c`、`src/backend/backend_8086.c`、`src/backend/x64_ir.c`
 - `compiler/src/parser.mtm`、`compiler/src/codegen_x64.mtm`
 - `tests/layout/`（新增正/边界/负例 `.mtm`、`meta.json` 如需、注册 `test.ps1`；既有断言仅当钉住旧默认非 C 布局分歧时按 ADR-0049 修正并在偏离项说明）
@@ -94,19 +94,36 @@ L2：新增语言属性语法（`#[packed]`、`#[align(N)]`）、改变裸 struc
 
 ## 验收
 
-- [ ] 红阶段：先写用例并看到失败（记录命令 + 失败数）
-- [ ] 绿阶段：C11 与 L2 layout 套件全绿并记录实际通过数
-- [ ] `.\verify.ps1` 全绿（四项全过）
-- [ ] `.\bootstrap.ps1 -NoClean -Mode l2` 固定点 12 模块 stage2==stage3 一致
-- [ ] L2 全量失败集合相对基线（42 条既有）新增为 0（本卡新增用例 L2 全过）
-- [ ] ADR-0049 为 Accepted 0.1 起版；ADR-0047 转 Accepted 且明确 TC-0162 S1+S4；FR-35/FR-36 与追踪矩阵同步，`check_docs.py` 与 `doc_version.py --check` 通过
-- [ ] 提示音：done
+- [x] 红阶段：`.\test.ps1 -Category layout -Compiler build\matumc.exe -NoReport` 与同参数换 `bootstrap\l2_stage3.exe` 改源码前均 **5/13（8 失败）**——8 条新用例（1 正例 + 7 负例）全红、5 条既有全过
+- [x] 绿阶段：实现后 C11 `build\matumc.exe` 与 L2 `bootstrap\l2_stage3.exe` 的 `layout` 均 **13/13**
+- [x] `.\verify.ps1` 全绿（最终代码+文档态实测：`check_docs` 0 error / 0 warning、`doc_version` 0 error（90 份）、`docs_site` 0 error、构建+全量 **677/677**、`VERIFY OK`、退出码 0）
+- [x] `.\bootstrap.ps1 -NoClean -Mode l2` 退出码 0，12 模块 `l2_stage2.asm == l2_stage3.asm` SHA256 固定点一致
+- [x] L2 全量 `.\test.ps1 -Compiler bootstrap\l2_stage3.exe -NoReport` 实测 **496/538**（Failed 42），失败名集合与 `.build_tmp/l2_baseline42_clean.txt` 基线 42 条比对新增 **0**、消失 **0**（净增 8 条新用例全部通过）
+- [x] ADR-0049 为 Accepted 0.1 起版；ADR-0047 转 Accepted 0.2 且明确 TC-0162 S1+S4；FR-35/FR-36 与追踪矩阵同步
+- [x] 提示音：done（随最终汇报发出）
 
 ## 需要同步的文档
 
-- 第 1 批 bump：`docs/00-index.md`、`docs/03-requirements.md`、`docs/05-high-level-design.md`、`docs/06-low-level-design.md`、`docs/07-traceability.md`、`docs/adr/README.md`、`docs/adr/0047-extern-data-and-linker-symbols.md`、`docs/design/keywords.md`
-- 第 2 批（若正文再改）bump：上述双前端对照/布局/追踪行改「已落地」者，以及 `docs/plan/status.md`、`docs/plan/type-system-and-utf8-plan.md`
+- 第 1 批 bump（已随 `e6c3d9c` 提交）：`docs/00-index.md`（0.45）、`docs/03-requirements.md`（0.37）、`docs/05-high-level-design.md`（0.12）、`docs/06-low-level-design.md`（0.51）、`docs/07-traceability.md`（0.80）、`docs/adr/README.md`（0.40）、`docs/adr/0047-extern-data-and-linker-symbols.md`（0.2）、`docs/design/keywords.md`（0.8）
+- 第 2 批 bump（随实现批提交）：`docs/05-high-level-design.md`（0.13）、`docs/06-low-level-design.md`（0.52）、`docs/07-traceability.md`（0.81）、`docs/design/keywords.md`（0.9）、`docs/plan/status.md`（0.150）、`docs/plan/type-system-and-utf8-plan.md`（0.8）
 
 ## 实际改动 / 偏离项（完成后填写）
 
-（待实现收口时填写）
+### 代码与测试改动
+
+- C11：
+  - `src/ast.h`：`ASTNode` 增 `int explicit_align`；`src/ast.c`：clone 拷贝 `explicit_align`，`struct_registry_register` 让 `LAYOUT_DEFAULT` 走与 `LAYOUT_C` 相同自然字段对齐（嵌套 struct 取 `sub->total_align`）、`max_align` 初值 1、`total_align = max(layout==PACKED ? 1 : max_align, explicit_align)` 并保留 `LAYOUT_DEFAULT` min `size_of=8`。
+  - `src/parser.c`：`#[packed]` 复用 `pending_layout=LAYOUT_PACKED`；`#[align(N)]` 校验整数 token 且 N ∈ {1,2,4,8,16}（`TOK_NUMBER` + `strtol` 全串消费）；`has_pending_layout` 目标检查补 `t != TOK_HASH`（修复多属性叠加如 `#[packed]` 后接 `#[align(16)]` 被误判为非目标）；非目标统一诊断 `layout attribute must precede a struct or class` / `align attribute must precede a struct or class`；可见性前缀分支与普通 struct 分支均赋 `explicit_align` 并清零 pending。
+  - `src/backend/x64_ir.c`：新增 `slot_struct_align`（struct 非指针 `total_align` 截断到 1..16），`slot_add` 分配前按 A 对齐 `stack_size`，`slot_add_reusable` 仅 A ≤ 8 走 pool 复用；`.data` 与 BSS 循环在符号标签前按 `total_align ≥ 2` 调 `emit_data_align`。
+  - `src/backend/backend.h`：`Backend` 尾部新增 `emit_data_align` 钩子；`backend_masm.c` 实现 `ALIGN %d`、`backend_gas.c` 实现 `align %d`（win64 tatum 复制 gas 表，实测 `tatum --syntax=tatum -f win64` 汇编通过）。
+  - `src/ir/irgen.c`（白名单内已补登）：`address(arr[i])` 与 `borrow`/`borrow_mut(arr[i])` 的 `ELEM_ADDR` 步长改为 struct 元素用 `type_size_named` 并携带 `elem_struct`（修复 BUG-063，属 ADR-0049 D4 数组元素对齐承诺直接依赖）。
+- L2：
+  - `compiler/src/parser.mtm`：`sp.flags` bits 8..10 编码 `align_code`（1..5 → 1/2/4/8/16）；`#[packed]` 设 `pending_layout=3`；`#[align(N)]` 经 `parse_align_code_span` 仅接受十进制数字字面量映射合法码；在 `seen_other = 1` 后统一拦截非 struct/class 且非可见性前缀目标（报与 C11 相同文案，L2 `layout` 挂错目标文案也由旧 `#[layout] must precede...` 统一为 C11 同口径 `layout attribute must precede a struct or class`，既有测试断言子串仍兼容）；struct 分支写入 `pending_align_code * 256` 并清零。
+  - `compiler/src/codegen_x64.mtm`：`register_struct` 字段对齐上限 8→16（仅影响嵌套 struct 的 `total_align`），解析 `explicit_al` 得 `total_align = max(max_align, explicit_al)`，非 packed 或 `explicit_al > 1` 时按 `total_align` 补齐 `size_of`（`layout_mode != 3` 保留 min 8，packed 无显式 align 保留 min 1），`st_aligns` 写 `total_align`；`add_local_ex` 对 `sidx >= 0 && ptr_d == 0` 按 `tal`（≤16）对齐 `next_slot`；`emit_data_section` 在 `ab_mod_prefix` 前对非指针 struct 全局（含 struct 数组元素 `glob_struct_idx`）输出 `    ALIGN <gal>`（gal ∈ 2..16）。`mono_inst_struct` 复制 `tnp.flags` 自动继承 `align_code`；全部 struct `flags` 读取点审计均按掩码取位。
+- 测试：`tests/layout/` 新增 `packed_align.mtm` 与 7 条 `compile_error` 负例 `.mtm`，注册进 `test.ps1`（共新增 8 条用例，无 `SkipCompiler`），更新 `meta.json` 描述。未修改任何既有测试断言。
+
+### 偏离与边界说明
+
+1. 同一受控文档跨两次提交各 bump 一轮 `+0.1`（用户显式授权本卡两次 commit 所致，已在「用户已拍板决策」第 6 条预先登记），每次提交内版本锁均通过。
+2. 测试编写期对自写新正例 `packed_align.mtm` 的两处修正（不涉既有测试）：`A4` 是 `#[align(4)]` 裸默认 struct，按 ADR-0049 D2 的 `LAYOUT_DEFAULT` min size 8 规则 `size_of` 应为 8（首稿误写 4）；`address()` 不支持嵌套字段语法（`address(o.inner)`），嵌套字段地址改用 `cast(pointer(u8), address(o)) + offset_of(OuterDefault, inner)` 验证。负例 `ExpectErrors` 断言与源码字段偏移预期均未放宽。
+3. 范围外未做：`extern let` 实现（归 TC-0162）、N>16 高对齐、8086-rom 存储地址对齐发射、`borrow`/`borrow_mut` 之外其他路径的 16 对齐（未新增需求）。

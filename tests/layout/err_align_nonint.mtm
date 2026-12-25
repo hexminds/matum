@@ -1,0 +1,4 @@
+#[align(foo)]
+struct BadExpr {
+    a: u8;
+}

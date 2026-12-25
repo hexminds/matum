@@ -2790,14 +2790,16 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             IrOperand idx = lower_expr(cx, operand->array_access_index);
             SsaValue ssa_idx = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             VarType elem = expr_type_cx(cx, operand);
+            const char *elem_struct = expr_struct_name_cx(cx, operand);
             VarType apt = type_make_pointer(elem);
-            IrOperand dst = ir_new_temp(cx->fn, apt, NULL);
+            IrOperand dst = ir_new_temp(cx->fn, apt, elem_struct);
             IrInstr *in = ir_emit(cx->fn, IR_ELEM_ADDR);
             in->dst = dst;
             in->a = idx;
             in->c = array_place_operand(cx, operand->array_access_name);
             in->type = elem;
-            in->imm = type_size(elem);
+            in->imm = (elem == TYPE_STRUCT && elem_struct)
+                ? type_size_named(elem, elem_struct) : type_size(elem);
             if (cx->ssa_on && ssa_value_valid(ssa_idx)) {
                 SsaValue base_v = ssa_value_new(g_ssa_prog, apt,
                                                 operand->array_access_name);
@@ -2869,13 +2871,15 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
                 return ir_null();
             }
             VarType pt = is_mut ? type_make_mref(elem) : type_make_ref(elem);
-            IrOperand dst = ir_new_temp(cx->fn, pt, NULL);
+            const char *elem_struct = expr_struct_name_cx(cx, operand);
+            IrOperand dst = ir_new_temp(cx->fn, pt, elem_struct);
             IrInstr *in = ir_emit(cx->fn, IR_ELEM_ADDR);
             in->dst = dst;
             in->a = idx;
             in->c = array_place_operand(cx, operand->array_access_name);
             in->type = elem;
-            in->imm = type_size(elem);
+            in->imm = (elem == TYPE_STRUCT && elem_struct)
+                ? type_size_named(elem, elem_struct) : type_size(elem);
             if (cx->ssa_on && ssa_value_valid(ssa_idx)) {
                 SsaValue base_v = ssa_value_new(g_ssa_prog, pt,
                                                 operand->array_access_name);

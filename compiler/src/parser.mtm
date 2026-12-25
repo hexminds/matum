@@ -1412,9 +1412,31 @@ unsafe function parse_enum_decl(p: pointer(Parser)): i32 {
     return en;
 }
 
+unsafe function parse_align_code_span(src: pointer(byte), off: i32, len: i32): i32 {
+    if (len <= 0 || len > 3) { return 0; }
+    let val: i32 = 0;
+    let i: i32 = 0;
+    while (i < len) {
+        let c: i32 = cast(i32, dereference(src + off + i));
+        if (c < 48 || c > 57) { return 0; }
+        val = val * 10 + (c - 48);
+        if (val > 16) { return 0; }
+        i = i + 1;
+    }
+    if (val == 1) { return 1; }
+    if (val == 2) { return 2; }
+    if (val == 4) { return 3; }
+    if (val == 8) { return 4; }
+    if (val == 16) { return 5; }
+    return 0;
+}
+
 public unsafe function parse_program(p: pointer(Parser)): i32 {
     let prog: i32 = ast::ast_new(p.pool, ast::AST_PROGRAM(), 1, 1);
     let pending_layout: i32 = 0;
+    let pending_layout_line: i32 = 0;
+    let pending_align_code: i32 = 0;
+    let pending_align_line: i32 = 0;
     let pending_must_use: i32 = 0;
     let pending_vis: i32 = 0;
     let pending_naked: i32 = 0;
@@ -1444,6 +1466,34 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                 }
                 let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
                 let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
+                pending_layout_line = ln;
+            } elseif (aname >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + aname), dereference(p.tl.lens + aname), "packed")) {
+                let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
+                pending_layout = 3;
+                pending_layout_line = ln;
+            } elseif (aname >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + aname), dereference(p.tl.lens + aname), "align")) {
+                let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '('");
+                let nidx: i32 = -1;
+                if (cur_kind(p) == tokens::TK_NUMBER()) {
+                    nidx = advance(p);
+                } else {
+                    if (cur_kind(p) != tokens::TK_RPAREN() && cur_kind(p) != tokens::TK_EOF()) {
+                        let _ = advance(p);
+                    }
+                }
+                let acode: i32 = 0;
+                if (nidx >= 0) {
+                    acode = parse_align_code_span(p.src, dereference(p.tl.offs + nidx), dereference(p.tl.lens + nidx));
+                }
+                if (acode == 0) {
+                    diag::diag_error(ln, cl, "align attribute requires N to be a power of two between 1 and 16");
+                }
+                let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
+                let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
+                if (acode != 0) {
+                    pending_align_code = acode;
+                    pending_align_line = ln;
+                }
             } elseif (aname >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + aname), dereference(p.tl.lens + aname), "must_use")) {
                 if (match_kind(p, tokens::TK_LPAREN())) {
                     let _ = expect_kind(p, tokens::TK_STRING(), "expected reason string");
@@ -1496,6 +1546,28 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             continue;
         }
         seen_other = 1;
+
+        if (pending_layout != 0 || pending_align_code != 0) {
+            let is_vis_kw: i32 = 0;
+            if (k == tokens::TK_KEYWORD() &&
+                (cur_eq(p, "public") || cur_eq(p, "package") ||
+                 cur_eq(p, "private") || cur_eq(p, "export"))) {
+                is_vis_kw = 1;
+            }
+            let is_st_target: i32 = 0;
+            if (k == tokens::TK_KEYWORD() && (cur_eq(p, "struct") || cur_eq(p, "class"))) {
+                is_st_target = 1;
+            }
+            if (is_vis_kw == 0 && is_st_target == 0) {
+                if (pending_layout != 0) {
+                    diag::diag_error(pending_layout_line, 0, "layout attribute must precede a struct or class");
+                } else {
+                    diag::diag_error(pending_align_line, 0, "align attribute must precede a struct or class");
+                }
+                pending_layout = 0;
+                pending_align_code = 0;
+            }
+        }
 
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "import")) {
             let _ = advance(p);
@@ -1684,8 +1756,9 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             let st: i32 = parse_struct_decl(p);
             if (st >= 0) {
                 let sp: pointer(ast::AstNode) = ast::ast_get(p.pool, st);
-                sp.flags = sp.flags + pending_layout + pending_must_use * 4 + pending_vis * 8;
+                sp.flags = sp.flags + pending_layout + pending_align_code * 256 + pending_must_use * 4 + pending_vis * 8;
                 pending_layout = 0;
+                pending_align_code = 0;
                 pending_must_use = 0;
             }
             pending_vis = 0;

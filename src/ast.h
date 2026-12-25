@@ -156,6 +156,7 @@ typedef struct ASTNode {
     int has_explicit_vis;   /* 是否显式标注了可见性修饰符 */
     int is_external_global; /* 1 = 跨模块外部全局变量（仅声明 EXTERN，不分配存储） */
     StructLayout struct_layout; /* AST_STRUCT_DECL: default / C / auto / packed */
+    int explicit_align;         /* AST_STRUCT_DECL: #[align(N)] 字节数 N，0 = 未指定（ADR-0049） */
     int is_must_use;        /* #[must_use] on function / extern / struct / class */
     int is_naked;           /* #[naked] on function */
     int is_interrupt;       /* #[interrupt] on function */
