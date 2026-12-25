@@ -1,10 +1,10 @@
 ---
 title: Matum 风险登记册
 doc_id: RISKS
-version: 0.12
+version: 0.13
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-25
 source_of_truth: true
 ---
 
@@ -35,6 +35,8 @@ source_of_truth: true
 | RISK-19 | 本地 registry 镜像可被写入，求解结果受镜像内容影响 | `--resolve` 对同一 manifest + 同一 lock 在不同镜像内容下产出不同 `version`/`checksum`；registry 根下出现非 SemVer 形状目录或重复版本目录 | 中（无锁求解结果随环境漂移，可复现性受镜像治理影响） | 求解只读 registry 不写镜像（ADR-0042 D3）；候选枚举仅遍历 registry 根下指定包的子目录、过滤非 SemVer 形状目录并按目录名 UTF-8 字节序升序排序；`--resolve` 不写任何文件（含 matum.lock），锁命中时直接复用锁中 checksum 不重算。镜像自身的写入权限与内容治理属 registry 管理面，不在编译器内闭环 | 中 |
 | RISK-20 | 无清单叶子绕过身份校验 | 依赖源码树缺少 matum.toml | 中 | ADR-0043 D1 兼容旧包；有清单时校验身份，缺清单时沿用 spec | 中 |
 | RISK-21 | 跨层冲突依赖声明顺序 | 调整声明顺序后贪心选择不同版本或报冲突 | 中 | ADR-0043 D3 固定声明序 BFS，跨层冲突显式报错，不回溯 | 中 |
+| RISK-22 | 无清单 `path:` / `git:` 叶子的 `name` 与 `source` 同形，锁里字段冗余 | 锁文件出现 `name` 与 `source` 完全相同的 `[[package]]` 块；后续出现要求 `name` 严格唯一且不带 scheme 的诉求 | 低（字段冗余不影响校验，但破坏 `name` 作为身份唯一标识的预期） | ADR-0045 D2 明确这是身份缺位下的既定冗余，不发明伪 id；如需收紧须新 ADR（ADR-0045 复审触发条件 2） | 低 |
+| RISK-23 | `--frozen` 下源码缺失延迟到编译/获取阶段才报错 | `--frozen` 时锁条目存在但本地缓存（`git:`）或镜像目录（`registry:`）缺失，报错延迟到编译或 fetch 阶段才暴露 | 低-中（用户误以为 `--frozen` 可跳过 `--fetch`） | ADR-0045 D6 锁只给 source 映射、不保证源码就位；缺锁条目报 `no lock entry for '<id>'`，缺源码沿用 C7 诊断定位；文档明示 `--frozen` 隐含「锁必须存在」而非「源码必须存在」 | 低 |
 
 ## 复审规则
 
