@@ -1230,12 +1230,13 @@
 ### BUG-069 L2 代码生成以 `push` 暂存实参/操作数跨过嵌套调用，同样破坏栈对齐相位
 
 - **发现时间**：2026-12-26T20:20:00+08:00（TC-0170 排查 BUG-068 时顺带确认）
-- **位置**：`compiler/src/codegen_x64.mtm` 普通调用实参（原 6963-7015 行）、类构造实参（原 5963-5980 行）、`volatile_write` / `atomic_*` 等用 `push rax` 暂存左操作数后再 `emit_expr` 右操作数的路径
+- **位置**：`compiler/src/codegen_x64.mtm` 共 19 处「活值跨调用压在机器栈上」：`emit_expr` 的 `AST_CALL` 分支（sret 指针、方法接收者、普通实参、128 位实参、`ac<=4`/`ac>4` 实参搬运）、类构造 `AST_OBJ_NEW` 分支实参、`AST_ASSIGN` 分支（标量/浮点/i128/聚合拷贝/枚举构造）、枚举构造 5 处、`emit_volatile_call`、`emit_atomic_call`（store/fetch_add/exchange）、指针与整数算术 2 处
 - **现象**：实参按序求值，已求值实参 `push rax` 留在栈上时再求下一个实参；若后者含函数调用，该调用点 `rsp` 已偏移 8 字节。探针复现：`add2(probe_v(address(pa)), probe_v(address(pb)))` 在 L2 上第一个探针读到 `8`、第二个读到 `0`（C11 两个均为 `8`，输出 `2 / 8 / 8` vs L2 `2 / 8 / 0`）。当前所有被调函数为自研无 SSE 对齐约束的 helper 或用户函数，故未表现为崩溃；调用 Win32 API/MSVC 编译代码时会与 BUG-068 同机理触发访问冲突。
 - **判定**：L2 代码生成缺陷（既有，系统性的「跨调用不改变 `rsp`」约束缺失）。与 BUG-068 同族但范围更广（非 defer 专属），按任务卡范围约束只登记不在 TC-0170 顺手修。
-- **建议修法**：把跨调用的暂存统一改为帧槽（复用 `next_slot` 约定）或统一在调用点按当前 `rsp` 相位补齐 shadow space；需要单独任务卡评估对全量生成物的影响（固定点、`-S` 基准）。
-- **状态**：`Open`
-- **关联**：`BUG-068`、`TC-0170`、`ADR-0024`、`FR-34`
+- **修复**：`TC-0171` 在 `codegen_x64.mtm` 新增 `push_live_rax` / `push_live_rdx` 助手，把跨调用存活的压栈统一改为 **16 字节相位槽**（8 字节值 + 8 字节填充，填充置于值下方，故 `[rsp]` 读法与 `pop` 序列不变）；调用实参区由 8 字节/槽改为 16 字节/槽（槽 j 的值在 `[rsp + 16*(ac-1-j)]`），`ac<=4` 改为按偏移装载 `rcx/rdx/r8/r9` 后 `add rsp, 16*ac`；`ac>4` 栈参路径改为 `sub rsp, 32 + stack_area`（`stack_area = 8*(ac-4)` 向上取整到 16）后搬运栈参；其余 13 处 `push`/`pop` 配对补 `sub rsp, 8` / `add rsp, 8`（丢弃型改 `add rsp, 16`）。
+- **实测证据**（2026-12-26）：新增 `tests/stack_phase/`（1 条，9 类路径探针：普通调用实参、>4 实参栈参路径、结构体字段赋值右值、`volatile_write` 值表达式、`atomic_store` 值表达式、指针算术右操作数、类构造实参、方法调用实参、sret 函数实参）；改前 C11 **1/1 PASS**、L2 **0/1**（9 条路径相位读到 `0`），改后双前端 **1/1 PASS**；`python tools/bootstrap.py --mode l2` 12 模块二进制固定点一致（SHA-256 `7BEC26A81344717917CC99B40DFE81352E49F98ED9B0B991022F933817CA441F`）；L2 全量 **543/543 PASS, 0 Failed**；C11 全量 **731/731 PASS, 0 Failed**；`python tools/verify.py --bootstrap` 退出码 0，`VERIFY OK`。
+- **状态**：`Fixed`（2026-12-26，TC-0171）
+- **关联**：`BUG-068`、`TC-0170`、`TC-0171`、`ADR-0024`、`FR-34`
 
 ---
 
@@ -1243,7 +1244,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-069 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068 |
+| `Open` | （无） |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

@@ -1,0 +1,123 @@
+// BUG-069 / TC-0171：L2 代码生成不得用 8 字节 push 暂存跨调用活值。
+// 探针把被调函数入口看到的 (rsp & 15) 写回调用方。
+// Win64 ABI 要求调用点 rsp 16 字节对齐，被调入口相位恒为 8；
+// 任何把 push 跨越 call 的代码生成都会把入口相位漂到 0。
+import "stdio";
+
+struct Box {
+    v: i32;
+}
+
+struct Pair {
+    x: i32;
+    y: i32;
+}
+
+#[naked]
+unsafe function probe_rsp(slot: pointer(i32)): void {
+    asm {
+        mov rax, rsp
+        and eax, 15
+        mov dword [rcx], eax
+        ret
+    }
+}
+
+// 记录调用点的栈相位并返回 1
+unsafe function probe_v(slot: pointer(i32)): i32 {
+    probe_rsp(slot);
+    return 1;
+}
+
+unsafe function add2(a: i32, b: i32): i32 {
+    return a + b;
+}
+
+// 6 个 qword 实参：第 5、6 个走栈参路径
+unsafe function add6(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32): i32 {
+    return a + b + c + d + e + f;
+}
+
+// sret 返回路径
+unsafe function make_pair(n: i32): Pair {
+    let p: Pair;
+    p.x = n;
+    p.y = n * 2;
+    return p;
+}
+
+class Counter {
+    v: i32;
+
+    function init(n: i32): void {
+        self.v = n;
+    }
+
+    function bump(d: i32): i32 {
+        self.v = self.v + d;
+        return self.v;
+    }
+}
+
+unsafe function main(): i32 {
+    let s1: i32 = 0;
+    let s2: i32 = 0;
+    let s3: i32 = 0;
+
+    // 1) 普通调用：第 2 个实参求值时第 1 个实参仍压在栈上
+    let r1: i32 = add2(probe_v(address(s1)), probe_v(address(s2)));
+    println(r1);
+    println(s1);
+    println(s2);
+
+    // 2) 栈参路径：6 个实参
+    let r2: i32 = add6(probe_v(address(s1)), probe_v(address(s2)), 3, 4, probe_v(address(s3)), 6);
+    println(r2);
+    println(s1);
+    println(s2);
+    println(s3);
+
+    // 3) 结构体字段赋值：右值求值时目标地址压在栈上
+    let bx: Box;
+    bx.v = probe_v(address(s1));
+    println(bx.v);
+    println(s1);
+
+    // 4) volatile_write：值表达式求值时指针压在栈上
+    let gv: i32 = 0;
+    volatile_write(address(gv), probe_v(address(s2)));
+    println(gv);
+    println(s2);
+
+    // 5) atomic_store：值表达式求值时指针压在栈上
+    let av: i32 = 0;
+    atomic_store(address(av), probe_v(address(s3)));
+    println(av);
+    println(s3);
+
+    // 6) 指针算术：右操作数求值时左值压在栈上
+    let arr: i32[4];
+    let pv: pointer(i32) = address(arr) + probe_v(address(s1));
+    dereference(pv) = 42;
+    println(dereference(pv));
+    println(s1);
+
+    // 7) 类构造实参
+    let c: pointer(Counter) = new Counter(probe_v(address(s2)));
+    println(c.v);
+    println(s2);
+
+    // 8) 方法调用：接收者与实参
+    let c2: pointer(Counter) = new Counter(5);
+    let r3: i32 = c2.bump(probe_v(address(s3)));
+    println(r3);
+    println(s3);
+
+    // 9) sret 返回函数，实参含嵌套调用
+    let pr: Pair = make_pair(probe_v(address(s1)));
+    println(pr.x);
+    println(pr.y);
+    println(s1);
+
+    return 0;
+}

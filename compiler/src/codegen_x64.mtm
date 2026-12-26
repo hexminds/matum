@@ -297,6 +297,19 @@ unsafe function ab_int(ab: pointer(AsmBuf), v: i64): void {
     }
 }
 
+/* ===== BUG-069 / TC-0171：跨调用存活的压栈 ===== */
+/* 跨调用存活的压栈一律占 16 字节（8 字节值 + 8 字节相位填充），填充置于值下方，
+ * 故既有的 [rsp] 读法与 pop 序列无需改动。
+ * Win64 ABI 要求 call 前 rsp 为 16 字节对齐；函数体内基址已 16 字节对齐，
+ * 因此跨调用期间栈上残留字节恒为 16 的倍数即相位不漂移。 */
+unsafe function push_live_rax(ab: pointer(AsmBuf)): void {
+    ab_str(ab, "    sub rsp, 8\n    push rax\n");
+}
+
+unsafe function push_live_rdx(ab: pointer(AsmBuf)): void {
+    ab_str(ab, "    sub rsp, 8\n    push rdx\n");
+}
+
 public struct StructReg {
     names: pointer(byte);
     names_len: i32;
@@ -3002,9 +3015,10 @@ unsafe function emit_question(cg: pointer(CodegenCtx), idx: i32): void {
         ab_int(ab, cast(i64, src_sz));
         ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n    lea rax, [rbp - ");
         ab_int(ab, cast(i64, res_slot));
-        ab_str(ab, "]\n    push rax\n");
+        ab_str(ab, "]\n");
+        push_live_rax(ab);
         emit_enum_ctor_to(cg, qn.a, src_ei);
-        ab_str(ab, "    add rsp, 8\n");
+        ab_str(ab, "    add rsp, 16\n");
     } else {
         let _ = emit_lvalue_addr(cg, qn.a);
         ab_str(ab, "    mov rdx, rax\n    lea rcx, [rbp - ");
@@ -3751,14 +3765,14 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
             elem_sz = expr_pointee_size(cg, np.a);
             emit_expr(cg, np.a);
         }
-        ab_str(ab, "    push rax\n");
+        push_live_rax(ab);
         emit_expr(cg, np.b);
         if (elem_sz != 1) {
             ab_str(ab, "    imul rax, ");
             ab_int(ab, cast(i64, elem_sz));
             ab_ch(ab, 10);
         }
-        ab_str(ab, "    pop rcx\n    add rax, rcx\n");
+        ab_str(ab, "    pop rcx\n    add rsp, 8\n    add rax, rcx\n");
         return elem_sz;
     }
 
@@ -3871,9 +3885,10 @@ unsafe function emit_enum_value_addr(cg: pointer(CodegenCtx), idx: i32, exp_ei: 
         ab_int(ab, cast(i64, tsz));
         ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n    lea rax, [rbp - ");
         ab_int(ab, cast(i64, slot));
-        ab_str(ab, "]\n    push rax\n");
+        ab_str(ab, "]\n");
+        push_live_rax(ab);
         emit_enum_ctor_to(cg, idx, ei);
-        ab_str(ab, "    add rsp, 8\n    lea rax, [rbp - ");
+        ab_str(ab, "    add rsp, 16\n    lea rax, [rbp - ");
         ab_int(ab, cast(i64, slot));
         ab_str(ab, "]\n");
         return tsz;
@@ -5102,9 +5117,9 @@ unsafe function emit_volatile_call(cg: pointer(CodegenCtx), call_idx: i32, vk: i
     let arg0_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg0);
     let arg1: i32 = arg0_np.next;
     emit_expr(cg, arg0);
-    ab_str(ab, "    push rax\n");
+    push_live_rax(ab);
     emit_expr(cg, arg1);
-    ab_str(ab, "    pop rcx\n");
+    ab_str(ab, "    pop rcx\n    add rsp, 8\n");
     emit_store_sized(ab, sz);
 }
 
@@ -5176,9 +5191,9 @@ unsafe function emit_atomic_call(cg: pointer(CodegenCtx), call_idx: i32, ak: i32
     let arg1: i32 = a0np.next;
     if (ak == 2) {
         emit_expr(cg, arg0);
-        ab_str(ab, "    push rax\n");
+        push_live_rax(ab);
         emit_expr(cg, arg1);
-        ab_str(ab, "    pop r11\n");
+        ab_str(ab, "    pop r11\n    add rsp, 8\n");
         if (sz == 1) { ab_str(ab, "    lock xchg byte ptr [r11], al\n"); }
         elseif (sz == 2) { ab_str(ab, "    lock xchg word ptr [r11], ax\n"); }
         elseif (sz == 4) { ab_str(ab, "    lock xchg dword ptr [r11], eax\n"); }
@@ -5187,9 +5202,9 @@ unsafe function emit_atomic_call(cg: pointer(CodegenCtx), call_idx: i32, ak: i32
     }
     if (ak == 3 || ak == 4) {
         emit_expr(cg, arg0);
-        ab_str(ab, "    push rax\n");
+        push_live_rax(ab);
         emit_expr(cg, arg1);
-        ab_str(ab, "    pop r11\n");
+        ab_str(ab, "    pop r11\n    add rsp, 8\n");
         if (ak == 3) {
             if (sz == 1) { ab_str(ab, "    lock xadd byte ptr [r11], al\n"); }
             elseif (sz == 2) { ab_str(ab, "    lock xadd word ptr [r11], ax\n"); }
@@ -5962,7 +5977,8 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         } else {
             ab_str(ab, "    mov rax, qword ptr [rbp - ");
             ab_int(ab, cast(i64, ptr_slot));
-            ab_str(ab, "]\n    push rax\n");
+            ab_str(ab, "]\n");
+            push_live_rax(ab);
             let ac: i32 = 1;
             acur = np.child_head;
             while (acur >= 0 && ac < 4) {
@@ -5971,15 +5987,19 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 } else {
                     emit_expr(cg, acur);
                 }
-                ab_str(ab, "    push rax\n");
+                push_live_rax(ab);
                 let anp: pointer(ast::AstNode) = ast::ast_get(cg.pool, acur);
                 acur = anp.next;
                 ac = ac + 1;
             }
-            if (ac >= 4) { ab_str(ab, "    pop r9\n"); }
-            if (ac >= 3) { ab_str(ab, "    pop r8\n"); }
-            if (ac >= 2) { ab_str(ab, "    pop rdx\n"); }
-            if (ac >= 1) { ab_str(ab, "    pop rcx\n"); }
+            /* BUG-069 / TC-0171：槽 j（压栈序）的值在 [rsp + 16*(ac-1-j)]。 */
+            if (ac >= 4) { ab_str(ab, "    mov r9, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 4))); ab_str(ab, "]\n"); }
+            if (ac >= 3) { ab_str(ab, "    mov r8, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
+            if (ac >= 2) { ab_str(ab, "    mov rdx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
+            if (ac >= 1) { ab_str(ab, "    mov rcx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
+            ab_str(ab, "    add rsp, ");
+            ab_int(ab, cast(i64, 16 * ac));
+            ab_ch(ab, 10);
             add_ext_method_unique(cg, init_fi);
             ab_str(ab, "    sub rsp, 32\n    call ");
             ab_fn_sym(cg, ab, init_fi);
@@ -6535,14 +6555,14 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             ab_int(ab, cast(i64, scale_a));
             ab_ch(ab, 10);
         }
-        ab_str(ab, "    push rax\n");
+        push_live_rax(ab);
         emit_expr(cg, np.b);
         if (scale_b > 1) {
             ab_str(ab, "    imul rax, ");
             ab_int(ab, cast(i64, scale_b));
             ab_ch(ab, 10);
         }
-        ab_str(ab, "    mov rcx, rax\n    pop rax\n");
+        ab_str(ab, "    mov rcx, rax\n    pop rax\n    add rsp, 8\n");
 
         if (opk == tokens::TK_PLUS()) {
             ab_str(ab, "    add rax, rcx\n");
@@ -6951,7 +6971,8 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                     let sret_slot: i32 = cg.next_slot;
                     ab_str(ab, "    lea rax, [rbp - ");
                     ab_int(ab, cast(i64, sret_slot));
-                    ab_str(ab, "]\n    push rax\n");
+                    ab_str(ab, "]\n");
+                    push_live_rax(ab);
                 }
             }
 
@@ -6962,7 +6983,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 } else {
                     let _ = emit_lvalue_addr(cg, m_recv_node);
                 }
-                ab_str(ab, "    push rax\n");
+                push_live_rax(ab);
                 ac = ac + 1;
             }
             let cur: i32 = np.child_head;
@@ -6979,7 +7000,8 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                     let conv_ty: i32 = exp_ty;
                     if (is_128_ty(conv_ty) == 0) { conv_ty = act_ty; }
                     emit_expr_as_type(cg, cur, conv_ty);
-                    ab_str(ab, "    push rax\n    push rdx\n");
+                    push_live_rax(ab);
+                    push_live_rdx(ab);
                     let cp128: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
                     cur = cp128.next;
                     ac = ac + 2;
@@ -7004,17 +7026,21 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 } else {
                     emit_expr(cg, cur);
                 }
-                ab_str(ab, "    push rax\n");
+                push_live_rax(ab);
                 let cp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
                 cur = cp.next;
                 ac = ac + 1;
                 arg_ord = arg_ord + 1;
             }
             if (ac <= 4) {
-                if (ac >= 4) { ab_str(ab, "    pop r9\n"); }
-                if (ac >= 3) { ab_str(ab, "    pop r8\n"); }
-                if (ac >= 2) { ab_str(ab, "    pop rdx\n"); }
-                if (ac >= 1) { ab_str(ab, "    pop rcx\n"); }
+                /* BUG-069 / TC-0171：实参区每槽 16 字节，槽 j（压栈序）的值在 [rsp + 16*(ac-1-j)]。 */
+                if (ac >= 4) { ab_str(ab, "    mov r9, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 4))); ab_str(ab, "]\n"); }
+                if (ac >= 3) { ab_str(ab, "    mov r8, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
+                if (ac >= 2) { ab_str(ab, "    mov rdx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
+                if (ac >= 1) { ab_str(ab, "    mov rcx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
+                ab_str(ab, "    add rsp, ");
+                ab_int(ab, cast(i64, 16 * ac));
+                ab_ch(ab, 10);
                 if (fp_local >= 0 || fp_global >= 0 || fp_field != null) {
                     /* ADR-0026：tatum/MASM 共同接受 call qword ptr [rax]；
                      * 先把函数指针落到暂存槽，再以槽地址间接调用。 */
@@ -7071,16 +7097,18 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 }
                 ab_str(ab, "\n    add rsp, 32\n");
             } else {
-                let frame_bytes: i32 = ac * 8;
-                if (((ac * 8 + frame_bytes) % 16) != 0) {
-                    frame_bytes = frame_bytes + 8;
-                }
+                /* BUG-069 / TC-0171：栈参路径。先为 shadow space 与栈参区预留空间
+                 * （均为 16 的倍数，保持相位），再把栈参搬进 shadow 区之上的栈参区。
+                 * 实参区每槽 16 字节：槽 j（压栈序）的值在 [rsp + 32 + stack_area + 16*(ac-1-j)]。 */
+                let stack_area: i32 = 8 * (ac - 4);
+                if ((stack_area % 16) != 0) { stack_area = stack_area + 8; }
+                let frame_bytes: i32 = 32 + stack_area;
                 ab_str(ab, "    sub rsp, ");
                 ab_int(ab, cast(i64, frame_bytes));
                 ab_ch(ab, 10);
                 let si: i32 = 4;
                 while (si < ac) {
-                    let src_off: i32 = frame_bytes + (ac - 1 - si) * 8;
+                    let src_off: i32 = 32 + stack_area + 16 * (ac - 1 - si);
                     let dst_off: i32 = 32 + (si - 4) * 8;
                     ab_str(ab, "    mov rax, qword ptr [rsp + ");
                     ab_int(ab, cast(i64, src_off));
@@ -7090,13 +7118,13 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                     si = si + 1;
                 }
                 ab_str(ab, "    mov rcx, qword ptr [rsp + ");
-                ab_int(ab, cast(i64, frame_bytes + (ac - 1) * 8));
+                ab_int(ab, cast(i64, 32 + stack_area + 16 * (ac - 1)));
                 ab_str(ab, "]\n    mov rdx, qword ptr [rsp + ");
-                ab_int(ab, cast(i64, frame_bytes + (ac - 2) * 8));
+                ab_int(ab, cast(i64, 32 + stack_area + 16 * (ac - 2)));
                 ab_str(ab, "]\n    mov r8, qword ptr [rsp + ");
-                ab_int(ab, cast(i64, frame_bytes + (ac - 3) * 8));
+                ab_int(ab, cast(i64, 32 + stack_area + 16 * (ac - 3)));
                 ab_str(ab, "]\n    mov r9, qword ptr [rsp + ");
-                ab_int(ab, cast(i64, frame_bytes + (ac - 4) * 8));
+                ab_int(ab, cast(i64, 32 + stack_area + 16 * (ac - 4)));
                 ab_str(ab, "]\n");
                 if (fp_local >= 0 || fp_global >= 0 || fp_field != null) {
                     if (fp_local >= 0) {
@@ -7127,7 +7155,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                     ab_span(ab, cg.src, cname_off, cname_len);
                 }
                 ab_str(ab, "\n    add rsp, ");
-                ab_int(ab, cast(i64, frame_bytes + ac * 8));
+                ab_int(ab, cast(i64, frame_bytes + 16 * ac));
                 ab_ch(ab, 10);
             }
         }
@@ -7612,9 +7640,10 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
                 if (is_enum_ctor_expr(cg, np.a) != 0) {
                     ab_str(ab, "    lea rax, [rbp - ");
                     ab_int(ab, cast(i64, slot));
-                    ab_str(ab, "]\n    push rax\n");
+                    ab_str(ab, "]\n");
+                    push_live_rax(ab);
                     emit_enum_ctor_to(cg, np.a, eidx);
-                    ab_str(ab, "    add rsp, 8\n");
+                    ab_str(ab, "    add rsp, 16\n");
                 } else {
                     let _ = emit_lvalue_addr(cg, np.a);
                     ab_str(ab, "    mov rdx, rax\n    lea rcx, [rbp - ");
@@ -7724,9 +7753,9 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             ab_int(ab, cast(i64, dereference(cg.en_total_size + assign_ei)));
             ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n");
             let _ = emit_lvalue_addr(cg, np.a);
-            ab_str(ab, "    push rax\n");
+            push_live_rax(ab);
             emit_enum_ctor_to(cg, np.b, assign_ei);
-            ab_str(ab, "    add rsp, 8\n");
+            ab_str(ab, "    add rsp, 16\n");
             return;
         }
         let lhs_agg: i32 = expr_agg_ref(cg, np.a);
@@ -7734,9 +7763,9 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
              (lhs_agg >= 0 && agg_ref_is_block(cg, lhs_agg) != 0)) &&
             expr_ptr_depth(cg, np.a) == 0) {
             let dst_sz: i32 = emit_lvalue_addr(cg, np.a);
-            ab_str(ab, "    push rax\n");
+            push_live_rax(ab);
             emit_lvalue_addr(cg, np.b);
-            ab_str(ab, "    mov rdx, rax\n    pop rcx\n    mov r8, ");
+            ab_str(ab, "    mov rdx, rax\n    pop rcx\n    add rsp, 8\n    mov r8, ");
             ab_int(ab, cast(i64, dst_sz));
             ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
             return;
@@ -7783,17 +7812,17 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
                 }
             }
             let lsz: i32 = emit_lvalue_addr(cg, np.a);
-            ab_str(ab, "    push rax\n");
+            push_live_rax(ab);
             emit_expr_as_type(cg, np.b, lty);
-            ab_str(ab, "    pop rcx\n");
+            ab_str(ab, "    pop rcx\n    add rsp, 8\n");
             emit_store_sized(ab, lsz);
             return;
         }
         if (lty == TY_F32() || lty == TY_F64()) {
             let _ = emit_lvalue_addr(cg, np.a);
-            ab_str(ab, "    push rax\n");
+            push_live_rax(ab);
             emit_expr_as_type(cg, np.b, lty);
-            ab_str(ab, "    pop rcx\n");
+            ab_str(ab, "    pop rcx\n    add rsp, 8\n");
             if (lty == TY_F32()) { ab_str(ab, "    movss dword ptr [rcx], xmm0\n"); }
             else { ab_str(ab, "    movsd qword ptr [rcx], xmm0\n"); }
             return;
@@ -7835,9 +7864,9 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             }
         }
         let sz: i32 = emit_lvalue_addr(cg, np.a);
-        ab_str(ab, "    push rax\n");
+        push_live_rax(ab);
         emit_expr_as_type(cg, np.b, lty);
-        ab_str(ab, "    pop rcx\n");
+        ab_str(ab, "    pop rcx\n    add rsp, 8\n");
         emit_store_sized(ab, sz);
         return;
     }
@@ -7885,9 +7914,10 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
                 ab_int(ab, cast(i64, rsz));
                 ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n    mov rax, qword ptr [rbp - ");
                 ab_int(ab, cast(i64, cg.cur_sret_slot));
-                ab_str(ab, "]\n    push rax\n");
+                ab_str(ab, "]\n");
+                push_live_rax(ab);
                 emit_enum_ctor_to(cg, np.a, cg.cur_ret_eidx);
-                ab_str(ab, "    add rsp, 8\n    mov rax, qword ptr [rbp - ");
+                ab_str(ab, "    add rsp, 16\n    mov rax, qword ptr [rbp - ");
                 ab_int(ab, cast(i64, cg.cur_sret_slot));
                 ab_str(ab, "]\n");
             } else {
