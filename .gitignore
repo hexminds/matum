@@ -67,9 +67,7 @@ __pycache__/
 docs/site/
 
 # AI 工具运行时目录（会话记录、临时记忆）；审计轨迹以 .ai/ 为准，两者分工见 .ai/README.md
-# 例外：.workbuddy/inbox/ 的交接单入库 —— 跨仓契约需要跨机器共享与留痕（2026-11-16 用户决定）
 .workbuddy/*
-!.workbuddy/inbox/
 
 # 跨仓临时交接单（处理完即删，不入库；AGENTS.md §0 第 11 条；仅保留 .gitkeep）
 .ai/inbox/*
