@@ -43,6 +43,7 @@ PYTHON_SUITES = {
     "checksum",
     "extern_let",
     "freestanding",
+    "l2_tmp_isolation",
     "os_primitives",
     "rom8086",
     "unsafe",

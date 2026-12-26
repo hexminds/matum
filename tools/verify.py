@@ -183,9 +183,9 @@ def main(argv: list[str] | None = None) -> int:
 
         l2_exe = REPO_ROOT / "bootstrap" / ("l2_stage3.exe" if sys.platform == "win32" else "l2_s3/l2_stage3")
         _step("L2 编译器全量复验（0 Failed 门禁）")
-        # L2 compiler currently shares temp paths across concurrent invocations;
-        # default to -j 1 unless caller explicitly passes -j.
-        l2_jobs = args.jobs if args.jobs > 0 else 1
+        # BUG-067 / TC-0169 已修复：L2 驱动层按进程隔离临时目录并覆盖 TMP/TEMP/TMPDIR，
+        # 复验沿用 tools/test.py 默认并发（用户可通过 -j 显式指定）。
+        l2_jobs = args.jobs
         l2_test_cmd = [sys.executable, str(TOOLS_DIR / "test.py"), "--compiler", str(l2_exe), "-j", str(l2_jobs)]
         if _run(l2_test_cmd, env) != 0:
             print("\nVERIFY FAILED：L2 编译器全量复验失败", file=sys.stderr)

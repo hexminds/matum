@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.157
+version: 0.158
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -14,6 +14,10 @@ source_of_truth: true
 
 ## 1. 最近一次实测（2026-12-26）
 
+- **TC-0169 / BUG-067 收口**（2026-12-26，`L2 驱动层临时目录按进程隔离`）：`compiler/src/main.mtm` 对齐 C11 `win_masm.c`，在输出目录下建 `.matum_masm_<pid>_<tick>` 隔离工作目录并覆盖 `TMP`/`TEMP`/`TMPDIR`，`mode == 2` 内部过渡 `.asm`/`.obj` 全部写入该目录、退出时恢复环境并尽力清理；`-S -c <asm>` 与 `--manifest` 模块 `.asm`/`.mtmi` 输出契约保持不变。新增 `tests/l2_tmp_isolation/`（4 条：单文件、6 路并发、`-S` 显式路径、manifest 契约），改前 L2 为 **1/4**（3 条失败）而 C11 **4/4**，改后双前端均 **4/4 PASS**。
+- **C11 全量并发验证**（`python tools/verify.py --bootstrap`，2026-12-26，43 套件，6 路并发）：**729/729 PASS**（`VERIFY OK`，Wall 75.4s）。
+- **L2 自举与全量复验**（同一次 `python tools/verify.py --bootstrap`）：`python tools/bootstrap.py --mode l2` **12 模块二进制固定点一致**（`l2_stage2.exe == l2_stage3.exe`，SHA-256 `7233C99682B70EAE010C41F1DFE13BC5097423FD66A3ED1D8DA57437C734510E`）；L2 全量复验取消 `-j 1` 规避，按默认 6 路并发 **541/541 PASS, 0 Failed**（Wall 67.6s）；另以 `-j 12` 压测 **541/541 PASS, 0 Failed**（Wall 84.6s）。
+- **门禁全绿**：`check_docs` 0/0、`doc_version` 0、`gen_ai_index` OK、`check_context_budget` ok、`docs_site` 0 error、`VERIFY OK`。
 - **TC-0168 `extern let` S2 收口**（2026-12-26，`SESSION-20261226-41`，`NP-04`）：C11（`src/ast.h`、`src/parser.c`、`src/ir/ir.h`、`src/ir/irgen.c`、`src/module.c`）与 L2（`compiler/src/ast.mtm`、`parser.mtm`、`codegen_x64.mtm`）双前端锁步落地 `extern let immut name: Type;`（静态禁止写入，含经 `address()` 别名写透与 `volatile_*`/`atomic_*` 写）与 `#[linker_symbol] extern let name: Type;`（静态禁止直接读写符号值、只允许 `address()`），后端发射契约不变；`tests/extern_let/` 新增正/边/负 9 条，C11 与 L2 均 **23/23 PASS**。
 - **C11 全量并发验证**（`python tools/verify.py --bootstrap`，基座 `4586f2d` + 工作区 TC-0168 改动，2026-12-26）：**725/725 PASS**（42 套件，6 路并发，`VERIFY OK`；全量 Wall 75.9s）。
 - **L2 自举与全量复验**（同一次 `python tools/verify.py --bootstrap`）：`python tools/bootstrap.py --mode l2` **12 模块固定点一致**（`native L2 bootstrap OK`，`l2_stage2.asm[0..11] == l2_stage3.asm[0..11]`）；L2 全量复验（`-j 1`）**537/537 PASS, 0 Failed**，Wall 212.5s。
@@ -24,7 +28,7 @@ source_of_truth: true
 - **L2 自举与全量复验**（同一次 `python tools/verify.py --bootstrap`，2026-12-26）：
   - `python tools/bootstrap.py --mode l2 --no-build`：**12 模块固定点一致 OK**（`l2_stage2.asm[0..11] == l2_stage3.asm[0..11]`，`native L2 bootstrap OK`）；
   - L2 全量复验（`-j 1`）：**528/528 PASS, 0 Failed**，Wall 214.5s；
-  - 已知待修：`BUG-067`（L2 驱动层 6 路并发时临时文件路径竞态，`verify.py --bootstrap` 默认 `-j 1` 规避）。
+  - 当时已知待修：`BUG-067`（已于 TC-0169 修复，见本轮最新实测）。
 - **门禁全绿**：`check_docs` 0/0、`doc_version` 0、`gen_ai_index` OK、`check_context_budget` + `--boot` ok、`format --check --staged` OK、`check_commit_msg` OK。
 
 ## 2. 未验证面

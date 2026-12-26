@@ -1208,11 +1208,13 @@
 ### BUG-067 L2 编译器（`l2_stage3.exe`）并发调用时存在临时文件路径竞态
 
 - **发现时间**：2026-12-26T14:23:26+08:00
-- **位置**：`compiler/src/driver.mtm`（临时 `.asm`/`.obj` 路径命名未按进程 PID 隔离）
+- **位置**：`compiler/src/main.mtm`（L2 自举驱动层；原记录误记为 `compiler/src/driver.mtm`；临时 `.asm`/`.obj` 路径与 `TMP`/`TEMP` 未按进程隔离）
 - **现象**：`python tools/test.py --compiler bootstrap/l2_stage3.exe` 以默认 6 路并发运行时，偶发 `os_primitives/atomic_basic`（`error: tatum assemble failed / 系统找不到指定的路径`）和 `generics/test_generic_id`（exit=1）失败；单并发（`-j 1`）复验两套件均 100% 通过（`os_primitives` 24/24、`generics` 51/51）。
 - **判定**：代码缺陷（L2 驱动层缺少与 C11 `win_masm.c` 同等的进程级临时目录隔离）。
-- **缓解**：`tools/verify.py --bootstrap` 的 L2 复验默认传 `-j 1`，避免并发假红；后续单开任务卡为 `compiler/src/driver.mtm` 补齐 PID/随机数隔离。
-- **状态**：`Open`
+- **修复**：`TC-0169` 在 `compiler/src/main.mtm` 新增 `.matum_masm_<pid>_<tick>` 隔离工作目录，覆盖 `TMP`/`TEMP`/`TMPDIR` 并在退出时恢复与尽力清理；`mode == 2` 内部过渡 `.asm`/`.obj` 全部写入隔离目录，`-S -c <asm>` 与 `--manifest` 模块 `.asm`/`.mtmi` 显式契约不变；`tools/verify.py` 移除 `-j 1` 规避，`tools/bootstrap.py` 固定点改为比对最终二进制 SHA-256。
+- **实测证据**（2026-12-26）：新增 `tests/l2_tmp_isolation/` 改前 L2 **1/4**（3 条失败）、改后 C11 与 L2 均 **4/4 PASS**；`python tools/verify.py --bootstrap` **VERIFY OK**（C11 **729/729**，L2 12 模块二进制固定点一致，L2 默认 6 路 **541/541 PASS, 0 Failed**）；`python tools/test.py --compiler bootstrap/l2_stage3.exe -j 12` **541/541 PASS, 0 Failed**。
+- **状态**：`Fixed`（2026-12-26，TC-0169）。
+- **关联**：`TC-0169`、`ADR-0024`、`FR-34`
 
 ---
 
@@ -1220,7 +1222,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-067 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066 |
+| `Open` | （无） |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

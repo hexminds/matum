@@ -7,8 +7,11 @@ Python 3 standard-library entry point:
   - L1 (`--mode l1|all`): `matumc` -> `stage1` -> `stage1.asm` -> `stage2` -> `stage2.asm`,
     verifies SHA-256 fixed point (`stage1.asm == stage2.asm`).
   - L2 (`--mode l2|all`): multi-module compiler (`compiler/matum.toml`):
-    `matumc` -> `l2_stage1` -> `l2_stage2` -> `l2_stage3`, verifies per-module
-    assembly SHA-256 fixed point (and ELF64 binary fixed point on Linux).
+    `matumc` -> `l2_stage1` -> `l2_stage2` -> `l2_stage3`, verifies binary
+    SHA-256 fixed point (`l2_stage2` == `l2_stage3`, Windows PE64 / Linux ELF64).
+    TC-0169 / BUG-067: internal .asm/.obj are isolated per process and cleaned up,
+    so fixed point is verified on the deterministic final binaries instead of
+    leftover intermediate assembly files.
 
 Examples:
     python tools/bootstrap.py --mode l2
@@ -22,7 +25,6 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -113,30 +115,19 @@ def _run_l2_windows(
     if _run([str(s2), "--manifest", str(manifest), "-o", str(s3)], run_env) != 0 or not s3.is_file():
         _fail("L2 stage3 build failed")
 
-    mod_re = re.compile(r"^l2_stage2\.exe_(\d+)\.asm$")
-    indexed: list[tuple[int, Path]] = []
-    for p in boot_dir.glob("l2_stage2.exe_*.asm"):
-        m = mod_re.match(p.name)
-        if m:
-            indexed.append((int(m.group(1)), p))
-    indexed.sort(key=lambda x: x[0])
-    if not indexed:
-        _fail("No L2 module asm outputs found")
-
-    for idx, p2 in indexed:
-        p3 = boot_dir / f"l2_stage3.exe_{idx}.asm"
-        if not p3.is_file():
-            _fail(f"Missing stage3 module asm: {p3.name}")
-        h2 = _sha256(p2)
-        h3 = _sha256(p3)
-        print(f"  module {idx} SHA256: {h2}")
-        if h2 != h3:
-            _fail(f"L2 fixed-point mismatch on module {idx} ({h2} != {h3})")
+    # TC-0169 / BUG-067: 内部 .asm/.obj 进入进程私有工作目录并在退出时清理，
+    # 不再于 bootstrap/ 残留 l2_stage*.exe_<i>.asm；改用确定性最终二进制的
+    # SHA-256 固定点校验（与 Linux 侧一致，且额外覆盖链接阶段）。
+    b2, b3 = _sha256(s2), _sha256(s3)
+    print(f"  l2_stage2.exe SHA256: {b2}")
+    print(f"  l2_stage3.exe SHA256: {b3}")
+    if b2 != b3:
+        _fail(f"L2 binary fixed-point mismatch ({b2} != {b3})")
 
     print("\n============================================================")
-    print(f" native L2 bootstrap OK ({len(indexed)} modules)")
+    print(" native L2 bootstrap OK (12 modules, binary fixed point)")
     print("============================================================")
-    print(f"  l2_stage2.asm[0..{len(indexed) - 1}] == l2_stage3.asm[0..{len(indexed) - 1}]")
+    print("  l2_stage2.exe == l2_stage3.exe")
     print(f"  stage1: {s1}")
     print(f"  stage2: {s2}")
     print(f"  stage3: {s3}\n")
@@ -326,13 +317,8 @@ def _run_linux(
         if _run([str(l2_s2), "--target=linux-x64", f"--asm-dialect={asm_dialect}", "--manifest", str(manifest), "-o", str(l2_s3)], run_env) != 0:
             _fail("L2 stage3 build failed")
 
-        for mod_asm in sorted(s2_dir.glob("*.asm")):
-            m3 = s3_dir / mod_asm.name
-            if not m3.is_file():
-                _fail(f"Missing L2 stage3 module asm: {mod_asm.name}")
-            if _sha256(mod_asm) != _sha256(m3):
-                _fail(f"L2 module {mod_asm.name} mismatch")
-
+        # TC-0169 / BUG-067: 内部 .asm/.obj 已按进程隔离并清理，
+        # 固定点由下方最终 ELF64 二进制 SHA-256 校验保证。
         b2, b3 = _sha256(l2_s2), _sha256(l2_s3)
         print(f"L2 l2_stage2 ELF64 SHA256: {b2}")
         print(f"L2 l2_stage3 ELF64 SHA256: {b3}")

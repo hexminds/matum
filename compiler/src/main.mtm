@@ -17,6 +17,17 @@ extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
 extern function GetEnvironmentVariableA(name: pointer(byte), buf: pointer(byte), size: u32): u32;
+extern function SetEnvironmentVariableA(name: pointer(byte), value: pointer(byte)): i32;
+extern function GetCurrentProcessId(): u32;
+extern function GetTickCount(): u32;
+extern function GetLastError(): u32;
+extern function CreateDirectoryA(lpPathName: pointer(byte), lpSecurityAttributes: pointer(byte)): i32;
+extern function RemoveDirectoryA(lpPathName: pointer(byte)): i32;
+extern function DeleteFileA(lpFileName: pointer(byte)): i32;
+extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): usize;
+extern function FindNextFileA(hFindFile: usize, lpFindFileData: pointer(byte)): i32;
+extern function FindClose(hFindFile: usize): i32;
+extern function Sleep(dwMilliseconds: u32): void;
 extern function GetStdHandle(nStdHandle: i32): usize;
 extern function WriteFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: pointer(u32), lpOverlapped: pointer(byte)): i32;
 
@@ -67,6 +78,36 @@ unsafe function cmd_append_int(dst: pointer(byte), pos: i32, v: i32): i32 {
     }
     dereference(dst + p) = cast(byte, 0);
     return p;
+}
+
+unsafe function cmd_append_u32(dst: pointer(byte), pos: i32, v: u32): i32 {
+    let tmp: char[16];
+    let n: i32 = 0;
+    let x: u32 = v;
+    if (x == cast(u32, 0)) {
+        dereference(dst + pos) = cast(byte, 48);
+        dereference(dst + (pos + 1)) = cast(byte, 0);
+        return pos + 1;
+    }
+    while (x > cast(u32, 0)) {
+        tmp[n] = cast(byte, 48 + cast(i32, x % cast(u32, 10)));
+        n = n + 1;
+        x = x / cast(u32, 10);
+    }
+    let p: i32 = pos;
+    while (n > 0) {
+        n = n - 1;
+        dereference(dst + p) = tmp[n];
+        p = p + 1;
+    }
+    dereference(dst + p) = cast(byte, 0);
+    return p;
+}
+
+unsafe function cstr_len(s: pointer(byte)): i32 {
+    let n: i32 = 0;
+    while (cast(i32, dereference(s + n)) != 0) { n = n + 1; }
+    return n;
 }
 
 unsafe function write_all_file(path: pointer(byte), data: pointer(byte), len: i32): i32 {
@@ -173,6 +214,103 @@ let g_target_freestanding: i32 = 0;
 let g_target_linux: i32 = 0;
 let g_linux_nasm_compat: i32 = 0;
 let g_linux_asm_dialect_set: i32 = 0;
+
+/* BUG-067 / TC-0169：L2 驱动层进程级临时工作目录（对齐 C11 win_masm.c）。
+ * 全局缓冲按值写入，禁止保存任何临时栈缓冲指针（BUG-043）。 */
+let g_tmp_work_dir: char[1024];
+let g_tmp_work_len: i32 = 0;
+let g_tmp_old_tmp: char[1024];
+let g_tmp_old_temp: char[1024];
+let g_tmp_env_saved: i32 = 0;
+
+unsafe function tmp_getenv_lit(name: String, out: pointer(byte), cap: i32): void {
+    let key: char[16];
+    let _ = cmd_append_str(address(key[0]), 0, name);
+    dereference(out) = cast(byte, 0);
+    let n: u32 = GetEnvironmentVariableA(address(key[0]), out, cast(u32, cap));
+    if (n >= cast(u32, cap)) { dereference(out) = cast(byte, 0); }
+}
+
+unsafe function tmp_setenv_lit(name: String, value: pointer(byte)): void {
+    let key: char[16];
+    let _ = cmd_append_str(address(key[0]), 0, name);
+    let _ = SetEnvironmentVariableA(address(key[0]), value);
+}
+
+unsafe function ensure_tmp_work_dir(base_dir: pointer(byte), base_len: i32): i32 {
+    if (g_tmp_work_len > 0) { return 1; }
+    let dot: char[2];
+    dot[0] = cast(byte, 46);
+    dot[1] = cast(byte, 0);
+    if (base_len <= 0) {
+        base_dir = address(dot[0]);
+        base_len = 1;
+    }
+    /* 预留 ".matum_masm_<pid>_<tick>" 及分隔符的空间，避免 char[1024] 溢出 */
+    if (base_len + 1 + 12 + 1 + 10 + 1 + 1 >= 1024) { return 0; }
+    dereference(address(g_tmp_work_dir[0])) = cast(byte, 0);
+    let p: i32 = cmd_append_cstr(address(g_tmp_work_dir[0]), 0, base_dir, base_len);
+    let last: i32 = p - 1;
+    let ch: i32 = cast(i32, dereference(address(g_tmp_work_dir[0]) + last));
+    if (ch != 47 && ch != 92) {
+        dereference(address(g_tmp_work_dir[0]) + p) = cast(byte, 92);
+        p = p + 1;
+    }
+    p = cmd_append_str(address(g_tmp_work_dir[0]), p, ".matum_masm_");
+    p = cmd_append_u32(address(g_tmp_work_dir[0]), p, GetCurrentProcessId());
+    p = cmd_append_str(address(g_tmp_work_dir[0]), p, "_");
+    p = cmd_append_u32(address(g_tmp_work_dir[0]), p, GetTickCount());
+    if (CreateDirectoryA(address(g_tmp_work_dir[0]), null) == 0) {
+        if (GetLastError() != cast(u32, 183)) { return 0; } /* ERROR_ALREADY_EXISTS */
+    }
+    tmp_getenv_lit("TMP", address(g_tmp_old_tmp[0]), 1024);
+    tmp_getenv_lit("TEMP", address(g_tmp_old_temp[0]), 1024);
+    g_tmp_env_saved = 1;
+    tmp_setenv_lit("TMP", address(g_tmp_work_dir[0]));
+    tmp_setenv_lit("TEMP", address(g_tmp_work_dir[0]));
+    tmp_setenv_lit("TMPDIR", address(g_tmp_work_dir[0]));
+    g_tmp_work_len = p;
+    return 1;
+}
+
+unsafe function cleanup_tmp_work_dir(): void {
+    if (g_tmp_work_len <= 0) { return; }
+    if (g_tmp_env_saved != 0) {
+        tmp_setenv_lit("TMP", address(g_tmp_old_tmp[0]));
+        tmp_setenv_lit("TEMP", address(g_tmp_old_temp[0]));
+        tmp_setenv_lit("TMPDIR", address(g_tmp_old_tmp[0]));
+        g_tmp_env_saved = 0;
+    }
+    /* Windows 上杀软/链接器可能短暂占用目录内文件，做有限次尽力清理（对齐 C11） */
+    let attempt: i32 = 0;
+    while (attempt < 15) {
+        let pat: char[1600];
+        let pp: i32 = cmd_append_cstr(address(pat[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
+        let _ = cmd_append_str(address(pat[0]), pp, "\\*");
+        let fd: u8[320];
+        let h: usize = FindFirstFileA(address(pat[0]), address(fd[0]));
+        if (h != cast(usize, -1)) {
+            while (1) {
+                let name: pointer(byte) = address(fd[0]) + 44;
+                if (cast(i32, dereference(name)) != 46) {
+                    let full: char[1600];
+                    let fp: i32 = cmd_append_cstr(address(full[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
+                    fp = cmd_append_str(address(full[0]), fp, "\\");
+                    let _ = cmd_append_cstr(address(full[0]), fp, name, cstr_len(name));
+                    let _ = DeleteFileA(address(full[0]));
+                }
+                if (FindNextFileA(h, address(fd[0])) == 0) { break; }
+            }
+            let _ = FindClose(h);
+        }
+        if (RemoveDirectoryA(address(g_tmp_work_dir[0])) != 0) { break; }
+        let err: u32 = GetLastError();
+        if (err == cast(u32, 2) || err == cast(u32, 3)) { break; }
+        Sleep(cast(u32, 30));
+        attempt = attempt + 1;
+    }
+    g_tmp_work_len = 0;
+}
 
 unsafe function ast_kind_name(k: i32): String {
     if (k == ast::AST_PROGRAM()) { return "PROGRAM"; }
@@ -1805,7 +1943,7 @@ unsafe function compile_8086_rom(in_path: pointer(byte), asm_path: pointer(byte)
     return backend_8086::rom8086_build(address(ab), asm_path, bin_path, asm_only, in_path);
 }
 
-unsafe function main(): i32 {
+unsafe function driver_main(): i32 {
     diag::diag_reset();
     /* BUG-032 / TC-0124: 泛型模板登记表按进程生命周期初始化/释放。 */
     codegen_x64::mono_imp_reset();
@@ -2220,6 +2358,25 @@ unsafe function main(): i32 {
         return 1;
     }
 
+    let out_dir_ptr: pointer(byte) = address(out_buf[0]);
+    let out_dir_len: i32 = 0;
+    if (clen > 0) {
+        out_dir_ptr = address(c_buf[0]);
+        let odi: i32 = clen - 1;
+        while (odi >= 0) {
+            let ch: i32 = cast(i32, dereference(out_dir_ptr + odi));
+            if (ch == 47 || ch == 92) { out_dir_len = odi + 1; break; }
+            odi = odi - 1;
+        }
+    } else {
+        let odi: i32 = olen - 1;
+        while (odi >= 0) {
+            let ch: i32 = cast(i32, dereference(out_dir_ptr + odi));
+            if (ch == 47 || ch == 92) { out_dir_len = odi + 1; break; }
+            odi = odi - 1;
+        }
+    }
+
     if (target_8086 != 0) {
         let asm86: char[512];
         let bin86: char[512];
@@ -2271,6 +2428,11 @@ unsafe function main(): i32 {
             return 1;
         }
         if (mode == 1) { return 0; }
+        /* 隔离子进程 %TMP%，显式 -c/-o 产物路径不变 */
+        if (ensure_tmp_work_dir(out_dir_ptr, out_dir_len) == 0) {
+            println("error: cannot create temporary working directory");
+            return 1;
+        }
         if (assemble_freestanding_one(asm_fp, obj_fp) != 0) {
             println("error: freestanding assembly failed");
             return 1;
@@ -2321,25 +2483,6 @@ unsafe function main(): i32 {
         }
     }
 
-    let out_dir_ptr: pointer(byte) = address(out_buf[0]);
-    let out_dir_len: i32 = 0;
-    if (clen > 0) {
-        out_dir_ptr = address(c_buf[0]);
-        let odi: i32 = clen - 1;
-        while (odi >= 0) {
-            let ch: i32 = cast(i32, dereference(out_dir_ptr + odi));
-            if (ch == 47 || ch == 92) { out_dir_len = odi + 1; break; }
-            odi = odi - 1;
-        }
-    } else {
-        let odi: i32 = olen - 1;
-        while (odi >= 0) {
-            let ch: i32 = cast(i32, dereference(out_dir_ptr + odi));
-            if (ch == 47 || ch == 92) { out_dir_len = odi + 1; break; }
-            odi = odi - 1;
-        }
-    }
-
     let mtmi_bufs: codegen_x64::AsmBuf;
     let mtmi_inited: i32 = 0;
     if (has_manifest && mod_count > 0) {
@@ -2360,22 +2503,29 @@ unsafe function main(): i32 {
     tp = cmd_append_cstr(link_tail, tp, address(out_buf[0]), olen);
     tp = cmd_append_str(link_tail, tp, "\"");
 
+    /* BUG-067 / TC-0169：mode 2 内部过渡 .asm/.obj 全部写入进程私有工作目录，
+     * 不污染输出目录；-S 显式汇编、has_manifest 的模块 .asm/.mtmi 路径保持不变。 */
+    if (ensure_tmp_work_dir(out_dir_ptr, out_dir_len) == 0) {
+        println("error: cannot create temporary working directory");
+        return 1;
+    }
+
     let ui: i32 = 0;
     while (ui < in_count) {
-        let asm_path: char[560];
-        let ap: i32 = cmd_append_cstr(address(asm_path[0]), 0, address(out_buf[0]), olen);
-        if (in_count > 1) {
-            ap = cmd_append_str(address(asm_path[0]), ap, "_");
-            ap = cmd_append_int(address(asm_path[0]), ap, ui);
-        }
+        let stem: char[32];
+        let sp: i32 = cmd_append_str(address(stem[0]), 0, "u");
+        sp = cmd_append_int(address(stem[0]), sp, ui);
+
+        let asm_path: char[1600];
+        let ap: i32 = cmd_append_cstr(address(asm_path[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
+        ap = cmd_append_str(address(asm_path[0]), ap, "\\");
+        ap = cmd_append_cstr(address(asm_path[0]), ap, address(stem[0]), sp);
         ap = cmd_append_str(address(asm_path[0]), ap, ".asm");
 
-        let obj_path: char[560];
-        let jp: i32 = cmd_append_cstr(address(obj_path[0]), 0, address(out_buf[0]), olen);
-        if (in_count > 1) {
-            jp = cmd_append_str(address(obj_path[0]), jp, "_");
-            jp = cmd_append_int(address(obj_path[0]), jp, ui);
-        }
+        let obj_path: char[1600];
+        let jp: i32 = cmd_append_cstr(address(obj_path[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
+        jp = cmd_append_str(address(obj_path[0]), jp, "\\");
+        jp = cmd_append_cstr(address(obj_path[0]), jp, address(stem[0]), sp);
         jp = cmd_append_str(address(obj_path[0]), jp, ".obj");
 
         let force_single: i32 = 0;
@@ -2416,4 +2566,13 @@ unsafe function main(): i32 {
     }
     if (mtmi_inited) { codegen_x64::asm_buf_free(address(mtmi_bufs)); }
     return run_tatum_link(link_tail, tp);
+}
+
+/* BUG-067 / TC-0169：清理函数会调用 Win32 API，不能挂在 defer 上——
+ * 自举前端的 defer 用 push rax 保存返回值，破坏 Win64 16 字节栈对齐；
+ * 放在普通调用点可同时兼容 C11 与自举前端生成的代码。 */
+unsafe function main(): i32 {
+    let rc: i32 = driver_main();
+    cleanup_tmp_work_dir();
+    return rc;
 }

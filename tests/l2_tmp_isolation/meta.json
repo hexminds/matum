@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "临时目录隔离与并发编译（BUG-067）",
+    "description": "TC-0169 / BUG-067：双前端 -o 模式下内部过渡 .asm/.obj 进入进程私有 .matum_masm_<pid>_<tick> 工作目录，输出目录不残留中间产物，6 路并发编译输出正确；-S -c <asm> 与 --manifest 的模块 .asm/.mtmi 输出契约保持不变"
+  },
+  "en": {
+    "name": "Temporary directory isolation and concurrent compilation (BUG-067)",
+    "description": "TC-0169 / BUG-067: both frontends place internal .asm/.obj into a per-process .matum_masm_<pid>_<tick> work dir under -o, leaving no intermediates in the output dir, with 6 concurrent compiles producing correct output; -S -c <asm> and --manifest module .asm/.mtmi contracts stay unchanged"
+  },
+  "order": 70
+}
