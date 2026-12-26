@@ -1,7 +1,7 @@
 ---
 title: 三仓统一架构、开发模式与工程治理基线（tatum / matum / atalanta）
 doc_id: TRI_REPO_GOV
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -46,6 +46,16 @@ tatum（底层汇编/链接/目标文件工具链）
 | **S-06** | **跨仓工具链联动** | **`doctor.py` 能力探针 + `env_config.py` 统一探测 + `.ai/inbox/` 闭环**：统一 `build/debug|release/bin` 输出布局，下游 `doctor.py` 对上游二进制做最小能力探针。 |
 | **S-07** | **格式/提示音/CI** | **按语言务实对齐**：`tatum` 与 `matum`（C11 `src/`）共享 `.clang-format` + `tools/format.py`；三仓统一引入 `tools/notify.py` 与基础 `.github/workflows/ci.yml`。 |
 | **S-08** | **推进方式** | **先定基线再分批落地**：先形成本基线文档与跨仓 inbox 草稿供审阅，确认后分阶段在三仓各自闭环实施。 |
+
+### 2.1 生态定位：一套治理宪法 + 双技术栈 Profile（2026-12-26 定案）
+
+结合 `hexminds/platform`（当前 `GOVERNANCE_VERSION = 0.16.0`，面向 B/S Web 仓的 Node 22+ 治理源）与本地系统软件三仓的客观差异，明确采用**双 Profile 架构，不新建第 4 个治理仓**：
+
+1. **全生态统一层（治理宪法）**：B/S 与系统软件共享同一套工程纪律——`AGENTS.md` 入口、五要素设计前置、绿/黄/红三区权限、L0–L3 变更分级、任务卡/交接/缺陷台账/排障索引、受控文档 `+0.1` 修订锁、产品 SemVer + `CHANGELOG.md`、统一 `commit-msg` 格式、跨仓 `.ai/inbox/` 协议，以及「能机器判定的不靠自觉 / 跳过必须可见 `[SKIP]` / 零第三方运行时依赖」三原则。
+2. **双实现 Profile**：
+   - **B/S Profile（`hexminds/platform`，Node 22+）**：服务 `admin`、`identity`、`website`、`fourpillars` 等 B/S 仓，沿用 `governance.manifest.json` + vendored `.mjs` 分发。
+   - **Native/Systems Profile（`tatum` / `matum` / `atalanta`，纯 Python 3 标准库）**：保持三仓零 Node 依赖、独立维护与 `tools/*.py` 同构契约。
+3. **未来收口阈值**：仅当 Native/Python 系独立仓库增长至 **≥5～6 个** 时，再在 `platform` 仓内扩展 `profiles/python/` 子目录统一分发，仍不另建独立治理仓。
 
 ---
 
@@ -132,39 +142,53 @@ T0（`--docs-only`）、T2（`--fast`）、T3（默认全量）三仓命名与�
 
 为避免一次性大爆炸重构打断主线功能开发，按 **Wave A → Wave B → Wave C → Wave D** 渐进落地：
 
-### Wave A：入口与门禁底座对齐（高收益、低风险）
+### Wave A：入口与门禁底座对齐（✅ 三仓均已闭环）
 
-- **`matum`**：
-  1. 新建 `tools/bootstrap.py`（接管 `bootstrap.ps1` / `bootstrap.sh` 全部能力），更新 `tools/verify.py --bootstrap` 调用它。
-  2. 彻底移除根目录 `build.ps1`、`test.ps1`、`verify.ps1`、`bootstrap.ps1`、`bootstrap.sh` 及遗留临时产物（`.tmp_libpath_test.*`、`cmp.exe`、`sz.exe` 等）。
-  3. 补齐 `.ai/handoff-practices.md`、`tools/gen_ai_index.py`、`tools/check_context_budget.py`，接入 `.githooks/pre-commit`。
-  4. 更新 `AGENTS.md` 与 `docs/process/task-card.md`：落地五要素设计前置、绿/黄/红三区权限。
-- **`tatum`**（经 inbox 交接）：
-  1. 新增 `tools/verify.py`（统一 `--docs-only` / `--only` / `--fast` / 默认全量 / `--full-matrix`）。
-  2. 将 `tests/check_docs.py`、`tests/doc_version.py`、`tests/gen_test_docs.py` 收口到 `tools/` 并同步 `.githooks/pre-commit` 与 CI。
-  3. 引入 `tools/notify.py`（对齐提示音协议）。
-- **`atalanta`**（经 inbox 交接）：
-  1. 移除根目录 `run.bat`（迁入 `tools/` 或由 `tools/build_os.py` / `tools/verify.py` 承接）。
-  2. 将 `tests/check_docs.py`、`tests/doc_version.py`、`tests/gen_test_docs.py` 收口到 `tools/` 并同步 `.githooks/pre-commit` 与 CI。
-  3. 在 `AGENTS.md` 补齐跨仓 `.ai/inbox/` 红线条款；引入 `tools/notify.py`。
+- **`matum`**：已完成（`ffb8f39`），`tools/bootstrap.py`、`tools/verify.py` T0–T4、`tools/gen_ai_index.py`、`tools/check_context_budget.py`、`.ai/handoff-practices.md`、五要素设计前置、移除根部 `.ps1`/`.sh` 均已落地并通过 `--bootstrap` 全绿。
+- **`tatum`**：已完成（`TC-430`，`707a7112` / `d07d32d5`，已回执）。
+- **`atalanta`**：已完成（`TC-050`，`2be1293` / `07288d2` / `53ab962`，已回执）。
 
-### Wave B：跨仓工具链协同闭环
+### Wave B：跨仓工具链协同闭环（✅ 三仓均已闭环）
 
-- 三仓统一 `tools/env_config.py` 字段命名与探测顺序。
-- **`atalanta`** 在 `tools/doctor.py` 中新增对 `matumc` 与 `tatum` 的最小能力探针（仿照 `matum/tools/doctor.py` 的 `tatum_coff64_long_names` 探针）。
-- **`tatum`** 确保 `release` 与 `debug` 产物版本同步并在文档明确向下游交付契约。
+- `tatum` 已重编 `build/release|debug/bin/tatum.exe`（含 `BUG-064` COFF64 修复）；`matum/tools/doctor.py` 实测 `14 OK, 0 WARN, 0 FAIL`；`atalanta/tools/doctor.py --strict` 新增 `tatum_capabilities` 与 `matumc_freestanding` 探针并实测 `12 ok, 0 warning, 0 failure`。
 
-### Wave C：代码规范与 CI 对齐
+### Wave C：代码规范与 CI 对齐（✅ 已完成）
 
-- **`matum`**：从 `tatum` 复刻 `.clang-format` 与 `tools/format.py`，以**仅校验暂存 C11 文件**方式接入 `.githooks/pre-commit`（不对历史代码做大范围无意义重排）。
-- **`matum`**：新增 `.github/workflows/ci.yml`（覆盖文档门禁 + `tools/verify.py`）。
+- **`matum`**：已完成（`9053079`），新增 `.clang-format`、`tools/format.py`、`pre-commit` 暂存 C11 增量校验与 `.github/workflows/ci.yml`。
 
-### Wave D：`matum` 双语文档增量落地（不追改历史文档）
+### Wave D：`matum` 双语文档增量落地（✅ D1 已完成，D2 长期执行）
 
-根据 2026-12-26 修订口径，不一次性大规模重写既有历史中文文档，改以零破坏的增量方式落地：
+- **D1（已完成，`4276f18`）**：`tools/doc_version.py` 豁免 `docs/zh-Hans/`，`tools/check_docs.py` 新增 `check_zh_mirrors()` 校验编号统一与链接有效；`AGENTS.md`（v0.10）与 `docs/process/document-versioning.md`（v0.3）已同步。
+- **D2（即日起长期执行）**：新增文档/ADR/设计规范一律以英文为 `docs/` 唯一事实源，中文镜像置 `docs/zh-Hans/`，编号以英文为准，只改中文镜像免升版；存量历史中文文档不动。
 
-1. **D1（门禁前置，立即落地）**：`tools/doc_version.py` 豁免 `docs/zh-Hans/`（只改中文译文无需升级版本号，直接同步英文源的 `version`/`last_reviewed`）；`tools/check_docs.py` 跳过 `docs/zh-Hans/` 的 `doc_id` 唯一性与 `00-index.md` 登记，同时校验中文镜像与对应英文源的 `doc_id`/`adr_id` 编号一致且无断链。
-2. **D2（即日起执行）**：新增文档、ADR、设计规范一律以英文作为 `docs/` 下的唯一事实源，中文译文镜像放至 `docs/zh-Hans/` 同相对路径，中英文编号统一以英文为准；存量历史中文文档暂时不动，后续仅在实质大改时按需逐步双语化。
+---
+
+## 6. Wave E：三仓深度统一收口实施计划（直推三仓，标准全流程）
+
+> 经 `funnyddq` 授权，Wave E 由单一协作者按 **每仓完整标准流程（建任务卡 + 五要素方案 → 实施 → `verify.py` 全绿 → 写交接记录 + 刷新索引 → 提交）** 依次在 `matum` → `tatum` → `atalanta` 三仓直接闭环落地，不再经 inbox 往返。
+
+### 6.1 四大收口子项（E1～E4）
+
+| 子项 | 统一目标 | `matum` 动作 | `tatum` 动作 | `atalanta` 动作 |
+| --- | --- | --- | --- | --- |
+| **E1 · Git 提交规范与 `commit-msg` 钩子** | 统一格式 `<type>(<scope>): <ANCHOR> <subject>`（英文，锚点置冒号后首位，无方括号），机器自动拦截 | 新增 `tools/check_commit_msg.py` 与 `.githooks/commit-msg`；同步 `AGENTS.md` §10 提交规范为英文与前置锚点 | 新增同构 `tools/check_commit_msg.py` 与 `.githooks/commit-msg` | 新增同构 `tools/check_commit_msg.py` 与 `.githooks/commit-msg` |
+| **E2 · 代码 SemVer 与 `CHANGELOG.md`** | 明确区分「文档修订锁（`+0.1`）」与「代码 SemVer（`0.x.y` + Tag + `CHANGELOG.md`）」 | `CMakeLists.txt` 补 `project(matumc VERSION 0.1.0 LANGUAGES C)` 并注入 `MATUM_VERSION` 供 `matumc --version` 输出；新增 `CHANGELOG.md`；在 `docs/process/document-versioning.md` 写明双版本区分 | 新增 `CHANGELOG.md`（基于 `0.1.0`）；在 `docs/process/document-versioning.md` 同步双版本区分说明 | 新增 `CHANGELOG.md`（基于 `0.1.0`）；在 `docs/process/document-versioning.md` 同步双版本区分说明 |
+| **E3 · 目录/状态快照/收件箱与探针流程** | 消除 `status.md` 体积爆炸、统一 `.ai/inbox/` 命名与占位、固化「上游修复 → 下游探针」流程 | 拆分 `docs/plan/status.md` 历史至 `docs/plan/development-log.md`（`status.md` 压至 ≤24 KB），`check_context_budget.py` 收紧 `status.md` 上限至 `24 KB` 并在 `pre-commit` 启用 `--boot`；删除 `.ai/inbox/` 2 份已读回执并补 `.gitkeep`；清理根部残留 `.matum_masm_*`/`.build_tmp` 并补 `.gitignore`；在 `docs/process/environment-reproducibility.md` 写入上游探针规范与 `YYYYMMDD-<from>-<topic>.md` 命名 | 在 `docs/process/environment-reproducibility.md` 同步上游探针与 `YYYYMMDD-<from>-<topic>.md` 收件箱命名规范 | 在 `docs/process/environment-reproducibility.md` 同步上游探针与 `YYYYMMDD-<from>-<topic>.md` 收件箱命名规范 |
+| **E4 · 开源/治理根文件对齐** | 三仓对外根文件一致 | 补齐 `README.zh-Hans.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`SUPPORT.md`（保持简洁且英文/双语与另两仓同构） | 已齐备（仅核对无缺失） | 补齐 `README.zh-Hans.md`（与 `tatum` / `matum` 对齐） |
+
+### 6.2 执行顺序与每仓可判定验收标准
+
+按 **`matum`（批次 1）→ `tatum`（批次 2）→ `atalanta`（批次 3）** 串行闭环，每仓完成并全绿提交后再进入下一仓：
+
+1. **批次 1（`matum`）**：
+   - 新建任务卡 `.ai/task-cards/TC-0166-tri-repo-wave-e-alignment.md`（含五要素设计方案）。
+   - 验收：`python tools/check_commit_msg.py --selftest` 退出码 `0`；`matumc --version` 输出含 `0.1.0`；`docs/plan/status.md` ≤ `24 KB` 且 `python tools/check_context_budget.py --boot` 退出码 `0`；`python tools/verify.py` 全绿（`VERIFY OK`）；`.githooks/pre-commit` 与 `.githooks/commit-msg` 均在提交时通过。
+2. **批次 2（`tatum`）**：
+   - 新建任务卡 `.ai/task-cards/TC-431-tri-repo-wave-e-alignment.md`（英文，含五要素设计方案）。
+   - 验收：`python tools/check_commit_msg.py --selftest` 退出码 `0`；`python tools/verify.py --docs-only` 与 `python tools/verify.py --fast` 全绿；`.githooks/pre-commit` 与 `.githooks/commit-msg` 均在提交时通过。
+3. **批次 3（`atalanta`）**：
+   - 新建任务卡 `.ai/task-cards/TC-051-tri-repo-wave-e-alignment.md`（英文，含五要素设计方案）。
+   - 验收：`python tools/check_commit_msg.py --selftest` 退出码 `0`；`python tools/doctor.py --strict` 0 WARN / 0 FAIL；`python tools/verify.py --docs-only` 与 `python tools/verify.py --fast` 全绿；`.githooks/pre-commit` 与 `.githooks/commit-msg` 均在提交时通过。
 
 ---
 
