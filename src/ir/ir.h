@@ -213,6 +213,7 @@ typedef struct {
     int is_string; /* 全局 String（16 字节 ptr+len） */
     int init_kind;
     long long init_int;
+    long long init_int_hi; /* 128 位全局初值的高 64 位（TC-0164 S3） */
     const char *init_float;
     int init_str;    /* IrProgram.strings 索引 */
     int from_input;  /* 调试用：声明来自输入文件（而非预置库） */

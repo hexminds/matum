@@ -1,0 +1,45 @@
+// TC-0164 S3a: i128/u128 arithmetic, bitwise, shift, and unary minus
+function main(): int {
+    let ten20: i128 = 100000000000000000000i128;
+    print(cast(i64, 2i128 * 3i128));
+    print(cast(i64, (1i128 << 64) * 3i128 >> 64));
+    print(cast(i64, (ten20 / 3i128) % 1000000i128));
+    print(cast(i64, ten20 % 3i128));
+    let neg20: i128 = -ten20;
+    print(cast(i64, (neg20 / 3i128) % 1000000i128));
+    print(cast(i64, neg20 % 3i128));
+    print(cast(i64, (ten20 / -3i128) % 1000000i128));
+    print(cast(i64, ten20 % -3i128));
+    let ubig: u128 = 340282366920938463463374607431768211455u128;
+    print(ubig / 3u128 == 113427455640312821154458202477256070485u128);
+    print(ubig % 3u128 == 0u128);
+    print(ubig * ubig == 1u128);
+    print(ubig + 1u128 == 0u128);
+    let imax: i128 = 170141183460469231731687303715884105727i128;
+    let imin: i128 = -imax - 1i128;
+    print(imin < imax);
+    print(cast(i64, imax >> 64));
+    print(cast(i64, imin >> 64) == -9223372036854775807 - 1);
+    print(cast(i64, -(1i128 << 64) >> 64));
+    print(cast(i64, -(1i128 << 70) >> 64));
+    print(cast(i64, ~0i128));
+    print(cast(i64, ~(0u128)));
+    let w: u128 = (cast(u128, 255) << 64) | 170u128;
+    print(cast(i64, w >> 64));
+    print(cast(i64, w & 65535u128));
+    print(cast(i64, w ^ 255u128));
+    print(cast(i64, w | 1280u128));
+    let one: u128 = 1u128;
+    print(cast(i64, (one << 64) >> 64));
+    print(cast(i64, (one << 65) >> 64));
+    print(cast(i64, (one << 100) >> 90));
+    print(cast(i64, (one << 127) >> 127));
+    let sh: u128 = (1u128 << 63) << 1;
+    print(cast(i64, sh >> 64));
+    print(cast(i64, cast(u128, -1i128) >> 64));
+    print(cast(i64, -1i128 >> 64));
+    print(cast(i64, (-3i128) * 7i128));
+    let big: i128 = (1i128 << 100) + 123i128;
+    print(big * -2i128 == -(big << 1));
+    return 0;
+}

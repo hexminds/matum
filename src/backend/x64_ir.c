@@ -531,7 +531,9 @@ static void emit_array_base(EmitCtx *cx, IrOperand place) {
 /* 间接载入：地址已在 rax */
 static void emit_load_indirect(EmitCtx *cx, VarType type) {
     CodeBuf *cb = cx->cb;
-    if (type == TYPE_STRING) {
+    if (is_128bit_type(type)) {
+        buf_append(cb, "    mov rdx, qword ptr [rax + 8]\n    mov rax, qword ptr [rax]\n");
+    } else if (type == TYPE_STRING) {
         buf_append(cb, "    mov rdx, qword ptr [rax + 8]\n");
         buf_append(cb, "    mov rax, qword ptr [rax]\n");
     } else if (is_float_type(type)) {
@@ -828,6 +830,13 @@ static SysvValue sysv_describe_value(VarType type, const char *name, int force_a
             value.classes[0] = SYSV_INTEGER;
         return value;
     }
+    /* TC-0164 S3c：i128/u128 作为两个连续 INTEGER 八字节传递（rax/rdx 返回低/高） */
+    if (is_128bit_type(type)) {
+        value.chunks = 2;
+        value.classes[0] = SYSV_INTEGER;
+        value.classes[1] = SYSV_INTEGER;
+        return value;
+    }
     value.chunks = 1;
     value.classes[0] = is_float_type(type) ? SYSV_SSE : SYSV_INTEGER;
     return value;
@@ -858,6 +867,8 @@ static void sysv_assign_arg(SysvArgPlan *plan, int *gp, int *xmm, int *stack) {
     if (value->memory || *gp + gp_needed > g_be->call_max_gp ||
         *xmm + xmm_needed > g_be->call_max_xmm) {
         plan->on_stack = 1;
+        if (!value->aggregate && value->size == 16 && (*stack % 16) != 0)
+            *stack += 8;
         plan->stack_offset = *stack;
         *stack += align_to(value->size, 8);
         if (*stack == plan->stack_offset)
@@ -1028,6 +1039,11 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in) {
                         "    mov qword ptr %s, rax\n"
                         "    mov qword ptr [rsp + %d], rdx\n",
                         dst, plan->stack_offset + 8);
+        } else if (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type)) {
+            emit_load_scalar(cx, arg->op);
+            char dst_hi[64];
+            sysv_mem_ref(dst_hi, sizeof(dst_hi), "rsp", plan->stack_offset + 8);
+            buf_appendf(cb, "    mov qword ptr %s, rax\n    mov qword ptr %s, rdx\n", dst, dst_hi);
         } else if (plan->value.aggregate) {
             sysv_emit_value_address(cx, arg->op, arg->pass_type);
             buf_append(cb, "    mov r10, rax\n");
@@ -1076,6 +1092,19 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in) {
             buf_appendf(
                 cb, arg->pass_type == TYPE_F64 ? "    movsd %s, xmm0\n" : "    movss %s, xmm0\n",
                 g_be->call_xmm_regs[plan->regs[0]]);
+        } else if (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type)) {
+            const char *lo_reg = g_be->call_gp_regs[plan->regs[0]];
+            const char *hi_reg = g_be->call_gp_regs[plan->regs[1]];
+            int low_is_rdx = strcmp(lo_reg, "rdx") == 0;
+            int high_is_rdx = strcmp(hi_reg, "rdx") == 0;
+            if (!low_is_rdx && !high_is_rdx)
+                buf_append(cb, "    mov r11, rdx\n");
+            emit_load_scalar(cx, arg->op);
+            buf_append(cb, "    mov r10, rdx\n");
+            if (!low_is_rdx && !high_is_rdx)
+                buf_append(cb, "    mov rdx, r11\n");
+            buf_appendf(cb, "    mov %s, rax\n", lo_reg);
+            buf_appendf(cb, "    mov %s, r10\n", hi_reg);
         } else {
             emit_load_scalar(cx, arg->op);
             buf_appendf(cb, "    mov %s, rax\n", g_be->call_gp_regs[plan->regs[0]]);
@@ -1157,7 +1186,9 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
         IrCallArg *arg = &in->args[i];
         if (arg->mode == IR_ARG_XMM)
             xmm_slots++;
-        else if (arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING)
+        else if (arg->mode == IR_ARG_GP &&
+                 (arg->op.type == TYPE_STRING || is_128bit_type(arg->pass_type) ||
+                  is_128bit_type(arg->op.type)))
             gp_slots += 2;
         else
             gp_slots++;
@@ -1187,13 +1218,19 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
     }
     for (int i = 0; i < in->arg_count; i++) {
         IrCallArg *arg = &in->args[i];
-        int slots = (arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1;
+        int arg128 = arg->mode == IR_ARG_GP &&
+                     (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type));
+        int slots = arg128 ? 2 : ((arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1);
         int *counter = arg->mode == IR_ARG_XMM ? &xmm : &gp;
         int limit = arg->mode == IR_ARG_XMM ? g_be->call_max_xmm : g_be->call_max_gp;
         for (int s = 0; s < slots; s++) {
             int idx = *counter + s;
             if (idx >= limit) {
-                if (arg->mode == IR_ARG_XMM) {
+                if (arg128) {
+                    emit_load_scalar(cx, arg->op);
+                    buf_appendf(cb, "    mov qword ptr [rsp + %d], %s\n",
+                                g_be->call_spill_base + spill * 8, s == 0 ? "rax" : "rdx");
+                } else if (arg->mode == IR_ARG_XMM) {
                     emit_load_float(cx, arg->op);
                     buf_appendf(cb,
                                 arg->pass_type == TYPE_F64
@@ -1238,7 +1275,10 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
         }
         for (int i = 0; i < in->arg_count; i++) {
             IrCallArg *arg = &in->args[i];
-            int slots = (arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1;
+            int arg128 = arg->mode == IR_ARG_GP &&
+                         (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type));
+            int slots =
+                arg128 ? 2 : ((arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1);
             if (arg->mode == IR_ARG_XMM) {
                 xmm_idx[i] = xmm;
                 xmm += slots;
@@ -1250,7 +1290,10 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
 
         for (int i = in->arg_count - 1; i >= 0; i--) {
             IrCallArg *arg = &in->args[i];
-            int slots = (arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1;
+            int arg128 = arg->mode == IR_ARG_GP &&
+                         (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type));
+            int slots =
+                arg128 ? 2 : ((arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1);
             int limit = arg->mode == IR_ARG_XMM ? g_be->call_max_xmm : g_be->call_max_gp;
             if (arg->mode == IR_ARG_XMM) {
                 int idx = xmm_idx[i];
@@ -1260,6 +1303,24 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
                                 arg->pass_type == TYPE_F64 ? "    movsd %s, xmm0\n"
                                                            : "    movss %s, xmm0\n",
                                 g_be->call_xmm_regs[idx]);
+                }
+            } else if (arg128) {
+                int idx = gp_idx[i];
+                if (idx < limit) {
+                    int high_in = (idx + 1) < limit;
+                    const char *lo_reg = g_be->call_gp_regs[idx];
+                    const char *hi_reg = high_in ? g_be->call_gp_regs[idx + 1] : NULL;
+                    int low_is_rdx = strcmp(lo_reg, "rdx") == 0;
+                    int high_is_rdx = hi_reg && strcmp(hi_reg, "rdx") == 0;
+                    if (!low_is_rdx && !high_is_rdx)
+                        buf_append(cb, "    mov r11, rdx\n");
+                    emit_load_scalar(cx, arg->op);
+                    buf_append(cb, "    mov r10, rdx\n");
+                    if (!low_is_rdx && !high_is_rdx)
+                        buf_append(cb, "    mov rdx, r11\n");
+                    buf_appendf(cb, "    mov %s, rax\n", lo_reg);
+                    if (high_in)
+                        buf_appendf(cb, "    mov %s, r10\n", hi_reg);
                 }
             } else {
                 int idx = gp_idx[i];
@@ -1713,17 +1774,129 @@ static void emit_function_epilogue(EmitCtx *cx) {
         buf_append(cx->cb, "    mov rsp, rbp\n    pop rbp\n    ret\n");
 }
 
-static void emit_instr(EmitCtx *cx, const IrInstr *in) {
-    /* TC-0164 S2：128 位内存访问与返回留待 S3，显式拒绝避免静默 64 位截断 */
-    if ((in->op == IR_LOAD_IND || in->op == IR_STORE_IND || in->op == IR_LOAD_ARR ||
-         in->op == IR_STORE_ARR || in->op == IR_RET) &&
-        (is_128bit_type(in->type) || is_128bit_type(in->dst.type) || is_128bit_type(in->a.type) ||
-         is_128bit_type(in->b.type))) {
-        diag_error(g_emit_path, in->line, 0,
-                   "i128/u128 memory access and ABI are not implemented yet (TC-0164 S3)");
-        g_emit_error = 1;
-        return;
+static void emit_i128_mul(CodeBuf *cb) {
+    /* 输入 rax:rdx = a(lo:hi)，rcx:r8 = b(lo:hi)；输出 rax:rdx = a*b 低 128 位 */
+    buf_append(cb, "    mov r9, rdx\n"
+                   "    mov r10, rax\n"
+                   "    mul rcx\n"
+                   "    mov r11, rax\n"
+                   "    imul r9, rcx\n"
+                   "    imul r10, r8\n"
+                   "    add rdx, r9\n"
+                   "    add rdx, r10\n"
+                   "    mov rax, r11\n");
+}
+
+static void emit_i128_shift_left(CodeBuf *cb) {
+    int l_ge = g_extra_label++;
+    int l_done = g_extra_label++;
+    buf_append(cb, "    and ecx, 127\n"
+                   "    cmp ecx, 64\n");
+    buf_appendf(cb, "    jae matum_i128_shl%d\n", l_ge);
+    buf_append(cb, "    shld rdx, rax, cl\n"
+                   "    shl rax, cl\n");
+    buf_appendf(cb, "    jmp matum_i128_shl%d\n", l_done);
+    buf_appendf(cb, "matum_i128_shl%d:\n", l_ge);
+    buf_append(cb, "    sub ecx, 64\n"
+                   "    mov rdx, rax\n"
+                   "    xor eax, eax\n"
+                   "    shl rdx, cl\n");
+    buf_appendf(cb, "matum_i128_shl%d:\n", l_done);
+}
+
+static void emit_i128_shift_right(CodeBuf *cb, int uns) {
+    int l_ge = g_extra_label++;
+    int l_done = g_extra_label++;
+    buf_append(cb, "    and ecx, 127\n"
+                   "    cmp ecx, 64\n");
+    buf_appendf(cb, "    jae matum_i128_shr%d\n", l_ge);
+    buf_append(cb, "    shrd rax, rdx, cl\n");
+    buf_appendf(cb, uns ? "    shr rdx, cl\n" : "    sar rdx, cl\n");
+    buf_appendf(cb, "    jmp matum_i128_shr%d\n", l_done);
+    buf_appendf(cb, "matum_i128_shr%d:\n", l_ge);
+    buf_append(cb, "    sub ecx, 64\n"
+                   "    mov rax, rdx\n");
+    if (uns)
+        buf_append(cb, "    xor edx, edx\n"
+                       "    shr rax, cl\n");
+    else
+        buf_append(cb, "    sar rdx, 63\n"
+                       "    sar rax, cl\n");
+    buf_appendf(cb, "matum_i128_shr%d:\n", l_done);
+}
+
+static void emit_i128_divmod(CodeBuf *cb, int is_rem, int uns) {
+    /* 输入 rax:rdx = a，rcx:r8 = b；输出 rax:rdx = a/b 或 a%b（二进制长除法） */
+    int l_loop = g_extra_label++;
+    int l_do = g_extra_label++;
+    int l_skip = g_extra_label++;
+    int l_a = g_extra_label++;
+    int l_b = g_extra_label++;
+    int l_done = g_extra_label++;
+    if (!uns) {
+        buf_append(cb, "    xor esi, esi\n"
+                       "    xor edi, edi\n"
+                       "    test rdx, rdx\n");
+        buf_appendf(cb, "    jns matum_i128_diva%d\n", l_a);
+        buf_append(cb, "    mov esi, 1\n"
+                       "    not rax\n"
+                       "    not rdx\n"
+                       "    add rax, 1\n"
+                       "    adc rdx, 0\n");
+        buf_appendf(cb, "matum_i128_diva%d:\n", l_a);
+        buf_append(cb, "    test r8, r8\n");
+        buf_appendf(cb, "    jns matum_i128_divb%d\n", l_b);
+        buf_append(cb, "    mov edi, 1\n"
+                       "    not rcx\n"
+                       "    not r8\n"
+                       "    add rcx, 1\n"
+                       "    adc r8, 0\n");
+        buf_appendf(cb, "matum_i128_divb%d:\n", l_b);
     }
+    buf_append(cb, "    xor r9d, r9d\n"
+                   "    xor r10d, r10d\n"
+                   "    mov r11d, 128\n");
+    buf_appendf(cb, "matum_i128_divloop%d:\n", l_loop);
+    buf_append(cb, "    shld rdx, rax, 1\n"
+                   "    rcl r9, 1\n"
+                   "    rcl r10, 1\n"
+                   "    shl rax, 1\n"
+                   "    cmp r10, r8\n");
+    buf_appendf(cb, "    ja matum_i128_divsub%d\n", l_do);
+    buf_appendf(cb, "    jb matum_i128_divskip%d\n", l_skip);
+    buf_append(cb, "    cmp r9, rcx\n");
+    buf_appendf(cb, "    jb matum_i128_divskip%d\n", l_skip);
+    buf_appendf(cb, "matum_i128_divsub%d:\n", l_do);
+    buf_append(cb, "    sub r9, rcx\n"
+                   "    sbb r10, r8\n"
+                   "    or rax, 1\n");
+    buf_appendf(cb, "matum_i128_divskip%d:\n", l_skip);
+    buf_append(cb, "    dec r11d\n");
+    buf_appendf(cb, "    jnz matum_i128_divloop%d\n", l_loop);
+    if (is_rem) {
+        buf_append(cb, "    mov rax, r9\n"
+                       "    mov rdx, r10\n");
+        if (!uns) {
+            buf_append(cb, "    test esi, esi\n");
+            buf_appendf(cb, "    jz matum_i128_divdone%d\n", l_done);
+            buf_append(cb, "    not rax\n"
+                           "    not rdx\n"
+                           "    add rax, 1\n"
+                           "    adc rdx, 0\n");
+            buf_appendf(cb, "matum_i128_divdone%d:\n", l_done);
+        }
+    } else if (!uns) {
+        buf_append(cb, "    cmp esi, edi\n");
+        buf_appendf(cb, "    je matum_i128_divdone%d\n", l_done);
+        buf_append(cb, "    not rax\n"
+                       "    not rdx\n"
+                       "    add rax, 1\n"
+                       "    adc rdx, 0\n");
+        buf_appendf(cb, "matum_i128_divdone%d:\n", l_done);
+    }
+}
+
+static void emit_instr(EmitCtx *cx, const IrInstr *in) {
     CodeBuf *cb = cx->cb;
     switch (in->op) {
     case IR_LABEL:
@@ -1780,7 +1953,7 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
             emit_atomic_xchg_mem(cb, vt);
             break;
         }
-        if (vt == TYPE_STRING) {
+        if (vt == TYPE_STRING || is_128bit_type(vt)) {
             emit_load_scalar(cx, in->a);
             buf_append(cb, "    mov qword ptr [r11], rax\n");
             buf_append(cb, "    mov qword ptr [r11 + 8], rdx\n");
@@ -1816,7 +1989,10 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
         buf_append(cb, "    mov ecx, eax\n");
         if (type_size(in->type) != 1)
             buf_appendf(cb, "    imul rcx, %d\n", type_size(in->type));
-        if (is_float_type(in->type)) {
+        if (is_128bit_type(in->type)) {
+            buf_append(cb, "    mov rax, qword ptr [rdx + rcx]\n"
+                           "    mov rdx, qword ptr [rdx + rcx + 8]\n");
+        } else if (is_float_type(in->type)) {
             buf_appendf(cb, in->type == TYPE_F64 ? "    movsd xmm0, qword ptr [rdx + rcx]\n"
                                                  : "    movss xmm0, dword ptr [rdx + rcx]\n");
         } else if (is_1byte_type(in->type) || is_2byte_type(in->type)) {
@@ -1845,7 +2021,11 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
         buf_append(cb, "    mov ecx, eax\n");
         if (type_size(in->type) != 1)
             buf_appendf(cb, "    imul rcx, %d\n", type_size(in->type));
-        if (is_float_type(in->type)) {
+        if (is_128bit_type(in->type)) {
+            buf_append(cb, "    lea r11, [rdx + rcx]\n");
+            emit_load_scalar(cx, in->b);
+            buf_append(cb, "    mov qword ptr [r11], rax\n    mov qword ptr [r11 + 8], rdx\n");
+        } else if (is_float_type(in->type)) {
             emit_load_float(cx, in->b);
             buf_appendf(cb, in->type == TYPE_F64 ? "    movsd qword ptr [rdx + rcx], xmm0\n"
                                                  : "    movss dword ptr [rdx + rcx], xmm0\n");
@@ -1994,6 +2174,20 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
                 buf_append(cb, "    add rax, rcx\n    adc rdx, r8\n");
             } else if (strcmp(iop, "-") == 0) {
                 buf_append(cb, "    sub rax, rcx\n    sbb rdx, r8\n");
+            } else if (strcmp(iop, "*") == 0) {
+                emit_i128_mul(cb);
+            } else if (strcmp(iop, "/") == 0 || strcmp(iop, "%") == 0) {
+                emit_i128_divmod(cb, strcmp(iop, "%") == 0, uns);
+            } else if (strcmp(iop, "&") == 0) {
+                buf_append(cb, "    and rax, rcx\n    and rdx, r8\n");
+            } else if (strcmp(iop, "|") == 0) {
+                buf_append(cb, "    or rax, rcx\n    or rdx, r8\n");
+            } else if (strcmp(iop, "^") == 0) {
+                buf_append(cb, "    xor rax, rcx\n    xor rdx, r8\n");
+            } else if (strcmp(iop, "<<") == 0) {
+                emit_i128_shift_left(cb);
+            } else if (strcmp(iop, ">>") == 0) {
+                emit_i128_shift_right(cb, uns);
             } else if (strcmp(iop, "==") == 0 || strcmp(iop, "!=") == 0) {
                 const char *cc = strcmp(iop, "==") == 0 ? "sete" : "setne";
                 buf_append(cb, "    cmp rax, rcx\n");
@@ -2116,13 +2310,24 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
         }
         emit_load_scalar(cx, in->a);
         int wide = (in->flags & IRF_WIDE) != 0;
+        int wide128 = (in->flags & IRF_WIDE128) != 0;
         if (strcmp(op, "-") == 0) {
-            buf_append(cb, wide ? "    neg rax\n" : "    neg eax\n");
+            if (wide128)
+                buf_append(cb, "    not rax\n    not rdx\n    add rax, 1\n    adc rdx, 0\n");
+            else
+                buf_append(cb, wide ? "    neg rax\n" : "    neg eax\n");
         } else if (strcmp(op, "!") == 0) {
+            if (wide128)
+                buf_append(cb, "    or rax, rdx\n");
             buf_appendf(cb, wide ? "    test rax, rax\n" : "    test eax, eax\n");
             buf_append(cb, "    sete al\n    movzx eax, al\n");
+            if (wide128)
+                buf_append(cb, "    xor edx, edx\n");
         } else if (strcmp(op, "~") == 0) {
-            buf_append(cb, wide ? "    not rax\n" : "    not eax\n");
+            if (wide128)
+                buf_append(cb, "    not rax\n    not rdx\n");
+            else
+                buf_append(cb, wide ? "    not rax\n" : "    not eax\n");
         }
         emit_store_scalar(cx, in->dst);
         break;
@@ -2134,9 +2339,8 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
         /* TC-0164 S2：128 位与整型之间的显式/隐式转换 */
         if (is_128bit_type(dst)) {
             if (is_float_type(src)) {
-                diag_error(
-                    g_emit_path, in->line, 0,
-                    "cast from floating point to i128/u128 is not implemented yet (TC-0164 S3)");
+                diag_error(g_emit_path, in->line, 0,
+                           "cast between i128/u128 and floating point is not supported");
                 g_emit_error = 1;
                 break;
             }
@@ -2154,9 +2358,8 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
         }
         if (is_128bit_type(src)) {
             if (is_float_type(dst)) {
-                diag_error(
-                    g_emit_path, in->line, 0,
-                    "cast from i128/u128 to floating point is not implemented yet (TC-0164 S3)");
+                diag_error(g_emit_path, in->line, 0,
+                           "cast between i128/u128 and floating point is not supported");
                 g_emit_error = 1;
                 break;
             }
@@ -2508,6 +2711,15 @@ static void emit_params_sysv(EmitCtx *cx, IrFunc *fn, CodeBuf *cb) {
                             "    lea r11, [rbp %d]\n",
                             source, slot->off);
                 emit_struct_copy_regs(cb, plan->value.size);
+            } else if (is_128bit_type(param->type)) {
+                buf_appendf(cb,
+                            "    mov r10, qword ptr [rbp + %d]\n"
+                            "    mov qword ptr [rbp %d], r10\n",
+                            source, slot->off);
+                buf_appendf(cb,
+                            "    mov r10, qword ptr [rbp + %d]\n"
+                            "    mov qword ptr [rbp %d], r10\n",
+                            source + 8, slot->len_off);
             } else if (is_float_type(param->type)) {
                 buf_appendf(cb,
                             param->type == TYPE_F64 ? "    movsd xmm0, qword ptr [rbp + %d]\n"
@@ -2540,6 +2752,11 @@ static void emit_params_sysv(EmitCtx *cx, IrFunc *fn, CodeBuf *cb) {
                     sysv_store_reg_to_chunk(cb, "r11", offset, bytes, SYSV_SSE, xmmreg);
                 }
             }
+        } else if (is_128bit_type(param->type)) {
+            buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", slot->off,
+                        g_be->param_regs64[plan->regs[0]]);
+            buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", slot->len_off,
+                        g_be->param_regs64[plan->regs[1]]);
         } else if (is_float_type(param->type)) {
             const char *xmmreg = g_be->call_xmm_regs[plan->regs[0]];
             buf_appendf(cb,
@@ -2588,6 +2805,31 @@ static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
         Slot *s = slot_find(cx, p->name);
         if (!s)
             continue;
+
+        if (is_128bit_type(p->type)) {
+            int low_ok = gp < max_slots;
+            int high_ok = gp + 1 < max_slots;
+            if (low_ok) {
+                buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->off, pr64[gp]);
+            } else if (g_be->read_stack_params) {
+                buf_appendf(cb,
+                            "    mov rax, qword ptr [rbp + %d]\n"
+                            "    mov qword ptr [rbp %d], rax\n",
+                            g_be->stack_param_base + stack * 8, s->off);
+                stack++;
+            }
+            if (high_ok) {
+                buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->len_off, pr64[gp + 1]);
+            } else if (g_be->read_stack_params) {
+                buf_appendf(cb,
+                            "    mov rax, qword ptr [rbp + %d]\n"
+                            "    mov qword ptr [rbp %d], rax\n",
+                            g_be->stack_param_base + stack * 8, s->len_off);
+                stack++;
+            }
+            gp += 2;
+            continue;
+        }
 
         if (param_is_aggregate_value(p)) {
             int sz = type_size_named(p->type, p->struct_name);
@@ -2700,19 +2942,6 @@ static void emit_stack_alloc(CodeBuf *out, int frame) {
 }
 
 static void emit_function(EmitCtx *cx, IrFunc *fn) {
-    /* TC-0164 S2：128 位函数参数/返回（ABI）留待 S3，显式拒绝避免静默截断 */
-    if (is_128bit_type(fn->ret_type)) {
-        diag_error(g_emit_path, 0, 0,
-                   "i128/u128 return types are not implemented yet (TC-0164 S3)");
-        g_emit_error = 1;
-    }
-    for (int pi = 0; pi < fn->param_count; pi++) {
-        if (is_128bit_type(fn->params[pi].type)) {
-            diag_error(g_emit_path, 0, 0,
-                       "i128/u128 parameter types are not implemented yet (TC-0164 S3)");
-            g_emit_error = 1;
-        }
-    }
     char fname[160];
     g_be->mangle_func(fn->name, fn->sym_is_user, fn->sym_overloaded, fn->sym_overload_index,
                       fn->sym_plain_extern, fname, sizeof(fname));
@@ -3101,6 +3330,9 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
             g_be->emit_data_int(&cb, 8, (long long)strlen(program->strings[g->init_str].value));
         } else if (g->init_kind == IR_INIT_FLOAT) {
             g_be->emit_float_const(&cb, g->init_float, g->type == TYPE_F64);
+        } else if (is_128bit_type(g->type)) {
+            g_be->emit_data_int(&cb, 8, g->init_int);
+            g_be->emit_data_int(&cb, 8, g->init_int_hi);
         } else {
             g_be->emit_data_int(&cb, type_size(g->type), g->init_int);
         }

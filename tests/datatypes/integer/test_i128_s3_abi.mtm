@@ -1,0 +1,67 @@
+// TC-0164 S3c: i128/u128 function arguments and return values (Win64/SysV ABI)
+function add128(a: i128, b: i128): i128 {
+    return a + b;
+}
+
+function sub_u(a: u128, b: u128): u128 {
+    return a - b;
+}
+
+function neg_i(a: i128): i128 {
+    return -a;
+}
+
+function widen(x: i64): i128 {
+    return x;
+}
+
+function umax(x: u128): u128 {
+    return x;
+}
+
+function mix_split(x: i64, y: i64, z: i64, a: i128): i128 {
+    return cast(i128, x) * 1000i128 + cast(i128, y) * 100i128 + cast(i128, z) * 10i128 + a;
+}
+
+function mix_tail(x: i64, y: i64, z: i64, a: i128, tail: i64): i128 {
+    return a + cast(i128, x) + cast(i128, y) + cast(i128, z) + cast(i128, tail);
+}
+
+function sum5(a: i128, b: i128, c: i128, d: i128, e: i128): i128 {
+    return a + b + c + d + e;
+}
+
+unsafe function defer_ret(a: i128): i128 {
+    defer print(9);
+    return a + 1i128;
+}
+
+unsafe function main(): int {
+    let big: i128 = 1i128 << 100;
+    print(add128(big, 5i128) == big + 5i128);
+    print(add128(-1i128, 2i128) == 1i128);
+    print(add128(5, 7i128) == 12i128);
+    print(add128(-5, 7i128) == 2i128);
+    print(umax(340282366920938463463374607431768211455u128) == 340282366920938463463374607431768211455u128);
+    print(cast(i64, umax(340282366920938463463374607431768211455u128) >> 64) == -1);
+    print(sub_u(340282366920938463463374607431768211455u128, 1u128) == 340282366920938463463374607431768211454u128);
+    print(neg_i(-(1i128 << 90)) == 1i128 << 90);
+    print(mix_split(1, 2, 3, 1i128 << 80) == 1230i128 + (1i128 << 80));
+    print(mix_tail(1, 2, 3, 1i128 << 70, 10) == (1i128 << 70) + 16i128);
+    print(sum5(1i128 << 64, 2i128 << 64, 3i128, 4i128, 5i128) == (3i128 << 64) + 12i128);
+    print(cast(i64, sum5(1i128 << 64, 2i128 << 64, 3i128, 4i128, 5i128) >> 64));
+    print(cast(i64, sum5(1i128 << 64, 2i128 << 64, 3i128, 4i128, 5i128)));
+    if (defer_ret(1i128 << 65) == (1i128 << 65) + 1i128) {
+        print(1);
+    } else {
+        print(0);
+    }
+    print(add128(add128(1i128, 2i128), add128(3i128, 4i128)) == 10i128);
+    print(umax(1u128 << 127) == 1u128 << 127);
+    print(widen(-5) == -5i128);
+    print(widen(7) == 7i128);
+    let r: i128 = add128(big, 5i128);
+    print(r == big + 5i128);
+    print(add128(r, r) == big * 2i128 + 10i128);
+    return 0;
+}

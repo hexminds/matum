@@ -266,7 +266,28 @@ $TestCases = @(
         Name     = "datatypes/test_i128_s2_unsupported"
         File     = "tests/datatypes/integer/test_i128_s2_unsupported.mtm"
         Type     = "compile_error"
-        ExpectErrors = "test_i128_s2_unsupported.mtm:3: error: i128 operator '*' not implemented yet (TC-0164 S3)"
+        ExpectErrors = "error: cast between i128/u128 and floating point is not supported"
+    }
+    # TC-0164 S3a: i128/u128 算术、位运算、移位、一元负
+    @{
+        Name     = "datatypes/test_i128_s3_arith"
+        File     = "tests/datatypes/integer/test_i128_s3_arith.mtm"
+        Type     = "run"
+        ExpectOutput = "6`n3`n333333`n1`n-333333`n-1`n-333333`n1`n1`n1`n1`n1`n1`n9223372036854775807`n1`n-1`n-64`n-1`n-1`n255`n170`n85`n1450`n1`n2`n1024`n1`n1`n-1`n-1`n-21`n1"
+    }
+    # TC-0164 S3b: i128/u128 全局、数组与指针解引用
+    @{
+        Name     = "datatypes/test_i128_s3_mem"
+        File     = "tests/datatypes/integer/test_i128_s3_mem.mtm"
+        Type     = "run"
+        ExpectOutput = "1`n1`n5`n-6`n1`n1`n1`n-5`n1`n-5`n1`n1"
+    }
+    # TC-0164 S3c: i128/u128 函数参数与返回值 ABI
+    @{
+        Name     = "datatypes/test_i128_s3_abi"
+        File     = "tests/datatypes/integer/test_i128_s3_abi.mtm"
+        Type     = "run"
+        ExpectOutput = "1`n1`n1`n1`n1`n1`n1`n1`n1`n1`n1`n3`n12`n9`n1`n1`n1`n1`n1`n1`n1"
     }
     @{
         Name     = "datatypes/test_i128_s2_overflow"

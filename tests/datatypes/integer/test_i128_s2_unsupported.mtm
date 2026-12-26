@@ -1,5 +1,6 @@
-// TC-0164 S2: unsupported 128-bit operator must fail with explicit diagnostic
+// TC-0164 S3: cast between i128/u128 and floating point must fail explicitly
 function main(): int {
-    let x: i128 = 2i128 * 3i128;
+    let f: f64 = 1.5;
+    let x: i128 = cast(i128, f);
     return 0;
 }

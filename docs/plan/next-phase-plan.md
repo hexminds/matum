@@ -1,7 +1,7 @@
 ---
 title: Matum 下一阶段开发计划（AI 接手执行手册）
 doc_id: NEXT_PHASE_PLAN
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -42,7 +42,7 @@ source_of_truth: false
 - **缺陷台账**：`.ai/bug-log.md` 当前 `Open` 为 0（最新已收口至 `BUG-065`）。
 
 ### 2.2 当前在途与待清账项
-1. **在途半成品 `TC-0164`（`i128`/`u128`）**：`ADR-0050` 已 `Accepted`；slice 1（关键字与类型注册）与 **S2 最小闭环**（2026-12-26，`SESSION-20261226-39`）已完成——C11 词法后缀/IR 双 64 位立即数与宽标志/x64 后端加减与比较子集、L2 自举前端锁步、8086-rom 显式拒绝，`tests/datatypes/integer/test_i128_s2*.mtm` 与 `tests/rom8086/reject_i128.mtm` 双前端通过；剩余 **S3**：128 位乘除余/移位/位运算/一元负、内存访问、Win64/SysV ABI 传参返回与完整运算用例。
+1. **`TC-0164`（`i128`/`u128`）已闭环（2026-12-26，`SESSION-20261226-40`）**：`ADR-0050` 已 `Accepted`；slice 1（关键字与类型注册）、**S2 最小闭环**（`SESSION-20261226-39`）与 **S3 全切片**（S3a 算术/位运算/移位/一元负；S3b 全局、数组与指针解引用；S3c Win64/SysV 函数传参返回）已在 C11（`src/` + IR + x64）与 L2 自举前端（`compiler/src/`）双前端锁步落地；8086-rom 显式拒绝；`tests/datatypes/integer/test_i128_s2*.mtm`、`test_i128_s3_arith.mtm`、`test_i128_s3_mem.mtm`、`test_i128_s3_abi.mtm` 与 `tests/rom8086/reject_i128.mtm` 双前端通过。验证：C11 全量 **716/716 PASS**、L2 全量 **528/528 PASS**、L2 12 模块固定点一致（`VERIFY OK`）。**注**：本机 Windows 宿主仅运行 Win64 MASM 路径；C11 SysV `i128`/`u128` 传参返回代码已按 §3 契约实现，但未在 Linux 宿主运行验证。工作区改动待提交。
 2. **待消费跨仓回执**：`.ai/inbox/TATUM-BUG064-coff64-long-symbol-name-fixed.md` 通知 `tatum@6522c142` 已修复 COFF64 长符号名编码，`tests/extern_let/` 需切回 `tatum` 路径复验并清理回执。
 3. **L2 唯一非驱动层失败**：L2 全量测试中除驱动层 CLI 缺口外，仍存在 1 条既有失败 `allocator/test_alloc_layer_vec`。
 4. **2 处小文档状态不同步**：`docs/adr/README.md` 与 `docs/00-index.md` 中 `ADR-0050` 仍标 `Proposed`（正文已 `Accepted`）；`docs/plan/semver-lock-improvement-plan.md` §5 仍列 `BUG-046 Open`（已由 `TC-0145` 修复）。
@@ -100,7 +100,7 @@ flowchart TD
 | 切片 | 主题 | 级别与 ADR 前置 | 范围与核心实现要点 | 可判定验收标准 |
 | --- | --- | --- | --- | --- |
 | **NP-01** | 消费 `BUG-064` 回执 + 修正文档状态漂移 | **L1**（无新 ADR，直接开工） | ① 确认本地 `tatum` 已更新到含 `6522c142` 的版本；将 `tests/extern_let/` 的汇编步骤从临时 `ml64` 切回 `tatum --syntax=masm -f win64` 并跑通链接与运行；② 删除 `.ai/inbox/TATUM-BUG064-coff64-long-symbol-name-fixed.md`；③ 同步修正 `docs/adr/README.md`、`docs/00-index.md`（`ADR-0050` → `Accepted`）与 `docs/plan/semver-lock-improvement-plan.md` §5（`BUG-046` → `Fixed`）并按版本锁升版。 | ① `.\test.ps1 -Category extern_let -NoReport` C11 与 L2 双前端全绿且日志确认经 `tatum` 汇编；② inbox 回执已删除；③ `.\verify.ps1` 全绿（`doc_version`/`check_docs`/`docs_site` 0 error）。 |
-| **NP-02** | 完成 `TC-0164`（`i128` / `u128` 剩余切片） | **L3**（`ADR-0050` 已 `Accepted`，续接 `.ai/task-cards/TC-0164-i128-u128.md`） | 按子切片增量推进，每步保持可编译：<br>• **S2（C11 前端 + IR）**：字面量 `i128`/`u128` 后缀、类型检查、隐式/显式 `cast`、IR 双 64 位（low/high）表示与运算/比较/位运算降级（`src/ir/` 禁泄漏寄存器名）；<br>• **S3（x86-64 后端 + ABI）**：`adc`/`sbb`/128 位乘除余/移位发射、Win64 与 SysV ABI 传参/返回、8086-rom 显式拒绝诊断；<br>• **S4（L2 锁步对齐）**：`compiler/src/` 同步支持 `i128`/`u128` 解析、布局、代码生成与 8086-rom 拒绝。 | ① `tests/datatypes/` 新增双前端 `i128`/`u128` 正/边/负用例（覆盖极值、加减乘除余、位移、有/无符号比较、与 `i64`/`u64` 转换、函数传参/返回、8086 拒绝）；② `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode all` L1/L2 固定点一致；③ `.\verify.ps1` 全绿、L2 全量无新增失败。 |
+| **NP-02** | 完成 `TC-0164`（`i128` / `u128` 剩余切片）——**已完成（2026-12-26，C11 716/716；L2 528/528；固定点一致）** | **L3**（`ADR-0050` 已 `Accepted`，续接 `.ai/task-cards/TC-0164-i128-u128.md`） | 按子切片增量推进，每步保持可编译：<br>• **S2（C11 前端 + IR）**：字面量 `i128`/`u128` 后缀、类型检查、隐式/显式 `cast`、IR 双 64 位（low/high）表示与运算/比较/位运算降级（`src/ir/` 禁泄漏寄存器名）；<br>• **S3（x86-64 后端 + ABI）**：`adc`/`sbb`/128 位乘除余/移位发射、Win64 与 SysV ABI 传参/返回、8086-rom 显式拒绝诊断；<br>• **S4（L2 锁步对齐）**：`compiler/src/` 同步支持 `i128`/`u128` 解析、布局、代码生成与 8086-rom 拒绝。 | ① `tests/datatypes/` 新增双前端 `i128`/`u128` 正/边/负用例（覆盖极值、加减乘除余、位移、有/无符号比较、与 `i64`/`u64` 转换、函数传参/返回、8086 拒绝）；② `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode all` L1/L2 固定点一致；③ `.\verify.ps1` 全绿、L2 全量无新增失败。 |
 | **NP-03** | 清零 L2 唯一非驱动层失败 `allocator/test_alloc_layer_vec` | **L1/L2**（无新 ADR，直接开工） | 定位 `bootstrap\l2_stage3.exe` 编译运行 `tests/allocator/test_alloc_layer_vec.mtm` 的根因（重点核查泛型单态化、结构体布局/方法调用、指针步长与对齐）；修复 `compiler/src/` 缺陷并按 `LLD` §12 核查全仓同类模式，不弱化用例断言。 | ① `.\test.ps1 -Category allocator -Compiler bootstrap\l2_stage3.exe -NoReport` 全绿；② L2 12 模块固定点一致；③ L2 全量失败集合较基线减少该条且新增 0；④ `.\verify.ps1` 全绿。 |
 
 ---

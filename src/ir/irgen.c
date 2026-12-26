@@ -1236,6 +1236,9 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
                 strcmp(node->binary_op, ">") == 0 || strcmp(node->binary_op, ">=") == 0;
             if (is_comparison)
                 return TYPE_I32;
+            int is_shift = strcmp(node->binary_op, "<<") == 0 || strcmp(node->binary_op, ">>") == 0;
+            if (is_shift)
+                return (is_128bit_type(lt) ? lt : rt) == TYPE_U128 ? TYPE_U128 : TYPE_I128;
             return (lt == TYPE_U128 || rt == TYPE_U128) ? TYPE_U128 : TYPE_I128;
         }
         if (is_float_type(lt) || is_float_type(rt)) {
@@ -2673,20 +2676,26 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
         return ir_imm(0, TYPE_I32);
     }
 
-    /* TC-0164 S2：128 位整数双 64 位字路径 */
+    /* TC-0164 S2/S3：128 位整数双 64 位字路径 */
     if (is_128bit_type(left_type) || is_128bit_type(right_type)) {
         int is_comparison = strcmp(op, "==") == 0 || strcmp(op, "!=") == 0 ||
                             strcmp(op, "<") == 0 || strcmp(op, "<=") == 0 || strcmp(op, ">") == 0 ||
                             strcmp(op, ">=") == 0;
-        int supported = is_comparison || strcmp(op, "+") == 0 || strcmp(op, "-") == 0;
+        int is_shift = strcmp(op, "<<") == 0 || strcmp(op, ">>") == 0;
+        int supported = is_comparison || is_shift || strcmp(op, "+") == 0 || strcmp(op, "-") == 0 ||
+                        strcmp(op, "*") == 0 || strcmp(op, "/") == 0 || strcmp(op, "%") == 0 ||
+                        strcmp(op, "&") == 0 || strcmp(op, "|") == 0 || strcmp(op, "^") == 0;
         if (!supported) {
             char msg[128];
-            snprintf(msg, sizeof(msg), "i128 operator '%s' not implemented yet (TC-0164 S3)", op);
+            snprintf(msg, sizeof(msg), "i128 operator '%s' is not supported", op);
             irgen_error_at(node, msg);
             return ir_imm(0, TYPE_I32);
         }
         VarType target =
-            (left_type == TYPE_U128 || right_type == TYPE_U128) ? TYPE_U128 : TYPE_I128;
+            is_shift
+                ? ((is_128bit_type(left_type) ? left_type : right_type) == TYPE_U128 ? TYPE_U128
+                                                                                     : TYPE_I128)
+                : ((left_type == TYPE_U128 || right_type == TYPE_U128) ? TYPE_U128 : TYPE_I128);
         VarType dst_type = is_comparison ? TYPE_I32 : target;
         IrOperand a = lower_expr(cx, node->left);
         IrOperand b = lower_expr(cx, node->right);
@@ -2802,15 +2811,6 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
 }
 
 static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
-    /* TC-0164 S2：128 位一元运算留待 S3，显式拒绝避免静默 64 位截断 */
-    if (is_128bit_type(expr_type_cx(cx, node->unary_expr)) &&
-        (strcmp(node->unary_op, "-") == 0 || strcmp(node->unary_op, "~") == 0)) {
-        char msg[128];
-        snprintf(msg, sizeof(msg), "i128 operator '%s' not implemented yet (TC-0164 S3)",
-                 node->unary_op);
-        irgen_error_at(node, msg);
-        return ir_imm(0, TYPE_I32);
-    }
     if (strcmp(node->unary_op, "address") == 0) {
         ASTNode *operand = node->unary_expr;
         if (operand->type == AST_IDENT) {
@@ -2990,7 +2990,9 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
     }
 
     int is_fp = expr_is_float_cx(cx, node->unary_expr);
-    int wide = is_64bit_type(expr_type_cx(cx, node->unary_expr));
+    VarType operand_type = expr_type_cx(cx, node->unary_expr);
+    int wide = is_64bit_type(operand_type);
+    int wide128 = is_128bit_type(operand_type);
     IrOperand src = lower_expr(cx, node->unary_expr);
     SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     VarType rt = expr_type_cx(cx, node);
@@ -3006,6 +3008,8 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             in->flags |= IRF_F64;
     } else if (wide) {
         in->flags |= IRF_WIDE;
+    } else if (wide128) {
+        in->flags |= IRF_WIDE128;
     }
     if (cx->ssa_on && ssa_scalar_ok(rt) && ssa_value_valid(ssa_src)) {
         SsaValue res = ssa_value_new(g_ssa_prog, rt, ssa_temp_name(g_ssa_prog));
@@ -5310,10 +5314,7 @@ static void lower_function(ASTNode *decl, int from_input) {
 /* ---- 全局数据 ---- */
 
 static void lower_global_var(ASTNode *stmt, int from_input) {
-    if (is_128bit_type(stmt->var_type)) {
-        irgen_error_at(stmt, "i128/u128 global variables are not implemented yet (TC-0164 S3)");
-        return;
-    }
+    int is_128 = is_128bit_type(stmt->var_type);
     int is_string = stmt->var_type == TYPE_STRING;
     IrGlobal *g = ir_add_global(P, stmt->var_name, IRG_VAR);
     g->from_input = from_input;
@@ -5324,9 +5325,52 @@ static void lower_global_var(ASTNode *stmt, int from_input) {
     g->is_extern = stmt->is_extern_let;
     g->is_readonly = 0;
 
+    g->init_int = 0;
+    g->init_int_hi = 0;
     ASTNode *init = stmt->var_init;
     if (!init)
         return;
+    if (is_128) {
+        int is_neg = 0;
+        ASTNode *num = NULL;
+        if (init->type == AST_NUMBER) {
+            num = init;
+        } else if (init->type == AST_UNARY && init->unary_op && init->unary_expr &&
+                   init->unary_expr->type == AST_NUMBER) {
+            if (strcmp(init->unary_op, "-") == 0) {
+                is_neg = 1;
+                num = init->unary_expr;
+            } else if (strcmp(init->unary_op, "+") == 0) {
+                num = init->unary_expr;
+            }
+        }
+        if (!num)
+            return;
+        unsigned long long lo = 0, hi = 0;
+        int uns = 0;
+        if (literal_has_int128_suffix(num->value)) {
+            if (!parse_int128_literal(num->value, &lo, &hi, &uns)) {
+                irgen_error_at(num, uns ? "integer literal out of range for u128"
+                                        : "integer literal out of range for i128");
+                return;
+            }
+        } else {
+            long long v = parse_int_literal(num->value);
+            lo = (unsigned long long)v;
+            hi = v < 0 ? ~0ULL : 0ULL;
+        }
+        if (is_neg) {
+            lo = ~lo;
+            hi = ~hi;
+            lo = lo + 1ULL;
+            if (lo == 0ULL)
+                hi = hi + 1ULL;
+        }
+        g->init_kind = IR_INIT_INT;
+        g->init_int = (long long)lo;
+        g->init_int_hi = (long long)hi;
+        return;
+    }
     if (init->type == AST_STRING && is_string) {
         g->init_kind = IR_INIT_STRING;
         g->init_str = ir_add_string(P, init->value);

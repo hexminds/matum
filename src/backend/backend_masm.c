@@ -1,7 +1,7 @@
-#include <stdio.h>
-#include <string.h>
 #include "backend.h"
 #include "x64_common.h"
+#include <stdio.h>
+#include <string.h>
 
 /* ============================================================
  * Windows x64 MASM 后端
@@ -13,14 +13,11 @@
 /* masm 下给用户函数加前缀，避免 add/sub 等与 MASM 指令重名 */
 /* 堆钩子保留符号（ADR-0027）：不参与 matum_fn_ 名字改编。 */
 static int masm_is_heap_hook(const char *name) {
-    return strcmp(name, "malloc") == 0 ||
-           strcmp(name, "realloc") == 0 ||
-           strcmp(name, "free") == 0;
+    return strcmp(name, "malloc") == 0 || strcmp(name, "realloc") == 0 || strcmp(name, "free") == 0;
 }
 
-static void masm_mangle_func(const char *name, int is_user_func, int overloaded,
-                             int overload_index, int is_plain_extern,
-                             char *out, size_t out_size) {
+static void masm_mangle_func(const char *name, int is_user_func, int overloaded, int overload_index,
+                             int is_plain_extern, char *out, size_t out_size) {
     if (strcmp(name, "main") != 0 && is_user_func && !masm_is_heap_hook(name)) {
         if (overloaded)
             snprintf(out, out_size, "matum_fn_%s__ov%d", name, overload_index);
@@ -45,6 +42,10 @@ static void masm_symbol_lea(CodeBuf *cb, const char *reg, const char *sym) {
 
 static void masm_load_global(CodeBuf *cb, const char *sym, VarType type) {
     masm_symbol_lea(cb, "rdx", sym);
+    if (is_128bit_type(type)) {
+        buf_append(cb, "    mov rax, qword ptr [rdx]\n    mov rdx, qword ptr [rdx + 8]\n");
+        return;
+    }
     if (is_64bit_type(type))
         buf_append(cb, "    mov rax, qword ptr [rdx]\n");
     else if (is_1byte_type(type) || is_2byte_type(type))
@@ -54,11 +55,20 @@ static void masm_load_global(CodeBuf *cb, const char *sym, VarType type) {
 }
 
 static void masm_store_global(CodeBuf *cb, const char *sym, VarType type) {
+    if (is_128bit_type(type)) {
+        masm_symbol_lea(cb, "r11", sym);
+        buf_append(cb, "    mov qword ptr [r11], rax\n    mov qword ptr [r11 + 8], rdx\n");
+        return;
+    }
     masm_symbol_lea(cb, "rdx", sym);
-    if (is_64bit_type(type))      buf_append(cb, "    mov qword ptr [rdx], rax\n");
-    else if (is_1byte_type(type)) buf_append(cb, "    mov byte ptr [rdx], al\n");
-    else if (is_2byte_type(type)) buf_append(cb, "    mov word ptr [rdx], ax\n");
-    else                          buf_append(cb, "    mov dword ptr [rdx], eax\n");
+    if (is_64bit_type(type))
+        buf_append(cb, "    mov qword ptr [rdx], rax\n");
+    else if (is_1byte_type(type))
+        buf_append(cb, "    mov byte ptr [rdx], al\n");
+    else if (is_2byte_type(type))
+        buf_append(cb, "    mov word ptr [rdx], ax\n");
+    else
+        buf_append(cb, "    mov dword ptr [rdx], eax\n");
 }
 
 static void masm_load_global_string(CodeBuf *cb, const char *sym) {
@@ -139,27 +149,19 @@ static void masm_os_read(CodeBuf *cb) {
 
 /* ---- 程序结构 ---- */
 
-static void masm_file_header(CodeBuf *cb) {
-    (void)cb;
-}
+static void masm_file_header(CodeBuf *cb) { (void)cb; }
 
 static int is_masm_local_runtime(const char *name) {
-    return strcmp(name, "malloc") == 0 ||
-           strcmp(name, "realloc") == 0 ||
-           strcmp(name, "free") == 0 ||
-           strcmp(name, "memcpy") == 0 ||
-           strcmp(name, "memmove") == 0 ||
-           strcmp(name, "memset") == 0 ||
-           strcmp(name, "memcmp") == 0 ||
-           strcmp(name, "read_file_arg") == 0;
+    return strcmp(name, "malloc") == 0 || strcmp(name, "realloc") == 0 ||
+           strcmp(name, "free") == 0 || strcmp(name, "memcpy") == 0 ||
+           strcmp(name, "memmove") == 0 || strcmp(name, "memset") == 0 ||
+           strcmp(name, "memcmp") == 0 || strcmp(name, "read_file_arg") == 0;
 }
 
 static void masm_emit_externs(CodeBuf *cb, char (*externs)[64], int count,
-                              BackendNameFilter need_extern_decl,
-                              int is_library) {
+                              BackendNameFilter need_extern_decl, int is_library) {
     for (int i = 0; i < count; i++) {
-        if ((is_library || !is_masm_local_runtime(externs[i])) &&
-            need_extern_decl(externs[i]))
+        if ((is_library || !is_masm_local_runtime(externs[i])) && need_extern_decl(externs[i]))
             buf_appendf(cb, "EXTERN %s:PROC\n", externs[i]);
     }
 }
@@ -170,16 +172,18 @@ static void masm_library_code_header(CodeBuf *cb, char (*externs)[64], int count
     buf_append(cb, "    .code\n\n");
 }
 
-static void masm_library_trailer(CodeBuf *cb) {
-    buf_append(cb, "\nEND\n");
-}
+static void masm_library_trailer(CodeBuf *cb) { buf_append(cb, "\nEND\n"); }
 
 static void masm_extern_data(CodeBuf *cb, const char *sym, int size) {
     const char *kind = "BYTE";
-    if (size == 1) kind = "BYTE";
-    else if (size == 2) kind = "WORD";
-    else if (size == 4) kind = "DWORD";
-    else if (size == 8) kind = "QWORD";
+    if (size == 1)
+        kind = "BYTE";
+    else if (size == 2)
+        kind = "WORD";
+    else if (size == 4)
+        kind = "DWORD";
+    else if (size == 8)
+        kind = "QWORD";
     buf_appendf(cb, "EXTERN %s:%s\n", sym, kind);
 }
 
@@ -309,18 +313,13 @@ static void masm_code_header(CodeBuf *cb, char (*externs)[64], int count,
     buf_append(cb, "memcmp ENDP\n\n");
 }
 
-static void masm_func_label(CodeBuf *cb, const char *fname) {
-    buf_appendf(cb, "%s PROC\n", fname);
-}
+static void masm_func_label(CodeBuf *cb, const char *fname) { buf_appendf(cb, "%s PROC\n", fname); }
 
-static void masm_func_end(CodeBuf *cb, const char *fname) {
-    buf_appendf(cb, "%s ENDP\n\n", fname);
-}
+static void masm_func_end(CodeBuf *cb, const char *fname) { buf_appendf(cb, "%s ENDP\n\n", fname); }
 
 /* MASM 目标的自举运行时：src_buf/out_buf/src_name 内建缓冲与
  * read_file_arg（读取命令行参数指定的源文件）手写例程 */
-static void masm_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf,
-                              int need_src_name) {
+static void masm_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf, int need_src_name) {
     if (need_src_buf) {
         buf_append(cb, "\n    .data?\n");
         buf_append(cb, "PUBLIC matum_g_src_buf\n");
@@ -528,21 +527,13 @@ static void masm_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf,
 
 /* ---- 数据段发射 ---- */
 
-static void masm_rodata_section(CodeBuf *cb) {
-    buf_append(cb, "\n    .const\n");
-}
+static void masm_rodata_section(CodeBuf *cb) { buf_append(cb, "\n    .const\n"); }
 
-static void masm_data_section(CodeBuf *cb) {
-    buf_append(cb, "\n    .data\n");
-}
+static void masm_data_section(CodeBuf *cb) { buf_append(cb, "\n    .data\n"); }
 
-static void masm_bss_section(CodeBuf *cb) {
-    buf_append(cb, "\n    .data?\n");
-}
+static void masm_bss_section(CodeBuf *cb) { buf_append(cb, "\n    .data?\n"); }
 
-static void masm_db(CodeBuf *cb, unsigned int byte) {
-    buf_appendf(cb, "    db %u\n", byte);
-}
+static void masm_db(CodeBuf *cb, unsigned int byte) { buf_appendf(cb, "    db %u\n", byte); }
 
 static void masm_float_const(CodeBuf *cb, const char *value, int is_f64) {
     if (is_f64)
@@ -551,39 +542,45 @@ static void masm_float_const(CodeBuf *cb, const char *value, int is_f64) {
         buf_appendf(cb, "    REAL4 %s\n", value);
 }
 
-static void masm_public(CodeBuf *cb, const char *sym) {
-    buf_appendf(cb, "PUBLIC %s\n", sym);
-}
+static void masm_public(CodeBuf *cb, const char *sym) { buf_appendf(cb, "PUBLIC %s\n", sym); }
 
 static void masm_data_sym_qword(CodeBuf *cb, const char *label) {
     buf_appendf(cb, "    QWORD %s\n", label);
 }
 
 static void masm_data_int(CodeBuf *cb, int size, long long value) {
-    if (size == 8)      buf_appendf(cb, "    QWORD %lld\n", value);
-    else if (size == 2) buf_appendf(cb, "    WORD %d\n", (int)value);
-    else if (size == 1) buf_appendf(cb, "    BYTE %d\n", (int)value);
-    else                buf_appendf(cb, "    DWORD %d\n", (int)value);
+    if (size == 8)
+        buf_appendf(cb, "    QWORD %lld\n", value);
+    else if (size == 2)
+        buf_appendf(cb, "    WORD %d\n", (int)value);
+    else if (size == 1)
+        buf_appendf(cb, "    BYTE %d\n", (int)value);
+    else
+        buf_appendf(cb, "    DWORD %d\n", (int)value);
 }
 
-static void masm_bss_var(CodeBuf *cb, const char *sym, int size,
-                         int is_string, int is_struct) {
+static void masm_bss_var(CodeBuf *cb, const char *sym, int size, int is_string, int is_struct) {
     (void)sym;
     if (is_string)
         buf_append(cb, "    QWORD 2 DUP (?)\n");
     else if (is_struct || size > 8)
         buf_appendf(cb, "    QWORD %d DUP (?)\n", (size + 7) / 8);
-    else if (size == 8) buf_append(cb, "    QWORD ?\n");
-    else if (size == 2) buf_append(cb, "    WORD ?\n");
-    else if (size == 1) buf_append(cb, "    BYTE ?\n");
-    else                buf_append(cb, "    DWORD ?\n");
+    else if (size == 8)
+        buf_append(cb, "    QWORD ?\n");
+    else if (size == 2)
+        buf_append(cb, "    WORD ?\n");
+    else if (size == 1)
+        buf_append(cb, "    BYTE ?\n");
+    else
+        buf_append(cb, "    DWORD ?\n");
 }
 
-static void masm_bss_array(CodeBuf *cb, const char *sym, int elem_size,
-                           int count) {
+static void masm_bss_array(CodeBuf *cb, const char *sym, int elem_size, int count) {
     (void)sym;
     if (elem_size == 8)
         buf_appendf(cb, "    QWORD %d DUP (?)\n", count);
+    else if (elem_size > 8)
+        buf_appendf(cb, "    QWORD %d DUP (?)\n", count * ((elem_size + 7) / 8));
     else if (elem_size == 2)
         buf_appendf(cb, "    WORD %d DUP (?)\n", count);
     else if (elem_size == 1)
@@ -599,34 +596,30 @@ static const char *masm_param_regs64[] = {"rcx", "rdx", "r8", "r9"};
 static const char *masm_call_xmm[] = {"xmm0", "xmm1", "xmm2", "xmm3"};
 
 static const char *masm_builtin_externs[] = {
-    "GetStdHandle", "GetCommandLineA", "ExitProcess",
-    "GetProcessHeap", "HeapAlloc", "HeapReAlloc", "HeapFree",
-    "CreateFileA", "CloseHandle", "ReadFile", "WriteFile"
-};
+    "GetStdHandle", "GetCommandLineA", "ExitProcess", "GetProcessHeap", "HeapAlloc", "HeapReAlloc",
+    "HeapFree",     "CreateFileA",     "CloseHandle", "ReadFile",       "WriteFile"};
 
-static void masm_data_align(CodeBuf *cb, int align) {
-    buf_appendf(cb, "    ALIGN %d\n", align);
-}
+static void masm_data_align(CodeBuf *cb, int align) { buf_appendf(cb, "    ALIGN %d\n", align); }
 
 const Backend backend_masm = {
     "x86_64-windows-masm",
 
     masm_param_regs32,
     masm_param_regs64,
-    4,      /* max_param_slots */
-    48,     /* stack_param_base: [rbp + 48 + n*8] */
-    1,      /* read_stack_params */
+    4,  /* max_param_slots */
+    48, /* stack_param_base: [rbp + 48 + n*8] */
+    1,  /* read_stack_params */
 
-    masm_param_regs64,  /* call_gp_regs */
+    masm_param_regs64, /* call_gp_regs */
     masm_call_xmm,
-    4,      /* call_max_gp */
-    4,      /* call_max_xmm */
-    32,     /* call_shadow_space */
-    32,     /* call_spill_base */
+    4,  /* call_max_gp */
+    4,  /* call_max_xmm */
+    32, /* call_shadow_space */
+    32, /* call_spill_base */
 
-    48,     /* io_buf_offset */
-    64,     /* io_frame_size */
-    "r8d",  /* io_len_reg32 */
+    48,    /* io_buf_offset */
+    64,    /* io_frame_size */
+    "r8d", /* io_len_reg32 */
 
     masm_builtin_externs,
     11,

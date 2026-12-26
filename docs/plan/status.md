@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.155
+version: 0.156
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -15,16 +15,17 @@ source_of_truth: true
 ## 1. 最近一次实测（2026-12-26）
 
 - **环境体检**（`python tools/doctor.py`）：`14 OK, 0 WARN, 0 FAIL`（含 `tatum_coff64_long_names`: `COFF64 long-symbol binary offset OK`）。
-- **C11 全量并发验证**（`python tools/verify.py --bootstrap`，基座 `383f2c3` + 工作区 TC-0164 S2 改动，2026-12-26）：**713/713 PASS**（42 套件，6 路并发，Wall 72.8s，`VERIFY OK`）。
+- **TC-0164 `i128`/`u128` S3 收口**（2026-12-26，`SESSION-20261226-40`）：S3a 算术/位运算/移位/一元负、S3b 全局/数组/指针解引用、S3c Win64/SysV 函数传参返回，C11 与 L2 双前端锁步；`tests/datatypes/` 新增 `test_i128_s3_arith`/`test_i128_s3_mem`/`test_i128_s3_abi`（`datatypes` 46/46）。
+- **C11 全量并发验证**（`python tools/verify.py --bootstrap`，基座 `383f2c3` + 工作区 TC-0164 S2/S3 改动，2026-12-26）：**716/716 PASS**（42 套件，6 路并发，`VERIFY OK`；单独 `python tools/test.py -j 6` Wall 66.0s）。
 - **L2 自举与全量复验**（同一次 `python tools/verify.py --bootstrap`，2026-12-26）：
-  - `python tools/bootstrap.py --mode l2 --toolchain tatum --no-build`：**12 模块固定点一致 OK**（`l2_stage2.asm[0..11] == l2_stage3.asm[0..11]`）；
-  - L2 全量复验（`-j 1`）：**525/525 PASS, 0 Failed**，Wall 213.5s；
+  - `python tools/bootstrap.py --mode l2 --no-build`：**12 模块固定点一致 OK**（`l2_stage2.asm[0..11] == l2_stage3.asm[0..11]`，`native L2 bootstrap OK`）；
+  - L2 全量复验（`-j 1`）：**528/528 PASS, 0 Failed**，Wall 214.5s；
   - 已知待修：`BUG-067`（L2 驱动层 6 路并发时临时文件路径竞态，`verify.py --bootstrap` 默认 `-j 1` 规避）。
 - **门禁全绿**：`check_docs` 0/0、`doc_version` 0、`gen_ai_index` OK、`check_context_budget` + `--boot` ok、`format --check --staged` OK、`check_commit_msg` OK。
 
 ## 2. 未验证面
 
-- Linux 全量语言套件尚未在 CI 上自动化跑通（见 [toolchain-capabilities.md](../reference/toolchain-capabilities.md)）。
+- Linux 全量语言套件尚未在 CI 上自动化跑通（见 [toolchain-capabilities.md](../reference/toolchain-capabilities.md)）；`TC-0164` 的 C11 SysV `i128`/`u128` 参数/返回路径已按 `LLD` §3 契约实现，但本机 Windows 宿主仅实跑 Win64 MASM 路径，SysV 路径待 Linux 宿主复验。
 - macOS / Mach-O 后端不在承诺范围内（`01-charter.md` §1）。
 - `tools/bootstrap.py` 的 Linux 分支需在 Linux 宿主环境复验。
 
