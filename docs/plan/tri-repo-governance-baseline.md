@@ -1,7 +1,7 @@
 ---
 title: 三仓统一架构、开发模式与工程治理基线（tatum / matum / atalanta）
 doc_id: TRI_REPO_GOV
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -38,7 +38,7 @@ tatum（底层汇编/链接/目标文件工具链）
 
 | # | 策略域 | 拍板决策 |
 | --- | --- | --- |
-| **S-01** | **文档语言与命名** | **全面对齐**：分批将 `matum` 迁移为英文事实源 + 无编号命名（如 `docs/charter.md`）+ `docs/zh-Hans/` 中文镜像，与 `tatum` / `atalanta` 完全同构。 |
+| **S-01** | **文档语言与命名** | **存量不动，即日起双语增量对齐**：既有中文历史文档暂时保留不动；从 2026-12-26 起新增/双语文档采用中英文双文档，**英文文档为唯一事实源**（`docs/`），中文译文放 `docs/zh-Hans/` 镜像；中英文编号（`doc_id`/`adr_id`）统一以英文为准；**只修改中文镜像文档不用升级版本号**。 |
 | **S-02** | **跨仓维护方式** | **三仓独立维护 + 契约对齐**：不建共享子模块仓，每仓保持单仓可独立克隆；公共规范演进经 `.ai/inbox/` 五段单同步。 |
 | **S-03** | **开发者/AI 入口** | **纯 Python 一等入口**：彻底移除三仓根目录 `.ps1` / `.bat` / `.sh` 壳脚本，统一使用 `python tools/*.py`（`matum` 须先沉淀 `tools/bootstrap.py` 再移除根脚本）。 |
 | **S-04** | **门禁脚本落位** | **统一收口到 `tools/`**：`check_docs.py`、`doc_version.py`、`gen_test_docs.py`、`gen_ai_index.py`、`check_context_budget.py` 全部放入 `tools/`，消除 `tests/` 与 `tools/` 混放。 |
@@ -159,14 +159,12 @@ T0（`--docs-only`）、T2（`--fast`）、T3（默认全量）三仓命名与�
 - **`matum`**：从 `tatum` 复刻 `.clang-format` 与 `tools/format.py`，以**仅校验暂存 C11 文件**方式接入 `.githooks/pre-commit`（不对历史代码做大范围无意义重排）。
 - **`matum`**：新增 `.github/workflows/ci.yml`（覆盖文档门禁 + `tools/verify.py`）。
 
-### Wave D：`matum` 文档全面双语与无编号迁移（分批执行，严禁一把梭）
+### Wave D：`matum` 双语文档增量落地（不追改历史文档）
 
-由于 `matum` 现有受控中文文档与交叉引用体量较大，按 **4 个原子批次**迁移，每批独立过门禁：
+根据 2026-12-26 修订口径，不一次性大规模重写既有历史中文文档，改以零破坏的增量方式落地：
 
-1. **D1（基础设施前置）**：在 `tools/doc_version.py` 和 `tools/check_docs.py` 中支持 `docs/zh-Hans/` 豁免与英文事实源校验规则；同步 ADR 记录本次文档框架升级（L3 需批准）。
-2. **D2（框架与流程层迁移）**：迁移 `AGENTS.md`、`README.md` / `README.zh-Hans.md`、`docs/index.md`、`docs/process/*`，原中文归位至 `docs/zh-Hans/`。
-3. **D3（主干架构文档去编号与翻译）**：按顺序迁移 `01-charter.md`～`09-operations.md` → `charter.md`、`glossary.md`、`requirements.md`、`technology-selection.md`、`high-level-design.md`、`low-level-design.md`、`traceability.md`、`security-privacy.md`、`operations.md`，同步全仓引用与 `tools/check_docs.py`。
-4. **D4（计划/ADR/设计文档收口）**：新建 ADR/任务卡/交接立即切换英文；存量 `docs/adr/*`、`docs/design/*`、`docs/plan/*` 分批翻译或归档至 `docs/zh-Hans/`。
+1. **D1（门禁前置，立即落地）**：`tools/doc_version.py` 豁免 `docs/zh-Hans/`（只改中文译文无需升级版本号，直接同步英文源的 `version`/`last_reviewed`）；`tools/check_docs.py` 跳过 `docs/zh-Hans/` 的 `doc_id` 唯一性与 `00-index.md` 登记，同时校验中文镜像与对应英文源的 `doc_id`/`adr_id` 编号一致且无断链。
+2. **D2（即日起执行）**：新增文档、ADR、设计规范一律以英文作为 `docs/` 下的唯一事实源，中文译文镜像放至 `docs/zh-Hans/` 同相对路径，中英文编号统一以英文为准；存量历史中文文档暂时不动，后续仅在实质大改时按需逐步双语化。
 
 ---
 

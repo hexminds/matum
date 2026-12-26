@@ -114,15 +114,33 @@ def parse_frontmatter(text: str):
     return meta, "\n".join(lines[end + 1 :])
 
 
+def is_zh_mirror(root: Path, path: Path) -> bool:
+    try:
+        rel_parts = path.resolve().relative_to((root / "docs").resolve()).parts
+        return bool(rel_parts) and rel_parts[0] == "zh-Hans"
+    except ValueError:
+        return False
+
+
 def iter_markdown_files(root: Path):
     docs = sorted((root / "docs").rglob("*.md"))
     for path in docs:
-        if "site" in path.parts:
+        if "site" in path.parts or is_zh_mirror(root, path):
             continue
         yield path
     agents = root / "AGENTS.md"
     if agents.exists():
         yield agents
+
+
+def iter_zh_mirror_files(root: Path):
+    zh_dir = root / "docs" / "zh-Hans"
+    if not zh_dir.is_dir():
+        return
+    for path in sorted(zh_dir.rglob("*.md")):
+        if "site" in path.parts:
+            continue
+        yield path
 
 
 def rel(root: Path, path: Path) -> str:
@@ -257,7 +275,7 @@ def check_index_coverage(root: Path, rep: Report):
             continue
         linked.add((index_path.parent / clean).resolve())
     for path in (root / "docs").rglob("*.md"):
-        if "site" in path.parts:
+        if "site" in path.parts or is_zh_mirror(root, path):
             continue
         if path.resolve() == index_path.resolve():
             continue
@@ -347,12 +365,51 @@ def check_ir_purity(root: Path, rep: Report):
                     break
 
 
+def check_zh_mirrors(root: Path, rep: Report):
+    """校验 docs/zh-Hans/ 中文译文镜像：
+    - 不参与 doc_id 唯一性与 00-index 登记、不参与版本锁；
+    - 若对应英文事实源 docs/<rel> 存在，则两者的 doc_id / adr_id 必须一致（编号以英文为准）；
+    - 相对链接必须指向存在的文件。
+    """
+    zh_root = root / "docs" / "zh-Hans"
+    if not zh_root.is_dir():
+        return
+    for path in iter_zh_mirror_files(root):
+        name = rel(root, path)
+        text = read_text(path)
+        meta, _ = parse_frontmatter(text)
+        if meta is None:
+            rep.error(f"{name}: 中文镜像缺少 frontmatter")
+        else:
+            en_rel = path.relative_to(zh_root)
+            en_path = root / "docs" / en_rel
+            if en_path.is_file():
+                en_meta, _ = parse_frontmatter(read_text(en_path))
+                if en_meta is not None:
+                    zh_id = meta.get("adr_id") or meta.get("doc_id")
+                    en_id = en_meta.get("adr_id") or en_meta.get("doc_id")
+                    if en_id and zh_id != en_id:
+                        rep.error(
+                            f"{name}: 编号 {zh_id!r} 与英文事实源 {rel(root, en_path)} ({en_id!r}) 不一致"
+                        )
+        for target in LINK_RE.findall(strip_fences(text)):
+            if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target) or target.startswith("#"):
+                continue
+            clean = target.split("#", 1)[0]
+            if not clean:
+                continue
+            resolved = (path.parent / clean).resolve()
+            if not resolved.exists():
+                rep.error(f"{name}: 链接目标不存在 -> {target}")
+
+
 def run_checks(root: Path) -> Report:
     rep = Report()
     check_frontmatter(root, rep)
     check_adr_numbering(root, rep)
     check_links(root, rep)
     check_index_coverage(root, rep)
+    check_zh_mirrors(root, rep)
     check_id_references(root, rep)
     check_traceability(root, rep)
     check_ir_purity(root, rep)

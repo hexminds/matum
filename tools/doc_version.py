@@ -102,10 +102,18 @@ def parse_version(value: str | None):
     return (int(m.group(1)), int(m.group(2)))
 
 
+def is_zh_mirror(path: Path) -> bool:
+    try:
+        rel_parts = path.resolve().relative_to((REPO_ROOT / "docs").resolve()).parts
+        return bool(rel_parts) and rel_parts[0] == "zh-Hans"
+    except ValueError:
+        return False
+
+
 def controlled_files() -> list[Path]:
     files = []
     for path in sorted((REPO_ROOT / "docs").rglob("*.md")):
-        if "site" in path.parts:
+        if "site" in path.parts or is_zh_mirror(path):
             continue
         files.append(path)
     agents = REPO_ROOT / "AGENTS.md"
@@ -116,6 +124,11 @@ def controlled_files() -> list[Path]:
 
 def bump_one(path: Path) -> str:
     rel = path.relative_to(REPO_ROOT).as_posix()
+    if is_zh_mirror(path):
+        raise SystemExit(
+            f"{rel}: docs/zh-Hans/ 中文镜像豁免版本锁，无需 bump；"
+            "请直接复制对应英文事实源的 version 与 last_reviewed"
+        )
     work = path.read_text(encoding="utf-8-sig")
     meta, body = read_frontmatter(work)
     if meta is None:

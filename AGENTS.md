@@ -1,7 +1,7 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -257,6 +257,7 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 - 只改格式/错别字 → 也升版（L0 不豁免版本锁）。
 - 新增文档 → 从 `0.1` 起步，且必须登记进 `docs/00-index.md`。
 - 状态变更（Draft→Accepted 等）走 `docs/process/document-versioning.md` 的状态机。
+- **双语文档口径（2026-12-26 起）**：存量历史中文文档暂时不动；即日起新增双语文档采用中英文双文档，**`docs/` 下的英文文档为唯一事实源**，`docs/zh-Hans/` 为其中文译文镜像。中英文文档编号（`doc_id` / `adr_id`）统一以英文为准；**只修改 `docs/zh-Hans/` 中文镜像文档不用升级版本号**（直接同步英文源的 `version` / `last_reviewed`，`tools/doc_version.py` 已豁免 `docs/zh-Hans/`）。
 - 详细 SOP 与报错修法见 `docs/process/document-versioning.md`。
 
 ### 9.2 非受控文档

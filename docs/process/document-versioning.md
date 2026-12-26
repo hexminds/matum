@@ -1,10 +1,10 @@
 ---
 title: Matum 文档版本与提交锁规范
 doc_id: DOC-VERSION
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-26
 source_of_truth: true
 ---
 
@@ -18,11 +18,12 @@ source_of_truth: true
 
 | 范围 | 受版本锁 | 说明 |
 | --- | --- | --- |
-| `docs/**/*.md`（含 ADR、计划、流程、参考） | ✅ | 必须带 frontmatter `version` |
+| `docs/**/*.md`（含 ADR、计划、流程、参考，不含 `docs/zh-Hans/`） | ✅ | 必须带 frontmatter `version`；新增双语文档以英文为唯一事实源 |
+| `docs/zh-Hans/**/*.md`（中文译文镜像） | ❌ | 豁免版本锁；中英文 `doc_id`/`adr_id` 统一以英文为准，只改中文译文无需升版，直接对齐英文源的 `version` 与 `last_reviewed` |
 | `AGENTS.md` | ✅ | 同 `docs/**` |
 | `.ai/sessions/*`、`.ai/task-cards/*`、`.ai/bug-log.md` | ❌ | 靠文件名与提交历史追溯 |
 | 根 `README.md`、`CONTRIBUTING.md`、`CHANGELOG.md`、`docs/index.html` | ❌ | 派生摘要/入口，受同步约束但不承载契约 |
-| `tools/*`、`src/*`、`tests/*`、`build.ps1` 等 | ❌ | 由 git 与 `plan/status.md` 管理 |
+| `tools/*`、`src/*`、`tests/*` | ❌ | 由 git 与 `plan/status.md` 管理 |
 | `docs/**/*.html`（历史副本） | ❌ | 已 `Deprecated`，不维护（ADR-0011） |
 
 新增受控文档必须从 `version: 0.1` 起。
@@ -41,7 +42,7 @@ source_of_truth: true
         │  python tools/doc_version.py --bump <files...>
         ▼
    pending(版本 = HEAD + 0.1，仅工作区)
-        │  改正文 → .\verify.ps1 → git add → git commit
+        │  改正文 → python tools/verify.py → git add → git commit
         └──────────────────────────────────────────▶ clean
 ```
 
