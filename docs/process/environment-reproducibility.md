@@ -1,7 +1,7 @@
 ---
 title: Matum 跨开发者环境可复现与分发规范
 doc_id: ENV-REPRO
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -34,7 +34,7 @@ Matum 坚持零第三方运行时依赖，但开发与测试链依赖外部工�
 | --- | --- | --- | --- |
 | **第 1 层：环境净化与显式配置** | 消除隐式宿主机污染与行尾漂移 | ① 仓库根 `.gitattributes` 钉死源码/文档 LF、`.bat` CRLF、二进制 `binary`；<br>② `.matum.local.json`（不入库，模板 `.matum.local.example.json`）声明本机工具覆盖路径；<br>③ `tools/env_config.py` 统一剥离毒化变量（`http_proxy`/`https_proxy`/`PYTHONPATH`/`PYTHONHOME`）并固定 `PYTHONIOENCODING=utf-8` | **已落地** |
 | **第 2 层：开机体检（Doctor）** | 1 秒排雷，区隔必需项与可选项并给出修复命令 | `python tools/doctor.py`（支持 `--json` / `--strict`）：检查 Python、`.matum.local.json`、代理重复键、Git `core.hooksPath`、CMake/Ninja、MSVC+SDK 或 GCC/Clang、`matumc`、`tatum`/`tatum-link`（含 **COFF64 长符号名实测探针**）、以及可选 `nasm`/`bochs`/`node` | **已落地** |
-| **第 3 层：跨平台 Python 统一编排** | 消灭 PowerShell 5.1/7、Bash、CMD 差异 | 纯 Python 3 标准库入口：`tools/doctor.py`、`tools/build.py`、`tools/test.py`、`tools/verify.py`；`.ps1` 保持向后兼容与 PS 5.1 修复 | **主体落地**（`bootstrap.py` 待后续按需补齐） |
+| **第 3 层：跨平台 Python 统一编排** | 消灭 PowerShell 5.1/7、Bash、CMD 差异 | 纯 Python 3 标准库入口：`tools/doctor.py`、`tools/build.py`、`tools/test.py`、`tools/bootstrap.py`、`tools/verify.py`、`tools/format.py`、`tools/check_commit_msg.py` | **已全部落地**（根部 `.ps1`/`.sh` 壳脚本已移除） |
 | **第 4 层：外部工具链版本锁定与解耦分发** | 解除对同级目录 `../tatum` 源码仓的隐式假设 | ① `tools/env_config.py` 已支持仓库内 `.tools/bin` 目录（`.gitignore` 忽略）承接预编译工具包；<br>② 后续可补 `toolchain.json` 最低版本契约与 SHA256 校验下载脚本 | **目录钩子已就绪**，版本锁待按需立项 |
 | **第 5 层：容器化开发环境与干净 CI** | 脱离原作者本机的终极复现验证 | `.devcontainer/` + `Dockerfile`（Linux 一键容器）与远端干净虚拟机 CI（`windows-latest` / `ubuntu-latest` 执行 `doctor → verify → bootstrap`） | **规划中**（随远端/CI 里程碑 `T-10` 推进） |
 
@@ -82,3 +82,10 @@ python tools/verify.py
 1. **工具链版本锁（`toolchain.json`）**：当外部贡献者增加或 `tatum` 频繁升级时，在 `doctor.py` 中对 `tatum --version` 做最低版本号硬校验。
 2. **统一 `tools/bootstrap.py`**：与 `tools/build.py`、`tools/test.py`、`tools/verify.py` 合拢，消除 `bootstrap.ps1` 与 `bootstrap.sh` 双份维护成本。
 3. **Dev Container 与 CI 矩阵**：开启远端仓库后（`roadmap.md` `T-10`），在全新 `windows-latest` 与 `ubuntu-latest` 虚拟机上把 `doctor → verify → bootstrap` 纳入必过门禁。
+
+---
+
+## 6. 跨仓上游探针与 `.ai/inbox/` 命名规范（三仓统一）
+
+1. **上游修复 → 下游探针闭环**：凡上游仓库（`tatum` / `matum`）修复曾阻塞下游的 ABI、编码或 CLI 缺陷，必须在下游 `tools/doctor.py` 补充 1 秒级最小能力探针（如 `tatum_coff64_long_names`、`matumc_freestanding`），防止旧二进制或跨机环境复发。
+2. **`.ai/inbox/` 文件命名规范**：三仓统一采用 `YYYYMMDD-<from>-<topic>.md`（例如 `20261226-matum-tri-repo-governance.md`），仓库内保留 `.ai/inbox/.gitkeep`；处理方闭环后删除来单，保持收件箱「空 = 无待办」。

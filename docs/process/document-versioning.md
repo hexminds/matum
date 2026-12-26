@@ -1,7 +1,7 @@
 ---
 title: Matum 文档版本与提交锁规范
 doc_id: DOC-VERSION
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -34,6 +34,7 @@ source_of_truth: true
 - **每次实质修改恰好 +0.1**，同时更新 `last_reviewed`（`--bump` 自动完成）。
 - 禁止回退、禁止跳号、禁止手工把 `0.1` 改成 `0.3`。
 - `version` 是契约状态，不是"改动重要程度"评分——改一句话也要升。
+- **区分文档修订锁与产品 SemVer**：受控文档 `version`（`0.1 → 0.2`）是提交修订锁；编译器/工具链产品发布版本由仓库根 `CMakeLists.txt`（`project(matumc VERSION 0.1.0)`）与 `CHANGELOG.md` 按 SemVer（`MAJOR.MINOR.PATCH`）管理，与文档修订锁各自独立。
 
 ## 3. 状态机
 

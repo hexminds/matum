@@ -1,7 +1,7 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.10
+version: 0.11
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -271,18 +271,19 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 
 ## 10. 提交规范
 
-格式：
+格式（由 `.githooks/commit-msg` 自动校验，三仓统一英文与前置锚点）：
 
 ```
-<type>(<scope>): <编号锚点> <描述>
+<type>(<scope>): <ANCHOR> <subject>
 
-- 具体改动一
-- 具体改动二
+- detail 1
+- detail 2
 ```
 
 - `type`：`feat` `fix` `perf` `refactor` `test` `docs` `build` `ci` `chore` `style` `revert`
-- `scope`：`ir` `backend` `parser` `lexer` `platform` `tests` `docs` `tools` `build`
-- **编号锚点必须保留**：`TC-xxxx` / `ADR-xxxx` / `FR-xx` / `RISK-xx` / `BUG-xxx`。丢了锚点，追溯链就断了。
+- `scope`：`ir` `backend` `parser` `lexer` `cli` `platform` `tests` `docs` `tools` `build` `plan`
+- **编号锚点置冒号后首位且不加方括号**：`TC-xxxx` / `ADR-xxxx` / `FR-xx` / `NFR-xx` / `RISK-xx` / `BUG-xxx` / `ENV-REPRO` / `TRI-REPO`（丢了锚点会被 `.githooks/commit-msg` 拦截）。
+- 默认使用英文撰写提交信息（与双语英文事实源口径一致）。
 - 一次提交只做一件事。文档升版与代码改动可以同批（版本锁要求），但无关改动不许混进来。
 - 提交前必须 `python tools/verify.py` 全绿，并把实际输出贴进交付说明。
 - 主分支固定 `master`。本仓库无远端、无 CI，分支策略见 `docs/process/branching-strategy.md`。

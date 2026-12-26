@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 109 份：当前 109 份，归档 0 份。
+> 收录 110 份：当前 110 份，归档 0 份。
 
-### 2026-12（89 份）
+### 2026-12（90 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-26 | `SESSION-20261226-37` | TC-0166 Tri-repo governance Wave E alignment in matum | [SESSION-20261226-37.md](SESSION-20261226-37.md) |
 | 2026-12-26 | `SESSION-20261226-36` | 三仓统一工程治理基线定案、跨仓 inbox 投递与 matum Wave A 落地 | [SESSION-20261226-36.md](SESSION-20261226-36.md) |
 | 2026-12-26 | `SESSION-20261226-35` | ：跨开发者环境可复现体系落地与文档固化 | [SESSION-20261226-35.md](SESSION-20261226-35.md) |
 | 2026-12-26 | `SESSION-20261226-34` | ：L2 C11-only 驱动层用例规范标记与 `verify.ps1 -Bootstrap` 首次全绿 | [SESSION-20261226-34.md](SESSION-20261226-34.md) |

@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.53
+version: 0.54
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -112,7 +112,8 @@ source_of_truth: true
 | [plan/os-language-plan.md](./plan/os-language-plan.md) | M6 语言/编译器层 OS/Shell 支撑能力开发计划（缺口分层 A/B/C、分阶段推进、依赖与验收；os-kernel-plan.md 的姊妹篇） |
 | [plan/semver-lock-improvement-plan.md](./plan/semver-lock-improvement-plan.md) | SemVer 与 `matum.lock` 改进计划（SL-01～SL-12，含预发布匹配作用域对齐 npm/cargo 与分阶段路线） |
 | [plan/type-system-and-utf8-plan.md](./plan/type-system-and-utf8-plan.md) | Matum 类型系统演进与 UTF-8 / C 字符串支持计划（原生类型不足、Atalanta 零堆 UTF-8 模型、`CStr`/`CString` 兼容与 T0～T4 路线） |
-| [plan/status.md](./plan/status.md) | 当前实测状态与运行数字（**唯一允许写运行数字的地方**） |
+| [plan/status.md](./plan/status.md) | 当前实测状态快照与运行数字（**唯一允许写运行数字的地方**，≤24 KB） |
+| [plan/development-log.md](./plan/development-log.md) | 历史实测与演进归档日志（append-only，从 `status.md` 移出历史记录） |
 | [plan/risks.md](./plan/risks.md) | 风险登记册 RISK-01～RISK-18，含可观测触发信号与缓解 |
 
 ### 3.3 流程（怎么做）

@@ -23,12 +23,10 @@ KB = 1024
 
 # (glob, 单份上限字节, 说明, 生效日期)；生效日期为 None 表示全量检查。
 # 生效日期 2026-12-27 用于「新记录必须达标、既有历史记录不动」。
-# 注：docs/plan/status.md 目前含大量历史日志（待 Wave D 拆分 development-log.md 后收紧至 24 KB），
-# 现阶段设 192 KB 防止继续失控膨胀。
 RULES: tuple[tuple[str, int, str, str | None], ...] = (
     ("AGENTS.md", 24 * KB, "AI 协作契约（每次会话注入）", None),
     ("docs/00-index.md", 24 * KB, "文档总索引（按需查）", None),
-    ("docs/plan/status.md", 192 * KB, "当前状态快照（过渡上限，拆分 log 后收紧至 24 KB）", None),
+    ("docs/plan/status.md", 24 * KB, "当前状态快照（历史归档至 development-log.md）", None),
     (".ai/sessions/SESSION-*.md", 8 * KB, "单份会话交接", "2026-12-27"),
     (".ai/task-cards/TC-*.md", 24 * KB, "单张任务卡", "2026-12-27"),
 )
@@ -119,9 +117,9 @@ def boot_files(root: Path) -> list[tuple[str, Path]]:
     agents = root / "AGENTS.md"
     if agents.is_file():
         items.append(("AGENTS.md（每次注入）", agents))
-    index = root / "docs" / "00-index.md"
-    if index.is_file():
-        items.append(("docs/00-index.md（索引）", index))
+    status = root / "docs" / "plan" / "status.md"
+    if status.is_file():
+        items.append(("docs/plan/status.md（当前状态快照）", status))
     sessions = root / ".ai" / "sessions"
     if sessions.is_dir():
         names = sorted((p for p in sessions.glob("SESSION-*.md")), key=lambda p: p.name, reverse=True)

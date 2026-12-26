@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 165 张：Confirmed 20、Done 121、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 166 张：Confirmed 20、Done 122、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -31,7 +31,7 @@
 | TC-0139 | --fetch 与 --verify-lock 依赖闭包 | L2 | 2026-12-25 | [TC-0139-fetch-verify-closure.md](TC-0139-fetch-verify-closure.md) |
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 
-### Done（121）
+### Done（122）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -156,6 +156,7 @@
 | TC-0162 | 落地 extern let 外部数据符号声明（ADR-0047 S1+S4 同卡双前端） | L2 | 2026-12-25 | [TC-0162-extern-let-dual-frontend.md](TC-0162-extern-let-dual-frontend.md) |
 | TC-0163 | 修复 BUG-065：L2 结构体字段注册与共享字段/名字池固定上限改按需扩容 | L2 | 2026-12-25 | [TC-0163-struct-field-pool-growth.md](TC-0163-struct-field-pool-growth.md) |
 | TC-0165 | 修复 BUG-066：L2 expr_agg_ref 未识别模块限定枚举变体常量 | L2 | 2026-12-26 | [TC-0165-bug066-l2-qualified-enum-variant-payload.md](TC-0165-bug066-l2-qualified-enum-variant-payload.md) |
+| TC-0166 | Tri-repo governance Wave E alignment in matum | L1 | 2026-12-26 | [TC-0166-tri-repo-wave-e-alignment.md](TC-0166-tri-repo-wave-e-alignment.md) |
 
 ### Completed（2）
 

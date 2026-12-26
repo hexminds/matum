@@ -45,6 +45,9 @@ echo "[pre-commit] gen_ai_index ..."
 echo "[pre-commit] check_context_budget ..."
 "$PY" tools/check_context_budget.py
 
+echo "[pre-commit] check_context_budget --boot ..."
+"$PY" tools/check_context_budget.py --boot
+
 if command -v clang-format >/dev/null 2>&1; then
     echo "[pre-commit] format --check --staged ..."
     "$PY" tools/format.py --check --staged
