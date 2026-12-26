@@ -1,0 +1,9 @@
+#[linker_symbol]
+extern let __linker_a: byte;
+
+function main(): i32 {
+    unsafe {
+        __linker_a = 5;
+    }
+    return 0;
+}

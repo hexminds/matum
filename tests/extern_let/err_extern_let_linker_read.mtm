@@ -1,0 +1,10 @@
+#[linker_symbol]
+extern let __linker_a: byte;
+
+function main(): i32 {
+    unsafe {
+        let v: byte = __linker_a;
+        return cast(i32, v);
+    }
+    return 0;
+}

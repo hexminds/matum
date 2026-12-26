@@ -1,0 +1,23 @@
+extern let immut g_e_u64: u64;
+#[linker_symbol]
+extern let __linker_a: byte;
+#[linker_symbol]
+extern let immut __linker_b: byte;
+
+function kernel_main(): i64 {
+    unsafe {
+        if (g_e_u64 != 1234567890123) { return 1; }
+        let pa: pointer(byte) = address(__linker_a);
+        let pb: pointer(byte) = address(__linker_b);
+        if (dereference(pa) != 11) { return 2; }
+        if (dereference(pb) != 22) { return 3; }
+        let diff: usize = cast(usize, pb) - cast(usize, pa);
+        if (diff != 1) { return 4; }
+        // 纯地址符号只禁读写符号本身，取址后经指针读写指向的数据仍合法
+        dereference(pa) = 77;
+        if (dereference(pa) != 77) { return 5; }
+        volatile_write(pa, cast(u8, 11));
+        if (volatile_read(pa) != 11) { return 6; }
+    }
+    return 0;
+}

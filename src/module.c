@@ -1894,6 +1894,8 @@ int module_build_package(const char *manifest_path, const Manifest *manifest, Pa
                     }
                     if (ext_g) {
                         ext_g->is_extern_let = 1;
+                        ext_g->is_extern_immut = sym->decl->is_extern_immut;
+                        ext_g->is_linker_symbol = sym->decl->is_linker_symbol;
                         ext_g->is_external_global = 1;
                         ext_g->visibility = sym->decl->visibility;
                         ext_g->is_exported = sym->decl->is_exported;

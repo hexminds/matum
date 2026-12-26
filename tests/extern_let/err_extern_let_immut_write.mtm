@@ -1,0 +1,8 @@
+extern let immut g_x: u64;
+
+function main(): i32 {
+    unsafe {
+        g_x = 5;
+    }
+    return 0;
+}

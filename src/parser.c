@@ -1942,10 +1942,15 @@ static ASTNode *parse_var_decl(Parser *p) {
 }
 
 /* extern let: "extern" "let" IDENT ":" type [ "[" NUMBER "]" ] ";"（ADR-0047，仅顶层） */
-static ASTNode *parse_extern_let(Parser *p, Visibility vis, int has_vis) {
+static ASTNode *parse_extern_let(Parser *p, Visibility vis, int has_vis, int is_linker_symbol) {
     Token *kw = current(p);
     advance(p); /* extern */
     expect(p, TOK_LET, "let");
+    int is_immut = 0;
+    if (current(p)->type == TOK_IMMUT) {
+        advance(p);
+        is_immut = 1;
+    }
     Token *name = expect(p, TOK_IDENT, "variable name");
     expect(p, TOK_COLON, ":");
     char *struct_name = NULL;
@@ -1990,6 +1995,8 @@ static ASTNode *parse_extern_let(Parser *p, Visibility vis, int has_vis) {
     }
     if (decl) {
         decl->is_extern_let = 1;
+        decl->is_extern_immut = is_immut;
+        decl->is_linker_symbol = is_linker_symbol;
         decl->visibility = vis;
         decl->has_explicit_vis = has_vis;
         decl->is_exported = (has_vis && vis != VIS_PRIVATE);
@@ -2571,6 +2578,8 @@ ASTNode *parser_parse_program(Parser *p) {
     int pending_naked_line = 0;
     int has_pending_interrupt = 0;
     int pending_interrupt_line = 0;
+    int has_pending_linker_symbol = 0;
+    int pending_linker_symbol_line = 0;
 
     while (current(p)->type != TOK_EOF && !p->had_error) {
         TokenType t = current(p)->type;
@@ -2647,6 +2656,10 @@ ASTNode *parser_parse_program(Parser *p) {
                 expect(p, TOK_RBRACKET, "]");
                 has_pending_interrupt = 1;
                 pending_interrupt_line = htok->line;
+            } else if (attr && strcmp(attr->literal, "linker_symbol") == 0) {
+                expect(p, TOK_RBRACKET, "]");
+                has_pending_linker_symbol = 1;
+                pending_linker_symbol_line = htok->line;
             } else {
                 diag_error(p->path, attr ? attr->line : htok->line, 0, "unknown attribute '%s'",
                            attr ? attr->literal : "");
@@ -2727,6 +2740,21 @@ ASTNode *parser_parse_program(Parser *p) {
                 has_pending_interrupt = 0;
             }
         }
+        if (has_pending_linker_symbol && t != TOK_HASH) {
+            int ok_target = (t == TOK_EXTERN && peek_token(p)->type == TOK_LET);
+            if (!ok_target &&
+                (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
+                p->pos + 1 < p->count && p->tokens[p->pos + 1]->type == TOK_EXTERN &&
+                peek_token_at(p, 2)->type == TOK_LET) {
+                ok_target = 1;
+            }
+            if (!ok_target) {
+                diag_error(p->path, pending_linker_symbol_line, 0,
+                           "linker_symbol attribute must precede an extern let declaration");
+                p->had_error = 1;
+                has_pending_linker_symbol = 0;
+            }
+        }
 
         if (t == TOK_MODULE || t == TOK_NAMESPACE) {
             Token *module_token = advance(p);
@@ -2804,7 +2832,8 @@ ASTNode *parser_parse_program(Parser *p) {
                 continue;
             }
             if (is_extern_let_tok) {
-                ASTNode *decl = parse_extern_let(p, vis, 1);
+                ASTNode *decl = parse_extern_let(p, vis, 1, has_pending_linker_symbol);
+                has_pending_linker_symbol = 0;
                 if (decl)
                     ast_add_stmt(program, decl);
                 continue;
@@ -2961,7 +2990,8 @@ ASTNode *parser_parse_program(Parser *p) {
                 ast_add_stmt(program, sa);
         } else if (t == TOK_EXTERN && peek_token(p)->type == TOK_LET) {
             module_declaration_allowed = 0;
-            ASTNode *decl = parse_extern_let(p, VIS_PUBLIC, 0);
+            ASTNode *decl = parse_extern_let(p, VIS_PUBLIC, 0, has_pending_linker_symbol);
+            has_pending_linker_symbol = 0;
             if (decl)
                 ast_add_stmt(program, decl);
         } else if (t == TOK_FUNCTION || t == TOK_EXTERN || t == TOK_UNSAFE) {

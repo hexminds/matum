@@ -64,6 +64,9 @@ public unsafe function TF_CONST(): i32 { return 256; }
 public unsafe function TF_REF(): i32 { return 512; }
 public unsafe function TF_MREF(): i32 { return 1024; }
 public unsafe function TF_PIMMUT(): i32 { return 2048; }
+/* TC-0168: AST_EXTERN_LET_DECL 声明标志位（flags 高位，不与类型标志冲突） */
+public unsafe function EF_IMMUT(): i32 { return 65536; }
+public unsafe function EF_LINKER_SYM(): i32 { return 131072; }
 
 public struct AstNode {
     kind: i32;

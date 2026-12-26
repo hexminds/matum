@@ -158,6 +158,8 @@ typedef struct ASTNode {
     int has_explicit_vis;   /* 是否显式标注了可见性修饰符 */
     int is_external_global; /* 1 = 跨模块外部全局变量（仅声明 EXTERN，不分配存储） */
     int is_extern_let;      /* 1 = ADR-0047 extern let 外部数据符号声明（不分配存储、原名链接） */
+    int is_extern_immut;    /* 1 = extern let immut：只读外部数据符号，禁止写入（TC-0168） */
+    int is_linker_symbol;   /* 1 = #[linker_symbol]：纯地址符号，禁止直接读写值（TC-0168） */
     StructLayout struct_layout; /* AST_STRUCT_DECL: default / C / auto / packed */
     int explicit_align;         /* AST_STRUCT_DECL: #[align(N)] 字节数 N，0 = 未指定（ADR-0049） */
     int is_must_use;            /* #[must_use] on function / extern / struct / class */

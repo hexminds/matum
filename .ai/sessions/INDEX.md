@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 113 份：当前 113 份，归档 0 份。
+> 收录 114 份：当前 114 份，归档 0 份。
 
-### 2026-12（93 份）
+### 2026-12（94 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-26 | `SESSION-20261226-41` | TC-0168 extern let S2 read-only and linker-symbol address-only across C11 and L2 | [SESSION-20261226-41.md](SESSION-20261226-41.md) |
 | 2026-12-26 | `SESSION-20261226-40` | TC-0164 i128/u128 S3 full slices across C11 and L2 | [SESSION-20261226-40.md](SESSION-20261226-40.md) |
 | 2026-12-26 | `SESSION-20261226-39` | TC-0164 i128/u128 S2 minimal slice across both frontends | [SESSION-20261226-39.md](SESSION-20261226-39.md) |
 | 2026-12-26 | `SESSION-20261226-38` | TC-0167 Add Matum getting-started, tri-repo overview, and 8-step dev-test playbook | [SESSION-20261226-38.md](SESSION-20261226-38.md) |

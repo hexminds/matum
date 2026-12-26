@@ -215,11 +215,12 @@ typedef struct {
     long long init_int;
     long long init_int_hi; /* 128 位全局初值的高 64 位（TC-0164 S3） */
     const char *init_float;
-    int init_str;    /* IrProgram.strings 索引 */
-    int from_input;  /* 调试用：声明来自输入文件（而非预置库） */
-    int is_external; /* 1 = 外部全局，不分配本单元存储 */
-    int is_extern;   /* 1 = 外部数据符号引用（保留原始链接名、按需发射声明） */
-    int is_readonly; /* 预留：1 = 只读外部数据符号 */
+    int init_str;         /* IrProgram.strings 索引 */
+    int from_input;       /* 调试用：声明来自输入文件（而非预置库） */
+    int is_external;      /* 1 = 外部全局，不分配本单元存储 */
+    int is_extern;        /* 1 = 外部数据符号引用（保留原始链接名、按需发射声明） */
+    int is_readonly;      /* 1 = 只读外部数据符号（extern let immut） */
+    int is_linker_symbol; /* 1 = 链接脚本纯地址符号（#[linker_symbol]，只允许 address()） */
 } IrGlobal;
 
 typedef struct {

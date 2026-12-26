@@ -3445,6 +3445,12 @@ unsafe function emit_store_sized(ab: pointer(AsmBuf), sz: i32): void {
 }
 
 let el_glob_is_extern: pointer(i32) = null;
+let el_glob_is_immut: pointer(i32) = null;
+let el_glob_is_linker: pointer(i32) = null;
+let el_alias_local_off: pointer(i32) = null;
+let el_alias_local_len: pointer(i32) = null;
+let el_alias_sym_tok: pointer(i32) = null;
+let el_alias_count: i32 = 0;
 let el_ext_offs: pointer(i32) = null;
 let el_ext_lens: pointer(i32) = null;
 let el_ext_sizes: pointer(i32) = null;
@@ -3484,8 +3490,18 @@ unsafe function add_extern_let_ref(cg: pointer(CodegenCtx), noff: i32, nlen: i32
     }
 }
 
-unsafe function check_extern_let_unsafe(cg: pointer(CodegenCtx), line: i32, noff: i32, nlen: i32): void {
-    if (cg.unsafe_depth >= 1) { return; }
+/* mode: 0 = 取址，1 = 读值，2 = 写值 */
+unsafe function check_extern_let_unsafe(cg: pointer(CodegenCtx), line: i32, noff: i32, nlen: i32, mode: i32): void {
+    if (cg.unsafe_depth >= 1) {
+        let gi: i32 = find_global_idx(cg, noff, nlen);
+        if (gi >= 0 && dereference(el_glob_is_linker + gi) != 0 && mode != 0) {
+            report_extern_let_err(line, "linker symbol '", cg.src, noff, nlen,
+                                  " is address-only and cannot be read or written");
+        } elseif (gi >= 0 && dereference(el_glob_is_immut + gi) != 0 && mode == 2) {
+            report_extern_let_err(line, "cannot write to immutable extern variable '", cg.src, noff, nlen, "");
+        }
+        return;
+    }
     let eb: AsmBuf;
     asm_buf_init(address(eb));
     ab_str(address(eb), "accessing extern variable '");
@@ -3495,12 +3511,78 @@ unsafe function check_extern_let_unsafe(cg: pointer(CodegenCtx), line: i32, noff
     asm_buf_free(address(eb));
 }
 
-unsafe function report_extern_let_err(line: i32, prefix: String, src: pointer(byte), noff: i32, nlen: i32): void {
+unsafe function el_alias_record(cg: pointer(CodegenCtx), loff: i32, llen: i32, stok: i32): void {
+    if (loff < 0 || stok < 0 || el_alias_count >= 256) { return; }
+    el_alias_drop(cg, loff, llen);
+    let i: i32 = el_alias_count;
+    dereference(el_alias_local_off + i) = loff;
+    dereference(el_alias_local_len + i) = llen;
+    dereference(el_alias_sym_tok + i) = stok;
+    el_alias_count = i + 1;
+}
+
+unsafe function el_alias_drop(cg: pointer(CodegenCtx), loff: i32, llen: i32): void {
+    let i: i32 = 0;
+    while (i < el_alias_count) {
+        if (cg_name_eq(cg, dereference(el_alias_local_off + i), dereference(el_alias_local_len + i),
+                       loff, llen) != 0) {
+            let j: i32 = i + 1;
+            while (j < el_alias_count) {
+                dereference(el_alias_local_off + j - 1) = dereference(el_alias_local_off + j);
+                dereference(el_alias_local_len + j - 1) = dereference(el_alias_local_len + j);
+                dereference(el_alias_sym_tok + j - 1) = dereference(el_alias_sym_tok + j);
+                j = j + 1;
+            }
+            el_alias_count = el_alias_count - 1;
+            return;
+        }
+        i = i + 1;
+    }
+}
+
+unsafe function el_alias_find(cg: pointer(CodegenCtx), loff: i32, llen: i32): i32 {
+    let i: i32 = 0;
+    while (i < el_alias_count) {
+        if (cg_name_eq(cg, dereference(el_alias_local_off + i), dereference(el_alias_local_len + i),
+                       loff, llen) != 0) {
+            return dereference(el_alias_sym_tok + i);
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+unsafe function check_extern_immut_write_through(cg: pointer(CodegenCtx), line: i32, ptr_idx: i32): void {
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, ptr_idx);
+    if (np == null) { return; }
+    let sym_tok: i32 = -1;
+    if (np.kind == ast::AST_UNARY() && np.tok_idx >= 0 &&
+        tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address") != 0 &&
+        np.a >= 0) {
+        let inner: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (inner != null && inner.kind == ast::AST_IDENT() && inner.text_off >= 0) {
+            let gi: i32 = find_global_idx(cg, inner.text_off, inner.text_len);
+            if (gi >= 0 && dereference(el_glob_is_extern + gi) != 0 &&
+                dereference(el_glob_is_immut + gi) != 0) {
+                sym_tok = inner.tok_idx;
+            }
+        }
+    } elseif (np.kind == ast::AST_IDENT() && np.text_off >= 0) {
+        sym_tok = el_alias_find(cg, np.text_off, np.text_len);
+    }
+    if (sym_tok >= 0) {
+        report_extern_let_err(line, "cannot write to immutable extern variable '",
+                              cg.src, tok_off(cg, sym_tok), tok_len(cg, sym_tok), "");
+    }
+}
+
+unsafe function report_extern_let_err(line: i32, prefix: String, src: pointer(byte), noff: i32, nlen: i32, suffix: String): void {
     let eb: AsmBuf;
     asm_buf_init(address(eb));
     ab_str(address(eb), prefix);
     ab_span(address(eb), src, noff, nlen);
     ab_str(address(eb), "'");
+    ab_str(address(eb), suffix);
     diag::diag_error_raw(line, 0, eb.data, eb.len);
     asm_buf_free(address(eb));
 }
@@ -3514,21 +3596,25 @@ unsafe function register_extern_let_global(cg: pointer(CodegenCtx), src: pointer
     let csidx: i32 = node_struct_idx(cg, cp);
     let carr: i32 = 0;
     if (cp.arr_len > 0) { carr = cp.arr_len; }
+    let cimmut: i32 = (cp.flags / ast::EF_IMMUT()) % 2;
+    let clinker: i32 = (cp.flags / ast::EF_LINKER_SYM()) % 2;
     let k: i32 = 0;
     while (k < cg.glob_count) {
         if (cg_name_eq(cg, dereference(cg.glob_offs + k), dereference(cg.glob_lens + k), noff, nlen) != 0) {
             if (dereference(el_glob_is_extern + k) == 0) {
-                report_extern_let_err(cp.line, "duplicate global variable '", src, noff, nlen);
+                report_extern_let_err(cp.line, "duplicate global variable '", src, noff, nlen, "");
                 return;
             }
             if (dereference(cg.glob_sizes + k) == csz &&
                 dereference(cg.glob_type + k) == ctype &&
                 dereference(cg.glob_arr_lens + k) == carr &&
                 dereference(cg.glob_struct_idx + k) == csidx &&
-                dereference(cg.glob_ptr_depth + k) == cp.ptr_depth) {
+                dereference(cg.glob_ptr_depth + k) == cp.ptr_depth &&
+                dereference(el_glob_is_immut + k) == cimmut &&
+                dereference(el_glob_is_linker + k) == clinker) {
                 return;
             }
-            report_extern_let_err(cp.line, "conflicting types for extern variable '", src, noff, nlen);
+            report_extern_let_err(cp.line, "conflicting types for extern variable '", src, noff, nlen, "");
             return;
         }
         k = k + 1;
@@ -3556,6 +3642,8 @@ unsafe function register_extern_let_global(cg: pointer(CodegenCtx), src: pointer
     }
     dereference(cg.glob_inits + gi) = 0;
     dereference(el_glob_is_extern + gi) = 1;
+    dereference(el_glob_is_immut + gi) = cimmut;
+    dereference(el_glob_is_linker + gi) = clinker;
     cg.glob_count = gi + 1;
 }
 
@@ -3592,7 +3680,7 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
         let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
         if (gi >= 0) {
             if (dereference(el_glob_is_extern + gi) != 0) {
-                check_extern_let_unsafe(cg, np.line, np.text_off, np.text_len);
+                check_extern_let_unsafe(cg, np.line, np.text_off, np.text_len, 0);
                 add_extern_let_ref(cg, np.text_off, np.text_len, global_extern_width(cg, gi));
                 ab_str(ab, "    lea rax, ");
                 ab_span(ab, cg.src, np.text_off, np.text_len);
@@ -5003,6 +5091,7 @@ unsafe function emit_volatile_call(cg: pointer(CodegenCtx), call_idx: i32, vk: i
     let arg0: i32 = call.child_head;
     let sz: i32 = volatile_check_ptr(cg, call.line, arg0, is_write);
     if (sz == 0) { return; }
+    if (is_write != 0) { check_extern_immut_write_through(cg, call.line, arg0); }
     if (is_write == 0) {
         emit_expr(cg, arg0);
         emit_load_sized(ab, sz);
@@ -5075,6 +5164,7 @@ unsafe function emit_atomic_call(cg: pointer(CodegenCtx), call_idx: i32, ak: i32
     let arg0: i32 = call.child_head;
     let sz: i32 = atomic_check_ptr(cg, call.line, arg0, ak);
     if (sz == 0) { return; }
+    if (ak != 1 && ak != 6) { check_extern_immut_write_through(cg, call.line, arg0); }
     if (ak == 1) {
         emit_expr(cg, arg0);
         emit_load_sized(ab, sz);
@@ -5972,7 +6062,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             if (dereference(el_glob_is_extern + gi) != 0) {
                 let esz: i32 = dereference(cg.glob_sizes + gi);
                 let egt: i32 = dereference(cg.glob_type + gi);
-                check_extern_let_unsafe(cg, np.line, np.text_off, np.text_len);
+                check_extern_let_unsafe(cg, np.line, np.text_off, np.text_len, 1);
                 add_extern_let_ref(cg, np.text_off, np.text_len, global_extern_width(cg, gi));
                 ab_str(ab, "    lea rax, ");
                 ab_span(ab, cg.src, np.text_off, np.text_len);
@@ -7475,6 +7565,21 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
         let sidx: i32 = node_struct_idx(cg, np);
         let eidx: i32 = node_enum_idx(cg, np);
         let slot: i32 = add_local_ex(cg, name_off, name_len, total_sz, elem_sz, is_arr, np.ptr_depth, sidx, np.flags);
+        if (np.a >= 0 && np.tok_idx >= 0) {
+            let init_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+            if (init_np != null && init_np.kind == ast::AST_UNARY() && init_np.tok_idx >= 0 &&
+                tokens::buf_eq_lit(cg.src, tok_off(cg, init_np.tok_idx), tok_len(cg, init_np.tok_idx), "address") != 0 &&
+                init_np.a >= 0) {
+                let inner_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, init_np.a);
+                if (inner_np != null && inner_np.kind == ast::AST_IDENT() && inner_np.text_off >= 0) {
+                    let agi: i32 = find_global_idx(cg, inner_np.text_off, inner_np.text_len);
+                    if (agi >= 0 && dereference(el_glob_is_extern + agi) != 0 &&
+                        dereference(el_glob_is_immut + agi) != 0) {
+                        el_alias_record(cg, name_off, name_len, inner_np.tok_idx);
+                    }
+                }
+            }
+        }
         if (cg.loc_count > 0 && cg.loc_count <= 8192) {
             if (cg.loc_enum_idx != null) {
                 dereference(cg.loc_enum_idx + (cg.loc_count - 1)) = eidx;
@@ -7588,6 +7693,11 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
                     diag::diag_error(lhs0.line, lhs0.col, "cannot write through read-only pointer");
                 }
             }
+            /* TC-0168: extern let immut 禁止经 address() 别名写透 */
+            check_extern_immut_write_through(cg, lhs0.line, lhs0.a);
+        }
+        if (lhs0 != null && lhs0.kind == ast::AST_IDENT() && lhs0.text_off >= 0) {
+            el_alias_drop(cg, lhs0.text_off, lhs0.text_len);
         }
         /* ADR-0037: 枚举变体构造赋值——零化目标槽位后写判别位与负载 */
         let rhs_ctor: i32 = is_enum_ctor_expr(cg, np.b);
@@ -7649,7 +7759,7 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
                 let gi: i32 = find_global_idx(cg, lhs_np.text_off, lhs_np.text_len);
                 if (gi >= 0) {
                     if (dereference(el_glob_is_extern + gi) != 0) {
-                        check_extern_let_unsafe(cg, lhs_np.line, lhs_np.text_off, lhs_np.text_len);
+                        check_extern_let_unsafe(cg, lhs_np.line, lhs_np.text_off, lhs_np.text_len, 2);
                         add_extern_let_ref(cg, lhs_np.text_off, lhs_np.text_len, global_extern_width(cg, gi));
                         emit_expr_as_type(cg, np.b, lty);
                         ab_str(ab, "    lea rcx, ");
@@ -7702,7 +7812,7 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             let gi: i32 = find_global_idx(cg, lhs.text_off, lhs.text_len);
             if (gi >= 0) {
                 if (dereference(el_glob_is_extern + gi) != 0) {
-                    check_extern_let_unsafe(cg, lhs.line, lhs.text_off, lhs.text_len);
+                    check_extern_let_unsafe(cg, lhs.line, lhs.text_off, lhs.text_len, 2);
                     add_extern_let_ref(cg, lhs.text_off, lhs.text_len, global_extern_width(cg, gi));
                     emit_expr_as_type(cg, np.b, lty);
                     ab_str(ab, "    push rax\n    lea rax, ");
@@ -11698,13 +11808,21 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.glob_struct_idx = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_enum_idx = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_count = 0;
-    if (el_glob_is_extern == null) { el_glob_is_extern = cast(pointer(i32), malloc(8192 * 4)); }
+    if (el_glob_is_extern == null) {
+        el_glob_is_extern = cast(pointer(i32), malloc(8192 * 4));
+        el_glob_is_immut = cast(pointer(i32), malloc(8192 * 4));
+        el_glob_is_linker = cast(pointer(i32), malloc(8192 * 4));
+        el_alias_local_off = cast(pointer(i32), malloc(256 * 4));
+        el_alias_local_len = cast(pointer(i32), malloc(256 * 4));
+        el_alias_sym_tok = cast(pointer(i32), malloc(256 * 4));
+    }
     if (el_ext_offs == null) {
         el_ext_offs = cast(pointer(i32), malloc(256 * 4));
         el_ext_lens = cast(pointer(i32), malloc(256 * 4));
         el_ext_sizes = cast(pointer(i32), malloc(256 * 4));
     }
     el_ext_count = 0;
+    el_alias_count = 0;
 
     cg.ext_offs = cast(pointer(i32), malloc(256 * 4));
     cg.ext_lens = cast(pointer(i32), malloc(256 * 4));
@@ -11955,12 +12073,14 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
             if (def_let_hits_extern(address(cg), cp) != 0) {
                 let ex_noff: i32 = tok_off(address(cg), cp.tok_idx);
                 let ex_nlen: i32 = tok_len(address(cg), cp.tok_idx);
-                report_extern_let_err(cp.line, "duplicate global variable '", src, ex_noff, ex_nlen);
+                report_extern_let_err(cp.line, "duplicate global variable '", src, ex_noff, ex_nlen, "");
             } elseif (cg.glob_count < 8192) {
                 let gi: i32 = cg.glob_count;
                 dereference(cg.glob_offs + gi) = tok_off(address(cg), cp.tok_idx);
                 dereference(cg.glob_lens + gi) = tok_len(address(cg), cp.tok_idx);
                 dereference(el_glob_is_extern + gi) = 0;
+                dereference(el_glob_is_immut + gi) = 0;
+                dereference(el_glob_is_linker + gi) = 0;
                 dereference(cg.glob_sizes + gi) = node_type_size(address(cg), cp);
                 dereference(cg.glob_is_str + gi) = node_is_string_type(address(cg), cp);
                 dereference(cg.glob_type + gi) = node_type_tag(address(cg), cp);

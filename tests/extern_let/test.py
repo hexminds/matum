@@ -157,6 +157,9 @@ run_cases = [
     ("export_public_prefix",
      ["EXTERN g_e_u64:QWORD", "EXTERN g_e_u32:DWORD"],
      ["PUBLIC g_e_u64", "PUBLIC g_e_u32"]),
+    ("s2_immut_and_linker_symbol",
+     ["EXTERN g_e_u64:QWORD", "EXTERN __linker_a:BYTE", "EXTERN __linker_b:BYTE"],
+     []),
 ]
 
 
@@ -248,6 +251,14 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         ("err_extern_let_type_conflict", "conflicting types for extern variable 'g_x'", False),
         ("err_extern_let_vs_let", "duplicate global variable 'g_x'", False),
         ("err_extern_let_8086", "extern let is not supported on the 8086-rom target", True),
+        ("err_extern_let_immut_write", "cannot write to immutable extern variable 'g_x'", False),
+        ("err_extern_let_immut_write_deref", "cannot write to immutable extern variable 'g_x'", False),
+        ("err_extern_let_immut_write_volatile", "cannot write to immutable extern variable 'g_x'", False),
+        ("err_extern_let_immut_redecl", "conflicting types for extern variable 'g_x'", False),
+        ("err_extern_let_immut_not_unsafe", "accessing extern variable 'g_x' requires an unsafe block or function", False),
+        ("err_extern_let_linker_read", "linker symbol '__linker_a' is address-only and cannot be read or written", False),
+        ("err_extern_let_linker_write", "linker symbol '__linker_a' is address-only and cannot be read or written", False),
+        ("err_extern_let_linker_attr_misplaced", "linker_symbol attribute must precede an extern let declaration", False),
     ]
     for cname, expect, is_8086 in err_cases:
         src = os.path.join(root, "tests", "extern_let", cname + ".mtm")

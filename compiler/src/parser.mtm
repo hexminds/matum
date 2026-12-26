@@ -918,10 +918,16 @@ unsafe function parse_extern_let_decl(p: pointer(Parser)): i32 {
     let cl: i32 = cur_col(p);
     let _ = advance(p); /* extern */
     let _ = expect_kw(p, "let", "expected 'let' after extern");
+    let is_immut: i32 = 0;
+    if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "immut") != 0) {
+        let _ = advance(p);
+        is_immut = 1;
+    }
     let name: i32 = expect_kind(p, tokens::TK_IDENT(), "expected extern variable name");
     let n: i32 = ast::ast_new(p.pool, ast::AST_EXTERN_LET_DECL(), ln, cl);
     let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
     np.tok_idx = name;
+    if (is_immut != 0) { np.flags = np.flags | ast::EF_IMMUT(); }
     if (cur_kind(p) != tokens::TK_COLON()) {
         diag::diag_error(ln, cl, "expected ':' in extern let type");
         while (cur_kind(p) != tokens::TK_SEMICOLON() && cur_kind(p) != tokens::TK_EOF()) {
@@ -1485,6 +1491,8 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
     let pending_vis: i32 = 0;
     let pending_naked: i32 = 0;
     let pending_interrupt: i32 = 0;
+    let pending_linker_symbol: i32 = 0;
+    let pending_linker_symbol_line: i32 = 0;
     let seen_module: i32 = 0;
     let seen_other: i32 = 0;
 
@@ -1551,6 +1559,10 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             } elseif (aname >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + aname), dereference(p.tl.lens + aname), "interrupt")) {
                 let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
                 pending_interrupt = 1;
+            } elseif (aname >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + aname), dereference(p.tl.lens + aname), "linker_symbol")) {
+                let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
+                pending_linker_symbol = 1;
+                pending_linker_symbol_line = ln;
             } else {
                 diag::diag_error(ln, cl, "unknown attribute");
                 while (cur_kind(p) != tokens::TK_RBRACKET() && cur_kind(p) != tokens::TK_EOF()) {
@@ -1590,6 +1602,25 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             continue;
         }
         seen_other = 1;
+
+        if (pending_linker_symbol != 0) {
+            let is_vis_kw: i32 = 0;
+            if (k == tokens::TK_KEYWORD() &&
+                (cur_eq(p, "public") || cur_eq(p, "package") ||
+                 cur_eq(p, "private") || cur_eq(p, "export"))) {
+                is_vis_kw = 1;
+            }
+            let is_ext_let: i32 = 0;
+            if (k == tokens::TK_KEYWORD() && cur_eq(p, "extern") != 0 &&
+                extern_followed_by_let(p) != 0) {
+                is_ext_let = 1;
+            }
+            if (is_vis_kw == 0 && is_ext_let == 0) {
+                diag::diag_error(pending_linker_symbol_line, 0,
+                    "linker_symbol attribute must precede an extern let declaration");
+                pending_linker_symbol = 0;
+            }
+        }
 
         if (pending_layout != 0 || pending_align_code != 0) {
             let is_vis_kw: i32 = 0;
@@ -1720,10 +1751,11 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                 let en: i32 = parse_extern_let_decl(p);
                 if (en >= 0) {
                     let ep: pointer(ast::AstNode) = ast::ast_get(p.pool, en);
-                    ep.flags = ep.flags + pending_vis * 8;
+                    ep.flags = ep.flags + pending_vis * 8 + pending_linker_symbol * ast::EF_LINKER_SYM();
                     ast::ast_add_child(p.pool, prog, en);
                 }
                 pending_vis = 0;
+                pending_linker_symbol = 0;
                 continue;
             }
             if (pending_layout != 0) {

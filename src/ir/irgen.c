@@ -80,6 +80,12 @@ static int g_global_var_struct_names_cap = 0;
 /* ADR-0047 外部数据符号名表（原名，区别于本单元定义的全局） */
 static char (*g_extern_var_names)[64] = NULL;
 static int g_extern_var_count = 0;
+static char (*g_extern_immut_names)[64] = NULL;
+static int g_extern_immut_count = 0;
+static int g_extern_immut_cap = 0;
+static char (*g_extern_linker_names)[64] = NULL;
+static int g_extern_linker_count = 0;
+static int g_extern_linker_cap = 0;
 static int g_extern_var_cap = 0;
 
 static char (*g_enum_constant_names)[128] = NULL;
@@ -209,6 +215,10 @@ typedef struct {
     /* ADR-0038 match 绑定作用域（LIFO） */
     MatchBindEntry match_binds[64];
     int match_bind_count;
+    /* extern let immut 指针别名追踪（TC-0168）：局部指针 -> 只读 extern 符号 */
+    char extern_alias_local[64][64];
+    char extern_alias_sym[64][64];
+    int extern_alias_count;
 } GenCtx;
 
 /* ---- 小工具 ---- */
@@ -341,7 +351,16 @@ static int is_extern_var(const char *name) {
     return name_in_list(g_extern_var_names, g_extern_var_count, name);
 }
 
-static void check_extern_var_access(GenCtx *cx, const ASTNode *node, const char *name) {
+static int is_extern_immut(const char *name) {
+    return name_in_list(g_extern_immut_names, g_extern_immut_count, name);
+}
+
+static int is_extern_linker_sym(const char *name) {
+    return name_in_list(g_extern_linker_names, g_extern_linker_count, name);
+}
+
+/* mode: 0 = 取址（address），1 = 读值，2 = 写值 */
+static void check_extern_var_access(GenCtx *cx, const ASTNode *node, const char *name, int mode) {
     if (!is_extern_var(name))
         return;
     if (cx->unsafe_depth < 1) {
@@ -349,7 +368,67 @@ static void check_extern_var_access(GenCtx *cx, const ASTNode *node, const char 
         snprintf(msg, sizeof(msg),
                  "accessing extern variable '%s' requires an unsafe block or function", name);
         irgen_error_at(node, msg);
+        return;
     }
+    if (is_extern_linker_sym(name) && (mode == 1 || mode == 2)) {
+        char msg[256];
+        snprintf(msg, sizeof(msg),
+                 "linker symbol '%s' is address-only and cannot be read or written", name);
+        irgen_error_at(node, msg);
+    } else if (is_extern_immut(name) && mode == 2) {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "cannot write to immutable extern variable '%s'", name);
+        irgen_error_at(node, msg);
+    }
+}
+
+static void extern_alias_drop(GenCtx *cx, const char *local) {
+    if (!local)
+        return;
+    for (int i = 0; i < cx->extern_alias_count; i++) {
+        if (strcmp(cx->extern_alias_local[i], local) == 0) {
+            for (int j = i + 1; j < cx->extern_alias_count; j++) {
+                strcpy(cx->extern_alias_local[j - 1], cx->extern_alias_local[j]);
+                strcpy(cx->extern_alias_sym[j - 1], cx->extern_alias_sym[j]);
+            }
+            cx->extern_alias_count--;
+            return;
+        }
+    }
+}
+
+static void extern_alias_record(GenCtx *cx, const char *local, const char *sym) {
+    if (!local || !sym || cx->extern_alias_count >= 64)
+        return;
+    extern_alias_drop(cx, local);
+    int i = cx->extern_alias_count++;
+    snprintf(cx->extern_alias_local[i], 64, "%s", local);
+    snprintf(cx->extern_alias_sym[i], 64, "%s", sym);
+}
+
+static const char *extern_sym_from_ptr_expr(GenCtx *cx, const ASTNode *e) {
+    if (!e)
+        return NULL;
+    if (e->type == AST_UNARY && e->unary_op && strcmp(e->unary_op, "address") == 0 &&
+        e->unary_expr && e->unary_expr->type == AST_IDENT && is_extern_immut(e->unary_expr->value))
+        return e->unary_expr->value;
+    if (e->type == AST_IDENT) {
+        for (int i = 0; i < cx->extern_alias_count; i++) {
+            if (strcmp(cx->extern_alias_local[i], e->value) == 0)
+                return cx->extern_alias_sym[i];
+        }
+    }
+    return NULL;
+}
+
+static void check_extern_immut_write_through(GenCtx *cx, const ASTNode *site,
+                                             const ASTNode *ptr_expr) {
+    const char *sym = extern_sym_from_ptr_expr(cx, ptr_expr);
+    if (!sym)
+        return;
+    char msg[256];
+    snprintf(msg, sizeof(msg), "cannot write to immutable extern variable '%s'", sym);
+    irgen_error_at(site, msg);
 }
 
 static int is_enum_constant(const char *name) {
@@ -545,6 +624,8 @@ static int extern_let_same_type(const ASTNode *a, const ASTNode *b) {
         return 0;
     if (a->var_struct_name && strcmp(a->var_struct_name, b->var_struct_name) != 0)
         return 0;
+    if (a->is_extern_immut != b->is_extern_immut || a->is_linker_symbol != b->is_linker_symbol)
+        return 0;
     return 1;
 }
 
@@ -586,6 +667,8 @@ static void collect_symbols(ASTNode *program) {
     g_global_string_count = 0;
     g_global_var_count = 0;
     g_extern_var_count = 0;
+    g_extern_immut_count = 0;
+    g_extern_linker_count = 0;
     g_function_count = 0;
     g_enum_constant_count = 0;
     g_generic_template_count = 0;
@@ -2051,7 +2134,7 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
             ssa_emit_lea(cx, v->name, type_make_pointer(TYPE_STRUCT));
             return dst;
         }
-        check_extern_var_access(cx, node, node->value);
+        check_extern_var_access(cx, node, node->value, 0);
         VarType gt = find_global_var_type(node->value);
         IrOperand place = ir_global_op(node->value, gt, find_global_var_struct_name(node->value), 0,
                                        is_global_string(node->value));
@@ -2102,7 +2185,7 @@ static IrOperand array_place_operand(GenCtx *cx, const char *name, const ASTNode
         return ir_local_op(v->name, v->type, v->struct_name[0] ? v->struct_name : NULL, 1,
                            v->is_param, v->is_string);
     }
-    check_extern_var_access(cx, site, name);
+    check_extern_var_access(cx, site, name, 0);
     if (is_global_string(name))
         return ir_global_op(name, TYPE_STRING, NULL, 0, 1);
     return ir_global_op(name, find_global_array_type(name), NULL, 1, 0);
@@ -2393,7 +2476,7 @@ static IrOperand lower_ident(GenCtx *cx, ASTNode *node) {
         return dst;
     }
 
-    check_extern_var_access(cx, node, name);
+    check_extern_var_access(cx, node, name, 1);
     if (!ident_is_known(name))
         return undefined_ident_error(node, name);
 
@@ -2816,7 +2899,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
         if (operand->type == AST_IDENT) {
             const char *name = operand->value;
             if (!gen_find_local(cx, name))
-                check_extern_var_access(cx, node, name);
+                check_extern_var_access(cx, node, name, 0);
             GenLocal *v = gen_find_local(cx, name);
             if (!v && !is_global_var(name) && !is_global_array(name) && !is_global_string(name)) {
                 int count = 0;
@@ -3138,6 +3221,7 @@ static IrOperand lower_volatile_write(GenCtx *cx, ASTNode *node) {
     VarType t = volatile_pointee_type(cx, node, node->args[0], "volatile_write");
     if (t == TYPE_VOID)
         return ir_none();
+    check_extern_immut_write_through(cx, node, node->args[0]);
     IrOperand ptr = lower_expr(cx, node->args[0]);
     SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand val = lower_expr(cx, node->args[1]);
@@ -3192,6 +3276,7 @@ static IrOperand lower_atomic_store(GenCtx *cx, ASTNode *node) {
     VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_store");
     if (t == TYPE_VOID)
         return ir_none();
+    check_extern_immut_write_through(cx, node, node->args[0]);
     IrOperand ptr = lower_expr(cx, node->args[0]);
     SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand val = lower_expr(cx, node->args[1]);
@@ -3216,6 +3301,7 @@ static IrOperand lower_atomic_fetch_add(GenCtx *cx, ASTNode *node) {
     VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_fetch_add");
     if (t == TYPE_VOID)
         return ir_imm(0, TYPE_I32);
+    check_extern_immut_write_through(cx, node, node->args[0]);
     IrOperand ptr = lower_expr(cx, node->args[0]);
     SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand delta = lower_expr(cx, node->args[1]);
@@ -3244,6 +3330,7 @@ static IrOperand lower_atomic_exchange(GenCtx *cx, ASTNode *node) {
     VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_exchange");
     if (t == TYPE_VOID)
         return ir_imm(0, TYPE_I32);
+    check_extern_immut_write_through(cx, node, node->args[0]);
     IrOperand ptr = lower_expr(cx, node->args[0]);
     SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand val = lower_expr(cx, node->args[1]);
@@ -3272,6 +3359,7 @@ static IrOperand lower_atomic_cmpxchg(GenCtx *cx, ASTNode *node) {
     VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_compare_exchange");
     if (t == TYPE_VOID)
         return ir_imm(0, TYPE_BOOL);
+    check_extern_immut_write_through(cx, node, node->args[0]);
     IrOperand ptr = lower_expr(cx, node->args[0]);
     SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand expected = lower_expr(cx, node->args[1]);
@@ -4418,6 +4506,11 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
     int is_string = node->var_type == TYPE_STRING;
     gen_add_local_ex(cx, node->var_name, node->var_type, node->var_struct_name, 0, 0, is_string, 0,
                      1);
+    if (node->var_init && node->var_init->type == AST_UNARY && node->var_init->unary_op &&
+        strcmp(node->var_init->unary_op, "address") == 0 && node->var_init->unary_expr &&
+        node->var_init->unary_expr->type == AST_IDENT &&
+        is_extern_immut(node->var_init->unary_expr->value))
+        extern_alias_record(cx, node->var_name, node->var_init->unary_expr->value);
     IrOperand place =
         ir_local_op(node->var_name, node->var_type, node->var_struct_name, 0, 0, is_string);
 
@@ -4532,7 +4625,8 @@ static void lower_array_decl(GenCtx *cx, ASTNode *node) {
 static void lower_assign(GenCtx *cx, ASTNode *node) {
     GenLocal *av = gen_find_local(cx, node->assign_name);
     if (!av)
-        check_extern_var_access(cx, node, node->assign_name);
+        check_extern_var_access(cx, node, node->assign_name, 2);
+    extern_alias_drop(cx, node->assign_name);
     VarType target_vt = av ? av->type : find_global_var_type(node->assign_name);
     if (type_is_const(target_vt)) {
         irgen_error_at(node, "cannot assign to const variable");
@@ -4691,6 +4785,7 @@ static void lower_deref_assign(GenCtx *cx, ASTNode *node) {
                                  : "cannot write through read-only pointer");
         return;
     }
+    check_extern_immut_write_through(cx, node, node->deref_target);
     VarType value_type = type_pointee(pointer_type);
     if (value_type == TYPE_VOID) {
         irgen_error_at(node, "cannot assign through pointer(void)");
@@ -5323,7 +5418,8 @@ static void lower_global_var(ASTNode *stmt, int from_input) {
     g->is_string = is_string;
     g->is_external = stmt->is_external_global || stmt->is_extern_let;
     g->is_extern = stmt->is_extern_let;
-    g->is_readonly = 0;
+    g->is_readonly = stmt->is_extern_immut;
+    g->is_linker_symbol = stmt->is_linker_symbol;
 
     g->init_int = 0;
     g->init_int_hi = 0;
@@ -5401,7 +5497,8 @@ static void lower_global_array(ASTNode *stmt, int from_input) {
     g->from_input = from_input;
     g->is_external = stmt->is_external_global || stmt->is_extern_let;
     g->is_extern = stmt->is_extern_let;
-    g->is_readonly = 0;
+    g->is_readonly = stmt->is_extern_immut;
+    g->is_linker_symbol = stmt->is_linker_symbol;
     g->type = stmt->var_type;
     g->struct_name = stmt->var_struct_name;
     g->array_size = stmt->array_size;
@@ -5486,6 +5583,20 @@ IrProgram *irgen_build(ASTNode *program, int user_stmt_start, const char *src_pa
                                                           g_extern_var_count + 1, 64);
             snprintf(g_extern_var_names[g_extern_var_count], 64, "%s", nm);
             g_extern_var_count++;
+        }
+        if (nm && stmt->is_extern_let && stmt->is_extern_immut &&
+            !name_in_list(g_extern_immut_names, g_extern_immut_count, nm)) {
+            g_extern_immut_names = (char (*)[64])grow_array(
+                g_extern_immut_names, &g_extern_immut_cap, g_extern_immut_count + 1, 64);
+            snprintf(g_extern_immut_names[g_extern_immut_count], 64, "%s", nm);
+            g_extern_immut_count++;
+        }
+        if (nm && stmt->is_extern_let && stmt->is_linker_symbol &&
+            !name_in_list(g_extern_linker_names, g_extern_linker_count, nm)) {
+            g_extern_linker_names = (char (*)[64])grow_array(
+                g_extern_linker_names, &g_extern_linker_cap, g_extern_linker_count + 1, 64);
+            snprintf(g_extern_linker_names[g_extern_linker_count], 64, "%s", nm);
+            g_extern_linker_count++;
         }
     }
 

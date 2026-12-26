@@ -1,11 +1,11 @@
 {
   "zh-Hans-CN": {
     "name": "外部数据符号 extern let（ADR-0047）",
-    "description": "ADR-0047 FR-35 / TC-0162：顶层 extern let 声明无初值、原名发射、同类型幂等去重、按需 EXTERN、unsafe 访问边界与 8086-rom 显式拒绝，C11 与 L2 双前端一致"
+    "description": "ADR-0047 FR-35 / TC-0162 + TC-0168：顶层 extern let 声明无初值、原名发射、同类型幂等去重、按需 EXTERN、unsafe 访问边界与 8086-rom 显式拒绝；S2 增加 extern let immut 只读与 #[linker_symbol] 纯地址符号静态检查，C11 与 L2 双前端一致"
   },
   "en": {
     "name": "External data symbols extern let (ADR-0047)",
-    "description": "ADR-0047 FR-35 / TC-0162: top-level extern let without initializer, original link names, idempotent redeclaration, on-demand EXTERN, unsafe access boundary and explicit 8086-rom rejection, consistent across C11 and L2 frontends"
+    "description": "ADR-0047 FR-35 / TC-0162 + TC-0168: top-level extern let without initializer, original link names, idempotent redeclaration, on-demand EXTERN, unsafe access boundary and explicit 8086-rom rejection; S2 adds extern let immut read-only and #[linker_symbol] address-only static checks, consistent across C11 and L2 frontends"
   },
   "order": 62
 }

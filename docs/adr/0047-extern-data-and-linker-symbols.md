@@ -1,10 +1,10 @@
 ---
 title: ADR-0047 外部数据符号声明（extern let）与未来链接模型演进
 adr_id: ADR-0047
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-26
 source_of_truth: false
 ---
 
@@ -102,7 +102,7 @@ extern let __bss_end: byte;
 链接脚本符号（如 `__bss_start`、`__bss_end`）本质上**只有地址、没有实体对象**：
 
 - **S1 约定写法**：声明为 `extern let __bss_start: byte;`，只通过 `address(__bss_start)` 获取 `pointer(byte)`；代码评审与文档明确警示不得直接读取其值。
-- **S2 升级方向（预留）**：支持只读限定（对接 ADR-0033：`extern let immut ...` 或 `pointer(immut T)`）以及**纯地址符号**类型或属性（如 `#[linker_symbol]` 或 `extern let __bss_start: void;`），在类型检查期**静态禁止读写值、只允许 `address()`**，彻底消除误解引用。
+- **S2 升级方向（2026-12-26 定案，TC-0168）**：只读外部符号采用 `extern let immut name: Type;`（对接 ADR-0033 的 `immut`「只读、不可写透」，与 `const`「绑定不可重赋值」正交）；纯地址符号采用 `#[linker_symbol] extern let name: Type;` 属性（类型仍须大小可计算，沿用 `byte` 习惯写法）。前者在类型检查期静态禁止写入，后者静态禁止读写值、只允许 `address()`，彻底消除误解引用。否决 `extern let name: void;`（放宽 S1 大小约束引发全局引用/宽度连锁影响）。
 
 ### D5 IR 契约（I-02 平台无关）
 
@@ -132,7 +132,7 @@ extern let __bss_end: byte;
 | 切片 | 内容 | 级别 | 触发条件 |
 | --- | --- | --- | --- |
 | **S1（最小闭环，与 S4 同卡 TC-0162）** | 顶层 `extern let name: Type;`、类型/无初值/重复冲突检查、`unsafe` 读写检查、`IRGlobal.is_extern`、Windows COFF64 + Linux ELF64 发射、8086-rom 显式拒绝；覆盖正常读写、取址、`extern let` 链接脚本边界、`unsafe` 负例与类型冲突负例 | L2 | ADR 已批准（2026-12-25），已由 TC-0162 与 S4 同步交付 |
-| **S2（安全强化与链接脚本）** | 对接 ADR-0033 只读语义（`immut`/`const` 外部数据）与纯地址符号（`#[linker_symbol]` 或 `void` 静态禁读写、仅允许 `address()`）；可选 `#[link_name("real_sym")]` 解决关键字/前缀冲突 | L2 | 内核/Atalanta 出现多处链接脚本符号或 C 关键字冲突 |
+| **S2（安全强化与链接脚本，TC-0168）** | `extern let immut name: Type;`（对接 ADR-0033 只读语义，静态禁止写入）与 `#[linker_symbol] extern let name: Type;`（静态禁读写值、仅允许 `address()`）；`#[link_name("real_sym")]` 仍留待后续 | L2 | 2026-12-26 用户裁定语法并由 TC-0168 实施 |
 | **S3（高级链接与 ABI）** | `#[weak]` 弱符号、`#[section("...")]` 自定义段（同时适用于定义性 `let`）、`#[thread_local]`（TLS）、ELF64 PIC/GOT 与 Windows `dllimport`（`__imp_` 间接寻址） | L2/L3 | 引入动态库加载、SMP 每核变量或 PIE 目标 |
 | **S4（L2 对齐并入 TC-0162；UEFI 目标另行开卡）** | L2 自举前端（`compiler/src/*.mtm`）在 TC-0162 与 S1 同卡完整对齐 S1（遵循 `docs/06-low-level-design.md` §12 契约）；UEFI 目标接入留后续独立任务卡 | L2 | L2 S1 部分随 TC-0162 触发；UEFI 部分随 ADR-0031 目标落地触发 |
 

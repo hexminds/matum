@@ -1827,6 +1827,8 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
     n->has_explicit_vis = node->has_explicit_vis;
     n->is_external_global = node->is_external_global;
     n->is_extern_let = node->is_extern_let;
+    n->is_extern_immut = node->is_extern_immut;
+    n->is_linker_symbol = node->is_linker_symbol;
     n->struct_layout = node->struct_layout;
     n->explicit_align = node->explicit_align;
     n->is_must_use = node->is_must_use;

@@ -1,0 +1,8 @@
+extern let immut g_x: u64;
+
+function main(): i32 {
+    unsafe {
+        volatile_write(address(g_x), cast(u64, 5));
+    }
+    return 0;
+}

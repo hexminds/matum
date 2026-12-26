@@ -1,0 +1,9 @@
+extern let immut g_x: u64;
+
+function main(): i32 {
+    unsafe {
+        let p: pointer(u64) = address(g_x);
+        dereference(p) = 5;
+    }
+    return 0;
+}
