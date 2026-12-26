@@ -1,8 +1,8 @@
-#include <stdlib.h>
-#include <string.h>
-#include <stdio.h>
 #include "ast.h"
 #include "utils.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 /* 结构体/枚举注册表按需扩容，不再受固定条目数限制
  * （此前超过 256/128 会静默丢弃，导致后续查找报 "unknown struct"）。 */
@@ -16,38 +16,48 @@ static const ASTNode *g_missing_base_reported = NULL;
 
 static int struct_field_type_size(VarType t, const char *struct_name) {
     t = type_strip_const(t);
-    if (type_is_pointer(t)) return 8;
-    if (type_is_fn(t)) return 8;   /* 函数指针字段（ADR-0026）：x64 指针宽度 */
+    if (type_is_pointer(t))
+        return 8;
+    if (type_is_fn(t))
+        return 8; /* 函数指针字段（ADR-0026）：x64 指针宽度 */
     switch (t) {
-        case TYPE_VOID:   return 0;
-        case TYPE_BOOL:
-        case TYPE_I8:
-        case TYPE_U8:
-        case TYPE_BYTE:
-        case TYPE_CHAR:   return 1;
-        case TYPE_I16:
-        case TYPE_U16:    return 2;
-        case TYPE_I32:
-        case TYPE_U32:
-        case TYPE_F32:
-        case TYPE_INT:    return 4;
-        case TYPE_I64:
-        case TYPE_U64:
-        case TYPE_F64:
-        case TYPE_USIZE:
-        case TYPE_ISIZE:  return 8;
-        case TYPE_I128:
-        case TYPE_U128:   return 16;
-        case TYPE_STRING: return 16;
-        case TYPE_STRUCT: {
-            int size = struct_name ? struct_registry_total_size(struct_name) : 0;
-            return size > 0 ? size : 4;
-        }
-        case TYPE_ENUM: {
-            EnumDef *edef = struct_name ? enum_registry_lookup(struct_name) : NULL;
-            return (edef && edef->total_size > 0) ? edef->total_size : 4;
-        }
-        default:          return 4;
+    case TYPE_VOID:
+        return 0;
+    case TYPE_BOOL:
+    case TYPE_I8:
+    case TYPE_U8:
+    case TYPE_BYTE:
+    case TYPE_CHAR:
+        return 1;
+    case TYPE_I16:
+    case TYPE_U16:
+        return 2;
+    case TYPE_I32:
+    case TYPE_U32:
+    case TYPE_F32:
+    case TYPE_INT:
+        return 4;
+    case TYPE_I64:
+    case TYPE_U64:
+    case TYPE_F64:
+    case TYPE_USIZE:
+    case TYPE_ISIZE:
+        return 8;
+    case TYPE_I128:
+    case TYPE_U128:
+        return 16;
+    case TYPE_STRING:
+        return 16;
+    case TYPE_STRUCT: {
+        int size = struct_name ? struct_registry_total_size(struct_name) : 0;
+        return size > 0 ? size : 4;
+    }
+    case TYPE_ENUM: {
+        EnumDef *edef = struct_name ? enum_registry_lookup(struct_name) : NULL;
+        return (edef && edef->total_size > 0) ? edef->total_size : 4;
+    }
+    default:
+        return 4;
     }
 }
 
@@ -82,18 +92,15 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
             break;
         }
     }
-    g_struct_defs = (StructDef *)grow_array(g_struct_defs, &g_struct_cap,
-                                            g_struct_count + 1, sizeof(StructDef));
+    g_struct_defs = (StructDef *)grow_array(g_struct_defs, &g_struct_cap, g_struct_count + 1,
+                                            sizeof(StructDef));
 
     /* 单继承：基类字段排在最前面，派生类字段依次追加 */
-    StructDef *base = struct_decl->base_name
-        ? struct_registry_lookup(struct_decl->base_name)
-        : NULL;
-    if (struct_decl->base_name && !base &&
-        struct_decl != g_missing_base_reported) {
+    StructDef *base =
+        struct_decl->base_name ? struct_registry_lookup(struct_decl->base_name) : NULL;
+    if (struct_decl->base_name && !base && struct_decl != g_missing_base_reported) {
         g_missing_base_reported = struct_decl;
-        diag_error(path, struct_decl->line, 0,
-                   "unknown base struct '%s' for '%s'",
+        diag_error(path, struct_decl->line, 0, "unknown base struct '%s' for '%s'",
                    struct_decl->base_name, struct_decl->struct_name);
     }
     int base_count = base ? base->field_count : 0;
@@ -114,16 +121,16 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
     for (int i = 0; i < base_count; i++) {
         def->field_names[i] = strdup(base->field_names[i]);
         def->field_types[i] = base->field_types[i];
-        def->field_struct_names[i] = base->field_struct_names[i]
-            ? strdup(base->field_struct_names[i]) : NULL;
+        def->field_struct_names[i] =
+            base->field_struct_names[i] ? strdup(base->field_struct_names[i]) : NULL;
         def->field_offsets[i] = 0;
     }
     for (int i = 0; i < own_count; i++) {
         int j = base_count + i;
         def->field_names[j] = strdup(struct_decl->field_names[i]);
         def->field_types[j] = struct_decl->field_types[i];
-        def->field_struct_names[j] = struct_decl->field_struct_names[i]
-            ? strdup(struct_decl->field_struct_names[i]) : NULL;
+        def->field_struct_names[j] =
+            struct_decl->field_struct_names[i] ? strdup(struct_decl->field_struct_names[i]) : NULL;
         def->field_offsets[j] = 0;
     }
 
@@ -141,7 +148,8 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
             while (j >= base_count) {
                 int sz_j = struct_field_type_size(def->field_types[j], def->field_struct_names[j]);
                 int al_j = sz_j > 8 ? 8 : (sz_j < 1 ? 1 : sz_j);
-                if (al_j >= al_i) break;
+                if (al_j >= al_i)
+                    break;
                 def->field_names[j + 1] = def->field_names[j];
                 def->field_types[j + 1] = def->field_types[j];
                 def->field_struct_names[j + 1] = def->field_struct_names[j];
@@ -166,9 +174,11 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
             } else {
                 align = sz > 8 ? 8 : sz;
             }
-            if (align < 1) align = 1;
+            if (align < 1)
+                align = 1;
         }
-        if (align > max_align) max_align = align;
+        if (align > max_align)
+            max_align = align;
         offset = (offset + align - 1) & ~(align - 1);
         def->field_offsets[i] = offset;
         offset += sz;
@@ -176,7 +186,8 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
     int total_align = (layout == LAYOUT_PACKED) ? 1 : max_align;
     if (struct_decl->explicit_align > total_align)
         total_align = struct_decl->explicit_align;
-    if (total_align < 1) total_align = 1;
+    if (total_align < 1)
+        total_align = 1;
     def->total_align = total_align;
     def->total_size = (offset + total_align - 1) & ~(total_align - 1);
     if (layout == LAYOUT_DEFAULT && def->total_size < 8)
@@ -242,7 +253,8 @@ StructDef *struct_registry_lookup(const char *name) {
 
 int struct_registry_field_offset(const char *struct_name, const char *field_name) {
     StructDef *def = struct_registry_lookup(struct_name);
-    if (!def) return -1;
+    if (!def)
+        return -1;
     for (int i = 0; i < def->field_count; i++) {
         if (strcmp(def->field_names[i], field_name) == 0)
             return def->field_offsets[i];
@@ -252,7 +264,8 @@ int struct_registry_field_offset(const char *struct_name, const char *field_name
 
 VarType struct_registry_field_type(const char *struct_name, const char *field_name) {
     StructDef *def = struct_registry_lookup(struct_name);
-    if (!def) return TYPE_INT;
+    if (!def)
+        return TYPE_INT;
     for (int i = 0; i < def->field_count; i++) {
         if (strcmp(def->field_names[i], field_name) == 0)
             return def->field_types[i];
@@ -262,7 +275,8 @@ VarType struct_registry_field_type(const char *struct_name, const char *field_na
 
 const char *struct_registry_field_struct_name(const char *struct_name, const char *field_name) {
     StructDef *def = struct_registry_lookup(struct_name);
-    if (!def) return NULL;
+    if (!def)
+        return NULL;
     for (int i = 0; i < def->field_count; i++) {
         if (strcmp(def->field_names[i], field_name) == 0)
             return def->field_struct_names[i];
@@ -281,20 +295,17 @@ const char *var_type_name(VarType t) {
      * 必须最先处理，否则会被内层 type_is_pointer/type_is_param 提前吃光。 */
     if (type_is_const(t)) {
         static char const_name[96];
-        snprintf(const_name, sizeof(const_name), "const %s",
-                 var_type_name(type_strip_const(t)));
+        snprintf(const_name, sizeof(const_name), "const %s", var_type_name(type_strip_const(t)));
         return const_name;
     }
     if (type_is_ref(t)) {
         static char ref_name[64];
-        snprintf(ref_name, sizeof(ref_name), "ref(%s)",
-                 var_type_name(type_pointee(t)));
+        snprintf(ref_name, sizeof(ref_name), "ref(%s)", var_type_name(type_pointee(t)));
         return ref_name;
     }
     if (type_is_mref(t)) {
         static char mref_name[64];
-        snprintf(mref_name, sizeof(mref_name), "mut ref(%s)",
-                 var_type_name(type_pointee(t)));
+        snprintf(mref_name, sizeof(mref_name), "mut ref(%s)", var_type_name(type_pointee(t)));
         return mref_name;
     }
     if (type_is_pimmut(t)) {
@@ -319,14 +330,12 @@ const char *var_type_name(VarType t) {
         int pointers = depth;
         int used = 0;
         while (pointers-- > 0 && used < (int)sizeof(pointer_name) - 1) {
-            used += snprintf(pointer_name + used, sizeof(pointer_name) - (size_t)used,
-                             "pointer(");
+            used += snprintf(pointer_name + used, sizeof(pointer_name) - (size_t)used, "pointer(");
         }
-        used += snprintf(pointer_name + used, sizeof(pointer_name) - (size_t)used,
-                         "%s", var_type_name(base));
+        used += snprintf(pointer_name + used, sizeof(pointer_name) - (size_t)used, "%s",
+                         var_type_name(base));
         while (depth-- > 0 && used < (int)sizeof(pointer_name) - 1) {
-            used += snprintf(pointer_name + used, sizeof(pointer_name) - (size_t)used,
-                             ")");
+            used += snprintf(pointer_name + used, sizeof(pointer_name) - (size_t)used, ")");
         }
         return pointer_name;
     }
@@ -347,51 +356,64 @@ const char *var_type_name(VarType t) {
         return fn_name;
     }
     switch (t) {
-        case TYPE_INT:    return "int";
-        case TYPE_CHAR:   return "char";
-        case TYPE_STRING: return "String";
-        case TYPE_VOID:   return "void";
-        case TYPE_BOOL:   return "bool";
-        case TYPE_I8:     return "i8";
-        case TYPE_I16:    return "i16";
-        case TYPE_I32:    return "i32";
-        case TYPE_I64:    return "i64";
-        case TYPE_I128:   return "i128";
-        case TYPE_U8:     return "u8";
-        case TYPE_U16:    return "u16";
-        case TYPE_U32:    return "u32";
-        case TYPE_U64:    return "u64";
-        case TYPE_U128:   return "u128";
-        case TYPE_F32:    return "f32";
-        case TYPE_F64:    return "f64";
-        case TYPE_BYTE:   return "byte";
-        case TYPE_USIZE:  return "usize";
-        case TYPE_ISIZE:  return "isize";
-        case TYPE_STRUCT: return "struct";
-        case TYPE_ENUM:   return "enum";
-        default:          return "unknown";
+    case TYPE_INT:
+        return "int";
+    case TYPE_CHAR:
+        return "char";
+    case TYPE_STRING:
+        return "String";
+    case TYPE_VOID:
+        return "void";
+    case TYPE_BOOL:
+        return "bool";
+    case TYPE_I8:
+        return "i8";
+    case TYPE_I16:
+        return "i16";
+    case TYPE_I32:
+        return "i32";
+    case TYPE_I64:
+        return "i64";
+    case TYPE_I128:
+        return "i128";
+    case TYPE_U8:
+        return "u8";
+    case TYPE_U16:
+        return "u16";
+    case TYPE_U32:
+        return "u32";
+    case TYPE_U64:
+        return "u64";
+    case TYPE_U128:
+        return "u128";
+    case TYPE_F32:
+        return "f32";
+    case TYPE_F64:
+        return "f64";
+    case TYPE_BYTE:
+        return "byte";
+    case TYPE_USIZE:
+        return "usize";
+    case TYPE_ISIZE:
+        return "isize";
+    case TYPE_STRUCT:
+        return "struct";
+    case TYPE_ENUM:
+        return "enum";
+    default:
+        return "unknown";
     }
 }
 
-VarType type_strip_const(VarType type) {
-    return (VarType)((int)type & ~TYPE_CONST_FLAG);
-}
+VarType type_strip_const(VarType type) { return (VarType)((int)type & ~TYPE_CONST_FLAG); }
 
-int type_is_const(VarType type) {
-    return (((int)type & TYPE_CONST_FLAG) != 0);
-}
+int type_is_const(VarType type) { return (((int)type & TYPE_CONST_FLAG) != 0); }
 
-int type_is_ref(VarType type) {
-    return (((int)type & TYPE_REF_FLAG) != 0);
-}
+int type_is_ref(VarType type) { return (((int)type & TYPE_REF_FLAG) != 0); }
 
-int type_is_mref(VarType type) {
-    return (((int)type & TYPE_MREF_FLAG) != 0);
-}
+int type_is_mref(VarType type) { return (((int)type & TYPE_MREF_FLAG) != 0); }
 
-int type_is_pimmut(VarType type) {
-    return (((int)type & TYPE_PIMMUT_FLAG) != 0);
-}
+int type_is_pimmut(VarType type) { return (((int)type & TYPE_PIMMUT_FLAG) != 0); }
 
 int type_is_readonly_ptr(VarType type) {
     type = type_strip_const(type);
@@ -400,8 +422,7 @@ int type_is_readonly_ptr(VarType type) {
 
 int type_is_pointer(VarType type) {
     type = type_strip_const(type);
-    return (((int)type & TYPE_POINTER_FLAG) != 0) ||
-           (((int)type & TYPE_PARAM_PTR_FLAG) != 0) ||
+    return (((int)type & TYPE_POINTER_FLAG) != 0) || (((int)type & TYPE_PARAM_PTR_FLAG) != 0) ||
            type_is_ref(type) || type_is_mref(type) || type_is_pimmut(type);
 }
 
@@ -424,10 +445,8 @@ VarType type_pointee(VarType pointer_type) {
     if (type_is_param_ptr(pointer_type))
         return type_make_param(type_param_index(pointer_type));
     /* ref(T) / mut ref(T) / pointer(immut T)：直接以低位内容为 pointee */
-    if (type_is_ref(pointer_type) || type_is_mref(pointer_type) ||
-        type_is_pimmut(pointer_type))
-        return (VarType)((int)pointer_type &
-                         ~(TYPE_REF_FLAG | TYPE_MREF_FLAG | TYPE_PIMMUT_FLAG));
+    if (type_is_ref(pointer_type) || type_is_mref(pointer_type) || type_is_pimmut(pointer_type))
+        return (VarType)((int)pointer_type & ~(TYPE_REF_FLAG | TYPE_MREF_FLAG | TYPE_PIMMUT_FLAG));
     int depth = ((int)pointer_type >> TYPE_POINTER_DEPTH_SHIFT) & 0xFF;
     int base = (int)pointer_type & TYPE_POINTER_BASE_MASK;
     if (depth <= 1)
@@ -447,32 +466,30 @@ VarType type_make_pimmut(VarType pointee) {
     return (VarType)((int)type_strip_const(pointee) | TYPE_PIMMUT_FLAG);
 }
 
-VarType type_make_const(VarType t) {
-    return (VarType)((int)t | TYPE_CONST_FLAG);
-}
+VarType type_make_const(VarType t) { return (VarType)((int)t | TYPE_CONST_FLAG); }
 
 int type_is_integer(VarType type) {
     type = type_strip_const(type);
     switch (type) {
-        case TYPE_INT:
-        case TYPE_CHAR:
-        case TYPE_BOOL:
-        case TYPE_I8:
-        case TYPE_I16:
-        case TYPE_I32:
-        case TYPE_I64:
-        case TYPE_I128:
-        case TYPE_U8:
-        case TYPE_U16:
-        case TYPE_U32:
-        case TYPE_U64:
-        case TYPE_U128:
-        case TYPE_BYTE:
-        case TYPE_USIZE:
-        case TYPE_ISIZE:
-            return 1;
-        default:
-            return 0;
+    case TYPE_INT:
+    case TYPE_CHAR:
+    case TYPE_BOOL:
+    case TYPE_I8:
+    case TYPE_I16:
+    case TYPE_I32:
+    case TYPE_I64:
+    case TYPE_I128:
+    case TYPE_U8:
+    case TYPE_U16:
+    case TYPE_U32:
+    case TYPE_U64:
+    case TYPE_U128:
+    case TYPE_BYTE:
+    case TYPE_USIZE:
+    case TYPE_ISIZE:
+        return 1;
+    default:
+        return 0;
     }
 }
 
@@ -487,9 +504,7 @@ VarType type_make_fn(int sig_id) {
     return (VarType)(TYPE_FN_FLAG | (sig_id << TYPE_FN_SIG_SHIFT));
 }
 
-int type_fn_sig(VarType type) {
-    return ((int)type >> TYPE_FN_SIG_SHIFT) & TYPE_FN_SIG_MASK;
-}
+int type_fn_sig(VarType type) { return ((int)type >> TYPE_FN_SIG_SHIFT) & TYPE_FN_SIG_MASK; }
 
 int type_is_param(VarType type) {
     type = type_strip_const(type);
@@ -507,9 +522,7 @@ VarType type_make_param(int index) {
     return (VarType)(TYPE_PARAM_FLAG | (index << TYPE_PARAM_SHIFT));
 }
 
-int type_param_index(VarType type) {
-    return ((int)type >> TYPE_PARAM_SHIFT) & TYPE_PARAM_MASK;
-}
+int type_param_index(VarType type) { return ((int)type >> TYPE_PARAM_SHIFT) & TYPE_PARAM_MASK; }
 
 static ASTNode *ast_alloc(ASTNodeType type) {
     ASTNode *node = (ASTNode *)calloc(1, sizeof(ASTNode));
@@ -546,9 +559,9 @@ ASTNode *ast_new_block(void) {
     return node;
 }
 
-ASTNode *ast_new_func_def(VarType ret_type, const char *name,
-                          ASTNode **params, VarType *param_types, int param_count,
-                          int *is_array_param, ASTNode *body) {
+ASTNode *ast_new_func_def(VarType ret_type, const char *name, ASTNode **params,
+                          VarType *param_types, int param_count, int *is_array_param,
+                          ASTNode *body) {
     ASTNode *node = ast_alloc(AST_FUNC_DEF);
     node->func_ret_type = ret_type;
     node->ret_struct_name = NULL;
@@ -562,9 +575,9 @@ ASTNode *ast_new_func_def(VarType ret_type, const char *name,
     return node;
 }
 
-ASTNode *ast_new_extern_decl(VarType ret_type, const char *name,
-                             ASTNode **params, VarType *param_types, int param_count,
-                             int *is_array_param, int is_extern_decl) {
+ASTNode *ast_new_extern_decl(VarType ret_type, const char *name, ASTNode **params,
+                             VarType *param_types, int param_count, int *is_array_param,
+                             int is_extern_decl) {
     ASTNode *node = ast_alloc(AST_EXTERN_DECL);
     node->func_ret_type = ret_type;
     node->ret_struct_name = NULL;
@@ -633,8 +646,8 @@ ASTNode *ast_new_match(ASTNode *scrutinee) {
     return node;
 }
 
-ASTNode *ast_new_match_arm(const char *variant, ASTNode **bindings,
-                           int binding_count, ASTNode *body) {
+ASTNode *ast_new_match_arm(const char *variant, ASTNode **bindings, int binding_count,
+                           ASTNode *body) {
     ASTNode *node = ast_alloc(AST_MATCH_ARM);
     node->value = safe_strdup(variant ? variant : "");
     node->expr = body;
@@ -651,8 +664,7 @@ void ast_match_add_arm(ASTNode *match, ASTNode *arm) {
     if (!match || !arm)
         return;
     int n = match->match_arm_count;
-    match->match_arms = (ASTNode **)realloc(match->match_arms,
-                                            sizeof(ASTNode *) * (n + 1));
+    match->match_arms = (ASTNode **)realloc(match->match_arms, sizeof(ASTNode *) * (n + 1));
     match->match_arms[n] = arm;
     match->match_arm_count = n + 1;
 }
@@ -670,13 +682,9 @@ ASTNode *ast_new_return(ASTNode *expr) {
     return node;
 }
 
-ASTNode *ast_new_continue(void) {
-    return ast_alloc(AST_CONTINUE);
-}
+ASTNode *ast_new_continue(void) { return ast_alloc(AST_CONTINUE); }
 
-ASTNode *ast_new_break(void) {
-    return ast_alloc(AST_BREAK);
-}
+ASTNode *ast_new_break(void) { return ast_alloc(AST_BREAK); }
 
 ASTNode *ast_new_defer(ASTNode *body) {
     ASTNode *node = ast_alloc(AST_DEFER);
@@ -762,9 +770,7 @@ ASTNode *ast_new_func_call(const char *name, ASTNode **args, int arg_count) {
     return node;
 }
 
-ASTNode *ast_new_null(void) {
-    return ast_alloc(AST_NULL);
-}
+ASTNode *ast_new_null(void) { return ast_alloc(AST_NULL); }
 
 ASTNode *ast_new_cast(VarType target_type, ASTNode *expr) {
     ASTNode *node = ast_alloc(AST_CAST);
@@ -832,9 +838,12 @@ void ast_struct_add_field(ASTNode *struct_decl, const char *name, VarType type,
                           const char *struct_name) {
     if (struct_decl->field_count >= struct_decl->field_cap) {
         struct_decl->field_cap *= 2;
-        struct_decl->field_names = (char **)realloc(struct_decl->field_names, sizeof(char *) * struct_decl->field_cap);
-        struct_decl->field_types = (VarType *)realloc(struct_decl->field_types, sizeof(VarType) * struct_decl->field_cap);
-        struct_decl->field_struct_names = (char **)realloc(struct_decl->field_struct_names, sizeof(char *) * struct_decl->field_cap);
+        struct_decl->field_names =
+            (char **)realloc(struct_decl->field_names, sizeof(char *) * struct_decl->field_cap);
+        struct_decl->field_types =
+            (VarType *)realloc(struct_decl->field_types, sizeof(VarType) * struct_decl->field_cap);
+        struct_decl->field_struct_names = (char **)realloc(struct_decl->field_struct_names,
+                                                           sizeof(char *) * struct_decl->field_cap);
     }
     struct_decl->field_names[struct_decl->field_count] = strdup(name);
     struct_decl->field_types[struct_decl->field_count] = type;
@@ -846,8 +855,8 @@ void ast_struct_add_field(ASTNode *struct_decl, const char *name, VarType type,
 void ast_struct_add_method(ASTNode *struct_decl, ASTNode *method) {
     if (struct_decl->method_count >= struct_decl->method_cap) {
         struct_decl->method_cap *= 2;
-        struct_decl->methods = (ASTNode **)realloc(struct_decl->methods,
-                                                   sizeof(ASTNode *) * struct_decl->method_cap);
+        struct_decl->methods =
+            (ASTNode **)realloc(struct_decl->methods, sizeof(ASTNode *) * struct_decl->method_cap);
     }
     struct_decl->methods[struct_decl->method_count++] = method;
 }
@@ -865,10 +874,10 @@ ASTNode *ast_new_enum_decl(const char *name) {
 void ast_enum_add_variant(ASTNode *enum_decl, const char *name, int value) {
     if (enum_decl->enum_variant_count >= enum_decl->enum_variant_cap) {
         enum_decl->enum_variant_cap *= 2;
-        enum_decl->enum_variant_names = (char **)realloc(enum_decl->enum_variant_names,
-            sizeof(char *) * enum_decl->enum_variant_cap);
+        enum_decl->enum_variant_names = (char **)realloc(
+            enum_decl->enum_variant_names, sizeof(char *) * enum_decl->enum_variant_cap);
         enum_decl->enum_variant_values = (int *)realloc(enum_decl->enum_variant_values,
-            sizeof(int) * enum_decl->enum_variant_cap);
+                                                        sizeof(int) * enum_decl->enum_variant_cap);
     }
     enum_decl->enum_variant_names[enum_decl->enum_variant_count] = strdup(name);
     enum_decl->enum_variant_values[enum_decl->enum_variant_count] = value;
@@ -876,12 +885,12 @@ void ast_enum_add_variant(ASTNode *enum_decl, const char *name, int value) {
     /* 负载数组在首次设置负载后才分配，须始终与变体容量同步（ADR-0037） */
     if (enum_decl->enum_variant_payload_counts) {
         int n = enum_decl->enum_variant_cap;
-        enum_decl->enum_variant_payload_counts = (int *)realloc(
-            enum_decl->enum_variant_payload_counts, sizeof(int) * n);
-        enum_decl->enum_variant_payload_types = (VarType **)realloc(
-            enum_decl->enum_variant_payload_types, sizeof(VarType *) * n);
-        enum_decl->enum_variant_payload_struct_names = (char ***)realloc(
-            enum_decl->enum_variant_payload_struct_names, sizeof(char **) * n);
+        enum_decl->enum_variant_payload_counts =
+            (int *)realloc(enum_decl->enum_variant_payload_counts, sizeof(int) * n);
+        enum_decl->enum_variant_payload_types =
+            (VarType **)realloc(enum_decl->enum_variant_payload_types, sizeof(VarType *) * n);
+        enum_decl->enum_variant_payload_struct_names =
+            (char ***)realloc(enum_decl->enum_variant_payload_struct_names, sizeof(char **) * n);
         memset(enum_decl->enum_variant_payload_counts + enum_decl->enum_variant_count, 0,
                sizeof(int) * (n - enum_decl->enum_variant_count));
         memset(enum_decl->enum_variant_payload_types + enum_decl->enum_variant_count, 0,
@@ -905,14 +914,14 @@ void ast_enum_set_type_params(ASTNode *enum_decl, char **type_params, int count)
     enum_decl->enum_type_param_count = count;
 }
 
-void ast_enum_set_variant_payload(ASTNode *enum_decl, int variant_index,
-                                  const VarType *types, char *const *struct_names,
-                                  int count) {
+void ast_enum_set_variant_payload(ASTNode *enum_decl, int variant_index, const VarType *types,
+                                  char *const *struct_names, int count) {
     if (variant_index < 0 || variant_index >= enum_decl->enum_variant_count)
         return;
     if (!enum_decl->enum_variant_payload_counts) {
         int cap = enum_decl->enum_variant_count > enum_decl->enum_variant_cap
-            ? enum_decl->enum_variant_count : enum_decl->enum_variant_cap;
+                      ? enum_decl->enum_variant_count
+                      : enum_decl->enum_variant_cap;
         enum_decl->enum_variant_payload_counts = (int *)calloc(cap, sizeof(int));
         enum_decl->enum_variant_payload_types = (VarType **)calloc(cap, sizeof(VarType *));
         enum_decl->enum_variant_payload_struct_names = (char ***)calloc(cap, sizeof(char **));
@@ -929,8 +938,10 @@ void ast_enum_set_variant_payload(ASTNode *enum_decl, int variant_index,
     enum_decl->enum_variant_payload_struct_names[variant_index] = NULL;
     if (count <= 0)
         return;
-    enum_decl->enum_variant_payload_types[variant_index] = (VarType *)malloc(sizeof(VarType) * count);
-    enum_decl->enum_variant_payload_struct_names[variant_index] = (char **)calloc(count, sizeof(char *));
+    enum_decl->enum_variant_payload_types[variant_index] =
+        (VarType *)malloc(sizeof(VarType) * count);
+    enum_decl->enum_variant_payload_struct_names[variant_index] =
+        (char **)calloc(count, sizeof(char *));
     for (int i = 0; i < count; i++) {
         enum_decl->enum_variant_payload_types[variant_index][i] = types[i];
         enum_decl->enum_variant_payload_struct_names[variant_index][i] =
@@ -977,23 +988,35 @@ static void enum_def_free(EnumDef *def) {
 void enum_payload_layout(VarType t, const char *struct_name, int *out_size, int *out_align) {
     t = type_strip_const(t);
     int align;
-    if (type_is_pointer(t) || type_is_fn(t)) align = 8;
-    else switch (t) {
+    if (type_is_pointer(t) || type_is_fn(t))
+        align = 8;
+    else
+        switch (t) {
         case TYPE_BOOL:
         case TYPE_I8:
         case TYPE_U8:
         case TYPE_BYTE:
-        case TYPE_CHAR:   align = 1; break;
+        case TYPE_CHAR:
+            align = 1;
+            break;
         case TYPE_I16:
-        case TYPE_U16:    align = 2; break;
+        case TYPE_U16:
+            align = 2;
+            break;
         case TYPE_I64:
         case TYPE_U64:
         case TYPE_F64:
         case TYPE_USIZE:
-        case TYPE_ISIZE:  align = 8; break;
+        case TYPE_ISIZE:
+            align = 8;
+            break;
         case TYPE_I128:
-        case TYPE_U128:   align = 16; break;
-        case TYPE_STRING: align = 8; break;
+        case TYPE_U128:
+            align = 16;
+            break;
+        case TYPE_STRING:
+            align = 8;
+            break;
         case TYPE_STRUCT: {
             StructDef *sub = struct_registry_lookup(struct_name);
             align = (sub && sub->total_align > 0) ? sub->total_align : 4;
@@ -1004,10 +1027,14 @@ void enum_payload_layout(VarType t, const char *struct_name, int *out_size, int 
             align = (sub && sub->total_align > 0) ? sub->total_align : 4;
             break;
         }
-        default:          align = 4; break;
-    }
-    if (out_size) *out_size = struct_field_type_size(t, struct_name);
-    if (out_align) *out_align = align;
+        default:
+            align = 4;
+            break;
+        }
+    if (out_size)
+        *out_size = struct_field_type_size(t, struct_name);
+    if (out_align)
+        *out_align = align;
 }
 
 void enum_registry_reset(void) {
@@ -1024,21 +1051,20 @@ void enum_registry_register(ASTNode *enum_decl) {
             break;
         }
     }
-    g_enum_defs = (EnumDef *)grow_array(g_enum_defs, &g_enum_cap,
-                                        g_enum_count + 1, sizeof(EnumDef));
+    g_enum_defs =
+        (EnumDef *)grow_array(g_enum_defs, &g_enum_cap, g_enum_count + 1, sizeof(EnumDef));
 
     EnumDef *def = &g_enum_defs[g_enum_count++];
     def->name = strdup(enum_decl->enum_name);
     def->pre_registered = 0;
     if (enum_decl->enum_type_param_count > 0) {
-        TypeArg *identity = (TypeArg *)calloc(
-            (size_t)enum_decl->enum_type_param_count, sizeof(TypeArg));
+        TypeArg *identity =
+            (TypeArg *)calloc((size_t)enum_decl->enum_type_param_count, sizeof(TypeArg));
         if (identity) {
             for (int k = 0; k < enum_decl->enum_type_param_count; k++)
                 identity[k].type = type_make_param(k);
             def->template_decl =
-                ast_clone_subst(enum_decl, identity,
-                                enum_decl->enum_type_param_count);
+                ast_clone_subst(enum_decl, identity, enum_decl->enum_type_param_count);
             free(identity);
         }
     } else {
@@ -1078,7 +1104,8 @@ void enum_registry_register(ASTNode *enum_decl) {
                     if (enum_decl->enum_variant_payload_struct_names &&
                         enum_decl->enum_variant_payload_struct_names[i] &&
                         enum_decl->enum_variant_payload_struct_names[i][j])
-                        def->variant_payload_struct_names[i][j] = strdup(enum_decl->enum_variant_payload_struct_names[i][j]);
+                        def->variant_payload_struct_names[i][j] =
+                            strdup(enum_decl->enum_variant_payload_struct_names[i][j]);
                 }
             }
         }
@@ -1093,16 +1120,21 @@ void enum_registry_register(ASTNode *enum_decl) {
         int valign = 1;
         for (int j = 0; j < pc; j++) {
             VarType pt = def->variant_payload_types[i][j];
-            const char *ps = (def->variant_payload_struct_names && def->variant_payload_struct_names[i])
-                ? def->variant_payload_struct_names[i][j] : NULL;
+            const char *ps =
+                (def->variant_payload_struct_names && def->variant_payload_struct_names[i])
+                    ? def->variant_payload_struct_names[i][j]
+                    : NULL;
             int sz = 0, al = 1;
             enum_payload_layout(pt, ps, &sz, &al);
             off = (off + al - 1) & ~(al - 1);
             off += sz;
-            if (al > valign) valign = al;
+            if (al > valign)
+                valign = al;
         }
-        if (off > union_size) union_size = off;
-        if (valign > union_align) union_align = valign;
+        if (off > union_size)
+            union_size = off;
+        if (valign > union_align)
+            union_align = valign;
     }
     def->payload_offset = (4 + union_align - 1) & ~(union_align - 1);
     int total_align = union_align > 4 ? union_align : 4;
@@ -1110,7 +1142,8 @@ void enum_registry_register(ASTNode *enum_decl) {
     def->payload_align = union_align;
     def->total_align = total_align;
     def->total_size = ((def->payload_offset + union_size + total_align - 1) & ~(total_align - 1));
-    if (def->total_size < 4) def->total_size = 4;
+    if (def->total_size < 4)
+        def->total_size = 4;
 }
 
 /* TC-0160：模块预注册扫描写入的短名占位条目。命名空间重写后规范条目为
@@ -1189,7 +1222,8 @@ EnumDef *enum_registry_lookup(const char *name) {
 
 int enum_registry_variant_value(const char *enum_name, const char *variant_name) {
     EnumDef *def = enum_registry_lookup(enum_name);
-    if (!def) return -1;
+    if (!def)
+        return -1;
     for (int i = 0; i < def->variant_count; i++) {
         if (strcmp(def->variant_names[i], variant_name) == 0)
             return def->variant_values[i];
@@ -1214,9 +1248,7 @@ void fn_sig_reset(void) {
     g_fn_sig_count = 0;
 }
 
-int fn_sig_count(void) {
-    return g_fn_sig_count;
-}
+int fn_sig_count(void) { return g_fn_sig_count; }
 
 static int fn_sig_equal(const FnSig *a, VarType ret_type, const char *ret_struct,
                         const VarType *param_types, char *const *param_struct_names,
@@ -1225,8 +1257,7 @@ static int fn_sig_equal(const FnSig *a, VarType ret_type, const char *ret_struct
         return 0;
     if ((a->ret_struct_name != NULL) != (ret_struct != NULL))
         return 0;
-    if (a->ret_struct_name && ret_struct &&
-        strcmp(a->ret_struct_name, ret_struct) != 0)
+    if (a->ret_struct_name && ret_struct && strcmp(a->ret_struct_name, ret_struct) != 0)
         return 0;
     for (int i = 0; i < param_count; i++) {
         if (a->param_types[i] != param_types[i])
@@ -1241,17 +1272,15 @@ static int fn_sig_equal(const FnSig *a, VarType ret_type, const char *ret_struct
     return 1;
 }
 
-int fn_sig_register(VarType ret_type, const char *ret_struct_name,
-                    const VarType *param_types, char *const *param_struct_names,
-                    int param_count) {
+int fn_sig_register(VarType ret_type, const char *ret_struct_name, const VarType *param_types,
+                    char *const *param_struct_names, int param_count) {
     for (int i = 0; i < g_fn_sig_count; i++) {
-        if (fn_sig_equal(&g_fn_sigs[i], ret_type, ret_struct_name,
-                         param_types, param_struct_names, param_count))
+        if (fn_sig_equal(&g_fn_sigs[i], ret_type, ret_struct_name, param_types, param_struct_names,
+                         param_count))
             return i;
     }
 
-    g_fn_sigs = (FnSig *)grow_array(g_fn_sigs, &g_fn_sig_cap,
-                                    g_fn_sig_count + 1, sizeof(FnSig));
+    g_fn_sigs = (FnSig *)grow_array(g_fn_sigs, &g_fn_sig_cap, g_fn_sig_count + 1, sizeof(FnSig));
     FnSig *sig = &g_fn_sigs[g_fn_sig_count++];
     memset(sig, 0, sizeof(*sig));
     sig->ret_type = ret_type;
@@ -1263,8 +1292,7 @@ int fn_sig_register(VarType ret_type, const char *ret_struct_name,
     for (int i = 0; i < param_count; i++) {
         sig->param_types[i] = param_types[i];
         sig->param_struct_names[i] =
-            (param_struct_names && param_struct_names[i])
-                ? strdup(param_struct_names[i]) : NULL;
+            (param_struct_names && param_struct_names[i]) ? strdup(param_struct_names[i]) : NULL;
     }
     return g_fn_sig_count - 1;
 }
@@ -1290,8 +1318,7 @@ ASTNode *ast_new_field_assign(ASTNode *object, const char *field, ASTNode *value
     return node;
 }
 
-ASTNode *ast_new_method_call(ASTNode *receiver, const char *name,
-                             ASTNode **args, int arg_count) {
+ASTNode *ast_new_method_call(ASTNode *receiver, const char *name, ASTNode **args, int arg_count) {
     ASTNode *node = ast_alloc(AST_METHOD_CALL);
     node->receiver = receiver;
     node->call_name = safe_strdup(name);
@@ -1300,8 +1327,7 @@ ASTNode *ast_new_method_call(ASTNode *receiver, const char *name,
     return node;
 }
 
-ASTNode *ast_new_new(const char *class_name, ASTNode **args, int arg_count,
-                     int has_parens) {
+ASTNode *ast_new_new(const char *class_name, ASTNode **args, int arg_count, int has_parens) {
     ASTNode *node = ast_alloc(AST_NEW);
     node->new_class_name = safe_strdup(class_name);
     node->new_args = args;
@@ -1325,273 +1351,275 @@ void ast_add_stmt(ASTNode *block, ASTNode *stmt) {
 }
 
 void ast_free(ASTNode *node) {
-    if (!node) return;
+    if (!node)
+        return;
 
     int i;
     switch (node->type) {
-        case AST_IMPORT:
-        case AST_USE:
-            free(node->value);
-            free(node->import_alias);
-            break;
+    case AST_IMPORT:
+    case AST_USE:
+        free(node->value);
+        free(node->import_alias);
+        break;
 
-        case AST_PROGRAM:
-            free(node->module_name);
-            for (i = 0; i < node->stmt_count; i++) {
-                ast_free(node->stmts[i]);
-            }
-            free(node->stmts);
-            break;
+    case AST_PROGRAM:
+        free(node->module_name);
+        for (i = 0; i < node->stmt_count; i++) {
+            ast_free(node->stmts[i]);
+        }
+        free(node->stmts);
+        break;
 
-        case AST_BLOCK:
-            for (i = 0; i < node->stmt_count; i++) {
-                ast_free(node->stmts[i]);
-            }
-            free(node->stmts);
-            break;
+    case AST_BLOCK:
+        for (i = 0; i < node->stmt_count; i++) {
+            ast_free(node->stmts[i]);
+        }
+        free(node->stmts);
+        break;
 
-        case AST_EXTERN_DECL:
-            free(node->func_name);
-            free(node->ret_struct_name);
-            for (i = 0; i < node->param_count; i++) {
-                ast_free(node->params[i]);
-            }
-            if (node->param_struct_names) {
-                for (i = 0; i < node->param_count; i++)
-                    free(node->param_struct_names[i]);
-                free(node->param_struct_names);
-            }
-            free(node->params);
-            free(node->param_types);
-            free(node->is_array_param);
-            break;
-
-        case AST_FUNC_DEF:
-            free(node->func_name);
-            free(node->owner_class);
-            free(node->ret_struct_name);
-            for (i = 0; i < node->param_count; i++) {
-                ast_free(node->params[i]);
-            }
-            if (node->param_struct_names) {
-                for (i = 0; i < node->param_count; i++)
-                    free(node->param_struct_names[i]);
-                free(node->param_struct_names);
-            }
-            free(node->params);
-            free(node->param_types);
-            free(node->is_array_param);
-            ast_free(node->func_body);
-            if (node->func_type_params) {
-                for (i = 0; i < node->func_type_param_count; i++)
-                    free(node->func_type_params[i]);
-                free(node->func_type_params);
-            }
-            break;
-
-        case AST_VAR_DECL:
-            free(node->var_name);
-            free(node->var_struct_name);
-            ast_free(node->var_init);
-            break;
-
-        case AST_ARRAY_DECL:
-            free(node->array_name);
-            break;
-
-        case AST_ASSIGN:
-            free(node->assign_name);
-            ast_free(node->assign_expr);
-            break;
-
-        case AST_ARRAY_ASSIGN:
-            free(node->array_assign_name);
-            ast_free(node->array_index);
-            ast_free(node->array_assign_expr);
-            break;
-
-        case AST_DEREF_ASSIGN:
-            ast_free(node->deref_target);
-            ast_free(node->deref_value);
-            break;
-
-        case AST_STRUCT_DECL:
-            free(node->struct_name);
-            free(node->base_name);
-            for (i = 0; i < node->field_count; i++) {
-                free(node->field_names[i]);
-                free(node->field_struct_names[i]);
-            }
-            free(node->field_names);
-            free(node->field_types);
-            free(node->field_struct_names);
-            for (i = 0; i < node->method_count; i++) {
-                ast_free(node->methods[i]);
-            }
-            free(node->methods);
-            break;
-
-        case AST_ENUM_DECL:
-            free(node->enum_name);
-            for (i = 0; i < node->enum_variant_count; i++) {
-                free(node->enum_variant_names[i]);
-                if (node->enum_variant_payload_struct_names &&
-                    node->enum_variant_payload_struct_names[i]) {
-                    int pc = node->enum_variant_payload_counts ? node->enum_variant_payload_counts[i] : 0;
-                    for (int k = 0; k < pc; k++)
-                        free(node->enum_variant_payload_struct_names[i][k]);
-                    free(node->enum_variant_payload_struct_names[i]);
-                }
-                if (node->enum_variant_payload_types)
-                    free(node->enum_variant_payload_types[i]);
-            }
-            free(node->enum_variant_names);
-            free(node->enum_variant_values);
-            for (i = 0; i < node->enum_type_param_count; i++)
-                free(node->enum_type_params[i]);
-            free(node->enum_type_params);
-            free(node->enum_variant_payload_types);
-            free(node->enum_variant_payload_struct_names);
-            free(node->enum_variant_payload_counts);
-            break;
-
-        case AST_ENUM_VARIANT:
-            free(node->enum_name);
-            free(node->value);
-            for (i = 0; i < node->arg_count; i++)
-                ast_free(node->args[i]);
-            free(node->args);
-            break;
-
-        case AST_FIELD_ACCESS:
-            ast_free(node->field_object);
-            free(node->field_name);
-            break;
-
-        case AST_FIELD_ASSIGN:
-            ast_free(node->field_object);
-            free(node->field_name);
-            ast_free(node->field_value);
-            break;
-
-        case AST_METHOD_CALL:
-            ast_free(node->receiver);
-            free(node->call_name);
-            for (i = 0; i < node->arg_count; i++) {
-                ast_free(node->args[i]);
-            }
-            free(node->args);
-            break;
-
-        case AST_NEW:
-            free(node->new_class_name);
-            for (i = 0; i < node->new_arg_count; i++) {
-                ast_free(node->new_args[i]);
-            }
-            free(node->new_args);
-            break;
-
-        case AST_DELETE:
-            ast_free(node->expr);
-            break;
-
-        case AST_IF:
-            ast_free(node->if_cond);
-            ast_free(node->if_body);
-            ast_free(node->else_body);
-            break;
-
-        case AST_WHILE:
-            ast_free(node->while_cond);
-            ast_free(node->while_body);
-            break;
-
-        case AST_MATCH:
-            ast_free(node->expr);
-            for (i = 0; i < node->match_arm_count; i++)
-                ast_free(node->match_arms[i]);
-            free(node->match_arms);
-            break;
-
-        case AST_MATCH_ARM:
-            free(node->value);
+    case AST_EXTERN_DECL:
+        free(node->func_name);
+        free(node->ret_struct_name);
+        for (i = 0; i < node->param_count; i++) {
+            ast_free(node->params[i]);
+        }
+        if (node->param_struct_names) {
             for (i = 0; i < node->param_count; i++)
-                ast_free(node->params[i]);
-            free(node->params);
-            ast_free(node->expr);
-            break;
+                free(node->param_struct_names[i]);
+            free(node->param_struct_names);
+        }
+        free(node->params);
+        free(node->param_types);
+        free(node->is_array_param);
+        break;
 
-        case AST_QUESTION:
-            ast_free(node->expr);
-            break;
+    case AST_FUNC_DEF:
+        free(node->func_name);
+        free(node->owner_class);
+        free(node->ret_struct_name);
+        for (i = 0; i < node->param_count; i++) {
+            ast_free(node->params[i]);
+        }
+        if (node->param_struct_names) {
+            for (i = 0; i < node->param_count; i++)
+                free(node->param_struct_names[i]);
+            free(node->param_struct_names);
+        }
+        free(node->params);
+        free(node->param_types);
+        free(node->is_array_param);
+        ast_free(node->func_body);
+        if (node->func_type_params) {
+            for (i = 0; i < node->func_type_param_count; i++)
+                free(node->func_type_params[i]);
+            free(node->func_type_params);
+        }
+        break;
 
-        case AST_RETURN:
-        case AST_EXPR_STMT:
-        case AST_DEFER:
-        case AST_CAST:
-            ast_free(node->expr);
-            break;
+    case AST_VAR_DECL:
+        free(node->var_name);
+        free(node->var_struct_name);
+        ast_free(node->var_init);
+        break;
 
-        case AST_SIZEOF:
-        case AST_ALIGNOF:
-            free(node->var_struct_name);
-            break;
+    case AST_ARRAY_DECL:
+        free(node->array_name);
+        break;
 
-        case AST_OFFSETOF:
-            free(node->var_struct_name);
-            free(node->field_name);
-            break;
+    case AST_ASSIGN:
+        free(node->assign_name);
+        ast_free(node->assign_expr);
+        break;
 
-        case AST_STATIC_ASSERT:
-            ast_free(node->expr);
-            break;
+    case AST_ARRAY_ASSIGN:
+        free(node->array_assign_name);
+        ast_free(node->array_index);
+        ast_free(node->array_assign_expr);
+        break;
 
-        case AST_BINARY:
-            free(node->binary_op);
-            ast_free(node->left);
-            ast_free(node->right);
-            break;
+    case AST_DEREF_ASSIGN:
+        ast_free(node->deref_target);
+        ast_free(node->deref_value);
+        break;
 
-        case AST_UNARY:
-            free(node->unary_op);
-            ast_free(node->unary_expr);
-            break;
+    case AST_STRUCT_DECL:
+        free(node->struct_name);
+        free(node->base_name);
+        for (i = 0; i < node->field_count; i++) {
+            free(node->field_names[i]);
+            free(node->field_struct_names[i]);
+        }
+        free(node->field_names);
+        free(node->field_types);
+        free(node->field_struct_names);
+        for (i = 0; i < node->method_count; i++) {
+            ast_free(node->methods[i]);
+        }
+        free(node->methods);
+        break;
 
-        case AST_NUMBER:
-        case AST_FLOAT:
-        case AST_IDENT:
-        case AST_STRING:
-        case AST_NULL:
-        case AST_ASM:
-            free(node->value);
-            break;
-
-        case AST_ARRAY_ACCESS:
-            free(node->array_access_name);
-            ast_free(node->array_access_index);
-            break;
-
-        case AST_FUNC_CALL:
-            free(node->call_name);
-            for (i = 0; i < node->arg_count; i++) {
-                ast_free(node->args[i]);
+    case AST_ENUM_DECL:
+        free(node->enum_name);
+        for (i = 0; i < node->enum_variant_count; i++) {
+            free(node->enum_variant_names[i]);
+            if (node->enum_variant_payload_struct_names &&
+                node->enum_variant_payload_struct_names[i]) {
+                int pc =
+                    node->enum_variant_payload_counts ? node->enum_variant_payload_counts[i] : 0;
+                for (int k = 0; k < pc; k++)
+                    free(node->enum_variant_payload_struct_names[i][k]);
+                free(node->enum_variant_payload_struct_names[i]);
             }
-            free(node->args);
-            break;
+            if (node->enum_variant_payload_types)
+                free(node->enum_variant_payload_types[i]);
+        }
+        free(node->enum_variant_names);
+        free(node->enum_variant_values);
+        for (i = 0; i < node->enum_type_param_count; i++)
+            free(node->enum_type_params[i]);
+        free(node->enum_type_params);
+        free(node->enum_variant_payload_types);
+        free(node->enum_variant_payload_struct_names);
+        free(node->enum_variant_payload_counts);
+        break;
 
-        case AST_TYPE_DECL:
-            free(node->type_decl_name);
-            if (node->type_params) {
-                for (i = 0; i < node->type_param_count; i++)
-                    free(node->type_params[i]);
-                free(node->type_params);
-            }
-            ast_free(node->type_body);
-            free(node->alias_target_struct);
-            break;
+    case AST_ENUM_VARIANT:
+        free(node->enum_name);
+        free(node->value);
+        for (i = 0; i < node->arg_count; i++)
+            ast_free(node->args[i]);
+        free(node->args);
+        break;
 
-        default:
-            break;
+    case AST_FIELD_ACCESS:
+        ast_free(node->field_object);
+        free(node->field_name);
+        break;
+
+    case AST_FIELD_ASSIGN:
+        ast_free(node->field_object);
+        free(node->field_name);
+        ast_free(node->field_value);
+        break;
+
+    case AST_METHOD_CALL:
+        ast_free(node->receiver);
+        free(node->call_name);
+        for (i = 0; i < node->arg_count; i++) {
+            ast_free(node->args[i]);
+        }
+        free(node->args);
+        break;
+
+    case AST_NEW:
+        free(node->new_class_name);
+        for (i = 0; i < node->new_arg_count; i++) {
+            ast_free(node->new_args[i]);
+        }
+        free(node->new_args);
+        break;
+
+    case AST_DELETE:
+        ast_free(node->expr);
+        break;
+
+    case AST_IF:
+        ast_free(node->if_cond);
+        ast_free(node->if_body);
+        ast_free(node->else_body);
+        break;
+
+    case AST_WHILE:
+        ast_free(node->while_cond);
+        ast_free(node->while_body);
+        break;
+
+    case AST_MATCH:
+        ast_free(node->expr);
+        for (i = 0; i < node->match_arm_count; i++)
+            ast_free(node->match_arms[i]);
+        free(node->match_arms);
+        break;
+
+    case AST_MATCH_ARM:
+        free(node->value);
+        for (i = 0; i < node->param_count; i++)
+            ast_free(node->params[i]);
+        free(node->params);
+        ast_free(node->expr);
+        break;
+
+    case AST_QUESTION:
+        ast_free(node->expr);
+        break;
+
+    case AST_RETURN:
+    case AST_EXPR_STMT:
+    case AST_DEFER:
+    case AST_CAST:
+        ast_free(node->expr);
+        break;
+
+    case AST_SIZEOF:
+    case AST_ALIGNOF:
+        free(node->var_struct_name);
+        break;
+
+    case AST_OFFSETOF:
+        free(node->var_struct_name);
+        free(node->field_name);
+        break;
+
+    case AST_STATIC_ASSERT:
+        ast_free(node->expr);
+        break;
+
+    case AST_BINARY:
+        free(node->binary_op);
+        ast_free(node->left);
+        ast_free(node->right);
+        break;
+
+    case AST_UNARY:
+        free(node->unary_op);
+        ast_free(node->unary_expr);
+        break;
+
+    case AST_NUMBER:
+    case AST_FLOAT:
+    case AST_IDENT:
+    case AST_STRING:
+    case AST_NULL:
+    case AST_ASM:
+        free(node->value);
+        break;
+
+    case AST_ARRAY_ACCESS:
+        free(node->array_access_name);
+        ast_free(node->array_access_index);
+        break;
+
+    case AST_FUNC_CALL:
+        free(node->call_name);
+        for (i = 0; i < node->arg_count; i++) {
+            ast_free(node->args[i]);
+        }
+        free(node->args);
+        break;
+
+    case AST_TYPE_DECL:
+        free(node->type_decl_name);
+        if (node->type_params) {
+            for (i = 0; i < node->type_param_count; i++)
+                free(node->type_params[i]);
+            free(node->type_params);
+        }
+        ast_free(node->type_body);
+        free(node->alias_target_struct);
+        break;
+
+    default:
+        break;
     }
 
     free(node);
@@ -1678,8 +1706,8 @@ void type_alias_register(ASTNode *decl) {
             if (identity) {
                 for (int k = 0; k < decl->type_param_count; k++)
                     identity[k].type = type_make_param(k);
-                def->template_struct = ast_clone_subst(decl->type_body, identity,
-                                                       decl->type_param_count);
+                def->template_struct =
+                    ast_clone_subst(decl->type_body, identity, decl->type_param_count);
                 free(identity);
             }
         } else {
@@ -1808,603 +1836,622 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
 
     int i;
     switch (node->type) {
-        case AST_IMPORT:
-        case AST_USE:
-            n->value = safe_strdup(node->value);
-            n->import_alias = node->import_alias ? strdup(node->import_alias) : NULL;
-            break;
+    case AST_IMPORT:
+    case AST_USE:
+        n->value = safe_strdup(node->value);
+        n->import_alias = node->import_alias ? strdup(node->import_alias) : NULL;
+        break;
 
-        case AST_PROGRAM:
-            n->module_name = node->module_name ? strdup(node->module_name) : NULL;
-            n->module_line = node->module_line;
-            n->stmt_count = node->stmt_count;
-            n->stmt_cap = node->stmt_count;
-            n->stmts = (ASTNode **)malloc(sizeof(ASTNode *) * (node->stmt_count ? node->stmt_count : 1));
-            for (i = 0; i < node->stmt_count; i++)
-                n->stmts[i] = ast_clone_subst(node->stmts[i], args, argc);
-            break;
+    case AST_PROGRAM:
+        n->module_name = node->module_name ? strdup(node->module_name) : NULL;
+        n->module_line = node->module_line;
+        n->stmt_count = node->stmt_count;
+        n->stmt_cap = node->stmt_count;
+        n->stmts =
+            (ASTNode **)malloc(sizeof(ASTNode *) * (node->stmt_count ? node->stmt_count : 1));
+        for (i = 0; i < node->stmt_count; i++)
+            n->stmts[i] = ast_clone_subst(node->stmts[i], args, argc);
+        break;
 
-        case AST_BLOCK:
-            n->stmt_count = node->stmt_count;
-            n->stmt_cap = node->stmt_count;
-            n->stmts = (ASTNode **)malloc(sizeof(ASTNode *) * (node->stmt_count ? node->stmt_count : 1));
-            for (i = 0; i < node->stmt_count; i++)
-                n->stmts[i] = ast_clone_subst(node->stmts[i], args, argc);
-            break;
+    case AST_BLOCK:
+        n->stmt_count = node->stmt_count;
+        n->stmt_cap = node->stmt_count;
+        n->stmts =
+            (ASTNode **)malloc(sizeof(ASTNode *) * (node->stmt_count ? node->stmt_count : 1));
+        for (i = 0; i < node->stmt_count; i++)
+            n->stmts[i] = ast_clone_subst(node->stmts[i], args, argc);
+        break;
 
-        case AST_EXTERN_DECL:
-            n->func_name = safe_strdup(node->func_name);
-            n->func_ret_type = subst_var_type(node->func_ret_type, args, argc);
-            n->ret_struct_name = subst_struct_name(node->func_ret_type, node->ret_struct_name, args, argc);
-            n->param_count = node->param_count;
-            n->is_extern_decl = node->is_extern_decl;
-            n->params = (ASTNode **)malloc(sizeof(ASTNode *) * (node->param_count ? node->param_count : 1));
-            for (i = 0; i < node->param_count; i++)
-                n->params[i] = ast_clone_subst(node->params[i], args, argc);
-            if (node->param_count) {
-                n->param_types = (VarType *)malloc(sizeof(VarType) * node->param_count);
-                n->param_struct_names = (char **)calloc(node->param_count, sizeof(char *));
-                n->is_array_param = (int *)malloc(sizeof(int) * node->param_count);
-                for (i = 0; i < node->param_count; i++) {
-                    n->param_types[i] = subst_var_type(node->param_types[i], args, argc);
-                    n->param_struct_names[i] = subst_struct_name(node->param_types[i],
-                                                                 node->param_struct_names[i], args, argc);
-                    n->is_array_param[i] = node->is_array_param[i];
-                }
+    case AST_EXTERN_DECL:
+        n->func_name = safe_strdup(node->func_name);
+        n->func_ret_type = subst_var_type(node->func_ret_type, args, argc);
+        n->ret_struct_name =
+            subst_struct_name(node->func_ret_type, node->ret_struct_name, args, argc);
+        n->param_count = node->param_count;
+        n->is_extern_decl = node->is_extern_decl;
+        n->params =
+            (ASTNode **)malloc(sizeof(ASTNode *) * (node->param_count ? node->param_count : 1));
+        for (i = 0; i < node->param_count; i++)
+            n->params[i] = ast_clone_subst(node->params[i], args, argc);
+        if (node->param_count) {
+            n->param_types = (VarType *)malloc(sizeof(VarType) * node->param_count);
+            n->param_struct_names = (char **)calloc(node->param_count, sizeof(char *));
+            n->is_array_param = (int *)malloc(sizeof(int) * node->param_count);
+            for (i = 0; i < node->param_count; i++) {
+                n->param_types[i] = subst_var_type(node->param_types[i], args, argc);
+                n->param_struct_names[i] = subst_struct_name(
+                    node->param_types[i], node->param_struct_names[i], args, argc);
+                n->is_array_param[i] = node->is_array_param[i];
             }
-            break;
+        }
+        break;
 
-        case AST_FUNC_DEF:
-            n->func_name = safe_strdup(node->func_name);
-            n->owner_class = node->owner_class ? strdup(node->owner_class) : NULL;
-            n->func_ret_type = subst_var_type(node->func_ret_type, args, argc);
-            n->ret_struct_name = subst_struct_name(node->func_ret_type, node->ret_struct_name, args, argc);
-            n->param_count = node->param_count;
-            n->params = (ASTNode **)malloc(sizeof(ASTNode *) * (node->param_count ? node->param_count : 1));
-            for (i = 0; i < node->param_count; i++)
-                n->params[i] = ast_clone_subst(node->params[i], args, argc);
-            if (node->param_count) {
-                n->param_types = (VarType *)malloc(sizeof(VarType) * node->param_count);
-                n->param_struct_names = (char **)calloc(node->param_count, sizeof(char *));
-                n->is_array_param = (int *)malloc(sizeof(int) * node->param_count);
-                for (i = 0; i < node->param_count; i++) {
-                    n->param_types[i] = subst_var_type(node->param_types[i], args, argc);
-                    n->param_struct_names[i] = subst_struct_name(node->param_types[i],
-                                                                 node->param_struct_names[i], args, argc);
-                    n->is_array_param[i] = node->is_array_param[i];
-                }
+    case AST_FUNC_DEF:
+        n->func_name = safe_strdup(node->func_name);
+        n->owner_class = node->owner_class ? strdup(node->owner_class) : NULL;
+        n->func_ret_type = subst_var_type(node->func_ret_type, args, argc);
+        n->ret_struct_name =
+            subst_struct_name(node->func_ret_type, node->ret_struct_name, args, argc);
+        n->param_count = node->param_count;
+        n->params =
+            (ASTNode **)malloc(sizeof(ASTNode *) * (node->param_count ? node->param_count : 1));
+        for (i = 0; i < node->param_count; i++)
+            n->params[i] = ast_clone_subst(node->params[i], args, argc);
+        if (node->param_count) {
+            n->param_types = (VarType *)malloc(sizeof(VarType) * node->param_count);
+            n->param_struct_names = (char **)calloc(node->param_count, sizeof(char *));
+            n->is_array_param = (int *)malloc(sizeof(int) * node->param_count);
+            for (i = 0; i < node->param_count; i++) {
+                n->param_types[i] = subst_var_type(node->param_types[i], args, argc);
+                n->param_struct_names[i] = subst_struct_name(
+                    node->param_types[i], node->param_struct_names[i], args, argc);
+                n->is_array_param[i] = node->is_array_param[i];
             }
-            n->func_body = ast_clone_subst(node->func_body, args, argc);
-            if (node->func_type_param_count > 0) {
-                n->func_type_param_count = node->func_type_param_count;
-                n->func_type_params = (char **)malloc(sizeof(char *) * node->func_type_param_count);
-                for (i = 0; i < node->func_type_param_count; i++)
-                    n->func_type_params[i] = strdup(node->func_type_params[i]);
-            }
-            break;
+        }
+        n->func_body = ast_clone_subst(node->func_body, args, argc);
+        if (node->func_type_param_count > 0) {
+            n->func_type_param_count = node->func_type_param_count;
+            n->func_type_params = (char **)malloc(sizeof(char *) * node->func_type_param_count);
+            for (i = 0; i < node->func_type_param_count; i++)
+                n->func_type_params[i] = strdup(node->func_type_params[i]);
+        }
+        break;
 
-        case AST_VAR_DECL:
-            n->var_name = safe_strdup(node->var_name);
-            n->var_init = ast_clone_subst(node->var_init, args, argc);
-            n->var_struct_name = subst_struct_name(node->var_type, node->var_struct_name, args, argc);
-            break;
+    case AST_VAR_DECL:
+        n->var_name = safe_strdup(node->var_name);
+        n->var_init = ast_clone_subst(node->var_init, args, argc);
+        n->var_struct_name = subst_struct_name(node->var_type, node->var_struct_name, args, argc);
+        break;
 
-        case AST_ARRAY_DECL:
-            n->array_name = safe_strdup(node->array_name);
-            n->array_size = node->array_size;
-            n->var_struct_name = subst_struct_name(node->var_type, node->var_struct_name, args, argc);
-            break;
+    case AST_ARRAY_DECL:
+        n->array_name = safe_strdup(node->array_name);
+        n->array_size = node->array_size;
+        n->var_struct_name = subst_struct_name(node->var_type, node->var_struct_name, args, argc);
+        break;
 
-        case AST_ASSIGN:
-            n->assign_name = safe_strdup(node->assign_name);
-            n->assign_expr = ast_clone_subst(node->assign_expr, args, argc);
-            break;
+    case AST_ASSIGN:
+        n->assign_name = safe_strdup(node->assign_name);
+        n->assign_expr = ast_clone_subst(node->assign_expr, args, argc);
+        break;
 
-        case AST_ARRAY_ASSIGN:
-            n->array_assign_name = safe_strdup(node->array_assign_name);
-            n->array_index = ast_clone_subst(node->array_index, args, argc);
-            n->array_assign_expr = ast_clone_subst(node->array_assign_expr, args, argc);
-            break;
+    case AST_ARRAY_ASSIGN:
+        n->array_assign_name = safe_strdup(node->array_assign_name);
+        n->array_index = ast_clone_subst(node->array_index, args, argc);
+        n->array_assign_expr = ast_clone_subst(node->array_assign_expr, args, argc);
+        break;
 
-        case AST_DEREF_ASSIGN:
-            n->deref_target = ast_clone_subst(node->deref_target, args, argc);
-            n->deref_value = ast_clone_subst(node->deref_value, args, argc);
-            break;
+    case AST_DEREF_ASSIGN:
+        n->deref_target = ast_clone_subst(node->deref_target, args, argc);
+        n->deref_value = ast_clone_subst(node->deref_value, args, argc);
+        break;
 
-        case AST_STRUCT_DECL:
-            n->struct_name = safe_strdup(node->struct_name);
-            n->base_name = node->base_name ? strdup(node->base_name) : NULL;
-            n->is_class = node->is_class;
-            n->field_count = node->field_count;
-            n->struct_size = node->struct_size;
-            n->field_names = (char **)malloc(sizeof(char *) * (node->field_count ? node->field_count : 1));
-            n->field_types = (VarType *)malloc(sizeof(VarType) * (node->field_count ? node->field_count : 1));
-            n->field_struct_names = (char **)calloc(node->field_count ? node->field_count : 1, sizeof(char *));
-            for (i = 0; i < node->field_count; i++) {
-                n->field_names[i] = strdup(node->field_names[i]);
-                n->field_types[i] = subst_var_type(node->field_types[i], args, argc);
-                n->field_struct_names[i] = subst_struct_name(node->field_types[i],
-                                                             node->field_struct_names[i], args, argc);
-            }
-            n->method_count = node->method_count;
-            n->methods = (ASTNode **)malloc(sizeof(ASTNode *) * (node->method_count ? node->method_count : 1));
-            for (i = 0; i < node->method_count; i++)
-                n->methods[i] = ast_clone_subst(node->methods[i], args, argc);
-            break;
+    case AST_STRUCT_DECL:
+        n->struct_name = safe_strdup(node->struct_name);
+        n->base_name = node->base_name ? strdup(node->base_name) : NULL;
+        n->is_class = node->is_class;
+        n->field_count = node->field_count;
+        n->struct_size = node->struct_size;
+        n->field_names =
+            (char **)malloc(sizeof(char *) * (node->field_count ? node->field_count : 1));
+        n->field_types =
+            (VarType *)malloc(sizeof(VarType) * (node->field_count ? node->field_count : 1));
+        n->field_struct_names =
+            (char **)calloc(node->field_count ? node->field_count : 1, sizeof(char *));
+        for (i = 0; i < node->field_count; i++) {
+            n->field_names[i] = strdup(node->field_names[i]);
+            n->field_types[i] = subst_var_type(node->field_types[i], args, argc);
+            n->field_struct_names[i] =
+                subst_struct_name(node->field_types[i], node->field_struct_names[i], args, argc);
+        }
+        n->method_count = node->method_count;
+        n->methods =
+            (ASTNode **)malloc(sizeof(ASTNode *) * (node->method_count ? node->method_count : 1));
+        for (i = 0; i < node->method_count; i++)
+            n->methods[i] = ast_clone_subst(node->methods[i], args, argc);
+        break;
 
-        case AST_ENUM_DECL:
-            n->enum_name = safe_strdup(node->enum_name);
-            n->enum_variant_count = node->enum_variant_count;
-            n->enum_variant_names = (char **)malloc(sizeof(char *) * (node->enum_variant_count ? node->enum_variant_count : 1));
-            n->enum_variant_values = (int *)malloc(sizeof(int) * (node->enum_variant_count ? node->enum_variant_count : 1));
+    case AST_ENUM_DECL:
+        n->enum_name = safe_strdup(node->enum_name);
+        n->enum_variant_count = node->enum_variant_count;
+        n->enum_variant_names = (char **)malloc(
+            sizeof(char *) * (node->enum_variant_count ? node->enum_variant_count : 1));
+        n->enum_variant_values =
+            (int *)malloc(sizeof(int) * (node->enum_variant_count ? node->enum_variant_count : 1));
+        for (i = 0; i < node->enum_variant_count; i++) {
+            n->enum_variant_names[i] = strdup(node->enum_variant_names[i]);
+            n->enum_variant_values[i] = node->enum_variant_values[i];
+        }
+        if (node->enum_type_param_count > 0) {
+            n->enum_type_param_count = node->enum_type_param_count;
+            n->enum_type_params = (char **)malloc(sizeof(char *) * node->enum_type_param_count);
+            for (i = 0; i < node->enum_type_param_count; i++)
+                n->enum_type_params[i] = strdup(node->enum_type_params[i]);
+        }
+        if (node->enum_variant_payload_counts) {
+            n->enum_variant_payload_counts = (int *)malloc(
+                sizeof(int) * (node->enum_variant_count ? node->enum_variant_count : 1));
+            n->enum_variant_payload_types = (VarType **)calloc(
+                node->enum_variant_count ? node->enum_variant_count : 1, sizeof(VarType *));
+            n->enum_variant_payload_struct_names = (char ***)calloc(
+                node->enum_variant_count ? node->enum_variant_count : 1, sizeof(char **));
             for (i = 0; i < node->enum_variant_count; i++) {
-                n->enum_variant_names[i] = strdup(node->enum_variant_names[i]);
-                n->enum_variant_values[i] = node->enum_variant_values[i];
-            }
-            if (node->enum_type_param_count > 0) {
-                n->enum_type_param_count = node->enum_type_param_count;
-                n->enum_type_params = (char **)malloc(sizeof(char *) * node->enum_type_param_count);
-                for (i = 0; i < node->enum_type_param_count; i++)
-                    n->enum_type_params[i] = strdup(node->enum_type_params[i]);
-            }
-            if (node->enum_variant_payload_counts) {
-                n->enum_variant_payload_counts = (int *)malloc(sizeof(int) * (node->enum_variant_count ? node->enum_variant_count : 1));
-                n->enum_variant_payload_types = (VarType **)calloc(node->enum_variant_count ? node->enum_variant_count : 1, sizeof(VarType *));
-                n->enum_variant_payload_struct_names = (char ***)calloc(node->enum_variant_count ? node->enum_variant_count : 1, sizeof(char **));
-                for (i = 0; i < node->enum_variant_count; i++) {
-                    int pc = node->enum_variant_payload_counts[i];
-                    n->enum_variant_payload_counts[i] = pc;
-                    if (pc > 0) {
-                        n->enum_variant_payload_types[i] = (VarType *)malloc(sizeof(VarType) * pc);
-                        n->enum_variant_payload_struct_names[i] = (char **)calloc(pc, sizeof(char *));
-                        for (int j = 0; j < pc; j++) {
-                            VarType pt = node->enum_variant_payload_types[i][j];
-                            const char *ps = (node->enum_variant_payload_struct_names &&
-                                              node->enum_variant_payload_struct_names[i])
-                                ? node->enum_variant_payload_struct_names[i][j] : NULL;
-                            n->enum_variant_payload_types[i][j] = subst_var_type(pt, args, argc);
-                            n->enum_variant_payload_struct_names[i][j] = subst_struct_name(pt, ps, args, argc);
-                        }
+                int pc = node->enum_variant_payload_counts[i];
+                n->enum_variant_payload_counts[i] = pc;
+                if (pc > 0) {
+                    n->enum_variant_payload_types[i] = (VarType *)malloc(sizeof(VarType) * pc);
+                    n->enum_variant_payload_struct_names[i] = (char **)calloc(pc, sizeof(char *));
+                    for (int j = 0; j < pc; j++) {
+                        VarType pt = node->enum_variant_payload_types[i][j];
+                        const char *ps = (node->enum_variant_payload_struct_names &&
+                                          node->enum_variant_payload_struct_names[i])
+                                             ? node->enum_variant_payload_struct_names[i][j]
+                                             : NULL;
+                        n->enum_variant_payload_types[i][j] = subst_var_type(pt, args, argc);
+                        n->enum_variant_payload_struct_names[i][j] =
+                            subst_struct_name(pt, ps, args, argc);
                     }
                 }
             }
-            break;
+        }
+        break;
 
-        case AST_ENUM_VARIANT:
-            n->enum_name = safe_strdup(node->enum_name);
-            n->value = safe_strdup(node->value);
-            if (node->arg_count > 0) {
-                n->arg_count = node->arg_count;
-                n->args = (ASTNode **)malloc(sizeof(ASTNode *) * node->arg_count);
-                for (i = 0; i < node->arg_count; i++)
-                    n->args[i] = ast_clone_subst(node->args[i], args, argc);
-            }
-            break;
-
-        case AST_FIELD_ACCESS:
-            n->field_object = ast_clone_subst(node->field_object, args, argc);
-            n->field_name = safe_strdup(node->field_name);
-            break;
-
-        case AST_FIELD_ASSIGN:
-            n->field_object = ast_clone_subst(node->field_object, args, argc);
-            n->field_name = safe_strdup(node->field_name);
-            n->field_value = ast_clone_subst(node->field_value, args, argc);
-            break;
-
-        case AST_METHOD_CALL:
-            n->receiver = ast_clone_subst(node->receiver, args, argc);
-            n->call_name = safe_strdup(node->call_name);
+    case AST_ENUM_VARIANT:
+        n->enum_name = safe_strdup(node->enum_name);
+        n->value = safe_strdup(node->value);
+        if (node->arg_count > 0) {
             n->arg_count = node->arg_count;
-            n->args = (ASTNode **)malloc(sizeof(ASTNode *) * (node->arg_count ? node->arg_count : 1));
+            n->args = (ASTNode **)malloc(sizeof(ASTNode *) * node->arg_count);
             for (i = 0; i < node->arg_count; i++)
                 n->args[i] = ast_clone_subst(node->args[i], args, argc);
-            break;
+        }
+        break;
 
-        case AST_NEW:
-            n->new_class_name = safe_strdup(node->new_class_name);
-            n->new_arg_count = node->new_arg_count;
-            n->new_has_parens = node->new_has_parens;
-            n->new_args = (ASTNode **)malloc(sizeof(ASTNode *) * (node->new_arg_count ? node->new_arg_count : 1));
-            for (i = 0; i < node->new_arg_count; i++)
-                n->new_args[i] = ast_clone_subst(node->new_args[i], args, argc);
-            break;
+    case AST_FIELD_ACCESS:
+        n->field_object = ast_clone_subst(node->field_object, args, argc);
+        n->field_name = safe_strdup(node->field_name);
+        break;
 
-        case AST_DELETE:
-            n->expr = ast_clone_subst(node->expr, args, argc);
-            break;
+    case AST_FIELD_ASSIGN:
+        n->field_object = ast_clone_subst(node->field_object, args, argc);
+        n->field_name = safe_strdup(node->field_name);
+        n->field_value = ast_clone_subst(node->field_value, args, argc);
+        break;
 
-        case AST_IF:
-            n->if_cond = ast_clone_subst(node->if_cond, args, argc);
-            n->if_body = ast_clone_subst(node->if_body, args, argc);
-            n->else_body = ast_clone_subst(node->else_body, args, argc);
-            break;
+    case AST_METHOD_CALL:
+        n->receiver = ast_clone_subst(node->receiver, args, argc);
+        n->call_name = safe_strdup(node->call_name);
+        n->arg_count = node->arg_count;
+        n->args = (ASTNode **)malloc(sizeof(ASTNode *) * (node->arg_count ? node->arg_count : 1));
+        for (i = 0; i < node->arg_count; i++)
+            n->args[i] = ast_clone_subst(node->args[i], args, argc);
+        break;
 
-        case AST_WHILE:
-            n->while_cond = ast_clone_subst(node->while_cond, args, argc);
-            n->while_body = ast_clone_subst(node->while_body, args, argc);
-            break;
+    case AST_NEW:
+        n->new_class_name = safe_strdup(node->new_class_name);
+        n->new_arg_count = node->new_arg_count;
+        n->new_has_parens = node->new_has_parens;
+        n->new_args =
+            (ASTNode **)malloc(sizeof(ASTNode *) * (node->new_arg_count ? node->new_arg_count : 1));
+        for (i = 0; i < node->new_arg_count; i++)
+            n->new_args[i] = ast_clone_subst(node->new_args[i], args, argc);
+        break;
 
-        case AST_MATCH:
-            n->expr = ast_clone_subst(node->expr, args, argc);
-            n->var_type = node->var_type;
-            n->match_arm_count = node->match_arm_count;
-            if (node->match_arm_count > 0) {
-                n->match_arms = (ASTNode **)malloc(sizeof(ASTNode *) * node->match_arm_count);
-                for (i = 0; i < node->match_arm_count; i++)
-                    n->match_arms[i] = ast_clone_subst(node->match_arms[i], args, argc);
-            }
-            break;
+    case AST_DELETE:
+        n->expr = ast_clone_subst(node->expr, args, argc);
+        break;
 
-        case AST_MATCH_ARM:
-            n->value = safe_strdup(node->value);
-            n->expr = ast_clone_subst(node->expr, args, argc);
-            n->param_count = node->param_count;
-            if (node->param_count > 0) {
-                n->params = (ASTNode **)malloc(sizeof(ASTNode *) * node->param_count);
-                for (i = 0; i < node->param_count; i++)
-                    n->params[i] = ast_clone_subst(node->params[i], args, argc);
-            }
-            break;
+    case AST_IF:
+        n->if_cond = ast_clone_subst(node->if_cond, args, argc);
+        n->if_body = ast_clone_subst(node->if_body, args, argc);
+        n->else_body = ast_clone_subst(node->else_body, args, argc);
+        break;
 
-        case AST_QUESTION:
-            n->expr = ast_clone_subst(node->expr, args, argc);
-            n->var_type = node->var_type;
-            break;
+    case AST_WHILE:
+        n->while_cond = ast_clone_subst(node->while_cond, args, argc);
+        n->while_body = ast_clone_subst(node->while_body, args, argc);
+        break;
 
-        case AST_RETURN:
-        case AST_EXPR_STMT:
-        case AST_DEFER:
-            n->expr = ast_clone_subst(node->expr, args, argc);
-            break;
+    case AST_MATCH:
+        n->expr = ast_clone_subst(node->expr, args, argc);
+        n->var_type = node->var_type;
+        n->match_arm_count = node->match_arm_count;
+        if (node->match_arm_count > 0) {
+            n->match_arms = (ASTNode **)malloc(sizeof(ASTNode *) * node->match_arm_count);
+            for (i = 0; i < node->match_arm_count; i++)
+                n->match_arms[i] = ast_clone_subst(node->match_arms[i], args, argc);
+        }
+        break;
 
-        case AST_CAST:
-            n->expr = ast_clone_subst(node->expr, args, argc);
-            break;
+    case AST_MATCH_ARM:
+        n->value = safe_strdup(node->value);
+        n->expr = ast_clone_subst(node->expr, args, argc);
+        n->param_count = node->param_count;
+        if (node->param_count > 0) {
+            n->params = (ASTNode **)malloc(sizeof(ASTNode *) * node->param_count);
+            for (i = 0; i < node->param_count; i++)
+                n->params[i] = ast_clone_subst(node->params[i], args, argc);
+        }
+        break;
 
-        case AST_SIZEOF:
-        case AST_ALIGNOF:
-            n->var_struct_name = subst_struct_name(node->var_type, node->var_struct_name, args, argc);
-            break;
+    case AST_QUESTION:
+        n->expr = ast_clone_subst(node->expr, args, argc);
+        n->var_type = node->var_type;
+        break;
 
-        case AST_OFFSETOF:
-            n->var_struct_name = subst_struct_name(node->var_type, node->var_struct_name, args, argc);
-            n->field_name = safe_strdup(node->field_name);
-            break;
+    case AST_RETURN:
+    case AST_EXPR_STMT:
+    case AST_DEFER:
+        n->expr = ast_clone_subst(node->expr, args, argc);
+        break;
 
-        case AST_STATIC_ASSERT:
-            n->expr = ast_clone_subst(node->expr, args, argc);
-            break;
+    case AST_CAST:
+        n->expr = ast_clone_subst(node->expr, args, argc);
+        break;
 
-        case AST_BINARY:
-            n->binary_op = safe_strdup(node->binary_op);
-            n->left = ast_clone_subst(node->left, args, argc);
-            n->right = ast_clone_subst(node->right, args, argc);
-            break;
+    case AST_SIZEOF:
+    case AST_ALIGNOF:
+        n->var_struct_name = subst_struct_name(node->var_type, node->var_struct_name, args, argc);
+        break;
 
-        case AST_UNARY:
-            n->unary_op = safe_strdup(node->unary_op);
-            n->unary_expr = ast_clone_subst(node->unary_expr, args, argc);
-            break;
+    case AST_OFFSETOF:
+        n->var_struct_name = subst_struct_name(node->var_type, node->var_struct_name, args, argc);
+        n->field_name = safe_strdup(node->field_name);
+        break;
 
-        case AST_NUMBER:
-        case AST_FLOAT:
-        case AST_IDENT:
-        case AST_STRING:
-        case AST_NULL:
-        case AST_ASM:
-            n->value = safe_strdup(node->value);
-            break;
+    case AST_STATIC_ASSERT:
+        n->expr = ast_clone_subst(node->expr, args, argc);
+        break;
 
-        case AST_ARRAY_ACCESS:
-            n->array_access_name = safe_strdup(node->array_access_name);
-            n->array_access_index = ast_clone_subst(node->array_access_index, args, argc);
-            break;
+    case AST_BINARY:
+        n->binary_op = safe_strdup(node->binary_op);
+        n->left = ast_clone_subst(node->left, args, argc);
+        n->right = ast_clone_subst(node->right, args, argc);
+        break;
 
-        case AST_FUNC_CALL:
-            n->call_name = safe_strdup(node->call_name);
-            n->arg_count = node->arg_count;
-            n->args = (ASTNode **)malloc(sizeof(ASTNode *) * (node->arg_count ? node->arg_count : 1));
-            for (i = 0; i < node->arg_count; i++)
-                n->args[i] = ast_clone_subst(node->args[i], args, argc);
-            break;
+    case AST_UNARY:
+        n->unary_op = safe_strdup(node->unary_op);
+        n->unary_expr = ast_clone_subst(node->unary_expr, args, argc);
+        break;
 
-        case AST_TYPE_DECL:
-            n->type_decl_name = safe_strdup(node->type_decl_name);
-            n->type_param_count = node->type_param_count;
-            if (node->type_param_count > 0) {
-                n->type_params = (char **)malloc(sizeof(char *) * node->type_param_count);
-                for (i = 0; i < node->type_param_count; i++)
-                    n->type_params[i] = strdup(node->type_params[i]);
-            }
-            n->type_body = ast_clone_subst(node->type_body, args, argc);
-            n->alias_target_type = subst_var_type(node->alias_target_type, args, argc);
-            n->alias_target_struct = subst_struct_name(node->alias_target_type,
-                                                       node->alias_target_struct, args, argc);
-            break;
+    case AST_NUMBER:
+    case AST_FLOAT:
+    case AST_IDENT:
+    case AST_STRING:
+    case AST_NULL:
+    case AST_ASM:
+        n->value = safe_strdup(node->value);
+        break;
 
-        default:
-            break;
+    case AST_ARRAY_ACCESS:
+        n->array_access_name = safe_strdup(node->array_access_name);
+        n->array_access_index = ast_clone_subst(node->array_access_index, args, argc);
+        break;
+
+    case AST_FUNC_CALL:
+        n->call_name = safe_strdup(node->call_name);
+        n->arg_count = node->arg_count;
+        n->args = (ASTNode **)malloc(sizeof(ASTNode *) * (node->arg_count ? node->arg_count : 1));
+        for (i = 0; i < node->arg_count; i++)
+            n->args[i] = ast_clone_subst(node->args[i], args, argc);
+        break;
+
+    case AST_TYPE_DECL:
+        n->type_decl_name = safe_strdup(node->type_decl_name);
+        n->type_param_count = node->type_param_count;
+        if (node->type_param_count > 0) {
+            n->type_params = (char **)malloc(sizeof(char *) * node->type_param_count);
+            for (i = 0; i < node->type_param_count; i++)
+                n->type_params[i] = strdup(node->type_params[i]);
+        }
+        n->type_body = ast_clone_subst(node->type_body, args, argc);
+        n->alias_target_type = subst_var_type(node->alias_target_type, args, argc);
+        n->alias_target_struct =
+            subst_struct_name(node->alias_target_type, node->alias_target_struct, args, argc);
+        break;
+
+    default:
+        break;
     }
 
     return n;
 }
 static void print_indent(int indent) {
-    for (int i = 0; i < indent; i++) printf("  ");
+    for (int i = 0; i < indent; i++)
+        printf("  ");
 }
 
 void ast_print(ASTNode *node, int indent) {
-    if (!node) return;
+    if (!node)
+        return;
     print_indent(indent);
 
     switch (node->type) {
-        case AST_IMPORT:
-            printf("IMPORT: %s\n", node->value);
-            break;
+    case AST_IMPORT:
+        printf("IMPORT: %s\n", node->value);
+        break;
 
-        case AST_USE:
-            printf("USE: %s\n", node->value);
-            break;
+    case AST_USE:
+        printf("USE: %s\n", node->value);
+        break;
 
-        case AST_PROGRAM:
-            if (node->module_name)
-                printf("PROGRAM: %s\n", node->module_name);
-            else
-                printf("PROGRAM\n");
-            for (int i = 0; i < node->stmt_count; i++)
-                ast_print(node->stmts[i], indent + 1);
-            break;
+    case AST_PROGRAM:
+        if (node->module_name)
+            printf("PROGRAM: %s\n", node->module_name);
+        else
+            printf("PROGRAM\n");
+        for (int i = 0; i < node->stmt_count; i++)
+            ast_print(node->stmts[i], indent + 1);
+        break;
 
-        case AST_EXTERN_DECL:
-            printf("EXTERN_DECL: %s %s (params: %d)\n",
-                   var_type_name(node->func_ret_type), node->func_name, node->param_count);
-            break;
+    case AST_EXTERN_DECL:
+        printf("EXTERN_DECL: %s %s (params: %d)\n", var_type_name(node->func_ret_type),
+               node->func_name, node->param_count);
+        break;
 
-        case AST_FUNC_DEF:
-            printf("FUNC_DEF: %s %s (params: %d)\n",
-                   var_type_name(node->func_ret_type), node->func_name, node->param_count);
-            ast_print(node->func_body, indent + 1);
-            break;
+    case AST_FUNC_DEF:
+        printf("FUNC_DEF: %s %s (params: %d)\n", var_type_name(node->func_ret_type),
+               node->func_name, node->param_count);
+        ast_print(node->func_body, indent + 1);
+        break;
 
-        case AST_BLOCK:
-            printf("BLOCK\n");
-            for (int i = 0; i < node->stmt_count; i++)
-                ast_print(node->stmts[i], indent + 1);
-            break;
+    case AST_BLOCK:
+        printf("BLOCK\n");
+        for (int i = 0; i < node->stmt_count; i++)
+            ast_print(node->stmts[i], indent + 1);
+        break;
 
-        case AST_VAR_DECL:
-            printf("VAR_DECL: %s %s\n", var_type_name(node->var_type), node->var_name);
-            if (node->var_init) ast_print(node->var_init, indent + 1);
-            break;
+    case AST_VAR_DECL:
+        printf("VAR_DECL: %s %s\n", var_type_name(node->var_type), node->var_name);
+        if (node->var_init)
+            ast_print(node->var_init, indent + 1);
+        break;
 
-        case AST_ARRAY_DECL:
-            printf("ARRAY_DECL: %s %s[%d]\n",
-                   var_type_name(node->var_type), node->array_name, node->array_size);
-            break;
+    case AST_ARRAY_DECL:
+        printf("ARRAY_DECL: %s %s[%d]\n", var_type_name(node->var_type), node->array_name,
+               node->array_size);
+        break;
 
-        case AST_ASSIGN:
-            printf("ASSIGN: %s\n", node->assign_name);
-            ast_print(node->assign_expr, indent + 1);
-            break;
+    case AST_ASSIGN:
+        printf("ASSIGN: %s\n", node->assign_name);
+        ast_print(node->assign_expr, indent + 1);
+        break;
 
-        case AST_ARRAY_ASSIGN:
-            printf("ARRAY_ASSIGN: %s\n", node->array_assign_name);
-            ast_print(node->array_index, indent + 1);
-            ast_print(node->array_assign_expr, indent + 1);
-            break;
+    case AST_ARRAY_ASSIGN:
+        printf("ARRAY_ASSIGN: %s\n", node->array_assign_name);
+        ast_print(node->array_index, indent + 1);
+        ast_print(node->array_assign_expr, indent + 1);
+        break;
 
-        case AST_DEREF_ASSIGN:
-            printf("DEREFERENCE_ASSIGN\n");
-            ast_print(node->deref_target, indent + 1);
-            ast_print(node->deref_value, indent + 1);
-            break;
+    case AST_DEREF_ASSIGN:
+        printf("DEREFERENCE_ASSIGN\n");
+        ast_print(node->deref_target, indent + 1);
+        ast_print(node->deref_value, indent + 1);
+        break;
 
-        case AST_IF:
-            printf("IF\n");
-            printf("  COND:\n");
-            ast_print(node->if_cond, indent + 2);
-            printf("  THEN:\n");
-            ast_print(node->if_body, indent + 2);
-            if (node->else_body) {
-                printf("  ELSE:\n");
-                ast_print(node->else_body, indent + 2);
-            }
-            break;
+    case AST_IF:
+        printf("IF\n");
+        printf("  COND:\n");
+        ast_print(node->if_cond, indent + 2);
+        printf("  THEN:\n");
+        ast_print(node->if_body, indent + 2);
+        if (node->else_body) {
+            printf("  ELSE:\n");
+            ast_print(node->else_body, indent + 2);
+        }
+        break;
 
-        case AST_WHILE:
-            printf("WHILE\n");
-            ast_print(node->while_cond, indent + 1);
-            ast_print(node->while_body, indent + 1);
-            break;
+    case AST_WHILE:
+        printf("WHILE\n");
+        ast_print(node->while_cond, indent + 1);
+        ast_print(node->while_body, indent + 1);
+        break;
 
-        case AST_MATCH:
-            printf("MATCH\n");
-            printf("  SCRUTINEE:\n");
-            ast_print(node->expr, indent + 2);
-            for (int mi = 0; mi < node->match_arm_count; mi++) {
-                printf("  ARM:\n");
-                ast_print(node->match_arms[mi], indent + 2);
-            }
-            break;
+    case AST_MATCH:
+        printf("MATCH\n");
+        printf("  SCRUTINEE:\n");
+        ast_print(node->expr, indent + 2);
+        for (int mi = 0; mi < node->match_arm_count; mi++) {
+            printf("  ARM:\n");
+            ast_print(node->match_arms[mi], indent + 2);
+        }
+        break;
 
-        case AST_MATCH_ARM:
-            printf("MATCH_ARM: %s\n", node->value ? node->value : "");
-            for (int bi = 0; bi < node->param_count; bi++) {
-                print_indent(indent + 1);
-                printf("BIND:\n");
-                ast_print(node->params[bi], indent + 2);
-            }
-            printf("  BODY:\n");
-            ast_print(node->expr, indent + 2);
-            break;
-
-        case AST_QUESTION:
-            printf("QUESTION\n");
-            ast_print(node->expr, indent + 1);
-            break;
-
-        case AST_RETURN:
-            printf("RETURN\n");
-            if (node->expr) ast_print(node->expr, indent + 1);
-            break;
-        case AST_CONTINUE:
-            printf("CONTINUE\n");
-            break;
-        case AST_BREAK:
-            printf("BREAK\n");
-            break;
-        case AST_ASM:
-            printf("ASM: %d bytes\n", (int)strlen(node->value));
-            break;
-        case AST_DEFER:
-            printf("DEFER\n");
-            ast_print(node->expr, indent + 1);
-            break;
-
-        case AST_EXPR_STMT:
-            printf("EXPR_STMT\n");
-            ast_print(node->expr, indent + 1);
-            break;
-
-        case AST_BINARY:
-            printf("BINARY: %s\n", node->binary_op);
-            ast_print(node->left, indent + 1);
-            ast_print(node->right, indent + 1);
-            break;
-
-        case AST_UNARY:
-            printf("UNARY: %s\n", node->unary_op);
-            ast_print(node->unary_expr, indent + 1);
-            break;
-
-        case AST_CAST:
-            printf("CAST: %s\n", var_type_name(node->var_type));
-            ast_print(node->expr, indent + 1);
-            break;
-
-        case AST_SIZEOF:
-            printf("SIZEOF: %s\n", node->var_struct_name ? node->var_struct_name : var_type_name(node->var_type));
-            break;
-
-        case AST_ALIGNOF:
-            printf("ALIGNOF: %s\n", node->var_struct_name ? node->var_struct_name : var_type_name(node->var_type));
-            break;
-
-        case AST_OFFSETOF:
-            printf("OFFSETOF: %s.%s\n",
-                   node->var_struct_name ? node->var_struct_name : "",
-                   node->field_name ? node->field_name : "");
-            break;
-
-        case AST_STATIC_ASSERT:
-            printf("STATIC_ASSERT\n");
-            ast_print(node->expr, indent + 1);
-            break;
-
-        case AST_NULL:
-            printf("NULL\n");
-            break;
-
-        case AST_NUMBER:
-            printf("NUMBER: %s\n", node->value);
-            break;
-
-        case AST_FLOAT:
-            printf("FLOAT: %s\n", node->value);
-            break;
-
-        case AST_STRING:
-            printf("STRING: \"%s\"\n", node->value);
-            break;
-
-        case AST_IDENT:
-            printf("IDENT: %s\n", node->value);
-            break;
-
-        case AST_ARRAY_ACCESS:
-            printf("ARRAY_ACCESS: %s\n", node->array_access_name);
-            ast_print(node->array_access_index, indent + 1);
-            break;
-
-        case AST_FUNC_CALL:
-            printf("FUNC_CALL: %s\n", node->call_name);
-            for (int i = 0; i < node->arg_count; i++)
-                ast_print(node->args[i], indent + 1);
-            break;
-
-        case AST_STRUCT_DECL:
-            printf("%s_DECL: %s%s (fields: %d, size: %d)\n",
-                   node->is_class ? "CLASS" : "STRUCT",
-                   node->struct_name,
-                   node->base_name ? " (extends)" : "",
-                   node->field_count, node->struct_size);
-            if (node->base_name) {
-                print_indent(indent + 1);
-                printf("BASE: %s\n", node->base_name);
-            }
-            for (int i = 0; i < node->field_count; i++) {
-                print_indent(indent + 1);
-                if (node->field_struct_names[i])
-                    printf("FIELD: %s : %s (%s)\n", node->field_names[i],
-                           var_type_name(node->field_types[i]),
-                           node->field_struct_names[i]);
-                else
-                    printf("FIELD: %s : %s\n", node->field_names[i],
-                           var_type_name(node->field_types[i]));
-            }
-            for (int i = 0; i < node->method_count; i++) {
-                print_indent(indent + 1);
-                printf("METHOD:\n");
-                ast_print(node->methods[i], indent + 2);
-            }
-            break;
-
-        case AST_ENUM_DECL:
-            printf("ENUM_DECL: %s (variants: %d)\n", node->enum_name, node->enum_variant_count);
-            for (int i = 0; i < node->enum_variant_count; i++) {
-                print_indent(indent + 1);
-                printf("VARIANT: %s = %d\n", node->enum_variant_names[i],
-                       node->enum_variant_values[i]);
-            }
-            break;
-
-        case AST_ENUM_VARIANT:
-            printf("ENUM_VARIANT: %s.%s\n", node->enum_name, node->value);
-            break;
-
-        case AST_FIELD_ACCESS:
-            printf("FIELD_ACCESS: %s\n", node->field_name);
-            ast_print(node->field_object, indent + 1);
-            break;
-
-        case AST_FIELD_ASSIGN:
-            printf("FIELD_ASSIGN: %s\n", node->field_name);
-            ast_print(node->field_object, indent + 1);
-            ast_print(node->field_value, indent + 1);
-            break;
-
-        case AST_METHOD_CALL:
-            printf("METHOD_CALL: %s (args: %d)\n", node->call_name, node->arg_count);
+    case AST_MATCH_ARM:
+        printf("MATCH_ARM: %s\n", node->value ? node->value : "");
+        for (int bi = 0; bi < node->param_count; bi++) {
             print_indent(indent + 1);
-            printf("RECEIVER:\n");
-            ast_print(node->receiver, indent + 2);
-            for (int i = 0; i < node->arg_count; i++)
-                ast_print(node->args[i], indent + 1);
-            break;
+            printf("BIND:\n");
+            ast_print(node->params[bi], indent + 2);
+        }
+        printf("  BODY:\n");
+        ast_print(node->expr, indent + 2);
+        break;
 
-        case AST_NEW:
-            printf("NEW: %s (args: %d)\n", node->new_class_name, node->new_arg_count);
-            for (int i = 0; i < node->new_arg_count; i++)
-                ast_print(node->new_args[i], indent + 1);
-            break;
+    case AST_QUESTION:
+        printf("QUESTION\n");
+        ast_print(node->expr, indent + 1);
+        break;
 
-        case AST_DELETE:
-            printf("DELETE:\n");
+    case AST_RETURN:
+        printf("RETURN\n");
+        if (node->expr)
             ast_print(node->expr, indent + 1);
-            break;
+        break;
+    case AST_CONTINUE:
+        printf("CONTINUE\n");
+        break;
+    case AST_BREAK:
+        printf("BREAK\n");
+        break;
+    case AST_ASM:
+        printf("ASM: %d bytes\n", (int)strlen(node->value));
+        break;
+    case AST_DEFER:
+        printf("DEFER\n");
+        ast_print(node->expr, indent + 1);
+        break;
 
-        default:
-            printf("UNKNOWN\n");
-            break;
+    case AST_EXPR_STMT:
+        printf("EXPR_STMT\n");
+        ast_print(node->expr, indent + 1);
+        break;
+
+    case AST_BINARY:
+        printf("BINARY: %s\n", node->binary_op);
+        ast_print(node->left, indent + 1);
+        ast_print(node->right, indent + 1);
+        break;
+
+    case AST_UNARY:
+        printf("UNARY: %s\n", node->unary_op);
+        ast_print(node->unary_expr, indent + 1);
+        break;
+
+    case AST_CAST:
+        printf("CAST: %s\n", var_type_name(node->var_type));
+        ast_print(node->expr, indent + 1);
+        break;
+
+    case AST_SIZEOF:
+        printf("SIZEOF: %s\n",
+               node->var_struct_name ? node->var_struct_name : var_type_name(node->var_type));
+        break;
+
+    case AST_ALIGNOF:
+        printf("ALIGNOF: %s\n",
+               node->var_struct_name ? node->var_struct_name : var_type_name(node->var_type));
+        break;
+
+    case AST_OFFSETOF:
+        printf("OFFSETOF: %s.%s\n", node->var_struct_name ? node->var_struct_name : "",
+               node->field_name ? node->field_name : "");
+        break;
+
+    case AST_STATIC_ASSERT:
+        printf("STATIC_ASSERT\n");
+        ast_print(node->expr, indent + 1);
+        break;
+
+    case AST_NULL:
+        printf("NULL\n");
+        break;
+
+    case AST_NUMBER:
+        printf("NUMBER: %s\n", node->value);
+        break;
+
+    case AST_FLOAT:
+        printf("FLOAT: %s\n", node->value);
+        break;
+
+    case AST_STRING:
+        printf("STRING: \"%s\"\n", node->value);
+        break;
+
+    case AST_IDENT:
+        printf("IDENT: %s\n", node->value);
+        break;
+
+    case AST_ARRAY_ACCESS:
+        printf("ARRAY_ACCESS: %s\n", node->array_access_name);
+        ast_print(node->array_access_index, indent + 1);
+        break;
+
+    case AST_FUNC_CALL:
+        printf("FUNC_CALL: %s\n", node->call_name);
+        for (int i = 0; i < node->arg_count; i++)
+            ast_print(node->args[i], indent + 1);
+        break;
+
+    case AST_STRUCT_DECL:
+        printf("%s_DECL: %s%s (fields: %d, size: %d)\n", node->is_class ? "CLASS" : "STRUCT",
+               node->struct_name, node->base_name ? " (extends)" : "", node->field_count,
+               node->struct_size);
+        if (node->base_name) {
+            print_indent(indent + 1);
+            printf("BASE: %s\n", node->base_name);
+        }
+        for (int i = 0; i < node->field_count; i++) {
+            print_indent(indent + 1);
+            if (node->field_struct_names[i])
+                printf("FIELD: %s : %s (%s)\n", node->field_names[i],
+                       var_type_name(node->field_types[i]), node->field_struct_names[i]);
+            else
+                printf("FIELD: %s : %s\n", node->field_names[i],
+                       var_type_name(node->field_types[i]));
+        }
+        for (int i = 0; i < node->method_count; i++) {
+            print_indent(indent + 1);
+            printf("METHOD:\n");
+            ast_print(node->methods[i], indent + 2);
+        }
+        break;
+
+    case AST_ENUM_DECL:
+        printf("ENUM_DECL: %s (variants: %d)\n", node->enum_name, node->enum_variant_count);
+        for (int i = 0; i < node->enum_variant_count; i++) {
+            print_indent(indent + 1);
+            printf("VARIANT: %s = %d\n", node->enum_variant_names[i], node->enum_variant_values[i]);
+        }
+        break;
+
+    case AST_ENUM_VARIANT:
+        printf("ENUM_VARIANT: %s.%s\n", node->enum_name, node->value);
+        break;
+
+    case AST_FIELD_ACCESS:
+        printf("FIELD_ACCESS: %s\n", node->field_name);
+        ast_print(node->field_object, indent + 1);
+        break;
+
+    case AST_FIELD_ASSIGN:
+        printf("FIELD_ASSIGN: %s\n", node->field_name);
+        ast_print(node->field_object, indent + 1);
+        ast_print(node->field_value, indent + 1);
+        break;
+
+    case AST_METHOD_CALL:
+        printf("METHOD_CALL: %s (args: %d)\n", node->call_name, node->arg_count);
+        print_indent(indent + 1);
+        printf("RECEIVER:\n");
+        ast_print(node->receiver, indent + 2);
+        for (int i = 0; i < node->arg_count; i++)
+            ast_print(node->args[i], indent + 1);
+        break;
+
+    case AST_NEW:
+        printf("NEW: %s (args: %d)\n", node->new_class_name, node->new_arg_count);
+        for (int i = 0; i < node->new_arg_count; i++)
+            ast_print(node->new_args[i], indent + 1);
+        break;
+
+    case AST_DELETE:
+        printf("DELETE:\n");
+        ast_print(node->expr, indent + 1);
+        break;
+
+    default:
+        printf("UNKNOWN\n");
+        break;
     }
 }

@@ -1,8 +1,8 @@
-#include <stdlib.h>
-#include <string.h>
-#include <stdio.h>
 #include "parser.h"
 #include "utils.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 Parser *parser_new(Token **tokens, int count, const char *path) {
     Parser *p = (Parser *)malloc(sizeof(Parser));
@@ -37,9 +37,7 @@ void parser_free(Parser *p) {
 
 /* ---- 辅助函数 ---- */
 
-static Token *current(Parser *p) {
-    return p->tokens[p->pos];
-}
+static Token *current(Parser *p) { return p->tokens[p->pos]; }
 
 static Token *peek_token(Parser *p) {
     if (p->pos + 1 < p->count)
@@ -79,8 +77,7 @@ static char *default_import_alias(const char *path) {
     size_t out = 0;
     for (size_t i = 0; i < length; i++) {
         unsigned char c = (unsigned char)base[i];
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-            (c >= '0' && c <= '9') || c == '_')
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')
             alias[out++] = (char)c;
         else
             alias[out++] = '_';
@@ -149,10 +146,10 @@ static char *join_qualified_name(const char *left, const char *right) {
  * TC-0028 兼容退出：升为 error（设 had_error、退出码非 0），文案沿用冻结措辞，
  * 仅前缀 warning: → error:。TC-0027/0028 的断言逐字引用本格式。 */
 static void error_alias_dot(Parser *p, const char *left, const char *right, int line) {
-    fprintf(stderr, "%s:%d: error: '%s.%s' uses deprecated '.' for module alias; "
-                    "use '%s::%s' instead (ADR-0017)\n",
-            p->path ? p->path : "", line > 0 ? line : 0,
-            left, right, left, right);
+    fprintf(stderr,
+            "%s:%d: error: '%s.%s' uses deprecated '.' for module alias; "
+            "use '%s::%s' instead (ADR-0017)\n",
+            p->path ? p->path : "", line > 0 ? line : 0, left, right, left, right);
     p->had_error = 1;
 }
 
@@ -182,7 +179,8 @@ static Token *advance(Parser *p) {
 static Token *expect(Parser *p, TokenType type, const char *msg) {
     Token *tok = current(p);
     if (tok->type != type) {
-        diag_error(p->path, tok->line, tok->col, "expected %s, got '%s' (%s)", msg, tok->literal, tok_type_name(tok->type));
+        diag_error(p->path, tok->line, tok->col, "expected %s, got '%s' (%s)", msg, tok->literal,
+                   tok_type_name(tok->type));
         p->had_error = 1;
         if (tok->type != TOK_EOF)
             advance(p);
@@ -193,8 +191,8 @@ static Token *expect(Parser *p, TokenType type, const char *msg) {
 
 static int module_name_token(TokenType type) {
     /* TOK_TYPE 允许出现在模块名片段中（如 ns.type-beta），避免新增关键字破坏既有模块名 */
-    return type == TOK_IDENT || type == TOK_NUMBER || type == TOK_FLOAT ||
-           type == TOK_TYPE || type == TOK_MINUS || type == TOK_DOT;
+    return type == TOK_IDENT || type == TOK_NUMBER || type == TOK_FLOAT || type == TOK_TYPE ||
+           type == TOK_MINUS || type == TOK_DOT;
 }
 
 static int valid_module_name(const char *name) {
@@ -204,10 +202,8 @@ static int valid_module_name(const char *name) {
             if (!segment_has_char)
                 return 0;
             segment_has_char = 0;
-        } else if ((*p >= 'a' && *p <= 'z') ||
-                   (*p >= 'A' && *p <= 'Z') ||
-                   (*p >= '0' && *p <= '9') ||
-                   *p == '_' || *p == '-') {
+        } else if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+                   (*p >= '0' && *p <= '9') || *p == '_' || *p == '-') {
             segment_has_char = 1;
         } else {
             return 0;
@@ -219,9 +215,7 @@ static int valid_module_name(const char *name) {
 static char *parse_module_name(Parser *p) {
     size_t length = 0;
     int count = 0;
-    for (int i = p->pos;
-         i < p->count && module_name_token(p->tokens[i]->type);
-         i++) {
+    for (int i = p->pos; i < p->count && module_name_token(p->tokens[i]->type); i++) {
         if (i > p->pos) {
             Token *previous = p->tokens[i - 1];
             Token *part = p->tokens[i];
@@ -253,7 +247,10 @@ static char *parse_module_name(Parser *p) {
     name[offset] = '\0';
 
     if (!valid_module_name(name)) {
-        diag_error(p->path, p->tokens[p->pos - count]->line, 0, "invalid module name '%s'; use dot-separated segments containing only letters, digits, '_' or '-'", name);
+        diag_error(p->path, p->tokens[p->pos - count]->line, 0,
+                   "invalid module name '%s'; use dot-separated segments containing only letters, "
+                   "digits, '_' or '-'",
+                   name);
         p->had_error = 1;
         free(name);
         return NULL;
@@ -345,17 +342,17 @@ static void parse_struct_body(Parser *p, ASTNode *decl, const char *owner_name) 
                 expect(p, TOK_RBRACKET, "]");
                 method_must_use = 1;
             } else {
-                diag_error(p->path, attr ? attr->line : htok->line, 0,
-                           "unknown attribute '%s'", attr ? attr->literal : "");
+                diag_error(p->path, attr ? attr->line : htok->line, 0, "unknown attribute '%s'",
+                           attr ? attr->literal : "");
                 p->had_error = 1;
                 while (current(p)->type != TOK_RBRACKET && current(p)->type != TOK_EOF)
                     advance(p);
-                if (current(p)->type == TOK_RBRACKET) advance(p);
+                if (current(p)->type == TOK_RBRACKET)
+                    advance(p);
             }
             if (method_must_use && current(p)->type != TOK_FUNCTION &&
                 current(p)->type != TOK_UNSAFE) {
-                diag_error(p->path, htok->line, 0,
-                           "must_use attribute must precede a method");
+                diag_error(p->path, htok->line, 0, "must_use attribute must precede a method");
                 p->had_error = 1;
                 continue;
             }
@@ -442,13 +439,11 @@ static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out) {
                                 t = TYPE_ENUM;
                             free(prefix);
                         }
-                    }
-                    else if (strcmp(sname, "AllocError") == 0 &&
-                             parser_is_import_alias(p, "core")) {
+                    } else if (strcmp(sname, "AllocError") == 0 &&
+                               parser_is_import_alias(p, "core")) {
                         t = TYPE_ENUM;
-                    }
-                    else if (strcmp(sname, "StringError") == 0 &&
-                             parser_is_import_alias(p, "core")) {
+                    } else if (strcmp(sname, "StringError") == 0 &&
+                               parser_is_import_alias(p, "core")) {
                         t = TYPE_ENUM;
                     }
                 }
@@ -456,8 +451,7 @@ static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out) {
                     t = TYPE_ENUM;
             }
             if (type_is_param(t) || type_is_param_ptr(t)) {
-                diag_error(p->path, current(p)->line, 0,
-                           "type argument must be a concrete type");
+                diag_error(p->path, current(p)->line, 0, "type argument must be a concrete type");
                 p->had_error = 1;
                 free(sname);
                 sname = NULL;
@@ -468,8 +462,7 @@ static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out) {
                 sname = NULL;
             }
             if (t == TYPE_STRUCT && sname && struct_registry_lookup(sname) == NULL) {
-                diag_error(p->path, current(p)->line, 0,
-                           "unknown type '%s'", sname);
+                diag_error(p->path, current(p)->line, 0, "unknown type '%s'", sname);
                 p->had_error = 1;
                 free(sname);
                 sname = NULL;
@@ -521,8 +514,7 @@ static ASTNode *parse_type_decl(Parser *p) {
                 if (!tp || tp->type != TOK_IDENT)
                     break;
                 if (parser_type_param_index(p, tp->literal) >= 0) {
-                    diag_error(p->path, tp->line, 0,
-                               "duplicate type parameter '%s'", tp->literal);
+                    diag_error(p->path, tp->line, 0, "duplicate type parameter '%s'", tp->literal);
                     p->had_error = 1;
                 }
                 if (decl->type_param_count < PARSER_MAX_TYPE_PARAMS) {
@@ -557,8 +549,7 @@ static ASTNode *parse_type_decl(Parser *p) {
         char *sname = NULL;
         VarType t = parse_type_spec_with_struct(p, &sname);
         if (type_is_param(t) || type_is_param_ptr(t)) {
-            diag_error(p->path, kw->line, 0,
-                       "type alias target cannot be a bare type parameter");
+            diag_error(p->path, kw->line, 0, "type alias target cannot be a bare type parameter");
             p->had_error = 1;
             free(sname);
             sname = NULL;
@@ -608,8 +599,7 @@ static ASTNode *parse_trait_decl(Parser *p) {
     expect(p, TOK_LBRACE, "{");
     while (current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {
         if (current(p)->type != TOK_FUNCTION) {
-            diag_error(p->path, current(p)->line, 0,
-                       "trait body only accepts function signatures");
+            diag_error(p->path, current(p)->line, 0, "trait body only accepts function signatures");
             p->had_error = 1;
             advance(p);
             continue;
@@ -644,7 +634,8 @@ static ASTNode *parse_trait_decl(Parser *p) {
                     param_cap *= 2;
                     params = (ASTNode **)realloc(params, sizeof(ASTNode *) * param_cap);
                     param_types = (VarType *)realloc(param_types, sizeof(VarType) * param_cap);
-                    param_struct_names = (char **)realloc(param_struct_names, sizeof(char *) * param_cap);
+                    param_struct_names =
+                        (char **)realloc(param_struct_names, sizeof(char *) * param_cap);
                     is_array_param = (int *)realloc(is_array_param, sizeof(int) * param_cap);
                 }
                 params[param_count] = at_line(ast_new_ident(pname->literal), pname->line);
@@ -663,21 +654,23 @@ static ASTNode *parse_trait_decl(Parser *p) {
             rsname = NULL;
         }
 
-        ASTNode *sig = ast_new_extern_decl(rt, mname->literal, params, param_types,
-                                           param_count, is_array_param, 0);
+        ASTNode *sig = ast_new_extern_decl(rt, mname->literal, params, param_types, param_count,
+                                           is_array_param, 0);
         sig->param_struct_names = param_struct_names;
         sig->ret_struct_name = rsname;
         sig->line = fnkw->line;
         if (current(p)->type == TOK_LBRACE) {
-            diag_error(p->path, current(p)->line, 0,
-                       "trait method cannot have a body");
+            diag_error(p->path, current(p)->line, 0, "trait method cannot have a body");
             p->had_error = 1;
             /* 跳过函数体，尽量继续解析其余签名 */
             int depth = 0;
             do {
-                if (current(p)->type == TOK_LBRACE) depth++;
-                else if (current(p)->type == TOK_RBRACE) depth--;
-                if (current(p)->type == TOK_EOF) break;
+                if (current(p)->type == TOK_LBRACE)
+                    depth++;
+                else if (current(p)->type == TOK_RBRACE)
+                    depth--;
+                if (current(p)->type == TOK_EOF)
+                    break;
                 advance(p);
             } while (depth > 0);
         } else {
@@ -699,8 +692,10 @@ static void skip_struct_decl(Parser *p) {
     int depth = 1;
     while (depth > 0 && current(p)->type != TOK_EOF) {
         TokenType type = advance(p)->type;
-        if (type == TOK_LBRACE) depth++;
-        if (type == TOK_RBRACE) depth--;
+        if (type == TOK_LBRACE)
+            depth++;
+        if (type == TOK_RBRACE)
+            depth--;
     }
 }
 
@@ -724,8 +719,7 @@ static ASTNode *parse_enum_decl(Parser *p) {
                 if (!tp || tp->type != TOK_IDENT)
                     break;
                 if (parser_type_param_index(p, tp->literal) >= 0) {
-                    diag_error(p->path, tp->line, 0,
-                               "duplicate type parameter '%s'", tp->literal);
+                    diag_error(p->path, tp->line, 0, "duplicate type parameter '%s'", tp->literal);
                     p->had_error = 1;
                 }
                 if (tp_count < PARSER_MAX_TYPE_PARAMS) {
@@ -770,7 +764,9 @@ static ASTNode *parse_enum_decl(Parser *p) {
                     (val_tok->literal[1] == 'x' || val_tok->literal[1] == 'X' ||
                      val_tok->literal[1] == 'o' || val_tok->literal[1] == 'O' ||
                      val_tok->literal[1] == 'b' || val_tok->literal[1] == 'B')) {
-                    diag_error(p->path, minus->line, 0, "'-' cannot prefix a hexadecimal, octal or binary literal '%s'", val_tok->literal);
+                    diag_error(p->path, minus->line, 0,
+                               "'-' cannot prefix a hexadecimal, octal or binary literal '%s'",
+                               val_tok->literal);
                     p->had_error = 1;
                 }
                 value = -(int)parse_int_literal(val_tok->literal);
@@ -796,16 +792,13 @@ static ASTNode *parse_enum_decl(Parser *p) {
                     char *sname = NULL;
                     VarType t = parse_type_spec_with_struct(p, &sname);
                     if (t == TYPE_VOID) {
-                        diag_error(p->path, variant_name->line, 0,
-                                   "payload type cannot be 'void'");
+                        diag_error(p->path, variant_name->line, 0, "payload type cannot be 'void'");
                         p->had_error = 1;
                     }
                     if (pc >= pcap) {
                         pcap = pcap ? pcap * 2 : 4;
-                        ptypes = (VarType *)realloc(ptypes,
-                            sizeof(VarType) * (size_t)pcap);
-                        pstruct = (char **)realloc(pstruct,
-                            sizeof(char *) * (size_t)pcap);
+                        ptypes = (VarType *)realloc(ptypes, sizeof(VarType) * (size_t)pcap);
+                        pstruct = (char **)realloc(pstruct, sizeof(char *) * (size_t)pcap);
                     }
                     ptypes[pc] = t;
                     pstruct[pc] = sname;
@@ -849,8 +842,10 @@ static void skip_enum_decl(Parser *p) {
     int depth = 1;
     while (depth > 0 && current(p)->type != TOK_EOF) {
         TokenType type = advance(p)->type;
-        if (type == TOK_LBRACE) depth++;
-        if (type == TOK_RBRACE) depth--;
+        if (type == TOK_LBRACE)
+            depth++;
+        if (type == TOK_RBRACE)
+            depth--;
     }
 }
 
@@ -878,8 +873,7 @@ static ASTNode *parse_method(Parser *p, const char *class_name) {
     for (int i = 0; i < count; i++) {
         params[i + 1] = fn->params[i];
         param_types[i + 1] = fn->param_types[i];
-        param_struct_names[i + 1] = fn->param_struct_names
-            ? fn->param_struct_names[i] : NULL;
+        param_struct_names[i + 1] = fn->param_struct_names ? fn->param_struct_names[i] : NULL;
         is_array_param[i + 1] = fn->is_array_param[i];
     }
     free(fn->param_struct_names);
@@ -907,22 +901,13 @@ static ASTNode *parse_method(Parser *p, const char *class_name) {
 static int parse_to_cast_type(const char *name, VarType *out) {
     static const struct {
         const char *name;
-        VarType     type;
+        VarType type;
     } table[] = {
-        {"to_i8",    TYPE_I8},
-        {"to_i16",   TYPE_I16},
-        {"to_i32",   TYPE_I32},
-        {"to_i64",   TYPE_I64},
-        {"to_u8",    TYPE_U8},
-        {"to_u16",   TYPE_U16},
-        {"to_u32",   TYPE_U32},
-        {"to_u64",   TYPE_U64},
-        {"to_usize", TYPE_USIZE},
-        {"to_isize", TYPE_ISIZE},
-        {"to_int",   TYPE_INT},
-        {"to_number", TYPE_INT},
-        {"to_byte",  TYPE_BYTE},
-        {"to_char",  TYPE_CHAR},
+        {"to_i8", TYPE_I8},       {"to_i16", TYPE_I16},   {"to_i32", TYPE_I32},
+        {"to_i64", TYPE_I64},     {"to_u8", TYPE_U8},     {"to_u16", TYPE_U16},
+        {"to_u32", TYPE_U32},     {"to_u64", TYPE_U64},   {"to_usize", TYPE_USIZE},
+        {"to_isize", TYPE_ISIZE}, {"to_int", TYPE_INT},   {"to_number", TYPE_INT},
+        {"to_byte", TYPE_BYTE},   {"to_char", TYPE_CHAR},
     };
     for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
         if (strcmp(name, table[i].name) == 0) {
@@ -940,8 +925,7 @@ static ASTNode *parse_match(Parser *p) {
     ASTNode *node = at_line(ast_new_match(scrut), kw->line);
     expect(p, TOK_LBRACE, "{");
     if (current(p)->type == TOK_RBRACE) {
-        diag_error(p->path, current(p)->line, current(p)->col,
-                   "match requires at least one arm");
+        diag_error(p->path, current(p)->line, current(p)->col, "match requires at least one arm");
         p->had_error = 1;
     }
     while (current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {
@@ -962,8 +946,7 @@ static ASTNode *parse_match(Parser *p) {
                     if (bt && bt->type == TOK_IDENT) {
                         if (bcount >= bcap) {
                             bcap = bcap ? bcap * 2 : 4;
-                            bindings = (ASTNode **)realloc(bindings,
-                                                          sizeof(ASTNode *) * bcap);
+                            bindings = (ASTNode **)realloc(bindings, sizeof(ASTNode *) * bcap);
                         }
                         bindings[bcount++] = at_line(ast_new_ident(bt->literal), bt->line);
                     }
@@ -978,8 +961,7 @@ static ASTNode *parse_match(Parser *p) {
         }
         expect(p, TOK_FATARROW, "=>");
         ASTNode *body = parse_expr(p);
-        ASTNode *arm = at_line(ast_new_match_arm(vt->literal, bindings, bcount, body),
-                               vt->line);
+        ASTNode *arm = at_line(ast_new_match_arm(vt->literal, bindings, bcount, body), vt->line);
         free(bindings);
         ast_match_add_arm(node, arm);
         if (current(p)->type == TOK_COMMA) {
@@ -1057,8 +1039,7 @@ static ASTNode *parse_primary(Parser *p) {
             expect(p, TOK_RPAREN, ")");
         }
 
-        ASTNode *node = at_line(ast_new_new(cls_name, args, arg_count, has_parens),
-                                tok->line);
+        ASTNode *node = at_line(ast_new_new(cls_name, args, arg_count, has_parens), tok->line);
         free(cls_name);
         return node;
     }
@@ -1068,8 +1049,8 @@ static ASTNode *parse_primary(Parser *p) {
         expect(p, TOK_LPAREN, "(");
         ASTNode *expr = parse_expr(p);
         expect(p, TOK_RPAREN, ")");
-        return at_line(ast_new_unary(op == TOK_ADDRESS ? "address" : "dereference",
-                                     expr), tok->line);
+        return at_line(ast_new_unary(op == TOK_ADDRESS ? "address" : "dereference", expr),
+                       tok->line);
     }
 
     if (tok->type == TOK_BORROW || tok->type == TOK_BORROW_MUT) {
@@ -1077,8 +1058,7 @@ static ASTNode *parse_primary(Parser *p) {
         expect(p, TOK_LPAREN, "(");
         ASTNode *expr = parse_expr(p);
         expect(p, TOK_RPAREN, ")");
-        return at_line(ast_new_unary(op == TOK_BORROW ? "borrow" : "borrow_mut",
-                                     expr), tok->line);
+        return at_line(ast_new_unary(op == TOK_BORROW ? "borrow" : "borrow_mut", expr), tok->line);
     }
 
     if (tok->type == TOK_SIZEOF || tok->type == TOK_ALIGNOF) {
@@ -1088,10 +1068,9 @@ static ASTNode *parse_primary(Parser *p) {
         char *sname = NULL;
         VarType target = parse_type_spec_with_struct(p, &sname);
         expect(p, TOK_RPAREN, ")");
-        ASTNode *node = at_line(
-            kind == TOK_SIZEOF ? ast_new_sizeof(target, sname)
-                               : ast_new_alignof(target, sname),
-            tok->line);
+        ASTNode *node = at_line(kind == TOK_SIZEOF ? ast_new_sizeof(target, sname)
+                                                   : ast_new_alignof(target, sname),
+                                tok->line);
         free(sname);
         return node;
     }
@@ -1120,8 +1099,7 @@ static ASTNode *parse_primary(Parser *p) {
         expect(p, TOK_COMMA, ",");
         ASTNode *expr = parse_expr(p);
         expect(p, TOK_RPAREN, ")");
-        if (!type_is_pointer(target) && !type_is_integer(target) &&
-            !type_is_fn(target)) {
+        if (!type_is_pointer(target) && !type_is_integer(target) && !type_is_fn(target)) {
             diag_error(p->path, tok->line, 0,
                        "cast target must be a pointer, function, or integer type");
             p->had_error = 1;
@@ -1132,8 +1110,7 @@ static ASTNode *parse_primary(Parser *p) {
     if (tok->type == TOK_IDENT) {
         Token *ident_tok = advance(p);
         VarType cast_type;
-        if (parse_to_cast_type(ident_tok->literal, &cast_type) &&
-            current(p)->type == TOK_LPAREN) {
+        if (parse_to_cast_type(ident_tok->literal, &cast_type) && current(p)->type == TOK_LPAREN) {
             advance(p); /* 吞掉 ( */
             ASTNode *expr = parse_expr(p);
             expect(p, TOK_RPAREN, ")");
@@ -1162,18 +1139,15 @@ static ASTNode *parse_primary(Parser *p) {
            or static chain: EnumName::VariantName / Alias::Type::Variant（ADR-0017）
            '::' 只在左侧仍是静态名字时被接受；值/实例的成员访问只认 '.'。 */
         while (current(p)->type == TOK_DOT ||
-               (current(p)->type == TOK_SCOPE &&
-                peek_token(p)->type != TOK_LPAREN &&
+               (current(p)->type == TOK_SCOPE && peek_token(p)->type != TOK_LPAREN &&
                 is_static_qualifier(p, result))) {
             /* 检查是否是 enum 变体访问；具体枚举由 module.c 在命名空间解析后校验 */
             if (result->type == AST_IDENT &&
-                (enum_registry_lookup(result->value) ||
-                 current(p)->type == TOK_SCOPE)) {
+                (enum_registry_lookup(result->value) || current(p)->type == TOK_SCOPE)) {
                 advance(p); /* 吞掉 . 或 :: */
                 Token *variant = expect(p, TOK_IDENT, "variant name");
-                ASTNode *ev = at_line(ast_new_enum_variant(result->value,
-                                                           variant->literal),
-                                      variant->line);
+                ASTNode *ev =
+                    at_line(ast_new_enum_variant(result->value, variant->literal), variant->line);
                 ast_free(result);
                 result = ev;
                 continue;
@@ -1191,16 +1165,22 @@ static ASTNode *parse_primary(Parser *p) {
         if (current(p)->type == TOK_SCOPE) {
             Token *st = advance(p); /* 吞掉 :: */
             diag_error(p->path, st->line, 0,
-                       "turbofish syntax ('::(type)') is not supported; annotate the variable type instead");
+                       "turbofish syntax ('::(type)') is not supported; annotate the variable type "
+                       "instead");
             p->had_error = 1;
             if (current(p)->type == TOK_LPAREN) {
                 int depth = 1;
                 advance(p);
                 while (depth > 0 && current(p)->type != TOK_EOF) {
                     TokenType bt = current(p)->type;
-                    if (bt == TOK_LPAREN) depth++;
-                    else if (bt == TOK_RPAREN) depth--;
-                    if (depth == 0) { advance(p); break; }
+                    if (bt == TOK_LPAREN)
+                        depth++;
+                    else if (bt == TOK_RPAREN)
+                        depth--;
+                    if (depth == 0) {
+                        advance(p);
+                        break;
+                    }
                     advance(p);
                 }
             }
@@ -1244,8 +1224,7 @@ static ASTNode *parse_primary(Parser *p) {
             while (current(p)->type == TOK_DOT) {
                 advance(p); /* 吞掉 . */
                 Token *field = expect(p, TOK_IDENT, "field name");
-                result = at_line(ast_new_field_access(result, field->literal),
-                                 field->line);
+                result = at_line(ast_new_field_access(result, field->literal), field->line);
             }
         }
 
@@ -1275,9 +1254,9 @@ static ASTNode *parse_primary(Parser *p) {
             /* obj.method(args): 方法调用，result 是 FieldAccess 链 */
             if (result->type == AST_FIELD_ACCESS) {
                 ASTNode *receiver = result->field_object;
-                ASTNode *call = at_line(ast_new_method_call(receiver, result->field_name,
-                                                            args, arg_count),
-                                        ident_tok->line);
+                ASTNode *call =
+                    at_line(ast_new_method_call(receiver, result->field_name, args, arg_count),
+                            ident_tok->line);
                 free(result->field_name);
                 free(result);
                 free(base_name);
@@ -1294,8 +1273,7 @@ static ASTNode *parse_primary(Parser *p) {
 
             /* 普通函数调用 */
             ast_free(result);
-            ASTNode *call = at_line(ast_new_func_call(base_name, args, arg_count),
-                                    ident_tok->line);
+            ASTNode *call = at_line(ast_new_func_call(base_name, args, arg_count), ident_tok->line);
             free(base_name);
             return call;
         }
@@ -1332,12 +1310,13 @@ static ASTNode *parse_unary(Parser *p) {
     if (current(p)->type == TOK_MINUS) {
         Token *minus = advance(p);
         ASTNode *expr = parse_unary(p);
-        if (expr && expr->type == AST_NUMBER && expr->value &&
-            expr->value[0] == '0' &&
-            (expr->value[1] == 'x' || expr->value[1] == 'X' ||
-             expr->value[1] == 'o' || expr->value[1] == 'O' ||
-             expr->value[1] == 'b' || expr->value[1] == 'B')) {
-            diag_error(p->path, minus->line, 0, "'-' cannot prefix a hexadecimal, octal or binary literal '%s'; write '0 - %s' instead", expr->value, expr->value);
+        if (expr && expr->type == AST_NUMBER && expr->value && expr->value[0] == '0' &&
+            (expr->value[1] == 'x' || expr->value[1] == 'X' || expr->value[1] == 'o' ||
+             expr->value[1] == 'O' || expr->value[1] == 'b' || expr->value[1] == 'B')) {
+            diag_error(p->path, minus->line, 0,
+                       "'-' cannot prefix a hexadecimal, octal or binary literal '%s'; write '0 - "
+                       "%s' instead",
+                       expr->value, expr->value);
             p->had_error = 1;
         }
         return at_line(ast_new_unary("-", expr), minus->line);
@@ -1403,9 +1382,8 @@ static ASTNode *parse_comparison(Parser *p) {
     ASTNode *left = parse_shift(p);
 
     TokenType type = current(p)->type;
-    while (type == TOK_EQ || type == TOK_NE ||
-           type == TOK_LT || type == TOK_LE ||
-           type == TOK_GT || type == TOK_GE) {
+    while (type == TOK_EQ || type == TOK_NE || type == TOK_LT || type == TOK_LE || type == TOK_GT ||
+           type == TOK_GE) {
         Token *op = advance(p);
         ASTNode *right = parse_shift(p);
         left = at_line(ast_new_binary(op->literal, left, right), op->line);
@@ -1471,9 +1449,7 @@ static ASTNode *parse_or(Parser *p) {
 }
 
 /* expr = or_expr */
-static ASTNode *parse_expr(Parser *p) {
-    return parse_or(p);
-}
+static ASTNode *parse_expr(Parser *p) { return parse_or(p); }
 
 /* ---- 类型解析 ---- */
 
@@ -1571,26 +1547,86 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
     if (t == TOK_FUNCTION) {
         return parse_function_type(p, struct_name_out);
     }
-    if (t == TOK_INT)    { advance(p); return TYPE_I32; }
-    if (t == TOK_CHAR)   { advance(p); return TYPE_CHAR; }
-    if (t == TOK_STRING_TYPE) { advance(p); return TYPE_STRING; }
-    if (t == TOK_VOID)   { advance(p); return TYPE_VOID; }
-    if (t == TOK_BOOL)   { advance(p); return TYPE_BOOL; }
-    if (t == TOK_I8)     { advance(p); return TYPE_I8; }
-    if (t == TOK_I16)    { advance(p); return TYPE_I16; }
-    if (t == TOK_I32)    { advance(p); return TYPE_I32; }
-    if (t == TOK_I64)    { advance(p); return TYPE_I64; }
-    if (t == TOK_I128)   { advance(p); return TYPE_I128; }
-    if (t == TOK_U8)     { advance(p); return TYPE_U8; }
-    if (t == TOK_U16)    { advance(p); return TYPE_U16; }
-    if (t == TOK_U32)    { advance(p); return TYPE_U32; }
-    if (t == TOK_U64)    { advance(p); return TYPE_U64; }
-    if (t == TOK_U128)   { advance(p); return TYPE_U128; }
-    if (t == TOK_F32)    { advance(p); return TYPE_F32; }
-    if (t == TOK_F64)    { advance(p); return TYPE_F64; }
-    if (t == TOK_BYTE)   { advance(p); return TYPE_U8; }
-    if (t == TOK_USIZE)  { advance(p); return TYPE_USIZE; }
-    if (t == TOK_ISIZE)  { advance(p); return TYPE_ISIZE; }
+    if (t == TOK_INT) {
+        advance(p);
+        return TYPE_I32;
+    }
+    if (t == TOK_CHAR) {
+        advance(p);
+        return TYPE_CHAR;
+    }
+    if (t == TOK_STRING_TYPE) {
+        advance(p);
+        return TYPE_STRING;
+    }
+    if (t == TOK_VOID) {
+        advance(p);
+        return TYPE_VOID;
+    }
+    if (t == TOK_BOOL) {
+        advance(p);
+        return TYPE_BOOL;
+    }
+    if (t == TOK_I8) {
+        advance(p);
+        return TYPE_I8;
+    }
+    if (t == TOK_I16) {
+        advance(p);
+        return TYPE_I16;
+    }
+    if (t == TOK_I32) {
+        advance(p);
+        return TYPE_I32;
+    }
+    if (t == TOK_I64) {
+        advance(p);
+        return TYPE_I64;
+    }
+    if (t == TOK_I128) {
+        advance(p);
+        return TYPE_I128;
+    }
+    if (t == TOK_U8) {
+        advance(p);
+        return TYPE_U8;
+    }
+    if (t == TOK_U16) {
+        advance(p);
+        return TYPE_U16;
+    }
+    if (t == TOK_U32) {
+        advance(p);
+        return TYPE_U32;
+    }
+    if (t == TOK_U64) {
+        advance(p);
+        return TYPE_U64;
+    }
+    if (t == TOK_U128) {
+        advance(p);
+        return TYPE_U128;
+    }
+    if (t == TOK_F32) {
+        advance(p);
+        return TYPE_F32;
+    }
+    if (t == TOK_F64) {
+        advance(p);
+        return TYPE_F64;
+    }
+    if (t == TOK_BYTE) {
+        advance(p);
+        return TYPE_U8;
+    }
+    if (t == TOK_USIZE) {
+        advance(p);
+        return TYPE_USIZE;
+    }
+    if (t == TOK_ISIZE) {
+        advance(p);
+        return TYPE_ISIZE;
+    }
 
     /* struct / enum type names，支持跨模块限定名 alias.Type */
     if (t == TOK_IDENT) {
@@ -1619,11 +1655,13 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
         /* trait 名不是类型（ADR-0035）：只能出现在 A: Trait 约束里。 */
         int is_trait_name = 0;
         for (int ti = 0; ti < p->trait_name_count; ti++) {
-            if (strcmp(p->trait_names[ti], name) == 0) { is_trait_name = 1; break; }
+            if (strcmp(p->trait_names[ti], name) == 0) {
+                is_trait_name = 1;
+                break;
+            }
         }
         if (is_trait_name) {
-            diag_error(p->path, first->line, 0,
-                       "trait '%s' cannot be used as a type", name);
+            diag_error(p->path, first->line, 0, "trait '%s' cannot be used as a type", name);
             p->had_error = 1;
             free(name);
             if (struct_name_out)
@@ -1650,8 +1688,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
             if (alias->param_count == 0) {
                 free(name);
                 if (struct_name_out)
-                    *struct_name_out = alias->alias_struct
-                        ? strdup(alias->alias_struct) : NULL;
+                    *struct_name_out = alias->alias_struct ? strdup(alias->alias_struct) : NULL;
                 return alias->alias_type;
             }
             if (current(p)->type == TOK_LPAREN) {
@@ -1693,8 +1730,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
                     return TYPE_STRUCT;
                 }
             }
-            diag_error(p->path, first->line, 0,
-                       "type alias '%s' requires %d type argument(s)",
+            diag_error(p->path, first->line, 0, "type alias '%s' requires %d type argument(s)",
                        first->literal, alias->param_count);
             p->had_error = 1;
             free(name);
@@ -1720,8 +1756,8 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
                     free(name);
                     if (!inst_name) {
                         diag_error(p->path, first->line, 0,
-                                   "enum '%s' expects %d type argument(s), got %d",
-                                   first->literal, edef->param_count, arg_count);
+                                   "enum '%s' expects %d type argument(s), got %d", first->literal,
+                                   edef->param_count, arg_count);
                         p->had_error = 1;
                         if (struct_name_out)
                             *struct_name_out = NULL;
@@ -1733,8 +1769,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
                         free(inst_name);
                     return TYPE_ENUM;
                 }
-                diag_error(p->path, first->line, 0,
-                           "enum '%s' requires %d type argument(s)",
+                diag_error(p->path, first->line, 0, "enum '%s' requires %d type argument(s)",
                            first->literal, edef->param_count);
                 p->had_error = 1;
                 free(name);
@@ -1780,9 +1815,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
 }
 
 /* parse_type_spec: 不关心具体的结构体类型名，仅返回 VarType */
-static VarType parse_type_spec(Parser *p) {
-    return parse_type_spec_with_struct(p, NULL);
-}
+static VarType parse_type_spec(Parser *p) { return parse_type_spec_with_struct(p, NULL); }
 
 /* function(param_types...): ret_type —— 受限函数指针类型（ADR-0026）。
  * 无参数名、无闭包、无嵌套函数类型；参数/返回值仅允许基础标量、struct、pointer。 */
@@ -1799,8 +1832,7 @@ static VarType parse_function_type(Parser *p, char **struct_name_out) {
             char *ps = NULL;
             VarType pt = parse_type_spec_with_struct(p, &ps);
             if (type_is_fn(pt)) {
-                diag_error(p->path, tok->line, 0,
-                           "nested function types are not supported");
+                diag_error(p->path, tok->line, 0, "nested function types are not supported");
                 p->had_error = 1;
                 free(ps);
                 ps = NULL;
@@ -1812,10 +1844,9 @@ static VarType parse_function_type(Parser *p, char **struct_name_out) {
             }
             if (param_count >= param_cap) {
                 param_cap = param_cap ? param_cap * 2 : 4;
-                param_types = (VarType *)realloc(param_types,
-                    sizeof(VarType) * (size_t)param_cap);
-                param_struct_names = (char **)realloc(param_struct_names,
-                    sizeof(char *) * (size_t)param_cap);
+                param_types = (VarType *)realloc(param_types, sizeof(VarType) * (size_t)param_cap);
+                param_struct_names =
+                    (char **)realloc(param_struct_names, sizeof(char *) * (size_t)param_cap);
             }
             param_types[param_count] = pt;
             param_struct_names[param_count] = ps;
@@ -1831,8 +1862,7 @@ static VarType parse_function_type(Parser *p, char **struct_name_out) {
     char *ret_struct = NULL;
     VarType ret_type = parse_type_spec_with_struct(p, &ret_struct);
     if (type_is_fn(ret_type)) {
-        diag_error(p->path, tok->line, 0,
-                   "nested function types are not supported (return type)");
+        diag_error(p->path, tok->line, 0, "nested function types are not supported (return type)");
         p->had_error = 1;
         free(ret_struct);
         ret_struct = NULL;
@@ -1843,8 +1873,7 @@ static VarType parse_function_type(Parser *p, char **struct_name_out) {
         ret_struct = NULL;
     }
 
-    int sig = fn_sig_register(ret_type, ret_struct, param_types,
-                              param_struct_names, param_count);
+    int sig = fn_sig_register(ret_type, ret_struct, param_types, param_struct_names, param_count);
 
     for (int i = 0; i < param_count; i++)
         free(param_struct_names[i]);
@@ -1887,8 +1916,7 @@ static ASTNode *parse_var_decl(Parser *p) {
         int size = (int)parse_int_literal(size_tok->literal);
         expect(p, TOK_RBRACKET, "]");
         expect(p, TOK_SEMICOLON, ";");
-        ASTNode *decl = at_line(ast_new_array_decl(type, name->literal, size),
-                                name->line);
+        ASTNode *decl = at_line(ast_new_array_decl(type, name->literal, size), name->line);
         if ((type == TYPE_STRUCT || type == TYPE_ENUM) && struct_name)
             decl->var_struct_name = struct_name;
         else
@@ -1936,8 +1964,7 @@ static ASTNode *parse_extern_let(Parser *p, Visibility vis, int has_vis) {
             advance(p);
             (void)parse_expr(p);
         }
-        decl = at_line(ast_new_array_decl(type, name ? name->literal : "_", size),
-                       kw->line);
+        decl = at_line(ast_new_array_decl(type, name ? name->literal : "_", size), kw->line);
         if ((type == TYPE_STRUCT || type == TYPE_ENUM) && struct_name)
             decl->var_struct_name = struct_name;
         else
@@ -1950,8 +1977,7 @@ static ASTNode *parse_extern_let(Parser *p, Visibility vis, int has_vis) {
             advance(p);
             (void)parse_expr(p);
         }
-        decl = at_line(ast_new_var_decl(type, name ? name->literal : "_", NULL),
-                       kw->line);
+        decl = at_line(ast_new_var_decl(type, name ? name->literal : "_", NULL), kw->line);
         if (struct_name && (type == TYPE_STRUCT || type == TYPE_ENUM || type_is_pointer(type)))
             decl->var_struct_name = struct_name;
         else
@@ -1959,8 +1985,7 @@ static ASTNode *parse_extern_let(Parser *p, Visibility vis, int has_vis) {
     }
     expect(p, TOK_SEMICOLON, ";");
     if (type == TYPE_VOID) {
-        diag_error(p->path, kw->line, kw->col,
-                   "extern let type must have a computable size");
+        diag_error(p->path, kw->line, kw->col, "extern let type must have a computable size");
         p->had_error = 1;
     }
     if (decl) {
@@ -1978,12 +2003,11 @@ static ASTNode *parse_assign_or_call(Parser *p) {
 
     /* 跨模块函数调用语句: alias::func(args);（目标态）或兼容的 alias.func(args); */
     if ((peek_token(p)->type == TOK_SCOPE || peek_token(p)->type == TOK_DOT) &&
-        parser_is_import_alias(p, name->literal) &&
-        peek_token_at(p, 2)->type == TOK_IDENT &&
+        parser_is_import_alias(p, name->literal) && peek_token_at(p, 2)->type == TOK_IDENT &&
         peek_token_at(p, 3)->type == TOK_LPAREN) {
         int old_dot = peek_token(p)->type == TOK_DOT;
-        advance(p); /* 吞掉 alias */
-        advance(p); /* 吞掉分隔符 */
+        advance(p);             /* 吞掉 alias */
+        advance(p);             /* 吞掉分隔符 */
         Token *fn = advance(p); /* 函数名 */
         if (old_dot)
             error_alias_dot(p, name->literal, fn->literal, name->line);
@@ -2020,8 +2044,7 @@ static ASTNode *parse_assign_or_call(Parser *p) {
 
         /* 数组元素后的字段访问链 */
         if (current(p)->type == TOK_DOT) {
-            ASTNode *obj = at_line(ast_new_array_access(name->literal, index),
-                                   name->line);
+            ASTNode *obj = at_line(ast_new_array_access(name->literal, index), name->line);
             while (current(p)->type == TOK_DOT) {
                 advance(p); /* 吞掉 . */
                 Token *field = expect(p, TOK_IDENT, "field name");
@@ -2030,8 +2053,7 @@ static ASTNode *parse_assign_or_call(Parser *p) {
                     expect(p, TOK_ASSIGN, "=");
                     ASTNode *expr = parse_expr(p);
                     expect(p, TOK_SEMICOLON, ";");
-                    return at_line(ast_new_field_assign(obj, field->literal, expr),
-                                   field->line);
+                    return at_line(ast_new_field_assign(obj, field->literal, expr), field->line);
                 }
                 obj = at_line(ast_new_field_access(obj, field->literal), field->line);
             }
@@ -2083,9 +2105,8 @@ static ASTNode *parse_assign_or_call(Parser *p) {
                 }
                 expect(p, TOK_RPAREN, ")");
                 expect(p, TOK_SEMICOLON, ";");
-                return ast_new_expr_stmt(
-                    at_line(ast_new_method_call(obj, field->literal, args, arg_count),
-                            field->line));
+                return ast_new_expr_stmt(at_line(
+                    ast_new_method_call(obj, field->literal, args, arg_count), field->line));
             }
 
             if (current(p)->type != TOK_DOT &&
@@ -2246,9 +2267,7 @@ static ASTNode *parse_static_assert(Parser *p) {
 
 static ASTNode *parse_defer(Parser *p) {
     Token *tok = advance(p);
-    ASTNode *body = (current(p)->type == TOK_LBRACE)
-        ? parse_block(p)
-        : parse_stmt(p);
+    ASTNode *body = (current(p)->type == TOK_LBRACE) ? parse_block(p) : parse_stmt(p);
     ASTNode *node = ast_new_defer(body);
     node->line = tok->line;
     return node;
@@ -2259,79 +2278,81 @@ static ASTNode *parse_stmt(Parser *p) {
     TokenType type = current(p)->type;
 
     switch (type) {
-        case TOK_LET:
-            return parse_var_decl(p);
+    case TOK_LET:
+        return parse_var_decl(p);
 
-        case TOK_EXTERN:
-            if (peek_token(p)->type == TOK_LET) {
-                diag_error(p->path, current(p)->line, current(p)->col,
-                           "extern let is only allowed at top level");
-                p->had_error = 1;
-                advance(p); /* extern */
-                (void)parse_var_decl(p);
-                return NULL;
-            }
+    case TOK_EXTERN:
+        if (peek_token(p)->type == TOK_LET) {
             diag_error(p->path, current(p)->line, current(p)->col,
-                       "unexpected token '%s'", current(p)->literal);
+                       "extern let is only allowed at top level");
             p->had_error = 1;
-            advance(p);
+            advance(p); /* extern */
+            (void)parse_var_decl(p);
             return NULL;
-
-        case TOK_IDENT:
-            return parse_assign_or_call(p);
-
-        case TOK_DEREFERENCE:
-            return parse_deref_assign(p);
-
-        case TOK_DELETE:
-            return parse_delete(p);
-
-        case TOK_IF:
-            return parse_if(p);
-
-        case TOK_WHILE:
-            return parse_while(p);
-
-        case TOK_MATCH: {
-            ASTNode *e = parse_expr(p);
-            expect(p, TOK_SEMICOLON, ";");
-            return ast_new_expr_stmt(e);
         }
+        diag_error(p->path, current(p)->line, current(p)->col, "unexpected token '%s'",
+                   current(p)->literal);
+        p->had_error = 1;
+        advance(p);
+        return NULL;
 
-        case TOK_RETURN:
-            return parse_return(p);
+    case TOK_IDENT:
+        return parse_assign_or_call(p);
 
-        case TOK_CONTINUE:
-            return parse_continue(p);
+    case TOK_DEREFERENCE:
+        return parse_deref_assign(p);
 
-        case TOK_BREAK:
-            return parse_break(p);
+    case TOK_DELETE:
+        return parse_delete(p);
 
-        case TOK_DEFER:
-            return parse_defer(p);
+    case TOK_IF:
+        return parse_if(p);
 
-        case TOK_STATIC_ASSERT:
-            return parse_static_assert(p);
+    case TOK_WHILE:
+        return parse_while(p);
 
-        case TOK_ASM:
-            return parse_asm(p);
+    case TOK_MATCH: {
+        ASTNode *e = parse_expr(p);
+        expect(p, TOK_SEMICOLON, ";");
+        return ast_new_expr_stmt(e);
+    }
 
-        case TOK_UNSAFE:
-            return parse_unsafe_block(p);
+    case TOK_RETURN:
+        return parse_return(p);
 
-        case TOK_RBRACE:
-        case TOK_EOF:
-            return NULL;
+    case TOK_CONTINUE:
+        return parse_continue(p);
 
-        default:
-            diag_error(p->path, current(p)->line, current(p)->col, "unexpected token '%s'", current(p)->literal);
-            p->had_error = 1;
-            advance(p);
-            return NULL;
+    case TOK_BREAK:
+        return parse_break(p);
+
+    case TOK_DEFER:
+        return parse_defer(p);
+
+    case TOK_STATIC_ASSERT:
+        return parse_static_assert(p);
+
+    case TOK_ASM:
+        return parse_asm(p);
+
+    case TOK_UNSAFE:
+        return parse_unsafe_block(p);
+
+    case TOK_RBRACE:
+    case TOK_EOF:
+        return NULL;
+
+    default:
+        diag_error(p->path, current(p)->line, current(p)->col, "unexpected token '%s'",
+                   current(p)->literal);
+        p->had_error = 1;
+        advance(p);
+        return NULL;
     }
 }
 
-/* func_def = [ "extern" ] "function" IDENT [ "[" type-params "]" ] "(" [params] ")" ":" type (block | ";") */
+/* func_def = [ "extern" ] "function" IDENT [ "[" type-params "]" ] "(" [params] ")" ":" type (block
+ * | ";") */
 /* params = IDENT ":" type { "," IDENT ":" type } */
 static ASTNode *parse_func_def(Parser *p, int is_exported) {
     int is_extern = 0;
@@ -2352,7 +2373,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
      * 置于函数名之后，与值参数圆括号 (name: type) 无歧义。 */
     int saved = p->type_param_count;
     char **func_type_params = NULL;
-    char **func_type_bounds = NULL;   /* ADR-0035: 各类型参数的 trait 约束名 */
+    char **func_type_bounds = NULL; /* ADR-0035: 各类型参数的 trait 约束名 */
     int func_type_param_count = 0;
     if (current(p)->type == TOK_LBRACKET) {
         advance(p); /* 吞掉 [ */
@@ -2362,8 +2383,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
                 if (!tp || tp->type != TOK_IDENT)
                     break;
                 if (parser_type_param_index(p, tp->literal) >= 0) {
-                    diag_error(p->path, tp->line, 0,
-                               "duplicate type parameter '%s'", tp->literal);
+                    diag_error(p->path, tp->line, 0, "duplicate type parameter '%s'", tp->literal);
                     p->had_error = 1;
                 }
                 if (func_type_param_count < PARSER_MAX_TYPE_PARAMS) {
@@ -2424,8 +2444,8 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
                 param_cap *= 2;
                 params = (ASTNode **)realloc(params, sizeof(ASTNode *) * param_cap);
                 param_types = (VarType *)realloc(param_types, sizeof(VarType) * param_cap);
-                param_struct_names = (char **)realloc(param_struct_names,
-                                                      sizeof(char *) * param_cap);
+                param_struct_names =
+                    (char **)realloc(param_struct_names, sizeof(char *) * param_cap);
                 is_array_param = (int *)realloc(is_array_param, sizeof(int) * param_cap);
             }
             param_types[param_count] = ptype;
@@ -2435,12 +2455,14 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
             /* 检查数组参数: name: type[] */
             if (current(p)->type == TOK_LBRACKET) {
                 if (ptype == TYPE_STRING) {
-                    diag_error(p->path, current(p)->line, 0, "String[] parameters are not supported");
+                    diag_error(p->path, current(p)->line, 0,
+                               "String[] parameters are not supported");
                     p->had_error = 1;
                     parser_pop_type_params(p, saved);
                     for (int fi = 0; fi < func_type_param_count; fi++) {
                         free(func_type_params[fi]);
-                        if (func_type_bounds) free(func_type_bounds[fi]);
+                        if (func_type_bounds)
+                            free(func_type_bounds[fi]);
                     }
                     free(func_type_params);
                     free(func_type_bounds);
@@ -2469,9 +2491,8 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     if (is_extern || current(p)->type == TOK_SEMICOLON) {
         /* extern 声明或前向声明（没有函数体） */
         expect(p, TOK_SEMICOLON, ";");
-        ASTNode *decl = ast_new_extern_decl(ret_type, name->literal, params,
-                                            param_types, param_count,
-                                            is_array_param, is_extern);
+        ASTNode *decl = ast_new_extern_decl(ret_type, name->literal, params, param_types,
+                                            param_count, is_array_param, is_extern);
         decl->line = name->line;
         decl->param_struct_names = param_struct_names;
         decl->ret_struct_name = ret_struct_name;
@@ -2485,8 +2506,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     }
 
     ASTNode *body = parse_block(p);
-    ASTNode *decl = ast_new_func_def(ret_type, name->literal, params,
-                                     param_types, param_count,
+    ASTNode *decl = ast_new_func_def(ret_type, name->literal, params, param_types, param_count,
                                      is_array_param, body);
     decl->line = name->line;
     decl->param_struct_names = param_struct_names;
@@ -2502,20 +2522,26 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
 
 static char *parse_ns_path(Parser *p, const char *what) {
     Token *first = expect(p, TOK_IDENT, what);
-    if (!first) return NULL;
+    if (!first)
+        return NULL;
     size_t cap = strlen(first->literal) + 32;
     char *buf = (char *)malloc(cap);
-    if (!buf) return NULL;
+    if (!buf)
+        return NULL;
     strcpy(buf, first->literal);
     while (current(p)->type == TOK_SCOPE) {
         advance(p);
         Token *seg = expect(p, TOK_IDENT, what);
-        if (!seg) break;
+        if (!seg)
+            break;
         size_t need = strlen(buf) + 2 + strlen(seg->literal) + 1;
         if (need > cap) {
             cap = need * 2;
             char *tmp = (char *)realloc(buf, cap);
-            if (!tmp) { free(buf); return NULL; }
+            if (!tmp) {
+                free(buf);
+                return NULL;
+            }
             buf = tmp;
         }
         strcat(buf, "::");
@@ -2560,9 +2586,12 @@ ASTNode *parser_parse_program(Parser *p) {
                 expect(p, TOK_RPAREN, ")");
                 expect(p, TOK_RBRACKET, "]");
                 if (mode) {
-                    if (strcmp(mode->literal, "auto") == 0) pending_layout = LAYOUT_AUTO;
-                    else if (strcmp(mode->literal, "C") == 0) pending_layout = LAYOUT_C;
-                    else if (strcmp(mode->literal, "packed") == 0) pending_layout = LAYOUT_PACKED;
+                    if (strcmp(mode->literal, "auto") == 0)
+                        pending_layout = LAYOUT_AUTO;
+                    else if (strcmp(mode->literal, "C") == 0)
+                        pending_layout = LAYOUT_C;
+                    else if (strcmp(mode->literal, "packed") == 0)
+                        pending_layout = LAYOUT_PACKED;
                     else {
                         diag_error(p->path, mode->line, 0, "unknown layout '%s'", mode->literal);
                         p->had_error = 1;
@@ -2619,12 +2648,13 @@ ASTNode *parser_parse_program(Parser *p) {
                 has_pending_interrupt = 1;
                 pending_interrupt_line = htok->line;
             } else {
-                diag_error(p->path, attr ? attr->line : htok->line, 0,
-                           "unknown attribute '%s'", attr ? attr->literal : "");
+                diag_error(p->path, attr ? attr->line : htok->line, 0, "unknown attribute '%s'",
+                           attr ? attr->literal : "");
                 p->had_error = 1;
                 while (current(p)->type != TOK_RBRACKET && current(p)->type != TOK_EOF)
                     advance(p);
-                if (current(p)->type == TOK_RBRACKET) advance(p);
+                if (current(p)->type == TOK_RBRACKET)
+                    advance(p);
             }
             continue;
         }
@@ -2633,7 +2663,8 @@ ASTNode *parser_parse_program(Parser *p) {
             int ok_target = (t == TOK_STRUCT || t == TOK_CLASS);
             if (!ok_target && (t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
                 p->pos + 1 < p->count &&
-                (p->tokens[p->pos + 1]->type == TOK_STRUCT || p->tokens[p->pos + 1]->type == TOK_CLASS)) {
+                (p->tokens[p->pos + 1]->type == TOK_STRUCT ||
+                 p->tokens[p->pos + 1]->type == TOK_CLASS)) {
                 ok_target = 1;
             }
             if (!ok_target) {
@@ -2648,7 +2679,8 @@ ASTNode *parser_parse_program(Parser *p) {
             int ok_target = (t == TOK_STRUCT || t == TOK_CLASS);
             if (!ok_target && (t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
                 p->pos + 1 < p->count &&
-                (p->tokens[p->pos + 1]->type == TOK_STRUCT || p->tokens[p->pos + 1]->type == TOK_CLASS)) {
+                (p->tokens[p->pos + 1]->type == TOK_STRUCT ||
+                 p->tokens[p->pos + 1]->type == TOK_CLASS)) {
                 ok_target = 1;
             }
             if (!ok_target) {
@@ -2660,13 +2692,14 @@ ASTNode *parser_parse_program(Parser *p) {
             }
         }
         if (has_pending_must_use && t != TOK_HASH) {
-            int ok_target = (t == TOK_FUNCTION || t == TOK_EXTERN ||
-                             t == TOK_STRUCT || t == TOK_CLASS);
-            if (!ok_target && (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
+            int ok_target =
+                (t == TOK_FUNCTION || t == TOK_EXTERN || t == TOK_STRUCT || t == TOK_CLASS);
+            if (!ok_target &&
+                (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
                 p->pos + 1 < p->count) {
                 TokenType nt = p->tokens[p->pos + 1]->type;
-                ok_target = (nt == TOK_FUNCTION || nt == TOK_EXTERN ||
-                             nt == TOK_STRUCT || nt == TOK_CLASS);
+                ok_target =
+                    (nt == TOK_FUNCTION || nt == TOK_EXTERN || nt == TOK_STRUCT || nt == TOK_CLASS);
             }
             if (!ok_target) {
                 diag_error(p->path, pending_must_use_line, 0,
@@ -2677,14 +2710,16 @@ ASTNode *parser_parse_program(Parser *p) {
         }
         if ((has_pending_naked || has_pending_interrupt) && t != TOK_HASH) {
             int ok_target = (t == TOK_FUNCTION || t == TOK_UNSAFE);
-            if (!ok_target && (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
+            if (!ok_target &&
+                (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
                 p->pos + 1 < p->count &&
                 (p->tokens[p->pos + 1]->type == TOK_FUNCTION ||
                  p->tokens[p->pos + 1]->type == TOK_UNSAFE)) {
                 ok_target = 1;
             }
             if (!ok_target) {
-                diag_error(p->path, has_pending_naked ? pending_naked_line : pending_interrupt_line, 0,
+                diag_error(p->path, has_pending_naked ? pending_naked_line : pending_interrupt_line,
+                           0,
                            has_pending_naked ? "naked attribute must precede a function"
                                              : "interrupt attribute must precede a function");
                 p->had_error = 1;
@@ -2696,19 +2731,18 @@ ASTNode *parser_parse_program(Parser *p) {
         if (t == TOK_MODULE || t == TOK_NAMESPACE) {
             Token *module_token = advance(p);
             if (!module_declaration_allowed || program->module_name) {
-                diag_error(p->path, module_token->line, 0, "module declaration must appear once at the beginning of the file");
+                diag_error(p->path, module_token->line, 0,
+                           "module declaration must appear once at the beginning of the file");
                 p->had_error = 1;
                 break;
             }
-            char *name = (t == TOK_NAMESPACE)
-                ? parse_ns_path(p, "namespace name")
-                : parse_module_name(p);
+            char *name =
+                (t == TOK_NAMESPACE) ? parse_ns_path(p, "namespace name") : parse_module_name(p);
             expect(p, TOK_SEMICOLON, ";");
             if (!p->had_error) {
                 program->module_name = name;
                 program->module_line = module_token->line;
-            }
-            else
+            } else
                 free(name);
         } else if (t == TOK_IMPORT) {
             module_declaration_allowed = 0;
@@ -2716,8 +2750,7 @@ ASTNode *parser_parse_program(Parser *p) {
             Token *path = expect(p, TOK_STRING, "module path string");
             char *alias = NULL;
             /* import "x" as alias; （不用保留字 as，避免破坏既有标识符） */
-            if (current(p)->type == TOK_IDENT &&
-                strcmp(current(p)->literal, "as") == 0) {
+            if (current(p)->type == TOK_IDENT && strcmp(current(p)->literal, "as") == 0) {
                 advance(p);
                 Token *alias_token = expect(p, TOK_IDENT, "import alias");
                 alias = strdup(alias_token->literal);
@@ -2727,16 +2760,15 @@ ASTNode *parser_parse_program(Parser *p) {
             import_node->line = import_token->line;
             import_node->import_alias = alias;
             ast_add_stmt(program, import_node);
-            parser_record_import_alias(p, alias ? strdup(alias)
-                                               : default_import_alias(path->literal));
+            parser_record_import_alias(p,
+                                       alias ? strdup(alias) : default_import_alias(path->literal));
         } else if (t == TOK_IDENT && strcmp(current(p)->literal, "use") == 0 &&
                    p->pos + 1 < p->count && p->tokens[p->pos + 1]->type == TOK_IDENT) {
             module_declaration_allowed = 0;
             Token *use_token = advance(p);
             char *path = parse_ns_path(p, "namespace path");
             char *alias = NULL;
-            if (current(p)->type == TOK_IDENT &&
-                strcmp(current(p)->literal, "as") == 0) {
+            if (current(p)->type == TOK_IDENT && strcmp(current(p)->literal, "as") == 0) {
                 advance(p);
                 Token *alias_token = expect(p, TOK_IDENT, "use alias");
                 alias = alias_token ? strdup(alias_token->literal) : NULL;
@@ -2747,8 +2779,7 @@ ASTNode *parser_parse_program(Parser *p) {
                 use_node->line = use_token->line;
                 use_node->import_alias = alias;
                 ast_add_stmt(program, use_node);
-                parser_record_import_alias(p, alias ? strdup(alias)
-                                                    : default_use_alias(path));
+                parser_record_import_alias(p, alias ? strdup(alias) : default_use_alias(path));
             } else {
                 free(alias);
             }
@@ -2756,14 +2787,16 @@ ASTNode *parser_parse_program(Parser *p) {
         } else if (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) {
             module_declaration_allowed = 0;
             Visibility vis = VIS_PUBLIC;
-            if (t == TOK_PACKAGE) vis = VIS_PACKAGE;
-            else if (t == TOK_PRIVATE) vis = VIS_PRIVATE;
+            if (t == TOK_PACKAGE)
+                vis = VIS_PACKAGE;
+            else if (t == TOK_PRIVATE)
+                vis = VIS_PRIVATE;
             const char *kw = current(p)->literal;
             advance(p);
             TokenType nt = current(p)->type;
             int is_extern_let_tok = (nt == TOK_EXTERN && peek_token(p)->type == TOK_LET);
-            if (nt != TOK_FUNCTION && nt != TOK_UNSAFE && nt != TOK_LET &&
-                !is_extern_let_tok && !is_struct_or_enum_keyword(p)) {
+            if (nt != TOK_FUNCTION && nt != TOK_UNSAFE && nt != TOK_LET && !is_extern_let_tok &&
+                !is_struct_or_enum_keyword(p)) {
                 diag_error(p->path, current(p)->line, 0,
                            "%s must precede a function, type, or global variable", kw);
                 p->had_error = 1;
@@ -2772,7 +2805,8 @@ ASTNode *parser_parse_program(Parser *p) {
             }
             if (is_extern_let_tok) {
                 ASTNode *decl = parse_extern_let(p, vis, 1);
-                if (decl) ast_add_stmt(program, decl);
+                if (decl)
+                    ast_add_stmt(program, decl);
                 continue;
             }
             if (nt == TOK_FUNCTION || nt == TOK_UNSAFE) {
@@ -2869,8 +2903,7 @@ ASTNode *parser_parse_program(Parser *p) {
                     advance(p);
                     init = parse_expr(p);
                 }
-                decl = at_line(ast_new_var_decl(vtype, var_name->literal, init),
-                               var_name->line);
+                decl = at_line(ast_new_var_decl(vtype, var_name->literal, init), var_name->line);
                 if ((vtype == TYPE_STRUCT || vtype == TYPE_ENUM) && struct_name)
                     decl->var_struct_name = struct_name;
                 else
@@ -2899,7 +2932,8 @@ ASTNode *parser_parse_program(Parser *p) {
             module_declaration_allowed = 0;
             if (current(p)->type == TOK_ENUM) {
                 ASTNode *decl = parse_enum_decl(p);
-                if (decl) ast_add_stmt(program, decl);
+                if (decl)
+                    ast_add_stmt(program, decl);
             } else {
                 ASTNode *decl = parse_struct_decl(p);
                 if (decl) {
@@ -2923,11 +2957,13 @@ ASTNode *parser_parse_program(Parser *p) {
         } else if (t == TOK_STATIC_ASSERT) {
             module_declaration_allowed = 0;
             ASTNode *sa = parse_static_assert(p);
-            if (sa) ast_add_stmt(program, sa);
+            if (sa)
+                ast_add_stmt(program, sa);
         } else if (t == TOK_EXTERN && peek_token(p)->type == TOK_LET) {
             module_declaration_allowed = 0;
             ASTNode *decl = parse_extern_let(p, VIS_PUBLIC, 0);
-            if (decl) ast_add_stmt(program, decl);
+            if (decl)
+                ast_add_stmt(program, decl);
         } else if (t == TOK_FUNCTION || t == TOK_EXTERN || t == TOK_UNSAFE) {
             module_declaration_allowed = 0;
             ASTNode *func = parse_func_def(p, 0);
@@ -2985,9 +3021,10 @@ ASTNode *parser_parse_program(Parser *p) {
                 advance(p);
                 Token *size_token = expect(p, TOK_NUMBER, "array size");
                 expect(p, TOK_RBRACKET, "]");
-                ASTNode *adecl = at_line(ast_new_array_decl(vtype, var_name->literal,
-                                                            (int)parse_int_literal(size_token->literal)),
-                                         var_name->line);
+                ASTNode *adecl =
+                    at_line(ast_new_array_decl(vtype, var_name->literal,
+                                               (int)parse_int_literal(size_token->literal)),
+                            var_name->line);
                 if ((vtype == TYPE_STRUCT || vtype == TYPE_ENUM) && struct_name)
                     adecl->var_struct_name = struct_name;
                 else
@@ -2999,8 +3036,8 @@ ASTNode *parser_parse_program(Parser *p) {
                     advance(p);
                     init = parse_expr(p);
                 }
-                ASTNode *decl = at_line(ast_new_var_decl(vtype, var_name->literal, init),
-                                        var_name->line);
+                ASTNode *decl =
+                    at_line(ast_new_var_decl(vtype, var_name->literal, init), var_name->line);
                 if ((vtype == TYPE_STRUCT || vtype == TYPE_ENUM) && struct_name)
                     decl->var_struct_name = struct_name;
                 else
@@ -3009,7 +3046,8 @@ ASTNode *parser_parse_program(Parser *p) {
             }
             expect(p, TOK_SEMICOLON, ";");
         } else {
-            diag_error(p->path, current(p)->line, current(p)->col, "unexpected token '%s' at top level", current(p)->literal);
+            diag_error(p->path, current(p)->line, current(p)->col,
+                       "unexpected token '%s' at top level", current(p)->literal);
             p->had_error = 1;
             advance(p);
         }
