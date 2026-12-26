@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import shutil
@@ -32,6 +33,9 @@ def find_exe(env_name, candidates, fallback_name):
 TATUM = find_exe(
     "MATUM_TATUM",
     [
+        os.path.join(ROOT, "..", "tatum", "build", "release", "bin", "tatum.exe"),
+        os.path.join(ROOT, "..", "tatum", "build", "debug", "bin", "tatum.exe"),
+        os.path.join(ROOT, "..", "tatum", "build", "bin", "tatum.exe"),
         os.path.join(ROOT, "..", "tatum", "build-release", "bin", "Release", "tatum.exe"),
         os.path.join(ROOT, "..", "tatum", "build", "bin", "Release", "tatum.exe"),
     ],
@@ -40,6 +44,9 @@ TATUM = find_exe(
 TATUM_LINK = find_exe(
     "MATUM_TATUM_LINK",
     [
+        os.path.join(ROOT, "..", "tatum", "build", "release", "bin", "tatum-link.exe"),
+        os.path.join(ROOT, "..", "tatum", "build", "debug", "bin", "tatum-link.exe"),
+        os.path.join(ROOT, "..", "tatum", "build", "bin", "tatum-link.exe"),
         os.path.join(ROOT, "..", "tatum", "build-release", "bin", "Release", "tatum-link.exe"),
         os.path.join(ROOT, "..", "tatum", "build", "bin", "Release", "tatum-link.exe"),
     ],
@@ -144,7 +151,7 @@ def pack_image(tmp, mbr_bin, ldr_bin, krn_exe, name="os.img"):
     return os_img
 
 
-def boot_and_drive(tmp, os_img, steps):
+def boot_and_drive(tmp, os_img, steps, tag="boot"):
     """Boot os_img in Bochs, drive `steps` over COM1, return (serial_out, e9_text, dur, booted)."""
     # Pick an unused local TCP port for COM1 socket-server
     s_tmp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -152,8 +159,10 @@ def boot_and_drive(tmp, os_img, steps):
     port = s_tmp.getsockname()[1]
     s_tmp.close()
 
-    bochs_log = os.path.join(tmp, "bochs.log")
-    bochsrc = os.path.join(tmp, "os.bochsrc")
+    boot_dir = os.path.join(tmp, tag)
+    os.makedirs(boot_dir, exist_ok=True)
+    bochs_log = os.path.join(boot_dir, "bochs.log")
+    bochsrc = os.path.join(boot_dir, "os.bochsrc")
     with open(bochsrc, "w", encoding="utf-8") as f:
         f.write(
             f"memory: guest=32, host=32\n"
@@ -299,14 +308,25 @@ def run_group(compiler, prefix):
             os_img_pmm = pack_image(tmp, mbr_bin, ldr_bin, krn_exe, "os_pmm.img")
             os_img_vmm = pack_image(tmp, mbr_bin, ldr_bin, krn_exe, "os_vmm.img")
 
-            # Boot 1: shell CLI acceptance
-            serial_out, e9_text, dur_run, _booted, _conn = boot_and_drive(tmp, os_img, [
-                (b"help\n", "Commands: help clear echo mem info halt reboot", 3.0),
-                (b"info\n", "Long Mode (64-bit)", 3.0),
-                (b"mem\n", "PMM free memory:", 3.0),
-                (b"echo hello_matum_x64\n", "hello_matum_x64", 3.0),
-                (b"halt\n", "System halted.", 3.0),
-            ])
+            # 5 个独立的 Bochs 启动各自拥有独立磁盘镜像、独立配置目录与随机端口，可并行执行
+            boot_specs = [
+                ("cli", os_img, [
+                    (b"help\n", "Commands: help clear echo mem info halt reboot", 3.0),
+                    (b"info\n", "Long Mode (64-bit)", 3.0),
+                    (b"mem\n", "PMM free memory:", 3.0),
+                    (b"echo hello_matum_x64\n", "hello_matum_x64", 3.0),
+                    (b"halt\n", "System halted.", 3.0),
+                ]),
+                ("ud", os_img_ud, [(b"ud\n", "vec=6", 3.0)]),
+                ("pf", os_img_pf, [(b"pf\n", "cr2=0xDEADBEEF", 3.0)]),
+                ("pmm", os_img_pmm, [(b"pmmtest\n", "PMM self-test: OK", 3.0)]),
+                ("vmm", os_img_vmm, [(b"vmmtest\n", "PF cr2=0x20000000", 5.0)]),
+            ]
+            with ThreadPoolExecutor(max_workers=len(boot_specs)) as pool:
+                futs = [pool.submit(boot_and_drive, tmp, img, st, tag) for tag, img, st in boot_specs]
+                boot_res = [f.result() for f in futs]
+
+            serial_out, e9_text, dur_run, _booted, _conn = boot_res[0]
 
             boot_ok = "Matum x64 OS booted in 64-bit Long Mode!" in serial_out
             record(
@@ -359,9 +379,7 @@ def run_group(compiler, prefix):
             )
 
             # Boot 2: #UD exception (no error code) via 'ud' command
-            serial_ud, _e9_ud, dur_ud, _booted_ud, conn_ud = boot_and_drive(tmp, os_img_ud, [
-                (b"ud\n", "vec=6", 3.0),
-            ])
+            serial_ud, _e9_ud, dur_ud, _booted_ud, conn_ud = boot_res[1]
             ud_ok = "vec=6" in serial_ud
             record(
                 prefix + "/exception_ud",
@@ -376,9 +394,7 @@ def run_group(compiler, prefix):
             )
 
             # Boot 3: #PF exception (error code) via 'pf' command
-            serial_pf, _e9_pf, dur_pf, _booted_pf, conn_pf = boot_and_drive(tmp, os_img_pf, [
-                (b"pf\n", "cr2=0xDEADBEEF", 3.0),
-            ])
+            serial_pf, _e9_pf, dur_pf, _booted_pf, conn_pf = boot_res[2]
             pf_ok = "vec=14" in serial_pf and "cr2=0xDEADBEEF" in serial_pf
             record(
                 prefix + "/exception_pf",
@@ -393,9 +409,7 @@ def run_group(compiler, prefix):
             )
 
             # Boot 4: PMM self-test via 'pmmtest' command
-            serial_pmm, _e9_pmm, dur_pmm, _booted_pmm, conn_pmm = boot_and_drive(tmp, os_img_pmm, [
-                (b"pmmtest\n", "PMM self-test: OK", 3.0),
-            ])
+            serial_pmm, _e9_pmm, dur_pmm, _booted_pmm, conn_pmm = boot_res[3]
             pmm_ok = "PMM self-test: OK" in serial_pmm
             record(
                 prefix + "/pmm_self_test",
@@ -410,9 +424,7 @@ def run_group(compiler, prefix):
             )
 
             # Boot 5: VMM self-test via 'vmmtest' command (map/verify/unmap/#PF)
-            serial_vmm, _e9_vmm, dur_vmm, _booted_vmm, conn_vmm = boot_and_drive(tmp, os_img_vmm, [
-                (b"vmmtest\n", "PF cr2=0x20000000", 5.0),
-            ])
+            serial_vmm, _e9_vmm, dur_vmm, _booted_vmm, conn_vmm = boot_res[4]
             vmm_ok = ("VMM map/verify: OK" in serial_vmm) and ("PF cr2=0x20000000" in serial_vmm)
             record(
                 prefix + "/vmm_self_test",

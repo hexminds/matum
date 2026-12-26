@@ -156,6 +156,43 @@ if ($missing.Count -gt 0) {
 Write-Host ""
 Write-Host "Verifying tools..." -ForegroundColor Cyan
 
+# 自动探测兄弟仓或 PATH 中的 tatum / tatum-link，避免测试套件因未手动配 PATH 而跳过或报错
+function Find-TatumDir([string]$RepoRoot) {
+    $parent = Split-Path -Parent $RepoRoot
+    $cands = @(
+        (Join-Path $parent "tatum\build\release\bin"),
+        (Join-Path $parent "tatum\build\debug\bin"),
+        (Join-Path $parent "tatum\build\bin"),
+        (Join-Path $parent "tatum\build-release\bin\Release"),
+        (Join-Path $parent "tatum\build\bin\Release")
+    )
+    foreach ($d in $cands) {
+        if (Test-Path -LiteralPath (Join-Path $d "tatum.exe")) {
+            return $d
+        }
+    }
+    return $null
+}
+
+$tatumCmd = Get-Command tatum.exe -ErrorAction SilentlyContinue
+if (-not $tatumCmd) {
+    $tatumDir = Find-TatumDir $PSScriptRoot
+    if ($tatumDir) {
+        Add-EnvPathList 'PATH' @($tatumDir)
+        $tatumCmd = Get-Command tatum.exe -ErrorAction SilentlyContinue
+    }
+}
+if ($tatumCmd) {
+    if (-not $env:MATUM_TATUM) { $env:MATUM_TATUM = $tatumCmd.Source }
+    $tlink = Join-Path (Split-Path -Parent $tatumCmd.Source) "tatum-link.exe"
+    if (-not $env:MATUM_TATUM_LINK -and (Test-Path -LiteralPath $tlink)) {
+        $env:MATUM_TATUM_LINK = $tlink
+    }
+    Write-Host "  tatum  : $($tatumCmd.Source)" -ForegroundColor Green
+} else {
+    Write-Host "  tatum  : NOT FOUND (set MATUM_TATUM or build ..\tatum)" -ForegroundColor Yellow
+}
+
 $ml64 = Get-Command ml64.exe -ErrorAction SilentlyContinue
 if ($ml64) {
     Write-Host "  ml64   : $($ml64.Source)" -ForegroundColor Green
@@ -185,14 +222,10 @@ if ($rcCmd) {
 Write-Host "  sdk    : $sdkVer" -ForegroundColor Green
 
 # Make the repository's system library modules (e.g. import "jsonc";)
-# resolvable from any working directory.
+# resolvable from any working directory (deduplicated).
 $libDir = Join-Path $PSScriptRoot "src\lib"
 if (Test-Path $libDir) {
-    if ($env:MATUM_LIB_PATH) {
-        $env:MATUM_LIB_PATH = "$libDir;$env:MATUM_LIB_PATH"
-    } else {
-        $env:MATUM_LIB_PATH = $libDir
-    }
+    Add-EnvPathList 'MATUM_LIB_PATH' @($libDir)
     Write-Host "  libpath: $libDir (MATUM_LIB_PATH)" -ForegroundColor Green
 }
 

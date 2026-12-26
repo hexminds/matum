@@ -17,6 +17,7 @@
   给 .ps1 编排壳看 → 末尾一行 `MATUM_TEST_JSON: {...}`
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import shutil
@@ -129,17 +130,23 @@ def find_compiler():
     env = os.environ.get("MATUM_COMPILER")
     if env and os.path.isfile(env):
         return env
-    for rel in ("build/matumc.exe", "matumc.exe", "build/Debug/matumc.exe",
-                "build/matumc", "matumc"):
+    cands = []
+    for rel in ("build/matumc.exe", "build/debug/matumc.exe", "build/release/matumc.exe",
+                "build/Debug/matumc.exe", "build/Release/matumc.exe",
+                "matumc.exe", "build/matumc", "build/debug/matumc", "build/release/matumc",
+                "matumc"):
         p = os.path.join(ROOT, rel)
         if os.path.isfile(p):
-            return p
+            cands.append(p)
+    if cands:
+        cands.sort(key=lambda x: os.path.getmtime(x), reverse=True)
+        return cands[0]
     return None
 
 
 # ---------------------------------------------------------------- 执行 ROM
 
-def run_rom(bochs, image, workdir, tag, stop_on=None):
+def run_rom(bochs, image, workdir, tag, stop_on=None, stop_substring=False):
     """用 Bochs 跑一个 ROM，返回（过滤后的 stdout 文本）。
 
     两个约束来自实测（2026-12-11，BUG 记录在 09-operations）：
@@ -185,15 +192,35 @@ def run_rom(bochs, image, workdir, tag, stop_on=None):
     seen = threading.Event()
 
     def pump():
-        # 读线程独占管道，主线程只等事件——不用 communicate 的「等进程退出」语义。
-        for raw in iter(proc.stdout.readline, b""):
-            line = raw.decode("utf-8", "replace")
-            if line.startswith("libpng warning:"):
-                continue
-            chunks.append(line)
-            if stop_on is not None and line.strip() == stop_on:
-                seen.set()
+        # 按字节块读取（os.read）：部分用例（如 emit_loop 输出 "OK"、s2_tables 输出 "S2"）
+        # 不输出末尾 '\n'，若用 readline() 会一直阻塞到 20s 超时才返回。
+        fd = proc.stdout.fileno()
+        buf = ""
+        while True:
+            try:
+                raw = os.read(fd, 4096)
+            except OSError:
                 break
+            if not raw:
+                break
+            buf += raw.decode("utf-8", "replace")
+            while "\n" in buf:
+                line, buf = buf.split("\n", 1)
+                line_with_nl = line + "\n"
+                if line_with_nl.startswith("libpng warning:"):
+                    continue
+                chunks.append(line_with_nl)
+                if stop_on is not None and line.strip() == stop_on:
+                    seen.set()
+                    return
+            if stop_substring and stop_on is not None and stop_on in buf:
+                if not buf.startswith("libpng warning:"):
+                    chunks.append(buf)
+                    buf = ""
+                seen.set()
+                return
+        if buf and not buf.startswith("libpng warning:"):
+            chunks.append(buf)
         seen.set()  # EOF：进程自己退了（或已被 kill）
 
     reader = threading.Thread(target=pump, daemon=True)
@@ -319,7 +346,7 @@ def case_emit_loop(report, compiler, nasm, bochs, workdir):
             ok = False
             detail = "复位向量首字节 0x%02X != 0xEA" % image[0xFFF0]
     if ok:
-        text = run_rom(bochs, bin_path, workdir, "emit_loop", stop_on="OK")
+        text = run_rom(bochs, bin_path, workdir, "emit_loop", stop_on="OK", stop_substring=True)
         ok = "OK" in text
         if not ok:
             detail = "Bochs 输出里没有 OK"
@@ -398,7 +425,7 @@ def case_positive(report, compiler, nasm, bochs, workdir, src_name, expect, labe
     ok = code == 0 and os.path.isfile(bin_path)
     detail = "exit=%d %s" % (code, out.strip()[:300])
     if ok:
-        text = run_rom(bochs, bin_path, workdir, label, stop_on=expect)
+        text = run_rom(bochs, bin_path, workdir, label, stop_on=expect, stop_substring=True)
         ok = expect in text
         detail = expect if ok else "Bochs 输出里没有 %r（末行：%s）" % (
             expect, (text.strip().splitlines() or [""])[-1])
@@ -491,46 +518,51 @@ def main():
 
     workdir = make_workdir()
     report = Report()
+
+    def sub_workdir(tag):
+        d = os.path.join(workdir, tag)
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    class _LocalReport:
+        def __init__(self):
+            self.rows = []
+        def add(self, name, ok, expected, actual, source, command, run_command="bochs -q -f <cfg>"):
+            self.rows.append((name, ok, expected, actual, source, command, run_command))
+            return ok
+
+    def run_task(tag, fn):
+        lr = _LocalReport()
+        fn(lr, sub_workdir(tag))
+        return lr.rows
+
+    tasks = [
+        ("smoke", lambda r, d: case_smoke(r, nasm, bochs, d)),
+        ("emit_loop", lambda r, d: case_emit_loop(r, compiler, nasm, bochs, d)),
+        ("s2_tables", lambda r, d: case_positive(r, compiler, nasm, bochs, d, "s2_tables.mtm", "S2", "s2_tables")),
+        ("s2_arith", lambda r, d: case_positive_exact(r, compiler, nasm, bochs, d, "s2_arith.mtm", "1" * 23, "s2_arith")),
+        ("s3_ram", lambda r, d: case_positive_exact(r, compiler, nasm, bochs, d, "s3_ram.mtm", "1" * 5, "s3_ram")),
+        ("s3b_seg", lambda r, d: case_positive_exact(r, compiler, nasm, bochs, d, "s3b_seg.mtm", "1" * 4, "s3b_seg")),
+        ("s3c_interrupt", lambda r, d: case_positive_exact(r, compiler, nasm, bochs, d, "s3c_interrupt.mtm", "11", "s3c_interrupt")),
+        ("image", lambda r, d: case_image_contract(r, compiler, nasm, d)),
+        ("reject_f64", lambda r, d: case_reject(r, compiler, nasm, d, "reject_f64.mtm", "reject_f64", "reject_f64.mtm:3: error: floating point is not supported on target 8086-rom")),
+        ("reject_i64", lambda r, d: case_reject(r, compiler, nasm, d, "reject_i64.mtm", "reject_i64", "reject_i64.mtm:5: error: type i64 is not supported on target 8086-rom")),
+        ("reject_literal_range", lambda r, d: case_reject(r, compiler, nasm, d, "reject_literal_range.mtm", "reject_literal_range", "reject_literal_range.mtm:5: error: integer literal 70000 does not fit in 16 bits on target 8086-rom")),
+        ("reject_local_array", lambda r, d: case_reject(r, compiler, nasm, d, "reject_local_array.mtm", "reject_local_array", "reject_local_array.mtm:4: error: local arrays are not supported on target 8086-rom")),
+        ("reject_local_address", lambda r, d: case_reject(r, compiler, nasm, d, "reject_local_address.mtm", "reject_local_address", "reject_local_address.mtm:5: error: taking the address of a local variable is not supported on target 8086-rom")),
+        ("reject_data_budget", lambda r, d: case_reject(r, compiler, nasm, d, "reject_data_budget.mtm", "reject_data_budget", "error: data segment budget exceeded")),
+        ("data_budget_boundary", lambda r, d: case_data_budget_boundary(r, compiler, nasm, bochs, d)),
+    ]
+
     try:
-        case_smoke(report, nasm, bochs, workdir)
-        case_emit_loop(report, compiler, nasm, bochs, workdir)
-        case_positive(report, compiler, nasm, bochs, workdir,
-                      "s2_tables.mtm", "S2", "s2_tables")
-        # 每项检查输出一个 '1'，共 23 项；整串比对，多一项少一项都算失败。
-        case_positive_exact(report, compiler, nasm, bochs, workdir,
-                            "s2_arith.mtm", "1" * 23, "s2_arith")
-        # S3a：可写 RAM 数据段。五项各打一个字符，哪一位是 0 就是哪项坏了。
-        case_positive_exact(report, compiler, nasm, bochs, workdir,
-                            "s3_ram.mtm", "1" * 5, "s3_ram")
-        # S3b：跨段访问 + ROM 例程调用（调 VGA POST 装 IVT，再走 INT 10h 与显存）。
-        # 四项各打一个字符；只出现一行 "1111" 也证明 main 正常回到了 _halt，
-        # 没有因为寄存器被 ROM 例程污染而反复重启。
-        case_positive_exact(report, compiler, nasm, bochs, workdir,
-                            "s3b_seg.mtm", "1" * 4, "s3b_seg")
-        # S3c：#[naked] 与 #[interrupt] 硬件原语（TC-0060）。
-        case_positive_exact(report, compiler, nasm, bochs, workdir,
-                            "s3c_interrupt.mtm", "11", "s3c_interrupt")
-        case_image_contract(report, compiler, nasm, workdir)
-        case_reject(report, compiler, nasm, workdir,
-                    "reject_f64.mtm", "reject_f64",
-                    "reject_f64.mtm:3: error: floating point is not supported on target 8086-rom")
-        case_reject(report, compiler, nasm, workdir,
-                    "reject_i64.mtm", "reject_i64",
-                    "reject_i64.mtm:5: error: type i64 is not supported on target 8086-rom")
-        case_reject(report, compiler, nasm, workdir,
-                    "reject_literal_range.mtm", "reject_literal_range",
-                    "reject_literal_range.mtm:5: error: integer literal 70000 does not fit in 16 bits on target 8086-rom")
-        case_reject(report, compiler, nasm, workdir,
-                    "reject_local_array.mtm", "reject_local_array",
-                    "reject_local_array.mtm:4: error: local arrays are not supported on target 8086-rom")
-        case_reject(report, compiler, nasm, workdir,
-                    "reject_local_address.mtm", "reject_local_address",
-                    "reject_local_address.mtm:5: error: taking the address of a local variable is not supported on target 8086-rom")
-        # TC-0023：数据段预算守卫，阈值 0xE000（栈保留 8KB）
-        case_reject(report, compiler, nasm, workdir,
-                    "reject_data_budget.mtm", "reject_data_budget",
-                    "error: data segment budget exceeded")
-        case_data_budget_boundary(report, compiler, nasm, bochs, workdir)
+        workers = int(os.environ.get("MATUM_ROM8086_WORKERS", "8"))
+        if workers < 1:
+            workers = 1
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = [pool.submit(run_task, tag, fn) for tag, fn in tasks]
+            for fut in futs:
+                for row in fut.result():
+                    report.add(*row)
     except Exception:
         # 用例内部抛异常时也必须交出结果：编排壳靠这一行判定，
         # 没有它整条套件会变成一条不含信息的 FAIL。

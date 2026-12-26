@@ -351,21 +351,48 @@ static int find_tatum_tool(const char *env_name, const char *exe_name,
             join_path(out, out_size, dir, exe_name) && file_exists(out))
             return 1;
     }
-    /* 优先级：ENV > sibling > PATH > 相对开发目录（优先 Ninja 单配置 build/release/bin） */
+    /* 优先级：ENV > sibling > PATH > 相对可执行文件目录推导 > 相对 cwd 开发目录 */
     if (tool_on_path(exe_name, out, out_size))
         return 1;
     const char *rel_dirs[] = {
         "..\\tatum\\build\\release\\bin",
+        "..\\tatum\\build\\debug\\bin",
         "..\\tatum\\build\\bin",
         "..\\tatum\\build-release\\bin",
         "..\\tatum\\build-release\\bin\\Release",
         "..\\tatum\\build\\bin\\Release",
-        "..\\tatum\\build\\debug\\bin",
         "..\\..\\tatum\\build\\release\\bin",
+        "..\\..\\tatum\\build\\debug\\bin",
         "..\\..\\tatum\\build\\bin",
         "..\\..\\tatum\\build-release\\bin",
         "..\\..\\tatum\\build-release\\bin\\Release"
     };
+    /* 基于 matumc.exe 自身所在目录向上推导（脱离 cwd 限制，切到 _test_tmp 也能找到 tatum） */
+    char self_path[PATH_BUF];
+    DWORD self_len = GetModuleFileNameA(NULL, self_path, PATH_BUF);
+    if (self_len > 0 && self_len < PATH_BUF) {
+        char base[PATH_BUF];
+        if (path_dirname(self_path, base, sizeof(base))) {
+            const char *exe_rel_dirs[] = {
+                "..\\..\\tatum\\build\\release\\bin",
+                "..\\..\\tatum\\build\\debug\\bin",
+                "..\\..\\..\\tatum\\build\\release\\bin",
+                "..\\..\\..\\tatum\\build\\debug\\bin",
+                "..\\tatum\\build\\release\\bin",
+                "..\\tatum\\build\\debug\\bin"
+            };
+            for (int i = 0; i < (int)(sizeof(exe_rel_dirs) / sizeof(exe_rel_dirs[0])); i++) {
+                char dir_cand[PATH_BUF];
+                char cand[PATH_BUF];
+                if (!join_path(dir_cand, sizeof(dir_cand), base, exe_rel_dirs[i]))
+                    continue;
+                if (!join_path(cand, sizeof(cand), dir_cand, exe_name))
+                    continue;
+                if (file_exists(cand) && to_abs_path(cand, out, out_size))
+                    return 1;
+            }
+        }
+    }
     for (int i = 0; i < (int)(sizeof(rel_dirs) / sizeof(rel_dirs[0])); i++) {
         char cand[PATH_BUF];
         if (!join_path(cand, sizeof(cand), rel_dirs[i], exe_name))

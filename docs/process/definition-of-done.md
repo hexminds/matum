@@ -1,10 +1,10 @@
 ---
 title: Matum 完成定义（DoD）
 doc_id: DOD
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-26
 source_of_truth: false
 ---
 
@@ -22,11 +22,8 @@ source_of_truth: false
 - [ ] 正确性相关任务已**先写用例**并记录红阶段输出
 - [ ] **TDD 红/绿证据已记录**：命令 + 失败数 / 通过数
 - [ ] 新增语言特性有对应用例；`compile_error` 用例断言了诊断片段
-- [ ] 代码改动后已跑 `.\test.ps1` 全绿；纯文档改动附 `-DocsOnly` 的通过输出
-- [ ] 改动涉及降级/发射时，`bootstrap` 固定点一致
-- [ ] `python tools/check_docs.py` 0 error
-- [ ] `python tools/doc_version.py --check` 无"未升版/连升两级"
-- [ ] `.\verify.ps1` 汇总通过
+- [ ] 代码改动收口已跑通一次 `.\verify.ps1`（含构建、全量测试与三项文档门禁，无需重复先跑 `.\test.ps1` 再跑 `.\verify.ps1`）；纯文档改动附 `.\verify.ps1 -DocsOnly` 的通过输出
+- [ ] 改动涉及降级/发射或 `compiler/src/` 时，自举固定点一致
 - [ ] 受控文档已升版且本卡只升一轮；提交已通过 pre-commit
 - [ ] 追踪矩阵对应行状态更新（`Implemented` / `Verified`）
 - [ ] 受影响文档已按 `change-control.md` §5 顺序同步
@@ -65,7 +62,7 @@ source_of_truth: false
 | 改依赖或工具 | `04-tech-selection.md` §3–§5、`09-operations.md`、ADR（L2） |
 | 改测试契约 | `06-low-level-design.md` §9、`process/tdd-policy.md`、ADR |
 | 改门禁口径 | `tools/*`、`process/document-versioning.md`、`AGENTS.md` §9、ADR |
-| 改任何受控文档 | `--bump`（+0.1）、`last_reviewed`、单独一次提交 |
+| 改任何受控文档 | `--bump`（+0.1）、`last_reviewed`、与本次改动同批提交（见 `AGENTS.md` §9.1） |
 | 任务收口 / 等待交互 | 交接记录的提示音登记 |
 
 ## 5. 评审清单（人工，不可由 AI 自评替代）
@@ -81,7 +78,7 @@ source_of_truth: false
 | 7 | 提交信息是否带可追溯 ID |
 | 8 | 偏离项是否在交接记录中如实登记 |
 | 9 | 红/绿证据是否真实（不接受"测试和实现一起写完再跑一次"） |
-| 10 | 每个受控文档的升版是否对应独立提交 |
+| 10 | 受控文档正文改动是否恰好升版 +0.1 且与本次改动同批提交 |
 | 11 | 收口时提示音是否已播放 |
 
 > **提醒**：语言行为的最终判定由测试与规范承担，AI 的"看起来对"不构成验收依据。

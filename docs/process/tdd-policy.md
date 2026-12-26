@@ -1,10 +1,10 @@
 ---
 title: Matum 测试驱动开发规范
 doc_id: TDD-POLICY
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-26
 source_of_truth: true
 ---
 
@@ -18,7 +18,7 @@ source_of_truth: true
 | --- | --- | --- |
 | T-1 | 每个语言特性必须有至少一条用例；新增 `compile_error` 分支必须断言诊断片段 | 评审 + 追踪矩阵 |
 | T-2 | 先写用例并看到失败（红），再写实现，再跑通（绿），最后重构 | 任务卡记录红/绿证据 |
-| T-3 | **每次代码改动必须跑全量套件**；仅改 Markdown 时可跳过（`verify.ps1 -DocsOnly`） | `verify.ps1` + pre-commit |
+| T-3 | **每次代码改动收口前必须跑一次全量验证**（`.\verify.ps1`，默认跳过 HTML 报告与二次 IR dump）；迭代中优先用单套件或 `-Fast` 快速反馈；仅改 Markdown 时可跳过（`verify.ps1 -DocsOnly`） | `verify.ps1` + pre-commit |
 
 跳过测试、放宽断言、改期望输出以掩盖失败，均属 `AGENTS.md` 红区。
 
@@ -57,13 +57,12 @@ source_of_truth: true
 
 | 命令 | 作用 | 何时用 |
 | --- | --- | --- |
-| `.\test.ps1` | 跑全部套件并生成报告 | 每次代码改动后 |
-| `.\test.ps1 -Category <suite>` | 只跑一个套件 | 迭代中快速反馈 |
-| `.\test.ps1 -NoReport` | 不生成 HTML 报告 | 无需报告时 |
-| `.\bootstrap.ps1` | 自举与固定点验证 | 改动 `matumc.mtm` 或代码生成时 |
-| `.\build.ps1` | 构建 + 全量测试 | 提交前 |
-| `.\verify.ps1` | 文档门禁 + 构建 + 测试 | 任务收口 |
+| `.\test.ps1 -Category <suite> -NoReport` | 只跑一个套件（跳过二次 IR dump） | 迭代中红/绿快速反馈 |
+| `.\test.ps1 -Fast -NoReport` | 快速回归（跳过 `rom8086`/`x64_os`/`limits` 慢套件） | 跨模块迭代自测 |
+| `.\verify.ps1` | 文档门禁 + 构建 + 全量测试（默认 `-NoReport` 提速） | 任务收口（单卡只需跑一次，无需先再跑 `test.ps1`） |
+| `.\verify.ps1 -Report` | 同上，额外生成 `results.json` 与 `report.html` | 需要排查 AST/IR/SSA 报告时 |
 | `.\verify.ps1 -DocsOnly` | 仅文档门禁 | 纯文档改动 |
+| `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` | L2 自举与 12 模块固定点验证 | 改动 `compiler/src/*.mtm` 或代码生成时 |
 
 ## 5. 豁免
 

@@ -13,7 +13,9 @@ param(
     [switch]$DocsOnly,
     [switch]$NoTests,
     [switch]$Staged,
-    [switch]$Bootstrap
+    [switch]$Bootstrap,
+    [switch]$Fast,
+    [switch]$Report
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,30 +27,60 @@ function Write-Step([string]$Text) {
 }
 
 function Find-Python {
-    foreach ($candidate in @("python", "python3")) {
-        $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
-        if ($cmd) { return $cmd.Source }
+    # 跳过 Windows Store 的 python3.exe 空壳别名，返回 @{ Exe; Prefix } 避免单元素数组解包
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        foreach ($candidate in @("python", "python3")) {
+            $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
+            if ($cmd) {
+                $null = & $cmd.Source -c "import sys" 2>$null
+                if ($LASTEXITCODE -eq 0) { return @{ Exe = $cmd.Source; Prefix = @() } }
+            }
+        }
+        $py = Get-Command py -ErrorAction SilentlyContinue
+        if ($py) {
+            $null = & $py.Source -3 -c "import sys" 2>$null
+            if ($LASTEXITCODE -eq 0) { return @{ Exe = $py.Source; Prefix = @("-3") } }
+        }
+        return $null
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
-    $py = Get-Command py -ErrorAction SilentlyContinue
-    if ($py) { return "$($py.Source) -3" }
-    return $null
 }
 
-$Python = Find-Python
-if (-not $Python) {
+$PythonCmd = Find-Python
+if (-not $PythonCmd) {
     Write-Host "未找到 Python。文档门禁需要 Python 3.8+（见 docs/04-tech-selection.md §3）。" -ForegroundColor Red
     exit 1
 }
 
+function Invoke-Python([string[]]$PyArgs) {
+    $exe = $PythonCmd.Exe
+    $prefix = @($PythonCmd.Prefix)
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $exe @prefix @PyArgs
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+
 # ---- 改动范围判定 ----
+# PS 5.1 下 $ErrorActionPreference="Stop" 会把 git 的 CRLF warning（stderr）当成
+# terminating error 中止脚本，因此原生 git 调用显式切回 Continue。
 Push-Location $Root
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 try {
     if ($Staged) {
-        $changed = @(git diff --cached --name-only)
+        $changed = @(git diff --cached --name-only 2>$null)
     } else {
-        $changed = @(git diff --name-only HEAD 2>$null) + @(git ls-files --others --exclude-standard)
+        $changed = @(git diff --name-only HEAD 2>$null) + @(git ls-files --others --exclude-standard 2>$null)
     }
 } finally {
+    $ErrorActionPreference = $prevEap
     Pop-Location
 }
 $changed = @($changed | Where-Object { $_ -and $_.Trim() } | ForEach-Object { $_.Trim() } | Sort-Object -Unique)
@@ -72,18 +104,18 @@ $failed = @()
 
 # ---- 1. 文档一致性 ----
 Write-Step "文档一致性 check_docs"
-& $Python tools/check_docs.py
+Invoke-Python @("tools/check_docs.py")
 if ($LASTEXITCODE -ne 0) { $failed += "check_docs" }
 
 # ---- 2. 文档版本锁 ----
 Write-Step "文档版本锁 doc_version"
-& $Python tools/doc_version.py --check
+Invoke-Python @("tools/doc_version.py", "--check")
 if ($LASTEXITCODE -ne 0) { $failed += "doc_version" }
 
 # ---- 3. 文档站点产物（如已生成） ----
 if (Test-Path "docs/site") {
     Write-Step "文档站点一致性"
-    & $Python tools/gen_docs_site.py --check
+    Invoke-Python @("tools/gen_docs_site.py", "--check")
     if ($LASTEXITCODE -ne 0) { $failed += "docs_site" }
 }
 
@@ -110,9 +142,18 @@ if ($NoTests) {
     & "$Root\build.ps1" -SkipTest
     if ($LASTEXITCODE -ne 0) { $failed += "build" }
 } else {
-    Write-Step "构建 + 全量测试"
-    & "$Root\build.ps1"
-    if ($LASTEXITCODE -ne 0) { $failed += "build+test" }
+    $stepLabel = if ($Fast) { "构建 + 快速测试（-Fast）" } else { "构建 + 全量测试" }
+    Write-Step $stepLabel
+    & "$Root\build.ps1" -SkipTest
+    if ($LASTEXITCODE -ne 0) {
+        $failed += "build"
+    } else {
+        $testArgs = @{}
+        if (-not $Report) { $testArgs.NoReport = $true }
+        if ($Fast) { $testArgs.Fast = $true }
+        & "$Root\test.ps1" @testArgs
+        if ($LASTEXITCODE -ne 0) { $failed += "test" }
+    }
 }
 
 if ($Bootstrap -and $failed.Count -eq 0 -and -not $NoTests) {

@@ -1,10 +1,10 @@
 ---
 title: Matum AI 协作流程
 doc_id: AI-WORKFLOW
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-26
 source_of_truth: true
 ---
 
@@ -90,19 +90,21 @@ Matum 的对策是 **文档即契约**：文档是 AI 的授权边界与唯一�
 4. **不跨层**：遵守 I-01/I-02；必须跨层时说明原因并走 L3。
 5. **不牺牲确定性**：任何引入不确定性（时间、随机、路径依赖）的改动直接拒绝。
 6. **不静默**：与文档不符的既有代码，记为"已发现偏离"写进交接记录，不顺手改成另一种偏离。
-7. **提交粒度**：一张任务卡一次提交；文档版本升级单独一次提交（I-08）。
+7. **提交粒度**：一张任务卡一次提交；受控文档正文改动须恰好升版 +0.1 并与本次改动同批提交（与 `AGENTS.md` §9.1 一致，禁止只改正文不升版或连升两级）。
 
 ## 7. 验证阶段
 
 按顺序执行，任一失败停止：
 
 ```powershell
-.\verify.ps1              # 文档门禁 + 版本锁 + 站点检查 + 构建 + 全量测试
+.\verify.ps1              # 文档门禁 + 版本锁 + 站点检查 + 构建 + 全量测试（默认 -NoReport 提速）
+.\verify.ps1 -Fast        # 文档门禁 + 构建 + 快速回归（迭代自测，收口仍须跑完整 verify.ps1）
+.\verify.ps1 -Report      # 全量验证并生成 results.json + report.html
 .\verify.ps1 -DocsOnly    # 仅文档改动：门禁 + 版本锁 + 站点检查
-.\test.ps1                # 只跑测试（已有 build/matumc.exe 时）
-python tools/check_docs.py        # 文档一致性
-python tools/doc_version.py --check  # 版本锁
+.\test.ps1 -Category <suite> -NoReport   # 迭代中定向单套件验证
 ```
+
+> 避免重复全量测试：开发迭代期用 `-Category` 或 `-Fast` 快速反馈；收口前统一跑一次 `.\verify.ps1` 即可，不必先跑全量 `.\test.ps1` 再跑 `.\verify.ps1`。
 
 **豁免**：仅改动文档（`docs/**`、`AGENTS.md`、`README.md`、`.ai/**`）时可跳过构建与测试，用 `-DocsOnly`；`verify.ps1` 会依据 `git diff --name-only` 自动判定，检测到代码/配置/脚本文件即中止。
 

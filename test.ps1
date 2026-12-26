@@ -10,7 +10,8 @@ param(
     [string]$Category = "",
     [switch]$NoReport,
     [string]$Compiler = "",
-    [switch]$SkipRom8086
+    [switch]$SkipRom8086,
+    [switch]$Fast
 )
 
 $ErrorActionPreference = "Continue"
@@ -18,6 +19,10 @@ $ErrorActionPreference = "Continue"
 
 $RootDir = $PSScriptRoot
 $TestsDir = Join-Path $RootDir "tests"
+
+# 透传 -NoReport 给 test_runner.ps1，跳过每条用例用于 HTML 报告的二次 IR/AST/SSA dump
+$prevNoReportEnv = $env:MATUM_TEST_NO_REPORT
+if ($NoReport) { $env:MATUM_TEST_NO_REPORT = "1" } else { $env:MATUM_TEST_NO_REPORT = "" }
 
 # Display banner
 $BannerFile = Join-Path $TestsDir "scripts\banner.txt"
@@ -38,17 +43,26 @@ if ($Compiler) {
         exit 1
     }
 } else {
-    $Matumc = Join-Path $RootDir "build\matumc.exe"
-    if (-not (Test-Path $Matumc)) {
-        $Matumc = Join-Path $RootDir "matumc.exe"
+    # 兼容传统 build/matumc.exe 与 tools/build.py 产出的 build/debug|release/matumc.exe；
+    # 若同时存在多个构建产物，优先选用最近修改的那一份，避免静默测到旧编译器。
+    $candRel = @(
+        "build\matumc.exe",
+        "build\debug\matumc.exe",
+        "build\release\matumc.exe",
+        "build\Debug\matumc.exe",
+        "build\Release\matumc.exe",
+        "matumc.exe"
+    )
+    $existing = @()
+    foreach ($rel in $candRel) {
+        $p = Join-Path $RootDir $rel
+        if (Test-Path -LiteralPath $p) { $existing += (Get-Item -LiteralPath $p) }
     }
-    if (-not (Test-Path $Matumc)) {
-        $Matumc = Join-Path $RootDir "build\Debug\matumc.exe"
-    }
-    if (-not (Test-Path $Matumc)) {
-        Write-Host "matumc.exe not found. Build first: .\build.ps1" -ForegroundColor Red
+    if ($existing.Count -eq 0) {
+        Write-Host "matumc.exe not found. Build first: .\build.ps1 or python tools/build.py" -ForegroundColor Red
         exit 1
     }
+    $Matumc = ($existing | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).FullName
 }
 
 Write-Host "Compiler: $Matumc" -ForegroundColor Gray
@@ -69,20 +83,29 @@ if ($Stage1Missing) {
 
 $allResults = @()
 
+$FastSkipSuites = @("rom8086", "x64_os", "limits")
+
 if ($Category) {
-    $target = Join-Path $TestsDir $Category "test.ps1"
+    # 兼容 PowerShell 5.1：Join-Path 只接受 2 个路径参数
+    $target = Join-Path (Join-Path $TestsDir $Category) "test.ps1"
     if (-not (Test-Path $target)) {
         Write-Host "Category '$Category' not found at: $target" -ForegroundColor Red
         exit 1
     }
     $scripts = @(Get-Item $target)
 } else {
+    if ($Fast) {
+        Write-Host "[fast] 快速回归模式：跳过慢套件 ($($FastSkipSuites -join ', '))。收口前请跑完整 .\verify.ps1。" -ForegroundColor Yellow
+        Write-Host ""
+    }
     # Recursively find all test.ps1 under tests/ (exclude scripts/)
     $scripts = @(Get-ChildItem -Path $TestsDir -Filter "test.ps1" -Recurse |
         Where-Object {
+            $leaf = Split-Path -Leaf $_.DirectoryName
             $_.DirectoryName -notlike "*\scripts*" -and
             $_.DirectoryName -notlike "*\test_reports*" -and
-            (-not $SkipRom8086 -or (Split-Path -Leaf $_.DirectoryName) -ne "rom8086")
+            (-not $SkipRom8086 -or $leaf -ne "rom8086") -and
+            (-not $Fast -or ($FastSkipSuites -notcontains $leaf))
         } |
         Sort-Object FullName)
 }
@@ -209,6 +232,8 @@ if (-not $NoReport) {
     node "$TestsDir\scripts\gen_html.js"
     Write-Host "Report HTML: $htmlPath" -ForegroundColor Gray
 }
+
+$env:MATUM_TEST_NO_REPORT = $prevNoReportEnv
 
 Write-Host ""
 if ($totalFailed -gt 0) {

@@ -60,7 +60,10 @@ function Remove-StaleTestWorkDirs {
             $ownerPid = [int]$Matches[1]
             $alive = Get-Process -Id $ownerPid -ErrorAction SilentlyContinue
             if (-not $alive) {
-                Remove-PathSafe -Path $d.FullName -Recurse
+                # 单个陈旧目录被外部进程/杀软占锁时仅跳过该目录，不拉闸本轮全局清理
+                try {
+                    Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Stop
+                } catch { }
             }
         }
     }
@@ -267,6 +270,8 @@ function Invoke-TestCases {
                     -RedirectStandardOutput $outFile `
                     -RedirectStandardError $errFile `
                     -NoNewWindow -PassThru
+                # PS 5.1 (.NET Framework) 必须先访问一次 Handle，否则 WaitForExit 后 ExitCode 为 $null
+                $null = $proc.Handle
                 $timedOut = $false
                 if (-not $proc.WaitForExit($caseTimeoutSec * 1000)) {
                     $timedOut = $true
@@ -406,6 +411,8 @@ function Invoke-TestCases {
                     -RedirectStandardOutput $outFile `
                     -RedirectStandardError $errFile `
                     -NoNewWindow -PassThru
+                # PS 5.1 (.NET Framework) 必须先访问一次 Handle，否则 WaitForExit 后 ExitCode 为 $null
+                $null = $proc.Handle
                 $timedOut = $false
                 if (-not $proc.WaitForExit($caseTimeoutSec * 1000)) {
                     $timedOut = $true
@@ -441,10 +448,14 @@ function Invoke-TestCases {
 
         if ($status -eq "PASS") { $passed++ } else { $failed++ }
 
-        # 采集中间表示（token 序列 / AST / 三地址码），供测试报告分别展示。
-        # 独立的 -S 编译不产生可执行文件，也不会覆盖本次用例的构建产物。
-        $dumps = Get-CompilerDumpText -Compiler $Compiler -CompilerArgs $compilerArgs `
-            -File $file -TempDir $TempDir
+        # 仅在需要生成 HTML 报告时采集中间表示（token / AST / IR / SSA），
+        # -NoReport 模式下跳过该次额外编译以大幅缩短全量测试耗时。
+        if ($env:MATUM_TEST_NO_REPORT -eq "1") {
+            $dumps = @{ Tokens = ""; Ast = ""; Ir = ""; Ssa = "" }
+        } else {
+            $dumps = Get-CompilerDumpText -Compiler $Compiler -CompilerArgs $compilerArgs `
+                -File $file -TempDir $TempDir
+        }
 
         foreach ($k in $savedEnv.Keys) {
             [Environment]::SetEnvironmentVariable($k, $savedEnv[$k], "Process")
