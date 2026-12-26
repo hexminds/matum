@@ -11,7 +11,8 @@ param(
     [switch]$NoReport,
     [string]$Compiler = "",
     [switch]$SkipRom8086,
-    [switch]$Fast
+    [switch]$Fast,
+    [int]$Jobs = 0
 )
 
 $ErrorActionPreference = "Continue"
@@ -19,6 +20,38 @@ $ErrorActionPreference = "Continue"
 
 $RootDir = $PSScriptRoot
 $TestsDir = Join-Path $RootDir "tests"
+
+# 全量多套件测试默认委托 tools/test.py 并发执行（每个套件独立进程隔离）；
+# 指定单个 -Category 或显式 -Jobs 1 时走本进程直跑。
+$PyRunner = Join-Path (Join-Path $RootDir "tools") "test.py"
+if (-not $Category -and $Jobs -ne 1 -and (Test-Path -LiteralPath $PyRunner)) {
+    $pyExe = $null
+    $pyPrefix = @()
+    foreach ($cand in @("python", "python3")) {
+        $c = Get-Command $cand -ErrorAction SilentlyContinue
+        if ($c) {
+            $null = & $c.Source -c "import sys" 2>$null
+            if ($LASTEXITCODE -eq 0) { $pyExe = $c.Source; break }
+        }
+    }
+    if (-not $pyExe) {
+        $c = Get-Command py -ErrorAction SilentlyContinue
+        if ($c) {
+            $null = & $c.Source -3 -c "import sys" 2>$null
+            if ($LASTEXITCODE -eq 0) { $pyExe = $c.Source; $pyPrefix = @("-3") }
+        }
+    }
+    if ($pyExe) {
+        $pyArgs = @($PyRunner)
+        if ($Compiler) { $pyArgs += @("--compiler", $Compiler) }
+        if ($Fast) { $pyArgs += "--fast" }
+        if ($SkipRom8086) { $pyArgs += "--skip-rom8086" }
+        if (-not $NoReport) { $pyArgs += "--report" }
+        if ($Jobs -gt 1) { $pyArgs += @("-j", "$Jobs") }
+        & $pyExe @pyPrefix @pyArgs
+        exit $LASTEXITCODE
+    }
+}
 
 # 透传 -NoReport 给 test_runner.ps1，跳过每条用例用于 HTML 报告的二次 IR/AST/SSA dump
 $prevNoReportEnv = $env:MATUM_TEST_NO_REPORT
@@ -83,7 +116,7 @@ if ($Stage1Missing) {
 
 $allResults = @()
 
-$FastSkipSuites = @("rom8086", "x64_os", "limits")
+$FastSkipSuites = @("rom8086", "x64_os", "limits", "compiler_pkg")
 
 if ($Category) {
     # 兼容 PowerShell 5.1：Join-Path 只接受 2 个路径参数

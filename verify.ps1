@@ -15,7 +15,8 @@ param(
     [switch]$Staged,
     [switch]$Bootstrap,
     [switch]$Fast,
-    [switch]$Report
+    [switch]$Report,
+    [int]$Jobs = 0
 )
 
 $ErrorActionPreference = "Stop"
@@ -151,6 +152,7 @@ if ($NoTests) {
         $testArgs = @{}
         if (-not $Report) { $testArgs.NoReport = $true }
         if ($Fast) { $testArgs.Fast = $true }
+        if ($Jobs -gt 0) { $testArgs.Jobs = $Jobs }
         & "$Root\test.ps1" @testArgs
         if ($LASTEXITCODE -ne 0) { $failed += "test" }
     }
