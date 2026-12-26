@@ -1,7 +1,7 @@
 ---
 title: Matum 下一阶段开发计划（AI 接手执行手册）
 doc_id: NEXT_PHASE_PLAN
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -113,7 +113,7 @@ flowchart TD
 | 切片 | 主题 | 级别与 ADR 前置 | 范围与核心实现要点 | 可判定验收标准 |
 | --- | --- | --- | --- | --- |
 | **NP-04** | `extern let` S2：只读外部符号与链接脚本纯地址符号 —— **已完成（2026-12-26，TC-0168，C11/L2 双前端 `extern_let` 23/23；实测数字见 `plan/status.md`）** | **L2**（[ADR-0047](../adr/0047-extern-data-and-linker-symbols.md) 已 `Accepted`） | 落地 ADR-0047 S2（2026-12-26 用户裁定语法）：`extern let immut name: Type;`（只读，静态禁止写入含经 `address()` 别名写透）与 `#[linker_symbol] extern let name: Type;`（纯地址符号，静态禁止直接读写符号值，只允许 `address()`）；C11 与 L2 双前端同步。 | `tests/extern_let/` 新增只读写入报错负例、纯地址符号真实链接与地址差值断言正例；双前端一致，L2 固定点一致，`python tools/verify.py --bootstrap` 全绿。 |
-| **NP-05** | `panic` 与 `#[panic_handler]`（B1 收口） | **L2**（需先开 ADR 并获用户批准） | 定义 `panic(msg: Str)` 内建/标准入口与 `#[panic_handler]` 函数签名契约；hosted 默认打印诊断并异常退出，freestanding 要求用户提供唯一 `#[panic_handler]`（缺失或重复报编译期诊断）；双前端同步。 | `tests/freestanding/` 新增缺 handler、重复 handler 负例与自定义 handler 捕获正例；普通目标新增 panic 退出码与消息断言；L2 固定点一致，`.\verify.ps1` 全绿。 |
+| **NP-05** | `panic` 与 `#[panic_handler]`（B1 收口） | **L2**（ADR-0051 已 `Accepted`，2026-12-26 用户批准；实施见 TC-0172） | 定义 `panic(msg: Str)` 内建/标准入口与 `#[panic_handler]` 函数签名契约；hosted 默认打印诊断并异常退出，freestanding 要求用户提供唯一 `#[panic_handler]`（缺失或重复报编译期诊断）；双前端同步。 | `tests/freestanding/` 新增缺 handler、重复 handler 负例与自定义 handler 捕获正例；普通目标新增 panic 退出码与消息断言；L2 固定点一致，`.\verify.ps1` 全绿。 |
 | **NP-06** | ABI 与节区控制：`#[section]`、`#[export_name]`、`extern "<abi>"`（B2） | **L2/L3**（需先开 ADR 并获用户批准） | 支持 `#[section(".foo")]`（函数与全局数据放入指定节）、`#[export_name("sym")]`（绕过模块 mangling 指定导出符号名）、显式调用约定 `extern "C"` / `"win64"` / `"sysv64"` / `"efiapi"`；验证 `tatum` / `ml64` / ELF64 节区与符号发射；双前端同步。 | 新增 `tests/abi/` 或扩展 `tests/freestanding/`：校验 `.asm` 节区指令与导出符号名、非法节名/重名负例、跨调用约定实跑互操作；L2 固定点一致，`.\verify.ps1` 全绿。 |
 | **NP-07** | `--target=uefi` 目标落地（C3） | **L2/L3**（[ADR-0031](../adr/0031-uefi-target.md) 已 `Accepted`，依赖 `NP-06` 的 `efiapi` 或先对齐 Microsoft x64 约定） | 实现 `--target=uefi` 编译与链接流水线：采用 Microsoft x64 ABI、无宿主 CRT/kernel32、入口 `EfiMain(handle, system_table)`、经 `tatum` + 链接器产出 PE32+ `.efi`（Subsystem = EFI_APPLICATION）；若 `tatum-link` 缺 UEFI 子系统标志则先发跨仓交接单到 `tatum/.ai/inbox/`。 | 新增 `tests/uefi/`：校验产出 `.efi` 的 PE32+ 头（Machine=AMD64、Subsystem=10、入口符号、无 kernel32 导入）与非法的宿主库导入拒绝；`.\verify.ps1` 全绿。 |
 | **NP-08** | `SL-08`：SemVer 预发布匹配作用域对齐 npm/cargo（可并行） | **L2**（须先修订 [ADR-0042](../adr/0042-version-solving-semver-range.md) 并获用户批准） | 按 [semver-lock-improvement-plan.md](./semver-lock-improvement-plan.md) §3 精确规则修改 `src/semver.c` 的 `semver_range_matches`：预发布候选仅在同分句存在同 `(M, m, p)` 预发布比较符时匹配；同步更新文档与测试。 | `>=1.2.3-alpha.1,<2.0.0` 匹配 `1.2.3-alpha.2`/`1.2.3-beta.1`/`1.2.3`，拒绝 `1.2.4-alpha.1`/`1.9.0-beta.1`；多 `||` 分句按分句独立判定；`.\verify.ps1` 全绿。 |

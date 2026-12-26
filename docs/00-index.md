@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.55
+version: 0.56
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -100,6 +100,7 @@ source_of_truth: true
 | [ADR-0048](./adr/0048-aggregate-payload-match-and-question-mark.md) | Result 推广扩展：聚合负载的绑定、聚合臂结果与 `?` 传播（Accepted，L2，TC-0153） |
 | [ADR-0049](./adr/0049-packed-align-and-default-layout.md) | 显式布局属性（`#[packed]`、`#[align(N)]`）、统一裸 struct 默认布局与存储地址对齐承诺（Accepted，L2，TC-0161） |
 | [ADR-0050](./adr/0050-i128-u128.md) | i128 / u128 整数类型支持（Accepted，L3；实施中，见 TC-0164） |
+| [ADR-0051](./adr/0051-panic-and-panic-handler.md) | panic 与 `#[panic_handler]`（Accepted，L2，2026-12-26 用户批准；实施见 TC-0172） |
 
 ### 3.2 计划与状态
 
