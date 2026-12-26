@@ -1,10 +1,10 @@
 ---
 title: SemVer 与 matum.lock 改进计划
 doc_id: PLAN-SEMVER-LOCK
-version: 0.2
+version: 0.3
 status: Draft
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-26
 source_of_truth: true
 ---
 
@@ -80,4 +80,4 @@ source_of_truth: true
 | TC-0143 | SL-05、SL-06、SL-07 | 已落地 | 重复 `source` 锁口径统一、`CandidateList` 单次解析、`lock_pkg_cmp` 第三键 `source` |
 | TC-0144 | SL-09、SL-10、SL-11、SL-12 | 已落地 | 路径缓冲统一 2048、切片比较消除 256 字节退化、`platform_file_sync()` + 锁校验前刷盘、边界测试矩阵与 `semver.h` 注释 |
 | 暂缓 | SL-08 | 未实施 | 用户 2026-12-25 决策：SL-08 需先修订已 Accepted 的 ADR-0042 预发布匹配作用域并获批准，本轮不动已冻结契约；后续须另开卡并先改 ADR |
-| 另记 | BUG-046 | Open | `src/depclosure.c` `CL_VER_MAX=128` 会静默截断超过 127 字节的合法版本（不在本轮白名单）；当前实现按 SemVer 比较语义仍正确，但长版本回显/目录定位需后续修复 |
+| 另记 | BUG-046 | Fixed | `src/depclosure.c` `CL_VER_MAX=128` 曾静默截断超过 127 字节的合法版本；已由 TC-0145 将版本缓冲与 `CL_KEY_MAX` 对齐并在截断前诊断，同步修复 `src/resolve.c` 的 `out_version` 截断 |

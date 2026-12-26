@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.152
+version: 0.153
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -15,6 +15,10 @@ source_of_truth: true
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+TC-0165（2026-12-26T12:21+08:00）修复 L2 BUG-066（NP-03）：`compiler/src/codegen_x64.mtm` 的 `expr_agg_ref` 补 `AST_FIELD` 链分支，支持 `module::Enum::VARIANT`（如 `core::AllocError::OUT_OF_MEMORY`）作为带负载枚举构造实参。实测：`.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 退出码 0、L2 12 模块 `l2_stage2.asm == l2_stage3.asm` 固定点一致；L2 `allocator` **17/17**（退出码 0，`test_alloc_layer_vec` 转绿）；L2 全量 `.\test.ps1 -Compiler bootstrap\l2_stage3.exe -NoReport` **513/554**（Failed **41**，较基线 42 条消除 `allocator/test_alloc_layer_vec` 且新增 0，剩余 41 条均为驱动层既有缺口）；C11 `.\verify.ps1` **693/693**（0 失败，`VERIFY OK`，退出码 0，耗时 4m26s）。
+
+NP-01（2026-12-26T11:22:25+08:00）消费 `tatum@6522c142`（BUG-064）回执：`tests/extern_let/` 正例汇编从临时 `ml64` 切回 `tatum --syntax=masm -f win64`，并内置 COFF64 长符号名 `Zeros=0 + Offset` 自检以选中含修复的本地二进制（实测选中 `tatum/build/debug/bin/tatum.exe`；本机 `tatum/build/release/bin/tatum.exe` 仍为 2026-12-24 旧构建，未重建）；删除 `.ai/inbox/TATUM-BUG064-coff64-long-symbol-name-fixed.md`，同步 `ADR-0050` → Accepted、`BUG-046` → Fixed。`extern_let` 套件 C11 与 L2 双前端均 **14/14**（日志确认经 `tatum` 汇编）；`bootstrap.ps1 -NoClean -Toolchain tatum -Mode all` 退出码 0、L1 `stage1.asm == stage2.asm` 与 L2 12 模块 `l2_stage2.asm == l2_stage3.asm` 固定点一致；C11 `test.ps1 -NoReport` **693/693**（0 失败，退出码 0）；L2 全量 `test.ps1 -Compiler bootstrap/l2_stage3.exe -NoReport` **512/554**（Failed **42**，失败分布与基线一致：outpath 15、freestanding 8、libpath 7、registry 7、lockfile 2、manifest 2、allocator 1）。改动在工作区（未 commit）。
 
 TC-0163（2026-12-25）修复 L2 BUG-065（FR-27 / NFR-05）：去掉 `register_struct` 的 128 字段硬上限，
 `StructReg` 字段池（`sr.fld_*`）与名字池（`sr.names`）改为倍增 `realloc` 动态扩容，OOM 走统一诊断并回滚。

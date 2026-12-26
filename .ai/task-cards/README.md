@@ -69,6 +69,7 @@
 | TC-0161 | T0③：#[packed] / #[align(N)] 与裸 struct 默认布局统一，批准 ADR-0047 | L2 | Done |
 | TC-0162 | 落地 `extern let` 外部数据符号声明（ADR-0047 S1+S4 双前端同卡） | L2 | Done |
 | TC-0163 | 修复 BUG-065：L2 结构体字段注册与共享字段/名字池固定上限改按需扩容 | L2 | Done |
+| TC-0165 | 修复 BUG-066：L2 expr_agg_ref 未识别模块限定枚举变体常量 | L2 | Confirmed |
 
 ## T-16 分隔符切片依赖顺序
 

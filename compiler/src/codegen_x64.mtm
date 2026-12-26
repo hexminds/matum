@@ -2252,6 +2252,21 @@ unsafe function expr_agg_ref(cg: pointer(CodegenCtx), idx: i32): i32 {
                     return AGG_ENUM_BASE() + ei;
                 }
             }
+        } elseif (base != null && base.kind == ast::AST_FIELD() &&
+                  base.tok_idx >= 0 && np.tok_idx >= 0) {
+            /* BUG-066: module::Enum::VARIANT（如 core::AllocError::OUT_OF_MEMORY）：
+             * 合并依赖后 cg.en_* 以短名注册枚举，按枚举短名与变体名精确核对身份。 */
+            let b2: pointer(ast::AstNode) = ast::ast_get(cg.pool, base.a);
+            if (b2 != null && b2.kind == ast::AST_IDENT()) {
+                let ei: i32 = find_enum_idx(cg, tok_off(cg, base.tok_idx), tok_len(cg, base.tok_idx));
+                if (ei >= 0) {
+                    let item: i32 = -1;
+                    if (enum_find_variant(cg, ei, tok_off(cg, np.tok_idx),
+                                          tok_len(cg, np.tok_idx), address(item)) >= 0) {
+                        return AGG_ENUM_BASE() + ei;
+                    }
+                }
+            }
         }
         return -1;
     }

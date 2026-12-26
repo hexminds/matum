@@ -2,6 +2,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -55,6 +56,64 @@ def run_cmd(args, cwd=None):
 
 def norm(s):
     return (s or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+# BUG-064：tatum COFF64 长符号名须写为 Zeros=0 + 二进制字符串表偏移，
+# 而不是 ASCII "/N"；逐个探测候选二进制，避免本机旧 release 构建误选。
+LONG_NAME = "__matum_coff64_probe_123456"
+
+
+def tatum_supports_long_names(exe, tmp):
+    asm = os.path.join(tmp, "coff64_probe.asm")
+    obj = os.path.join(tmp, "coff64_probe.obj")
+    with open(asm, "w", encoding="ascii", newline="\n") as f:
+        f.write(f".data\nPUBLIC {LONG_NAME}\n{LONG_NAME} DQ 1\nEND\n")
+    rc, _, _ = run_cmd([exe, "--syntax=masm", "-f", "win64", "-o", obj, asm], cwd=tmp)
+    if rc != 0 or not os.path.isfile(obj):
+        return False
+    with open(obj, "rb") as f:
+        b = f.read()
+    if len(b) < 20:
+        return False
+    symoff, nsym = struct.unpack_from("<II", b, 8)
+    stroff = symoff + nsym * 18
+    for i in range(nsym):
+        e = symoff + i * 18
+        if e + 18 > len(b):
+            return False
+        raw = b[e:e + 8]
+        if raw[:4] == b"\0\0\0\0":
+            off, = struct.unpack_from("<I", raw, 4)
+            if b[stroff + off:stroff + off + len(LONG_NAME)] == LONG_NAME.encode("ascii"):
+                return True
+    return False
+
+
+def find_tatum(tmp):
+    candidates = []
+    env = os.environ.get("MATUM_TATUM", "")
+    if env:
+        candidates.append(env)
+    on_path = shutil.which("tatum.exe") or shutil.which("tatum")
+    if on_path:
+        candidates.append(os.path.abspath(on_path))
+    parent = os.path.dirname(root)
+    for rel in [
+        ("tatum", "build", "debug", "bin", "tatum.exe"),
+        ("tatum", "build", "release", "bin", "tatum.exe"),
+        ("tatum", "build", "bin", "tatum.exe"),
+        ("tatum", "build-release", "bin", "Release", "tatum.exe"),
+        ("tatum", "build", "bin", "Release", "tatum.exe"),
+    ]:
+        candidates.append(os.path.join(parent, *rel))
+    seen = set()
+    for exe in candidates:
+        if not exe or exe in seen or not os.path.isfile(exe):
+            continue
+        seen.add(exe)
+        if tatum_supports_long_names(exe, tmp):
+            return exe
+    return ""
 
 
 # 外部汇编定义（真实链接符号、非 0 初值、链接脚本边界相邻字节）。
@@ -117,12 +176,14 @@ def build_and_link_run(tmp, cname, src):
     with open(asm, "r", encoding="utf-8", errors="replace") as f:
         asm_txt = f.read()
 
-    rc_a, out_a, _ = run_cmd(["ml64", "/nologo", "/c", "/Fo", obj, asm], cwd=tmp)
+    tcmd = [TATUM, "--syntax=masm", "-f", "win64", "-o", obj, asm]
+    rc_a, out_a, _ = run_cmd(tcmd, cwd=tmp)
     if rc_a != 0:
-        return False, rc_a, out + "\nml64: " + out_a, dur, cmd, asm_txt
-    rc_ea, out_ea, _ = run_cmd(["ml64", "/nologo", "/c", "/Fo", ext_obj, ext_asm], cwd=tmp)
+        return False, rc_a, out + "\ntatum: " + out_a, dur, cmd, asm_txt
+    tcmd_ext = [TATUM, "--syntax=masm", "-f", "win64", "-o", ext_obj, ext_asm]
+    rc_ea, out_ea, _ = run_cmd(tcmd_ext, cwd=tmp)
     if rc_ea != 0:
-        return False, rc_ea, out + "\nml64 ext: " + out_ea, dur, cmd, asm_txt
+        return False, rc_ea, out + "\ntatum ext: " + out_ea, dur, cmd, asm_txt
     lcmd = ["link", "/nologo", "/nodefaultlib", "/entry:kernel_main",
             "/subsystem:console", "/out:" + exe, obj, ext_obj, "kernel32.lib"]
     rc_l, out_l, _ = run_cmd(lcmd, cwd=tmp)
@@ -131,6 +192,25 @@ def build_and_link_run(tmp, cname, src):
     rc_r, out_r, _ = run_cmd([exe], cwd=tmp)
     return True, rc_r, out_r, dur, cmd, asm_txt
 
+
+with tempfile.TemporaryDirectory(dir=TMP_BASE) as probe_tmp:
+    TATUM = find_tatum(probe_tmp)
+if not TATUM:
+    msg = "tatum.exe with COFF64 long-name support (BUG-064) not found; set MATUM_TATUM"
+    print("  [fail] " + msg)
+    payload = {
+        "Passed": 0, "Failed": 1, "Total": 1,
+        "Results": [{
+            "Name": "extern_let/harness", "Type": "extern_let",
+            "Expected": "tatum with COFF64 long-name fix", "Actual": msg,
+            "Status": "FAIL", "Duration": 0, "Source": "tests/extern_let/test.py",
+            "CompileCommand": "", "RunCommand": "", "Input": "",
+            "CompileOutput": "", "Tokens": "", "Ast": "", "Ir": "",
+        }],
+    }
+    print("MATUM_TEST_JSON:" + json.dumps(payload, ensure_ascii=False))
+    sys.exit(1)
+print("  assembler: " + TATUM + " (--syntax=masm -f win64)")
 
 with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     for cname, want_asm, not_asm in run_cases:

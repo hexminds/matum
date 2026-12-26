@@ -1175,7 +1175,7 @@
 - **位置**：仓库外 `../tatum` 的 COFF64 目标文件写出器（本机 `../tatum` 提交 `7ee6547f`）；触发入口为 matum `matumc --target=x64-freestanding -c` 内部调用 `tatum` 汇编 `.asm`
 - **现象**：仅含 `unsafe function kernel_main(): i64 { return 42; }` 的源码经 `matumc --target=x64-freestanding -c c11.asm -o c11.obj` 产出 `.obj` 后，用 MSVC `link /nodefaultlib /entry:kernel_main ...` 链接报 `LNK2019: 无法解析的外部符号 kernel_main` / `LNK1120`（尽管 `c11.asm` 中有 `PUBLIC kernel_main` 且标签存在）。解析 `.obj` 符号表原始字节：外部符号 #3 的 8 字节 Name 字段是 ASCII `b'/25\x00\x00\x00\x00\x00'`，节符号 #2 为 `b'/4\x00\x00\x00\x00\x00'`，而字符串表中 `kernel_main` 确在偏移 25；正确 COFF 编码应为前 4 字节 `Zeros=0` + 后 4 字节二进制偏移 `25`。同一份 `.asm` 改用 `ml64 /c` 汇编后链接成功且运行退出码为 42。
 - **判定**：外部依赖 `tatum` 的代码缺陷（COFF `IMAGE_SYMBOL.Name` 字符串表引用未按 `Zeros=0` + `Offset` 二进制结构写入，导致 MSVC `link.exe` 把 `"/25"` 当内联符号名）。受 `AGENTS.md` 红线 11 约束，matum 本仓不改 `../tatum` 代码。
-- **状态**：`Fixed`（tatum 提交 `6522c142` 修复 COFF64 长符号名 Name 字段编码；matum 侧 BUG-064 关闭）跨仓交接单；TC-0162 `tests/extern_let/` 的 `run` 用例改用 `ml64` 汇编 `-S` 输出再 `link` 以独立验证 COFF64 链接与运行时行为）
+- **状态**：`Fixed`（2026-12-26T11:11:46+08:00，`tatum@6522c142` 修复 COFF64 长符号名 Name 字段为 `Zeros=0` + 二进制偏移；NP-01 已消费回执、删除 `.ai/inbox/TATUM-BUG064-coff64-long-symbol-name-fixed.md`，`tests/extern_let/` 正例从临时 `ml64` 切回 `tatum --syntax=masm -f win64` 并经 MSVC `link` 实跑；脚本内置长符号名编码自检以避开本机尚未重建的旧 release 二进制）
 
 ---
 
@@ -1196,6 +1196,15 @@
 - **状态**：`Fixed`（2026-12-25，确认记录；无代码改动）。
 - **关联**：tatum ADR-0260 / TC-411；matum 交接单 `TATUM-TC411-unify-cli-dialects.md`（已处理并删除）。
 
+### BUG-066 L2 `expr_agg_ref` 未识别模块限定枚举变体常量（`module::Enum::VARIANT`）
+
+- **发现时间**：2026-12-26（NP-03 排查 L2 `allocator/test_alloc_layer_vec` 唯一非驱动层失败）
+- **位置**：`compiler/src/codegen_x64.mtm` `expr_agg_ref` 的 `AST_FIELD` 分支
+- **现象**：`Result::Err(core::AllocError::OUT_OF_MEMORY)` 在 L2 编译时报错 `enum variant 'Result::Err' payload type mismatch in argument 1`；不带模块前缀的 `AllocError::OUT_OF_MEMORY` 正常。原因是 `expr_agg_ref` 只处理 `base.kind == AST_IDENT` 的 `Enum::VARIANT`，未处理 `base.kind == AST_FIELD` 的 `module::Enum::VARIANT`。
+- **判定**：L2 代码缺陷（既有）。
+- **状态**：`Fixed`（2026-12-26，TC-0165：`expr_agg_ref` 补 `base.kind == AST_FIELD` 分支，核对枚举短名与变体名后返回 `AGG_ENUM_BASE() + ei`；L2 `allocator` **17/17 PASS**，L2 12 模块固定点一致，L2 全量 **513/554** Failed **41**（较基线 42 减少 `allocator/test_alloc_layer_vec` 且新增 0），C11 `verify.ps1` **693/693** `VERIFY OK`）。
+- **关联**：`TC-0165`、`ADR-0034`、`ADR-0048`、`FR-34`
+
 ---
 
 ## 汇总
@@ -1203,6 +1212,6 @@
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

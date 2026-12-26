@@ -1,10 +1,10 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.42
+version: 0.43
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-26
 source_of_truth: false
 ---
 
@@ -96,7 +96,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0047 | 外部数据符号声明（`extern let`）与未来链接模型演进 | Accepted（2026-12-25 用户批准，L2；S1+S4 同卡已由 TC-0162 双前端落地） | 语言 / IR / 后端 / `unsafe` / freestanding |
 | ADR-0048 | Result 推广扩展：聚合负载的绑定、聚合臂结果与 `?` 传播 | Accepted（2026-12-25 用户批准，L2；TC-0153 实施；扩展 ADR-0038/0039 的标量负载限制） | 语言 / 类型系统 / irgen / 双前端 |
 | ADR-0049 | 显式布局属性（`packed`、`align(N)`）、统一裸 struct 默认布局与存储地址对齐承诺 | Accepted（2026-12-25 用户批准，L2；TC-0161 实施） | 语言 / 类型布局 / 后端 / 双前端 |
-| ADR-0050 | i128 / u128 整数类型支持 | Proposed（待用户批准，L3；尚未实施） | 语言 / 类型系统 / IR / 后端 / ABI |
+| ADR-0050 | i128 / u128 整数类型支持 | Accepted（L3；实施中，见 TC-0164） | 语言 / 类型系统 / IR / 后端 / ABI |
 
 ## 4. 编写规则
 
