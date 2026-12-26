@@ -1,0 +1,9 @@
+{
+  "_comment": "Copy to .matum.local.json (gitignored) to override local tool paths without touching system PATH.",
+  "tatum": "",
+  "tatum_link": "",
+  "nasm": "",
+  "bochs": "",
+  "compiler": "",
+  "jobs": 6
+}

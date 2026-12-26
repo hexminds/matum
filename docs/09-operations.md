@@ -1,10 +1,10 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.15
+version: 0.16
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-26
 source_of_truth: true
 ---
 
@@ -33,6 +33,9 @@ source_of_truth: true
 
 | 目的 | 命令 |
 | --- | --- |
+| **环境体检（推荐首次运行，1 秒排雷）** | `python tools/doctor.py`（支持 `--json` / `--strict`） |
+| **跨平台统一验证（全量 / 快测 / 纯文档）** | `python tools/verify.py`、`python tools/verify.py --fast`、`python tools/verify.py --docs-only` |
+| **跨平台并发测试（默认 6 workers）** | `python tools/test.py`、`python tools/test.py --fast`、`python tools/test.py -c basics,arrays` |
 | 跨平台构建 Debug（推荐，自动加载 MSVC 环境 + Ninja preset） | `python tools/build.py` |
 | 跨平台构建 Release | `python tools/build.py -c release` |
 | 跨平台构建 Debug + Release | `python tools/build.py -c both` |
@@ -72,10 +75,12 @@ Atalanta 用户对象可用 `matumc --target=x64-freestanding --user-program -c 
 若在运行 CMake 之前只提交文档/脚本，或需要检查钩子状态，可使用纯 Python 标准库脚本或克隆参数：
 
 ```powershell
+python tools/doctor.py                # 一键体检工具链、SDK、hooks 与 tatum 能力
 python tools/setup_hooks.py           # 配置 core.hooksPath = .githooks（不覆盖自定义值）
 python tools/setup_hooks.py --check   # 只检查是否已配置为 .githooks
-. .\setup_env.ps1                     # 新开终端时先执行
-.\build.ps1                           # 首次会跑全量测试（同时自动配置钩子）
+# 如需覆盖本机 tatum/nasm/bochs 等路径（不入库，无需改系统 PATH）：
+Copy-Item .matum.local.example.json .matum.local.json
+python tools/verify.py --fast         # 跨平台构建 + 快速回归
 ```
 
 也可在克隆时直接启用：`git clone -c core.hooksPath=.githooks <url>`。

@@ -29,6 +29,12 @@ import subprocess
 import sys
 import time
 
+TOOLS_DIR = Path(__file__).resolve().parent
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+import env_config as ec  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TESTS_DIR = REPO_ROOT / "tests"
 
@@ -65,41 +71,16 @@ HEAVY_SUITES_PRIORITY = {
 }
 
 
-def find_compiler(explicit: str) -> Path:
-    if explicit:
-        p = Path(explicit)
-        if not p.is_absolute():
-            p = REPO_ROOT / p
-        if not p.is_file():
-            print(f"Specified compiler not found: {p}", file=sys.stderr)
-            sys.exit(1)
-        return p.resolve()
-
-    cands = []
-    rel_list = (
-        "build/matumc.exe",
-        "build/debug/matumc.exe",
-        "build/release/matumc.exe",
-        "build/Debug/matumc.exe",
-        "build/Release/matumc.exe",
-        "matumc.exe",
-        "build/matumc",
-        "build/debug/matumc",
-        "build/release/matumc",
-        "matumc",
-    )
-    for rel in rel_list:
-        p = REPO_ROOT / rel
-        if p.is_file():
-            cands.append(p)
-    if not cands:
+def find_compiler(explicit: str, local_cfg: dict) -> Path:
+    comp, _ = ec.resolve_compiler(explicit=explicit, local_cfg=local_cfg, repo_root=REPO_ROOT)
+    if not comp:
         print(
-            "matumc not found. Build first: .\\build.ps1 or python tools/build.py",
+            "matumc not found. Build first: .\\build.ps1 or python tools/build.py "
+            "(run `python tools/doctor.py` to diagnose)",
             file=sys.stderr,
         )
         sys.exit(1)
-    cands.sort(key=lambda x: x.stat().st_mtime, reverse=True)
-    return cands[0].resolve()
+    return comp
 
 
 def find_powershell() -> str | None:
@@ -110,10 +91,9 @@ def find_powershell() -> str | None:
     return None
 
 
-def prepare_env(compiler: Path, report: bool) -> dict[str, str]:
-    env = os.environ.copy()
+def prepare_env(compiler: Path, report: bool, local_cfg: dict) -> tuple[dict[str, str], str]:
+    env = ec.sanitized_env()
     env["MATUM_COMPILER"] = str(compiler)
-    env["PYTHONIOENCODING"] = "utf-8"
     env["MATUM_TEST_NO_REPORT"] = "" if report else "1"
 
     # Ensure MATUM_LIB_PATH includes src/lib (deduplicated)
@@ -125,47 +105,33 @@ def prepare_env(compiler: Path, report: bool) -> dict[str, str]:
         parts.insert(0, lib_dir)
     env["MATUM_LIB_PATH"] = sep.join(parts)
 
-    # Auto-discover sibling tatum/tatum-link on Windows if not on PATH
-    if sys.platform == "win32":
-        path_key = "PATH"
-        for k in list(env.keys()):
-            if k.lower() == "path":
-                path_key = k
-                break
-        path_parts = [p for p in env.get(path_key, "").split(";") if p]
-        if not shutil.which("tatum.exe", path=env.get(path_key, "")):
-            parent = REPO_ROOT.parent
-            for rel in (
-                "tatum/build/release/bin",
-                "tatum/build/debug/bin",
-                "tatum/build/bin",
-                "tatum/build-release/bin/Release",
-                "tatum/build/bin/Release",
-            ):
-                d = parent / rel
-                if (d / "tatum.exe").is_file():
-                    ds = str(d.resolve())
-                    if ds not in path_parts:
-                        path_parts.insert(0, ds)
-                    env.setdefault("MATUM_TATUM", str((d / "tatum.exe").resolve()))
-                    if (d / "tatum-link.exe").is_file():
-                        env.setdefault(
-                            "MATUM_TATUM_LINK", str((d / "tatum-link.exe").resolve())
-                        )
-                    break
-            env[path_key] = ";".join(path_parts)
+    tatum, tatum_src = ec.resolve_tatum(local_cfg=local_cfg, env=env, repo_root=REPO_ROOT)
+    if tatum:
+        ec.prepend_path(env, str(Path(tatum).parent))
+        env.setdefault("MATUM_TATUM", tatum)
+    tlink, _ = ec.resolve_tatum_link(tatum, local_cfg=local_cfg, env=env, repo_root=REPO_ROOT)
+    if tlink:
+        env.setdefault("MATUM_TATUM_LINK", tlink)
+    nasm, _ = ec.resolve_nasm(local_cfg=local_cfg, env=env, repo_root=REPO_ROOT)
+    if nasm:
+        env.setdefault("MATUM_NASM", nasm)
+    bochs, _ = ec.resolve_bochs(local_cfg=local_cfg, env=env, repo_root=REPO_ROOT)
+    if bochs:
+        env.setdefault("MATUM_BOCHS", bochs)
 
-        # Ensure MSVC LIB / link.exe available (needed by extern_let and msvc fallback)
-        if not env.get("LIB") or not shutil.which("link.exe", path=env.get(path_key, "")):
+    # Ensure MSVC LIB / link.exe available on Windows (needed by extern_let and msvc fallback)
+    if sys.platform == "win32":
+        path_val = env.get(ec.get_path_key(env), "")
+        if not env.get("LIB") or not shutil.which("link.exe", path=path_val):
             try:
-                sys.path.insert(0, str(REPO_ROOT / "tools"))
                 import build as _build_mod
 
                 _build_mod._setup_msvc_env(env)
             except Exception:
                 pass
 
-    return env
+    tatum_info = f"{tatum} ({tatum_src})" if tatum else "not found"
+    return env, tatum_info
 
 
 def read_meta(cat_dir: Path) -> dict | None:
@@ -435,18 +401,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    compiler = find_compiler(args.compiler)
+    local_cfg, cfg_err = ec.load_local_config(REPO_ROOT)
+    if cfg_err:
+        print(f"[warn] {cfg_err}", file=sys.stderr)
+
+    compiler = find_compiler(args.compiler, local_cfg)
     categories = [c.strip() for c in args.category.split(",") if c.strip()]
     suite_dirs = discover_suites(categories, args.fast, args.skip_rom8086)
     if not suite_dirs:
         print(f"No test suites found under {TESTS_DIR}")
         return 0
 
-    env = prepare_env(compiler, args.report)
+    env, tatum_info = prepare_env(compiler, args.report, local_cfg)
     ps_exe = find_powershell()
-    jobs = max(1, min(args.jobs, len(suite_dirs)))
+    cfg_jobs = int(local_cfg.get("jobs") or 0) if isinstance(local_cfg.get("jobs"), int) else 0
+    req_jobs = args.jobs if args.jobs > 0 else (cfg_jobs or default_jobs)
+    jobs = max(1, min(req_jobs, len(suite_dirs)))
 
     print(f"Compiler: {compiler}")
+    print(f"Tatum   : {tatum_info}")
     print(f"Suites  : {len(suite_dirs)}  |  Workers: {jobs}  |  Report: {args.report}")
     if args.fast:
         print(

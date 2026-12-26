@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.51
+version: 0.52
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -120,6 +120,7 @@ source_of_truth: true
 | --- | --- |
 | [process/ai-workflow.md](./process/ai-workflow.md) | 主工作流：权限分级、L0–L3、8 步生命周期、上下文加载矩阵、7 道漂移防线 |
 | [process/dev-test-playbook.md](./process/dev-test-playbook.md) | 设计、评审、开发与测试一体化流程手册：四档验证策略、并发测试架构、冷环境自动探测与 PS 5.1/7 兼容红线 |
+| [process/environment-reproducibility.md](./process/environment-reproducibility.md) | 跨开发者环境可复现与分发规范：五层防线、`.gitattributes`、`.matum.local.json`、`tools/doctor.py` 与确定性工具优先级 |
 | [process/definition-of-ready.md](./process/definition-of-ready.md) | DoR 九项与分级裁剪，不达标退回 |
 | [process/definition-of-done.md](./process/definition-of-done.md) | 任务 / 迭代 / 里程碑三层 DoD 与同步检查表 |
 | [process/tdd-policy.md](./process/tdd-policy.md) | 测试先行、断言规则、命令表、豁免判定、失败排查顺序 |

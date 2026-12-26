@@ -1,52 +1,37 @@
-# Git attributes — normalize line endings on checkout/commit.
-#
-# Encoding policy:
-#   * Source files (.c/.h/.mtm/.md/.json) are stored in the repo with
-#     LF line endings and UTF-8 (no BOM).
-#   * PowerShell scripts (.ps1) MUST be UTF-8 BOM so Windows PowerShell 5.1
-#     decodes Chinese correctly on CN-Windows checkout — the BOM is enforced
-#     by .editorconfig (charset = utf-8-bom) on editor save, not by Git.
-#   * Git here only normalizes *line endings*, not encoding itself.
-#     Leave working-tree-encoding unset so Git never tries to transcode on
-#     add/checkout — that path has platform-specific edge cases.
-#
-# Line-ending rules:
-#   * Source docs get LF on checkout (works everywhere).
-#   * .ps1 / .cmd / .bat get CRLF on Windows checkout, LF elsewhere (pwsh
-#     runs on both, but PS5 on Windows needs CRLF).
-#   * MSBuild metadata (.sln/.vcxproj) gets CRLF for MSBuild compatibility.
+# Matum 跨平台行尾与文件属性约定
+# 防止不同开发者 git core.autocrlf 差异引发 CRLF 告警或源树校验和漂移
 
-# -------- Source: canonical LF --------
-*.c         text eol=lf
-*.h         text eol=lf
-*.mtm       text eol=lf
-*.md        text eol=lf
-*.html      text eol=lf
-*.json      text eol=lf
-*.cmake     text eol=lf
+* text=auto eol=lf
+
+# 源码、文档、配置与数据文件固定 LF
+*.c     text eol=lf
+*.h     text eol=lf
+*.mtm   text eol=lf
+*.py    text eol=lf
+*.sh    text eol=lf
+*.md    text eol=lf
+*.toml  text eol=lf
+*.lock  text eol=lf
+*.json  text eol=lf
+*.asm   text eol=lf
+*.txt   text eol=lf
+*.cmake text eol=lf
 CMakeLists.txt text eol=lf
+.githooks/* text eol=lf
 
-# -------- Shell / CI: platform-aware (BOM enforced by .editorconfig) --------
-*.ps1       text eol=crlf
-*.psm1      text eol=crlf
-*.cmd       text eol=crlf
-*.bat       text eol=crlf
+# Windows 批处理固定 CRLF
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
 
-# -------- MSBuild metadata --------
-*.sln       text eol=crlf
-*.csproj    text eol=crlf
-*.vcxproj   text eol=crlf
-*.props     text eol=crlf
-*.targets   text eol=crlf
-
-# -------- Lock-down binaries --------
-*.exe       binary
-*.obj       binary
-*.lib       binary
-*.dll       binary
-*.pdb       binary
-*.ilk       binary
-*.exp       binary
-*.png       binary
-*.ico       binary
-*.zip       binary
+# 二进制文件禁止行尾转换
+*.exe   binary
+*.obj   binary
+*.o     binary
+*.bin   binary
+*.kex   binary
+*.lib   binary
+*.dll   binary
+*.png   binary
+*.jpg   binary
+*.ico   binary
+*.zip   binary
