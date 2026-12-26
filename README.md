@@ -36,7 +36,6 @@ matum/
 ├── .ai/                  # Task cards, bug log, and session handoff notes
 ├── .githooks/            # Local Git hooks (pre-commit)
 ├── CMakeLists.txt        # CMake build configuration
-├── setup_env.ps1         # Windows build environment setup script
 ├── build.ps1             # Incremental build and test wrapper
 ├── test.ps1              # Test suite runner
 ├── bootstrap.ps1         # Fixed-point self-hosting bootstrap script
@@ -62,8 +61,8 @@ matum/
 CMake configure (including `.\build.ps1`) automatically sets `git config --local core.hooksPath .githooks` when unset (disable with `-DMATUM_INSTALL_GIT_HOOKS=OFF`). For doc-only setups before running CMake, use `tools/setup_hooks.py`:
 
 ```powershell
+python tools/doctor.py                # Diagnose MSVC/SDK, tatum, hooks, and optional tools
 python tools/setup_hooks.py           # or: python tools/setup_hooks.py --check
-. .\setup_env.ps1
 ```
 
 ### 3. Build and Test

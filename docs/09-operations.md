@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.16
+version: 0.17
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -19,7 +19,7 @@ source_of_truth: true
 | Windows 10/11 x64 | Windows 构建、自举与运行测试平台 | — |
 | Linux x86_64 | GCC/CMake 构建 C11 stage0；Tatum 原生语法生成普通目标与 freestanding ELF64；Tatum 与 `tatum-link` 用于 L1/L2 自举 | `gcc --version`、`cmake --version`、`tatum --help` |
 | macOS | 不在 TC-0130 验收范围，尚未验证 | — |
-| Visual Studio 2022+（含 C++ 工作负载） | 需要 `cl`、`ml64`、`link`；本机实测 VS 18 Enterprise / MSVC **14.52.37025**（2026-12-10；此前为 14.51.36231，VS 自身更新后已升版） | `. .\setup_env.ps1` 后 `cl`/`ml64`/`link` 均在 PATH |
+| Visual Studio 2022+（含 C++ 工作负载） | 需要 `cl`、`ml64`、`link`；本机实测 VS 18 Enterprise / MSVC **14.52.37025**（2026-12-10；此前为 14.51.36231，VS 自身更新后已升版） | `python tools/doctor.py` |
 | Windows SDK | 提供 `rc`、`mt` 与链接库；本机实测 10.0.26100 | `where rc` |
 | CMake | ≥ 3.16（本机 4.3.1-msvc1） | `cmake --version` |
 | Ninja | 构建默认生成器；缺失时回退 VS 生成器（可能触发 MSBuild 的环境变量重复键问题） | `ninja --version` |
@@ -27,7 +27,7 @@ source_of_truth: true
 | Python | ≥ 3.8（仅文档门禁需要） | `python --version` |
 | Node.js | ≥ 18（仅测试报告需要） | `node --version` |
 
-`setup_env.ps1` 负责找到 `vcvars64.bat`、把编译器与 SDK 的 `PATH`/`INCLUDE`/`LIB` 导入当前会话，并把 `<repo>/src/lib` 追加到 `MATUM_LIB_PATH`。
+Windows 端 `tools/build.py`、`tools/doctor.py`、`tools/test.py`、`build.ps1`、`bootstrap.ps1` 均通过 `vswhere.exe` + `Launch-VsDevShell.ps1` 原生跨 shell 自动加载 MSVC 与 Windows SDK，并自动把 `<repo>/src/lib` 追加到 `MATUM_LIB_PATH`（历史脚本 `setup_env.ps1` 已废弃移除，对齐 `tatum`）。
 
 ## 2. 常用命令
 

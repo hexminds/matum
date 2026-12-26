@@ -1,7 +1,7 @@
 ---
 title: Matum 设计、评审、开发与测试一体化流程手册
 doc_id: DEV-TEST-PLAYBOOK
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -110,7 +110,7 @@ flowchart LR
 
 1. **统一工具发现**：
    - `matumc`：自动检索 `build/matumc.exe`、`build/debug/matumc.exe`、`build/release/matumc.exe`（及对应无扩展名产物），多份并存时按最近修改时间优先，避免静默测到旧构建。
-   - `tatum` / `tatum-link`：`setup_env.ps1`、`tools/test.py`、`tests/x64_os/test.py` 与 `src/platform/windows/win_masm.c` 统一优先检索 `MATUM_TATUM` / `PATH` / 兄弟仓 `../tatum/build/release|debug/bin`；`win_masm.c` 通过 `GetModuleFileNameA` 从可执行文件目录向上推导，彻底脱离当前工作目录 `cwd` 限制。
+   - `tatum` / `tatum-link`：`tools/env_config.py`、`tools/test.py`、`tests/x64_os/test.py` 与 `src/platform/windows/win_masm.c` 统一优先检索 `MATUM_TATUM` / `.matum.local.json` / `PATH` / `.tools/bin` / 兄弟仓 `../tatum/build/release|debug/bin`；`win_masm.c` 通过 `GetModuleFileNameA` 从可执行文件目录向上推导，彻底脱离当前工作目录 `cwd` 限制。
    - `MATUM_LIB_PATH`：自动去重包含 `src/lib`。
 2. **PowerShell 5.1 强制兼容红线**：
    - 禁止使用 PS 7 专属的 3 参数 `Join-Path a b c`，一律嵌套两参数 `Join-Path (Join-Path a b) c`。

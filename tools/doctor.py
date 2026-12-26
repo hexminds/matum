@@ -171,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
                 "FAIL",
                 True,
                 f"incomplete MSVC/SDK env (missing: {', '.join(missing)})",
-                "Install Visual Studio C++ workload + Windows 10/11 SDK, or run `. .\\setup_env.ps1`",
+                "Install Visual Studio C++ workload + Windows 10/11 SDK",
             )
     else:
         cc = shutil.which("gcc", path=path_val) or shutil.which("clang", path=path_val)

@@ -33,6 +33,20 @@ function Fail($Message) {
     exit 1
 }
 
+function Ensure-VsDevShell {
+    if ($env:LIB -and (Get-Command link.exe -ErrorAction SilentlyContinue)) { return }
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path -LiteralPath $vswhere)) { return }
+    $vsRoot = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+    if (-not $vsRoot) { $vsRoot = (& $vswhere -latest -products * -property installationPath | Select-Object -First 1) }
+    if ($vsRoot) {
+        $devshell = Join-Path $vsRoot "Common7\Tools\Launch-VsDevShell.ps1"
+        if (Test-Path -LiteralPath $devshell) {
+            & $devshell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+        }
+    }
+}
+
 Push-Location $Root
 $OldTmp = $env:TMP
 $OldTemp = $env:TEMP
@@ -83,8 +97,7 @@ try {
         $ManifestPath = Join-Path $Root "compiler\matum.toml"
         if (-not (Test-Path $ManifestPath)) { Fail "compiler/matum.toml not found" }
         if (-not $env:LIB) {
-            $setupEnv = Join-Path $Root "setup_env.ps1"
-            if (Test-Path -LiteralPath $setupEnv) { . $setupEnv >$null }
+            Ensure-VsDevShell
         }
         $L2S1 = Join-Path $BootDir "l2_stage1.exe"
         $L2S2 = Join-Path $BootDir "l2_stage2.exe"
@@ -202,8 +215,7 @@ try {
         if (-not $TatumExe -or -not (Test-Path -LiteralPath $TatumExe)) { Fail "tatum.exe not found (set MATUM_TATUM or add to PATH)" }
         if (-not $TatumLinkExe -or -not (Test-Path -LiteralPath $TatumLinkExe)) { Fail "tatum-link.exe not found (set MATUM_TATUM_LINK or add to PATH)" }
         if (-not $env:LIB) {
-            $setupEnv = Join-Path $Root "setup_env.ps1"
-            if (Test-Path -LiteralPath $setupEnv) { . $setupEnv >$null }
+            Ensure-VsDevShell
         }
 
         Write-Host ""

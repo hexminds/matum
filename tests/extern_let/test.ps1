@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Compiler = "",
     [string]$RootDir = ""
 )
@@ -15,8 +15,16 @@ if (-not $Compiler) {
 # 正例需要 tatum（--syntax=masm -f win64，含 BUG-064 COFF64 长符号名修复）汇编 -S 产出的 MASM
 # 与外部数据定义 .asm，再由 MSVC link 链成最小 PE。
 if (-not (Get-Command link.exe -ErrorAction SilentlyContinue)) {
-    $setup = Join-Path $RootDir "setup_env.ps1"
-    if (Test-Path $setup) { . $setup | Out-Null }
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path -LiteralPath $vswhere) {
+        $vsRoot = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+        if ($vsRoot) {
+            $devshell = Join-Path $vsRoot "Common7\Tools\Launch-VsDevShell.ps1"
+            if (Test-Path -LiteralPath $devshell) {
+                & $devshell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+            }
+        }
+    }
 }
 
 $Python = $null

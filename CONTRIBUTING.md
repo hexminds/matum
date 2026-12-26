@@ -8,10 +8,10 @@ Thank you for your interest in **Matum**. To preserve compilation determinism, a
 
 1. Read the development protocol: [AGENTS.md](AGENTS.md).
 2. Check [docs/00-index.md](docs/00-index.md) for the relevant design specs and ADRs.
-3. Enable local Git hooks and initialize the build environment:
+3. Enable local Git hooks and verify your environment (MSVC/SDK is loaded automatically via `Launch-VsDevShell.ps1`):
    ```powershell
-   git config core.hooksPath .githooks
-   . .\setup_env.ps1
+   python tools/setup_hooks.py
+   python tools/doctor.py
    ```
 4. Confirm the baseline passes before making edits:
    ```powershell

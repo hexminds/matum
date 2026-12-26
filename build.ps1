@@ -22,25 +22,46 @@ $Root = $PSScriptRoot
 $BuildDir = Join-Path $Root "build"
 $Config = if ($Release) { "Release" } else { "Debug" }
 
-# ---- Ensure VS build tools (ml64, link) are available ----
-# 注意：这个检查只在真正要构建时才需要；-Clean 不依赖工具链，
-# 否则在没有 VS 的机器上连清理都做不了（BUG-001 修复时一并理顺）。
+# ---- Ensure VS build tools (cl, ml64, link, SDK) via Launch-VsDevShell.ps1 ----
+# 与 tools/build.py（及 tatum）保持一致：通过 vswhere.exe + Launch-VsDevShell.ps1
+# 原生加载 MSVC 与 Windows SDK，不再依赖 cmd /c vcvars64.bat 或手动扫 Windows Kits。
 function Ensure-BuildTools {
-    $setupEnv = Join-Path $Root "setup_env.ps1"
-    $ml64 = Get-Command ml64.exe -ErrorAction SilentlyContinue
-    if ($ml64) { return }
-
-    if (Test-Path -LiteralPath $setupEnv) {
-        Write-Host "VS tools not found; running setup_env.ps1 ..." -ForegroundColor Yellow
-        & $setupEnv
-        $ml64 = Get-Command ml64.exe -ErrorAction SilentlyContinue
-        if (-not $ml64) {
-            Write-Error "ml64.exe still not found after running setup_env.ps1."
-            exit 1
+    $libDir = Join-Path $Root "src\lib"
+    if (Test-Path -LiteralPath $libDir) {
+        $parts = @($env:MATUM_LIB_PATH -split ';' | Where-Object { $_ })
+        if ($parts -notcontains $libDir) {
+            $env:MATUM_LIB_PATH = (@($libDir) + $parts) -join ';'
         }
-    } else {
-        Write-Host "ml64.exe not found and setup_env.ps1 is missing." -ForegroundColor Red
-        Write-Host "Run 'setup_env.ps1' manually first, or install Visual Studio 2022+."
+    }
+
+    if ((Get-Command cl.exe -ErrorAction SilentlyContinue) -and
+        (Get-Command link.exe -ErrorAction SilentlyContinue) -and
+        $env:LIB) {
+        return
+    }
+
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path -LiteralPath $vswhere)) {
+        Write-Host "ERROR: vswhere.exe not found at $vswhere." -ForegroundColor Red
+        Write-Host "Install Visual Studio 2022+ with 'Desktop development with C++' workload, or run `python tools/doctor.py`." -ForegroundColor Yellow
+        exit 1
+    }
+
+    $vsRoot = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+    if (-not $vsRoot) {
+        $vsRoot = (& $vswhere -latest -products * -property installationPath | Select-Object -First 1)
+    }
+    $devshell = if ($vsRoot) { Join-Path $vsRoot "Common7\Tools\Launch-VsDevShell.ps1" } else { $null }
+    if (-not $devshell -or -not (Test-Path -LiteralPath $devshell)) {
+        Write-Host "ERROR: Launch-VsDevShell.ps1 not found under Visual Studio installation." -ForegroundColor Red
+        exit 1
+    }
+
+    Write-Host "Loading MSVC environment via Launch-VsDevShell.ps1 ..." -ForegroundColor Yellow
+    & $devshell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+
+    if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or -not $env:LIB) {
+        Write-Error "MSVC toolchain still unavailable after Launch-VsDevShell.ps1 (run `python tools/doctor.py`)."
         exit 1
     }
 }

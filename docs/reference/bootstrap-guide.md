@@ -1,10 +1,10 @@
 ---
 title: Matum 自举指南
 doc_id: REF-BOOTSTRAP
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-26
 source_of_truth: false
 ---
 
@@ -28,16 +28,11 @@ source_of_truth: false
 - **NASM** 与 **Bochs**（仅 8086-rom 目标及 `rom8086` 测试套件需要）
 - **PowerShell 7+**、**Python 3.8+**（门禁脚本用）
 
-打开 PowerShell，在仓库根目录执行一次环境初始化（仅影响当前会话）：
+无需手工配置环境变量（`bootstrap.ps1` 与 `tools/build.py` 会通过 `Launch-VsDevShell.ps1` 自动加载 MSVC/SDK）。首次克隆建议先体检环境并启用 Git 提交门禁钩子：
 
 ```powershell
-. .\setup_env.ps1
-```
-
-如果这是首次克隆仓库，建议先启用 Git 提交门禁钩子：
-
-```powershell
-git config core.hooksPath .githooks
+python tools/doctor.py
+python tools/setup_hooks.py
 ```
 
 ---

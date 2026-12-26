@@ -1,7 +1,7 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -165,10 +165,10 @@ source_of_truth: true
 
 ### 8.1 环境
 
-首次使用先跑一次（只影响当前 shell）：
+无需手动初始化终端环境变量：`python tools/build.py`、`python tools/verify.py`、`.\build.ps1`、`.\bootstrap.ps1` 均通过 `vswhere.exe` + `Launch-VsDevShell.ps1` 自动加载 MSVC 与 Windows SDK，并自动探测兄弟仓 `tatum` / `tatum-link` 与 `MATUM_LIB_PATH`。首次克隆建议先跑一次体检：
 
 ```powershell
-. .\setup_env.ps1
+python tools/doctor.py
 ```
 
 要求：MSVC 14.51（VS 18）、Windows SDK 10.0.26100、CMake 4.3.1、Ninja、Python 3.13、Node 22。
