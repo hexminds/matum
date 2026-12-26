@@ -1,0 +1,5 @@
+// TC-0164 S2: unsupported 128-bit operator must fail with explicit diagnostic
+function main(): int {
+    let x: i128 = 2i128 * 3i128;
+    return 0;
+}

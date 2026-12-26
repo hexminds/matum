@@ -255,6 +255,25 @@ $TestCases = @(
         Type     = "run"
         ExpectOutput = "10000000001`n-10000000000`n-4`n243`n240`n7`n33`n101`n44`n8453"
     }
+    # TC-0164 S2: i128/u128 最小闭环
+    @{
+        Name     = "datatypes/test_i128_s2"
+        File     = "tests/datatypes/integer/test_i128_s2.mtm"
+        Type     = "run"
+        ExpectOutput = "16`n16`n16`n1`n1`n0`n-1`n1`n-1`n4294967297`n4294967295`n1`n1`n-1`n1`n1`n1`n0`n42"
+    }
+    @{
+        Name     = "datatypes/test_i128_s2_unsupported"
+        File     = "tests/datatypes/integer/test_i128_s2_unsupported.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "test_i128_s2_unsupported.mtm:3: error: i128 operator '*' not implemented yet (TC-0164 S3)"
+    }
+    @{
+        Name     = "datatypes/test_i128_s2_overflow"
+        File     = "tests/datatypes/integer/test_i128_s2_overflow.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "test_i128_s2_overflow.mtm:3: error: integer literal out of range for u128"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Data Types"

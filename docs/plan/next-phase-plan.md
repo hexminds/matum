@@ -1,7 +1,7 @@
 ---
 title: Matum 下一阶段开发计划（AI 接手执行手册）
 doc_id: NEXT_PHASE_PLAN
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -42,7 +42,7 @@ source_of_truth: false
 - **缺陷台账**：`.ai/bug-log.md` 当前 `Open` 为 0（最新已收口至 `BUG-065`）。
 
 ### 2.2 当前在途与待清账项
-1. **在途半成品 `TC-0164`（`i128`/`u128`）**：`ADR-0050` 已 `Accepted`，`645a193` 仅完成 slice 1（C11 词法/语法/AST 关键字注册），IR、后端、ABI、L2 与测试尚未完成。
+1. **在途半成品 `TC-0164`（`i128`/`u128`）**：`ADR-0050` 已 `Accepted`；slice 1（关键字与类型注册）与 **S2 最小闭环**（2026-12-26，`SESSION-20261226-39`）已完成——C11 词法后缀/IR 双 64 位立即数与宽标志/x64 后端加减与比较子集、L2 自举前端锁步、8086-rom 显式拒绝，`tests/datatypes/integer/test_i128_s2*.mtm` 与 `tests/rom8086/reject_i128.mtm` 双前端通过；剩余 **S3**：128 位乘除余/移位/位运算/一元负、内存访问、Win64/SysV ABI 传参返回与完整运算用例。
 2. **待消费跨仓回执**：`.ai/inbox/TATUM-BUG064-coff64-long-symbol-name-fixed.md` 通知 `tatum@6522c142` 已修复 COFF64 长符号名编码，`tests/extern_let/` 需切回 `tatum` 路径复验并清理回执。
 3. **L2 唯一非驱动层失败**：L2 全量测试中除驱动层 CLI 缺口外，仍存在 1 条既有失败 `allocator/test_alloc_layer_vec`。
 4. **2 处小文档状态不同步**：`docs/adr/README.md` 与 `docs/00-index.md` 中 `ADR-0050` 仍标 `Proposed`（正文已 `Accepted`）；`docs/plan/semver-lock-improvement-plan.md` §5 仍列 `BUG-046 Open`（已由 `TC-0145` 修复）。

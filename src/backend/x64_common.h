@@ -12,6 +12,7 @@
 int type_size(VarType t);
 int type_size_named(VarType t, const char *struct_name);
 int is_string_type(VarType t);
+int is_128bit_type(VarType t);
 int is_64bit_type(VarType t);
 int is_float_type(VarType t);
 int is_1byte_type(VarType t);

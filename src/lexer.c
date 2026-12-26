@@ -1,9 +1,9 @@
-#include <stdlib.h>
-#include <string.h>
-#include <ctype.h>
-#include <stdio.h>
 #include "lexer.h"
 #include "utils.h"
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 Lexer *lexer_new(const char *source, const char *path) {
     Lexer *lex = (Lexer *)malloc(sizeof(Lexer));
@@ -15,10 +15,8 @@ Lexer *lexer_new(const char *source, const char *path) {
     lex->length = (int)strlen(source);
 
     /* 跳过 UTF-8 BOM */
-    if (lex->length >= 3 &&
-        (unsigned char)lex->source[0] == 0xEF &&
-        (unsigned char)lex->source[1] == 0xBB &&
-        (unsigned char)lex->source[2] == 0xBF) {
+    if (lex->length >= 3 && (unsigned char)lex->source[0] == 0xEF &&
+        (unsigned char)lex->source[1] == 0xBB && (unsigned char)lex->source[2] == 0xBF) {
         lex->pos = 3;
     }
 
@@ -57,9 +55,8 @@ static char peek(Lexer *lex) {
 }
 
 static void skip_whitespace(Lexer *lex) {
-    while (lex->current_char != '\0' &&
-           (lex->current_char == ' ' || lex->current_char == '\t' ||
-            lex->current_char == '\r' || lex->current_char == '\n')) {
+    while (lex->current_char != '\0' && (lex->current_char == ' ' || lex->current_char == '\t' ||
+                                         lex->current_char == '\r' || lex->current_char == '\n')) {
         advance(lex);
     }
 }
@@ -102,18 +99,33 @@ static void strip_underscores(char *text) {
     *write = '\0';
 }
 
-static Token *invalid_number_token(Lexer *lex, char *buf, int i,
-                                   const char *kind, int start_col) {
+static Token *invalid_number_token(Lexer *lex, char *buf, int i, const char *kind, int start_col) {
     while (lex->current_char != '\0' &&
-           (isalnum((unsigned char)lex->current_char) ||
-            lex->current_char == '_')) {
-        if (i < 63) buf[i++] = lex->current_char;
+           (isalnum((unsigned char)lex->current_char) || lex->current_char == '_')) {
+        if (i < 63)
+            buf[i++] = lex->current_char;
         advance(lex);
     }
     buf[i] = '\0';
-    diag_error(lex->path, lex->line, start_col, "invalid %s literal '%s'",
-               kind, buf);
+    diag_error(lex->path, lex->line, start_col, "invalid %s literal '%s'", kind, buf);
     return token_new(TOK_ILLEGAL, buf, lex->line, start_col);
+}
+
+/* TC-0164 S2：读取整数后缀 i128 / u128（返回 1=i128, 2=u128, 0=无后缀） */
+static int read_int128_suffix(Lexer *lex, char *buf, int i) {
+    const char *p = lex->source + lex->pos;
+    if (p[0] != 'i' && p[0] != 'u')
+        return 0;
+    if (strncmp(p + 1, "128", 3) != 0)
+        return 0;
+    if (isalnum((unsigned char)p[4]) || p[4] == '_')
+        return 0;
+    for (int k = 0; k < 4 && i < 63; k++) {
+        buf[i++] = p[k];
+        advance(lex);
+    }
+    buf[i] = '\0';
+    return p[0] == 'i' ? 1 : 2;
 }
 
 static Token *read_number(Lexer *lex) {
@@ -123,14 +135,12 @@ static Token *read_number(Lexer *lex) {
     int is_float = 0;
 
     /* 0x / 0o / 0b 前缀整数，允许数字之间的 _ 分隔 */
-    if (lex->current_char == '0' &&
-        (peek(lex) == 'x' || peek(lex) == 'X' ||
-         peek(lex) == 'o' || peek(lex) == 'O' ||
-         peek(lex) == 'b' || peek(lex) == 'B')) {
-        int base = (peek(lex) == 'x' || peek(lex) == 'X') ? 16
-                 : (peek(lex) == 'o' || peek(lex) == 'O') ? 8 : 2;
-        const char *kind = base == 16 ? "hexadecimal"
-                         : base == 8 ? "octal" : "binary";
+    if (lex->current_char == '0' && (peek(lex) == 'x' || peek(lex) == 'X' || peek(lex) == 'o' ||
+                                     peek(lex) == 'O' || peek(lex) == 'b' || peek(lex) == 'B')) {
+        int base = (peek(lex) == 'x' || peek(lex) == 'X')   ? 16
+                   : (peek(lex) == 'o' || peek(lex) == 'O') ? 8
+                                                            : 2;
+        const char *kind = base == 16 ? "hexadecimal" : base == 8 ? "octal" : "binary";
         buf[i++] = lex->current_char;
         advance(lex);
         buf[i++] = lex->current_char;
@@ -141,19 +151,21 @@ static Token *read_number(Lexer *lex) {
         int separator_error = 0;
         while (lex->current_char != '\0') {
             if (digit_value_for_base(lex->current_char, base) >= 0) {
-                if (i < 63) buf[i++] = lex->current_char;
+                if (i < 63)
+                    buf[i++] = lex->current_char;
                 digits++;
                 last_separator = 0;
                 advance(lex);
             } else if (lex->current_char == '_') {
-                if (digits == 0 || last_separator ||
-                    digit_value_for_base(peek(lex), base) < 0) {
+                if (digits == 0 || last_separator || digit_value_for_base(peek(lex), base) < 0) {
                     separator_error = 1;
-                    if (i < 63) buf[i++] = lex->current_char;
+                    if (i < 63)
+                        buf[i++] = lex->current_char;
                     advance(lex);
                     break;
                 }
-                if (i < 63) buf[i++] = lex->current_char;
+                if (i < 63)
+                    buf[i++] = lex->current_char;
                 last_separator = 1;
                 advance(lex);
             } else {
@@ -161,13 +173,18 @@ static Token *read_number(Lexer *lex) {
             }
         }
 
-        /* 无有效数字，或后面紧跟标识符字符（如 0b102、0x1G、0o8） */
+        /* 无有效数字，或后面紧跟非法标识符字符（如 0b102、0x1G、0o8） */
+        int has_suffix = 0;
         if (digits == 0 || separator_error || last_separator ||
-            isalnum((unsigned char)lex->current_char) ||
-            lex->current_char == '_')
-            return invalid_number_token(lex, buf, i, kind, start_col);
-
-        buf[i] = '\0';
+            isalnum((unsigned char)lex->current_char) || lex->current_char == '_') {
+            if (digits == 0 || separator_error || last_separator)
+                return invalid_number_token(lex, buf, i, kind, start_col);
+            has_suffix = read_int128_suffix(lex, buf, i) != 0;
+            if (!has_suffix)
+                return invalid_number_token(lex, buf, i, kind, start_col);
+        }
+        if (!has_suffix)
+            buf[i] = '\0';
         strip_underscores(buf);
         return token_new(TOK_NUMBER, buf, lex->line, start_col);
     }
@@ -176,18 +193,20 @@ static Token *read_number(Lexer *lex) {
     int last_separator = 0;
     while (lex->current_char != '\0') {
         if (isdigit((unsigned char)lex->current_char)) {
-            if (i < 63) buf[i++] = lex->current_char;
+            if (i < 63)
+                buf[i++] = lex->current_char;
             digits++;
             last_separator = 0;
             advance(lex);
         } else if (lex->current_char == '_') {
-            if (digits == 0 || last_separator ||
-                !isdigit((unsigned char)peek(lex))) {
-                if (i < 63) buf[i++] = lex->current_char;
+            if (digits == 0 || last_separator || !isdigit((unsigned char)peek(lex))) {
+                if (i < 63)
+                    buf[i++] = lex->current_char;
                 advance(lex);
                 return invalid_number_token(lex, buf, i, "integer", start_col);
             }
-            if (i < 63) buf[i++] = lex->current_char;
+            if (i < 63)
+                buf[i++] = lex->current_char;
             last_separator = 1;
             advance(lex);
         } else {
@@ -203,19 +222,21 @@ static Token *read_number(Lexer *lex) {
         int fraction_separator = 0;
         while (lex->current_char != '\0') {
             if (isdigit((unsigned char)lex->current_char)) {
-                if (i < 63) buf[i++] = lex->current_char;
+                if (i < 63)
+                    buf[i++] = lex->current_char;
                 fraction_digits++;
                 fraction_separator = 0;
                 advance(lex);
             } else if (lex->current_char == '_') {
                 if (fraction_digits == 0 || fraction_separator ||
                     !isdigit((unsigned char)peek(lex))) {
-                    if (i < 63) buf[i++] = lex->current_char;
+                    if (i < 63)
+                        buf[i++] = lex->current_char;
                     advance(lex);
-                    return invalid_number_token(lex, buf, i,
-                                                "floating-point", start_col);
+                    return invalid_number_token(lex, buf, i, "floating-point", start_col);
                 }
-                if (i < 63) buf[i++] = lex->current_char;
+                if (i < 63)
+                    buf[i++] = lex->current_char;
                 fraction_separator = 1;
                 advance(lex);
             } else {
@@ -240,20 +261,22 @@ static Token *read_number(Lexer *lex) {
         }
     }
 
-    if (is_float &&
-        (isalnum((unsigned char)lex->current_char) ||
-         lex->current_char == '_'))
+    if (is_float && (isalnum((unsigned char)lex->current_char) || lex->current_char == '_'))
         return invalid_number_token(lex, buf, i, "floating-point", start_col);
 
-    buf[i] = '\0';
+    if (is_float || read_int128_suffix(lex, buf, i) == 0)
+        buf[i] = '\0';
     strip_underscores(buf);
     return token_new(is_float ? TOK_FLOAT : TOK_NUMBER, buf, lex->line, start_col);
 }
 
 static int hex_value(int c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
     return -1;
 }
 
@@ -291,48 +314,55 @@ static Token *read_string(Lexer *lex) {
         if (lex->current_char == '\\' && peek(lex) != '\0') {
             advance(lex); /* 跳过 \ */
             switch (lex->current_char) {
-                case 'n':
-                    if (i < (int)sizeof(buf) - 1) buf[i++] = '\n';
+            case 'n':
+                if (i < (int)sizeof(buf) - 1)
+                    buf[i++] = '\n';
+                advance(lex);
+                break;
+            case 't':
+                if (i < (int)sizeof(buf) - 1)
+                    buf[i++] = '\t';
+                advance(lex);
+                break;
+            case 'r':
+                if (i < (int)sizeof(buf) - 1)
+                    buf[i++] = '\r';
+                advance(lex);
+                break;
+            case '"':
+                if (i < (int)sizeof(buf) - 1)
+                    buf[i++] = '"';
+                advance(lex);
+                break;
+            case '\\':
+                if (i < (int)sizeof(buf) - 1)
+                    buf[i++] = '\\';
+                advance(lex);
+                break;
+            case 'u':
+            case 'U': {
+                int want = (lex->current_char == 'u') ? 4 : 8;
+                unsigned int cp = 0;
+                int n = 0;
+                advance(lex); /* 第一个十六进制数字 */
+                while (n < want && hex_value((unsigned char)lex->current_char) >= 0) {
+                    cp = (cp << 4) | (unsigned int)hex_value((unsigned char)lex->current_char);
                     advance(lex);
-                    break;
-                case 't':
-                    if (i < (int)sizeof(buf) - 1) buf[i++] = '\t';
-                    advance(lex);
-                    break;
-                case 'r':
-                    if (i < (int)sizeof(buf) - 1) buf[i++] = '\r';
-                    advance(lex);
-                    break;
-                case '"':
-                    if (i < (int)sizeof(buf) - 1) buf[i++] = '"';
-                    advance(lex);
-                    break;
-                case '\\':
-                    if (i < (int)sizeof(buf) - 1) buf[i++] = '\\';
-                    advance(lex);
-                    break;
-                case 'u':
-                case 'U': {
-                    int want = (lex->current_char == 'u') ? 4 : 8;
-                    unsigned int cp = 0;
-                    int n = 0;
-                    advance(lex); /* 第一个十六进制数字 */
-                    while (n < want && hex_value((unsigned char)lex->current_char) >= 0) {
-                        cp = (cp << 4) | (unsigned int)hex_value((unsigned char)lex->current_char);
-                        advance(lex);
-                        n++;
-                    }
-                    if (n == want && i < (int)sizeof(buf) - 4)
-                        i = append_utf8(buf, i, cp);
-                    break;
+                    n++;
                 }
-                default:
-                    if (i < (int)sizeof(buf) - 1) buf[i++] = lex->current_char;
-                    advance(lex);
-                    break;
+                if (n == want && i < (int)sizeof(buf) - 4)
+                    i = append_utf8(buf, i, cp);
+                break;
+            }
+            default:
+                if (i < (int)sizeof(buf) - 1)
+                    buf[i++] = lex->current_char;
+                advance(lex);
+                break;
             }
         } else {
-            if (i < (int)sizeof(buf) - 1) buf[i++] = lex->current_char;
+            if (i < (int)sizeof(buf) - 1)
+                buf[i++] = lex->current_char;
             advance(lex);
         }
     }
@@ -396,21 +426,30 @@ static Token *read_ident(Lexer *lex) {
     buf[i] = '\0';
 
     /* 关键字映射 */
-    if (strcmp(buf, "asm") == 0)    return read_asm_body(lex, buf, lex->line, start_col);
-    if (strcmp(buf, "int") == 0)    return token_new(TOK_INT, buf, lex->line, start_col);
-    if (strcmp(buf, "char") == 0)   return token_new(TOK_CHAR, buf, lex->line, start_col);
+    if (strcmp(buf, "asm") == 0)
+        return read_asm_body(lex, buf, lex->line, start_col);
+    if (strcmp(buf, "int") == 0)
+        return token_new(TOK_INT, buf, lex->line, start_col);
+    if (strcmp(buf, "char") == 0)
+        return token_new(TOK_CHAR, buf, lex->line, start_col);
     if (strcmp(buf, "String") == 0 || strcmp(buf, "string") == 0)
         return token_new(TOK_STRING_TYPE, buf, lex->line, start_col);
-    if (strcmp(buf, "void") == 0)   return token_new(TOK_VOID, buf, lex->line, start_col);
-    if (strcmp(buf, "bool") == 0)   return token_new(TOK_BOOL, buf, lex->line, start_col);
-    if (strcmp(buf, "i8") == 0)     return token_new(TOK_I8, buf, lex->line, start_col);
-    if (strcmp(buf, "i16") == 0)    return token_new(TOK_I16, buf, lex->line, start_col);
-    if (strcmp(buf, "i32") == 0)    return token_new(TOK_I32, buf, lex->line, start_col);
+    if (strcmp(buf, "void") == 0)
+        return token_new(TOK_VOID, buf, lex->line, start_col);
+    if (strcmp(buf, "bool") == 0)
+        return token_new(TOK_BOOL, buf, lex->line, start_col);
+    if (strcmp(buf, "i8") == 0)
+        return token_new(TOK_I8, buf, lex->line, start_col);
+    if (strcmp(buf, "i16") == 0)
+        return token_new(TOK_I16, buf, lex->line, start_col);
+    if (strcmp(buf, "i32") == 0)
+        return token_new(TOK_I32, buf, lex->line, start_col);
     if (strcmp(buf, "i64") == 0 || strcmp(buf, "long") == 0)
         return token_new(TOK_I64, buf, lex->line, start_col);
     if (strcmp(buf, "i128") == 0)
         return token_new(TOK_I128, buf, lex->line, start_col);
-    if (strcmp(buf, "u8") == 0)     return token_new(TOK_U8, buf, lex->line, start_col);
+    if (strcmp(buf, "u8") == 0)
+        return token_new(TOK_U8, buf, lex->line, start_col);
     if (strcmp(buf, "u16") == 0 || strcmp(buf, "word") == 0)
         return token_new(TOK_U16, buf, lex->line, start_col);
     if (strcmp(buf, "u32") == 0 || strcmp(buf, "dword") == 0)
@@ -419,62 +458,110 @@ static Token *read_ident(Lexer *lex) {
         return token_new(TOK_U64, buf, lex->line, start_col);
     if (strcmp(buf, "u128") == 0)
         return token_new(TOK_U128, buf, lex->line, start_col);
-    if (strcmp(buf, "f32") == 0)    return token_new(TOK_F32, buf, lex->line, start_col);
-    if (strcmp(buf, "f64") == 0)    return token_new(TOK_F64, buf, lex->line, start_col);
-    if (strcmp(buf, "byte") == 0)   return token_new(TOK_BYTE, buf, lex->line, start_col);
-    if (strcmp(buf, "short") == 0)  return token_new(TOK_I16, buf, lex->line, start_col);
-    if (strcmp(buf, "usize") == 0)  return token_new(TOK_USIZE, buf, lex->line, start_col);
-    if (strcmp(buf, "isize") == 0)  return token_new(TOK_ISIZE, buf, lex->line, start_col);
-    if (strcmp(buf, "pointer") == 0) return token_new(TOK_POINTER, buf, lex->line, start_col);
-    if (strcmp(buf, "address") == 0) return token_new(TOK_ADDRESS, buf, lex->line, start_col);
-    if (strcmp(buf, "dereference") == 0) return token_new(TOK_DEREFERENCE, buf, lex->line, start_col);
-    if (strcmp(buf, "borrow") == 0) return token_new(TOK_BORROW, buf, lex->line, start_col);
-    if (strcmp(buf, "borrow_mut") == 0) return token_new(TOK_BORROW_MUT, buf, lex->line, start_col);
-    if (strcmp(buf, "cast") == 0)    return token_new(TOK_CAST, buf, lex->line, start_col);
-    if (strcmp(buf, "size_of") == 0) return token_new(TOK_SIZEOF, buf, lex->line, start_col);
-    if (strcmp(buf, "align_of") == 0) return token_new(TOK_ALIGNOF, buf, lex->line, start_col);
-    if (strcmp(buf, "offset_of") == 0) return token_new(TOK_OFFSETOF, buf, lex->line, start_col);
-    if (strcmp(buf, "static_assert") == 0) return token_new(TOK_STATIC_ASSERT, buf, lex->line, start_col);
-    if (strcmp(buf, "null") == 0)    return token_new(TOK_NULL, buf, lex->line, start_col);
-    if (strcmp(buf, "extern") == 0) return token_new(TOK_EXTERN, buf, lex->line, start_col);
-    if (strcmp(buf, "import") == 0) return token_new(TOK_IMPORT, buf, lex->line, start_col);
-    if (strcmp(buf, "export") == 0) return token_new(TOK_EXPORT, buf, lex->line, start_col);
-    if (strcmp(buf, "public") == 0) return token_new(TOK_PUBLIC, buf, lex->line, start_col);
-    if (strcmp(buf, "package") == 0) return token_new(TOK_PACKAGE, buf, lex->line, start_col);
-    if (strcmp(buf, "private") == 0) return token_new(TOK_PRIVATE, buf, lex->line, start_col);
-    if (strcmp(buf, "module") == 0) return token_new(TOK_MODULE, buf, lex->line, start_col);
-    if (strcmp(buf, "namespace") == 0) return token_new(TOK_NAMESPACE, buf, lex->line, start_col);
-    if (strcmp(buf, "let") == 0)    return token_new(TOK_LET, buf, lex->line, start_col);
-    if (strcmp(buf, "function") == 0) return token_new(TOK_FUNCTION, buf, lex->line, start_col);
-    if (strcmp(buf, "if") == 0)     return token_new(TOK_IF, buf, lex->line, start_col);
-    if (strcmp(buf, "else") == 0)   return token_new(TOK_ELSE, buf, lex->line, start_col);
-    if (strcmp(buf, "elseif") == 0) return token_new(TOK_ELSEIF, buf, lex->line, start_col);
-    if (strcmp(buf, "while") == 0)  return token_new(TOK_WHILE, buf, lex->line, start_col);
-    if (strcmp(buf, "match") == 0)  return token_new(TOK_MATCH, buf, lex->line, start_col);
-    if (strcmp(buf, "return") == 0) return token_new(TOK_RETURN, buf, lex->line, start_col);
-    if (strcmp(buf, "continue") == 0) return token_new(TOK_CONTINUE, buf, lex->line, start_col);
-    if (strcmp(buf, "break") == 0) return token_new(TOK_BREAK, buf, lex->line, start_col);
-    if (strcmp(buf, "defer") == 0) return token_new(TOK_DEFER, buf, lex->line, start_col);
-    if (strcmp(buf, "struct") == 0) return token_new(TOK_STRUCT, buf, lex->line, start_col);
-    if (strcmp(buf, "class") == 0) return token_new(TOK_CLASS, buf, lex->line, start_col);
-    if (strcmp(buf, "enum") == 0)  return token_new(TOK_ENUM, buf, lex->line, start_col);
-    if (strcmp(buf, "type") == 0)  return token_new(TOK_TYPE, buf, lex->line, start_col);
-    if (strcmp(buf, "trait") == 0) return token_new(TOK_TRAIT, buf, lex->line, start_col);
-    if (strcmp(buf, "new") == 0)    return token_new(TOK_NEW, buf, lex->line, start_col);
-    if (strcmp(buf, "unsafe") == 0) return token_new(TOK_UNSAFE, buf, lex->line, start_col);
-    if (strcmp(buf, "delete") == 0) return token_new(TOK_DELETE, buf, lex->line, start_col);
-    if (strcmp(buf, "ref") == 0)   return token_new(TOK_REF, buf, lex->line, start_col);
-    if (strcmp(buf, "mut") == 0)   return token_new(TOK_MUT, buf, lex->line, start_col);
-    if (strcmp(buf, "immut") == 0) return token_new(TOK_IMMUT, buf, lex->line, start_col);
-    if (strcmp(buf, "const") == 0) return token_new(TOK_CONST, buf, lex->line, start_col);
+    if (strcmp(buf, "f32") == 0)
+        return token_new(TOK_F32, buf, lex->line, start_col);
+    if (strcmp(buf, "f64") == 0)
+        return token_new(TOK_F64, buf, lex->line, start_col);
+    if (strcmp(buf, "byte") == 0)
+        return token_new(TOK_BYTE, buf, lex->line, start_col);
+    if (strcmp(buf, "short") == 0)
+        return token_new(TOK_I16, buf, lex->line, start_col);
+    if (strcmp(buf, "usize") == 0)
+        return token_new(TOK_USIZE, buf, lex->line, start_col);
+    if (strcmp(buf, "isize") == 0)
+        return token_new(TOK_ISIZE, buf, lex->line, start_col);
+    if (strcmp(buf, "pointer") == 0)
+        return token_new(TOK_POINTER, buf, lex->line, start_col);
+    if (strcmp(buf, "address") == 0)
+        return token_new(TOK_ADDRESS, buf, lex->line, start_col);
+    if (strcmp(buf, "dereference") == 0)
+        return token_new(TOK_DEREFERENCE, buf, lex->line, start_col);
+    if (strcmp(buf, "borrow") == 0)
+        return token_new(TOK_BORROW, buf, lex->line, start_col);
+    if (strcmp(buf, "borrow_mut") == 0)
+        return token_new(TOK_BORROW_MUT, buf, lex->line, start_col);
+    if (strcmp(buf, "cast") == 0)
+        return token_new(TOK_CAST, buf, lex->line, start_col);
+    if (strcmp(buf, "size_of") == 0)
+        return token_new(TOK_SIZEOF, buf, lex->line, start_col);
+    if (strcmp(buf, "align_of") == 0)
+        return token_new(TOK_ALIGNOF, buf, lex->line, start_col);
+    if (strcmp(buf, "offset_of") == 0)
+        return token_new(TOK_OFFSETOF, buf, lex->line, start_col);
+    if (strcmp(buf, "static_assert") == 0)
+        return token_new(TOK_STATIC_ASSERT, buf, lex->line, start_col);
+    if (strcmp(buf, "null") == 0)
+        return token_new(TOK_NULL, buf, lex->line, start_col);
+    if (strcmp(buf, "extern") == 0)
+        return token_new(TOK_EXTERN, buf, lex->line, start_col);
+    if (strcmp(buf, "import") == 0)
+        return token_new(TOK_IMPORT, buf, lex->line, start_col);
+    if (strcmp(buf, "export") == 0)
+        return token_new(TOK_EXPORT, buf, lex->line, start_col);
+    if (strcmp(buf, "public") == 0)
+        return token_new(TOK_PUBLIC, buf, lex->line, start_col);
+    if (strcmp(buf, "package") == 0)
+        return token_new(TOK_PACKAGE, buf, lex->line, start_col);
+    if (strcmp(buf, "private") == 0)
+        return token_new(TOK_PRIVATE, buf, lex->line, start_col);
+    if (strcmp(buf, "module") == 0)
+        return token_new(TOK_MODULE, buf, lex->line, start_col);
+    if (strcmp(buf, "namespace") == 0)
+        return token_new(TOK_NAMESPACE, buf, lex->line, start_col);
+    if (strcmp(buf, "let") == 0)
+        return token_new(TOK_LET, buf, lex->line, start_col);
+    if (strcmp(buf, "function") == 0)
+        return token_new(TOK_FUNCTION, buf, lex->line, start_col);
+    if (strcmp(buf, "if") == 0)
+        return token_new(TOK_IF, buf, lex->line, start_col);
+    if (strcmp(buf, "else") == 0)
+        return token_new(TOK_ELSE, buf, lex->line, start_col);
+    if (strcmp(buf, "elseif") == 0)
+        return token_new(TOK_ELSEIF, buf, lex->line, start_col);
+    if (strcmp(buf, "while") == 0)
+        return token_new(TOK_WHILE, buf, lex->line, start_col);
+    if (strcmp(buf, "match") == 0)
+        return token_new(TOK_MATCH, buf, lex->line, start_col);
+    if (strcmp(buf, "return") == 0)
+        return token_new(TOK_RETURN, buf, lex->line, start_col);
+    if (strcmp(buf, "continue") == 0)
+        return token_new(TOK_CONTINUE, buf, lex->line, start_col);
+    if (strcmp(buf, "break") == 0)
+        return token_new(TOK_BREAK, buf, lex->line, start_col);
+    if (strcmp(buf, "defer") == 0)
+        return token_new(TOK_DEFER, buf, lex->line, start_col);
+    if (strcmp(buf, "struct") == 0)
+        return token_new(TOK_STRUCT, buf, lex->line, start_col);
+    if (strcmp(buf, "class") == 0)
+        return token_new(TOK_CLASS, buf, lex->line, start_col);
+    if (strcmp(buf, "enum") == 0)
+        return token_new(TOK_ENUM, buf, lex->line, start_col);
+    if (strcmp(buf, "type") == 0)
+        return token_new(TOK_TYPE, buf, lex->line, start_col);
+    if (strcmp(buf, "trait") == 0)
+        return token_new(TOK_TRAIT, buf, lex->line, start_col);
+    if (strcmp(buf, "new") == 0)
+        return token_new(TOK_NEW, buf, lex->line, start_col);
+    if (strcmp(buf, "unsafe") == 0)
+        return token_new(TOK_UNSAFE, buf, lex->line, start_col);
+    if (strcmp(buf, "delete") == 0)
+        return token_new(TOK_DELETE, buf, lex->line, start_col);
+    if (strcmp(buf, "ref") == 0)
+        return token_new(TOK_REF, buf, lex->line, start_col);
+    if (strcmp(buf, "mut") == 0)
+        return token_new(TOK_MUT, buf, lex->line, start_col);
+    if (strcmp(buf, "immut") == 0)
+        return token_new(TOK_IMMUT, buf, lex->line, start_col);
+    if (strcmp(buf, "const") == 0)
+        return token_new(TOK_CONST, buf, lex->line, start_col);
     return token_new(TOK_IDENT, buf, lex->line, start_col);
 }
 
 Token *lexer_next_token(Lexer *lex) {
     while (lex->current_char != '\0') {
         /* 跳过空白 */
-        if (lex->current_char == ' ' || lex->current_char == '\t' ||
-            lex->current_char == '\r' || lex->current_char == '\n') {
+        if (lex->current_char == ' ' || lex->current_char == '\t' || lex->current_char == '\r' ||
+            lex->current_char == '\n') {
             skip_whitespace(lex);
             continue;
         }
@@ -515,38 +602,76 @@ Token *lexer_next_token(Lexer *lex) {
         char c = lex->current_char;
 
         switch (c) {
-            case '+': advance(lex); return token_new(TOK_PLUS, "+", lex->line, col);
-            case '-': advance(lex); return token_new(TOK_MINUS, "-", lex->line, col);
-            case '*': advance(lex); return token_new(TOK_STAR, "*", lex->line, col);
-            case '/': advance(lex); return token_new(TOK_SLASH, "/", lex->line, col);
-            case '%': advance(lex); return token_new(TOK_PERCENT, "%", lex->line, col);
-            case '(': advance(lex); return token_new(TOK_LPAREN, "(", lex->line, col);
-            case ')': advance(lex); return token_new(TOK_RPAREN, ")", lex->line, col);
-            case '{': advance(lex); return token_new(TOK_LBRACE, "{", lex->line, col);
-            case '}': advance(lex); return token_new(TOK_RBRACE, "}", lex->line, col);
-            case '[': advance(lex); return token_new(TOK_LBRACKET, "[", lex->line, col);
-            case ']': advance(lex); return token_new(TOK_RBRACKET, "]", lex->line, col);
-            case ';': advance(lex); return token_new(TOK_SEMICOLON, ";", lex->line, col);
-            case ':':
-                if (peek(lex) == ':') {
-                    advance(lex); advance(lex);
-                    return token_new(TOK_SCOPE, "::", lex->line, col);
-                }
-                advance(lex); return token_new(TOK_COLON, ":", lex->line, col);
-            case ',': advance(lex); return token_new(TOK_COMMA, ",", lex->line, col);
-            case '.': advance(lex); return token_new(TOK_DOT, ".", lex->line, col);
-            case '~': advance(lex); return token_new(TOK_TILDE, "~", lex->line, col);
-            case '^': advance(lex); return token_new(TOK_CARET, "^", lex->line, col);
-            case '?': advance(lex); return token_new(TOK_QUESTION, "?", lex->line, col);
+        case '+':
+            advance(lex);
+            return token_new(TOK_PLUS, "+", lex->line, col);
+        case '-':
+            advance(lex);
+            return token_new(TOK_MINUS, "-", lex->line, col);
+        case '*':
+            advance(lex);
+            return token_new(TOK_STAR, "*", lex->line, col);
+        case '/':
+            advance(lex);
+            return token_new(TOK_SLASH, "/", lex->line, col);
+        case '%':
+            advance(lex);
+            return token_new(TOK_PERCENT, "%", lex->line, col);
+        case '(':
+            advance(lex);
+            return token_new(TOK_LPAREN, "(", lex->line, col);
+        case ')':
+            advance(lex);
+            return token_new(TOK_RPAREN, ")", lex->line, col);
+        case '{':
+            advance(lex);
+            return token_new(TOK_LBRACE, "{", lex->line, col);
+        case '}':
+            advance(lex);
+            return token_new(TOK_RBRACE, "}", lex->line, col);
+        case '[':
+            advance(lex);
+            return token_new(TOK_LBRACKET, "[", lex->line, col);
+        case ']':
+            advance(lex);
+            return token_new(TOK_RBRACKET, "]", lex->line, col);
+        case ';':
+            advance(lex);
+            return token_new(TOK_SEMICOLON, ";", lex->line, col);
+        case ':':
+            if (peek(lex) == ':') {
+                advance(lex);
+                advance(lex);
+                return token_new(TOK_SCOPE, "::", lex->line, col);
+            }
+            advance(lex);
+            return token_new(TOK_COLON, ":", lex->line, col);
+        case ',':
+            advance(lex);
+            return token_new(TOK_COMMA, ",", lex->line, col);
+        case '.':
+            advance(lex);
+            return token_new(TOK_DOT, ".", lex->line, col);
+        case '~':
+            advance(lex);
+            return token_new(TOK_TILDE, "~", lex->line, col);
+        case '^':
+            advance(lex);
+            return token_new(TOK_CARET, "^", lex->line, col);
+        case '?':
+            advance(lex);
+            return token_new(TOK_QUESTION, "?", lex->line, col);
         }
 
         /* 双字符 Token */
         if (c == '=' && peek(lex) == '>') {
-            advance(lex); advance(lex);
+            advance(lex);
+            advance(lex);
             return token_new(TOK_FATARROW, "=>", lex->line, col);
         }
         if (c == '=' && peek(lex) == '=') {
-            advance(lex); advance(lex);
+            advance(lex);
+            advance(lex);
             return token_new(TOK_EQ, "==", lex->line, col);
         }
         if (c == '=') {
@@ -554,15 +679,18 @@ Token *lexer_next_token(Lexer *lex) {
             return token_new(TOK_ASSIGN, "=", lex->line, col);
         }
         if (c == '!' && peek(lex) == '=') {
-            advance(lex); advance(lex);
+            advance(lex);
+            advance(lex);
             return token_new(TOK_NE, "!=", lex->line, col);
         }
         if (c == '<' && peek(lex) == '<') {
-            advance(lex); advance(lex);
+            advance(lex);
+            advance(lex);
             return token_new(TOK_LSHIFT, "<<", lex->line, col);
         }
         if (c == '<' && peek(lex) == '=') {
-            advance(lex); advance(lex);
+            advance(lex);
+            advance(lex);
             return token_new(TOK_LE, "<=", lex->line, col);
         }
         if (c == '<') {
@@ -570,11 +698,13 @@ Token *lexer_next_token(Lexer *lex) {
             return token_new(TOK_LT, "<", lex->line, col);
         }
         if (c == '>' && peek(lex) == '>') {
-            advance(lex); advance(lex);
+            advance(lex);
+            advance(lex);
             return token_new(TOK_RSHIFT, ">>", lex->line, col);
         }
         if (c == '>' && peek(lex) == '=') {
-            advance(lex); advance(lex);
+            advance(lex);
+            advance(lex);
             return token_new(TOK_GE, ">=", lex->line, col);
         }
         if (c == '>') {
@@ -582,7 +712,8 @@ Token *lexer_next_token(Lexer *lex) {
             return token_new(TOK_GT, ">", lex->line, col);
         }
         if (c == '&' && peek(lex) == '&') {
-            advance(lex); advance(lex);
+            advance(lex);
+            advance(lex);
             return token_new(TOK_AND, "&&", lex->line, col);
         }
         if (c == '&') {
@@ -590,7 +721,8 @@ Token *lexer_next_token(Lexer *lex) {
             return token_new(TOK_AMPERSAND, "&", lex->line, col);
         }
         if (c == '|' && peek(lex) == '|') {
-            advance(lex); advance(lex);
+            advance(lex);
+            advance(lex);
             return token_new(TOK_OR, "||", lex->line, col);
         }
         if (c == '|') {
@@ -627,7 +759,8 @@ Token **lexer_tokenize(Lexer *lex, int *count) {
         }
         Token *tok = lexer_next_token(lex);
         tokens[n++] = tok;
-        if (tok->type == TOK_EOF) break;
+        if (tok->type == TOK_EOF)
+            break;
     }
 
     *count = n;

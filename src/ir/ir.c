@@ -2,8 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "ir.h"
 #include "../utils.h"
+#include "ir.h"
 
 /* ---- 操作数构造 ---- */
 
@@ -20,6 +20,16 @@ IrOperand ir_imm(long long value, VarType type) {
     op.kind = IRV_IMM;
     op.type = type;
     op.imm = value;
+    return op;
+}
+
+/* TC-0164 S2：128 位立即数（双 64 位字） */
+IrOperand ir_imm128(unsigned long long lo, unsigned long long hi, VarType type) {
+    IrOperand op = ir_none();
+    op.kind = IRV_IMM;
+    op.type = type;
+    op.imm = (long long)lo;
+    op.imm_hi = (long long)hi;
     return op;
 }
 
@@ -40,8 +50,8 @@ IrOperand ir_temp_op(const char *name, VarType type, const char *struct_name) {
     return op;
 }
 
-IrOperand ir_local_op(const char *name, VarType type, const char *struct_name,
-                      int is_array, int is_param, int is_string) {
+IrOperand ir_local_op(const char *name, VarType type, const char *struct_name, int is_array,
+                      int is_param, int is_string) {
     IrOperand op = ir_none();
     op.kind = IRV_LOCAL;
     op.name = name ? safe_strdup(name) : NULL;
@@ -53,8 +63,8 @@ IrOperand ir_local_op(const char *name, VarType type, const char *struct_name,
     return op;
 }
 
-IrOperand ir_global_op(const char *name, VarType type, const char *struct_name,
-                       int is_array, int is_string) {
+IrOperand ir_global_op(const char *name, VarType type, const char *struct_name, int is_array,
+                       int is_string) {
     IrOperand op = ir_none();
     op.kind = IRV_GLOBAL;
     op.name = name ? safe_strdup(name) : NULL;
@@ -77,8 +87,7 @@ IrOperand ir_func_op(const char *name, VarType type) {
 
 IrFunc *ir_new_func(IrProgram *p) {
     if (p->func_count >= p->func_cap)
-        p->funcs = (IrFunc *)grow_array(p->funcs, &p->func_cap,
-                                        p->func_count + 1, sizeof(IrFunc));
+        p->funcs = (IrFunc *)grow_array(p->funcs, &p->func_cap, p->func_count + 1, sizeof(IrFunc));
     IrFunc *f = &p->funcs[p->func_count++];
     memset(f, 0, sizeof(*f));
     f->ret_type = TYPE_VOID;
@@ -89,8 +98,7 @@ IrFunc *ir_new_func(IrProgram *p) {
 
 IrInstr *ir_emit(IrFunc *f, IrOp op) {
     if (f->code_count >= f->code_cap)
-        f->code = (IrInstr *)grow_array(f->code, &f->code_cap,
-                                        f->code_count + 1, sizeof(IrInstr));
+        f->code = (IrInstr *)grow_array(f->code, &f->code_cap, f->code_count + 1, sizeof(IrInstr));
     IrInstr *in = &f->code[f->code_count++];
     memset(in, 0, sizeof(*in));
     in->op = op;
@@ -108,9 +116,7 @@ IrOperand ir_new_temp(IrFunc *f, VarType type, const char *struct_name) {
     return ir_temp_op(name, type, struct_name);
 }
 
-int ir_new_label(IrFunc *f) {
-    return f->next_label++;
-}
+int ir_new_label(IrFunc *f) { return f->next_label++; }
 
 int ir_add_string(IrProgram *p, const char *value) {
     for (int i = 0; i < p->string_count; i++) {
@@ -118,8 +124,8 @@ int ir_add_string(IrProgram *p, const char *value) {
             return i;
     }
     if (p->string_count >= p->string_cap)
-        p->strings = (IrLit *)grow_array(p->strings, &p->string_cap,
-                                         p->string_count + 1, sizeof(IrLit));
+        p->strings =
+            (IrLit *)grow_array(p->strings, &p->string_cap, p->string_count + 1, sizeof(IrLit));
     IrLit *lit = &p->strings[p->string_count];
     char label[32];
     snprintf(label, sizeof(label), "matum_str%d", p->string_count);
@@ -131,13 +137,12 @@ int ir_add_string(IrProgram *p, const char *value) {
 
 int ir_add_float(IrProgram *p, const char *value, int is_f64) {
     for (int i = 0; i < p->float_count; i++) {
-        if (p->floats[i].is_f64 == is_f64 &&
-            strcmp(p->floats[i].value, value) == 0)
+        if (p->floats[i].is_f64 == is_f64 && strcmp(p->floats[i].value, value) == 0)
             return i;
     }
     if (p->float_count >= p->float_cap)
-        p->floats = (IrLit *)grow_array(p->floats, &p->float_cap,
-                                        p->float_count + 1, sizeof(IrLit));
+        p->floats =
+            (IrLit *)grow_array(p->floats, &p->float_cap, p->float_count + 1, sizeof(IrLit));
     IrLit *lit = &p->floats[p->float_count];
     char label[32];
     snprintf(label, sizeof(label), "matum_flt%d", p->float_count);
@@ -153,8 +158,7 @@ IrGlobal *ir_add_global(IrProgram *p, const char *name, IrGlobalKind kind) {
             return &p->globals[i];
     }
     if (p->global_count >= p->global_cap)
-        p->globals = (IrGlobal *)grow_array(p->globals, &p->global_cap,
-                                            p->global_count + 1,
+        p->globals = (IrGlobal *)grow_array(p->globals, &p->global_cap, p->global_count + 1,
                                             sizeof(IrGlobal));
     IrGlobal *g = &p->globals[p->global_count++];
     memset(g, 0, sizeof(*g));
@@ -169,8 +173,7 @@ void ir_add_extern(IrProgram *p, const char *name) {
         if (strcmp(p->externs[i], name) == 0)
             return;
     }
-    p->externs = (char (*)[64])grow_array(p->externs, &p->extern_cap,
-                                          p->extern_count + 1, 64);
+    p->externs = (char (*)[64])grow_array(p->externs, &p->extern_cap, p->extern_count + 1, 64);
     snprintf(p->externs[p->extern_count], 64, "%s", name);
     p->extern_count++;
 }
@@ -179,12 +182,11 @@ void ir_add_extern(IrProgram *p, const char *name) {
 
 /* 操作数名字由操作数持有（构造时复制）。同一个名字指针可能被多条指令
  * 共享（操作数按值复制），因此释放时按指针去重，避免重复释放。 */
-static void collect_operand_name(const IrOperand *op, char ***names,
-                                 int *count, int *cap) {
+static void collect_operand_name(const IrOperand *op, char ***names, int *count, int *cap) {
     if (!op->name)
         return;
-    if (op->kind != IRV_TEMP && op->kind != IRV_LOCAL &&
-        op->kind != IRV_GLOBAL && op->kind != IRV_FUNC)
+    if (op->kind != IRV_TEMP && op->kind != IRV_LOCAL && op->kind != IRV_GLOBAL &&
+        op->kind != IRV_FUNC)
         return;
     for (int i = 0; i < *count; i++) {
         if ((*names)[i] == op->name)
@@ -195,8 +197,7 @@ static void collect_operand_name(const IrOperand *op, char ***names,
     (*names)[(*count)++] = (char *)op->name;
 }
 
-static void collect_operand_struct_name(const IrOperand *op, char ***names,
-                                        int *count, int *cap) {
+static void collect_operand_struct_name(const IrOperand *op, char ***names, int *count, int *cap) {
     if (!op->struct_name)
         return;
     for (int i = 0; i < *count; i++) {
@@ -209,7 +210,8 @@ static void collect_operand_struct_name(const IrOperand *op, char ***names,
 }
 
 void ir_free_program(IrProgram *p) {
-    if (!p) return;
+    if (!p)
+        return;
     char **names = NULL;
     int name_count = 0, name_cap = 0;
     char **struct_names = NULL;
@@ -232,10 +234,9 @@ void ir_free_program(IrProgram *p) {
             collect_operand_struct_name(&in->b, &struct_names, &struct_count, &struct_cap);
             collect_operand_struct_name(&in->c, &struct_names, &struct_count, &struct_cap);
             for (int n = 0; n < in->arg_count; n++) {
-                collect_operand_name(&in->args[n].op, &names, &name_count,
-                                     &name_cap);
-                collect_operand_struct_name(&in->args[n].op, &struct_names,
-                                            &struct_count, &struct_cap);
+                collect_operand_name(&in->args[n].op, &names, &name_count, &name_cap);
+                collect_operand_struct_name(&in->args[n].op, &struct_names, &struct_count,
+                                            &struct_cap);
             }
             free(in->args);
         }
@@ -273,74 +274,112 @@ void ir_free_program(IrProgram *p) {
 
 static const char *ir_op_name(IrOp op) {
     switch (op) {
-        case IR_MOVE: return "move";
-        case IR_LOAD: return "load";
-        case IR_STORE: return "store";
-        case IR_LEA: return "lea";
-        case IR_LOAD_IND: return "load_ind";
-        case IR_STORE_IND: return "store_ind";
-        case IR_LOAD_ARR: return "load_arr";
-        case IR_STORE_ARR: return "store_arr";
-        case IR_ELEM_ADDR: return "elem_addr";
-        case IR_ADD_IMM: return "add_imm";
-        case IR_PTR_ADD: return "ptr_add";
-        case IR_PTR_SUB: return "ptr_sub";
-        case IR_PTR_DIFF: return "ptr_diff";
-        case IR_BINOP: return "binop";
-        case IR_UNOP: return "unop";
-        case IR_CAST: return "cast";
-        case IR_TOBOOL: return "tobool";
-        case IR_STRUCT_COPY: return "struct_copy";
-        case IR_ZERO_MEM: return "zero_mem";
-        case IR_CALL: return "call";
-        case IR_INTRINSIC: return "intrinsic";
-        case IR_ATOMIC_FETCH_ADD: return "atomic_fetch_add";
-        case IR_ATOMIC_EXCHANGE: return "atomic_exchange";
-        case IR_ATOMIC_CMPXCHG: return "atomic_compare_exchange";
-        case IR_FENCE: return "fence";
-        case IR_NEW: return "new";
-        case IR_DELETE: return "delete";
-        case IR_LABEL: return "label";
-        case IR_JMP: return "jmp";
-        case IR_JZ: return "jz";
-        case IR_RET: return "ret";
-        case IR_ASM: return "asm";
-        case IR_LOCAL_DECL: return "local_decl";
-        default: return "nop";
+    case IR_MOVE:
+        return "move";
+    case IR_LOAD:
+        return "load";
+    case IR_STORE:
+        return "store";
+    case IR_LEA:
+        return "lea";
+    case IR_LOAD_IND:
+        return "load_ind";
+    case IR_STORE_IND:
+        return "store_ind";
+    case IR_LOAD_ARR:
+        return "load_arr";
+    case IR_STORE_ARR:
+        return "store_arr";
+    case IR_ELEM_ADDR:
+        return "elem_addr";
+    case IR_ADD_IMM:
+        return "add_imm";
+    case IR_PTR_ADD:
+        return "ptr_add";
+    case IR_PTR_SUB:
+        return "ptr_sub";
+    case IR_PTR_DIFF:
+        return "ptr_diff";
+    case IR_BINOP:
+        return "binop";
+    case IR_UNOP:
+        return "unop";
+    case IR_CAST:
+        return "cast";
+    case IR_TOBOOL:
+        return "tobool";
+    case IR_STRUCT_COPY:
+        return "struct_copy";
+    case IR_ZERO_MEM:
+        return "zero_mem";
+    case IR_CALL:
+        return "call";
+    case IR_INTRINSIC:
+        return "intrinsic";
+    case IR_ATOMIC_FETCH_ADD:
+        return "atomic_fetch_add";
+    case IR_ATOMIC_EXCHANGE:
+        return "atomic_exchange";
+    case IR_ATOMIC_CMPXCHG:
+        return "atomic_compare_exchange";
+    case IR_FENCE:
+        return "fence";
+    case IR_NEW:
+        return "new";
+    case IR_DELETE:
+        return "delete";
+    case IR_LABEL:
+        return "label";
+    case IR_JMP:
+        return "jmp";
+    case IR_JZ:
+        return "jz";
+    case IR_RET:
+        return "ret";
+    case IR_ASM:
+        return "asm";
+    case IR_LOCAL_DECL:
+        return "local_decl";
+    default:
+        return "nop";
     }
 }
 
 static void ir_print_operand(const IrOperand *op) {
     switch (op->kind) {
-        case IRV_NONE:
-            printf("-");
-            break;
-        case IRV_TEMP:
-            /* 临时变量名以 "##" 前缀保存，输出时还原为 %tN */
-            printf("%%%s", (op->name && op->name[0] == '#' && op->name[1] == '#')
-                               ? op->name + 2 : (op->name ? op->name : "?"));
-            break;
-        case IRV_LOCAL:
-            printf("%%%s", op->name ? op->name : "?");
-            break;
-        case IRV_GLOBAL:
-            printf("@%s", op->name ? op->name : "?");
-            break;
-        case IRV_IMM:
+    case IRV_NONE:
+        printf("-");
+        break;
+    case IRV_TEMP:
+        /* 临时变量名以 "##" 前缀保存，输出时还原为 %tN */
+        printf("%%%s", (op->name && op->name[0] == '#' && op->name[1] == '#')
+                           ? op->name + 2
+                           : (op->name ? op->name : "?"));
+        break;
+    case IRV_LOCAL:
+        printf("%%%s", op->name ? op->name : "?");
+        break;
+    case IRV_GLOBAL:
+        printf("@%s", op->name ? op->name : "?");
+        break;
+    case IRV_IMM:
+        if (op->type == TYPE_I128 || op->type == TYPE_U128)
+            printf("0x%llx%016llx", (unsigned long long)op->imm_hi, (unsigned long long)op->imm);
+        else
             printf("%lld", op->imm);
-            break;
-        case IRV_FLOAT:
-            printf("f%d", op->lit_index);
-            break;
-        case IRV_STR:
-            printf("str%d", op->lit_index);
-            break;
-        case IRV_FUNC:
-            printf("func:%s", op->name ? op->name : "?");
-            break;
-        case IRV_LABEL:
-            printf("L%d", op->lit_index);
-            break;
+        break;
+    case IRV_FLOAT:
+        printf("f%d", op->lit_index);
+        break;
+    case IRV_STR:
+        printf("str%d", op->lit_index);
+        break;
+    case IRV_FUNC:
+        printf("func:%s", op->name ? op->name : "?");
+        break;
+    case IRV_LABEL:
+        printf("L%d", op->lit_index);
+        break;
     }
 }
 
@@ -361,28 +400,28 @@ static void ir_print_operand_list(const IrInstr *in) {
 
 static void ir_print_instr(const IrInstr *in) {
     switch (in->op) {
-        case IR_LABEL:
-            printf("L%d:\n", in->label);
-            return;
-        case IR_JMP:
-            printf("    jmp L%d\n", in->label);
-            return;
-        case IR_JZ:
-            printf("    jz L%d, ", in->label);
+    case IR_LABEL:
+        printf("L%d:\n", in->label);
+        return;
+    case IR_JMP:
+        printf("    jmp L%d\n", in->label);
+        return;
+    case IR_JZ:
+        printf("    jz L%d, ", in->label);
+        ir_print_operand(&in->a);
+        printf("\n");
+        return;
+    case IR_RET:
+        if (in->flags & IRF_RET_VAL) {
+            printf("    ret ");
             ir_print_operand(&in->a);
             printf("\n");
-            return;
-        case IR_RET:
-            if (in->flags & IRF_RET_VAL) {
-                printf("    ret ");
-                ir_print_operand(&in->a);
-                printf("\n");
-            } else {
-                printf("    ret\n");
-            }
-            return;
-        default:
-            break;
+        } else {
+            printf("    ret\n");
+        }
+        return;
+    default:
+        break;
     }
 
     printf("    ");
@@ -391,81 +430,80 @@ static void ir_print_instr(const IrInstr *in) {
         printf(" <- ");
     }
     switch (in->op) {
-        case IR_MOVE:
+    case IR_MOVE:
+        ir_print_operand(&in->a);
+        break;
+    case IR_BINOP:
+        ir_print_operand(&in->a);
+        printf(" %s ", in->text ? in->text : "?");
+        ir_print_operand(&in->b);
+        break;
+    case IR_UNOP:
+        printf("%s ", in->text ? in->text : "?");
+        ir_print_operand(&in->a);
+        break;
+    case IR_CAST:
+        printf("cast(");
+        ir_print_operand(&in->a);
+        printf(") : %s", var_type_name(in->type));
+        break;
+    case IR_TOBOOL:
+        printf("tobool(");
+        ir_print_operand(&in->a);
+        printf(")");
+        break;
+    case IR_CALL:
+        if (in->flags & IRF_INDIRECT) {
+            printf("call.indirect(");
             ir_print_operand(&in->a);
-            break;
-        case IR_BINOP:
-            ir_print_operand(&in->a);
-            printf(" %s ", in->text ? in->text : "?");
-            ir_print_operand(&in->b);
-            break;
-        case IR_UNOP:
-            printf("%s ", in->text ? in->text : "?");
-            ir_print_operand(&in->a);
-            break;
-        case IR_CAST:
-            printf("cast(");
-            ir_print_operand(&in->a);
-            printf(") : %s", var_type_name(in->type));
-            break;
-        case IR_TOBOOL:
-            printf("tobool(");
-            ir_print_operand(&in->a);
-            printf(")");
-            break;
-        case IR_CALL:
-            if (in->flags & IRF_INDIRECT) {
-                printf("call.indirect(");
-                ir_print_operand(&in->a);
-                printf(")(");
-            } else {
-                printf("call %s(", in->sym_name ? in->sym_name : "?");
-            }
-            for (int i = 0; i < in->arg_count; i++) {
-                if (i > 0) printf(", ");
-                ir_print_operand(&in->args[i].op);
-            }
-            printf(")");
-            break;
-        case IR_INTRINSIC:
-            printf("intrinsic#%d(", in->intrinsic);
-            ir_print_operand(&in->a);
-            if (in->b.kind != IRV_NONE) {
+            printf(")(");
+        } else {
+            printf("call %s(", in->sym_name ? in->sym_name : "?");
+        }
+        for (int i = 0; i < in->arg_count; i++) {
+            if (i > 0)
                 printf(", ");
-                ir_print_operand(&in->b);
-            }
-            if (in->c.kind != IRV_NONE) {
-                printf(", ");
-                ir_print_operand(&in->c);
-            }
-            printf(")");
-            break;
-        case IR_ADD_IMM:
-            ir_print_operand(&in->a);
-            printf(" + %lld", in->imm);
-            break;
-        case IR_ELEM_ADDR:
-            ir_print_operand(&in->a);
-            printf("[");
+            ir_print_operand(&in->args[i].op);
+        }
+        printf(")");
+        break;
+    case IR_INTRINSIC:
+        printf("intrinsic#%d(", in->intrinsic);
+        ir_print_operand(&in->a);
+        if (in->b.kind != IRV_NONE) {
+            printf(", ");
             ir_print_operand(&in->b);
-            printf(" * %lld]", in->imm);
-            break;
-        case IR_STRUCT_COPY:
-        case IR_ZERO_MEM:
-            ir_print_operand(&in->a);
-            printf(" (size %lld)", in->imm);
-            break;
-        default:
-            /* 其余指令：按 dst <- a, b, c 的通用形式输出 */
-            printf("%s", ir_op_name(in->op));
-            if ((in->op == IR_LOAD_IND || in->op == IR_STORE_IND) &&
-                (in->flags & IRF_VOLATILE))
-                printf(".volatile");
-            if ((in->op == IR_LOAD_IND || in->op == IR_STORE_IND) &&
-                (in->flags & IRF_ATOMIC))
-                printf(".atomic");
-            ir_print_operand_list(in);
-            break;
+        }
+        if (in->c.kind != IRV_NONE) {
+            printf(", ");
+            ir_print_operand(&in->c);
+        }
+        printf(")");
+        break;
+    case IR_ADD_IMM:
+        ir_print_operand(&in->a);
+        printf(" + %lld", in->imm);
+        break;
+    case IR_ELEM_ADDR:
+        ir_print_operand(&in->a);
+        printf("[");
+        ir_print_operand(&in->b);
+        printf(" * %lld]", in->imm);
+        break;
+    case IR_STRUCT_COPY:
+    case IR_ZERO_MEM:
+        ir_print_operand(&in->a);
+        printf(" (size %lld)", in->imm);
+        break;
+    default:
+        /* 其余指令：按 dst <- a, b, c 的通用形式输出 */
+        printf("%s", ir_op_name(in->op));
+        if ((in->op == IR_LOAD_IND || in->op == IR_STORE_IND) && (in->flags & IRF_VOLATILE))
+            printf(".volatile");
+        if ((in->op == IR_LOAD_IND || in->op == IR_STORE_IND) && (in->flags & IRF_ATOMIC))
+            printf(".atomic");
+        ir_print_operand_list(in);
+        break;
     }
     if (in->text && (in->op == IR_ASM || in->op == IR_LOCAL_DECL))
         printf("  ; %s", in->text);
@@ -490,12 +528,12 @@ void ir_print_program(const IrProgram *p, int input_only) {
             continue;
         printf("\nfunc %s(", f->name ? f->name : "?");
         for (int k = 0; k < f->param_count; k++) {
-            if (k > 0) printf(", ");
+            if (k > 0)
+                printf(", ");
             printf("%s: %s", f->params[k].name ? f->params[k].name : "?",
                    var_type_name(f->params[k].type));
         }
-        printf(") -> %s%s\n", var_type_name(f->ret_type),
-               f->sret ? " (sret)" : "");
+        printf(") -> %s%s\n", var_type_name(f->ret_type), f->sret ? " (sret)" : "");
         for (int k = 0; k < f->code_count; k++)
             ir_print_instr(&f->code[k]);
     }

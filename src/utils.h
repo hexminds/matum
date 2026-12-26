@@ -18,6 +18,15 @@ char *read_file(const char *path);
  * 允许数字之间的 '_' 分隔符。返回解析后的值（不处理负号）。 */
 long long parse_int_literal(const char *text);
 
+/* TC-0164 S2：解析带可选 i128/u128 后缀的 128 位整数字面量。
+ * 成功返回 1，溢出或非法返回 0；*out_lo/*out_hi 为 little-endian 双 64 位字，
+ * *is_unsigned 标记 u128 后缀（无后缀按有符号 i128 范围校验）。 */
+int parse_int128_literal(const char *text, unsigned long long *out_lo, unsigned long long *out_hi,
+                         int *is_unsigned);
+
+/* 判断整数字面量文本是否带 i128/u128 后缀 */
+int literal_has_int128_suffix(const char *text);
+
 /* NULL 安全的字符串复制，返回 malloc 的字符串（输入为 NULL 时返回 NULL） */
 char *safe_strdup(const char *s);
 

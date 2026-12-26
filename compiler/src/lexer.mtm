@@ -354,22 +354,33 @@ public unsafe function lex_source(src: pointer(byte), src_len: i32, tl: pointer(
                 }
             }
             let nlen: i32 = i - start;
+            /* TC-0164 S2：i128/u128 整数后缀不参与数字体校验，token 文本保留后缀 */
+            let body_len: i32 = nlen;
+            if (nlen >= 5) {
+                let sf0: i32 = cast(i32, dereference(src + (start + nlen - 4)));
+                let sf1: i32 = cast(i32, dereference(src + (start + nlen - 3)));
+                let sf2: i32 = cast(i32, dereference(src + (start + nlen - 2)));
+                let sf3: i32 = cast(i32, dereference(src + (start + nlen - 1)));
+                if ((sf0 == 105 || sf0 == 117) && sf1 == 49 && sf2 == 50 && sf3 == 56) {
+                    body_len = nlen - 4;
+                }
+            }
             let base: i32 = 10;
             let p_idx: i32 = 0;
-            if (nlen >= 2 && cast(i32, dereference(src + start)) == 48) {
+            if (body_len >= 2 && cast(i32, dereference(src + start)) == 48) {
                 let p2: i32 = cast(i32, dereference(src + (start + 1)));
                 if (p2 == 120 || p2 == 88) { base = 16; p_idx = 2; }
                 elseif (p2 == 98 || p2 == 66) { base = 2; p_idx = 2; }
                 elseif (p2 == 111 || p2 == 79) { base = 8; p_idx = 2; }
             }
             let bad_lit: i32 = 0;
-            if (p_idx == 2 && nlen <= 2) { bad_lit = 1; }
-            if (nlen > p_idx && cast(i32, dereference(src + (start + p_idx))) == 95) { bad_lit = 1; }
-            if (nlen > 0 && cast(i32, dereference(src + (start + nlen - 1))) == 95) { bad_lit = 1; }
+            if (p_idx == 2 && body_len <= 2) { bad_lit = 1; }
+            if (body_len > p_idx && cast(i32, dereference(src + (start + p_idx))) == 95) { bad_lit = 1; }
+            if (body_len > 0 && cast(i32, dereference(src + (start + body_len - 1))) == 95) { bad_lit = 1; }
             let k: i32 = p_idx;
             let prev_us: i32 = 0;
             let digits_ok: i32 = 0;
-            while (k < nlen && bad_lit == 0) {
+            while (k < body_len && bad_lit == 0) {
                 let dc: i32 = cast(i32, dereference(src + (start + k)));
                 if (dc == 95) {
                     if (prev_us != 0) { bad_lit = 1; }

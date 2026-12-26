@@ -1,0 +1,6 @@
+// 负向用例：8086 最宽的整数是 16 位，i128 必须报错（TC-0164，不能静默截断）。
+function main(): int {
+    let wide: i128;
+    wide = 0;
+    return 0;
+}

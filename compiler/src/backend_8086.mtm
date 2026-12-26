@@ -379,6 +379,19 @@ unsafe function gate_check_type(g: pointer(GateCtx), np: pointer(ast::AstNode), 
         return 0;
     }
     if (np.ptr_depth > 0) { return 0; }
+    if (np.type_tok >= 0) {
+        let toff_w: i32 = b86_tok_off(g.tl, np.type_tok);
+        let tlen_w: i32 = b86_tok_len(g.tl, np.type_tok);
+        if (tokens::buf_eq_lit(g.src, toff_w, tlen_w, "i128") != 0 ||
+            tokens::buf_eq_lit(g.src, toff_w, tlen_w, "u128") != 0) {
+            b86_diag_prefix(g.path, line);
+            b86_write_lit(-12, "type ");
+            b86_write_span(-12, g.src, toff_w, tlen_w);
+            b86_write_lit(-12, " is not supported on target 8086-rom (the widest integer this target has is 16 bits)\n");
+            g.failed = 1;
+            return -1;
+        }
+    }
     if (tk == T86_VOID()) { return 0; }
     if (tk == T86_F32() || tk == T86_F64()) {
         b86_diag(g.path, line, "floating point is not supported on target 8086-rom");

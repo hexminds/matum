@@ -1,0 +1,29 @@
+// TC-0164 S2: i128/u128 literal, storage, add/sub, compare, and 64-bit casts
+function main(): int {
+    print(size_of(i128));
+    print(size_of(u128));
+    print(align_of(i128));
+    let a: i128 = 4294967296i128;
+    let b: u128 = 18446744073709551616u128;
+    print(b == 18446744073709551616u128);
+    print(b > 18446744073709551615u128);
+    print(b < 18446744073709551615u128);
+    print(cast(i64, b - 1u128));
+    print((b - 1u128) == 18446744073709551615u128);
+    print(cast(i64, (b + 18446744073709551615u128) - b));
+    print(cast(i64, a + 1i128));
+    print(cast(i64, a - 1i128));
+    let minus_one: i64 = -1;
+    let forty_two: u64 = 42;
+    let neg: i128 = 0i128 - 1i128;
+    print(neg < 0i128);
+    print(neg == cast(i128, minus_one));
+    print(cast(i64, neg));
+    let umax: u128 = 340282366920938463463374607431768211455u128;
+    print(umax > 340282366920938463463374607431768211454u128);
+    print(umax == 340282366920938463463374607431768211455u128);
+    print(cast(u128, minus_one) > 0u128);
+    print(cast(i128, minus_one) > 0i128);
+    print(cast(i64, cast(u128, forty_two)));
+    return 0;
+}

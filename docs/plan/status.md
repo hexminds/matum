@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.154
+version: 0.155
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -15,10 +15,10 @@ source_of_truth: true
 ## 1. 最近一次实测（2026-12-26）
 
 - **环境体检**（`python tools/doctor.py`）：`14 OK, 0 WARN, 0 FAIL`（含 `tatum_coff64_long_names`: `COFF64 long-symbol binary offset OK`）。
-- **C11 全量并发验证**（`python tools/verify.py`，提交 `9053079`）：**709/709 PASS**（42 套件，6 路并发，Wall 59.1s，`VERIFY OK`）。
-- **L2 自举与全量复验**（`python tools/verify.py --bootstrap`，提交 `ffb8f39`）：
-  - `python tools/bootstrap.py --mode l2 --toolchain tatum`：**12 模块固定点一致 OK**（`l2_stage2.asm[0..11] == l2_stage3.asm[0..11]`）；
-  - L2 全量复验（`-j 1`）：**521/521 PASS, 0 Failed**；
+- **C11 全量并发验证**（`python tools/verify.py --bootstrap`，基座 `383f2c3` + 工作区 TC-0164 S2 改动，2026-12-26）：**713/713 PASS**（42 套件，6 路并发，Wall 72.8s，`VERIFY OK`）。
+- **L2 自举与全量复验**（同一次 `python tools/verify.py --bootstrap`，2026-12-26）：
+  - `python tools/bootstrap.py --mode l2 --toolchain tatum --no-build`：**12 模块固定点一致 OK**（`l2_stage2.asm[0..11] == l2_stage3.asm[0..11]`）；
+  - L2 全量复验（`-j 1`）：**525/525 PASS, 0 Failed**，Wall 213.5s；
   - 已知待修：`BUG-067`（L2 驱动层 6 路并发时临时文件路径竞态，`verify.py --bootstrap` 默认 `-j 1` 规避）。
 - **门禁全绿**：`check_docs` 0/0、`doc_version` 0、`gen_ai_index` OK、`check_context_budget` + `--boot` ok、`format --check --staged` OK、`check_commit_msg` OK。
 

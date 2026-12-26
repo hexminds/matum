@@ -547,6 +547,7 @@ def main():
         ("image", lambda r, d: case_image_contract(r, compiler, nasm, d)),
         ("reject_f64", lambda r, d: case_reject(r, compiler, nasm, d, "reject_f64.mtm", "reject_f64", "reject_f64.mtm:3: error: floating point is not supported on target 8086-rom")),
         ("reject_i64", lambda r, d: case_reject(r, compiler, nasm, d, "reject_i64.mtm", "reject_i64", "reject_i64.mtm:5: error: type i64 is not supported on target 8086-rom")),
+        ("reject_i128", lambda r, d: case_reject(r, compiler, nasm, d, "reject_i128.mtm", "reject_i128", "reject_i128.mtm:3: error: type i128 is not supported on target 8086-rom")),
         ("reject_literal_range", lambda r, d: case_reject(r, compiler, nasm, d, "reject_literal_range.mtm", "reject_literal_range", "reject_literal_range.mtm:5: error: integer literal 70000 does not fit in 16 bits on target 8086-rom")),
         ("reject_local_array", lambda r, d: case_reject(r, compiler, nasm, d, "reject_local_array.mtm", "reject_local_array", "reject_local_array.mtm:4: error: local arrays are not supported on target 8086-rom")),
         ("reject_local_address", lambda r, d: case_reject(r, compiler, nasm, d, "reject_local_address.mtm", "reject_local_address", "reject_local_address.mtm:5: error: taking the address of a local variable is not supported on target 8086-rom")),

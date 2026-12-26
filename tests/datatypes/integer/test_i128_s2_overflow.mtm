@@ -1,0 +1,5 @@
+// TC-0164 S2: literal beyond u128 range must be rejected
+function main(): int {
+    let x: u128 = 340282366920938463463374607431768211456u128;
+    return 0;
+}
