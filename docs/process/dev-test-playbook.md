@@ -1,7 +1,7 @@
 ---
 title: Matum 设计、评审、开发与测试一体化流程手册
 doc_id: DEV-TEST-PLAYBOOK
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -20,15 +20,18 @@ source_of_truth: false
 
 ```mermaid
 flowchart LR
-    S1["1. 规划与设计<br/>定级 / ADR / 任务卡"] --> S2["2. 开工前评审<br/>ADR 批准 / 白名单确认"]
-    S2 --> S3["3. TDD 开发迭代<br/>红阶段 -> 实现 -> -Category / -Fast"]
-    S3 --> S4["4. 统一收口门禁<br/>verify.ps1 / verify.ps1 -Bootstrap"]
-    S4 --> S5["5. 交付评审与提交<br/>文档同批升版 / 交接 / 授权 commit"]
+    S1["1. Design<br/>定级 / ADR / 五要素任务卡"] --> S2["2. Pre-Review<br/>ADR 批准 / 白名单确认"]
+    S2 --> S3["3. Implement (TDD)<br/>红 -> 实现 -> --category/--fast"]
+    S3 --> S4["4. Verify<br/>python tools/verify.py [--bootstrap]"]
+    S4 --> S5["5. Code Review<br/>质量/不变量/diff 自查"]
+    S5 --> S6["6. Handoff<br/>status / bug-log / sessions / INDEX"]
+    S6 --> S7["7. Commit<br/>授权 + pre-commit & commit-msg"]
+    S7 --> S8["8. Push<br/>授权推送（tatum->matum->atalanta）"]
 ```
 
 核心优化原则：
-- **先契约、后编码**：L2/L3 变更必须先有 `Accepted` ADR 与白名单任务卡，禁止边改边猜。
-- **分层测试、不重复全量**：迭代期只跑定向单套件或 `-Fast`，收口统一跑一次 `.\verify.ps1`（改自举/L2 时跑 `.\verify.ps1 -Bootstrap`）。
+- **先契约、后编码**：黄区及以上必须先有任务卡与五要素设计方案（L2/L3 须先有 `Accepted` ADR），禁止边改边猜。
+- **分层测试、不重复全量**：迭代期只跑 `--category` 或 `--fast`，收口统一跑一次 `python tools/verify.py`（改自举/L2 时跑 `python tools/verify.py --bootstrap`）。
 - **冷环境开箱即用**：构建与测试入口自动探测 MSVC、Windows SDK、最新 `matumc`、兄弟仓 `tatum`/`tatum-link` 与 `MATUM_LIB_PATH`，不依赖人工预配置终端。
 - **0 Failed 硬门禁**：C11 与 L2 均以退出码 `0`（0 Failed）作为客观判定，不依赖人工正则比对“允许失败列表”。
 
@@ -55,14 +58,17 @@ flowchart LR
 - **L2/L3 阻塞项**：ADR 已获人工批准转为 `Accepted`；任务卡白名单与验收标准已确认。
 - **跨仓边界确认**：若涉及 `tatum` / `atalanta` 等外部仓库，仅允许在对方 `.ai/inbox/` 新建五段式交接单（事实 → 依据 → 请求事项 → 验收建议 → 回执方式），严禁修改对方源码。
 
-### 3.2 交付前评审清单
+### 3.2 代码与交付审查清单（Code Review Checklist）
 | # | 核查项 | 判定依据 |
 | --- | --- | --- |
-| 1 | 白名单合规 | `git diff --name-only` 无越界改动；顺手发现的旧问题仅记入 `.ai/bug-log.md` |
+| 1 | 白名单与最小改动 | `git diff --name-only` 无越界改动与无关重构；顺手发现的旧问题仅记入 `.ai/bug-log.md` |
 | 2 | 架构不变量 | `src/ir/` 零平台寄存器/方言（`I-02`）；语义检查只在前端/IR 阶段做一次（`I-03`） |
-| 3 | 双前端一致 | 语言/布局/裸机行为变更在 `src/` 与 `compiler/src/` 同步落地且固定点一致（`I-05`） |
-| 4 | 测试契约未削弱 | 未删用例、未放宽断言；存在真实红阶段失败证据与绿阶段通过证据 |
-| 5 | 文档与版本锁 | 受控文档正文改动恰好升版 `+0.1` 且与代码同批；无悬空引用、`check_docs` 0 error |
+| 3 | 内存与边界安全 | 分配失败走统一诊断路径（禁止静默 `NULL`）；路径/缓冲区有显式长度上限校验 |
+| 4 | 确定性与诊断格式 | 同输入逐字节同输出；错误走统一诊断出口（带文件/行/列），`stdout` 纯净无污染 |
+| 5 | 双前端一致 | 语言/布局/裸机行为变更在 `src/` 与 `compiler/src/` 同步落地且 L2 固定点一致（`I-05`） |
+| 6 | 测试契约未削弱 | 未删用例、未放宽断言；覆盖正常/边界/错误三条路径，存在真实红/绿证据 |
+| 7 | 文档与版本锁 | 受控文档正文改动恰好升版 `+0.1` 且与代码同批（`docs/zh-Hans/` 豁免）；`check_docs` 0 error |
+| 8 | 格式与提交规范 | 暂存 C11 文件通过 `tools/format.py --check --staged`；提交信息符合 `tools/check_commit_msg.py` |
 
 ---
 
@@ -88,14 +94,14 @@ flowchart LR
 
 | 档位 | 命令 | 覆盖范围与用途 | 何时执行 |
 | --- | --- | --- | --- |
-| **T1 定向快测** | `.\test.ps1 -Category <suite> -NoReport` | 单套件直跑，跳过二次 IR dump | TDD 红/绿迭代 |
-| **T2 迭代快测** | `.\verify.ps1 -Fast` | 文档门禁 + 构建 + 并发快测（跳过 `compiler_pkg`/`limits`/`rom8086`/`x64_os`） | 跨模块改动中途自测 |
-| **T3 收口全量** | `.\verify.ps1` | 文档门禁 + 构建 + **全部套件并发执行**（默认 `-NoReport` 提速） | 普通 C11 / 工具链任务收口（单卡只跑一次） |
-| **T4 双前端自举收口** | `.\verify.ps1 -Bootstrap` | T3 全量 + L2 12 模块固定点 + L2 全量并发复验（0 Failed 硬门禁） | 改动 `compiler/src/`、代码生成、语言特性或 ABI 时 |
-| **纯文档豁免** | `.\verify.ps1 -DocsOnly` | 仅跑 `check_docs`、`doc_version`、`docs_site`（含代码改动自动中止） | 仅改 `docs/**`、`AGENTS.md`、`.ai/**` 时 |
-| **按需报告** | `.\verify.ps1 -Report` | 同 T3，额外采集 IR/AST/SSA dump 并生成 `results.json` + `report.html` | 排查前端/IR 详情或归档报告时 |
+| **T0 纯文档豁免** | `python tools/verify.py --docs-only` | 仅跑 `check_docs`、`doc_version`、`gen_ai_index`、`check_context_budget`、`docs_site` | 仅改 `docs/**`、`AGENTS.md`、`.ai/**` 时 |
+| **T1 定向快测** | `python tools/verify.py --category <suite>` | 构建 + 单套件直跑，跳过二次 IR dump | TDD 红/绿迭代 |
+| **T2 迭代快测** | `python tools/verify.py --fast` | 文档门禁 + 构建 + 并发快测（跳过 `compiler_pkg`/`limits`/`rom8086`/`x64_os`） | 跨模块改动中途自测 |
+| **T3 收口全量** | `python tools/verify.py` | 文档门禁 + 构建 + **全部套件并发执行**（默认不生成报告提速） | 普通 C11 / 工具链任务收口（单卡只跑一次） |
+| **T4 双前端自举收口** | `python tools/verify.py --bootstrap` | T3 全量 + `tools/bootstrap.py --mode l2` 12 模块固定点 + L2 全量 0-Fail 复验 | 改动 `compiler/src/`、代码生成、语言特性或 ABI 时 |
+| **按需报告** | `python tools/verify.py --report` | 同 T3，额外采集 IR/AST/SSA dump 并生成 `results.json` + `report.html` | 排查前端/IR 详情或归档报告时 |
 
-> 可选参数：`-Jobs <N>` 控制并发度（默认 6 workers，`-Jobs 1` 退回串行）；也可直接跨平台调用 `python tools/test.py`（支持 `-c a,b`、`--fast`、`--report`、`-j N`、`--compiler <path>`）。
+> 可选参数：`-j <N>` 控制并发度（默认 6 workers，`-j 1` 退回串行）；也可直接调用 `python tools/test.py`（支持 `-c a,b`、`--fast`、`--report`、`-j N`、`--compiler <path>`）。
 
 ### 5.2 并发与提速架构约束
 - **跳过无用二次编译**：`test.ps1 -NoReport`（以及 `verify.ps1` 默认路径）透传 `MATUM_TEST_NO_REPORT=1`，使 `tests/scripts/test_runner.ps1` 跳过每条用例用于 HTML 报告的二次 `--tokens --ast --ir --ssa -S` 编译。
@@ -130,8 +136,10 @@ flowchart LR
    - 顺手发现未修的问题记入 `.ai/bug-log.md`；
    - 在 `.ai/sessions/SESSION-YYYYMMDD-XX.md` 写明改动、实测命令输出与下一步接手点。
 2. **收口验证与通知**：
-   - 按变更类型跑通对应门禁（`.\verify.ps1`、`.\verify.ps1 -Bootstrap` 或 `.\verify.ps1 -DocsOnly`），确保退出码 `0`；
+   - 按变更类型跑通对应门禁（`python tools/verify.py`、`--bootstrap` 或 `--docs-only`），确保退出码 `0`；
+   - 运行 `python tools/gen_ai_index.py` 刷新 `.ai/*/INDEX.md`；
    - 播放完成提示音：`python tools/notify.py --type done`。
-3. **授权提交**：
+3. **授权提交与推送（Commit & Push）**：
    - 向用户汇报改动清单、实测证据、剩余风险与未验证面；
-   - **仅在获得用户明确许可后**执行 `git add` / `git commit`（提交信息遵循 `<type>(<scope>): <描述> [TC/ADR/FR/BUG 锚点]`），严禁使用 `--no-verify`。
+   - **仅在获得用户明确许可后**执行 `git add` / `git commit`（提交信息遵循 `<type>(<scope>): <ANCHOR> <subject>`，由 `.githooks/pre-commit` 与 `.githooks/commit-msg` 自动拦截，严禁使用 `--no-verify`）；
+   - **推送远程（Push）**同样属红区动作，须获明确许可；涉及三仓联动改动时按 **`tatum → matum → atalanta`** 自底向上顺序推送，避免下游拉取到未发布的上游契约。

@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.54
+version: 0.55
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -18,7 +18,7 @@ source_of_truth: true
 
 | 你是谁 / 要做什么 | 按顺序读 |
 | --- | --- |
-| **第一次接手项目** | 本页 → `01-charter.md` → `05-high-level-design.md` → `plan/roadmap.md` → `plan/status.md` |
+| **第一次接手项目** | [getting-started.md](./getting-started.md) → [reference/tri-repo-overview.md](./reference/tri-repo-overview.md) → `01-charter.md` → `plan/status.md` |
 | **改编译器代码** | `01-charter.md` §5 不变量 → `06-low-level-design.md` → 对应 `adr/` → 目标模块源码与测试 |
 | **改语言行为** | `design/keywords.md` → `design/design.md` → `03-requirements.md` → `07-traceability.md` |
 | **加/改测试** | `process/tdd-policy.md` → `tests/<suite>/meta.json` → `07-traceability.md` |
@@ -137,6 +137,8 @@ source_of_truth: true
 
 | 文件 | 内容 | 地位 |
 | --- | --- | --- |
+| [getting-started.md](./getting-started.md) | 新人 15 分钟快速上手与 L1/L2 一页源码地图（英文事实源，中文镜像见 `docs/zh-Hans/getting-started.md`） | 指南 |
+| [reference/tri-repo-overview.md](./reference/tri-repo-overview.md) | `tatum → matum → atalanta` 三仓全景导览、统一命令与跨仓联调顺序（英文事实源） | 参考 |
 | [reference/sources.md](./reference/sources.md) | 外部资料出处 S-01～S-08 | 参考 |
 | [reference/bootstrap-guide.md](./reference/bootstrap-guide.md) | Matum 自举指南：环境准备、一键自举、手工三阶段步骤与常见问题 | 指南 |
 | [reference/toolchain-capabilities.md](./reference/toolchain-capabilities.md) | 工具链与自举能力现状盘点：各工具链/自举路径的保留状态、默认链路与已关闭的 GAS 路径 | 参考 |
