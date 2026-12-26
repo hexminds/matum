@@ -1,7 +1,7 @@
 ---
 title: Matum 下一阶段开发计划（AI 接手执行手册）
 doc_id: NEXT_PHASE_PLAN
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -153,16 +153,18 @@ flowchart TD
 3. **建任务卡（L2/L3 必需）**：按 [process/task-card.md](../process/task-card.md) 新建 `.ai/task-cards/TC-XXXX-<slug>.md`，明确白名单文件与可判定验收标准。
 4. **确认改前基线**：先跑目标套件，记录改前通过/失败基线。
 5. **TDD 红 → 绿实现**：先写会失败的测试用例（覆盖正常、边界、错误三路径），确认红阶段失败原因符合预期，再实现代码转绿；双前端切片须同步改 `src/` 与 `compiler/src/`。
-6. **全量与自举验证**：
+6. **分层验证与一键收口**（详见 [process/dev-test-playbook.md](../process/dev-test-playbook.md)）：
    ```powershell
-   . .\setup_env.ps1
-   .\build.ps1 -SkipTest
-   .\bootstrap.ps1 -NoClean -Toolchain tatum -Mode all
-   .\test.ps1 -Compiler bootstrap\l2_stage3.exe -NoReport
-   .\verify.ps1
+   # 迭代中快速反馈（二选一）：
+   .\test.ps1 -Category <suite> -NoReport
+   .\verify.ps1 -Fast
+
+   # 任务收口（单卡只需跑一次，冷环境自动探测 MSVC/tatum/matumc，勿重复全量跑）：
+   .\verify.ps1              # 仅改 C11 / 工具链 / 测试脚本
+   .\verify.ps1 -Bootstrap   # 改动 compiler/src/ 或双前端语言特性（含 L2 固定点 + L2 全量 0 Failed）
+   .\verify.ps1 -DocsOnly    # 仅改文档
    ```
-   - 仅改文档时可跑 `.\verify.ps1 -DocsOnly`。
-   - 必须以退出码与完整失败名集合比对为准，不以「看到 PASS」替代判定。
+   - 必须以退出码 `0`（0 Failed）为准，不以「看到 PASS」替代判定。
 7. **文档与台账同步**：
    - 更新受控文档正文时同步 `version` +0.1（`python tools/doc_version.py --bump <files>`）；
    - 将本次实测数字与时间记入 [plan/status.md](./status.md)；

@@ -1,10 +1,10 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-26
 source_of_truth: true
 ---
 
@@ -90,7 +90,7 @@ source_of_truth: true
   - 写入全局状态（如 `diag`）的字节切片必须值拷贝，禁止保存 `cg.src` 等临时源缓冲指针；
   - 往共享表新增枚举值/标志位（如 `sym_kind`）必须全仓 `grep` 全部读取点并显式过滤；
   - 跨模块合并的模板表禁止裸按名字返回首个命中，查找须带可见性谓词；
-  - 改动 `compiler/src/*.mtm` 后必跑 `.\bootstrap.ps1 -NoClean -Mode l2` 与全量 `.\test.ps1 -Compiler bootstrap\l2_stage3.exe -NoReport`（`verify.ps1` 默认只跑 C11）。
+  - 改动 `compiler/src/*.mtm` 后收口必跑 `.\verify.ps1 -Bootstrap`（一键完成文档门禁 + C11 全量 + L2 12 模块固定点 + L2 全量 0 Failed 复验；`.\verify.ps1` 默认只跑 C11）。
 
 ---
 
@@ -151,7 +151,7 @@ source_of_truth: true
 | 某个架构决策为什么这么定 | `docs/adr/README.md` + 对应 ADR |
 | 接下来做什么、做到哪了 | `docs/plan/roadmap.md`、`docs/plan/status.md` |
 | 有哪些风险、缓解到哪一步 | `docs/plan/risks.md` |
-| 流程怎么走（工作流/门禁/交接/通知…） | `docs/process/*.md` |
+| 流程怎么走（工作流/门禁/分层测试/交接…） | `docs/process/dev-test-playbook.md`、`docs/process/*.md` |
 | 本次任务的授权边界 | `.ai/task-cards/TC-XXXX-*.md` |
 | 历史 Bug 与结论 | `.ai/bug-log.md` |
 | 上次干到哪、下次从哪接 | `.ai/sessions/` 最新一篇 |
@@ -187,20 +187,24 @@ source_of_truth: true
 ### 8.3 测试
 
 ```powershell
-.\test.ps1                        # 全量
-.\test.ps1 -Category arrays       # 单套件
-.\test.ps1 -NoReport              # 不生成 HTML 报告
+.\test.ps1 -Category arrays -NoReport   # 迭代中单套件快测（跳过二次 IR dump）
+.\test.ps1 -Fast -NoReport              # 迭代中快速回归（跳过 compiler_pkg/limits/rom8086/x64_os）
+.\test.ps1                              # 全量并发测试（默认委托 tools/test.py 6 路并发）
+python tools/test.py --fast             # 跨平台直跑并发测试（支持 -c/-j/--report/--compiler）
 ```
 
-产物：`tests/test_reports/results.json`（机器可读）、`tests/test_reports/report.html`（人读，由 `tests/scripts/gen_html.js` 生成）。
+产物（仅传 `-Report` / `--report` 或未带 `-NoReport` 时生成）：`tests/test_reports/results.json`、`tests/test_reports/report.html`。
 退出码：全部通过 `0`，有失败 `1`——不要用「输出里有 PASS 字样」代替退出码判断。
-套件契约见 `docs/process/tdd-policy.md`。
+套件契约与四档分层策略见 `docs/process/tdd-policy.md` 与 `docs/process/dev-test-playbook.md`。
 
 ### 8.4 统一验证入口
 
 ```powershell
-.\verify.ps1              # 全量：文档门禁 + 构建 + 测试
-.\verify.ps1 -DocsOnly    # 只跑文档门禁（检测到代码改动会中止）
+.\verify.ps1              # 普通代码收口：文档门禁 + 构建 + 并发全量测试（默认 -NoReport，单卡只跑一次）
+.\verify.ps1 -Bootstrap   # 双前端/L2 收口：含 L2 12 模块固定点 + L2 全量 0 Failed 复验
+.\verify.ps1 -Fast        # 迭代快测：文档门禁 + 构建 + 快速回归（收口仍须跑完整 verify.ps1）
+.\verify.ps1 -Report      # 全量验证并额外生成 results.json + report.html
+.\verify.ps1 -DocsOnly    # 纯文档改动：仅文档门禁（检测到代码改动会中止）
 .\verify.ps1 -NoTests     # 文档门禁 + 构建，不跑测试
 .\verify.ps1 -Staged      # 只校验已暂存内容（pre-commit 同款）
 ```
