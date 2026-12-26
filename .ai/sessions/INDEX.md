@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 115 份：当前 115 份，归档 0 份。
+> 收录 116 份：当前 116 份，归档 0 份。
 
-### 2026-12（95 份）
+### 2026-12（96 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-26 | `SESSION-20261226-43` | TC-0170 / BUG-068 L2 return+defer stack alignment (ret_save_slot) | [SESSION-20261226-43.md](SESSION-20261226-43.md) |
 | 2026-12-26 | `SESSION-20261226-42` | TC-0169 / BUG-067 L2 driver per-process temporary directory isolation | [SESSION-20261226-42.md](SESSION-20261226-42.md) |
 | 2026-12-26 | `SESSION-20261226-41` | TC-0168 extern let S2 read-only and linker-symbol address-only across C11 and L2 | [SESSION-20261226-41.md](SESSION-20261226-41.md) |
 | 2026-12-26 | `SESSION-20261226-40` | TC-0164 i128/u128 S3 full slices across C11 and L2 | [SESSION-20261226-40.md](SESSION-20261226-40.md) |

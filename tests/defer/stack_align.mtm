@@ -1,0 +1,94 @@
+// BUG-068 / TC-0170：带 defer 的 return 不得改变栈对齐相位。
+// 探针把调用点看到的 (rsp & 15) 写回调用方；Win64 ABI 要求调用前 rsp 16 字节对齐，
+// 因此被调函数入口看到的值恒为 8。任何把 push 跨越 call 的代码生成都会把它变成 0。
+import "stdio";
+
+struct Pair {
+    x: i64;
+    y: i64;
+}
+
+#[naked]
+unsafe function probe_rsp(slot: pointer(i32)): void {
+    asm {
+        mov rax, rsp
+        and eax, 15
+        mov dword [rcx], eax
+        ret
+    }
+}
+
+// 早退 return 与末尾 return 共用保存槽；返回值不被 defer 破坏
+unsafe function pick(flag: i32, slot: pointer(i32)): i32 {
+    defer {
+        probe_rsp(slot);
+    }
+    if (flag != 0) {
+        return 11;
+    }
+    return 22;
+}
+
+// 多个 defer 逆序执行，每个清理调用点都保持对齐
+unsafe function multi(a: pointer(i32), b: pointer(i32)): i64 {
+    defer {
+        probe_rsp(a);
+    }
+    defer {
+        probe_rsp(b);
+    }
+    let v: i64 = 5000000000;
+    return v;
+}
+
+// 128 位返回值跨 defer 保真
+unsafe function wide(slot: pointer(i32)): i128 {
+    defer {
+        probe_rsp(slot);
+    }
+    return (1i128 << 80) + 7i128;
+}
+
+// 结构体 sret 返回路径
+unsafe function make_pair(n: i64, slot: pointer(i32)): Pair {
+    defer {
+        probe_rsp(slot);
+    }
+    let p: Pair;
+    p.x = n;
+    p.y = n * 2;
+    return p;
+}
+
+unsafe function main(): i32 {
+    let a: i32 = 0;
+    let b: i32 = 0;
+
+    let r1: i32 = pick(1, address(a));
+    println(r1);
+    println(a);
+
+    let r2: i32 = pick(0, address(b));
+    println(r2);
+    println(b);
+
+    let w: i64 = multi(address(a), address(b));
+    println(w);
+    println(a);
+    println(b);
+
+    let big: i128 = wide(address(a));
+    if (big == (1i128 << 80) + 7i128) {
+        println(1);
+    } else {
+        println(0);
+    }
+    println(a);
+
+    let p: Pair = make_pair(21, address(b));
+    println(p.x);
+    println(p.y);
+    println(b);
+
+    return 0;
+}

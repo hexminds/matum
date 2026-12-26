@@ -38,6 +38,12 @@ $TestCases = @(
         Type         = "compile_error"
         ExpectErrors = "cannot escape defer"
     }
+    @{
+        Name         = "defer/stack_align"
+        File         = "tests/defer/stack_align.mtm"
+        Type         = "run"
+        ExpectOutput = "11`n8`n22`n8`n5000000000`n8`n8`n1`n8`n21`n42`n8"
+    }
 )
 
 return Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Defer Cleanup"

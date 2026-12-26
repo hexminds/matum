@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.158
+version: 0.159
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -14,6 +14,8 @@ source_of_truth: true
 
 ## 1. 最近一次实测（2026-12-26）
 
+- **TC-0170 / BUG-068 收口**（2026-12-26，`L2 return+defer 栈对齐`）：`compiler/src/codegen_x64.mtm` 把带 `defer` 的 `return` 返回值暂存由 `push rax`/`pop rax` 改为函数帧内 `ret_save_slot` 专用槽（128 位额外 `rdx` 槽），清理调用点 `rsp` 保持 Win64 16 字节对齐；新增 `tests/defer/stack_align.mtm`（`#[naked]` 内联汇编探针写回 `rsp & 15`，覆盖早退/末尾双 `return` 共槽、双 `defer` LIFO、i128 返回值、结构体 sret），改前 C11 **5/5** 而 L2 **4/5**（探针读 `0`），改后双前端 **5/5 PASS**。顺手确认并登记 `BUG-069`（`Open`）：L2 普通调用实参等路径同样以 `push` 跨嵌套调用，第二个实参探针读 `0`，不在本卡范围。
+- **L2 自举与全量复验**（2026-12-26，TC-0170 改动后）：`python tools/bootstrap.py --mode l2` **12 模块二进制固定点一致**（`l2_stage2.exe == l2_stage3.exe`，SHA-256 `6F9EFC5E0725E0EE92246AA73DB410CE5893192072834A4299DA0D2EF1327FE7`）；`python tools/test.py --compiler bootstrap/l2_stage3.exe` 默认 6 路并发 **542/542 PASS, 0 Failed**（Wall 79.2s）；`python tools/test.py`（C11，6 路并发）**730/730 PASS, 0 Failed**（Wall 62.0s）；`python tools/verify.py --bootstrap` 退出码 0，`VERIFY OK`。
 - **TC-0169 / BUG-067 收口**（2026-12-26，`L2 驱动层临时目录按进程隔离`）：`compiler/src/main.mtm` 对齐 C11 `win_masm.c`，在输出目录下建 `.matum_masm_<pid>_<tick>` 隔离工作目录并覆盖 `TMP`/`TEMP`/`TMPDIR`，`mode == 2` 内部过渡 `.asm`/`.obj` 全部写入该目录、退出时恢复环境并尽力清理；`-S -c <asm>` 与 `--manifest` 模块 `.asm`/`.mtmi` 输出契约保持不变。新增 `tests/l2_tmp_isolation/`（4 条：单文件、6 路并发、`-S` 显式路径、manifest 契约），改前 L2 为 **1/4**（3 条失败）而 C11 **4/4**，改后双前端均 **4/4 PASS**。
 - **C11 全量并发验证**（`python tools/verify.py --bootstrap`，2026-12-26，43 套件，6 路并发）：**729/729 PASS**（`VERIFY OK`，Wall 75.4s）。
 - **L2 自举与全量复验**（同一次 `python tools/verify.py --bootstrap`）：`python tools/bootstrap.py --mode l2` **12 模块二进制固定点一致**（`l2_stage2.exe == l2_stage3.exe`，SHA-256 `7233C99682B70EAE010C41F1DFE13BC5097423FD66A3ED1D8DA57437C734510E`）；L2 全量复验取消 `-j 1` 规避，按默认 6 路并发 **541/541 PASS, 0 Failed**（Wall 67.6s）；另以 `-j 12` 压测 **541/541 PASS, 0 Failed**（Wall 84.6s）。

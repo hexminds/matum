@@ -554,6 +554,8 @@ struct CodegenCtx {
     cur_ret_eidx: i32;
     cur_sret_slot: i32;
     cur_ret_type: i32;
+    /* BUG-068 / TC-0170：带 defer 的 return 保存返回值的帧槽偏移，0 = 本函数尚未分配。 */
+    ret_save_slot: i32;
     flt_bits: pointer(u64);
     flt_count: i32;
     // Enums (up to 64, variants up to 512)
@@ -7914,11 +7916,30 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             ab_str(ab, "    xor eax, eax\n");
         }
         if (cg.defer_count > 0) {
-            ab_str(ab, "    push rax\n");
-            if (is_128_ty(cg.cur_ret_type) != 0) { ab_str(ab, "    push rdx\n"); }
+            /* BUG-068 / TC-0170：返回值暂存到帧槽而不是 push rax——
+             * push 会让 unwind_defers 展开的清理调用点 rsp 偏移 8 字节、破坏 Win64 16 字节栈对齐。 */
+            if (cg.ret_save_slot == 0) {
+                if (is_128_ty(cg.cur_ret_type) != 0) { cg.next_slot = cg.next_slot + 16; }
+                else { cg.next_slot = cg.next_slot + 8; }
+                cg.ret_save_slot = cg.next_slot;
+            }
+            ab_str(ab, "    mov qword ptr [rbp - ");
+            ab_int(ab, cast(i64, cg.ret_save_slot));
+            ab_str(ab, "], rax\n");
+            if (is_128_ty(cg.cur_ret_type) != 0) {
+                ab_str(ab, "    mov qword ptr [rbp - ");
+                ab_int(ab, cast(i64, cg.ret_save_slot - 8));
+                ab_str(ab, "], rdx\n");
+            }
             unwind_defers(cg, 0);
-            if (is_128_ty(cg.cur_ret_type) != 0) { ab_str(ab, "    pop rdx\n"); }
-            ab_str(ab, "    pop rax\n");
+            ab_str(ab, "    mov rax, qword ptr [rbp - ");
+            ab_int(ab, cast(i64, cg.ret_save_slot));
+            ab_str(ab, "]\n");
+            if (is_128_ty(cg.cur_ret_type) != 0) {
+                ab_str(ab, "    mov rdx, qword ptr [rbp - ");
+                ab_int(ab, cast(i64, cg.ret_save_slot - 8));
+                ab_str(ab, "]\n");
+            }
         }
         ab_str(ab, "    jmp ");
         emit_lbl(ab, cg.fn_ret_lbl);
@@ -8036,6 +8057,7 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
     cg.cur_ret_eidx = -1;
     cg.cur_sret_slot = 0;
     cg.cur_ret_type = dereference(cg.fn_ret_type + fn_slot);
+    cg.ret_save_slot = 0;
 
     let has_sret: i32 = 0;
     let fn_rsidx: i32 = dereference(cg.fn_ret_sidx + fn_slot);

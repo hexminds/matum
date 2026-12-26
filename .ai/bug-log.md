@@ -1216,13 +1216,34 @@
 - **状态**：`Fixed`（2026-12-26，TC-0169）。
 - **关联**：`TC-0169`、`ADR-0024`、`FR-34`
 
+### BUG-068 L2 代码生成 `return` + `defer` 用 `push rax` 暂存返回值，破坏 Win64 栈对齐
+
+- **发现时间**：2026-12-26T19:30:00+08:00（TC-0169 复盘中定位）
+- **位置**：`compiler/src/codegen_x64.mtm` `AST_RETURN` 的 `cg.defer_count > 0` 分支（原 7916-7922 行）
+- **现象**：L2 对带 `defer` 的 `return` 发射 `push rax`（128 位再 `push rdx`）→ `unwind_defers` → `pop rax`；单 `push` 让清理调用点 `rsp` 相对 Win64 ABI 偏移 8 字节（应 `call` 前 16 字节对齐、被调入口 `≡8 mod 16`）。清理函数内部调 Win32 API（如 `GetEnvironmentVariableA`/`FindFirstFileA`/`DeleteFileA`）访问对齐栈槽时触发访问冲突崩溃；TC-0169 中 `cleanup_tmp_work_dir` 挂在 `defer` 上即因此崩溃，当时以 `main` 拆 `driver_main` + 薄包装规避。
+- **判定**：L2 代码生成缺陷（跨调用区间用 `push/pop` 暂存寄存器）。C11 在 IR 层把返回值落 SSA 栈槽，无此问题。
+- **修复**：`TC-0170` 在 `CodegenCtx` 新增 `ret_save_slot`，首次需要时从 `cg.next_slot` 惰性分配 8 字节（128 位 16 字节）帧槽，`mov qword ptr [rbp - slot], rax`（128 位并 `[rbp - (slot - 8)]` 存 `rdx`）/ `unwind_defers` / 同址恢复 `rax`（与 `rdx`），删除四处 `push`/`pop`；`emit_func` 函数级初始化 `ret_save_slot = 0`。
+- **实测证据**（2026-12-26）：新增 `tests/defer/stack_align.mtm`（`#[naked]` 内联汇编探针写回 `rsp & 15`，覆盖 i32 早退/末尾双 `return`、双 `defer` LIFO、i128 返回值、结构体 sret 五条路径）；改前 C11 **5/5 PASS**、L2 **4/5**（`stack_align` 探针读到 `0`，期望 `8`；i128 路径因双 `push` 恰 16 字节仍为 `8`），改后 C11 与 L2 均 **5/5 PASS**；`python tools/bootstrap.py --mode l2` 12 模块二进制固定点一致（SHA-256 `6F9EFC5E0725E0EE92246AA73DB410CE5893192072834A4299DA0D2EF1327FE7`）；L2 全量默认并发 **542/542 PASS, 0 Failed**。
+- **状态**：`Fixed`（2026-12-26，TC-0170）。
+- **关联**：`TC-0170`、`TC-0169`、`ADR-0024`、`FR-34`
+
+### BUG-069 L2 代码生成以 `push` 暂存实参/操作数跨过嵌套调用，同样破坏栈对齐相位
+
+- **发现时间**：2026-12-26T20:20:00+08:00（TC-0170 排查 BUG-068 时顺带确认）
+- **位置**：`compiler/src/codegen_x64.mtm` 普通调用实参（原 6963-7015 行）、类构造实参（原 5963-5980 行）、`volatile_write` / `atomic_*` 等用 `push rax` 暂存左操作数后再 `emit_expr` 右操作数的路径
+- **现象**：实参按序求值，已求值实参 `push rax` 留在栈上时再求下一个实参；若后者含函数调用，该调用点 `rsp` 已偏移 8 字节。探针复现：`add2(probe_v(address(pa)), probe_v(address(pb)))` 在 L2 上第一个探针读到 `8`、第二个读到 `0`（C11 两个均为 `8`，输出 `2 / 8 / 8` vs L2 `2 / 8 / 0`）。当前所有被调函数为自研无 SSE 对齐约束的 helper 或用户函数，故未表现为崩溃；调用 Win32 API/MSVC 编译代码时会与 BUG-068 同机理触发访问冲突。
+- **判定**：L2 代码生成缺陷（既有，系统性的「跨调用不改变 `rsp`」约束缺失）。与 BUG-068 同族但范围更广（非 defer 专属），按任务卡范围约束只登记不在 TC-0170 顺手修。
+- **建议修法**：把跨调用的暂存统一改为帧槽（复用 `next_slot` 约定）或统一在调用点按当前 `rsp` 相位补齐 shadow space；需要单独任务卡评估对全量生成物的影响（固定点、`-S` 基准）。
+- **状态**：`Open`
+- **关联**：`BUG-068`、`TC-0170`、`ADR-0024`、`FR-34`
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067 |
+| `Open` | BUG-069 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
