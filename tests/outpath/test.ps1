@@ -1,4 +1,4 @@
-# tests/outpath/test.ps1 - build output path length diagnostics (TC-0149 / BUG-049)
+﻿# tests/outpath/test.ps1 - build output path length diagnostics (TC-0149 / BUG-049)
 # Verifies explicit -o / -c output paths and derived default artifact paths
 # (assembly, ROM image, KEX image, object file, package interface/assembly)
 # report explicit diagnostics above 2047 bytes instead of silently truncating
@@ -15,6 +15,13 @@ if (-not $Compiler) {
     $c = Join-Path $RootDir "build\matumc.exe"
     if (Test-Path $c) { $Compiler = $c }
     else { $Compiler = Join-Path $RootDir "matumc.exe" }
+}
+
+# outpath 全套校验 C11 src/main.c + src/platform/ 路径检长与 Windows MAX_PATH 提示（TC-0149～0151），
+# L2 自举驱动按设计不承接 C11 驱动层路径检长。
+if ($Compiler -match 'l2_stage3') {
+    Write-Host "  [SKIP] outpath (C11 driver-only: l2_stage3 skipped)" -ForegroundColor DarkGray
+    return @{ Passed = 0; Failed = 0; Total = 0; Results = @(); WorkDir = "" }
 }
 
 $longExplicit = "o" * 2048

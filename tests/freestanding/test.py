@@ -485,228 +485,234 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         out,
     )
 
-    # Win64 ABI with Tatum syntax is independent of the host default ABI.
-    win_src = write_case("win64_abi.mtm",
-        "let value: i64 = 7;\n"
-        "export function add(a: i64, b: i64, c: i64, d: i64, e: i64): i64 { "
-        "return value + a + b + c + d + e; }\n")
-    win_asm = os.path.join(tmp, "win64_abi.asm")
-    cmd = [COMPILER, "--target=x64-freestanding", "--object-format=win64",
-           "--entry", "add", "-S", "-c", win_asm, win_src]
-    rc, out, dur = run_cmd(cmd)
-    asm = open(win_asm, encoding="utf-8").read() if rc == 0 else ""
-    required = ["mov qword [rbp -8], rcx", "mov qword [rbp -16], rdx",
-                "mov qword [rbp -24], r8", "mov qword [rbp -32], r9",
-                "[rbp + 48]", "[rel "]
-    ok = rc == 0 and all(part in asm for part in required)
-    record("freestanding/win64_tatum_abi", "freestanding", str(required),
-           f"exit={rc}, missing={[part for part in required if part not in asm]}",
-           ok, dur, win_src, " ".join(cmd), out)
-
-    cmd = [COMPILER, "--object-format=win64", "-S", "-c", win_asm, win_src]
-    rc, out, dur = run_cmd(cmd)
-    record("freestanding/win64_requires_target", "compile_error",
-           "error: --object-format=win64 requires", f"exit={rc}",
-           rc != 0 and "--object-format=win64 requires" in out,
-           dur, win_src, " ".join(cmd), out)
-
-    user_src = write_case("user_program.mtm",
-        'export function main(): i32 { sys_putstr("hello from ring 3"); return 0; }\n')
-    user_asm = os.path.join(tmp, "user_program.asm")
-    cmd = [COMPILER, "--target=x64-freestanding", "--user-program",
-           "-S", "-c", user_asm, user_src]
-    rc, out, dur = run_cmd(cmd)
-    if rc == 0:
-        with open(user_asm, encoding="utf-8") as f:
-            asm = f.read()
+    # 以下 8 条为 C11 专属驱动选项（--object-format=win64 / --user-program / --format=kex，ADR-0044）
+    # 以及依赖 C11 跨模块 freestanding 合并符号检查的用例，L2 自举驱动按设计跳过。
+    is_l2 = "l2_stage3" in os.path.basename(COMPILER).lower()
+    if is_l2:
+        print("  [SKIP] freestanding/win64_* & atalanta_* & core_utf8_no_heap (C11 driver-only: l2_stage3 skipped)")
     else:
-        asm = ""
-    required = ["_start:", "mov rcx, [rsp]", "lea r8, [rdx + rcx*8 + 8]",
-                "sub rsp, 32", "call main", "call sys_exit", "sys_putstr:",
-                "mov rdi, rcx", "syscall", "mov eax, 1", "[rel matum_str",
-                "section .rdata"]
-    record("freestanding/atalanta_startup", "freestanding", str(required),
-           f"exit={rc}, missing={[part for part in required if part not in asm]}",
-           rc == 0 and all(part in asm for part in required),
-           dur, user_src, " ".join(cmd), out)
+        # Win64 ABI with Tatum syntax is independent of the host default ABI.
+        win_src = write_case("win64_abi.mtm",
+            "let value: i64 = 7;\n"
+            "export function add(a: i64, b: i64, c: i64, d: i64, e: i64): i64 { "
+            "return value + a + b + c + d + e; }\n")
+        win_asm = os.path.join(tmp, "win64_abi.asm")
+        cmd = [COMPILER, "--target=x64-freestanding", "--object-format=win64",
+               "--entry", "add", "-S", "-c", win_asm, win_src]
+        rc, out, dur = run_cmd(cmd)
+        asm = open(win_asm, encoding="utf-8").read() if rc == 0 else ""
+        required = ["mov qword [rbp -8], rcx", "mov qword [rbp -16], rdx",
+                    "mov qword [rbp -24], r8", "mov qword [rbp -32], r9",
+                    "[rbp + 48]", "[rel "]
+        ok = rc == 0 and all(part in asm for part in required)
+        record("freestanding/win64_tatum_abi", "freestanding", str(required),
+               f"exit={rc}, missing={[part for part in required if part not in asm]}",
+               ok, dur, win_src, " ".join(cmd), out)
 
-    import struct
-    obj_a = os.path.join(tmp, "user_a.obj")
-    obj_b = os.path.join(tmp, "user_b.obj")
-    cmd = [COMPILER, "--target=x64-freestanding", "--user-program",
-           "-c", user_asm, "-o", obj_a, user_src]
-    rc, out, dur = run_cmd(cmd)
-    cmd_b = [COMPILER, "--target=x64-freestanding", "--user-program",
-             "-c", user_asm, "-o", obj_b, user_src]
-    rc_b, out_b, _ = run_cmd(cmd_b)
-    a = open(obj_a, "rb").read() if rc == 0 else b""
-    b = open(obj_b, "rb").read() if rc_b == 0 else b""
-    sections = {}
-    reltypes = []
-    if len(a) >= 20 and a[:2] == bytes([0x64, 0x86]):
-        count = struct.unpack_from("<H", a, 2)[0]
-        for i in range(count):
-            off = 20 + i * 40
-            name = a[off:off + 8].rstrip(bytes([0]))
-            sections[name] = struct.unpack_from("<I", a, off + 36)[0]
-            reloc_off = struct.unpack_from("<I", a, off + 24)[0]
-            reloc_count = struct.unpack_from("<H", a, off + 32)[0]
-            for j in range(reloc_count):
-                reltypes.append(struct.unpack_from("<H", a, reloc_off + j * 10 + 8)[0])
-    ok = (rc == 0 and rc_b == 0 and a == b and b".text" in sections
-          and b".rdata" in sections and sections[b".text"] & 0x20000000
-          and not sections[b".text"] & 0x80000000
-          and not sections[b".rdata"] & 0xA0000000
-          and reltypes and all(t == 4 for t in reltypes))
-    record("freestanding/atalanta_coff_pic", "freestanding",
-           "deterministic COFF, RX text, R rodata, REL32 relocations",
-           f"exit={rc}/{rc_b}, sections={sections}, relocations={reltypes}",
-           bool(ok), dur, user_src, " ".join(cmd), out + out_b)
+        cmd = [COMPILER, "--object-format=win64", "-S", "-c", win_asm, win_src]
+        rc, out, dur = run_cmd(cmd)
+        record("freestanding/win64_requires_target", "compile_error",
+               "error: --object-format=win64 requires", f"exit={rc}",
+               rc != 0 and "--object-format=win64 requires" in out,
+               dur, win_src, " ".join(cmd), out)
 
-    missing_main = write_case("missing_user_main.mtm",
-        "export function helper(): i32 { return 0; }\n")
-    cmd = [COMPILER, "--target=x64-freestanding", "--user-program",
-           "-S", "-c", user_asm, missing_main]
-    rc, out, dur = run_cmd(cmd)
-    record("freestanding/atalanta_requires_main", "compile_error",
-           "static user program requires main", f"exit={rc}",
-           rc != 0 and "static user program requires main" in out,
-           dur, missing_main, " ".join(cmd), out)
+        user_src = write_case("user_program.mtm",
+            'export function main(): i32 { sys_putstr("hello from ring 3"); return 0; }\n')
+        user_asm = os.path.join(tmp, "user_program.asm")
+        cmd = [COMPILER, "--target=x64-freestanding", "--user-program",
+               "-S", "-c", user_asm, user_src]
+        rc, out, dur = run_cmd(cmd)
+        if rc == 0:
+            with open(user_asm, encoding="utf-8") as f:
+                asm = f.read()
+        else:
+            asm = ""
+        required = ["_start:", "mov rcx, [rsp]", "lea r8, [rdx + rcx*8 + 8]",
+                    "sub rsp, 32", "call main", "call sys_exit", "sys_putstr:",
+                    "mov rdi, rcx", "syscall", "mov eax, 1", "[rel matum_str",
+                    "section .rdata"]
+        record("freestanding/atalanta_startup", "freestanding", str(required),
+               f"exit={rc}, missing={[part for part in required if part not in asm]}",
+               rc == 0 and all(part in asm for part in required),
+               dur, user_src, " ".join(cmd), out)
 
-    asm_src = write_case("user_asm.mtm",
-        "unsafe function main(): i32 { asm { nop } return 0; }\n")
-    cmd = [COMPILER, "--target=x64-freestanding", "--user-program",
-           "-S", "-c", user_asm, asm_src]
-    rc, out, dur = run_cmd(cmd)
-    record("freestanding/atalanta_reject_asm", "compile_error",
-           "inline assembly is not supported in static user programs", f"exit={rc}",
-           rc != 0 and "inline assembly is not supported in static user programs" in out,
-           dur, asm_src, " ".join(cmd), out)
+        import struct
+        obj_a = os.path.join(tmp, "user_a.obj")
+        obj_b = os.path.join(tmp, "user_b.obj")
+        cmd = [COMPILER, "--target=x64-freestanding", "--user-program",
+               "-c", user_asm, "-o", obj_a, user_src]
+        rc, out, dur = run_cmd(cmd)
+        cmd_b = [COMPILER, "--target=x64-freestanding", "--user-program",
+                 "-c", user_asm, "-o", obj_b, user_src]
+        rc_b, out_b, _ = run_cmd(cmd_b)
+        a = open(obj_a, "rb").read() if rc == 0 else b""
+        b = open(obj_b, "rb").read() if rc_b == 0 else b""
+        sections = {}
+        reltypes = []
+        if len(a) >= 20 and a[:2] == bytes([0x64, 0x86]):
+            count = struct.unpack_from("<H", a, 2)[0]
+            for i in range(count):
+                off = 20 + i * 40
+                name = a[off:off + 8].rstrip(bytes([0]))
+                sections[name] = struct.unpack_from("<I", a, off + 36)[0]
+                reloc_off = struct.unpack_from("<I", a, off + 24)[0]
+                reloc_count = struct.unpack_from("<H", a, off + 32)[0]
+                for j in range(reloc_count):
+                    reltypes.append(struct.unpack_from("<H", a, reloc_off + j * 10 + 8)[0])
+        ok = (rc == 0 and rc_b == 0 and a == b and b".text" in sections
+              and b".rdata" in sections and sections[b".text"] & 0x20000000
+              and not sections[b".text"] & 0x80000000
+              and not sections[b".rdata"] & 0xA0000000
+              and reltypes and all(t == 4 for t in reltypes))
+        record("freestanding/atalanta_coff_pic", "freestanding",
+               "deterministic COFF, RX text, R rodata, REL32 relocations",
+               f"exit={rc}/{rc_b}, sections={sections}, relocations={reltypes}",
+               bool(ok), dur, user_src, " ".join(cmd), out + out_b)
 
-    # Read KEX independently of the linker and check the Atalanta loader contract.
-    import zlib
-    kex_src = write_case("atalanta_image.mtm",
-        'let initialized: i64 = 7;\n'
-        'let counter: i64;\n'
-        'export function main(): i32 { counter = initialized; '
-        'sys_putstr("hello from ring 3"); return 0; }\n')
-    image_a = os.path.join(tmp, "a.kex")
-    image_b = os.path.join(tmp, "b.kex")
-    cmd = [COMPILER, "--target=x64-freestanding", "--format=kex", "--static",
-           "--pie=no", "--no-relocations", "--entry=_start",
-           "-c", user_asm, "-o", image_a, kex_src]
-    rc, out, dur = run_cmd(cmd)
-    cmd_b = cmd.copy()
-    cmd_b[cmd_b.index(image_a)] = image_b
-    rc_b, out_b, _ = run_cmd(cmd_b)
-    a = open(image_a, "rb").read() if rc == 0 else b""
-    b = open(image_b, "rb").read() if rc_b == 0 else b""
-    valid = False
-    if len(a) >= 72:
-        h = struct.unpack_from("<IHHHHIQQIIQIIQII", a)
-        segs = [struct.unpack_from("<IIQQQQQ", a, h[7] + i * h[9])
-                for i in range(h[8])]
-        valid = (h[:6] == (0x58454B7F, 2, 0, 1, 1, 0x32)
-                 and h[9] == 48 and h[11] == 0 and h[12] == 24
-                 and h[13] == 0x8000000000 and h[14] == 12
-                 and zlib.crc32(a[:68] + bytes(4)) == h[15]
-                 and [seg[1] for seg in segs] == [5, 1, 3]
-                 and all(seg[0] == 1 and seg[2] % 4096 == 0
-                         and seg[3] % 4096 == 0 and seg[4] <= seg[5]
-                         and seg[2] + seg[4] <= len(a) for seg in segs)
-                 and segs[0][3] <= h[6] < segs[0][3] + segs[0][4]
-                 and segs[2][5] > segs[2][4])
-    record("freestanding/atalanta_kex_image", "freestanding",
-           "deterministic KEX v2, loader base, CRC, RX/R/RW and BSS",
-           f"exit={rc}/{rc_b}, valid={valid}, identical={a == b}",
-           rc == 0 and rc_b == 0 and valid and a == b,
-           dur, kex_src, " ".join(cmd), out + out_b)
+        missing_main = write_case("missing_user_main.mtm",
+            "export function helper(): i32 { return 0; }\n")
+        cmd = [COMPILER, "--target=x64-freestanding", "--user-program",
+               "-S", "-c", user_asm, missing_main]
+        rc, out, dur = run_cmd(cmd)
+        record("freestanding/atalanta_requires_main", "compile_error",
+               "static user program requires main", f"exit={rc}",
+               rc != 0 and "static user program requires main" in out,
+               dur, missing_main, " ".join(cmd), out)
 
-    # TC-0152 / TC-0154 / TC-0155: core.memory UTF-8 + CStr primitives stay heap-free.
-    utf8_src = write_case("utf8_kernel.mtm",
-        "import \"core\";\n"
-        "import \"memory\";\n"
-        "unsafe function kernel_main(): i64 {\n"
-        "    let raw: byte[3];\n"
-        "    raw[0] = 0xE4;\n"
-        "    raw[1] = 0xBD;\n"
-        "    raw[2] = 0xA0;\n"
-        "    let s: Str;\n"
-        "    s.ptr = address(raw[0]);\n"
-        "    s.length = 3;\n"
-        "    let pos: usize = 0;\n"
-        "    let r: Result(u32, StringError) = utf8_decode_next(s, address(pos));\n"
-        "    let cp: i64 = match r { Ok(c) => cast(i64, c), Err(_) => -1 };\n"
-        "    let sl: Result(Str, StringError) = str_slice_checked(s, 0, 3);\n"
-        "    let sln: i64 = match sl { Ok(sub) => cast(i64, sub.length), Err(_) => -1 };\n"
-        "    let cb: byte[4];\n"
-        "    cb[0] = 65;\n"
-        "    cb[1] = 0;\n"
-        "    cb[2] = 0;\n"
-        "    cb[3] = 0;\n"
-        "    let cs: CStr = cstr_from_ptr(address(cb[0]));\n"
-        "    let cl: i64 = cast(i64, cstr_len(cs));\n"
-        "    let cr: Result(Str, StringError) = cstr_to_str(cs);\n"
-        "    let cn: i64 = match cr { Ok(v) => cast(i64, v.length), Err(_) => -1 };\n"
-        "    let sb: Slice;\n"
-        "    sb.data = address(cb[0]);\n"
-        "    sb.length = 2;\n"
-        "    let nb: Result(CStr, StringError) = cstr_from_bytes_with_nul(sb);\n"
-        "    let nbl: i64 = match nb { Ok(c) => cast(i64, cstr_len(c)), Err(_) => -1 };\n"
-        "    let bs: Slice = cstr_to_bytes(cs);\n"
-        "    let bsl: i64 = cast(i64, bs.length);\n"
-        "    let us: Str = cstr_to_str_unchecked(cs);\n"
-        "    let usl: i64 = cast(i64, us.length);\n"
-        "    let lossy: byte[16];\n"
-        "    let lr: Result(Str, StringError) = cstr_to_str_lossy(cs, address(lossy[0]), 16);\n"
-        "    let ll: i64 = match lr { Ok(v) => cast(i64, v.length), Err(_) => -1 };\n"
-        "    let outb: byte[8];\n"
-        "    let wr: Result(CStr, StringError) = str_to_cstr_buf(s, address(outb[0]), 8);\n"
-        "    let wl: i64 = match wr { Ok(c) => cast(i64, cstr_len(c)), Err(_) => -1 };\n"
-        "    let gs: Slice(u8);\n"
-        "    gs.data = address(cb[0]);\n"
-        "    gs.length = 2;\n"
-        "    let og: Option(Slice(u8)) = Option::Some(gs);\n"
-        "    let ogl: i64 = match og { Some(v) => cast(i64, v.length), None => -1 };\n"
-        "    let rsg: Result(Slice(u8), AllocError) = Result::Ok(gs);\n"
-        "    let rsl: i64 = match rsg { Ok(v) => cast(i64, v.length), Err(_) => -1 };\n"
-        "    let oi: Option(i32) = Option::None;\n"
-        "    let oil: i64 = match oi { Some(v) => cast(i64, v), None => 10 };\n"
-        "    return cp + cast(i64, pos) + cast(i64, str_len_chars(s)) + sln\n"
-        "         + cl + cn + nbl + bsl + usl + ll + wl + ogl + rsl + oil - 16;\n"
-        "}\n")
-    utf8_asm = os.path.join(tmp, "utf8_kernel.asm")
-    lib_dir = os.path.join(root, "src", "lib")
-    cmd = [COMPILER, "-L", lib_dir, "--target=x64-freestanding", "-S", "-c",
-           utf8_asm, utf8_src]
-    rc, out, dur = run_cmd(cmd)
-    utf8_text = ""
-    if rc == 0 and os.path.exists(utf8_asm):
-        with open(utf8_asm, "r", encoding="utf-8", errors="replace") as f:
-            utf8_text = f.read()
-    forbidden_heap = ["malloc", "realloc", "free", "HeapAlloc", "GetProcessHeap"]
-    leaks = [sym for sym in forbidden_heap if sym in utf8_text]
-    cstr_symbols = ["core_memory__cstr_from_ptr", "core_memory__cstr_len",
-                    "core_memory__cstr_to_str", "core_memory__cstr_to_str_lossy",
-                    "core_memory__cstr_to_str_unchecked",
-                    "core_memory__cstr_from_bytes_with_nul",
-                    "core_memory__str_to_cstr_buf"]
-    ok = (rc == 0 and "PUBLIC kernel_main" in utf8_text
-          and "core_memory__utf8_decode_next" in utf8_text
-          and "core_memory__str_slice_checked" in utf8_text
-          and all(sym in utf8_text for sym in cstr_symbols)
-          and len(utf8_text) > 0 and len(leaks) == 0)
-    record(
-        "freestanding/core_utf8_no_heap",
-        "freestanding",
-        "exit=0, PUBLIC kernel_main, core.memory UTF-8 + slice + CStr + core Option/Slice calls, zero heap references",
-        f"exit={rc}, leaks={leaks}",
-        ok,
-        dur,
-        utf8_src,
-        " ".join(cmd),
-        out,
-    )
+        asm_src = write_case("user_asm.mtm",
+            "unsafe function main(): i32 { asm { nop } return 0; }\n")
+        cmd = [COMPILER, "--target=x64-freestanding", "--user-program",
+               "-S", "-c", user_asm, asm_src]
+        rc, out, dur = run_cmd(cmd)
+        record("freestanding/atalanta_reject_asm", "compile_error",
+               "inline assembly is not supported in static user programs", f"exit={rc}",
+               rc != 0 and "inline assembly is not supported in static user programs" in out,
+               dur, asm_src, " ".join(cmd), out)
+
+        # Read KEX independently of the linker and check the Atalanta loader contract.
+        import zlib
+        kex_src = write_case("atalanta_image.mtm",
+            'let initialized: i64 = 7;\n'
+            'let counter: i64;\n'
+            'export function main(): i32 { counter = initialized; '
+            'sys_putstr("hello from ring 3"); return 0; }\n')
+        image_a = os.path.join(tmp, "a.kex")
+        image_b = os.path.join(tmp, "b.kex")
+        cmd = [COMPILER, "--target=x64-freestanding", "--format=kex", "--static",
+               "--pie=no", "--no-relocations", "--entry=_start",
+               "-c", user_asm, "-o", image_a, kex_src]
+        rc, out, dur = run_cmd(cmd)
+        cmd_b = cmd.copy()
+        cmd_b[cmd_b.index(image_a)] = image_b
+        rc_b, out_b, _ = run_cmd(cmd_b)
+        a = open(image_a, "rb").read() if rc == 0 else b""
+        b = open(image_b, "rb").read() if rc_b == 0 else b""
+        valid = False
+        if len(a) >= 72:
+            h = struct.unpack_from("<IHHHHIQQIIQIIQII", a)
+            segs = [struct.unpack_from("<IIQQQQQ", a, h[7] + i * h[9])
+                    for i in range(h[8])]
+            valid = (h[:6] == (0x58454B7F, 2, 0, 1, 1, 0x32)
+                     and h[9] == 48 and h[11] == 0 and h[12] == 24
+                     and h[13] == 0x8000000000 and h[14] == 12
+                     and zlib.crc32(a[:68] + bytes(4)) == h[15]
+                     and [seg[1] for seg in segs] == [5, 1, 3]
+                     and all(seg[0] == 1 and seg[2] % 4096 == 0
+                             and seg[3] % 4096 == 0 and seg[4] <= seg[5]
+                             and seg[2] + seg[4] <= len(a) for seg in segs)
+                     and segs[0][3] <= h[6] < segs[0][3] + segs[0][4]
+                     and segs[2][5] > segs[2][4])
+        record("freestanding/atalanta_kex_image", "freestanding",
+               "deterministic KEX v2, loader base, CRC, RX/R/RW and BSS",
+               f"exit={rc}/{rc_b}, valid={valid}, identical={a == b}",
+               rc == 0 and rc_b == 0 and valid and a == b,
+               dur, kex_src, " ".join(cmd), out + out_b)
+
+        # TC-0152 / TC-0154 / TC-0155: core.memory UTF-8 + CStr primitives stay heap-free.
+        utf8_src = write_case("utf8_kernel.mtm",
+            "import \"core\";\n"
+            "import \"memory\";\n"
+            "unsafe function kernel_main(): i64 {\n"
+            "    let raw: byte[3];\n"
+            "    raw[0] = 0xE4;\n"
+            "    raw[1] = 0xBD;\n"
+            "    raw[2] = 0xA0;\n"
+            "    let s: Str;\n"
+            "    s.ptr = address(raw[0]);\n"
+            "    s.length = 3;\n"
+            "    let pos: usize = 0;\n"
+            "    let r: Result(u32, StringError) = utf8_decode_next(s, address(pos));\n"
+            "    let cp: i64 = match r { Ok(c) => cast(i64, c), Err(_) => -1 };\n"
+            "    let sl: Result(Str, StringError) = str_slice_checked(s, 0, 3);\n"
+            "    let sln: i64 = match sl { Ok(sub) => cast(i64, sub.length), Err(_) => -1 };\n"
+            "    let cb: byte[4];\n"
+            "    cb[0] = 65;\n"
+            "    cb[1] = 0;\n"
+            "    cb[2] = 0;\n"
+            "    cb[3] = 0;\n"
+            "    let cs: CStr = cstr_from_ptr(address(cb[0]));\n"
+            "    let cl: i64 = cast(i64, cstr_len(cs));\n"
+            "    let cr: Result(Str, StringError) = cstr_to_str(cs);\n"
+            "    let cn: i64 = match cr { Ok(v) => cast(i64, v.length), Err(_) => -1 };\n"
+            "    let sb: Slice;\n"
+            "    sb.data = address(cb[0]);\n"
+            "    sb.length = 2;\n"
+            "    let nb: Result(CStr, StringError) = cstr_from_bytes_with_nul(sb);\n"
+            "    let nbl: i64 = match nb { Ok(c) => cast(i64, cstr_len(c)), Err(_) => -1 };\n"
+            "    let bs: Slice = cstr_to_bytes(cs);\n"
+            "    let bsl: i64 = cast(i64, bs.length);\n"
+            "    let us: Str = cstr_to_str_unchecked(cs);\n"
+            "    let usl: i64 = cast(i64, us.length);\n"
+            "    let lossy: byte[16];\n"
+            "    let lr: Result(Str, StringError) = cstr_to_str_lossy(cs, address(lossy[0]), 16);\n"
+            "    let ll: i64 = match lr { Ok(v) => cast(i64, v.length), Err(_) => -1 };\n"
+            "    let outb: byte[8];\n"
+            "    let wr: Result(CStr, StringError) = str_to_cstr_buf(s, address(outb[0]), 8);\n"
+            "    let wl: i64 = match wr { Ok(c) => cast(i64, cstr_len(c)), Err(_) => -1 };\n"
+            "    let gs: Slice(u8);\n"
+            "    gs.data = address(cb[0]);\n"
+            "    gs.length = 2;\n"
+            "    let og: Option(Slice(u8)) = Option::Some(gs);\n"
+            "    let ogl: i64 = match og { Some(v) => cast(i64, v.length), None => -1 };\n"
+            "    let rsg: Result(Slice(u8), AllocError) = Result::Ok(gs);\n"
+            "    let rsl: i64 = match rsg { Ok(v) => cast(i64, v.length), Err(_) => -1 };\n"
+            "    let oi: Option(i32) = Option::None;\n"
+            "    let oil: i64 = match oi { Some(v) => cast(i64, v), None => 10 };\n"
+            "    return cp + cast(i64, pos) + cast(i64, str_len_chars(s)) + sln\n"
+            "         + cl + cn + nbl + bsl + usl + ll + wl + ogl + rsl + oil - 16;\n"
+            "}\n")
+        utf8_asm = os.path.join(tmp, "utf8_kernel.asm")
+        lib_dir = os.path.join(root, "src", "lib")
+        cmd = [COMPILER, "-L", lib_dir, "--target=x64-freestanding", "-S", "-c",
+               utf8_asm, utf8_src]
+        rc, out, dur = run_cmd(cmd)
+        utf8_text = ""
+        if rc == 0 and os.path.exists(utf8_asm):
+            with open(utf8_asm, "r", encoding="utf-8", errors="replace") as f:
+                utf8_text = f.read()
+        forbidden_heap = ["malloc", "realloc", "free", "HeapAlloc", "GetProcessHeap"]
+        leaks = [sym for sym in forbidden_heap if sym in utf8_text]
+        cstr_symbols = ["core_memory__cstr_from_ptr", "core_memory__cstr_len",
+                        "core_memory__cstr_to_str", "core_memory__cstr_to_str_lossy",
+                        "core_memory__cstr_to_str_unchecked",
+                        "core_memory__cstr_from_bytes_with_nul",
+                        "core_memory__str_to_cstr_buf"]
+        ok = (rc == 0 and "PUBLIC kernel_main" in utf8_text
+              and "core_memory__utf8_decode_next" in utf8_text
+              and "core_memory__str_slice_checked" in utf8_text
+              and all(sym in utf8_text for sym in cstr_symbols)
+              and len(utf8_text) > 0 and len(leaks) == 0)
+        record(
+            "freestanding/core_utf8_no_heap",
+            "freestanding",
+            "exit=0, PUBLIC kernel_main, core.memory UTF-8 + slice + CStr + core Option/Slice calls, zero heap references",
+            f"exit={rc}, leaks={leaks}",
+            ok,
+            dur,
+            utf8_src,
+            " ".join(cmd),
+            out,
+        )
 
 payload = {
     "Passed": passed,

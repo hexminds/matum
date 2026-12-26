@@ -113,11 +113,12 @@ $TestCases = @(
         CompilerArgs = @("--lock", "tests/lockfile/good.lock")
         ExpectOutput = "42"
     }
-    # --- SL-04 / TC-0142：锁与清单共用 semver_parse 唯一校验器 ---
+    # --- SL-04 / TC-0142：锁与清单共用 semver_parse 唯一校验器（C11 包管理驱动层，ADR-0042 C6） ---
     @{
         Name     = "lockfile/sl04_leading_zero"
         File     = "tests/manifest/empty.mtm"
         Type     = "compile_error"
+        SkipCompiler = "l2_stage3"
         CompilerArgs = @("--lock", "tests/lockfile/sl04_leading_zero.lock")
         ExpectErrors = "sl04_leading_zero.lock: error: invalid package version '01.2.3'"
     }
@@ -125,6 +126,7 @@ $TestCases = @(
         Name     = "lockfile/sl04_bad_pre"
         File     = "tests/manifest/empty.mtm"
         Type     = "compile_error"
+        SkipCompiler = "l2_stage3"
         CompilerArgs = @("--lock", "tests/lockfile/sl04_bad_pre.lock")
         ExpectErrors = "sl04_bad_pre.lock: error: invalid package version '1.2.3-alpha_1'"
     }

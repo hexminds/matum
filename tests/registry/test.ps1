@@ -1,4 +1,4 @@
-# tests/registry/test.ps1 — registry: 本地镜像获取 + 缓存骨架（TC-0035 / T-16 ①）
+﻿# tests/registry/test.ps1 — registry: 本地镜像获取 + 缓存骨架（TC-0035 / T-16 ①）
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""
@@ -106,39 +106,46 @@ $cliCases = @(
         ExpectOutput = "fetched=r source=registry:acme.json version=1.0.0 checksum=$sumAlt cache=$cache1 lock=none"
     }
     @{
-        # TC-0147 / BUG-047：--registry 超 2047 字节，五处入口统一由 main.c 检长诊断。
+        # TC-0147 / BUG-047：--registry 超 2047 字节，五处入口统一由 C11 main.c 检长诊断。
         Name         = "registry/tc0147_cli_registry_fetch_too_long"
+        SkipCompiler = "l2_stage3"
         Args         = @("--manifest", "tests/registry/fetch.toml", "--fetch", "--registry", $tooLongRegistryRoot)
         ExpectError  = "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"
     }
     @{
         Name         = "registry/tc0147_env_registry_resolve_too_long"
+        SkipCompiler = "l2_stage3"
         Args         = @("--manifest", "tests/resolve/star_locked.toml", "--resolve")
         Env          = @{ MATUM_REGISTRY = $tooLongRegistryRoot }
         ExpectError  = "MATUM_REGISTRY: error: registry root is too long (2048 bytes, limit 2047 bytes)"
     }
     @{
         Name         = "registry/tc0147_locked_registry_too_long"
+        SkipCompiler = "l2_stage3"
         Args         = @("--manifest", "tests/registry/lock_ok.toml", "--fetch", "--locked", "--lock", "tests/registry/lock_ok.lock", "--registry", $tooLongRegistryRoot)
         ExpectError  = "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"
     }
     @{
         Name         = "registry/tc0147_verify_lock_registry_too_long"
+        SkipCompiler = "l2_stage3"
         Args         = @("--manifest", "tests/registry/lock_ok.toml", "--verify-lock", "tests/registry/lock_ok.lock", "--registry", $tooLongRegistryRoot)
         ExpectError  = "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"
     }
     @{
         Name         = "registry/tc0147_update_lock_registry_too_long"
+        SkipCompiler = "l2_stage3"
         Args         = @("--manifest", "tests/registry/fetch.toml", "--update-lock", "--registry", $tooLongRegistryRoot)
         ExpectError  = "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"
     }
     @{
         Name         = "registry/tc0147_config_registry_too_long"
+        SkipCompiler = "l2_stage3"
         Args         = @("--manifest", "tests/registry/fetch.toml", "--fetch", "--config", "tests/registry/tc0147_registry_root_too_long.json")
         ExpectError  = "tests/registry/tc0147_registry_root_too_long.json: error: registry root is too long (2048 bytes, limit 2047 bytes)"
     }
     @{
         Name        = "registry/tc0148_update_lock_target_too_long"
+        SkipCompiler = "l2_stage3"
         Args        = @("--manifest", "tests/registry/fetch.toml", "--update-lock", $tooLongLockPath)
         ExpectError = "--update-lock: error: lock file path is too long (2048 bytes, limit 2047 bytes)"
     }
@@ -156,6 +163,10 @@ $cliCases = @(
 
 $cliResults = @()
 foreach ($c in $cliCases) {
+    if ($c.ContainsKey("SkipCompiler") -and $c.SkipCompiler -and $Compiler -match $c.SkipCompiler) {
+        Write-Host "  [SKIP] $($c.Name) (compiler skipped: $($c.SkipCompiler))" -ForegroundColor DarkGray
+        continue
+    }
     # 幂等/命中缓存用例需要可控起点：每个用例前清掉 .matum
     Clear-Cache
 
