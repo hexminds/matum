@@ -4,9 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../utils.h"
 #include "backend_8086.h"
 #include "inline_asm.h"
-#include "../utils.h"
 
 /*
  * 16 位 8086 实模式 ROM 后端（S2 子集）。设计约束写在 backend_8086.h 顶部。
@@ -35,9 +35,9 @@
 
 typedef struct {
     const char *name;
-    int offset;      /* 相对 bp：局部/临时为负，形参为正 */
+    int offset; /* 相对 bp：局部/临时为负，形参为正 */
     int is_param;
-    int width;       /* 1 = 字节，2 = 字 */
+    int width; /* 1 = 字节，2 = 字 */
 } Slot;
 
 typedef struct {
@@ -47,17 +47,15 @@ typedef struct {
     Slot *slots;
     int slot_count;
     int slot_cap;
-    int frame_size;      /* 局部槽总字节数（不含形参） */
-    char label_prefix[192];  /* 每个函数的标签都带自己的前缀，避免跨函数撞名 */
+    int frame_size;         /* 局部槽总字节数（不含形参） */
+    char label_prefix[192]; /* 每个函数的标签都带自己的前缀，避免跨函数撞名 */
     int next_label;
     int failed;
 } Ctx;
 
 static int g_8086_error = 0;
 
-int emit8086_had_error(void) {
-    return g_8086_error;
-}
+int emit8086_had_error(void) { return g_8086_error; }
 
 static void fail(Ctx *c, const char *fmt, ...) {
     va_list ap;
@@ -93,11 +91,11 @@ static void out(Ctx *c, const char *fmt, ...) {
  * 让截断只可能来自运行期运算溢出，而不是编译器默默把字面量改小。 */
 static int width8086(VarType t) {
     if (type_is_fn(t))
-        return 0;           /* 16 位 far call 不支持：FR-28 显式拒绝 */
+        return 0; /* 16 位 far call 不支持：FR-28 显式拒绝 */
     if (t & TYPE_POINTER_FLAG) {
         VarType base = type_pointee(t);
         if (base == TYPE_VOID)
-            return 2;           /* void* 当不透明 16 位偏移用 */
+            return 2; /* void* 当不透明 16 位偏移用 */
         return width8086(base) == 0 ? 0 : 2;
     }
     switch (t) {
@@ -109,7 +107,7 @@ static int width8086(VarType t) {
         return 1;
     case TYPE_I16:
     case TYPE_U16:
-    case TYPE_INT:      /* 内部默认类型，等价 i32 */
+    case TYPE_INT: /* 内部默认类型，等价 i32 */
     case TYPE_I32:
     case TYPE_U32:
     case TYPE_USIZE:
@@ -124,9 +122,7 @@ static int width8086(VarType t) {
 /* IR 层还会出现 irgen 自己造的类型（比较结果用 i32、指针差用 isize）。
  * 这些值语义上都只是一个 16 位整数，所以槽位宽度统一退回 2 字节，
  * 真正的「不支持」判定只在 AST 门禁按源码类型做。 */
-static int slot_width(VarType t) {
-    return width8086(t) == 1 ? 1 : 2;
-}
+static int slot_width(VarType t) { return width8086(t) == 1 ? 1 : 2; }
 
 /* 数组元素/指针步长。不能用 x64 的 type_size：那里的指针是 8 字节。
  * 门禁已保证元素只可能是 1/2 字节或指针，所以这里只有 1 和 2。 */
@@ -143,14 +139,14 @@ static int signed8086(VarType t) {
     case TYPE_I16:
         return 1;
     default:
-        return 0;   /* bool / u8 / byte / u16 / 指针 一律零扩展 */
+        return 0; /* bool / u8 / byte / u16 / 指针 一律零扩展 */
     }
 }
 
 /* ---------------- 符号命名 ---------------- */
 
-static void mangle_func(const char *name, int overloaded, int overload_index,
-                        char *outbuf, size_t cap) {
+static void mangle_func(const char *name, int overloaded, int overload_index, char *outbuf,
+                        size_t cap) {
     if (overloaded)
         snprintf(outbuf, cap, "mtm_f_%s_%d", name, overload_index);
     else
@@ -170,8 +166,7 @@ static Slot *slot_find(Ctx *c, const char *name) {
     return NULL;
 }
 
-static Slot *slot_add(Ctx *c, const char *name, int is_param, int param_index,
-                      int width) {
+static Slot *slot_add(Ctx *c, const char *name, int is_param, int param_index, int width) {
     if (c->slot_count == c->slot_cap) {
         int cap = c->slot_cap ? c->slot_cap * 2 : 16;
         Slot *grown = (Slot *)realloc(c->slots, (size_t)cap * sizeof(Slot));
@@ -243,8 +238,7 @@ static void load_operand(Ctx *c, const IrOperand *op, const char *reg) {
     if (op->kind == IRV_IMM) {
         long long v = op->imm;
         if (v < -32768 || v > 65535) {
-            fail(c, "immediate %lld does not fit in 16 bits on target 8086-rom",
-                 v);
+            fail(c, "immediate %lld does not fit in 16 bits on target 8086-rom", v);
             return;
         }
         out(c, "    mov %s, %d", reg, (int)(v & 0xFFFF));
@@ -252,8 +246,8 @@ static void load_operand(Ctx *c, const IrOperand *op, const char *reg) {
     }
 
     if (operand_addr(c, op, addr, sizeof(addr)) != 0) {
-        fail(c, "cannot load operand kind %d on target 8086-rom (function '%s')",
-             (int)op->kind, c->fn ? c->fn->name : "?");
+        fail(c, "cannot load operand kind %d on target 8086-rom (function '%s')", (int)op->kind,
+             c->fn ? c->fn->name : "?");
         return;
     }
 
@@ -277,8 +271,7 @@ static void store_operand(Ctx *c, const IrOperand *dst, const char *reg) {
     /* 全局对象在数据段（DS = 0x1000 的 RAM），写入是真的生效的（ADR-0015）。
      * S2 时期这里拒绝写全局，是因为那时全局住在 ROM、写入静默失效。 */
     if (operand_addr(c, dst, addr, sizeof(addr)) != 0) {
-        fail(c, "cannot store to operand kind %d on target 8086-rom",
-             (int)dst->kind);
+        fail(c, "cannot store to operand kind %d on target 8086-rom", (int)dst->kind);
         return;
     }
     if (strcmp(reg, "ax") != 0) {
@@ -300,9 +293,8 @@ static void emit_indirect_load(Ctx *c, VarType type, const char *addr_expr) {
 /* ---------------- 比较与布尔化 ---------------- */
 
 static int is_compare(const char *text) {
-    return text && (strcmp(text, "<") == 0 || strcmp(text, ">") == 0 ||
-                    strcmp(text, "<=") == 0 || strcmp(text, ">=") == 0 ||
-                    strcmp(text, "==") == 0 || strcmp(text, "!=") == 0);
+    return text && (strcmp(text, "<") == 0 || strcmp(text, ">") == 0 || strcmp(text, "<=") == 0 ||
+                    strcmp(text, ">=") == 0 || strcmp(text, "==") == 0 || strcmp(text, "!=") == 0);
 }
 
 /* 把 ax = (ax <cond> bx) 展开成 8086 可执行的形式（8086 没有 SETcc）。
@@ -340,7 +332,8 @@ static int prepass_params(Ctx *c) {
         VarType pt = c->fn->params[i].type;
         if (width8086(pt) == 0) {
             diag_error(c->path, 0, 0,
-                       "parameter '%s' of function '%s' has type %s, which is not supported on target 8086-rom",
+                       "parameter '%s' of function '%s' has type %s, which is not supported on "
+                       "target 8086-rom",
                        c->fn->params[i].name, c->fn->name, var_type_name(pt));
             return -1;
         }
@@ -361,7 +354,7 @@ static int prepass_params(Ctx *c) {
 static void prepass_slots(Ctx *c) {
     for (int i = 0; i < c->fn->code_count; i++) {
         IrInstr *in = &c->fn->code[i];
-        IrOperand *ops[3] = { &in->dst, &in->a, &in->b };
+        IrOperand *ops[3] = {&in->dst, &in->a, &in->b};
         for (int k = 0; k < 3; k++) {
             if (ops[k]->kind == IRV_TEMP || ops[k]->kind == IRV_LOCAL) {
                 if (!slot_find(c, ops[k]->name))
@@ -370,11 +363,9 @@ static void prepass_slots(Ctx *c) {
         }
         if (in->op == IR_CALL) {
             for (int k = 0; k < in->arg_count; k++) {
-                if (in->args[k].op.kind == IRV_TEMP ||
-                    in->args[k].op.kind == IRV_LOCAL) {
+                if (in->args[k].op.kind == IRV_TEMP || in->args[k].op.kind == IRV_LOCAL) {
                     if (!slot_find(c, in->args[k].op.name))
-                        slot_add(c, in->args[k].op.name, 0, 0,
-                                 slot_width(in->args[k].op.type));
+                        slot_add(c, in->args[k].op.name, 0, 0, slot_width(in->args[k].op.type));
                 }
             }
         }
@@ -387,7 +378,9 @@ static void prepass_slots(Ctx *c) {
  * 而数组访问发出的是 DS 相对寻址，两者不是同一段。 */
 static int array_symbol(Ctx *c, const IrOperand *place, char *sym, size_t cap) {
     if (place->kind != IRV_GLOBAL) {
-        fail(c, "local arrays are not supported on target 8086-rom (function '%s'; declare the array at file scope so it lives in ROM)",
+        fail(c,
+             "local arrays are not supported on target 8086-rom (function '%s'; declare the array "
+             "at file scope so it lives in ROM)",
              c->fn ? c->fn->name : "?");
         return -1;
     }
@@ -403,12 +396,14 @@ static void emit_instr(Ctx *c, IrInstr *in) {
     if (c->failed)
         return;
     if (in->flags & IRF_INDIRECT) {
-        fail(c, "indirect calls through function pointers are not supported on target 8086-rom (function '%s')",
+        fail(c,
+             "indirect calls through function pointers are not supported on target 8086-rom "
+             "(function '%s')",
              c->fn ? c->fn->name : "?");
         return;
     }
-    if (in->a.kind == IRV_FUNC || in->b.kind == IRV_FUNC ||
-        in->c.kind == IRV_FUNC || in->dst.kind == IRV_FUNC) {
+    if (in->a.kind == IRV_FUNC || in->b.kind == IRV_FUNC || in->c.kind == IRV_FUNC ||
+        in->dst.kind == IRV_FUNC) {
         fail(c, "function addresses are not supported on target 8086-rom (function '%s')",
              c->fn ? c->fn->name : "?");
         return;
@@ -417,7 +412,9 @@ static void emit_instr(Ctx *c, IrInstr *in) {
     switch (in->op) {
     case IR_LOCAL_DECL:
         if (in->imm > 0 || in->a.is_array) {
-            fail(c, "local arrays are not supported on target 8086-rom (function '%s', variable '%s'; declare it at file scope so it lives in ROM)",
+            fail(c,
+                 "local arrays are not supported on target 8086-rom (function '%s', variable '%s'; "
+                 "declare it at file scope so it lives in ROM)",
                  c->fn->name, in->a.name ? in->a.name : "?");
             return;
         }
@@ -459,7 +456,9 @@ static void emit_instr(Ctx *c, IrInstr *in) {
             mangle_global(in->a.name, sym, sizeof(sym));
             out(c, "    mov ax, %s", sym);
         } else {
-            fail(c, "taking the address of a local variable is not supported on target 8086-rom (function '%s'; only data-segment objects have a stable offset)",
+            fail(c,
+                 "taking the address of a local variable is not supported on target 8086-rom "
+                 "(function '%s'; only data-segment objects have a stable offset)",
                  c->fn->name);
             return;
         }
@@ -469,7 +468,9 @@ static void emit_instr(Ctx *c, IrInstr *in) {
     /* dst = *a */
     case IR_LOAD_IND:
         if (in->flags & IRF_ATOMIC) {
-            fail(c, "IR operation %d is not supported on target 8086-rom (atomic access; function '%s', S2 subset)",
+            fail(c,
+                 "IR operation %d is not supported on target 8086-rom (atomic access; function "
+                 "'%s', S2 subset)",
                  (int)in->op, c->fn->name);
             return;
         }
@@ -483,7 +484,9 @@ static void emit_instr(Ctx *c, IrInstr *in) {
     /* *(dst) = a —— near pointer 指向数据段（RAM），写入生效 */
     case IR_STORE_IND:
         if (in->flags & IRF_ATOMIC) {
-            fail(c, "IR operation %d is not supported on target 8086-rom (atomic access; function '%s', S2 subset)",
+            fail(c,
+                 "IR operation %d is not supported on target 8086-rom (atomic access; function "
+                 "'%s', S2 subset)",
                  (int)in->op, c->fn->name);
             return;
         }
@@ -526,8 +529,7 @@ static void emit_instr(Ctx *c, IrInstr *in) {
         load_operand(c, &in->b, "ax");
         if (c->failed)
             return;
-        out(c, "    mov [%s + bx], %s", sym,
-            width8086(in->type) == 1 ? "al" : "ax");
+        out(c, "    mov [%s + bx], %s", sym, width8086(in->type) == 1 ? "al" : "ax");
         return;
     }
 
@@ -644,8 +646,8 @@ static void emit_instr(Ctx *c, IrInstr *in) {
             out(c, "    mov ax, 1");
             out(c, "mtm_%s_L%d:", c->label_prefix, lab);
         } else {
-            fail(c, "unary operator '%s' is not supported on target 8086-rom (function '%s')",
-                 t, c->fn->name);
+            fail(c, "unary operator '%s' is not supported on target 8086-rom (function '%s')", t,
+                 c->fn->name);
             return;
         }
         store_operand(c, &in->dst, "ax");
@@ -674,7 +676,7 @@ static void emit_instr(Ctx *c, IrInstr *in) {
         } else if (strcmp(t, "-") == 0) {
             out(c, "    sub ax, bx");
         } else if (strcmp(t, "*") == 0) {
-            out(c, "    imul bx");          /* 低 16 位对有/无符号相同 */
+            out(c, "    imul bx"); /* 低 16 位对有/无符号相同 */
         } else if (strcmp(t, "/") == 0) {
             if (is_unsigned) {
                 out(c, "    xor dx, dx");
@@ -705,8 +707,8 @@ static void emit_instr(Ctx *c, IrInstr *in) {
             out(c, "    mov cx, bx");
             out(c, is_unsigned ? "    shr ax, cl" : "    sar ax, cl");
         } else {
-            fail(c, "binary operator '%s' is not supported on target 8086-rom (function '%s')",
-                 t, c->fn->name);
+            fail(c, "binary operator '%s' is not supported on target 8086-rom (function '%s')", t,
+                 c->fn->name);
             return;
         }
         store_operand(c, &in->dst, "ax");
@@ -715,13 +717,17 @@ static void emit_instr(Ctx *c, IrInstr *in) {
 
     case IR_CALL: {
         if (!in->sym_is_user) {
-            fail(c, "external function '%s' is not available on target 8086-rom (no libc / no runtime; function '%s')",
+            fail(c,
+                 "external function '%s' is not available on target 8086-rom (no libc / no "
+                 "runtime; function '%s')",
                  in->sym_name ? in->sym_name : "?", c->fn->name);
             return;
         }
         for (int i = 0; i < in->arg_count; i++) {
             if (in->args[i].mode != IR_ARG_GP) {
-                fail(c, "passing a struct or float argument is not supported on target 8086-rom (function '%s')",
+                fail(c,
+                     "passing a struct or float argument is not supported on target 8086-rom "
+                     "(function '%s')",
                      c->fn->name);
                 return;
             }
@@ -733,8 +739,8 @@ static void emit_instr(Ctx *c, IrInstr *in) {
                 return;
             out(c, "    push ax");
         }
-        mangle_func(in->sym_name ? in->sym_name : "?", in->sym_overloaded,
-                    in->sym_overload_index, sym, sizeof(sym));
+        mangle_func(in->sym_name ? in->sym_name : "?", in->sym_overloaded, in->sym_overload_index,
+                    sym, sizeof(sym));
         out(c, "    call %s", sym);
         if (in->arg_count > 0)
             out(c, "    add sp, %d", in->arg_count * 2);
@@ -755,8 +761,7 @@ static void emit_instr(Ctx *c, IrInstr *in) {
     }
 
     case IR_ASM: {
-        if (inline_asm_render(c->cb, in->text, in->line, c->path,
-                              CODEGEN_NASM16) != 0) {
+        if (inline_asm_render(c->cb, in->text, in->line, c->path, CODEGEN_NASM16) != 0) {
             c->failed = 1;
         }
         return;
@@ -801,8 +806,7 @@ static void emit_func(Ctx *c, IrFunc *fn) {
         c->frame_size++;
 
     char sym[256];
-    mangle_func(fn->name, fn->sym_overloaded, fn->sym_overload_index, sym,
-                sizeof(sym));
+    mangle_func(fn->name, fn->sym_overloaded, fn->sym_overload_index, sym, sizeof(sym));
     snprintf(c->label_prefix, sizeof(c->label_prefix), "%s", sym);
 
     out(c, "");
@@ -838,10 +842,10 @@ typedef struct {
     long size;
     long offset;
     int is_label;
-    int jump_kind;      /* 0 = 否，1 = 条件跳转，2 = jmp */
+    int jump_kind; /* 0 = 否，1 = 条件跳转，2 = jmp */
     int jump_long;
-    char label[128];    /* 行首标签（可能与数据指令同行） */
-    char target[128];   /* 跳转目标，或纯标签行的标签名 */
+    char label[128];  /* 行首标签（可能与数据指令同行） */
+    char target[128]; /* 跳转目标，或纯标签行的标签名 */
 } SizeLine;
 
 typedef struct {
@@ -912,8 +916,8 @@ static int size_reg8(const char *s) {
 }
 
 static int size_reg16(const char *s) {
-    static const char *r[] = {"ax", "bx", "cx", "dx", "si", "di", "bp", "sp",
-                              "cs", "ds", "es", "ss"};
+    static const char *r[] = {"ax", "bx", "cx", "dx", "si", "di",
+                              "bp", "sp", "cs", "ds", "es", "ss"};
     for (size_t i = 0; i < sizeof(r) / sizeof(r[0]); i++)
         if (size_eq(s, r[i]))
             return 1;
@@ -944,8 +948,10 @@ static int size_mem_bytes(const char *op, int moffs_ok, long *out) {
         inner[n++] = *q;
     inner[n] = '\0';
 
-    int seg = (strstr(inner, "es:") || strstr(inner, "cs:") ||
-               strstr(inner, "ss:") || strstr(inner, "ds:")) ? 1 : 0;
+    int seg = (strstr(inner, "es:") || strstr(inner, "cs:") || strstr(inner, "ss:") ||
+               strstr(inner, "ds:"))
+                  ? 1
+                  : 0;
 
     if (strstr(inner, "bp")) {
         long disp = 0;
@@ -1012,10 +1018,10 @@ static long size_insn_bytes(const char *line, int jump_long) {
     int m16 = a && size_reg16(a);
     long ma = 0, mb = 0;
     /* moffs 短形式取决于「另一个操作数」是不是 al/ax，不是内存操作数自身 */
-    int a_mem = a && size_mem_bytes(
-        a, b && (size_reg8(b) || (size_reg16(b) && size_eq(b, "ax"))), &ma);
-    int b_mem = b && size_mem_bytes(
-        b, a && (size_reg8(a) || (size_reg16(a) && size_eq(a, "ax"))), &mb);
+    int a_mem =
+        a && size_mem_bytes(a, b && (size_reg8(b) || (size_reg16(b) && size_eq(b, "ax"))), &ma);
+    int b_mem =
+        b && size_mem_bytes(b, a && (size_reg8(a) || (size_reg16(a) && size_eq(a, "ax"))), &mb);
 
     int b_reg = b && (size_reg8(b) || size_reg16(b));
 
@@ -1046,9 +1052,8 @@ static long size_insn_bytes(const char *line, int jump_long) {
         }
         return 2;
     }
-    if (size_eq(name, "add") || size_eq(name, "sub") ||
-        size_eq(name, "and") || size_eq(name, "or") ||
-        size_eq(name, "xor")) {
+    if (size_eq(name, "add") || size_eq(name, "sub") || size_eq(name, "and") ||
+        size_eq(name, "or") || size_eq(name, "xor")) {
         if (b_reg)
             return 2;
         if (m16 && b) {
@@ -1067,9 +1072,8 @@ static long size_insn_bytes(const char *line, int jump_long) {
             return 3;
         return 2;
     }
-    if (size_eq(name, "imul") || size_eq(name, "idiv") ||
-        size_eq(name, "div") || size_eq(name, "mul") ||
-        size_eq(name, "neg") || size_eq(name, "not"))
+    if (size_eq(name, "imul") || size_eq(name, "idiv") || size_eq(name, "div") ||
+        size_eq(name, "mul") || size_eq(name, "neg") || size_eq(name, "not"))
         return 2;
     if (size_eq(name, "push") || size_eq(name, "pop"))
         return 1;
@@ -1117,8 +1121,7 @@ static int size_data_layout(CodeBuf *cb, long *out_start, long *out_end) {
         if (*line && !size_eq(line, "bits 16") && !size_eq(line, "org 0")) {
             if (count == cap) {
                 int grown = cap ? cap * 2 : 256;
-                SizeLine *tmp = (SizeLine *)realloc(
-                    lines, (size_t)grown * sizeof(SizeLine));
+                SizeLine *tmp = (SizeLine *)realloc(lines, (size_t)grown * sizeof(SizeLine));
                 if (!tmp) {
                     free(lines);
                     free(text);
@@ -1176,10 +1179,9 @@ static int size_data_layout(CodeBuf *cb, long *out_start, long *out_end) {
         for (int i = 0; i < count; i++) {
             SizeLine *sl = &lines[i];
             sl->offset = off;
-            if (sl->label[0] &&
-                label_count < (int)(sizeof(labels) / sizeof(labels[0]))) {
-                snprintf(labels[label_count].name, sizeof(labels[label_count].name),
-                         "%s", sl->label);
+            if (sl->label[0] && label_count < (int)(sizeof(labels) / sizeof(labels[0]))) {
+                snprintf(labels[label_count].name, sizeof(labels[label_count].name), "%s",
+                         sl->label);
                 labels[label_count].offset = off;
                 label_count++;
             }
@@ -1276,7 +1278,8 @@ char *emit8086_program(IrProgram *ir, const char *path) {
 
     if (!find_main(ir)) {
         diag_error(path, 0, 0,
-                   "target 8086-rom needs a 'main' function in the input file (it is the ROM entry point)");
+                   "target 8086-rom needs a 'main' function in the input file (it is the ROM entry "
+                   "point)");
         g_8086_error = 1;
         return NULL;
     }
@@ -1288,46 +1291,45 @@ char *emit8086_program(IrProgram *ir, const char *path) {
     c.cb = &cb;
     c.path = path;
 
-    buf_append(&cb,
-               "; matum 16-bit 8086 real-mode ROM (S3a)\n"
-               "; 由 matumc --target=8086-rom 生成，交给外部 NASM: nasm -f bin\n"
-               "; 段模型（ADR-0015）：\n"
-               ";   CS = 0xF000  ROM：代码 + 数据初值镜像（只读）\n"
-               ";   DS = SS = 0x1000  RAM：64KB 数据段，栈自 0xFFFE 向下\n"
-               "; 启动：数据镜像拷到 DS:（与镜像内偏移相同）-> 建栈 -> call main\n"
-               ";   数据段布局刻意与 ROM 镜像布局一致：符号偏移在两边通用，\n"
-               ";   不需要任何重定位。代价是数据段低端 0..mtm_data_start 不用。\n"
-               "\n"
-               "bits 16\n"
-               "org 0\n"
-               "\n"
-               "_start:\n"
-               "    cli\n"
-               "    mov ax, cs\n"
-               "    mov ds, ax                  ; 源 = ROM 里的数据镜像\n"
-               "    mov ax, 1000h\n"
-               "    mov es, ax                  ; 目的 = RAM 数据段\n"
-               "    mov si, mtm_data_start\n"
-               "    mov di, mtm_data_start      ; 保持偏移不变，符号两边通用\n"
-               "    mov cx, mtm_data_end - mtm_data_start\n"
-               "    cld\n"
-               "    rep movsb\n"
-               "    mov ax, 1000h\n"
-               "    mov ds, ax                  ; 此后 [sym] 一律落在 RAM\n"
-               "    mov ss, ax\n"
-               "    mov sp, 0FFFEh\n"
-               "    call mtm_f_main\n"
-               "_halt:\n"
-               "    cli\n"
-               "    ; nop 占掉原 hlt 的 1 字节：Bochs 遇 IF=0 的 HLT 会弹模态 WARNING 框，\n"
-               "    ; 宿主看起来卡死。必须等长替换——data_budget_boundary 把代码段终点\n"
-               "    ; 精确卡在 0xE000，短一字节就会让 over_by_one 越界用例反而放行。\n"
-               "    nop\n"
-               "    jmp _halt\n");
+    buf_append(&cb, "; matum 16-bit 8086 real-mode ROM (S3a)\n"
+                    "; 由 matumc --target=8086-rom 生成，交给外部 NASM: nasm -f bin\n"
+                    "; 段模型（ADR-0015）：\n"
+                    ";   CS = 0xF000  ROM：代码 + 数据初值镜像（只读）\n"
+                    ";   DS = SS = 0x1000  RAM：64KB 数据段，栈自 0xFFFE 向下\n"
+                    "; 启动：数据镜像拷到 DS:（与镜像内偏移相同）-> 建栈 -> call main\n"
+                    ";   数据段布局刻意与 ROM 镜像布局一致：符号偏移在两边通用，\n"
+                    ";   不需要任何重定位。代价是数据段低端 0..mtm_data_start 不用。\n"
+                    "\n"
+                    "bits 16\n"
+                    "org 0\n"
+                    "\n"
+                    "_start:\n"
+                    "    cli\n"
+                    "    mov ax, cs\n"
+                    "    mov ds, ax                  ; 源 = ROM 里的数据镜像\n"
+                    "    mov ax, 1000h\n"
+                    "    mov es, ax                  ; 目的 = RAM 数据段\n"
+                    "    mov si, mtm_data_start\n"
+                    "    mov di, mtm_data_start      ; 保持偏移不变，符号两边通用\n"
+                    "    mov cx, mtm_data_end - mtm_data_start\n"
+                    "    cld\n"
+                    "    rep movsb\n"
+                    "    mov ax, 1000h\n"
+                    "    mov ds, ax                  ; 此后 [sym] 一律落在 RAM\n"
+                    "    mov ss, ax\n"
+                    "    mov sp, 0FFFEh\n"
+                    "    call mtm_f_main\n"
+                    "_halt:\n"
+                    "    cli\n"
+                    "    ; nop 占掉原 hlt 的 1 字节：Bochs 遇 IF=0 的 HLT 会弹模态 WARNING 框，\n"
+                    "    ; 宿主看起来卡死。必须等长替换——data_budget_boundary 把代码段终点\n"
+                    "    ; 精确卡在 0xE000，短一字节就会让 over_by_one 越界用例反而放行。\n"
+                    "    nop\n"
+                    "    jmp _halt\n");
 
     for (int i = 0; i < ir->func_count; i++) {
         if (!ir->funcs[i].from_input)
-            continue;   /* 预置运行时不在 8086 目标上发射 */
+            continue; /* 预置运行时不在 8086 目标上发射 */
         emit_func(&c, &ir->funcs[i]);
         if (c.failed)
             break;
@@ -1351,8 +1353,7 @@ char *emit8086_program(IrProgram *ir, const char *path) {
                 int n = g->array_size > 0 ? g->array_size : 1;
                 buf_appendf(&cb, "%s: times %d %s 0\n", sym, n, dir);
             } else if (g->init_kind == IR_INIT_INT) {
-                buf_appendf(&cb, "%s: %s 0x%X\n", sym, dir,
-                            (unsigned)(g->init_int & mask));
+                buf_appendf(&cb, "%s: %s 0x%X\n", sym, dir, (unsigned)(g->init_int & mask));
             } else {
                 buf_appendf(&cb, "%s: %s 0\n", sym, dir);
             }
@@ -1361,8 +1362,7 @@ char *emit8086_program(IrProgram *ir, const char *path) {
 
         long data_start = 0, data_end = 0;
         if (size_data_layout(&cb, &data_start, &data_end) != 0) {
-            diag_error(path, 0, 0,
-                       "cannot determine 8086 data segment layout (data budget guard)");
+            diag_error(path, 0, 0, "cannot determine 8086 data segment layout (data budget guard)");
             c.failed = 1;
         } else {
             if ((unsigned long)data_end > (unsigned long)DATA_BUDGET_LIMIT) {
@@ -1377,9 +1377,8 @@ char *emit8086_program(IrProgram *ir, const char *path) {
     }
 
     if (!c.failed) {
-        buf_append(&cb,
-                   "\n; ---- 复位向量：镜像偏移 0xFFF0 处远跳到 _start ----\n"
-                   "    times 0FFF0h - ($ - $$) db 0\n");
+        buf_append(&cb, "\n; ---- 复位向量：镜像偏移 0xFFF0 处远跳到 _start ----\n"
+                        "    times 0FFF0h - ($ - $$) db 0\n");
         buf_append(&cb, "    jmp 0F000h:_start\n");
         buf_appendf(&cb, "    times %d - ($ - $$) db 0\n", ROM_SIZE);
     }
@@ -1410,8 +1409,8 @@ static void top_name_add(const char *name) {
         return;
     if (g_top_name_count == g_top_name_cap) {
         int cap = g_top_name_cap ? g_top_name_cap * 2 : 32;
-        const char **grown = (const char **)realloc(
-            g_top_names, (size_t)cap * sizeof(const char *));
+        const char **grown =
+            (const char **)realloc(g_top_names, (size_t)cap * sizeof(const char *));
         if (!grown)
             return;
         g_top_names = grown;
@@ -1442,13 +1441,11 @@ static void collect_top_names(ASTNode *program, int start) {
     }
 }
 
-static int gate_type(VarType t, const char *what, const char *name, int line,
-                     const char *path) {
+static int gate_type(VarType t, const char *what, const char *name, int line, const char *path) {
     const char *nm = name ? name : "?";
 
     if (type_is_fn(t)) {
-        diag_error(path, line, 0,
-                   "function pointer is not supported on target 8086-rom (%s '%s')",
+        diag_error(path, line, 0, "function pointer is not supported on target 8086-rom (%s '%s')",
                    what, nm);
         return -1;
     }
@@ -1456,7 +1453,8 @@ static int gate_type(VarType t, const char *what, const char *name, int line,
         VarType base = type_pointee(t);
         if (base != TYPE_VOID && width8086(base) == 0) {
             diag_error(path, line, 0,
-                       "pointer to %s is not supported on target 8086-rom (%s '%s'; pointee must be 1 or 2 bytes)",
+                       "pointer to %s is not supported on target 8086-rom (%s '%s'; pointee must "
+                       "be 1 or 2 bytes)",
                        var_type_name(base), what, nm);
             return -1;
         }
@@ -1467,24 +1465,21 @@ static int gate_type(VarType t, const char *what, const char *name, int line,
         return 0;
     case TYPE_F32:
     case TYPE_F64:
-        diag_error(path, line, 0,
-                   "floating point is not supported on target 8086-rom (%s '%s')",
+        diag_error(path, line, 0, "floating point is not supported on target 8086-rom (%s '%s')",
                    what, nm);
         return -1;
     case TYPE_STRING:
-        diag_error(path, line, 0,
-                   "String is not supported on target 8086-rom (%s '%s')",
-                   what, nm);
+        diag_error(path, line, 0, "String is not supported on target 8086-rom (%s '%s')", what, nm);
         return -1;
     case TYPE_STRUCT:
-        diag_error(path, line, 0,
-                   "struct/class is not supported on target 8086-rom (%s '%s')",
+        diag_error(path, line, 0, "struct/class is not supported on target 8086-rom (%s '%s')",
                    what, nm);
         return -1;
     default:
         if (width8086(t) == 0) {
             diag_error(path, line, 0,
-                       "type %s is not supported on target 8086-rom (%s '%s'; the widest integer this target has is 16 bits)",
+                       "type %s is not supported on target 8086-rom (%s '%s'; the widest integer "
+                       "this target has is 16 bits)",
                        var_type_name(t), what, nm);
             return -1;
         }
@@ -1511,12 +1506,12 @@ static int gate_stmt(ASTNode *n, const char *path) {
     case AST_ARRAY_DECL:
         /* 走到这里说明数组声明出现在函数体内（顶层数组由调用方单独放行） */
         diag_error(path, n->line, 0,
-                   "local arrays are not supported on target 8086-rom (variable '%s'; declare it at file scope so it lives in the RAM data segment)",
+                   "local arrays are not supported on target 8086-rom (variable '%s'; declare it "
+                   "at file scope so it lives in the RAM data segment)",
                    n->array_name ? n->array_name : "?");
         return -1;
     case AST_STRUCT_DECL:
-        diag_error(path, n->line, 0,
-                   "struct/class is not supported on target 8086-rom (type '%s')",
+        diag_error(path, n->line, 0, "struct/class is not supported on target 8086-rom (type '%s')",
                    n->struct_name ? n->struct_name : "?");
         return -1;
     case AST_ASSIGN:
@@ -1556,21 +1551,22 @@ static int gate_stmt(ASTNode *n, const char *path) {
  * 8086 上所有整型（含 i32/u32）都是 16 位表示，一个装不下的字面量会被
  * 汇编器截断成一个「看起来合法」的小值——这类错误在运行期只表现为
  * 结果不对，没有任何线索。所以范围检查必须在编译期做掉（NFR-05）。 */
-static int gate_literal(long long value, int negated, ASTNode *n,
-                        const char *path) {
+static int gate_literal(long long value, int negated, ASTNode *n, const char *path) {
     if (negated) {
         if (value > 32768) {
             diag_error(path, n->line, 0,
-                       "integer literal -%lld does not fit in 16 bits on target 8086-rom (minimum is -32768)",
+                       "integer literal -%lld does not fit in 16 bits on target 8086-rom (minimum "
+                       "is -32768)",
                        value);
             return -1;
         }
         return 0;
     }
     if (value > 65535) {
-        diag_error(path, n->line, 0,
-                   "integer literal %lld does not fit in 16 bits on target 8086-rom (maximum is 65535)",
-                   value);
+        diag_error(
+            path, n->line, 0,
+            "integer literal %lld does not fit in 16 bits on target 8086-rom (maximum is 65535)",
+            value);
         return -1;
     }
     return 0;
@@ -1584,20 +1580,16 @@ static int gate_expr(ASTNode *n, const char *path) {
     case AST_NUMBER:
         return gate_literal(parse_int_literal(n->value), 0, n, path);
     case AST_FLOAT:
-        diag_error(path, n->line, 0,
-                   "floating point is not supported on target 8086-rom");
+        diag_error(path, n->line, 0, "floating point is not supported on target 8086-rom");
         return -1;
     case AST_STRING:
-        diag_error(path, n->line, 0,
-                   "String is not supported on target 8086-rom");
+        diag_error(path, n->line, 0, "String is not supported on target 8086-rom");
         return -1;
     case AST_NEW:
-        diag_error(path, n->line, 0,
-                   "'new' is not supported on target 8086-rom (no heap)");
+        diag_error(path, n->line, 0, "'new' is not supported on target 8086-rom (no heap)");
         return -1;
     case AST_DELETE:
-        diag_error(path, n->line, 0,
-                   "'delete' is not supported on target 8086-rom (no heap)");
+        diag_error(path, n->line, 0, "'delete' is not supported on target 8086-rom (no heap)");
         return -1;
     case AST_BINARY:
         if (gate_expr(n->left, path) != 0)
@@ -1607,16 +1599,17 @@ static int gate_expr(ASTNode *n, const char *path) {
         if (n->unary_op && strcmp(n->unary_op, "address") == 0) {
             ASTNode *t = n->unary_expr;
             if (t && t->type == AST_IDENT && !is_top_name(t->value)) {
-                diag_error(path, n->line, 0,
-                           "taking the address of a local variable is not supported on target 8086-rom (only data-segment objects have a stable offset; use a file-scope variable)");
+                diag_error(
+                    path, n->line, 0,
+                    "taking the address of a local variable is not supported on target 8086-rom "
+                    "(only data-segment objects have a stable offset; use a file-scope variable)");
                 return -1;
             }
         }
         /* -123456 在 AST 里是 unary minus 包一个正数，范围要按负数判 */
-        if (n->unary_op && strcmp(n->unary_op, "-") == 0 &&
-            n->unary_expr && n->unary_expr->type == AST_NUMBER) {
-            return gate_literal(parse_int_literal(n->unary_expr->value), 1,
-                                n, path);
+        if (n->unary_op && strcmp(n->unary_op, "-") == 0 && n->unary_expr &&
+            n->unary_expr->type == AST_NUMBER) {
+            return gate_literal(parse_int_literal(n->unary_expr->value), 1, n, path);
         }
         return gate_expr(n->unary_expr, path);
     case AST_CAST:
@@ -1629,8 +1622,7 @@ static int gate_expr(ASTNode *n, const char *path) {
     case AST_FIELD_ACCESS:
     case AST_FIELD_ASSIGN:
     case AST_METHOD_CALL:
-        diag_error(path, n->line, 0,
-                   "struct/class is not supported on target 8086-rom");
+        diag_error(path, n->line, 0, "struct/class is not supported on target 8086-rom");
         return -1;
     default:
         return 0;
@@ -1650,8 +1642,7 @@ int target8086_check_ast(ASTNode *program, int user_stmt_start, const char *path
         if (!n)
             continue;
         if ((n->type == AST_VAR_DECL || n->type == AST_ARRAY_DECL) && n->is_extern_let) {
-            diag_error(path, n->line, 0,
-                       "extern let is not supported on the 8086-rom target");
+            diag_error(path, n->line, 0, "extern let is not supported on the 8086-rom target");
             g_gate_failed = 1;
             return -1;
         }
@@ -1664,14 +1655,14 @@ int target8086_check_ast(ASTNode *program, int user_stmt_start, const char *path
             continue;
         }
         if (n->type == AST_FUNC_DEF) {
-            if (gate_type(n->func_ret_type, "return type of function",
-                          n->func_name, n->line, path) != 0) {
+            if (gate_type(n->func_ret_type, "return type of function", n->func_name, n->line,
+                          path) != 0) {
                 g_gate_failed = 1;
                 return -1;
             }
             for (int k = 0; k < n->param_count; k++) {
-                if (gate_type(n->param_types[k], "parameter of function",
-                              n->func_name, n->line, path) != 0) {
+                if (gate_type(n->param_types[k], "parameter of function", n->func_name, n->line,
+                              path) != 0) {
                     g_gate_failed = 1;
                     return -1;
                 }
