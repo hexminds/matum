@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.50
+version: 0.51
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -136,6 +136,7 @@ source_of_truth: true
 | --- | --- | --- |
 | [reference/sources.md](./reference/sources.md) | 外部资料出处 S-01～S-08 | 参考 |
 | [reference/bootstrap-guide.md](./reference/bootstrap-guide.md) | Matum 自举指南：环境准备、一键自举、手工三阶段步骤与常见问题 | 指南 |
+| [reference/toolchain-capabilities.md](./reference/toolchain-capabilities.md) | 工具链与自举能力现状盘点：各工具链/自举路径的保留状态、默认链路与已关闭的 GAS 路径 | 参考 |
 | [design/keywords.md](./design/keywords.md) | 语言关键字、字面量、类型与运算符规范 | **语言行为事实源** |
 | [design/design.md](./design/design.md) | 语言设计：类型系统、表达式、语句、转换 | **语言行为事实源** |
 | [design/architecture.md](./design/architecture.md) | 模块系统、库搜索路径、内部结构与算法 | **模块与内部结构事实源** |
