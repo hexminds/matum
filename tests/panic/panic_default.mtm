@@ -1,0 +1,6 @@
+// panic_default.mtm - ADR-0051 决策 3：hosted 无处理器默认行为（stderr + 退出码 101）
+function main(): i32 {
+    print("before\n");
+    panic("boom");
+    return 0;
+}

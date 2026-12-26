@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 171 张：Confirmed 20、Done 127、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 172 张：Confirmed 20、Done 128、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -31,7 +31,7 @@
 | TC-0139 | --fetch 与 --verify-lock 依赖闭包 | L2 | 2026-12-25 | [TC-0139-fetch-verify-closure.md](TC-0139-fetch-verify-closure.md) |
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 
-### Done（127）
+### Done（128）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -162,6 +162,7 @@
 | TC-0169 | 修复 BUG-067：L2 驱动层进程级临时目录隔离 | L2 | 2026-12-26 | [TC-0169-bug067-l2-temp-isolation.md](TC-0169-bug067-l2-temp-isolation.md) |
 | TC-0170 | 修复 BUG-068：L2 代码生成 return 的 defer 保存改用帧槽 | L2 | 2026-12-26 | [TC-0170-bug068-l2-defer-return-stack-align.md](TC-0170-bug068-l2-defer-return-stack-align.md) |
 | TC-0171 | 修复 BUG-069：L2 跨调用暂存改为 16 字节相位槽 | L2 | 2026-12-26 | [TC-0171-bug069-l2-stack-phase.md](TC-0171-bug069-l2-stack-phase.md) |
+| TC-0172 | 落地 ADR-0051：panic 与 #[panic_handler]（S1 属性面 → S2 运行期 → S3 目标边界） | L2 | 2026-12-26 | [TC-0172-panic-and-panic-handler.md](TC-0172-panic-and-panic-handler.md) |
 
 ### Completed（2）
 

@@ -1615,6 +1615,12 @@ static int gate_expr(ASTNode *n, const char *path) {
     case AST_CAST:
         return gate_expr(n->expr, path);
     case AST_FUNC_CALL:
+        /* ADR-0051 决策 5：panic 内建在 8086-rom 显式拒绝。先于实参检查，
+         * 避免 String 实参先触发通用诊断而掩盖专门文案。 */
+        if (n->call_name && strcmp(n->call_name, "panic") == 0) {
+            diag_error(path, n->line, 0, "panic is not supported on the 8086-rom target");
+            return -1;
+        }
         for (int i = 0; i < n->arg_count; i++)
             if (gate_expr(n->args[i], path) != 0)
                 return -1;
@@ -1655,6 +1661,13 @@ int target8086_check_ast(ASTNode *program, int user_stmt_start, const char *path
             continue;
         }
         if (n->type == AST_FUNC_DEF) {
+            /* ADR-0051 决策 5：8086-rom 显式拒绝 #[panic_handler] 声明。 */
+            if (n->is_panic_handler) {
+                diag_error(path, n->line, 0,
+                           "'#[panic_handler]' is not supported on the 8086-rom target");
+                g_gate_failed = 1;
+                return -1;
+            }
             if (gate_type(n->func_ret_type, "return type of function", n->func_name, n->line,
                           path) != 0) {
                 g_gate_failed = 1;

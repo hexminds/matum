@@ -1,0 +1,12 @@
+// custom_handler.mtm - ADR-0051 决策 2/3：用户处理器优先于默认行为，调用点终止序列兜底
+#[panic_handler]
+unsafe function on_panic(msg: String): void {
+    print("handler: ");
+    print(msg);
+    print("\n");
+}
+
+function main(): i32 {
+    panic("custom");
+    return 0;
+}

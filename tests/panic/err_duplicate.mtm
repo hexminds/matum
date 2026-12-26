@@ -1,0 +1,12 @@
+// err_duplicate.mtm - ADR-0051 决策 4：全程序至多一个处理器，重复报诊断
+#[panic_handler]
+unsafe function h1(msg: String): void {
+}
+
+#[panic_handler]
+unsafe function h2(msg: String): void {
+}
+
+function main(): i32 {
+    return 0;
+}

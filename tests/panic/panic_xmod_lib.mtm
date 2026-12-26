@@ -1,0 +1,9 @@
+// panic_xmod_lib.mtm - xmod_handler 用例的处理器定义模块
+module panic_xmod_lib;
+
+#[panic_handler]
+export unsafe function xmod_handler(msg: String): void {
+    print("xmod: ");
+    print(msg);
+    print("\n");
+}

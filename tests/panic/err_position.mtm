@@ -1,0 +1,7 @@
+// err_position.mtm - #[panic_handler] 只能修饰函数
+#[panic_handler]
+let g: i32 = 0;
+
+function main(): i32 {
+    return 0;
+}

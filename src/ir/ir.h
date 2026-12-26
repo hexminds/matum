@@ -135,7 +135,11 @@ enum {
     IRI_FILE_OPEN,
     IRI_FILE_CLOSE,
     IRI_FILE_READ,
-    IRI_FILE_WRITE
+    IRI_FILE_WRITE,
+    /* ADR-0051：panic 内建（追加在末尾，既有编号不变）。两者均为平台无关的终止类内建，
+     * 目标序列由后端发射（hosted：ExitProcess(101)；freestanding：ud2）。 */
+    IRI_PANIC_DEFAULT, /* hosted 缺处理器：stderr 打印 `panic: <msg>` 后终止 */
+    IRI_TRAP           /* 终止兜底：panic 调用点之后与处理器 RET 点 */
 };
 
 typedef struct {
@@ -179,6 +183,7 @@ typedef struct {
     int is_exported;
     int is_naked;
     int is_interrupt;
+    int is_panic_handler; /* #[panic_handler]（ADR-0051）：RET 点追加终止序列 */
 
     VarType ret_type;
     const char *ret_struct;

@@ -1931,6 +1931,11 @@ unsafe function compile_8086_rom(in_path: pointer(byte), asm_path: pointer(byte)
         return 1;
     }
 
+    /* ADR-0051 决策 5：先于通用 8086 闸门拒绝 panic 内建与 #[panic_handler]。 */
+    if (codegen_x64::target8086_check_panic(src, address(tl), address(pool)) != 0) {
+        print_diag_with_file(in_path, 0);
+        return 1;
+    }
     if (backend_8086::target8086_check_ast(src, address(tl), address(pool), prog, in_path) != 0) {
         return 1;
     }

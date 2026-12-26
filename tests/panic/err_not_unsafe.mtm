@@ -1,0 +1,8 @@
+// err_not_unsafe.mtm - ADR-0051 决策 2：处理器必须为 unsafe function
+#[panic_handler]
+function on_panic(msg: String): void {
+}
+
+function main(): i32 {
+    return 0;
+}

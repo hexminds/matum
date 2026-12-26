@@ -1,0 +1,5 @@
+// err_8086_panic.mtm - ADR-0051 决策 5：8086-rom 显式拒绝 panic 内建
+function main(): i32 {
+    panic("x");
+    return 0;
+}

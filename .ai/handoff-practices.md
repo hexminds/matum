@@ -13,3 +13,9 @@
 | `pre-commit` 报 `.ai/*/INDEX.md` 不一致 | 新增/修改了 `.ai/sessions/` 或 `.ai/task-cards/` 后未重生成索引 | 执行 `python tools/gen_ai_index.py` 后重新暂存 |
 | `pre-commit` 报 `doc_version` 错误 | 改动受控文档正文未将 `version` `+0.1`，或单次提交连升两级 | 按 `docs/process/document-versioning.md` 调整 `version`（可用 `python tools/doc_version.py --bump <files>`） |
 | 遇到跨仓依赖问题（如 `tatum` 汇编/链接缺陷或 `atalanta` 需求） | 严禁直接修改本仓之外的文件（红线 11） | 只读核查后，在对方 `.ai/inbox/` 新建五段式交接单（事实 → 依据 → 请求事项 → 验收建议 → 回执方式） |
+| `asm_expect` 用例报 `no __T<8hex> symbol found in asm` | 该类型专用于泛型实例符号（`__T<8hex>`）确定性断言，不是通用的「汇编包含」检查 | 一般汇编文本断言在 `test.ps1` 的 `Invoke-TestCases` 之后自行编译（`-S -c`）并并入结果计数，先例见 `tests/modules/test.ps1`、`tests/panic/test.ps1` |
+| L2 下 `-S -c <asm>` 通过而 `-o <exe>` 报 `duplicate` 或符号类诊断 | 两条路径的符号收集不同：`-o` 会给每个输入分配模块下标并把入口单元自己也收进 `sr`，顶层函数因此有「定义 + 别名」两条登记；`-S -c` 不收入口单元。另 `m_sidx` 把模块 0 与「无模块」都编码成 `-1`，不能据此判断归属 | 按函数做唯一性判定时要排除本单元别名（见 `codegen_x64.mtm` 的 `panic_entry_is_own`），需要精确模块归属时另存一份 `mod_idx`；两种调用方式都要复验 |
+| L2 `-o` 构建只报 `系统找不到指定的路径` + `error: tatum assemble failed` | 两类根因，真实报错都被 `>nul 2>&1` 吞掉：① 在仓库根目录以外的工作目录里直接运行 `l2_stage3.exe`（实测：同一命令在仓库根下成功，在临时目录下即报此错）；② 某个单元汇编失败（如库单元缺 `EXTERN` 声明） | 先确认是在仓库根下、经 `python tools/test.py` 等正规入口运行；仍失败则把各单元用 `-S -c` 单独编出汇编，手工跑 `tatum --syntax=masm -f win64` 看真实报错；库单元里新引用的宿主符号要补 `EXTERN` |
+| 测试套件目录里出现与用例同名的 `.asm`（每个 `run` 用例一个，全量后修改时间一起变） | 不是调试残留：C11 驱动的默认汇编路径由输入派生，`-o` 到别处也写在源文件旁（`BUG-071`）；L2 驱动不留 | 已被 `.gitignore` 忽略，不影响期望值与门禁；不必手工逐个删（下次 C11 全量会再生），等 `BUG-071` 裁定 |
+| 手写运行时 helper 调 Win32 后崩溃（退出码 `-1073741819` / `0xC0000005`） | `push` 之后 `sub rsp, N` 的 `N` 不是 16 的倍数：入口 `rsp % 16 == 8`，`push` 后对齐，再减非 16 倍数会破坏调用相位 | 帧大小取 16 的倍数；`call` 宿主 API 前 `rsp` 必须对齐并预留 32 字节影子空间（`docs/06-low-level-design.md` §3） |
+| `test.ps1` 报 `ParserError`（哈希表内某个键「意外的标记」） | 哈希表字面量 `@{ ... }` 内用反引号续行，会把下一行拼到同一行而丢失条目分隔 | 哈希表内靠换行分隔条目，不要用反引号续行；多行条目每个键单独一行 |

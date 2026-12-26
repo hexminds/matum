@@ -349,6 +349,10 @@ public struct StructReg {
     m_offs: pointer(i32);
     m_lens: pointer(i32);
     m_must_use: pointer(i32);
+    m_panic_handler: pointer(i32);
+    /* 处理器条目的精确所属模块下标（collect 时的 mod_idx 原值）。m_sidx 把模块 0 与
+     * 「无模块」都编码成 -1，无法据此判断条目是否属于本单元。 */
+    m_ph_mod: pointer(i32);
     m_ret_sidx: pointer(i32);
     m_ret_ptr_depth: pointer(i32);
     m_ret_type: pointer(i32);
@@ -409,6 +413,8 @@ public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
     sr.m_offs = cast(pointer(i32), malloc(512 * 4));
     sr.m_lens = cast(pointer(i32), malloc(512 * 4));
     sr.m_must_use = cast(pointer(i32), malloc(512 * 4));
+    sr.m_panic_handler = cast(pointer(i32), malloc(512 * 4));
+    sr.m_ph_mod = cast(pointer(i32), malloc(512 * 4));
     sr.m_ret_sidx = cast(pointer(i32), malloc(512 * 4));
     sr.m_ret_ptr_depth = cast(pointer(i32), malloc(512 * 4));
     sr.m_ret_type = cast(pointer(i32), malloc(512 * 4));
@@ -463,6 +469,8 @@ public unsafe function struct_reg_free(sr: pointer(StructReg)): void {
     if (sr.m_offs != null) { free(cast(pointer(byte), sr.m_offs)); }
     if (sr.m_lens != null) { free(cast(pointer(byte), sr.m_lens)); }
     if (sr.m_must_use != null) { free(cast(pointer(byte), sr.m_must_use)); }
+    if (sr.m_panic_handler != null) { free(cast(pointer(byte), sr.m_panic_handler)); }
+    if (sr.m_ph_mod != null) { free(cast(pointer(byte), sr.m_ph_mod)); }
     if (sr.m_ret_sidx != null) { free(cast(pointer(byte), sr.m_ret_sidx)); }
     if (sr.m_ret_ptr_depth != null) { free(cast(pointer(byte), sr.m_ret_ptr_depth)); }
     if (sr.m_ret_type != null) { free(cast(pointer(byte), sr.m_ret_type)); }
@@ -551,6 +559,7 @@ struct CodegenCtx {
     fn_offs: pointer(i32);
     fn_lens: pointer(i32);
     fn_must_use: pointer(i32);
+    fn_is_panic_handler: pointer(i32);
     fn_ret_sidx: pointer(i32);
     fn_nodes: pointer(i32);
     fn_ret_type: pointer(i32);
@@ -561,6 +570,10 @@ struct CodegenCtx {
     fn_ext_mod: pointer(i32);
     fn_local_count: i32;
     fn_count: i32;
+    /* ADR-0051：已登记的 #[panic_handler] 数量（全程序至多 1，超出报 duplicate）。 */
+    panic_handler_count: i32;
+    /* 本单元是否发射过宿主终止序列（call ExitProcess）：库单元需据此补 extern 声明。 */
+    panic_trap_used: i32;
     ext_m_idxs: pointer(i32);
     ext_m_count: i32;
     cur_ret_sidx: i32;
@@ -1564,6 +1577,8 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                         dereference(sr.m_offs + mi) = sr_intern(sr, src, mo, ml);
                         dereference(sr.m_lens + mi) = ml;
                         dereference(sr.m_must_use + mi) = (mp.flags / 4) % 2;
+                        dereference(sr.m_panic_handler + mi) = mp.is_panic_handler;
+                        dereference(sr.m_ph_mod + mi) = mod_idx;
                         let mrsi: i32 = -1;
                         if (mp.ptr_depth == 0) { mrsi = node_struct_idx(address(cg), mp); }
                         dereference(sr.m_ret_sidx + mi) = mrsi;
@@ -1623,6 +1638,8 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                 dereference(sr.m_offs + mi) = sr_intern(sr, src, fo, fl);
                 dereference(sr.m_lens + mi) = fl;
                 dereference(sr.m_must_use + mi) = (cp.flags / 4) % 2;
+                dereference(sr.m_panic_handler + mi) = cp.is_panic_handler;
+                dereference(sr.m_ph_mod + mi) = mod_idx;
                 let frsi: i32 = -1;
                 if (cp.ptr_depth == 0) { frsi = node_struct_idx(address(cg), cp); }
                 dereference(sr.m_ret_sidx + mi) = frsi;
@@ -5021,6 +5038,81 @@ unsafe function emit_expr_as_type(cg: pointer(CodegenCtx), idx: i32, dst_ty: i32
     elseif (dst_ty == TY_U32()) { ab_str(ab, "    mov eax, eax\n"); }
 }
 
+/* ===== ADR-0051 / TC-0172：panic 内建与 #[panic_handler] ===== */
+
+/* 终止兜底序列，不返回。hosted 以退出码 101 终止；freestanding 只发 ud2，
+ * 不引用任何宿主符号（Linux 目标由既有 ExitProcess shim 转为 exit）。 */
+unsafe function emit_trap_to(ab: pointer(AsmBuf), is_lib: i32): void {
+    if (is_lib == 2) {
+        ab_str(ab, "    ud2\n");
+    } else {
+        ab_str(ab, "    sub rsp, 32\n    mov ecx, 101\n    call ExitProcess\n    add rsp, 32\n");
+    }
+}
+
+unsafe function emit_trap(cg: pointer(CodegenCtx)): void {
+    if (cg.is_lib != 2) { cg.panic_trap_used = 1; }
+    emit_trap_to(cg.ab, cg.is_lib);
+}
+
+/* 已登记的 #[panic_handler] 的函数登记表下标：优先本单元定义（有函数体），
+ * 其次导入的别名条目；没有处理器返回 -1。 */
+unsafe function find_panic_handler_slot(cg: pointer(CodegenCtx)): i32 {
+    let i: i32 = 0;
+    while (i < cg.fn_count) {
+        if (dereference(cg.fn_is_panic_handler + i) != 0 && dereference(cg.fn_nodes + i) >= 0) {
+            return i;
+        }
+        i = i + 1;
+    }
+    i = 0;
+    while (i < cg.fn_count) {
+        if (dereference(cg.fn_is_panic_handler + i) != 0) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/* panic(msg: String): void —— 编译器内建（ADR-0051 决策 1）。语义只在这里判定一次。
+ * 有处理器：按调用约定把 msg 指针传入 rcx 调用处理器，随后接终止兜底；
+ * hosted 无处理器：__matum_panic_default 向 stderr 打印 `panic: <msg>` 并以退出码 101 终止；
+ * freestanding 无处理器：编译期诊断挂在 panic 调用点（决策 4）。 */
+unsafe function emit_call_builtin_panic(cg: pointer(CodegenCtx), call: pointer(ast::AstNode)): void {
+    let ab: pointer(AsmBuf) = cg.ab;
+    let argc: i32 = 0;
+    let cnt_cur: i32 = call.child_head;
+    while (cnt_cur >= 0) {
+        let cntp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cnt_cur);
+        argc = argc + 1;
+        cnt_cur = cntp.next;
+    }
+    if (argc != 1) {
+        diag::diag_error(call.line, 0, "panic() requires 1 argument");
+        return;
+    }
+    let arg_idx: i32 = call.child_head;
+    if (expr_type_tag(cg, arg_idx, null) != TY_STRING()) {
+        diag::diag_error(call.line, 0, "panic() requires a String argument");
+        return;
+    }
+    let hfi: i32 = find_panic_handler_slot(cg);
+    if (hfi < 0 && cg.is_lib == 2) {
+        diag::diag_error(call.line, 0, "freestanding target requires a #[panic_handler] function");
+        return;
+    }
+    emit_expr(cg, arg_idx);
+    push_live_rax(ab);
+    ab_str(ab, "    mov rcx, qword ptr [rsp + 0]\n    add rsp, 16\n");
+    ab_str(ab, "    sub rsp, 32\n    call ");
+    if (hfi >= 0) {
+        ab_fn_sym(cg, ab, hfi);
+    } else {
+        ab_str(ab, "__matum_panic_default");
+    }
+    ab_str(ab, "\n    add rsp, 32\n");
+    emit_trap(cg);
+}
+
 unsafe function emit_call_builtin_print(cg: pointer(CodegenCtx), call: pointer(ast::AstNode), with_nl: i32): void {
     let ab: pointer(AsmBuf) = cg.ab;
     let arg_idx: i32 = call.child_head;
@@ -6758,6 +6850,11 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 emit_atomic_call(cg, idx, ak_call);
                 return;
             }
+            /* ADR-0051：panic 内建（与 volatile_read / atomic_load 同族，编译器识别的名字）。 */
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "panic") != 0) {
+                emit_call_builtin_panic(cg, np);
+                return;
+            }
             if (cg.is_lib != 2 && (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print") ||
                 tokens::buf_eq_lit(cg.src, cname_off, cname_len, "print_str"))) {
                 emit_call_builtin_print(cg, np, 0);
@@ -8247,6 +8344,31 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
     if (is_interrupt != 0 && is_unsafe == 0) {
         diag::diag_error(fp.line, fp.col, "'#[interrupt]' function must be declared 'unsafe function'");
     }
+    let is_ph: i32 = dereference(cg.fn_is_panic_handler + fn_slot);
+    if (is_ph != 0 && is_unsafe == 0) {
+        diag::diag_error(fp.line, fp.col, "'#[panic_handler]' function must be declared 'unsafe function'");
+    }
+    if (is_ph != 0) {
+        /* ADR-0051 决策 2：签名固定为恰好 1 个 String 参数且返回 void。 */
+        let ph_params: i32 = 0;
+        let ph_bad: i32 = 0;
+        let ph_cur: i32 = fp.child_head;
+        while (ph_cur >= 0) {
+            let php: pointer(ast::AstNode) = ast::ast_get(cg.pool, ph_cur);
+            if (php.kind == ast::AST_PARAM()) {
+                ph_params = ph_params + 1;
+                if (ph_params == 1 && node_type_tag(cg, php) != TY_STRING()) { ph_bad = 1; }
+            }
+            ph_cur = php.next;
+        }
+        let ph_void: i32 = 1;
+        if (fp.ptr_depth > 0) { ph_void = 0; }
+        elseif (fp.type_tok >= 0 && tokens::buf_eq_lit(cg.src, tok_off(cg, fp.type_tok), tok_len(cg, fp.type_tok), "void") == 0) { ph_void = 0; }
+        if (ph_params != 1 || ph_bad != 0 || ph_void == 0) {
+            diag::diag_error(fp.line, fp.col,
+                "'#[panic_handler]' function must take exactly one String parameter and return void");
+        }
+    }
     cg.unsafe_depth = is_unsafe;
     if (is_naked != 0) {
         emit_block(cg, fp.a);
@@ -8266,7 +8388,13 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
     if (is_interrupt != 0) {
         ab_str(address(fn_ab), ":\n    mov rsp, rbp\n    pop rbp\n    iretq\n");
     } else {
-        ab_str(address(fn_ab), ":\n    mov rsp, rbp\n    pop rbp\n    ret\n");
+        ab_str(address(fn_ab), ":\n");
+        if (is_ph != 0) {
+            /* ADR-0051 决策 2：所有返回路径都汇合到 fn_ret_lbl，处理器在此接终止兜底，不得返回。 */
+            if (cg.is_lib != 2) { cg.panic_trap_used = 1; }
+            emit_trap_to(address(fn_ab), cg.is_lib);
+        }
+        ab_str(address(fn_ab), "    mov rsp, rbp\n    pop rbp\n    ret\n");
     }
 
     let frame_sz: i32 = cg.next_slot + 64;
@@ -8373,6 +8501,33 @@ unsafe function emit_runtime_helpers(ab: pointer(AsmBuf)): void {
     ab_str(ab, "    pop rbx\n");
     ab_str(ab, "    ret\n");
     ab_str(ab, "__matum_print_str ENDP\n\n");
+
+    /* ADR-0051 决策 3：hosted 缺处理器的默认 panic 行为。入口 rcx = msg 指针。
+     * 帧（push rbx + sub rsp, 80：push 后 rsp 已对齐，再减 16 的倍数保持相位）：
+     * [rsp+32] lpOverlapped=0，[rsp+40] bytesWritten，[rsp+48..55] 前缀/换行缓冲，
+     * [rsp+56] stderr 句柄。rbx 为被调方保存寄存器，跨 WriteFile 保存 msg 指针。序列不返回。 */
+    ab_str(ab, "__matum_panic_default PROC\n");
+    ab_str(ab, "    push rbx\n    sub rsp, 80\n");
+    ab_str(ab, "    mov rbx, rcx\n");
+    ab_str(ab, "    mov byte ptr [rsp + 48], 112\n");
+    ab_str(ab, "    mov byte ptr [rsp + 49], 97\n");
+    ab_str(ab, "    mov byte ptr [rsp + 50], 110\n");
+    ab_str(ab, "    mov byte ptr [rsp + 51], 105\n");
+    ab_str(ab, "    mov byte ptr [rsp + 52], 99\n");
+    ab_str(ab, "    mov byte ptr [rsp + 53], 58\n");
+    ab_str(ab, "    mov byte ptr [rsp + 54], 32\n");
+    ab_str(ab, "    mov ecx, -12\n    call GetStdHandle\n");
+    ab_str(ab, "    mov [rsp + 56], rax\n");
+    ab_str(ab, "    mov qword ptr [rsp + 32], 0\n");
+    ab_str(ab, "    mov rcx, rax\n    lea rdx, [rsp + 48]\n    mov r8d, 7\n    lea r9, [rsp + 40]\n    call WriteFile\n");
+    ab_str(ab, "    mov rcx, rbx\n    call __matum_str_len\n");
+    ab_str(ab, "    mov qword ptr [rsp + 32], 0\n");
+    ab_str(ab, "    mov r8d, eax\n    mov rcx, [rsp + 56]\n    mov rdx, rbx\n    lea r9, [rsp + 40]\n    call WriteFile\n");
+    ab_str(ab, "    mov byte ptr [rsp + 48], 10\n");
+    ab_str(ab, "    mov qword ptr [rsp + 32], 0\n");
+    ab_str(ab, "    mov rcx, [rsp + 56]\n    lea rdx, [rsp + 48]\n    mov r8d, 1\n    lea r9, [rsp + 40]\n    call WriteFile\n");
+    ab_str(ab, "    mov ecx, 101\n    call ExitProcess\n");
+    ab_str(ab, "__matum_panic_default ENDP\n\n");
 
     ab_str(ab, "__matum_print_nl PROC\n");
     ab_str(ab, "    sub rsp, 40\n");
@@ -11896,6 +12051,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.fn_offs = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_lens = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_must_use = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_is_panic_handler = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_ret_sidx = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_nodes = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_ret_type = cast(pointer(i32), malloc(8192 * 4));
@@ -11906,6 +12062,8 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.fn_ext_mod = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_local_count = 0;
     cg.fn_count = 0;
+    cg.panic_handler_count = 0;
+    cg.panic_trap_used = 0;
     cg.ext_m_idxs = cast(pointer(i32), malloc(128 * 4));
     cg.ext_m_count = 0;
 
@@ -12003,6 +12161,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     defer free(cast(pointer(byte), cg.fn_offs));
     defer free(cast(pointer(byte), cg.fn_lens));
     defer free(cast(pointer(byte), cg.fn_must_use));
+    defer free(cast(pointer(byte), cg.fn_is_panic_handler));
     defer free(cast(pointer(byte), cg.fn_ret_sidx));
     defer free(cast(pointer(byte), cg.fn_nodes));
     defer free(cast(pointer(byte), cg.fn_ret_type));
@@ -12074,6 +12233,8 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                     dereference(cg.fn_offs + mfi) = tok_off(address(cg), mp.tok_idx);
                     dereference(cg.fn_lens + mfi) = tok_len(address(cg), mp.tok_idx);
                     dereference(cg.fn_must_use + mfi) = (mp.flags / 4) % 2;
+                    dereference(cg.fn_is_panic_handler + mfi) = mp.is_panic_handler;
+                    register_panic_handler_flag(address(cg), mp.is_panic_handler, mp.line);
                     let mrsi: i32 = -1;
                     if (mp.ptr_depth == 0) { mrsi = node_struct_idx(address(cg), mp); }
                     dereference(cg.fn_ret_sidx + mfi) = mrsi;
@@ -12106,6 +12267,8 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                     dereference(cg.fn_offs + fi) = tok_off(address(cg), cp.tok_idx);
                     dereference(cg.fn_lens + fi) = tok_len(address(cg), cp.tok_idx);
                     dereference(cg.fn_must_use + fi) = (cp.flags / 4) % 2;
+                    dereference(cg.fn_is_panic_handler + fi) = cp.is_panic_handler;
+                    register_panic_handler_flag(address(cg), cp.is_panic_handler, cp.line);
                     let rsi: i32 = -1;
                     if (cp.ptr_depth == 0) { rsi = node_struct_idx(address(cg), cp); }
                     dereference(cg.fn_ret_sidx + fi) = rsi;
@@ -12236,6 +12399,14 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
             dereference(cg.fn_ret_ptr_depth + fi) = dereference(use_sr.m_ret_ptr_depth + mi_imp);
             dereference(cg.fn_ret_elem_size + fi) = dereference(use_sr.m_ret_elem_size + mi_imp);
             dereference(cg.fn_is_overloaded + fi) = 0;
+            /* collect 会把本单元自由函数也收进 m_*；别名条目若就是本单元已登记的
+             * 处理器定义（同模块、同名）则不重复计数，否则单文件路径会误报 duplicate。 */
+            let imp_ph: i32 = dereference(use_sr.m_panic_handler + mi_imp);
+            if (imp_ph != 0 && panic_entry_is_own(address(cg), use_sr, dereference(use_sr.m_ph_mod + mi_imp), m_off, m_len) != 0) {
+                imp_ph = 0;
+            }
+            dereference(cg.fn_is_panic_handler + fi) = imp_ph;
+            register_panic_handler_flag(address(cg), imp_ph, 0);
             if (m_si < 0) {
                 dereference(cg.fn_owner_sidx + fi) = -1;
                 dereference(cg.fn_ext_mod + fi) = -1 - m_si;
@@ -12307,6 +12478,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "EXTERN realloc:PROC\n");
         ab_str(out_ab, "EXTERN free:PROC\n");
         ab_str(out_ab, "EXTERN __matum_print_str:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_panic_default:PROC\n");
         ab_str(out_ab, "EXTERN __matum_print_nl:PROC\n");
         ab_str(out_ab, "EXTERN __matum_print_i64:PROC\n");
         ab_str(out_ab, "EXTERN __matum_str_len:PROC\n");
@@ -12328,6 +12500,10 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "EXTERN __matum_file_close:PROC\n");
         ab_str(out_ab, "EXTERN __matum_file_read:PROC\n");
         ab_str(out_ab, "EXTERN __matum_file_write:PROC\n");
+        /* 库单元只有发射了宿主终止序列（panic 调用点 / 处理器收尾）才需要 ExitProcess。 */
+        if (cg.panic_trap_used != 0) {
+            ab_str(out_ab, "EXTERN ExitProcess:PROC\n");
+        }
     }
     let ei: i32 = 0;
     while (ei < cg.ext_count) {
@@ -12341,6 +12517,18 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_span(out_ab, src, eo, el);
         ab_str(out_ab, ":PROC\n");
         ei = ei + 1;
+    }
+    /* ADR-0051：导入模块的 #[panic_handler] 在本单元源码中没有文本引用，无法经
+     * 源码 span 的 ext 表登记；这里按登记表的别名条目直接发射 extern。 */
+    let phi: i32 = cg.fn_local_count;
+    while (phi < cg.fn_count) {
+        if (dereference(cg.fn_is_panic_handler + phi) != 0 &&
+            dereference(cg.fn_nodes + phi) < 0) {
+            ab_str(out_ab, "EXTERN ");
+            ab_fn_sym(address(cg), out_ab, phi);
+            ab_str(out_ab, ":PROC\n");
+        }
+        phi = phi + 1;
     }
     /* BUG-043 / TC-0133: freestanding 单单元编译（is_lib == 2）时，把导入库模块
      * （如 core.memory）登记的 extern 声明（sym_kind == 3）一并输出为 EXTERN，
@@ -12482,6 +12670,68 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     if (sr == null) {
         struct_reg_free(address(local_sr));
     }
+}
+
+/* ADR-0051 / TC-0172：登记 #[panic_handler] 并做全程序唯一性判定。
+ * 本单元定义与 mtmi 回读声明统一经过本函数；第二个处理器报 duplicate 诊断。 */
+unsafe function register_panic_handler_flag(cg: pointer(CodegenCtx), is_ph: i32, line: i32): void {
+    if (is_ph == 0) { return; }
+    if (cg.panic_handler_count > 0) {
+        diag::diag_error(line, 0, "duplicate #[panic_handler] function");
+        return;
+    }
+    cg.panic_handler_count = 1;
+}
+
+/* use_sr 的模块级函数条目是否就是本单元已登记的处理器定义（同模块、同名的本地定义）。
+ * 模块归属用 m_ph_mod（collect 时的精确 mod_idx）判定，不用有歧义的 m_sidx。 */
+unsafe function panic_entry_is_own(cg: pointer(CodegenCtx), sr: pointer(StructReg),
+                                   m_mod: i32, m_off: i32, m_len: i32): i32 {
+    if (m_mod != cg.cur_mod_idx) { return 0; }
+    let j: i32 = 0;
+    while (j < cg.fn_local_count) {
+        if (dereference(cg.fn_is_panic_handler + j) != 0 && dereference(cg.fn_nodes + j) >= 0 &&
+            sr_eq(sr, m_off, m_len, cg.src, dereference(cg.fn_offs + j), dereference(cg.fn_lens + j)) != 0) {
+            return 1;
+        }
+        j = j + 1;
+    }
+    return 0;
+}
+
+/* ADR-0051 决策 5：8086-rom 显式拒绝 panic 内建与 #[panic_handler]。
+ * 8086 闸门本体在 backend_8086.mtm，这里对节点池做一次平铺扫描，由 main.mtm 的
+ * compile_8086_rom 在既有闸门之前调用（专门文案先于 String 实参等通用诊断）。
+ * 发现即记诊断并返回 -1，由调用方负责带文件名打印。 */
+public unsafe function target8086_check_panic(src: pointer(byte), tl: pointer(lexer::TokenList),
+                                              pool: pointer(ast::AstPool)): i32 {
+    let i: i32 = 0;
+    while (i < pool.count) {
+        let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (np.kind == ast::AST_FUNC_DEF() && np.is_panic_handler != 0) {
+            diag::diag_error(np.line, np.col,
+                "'#[panic_handler]' is not supported on the 8086-rom target");
+            return -1;
+        }
+        if (np.kind == ast::AST_CALL() && np.a >= 0) {
+            let callee: pointer(ast::AstNode) = ast::ast_get(pool, np.a);
+            let c_off: i32 = -1;
+            let c_len: i32 = 0;
+            if (callee != null && callee.kind == ast::AST_IDENT()) {
+                c_off = callee.text_off;
+                c_len = callee.text_len;
+            } elseif (callee != null && callee.kind == ast::AST_FIELD() && callee.tok_idx >= 0) {
+                c_off = dereference(tl.offs + callee.tok_idx);
+                c_len = dereference(tl.lens + callee.tok_idx);
+            }
+            if (c_off >= 0 && tokens::buf_eq_lit(src, c_off, c_len, "panic") != 0) {
+                diag::diag_error(np.line, np.col, "panic is not supported on the 8086-rom target");
+                return -1;
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
 }
 
 public unsafe function emit_unit_with_structs(sr: pointer(StructReg), src: pointer(byte),

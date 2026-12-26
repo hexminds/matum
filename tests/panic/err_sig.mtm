@@ -1,0 +1,8 @@
+// err_sig.mtm - ADR-0051 决策 2：处理器签名固定为 1 个 String 参数
+#[panic_handler]
+unsafe function on_panic(code: i32): void {
+}
+
+function main(): i32 {
+    return 0;
+}

@@ -1491,6 +1491,8 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
     let pending_vis: i32 = 0;
     let pending_naked: i32 = 0;
     let pending_interrupt: i32 = 0;
+    let pending_panic_handler: i32 = 0;
+    let pending_panic_handler_line: i32 = 0;
     let pending_linker_symbol: i32 = 0;
     let pending_linker_symbol_line: i32 = 0;
     let seen_module: i32 = 0;
@@ -1559,6 +1561,10 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             } elseif (aname >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + aname), dereference(p.tl.lens + aname), "interrupt")) {
                 let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
                 pending_interrupt = 1;
+            } elseif (aname >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + aname), dereference(p.tl.lens + aname), "panic_handler")) {
+                let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
+                pending_panic_handler = 1;
+                pending_panic_handler_line = ln;
             } elseif (aname >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + aname), dereference(p.tl.lens + aname), "linker_symbol")) {
                 let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
                 pending_linker_symbol = 1;
@@ -1619,6 +1625,23 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                 diag::diag_error(pending_linker_symbol_line, 0,
                     "linker_symbol attribute must precede an extern let declaration");
                 pending_linker_symbol = 0;
+            }
+        }
+
+        if (pending_panic_handler != 0 && k != tokens::TK_HASH()) {
+            let ok_target: i32 = 0;
+            if (k == tokens::TK_KEYWORD() && (cur_eq(p, "function") || cur_eq(p, "unsafe"))) {
+                ok_target = 1;
+            }
+            if (ok_target == 0 && k == tokens::TK_KEYWORD() &&
+                (cur_eq(p, "public") || cur_eq(p, "package") ||
+                 cur_eq(p, "private") || cur_eq(p, "export"))) {
+                ok_target = 1;
+            }
+            if (ok_target == 0) {
+                diag::diag_error(pending_panic_handler_line, 0,
+                    "panic_handler attribute must precede a function");
+                pending_panic_handler = 0;
             }
         }
 
@@ -1822,11 +1845,16 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                     if (pending_naked != 0) { fp.flags = fp.flags + 32; }
                     if (pending_interrupt != 0) { fp.flags = fp.flags + 64; }
                 }
+                if (pending_panic_handler != 0) {
+                    fp.is_panic_handler = 1;
+                    pending_panic_handler = 0;
+                }
                 pending_must_use = 0;
             }
             pending_vis = 0;
             pending_naked = 0;
             pending_interrupt = 0;
+            pending_panic_handler = 0;
             ast::ast_add_child(p.pool, prog, fn);
             continue;
         }

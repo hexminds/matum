@@ -1,0 +1,5 @@
+// err_freestanding_missing.mtm - ADR-0051 决策 4：freestanding 用 panic 缺处理器报编译期诊断
+function main(): i32 {
+    panic("boom");
+    return 0;
+}

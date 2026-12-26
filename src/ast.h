@@ -165,6 +165,7 @@ typedef struct ASTNode {
     int is_must_use;            /* #[must_use] on function / extern / struct / class */
     int is_naked;               /* #[naked] on function */
     int is_interrupt;           /* #[interrupt] on function */
+    int is_panic_handler;       /* #[panic_handler] on function（ADR-0051：全程序至多一个） */
     int is_unsafe;              /* 1 = unsafe function (body is always unsafe context) */
     int line;                   /* 源码行号（0 = 未知），仅用于诊断定位 */
 

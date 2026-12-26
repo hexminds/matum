@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.57
+version: 0.58
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-27
 source_of_truth: true
 ---
 
@@ -90,6 +90,7 @@ source_of_truth: true
 | 指令标志 | `IRF_FLOAT/F64/WIDE/UNSIGNED/SRET/RET_VAL`；`IRF_VOLATILE`（64，ADR-0024）标在 `LOAD_IND`/`STORE_IND` 上表示 volatile 访问，未来优化遍不得删除、复制、合并、拆分或重排；`IRF_ATOMIC`（128，ADR-0025）标在 `LOAD_IND`/`STORE_IND` 上表示原子访问，未来优化遍不得删除、复制、合并、拆分或重排；`IRF_INDIRECT`（256，ADR-0026）标在 `CALL` 上表示间接调用，`a` 为函数指针值，未来优化遍不得把它改写为具名直接调用 |
 | volatile 内建 | `volatile_read(p): T` / `volatile_write(p, v): void`（ADR-0024）：`p` 须为 `pointer(T)`，`T` 限 1/2/4/8 字节整数标量；按 `sizeof(T)` 单次读写，不隐含原子性与内存屏障；`--ir` 显示为 `load_ind.volatile` / `store_ind.volatile`；C11 与自举前端同步识别，无需声明或导入 |
 | 原子与屏障内建 | `atomic_load(p): T` / `atomic_store(p, v): void` / `atomic_fetch_add(p, delta): T` / `atomic_exchange(p, v): T` / `atomic_compare_exchange(p, expected, desired): bool` / `memory_barrier(): void`（ADR-0025）：`p` 须为 `pointer(T)`，`T` 限 1/2/4/8 字节整数标量，统一 seq_cst；`atomic_load` 复用带 `IRF_ATOMIC` 的 `LOAD_IND`，`atomic_store` 复用带 `IRF_ATOMIC` 的 `STORE_IND`，其余走 `ATOMIC_FETCH_ADD`/`ATOMIC_EXCHANGE`/`ATOMIC_CMPXCHG`/`FENCE`；`--ir` 显示为 `load_ind.atomic` / `store_ind.atomic` / `atomic_fetch_add` / `atomic_exchange` / `atomic_compare_exchange` / `fence`；x64 发射 `mov`/`lock xchg`/`lock xadd`/`lock cmpxchg` + `sete al; movzx eax, al`/`mfence`，无 helper；`--target=8086-rom` 对 `IRF_ATOMIC` 显式报错拒绝；C11 与自举前端同步识别，无需声明或导入 |
+| `panic` 内建与终止类内建（ADR-0051，**已实现，TC-0172**） | `panic(msg: String): void` 是编译器内建（与 `volatile_read` / `atomic_load` 同族，无需声明或导入，不占标准库命名空间）：恰好 1 个 `String` 实参。程序有 `#[panic_handler]` 时按普通调用约定调用处理器，随后接 `IRI_TRAP`；hosted 无处理器时发射 `IRI_PANIC_DEFAULT`（向 stderr 打印 `panic: <msg>` 加换行，随后以退出码 101 终止）；freestanding 无处理器时在调用点报 `freestanding target requires a #[panic_handler] function`（文案见 §6）。`IRI_PANIC_DEFAULT` / `IRI_TRAP` 追加在内建编号表末尾（既有编号不变），均为平台无关的终止类内建，IR 不含方言（I-02），序列由后端按目标发射：hosted 以退出码 101 终止（MASM `ExitProcess`、Linux `exit` 系统调用），freestanding 发 `ud2`，Atalanta 静态用户程序走 `sys_exit(101)`；`--target=8086-rom` 对 `panic` 调用与 `#[panic_handler]` 声明显式报错拒绝（§11）；C11 与自举前端同步识别 |
 | 受限函数指针（ADR-0026） | 类型 `function(T1,...): R`：C11 前端编码为 `TYPE_FN_FLAG | (sig_id << 8)`，签名注册表记录返回类型与逐参数类型；`address(fn)`（单个函数）降为 `IR_LEA` + 函数符号操作数，`fp(args)` 降为带 `IRF_INDIRECT` 的 `IR_CALL`；重载取址须 `cast` 到具体 `function` 类型消歧；调用参数/返回类型结构式精确匹配，无隐式转换；`--ir` 显示 `lea, func:<name>` 与 `call.indirect(...)`；`--target=8086-rom` 显式报错拒绝 |
 | 外部数据符号全局项（ADR-0047，**已实现，TC-0162 / TC-0168**） | `IRGlobal` 增加平台无关字段 `int is_extern`（`0` 本单元定义，`1` 外部引用）、`int is_readonly`（`1` = `extern let immut`，禁止写入）与 `int is_linker_symbol`（`1` = `#[linker_symbol]`，禁止直接读写值、仅允许 `address()`）；既有 `is_external` 字段保留表示「不分配本单元存储」（`extern let` 同时置 `is_external = 1` 复用存储豁免，凭 `is_extern` 区分走原始链接名与按需发射），`irgen` 对 `extern let` 只产生普通全局引用（`IRV_GLOBAL` + 读/写/地址），不生成存储分配、不编码汇编宽度/伪指令/`__imp_`；常量折叠与优化不得假定 `is_extern == 1` 初值为 0 或跨调用不变；后端仅对**实际被引用**的外部符号发射外部声明（MASM `EXTERN <name>:BYTE/WORD/DWORD/QWORD`（聚合用 `BYTE` 配 `lea` 取址），ELF64 发射 `extern <name>` 走 RIP-relative），原名发射不改名；8086-rom 编译期报 `extern let is not supported on the 8086-rom target` |
 
@@ -123,6 +124,7 @@ source_of_truth: true
 | 聚合值按值返回 | 隐藏 sret 指针作为第 0 个整数参数，返回时 `RAX` = 该地址 | 至多 16 字节且可分类时用 `RAX`/`RDX` 与 `XMM0`/`XMM1` 返回；内存类返回使用隐藏 sret 指针（`RDI`） |
 | 方法调用 | `self` 为第 1 个参数；sret 在 `self` 之前 | `self` 指针占 GP 槽；隐藏 sret（若需要）先占 `RDI` |
 | 函数指针间接调用（ADR-0026） | 参数/返回值/sret/影子空间与直接调用一致；被调方函数地址载入易失寄存器后 `call` | 参数/返回值按同一 SysV 规则分配，目标地址经寄存器间接调用 |
+| `panic` 处理器调用（ADR-0051） | 处理器形如 `#[panic_handler] unsafe function <name>(msg: String): void`，全程序至多一个；`msg` 按上表 `String` 实参规则落位，与普通函数调用一致。编译器在 `panic` 调用点之后与处理器每个返回点（显式 `return` 与函数体落空）追加终止序列，处理器提前返回也不会让程序继续执行 | 同左；终止序列为 `exit(101)` 系统调用 |
 
 Linux 分类器遵循当前语言类型布局：每个八字节按字段递归合并为 INTEGER 或 SSE；整数与 SSE 混合时整数类优先。无未对齐字段时，至多两个八字节可直接通过寄存器传递。C11 `irgen` 仍拒绝 `extern` 函数按值返回 struct（诊断 `struct by value is not supported for extern functions`）；`extern` struct 按值参数可用，且由 `tests/freestanding/test_linux.py` 的 C 调用方/被调方互操作覆盖。Windows MASM 路径保持既有行为。
 
@@ -202,6 +204,7 @@ Linux 分类器遵循当前语言类型布局：每个八字节按字段递归�
 | 分配器契约诊断（ADR-0034 / ADR-0035） | 已实现（第一/第二/第三刀，文案被 `tests/allocator/` 断言）：缺实现或签名不匹配 `type '<T>' does not implement trait '<Trait>': missing '<method>' with matching signature`；trait 方法带函数体 `trait method cannot have a body`；trait 名当类型 `trait '<Name>' cannot be used as a type`；重复 trait 声明 `duplicate trait '<Name>'`；非法的 trait 约束标注 `expected trait name after ':'`；未显式传入分配器却调用需分配的 `alloc` 层泛型 API `cannot infer type arguments for generic function`。`match` 模式匹配诊断（ADR-0038 / TC-0127）已实现（文案见 §5 类型布局表 `match` 行，被 `tests/generics/err_match_*` 断言）；未实现：`Result(T,E)` 迁移相关诊断与 `?` 传播诊断；freestanding 下未定义/未 `extern` 声明分配器沿用 ADR-0027 文案（含 `malloc`/`free` 关键词）至迁移 ADR 改变语义 |
 | 布局属性诊断（ADR-0049 / TC-0161） | 已实现，双前端同一文案片段：`align attribute requires N to be a power of two between 1 and 16`（N=0、非 2 的幂、N>16、负数、浮点或标识符等非 N 整数字面量）；`align attribute must precede a struct or class`（`#[align(N)]` 修饰 function/extern/let/enum/type/module 等非 struct/class 目标）；`layout attribute must precede a struct or class`（`#[packed]` 或 `#[layout(...)]` 挂错目标，沿用既有文案）；未知属性仍为 `unknown attribute '<name>'` |
 | `extern let` 诊断（ADR-0047，已实现，TC-0162 / TC-0168） | 函数内局部声明：`extern let is only allowed at top level`；带初始化式：`extern let cannot have an initializer`；`unsafe` 外读写/取址：`accessing extern variable '<name>' requires an unsafe block or function`；8086-rom 目标：`extern let is not supported on the 8086-rom target`；同名类型冲突：`conflicting types for extern variable '<name>'`；与定义 `let` 同名：`duplicate global variable '<name>'`；S2 只读写入（含别名写透）：`cannot write to immutable extern variable '<name>'`；纯地址符号直接读写：`linker symbol '<name>' is address-only and cannot be read or written`；属性误挂：`linker_symbol attribute must precede an extern let declaration`（测试断言逐字锁定） |
+| `panic` 与 `#[panic_handler]` 诊断（ADR-0051，已实现，TC-0172） | 双前端同一文案片段，被 `tests/panic/` 断言：属性误挂 `panic_handler attribute must precede a function`；非 `unsafe` 处理器 `'#[panic_handler]' function must be declared 'unsafe function'`；签名不符 `'#[panic_handler]' function must take exactly one String parameter and return void`；重复 `duplicate #[panic_handler] function`（挂第二个处理器声明处）；freestanding 缺处理器 `freestanding target requires a #[panic_handler] function`（挂 `panic` 调用点）；内建实参错误 `panic() requires 1 argument` / `panic() requires a String argument`；8086-rom 拒绝 `panic is not supported on the 8086-rom target`（挂调用点，先于 `String` 实参的通用诊断）与 `'#[panic_handler]' is not supported on the 8086-rom target`。hosted 默认行为为运行期向 stderr 写 `panic: <msg>` 加换行并以退出码 101 终止。已知位置边界：第二个处理器来自**另一个模块**时，L2 诊断只带当前文件行号故退化为无位置输出，C11 输出被编译文件路径加该处理器在源模块中的行号（两端诊断模块均为单文件路径模型）；manifest 多单元包的跨单元处理器可见性缺口见 BUG-070 |
 | 禁止 | 裸数字错误码；"error" 之后无定位信息；把警告当错误静默降级 |
 
 样例行：
@@ -273,6 +276,7 @@ matumc [options] <input.mtm>
 | 扩展方式 | 新库放 `src/lib/*.mtm`，按库名导入；不得修改根模块的命名规则 |
 | 内存约定 | 拥有型容器必须 `init`/`deinit` 配对，禁止按值拷贝（`design/memory.md` §7.2） |
 | 三层裁剪（ADR-0030） | 标准库分 `core`（无堆无 OS，8086-rom/x64-freestanding 可复用）/ `alloc`（显式分配器容器，`Allocator` 显式参数）/ `std`（OS 层宿主）三层；一律显式 `import`，无隐式注入；`src/lib/alloc.mtm` 为 `alloc` 层落地（`module alloc;`，导出 `Result(T,E)` 别名、`Allocator` trait、`Arena`/`ArenaState` 参考实现与 `VecCore` 容器），按库名 `import "alloc"` 导入 |
+| 不可恢复错误入口（ADR-0051） | `panic(msg: String)` 是编译器内建而非库函数：不属三层标准库、不经 `import`、不隐式注入符号；hosted 默认行为由编译器内联发射，freestanding 的终止行为由用户 `#[panic_handler]` 提供（§2、§3、§6） |
 
 ## 9. 测试契约
 
@@ -311,7 +315,7 @@ matumc [options] <input.mtm>
 | 寄存器契约 | 窄类型的扩展要经过 `AL/AH`，因此 `load_operand()` **会破坏 `AX`**；需要两个操作数时先装 `BX` 再装 `AX`。IR_BINOP 曾反过来写，`a + b`（`b` 是 1 字节变量）被算成 `2 * b`（BUG-014） |
 | 比较 | 8086 无 `SETcc`：`cmp` + 条件跳转 + `mov ax,0/1` 展开 |
 | 内联汇编 | 按 `CODEGEN_NASM16` 方言渲染：内存操作数没有 `ptr`、不做 rip 相对寻址。**段超越**写作 `[es:di]`、`[es:bx + si + 4]`、`word [es:di]`、`[es:0x40]`（段内直接偏移），段名限 `es/cs/ss/ds`、必须是地址表达式第一项且只能出现一次；**远立即数**写作 `call 0C000h:0003h`（只接受 `立即数:立即数`）。两者均只在 8086 目标成立，x64 按目标拒绝（ADR-0013 §5） |
-| 能力门禁 | 浮点、`String`、结构体/类、堆、外部/运行时函数、局部数组、取局部变量地址一律编译期报错，**不产出 `.bin`** |
+| 能力门禁 | 浮点、`String`、结构体/类、堆、外部/运行时函数、局部数组、取局部变量地址一律编译期报错，**不产出 `.bin`**；`panic` 内建与 `#[panic_handler]` 声明同样显式拒绝（ADR-0051，文案见 §6） |
 | 汇编器 | 只用外部 `nasm -f bin`（I-04）；路径由 `MATUM_NASM` 指定，缺省找 `PATH` 里的 `nasm` |
 | 判定手段 | Bochs（`bochs.exe`，`port_e9_hack` 打开）：`asm { out 0xE9, al }` 写出的字节进标准输出，作为"代码真的执行了"的机器可判定证据 |
 

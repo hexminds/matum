@@ -31,6 +31,12 @@ static const char *const g_allocator_diag =
 
 void irgen_set_freestanding(int enabled) { g_freestanding = enabled; }
 
+/* ---- #[panic_handler] 登记（ADR-0051 / TC-0172）----
+ * 全程序至多一个处理器。属性节点在 add_function_symbol 里按函数符号归并
+ * （原型与定义视为同一函数），collect_symbols 收尾时统一判定唯一性与签名；
+ * 调用点降级经 g_panic_handler_decl 解析目标符号。 */
+static ASTNode *g_panic_handler_decl = NULL;
+
 /* ---- SSA 双发射开关（ADR-0029，C1 第二切片） ----
  * 默认关闭：--ssa 未开启时 irgen 不执行任何 SSA 逻辑，零影响。 */
 static int g_build_ssa = 0;
@@ -484,6 +490,11 @@ static void add_function_symbol(ASTNode *decl) {
         ASTNode *existing = g_functions[i].decl;
         if (strcmp(existing->func_name, decl->func_name) == 0 &&
             function_signatures_equal(existing, decl)) {
+            /* 属性挂在原型或定义任一侧都算标记该函数（两节点同步置位）。 */
+            if (existing->is_panic_handler || decl->is_panic_handler) {
+                existing->is_panic_handler = 1;
+                decl->is_panic_handler = 1;
+            }
             if (decl->type == AST_FUNC_DEF ||
                 (decl->type == AST_EXTERN_DECL && !decl->is_extern_decl))
                 g_functions[i].decl = decl;
@@ -590,7 +601,8 @@ static int is_intrinsic(const char *name) {
            strcmp(name, "volatile_read") == 0 || strcmp(name, "volatile_write") == 0 ||
            strcmp(name, "atomic_load") == 0 || strcmp(name, "atomic_store") == 0 ||
            strcmp(name, "atomic_fetch_add") == 0 || strcmp(name, "atomic_exchange") == 0 ||
-           strcmp(name, "atomic_compare_exchange") == 0 || strcmp(name, "memory_barrier") == 0;
+           strcmp(name, "atomic_compare_exchange") == 0 || strcmp(name, "memory_barrier") == 0 ||
+           strcmp(name, "panic") == 0;
 }
 
 /* unsafe intrinsics (ADR-0032 decision 2): volatile/atomic/memory_barrier require unsafe context */
@@ -660,6 +672,29 @@ static void check_extern_let_decls(ASTNode *program) {
     }
 }
 
+/* ADR-0051：按函数符号判定处理器的唯一性与签名（每个符号恰好检查一次）。
+ * 第二个处理器报 duplicate 并挂在它的声明处；签名固定为 1 个 String 参数且返回 void。 */
+static void resolve_panic_handler(void) {
+    g_panic_handler_decl = NULL;
+    for (int i = 0; i < g_function_count; i++) {
+        ASTNode *decl = g_functions[i].decl;
+        if (!decl || !decl->is_panic_handler)
+            continue;
+        if (g_panic_handler_decl) {
+            irgen_error_at(decl, "duplicate #[panic_handler] function");
+            continue;
+        }
+        g_panic_handler_decl = decl;
+        if (!decl->is_unsafe)
+            irgen_error_at(decl, "'#[panic_handler]' function must be declared 'unsafe function'");
+        if (!(decl->param_count == 1 && decl->param_types && decl->param_types[0] == TYPE_STRING &&
+              decl->func_ret_type == TYPE_VOID))
+            irgen_error_at(decl,
+                           "'#[panic_handler]' function must take exactly one String parameter "
+                           "and return void");
+    }
+}
+
 static void collect_symbols(ASTNode *program) {
     g_user_func_count = 0;
     g_extern_count = 0;
@@ -673,6 +708,7 @@ static void collect_symbols(ASTNode *program) {
     g_enum_constant_count = 0;
     g_generic_template_count = 0;
     g_trait_count = 0;
+    g_panic_handler_decl = NULL;
     for (int i = 0; i < program->stmt_count; i++) {
         ASTNode *stmt = program->stmts[i];
         if (stmt->type == AST_TRAIT_DECL) {
@@ -721,6 +757,7 @@ static void collect_symbols(ASTNode *program) {
             }
         }
     }
+    resolve_panic_handler();
 }
 
 /* ---- 局部变量环境 ---- */
@@ -1424,7 +1461,7 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         if (strcmp(node->call_name, "atomic_compare_exchange") == 0)
             return TYPE_BOOL;
         if (strcmp(node->call_name, "atomic_store") == 0 ||
-            strcmp(node->call_name, "memory_barrier") == 0)
+            strcmp(node->call_name, "memory_barrier") == 0 || strcmp(node->call_name, "panic") == 0)
             return TYPE_VOID;
         ASTNode *decl = resolve_function_call(cx, node);
         return decl ? decl->func_ret_type : TYPE_INT;
@@ -3402,6 +3439,47 @@ static IrOperand lower_memory_barrier(GenCtx *cx, ASTNode *node) {
     return ir_none();
 }
 
+/* panic(msg: String): void —— 编译器内建（ADR-0051 决策 1）。
+ * 有处理器：按普通调用约定调用处理器，随后接终止兜底（处理器提前返回也不会继续执行）；
+ * hosted 无处理器：IRI_PANIC_DEFAULT 向 stderr 打印 `panic: <msg>` 并以退出码 101 终止；
+ * freestanding 无处理器：编译期诊断挂在 panic 调用点（决策 4）。
+ * 语义只在这里判定一次；目标相关序列由后端按 IRI_PANIC_DEFAULT / IRI_TRAP 发射。 */
+static IrOperand lower_panic(GenCtx *cx, ASTNode *node) {
+    if (node->arg_count != 1) {
+        irgen_error_at(node, "panic() requires 1 argument");
+        return ir_none();
+    }
+    if (expr_type_cx(cx, node->args[0]) != TYPE_STRING) {
+        irgen_error_at(node, "panic() requires a String argument");
+        return ir_none();
+    }
+
+    IrInstr *in;
+    if (g_panic_handler_decl) {
+        lower_call(cx, g_panic_handler_decl, NULL, ir_none(), node->args, 1, 0, ir_none());
+    } else if (g_freestanding) {
+        irgen_error_at(node, "freestanding target requires a #[panic_handler] function");
+        return ir_none();
+    } else {
+        ArgList list;
+        memset(&list, 0, sizeof(list));
+        IrOperand msg = lower_expr(cx, node->args[0]);
+        arglist_add(&list, msg, TYPE_STRING, IR_ARG_GP);
+        in = ir_emit(cx->fn, IR_INTRINSIC);
+        in->intrinsic = IRI_PANIC_DEFAULT;
+        in->line = node->line;
+        in->type = TYPE_VOID;
+        in->args = list.v;
+        in->arg_count = list.n;
+    }
+
+    in = ir_emit(cx->fn, IR_INTRINSIC);
+    in->intrinsic = IRI_TRAP;
+    in->line = node->line;
+    in->type = TYPE_VOID;
+    return ir_none();
+}
+
 static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
     const char *name = node->call_name;
 
@@ -3428,6 +3506,8 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
         return lower_atomic_cmpxchg(cx, node);
     if (strcmp(name, "memory_barrier") == 0)
         return lower_memory_barrier(cx, node);
+    if (strcmp(name, "panic") == 0)
+        return lower_panic(cx, node);
 
     if (strcmp(name, "__write_cp") == 0 && node->arg_count == 1)
         return lower_intrinsic(cx, node, IRI_WRITE_CP);
@@ -5327,6 +5407,8 @@ static void lower_function(ASTNode *decl, int from_input) {
     fn->is_exported = decl->is_exported;
     fn->is_naked = decl->is_naked;
     fn->is_interrupt = decl->is_interrupt;
+    fn->is_panic_handler = decl->is_panic_handler;
+    /* #[panic_handler] 的 unsafe/签名校验在 resolve_panic_handler 里按符号做一次。 */
     if (decl->is_naked && !decl->is_unsafe)
         irgen_error_at(decl, "'#[naked]' function must be declared 'unsafe function'");
     if (decl->is_interrupt && !decl->is_unsafe)

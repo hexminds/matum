@@ -1,0 +1,5 @@
+// err_panic_args.mtm - ADR-0051 决策 1：panic 恰好接受 1 个实参
+function main(): i32 {
+    panic();
+    return 0;
+}

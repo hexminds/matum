@@ -1,0 +1,7 @@
+// xmod_handler.mtm - ADR-0051 决策 2：处理器定义在导入模块（跨模块可见）
+import "panic_xmod_lib.mtm";
+
+function main(): i32 {
+    panic("cross");
+    return 0;
+}

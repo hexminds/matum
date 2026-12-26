@@ -1,0 +1,8 @@
+// err_8086_handler.mtm - ADR-0051 决策 5：8086-rom 显式拒绝 #[panic_handler] 声明
+#[panic_handler]
+unsafe function h(msg: String): void {
+}
+
+function main(): i32 {
+    return 0;
+}

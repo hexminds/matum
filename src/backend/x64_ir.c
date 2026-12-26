@@ -1392,6 +1392,80 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
     }
 }
 
+/* ADR-0051：终止兜底序列（IRI_TRAP），不返回。
+ * - 静态用户程序：Atalanta sys_exit(101)（与内建 sys_exit 函数体同一调用约定）；
+ * - freestanding：ud2，不引用任何宿主符号（该目标不发射 Win32 导入表）；
+ * - hosted：退出码 101 终止（MASM 走 ExitProcess，Linux 走 sys_exit 系统调用）。 */
+static void emit_trap(EmitCtx *cx) {
+    CodeBuf *cb = cx->cb;
+    if (g_user_program) {
+        buf_append(cb, "    mov rdi, 101\n    mov eax, 1\n    syscall\n");
+        return;
+    }
+    if (g_freestanding) {
+        buf_append(cb, "    ud2\n");
+        return;
+    }
+    if (sysv_enabled()) {
+        buf_append(cb, "    mov edi, 101\n    mov eax, 60\n    syscall\n");
+        return;
+    }
+    buf_append(cb, "    sub rsp, 32\n    mov ecx, 101\n    call ExitProcess\n    add rsp, 32\n");
+}
+
+/* ADR-0051 决策 3：hosted 缺处理器的默认行为——向 stderr 打印 `panic: <msg>` 加换行，
+ * 随后以终止兜底收尾（退出码 101）。实参为 String：emit_load_scalar 后 rax=ptr、rdx=len。 */
+static void emit_panic_default(EmitCtx *cx, const IrInstr *in) {
+    CodeBuf *cb = cx->cb;
+    static const char prefix[] = "panic: ";
+    const int prefix_len = (int)sizeof(prefix) - 1;
+    IrCallArg *args = in->args;
+
+    /* irgen 已对 freestanding 缺处理器报诊断；这里只保证不发射宿主调用。 */
+    if (g_freestanding) {
+        emit_trap(cx);
+        return;
+    }
+
+    if (sysv_enabled()) {
+        /* Linux：write(2, buf, n) 系统调用；[rsp+8]=msg 指针，[rsp+16]=长度，
+         * [rsp+24..] 为前缀/换行缓冲。 */
+        buf_append(cb, "    sub rsp, 32\n");
+        emit_load_scalar(cx, args[0].op);
+        buf_append(cb, "    mov [rsp + 8], rax\n    mov [rsp + 16], rdx\n");
+        for (int k = 0; k < prefix_len; k++)
+            buf_appendf(cb, "    mov byte ptr [rsp + %d], %d\n", 24 + k,
+                        (int)(unsigned char)prefix[k]);
+        buf_append(cb, "    mov eax, 1\n    mov edi, 2\n    lea rsi, [rsp + 24]\n    mov edx, ");
+        buf_appendf(cb, "%d\n    syscall\n", prefix_len);
+        buf_append(cb, "    mov eax, 1\n    mov edi, 2\n    mov rsi, [rsp + 8]\n");
+        buf_append(cb, "    mov rdx, [rsp + 16]\n    syscall\n");
+        buf_append(cb, "    mov byte ptr [rsp + 24], 10\n    mov eax, 1\n    mov edi, 2\n");
+        buf_append(cb, "    lea rsi, [rsp + 24]\n    mov edx, 1\n    syscall\n");
+        buf_append(cb, "    add rsp, 32\n");
+    } else {
+        /* MASM 帧布局（80 字节，保持 16 字节对齐）：[rsp+32] lpOverlapped=0，
+         * [rsp+40] bytesWritten，[rsp+48..55] 前缀/换行缓冲，[rsp+56] stderr 句柄，
+         * [rsp+64] msg 指针，[rsp+72] msg 长度。 */
+        buf_append(cb, "    sub rsp, 80\n");
+        emit_load_scalar(cx, args[0].op);
+        buf_append(cb, "    mov [rsp + 64], rax\n    mov [rsp + 72], rdx\n");
+        buf_append(cb, "    mov ecx, -12\n    call GetStdHandle\n    mov [rsp + 56], rax\n");
+        for (int k = 0; k < prefix_len; k++)
+            buf_appendf(cb, "    mov byte ptr [rsp + %d], %d\n", 48 + k,
+                        (int)(unsigned char)prefix[k]);
+        buf_append(cb, "    mov qword ptr [rsp + 32], 0\n    mov rcx, [rsp + 56]\n");
+        buf_append(cb, "    lea rdx, [rsp + 48]\n    mov r8d, ");
+        buf_appendf(cb, "%d\n    lea r9, [rsp + 40]\n    call WriteFile\n", prefix_len);
+        buf_append(cb, "    mov rcx, [rsp + 56]\n    mov rdx, [rsp + 64]\n");
+        buf_append(cb, "    mov r8, [rsp + 72]\n    lea r9, [rsp + 40]\n    call WriteFile\n");
+        buf_append(cb, "    mov byte ptr [rsp + 48], 10\n    mov rcx, [rsp + 56]\n");
+        buf_append(cb, "    lea rdx, [rsp + 48]\n    mov r8d, 1\n    lea r9, [rsp + 40]\n");
+        buf_append(cb, "    call WriteFile\n    add rsp, 80\n");
+    }
+    emit_trap(cx);
+}
+
 /* 内建操作：参数已求值到临时变量，逐个载入寄存器/栈槽 */
 static void emit_intrinsic(EmitCtx *cx, const IrInstr *in) {
     CodeBuf *cb = cx->cb;
@@ -2428,10 +2502,19 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
         emit_call(cx, in);
         break;
     case IR_INTRINSIC:
+        if (in->intrinsic == IRI_TRAP) {
+            /* 终止兜底不依赖宿主 I/O，静态用户程序与 freestanding 均可发射。 */
+            emit_trap(cx);
+            break;
+        }
         if (g_user_program && in->intrinsic != IRI_STR_LEN && in->intrinsic != IRI_STR_SLICE) {
             diag_error(g_emit_path, in->line, 0,
                        "host I/O intrinsics are not supported in static user programs");
             g_emit_error = 1;
+            break;
+        }
+        if (in->intrinsic == IRI_PANIC_DEFAULT) {
+            emit_panic_default(cx, in);
             break;
         }
         emit_intrinsic(cx, in);
@@ -2503,6 +2586,9 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
         } else if (in->flags & IRF_RET_VAL) {
             emit_load_result(cx, in->a, in->type);
         }
+        /* ADR-0051 决策 2：#[panic_handler] 的每个返回点都接终止兜底，处理器不得返回。 */
+        if (cx->fn && cx->fn->is_panic_handler)
+            emit_trap(cx);
         emit_function_epilogue(cx);
         break;
     }
@@ -3006,6 +3092,9 @@ static void emit_function(EmitCtx *cx, IrFunc *fn) {
         buf_append(out, "    xor eax, eax\n");
         emit_function_epilogue(cx);
     } else if (fn->is_void) {
+        /* ADR-0051 决策 2：处理器函数体落空返回同样接终止兜底（显式 return 在 IR_RET 处处理）。 */
+        if (fn->is_panic_handler)
+            emit_trap(cx);
         emit_function_epilogue(cx);
     }
     g_be->emit_func_end(out, fname);

@@ -2578,6 +2578,8 @@ ASTNode *parser_parse_program(Parser *p) {
     int pending_naked_line = 0;
     int has_pending_interrupt = 0;
     int pending_interrupt_line = 0;
+    int has_pending_panic_handler = 0;
+    int pending_panic_handler_line = 0;
     int has_pending_linker_symbol = 0;
     int pending_linker_symbol_line = 0;
 
@@ -2656,6 +2658,10 @@ ASTNode *parser_parse_program(Parser *p) {
                 expect(p, TOK_RBRACKET, "]");
                 has_pending_interrupt = 1;
                 pending_interrupt_line = htok->line;
+            } else if (attr && strcmp(attr->literal, "panic_handler") == 0) {
+                expect(p, TOK_RBRACKET, "]");
+                has_pending_panic_handler = 1;
+                pending_panic_handler_line = htok->line;
             } else if (attr && strcmp(attr->literal, "linker_symbol") == 0) {
                 expect(p, TOK_RBRACKET, "]");
                 has_pending_linker_symbol = 1;
@@ -2738,6 +2744,22 @@ ASTNode *parser_parse_program(Parser *p) {
                 p->had_error = 1;
                 has_pending_naked = 0;
                 has_pending_interrupt = 0;
+            }
+        }
+        if (has_pending_panic_handler && t != TOK_HASH) {
+            int ok_target = (t == TOK_FUNCTION || t == TOK_UNSAFE);
+            if (!ok_target &&
+                (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
+                p->pos + 1 < p->count &&
+                (p->tokens[p->pos + 1]->type == TOK_FUNCTION ||
+                 p->tokens[p->pos + 1]->type == TOK_UNSAFE)) {
+                ok_target = 1;
+            }
+            if (!ok_target) {
+                diag_error(p->path, pending_panic_handler_line, 0,
+                           "panic_handler attribute must precede a function");
+                p->had_error = 1;
+                has_pending_panic_handler = 0;
             }
         }
         if (has_pending_linker_symbol && t != TOK_HASH) {
@@ -2874,6 +2896,10 @@ ASTNode *parser_parse_program(Parser *p) {
                         }
                         func->is_interrupt = 1;
                         has_pending_interrupt = 0;
+                    }
+                    if (has_pending_panic_handler) {
+                        func->is_panic_handler = 1;
+                        has_pending_panic_handler = 0;
                     }
                     ast_add_stmt(program, func);
                 }
@@ -3029,6 +3055,10 @@ ASTNode *parser_parse_program(Parser *p) {
                     }
                     func->is_interrupt = 1;
                     has_pending_interrupt = 0;
+                }
+                if (has_pending_panic_handler) {
+                    func->is_panic_handler = 1;
+                    has_pending_panic_handler = 0;
                 }
                 ast_add_stmt(program, func);
             }
