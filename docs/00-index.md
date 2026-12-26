@@ -1,10 +1,10 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.47
+version: 0.48
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-26
 source_of_truth: true
 ---
 
@@ -106,6 +106,7 @@ source_of_truth: true
 | 文件 | 内容 |
 | --- | --- |
 | [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M6、任务组 T-01～T-22（T-09 废弃、T-16 四层模型、T-17 完整自举、T-18～T-22 x64 裸机与 OS 内核演进），执行顺序、门禁 G1/G2 |
+| [plan/next-phase-plan.md](./plan/next-phase-plan.md) | 下一阶段开发计划（AI 接手执行手册：Wave 1～4、15 个可执行切片 `NP-01`～`NP-15`、前置 ADR、可判定验收与 SOP） |
 | [plan/os-kernel-plan.md](./plan/os-kernel-plan.md) | M6（`T-18`～`T-22`）x64 OS 内核与 Shell 完整开发计划（AI 接手指南：基线资产、切片拆解、验收标准、跨仓协同与执行 SOP） |
 | [plan/os-language-plan.md](./plan/os-language-plan.md) | M6 语言/编译器层 OS/Shell 支撑能力开发计划（缺口分层 A/B/C、分阶段推进、依赖与验收；os-kernel-plan.md 的姊妹篇） |
 | [plan/semver-lock-improvement-plan.md](./plan/semver-lock-improvement-plan.md) | SemVer 与 `matum.lock` 改进计划（SL-01～SL-12，含预发布匹配作用域对齐 npm/cargo 与分阶段路线） |
