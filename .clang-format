@@ -1,0 +1,14 @@
+# Matum C11 源码格式化基线（与 tatum 对齐）。
+# 仅作用于 src/ 下的 .c / .h 文件；由 python tools/format.py 驱动。
+---
+Language: Cpp
+BasedOnStyle: LLVM
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+AlignAfterOpenBracket: Align
+AccessModifierOffset: -4
+ColumnLimit: 100
+BreakBeforeBraces: Attach
+PointerAlignment: Right
+...

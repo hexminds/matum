@@ -45,6 +45,13 @@ echo "[pre-commit] gen_ai_index ..."
 echo "[pre-commit] check_context_budget ..."
 "$PY" tools/check_context_budget.py
 
+if command -v clang-format >/dev/null 2>&1; then
+    echo "[pre-commit] format --check --staged ..."
+    "$PY" tools/format.py --check --staged
+else
+    echo "[pre-commit] [skip] clang-format 未安装，跳过暂存 C11 增量格式校验"
+fi
+
 STAGED=$(git diff --cached --name-only)
 if echo "$STAGED" | grep -Eq '\.(c|h|mtm|py|js|mjs|json)$|^CMakeLists\.txt$'; then
     echo ""
