@@ -1,15 +1,15 @@
 #!/bin/sh
-# Matum 提交前门禁（docs/process/ai-workflow.md §7 / ADR-0010）
+# Matum 提交前门禁（对齐三仓统一工程治理基线：docs/plan/tri-repo-governance-baseline.md）
 #
-# 覆盖：文档结构一致性 + 文档版本锁（快，不依赖 VS 工具链）
-# 不覆盖：构建与测试（需要 vcvars 环境，交给 .\verify.ps1；见 AGENTS.md §9）
+# 覆盖：文档结构 + 版本锁 + .ai 索引生成物 + 上下文体积预算（纯 Python，不依赖 VS 工具链）
+# 不覆盖：构建与测试（交给 `python tools/verify.py`；见 AGENTS.md §8）
 #
-# 启用：git config core.hooksPath .githooks
+# 启用：git config core.hooksPath .githooks  （或 `python tools/setup_hooks.py`）
 # 禁止用 --no-verify 绕过；门禁失败要修根因。
 
 set -e
 
-unset PYTHONPATH https_proxy http_proxy
+unset PYTHONPATH https_proxy http_proxy HTTP_PROXY HTTPS_PROXY
 
 ROOT=$(git rev-parse --show-toplevel)
 cd "$ROOT"
@@ -28,7 +28,7 @@ for candidate in python python3 py; do
 done
 
 if [ -z "$PY" ]; then
-    echo "[pre-commit] 未找到 Python，无法运行文档门禁。" >&2
+    echo "[pre-commit] 未找到 Python，无法运行文档与协作门禁。" >&2
     echo "[pre-commit] 安装 Python 3.8+ 后重试（见 docs/04-tech-selection.md §3）。" >&2
     exit 1
 fi
@@ -39,12 +39,19 @@ echo "[pre-commit] check_docs ..."
 echo "[pre-commit] doc_version ..."
 "$PY" tools/doc_version.py --check
 
+echo "[pre-commit] gen_ai_index ..."
+"$PY" tools/gen_ai_index.py --check
+
+echo "[pre-commit] check_context_budget ..."
+"$PY" tools/check_context_budget.py
+
 STAGED=$(git diff --cached --name-only)
-if echo "$STAGED" | grep -Eq '\.(c|h|mtm|ps1|py|js|mjs|json)$|^CMakeLists\.txt$'; then
+if echo "$STAGED" | grep -Eq '\.(c|h|mtm|py|js|mjs|json)$|^CMakeLists\.txt$'; then
     echo ""
     echo "[pre-commit] 本次提交包含代码/脚本改动 —— 提交前必须已运行全量验证："
-    echo "[pre-commit]     .\\verify.ps1        （构建 + 全量测试）"
-    echo "[pre-commit] 钩子只拦文档门禁；代码验证请勿省略（AGENTS.md §9）。"
+    echo "[pre-commit]     python tools/verify.py               （构建 + C11 全量并发测试）"
+    echo "[pre-commit]     python tools/verify.py --bootstrap   （改动 L2/双前端时必跑）"
+    echo "[pre-commit] 钩子只拦文档与协作门禁；代码验证请勿省略（AGENTS.md §8）。"
 fi
 
 echo "[pre-commit] OK"

@@ -1,19 +1,12 @@
 #!/usr/bin/env python3
 """Cross-platform unified verification entry point for Matum (`python tools/verify.py`).
 
-Runs the same 4-gate pipeline on Windows, Linux, and macOS using only the Python 3
-standard library (no PowerShell 5.1/7 dialect differences):
-    1. check_docs.py
-    2. doc_version.py --check
-    3. gen_docs_site.py --check (if docs/site exists)
-    4. build + parallel test suite (tools/test.py)
-
-Examples:
-    python tools/verify.py                 # full gate (docs + build + parallel tests)
-    python tools/verify.py --fast          # docs + build + fast regression
-    python tools/verify.py --docs-only     # docs gates only (aborts if code changed)
-    python tools/verify.py --no-tests      # docs + build only
-    python tools/verify.py --doctor        # run tools/doctor.py before verifying
+Tiered verification aligned with the tri-repo governance baseline:
+    T0: python tools/verify.py --docs-only           # doc/index/budget gates only
+    T1: python tools/verify.py --category arrays     # targeted single-suite TDD
+    T2: python tools/verify.py --fast                # doc gates + build + fast regression
+    T3: python tools/verify.py                       # doc gates + build + full parallel suite
+    T4: python tools/verify.py --bootstrap           # T3 + L2 fixed point + L2 full 0-Fail re-run
 """
 
 from __future__ import annotations
@@ -73,10 +66,12 @@ def _changed_files(staged: bool, env: dict[str, str]) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Cross-platform Matum verification entry point.")
-    parser.add_argument("--docs-only", action="store_true", help="Run doc gates only.")
+    parser.add_argument("--docs-only", action="store_true", help="T0: Run doc/index/budget gates only.")
+    parser.add_argument("-c", "--category", default="", help="T1: Run build + a single test suite.")
+    parser.add_argument("--fast", action="store_true", help="T2: Run doc gates + build + fast regression.")
+    parser.add_argument("--bootstrap", action="store_true", help="T4: T3 + L2 12-module fixed point + L2 full suite.")
     parser.add_argument("--no-tests", action="store_true", help="Run doc gates + build only.")
     parser.add_argument("--staged", action="store_true", help="Inspect staged files only.")
-    parser.add_argument("--fast", action="store_true", help="Use fast regression profile.")
     parser.add_argument("--report", action="store_true", help="Generate results.json + report.html.")
     parser.add_argument("--doctor", action="store_true", help="Run tools/doctor.py first.")
     parser.add_argument("-j", "--jobs", type=int, default=0, help="Parallel test workers.")
@@ -113,6 +108,18 @@ def main(argv: list[str] | None = None) -> int:
     if _run([sys.executable, str(TOOLS_DIR / "doc_version.py"), "--check"], env) != 0:
         failed.append("doc_version")
 
+    gen_ai = TOOLS_DIR / "gen_ai_index.py"
+    if gen_ai.is_file():
+        _step(".ai 索引一致性 gen_ai_index")
+        if _run([sys.executable, str(gen_ai), "--check"], env) != 0:
+            failed.append("gen_ai_index")
+
+    ctx_budget = TOOLS_DIR / "check_context_budget.py"
+    if ctx_budget.is_file():
+        _step("上下文预算 check_context_budget")
+        if _run([sys.executable, str(ctx_budget)], env) != 0:
+            failed.append("check_context_budget")
+
     if (REPO_ROOT / "docs" / "site").is_dir():
         _step("文档站点一致性")
         if _run([sys.executable, str(TOOLS_DIR / "gen_docs_site.py"), "--check"], env) != 0:
@@ -131,15 +138,25 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     _step("构建 matumc")
-    if _run([sys.executable, str(TOOLS_DIR / "build.py")], env) != 0:
+    build_cmd = [sys.executable, str(TOOLS_DIR / "build.py")]
+    if args.bootstrap:
+        build_cmd.extend(["-c", "release"])
+    if _run(build_cmd, env) != 0:
         print("\nVERIFY FAILED：build（可运行 `python tools/doctor.py` 诊断环境）", file=sys.stderr)
         return 1
 
     if not args.no_tests:
-        label = "快速测试（--fast）" if args.fast else "全量并发测试"
+        if args.category:
+            label = f"定向套件测试（--category {args.category}）"
+        elif args.fast:
+            label = "快速测试（--fast）"
+        else:
+            label = "全量并发测试"
         _step(label)
         test_cmd = [sys.executable, str(TOOLS_DIR / "test.py")]
-        if args.fast:
+        if args.category:
+            test_cmd.extend(["-c", args.category])
+        elif args.fast:
             test_cmd.append("--fast")
         if args.report:
             test_cmd.append("--report")
@@ -147,6 +164,31 @@ def main(argv: list[str] | None = None) -> int:
             test_cmd.extend(["-j", str(args.jobs)])
         if _run(test_cmd, env) != 0:
             print("\nVERIFY FAILED：test（如遇环境问题请先运行 `python tools/doctor.py`）", file=sys.stderr)
+            return 1
+
+    if args.bootstrap:
+        _step("L2 自举固定点（tools/bootstrap.py --mode l2）")
+        boot_cmd = [
+            sys.executable,
+            str(TOOLS_DIR / "bootstrap.py"),
+            "--mode",
+            "l2",
+            "--toolchain",
+            "tatum",
+            "--no-build",
+        ]
+        if _run(boot_cmd, env) != 0:
+            print("\nVERIFY FAILED：bootstrap（L2 固定点未通过）", file=sys.stderr)
+            return 1
+
+        l2_exe = REPO_ROOT / "bootstrap" / ("l2_stage3.exe" if sys.platform == "win32" else "l2_s3/l2_stage3")
+        _step("L2 编译器全量复验（0 Failed 门禁）")
+        # L2 compiler currently shares temp paths across concurrent invocations;
+        # default to -j 1 unless caller explicitly passes -j.
+        l2_jobs = args.jobs if args.jobs > 0 else 1
+        l2_test_cmd = [sys.executable, str(TOOLS_DIR / "test.py"), "--compiler", str(l2_exe), "-j", str(l2_jobs)]
+        if _run(l2_test_cmd, env) != 0:
+            print("\nVERIFY FAILED：L2 编译器全量复验失败", file=sys.stderr)
             return 1
 
     print("\nVERIFY OK")

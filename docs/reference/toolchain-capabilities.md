@@ -1,7 +1,7 @@
 ---
 title: Matum 工具链与自举能力现状
 doc_id: REF-TOOLCHAINS
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -27,11 +27,11 @@ Matum 的自举路径经历四次演进，均与「换汇编器 / 换平台」�
 
 | 能力 | 状态 | 切换开关 | 依据 |
 | --- | --- | --- | --- |
-| Windows MSVC（ml64/link）自举 | 保留（非默认） | `bootstrap.ps1 -Toolchain msvc` | §3.1 |
-| Windows Tatum（masm）L2 自举 | 保留（默认） | `bootstrap.ps1 -Toolchain tatum` | §3.2 |
-| Linux GCC stage0 | 保留 | `bootstrap.sh` stage0（CMake） | §3.3 |
-| Linux Tatum 原生 L1/L2 自举 | 保留（默认） | `bootstrap.sh --asm-dialect tatum` | §3.4 |
-| Linux NASM 兼容回退 | 保留 | `bootstrap.sh --asm-dialect nasm` | §3.4 |
+| Windows MSVC（ml64/link）自举 | 保留（非默认） | `python tools/bootstrap.py --toolchain msvc` | §3.1 |
+| Windows Tatum（masm）L2 自举 | 保留（默认） | `python tools/bootstrap.py --mode l2 --toolchain tatum` | §3.2 |
+| Linux GCC stage0 | 保留 | `python tools/bootstrap.py` stage0（CMake） | §3.3 |
+| Linux Tatum 原生 L1/L2 自举 | 保留（默认） | `python tools/bootstrap.py --asm-dialect tatum` | §3.4 |
+| Linux NASM 兼容回退 | 保留 | `python tools/bootstrap.py --asm-dialect nasm` | §3.4 |
 | 8086 实模式 ROM（NASM `-f bin`） | 保留 | `--target=8086-rom` | §3.5 |
 | GNU as（GAS）汇编路径 | **已关闭** | —（不可用） | §4 |
 
@@ -39,19 +39,19 @@ Matum 的自举路径经历四次演进，均与「换汇编器 / 换平台」�
 
 ### 3.1 Windows MSVC（ml64/link）
 
-[bootstrap.ps1](../../bootstrap.ps1) 的工具链参数枚举 `msvc | tatum`，默认 `tatum`；显式 `-Toolchain msvc` 时走 `ml64 /nologo /c` 汇编 + `link.exe` 链接。对应平台层 `src/platform/windows/win_masm.c`：`MATUM_TOOLCHAIN=msvc` 时走 ml64/link，否则走 tatum。这条「VS 下第一次自举」的路径仍在，只是不再是默认。
+[tools/bootstrap.py](../../tools/bootstrap.py) 的工具链参数 `--toolchain` 枚举 `msvc | tatum`，默认 `tatum`；显式 `--toolchain msvc` 时走 `ml64 /nologo /c` 汇编 + `link.exe` 链接。对应平台层 `src/platform/windows/win_masm.c`：`MATUM_TOOLCHAIN=msvc` 时走 ml64/link，否则走 tatum。这条「VS 下第一次自举」的路径仍在，只是不再是默认。
 
 ### 3.2 Windows Tatum（masm）
 
-`bootstrap.ps1` 默认 `-Toolchain tatum`：`tatum --syntax=masm -f win64` + `tatum-link`。这是 [ADR-0021](../adr/0021-win64-crt-free-and-tatum-bootstrap.md) 的落地结果（Windows x64 剥离 CRT 静态库依赖并接入 Tatum）。此路径依赖 Tatum 对 COFF64 长符号名编码的修复（见 [BUG-064](../../.ai/bug-log.md)）。
+`python tools/bootstrap.py` 默认 `--toolchain tatum`：`tatum --syntax=masm -f win64` + `tatum-link`。这是 [ADR-0021](../adr/0021-win64-crt-free-and-tatum-bootstrap.md) 的落地结果（Windows x64 剥离 CRT 静态库依赖并接入 Tatum）。此路径依赖 Tatum 对 COFF64 长符号名编码的修复（见 [BUG-064](../../.ai/bug-log.md)）。
 
 ### 3.3 Linux GCC stage0
 
-[bootstrap.sh](../../bootstrap.sh) 的 stage0 用 `cmake --build` 编译 `src/` 下的 C11 宿主前端——GCC 只承担这一步。**GCC 只负责 stage0 的「C → 编译器二进制」；之后的 `.asm → .o → 可执行` 在 Linux 上完全走 tatum，不再经过 GCC/gas。**
+[tools/bootstrap.py](../../tools/bootstrap.py) 的 stage0 经 `tools/build.py`（CMake）编译 `src/` 下的 C11 宿主前端——GCC 只承担这一步。**GCC 只负责 stage0 的「C → 编译器二进制」；之后的 `.asm → .o → 可执行` 在 Linux 上完全走 tatum，不再经过 GCC/gas。**
 
 ### 3.4 Linux Tatum 原生 + NASM 回退
 
-`bootstrap.sh` 默认 `ASM_DIALECT=tatum`，L1/L2 均用 `tatum --syntax=tatum -f elf64` + `tatum-link -e _start`；L2 以 `--target=linux-x64` 编译并校验多模块固定点。这是 [ADR-0041](../adr/0041-linux-tatum-native-bootstrap.md) 的落地结果，同时保留 `--asm-dialect nasm` 回退。对应平台层 `src/platform/linux/linux_asm.c`。
+`python tools/bootstrap.py` 默认 `--asm-dialect tatum`，L1/L2 均用 `tatum --syntax=tatum -f elf64` + `tatum-link -e _start`；L2 以 `--target=linux-x64` 编译并校验多模块固定点。这是 [ADR-0041](../adr/0041-linux-tatum-native-bootstrap.md) 的落地结果，同时保留 `--asm-dialect nasm` 回退。对应平台层 `src/platform/linux/linux_asm.c`。
 
 ### 3.5 8086 实模式 ROM（NASM）
 
@@ -74,7 +74,7 @@ Matum 的自举路径经历四次演进，均与「换汇编器 / 换平台」�
 | Windows | CMake（MSVC `cl`） | `tatum --syntax=masm -f win64` | `tatum-link` | L1 单文件 + L2 多模块 |
 | Linux | CMake（GCC） | `tatum --syntax=tatum -f elf64` | `tatum-link -e _start` | L1 单文件 + L2 多模块 |
 
-显式可选路径：Windows `-Toolchain msvc`（ml64/link）；Linux `--asm-dialect nasm`（tatum 的 NASM 语法兼容发射）。
+显式可选路径：Windows `--toolchain msvc`（ml64/link）；Linux `--asm-dialect nasm`（tatum 的 NASM 语法兼容发射）。
 
 ## 6. 未验证面
 

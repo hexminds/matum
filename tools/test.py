@@ -75,7 +75,7 @@ def find_compiler(explicit: str, local_cfg: dict) -> Path:
     comp, _ = ec.resolve_compiler(explicit=explicit, local_cfg=local_cfg, repo_root=REPO_ROOT)
     if not comp:
         print(
-            "matumc not found. Build first: .\\build.ps1 or python tools/build.py "
+            "matumc not found. Build first: python tools/build.py "
             "(run `python tools/doctor.py` to diagnose)",
             file=sys.stderr,
         )
@@ -424,7 +424,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.fast:
         print(
             f"[fast] 快速回归模式：跳过慢套件 ({', '.join(sorted(FAST_SKIP_SUITES))})。"
-            "收口前请跑完整 .\\verify.ps1。"
+            "收口前请跑完整 python tools/verify.py。"
         )
     if not (REPO_ROOT / "bootstrap" / "stage1.exe").is_file():
         print(

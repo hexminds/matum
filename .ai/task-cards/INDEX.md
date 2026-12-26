@@ -1,0 +1,207 @@
+# Task Cards Index
+
+> 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
+> 本索引只读 `status` 字段，不改变任何卡的状态。
+> 收录 165 张：Confirmed 20、Done 121、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+
+## By Status
+
+### Confirmed（20）
+
+| Card | Title | Level | Created | Location |
+| --- | --- | --- | --- | --- |
+| TC-0025 | C 前端支持 :: 静态限定链与 . 成员链，兼容期给迁移提示 | L2 | 2026-12-11 | [TC-0025-cfrontend-scope-resolution.md](TC-0025-cfrontend-scope-resolution.md) |
+| TC-0035 | registry 本地镜像获取 + 缓存骨架（.matum/deps/<key>） | L2 | 2026-12-12 | [TC-0035-registry-cache.md](TC-0035-registry-cache.md) |
+| TC-0097 | T-19c 受限函数指针（function 类型 + address(fn) 取址 + fp(args) 间接调用，双前端同步） | L2 | 2026-12-18 | [TC-0097-t19c-restricted-function-pointers.md](TC-0097-t19c-restricted-function-pointers.md) |
+| TC-0111 | 修复 L2 自举前端函数指针返回类型的 pointer(...) 解析缺口（trait Allocator 前置切片） | L2 | 2026-12-21 | [TC-0111-l2-fnptr-pointer-return-parse.md](TC-0111-l2-fnptr-pointer-return-parse.md) |
+| TC-0112 | 修复 L2 函数指针返回 pointer(T) 参与重载取址消歧时返回 tag 漏匹配（BUG-022） | L2 | 2026-12-21 | [TC-0112-l2-fnptr-overload-pointer-return-tag.md](TC-0112-l2-fnptr-overload-pointer-return-tag.md) |
+| TC-0113 | 修复 L2 函数指针参数含 pointer(T) 时错选重载与误计参数个数（BUG-023） | L2 | 2026-12-21 | [TC-0113-l2-fnptr-composite-param.md](TC-0113-l2-fnptr-composite-param.md) |
+| TC-0114 | 修复 C11 函数指针实参类型不匹配诊断的静态缓冲区复用（BUG-024） | L1 | 2026-12-21 | [TC-0114-c11-fp-arg-diag-buffer.md](TC-0114-c11-fp-arg-diag-buffer.md) |
+| TC-0115 | 批准 ADR-0034 并履行批后文档义务（Allocator trait v1 静态单态化契约立项） | L2 | 2026-12-21T21:54:00+08:00 | [TC-0115-adr0034-accept-and-followups.md](TC-0115-adr0034-accept-and-followups.md) |
+| TC-0116 | v1 第一刀：trait 声明、签名注册与静态单态化分派 | L3 | 2026-12-21T22:12:00+08:00 | [TC-0116-allocator-trait-v1-slice1.md](TC-0116-allocator-trait-v1-slice1.md) |
+| TC-0117 | 修复 L2 前端数组名与全局指针的 + 指针算术不按元素大小缩放（BUG-025） | L2 | 2026-12-21 | [TC-0117-l2-array-ptr-arith-scale.md](TC-0117-l2-array-ptr-arith-scale.md) |
+| TC-0118 | 修复 L2 前端 int + pointer/array 操作数顺序按右侧指针缩放（BUG-026） | L2 | 2026-12-21T23:24:00+08:00 | [TC-0118-l2-int-plus-ptr-order.md](TC-0118-l2-int-plus-ptr-order.md) |
+| TC-0119 | 修复 git 套件夹具非幂等导致同进程二次运行 commit 失败（BUG-021） | L1 | 2026-12-21T23:30:00+08:00 | [TC-0119-git-fixture-idempotent.md](TC-0119-git-fixture-idempotent.md) |
+| TC-0120 | 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027） | L2 | 2026-12-22T00:08:00+08:00 | [TC-0120-l2-fn-node-alloc-scale.md](TC-0120-l2-fn-node-alloc-scale.md) |
+| TC-0121 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） | L2 | 2026-12-22T00:49:00+08:00 | [TC-0121-l2-fp-diag-and-dump-compat.md](TC-0121-l2-fp-diag-and-dump-compat.md) |
+| TC-0122 | allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现 | L2 | 2026-12-22T01:05:00+08:00 | [TC-0122-allocator-trait-v1-slice2.md](TC-0122-allocator-trait-v1-slice2.md) |
+| TC-0125 | allocator trait v1 第三刀：alloc 层标准库模块与显式分配器容器（VecCore） | L2 | 2026-12-22T02:30:00+08:00 | [TC-0125-allocator-trait-v1-slice3-alloc-layer.md](TC-0125-allocator-trait-v1-slice3-alloc-layer.md) |
+| TC-0128 | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO） | L3 | 2026-12-23T16:00:00+08:00 | [TC-0128-result-s3-question-mark.md](TC-0128-result-s3-question-mark.md) |
+| TC-0136 | SemVer 比较器与版本范围表达式解析（ADR-0042 D1/D2） | L2 | 2026-12-24 | [TC-0136-semver-comparator-and-range-parse.md](TC-0136-semver-comparator-and-range-parse.md) |
+| TC-0139 | --fetch 与 --verify-lock 依赖闭包 | L2 | 2026-12-25 | [TC-0139-fetch-verify-closure.md](TC-0139-fetch-verify-closure.md) |
+| TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
+
+### Done（121）
+
+| Card | Title | Level | Created | Location |
+| --- | --- | --- | --- | --- |
+| TC-0001 | 移植 lucia 文档与治理框架到 matum | L2 | 2026-11-15 | [TC-0001-governance-framework.md](TC-0001-governance-framework.md) |
+| TC-0002 | 修复构建入口的两个安全缺陷（-Clean 白名单化、SDK 路径补齐） | L2 | 2026-11-15 | [TC-0002-build-safety-fixes.md](TC-0002-build-safety-fixes.md) |
+| TC-0003 | 修通自举固定点验证（bootstrap 三处缺陷）并关闭 GAP-05 | L2 | 2026-11-15 | [TC-0003-bootstrap-fixed-point.md](TC-0003-bootstrap-fixed-point.md) |
+| TC-0004 | 消除编译与测试链路的无超时挂起（BUG-009） | L2 | 2026-11-15T14:58:00+08:00 | [TC-0004-masm-timeout.md](TC-0004-masm-timeout.md) |
+| TC-0005 | 为测试运行器超时保护补常驻回归用例 | L1 | 2026-11-15T15:30:00+08:00 | [TC-0005-timeout-regression.md](TC-0005-timeout-regression.md) |
+| TC-0006 | stage1.exe 缺失时给出显式告警，避免总数变少被误判为回归 | L1 | 2026-11-15T15:48:00+08:00 | [TC-0006-stage1-warning.md](TC-0006-stage1-warning.md) |
+| TC-0007 | 用 MSYS2 的 GNU as 校验 GAS 后端的生成物 | L1 | 2026-11-15T16:14:00+08:00 | [TC-0007-gas-assembler-check.md](TC-0007-gas-assembler-check.md) |
+| TC-0008 | 修 verify.ps1 假绿 —— build.ps1 吞掉测试退出码 | L1 | 2026-11-15T17:05:00+08:00 | [TC-0008-verify-exit-code.md](TC-0008-verify-exit-code.md) |
+| TC-0009 | 用 MSYS2 的 mingw64 GCC 重建 matumc 并跑全套件 | L1 | 2026-11-15T17:45:00+08:00 | [TC-0009-gcc-toolchain-check.md](TC-0009-gcc-toolchain-check.md) |
+| TC-0010 | 大栈帧缺少栈探测导致 AV（Windows） | L1 | 2026-11-16T01:30:00+08:00 | [TC-0010-stack-probe.md](TC-0010-stack-probe.md) |
+| TC-0011 | limits 规模用例提升到 5000 并关闭 G2「5000 符号 / 5000 字面量」 | L1 | 2026-11-16T01:44:00+08:00 | [TC-0011-limits-scale-5000.md](TC-0011-limits-scale-5000.md) |
+| TC-0012 | 栈槽复用：按活跃区间分配临时值槽位，消除帧线性膨胀 | L1 | 2026-11-16T02:15:00+08:00 | [TC-0012-stack-slot-reuse.md](TC-0012-stack-slot-reuse.md) |
+| TC-0013 | 诊断格式统一：文件:行[:列]: error: 原因（T-07） | L2 | 2026-11-17T16:19:14+08:00 | [TC-0013-diagnostic-format.md](TC-0013-diagnostic-format.md) |
+| TC-0014 | 语义诊断带位置：给 AST 节点加行号，关闭 GAP-04 剩余项 | L2 | 2026-11-17T16:52:00+08:00 | [TC-0014-semantic-diag-location.md](TC-0014-semantic-diag-location.md) |
+| TC-0016 | 自举前端固定数组上限登记与超限显式终止（T-08） | L1 | 2026-11-17 | [TC-0016-bootstrap-array-limits.md](TC-0016-bootstrap-array-limits.md) |
+| TC-0017 | 模块阶段诊断补行号，收口 G2 的「compile_error 全部带行号断言」 | L1 | 2026-11-17 | [TC-0017-module-diag-lines.md](TC-0017-module-diag-lines.md) |
+| TC-0018 | S1 探针：matum 产出可启动 16 位 ROM，并在 Bochs 里留下可比对证据 | L3 | 2026-11-18 | [TC-0018-rom8086-s1-probe.md](TC-0018-rom8086-s1-probe.md) |
+| TC-0019 | S2 指令覆盖：宽度细分、ROM 只读全局数组/指针、算术与位运算全通，测试脚本迁 Python | L2 | 2026-11-18 | [TC-0019-rom8086-s2-coverage.md](TC-0019-rom8086-s2-coverage.md) |
+| TC-0020 | S3a 可写 RAM 数据段：DS/SS = 0x1000、数据镜像启动拷贝、全局可写、ROM 校验和定稿 | L2 | 2026-11-18 | [TC-0020-rom8086-s3a-writable-ram.md](TC-0020-rom8086-s3a-writable-ram.md) |
+| TC-0021 | S3b 跨段访问与 ROM 例程调用：asm 段超越、远立即数、调 VGA POST 装 IVT、文本显存 | L2 | 2026-11-18 | [TC-0021-rom8086-s3b-segment-override.md](TC-0021-rom8086-s3b-segment-override.md) |
+| TC-0022 | 未定义标识符在语义阶段报错，不再发 `mtm_g_xxx` 交给汇编器 | L2 | 2026-12-10 | [TC-0022-undefined-ident-diagnostic.md](TC-0022-undefined-ident-diagnostic.md) |
+| TC-0023 | 8086 ROM 目标的数据段预算守卫（镜像 + 栈同处 64KB，超限编译期拒绝） | L2 | 2026-12-10 | [TC-0023-rom8086-data-budget-guard.md](TC-0023-rom8086-data-budget-guard.md) |
+| TC-0024 | 词法层新增 TOK_SCOPE（::），双冒号优先于单冒号 | L2 | 2026-12-11 | [TC-0024-scope-token.md](TC-0024-scope-token.md) |
+| TC-0026 | 自举前端同步支持 :: 词法与解析，双前端同口径并复验固定点 | L2 | 2026-12-11 | [TC-0026-bootstrap-scope-support.md](TC-0026-bootstrap-scope-support.md) |
+| TC-0027 | 存量源码迁移 :: 限定名（枚举变体与别名限定），不动 module 名 | L2 | 2026-12-11 | [TC-0027-migrate-qualified-names.md](TC-0027-migrate-qualified-names.md) |
+| TC-0028 | 兼容期收口：旧 . 限定名升为错误，目标态文档转正 | L2 | 2026-12-11 | [TC-0028-compat-exit.md](TC-0028-compat-exit.md) |
+| TC-0029 | T-16 ①a：matum.toml 受限清单解析与 --manifest CLI 入口 | L2 | 2026-12-11 | [TC-0029-manifest-toml-parser.md](TC-0029-manifest-toml-parser.md) |
+| TC-0030 | T-16 ①b：matum.lock v1 解析与 --lock CLI 入口 | L2 | 2026-12-11 | [TC-0030-lockfile-parser.md](TC-0030-lockfile-parser.md) |
+| TC-0031 | T-16 ①c：依赖 spec 语法校验与 --check-specs 入口 | L2 | 2026-12-11 | [TC-0031-dependency-spec-validation.md](TC-0031-dependency-spec-validation.md) |
+| TC-0032 | T-16 ①d：Package 源树摘要计算与 --checksum 入口 | L2 | 2026-12-11 | [TC-0032-tree-checksum.md](TC-0032-tree-checksum.md) |
+| TC-0033 | T-16 ①e：清单与锁文件一致性校验与 --verify-lock 入口 | L2 | 2026-12-11 | [TC-0033-manifest-lock-verify.md](TC-0033-manifest-lock-verify.md) |
+| TC-0034 | T-16 ①f：path: 依赖获取编排与 --fetch 入口 | L2 | 2026-12-11 | [TC-0034-fetch-path-orchestration.md](TC-0034-fetch-path-orchestration.md) |
+| TC-0042 | Implement multi-file Module aggregation, DAG validation, and 3-tier visibility (T-16 Slice 2) | L2 | 2026-12-15 | [TC-0042-multi-file-module-and-visibility.md](TC-0042-multi-file-module-and-visibility.md) |
+| TC-0043 | Separate per-module .obj compilation, .mtmi emission, and tatum/tatum-link multi-object linking | L2 | 2026-12-15 | [TC-0043-separate-module-obj-and-mtmi.md](TC-0043-separate-module-obj-and-mtmi.md) |
+| TC-0044 | Logical namespace decoupling, contextual use imports, and cross-module globals (T-16 Slice 3) | L2 | 2026-12-15 | [TC-0044-logical-namespace-and-use.md](TC-0044-logical-namespace-and-use.md) |
+| TC-0045 | Implement deterministic defer cleanup statement (Phase B Slice 1) | L2 | 2026-12-15 | [TC-0045-defer-deterministic-cleanup.md](TC-0045-defer-deterministic-cleanup.md) |
+| TC-0046 | Implement #[layout(auto/C/packed)] struct layouts and size_of(T) (Phase B Slice 2) | L2 | 2026-12-15 | [TC-0046-struct-layout-and-sizeof.md](TC-0046-struct-layout-and-sizeof.md) |
+| TC-0047 | Implement static_assert(cond), align_of(T), and offset_of(Struct, field) | L2 | 2026-12-15 | [TC-0047-static-assert-align-and-offset.md](TC-0047-static-assert-align-and-offset.md) |
+| TC-0048 | Implement #[must_use] attribute and wildcard discard (let _ = expr;) | L2 | 2026-12-15 | [TC-0048-must-use-and-discard.md](TC-0048-must-use-and-discard.md) |
+| TC-0049 | Implement Phase 1 bootstrap OS primitives (CLI args, file I/O, child process exec) | L2 | 2026-12-15 | [TC-0049-bootstrap-os-primitives.md](TC-0049-bootstrap-os-primitives.md) |
+| TC-0050 | Implement T-17 Phase 2 compiler/ multi-module package scaffold (diag, tokens, lexer, driver) | L2 | 2026-12-15 | [TC-0050-compiler-pkg-lexer.md](TC-0050-compiler-pkg-lexer.md) |
+| TC-0051 | Implement T-17 Phase 2 ast and parser modules in compiler/ | L2 | 2026-12-15 | [TC-0051-compiler-pkg-ast-parser.md](TC-0051-compiler-pkg-ast-parser.md) |
+| TC-0052 | Implement T-17 Phase 2 codegen_x64 module and end-to-end tatum compilation in compiler/ | L2 | 2026-12-15 | [TC-0052-compiler-pkg-codegen-x64.md](TC-0052-compiler-pkg-codegen-x64.md) |
+| TC-0053 | Implement structs, pointers, arrays, globals, externs, and defer in compiler/ codegen_x64 | L2 | 2026-12-15 | [TC-0053-compiler-pkg-structs-ptrs-defer.md](TC-0053-compiler-pkg-structs-ptrs-defer.md) |
+| TC-0054 | Implement >4 args Win64 ABI, size_of/align_of, and String primitives in compiler/ | L2 | 2026-12-15 | [TC-0054-compiler-pkg-abi-sizeof-strings.md](TC-0054-compiler-pkg-abi-sizeof-strings.md) |
+| TC-0055 | Support direct -o tatum pipeline and multi-file .obj compilation in compiler/ | L2 | 2026-12-15 | [TC-0055-compiler-pkg-multifile-direct.md](TC-0055-compiler-pkg-multifile-direct.md) |
+| TC-0056 | Achieve L2 multi-module self-compilation & fixed point for compiler/ (T-17 Phase 3) | L2 | 2026-12-15 | [TC-0056-compiler-pkg-self-compile.md](TC-0056-compiler-pkg-self-compile.md) |
+| TC-0057 | Implement enum, #[layout], #[must_use], static_assert, and radix literals in compiler/ | L2 | 2026-12-15 | [TC-0057-compiler-pkg-modern-features.md](TC-0057-compiler-pkg-modern-features.md) |
+| TC-0058 | Implement native --manifest matum.toml package compilation in compiler/ (T-17 Phase 4) | L2 | 2026-12-15 | [TC-0058-compiler-pkg-manifest-driver.md](TC-0058-compiler-pkg-manifest-driver.md) |
+| TC-0059 | Integrate L2 multi-module compiler/ bootstrap into bootstrap.ps1 (T-17 Phase 4) | L2 | 2026-12-15 | [TC-0059-bootstrap-l2-integration.md](TC-0059-bootstrap-l2-integration.md) |
+| TC-0060 | Implement #[naked] and #[interrupt] function attributes for x64 and 8086-rom (T-15 S3c / Phase C) | L2 | 2026-12-15 | [TC-0060-naked-and-interrupt.md](TC-0060-naked-and-interrupt.md) |
+| TC-0061 | Fix L2 cross-module String return type in print/println and basics gaps (B0) | L2 | 2026-12-15 | [TC-0061-l2-diag-and-basics.md](TC-0061-l2-diag-and-basics.md) |
+| TC-0062 | Implement L2 multimod DAG checks, visibility, .mtmi emit, and use namespace resolution (B1) | L2 | 2026-12-15 | [TC-0062-l2-multimod-and-use.md](TC-0062-l2-multimod-and-use.md) |
+| TC-0063 | Implement L2 asm { ... }, #[naked], and #[interrupt] in compiler/ (B2a) | L2 | 2026-12-15 | [TC-0063-l2-asm-naked-interrupt.md](TC-0063-l2-asm-naked-interrupt.md) |
+| TC-0064 | Implement L2 function overload resolution and name mangling in compiler/ (B2b) | L2 | 2026-12-15 | [TC-0064-l2-function-overloads.md](TC-0064-l2-function-overloads.md) |
+| TC-0065 | Implement L2 defer escape checks, layout target check, and offset_of (B2c) | L2 | 2026-12-15 | [TC-0065-l2-defer-and-layout.md](TC-0065-l2-defer-and-layout.md) |
+| TC-0066 | Implement L2 strings builtins (str_eq, str_slice, puts), string alias, and \u/\U UTF-8 escapes (B2d) | L2 | 2026-12-15 | [TC-0066-l2-strings-and-unicode.md](TC-0066-l2-strings-and-unicode.md) |
+| TC-0067 | Implement L2 arrays builtins (memory_*, byte_buffer_*), pointer(T)[N], and pointer arithmetic (B2e) | L2 | 2026-12-15 | [TC-0067-l2-arrays-and-pointers.md](TC-0067-l2-arrays-and-pointers.md) |
+| TC-0068 | Align L2 literal diagnostics and --tokens dump for basics suite (B2f) | L2 | 2026-12-15 | [TC-0068-l2-basics-diags-and-tokens.md](TC-0068-l2-basics-diags-and-tokens.md) |
+| TC-0079 | L2 自举编译器模块符号确定性修饰（消除跨单元重定义） | L2 | 2026-12-15 | [TC-0079-l2-module-symbol-mangling.md](TC-0079-l2-module-symbol-mangling.md) |
+| TC-0080 | L2 自举编译器静态限定名与 import 别名解析 | L2 | 2026-12-15 | [TC-0080-l2-qualified-name-resolution.md](TC-0080-l2-qualified-name-resolution.md) |
+| TC-0081 | L2 自举编译器模块编译期诊断与 parser 收口 | L2 | 2026-12-15 | [TC-0081-l2-compiletime-module-diagnostics.md](TC-0081-l2-compiletime-module-diagnostics.md) |
+| TC-0082 | L2 自举编译器移植 manifest、depspec 与 lockfile 解析校验 | L2 | 2026-12-15 | [TC-0082-l2-pkg-manifest-depspec-lockfile.md](TC-0082-l2-pkg-manifest-depspec-lockfile.md) |
+| TC-0083 | L2 自举编译器移植 sha256、checksum 与 depverify | L2 | 2026-12-15 | [TC-0083-l2-pkg-checksum-and-depverify.md](TC-0083-l2-pkg-checksum-and-depverify.md) |
+| TC-0084 | L2 自举编译器移植 fetch (path/registry/git) 与 CLI 收尾 | L2 | 2026-12-15 | [TC-0084-l2-pkg-fetch-and-cli.md](TC-0084-l2-pkg-fetch-and-cli.md) |
+| TC-0085 | L2 自举编译器 --ast 转储与 HLD 双前端对照表同步 | L2 | 2026-12-15 | [TC-0085-l2-ast-dump-and-hld-sync.md](TC-0085-l2-ast-dump-and-hld-sync.md) |
+| TC-0086 | L2 自举编译器移植 --target=8086-rom 后端与 NASM ROM 封装 | L2 | 2026-12-16 | [TC-0086-l2-backend-8086-rom.md](TC-0086-l2-backend-8086-rom.md) |
+| TC-0088 | T-18a 实现 --target=x64-freestanding 与 --no-runtime（双前端对齐） | L2 | 2026-12-16 | [TC-0088-x64-freestanding-target.md](TC-0088-x64-freestanding-target.md) |
+| TC-0089 | T-18b/c/d：Tatum 16→32→64 引导器、Matum x64 内核与命令行解释器（Bochs 验证） | L2 | 2026-12-16 | [TC-0089-x64-os-boot-kernel-and-shell.md](TC-0089-x64-os-boot-kernel-and-shell.md) |
+| TC-0090 | T-18 收口：L2 自举前端编译 x64 内核 String ABI 对齐 + tatum iretq 跨仓交接 | L2 | 2026-12-16 | [TC-0090-t18-string-abi-and-iretq-handoff.md](TC-0090-t18-string-abi-and-iretq-handoff.md) |
+| TC-0092 | T-19 ① volatile 读写内建（volatile_read / volatile_write） | L2 | 2026-12-17 | [TC-0092-t19-volatile-access-builtins.md](TC-0092-t19-volatile-access-builtins.md) |
+| TC-0093 | T-19 ① 原子操作与内存屏障内建（seq_cst 最小集） | L2 | 2026-12-17 | [TC-0093-t19-atomic-and-barrier-builtins.md](TC-0093-t19-atomic-and-barrier-builtins.md) |
+| TC-0094 | T-20a 统一异常跳板与诊断转储（#PF/#GP/#DF 寄存器/CR2 转储） | L1 | 2026-12-17 | [TC-0094-t20a-unified-exception-stub.md](TC-0094-t20a-unified-exception-stub.md) |
+| TC-0095 | T-20b 物理页帧分配器（PMM）：E820 位图分配器 + Shell mem/pmmtest 增强 | L1 | 2026-12-17 | [TC-0095-t20b-physical-memory-manager.md](TC-0095-t20b-physical-memory-manager.md) |
+| TC-0096 | T-20c ① VMM 动态映射/解映射（vmm_map_page/vmm_unmap_page + invlpg + vmmtest + Bochs #PF CR2 验收） | L1 | 2026-12-17 | [TC-0096-t20c-vmm-dynamic-mapping.md](TC-0096-t20c-vmm-dynamic-mapping.md) |
+| TC-0098 | T-19d 堆钩子契约（malloc/realloc/free 保留符号 + new/delete/String 接线 + 未提供分配器诊断，双前端同步） | L2 | 2026-12-18 | [TC-0098-t19d-heap-hook-contract.md](TC-0098-t19d-heap-hook-contract.md) |
+| TC-0101 | T-19e 泛型直接覆盖（跨编译单元实例符号确定性 + 实参无法推断负例 + L2 泛型函数单态化对齐） | L2 | 2026-12-19 | [TC-0101-t19e-generics-direct-coverage.md](TC-0101-t19e-generics-direct-coverage.md) |
+| TC-0102 | C1 第一切片——Block-Argument SSA IR 数据结构与 --ssa 观察器 | L3 | 2026-12-19 | [TC-0102-c1-block-argument-ssa-ir.md](TC-0102-c1-block-argument-ssa-ir.md) |
+| TC-0103 | C1 第二切片——irgen 直出 SSA（双发射，受控子集） | L3 | 2026-12-19 | [TC-0103-c1-irgen-direct-ssa.md](TC-0103-c1-irgen-direct-ssa.md) |
+| TC-0104 | C1 第三切片——irgen 直出 SSA（标量完备化：浮点 + 一元运算 + 类型转换） | L3 | 2026-12-19 | [TC-0104-c1-irgen-ssa-scalar.md](TC-0104-c1-irgen-ssa-scalar.md) |
+| TC-0105 | C1 第四切片——irgen 直出 SSA（控制流与指针标量流：指针 + 调用 + 循环 + 逻辑短路） | L3 | 2026-12-20 | [TC-0105-c1-irgen-ssa-control-flow.md](TC-0105-c1-irgen-ssa-control-flow.md) |
+| TC-0106 | C4 第一切片——`unsafe` 边界（显式 `unsafe` 块/函数标记 + unsafe 上下文检查，双前端同步） | L3 | 2026-12-20 | [TC-0106-c4-unsafe-boundary.md](TC-0106-c4-unsafe-boundary.md) |
+| TC-0107 | 引用类型 ref(T)/mut ref(T)、只读原始指针 pointer(immut T) 与 const 限定符 第一切片（双前端同步） | L3 | 2026-12-21 | [TC-0107-reference-types.md](TC-0107-reference-types.md) |
+| TC-0108 | 引用类型第二切片——borrow/borrow_mut 创建语法、引用解引用安全边界与重绑定语义（双前端同步） | L3 | 2026-12-21 | [TC-0108-reference-types-s2.md](TC-0108-reference-types-s2.md) |
+| TC-0109 | C1 第五切片——irgen 直出 SSA（聚合类型：数组下标 + 结构体字段 + 结构体值拷贝） | L3 | 2026-12-21 | [TC-0109-c1-irgen-ssa-aggregates.md](TC-0109-c1-irgen-ssa-aggregates.md) |
+| TC-0110 | C1 第六切片——irgen 直出 SSA（String by-value + new/delete + 原子/易变内建） | L3 | 2026-12-21 | [TC-0110-c1-irgen-ssa-string-newdelete-atomic.md](TC-0110-c1-irgen-ssa-string-newdelete-atomic.md) |
+| TC-0123 | L2 跨单元外部函数返回契约解析（无别名 import 的结构体按值返回 sret，BUG-032 前半） | L2 | 2026-12-22T07:30:00+08:00 | [TC-0123-l2-cross-unit-sret.md](TC-0123-l2-cross-unit-sret.md) |
+| TC-0124 | L2 跨单元导出泛型实例化（BUG-032 第一例） | L2 | 2026-12-22T10:05:00+08:00 | [TC-0124-l2-cross-unit-generic-inst.md](TC-0124-l2-cross-unit-generic-inst.md) |
+| TC-0126 | Result 推广 S1：带负载枚举（enum 泛型参数、变体负载与构造表达式） | L3 | 2026-12-23T10:30:00+08:00 | [TC-0126-result-s1-payload-enum.md](TC-0126-result-s1-payload-enum.md) |
+| TC-0127 | Result 推广 S2：match 模式匹配（变体解构、绑定与穷尽性检查） | L3 | 2026-12-23T14:00:00+08:00 | [TC-0127-result-s2-match.md](TC-0127-result-s2-match.md) |
+| TC-0129 | Linux C11 前端生成 x64-freestanding ELF64 目标 | L3 | 2026-12-23 | [TC-0129-linux-x64-freestanding.md](TC-0129-linux-x64-freestanding.md) |
+| TC-0130 | Linux L1/L2 自举默认使用 Tatum 原生语法 | L2 | 2026-12-23 | [TC-0130-linux-tatum-native-bootstrap.md](TC-0130-linux-tatum-native-bootstrap.md) |
+| TC-0131 | Result 推广 S4：core 层迁移与错误码枚举化 | L3 | 2026-12-23 | [TC-0131-result-s4-core-migration.md](TC-0131-result-s4-core-migration.md) |
+| TC-0132 | T-16 ④：三层标准库命名空间分离（core/alloc/std） | L2 | 2026-12-24 | [TC-0132-t16-4-stdlib-namespace-separation.md](TC-0132-t16-4-stdlib-namespace-separation.md) |
+| TC-0133 | memory.mtm L1 堆原语拆分至 alloc.heap 预置模块 | L2 | 2026-12-24 | [TC-0133-memory-l1-heap-split.md](TC-0133-memory-l1-heap-split.md) |
+| TC-0134 | T-16 ④ 分层编译门禁（x64-freestanding 拒绝 std 层）与 I-06 用例 | L2 | 2026-12-24 | [TC-0134-freestanding-layer-gate.md](TC-0134-freestanding-layer-gate.md) |
+| TC-0135 | BUG-043 第一刀：L2 跨模块泛型模板传递可见性（预置/传递导入） | L2 | 2026-12-24 | [TC-0135-l2-generic-template-transitive.md](TC-0135-l2-generic-template-transitive.md) |
+| TC-0137 | 依赖求解器（候选枚举 + 三层算法）与 `--resolve` 只读输出（ADR-0042 D3–D7） | L2 | 2026-12-24 | [TC-0137-dep-resolver-and-resolve-cli.md](TC-0137-dep-resolver-and-resolve-cli.md) |
+| TC-0142 | Phase 1 SemVer 规范正确性与 ADR-0042 D8 候选诊断（SL-01～SL-04） | L2 | 2026-12-25 | [TC-0142-semver-validity-and-diagnostics.md](TC-0142-semver-validity-and-diagnostics.md) |
+| TC-0143 | Phase 2 求解器与锁写入稳健性（SL-05～SL-07） | L2 | 2026-12-25 | [TC-0143-resolver-robustness.md](TC-0143-resolver-robustness.md) |
+| TC-0144 | Phase 3 边界与持久化硬化（SL-09～SL-12） | L2 | 2026-12-25 | [TC-0144-boundary-and-durability-hardening.md](TC-0144-boundary-and-durability-hardening.md) |
+| TC-0145 | 修复 BUG-046 depclosure/resolve 版本串静默截断 | L2 | 2026-12-25 | [TC-0145-fix-bug046-version-truncation.md](TC-0145-fix-bug046-version-truncation.md) |
+| TC-0146 | 收口 BUG-046 同源截断点（depclosure / resolve / fetch 标识、源键与路径拼接） | L2 | 2026-12-25 | [TC-0146-same-source-truncation-sites.md](TC-0146-same-source-truncation-sites.md) |
+| TC-0147 | 修复 BUG-047：main.c 的 registry 根来源与配置读取改为检长诊断 | L2 | 2026-12-25 | [TC-0147-fix-bug047-registry-root-truncation.md](TC-0147-fix-bug047-registry-root-truncation.md) |
+| TC-0148 | 修复 BUG-048：main.c 的库路径、配置路径与锁/运行时路径改为检长诊断 | L2 | 2026-12-25 | [TC-0148-fix-bug048-main-path-truncation.md](TC-0148-fix-bug048-main-path-truncation.md) |
+| TC-0149 | 修复 BUG-049：main.c 构建产物输出路径与派生默认名改为检长诊断 | L2 | 2026-12-25 | [TC-0149-fix-bug049-main-output-path-buffers.md](TC-0149-fix-bug049-main-output-path-buffers.md) |
+| TC-0150 | 修复 BUG-050：平台层默认产物名与内部路径拼接改为检长诊断 | L2 | 2026-12-25 | [TC-0150-fix-bug050-platform-path-truncation.md](TC-0150-fix-bug050-platform-path-truncation.md) |
+| TC-0151 | 方案 A：main.c 的 OS 路径失败点追加 Windows MAX_PATH 提示（BUG-051） | L2 | 2026-12-25 | [TC-0151-windows-max-path-failure-hint.md](TC-0151-windows-max-path-failure-hint.md) |
+| TC-0152 | T1a：core.memory 零堆 UTF-8 原语集（标量负载部分） | L2 | 2026-12-25 | [TC-0152-t1a-core-zero-heap-utf8-primitives.md](TC-0152-t1a-core-zero-heap-utf8-primitives.md) |
+| TC-0153 | T0 ①：带负载枚举的聚合负载（构造复制、match 绑定/聚合臂结果、? 传播） | L2 | 2026-12-25 | [TC-0153-aggregate-payload-match-and-qmark.md](TC-0153-aggregate-payload-match-and-qmark.md) |
+| TC-0154 | T1b：core.memory 落地零堆 str_slice_checked | L2 | 2026-12-25 | [TC-0154-t1b-str-slice-checked.md](TC-0154-t1b-str-slice-checked.md) |
+| TC-0155 | T2：CStr 双向转换 API 与 alloc 层 CString | L2 | 2026-12-25 | [TC-0155-t2-cstr-cstring-compat.md](TC-0155-t2-cstr-cstring-compat.md) |
+| TC-0156 | 修复 BUG-056：C11 跨模块预注册导入结构体（泛型类型实参） | L2 | 2026-12-25 | [TC-0156-bug056-imported-struct-type-args.md](TC-0156-bug056-imported-struct-type-args.md) |
+| TC-0157 | 修复 BUG-054：C11 带负载枚举按值作函数参数丢负载 | L2 | 2026-12-25 | [TC-0157-bug054-payload-enum-by-value-param.md](TC-0157-bug054-payload-enum-by-value-param.md) |
+| TC-0158 | 修复 BUG-055：L2 expr_type_tag 对 dereference 误判为指针类型 | L2 | 2026-12-25 | [TC-0158-bug055-l2-deref-type-tag.md](TC-0158-bug055-l2-deref-type-tag.md) |
+| TC-0159 | 修复 BUG-057：L2 带负载枚举按值实参物化与按值参数整块复制缺口 | L2 | 2026-12-25 | [TC-0159-bug057-l2-payload-enum-by-value.md](TC-0159-bug057-l2-payload-enum-by-value.md) |
+| TC-0160 | T0②：core 层 Option(T) 与泛型 Slice(T) 共存落地及 L2 嵌套泛型类型实参 | L2 | 2026-12-25 | [TC-0160-t0b-core-option-generic-slice.md](TC-0160-t0b-core-option-generic-slice.md) |
+| TC-0161 | T0③ 落地 #[packed] / #[align(N)] 与裸 struct 默认布局统一，并批准 ADR-0047 | L2 | 2026-12-25 | [TC-0161-packed-align-default-layout.md](TC-0161-packed-align-default-layout.md) |
+| TC-0162 | 落地 extern let 外部数据符号声明（ADR-0047 S1+S4 同卡双前端） | L2 | 2026-12-25 | [TC-0162-extern-let-dual-frontend.md](TC-0162-extern-let-dual-frontend.md) |
+| TC-0163 | 修复 BUG-065：L2 结构体字段注册与共享字段/名字池固定上限改按需扩容 | L2 | 2026-12-25 | [TC-0163-struct-field-pool-growth.md](TC-0163-struct-field-pool-growth.md) |
+| TC-0165 | 修复 BUG-066：L2 expr_agg_ref 未识别模块限定枚举变体常量 | L2 | 2026-12-26 | [TC-0165-bug066-l2-qualified-enum-variant-payload.md](TC-0165-bug066-l2-qualified-enum-variant-payload.md) |
+
+### Completed（2）
+
+| Card | Title | Level | Created | Location |
+| --- | --- | --- | --- | --- |
+| TC-0015 | 内联汇编改用 tatum 语法子集（T-14） | L2 | 2026-11-17T18:40:00+08:00 | [TC-0015-inline-asm-tatum.md](TC-0015-inline-asm-tatum.md) |
+| TC-0091 | 用 tatum TC-378 原生 iretq 替换 isr.asm 硬编码 | L1 | 2026-12-17 | [TC-0091-isr-native-iretq.md](TC-0091-isr-native-iretq.md) |
+
+### Abandoned（1）
+
+| Card | Title | Level | Created | Location |
+| --- | --- | --- | --- | --- |
+| TC-0100 | T-20c ② 内核堆分配器（malloc/realloc/free 对接堆钩子 + heaptest + Bochs new/delete 验收） | L1 | 2026-12-18 | [TC-0100-t20c-kernel-heap.md](TC-0100-t20c-kernel-heap.md) |
+
+### Approved（1）
+
+| Card | Title | Level | Created | Location |
+| --- | --- | --- | --- | --- |
+| TC-0164 | TC-0164 i128/u128 整数类型支持（ADR-0050 Proposed） | - | - | [TC-0164-i128-u128.md](TC-0164-i128-u128.md) |
+
+### Ready（1）
+
+| Card | Title | Level | Created | Location |
+| --- | --- | --- | --- | --- |
+| TC-0087 | M6 长期开发计划：Matum + Tatum x64 裸机引导与命令行操作系统（Bochs 验证） | L2 | 2026-12-16 | [TC-0087-x64-freestanding-os-plan.md](TC-0087-x64-freestanding-os-plan.md) |
+
+### Unknown（19）
+
+| Card | Title | Level | Created | Location |
+| --- | --- | --- | --- | --- |
+| TC-0036 | TC-0036 git: 依赖获取分支实现 | - | - | [TC-0036-git-fetch.md](TC-0036-git-fetch.md) |
+| TC-0037 | TC-0037 I-12 平台抽象收口（消除非 platform/ 处的 `#ifdef _WIN32`） | - | - | [TC-0037-platform-abstraction-i12.md](TC-0037-platform-abstraction-i12.md) |
+| TC-0038 | TC-0038 Win32 原生入口与 GetCommandLineA 参数解析 | - | - | [TC-0038-win32-native-entry-and-cmdline.md](TC-0038-win32-native-entry-and-cmdline.md) |
+| TC-0039 | TC-0039 I/O 原语改用 kernel32（WriteFile / ReadFile） | - | - | [TC-0039-kernel32-io-primitives.md](TC-0039-kernel32-io-primitives.md) |
+| TC-0040 | TC-0040 接入 Tatum + tatum-link 实现自举闭环 | - | - | [TC-0040-tatum-bootstrap-toolchain.md](TC-0040-tatum-bootstrap-toolchain.md) |
+| TC-0041 | TC-0041 堆分配与内存原语全量脱敏（阶段 3） | - | - | [TC-0041-crt-free-heap-and-memory.md](TC-0041-crt-free-heap-and-memory.md) |
+| TC-0069 | TC-0069 — L2 `io` 内置函数与整数/枚举转换内置函数 | - | - | [TC-0069-l2-io-and-int-casts.md](TC-0069-l2-io-and-int-casts.md) |
+| TC-0070 | TC-0070 — L2 无符号整数运算语义与结构体值拷贝 | - | - | [TC-0070-l2-unsigned-ops-and-struct-copy.md](TC-0070-l2-unsigned-ops-and-struct-copy.md) |
+| TC-0071 | TC-0071 — L2 库搜索路径（`-L`/`MATUM_LIB_PATH`/`--config`）与 `import` 解析 | - | - | [TC-0071-l2-libpath-and-imports.md](TC-0071-l2-libpath-and-imports.md) |
+| TC-0072 | TC-0072 — L2 结构体按值传参/返回 ABI 与形实参类型校验 | - | - | [TC-0072-l2-struct-by-value.md](TC-0072-l2-struct-by-value.md) |
+| TC-0073 | TC-0073 — L2 `f32`/`f64` 浮点字面量、SSE2 运算、隐式/显式转换与格式化输出 | - | - | [TC-0073-l2-floats.md](TC-0073-l2-floats.md) |
+| TC-0074 | TC-0074 — L2 文件 I/O 原语（`__file_*`）对齐与 `sys_exec` 套件通过 | - | - | [TC-0074-l2-file-intrinsics-and-sys-exec.md](TC-0074-l2-file-intrinsics-and-sys-exec.md) |
+| TC-0075 | TC-0075 — L2 `class` 面向对象（单继承、`new`/`delete`、方法分发与 `#[must_use]`）对齐 | - | - | [TC-0075-l2-class-and-must-use.md](TC-0075-l2-class-and-must-use.md) |
+| TC-0076 | TC-0076 — L2 `memory` 内存管理内核与容器库（`memory.mtm`/`buffer.mtm`）对齐 | - | - | [TC-0076-l2-memory-and-buffer.md](TC-0076-l2-memory-and-buffer.md) |
+| TC-0077 | TC-0077 — L2 规模上限扩容与 Windows 大栈帧逐页探测（`limits` 5/5 对齐） | - | - | [TC-0077-l2-limits-and-stack-probe.md](TC-0077-l2-limits-and-stack-probe.md) |
+| TC-0078 | TC-0078 — L2 `modules` 模块系统（`import ... as`、限定名、可见性与诊断）对齐 | - | - | [TC-0078-l2-modules-alignment.md](TC-0078-l2-modules-alignment.md) |
+| TC-0099 | TC-0099 T-19 单态化泛型（`type` 参数化类型别名 + 泛型函数 + `__T<hash>` 符号名编码，双前端同步） | - | - | [TC-0099-t19-monomorphized-generics.md](TC-0099-t19-monomorphized-generics.md) |
+| TC-0138 | --- | - | - | [TC-0138-resolve-closure.md](TC-0138-resolve-closure.md) |
+| TC-0140 | TC-0140 Atalanta 静态用户代码 | - | - | [TC-0140-atalanta-static-user-code.md](TC-0140-atalanta-static-user-code.md) |

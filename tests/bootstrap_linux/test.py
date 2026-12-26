@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 import subprocess
+import sys
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-BOOTSTRAP = ROOT / "bootstrap.sh"
+BOOTSTRAP = ROOT / "tools" / "bootstrap.py"
 BOOT_DIR = ROOT / "bootstrap"
 
 
 def run_bootstrap(*args: str) -> str:
     result = subprocess.run(
-        [str(BOOTSTRAP), "--mode", "all", *args],
+        [sys.executable, str(BOOTSTRAP), "--mode", "all", *args],
         cwd=ROOT,
         capture_output=True,
         text=True,

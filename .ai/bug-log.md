@@ -1205,13 +1205,22 @@
 - **状态**：`Fixed`（2026-12-26，TC-0165：`expr_agg_ref` 补 `base.kind == AST_FIELD` 分支，核对枚举短名与变体名后返回 `AGG_ENUM_BASE() + ei`；L2 `allocator` **17/17 PASS**，L2 12 模块固定点一致，L2 全量 **513/554** Failed **41**（较基线 42 减少 `allocator/test_alloc_layer_vec` 且新增 0），C11 `verify.ps1` **693/693** `VERIFY OK`）。
 - **关联**：`TC-0165`、`ADR-0034`、`ADR-0048`、`FR-34`
 
+### BUG-067 L2 编译器（`l2_stage3.exe`）并发调用时存在临时文件路径竞态
+
+- **发现时间**：2026-12-26T14:23:26+08:00
+- **位置**：`compiler/src/driver.mtm`（临时 `.asm`/`.obj` 路径命名未按进程 PID 隔离）
+- **现象**：`python tools/test.py --compiler bootstrap/l2_stage3.exe` 以默认 6 路并发运行时，偶发 `os_primitives/atomic_basic`（`error: tatum assemble failed / 系统找不到指定的路径`）和 `generics/test_generic_id`（exit=1）失败；单并发（`-j 1`）复验两套件均 100% 通过（`os_primitives` 24/24、`generics` 51/51）。
+- **判定**：代码缺陷（L2 驱动层缺少与 C11 `win_masm.c` 同等的进程级临时目录隔离）。
+- **缓解**：`tools/verify.py --bootstrap` 的 L2 复验默认传 `-j 1`，避免并发假红；后续单开任务卡为 `compiler/src/driver.mtm` 补齐 PID/随机数隔离。
+- **状态**：`Open`
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
+| `Open` | BUG-067 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

@@ -285,30 +285,16 @@ def _build_and_test(
     print(f"<== {cfg} build finished in {elapsed}s: {compiler_path}")
 
     if args.test:
-        if sys.platform == "win32":
-            powershell = shutil.which("pwsh") or shutil.which("powershell.exe")
-            if not powershell:
-                print("Error: pwsh/powershell.exe not found for test.ps1.", file=sys.stderr)
-                sys.exit(1)
-            test_cmd = [
-                powershell,
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                str(REPO_ROOT / "test.ps1"),
-                "-Compiler",
-                str(compiler_path),
-            ]
-            print(f"==> test.ps1 -Compiler {compiler_path}")
-            t1 = time.monotonic()
-            _run(test_cmd, env)
-            print(f"<== {cfg} tests finished in {int(time.monotonic() - t1)}s")
-        else:
-            print(
-                f"Note: --test on {sys.platform} is not wired yet; built {compiler_path}",
-                file=sys.stderr,
-            )
+        test_cmd = [
+            sys.executable,
+            str(REPO_ROOT / "tools" / "test.py"),
+            "--compiler",
+            str(compiler_path),
+        ]
+        print(f"==> tools/test.py --compiler {compiler_path}")
+        t1 = time.monotonic()
+        _run(test_cmd, env)
+        print(f"<== {cfg} tests finished in {int(time.monotonic() - t1)}s")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -354,7 +340,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--test",
         action="store_true",
-        help="Run test.ps1 after building each configuration (Windows).",
+        help="Run tools/test.py after building each configuration.",
     )
     args = parser.parse_args(argv)
 

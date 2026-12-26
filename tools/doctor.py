@@ -186,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     if comp:
         add("matumc", "OK", False, f"{comp} (via {comp_src})")
     else:
-        add("matumc", "WARN", False, "not built yet", "python tools/build.py  or  .\\build.ps1 -SkipTest")
+        add("matumc", "WARN", False, "not built yet", "python tools/build.py")
 
     # 8. tatum & tatum-link (+ COFF64 long-symbol probe on Windows)
     tatum, tatum_src = ec.resolve_tatum(local_cfg=local_cfg, env=clean_env)

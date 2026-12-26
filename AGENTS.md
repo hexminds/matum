@@ -1,7 +1,7 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.8
+version: 0.9
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -26,7 +26,7 @@ source_of_truth: true
 4. **不扩大范围**。只做任务卡（`.ai/task-cards/`）写明的改动。顺手发现的问题记账（`.ai/bug-log.md`），不当场改。
 5. **不越级升版**。受控文档正文改动必须 `version` +0.1 且与本次提交同批；一次提交不许连升两级；只改正文不升版 = 门禁失败。
 6. **不让 IR 泄漏方言**。`src/ir/` 只产平台无关三地址码，出现 `rax` / `xmm0` / `dword ptr` / `.intel_syntax` 等即架构破损。`tools/check_docs.py` 会扫。
-7. **不跳过门禁**。不用 `--no-verify`，不手改 `results.json`，不绕过 `verify.ps1`。门禁报错就修根因。
+7. **不跳过门禁**。不用 `--no-verify`，不手改 `results.json`，不绕过 `tools/verify.py`。门禁报错就修根因。
 8. **不按进程名杀进程**。停自己启动的东西用 PID / 任务 id，禁止 `taskkill /IM`、`pkill -f` 这类批量终止（会误杀用户正在用的程序）。
 9. **不在未授权时提交**。`git commit` / `git push` / 建分支 / 建仓库，动手前必须有用户的明确许可。默认只改工作区。
 10. **不留悬空引用**。新增文档要登记进 `docs/00-index.md`；新增 ID（FR/NFR/RISK/T/ADR）要能被追踪矩阵找到；删除或改名要同步全部引用。
@@ -56,7 +56,7 @@ source_of_truth: true
 
 1. **读上下文**：`docs/00-index.md` → 与本任务相关的编号文档 → 相关 ADR → 相关模块源码与测试。
 2. **定级别**：按 §6 判定 L0/L1/L2/L3。判不准就按高一级处理。
-3. **拿任务卡**：L2/L3 必须有 `.ai/task-cards/TC-XXXX-*.md`，卡里写明白名单文件。没有卡先写卡（模板见 `docs/process/task-card.md`）。
+3. **拿任务卡与设计前置**：黄区及以上（含 L2/L3）必须先有 `.ai/task-cards/TC-XXXX-*.md` 且**在写实现代码前写清五要素设计方案**（改动点与文件、技术取向、兼容性与影响面、至少一条被否决方案及理由、验证方式与期望值来源），缺一项即视为没有方案，不得写实现代码（模板见 `docs/process/task-card.md`）。
 4. **列影响面**：要改的源文件、测试文件、文档文件；要新增/失效的 ID。
 5. **定验收**：每条验收标准必须是可判定的——能映射到具体用例、具体命令输出或具体文档条目。写不出可判定标准 = 需求没想清楚，回去问。
 6. **查歧义**：影响架构、不变量、公开契约的歧义，先问用户，不猜。
@@ -90,7 +90,7 @@ source_of_truth: true
   - 写入全局状态（如 `diag`）的字节切片必须值拷贝，禁止保存 `cg.src` 等临时源缓冲指针；
   - 往共享表新增枚举值/标志位（如 `sym_kind`）必须全仓 `grep` 全部读取点并显式过滤；
   - 跨模块合并的模板表禁止裸按名字返回首个命中，查找须带可见性谓词；
-  - 改动 `compiler/src/*.mtm` 后收口必跑 `.\verify.ps1 -Bootstrap`（一键完成文档门禁 + C11 全量 + L2 12 模块固定点 + L2 全量 0 Failed 复验；`.\verify.ps1` 默认只跑 C11）。
+  - 改动 `compiler/src/*.mtm` 后收口必跑 `python tools/verify.py --bootstrap`（一键完成文档/协作门禁 + C11 全量 + L2 12 模块固定点 + L2 全量 0 Failed 复验；`python tools/verify.py` 默认只跑 C11）。
 
 ---
 
@@ -109,15 +109,15 @@ source_of_truth: true
 
 ## 6. 权限三级与变更分级
 
-### 6.1 权限
+### 6.1 权限（绿 / 黄 / 红三区）
 
-| 级别 | 允许的动作 | 是否需要用户批准 |
+| 级别 | 可自主 | 必须先获得确认 |
 | --- | --- | --- |
-| **只读** | 读文件、跑 `--help`、跑只读的检查脚本 | 否 |
-| **工作区写** | 改 `src/` `tests/` `docs/` `.ai/` `tools/`，跑构建与测试 | 否（默认授权范围） |
-| **版本控制写** | `git add/commit/branch/push`、建仓库、删分支 | **必须**先获批 |
+| 🟢 **绿区** | 读文件、跑体检与测试、补测试、改文档措辞与格式 | — |
+| 🟡 **黄区** | 在已批准任务卡白名单内改 `src/` `compiler/` `tests/` `docs/` `.ai/` `tools/` 并构建测试 | **事前确认任务卡与五要素设计方案**；任务范围或验收标准变更 |
+| 🔴 **红区** | 仅可起草草稿 | 改不变量或本文件红线、改公开契约/CLI/IR、删除受控文档、`git add/commit/branch/push` 等版本控制写操作 |
 
-工作区写权限**不包含**：删目录、批量改名、改 `.gitignore` 之外的文件、动 `platform/` 下的许可文件。
+判断不清按高一级处理。红区动作无论是否已在计划中，都要先获用户明确许可。工作区写权限不包含删目录、改 `platform/` 下的许可文件。
 
 ### 6.2 变更分级
 
@@ -152,84 +152,81 @@ source_of_truth: true
 | 接下来做什么、做到哪了 | `docs/plan/roadmap.md`、`docs/plan/status.md` |
 | 有哪些风险、缓解到哪一步 | `docs/plan/risks.md` |
 | 流程怎么走（工作流/门禁/分层测试/交接…） | `docs/process/dev-test-playbook.md`、`docs/process/*.md` |
-| 本次任务的授权边界 | `.ai/task-cards/TC-XXXX-*.md` |
+| 本次任务的授权边界与五要素方案 | `.ai/task-cards/TC-XXXX-*.md`（索引 `.ai/task-cards/INDEX.md`） |
 | 历史 Bug 与结论 | `.ai/bug-log.md` |
-| 上次干到哪、下次从哪接 | `.ai/sessions/` 最新一篇 |
+| 跨 AI 排障速查索引 | `.ai/handoff-practices.md` |
+| 上次干到哪、下次从哪接 | `.ai/sessions/` 最新一篇（索引 `.ai/sessions/INDEX.md`） |
 | 外部资料出处 | `docs/reference/sources.md` |
 
 **运行数字不在文档里。** 用例数、通过率、行数、耗时一律现跑现取；文档只写「怎么跑」和「判定标准」。
 
 ---
 
-## 8. 构建与验证
+## 8. 构建与验证（纯 Python 跨平台入口）
 
 ### 8.1 环境
 
-无需手动初始化终端环境变量：`python tools/build.py`、`python tools/verify.py`、`.\build.ps1`、`.\bootstrap.ps1` 均通过 `vswhere.exe` + `Launch-VsDevShell.ps1` 自动加载 MSVC 与 Windows SDK，并自动探测兄弟仓 `tatum` / `tatum-link` 与 `MATUM_LIB_PATH`。首次克隆建议先跑一次体检：
+无需手动初始化终端环境变量：`python tools/build.py`、`python tools/bootstrap.py`、`python tools/verify.py` 均通过 `vswhere.exe` + `Launch-VsDevShell.ps1` 自动加载 MSVC 与 Windows SDK，并经 `tools/env_config.py` 自动探测兄弟仓 `tatum` / `tatum-link` 与 `MATUM_LIB_PATH`。首次克隆建议先跑一次体检与钩子初始化：
 
-```powershell
+```sh
+python tools/setup_hooks.py
 python tools/doctor.py
 ```
 
-要求：MSVC 14.51（VS 18）、Windows SDK 10.0.26100、CMake 4.3.1、Ninja、Python 3.13、Node 22。
-版本表与坑见 `docs/09-operations.md`。
+要求：MSVC 14.51（VS 18）、Windows SDK 10.0.26100、CMake 4.3.1、Ninja、Python 3.13。版本表与坑见 `docs/09-operations.md`。
 
-### 8.2 构建
+### 8.2 构建与自举
 
-```powershell
-.\build.ps1              # 增量构建 + 跑测试
-.\build.ps1 -SkipTest    # 只构建
-.\build.ps1 -Clean       # 清空 build/ 后重建
+```sh
+python tools/build.py                  # Debug 增量构建（build/debug/matumc）
+python tools/build.py -c release       # Release 增量构建（build/release/matumc）
+python tools/build.py --clean          # 清空目标构建目录后重建
+python tools/bootstrap.py --mode l2    # L2 12 模块自举固定点验证
+python tools/bootstrap.py --mode all   # L1 + L2 自举固定点验证
 ```
-
-`build/` 里残留旧绝对路径会报 `CMakeCache.txt is different than the directory`——这是仓库搬家的后遗症，删 `build/` 重建即可（见 `docs/09-operations.md` 已知坑表）。
 
 ### 8.3 测试
 
-```powershell
-.\test.ps1 -Category arrays -NoReport   # 迭代中单套件快测（跳过二次 IR dump）
-.\test.ps1 -Fast -NoReport              # 迭代中快速回归（跳过 compiler_pkg/limits/rom8086/x64_os）
-.\test.ps1                              # 全量并发测试（默认委托 tools/test.py 6 路并发）
-python tools/test.py --fast             # 跨平台直跑并发测试（支持 -c/-j/--report/--compiler）
+```sh
+python tools/test.py -c arrays         # T1：迭代中单套件快测
+python tools/test.py --fast            # T2：迭代中快速回归（跳过 compiler_pkg/limits/rom8086/x64_os）
+python tools/test.py                   # T3：全量并发测试（6 路并发，默认不生成报告）
+python tools/test.py --report          # 全量并发测试并生成 results.json + report.html
 ```
 
-产物（仅传 `-Report` / `--report` 或未带 `-NoReport` 时生成）：`tests/test_reports/results.json`、`tests/test_reports/report.html`。
-退出码：全部通过 `0`，有失败 `1`——不要用「输出里有 PASS 字样」代替退出码判断。
-套件契约与四档分层策略见 `docs/process/tdd-policy.md` 与 `docs/process/dev-test-playbook.md`。
+退出码：全部通过 `0`，有失败 `1`——不要用「输出里有 PASS 字样」代替退出码判断。套件契约与四档分层策略见 `docs/process/tdd-policy.md` 与 `docs/process/dev-test-playbook.md`。
 
-### 8.4 统一验证入口
+### 8.4 统一验证入口（`tools/verify.py`）
 
-```powershell
-.\verify.ps1              # 普通代码收口：文档门禁 + 构建 + 并发全量测试（默认 -NoReport，单卡只跑一次）
-.\verify.ps1 -Bootstrap   # 双前端/L2 收口：含 L2 12 模块固定点 + L2 全量 0 Failed 复验
-.\verify.ps1 -Fast        # 迭代快测：文档门禁 + 构建 + 快速回归（收口仍须跑完整 verify.ps1）
-.\verify.ps1 -Report      # 全量验证并额外生成 results.json + report.html
-.\verify.ps1 -DocsOnly    # 纯文档改动：仅文档门禁（检测到代码改动会中止）
-.\verify.ps1 -NoTests     # 文档门禁 + 构建，不跑测试
-.\verify.ps1 -Staged      # 只校验已暂存内容（pre-commit 同款）
+```sh
+python tools/verify.py --docs-only            # T0：纯文档/协作门禁（检测到代码改动会中止）
+python tools/verify.py --category arrays      # T1：文档门禁 + 构建 + 单套件 TDD 快测
+python tools/verify.py --fast                 # T2：文档门禁 + 构建 + 快速回归
+python tools/verify.py                        # T3：普通代码收口（文档/协作门禁 + 构建 + C11 全量并发）
+python tools/verify.py --bootstrap            # T4：双前端/L2 收口（T3 + L2 12 模块固定点 + L2 全量 0 Failed）
+python tools/verify.py --report               # 全量验证并额外生成 results.json + report.html
+python tools/verify.py --no-tests             # 文档门禁 + 构建，不跑测试
+python tools/verify.py --staged               # 只校验已暂存内容
 ```
 
-它是交付前的**唯一**判定标准。四项全绿才算完成：
+它是交付前的**唯一**判定标准。全项绿才算完成：
 
 ```
-check_docs.py  →  doc_version.py --check  →  gen_docs_site.py --check  →  build + test
+check_docs.py → doc_version.py --check → gen_ai_index.py --check → check_context_budget.py → gen_docs_site.py --check → build + test [→ bootstrap]
 ```
 
 ### 8.5 工具脚本
 
 | 脚本 | 作用 |
 | --- | --- |
-| `python tools/check_docs.py` | 8 条文档规则；`--selftest` 注入已知错误验证规则有效性 |
-| `python tools/doc_version.py --check` | 版本锁：正文改动必须升版、不许连升两级、新文档必须 0.1 |
-| `python tools/doc_version.py --bump <files>` | 批量升版（+0.1） |
-| `python tools/gen_docs_site.py` | Markdown → `docs/site/`（不入库）；`--check` 比对产物 |
+| `python tools/doctor.py` | 零副作用环境体检与上游 `tatum` 能力探针 |
+| `python tools/check_docs.py` | 文档规则校验；`--selftest` 验证规则有效性 |
+| `python tools/doc_version.py --check` | 版本锁：正文改动必须 `+0.1`、禁连升两级、新文档必须 `0.1` |
+| `python tools/doc_version.py --bump <files>` | 批量升版（`+0.1`） |
+| `python tools/gen_ai_index.py [--check]` | 生成/校验 `.ai/sessions/INDEX.md` 与 `.ai/task-cards/INDEX.md` |
+| `python tools/check_context_budget.py` | AI 启动与记录体积预算门禁 |
+| `python tools/gen_docs_site.py [--check]` | Markdown → `docs/site/`（不入库） |
 | `python tools/notify.py --type <done\|attention\|fail>` | 提示音；`--dry-run` 只看不发 |
-
-首次克隆后必须执行一次，否则钩子不生效：
-
-```powershell
-git config core.hooksPath .githooks
-```
 
 ---
 
@@ -286,7 +283,7 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 - `scope`：`ir` `backend` `parser` `lexer` `platform` `tests` `docs` `tools` `build`
 - **编号锚点必须保留**：`TC-xxxx` / `ADR-xxxx` / `FR-xx` / `RISK-xx` / `BUG-xxx`。丢了锚点，追溯链就断了。
 - 一次提交只做一件事。文档升版与代码改动可以同批（版本锁要求），但无关改动不许混进来。
-- 提交前必须 `.\verify.ps1` 全绿，并把实际输出贴进交付说明。
+- 提交前必须 `python tools/verify.py` 全绿，并把实际输出贴进交付说明。
 - 主分支固定 `master`。本仓库无远端、无 CI，分支策略见 `docs/process/branching-strategy.md`。
 
 ---
@@ -324,9 +321,11 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 
 逐项打勾，任何一项打不上就别说「完成」：
 
-- [ ] `.\verify.ps1` 全绿（贴实际输出，不贴「预期」）
+- [ ] `python tools/verify.py`（改动 L2 时加 `--bootstrap`）全绿（贴实际输出，不贴「预期」）
 - [ ] 新增/修改用例与需求编号一一对应
 - [ ] 受控文档已按 §9.1 升版，`doc_version.py --check` 通过
+- [ ] `.ai/sessions/INDEX.md` 与 `.ai/task-cards/INDEX.md` 已通过 `python tools/gen_ai_index.py` 更新
+- [ ] 新学到的可复用排障要点已补入 `.ai/handoff-practices.md`（无则写明）
 - [ ] 新文档已登记进 `docs/00-index.md`
 - [ ] 触及架构决策的，有对应 ADR 且状态正确
 - [ ] `docs/07-traceability.md` 已同步（若需求/用例变化）
