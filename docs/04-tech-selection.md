@@ -1,7 +1,7 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -45,7 +45,7 @@ source_of_truth: true
 | Windows SDK | 10.0.26100 实测 | `rc`/`mt`、链接库 | CMake 配置失败、链接缺库 |
 | CMake | ≥ 3.21（本机 4.3.1-msvc1） | 构建 `matumc.exe` | 只能手工调用 `cl` |
 | PowerShell | 5.1 或 7+ | `build.ps1`/`test.ps1`/`verify.ps1` | 无法构建与测试 |
-| Python | ≥ 3.8（本机 3.13） | 文档门禁与站点生成 | 文档门禁不可用（构建与测试不受影响） |
+| Python | ≥ 3.10（本机 3.13 Win / 3.10.0 macOS） | 构建、测试、自举与文档门禁（全部 `tools/*.py` 入口） | 任一 Python 工具入口均不可用（`tools/*.py` 用 PEP 604 `X \| None`，<3.10 import 即崩；详见 [process/build-environment-requirements.md](./process/build-environment-requirements.md) §2） |
 | Node.js | ≥ 18（本机 22） | `tests/scripts/gen_html.js` 生成测试报告 | 测试仍跑，只是不产 HTML 报告 |
 
 ## 4. 依赖清单

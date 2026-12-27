@@ -21,15 +21,17 @@ for candidate in python python3 py; do
     fi
     # Skip Windows python3.exe App Execution Alias which passes `command -v`
     # but fails silently when invoked non-interactively.
-    if "$candidate" -c 'import sys' >/dev/null 2>&1; then
+    # Require >=3.10: tools/*.py use PEP 604 `X | None` annotations (3.10+);
+    # py2.7 and py3.8/3.9 fail at import time. See docs/process/build-environment-requirements.md §2.
+    if "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
         PY="$candidate"
         break
     fi
 done
 
 if [ -z "$PY" ]; then
-    echo "[pre-commit] 未找到 Python，无法运行文档与协作门禁。" >&2
-    echo "[pre-commit] 安装 Python 3.8+ 后重试（见 docs/04-tech-selection.md §3）。" >&2
+    echo "[pre-commit] 未找到 Python 3.10+，无法运行文档与协作门禁。" >&2
+    echo "[pre-commit] 安装 Python 3.10+ 后重试（见 docs/process/build-environment-requirements.md §2）。" >&2
     exit 1
 fi
 

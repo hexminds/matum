@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.24
+version: 0.25
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-28
@@ -24,7 +24,7 @@ source_of_truth: true
 | CMake | ≥ 3.21（本机 4.3.1-msvc1） | `cmake --version` |
 | Ninja | 构建默认生成器；缺失时回退 VS 生成器（可能触发 MSBuild 的环境变量重复键问题） | `ninja --version` |
 | PowerShell | Windows 端仅 `tools/build.py` 探测 VS 环境时经 `Launch-VsDevShell.ps1` 使用；测试框架与全部 46 套件已纯 Python 3 化（TC-0182），不再依赖 `pwsh` | — |
-| Python | ≥ 3.10（构建、测试、自举与文档门禁统一使用纯 Python 3 标准库） | `python --version` |
+| Python | ≥ 3.10（Win/Linux/macOS 三平台一致；构建、测试、自举与文档门禁统一使用纯 Python 3 标准库；各平台编译环境最低版本详见 [process/build-environment-requirements.md](./process/build-environment-requirements.md)） | `python --version` |
 | Node.js | ≥ 18（仅测试报告需要） | `node --version` |
 
 Windows 端 `tools/build.py`、`tools/doctor.py`、`tools/test.py`、`build.ps1`、`bootstrap.ps1` 均通过 `vswhere.exe` + `Launch-VsDevShell.ps1` 原生跨 shell 自动加载 MSVC 与 Windows SDK，并自动把 `<repo>/src/lib` 追加到 `MATUM_LIB_PATH`（历史脚本 `setup_env.ps1` 已废弃移除，对齐 `tatum`）。

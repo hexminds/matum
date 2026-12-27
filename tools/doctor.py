@@ -76,13 +76,13 @@ def main(argv: list[str] | None = None) -> int:
 
     # 1. Python
     py_ver = platform.python_version()
-    py_ok = sys.version_info >= (3, 8)
+    py_ok = sys.version_info >= (3, 10)
     add(
         "python",
         "OK" if py_ok else "FAIL",
         True,
         f"{py_ver} ({sys.executable})",
-        "" if py_ok else "Install Python 3.8+",
+        "" if py_ok else "Install Python 3.10+ (see docs/process/build-environment-requirements.md §2)",
     )
 
     # 2. Local config (.matum.local.json)

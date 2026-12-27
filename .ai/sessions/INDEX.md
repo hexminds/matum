@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 138 份：当前 138 份，归档 0 份。
+> 收录 139 份：当前 139 份，归档 0 份。
 
-### 2026-12（118 份）
+### 2026-12（119 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-28 | `SESSION-20261228-07` | 会话 2026-12-28-07：TC-0195 Python 最低版本门槛统一 | [SESSION-20261228-07.md](SESSION-20261228-07.md) |
 | 2026-12-28 | `SESSION-20261228-06` | MAC-10 L2 自举前端 Darwin 宿主目标（TC-0194） | [SESSION-20261228-06.md](SESSION-20261228-06.md) |
 | 2026-12-28 | `SESSION-20261228-05` | MAC-04b abi/os_primitives/defer/stack_phase/sys_exec/multimod 夹具平台化（TC-0193） | [SESSION-20261228-05.md](SESSION-20261228-05.md) |
 | 2026-12-28 | `SESSION-20261228-04` | MAC-04 freestanding/extern_let/x64_os 夹具按宿主目标平台化（TC-0192） | [SESSION-20261228-04.md](SESSION-20261228-04.md) |

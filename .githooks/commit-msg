@@ -14,14 +14,15 @@ for candidate in python python3 py; do
     if ! command -v "$candidate" >/dev/null 2>&1; then
         continue
     fi
-    if "$candidate" -c 'import sys' >/dev/null 2>&1; then
+    # Require >=3.10 (PEP 604 annotations in tools/*.py). See docs/process/build-environment-requirements.md §2.
+    if "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
         PY="$candidate"
         break
     fi
 done
 
 if [ -z "$PY" ]; then
-    echo "[commit-msg] Python not found; skipping commit message check." >&2
+    echo "[commit-msg] Python 3.10+ not found; skipping commit message check." >&2
     exit 0
 fi
 

@@ -1,7 +1,7 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.11
+version: 0.12
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-26
@@ -173,7 +173,7 @@ python tools/setup_hooks.py
 python tools/doctor.py
 ```
 
-要求：MSVC 14.51（VS 18）、Windows SDK 10.0.26100、CMake 4.3.1、Ninja、Python 3.13。版本表与坑见 `docs/09-operations.md`。
+要求：MSVC 14.51（VS 18）、Windows SDK 10.0.26100、CMake 4.3.1、Ninja、Python ≥ 3.10（本机实测 Win 3.13 / macOS 3.10.0；各平台编译环境最低版本详见 `docs/process/build-environment-requirements.md`）。版本表与坑见 `docs/09-operations.md`。
 
 ### 8.2 构建与自举
 
