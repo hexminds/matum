@@ -19,6 +19,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import env_config  # noqa: F401
+
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ("src",)
 EXCLUDE: set[str] = set()

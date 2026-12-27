@@ -22,6 +22,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import env_config  # noqa: F401
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)$")
 
