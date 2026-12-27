@@ -2645,9 +2645,12 @@ static int validate_section_name(Parser *p, const char *s, int line) {
     for (i++; i < len; i++) {
         char c = s[i];
         if (c == '.') {
-            diag_error(p->path, line, 0, "section name '%s' cannot contain internal dots", s);
-            p->had_error = 1;
-            return 0;
+            if (i + 1 >= len || s[i + 1] == '.') {
+                diag_error(p->path, line, 0, "invalid section name '%s'", s);
+                p->had_error = 1;
+                return 0;
+            }
+            continue;
         }
         if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
               c == '_')) {

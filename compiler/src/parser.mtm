@@ -1571,8 +1571,12 @@ unsafe function validate_section_name_span(src: pointer(byte), off: i32, len: i3
     while (i < len) {
         let ch: i32 = cast(i32, dereference(src + (off + i)));
         if (ch == 46) {
-            diag::diag_error(ln, 0, "section name cannot contain internal dots");
-            return 0;
+            if (i + 1 >= len || cast(i32, dereference(src + (off + i + 1))) == 46) {
+                diag::diag_error(ln, 0, "invalid section name");
+                return 0;
+            }
+            i = i + 1;
+            continue;
         }
         if (is_alnum_or_us(ch) == 0) {
             diag::diag_error(ln, 0, "invalid section name");

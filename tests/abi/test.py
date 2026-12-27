@@ -386,6 +386,91 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         "section .init_code + boot_entry exported"
     )
 
+    run_positive(
+        tmp, "section/dotted_code",
+        {"main.mtm": (
+            '#[section(".text.boot")]\n'
+            'function boot_fn(): i32 { return 77; }\n'
+            'function main(): i32 {\n'
+            '    print(boot_fn());\n'
+            '    return 0;\n'
+            '}\n'
+        )},
+        "main.mtm", "77",
+        lambda asm: (
+            "section .text.boot(exec, alloc, align=16)\n" in asm
+            and find_func_def(asm, "boot_fn") > asm.find("section .text.boot(exec, alloc, align=16)\n"),
+            "ok" if ("section .text.boot(exec, alloc, align=16)\n" in asm
+                     and find_func_def(asm, "boot_fn") > asm.find("section .text.boot(exec, alloc, align=16)\n"))
+            else "missing section .text.boot(exec, alloc, align=16) before boot_fn"
+        ),
+        "section .text.boot(exec, alloc, align=16) before boot_fn"
+    )
+
+    run_positive(
+        tmp, "section/dotted_data_init",
+        {"main.mtm": (
+            '#[section(".data.ro_after_init")]\n'
+            'let cfg_val: i64 = 88;\n'
+            'function main(): i32 {\n'
+            '    print(cfg_val);\n'
+            '    return 0;\n'
+            '}\n'
+        )},
+        "main.mtm", "88",
+        lambda asm: (
+            "section .data.ro_after_init(write, alloc)\n" in asm
+            and find_global_def(asm, "cfg_val") > asm.find("section .data.ro_after_init(write, alloc)\n"),
+            "ok" if ("section .data.ro_after_init(write, alloc)\n" in asm
+                     and find_global_def(asm, "cfg_val") > asm.find("section .data.ro_after_init(write, alloc)\n"))
+            else "missing section .data.ro_after_init(write, alloc) before cfg_val"
+        ),
+        "section .data.ro_after_init(write, alloc) before cfg_val"
+    )
+
+    run_positive(
+        tmp, "section/dotted_bss",
+        {"main.mtm": (
+            '#[section(".bss.stack")]\n'
+            'let stk_top: i64;\n'
+            'function main(): i32 {\n'
+            '    stk_top = 66;\n'
+            '    print(stk_top);\n'
+            '    return 0;\n'
+            '}\n'
+        )},
+        "main.mtm", "66",
+        lambda asm: (
+            "section .bss.stack(nobits, write, alloc)\n" in asm
+            and find_global_def(asm, "stk_top") > asm.find("section .bss.stack(nobits, write, alloc)\n"),
+            "ok" if ("section .bss.stack(nobits, write, alloc)\n" in asm
+                     and find_global_def(asm, "stk_top") > asm.find("section .bss.stack(nobits, write, alloc)\n"))
+            else "missing section .bss.stack(nobits, write, alloc) before stk_top"
+        ),
+        "section .bss.stack(nobits, write, alloc) before stk_top"
+    )
+
+    run_positive(
+        tmp, "section/dotted_num_segment",
+        {"main.mtm": (
+            '#[section(".rodata.str1.1")]\n'
+            'let tag_v: i64 = 55;\n'
+            'function main(): i32 {\n'
+            '    print(tag_v);\n'
+            '    return 0;\n'
+            '}\n'
+        )},
+        "main.mtm", "55",
+        lambda asm: (
+            "section .rodata.str1.1(write, alloc)\n" in asm
+            and find_global_def(asm, "tag_v") > asm.find("section .rodata.str1.1(write, alloc)\n"),
+            "ok" if ("section .rodata.str1.1(write, alloc)\n" in asm
+                     and find_global_def(asm, "tag_v") > asm.find("section .rodata.str1.1(write, alloc)\n"))
+            else "missing section .rodata.str1.1(write, alloc) before tag_v"
+        ),
+        "section .rodata.str1.1(write, alloc) before tag_v"
+    )
+
     # ---- Negative cases ----
     run_compile_error(
         tmp, "err/bad_section_name",
@@ -398,9 +483,14 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         "main.mtm", "cannot use default section"
     )
     run_compile_error(
-        tmp, "err/section_dotted",
-        {"main.mtm": '#[section(".text.boot")]\nfunction f(): void {}\nfunction main(): i32 { return 0; }\n'},
-        "main.mtm", "internal dots"
+        tmp, "err/section_double_dot",
+        {"main.mtm": '#[section(".text..boot")]\nfunction f(): void {}\nfunction main(): i32 { return 0; }\n'},
+        "main.mtm", "invalid section name"
+    )
+    run_compile_error(
+        tmp, "err/section_trailing_dot",
+        {"main.mtm": '#[section(".text.")]\nfunction f(): void {}\nfunction main(): i32 { return 0; }\n'},
+        "main.mtm", "invalid section name"
     )
     run_compile_error(
         tmp, "err/bad_export_name",

@@ -1,7 +1,7 @@
 ---
 title: ABI 边界与节区控制（#[section] / #[export_name] / extern "<abi>"）
 adr_id: ADR-0053
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -101,7 +101,7 @@ source_of_truth: false
 
 | 名称 | 形状 | 上限 | 冲突/禁止 |
 | --- | --- | --- | --- |
-| `#[section]` 节名 | `^\.?[A-Za-z_][A-Za-z0-9_]*$` | 127 字节 | 不得为默认节名（字节比较）：`.text`、`.data`、`.bss`、`.rodata`、`.rdata`、`.const`；**不得含内部点号**（决策 9：Tatum 解除后放宽） |
+| `#[section]` 节名 | `^\.?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$`（TC-0180 放宽，对齐 Tatum TC-454） | 127 字节 | 不得为默认节名（字节比较）：`.text`、`.data`、`.bss`、`.rodata`、`.rdata`、`.const`；禁止连续点号 `..` 与尾随点号 `.`（非法形态报 `invalid section name`） |
 | `#[export_name]` 符号、`extern "<abi>"` 定义的符号 | `^[A-Za-z_][A-Za-z0-9_]*$` | 127 字节 | 同一翻译单元（合并全部模块后）内唯一；与任何其它显式外部链接名或导出的同名冲突报 `duplicate exported symbol '<sym>'` |
 
 - 校验在语义检查阶段完成（I-03），错误带源文件与行号；两前端诊断文案一致。
@@ -211,8 +211,11 @@ source_of_truth: false
 
 ### 9. 跨仓与工具链边界
 
-- **Tatum 节名内部点号**：S1 的节名校验按决策 2 限制为单点前缀名；向 `tatum/.ai/inbox/` 发交接单
-  请求支持内部点号节名（如 `.text.boot`），Tatum 支持后另卡放宽校验并补用例，不改本 ADR 决策结构。
+- **Tatum 节名内部点号（已于 2026-12-27 解除，TC-0180）**：Tatum 侧已落地 `TC-454`（含点节名决策），
+  `--syntax=tatum` 与 `--syntax=masm` 现支持 `^\.?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$`（≤255 字节，
+  禁 `..` 与尾随 `.`，不支持引号），COFF 长名经 `tatum-link` 正常链接；Matum 侧已于 `TC-0180` 放宽决策 2 校验
+  并在 `tests/abi/` 补充双前端正例（`.text.boot` / `.data.ro_after_init` / `.bss.stack` / `.rodata.str1.1`）
+  与非法点号负例（`..` / 尾随 `.`）。
 - **`MATUM_TOOLCHAIN=msvc`**：自定义节发射使用 Tatum `section NAME(...)` 语法，ml64 不识别；
   该回退路径下使用 `#[section]` 将失败于汇编阶段。若需支持 ml64，另行评审 MASM `SEGMENT` 发射
   形式（Tatum MASM 方言当前不支持无 `AT` 的 `SEGMENT`）。
