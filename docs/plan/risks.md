@@ -1,10 +1,10 @@
 ---
 title: Matum 风险登记册
 doc_id: RISKS
-version: 0.16
+version: 0.17
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-27
 source_of_truth: true
 ---
 
@@ -15,7 +15,7 @@ source_of_truth: true
 | ID | 风险 | 触发信号（可观测） | 影响 | 缓解 | 等级 |
 | --- | --- | --- | --- | --- | --- |
 | RISK-01 | 双前端语义漂移：C 前端与 `matumc.mtm` 对同一源码给出不同结果 | `bootstrap` 套件新增 `stage1_err_*` 用例开始需要"只对一侧断言"；HLD §3 对照表新增"未实现"行 | 高（自举可信度崩塌） | 固定点比对（2026-11-15 起实测可用，见 `plan/status.md` §2）+ 差异表必须逐项登记；新语言特性默认两侧都要实现，否则登记 | 高 |
-| RISK-02 | Linux C11 后端的验证范围有限 | `tests/freestanding/test_linux.py` 在 Linux GCC/Tatum 环境失败；SysV C 互操作未覆盖的语言类型出现错误落位；有人将目标回归结果误述为 Linux 全量或 macOS 支持 | 中（Linux C11 特定目标的 ABI 回归尚非全量；macOS 未实现） | **部分缓解（TC-0129）**：Linux 普通目标、freestanding ELF64、SysV 标量/浮点/聚合/String 互操作有定向回归；不支持的 extern struct 按值返回明确记录；保留旧 GNU as 探针为历史证据。Linux 全量语言套件及 macOS/Mach-O 另行立项 | 中 |
+| RISK-02 | Linux C11 后端的验证范围有限 | `tests/freestanding/test_linux.py` 在 Linux GCC/Tatum 环境失败；SysV C 互操作未覆盖的语言类型出现错误落位；有人将目标回归结果误述为 Linux 全量或 macOS 支持 | 中（Linux C11 特定目标的 ABI 回归尚非全量；macOS 状态另见 RISK-27） | **部分缓解（TC-0129）**：Linux 普通目标、freestanding ELF64、SysV 标量/浮点/聚合/String 互操作有定向回归；不支持的 extern struct 按值返回明确记录；保留旧 GNU as 探针为历史证据。Linux 全量语言套件另行立项；macOS/Mach-O 已另立 ADR-0054 并转入 RISK-27 | 中 |
 | RISK-03 | 文档与实现漂移 | 文档描述的能力找不到对应测试；`check_docs.py` 出现悬空引用 | 中（决策失真） | 受控文档 + 追踪矩阵 + 门禁；HTML 副本已降级（ADR-0011） | 中 |
 | RISK-04 | 无远端、无 CI | 所有验证只在本地；提交历史是唯一审计轨迹 | 中（回归只能靠自觉） | 每批必跑 `verify.ps1`；提交信息带 FR/ADR/T 编号；T-10 在触发条件满足时启动 | 中 |
 | RISK-05 | 会话上下文丢失 | 新一轮会话重复提出已被否决的方案；交接记录缺失 | 中（返工） | `.ai/sessions/` 每轮必写；ADR 索引作为"已否决方案"清单 | 中 |
@@ -40,6 +40,7 @@ source_of_truth: true
 | RISK-24 | `matum.lock` v1 合法值域扩展导致旧解析器互操作断裂 | 第三方工具或未升级的旧版 `matumc` 读取含 `local:<rel>` / `git:<url>` 叶子 `name`、`version = "-"` 的锁时报 `invalid package name` / `invalid package version` | 低-中（跨工具/跨版本读锁失败，但正式 Package 条目不受影响） | ADR-0046 保持 `version = 1` 且只扩展取值域，v1 正式包条目逐字节仍合法；写入与解析共用同一套取值域判定（C5），禁止写出读不回的锁；若第三方工具需读 v1 叶子条目，按 ADR-0046 复审触发条件 1 评估升 `version = 2` | 低 |
 | RISK-25 | `src/main.c` 派生默认锁路径（`default_lock_path` 及其 `guard_default` / `default_lock` / `input_default` 分支）的溢出诊断分支无法在 Windows 运行验证 | 有人构造 ≥ 2038 字节的 `--manifest` 路径并期望命中 `lock file path is too long`，但 `manifest_parse` 先因 `MAX_PATH` 打不开清单文件；Linux 侧无对应用例 | 低（仅影响超长 manifest 路径输入，短路径行为未变；锁写入另有 `lockfile.c` 自身检长兜底） | **接受剩余风险（TC-0148，2026-12-25）**：`default_lock_path` 改为先算总长再写入、超限报 `lock file path is too long` 诊断；构造与 `--update-lock <2048>` 可运行验证同源（`main_check_len` / 2048 上限）；有 Linux 套件或长路径环境时补跑 | 低 |
 | RISK-26 | 平台层（BUG-050 / TC-0150）若干检长分支无法在本机运行验证 | 有人构造触发下列分支并期望新诊断，却先失败在其他检查：(a) 包构建默认 exe 名超 2047 字节的 `--manifest <超长路径>` 先因清单打不开失败；(b) Windows 下 `platform_win.c` 目录遍历（`mkdir_p`/`copy_tree`/`remove_tree`/`list_dir`）超限分支受 `MAX_PATH` 无法创建 2048 字节真实目录；(c) `win_masm.c` 除临时工作目录外的 `-c`/对象/脚本路径超限分支同理；(d) `linux_asm.c` 的 `linker command line is too long` 与 `platform_linux.c` 目录拼接在本机无 Linux 运行环境 | 低（这些分支只在 2048 字节边界触发；可运行路径已由 TC-0150 的 2 条用例与既有套件覆盖） | **接受剩余风险（TC-0150，2026-12-25）**：分支均为「先算长度、超限拒绝/跳过」的防御逻辑，短路径行为不变；Windows 上 `default_exe` 派生与 MASM 临时工作目录超限 2 条用例已实跑；Linux 侧与 Windows 同构待有环境补跑 `tests/outpath`（含 `tc0150_*`）；触发即按 BUG 流程补用例 | 低 |
+| RISK-27 | macOS hosted 目标（ADR-0054）实施跨越平台层、Darwin 运行时、Win32 垫片与双前端，切片期间出现「半成品被当成支持面」或波及 Windows/Linux 既有产物 | 文档/提交在 `MAC-07`、`MAC-10`、`MAC-11` 完成前宣称 macOS 已支持；Windows 抽样汇编哈希变化；Linux 平台层行为变化；`tools/bootstrap.py --mode l2` 固定点漂移；为换 macOS 绿灯新增 `skip` 或放宽断言 | 高（支持面失真 + 既有平台回归 + 自举固定点漂移） | **已立项管控（ADR-0054 / TC-0184，2026-12-27）**：全仓口径固定为「已立项、实施中、未落地前不得宣称可用」；按 `plan/macos-hosted-target-plan.md` 的 `MAC-01`～`MAC-14` 逐片开卡、先红后绿、禁止新增 skip；每片跑 `verify.py`（含 `--bootstrap`）并对照 Windows/Linux 抽样产物哈希；`check_docs.py` / `doc_version.py` 门禁 | 中 |
 
 ## 复审规则
 

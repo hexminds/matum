@@ -1,8 +1,8 @@
 ---
 title: macOS x86_64 作为一等 hosted 目标（Tatum Mach-O + Darwin 运行时）
 adr_id: ADR-0054
-version: 0.1
-status: Proposed
+version: 0.2
+status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
 source_of_truth: false
@@ -10,7 +10,7 @@ source_of_truth: false
 
 # ADR-0054：macOS x86_64 作为一等 hosted 目标（Tatum Mach-O + Darwin 运行时）
 
-> 状态：`Proposed`（待用户批准后转 `Accepted`）。实施计划见 [plan/macos-hosted-target-plan.md](../plan/macos-hosted-target-plan.md)（`MAC-01` 即本 ADR 的批准与文档同步）。
+> 状态：`Accepted`（2026-12-27 用户批准）。实施计划见 [plan/macos-hosted-target-plan.md](../plan/macos-hosted-target-plan.md)；`MAC-01`（批准与文档同步）已由 `TC-0184` 落地，后续切片按计划逐卡实施。
 
 ## 背景
 
@@ -97,4 +97,4 @@ source_of_truth: false
 
 - 需求：FR-20、FR-21、FR-13、FR-25、NFR-03
 - 文档：`docs/plan/macos-hosted-target-plan.md`（执行计划）、`03-requirements.md`、`04-tech-selection.md`、`05-high-level-design.md`、`06-low-level-design.md`、`07-traceability.md`、`09-operations.md`、`plan/status.md`、`plan/risks.md`
-- 追踪矩阵：待 `MAC-01` 同步 FR-20 / NFR-03 / FR-21 对应行
+- 追踪矩阵：FR-20 / NFR-03 / FR-21 对应行已随 `MAC-01`（`TC-0184`）同步

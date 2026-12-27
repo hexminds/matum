@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.60
+version: 0.61
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -103,7 +103,7 @@ source_of_truth: true
 | [ADR-0051](./adr/0051-panic-and-panic-handler.md) | panic 与 `#[panic_handler]`（Accepted，L2，2026-12-26 用户批准；实施见 TC-0172） |
 | [ADR-0052](./adr/0052-platform-owned-intermediate-asm.md) | 汇编中间文件由平台层统一管理（Accepted，L2，2026-12-27 用户批准；实施见 TC-0174） |
 | [ADR-0053](./adr/0053-abi-boundary-and-section-control.md) | ABI 边界与节区控制（`#[section]` / `#[export_name]` / `extern "<abi>"`）（Accepted，2026-12-27 用户批准；按 S1 开工，见 TC-0177） |
-| [ADR-0054](./adr/0054-macos-x86-64-hosted-target.md) | macOS x86_64 作为一等 hosted 目标（Tatum Mach-O + Darwin 运行时）（Proposed，待用户批准；执行计划见 `plan/macos-hosted-target-plan.md`） |
+| [ADR-0054](./adr/0054-macos-x86-64-hosted-target.md) | macOS x86_64 作为一等 hosted 目标（Tatum Mach-O + Darwin 运行时）（Accepted，2026-12-27 用户批准，L2/L3；`MAC-01` 见 TC-0184，实施计划见 `plan/macos-hosted-target-plan.md`） |
 
 ### 3.2 计划与状态
 

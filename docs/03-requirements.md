@@ -1,7 +1,7 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.41
+version: 0.42
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -60,7 +60,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | FR-17 | 模块系统：`module name;`、`import "path" [as alias];`、`export`；合并时顶层符号改名 `<模块>__<原名>`；私有符号跨模块访问报错 | M | `modules/` 13 个用例通过（含循环导入、重复模块名、别名冲突、私有访问） | ADR-0005 |
 | FR-18 | 库搜索路径：`-L`/`--lib-path` > `MATUM_LIB_PATH` > `--config` > 内置默认；`;`（Windows）/`:`（POSIX）分隔 | M | `libpath/` 5 个用例通过；缺失库给出可读诊断 | ADR-0005 |
 | FR-19 | 预置与系统库：`stdio`（`print`/`println`/`putchar`/`getchar`）、`memory`（`alloc`/`dealloc`/`realloc`/视图类型）、`buffer`（`ByteBuffer`/`StrBuf`/`Vec`）、`fileio`、`jsonc`；不可恢复错误入口 `panic(msg: String)`（ADR-0051）：编译器内建而非库函数，hosted 目标未提供处理器时向 stderr 打印 `panic: <msg>` 并以退出码 101 终止，用户 `#[panic_handler]` 优先于默认行为 | M | `io/`、`memory/`、`arrays/test_bytebuffer`、`jsonc/` 共 19 个用例通过；`panic/` 覆盖 hosted 默认行为（stderr 文案与退出码 101）、用户处理器优先与跨模块处理器（C11 与 L2 双前端） | ADR-0051 |
-| FR-20 | 目标后端：Windows x64 使用 MASM/COFF64 与既有调用约定；Linux x86-64 C11 前端使用 Tatum 原生 `#` 方言，普通目标生成 Linux 可执行文件，`x64-freestanding` 生成 ELF64 relocatable object 并遵守 SysV AMD64 ABI。Linux ABI 覆盖标量、浮点、String 与至多 16 字节可分类聚合值；较大/不可分类聚合值按内存传递，extern struct 按值返回仍不支持。macOS/Mach-O 不在范围 | M | Windows MASM 回归；`tests/freestanding/test_linux.py` 验证 Linux 普通目标、无宿主胶水 ELF64、确定性及 GCC C 调用方/被调方互操作 | ADR-0007、ADR-0040 |
+| FR-20 | 目标后端：Windows x64 使用 MASM/COFF64 与既有调用约定；Linux x86-64 C11 前端使用 Tatum 原生 `#` 方言，普通目标生成 Linux 可执行文件，`x64-freestanding` 生成 ELF64 relocatable object 并遵守 SysV AMD64 ABI。Linux ABI 覆盖标量、浮点、String 与至多 16 字节可分类聚合值；较大/不可分类聚合值按内存传递，extern struct 按值返回仍不支持。macOS x86_64 hosted 目标已立项（ADR-0054，2026-12-27 接受：Tatum `macho64` + Darwin 运行时），按 `plan/macos-hosted-target-plan.md` 的 `MAC` 切片实施中，未落地前不宣称可用 | M | Windows MASM 回归；`tests/freestanding/test_linux.py` 验证 Linux 普通目标、无宿主胶水 ELF64、确定性及 GCC C 调用方/被调方互操作；macOS 验收随 `MAC` 切片补齐（当前未实现） | ADR-0007、ADR-0040、ADR-0054 |
 | FR-21 | 平台抽象：汇编+链接、默认产物名、源文件后缀、路径列表分隔符、`stdio` 实现文件选择 | M | 全部用例经 `platform_assemble_link` 产出可执行文件；`-S` 只产汇编不调用链接 | ADR-0006 |
 | FR-22 | 调试输出：`--tokens`、`--ast`、`--ir`，只输出输入文件产生的函数与全局变量 | M | 三者可同时启用且互不干扰；测试运行器据此生成三份中间表示快照 | FR-25 |
 | FR-23 | 自举与固定点：Windows 与 Linux 自举前端可由前一阶段编译；相邻阶段汇编/目标固定点一致；自举前端对非法字面量的诊断与 C 前端一致 | M | Windows 由根 `bootstrap.ps1` 比对 `stage1.asm` / `stage2.asm` 的 SHA256；Linux 由 `bootstrap.sh` 验证 L1/L2 固定点，默认 Tatum 原生语法并保留 NASM 兼容路径；`bootstrap/` 套件覆盖 stage1 夹具断言与错误诊断用例 | ADR-0004、ADR-0041 |
@@ -84,7 +84,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | --- | --- | --- | --- |
 | NFR-01 | 确定性：同一源码 + 同一编译器版本 + 同一目标平台产出逐字节相同的汇编；不同平台允许方言与目标格式不同 | Linux `tests/freestanding/test_linux.py` 重复编译汇编逐字节相同；根 `bootstrap.ps1` 的 stage1/stage2 SHA256 比对通过；无时间戳、无绝对路径写入输出 | I-05、ADR-0040 |
 | NFR-02 | 零第三方运行时依赖：编译器本体只用 C11 与 Win32/POSIX API | `CMakeLists.txt` 无第三方 `find_package`；`src/` 无 vendor 代码 | P-06 |
-| NFR-03 | 跨平台：Windows x64 与 Linux x86_64；Linux C11 后端使用 Tatum 原生语法及 SysV AMD64 ABI，stage0 使用 GCC；Linux L1/L2 自举使用 Tatum 原生语法 | Windows 回归；Linux `tests/freestanding/test_linux.py` 覆盖普通目标、freestanding ELF64 与 SysV C 互操作；`tests/bootstrap_linux/test.py` 覆盖自举固定点；macOS/Mach-O 未实现 | ADR-0006、ADR-0040、ADR-0041 |
+| NFR-03 | 跨平台：Windows x64 与 Linux x86_64；Linux C11 后端使用 Tatum 原生语法及 SysV AMD64 ABI，stage0 使用 GCC；Linux L1/L2 自举使用 Tatum 原生语法；macOS x86_64 hosted 目标已立项（ADR-0054，2026-12-27 接受），实施中、未落地前不宣称可用 | Windows 回归；Linux `tests/freestanding/test_linux.py` 覆盖普通目标、freestanding ELF64 与 SysV C 互操作；`tests/bootstrap_linux/test.py` 覆盖自举固定点；macOS 目标当前未实现，验收随 `plan/macos-hosted-target-plan.md` 的 `MAC` 切片补齐 | ADR-0006、ADR-0040、ADR-0041、ADR-0054 |
 | NFR-04 | 构建可重复：CMake Debug/Release 均可构建，不依赖机器特化配置 | `.\build.ps1` 与 `.\build.ps1 -Release` 均可成功 | ADR-0002 |
 | NFR-05 | 内存与资源：显式分配/释放，无泄漏与重复释放；容量不足显式终止而非静默截断 | 代码审查 + `memory/` 套件；`grow_array` 失败即终止；自举前端的定长符号表在写入点查容量并报 `error: too many … (limit N)`（上限表见 `06-low-level-design.md` §1.2），`bootstrap/stage1_limit_*` 3 条用例覆盖 `tok_*`/`loc_*`/`glob_*` | P-01 |
 | NFR-06 | 诊断可读：错误信息含行号与原因，中文说明为主，不出现裸数字错误码 | `compile_error` 用例断言文案片段 | P-05 |

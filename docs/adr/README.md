@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.47
+version: 0.48
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -100,7 +100,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0051 | panic 与 `#[panic_handler]` | Accepted（L2，2026-12-26 用户批准；实施见 TC-0172） | 语言 / freestanding / 双前端 / 诊断 |
 | ADR-0052 | 汇编中间文件由平台层统一管理 | Accepted（L2，2026-12-27 用户批准；实施见 TC-0174） | 驱动 / 平台层 / 测试 |
 | ADR-0053 | ABI 边界与节区控制（`#[section]` / `#[export_name]` / `extern "<abi>"`） | Accepted（2026-12-27 用户批准，L2/L3；按 S1 开工，见 TC-0177；S2/S3 另卡） | 语言 / 后端 / 双前端 / 符号与节区 / ABI |
-| ADR-0054 | macOS x86_64 作为一等 hosted 目标（Tatum Mach-O + Darwin 运行时） | Proposed（待用户批准；路线 A 执行计划见 `plan/macos-hosted-target-plan.md`，`MAC-01` 批准并同步文档） | 平台层 / 后端 / 双前端 / 测试夹具 / 宪章平台范围 |
+| ADR-0054 | macOS x86_64 作为一等 hosted 目标（Tatum Mach-O + Darwin 运行时） | Accepted（2026-12-27 用户批准，L2/L3；`MAC-01` 由 TC-0184 批准并同步文档，后续按 `plan/macos-hosted-target-plan.md` 切片实施） | 平台层 / 后端 / 双前端 / 测试夹具 / 宪章平台范围 |
 
 ## 4. 编写规则
 

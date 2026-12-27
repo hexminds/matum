@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.19
+version: 0.20
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -18,7 +18,7 @@ source_of_truth: true
 | --- | --- | --- |
 | Windows 10/11 x64 | Windows 构建、自举与运行测试平台 | — |
 | Linux x86_64 | GCC/CMake 构建 C11 stage0；Tatum 原生语法生成普通目标与 freestanding ELF64；Tatum 与 `tatum-link` 用于 L1/L2 自举 | `gcc --version`、`cmake --version`、`tatum --help` |
-| macOS | 不在 TC-0130 验收范围，尚未验证 | — |
+| macOS x86_64（Darwin） | 已立项为一等 hosted 目标（ADR-0054，2026-12-27 接受；Tatum `macho64` + Darwin 运行时），按 `docs/plan/macos-hosted-target-plan.md` 的 `MAC` 切片实施中：可构建 `matumc`，执行类套件与 L2 固定点尚未打通，**未落地前不得宣称可用** | `uname -m`、`sw_vers` |
 | Visual Studio 2022+（含 C++ 工作负载） | 需要 `cl`、`ml64`、`link`；本机实测 VS 18 Enterprise / MSVC **14.52.37025**（2026-12-10；此前为 14.51.36231，VS 自身更新后已升版） | `python tools/doctor.py` |
 | Windows SDK | 提供 `rc`、`mt` 与链接库；本机实测 10.0.26100 | `where rc` |
 | CMake | ≥ 3.21（本机 4.3.1-msvc1） | `cmake --version` |

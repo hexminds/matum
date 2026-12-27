@@ -1,10 +1,10 @@
 ---
 title: Matum 项目宪章
 doc_id: CHARTER
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-27
 source_of_truth: true
 ---
 
@@ -33,7 +33,7 @@ Matum 是**自举的系统编程语言及其编译器**。它用 C11 写一个�
 
 ### 3.1 当前范围内
 
-词法、语法、模块与命名空间、类型系统（定宽整数 / 浮点 / 指针 / 数组 / struct / class / enum）、三地址码降级、x86-64 汇编发射（Windows MASM/COFF64；Linux C11 前端使用 Tatum 原生语法与 ELF64/SysV AMD64）、**16 位 8086 实模式 ROM 目标**（ADR-0014，2026-11-18 接受，探针中：经外部 NASM `-f bin` 产 flat 镜像，无链接步骤）、平台汇编链接封装、预置标准库（stdio / memory / buffer / fileio / jsonc）、自举与固定点验证、PowerShell 测试套件与报告。
+词法、语法、模块与命名空间、类型系统（定宽整数 / 浮点 / 指针 / 数组 / struct / class / enum）、三地址码降级、x86-64 汇编发射（Windows MASM/COFF64；Linux C11 前端使用 Tatum 原生语法与 ELF64/SysV AMD64；**macOS x86_64 hosted 目标已立项，ADR-0054，2026-12-27 接受，实施中：Tatum `macho64` + Darwin 运行时，当前尚未可用**）、**16 位 8086 实模式 ROM 目标**（ADR-0014，2026-11-18 接受，探针中：经外部 NASM `-f bin` 产 flat 镜像，无链接步骤）、平台汇编链接封装、预置标准库（stdio / memory / buffer / fileio / jsonc）、自举与固定点验证、PowerShell 测试套件与报告。
 
 ### 3.2 明确不做（Non-goals）
 
@@ -49,7 +49,7 @@ Matum 是**自举的系统编程语言及其编译器**。它用 C11 写一个�
 | trait、闭包、宏系统 | trait 已落地 v1 第一刀（`trait` 声明、`A: TraitName` 约束与静态单态化分派，ADR-0035 / TC-0116）；`Allocator` 完整签名族、容器迁移与动态擦除未实现；闭包与宏系统未实现；引入需要先过 ADR |
 | ~~泛型~~（ADR-0028 已解禁） | 单态化参数化类型与函数（`type` 别名 + 泛型函数）；实现待 T-19 切片，落地前不得写成现状 |
 | ~~函数指针~~（ADR-0026 已解禁） | `function` 类型与间接调用；实现待 T-19c，落地前不得写成现状 |
-| 32 位 x86、macOS/Mach-O、ARM 后端 | 计划中；Windows x64 是主目标，Linux x86-64 C11 后端为附加目标。**16 位 8086 实模式 ROM 是第二种目标架构**（ADR-0014，2026-11-18 接受）。Linux 后端的 `backend_gas.c` 是历史文件名；当前由 Tatum 原生语法生成 ELF64，不代表 GNU as 方言或 macOS 支持 |
+| 32 位 x86、ARM 后端 | 计划中；Windows x64 是主目标，Linux x86-64 C11 后端为附加目标。**16 位 8086 实模式 ROM 是第二种目标架构**（ADR-0014，2026-11-18 接受）。Linux 后端的 `backend_gas.c` 是历史文件名；当前由 Tatum 原生语法生成 ELF64，不代表 GNU as 方言或 macOS 支持。macOS x86_64 hosted 目标已按 ADR-0054（2026-12-27 接受）移出本表，见 §3.1（实施中，未落地前不得宣称可用） |
 | IDE、LSP、调试器、包搜索 | 属工具生态，不是编译器内核职责 |
 
 **新增能力前先查这张表。** 把 Non-goal 顺手做掉是本项目最主要的范围漂移形式（例如"顺手加一个 `to_f64`"看似小，实则牵动隐式转换与 ABI）。
@@ -130,7 +130,7 @@ ADR-0016（2026-12-10 Accepted，L3）确立四层代码组织模型为正式目
 - **依赖**：编译器本体零第三方依赖；测试期工具（CMake、Python、Node）不得成为运行时依赖。
 - **无网络**：编译器、测试与门禁均不发起网络请求；无遥测、无账号。
 - **生成代码的可信边界**：编译器不执行用户程序；`asm { ... }` 原文透传意味着用户可写入任意汇编，这是设计上的已知边界（`08-security-privacy.md` §3）。
-- **平台**：Windows x64 为主目标平台；Linux x86-64 C11 前端支持普通用户态目标与 `x64-freestanding` ELF64（ADR-0040）；另有 **16 位 8086 实模式 ROM 目标**（ADR-0014，2026-11-18 接受，仍处探针阶段，未达可交付状态）。macOS/Mach-O 未实现；Linux L1/L2 自举支持范围由 ADR-0041 单独约束。
+- **平台**：Windows x64 为主目标平台；Linux x86-64 C11 前端支持普通用户态目标与 `x64-freestanding` ELF64（ADR-0040）；**macOS x86_64 hosted 目标已按 ADR-0054（2026-12-27 接受）立项，实施中（Tatum `macho64` + Darwin 运行时，按 `docs/plan/macos-hosted-target-plan.md` 的 `MAC` 切片推进），未落地前不得宣称可用**；另有 **16 位 8086 实模式 ROM 目标**（ADR-0014，2026-11-18 接受，仍处探针阶段，未达可交付状态）。Linux L1/L2 自举支持范围由 ADR-0041 单独约束。
 
 ## 9. 文档规则
 
