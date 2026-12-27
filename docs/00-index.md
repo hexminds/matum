@@ -1,10 +1,10 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.56
+version: 0.57
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-27
 source_of_truth: true
 ---
 
@@ -101,6 +101,7 @@ source_of_truth: true
 | [ADR-0049](./adr/0049-packed-align-and-default-layout.md) | 显式布局属性（`#[packed]`、`#[align(N)]`）、统一裸 struct 默认布局与存储地址对齐承诺（Accepted，L2，TC-0161） |
 | [ADR-0050](./adr/0050-i128-u128.md) | i128 / u128 整数类型支持（Accepted，L3；实施中，见 TC-0164） |
 | [ADR-0051](./adr/0051-panic-and-panic-handler.md) | panic 与 `#[panic_handler]`（Accepted，L2，2026-12-26 用户批准；实施见 TC-0172） |
+| [ADR-0052](./adr/0052-platform-owned-intermediate-asm.md) | 汇编中间文件由平台层统一管理（Accepted，L2，2026-12-27 用户批准；实施见 TC-0174） |
 
 ### 3.2 计划与状态
 

@@ -1244,19 +1244,29 @@
 - **位置**：`src/module.c` 的 `clone_extern_from_func`：为其它单元可见函数生成 extern 签名声明时只拷贝 `is_must_use` 与结构体名，不携带 `is_panic_handler`
 - **现象**：manifest 包（`[[module]]` 多单元）里处理器定义在非入口单元（如 `hlib`）时，入口单元（`app`）的 `panic("pkg")` 识别不到处理器，静默回落到 hosted 默认行为（stderr `panic: pkg` + 退出码 101），而不是调用处理器。实验：`tests/multimod/pkg_ok` 同形的双模块包，C11 输出 `go` / `panic: pkg`（exit 101）；同一程序 L2（`bootstrap/l2_stage3.exe --manifest`）输出 `go` / `H` / `pkg`（exit 101，处理器被调用）。单文件 `import "x.mtm"` 路径不受影响（导入库模块的定义被内联进入口单元，见 `tests/panic/xmod_handler`）。
 - **判定**：C11 前端缺陷（ADR-0051 决策 2「处理器可定义在任意模块」在 manifest 多单元路径未成立）；L2 因从源文件收集依赖单元符号而无此问题。`src/module.c` 不在 TC-0172 白名单，按任务卡范围约束只登记不在本卡顺手修。
-- **建议修法**：`clone_extern_from_func` 增补 `ext->is_panic_handler = fn_decl->is_panic_handler;`，并在 `tests/panic/` 增加 manifest 多单元处理器的双前端 `run` 正例（期望输出处理器内容、退出码 101）；注意 extern 克隆节点会经 `add_function_symbol` 与定义按「同名同签名」归并，不会触发 duplicate 诊断。
+- **建议修法**：`clone_extern_from_func` 同时增补 `ext->is_panic_handler = fn_decl->is_panic_handler;` 与 `ext->is_unsafe = fn_decl->is_unsafe;`。后者不可省（2026-12-27 开卡时核对代码更正，原建议只写了前者）：导入单元的 `resolve_panic_handler` 会对该 extern 克隆校验 `is_unsafe`，而 `ast_new_extern_decl` 不设置该位，只补前者会误报 `'#[panic_handler]' function must be declared 'unsafe function'`。`is_unsafe` 的读取点已核对：调用点只对内建做 `unsafe_depth` 校验，给克隆补该位不新增跨单元调用诊断。另在 `tests/panic/` 增加 manifest 多单元处理器的双前端 `run` 正例（期望输出处理器内容、退出码 101）。修复见 `TC-0173`。
 - **状态**：`Open`
-- **关联**：`TC-0172`、`ADR-0051`、`FR-30`
+- **关联**：`TC-0172`、`TC-0173`、`ADR-0051`、`FR-19`、`FR-30`
 
 ### BUG-071 C11 驱动在 `-o` 模式下把汇编产物写在输入源文件旁（测试套件目录累积被忽略的 `.asm`）
 
 - **发现时间**：2026-12-27T01:21:58+08:00（TC-0172 收口清理 `tests/panic/` 时发现，对照实验复现）
 - **位置**：`src/main.c` 单文件分支：`default_asm_file` 由 `derive_output_path(…, input_file, ".asm", …)` 从**输入路径**派生，`write_file(output_asm, asm_code)` 写入后不清理；manifest 包分支的 `out_dir` 则取自 `-o` 所在目录，两条分支口径不一
-- **现象**：`matumc <src>.mtm -o <另一目录>\x.exe` 成功后，`<src>.asm` 留在**源文件旁**而不是输出目录（临时目录实测：输出目录只有 `good.exe`，源目录多出 `panic_default.asm`；编译失败时不留文件）。测试运行器对每条 `run` 用例都用 `-o <临时目录>\…` 编译，于是 C11 全量每跑一次就重写各套件目录下的 `.asm`：`python tools/test.py -c panic`（C11）后 `tests/panic/` 出现 3 个 `.asm`，同一命令换 `bootstrap/l2_stage3.exe`（L2）则不出现（TC-0169 后 L2 把中间产物写进输出目录下的隔离目录并清理）。当前 `tests/` 下（不含 `_test_tmp/`）共 238 个 `.asm`，其中 4 个为入库的手写汇编，其余 234 个为被 `.gitignore` 忽略的生成物，合计约 99 MB；`tools/` 下没有清理入口（`build.py --clean` 只清构建目录）。
-- **判定**：C11 驱动的既有行为（默认汇编路径由输入派生，`-o` 不改变它），不是 TC-0172 引入。但 (a) 与 L2 驱动的 CLI 副产物不一致（同一命令行两个前端留下的文件不同，I-05 锁步面）；(b) 使测试树持续累积可再生残留。属「设计如此但口径待裁定」，需用户决定是改驱动还是接受并补清理。
-- **建议修法**：单文件分支在给了 `-o` 时，把默认汇编路径改为派生自输出目录（与 manifest 分支的 `out_dir` 一致），并在链接成功后删除中间 `.asm`（或提供显式开关保留）；`-S` / `-S -c` 契约不变。无论是否改驱动，先补一个白名单路径的清理入口（避免 BUG-001 的通配删除）。改动涉及 CLI 公开行为，需任务卡（L2）与双前端回归。
+- **现象**：`matumc <src>.mtm -o <另一目录>\x.exe` 成功后，`<src>.asm` 留在**源文件旁**而不是输出目录（临时目录实测：输出目录只有 `good.exe`，源目录多出 `panic_default.asm`；编译失败时不留文件）。测试运行器对每条 `run` 用例都用 `-o <临时目录>\…` 编译，于是 C11 全量每跑一次就重写各套件目录下的 `.asm`：`python tools/test.py -c panic`（C11）后 `tests/panic/` 出现 3 个 `.asm`，同一命令换 `bootstrap/l2_stage3.exe`（L2）则不出现（TC-0169 后 L2 把中间产物写进输出目录下的隔离目录并清理）。发现时 `tests/` 下（不含 `_test_tmp/`）共 238 个 `.asm`，其中 4 个为入库的手写汇编，其余 234 个为被 `.gitignore` 忽略的生成物，合计约 99 MB（这 234 个已于 2026-12-27 按用户指示一次性删除；修复前每次 C11 全量会再生成）；`tools/` 下没有清理入口（`build.py --clean` 只清构建目录）。
+- **判定**：**代码缺陷**（2026-12-27 更正：开卡时读到 ADR-0006「中性 / 后续义务」——汇编中间文件必须在任何退出路径清理）。C11 驱动的默认汇编路径由输入派生，`-o` 不改变它；产出可执行文件等非汇编目标时，该 `.asm` 是中间产物却从不清理；不是 TC-0172 引入。ADR-0006 所称「`tests/scripts/test_runner.ps1` 会兜底清扫」只覆盖运行器的工作目录（`Remove-StaleMasmDirs`），覆盖不到写在套件源目录里的这些文件。L2 驱动经 TC-0169 已满足该义务，故同一命令行在两个前端下留下的文件不同。现有 `tests/l2_tmp_isolation` 用例只断言输出目录，看不到本问题。
+- **建议修法**：按 ADR-0052（`Accepted`，2026-12-27 用户批准）与 `TC-0174` 设计方案：非 `-S` 且无 `-c` 的产出模式把汇编文本交给平台层，写入其工作目录（`.matum_masm_<pid>_<tick>`）并在所有退出路径清理，带不带 `-o` 都一样；`-S` / `-S -c` / 显式 `-c` 与 `--manifest` 模块 `.asm` / `.mtmi` 契约不变。实现前须排查 `tests/outpath` 等对「默认汇编路径由输入派生」的依赖。
 - **状态**：`Open`
-- **关联**：`TC-0169`、`BUG-067`、`BUG-001`
+- **关联**：`TC-0174`、`TC-0169`、`BUG-067`、`BUG-001`、`ADR-0006`、`ADR-0052`、`FR-21`、`FR-26`
+
+### BUG-072 `tests/compiler_pkg` 两处逐输入汇编哈希的固定点比对是空断言
+
+- **发现时间**：2026-12-27T01:57:00+08:00（为 BUG-071 开卡排查「残留 `.asm` 的消费者」时发现）
+- **位置**：`tests/compiler_pkg/test.ps1` 第 13 项 `compiler_pkg/self_compile_fixed_point`（约第 318～328 行）与第 17 项原生 `--manifest` 自举（约第 417～427 行）
+- **现象**：两处都对 `"<exe>_<i>.asm"` 逐个取 `Get-FileHash`，比较 stage2 与 stage3。TC-0169 之后 L2 驱动把多输入模式的过渡汇编写进 `.matum_masm_<pid>_<tick>` 并在退出时清理，`build/_cp_stage2.exe_<i>.asm` 与 `_cp_stage3.exe_<i>.asm` 已不存在（全量后实测 0 个）；manifest 模式下模块汇编命名为 `<out_dir>/<module>.asm`（`compiler/src/main.mtm` 的 `mod_asm_path`），`_cp_man_s2.exe_<i>.asm` 同样不存在。文件缺失时 `Get-FileHash` 得 `$null`，PowerShell 实测 `($null -ne $null)` 为 `False`，循环永不报 mismatch，两项检查恒为 PASS——只剩编译与运行两步还能失败。
+- **判定**：测试缺陷（断言被无意削弱，违背 `AGENTS.md` §5「断言必须校验具体值」）。真实的 12 模块固定点目前由 `tools/bootstrap.py --mode l2` 的二进制 SHA-256 比对守住（`verify.py --bootstrap`），覆盖面没有丢，但这两项的 PASS 有误导性。
+- **建议修法**：改成与 TC-0169 一致的判据——比对 stage2 与 stage3 **可执行文件**的 SHA-256，并在取哈希前 `Test-Path`、取哈希后判非空，取不到具体值即失败。已开卡 `TC-0175`（`Draft`，待用户确认）；开卡时实测多输入路径下两份可执行文件 SHA-256 相同，判据可行。
+- **状态**：`Open`
+- **关联**：`TC-0175`、`TC-0169`、`BUG-067`、`BUG-071`、`ADR-0004`、`FR-23`
 
 ---
 
@@ -1264,7 +1274,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-070、BUG-071 |
+| `Open` | BUG-070、BUG-071、BUG-072 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
