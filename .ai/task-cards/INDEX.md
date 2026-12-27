@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 186 张：Confirmed 21、Done 141、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 187 张：Confirmed 21、Done 142、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（141）
+### Done（142）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -177,6 +177,7 @@
 | TC-0184 | MAC-01 批准 ADR-0054 并统一 macOS x86_64 hosted 目标口径 | L2 | 2026-12-27 | [TC-0184-mac01-adr-0054-accepted-docs.md](TC-0184-mac01-adr-0054-accepted-docs.md) |
 | TC-0185 | MAC-02 固化 macOS 测试基线并对照 Windows 基线命令 | L1 | 2026-12-27 | [TC-0185-mac02-baseline.md](TC-0185-mac02-baseline.md) |
 | TC-0186 | MAC-06 macOS 平台层骨架与 CMake APPLE 分支 | L2 | 2026-12-27 | [TC-0186-mac06-platform-macos-skeleton.md](TC-0186-mac06-platform-macos-skeleton.md) |
+| TC-0187 | MAC-07 Darwin 代码生成目标与运行时（Mach-O 端到端） | L2 | 2026-12-27 | [TC-0187-mac07-darwin-runtime-codegen.md](TC-0187-mac07-darwin-runtime-codegen.md) |
 
 ### Completed（2）
 

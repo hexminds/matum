@@ -135,6 +135,7 @@ if __name__ == "__main__":
         "stdio.mtm": "std.stdio",
         "stdio_linux.mtm": "std.stdio_linux",
         "stdio_win.mtm": "std.stdio_win",
+        "stdio_darwin.mtm": "std.stdio_darwin",
         "fileio_intrinsics.mtm": "std.fileio_intrinsics",
         "fileio.mtm": "std.fileio",
     }

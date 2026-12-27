@@ -72,14 +72,13 @@ int platform_default_exe_name(const char *input_file, char *out, size_t out_cap,
     return 1;
 }
 
-/* MAC-06 临时桥接：MAC-07 落地 Darwin 代码生成目标后改返回对应的 Darwin 目标值。
- * 在此之前 hosted 汇编仍按 Linux GAS 文本生成，产物由本平台层以 macho64 汇编链接。 */
-CodegenTarget platform_codegen_target(void) { return CODEGEN_GAS; }
+/* macOS hosted 目标：Darwin 代码生成（Tatum 语法 + SysV ABI + Darwin 系统调用，MAC-07）。 */
+CodegenTarget platform_codegen_target(void) { return CODEGEN_DARWIN; }
 
 const char *platform_asm_ext(void) { return ".s"; }
 
-/* MAC-06 临时桥接：MAC-07 新增 src/lib/stdio_darwin.mtm 后改为返回该文件。 */
-const char *platform_stdio_file(void) { return "stdio_linux.mtm"; }
+/* macOS 的 stdio 平台后端（终端 UTF-8、LF 换行，同 Linux 语义但独立平台文件）。 */
+const char *platform_stdio_file(void) { return "stdio_darwin.mtm"; }
 
 char platform_path_list_separator(void) { return ':'; }
 

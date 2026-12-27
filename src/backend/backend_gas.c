@@ -5,9 +5,12 @@
 #include <string.h>
 
 /* ============================================================
- * x86-64 Linux ELF64 后端（tatum --syntax=nasm -f elf64 + tatum-link）
+ * x86-64 Tatum 语法后端（POSIX 两种目标）：
+ *   - backend_gas     : Linux ELF64（tatum -f elf64 + tatum-link）- 本文件主体
+ *   - backend_darwin  : macOS Mach-O 64（ADR-0054，tatum -f macho64 + tatum-link），
+ *                       复用本文件的语法/数据段发射器，仅替换入口退出、OS I/O 与运行时 trailer。
  * 调用约定：完整 System V AMD64 ABI（rdi/rsi/rdx/rcx/r8/r9，xmm0-7，0 影子空间）。
- * OS I/O 与多模块运行时：纯 Linux x86-64 syscall（零 libc 静态链接）。
+ * OS I/O 与多模块运行时：纯系统调用（零 libc 静态链接）。
  * ============================================================ */
 
 static void gas_mangle_func(const char *name, int is_user_func, int overloaded, int overload_index,
@@ -818,6 +821,631 @@ const Backend backend_gas = {
     gas_rodata_section,
     gas_data_section,
     gas_bss_section,
+    gas_db,
+    gas_float_const,
+    gas_public,
+    gas_data_sym_qword,
+    gas_data_int,
+    gas_bss_var,
+    gas_bss_array,
+
+    gas_library_code_header,
+    gas_library_trailer,
+    gas_extern_data,
+    gas_data_align,
+    gas_code_section,
+    gas_named_section,
+};
+
+/* ============================================================
+ * Darwin（macOS x86_64）目标：复用上面的 Tatum 语法/数据段发射器，
+ * 仅替换 OS 边界（入口退出、OS I/O、运行时 trailer）。
+ * 系统调用约定：rax = 0x2000000 + 类号，进位置位（CF=1）表示失败且 rax=errno。
+ * ============================================================ */
+
+/* Darwin 读系统调用失败时 CF=1 且 rax=errno；上层按 Linux 约定 `cmp eax, 1`
+ * 判是否读到 1 字节，故失败分支把 eax 清 0（标签全局单调计数，避免重名）。 */
+static int g_darwin_read_label = 0;
+
+static void darwin_os_write(CodeBuf *cb, int len_in_place) {
+    buf_append(cb, "    mov eax, 0x2000004\n");
+    buf_append(cb, "    mov edi, 1\n");
+    buf_append(cb, "    mov rsi, rsp\n");
+    if (!len_in_place)
+        buf_append(cb, "    mov edx, 1\n");
+    buf_append(cb, "    syscall\n");
+}
+
+static void darwin_os_read(CodeBuf *cb) {
+    int id = ++g_darwin_read_label;
+    buf_append(cb, "    mov eax, 0x2000003\n");
+    buf_append(cb, "    xor edi, edi\n");
+    buf_append(cb, "    mov rsi, rsp\n");
+    buf_append(cb, "    mov edx, 1\n");
+    buf_append(cb, "    syscall\n");
+    buf_appendf(cb, "    jnc matum_drd%d\n", id);
+    buf_append(cb, "    xor eax, eax\n");
+    buf_appendf(cb, "matum_drd%d:\n", id);
+}
+
+static void darwin_code_header(CodeBuf *cb, char (*externs)[64], int count,
+                               BackendNameFilter need_extern_decl) {
+    gas_emit_externs(cb, externs, count, need_extern_decl, 0);
+    buf_append(cb, "section .text\n");
+    buf_append(cb, "global _start\n");
+    buf_append(cb, "global main\n\n");
+    buf_append(cb, "_start:\n");
+    buf_append(cb, "    mov rcx, [rsp]\n");
+    buf_append(cb, "    mov [rel __matum_argc], rcx\n");
+    buf_append(cb, "    lea rax, [rsp + 8]\n");
+    buf_append(cb, "    mov [rel __matum_argv], rax\n");
+    buf_append(cb, "    lea rdx, [rax + rcx*8 + 8]\n");
+    buf_append(cb, "    mov [rel __matum_envp], rdx\n");
+    /* Darwin 进程入口 rsp 为 16n+8（与 Linux 入口 16n 不同）：实测本机
+     * 入口 rsp&15==8，直接 call main 会让 main 帧 rbp 偏 8 字节，SysV 的
+     * 16 字节对齐局部变量（#[align(16)] 等）随之失准。先对齐再调用。 */
+    buf_append(cb, "    and rsp, -16\n");
+    buf_append(cb, "    xor rbp, rbp\n");
+    buf_append(cb, "    call main\n");
+    buf_append(cb, "    mov edi, eax\n");
+    buf_append(cb, "    mov eax, 0x2000001\n");
+    buf_append(cb, "    syscall\n\n");
+}
+
+/* Darwin：暂把 BSS 也放进 .data（resb 在 .data 里是文件内零填充）。
+ * 原因：tatum-link 当前 Mach-O 写出的 __LINKEDIT vmaddr 只按 __DATA 的
+ * filesize 推进，未计入 __bss 的 zerofill 页，__bss 跨页时 __LINKEDIT 与
+ * __DATA 虚拟地址重叠，内核以 SIGKILL 拒绝加载（实测 100 字节 bss 无 .data
+ * 即触发；跨仓缺陷见 tatum/.ai/inbox/，本仓先规避）。 */
+static void darwin_bss_section(CodeBuf *cb) { buf_append(cb, "\nsection .data\n"); }
+
+static void darwin_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf,
+                                int need_src_name) {
+    (void)need_src_buf;
+    (void)need_out_buf;
+    (void)need_src_name;
+    buf_append(cb, "\nsection .text\n");
+    buf_append(cb, "global memcpy\n");
+    buf_append(cb, "global memset\n");
+    buf_append(cb, "global memmove\n");
+    buf_append(cb, "global memcmp\n");
+    buf_append(cb, "global malloc\n");
+    buf_append(cb, "global calloc\n");
+    buf_append(cb, "global realloc\n");
+    buf_append(cb, "global free\n");
+    buf_append(cb, "global GetCommandLineA\n");
+    buf_append(cb, "global GetStdHandle\n");
+    buf_append(cb, "global CreateFileA\n");
+    buf_append(cb, "global ReadFile\n");
+    buf_append(cb, "global WriteFile\n");
+    buf_append(cb, "global CloseHandle\n");
+    buf_append(cb, "global GetEnvironmentVariableA\n");
+    buf_append(cb, "global CreateProcessA\n");
+    buf_append(cb, "global WaitForSingleObject\n");
+    buf_append(cb, "global GetExitCodeProcess\n");
+    buf_append(cb, "global GetFileAttributesA\n");
+    buf_append(cb, "global DeleteFileA\n");
+    buf_append(cb, "global CreateDirectoryA\n");
+    buf_append(cb, "global RemoveDirectoryA\n");
+    buf_append(cb, "global MoveFileA\n");
+    buf_append(cb, "global CopyFileA\n");
+    buf_append(cb, "global GetCurrentProcessId\n");
+    buf_append(cb, "global Sleep\n");
+    buf_append(cb, "global GetLastError\n");
+    buf_append(cb, "global FindFirstFileA\n");
+    buf_append(cb, "global FindNextFileA\n");
+    buf_append(cb, "global FindClose\n");
+    buf_append(cb, "global CreatePipe\n");
+    buf_append(cb, "global SetHandleInformation\n");
+    buf_append(cb, "global TerminateProcess\n");
+
+    /* 纯用户态内存例程：与 Linux/Darwin 无关，保持与 backend_gas 相同实现。 */
+    buf_append(cb, "memcpy:\n");
+    buf_append(cb, "    mov rax, rdi\n");
+    buf_append(cb, "    mov rcx, rdx\n");
+    buf_append(cb, "    rep movsb\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, "memset:\n");
+    buf_append(cb, "    mov r10, rdi\n");
+    buf_append(cb, "    mov eax, esi\n");
+    buf_append(cb, "    mov rcx, rdx\n");
+    buf_append(cb, "    rep stosb\n");
+    buf_append(cb, "    mov rax, r10\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, "memmove:\n");
+    buf_append(cb, "    mov rax, rdi\n");
+    buf_append(cb, "    mov rcx, rdx\n");
+    buf_append(cb, "    cmp rdi, rsi\n");
+    buf_append(cb, "    jbe .dmm_fwd\n");
+    buf_append(cb, "    lea rdi, [rdi + rcx - 1]\n");
+    buf_append(cb, "    lea rsi, [rsi + rcx - 1]\n");
+    buf_append(cb, "    std\n");
+    buf_append(cb, "    rep movsb\n");
+    buf_append(cb, "    cld\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".dmm_fwd:\n");
+    buf_append(cb, "    rep movsb\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, "memcmp:\n");
+    buf_append(cb, "    mov rcx, rdx\n");
+    buf_append(cb, "    test rcx, rcx\n");
+    buf_append(cb, "    jz .dmc_eq\n");
+    buf_append(cb, "    repe cmpsb\n");
+    buf_append(cb, "    movzx eax, byte [rdi - 1]\n");
+    buf_append(cb, "    movzx edx, byte [rsi - 1]\n");
+    buf_append(cb, "    sub eax, edx\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".dmc_eq:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+
+    /* Bump allocator via Darwin mmap(197)：1 MiB arena，16 字节头存分配大小。 */
+    buf_append(cb, "malloc:\n");
+    buf_append(cb, "    push rbx\n");
+    buf_append(cb, "    mov rbx, rdi\n");
+    buf_append(cb, "    add rbx, 31\n");
+    buf_append(cb, "    and rbx, -16\n");
+    buf_append(cb, "    mov rax, [rel __matum_brk_cur]\n");
+    buf_append(cb, "    lea rdi, [rax + rbx]\n");
+    buf_append(cb, "    cmp rdi, [rel __matum_brk_end]\n");
+    buf_append(cb, "    jbe .dma_have\n");
+    buf_append(cb, "    mov rsi, rbx\n");
+    buf_append(cb, "    cmp rsi, 1048576\n");
+    buf_append(cb, "    jae .dma_sz\n");
+    buf_append(cb, "    mov rsi, 1048576\n");
+    buf_append(cb, ".dma_sz:\n");
+    buf_append(cb, "    add rsi, 4095\n");
+    buf_append(cb, "    and rsi, -4096\n");
+    buf_append(cb, "    xor edi, edi\n");
+    buf_append(cb, "    mov edx, 3\n");
+    buf_append(cb, "    mov r10d, 0x1002\n");
+    buf_append(cb, "    mov r8, -1\n");
+    buf_append(cb, "    xor r9d, r9d\n");
+    buf_append(cb, "    mov eax, 0x20000C5\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    jc .dma_fail\n");
+    buf_append(cb, "    mov [rel __matum_brk_cur], rax\n");
+    buf_append(cb, "    lea rdx, [rax + rsi]\n");
+    buf_append(cb, "    mov [rel __matum_brk_end], rdx\n");
+    buf_append(cb, ".dma_have:\n");
+    buf_append(cb, "    mov r8, rax\n");
+    buf_append(cb, "    lea rdx, [rax + rbx]\n");
+    buf_append(cb, "    mov [rel __matum_brk_cur], rdx\n");
+    buf_append(cb, "    sub rbx, 16\n");
+    buf_append(cb, "    mov [r8], rbx\n");
+    buf_append(cb, "    lea rax, [r8 + 16]\n");
+    buf_append(cb, "    pop rbx\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".dma_fail:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    pop rbx\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, "calloc:\n");
+    buf_append(cb, "    imul rdi, rsi\n");
+    buf_append(cb, "    jmp malloc\n");
+    buf_append(cb, "realloc:\n");
+    buf_append(cb, "    push rbx\n");
+    buf_append(cb, "    push r12\n");
+    buf_append(cb, "    mov r12, rdi\n");
+    buf_append(cb, "    mov rbx, rsi\n");
+    buf_append(cb, "    mov rdi, rsi\n");
+    buf_append(cb, "    call malloc\n");
+    buf_append(cb, "    test r12, r12\n");
+    buf_append(cb, "    jz .dra_done\n");
+    buf_append(cb, "    test rax, rax\n");
+    buf_append(cb, "    jz .dra_done\n");
+    buf_append(cb, "    mov rcx, [r12 - 16]\n");
+    buf_append(cb, "    cmp rcx, rbx\n");
+    buf_append(cb, "    jbe .dra_cp\n");
+    buf_append(cb, "    mov rcx, rbx\n");
+    buf_append(cb, ".dra_cp:\n");
+    buf_append(cb, "    mov rdi, rax\n");
+    buf_append(cb, "    mov rsi, r12\n");
+    buf_append(cb, "    rep movsb\n");
+    buf_append(cb, ".dra_done:\n");
+    buf_append(cb, "    pop r12\n");
+    buf_append(cb, "    pop rbx\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, "free:\n");
+    buf_append(cb, "    ret\n");
+
+    /* ---- Darwin syscall shims for compiler/ Win32 surface ---- */
+    /* GetCommandLineA(): join argv[0..argc-1] with spaces into __matum_cmdline */
+    buf_append(cb, "GetCommandLineA:\n");
+    buf_append(cb, "    cmp byte [rel __matum_cmdline_init], 0\n");
+    buf_append(cb, "    jnz .dgcl_done\n");
+    buf_append(cb, "    mov byte [rel __matum_cmdline_init], 1\n");
+    buf_append(cb, "    lea rdi, [rel __matum_cmdline]\n");
+    buf_append(cb, "    mov r8, [rel __matum_argc]\n");
+    buf_append(cb, "    mov r9, [rel __matum_argv]\n");
+    buf_append(cb, "    xor r10, r10\n");
+    buf_append(cb, ".dgcl_arg:\n");
+    buf_append(cb, "    cmp r10, r8\n");
+    buf_append(cb, "    jge .dgcl_end\n");
+    buf_append(cb, "    test r10, r10\n");
+    buf_append(cb, "    jz .dgcl_nosp\n");
+    buf_append(cb, "    mov byte [rdi], 32\n");
+    buf_append(cb, "    inc rdi\n");
+    buf_append(cb, ".dgcl_nosp:\n");
+    buf_append(cb, "    mov rsi, [r9 + r10*8]\n");
+    buf_append(cb, ".dgcl_cp:\n");
+    buf_append(cb, "    mov al, [rsi]\n");
+    buf_append(cb, "    test al, al\n");
+    buf_append(cb, "    jz .dgcl_next\n");
+    buf_append(cb, "    mov [rdi], al\n");
+    buf_append(cb, "    inc rsi\n");
+    buf_append(cb, "    inc rdi\n");
+    buf_append(cb, "    jmp .dgcl_cp\n");
+    buf_append(cb, ".dgcl_next:\n");
+    buf_append(cb, "    inc r10\n");
+    buf_append(cb, "    jmp .dgcl_arg\n");
+    buf_append(cb, ".dgcl_end:\n");
+    buf_append(cb, "    mov byte [rdi], 0\n");
+    buf_append(cb, ".dgcl_done:\n");
+    buf_append(cb, "    lea rax, [rel __matum_cmdline]\n");
+    buf_append(cb, "    ret\n");
+
+    /* GetStdHandle(-10=0, -11=1, -12=2) */
+    buf_append(cb, "GetStdHandle:\n");
+    buf_append(cb, "    cmp edi, -10\n");
+    buf_append(cb, "    je .dgsh_in\n");
+    buf_append(cb, "    cmp edi, -12\n");
+    buf_append(cb, "    je .dgsh_err\n");
+    buf_append(cb, "    mov eax, 1\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".dgsh_in:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".dgsh_err:\n");
+    buf_append(cb, "    mov eax, 2\n");
+    buf_append(cb, "    ret\n");
+
+    /* CreateFileA(path=rdi, access=esi, ...): GENERIC_WRITE -> O_WRONLY|O_CREAT|O_TRUNC (0x601) */
+    buf_append(cb, "CreateFileA:\n");
+    buf_append(cb, "    mov eax, esi\n");
+    buf_append(cb, "    xor esi, esi\n");
+    buf_append(cb, "    test eax, 0x40000000\n");
+    buf_append(cb, "    jz .dcfa_rd\n");
+    buf_append(cb, "    mov esi, 0x601\n");
+    buf_append(cb, ".dcfa_rd:\n");
+    buf_append(cb, "    mov edx, 0x1A4\n");
+    buf_append(cb, "    mov eax, 0x2000005\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    jnc .dcfa_ok\n");
+    buf_append(cb, "    mov rax, -1\n");
+    buf_append(cb, ".dcfa_ok:\n");
+    buf_append(cb, "    ret\n");
+
+    /* ReadFile(fd=rdi, buf=rsi, count=edx, &nread=rcx, ov=r8) */
+    buf_append(cb, "ReadFile:\n");
+    buf_append(cb, "    push rcx\n");
+    buf_append(cb, "    mov edx, edx\n");
+    buf_append(cb, "    mov eax, 0x2000003\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    pop rcx\n");
+    buf_append(cb, "    jc .drf_err\n");
+    buf_append(cb, "    test rcx, rcx\n");
+    buf_append(cb, "    jz .drf_ok\n");
+    buf_append(cb, "    mov dword [rcx], eax\n");
+    buf_append(cb, ".drf_ok:\n");
+    buf_append(cb, "    mov eax, 1\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".drf_err:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+
+    /* WriteFile(fd=rdi, buf=rsi, count=edx, &nwritten=rcx, ov=r8) */
+    buf_append(cb, "WriteFile:\n");
+    buf_append(cb, "    push rcx\n");
+    buf_append(cb, "    mov edx, edx\n");
+    buf_append(cb, "    mov eax, 0x2000004\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    pop rcx\n");
+    buf_append(cb, "    jc .dwf_err\n");
+    buf_append(cb, "    test rcx, rcx\n");
+    buf_append(cb, "    jz .dwf_ok\n");
+    buf_append(cb, "    mov dword [rcx], eax\n");
+    buf_append(cb, ".dwf_ok:\n");
+    buf_append(cb, "    mov eax, 1\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".dwf_err:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+
+    /* CloseHandle(fd=rdi) */
+    buf_append(cb, "CloseHandle:\n");
+    buf_append(cb, "    cmp rdi, 3\n");
+    buf_append(cb, "    jl .dch_ok\n");
+    buf_append(cb, "    mov eax, 0x2000006\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, ".dch_ok:\n");
+    buf_append(cb, "    mov eax, 1\n");
+    buf_append(cb, "    ret\n");
+
+    /* GetEnvironmentVariableA(name=rdi, buf=rsi, size=edx)：纯用户态扫描 envp */
+    buf_append(cb, "GetEnvironmentVariableA:\n");
+    buf_append(cb, "    mov r8, [rel __matum_envp]\n");
+    buf_append(cb, "    test r8, r8\n");
+    buf_append(cb, "    jz .dgev_none\n");
+    buf_append(cb, ".dgev_loop:\n");
+    buf_append(cb, "    mov r9, [r8]\n");
+    buf_append(cb, "    test r9, r9\n");
+    buf_append(cb, "    jz .dgev_none\n");
+    buf_append(cb, "    mov r10, rdi\n");
+    buf_append(cb, "    mov r11, r9\n");
+    buf_append(cb, ".dgev_cmp:\n");
+    buf_append(cb, "    mov al, [r10]\n");
+    buf_append(cb, "    test al, al\n");
+    buf_append(cb, "    jz .dgev_eq\n");
+    buf_append(cb, "    cmp al, [r11]\n");
+    buf_append(cb, "    jne .dgev_next\n");
+    buf_append(cb, "    inc r10\n");
+    buf_append(cb, "    inc r11\n");
+    buf_append(cb, "    jmp .dgev_cmp\n");
+    buf_append(cb, ".dgev_eq:\n");
+    buf_append(cb, "    cmp byte [r11], 61\n");
+    buf_append(cb, "    jne .dgev_next\n");
+    buf_append(cb, "    inc r11\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, ".dgev_cp:\n");
+    buf_append(cb, "    mov cl, [r11 + rax]\n");
+    buf_append(cb, "    test cl, cl\n");
+    buf_append(cb, "    jz .dgev_term\n");
+    buf_append(cb, "    lea r10d, [eax + 1]\n");
+    buf_append(cb, "    cmp r10d, edx\n");
+    buf_append(cb, "    jae .dgev_term\n");
+    buf_append(cb, "    mov [rsi + rax], cl\n");
+    buf_append(cb, "    inc eax\n");
+    buf_append(cb, "    jmp .dgev_cp\n");
+    buf_append(cb, ".dgev_term:\n");
+    buf_append(cb, "    test edx, edx\n");
+    buf_append(cb, "    jz .dgev_ret\n");
+    buf_append(cb, "    mov byte [rsi + rax], 0\n");
+    buf_append(cb, ".dgev_ret:\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".dgev_next:\n");
+    buf_append(cb, "    add r8, 8\n");
+    buf_append(cb, "    jmp .dgev_loop\n");
+    buf_append(cb, ".dgev_none:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+
+    /* CreateProcessA：MAC-08 再落地 Darwin 进程创建（raw fork(2) 实测 ENOSYS，
+     * raw posix_spawn(244) 与 libc 签名不一致）；此前如实返回失败（0）。 */
+    buf_append(cb, "CreateProcessA:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+
+    /* WaitForSingleObject(pid=rdi, ms=esi) via wait4(7) */
+    buf_append(cb, "WaitForSingleObject:\n");
+    buf_append(cb, "    sub rsp, 16\n");
+    buf_append(cb, "    mov dword [rsp], 0\n");
+    buf_append(cb, "    mov rsi, rsp\n");
+    buf_append(cb, "    xor edx, edx\n");
+    buf_append(cb, "    xor r10d, r10d\n");
+    buf_append(cb, "    mov eax, 0x2000007\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    mov eax, dword [rsp]\n");
+    buf_append(cb, "    shr eax, 8\n");
+    buf_append(cb, "    and eax, 255\n");
+    buf_append(cb, "    mov dword [rel __matum_last_exit], eax\n");
+    buf_append(cb, "    add rsp, 16\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+
+    /* GetExitCodeProcess(pid=rdi, &code=rsi) */
+    buf_append(cb, "GetExitCodeProcess:\n");
+    buf_append(cb, "    mov eax, dword [rel __matum_last_exit]\n");
+    buf_append(cb, "    test rsi, rsi\n");
+    buf_append(cb, "    jz .dgec_ok\n");
+    buf_append(cb, "    mov dword [rsi], eax\n");
+    buf_append(cb, ".dgec_ok:\n");
+    buf_append(cb, "    mov eax, 1\n");
+    buf_append(cb, "    ret\n");
+
+    /* GetFileAttributesA：Darwin struct stat 144 字节，st_mode 在偏移 4（16 位） */
+    buf_append(cb, "GetFileAttributesA:\n");
+    buf_append(cb, "    sub rsp, 160\n");
+    buf_append(cb, "    mov rsi, rsp\n");
+    buf_append(cb, "    mov eax, 0x20000BC\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    jc .dgfa_err\n");
+    buf_append(cb, "    movzx eax, word [rsp + 4]\n");
+    buf_append(cb, "    and eax, 0xF000\n");
+    buf_append(cb, "    cmp eax, 0x4000\n");
+    buf_append(cb, "    jne .dgfa_file\n");
+    buf_append(cb, "    mov eax, 16\n");
+    buf_append(cb, "    add rsp, 160\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".dgfa_file:\n");
+    buf_append(cb, "    mov eax, 128\n");
+    buf_append(cb, "    add rsp, 160\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".dgfa_err:\n");
+    buf_append(cb, "    mov eax, -1\n");
+    buf_append(cb, "    add rsp, 160\n");
+    buf_append(cb, "    ret\n");
+
+    /* DeleteFileA(unlink 10) */
+    buf_append(cb, "DeleteFileA:\n");
+    buf_append(cb, "    mov eax, 0x200000A\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    jnc .ddfa_ok\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".ddfa_ok:\n");
+    buf_append(cb, "    mov eax, 1\n");
+    buf_append(cb, "    ret\n");
+
+    /* CreateDirectoryA(path=rdi, mode=esi ignored) -> mkdir(path, 0755) */
+    buf_append(cb, "CreateDirectoryA:\n");
+    buf_append(cb, "    mov esi, 0x1ED\n");
+    buf_append(cb, "    mov eax, 0x2000088\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    jnc .dcda_ok\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".dcda_ok:\n");
+    buf_append(cb, "    mov eax, 1\n");
+    buf_append(cb, "    ret\n");
+
+    /* RemoveDirectoryA(rmdir 137) */
+    buf_append(cb, "RemoveDirectoryA:\n");
+    buf_append(cb, "    mov eax, 0x2000089\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    jnc .drda_ok\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".drda_ok:\n");
+    buf_append(cb, "    mov eax, 1\n");
+    buf_append(cb, "    ret\n");
+
+    /* MoveFileA(old=rdi, new=rsi) -> rename 128 */
+    buf_append(cb, "MoveFileA:\n");
+    buf_append(cb, "    mov eax, 0x2000080\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    jnc .dmva_ok\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".dmva_ok:\n");
+    buf_append(cb, "    mov eax, 1\n");
+    buf_append(cb, "    ret\n");
+
+    /* GetCurrentProcessId -> getpid 20 */
+    buf_append(cb, "GetCurrentProcessId:\n");
+    buf_append(cb, "    mov eax, 0x2000014\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    ret\n");
+
+    buf_append(cb, "CopyFileA:\n");
+    buf_append(cb, "Sleep:\n");
+    buf_append(cb, "GetLastError:\n");
+    buf_append(cb, "FindNextFileA:\n");
+    buf_append(cb, "FindClose:\n");
+    buf_append(cb, "CreatePipe:\n");
+    buf_append(cb, "SetHandleInformation:\n");
+    buf_append(cb, "TerminateProcess:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, "FindFirstFileA:\n");
+    buf_append(cb, "    mov rax, -1\n");
+    buf_append(cb, "    ret\n");
+
+    if (cb->buf && strstr(cb->buf, "call read_file_arg") != NULL) {
+        buf_append(cb, "read_file_arg:\n");
+        buf_append(cb, "    push rbp\n");
+        buf_append(cb, "    mov rbp, rsp\n");
+        buf_append(cb, "    push rbx\n");
+        buf_append(cb, "    push r12\n");
+        buf_append(cb, "    push r13\n");
+        buf_append(cb, "    sub rsp, 24\n");
+        buf_append(cb, "    mov rax, [rel __matum_argc]\n");
+        buf_append(cb, "    cmp rax, 2\n");
+        buf_append(cb, "    jl .drfa_none\n");
+        buf_append(cb, "    mov rbx, [rel __matum_argv]\n");
+        buf_append(cb, "    mov rbx, [rbx + 8]\n");
+        buf_append(cb, "    test rbx, rbx\n");
+        buf_append(cb, "    jz .drfa_none\n");
+        buf_append(cb, "    mov r11, rbx\n");
+        buf_append(cb, "    lea r10, [rel src_name]\n");
+        buf_append(cb, ".drfa_cp:\n");
+        buf_append(cb, "    movzx eax, byte [r11]\n");
+        buf_append(cb, "    mov byte [r10], al\n");
+        buf_append(cb, "    inc r11\n");
+        buf_append(cb, "    inc r10\n");
+        buf_append(cb, "    test eax, eax\n");
+        buf_append(cb, "    jnz .drfa_cp\n");
+        buf_append(cb, "    mov rdi, rbx\n");
+        buf_append(cb, "    xor esi, esi\n");
+        buf_append(cb, "    xor edx, edx\n");
+        buf_append(cb, "    mov eax, 0x2000005\n");
+        buf_append(cb, "    syscall\n");
+        buf_append(cb, "    jc .drfa_none\n");
+        buf_append(cb, "    mov r12, rax\n");
+        buf_append(cb, "    xor r13d, r13d\n");
+        buf_append(cb, ".drfa_loop:\n");
+        buf_append(cb, "    mov rdi, r12\n");
+        buf_append(cb, "    lea rsi, [rsp]\n");
+        buf_append(cb, "    mov edx, 1\n");
+        buf_append(cb, "    mov eax, 0x2000003\n");
+        buf_append(cb, "    syscall\n");
+        buf_append(cb, "    jc .drfa_done\n");
+        buf_append(cb, "    cmp rax, 1\n");
+        buf_append(cb, "    jne .drfa_done\n");
+        buf_append(cb, "    movzx eax, byte [rsp]\n");
+        buf_append(cb, "    lea rdx, [rel src_buf]\n");
+        buf_append(cb, "    mov byte [rdx + r13], al\n");
+        buf_append(cb, "    inc r13d\n");
+        buf_append(cb, "    cmp r13d, 131072\n");
+        buf_append(cb, "    jl .drfa_loop\n");
+        buf_append(cb, ".drfa_done:\n");
+        buf_append(cb, "    mov dword [rel src_len], r13d\n");
+        buf_append(cb, "    mov rdi, r12\n");
+        buf_append(cb, "    mov eax, 0x2000006\n");
+        buf_append(cb, "    syscall\n");
+        buf_append(cb, "    mov eax, r13d\n");
+        buf_append(cb, "    jmp .drfa_ret\n");
+        buf_append(cb, ".drfa_none:\n");
+        buf_append(cb, "    mov eax, -1\n");
+        buf_append(cb, ".drfa_ret:\n");
+        buf_append(cb, "    add rsp, 24\n");
+        buf_append(cb, "    pop r13\n");
+        buf_append(cb, "    pop r12\n");
+        buf_append(cb, "    pop rbx\n");
+        buf_append(cb, "    pop rbp\n");
+        buf_append(cb, "    ret\n");
+    }
+
+    buf_append(cb, "section .data\n");
+    buf_append(cb, "__sh_path: db '/bin/sh', 0\n");
+    buf_append(cb, "__sh_flag: db '-c', 0\n");
+    /* 仍在 .data 内（见 darwin_bss_section 注释：规避 tatum-link __bss 跨页重叠）。 */
+    buf_append(cb, "__matum_brk_cur: resq 1\n");
+    buf_append(cb, "__matum_brk_end: resq 1\n");
+    buf_append(cb, "__matum_argc: resq 1\n");
+    buf_append(cb, "__matum_argv: resq 1\n");
+    buf_append(cb, "__matum_envp: resq 1\n");
+    buf_append(cb, "__matum_last_exit: resd 1\n");
+    buf_append(cb, "__matum_cmdline_init: resb 1\n");
+    buf_append(cb, "__matum_cmdline: resb 8192\n");
+}
+
+const Backend backend_darwin = {
+    "x86_64-darwin-tatum",
+    &backend_abi_sysv,
+
+    0,     /* io_buf_offset */
+    16,    /* io_frame_size */
+    "edx", /* io_len_reg32 */
+
+    NULL, /* builtin_externs */
+    0,
+
+    gas_mangle_func,
+    gas_mangle_global,
+
+    gas_symbol_lea,
+    gas_load_global,
+    gas_store_global,
+    gas_load_global_string,
+    gas_store_global_string,
+    gas_load_global_string_ptr,
+    gas_load_global_float,
+    gas_store_global_float,
+    gas_load_float_literal,
+
+    darwin_os_write,
+    darwin_os_read,
+
+    gas_file_header,
+    darwin_code_header,
+    gas_func_label,
+    gas_func_end,
+    darwin_file_trailer,
+
+    gas_rodata_section,
+    gas_data_section,
+    darwin_bss_section,
     gas_db,
     gas_float_const,
     gas_public,

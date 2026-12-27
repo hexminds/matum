@@ -3764,7 +3764,14 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
     VarType ft = struct_registry_field_type(obj_struct, node->field_name);
     IrOperand base = lower_struct_base(cx, node->field_object);
     SsaValue ssa_base = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    IrOperand addr = ir_new_temp(cx->fn, type_make_pointer(ft), NULL);
+    /* BUG-075：结构体字段作为值传参（如 sum_point(box.p)）时，SysV 调用方
+     * 需要按结构体真实大小分类/拷贝，临时量必须携带字段结构体名，否则
+     * sysv_describe_value 退化成标量大小（Win64 按地址传参故未暴露）。 */
+    IrOperand addr = ir_new_temp(cx->fn, type_make_pointer(ft),
+                                 ft == TYPE_STRUCT
+                                     ? struct_registry_field_struct_name(obj_struct,
+                                                                         node->field_name)
+                                     : NULL);
     IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
     add->dst = addr;
     add->a = base;

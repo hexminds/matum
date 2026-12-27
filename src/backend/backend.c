@@ -1,6 +1,7 @@
 #include "backend.h"
 
 extern const Backend backend_gas;
+extern const Backend backend_darwin;
 extern const Backend backend_masm;
 
 /* ---- 调用约定表（ADR-0053 S2） ---- */
@@ -43,6 +44,8 @@ const BackendAbi backend_abi_sysv = {
 const Backend *backend_select(CodegenTarget target) {
     if (target == CODEGEN_MASM)
         return &backend_masm;
+    if (target == CODEGEN_DARWIN)
+        return &backend_darwin;
     return &backend_gas;
 }
 

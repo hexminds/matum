@@ -1,7 +1,7 @@
 ---
 title: Matum 历史实测与演进归档日志
 doc_id: DEV-LOG
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -20,6 +20,18 @@ source_of_truth: false
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+（归档自 `status.md`，原定稿于 2026-12-27；版本快照）
+
+**TC-0177 / ADR-0053 S1 收口**（2026-12-27，`#[export_name]` 与 `#[section]` 双前端同步）：C11（`src/ast.{h,c}`、`src/parser.c`、`src/module.c`、`src/ir/{ir.h,ir.c,irgen.c}`、`src/backend/{backend.h,backend_masm.c,backend_gas.c,backend_8086.c,x64_ir.c}`）与 L2（`compiler/src/{ast,parser,codegen_x64,main}.mtm`）双前端锁步落地 `#[export_name("SYM")]`（绕过模块前缀与方言 mangle 并始终公开导出）与 `#[section("NAME")]`（按代码/已初始化数据/BSS 发射 Tatum `section NAME(...)` 并在默认节与自定义节间无副作用切换），语义阶段完成名称形状/默认节/内部点号/重复属性/错挂目标/`private`/`package` 冲突/节用途混用/重复导出符号（同模块与跨模块）及 8086-rom 拒绝诊断。新增 `tests/abi/`（24 条：7 正例 + 17 负例）：红阶段 C11 **0/24**、L2 **0/24**；绿阶段 C11 **24/24 PASS**、L2 **24/24 PASS**；抽样对照 `tests/basics/HelloWorld.mtm` `-S` 输出 SHA-256 改动前后逐字节一致（C11 `F7EB4BF22A93622F9A64B03504360C773B03FE816DC8CCBB3E865C2DE400B116`、L2 `2AB339DAD1C2B410967059D6053F37FDAB4A584E455898CE267E27FEC2A0555A`）；`python tools/bootstrap.py --mode l2 --no-build` **12 模块固定点一致**（`l2_stage2.exe == l2_stage3.exe` SHA-256 `07FFE74BD23A74E16FF080850612671763B1DA975869475788F5294FF6FBCB67`）；`python tools/verify.py --bootstrap` → **`VERIFY OK`**（46 套件，C11 **778/778 PASS, 0 Failed**，Wall 90.8s；L2 **586/586 PASS, 0 Failed**，Wall 96.2s）。
+
+（归档自 `status.md`，原定稿于 2026-12-27；版本快照）
+
+**TC-0176 / BUG-073 收口**（2026-12-27，`L2 驱动过渡汇编残留`）：`compiler/src/main.mtm` 的 `target_8086` 与 `g_target_freestanding` 在 `mode == 2 && clen == 0`（`-o` 且无显式 `-c`）时调用 `ensure_tmp_work_dir(out_dir_ptr, out_dir_len)`，把过渡汇编路径构造到 `<work_dir>\rom8086.asm` / `<work_dir>\freestanding.asm`，由 `main()` 收尾的 `cleanup_tmp_work_dir` 在任何退出路径清理；freestanding 的工作目录创建提前到 `compile_one_unit_mod` 之前；显式 `-c`、`-S`（含默认派生）与 mode 0 路径不变。`tests/l2_tmp_isolation/test.py` 把 `freestanding_no_asm_left`、`rom8086_no_asm_left` 放开为双前端共用（L2 **6/8 → 8/8**，跳过项仅剩 3 条 C11 专属）。红阶段 L2 **6/8**（两条失败：源目录出现 `prog.asm`）；绿阶段 C11 **11/11 PASS**、L2 **8/8 PASS**；`python tools/bootstrap.py --mode l2 --no-build` **12 模块固定点一致**（`l2_stage2.exe == l2_stage3.exe` SHA-256 `48CEEBA479D4CA0445658336B61850DD1BAD92F7EF1DE1910EE3695DDD5563E3`）；手工探测 L2 `--target=x64-freestanding -c keep.asm -o prog.obj` 与 `--target=8086-rom -c keep86.asm -o prog.bin` 源目录不变、显式汇编保留。`python tools/verify.py --bootstrap` → `VERIFY OK`（C11 **754/754**，L2 **562/562**）。
+
+（归档自 `status.md`，原定稿于 2026-12-27；版本快照）
+
+**TC-0175 / BUG-072 收口**（2026-12-27，`tests/compiler_pkg 两处固定点比对空断言`）：`tests/compiler_pkg/test.ps1` 新增 `Test-FixedPointExe`（先 `Test-Path` 两份可执行文件，缺失即失败；再取 SHA-256，任一为空即失败；不等即失败，失败消息带两份哈希），`self_compile_fixed_point` 与 `manifest_self_build` 两处改用该函数，移除对已不存在 `<exe>_<i>.asm` 的哈希循环与对应清理循环，保留 stage3 编译并运行 `HelloWorld` 的步骤。失败注入（抽取脚本内真实函数执行）：同文件 → `Ok=true`；`build/matumc.exe` vs `bootstrap/l2_stage3.exe` → `Ok=false`（`fixed-point exe mismatch`）；缺失路径 → `Ok=false`（`fixed-point exe missing`）。绿：`python tools/test.py -c compiler_pkg` **20/20 PASS**（Wall 77.0s）；`python tools/verify.py --bootstrap` → `VERIFY OK`。
 
 （归档自 `status.md`，原定稿于 2026-12-27；版本快照）
 

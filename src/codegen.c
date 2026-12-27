@@ -70,9 +70,9 @@ int codegen_had_error(void) { return g_codegen_error || irgen_had_error(); }
 char *codegen_generate(ASTNode *program, CodegenTarget target) {
     g_codegen_error = 0;
 
-    /* 目标默认调用约定（ADR-0053 S2）：GAS 非 win64-tatum 为 SysV，其余（MASM / win64-tatum）为
-     * Win64。 */
-    irgen_set_target_default_abi(target == CODEGEN_GAS && !g_win64_tatum);
+    /* 目标默认调用约定（ADR-0053 S2）：GAS/Darwin 非 win64-tatum 为 SysV，
+     * 其余（MASM / win64-tatum）为 Win64。 */
+    irgen_set_target_default_abi((target == CODEGEN_GAS || target == CODEGEN_DARWIN) && !g_win64_tatum);
     irgen_set_ssa_dump(g_dump_ssa);
     IrProgram *ir = irgen_build(program, g_user_stmt_start, g_src_path);
     if (!ir) {

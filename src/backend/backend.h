@@ -17,10 +17,12 @@
 /* 输出汇编方言：
  *   CODEGEN_GAS    - Linux / MinGW，GAS Intel 语法
  *   CODEGEN_MASM   - Windows / Visual Studio ml64，MASM 语法
+ *   CODEGEN_DARWIN - macOS x86_64 hosted（ADR-0054），Tatum 语法 + SysV ABI +
+ *                    Darwin 系统调用（0x2000000 + 类号，进位置位表示错误）
  *   CODEGEN_NASM16 - 16 位 8086 实模式 ROM（ADR-0014），NASM `-f bin` 语法：
  *                    无 `ptr` 关键字、无 `rip` 相对寻址
  */
-typedef enum { CODEGEN_GAS, CODEGEN_MASM, CODEGEN_NASM16 } CodegenTarget;
+typedef enum { CODEGEN_GAS, CODEGEN_MASM, CODEGEN_DARWIN, CODEGEN_NASM16 } CodegenTarget;
 
 /* codegen 侧过滤器：判断 extern 名是否需要显式声明 */
 typedef int (*BackendNameFilter)(const char *name);

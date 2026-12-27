@@ -679,7 +679,8 @@ static void format_operand(const AsmOperand *op, CodegenTarget target,
         return;
     }
 
-    const char *rip = (target == CODEGEN_GAS && op->mem_symbol) ? "rip + " : "";
+    const char *rip =
+        ((target == CODEGEN_GAS || target == CODEGEN_DARWIN) && op->mem_symbol) ? "rip + " : "";
     if (sz)
         snprintf(out, cap, "%s ptr [%s%s]", sz, rip, op->text);
     else

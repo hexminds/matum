@@ -1,7 +1,7 @@
 ---
 title: Matum 风险登记册
 doc_id: RISKS
-version: 0.17
+version: 0.18
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -41,6 +41,7 @@ source_of_truth: true
 | RISK-25 | `src/main.c` 派生默认锁路径（`default_lock_path` 及其 `guard_default` / `default_lock` / `input_default` 分支）的溢出诊断分支无法在 Windows 运行验证 | 有人构造 ≥ 2038 字节的 `--manifest` 路径并期望命中 `lock file path is too long`，但 `manifest_parse` 先因 `MAX_PATH` 打不开清单文件；Linux 侧无对应用例 | 低（仅影响超长 manifest 路径输入，短路径行为未变；锁写入另有 `lockfile.c` 自身检长兜底） | **接受剩余风险（TC-0148，2026-12-25）**：`default_lock_path` 改为先算总长再写入、超限报 `lock file path is too long` 诊断；构造与 `--update-lock <2048>` 可运行验证同源（`main_check_len` / 2048 上限）；有 Linux 套件或长路径环境时补跑 | 低 |
 | RISK-26 | 平台层（BUG-050 / TC-0150）若干检长分支无法在本机运行验证 | 有人构造触发下列分支并期望新诊断，却先失败在其他检查：(a) 包构建默认 exe 名超 2047 字节的 `--manifest <超长路径>` 先因清单打不开失败；(b) Windows 下 `platform_win.c` 目录遍历（`mkdir_p`/`copy_tree`/`remove_tree`/`list_dir`）超限分支受 `MAX_PATH` 无法创建 2048 字节真实目录；(c) `win_masm.c` 除临时工作目录外的 `-c`/对象/脚本路径超限分支同理；(d) `linux_asm.c` 的 `linker command line is too long` 与 `platform_linux.c` 目录拼接在本机无 Linux 运行环境 | 低（这些分支只在 2048 字节边界触发；可运行路径已由 TC-0150 的 2 条用例与既有套件覆盖） | **接受剩余风险（TC-0150，2026-12-25）**：分支均为「先算长度、超限拒绝/跳过」的防御逻辑，短路径行为不变；Windows 上 `default_exe` 派生与 MASM 临时工作目录超限 2 条用例已实跑；Linux 侧与 Windows 同构待有环境补跑 `tests/outpath`（含 `tc0150_*`）；触发即按 BUG 流程补用例 | 低 |
 | RISK-27 | macOS hosted 目标（ADR-0054）实施跨越平台层、Darwin 运行时、Win32 垫片与双前端，切片期间出现「半成品被当成支持面」或波及 Windows/Linux 既有产物 | 文档/提交在 `MAC-07`、`MAC-10`、`MAC-11` 完成前宣称 macOS 已支持；Windows 抽样汇编哈希变化；Linux 平台层行为变化；`tools/bootstrap.py --mode l2` 固定点漂移；为换 macOS 绿灯新增 `skip` 或放宽断言 | 高（支持面失真 + 既有平台回归 + 自举固定点漂移） | **已立项管控（ADR-0054 / TC-0184，2026-12-27）**：全仓口径固定为「已立项、实施中、未落地前不得宣称可用」；按 `plan/macos-hosted-target-plan.md` 的 `MAC-01`～`MAC-14` 逐片开卡、先红后绿、禁止新增 skip；每片跑 `verify.py`（含 `--bootstrap`）并对照 Windows/Linux 抽样产物哈希；`check_docs.py` / `doc_version.py` 门禁 | 中 |
+| RISK-28 | Darwin 运行时与工具链缺口使 macOS 执行类套件或包构建留下长尾失败：① `tatum-link` 在 Mach-O 输入含非空 `.bss` 时未把 zerofill 计入 `__DATA.vmsize`，`__LINKEDIT.vmaddr` 与 `__DATA` 重叠，内核以 SIGKILL（exit 137）拒绝加载产物；② Darwin raw `fork(2)` 返回 `ENOSYS(78)`、raw `posix_spawn(244)` 无法按 libc 签名成功，`CreateProcessA` 垫片无法用现有 raw syscall 实现；③ `SetEnvironmentVariableA` 等 Win32 垫片尚未在 Darwin 实现 | 任一 Mach-O 产物带 `.bss` 运行 exit 137 / `otool -l` 显示 `__LINKEDIT.vmaddr < __DATA.vmaddr + __DATA.vmsize`；`sys_exec/exec_and_io` 运行 exit=-11 或子进程断言失败；`matumc --manifest compiler/matum.toml` 报 `undefined symbol 'SetEnvironmentVariableA'`；有人用 `tatum-link` 链接含 `.bss` 的 `macho64` 目标后误判为 matum 代码生成缺陷 | 中（仅影响 macOS 侧运行/进程创建能力与 `sys_exec`、`compiler_pkg` 套件；不影响 Windows/Linux 产物） | **部分缓解（TC-0187，2026-12-27）**：① `backend_darwin` 的 `darwin_bss_section()` 暂把 BSS 并入 `.data`（`resb`/`resq` 文件内零填充）规避重叠，`HelloWorld`/执行类套件可运行；已按红线 11 向 `tatum/.ai/inbox/MATUM-TC0187-tatum-macho-bss-linkedit-overlap.md` 提交五段式交接单（含布局源码位置 `link_macho_out.c:408` 与复现样例），收到回执并复验后移除规避；② `CreateProcessA` 以失败桩占位（不伪造成功），`sys_exec/exec_and_io` 如实失败，归 `MAC-08` 补齐 Darwin 进程创建实现；③ Win32 垫片与 `SetEnvironmentVariableA` 归 `MAC-08`。 | 中 |
 
 ## 复审规则
 

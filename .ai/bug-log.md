@@ -1303,13 +1303,34 @@
 - **状态**：`Fixed`（提交 `7a0e8a7`）
 - **关联**：`TC-0183`、`docs/design/special-syntax.md`、`tools/check_docs.py`
 
+### BUG-075 `lower_field_access` 丢失结构体字段地址的 `struct_name`，SysV 下结构体字段按值传参按标量字节数拷贝
+
+- **发现时间**：2026-12-27（TC-0187 / MAC-07 在 macOS 首跑全量时实测 `datatypes/test_struct_by_value` 失败）
+- **位置**：`src/ir/irgen.c` 的 `lower_field_access`（`ft == TYPE_STRUCT` 分支）：`IrOperand addr = ir_new_temp(cx->fn, type_make_pointer(ft), NULL);`，结构体字段的地址临时量 `struct_name` 为空，随后 `lower_struct_base` 把它作为 `IR_ARG_STRUCT` 实参传给 `sysv_describe_value(TYPE_STRUCT, NULL, 1)`，`type_size_named(TYPE_STRUCT, NULL)` 回退到 `type_size(TYPE_STRUCT)`，实参尺寸/分类/拷贝退化为 4 字节。
+- **现象**：macOS（SysV ABI）下 `tests/datatypes/test_struct_by_value.mtm` 的 `print(sum_point(box.p))` 输出 `12` 而非期望 `71`（`box.p.x=7, y=8, inner=56`）；生成汇编中该调用点 `sub rsp, 16` 且只做一次 `mov r10d, dword ptr [rax]` 拷贝 4 字节后即 `call sum_point`；`--ir` 中 `%t80 <- %t79 + 0` 对应的实参无结构体名。Win64 路径结构体按地址传参，不依赖调用方尺寸，故 Windows 基线 `datatypes` 一直通过而未暴露；Linux SysV 路径此前无常驻宿主实跑。
+- **判定**：**代码缺陷**（IR 阶段语义信息丢失，跨平台潜在正确性缺陷）。建议修法：在 `lower_field_access` 对 `TYPE_STRUCT` 字段用 `struct_registry_field_struct_name(obj_struct, node->field_name)` 作为 `ir_new_temp` 的 `struct_name`；诊断与 SSA 路径不受影响。
+- **修复**：`src/ir/irgen.c` 单行改动（`addr` 临时量按 `ft == TYPE_STRUCT` 携带字段结构体名）。该文件原在 TC-0187 白名单「明确禁止」清单内，2026-12-27 经用户确认扩白名单后修（记为 TC-0187 偏离项）。
+- **验证**：修复后 `./build/debug/matumc -o /tmp/mprobe7/sbv tests/datatypes/test_struct_by_value.mtm && /tmp/mprobe7/sbv` 输出与期望逐行一致（`3 4 12 made41 3 3 12 4 7 71 42 4 32`，exit 0）；`datatypes` 套件 **46/46 FAIL→PASS**（C11 全量 **668 PASS / 79 FAIL / 747 例**）；临时强制 GAS 路径（验证后回滚）7 份样例 `-S` 与改前 `/tmp/mac07_before/` 逐字节一致。
+- **状态**：`Fixed`（2026-12-27，TC-0187）
+- **关联**：`TC-0187`、`FR-20`、`ADR-0054`、`src/ir/irgen.c`、`tests/datatypes/test_struct_by_value.mtm`
+
+### BUG-076 `defer/stack_align` 与 `stack_phase` 的 `#[naked]` 栈相位探针写死 Win64 首参寄存器 `rcx`，SysV 宿主访问野地址崩溃
+
+- **发现时间**：2026-12-27（TC-0187 / MAC-07 macOS 全量实测）
+- **位置**：`tests/defer/stack_align.mtm`、`tests/stack_phase/stack_phase.mtm` 的 `probe_rsp(slot: pointer(i32))`：`mov rax, rsp; and eax, 15; mov dword [rcx], eax; ret`；期望值注释与断言按 Win64 ABI 编写（首参在 `rcx`，要求调用前 16 字节对齐）。
+- **现象**：macOS（SysV ABI，首参在 `rdi`）下 `defer/stack_align` SIGSEGV（`exit=-11`）、`stack_phase/stack_phase` SIGBUS（`exit=-10`）——`rcx` 非指针参数寄存器的值被当作地址写入。把两份探针的 `[rcx]` 临时改为 `[rdi]` 后：`stack_phase` 输出与 `tests/stack_phase/test.py` 期望逐值一致（`2 8 8 16 8 8 8 1 8 1 8 1 8 42 8 1 8 6 8 1 2 8`，exit 0），`defer/stack_align` 输出与 `tests/defer/test.py` 期望逐值一致（`11 8 22 8 5000000000 8 8 1 8 21 42 8`，exit 0），说明后端栈相位/对齐行为本身正确，缺陷在夹具的 ABI 写死。
+- **判定**：**测试夹具缺陷**（夹具平台化/ABI 感知范围，MAC-03/04）。不属 `TC-0187` 白名单（只允许改 `tests/modules/test.py`），按红线 4 记账不顺手改。
+- **建议修法**：在夹具平台化切片中让探针按宿主 ABI 选首参寄存器（Win64 `rcx` / SysV `rdi`）或按宿主提供等价探针，保持断言强度不变、不加 skip。
+- **状态**：`Open`（待 MAC-03/04 夹具平台化）
+- **关联**：`TC-0187`、`TC-0170`、`TC-0171`、`BUG-068`、`BUG-069`、`tests/defer/test.py`、`tests/stack_phase/test.py`
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074 |
+| `Open` | BUG-076 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

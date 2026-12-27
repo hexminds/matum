@@ -1,0 +1,24 @@
+// macOS（Darwin）平台后端
+// 终端本身使用 UTF-8，不需要控制台代码页初始化；
+// 换行直接输出 LF。
+// 底层 __write_cp / __write_byte / __read_byte 走 Darwin 系统调用
+// （write=0x2000004 / read=0x2000003），与 stdio_linux.mtm 同形。
+
+module std.stdio_darwin;
+
+import "stdio_intrinsics";
+
+function __io_init(): void {
+}
+
+function __io_putc(c: int): void {
+    __write_cp(c);
+}
+
+function __io_putb(b: int): void {
+    __write_byte(b);
+}
+
+function __io_getb(): int {
+    return __read_byte();
+}

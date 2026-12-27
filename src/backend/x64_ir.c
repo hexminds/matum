@@ -718,6 +718,10 @@ typedef struct {
 
 static int sysv_enabled(void) { return g_be && g_be->default_abi && g_be->default_abi->is_sysv; }
 
+/* Darwin（macOS x86_64，ADR-0054）目标：SysV 调用约定 + Darwin 系统调用
+ * （rax=0x2000000+类号，CF=1 表示错误且 rax=errno）。仅影响 OS 边界序列。 */
+static int is_darwin_target(void) { return g_target == CODEGEN_DARWIN; }
+
 /* extern "<abi>" 标签 -> 有效 ABI 表（ADR-0053 S2）。
  * DEFAULT / C 取目标默认；WIN64 / EFIAPI 归 Microsoft x64；SYSV64 归 System V AMD64。 */
 static const BackendAbi *abi_for_tag(int call_abi) {
@@ -1377,7 +1381,7 @@ static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *ab
                     /* String 实参占两个 GP 槽（ptr + len）：先把长度暂存到 r10，
                      * 避免把 ptr 写入 rdx 后覆盖长度。 */
                     if (idx < limit) {
-                        int save_rdx = (strcmp(g_be->name, "x86_64-linux-gas") == 0 && idx == 0);
+                        int save_rdx = (sysv_enabled() && idx == 0);
                         if (save_rdx)
                             buf_append(cb, "    mov r11, rdx\n");
                         emit_load_scalar(cx, arg->op); /* rax = ptr, rdx = len */
@@ -1484,7 +1488,10 @@ static void emit_trap(EmitCtx *cx) {
         return;
     }
     if (sysv_enabled()) {
-        buf_append(cb, "    mov edi, 101\n    mov eax, 60\n    syscall\n");
+        if (is_darwin_target())
+            buf_append(cb, "    mov edi, 101\n    mov eax, 0x2000001\n    syscall\n");
+        else
+            buf_append(cb, "    mov edi, 101\n    mov eax, 60\n    syscall\n");
         return;
     }
     buf_append(cb, "    sub rsp, 32\n    mov ecx, 101\n    call ExitProcess\n    add rsp, 32\n");
@@ -1505,19 +1512,21 @@ static void emit_panic_default(EmitCtx *cx, const IrInstr *in) {
     }
 
     if (sysv_enabled()) {
-        /* Linux：write(2, buf, n) 系统调用；[rsp+8]=msg 指针，[rsp+16]=长度，
+        /* Linux/darwin：write(2, buf, n) 系统调用；[rsp+8]=msg 指针，[rsp+16]=长度，
          * [rsp+24..] 为前缀/换行缓冲。 */
+        const char *w = is_darwin_target() ? "0x2000004" : "1";
         buf_append(cb, "    sub rsp, 32\n");
         emit_load_scalar(cx, args[0].op);
         buf_append(cb, "    mov [rsp + 8], rax\n    mov [rsp + 16], rdx\n");
         for (int k = 0; k < prefix_len; k++)
             buf_appendf(cb, "    mov byte ptr [rsp + %d], %d\n", 24 + k,
                         (int)(unsigned char)prefix[k]);
-        buf_append(cb, "    mov eax, 1\n    mov edi, 2\n    lea rsi, [rsp + 24]\n    mov edx, ");
+        buf_appendf(cb, "    mov eax, %s\n    mov edi, 2\n    lea rsi, [rsp + 24]\n    mov edx, ",
+                    w);
         buf_appendf(cb, "%d\n    syscall\n", prefix_len);
-        buf_append(cb, "    mov eax, 1\n    mov edi, 2\n    mov rsi, [rsp + 8]\n");
+        buf_appendf(cb, "    mov eax, %s\n    mov edi, 2\n    mov rsi, [rsp + 8]\n", w);
         buf_append(cb, "    mov rdx, [rsp + 16]\n    syscall\n");
-        buf_append(cb, "    mov byte ptr [rsp + 24], 10\n    mov eax, 1\n    mov edi, 2\n");
+        buf_appendf(cb, "    mov byte ptr [rsp + 24], 10\n    mov eax, %s\n    mov edi, 2\n", w);
         buf_append(cb, "    lea rsi, [rsp + 24]\n    mov edx, 1\n    syscall\n");
         buf_append(cb, "    add rsp, 32\n");
     } else {
@@ -1676,6 +1685,29 @@ static void emit_intrinsic(EmitCtx *cx, const IrInstr *in) {
             buf_append(cb, "    mov eax, 2\n");
             buf_append(cb, "    syscall\n");
             buf_append(cb, "    add rsp, 32\n");
+        } else if (is_darwin_target()) {
+            /* Darwin open(0x2000005)：GENERIC_WRITE -> O_WRONLY|O_CREAT|O_TRUNC (0x601)；
+             * 失败 CF=1 且 rax=errno，归一到 -1 与既有失败约定一致。 */
+            static int dfo_id = 0;
+            int id = ++dfo_id;
+            buf_append(cb, "    sub rsp, 32\n");
+            emit_load_scalar(cx, args[1].op);
+            buf_append(cb, "    mov dword ptr [rsp], eax\n");
+            emit_load_scalar(cx, args[0].op);
+            buf_append(cb, "    mov rdi, rax\n");
+            buf_append(cb, "    mov eax, dword ptr [rsp]\n");
+            buf_append(cb, "    xor esi, esi\n");
+            buf_append(cb, "    test eax, 0x40000000\n");
+            buf_appendf(cb, "    jz .dfo_rd_%d\n", id);
+            buf_append(cb, "    mov esi, 0x601\n");
+            buf_appendf(cb, ".dfo_rd_%d:\n", id);
+            buf_append(cb, "    mov edx, 0x1A4\n");
+            buf_append(cb, "    mov eax, 0x2000005\n");
+            buf_append(cb, "    syscall\n");
+            buf_appendf(cb, "    jnc .dfo_ok_%d\n", id);
+            buf_append(cb, "    mov rax, -1\n");
+            buf_appendf(cb, ".dfo_ok_%d:\n", id);
+            buf_append(cb, "    add rsp, 32\n");
         } else {
             buf_append(cb, "    sub rsp, 64\n");
             emit_load_scalar(cx, args[2].op);
@@ -1703,6 +1735,19 @@ static void emit_intrinsic(EmitCtx *cx, const IrInstr *in) {
             buf_append(cb, "    test rax, rax\n");
             buf_append(cb, "    setns al\n");
             buf_append(cb, "    movzx eax, al\n");
+        } else if (is_darwin_target()) {
+            static int dfc_id = 0;
+            int id = ++dfc_id;
+            emit_load_scalar(cx, args[0].op);
+            buf_append(cb, "    mov rdi, rax\n");
+            buf_append(cb, "    mov eax, 0x2000006\n");
+            buf_append(cb, "    syscall\n");
+            buf_appendf(cb, "    jnc .dfc_ok_%d\n", id);
+            buf_append(cb, "    xor eax, eax\n");
+            buf_appendf(cb, "    jmp .dfc_done_%d\n", id);
+            buf_appendf(cb, ".dfc_ok_%d:\n", id);
+            buf_append(cb, "    mov eax, 1\n");
+            buf_appendf(cb, ".dfc_done_%d:\n", id);
         } else {
             emit_load_scalar(cx, args[0].op);
             buf_append(cb, "    mov rcx, rax\n");
@@ -1725,6 +1770,24 @@ static void emit_intrinsic(EmitCtx *cx, const IrInstr *in) {
             buf_append(cb, "    mov rdx, [rsp + 16]\n");
             buf_append(cb, "    xor eax, eax\n");
             buf_append(cb, "    syscall\n");
+            buf_append(cb, "    add rsp, 32\n");
+        } else if (is_darwin_target()) {
+            static int dfr_id = 0;
+            int id = ++dfr_id;
+            buf_append(cb, "    sub rsp, 32\n");
+            emit_load_scalar(cx, args[2].op);
+            buf_append(cb, "    mov [rsp + 16], rax\n");
+            emit_load_scalar(cx, args[1].op);
+            buf_append(cb, "    mov [rsp + 8], rax\n");
+            emit_load_scalar(cx, args[0].op);
+            buf_append(cb, "    mov rdi, rax\n");
+            buf_append(cb, "    mov rsi, [rsp + 8]\n");
+            buf_append(cb, "    mov rdx, [rsp + 16]\n");
+            buf_append(cb, "    mov eax, 0x2000003\n");
+            buf_append(cb, "    syscall\n");
+            buf_appendf(cb, "    jnc .dfr_ok_%d\n", id);
+            buf_append(cb, "    neg rax\n");
+            buf_appendf(cb, ".dfr_ok_%d:\n", id);
             buf_append(cb, "    add rsp, 32\n");
         } else {
             buf_append(cb, "    sub rsp, 64\n");
@@ -1757,6 +1820,24 @@ static void emit_intrinsic(EmitCtx *cx, const IrInstr *in) {
             buf_append(cb, "    mov rdx, [rsp + 16]\n");
             buf_append(cb, "    mov eax, 1\n");
             buf_append(cb, "    syscall\n");
+            buf_append(cb, "    add rsp, 32\n");
+        } else if (is_darwin_target()) {
+            static int dfw_id = 0;
+            int id = ++dfw_id;
+            buf_append(cb, "    sub rsp, 32\n");
+            emit_load_scalar(cx, args[2].op);
+            buf_append(cb, "    mov [rsp + 16], rax\n");
+            emit_load_scalar(cx, args[1].op);
+            buf_append(cb, "    mov [rsp + 8], rax\n");
+            emit_load_scalar(cx, args[0].op);
+            buf_append(cb, "    mov rdi, rax\n");
+            buf_append(cb, "    mov rsi, [rsp + 8]\n");
+            buf_append(cb, "    mov rdx, [rsp + 16]\n");
+            buf_append(cb, "    mov eax, 0x2000004\n");
+            buf_append(cb, "    syscall\n");
+            buf_appendf(cb, "    jnc .dfw_ok_%d\n", id);
+            buf_append(cb, "    neg rax\n");
+            buf_appendf(cb, ".dfw_ok_%d:\n", id);
             buf_append(cb, "    add rsp, 32\n");
         } else {
             buf_append(cb, "    sub rsp, 64\n");
@@ -3293,7 +3374,7 @@ void x64_emit_set_source_path(const char *path) { g_emit_path = path; }
 int x64_emit_had_error(void) { return g_emit_error; }
 
 static void normalize_gas_to_tatum(CodeBuf *cb) {
-    if (g_target != CODEGEN_GAS)
+    if (g_target != CODEGEN_GAS && g_target != CODEGEN_DARWIN)
         return;
 
     char *src = cb->buf;
