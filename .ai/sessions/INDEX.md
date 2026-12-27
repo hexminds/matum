@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 129 份：当前 129 份，归档 0 份。
+> 收录 130 份：当前 130 份，归档 0 份。
 
-### 2026-12（109 份）
+### 2026-12（110 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-27 | `SESSION-20261227-13` | MAC-06 macOS 平台层骨架与 CMake APPLE 分支（TC-0186） | [SESSION-20261227-13.md](SESSION-20261227-13.md) |
 | 2026-12-27 | `SESSION-20261227-12` | MAC-01 批准 ADR-0054 并统一 macOS 目标口径 + MAC-02 固化 macOS 测试基线 | [SESSION-20261227-12.md](SESSION-20261227-12.md) |
 | 2026-12-27 | `SESSION-20261227-11` | TC-0183 统一 CMake 最低版本 3.21 与 CMakePresets v3（并补记 BUG-074） | [SESSION-20261227-11.md](SESSION-20261227-11.md) |
 | 2026-12-27 | `SESSION-20261227-10` | TC-0182 测试框架与全量 46 套件纯 Python 3 迁移 | [SESSION-20261227-10.md](SESSION-20261227-10.md) |

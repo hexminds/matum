@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.172
+version: 0.173
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -14,6 +14,7 @@ source_of_truth: true
 
 ## 1. 最近一次实测（2026-12-27）
 
+- **MAC-06 / TC-0186 macOS 平台层骨架与 CMake APPLE 分支**（2026-12-27，新增 `src/platform/macos/`；Windows/Linux 分支未改）：`platform_macos.c`/`macos_asm.c`/`macos_asm.h` 实现 `platform.h` 全部 25 个契约（`tatum --syntax=tatum -f macho64` + `tatum-link -e _start`，无扩展名产物，`mkdtemp` 私有临时目录全路径清理）；`CMakeLists.txt` 增加 `elseif(APPLE)` 与 APPLE `_DARWIN_C_SOURCE`。实测：Debug/Release 重建产出 Mach-O `matumc`、`--help` exit 0、25 个 `platform_*` 符号全定义且无未解析、8 个既有全绿套件回归 171/171；`HelloWorld` 已按 `macho64` 汇编链接成 Mach-O 且临时目录无残留，运行仍因 Darwin 运行时/代码生成未落地而失败（属 `MAC-07`）。§2.1 基线已刷新。
 - **MAC-01 / TC-0184 macOS x86_64 hosted 目标立项与口径统一**（2026-12-27，纯文档，不改代码/测试）：按用户「继续开发」指令批准并将 `ADR-0054`（macOS x86_64 一等 hosted 目标：Tatum `macho64` + Darwin 运行时）由 `Proposed` 转 `Accepted`（`version` 0.2）；同步 `01-charter.md`（§3.1 纳入范围、§3.2 移出 Non-goals、§8 平台段）、`03-requirements.md`（FR-20、NFR-03）、`07-traceability.md`（FR-20、FR-30、NFR-03、GAP-01 关联 ADR-0054）、`09-operations.md`（§1 环境表 macOS 行）、`plan/risks.md`（新增 RISK-27）、`00-index.md` 与 `adr/README.md`：全仓统一为「已立项、实施中、未落地前不得宣称可用」；两条最旧快照（TC-0171/0172）归档至 `development-log.md` 以满足 24 KB 预算。验证：`python3 tools/verify.py --docs-only` → **`VERIFY OK（docs-only）`**（`check_docs` 0 error、`doc_version` 0 error、`gen_ai_index` OK、`check_context_budget` ok、`gen_docs_site --check` 0 error）。**未验证面**：本卡不含实现，macOS 测试基线不变，见 §2.1。
 - **MAC-02 / TC-0185 macOS 测试基线固化**（2026-12-27，不改任何用例）：见 §2.1。
 - **TC-0182 测试框架与全量 46 套件纯 Python 3 迁移收口**（2026-12-27，去除全仓全部 49 个遗留 `.ps1` 测试脚本与 PowerShell 调度依赖）：新建共享执行引擎 `tests/scripts/test_runner.py`（1:1 覆盖 `run`/`run_input`/`compile_error`/`asm_expect`/`ssa_expect`、`SkipCompiler`、`CompilerArgs`、`Env`、`ExpectExit`、超时强杀、独立工作目录隔离与 `--report` 四份快照），将 38 个尚未纯 Python 化的套件全部迁移为 `tests/<cat>/test.py`（含 `bootstrap` 的 stage1 容量上限生成器与 `compiler_pkg` 的 SHA-256 固定点校验），精简 `tools/test.py` 统一以 `sys.executable` 并发执行全部 46 套件并删除 `PYTHON_SUITES` / `find_powershell()`，删除 `tests/` 下全部 49 个 `.ps1` 文件（全仓剩余 `.ps1` 文件数：**0**）；不修改任何编译器源码（`src/**`、`compiler/**`）。验证：`python tools/verify.py --bootstrap` → **`VERIFY OK`**（46 套件，C11 全量 **810/810 PASS, 0 Failed** Wall 94.3s；L2 12 模块固定点一致 `88CE8633E99FD21BA5BC9AFB47A307FCE9B6CB27EFDC1E7AACB4076BB856CD35`；L2 全量 **618/618 PASS, 0 Failed** Wall 75.2s，与 `0e29b57` 基准逐套件用例数完全一致）；`python tools/test.py --report -c basics` 生成 `results.json` 与 `report.html` 正常（11/11 PASS）。**未验证面**：macOS / Linux 宿主上的实际运行尚待对应平台实测（已彻底移除 PowerShell 依赖，Windows 以外构建报错待用户提供 macOS 日志另行排查）。
@@ -32,6 +33,7 @@ source_of_truth: true
 
 - Linux 全量语言套件尚未在 CI 上自动化跑通（见 [toolchain-capabilities.md](../reference/toolchain-capabilities.md)）；`TC-0164` 的 C11 SysV `i128`/`u128` 参数/返回路径已按 `LLD` §3 契约实现，但本机 Windows 宿主仅实跑 Win64 MASM 路径，SysV 路径待 Linux 宿主复验。
 - macOS x86_64 hosted 目标已按 ADR-0054（2026-12-27 接受）立项、实施中（见 [macos-hosted-target-plan.md](./macos-hosted-target-plan.md)），未落地前不得宣称可用；当前实测基线见 §2.1。
+- `TC-0186`（MAC-06）新增的 macOS 平台层仅在本机实跑；Windows/Linux 构建与测试本机无法复验（diff 确认其源码与编译选项未改）。macOS 的 `platform_codegen_target()` 暂返回 `CODEGEN_GAS`、`platform_stdio_file()` 暂返回 `stdio_linux.mtm`（临时桥接），待 `MAC-07` 切 Darwin 目标并新增 `stdio_darwin.mtm`。
 - `tools/bootstrap.py` 的 Linux 分支需在 Linux 宿主环境复验。
 - `TC-0168` 的 `#[linker_symbol]` 地址差值用例在本机通过外部汇编相邻 `PUBLIC` 符号模拟链接脚本边界符号；真实 GNU ld ELF 链接脚本场景待 Linux 宿主复验。
 - `TC-0172` 的 Linux 目标 `panic` 默认输出与终止序列（C11 GAS 分支、L2 的 MASM→Linux 转换与 `ExitProcess` / `GetStdHandle` / `WriteFile` shim）已按 `LLD` §2 / §3 实现，但本机为 Windows 宿主，仅实跑 MASM 路径，Linux 路径待 Linux 宿主复验；Atalanta 静态用户程序的 `sys_exit(101)` 终止序列只做了汇编断言，未在内核上实跑。
@@ -40,16 +42,16 @@ source_of_truth: true
 - `TC-0178`（`ADR-0053` S2）Linux/GCC 互操作夹具（`tests/abi/linux_fixtures/`，`extern "C"`/`"sysv64"` 与 C 侧互调）只在 Linux 宿主执行，本机 Windows 宿主显式跳过，待 Linux 宿主复验；C11 的 SysV 跨 ABI 调用仅在 Win64 默认函数调用 `extern "sysv64"` 定义的内语言路径实跑，Linux 目标默认 SysV 路径与反向 SysV→Win64 调用未在宿主实跑；L2 前端 S2 用例已由 S3 解除跳过（L2 43/43）。
 - `TC-0179`（`ADR-0053` S3）L2 自举前端沿用既有 Win64 代码生成模型（`--target=linux-x64` 经 `convert_masm_to_linux` + 垫片），其目标默认 ABI 为显式单一配置 `g_default_abi` 且本轮取 Win64（ADR-0053 决策 11，2026-12-27 用户裁定模型 C）：L2 的 `--target=linux-x64` 下 `"C"`/`DEFAULT` 仍解析为 Win64，与 C11 `--target=linux-x64` 的 SysV 默认不同；L2 对 Linux/GCC 互操作不宣称；L2 Linux 原生 SysV 运行时与默认切换另立切片（先 ADR 获批）。
 
-### 2.1 macOS 测试基线（MAC-02 / TC-0185，2026-12-27 实测，未改任何用例）
+### 2.1 macOS 测试基线（MAC-06 后，2026-12-27 实测，未改任何用例）
 
-- **环境**：macOS 11.7.11（Darwin 20.6.0, x86_64）；`build/release/matumc` 为 Mach-O；`tatum` / `tatum-link` 由兄弟仓自动探测；6 workers。
-- **命令**：`python3 tools/test.py`（全量 46 套件，自动选中 `build/release/matumc`）。
-- **实测**：46 套件，**246 PASS / 77 FAIL**（计 323 例；0 通过套件在首条 `run` 用例即中止，故计数小于 Windows 全量）。
-  - **全绿 8 套件**：`checksum` 6/6、`depspec` 44/44、`depverify` 17/17、`fetch` 16/16、`ir_ssa` 14/14、`lockwrite` 16/16、`registry` 19/19、`resolve` 39/39。
-  - **部分通过 6 套件**：`asm` 10/12、`extern_let` 17/23、`freestanding` 20/28、`git` 7/8、`outpath` 13/14、`rom8086` 8/16。
-  - **0 通过 32 套件**：30 个在首条 `run` 用例执行编译产物时抛 `OSError: [Errno 8] Exec format error`（产物为 ELF64，宿主为 macOS）致套件提前中止（`abi`、`allocator`、`arrays`、`basics`、`bootstrap`、`class`、`control_flow`、`datatypes`、`defer`、`functions`、`generics`、`io`、`jsonc`、`l2_tmp_isolation`、`layout`、`libpath`、`limits`、`lockfile`、`manifest`、`memory`、`modules`、`multimod`、`must_use`、`os_primitives`、`panic`、`refs`、`stack_phase`、`strings`、`sys_exec`、`unsafe`）；`compiler_pkg` 0/20（包链接缺 Win32 垫片 `SetEnvironmentVariableA` 等）；`x64_os` 0/1（`x64_os/build_image` 第 5 步退出 1）。
-- **归因**：逐套件归因见 [macos-hosted-target-plan.md](./macos-hosted-target-plan.md) §2.2 归因表，按 `MAC-03`～`MAC-11` 切片收复；本基线只记录不改断言、不加 `skip`。
-- **Windows 对照基线命令**：在 Windows 宿主执行 `python tools/verify.py --bootstrap`（文档门禁 + 构建 + C11 全量 + L2 12 模块固定点 + L2 全量），最近一次 Windows 实测数字见 §1 的 TC-0182 条；后续每个 macOS 切片收口须对照该基线不下降。
+- **环境**：macOS 11.7.11（Darwin 20.6.0, x86_64）；`build/debug/matumc` 与 `build/release/matumc` 均为 Mach-O（`macho64` 链接）；`tatum` / `tatum-link` 由兄弟仓自动探测；6 workers。
+- **命令**：`python3 tools/test.py --compiler build/debug/matumc`（全量 46 套件）。
+- **实测**：46 套件，**477 PASS / 270 FAIL**（计 747 例；0 通过套件已不再因 `Exec format error` 早停，转为执行后失败）。
+  - **全绿 8 套件**：`checksum` 6/6、`depspec` 44/44、`depverify` 17/17、`fetch` 16/16、`ir_ssa` 14/14、`lockwrite` 16/16、`registry` 19/19、`resolve` 39/39（171 例）。
+  - **部分通过 27 套件**：`abi` 24/48、`allocator` 8/17、`asm` 10/12、`basics` 5/11、`bootstrap` 8/10、`class` 5/16、`datatypes` 4/46、`defer` 2/5、`extern_let` 17/23、`freestanding` 20/28、`functions` 10/21、`generics` 31/51、`git` 7/8、`l2_tmp_isolation` 5/11、`layout` 10/13、`libpath` 8/12、`lockfile` 18/19、`manifest` 16/17、`modules` 15/24、`multimod` 4/8、`must_use` 4/5、`os_primitives` 18/26、`outpath` 11/14、`panic` 12/16、`refs` 19/23、`rom8086` 8/16、`unsafe` 7/9。
+  - **0 通过 11 套件**：`arrays` 0/10、`compiler_pkg` 0/20（包链接缺 Win32 垫片 `SetEnvironmentVariableA` 等，MAC-08）、`control_flow` 0/1、`io` 0/3、`jsonc` 0/6、`limits` 0/7、`memory` 0/15、`stack_phase` 0/1、`strings` 0/2、`sys_exec` 0/1、`x64_os` 0/1。
+- **归因**：执行类失败已从「ELF 产物 `Exec format error`」转为「Mach-O 可执行但运行时仍为 Linux syscall 语义」；其余按 [macos-hosted-target-plan.md](./macos-hosted-target-plan.md) §2.2 归因表由 `MAC-03`～`MAC-11` 收复；本基线只记录、不改断言、不加 `skip`。
+- **对照**：MAC-02 基线（编译产物为 ELF64）为 46 套件 246/77（早停致计数小于全量），已被本表取代；Windows 对照基线命令不变：`python tools/verify.py --bootstrap`。
 
 ## 3. 复现命令
 

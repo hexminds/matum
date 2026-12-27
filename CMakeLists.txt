@@ -43,11 +43,19 @@ if(WIN32)
         src/platform/windows/win_masm.c
         src/platform/windows/platform_win.c
     )
-else()
+elseif(APPLE)
+    list(APPEND SOURCES
+        src/platform/macos/macos_asm.c
+        src/platform/macos/platform_macos.c
+    )
+elseif(UNIX)
     list(APPEND SOURCES
         src/platform/linux/linux_asm.c
         src/platform/linux/platform_linux.c
     )
+else()
+    message(FATAL_ERROR
+        "Unsupported host platform: matumc has platform layers for Windows, macOS and Linux")
 endif()
 
 add_executable(matumc ${SOURCES})
@@ -58,6 +66,7 @@ target_include_directories(matumc PRIVATE
     src/platform
     src/platform/windows
     src/platform/linux
+    src/platform/macos
 )
 
 if(MSVC)
@@ -69,6 +78,10 @@ else()
     # _XOPEN_SOURCE=700 会推导出 _POSIX_C_SOURCE=200809L，使 strdup 在 <string.h>
     # 中可见；feature test macro 必须在编译器命令行定义才能早于所有系统头生效。
     target_compile_definitions(matumc PRIVATE _XOPEN_SOURCE=700)
+    if(APPLE)
+        # Darwin 严格 POSIX 可见性会隐藏 mkdtemp 等 Darwin POSIX 扩展声明（MAC-06）。
+        target_compile_definitions(matumc PRIVATE _DARWIN_C_SOURCE)
+    endif()
 endif()
 
 if(WIN32)
