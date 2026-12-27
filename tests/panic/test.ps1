@@ -1,4 +1,5 @@
 ﻿# tests/panic/test.ps1 — ADR-0051 / TC-0172: panic builtin and #[panic_handler] contract
+# TC-0173 adds the manifest multi-unit handler check (panic/pkg_handler).
 param(
     [string]$Compiler = "",
     [string]$RootDir = ""
@@ -196,5 +197,25 @@ Add-PanicCheck -Result $result -Name "panic/diag_positions" -Type "diag_position
     -Expected "3 diagnostics carry file:line" `
     -Actual $(if ($posFails.Count -eq 0) { "all 3 matched" } else { $posFails -join '; ' }) `
     -Ok ($posFails.Count -eq 0) -Command $posCommand -Output ($posOutputs -join "`n")
+
+# 16. TC-0173 / BUG-070：manifest 多单元包，处理器在非入口单元，入口单元的 panic 应调用它。
+# 必须用自定义检查：运行器原生用例总带位置参数，而 --manifest 与位置参数并存时驱动只校验清单、
+# 仍按单文件流程编译那个位置参数（tests/multimod 的 pkg_ok 因此也是自定义检查）。
+$pkgExe = Join-Path $result.WorkDir "panic_pkg_handler.exe"
+$pkgOut = (& $Compiler --manifest tests/panic/pkg_handler/matum.toml -o $pkgExe 2>&1 | Out-String).Trim()
+$pkgCompExit = $LASTEXITCODE
+$pkgActual = ""
+$pkgRunExit = -1
+if ($pkgCompExit -eq 0 -and (Test-Path -LiteralPath $pkgExe)) {
+    $pkgActual = ((& $pkgExe 2>&1 | Out-String) -replace "`r`n", "`n").Trim()
+    $pkgRunExit = $LASTEXITCODE
+}
+$pkgOk = ($pkgCompExit -eq 0) -and ($pkgRunExit -eq 101) -and ($pkgActual -eq "go`nhandler:`npkg")
+Add-PanicCheck -Result $result -Name "panic/pkg_handler" -Type "run" `
+    -Expected "go`nhandler:`npkg (exit 101)" `
+    -Actual "compile_exit=$pkgCompExit; exit=$pkgRunExit; output=$pkgActual" -Ok $pkgOk `
+    -Command "$Compiler --manifest tests/panic/pkg_handler/matum.toml -o <workdir>/panic_pkg_handler.exe" `
+    -Output $pkgOut
+Remove-PathSafe -Path $pkgExe
 
 return $result

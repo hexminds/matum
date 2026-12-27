@@ -1,7 +1,7 @@
 ---
 title: Matum 下一阶段开发计划（AI 接手执行手册）
 doc_id: NEXT_PHASE_PLAN
-version: 0.8
+version: 0.9
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -39,7 +39,7 @@ source_of_truth: false
 - **类型、泛型与三层标准库**：单态化泛型、`Allocator` trait、`core`/`alloc`/`std` 三层与 freestanding 分层门禁、`Result(T,E)` + `match` + `?`（含聚合负载 `ADR-0048` / `TC-0153`）、`core::Option(T)` + 泛型 `Slice(T)`（`TC-0160`）。
 - **UTF-8 与 C 字符串生态**：`core.memory` 零堆 UTF-8 原语集与 `str_slice_checked`（`TC-0152`/`TC-0154`）、零堆 `CStr` 双向转换与 `alloc.buffer` `CString`（`TC-0155`）。
 - **包管理与路径安全**：`matum.toml`/`matum.lock`、`--resolve`/`--fetch`/`--verify-lock`/`--update-lock`/`--locked`/`--frozen` 全链闭环；`SL-01`～`SL-07`、`SL-09`～`SL-12` 已落地（`TC-0142`～`TC-0144`）；路径静默截断（`BUG-046`～`051`）已治理（`TC-0145`～`TC-0151`）。
-- **缺陷台账**：`.ai/bug-log.md` 当前 `Open` 为 3（`BUG-070`、`BUG-071`、`BUG-072` 均已开卡并确认：`TC-0173`、`TC-0174`（依据 [ADR-0052](../adr/0052-platform-owned-intermediate-asm.md) 实施）、`TC-0175`，均未开工；最新已收口至 `BUG-069`）。
+- **缺陷台账**：`.ai/bug-log.md` 当前 `Open` 为 2（`BUG-071`、`BUG-072` 已开卡并确认：`TC-0174`（依据 [ADR-0052](../adr/0052-platform-owned-intermediate-asm.md) 实施）、`TC-0175`，均未开工；`BUG-070` 已由 `TC-0173` 修复；最新已收口至 `BUG-070`）。
 
 ### 2.2 当前在途与待清账项
 1. **`TC-0164`（`i128`/`u128`）已闭环（2026-12-26，`SESSION-20261226-40`）**：`ADR-0050` 已 `Accepted`；slice 1（关键字与类型注册）、**S2 最小闭环**（`SESSION-20261226-39`）与 **S3 全切片**（S3a 算术/位运算/移位/一元负；S3b 全局、数组与指针解引用；S3c Win64/SysV 函数传参返回）已在 C11（`src/` + IR + x64）与 L2 自举前端（`compiler/src/`）双前端锁步落地；8086-rom 显式拒绝；`tests/datatypes/integer/test_i128_s2*.mtm`、`test_i128_s3_arith.mtm`、`test_i128_s3_mem.mtm`、`test_i128_s3_abi.mtm` 与 `tests/rom8086/reject_i128.mtm` 双前端通过。验证：C11 全量 **716/716 PASS**、L2 全量 **528/528 PASS**、L2 12 模块固定点一致（`VERIFY OK`）。**注**：本机 Windows 宿主仅运行 Win64 MASM 路径；C11 SysV `i128`/`u128` 传参返回代码已按 §3 契约实现，但未在 Linux 宿主运行验证。工作区改动待提交。
@@ -47,7 +47,7 @@ source_of_truth: false
 3. **L2 唯一非驱动层失败**：L2 全量测试中除驱动层 CLI 缺口外，仍存在 1 条既有失败 `allocator/test_alloc_layer_vec`。
 4. **2 处小文档状态不同步**：`docs/adr/README.md` 与 `docs/00-index.md` 中 `ADR-0050` 仍标 `Proposed`（正文已 `Accepted`）；`docs/plan/semver-lock-improvement-plan.md` §5 仍列 `BUG-046 Open`（已由 `TC-0145` 修复）。
 5. **NP-04 已闭环（2026-12-26，TC-0168）**：`extern let immut` 与 `#[linker_symbol]` 双前端落地，C11 与 L2 `extern_let` 均 23/23，L2 12 模块固定点一致；真实 ELF 链接脚本场景仍待 Linux 宿主复验。
-6. **NP-05 已闭环（2026-12-27，TC-0172）**：`panic` 内建与 `#[panic_handler]` 双前端落地，`tests/panic` 双前端全绿，L2 12 模块固定点一致（实测数字见 [plan/status.md](./status.md)）；Linux 目标路径与 Atalanta 终止序列待对应宿主复验。遗留 `BUG-070`（C11 manifest 多单元包下跨单元的处理器不可见，已开卡 `TC-0173`）。
+6. **NP-05 已闭环（2026-12-27，TC-0172）**：`panic` 内建与 `#[panic_handler]` 双前端落地，`tests/panic` 双前端全绿，L2 12 模块固定点一致（实测数字见 [plan/status.md](./status.md)）；Linux 目标路径与 Atalanta 终止序列待对应宿主复验。遗留的 `BUG-070`（C11 manifest 多单元包下跨单元的处理器不可见）已由 `TC-0173` 修复。
 
 ---
 
@@ -114,7 +114,7 @@ flowchart TD
 | 切片 | 主题 | 级别与 ADR 前置 | 范围与核心实现要点 | 可判定验收标准 |
 | --- | --- | --- | --- | --- |
 | **NP-04** | `extern let` S2：只读外部符号与链接脚本纯地址符号 —— **已完成（2026-12-26，TC-0168，C11/L2 双前端 `extern_let` 23/23；实测数字见 `plan/status.md`）** | **L2**（[ADR-0047](../adr/0047-extern-data-and-linker-symbols.md) 已 `Accepted`） | 落地 ADR-0047 S2（2026-12-26 用户裁定语法）：`extern let immut name: Type;`（只读，静态禁止写入含经 `address()` 别名写透）与 `#[linker_symbol] extern let name: Type;`（纯地址符号，静态禁止直接读写符号值，只允许 `address()`）；C11 与 L2 双前端同步。 | `tests/extern_let/` 新增只读写入报错负例、纯地址符号真实链接与地址差值断言正例；双前端一致，L2 固定点一致，`python tools/verify.py --bootstrap` 全绿。 |
-| **NP-05** | `panic` 与 `#[panic_handler]`（B1 收口）—— **已完成（2026-12-27，TC-0172；实测数字见 `plan/status.md`）** | **L2**（[ADR-0051](../adr/0051-panic-and-panic-handler.md) 已 `Accepted`，2026-12-26 用户批准） | 落地 ADR-0051：`panic(msg: String)` 编译器内建与 `#[panic_handler] unsafe function <name>(msg: String): void` 契约（全程序至多一个）；hosted 默认向 stderr 打印 `panic: <msg>` 并以退出码 101 终止，用户处理器优先；freestanding 下用到 `panic` 时必须有且仅有一个处理器（缺失或重复报编译期诊断）；8086-rom 显式拒绝；C11 与 L2 双前端同步。 | `tests/panic/` 覆盖 hosted 默认行为、用户处理器优先、跨模块处理器、属性与签名负例、freestanding 缺处理器与终止序列、8086-rom 拒绝（双前端）；L2 固定点一致，`python tools/verify.py --bootstrap` 全绿。遗留 `BUG-070`（manifest 多单元包跨单元处理器可见性，`TC-0173`）。 |
+| **NP-05** | `panic` 与 `#[panic_handler]`（B1 收口）—— **已完成（2026-12-27，TC-0172；实测数字见 `plan/status.md`）** | **L2**（[ADR-0051](../adr/0051-panic-and-panic-handler.md) 已 `Accepted`，2026-12-26 用户批准） | 落地 ADR-0051：`panic(msg: String)` 编译器内建与 `#[panic_handler] unsafe function <name>(msg: String): void` 契约（全程序至多一个）；hosted 默认向 stderr 打印 `panic: <msg>` 并以退出码 101 终止，用户处理器优先；freestanding 下用到 `panic` 时必须有且仅有一个处理器（缺失或重复报编译期诊断）；8086-rom 显式拒绝；C11 与 L2 双前端同步。 | `tests/panic/` 覆盖 hosted 默认行为、用户处理器优先、跨模块处理器、属性与签名负例、freestanding 缺处理器与终止序列、8086-rom 拒绝（双前端）；L2 固定点一致，`python tools/verify.py --bootstrap` 全绿。遗留的 `BUG-070`（manifest 多单元包跨单元处理器可见性）已由 `TC-0173` 修复。 |
 | **NP-06** | ABI 与节区控制：`#[section]`、`#[export_name]`、`extern "<abi>"`（B2） | **L2/L3**（需先开 ADR 并获用户批准） | 支持 `#[section(".foo")]`（函数与全局数据放入指定节）、`#[export_name("sym")]`（绕过模块 mangling 指定导出符号名）、显式调用约定 `extern "C"` / `"win64"` / `"sysv64"` / `"efiapi"`；验证 `tatum` / `ml64` / ELF64 节区与符号发射；双前端同步。 | 新增 `tests/abi/` 或扩展 `tests/freestanding/`：校验 `.asm` 节区指令与导出符号名、非法节名/重名负例、跨调用约定实跑互操作；L2 固定点一致，`.\verify.ps1` 全绿。 |
 | **NP-07** | `--target=uefi` 目标落地（C3） | **L2/L3**（[ADR-0031](../adr/0031-uefi-target.md) 已 `Accepted`，依赖 `NP-06` 的 `efiapi` 或先对齐 Microsoft x64 约定） | 实现 `--target=uefi` 编译与链接流水线：采用 Microsoft x64 ABI、无宿主 CRT/kernel32、入口 `EfiMain(handle, system_table)`、经 `tatum` + 链接器产出 PE32+ `.efi`（Subsystem = EFI_APPLICATION）；若 `tatum-link` 缺 UEFI 子系统标志则先发跨仓交接单到 `tatum/.ai/inbox/`。 | 新增 `tests/uefi/`：校验产出 `.efi` 的 PE32+ 头（Machine=AMD64、Subsystem=10、入口符号、无 kernel32 导入）与非法的宿主库导入拒绝；`.\verify.ps1` 全绿。 |
 | **NP-08** | `SL-08`：SemVer 预发布匹配作用域对齐 npm/cargo（可并行） | **L2**（须先修订 [ADR-0042](../adr/0042-version-solving-semver-range.md) 并获用户批准） | 按 [semver-lock-improvement-plan.md](./semver-lock-improvement-plan.md) §3 精确规则修改 `src/semver.c` 的 `semver_range_matches`：预发布候选仅在同分句存在同 `(M, m, p)` 预发布比较符时匹配；同步更新文档与测试。 | `>=1.2.3-alpha.1,<2.0.0` 匹配 `1.2.3-alpha.2`/`1.2.3-beta.1`/`1.2.3`，拒绝 `1.2.4-alpha.1`/`1.9.0-beta.1`；多 `||` 分句按分句独立判定；`.\verify.ps1` 全绿。 |

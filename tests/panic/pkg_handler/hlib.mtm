@@ -1,0 +1,8 @@
+// pkg_handler 用例：处理器定义在非入口单元。入口单元 app 经 extern 克隆看到它（TC-0173 / BUG-070）。
+import "stdio";
+
+#[panic_handler]
+export unsafe function pkg_handler(msg: String): void {
+    println("handler:");
+    println(msg);
+}

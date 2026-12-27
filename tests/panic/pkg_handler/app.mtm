@@ -1,0 +1,8 @@
+// pkg_handler 用例的入口单元：调用 panic 后应执行 hlib 里的处理器，并以退出码 101 终止。
+import "stdio";
+
+public function main(): i32 {
+    println("go");
+    panic("pkg");
+    return 0;
+}

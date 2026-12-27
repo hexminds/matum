@@ -1,0 +1,15 @@
+# TC-0173 / BUG-070：处理器定义在非入口单元（hlib），入口单元 app 调用 panic。
+# 入口单元是「没有被其它模块依赖」的模块（app），经 extern 克隆看到 hlib 里的处理器。
+[package]
+name = "panic_handler_pkg"
+id = "hexminds.panic_handler_pkg"
+version = "0.1.0"
+
+[[module]]
+name = "hlib"
+sources = ["hlib.mtm"]
+
+[[module]]
+name = "app"
+deps = ["hlib"]
+sources = ["app.mtm"]

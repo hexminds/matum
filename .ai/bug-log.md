@@ -1245,7 +1245,9 @@
 - **现象**：manifest 包（`[[module]]` 多单元）里处理器定义在非入口单元（如 `hlib`）时，入口单元（`app`）的 `panic("pkg")` 识别不到处理器，静默回落到 hosted 默认行为（stderr `panic: pkg` + 退出码 101），而不是调用处理器。实验：`tests/multimod/pkg_ok` 同形的双模块包，C11 输出 `go` / `panic: pkg`（exit 101）；同一程序 L2（`bootstrap/l2_stage3.exe --manifest`）输出 `go` / `H` / `pkg`（exit 101，处理器被调用）。单文件 `import "x.mtm"` 路径不受影响（导入库模块的定义被内联进入口单元，见 `tests/panic/xmod_handler`）。
 - **判定**：C11 前端缺陷（ADR-0051 决策 2「处理器可定义在任意模块」在 manifest 多单元路径未成立）；L2 因从源文件收集依赖单元符号而无此问题。`src/module.c` 不在 TC-0172 白名单，按任务卡范围约束只登记不在本卡顺手修。
 - **建议修法**：`clone_extern_from_func` 同时增补 `ext->is_panic_handler = fn_decl->is_panic_handler;` 与 `ext->is_unsafe = fn_decl->is_unsafe;`。后者不可省（2026-12-27 开卡时核对代码更正，原建议只写了前者）：导入单元的 `resolve_panic_handler` 会对该 extern 克隆校验 `is_unsafe`，而 `ast_new_extern_decl` 不设置该位，只补前者会误报 `'#[panic_handler]' function must be declared 'unsafe function'`。`is_unsafe` 的读取点已核对：调用点只对内建做 `unsafe_depth` 校验，给克隆补该位不新增跨单元调用诊断。另在 `tests/panic/` 增加 manifest 多单元处理器的双前端 `run` 正例（期望输出处理器内容、退出码 101）。修复见 `TC-0173`。
-- **状态**：`Open`
+- **状态**：`Fixed`（2026-12-27，TC-0173）
+  - `clone_extern_from_func` 同时拷 `is_panic_handler` 与 `is_unsafe`；新增 `tests/panic/pkg_handler/`（manifest 双模块包，处理器在非入口单元）与自定义检查 `panic/pkg_handler`。
+  - 实测：改前 C11 `tests/panic` 15/16（`panic/pkg_handler` 失败，实际输出 `go` / `panic: pkg`、退出码 101，回落到 hosted 默认行为）、L2 15/15；改后 C11 16/16、L2 15/15。L2 前端未改动。
 - **关联**：`TC-0172`、`TC-0173`、`ADR-0051`、`FR-19`、`FR-30`
 
 ### BUG-071 C11 驱动在 `-o` 模式下把汇编产物写在输入源文件旁（测试套件目录累积被忽略的 `.asm`）
@@ -1274,7 +1276,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-070、BUG-071、BUG-072 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069 |
+| `Open` | BUG-071、BUG-072 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

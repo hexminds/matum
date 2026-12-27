@@ -2,7 +2,7 @@
 card_id: TC-0173
 title: 修复 BUG-070：C11 manifest 多单元包下跨单元的 #[panic_handler] 对其它单元不可见
 level: L1
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-27
 related_fr: [FR-19]
@@ -41,7 +41,7 @@ L2 前端已经正确（它从依赖单元的源文件收集符号），本卡�
 - [x] `src/ast.c`、`src/ast.h`（`ast_new_extern_decl` 不设置 `is_unsafe`；解析器在 `src/parser.c` 对 extern 签名另行赋值）
 - [x] `tests/panic/panic_xmod_lib.mtm`、`tests/panic/test.ps1`（处理器写法与用例表）
 - [x] `tests/multimod/pkg_ok/`、`tests/multimod/test.ps1`、`tests/manifest/test.ps1`（manifest 包的组织与运行器写法）
-- [ ] `src/main.c`（`--manifest` 模式下 `input_file` 被替换为清单路径，位置参数被忽略——实现前复核）
+- [x] `src/main.c`、`tests/multimod/test.ps1`（开卡时写下的假设「`--manifest` 模式下位置参数被忽略」经复核**不成立**：`--manifest` 与位置参数并存时驱动只校验清单，仍按单文件流程编译那个位置参数；只有不带位置参数才构建包。`tests/multimod` 的 `pkg_ok` 因此走自定义检查）
 
 ## 设计方案（五要素，编码前必填）
 
@@ -76,10 +76,12 @@ L2 前端已经正确（它从依赖单元的源文件收集符号），本卡�
 
 | 用例 | 类型 | 期望 |
 | --- | --- | --- |
-| `panic/pkg_handler`：`CompilerArgs = @("--manifest", "tests/panic/pkg_handler/matum.toml")`；`File` 沿用 `tests/multimod` 的写法，指向 `tests/manifest/empty.mtm` | `run` | 入口先 `println("go")` 再 `panic("pkg")`；输出 `go` 与处理器打印的内容，`ExpectExit = 101` |
+| `panic/pkg_handler`：自定义检查，`--manifest tests/panic/pkg_handler/matum.toml -o <工作目录>/panic_pkg_handler.exe`，**不带位置参数**；编译后运行 | 自定义 `run` | 退出码 101；输出 `go`、`handler:`、`pkg` |
 
 - 处理器以 `export unsafe function` 暴露（与 `tests/panic/panic_xmod_lib.mtm` 同写法），入口模块 `deps` 依赖它；
   包内输出一律用 `println`。
+- 不能用运行器原生 `run` 用例：原生用例必带位置参数，而 `--manifest` 与位置参数并存时驱动只校验清单、
+  仍按单文件流程编译位置参数（红阶段首版即因此失效，见「实际改动 / 偏离项」）。
 - 红阶段命令与预期失败：见设计方案第 5 点。绿阶段命令：同上两条命令全绿。
 
 ## 允许改动的文件（白名单）
@@ -97,20 +99,42 @@ L2 前端已经正确（它从依赖单元的源文件收集符号），本卡�
 
 ## 验收标准
 
-- [ ] 红阶段：新增用例在 C11 下失败、在 L2 下通过（记录命令与实际输出）。
-- [ ] 绿阶段：`python tools/test.py -c panic` 与加 `--compiler bootstrap/l2_stage3.exe` 双前端全绿（记录通过数）。
-- [ ] `python tools/verify.py --bootstrap` 通过（新增用例会被 L2 全量复验跑到）。
-- [ ] `python tools/gen_ai_index.py` 已更新索引。
-- [ ] 受控文档已 `--bump` 且本卡只升一轮。
-- [ ] `.ai/bug-log.md` BUG-070 置 `Fixed` 并附实测证据。
+- [x] 红阶段：新增用例在 C11 下失败、在 L2 下通过。首版用运行器原生 `run` 用例失效（两端都 FAIL 且 exit=0，
+  见「实际改动 / 偏离项」）；改为自定义检查后有效：C11 **15/16**（`panic/pkg_handler` FAIL）、L2 **15/15**。
+- [x] 绿阶段：`python tools/test.py -c panic` C11 **16/16**、`--compiler bootstrap/l2_stage3.exe` L2 **15/15**。
+- [x] `python tools/verify.py --bootstrap` 通过（`VERIFY OK`；C11 全量 747/747，L2 全量 558/558，固定点一致）。
+- [x] `python tools/gen_ai_index.py` 已更新索引。
+- [x] 受控文档已 `--bump` 且本卡只升一轮（`docs/07-traceability.md` 0.87 → 0.88、
+  `docs/plan/status.md` 0.161 → 0.162、`docs/plan/next-phase-plan.md` 0.8 → 0.9）。
+- [x] `.ai/bug-log.md` BUG-070 置 `Fixed` 并附实测证据。
 - [ ] 提示音：done / attention
 
 ## 需要同步的文档
 
-- [ ] `docs/07-traceability.md` FR-19 行的状态注记（BUG-070 → 已修复）
-- [ ] `docs/plan/status.md`（本轮 bump）
-- [ ] `docs/plan/next-phase-plan.md` NP-05 行与 §2.2 的遗留注记
+- [x] `docs/07-traceability.md` FR-19 行（新增 `pkg_handler` 与 TC-0173 注记）、FR-30 行（BUG-070 未修 → 已修复）
+- [x] `docs/plan/status.md`（本轮 bump，含门禁数字）
+- [x] `docs/plan/next-phase-plan.md` §2.2 的遗留注记与 §2.1 的 `Open` 计数
 
 ## 实际改动 / 偏离项（完成后填写）
 
-（待实现后填写）
+- **改动文件**：`src/module.c`（`clone_extern_from_func` 补拷 `is_panic_handler` 与 `is_unsafe`，+6 行）、
+  `tests/panic/pkg_handler/`（`matum.toml`、`hlib.mtm`、`app.mtm`，新增）、`tests/panic/test.ps1`
+  （新增自定义检查 #16）、`.ai/bug-log.md`（BUG-070 → `Fixed` + 汇总表）、`docs/07-traceability.md` 0.87 → 0.88、
+  `docs/plan/status.md` 0.161 → 0.162、`docs/plan/next-phase-plan.md` 0.8 → 0.9、
+  `.ai/task-cards/TC-0173-*.md`、`.ai/handoff-practices.md`（+1 行）、`.ai/sessions/SESSION-20261227-01.md`、
+  `.ai/task-cards/INDEX.md`、`docs/site/`。白名单内未动：其余全部。
+- **红阶段证据**：`python tools/test.py -c panic` → C11 **15/16**，`panic/pkg_handler` FAIL
+  （编译退出 0、运行输出 `go` / `panic: pkg`、退出码 101，即回落到 hosted 默认行为）；
+  `python tools/test.py -c panic --compiler bootstrap/l2_stage3.exe` → L2 **15/15**（新检查通过）。
+- **绿阶段证据**：改后 C11 **16/16**、L2 **15/15**；`python tools/verify.py --bootstrap` 退出码 0、`VERIFY OK`
+  （C11 全量 **747/747 PASS, 0 Failed**，Wall 87.0s；L2 12 模块二进制固定点一致；L2 全量 **558/558 PASS, 0 Failed**，
+  Wall 78.1s）；`python tools/format.py --check src/module.c` 通过。
+- **偏离项**：
+  - 用例形态与「测试计划」原稿不同（原稿已同步改写）：原计划用运行器原生 `run` 用例 + `File` 指向
+    `tests/manifest/empty.mtm`，红阶段首版两端都 FAIL 且 exit=0——实测发现 `--manifest` 与位置参数并存时
+    驱动只校验清单、仍按单文件流程编译那个位置参数（开卡时写下的「位置参数被忽略」假设不成立）。
+    改为自定义检查（不带位置参数编译包后运行），红阶段随之有效。该行为与已记入
+    `.ai/handoff-practices.md` 的排障要点一致。
+  - `.ai/handoff-practices.md` 不在本卡白名单，按其文件头与 AGENTS §13 追加 1 行，特此声明。
+- **未解决 / 剩余风险**：无新增。修复不改变 L2 行为与任何产物路径；L2 编译器二进制未变（固定点数字见上）。
+- **提示音**：`done`。

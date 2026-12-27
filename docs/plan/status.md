@@ -1,7 +1,7 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.161
+version: 0.162
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -14,6 +14,7 @@ source_of_truth: true
 
 ## 1. 最近一次实测（2026-12-27）
 
+- **TC-0173 / BUG-070 收口**（2026-12-27，`C11 manifest 多单元包的跨单元 #[panic_handler]`）：`src/module.c` 的 `clone_extern_from_func` 在为其它单元可见函数生成 extern 签名声明时补拷 `is_panic_handler` 与 `is_unsafe`（后者不可省：导入单元会对该克隆做 `unsafe` 校验）。新增 `tests/panic/pkg_handler/`（manifest 双模块包，处理器在非入口单元）与自定义检查 `panic/pkg_handler`；改前 C11 **15/16**（`panic/pkg_handler` 失败：实际输出 `go` / `panic: pkg`，回落到 hosted 默认行为）、L2 **15/15**；改后 C11 **16/16**、L2 **15/15**。L2 前端未改动。收口门禁：`python tools/verify.py --bootstrap` 退出码 0，`VERIFY OK`；C11 全量 **747/747 PASS, 0 Failed**（Wall 87.0s）；L2 全量 **558/558 PASS, 0 Failed**（Wall 78.1s）。
 - **TC-0172 / ADR-0051 收口**（2026-12-27，`panic` 内建与 `#[panic_handler]`）：C11（`src/ast.h`、`src/ast.c`、`src/parser.c`、`src/ir/ir.h`、`src/ir/irgen.c`、`src/backend/x64_ir.c`、`src/backend/backend_8086.c`）与 L2（`compiler/src/ast.mtm`、`parser.mtm`、`codegen_x64.mtm`、`main.mtm`）双前端锁步落地 `#[panic_handler]` 属性（独立 AST 字段、按函数符号归并的唯一性与签名校验）与 `panic(msg: String)` 内建（新增平台无关内建 `IRI_PANIC_DEFAULT` / `IRI_TRAP`：hosted 默认向 stderr 打印 `panic: <msg>` 并以退出码 101 终止，用户处理器优先，freestanding 缺处理器诊断，8086-rom 拒绝，Atalanta 静态用户程序以 `sys_exit(101)` 终止）。新增 `tests/panic/`（运行器原生 12 条 + 自定义检查 3 条）：红阶段 C11 **0/11**、L2 **0/11**；绿阶段 C11 **15/15**、L2 **14/14**（`--user-program` 为 C11 驱动选项，L2 不参与该条）。`python tools/bootstrap.py --mode l2` **12 模块二进制固定点一致**（`l2_stage2.exe == l2_stage3.exe`）；C11 全量 **746/746 PASS, 0 Failed**（Wall 85.9s）；L2 全量 **557/557 PASS, 0 Failed**（Wall 93.3s）；`python tools/verify.py --bootstrap` 退出码 0，`VERIFY OK`。新登记 `BUG-070`（`Open`）：C11 manifest 多单元包路径下跨单元的 `#[panic_handler]` 对其它单元不可见（`src/module.c` 的 `clone_extern_from_func` 不携带属性），同形程序 L2 行为正确。收口时另登记 `BUG-071`（`Open`，非本卡引入）：C11 驱动 `-o` 模式把汇编产物写在输入源文件旁，测试套件目录持续累积被忽略的 `.asm`。
 - **TC-0171 / BUG-069 收口**（2026-12-26，`L2 跨调用暂存的栈相位`）：`compiler/src/codegen_x64.mtm` 把跨调用存活的 8 字节 `push` 统一改为 **16 字节相位槽**（8 字节值 + 8 字节填充，填充置于值下方，`[rsp]` 读法与 `pop` 序列不变），覆盖普通调用实参（sret 指针、方法接收者、128 位实参）、类构造实参、枚举构造 5 处、指针算术 2 处、`volatile_write`、`atomic_store`/`atomic_fetch_add`/`atomic_exchange`、赋值族 4 处共 19 处；实参区由 8 字节/槽改为 16 字节/槽（槽 j 的值在 `[rsp + 16*(ac-1-j)]`），`ac>4` 栈参路径改为 `sub rsp, 32 + stack_area` 后搬运栈参。新增 `tests/stack_phase/`（1 条，9 类路径探针）：改前 C11 **1/1** 而 L2 **0/1**（9 条路径相位读到 `0`），改后双前端 **1/1 PASS**；`python tools/bootstrap.py --mode l2` **12 模块二进制固定点一致**（`l2_stage2.exe == l2_stage3.exe`，SHA-256 `7BEC26A81344717917CC99B40DFE81352E49F98ED9B0B991022F933817CA441F`）；L2 全量默认并发 **543/543 PASS, 0 Failed**（Wall 82.3s）；C11 全量 **731/731 PASS, 0 Failed**（Wall 77.9s）；`python tools/verify.py --bootstrap` 退出码 0，`VERIFY OK`。
 - **TC-0170 / BUG-068 收口**（2026-12-26，`L2 return+defer 栈对齐`）：`compiler/src/codegen_x64.mtm` 把带 `defer` 的 `return` 返回值暂存由 `push rax`/`pop rax` 改为函数帧内 `ret_save_slot` 专用槽（128 位额外 `rdx` 槽），清理调用点 `rsp` 保持 Win64 16 字节对齐；新增 `tests/defer/stack_align.mtm`（`#[naked]` 内联汇编探针写回 `rsp & 15`，覆盖早退/末尾双 `return` 共槽、双 `defer` LIFO、i128 返回值、结构体 sret），改前 C11 **5/5** 而 L2 **4/5**（探针读 `0`），改后双前端 **5/5 PASS**。顺手确认并登记 `BUG-069`（`Open`）：L2 普通调用实参等路径同样以 `push` 跨嵌套调用，第二个实参探针读 `0`，不在本卡范围。
