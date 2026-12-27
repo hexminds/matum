@@ -1,10 +1,10 @@
 ---
 title: Matum 设计、评审、开发与测试一体化流程手册
 doc_id: DEV-TEST-PLAYBOOK
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-27
 source_of_truth: false
 ---
 
@@ -104,8 +104,8 @@ flowchart LR
 > 可选参数：`-j <N>` 控制并发度（默认 6 workers，`-j 1` 退回串行）；也可直接调用 `python tools/test.py`（支持 `-c a,b`、`--fast`、`--report`、`-j N`、`--compiler <path>`）。
 
 ### 5.2 并发与提速架构约束
-- **跳过无用二次编译**：`test.ps1 -NoReport`（以及 `verify.ps1` 默认路径）透传 `MATUM_TEST_NO_REPORT=1`，使 `tests/scripts/test_runner.ps1` 跳过每条用例用于 HTML 报告的二次 `--tokens --ast --ir --ssa -S` 编译。
-- **套件级独立进程并发**：[tools/test.py](../../tools/test.py) 使用 Python 3 标准库 `ThreadPoolExecutor` 按套件并发（LPT 慢套件优先调度）；纯 Python 套件（`rom8086`/`x64_os`/`freestanding`/`os_primitives`/`extern_let`/`unsafe`/`checksum`）直接以 `sys.executable` 运行免除 PowerShell 跳转；PowerShell 套件各自在独立子进程运行，天然以不同 `PID` 隔离 `tests/_test_tmp/<category>-<pid>`。
+- **跳过无用二次编译**：`python tools/test.py`（默认不带 `--report`）与 `python tools/verify.py` 默认路径透传 `MATUM_TEST_NO_REPORT=1`，使 `tests/scripts/test_runner.py` 跳过每条用例用于 HTML 报告的二次 `--tokens --ast --ir --ssa -S` 编译。
+- **套件级纯 Python 3 独立进程并发**（TC-0182）：[tools/test.py](../../tools/test.py) 使用 Python 3 标准库 `ThreadPoolExecutor` 按套件并发（LPT 慢套件优先调度），全部 46 个测试套件（`tests/<cat>/test.py`）直接以 `sys.executable` 在独立子进程运行，彻底去除 PowerShell 启动开销与跨平台依赖，天然以不同 `PID` 隔离 `tests/_test_tmp/<category>-<pid>`。
 - **Bochs 套件并发与流式早退**：
   - `tests/rom8086/test.py` 使用 `os.read` 按块流式匹配（避免无末尾 `\n` 用例在 `readline()` 上等满 20s 超时）+ 每用例独立子目录 + 多线程并发；
   - `tests/x64_os/test.py` 每组 5 次 Bochs 启动使用独立磁盘镜像、独立配置目录与随机本地 TCP 端口并发执行。

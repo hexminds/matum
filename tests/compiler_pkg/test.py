@@ -1,0 +1,603 @@
+#!/usr/bin/env python3
+"""tests/compiler_pkg/test.py — TC-0052: T-17 Phase 2 compiler/ package."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from pathlib import Path
+import re
+import sys
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import test_runner as tr  # noqa: E402
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest().upper()
+
+
+def test_fixed_point_exe(path2: Path, path3: Path) -> tuple[bool, str]:
+    """TC-0175 / ADR-0004 decision 3: compare deterministic final binaries."""
+    if not path2.is_file():
+        return False, f"fixed-point exe missing: {path2}"
+    if not path3.is_file():
+        return False, f"fixed-point exe missing: {path3}"
+    h2 = sha256_file(path2)
+    h3 = sha256_file(path3)
+    if not h2 or not h3:
+        return False, f"fixed-point hash empty: s2='{h2}' s3='{h3}'"
+    if h2 != h3:
+        return False, f"fixed-point exe mismatch: s2={h2} s3={h3}"
+    return True, f"sha256={h2}"
+
+
+def resolve_tatum_tools(root: Path) -> tuple[str, str]:
+    exe_ext = ".exe" if os.name == "nt" else ""
+    tatum = os.environ.get("MATUM_TATUM", "")
+    if not tatum:
+        cand = root.parent / "tatum" / "build" / "release" / "bin" / f"tatum{exe_ext}"
+        tatum = str(cand) if cand.is_file() else "tatum"
+    tatum_link = os.environ.get("MATUM_TATUM_LINK", "")
+    if not tatum_link:
+        cand = root.parent / "tatum" / "build" / "release" / "bin" / f"tatum-link{exe_ext}"
+        tatum_link = str(cand) if cand.is_file() else "tatum-link"
+    return tatum, tatum_link
+
+
+def main() -> int:
+    compiler = tr.resolve_compiler()
+    root = tr.REPO_ROOT
+    exe_ext = ".exe" if os.name == "nt" else ""
+
+    manifest = root / "compiler" / "matum.toml"
+    out_exe = root / "build" / f"compiler_pkg_test{exe_ext}"
+    bad_input = root / "build" / "compiler_pkg_bad.mtm"
+    bad_syntax = root / "build" / "compiler_pkg_bad_syntax.mtm"
+    tatum_exe, tatum_link_exe = resolve_tatum_tools(root)
+
+    res: dict = {"Passed": 0, "Failed": 0, "Total": 0, "Results": []}
+
+    def run_s(args: list[str], env: dict[str, str] | None = None) -> tuple[int, str]:
+        rc, out, _, _ = tr.run_cmd(args, env=env)
+        return rc, out
+
+    def add_check(name: str, case_type: str, expect: str, actual: str, passed: bool, cmd: str) -> None:
+        tr.add_custom_result(
+            res,
+            name,
+            case_type,
+            expect,
+            actual,
+            passed,
+            command=cmd,
+        )
+
+    def compile_and_run_with_self(name: str, src_file: Path, expect_out: str) -> None:
+        safe = re.sub(r"[^a-zA-Z0-9_]", "_", name)
+        asm_path = root / "build" / f"_cp_{safe}.asm"
+        obj_path = root / "build" / f"_cp_{safe}.obj"
+        exe_path = root / "build" / f"_cp_{safe}{exe_ext}"
+        try:
+            rc, s_out = run_s([str(out_exe), str(src_file), "-S", str(asm_path)])
+            if rc != 0 or not asm_path.is_file():
+                add_check(name, "run", expect_out, f"self -S failed ({rc}): {s_out.strip()}", False, f"{out_exe} {src_file} -S {asm_path}")
+                return
+            rc, a_out = run_s([tatum_exe, "--syntax=masm", "-f", "win64", "-o", str(obj_path), str(asm_path)])
+            if rc != 0 or not obj_path.is_file():
+                add_check(name, "run", expect_out, f"tatum failed ({rc}): {a_out.strip()}", False, tatum_exe)
+                return
+            lib_args: list[str] = []
+            lib_env = os.environ.get("LIB", "")
+            if lib_env:
+                for d in lib_env.split(os.pathsep):
+                    if d:
+                        lib_args.extend(["-L", d])
+            link_cmd = [
+                tatum_link_exe,
+                "--image-base", "0x400000",
+                "-e", "matum_start",
+                "--subsystem", "console",
+                "-o", str(exe_path),
+                str(obj_path),
+                *lib_args,
+                "-l", "kernel32",
+            ]
+            rc, l_out = run_s(link_cmd)
+            if rc != 0 or not exe_path.is_file():
+                add_check(name, "run", expect_out, f"tatum-link failed ({rc}): {l_out.strip()}", False, tatum_link_exe)
+                return
+            rc, r_out = run_s([str(exe_path)])
+            r_clean = r_out.replace("\r\n", "\n").strip()
+            add_check(name, "run", expect_out, r_clean, rc == 0 and r_clean == expect_out, str(exe_path))
+        finally:
+            for p in (asm_path, obj_path, exe_path):
+                tr.remove_path_safe(p)
+
+    print("\n--- Self-Hosted Compiler Package (Phase 2) ---")
+
+    # 1. Compile compiler/ package
+    rc, build_out = run_s([str(compiler), "--manifest", str(manifest), "-o", str(out_exe)])
+    build_ok = (rc == 0) and out_exe.is_file()
+    add_check(
+        "compiler_pkg/build_pkg",
+        "run",
+        "exit=0",
+        f"exit={rc} {build_out.strip()}",
+        build_ok,
+        f"{compiler} --manifest compiler/matum.toml -o {out_exe}",
+    )
+
+    if build_ok:
+        hello_src = root / "tests" / "basics" / "HelloWorld.mtm"
+
+        # 2. Parse HelloWorld.mtm
+        rc, hello_out = run_s([str(out_exe), str(hello_src)])
+        hello_clean = hello_out.replace("\r\n", "\n").strip()
+        expect_hello = "17\n9\n1\n1"
+        add_check(
+            "compiler_pkg/parse_hello",
+            "run",
+            expect_hello,
+            hello_clean,
+            rc == 0 and hello_clean == expect_hello,
+            f"{out_exe} tests/basics/HelloWorld.mtm",
+        )
+
+        # 3. Parse compiler/src/main.mtm (tests dynamic TokenList & AstPool realloc > 256)
+        rc, self_out = run_s([str(out_exe), str(root / "compiler" / "src" / "main.mtm")])
+        self_clean = self_out.replace("\r\n", "\n").strip()
+        lines = self_clean.split("\n")
+        tok_count = 0
+        ast_count = 0
+        if len(lines) >= 2:
+            try:
+                tok_count = int(lines[0].strip())
+                ast_count = int(lines[1].strip())
+            except ValueError:
+                pass
+        add_check(
+            "compiler_pkg/parse_self_realloc",
+            "run",
+            ">256 tokens & AST nodes",
+            self_clean,
+            rc == 0 and tok_count > 256 and ast_count > 256,
+            f"{out_exe} compiler/src/main.mtm",
+        )
+
+        # 4. Lex unterminated string error
+        bad_input.write_text('let s: String = "unterminated;\n', encoding="utf-8")
+        try:
+            rc, bad_out = run_s([str(out_exe), str(bad_input)])
+            bad_clean = bad_out.strip()
+            bad_ok = (rc != 0) and bool(re.search(r"error:1\s*:17\s*: unterminated string literal", bad_clean, re.S))
+            add_check("compiler_pkg/lex_err_string", "run", "unterminated string literal", bad_clean, bad_ok, f"{out_exe} {bad_input}")
+        finally:
+            tr.remove_path_safe(bad_input)
+
+        # 5. Parse syntax error
+        bad_syntax.write_text("function broken(: i32 { return 0; }\n", encoding="utf-8")
+        try:
+            rc, syn_out = run_s([str(out_exe), str(bad_syntax)])
+            syn_clean = syn_out.strip()
+            syn_ok = (rc != 0) and bool(re.search(r"error:1\s*:\d+\s*: expected parameter name", syn_clean, re.S))
+            add_check("compiler_pkg/parse_err_syntax", "run", "expected parameter name", syn_clean, syn_ok, f"{out_exe} {bad_syntax}")
+        finally:
+            tr.remove_path_safe(bad_syntax)
+
+        # 6. End-to-end compile & run HelloWorld.mtm via compiler_mtm -S + tatum + tatum-link
+        compile_and_run_with_self("compiler_pkg/compile_run_hello", hello_src, "Hello, World!")
+
+        # 7. End-to-end compile & run fib + control flow
+        fib_src = root / "build" / "_cp_fib_src.mtm"
+        fib_code = (
+            "function fib(n: i32): i32 {\n"
+            "    if (n <= 1) { return n; }\n"
+            "    return fib(n - 1) + fib(n - 2);\n"
+            "}\n\n"
+            "function main(): i32 {\n"
+            "    println(fib(7));\n"
+            "    let i: i32 = 0;\n"
+            "    let sum: i32 = 0;\n"
+            "    while (i < 10) {\n"
+            "        i = i + 1;\n"
+            "        if (i == 3) { continue; }\n"
+            "        if (i == 6) { break; }\n"
+            "        sum = sum + i;\n"
+            "    }\n"
+            "    println(sum);\n"
+            "    if (sum == 10) {\n"
+            "        println(0);\n"
+            "    } elseif (sum == 12) {\n"
+            "        println(99);\n"
+            "    } else {\n"
+            "        println(1);\n"
+            "    }\n"
+            "    return 0;\n"
+            "}\n"
+        )
+        fib_src.write_text(fib_code, encoding="utf-8")
+        try:
+            compile_and_run_with_self("compiler_pkg/compile_run_fib", fib_src, "13\n12\n99")
+        finally:
+            tr.remove_path_safe(fib_src)
+
+        # 8. End-to-end compile & run structs, pointers, arrays, globals, extern malloc/free, and LIFO defer
+        sys_src = root / "build" / "_cp_sys_src.mtm"
+        sys_code = (
+            "extern function malloc(size: usize): pointer(byte);\n"
+            "extern function free(p: pointer(byte)): void;\n\n"
+            "let g_acc: i32 = 10;\n\n"
+            "struct Pair {\n"
+            "    x: i32;\n"
+            "    y: i32;\n"
+            "}\n\n"
+            "function add_global(v: i32): void {\n"
+            "    g_acc = g_acc + v;\n"
+            "}\n\n"
+            "function mutate_pair(p: pointer(Pair), dx: i32): i32 {\n"
+            "    defer add_global(5);\n"
+            "    p.x = p.x + dx;\n"
+            "    return p.x + p.y;\n"
+            "}\n\n"
+            "unsafe function main(): i32 {\n"
+            "    let pr: Pair;\n"
+            "    pr.x = 3;\n"
+            "    pr.y = 4;\n"
+            "    println(mutate_pair(address(pr), 7));\n"
+            "    println(g_acc);\n\n"
+            "    let arr: i32[3];\n"
+            "    arr[0] = 20;\n"
+            "    arr[1] = 30;\n"
+            "    let p_elem: pointer(i32) = address(arr[0]);\n"
+            "    dereference(p_elem + 1) = 42;\n"
+            "    println(arr[1]);\n\n"
+            "    let heap_p: pointer(i32) = cast(pointer(i32), malloc(8));\n"
+            "    defer free(cast(pointer(byte), heap_p));\n"
+            "    dereference(heap_p) = 77;\n"
+            "    println(dereference(heap_p));\n\n"
+            "    let k: i32 = 0;\n"
+            "    while (k < 3) {\n"
+            "        defer println(88);\n"
+            "        if (k == 1) { break; }\n"
+            "        k = k + 1;\n"
+            "    }\n"
+            "    return 0;\n"
+            "}\n"
+        )
+        sys_src.write_text(sys_code, encoding="utf-8")
+        try:
+            compile_and_run_with_self("compiler_pkg/compile_run_sys", sys_src, "14\n15\n42\n77\n88\n88")
+        finally:
+            tr.remove_path_safe(sys_src)
+
+        # 9. End-to-end compile & run >4 args Win64 ABI, size_of/align_of, and String ops
+        abi_src = root / "build" / "_cp_abi_src.mtm"
+        abi_code = (
+            "struct Box {\n"
+            "    tag: byte;\n"
+            "    val: i64;\n"
+            "    flag: i32;\n"
+            "}\n\n"
+            "function sum7(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32): i32 {\n"
+            "    return a + b * 2 + c * 3 + d * 4 + e * 5 + f * 6 + g * 7;\n"
+            "}\n\n"
+            "function main(): i32 {\n"
+            "    println(size_of(Box));\n"
+            "    println(align_of(Box));\n"
+            "    println(sum7(1, 2, 3, 4, 5, 6, 7));\n"
+            '    let s: String = "Matum";\n'
+            "    println(str_len(s));\n"
+            "    println(str_byte_at(s, 0));\n"
+            "    println(str_byte_at(s, 4));\n"
+            "    return 0;\n"
+            "}\n"
+        )
+        abi_src.write_text(abi_code, encoding="utf-8")
+        try:
+            compile_and_run_with_self("compiler_pkg/compile_run_abi", abi_src, "24\n8\n140\n5\n77\n109")
+        finally:
+            tr.remove_path_safe(abi_src)
+
+        # 10. Build compiler/ package under MATUM_TOOLCHAIN=tatum
+        tatum_pkg_exe = root / "build" / f"_cp_tatum_pkg{exe_ext}"
+        tc_env = os.environ.copy()
+        tc_env["MATUM_TOOLCHAIN"] = "tatum"
+        rc, tb_out = run_s([str(compiler), "--manifest", str(manifest), "-o", str(tatum_pkg_exe)], env=tc_env)
+        tb_ok = (rc == 0) and tatum_pkg_exe.is_file()
+        add_check(
+            "compiler_pkg/build_pkg_tatum",
+            "run",
+            "exit=0",
+            f"exit={rc} {tb_out.strip()}",
+            tb_ok,
+            f"MATUM_TOOLCHAIN=tatum {compiler} --manifest compiler/matum.toml",
+        )
+
+        # 11. Direct -o single-command compilation with tatum + tatum-link
+        dir_hello_exe = root / "build" / f"_cp_direct_hello{exe_ext}"
+        try:
+            rc, dh_comp = run_s([str(out_exe), str(hello_src), "-o", str(dir_hello_exe)])
+            if rc == 0 and dir_hello_exe.is_file():
+                rc2, dh_out = run_s([str(dir_hello_exe)])
+                dh_clean = dh_out.replace("\r\n", "\n").strip()
+                add_check(
+                    "compiler_pkg/direct_o_hello",
+                    "run",
+                    "Hello, World!",
+                    dh_clean,
+                    rc2 == 0 and dh_clean == "Hello, World!",
+                    f"{out_exe} HelloWorld.mtm -o {dir_hello_exe}",
+                )
+            else:
+                add_check(
+                    "compiler_pkg/direct_o_hello",
+                    "run",
+                    "Hello, World!",
+                    f"compile failed: {dh_comp.strip()}",
+                    False,
+                    f"{out_exe} HelloWorld.mtm -o {dir_hello_exe}",
+                )
+        finally:
+            for p in (dir_hello_exe, Path(f"{dir_hello_exe}.asm"), Path(f"{dir_hello_exe}.obj"), tatum_pkg_exe):
+                tr.remove_path_safe(p)
+
+        # 12. Multi-file separate .obj compilation & linking via compiler_mtm
+        lib_src = root / "build" / "_cp_multi_lib.mtm"
+        app_src = root / "build" / "_cp_multi_app.mtm"
+        multi_exe = root / "build" / f"_cp_multi{exe_ext}"
+        lib_src.write_text("public function mul_add(a: i32, b: i32, c: i32): i32 { return a * b + c; }\n", encoding="utf-8")
+        app_src.write_text("function main(): i32 { println(mul_add(6, 7, 5)); return 0; }\n", encoding="utf-8")
+        try:
+            rc, m_comp = run_s([str(out_exe), str(lib_src), str(app_src), "-o", str(multi_exe)])
+            if rc == 0 and multi_exe.is_file():
+                rc2, m_out = run_s([str(multi_exe)])
+                m_clean = m_out.replace("\r\n", "\n").strip()
+                add_check(
+                    "compiler_pkg/multifile_link",
+                    "run",
+                    "47",
+                    m_clean,
+                    rc2 == 0 and m_clean == "47",
+                    f"{out_exe} _cp_multi_lib.mtm _cp_multi_app.mtm -o {multi_exe}",
+                )
+            else:
+                add_check(
+                    "compiler_pkg/multifile_link",
+                    "run",
+                    "47",
+                    f"compile failed: {m_comp.strip()}",
+                    False,
+                    f"{out_exe} _cp_multi_lib.mtm _cp_multi_app.mtm -o {multi_exe}",
+                )
+        finally:
+            for p in (
+                lib_src,
+                app_src,
+                multi_exe,
+                Path(f"{multi_exe}_0.asm"),
+                Path(f"{multi_exe}_0.obj"),
+                Path(f"{multi_exe}_1.asm"),
+                Path(f"{multi_exe}_1.obj"),
+            ):
+                tr.remove_path_safe(p)
+
+        # 13. L2 multi-module self-compilation & fixed point (Stage1 -> Stage2 -> Stage3)
+        self_modules = [
+            str(root / "src" / "lib" / "sys.mtm"),
+            str(root / "compiler" / "src" / "diag.mtm"),
+            str(root / "compiler" / "src" / "tokens.mtm"),
+            str(root / "compiler" / "src" / "lexer.mtm"),
+            str(root / "compiler" / "src" / "ast.mtm"),
+            str(root / "compiler" / "src" / "parser.mtm"),
+            str(root / "compiler" / "src" / "codegen_x64.mtm"),
+            str(root / "compiler" / "src" / "pkg_meta.mtm"),
+            str(root / "compiler" / "src" / "pkg_verify.mtm"),
+            str(root / "compiler" / "src" / "pkg_fetch.mtm"),
+            str(root / "compiler" / "src" / "backend_8086.mtm"),
+            str(root / "compiler" / "src" / "main.mtm"),
+        ]
+        s2_exe = root / "build" / f"_cp_stage2{exe_ext}"
+        s3_exe = root / "build" / f"_cp_stage3{exe_ext}"
+        s3_hello = root / "build" / f"_cp_s3_hello{exe_ext}"
+        try:
+            rc, s2_out = run_s([str(out_exe), *self_modules, "-o", str(s2_exe)])
+            fp_ok = (rc == 0) and s2_exe.is_file()
+            fp_msg = f"s2={s2_out.strip()}"
+            if fp_ok:
+                rc, s3_out = run_s([str(s2_exe), *self_modules, "-o", str(s3_exe)])
+                fp_ok = (rc == 0) and s3_exe.is_file()
+                fp_msg = f"s3={s3_out.strip()}"
+            if fp_ok:
+                fp_ok, fp_chk_msg = test_fixed_point_exe(s2_exe, s3_exe)
+                if not fp_ok:
+                    fp_msg = fp_chk_msg
+            if fp_ok:
+                rc, h_comp = run_s([str(s3_exe), str(hello_src), "-o", str(s3_hello)])
+                if rc == 0 and s3_hello.is_file():
+                    rc2, h_run = run_s([str(s3_hello)])
+                    h_clean = h_run.replace("\r\n", "\n").strip()
+                    fp_ok = (rc2 == 0) and (h_clean == "Hello, World!")
+                    fp_msg = h_clean
+                else:
+                    fp_ok = False
+                    fp_msg = f"s3 HelloWorld failed: {h_comp.strip()}"
+            add_check(
+                "compiler_pkg/self_compile_fixed_point",
+                "run",
+                "Hello, World!",
+                fp_msg,
+                fp_ok,
+                f"Stage1 -> Stage2 -> Stage3 ({len(self_modules)} modules)",
+            )
+        finally:
+            for p in (s2_exe, s3_exe, s3_hello, Path(f"{s3_hello}.asm"), Path(f"{s3_hello}.obj")):
+                tr.remove_path_safe(p)
+
+        # 14. Modern Matum features compiled by compiler_mtm: enum, #[layout], #[must_use], static_assert, radix literals
+        mod_src = root / "build" / "_cp_modern_src.mtm"
+        mod_code = (
+            "enum Mode {\n"
+            "    Idle = 1,\n"
+            "    Run,\n"
+            "    Halt = 0x10\n"
+            "}\n\n"
+            "#[layout(packed)]\n"
+            "struct PackedHdr {\n"
+            "    tag: byte;\n"
+            "    val: i64;\n"
+            "}\n\n"
+            "#[layout(auto)]\n"
+            "struct AutoBox {\n"
+            "    a: byte;\n"
+            "    b: i64;\n"
+            "    c: byte;\n"
+            "}\n\n"
+            "static_assert(size_of(PackedHdr) == 9);\n"
+            "static_assert(size_of(AutoBox) == 16);\n"
+            "static_assert(Mode::Run == 2 && Mode::Halt == 16);\n\n"
+            '#[must_use("check status")]\n'
+            "function check_ok(x: i32): i32 {\n"
+            "    return x + Mode::Run;\n"
+            "}\n\n"
+            "function main(): i32 {\n"
+            "    static_assert(align_of(PackedHdr) == 1);\n"
+            "    let _ = check_ok(0);\n"
+            "    println(check_ok(0b1010_0101));\n"
+            "    println(0xFF_00 + 0o10);\n"
+            "    println(size_of(PackedHdr));\n"
+            "    println(size_of(AutoBox));\n"
+            "    return 0;\n"
+            "}\n"
+        )
+        mod_src.write_text(mod_code, encoding="utf-8")
+        try:
+            compile_and_run_with_self("compiler_pkg/compile_run_modern", mod_src, "167\n65288\n9\n16")
+        finally:
+            tr.remove_path_safe(mod_src)
+
+        # 15. #[must_use] compile error in compiler_mtm
+        err_mu_src = root / "build" / "_cp_err_mu.mtm"
+        err_mu_asm = root / "build" / "_cp_err_mu.asm"
+        err_mu_src.write_text("#[must_use]\nfunction f(): i32 { return 1; }\nfunction main(): void { f(); }\n", encoding="utf-8")
+        try:
+            rc, mu_out = run_s([str(out_exe), str(err_mu_src), "-S", str(err_mu_asm)])
+            mu_clean = mu_out.strip()
+            add_check(
+                "compiler_pkg/err_must_use",
+                "run",
+                "unused return value of must_use",
+                mu_clean,
+                rc != 0 and ("unused return value of must_use" in mu_clean.lower()),
+                f"{out_exe} _cp_err_mu.mtm",
+            )
+        finally:
+            tr.remove_path_safe(err_mu_src)
+            tr.remove_path_safe(err_mu_asm)
+
+        # 16. static_assert failure in compiler_mtm
+        err_sa_src = root / "build" / "_cp_err_sa.mtm"
+        err_sa_asm = root / "build" / "_cp_err_sa.asm"
+        err_sa_src.write_text("static_assert(1 + 2 == 4);\nfunction main(): i32 { return 0; }\n", encoding="utf-8")
+        try:
+            rc, sa_out = run_s([str(out_exe), str(err_sa_src), "-S", str(err_sa_asm)])
+            sa_clean = sa_out.strip()
+            add_check(
+                "compiler_pkg/err_static_assert",
+                "run",
+                "static assertion failed",
+                sa_clean,
+                rc != 0 and ("static assertion failed" in sa_clean.lower()),
+                f"{out_exe} _cp_err_sa.mtm",
+            )
+        finally:
+            tr.remove_path_safe(err_sa_src)
+            tr.remove_path_safe(err_sa_asm)
+
+        # 17. Native --manifest compiler/matum.toml self-build (Stage1 -> Stage2 -> Stage3)
+        m2_exe = root / "build" / f"_cp_man_s2{exe_ext}"
+        m3_exe = root / "build" / f"_cp_man_s3{exe_ext}"
+        m3_hello = root / "build" / f"_cp_man_s3_hello{exe_ext}"
+        try:
+            rc, m2_out = run_s([str(out_exe), "--manifest", str(manifest), "-o", str(m2_exe)])
+            m_ok = (rc == 0) and m2_exe.is_file()
+            m_msg = f"s2={m2_out.strip()}"
+            if m_ok:
+                rc, m3_out = run_s([str(m2_exe), "--manifest", str(manifest), "-o", str(m3_exe)])
+                m_ok = (rc == 0) and m3_exe.is_file()
+                m_msg = f"s3={m3_out.strip()}"
+            if m_ok:
+                m_ok, mf_msg = test_fixed_point_exe(m2_exe, m3_exe)
+                if not m_ok:
+                    m_msg = mf_msg
+            if m_ok:
+                rc, mh_comp = run_s([str(m3_exe), str(hello_src), "-o", str(m3_hello)])
+                if rc == 0 and m3_hello.is_file():
+                    rc2, mh_run = run_s([str(m3_hello)])
+                    mh_clean = mh_run.replace("\r\n", "\n").strip()
+                    m_ok = (rc2 == 0) and (mh_clean == "Hello, World!")
+                    m_msg = mh_clean
+                else:
+                    m_ok = False
+                    m_msg = f"s3 HelloWorld failed: {mh_comp.strip()}"
+            add_check(
+                "compiler_pkg/manifest_self_build",
+                "run",
+                "Hello, World!",
+                m_msg,
+                m_ok,
+                "--manifest compiler/matum.toml (Stage1->Stage2->Stage3)",
+            )
+        finally:
+            for p in (m2_exe, m3_exe, m3_hello, Path(f"{m3_hello}.asm"), Path(f"{m3_hello}.obj")):
+                tr.remove_path_safe(p)
+
+        # 18. --ast dump support
+        rc, ast_out = run_s([str(out_exe), "--ast", str(hello_src)])
+        ast_ok = (rc == 0) and ("=== AST ===" in ast_out) and ("PROGRAM" in ast_out) and ("FUNC_DEF" in ast_out)
+        add_check("compiler_pkg/dump_ast", "run", "=== AST ===", ast_out.strip(), ast_ok, "--ast dump")
+
+        # 19. --help & unknown option
+        rc, help_out = run_s([str(out_exe), "--help"])
+        help_ok = (rc == 0) and ("Usage:" in help_out) and ("--manifest" in help_out) and ("--fetch" in help_out)
+        add_check("compiler_pkg/cli_help", "run", "Usage:", help_out.strip(), help_ok, "--help")
+
+        rc, unk_out = run_s([str(out_exe), "--bogus-flag"])
+        unk_ok = (rc != 0) and ("unknown option: --bogus-flag" in unk_out)
+        add_check("compiler_pkg/cli_unknown_opt", "compile_error", "unknown option: --bogus-flag", unk_out.strip(), unk_ok, "--bogus-flag")
+    else:
+        for skipped_name, skipped_type, skipped_exp in [
+            ("compiler_pkg/parse_hello", "run", "ok"),
+            ("compiler_pkg/parse_self_realloc", "run", "ok"),
+            ("compiler_pkg/lex_err_string", "run", "ok"),
+            ("compiler_pkg/parse_err_syntax", "run", "ok"),
+            ("compiler_pkg/compile_run_hello", "run", "ok"),
+            ("compiler_pkg/compile_run_fib", "run", "ok"),
+            ("compiler_pkg/compile_run_sys", "run", "ok"),
+            ("compiler_pkg/compile_run_abi", "run", "ok"),
+            ("compiler_pkg/build_pkg_tatum", "run", "ok"),
+            ("compiler_pkg/direct_o_hello", "run", "ok"),
+            ("compiler_pkg/multifile_link", "run", "ok"),
+            ("compiler_pkg/self_compile_fixed_point", "run", "ok"),
+            ("compiler_pkg/compile_run_modern", "run", "ok"),
+            ("compiler_pkg/err_must_use", "run", "ok"),
+            ("compiler_pkg/err_static_assert", "run", "ok"),
+            ("compiler_pkg/manifest_self_build", "run", "ok"),
+            ("compiler_pkg/dump_ast", "run", "ok"),
+            ("compiler_pkg/cli_help", "run", "ok"),
+            ("compiler_pkg/cli_unknown_opt", "compile_error", "unknown option:"),
+        ]:
+            add_check(skipped_name, skipped_type, skipped_exp, "skipped", False, "")
+
+    return tr.emit_suite_result(res)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

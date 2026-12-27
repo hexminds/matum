@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 181 张：Confirmed 21、Done 136、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 182 张：Confirmed 21、Done 137、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（136）
+### Done（137）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -172,6 +172,7 @@
 | TC-0178 | ABI 边界与节区控制 S2：extern "<abi>" 显式调用约定（C11 前端与后端方言/ABI 拆分） | L2 | 2026-12-27 | [TC-0178-abi-extern-abi-c11.md](TC-0178-abi-extern-abi-c11.md) |
 | TC-0179 | ABI 边界与节区控制 S3：extern "<abi>" 的 L2 自举前端同步（语法/语义/双 ABI 代码生成/取址拒绝） | L2 | 2026-12-27 | [TC-0179-abi-extern-abi-l2.md](TC-0179-abi-extern-abi-l2.md) |
 | TC-0180 | 放宽 #[section] 内部点号节名限制（对齐 Tatum ADR-0274 / TC-454，双前端） | L2 | 2026-12-27 | [TC-0180-dotted-section-names.md](TC-0180-dotted-section-names.md) |
+| TC-0182 | 测试框架与全量套件全面迁移为纯 Python 3（去除全部 PowerShell 依赖） | L2 | 2026-12-27 | [TC-0182-migrate-tests-to-python3.md](TC-0182-migrate-tests-to-python3.md) |
 
 ### Completed（2）
 

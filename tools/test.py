@@ -2,10 +2,8 @@
 """Parallel test suite orchestrator for Matum (Python 3 stdlib only).
 
 Runs independent test suites concurrently in isolated child processes:
-- Pure-Python suites (rom8086, x64_os, freestanding, os_primitives, extern_let,
-  unsafe, checksum) are invoked directly with sys.executable (no PowerShell hop).
-- PowerShell suites are invoked via pwsh (or Windows PowerShell 5.1 fallback)
-  with each suite in its own process (distinct PID -> isolated _test_tmp).
+- All test suites live in tests/<cat>/test.py and are invoked directly via
+  sys.executable in isolated child processes (distinct PID -> isolated _test_tmp).
 - Auto-discovers matumc (build/, build/debug/, build/release/), sibling tatum,
   and src/lib MATUM_LIB_PATH so any AI/shell can run directly without manual env setup.
 
@@ -38,17 +36,8 @@ import env_config as ec  # noqa: E402
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TESTS_DIR = REPO_ROOT / "tests"
 
-# Suites whose primary test logic lives directly in tests/<cat>/test.py
-PYTHON_SUITES = {
-    "checksum",
-    "extern_let",
-    "freestanding",
-    "l2_tmp_isolation",
-    "os_primitives",
-    "rom8086",
-    "unsafe",
-    "x64_os",
-}
+# Platform-specific or opt-in suites excluded from default discovery (run via -c <name>)
+NON_DEFAULT_SUITES = {"bootstrap_linux"}
 
 FAST_SKIP_SUITES = {"rom8086", "x64_os", "limits", "compiler_pkg"}
 
@@ -82,14 +71,6 @@ def find_compiler(explicit: str, local_cfg: dict) -> Path:
         )
         sys.exit(1)
     return comp
-
-
-def find_powershell() -> str | None:
-    for name in ("pwsh", "powershell.exe", "powershell"):
-        p = shutil.which(name)
-        if p:
-            return p
-    return None
 
 
 def prepare_env(compiler: Path, report: bool, local_cfg: dict) -> tuple[dict[str, str], str]:
@@ -152,7 +133,7 @@ def discover_suites(
         dirs = []
         for cat in categories:
             d = TESTS_DIR / cat
-            if not (d / "test.ps1").is_file() and not (d / "test.py").is_file():
+            if not (d / "test.py").is_file():
                 print(f"Category '{cat}' not found under {TESTS_DIR}", file=sys.stderr)
                 sys.exit(1)
             dirs.append(d)
@@ -164,7 +145,9 @@ def discover_suites(
             continue
         if entry.name in ("scripts", "test_reports", "_test_tmp"):
             continue
-        if not (entry / "test.ps1").is_file():
+        if entry.name in NON_DEFAULT_SUITES:
+            continue
+        if not (entry / "test.py").is_file():
             continue
         if skip_rom8086 and entry.name == "rom8086":
             continue
@@ -205,49 +188,13 @@ def run_suite(
     cat_dir: Path,
     compiler: Path,
     base_env: dict[str, str],
-    ps_exe: str | None,
     report: bool,
 ) -> dict:
     cat = cat_dir.name
     t0 = time.monotonic()
     env = base_env.copy()
 
-    use_py = cat in PYTHON_SUITES and (cat_dir / "test.py").is_file()
-    if use_py:
-        cmd = [sys.executable, str(cat_dir / "test.py")]
-    else:
-        if not ps_exe:
-            return {
-                "category": cat,
-                "passed": 0,
-                "failed": 1,
-                "total": 1,
-                "duration": 0.0,
-                "results": [],
-                "output": f"[fail] PowerShell not found for suite {cat}",
-            }
-        # Wrapper invokes tests/<cat>/test.ps1 and emits MATUM_TEST_JSON: {...}
-        # Depth 5 matches test.ps1 ConvertTo-Json -Depth 5.
-        ps_script = str((cat_dir / "test.ps1").resolve()).replace("'", "''")
-        comp_s = str(compiler).replace("'", "''")
-        root_s = str(REPO_ROOT).replace("'", "''")
-        wrapper = (
-            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
-            f"$r = & '{ps_script}' -Compiler '{comp_s}' -RootDir '{root_s}'; "
-            "if ($r -is [hashtable]) { "
-            "$out = @{ Passed=[int]$r.Passed; Failed=[int]$r.Failed; "
-            "Total=[int]($r.Passed + $r.Failed); Results=@($r.Results) }; "
-            "$j = $out | ConvertTo-Json -Depth 5 -Compress; "
-            "[Console]::WriteLine('MATUM_TEST_JSON:' + $j) }"
-        )
-        cmd = [
-            ps_exe,
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            wrapper,
-        ]
+    cmd = [sys.executable, str(cat_dir / "test.py")]
 
     proc = subprocess.run(
         cmd,
@@ -414,7 +361,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     env, tatum_info = prepare_env(compiler, args.report, local_cfg)
-    ps_exe = find_powershell()
     cfg_jobs = int(local_cfg.get("jobs") or 0) if isinstance(local_cfg.get("jobs"), int) else 0
     req_jobs = args.jobs if args.jobs > 0 else (cfg_jobs or default_jobs)
     jobs = max(1, min(req_jobs, len(suite_dirs)))
@@ -444,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
     results_by_cat: dict[str, dict] = {}
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         fut_map = {
-            pool.submit(run_suite, d, compiler, env, ps_exe, args.report): d
+            pool.submit(run_suite, d, compiler, env, args.report): d
             for d in scheduled
         }
         for fut in as_completed(fut_map):
