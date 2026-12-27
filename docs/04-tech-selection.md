@@ -1,10 +1,10 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-27
 source_of_truth: true
 ---
 
@@ -25,7 +25,7 @@ source_of_truth: true
 | 决策点 | 采纳 | 备选 | 否决理由 |
 | --- | --- | --- | --- |
 | 宿主实现语言 | C11 | C++17 / Rust / Go / 自举优先 | C++/Rust 引入运行时与构建复杂度，违背"最小可信内核"；Go 需 GC；自举优先会陷入"没有编译器就写不了编译器" |
-| 构建系统 | CMake ≥ 3.16 | MSBuild 手写 / Makefile / 直接 cl 脚本 | Makefile 在 Windows 上依赖额外 shell；直接 cl 脚本无法表达 Debug/Release 与依赖 |
+| 构建系统 | CMake ≥ 3.21 | MSBuild 手写 / Makefile / 直接 cl 脚本 | Makefile 在 Windows 上依赖额外 shell；直接 cl 脚本无法表达 Debug/Release 与依赖 |
 | 目标代码落地 | 外部汇编器 + 链接器 | 自研汇编器 / 自研 ELF/PE 写出 | 自研会让"编译器是否正确"与"目标格式是否正确"耦合，破坏可验证性（ADR-0006） |
 | 目标架构 | x86-64 | 32 位 x86 / ARM64 | 寄存器与 ABI 复杂度最低、工具链最成熟；ARM64 需重写后端且当前无验证环境 |
 | 汇编方言 | Windows MASM；Linux C11 使用 Tatum 原生 x64 语法 | 只做 MASM / GNU GAS AT&T | 单一方言无法覆盖 Linux；AT&T 与现有发射模板差异过大；Linux 目标由 Tatum 原生语法处理，不依赖 GNU as |
@@ -43,7 +43,7 @@ source_of_truth: true
 | --- | --- | --- | --- |
 | MSVC（`cl`/`ml64`/`link`） | VS 2022+（本机实测 VS 18 Enterprise，MSVC 14.51） | 编译宿主前端、汇编链接生成物 | 无法构建、无法运行测试 |
 | Windows SDK | 10.0.26100 实测 | `rc`/`mt`、链接库 | CMake 配置失败、链接缺库 |
-| CMake | ≥ 3.16（本机 4.3.1-msvc1） | 构建 `matumc.exe` | 只能手工调用 `cl` |
+| CMake | ≥ 3.21（本机 4.3.1-msvc1） | 构建 `matumc.exe` | 只能手工调用 `cl` |
 | PowerShell | 5.1 或 7+ | `build.ps1`/`test.ps1`/`verify.ps1` | 无法构建与测试 |
 | Python | ≥ 3.8（本机 3.13） | 文档门禁与站点生成 | 文档门禁不可用（构建与测试不受影响） |
 | Node.js | ≥ 18（本机 22） | `tests/scripts/gen_html.js` 生成测试报告 | 测试仍跑，只是不产 HTML 报告 |

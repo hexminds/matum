@@ -1290,6 +1290,19 @@
   - 实测：红阶段 L2 **6/8**（两条失败：源目录出现 `prog.asm`）；绿阶段 C11 **11/11 PASS**、L2 **8/8 PASS**；`bootstrap.py --mode l2 --no-build` 固定点一致（`l2_stage2.exe == l2_stage3.exe` SHA-256 `48CEEBA479D4CA0445658336B61850DD1BAD92F7EF1DE1910EE3695DDD5563E3`）；手工探测 L2 `--target=x64-freestanding -c keep.asm -o prog.obj` 与 `--target=8086-rom -c keep86.asm -o prog.bin` 源目录不变、显式汇编保留；`verify.py --bootstrap` → `VERIFY OK`（C11 754/754、L2 562/562）。
 - **关联**：`TC-0176`、`TC-0174`、`TC-0169`、`ADR-0052`、`FR-21`、`FR-26`
 
+### BUG-074 `check_docs.py` 链接检查把行内代码中的示例误判为 Markdown 链接
+
+- **发现时间**：2026-12-27T21:30:00+08:00（完善 CMake 文档时 `python3 tools/check_docs.py` 报错）
+- **位置**：`tools/check_docs.py` 的 `check_links` / `check_index_coverage` / `check_zh_mirrors`（链接提取 `LINK_RE` 前仅过 `strip_fences`，未剔除行内代码）
+- **现象**：`docs/design/special-syntax.md` 附录速查表行 ``| 泛型函数 | `[T]` | `fn f[T](...)` | ✅ |`` 触发 `check_docs.py` 报 `docs/design/special-syntax.md: 链接目标不存在 -> ...`；`fn f[T](...)` 是行内代码中的语法示例，不是 Markdown 链接。
+- **判定**：**工具缺陷**（检查器误报，非文档错误）。文档原写法符合语法示例与本仓文档规范，不应修改文档迁就脚本。
+- **根因**：链接检查在剔除围栏代码块（```）后直接对全文跑链接正则，没有区分行内代码跨度（反引号包裹），导致 `` `fn f[T](...)` `` 被匹配为 `[T](...)` 链接。
+- **修复**：新增 `strip_inline_code()`，按反引号跨度（支持多反引号）掩码行内代码；`check_links`、`check_index_coverage`、`check_zh_mirrors` 三处链接扫描均改为 `strip_inline_code(strip_fences(...))`；`--selftest` 增加行内代码伪链接回归用例（合法文档写入 `` `fn f[T](...)` `` 与 `` `[x](not-a-link)` ``，断言 0 error）。`docs/design/special-syntax.md` 保持原写法（版本维持 0.1，相对 HEAD 无改动）。
+- **验证**：`python3 tools/check_docs.py --selftest` → `SELFTEST OK：9/9 条规则均能捕获注入的错误，行内代码链接不误报，且最小合法仓库 0 error`；`python3 tools/check_docs.py` → `0 error / 0 warning`；`python3 tools/doc_version.py --check` → `0 error`。
+- **流程说明**：该修复此前未经任务卡即提交（`7a0e8a7`），定级 L1（修复门禁实现误报，未放宽真实链接检查、未改门禁口径、自带回归用例）；按 `docs/process/task-card.md`「不得事后按实现回填授权」，不补伪造的事前卡，只在本台账与交接记录留痕；如需按最严口径视作门禁判定变化，应走 `change-control.md` §7 hotfix 补办流程（任务卡 + ADR 且标注补办）。
+- **状态**：`Fixed`（提交 `7a0e8a7`）
+- **关联**：`TC-0183`、`docs/design/special-syntax.md`、`tools/check_docs.py`
+
 ---
 
 ## 汇总
@@ -1297,6 +1310,6 @@
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

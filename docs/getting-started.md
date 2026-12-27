@@ -1,10 +1,10 @@
 ---
 title: Matum Getting Started and Source Map
 doc_id: GETTING-STARTED
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-27
 source_of_truth: true
 ---
 
@@ -29,7 +29,7 @@ Place `tatum` and `matum` (and optionally `atalanta`) as sibling directories so 
 └── atalanta/   # OS kernel & userland (optional consumer)
 ```
 
-Required tools: **Python 3.9+**, **CMake 3.16+**, **Ninja**, **MSVC (VS) on Windows** or **GCC on Linux**, and a built sibling `tatum` (`build/release/bin/` or `build/debug/bin/`). You do **not** need to initialize VS Developer Command Prompt manually—`tools/build.py` loads `Launch-VsDevShell.ps1` automatically on Windows.
+Required tools: **Python 3.9+**, **CMake 3.21+**, **Ninja**, **MSVC (VS) on Windows** or **GCC on Linux**, and a built sibling `tatum` (`build/release/bin/` or `build/debug/bin/`). You do **not** need to initialize VS Developer Command Prompt manually—`tools/build.py` loads `Launch-VsDevShell.ps1` automatically on Windows.
 
 ---
 

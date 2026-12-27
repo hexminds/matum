@@ -148,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
         _, ver = _run_first_line([cmake, "--version"], env=clean_env)
         add("cmake", "OK", True, f"{ver} ({cmake})")
     else:
-        add("cmake", "FAIL", True, "cmake not found", "Install CMake >= 3.16")
+        add("cmake", "FAIL", True, "cmake not found", "Install CMake >= 3.21")
 
     ninja = shutil.which("ninja", path=path_val)
     if ninja:

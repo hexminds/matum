@@ -1,10 +1,10 @@
 ---
 title: ADR-0002 宿主前端采用 C11 + CMake，零第三方依赖
 adr_id: ADR-0002
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-27
 source_of_truth: false
 ---
 
@@ -39,7 +39,7 @@ Accepted（回溯自既有实现：初始提交 `ff1665b`，CMake 构建自 `3db
 
 ## 决策
 
-宿主前端用 **C11**（`-std=c11`，`CMAKE_C_EXTENSIONS OFF`）编写，用 **CMake ≥ 3.16** 构建单一目标 `matumc`，**不引入任何第三方库**；警告等级 `MSVC /W4`、`GCC/Clang -Wall -Wextra`，不关闭警告来"通过构建"。
+宿主前端用 **C11**（`-std=c11`，`CMAKE_C_EXTENSIONS OFF`）编写，用 **CMake ≥ 3.21** 构建单一目标 `matumc`，**不引入任何第三方库**；警告等级 `MSVC /W4`、`GCC/Clang -Wall -Wextra`，不关闭警告来"通过构建"。
 
 ## 理由
 

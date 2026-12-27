@@ -1,10 +1,10 @@
 ---
 title: Matum 快速上手与源码地图
 doc_id: GETTING-STARTED
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-27
 source_of_truth: false
 ---
 
@@ -29,7 +29,7 @@ source_of_truth: false
 └── atalanta/   # 操作系统内核与用户态（可选下游消费方）
 ```
 
-必备工具：**Python 3.9+**、**CMake 3.16+**、**Ninja**、Windows 下 **MSVC (VS)** 或 Linux 下 **GCC**，以及已构建的兄弟仓 `tatum`。Windows 下**无需手动打开 VS 开发者命令行**，`tools/build.py` 会自动经 `Launch-VsDevShell.ps1` 加载 MSVC 与 SDK。
+必备工具：**Python 3.9+**、**CMake 3.21+**、**Ninja**、Windows 下 **MSVC (VS)** 或 Linux 下 **GCC**，以及已构建的兄弟仓 `tatum`。Windows 下**无需手动打开 VS 开发者命令行**，`tools/build.py` 会自动经 `Launch-VsDevShell.ps1` 加载 MSVC 与 SDK。
 
 ---
 

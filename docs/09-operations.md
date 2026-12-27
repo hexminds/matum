@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.18
+version: 0.19
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -21,7 +21,7 @@ source_of_truth: true
 | macOS | 不在 TC-0130 验收范围，尚未验证 | — |
 | Visual Studio 2022+（含 C++ 工作负载） | 需要 `cl`、`ml64`、`link`；本机实测 VS 18 Enterprise / MSVC **14.52.37025**（2026-12-10；此前为 14.51.36231，VS 自身更新后已升版） | `python tools/doctor.py` |
 | Windows SDK | 提供 `rc`、`mt` 与链接库；本机实测 10.0.26100 | `where rc` |
-| CMake | ≥ 3.16（本机 4.3.1-msvc1） | `cmake --version` |
+| CMake | ≥ 3.21（本机 4.3.1-msvc1） | `cmake --version` |
 | Ninja | 构建默认生成器；缺失时回退 VS 生成器（可能触发 MSBuild 的环境变量重复键问题） | `ninja --version` |
 | PowerShell | Windows 端仅 `tools/build.py` 探测 VS 环境时经 `Launch-VsDevShell.ps1` 使用；测试框架与全部 46 套件已纯 Python 3 化（TC-0182），不再依赖 `pwsh` | — |
 | Python | ≥ 3.10（构建、测试、自举与文档门禁统一使用纯 Python 3 标准库） | `python --version` |
