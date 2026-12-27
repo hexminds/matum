@@ -1,7 +1,7 @@
 ---
 title: macOS 一等宿主目标开发计划（路线 A）
 doc_id: MACOS_HOSTED_PLAN
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-28
@@ -117,7 +117,7 @@ source_of_truth: false
 | MAC-07 | P2 | L2 | MAC-06 | `src/backend/` 目标描述与 `x64_ir.c`/`backend_gas.c` 的 Darwin 系统调用与入口退出；`src/lib/stdio_darwin.mtm` | `HelloWorld.mtm` 在 macOS 编出 Mach-O、运行输出正确文本且退出码正确；`asm` 以外的执行类套件逐个从 `Exec format error` 转为真实比对通过；`src/ir/` 平台名词检查（`tools/check_docs.py` 规则）无违规；Windows 生成汇编字节级对照不变 |
 | MAC-08 | P2 | L2 | MAC-07 | `backend_gas.c`/`x64_ir.c` Win32 兼容垫片的 Darwin 实现（含 `SetEnvironmentVariableA`） | `matumc --manifest compiler/matum.toml` 在 macOS 构建成功并生成可运行 Mach-O；`compiler_pkg` 构建前提在 macOS 满足；Linux 同路径不回归 |
 | MAC-09 | P2 | L1/L2 | MAC-01 | `src/backend/inline_asm.c`（Tatum 语法下 `rip`/`lea` 渲染）；`src/main.c` 包接口/输出路径上限诊断传递；`tests/asm/`、`tests/outpath/` | `asm` 套件 macOS 全绿且 Windows 全绿；`outpath` 3 条按宿主角落后缀计算长度后全绿，超长诊断中上限值真实正确；新增负向/边界断言保留原判定强度 |
-| MAC-10 | P3 | L2 | MAC-01、MAC-07 | `compiler/src/main.mtm`、`compiler/src/codegen_x64.mtm`：Darwin 宿主目标、系统调用、入口、stdio、链接参数、默认目标按宿主选择 | L2 编译器在 macOS 产出可运行 Mach-O；`--target=linux-x64`（或既有 Linux 目标）行为不变；`tools/bootstrap.py --mode l2` 在 macOS 跑通 12 模块固定点一致 |
+| MAC-10 | P3 | L2 | MAC-01、MAC-07 | `compiler/src/main.mtm`、`compiler/src/codegen_x64.mtm`：Darwin 宿主目标、系统调用、入口、stdio、链接参数、默认目标按宿主选择 | L2 编译器在 macOS 产出可运行 Mach-O；`--target=linux-x64`（或既有 Linux 目标）行为不变；`tools/bootstrap.py --mode l2` 在 macOS 跑通 12 模块固定点一致。**已完成（`TC-0194`，2026-12-28）**：前两条判据达成（未显式 `--target` 且 macOS 宿主默认 Darwin，L2 产出可运行 Mach-O 并实跑正确；Stage1→Stage2→Stage3 sha256 固定点一致；Linux/Windows 既有路径字面未改）；本条末项（`tools/bootstrap.py --mode l2` 12 模块固定点）与 `compiler_pkg`/`l2_tmp_isolation` 夹具转绿归 `MAC-11` |
 | MAC-11 | P3 | L2 | MAC-10 | `tools/build.py`、`tools/test.py`、`tools/bootstrap.py`、`tests/compiler_pkg/` 等驱动与夹具对 macOS 后缀/产物名的识别 | `compiler_pkg` 全绿（含 Stage1→Stage2→Stage3 固定点）；`tests/l2_tmp_isolation/`、`tests/bootstrap/` 等 L2 执行类套件在 macOS 全绿 |
 | MAC-12 | P4 | L1 | MAC-04～MAC-11 | 新增本机冒烟用例（Mach-O 产物头校验 + 运行输出/退出码；非 Windows 跳过等价无效） | 冒烟用例在 macOS 与 Windows 均真实运行通过；新行为均有红→绿证据 |
 | MAC-13 | P4 | L1 | MAC-12 | `.github/workflows/ci.yml` 增加 macOS x86_64 job（准备 Ninja/Tatum/构建/全量）；文档同步（`04-tech-selection`、`06-low-level-design`、`09-operations`、`07-traceability`、`plan/status`、`plan/roadmap` 引用） | CI 配置可被解析；文档门禁双绿；所有新增/变更 ID 可追踪、无悬空引用 |

@@ -30,6 +30,7 @@ extern function FindClose(hFindFile: usize): i32;
 extern function Sleep(dwMilliseconds: u32): void;
 extern function GetStdHandle(nStdHandle: i32): usize;
 extern function WriteFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: pointer(u32), lpOverlapped: pointer(byte)): i32;
+extern function GetFileAttributesA(lpFileName: pointer(byte)): u32;
 
 unsafe function cstr_eq_lit(buf: pointer(byte), len: i32, lit: String): i32 {
     return tokens::buf_eq_lit(buf, 0, len, lit);
@@ -218,8 +219,32 @@ let g_dump_tokens: i32 = 0;
 let g_dump_ast: i32 = 0;
 let g_target_freestanding: i32 = 0;
 let g_target_linux: i32 = 0;
+let g_target_darwin: i32 = 0;
 let g_linux_nasm_compat: i32 = 0;
 let g_linux_asm_dialect_set: i32 = 0;
+
+/* TC-0194 / MAC-10：宿主目标探测与路径分隔符。宿主为 macOS 且未显式指定 --target=
+ * 时默认 darwin-x64；Windows / Linux 宿主保持原默认行为不变。 */
+unsafe function path_sep_byte(): byte {
+    if (g_target_darwin != 0) { return cast(byte, 47); }
+    return cast(byte, 92);
+}
+
+unsafe function host_is_darwin(): i32 {
+    /* 探测 macOS 固有路径是否存在（Windows/Linux 无该路径，GetFileAttributesA 返回 -1）。
+     * 不依赖 st_mode 目录位：C11 Darwin 垫片用 stat(188) 读 32 位 inode 布局，目录位不可靠
+     * （见 BUG-078），文件存在性判断在两种编译产物下一致。 */
+    let probe: char[64];
+    let _ = cmd_append_str(address(probe[0]), 0, "/System/Library/CoreServices/SystemVersion.plist");
+    if (cast(i32, GetFileAttributesA(address(probe[0]))) != -1) { return 1; }
+    return 0;
+}
+
+unsafe function cmd_append_sep(dst: pointer(byte), pos: i32): i32 {
+    dereference(dst + pos) = path_sep_byte();
+    dereference(dst + pos + 1) = cast(byte, 0);
+    return pos + 1;
+}
 
 /* BUG-067 / TC-0169：L2 驱动层进程级临时工作目录（对齐 C11 win_masm.c）。
  * 全局缓冲按值写入，禁止保存任何临时栈缓冲指针（BUG-043）。 */
@@ -259,13 +284,16 @@ unsafe function ensure_tmp_work_dir(base_dir: pointer(byte), base_len: i32): i32
     let last: i32 = p - 1;
     let ch: i32 = cast(i32, dereference(address(g_tmp_work_dir[0]) + last));
     if (ch != 47 && ch != 92) {
-        dereference(address(g_tmp_work_dir[0]) + p) = cast(byte, 92);
+        dereference(address(g_tmp_work_dir[0]) + p) = path_sep_byte();
         p = p + 1;
     }
     p = cmd_append_str(address(g_tmp_work_dir[0]), p, ".matum_masm_");
     p = cmd_append_u32(address(g_tmp_work_dir[0]), p, GetCurrentProcessId());
     p = cmd_append_str(address(g_tmp_work_dir[0]), p, "_");
-    p = cmd_append_u32(address(g_tmp_work_dir[0]), p, GetTickCount());
+    /* BUG-078 / TC-0194：GetTickCount() 直接作实参在 C11 编译产物中会破坏调用前已写入的
+     * 全局缓冲首 8 字节（macOS 11 实测），先落局部变量再传入规避。 */
+    let tick_now: u32 = GetTickCount();
+    p = cmd_append_u32(address(g_tmp_work_dir[0]), p, tick_now);
     if (CreateDirectoryA(address(g_tmp_work_dir[0]), null) == 0) {
         if (GetLastError() != cast(u32, 183)) { return 0; } /* ERROR_ALREADY_EXISTS */
     }
@@ -286,6 +314,42 @@ unsafe function cleanup_tmp_work_dir(): void {
         tmp_setenv_lit("TEMP", address(g_tmp_old_temp[0]));
         tmp_setenv_lit("TMPDIR", address(g_tmp_old_tmp[0]));
         g_tmp_env_saved = 0;
+    }
+    /* TC-0194 / MAC-10：Darwin 无 FindFirstFileA 通配枚举，按已知中间产物名逐个删除
+     * （u0..u63 的 .asm/.obj 与 8086/freestanding 两个固定名），再删目录。 */
+    if (g_target_darwin != 0) {
+        let dattempt: i32 = 0;
+        while (dattempt < 15) {
+            let ui2: i32 = 0;
+            while (ui2 < 64) {
+                let stem: char[32];
+                let sp2: i32 = cmd_append_str(address(stem[0]), 0, "u");
+                sp2 = cmd_append_int(address(stem[0]), sp2, ui2);
+                let full2: char[1600];
+                let fp2: i32 = cmd_append_cstr(address(full2[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
+                fp2 = cmd_append_sep(address(full2[0]), fp2);
+                let nm2: i32 = cmd_append_cstr(address(full2[0]), fp2, address(stem[0]), sp2);
+                let _ = cmd_append_str(address(full2[0]), nm2, ".asm");
+                let _ = DeleteFileA(address(full2[0]));
+                let _ = cmd_append_str(address(full2[0]), nm2, ".obj");
+                let _ = DeleteFileA(address(full2[0]));
+                ui2 = ui2 + 1;
+            }
+            let full3: char[1600];
+            let fp3: i32 = cmd_append_cstr(address(full3[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
+            fp3 = cmd_append_sep(address(full3[0]), fp3);
+            let nm3: i32 = cmd_append_str(address(full3[0]), fp3, "rom8086.asm");
+            let _ = DeleteFileA(address(full3[0]));
+            let _ = cmd_append_str(address(full3[0]), nm3, "freestanding.asm");
+            let _ = DeleteFileA(address(full3[0]));
+            if (RemoveDirectoryA(address(g_tmp_work_dir[0])) != 0) { break; }
+            let derr: u32 = GetLastError();
+            if (derr == cast(u32, 2) || derr == cast(u32, 3)) { break; }
+            Sleep(cast(u32, 30));
+            dattempt = dattempt + 1;
+        }
+        g_tmp_work_len = 0;
+        return;
     }
     /* Windows 上杀软/链接器可能短暂占用目录内文件，做有限次尽力清理（对齐 C11） */
     let attempt: i32 = 0;
@@ -643,6 +707,32 @@ unsafe function assemble_freestanding_one(asm_path: pointer(byte), out_path: poi
 
 unsafe function assemble_one(asm_path: pointer(byte), alen: i32, obj_path: pointer(byte), jlen: i32): i32 {
     let cmd: char[4096];
+    if (g_target_darwin != 0) {
+        /* TC-0194 / MAC-10：Darwin 宿主目标，Tatum 原生语法直接汇编为 Mach-O 64 位对象。 */
+        let cp: i32 = cmd_append_str(address(cmd[0]), 0, "tatum --syntax=tatum -f macho64 -o \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\"");
+        let rc: i32 = sys::sys_exec_ptr(address(cmd[0]));
+        if (rc != 0) {
+            cp = cmd_append_str(address(cmd[0]), 0, "../tatum/build/release/bin/tatum --syntax=tatum -f macho64 -o \"");
+            cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
+            cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+            cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
+            cp = cmd_append_str(address(cmd[0]), cp, "\"");
+            rc = sys::sys_exec_ptr(address(cmd[0]));
+        }
+        if (rc != 0) {
+            cp = cmd_append_str(address(cmd[0]), 0, "../tatum/build-release/bin/tatum --syntax=tatum -f macho64 -o \"");
+            cp = cmd_append_cstr(address(cmd[0]), cp, obj_path, jlen);
+            cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+            cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
+            cp = cmd_append_str(address(cmd[0]), cp, "\"");
+            rc = sys::sys_exec_ptr(address(cmd[0]));
+        }
+        return rc;
+    }
     if (g_target_linux != 0) {
         let syntax: String = "tatum";
         if (g_linux_nasm_compat != 0) { syntax = "nasm"; }
@@ -1018,6 +1108,31 @@ unsafe function load_manifest_sources(mpath: pointer(byte), mlen: i32,
 
 unsafe function run_tatum_link(link_tail: pointer(byte), tp: i32): i32 {
     let tail_len: i32 = tp;
+    if (g_target_darwin != 0) {
+        /* TC-0194 / MAC-10：Darwin 宿主目标，tatum-link 产 Mach-O 可执行文件；入口 _start 由
+         * Darwin 垫片提供，-l system 提供 libSystem 动态符号（仅实际引用时才注入导入）。 */
+        let cmd: pointer(byte) = malloc(4096);
+        if (cmd == null) { return 1; }
+        defer free(cmd);
+        let cp: i32 = cmd_append_str(cmd, 0, "tatum-link -e _start -l system");
+        cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+        let rc: i32 = sys::sys_exec_ptr(cmd);
+        if (rc != 0) {
+            cp = cmd_append_str(cmd, 0, "../tatum/build/release/bin/tatum-link -e _start -l system");
+            cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+            rc = sys::sys_exec_ptr(cmd);
+        }
+        if (rc != 0) {
+            cp = cmd_append_str(cmd, 0, "../tatum/build-release/bin/tatum-link -e _start -l system");
+            cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+            rc = sys::sys_exec_ptr(cmd);
+        }
+        if (rc != 0) {
+            println("error: tatum-link failed");
+            return 1;
+        }
+        return 0;
+    }
     if (g_target_linux != 0) {
         let cmd: pointer(byte) = malloc(4096);
         if (cmd == null) { return 1; }
@@ -2016,6 +2131,7 @@ unsafe function driver_main(): i32 {
     let cfg_buf: char[512];
     let cfglen: i32 = 0;
     let target_8086: i32 = 0;
+    let target_explicit: i32 = 0;
 
     let ai: i32 = 1;
     while (ai < argc) {
@@ -2170,6 +2286,7 @@ unsafe function driver_main(): i32 {
             continue;
         }
         if (alen >= 9 && tokens::buf_eq_lit(address(arg_buf[0]), 0, 9, "--target=") != 0) {
+            target_explicit = 1;
             if (tokens::buf_eq_lit(address(arg_buf[0]), 9, alen - 9, "8086-rom") != 0) {
                 target_8086 = 1;
                 ai = ai + 1;
@@ -2183,8 +2300,13 @@ unsafe function driver_main(): i32 {
                 codegen_x64::set_linux_x64(1);
                 ai = ai + 1;
                 continue;
+            } elseif (tokens::buf_eq_lit(address(arg_buf[0]), 9, alen - 9, "darwin-x64") != 0) {
+                g_target_darwin = 1;
+                codegen_x64::set_darwin_x64(1);
+                ai = ai + 1;
+                continue;
             } else {
-                println("error: unknown target (supported: 8086-rom, x64-freestanding, linux-x64)");
+                println("error: unknown target (supported: 8086-rom, x64-freestanding, linux-x64, darwin-x64)");
                 return 1;
             }
         }
@@ -2222,6 +2344,13 @@ unsafe function driver_main(): i32 {
     if (g_linux_asm_dialect_set != 0 && g_target_linux == 0) {
         println("error: --asm-dialect requires --target=linux-x64");
         return 1;
+    }
+
+    /* TC-0194 / MAC-10：macOS 宿主且未显式指定 --target= 时默认 darwin-x64；
+     * Windows / Linux 宿主仍走既有默认（Win64 / 由调用方显式指定 Linux 目标）。 */
+    if (target_explicit == 0 && host_is_darwin() != 0) {
+        g_target_darwin = 1;
+        codegen_x64::set_darwin_x64(1);
     }
 
     load_env_lib_paths(lib_pool, address(lib_pool_len), address(lib_offs[0]), address(lib_lens[0]), address(lib_count));
@@ -2401,7 +2530,7 @@ unsafe function driver_main(): i32 {
                 return 1;
             }
             let ap86: i32 = cmd_append_cstr(address(asm86[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
-            ap86 = cmd_append_str(address(asm86[0]), ap86, "\\");
+            ap86 = cmd_append_sep(address(asm86[0]), ap86);
             let _ = cmd_append_str(address(asm86[0]), ap86, "rom8086.asm");
         } else {
             derive_ext_path(path_pool + in_offs[0], ".asm", asm_p);
@@ -2431,7 +2560,7 @@ unsafe function driver_main(): i32 {
                 return 1;
             }
             let afs: i32 = cmd_append_cstr(address(asm_fs[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
-            afs = cmd_append_str(address(asm_fs[0]), afs, "\\");
+            afs = cmd_append_sep(address(asm_fs[0]), afs);
             let _ = cmd_append_str(address(asm_fs[0]), afs, "freestanding.asm");
         } else {
             derive_ext_path(path_pool + in_offs[0], ".asm", asm_fp);
@@ -2528,7 +2657,7 @@ unsafe function driver_main(): i32 {
     if (link_tail == null) { return 1; }
     defer free(link_tail);
     let tp: i32 = 0;
-    if (g_target_linux != 0) {
+    if (g_target_linux != 0 || g_target_darwin != 0) {
         tp = cmd_append_str(link_tail, 0, " -o \"");
     } else {
         tp = cmd_append_str(link_tail, 0, " --image-base 0x400000 -e matum_start --subsystem console -o \"");
@@ -2551,13 +2680,13 @@ unsafe function driver_main(): i32 {
 
         let asm_path: char[1600];
         let ap: i32 = cmd_append_cstr(address(asm_path[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
-        ap = cmd_append_str(address(asm_path[0]), ap, "\\");
+        ap = cmd_append_sep(address(asm_path[0]), ap);
         ap = cmd_append_cstr(address(asm_path[0]), ap, address(stem[0]), sp);
         ap = cmd_append_str(address(asm_path[0]), ap, ".asm");
 
         let obj_path: char[1600];
         let jp: i32 = cmd_append_cstr(address(obj_path[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
-        jp = cmd_append_str(address(obj_path[0]), jp, "\\");
+        jp = cmd_append_sep(address(obj_path[0]), jp);
         jp = cmd_append_cstr(address(obj_path[0]), jp, address(stem[0]), sp);
         jp = cmd_append_str(address(obj_path[0]), jp, ".obj");
 

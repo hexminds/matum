@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.23
+version: 0.24
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-28
@@ -116,6 +116,7 @@ python tools/verify.py --fast         # 跨平台构建 + 快速回归
 | 内联汇编在 Tatum 目标写全局：`mov qword [out1], r12` 在 `-S` 输出为 `mov qword [rel out1], r12`（写 `qword ptr`/`[rip + out1]` 报错） | Tatum 语法不接受 `ptr` 与显式 `rip`；裸 `[sym]` 由内联汇编渲染按宿主改写（MASM 保持 `[sym]`；Tatum 加 `rel`） | 源码写 `mov qword [out1], r12` 即可；断言用 `mov qword \[(?:rel )?out1\], r12` 同时覆盖两种形态（TC-0193） |
 | POSIX 宿主上 `sys_exec("cmd /c exit 0")` 返回 127，且输出夹杂 `cmd: not found` 类 shell 诊断 | 非 Windows 没有 `cmd /c`：Darwin/Linux `CreateProcessA` 垫片经宿主 `shell_argv`（`/bin/sh -c`）执行命令串，`sys_exec` 返回被调命令的退出码；缺命令时 POSIX shell 约定 127，诊断写 stderr（被测试运行器并入 stdout） | 夹具按宿主生成副本（`tests/sys_exec/test.py`：去 `cmd /c` 前缀；对不存在程序追加 `2>/dev/null` 隔离 stderr；期望精确值 `0\n7\n127\n1\n1\n8\n109\n115`）；不要放宽为模糊匹配（TC-0193） |
 | `#[naked]` 探针写死 Win64 首参寄存器 `rcx`（`mov dword [rcx], eax`）在 SysV 宿主崩溃（`exit=-11`/`-10`） | SysV 默认首参在 `rdi`（`arg_regs_int[0]`），`rcx` 不是首参地址 | 夹具原文保持 Win64；非 Win64 宿主由 `tests/defer/test.py`、`tests/stack_phase/test.py`（以及 `tests/abi/test.py` 的 `sysv64_win64_preserve` SysV 侧）按宿主 ABI 生成副本，用例名与期望值不变（TC-0193） |
+| L2 自举编译器（`build/l2_stage1` / `build/compiler_pkg_test`）在 macOS 上 `-o` 直接失败（`cmd /c` 不存在，或 `tatum-link` 报 `kernel32` 类未定义符号） | L2 原仅识别 `8086-rom`/`x64-freestanding`/`linux-x64`，默认汇编与链接写死 Win64 工具链（`cmd /c tatum --syntax=masm -f win64`、`tatum-link -l kernel32`、`-e matum_start --image-base 0x400000`）（TC-0194 前） | 已修（TC-0194）：新增 `--target=darwin-x64`；未显式给 `--target=` 且 `host_is_darwin()`（探测 `/System/Library/CoreServices`）为真时默认选 Darwin，其它宿主默认行为不变。L2 代码生成仍是 Win64 MASM，末尾经 `convert_masm_to_darwin` 转 Tatum 语法（`.data`/`.code`→`section .data`/`section .text`、`EXTERN X:PROC`→`extern X`、`X PROC/ENDP`→`X:`、`lea REG, sym`→`lea REG, [rel sym]`、`DUP(n)`→`times n`）并附加 Darwin Win32 垫片（`_start` 按 LC_MAIN 取 `rdi/rsi/rdx`、`rax=0x2000000+号` syscall、`mmap` 堆、`_posix_spawn` 子进程）；汇编 `tatum --syntax=tatum -f macho64`、链接 `tatum-link -e _start -l system`。Windows/Linux 既有分支字面未改，`--target=linux-x64` 仍出 ELF64。L2 Darwin 的 `SetEnvironmentVariableA` 为返回 1 的桩（不向子进程注入 env），临时目录清理按已知名删除兜底 |
 
 > **`.\build.ps1 -Clean` 已改为白名单删除（BUG-001，`Fixed`）。** 只删 `build/`、`tests/test_reports/`、`tests/_test_tmp/`、`docs/site/` 四个工具生成路径，逐条打印并 `-LiteralPath` 删除；`.git/`、`.ai/`、`.githooks/`、`docs/**/*.md`、`src/`、`tests/` 一律不动（根目录零散残留改为手工处理）。`-Clean` 也不再要求工具链可用——清理不需要编译器。
 
