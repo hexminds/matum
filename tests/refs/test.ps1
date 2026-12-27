@@ -104,6 +104,54 @@ $TestCases = @(
         Type     = "compile_error"
         ExpectErrors = "cannot assign to const variable"
     }
+    @{
+        Name     = "refs/test_escape_param_and_global"
+        File     = "tests/refs/test_escape_param_and_global.mtm"
+        Type     = "run"
+        ExpectOutput = "7`n42"
+    }
+    @{
+        Name     = "refs/test_escape_local_no_return"
+        File     = "tests/refs/test_escape_local_no_return.mtm"
+        Type     = "run"
+        ExpectOutput = "99"
+    }
+    @{
+        Name     = "refs/err_escape_return_local"
+        File     = "tests/refs/err_escape_return_local.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "cannot return a reference to a local variable"
+    }
+    @{
+        Name     = "refs/err_escape_return_local_mut"
+        File     = "tests/refs/err_escape_return_local_mut.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "cannot return a reference to a local variable"
+    }
+    @{
+        Name     = "refs/err_escape_return_branch"
+        File     = "tests/refs/err_escape_return_branch.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "cannot return a reference to a local variable"
+    }
+    @{
+        Name     = "refs/err_escape_return_via_binding"
+        File     = "tests/refs/err_escape_return_via_binding.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "cannot return a reference to a local variable"
+    }
+    @{
+        Name     = "refs/err_escape_return_via_field"
+        File     = "tests/refs/err_escape_return_via_field.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "cannot return a reference to a local variable"
+    }
+    @{
+        Name     = "refs/err_escape_return_local_array"
+        File     = "tests/refs/err_escape_return_local_array.mtm"
+        Type     = "compile_error"
+        ExpectErrors = "cannot return a reference to a local variable"
+    }
 )
 
 $result = Invoke-TestCases -TestCases $TestCases -Compiler $Compiler -RootDir $RootDir -Category "Refs"

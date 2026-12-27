@@ -1,0 +1,8 @@
+function bad(): mut ref(i32) {
+    let x: i32 = 7;
+    return borrow_mut(x);
+}
+
+function main(): int {
+    return 0;
+}

@@ -1,0 +1,14 @@
+struct Holder {
+    r: ref(i32);
+}
+
+function bad(): ref(i32) {
+    let x: i32 = 7;
+    let h: Holder;
+    h.r = borrow(x);
+    return h.r;
+}
+
+function main(): int {
+    return 0;
+}

@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 180 张：Confirmed 20、Done 136、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 181 张：Confirmed 21、Done 136、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
-### Confirmed（20）
+### Confirmed（21）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -30,6 +30,7 @@
 | TC-0136 | SemVer 比较器与版本范围表达式解析（ADR-0042 D1/D2） | L2 | 2026-12-24 | [TC-0136-semver-comparator-and-range-parse.md](TC-0136-semver-comparator-and-range-parse.md) |
 | TC-0139 | --fetch 与 --verify-lock 依赖闭包 | L2 | 2026-12-25 | [TC-0139-fetch-verify-closure.md](TC-0139-fetch-verify-closure.md) |
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
+| TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
 ### Done（136）
 

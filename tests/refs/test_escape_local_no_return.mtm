@@ -1,0 +1,12 @@
+function local_ok(): i32 {
+    let x: i32 = 7;
+    let r: ref(i32) = borrow(x);
+    let m: mut ref(i32) = borrow_mut(x);
+    dereference(m) = 99;
+    return dereference(r);
+}
+
+function main(): int {
+    print(local_ok());
+    return 0;
+}

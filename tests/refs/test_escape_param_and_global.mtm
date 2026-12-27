@@ -1,0 +1,18 @@
+let g_val: i32 = 42;
+
+function id_ref(r: ref(i32)): ref(i32) {
+    return r;
+}
+
+function global_ref(): ref(i32) {
+    return borrow(g_val);
+}
+
+function main(): int {
+    let x: i32 = 7;
+    let r: ref(i32) = id_ref(borrow(x));
+    print(dereference(r));
+    let g: ref(i32) = global_ref();
+    print(dereference(g));
+    return 0;
+}

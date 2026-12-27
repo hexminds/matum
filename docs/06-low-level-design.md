@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.63
+version: 0.64
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -211,6 +211,7 @@ Linux 分类器遵循当前语言类型布局：每个八字节按字段递归�
 | `panic` 与 `#[panic_handler]` 诊断（ADR-0051，已实现，TC-0172） | 双前端同一文案片段，被 `tests/panic/` 断言：属性误挂 `panic_handler attribute must precede a function`；非 `unsafe` 处理器 `'#[panic_handler]' function must be declared 'unsafe function'`；签名不符 `'#[panic_handler]' function must take exactly one String parameter and return void`；重复 `duplicate #[panic_handler] function`（挂第二个处理器声明处）；freestanding 缺处理器 `freestanding target requires a #[panic_handler] function`（挂 `panic` 调用点）；内建实参错误 `panic() requires 1 argument` / `panic() requires a String argument`；8086-rom 拒绝 `panic is not supported on the 8086-rom target`（挂调用点，先于 `String` 实参的通用诊断）与 `'#[panic_handler]' is not supported on the 8086-rom target`。hosted 默认行为为运行期向 stderr 写 `panic: <msg>` 加换行并以退出码 101 终止。已知位置边界：第二个处理器来自**另一个模块**时，L2 诊断只带当前文件行号故退化为无位置输出，C11 输出被编译文件路径加该处理器在源模块中的行号（两端诊断模块均为单文件路径模型）；manifest 多单元包的跨单元处理器可见性缺口见 BUG-070 |
 | `#[export_name]` 与 `#[section]` 契约与诊断（ADR-0053 S1，已实现，TC-0177） | 仅可修饰顶层函数定义或顶层 `let` 全局定义；`#[export_name("SYM")]`（`^[A-Za-z_][A-Za-z0-9_]*$`，1–127 字节）绕过模块前缀与方言 mangle 并始终公开导出（`PUBLIC`/`global`），`--entry` 仍按逻辑函数名匹配；`#[section("NAME")]`（`^\.?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$`，1–127 字节，禁默认节名、连续点号 `..` 与尾随点号 `.`，TC-0180 对齐 Tatum TC-454）按用途发射 `section NAME(exec, alloc, align=16)` / `(write, alloc)` / `(nobits, write, alloc)`，切回默认节用方言默认指令。双前端同一诊断文案片段，被 `tests/abi/` 断言：非法名（含 `..` 与尾随 `.`）`invalid section name` / `invalid export_name`；默认节 `cannot use default section`；重复属性 `duplicate section attribute` / `duplicate export_name attribute`；错挂目标 `section attribute must precede a function definition or a global variable definition` / `export_name attribute must precede a function definition or a global variable definition`；可见性冲突 `export_name cannot be private or package`；节用途混用 `section '<name>' cannot mix code, initialized data, and uninitialized data`；重复导出符号 `duplicate exported symbol '<sym>'`；8086-rom 拒绝 `'#[section]' is not supported on the 8086-rom target` / `'#[export_name]' is not supported on the 8086-rom target` |
 | `extern "<abi>"` 诊断（ADR-0053 S2/S3，已实现，C11 TC-0178 与 L2 TC-0179） | 合法标签外 `unknown ABI '<值>'`；带标签定义写 `private`/`package`：`extern ABI function cannot be private or package`；同签名声明/定义有效 ABI 冲突：`conflicting ABI for function '<name>'`；非默认 ABI 取址：`cannot use function '<name>' with non-default ABI '<label>' as a function pointer`（`<label>` 为 `C`/`win64`/`sysv64`/`efiapi` 源标签文本）；8086-rom 拒绝：`'extern "<abi>"' is not supported on the 8086-rom target`。文案片段被 `tests/abi/`（S2 8 条负例）逐字断言；S3（TC-0179）在同一套用例下 L2 自举前端逐字一致（含 8086-rom 先于属性检查拒绝）。 |
+| 局部逃逸分析诊断（ADR-0032 / ADR-0033，已实现，TC-0181） | 语义检查阶段（C11 `src/ir/irgen.c` 的 `check_local_escape`、L2 `compiler/src/codegen_x64.mtm` 的同名 pass）对函数体做纯 AST 保守 may-escape 传播：收集本函数局部栈变量（含局部数组），`borrow`/`borrow_mut` 作用于局部变量/数组元素/结构体字段即标为局部来源，经 `let` 绑定、赋值与结构体字段赋值传播，任何 `return` 表达式命中即报 `cannot return a reference to a local variable`（挂 `return` 节点行号，双前端逐字一致）。参数与全局借用、局部借用仅在函数内使用、裸指针 `address(local)` 逃逸均不受影响；不引入 borrow checker、生命周期标注或独占性检查，不跨函数分析（函数调用返回值视为非本函数局部）。 |
 | 禁止 | 裸数字错误码；"error" 之后无定位信息；把警告当错误静默降级 |
 
 样例行：

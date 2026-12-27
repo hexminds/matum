@@ -1,7 +1,7 @@
 ---
 title: Matum 下一阶段开发计划（AI 接手执行手册）
 doc_id: NEXT_PHASE_PLAN
-version: 0.15
+version: 0.16
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -133,7 +133,7 @@ flowchart TD
 | **NP-09** | 类型系统重构：interned `TypeId` + `TypeDesc`（T3a） | **L3**（需先开 ADR 并获用户批准） | 将 `src/ast.h` 的 32 位位掩码 `VarType` 与旁路 `char *struct_name` 替换为类型池 `TypeTable` + `TypeId`（支持任意嵌套指针、引用、数组、结构体/枚举身份与无上限函数指针签名）；严格保持对外语言语义与现有 ABI 零回归。 | ① 全量 `.\verify.ps1` 零回归通过；② 新增 `tests/limits/` 覆盖 >256 种不同函数指针签名与深层嵌套复合类型；③ L1/L2 固定点一致。 |
 | **NP-10** | 零堆不可变 `str` 与独立 Unicode 标量 `rune`（T3b） | **L3**（依赖 `NP-09`，需先开 ADR 并获用户批准） | 在 `TypeId` 基础上拆分零堆不可变 UTF-8 切片 `str` 与拥有型 `String`（保留 ADR-0008 过渡兼容），引入 4 字节 Unicode 标量 `rune`（脱离 `i8`/`char`），允许字符串字面量在 `--target=x64-freestanding` 中零堆作为 `str` 使用；双前端同步。 | 新增 `str`/`rune` 类型、字面量、与 `core.memory` 互操作、非法隐式转换（`rune`↔`i8`、`str`↔`CStr`）负例与 freestanding 零堆守卫；L2 固定点一致，`.\verify.ps1` 全绿。 |
 | **NP-11** | SSA IR 实用化与优化管线（C1） | **L3**（[ADR-0029](../adr/0029-block-argument-ssa-ir.md) 已 `Accepted`，须按 3 个子卡推进） | • **S1（SSA 校验器 + Lowering）**：补齐剩余语句 SSA 发射、结构合法性校验器、SSA → 线性 IR/后端 lowering，双轨对比全量用例等价；<br>• **S2（基础优化遍）**：常量折叠、死代码消除（DCE）、轻量函数内联（受控开关 `-O0`/`-O1`），严格遵守 `volatile`/`atomic`/`asm` 副作用屏障；<br>• **S3（寄存器分配）**：基于活跃区间的线性扫描寄存器分配，替代纯栈槽落位。 | ① 每个子切片下全量测试 0 回归、确定性逐字节一致；② 新增优化正确性与 `volatile`/`atomic` 不被误删守卫用例；③ 记录优化前后的栈帧大小/指令数实测对比进 `status.md`。 |
-| **NP-12** | `C4` 局部逃逸分析 | **L2**（[ADR-0032](../adr/0032-unsafe-boundary.md) 已 `Accepted`） | 在语义检查阶段识别并拒绝「返回局部栈变量的 `ref(T)`/`mut ref(T)` 或非 unsafe 逃逸」等明显悬空引用模式，不引入复杂生命周期标注；双前端同步。 | `tests/refs/` 新增返回局部引用、经条件分支/结构体字段返回局部引用等 `compile_error` 负例与合法参数/全局借用正例；L2 固定点一致，`.\verify.ps1` 全绿。 |
+| **NP-12** | `C4` 局部逃逸分析 —— **已完成（2026-12-27，TC-0181；实测数字见 `plan/status.md`）** | **L2**（[ADR-0032](../adr/0032-unsafe-boundary.md) 已 `Accepted`） | 在语义检查阶段识别并拒绝「返回局部栈变量的 `ref(T)`/`mut ref(T)` 或非 unsafe 逃逸」等明显悬空引用模式，不引入复杂生命周期标注；双前端同步。 | `tests/refs/` 新增返回局部引用、经条件分支/结构体字段返回局部引用等 `compile_error` 负例与合法参数/全局借用正例；L2 固定点一致，`.\verify.ps1` 全绿。 |
 
 ---
 

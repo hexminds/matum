@@ -1,0 +1,13 @@
+function bad(c: i32): ref(i32) {
+    let x: i32 = 7;
+    let g: i32 = 9;
+    if (c != 0) {
+        return borrow(x);
+    } else {
+        return borrow(g);
+    }
+}
+
+function main(): int {
+    return 0;
+}

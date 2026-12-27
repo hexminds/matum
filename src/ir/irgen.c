@@ -5447,6 +5447,159 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
     }
 }
 
+/* ---- C4 局部逃逸分析（TC-0181 / NP-12，ADR-0032 & ADR-0033） ----
+ * 纯 AST 层的保守 may-escape 检查：拒绝函数返回指向本函数局部栈变量的
+ * ref(T)/mut ref(T) 引用。不引入 borrow checker、生命周期标注或独占性检查；
+ * 裸指针 address(local) 的返回仍归 unsafe 边界（ADR-0033），不在本检查范围。
+ * 跨函数调用的返回值视为非本函数局部（不做全程序别名分析）。 */
+
+#define ESC_MAX_VARS 256
+
+typedef struct {
+    char name[64];
+    int is_local; /* 本函数局部栈变量（含局部数组） */
+    int tainted;  /* 当前可能持有指向本函数局部栈的引用 */
+} EscapeVar;
+
+typedef struct {
+    EscapeVar vars[ESC_MAX_VARS];
+    int count;
+} EscapeCtx;
+
+static EscapeVar *esc_find(EscapeCtx *e, const char *name) {
+    if (!name)
+        return NULL;
+    for (int i = 0; i < e->count; i++) {
+        if (strcmp(e->vars[i].name, name) == 0)
+            return &e->vars[i];
+    }
+    return NULL;
+}
+
+static EscapeVar *esc_intern(EscapeCtx *e, const char *name) {
+    EscapeVar *v = esc_find(e, name);
+    if (v)
+        return v;
+    if (e->count >= ESC_MAX_VARS || !name || strlen(name) >= sizeof(e->vars[0].name))
+        return NULL;
+    v = &e->vars[e->count++];
+    snprintf(v->name, sizeof(v->name), "%s", name);
+    v->is_local = 0;
+    v->tainted = 0;
+    return v;
+}
+
+static int esc_lvalue_is_local(EscapeCtx *e, const ASTNode *n) {
+    if (!n)
+        return 0;
+    switch (n->type) {
+    case AST_IDENT:
+        return n->value && esc_find(e, n->value) && esc_find(e, n->value)->is_local;
+    case AST_ARRAY_ACCESS:
+        return n->array_access_name && esc_find(e, n->array_access_name) &&
+               esc_find(e, n->array_access_name)->is_local;
+    case AST_FIELD_ACCESS:
+        return esc_lvalue_is_local(e, n->field_object);
+    default:
+        return 0;
+    }
+}
+
+static int esc_expr_has_local(EscapeCtx *e, const ASTNode *n) {
+    if (!n)
+        return 0;
+    switch (n->type) {
+    case AST_UNARY:
+        if (n->unary_op &&
+            (strcmp(n->unary_op, "borrow") == 0 || strcmp(n->unary_op, "borrow_mut") == 0))
+            return esc_lvalue_is_local(e, n->unary_expr);
+        return 0;
+    case AST_IDENT: {
+        EscapeVar *v = n->value ? esc_find(e, n->value) : NULL;
+        return v && v->tainted ? 1 : 0;
+    }
+    case AST_ARRAY_ACCESS: {
+        EscapeVar *v = n->array_access_name ? esc_find(e, n->array_access_name) : NULL;
+        return v && v->tainted ? 1 : 0;
+    }
+    case AST_FIELD_ACCESS:
+        return esc_expr_has_local(e, n->field_object);
+    case AST_CAST:
+    case AST_QUESTION:
+        return esc_expr_has_local(e, n->expr);
+    default:
+        return 0;
+    }
+}
+
+static void esc_check_stmt(EscapeCtx *e, const ASTNode *n) {
+    if (!n)
+        return;
+    switch (n->type) {
+    case AST_BLOCK:
+        for (int i = 0; i < n->stmt_count; i++)
+            esc_check_stmt(e, n->stmts[i]);
+        break;
+    case AST_VAR_DECL: {
+        int t = esc_expr_has_local(e, n->var_init);
+        EscapeVar *v = esc_intern(e, n->var_name);
+        if (v) {
+            v->is_local = 1;
+            if (t)
+                v->tainted = 1;
+        }
+        break;
+    }
+    case AST_ARRAY_DECL: {
+        EscapeVar *v = esc_intern(e, n->array_name);
+        if (v)
+            v->is_local = 1;
+        break;
+    }
+    case AST_ASSIGN: {
+        int t = esc_expr_has_local(e, n->assign_expr);
+        EscapeVar *v = esc_find(e, n->assign_name);
+        if (v && v->is_local)
+            v->tainted = t;
+        break;
+    }
+    case AST_FIELD_ASSIGN: {
+        if (esc_expr_has_local(e, n->field_value) && n->field_object &&
+            n->field_object->type == AST_IDENT) {
+            EscapeVar *v = esc_find(e, n->field_object->value);
+            if (v && v->is_local)
+                v->tainted = 1;
+        }
+        break;
+    }
+    case AST_IF:
+        esc_check_stmt(e, n->if_body);
+        esc_check_stmt(e, n->else_body);
+        break;
+    case AST_WHILE:
+        esc_check_stmt(e, n->while_body);
+        break;
+    case AST_DEFER:
+        esc_check_stmt(e, n->expr);
+        break;
+    case AST_RETURN:
+        if (n->expr && esc_expr_has_local(e, n->expr))
+            irgen_error_at(n, "cannot return a reference to a local variable");
+        break;
+    default:
+        break;
+    }
+}
+
+static void check_local_escape(const ASTNode *decl) {
+    if (!decl || !decl->func_body)
+        return;
+    /* 参数是调用方持有的存储，借用参数返回是合法的，故不登记为局部栈变量。 */
+    EscapeCtx e;
+    memset(&e, 0, sizeof(e));
+    esc_check_stmt(&e, decl->func_body);
+}
+
 /* ---- 函数降级 ---- */
 
 static int g_label_seed = 0;
@@ -5456,6 +5609,7 @@ static int g_label_seed = 0;
 static int g_user_stmt_start = -1;
 
 static void lower_function(ASTNode *decl, int from_input) {
+    check_local_escape(decl);
     IrFunc *fn = ir_new_func(P);
     fn->next_label = g_label_seed;
     fn->from_input = from_input;
