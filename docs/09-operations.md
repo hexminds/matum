@@ -1,10 +1,10 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.20
+version: 0.21
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-28
 source_of_truth: true
 ---
 
@@ -18,7 +18,7 @@ source_of_truth: true
 | --- | --- | --- |
 | Windows 10/11 x64 | Windows 构建、自举与运行测试平台 | — |
 | Linux x86_64 | GCC/CMake 构建 C11 stage0；Tatum 原生语法生成普通目标与 freestanding ELF64；Tatum 与 `tatum-link` 用于 L1/L2 自举 | `gcc --version`、`cmake --version`、`tatum --help` |
-| macOS x86_64（Darwin） | 已立项为一等 hosted 目标（ADR-0054，2026-12-27 接受；Tatum `macho64` + Darwin 运行时），按 `docs/plan/macos-hosted-target-plan.md` 的 `MAC` 切片实施中：可构建 `matumc`，执行类套件与 L2 固定点尚未打通，**未落地前不得宣称可用** | `uname -m`、`sw_vers` |
+| macOS x86_64（Darwin） | 已立项为一等 hosted 目标（ADR-0054，2026-12-27 接受；Tatum `macho64` + Darwin 运行时），按 `docs/plan/macos-hosted-target-plan.md` 的 `MAC` 切片实施中：可构建 `matumc` 并运行多数 C11 套件（含 Bochs 执行的 `rom8086`），夹具平台化与 L2 固定点尚未打通，**未落地前不得宣称可用**；实测基线见 `plan/status.md` §2.1 | `uname -m`、`sw_vers` |
 | Visual Studio 2022+（含 C++ 工作负载） | 需要 `cl`、`ml64`、`link`；本机实测 VS 18 Enterprise / MSVC **14.52.37025**（2026-12-10；此前为 14.51.36231，VS 自身更新后已升版） | `python tools/doctor.py` |
 | Windows SDK | 提供 `rc`、`mt` 与链接库；本机实测 10.0.26100 | `where rc` |
 | CMake | ≥ 3.21（本机 4.3.1-msvc1） | `cmake --version` |
@@ -108,6 +108,8 @@ python tools/verify.py --fast         # 跨平台构建 + 快速回归
 | `.\test.ps1` 长时间停在某个用例不前进（既不 PASS 也不 FAIL） | 若仍在跑旧产物/旧脚本，可能是僵死。当前实现已有超时兜底，正常应在 60 s 内给出结论 | 判定顺序：① 看 `matumc` 进程 CPU 是否停在接近 0；② 看 `tests/_test_tmp/<Suite>-<pid>/.matum_masm_*/` 里是否只有 `build.bat` 而没有 `obj`。两条都命中即为挂起，**杀掉自己启动的那个 `matumc` 进程**（不要按进程名批量杀） |
 | 跑 `tests/rom8086` 时反复弹出黑色控制台窗口，窗口里持续刷帧信息（BUG-017） | 从没有控制台的父进程（IDE / 桌面端助手）启动套件时，Windows 会为 NASM / matumc / Bochs 的**每一个**子进程新建一个控制台窗口。bochsrc 的 `display_library: nogui` 只管客户机显示，管不到宿主窗口 | `tests/rom8086/test.py` 的 `hidden_console()` 已对三处子进程统一传 `CREATE_NO_WINDOW` + `SW_HIDE`；POSIX 返回空字典，不影响 Linux。**不要**靠删套餐件解决——14 条是 FR-28 唯一的实机执行证据 |
 | 弹出标题 `WARNING`、正文 `[CPU0] HLT instruction with IF=0!` 的**模态框**，点「确定」前宿主桌面卡死（BUG-018） | ROM 停机序列 `cli` + `hlt`：IF=0 下执行 HLT 被 Bochs 3.1 判为错误用法，弹模态 MessageBox。它不是 Bochs 主窗口（`MainWindowHandle=0`），也不是 stdout 或控制台窗口，所以 `nogui` / `-q` / stdout 过滤 / `CREATE_NO_WINDOW` 全都不管用 | `smoke_bios.asm` 与 `backend_8086.c` 的 `_halt` 序列已把 `hlt` 换成**等长**的 `nop` 后接 `jmp` 自旋。等长不可省：`data_budget_boundary` 把代码段终点卡在 0xE000，短一字节就会让越界用例放行。若仍见此框，先确认 `build/matumc.exe` 是改动后重建的产物 |
+| `tests/rom8086` / `tests/x64_os` 里 Bochs 一启动就退、端口 0xE9 无任何输出：输出含 `port_e9_hack directive: wrong # args`（macOS Homebrew Bochs 2.7；给 `all_rings=1` 时解析报错后 SIGSEGV 退出），或配置通过却停在 `<bochs:N>` 提示符（调试器构建，`bochs --help` 列出 `-rc filename`） | 配置方言与构建形态随 Bochs 版本/构建而不同：2.7 只接受 `port_e9_hack: enabled=1`；调试器构建在 `-q -f <cfg>` 后不自动执行，不喂继续命令就因 stdin EOF 退出 | `tests/scripts/bochs_caps.py` 运行时探测方言与是否需要继续脚本（进程内缓存），两套件据此生成配置并按需追加 `-rc <file 含 c>`（`rom8086`/`x64_os`）。**不要**按版本号硬编码，也**不要**删掉 `port_e9_hack` 或跳过用例（TC-0191） |
+| POSIX 宿主上 `MATUM_GIT` 指向不存在的路径，报错是 `git command failed` 而不是 `git is not available` | POSIX `platform_run_capture()` 曾把子进程 `execvp` 失败折叠为 `_exit(127)`；`src/fetch.c` 的 `git_err()` 只在 `rc < 0` 时判「工具不可用」 | 已修（TC-0191）：两 POSIX 平台层用 `FD_CLOEXEC` 错误管道上报 exec 失败并返回 `-1`。若复现，先确认跑的是改动后重建的 `matumc`（`python3 tools/build.py`） |
 
 > **`.\build.ps1 -Clean` 已改为白名单删除（BUG-001，`Fixed`）。** 只删 `build/`、`tests/test_reports/`、`tests/_test_tmp/`、`docs/site/` 四个工具生成路径，逐条打印并 `-LiteralPath` 删除；`.git/`、`.ai/`、`.githooks/`、`docs/**/*.md`、`src/`、`tests/` 一律不动（根目录零散残留改为手工处理）。`-Clean` 也不再要求工具链可用——清理不需要编译器。
 

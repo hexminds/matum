@@ -22,8 +22,149 @@ import uuid
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-EXE_EXT = ".exe" if os.name == "nt" else ""
 DEFAULT_TIMEOUT_SEC = int(os.environ.get("MATUM_RUN_TIMEOUT_SEC", "60") or "60")
+
+# ---- 宿主能力描述（ADR-0054 决策 7 / MAC-03） ----
+# 套件查询入口：get_host_caps() 读取宿主检测值，再叠加 tools/test.py 按套件
+# meta.json `"host_caps": {...}` 经 MATUM_HOST_CAPS 下发的覆写（只接受下表字段）。
+HOST_CAPS_ENV = "MATUM_HOST_CAPS"
+
+# bochs_config_dialect 由 Bochs 能力探测在运行时填写（MAC-05）；未探测时为 None，
+# 也可由套件 meta.json 固定。其余字段全部由宿主平台决定。
+HOST_CAPS_FIELDS = (
+    "host_os",
+    "object_format",
+    "asm_syntax",
+    "obj_ext",
+    "asm_ext",
+    "exe_ext",
+    "default_abi",
+    "arg_regs_int",
+    "entry_symbol",
+    "path_list_sep",
+    "shell_argv",
+    "bochs_config_dialect",
+)
+
+
+def detect_host_caps(platform_name: str | None = None) -> dict:
+    """Return the host capability table for the current (or given) platform.
+
+    `platform_name` accepts values shaped like `sys.platform` ("win32",
+    "darwin", "linux1", ...); used by suites and by synthetic-platform checks.
+    Windows values match the historical hard-coded constants byte for byte.
+    """
+    plat = (platform_name if platform_name is not None else sys.platform).lower()
+    if plat.startswith("win"):
+        return {
+            "host_os": "windows",
+            "object_format": "coff64",
+            "asm_syntax": "masm",
+            "obj_ext": ".obj",
+            "asm_ext": ".asm",
+            "exe_ext": ".exe",
+            "default_abi": "win64",
+            "arg_regs_int": ["rcx", "rdx", "r8", "r9"],
+            "entry_symbol": "matum_start",
+            "path_list_sep": ";",
+            "shell_argv": ["cmd", "/c"],
+            "bochs_config_dialect": None,
+        }
+    host_os = "darwin" if plat == "darwin" else "linux"
+    return {
+        "host_os": host_os,
+        "object_format": "macho64" if host_os == "darwin" else "elf64",
+        "asm_syntax": "tatum",
+        "obj_ext": ".o",
+        "asm_ext": ".s",
+        "exe_ext": "",
+        "default_abi": "sysv64",
+        "arg_regs_int": ["rdi", "rsi", "rdx", "rcx", "r8", "r9"],
+        "entry_symbol": "_start",
+        "path_list_sep": ":",
+        "shell_argv": ["/bin/sh", "-c"],
+        "bochs_config_dialect": None,
+    }
+
+
+def apply_host_caps_override(base: dict, override: object) -> dict:
+    """Overlay known capability fields from `override` onto a copy of `base`."""
+    caps = dict(base)
+    if isinstance(override, dict):
+        for key, value in override.items():
+            if key in HOST_CAPS_FIELDS:
+                caps[key] = value
+    return caps
+
+
+def get_host_caps() -> dict:
+    """Host capabilities as seen by a suite: detected host + meta.json override."""
+    caps = detect_host_caps()
+    raw = os.environ.get(HOST_CAPS_ENV, "").strip()
+    if raw:
+        try:
+            override = json.loads(raw)
+        except Exception:
+            override = None
+        caps = apply_host_caps_override(caps, override)
+    return caps
+
+
+# ---- 断言助手：按宿主方言匹配等价形态，只做识别不改变断言强度（MAC-03） ----
+
+def asm_has_public(asm: str, sym: str) -> bool:
+    """Public symbol declaration in any supported syntax."""
+    return (f"PUBLIC {sym}\n" in asm or f"global {sym}\n" in asm
+            or f"matum_public({sym})\n" in asm)
+
+
+def asm_has_extern(asm: str, sym: str) -> bool:
+    """External symbol declaration (function or data) in any supported syntax."""
+    return (re.search(rf"(?m)^EXTERN {re.escape(sym)}:", asm) is not None
+            or re.search(rf"(?m)^extern {re.escape(sym)}$", asm) is not None)
+
+
+def asm_has_extern_fn(asm: str, sym: str) -> bool:
+    """External function declaration in any supported syntax."""
+    return (f"EXTERN {sym}:PROC\n" in asm
+            or re.search(rf"(?m)^extern {re.escape(sym)}$", asm) is not None)
+
+
+def asm_func_label(asm: str, sym: str) -> bool:
+    """Function label/definition marker in MASM (`sym PROC`) or Tatum (`sym:`)."""
+    return (re.search(rf"(?m)^{re.escape(sym)} PROC$", asm) is not None
+            or re.search(rf"(?m)^{re.escape(sym)}:$", asm) is not None)
+
+
+def asm_func_body(asm: str, name: str) -> str:
+    """Return the body text of function `name`, or "" when not found.
+
+    MASM: between `<sym> PROC` and `<sym> ENDP`; Tatum: from the line after
+    `<sym>:` up to the next blank line (function trailer). Tries the plain name
+    first, then the MASM `matum_fn_` mangled name.
+    """
+    text = asm.replace("\r\n", "\n")
+    for sym in (name, f"matum_fn_{name}"):
+        m = re.search(rf"(?m)^{re.escape(sym)} PROC\n?", text)
+        if m:
+            start = m.end()
+            end = text.find(f"\n{sym} ENDP", start)
+            return text[start:end] if end >= 0 else text[start:]
+        m = re.search(rf"(?m)^{re.escape(sym)}:\n?", text)
+        if m:
+            start = m.end()
+            end = text.find("\n\n", start)
+            return text[start:end] if end >= 0 else text[start:]
+    return ""
+
+
+def asm_mem(size: str, addr: str, syntax: str | None = None) -> str:
+    """Render a sized memory operand needle: MASM `qword ptr [rbp + 16]` vs Tatum `qword [rbp + 16]`."""
+    syn = syntax or get_host_caps()["asm_syntax"]
+    return f"{size} ptr {addr}" if syn == "masm" else f"{size} {addr}"
+
+
+EXE_EXT = detect_host_caps()["exe_ext"]
 
 _cleanup_disabled = False
 _cleanup_warned = False

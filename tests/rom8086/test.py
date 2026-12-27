@@ -30,6 +30,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 
+sys.path.insert(0, os.path.join(ROOT, "tests", "scripts"))
+import bochs_caps  # noqa: E402
+
 PORT_E9_TIMEOUT = 20.0
 
 
@@ -163,15 +166,20 @@ def run_rom(bochs, image, workdir, tag, stop_on=None, stop_substring=False):
     cfg = os.path.join(workdir, tag + ".bochsrc")
     out = os.path.join(workdir, tag + ".stdout")
     log = os.path.join(workdir, tag + ".bochs.log")
+    caps = bochs_caps.get_bochs_caps(bochs)
 
     # 注意：romimage 不能写 address=。Bochs 3.1 里 load_BIOS 按
     # `romaddress & BIOS_MASK` 往 4MB 缓冲写，而读路径用
     # `BIOS_MAP_LAST128K` 把 0xE0000-0xFFFFF 映到 0x3EB000 起的最后 128K；
     # 一旦显式给 address=0xE0000/0xF0000，两者错位，ROM 在客户机里根本不可见。
+    # port_e9_hack 方言按运行时探测取（Bochs 2.7 不接受 all_rings，TC-0191）。
     lines = [
         "romimage: file=%s" % image,
         "memory: guest=16, host=32",
-        "port_e9_hack: enabled=1, all_rings=1",
+    ]
+    if caps["e9_line"]:
+        lines.append(caps["e9_line"])
+    lines += [
         "display_library: nogui",
         "log: %s" % log,
         "ata0-master: type=none",
@@ -180,8 +188,17 @@ def run_rom(bochs, image, workdir, tag, stop_on=None, stop_substring=False):
     with open(cfg, "w", encoding="ascii", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 
+    argv = [bochs, "-q", "-f", cfg]
+    if caps["needs_continue_rc"]:
+        # 调试器构建的 Bochs 在 `-q -f` 后仍停在 <bochs:N> 提示符，
+        # 用 -rc 喂一条 `c`（continue）才会真正执行客户机代码。
+        rc_path = os.path.join(workdir, tag + ".rc")
+        with open(rc_path, "w", encoding="ascii", newline="\n") as f:
+            f.write("c\n")
+        argv += ["-rc", rc_path]
+
     proc = subprocess.Popen(
-        [bochs, "-q", "-f", cfg],
+        argv,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         cwd=workdir,
@@ -521,6 +538,8 @@ def main():
 
     print("  nasm : %s" % nasm)
     print("  bochs: %s" % bochs)
+    # 预探一次（带进程内缓存），避免工作线程并发重复探测。
+    bochs_caps.get_bochs_caps(bochs)
 
     workdir = make_workdir()
     report = Report()

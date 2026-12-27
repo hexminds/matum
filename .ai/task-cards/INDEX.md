@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 189 张：Confirmed 21、Done 144、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 191 张：Confirmed 21、Done 146、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（144）
+### Done（146）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -180,6 +180,8 @@
 | TC-0187 | MAC-07 Darwin 代码生成目标与运行时（Mach-O 端到端） | L2 | 2026-12-27 | [TC-0187-mac07-darwin-runtime-codegen.md](TC-0187-mac07-darwin-runtime-codegen.md) |
 | TC-0188 | MAC-08 Win32 兼容垫片 Darwin 实现与 POSIX SetEnvironmentVariableA 补齐 | L2 | 2026-12-27 | [TC-0188-mac08-win32-shims-darwin.md](TC-0188-mac08-win32-shims-darwin.md) |
 | TC-0189 | MAC-09 内联汇编 Tatum 渲染与包接口/路径上限诊断修复 | L2 | 2026-12-28 | [TC-0189-mac09-inline-asm-tatum-outpath.md](TC-0189-mac09-inline-asm-tatum-outpath.md) |
+| TC-0190 | MAC-03 测试宿主能力查询层与 meta.json 约定 | L2 | 2026-12-28 | [TC-0190-mac03-host-capabilities.md](TC-0190-mac03-host-capabilities.md) |
+| TC-0191 | MAC-05 Bochs 配置方言探测与 git 工具缺失错误映射 | L1 | 2026-12-28 | [TC-0191-mac05-bochs-caps-git-missing.md](TC-0191-mac05-bochs-caps-git-missing.md) |
 
 ### Completed（2）
 

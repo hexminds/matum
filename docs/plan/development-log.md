@@ -1,7 +1,7 @@
 ---
 title: Matum 历史实测与演进归档日志
 doc_id: DEV-LOG
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-28
@@ -20,6 +20,18 @@ source_of_truth: false
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+（归档自 `status.md`，原定稿于 2026-12-28；版本快照）
+
+- **TC-0182 测试框架与全量 46 套件纯 Python 3 迁移收口**（2026-12-27，去除全仓全部 49 个遗留 `.ps1` 测试脚本与 PowerShell 调度依赖）：新建共享执行引擎 `tests/scripts/test_runner.py`（1:1 覆盖 `run`/`run_input`/`compile_error`/`asm_expect`/`ssa_expect`、`SkipCompiler`、`CompilerArgs`、`Env`、`ExpectExit`、超时强杀、独立工作目录隔离与 `--report` 四份快照），将 38 个尚未纯 Python 化的套件全部迁移为 `tests/<cat>/test.py`（含 `bootstrap` 的 stage1 容量上限生成器与 `compiler_pkg` 的 SHA-256 固定点校验），精简 `tools/test.py` 统一以 `sys.executable` 并发执行全部 46 套件并删除 `PYTHON_SUITES` / `find_powershell()`，删除 `tests/` 下全部 49 个 `.ps1` 文件（全仓剩余 `.ps1` 文件数：**0**）；不修改任何编译器源码（`src/**`、`compiler/**`）。验证：`python tools/verify.py --bootstrap` → **`VERIFY OK`**（46 套件，C11 全量 **810/810 PASS, 0 Failed** Wall 94.3s；L2 12 模块固定点一致 `88CE8633E99FD21BA5BC9AFB47A307FCE9B6CB27EFDC1E7AACB4076BB856CD35`；L2 全量 **618/618 PASS, 0 Failed** Wall 75.2s，与 `0e29b57` 基准逐套件用例数完全一致）；`python tools/test.py --report -c basics` 生成 `results.json` 与 `report.html` 正常（11/11 PASS）。**未验证面**：macOS / Linux 宿主上的实际运行尚待对应平台实测（已彻底移除 PowerShell 依赖，Windows 以外构建报错待用户提供 macOS 日志另行排查）。
+
+（归档自 `status.md`，原定稿于 2026-12-28；版本快照）
+
+- **MAC-02 / TC-0185 macOS 测试基线固化**（2026-12-27，不改任何用例）：见 §2.1。
+
+（归档自 `status.md`，原定稿于 2026-12-28；版本快照）
+
+- **MAC-01 / TC-0184 macOS x86_64 hosted 目标立项与口径统一**（2026-12-27，纯文档，不改代码/测试）：按用户「继续开发」指令批准并将 `ADR-0054`（macOS x86_64 一等 hosted 目标：Tatum `macho64` + Darwin 运行时）由 `Proposed` 转 `Accepted`（`version` 0.2）；同步 `01-charter.md`（§3.1 纳入范围、§3.2 移出 Non-goals、§8 平台段）、`03-requirements.md`（FR-20、NFR-03）、`07-traceability.md`（FR-20、FR-30、NFR-03、GAP-01 关联 ADR-0054）、`09-operations.md`（§1 环境表 macOS 行）、`plan/risks.md`（新增 RISK-27）、`00-index.md` 与 `adr/README.md`：全仓统一为「已立项、实施中、未落地前不得宣称可用」；两条最旧快照（TC-0171/0172）归档至 `development-log.md` 以满足 24 KB 预算。验证：`python3 tools/verify.py --docs-only` → **`VERIFY OK（docs-only）`**（`check_docs` 0 error、`doc_version` 0 error、`gen_ai_index` OK、`check_context_budget` ok、`gen_docs_site --check` 0 error）。**未验证面**：本卡不含实现，macOS 测试基线不变，见 §2.1。
 
 （归档自 `status.md`，原定稿于 2026-12-27；版本快照）
 

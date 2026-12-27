@@ -35,6 +35,11 @@ import env_config as ec  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TESTS_DIR = REPO_ROOT / "tests"
+TESTS_SCRIPTS_DIR = TESTS_DIR / "scripts"
+if str(TESTS_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_SCRIPTS_DIR))
+
+import test_runner as tr  # noqa: E402
 
 # Platform-specific or opt-in suites excluded from default discovery (run via -c <name>)
 NON_DEFAULT_SUITES = {"bootstrap_linux"}
@@ -77,6 +82,9 @@ def prepare_env(compiler: Path, report: bool, local_cfg: dict) -> tuple[dict[str
     env = ec.sanitized_env()
     env["MATUM_COMPILER"] = str(compiler)
     env["MATUM_TEST_NO_REPORT"] = "" if report else "1"
+    # 宿主能力表（MAC-03）：套件读取 `MATUM_HOST_CAPS`；run_suite 再叠加套件
+    # meta.json 的可选 `"host_caps": {...}` 覆写。
+    env[tr.HOST_CAPS_ENV] = json.dumps(tr.detect_host_caps(), ensure_ascii=False)
 
     # Ensure MATUM_LIB_PATH includes src/lib (deduplicated)
     lib_dir = str(REPO_ROOT / "src" / "lib")
@@ -193,6 +201,15 @@ def run_suite(
     cat = cat_dir.name
     t0 = time.monotonic()
     env = base_env.copy()
+    meta = read_meta(cat_dir)
+    if isinstance(meta, dict) and isinstance(meta.get("host_caps"), dict):
+        base_caps = tr.detect_host_caps()
+        try:
+            base_caps = json.loads(env.get(tr.HOST_CAPS_ENV) or "{}")
+        except Exception:
+            pass
+        effective = tr.apply_host_caps_override(base_caps, meta["host_caps"])
+        env[tr.HOST_CAPS_ENV] = json.dumps(effective, ensure_ascii=False)
 
     cmd = [sys.executable, str(cat_dir / "test.py")]
 

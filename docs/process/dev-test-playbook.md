@@ -1,10 +1,10 @@
 ---
 title: Matum 设计、评审、开发与测试一体化流程手册
 doc_id: DEV-TEST-PLAYBOOK
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-28
 source_of_truth: false
 ---
 
@@ -124,6 +124,48 @@ flowchart LR
    - 使用 `Start-Process -PassThru` 后必须在 `WaitForExit` 前执行 `$null = $proc.Handle`，防止 .NET Framework 4.x 下 `ExitCode` 返回 `$null`。
    - 查找 Python 必须实跑 `-c "import sys"` 验证，跳过 Windows Store `python3.exe` 空壳别名；返回命令与参数用 hashtable，避免单元素数组自动解包为字符串。
    - 清理陈旧 `_test_tmp` 目录时对单个被占锁目录容错跳过，不得全局关闭本轮清理。
+
+### 5.4 宿主能力与套件 `meta.json` 覆写约定（MAC-03 / TC-0190）
+
+测试套件不再各自用 `sys.platform` / `os.name` 猜宿主参数，统一入口在 [tests/scripts/test_runner.py](../../tests/scripts/test_runner.py)：
+
+- `detect_host_caps([platform_name])`：按宿主返回能力字典（每次返回新字典；`platform_name` 形如 `sys.platform`，仅用于核查与合成验证）。
+- `get_host_caps()`：在 `detect_host_caps()` 之上叠加进程环境变量 `MATUM_HOST_CAPS`（JSON 对象）中的**已知字段**；非法 JSON 回退到探测值，未知键忽略。
+- `tools/test.py` 启动每个套件子进程前，把最终能力表序列化写入 `MATUM_HOST_CAPS`；若该套件 `meta.json` 声明 `"host_caps": { ... }`，先在基础表上应用该覆写（只接受下表字段，非对象忽略）。
+
+| 字段 | 含义 | Windows | macOS（Darwin） | 其它 POSIX（Linux 等） |
+| --- | --- | --- | --- | --- |
+| `host_os` | 宿主类别 | `windows` | `darwin` | `linux` |
+| `object_format` | 目标文件格式 | `coff64` | `macho64` | `elf64` |
+| `asm_syntax` | 生成汇编方言 | `masm` | `tatum` | `tatum` |
+| `obj_ext` | 目标文件后缀 | `.obj` | `.o` | `.o` |
+| `asm_ext` | 汇编文本后缀 | `.asm` | `.s` | `.s` |
+| `exe_ext` | 可执行后缀 | `.exe` | 空串 | 空串 |
+| `default_abi` | 宿主默认调用约定 | `win64` | `sysv64` | `sysv64` |
+| `arg_regs_int` | 整数参数寄存器顺序 | `rcx,rdx,r8,r9` | `rdi,rsi,rdx,rcx,r8,r9` | 同 macOS |
+| `entry_symbol` | 入口符号 | `matum_start` | `_start` | `_start` |
+| `path_list_sep` | 路径列表分隔符 | `;` | `:` | `:` |
+| `shell_argv` | 宿主 shell 前缀 | `["cmd","/c"]` | `["/bin/sh","-c"]` | 同 macOS |
+| `bochs_config_dialect` | Bochs 配置方言标记（探测结果由 `tests/scripts/bochs_caps.py` 在运行时提供） | `null` | `null` | `null` |
+
+`meta.json` 覆写示例（把单个套件钉在指定取值，用于跨宿主合成验证；未声明时只用宿主检测值）：
+
+```json
+{
+  "name": "example",
+  "description": "...",
+  "host_caps": { "host_os": "linux", "asm_syntax": "tatum" }
+}
+```
+
+- Windows 取值与改造前的硬编码逐项一致（`EXE_EXT` 亦由能力表派生），Windows 侧行为不变。
+- 汇编文本断言助手（[tests/scripts/test_runner.py](../../tests/scripts/test_runner.py)）只识别各宿主语法的等价形态，不改变原断言的判定内容与强度：
+  - `asm_has_public(asm, sym)`：`PUBLIC sym` / `global sym` / `matum_public(sym)`；
+  - `asm_has_extern(asm, sym)` / `asm_has_extern_fn(asm, sym)`：`EXTERN sym:` / `EXTERN sym:PROC` 与 `extern sym`；
+  - `asm_func_label(asm, sym)`：`sym PROC` 与 `sym:`；
+  - `asm_func_body(asm, name)`：MASM `sym PROC … ENDP` 与 Tatum `sym:` 至空行（两者先试 `name` 再试 `matum_fn_name(name)`）；
+  - `asm_mem(size, addr, syntax=None)`：MASM `qword ptr [rbp + 16]` 与 Tatum `qword [rbp + 16]`（`syntax` 缺省取 `get_host_caps()["asm_syntax"]`）。
+- 各套件把既有断言迁移到上述助手归 `MAC-04`/后续任务卡；迁移不得放宽断言强度、不得借机新增 `skip`。
 
 ---
 

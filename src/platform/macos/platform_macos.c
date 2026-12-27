@@ -9,6 +9,7 @@
  */
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
@@ -301,10 +302,20 @@ int platform_run_capture(const char *cwd, const char *const argv[], char *out, s
     int fds[2];
     if (pipe(fds) != 0)
         return -1;
+    int errpipe[2];
+    if (pipe(errpipe) != 0) {
+        close(fds[0]);
+        close(fds[1]);
+        return -1;
+    }
+    (void)fcntl(errpipe[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(errpipe[1], F_SETFD, FD_CLOEXEC);
     pid_t pid = fork();
     if (pid < 0) {
         close(fds[0]);
         close(fds[1]);
+        close(errpipe[0]);
+        close(errpipe[1]);
         return -1;
     }
     if (pid == 0) {
@@ -312,17 +323,34 @@ int platform_run_capture(const char *cwd, const char *const argv[], char *out, s
         dup2(fds[1], STDERR_FILENO);
         close(fds[0]);
         close(fds[1]);
+        close(errpipe[0]);
         int devnull = open("/dev/null", O_RDONLY);
         if (devnull >= 0) {
             dup2(devnull, STDIN_FILENO);
             close(devnull);
         }
-        if (cwd && chdir(cwd) != 0)
+        int failed = 1;
+        if (cwd && chdir(cwd) != 0) {
+            (void)write(errpipe[1], &failed, sizeof(failed));
             _exit(127);
+        }
         execvp(argv[0], (char *const *)argv);
+        (void)write(errpipe[1], &failed, sizeof(failed));
         _exit(127);
     }
     close(fds[1]);
+    close(errpipe[1]);
+    int exec_failed = 0;
+    ssize_t err_read;
+    do {
+        err_read = read(errpipe[0], &exec_failed, sizeof(exec_failed));
+    } while (err_read < 0 && errno == EINTR);
+    close(errpipe[0]);
+    if (err_read == (ssize_t)sizeof(exec_failed)) {
+        int status = 0;
+        waitpid(pid, &status, 0);
+        return -1;
+    }
     size_t total = 0;
     char buf[4096];
     ssize_t n;

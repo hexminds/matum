@@ -12,6 +12,9 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SUITE_DIR = os.path.dirname(os.path.abspath(__file__))
 
+sys.path.insert(0, os.path.join(ROOT, "tests", "scripts"))
+import bochs_caps  # noqa: E402
+
 COMPILER = os.environ.get("MATUM_COMPILER", "")
 if not COMPILER:
     COMPILER = os.path.join(ROOT, "build", "matumc.exe")
@@ -129,6 +132,7 @@ bios_rom = os.path.join(bochs_dir, "BIOS-bochs-latest")
 vga_rom = os.path.join(bochs_dir, "VGABIOS-lgpl-latest.bin")
 if not os.path.isfile(vga_rom):
     vga_rom = os.path.join(bochs_dir, "VGABIOS-lgpl-latest")
+BOCHS_CAPS = bochs_caps.get_bochs_caps(BOCHS)
 
 
 def pack_image(tmp, mbr_bin, ldr_bin, krn_exe, name="os.img"):
@@ -163,6 +167,7 @@ def boot_and_drive(tmp, os_img, steps, tag="boot"):
     os.makedirs(boot_dir, exist_ok=True)
     bochs_log = os.path.join(boot_dir, "bochs.log")
     bochsrc = os.path.join(boot_dir, "os.bochsrc")
+    e9_line = (BOCHS_CAPS["e9_line"] + "\n") if BOCHS_CAPS["e9_line"] else ""
     with open(bochsrc, "w", encoding="utf-8") as f:
         f.write(
             f"memory: guest=32, host=32\n"
@@ -172,8 +177,8 @@ def boot_and_drive(tmp, os_img, steps, tag="boot"):
             f"ata0-master: type=disk, path=\"{os_img}\", mode=flat, cylinders=20, heads=16, spt=63\n"
             f"boot: disk\n"
             f"com1: enabled=1, mode=socket-server, dev=127.0.0.1:{port}\n"
-            f"port_e9_hack: enabled=1, all_rings=1\n"
-            f"display_library: nogui\n"
+            + e9_line
+            + f"display_library: nogui\n"
             f"panic: action=fatal\n"
             f"error: action=report\n"
             f"info: action=ignore\n"
@@ -181,9 +186,18 @@ def boot_and_drive(tmp, os_img, steps, tag="boot"):
             f"log: \"{bochs_log}\"\n"
         )
 
+    argv = [BOCHS, "-q", "-f", bochsrc]
+    if BOCHS_CAPS["needs_continue_rc"]:
+        # 调试器构建的 Bochs 停在 <bochs:N> 提示符；每个 boot_dir 独立 rc
+        # 文件，避免 5 路并发互相覆盖。
+        rc_path = os.path.join(boot_dir, "continue.rc")
+        with open(rc_path, "w", encoding="ascii", newline="\n") as f:
+            f.write("c\n")
+        argv += ["-rc", rc_path]
+
     t0 = time.time()
     proc = subprocess.Popen(
-        [BOCHS, "-q", "-f", bochsrc],
+        argv,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         stdin=subprocess.DEVNULL,
