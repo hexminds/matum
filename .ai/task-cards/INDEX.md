@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 175 张：Confirmed 22、Done 128、Completed 2、Draft 1、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 175 张：Confirmed 23、Done 128、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
-### Confirmed（22）
+### Confirmed（23）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -32,6 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0173 | 修复 BUG-070：C11 manifest 多单元包下跨单元的 #[panic_handler] 对其它单元不可见 | L1 | 2026-12-27 | [TC-0173-bug070-manifest-panic-handler.md](TC-0173-bug070-manifest-panic-handler.md) |
 | TC-0174 | 修复 BUG-071：C11 驱动在产出非汇编目标时把汇编中间文件留在源文件旁 | L2 | 2026-12-27 | [TC-0174-bug071-c11-intermediate-asm-cleanup.md](TC-0174-bug071-c11-intermediate-asm-cleanup.md) |
+| TC-0175 | 修复 BUG-072：tests/compiler_pkg 两处固定点比对是空断言 | L1 | 2026-12-27 | [TC-0175-bug072-vacuous-fixed-point-asserts.md](TC-0175-bug072-vacuous-fixed-point-asserts.md) |
 
 ### Done（128）
 
@@ -172,12 +173,6 @@
 | --- | --- | --- | --- | --- |
 | TC-0015 | 内联汇编改用 tatum 语法子集（T-14） | L2 | 2026-11-17T18:40:00+08:00 | [TC-0015-inline-asm-tatum.md](TC-0015-inline-asm-tatum.md) |
 | TC-0091 | 用 tatum TC-378 原生 iretq 替换 isr.asm 硬编码 | L1 | 2026-12-17 | [TC-0091-isr-native-iretq.md](TC-0091-isr-native-iretq.md) |
-
-### Draft（1）
-
-| Card | Title | Level | Created | Location |
-| --- | --- | --- | --- | --- |
-| TC-0175 | 修复 BUG-072：tests/compiler_pkg 两处固定点比对是空断言 | L1 | 2026-12-27 | [TC-0175-bug072-vacuous-fixed-point-asserts.md](TC-0175-bug072-vacuous-fixed-point-asserts.md) |
 
 ### Abandoned（1）
 

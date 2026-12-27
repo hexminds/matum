@@ -2,7 +2,7 @@
 card_id: TC-0175
 title: 修复 BUG-072：tests/compiler_pkg 两处固定点比对是空断言
 level: L1
-status: Draft
+status: Confirmed
 owner: funnyddq
 created: 2026-12-27
 related_fr: [FR-23]

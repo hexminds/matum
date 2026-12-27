@@ -1,7 +1,7 @@
 ---
 title: Matum 下一阶段开发计划（AI 接手执行手册）
 doc_id: NEXT_PHASE_PLAN
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -39,7 +39,7 @@ source_of_truth: false
 - **类型、泛型与三层标准库**：单态化泛型、`Allocator` trait、`core`/`alloc`/`std` 三层与 freestanding 分层门禁、`Result(T,E)` + `match` + `?`（含聚合负载 `ADR-0048` / `TC-0153`）、`core::Option(T)` + 泛型 `Slice(T)`（`TC-0160`）。
 - **UTF-8 与 C 字符串生态**：`core.memory` 零堆 UTF-8 原语集与 `str_slice_checked`（`TC-0152`/`TC-0154`）、零堆 `CStr` 双向转换与 `alloc.buffer` `CString`（`TC-0155`）。
 - **包管理与路径安全**：`matum.toml`/`matum.lock`、`--resolve`/`--fetch`/`--verify-lock`/`--update-lock`/`--locked`/`--frozen` 全链闭环；`SL-01`～`SL-07`、`SL-09`～`SL-12` 已落地（`TC-0142`～`TC-0144`）；路径静默截断（`BUG-046`～`051`）已治理（`TC-0145`～`TC-0151`）。
-- **缺陷台账**：`.ai/bug-log.md` 当前 `Open` 为 3（`BUG-070`、`BUG-071`、`BUG-072` 均已开卡：`TC-0173`、`TC-0174` 已确认，`TC-0174` 依据 [ADR-0052](../adr/0052-platform-owned-intermediate-asm.md) 实施；`TC-0175` 待确认；最新已收口至 `BUG-069`）。
+- **缺陷台账**：`.ai/bug-log.md` 当前 `Open` 为 3（`BUG-070`、`BUG-071`、`BUG-072` 均已开卡并确认：`TC-0173`、`TC-0174`（依据 [ADR-0052](../adr/0052-platform-owned-intermediate-asm.md) 实施）、`TC-0175`，均未开工；最新已收口至 `BUG-069`）。
 
 ### 2.2 当前在途与待清账项
 1. **`TC-0164`（`i128`/`u128`）已闭环（2026-12-26，`SESSION-20261226-40`）**：`ADR-0050` 已 `Accepted`；slice 1（关键字与类型注册）、**S2 最小闭环**（`SESSION-20261226-39`）与 **S3 全切片**（S3a 算术/位运算/移位/一元负；S3b 全局、数组与指针解引用；S3c Win64/SysV 函数传参返回）已在 C11（`src/` + IR + x64）与 L2 自举前端（`compiler/src/`）双前端锁步落地；8086-rom 显式拒绝；`tests/datatypes/integer/test_i128_s2*.mtm`、`test_i128_s3_arith.mtm`、`test_i128_s3_mem.mtm`、`test_i128_s3_abi.mtm` 与 `tests/rom8086/reject_i128.mtm` 双前端通过。验证：C11 全量 **716/716 PASS**、L2 全量 **528/528 PASS**、L2 12 模块固定点一致（`VERIFY OK`）。**注**：本机 Windows 宿主仅运行 Win64 MASM 路径；C11 SysV `i128`/`u128` 传参返回代码已按 §3 契约实现，但未在 Linux 宿主运行验证。工作区改动待提交。

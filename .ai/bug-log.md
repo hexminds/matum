@@ -1264,7 +1264,7 @@
 - **位置**：`tests/compiler_pkg/test.ps1` 第 13 项 `compiler_pkg/self_compile_fixed_point`（约第 318～328 行）与第 17 项原生 `--manifest` 自举（约第 417～427 行）
 - **现象**：两处都对 `"<exe>_<i>.asm"` 逐个取 `Get-FileHash`，比较 stage2 与 stage3。TC-0169 之后 L2 驱动把多输入模式的过渡汇编写进 `.matum_masm_<pid>_<tick>` 并在退出时清理，`build/_cp_stage2.exe_<i>.asm` 与 `_cp_stage3.exe_<i>.asm` 已不存在（全量后实测 0 个）；manifest 模式下模块汇编命名为 `<out_dir>/<module>.asm`（`compiler/src/main.mtm` 的 `mod_asm_path`），`_cp_man_s2.exe_<i>.asm` 同样不存在。文件缺失时 `Get-FileHash` 得 `$null`，PowerShell 实测 `($null -ne $null)` 为 `False`，循环永不报 mismatch，两项检查恒为 PASS——只剩编译与运行两步还能失败。
 - **判定**：测试缺陷（断言被无意削弱，违背 `AGENTS.md` §5「断言必须校验具体值」）。真实的 12 模块固定点目前由 `tools/bootstrap.py --mode l2` 的二进制 SHA-256 比对守住（`verify.py --bootstrap`），覆盖面没有丢，但这两项的 PASS 有误导性。
-- **建议修法**：改成与 TC-0169 一致的判据——比对 stage2 与 stage3 **可执行文件**的 SHA-256，并在取哈希前 `Test-Path`、取哈希后判非空，取不到具体值即失败。已开卡 `TC-0175`（`Draft`，待用户确认）；开卡时实测多输入路径下两份可执行文件 SHA-256 相同，判据可行。
+- **建议修法**：改成与 TC-0169 一致的判据——比对 stage2 与 stage3 **可执行文件**的 SHA-256，并在取哈希前 `Test-Path`、取哈希后判非空，取不到具体值即失败。已开卡 `TC-0175`（`Confirmed`，2026-12-27 用户确认）；开卡时实测多输入路径下两份可执行文件 SHA-256 相同，判据可行。
 - **状态**：`Open`
 - **关联**：`TC-0175`、`TC-0169`、`BUG-067`、`BUG-071`、`ADR-0004`、`FR-23`
 
