@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "ABI 边界与节区控制（ADR-0053）",
+    "description": "TC-0177 / ADR-0053 S1：#[export_name] 与 #[section] 双前端正例（函数/全局导出名、自定义代码/数据/BSS 节、跨模块前缀绕过、组合属性）与全量负例（非法名称、默认节、内部点号、节用途混用、重复导出符号、可见性冲突、错挂目标、重复属性、8086-rom 拒绝）"
+  },
+  "en": {
+    "name": "ABI boundary and section control (ADR-0053)",
+    "description": "TC-0177 / ADR-0053 S1: #[export_name] and #[section] across C11 and L2 (function/global export names, custom code/data/BSS sections, module prefix bypass, combined attributes, and negative diagnostics including 8086-rom rejection)"
+  },
+  "order": 71
+}

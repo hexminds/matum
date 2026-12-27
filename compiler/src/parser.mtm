@@ -1481,6 +1481,72 @@ unsafe function parse_align_code_span(src: pointer(byte), off: i32, len: i32): i
     return 0;
 }
 
+unsafe function is_alpha_or_us(ch: i32): i32 {
+    if ((ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch == 95) { return 1; }
+    return 0;
+}
+
+unsafe function is_alnum_or_us(ch: i32): i32 {
+    if (is_alpha_or_us(ch) != 0 || (ch >= 48 && ch <= 57)) { return 1; }
+    return 0;
+}
+
+unsafe function validate_section_name_span(src: pointer(byte), off: i32, len: i32, ln: i32): i32 {
+    if (len <= 0 || len > 127) {
+        diag::diag_error(ln, 0, "invalid section name");
+        return 0;
+    }
+    if (tokens::buf_eq_lit(src, off, len, ".text") != 0 ||
+        tokens::buf_eq_lit(src, off, len, ".data") != 0 ||
+        tokens::buf_eq_lit(src, off, len, ".bss") != 0 ||
+        tokens::buf_eq_lit(src, off, len, ".rodata") != 0 ||
+        tokens::buf_eq_lit(src, off, len, ".rdata") != 0 ||
+        tokens::buf_eq_lit(src, off, len, ".const") != 0) {
+        diag::diag_error(ln, 0, "cannot use default section in #[section]");
+        return 0;
+    }
+    let i: i32 = 0;
+    if (cast(i32, dereference(src + off)) == 46) { i = 1; }
+    if (i >= len || is_alpha_or_us(cast(i32, dereference(src + (off + i)))) == 0) {
+        diag::diag_error(ln, 0, "invalid section name");
+        return 0;
+    }
+    i = i + 1;
+    while (i < len) {
+        let ch: i32 = cast(i32, dereference(src + (off + i)));
+        if (ch == 46) {
+            diag::diag_error(ln, 0, "section name cannot contain internal dots");
+            return 0;
+        }
+        if (is_alnum_or_us(ch) == 0) {
+            diag::diag_error(ln, 0, "invalid section name");
+            return 0;
+        }
+        i = i + 1;
+    }
+    return 1;
+}
+
+unsafe function validate_export_name_span(src: pointer(byte), off: i32, len: i32, ln: i32): i32 {
+    if (len <= 0 || len > 127) {
+        diag::diag_error(ln, 0, "invalid export_name");
+        return 0;
+    }
+    if (is_alpha_or_us(cast(i32, dereference(src + off))) == 0) {
+        diag::diag_error(ln, 0, "invalid export_name");
+        return 0;
+    }
+    let i: i32 = 1;
+    while (i < len) {
+        if (is_alnum_or_us(cast(i32, dereference(src + (off + i)))) == 0) {
+            diag::diag_error(ln, 0, "invalid export_name");
+            return 0;
+        }
+        i = i + 1;
+    }
+    return 1;
+}
+
 public unsafe function parse_program(p: pointer(Parser)): i32 {
     let prog: i32 = ast::ast_new(p.pool, ast::AST_PROGRAM(), 1, 1);
     let pending_layout: i32 = 0;
@@ -1489,12 +1555,19 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
     let pending_align_line: i32 = 0;
     let pending_must_use: i32 = 0;
     let pending_vis: i32 = 0;
+    let pending_has_vis: i32 = 0;
     let pending_naked: i32 = 0;
     let pending_interrupt: i32 = 0;
     let pending_panic_handler: i32 = 0;
     let pending_panic_handler_line: i32 = 0;
     let pending_linker_symbol: i32 = 0;
     let pending_linker_symbol_line: i32 = 0;
+    let pending_sec_off: i32 = -1;
+    let pending_sec_len: i32 = 0;
+    let pending_sec_line: i32 = 0;
+    let pending_exp_off: i32 = -1;
+    let pending_exp_len: i32 = 0;
+    let pending_exp_line: i32 = 0;
     let seen_module: i32 = 0;
     let seen_other: i32 = 0;
 
@@ -1569,6 +1642,42 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                 let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
                 pending_linker_symbol = 1;
                 pending_linker_symbol_line = ln;
+            } elseif (aname >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + aname), dereference(p.tl.lens + aname), "section")) {
+                let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '('");
+                if (cur_kind(p) != tokens::TK_STRING()) {
+                    diag::diag_error(ln, cl, "section attribute requires a string literal");
+                } else {
+                    let st: i32 = advance(p);
+                    let so: i32 = dereference(p.tl.offs + st) + 1;
+                    let sl: i32 = dereference(p.tl.lens + st) - 2;
+                    if (pending_sec_len > 0) {
+                        diag::diag_error(ln, cl, "duplicate section attribute");
+                    } elseif (validate_section_name_span(p.src, so, sl, ln) != 0) {
+                        pending_sec_off = so;
+                        pending_sec_len = sl;
+                        pending_sec_line = ln;
+                    }
+                }
+                let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
+                let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
+            } elseif (aname >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + aname), dereference(p.tl.lens + aname), "export_name")) {
+                let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '('");
+                if (cur_kind(p) != tokens::TK_STRING()) {
+                    diag::diag_error(ln, cl, "export_name attribute requires a string literal");
+                } else {
+                    let st: i32 = advance(p);
+                    let eo: i32 = dereference(p.tl.offs + st) + 1;
+                    let el: i32 = dereference(p.tl.lens + st) - 2;
+                    if (pending_exp_len > 0) {
+                        diag::diag_error(ln, cl, "duplicate export_name attribute");
+                    } elseif (validate_export_name_span(p.src, eo, el, ln) != 0) {
+                        pending_exp_off = eo;
+                        pending_exp_len = el;
+                        pending_exp_line = ln;
+                    }
+                }
+                let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
+                let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");
             } else {
                 diag::diag_error(ln, cl, "unknown attribute");
                 while (cur_kind(p) != tokens::TK_RBRACKET() && cur_kind(p) != tokens::TK_EOF()) {
@@ -1642,6 +1751,38 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                 diag::diag_error(pending_panic_handler_line, 0,
                     "panic_handler attribute must precede a function");
                 pending_panic_handler = 0;
+            }
+        }
+
+        if (pending_sec_len > 0 && k != tokens::TK_HASH()) {
+            let ok_sec: i32 = 0;
+            if (k == tokens::TK_KEYWORD() &&
+                (cur_eq(p, "function") || cur_eq(p, "unsafe") || cur_eq(p, "let") ||
+                 cur_eq(p, "public") || cur_eq(p, "package") ||
+                 cur_eq(p, "private") || cur_eq(p, "export"))) {
+                ok_sec = 1;
+            }
+            if (ok_sec == 0) {
+                diag::diag_error(pending_sec_line, 0,
+                    "section attribute must precede a function definition or a global variable definition");
+                pending_sec_off = -1;
+                pending_sec_len = 0;
+            }
+        }
+
+        if (pending_exp_len > 0 && k != tokens::TK_HASH()) {
+            let ok_exp: i32 = 0;
+            if (k == tokens::TK_KEYWORD() &&
+                (cur_eq(p, "function") || cur_eq(p, "unsafe") || cur_eq(p, "let") ||
+                 cur_eq(p, "public") || cur_eq(p, "package") ||
+                 cur_eq(p, "private") || cur_eq(p, "export"))) {
+                ok_exp = 1;
+            }
+            if (ok_exp == 0) {
+                diag::diag_error(pending_exp_line, 0,
+                    "export_name attribute must precede a function definition or a global variable definition");
+                pending_exp_off = -1;
+                pending_exp_len = 0;
             }
         }
 
@@ -1719,6 +1860,7 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             if (cur_eq(p, "public") || cur_eq(p, "export")) { pending_vis = 2; }
             elseif (cur_eq(p, "package")) { pending_vis = 1; }
             else { pending_vis = 0; }
+            pending_has_vis = 1;
             let _ = advance(p);
             continue;
         }
@@ -1778,6 +1920,7 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                     ast::ast_add_child(p.pool, prog, en);
                 }
                 pending_vis = 0;
+                pending_has_vis = 0;
                 pending_linker_symbol = 0;
                 continue;
             }
@@ -1793,6 +1936,7 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                 pending_must_use = 0;
             }
             pending_vis = 0;
+            pending_has_vis = 0;
             ast::ast_add_child(p.pool, prog, fn);
             continue;
         }
@@ -1849,9 +1993,38 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                     fp.is_panic_handler = 1;
                     pending_panic_handler = 0;
                 }
+                if (pending_sec_len > 0) {
+                    if (fp.kind != ast::AST_FUNC_DEF()) {
+                        diag::diag_error(pending_sec_line, 0,
+                            "section attribute must precede a function definition or a global variable definition");
+                    } else {
+                        fp.sec_off = pending_sec_off;
+                        fp.sec_len = pending_sec_len;
+                    }
+                    pending_sec_off = -1;
+                    pending_sec_len = 0;
+                }
+                if (pending_exp_len > 0) {
+                    if (fp.kind != ast::AST_FUNC_DEF()) {
+                        diag::diag_error(pending_exp_line, 0,
+                            "export_name attribute must precede a function definition or a global variable definition");
+                    } elseif (pending_has_vis != 0 && pending_vis < 2) {
+                        diag::diag_error(pending_exp_line, 0,
+                            "export_name cannot be private or package");
+                    } else {
+                        fp.exp_off = pending_exp_off;
+                        fp.exp_len = pending_exp_len;
+                        if (pending_vis < 2) {
+                            fp.flags = fp.flags + (2 - pending_vis) * 8;
+                        }
+                    }
+                    pending_exp_off = -1;
+                    pending_exp_len = 0;
+                }
                 pending_must_use = 0;
             }
             pending_vis = 0;
+            pending_has_vis = 0;
             pending_naked = 0;
             pending_interrupt = 0;
             pending_panic_handler = 0;
@@ -1894,8 +2067,29 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             if (vd >= 0) {
                 let vp: pointer(ast::AstNode) = ast::ast_get(p.pool, vd);
                 vp.flags = vp.flags + pending_vis * 8;
+                if (pending_sec_len > 0) {
+                    vp.sec_off = pending_sec_off;
+                    vp.sec_len = pending_sec_len;
+                    pending_sec_off = -1;
+                    pending_sec_len = 0;
+                }
+                if (pending_exp_len > 0) {
+                    if (pending_has_vis != 0 && pending_vis < 2) {
+                        diag::diag_error(pending_exp_line, 0,
+                            "export_name cannot be private or package");
+                    } else {
+                        vp.exp_off = pending_exp_off;
+                        vp.exp_len = pending_exp_len;
+                        if (pending_vis < 2) {
+                            vp.flags = vp.flags + (2 - pending_vis) * 8;
+                        }
+                    }
+                    pending_exp_off = -1;
+                    pending_exp_len = 0;
+                }
             }
             pending_vis = 0;
+            pending_has_vis = 0;
             ast::ast_add_child(p.pool, prog, vd);
             continue;
         }

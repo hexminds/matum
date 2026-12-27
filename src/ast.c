@@ -1354,6 +1354,9 @@ void ast_free(ASTNode *node) {
     if (!node)
         return;
 
+    free(node->section_name);
+    free(node->export_name);
+
     int i;
     switch (node->type) {
     case AST_IMPORT:

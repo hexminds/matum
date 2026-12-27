@@ -105,6 +105,11 @@ public struct AstNode {
     /* ADR-0051 / TC-0172: #[panic_handler] on function（全程序至多一个）。
      * 独立字段而非 flags 位：flags 掩码读点众多，新增位须全仓过滤（AGENTS §4 护栏）。 */
     is_panic_handler: i32;
+    /* ADR-0053 / TC-0177: #[section("NAME")] 与 #[export_name("SYM")] 源码 span（不含引号）。 */
+    sec_off: i32;
+    sec_len: i32;
+    exp_off: i32;
+    exp_len: i32;
 }
 
 public struct AstPool {
@@ -178,6 +183,10 @@ public unsafe function ast_new(pool: pointer(AstPool), kind: i32, line: i32, col
     np.ret_use_lb = -1;
     np.ret_use_rb = -1;
     np.is_panic_handler = 0;
+    np.sec_off = -1;
+    np.sec_len = 0;
+    np.exp_off = -1;
+    np.exp_len = 0;
     return idx;
 }
 

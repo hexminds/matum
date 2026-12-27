@@ -601,6 +601,17 @@ static const char *masm_builtin_externs[] = {
 
 static void masm_data_align(CodeBuf *cb, int align) { buf_appendf(cb, "    ALIGN %d\n", align); }
 
+static void masm_code_section(CodeBuf *cb) { buf_append(cb, "\n.code\n"); }
+
+static void masm_named_section(CodeBuf *cb, const char *name, int kind) {
+    if (kind == BACKEND_SEC_CODE)
+        buf_appendf(cb, "\nsection %s(exec, alloc, align=16)\n", name);
+    else if (kind == BACKEND_SEC_BSS)
+        buf_appendf(cb, "\nsection %s(nobits, write, alloc)\n", name);
+    else
+        buf_appendf(cb, "\nsection %s(write, alloc)\n", name);
+}
+
 const Backend backend_masm = {
     "x86_64-windows-masm",
 
@@ -660,4 +671,6 @@ const Backend backend_masm = {
     masm_library_trailer,
     masm_extern_data,
     masm_data_align,
+    masm_code_section,
+    masm_named_section,
 };

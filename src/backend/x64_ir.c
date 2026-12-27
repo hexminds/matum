@@ -243,23 +243,47 @@ static Slot *slot_add_reusable(EmitCtx *cx, const char *name, VarType type, cons
 static const char *gp32(VarType t);
 static const char *gp64(VarType t);
 
-static int global_is_extern_link(const IrProgram *prog, const char *name) {
+static const IrGlobal *find_ir_global(const IrProgram *prog, const char *name) {
     if (!prog || !name)
-        return 0;
+        return NULL;
     for (int i = 0; i < prog->global_count; i++) {
         const IrGlobal *g = &prog->globals[i];
-        if (g->is_extern && strcmp(g->name, name) == 0)
-            return 1;
+        if (strcmp(g->name, name) == 0)
+            return g;
     }
-    return 0;
+    return NULL;
 }
 
-static void mangle_global_name(EmitCtx *cx, const char *name, char *out, size_t n) {
-    if (global_is_extern_link(cx->prog, name)) {
+static int global_is_extern_link(const IrProgram *prog, const char *name) {
+    const IrGlobal *g = find_ir_global(prog, name);
+    return (g && g->is_extern) ? 1 : 0;
+}
+
+static void resolve_func_link_name(const char *export_name, const char *name, int is_user,
+                                   int overloaded, int overload_index, int is_plain_extern,
+                                   char *out, size_t out_size) {
+    if (export_name && export_name[0]) {
+        snprintf(out, out_size, "%s", export_name);
+        return;
+    }
+    g_be->mangle_func(name, is_user, overloaded, overload_index, is_plain_extern, out, out_size);
+}
+
+static void resolve_global_link_name(const IrProgram *prog, const char *name, char *out, size_t n) {
+    const IrGlobal *g = find_ir_global(prog, name);
+    if (g && g->export_name && g->export_name[0]) {
+        snprintf(out, n, "%s", g->export_name);
+        return;
+    }
+    if (g && g->is_extern) {
         snprintf(out, n, "%s", name);
         return;
     }
     g_be->mangle_global(name, out, n);
+}
+
+static void mangle_global_name(EmitCtx *cx, const char *name, char *out, size_t n) {
+    resolve_global_link_name(cx->prog, name, out, n);
 }
 
 static void emit_load_scalar(EmitCtx *cx, IrOperand op) {
@@ -489,8 +513,9 @@ static void emit_address_of(EmitCtx *cx, const IrInstr *in) {
         g_be->emit_symbol_lea(cb, "rax", sym);
     } else if (place.kind == IRV_FUNC) {
         char fname[160];
-        g_be->mangle_func(in->sym_name ? in->sym_name : "?", in->sym_is_user, in->sym_overloaded,
-                          in->sym_overload_index, in->sym_plain_extern, fname, sizeof(fname));
+        resolve_func_link_name(in->sym_export_name, in->sym_name ? in->sym_name : "?",
+                               in->sym_is_user, in->sym_overloaded, in->sym_overload_index,
+                               in->sym_plain_extern, fname, sizeof(fname));
         g_be->emit_symbol_lea(cb, "rax", fname);
     } else {
         buf_append(cb, "    xor eax, eax\n");
@@ -997,8 +1022,9 @@ static void sysv_emit_string_pair(EmitCtx *cx, IrOperand op, const char *ptr_reg
 static void sysv_emit_call(EmitCtx *cx, const IrInstr *in) {
     CodeBuf *cb = cx->cb;
     char cname[160];
-    g_be->mangle_func(in->sym_name ? in->sym_name : "?", in->sym_is_user, in->sym_overloaded,
-                      in->sym_overload_index, in->sym_plain_extern, cname, sizeof(cname));
+    resolve_func_link_name(in->sym_export_name, in->sym_name ? in->sym_name : "?", in->sym_is_user,
+                           in->sym_overloaded, in->sym_overload_index, in->sym_plain_extern, cname,
+                           sizeof(cname));
 
     SysvValue ret_value;
     memset(&ret_value, 0, sizeof(ret_value));
@@ -1176,8 +1202,9 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
     CodeBuf *cb = cx->cb;
 
     char cname[160];
-    g_be->mangle_func(in->sym_name ? in->sym_name : "?", in->sym_is_user, in->sym_overloaded,
-                      in->sym_overload_index, in->sym_plain_extern, cname, sizeof(cname));
+    resolve_func_link_name(in->sym_export_name, in->sym_name ? in->sym_name : "?", in->sym_is_user,
+                           in->sym_overloaded, in->sym_overload_index, in->sym_plain_extern, cname,
+                           sizeof(cname));
 
     int gp_slots = 0, xmm_slots = 0;
     if (in->flags & IRF_SRET)
@@ -3029,14 +3056,14 @@ static void emit_stack_alloc(CodeBuf *out, int frame) {
 
 static void emit_function(EmitCtx *cx, IrFunc *fn) {
     char fname[160];
-    g_be->mangle_func(fn->name, fn->sym_is_user, fn->sym_overloaded, fn->sym_overload_index,
-                      fn->sym_plain_extern, fname, sizeof(fname));
+    resolve_func_link_name(fn->export_name, fn->name, fn->sym_is_user, fn->sym_overloaded,
+                           fn->sym_overload_index, fn->sym_plain_extern, fname, sizeof(fname));
 
     CodeBuf *out = cx->cb;
     if (g_freestanding && !g_is_library_unit &&
         ((g_freestanding_entry && strcmp(fn->name, g_freestanding_entry) == 0) ||
          fn->is_exported) &&
-        strcmp(fname, fn->name) != 0) {
+        !fn->export_name && strcmp(fname, fn->name) != 0) {
         buf_appendf(out, "%s:\n", fn->name);
     }
     g_be->emit_func_label(out, fname);
@@ -3153,10 +3180,10 @@ static int build_externs(char (*out)[64], int cap, const IrProgram *p) {
             }
             if (defined)
                 continue;
-            char mangled[64];
-            g_be->mangle_func(in->sym_name, in->sym_is_user, in->sym_overloaded,
-                              in->sym_overload_index, in->sym_plain_extern, mangled,
-                              sizeof(mangled));
+            char mangled[160];
+            resolve_func_link_name(in->sym_export_name, in->sym_name, in->sym_is_user,
+                                   in->sym_overloaded, in->sym_overload_index, in->sym_plain_extern,
+                                   mangled, sizeof(mangled));
             int dup = 0;
             for (int j = 0; j < n; j++) {
                 if (strcmp(out[j], mangled) == 0) {
@@ -3309,9 +3336,18 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
             }
         }
     }
+    if (g_be->emit_public) {
+        for (int i = 0; i < program->func_count; i++) {
+            const IrFunc *fn = &program->funcs[i];
+            if (fn->export_name && fn->export_name[0])
+                g_be->emit_public(&cb, fn->export_name);
+        }
+    }
     if (g_freestanding && !g_is_library_unit && g_be->emit_public) {
         for (int i = 0; i < program->func_count; i++) {
             const IrFunc *fn = &program->funcs[i];
+            if (fn->export_name && fn->export_name[0])
+                continue;
             if ((g_freestanding_entry && strcmp(fn->name, g_freestanding_entry) == 0) ||
                 fn->is_exported || is_heap_hook_name(fn->name)) {
                 g_be->emit_public(&cb, fn->name);
@@ -3326,14 +3362,16 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         }
         for (int i = 0; i < program->func_count; i++) {
             const IrFunc *fn = &program->funcs[i];
+            if (fn->export_name && fn->export_name[0])
+                continue;
             if (!fn->is_exported || strcmp(fn->name, "main") == 0)
                 continue;
             if (g_freestanding && g_freestanding_entry &&
                 strcmp(fn->name, g_freestanding_entry) == 0)
                 continue;
-            char sym[128];
-            g_be->mangle_func(fn->name, fn->sym_is_user, fn->sym_overloaded, fn->sym_overload_index,
-                              fn->sym_plain_extern, sym, sizeof(sym));
+            char sym[160];
+            resolve_func_link_name(fn->export_name, fn->name, fn->sym_is_user, fn->sym_overloaded,
+                                   fn->sym_overload_index, fn->sym_plain_extern, sym, sizeof(sym));
             g_be->emit_public(&cb, sym);
         }
     }
@@ -3359,8 +3397,20 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     cx.slots = (Slot *)malloc(sizeof(Slot) * cx.cap);
     cx.cb = &cb;
 
-    for (int i = 0; i < program->func_count; i++)
-        emit_function(&cx, &program->funcs[i]);
+    const char *cur_code_sec = NULL;
+    for (int i = 0; i < program->func_count; i++) {
+        IrFunc *fn = &program->funcs[i];
+        const char *want_sec = (fn->section && fn->section[0]) ? fn->section : NULL;
+        if (want_sec != cur_code_sec &&
+            (!want_sec || !cur_code_sec || strcmp(want_sec, cur_code_sec) != 0)) {
+            if (want_sec && g_be->emit_named_section)
+                g_be->emit_named_section(&cb, want_sec, BACKEND_SEC_CODE);
+            else if (!want_sec && g_be->emit_code_section)
+                g_be->emit_code_section(&cb);
+            cur_code_sec = want_sec;
+        }
+        emit_function(&cx, fn);
+    }
 
     free(cx.slots);
     free(cx.pool);
@@ -3389,17 +3439,27 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     }
 
     /* 已初始化的全局变量 */
-    int have_data = 0;
+    int in_default_data = 0;
+    const char *cur_data_sec = NULL;
     for (int i = 0; i < program->global_count; i++) {
         const IrGlobal *g = &program->globals[i];
         if (g->is_external || g->init_kind == IR_INIT_NONE)
             continue;
-        if (!have_data) {
+        const char *want_sec = (g->section && g->section[0]) ? g->section : NULL;
+        if (want_sec) {
+            if (!cur_data_sec || strcmp(cur_data_sec, want_sec) != 0) {
+                if (g_be->emit_named_section)
+                    g_be->emit_named_section(&cb, want_sec, BACKEND_SEC_DATA);
+                cur_data_sec = want_sec;
+                in_default_data = 0;
+            }
+        } else if (!in_default_data) {
             g_be->emit_data_section(&cb);
-            have_data = 1;
+            in_default_data = 1;
+            cur_data_sec = NULL;
         }
-        char sym[128];
-        g_be->mangle_global(g->name, sym, sizeof(sym));
+        char sym[160];
+        resolve_global_link_name(program, g->name, sym, sizeof(sym));
         g_be->emit_public(&cb, sym);
         int galign = slot_struct_align(g->type, g->struct_name, g->is_string);
         if (galign > 1 && g_be->emit_data_align)
@@ -3428,17 +3488,27 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     }
 
     /* BSS 全局 */
-    int have_bss = 0;
+    int in_default_bss = 0;
+    const char *cur_bss_sec = NULL;
     for (int i = 0; i < program->global_count; i++) {
         const IrGlobal *g = &program->globals[i];
         if (g->is_external || g->init_kind != IR_INIT_NONE)
             continue;
-        if (!have_bss) {
+        const char *want_sec = (g->section && g->section[0]) ? g->section : NULL;
+        if (want_sec) {
+            if (!cur_bss_sec || strcmp(cur_bss_sec, want_sec) != 0) {
+                if (g_be->emit_named_section)
+                    g_be->emit_named_section(&cb, want_sec, BACKEND_SEC_BSS);
+                cur_bss_sec = want_sec;
+                in_default_bss = 0;
+            }
+        } else if (!in_default_bss) {
             g_be->emit_bss_section(&cb);
-            have_bss = 1;
+            in_default_bss = 1;
+            cur_bss_sec = NULL;
         }
-        char sym[128];
-        g_be->mangle_global(g->name, sym, sizeof(sym));
+        char sym[160];
+        resolve_global_link_name(program, g->name, sym, sizeof(sym));
         g_be->emit_public(&cb, sym);
         int galign = slot_struct_align(g->type, g->struct_name, g->is_string);
         if (galign > 1 && g_be->emit_data_align)

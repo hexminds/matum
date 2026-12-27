@@ -1,9 +1,9 @@
 #ifndef BACKEND_H
 #define BACKEND_H
 
-#include <stddef.h>
 #include "../ast.h"
 #include "../codebuf.h"
+#include <stddef.h>
 
 /*
  * 目标后端抽象：把「汇编方言 + 调用约定 + 平台内建」从 codegen.c 分离。
@@ -20,46 +20,48 @@
  *   CODEGEN_NASM16 - 16 位 8086 实模式 ROM（ADR-0014），NASM `-f bin` 语法：
  *                    无 `ptr` 关键字、无 `rip` 相对寻址
  */
-typedef enum {
-    CODEGEN_GAS,
-    CODEGEN_MASM,
-    CODEGEN_NASM16
-} CodegenTarget;
+typedef enum { CODEGEN_GAS, CODEGEN_MASM, CODEGEN_NASM16 } CodegenTarget;
 
 /* codegen 侧过滤器：判断 extern 名是否需要显式声明 */
 typedef int (*BackendNameFilter)(const char *name);
 
+/* 自定义节用途类别（ADR-0053 决策 4，平台无关枚举） */
+enum {
+    BACKEND_SEC_CODE = 0,
+    BACKEND_SEC_DATA = 1,
+    BACKEND_SEC_BSS = 2,
+};
+
 typedef struct Backend {
-    const char *name;           /* 目标标识，用于诊断 */
+    const char *name; /* 目标标识，用于诊断 */
 
     /* ---- 调用约定：被调函数序言中参数落入栈槽 ---- */
-    const char **param_regs32;  /* 整数参数寄存器（32 位名） */
-    const char **param_regs64;  /* 整数参数寄存器（64 位名） */
-    int max_param_slots;        /* GP 寄存器参数槽数 */
-    int stack_param_base;       /* 调用者栈上溢出参数：[rbp + base + n*8] */
-    int read_stack_params;      /* 1 = 溢出参数可从调用者栈帧读取 */
+    const char **param_regs32; /* 整数参数寄存器（32 位名） */
+    const char **param_regs64; /* 整数参数寄存器（64 位名） */
+    int max_param_slots;       /* GP 寄存器参数槽数 */
+    int stack_param_base;      /* 调用者栈上溢出参数：[rbp + base + n*8] */
+    int read_stack_params;     /* 1 = 溢出参数可从调用者栈帧读取 */
 
     /* ---- 调用约定：call 前的参数落位 ---- */
     const char **call_gp_regs;
     const char **call_xmm_regs;
     int call_max_gp;
     int call_max_xmm;
-    int call_shadow_space;      /* 被调方影子空间（未使用也要预留） */
-    int call_spill_base;        /* 溢出槽相对 rsp 的起始偏移 */
+    int call_shadow_space; /* 被调方影子空间（未使用也要预留） */
+    int call_spill_base;   /* 溢出槽相对 rsp 的起始偏移 */
 
     /* ---- I/O intrinsic 的栈帧布局 ---- */
-    int io_buf_offset;          /* 临时缓冲区相对 rsp 的偏移 */
-    int io_frame_size;          /* intrinsic 调用的栈帧大小 */
-    const char *io_len_reg32;   /* write 第 3 参数（长度）寄存器 */
+    int io_buf_offset;        /* 临时缓冲区相对 rsp 的偏移 */
+    int io_frame_size;        /* intrinsic 调用的栈帧大小 */
+    const char *io_len_reg32; /* write 第 3 参数（长度）寄存器 */
 
     /* ---- 每个程序都隐式声明的 extern 符号 ---- */
     const char **builtin_externs;
     int builtin_extern_count;
 
     /* ---- 符号命名 ---- */
-    void (*mangle_func)(const char *name, int is_user_func, int overloaded,
-                        int overload_index, int is_plain_extern,
-                        char *out, size_t out_size);
+    void (*mangle_func)(const char *name, int is_user_func, int overloaded, int overload_index,
+                        int is_plain_extern, char *out, size_t out_size);
     void (*mangle_global)(const char *name, char *out, size_t out_size);
 
     /* ---- 指令级发射：全局符号寻址 ---- */
@@ -87,8 +89,7 @@ typedef struct Backend {
     void (*emit_func_label)(CodeBuf *cb, const char *fname);
     void (*emit_func_end)(CodeBuf *cb, const char *fname);
     /* 文件尾：内建 BSS 缓冲、平台运行时例程、模块结束标记 */
-    void (*emit_file_trailer)(CodeBuf *cb, int need_src_buf, int need_out_buf,
-                              int need_src_name);
+    void (*emit_file_trailer)(CodeBuf *cb, int need_src_buf, int need_out_buf, int need_src_name);
 
     /* ---- 数据段发射 ---- */
     void (*emit_rodata_section)(CodeBuf *cb);
@@ -99,10 +100,8 @@ typedef struct Backend {
     void (*emit_public)(CodeBuf *cb, const char *sym);
     void (*emit_data_sym_qword)(CodeBuf *cb, const char *label);
     void (*emit_data_int)(CodeBuf *cb, int size, long long value);
-    void (*emit_bss_var)(CodeBuf *cb, const char *sym, int size,
-                         int is_string, int is_struct);
-    void (*emit_bss_array)(CodeBuf *cb, const char *sym, int elem_size,
-                           int count);
+    void (*emit_bss_var)(CodeBuf *cb, const char *sym, int size, int is_string, int is_struct);
+    void (*emit_bss_array)(CodeBuf *cb, const char *sym, int elem_size, int count);
 
     /* ---- 独立库模块（非入口 .obj）可选钩子 ---- */
     void (*emit_library_code_header)(CodeBuf *cb, char (*externs)[64], int count,
@@ -112,6 +111,10 @@ typedef struct Backend {
 
     /* 数据段符号标签前的对齐伪指令（ADR-0049，align 为 2 的幂字节数） */
     void (*emit_data_align)(CodeBuf *cb, int align);
+
+    /* 默认代码节与自定义命名节发射（ADR-0053 决策 4） */
+    void (*emit_code_section)(CodeBuf *cb);
+    void (*emit_named_section)(CodeBuf *cb, const char *name, int kind);
 } Backend;
 
 /* 按方言选择目标后端；未知值回退到 GAS */

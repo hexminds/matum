@@ -1774,6 +1774,8 @@ static ASTNode *clone_extern_from_func(const ASTNode *fn_decl, const char *canon
      * （ADR-0051 决策 2：处理器可定义在任意模块；BUG-070 / TC-0173）。 */
     ext->is_panic_handler = fn_decl->is_panic_handler;
     ext->is_unsafe = fn_decl->is_unsafe;
+    if (fn_decl->export_name)
+        ext->export_name = strdup(fn_decl->export_name);
     if (fn_decl->ret_struct_name)
         ext->ret_struct_name = strdup(fn_decl->ret_struct_name);
     if (pc > 0 && fn_decl->param_struct_names) {

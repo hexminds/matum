@@ -158,6 +158,7 @@ typedef struct {
 
     /* IR_CALL 的被调函数符号信息（命名由后端完成） */
     const char *sym_name;
+    const char *sym_export_name; /* #[export_name] 显式链接名（ADR-0053，NULL = 走默认 mangle） */
     int sym_overload_index;
     int sym_overloaded;
     int sym_is_user;
@@ -183,7 +184,9 @@ typedef struct {
     int is_exported;
     int is_naked;
     int is_interrupt;
-    int is_panic_handler; /* #[panic_handler]（ADR-0051）：RET 点追加终止序列 */
+    int is_panic_handler;    /* #[panic_handler]（ADR-0051）：RET 点追加终止序列 */
+    const char *export_name; /* #[export_name("SYM")]（ADR-0053，NULL = 默认） */
+    const char *section;     /* #[section("NAME")]（ADR-0053，NULL = 默认节） */
 
     VarType ret_type;
     const char *ret_struct;
@@ -220,12 +223,14 @@ typedef struct {
     long long init_int;
     long long init_int_hi; /* 128 位全局初值的高 64 位（TC-0164 S3） */
     const char *init_float;
-    int init_str;         /* IrProgram.strings 索引 */
-    int from_input;       /* 调试用：声明来自输入文件（而非预置库） */
-    int is_external;      /* 1 = 外部全局，不分配本单元存储 */
-    int is_extern;        /* 1 = 外部数据符号引用（保留原始链接名、按需发射声明） */
-    int is_readonly;      /* 1 = 只读外部数据符号（extern let immut） */
-    int is_linker_symbol; /* 1 = 链接脚本纯地址符号（#[linker_symbol]，只允许 address()） */
+    int init_str;            /* IrProgram.strings 索引 */
+    int from_input;          /* 调试用：声明来自输入文件（而非预置库） */
+    int is_external;         /* 1 = 外部全局，不分配本单元存储 */
+    int is_extern;           /* 1 = 外部数据符号引用（保留原始链接名、按需发射声明） */
+    int is_readonly;         /* 1 = 只读外部数据符号（extern let immut） */
+    int is_linker_symbol;    /* 1 = 链接脚本纯地址符号（#[linker_symbol]，只允许 address()） */
+    const char *export_name; /* #[export_name("SYM")]（ADR-0053，NULL = 默认） */
+    const char *section;     /* #[section("NAME")]（ADR-0053，NULL = 默认节） */
 } IrGlobal;
 
 typedef struct {

@@ -170,6 +170,8 @@ unsafe function has_main_func(src: pointer(byte), tl: pointer(lexer::TokenList),
     return 0;
 }
 
+unsafe function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): void;
+
 unsafe function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg), in_path: pointer(byte), mod_idx: i32, unit_idx: i32): i32 {
     let total: i32 = 0;
     let src: pointer(byte) = read_source_file(in_path, address(total));
@@ -203,6 +205,10 @@ unsafe function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg
     }
 
     codegen_x64::struct_reg_collect_mod(sr, src, address(tl), address(pool), prog, mod_idx);
+    if (diag::diag_error_count() > 0) {
+        print_diag_with_file(in_path, 0);
+        return 1;
+    }
     /* BUG-032 / TC-0124: 含泛型节点的单元登记进模板表，供导入方单元合并实例化。 */
     codegen_x64::mono_imp_add(src, total, address(tl), address(pool), unit_idx, mod_idx);
     return 0;

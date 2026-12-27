@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.45
+version: 0.46
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -99,6 +99,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0050 | i128 / u128 整数类型支持 | Accepted（L3；实施中，见 TC-0164） | 语言 / 类型系统 / IR / 后端 / ABI |
 | ADR-0051 | panic 与 `#[panic_handler]` | Accepted（L2，2026-12-26 用户批准；实施见 TC-0172） | 语言 / freestanding / 双前端 / 诊断 |
 | ADR-0052 | 汇编中间文件由平台层统一管理 | Accepted（L2，2026-12-27 用户批准；实施见 TC-0174） | 驱动 / 平台层 / 测试 |
+| ADR-0053 | ABI 边界与节区控制（`#[section]` / `#[export_name]` / `extern "<abi>"`） | Accepted（2026-12-27 用户批准，L2/L3；按 S1 开工，见 TC-0177；S2/S3 另卡） | 语言 / 后端 / 双前端 / 符号与节区 / ABI |
 
 ## 4. 编写规则
 

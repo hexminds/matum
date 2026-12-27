@@ -353,6 +353,12 @@ public struct StructReg {
     /* 处理器条目的精确所属模块下标（collect 时的 mod_idx 原值）。m_sidx 把模块 0 与
      * 「无模块」都编码成 -1，无法据此判断条目是否属于本单元。 */
     m_ph_mod: pointer(i32);
+    /* ADR-0053 / TC-0177：#[export_name] 值拷贝进 sr.names，跨模块查找导出名。 */
+    m_exp_off: pointer(i32);
+    m_exp_len: pointer(i32);
+    exp_sym_off: pointer(i32);
+    exp_sym_len: pointer(i32);
+    exp_sym_count: i32;
     m_ret_sidx: pointer(i32);
     m_ret_ptr_depth: pointer(i32);
     m_ret_type: pointer(i32);
@@ -415,6 +421,11 @@ public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
     sr.m_must_use = cast(pointer(i32), malloc(512 * 4));
     sr.m_panic_handler = cast(pointer(i32), malloc(512 * 4));
     sr.m_ph_mod = cast(pointer(i32), malloc(512 * 4));
+    sr.m_exp_off = cast(pointer(i32), malloc(512 * 4));
+    sr.m_exp_len = cast(pointer(i32), malloc(512 * 4));
+    sr.exp_sym_off = cast(pointer(i32), malloc(512 * 4));
+    sr.exp_sym_len = cast(pointer(i32), malloc(512 * 4));
+    sr.exp_sym_count = 0;
     sr.m_ret_sidx = cast(pointer(i32), malloc(512 * 4));
     sr.m_ret_ptr_depth = cast(pointer(i32), malloc(512 * 4));
     sr.m_ret_type = cast(pointer(i32), malloc(512 * 4));
@@ -471,6 +482,10 @@ public unsafe function struct_reg_free(sr: pointer(StructReg)): void {
     if (sr.m_must_use != null) { free(cast(pointer(byte), sr.m_must_use)); }
     if (sr.m_panic_handler != null) { free(cast(pointer(byte), sr.m_panic_handler)); }
     if (sr.m_ph_mod != null) { free(cast(pointer(byte), sr.m_ph_mod)); }
+    if (sr.m_exp_off != null) { free(cast(pointer(byte), sr.m_exp_off)); }
+    if (sr.m_exp_len != null) { free(cast(pointer(byte), sr.m_exp_len)); }
+    if (sr.exp_sym_off != null) { free(cast(pointer(byte), sr.exp_sym_off)); }
+    if (sr.exp_sym_len != null) { free(cast(pointer(byte), sr.exp_sym_len)); }
     if (sr.m_ret_sidx != null) { free(cast(pointer(byte), sr.m_ret_sidx)); }
     if (sr.m_ret_ptr_depth != null) { free(cast(pointer(byte), sr.m_ret_ptr_depth)); }
     if (sr.m_ret_type != null) { free(cast(pointer(byte), sr.m_ret_type)); }
@@ -537,6 +552,11 @@ struct CodegenCtx {
     glob_tflags: pointer(i32);  /* ADR-0033：全局的类型标志位（const/ref/pimmut） */
     glob_struct_idx: pointer(i32);
     glob_enum_idx: pointer(i32);  /* ADR-0037: 全局的枚举下标（-1 表示非枚举） */
+    glob_sec_off: pointer(i32);   /* ADR-0053 / TC-0177: #[section] 源码 span */
+    glob_sec_len: pointer(i32);
+    glob_exp_off: pointer(i32);   /* ADR-0053 / TC-0177: #[export_name] 源码 span */
+    glob_exp_len: pointer(i32);
+    glob_has_init: pointer(i32);  /* 1 = 有显式初值表达式（已初始化数据），0 = BSS */
     glob_count: i32;
     // Externs (up to 256)
     ext_offs: pointer(i32);
@@ -560,6 +580,10 @@ struct CodegenCtx {
     fn_lens: pointer(i32);
     fn_must_use: pointer(i32);
     fn_is_panic_handler: pointer(i32);
+    fn_sec_off: pointer(i32);     /* ADR-0053 / TC-0177: #[section] 源码 span */
+    fn_sec_len: pointer(i32);
+    fn_exp_off: pointer(i32);     /* ADR-0053 / TC-0177: #[export_name] 源码 span */
+    fn_exp_len: pointer(i32);
     fn_ret_sidx: pointer(i32);
     fn_nodes: pointer(i32);
     fn_ret_type: pointer(i32);
@@ -1544,6 +1568,53 @@ unsafe function ab_mod_prefix(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), off:
 
 
 unsafe function parse_int_span(buf: pointer(byte), off: i32, len: i32): i64;
+unsafe function ab_glob_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), gi: i32): void;
+unsafe function check_unit_exports_and_sections(cg: pointer(CodegenCtx), is_local_sr: i32): void;
+
+unsafe function sr_register_export_sym(sr: pointer(StructReg), src: pointer(byte),
+                                       off: i32, len: i32, line: i32): void {
+    if (len <= 0 || sr == null) { return; }
+    let i: i32 = 0;
+    while (i < sr.exp_sym_count) {
+        if (sr_eq(sr, dereference(sr.exp_sym_off + i), dereference(sr.exp_sym_len + i), src, off, len) != 0) {
+            let eb: AsmBuf;
+            asm_buf_init(address(eb));
+            ab_str(address(eb), "duplicate exported symbol '");
+            ab_span(address(eb), src, off, len);
+            ab_str(address(eb), "'");
+            diag::diag_error_raw(line, 0, eb.data, eb.len);
+            asm_buf_free(address(eb));
+            return;
+        }
+        i = i + 1;
+    }
+    if (sr.exp_sym_count < 512) {
+        let idx: i32 = sr.exp_sym_count;
+        dereference(sr.exp_sym_off + idx) = sr_intern(sr, src, off, len);
+        dereference(sr.exp_sym_len + idx) = len;
+        sr.exp_sym_count = idx + 1;
+    }
+}
+
+unsafe function sr_find_export_name(sr: pointer(StructReg), src: pointer(byte),
+                                    name_off: i32, name_len: i32, mod_idx: i32,
+                                    out_off: pointer(i32), out_len: pointer(i32)): i32 {
+    if (sr == null) { return 0; }
+    let i: i32 = 0;
+    while (i < sr.m_count) {
+        if (dereference(sr.m_sidx + i) < 0 && dereference(sr.m_exp_len + i) > 0) {
+            if (mod_idx < 0 || dereference(sr.m_ph_mod + i) == mod_idx) {
+                if (sr_eq(sr, dereference(sr.m_offs + i), dereference(sr.m_lens + i), src, name_off, name_len) != 0) {
+                    dereference(out_off) = dereference(sr.m_exp_off + i);
+                    dereference(out_len) = dereference(sr.m_exp_len + i);
+                    return 1;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
+}
 
 public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: pointer(byte),
                                        tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool),
@@ -1579,6 +1650,8 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                         dereference(sr.m_must_use + mi) = (mp.flags / 4) % 2;
                         dereference(sr.m_panic_handler + mi) = mp.is_panic_handler;
                         dereference(sr.m_ph_mod + mi) = mod_idx;
+                        dereference(sr.m_exp_off + mi) = -1;
+                        dereference(sr.m_exp_len + mi) = 0;
                         let mrsi: i32 = -1;
                         if (mp.ptr_depth == 0) { mrsi = node_struct_idx(address(cg), mp); }
                         dereference(sr.m_ret_sidx + mi) = mrsi;
@@ -1640,6 +1713,14 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                 dereference(sr.m_must_use + mi) = (cp.flags / 4) % 2;
                 dereference(sr.m_panic_handler + mi) = cp.is_panic_handler;
                 dereference(sr.m_ph_mod + mi) = mod_idx;
+                if (cp.exp_len > 0) {
+                    dereference(sr.m_exp_off + mi) = sr_intern(sr, src, cp.exp_off, cp.exp_len);
+                    dereference(sr.m_exp_len + mi) = cp.exp_len;
+                    sr_register_export_sym(sr, src, cp.exp_off, cp.exp_len, cp.line);
+                } else {
+                    dereference(sr.m_exp_off + mi) = -1;
+                    dereference(sr.m_exp_len + mi) = 0;
+                }
                 let frsi: i32 = -1;
                 if (cp.ptr_depth == 0) { frsi = node_struct_idx(address(cg), cp); }
                 dereference(sr.m_ret_sidx + mi) = frsi;
@@ -1651,6 +1732,9 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
         } elseif (cp.kind == ast::AST_VAR_DECL()) {
             if (cp.tok_idx >= 0) {
                 sr_register_sym(sr, src, tok_off(address(cg), cp.tok_idx), tok_len(address(cg), cp.tok_idx), vis, mod_idx, 1);
+            }
+            if (cp.exp_len > 0) {
+                sr_register_export_sym(sr, src, cp.exp_off, cp.exp_len, cp.line);
             }
         } elseif (cp.kind == ast::AST_EXTERN_DECL()) {
             if (cp.tok_idx >= 0) {
@@ -3674,6 +3758,11 @@ unsafe function register_extern_let_global(cg: pointer(CodegenCtx), src: pointer
         dereference(cg.glob_arr_lens + gi) = 0;
     }
     dereference(cg.glob_inits + gi) = 0;
+    dereference(cg.glob_sec_off + gi) = -1;
+    dereference(cg.glob_sec_len + gi) = 0;
+    dereference(cg.glob_exp_off + gi) = -1;
+    dereference(cg.glob_exp_len + gi) = 0;
+    dereference(cg.glob_has_init + gi) = 0;
     dereference(el_glob_is_extern + gi) = 1;
     dereference(el_glob_is_immut + gi) = cimmut;
     dereference(el_glob_is_linker + gi) = clinker;
@@ -3721,8 +3810,7 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
                 return dereference(cg.glob_sizes + gi);
             }
             ab_str(ab, "    lea rax, ");
-            ab_mod_prefix(cg, ab, np.text_off, np.text_len, cg.cur_mod_idx);
-            ab_span(ab, cg.src, np.text_off, np.text_len);
+            ab_glob_sym(cg, ab, gi);
             ab_ch(ab, 10);
             return dereference(cg.glob_sizes + gi);
         }
@@ -4066,6 +4154,16 @@ unsafe function add_ext_method_unique(cg: pointer(CodegenCtx), fi: i32): void {
     }
 }
 
+unsafe function ab_glob_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), gi: i32): void {
+    let elen: i32 = dereference(cg.glob_exp_len + gi);
+    if (elen > 0) {
+        ab_span(ab, cg.src, dereference(cg.glob_exp_off + gi), elen);
+        return;
+    }
+    ab_mod_prefix(cg, ab, dereference(cg.glob_offs + gi), dereference(cg.glob_lens + gi), cg.cur_mod_idx);
+    ab_span(ab, cg.src, dereference(cg.glob_offs + gi), dereference(cg.glob_lens + gi));
+}
+
 unsafe function ab_fn_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), fi: i32): void {
     let owner: i32 = dereference(cg.fn_owner_sidx + fi);
     if (owner >= 0) {
@@ -4093,6 +4191,10 @@ unsafe function ab_fn_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), fi: i32)
     let fl: i32 = dereference(cg.fn_lens + fi);
     if (fo < 0) {
         let mi: i32 = -1 - fo;
+        if (dereference(cg.sr.m_exp_len + mi) > 0) {
+            ab_span(ab, cg.sr.names, dereference(cg.sr.m_exp_off + mi), dereference(cg.sr.m_exp_len + mi));
+            return;
+        }
         let em: i32 = dereference(cg.fn_ext_mod + fi);
         if (em > 0) {
             let moff: i32 = dereference(cg.sr.m_offs + mi);
@@ -4111,6 +4213,10 @@ unsafe function ab_fn_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), fi: i32)
             ab_str(ab, "mtm_fn_");
         }
         ab_span(ab, cg.sr.names, dereference(cg.sr.m_offs + mi), dereference(cg.sr.m_lens + mi));
+        return;
+    }
+    if (dereference(cg.fn_exp_len + fi) > 0) {
+        ab_span(ab, cg.src, dereference(cg.fn_exp_off + fi), dereference(cg.fn_exp_len + fi));
         return;
     }
     if (cg.is_lib != 0 && cg.has_module != 0 && cg.cur_mod_idx >= 0 && dereference(cg.fn_nodes + fi) >= 0) {
@@ -6192,19 +6298,16 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             }
             if (dereference(cg.glob_is_arr + gi) != 0) {
                 ab_str(ab, "    lea rax, ");
-                ab_mod_prefix(cg, ab, np.text_off, np.text_len, cg.cur_mod_idx);
-                ab_span(ab, cg.src, np.text_off, np.text_len);
+                ab_glob_sym(cg, ab, gi);
                 ab_ch(ab, 10);
             } elseif (is_128_ty(dereference(cg.glob_type + gi)) != 0) {
                 ab_str(ab, "    lea rdx, ");
-                ab_mod_prefix(cg, ab, np.text_off, np.text_len, cg.cur_mod_idx);
-                ab_span(ab, cg.src, np.text_off, np.text_len);
+                ab_glob_sym(cg, ab, gi);
                 ab_ch(ab, 10);
                 ab_str(ab, "    mov rax, qword ptr [rdx]\n    mov rdx, qword ptr [rdx + 8]\n");
             } else {
                 ab_str(ab, "    mov rax, qword ptr [");
-                ab_mod_prefix(cg, ab, np.text_off, np.text_len, cg.cur_mod_idx);
-                ab_span(ab, cg.src, np.text_off, np.text_len);
+                ab_glob_sym(cg, ab, gi);
                 ab_str(ab, "]\n");
             }
             return;
@@ -7147,8 +7250,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                         ab_str(ab, "]\n");
                     } elseif (fp_global >= 0) {
                         ab_str(ab, "    mov rax, qword ptr [");
-                        ab_mod_prefix(cg, ab, cname_off, cname_len, cg.cur_mod_idx);
-                        ab_span(ab, cg.src, cname_off, cname_len);
+                        ab_glob_sym(cg, ab, fp_global);
                         ab_str(ab, "]\n");
                     } else {
                         emit_expr(cg, np.a);
@@ -7188,9 +7290,15 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                     // owner module's prefix to match the definition site.
                     let cm_out: i32 = cal_mod;
                     if (cm_out < 0) { cm_out = sym_owner_mod(cg, cname_off, cname_len); }
-                    ab_mod_prefix(cg, ab, cname_off, cname_len, cm_out);
-                    if (is_masm_kw_sym(cg.src, cname_off, cname_len) != 0) { ab_str(ab, "mtm_fn_"); }
-                    ab_span(ab, cg.src, cname_off, cname_len);
+                    let exp_o: i32 = 0;
+                    let exp_l: i32 = 0;
+                    if (sr_find_export_name(cg.sr, cg.src, cname_off, cname_len, cm_out, address(exp_o), address(exp_l)) != 0) {
+                        ab_span(ab, cg.sr.names, exp_o, exp_l);
+                    } else {
+                        ab_mod_prefix(cg, ab, cname_off, cname_len, cm_out);
+                        if (is_masm_kw_sym(cg.src, cname_off, cname_len) != 0) { ab_str(ab, "mtm_fn_"); }
+                        ab_span(ab, cg.src, cname_off, cname_len);
+                    }
                 }
                 ab_str(ab, "\n    add rsp, 32\n");
             } else {
@@ -7230,8 +7338,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                         ab_str(ab, "]\n");
                     } elseif (fp_global >= 0) {
                         ab_str(ab, "    mov rax, qword ptr [");
-                        ab_mod_prefix(cg, ab, cname_off, cname_len, cg.cur_mod_idx);
-                        ab_span(ab, cg.src, cname_off, cname_len);
+                        ab_glob_sym(cg, ab, fp_global);
                         ab_str(ab, "]\n");
                     } else {
                         emit_expr(cg, np.a);
@@ -7248,8 +7355,15 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { ab_str(ab, "qword ptr [rax]"); }
                 elseif (resolved_fi >= 0) { ab_fn_sym(cg, ab, resolved_fi); }
                 else {
-                    ab_mod_prefix(cg, ab, cname_off, cname_len, sym_owner_mod(cg, cname_off, cname_len));
-                    ab_span(ab, cg.src, cname_off, cname_len);
+                    let cm_s: i32 = sym_owner_mod(cg, cname_off, cname_len);
+                    let exp_o2: i32 = 0;
+                    let exp_l2: i32 = 0;
+                    if (sr_find_export_name(cg.sr, cg.src, cname_off, cname_len, cm_s, address(exp_o2), address(exp_l2)) != 0) {
+                        ab_span(ab, cg.sr.names, exp_o2, exp_l2);
+                    } else {
+                        ab_mod_prefix(cg, ab, cname_off, cname_len, cm_s);
+                        ab_span(ab, cg.src, cname_off, cname_len);
+                    }
                 }
                 ab_str(ab, "\n    add rsp, ");
                 ab_int(ab, cast(i64, frame_bytes + 16 * ac));
@@ -7901,8 +8015,7 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
                     }
                     emit_expr_as_type(cg, np.b, lty);
                     ab_str(ab, "    lea rcx, ");
-                    ab_mod_prefix(cg, ab, lhs_np.text_off, lhs_np.text_len, cg.cur_mod_idx);
-                    ab_span(ab, cg.src, lhs_np.text_off, lhs_np.text_len);
+                    ab_glob_sym(cg, ab, gi);
                     ab_ch(ab, 10);
                     emit_store_sized(ab, 16);
                     return;
@@ -7954,8 +8067,7 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
                 }
                 emit_expr_as_type(cg, np.b, lty);
                 ab_str(ab, "    mov qword ptr [");
-                ab_mod_prefix(cg, ab, lhs.text_off, lhs.text_len, cg.cur_mod_idx);
-                ab_span(ab, cg.src, lhs.text_off, lhs.text_len);
+                ab_glob_sym(cg, ab, gi);
                 ab_str(ab, "], rax\n");
                 return;
             }
@@ -9062,9 +9174,36 @@ unsafe function emit_data_section(cg: pointer(CodegenCtx)): void {
     ab_str(ab, "    .data\n");
     ab_str(ab, "matum_nl_str DB 13, 10, 0\n");
 
+    let in_default_data: i32 = 1;
+    let cur_sec_off: i32 = -1;
+    let cur_sec_len: i32 = 0;
+
     let g: i32 = 0;
     while (g < cg.glob_count) {
         if (dereference(el_glob_is_extern + g) == 0) {
+        let gso: i32 = dereference(cg.glob_sec_off + g);
+        let gsl: i32 = dereference(cg.glob_sec_len + g);
+        let ginit: i32 = dereference(cg.glob_has_init + g);
+        if (gsl > 0) {
+            let same_sec: i32 = 0;
+            if (cur_sec_len > 0 && span_eq(cg.src, cur_sec_off, cur_sec_len, gso, gsl) != 0) {
+                same_sec = 1;
+            }
+            if (same_sec == 0) {
+                ab_str(ab, "\nsection ");
+                ab_span(ab, cg.src, gso, gsl);
+                if (ginit != 0) { ab_str(ab, "(write, alloc)\n"); }
+                else { ab_str(ab, "(nobits, write, alloc)\n"); }
+                cur_sec_off = gso;
+                cur_sec_len = gsl;
+                in_default_data = 0;
+            }
+        } elseif (in_default_data == 0) {
+            ab_str(ab, "\n    .data\n");
+            in_default_data = 1;
+            cur_sec_off = -1;
+            cur_sec_len = 0;
+        }
         let gsi: i32 = dereference(cg.glob_struct_idx + g);
         if (gsi >= 0 && dereference(cg.glob_ptr_depth + g) == 0) {
             let gal: i32 = dereference(cg.sr.st_aligns + gsi);
@@ -9076,9 +9215,21 @@ unsafe function emit_data_section(cg: pointer(CodegenCtx)): void {
         } elseif (is_128_ty(dereference(cg.glob_type + g)) != 0) {
             ab_str(ab, "    ALIGN 16\n");
         }
-        ab_mod_prefix(cg, ab, dereference(cg.glob_offs + g), dereference(cg.glob_lens + g), cg.cur_mod_idx);
-        ab_span(ab, cg.src, dereference(cg.glob_offs + g), dereference(cg.glob_lens + g));
-        if (dereference(cg.glob_is_arr + g) != 0) {
+        ab_glob_sym(cg, ab, g);
+        if (gsl > 0 && ginit == 0) {
+            let bsz: i32 = dereference(cg.glob_sizes + g);
+            if (dereference(cg.glob_is_arr + g) != 0) {
+                bsz = dereference(cg.glob_elem_sizes + g) * dereference(cg.glob_arr_lens + g);
+                if (dereference(cg.glob_ptr_depth + g) > 0) { bsz = 8 * dereference(cg.glob_arr_lens + g); }
+            } elseif (is_128_ty(dereference(cg.glob_type + g)) != 0) {
+                bsz = 16;
+            }
+            if (bsz < 8 && dereference(cg.glob_is_arr + g) == 0) { bsz = 8; }
+            if (bsz < 1) { bsz = 8; }
+            ab_str(ab, " DB ");
+            ab_int(ab, cast(i64, bsz));
+            ab_str(ab, " DUP(?)\n");
+        } elseif (dereference(cg.glob_is_arr + g) != 0) {
             let total_b: i32 = dereference(cg.glob_elem_sizes + g) * dereference(cg.glob_arr_lens + g);
             if (dereference(cg.glob_ptr_depth + g) > 0) {
                 total_b = 8 * dereference(cg.glob_arr_lens + g);
@@ -9107,6 +9258,10 @@ unsafe function emit_data_section(cg: pointer(CodegenCtx)): void {
         }
         }
         g = g + 1;
+    }
+
+    if (in_default_data == 0 && (cg.str_count > 0 || cg.flt_count > 0)) {
+        ab_str(ab, "\n    .data\n");
     }
 
     let s: i32 = 0;
@@ -12014,6 +12169,11 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.glob_tflags = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_struct_idx = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_enum_idx = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_sec_off = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_sec_len = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_exp_off = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_exp_len = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_has_init = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_count = 0;
     if (el_glob_is_extern == null) {
         el_glob_is_extern = cast(pointer(i32), malloc(8192 * 4));
@@ -12052,6 +12212,10 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.fn_lens = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_must_use = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_is_panic_handler = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_sec_off = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_sec_len = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_exp_off = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_exp_len = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_ret_sidx = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_nodes = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_ret_type = cast(pointer(i32), malloc(8192 * 4));
@@ -12146,6 +12310,11 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     defer free(cast(pointer(byte), cg.glob_type));
     defer free(cast(pointer(byte), cg.glob_elem_type));
     defer free(cast(pointer(byte), cg.glob_struct_idx));
+    defer free(cast(pointer(byte), cg.glob_sec_off));
+    defer free(cast(pointer(byte), cg.glob_sec_len));
+    defer free(cast(pointer(byte), cg.glob_exp_off));
+    defer free(cast(pointer(byte), cg.glob_exp_len));
+    defer free(cast(pointer(byte), cg.glob_has_init));
     defer free(cast(pointer(byte), cg.ext_offs));
     defer free(cast(pointer(byte), cg.ext_lens));
     defer free(cast(pointer(byte), cg.ext_mods));
@@ -12162,6 +12331,10 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     defer free(cast(pointer(byte), cg.fn_lens));
     defer free(cast(pointer(byte), cg.fn_must_use));
     defer free(cast(pointer(byte), cg.fn_is_panic_handler));
+    defer free(cast(pointer(byte), cg.fn_sec_off));
+    defer free(cast(pointer(byte), cg.fn_sec_len));
+    defer free(cast(pointer(byte), cg.fn_exp_off));
+    defer free(cast(pointer(byte), cg.fn_exp_len));
     defer free(cast(pointer(byte), cg.fn_ret_sidx));
     defer free(cast(pointer(byte), cg.fn_nodes));
     defer free(cast(pointer(byte), cg.fn_ret_type));
@@ -12234,6 +12407,10 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                     dereference(cg.fn_lens + mfi) = tok_len(address(cg), mp.tok_idx);
                     dereference(cg.fn_must_use + mfi) = (mp.flags / 4) % 2;
                     dereference(cg.fn_is_panic_handler + mfi) = mp.is_panic_handler;
+                    dereference(cg.fn_sec_off + mfi) = -1;
+                    dereference(cg.fn_sec_len + mfi) = 0;
+                    dereference(cg.fn_exp_off + mfi) = -1;
+                    dereference(cg.fn_exp_len + mfi) = 0;
                     register_panic_handler_flag(address(cg), mp.is_panic_handler, mp.line);
                     let mrsi: i32 = -1;
                     if (mp.ptr_depth == 0) { mrsi = node_struct_idx(address(cg), mp); }
@@ -12268,6 +12445,10 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                     dereference(cg.fn_lens + fi) = tok_len(address(cg), cp.tok_idx);
                     dereference(cg.fn_must_use + fi) = (cp.flags / 4) % 2;
                     dereference(cg.fn_is_panic_handler + fi) = cp.is_panic_handler;
+                    dereference(cg.fn_sec_off + fi) = cp.sec_off;
+                    dereference(cg.fn_sec_len + fi) = cp.sec_len;
+                    dereference(cg.fn_exp_off + fi) = cp.exp_off;
+                    dereference(cg.fn_exp_len + fi) = cp.exp_len;
                     register_panic_handler_flag(address(cg), cp.is_panic_handler, cp.line);
                     let rsi: i32 = -1;
                     if (cp.ptr_depth == 0) { rsi = node_struct_idx(address(cg), cp); }
@@ -12336,8 +12517,14 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                 }
                 dereference(cg.glob_inits + gi) = gval;
                 dereference(cg.glob_init_hi + gi) = gval_hi;
+                dereference(cg.glob_sec_off + gi) = cp.sec_off;
+                dereference(cg.glob_sec_len + gi) = cp.sec_len;
+                dereference(cg.glob_exp_off + gi) = cp.exp_off;
+                dereference(cg.glob_exp_len + gi) = cp.exp_len;
+                if (cp.a >= 0 && cp.arr_len <= 0) { dereference(cg.glob_has_init + gi) = 1; }
+                else { dereference(cg.glob_has_init + gi) = 0; }
                 cg.glob_count = gi + 1;
-                if (((cp.flags / 8) % 4) > 0 && cg.pub_glob_count < 8192) {
+                if ((((cp.flags / 8) % 4) > 0 || cp.exp_len > 0) && cg.pub_glob_count < 8192) {
                     let pgi: i32 = cg.pub_glob_count;
                     dereference(cg.pub_glob_offs + pgi) = dereference(cg.glob_offs + gi);
                     dereference(cg.pub_glob_lens + pgi) = dereference(cg.glob_lens + gi);
@@ -12393,6 +12580,10 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
             dereference(cg.fn_offs + fi) = -1 - mi_imp;
             dereference(cg.fn_lens + fi) = m_len;
             dereference(cg.fn_must_use + fi) = dereference(use_sr.m_must_use + mi_imp);
+            dereference(cg.fn_sec_off + fi) = -1;
+            dereference(cg.fn_sec_len + fi) = 0;
+            dereference(cg.fn_exp_off + fi) = -1;
+            dereference(cg.fn_exp_len + fi) = 0;
             dereference(cg.fn_ret_sidx + fi) = dereference(use_sr.m_ret_sidx + mi_imp);
             dereference(cg.fn_nodes + fi) = -1;
             dereference(cg.fn_ret_type + fi) = dereference(use_sr.m_ret_type + mi_imp);
@@ -12452,12 +12643,36 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         emit_runtime_helpers(address(body_ab));
     }
 
+    /* ADR-0053 / TC-0177：单文件模式（未走 collect_structs_from_file_mod）检查重复导出符号；
+     * 所有模式检查同一自定义节用途一致性。 */
+    let is_lsr: i32 = 0;
+    if (sr == null || use_sr.exp_sym_count == 0) { is_lsr = 1; }
+    check_unit_exports_and_sections(address(cg), is_lsr);
+
     /* BUG-032 / TC-0124：依赖单元函数的返回类型若含参数化类型，收集阶段尚未
      * 实例化，外部签名记录里的返回 struct 下标为 -1。合并并单态化完成后，用
      * 池中的 FUNC_DEF 刷新这些外部条目的返回签名，保证跨单元 sret 约定一致。 */
     mono_refresh_dep_sigs(address(cg), pool);
+    let cur_fn_sec_off: i32 = -1;
+    let cur_fn_sec_len: i32 = 0;
     let fi: i32 = 0;
     while (fi < cg.fn_local_count) {
+        let fso: i32 = dereference(cg.fn_sec_off + fi);
+        let fsl: i32 = dereference(cg.fn_sec_len + fi);
+        let same_fsec: i32 = 0;
+        if (fsl == 0 && cur_fn_sec_len == 0) { same_fsec = 1; }
+        elseif (fsl > 0 && cur_fn_sec_len > 0 && span_eq(src, cur_fn_sec_off, cur_fn_sec_len, fso, fsl) != 0) { same_fsec = 1; }
+        if (same_fsec == 0) {
+            if (fsl > 0) {
+                ab_str(address(body_ab), "\nsection ");
+                ab_span(address(body_ab), src, fso, fsl);
+                ab_str(address(body_ab), "(exec, alloc, align=16)\n");
+            } else {
+                ab_str(address(body_ab), "\n    .code\n");
+            }
+            cur_fn_sec_off = fso;
+            cur_fn_sec_len = fsl;
+        }
         emit_func(address(cg), fi);
         fi = fi + 1;
     }
@@ -12512,9 +12727,15 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         let em: i32 = dereference(cg.ext_mods + ei);
         if (em < 0) { em = sym_owner_mod(address(cg), eo, el); }
         ab_str(out_ab, "EXTERN ");
-        ab_mod_prefix(address(cg), out_ab, eo, el, em);
-        if (is_masm_kw_sym(src, eo, el) != 0) { ab_str(out_ab, "mtm_fn_"); }
-        ab_span(out_ab, src, eo, el);
+        let ex_o3: i32 = 0;
+        let ex_l3: i32 = 0;
+        if (sr_find_export_name(use_sr, src, eo, el, em, address(ex_o3), address(ex_l3)) != 0) {
+            ab_span(out_ab, use_sr.names, ex_o3, ex_l3);
+        } else {
+            ab_mod_prefix(address(cg), out_ab, eo, el, em);
+            if (is_masm_kw_sym(src, eo, el) != 0) { ab_str(out_ab, "mtm_fn_"); }
+            ab_span(out_ab, src, eo, el);
+        }
         ab_str(out_ab, ":PROC\n");
         ei = ei + 1;
     }
@@ -12647,8 +12868,13 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     let pgi: i32 = 0;
     while (pgi < cg.pub_glob_count) {
         ab_str(out_ab, "PUBLIC ");
-        ab_mod_prefix(address(cg), out_ab, dereference(cg.pub_glob_offs + pgi), dereference(cg.pub_glob_lens + pgi), cg.cur_mod_idx);
-        ab_span(out_ab, src, dereference(cg.pub_glob_offs + pgi), dereference(cg.pub_glob_lens + pgi));
+        let pgi_g: i32 = find_global_idx(address(cg), dereference(cg.pub_glob_offs + pgi), dereference(cg.pub_glob_lens + pgi));
+        if (pgi_g >= 0) {
+            ab_glob_sym(address(cg), out_ab, pgi_g);
+        } else {
+            ab_mod_prefix(address(cg), out_ab, dereference(cg.pub_glob_offs + pgi), dereference(cg.pub_glob_lens + pgi), cg.cur_mod_idx);
+            ab_span(out_ab, src, dereference(cg.pub_glob_offs + pgi), dereference(cg.pub_glob_lens + pgi));
+        }
         ab_ch(out_ab, 10);
         pgi = pgi + 1;
     }
@@ -12699,15 +12925,118 @@ unsafe function panic_entry_is_own(cg: pointer(CodegenCtx), sr: pointer(StructRe
     return 0;
 }
 
-/* ADR-0051 决策 5：8086-rom 显式拒绝 panic 内建与 #[panic_handler]。
- * 8086 闸门本体在 backend_8086.mtm，这里对节点池做一次平铺扫描，由 main.mtm 的
- * compile_8086_rom 在既有闸门之前调用（专门文案先于 String 实参等通用诊断）。
- * 发现即记诊断并返回 -1，由调用方负责带文件名打印。 */
+/* ADR-0053 / TC-0177：单文件模式检查重复导出符号；所有模式检查同一自定义节用途一致性。 */
+unsafe function check_unit_exports_and_sections(cg: pointer(CodegenCtx), is_local_sr: i32): void {
+    if (is_local_sr != 0) {
+        let fi: i32 = 0;
+        while (fi < cg.fn_local_count) {
+            let el: i32 = dereference(cg.fn_exp_len + fi);
+            if (el > 0) {
+                let ln: i32 = 0;
+                let fn_idx: i32 = dereference(cg.fn_nodes + fi);
+                if (fn_idx >= 0) {
+                    let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, fn_idx);
+                    if (fp != null) { ln = fp.line; }
+                }
+                sr_register_export_sym(cg.sr, cg.src, dereference(cg.fn_exp_off + fi), el, ln);
+            }
+            fi = fi + 1;
+        }
+        let gi: i32 = 0;
+        while (gi < cg.glob_count) {
+            let el: i32 = dereference(cg.glob_exp_len + gi);
+            if (el > 0 && dereference(el_glob_is_extern + gi) == 0) {
+                sr_register_export_sym(cg.sr, cg.src, dereference(cg.glob_exp_off + gi), el, 0);
+            }
+            gi = gi + 1;
+        }
+    }
+
+    let sec_offs: pointer(i32) = cast(pointer(i32), malloc(256 * 4));
+    let sec_lens: pointer(i32) = cast(pointer(i32), malloc(256 * 4));
+    let sec_kinds: pointer(i32) = cast(pointer(i32), malloc(256 * 4));
+    defer free(cast(pointer(byte), sec_offs));
+    defer free(cast(pointer(byte), sec_lens));
+    defer free(cast(pointer(byte), sec_kinds));
+    let scount: i32 = 0;
+
+    let fi2: i32 = 0;
+    while (fi2 < cg.fn_local_count) {
+        let sl: i32 = dereference(cg.fn_sec_len + fi2);
+        if (sl > 0) {
+            let so: i32 = dereference(cg.fn_sec_off + fi2);
+            let found: i32 = 0;
+            let k: i32 = 0;
+            while (k < scount) {
+                if (span_eq(cg.src, dereference(sec_offs + k), dereference(sec_lens + k), so, sl) != 0) {
+                    found = 1;
+                    break;
+                }
+                k = k + 1;
+            }
+            if (found == 0 && scount < 256) {
+                dereference(sec_offs + scount) = so;
+                dereference(sec_lens + scount) = sl;
+                dereference(sec_kinds + scount) = 0;
+                scount = scount + 1;
+            }
+        }
+        fi2 = fi2 + 1;
+    }
+
+    let gi2: i32 = 0;
+    while (gi2 < cg.glob_count) {
+        let sl: i32 = dereference(cg.glob_sec_len + gi2);
+        if (sl > 0 && dereference(el_glob_is_extern + gi2) == 0) {
+            let so: i32 = dereference(cg.glob_sec_off + gi2);
+            let kind: i32 = 2;
+            if (dereference(cg.glob_has_init + gi2) != 0) { kind = 1; }
+            let found: i32 = 0;
+            let k: i32 = 0;
+            while (k < scount) {
+                if (span_eq(cg.src, dereference(sec_offs + k), dereference(sec_lens + k), so, sl) != 0) {
+                    found = 1;
+                    if (dereference(sec_kinds + k) != kind) {
+                        let eb: AsmBuf;
+                        asm_buf_init(address(eb));
+                        ab_str(address(eb), "section '");
+                        ab_span(address(eb), cg.src, so, sl);
+                        ab_str(address(eb), "' cannot mix code, initialized data, and uninitialized data");
+                        diag::diag_error_raw(0, 0, eb.data, eb.len);
+                        asm_buf_free(address(eb));
+                    }
+                    break;
+                }
+                k = k + 1;
+            }
+            if (found == 0 && scount < 256) {
+                dereference(sec_offs + scount) = so;
+                dereference(sec_lens + scount) = sl;
+                dereference(sec_kinds + scount) = kind;
+                scount = scount + 1;
+            }
+        }
+        gi2 = gi2 + 1;
+    }
+}
+
+/* ADR-0051 决策 5 / ADR-0053 决策 1.4：8086-rom 显式拒绝 panic、#[panic_handler]、
+ * #[section] 与 #[export_name]。 */
 public unsafe function target8086_check_panic(src: pointer(byte), tl: pointer(lexer::TokenList),
                                               pool: pointer(ast::AstPool)): i32 {
     let i: i32 = 0;
     while (i < pool.count) {
         let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (np.sec_len > 0) {
+            diag::diag_error(np.line, np.col,
+                "'#[section]' is not supported on the 8086-rom target");
+            return -1;
+        }
+        if (np.exp_len > 0) {
+            diag::diag_error(np.line, np.col,
+                "'#[export_name]' is not supported on the 8086-rom target");
+            return -1;
+        }
         if (np.kind == ast::AST_FUNC_DEF() && np.is_panic_handler != 0) {
             diag::diag_error(np.line, np.col,
                 "'#[panic_handler]' is not supported on the 8086-rom target");

@@ -2562,6 +2562,73 @@ static char *default_use_alias(const char *ns_path) {
     return strdup(last ? last + 1 : ns_path);
 }
 
+static int validate_section_name(Parser *p, const char *s, int line) {
+    if (!s || !s[0]) {
+        diag_error(p->path, line, 0, "invalid section name ''");
+        p->had_error = 1;
+        return 0;
+    }
+    size_t len = strlen(s);
+    if (len > 127) {
+        diag_error(p->path, line, 0, "invalid section name '%s' (max 127 bytes)", s);
+        p->had_error = 1;
+        return 0;
+    }
+    if (strcmp(s, ".text") == 0 || strcmp(s, ".data") == 0 || strcmp(s, ".bss") == 0 ||
+        strcmp(s, ".rodata") == 0 || strcmp(s, ".rdata") == 0 || strcmp(s, ".const") == 0) {
+        diag_error(p->path, line, 0, "cannot use default section '%s' in #[section]", s);
+        p->had_error = 1;
+        return 0;
+    }
+    size_t i = (s[0] == '.') ? 1 : 0;
+    if (i >= len ||
+        !((s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= 'a' && s[i] <= 'z') || s[i] == '_')) {
+        diag_error(p->path, line, 0, "invalid section name '%s'", s);
+        p->had_error = 1;
+        return 0;
+    }
+    for (i++; i < len; i++) {
+        char c = s[i];
+        if (c == '.') {
+            diag_error(p->path, line, 0, "section name '%s' cannot contain internal dots", s);
+            p->had_error = 1;
+            return 0;
+        }
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+              c == '_')) {
+            diag_error(p->path, line, 0, "invalid section name '%s'", s);
+            p->had_error = 1;
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int validate_export_name(Parser *p, const char *s, int line) {
+    if (!s || !s[0]) {
+        diag_error(p->path, line, 0, "invalid export_name ''");
+        p->had_error = 1;
+        return 0;
+    }
+    size_t len = strlen(s);
+    if (len > 127 ||
+        !((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z') || s[0] == '_')) {
+        diag_error(p->path, line, 0, "invalid export_name '%s'", s);
+        p->had_error = 1;
+        return 0;
+    }
+    for (size_t i = 1; i < len; i++) {
+        char c = s[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+              c == '_')) {
+            diag_error(p->path, line, 0, "invalid export_name '%s'", s);
+            p->had_error = 1;
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /* program = [module_decl] { import | use | [export] (func_def | let_decl) } */
 ASTNode *parser_parse_program(Parser *p) {
     ASTNode *program = ast_new_program();
@@ -2582,6 +2649,12 @@ ASTNode *parser_parse_program(Parser *p) {
     int pending_panic_handler_line = 0;
     int has_pending_linker_symbol = 0;
     int pending_linker_symbol_line = 0;
+    int has_pending_section = 0;
+    char *pending_section = NULL;
+    int pending_section_line = 0;
+    int has_pending_export_name = 0;
+    char *pending_export_name = NULL;
+    int pending_export_name_line = 0;
 
     while (current(p)->type != TOK_EOF && !p->had_error) {
         TokenType t = current(p)->type;
@@ -2666,6 +2739,46 @@ ASTNode *parser_parse_program(Parser *p) {
                 expect(p, TOK_RBRACKET, "]");
                 has_pending_linker_symbol = 1;
                 pending_linker_symbol_line = htok->line;
+            } else if (attr && strcmp(attr->literal, "section") == 0) {
+                expect(p, TOK_LPAREN, "(");
+                Token *stok = current(p);
+                if (stok->type != TOK_STRING) {
+                    diag_error(p->path, stok->line, 0,
+                               "section attribute requires a string literal");
+                    p->had_error = 1;
+                } else {
+                    advance(p);
+                    if (has_pending_section) {
+                        diag_error(p->path, htok->line, 0, "duplicate section attribute");
+                        p->had_error = 1;
+                    } else if (validate_section_name(p, stok->literal, stok->line)) {
+                        pending_section = strdup(stok->literal);
+                        has_pending_section = 1;
+                        pending_section_line = htok->line;
+                    }
+                }
+                expect(p, TOK_RPAREN, ")");
+                expect(p, TOK_RBRACKET, "]");
+            } else if (attr && strcmp(attr->literal, "export_name") == 0) {
+                expect(p, TOK_LPAREN, "(");
+                Token *stok = current(p);
+                if (stok->type != TOK_STRING) {
+                    diag_error(p->path, stok->line, 0,
+                               "export_name attribute requires a string literal");
+                    p->had_error = 1;
+                } else {
+                    advance(p);
+                    if (has_pending_export_name) {
+                        diag_error(p->path, htok->line, 0, "duplicate export_name attribute");
+                        p->had_error = 1;
+                    } else if (validate_export_name(p, stok->literal, stok->line)) {
+                        pending_export_name = strdup(stok->literal);
+                        has_pending_export_name = 1;
+                        pending_export_name_line = htok->line;
+                    }
+                }
+                expect(p, TOK_RPAREN, ")");
+                expect(p, TOK_RBRACKET, "]");
             } else {
                 diag_error(p->path, attr ? attr->line : htok->line, 0, "unknown attribute '%s'",
                            attr ? attr->literal : "");
@@ -2775,6 +2888,42 @@ ASTNode *parser_parse_program(Parser *p) {
                            "linker_symbol attribute must precede an extern let declaration");
                 p->had_error = 1;
                 has_pending_linker_symbol = 0;
+            }
+        }
+        if (has_pending_section && t != TOK_HASH) {
+            int ok_target = (t == TOK_FUNCTION || t == TOK_UNSAFE || t == TOK_LET);
+            if (!ok_target &&
+                (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
+                p->pos + 1 < p->count) {
+                TokenType nt = p->tokens[p->pos + 1]->type;
+                ok_target = (nt == TOK_FUNCTION || nt == TOK_UNSAFE || nt == TOK_LET);
+            }
+            if (!ok_target) {
+                diag_error(p->path, pending_section_line, 0,
+                           "section attribute must precede a function definition or a global "
+                           "variable definition");
+                p->had_error = 1;
+                has_pending_section = 0;
+                free(pending_section);
+                pending_section = NULL;
+            }
+        }
+        if (has_pending_export_name && t != TOK_HASH) {
+            int ok_target = (t == TOK_FUNCTION || t == TOK_UNSAFE || t == TOK_LET);
+            if (!ok_target &&
+                (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
+                p->pos + 1 < p->count) {
+                TokenType nt = p->tokens[p->pos + 1]->type;
+                ok_target = (nt == TOK_FUNCTION || nt == TOK_UNSAFE || nt == TOK_LET);
+            }
+            if (!ok_target) {
+                diag_error(p->path, pending_export_name_line, 0,
+                           "export_name attribute must precede a function definition or a global "
+                           "variable definition");
+                p->had_error = 1;
+                has_pending_export_name = 0;
+                free(pending_export_name);
+                pending_export_name = NULL;
             }
         }
 
@@ -2901,6 +3050,38 @@ ASTNode *parser_parse_program(Parser *p) {
                         func->is_panic_handler = 1;
                         has_pending_panic_handler = 0;
                     }
+                    if (has_pending_section) {
+                        if (func->type != AST_FUNC_DEF) {
+                            diag_error(p->path, pending_section_line, 0,
+                                       "section attribute must precede a function definition or a "
+                                       "global variable definition");
+                            p->had_error = 1;
+                            free(pending_section);
+                        } else {
+                            func->section_name = pending_section;
+                        }
+                        pending_section = NULL;
+                        has_pending_section = 0;
+                    }
+                    if (has_pending_export_name) {
+                        if (func->type != AST_FUNC_DEF) {
+                            diag_error(p->path, pending_export_name_line, 0,
+                                       "export_name attribute must precede a function definition "
+                                       "or a global variable definition");
+                            p->had_error = 1;
+                            free(pending_export_name);
+                        } else if (vis == VIS_PRIVATE || vis == VIS_PACKAGE) {
+                            diag_error(p->path, pending_export_name_line, 0,
+                                       "export_name cannot be private or package");
+                            p->had_error = 1;
+                            free(pending_export_name);
+                        } else {
+                            func->export_name = pending_export_name;
+                            func->is_exported = 1;
+                        }
+                        pending_export_name = NULL;
+                        has_pending_export_name = 0;
+                    }
                     ast_add_stmt(program, func);
                 }
                 continue;
@@ -2967,6 +3148,24 @@ ASTNode *parser_parse_program(Parser *p) {
             decl->is_exported = (vis != VIS_PRIVATE);
             decl->visibility = vis;
             decl->has_explicit_vis = 1;
+            if (has_pending_section) {
+                decl->section_name = pending_section;
+                pending_section = NULL;
+                has_pending_section = 0;
+            }
+            if (has_pending_export_name) {
+                if (vis == VIS_PRIVATE || vis == VIS_PACKAGE) {
+                    diag_error(p->path, pending_export_name_line, 0,
+                               "export_name cannot be private or package");
+                    p->had_error = 1;
+                    free(pending_export_name);
+                } else {
+                    decl->export_name = pending_export_name;
+                    decl->is_exported = 1;
+                }
+                pending_export_name = NULL;
+                has_pending_export_name = 0;
+            }
             ast_add_stmt(program, decl);
             expect(p, TOK_SEMICOLON, ";");
         } else if (t == TOK_TYPE) {
@@ -3060,6 +3259,34 @@ ASTNode *parser_parse_program(Parser *p) {
                     func->is_panic_handler = 1;
                     has_pending_panic_handler = 0;
                 }
+                if (has_pending_section) {
+                    if (func->type != AST_FUNC_DEF) {
+                        diag_error(p->path, pending_section_line, 0,
+                                   "section attribute must precede a function definition or a "
+                                   "global variable definition");
+                        p->had_error = 1;
+                        free(pending_section);
+                    } else {
+                        func->section_name = pending_section;
+                    }
+                    pending_section = NULL;
+                    has_pending_section = 0;
+                }
+                if (has_pending_export_name) {
+                    if (func->type != AST_FUNC_DEF) {
+                        diag_error(p->path, pending_export_name_line, 0,
+                                   "export_name attribute must precede a function definition or a "
+                                   "global variable definition");
+                        p->had_error = 1;
+                        free(pending_export_name);
+                    } else {
+                        func->export_name = pending_export_name;
+                        func->is_exported = 1;
+                        func->visibility = VIS_PUBLIC;
+                    }
+                    pending_export_name = NULL;
+                    has_pending_export_name = 0;
+                }
                 ast_add_stmt(program, func);
             }
         } else if (t == TOK_LET) {
@@ -3089,6 +3316,18 @@ ASTNode *parser_parse_program(Parser *p) {
                     adecl->var_struct_name = struct_name;
                 else
                     free(struct_name);
+                if (has_pending_section) {
+                    adecl->section_name = pending_section;
+                    pending_section = NULL;
+                    has_pending_section = 0;
+                }
+                if (has_pending_export_name) {
+                    adecl->export_name = pending_export_name;
+                    adecl->is_exported = 1;
+                    adecl->visibility = VIS_PUBLIC;
+                    pending_export_name = NULL;
+                    has_pending_export_name = 0;
+                }
                 ast_add_stmt(program, adecl);
             } else {
                 ASTNode *init = NULL;
@@ -3102,6 +3341,18 @@ ASTNode *parser_parse_program(Parser *p) {
                     decl->var_struct_name = struct_name;
                 else
                     free(struct_name);
+                if (has_pending_section) {
+                    decl->section_name = pending_section;
+                    pending_section = NULL;
+                    has_pending_section = 0;
+                }
+                if (has_pending_export_name) {
+                    decl->export_name = pending_export_name;
+                    decl->is_exported = 1;
+                    decl->visibility = VIS_PUBLIC;
+                    pending_export_name = NULL;
+                    has_pending_export_name = 0;
+                }
                 ast_add_stmt(program, decl);
             }
             expect(p, TOK_SEMICOLON, ";");
@@ -3113,5 +3364,7 @@ ASTNode *parser_parse_program(Parser *p) {
         }
     }
 
+    free(pending_section);
+    free(pending_export_name);
     return program;
 }

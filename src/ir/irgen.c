@@ -2332,6 +2332,7 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
 static void call_sym_from_decl(ASTNode *decl, IrInstr *in) {
     FunctionSymbol *symbol = decl ? function_symbol_for_decl(decl) : NULL;
     in->sym_name = decl ? decl->func_name : NULL;
+    in->sym_export_name = decl ? decl->export_name : NULL;
     in->sym_overloaded = (symbol && symbol->overload_count > 1) ? 1 : 0;
     in->sym_overload_index = symbol ? symbol->overload_index : 0;
     in->sym_is_user = decl ? is_user_func(decl->func_name) : 0;
@@ -5408,6 +5409,8 @@ static void lower_function(ASTNode *decl, int from_input) {
     fn->is_naked = decl->is_naked;
     fn->is_interrupt = decl->is_interrupt;
     fn->is_panic_handler = decl->is_panic_handler;
+    fn->export_name = decl->export_name ? safe_strdup(decl->export_name) : NULL;
+    fn->section = decl->section_name ? safe_strdup(decl->section_name) : NULL;
     /* #[panic_handler] 的 unsafe/签名校验在 resolve_panic_handler 里按符号做一次。 */
     if (decl->is_naked && !decl->is_unsafe)
         irgen_error_at(decl, "'#[naked]' function must be declared 'unsafe function'");
@@ -5502,6 +5505,8 @@ static void lower_global_var(ASTNode *stmt, int from_input) {
     g->is_extern = stmt->is_extern_let;
     g->is_readonly = stmt->is_extern_immut;
     g->is_linker_symbol = stmt->is_linker_symbol;
+    g->export_name = stmt->export_name ? safe_strdup(stmt->export_name) : NULL;
+    g->section = stmt->section_name ? safe_strdup(stmt->section_name) : NULL;
 
     g->init_int = 0;
     g->init_int_hi = 0;
@@ -5581,6 +5586,8 @@ static void lower_global_array(ASTNode *stmt, int from_input) {
     g->is_extern = stmt->is_extern_let;
     g->is_readonly = stmt->is_extern_immut;
     g->is_linker_symbol = stmt->is_linker_symbol;
+    g->export_name = stmt->export_name ? safe_strdup(stmt->export_name) : NULL;
+    g->section = stmt->section_name ? safe_strdup(stmt->section_name) : NULL;
     g->type = stmt->var_type;
     g->struct_name = stmt->var_struct_name;
     g->array_size = stmt->array_size;
@@ -5641,6 +5648,90 @@ static void lower_program(ASTNode *program) {
     P->need_src_name = !found_src_name;
 }
 
+static void check_export_and_sections(ASTNode *program) {
+    const char **seen_exports = NULL;
+    int seen_export_count = 0;
+    int seen_export_cap = 0;
+
+    typedef struct {
+        const char *name;
+        int kind; /* 0 = code, 1 = init data, 2 = bss */
+    } SecUsage;
+    SecUsage *secs = NULL;
+    int sec_count = 0;
+    int sec_cap = 0;
+
+    for (int i = 0; i < program->stmt_count; i++) {
+        ASTNode *stmt = program->stmts[i];
+        if (!stmt)
+            continue;
+        if (stmt->type != AST_FUNC_DEF && stmt->type != AST_VAR_DECL &&
+            stmt->type != AST_ARRAY_DECL)
+            continue;
+        if (stmt->is_external_global || stmt->is_extern_let)
+            continue;
+
+        if (stmt->export_name && stmt->export_name[0]) {
+            int dup = 0;
+            for (int k = 0; k < seen_export_count; k++) {
+                if (strcmp(seen_exports[k], stmt->export_name) == 0) {
+                    dup = 1;
+                    break;
+                }
+            }
+            if (dup) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "duplicate exported symbol '%s'", stmt->export_name);
+                irgen_error_at(stmt, msg);
+            } else {
+                if (seen_export_count >= seen_export_cap) {
+                    seen_exports =
+                        (const char **)grow_array(seen_exports, &seen_export_cap,
+                                                  seen_export_count + 1, sizeof(const char *));
+                }
+                seen_exports[seen_export_count++] = stmt->export_name;
+            }
+        }
+
+        if (stmt->section_name && stmt->section_name[0]) {
+            int kind = 0;
+            if (stmt->type == AST_FUNC_DEF)
+                kind = 0;
+            else if (stmt->type == AST_VAR_DECL && stmt->var_init != NULL)
+                kind = 1;
+            else
+                kind = 2;
+
+            int found = 0;
+            for (int k = 0; k < sec_count; k++) {
+                if (strcmp(secs[k].name, stmt->section_name) == 0) {
+                    found = 1;
+                    if (secs[k].kind != kind) {
+                        char msg[256];
+                        snprintf(msg, sizeof(msg),
+                                 "section '%s' cannot mix code, initialized data, and "
+                                 "uninitialized data",
+                                 stmt->section_name);
+                        irgen_error_at(stmt, msg);
+                    }
+                    break;
+                }
+            }
+            if (!found) {
+                if (sec_count >= sec_cap) {
+                    secs = (SecUsage *)grow_array(secs, &sec_cap, sec_count + 1, sizeof(SecUsage));
+                }
+                secs[sec_count].name = stmt->section_name;
+                secs[sec_count].kind = kind;
+                sec_count++;
+            }
+        }
+    }
+
+    free(seen_exports);
+    free(secs);
+}
+
 IrProgram *irgen_build(ASTNode *program, int user_stmt_start, const char *src_path) {
     g_irgen_error = 0;
     g_src_path = src_path;
@@ -5655,6 +5746,7 @@ IrProgram *irgen_build(ASTNode *program, int user_stmt_start, const char *src_pa
     g_ssa_prog = g_build_ssa ? ssa_new_program() : NULL;
 
     check_extern_let_decls(program);
+    check_export_and_sections(program);
     collect_symbols(program);
     for (int i = 0; i < program->stmt_count; i++) {
         ASTNode *stmt = program->stmts[i];

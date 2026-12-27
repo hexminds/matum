@@ -220,6 +220,8 @@ void ir_free_program(IrProgram *p) {
     for (int i = 0; i < p->func_count; i++) {
         IrFunc *f = &p->funcs[i];
         free(f->name);
+        free((char *)f->export_name);
+        free((char *)f->section);
         for (int k = 0; k < f->param_count; k++)
             free(f->params[k].name);
         free(f->params);
@@ -251,6 +253,8 @@ void ir_free_program(IrProgram *p) {
     for (int i = 0; i < p->global_count; i++) {
         free((char *)p->globals[i].name);
         free((char *)p->globals[i].init_float);
+        free((char *)p->globals[i].export_name);
+        free((char *)p->globals[i].section);
     }
     for (int i = 0; i < p->string_count; i++) {
         free(p->strings[i].label);

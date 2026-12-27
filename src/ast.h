@@ -167,6 +167,8 @@ typedef struct ASTNode {
     int is_interrupt;           /* #[interrupt] on function */
     int is_panic_handler;       /* #[panic_handler] on function（ADR-0051：全程序至多一个） */
     int is_unsafe;              /* 1 = unsafe function (body is always unsafe context) */
+    char *section_name;         /* #[section("NAME")] 自定义节名（ADR-0053，NULL = 默认节） */
+    char *export_name;          /* #[export_name("SYM")] 显式导出符号名（ADR-0053，NULL = 默认） */
     int line;                   /* 源码行号（0 = 未知），仅用于诊断定位 */
 
     /* AST_PROGRAM, AST_BLOCK */

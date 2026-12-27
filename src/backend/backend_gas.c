@@ -778,6 +778,17 @@ static const char *gas_call_xmm[] = {"xmm0", "xmm1", "xmm2", "xmm3",
 
 static void gas_data_align(CodeBuf *cb, int align) { buf_appendf(cb, "    align %d\n", align); }
 
+static void gas_code_section(CodeBuf *cb) { buf_append(cb, "\nsection .text\n"); }
+
+static void gas_named_section(CodeBuf *cb, const char *name, int kind) {
+    if (kind == BACKEND_SEC_CODE)
+        buf_appendf(cb, "\nsection %s(exec, alloc, align=16)\n", name);
+    else if (kind == BACKEND_SEC_BSS)
+        buf_appendf(cb, "\nsection %s(nobits, write, alloc)\n", name);
+    else
+        buf_appendf(cb, "\nsection %s(write, alloc)\n", name);
+}
+
 const Backend backend_gas = {
     "x86_64-linux-gas",
 
@@ -838,4 +849,6 @@ const Backend backend_gas = {
     gas_library_trailer,
     gas_extern_data,
     gas_data_align,
+    gas_code_section,
+    gas_named_section,
 };

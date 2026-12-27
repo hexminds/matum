@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.59
+version: 0.60
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -205,6 +205,7 @@ Linux 分类器遵循当前语言类型布局：每个八字节按字段递归�
 | 布局属性诊断（ADR-0049 / TC-0161） | 已实现，双前端同一文案片段：`align attribute requires N to be a power of two between 1 and 16`（N=0、非 2 的幂、N>16、负数、浮点或标识符等非 N 整数字面量）；`align attribute must precede a struct or class`（`#[align(N)]` 修饰 function/extern/let/enum/type/module 等非 struct/class 目标）；`layout attribute must precede a struct or class`（`#[packed]` 或 `#[layout(...)]` 挂错目标，沿用既有文案）；未知属性仍为 `unknown attribute '<name>'` |
 | `extern let` 诊断（ADR-0047，已实现，TC-0162 / TC-0168） | 函数内局部声明：`extern let is only allowed at top level`；带初始化式：`extern let cannot have an initializer`；`unsafe` 外读写/取址：`accessing extern variable '<name>' requires an unsafe block or function`；8086-rom 目标：`extern let is not supported on the 8086-rom target`；同名类型冲突：`conflicting types for extern variable '<name>'`；与定义 `let` 同名：`duplicate global variable '<name>'`；S2 只读写入（含别名写透）：`cannot write to immutable extern variable '<name>'`；纯地址符号直接读写：`linker symbol '<name>' is address-only and cannot be read or written`；属性误挂：`linker_symbol attribute must precede an extern let declaration`（测试断言逐字锁定） |
 | `panic` 与 `#[panic_handler]` 诊断（ADR-0051，已实现，TC-0172） | 双前端同一文案片段，被 `tests/panic/` 断言：属性误挂 `panic_handler attribute must precede a function`；非 `unsafe` 处理器 `'#[panic_handler]' function must be declared 'unsafe function'`；签名不符 `'#[panic_handler]' function must take exactly one String parameter and return void`；重复 `duplicate #[panic_handler] function`（挂第二个处理器声明处）；freestanding 缺处理器 `freestanding target requires a #[panic_handler] function`（挂 `panic` 调用点）；内建实参错误 `panic() requires 1 argument` / `panic() requires a String argument`；8086-rom 拒绝 `panic is not supported on the 8086-rom target`（挂调用点，先于 `String` 实参的通用诊断）与 `'#[panic_handler]' is not supported on the 8086-rom target`。hosted 默认行为为运行期向 stderr 写 `panic: <msg>` 加换行并以退出码 101 终止。已知位置边界：第二个处理器来自**另一个模块**时，L2 诊断只带当前文件行号故退化为无位置输出，C11 输出被编译文件路径加该处理器在源模块中的行号（两端诊断模块均为单文件路径模型）；manifest 多单元包的跨单元处理器可见性缺口见 BUG-070 |
+| `#[export_name]` 与 `#[section]` 契约与诊断（ADR-0053 S1，已实现，TC-0177） | 仅可修饰顶层函数定义或顶层 `let` 全局定义；`#[export_name("SYM")]`（`^[A-Za-z_][A-Za-z0-9_]*$`，1–127 字节）绕过模块前缀与方言 mangle 并始终公开导出（`PUBLIC`/`global`），`--entry` 仍按逻辑函数名匹配；`#[section("NAME")]`（`^\.?[A-Za-z_][A-Za-z0-9_]*$`，1–127 字节，禁默认节名与内部点号）按用途发射 `section NAME(exec, alloc, align=16)` / `(write, alloc)` / `(nobits, write, alloc)`，切回默认节用方言默认指令。双前端同一诊断文案片段，被 `tests/abi/` 断言：非法名 `invalid section name` / `invalid export_name`；默认节 `cannot use default section`；内部点号 `section name ... cannot contain internal dots`；重复属性 `duplicate section attribute` / `duplicate export_name attribute`；错挂目标 `section attribute must precede a function definition or a global variable definition` / `export_name attribute must precede a function definition or a global variable definition`；可见性冲突 `export_name cannot be private or package`；节用途混用 `section '<name>' cannot mix code, initialized data, and uninitialized data`；重复导出符号 `duplicate exported symbol '<sym>'`；8086-rom 拒绝 `'#[section]' is not supported on the 8086-rom target` / `'#[export_name]' is not supported on the 8086-rom target` |
 | 禁止 | 裸数字错误码；"error" 之后无定位信息；把警告当错误静默降级 |
 
 样例行：
@@ -317,7 +318,7 @@ matumc [options] <input.mtm>
 | 寄存器契约 | 窄类型的扩展要经过 `AL/AH`，因此 `load_operand()` **会破坏 `AX`**；需要两个操作数时先装 `BX` 再装 `AX`。IR_BINOP 曾反过来写，`a + b`（`b` 是 1 字节变量）被算成 `2 * b`（BUG-014） |
 | 比较 | 8086 无 `SETcc`：`cmp` + 条件跳转 + `mov ax,0/1` 展开 |
 | 内联汇编 | 按 `CODEGEN_NASM16` 方言渲染：内存操作数没有 `ptr`、不做 rip 相对寻址。**段超越**写作 `[es:di]`、`[es:bx + si + 4]`、`word [es:di]`、`[es:0x40]`（段内直接偏移），段名限 `es/cs/ss/ds`、必须是地址表达式第一项且只能出现一次；**远立即数**写作 `call 0C000h:0003h`（只接受 `立即数:立即数`）。两者均只在 8086 目标成立，x64 按目标拒绝（ADR-0013 §5） |
-| 能力门禁 | 浮点、`String`、结构体/类、堆、外部/运行时函数、局部数组、取局部变量地址一律编译期报错，**不产出 `.bin`**；`panic` 内建与 `#[panic_handler]` 声明同样显式拒绝（ADR-0051，文案见 §6） |
+| 能力门禁 | 浮点、`String`、结构体/类、堆、外部/运行时函数、局部数组、取局部变量地址一律编译期报错，**不产出 `.bin`**；`panic` 内建、`#[panic_handler]`、`#[section]` 与 `#[export_name]` 同样显式拒绝（ADR-0051 / ADR-0053，文案见 §6） |
 | 汇编器 | 只用外部 `nasm -f bin`（I-04）；路径由 `MATUM_NASM` 指定，缺省找 `PATH` 里的 `nasm` |
 | 判定手段 | Bochs（`bochs.exe`，`port_e9_hack` 打开）：`asm { out 0xE9, al }` 写出的字节进标准输出，作为"代码真的执行了"的机器可判定证据 |
 

@@ -1647,6 +1647,17 @@ int target8086_check_ast(ASTNode *program, int user_stmt_start, const char *path
         ASTNode *n = program->stmts[i];
         if (!n)
             continue;
+        if (n->section_name) {
+            diag_error(path, n->line, 0, "'#[section]' is not supported on the 8086-rom target");
+            g_gate_failed = 1;
+            return -1;
+        }
+        if (n->export_name) {
+            diag_error(path, n->line, 0,
+                       "'#[export_name]' is not supported on the 8086-rom target");
+            g_gate_failed = 1;
+            return -1;
+        }
         if ((n->type == AST_VAR_DECL || n->type == AST_ARRAY_DECL) && n->is_extern_let) {
             diag_error(path, n->line, 0, "extern let is not supported on the 8086-rom target");
             g_gate_failed = 1;
