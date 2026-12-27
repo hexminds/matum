@@ -1271,7 +1271,10 @@
 - **现象**：两处都对 `"<exe>_<i>.asm"` 逐个取 `Get-FileHash`，比较 stage2 与 stage3。TC-0169 之后 L2 驱动把多输入模式的过渡汇编写进 `.matum_masm_<pid>_<tick>` 并在退出时清理，`build/_cp_stage2.exe_<i>.asm` 与 `_cp_stage3.exe_<i>.asm` 已不存在（全量后实测 0 个）；manifest 模式下模块汇编命名为 `<out_dir>/<module>.asm`（`compiler/src/main.mtm` 的 `mod_asm_path`），`_cp_man_s2.exe_<i>.asm` 同样不存在。文件缺失时 `Get-FileHash` 得 `$null`，PowerShell 实测 `($null -ne $null)` 为 `False`，循环永不报 mismatch，两项检查恒为 PASS——只剩编译与运行两步还能失败。
 - **判定**：测试缺陷（断言被无意削弱，违背 `AGENTS.md` §5「断言必须校验具体值」）。真实的 12 模块固定点目前由 `tools/bootstrap.py --mode l2` 的二进制 SHA-256 比对守住（`verify.py --bootstrap`），覆盖面没有丢，但这两项的 PASS 有误导性。
 - **建议修法**：改成与 TC-0169 一致的判据——比对 stage2 与 stage3 **可执行文件**的 SHA-256，并在取哈希前 `Test-Path`、取哈希后判非空，取不到具体值即失败。已开卡 `TC-0175`（`Confirmed`，2026-12-27 用户确认）；开卡时实测多输入路径下两份可执行文件 SHA-256 相同，判据可行。
-- **状态**：`Open`
+- **状态**：`Fixed`（2026-12-27，TC-0175）
+  - `tests/compiler_pkg/test.ps1` 新增 `Test-FixedPointExe`：先 `Test-Path` 两份可执行文件，缺失即失败；再取 SHA-256，任一为空即失败；两者不等即失败（失败消息带两份哈希）。两处检查（`self_compile_fixed_point` 与 `manifest_self_build`）改用该函数，删掉对已不存在 `<exe>_<i>.asm` 的哈希循环与对应清理循环；保留 stage3 编译并运行 `HelloWorld` 的步骤。
+  - 失败注入（抽取脚本内真实函数执行）：同文件 → `Ok=true`（sha256 非空）；`build/matumc.exe` vs `bootstrap/l2_stage3.exe` → `Ok=false`（`fixed-point exe mismatch`）；缺失路径 → `Ok=false`（`fixed-point exe missing`）。
+  - 绿：`python tools/test.py -c compiler_pkg` 20/20；`python tools/verify.py --bootstrap` `VERIFY OK`。
 - **关联**：`TC-0175`、`TC-0169`、`BUG-067`、`BUG-071`、`ADR-0004`、`FR-23`
 
 ### BUG-073 L2 驱动在 `--target=x64-freestanding` / `--target=8086-rom` 的 `-o` 模式下仍把过渡汇编写在输入源文件旁
@@ -1290,7 +1293,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-072、BUG-073 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071 |
+| `Open` | BUG-073 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

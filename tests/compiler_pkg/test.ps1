@@ -66,6 +66,26 @@ function Add-Check($name, $type, $expect, $actual, $passed, $cmd) {
     })
 }
 
+function Test-FixedPointExe([string]$Path2, [string]$Path3) {
+    # TC-0175 / ADR-0004 decision 3: compare the deterministic final binaries.
+    # Missing files or empty hashes fail explicitly (no vacuous equality).
+    if (-not (Test-Path $Path2)) {
+        return @{ Ok = $false; Msg = "fixed-point exe missing: $Path2" }
+    }
+    if (-not (Test-Path $Path3)) {
+        return @{ Ok = $false; Msg = "fixed-point exe missing: $Path3" }
+    }
+    $h2 = (Get-FileHash $Path2 -Algorithm SHA256).Hash
+    $h3 = (Get-FileHash $Path3 -Algorithm SHA256).Hash
+    if ([string]::IsNullOrEmpty($h2) -or [string]::IsNullOrEmpty($h3)) {
+        return @{ Ok = $false; Msg = "fixed-point hash empty: s2='$h2' s3='$h3'" }
+    }
+    if ($h2 -ne $h3) {
+        return @{ Ok = $false; Msg = "fixed-point exe mismatch: s2=$h2 s3=$h3" }
+    }
+    return @{ Ok = $true; Msg = "sha256=$h2" }
+}
+
 function Compile-And-Run-With-Self($name, $srcFile, $expectOut) {
     $asmPath = Join-Path $RootDir "build\_cp_$($name -replace '[^a-zA-Z0-9_]', '_').asm"
     $objPath = Join-Path $RootDir "build\_cp_$($name -replace '[^a-zA-Z0-9_]', '_').obj"
@@ -316,15 +336,9 @@ function main(): i32 {
         $fpMsg = "s3=$s3Out"
     }
     if ($fpOk) {
-        for ($mi = 0; $mi -lt $selfModules.Count; $mi++) {
-            $h2 = (Get-FileHash "${s2Exe}_$mi.asm" -Algorithm SHA256).Hash
-            $h3 = (Get-FileHash "${s3Exe}_$mi.asm" -Algorithm SHA256).Hash
-            if ($h2 -ne $h3) {
-                $fpOk = $false
-                $fpMsg = "asm mismatch on module $mi ($h2 != $h3)"
-                break
-            }
-        }
+        $fp = Test-FixedPointExe $s2Exe $s3Exe
+        $fpOk = $fp.Ok
+        if (-not $fpOk) { $fpMsg = $fp.Msg }
     }
     if ($fpOk) {
         $hComp = (& $s3Exe (Join-Path $RootDir "tests\basics\HelloWorld.mtm") -o $s3Hello 2>&1 | Out-String).Trim()
@@ -338,9 +352,6 @@ function main(): i32 {
         }
     }
     Add-Check "compiler_pkg/self_compile_fixed_point" "run" "Hello, World!" $fpMsg $fpOk "Stage1 -> Stage2 -> Stage3 ($($selfModules.Count) modules)"
-    for ($mi = 0; $mi -lt $selfModules.Count; $mi++) {
-        Remove-Item -Force -ErrorAction SilentlyContinue "${s2Exe}_$mi.asm", "${s2Exe}_$mi.obj", "${s3Exe}_$mi.asm", "${s3Exe}_$mi.obj"
-    }
     Remove-Item -Force -ErrorAction SilentlyContinue $s2Exe, $s3Exe, $s3Hello, "$s3Hello.asm", "$s3Hello.obj"
 
     # 14. Modern Matum features compiled by compiler_mtm: enum, #[layout], #[must_use], static_assert, radix literals
@@ -415,15 +426,9 @@ function main(): i32 {
         $mMsg = "s3=$m3Out"
     }
     if ($mOk) {
-        for ($mi = 0; $mi -lt $selfModules.Count; $mi++) {
-            $h2 = (Get-FileHash "${m2Exe}_$mi.asm" -Algorithm SHA256).Hash
-            $h3 = (Get-FileHash "${m3Exe}_$mi.asm" -Algorithm SHA256).Hash
-            if ($h2 -ne $h3) {
-                $mOk = $false
-                $mMsg = "manifest asm mismatch on module $mi"
-                break
-            }
-        }
+        $mf = Test-FixedPointExe $m2Exe $m3Exe
+        $mOk = $mf.Ok
+        if (-not $mOk) { $mMsg = $mf.Msg }
     }
     if ($mOk) {
         $mhComp = (& $m3Exe (Join-Path $RootDir "tests\basics\HelloWorld.mtm") -o $m3Hello 2>&1 | Out-String).Trim()
@@ -437,9 +442,6 @@ function main(): i32 {
         }
     }
     Add-Check "compiler_pkg/manifest_self_build" "run" "Hello, World!" $mMsg $mOk "--manifest compiler/matum.toml (Stage1->Stage2->Stage3)"
-    for ($mi = 0; $mi -lt $selfModules.Count; $mi++) {
-        Remove-Item -Force -ErrorAction SilentlyContinue "${m2Exe}_$mi.asm", "${m2Exe}_$mi.obj", "${m3Exe}_$mi.asm", "${m3Exe}_$mi.obj"
-    }
     Remove-Item -Force -ErrorAction SilentlyContinue $m2Exe, $m3Exe, $m3Hello, "$m3Hello.asm", "$m3Hello.obj"
 
     # 18. --ast dump support

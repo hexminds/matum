@@ -2,7 +2,7 @@
 card_id: TC-0175
 title: 修复 BUG-072：tests/compiler_pkg 两处固定点比对是空断言
 level: L1
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-27
 related_fr: [FR-23]
@@ -40,7 +40,7 @@ compiler/matum.toml` 路径）。两者都靠对 `<exe>_<序号>.asm` 逐个取�
 - [x] `.ai/task-cards/TC-0169-bug067-l2-temp-isolation.md`（`tools/bootstrap.py` 改比二进制的理由）
 - [x] `tests/compiler_pkg/test.ps1`（第 13 项约第 292～344 行、第 17 项约第 408～444 行）
 - [x] `tools/bootstrap.py`（`--mode l2` 的二进制 SHA-256 比对）
-- [ ] `tests/compiler_pkg/meta.json` 与 `tools/test.py` 中该套件的登记（实现前确认套件在全量与 L2 复验里都会跑）
+- [x] `tests/compiler_pkg/meta.json` 与 `tools/test.py` 中该套件的登记（实现前确认套件在全量与 L2 复验里都会跑）
 
 ## 设计方案（五要素，编码前必填）
 
@@ -95,19 +95,35 @@ compiler/matum.toml` 路径）。两者都靠对 `<exe>_<序号>.asm` 逐个取�
 
 ## 验收标准
 
-- [ ] 失败注入：不同文件、缺失文件两种代入均判失败（记录命令与实际输出）。
-- [ ] 绿阶段：`python tools/test.py -c compiler_pkg` 全绿（记录通过数）。
-- [ ] `python tools/verify.py --bootstrap` 通过。
-- [ ] `python tools/gen_ai_index.py` 已更新索引。
-- [ ] 受控文档已 `--bump` 且本卡只升一轮（`docs/plan/status.md`）。
-- [ ] `.ai/bug-log.md` BUG-072 置 `Fixed` 并附实测证据。
-- [ ] 提示音：done / attention
+- [x] 失败注入：不同文件、缺失文件两种代入均判失败（记录命令与实际输出）。
+- [x] 绿阶段：`python tools/test.py -c compiler_pkg` 全绿（记录通过数）。
+- [x] `python tools/verify.py --bootstrap` 通过。
+- [x] `python tools/gen_ai_index.py` 已更新索引。
+- [x] 受控文档已 `--bump` 且本卡只升一轮（`docs/plan/status.md`）。
+- [x] `.ai/bug-log.md` BUG-072 置 `Fixed` 并附实测证据。
+- [x] 提示音：done / attention
 
 ## 需要同步的文档
 
-- [ ] `docs/plan/status.md`（本轮 bump）
-- [ ] `docs/plan/next-phase-plan.md` §2.1 的 `Open` 计数
+- [x] `docs/plan/status.md`（本轮 bump）
+- [x] `docs/plan/next-phase-plan.md` §2.1 的 `Open` 计数
 
 ## 实际改动 / 偏离项（完成后填写）
 
-（待实现后填写）
+- **实际改动**：
+  - `tests/compiler_pkg/test.ps1`：新增 `Test-FixedPointExe([string]$Path2, [string]$Path3)` 辅助函数——`Test-Path` 任一缺失返回 `Ok=$false`（`fixed-point exe missing: <path>`）；取两份 SHA-256，任一为空返回 `Ok=$false`（`fixed-point hash empty`）；不等返回 `Ok=$false`（`fixed-point exe mismatch`，带两份哈希）；相等返回 `Ok=$true`。`compiler_pkg/self_compile_fixed_point` 与 `compiler_pkg/manifest_self_build` 两处改为调用该函数，移除对 `<exe>_<i>.asm` 的哈希循环与对应 `_<i>.asm`/`_<i>.obj` 清理循环；stage3 编译并运行 `HelloWorld` 的步骤保留未动。
+  - `.ai/bug-log.md`：BUG-072 → `Fixed` 附失败注入与绿阶段证据；汇总表 `Open` 仅剩 BUG-073、`Fixed` 加入 BUG-072。
+  - `docs/plan/status.md`（+0.1）：§1 顶部新增 TC-0175 实测条目。
+  - `docs/plan/next-phase-plan.md`（+0.1）：§2.1 缺陷台账更新为 `Open` 为 1（仅 BUG-073 待开卡，最新收口至 BUG-072）；§2.2 第 7 条去掉「TC-0175 仍待开工」并新增第 8 条记录 TC-0175 闭环。
+  - `.ai/sessions/SESSION-20261227-03.md`（新建）、`.ai/task-cards/INDEX.md`、`docs/site/` 重建。
+- **偏离项**：
+  - 卡「允许改动的文件（白名单）」未列 `docs/plan/next-phase-plan.md`，但「需要同步的文档」明确要求更新其 §2.1 `Open` 计数；按后者执行并对其执行 `--bump`（0.10 → 0.11）。
+  - 失败注入方式：因 `Invoke-Expression` 被环境安全策略拦截，改为把脚本中真实的 `Test-FixedPointExe` 函数文本抽取到 `build/_tc0175_inject.ps1`（构建区，未入库）后以 `powershell.exe -File` 执行，覆盖同文件 / 不同文件 / 缺失路径三种代入。
+- **实测记录**：
+  - 失败注入输出：
+    - `same:    {"Ok":true,"Msg":"sha256=0186BBFC..."}`
+    - `diff:    {"Ok":false,"Msg":"fixed-point exe mismatch: s2=0186BBFC... s3=717B7D10..."}`
+    - `missing: {"Ok":false,"Msg":"fixed-point exe missing: .../build/_does_not_exist_cp.exe"}`
+  - 绿：`python tools/test.py -c compiler_pkg` → `Total: 20 | Passed: 20 | Failed: 0 | Wall: 77.0s`。
+  - 收口：`python tools/verify.py --bootstrap` → `VERIFY OK`（见 `docs/plan/status.md` 与 `.ai/sessions/SESSION-20261227-03.md`）。
+- **未提交**：按红线未执行 `git add/commit/push`，变动保留在工作区待用户决定。
