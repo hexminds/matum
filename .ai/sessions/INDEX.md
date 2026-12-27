@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 118 份：当前 118 份，归档 0 份。
+> 收录 119 份：当前 119 份，归档 0 份。
 
-### 2026-12（98 份）
+### 2026-12（99 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-27 | `SESSION-20261227-02` | TC-0174 落地 ADR-0052：汇编中间文件由平台层统一管理（BUG-071 修复） | [SESSION-20261227-02.md](SESSION-20261227-02.md) |
 | 2026-12-27 | `SESSION-20261227-01` | TC-0172 落地 ADR-0051：panic 内建与 #[panic_handler]（双前端锁步） | [SESSION-20261227-01.md](SESSION-20261227-01.md) |
 | 2026-12-26 | `SESSION-20261226-44` | TC-0171 / BUG-069 L2 跨调用暂存的 Win64 栈相位修复 | [SESSION-20261226-44.md](SESSION-20261226-44.md) |
 | 2026-12-26 | `SESSION-20261226-43` | TC-0170 / BUG-068 L2 return+defer stack alignment (ret_save_slot) | [SESSION-20261226-43.md](SESSION-20261226-43.md) |

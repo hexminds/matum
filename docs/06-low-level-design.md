@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.58
+version: 0.59
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -264,6 +264,8 @@ matumc [options] <input.mtm>
   --verbose            详细输出
   --help               帮助
 ```
+
+产物与中间文件（ADR-0052）：`-S`（含不带 `-c` 的默认派生，写出 `<输入>.asm`）、`-S -c <asm>`、与目标输出并给的 `-c <asm>`、`--manifest` 的模块 `.asm` / `.mtmi` 是调用方要的产物，按既有路径写出并保留。其余模式下驱动自己生成的汇编是中间文件：不写在源文件旁，也不留在输出目录；由平台层写入本次构建的临时工作目录（Windows 为输出目录下的 `.matum_masm_<pid>_<tick>`，8086-rom 为输出镜像旁的临时文件）并在任何退出路径（含汇编/链接失败）清理。含 pid 的临时路径不得进入任何产物，只允许出现在 `--verbose` 日志里。
 
 搜索顺序（先匹配先赢）：`-L` > `MATUM_LIB_PATH` > `--config` > 内置默认（`src/lib`、`../src/lib`、`../../src/lib`、可执行文件旁 `src/lib`/`../src/lib`/`lib`）。显式 `MATUM_RUNTIME` 优先于搜索路径。
 

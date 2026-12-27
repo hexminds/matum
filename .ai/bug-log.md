@@ -1257,8 +1257,12 @@
 - **现象**：`matumc <src>.mtm -o <另一目录>\x.exe` 成功后，`<src>.asm` 留在**源文件旁**而不是输出目录（临时目录实测：输出目录只有 `good.exe`，源目录多出 `panic_default.asm`；编译失败时不留文件）。测试运行器对每条 `run` 用例都用 `-o <临时目录>\…` 编译，于是 C11 全量每跑一次就重写各套件目录下的 `.asm`：`python tools/test.py -c panic`（C11）后 `tests/panic/` 出现 3 个 `.asm`，同一命令换 `bootstrap/l2_stage3.exe`（L2）则不出现（TC-0169 后 L2 把中间产物写进输出目录下的隔离目录并清理）。发现时 `tests/` 下（不含 `_test_tmp/`）共 238 个 `.asm`，其中 4 个为入库的手写汇编，其余 234 个为被 `.gitignore` 忽略的生成物，合计约 99 MB（这 234 个已于 2026-12-27 按用户指示一次性删除；修复前每次 C11 全量会再生成）；`tools/` 下没有清理入口（`build.py --clean` 只清构建目录）。
 - **判定**：**代码缺陷**（2026-12-27 更正：开卡时读到 ADR-0006「中性 / 后续义务」——汇编中间文件必须在任何退出路径清理）。C11 驱动的默认汇编路径由输入派生，`-o` 不改变它；产出可执行文件等非汇编目标时，该 `.asm` 是中间产物却从不清理；不是 TC-0172 引入。ADR-0006 所称「`tests/scripts/test_runner.ps1` 会兜底清扫」只覆盖运行器的工作目录（`Remove-StaleMasmDirs`），覆盖不到写在套件源目录里的这些文件。L2 驱动经 TC-0169 已满足该义务，故同一命令行在两个前端下留下的文件不同。现有 `tests/l2_tmp_isolation` 用例只断言输出目录，看不到本问题。
 - **建议修法**：按 ADR-0052（`Accepted`，2026-12-27 用户批准）与 `TC-0174` 设计方案：非 `-S` 且无 `-c` 的产出模式把汇编文本交给平台层，写入其工作目录（`.matum_masm_<pid>_<tick>`）并在所有退出路径清理，带不带 `-o` 都一样；`-S` / `-S -c` / 显式 `-c` 与 `--manifest` 模块 `.asm` / `.mtmi` 契约不变。实现前须排查 `tests/outpath` 等对「默认汇编路径由输入派生」的依赖。
-- **状态**：`Open`
-- **关联**：`TC-0174`、`TC-0169`、`BUG-067`、`BUG-001`、`ADR-0006`、`ADR-0052`、`FR-21`、`FR-26`
+- **状态**：`Fixed`（2026-12-27，TC-0174）
+  - 实现（ADR-0052 方案 A1）：`src/platform/platform.h` 新增 `PlatformBuildKind`（`EXE` / `OBJ` / `OBJ_WIN64` / `KEX` / `ROM_BIN`）与 `platform_build_from_asm`；Windows 侧 `masm_build_from_asm` 在输出目录的工作目录 `.matum_masm_<pid>_<tick>` 落 `unit_0.asm` 并复用 `remove_work_dir`，`rom8086_build_from_asm` 用输出旁的 `<out>.matum-<pid>-<tick>.asm` 并 `remove`，Linux `linux_build_from_asm` 沿用 `/tmp/matum_<pid>_0.s` 并 `unlink`；`src/main.c` 仅在 `asm_only && !output_asm` 时派生默认汇编路径，无显式汇编输出时四种产出改调 `platform_build_from_asm`。
+  - 实测：`l2_tmp_isolation` 先红（C11 6/11，5 条新用例失败，源目录多出 `<名>.asm`）后绿（C11 11/11、L2 6/6）；C11 全量 754/754、L2 全量 560/560；一次 C11 全量前后 `tests/` 下（不含 `_test_tmp/`）`.asm` 183 → 183，新增 0、消失 0；手工探测 `--object-format=win64`、`--user-program`、显式 `-c` 与 `-o` 并给时 `keep.asm`/`keep.exe` 同时保留，链接失败（输出路径被目录占用）后工作目录已清空。
+  - 连带：`tests/rom8086/test.py` 的 `compile_rom` 原依赖默认编译留下的 `<stem>.asm`，经用户批准改为显式 `-c <asm> -o <bin>`（既有断言全部保留），套件 16/16。
+  - 附带发现 BUG-073（L2 驱动在 `-o` 模式下 `--target=x64-freestanding` / `--target=8086-rom` 仍把过渡 `.asm` 写在输入源旁），本卡禁止改 `compiler/src/**`，另记待开卡。
+- **关联**：`TC-0174`、`TC-0169`、`BUG-067`、`BUG-073`、`BUG-001`、`ADR-0006`、`ADR-0052`、`FR-21`、`FR-26`
 
 ### BUG-072 `tests/compiler_pkg` 两处逐输入汇编哈希的固定点比对是空断言
 
@@ -1270,13 +1274,23 @@
 - **状态**：`Open`
 - **关联**：`TC-0175`、`TC-0169`、`BUG-067`、`BUG-071`、`ADR-0004`、`FR-23`
 
+### BUG-073 L2 驱动在 `--target=x64-freestanding` / `--target=8086-rom` 的 `-o` 模式下仍把过渡汇编写在输入源文件旁
+
+- **发现时间**：2026-12-27（TC-0174 核对 ADR-0052 决策 5「两个前端留下的文件一致」时实测）
+- **位置**：`compiler/src/main.mtm:2390`（`target_8086` 分支）与 `:2409`（`g_target_freestanding` 分支）：`derive_ext_path(path_pool + in_offs[0], ".asm", ...)` 从输入源派生汇编路径，并直接交给 `compile_8086_rom` / freestanding 编译路径
+- **现象**：L2 驱动（`bootstrap/l2_stage3.exe`）以 `-o <另一目录>\prog.obj`（或 `prog.bin`）编译 `--target=x64-freestanding` / `--target=8086-rom` 源文件后，源目录多出 `<名>.asm`（实测 `prog.asm` 落在输入源旁，输出目录只有最终产物）。C11 侧经 TC-0174 已在 `-o` 模式下不落盘，两个前端留下的文件不一致，亦与 ADR-0052 决策 5 不符。默认 hosted 编译（`compiler/src/*.mtm`）走 `g_tmp_work_dir`，不受影响。
+- **判定**：L2 前端缺陷（中间汇编写入源目录且不清理）。`TC-0174` 白名单明确禁止改 `compiler/src/**`，按范围约束只登记不在该卡顺手修。
+- **建议修法**：开新卡按 ADR-0052 决策 2，让 L2 驱动的 8086-rom 与 freestanding 分支把过渡汇编写入 `g_tmp_work_dir`（同 TC-0169 契约）并在任何退出路径清理；同步在 `tests/l2_tmp_isolation/test.py` 放开 L2 下的 `tmp_isolation/freestanding_no_asm_left`、`tmp_isolation/rom8086_no_asm_left`（或补 L2 专用用例）。
+- **状态**：`Open`
+- **关联**：`TC-0174`、`TC-0169`、`ADR-0052`、`FR-21`、`FR-26`
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-071、BUG-072 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070 |
+| `Open` | BUG-072、BUG-073 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

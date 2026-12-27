@@ -2,7 +2,7 @@
 card_id: TC-0174
 title: 修复 BUG-071：C11 驱动在产出非汇编目标时把汇编中间文件留在源文件旁
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-27
 related_fr: [FR-21, FR-26]
@@ -56,8 +56,8 @@ C11 驱动（`matumc`）在产出可执行文件（以及 `.obj` / KEX / 8086 `.
 - [x] `src/platform/platform.h`、`src/platform/windows/win_masm.c`（`make_work_dir` / `remove_work_dir` 为文件内 `static`，工作目录在汇编链接调用内部创建与清理）
 - [x] `tests/l2_tmp_isolation/test.py`（用例 1 只断言输出目录，看不到源目录被写）
 - [x] `tests/outpath/test.ps1`、`tests/compiler_pkg/test.ps1`、`tools/bootstrap.py`（排查对默认汇编路径与残留 `.asm` 的依赖）
-- [ ] `src/platform/linux/linux_asm.c`、`src/platform/rom8086/rom8086.c`（只看过入口，实现前通读）
-- [ ] `docs/06-low-level-design.md` CLI 一节（实现前通读，确定契约补在哪一行）
+- [x] `src/platform/linux/linux_asm.c`、`src/platform/rom8086/rom8086.c`
+- [x] `docs/06-low-level-design.md` CLI 一节
 
 ## 设计方案（五要素，编码前必填）
 
@@ -146,24 +146,49 @@ C11 驱动（`matumc`）在产出可执行文件（以及 `.obj` / KEX / 8086 `.
 ## 验收标准
 
 - [x] 前置：ADR-0052 为 `Accepted`（2026-12-27 用户批准）。
-- [ ] 红阶段：新增的 hosted `-o` 用例在 C11 下失败、在 L2 下通过（记录命令与实际输出）。
-- [ ] 绿阶段：`python tools/test.py -c l2_tmp_isolation` 双前端全绿（记录通过数）。
-- [ ] hosted、裸机、8086-rom 三条路径各有一条「构建后无中间汇编残留」的用例通过。
-- [ ] 一次 C11 全量前后对比，`tests/` 下没有新增的 `.asm`（以文件清单对比为证）。
-- [ ] `python tools/verify.py --bootstrap` 通过。
-- [ ] `python tools/gen_ai_index.py` 已更新索引。
-- [ ] 受控文档已 `--bump` 且本卡只升一轮。
-- [ ] `.ai/bug-log.md` BUG-071 置 `Fixed` 并附实测证据。
-- [ ] Linux 后端的实现在 `docs/plan/status.md` 未验证面登记。
-- [ ] 提示音：done / attention
+- [x] 红阶段：新增的 hosted `-o` 用例在 C11 下失败、在 L2 下通过（记录命令与实际输出）。
+- [x] 绿阶段：`python tools/test.py -c l2_tmp_isolation` 双前端全绿（记录通过数）。
+- [x] hosted、裸机、8086-rom 三条路径各有一条「构建后无中间汇编残留」的用例通过。
+- [x] 一次 C11 全量前后对比，`tests/` 下没有新增的 `.asm`（以文件清单对比为证）。
+- [x] `python tools/verify.py --bootstrap` 通过。
+- [x] `python tools/gen_ai_index.py` 已更新索引。
+- [x] 受控文档已 `--bump` 且本卡只升一轮。
+- [x] `.ai/bug-log.md` BUG-071 置 `Fixed` 并附实测证据。
+- [x] Linux 后端的实现在 `docs/plan/status.md` 未验证面登记。
+- [x] 提示音：done / attention
 
 ## 需要同步的文档
 
-- [ ] `docs/06-low-level-design.md` CLI 一节：中间产物的存放与清理契约
-- [ ] `docs/07-traceability.md` FR-21 / FR-26 行：把后续任务列的 `TC-0174` 注记改为已落地
-- [ ] `docs/plan/status.md`（本轮 bump，含未验证面）
-- [ ] `docs/plan/next-phase-plan.md` §2.1 的 `Open` 计数
+- [x] `docs/06-low-level-design.md` CLI 一节：中间产物的存放与清理契约
+- [x] `docs/07-traceability.md` FR-21 / FR-26 行：把后续任务列的 `TC-0174` 注记改为已落地
+- [x] `docs/plan/status.md`（本轮 bump，含未验证面）
+- [x] `docs/plan/next-phase-plan.md` §2.1 的 `Open` 计数
 
 ## 实际改动 / 偏离项（完成后填写）
 
-（待实现后填写）
+- **实际改动**：
+  - `src/platform/platform.h`：新增 `PlatformBuildKind`（`PLAT_BUILD_EXE` / `PLAT_BUILD_OBJ` / `PLAT_BUILD_OBJ_WIN64` / `PLAT_BUILD_KEX` / `PLAT_BUILD_ROM_BIN`）与 `platform_build_from_asm(asm_code, asm_len, kind, out_path)`。新增 `PLAT_BUILD_OBJ_WIN64` 的理由：`--object-format=win64` / `--user-program` 的 Tatum 语法 + Win64 ABI 裸机对象无法与 `PLAT_BUILD_OBJ` 共用（同一枚举需区分 MASM 与 Tatum 语法）。
+  - `src/platform/windows/win_masm.c` / `win_masm.h`：抽出 `run_assemble_link`（工作目录内批处理、TMP/TEMP 覆盖与恢复），新增 `write_asm_text` 与 `masm_build_from_asm`：在输出目录下建 `.matum_masm_<pid>_<tick>` 工作目录，写 `unit_0.asm`，按 kind 调 `masm_assemble_freestanding` / `masm_assemble_win64_tatum` / `masm_link_static_kex` / `run_assemble_link`，退出前 `remove_work_dir`。
+  - `src/platform/rom8086/rom8086.c` / `.h`：新增 `rom8086_build_from_asm`，汇编文本写到输出镜像旁 `%s.matum-%d-%lu.asm`，调用 `rom8086_assemble` 后无论成败 `remove`；打开/写入/关闭失败均走 `diag_error` 返回 -1。
+  - `src/platform/linux/linux_asm.c` / `.h`：新增 `write_text_file` 与 `linux_build_from_asm`，沿用 `/tmp/matum_%d_0.s` 命名，按 kind 分派 `linux_assemble_link` / `linux_assemble_freestanding` / `tatum -f win64 -o` / `tatum` + `tatum-link --target=kex`，末尾 `unlink` 临时汇编（KEX 分支另删临时 `.o`）。
+  - `src/platform/windows/platform_win.c`、`src/platform/linux/platform_linux.c`：导出 `platform_build_from_asm`，`PLAT_BUILD_ROM_BIN` 分派 `rom8086_build_from_asm`，其余分派对应汇编后端。
+  - `src/main.c`：仅当 `asm_only && !output_asm` 时派生默认汇编路径；有显式 `output_asm`（`-S` 默认或 `-c`）仍 `write_file` 保留；无 `output_asm` 时四种产出改调 `platform_build_from_asm`（`target_8086` / `format_kex` / `target_freestanding` / 默认 EXE）。
+  - `tests/l2_tmp_isolation/test.py`：新增 7 条用例（`single_no_asm_beside_source`、`failed_build_no_asm_left`、`default_build_no_asm_left`、`explicit_S_default_asm_preserved`、`freestanding_no_asm_left`、`rom8086_no_asm_left`、`kex_no_asm_left`）；后 3 条在 L2 驱动下 `[SKIP]`（L2 无 `--format=kex`、且 freestanding/rom8086 的 `-o` 模式仍残留 `.asm`，见偏离项 BUG-073）。
+  - `docs/06-low-level-design.md`（0.58→0.59）：CLI 一节新增「产物与中间文件（ADR-0052）」契约段。
+  - `docs/07-traceability.md`（0.88→0.89）：FR-21 / FR-26 行补测试证据并改注记。
+  - `docs/plan/status.md`（0.162→0.163）：§1 新增 TC-0174 实测记录、§2 未验证面新增 Linux 后端未实跑条目。
+  - `docs/plan/next-phase-plan.md`（0.9→0.10）：§2.1 缺陷台账 Open=2（BUG-072、BUG-073）、§2.2 第 7 条记 BUG-071 闭环与 BUG-073 发现。
+  - `docs/adr/0052-*.md`（0.1→0.2）：新增「实施记录（TC-0174，2026-12-27）」。
+  - `.ai/bug-log.md`：BUG-071 → `Fixed` 附实测；新增 BUG-073（`Open`）；汇总表同步。
+- **偏离项 / 白名单扩展（均经用户批准）**：
+  - `tests/rom8086/test.py` 纳入白名单并做最小改动：全量回归发现 `compile_rom` 原依赖默认编译留下的 `<stem>.asm`（两条失败），经用户批准改为显式 `-c <asm> -o <bin>`，原有断言（`bits 16` / `org 0` / `mtm_data_start:` / `mtm_data_end:` / `rep movsb` / 校验和 / `0xEA @0xFFF0`）全部保留；套件 16/16。
+  - 按用户批准清单一次性删除 `tests/` 下 179 个修复前残留的未跟踪 `.asm`（保留 4 个已跟踪手写汇编 `tests/rom8086/smoke_bios.asm`、`tests/x64_os/boot/loader.asm`、`tests/x64_os/boot/mbr.asm`、`tests/x64_os/kernel/isr.asm`，排除 `tests/_test_tmp/`）。
+- **验证记录**：
+  - 红：`python tools/test.py -c l2_tmp_isolation` → C11 6/11（5 条新用例失败，源目录出现 `<名>.asm`），L2 6/6。
+  - 绿：C11 11/11、L2 6/6；`rom8086` 16/16；`outpath` 15、`freestanding` 28、`basics` 11、`multimod` 8、`panic` 16（合计 78/78）。
+  - 全量：C11 `Total: 754 | Passed: 754 | Failed: 0 | Wall: 128.3s`；L2（`bootstrap/l2_stage3.exe`）`Total: 560 | Passed: 560 | Failed: 0 | Wall: 78.8s`。
+  - 残留对比：一次 C11 全量前后 `tests/`（不含 `_test_tmp/`）`.asm` 183 → 183（179 个残留 + 4 个已跟踪手写），新增 0；L2 全量后同样 183、新增 0。
+  - 手工探测：`--object-format=win64`、`--user-program`、显式 `-c` 与 `-o` 并给时 `keep.asm` / `keep.exe` 同时保留；输出路径被目录占用导致链接失败后临时工作目录已清空。
+  - 未验证：Linux 后端仅实现未实跑（本机 Windows 宿主），已在 `docs/plan/status.md` §2 登记。
+  - 收口门禁：`python tools/verify.py --bootstrap` 见 `docs/plan/status.md` 与 `.ai/sessions/SESSION-20261227-02.md`。
+- **未提交**：按红线未执行 `git add/commit/push`，变动保留在工作区待用户决定。

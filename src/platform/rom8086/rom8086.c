@@ -4,11 +4,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "../../utils.h"
 
 #if defined(_WIN32)
 #include <io.h>
+#include <process.h>
 #define PATH_SEP "\\"
 #else
 #include <unistd.h>
@@ -55,9 +57,7 @@ static const char *find_nasm(char *scratch, size_t cap) {
 }
 
 /* 把路径包进双引号，避免空格（Windows 上 `Program Files` 很常见） */
-static void quote_path(const char *in, char *out, size_t cap) {
-    snprintf(out, cap, "\"%s\"", in);
-}
+static void quote_path(const char *in, char *out, size_t cap) { snprintf(out, cap, "\"%s\"", in); }
 
 /* tatum 的默认语法是 `--syntax=tatum`（`;` 不是行注释），而 8086-rom 发射的是
  * NASM 语法文本，所以走 tatum 时必须显式补 `--syntax=nasm`（跨仓交接单
@@ -129,11 +129,11 @@ static int finalize_image(const char *bin_file) {
     fclose(f);
 
     if (got != ROM_IMAGE_SIZE || extra != 0) {
-        diag_error(NULL, 0, 0,
-                   "rom8086: assembled image is %s 64KB (%zu bytes%s); the reset vector must sit at "
-                   "image offset 0xFFF0, so the payload has to fit below it",
-                   got < ROM_IMAGE_SIZE ? "smaller than" : "larger than", got,
-                   extra ? " and more" : "");
+        diag_error(
+            NULL, 0, 0,
+            "rom8086: assembled image is %s 64KB (%zu bytes%s); the reset vector must sit at "
+            "image offset 0xFFF0, so the payload has to fit below it",
+            got < ROM_IMAGE_SIZE ? "smaller than" : "larger than", got, extra ? " and more" : "");
         return -1;
     }
 
@@ -143,7 +143,7 @@ static int finalize_image(const char *bin_file) {
     unsigned char want = (unsigned char)((0x100u - (sum & 0xFFu)) & 0xFFu);
 
     if (image[ROM_CHECKSUM_OFFSET] == want)
-        return 0;   /* 已经是定稿状态（重复汇编同一份源码） */
+        return 0; /* 已经是定稿状态（重复汇编同一份源码） */
 
     f = fopen(bin_file, "r+b");
     if (!f) {
@@ -151,19 +151,17 @@ static int finalize_image(const char *bin_file) {
                    bin_file);
         return -1;
     }
-    if (fseek(f, ROM_CHECKSUM_OFFSET, SEEK_SET) != 0 ||
-        fputc(want, f) == EOF) {
+    if (fseek(f, ROM_CHECKSUM_OFFSET, SEEK_SET) != 0 || fputc(want, f) == EOF) {
         fclose(f);
-        diag_error(NULL, 0, 0,
-                   "rom8086: failed to write the ROM checksum byte at offset 0x%X",
+        diag_error(NULL, 0, 0, "rom8086: failed to write the ROM checksum byte at offset 0x%X",
                    ROM_CHECKSUM_OFFSET);
         return -1;
     }
     fclose(f);
 
     if (g_verbose)
-        printf("ROM checksum: 0x%02X at offset 0x%X (whole-image sum %% 256 = 0)\n",
-               want, ROM_CHECKSUM_OFFSET);
+        printf("ROM checksum: 0x%02X at offset 0x%X (whole-image sum %% 256 = 0)\n", want,
+               ROM_CHECKSUM_OFFSET);
     return 0;
 }
 
@@ -206,16 +204,55 @@ int rom8086_assemble(const char *asm_file, const char *bin_file) {
 
     int rc = system(cmd);
     if (rc != 0) {
-        diag_error(NULL, 0, 0,
-                   "nasm failed for target 8086-rom (exit %d); command was: %s",
-                   rc, cmd);
+        diag_error(NULL, 0, 0, "nasm failed for target 8086-rom (exit %d); command was: %s", rc,
+                   cmd);
         return -1;
     }
     if (!file_exists(bin_file)) {
-        diag_error(NULL, 0, 0,
-                   "nasm reported success but produced no ROM image at '%s'",
-                   bin_file);
+        diag_error(NULL, 0, 0, "nasm reported success but produced no ROM image at '%s'", bin_file);
         return -1;
     }
     return finalize_image(bin_file);
+}
+
+static int current_pid(void) {
+#if defined(_WIN32)
+    return (int)_getpid();
+#else
+    return (int)getpid();
+#endif
+}
+
+int rom8086_build_from_asm(const char *asm_code, size_t asm_len, const char *bin_file) {
+    if (!asm_code || !bin_file || !*bin_file) {
+        diag_error(NULL, 0, 0, "rom8086: missing assembly text or output file");
+        return -1;
+    }
+
+    /* ADR-0052：驱动不再把过渡汇编写在源文件旁。这里落一个带 pid 与时间戳的
+     * 临时文件（输出镜像同目录），nasm 成败都在返回前删除。 */
+    char tmp_asm[1024];
+    int n = snprintf(tmp_asm, sizeof(tmp_asm), "%s.matum-%d-%lu.asm", bin_file, current_pid(),
+                     (unsigned long)time(NULL));
+    if (n < 0 || (size_t)n >= sizeof(tmp_asm)) {
+        diag_error(NULL, 0, 0, "rom8086: temporary assembly file path is too long");
+        return -1;
+    }
+
+    FILE *f = fopen(tmp_asm, "w");
+    if (!f) {
+        diag_error(NULL, 0, 0, "rom8086: cannot write temporary assembly file '%s'", tmp_asm);
+        return -1;
+    }
+    size_t wrote = asm_len ? fwrite(asm_code, 1, asm_len, f) : 0;
+    int close_ok = (fclose(f) == 0);
+    if (wrote != asm_len || !close_ok) {
+        remove(tmp_asm);
+        diag_error(NULL, 0, 0, "rom8086: failed to write temporary assembly file '%s'", tmp_asm);
+        return -1;
+    }
+
+    int rc = rom8086_assemble(tmp_asm, bin_file);
+    remove(tmp_asm);
+    return rc;
 }

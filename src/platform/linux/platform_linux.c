@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "../platform.h"
+#include "../rom8086/rom8086.h"
 #include "linux_asm.h"
 
 #define PLAT_PATH_MAX 2048
@@ -20,18 +21,33 @@ int platform_assemble_link(const char *asm_file, const char *exe_name) {
 }
 
 int platform_assemble_link_many(const char **asm_files, int asm_count, const char *exe_name) {
-    if (!asm_files || asm_count <= 0) return 1;
+    if (!asm_files || asm_count <= 0)
+        return 1;
     return linux_assemble_link_many(asm_files, asm_count, exe_name);
 }
 
+int platform_build_from_asm(const char *asm_code, size_t asm_len, PlatformBuildKind kind,
+                            const char *out_path) {
+    if (kind == PLAT_BUILD_ROM_BIN)
+        return rom8086_build_from_asm(asm_code, asm_len, out_path);
+    return linux_build_from_asm(asm_code, asm_len, kind, out_path);
+}
+
 int platform_link_static_kex(const char *obj_file, const char *out_file) {
-    char *argv[] = {"tatum-link", "--target=kex", "--image-base=0x8000000000", "-e", "_start", "-o",
-                    (char *)out_file, (char *)obj_file, NULL};
+    char *argv[] = {"tatum-link",
+                    "--target=kex",
+                    "--image-base=0x8000000000",
+                    "-e",
+                    "_start",
+                    "-o",
+                    (char *)out_file,
+                    (char *)obj_file,
+                    NULL};
     return linux_assemble_tatum(argv);
 }
 
 int platform_assemble_win64_tatum(const char *asm_file, const char *out_file) {
-    char *argv[] = {"tatum", "--syntax=tatum", "-f", "win64", "-o",
+    char *argv[] = {"tatum",          "--syntax=tatum", "-f", "win64", "-o",
                     (char *)out_file, (char *)asm_file, NULL};
     return linux_assemble_tatum(argv);
 }
@@ -40,8 +56,7 @@ int platform_assemble_freestanding(const char *asm_file, const char *out_file) {
     return linux_assemble_freestanding(asm_file, out_file);
 }
 
-int platform_default_exe_name(const char *input_file, char *out, size_t out_cap,
-                              size_t *needed) {
+int platform_default_exe_name(const char *input_file, char *out, size_t out_cap, size_t *needed) {
     const char *basename = strrchr(input_file, '/');
     if (!basename)
         basename = input_file;
@@ -59,25 +74,15 @@ int platform_default_exe_name(const char *input_file, char *out, size_t out_cap,
     return 1;
 }
 
-CodegenTarget platform_codegen_target(void) {
-    return CODEGEN_GAS;
-}
+CodegenTarget platform_codegen_target(void) { return CODEGEN_GAS; }
 
-const char *platform_asm_ext(void) {
-    return ".s";
-}
+const char *platform_asm_ext(void) { return ".s"; }
 
-const char *platform_stdio_file(void) {
-    return "stdio_linux.mtm";
-}
+const char *platform_stdio_file(void) { return "stdio_linux.mtm"; }
 
-char platform_path_list_separator(void) {
-    return ':';
-}
+char platform_path_list_separator(void) { return ':'; }
 
-int platform_is_abs_path(const char *path) {
-    return path && (path[0] == '/' || path[0] == '\\');
-}
+int platform_is_abs_path(const char *path) { return path && (path[0] == '/' || path[0] == '\\'); }
 
 int platform_canonicalize_path(const char *path, char *out, size_t out_size) {
     char *res = realpath(path, NULL);
@@ -88,9 +93,7 @@ int platform_canonicalize_path(const char *path, char *out, size_t out_size) {
     return ok;
 }
 
-char *platform_getcwd(char *buf, size_t size) {
-    return getcwd(buf, size);
-}
+char *platform_getcwd(char *buf, size_t size) { return getcwd(buf, size); }
 
 int platform_path_kind(const char *path) {
     if (!path || !*path)
@@ -101,9 +104,7 @@ int platform_path_kind(const char *path) {
     return S_ISDIR(st.st_mode) ? 1 : 2;
 }
 
-int platform_rename_replace(const char *from, const char *to) {
-    return rename(from, to);
-}
+int platform_rename_replace(const char *from, const char *to) { return rename(from, to); }
 
 int platform_file_sync(FILE *f) {
     if (!f)
@@ -273,9 +274,7 @@ int platform_list_dir(const char *abs_dir, PlatformDirFn cb, void *ctx) {
     return ok;
 }
 
-int platform_pid(void) {
-    return (int)getpid();
-}
+int platform_pid(void) { return (int)getpid(); }
 
 void platform_sleep_ms(int ms) {
     struct timespec ts;
@@ -293,8 +292,8 @@ const char *platform_find_git(char *scratch, size_t cap) {
     return "git";
 }
 
-int platform_run_capture(const char *cwd, const char *const argv[],
-                         char *out, size_t outcap, int timeout_ms) {
+int platform_run_capture(const char *cwd, const char *const argv[], char *out, size_t outcap,
+                         int timeout_ms) {
     (void)timeout_ms;
     if (outcap == 0)
         return -1;

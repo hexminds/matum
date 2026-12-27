@@ -1418,8 +1418,10 @@ int main(int argc, char **argv) {
     char default_obj_file[MAIN_PATH_MAX] = "";
     char default_exe_file[MAIN_PATH_MAX] = "";
     if (!have_pkg_manifest) {
+        /* ADR-0052：非 -S 模式的汇编是平台层管理的中间文件，驱动不再为它派生路径；
+         * 只有 -S 且未给 -c 时才需要默认汇编产物路径（`.asm` / 平台后缀）。 */
         const char *default_asm_ext = target_8086 ? ".asm" : platform_asm_ext();
-        if (!output_asm &&
+        if (!output_asm && asm_only &&
             !derive_output_path(default_asm_file, sizeof(default_asm_file), input_file,
                                 default_asm_ext, 1, "assembly file path", input_file))
             return 1;
@@ -1761,17 +1763,24 @@ int main(int argc, char **argv) {
         free(source);
         return 1;
     }
-    if (!output_asm)
+    /* ADR-0052：-S（含默认派生）与显式 -c 的汇编是调用方要的产物，按既有路径写出并保留；
+     * 其余模式下驱动自己生成的汇编是中间文件，只把文本交给平台层写进本次构建的工作目录，
+     * 由平台层在任何退出路径清理，驱动不再为它派生或写出任何路径。 */
+    if (asm_only && !output_asm)
         output_asm = default_asm_file;
 
-    if (!write_file(output_asm, asm_code)) {
-        fprintf(stderr, "error: failed to write assembly file '%s'\n", output_asm);
-        path_failure_hint(output_asm);
-        return 1;
+    if (output_asm) {
+        if (!write_file(output_asm, asm_code)) {
+            fprintf(stderr, "error: failed to write assembly file '%s'\n", output_asm);
+            path_failure_hint(output_asm);
+            return 1;
+        }
+
+        if (g_verbose)
+            printf("Generated assembly: %s\n", output_asm);
     }
 
-    if (g_verbose)
-        printf("Generated assembly: %s\n", output_asm);
+    size_t asm_len = strlen(asm_code);
 
     if (asm_only) {
         if (g_verbose)
@@ -1779,7 +1788,10 @@ int main(int argc, char **argv) {
     } else if (target_8086) {
         /* 16 位 ROM：外部 NASM `-f bin` 直出 flat 镜像，不需要链接器 */
         const char *bin_name = output_exe ? output_exe : default_bin_file;
-        if (rom8086_assemble(output_asm, bin_name) != 0) {
+        int rom_rc = output_asm
+                         ? rom8086_assemble(output_asm, bin_name)
+                         : platform_build_from_asm(asm_code, asm_len, PLAT_BUILD_ROM_BIN, bin_name);
+        if (rom_rc != 0) {
             fprintf(stderr, "error: ROM assembly failed\n");
             path_failure_hint(bin_name);
             return 1;
@@ -1787,22 +1799,27 @@ int main(int argc, char **argv) {
         if (g_verbose)
             printf("ROM image: %s\n", bin_name);
     } else if (format_kex) {
-        char obj_file[MAIN_PATH_MAX];
         const char *out = output_exe ? output_exe : default_kex;
-        int n = snprintf(obj_file, sizeof(obj_file), "%s.matum-%d.obj", out, platform_pid());
-        if (n < 0 || (size_t)n >= sizeof(obj_file)) {
-            diag_error(output_exe ? "-o" : input_file, 0, 0,
-                       "KEX object file path is too long (%zu bytes, limit %zu bytes)",
-                       (size_t)(n < 0 ? 0 : n), sizeof(obj_file) - 1);
-            return 1;
+        int link_result;
+        if (output_asm) {
+            char obj_file[MAIN_PATH_MAX];
+            int n = snprintf(obj_file, sizeof(obj_file), "%s.matum-%d.obj", out, platform_pid());
+            if (n < 0 || (size_t)n >= sizeof(obj_file)) {
+                diag_error(output_exe ? "-o" : input_file, 0, 0,
+                           "KEX object file path is too long (%zu bytes, limit %zu bytes)",
+                           (size_t)(n < 0 ? 0 : n), sizeof(obj_file) - 1);
+                return 1;
+            }
+            if (platform_assemble_win64_tatum(output_asm, obj_file) != 0) {
+                fprintf(stderr, "error: freestanding assembly failed\n");
+                path_failure_hint(obj_file);
+                return 1;
+            }
+            link_result = platform_link_static_kex(obj_file, out);
+            remove(obj_file);
+        } else {
+            link_result = platform_build_from_asm(asm_code, asm_len, PLAT_BUILD_KEX, out);
         }
-        if (platform_assemble_win64_tatum(output_asm, obj_file) != 0) {
-            fprintf(stderr, "error: freestanding assembly failed\n");
-            path_failure_hint(obj_file);
-            return 1;
-        }
-        int link_result = platform_link_static_kex(obj_file, out);
-        remove(obj_file);
         if (link_result != 0) {
             fprintf(stderr, "error: Tatum static KEX link failed (exit code %d)\n", link_result);
             path_failure_hint(out);
@@ -1810,8 +1827,14 @@ int main(int argc, char **argv) {
         }
     } else if (target_freestanding) {
         const char *obj_name = output_exe ? output_exe : default_obj_file;
-        if ((win64_tatum ? platform_assemble_win64_tatum(output_asm, obj_name)
-                         : platform_assemble_freestanding(output_asm, obj_name)) != 0) {
+        int obj_rc;
+        if (output_asm)
+            obj_rc = win64_tatum ? platform_assemble_win64_tatum(output_asm, obj_name)
+                                 : platform_assemble_freestanding(output_asm, obj_name);
+        else
+            obj_rc = platform_build_from_asm(
+                asm_code, asm_len, win64_tatum ? PLAT_BUILD_OBJ_WIN64 : PLAT_BUILD_OBJ, obj_name);
+        if (obj_rc != 0) {
             fprintf(stderr, "error: freestanding assembly failed\n");
             path_failure_hint(obj_name);
             return 1;
@@ -1820,7 +1843,8 @@ int main(int argc, char **argv) {
             printf("Freestanding object: %s\n", obj_name);
     } else {
         const char *exe_name = output_exe ? output_exe : default_exe_file;
-        int ret = platform_assemble_link(output_asm, exe_name);
+        int ret = output_asm ? platform_assemble_link(output_asm, exe_name)
+                             : platform_build_from_asm(asm_code, asm_len, PLAT_BUILD_EXE, exe_name);
 
         if (ret != 0) {
             fprintf(stderr, "error: compilation failed (exit code %d)\n", ret);

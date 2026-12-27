@@ -1,6 +1,8 @@
 #ifndef ROM8086_H
 #define ROM8086_H
 
+#include <stddef.h>
+
 /*
  * 16 位 8086 ROM 目标的平台层（ADR-0014）。
  *
@@ -14,5 +16,9 @@
  * 都找不到时输出 `error: nasm not found ...` 并返回 -1。
  */
 int rom8086_assemble(const char *asm_file, const char *bin_file);
+
+/* ADR-0052 / TC-0174：用内存中的汇编文本构建 ROM 镜像（驱动不再把过渡汇编写在
+ * 源文件旁）。文本落平台层自己的临时文件，成败都在返回前删除。成功返回 0。 */
+int rom8086_build_from_asm(const char *asm_code, size_t asm_len, const char *bin_file);
 
 #endif /* ROM8086_H */

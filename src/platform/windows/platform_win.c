@@ -8,6 +8,7 @@
 #include <windows.h>
 
 #include "../platform.h"
+#include "../rom8086/rom8086.h"
 #include "win_masm.h"
 
 #define PLAT_PATH_MAX 2048
@@ -18,6 +19,13 @@ int platform_assemble_link(const char *asm_file, const char *exe_name) {
 
 int platform_assemble_link_many(const char **asm_files, int asm_count, const char *exe_name) {
     return masm_assemble_link_many(asm_files, asm_count, exe_name);
+}
+
+int platform_build_from_asm(const char *asm_code, size_t asm_len, PlatformBuildKind kind,
+                            const char *out_path) {
+    if (kind == PLAT_BUILD_ROM_BIN)
+        return rom8086_build_from_asm(asm_code, asm_len, out_path);
+    return masm_build_from_asm(asm_code, asm_len, kind, out_path);
 }
 
 int platform_link_static_kex(const char *obj_file, const char *out_file) {
@@ -32,8 +40,7 @@ int platform_assemble_freestanding(const char *asm_file, const char *out_file) {
     return masm_assemble_freestanding(asm_file, out_file);
 }
 
-int platform_default_exe_name(const char *input_file, char *out, size_t out_cap,
-                              size_t *needed) {
+int platform_default_exe_name(const char *input_file, char *out, size_t out_cap, size_t *needed) {
     const char *basename = strrchr(input_file, '/');
     const char *bs2 = strrchr(input_file, '\\');
     if (!basename || (bs2 && bs2 > basename))
@@ -55,21 +62,13 @@ int platform_default_exe_name(const char *input_file, char *out, size_t out_cap,
     return 1;
 }
 
-CodegenTarget platform_codegen_target(void) {
-    return CODEGEN_MASM;
-}
+CodegenTarget platform_codegen_target(void) { return CODEGEN_MASM; }
 
-const char *platform_asm_ext(void) {
-    return ".asm";
-}
+const char *platform_asm_ext(void) { return ".asm"; }
 
-const char *platform_stdio_file(void) {
-    return "stdio_win.mtm";
-}
+const char *platform_stdio_file(void) { return "stdio_win.mtm"; }
 
-char platform_path_list_separator(void) {
-    return ';';
-}
+char platform_path_list_separator(void) { return ';'; }
 
 int platform_is_abs_path(const char *path) {
     if (!path || !*path)
@@ -85,9 +84,7 @@ int platform_canonicalize_path(const char *path, char *out, size_t out_size) {
     return _fullpath(out, path, out_size) != NULL;
 }
 
-char *platform_getcwd(char *buf, size_t size) {
-    return _getcwd(buf, (int)size);
-}
+char *platform_getcwd(char *buf, size_t size) { return _getcwd(buf, (int)size); }
 
 int platform_path_kind(const char *path) {
     if (!path || !*path)
@@ -279,13 +276,9 @@ int platform_list_dir(const char *abs_dir, PlatformDirFn cb, void *ctx) {
     return ok;
 }
 
-int platform_pid(void) {
-    return (int)_getpid();
-}
+int platform_pid(void) { return (int)_getpid(); }
 
-void platform_sleep_ms(int ms) {
-    Sleep((DWORD)ms);
-}
+void platform_sleep_ms(int ms) { Sleep((DWORD)ms); }
 
 const char *platform_find_git(char *scratch, size_t cap) {
     const char *env = getenv("MATUM_GIT");
@@ -314,8 +307,7 @@ const char *platform_find_git(char *scratch, size_t cap) {
     return "git";
 }
 
-static void append_capture(char *out, size_t outcap, size_t *total,
-                           const char *buf, size_t n) {
+static void append_capture(char *out, size_t outcap, size_t *total, const char *buf, size_t n) {
     if (*total + n >= outcap) {
         if (*total < outcap - 1) {
             size_t avail = outcap - 1 - *total;
@@ -328,8 +320,8 @@ static void append_capture(char *out, size_t outcap, size_t *total,
     }
 }
 
-int platform_run_capture(const char *cwd, const char *const argv[],
-                         char *out, size_t outcap, int timeout_ms) {
+int platform_run_capture(const char *cwd, const char *const argv[], char *out, size_t outcap,
+                         int timeout_ms) {
     if (outcap == 0)
         return -1;
     out[0] = '\0';
@@ -420,8 +412,8 @@ int platform_run_capture(const char *cwd, const char *const argv[],
 
     PROCESS_INFORMATION pi;
     memset(&pi, 0, sizeof(pi));
-    BOOL ok = CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, CREATE_NO_WINDOW,
-                             NULL, cwd, &si, &pi);
+    BOOL ok =
+        CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, cwd, &si, &pi);
     CloseHandle(in_read);
     CloseHandle(out_write);
     if (!ok) {

@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 175 张：Confirmed 22、Done 129、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 175 张：Confirmed 21、Done 130、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
-### Confirmed（22）
+### Confirmed（21）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -30,10 +30,9 @@
 | TC-0136 | SemVer 比较器与版本范围表达式解析（ADR-0042 D1/D2） | L2 | 2026-12-24 | [TC-0136-semver-comparator-and-range-parse.md](TC-0136-semver-comparator-and-range-parse.md) |
 | TC-0139 | --fetch 与 --verify-lock 依赖闭包 | L2 | 2026-12-25 | [TC-0139-fetch-verify-closure.md](TC-0139-fetch-verify-closure.md) |
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
-| TC-0174 | 修复 BUG-071：C11 驱动在产出非汇编目标时把汇编中间文件留在源文件旁 | L2 | 2026-12-27 | [TC-0174-bug071-c11-intermediate-asm-cleanup.md](TC-0174-bug071-c11-intermediate-asm-cleanup.md) |
 | TC-0175 | 修复 BUG-072：tests/compiler_pkg 两处固定点比对是空断言 | L1 | 2026-12-27 | [TC-0175-bug072-vacuous-fixed-point-asserts.md](TC-0175-bug072-vacuous-fixed-point-asserts.md) |
 
-### Done（129）
+### Done（130）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -166,6 +165,7 @@
 | TC-0171 | 修复 BUG-069：L2 跨调用暂存改为 16 字节相位槽 | L2 | 2026-12-26 | [TC-0171-bug069-l2-stack-phase.md](TC-0171-bug069-l2-stack-phase.md) |
 | TC-0172 | 落地 ADR-0051：panic 与 #[panic_handler]（S1 属性面 → S2 运行期 → S3 目标边界） | L2 | 2026-12-26 | [TC-0172-panic-and-panic-handler.md](TC-0172-panic-and-panic-handler.md) |
 | TC-0173 | 修复 BUG-070：C11 manifest 多单元包下跨单元的 #[panic_handler] 对其它单元不可见 | L1 | 2026-12-27 | [TC-0173-bug070-manifest-panic-handler.md](TC-0173-bug070-manifest-panic-handler.md) |
+| TC-0174 | 修复 BUG-071：C11 驱动在产出非汇编目标时把汇编中间文件留在源文件旁 | L2 | 2026-12-27 | [TC-0174-bug071-c11-intermediate-asm-cleanup.md](TC-0174-bug071-c11-intermediate-asm-cleanup.md) |
 
 ### Completed（2）
 

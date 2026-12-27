@@ -305,21 +305,27 @@ def case_smoke(report, nasm, bochs, workdir):
 
 
 def compile_rom(compiler, nasm, src_name, workdir):
-    """把用例复制到工作目录后编译，返回 (exit, 合并输出, asm 路径, bin 路径)。"""
+    """把用例复制到工作目录后编译，返回 (exit, 合并输出, asm 路径, bin 路径)。
+
+    TC-0174 / ADR-0052：默认编译不再在源文件旁留下过渡 `.asm`，因此这里用
+    显式 `-c <asm> -o <bin>`——两者都是调用方要的产物，按既有路径写出并保留。"""
     src = os.path.join(HERE, src_name)
     stem = os.path.splitext(src_name)[0]
     work_src = os.path.join(workdir, src_name)
     shutil.copyfile(src, work_src)
+    asm_path = os.path.join(workdir, stem + ".asm")
+    bin_path = os.path.join(workdir, stem + ".bin")
 
     env = dict(os.environ)
     env["MATUM_NASM"] = nasm
-    proc = subprocess.run([compiler, "--target=8086-rom", work_src],
+    proc = subprocess.run([compiler, "--target=8086-rom", "-c", asm_path, "-o", bin_path,
+                           work_src],
                           capture_output=True, text=True, env=env, cwd=workdir,
                           **hidden_console())
     return (proc.returncode,
             (proc.stdout or "") + (proc.stderr or ""),
-            os.path.join(workdir, stem + ".asm"),
-            os.path.join(workdir, stem + ".bin"),
+            asm_path,
+            bin_path,
             work_src)
 
 

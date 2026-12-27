@@ -1,7 +1,7 @@
 ---
 title: 汇编中间文件由平台层统一管理
 adr_id: ADR-0052
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -136,6 +136,23 @@ A2 与 B 都能让 `tests/` 不再变脏，但都把汇编留在另一套所有�
 - 再次增减 `platform.h` 的构建接口时，复审决策 3 的表述。
 - Linux 宿主上首次实跑本路径（无论通过或失败）后，复审「未验证面」的登记。
 - 出现需要保留失败现场汇编的用户需求时（例如 `--save-temps` 类开关），复审决策 4。
+
+## 实施记录（TC-0174，2026-12-27）
+
+- **枚举扩一个值**：决策 3 的 `PlatformBuildKind` 落地为 `PLAT_BUILD_EXE` / `PLAT_BUILD_OBJ` /
+  `PLAT_BUILD_OBJ_WIN64` / `PLAT_BUILD_KEX` / `PLAT_BUILD_ROM_BIN`。新增的 `PLAT_BUILD_OBJ_WIN64`
+  只用来承接驱动既有的 `--object-format=win64` / `--user-program` 判定（Tatum 语法 + Win64 ABI，
+  `tatum --syntax=tatum -f win64` 为裸机对象）；裸机 `.obj` 的语法与工具链选择仍需一个通道表达，
+  单一 `PLAT_BUILD_OBJ` 无法区分 MASM 语法与 Tatum 语法，故按「命名/结构可微调、语义不变」在枚举里显式化，
+  没有新增函数，也没有改变四种目标的语义。
+- **ROM 中间文件的位置**：8086-rom 不产生 `.obj` 与批处理，`rom8086_build_from_asm` 把汇编文本写成
+  输出镜像旁的 `.matum-<pid>-<tick>.asm`，nasm 成败都在返回前删除（与其余目标的 `remove_work_dir` 义务一致）。
+- **驱动侧边界**：显式 `-c <asm>` 与目标输出并给时仍走既有文件接口（`platform_assemble_link` 等），
+  `-S`（含默认派生）与 `--manifest` 不变；只有无 `-c` 的非 `-S` 模式把文本交给 `platform_build_from_asm`。
+- **未验证面**：Linux 后端实现（`linux_build_from_asm` / `platform_linux.c` 分派）已随本卡落地，本机
+  Windows 宿主未实跑，登记在 `docs/plan/status.md` §2。
+- **实测附带发现**：L2 驱动在 `--target=x64-freestanding` / `--target=8086-rom` 的 `-o` 模式下仍把过渡
+  `.asm` 写在输入源文件旁，与本 ADR 决策 5「两个前端留下的文件一致」不符，已登记 `BUG-073`（`Open`，待开卡）。
 
 ## 关联
 
