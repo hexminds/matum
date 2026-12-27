@@ -1,11 +1,16 @@
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(root, "tests", "scripts"))
+import test_runner as tr  # noqa: E402
+
+CAPS = tr.get_host_caps()
 COMPILER = os.environ.get("MATUM_COMPILER", "")
 if not COMPILER:
     COMPILER = os.path.join(root, "build", "matumc.exe")
@@ -70,7 +75,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
             asm_txt = f.read()
     forbidden = ["matum_start", "ExitProcess", "GetProcessHeap", "HeapAlloc", "GetStdHandle", "WriteFile"]
     leaks = [sym for sym in forbidden if sym in asm_txt]
-    ok = (rc == 0) and ("PUBLIC kernel_main" in asm_txt) and ("kernel_main" in asm_txt) and (len(leaks) == 0)
+    ok = (rc == 0) and tr.asm_has_public(asm_txt, "kernel_main") and ("kernel_main" in asm_txt) and (len(leaks) == 0)
     record(
         "freestanding/asm_no_win32_glue",
         "freestanding",
@@ -87,16 +92,32 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     k_obj = os.path.join(tmp, "kernel_min.obj")
     cmd = [COMPILER, "--target=x64-freestanding", "-c", k_asm, "-o", k_obj, k_src]
     rc, out, dur = run_cmd(cmd)
+    # 对象格式按宿主能力断言：COFF64 校验 0x8664 魔数；Mach-O 64 校验
+    # 魔数 0xfeedfacf + cputype x86_64(0x01000007) + filetype MH_OBJECT(1)。
+    obj_fmt = CAPS["object_format"]
     magic_ok = False
+    hdr_actual = f"magic_ok={magic_ok}"
     if os.path.exists(k_obj) and os.path.getsize(k_obj) >= 20:
         with open(k_obj, "rb") as f:
-            hdr = f.read(2)
-            magic_ok = (hdr == b"\x64\x86")
+            hdr = f.read(20)
+        if obj_fmt == "coff64":
+            magic_ok = (hdr[:2] == b"\x64\x86")
+            hdr_actual = f"magic_ok={magic_ok}"
+        else:
+            magic, cputype, _cpusub, filetype = struct.unpack_from("<IIII", hdr, 0)
+            magic_ok = (magic == 0xfeedfacf and cputype == 0x01000007 and filetype == 1)
+            hdr_actual = (f"magic=0x{magic:08x}, cputype=0x{cputype:08x}, "
+                          f"filetype={filetype}, magic_ok={magic_ok}")
+    if obj_fmt == "coff64":
+        obj_expect = "exit=0, COFF64 magic 0x8664"
+    else:
+        obj_expect = ("exit=0, Mach-O 64-bit object magic 0xfeedfacf, "
+                      "cputype 0x01000007, filetype 1 (MH_OBJECT)")
     record(
         "freestanding/tatum_coff64_obj",
         "freestanding",
-        "exit=0, COFF64 magic 0x8664",
-        f"exit={rc}, magic_ok={magic_ok}",
+        obj_expect,
+        f"exit={rc}, {hdr_actual}",
         (rc == 0 and magic_ok),
         dur,
         k_src,
@@ -115,7 +136,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     if os.path.exists(c_asm):
         with open(c_asm, "r", encoding="utf-8", errors="replace") as f:
             c_txt = f.read()
-    ok = (rc == 0) and ("PUBLIC os_entry" in c_txt) and ("matum_start" not in c_txt)
+    ok = (rc == 0) and tr.asm_has_public(c_txt, "os_entry") and ("matum_start" not in c_txt)
     record(
         "freestanding/custom_entry",
         "freestanding",
@@ -163,7 +184,8 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
             "    asm { cli; hlt }\n"
             "}\n"
             "unsafe function pic_eoi(): void {\n"
-            "    asm { mov dx, 20h; mov al, 20h; out dx, al }\n"
+            # 十进制 32（== 0x20）两方言（MASM 与 Tatum）都接受；`20h` 仅在 MASM 方言合法。
+            "    asm { mov dx, 32; mov al, 32; out dx, al }\n"
             "}\n"
             "function kernel_main(): void {\n"
             "    pic_eoi();\n"
@@ -252,9 +274,9 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     glue = [s for s in ["GetProcessHeap", "HeapAlloc", "HeapFree", "ExitProcess"]
             if s in hh_txt]
     ok = ((rc == 0)
-          and ("PUBLIC malloc" in hh_txt)
-          and ("PUBLIC realloc" in hh_txt)
-          and ("PUBLIC free" in hh_txt)
+          and tr.asm_has_public(hh_txt, "malloc")
+          and tr.asm_has_public(hh_txt, "realloc")
+          and tr.asm_has_public(hh_txt, "free")
           and ("call malloc" in hh_txt)
           and ("call realloc" in hh_txt)
           and ("call free" in hh_txt)
@@ -342,9 +364,9 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         with open(cm_asm, "r", encoding="utf-8", errors="replace") as f:
             cm_txt = f.read()
     heap_refs = [sym for sym in ("malloc", "realloc", "free") if sym in cm_txt]
-    has_core_bytes = "EXTERN memcpy:PROC" in cm_txt
+    has_core_bytes = tr.asm_has_extern_fn(cm_txt, "memcpy")
     ok = ((rc == 0)
-          and ("PUBLIC kernel_main" in cm_txt)
+          and tr.asm_has_public(cm_txt, "kernel_main")
           and has_core_bytes
           and (len(heap_refs) == 0))
     record(
@@ -391,12 +413,12 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     if os.path.exists(layer_pos_asm):
         with open(layer_pos_asm, "r", encoding="utf-8", errors="replace") as f:
             pos_txt = f.read()
-    ok = (rc == 0) and ("PUBLIC kernel_main" in pos_txt)
+    ok = (rc == 0) and tr.asm_has_public(pos_txt, "kernel_main")
     record(
         "freestanding/core_alloc_layers_allowed",
         "freestanding",
         "exit=0, core.memory + alloc.heap allowed, PUBLIC kernel_main",
-        f"exit={rc}, has_main={'PUBLIC kernel_main' in pos_txt}",
+        f"exit={rc}, has_main={tr.asm_has_public(pos_txt, 'kernel_main')}",
         ok,
         dur,
         layer_pos_src,
@@ -697,7 +719,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
                         "core_memory__cstr_to_str_unchecked",
                         "core_memory__cstr_from_bytes_with_nul",
                         "core_memory__str_to_cstr_buf"]
-        ok = (rc == 0 and "PUBLIC kernel_main" in utf8_text
+        ok = (rc == 0 and tr.asm_has_public(utf8_text, "kernel_main")
               and "core_memory__utf8_decode_next" in utf8_text
               and "core_memory__str_slice_checked" in utf8_text
               and all(sym in utf8_text for sym in cstr_symbols)

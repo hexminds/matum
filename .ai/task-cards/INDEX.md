@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 191 张：Confirmed 21、Done 146、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 193 张：Confirmed 21、Done 147、Completed 2、Draft 1、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（146）
+### Done（147）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -182,6 +182,7 @@
 | TC-0189 | MAC-09 内联汇编 Tatum 渲染与包接口/路径上限诊断修复 | L2 | 2026-12-28 | [TC-0189-mac09-inline-asm-tatum-outpath.md](TC-0189-mac09-inline-asm-tatum-outpath.md) |
 | TC-0190 | MAC-03 测试宿主能力查询层与 meta.json 约定 | L2 | 2026-12-28 | [TC-0190-mac03-host-capabilities.md](TC-0190-mac03-host-capabilities.md) |
 | TC-0191 | MAC-05 Bochs 配置方言探测与 git 工具缺失错误映射 | L1 | 2026-12-28 | [TC-0191-mac05-bochs-caps-git-missing.md](TC-0191-mac05-bochs-caps-git-missing.md) |
+| TC-0192 | MAC-04 freestanding/extern_let/x64_os 夹具按宿主目标平台化 | L2 | 2026-12-28 | [TC-0192-mac04-fixture-platformization.md](TC-0192-mac04-fixture-platformization.md) |
 
 ### Completed（2）
 
@@ -189,6 +190,12 @@
 | --- | --- | --- | --- | --- |
 | TC-0015 | 内联汇编改用 tatum 语法子集（T-14） | L2 | 2026-11-17T18:40:00+08:00 | [TC-0015-inline-asm-tatum.md](TC-0015-inline-asm-tatum.md) |
 | TC-0091 | 用 tatum TC-378 原生 iretq 替换 isr.asm 硬编码 | L1 | 2026-12-17 | [TC-0091-isr-native-iretq.md](TC-0091-isr-native-iretq.md) |
+
+### Draft（1）
+
+| Card | Title | Level | Created | Location |
+| --- | --- | --- | --- | --- |
+| TC-0193 | MAC-04b abi/os_primitives/defer/stack_phase/sys_exec/multimod 夹具按宿主目标平台化（二组） | L2 | 2026-12-28 | [TC-0193-mac04b-fixtures-platformization-2.md](TC-0193-mac04b-fixtures-platformization-2.md) |
 
 ### Abandoned（1）
 

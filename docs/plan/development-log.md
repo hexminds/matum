@@ -1,7 +1,7 @@
 ---
 title: Matum 历史实测与演进归档日志
 doc_id: DEV-LOG
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-28
@@ -20,6 +20,12 @@ source_of_truth: false
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+（归档自 `status.md`，原定稿于 2026-12-28；版本快照）
+
+- **MAC-07 / TC-0187 Darwin 代码生成目标与运行时（Mach-O 端到端）**（2026-12-27，新增 `CODEGEN_DARWIN`、`backend_darwin`（`src/backend/backend_gas.c` 内复用 Tatum 语法/SysV 发射器、仅覆盖 Darwin OS 边界）、`src/lib/stdio_darwin.mtm`，`platform_macos.c` 切换：`platform_codegen_target()`→`CODEGEN_DARWIN`、`platform_stdio_file()`→`stdio_darwin.mtm`）：Darwin 系统调用按 `0x2000000+n`、CF 置位且 `rax=errno`，边界转回既有约定（`open` 失败→`-1`、`close` 0/1、`read/write` 失败负 errno）；`x64_ir.c` 增 Darwin `IRI_FILE_OPEN/CLOSE/READ/WRITE`、`emit_trap`/`emit_panic_default` 退出与写号、`normalize_gas_to_tatum` 覆盖 Darwin、`save_rdx` 改按 `default_abi->is_sysv`；`codegen.c` Darwin 默认 SysV；`inline_asm.c` `rip +` 扩到 Darwin；`tests/modules/test.py` `expected_stdlib` 增 `stdio_darwin.mtm`。实测发现并存档：① Darwin 进程入口 `rsp&15==8`（Linux 为 0），`darwin_code_header` 在 `call main` 前加 `and rsp, -16`，修后 `layout` **13/13**；② `tatum-link` 在 Mach-O 含非空 `.bss` 时 `__LINKEDIT.vmaddr` 与 `__DATA` 重叠（源码 `tatum/src/link/link_macho_out.c:408` 用 `data_filesize` 而非 `data_vmsize`），产物被 SIGKILL（exit 137）；`backend_darwin` 以 `darwin_bss_section()` 暂把 BSS 并入 `.data` 规避并已发 `tatum/.ai/inbox/MATUM-TC0187-tatum-macho-bss-linkedit-overlap.md` 交接单（RISK-28）；③ `CreateProcessA` 因 Darwin raw `fork(2)` 返回 `ENOSYS(78)`、raw `posix_spawn(244)` 无法按 libc 签名工作而以失败桩占位（`sys_exec` 如实失败，归 MAC-08）。偏离项：经用户确认扩白名单在 `src/ir/irgen.c` 的 `lower_field_access` 补 1 处结构体字段地址 `struct_name` 传播（BUG-075，修 `sum_point(box.p)` 在 SysV 下按 4 字节传参得 12 而非 71），`datatypes` 由 45/46 转 **46/46**。验证：Debug/Release 构建成功；`HelloWorld.mtm` 产出 `Mach-O 64-bit executable x86_64`、运行输出 `Hello, World!`、exit 0；全量 46 套件 **668 PASS / 79 FAIL**（747 例，Wall 164.3s，较 MAC-06 基线 477/270；31 全绿 / 15 部分或零通过；79 条归因见 §2.1）；字节级对照：临时 `MATUM_FORCE_GAS` 开关（验证后回滚未入库）对 7 份样例 `-S` 与改前 `/tmp/mac07_before/` 逐字节一致（`cmp` 全等）；文档门禁五项全绿（`verify.py --docs-only` 因工作区含代码改动按设计拒绝，已记录原文）。**未验证面**：Windows/Linux 未在本机构建/运行（以 Linux GAS 7 样例字节对照与代码审查替代）；`CreateProcessA` 归 MAC-08；夹具平台化与内联汇编/路径上限/L2 归 MAC-03/04/05/09/10/11。
+
+- **MAC-06 / TC-0186 macOS 平台层骨架与 CMake APPLE 分支**（2026-12-27，新增 `src/platform/macos/`；Windows/Linux 分支未改）：`platform_macos.c`/`macos_asm.c`/`macos_asm.h` 实现 `platform.h` 全部 25 个契约（`tatum --syntax=tatum -f macho64` + `tatum-link -e _start`，无扩展名产物，`mkdtemp` 私有临时目录全路径清理）；`CMakeLists.txt` 增加 `elseif(APPLE)` 与 APPLE `_DARWIN_C_SOURCE`。实测：Debug/Release 重建产出 Mach-O `matumc`、`--help` exit 0、25 个 `platform_*` 符号全定义且无未解析、8 个既有全绿套件回归 171/171；`HelloWorld` 已按 `macho64` 汇编链接成 Mach-O 且临时目录无残留，运行仍因 Darwin 运行时/代码生成未落地而失败（属 `MAC-07`）。§2.1 基线已刷新。
 
 （归档自 `status.md`，原定稿于 2026-12-28；版本快照）
 

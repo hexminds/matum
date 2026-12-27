@@ -14,6 +14,9 @@ SUITE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 sys.path.insert(0, os.path.join(ROOT, "tests", "scripts"))
 import bochs_caps  # noqa: E402
+import test_runner as tr  # noqa: E402
+
+HOST_CAPS = tr.get_host_caps()
 
 COMPILER = os.environ.get("MATUM_COMPILER", "")
 if not COMPILER:
@@ -127,7 +130,7 @@ if not TATUM or not TATUM_LINK or not BOCHS:
     print("MATUM_TEST_JSON:" + json.dumps({"Passed": 0, "Failed": 0, "Total": 0, "Results": []}))
     sys.exit(0)
 
-bochs_dir = os.path.dirname(BOCHS)
+bochs_dir = bochs_caps.get_bochs_rom_dir(BOCHS)
 bios_rom = os.path.join(bochs_dir, "BIOS-bochs-latest")
 vga_rom = os.path.join(bochs_dir, "VGABIOS-lgpl-latest.bin")
 if not os.path.isfile(vga_rom):
@@ -297,7 +300,15 @@ def run_group(compiler, prefix):
         rc1, out1, d1 = run_tool([TATUM, "--syntax=nasm", "-f", "bin", "-o", mbr_bin, os.path.join(SUITE_DIR, "boot", "mbr.asm")])
         rc2, out2, d2 = run_tool([TATUM, "--syntax=nasm", "-f", "bin", "-o", ldr_bin, os.path.join(SUITE_DIR, "boot", "loader.asm")])
         rc3, out3, d3 = run_tool([TATUM, "--syntax=nasm", "-f", "win64", "-o", isr_obj, os.path.join(SUITE_DIR, "kernel", "isr.asm")])
-        rc4, out4, d4 = run_tool([compiler, "--target=x64-freestanding", "--entry", "kernel_main", "-c", krn_asm, "-o", krn_obj, os.path.join(SUITE_DIR, "kernel", "kernel.mtm")])
+        # 内核需与 `tatum --syntax=nasm -f win64` 的 isr.obj 链接并被 PE64 引导器加载：
+        # 非 COFF 宿主（如 macOS Mach-O 默认）显式追加 --object-format=win64，
+        # 产出 COFF64 + Win64 ABI；Windows 宿主命令与改前逐字一致。
+        kernel_cmd = [compiler, "--target=x64-freestanding"]
+        if HOST_CAPS["object_format"] != "coff64":
+            kernel_cmd.append("--object-format=win64")
+        kernel_cmd += ["--entry", "kernel_main", "-c", krn_asm, "-o", krn_obj,
+                       os.path.join(SUITE_DIR, "kernel", "kernel.mtm")]
+        rc4, out4, d4 = run_tool(kernel_cmd)
         rc5, out5, d5 = run_tool([TATUM_LINK, "--image-base", "0x100000", "-e", "kernel_main", "-o", krn_exe, krn_obj, isr_obj])
 
         build_ok = (rc1 == 0 and rc2 == 0 and rc3 == 0 and rc4 == 0 and rc5 == 0 and os.path.isfile(krn_exe))

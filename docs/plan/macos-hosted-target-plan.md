@@ -1,10 +1,10 @@
 ---
 title: macOS 一等宿主目标开发计划（路线 A）
 doc_id: MACOS_HOSTED_PLAN
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-28
 source_of_truth: false
 ---
 
@@ -67,7 +67,7 @@ source_of_truth: false
 | --- | --- | --- | --- |
 | 非 Windows 复用 Linux 平台层 | `basics`/`arrays`/`abi`/`bootstrap`/`limits` 等约 30 个「编译后执行」套件 | `CMakeLists.txt` 的 `else()` 分支把 `src/platform/linux/` 编进 macOS 产物；`platform_codegen_target()` 返回 `CODEGEN_GAS`，入口与 I/O 全是 Linux syscall，产物为 ELF64，macOS 报 `Exec format error` | MAC-06、MAC-07 |
 | 包构建缺少 POSIX 垫片 | `compiler_pkg` 首条构建失败并连带后续用例 | `--manifest compiler/matum.toml` 链接报 `tatum-link: error[LK005]: undefined symbol 'SetEnvironmentVariableA'`：`backend_gas.c` 的 Win32 兼容垫片表缺少该符号，且整组垫片按 Linux 实现 | MAC-08 |
-| 夹具按 Windows 目标写死 | `freestanding`、`extern_let`、`x64_os` | 断言期望 COFF64 魔数 `0x8664` 与 `PUBLIC` 符号；`extern_let` 固定 `tatum --syntax=masm -f win64`；`x64_os` 的 `isr.obj` 固定 COFF，与宿主产出的对象混链报 `LK013 cannot mix COFF, ELF, Mach-O` | MAC-03、MAC-04 |
+| 夹具按 Windows 目标写死 | `freestanding`、`extern_let`、`x64_os`；`abi`、`os_primitives`、`defer`、`stack_phase`、`sys_exec`、`multimod` | 断言期望 COFF64 魔数 `0x8664` 与 `PUBLIC` 符号；`extern_let` 固定 `tatum --syntax=masm -f win64`；`x64_os` 的 `isr.obj` 固定 COFF，与宿主产出的对象混链报 `LK013 cannot mix COFF, ELF, Mach-O`；其余六套件断言 MASM 形态/写死 Win64 首参寄存器/`cmd /c`/`.asm` 中间名或超 Mach-O 节名上限（`OB003`） | MAC-03、MAC-04、MAC-04b |
 | 外部仿真器配置方言 | `rom8086` 的 8 条 Bochs 执行用例 | 本机 Bochs 2.7 不识别 `port_e9_hack: enabled=1, all_rings=1`（`wrong # args`），配置生成不探测能力 | MAC-05 |
 | 真实实现缺陷（跨平台） | `asm` 的 2 条内联汇编用例 | Tatum 语法输出下内联汇编报 `error[AS012]: undefined symbol 'rip'` 与 `error[AS103]: operand 2 of 'lea' must be a memory operand`（Windows MASM 路径不触发） | MAC-09 |
 | 真实实现缺陷（诊断） | `outpath` 的 3 条 | 包接口 `-c/-o` 超长路径诊断打印错误上限值；默认 `.asm` 路径长度用例按 Windows 后缀长度构造输入，POSIX 后缀更短 | MAC-09 |
@@ -110,7 +110,8 @@ source_of_truth: false
 | MAC-01 | P0 | L2 | — | `ADR-0054`；`01-charter.md` 平台范围、`09-operations.md` 支持矩阵、`plan/status.md`、`plan/risks.md`、`00-index.md` | ADR-0054 `Accepted`；文档门禁双绿；charter 与 operations 对「macOS 是否支持」不再自相矛盾 |
 | MAC-02 | P0 | L0/L1 | — | 测试基线固化脚本/说明（不弱化用例）：本机执行全量并把失败清单按套件归类；建立 Windows 对照基线记录 | 未改任何用例；产出可复现的 macOS 失败清单与 Windows 基线命令说明（写入 `status.md`） |
 | MAC-03 | P1 | L2 | MAC-01 | `tests/scripts/test_runner.py`（宿主能力查询）、套件 `meta.json` 约定 | 宿主能力字段可被套件查询；Windows 全量结果与改前逐条一致；macOS 侧参数不再硬编码 `.exe`/`win64` |
-| MAC-04 | P1 | L2 | MAC-03 | `tests/freestanding/`、`tests/extern_let/`、`tests/x64_os/` 夹具 | 三套件按宿主目标断言（Windows 分支保留 COFF64/MASM 断言；macOS 分支断言 Mach-O 魔数 `0xfeedfacf`/节名/符号等价项），三者在 macOS 与 Windows 均全绿 |
+| MAC-04 | P1 | L2 | MAC-03 | `tests/freestanding/`、`tests/extern_let/`、`tests/x64_os/` 夹具（`TC-0192`） | 三套件按宿主目标断言（Windows 分支保留 COFF64/MASM 断言；macOS 分支断言 Mach-O 魔数 `0xfeedfacf`/节名/符号等价项），三者在 macOS 与 Windows 均全绿 |
+| MAC-04b | P1 | L2 | MAC-03 | `tests/abi/`、`tests/os_primitives/`、`tests/defer/`、`tests/stack_phase/`、`tests/sys_exec/`、`tests/multimod/` 夹具（`TC-0193`） | 六套件按宿主默认 ABI/对象格式/汇编方言/节名上限/`shell_argv` 参数化断言与夹具（Windows 字面不变，不增 `skip`）；Windows 保留原断言，macOS 分支用等价形态与精确宿主期望，六者在 macOS 与 Windows 均全绿 |
 | MAC-05 | P1 | L1 | MAC-03 | `tests/rom8086/` Bochs 配置生成与能力探测；`git` 工具发现错误映射实现 + `tests/git/` | Bochs 配置探测失败时回退到本机可解析的最小配置（禁用 `port_e9_hack` 的等价路径或跳过仅该项而用例仍有真实执行验证）；`MATUM_GIT` 不存在时错误文案与断言一致，两平台同判 |
 | MAC-06 | P2 | L2 | MAC-01 | `src/platform/macos/{platform_macos.c,macos_asm.c,macos_asm.h}` 骨架、`CMakeLists.txt` `APPLE` 分支、`tools/build.py` 产物路径 | macOS 构建产出 `build/debug/matumc`（Mach-O）；`platform_*` 全部符号链接通过；`--help` 可用；Windows/Linux 构建不回归；已定稿 Mach-O 符号前缀/入口/链接参数 |
 | MAC-07 | P2 | L2 | MAC-06 | `src/backend/` 目标描述与 `x64_ir.c`/`backend_gas.c` 的 Darwin 系统调用与入口退出；`src/lib/stdio_darwin.mtm` | `HelloWorld.mtm` 在 macOS 编出 Mach-O、运行输出正确文本且退出码正确；`asm` 以外的执行类套件逐个从 `Exec format error` 转为真实比对通过；`src/ir/` 平台名词检查（`tools/check_docs.py` 规则）无违规；Windows 生成汇编字节级对照不变 |
@@ -130,7 +131,8 @@ flowchart TD
     M01 --> M06["MAC-06 macOS 平台层骨架"]
     M01 --> M09["MAC-09 跨平台真实缺陷"]
     M02["MAC-02 基线固化"] --> M03
-    M03 --> M04["MAC-04 夹具平台化"]
+    M03 --> M04["MAC-04 夹具平台化（一组）"]
+    M03 --> M04B["MAC-04b 夹具平台化（二组）"]
     M03 --> M05["MAC-05 Bochs / git 诊断"]
     M06 --> M07["MAC-07 Darwin 运行时与代码生成"]
     M07 --> M08["MAC-08 Win32 垫片 Darwin 化"]
@@ -138,6 +140,7 @@ flowchart TD
     M08 --> M11["MAC-11 L2 驱动与固定点"]
     M10 --> M11
     M04 --> M12["MAC-12 冒烟与回归守卫"]
+    M04B --> M12
     M05 --> M12
     M09 --> M12
     M11 --> M12
@@ -160,6 +163,7 @@ flowchart TD
 
 - **MAC-03** 只做宿主能力探测与参数传递，不改任何断言；Windows 行为零变化。
 - **MAC-04** 处理 `freestanding`/`extern_let`/`x64_os`：为每个平台保留强度等价的断言（魔数/符号风格/链接参数由宿主决定），禁止用 `skip` 绕过。
+- **MAC-04b** 处理 `abi`/`os_primitives`/`defer`/`stack_phase`/`sys_exec`/`multimod`：同样按宿主默认 ABI/对象格式/汇编方言/节名上限与 `shell_argv` 参数化夹具与断言，Windows 字面不变，禁止用 `skip` 绕过（`TC-0193`）。
 - **MAC-05** 处理 `rom8086` 的 Bochs 配置方言与 `git` 错误映射；`git` 的错误文案映射若属实现缺口，修实现并补两平台共用断言。
 
 ### P2 macOS 平台层与运行时（核心）

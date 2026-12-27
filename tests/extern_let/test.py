@@ -9,6 +9,15 @@ import tempfile
 import time
 
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(root, "tests", "scripts"))
+import test_runner as tr  # noqa: E402
+
+CAPS = tr.get_host_caps()
+ASM_SYNTAX = CAPS["asm_syntax"]
+OBJ_FMT = CAPS["object_format"]
+HOST_IS_WINDOWS = CAPS["host_os"] == "windows"
+ASM_MODE_LABEL = ("--syntax=masm -f win64" if ASM_SYNTAX == "masm"
+                  else f"--syntax=tatum -f {OBJ_FMT}")
 COMPILER = os.environ.get("MATUM_COMPILER", "")
 if not COMPILER:
     COMPILER = os.path.join(root, "build", "matumc.exe")
@@ -116,8 +125,33 @@ def find_tatum(tmp):
     return ""
 
 
+def find_tatum_link():
+    env = os.environ.get("MATUM_TATUM_LINK", "")
+    if env and os.path.isfile(env):
+        return env
+    on_path = shutil.which("tatum-link.exe") or shutil.which("tatum-link")
+    if on_path:
+        return os.path.abspath(on_path)
+    parent = os.path.dirname(root)
+    for rel in [
+        ("tatum", "build", "release", "bin", "tatum-link"),
+        ("tatum", "build", "debug", "bin", "tatum-link"),
+        ("tatum", "build", "bin", "tatum-link"),
+        ("tatum", "build", "release", "bin", "tatum-link.exe"),
+        ("tatum", "build", "debug", "bin", "tatum-link.exe"),
+    ]:
+        p = os.path.join(parent, *rel)
+        if os.path.isfile(p):
+            return p
+    return ""
+
+
+TATUM_LINK = "" if HOST_IS_WINDOWS else find_tatum_link()
+
 # 外部汇编定义（真实链接符号、非 0 初值、链接脚本边界相邻字节）。
-EXT_ASM = """.data
+# Windows 宿主使用 MASM 语法（与改前逐字节一致）；POSIX/Tatum 宿主使用 Tatum 原生
+# 数据指令（`global <sym>` + `db/dw/dd/dq`），符号名与数值一一对应。
+EXT_ASM_MASM = """.data
 PUBLIC g_e_u8
 g_e_u8 DB 5
 PUBLIC g_e_u16
@@ -137,6 +171,27 @@ __linker_b DB 22
 PUBLIC g_e_pair
 g_e_pair DQ 111, 222
 END
+"""
+
+EXT_ASM_TATUM = """section .data
+global g_e_u8
+g_e_u8: db 5
+global g_e_u16
+g_e_u16: dw 1001
+global g_e_u32
+g_e_u32: dd 70000
+global g_e_u64
+g_e_u64: dq 1234567890123
+global g_e_i32
+g_e_i32: dd -77
+global g_e_arr4
+g_e_arr4: db 10, 20, 30, 40
+global __linker_a
+__linker_a: db 11
+global __linker_b
+__linker_b: db 22
+global g_e_pair
+g_e_pair: dq 111, 222
 """
 
 run_cases = [
@@ -164,13 +219,14 @@ run_cases = [
 
 
 def build_and_link_run(tmp, cname, src):
-    asm = os.path.join(tmp, cname + ".asm")
-    obj = os.path.join(tmp, cname + "_prog.obj")
-    ext_asm = os.path.join(tmp, "ext_defs.asm")
-    ext_obj = os.path.join(tmp, "ext_defs.obj")
-    exe = os.path.join(tmp, cname + ".exe")
+    asm = os.path.join(tmp, cname + CAPS["asm_ext"])
+    obj = os.path.join(tmp, cname + "_prog" + CAPS["obj_ext"])
+    ext_asm = os.path.join(tmp, "ext_defs" + CAPS["asm_ext"])
+    ext_obj = os.path.join(tmp, "ext_defs" + CAPS["obj_ext"])
+    exe = os.path.join(tmp, cname + CAPS["exe_ext"])
+    ext_text = EXT_ASM_MASM if ASM_SYNTAX == "masm" else EXT_ASM_TATUM
     with open(ext_asm, "w", encoding="ascii", newline="\n") as f:
-        f.write(EXT_ASM)
+        f.write(ext_text)
 
     cmd = [COMPILER, "--target=x64-freestanding", "-S", "-c", asm, src]
     rc, out, dur = run_cmd(cmd, cwd=tmp)
@@ -179,21 +235,42 @@ def build_and_link_run(tmp, cname, src):
     with open(asm, "r", encoding="utf-8", errors="replace") as f:
         asm_txt = f.read()
 
-    tcmd = [TATUM, "--syntax=masm", "-f", "win64", "-o", obj, asm]
+    if ASM_SYNTAX == "masm":
+        tcmd = [TATUM, "--syntax=masm", "-f", "win64", "-o", obj, asm]
+        tcmd_ext = [TATUM, "--syntax=masm", "-f", "win64", "-o", ext_obj, ext_asm]
+    else:
+        tcmd = [TATUM, "--syntax=tatum", "-f", OBJ_FMT, "-o", obj, asm]
+        tcmd_ext = [TATUM, "--syntax=tatum", "-f", OBJ_FMT, "-o", ext_obj, ext_asm]
     rc_a, out_a, _ = run_cmd(tcmd, cwd=tmp)
     if rc_a != 0:
         return False, rc_a, out + "\ntatum: " + out_a, dur, cmd, asm_txt
-    tcmd_ext = [TATUM, "--syntax=masm", "-f", "win64", "-o", ext_obj, ext_asm]
     rc_ea, out_ea, _ = run_cmd(tcmd_ext, cwd=tmp)
     if rc_ea != 0:
         return False, rc_ea, out + "\ntatum ext: " + out_ea, dur, cmd, asm_txt
-    lcmd = ["link", "/nologo", "/nodefaultlib", "/entry:kernel_main",
-            "/subsystem:console", "/out:" + exe, obj, ext_obj, "kernel32.lib"]
+    if HOST_IS_WINDOWS:
+        lcmd = ["link", "/nologo", "/nodefaultlib", "/entry:kernel_main",
+                "/subsystem:console", "/out:" + exe, obj, ext_obj, "kernel32.lib"]
+    else:
+        if not TATUM_LINK:
+            return (False, -1, out + "\ntatum-link: not found (set MATUM_TATUM_LINK)",
+                    dur, cmd, asm_txt)
+        lcmd = [TATUM_LINK, "-e", "kernel_main", "-o", exe, obj, ext_obj]
     rc_l, out_l, _ = run_cmd(lcmd, cwd=tmp)
     if rc_l != 0:
         return False, rc_l, out + "\nlink: " + out_l, dur, cmd + [" && "] + lcmd, asm_txt
     rc_r, out_r, _ = run_cmd([exe], cwd=tmp)
     return True, rc_r, out_r, dur, cmd, asm_txt
+
+
+def extern_contract_holds(asm_txt, spec):
+    """Evaluate one MASM-shaped contract needle (EXTERN/PUBLIC/plain) on host syntax."""
+    if spec.startswith("EXTERN "):
+        return tr.asm_has_extern(asm_txt, spec.split()[1].split(":")[0])
+    if spec == "EXTERN":
+        return re.search(r"(?m)^(EXTERN |extern )", asm_txt) is not None
+    if spec.startswith("PUBLIC "):
+        return tr.asm_has_public(asm_txt, spec.split()[1])
+    return spec in asm_txt
 
 
 with tempfile.TemporaryDirectory(dir=TMP_BASE) as probe_tmp:
@@ -213,7 +290,7 @@ if not TATUM:
     }
     print("MATUM_TEST_JSON:" + json.dumps(payload, ensure_ascii=False))
     sys.exit(1)
-print("  assembler: " + TATUM + " (--syntax=masm -f win64)")
+print("  assembler: " + TATUM + " (" + ASM_MODE_LABEL + ")")
 
 with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     for cname, want_asm, not_asm in run_cases:
@@ -222,12 +299,20 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         problems = []
         if not ok_compile or rc != 0:
             problems.append(f"run exit={rc} compile_or_run_out={norm(out)[:200]!r}")
-        for needle in want_asm:
-            if needle not in asm_txt:
-                problems.append(f"missing asm {needle!r}")
-        for needle in not_asm:
-            if needle in asm_txt:
-                problems.append(f"unexpected asm {needle!r}")
+        if ASM_SYNTAX == "masm":
+            for needle in want_asm:
+                if needle not in asm_txt:
+                    problems.append(f"missing asm {needle!r}")
+            for needle in not_asm:
+                if needle in asm_txt:
+                    problems.append(f"unexpected asm {needle!r}")
+        else:
+            for spec in want_asm:
+                if not extern_contract_holds(asm_txt, spec):
+                    problems.append(f"missing asm {spec!r} (host syntax {ASM_SYNTAX})")
+            for spec in not_asm:
+                if extern_contract_holds(asm_txt, spec):
+                    problems.append(f"unexpected asm {spec!r} (host syntax {ASM_SYNTAX})")
         # 同一 extern 符号 EXTERN 行只能出现一次（幂等去重 + 按需去重）
         if asm_txt:
             ext_lines = [ln.strip() for ln in asm_txt.splitlines()

@@ -75,6 +75,30 @@ def _probe_needs_continue_rc(bochs: str) -> bool:
     return re.search(r"(?m)^\s*-rc\s+\S+", out) is not None
 
 
+def get_bochs_rom_dir(bochs: str) -> str:
+    """Locate the directory holding Bochs BIOS/VGA ROMs.
+
+    Windows installs keep ROMs next to bochs.exe (`dirname(bochs)` first, unchanged
+    priority); Homebrew/macOS installs keep them under `<prefix>/share/bochs`.
+    Falls back to `dirname(bochs)` when none of the candidates has the BIOS file.
+    """
+    if not bochs:
+        return ""
+    base = os.path.dirname(bochs)
+    abspath = os.path.abspath(bochs)
+    prefix = os.path.dirname(os.path.dirname(abspath))
+    candidates = [
+        base,
+        os.path.join(prefix, "share", "bochs"),
+        "/usr/local/share/bochs",
+        "/opt/homebrew/share/bochs",
+    ]
+    for cand in candidates:
+        if os.path.isfile(os.path.join(cand, "BIOS-bochs-latest")):
+            return cand
+    return base
+
+
 def get_bochs_caps(bochs: str) -> dict:
     """Probe and cache Bochs capabilities for `bochs` executable path.
 

@@ -1321,7 +1321,7 @@
 - **现象**：macOS（SysV ABI，首参在 `rdi`）下 `defer/stack_align` SIGSEGV（`exit=-11`）、`stack_phase/stack_phase` SIGBUS（`exit=-10`）——`rcx` 非指针参数寄存器的值被当作地址写入。把两份探针的 `[rcx]` 临时改为 `[rdi]` 后：`stack_phase` 输出与 `tests/stack_phase/test.py` 期望逐值一致（`2 8 8 16 8 8 8 1 8 1 8 1 8 42 8 1 8 6 8 1 2 8`，exit 0），`defer/stack_align` 输出与 `tests/defer/test.py` 期望逐值一致（`11 8 22 8 5000000000 8 8 1 8 21 42 8`，exit 0），说明后端栈相位/对齐行为本身正确，缺陷在夹具的 ABI 写死。
 - **判定**：**测试夹具缺陷**（夹具平台化/ABI 感知范围，MAC-03/04）。不属 `TC-0187` 白名单（只允许改 `tests/modules/test.py`），按红线 4 记账不顺手改。
 - **建议修法**：在夹具平台化切片中让探针按宿主 ABI 选首参寄存器（Win64 `rcx` / SysV `rdi`）或按宿主提供等价探针，保持断言强度不变、不加 skip。
-- **状态**：`Open`（待 MAC-03/04 夹具平台化）
+- **状态**：`Open`（待 `TC-0193` / `MAC-04b` 夹具平台化；探针按宿主 `arg_regs_int[0]` 分支）
 - **关联**：`TC-0187`、`TC-0170`、`TC-0171`、`BUG-068`、`BUG-069`、`tests/defer/test.py`、`tests/stack_phase/test.py`
 
 ### BUG-077 POSIX 侧剩余 Win32 兼容垫片仍为空桩（`FindFirstFileA` 等 7 个符号）
@@ -1369,7 +1369,7 @@
 - **位置**：`tests/freestanding/test.py` 第 5 项 `naked_and_port_io` 夹具（约第 168 行）：`asm { mov dx, 20h; mov al, 20h; out dx, al }`
 - **现象**：`matumc --target=x64-freestanding -c /tmp/fs/naked.asm -o /tmp/fs/naked.obj /tmp/fs/naked.mtm` 在 macOS 报 `/tmp/fs/naked.asm:14:13: merror[LX003]: invalid numeric literal`、`:15:13: error[LX003]: invalid numeric literal`（首条为宏内重复输出），`error: freestanding assembly failed`，exit 1。生成的 `.asm` 为 `mov dx, 20h`、`mov al, 20h`（`OP_IMM` 文本原样透传）。
 - **判定**：**测试夹具缺陷**（夹具按 Windows MASM 字面量书写，而 `ADR-0013` §1 规定立即数子集为 `123`/`0x1F`/`-1`「与 tatum 数字字面量一致」，Tatum 手册 §3.5 明确不支持 `12h` 后缀；Windows MASM 接受 `20h` 故 Windows 基线通过）。不属 `TC-0189` 白名单，按红线 4 记账不顺手改；修法归夹具平台化切片（改 `0x20` 或用目标条件字面量，保持断言强度不变；`src/backend/inline_asm.c` 不扩张 ADR-0013 立即数语法）。
-- **状态**：`Open`（待 MAC-03/04 夹具平台化）
+- **状态**：`Fixed`（TC-0192 / MAC-04：夹具 `20h`→十进制 `32`，两方言同值；`freestanding` 28/28、全量 721/36 实测通过，2026-12-28）
 - **关联**：`TC-0189`、`ADR-0013`、`tests/freestanding/test.py`、`FR-15`、`MAC-03`/`MAC-04`
 
 ---
@@ -1378,7 +1378,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-076、BUG-077、BUG-080、BUG-081 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-078、BUG-079 |
+| `Open` | BUG-076、BUG-077、BUG-080 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-078、BUG-079、BUG-081 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
