@@ -128,4 +128,4 @@ ew，imm=结构体总大小）与 lower_stmt AST_DELETE（IR_DELETE→delete）�
 
 ### 偏离项
 
-- 无功能性偏离。受控文档按规则各升一轮： 6-low-level-design.md 0.32→0.33、 7-traceability.md 0.48→0.49、status.md 0.124→0.125。
+- 无功能性偏离。受控文档按规则各升一轮：06-low-level-design.md 0.32→0.33、07-traceability.md 0.48→0.49、status.md 0.124→0.125。
