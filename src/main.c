@@ -103,7 +103,7 @@ static int check_unit_artifact_path(const char *out_dir, const char *name, const
     size_t need = strlen(out_dir) + 1 + strlen(name) + strlen(suffix);
     if (need >= MAIN_PATH_MAX) {
         diag_error(anchor, 0, 0, "%s is too long (%zu bytes, limit %zu bytes)", what, need,
-                   MAIN_PATH_MAX - 1);
+                   (size_t)(MAIN_PATH_MAX - 1));
         return 0;
     }
     return 1;
@@ -428,7 +428,7 @@ static int add_config_lib_path(const char *value, const char *base_dir, const ch
     size_t total = base_len + 1 + value_len;
     if (total >= MAIN_PATH_MAX) {
         diag_error(config_path, 0, 0, "library path is too long (%zu bytes, limit %zu bytes)",
-                   total, MAIN_PATH_MAX - 1);
+                   total, (size_t)(MAIN_PATH_MAX - 1));
         return 0;
     }
     char resolved[MAIN_PATH_MAX];
@@ -842,7 +842,7 @@ static int read_runtime_source(const char *argv0, PreludePaths *out, char *runti
         if (env_len >= MAIN_PATH_MAX || env_len >= runtime_path_size) {
             diag_error("MATUM_RUNTIME", 0, 0,
                        "runtime path is too long (%zu bytes, limit %zu bytes)", env_len,
-                       MAIN_PATH_MAX - 1);
+                       (size_t)(MAIN_PATH_MAX - 1));
             return -1;
         }
         char dir[MAIN_PATH_MAX];
@@ -850,7 +850,7 @@ static int read_runtime_source(const char *argv0, PreludePaths *out, char *runti
             !join_path(platform, sizeof(platform), dir, stdio_plat)) {
             diag_error("MATUM_RUNTIME", 0, 0,
                        "runtime path is too long (%zu bytes, limit %zu bytes)", env_len,
-                       MAIN_PATH_MAX - 1);
+                       (size_t)(MAIN_PATH_MAX - 1));
             return -1;
         }
         if (read_stdio_pair(env, platform, out)) {

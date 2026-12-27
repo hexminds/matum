@@ -1,7 +1,7 @@
 ---
 title: Matum 历史实测与演进归档日志
 doc_id: DEV-LOG
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-28
@@ -20,6 +20,18 @@ source_of_truth: false
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+（归档自 `status.md`，原定稿于 2026-12-27；版本快照）
+
+- **TC-0181 / NP-12 C4 局部逃逸分析收口**（2026-12-27，双前端纯 AST 保守 may-escape，拒绝返回指向局部栈变量的 `ref(T)`/`mut ref(T)`）：C11 `src/ir/irgen.c`（`check_local_escape`，`lower_function` 入口调用）与 L2 `compiler/src/codegen_x64.mtm`（同构 `check_local_escape`，`emit_func` 入口调用）收集函数局部栈变量（含局部数组），把 `borrow`/`borrow_mut` 作用于局部变量/数组元素/结构体字段标记为局部来源，经 `let` 绑定、赋值与结构体字段赋值传播，在 `AST_RETURN` 命中时报 `cannot return a reference to a local variable`（挂 `return` 节点行号，双前端逐字一致）；参数与全局借用、局部借用函数内使用、裸指针 `address(local)` 逃逸均不受影响，不引入 borrow checker/生命周期标注/独占性检查。`tests/refs/` 扩展至 23 条（新增 2 正例 + 6 负例：直接返回局部 `borrow`/`borrow_mut`、条件分支、经局部绑定、经结构体字段、局部数组元素）：红阶段 C11 **17/23（6 failed）**、L2 **17/23（6 failed）**；绿阶段 `python tools/test.py -c refs` C11 **23/23 PASS**、L2 **23/23 PASS**；`python tools/bootstrap.py --mode l2 --no-build` **12 模块固定点一致**（`l2_stage2.exe == l2_stage3.exe` SHA-256 `88CE8633E99FD21BA5BC9AFB47A307FCE9B6CB27EFDC1E7AACB4076BB856CD35`）；抽样对照 `tests/basics/HelloWorld.mtm` `-S -c` 输出与 HEAD 逐字节一致（C11 `F7EB4BF22A93622F9A64B03504360C773B03FE816DC8CCBB3E865C2DE400B116`、L2 `2AB339DAD1C2B410967059D6053F37FDAB4A584E455898CE267E27FEC2A0555A`）；`python tools/verify.py --bootstrap` → **`VERIFY OK`**（C11 全量 **810/810 PASS, 0 Failed** Wall 92.2s；L2 全量 **618/618 PASS, 0 Failed** Wall 97.6s）。**已知边界**：不做跨函数与堆别名分析（函数调用返回值视为非本函数局部），裸指针 `address(local)` 返回仍归 ADR-0032/0033 `unsafe` 边界。
+
+（归档自 `status.md`，原定稿于 2026-12-27；版本快照）
+
+- **TC-0180 / ADR-0053 决策 2 放宽收口**（2026-12-27，消费 Tatum `TC-454` 回执，`#[section]` 内部点号节名双前端同步）：`src/parser.c`（`validate_section_name`）与 `compiler/src/parser.mtm`（`validate_section_name_span`）将合法节名形状放宽为 `^\.?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$`（保持 1–127 字节与 6 默认节名禁令，拒绝 `..` 与尾随 `.` 报 `invalid section name`）。`tests/abi/test.py` 扩展至 48 条（替换 `err/section_dotted` 为 `err/section_double_dot` / `err/section_trailing_dot`，新增 `section/dotted_code` `.text.boot`、`section/dotted_data_init` `.data.ro_after_init`、`section/dotted_bss` `.bss.stack`、`section/dotted_num_segment` `.rodata.str1.1` 四条双前端正例）：红阶段 C11 **42/48**、L2 **42/48**（6 失败）；绿阶段 C11 **48/48 PASS**、L2 **48/48 PASS**；`python tools/bootstrap.py --mode l2 --no-build` **12 模块固定点一致**（`l2_stage2.exe == l2_stage3.exe` SHA-256 `E92B248071CC834EA37D213E6FFA372AD7B1E5579A78845D16D7E0D9CBCB4060`）；`python tools/verify.py --bootstrap` → **`VERIFY OK`**（46 套件：C11 **802/802 PASS, 0 Failed** Wall 71.6s；L2 **610/610 PASS, 0 Failed** Wall 73.5s）。已删除消费完成的来单 `.ai/inbox/2026-12-27-tatum-dotted-section-names-reply.md`。
+
+（归档自 `status.md`，原定稿于 2026-12-27；版本快照）
+
+- **TC-0179 / ADR-0053 S3 收口**（2026-12-27，L2 自举前端同步 `extern "<abi>"`，`NP-06` 闭环）：L2（`compiler/src/ast.mtm`、`parser.mtm`、`codegen_x64.mtm`）落地标签语法/语义（未知 ABI、带标签声明/定义、带标签定义源名导出、`private`/`package` 拒绝、同签名 ABI 冲突、非默认 ABI 取址拒绝、8086-rom 拒绝）、模块级显式默认 ABI 配置 `g_default_abi`（本轮取 Win64，模型 C，ADR-0053 决策 11）与双 ABI 发射（被调侧 SysV 参数读取/返回、调用点 SysV 实参落位与无影子空间 16 字节对齐溢出、Win64 调用方调 SysV 被调方保存/恢复 `RDI`/`RSI`/`XMM6`–`XMM15`、`i128`/聚合/`sret`/`#[naked]` 组合），`tests/abi/` 去掉 S2 用例的 L2 跳过（19 条参与 L2 计数；`extern_abi/c_export_module` 断言按 S1 `export_name/module_prefix_bypass` 既有双前端写法接受 L2 单单元 `EXTERN` 形态，已登记）；红阶段 L2 **24/43（19 失败）**、C11 43/43；绿阶段 C11 **43/43 PASS**、L2 **43/43 PASS**；L2 全量 `python tools/test.py --compiler bootstrap/l2_stage3.exe` **605/605 PASS, 0 Failed**（Wall 72.9s）；C11 全量 `python tools/test.py` **797/797 PASS, 0 Failed**（Wall 94.3s）；`python tools/bootstrap.py --mode l2` **12 模块二进制固定点一致**（`l2_stage2.exe == l2_stage3.exe`，SHA-256 `4933631177E75A65680C9CB2DEB9C23548BBEEBC85E91798A2A1AF52A28DD08C`）；`python tools/verify.py --bootstrap` → **`VERIFY OK`**（退出码 0；L2 全量 605/605 Wall 104.8s）；无标签抽样对照：7 个既有无标签 `tests/` 程序 `-S` 输出与 HEAD 版 L2 编译器逐字节一致（含 `tests/basics/HelloWorld.mtm` `2AB339DAD1C2B410967059D6053F37FDAB4A584E455898CE267E27FEC2A0555A`）；**未验证面**：Linux/GCC 互操作夹具（Windows 宿主跳过，L2 不宣称）；L2 Linux 目标下 `"C"`/`DEFAULT` 仍为 Win64（ADR-0053 决策 11 已登记偏差，L2 Linux 原生 SysV 默认另立切片）。
 
 （归档自 `status.md`，原定稿于 2026-12-27；版本快照）
 

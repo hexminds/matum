@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 132 份：当前 132 份，归档 0 份。
+> 收录 133 份：当前 133 份，归档 0 份。
 
-### 2026-12（112 份）
+### 2026-12（113 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-28 | `SESSION-20261228-01` | MAC-09 内联汇编 Tatum 渲染与包接口/路径上限诊断修复（TC-0189） | [SESSION-20261228-01.md](SESSION-20261228-01.md) |
 | 2026-12-27 | `SESSION-20261227-15` | MAC-08 Win32 兼容垫片 Darwin 实现与 POSIX SetEnvironmentVariableA 补齐（TC-0188） | [SESSION-20261227-15.md](SESSION-20261227-15.md) |
 | 2026-12-27 | `SESSION-20261227-14` | MAC-07 Darwin 代码生成目标与运行时（TC-0187） | [SESSION-20261227-14.md](SESSION-20261227-14.md) |
 | 2026-12-27 | `SESSION-20261227-13` | MAC-06 macOS 平台层骨架与 CMake APPLE 分支（TC-0186） | [SESSION-20261227-13.md](SESSION-20261227-13.md) |

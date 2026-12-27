@@ -11,7 +11,9 @@
  * 这里按 tatum 汇编语法的一个明确子集解析，再按目标方言渲染成文本：
  *
  *   MASM：`dword ptr [sym]`
- *   GAS ：`dword ptr [rip + sym]`（仅当操作数里没有寄存器时才加 rip）
+ *   Tatum（Linux ELF64 / macOS Mach-O）：`dword [rel sym]`（不写 ptr；全局符号
+ *         `matum_g_<名字>` 映射到 POSIX 后端实际标签 `<名字>`；`lea reg, sym`
+ *         渲染为 `lea reg, [rel sym]`）
  *
  * 方言规则只出现在 backend 层，不回流到 `src/ir/`（I-02）。
  */

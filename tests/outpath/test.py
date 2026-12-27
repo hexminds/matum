@@ -35,8 +35,14 @@ if __name__ == "__main__":
         tr.add_custom_result(res, name, "compile_error", exp_txt, f"exit={rc}; {actual}", ok,
                              command="matumc " + " ".join(cli_args), output=actual, duration_ms=dur)
 
-    run_outpath_case("outpath/default_asm_path_too_long", ["-S", "x" * 2044],
+    # 默认汇编产物后缀随宿主平台变化：Windows 为 .asm（4 字节），POSIX 为 .s（2 字节）。
+    is_win = os.name == "nt"
+    asm_ext_len = 4 if is_win else 2
+
+    run_outpath_case("outpath/default_asm_path_too_long", ["-S", "x" * (2048 - asm_ext_len)],
                      ["error: assembly file path is too long (2048 bytes, limit 2047 bytes)"])
+    run_outpath_case("outpath/default_asm_path_at_limit_not_too_long", ["-S", "y" * (2047 - asm_ext_len)],
+                     ["error: cannot open file"], reject_frags=["is too long"])
     run_outpath_case("outpath/default_kex_path_too_long", ["--target=x64-freestanding", "--format=kex", ("k" * 2043) + ".mtm"],
                      ["error: KEX image path is too long (2051 bytes, limit 2047 bytes)"])
 
@@ -46,8 +52,12 @@ if __name__ == "__main__":
                      ["-c: error: interface file path is too long (2048 bytes, limit 2047 bytes)"])
     run_outpath_case("outpath/package_output_path_too_long", ["--manifest", pkg_manifest, "-o", ("e" * 2039) + "/out.exe"],
                      ["-o: error: interface file path is too long (2048 bytes, limit 2047 bytes)"])
+    # 边界：pkg_ok 最长单元名 core_mod（8 字节）的接口路径为 out_dir + 1 + 8 + 5；
+    # out_dir 取 2033 时恰好 2047 字节（上限内），不得再报 too long，构建应进入写文件阶段失败。
+    run_outpath_case("outpath/package_interface_path_at_limit_not_too_long",
+                     ["--manifest", pkg_manifest, "-c", ("f" * 2033) + "/out.asm", "-o", dummy_out],
+                     ["error: failed to write interface file"], reject_frags=["is too long"])
 
-    is_win = os.name == "nt"
     exe_need = 2048 + (4 if is_win else 0)
     run_outpath_case("outpath/tc0150_default_exe_path_too_long", ["-c", "tc0150_no_write.asm", "x" * 2048],
                      [f"error: output file path is too long ({exe_need} bytes, limit 2047 bytes)"])

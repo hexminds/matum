@@ -303,7 +303,7 @@ typedef enum {
 typedef struct {
     OpKind kind;
     int    size;        /* 显式宽度（字节），0 = 未写 */
-    int    mem_symbol;  /* 内存操作数含符号且不含寄存器 → GAS 加 rip */
+    int    mem_symbol;  /* 内存操作数含符号且不含寄存器 → Tatum 目标加 rel */
     char   seg[4];      /* 段超越前缀（"es"/"cs"/"ss"/"ds"），空串 = 无 */
     char   text[IA_OP_MAX];
 } AsmOperand;
@@ -661,10 +661,51 @@ static int parse_operand(AsmCtx *c, const char *raw, AsmOperand *op, int rel_lin
     return -1;
 }
 
+static int is_tatum_target(CodegenTarget target) {
+    return target == CODEGEN_GAS || target == CODEGEN_DARWIN;
+}
+
+/* POSIX 后端（backend_gas / backend_darwin）的全局变量标签由 gas_mangle_global
+ * 保持原名（如 value），而内联汇编源沿用可移植写法 matum_g_<名字>（Windows MASM
+ * 的导出名）。只在 Tatum 目标上剥掉前缀映射到实际标签，MASM/NASM 路径原样输出。 */
+static void map_tatum_symbols(const char *text, CodegenTarget target, char *out, size_t cap) {
+    if (!is_tatum_target(target)) {
+        snprintf(out, cap, "%s", text);
+        return;
+    }
+    size_t o = 0;
+    const char *p = text;
+    while (*p && o + 1 < cap) {
+        if (ident_start((unsigned char)*p)) {
+            const char *s = p;
+            while (*p && ident_char((unsigned char)*p))
+                p++;
+            size_t n = (size_t)(p - s);
+            if (n > 8 && memcmp(s, "matum_g_", 8) == 0) {
+                s += 8;
+                n -= 8;
+            }
+            if (o + n + 1 > cap)
+                break;
+            memcpy(out + o, s, n);
+            o += n;
+        } else {
+            out[o++] = *p++;
+        }
+    }
+    out[o] = '\0';
+}
+
 static void format_operand(const AsmOperand *op, CodegenTarget target,
                            char *out, size_t cap) {
     if (op->kind != OP_MEM) {
-        snprintf(out, cap, "%s", op->text);
+        if (op->kind == OP_SYM && is_tatum_target(target)) {
+            char mapped[IA_OP_MAX + 32];
+            map_tatum_symbols(op->text, target, mapped, sizeof(mapped));
+            snprintf(out, cap, "%s", mapped);
+        } else {
+            snprintf(out, cap, "%s", op->text);
+        }
         return;
     }
     const char *sz = size_name(op->size);
@@ -679,12 +720,23 @@ static void format_operand(const AsmOperand *op, CodegenTarget target,
         return;
     }
 
-    const char *rip =
-        ((target == CODEGEN_GAS || target == CODEGEN_DARWIN) && op->mem_symbol) ? "rip + " : "";
+    /* Tatum 原生语法（Linux ELF64 / macOS Mach-O）：宽度限定不带 `ptr`，
+     * 符号内存操作数明显式 `rel`（等价于 Tatum 默认的 RIP-relative）。 */
+    if (is_tatum_target(target)) {
+        char mapped[IA_OP_MAX + 32];
+        map_tatum_symbols(op->text, target, mapped, sizeof(mapped));
+        const char *rel = op->mem_symbol ? "rel " : "";
+        if (sz)
+            snprintf(out, cap, "%s [%s%s]", sz, rel, mapped);
+        else
+            snprintf(out, cap, "[%s%s]", rel, mapped);
+        return;
+    }
+
     if (sz)
-        snprintf(out, cap, "%s ptr [%s%s]", sz, rip, op->text);
+        snprintf(out, cap, "%s ptr [%s]", sz, op->text);
     else
-        snprintf(out, cap, "[%s%s]", rip, op->text);
+        snprintf(out, cap, "[%s]", op->text);
 }
 
 /* ============================================================
@@ -850,6 +902,39 @@ static void parse_statement(AsmCtx *c, char *stmt, int rel_line) {
     /* 渲染 */
     char mn_lower[64];
     lower_copy(mn_lower, mn, sizeof(mn_lower));
+
+    /* Tatum 目标上 `mem_sym + imm` 形式的指令：Tatum 的 Mach-O 目标文件写入器
+     * 未把重定位 addend 回写到节字节（`src/lang_obj_macho.c` 只写 reloc 表，
+     * 链接器按节内字段算 addend），`[rel sym]` 后跟立即数时目标会偏移 tail 字节
+     * （`add dword [sym], 1` 实测写到 `sym + 1`）。matum 侧先把符号地址装进
+     * 临时寄存器再以 `[r11]` 访问，避开带尾随立即数的 RIP 相对重定位；push/pop
+     * 与 lea 均不改写标志位，r11 前后恢复。已按红线 11 向 tatum 提交交接单，
+     * 对方修复后应移除此规避。 */
+    if (is_tatum_target(c->target) && op_count == 2 && ops[0].kind == OP_MEM &&
+        ops[0].mem_symbol && ops[1].kind == OP_IMM) {
+        char mapped[IA_OP_MAX + 32];
+        map_tatum_symbols(ops[0].text, c->target, mapped, sizeof(mapped));
+        buf_append(c->cb, "    push r11\n");
+        buf_appendf(c->cb, "    lea r11, [rel %s]\n", mapped);
+        buf_append(c->cb, "    ");
+        if (prefix[0]) {
+            buf_append(c->cb, prefix);
+            buf_append(c->cb, " ");
+        }
+        buf_append(c->cb, mn_lower);
+        char memreg[IA_OP_MAX + 32];
+        const char *msz = size_name(ops[0].size);
+        if (msz)
+            snprintf(memreg, sizeof(memreg), "%s [r11]", msz);
+        else
+            snprintf(memreg, sizeof(memreg), "[r11]");
+        char imm[IA_OP_MAX + 32];
+        format_operand(&ops[1], c->target, imm, sizeof(imm));
+        buf_appendf(c->cb, " %s, %s\n", memreg, imm);
+        buf_append(c->cb, "    pop r11\n");
+        return;
+    }
+
     buf_append(c->cb, "    ");
     if (prefix[0]) {
         buf_append(c->cb, prefix);
@@ -858,7 +943,16 @@ static void parse_statement(AsmCtx *c, char *stmt, int rel_line) {
     buf_append(c->cb, mn_lower);
     for (int i = 0; i < op_count; i++) {
         char text[IA_OP_MAX + 32];
-        format_operand(&ops[i], c->target, text, sizeof(text));
+        /* Tatum 的 lea 要求第二操作数是内存操作数：源写法 `lea reg, sym` 渲染为
+         * `lea reg, [rel sym]`（MASM/NASM 仍保留裸符号）。 */
+        if (i == 1 && strcmp(mn_lower, "lea") == 0 && ops[i].kind == OP_SYM &&
+            is_tatum_target(c->target)) {
+            char sym[IA_OP_MAX + 32];
+            map_tatum_symbols(ops[i].text, c->target, sym, sizeof(sym));
+            snprintf(text, sizeof(text), "[rel %s]", sym);
+        } else {
+            format_operand(&ops[i], c->target, text, sizeof(text));
+        }
         buf_append(c->cb, i == 0 ? " " : ", ");
         buf_append(c->cb, text);
     }

@@ -1334,13 +1334,51 @@
 - **状态**：`Open`（待后续垫片切片；RISK-29）
 - **关联**：`TC-0188`、`RISK-29`、`compiler/src/main.mtm`、`src/backend/backend_gas.c`
 
+### BUG-078 `src/main.c` 路径上限诊断把 `int` 实参传给 `%zu`，64 位 SysV 下限值输出垃圾数字
+
+- **发现时间**：2026-12-28（TC-0189 / MAC-09 复现 `outpath` 失败时实测）
+- **位置**：`src/main.c` 四处路径上限诊断（`check_unit_artifact_path`、库路径、runtime 路径，约第 106/431/845/853 行）：`diag_error(..., "%zu bytes, limit %zu bytes", ..., MAIN_PATH_MAX - 1)`
+- **现象**：`matumc --manifest tests/multimod/pkg_ok/matum.toml -c <2039 个 d>/out.asm -o build/_outpath_dummy.exe` 实际输出 `-c: error: interface file path is too long (2048 bytes, limit 140728898422783 bytes)`；`-o <2039 个 e>/out.exe` 同为 `limit 140728898422783 bytes`（macOS x86_64 SysV 变参按 8 字节读取 `int` 实参，高位为垃圾；Windows 上同位置高位恰为 0，未暴露）。
+- **判定**：**代码缺陷**（变参类型不匹配，未定义行为）。修法：四处实参改 `(size_t)(MAIN_PATH_MAX - 1)`，不改文案与判定逻辑。
+- **验证**：修复后 `-c`/`-o` 两条实测均输出 `limit 2047 bytes`；`tests/outpath` **16/16 PASS**（含新增 2 条边界断言）。
+- **状态**：`Fixed`（2026-12-28，TC-0189）
+- **关联**：`TC-0189`、`src/main.c`、`tests/outpath/test.py`、`NFR-05`
+
+### BUG-079 `inline_asm.c` 在 Tatum 目标下按 GAS 写法渲染 `[rip + sym]`/裸 `lea sym`，且未映射 `matum_g_` 前缀
+
+- **发现时间**：2026-12-28（TC-0189 / MAC-09 在 macOS 实测 `asm` 10/12）
+- **位置**：`src/backend/inline_asm.c` 的 `format_operand()`、`parse_statement()` 渲染循环、符号文本输出
+- **现象**：Tatum 目标（`CODEGEN_GAS`/`CODEGEN_DARWIN`）下 `tests/asm/inline_asm.s` 汇编报 20×`error[AS012]: undefined symbol 'rip'`；`tests/asm/inline_asm_features.s` 报 `error[AS103]: operand 2 of 'lea' must be a memory operand`；手工改 `[rel matum_g_value]` 后又报 `error[AS012]: undefined symbol 'matum_g_value'`（POSIX 后端全局标签实际为 `value`，`gas_mangle_global` 为恒等映射）。Windows MASM 路径不触发。
+- **判定**：**代码缺陷**（跨平台方言渲染与符号名映射）。修法：Tatum 目标内存操作数渲染 `<size> [rel <sym>]`（不写 `ptr`），`lea` 第 2 操作数为符号时渲染 `[rel <sym>]`，符号文本经 `map_tatum_symbols` 剥离 `matum_g_` 前缀；MASM/NASM16 分支不变。
+- **验证**：`asm` 10/12 → **12/12 PASS**；连续两次编译 `tests/asm/inline_asm.mtm` 产物 sha256 均 `45cc2df034edf083bc818eac419c7862129f9fb26694b7107543f3e248ddd11a`（`cmp` 一致）。
+- **状态**：`Fixed`（2026-12-28，TC-0189）
+- **关联**：`TC-0189`、`src/backend/inline_asm.c`、`ADR-0013`、`FR-15`、`FR-20`
+
+### BUG-080 后端生成代码自身 5 处 `[rel sym], imm` 在 Tatum Mach-O 下受 PC32 addend 缺陷影响（写偏 tail 字节）
+
+- **发现时间**：2026-12-28T02:25:00+08:00（TC-0189 为内联汇编 `add dword [rel value], 1` 写偏定位 tatum Mach-O 目标文件缺陷后，复查后端自身生成文本）
+- **位置**：`src/backend/inline_asm.c`（内联汇编写偏源头由本卡规避）；后端生成文本（`-S` 产物，约第 18704/18706/19262/19278/19293 行）：`cmp byte [rel __matum_cmdline_init], 0`、`mov byte [rel __matum_cmdline_init], 1`、3 处 `mov dword [rel __matum_last_error], 0`（`DeleteFileA`/`CreateDirectoryA`/`RemoveDirectoryA` 成功路径）
+- **现象**：tatum `macho64` 目标文件写 PC32 重定位时未回写节字节 addend（`tatum/src/lang_asm_mem_encode.c:409` 计算 `field - 4 - tail`，`tatum/src/lang_obj_macho.c` 不回写，`tatum/src/link/link_macho.c` 读取后只 `addend -= 4`），所以任何 RIP 相对内存操作数带尾随立即数的指令在链接后都偏移 `tail` 字节执行。内联汇编 `add dword [rel value], 1` 实测值 1234→1490（应为 1235，写到 `value+1`）；本卡已对 `asm {}` 的 `mem_sym + imm` 两操作数形态用 `push r11 / lea r11, [rel sym] / op [r11], imm / pop r11` 规避（`tests/asm` 12/12），但后端自身这 5 处不在 `inline_asm.c` 渲染路径内，无法由本卡规避。潜在后果：`__matum_last_error` 清零写到 `__matum_last_error+4` 即 `__matum_env_n` 低 32 位（若环境覆写表已使用则计数被清零）；`__matum_cmdline_init` 的写 1 落在 `__matum_cmdline[0]`（首调后被 cmdline 内容覆盖，二调非零恰好跳过初始化，目前表现为「碰巧可用」）。
+- **判定**：**上游工具链缺陷**（tatum Mach-O 目标文件 addend 处理）+ matum 侧受影响面记账。已按红线 11 向 `tatum/.ai/inbox/MATUM-TC0189-tatum-macho-pc32-addend-tail.md` 提交五段式交接单（含指令表、源码位置、两种修法与验收建议）；tatum 修复并回执后 matum 应移除 `inline_asm.c` 的 `push r11` 规避并复核本 5 处。
+- **状态**：`Open`（等 tatum 回执；RISK-30）
+- **关联**：`TC-0189`、`RISK-30`、`src/backend/backend_gas.c`、`src/backend/inline_asm.c`、`tatum/.ai/inbox/MATUM-TC0189-tatum-macho-pc32-addend-tail.md`
+
+### BUG-081 `tests/freestanding/test.py` 的 `naked_and_port_io` 夹具在 `asm {}` 内用 MASM 十六进制后缀 `20h`，Tatum 目标报 `LX003`
+
+- **发现时间**：2026-12-28T02:40:00+08:00（TC-0189 修完 `rip`/`lea` 后复跑 `freestanding` 仍 20/28，手工复现 `naked_and_port_io` 得 `exit=1`）
+- **位置**：`tests/freestanding/test.py` 第 5 项 `naked_and_port_io` 夹具（约第 168 行）：`asm { mov dx, 20h; mov al, 20h; out dx, al }`
+- **现象**：`matumc --target=x64-freestanding -c /tmp/fs/naked.asm -o /tmp/fs/naked.obj /tmp/fs/naked.mtm` 在 macOS 报 `/tmp/fs/naked.asm:14:13: merror[LX003]: invalid numeric literal`、`:15:13: error[LX003]: invalid numeric literal`（首条为宏内重复输出），`error: freestanding assembly failed`，exit 1。生成的 `.asm` 为 `mov dx, 20h`、`mov al, 20h`（`OP_IMM` 文本原样透传）。
+- **判定**：**测试夹具缺陷**（夹具按 Windows MASM 字面量书写，而 `ADR-0013` §1 规定立即数子集为 `123`/`0x1F`/`-1`「与 tatum 数字字面量一致」，Tatum 手册 §3.5 明确不支持 `12h` 后缀；Windows MASM 接受 `20h` 故 Windows 基线通过）。不属 `TC-0189` 白名单，按红线 4 记账不顺手改；修法归夹具平台化切片（改 `0x20` 或用目标条件字面量，保持断言强度不变；`src/backend/inline_asm.c` 不扩张 ADR-0013 立即数语法）。
+- **状态**：`Open`（待 MAC-03/04 夹具平台化）
+- **关联**：`TC-0189`、`ADR-0013`、`tests/freestanding/test.py`、`FR-15`、`MAC-03`/`MAC-04`
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-076、BUG-077 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075 |
+| `Open` | BUG-076、BUG-077、BUG-080、BUG-081 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-078、BUG-079 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
