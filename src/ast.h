@@ -149,6 +149,16 @@ typedef enum {
     VIS_PUBLIC = 2,
 } Visibility;
 
+/* 显式调用约定标签（ADR-0053 决策 1.2/5/8，与 IR 侧同序）：DEFAULT 表示未标注。
+ * C 表示目标默认 ABI；win64/efiapi 归 Microsoft x64；sysv64 归 System V AMD64。 */
+typedef enum {
+    CALL_ABI_DEFAULT = 0,
+    CALL_ABI_C = 1,
+    CALL_ABI_WIN64 = 2,
+    CALL_ABI_SYSV64 = 3,
+    CALL_ABI_EFIAPI = 4,
+} CallAbi;
+
 /* AST 节点 */
 typedef struct ASTNode {
     ASTNodeType type;
@@ -169,6 +179,7 @@ typedef struct ASTNode {
     int is_unsafe;              /* 1 = unsafe function (body is always unsafe context) */
     char *section_name;         /* #[section("NAME")] 自定义节名（ADR-0053，NULL = 默认节） */
     char *export_name;          /* #[export_name("SYM")] 显式导出符号名（ADR-0053，NULL = 默认） */
+    int call_abi;               /* extern "<abi>" 标签（CallAbi，ADR-0053 S2，0 = 未标注） */
     int line;                   /* 源码行号（0 = 未知），仅用于诊断定位 */
 
     /* AST_PROGRAM, AST_BLOCK */

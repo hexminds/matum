@@ -1647,6 +1647,12 @@ int target8086_check_ast(ASTNode *program, int user_stmt_start, const char *path
         ASTNode *n = program->stmts[i];
         if (!n)
             continue;
+        if (n->call_abi != CALL_ABI_DEFAULT) {
+            diag_error(path, n->line, 0,
+                       "'extern \"<abi>\"' is not supported on the 8086-rom target");
+            g_gate_failed = 1;
+            return -1;
+        }
         if (n->section_name) {
             diag_error(path, n->line, 0, "'#[section]' is not supported on the 8086-rom target");
             g_gate_failed = 1;

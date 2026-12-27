@@ -767,14 +767,7 @@ static void gas_bss_array(CodeBuf *cb, const char *sym, int elem_size, int count
     buf_appendf(cb, "    resb %d\n", elem_size * count);
 }
 
-/* ---- ABI 表：System V AMD64 ABI ---- */
-
-static const char *gas_param_regs32[] = {"edi", "esi", "edx", "ecx", "r8d", "r9d"};
-static const char *gas_param_regs64[] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"};
-
-static const char *gas_call_gp[] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"};
-static const char *gas_call_xmm[] = {"xmm0", "xmm1", "xmm2", "xmm3",
-                                     "xmm4", "xmm5", "xmm6", "xmm7"};
+/* ABI 表见 backend.c（backend_abi_sysv / backend_abi_win64）。 */
 
 static void gas_data_align(CodeBuf *cb, int align) { buf_appendf(cb, "    align %d\n", align); }
 
@@ -791,19 +784,7 @@ static void gas_named_section(CodeBuf *cb, const char *name, int kind) {
 
 const Backend backend_gas = {
     "x86_64-linux-gas",
-
-    gas_param_regs32,
-    gas_param_regs64,
-    6,  /* max_param_slots */
-    16, /* stack_param_base: [rbp + 16 + n*8] */
-    1,  /* read_stack_params */
-
-    gas_call_gp,
-    gas_call_xmm,
-    6, /* call_max_gp */
-    8, /* call_max_xmm */
-    0, /* call_shadow_space */
-    0, /* call_spill_base */
+    &backend_abi_sysv,
 
     0,     /* io_buf_offset */
     16,    /* io_frame_size */

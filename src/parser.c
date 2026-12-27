@@ -52,6 +52,40 @@ static Token *peek_token_at(Parser *p, int offset) {
     return p->tokens[index];
 }
 
+/* 从 offset 起（offset=0 为当前 token）是否是一个函数声明/定义的起始序列：
+ *   function | unsafe function | extern ["<abi>"] [unsafe] function
+ * 供属性目标校验（#[section]/#[export_name]/#[naked] 等）与可见性分支识别
+ * `extern "<abi>"` 函数（ADR-0053 S2）。 */
+static int token_starts_function_at(Parser *p, int offset) {
+    int pos = p->pos + offset;
+    if (pos >= p->count)
+        return 0;
+    TokenType t = p->tokens[pos]->type;
+    if (t == TOK_FUNCTION)
+        return 1;
+    if (t == TOK_UNSAFE)
+        return pos + 1 < p->count && p->tokens[pos + 1]->type == TOK_FUNCTION;
+    if (t == TOK_EXTERN) {
+        pos++;
+        if (pos < p->count && p->tokens[pos]->type == TOK_STRING)
+            pos++;
+        if (pos < p->count && p->tokens[pos]->type == TOK_UNSAFE)
+            pos++;
+        return pos < p->count && p->tokens[pos]->type == TOK_FUNCTION;
+    }
+    return 0;
+}
+
+/* `extern "<abi>" ...` 形态（区别于裸 extern 与 extern let）。 */
+static int token_starts_tagged_extern_at(Parser *p, int offset) {
+    int pos = p->pos + offset;
+    if (pos + 1 >= p->count)
+        return 0;
+    if (p->tokens[pos]->type != TOK_EXTERN || p->tokens[pos + 1]->type != TOK_STRING)
+        return 0;
+    return token_starts_function_at(p, offset);
+}
+
 /* 给刚创建的节点打上源码行号。0 表示未知，诊断时省略行号而不是猜一个。 */
 static ASTNode *at_line(ASTNode *node, int line) {
     if (node)
@@ -2358,14 +2392,33 @@ static ASTNode *parse_stmt(Parser *p) {
     }
 }
 
-/* func_def = [ "extern" ] "function" IDENT [ "[" type-params "]" ] "(" [params] ")" ":" type (block
- * | ";") */
+/* func_def = [ "extern" [ "<abi>" ] ] [ "unsafe" ] "function" IDENT [ "[" type-params "]"
+ *            "(" [params] ")" ":" type (block | ";") */
 /* params = IDENT ":" type { "," IDENT ":" type } */
 static ASTNode *parse_func_def(Parser *p, int is_exported) {
     int is_extern = 0;
+    int call_abi = CALL_ABI_DEFAULT;
     if (current(p)->type == TOK_EXTERN) {
         is_extern = 1;
         advance(p);
+        /* ADR-0053 决策 1.2：extern 后允许一个字符串字面量调用约定标签，
+         * 合法值仅 C / win64 / sysv64 / efiapi（大小写敏感）。 */
+        if (current(p)->type == TOK_STRING) {
+            Token *abi = current(p);
+            advance(p);
+            if (strcmp(abi->literal, "C") == 0)
+                call_abi = CALL_ABI_C;
+            else if (strcmp(abi->literal, "win64") == 0)
+                call_abi = CALL_ABI_WIN64;
+            else if (strcmp(abi->literal, "sysv64") == 0)
+                call_abi = CALL_ABI_SYSV64;
+            else if (strcmp(abi->literal, "efiapi") == 0)
+                call_abi = CALL_ABI_EFIAPI;
+            else {
+                diag_error(p->path, abi->line, 0, "unknown ABI '%s'", abi->literal);
+                p->had_error = 1;
+            }
+        }
     }
     int is_unsafe = 0;
     if (current(p)->type == TOK_UNSAFE) {
@@ -2495,8 +2548,8 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
         ret_struct_name = NULL;
     }
 
-    if (is_extern || current(p)->type == TOK_SEMICOLON) {
-        /* extern 声明或前向声明（没有函数体） */
+    if ((is_extern && call_abi == CALL_ABI_DEFAULT) || current(p)->type == TOK_SEMICOLON) {
+        /* 裸 extern 或前向声明（没有函数体）；带标签 extern 允许只写 ';' 声明 */
         expect(p, TOK_SEMICOLON, ";");
         ASTNode *decl = ast_new_extern_decl(ret_type, name->literal, params, param_types,
                                             param_count, is_array_param, is_extern);
@@ -2505,6 +2558,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
         decl->ret_struct_name = ret_struct_name;
         decl->is_exported = is_exported;
         decl->is_unsafe = is_unsafe;
+        decl->call_abi = call_abi;
         decl->func_type_params = func_type_params;
         decl->func_type_param_count = func_type_param_count;
         decl->func_type_bounds = func_type_bounds;
@@ -2520,6 +2574,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     decl->ret_struct_name = ret_struct_name;
     decl->is_exported = is_exported;
     decl->is_unsafe = is_unsafe;
+    decl->call_abi = call_abi;
     decl->func_type_params = func_type_params;
     decl->func_type_param_count = func_type_param_count;
     decl->func_type_bounds = func_type_bounds;
@@ -2627,6 +2682,27 @@ static int validate_export_name(Parser *p, const char *s, int line) {
         }
     }
     return 1;
+}
+
+/* ADR-0053 决策 1.2/1.3：带 extern "<abi>" 标签的函数收尾。
+ * - 显式写 private / package 报错（未写可见性视为合法，按公开导出处理）；
+ * - 带标签的定义总是公开导出，未显式给 #[export_name] 时以源函数名作为对外符号名
+ *   （复用 S1 的 export_name 链接名与重复导出检查单点路径）。 */
+static void finalize_extern_abi_func(Parser *p, ASTNode *func) {
+    if (!func || func->call_abi == CALL_ABI_DEFAULT)
+        return;
+    if (func->has_explicit_vis &&
+        (func->visibility == VIS_PRIVATE || func->visibility == VIS_PACKAGE)) {
+        diag_error(p->path, func->line, 0, "extern ABI function cannot be private or package");
+        p->had_error = 1;
+        return;
+    }
+    if (func->type != AST_FUNC_DEF)
+        return;
+    func->is_exported = 1;
+    func->visibility = VIS_PUBLIC;
+    if (!func->export_name)
+        func->export_name = strdup(func->func_name);
 }
 
 /* program = [module_decl] { import | use | [export] (func_def | let_decl) } */
@@ -2841,12 +2917,15 @@ ASTNode *parser_parse_program(Parser *p) {
             }
         }
         if ((has_pending_naked || has_pending_interrupt) && t != TOK_HASH) {
-            int ok_target = (t == TOK_FUNCTION || t == TOK_UNSAFE);
+            int ok_target = (t == TOK_FUNCTION || t == TOK_UNSAFE ||
+                             (t == TOK_EXTERN && token_starts_tagged_extern_at(p, 0)));
             if (!ok_target &&
                 (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
                 p->pos + 1 < p->count &&
                 (p->tokens[p->pos + 1]->type == TOK_FUNCTION ||
-                 p->tokens[p->pos + 1]->type == TOK_UNSAFE)) {
+                 p->tokens[p->pos + 1]->type == TOK_UNSAFE ||
+                 (p->tokens[p->pos + 1]->type == TOK_EXTERN &&
+                  token_starts_tagged_extern_at(p, 1)))) {
                 ok_target = 1;
             }
             if (!ok_target) {
@@ -2860,12 +2939,15 @@ ASTNode *parser_parse_program(Parser *p) {
             }
         }
         if (has_pending_panic_handler && t != TOK_HASH) {
-            int ok_target = (t == TOK_FUNCTION || t == TOK_UNSAFE);
+            int ok_target = (t == TOK_FUNCTION || t == TOK_UNSAFE ||
+                             (t == TOK_EXTERN && token_starts_tagged_extern_at(p, 0)));
             if (!ok_target &&
                 (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
                 p->pos + 1 < p->count &&
                 (p->tokens[p->pos + 1]->type == TOK_FUNCTION ||
-                 p->tokens[p->pos + 1]->type == TOK_UNSAFE)) {
+                 p->tokens[p->pos + 1]->type == TOK_UNSAFE ||
+                 (p->tokens[p->pos + 1]->type == TOK_EXTERN &&
+                  token_starts_tagged_extern_at(p, 1)))) {
                 ok_target = 1;
             }
             if (!ok_target) {
@@ -2891,12 +2973,14 @@ ASTNode *parser_parse_program(Parser *p) {
             }
         }
         if (has_pending_section && t != TOK_HASH) {
-            int ok_target = (t == TOK_FUNCTION || t == TOK_UNSAFE || t == TOK_LET);
+            int ok_target = (t == TOK_FUNCTION || t == TOK_UNSAFE || t == TOK_LET ||
+                             (t == TOK_EXTERN && token_starts_tagged_extern_at(p, 0)));
             if (!ok_target &&
                 (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
                 p->pos + 1 < p->count) {
                 TokenType nt = p->tokens[p->pos + 1]->type;
-                ok_target = (nt == TOK_FUNCTION || nt == TOK_UNSAFE || nt == TOK_LET);
+                ok_target = (nt == TOK_FUNCTION || nt == TOK_UNSAFE || nt == TOK_LET ||
+                             (nt == TOK_EXTERN && token_starts_tagged_extern_at(p, 1)));
             }
             if (!ok_target) {
                 diag_error(p->path, pending_section_line, 0,
@@ -2909,12 +2993,14 @@ ASTNode *parser_parse_program(Parser *p) {
             }
         }
         if (has_pending_export_name && t != TOK_HASH) {
-            int ok_target = (t == TOK_FUNCTION || t == TOK_UNSAFE || t == TOK_LET);
+            int ok_target = (t == TOK_FUNCTION || t == TOK_UNSAFE || t == TOK_LET ||
+                             (t == TOK_EXTERN && token_starts_tagged_extern_at(p, 0)));
             if (!ok_target &&
                 (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
                 p->pos + 1 < p->count) {
                 TokenType nt = p->tokens[p->pos + 1]->type;
-                ok_target = (nt == TOK_FUNCTION || nt == TOK_UNSAFE || nt == TOK_LET);
+                ok_target = (nt == TOK_FUNCTION || nt == TOK_UNSAFE || nt == TOK_LET ||
+                             (nt == TOK_EXTERN && token_starts_tagged_extern_at(p, 1)));
             }
             if (!ok_target) {
                 diag_error(p->path, pending_export_name_line, 0,
@@ -2994,8 +3080,9 @@ ASTNode *parser_parse_program(Parser *p) {
             advance(p);
             TokenType nt = current(p)->type;
             int is_extern_let_tok = (nt == TOK_EXTERN && peek_token(p)->type == TOK_LET);
+            int is_tagged_extern_tok = (nt == TOK_EXTERN && token_starts_tagged_extern_at(p, 0));
             if (nt != TOK_FUNCTION && nt != TOK_UNSAFE && nt != TOK_LET && !is_extern_let_tok &&
-                !is_struct_or_enum_keyword(p)) {
+                !is_tagged_extern_tok && !is_struct_or_enum_keyword(p)) {
                 diag_error(p->path, current(p)->line, 0,
                            "%s must precede a function, type, or global variable", kw);
                 p->had_error = 1;
@@ -3009,7 +3096,7 @@ ASTNode *parser_parse_program(Parser *p) {
                     ast_add_stmt(program, decl);
                 continue;
             }
-            if (nt == TOK_FUNCTION || nt == TOK_UNSAFE) {
+            if (nt == TOK_FUNCTION || nt == TOK_UNSAFE || is_tagged_extern_tok) {
                 ASTNode *func = parse_func_def(p, vis != VIS_PRIVATE);
                 if (func) {
                     func->visibility = vis;
@@ -3082,6 +3169,7 @@ ASTNode *parser_parse_program(Parser *p) {
                         pending_export_name = NULL;
                         has_pending_export_name = 0;
                     }
+                    finalize_extern_abi_func(p, func);
                     ast_add_stmt(program, func);
                 }
                 continue;
@@ -3287,6 +3375,7 @@ ASTNode *parser_parse_program(Parser *p) {
                     pending_export_name = NULL;
                     has_pending_export_name = 0;
                 }
+                finalize_extern_abi_func(p, func);
                 ast_add_stmt(program, func);
             }
         } else if (t == TOK_LET) {

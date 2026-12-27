@@ -716,7 +716,32 @@ typedef struct {
     int on_stack;
 } SysvArgPlan;
 
-static int sysv_enabled(void) { return g_be && strcmp(g_be->name, "x86_64-linux-gas") == 0; }
+static int sysv_enabled(void) { return g_be && g_be->default_abi && g_be->default_abi->is_sysv; }
+
+/* extern "<abi>" 标签 -> 有效 ABI 表（ADR-0053 S2）。
+ * DEFAULT / C 取目标默认；WIN64 / EFIAPI 归 Microsoft x64；SYSV64 归 System V AMD64。 */
+static const BackendAbi *abi_for_tag(int call_abi) {
+    switch (call_abi) {
+    case CALL_ABI_WIN64:
+    case CALL_ABI_EFIAPI:
+        return &backend_abi_win64;
+    case CALL_ABI_SYSV64:
+        return &backend_abi_sysv;
+    default:
+        return g_be && g_be->default_abi ? g_be->default_abi : &backend_abi_win64;
+    }
+}
+
+static const BackendAbi *abi_for_func(const IrFunc *fn) {
+    return fn ? abi_for_tag(fn->call_abi) : abi_for_tag(CALL_ABI_DEFAULT);
+}
+
+/* 间接调用（函数指针）一律按目标默认 ABI 发射。 */
+static const BackendAbi *abi_for_instr(const IrInstr *in) {
+    if (in && (in->flags & IRF_INDIRECT))
+        return abi_for_tag(CALL_ABI_DEFAULT);
+    return abi_for_tag(in ? in->call_abi : CALL_ABI_DEFAULT);
+}
 
 static int sysv_enum_has_payload(const char *name) {
     EnumDef *def = name ? enum_registry_lookup(name) : NULL;
@@ -877,7 +902,8 @@ static SysvArgPlan *sysv_alloc_plans(int count) {
     return plans;
 }
 
-static void sysv_assign_arg(SysvArgPlan *plan, int *gp, int *xmm, int *stack) {
+static void sysv_assign_arg(SysvArgPlan *plan, int *gp, int *xmm, int *stack,
+                            const BackendAbi *abi) {
     SysvValue *value = &plan->value;
     int gp_needed = 0, xmm_needed = 0;
     plan->regs[0] = plan->regs[1] = -1;
@@ -889,8 +915,8 @@ static void sysv_assign_arg(SysvArgPlan *plan, int *gp, int *xmm, int *stack) {
                 xmm_needed++;
         }
     }
-    if (value->memory || *gp + gp_needed > g_be->call_max_gp ||
-        *xmm + xmm_needed > g_be->call_max_xmm) {
+    if (value->memory || *gp + gp_needed > abi->call_max_gp ||
+        *xmm + xmm_needed > abi->call_max_xmm) {
         plan->on_stack = 1;
         if (!value->aggregate && value->size == 16 && (*stack % 16) != 0)
             *stack += 8;
@@ -1019,7 +1045,7 @@ static void sysv_emit_string_pair(EmitCtx *cx, IrOperand op, const char *ptr_reg
     buf_appendf(cb, "    mov %s, rax\n    mov %s, rdx\n", ptr_reg, len_reg);
 }
 
-static void sysv_emit_call(EmitCtx *cx, const IrInstr *in) {
+static void sysv_emit_call(EmitCtx *cx, const IrInstr *in, const BackendAbi *abi) {
     CodeBuf *cb = cx->cb;
     char cname[160];
     resolve_func_link_name(in->sym_export_name, in->sym_name ? in->sym_name : "?", in->sym_is_user,
@@ -1044,7 +1070,7 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in) {
                         (arg->pass_type == TYPE_ENUM && sysv_enum_has_payload(arg->op.struct_name));
         VarType abi_type = pointer_value ? arg->op.type : arg->pass_type;
         plans[i].value = sysv_describe_value(abi_type, arg->op.struct_name, aggregate);
-        sysv_assign_arg(&plans[i], &gp, &xmm, &spill);
+        sysv_assign_arg(&plans[i], &gp, &xmm, &spill, abi);
     }
 
     int stack_bytes = align_to(spill, 16);
@@ -1094,8 +1120,8 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in) {
             continue;
         IrCallArg *arg = &in->args[i];
         if (arg->pass_type == TYPE_STRING) {
-            sysv_emit_string_pair(cx, arg->op, g_be->call_gp_regs[plan->regs[0]],
-                                  g_be->call_gp_regs[plan->regs[1]]);
+            sysv_emit_string_pair(cx, arg->op, abi->call_gp_regs[plan->regs[0]],
+                                  abi->call_gp_regs[plan->regs[1]]);
         } else if (plan->value.aggregate) {
             sysv_emit_value_address(cx, arg->op, arg->pass_type);
             buf_append(cb, "    mov r11, rax\n");
@@ -1106,7 +1132,7 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in) {
                     bytes = 8;
                 if (plan->value.classes[c] == SYSV_INTEGER) {
                     sysv_load_chunk_to_reg(cb, "r11", offset, bytes, SYSV_INTEGER,
-                                           g_be->call_gp_regs[plan->regs[c]]);
+                                           abi->call_gp_regs[plan->regs[c]]);
                 } else if (plan->value.classes[c] == SYSV_SSE) {
                     char xmmreg[16];
                     snprintf(xmmreg, sizeof(xmmreg), "xmm%d", plan->regs[c]);
@@ -1117,10 +1143,10 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in) {
             emit_load_float(cx, arg->op);
             buf_appendf(
                 cb, arg->pass_type == TYPE_F64 ? "    movsd %s, xmm0\n" : "    movss %s, xmm0\n",
-                g_be->call_xmm_regs[plan->regs[0]]);
+                abi->call_xmm_regs[plan->regs[0]]);
         } else if (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type)) {
-            const char *lo_reg = g_be->call_gp_regs[plan->regs[0]];
-            const char *hi_reg = g_be->call_gp_regs[plan->regs[1]];
+            const char *lo_reg = abi->call_gp_regs[plan->regs[0]];
+            const char *hi_reg = abi->call_gp_regs[plan->regs[1]];
             int low_is_rdx = strcmp(lo_reg, "rdx") == 0;
             int high_is_rdx = strcmp(hi_reg, "rdx") == 0;
             if (!low_is_rdx && !high_is_rdx)
@@ -1133,12 +1159,12 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in) {
             buf_appendf(cb, "    mov %s, r10\n", hi_reg);
         } else {
             emit_load_scalar(cx, arg->op);
-            buf_appendf(cb, "    mov %s, rax\n", g_be->call_gp_regs[plan->regs[0]]);
+            buf_appendf(cb, "    mov %s, rax\n", abi->call_gp_regs[plan->regs[0]]);
         }
     }
     if (hidden_sret) {
         emit_load_scalar(cx, in->c);
-        buf_appendf(cb, "    mov %s, rax\n", g_be->call_gp_regs[0]);
+        buf_appendf(cb, "    mov %s, rax\n", abi->call_gp_regs[0]);
     }
 
     if (in->flags & IRF_INDIRECT) {
@@ -1186,19 +1212,15 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in) {
         return;
     }
     if (in->type != TYPE_VOID) {
-        if (in->flags & IRF_FLOAT)
-            emit_store_float(cx, in->dst, (in->flags & IRF_F64) != 0);
+        if (is_float_type(in->type))
+            emit_store_float(cx, in->dst, in->type == TYPE_F64);
         else
             emit_store_scalar(cx, in->dst);
     }
     free(plans);
 }
 
-static void emit_call(EmitCtx *cx, const IrInstr *in) {
-    if (sysv_enabled()) {
-        sysv_emit_call(cx, in);
-        return;
-    }
+static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *abi) {
     CodeBuf *cb = cx->cb;
 
     char cname[160];
@@ -1221,9 +1243,9 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
             gp_slots++;
     }
 
-    int need_bytes = g_be->call_shadow_space;
-    int gp_overflow = gp_slots > g_be->call_max_gp ? (gp_slots - g_be->call_max_gp) * 8 : 0;
-    int xmm_overflow = xmm_slots > g_be->call_max_xmm ? (xmm_slots - g_be->call_max_xmm) * 8 : 0;
+    int need_bytes = abi->call_shadow_space;
+    int gp_overflow = gp_slots > abi->call_max_gp ? (gp_slots - abi->call_max_gp) * 8 : 0;
+    int xmm_overflow = xmm_slots > abi->call_max_xmm ? (xmm_slots - abi->call_max_xmm) * 8 : 0;
     need_bytes += gp_overflow + xmm_overflow;
     int stack_bytes = align_to(need_bytes, 16);
     if (stack_bytes < 16)
@@ -1235,10 +1257,10 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
     /* 第一遍：溢出到调用者栈的实参 */
     int gp = 0, xmm = 0, spill = 0;
     if (in->flags & IRF_SRET) {
-        if (gp >= g_be->call_max_gp) {
+        if (gp >= abi->call_max_gp) {
             emit_load_scalar(cx, in->c);
             buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n",
-                        g_be->call_spill_base + spill * 8);
+                        abi->call_spill_base + spill * 8);
             spill++;
         }
         gp++;
@@ -1249,35 +1271,35 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
                      (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type));
         int slots = arg128 ? 2 : ((arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1);
         int *counter = arg->mode == IR_ARG_XMM ? &xmm : &gp;
-        int limit = arg->mode == IR_ARG_XMM ? g_be->call_max_xmm : g_be->call_max_gp;
+        int limit = arg->mode == IR_ARG_XMM ? abi->call_max_xmm : abi->call_max_gp;
         for (int s = 0; s < slots; s++) {
             int idx = *counter + s;
             if (idx >= limit) {
                 if (arg128) {
                     emit_load_scalar(cx, arg->op);
                     buf_appendf(cb, "    mov qword ptr [rsp + %d], %s\n",
-                                g_be->call_spill_base + spill * 8, s == 0 ? "rax" : "rdx");
+                                abi->call_spill_base + spill * 8, s == 0 ? "rax" : "rdx");
                 } else if (arg->mode == IR_ARG_XMM) {
                     emit_load_float(cx, arg->op);
                     buf_appendf(cb,
                                 arg->pass_type == TYPE_F64
                                     ? "    movsd qword ptr [rsp + %d], xmm0\n"
                                     : "    movss dword ptr [rsp + %d], xmm0\n",
-                                g_be->call_spill_base + spill * 8);
+                                abi->call_spill_base + spill * 8);
                 } else {
                     if (slots == 2 && s == 0) {
                         emit_load_scalar(cx, arg->op);
                         buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n",
-                                    g_be->call_spill_base + spill * 8);
+                                    abi->call_spill_base + spill * 8);
                     } else if (slots == 2) {
                         /* 第二槽（len）：必须重新载入，rdx 可能已被其他实参覆盖 */
                         emit_load_scalar(cx, arg->op);
                         buf_appendf(cb, "    mov qword ptr [rsp + %d], rdx\n",
-                                    g_be->call_spill_base + spill * 8);
+                                    abi->call_spill_base + spill * 8);
                     } else {
                         emit_load_scalar(cx, arg->op);
                         buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n",
-                                    g_be->call_spill_base + spill * 8);
+                                    abi->call_spill_base + spill * 8);
                     }
                 }
                 spill++;
@@ -1296,7 +1318,7 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
         xmm = 0;
         int sret_reg = -1;
         if (in->flags & IRF_SRET) {
-            if (gp < g_be->call_max_gp)
+            if (gp < abi->call_max_gp)
                 sret_reg = gp;
             gp++;
         }
@@ -1321,7 +1343,7 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
                          (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type));
             int slots =
                 arg128 ? 2 : ((arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1);
-            int limit = arg->mode == IR_ARG_XMM ? g_be->call_max_xmm : g_be->call_max_gp;
+            int limit = arg->mode == IR_ARG_XMM ? abi->call_max_xmm : abi->call_max_gp;
             if (arg->mode == IR_ARG_XMM) {
                 int idx = xmm_idx[i];
                 if (idx < limit) {
@@ -1329,14 +1351,14 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
                     buf_appendf(cb,
                                 arg->pass_type == TYPE_F64 ? "    movsd %s, xmm0\n"
                                                            : "    movss %s, xmm0\n",
-                                g_be->call_xmm_regs[idx]);
+                                abi->call_xmm_regs[idx]);
                 }
             } else if (arg128) {
                 int idx = gp_idx[i];
                 if (idx < limit) {
                     int high_in = (idx + 1) < limit;
-                    const char *lo_reg = g_be->call_gp_regs[idx];
-                    const char *hi_reg = high_in ? g_be->call_gp_regs[idx + 1] : NULL;
+                    const char *lo_reg = abi->call_gp_regs[idx];
+                    const char *hi_reg = high_in ? abi->call_gp_regs[idx + 1] : NULL;
                     int low_is_rdx = strcmp(lo_reg, "rdx") == 0;
                     int high_is_rdx = hi_reg && strcmp(hi_reg, "rdx") == 0;
                     if (!low_is_rdx && !high_is_rdx)
@@ -1362,13 +1384,13 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
                         buf_append(cb, "    mov r10, rdx\n");
                         if (save_rdx)
                             buf_append(cb, "    mov rdx, r11\n");
-                        buf_appendf(cb, "    mov %s, rax\n", g_be->call_gp_regs[idx]);
+                        buf_appendf(cb, "    mov %s, rax\n", abi->call_gp_regs[idx]);
                         if (idx + 1 < limit)
-                            buf_appendf(cb, "    mov %s, r10\n", g_be->call_gp_regs[idx + 1]);
+                            buf_appendf(cb, "    mov %s, r10\n", abi->call_gp_regs[idx + 1]);
                     }
                 } else if (idx < limit) {
                     emit_load_scalar(cx, arg->op);
-                    buf_appendf(cb, "    mov %s, rax\n", g_be->call_gp_regs[idx]);
+                    buf_appendf(cb, "    mov %s, rax\n", abi->call_gp_regs[idx]);
                 }
             }
         }
@@ -1376,7 +1398,7 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
         /* sret 指针最后落位（它只使用 rax，不会破坏已写入的 rdx） */
         if (sret_reg >= 0) {
             emit_load_scalar(cx, in->c);
-            buf_appendf(cb, "    mov %s, rax\n", g_be->call_gp_regs[sret_reg]);
+            buf_appendf(cb, "    mov %s, rax\n", abi->call_gp_regs[sret_reg]);
         }
         free(gp_idx);
         free(xmm_idx);
@@ -1417,6 +1439,34 @@ static void emit_call(EmitCtx *cx, const IrInstr *in) {
         dst.type = rt;
         emit_store_scalar(cx, dst);
     }
+}
+
+/* 跨 ABI 直接调用：Win64 调用方调用 SysV 被调方时，调用方按自身 ABI
+ * 拥有 RDI/RSI 与 XMM6-XMM15（SysV 视其为易失），调用点保存并在返回后逆序恢复。 */
+static void emit_win64_cross_preserve(CodeBuf *cb, int save) {
+    if (save) {
+        buf_append(cb, "    push rdi\n    push rsi\n    sub rsp, 160\n");
+        for (int k = 0; k < 10; k++)
+            buf_appendf(cb, "    movdqu [rsp + %d], xmm%d\n", k * 16, 6 + k);
+    } else {
+        for (int k = 9; k >= 0; k--)
+            buf_appendf(cb, "    movdqu xmm%d, [rsp + %d]\n", 6 + k, k * 16);
+        buf_append(cb, "    add rsp, 160\n    pop rsi\n    pop rdi\n");
+    }
+}
+
+static void emit_call(EmitCtx *cx, const IrInstr *in) {
+    const BackendAbi *caller = abi_for_func(cx->fn);
+    const BackendAbi *callee = abi_for_instr(in);
+    int preserve = !caller->is_sysv && callee->is_sysv;
+    if (preserve)
+        emit_win64_cross_preserve(cx->cb, 1);
+    if (callee->is_sysv)
+        sysv_emit_call(cx, in, callee);
+    else
+        emit_call_win64(cx, in, callee);
+    if (preserve)
+        emit_win64_cross_preserve(cx->cb, 0);
 }
 
 /* ADR-0051：终止兜底序列（IRI_TRAP），不返回。
@@ -1840,7 +1890,7 @@ static void emit_atomic_cmpxchg_mem(CodeBuf *cb, VarType type) {
 static void emit_sret_return_ptr(EmitCtx *cx) {
     CodeBuf *cb = cx->cb;
     Slot *s = slot_find(cx, "__sret");
-    if (sysv_enabled() && cx->fn && s) {
+    if (cx->fn && abi_for_func(cx->fn)->is_sysv && s) {
         SysvValue value;
         if (sysv_return_is_direct(cx->fn->ret_type, cx->fn->ret_struct, &value)) {
             buf_appendf(cb, "    mov r11, qword ptr [rbp %d]\n", s->off);
@@ -2703,7 +2753,7 @@ static void layout_function(EmitCtx *cx, IrFunc *fn) {
     if (fn->sret_name)
         slot_add(cx, fn->sret_name, type_make_pointer(TYPE_VOID), NULL, 0, 0, 0, 0, 1);
     SysvValue sret_value;
-    if (sysv_enabled() && fn->sret_name &&
+    if (abi_for_func(fn)->is_sysv && fn->sret_name &&
         sysv_return_is_direct(fn->ret_type, fn->ret_struct, &sret_value))
         slot_add(cx, "__matum_sysv_sret_buffer", fn->ret_type, fn->ret_struct, 0, 0, 0, 0, 0);
 
@@ -2777,7 +2827,7 @@ static void sysv_store_stack_scalar(CodeBuf *cb, int source_offset, int destinat
         buf_appendf(cb, "    mov byte ptr [rbp %d], r10b\n", destination_offset);
 }
 
-static void emit_params_sysv(EmitCtx *cx, IrFunc *fn, CodeBuf *cb) {
+static void emit_params_sysv(EmitCtx *cx, IrFunc *fn, CodeBuf *cb, const BackendAbi *abi) {
     SysvArgPlan *plans = sysv_alloc_plans(fn->param_count);
     if (!plans)
         return;
@@ -2789,7 +2839,7 @@ static void emit_params_sysv(EmitCtx *cx, IrFunc *fn, CodeBuf *cb) {
         gp++;
     for (int i = 0; i < fn->param_count; i++) {
         plans[i].value = sysv_describe_param(&fn->params[i]);
-        sysv_assign_arg(&plans[i], &gp, &xmm, &stack);
+        sysv_assign_arg(&plans[i], &gp, &xmm, &stack, abi);
     }
 
     if (fn->sret_name) {
@@ -2803,7 +2853,7 @@ static void emit_params_sysv(EmitCtx *cx, IrFunc *fn, CodeBuf *cb) {
                             buffer->off, s->off);
             }
         } else if (s) {
-            buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->off, g_be->param_regs64[0]);
+            buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->off, abi->param_regs64[0]);
         }
     }
 
@@ -2817,7 +2867,7 @@ static void emit_params_sysv(EmitCtx *cx, IrFunc *fn, CodeBuf *cb) {
             continue;
 
         if (plan->on_stack) {
-            int source = g_be->stack_param_base + plan->stack_offset;
+            int source = abi->stack_param_base + plan->stack_offset;
             if (plan->value.aggregate) {
                 buf_appendf(cb,
                             "    lea rax, [rbp + %d]\n"
@@ -2858,7 +2908,7 @@ static void emit_params_sysv(EmitCtx *cx, IrFunc *fn, CodeBuf *cb) {
                     bytes = 8;
                 if (plan->value.classes[c] == SYSV_INTEGER) {
                     sysv_store_reg_to_chunk(cb, "r11", offset, bytes, SYSV_INTEGER,
-                                            g_be->param_regs64[plan->regs[c]]);
+                                            abi->param_regs64[plan->regs[c]]);
                 } else if (plan->value.classes[c] == SYSV_SSE) {
                     char xmmreg[16];
                     snprintf(xmmreg, sizeof(xmmreg), "xmm%d", plan->regs[c]);
@@ -2867,11 +2917,11 @@ static void emit_params_sysv(EmitCtx *cx, IrFunc *fn, CodeBuf *cb) {
             }
         } else if (is_128bit_type(param->type)) {
             buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", slot->off,
-                        g_be->param_regs64[plan->regs[0]]);
+                        abi->param_regs64[plan->regs[0]]);
             buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", slot->len_off,
-                        g_be->param_regs64[plan->regs[1]]);
+                        abi->param_regs64[plan->regs[1]]);
         } else if (is_float_type(param->type)) {
-            const char *xmmreg = g_be->call_xmm_regs[plan->regs[0]];
+            const char *xmmreg = abi->call_xmm_regs[plan->regs[0]];
             buf_appendf(cb,
                         param->type == TYPE_F64 ? "    movsd qword ptr [rbp %d], %s\n"
                                                 : "    movss dword ptr [rbp %d], %s\n",
@@ -2880,22 +2930,23 @@ static void emit_params_sysv(EmitCtx *cx, IrFunc *fn, CodeBuf *cb) {
             int size = param->is_array ? 8 : type_size(param->type);
             buf_appendf(cb, "    lea r11, [rbp %d]\n", slot->off);
             sysv_store_reg_to_chunk(cb, "r11", 0, size, SYSV_INTEGER,
-                                    g_be->param_regs64[plan->regs[0]]);
+                                    abi->param_regs64[plan->regs[0]]);
         }
     }
     free(plans);
 }
 
 static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
-    if (sysv_enabled()) {
-        emit_params_sysv(cx, fn, body);
+    const BackendAbi *abi = abi_for_func(fn);
+    if (abi->is_sysv) {
+        emit_params_sysv(cx, fn, body, abi);
         return;
     }
     CodeBuf *cb = body;
-    const char **pr32 = g_be->param_regs32;
-    const char **pr64 = g_be->param_regs64;
-    const char **pxmm = g_be->call_xmm_regs;
-    int max_slots = g_be->max_param_slots;
+    const char **pr32 = abi->param_regs32;
+    const char **pr64 = abi->param_regs64;
+    const char **pxmm = abi->call_xmm_regs;
+    int max_slots = abi->max_param_slots;
 
     int gp = 0, xmm = 0, stack = 0;
 
@@ -2903,11 +2954,11 @@ static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
         Slot *s = slot_find(cx, fn->sret_name);
         if (gp < max_slots) {
             buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->off, pr64[gp]);
-        } else if (g_be->read_stack_params) {
+        } else if (abi->read_stack_params) {
             buf_appendf(cb,
                         "    mov rax, qword ptr [rbp + %d]\n"
                         "    mov qword ptr [rbp %d], rax\n",
-                        g_be->stack_param_base + stack * 8, s->off);
+                        abi->stack_param_base + stack * 8, s->off);
             stack++;
         }
         gp++;
@@ -2924,20 +2975,20 @@ static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
             int high_ok = gp + 1 < max_slots;
             if (low_ok) {
                 buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->off, pr64[gp]);
-            } else if (g_be->read_stack_params) {
+            } else if (abi->read_stack_params) {
                 buf_appendf(cb,
                             "    mov rax, qword ptr [rbp + %d]\n"
                             "    mov qword ptr [rbp %d], rax\n",
-                            g_be->stack_param_base + stack * 8, s->off);
+                            abi->stack_param_base + stack * 8, s->off);
                 stack++;
             }
             if (high_ok) {
                 buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->len_off, pr64[gp + 1]);
-            } else if (g_be->read_stack_params) {
+            } else if (abi->read_stack_params) {
                 buf_appendf(cb,
                             "    mov rax, qword ptr [rbp + %d]\n"
                             "    mov qword ptr [rbp %d], rax\n",
-                            g_be->stack_param_base + stack * 8, s->len_off);
+                            abi->stack_param_base + stack * 8, s->len_off);
                 stack++;
             }
             gp += 2;
@@ -2948,9 +2999,9 @@ static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
             int sz = type_size_named(p->type, p->struct_name);
             if (gp < max_slots)
                 buf_appendf(cb, "    mov rax, %s\n", pr64[gp]);
-            else if (g_be->read_stack_params) {
+            else if (abi->read_stack_params) {
                 buf_appendf(cb, "    mov rax, qword ptr [rbp + %d]\n",
-                            g_be->stack_param_base + stack * 8);
+                            abi->stack_param_base + stack * 8);
                 stack++;
             }
             buf_appendf(cb, "    lea r11, [rbp %d]\n", s->off);
@@ -2960,23 +3011,23 @@ static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
         }
 
         if (is_float_type(p->type)) {
-            if (xmm < g_be->call_max_xmm) {
+            if (xmm < abi->call_max_xmm) {
                 buf_appendf(cb,
                             p->type == TYPE_F64 ? "    movsd qword ptr [rbp %d], %s\n"
                                                 : "    movss dword ptr [rbp %d], %s\n",
                             s->off, pxmm[xmm]);
                 xmm++;
-            } else if (g_be->read_stack_params) {
+            } else if (abi->read_stack_params) {
                 if (p->type == TYPE_F64)
                     buf_appendf(cb,
                                 "    movsd xmm0, qword ptr [rbp + %d]\n"
                                 "    movsd qword ptr [rbp %d], xmm0\n",
-                                g_be->stack_param_base + stack * 8, s->off);
+                                abi->stack_param_base + stack * 8, s->off);
                 else
                     buf_appendf(cb,
                                 "    movss xmm0, dword ptr [rbp + %d]\n"
                                 "    movss dword ptr [rbp %d], xmm0\n",
-                                g_be->stack_param_base + stack * 8, s->off);
+                                abi->stack_param_base + stack * 8, s->off);
                 stack++;
             }
             continue;
@@ -2985,21 +3036,21 @@ static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
         if (p->type == TYPE_STRING) {
             if (gp < max_slots)
                 buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->off, pr64[gp]);
-            else if (g_be->read_stack_params) {
+            else if (abi->read_stack_params) {
                 buf_appendf(cb,
                             "    mov rax, qword ptr [rbp + %d]\n"
                             "    mov qword ptr [rbp %d], rax\n",
-                            g_be->stack_param_base + stack * 8, s->off);
+                            abi->stack_param_base + stack * 8, s->off);
                 stack++;
             }
             gp++;
             if (gp < max_slots)
                 buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->len_off, pr64[gp]);
-            else if (g_be->read_stack_params) {
+            else if (abi->read_stack_params) {
                 buf_appendf(cb,
                             "    mov rax, qword ptr [rbp + %d]\n"
                             "    mov qword ptr [rbp %d], rax\n",
-                            g_be->stack_param_base + stack * 8, s->len_off);
+                            abi->stack_param_base + stack * 8, s->len_off);
                 stack++;
             }
             gp++;
@@ -3011,17 +3062,17 @@ static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
                 buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->off, pr64[gp]);
             else
                 buf_appendf(cb, "    mov dword ptr [rbp %d], %s\n", s->off, pr32[gp]);
-        } else if (g_be->read_stack_params) {
+        } else if (abi->read_stack_params) {
             if (p->is_array || is_64bit_type(p->type) || type_is_pointer(p->type))
                 buf_appendf(cb,
                             "    mov rax, qword ptr [rbp + %d]\n"
                             "    mov qword ptr [rbp %d], rax\n",
-                            g_be->stack_param_base + stack * 8, s->off);
+                            abi->stack_param_base + stack * 8, s->off);
             else
                 buf_appendf(cb,
                             "    mov eax, dword ptr [rbp + %d]\n"
                             "    mov dword ptr [rbp %d], eax\n",
-                            g_be->stack_param_base + stack * 8, s->off);
+                            abi->stack_param_base + stack * 8, s->off);
             stack++;
         }
         gp++;
@@ -3146,6 +3197,17 @@ static int is_heap_hook_name(const char *name) {
 
 static const IrProgram *g_cur_program = NULL;
 
+/* 函数是否以给定链接名定义（含 #[export_name]/extern "<abi>" 覆盖后的对外名）。 */
+static int function_defines_link_name(const IrFunc *fn, const char *sym) {
+    if (strcmp(fn->name, sym) == 0)
+        return 1;
+    char resolved[160];
+    resolve_func_link_name(fn->export_name, fn->name, fn->sym_is_user, fn->sym_overloaded,
+                           fn->sym_overload_index, fn->sym_plain_extern, resolved,
+                           sizeof(resolved));
+    return strcmp(resolved, sym) == 0;
+}
+
 static int extern_needs_decl_impl(const char *name) {
     if (name_is_intrinsic(name))
         return 0;
@@ -3153,6 +3215,8 @@ static int extern_needs_decl_impl(const char *name) {
         return 0;
     for (int i = 0; i < g_cur_program->func_count; i++) {
         if (strcmp(g_cur_program->funcs[i].name, name) == 0 && g_cur_program->funcs[i].sym_is_user)
+            return 0;
+        if (function_defines_link_name(&g_cur_program->funcs[i], name))
             return 0;
     }
     return 1;
@@ -3171,19 +3235,20 @@ static int build_externs(char (*out)[64], int cap, const IrProgram *p) {
             const IrInstr *in = &fn->code[k];
             if (in->op != IR_CALL || !in->sym_name)
                 continue;
+            char mangled[160];
+            resolve_func_link_name(in->sym_export_name, in->sym_name, in->sym_is_user,
+                                   in->sym_overloaded, in->sym_overload_index, in->sym_plain_extern,
+                                   mangled, sizeof(mangled));
             int defined = 0;
             for (int d = 0; d < p->func_count; d++) {
-                if (strcmp(p->funcs[d].name, in->sym_name) == 0) {
+                if (strcmp(p->funcs[d].name, in->sym_name) == 0 ||
+                    function_defines_link_name(&p->funcs[d], mangled)) {
                     defined = 1;
                     break;
                 }
             }
             if (defined)
                 continue;
-            char mangled[160];
-            resolve_func_link_name(in->sym_export_name, in->sym_name, in->sym_is_user,
-                                   in->sym_overloaded, in->sym_overload_index, in->sym_plain_extern,
-                                   mangled, sizeof(mangled));
             int dup = 0;
             for (int j = 0; j < n; j++) {
                 if (strcmp(out[j], mangled) == 0) {

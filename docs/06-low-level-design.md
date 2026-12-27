@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.60
+version: 0.61
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -92,6 +92,7 @@ source_of_truth: true
 | 原子与屏障内建 | `atomic_load(p): T` / `atomic_store(p, v): void` / `atomic_fetch_add(p, delta): T` / `atomic_exchange(p, v): T` / `atomic_compare_exchange(p, expected, desired): bool` / `memory_barrier(): void`（ADR-0025）：`p` 须为 `pointer(T)`，`T` 限 1/2/4/8 字节整数标量，统一 seq_cst；`atomic_load` 复用带 `IRF_ATOMIC` 的 `LOAD_IND`，`atomic_store` 复用带 `IRF_ATOMIC` 的 `STORE_IND`，其余走 `ATOMIC_FETCH_ADD`/`ATOMIC_EXCHANGE`/`ATOMIC_CMPXCHG`/`FENCE`；`--ir` 显示为 `load_ind.atomic` / `store_ind.atomic` / `atomic_fetch_add` / `atomic_exchange` / `atomic_compare_exchange` / `fence`；x64 发射 `mov`/`lock xchg`/`lock xadd`/`lock cmpxchg` + `sete al; movzx eax, al`/`mfence`，无 helper；`--target=8086-rom` 对 `IRF_ATOMIC` 显式报错拒绝；C11 与自举前端同步识别，无需声明或导入 |
 | `panic` 内建与终止类内建（ADR-0051，**已实现，TC-0172**） | `panic(msg: String): void` 是编译器内建（与 `volatile_read` / `atomic_load` 同族，无需声明或导入，不占标准库命名空间）：恰好 1 个 `String` 实参。程序有 `#[panic_handler]` 时按普通调用约定调用处理器，随后接 `IRI_TRAP`；hosted 无处理器时发射 `IRI_PANIC_DEFAULT`（向 stderr 打印 `panic: <msg>` 加换行，随后以退出码 101 终止）；freestanding 无处理器时在调用点报 `freestanding target requires a #[panic_handler] function`（文案见 §6）。`IRI_PANIC_DEFAULT` / `IRI_TRAP` 追加在内建编号表末尾（既有编号不变），均为平台无关的终止类内建，IR 不含方言（I-02），序列由后端按目标发射：hosted 以退出码 101 终止（MASM `ExitProcess`、Linux `exit` 系统调用），freestanding 发 `ud2`，Atalanta 静态用户程序走 `sys_exit(101)`；`--target=8086-rom` 对 `panic` 调用与 `#[panic_handler]` 声明显式报错拒绝（§11）；C11 与自举前端同步识别 |
 | 受限函数指针（ADR-0026） | 类型 `function(T1,...): R`：C11 前端编码为 `TYPE_FN_FLAG | (sig_id << 8)`，签名注册表记录返回类型与逐参数类型；`address(fn)`（单个函数）降为 `IR_LEA` + 函数符号操作数，`fp(args)` 降为带 `IRF_INDIRECT` 的 `IR_CALL`；重载取址须 `cast` 到具体 `function` 类型消歧；调用参数/返回类型结构式精确匹配，无隐式转换；`--ir` 显示 `lea, func:<name>` 与 `call.indirect(...)`；`--target=8086-rom` 显式报错拒绝 |
+| `extern "<abi>"` 调用约定标签（ADR-0053 S2，**已实现，C11；TC-0178**） | `IrFunc` 与 `IrInstr`（仅 `IR_CALL`）新增 `call_abi` 字段，取值按 ADR-0053 决策 8 顺序：`DEFAULT`（未标注/裸 `extern`）、`C`、`WIN64`、`SYSV64`、`EFIAPI`；语义阶段把标签按目标默认解析为有效 ABI（`DEFAULT`/`C` → 目标默认，`WIN64`/`EFIAPI` → Microsoft x64，`SYSV64` → System V AMD64），同签名声明/定义有效 ABI 不同报 `conflicting ABI for function '<name>'`；间接调用（`IRF_INDIRECT`）恒按目标默认 ABI；`src/ir/` 只保存源级标签，不含寄存器/方言文本（I-02），`--ir` 文本格式不变。 |
 | 外部数据符号全局项（ADR-0047，**已实现，TC-0162 / TC-0168**） | `IRGlobal` 增加平台无关字段 `int is_extern`（`0` 本单元定义，`1` 外部引用）、`int is_readonly`（`1` = `extern let immut`，禁止写入）与 `int is_linker_symbol`（`1` = `#[linker_symbol]`，禁止直接读写值、仅允许 `address()`）；既有 `is_external` 字段保留表示「不分配本单元存储」（`extern let` 同时置 `is_external = 1` 复用存储豁免，凭 `is_extern` 区分走原始链接名与按需发射），`irgen` 对 `extern let` 只产生普通全局引用（`IRV_GLOBAL` + 读/写/地址），不生成存储分配、不编码汇编宽度/伪指令/`__imp_`；常量折叠与优化不得假定 `is_extern == 1` 初值为 0 或跨调用不变；后端仅对**实际被引用**的外部符号发射外部声明（MASM `EXTERN <name>:BYTE/WORD/DWORD/QWORD`（聚合用 `BYTE` 配 `lea` 取址），ELF64 发射 `extern <name>` 走 RIP-relative），原名发射不改名；8086-rom 编译期报 `extern let is not supported on the 8086-rom target` |
 
 机器可读定义见 `src/ir/ir.h`。
@@ -127,6 +128,8 @@ source_of_truth: true
 | `panic` 处理器调用（ADR-0051） | 处理器形如 `#[panic_handler] unsafe function <name>(msg: String): void`，全程序至多一个；`msg` 按上表 `String` 实参规则落位，与普通函数调用一致。编译器在 `panic` 调用点之后与处理器每个返回点（显式 `return` 与函数体落空）追加终止序列，处理器提前返回也不会让程序继续执行 | 同左；终止序列为 `exit(101)` 系统调用 |
 
 Linux 分类器遵循当前语言类型布局：每个八字节按字段递归合并为 INTEGER 或 SSE；整数与 SSE 混合时整数类优先。无未对齐字段时，至多两个八字节可直接通过寄存器传递。C11 `irgen` 仍拒绝 `extern` 函数按值返回 struct（诊断 `struct by value is not supported for extern functions`）；`extern` struct 按值参数可用，且由 `tests/freestanding/test_linux.py` 的 C 调用方/被调方互操作覆盖。Windows MASM 路径保持既有行为。
+
+**显式调用约定 `extern "<abi>"`（ADR-0053 S2，已实现，C11；TC-0178）**：顶层函数声明/定义可在 `extern` 后带一个字符串标签，合法值仅大小写敏感的 `"C"` / `"win64"` / `"sysv64"` / `"efiapi"`，其他值报 `unknown ABI '<值>'`；裸 `extern` 维持只能声明，带标签可只声明（`;`）或带函数体定义。带标签的定义总是公开导出（`PUBLIC`/`global`），写 `private`/`package` 报 `extern ABI function cannot be private or package`；链接名优先级为 `#[export_name]` → 带标签定义源函数名 → 默认 mangle。有效 ABI 解析与上表一致（`"C"` 与未标注取目标默认，`win64`/`efiapi` 归 Microsoft x64，`sysv64` 归 System V AMD64），每个函数与每个直接调用点按有效 ABI 发射序言/参数读取/实参落位/影子空间/返回；跨 ABI 直接调用时 Win64 调用方在调用点保存/恢复 `RDI`/`RSI`/`XMM6`–`XMM15`（Win64 保留而 SysV 易失），SysV 调用方调 Win64 被调方由 Win64 调用路径分配 32 字节影子空间与 spill 区；函数指针间接调用一律按目标默认 ABI，非默认 ABI 函数不得取址/当函数指针值（`address(f)` 与 `cast(function(...), f)` 报 `cannot use function '<name>' with non-default ABI '<label>' as a function pointer`）。C11 后端把 `Backend` 的方言维度与调用约定维度拆分为 `BackendAbi` 表（`backend_abi_win64` / `backend_abi_sysv`，与方言正交），`x64_ir.c` 单入口按函数/调用点标签选表发射；目标级宿主序列（`panic` 默认、`new`/`delete` 调分配器、I/O 内建、`emit_trap`）仍按目标默认 ABI。L2 自举前端同步属 S3 另卡；`--target=8086-rom` 编译期拒绝（§11）。
 
 ## 4. 类型与布局契约
 
@@ -182,6 +185,7 @@ Linux 分类器遵循当前语言类型布局：每个八字节按字段递归�
 | 泛型实例符号（ADR-0028） | 沿用 `<模块>__<原名>`，泛型实例追加 `__T<hash>`；`hash` 为类型实参规范串（各实参规范名以 `,` 连接）的 FNV-1a 32 位、8 位小写十六进制，确定、无路径、无时间戳 | `core.mtm` 的 `id[i32]` → `core__id__T<8hex>` |
 | 字符串/浮点字面量 | 独立标签 `matum_strN` / `matum_fltN` | 不与数组扩容耦合（避免指针失效） |
 | 标签 | `matum_L<N>`，函数内全局递增 | `matum_L42` |
+| 带 `extern "<abi>"` / `#[export_name]` 的定义（ADR-0053） | 链接名优先级：`#[export_name]` 显式名 → 带标签定义源函数名（如 `extern "C" function foo()` 导出 `foo`）→ 默认 `mangle_func`；绕过模块前缀与方言 mangle 并始终 `PUBLIC`/`global`；跨模块调用按同一链接名发射（ADR-0053 决策 3） | `extern "sysv64" function sysv_sum6(...)` 的汇编标签与 `call` 目标均为 `sysv_sum6` |
 | 分配器保留符号（ADR-0027） | `malloc`/`realloc`/`free` 不参与名字改编，未 mangled、可 PUBLIC | `malloc`/`realloc`/`free` |
 | 静态单态化分派实例（ADR-0034 / ADR-0035） | 泛型函数实例符号沿用 ADR-0028 规则 `<模块>__<原名>__T<hash>`（类型实参规范串 FNV-1a 32 位）；trait 方法调用在 `irgen` 单态化后解析到具体实现函数，发射阶段只见直接 `call`；不引入 vtable/RTTI/运行期分派符号 | `consume__Tf22a6288` 内 `call alloc_raw(a, n, 8)` |
 
@@ -206,6 +210,7 @@ Linux 分类器遵循当前语言类型布局：每个八字节按字段递归�
 | `extern let` 诊断（ADR-0047，已实现，TC-0162 / TC-0168） | 函数内局部声明：`extern let is only allowed at top level`；带初始化式：`extern let cannot have an initializer`；`unsafe` 外读写/取址：`accessing extern variable '<name>' requires an unsafe block or function`；8086-rom 目标：`extern let is not supported on the 8086-rom target`；同名类型冲突：`conflicting types for extern variable '<name>'`；与定义 `let` 同名：`duplicate global variable '<name>'`；S2 只读写入（含别名写透）：`cannot write to immutable extern variable '<name>'`；纯地址符号直接读写：`linker symbol '<name>' is address-only and cannot be read or written`；属性误挂：`linker_symbol attribute must precede an extern let declaration`（测试断言逐字锁定） |
 | `panic` 与 `#[panic_handler]` 诊断（ADR-0051，已实现，TC-0172） | 双前端同一文案片段，被 `tests/panic/` 断言：属性误挂 `panic_handler attribute must precede a function`；非 `unsafe` 处理器 `'#[panic_handler]' function must be declared 'unsafe function'`；签名不符 `'#[panic_handler]' function must take exactly one String parameter and return void`；重复 `duplicate #[panic_handler] function`（挂第二个处理器声明处）；freestanding 缺处理器 `freestanding target requires a #[panic_handler] function`（挂 `panic` 调用点）；内建实参错误 `panic() requires 1 argument` / `panic() requires a String argument`；8086-rom 拒绝 `panic is not supported on the 8086-rom target`（挂调用点，先于 `String` 实参的通用诊断）与 `'#[panic_handler]' is not supported on the 8086-rom target`。hosted 默认行为为运行期向 stderr 写 `panic: <msg>` 加换行并以退出码 101 终止。已知位置边界：第二个处理器来自**另一个模块**时，L2 诊断只带当前文件行号故退化为无位置输出，C11 输出被编译文件路径加该处理器在源模块中的行号（两端诊断模块均为单文件路径模型）；manifest 多单元包的跨单元处理器可见性缺口见 BUG-070 |
 | `#[export_name]` 与 `#[section]` 契约与诊断（ADR-0053 S1，已实现，TC-0177） | 仅可修饰顶层函数定义或顶层 `let` 全局定义；`#[export_name("SYM")]`（`^[A-Za-z_][A-Za-z0-9_]*$`，1–127 字节）绕过模块前缀与方言 mangle 并始终公开导出（`PUBLIC`/`global`），`--entry` 仍按逻辑函数名匹配；`#[section("NAME")]`（`^\.?[A-Za-z_][A-Za-z0-9_]*$`，1–127 字节，禁默认节名与内部点号）按用途发射 `section NAME(exec, alloc, align=16)` / `(write, alloc)` / `(nobits, write, alloc)`，切回默认节用方言默认指令。双前端同一诊断文案片段，被 `tests/abi/` 断言：非法名 `invalid section name` / `invalid export_name`；默认节 `cannot use default section`；内部点号 `section name ... cannot contain internal dots`；重复属性 `duplicate section attribute` / `duplicate export_name attribute`；错挂目标 `section attribute must precede a function definition or a global variable definition` / `export_name attribute must precede a function definition or a global variable definition`；可见性冲突 `export_name cannot be private or package`；节用途混用 `section '<name>' cannot mix code, initialized data, and uninitialized data`；重复导出符号 `duplicate exported symbol '<sym>'`；8086-rom 拒绝 `'#[section]' is not supported on the 8086-rom target` / `'#[export_name]' is not supported on the 8086-rom target` |
+| `extern "<abi>"` 诊断（ADR-0053 S2，已实现，C11；TC-0178） | 合法标签外 `unknown ABI '<值>'`；带标签定义写 `private`/`package`：`extern ABI function cannot be private or package`；同签名声明/定义有效 ABI 冲突：`conflicting ABI for function '<name>'`；非默认 ABI 取址：`cannot use function '<name>' with non-default ABI '<label>' as a function pointer`（`<label>` 为 `C`/`win64`/`sysv64`/`efiapi` 源标签文本）；8086-rom 拒绝：`'extern "<abi>"' is not supported on the 8086-rom target`。文案片段被 `tests/abi/`（S2 8 条负例）逐字断言；L2 自举前端同步诊断属 S3。 |
 | 禁止 | 裸数字错误码；"error" 之后无定位信息；把警告当错误静默降级 |
 
 样例行：
@@ -318,7 +323,7 @@ matumc [options] <input.mtm>
 | 寄存器契约 | 窄类型的扩展要经过 `AL/AH`，因此 `load_operand()` **会破坏 `AX`**；需要两个操作数时先装 `BX` 再装 `AX`。IR_BINOP 曾反过来写，`a + b`（`b` 是 1 字节变量）被算成 `2 * b`（BUG-014） |
 | 比较 | 8086 无 `SETcc`：`cmp` + 条件跳转 + `mov ax,0/1` 展开 |
 | 内联汇编 | 按 `CODEGEN_NASM16` 方言渲染：内存操作数没有 `ptr`、不做 rip 相对寻址。**段超越**写作 `[es:di]`、`[es:bx + si + 4]`、`word [es:di]`、`[es:0x40]`（段内直接偏移），段名限 `es/cs/ss/ds`、必须是地址表达式第一项且只能出现一次；**远立即数**写作 `call 0C000h:0003h`（只接受 `立即数:立即数`）。两者均只在 8086 目标成立，x64 按目标拒绝（ADR-0013 §5） |
-| 能力门禁 | 浮点、`String`、结构体/类、堆、外部/运行时函数、局部数组、取局部变量地址一律编译期报错，**不产出 `.bin`**；`panic` 内建、`#[panic_handler]`、`#[section]` 与 `#[export_name]` 同样显式拒绝（ADR-0051 / ADR-0053，文案见 §6） |
+| 能力门禁 | 浮点、`String`、结构体/类、堆、外部/运行时函数、局部数组、取局部变量地址一律编译期报错，**不产出 `.bin`**；`panic` 内建、`#[panic_handler]`、`#[section]`、`#[export_name]` 与带标签的 `extern "<abi>"` 同样显式拒绝（ADR-0051 / ADR-0053，文案见 §6） |
 | 汇编器 | 只用外部 `nasm -f bin`（I-04）；路径由 `MATUM_NASM` 指定，缺省找 `PATH` 里的 `nasm` |
 | 判定手段 | Bochs（`bochs.exe`，`port_e9_hack` 打开）：`asm { out 0xE9, al }` 写出的字节进标准输出，作为"代码真的执行了"的机器可判定证据 |
 

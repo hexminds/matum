@@ -32,23 +32,30 @@ enum {
     BACKEND_SEC_BSS = 2,
 };
 
-typedef struct Backend {
-    const char *name; /* 目标标识，用于诊断 */
+/* 调用约定维度（ADR-0053 决策 8）：与输出方言正交，x64_ir 依函数/调用点标签选表。
+ * 方言（GAS/MASM/tatum）只决定语法与宿主钩子，不再携带约定字段。 */
+typedef struct {
+    int is_sysv; /* 1 = System V AMD64，0 = Microsoft x64 */
 
-    /* ---- 调用约定：被调函数序言中参数落入栈槽 ---- */
+    /* ---- 被调函数序言中参数落入栈槽 ---- */
     const char **param_regs32; /* 整数参数寄存器（32 位名） */
     const char **param_regs64; /* 整数参数寄存器（64 位名） */
     int max_param_slots;       /* GP 寄存器参数槽数 */
     int stack_param_base;      /* 调用者栈上溢出参数：[rbp + base + n*8] */
     int read_stack_params;     /* 1 = 溢出参数可从调用者栈帧读取 */
 
-    /* ---- 调用约定：call 前的参数落位 ---- */
+    /* ---- call 前的参数落位 ---- */
     const char **call_gp_regs;
     const char **call_xmm_regs;
     int call_max_gp;
     int call_max_xmm;
     int call_shadow_space; /* 被调方影子空间（未使用也要预留） */
     int call_spill_base;   /* 溢出槽相对 rsp 的起始偏移 */
+} BackendAbi;
+
+typedef struct Backend {
+    const char *name;              /* 目标标识，用于诊断 */
+    const BackendAbi *default_abi; /* 目标默认调用约定 */
 
     /* ---- I/O intrinsic 的栈帧布局 ---- */
     int io_buf_offset;        /* 临时缓冲区相对 rsp 的偏移 */
@@ -120,5 +127,9 @@ typedef struct Backend {
 /* 按方言选择目标后端；未知值回退到 GAS */
 const Backend *backend_select(CodegenTarget target);
 const Backend *backend_select_win64_tatum(void);
+
+/* 调用约定描述表（ADR-0053 S2）：与方言正交，由 x64_ir 按函数/调用点标签选择。 */
+extern const BackendAbi backend_abi_win64;
+extern const BackendAbi backend_abi_sysv;
 
 #endif /* BACKEND_H */

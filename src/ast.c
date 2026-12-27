@@ -1839,6 +1839,7 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
     n->is_interrupt = node->is_interrupt;
     n->is_panic_handler = node->is_panic_handler;
     n->is_unsafe = node->is_unsafe;
+    n->call_abi = node->call_abi;
 
     int i;
     switch (node->type) {

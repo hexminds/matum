@@ -1,0 +1,24 @@
+// ADR-0053 S2 / TC-0178：Linux/GCC SysV 互操作夹具（仅 Linux 宿主运行）。
+// 编译：matumc --target=x64-freestanding -c interop.s -o interop.o interop.mtm
+// 链接：cc -no-pie driver.c interop.o -o interop
+// 说明：本夹具在 Windows 宿主不执行，按 docs/plan/status.md 登记为未验证面。
+
+extern "C" function c_add(a: i64, b: i64): i64;
+extern "C" function c_sum8(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64): i64;
+extern "C" function c_fsum6(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64): f64;
+
+extern "C" function m_add(a: i64, b: i64): i64 {
+    return a + b;
+}
+
+extern "sysv64" function m_sum8(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64): i64 {
+    return a + b + c + d + e + f + g + h;
+}
+
+extern "C" unsafe function m_call_c(a: i64): i64 {
+    return c_add(a, 2) + c_sum8(1, 2, 3, 4, 5, 6, 7, 8);
+}
+
+extern "C" unsafe function m_fsum6(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64): f64 {
+    return c_fsum6(a, b, c, d, e, f);
+}

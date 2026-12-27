@@ -591,10 +591,6 @@ static void masm_bss_array(CodeBuf *cb, const char *sym, int elem_size, int coun
 
 /* ---- ABI 表 ---- */
 
-static const char *masm_param_regs32[] = {"ecx", "edx", "r8d", "r9d"};
-static const char *masm_param_regs64[] = {"rcx", "rdx", "r8", "r9"};
-static const char *masm_call_xmm[] = {"xmm0", "xmm1", "xmm2", "xmm3"};
-
 static const char *masm_builtin_externs[] = {
     "GetStdHandle", "GetCommandLineA", "ExitProcess", "GetProcessHeap", "HeapAlloc", "HeapReAlloc",
     "HeapFree",     "CreateFileA",     "CloseHandle", "ReadFile",       "WriteFile"};
@@ -614,19 +610,7 @@ static void masm_named_section(CodeBuf *cb, const char *name, int kind) {
 
 const Backend backend_masm = {
     "x86_64-windows-masm",
-
-    masm_param_regs32,
-    masm_param_regs64,
-    4,  /* max_param_slots */
-    48, /* stack_param_base: [rbp + 48 + n*8] */
-    1,  /* read_stack_params */
-
-    masm_param_regs64, /* call_gp_regs */
-    masm_call_xmm,
-    4,  /* call_max_gp */
-    4,  /* call_max_xmm */
-    32, /* call_shadow_space */
-    32, /* call_spill_base */
+    &backend_abi_win64,
 
     48,    /* io_buf_offset */
     64,    /* io_frame_size */

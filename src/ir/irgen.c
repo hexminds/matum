@@ -54,6 +54,55 @@ static void irgen_error_at(const ASTNode *node, const char *message) {
     g_irgen_error = 1;
 }
 
+/* 目标默认调用约定（ADR-0053 S2）：0 = Microsoft x64，1 = System V AMD64。 */
+static int g_target_default_sysv = 0;
+
+void irgen_set_target_default_abi(int is_sysv) { g_target_default_sysv = is_sysv ? 1 : 0; }
+
+/* extern "<abi>" 标签 -> 有效 ABI（是否为 SysV）。CALL_ABI_C 与未标注等价于目标默认。 */
+static int call_abi_is_sysv(int tag) {
+    switch (tag) {
+    case CALL_ABI_WIN64:
+    case CALL_ABI_EFIAPI:
+        return 0;
+    case CALL_ABI_SYSV64:
+        return 1;
+    default:
+        return g_target_default_sysv;
+    }
+}
+
+static int call_abi_is_target_default(int tag) {
+    return call_abi_is_sysv(tag) == g_target_default_sysv;
+}
+
+static const char *call_abi_tag_label(int tag) {
+    switch (tag) {
+    case CALL_ABI_C:
+        return "C";
+    case CALL_ABI_WIN64:
+        return "win64";
+    case CALL_ABI_SYSV64:
+        return "sysv64";
+    case CALL_ABI_EFIAPI:
+        return "efiapi";
+    default:
+        return "";
+    }
+}
+
+/* 非默认 ABI 的函数不得取址/当函数指针值（ADR-0053 决策 5/6）。 */
+static int function_abi_allows_pointer(const ASTNode *node, const ASTNode *decl, const char *name) {
+    if (!decl || call_abi_is_target_default(decl->call_abi))
+        return 1;
+    char msg[256];
+    snprintf(msg, sizeof(msg),
+             "cannot use function '%s' with non-default ABI '%s' as a function pointer", name,
+             call_abi_tag_label(decl->call_abi));
+    irgen_error_at(node, msg);
+    return 0;
+}
+
 int irgen_had_error(void) { return g_irgen_error; }
 
 /* ---- 符号表（与前端共享的全局登记表） ---- */
@@ -490,6 +539,12 @@ static void add_function_symbol(ASTNode *decl) {
         ASTNode *existing = g_functions[i].decl;
         if (strcmp(existing->func_name, decl->func_name) == 0 &&
             function_signatures_equal(existing, decl)) {
+            if (call_abi_is_sysv(existing->call_abi) != call_abi_is_sysv(decl->call_abi)) {
+                char msg[192];
+                snprintf(msg, sizeof(msg), "conflicting ABI for function '%s'", decl->func_name);
+                irgen_error_at(decl, msg);
+                return;
+            }
             /* 属性挂在原型或定义任一侧都算标记该函数（两节点同步置位）。 */
             if (existing->is_panic_handler || decl->is_panic_handler) {
                 existing->is_panic_handler = 1;
@@ -2333,6 +2388,7 @@ static void call_sym_from_decl(ASTNode *decl, IrInstr *in) {
     FunctionSymbol *symbol = decl ? function_symbol_for_decl(decl) : NULL;
     in->sym_name = decl ? decl->func_name : NULL;
     in->sym_export_name = decl ? decl->export_name : NULL;
+    in->call_abi = decl ? decl->call_abi : CALL_ABI_DEFAULT;
     in->sym_overloaded = (symbol && symbol->overload_count > 1) ? 1 : 0;
     in->sym_overload_index = symbol ? symbol->overload_index : 0;
     in->sym_is_user = decl ? is_user_func(decl->func_name) : 0;
@@ -2943,6 +2999,8 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
                 int count = 0;
                 ASTNode *decl = find_function_decl_named(name, &count);
                 if (count == 1) {
+                    if (!function_abi_allows_pointer(node, decl, name))
+                        return ir_null();
                     VarType fn_type = type_make_fn(fn_sig_from_decl(decl));
                     IrOperand dst = ir_new_temp(cx->fn, fn_type, NULL);
                     IrInstr *in = ir_emit(cx->fn, IR_LEA);
@@ -3643,6 +3701,8 @@ static IrOperand lower_cast(GenCtx *cx, ASTNode *node) {
             if (count > 0 && decl) {
                 int sig = fn_sig_from_decl(decl);
                 if (want && sig == type_fn_sig(target)) {
+                    if (!function_abi_allows_pointer(node, decl, name_node->value))
+                        return ir_none();
                     VarType fn_type = type_make_fn(sig);
                     IrOperand dst = ir_new_temp(cx->fn, fn_type, NULL);
                     IrInstr *in = ir_emit(cx->fn, IR_LEA);
@@ -5411,6 +5471,7 @@ static void lower_function(ASTNode *decl, int from_input) {
     fn->is_panic_handler = decl->is_panic_handler;
     fn->export_name = decl->export_name ? safe_strdup(decl->export_name) : NULL;
     fn->section = decl->section_name ? safe_strdup(decl->section_name) : NULL;
+    fn->call_abi = decl->call_abi;
     /* #[panic_handler] 的 unsafe/签名校验在 resolve_panic_handler 里按符号做一次。 */
     if (decl->is_naked && !decl->is_unsafe)
         irgen_error_at(decl, "'#[naked]' function must be declared 'unsafe function'");

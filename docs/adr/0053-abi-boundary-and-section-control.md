@@ -1,7 +1,7 @@
 ---
 title: ABI 边界与节区控制（#[section] / #[export_name] / extern "<abi>"）
 adr_id: ADR-0053
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -16,7 +16,8 @@ source_of_truth: false
 源码级 FFI 标签与用户给的节名/导出名字符串随 IR 传递，目标寄存器/方言/默认节名仍只在后端——
 「认可，按 ADR-0053 开工 TC-0177」）。对应 [plan/next-phase-plan.md](../plan/next-phase-plan.md) 的
 **NP-06**（Wave 2 / B2）。由任务卡按「决策 10」的切片实施；S1 卡见
-`.ai/task-cards/TC-0177-abi-export-name-and-section.md`。
+`.ai/task-cards/TC-0177-abi-export-name-and-section.md`（S1）与
+`.ai/task-cards/TC-0178-abi-extern-abi-c11.md`（S2，C11）。
 
 ## 背景
 
@@ -227,6 +228,14 @@ source_of_truth: false
 | **S2**（另卡） | `extern "<abi>"`：语法/语义/IR 标签、C11 方言与 ABI 拆分、跨 ABI 直接调用与寄存器保护、非默认 ABI 取址拒绝、全部诊断 | 本机 Windows：Win64 默认函数直接调用 `extern "sysv64"` 定义函数（含多参数/返回值/`i128`/聚合/`sret` 至少各一类）实跑结果；`-S` 断言寄存器与影子空间；`address()`、未知 ABI、8086 拒绝、ABI 冲突声明等负例；`extern "C"` 定义导出的符号名与 `PUBLIC`；Linux 与 GCC 互操作用例写入但按未验证面登记；既有套件零回归 |
 | **S3**（另卡） | L2 自举前端同步 `extern "<abi>"`（语法、语义、双 ABI 代码生成、取址拒绝），放开 S2 中 L2 跳过用例 | `tests/abi/` 双前端全绿；S1 的 L2 证据保持；L2 12 模块固定点一致；`python tools/verify.py --bootstrap` 全绿；`status.md` 未验证面更新 |
 
+**S2 实施记录（2026-12-27，TC-0178，C11）**：
+- 语言/前端：`src/ast.h` 新增 `CallAbi` 枚举与 `ASTNode.call_abi`（`src/ast.c` 克隆同步）；`src/parser.c` 解析 `extern "<abi>"` 标签（未知报 `unknown ABI '<值>'`）、允许带标签声明/定义、`finalize_extern_abi_func` 将带标签定义置为公开导出并复用 `export_name` 源名、属性目标校验与可见性分支接受 `extern "<abi>"` 前置；`src/module.c` 跨模块克隆拷贝 `call_abi`。
+- IR/语义：`IrFunc.call_abi` / `IrInstr(IR_CALL).call_abi`（`src/ir/ir.h`）；`irgen_set_target_default_abi` 由 `src/codegen.c` 按方言与 `win64_tatum` 设置；`add_function_symbol` 按有效 ABI 比较并报 `conflicting ABI for function '<name>'`；`address(fn)` 与 `cast(function(...), fn)` 两处取址点拒绝非默认 ABI；`call_sym_from_decl`/`lower_function` 传递标签。
+- 后端：`src/backend/backend.h` 拆出 `BackendAbi`（`is_sysv`、参数/调用寄存器表、槽数、栈参数基址、影子空间、spill 基址），`backend.c` 导出 `backend_abi_win64`/`backend_abi_sysv`，`Backend` 只保留方言钩子与 `default_abi`（MASM→Win64、GAS→SysV、`backend_select_win64_tatum` 复制 GAS 方言设 Win64）；`x64_ir.c` 的 Win64 路径参数化为 `emit_call_win64(cx, in, abi)`、`sysv_emit_call(cx, in, abi)`、`emit_params(_sysv)` 按函数 ABI 分派；Win64→SysV 直接调用点在实参落位前 `push rdi/push rsi/sub rsp,160/movdqu [rsp+16k],xmm6..xmm15` 并在返回后逆序恢复；SysV→Win64 由 Win64 调用路径分配 32 字节影子空间；目标级宿主序列仍按目标默认；`build_externs`/`extern_needs_decl_impl` 按解析后的链接名判定已定义，避免 `#[export_name]` 定义与 `extern` 声明同名时重复 `EXTERN`；SysV 调用点浮点返回值按返回类型而非 `IRF_FLOAT` 标志写回 `xmm0`。
+- `backend_8086.c`：`target8086_check_ast` 对 `call_abi != DEFAULT` 报 `'extern "<abi>"' is not supported on the 8086-rom target`（先于 `#[export_name]` 诊断）。
+- 测试：`tests/abi/` 增 19 条 S2 用例（11 正例 + 8 负例；`tests/abi/linux_fixtures/` 夹具为 Linux 宿主条件执行），L2 下显式 `[SKIP]` 不计数。红阶段 C11 **24/43（19 失败）**、L2 **24/24**；绿阶段 C11 **43/43 PASS**、L2 **24/24 PASS**；`python tools/verify.py` → `VERIFY OK`（C11 全量 **797/797 PASS**）；`HelloWorld.mtm` `-S` SHA-256 改动前后一致（`F7EB4BF2…400B116`）。偏离：`extern_abi/efiapi_c_win64_defs` 的用例输入由计划笔误 `e_add(8,3)` 改为 `e_add(2,3)`（原期望 `5` 与 8+3=11 不符，仅改用例输入，期望输出与断言不变）。
+- 未验证面：Windows 宿主跳过 Linux/GCC 互操作夹具；Linux 默认 SysV 路径与 SysV→Win64 反向调用未实跑；L2 同步属 S3（本切片不宣称双前端支持）。
+
 - 落地顺序 S1 → S2 → S3。S2 若需把 C11 先落地而 L2 尚未同步，新增用例必须在 L2 下显式跳过并
   在任务卡与 `docs/plan/status.md` 登记为未验证面，不得宣称双前端已支持；S3 完成才算 NP-06 闭环。
 - 总验收：`python tools/verify.py --bootstrap` 全绿；两个前端对同一源输出逐字节相同的确定性保持
@@ -300,4 +309,4 @@ source_of_truth: false
 - ADR：ADR-0005（模块 mangling）、ADR-0006（外部汇编器/链接器）、ADR-0014（8086-rom）、ADR-0021（Win64 去 CRT/Tatum）、ADR-0022 / ADR-0040（freestanding 与 Linux SysV）、ADR-0026（函数指针）、ADR-0047（`extern let`）、ADR-0049（布局属性）、ADR-0051（`#[panic_handler]` 属性先例）
 - 设计/契约：`docs/06-low-level-design.md` §3（调用约定表）、§7（CLI 与符号契约）、§6（诊断）
 - 追踪矩阵：`docs/07-traceability.md` FR-13 / FR-20 / FR-24 / FR-30 行
-- 任务卡：S1 = `TC-0177`（已落地，2026-12-27，`tests/abi/` 双前端 24/24 PASS，L2 12 模块固定点一致，`verify.py --bootstrap` 全绿）；S2/S3 另开
+- 任务卡：S1 = `TC-0177`（已落地，2026-12-27，`tests/abi/` 双前端 24/24 PASS，L2 12 模块固定点一致，`verify.py --bootstrap` 全绿）；S2 = `TC-0178`（已落地 C11，2026-12-27，`tests/abi/` C11 43/43、L2 24/24 且 S2 用例显式跳过，`verify.py` 797/797；Linux 互操作夹具与 L2 同步待验）；S3 另开

@@ -13,13 +13,16 @@
  * from_input，仅供 --ir 调试输出过滤；传 -1 表示不标记）。
  * src_path：输入文件路径，仅用于语义诊断定位（可为 NULL）。
  */
-IrProgram *irgen_build(ASTNode *program, int user_stmt_start,
-                       const char *src_path);
+IrProgram *irgen_build(ASTNode *program, int user_stmt_start, const char *src_path);
 int irgen_had_error(void);
 
 /* 设置裸机（freestanding）模式：enabled=1 时 new/delete 要求用户提供
  * malloc/free（定义或 extern 声明），缺失则在语义阶段报 compile_error。 */
 void irgen_set_freestanding(int enabled);
+
+/* 设置目标默认调用约定：is_sysv=1 表示 System V AMD64，0 表示 Microsoft x64。
+ * ADR-0053 S2。 */
+void irgen_set_target_default_abi(int is_sysv);
 
 /* 启用/关闭 SSA 双发射：enabled=1 时 irgen 在降级同步构建块参数 SSA，
  * 供 --ssa 观察器读取；关闭（默认）时完全不执行任何 SSA 逻辑（零影响）。 */

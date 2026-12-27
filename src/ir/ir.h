@@ -159,6 +159,7 @@ typedef struct {
     /* IR_CALL 的被调函数符号信息（命名由后端完成） */
     const char *sym_name;
     const char *sym_export_name; /* #[export_name] 显式链接名（ADR-0053，NULL = 走默认 mangle） */
+    int call_abi; /* extern "<abi>" 调用约定标签（ADR-0053 S2，仅 IR_CALL，0 = 默认） */
     int sym_overload_index;
     int sym_overloaded;
     int sym_is_user;
@@ -187,6 +188,7 @@ typedef struct {
     int is_panic_handler;    /* #[panic_handler]（ADR-0051）：RET 点追加终止序列 */
     const char *export_name; /* #[export_name("SYM")]（ADR-0053，NULL = 默认） */
     const char *section;     /* #[section("NAME")]（ADR-0053，NULL = 默认节） */
+    int call_abi;            /* extern "<abi>" 调用约定标签（ADR-0053 S2，0 = 默认） */
 
     VarType ret_type;
     const char *ret_struct;

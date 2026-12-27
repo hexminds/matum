@@ -1,11 +1,11 @@
 {
   "zh-Hans-CN": {
     "name": "ABI 边界与节区控制（ADR-0053）",
-    "description": "TC-0177 / ADR-0053 S1：#[export_name] 与 #[section] 双前端正例（函数/全局导出名、自定义代码/数据/BSS 节、跨模块前缀绕过、组合属性）与全量负例（非法名称、默认节、内部点号、节用途混用、重复导出符号、可见性冲突、错挂目标、重复属性、8086-rom 拒绝）"
+    "description": "TC-0177 / ADR-0053 S1：#[export_name] 与 #[section] 双前端正例（函数/全局导出名、自定义代码/数据/BSS 节、跨模块前缀绕过、组合属性）与全量负例（非法名称、默认节、内部点号、节用途混用、重复导出符号、可见性冲突、错挂目标、重复属性、8086-rom 拒绝）；TC-0178 / S2：extern \"<abi>\" 显式调用约定 C11 实跑正例（SysV i64/栈参数/浮点/i128/聚合/隐藏 sret/naked/调用方寄存器保护、C/efiapi/win64 定义导出、跨模块导出、仅声明调用）与负例（未知 ABI、可见性冲突、非默认 ABI 取址、ABI 冲突、8086-rom 拒绝），L2 下 S2 用例显式跳过"
   },
   "en": {
     "name": "ABI boundary and section control (ADR-0053)",
-    "description": "TC-0177 / ADR-0053 S1: #[export_name] and #[section] across C11 and L2 (function/global export names, custom code/data/BSS sections, module prefix bypass, combined attributes, and negative diagnostics including 8086-rom rejection)"
+    "description": "TC-0177 / ADR-0053 S1: #[export_name] and #[section] across C11 and L2 (function/global export names, custom code/data/BSS sections, module prefix bypass, combined attributes, and negative diagnostics including 8086-rom rejection); TC-0178 / S2: extern \"<abi>\" explicit calling convention C11 run-positive cases (SysV i64/stack args/floats/i128/aggregates/hidden sret/naked/caller-saved registers, C/efiapi/win64 definitions, cross-module export, declaration-only call) and negative cases (unknown ABI, visibility conflict, non-default ABI address-taken, ABI conflict, 8086-rom rejection); S2 cases are explicitly skipped under L2"
   },
   "order": 71
 }

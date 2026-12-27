@@ -1,11 +1,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "backend/backend_8086.h"
+#include "backend/x64_ir.h"
 #include "codegen.h"
 #include "ir/irgen.h"
 #include "ir/ssa.h"
-#include "backend/x64_ir.h"
-#include "backend/backend_8086.h"
 
 /*
  * 代码生成入口（编排层）。
@@ -21,24 +21,26 @@
 static int g_codegen_error = 0;
 
 /* --ir 调试输出配置：是否打印、输入文件起始语句下标（-1 = 不筛选） */
+static int g_win64_tatum = 0;
 static int g_dump_ir = 0;
 static int g_user_stmt_start = -1;
 /* --ssa 调试输出配置（ADR-0029，C1 第一切片） */
 static int g_dump_ssa = 0;
-static const char *g_src_path = NULL;   /* 输入文件路径，用于语义诊断定位 */
+static const char *g_src_path = NULL; /* 输入文件路径，用于语义诊断定位 */
 
 void codegen_set_user_program(int enabled) { x64_emit_set_user_program(enabled); }
 
-void codegen_set_win64_tatum(int enabled) { x64_emit_set_win64_tatum(enabled); }
+void codegen_set_win64_tatum(int enabled) {
+    g_win64_tatum = enabled ? 1 : 0;
+    x64_emit_set_win64_tatum(enabled);
+}
 
 void codegen_set_ir_dump(int enabled, int user_stmt_start) {
     g_dump_ir = enabled;
     g_user_stmt_start = user_stmt_start;
 }
 
-void codegen_set_ssa_dump(int enabled) {
-    g_dump_ssa = enabled;
-}
+void codegen_set_ssa_dump(int enabled) { g_dump_ssa = enabled; }
 
 /* 打印块参数 SSA 观察器 dump：读取 irgen 双发射产出的真实 SSA 并打印。
  * 标题在此打印（而非 main.c），确保与 --ir 的内容顺序一致、互不干扰。 */
@@ -52,9 +54,7 @@ static void codegen_dump_ssa(void) {
     ssa_print_program(ssa);
 }
 
-void codegen_set_source_path(const char *path) {
-    g_src_path = path;
-}
+void codegen_set_source_path(const char *path) { g_src_path = path; }
 
 void codegen_set_unit_mode(int is_library_unit, int emit_package_publics) {
     x64_emit_set_unit_mode(is_library_unit, emit_package_publics);
@@ -65,13 +65,14 @@ void codegen_set_freestanding(int enabled, const char *entry_symbol) {
     irgen_set_freestanding(enabled);
 }
 
-int codegen_had_error(void) {
-    return g_codegen_error || irgen_had_error();
-}
+int codegen_had_error(void) { return g_codegen_error || irgen_had_error(); }
 
 char *codegen_generate(ASTNode *program, CodegenTarget target) {
     g_codegen_error = 0;
 
+    /* 目标默认调用约定（ADR-0053 S2）：GAS 非 win64-tatum 为 SysV，其余（MASM / win64-tatum）为
+     * Win64。 */
+    irgen_set_target_default_abi(target == CODEGEN_GAS && !g_win64_tatum);
     irgen_set_ssa_dump(g_dump_ssa);
     IrProgram *ir = irgen_build(program, g_user_stmt_start, g_src_path);
     if (!ir) {
@@ -90,7 +91,7 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
 
     x64_emit_set_source_path(g_src_path);
     char *asm_text = x64_emit_program(ir, target);
-    if (x64_emit_had_error()) {   /* 内联汇编渲染失败：诊断已输出 */
+    if (x64_emit_had_error()) { /* 内联汇编渲染失败：诊断已输出 */
         free(asm_text);
         ir_free_program(ir);
         g_codegen_error = 1;
@@ -110,6 +111,7 @@ char *codegen_generate_8086(ASTNode *program) {
         return NULL;
     }
 
+    irgen_set_target_default_abi(0);
     irgen_set_ssa_dump(g_dump_ssa);
     IrProgram *ir = irgen_build(program, g_user_stmt_start, g_src_path);
     if (!ir) {
