@@ -24,6 +24,9 @@ IS_L2 = (os.path.isfile(L2_COMPILER)
 TMP_BASE = os.path.join(root, "tests", "_test_tmp", "os_primitives")
 os.makedirs(TMP_BASE, exist_ok=True)
 
+sys.path.insert(0, os.path.join(root, "tests", "scripts"))
+import test_runner as tr  # noqa: E402
+
 results = []
 passed = 0
 failed = 0
@@ -115,29 +118,25 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
                ok, dur, probe_src, " ".join(cmd), out)
 
     # 4: -S asm: direct mov-based load/store with no helper call.
-    # 检查范围限定在被测函数 probe 的 PROC..ENDP 体内（整份 asm 含入口胶水与
-    # 运行时的 call，不属于 volatile 降级本身）。C11 前端符号名为
-    # "matum_fn_probe"，自举前端为 "probe"。
+    # 检查范围限定在被测函数 probe 的 PROC..ENDP（或 Tatum 函数体）内（整份 asm 含
+    # 入口胶水与运行时的 call，不属于 volatile 降级本身）。C11 前端符号名为
+    # "matum_fn_probe"，自举前端为 "probe"；形态由宿主汇编方言决定。
     asm_path = os.path.join(tmp, "volatile_probe_plain.asm")
     if IS_L2:
         cmd = [COMPILER, "-S", asm_path, probe_src]
-        fn_open, fn_close = "\nprobe PROC", "\nprobe ENDP"
     else:
         cmd = [COMPILER, "-S", "-c", asm_path, probe_src]
-        fn_open, fn_close = "matum_fn_probe PROC", "matum_fn_probe ENDP"
     rc, out, dur = run_cmd(cmd)
     asm_txt = ""
     if os.path.exists(asm_path):
         asm_txt = open(asm_path, "r", encoding="utf-8", errors="replace").read()
-    body = ""
-    start = asm_txt.find(fn_open)
-    end = asm_txt.find(fn_close)
-    if start >= 0 and end > start:
-        body = asm_txt[start:end].lower()
-    ok = (rc == 0) and (body != "") and ("word ptr" in body) and ("call " not in body)
+    body = tr.asm_func_body(asm_txt, "probe").lower()
+    has_mov = tr.asm_mem("word", "") in body
+    mov_desc = tr.asm_mem("word", "").strip()
+    ok = (rc == 0) and (body != "") and has_mov and ("call " not in body)
     record("os_primitives/asm_single_mov_no_call", "asm",
-           "exit=0, probe body has direct mov word ptr, no call",
-           f"exit={rc}, has_body={body != ''}, has_mov={'word ptr' in body}, "
+           f"exit=0, probe body has direct mov {mov_desc}, no call",
+           f"exit={rc}, has_body={body != ''}, has_mov={has_mov}, "
            f"has_call={'call ' in body}",
            ok, dur, probe_src, " ".join(cmd), out)
 
@@ -175,19 +174,13 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     atomic_asm2 = os.path.join(tmp, "atomic_probe_plain.asm")
     if IS_L2:
         cmd = [COMPILER, "-S", atomic_asm2, atomic_src]
-        fn_open, fn_close = "\nprobe PROC", "\nprobe ENDP"
     else:
         cmd = [COMPILER, "-S", "-c", atomic_asm2, atomic_src]
-        fn_open, fn_close = "matum_fn_probe PROC", "matum_fn_probe ENDP"
     rc, out, dur = run_cmd(cmd)
     asm_txt = ""
     if os.path.exists(atomic_asm2):
         asm_txt = open(atomic_asm2, "r", encoding="utf-8", errors="replace").read()
-    body = ""
-    start = asm_txt.find(fn_open)
-    end = asm_txt.find(fn_close)
-    if start >= 0 and end > start:
-        body = asm_txt[start:end].lower()
+    body = tr.asm_func_body(asm_txt, "probe").lower()
     need = ["lock xchg", "lock xadd", "lock cmpxchg", "mfence", "sete"]
     miss = [m for m in need if m not in body]
     ok = (rc == 0) and (body != "") and (not miss) and ("call " not in body)
@@ -243,11 +236,12 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     fs_txt = ""
     if os.path.exists(fs_asm):
         fs_txt = open(fs_asm, "r", encoding="utf-8", errors="replace").read()
-    ok = ((rc == 0) and ("PUBLIC kernel_main" in fs_txt)
+    has_kernel_main = tr.asm_has_public(fs_txt, "kernel_main")
+    ok = ((rc == 0) and has_kernel_main
           and ("ExitProcess" not in fs_txt) and ("matum_start" not in fs_txt))
     record("os_primitives/freestanding_compile", "freestanding",
            "exit=0, PUBLIC kernel_main, no Win32 glue",
-           f"exit={rc}, has_kernel_main={'PUBLIC kernel_main' in fs_txt}",
+           f"exit={rc}, has_kernel_main={has_kernel_main}",
            ok, dur, fs_src, " ".join(cmd), out)
 
     # 16: freestanding target compiles atomic builtins to inline lock/mfence
@@ -270,12 +264,13 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     if os.path.exists(afs_asm):
         afs_txt = open(afs_asm, "r", encoding="utf-8", errors="replace").read()
     alow = afs_txt.lower()
-    ok = ((rc == 0) and ("PUBLIC kernel_main" in afs_txt)
+    has_kernel_main = tr.asm_has_public(afs_txt, "kernel_main")
+    ok = ((rc == 0) and has_kernel_main
           and ("ExitProcess" not in afs_txt) and ("matum_start" not in afs_txt)
           and ("lock xadd" in alow) and ("mfence" in alow))
     record("os_primitives/freestanding_atomic", "freestanding",
            "exit=0, PUBLIC kernel_main, lock xadd + mfence, no Win32 glue",
-           f"exit={rc}, has_kernel_main={'PUBLIC kernel_main' in afs_txt}, "
+           f"exit={rc}, has_kernel_main={has_kernel_main}, "
            f"has_lock_xadd={'lock xadd' in alow}, has_mfence={'mfence' in alow}",
            ok, dur, afs_src, " ".join(cmd), out)
 
@@ -329,11 +324,12 @@ if (os.path.isfile(L2_COMPILER)
         fs_txt = ""
         if os.path.exists(fs_asm):
             fs_txt = open(fs_asm, "r", encoding="utf-8", errors="replace").read()
-        ok = ((rc == 0) and ("PUBLIC kernel_main" in fs_txt)
+        has_kernel_main = tr.asm_has_public(fs_txt, "kernel_main")
+        ok = ((rc == 0) and has_kernel_main
               and ("ExitProcess" not in fs_txt) and ("matum_start" not in fs_txt))
         record("os_primitives_l2/freestanding_compile", "freestanding",
                "exit=0, PUBLIC kernel_main, no Win32 glue",
-               f"exit={rc}, has_kernel_main={'PUBLIC kernel_main' in fs_txt}",
+               f"exit={rc}, has_kernel_main={has_kernel_main}",
                ok, dur, fs_src, " ".join(cmd), out)
 
         # L2 atomic asm audit: same inline locked instructions as C11
@@ -361,10 +357,7 @@ if (os.path.isfile(L2_COMPILER)
         l2_asm = ""
         if os.path.exists(l2_path):
             l2_asm = open(l2_path, "r", encoding="utf-8", errors="replace").read()
-        s2 = l2_asm.find("\nprobe PROC")
-        e2 = l2_asm.find("\nprobe ENDP")
-        if s2 >= 0 and e2 > s2:
-            abody = l2_asm[s2:e2].lower()
+        abody = tr.asm_func_body(l2_asm, "probe").lower()
         miss2 = [m for m in ["lock xchg", "lock xadd", "lock cmpxchg", "mfence", "sete"]
                  if m not in abody]
         ok = (rc == 0) and (abody != "") and (not miss2) and ("call " not in abody)
@@ -392,12 +385,13 @@ if (os.path.isfile(L2_COMPILER)
         if os.path.exists(afs_asm):
             afs_txt = open(afs_asm, "r", encoding="utf-8", errors="replace").read()
         alow = afs_txt.lower()
-        ok = ((rc == 0) and ("PUBLIC kernel_main" in afs_txt)
+        has_kernel_main = tr.asm_has_public(afs_txt, "kernel_main")
+        ok = ((rc == 0) and has_kernel_main
               and ("ExitProcess" not in afs_txt) and ("matum_start" not in afs_txt)
               and ("lock xadd" in alow) and ("mfence" in alow))
         record("os_primitives_l2/freestanding_atomic", "freestanding",
                "exit=0, PUBLIC kernel_main, lock xadd + mfence, no Win32 glue",
-               f"exit={rc}, has_kernel_main={'PUBLIC kernel_main' in afs_txt}, "
+               f"exit={rc}, has_kernel_main={has_kernel_main}, "
                f"has_lock_xadd={'lock xadd' in alow}, has_mfence={'mfence' in alow}",
                ok, dur, afs_src, " ".join(cmd), out)
 else:

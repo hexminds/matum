@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.22
+version: 0.23
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-28
@@ -112,6 +112,10 @@ python tools/verify.py --fast         # 跨平台构建 + 快速回归
 | POSIX 宿主上 `MATUM_GIT` 指向不存在的路径，报错是 `git command failed` 而不是 `git is not available` | POSIX `platform_run_capture()` 曾把子进程 `execvp` 失败折叠为 `_exit(127)`；`src/fetch.c` 的 `git_err()` 只在 `rc < 0` 时判「工具不可用」 | 已修（TC-0191）：两 POSIX 平台层用 `FD_CLOEXEC` 错误管道上报 exec 失败并返回 `-1`。若复现，先确认跑的是改动后重建的 `matumc`（`python3 tools/build.py`） |
 | 非 Windows 宿主上 `tests/x64_os` 构建第 5 步 `tatum-link` 失败（报 `LK013 cannot mix COFF, ELF, Mach-O` 或 PE 引导器无法加载） | `tests/x64_os/kernel/isr.asm` 固定以 `tatum --syntax=nasm -f win64` 汇编出 COFF64；而 `matumc --target=x64-freestanding` 在 macOS/Linux 宿主默认产出 Mach-O/ELF64（SysV ABI）。引导器按 PE64 头映射节并以 Win64 约定调用 `kernel_main` | 已修（TC-0192）：x64_os 在 `object_format != coff64` 的宿主上编译内核时追加 `--object-format=win64`，产出 COFF64 + Win64 ABI；引导器与内核源码不变。手工复现用此参数，不要改引导器去解析 Mach-O |
 | macOS Homebrew Bochs 启动 `tests/x64_os` 找不到 BIOS/VGA ROM（`romimage`/`vgaromimage` 文件不存在） | Homebrew 把 ROM 装在 `<prefix>/share/bochs`（如 `/usr/local/share/bochs`），不在 `bin/bochs` 同目录；Windows 安装包则与 `bochs.exe` 同目录 | 已修（TC-0192）：`tests/scripts/bochs_caps.py` 的 `get_bochs_rom_dir(bochs)` 依次探测 `dirname(bochs)`（Windows 首选不变）、`<prefix>/share/bochs`、`/usr/local/share/bochs`、`/opt/homebrew/share/bochs`，取首个含 `BIOS-bochs-latest` 的目录 |
+| Tatum 汇编 Mach-O 目标报 `error[OB003]: section name '__data.ro_after_init' is longer than 15 characters in Mach-O` | Mach-O 节名上限 15 字节，`#[section(".xxx")]` 的长节名（如 `.data.ro_after_init`，19 字节）超限；COFF 无此限制 | 非 COFF 宿主改用 ≤15 字节等价节名（`tests/abi/test.py` 的 `DOTTED_DATA_SEC`：`.data.ro_after_init` → `.data.ro_init`，13 字节；仍断言 `section <name>(write, alloc)` 先于数据标签）；不要删节断言或跳过用例（TC-0193） |
+| 内联汇编在 Tatum 目标写全局：`mov qword [out1], r12` 在 `-S` 输出为 `mov qword [rel out1], r12`（写 `qword ptr`/`[rip + out1]` 报错） | Tatum 语法不接受 `ptr` 与显式 `rip`；裸 `[sym]` 由内联汇编渲染按宿主改写（MASM 保持 `[sym]`；Tatum 加 `rel`） | 源码写 `mov qword [out1], r12` 即可；断言用 `mov qword \[(?:rel )?out1\], r12` 同时覆盖两种形态（TC-0193） |
+| POSIX 宿主上 `sys_exec("cmd /c exit 0")` 返回 127，且输出夹杂 `cmd: not found` 类 shell 诊断 | 非 Windows 没有 `cmd /c`：Darwin/Linux `CreateProcessA` 垫片经宿主 `shell_argv`（`/bin/sh -c`）执行命令串，`sys_exec` 返回被调命令的退出码；缺命令时 POSIX shell 约定 127，诊断写 stderr（被测试运行器并入 stdout） | 夹具按宿主生成副本（`tests/sys_exec/test.py`：去 `cmd /c` 前缀；对不存在程序追加 `2>/dev/null` 隔离 stderr；期望精确值 `0\n7\n127\n1\n1\n8\n109\n115`）；不要放宽为模糊匹配（TC-0193） |
+| `#[naked]` 探针写死 Win64 首参寄存器 `rcx`（`mov dword [rcx], eax`）在 SysV 宿主崩溃（`exit=-11`/`-10`） | SysV 默认首参在 `rdi`（`arg_regs_int[0]`），`rcx` 不是首参地址 | 夹具原文保持 Win64；非 Win64 宿主由 `tests/defer/test.py`、`tests/stack_phase/test.py`（以及 `tests/abi/test.py` 的 `sysv64_win64_preserve` SysV 侧）按宿主 ABI 生成副本，用例名与期望值不变（TC-0193） |
 
 > **`.\build.ps1 -Clean` 已改为白名单删除（BUG-001，`Fixed`）。** 只删 `build/`、`tests/test_reports/`、`tests/_test_tmp/`、`docs/site/` 四个工具生成路径，逐条打印并 `-LiteralPath` 删除；`.git/`、`.ai/`、`.githooks/`、`docs/**/*.md`、`src/`、`tests/` 一律不动（根目录零散残留改为手工处理）。`-Clean` 也不再要求工具链可用——清理不需要编译器。
 

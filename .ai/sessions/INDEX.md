@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 136 份：当前 136 份，归档 0 份。
+> 收录 137 份：当前 137 份，归档 0 份。
 
-### 2026-12（116 份）
+### 2026-12（117 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-28 | `SESSION-20261228-05` | MAC-04b abi/os_primitives/defer/stack_phase/sys_exec/multimod 夹具平台化（TC-0193） | [SESSION-20261228-05.md](SESSION-20261228-05.md) |
 | 2026-12-28 | `SESSION-20261228-04` | MAC-04 freestanding/extern_let/x64_os 夹具按宿主目标平台化（TC-0192） | [SESSION-20261228-04.md](SESSION-20261228-04.md) |
 | 2026-12-28 | `SESSION-20261228-03` | MAC-05 Bochs 配置方言探测与 git 工具缺失错误映射（TC-0191） | [SESSION-20261228-03.md](SESSION-20261228-03.md) |
 | 2026-12-28 | `SESSION-20261228-02` | MAC-03 测试宿主能力查询层与 meta.json 覆写约定（TC-0190） | [SESSION-20261228-02.md](SESSION-20261228-02.md) |

@@ -30,6 +30,15 @@ IS_L2 = (os.path.isfile(L2_COMPILER)
 TMP_BASE = os.path.join(root, "tests", "_test_tmp", "abi")
 os.makedirs(TMP_BASE, exist_ok=True)
 
+sys.path.insert(0, os.path.join(root, "tests", "scripts"))
+import test_runner as tr  # noqa: E402
+
+CAPS = tr.get_host_caps()
+# Tatum Mach-O 节名上限 15 字节（OB003）：COFF64 保留原长节名，其余宿主取 13 字节等价节名
+DOTTED_DATA_SEC = ".data.ro_after_init" if CAPS["object_format"] == "coff64" else ".data.ro_init"
+# 负例要测「非默认 ABI」：与宿主默认 ABI 反向选择（Win64 宿主测 sysv64，SysV 宿主测 win64）
+NON_DEFAULT_ABI = "win64" if CAPS["default_abi"] == "sysv64" else "sysv64"
+
 results = []
 passed = 0
 failed = 0
@@ -76,12 +85,11 @@ def write_src(d, filename, code):
 
 
 def has_func_label(asm, sym):
-    return (f"\n{sym} PROC\n" in asm or asm.startswith(f"{sym} PROC\n")
-            or f"\n{sym}:\n" in asm or asm.startswith(f"{sym}:\n"))
+    return tr.asm_func_label(asm, sym)
 
 
 def has_public_sym(asm, sym):
-    return f"PUBLIC {sym}\n" in asm or f"global {sym}\n" in asm
+    return tr.asm_has_public(asm, sym)
 
 
 def find_func_def(asm, name):
@@ -348,11 +356,11 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         },
         "main.mtm", "13\n7",
         lambda asm: (
-            (has_func_label(asm, "custom_add") or "EXTERN custom_add:PROC\n" in asm)
+            (has_func_label(asm, "custom_add") or tr.asm_has_extern_fn(asm, "custom_add"))
             and (has_public_sym(asm, "custom_add") or "call custom_add\n" in asm)
             and "m__add" not in asm
             and "mtm_m1__add" not in asm,
-            "ok" if ((has_func_label(asm, "custom_add") or "EXTERN custom_add:PROC\n" in asm)
+            "ok" if ((has_func_label(asm, "custom_add") or tr.asm_has_extern_fn(asm, "custom_add"))
                      and (has_public_sym(asm, "custom_add") or "call custom_add\n" in asm)
                      and "m__add" not in asm and "mtm_m1__add" not in asm)
             else "custom_add prefix bypass check failed"
@@ -410,7 +418,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     run_positive(
         tmp, "section/dotted_data_init",
         {"main.mtm": (
-            '#[section(".data.ro_after_init")]\n'
+            f'#[section("{DOTTED_DATA_SEC}")]\n'
             'let cfg_val: i64 = 88;\n'
             'function main(): i32 {\n'
             '    print(cfg_val);\n'
@@ -419,13 +427,13 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         )},
         "main.mtm", "88",
         lambda asm: (
-            "section .data.ro_after_init(write, alloc)\n" in asm
-            and find_global_def(asm, "cfg_val") > asm.find("section .data.ro_after_init(write, alloc)\n"),
-            "ok" if ("section .data.ro_after_init(write, alloc)\n" in asm
-                     and find_global_def(asm, "cfg_val") > asm.find("section .data.ro_after_init(write, alloc)\n"))
-            else "missing section .data.ro_after_init(write, alloc) before cfg_val"
+            f"section {DOTTED_DATA_SEC}(write, alloc)\n" in asm
+            and find_global_def(asm, "cfg_val") > asm.find(f"section {DOTTED_DATA_SEC}(write, alloc)\n"),
+            "ok" if (f"section {DOTTED_DATA_SEC}(write, alloc)\n" in asm
+                     and find_global_def(asm, "cfg_val") > asm.find(f"section {DOTTED_DATA_SEC}(write, alloc)\n"))
+            else f"missing section {DOTTED_DATA_SEC}(write, alloc) before cfg_val"
         ),
-        "section .data.ro_after_init(write, alloc) before cfg_val"
+        f"section {DOTTED_DATA_SEC}(write, alloc) before cfg_val"
     )
 
     run_positive(
@@ -628,9 +636,11 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         "main.mtm", "204",
         lambda asm: (
             (has_func_label(asm, "sysv_sum8") and has_public_sym(asm, "sysv_sum8")
-             and "qword ptr [rbp + 16]" in asm and "qword ptr [rbp + 24]" in asm),
+             and tr.asm_mem("qword", "[rbp + 16]") in asm
+             and tr.asm_mem("qword", "[rbp + 24]") in asm),
             "ok" if (has_func_label(asm, "sysv_sum8") and has_public_sym(asm, "sysv_sum8")
-                     and "qword ptr [rbp + 16]" in asm and "qword ptr [rbp + 24]" in asm)
+                     and tr.asm_mem("qword", "[rbp + 16]") in asm
+                     and tr.asm_mem("qword", "[rbp + 24]") in asm)
             else "missing sysv_sum8 label/PUBLIC or SysV stack-arg reads [rbp+16]/[rbp+24]"
         ),
         "sysv_sum8 reads 7th/8th args from SysV stack area [rbp+16]/[rbp+24]"
@@ -795,9 +805,11 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         "#[naked] extern \"sysv64\" body reads SysV regs rdi/rsi/rdx/rcx/r8/r9"
     )
 
-    run_s2_positive(
-        tmp, "extern_abi/sysv64_win64_preserve",
-        {"main.mtm": (
+    # 跨 ABI 保存契约：默认 ABI 调用方在调用非默认 ABI 函数前后，自己的被调者保存
+    # 寄存器不得被破坏。Win64 默认宿主：调用 extern "sysv64" 时保护 rdi/rsi 与
+    # xmm6..xmm15；SysV 默认宿主：调用 extern "win64" 时保护 r12/r13。
+    if CAPS["default_abi"] == "win64":
+        preserve_src = (
             'let out1: i64 = 0;\n'
             'let out2: i64 = 0;\n'
             'extern "sysv64" function sysv_clobber(a: i64, b: i64): i64 {\n'
@@ -824,16 +836,59 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
             '    print(out2);\n'
             '    return 0;\n'
             '}\n'
-        )},
+        )
+
+        def preserve_asm_check(asm):
+            ok = (call_sym(asm, "sysv_clobber") and "movdqu" in asm and "xmm6" in asm
+                  and "xmm15" in asm)
+            return (ok, "ok" if ok
+                    else "missing sysv_clobber call or movdqu save/restore of xmm6..xmm15")
+        preserve_desc = "Win64 caller preserves rdi/rsi and xmm6..xmm15 across SysV call"
+    else:
+        preserve_src = (
+            'let out1: i64 = 0;\n'
+            'let out2: i64 = 0;\n'
+            'extern "win64" function win_clobber(a: i64, b: i64): i64 {\n'
+            '    return a + b;\n'
+            '}\n'
+            '#[naked]\n'
+            'unsafe function snapshot(): void {\n'
+            '    asm {\n'
+            '        mov qword [out1], r12\n'
+            '        mov qword [out2], r13\n'
+            '        ret\n'
+            '    }\n'
+            '}\n'
+            'unsafe function main(): i32 {\n'
+            '    let r: i64 = 0;\n'
+            '    asm {\n'
+            '        mov r12, 111\n'
+            '        mov r13, 222\n'
+            '    }\n'
+            '    r = win_clobber(5, 6);\n'
+            '    snapshot();\n'
+            '    print(r);\n'
+            '    print(out1);\n'
+            '    print(out2);\n'
+            '    return 0;\n'
+            '}\n'
+        )
+
+        def preserve_asm_check(asm):
+            ok = (call_sym(asm, "win_clobber") and "mov r12, 111" in asm
+                  and "mov r13, 222" in asm
+                  and re.search(r"mov qword \[(?:rel )?out1\], r12\n", asm) is not None
+                  and re.search(r"mov qword \[(?:rel )?out2\], r13\n", asm) is not None)
+            return (ok, "ok" if ok
+                    else "missing win_clobber call or r12/r13 snapshot moves")
+        preserve_desc = "SysV caller preserves r12/r13 across Win64 call"
+
+    run_s2_positive(
+        tmp, "extern_abi/sysv64_win64_preserve",
+        {"main.mtm": preserve_src},
         "main.mtm", "11\n111\n222",
-        lambda asm: (
-            (call_sym(asm, "sysv_clobber") and "movdqu" in asm and "xmm6" in asm
-             and "xmm15" in asm),
-            "ok" if (call_sym(asm, "sysv_clobber") and "movdqu" in asm and "xmm6" in asm
-                     and "xmm15" in asm)
-            else "missing sysv_clobber call or movdqu save/restore of xmm6..xmm15"
-        ),
-        "Win64 caller preserves rdi/rsi and xmm6..xmm15 across SysV call"
+        preserve_asm_check,
+        preserve_desc
     )
 
     run_s2_positive(
@@ -900,10 +955,10 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         # 故按 S1 export_name/module_prefix_bypass 的既有双前端写法接受 EXTERN + call。
         lambda asm: (
             ((has_func_label(asm, "c_mod_add") and has_public_sym(asm, "c_mod_add"))
-             or ("EXTERN c_mod_add:PROC\n" in asm and call_sym(asm, "c_mod_add")))
+             or (tr.asm_has_extern_fn(asm, "c_mod_add") and call_sym(asm, "c_mod_add")))
             and call_sym(asm, "c_mod_add") and "m__c_mod_add" not in asm,
             "ok" if (((has_func_label(asm, "c_mod_add") and has_public_sym(asm, "c_mod_add"))
-                      or ("EXTERN c_mod_add:PROC\n" in asm and call_sym(asm, "c_mod_add")))
+                      or (tr.asm_has_extern_fn(asm, "c_mod_add") and call_sym(asm, "c_mod_add")))
                      and call_sym(asm, "c_mod_add") and "m__c_mod_add" not in asm)
             else "c_mod_add export/module-prefix-bypass check failed"
         ),
@@ -964,24 +1019,26 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     run_s2_compile_error(
         tmp, "err/address_nondefault_abi",
         {"main.mtm": (
-            'extern "sysv64" function f_addr(): i64 { return 7; }\n'
+            f'extern "{NON_DEFAULT_ABI}" function f_addr(): i64 {{ return 7; }}\n'
             'function main(): i32 {\n'
             '    let fp: function(): i64 = address(f_addr);\n'
             '    return 0;\n'
             '}\n'
         )},
-        "main.mtm", "cannot use function 'f_addr' with non-default ABI 'sysv64' as a function pointer"
+        "main.mtm",
+        f"cannot use function 'f_addr' with non-default ABI '{NON_DEFAULT_ABI}' as a function pointer"
     )
     run_s2_compile_error(
         tmp, "err/cast_nondefault_abi",
         {"main.mtm": (
-            'extern "sysv64" function f_cast(): i64 { return 7; }\n'
+            f'extern "{NON_DEFAULT_ABI}" function f_cast(): i64 {{ return 7; }}\n'
             'function main(): i32 {\n'
             '    let fp: function(): i64 = cast(function(): i64, f_cast);\n'
             '    return 0;\n'
             '}\n'
         )},
-        "main.mtm", "cannot use function 'f_cast' with non-default ABI 'sysv64' as a function pointer"
+        "main.mtm",
+        f"cannot use function 'f_cast' with non-default ABI '{NON_DEFAULT_ABI}' as a function pointer"
     )
     run_s2_compile_error(
         tmp, "err/abi_conflict_decls",

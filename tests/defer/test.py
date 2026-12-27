@@ -27,5 +27,32 @@ TEST_CASES = [{'ExpectOutput': '10\n21\n42\n321',
   'File': 'tests/defer/stack_align.mtm',
   'Type': 'run'}]
 
+
+def _host_stack_align_case():
+    """probe_rsp 的首参寄存器按宿主默认 ABI（Win64 `rcx` / SysV `rdi`）。
+
+    夹具原文保持 Win64 形态；非 Win64 宿主把探针存储指令的寄存器替换为
+    `arg_regs_int[0]`，生成同文副本到 tests/_test_tmp/defer/ 后运行；
+    用例名与 ExpectOutput 不变。"""
+    arg0 = tr.get_host_caps()["arg_regs_int"][0]
+    if arg0 == "rcx":
+        return
+    src = ROOT / "tests" / "defer" / "stack_align.mtm"
+    text = src.read_text(encoding="utf-8")
+    needle = "mov dword [rcx], eax"
+    if needle not in text:
+        raise SystemExit(f"stack_align.mtm 缺少探针指令 {needle!r}，无法生成宿主副本")
+    dst_dir = ROOT / "tests" / "_test_tmp" / "defer"
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    dst = dst_dir / "stack_align.mtm"
+    with open(dst, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text.replace(needle, f"mov dword [{arg0}], eax"))
+    for case in TEST_CASES:
+        if case["Name"] == "defer/stack_align":
+            case["File"] = str(dst)
+
+
+_host_stack_align_case()
+
 if __name__ == "__main__":
     tr.emit_suite_result(tr.invoke_test_cases(TEST_CASES, category='Defer Cleanup'))

@@ -2,7 +2,7 @@
 card_id: TC-0193
 title: MAC-04b abi/os_primitives/defer/stack_phase/sys_exec/multimod 夹具按宿主目标平台化（二组）
 level: L2
-status: Draft
+status: Done
 owner: funnyddq
 created: 2026-12-28
 related_fr: [FR-13, FR-20, FR-30]
@@ -25,7 +25,7 @@ related_task: [TC-0190, TC-0192]
 | `sys_exec` | 0/1（1 失败） | 夹具写死 `cmd /c exit 0` / `cmd /c exit 7` / 不存在程序期望 `-1`；Darwin `CreateProcessA` 垫片走 `/bin/sh -c`，实测输出 `127\n127\n127\n1\n1\n8\n109\n115`（文件 I/O 三行 8/109/115 已正确） |
 | `multimod` | 7/8（1 失败） | `mtmi_emit` 断言每模块中间汇编名 `core_mod.asm`/`app.asm`；macOS 宿主 `asm_ext=.s`，实际产出 `core_mod.s`/`app.s`（`coreMtmi=True appMtmi=True coreAsm=False appAsm=False`） |
 
-> 授权依据：用户 2026-12-28「同意另开TC-193」（回应上一轮「其余约 22 条…建议另开 `TC-0193`」）；`TC-0190`（MAC-03 宿主能力层）与 `TC-0191`（MAC-05）已提交 `9868cee`。本卡状态 `Draft`，用户确认五要素后改为 `In Progress` 再写实现代码。上一轮口头的「约 22 条」为估算，逐条核对后精确为 **25 条**。
+> 授权依据：用户 2026-12-28「同意另开TC-193」（回应上一轮「其余约 22 条…建议另开 `TC-0193`」）；同日「继续开发」确认按本卡五要素开工；`TC-0190`（MAC-03）与 `TC-0191`（MAC-05）、`TC-0192`（MAC-04）已提交（`9868cee`、`5eb5a20`）。本卡状态 `Done`。上一轮口头的「约 22 条」为估算，逐条核对后精确为 **25 条**。
 
 ## 依据（原文引用）
 
@@ -33,14 +33,14 @@ related_task: [TC-0190, TC-0192]
 - 同文件 §4 表 `MAC-11`：「`compiler_pkg` 全绿…；`tests/l2_tmp_isolation/`、`tests/bootstrap/` 等 L2 执行类套件在 macOS 全绿」——因此 `l2_tmp_isolation`（2 条）与 `compiler_pkg`（9 条）仍在 `MAC-11` 范围外，本卡不碰。
 - 同文件 §5 P1：「为每个平台保留强度等价的断言（魔数/符号风格/链接参数由宿主决定），禁止用 `skip` 绕过」；§7 风险表同理。
 - `docs/plan/status.md` §2.1 基线（2026-12-28，全量 46 套件 699 PASS / 51 FAIL）：本卡覆盖其中 25 条（`abi` 17、`os_primitives` 4、`defer` 1、`stack_phase` 1、`sys_exec` 1、`multimod` 1）；`TC-0192` 覆盖 15 条（`freestanding` 8、`extern_let` 6、`x64_os` 1）；余 11 条归 `MAC-11`。
-- 本机探针（2026-12-28，macOS 11.7.11 x86_64 / Tatum release / `build/debug/matumc`，`MATUM_LIB_PATH=src/lib`）：
-  - `abi`：`export_combined` 的 `-S -c` 输出含 `matum_public(boot_entry)`、`section .init_code(exec, alloc, align=16)`、`boot_entry:`、`call boot_entry`——`has_func_label`/`call_sym` 已能命中，仅 `has_public_sym` 缺 `matum_public(...)` 形态；`sysv64_i64_args` 输出 `matum_public(sysv_sum6)`、`sysv_sum6:`、`call sysv_sum6`；`sysv64_stack_args` 输出 `mov r10, qword [rbp + 16]` / `qword [rbp + 24]`（Tatum 无 `ptr` 且空格一致）；`sysv64_naked` 输出 `mov rax, rsi` 与 `mov [rdi], rax` 原样保留；`err/address_nondefault_abi` 在 macOS 把 `extern "sysv64"` 改 `extern "win64"` 后 `matumc -o` 退出 1 且诊断 `cannot use function 'f_addr' with non-default ABI 'win64' as a function pointer`（`cast` 同形已由 C 前端共享诊断）。
-  - `section/dotted_data_init`：`-S` 成功发射 `section .data.ro_after_init(write, alloc)` + `matum_public(cfg_val)` + `cfg_val:`；链接/汇编失败于 `tatum: error[OB003]: section name '__data.ro_after_init' is longer than 15 characters in Mach-O`。将夹具节名换成 `.data.ro_init`（13 字节）：`-S` 发射 `section .data.ro_init(write, alloc)`，`-o` 编译并运行输出 `88` 退出 0。
-  - `os_primitives`：`volatile_probe` 的 Tatum `probe:` 函数体内有 `mov word [r11], ax` / `mov word [rbp - 24], ax`（`tr.asm_func_body(asm, "probe")` 已能取到，无 `word ptr`、无 `call `）；`atomic_probe` 的 Tatum 函数体含 `lock xchg`/`lock xadd`/`lock cmpxchg`/`mfence`/`sete` 全部 5 项且无 `call `；`--target=x64-freestanding -S` 输出 `matum_public(kernel_main)`（非 `PUBLIC kernel_main`，无 `ExitProcess`/`matum_start`）。
-  - `defer/stack_align`、`stack_phase`：把 `probe_rsp` 的 `mov dword [rcx], eax` 换成 `mov dword [rdi], eax` 后（本轮只读探针、未落盘改夹具），`defer/stack_align` 输出 `11\n8\n22\n8\n5000000000\n8\n8\n1\n8\n21\n42\n8`、`stack_phase` 输出 `2\n8\n8\n16\n8\n8\n8\n1\n8\n1\n8\n1\n8\n42\n8\n1\n8\n6\n8\n1\n2\n8`，与各自既有 `ExpectOutput` 逐值一致（SysV 调用点前 16 字节对齐、入口 `rsp&15==8` 的相位语义与 Win64 相同）。
-  - `sys_exec`：原夹具实际 stdout `127\n127\n127\n1\n1\n8\n109\n115`（后三行文件读写正确）；`shell_argv` 为 `[/bin/sh, -c]`，Darwin `CreateProcessA` 垫片按 `/bin/sh -c <cmdline>` 执行，缺命令时 shell 返回 `127` 并向 stderr 打印 `command not found`。
-  - `multimod/mtmi_emit`：`--manifest ... -c pkg_ok.asm -o pkg_ok` 退出 0，`core_mod.mtmi`/`app.mtmi` 均存在且内容断言通过，仅每模块中间汇编为 `core_mod.s`/`app.s`；`EXE_EXT` 已由能力表派生为 `""`，`pkg_ok` 存在。
-  - `abi/extern_abi/sysv64_win64_preserve`：macOS `-S` 调用 `extern "win64"` 函数的 `main` 片段为 `sub rsp, 32; mov rdx/rcx 实参; call win_clobber; add rsp, 32`（SysV 下无额外保存——SysV 被调者保存集仅 `rbx/rbp/r12-r15`，与 Win64 共有，语义上无需为 `rdi/rsi/xmm6-15` 插入保存）；原夹具裸函数 `save_rdi_rsi` 用 `rcx`/`rdx` 存指针、`rdi`/`rsi` 存值，在 SysV 下指针寄存器错位致运行 `-11`。Tatum 内联汇编经 `mov qword [out1], rdi` 形式可写全局（`[sym]` 由后端按宿主重写为 RIP 相对，实测编译运行成功）。
+- 本机探针（2026-12-28，macOS 11.7.11 x86_64 / Tatum release / `build/debug/matumc`，`MATUM_LIB_PATH=src/lib`；逐条原始输出见 `SESSION-20261228-05.md`）：
+  - `abi`：`-S` 为 Tatum 形态 `matum_public(<sym>)`/`<sym>:`/`    call <sym>`，`sysv64_stack_args` 读 `qword [rbp + 16]`/`[rbp + 24]`（无 `ptr`）；`extern "sysv64"` 改 `extern "win64"` 后 `matumc -o` 退出 1 并报 `cannot use function 'f_addr' with non-default ABI 'win64' as a function pointer`。
+  - `section/dotted_data_init`：`-S` 成功，汇编报 `tatum: error[OB003]: section name '__data.ro_after_init' is longer than 15 characters in Mach-O`；换 `.data.ro_init`（13 字节）后编译运行输出 `88` 退出 0。
+  - `os_primitives`：`tr.asm_func_body(asm, "probe")` 取到 Tatum 函数体，含 `mov word [r11], ax`/`mov word [rbp - 24], ax`（`tr.asm_mem("word", "")` 命中）与 `lock xchg`/`lock xadd`/`lock cmpxchg`/`mfence`/`sete` 且无 `call `；`--target=x64-freestanding -S` 输出 `matum_public(kernel_main)`。
+  - `defer`/`stack_phase`：探针 `mov dword [rcx], eax` 换 `[rdi]` 后两夹具输出与各自 `ExpectOutput` 逐值一致（退出 0）。
+  - `abi/extern_abi/sysv64_win64_preserve`（SysV 侧）：`extern "win64"` + 裸函数 `snapshot()` 写 `mov qword [out1], r12`/`[out2], r13`，`main` 置 `r12=111`/`r13=222` 后调用 `win_clobber(5, 6)` 与 `snapshot()`，实测 `-S` 成功（`mov qword [rel out1], r12`、`    call win_clobber`）、运行输出 `11\n111\n222` 退出 0；`r12/r13` 未被编译器临时破坏，契约方向成立。
+  - `sys_exec`：原夹具 stdout `127\n127\n127\n1\n1\n8\n109\n115`（后三行文件读写正确）；非 Windows 无 `cmd /c`，`/bin/sh -c` 缺命令退出码 127、诊断写 stderr。
+  - `multimod/mtmi_emit`：`pkg_ok` 退出 0、`.mtmi` 断言通过，仅每模块中间汇编为 `core_mod.s`/`app.s`。
 
 ## 变更级别与理由
 
@@ -131,27 +131,34 @@ related_task: [TC-0190, TC-0192]
 
 ## 验收
 
-- [ ] 红阶段证据记录（六套件改前计数）
-- [ ] 六套件 macOS 全绿：`abi` 48/48、`os_primitives` 26/26、`defer` 5/5、`stack_phase` 1/1、`sys_exec` 1/1、`multimod` 8/8
-- [ ] 无新增 `skip`、无删用例、无放宽断言；Windows 分支字面值与改前逐字节一致（对照 diff 核对）
-- [ ] 全量回归：既有全绿套件无回归；全量口径入 `docs/plan/status.md`
-- [ ] Debug/Release 构建通过
-- [ ] 文档同步（`docs/09-operations.md` 升版、`status.md`、`handoff-practices.md`、`bug-log.md`、本卡、会话、索引）
-- [ ] 五项文档门禁全绿
+- [x] 红阶段证据记录（六套件改前计数）
+- [x] 六套件 macOS 全绿：`abi` 48/48、`os_primitives` 26/26、`defer` 5/5、`stack_phase` 1/1、`sys_exec` 1/1、`multimod` 8/8
+- [x] 无新增 `skip`、无删用例、无放宽断言；Windows 分支字面值与改前逐字节一致（对照 diff 核对）
+- [x] 全量回归：既有全绿套件无回归；全量口径入 `docs/plan/status.md`
+- [x] Debug/Release 构建通过
+- [x] 文档同步（`docs/09-operations.md` 升版、`status.md`、`handoff-practices.md`、`bug-log.md`、本卡、会话、索引）
+- [x] 五项文档门禁全绿
 
 ## 需要同步的文档
 
-- [ ] `docs/09-operations.md`
-- [ ] `docs/plan/status.md`
-- [ ] `.ai/handoff-practices.md`
-- [ ] `.ai/bug-log.md`
-- [ ] `.ai/task-cards/TC-0193-mac04b-fixtures-platformization-2.md`、`.ai/task-cards/INDEX.md`
-- [ ] `.ai/sessions/SESSION-20261228-05.md`、`.ai/sessions/INDEX.md`
-- [ ] `docs/site/`
+- [x] `docs/09-operations.md`
+- [x] `docs/plan/status.md`
+- [x] `.ai/handoff-practices.md`
+- [x] `.ai/bug-log.md`
+- [x] `.ai/task-cards/TC-0193-mac04b-fixtures-platformization-2.md`、`.ai/task-cards/INDEX.md`
+- [x] `.ai/sessions/SESSION-20261228-05.md`、`.ai/sessions/INDEX.md`
+- [x] `docs/site/`
 
 ## 实际改动 / 偏离项（完成后填写）
 
-（待实现后填写；不得事后按实现回填方案）
+- `tests/abi/test.py`：接入 `tr.get_host_caps()`；`has_func_label`/`has_public_sym` 委托 `tr.asm_func_label`/`tr.asm_has_public`；`EXTERN sym:PROC` 字面改 `tr.asm_has_extern_fn`；`sysv64_stack_args` 改 `tr.asm_mem("qword", ...)`；`dotted_data_init` 用 `DOTTED_DATA_SEC`（coff64 原长名 / 其余 `.data.ro_init`）；`err/*_nondefault_abi` 用 `NON_DEFAULT_ABI` 反选并生成期望；`sysv64_win64_preserve` 按 `default_abi` 分支（Win64 原夹具不动；SysV 侧 `extern "win64"` + 裸快照 `r12/r13`，断言 `call win_clobber` + `mov r12, 111`/`mov r13, 222` + `mov qword \[(?:rel )?out1\], r12`/`out2, r13`）。
+- `tests/os_primitives/test.py`：`tr.asm_func_body` 替代手写 `fn_open/fn_close`（C11 与 L2 段皆然）；`has_mov` 用 `tr.asm_mem("word", "")`；4 处 `PUBLIC kernel_main` 改 `tr.asm_has_public`。
+- `tests/defer/test.py`、`tests/stack_phase/test.py`：`arg_regs_int[0] != rcx` 时生成同文副本到 `tests/_test_tmp/<suite>/`（仅替换探针存储寄存器），用例名与 `ExpectOutput` 不变；两夹具文件仅补注释。
+- `tests/sys_exec/test.py`：非 Windows 生成 `tests/_test_tmp/sys_exec/exec_and_io.mtm`（去 `cmd /c`、第三条加 `2>/dev/null`），期望精确值 `0\n7\n127\n1\n1\n8\n109\n115`；Windows 原用例不动。
+- `tests/multimod/test.py`：`ASM_EXT = CAPS["asm_ext"]` 构造 `core_mod{ASM_EXT}`/`app{ASM_EXT}` 与 desc。
+- 文档：`docs/09-operations.md` 0.22→0.23；`docs/plan/status.md` 0.178→0.179（MAC-09/MAC-08 归档至 `development-log.md` 0.7→0.8）；`.ai/handoff-practices.md` 5 行；`.ai/bug-log.md`（BUG-076→Fixed）；本卡 Done；`SESSION-20261228-05.md`；索引与站点。
+- 实测：红 64/89（31/48、22/26、4/5、0/1、0/1、7/8）；绿 **89/89**（48/48、26/26、5/5、1/1、1/1、8/8）；全量 46 套件 **746/11**（757 例，Wall 109.1s；较当前基线 721/36 +25），剩 11 条均归 `MAC-11`；Debug/Release 构建通过。
+- 偏离项：① §5 写卡预期「724 PASS / 26 FAIL（余 15 条由 TC-0192 收口）」是当时基线 699/51 的估算口径；`TC-0192` 已先落地，实际基线 721/36，故实测 **746 PASS / 11 FAIL**（+25 一致）。② 探针原始明细从本卡「依据」压缩为摘要，逐条原文移入 `SESSION-20261228-05.md` 以守 24 KB 预算；五要素方案未改。③ `os_primitives` 的 L2 段同步改用助手（Windows 行为等价）。
 
 ## 范围外
 

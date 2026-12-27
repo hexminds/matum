@@ -10,6 +10,9 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "tests" / "scripts"))
 import test_runner as tr  # noqa: E402
 
+CAPS = tr.get_host_caps()
+ASM_EXT = CAPS["asm_ext"]
+
 TEST_CASES = [
     {"Name": "multimod/cycle", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "CompilerArgs": ["--manifest", "tests/multimod/cycle/matum.toml"], "ExpectErrors": "cyclic module dependency"},
     {"Name": "multimod/dup_source", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "CompilerArgs": ["--manifest", "tests/multimod/dup_source/matum.toml"], "ExpectErrors": "duplicate source"},
@@ -62,7 +65,7 @@ if __name__ == "__main__":
     t0 = time.perf_counter()
     m_rc, m_out, _, _ = tr.run_cmd([comp, "--manifest", str(pkg_manifest), "-c", str(mtmi_asm), "-o", str(mtmi_exe)])
     core_mtmi, app_mtmi = mtmi_dir / "core_mod.mtmi", mtmi_dir / "app.mtmi"
-    core_asm, app_asm = mtmi_dir / "core_mod.asm", mtmi_dir / "app.asm"
+    core_asm, app_asm = mtmi_dir / f"core_mod{ASM_EXT}", mtmi_dir / f"app{ASM_EXT}"
     mtmi_ok = False
     if m_rc == 0 and core_mtmi.is_file() and app_mtmi.is_file() and core_asm.is_file() and app_asm.is_file():
         ct = core_mtmi.read_text(encoding="utf-8", errors="replace")
@@ -74,7 +77,7 @@ if __name__ == "__main__":
     else:
         mtmi_actual = f"exit={m_rc} coreMtmi={core_mtmi.is_file()} appMtmi={app_mtmi.is_file()} coreAsm={core_asm.is_file()} appAsm={app_asm.is_file()} out={m_out.strip()}"
     dur = int((time.perf_counter() - t0) * 1000)
-    tr.add_custom_result(res, "multimod/mtmi_emit", "cli", "core_mod.mtmi & app.mtmi + per-module .asm", mtmi_actual, mtmi_ok,
+    tr.add_custom_result(res, "multimod/mtmi_emit", "cli", f"core_mod.mtmi & app.mtmi + per-module {ASM_EXT}", mtmi_actual, mtmi_ok,
                          command=f"{comp} --manifest tests/multimod/pkg_ok/matum.toml -c {mtmi_asm} -o {mtmi_exe}",
                          output=mtmi_actual, duration_ms=dur)
 

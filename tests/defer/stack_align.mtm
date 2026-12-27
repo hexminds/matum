@@ -1,6 +1,8 @@
 // BUG-068 / TC-0170：带 defer 的 return 不得改变栈对齐相位。
 // 探针把调用点看到的 (rsp & 15) 写回调用方；Win64 ABI 要求调用前 rsp 16 字节对齐，
 // 因此被调函数入口看到的值恒为 8。任何把 push 跨越 call 的代码生成都会把它变成 0。
+// probe_rsp 首参寄存器按宿主默认 ABI（Win64 rcx / SysV rdi）：夹具原文保持 Win64 形态，
+// 非 Win64 宿主由 tests/defer/test.py 生成替换存储寄存器的同文副本后运行。
 import "stdio";
 
 struct Pair {
