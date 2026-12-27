@@ -56,6 +56,10 @@ def main() -> int:
     compiler = tr.resolve_compiler()
     root = tr.REPO_ROOT
     exe_ext = ".exe" if os.name == "nt" else ""
+    is_darwin = sys.platform == "darwin"
+    asm_ext = ".s" if is_darwin else ".asm"
+    obj_ext = ".o" if is_darwin else ".obj"
+    asm_args = ["--syntax=tatum", "-f", "macho64"] if is_darwin else ["--syntax=masm", "-f", "win64"]
 
     manifest = root / "compiler" / "matum.toml"
     out_exe = root / "build" / f"compiler_pkg_test{exe_ext}"
@@ -82,34 +86,43 @@ def main() -> int:
 
     def compile_and_run_with_self(name: str, src_file: Path, expect_out: str) -> None:
         safe = re.sub(r"[^a-zA-Z0-9_]", "_", name)
-        asm_path = root / "build" / f"_cp_{safe}.asm"
-        obj_path = root / "build" / f"_cp_{safe}.obj"
+        asm_path = root / "build" / f"_cp_{safe}{asm_ext}"
+        obj_path = root / "build" / f"_cp_{safe}{obj_ext}"
         exe_path = root / "build" / f"_cp_{safe}{exe_ext}"
         try:
             rc, s_out = run_s([str(out_exe), str(src_file), "-S", str(asm_path)])
             if rc != 0 or not asm_path.is_file():
                 add_check(name, "run", expect_out, f"self -S failed ({rc}): {s_out.strip()}", False, f"{out_exe} {src_file} -S {asm_path}")
                 return
-            rc, a_out = run_s([tatum_exe, "--syntax=masm", "-f", "win64", "-o", str(obj_path), str(asm_path)])
+            rc, a_out = run_s([tatum_exe, *asm_args, "-o", str(obj_path), str(asm_path)])
             if rc != 0 or not obj_path.is_file():
                 add_check(name, "run", expect_out, f"tatum failed ({rc}): {a_out.strip()}", False, tatum_exe)
                 return
-            lib_args: list[str] = []
-            lib_env = os.environ.get("LIB", "")
-            if lib_env:
-                for d in lib_env.split(os.pathsep):
-                    if d:
-                        lib_args.extend(["-L", d])
-            link_cmd = [
-                tatum_link_exe,
-                "--image-base", "0x400000",
-                "-e", "matum_start",
-                "--subsystem", "console",
-                "-o", str(exe_path),
-                str(obj_path),
-                *lib_args,
-                "-l", "kernel32",
-            ]
+            if is_darwin:
+                link_cmd = [
+                    tatum_link_exe,
+                    "-e", "_start",
+                    "-o", str(exe_path),
+                    "-l", "system",
+                    str(obj_path),
+                ]
+            else:
+                lib_args: list[str] = []
+                lib_env = os.environ.get("LIB", "")
+                if lib_env:
+                    for d in lib_env.split(os.pathsep):
+                        if d:
+                            lib_args.extend(["-L", d])
+                link_cmd = [
+                    tatum_link_exe,
+                    "--image-base", "0x400000",
+                    "-e", "matum_start",
+                    "--subsystem", "console",
+                    "-o", str(exe_path),
+                    str(obj_path),
+                    *lib_args,
+                    "-l", "kernel32",
+                ]
             rc, l_out = run_s(link_cmd)
             if rc != 0 or not exe_path.is_file():
                 add_check(name, "run", expect_out, f"tatum-link failed ({rc}): {l_out.strip()}", False, tatum_link_exe)
@@ -405,7 +418,7 @@ def main() -> int:
                     f"{out_exe} HelloWorld.mtm -o {dir_hello_exe}",
                 )
         finally:
-            for p in (dir_hello_exe, Path(f"{dir_hello_exe}.asm"), Path(f"{dir_hello_exe}.obj"), tatum_pkg_exe):
+            for p in (dir_hello_exe, Path(f"{dir_hello_exe}{asm_ext}"), Path(f"{dir_hello_exe}{obj_ext}"), tatum_pkg_exe):
                 tr.remove_path_safe(p)
 
         # 12. Multi-file separate .obj compilation & linking via compiler_mtm

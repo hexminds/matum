@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 195 张：Confirmed 21、Done 150、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 196 张：Confirmed 21、Done 151、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（150）
+### Done（151）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -186,6 +186,7 @@
 | TC-0193 | MAC-04b abi/os_primitives/defer/stack_phase/sys_exec/multimod 夹具按宿主目标平台化（二组） | L2 | 2026-12-28 | [TC-0193-mac04b-fixtures-platformization-2.md](TC-0193-mac04b-fixtures-platformization-2.md) |
 | TC-0194 | MAC-10 L2 自举前端 Darwin 宿主目标（Tatum 语法 + Darwin Win32 垫片 + 默认目标按宿主） | L2 | 2026-12-28 | [TC-0194-mac10-l2-darwin-host-target.md](TC-0194-mac10-l2-darwin-host-target.md) |
 | TC-0195 | 统一 Python 最低版本门槛（hook 版本过滤 + doctor 假阳性 + 文档矛盾 + 分平台环境表） | L1 | 2026-12-28 | [TC-0195-python-min-version-baseline.md](TC-0195-python-min-version-baseline.md) |
+| TC-0196 | MAC-11 L2 驱动与夹具按宿主平台化（bootstrap.py Darwin 分支 + compiler_pkg/l2_tmp_isolation 夹具平台化） | L2 | 2026-12-28 | [TC-0196-mac11-l2-drivers-fixtures-platformization.md](TC-0196-mac11-l2-drivers-fixtures-platformization.md) |
 
 ### Completed（2）
 
