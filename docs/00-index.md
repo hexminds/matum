@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.58
+version: 0.59
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -147,6 +147,7 @@ source_of_truth: true
 | [reference/toolchain-capabilities.md](./reference/toolchain-capabilities.md) | 工具链与自举能力现状盘点：各工具链/自举路径的保留状态、默认链路与已关闭的 GAS 路径 | 参考 |
 | [design/keywords.md](./design/keywords.md) | 语言关键字、字面量、类型与运算符规范 | **语言行为事实源** |
 | [design/design.md](./design/design.md) | 语言设计：类型系统、表达式、语句、转换 | **语言行为事实源** |
+| [design/special-syntax.md](./design/special-syntax.md) | 特殊语法速查：属性、标点、字面量、泛型括号、引用/指针类型、内建伪函数、上下文关键字、`extern`、语句级语法，每条绑定 `tests/` 正/负用例 | 速查（派生自源码，以源码为准） |
 | [design/architecture.md](./design/architecture.md) | 模块系统、库搜索路径、内部结构与算法 | **模块与内部结构事实源** |
 | [design/next-gen-architecture.md](./design/next-gen-architecture.md) | 面向 OS/BIOS/UEFI 的下一代架构选型蓝图（四层正交、`.o/.mtmi`、Block-Argument SSA、显式 ABI） | **Draft（2026-12-15，架构选型蓝图，未替代当前实现）** |
 | [design/memory.md](./design/memory.md) | 内存模型与分配策略 | 设计 |
