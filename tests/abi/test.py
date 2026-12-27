@@ -6,10 +6,10 @@
 - 负例（S1）：非法节名、默认节名、内部点号节名、非法导出名、同一节混用代码与数据或已初始化与 BSS、
   同模块与跨模块重复导出符号、private/package 与 export_name 冲突、错挂目标（extern function /
   extern let / struct）、重复属性、--target=8086-rom 拒绝。
-- 正例/负例（S2，C11-only；L2 同步属 S3，本机显式跳过不计数）：extern "<abi>" 显式调用约定
+- 正例/负例（S2，双前端；L2 同步见 ADR-0053 S3 / TC-0179）：extern "<abi>" 显式调用约定
   （C / win64 / sysv64 / efiapi）的跨 ABI 调用、寄存器/影子空间断言、带标签定义导出、负例诊断。
-- Linux 与 GCC 互操作夹具（tests/abi/linux_fixtures/）仅在 Linux 宿主条件运行；Windows 宿主跳过并
-  登记为未验证面。
+- Linux 与 GCC 互操作夹具（tests/abi/linux_fixtures/）仅在 Linux 宿主且 C11 前端条件运行；L2 不宣称
+  （其 --target=linux-x64 默认 Win64 模型，见 TC-0179 决策 C），Windows 宿主跳过并登记为未验证面。
 """
 import json
 import os
@@ -117,16 +117,10 @@ def has_all(asm, *items):
 
 
 def run_s2_positive(tmp, name, files, main_file, expect_out, asm_check, expect_desc):
-    if IS_L2:
-        print(f'  [SKIP] {name} (C11-only: extern "<abi>" — ADR-0053 S2; L2 sync tracked in S3)')
-        return
     run_positive(tmp, name, files, main_file, expect_out, asm_check, expect_desc)
 
 
 def run_s2_compile_error(tmp, name, files, main_file, expect_substr, extra_args=None):
-    if IS_L2:
-        print(f'  [SKIP] {name} (C11-only: extern "<abi>" — ADR-0053 S2; L2 sync tracked in S3)')
-        return
     run_compile_error(tmp, name, files, main_file, expect_substr, extra_args)
 
 
@@ -179,10 +173,11 @@ def run_linux_interop(tmp):
     """ADR-0053 S2 Linux/GCC 互操作夹具：仅在 Linux 宿主且存在 C 编译器时执行。
 
     本机 Windows 跳过并登记为未验证面（见 docs/plan/status.md）；夹具源码位于
-    tests/abi/linux_fixtures/。"""
+    tests/abi/linux_fixtures/。L2 前端不执行本夹具（其目标默认模型为 Win64，TC-0179 决策 C）。"""
     name = "extern_abi/linux_interop_fixture"
     if IS_L2:
-        print(f'  [SKIP] {name} (C11-only: extern "<abi>" — ADR-0053 S2; L2 sync tracked in S3)')
+        print(f'  [SKIP] {name} (C11-only: Linux/GCC interop fixture; L2 target-default model is '
+              'Win64 — TC-0179 decision C, native SysV tracked separately)')
         return
     if not sys.platform.startswith("linux"):
         print(f"  [SKIP] {name} (Linux-only GCC interop fixture; host={sys.platform} — "
@@ -504,7 +499,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         extra_args=["--target=8086-rom"]
     )
 
-    # ---- ADR-0053 S2 / TC-0178: extern "<abi>" (C11-only; L2 skipped) ----
+    # ---- ADR-0053 S2 / TC-0178 + S3 / TC-0179: extern "<abi>"（双前端） ----
     run_s2_positive(
         tmp, "extern_abi/sysv64_i64_args",
         {"main.mtm": (
@@ -810,10 +805,15 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
             ),
         },
         "main.mtm", "42",
+        # 双前端 -S 形态：C11 把导入单元并入同一汇编（定义标签 + PUBLIC）；L2 单单元 -S
+        # 只输出根单元（对本单元外定义发 EXTERN，定义与 PUBLIC 在依赖单元 .obj），
+        # 故按 S1 export_name/module_prefix_bypass 的既有双前端写法接受 EXTERN + call。
         lambda asm: (
-            (has_func_label(asm, "c_mod_add") and has_public_sym(asm, "c_mod_add")
-             and call_sym(asm, "c_mod_add") and "m__c_mod_add" not in asm),
-            "ok" if (has_func_label(asm, "c_mod_add") and has_public_sym(asm, "c_mod_add")
+            ((has_func_label(asm, "c_mod_add") and has_public_sym(asm, "c_mod_add"))
+             or ("EXTERN c_mod_add:PROC\n" in asm and call_sym(asm, "c_mod_add")))
+            and call_sym(asm, "c_mod_add") and "m__c_mod_add" not in asm,
+            "ok" if (((has_func_label(asm, "c_mod_add") and has_public_sym(asm, "c_mod_add"))
+                      or ("EXTERN c_mod_add:PROC\n" in asm and call_sym(asm, "c_mod_add")))
                      and call_sym(asm, "c_mod_add") and "m__c_mod_add" not in asm)
             else "c_mod_add export/module-prefix-bypass check failed"
         ),
@@ -846,7 +846,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
 
     run_linux_interop(tmp)
 
-    # ---- ADR-0053 S2 negative cases (C11-only; L2 skipped) ----
+    # ---- ADR-0053 S2 / S3 negative cases（双前端） ----
     run_s2_compile_error(
         tmp, "err/unknown_abi",
         {"main.mtm": (

@@ -271,6 +271,63 @@ unsafe function ab_span(ab: pointer(AsmBuf), buf: pointer(byte), off: i32, len: 
     dereference(ab.data + ab.len) = cast(byte, 0);
 }
 
+/* ===== ADR-0053 S3 / TC-0179: extern "<abi>" target default ABI and effective ABI ===== */
+/* L2 target default ABI explicit config (decision C): Win64 for now; switch only here. */
+let g_default_abi: i32 = 2; /* ast::CALL_ABI_WIN64() */
+
+public unsafe function set_default_abi(abi: i32): void {
+    g_default_abi = abi;
+}
+
+public unsafe function get_default_abi(): i32 {
+    return g_default_abi;
+}
+
+/* tag -> effective ABI: DEFAULT/C -> default_abi; WIN64/EFIAPI -> Win64; SYSV64 -> SysV. */
+unsafe function abi_effective(tag: i32): i32 {
+    if (tag == ast::CALL_ABI_SYSV64()) { return ast::CALL_ABI_SYSV64(); }
+    if (tag == ast::CALL_ABI_WIN64() || tag == ast::CALL_ABI_EFIAPI()) { return ast::CALL_ABI_WIN64(); }
+    return g_default_abi;
+}
+
+unsafe function abi_is_sysv(tag: i32): i32 {
+    if (abi_effective(tag) == ast::CALL_ABI_SYSV64()) { return 1; }
+    return 0;
+}
+
+unsafe function abi_is_nondefault(tag: i32): i32 {
+    if (abi_is_sysv(tag) != abi_is_sysv(g_default_abi)) { return 1; }
+    return 0;
+}
+
+unsafe function abi_tag_label(tag: i32): String {
+    if (tag == ast::CALL_ABI_C()) { return "C"; }
+    if (tag == ast::CALL_ABI_WIN64()) { return "win64"; }
+    if (tag == ast::CALL_ABI_SYSV64()) { return "sysv64"; }
+    if (tag == ast::CALL_ABI_EFIAPI()) { return "efiapi"; }
+    return "C";
+}
+
+unsafe function sysv_gp_reg(idx: i32): String {
+    if (idx == 0) { return "rdi"; }
+    if (idx == 1) { return "rsi"; }
+    if (idx == 2) { return "rdx"; }
+    if (idx == 3) { return "rcx"; }
+    if (idx == 4) { return "r8"; }
+    return "r9";
+}
+
+unsafe function sysv_xmm_reg(idx: i32): String {
+    if (idx == 0) { return "xmm0"; }
+    if (idx == 1) { return "xmm1"; }
+    if (idx == 2) { return "xmm2"; }
+    if (idx == 3) { return "xmm3"; }
+    if (idx == 4) { return "xmm4"; }
+    if (idx == 5) { return "xmm5"; }
+    if (idx == 6) { return "xmm6"; }
+    return "xmm7";
+}
+
 unsafe function ab_int(ab: pointer(AsmBuf), v: i64): void {
     if (v == 0) {
         ab_ch(ab, 48);
@@ -356,6 +413,8 @@ public struct StructReg {
     /* ADR-0053 / TC-0177：#[export_name] 值拷贝进 sr.names，跨模块查找导出名。 */
     m_exp_off: pointer(i32);
     m_exp_len: pointer(i32);
+    /* ADR-0053 / TC-0179: extern "<abi>" calling convention tag (cross-module def side). */
+    m_call_abi: pointer(i32);
     exp_sym_off: pointer(i32);
     exp_sym_len: pointer(i32);
     exp_sym_count: i32;
@@ -423,6 +482,7 @@ public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
     sr.m_ph_mod = cast(pointer(i32), malloc(512 * 4));
     sr.m_exp_off = cast(pointer(i32), malloc(512 * 4));
     sr.m_exp_len = cast(pointer(i32), malloc(512 * 4));
+    sr.m_call_abi = cast(pointer(i32), malloc(512 * 4));
     sr.exp_sym_off = cast(pointer(i32), malloc(512 * 4));
     sr.exp_sym_len = cast(pointer(i32), malloc(512 * 4));
     sr.exp_sym_count = 0;
@@ -484,6 +544,7 @@ public unsafe function struct_reg_free(sr: pointer(StructReg)): void {
     if (sr.m_ph_mod != null) { free(cast(pointer(byte), sr.m_ph_mod)); }
     if (sr.m_exp_off != null) { free(cast(pointer(byte), sr.m_exp_off)); }
     if (sr.m_exp_len != null) { free(cast(pointer(byte), sr.m_exp_len)); }
+    if (sr.m_call_abi != null) { free(cast(pointer(byte), sr.m_call_abi)); }
     if (sr.exp_sym_off != null) { free(cast(pointer(byte), sr.exp_sym_off)); }
     if (sr.exp_sym_len != null) { free(cast(pointer(byte), sr.exp_sym_len)); }
     if (sr.m_ret_sidx != null) { free(cast(pointer(byte), sr.m_ret_sidx)); }
@@ -567,6 +628,11 @@ struct CodegenCtx {
     ext_data_lens: pointer(i32);
     ext_data_mods: pointer(i32);
     ext_data_count: i32;
+    /* ADR-0053 / TC-0179：本单元顶层 extern "<abi>" 声明的调用约定（按名字查）。 */
+    ext_decl_offs: pointer(i32);
+    ext_decl_lens: pointer(i32);
+    ext_decl_abis: pointer(i32);
+    ext_decl_count: i32;
     pub_glob_offs: pointer(i32);
     pub_glob_lens: pointer(i32);
     pub_glob_count: i32;
@@ -584,6 +650,7 @@ struct CodegenCtx {
     fn_sec_len: pointer(i32);
     fn_exp_off: pointer(i32);     /* ADR-0053 / TC-0177: #[export_name] 源码 span */
     fn_exp_len: pointer(i32);
+    fn_call_abi: pointer(i32);    /* ADR-0053 / TC-0179: extern "<abi>" 标签 */
     fn_ret_sidx: pointer(i32);
     fn_nodes: pointer(i32);
     fn_ret_type: pointer(i32);
@@ -604,6 +671,8 @@ struct CodegenCtx {
     cur_ret_eidx: i32;
     cur_sret_slot: i32;
     cur_ret_type: i32;
+    /* ADR-0053 / TC-0179：当前发射函数的调用约定标签（emit_func 设置）。 */
+    cur_call_abi: i32;
     /* BUG-068 / TC-0170：带 defer 的 return 保存返回值的帧槽偏移，0 = 本函数尚未分配。 */
     ret_save_slot: i32;
     flt_bits: pointer(u64);
@@ -684,6 +753,37 @@ unsafe function tok_len(cg: pointer(CodegenCtx), tidx: i32): i32 {
 unsafe function tok_kind(cg: pointer(CodegenCtx), tidx: i32): i32 {
     if (tidx < 0) { return 0; }
     return dereference(cg.tl.kinds + tidx);
+}
+
+/* ADR-0053 / TC-0179：按名字查本单元顶层 extern "<abi>" 声明的标签；无则 -1。 */
+unsafe function extern_decl_abi(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    let i: i32 = 0;
+    while (i < cg.ext_decl_count) {
+        if (span_eq(cg.src, dereference(cg.ext_decl_offs + i), dereference(cg.ext_decl_lens + i), off, len) != 0) {
+            return dereference(cg.ext_decl_abis + i);
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/* 本单元是否已有定义的对外链接名等于该 extern 声明名（避免重复 EXTERN 与定义冲突）。 */
+unsafe function extern_decl_provided(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    let i: i32 = 0;
+    while (i < cg.fn_local_count) {
+        let el: i32 = dereference(cg.fn_exp_len + i);
+        if (el > 0 && span_eq(cg.src, dereference(cg.fn_exp_off + i), el, off, len) != 0) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+/* SysV 调用点：为实参值分配帧临时槽（fixed-size stack slot），返回 [rbp - slot] 偏移。 */
+unsafe function alloc_temp_slot(cg: pointer(CodegenCtx), sz: i32): i32 {
+    cg.next_slot = cg.next_slot + sz;
+    return cg.next_slot;
 }
 
 unsafe function sr_intern(sr: pointer(StructReg), src: pointer(byte), off: i32, len: i32): i32 {
@@ -1038,6 +1138,31 @@ unsafe function node_type_tag(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)
     if (tokens::buf_eq_lit(cg.src, off, len, "void")) { return TY_VOID(); }
     if (find_struct(cg, off, len) >= 0) { return TY_STRUCT(); }
     return TY_I32();
+}
+
+/* ADR-0053 / TC-0179：签名等价判定（返回类型 + 形参个数与类型/指针深度/聚合身份）。 */
+unsafe function fn_decl_sig_equal(cg: pointer(CodegenCtx), a_idx: i32, b_idx: i32): i32 {
+    let a: pointer(ast::AstNode) = ast::ast_get(cg.pool, a_idx);
+    let b: pointer(ast::AstNode) = ast::ast_get(cg.pool, b_idx);
+    if (a == null || b == null) { return 0; }
+    if (node_type_tag(cg, a) != node_type_tag(cg, b)) { return 0; }
+    if (a.ptr_depth != b.ptr_depth || a.arr_len != b.arr_len) { return 0; }
+    if (node_struct_idx(cg, a) != node_struct_idx(cg, b)) { return 0; }
+    if (node_enum_idx(cg, a) != node_enum_idx(cg, b)) { return 0; }
+    let ac: i32 = a.child_head;
+    let bc: i32 = b.child_head;
+    while (ac >= 0 && bc >= 0) {
+        let ap: pointer(ast::AstNode) = ast::ast_get(cg.pool, ac);
+        let bp: pointer(ast::AstNode) = ast::ast_get(cg.pool, bc);
+        if (node_type_tag(cg, ap) != node_type_tag(cg, bp)) { return 0; }
+        if (ap.ptr_depth != bp.ptr_depth || ap.arr_len != bp.arr_len) { return 0; }
+        if (node_struct_idx(cg, ap) != node_struct_idx(cg, bp)) { return 0; }
+        if (node_enum_idx(cg, ap) != node_enum_idx(cg, bp)) { return 0; }
+        ac = ap.next;
+        bc = bp.next;
+    }
+    if (ac >= 0 || bc >= 0) { return 0; }
+    return 1;
 }
 
 /* ADR-0048: 聚合类型身份编码（L2 无 TYPE_ENUM 标签，以注册表下标唯一标识名义类型）：
@@ -1652,6 +1777,7 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                         dereference(sr.m_ph_mod + mi) = mod_idx;
                         dereference(sr.m_exp_off + mi) = -1;
                         dereference(sr.m_exp_len + mi) = 0;
+                        dereference(sr.m_call_abi + mi) = mp.call_abi;
                         let mrsi: i32 = -1;
                         if (mp.ptr_depth == 0) { mrsi = node_struct_idx(address(cg), mp); }
                         dereference(sr.m_ret_sidx + mi) = mrsi;
@@ -1721,6 +1847,7 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                     dereference(sr.m_exp_off + mi) = -1;
                     dereference(sr.m_exp_len + mi) = 0;
                 }
+                dereference(sr.m_call_abi + mi) = cp.call_abi;
                 let frsi: i32 = -1;
                 if (cp.ptr_depth == 0) { frsi = node_struct_idx(address(cg), cp); }
                 dereference(sr.m_ret_sidx + mi) = frsi;
@@ -4869,7 +4996,24 @@ unsafe function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_e
         }
         i = i + 1;
     }
-    if (overload_count == 0) { return resolve_extern_sr_func(cg, cname_off, cname_len); }
+    if (overload_count == 0) {
+        /* ADR-0053 决策 1.3 / TC-0179：声明-only 调用按唯一对外链接名（#[export_name]
+         * 或 extern "<abi>" 源名）绑定到本单元定义，避免额外 EXTERN 与定义同名冲突。 */
+        let exp_hit: i32 = -1;
+        let exp_hits: i32 = 0;
+        let ei: i32 = 0;
+        while (ei < cg.fn_local_count) {
+            let el: i32 = dereference(cg.fn_exp_len + ei);
+            if (el > 0 && dereference(cg.fn_owner_sidx + ei) < 0 &&
+                span_eq(cg.src, dereference(cg.fn_exp_off + ei), el, cname_off, cname_len) != 0) {
+                exp_hit = ei;
+                exp_hits = exp_hits + 1;
+            }
+            ei = ei + 1;
+        }
+        if (exp_hits == 1) { return exp_hit; }
+        return resolve_extern_sr_func(cg, cname_off, cname_len);
+    }
     if (overload_count == 1) {
         if (emit_err != 0) {
             let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, dereference(cg.fn_nodes + single_match));
@@ -5502,6 +5646,21 @@ unsafe function emit_fn_addr_typed(cg: pointer(CodegenCtx), off: i32, len: i32,
     }
     if (fi < 0) {
         diag::diag_error_lit(line, 0, "address() of undeclared function", cg.src, off, len);
+        ab_str(cg.ab, "    xor eax, eax\n");
+        return;
+    }
+    /* ADR-0053 决策 6 / TC-0179：非目标默认 ABI 的函数不得取址为函数指针。 */
+    let fi_abi_tag: i32 = dereference(cg.fn_call_abi + fi);
+    if (abi_is_nondefault(fi_abi_tag) != 0) {
+        let fnac: AsmBuf;
+        asm_buf_init(address(fnac));
+        ab_str(address(fnac), "cannot use function '");
+        ab_span(address(fnac), cg.src, off, len);
+        ab_str(address(fnac), "' with non-default ABI '");
+        ab_str(address(fnac), abi_tag_label(fi_abi_tag));
+        ab_str(address(fnac), "' as a function pointer");
+        diag::diag_error_raw(line, 0, fnac.data, fnac.len);
+        asm_buf_free(address(fnac));
         ab_str(cg.ab, "    xor eax, eax\n");
         return;
     }
@@ -7153,6 +7312,284 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 }
             }
 
+            /* ===== ADR-0053 / TC-0179 S3：SysV 调用点发射 =====
+             * Win64 默认路径（无标签/间接调用）仍走下方原有分支，逐字节不变。 */
+            let sv_tag_abi: i32 = -1;
+            if (resolved_fi >= 0) {
+                sv_tag_abi = dereference(cg.fn_call_abi + resolved_fi);
+            } else {
+                sv_tag_abi = extern_decl_abi(cg, cname_off, cname_len);
+            }
+            let sv_is_sysv: i32 = 0;
+            if (sv_tag_abi >= 0) { sv_is_sysv = abi_is_sysv(sv_tag_abi); }
+            if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { sv_is_sysv = abi_is_sysv(g_default_abi); }
+            if (sv_is_sysv != 0) {
+                let sv_has_sret: i32 = 0;
+                let sv_sret_sz: i32 = 0;
+                if (resolved_fi >= 0) {
+                    let sv_rsidx: i32 = dereference(cg.fn_ret_sidx + resolved_fi);
+                    let sv_rpd: i32 = dereference(cg.fn_ret_ptr_depth + resolved_fi);
+                    let sv_reidx: i32 = -1;
+                    if (sv_rsidx < 0 && sv_rpd == 0) { sv_reidx = fn_payload_enum_ret_idx(cg, resolved_fi); }
+                    if ((sv_rsidx >= 0 || sv_reidx >= 0) && sv_rpd == 0) {
+                        sv_has_sret = 1;
+                        if (sv_rsidx >= 0) { sv_sret_sz = dereference(cg.sr.st_sizes + sv_rsidx); }
+                        else { sv_sret_sz = dereference(cg.en_total_size + sv_reidx); }
+                        let sv_rrem: i32 = sv_sret_sz % 8;
+                        if (sv_rrem != 0) { sv_sret_sz = sv_sret_sz + (8 - sv_rrem); }
+                        if (sv_sret_sz < 8) { sv_sret_sz = 8; }
+                    }
+                }
+                let sv_kind: i32[16];
+                let sv_slot: i32[16];
+                let sv_f32f: i32[16];
+                let sv_pair: i32[16];
+                let sv_units: i32 = 0;
+                let sv_i: i32 = 0;
+                while (sv_i < 16) {
+                    sv_kind[sv_i] = 0; sv_slot[sv_i] = 0; sv_f32f[sv_i] = 0; sv_pair[sv_i] = 0;
+                    sv_i = sv_i + 1;
+                }
+                if (sv_has_sret != 0) {
+                    cg.next_slot = cg.next_slot + sv_sret_sz;
+                    let sv_sret_slot: i32 = cg.next_slot;
+                    let sv_ptmp: i32 = alloc_temp_slot(cg, 8);
+                    ab_str(ab, "    lea rax, [rbp - ");
+                    ab_int(ab, cast(i64, sv_sret_slot));
+                    ab_str(ab, "]\n    mov qword ptr [rbp - ");
+                    ab_int(ab, cast(i64, sv_ptmp));
+                    ab_str(ab, "], rax\n");
+                    sv_kind[sv_units] = 0;
+                    sv_slot[sv_units] = sv_ptmp;
+                    sv_units = sv_units + 1;
+                }
+                if (is_method_call != 0) {
+                    if (expr_ptr_depth(cg, m_recv_node) > 0) {
+                        emit_expr(cg, m_recv_node);
+                    } else {
+                        let _ = emit_lvalue_addr(cg, m_recv_node);
+                    }
+                    let sv_rtmp: i32 = alloc_temp_slot(cg, 8);
+                    ab_str(ab, "    mov qword ptr [rbp - ");
+                    ab_int(ab, cast(i64, sv_rtmp));
+                    ab_str(ab, "], rax\n");
+                    sv_kind[sv_units] = 0;
+                    sv_slot[sv_units] = sv_rtmp;
+                    sv_units = sv_units + 1;
+                }
+                let sv_cur: i32 = np.child_head;
+                let sv_ord: i32 = 0;
+                while (sv_cur >= 0 && sv_units < 15) {
+                    let sv_exp_ty: i32 = -1;
+                    if (resolved_fi >= 0) { sv_exp_ty = fn_param_type_tag(cg, resolved_fi, sv_ord); }
+                    let sv_act_ty: i32 = expr_type_tag(cg, sv_cur, null);
+                    let sv_is128: i32 = 0;
+                    if (is_128_ty(sv_exp_ty) != 0) { sv_is128 = 1; }
+                    elseif (is_128_ty(sv_act_ty) != 0) { sv_is128 = 1; }
+                    if (sv_is128 != 0) {
+                        let sv_conv_ty: i32 = sv_exp_ty;
+                        if (is_128_ty(sv_conv_ty) == 0) { sv_conv_ty = sv_act_ty; }
+                        emit_expr_as_type(cg, sv_cur, sv_conv_ty);
+                        let sv_t128: i32 = alloc_temp_slot(cg, 16);
+                        ab_str(ab, "    mov qword ptr [rbp - ");
+                        ab_int(ab, cast(i64, sv_t128));
+                        ab_str(ab, "], rax\n    mov qword ptr [rbp - ");
+                        ab_int(ab, cast(i64, sv_t128 - 8));
+                        ab_str(ab, "], rdx\n");
+                        sv_kind[sv_units] = 0;
+                        sv_slot[sv_units] = sv_t128;
+                        sv_pair[sv_units] = 1;
+                        sv_kind[sv_units + 1] = 0;
+                        sv_slot[sv_units + 1] = sv_t128 - 8;
+                        sv_units = sv_units + 2;
+                        let sv_np128: pointer(ast::AstNode) = ast::ast_get(cg.pool, sv_cur);
+                        sv_cur = sv_np128.next;
+                        sv_ord = sv_ord + 1;
+                        continue;
+                    }
+                    let sv_fty: i32 = 0;
+                    if (sv_exp_ty == TY_F32() || sv_exp_ty == TY_F64()) { sv_fty = sv_exp_ty; }
+                    elseif (resolved_fi < 0 && (sv_act_ty == TY_F32() || sv_act_ty == TY_F64())) { sv_fty = sv_act_ty; }
+                    let sv_blk_ei: i32 = fn_param_enum_idx(cg, resolved_fi, sv_ord);
+                    if (sv_blk_ei < 0 || dereference(cg.en_total_size + sv_blk_ei) <= 4) {
+                        let sv_alt_ei: i32 = expr_payload_enum_idx(cg, sv_cur);
+                        if (sv_alt_ei >= 0 && dereference(cg.en_total_size + sv_alt_ei) > 4) { sv_blk_ei = sv_alt_ei; }
+                    }
+                    if (sv_fty != 0) {
+                        emit_expr_as_type(cg, sv_cur, sv_fty);
+                        let sv_ftmp: i32 = alloc_temp_slot(cg, 8);
+                        if (sv_fty == TY_F32()) { ab_str(ab, "    movss dword ptr [rbp - "); }
+                        else { ab_str(ab, "    movsd qword ptr [rbp - "); }
+                        ab_int(ab, cast(i64, sv_ftmp));
+                        ab_str(ab, "], xmm0\n");
+                        sv_kind[sv_units] = 1;
+                        sv_slot[sv_units] = sv_ftmp;
+                        if (sv_fty == TY_F32()) { sv_f32f[sv_units] = 1; }
+                        sv_units = sv_units + 1;
+                    } elseif (expr_ptr_depth(cg, sv_cur) == 0 && sv_blk_ei >= 0 &&
+                               dereference(cg.en_total_size + sv_blk_ei) > 4 &&
+                               (cg.en_is_generic == null || dereference(cg.en_is_generic + sv_blk_ei) == 0)) {
+                        let _ = emit_enum_value_addr(cg, sv_cur, sv_blk_ei);
+                        let sv_etmp: i32 = alloc_temp_slot(cg, 8);
+                        ab_str(ab, "    mov qword ptr [rbp - ");
+                        ab_int(ab, cast(i64, sv_etmp));
+                        ab_str(ab, "], rax\n");
+                        sv_kind[sv_units] = 0;
+                        sv_slot[sv_units] = sv_etmp;
+                        sv_units = sv_units + 1;
+                    } elseif (expr_struct_idx(cg, sv_cur) >= 0 && expr_ptr_depth(cg, sv_cur) == 0) {
+                        let _ = emit_lvalue_addr(cg, sv_cur);
+                        let sv_stmp: i32 = alloc_temp_slot(cg, 8);
+                        ab_str(ab, "    mov qword ptr [rbp - ");
+                        ab_int(ab, cast(i64, sv_stmp));
+                        ab_str(ab, "], rax\n");
+                        sv_kind[sv_units] = 0;
+                        sv_slot[sv_units] = sv_stmp;
+                        sv_units = sv_units + 1;
+                    } else {
+                        emit_expr(cg, sv_cur);
+                        let sv_gtmp: i32 = alloc_temp_slot(cg, 8);
+                        ab_str(ab, "    mov qword ptr [rbp - ");
+                        ab_int(ab, cast(i64, sv_gtmp));
+                        ab_str(ab, "], rax\n");
+                        sv_kind[sv_units] = 0;
+                        sv_slot[sv_units] = sv_gtmp;
+                        sv_units = sv_units + 1;
+                    }
+                    let sv_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, sv_cur);
+                    sv_cur = sv_np.next;
+                    sv_ord = sv_ord + 1;
+                }
+                let sv_reg: i32[16];
+                let sv_stk: i32[16];
+                let sv_gp: i32 = 0;
+                let sv_xn: i32 = 0;
+                let sv_spill: i32 = 0;
+                sv_i = 0;
+                while (sv_i < 16) {
+                    sv_reg[sv_i] = -1;
+                    sv_stk[sv_i] = -1;
+                    sv_i = sv_i + 1;
+                }
+                sv_i = 0;
+                while (sv_i < sv_units) {
+                    if (sv_pair[sv_i] != 0 && sv_i + 1 < sv_units) {
+                        if (sv_gp + 2 <= 6) {
+                            sv_reg[sv_i] = sv_gp;
+                            sv_reg[sv_i + 1] = sv_gp + 1;
+                            sv_gp = sv_gp + 2;
+                        } else {
+                            if ((sv_spill % 16) != 0) { sv_spill = sv_spill + 8; }
+                            sv_stk[sv_i] = sv_spill;
+                            sv_stk[sv_i + 1] = sv_spill + 8;
+                            sv_spill = sv_spill + 16;
+                        }
+                        sv_i = sv_i + 2;
+                    } elseif (sv_kind[sv_i] == 1) {
+                        if (sv_xn < 8) {
+                            sv_reg[sv_i] = sv_xn;
+                            sv_xn = sv_xn + 1;
+                        } else {
+                            sv_stk[sv_i] = sv_spill;
+                            sv_spill = sv_spill + 8;
+                        }
+                        sv_i = sv_i + 1;
+                    } else {
+                        if (sv_gp < 6) {
+                            sv_reg[sv_i] = sv_gp;
+                            sv_gp = sv_gp + 1;
+                        } else {
+                            sv_stk[sv_i] = sv_spill;
+                            sv_spill = sv_spill + 8;
+                        }
+                        sv_i = sv_i + 1;
+                    }
+                }
+                let sv_area: i32 = 0;
+                if (sv_spill > 0) {
+                    sv_area = sv_spill + ((16 - (sv_spill % 16)) % 16);
+                }
+                let sv_caller_sysv: i32 = abi_is_sysv(cg.cur_call_abi);
+                if (sv_caller_sysv == 0) {
+                    ab_str(ab, "    push rdi\n    push rsi\n    sub rsp, 160\n");
+                    let sv_k: i32 = 0;
+                    while (sv_k < 10) {
+                        ab_str(ab, "    movdqu [rsp + ");
+                        ab_int(ab, cast(i64, sv_k * 16));
+                        ab_str(ab, "], xmm");
+                        ab_int(ab, cast(i64, 6 + sv_k));
+                        ab_ch(ab, 10);
+                        sv_k = sv_k + 1;
+                    }
+                }
+                if (sv_area > 0) {
+                    ab_str(ab, "    sub rsp, ");
+                    ab_int(ab, cast(i64, sv_area));
+                    ab_ch(ab, 10);
+                }
+                sv_i = 0;
+                while (sv_i < sv_units) {
+                    if (sv_reg[sv_i] >= 0) {
+                        if (sv_kind[sv_i] == 1) {
+                            if (sv_f32f[sv_i] != 0) { ab_str(ab, "    movss "); }
+                            else { ab_str(ab, "    movsd "); }
+                            ab_str(ab, sysv_xmm_reg(sv_reg[sv_i]));
+                            if (sv_f32f[sv_i] != 0) { ab_str(ab, ", dword ptr [rbp - "); }
+                            else { ab_str(ab, ", qword ptr [rbp - "); }
+                            ab_int(ab, cast(i64, sv_slot[sv_i]));
+                            ab_str(ab, "]\n");
+                        } else {
+                            ab_str(ab, "    mov ");
+                            ab_str(ab, sysv_gp_reg(sv_reg[sv_i]));
+                            ab_str(ab, ", qword ptr [rbp - ");
+                            ab_int(ab, cast(i64, sv_slot[sv_i]));
+                            ab_str(ab, "]\n");
+                        }
+                    } else {
+                        ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                        ab_int(ab, cast(i64, sv_slot[sv_i]));
+                        ab_str(ab, "]\n    mov qword ptr [rsp + ");
+                        ab_int(ab, cast(i64, sv_stk[sv_i]));
+                        ab_str(ab, "], rax\n");
+                    }
+                    sv_i = sv_i + 1;
+                }
+                ab_str(ab, "    call ");
+                if (resolved_fi >= 0) { ab_fn_sym(cg, ab, resolved_fi); }
+                else {
+                    let cm_sv: i32 = cal_mod;
+                    if (cm_sv < 0) { cm_sv = sym_owner_mod(cg, cname_off, cname_len); }
+                    let exp_o_sv: i32 = 0;
+                    let exp_l_sv: i32 = 0;
+                    if (sr_find_export_name(cg.sr, cg.src, cname_off, cname_len, cm_sv, address(exp_o_sv), address(exp_l_sv)) != 0) {
+                        ab_span(ab, cg.sr.names, exp_o_sv, exp_l_sv);
+                    } else {
+                        ab_mod_prefix(cg, ab, cname_off, cname_len, cm_sv);
+                        if (is_masm_kw_sym(cg.src, cname_off, cname_len) != 0) { ab_str(ab, "mtm_fn_"); }
+                        ab_span(ab, cg.src, cname_off, cname_len);
+                    }
+                }
+                ab_ch(ab, 10);
+                if (sv_area > 0) {
+                    ab_str(ab, "    add rsp, ");
+                    ab_int(ab, cast(i64, sv_area));
+                    ab_ch(ab, 10);
+                }
+                if (sv_caller_sysv == 0) {
+                    let sv_k2: i32 = 9;
+                    while (sv_k2 >= 0) {
+                        ab_str(ab, "    movdqu xmm");
+                        ab_int(ab, cast(i64, 6 + sv_k2));
+                        ab_str(ab, ", [rsp + ");
+                        ab_int(ab, cast(i64, sv_k2 * 16));
+                        ab_str(ab, "]\n");
+                        sv_k2 = sv_k2 - 1;
+                    }
+                    ab_str(ab, "    add rsp, 160\n    pop rsi\n    pop rdi\n");
+                }
+                return;
+            }
+
             let has_sret: i32 = 0;
             if (resolved_fi >= 0) {
                 let rsidx: i32 = dereference(cg.fn_ret_sidx + resolved_fi);
@@ -8297,8 +8734,13 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
     cg.cur_sret_slot = 0;
     cg.cur_ret_type = dereference(cg.fn_ret_type + fn_slot);
     cg.ret_save_slot = 0;
+    cg.cur_call_abi = dereference(cg.fn_call_abi + fn_slot);
+    let fn_is_sysv: i32 = abi_is_sysv(cg.cur_call_abi);
 
+    /* ADR-0053 决策 5 / TC-0179：#naked 不生成参数读取/本地槽初始化，体由 asm 原文承担。 */
+    let is_naked: i32 = (fp.flags / 32) % 2;
     let has_sret: i32 = 0;
+    if (is_naked == 0) {
     let fn_rsidx: i32 = dereference(cg.fn_ret_sidx + fn_slot);
     let fn_rpd: i32 = dereference(cg.fn_ret_ptr_depth + fn_slot);
     let fn_reidx: i32 = -1;
@@ -8309,12 +8751,24 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
         cg.cur_ret_eidx = fn_reidx;
         cg.next_slot = cg.next_slot + 8;
         cg.cur_sret_slot = cg.next_slot;
-        ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
-        ab_int(address(fn_ab), cast(i64, cg.cur_sret_slot));
-        ab_str(address(fn_ab), "], rcx\n");
+        if (fn_is_sysv != 0) {
+            ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+            ab_int(address(fn_ab), cast(i64, cg.cur_sret_slot));
+            ab_str(address(fn_ab), "], rdi\n");
+        } else {
+            ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+            ab_int(address(fn_ab), cast(i64, cg.cur_sret_slot));
+            ab_str(address(fn_ab), "], rcx\n");
+        }
     }
 
     let owner_sidx: i32 = dereference(cg.fn_owner_sidx + fn_slot);
+    let prm_slots: i32[16];
+    let prm_szs: i32[16];
+    let prm_is_st: i32[16];
+    let pi: i32 = 0;
+    let prm: i32 = fp.child_head;
+    if (fn_is_sysv == 0) {
     let self_off_abi: i32 = 0;
     if (owner_sidx >= 0) {
         self_off_abi = 1;
@@ -8330,12 +8784,9 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
         }
     }
 
-    let prm_slots: i32[16];
-    let prm_szs: i32[16];
-    let prm_is_st: i32[16];
     let abi_slot: i32 = has_sret + self_off_abi;
-    let pi: i32 = 0;
-    let prm: i32 = fp.child_head;
+    pi = 0;
+    prm = fp.child_head;
     while (prm >= 0 && pi < 16) {
         let pp: pointer(ast::AstNode) = ast::ast_get(cg.pool, prm);
         let po: i32 = tok_off(cg, pp.tok_idx);
@@ -8433,6 +8884,130 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
         prm = pp.next;
         pi = pi + 1;
     }
+    } else {
+    /* ADR-0053 / TC-0179：SysV 被调侧参数读取。
+     * GP rdi/rsi/rdx/rcx/r8/r9，FP xmm0..xmm7 独立计数；i128 占两连续 GP
+     * （不足则整体 16 字节对齐入栈）；聚合（struct/带负载 enum）沿用 L2 的
+     * 源地址入 GP 约定，调用后由下方 mem_copy 循环搬入本地槽；sret 占 rdi。
+     * 栈参数从 [rbp+16+...] 读取（SysV 无 Win64 影子空间）。 */
+    let sysv_gp: i32 = 0;
+    let sysv_fp: i32 = 0;
+    let sysv_stk: i32 = 0;
+    if (has_sret != 0) { sysv_gp = 1; }
+    if (owner_sidx >= 0) {
+        let self_slot_sv: i32 = add_local_ex(cg, -1, 4, 8, 8, 0, 1, owner_sidx, 0);
+        if (sysv_gp < 6) {
+            ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+            ab_int(address(fn_ab), cast(i64, self_slot_sv));
+            ab_str(address(fn_ab), "], ");
+            ab_str(address(fn_ab), sysv_gp_reg(sysv_gp));
+            ab_ch(address(fn_ab), 10);
+            sysv_gp = sysv_gp + 1;
+        } else {
+            ab_str(address(fn_ab), "    mov rax, qword ptr [rbp + ");
+            ab_int(address(fn_ab), cast(i64, 16 + sysv_stk));
+            ab_str(address(fn_ab), "]\n    mov qword ptr [rbp - ");
+            ab_int(address(fn_ab), cast(i64, self_slot_sv));
+            ab_str(address(fn_ab), "], rax\n");
+            sysv_stk = sysv_stk + 8;
+        }
+    }
+    while (prm >= 0 && pi < 16) {
+        let pp: pointer(ast::AstNode) = ast::ast_get(cg.pool, prm);
+        let po: i32 = tok_off(cg, pp.tok_idx);
+        let pl: i32 = tok_len(cg, pp.tok_idx);
+        let elem_sz: i32 = node_base_elem_size(cg, pp);
+        let sz: i32 = node_type_size(cg, pp);
+        let sidx: i32 = node_struct_idx(cg, pp);
+        let pei: i32 = node_enum_idx(cg, pp);
+        let slot: i32 = add_local_ex(cg, po, pl, sz, elem_sz, 0, pp.ptr_depth, sidx, pp.flags);
+        prm_slots[pi] = slot;
+        prm_szs[pi] = sz;
+        if ((sidx >= 0 || (pei >= 0 && dereference(cg.en_total_size + pei) > 4)) && pp.ptr_depth == 0) { prm_is_st[pi] = 1; } else { prm_is_st[pi] = 0; }
+        if (cg.loc_count > 0 && cg.loc_count <= 8192) {
+            dereference(cg.loc_is_str + (cg.loc_count - 1)) = node_is_string_type(cg, pp);
+            dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, pp);
+            dereference(cg.loc_type + (cg.loc_count - 1)) = node_type_tag(cg, pp);
+            let pe_tok: i32 = pp.elem_tok;
+            if (pe_tok < 0) { pe_tok = pp.type_tok; }
+            dereference(cg.loc_elem_type + (cg.loc_count - 1)) = type_tok_tag(cg, pe_tok);
+            if (cg.loc_enum_idx != null) {
+                dereference(cg.loc_enum_idx + (cg.loc_count - 1)) = node_enum_idx(cg, pp);
+            }
+            if (node_is_fn(pp) != 0) {
+                dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = fn_type_ret_tag(cg, pp);
+                dereference(cg.loc_fn_node + (cg.loc_count - 1)) = pp;
+            } else {
+                dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = TY_I32();
+                dereference(cg.loc_fn_node + (cg.loc_count - 1)) = null;
+            }
+        }
+        let pty: i32 = node_type_tag(cg, pp);
+        if (is_128_ty(pty) != 0 && pp.ptr_depth == 0) {
+            if (sysv_gp + 2 <= 6) {
+                ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+                ab_int(address(fn_ab), cast(i64, slot));
+                ab_str(address(fn_ab), "], ");
+                ab_str(address(fn_ab), sysv_gp_reg(sysv_gp));
+                ab_ch(address(fn_ab), 10);
+                ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+                ab_int(address(fn_ab), cast(i64, slot - 8));
+                ab_str(address(fn_ab), "], ");
+                ab_str(address(fn_ab), sysv_gp_reg(sysv_gp + 1));
+                ab_ch(address(fn_ab), 10);
+                sysv_gp = sysv_gp + 2;
+            } else {
+                if ((sysv_stk % 16) != 0) { sysv_stk = sysv_stk + 8; }
+                ab_str(address(fn_ab), "    mov rax, qword ptr [rbp + ");
+                ab_int(address(fn_ab), cast(i64, 16 + sysv_stk));
+                ab_str(address(fn_ab), "]\n    mov qword ptr [rbp - ");
+                ab_int(address(fn_ab), cast(i64, slot));
+                ab_str(address(fn_ab), "], rax\n");
+                ab_str(address(fn_ab), "    mov rax, qword ptr [rbp + ");
+                ab_int(address(fn_ab), cast(i64, 16 + sysv_stk + 8));
+                ab_str(address(fn_ab), "]\n    mov qword ptr [rbp - ");
+                ab_int(address(fn_ab), cast(i64, slot - 8));
+                ab_str(address(fn_ab), "], rax\n");
+                sysv_stk = sysv_stk + 16;
+            }
+        } elseif (pp.ptr_depth == 0 && (pty == TY_F32() || pty == TY_F64())) {
+            if (sysv_fp < 8) {
+                if (pty == TY_F32()) { ab_str(address(fn_ab), "    movss dword ptr [rbp - "); }
+                else { ab_str(address(fn_ab), "    movsd qword ptr [rbp - "); }
+                ab_int(address(fn_ab), cast(i64, slot));
+                ab_str(address(fn_ab), "], ");
+                ab_str(address(fn_ab), sysv_xmm_reg(sysv_fp));
+                ab_ch(address(fn_ab), 10);
+                sysv_fp = sysv_fp + 1;
+            } else {
+                ab_str(address(fn_ab), "    mov rax, qword ptr [rbp + ");
+                ab_int(address(fn_ab), cast(i64, 16 + sysv_stk));
+                ab_str(address(fn_ab), "]\n    mov qword ptr [rbp - ");
+                ab_int(address(fn_ab), cast(i64, slot));
+                ab_str(address(fn_ab), "], rax\n");
+                sysv_stk = sysv_stk + 8;
+            }
+        } else {
+            if (sysv_gp < 6) {
+                ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+                ab_int(address(fn_ab), cast(i64, slot));
+                ab_str(address(fn_ab), "], ");
+                ab_str(address(fn_ab), sysv_gp_reg(sysv_gp));
+                ab_ch(address(fn_ab), 10);
+                sysv_gp = sysv_gp + 1;
+            } else {
+                ab_str(address(fn_ab), "    mov rax, qword ptr [rbp + ");
+                ab_int(address(fn_ab), cast(i64, 16 + sysv_stk));
+                ab_str(address(fn_ab), "]\n    mov qword ptr [rbp - ");
+                ab_int(address(fn_ab), cast(i64, slot));
+                ab_str(address(fn_ab), "], rax\n");
+                sysv_stk = sysv_stk + 8;
+            }
+        }
+        prm = pp.next;
+        pi = pi + 1;
+    }
+    }
     let ci: i32 = 0;
     while (ci < pi) {
         if (prm_is_st[ci] != 0) {
@@ -8447,7 +9022,7 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
         ci = ci + 1;
     }
 
-    let is_naked: i32 = (fp.flags / 32) % 2;
+    }
     let is_interrupt: i32 = (fp.flags / 64) % 2;
     let is_unsafe: i32 = (fp.flags / 2) % 2;
     if (is_naked != 0 && is_unsafe == 0) {
@@ -12094,6 +12669,37 @@ unsafe function convert_masm_to_linux(src_ab: pointer(AsmBuf), out_ab: pointer(A
     }
 }
 
+/* ADR-0053 决策 5 / TC-0179：同名同签名的顶层函数声明/定义有效 ABI 冲突检查。 */
+unsafe function check_unit_abi_conflicts(cg: pointer(CodegenCtx), prog_node: pointer(ast::AstNode)): void {
+    let a_cur: i32 = prog_node.child_head;
+    while (a_cur >= 0) {
+        let ap: pointer(ast::AstNode) = ast::ast_get(cg.pool, a_cur);
+        if (ap.kind == ast::AST_FUNC_DEF() || ap.kind == ast::AST_EXTERN_DECL()) {
+            let b_cur: i32 = ap.next;
+            while (b_cur >= 0) {
+                let bp: pointer(ast::AstNode) = ast::ast_get(cg.pool, b_cur);
+                if ((bp.kind == ast::AST_FUNC_DEF() || bp.kind == ast::AST_EXTERN_DECL()) &&
+                    ap.tok_idx >= 0 && bp.tok_idx >= 0 &&
+                    span_eq(cg.src, tok_off(cg, ap.tok_idx), tok_len(cg, ap.tok_idx),
+                            tok_off(cg, bp.tok_idx), tok_len(cg, bp.tok_idx)) != 0) {
+                    if (fn_decl_sig_equal(cg, a_cur, b_cur) != 0 &&
+                        abi_effective(ap.call_abi) != abi_effective(bp.call_abi)) {
+                        let mb: AsmBuf;
+                        asm_buf_init(address(mb));
+                        ab_str(address(mb), "conflicting ABI for function '");
+                        ab_span(address(mb), cg.src, tok_off(cg, ap.tok_idx), tok_len(cg, ap.tok_idx));
+                        ab_ch(address(mb), 39);
+                        diag::diag_error_raw(bp.line, 0, mb.data, mb.len);
+                        asm_buf_free(address(mb));
+                    }
+                }
+                b_cur = bp.next;
+            }
+        }
+        a_cur = ap.next;
+    }
+}
+
 public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                                 tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool),
                                 prog: i32, is_lib: i32, mod_idx: i32, unit_idx: i32,
@@ -12199,6 +12805,10 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.ext_data_lens = cast(pointer(i32), malloc(256 * 4));
     cg.ext_data_mods = cast(pointer(i32), malloc(256 * 4));
     cg.ext_data_count = 0;
+    cg.ext_decl_offs = cast(pointer(i32), malloc(256 * 4));
+    cg.ext_decl_lens = cast(pointer(i32), malloc(256 * 4));
+    cg.ext_decl_abis = cast(pointer(i32), malloc(256 * 4));
+    cg.ext_decl_count = 0;
     cg.pub_glob_offs = cast(pointer(i32), malloc(8192 * 4));
     cg.pub_glob_lens = cast(pointer(i32), malloc(8192 * 4));
     cg.pub_glob_count = 0;
@@ -12216,6 +12826,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.fn_sec_len = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_exp_off = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_exp_len = cast(pointer(i32), malloc(8192 * 4));
+    cg.fn_call_abi = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_ret_sidx = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_nodes = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_ret_type = cast(pointer(i32), malloc(8192 * 4));
@@ -12226,6 +12837,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.fn_ext_mod = cast(pointer(i32), malloc(8192 * 4));
     cg.fn_local_count = 0;
     cg.fn_count = 0;
+    cg.cur_call_abi = 0;
     cg.panic_handler_count = 0;
     cg.panic_trap_used = 0;
     cg.ext_m_idxs = cast(pointer(i32), malloc(128 * 4));
@@ -12321,6 +12933,9 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     defer free(cast(pointer(byte), cg.ext_data_offs));
     defer free(cast(pointer(byte), cg.ext_data_lens));
     defer free(cast(pointer(byte), cg.ext_data_mods));
+    defer free(cast(pointer(byte), cg.ext_decl_offs));
+    defer free(cast(pointer(byte), cg.ext_decl_lens));
+    defer free(cast(pointer(byte), cg.ext_decl_abis));
     defer free(cast(pointer(byte), cg.pub_glob_offs));
     defer free(cast(pointer(byte), cg.pub_glob_lens));
     defer free(cast(pointer(byte), cg.use_alias_offs));
@@ -12335,6 +12950,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     defer free(cast(pointer(byte), cg.fn_sec_len));
     defer free(cast(pointer(byte), cg.fn_exp_off));
     defer free(cast(pointer(byte), cg.fn_exp_len));
+    defer free(cast(pointer(byte), cg.fn_call_abi));
     defer free(cast(pointer(byte), cg.fn_ret_sidx));
     defer free(cast(pointer(byte), cg.fn_nodes));
     defer free(cast(pointer(byte), cg.fn_ret_type));
@@ -12411,6 +13027,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                     dereference(cg.fn_sec_len + mfi) = 0;
                     dereference(cg.fn_exp_off + mfi) = -1;
                     dereference(cg.fn_exp_len + mfi) = 0;
+                    dereference(cg.fn_call_abi + mfi) = mp.call_abi;
                     register_panic_handler_flag(address(cg), mp.is_panic_handler, mp.line);
                     let mrsi: i32 = -1;
                     if (mp.ptr_depth == 0) { mrsi = node_struct_idx(address(cg), mp); }
@@ -12449,6 +13066,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                     dereference(cg.fn_sec_len + fi) = cp.sec_len;
                     dereference(cg.fn_exp_off + fi) = cp.exp_off;
                     dereference(cg.fn_exp_len + fi) = cp.exp_len;
+                    dereference(cg.fn_call_abi + fi) = cp.call_abi;
                     register_panic_handler_flag(address(cg), cp.is_panic_handler, cp.line);
                     let rsi: i32 = -1;
                     if (cp.ptr_depth == 0) { rsi = node_struct_idx(address(cg), cp); }
@@ -12462,6 +13080,14 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                     dereference(cg.fn_ext_mod + fi) = -1;
                     cg.fn_count = fi + 1;
                 }
+            }
+        } elseif (cp.kind == ast::AST_EXTERN_DECL()) {
+            if (cg.ext_decl_count < 256) {
+                let edi2: i32 = cg.ext_decl_count;
+                dereference(cg.ext_decl_offs + edi2) = tok_off(address(cg), cp.tok_idx);
+                dereference(cg.ext_decl_lens + edi2) = tok_len(address(cg), cp.tok_idx);
+                dereference(cg.ext_decl_abis + edi2) = cp.call_abi;
+                cg.ext_decl_count = edi2 + 1;
             }
         } elseif (cp.kind == ast::AST_EXTERN_LET_DECL()) {
             register_extern_let_global(address(cg), src, cp);
@@ -12584,6 +13210,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
             dereference(cg.fn_sec_len + fi) = 0;
             dereference(cg.fn_exp_off + fi) = -1;
             dereference(cg.fn_exp_len + fi) = 0;
+            dereference(cg.fn_call_abi + fi) = dereference(use_sr.m_call_abi + mi_imp);
             dereference(cg.fn_ret_sidx + fi) = dereference(use_sr.m_ret_sidx + mi_imp);
             dereference(cg.fn_nodes + fi) = -1;
             dereference(cg.fn_ret_type + fi) = dereference(use_sr.m_ret_type + mi_imp);
@@ -12630,11 +13257,14 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         oi = oi + 1;
     }
 
+    check_unit_abi_conflicts(address(cg), pp);
     cur = pp.child_head;
     while (cur >= 0) {
         let cp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
         if (cp.kind == ast::AST_EXTERN_DECL()) {
-            add_extern_unique(address(cg), tok_off(address(cg), cp.tok_idx), tok_len(address(cg), cp.tok_idx));
+            if (extern_decl_provided(address(cg), tok_off(address(cg), cp.tok_idx), tok_len(address(cg), cp.tok_idx)) == 0) {
+                add_extern_unique(address(cg), tok_off(address(cg), cp.tok_idx), tok_len(address(cg), cp.tok_idx));
+            }
         }
         cur = cp.next;
     }
@@ -13027,6 +13657,11 @@ public unsafe function target8086_check_panic(src: pointer(byte), tl: pointer(le
     let i: i32 = 0;
     while (i < pool.count) {
         let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (np.call_abi != ast::CALL_ABI_DEFAULT()) {
+            diag::diag_error(np.line, np.col,
+                "'extern \"<abi>\"' is not supported on the 8086-rom target");
+            return -1;
+        }
         if (np.sec_len > 0) {
             diag::diag_error(np.line, np.col,
                 "'#[section]' is not supported on the 8086-rom target");

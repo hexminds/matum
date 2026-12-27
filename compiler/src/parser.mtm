@@ -149,6 +149,43 @@ unsafe function expect_kw(p: pointer(Parser), kw: String, msg: String): i32 {
     return -1;
 }
 
+/* ADR-0053 S2/S3: 有限前瞻辅助（相对当前 token 的 offset）。 */
+unsafe function kind_at(p: pointer(Parser), offset: i32): i32 {
+    let idx: i32 = p.pos + offset;
+    if (idx < 0 || idx >= p.tl.count) { return tokens::TK_EOF(); }
+    return dereference(p.tl.kinds + idx);
+}
+
+unsafe function kw_at(p: pointer(Parser), offset: i32, lit: String): i32 {
+    let idx: i32 = p.pos + offset;
+    if (idx < 0 || idx >= p.tl.count) { return 0; }
+    if (dereference(p.tl.kinds + idx) != tokens::TK_KEYWORD()) { return 0; }
+    return tokens::buf_eq_lit(p.src, dereference(p.tl.offs + idx), dereference(p.tl.lens + idx), lit);
+}
+
+/* 从 offset 起是否为函数声明/定义起始：function | unsafe function |
+ * extern ["<abi>"] [unsafe] function（对齐 C11 token_starts_function_at）。 */
+unsafe function starts_function_at(p: pointer(Parser), offset: i32): i32 {
+    if (kw_at(p, offset, "function") != 0) { return 1; }
+    if (kw_at(p, offset, "unsafe") != 0) {
+        return kw_at(p, offset + 1, "function");
+    }
+    if (kw_at(p, offset, "extern") != 0) {
+        let pos: i32 = offset + 1;
+        if (kind_at(p, pos) == tokens::TK_STRING()) { pos = pos + 1; }
+        if (kw_at(p, pos, "unsafe") != 0) { pos = pos + 1; }
+        return kw_at(p, pos, "function");
+    }
+    return 0;
+}
+
+/* `extern "<abi>" ...` 形态（区别于裸 extern 与 extern let）。 */
+unsafe function starts_tagged_extern_at(p: pointer(Parser), offset: i32): i32 {
+    if (kw_at(p, offset, "extern") == 0) { return 0; }
+    if (kind_at(p, offset + 1) != tokens::TK_STRING()) { return 0; }
+    return starts_function_at(p, offset);
+}
+
 unsafe function parse_int_lit_simple(buf: pointer(byte), off: i32, len: i32): i32 {
     let v: i32 = 0;
     let i: i32 = 0;
@@ -1115,7 +1152,24 @@ unsafe function parse_block(p: pointer(Parser)): i32 {
 unsafe function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
-    if (is_extern) { let _ = advance(p); }
+    let call_abi: i32 = ast::CALL_ABI_DEFAULT();
+    if (is_extern) {
+        let _ = advance(p);
+        /* ADR-0053 决策 1.2：extern 后允许一个字符串字面量标签，合法值仅
+         * C / win64 / sysv64 / efiapi（大小写敏感）；其他值报 unknown ABI '<值>'。 */
+        if (cur_kind(p) == tokens::TK_STRING()) {
+            let aln: i32 = cur_line(p);
+            let acl: i32 = cur_col(p);
+            let abi_tok: i32 = advance(p);
+            let ao: i32 = dereference(p.tl.offs + abi_tok) + 1;
+            let al: i32 = dereference(p.tl.lens + abi_tok) - 2;
+            if (tokens::buf_eq_lit(p.src, ao, al, "C") != 0) { call_abi = ast::CALL_ABI_C(); }
+            elseif (tokens::buf_eq_lit(p.src, ao, al, "win64") != 0) { call_abi = ast::CALL_ABI_WIN64(); }
+            elseif (tokens::buf_eq_lit(p.src, ao, al, "sysv64") != 0) { call_abi = ast::CALL_ABI_SYSV64(); }
+            elseif (tokens::buf_eq_lit(p.src, ao, al, "efiapi") != 0) { call_abi = ast::CALL_ABI_EFIAPI(); }
+            else { diag::diag_error_lit(aln, acl, "unknown ABI", p.src, ao, al); }
+        }
+    }
     let is_unsafe: i32 = 0;
     if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "unsafe")) {
         is_unsafe = 1;
@@ -1152,10 +1206,12 @@ unsafe function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
     let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '('");
 
     let kind: i32 = ast::AST_FUNC_DEF();
-    if (is_extern) { kind = ast::AST_EXTERN_DECL(); }
+    /* 裸 extern（无标签/未知标签）维持只能声明的形状；带标签可声明或定义。 */
+    if (is_extern != 0 && call_abi == ast::CALL_ABI_DEFAULT()) { kind = ast::AST_EXTERN_DECL(); }
     let fn: i32 = ast::ast_new(p.pool, kind, ln, cl);
     let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fn);
     fp.tok_idx = name;
+    fp.call_abi = call_abi;
     if (is_unsafe != 0) { fp.flags = fp.flags + 2; }
     if (tp_argc > 0) {
         fp.gen_role = 3;
@@ -1718,6 +1774,13 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
         }
         seen_other = 1;
 
+        /* ADR-0053 S2/S3: 带标签 extern "<abi>" 函数（区别于裸 extern 与 extern let）。 */
+        let is_tagged_ext: i32 = 0;
+        if (k == tokens::TK_KEYWORD() && cur_eq(p, "extern") != 0 &&
+            starts_tagged_extern_at(p, 0) != 0) {
+            is_tagged_ext = 1;
+        }
+
         if (pending_linker_symbol != 0) {
             let is_vis_kw: i32 = 0;
             if (k == tokens::TK_KEYWORD() &&
@@ -1747,6 +1810,9 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                  cur_eq(p, "private") || cur_eq(p, "export"))) {
                 ok_target = 1;
             }
+            if (k == tokens::TK_KEYWORD() && cur_eq(p, "extern") != 0 && is_tagged_ext != 0) {
+                ok_target = 1;
+            }
             if (ok_target == 0) {
                 diag::diag_error(pending_panic_handler_line, 0,
                     "panic_handler attribute must precede a function");
@@ -1762,6 +1828,7 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                  cur_eq(p, "private") || cur_eq(p, "export"))) {
                 ok_sec = 1;
             }
+            if (is_tagged_ext != 0) { ok_sec = 1; }
             if (ok_sec == 0) {
                 diag::diag_error(pending_sec_line, 0,
                     "section attribute must precede a function definition or a global variable definition");
@@ -1778,6 +1845,7 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                  cur_eq(p, "private") || cur_eq(p, "export"))) {
                 ok_exp = 1;
             }
+            if (is_tagged_ext != 0) { ok_exp = 1; }
             if (ok_exp == 0) {
                 diag::diag_error(pending_exp_line, 0,
                     "export_name attribute must precede a function definition or a global variable definition");
@@ -1911,7 +1979,7 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             continue;
         }
 
-        if (k == tokens::TK_KEYWORD() && cur_eq(p, "extern")) {
+        if (k == tokens::TK_KEYWORD() && cur_eq(p, "extern") && is_tagged_ext == 0) {
             if (extern_followed_by_let(p) != 0) {
                 let en: i32 = parse_extern_let_decl(p);
                 if (en >= 0) {
@@ -1941,12 +2009,13 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             continue;
         }
 
-        if (k == tokens::TK_KEYWORD() && (cur_eq(p, "function") || cur_eq(p, "unsafe"))) {
+        if (k == tokens::TK_KEYWORD() &&
+            (cur_eq(p, "function") || cur_eq(p, "unsafe") || is_tagged_ext != 0)) {
             if (pending_layout != 0) {
                 diag::diag_error(ln, cl, "#[layout] must precede a struct or class");
                 pending_layout = 0;
             }
-            let fn: i32 = parse_func_or_extern(p, 0);
+            let fn: i32 = parse_func_or_extern(p, is_tagged_ext);
             if (fn >= 0) {
                 let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fn);
                 if (pending_must_use) {
@@ -2020,6 +2089,23 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                     }
                     pending_exp_off = -1;
                     pending_exp_len = 0;
+                }
+                /* ADR-0053 决策 1.2/1.3：带标签函数可见性检查与默认导出收尾。
+                 * 显式 private/package 报错；带标签定义总是公开导出，未显式给
+                 * #[export_name] 时以源函数名作为对外链接名（复用 S1 export span）。 */
+                if (is_tagged_ext != 0 && fp.call_abi != ast::CALL_ABI_DEFAULT()) {
+                    if (pending_has_vis != 0 && pending_vis < 2) {
+                        diag::diag_error(ln, 0, "extern ABI function cannot be private or package");
+                    } elseif (fp.kind == ast::AST_FUNC_DEF()) {
+                        if (fp.exp_len <= 0) {
+                            if (pending_vis < 2) {
+                                fp.flags = fp.flags + (2 - pending_vis) * 8;
+                            }
+                            let ntok: i32 = fp.tok_idx;
+                            fp.exp_off = dereference(p.tl.offs + ntok);
+                            fp.exp_len = dereference(p.tl.lens + ntok);
+                        }
+                    }
                 }
                 pending_must_use = 0;
             }

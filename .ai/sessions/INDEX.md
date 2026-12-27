@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 123 份：当前 123 份，归档 0 份。
+> 收录 124 份：当前 124 份，归档 0 份。
 
-### 2026-12（103 份）
+### 2026-12（104 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-27 | `SESSION-20261227-07` | TC-0179 落地 ADR-0053 S3：L2 自举前端同步 extern "<abi> | [SESSION-20261227-07.md](SESSION-20261227-07.md) |
 | 2026-12-27 | `SESSION-20261227-06` | TC-0178 落地 ADR-0053 S2：extern "<abi>"（C11 方言与 ABI 拆分） | [SESSION-20261227-06.md](SESSION-20261227-06.md) |
 | 2026-12-27 | `SESSION-20261227-05` | TC-0177 落地 ADR-0053 S1：#[export_name] 与 #[section]（双前端同步） | [SESSION-20261227-05.md](SESSION-20261227-05.md) |
 | 2026-12-27 | `SESSION-20261227-04` | TC-0176 落地 BUG-073 修复：L2 驱动过渡汇编进进程私有工作目录 | [SESSION-20261227-04.md](SESSION-20261227-04.md) |

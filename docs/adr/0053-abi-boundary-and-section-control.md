@@ -1,7 +1,7 @@
 ---
 title: ABI 边界与节区控制（#[section] / #[export_name] / extern "<abi>"）
 adr_id: ADR-0053
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -16,8 +16,9 @@ source_of_truth: false
 源码级 FFI 标签与用户给的节名/导出名字符串随 IR 传递，目标寄存器/方言/默认节名仍只在后端——
 「认可，按 ADR-0053 开工 TC-0177」）。对应 [plan/next-phase-plan.md](../plan/next-phase-plan.md) 的
 **NP-06**（Wave 2 / B2）。由任务卡按「决策 10」的切片实施；S1 卡见
-`.ai/task-cards/TC-0177-abi-export-name-and-section.md`（S1）与
-`.ai/task-cards/TC-0178-abi-extern-abi-c11.md`（S2，C11）。
+`.ai/task-cards/TC-0177-abi-export-name-and-section.md`（S1）、
+`.ai/task-cards/TC-0178-abi-extern-abi-c11.md`（S2，C11）与
+`.ai/task-cards/TC-0179-abi-extern-abi-l2.md`（S3，L2 同步）。S1/S2/S3 均已落地（2026-12-27），NP-06 闭环。
 
 ## 背景
 
@@ -236,11 +237,32 @@ source_of_truth: false
 - 测试：`tests/abi/` 增 19 条 S2 用例（11 正例 + 8 负例；`tests/abi/linux_fixtures/` 夹具为 Linux 宿主条件执行），L2 下显式 `[SKIP]` 不计数。红阶段 C11 **24/43（19 失败）**、L2 **24/24**；绿阶段 C11 **43/43 PASS**、L2 **24/24 PASS**；`python tools/verify.py` → `VERIFY OK`（C11 全量 **797/797 PASS**）；`HelloWorld.mtm` `-S` SHA-256 改动前后一致（`F7EB4BF2…400B116`）。偏离：`extern_abi/efiapi_c_win64_defs` 的用例输入由计划笔误 `e_add(8,3)` 改为 `e_add(2,3)`（原期望 `5` 与 8+3=11 不符，仅改用例输入，期望输出与断言不变）。
 - 未验证面：Windows 宿主跳过 Linux/GCC 互操作夹具；Linux 默认 SysV 路径与 SysV→Win64 反向调用未实跑；L2 同步属 S3（本切片不宣称双前端支持）。
 
+**S3 实施记录（2026-12-27，TC-0179，L2 自举前端同步）**：
+- 语言/前端：`compiler/src/ast.mtm` 增 `CallAbi` 常量函数与独立字段 `AstNode.call_abi`（与 C11 同序 `0..4`，不用 `flags` 位）；`compiler/src/parser.mtm` 在 `parse_func_or_extern` 与顶层可见性/属性路径解析 `extern "<abi>"` 标签（未知报 `unknown ABI '<值>'`）、带标签声明/定义、带标签定义置公开并复用 S1 的 `exp_off/exp_len` 源名导出（显式 `#[export_name]` 优先）、`private`/`package` 报 `extern ABI function cannot be private or package`、属性目标接受带标签定义。
+- 代码生成：`compiler/src/codegen_x64.mtm` 增模块级单一配置 `g_default_abi`（`set_default_abi`/`get_default_abi`，本轮显式取 Win64——见决策 11）与 `abi_effective`/`abi_is_sysv`/`abi_is_nondefault`/`abi_tag_label`；`emit_func` 按有效 ABI 分派被调侧参数读取（Win64 分支逐句未改；SysV 分支 GP `rdi/rsi/rdx/rcx/r8/r9`、FP `xmm0..xmm7` 独立计数、`i128` 两 GP 或 16 字节对齐入栈、`String`/聚合沿用 L2「源地址 + 本地槽 `__matum_mem_copy`」约定、隐藏 sret 先占 `rdi`、方法 `self` 占下一 GP、栈参 `[rbp+16+…]`；`#[naked]` 跳过参数读取）；调用点按解析函数/声明/调用点标签分派：SysV 路径把实参先求值到函数帧临时槽（GP/FP/stack 分配、`i128` 两 GP、溢出 16 字节对齐入栈、无影子空间、sret 入 `rdi`），Win64 调用方直接调 SysV 被调方在调用前 `push rdi`/`push rsi`/`sub rsp,160`/`movdqu [rsp+16k], xmm6..xmm15` 并在返回后逆序恢复；间接调用按 `g_default_abi` 发射。`emit_fn_addr_typed` 拒绝非默认 ABI 取址；`check_unit_abi_conflicts` 对同签名声明/定义有效 ABI 不同报 `conflicting ABI for function '<name>'`；`target8086_check_panic` 对 `call_abi != DEFAULT` 先于属性检查拒绝；带标签声明在同名定义存在时不发 `EXTERN`，`resolve_func_call` 对无重载名称回退匹配对外链接名（`decl_only_sysv64`）。
+- 测试：`tests/abi/test.py` 移除 S2 用例的 L2 跳过（19 条参与 L2 计数），`tests/abi/meta.json` 更新为双前端 43 条；偏离——`extern_abi/c_export_module` 断言放宽为接受 L2 单单元 `-S` 的 `EXTERN c_mod_add:PROC` 形态（与 S1 `export_name/module_prefix_bypass` 既有双前端写法一致，期望输出与其余断言不变）。红阶段 L2 **24/43（19 失败）**（旧 L2 对 `extern "..."` 报 `expected 'function'`），C11 保持 43/43；绿阶段 L2 **43/43 PASS**、C11 **43/43 PASS**、L2 全量 **605/605 PASS**；`python tools/bootstrap.py --mode l2` 12 模块二进制固定点一致（SHA-256 `4933631177E75A65680C9CB2DEB9C23548BBEEBC85E91798A2A1AF52A28DD08C`）；无标签抽样对照：7 个既有无标签 `tests/` 程序 `-S` 输出与 HEAD 版 L2 编译器逐字节一致（含 `HelloWorld.mtm` `2AB339DAD1C2B410967059D6053F37FDAB4A584E455898CE267E27FEC2A0555A`）；`python tools/verify.py --bootstrap` 退出码 0。
+- 未验证面：Windows 宿主跳过 Linux/GCC 互操作夹具（L2 不宣称）；L2 Linux 目标下 `"C"`/`DEFAULT` 仍为 Win64（决策 11 已登记偏差）。
+
 - 落地顺序 S1 → S2 → S3。S2 若需把 C11 先落地而 L2 尚未同步，新增用例必须在 L2 下显式跳过并
   在任务卡与 `docs/plan/status.md` 登记为未验证面，不得宣称双前端已支持；S3 完成才算 NP-06 闭环。
 - 总验收：`python tools/verify.py --bootstrap` 全绿；两个前端对同一源输出逐字节相同的确定性保持
   （固定点）；受控文档按切片各升一轮 `+0.1`；`docs/07-traceability.md` 的 FR-13 / FR-20 / FR-24 /
   FR-30 行补证据。
+
+### 11. L2 自举前端的目标默认 ABI 配置（模型 C，2026-12-27 用户裁定）
+
+- L2 自举前端当前的平台模型是「统一 Win64 约定代码生成 + `--target=linux-x64` 经
+  `convert_masm_to_linux` 与 Win32 符号垫片承接运行时」，没有按目标切换默认 ABI 的代码生成路径。
+  因此决策 5 语义表中的「目标默认」在 L2 上由**显式单一配置** `g_default_abi`（codegen_x64
+  模块级，配 `set_default_abi`/`get_default_abi` 入口）给出；本轮明确取 Win64，发射路径不散落
+  字面量判断，后续切换只改配置点。
+- 明确记录的偏差：同一源码在 C11 `--target=linux-x64` 下 `"C"`/未标注解析为 SysV，在 L2
+  `--target=linux-x64` 下解析为 Win64；L2 与 Linux/GCC 互操作必须显式 `"sysv64"` 且仍受 L2
+  Linux 运行时形态限制，L2 对 Linux/GCC 互操作不宣称。本偏差不作为「实现细节」隐去，
+  `docs/06-low-level-design.md` §3/§12 与 `docs/plan/status.md` 未验证面同步记录。
+- 后续切片（另立 ADR 获批后开卡）：L2 `--target=linux-x64` 原生 SysV 运行时与默认切换
+  （`_start`、Win32 符号 shim、注入库、`convert_masm_to_linux`、L2 运行时）；完成后本节偏差
+  消除并复审本 ADR。
 
 ## 理由
 
@@ -309,4 +331,4 @@ source_of_truth: false
 - ADR：ADR-0005（模块 mangling）、ADR-0006（外部汇编器/链接器）、ADR-0014（8086-rom）、ADR-0021（Win64 去 CRT/Tatum）、ADR-0022 / ADR-0040（freestanding 与 Linux SysV）、ADR-0026（函数指针）、ADR-0047（`extern let`）、ADR-0049（布局属性）、ADR-0051（`#[panic_handler]` 属性先例）
 - 设计/契约：`docs/06-low-level-design.md` §3（调用约定表）、§7（CLI 与符号契约）、§6（诊断）
 - 追踪矩阵：`docs/07-traceability.md` FR-13 / FR-20 / FR-24 / FR-30 行
-- 任务卡：S1 = `TC-0177`（已落地，2026-12-27，`tests/abi/` 双前端 24/24 PASS，L2 12 模块固定点一致，`verify.py --bootstrap` 全绿）；S2 = `TC-0178`（已落地 C11，2026-12-27，`tests/abi/` C11 43/43、L2 24/24 且 S2 用例显式跳过，`verify.py` 797/797；Linux 互操作夹具与 L2 同步待验）；S3 另开
+- 任务卡：S1 = `TC-0177`（已落地，2026-12-27，`tests/abi/` 双前端 24/24 PASS，L2 12 模块固定点一致，`verify.py --bootstrap` 全绿）；S2 = `TC-0178`（已落地 C11，2026-12-27，`tests/abi/` C11 43/43、L2 24/24 且 S2 用例显式跳过，`verify.py` 797/797；Linux 互操作夹具与 L2 同步待验）；S3 = `TC-0179`（已落地，2026-12-27，`tests/abi/` 双前端 43/43、L2 全量 605/605，L2 12 模块固定点一致，`verify.py --bootstrap` 全绿；决策 11 登记 L2 默认 ABI=Win64 偏差，Linux 原生 SysV 另立切片）

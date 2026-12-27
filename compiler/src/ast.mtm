@@ -68,6 +68,13 @@ public unsafe function TF_PIMMUT(): i32 { return 2048; }
 public unsafe function EF_IMMUT(): i32 { return 65536; }
 public unsafe function EF_LINKER_SYM(): i32 { return 131072; }
 
+/* ADR-0053 S2/S3: 显式调用约定标签（extern "<abi>"），与 C11 CallAbi 同序。 */
+public unsafe function CALL_ABI_DEFAULT(): i32 { return 0; }
+public unsafe function CALL_ABI_C(): i32 { return 1; }
+public unsafe function CALL_ABI_WIN64(): i32 { return 2; }
+public unsafe function CALL_ABI_SYSV64(): i32 { return 3; }
+public unsafe function CALL_ABI_EFIAPI(): i32 { return 4; }
+
 public struct AstNode {
     kind: i32;
     line: i32;
@@ -110,6 +117,9 @@ public struct AstNode {
     sec_len: i32;
     exp_off: i32;
     exp_len: i32;
+    /* ADR-0053 S2/S3: extern "<abi>" 调用约定标签（CallAbi 常量；0 = 未标注）。
+     * 独立字段而非 flags 位，避免 flags 掩码读取点漏过滤（见 §12 护栏）。 */
+    call_abi: i32;
 }
 
 public struct AstPool {
@@ -187,6 +197,7 @@ public unsafe function ast_new(pool: pointer(AstPool), kind: i32, line: i32, col
     np.sec_len = 0;
     np.exp_off = -1;
     np.exp_len = 0;
+    np.call_abi = 0;
     return idx;
 }
 
