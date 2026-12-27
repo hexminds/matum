@@ -246,9 +246,49 @@ def strip_fences(text: str) -> str:
     return "\n".join(out)
 
 
+def strip_inline_code(text: str) -> str:
+    """移除反引号包裹的行内代码跨度。
+
+    行内代码中的 `[T](...)` 等示例不是 Markdown 链接，链接检查前应先剔除，
+    避免把合法示例误报为失效链接。
+    """
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] == "`":
+            j = i
+            while j < n and text[j] == "`":
+                j += 1
+            run = j - i
+            k = j
+            close = -1
+            while k < n:
+                if text[k] == "`":
+                    m = k
+                    while m < n and text[m] == "`":
+                        m += 1
+                    if m - k == run:
+                        close = k
+                        break
+                    k = m
+                else:
+                    k += 1
+            if close == -1:
+                out.append(text[i:j])
+                i = j
+            else:
+                out.append(" ")
+                i = close + run
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
 def check_links(root: Path, rep: Report):
     for path in iter_markdown_files(root):
-        text = strip_fences(read_text(path))
+        text = strip_inline_code(strip_fences(read_text(path)))
         for target in LINK_RE.findall(text):
             if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target) or target.startswith("#"):
                 continue
@@ -265,7 +305,7 @@ def check_index_coverage(root: Path, rep: Report):
     if not index_path.exists():
         rep.error(f"{INDEX_FILE} 不存在")
         return
-    text = strip_fences(read_text(index_path))
+    text = strip_inline_code(strip_fences(read_text(index_path)))
     linked = set()
     for target in LINK_RE.findall(text):
         if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target) or target.startswith("#"):
@@ -392,7 +432,7 @@ def check_zh_mirrors(root: Path, rep: Report):
                         rep.error(
                             f"{name}: 编号 {zh_id!r} 与英文事实源 {rel(root, en_path)} ({en_id!r}) 不一致"
                         )
-        for target in LINK_RE.findall(strip_fences(text)):
+        for target in LINK_RE.findall(strip_inline_code(strip_fences(text))):
             if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target) or target.startswith("#"):
                 continue
             clean = target.split("#", 1)[0]
@@ -544,12 +584,24 @@ def selftest() -> int:
     expect("IR 方言泄漏", ir_leak, "I-02")
     expect("非法 status", bad_status, "status 非法")
 
+    # 行内代码中的 [x](y) 不是 Markdown 链接，不应误报
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        _build_valid_tree(root)
+        _write(
+            root / "docs/01-charter.md",
+            _fm("CHARTER") + "# 宪章\n不变量 I-01。示例 `fn f[T](...)` 与 `[x](not-a-link)`。\n",
+        )
+        rep = run_checks(root)
+        if rep.errors:
+            failures.append(f"[行内代码链接误报] 不应报错，实际：{rep.errors}")
+
     if failures:
         print("SELFTEST FAILED")
         for f in failures:
             print("  - " + f)
         return 1
-    print("SELFTEST OK：9/9 条规则均能捕获注入的错误，且最小合法仓库 0 error")
+    print("SELFTEST OK：9/9 条规则均能捕获注入的错误，行内代码链接不误报，且最小合法仓库 0 error")
     return 0
 
 
