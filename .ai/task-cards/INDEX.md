@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 175 张：Confirmed 20、Done 131、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 176 张：Confirmed 20、Done 132、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -31,7 +31,7 @@
 | TC-0139 | --fetch 与 --verify-lock 依赖闭包 | L2 | 2026-12-25 | [TC-0139-fetch-verify-closure.md](TC-0139-fetch-verify-closure.md) |
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 
-### Done（131）
+### Done（132）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -166,6 +166,7 @@
 | TC-0173 | 修复 BUG-070：C11 manifest 多单元包下跨单元的 #[panic_handler] 对其它单元不可见 | L1 | 2026-12-27 | [TC-0173-bug070-manifest-panic-handler.md](TC-0173-bug070-manifest-panic-handler.md) |
 | TC-0174 | 修复 BUG-071：C11 驱动在产出非汇编目标时把汇编中间文件留在源文件旁 | L2 | 2026-12-27 | [TC-0174-bug071-c11-intermediate-asm-cleanup.md](TC-0174-bug071-c11-intermediate-asm-cleanup.md) |
 | TC-0175 | 修复 BUG-072：tests/compiler_pkg 两处固定点比对是空断言 | L1 | 2026-12-27 | [TC-0175-bug072-vacuous-fixed-point-asserts.md](TC-0175-bug072-vacuous-fixed-point-asserts.md) |
+| TC-0176 | 修复 BUG-073：L2 驱动在 -o 模式下把过渡汇编写在输入源文件旁 | L2 | 2026-12-27 | [TC-0176-bug073-l2-intermediate-asm-cleanup.md](TC-0176-bug073-l2-intermediate-asm-cleanup.md) |
 
 ### Completed（2）
 

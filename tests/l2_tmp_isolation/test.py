@@ -1,4 +1,4 @@
-"""临时目录隔离与并发编译回归套件（BUG-067 / TC-0169；BUG-071 / TC-0174）。
+"""临时目录隔离与并发编译回归套件（BUG-067 / TC-0169；BUG-071 / TC-0174；BUG-073 / TC-0176）。
 
 双前端通用：C11 与 L2 自举前端都应在 -o 模式下把内部过渡 .asm/.obj
 放入进程私有临时工作目录，输出目录只留调用方要求的产物；同时保持
@@ -6,6 +6,8 @@
 
 TC-0174 / BUG-071 追加：非 -S 模式不再把中间汇编写在源文件旁
 （hosted 默认与 -o、裸机 .obj、8086-rom .bin；C11 另含 KEX 与 -S 默认派生）。
+TC-0176 / BUG-073 追加：L2 的 freestanding .obj 与 8086-rom .bin 同样不再
+在源文件旁留下过渡 .asm。
 """
 import concurrent.futures
 import json
@@ -188,7 +190,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
 
     if is_l2:
         print("  [SKIP] tmp_isolation/default_build_no_asm_left & explicit_S_default_asm_preserved "
-              "& freestanding/rom8086/kex (C11 driver-only: l2_stage3 skipped)")
+              "& kex_no_asm_left (C11 driver-only: l2_stage3 skipped)")
     else:
         # 7: hosted 默认编译（不带 -o）：exe 落在 cwd，不留下 <输入>.asm
         s7, o7 = new_dirs("default_build")
@@ -224,42 +226,43 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
                f"exit={rc}, src={src_after8}, size={size8}, cwd={out_after8}",
                ok8, dur, src8, " ".join(cmd8), out)
 
-        # 9: 裸机目标 -o 到另一目录：只得到 .obj，源目录不变
-        s9, o9 = new_dirs("freestanding")
-        src9 = os.path.join(s9, "prog.mtm")
-        with open(src9, "w", encoding="utf-8") as f:
-            f.write("unsafe function kernel_main(): i64 {\n    return 42;\n}\n")
-        before9 = file_set(s9)
-        obj9 = os.path.join(o9, "prog.obj")
-        cmd9 = [COMPILER, "--target=x64-freestanding", "-o", obj9, src9]
-        rc, out, dur = run_cmd(cmd9)
-        src_after9, out_after9 = file_set(s9), file_set(o9)
-        size9 = os.path.getsize(obj9) if os.path.isfile(obj9) else 0
-        ok9 = rc == 0 and src_after9 == before9 and out_after9 == ["prog.obj"] and size9 > 0
-        record("tmp_isolation/freestanding_no_asm_left", "run",
-               "exit=0, src dir=['prog.mtm'], out dir=['prog.obj'], size>0",
-               f"exit={rc}, src={src_after9}, out={out_after9}, size={size9}",
-               ok9, dur, src9, " ".join(cmd9), out)
+    # 9: 裸机目标 -o 到另一目录：只得到 .obj，源目录不变（C11 与 L2）
+    s9, o9 = new_dirs("freestanding")
+    src9 = os.path.join(s9, "prog.mtm")
+    with open(src9, "w", encoding="utf-8") as f:
+        f.write("unsafe function kernel_main(): i64 {\n    return 42;\n}\n")
+    before9 = file_set(s9)
+    obj9 = os.path.join(o9, "prog.obj")
+    cmd9 = [COMPILER, "--target=x64-freestanding", "-o", obj9, src9]
+    rc, out, dur = run_cmd(cmd9)
+    src_after9, out_after9 = file_set(s9), file_set(o9)
+    size9 = os.path.getsize(obj9) if os.path.isfile(obj9) else 0
+    ok9 = rc == 0 and src_after9 == before9 and out_after9 == ["prog.obj"] and size9 > 0
+    record("tmp_isolation/freestanding_no_asm_left", "run",
+           "exit=0, src dir=['prog.mtm'], out dir=['prog.obj'], size>0",
+           f"exit={rc}, src={src_after9}, out={out_after9}, size={size9}",
+           ok9, dur, src9, " ".join(cmd9), out)
 
-        # 10: 8086-rom 目标 -o 到另一目录：只得到 64KB .bin，源目录不变
-        s10, o10 = new_dirs("rom8086")
-        src10 = os.path.join(s10, "prog.mtm")
-        with open(src10, "w", encoding="utf-8") as f:
-            f.write("unsafe function main(): int {\n    asm {\n        mov al, 79\n"
-                    "        out 0xE9, al\n    }\n    return 0;\n}\n")
-        before10 = file_set(s10)
-        bin10 = os.path.join(o10, "prog.bin")
-        cmd10 = [COMPILER, "--target=8086-rom", "-o", bin10, src10]
-        rc, out, dur = run_cmd(cmd10)
-        src_after10, out_after10 = file_set(s10), file_set(o10)
-        size10 = os.path.getsize(bin10) if os.path.isfile(bin10) else 0
-        ok10 = (rc == 0 and src_after10 == before10 and out_after10 == ["prog.bin"]
-                and size10 == 65536)
-        record("tmp_isolation/rom8086_no_asm_left", "run",
-               "exit=0, src dir=['prog.mtm'], out dir=['prog.bin'], size=65536",
-               f"exit={rc}, src={src_after10}, out={out_after10}, size={size10}",
-               ok10, dur, src10, " ".join(cmd10), out)
+    # 10: 8086-rom 目标 -o 到另一目录：只得到 64KB .bin，源目录不变（C11 与 L2）
+    s10, o10 = new_dirs("rom8086")
+    src10 = os.path.join(s10, "prog.mtm")
+    with open(src10, "w", encoding="utf-8") as f:
+        f.write("unsafe function main(): int {\n    asm {\n        mov al, 79\n"
+                "        out 0xE9, al\n    }\n    return 0;\n}\n")
+    before10 = file_set(s10)
+    bin10 = os.path.join(o10, "prog.bin")
+    cmd10 = [COMPILER, "--target=8086-rom", "-o", bin10, src10]
+    rc, out, dur = run_cmd(cmd10)
+    src_after10, out_after10 = file_set(s10), file_set(o10)
+    size10 = os.path.getsize(bin10) if os.path.isfile(bin10) else 0
+    ok10 = (rc == 0 and src_after10 == before10 and out_after10 == ["prog.bin"]
+            and size10 == 65536)
+    record("tmp_isolation/rom8086_no_asm_left", "run",
+           "exit=0, src dir=['prog.mtm'], out dir=['prog.bin'], size=65536",
+           f"exit={rc}, src={src_after10}, out={out_after10}, size={size10}",
+           ok10, dur, src10, " ".join(cmd10), out)
 
+    if not is_l2:
         # 11: KEX 目标（本机 tatum/tatum-link 可用）：只得到 .kex，源目录不变
         s11, o11 = new_dirs("kex")
         src11 = os.path.join(s11, "prog.mtm")

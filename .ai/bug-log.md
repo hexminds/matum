@@ -1284,8 +1284,11 @@
 - **现象**：L2 驱动（`bootstrap/l2_stage3.exe`）以 `-o <另一目录>\prog.obj`（或 `prog.bin`）编译 `--target=x64-freestanding` / `--target=8086-rom` 源文件后，源目录多出 `<名>.asm`（实测 `prog.asm` 落在输入源旁，输出目录只有最终产物）。C11 侧经 TC-0174 已在 `-o` 模式下不落盘，两个前端留下的文件不一致，亦与 ADR-0052 决策 5 不符。默认 hosted 编译（`compiler/src/*.mtm`）走 `g_tmp_work_dir`，不受影响。
 - **判定**：L2 前端缺陷（中间汇编写入源目录且不清理）。`TC-0174` 白名单明确禁止改 `compiler/src/**`，按范围约束只登记不在该卡顺手修。
 - **建议修法**：开新卡按 ADR-0052 决策 2，让 L2 驱动的 8086-rom 与 freestanding 分支把过渡汇编写入 `g_tmp_work_dir`（同 TC-0169 契约）并在任何退出路径清理；同步在 `tests/l2_tmp_isolation/test.py` 放开 L2 下的 `tmp_isolation/freestanding_no_asm_left`、`tmp_isolation/rom8086_no_asm_left`（或补 L2 专用用例）。
-- **状态**：`Open`
-- **关联**：`TC-0174`、`TC-0169`、`ADR-0052`、`FR-21`、`FR-26`
+- **状态**：`Fixed`（2026-12-27，TC-0176）
+  - `compiler/src/main.mtm`：`target_8086` 与 `g_target_freestanding` 在 `mode == 2 && clen == 0` 时调用 `ensure_tmp_work_dir(out_dir_ptr, out_dir_len)`，把过渡汇编路径构造到 `<g_tmp_work_dir>\rom8086.asm` / `<g_tmp_work_dir>\freestanding.asm`，由 `main()` 收尾的 `cleanup_tmp_work_dir` 在任何退出路径清理；freestanding 的工作目录创建提前到 `compile_one_unit_mod` 之前（原实现晚于过渡汇编落盘）。显式 `-c`（任意模式）与 `-S`（含默认派生）路径规则不变。
+  - `tests/l2_tmp_isolation/test.py`：`freestanding_no_asm_left`、`rom8086_no_asm_left` 改为双前端共用，其余 3 条仍为 C11 专属并跳过。
+  - 实测：红阶段 L2 **6/8**（两条失败：源目录出现 `prog.asm`）；绿阶段 C11 **11/11 PASS**、L2 **8/8 PASS**；`bootstrap.py --mode l2 --no-build` 固定点一致（`l2_stage2.exe == l2_stage3.exe` SHA-256 `48CEEBA479D4CA0445658336B61850DD1BAD92F7EF1DE1910EE3695DDD5563E3`）；手工探测 L2 `--target=x64-freestanding -c keep.asm -o prog.obj` 与 `--target=8086-rom -c keep86.asm -o prog.bin` 源目录不变、显式汇编保留；`verify.py --bootstrap` → `VERIFY OK`（C11 754/754、L2 562/562）。
+- **关联**：`TC-0176`、`TC-0174`、`TC-0169`、`ADR-0052`、`FR-21`、`FR-26`
 
 ---
 
@@ -1293,7 +1296,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-073 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072 |
+| `Open` | （无） |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

@@ -1,7 +1,7 @@
 ---
 title: 汇编中间文件由平台层统一管理
 adr_id: ADR-0052
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -154,9 +154,16 @@ A2 与 B 都能让 `tests/` 不再变脏，但都把汇编留在另一套所有�
 - **实测附带发现**：L2 驱动在 `--target=x64-freestanding` / `--target=8086-rom` 的 `-o` 模式下仍把过渡
   `.asm` 写在输入源文件旁，与本 ADR 决策 5「两个前端留下的文件一致」不符，已登记 `BUG-073`（`Open`，待开卡）。
 
+### 后续补齐（TC-0176，2026-12-27）
+
+`BUG-073` 已由 `TC-0176` 修复（`compiler/src/main.mtm`）：L2 驱动在上述两个目标、`-o` 且无显式 `-c` 时复用
+`ensure_tmp_work_dir` 建立的进程私有工作目录写过渡汇编（`<work_dir>\rom8086.asm` / `<work_dir>\freestanding.asm`），
+由既有 `cleanup_tmp_work_dir` 在任何退出路径清理；显式 `-c` 与 `-S` 路径不变。`tests/l2_tmp_isolation/test.py`
+相应两条用例放开为双前端共用（C11 11/11、L2 8/8），L2 固定点与全量 562/562 通过，决策 5 在两个前端的落地一致。
+
 ## 关联
 
 - 需求：FR-21、FR-26
-- ADR-0006（外部汇编器与链接器；后续义务）、TC-0169（L2 侧先例）、`BUG-071`、`TC-0174`
+- ADR-0006（外部汇编器与链接器；后续义务）、TC-0169（L2 侧先例）、`BUG-071`、`TC-0174`、`BUG-073`、`TC-0176`
 - 文档：`docs/06-low-level-design.md` CLI 与库搜索契约一节、`docs/plan/status.md`
 - 追踪矩阵：`docs/07-traceability.md` FR-21、FR-26 行

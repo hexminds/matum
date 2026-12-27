@@ -1,7 +1,7 @@
 ---
 title: Matum 下一阶段开发计划（AI 接手执行手册）
 doc_id: NEXT_PHASE_PLAN
-version: 0.11
+version: 0.12
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-27
@@ -39,7 +39,7 @@ source_of_truth: false
 - **类型、泛型与三层标准库**：单态化泛型、`Allocator` trait、`core`/`alloc`/`std` 三层与 freestanding 分层门禁、`Result(T,E)` + `match` + `?`（含聚合负载 `ADR-0048` / `TC-0153`）、`core::Option(T)` + 泛型 `Slice(T)`（`TC-0160`）。
 - **UTF-8 与 C 字符串生态**：`core.memory` 零堆 UTF-8 原语集与 `str_slice_checked`（`TC-0152`/`TC-0154`）、零堆 `CStr` 双向转换与 `alloc.buffer` `CString`（`TC-0155`）。
 - **包管理与路径安全**：`matum.toml`/`matum.lock`、`--resolve`/`--fetch`/`--verify-lock`/`--update-lock`/`--locked`/`--frozen` 全链闭环；`SL-01`～`SL-07`、`SL-09`～`SL-12` 已落地（`TC-0142`～`TC-0144`）；路径静默截断（`BUG-046`～`051`）已治理（`TC-0145`～`TC-0151`）。
-- **缺陷台账**：`.ai/bug-log.md` 当前 `Open` 为 1（`BUG-073`（L2 驱动在 freestanding/8086-rom `-o` 模式下仍把过渡 `.asm` 写在输入源旁）待开卡；`BUG-072` 已由 `TC-0175` 修复；`BUG-071` 已由 `TC-0174` 修复；`BUG-070` 已由 `TC-0173` 修复；最新已收口至 `BUG-072`）。
+- **缺陷台账**：`.ai/bug-log.md` 当前 `Open` 为 0（全部已修复：`BUG-073` 已由 `TC-0176` 修复；`BUG-072` 已由 `TC-0175` 修复；`BUG-071` 已由 `TC-0174` 修复；`BUG-070` 已由 `TC-0173` 修复；最新已收口至 `BUG-073`）。
 
 ### 2.2 当前在途与待清账项
 1. **`TC-0164`（`i128`/`u128`）已闭环（2026-12-26，`SESSION-20261226-40`）**：`ADR-0050` 已 `Accepted`；slice 1（关键字与类型注册）、**S2 最小闭环**（`SESSION-20261226-39`）与 **S3 全切片**（S3a 算术/位运算/移位/一元负；S3b 全局、数组与指针解引用；S3c Win64/SysV 函数传参返回）已在 C11（`src/` + IR + x64）与 L2 自举前端（`compiler/src/`）双前端锁步落地；8086-rom 显式拒绝；`tests/datatypes/integer/test_i128_s2*.mtm`、`test_i128_s3_arith.mtm`、`test_i128_s3_mem.mtm`、`test_i128_s3_abi.mtm` 与 `tests/rom8086/reject_i128.mtm` 双前端通过。验证：C11 全量 **716/716 PASS**、L2 全量 **528/528 PASS**、L2 12 模块固定点一致（`VERIFY OK`）。**注**：本机 Windows 宿主仅运行 Win64 MASM 路径；C11 SysV `i128`/`u128` 传参返回代码已按 §3 契约实现，但未在 Linux 宿主运行验证。工作区改动待提交。
@@ -50,6 +50,7 @@ source_of_truth: false
 6. **NP-05 已闭环（2026-12-27，TC-0172）**：`panic` 内建与 `#[panic_handler]` 双前端落地，`tests/panic` 双前端全绿，L2 12 模块固定点一致（实测数字见 [plan/status.md](./status.md)）；Linux 目标路径与 Atalanta 终止序列待对应宿主复验。遗留的 `BUG-070`（C11 manifest 多单元包下跨单元的处理器不可见）已由 `TC-0173` 修复。
 7. **`BUG-071` 已闭环（2026-12-27，TC-0174，`ADR-0052`）**：中间汇编改由平台层写入本次构建的临时工作目录并在任何退出路径清理，默认编译与 `-o` 均不再在源文件旁留下 `<输入>.asm`（实测见 [plan/status.md](./status.md)）。实测新发现 `BUG-073`：L2 驱动在 `--target=x64-freestanding` / `--target=8086-rom` 的 `-o` 模式下仍从输入路径派生并写出过渡 `.asm`，与 `ADR-0052` 决策 5「两前端一致」不符；本卡禁止改 L2 前端，只登记待开卡。
 8. **`BUG-072` 已闭环（2026-12-27，TC-0175）**：`tests/compiler_pkg/test.ps1` 两处固定点检查不再对已不存在的 `<exe>_<i>.asm` 取哈希，改为比较 stage2 / stage3 可执行文件的 SHA-256，先判文件存在再判哈希非空与相等；失败注入（不同文件、缺失文件）均判失败，`compiler_pkg` 20/20 与 `verify.py --bootstrap` 全绿。
+9. **`BUG-073` 已闭环（2026-12-27，TC-0176，`ADR-0052`）**：L2 驱动 `compiler/src/main.mtm` 的 `target_8086` 与 `g_target_freestanding` 在 `-o` 且无显式 `-c` 时把过渡汇编写入既有进程私有工作目录 `g_tmp_work_dir`（`cleanup_tmp_work_dir` 退出即删），源目录不再出现 `prog.asm`；`l2_tmp_isolation` 两条用例放开为双前端（C11 11/11、L2 8/8），L2 固定点一致与全量 562/562 通过。
 
 ---
 

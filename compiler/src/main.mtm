@@ -2383,14 +2383,25 @@ unsafe function driver_main(): i32 {
     }
 
     if (target_8086 != 0) {
-        let asm86: char[512];
+        let asm86: char[1600];
         let bin86: char[512];
         let asm_p: pointer(byte) = address(asm86[0]);
         let bin_p: pointer(byte) = address(bin86[0]);
-        derive_ext_path(path_pool + in_offs[0], ".asm", asm_p);
         derive_ext_path(path_pool + in_offs[0], ".bin", bin_p);
-        if (clen > 0) { asm_p = address(c_buf[0]); }
-        elseif (mode == 1 && olen > 0) { asm_p = address(out_buf[0]); }
+        if (mode == 2 && clen == 0) {
+            /* BUG-073 / TC-0176：过渡汇编进进程私有工作目录，由 cleanup_tmp_work_dir 清理 */
+            if (ensure_tmp_work_dir(out_dir_ptr, out_dir_len) == 0) {
+                println("error: cannot create temporary working directory");
+                return 1;
+            }
+            let ap86: i32 = cmd_append_cstr(address(asm86[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
+            ap86 = cmd_append_str(address(asm86[0]), ap86, "\\");
+            let _ = cmd_append_str(address(asm86[0]), ap86, "rom8086.asm");
+        } else {
+            derive_ext_path(path_pool + in_offs[0], ".asm", asm_p);
+            if (clen > 0) { asm_p = address(c_buf[0]); }
+            elseif (mode == 1 && olen > 0) { asm_p = address(out_buf[0]); }
+        }
         if (mode == 2 && olen > 0) { bin_p = address(out_buf[0]); }
         let asm_only: i32 = 0;
         if (mode == 1) { asm_only = 1; }
@@ -2402,14 +2413,25 @@ unsafe function driver_main(): i32 {
                                       address(lib_offs[0]), address(lib_lens[0]), lib_count) != 0) {
             return 1;
         }
-        let asm_fs: char[512];
+        let asm_fs: char[1600];
         let obj_fs: char[512];
         let asm_fp: pointer(byte) = address(asm_fs[0]);
         let obj_fp: pointer(byte) = address(obj_fs[0]);
-        derive_ext_path(path_pool + in_offs[0], ".asm", asm_fp);
         derive_ext_path(path_pool + in_offs[0], ".obj", obj_fp);
-        if (clen > 0) { asm_fp = address(c_buf[0]); }
-        elseif (mode == 1 && olen > 0) { asm_fp = address(out_buf[0]); }
+        if (mode == 2 && clen == 0) {
+            /* BUG-073 / TC-0176：过渡汇编进进程私有工作目录，由 cleanup_tmp_work_dir 清理 */
+            if (ensure_tmp_work_dir(out_dir_ptr, out_dir_len) == 0) {
+                println("error: cannot create temporary working directory");
+                return 1;
+            }
+            let afs: i32 = cmd_append_cstr(address(asm_fs[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
+            afs = cmd_append_str(address(asm_fs[0]), afs, "\\");
+            let _ = cmd_append_str(address(asm_fs[0]), afs, "freestanding.asm");
+        } else {
+            derive_ext_path(path_pool + in_offs[0], ".asm", asm_fp);
+            if (clen > 0) { asm_fp = address(c_buf[0]); }
+            elseif (mode == 1 && olen > 0) { asm_fp = address(out_buf[0]); }
+        }
         if (mode == 2 && olen > 0) { obj_fp = address(out_buf[0]); }
         if (mode == 0) {
             return compile_one_unit_mod(null, path_pool + in_offs[0], null, null, null, 1, 1, -1, -1);
