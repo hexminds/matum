@@ -135,6 +135,65 @@ def main() -> int:
         f"{compiler} --manifest compiler/matum.toml -o {out_exe}",
     )
 
+    # 1b. TC-0188 / MAC-08: Win32 env shims roundtrip (SetEnvironmentVariableA / GetEnvironmentVariableA)
+    shim_src = root / "build" / "_cp_shim_env_src.mtm"
+    shim_exe = root / "build" / f"_cp_shim_env{exe_ext}"
+    shim_code = (
+        "extern function SetEnvironmentVariableA(name: pointer(byte), value: pointer(byte)): i32;\n"
+        "extern function GetEnvironmentVariableA(name: pointer(byte), buf: pointer(byte), size: u32): u32;\n\n"
+        "unsafe function main(): i32 {\n"
+        "    let key: byte[12];\n"
+        "    key[0] = 77; key[1] = 65; key[2] = 84; key[3] = 85; key[4] = 77; key[5] = 95;\n"
+        "    key[6] = 69; key[7] = 78; key[8] = 86; key[9] = 88; key[10] = 0; key[11] = 0;\n"
+        "    let val: byte[8];\n"
+        "    val[0] = 115; val[1] = 104; val[2] = 105; val[3] = 109; val[4] = 45; val[5] = 111; val[6] = 107; val[7] = 0;\n"
+        "    let buf: byte[32];\n"
+        "    if (SetEnvironmentVariableA(address(key[0]), address(val[0])) == 0) { return 1; }\n"
+        "    let n: u32 = GetEnvironmentVariableA(address(key[0]), address(buf[0]), cast(u32, 32));\n"
+        "    if (n != cast(u32, 7)) { return 2; }\n"
+        "    if (cast(i32, buf[0]) != 115) { return 3; }\n"
+        "    if (cast(i32, buf[1]) != 104) { return 4; }\n"
+        "    if (cast(i32, buf[2]) != 105) { return 5; }\n"
+        "    if (cast(i32, buf[3]) != 109) { return 6; }\n"
+        "    if (cast(i32, buf[4]) != 45) { return 7; }\n"
+        "    if (cast(i32, buf[5]) != 111) { return 8; }\n"
+        "    if (cast(i32, buf[6]) != 107) { return 9; }\n"
+        "    if (cast(i32, buf[7]) != 0) { return 10; }\n"
+        "    if (SetEnvironmentVariableA(address(key[0]), null) == 0) { return 11; }\n"
+        "    let n2: u32 = GetEnvironmentVariableA(address(key[0]), address(buf[0]), cast(u32, 32));\n"
+        "    if (n2 != cast(u32, 0)) { return 12; }\n"
+        '    println("shim-ok");\n'
+        "    println(cast(i32, n2));\n"
+        "    return 0;\n"
+        "}\n"
+    )
+    shim_src.write_text(shim_code, encoding="utf-8")
+    try:
+        rc, shim_comp = run_s([str(compiler), str(shim_src), "-o", str(shim_exe)])
+        if rc == 0 and shim_exe.is_file():
+            rc2, shim_out = run_s([str(shim_exe)])
+            shim_clean = shim_out.replace("\r\n", "\n").strip()
+            add_check(
+                "compiler_pkg/shim_env_roundtrip",
+                "run",
+                "shim-ok\n0",
+                shim_clean,
+                rc2 == 0 and shim_clean == "shim-ok\n0",
+                f"{compiler} {shim_src.name} -o {shim_exe.name} && {shim_exe.name}",
+            )
+        else:
+            add_check(
+                "compiler_pkg/shim_env_roundtrip",
+                "run",
+                "shim-ok\n0",
+                f"compile failed ({rc}): {shim_comp.strip()}",
+                False,
+                f"{compiler} {shim_src.name} -o {shim_exe.name}",
+            )
+    finally:
+        for p in (shim_src, shim_exe, Path(f"{shim_exe}.asm"), Path(f"{shim_exe}.obj")):
+            tr.remove_path_safe(p)
+
     if build_ok:
         hello_src = root / "tests" / "basics" / "HelloWorld.mtm"
 

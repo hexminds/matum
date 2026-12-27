@@ -126,6 +126,7 @@ static int is_gas_local_runtime(const char *name) {
            strcmp(name, "GetStdHandle") == 0 || strcmp(name, "CreateFileA") == 0 ||
            strcmp(name, "ReadFile") == 0 || strcmp(name, "WriteFile") == 0 ||
            strcmp(name, "CloseHandle") == 0 || strcmp(name, "GetEnvironmentVariableA") == 0 ||
+           strcmp(name, "SetEnvironmentVariableA") == 0 || strcmp(name, "GetTickCount") == 0 ||
            strcmp(name, "CreateProcessA") == 0 || strcmp(name, "WaitForSingleObject") == 0 ||
            strcmp(name, "GetExitCodeProcess") == 0 || strcmp(name, "GetFileAttributesA") == 0 ||
            strcmp(name, "DeleteFileA") == 0 || strcmp(name, "CreateDirectoryA") == 0 ||
@@ -191,6 +192,430 @@ static void gas_func_end(CodeBuf *cb, const char *fname) {
     buf_append(cb, "\n");
 }
 
+/* ---- TC-0188 / MAC-08：Linux 与 Darwin 共用的 Win32 环境垫片 ----
+ * 两端使用同一份发射文本与同一组符号（覆写表用 malloc 拷贝，语义一致）：
+ *   __matum_env_n / __matum_env_names[32] / __matum_env_vals[32]
+ * 槽位一经占用不回收；vals[i] == 0 为已删除墓碑，Get 命中墓碑返回 0。
+ * 被覆写的原环境项与新增项在子进程 envp 中合并（__matum_child_envp）。 */
+static void gas_emit_env_shims(CodeBuf *cb) {
+    /* __matum_env_slot_find：rdi=name -> rax=槽位号或 -1 */
+    buf_append(cb, "__matum_env_slot_find:\n");
+    buf_append(cb, "    mov r8, rdi\n");
+    buf_append(cb, "    xor r9d, r9d\n");
+    buf_append(cb, "    lea r10, [rel __matum_env_names]\n");
+    buf_append(cb, ".esf_loop:\n");
+    buf_append(cb, "    cmp r9, [rel __matum_env_n]\n");
+    buf_append(cb, "    jae .esf_none\n");
+    buf_append(cb, "    mov rax, [r10 + r9*8]\n");
+    buf_append(cb, "    mov rcx, r8\n");
+    buf_append(cb, ".esf_cmp:\n");
+    buf_append(cb, "    mov dl, [rcx]\n");
+    buf_append(cb, "    cmp dl, [rax]\n");
+    buf_append(cb, "    jne .esf_next\n");
+    buf_append(cb, "    test dl, dl\n");
+    buf_append(cb, "    jz .esf_found\n");
+    buf_append(cb, "    inc rcx\n");
+    buf_append(cb, "    inc rax\n");
+    buf_append(cb, "    jmp .esf_cmp\n");
+    buf_append(cb, ".esf_next:\n");
+    buf_append(cb, "    inc r9\n");
+    buf_append(cb, "    jmp .esf_loop\n");
+    buf_append(cb, ".esf_found:\n");
+    buf_append(cb, "    mov rax, r9\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".esf_none:\n");
+    buf_append(cb, "    mov rax, -1\n");
+    buf_append(cb, "    ret\n");
+
+    /* __matum_env_dupz：rdi=NUL 结尾串 -> rax=新拷（malloc）或 0 */
+    buf_append(cb, "__matum_env_dupz:\n");
+    buf_append(cb, "    push rbx\n");
+    buf_append(cb, "    push r12\n");
+    buf_append(cb, "    push r13\n");
+    buf_append(cb, "    mov rbx, rdi\n");
+    buf_append(cb, "    xor r12d, r12d\n");
+    buf_append(cb, ".ed_len:\n");
+    buf_append(cb, "    cmp byte [rbx + r12], 0\n");
+    buf_append(cb, "    je .ed_len_done\n");
+    buf_append(cb, "    inc r12\n");
+    buf_append(cb, "    jmp .ed_len\n");
+    buf_append(cb, ".ed_len_done:\n");
+    buf_append(cb, "    lea rdi, [r12 + 1]\n");
+    buf_append(cb, "    call malloc\n");
+    buf_append(cb, "    test rax, rax\n");
+    buf_append(cb, "    jz .ed_done\n");
+    buf_append(cb, "    mov r13, rax\n");
+    buf_append(cb, "    mov rdi, rax\n");
+    buf_append(cb, "    mov rsi, rbx\n");
+    buf_append(cb, "    lea rcx, [r12 + 1]\n");
+    buf_append(cb, "    rep movsb\n");
+    buf_append(cb, "    mov rax, r13\n");
+    buf_append(cb, ".ed_done:\n");
+    buf_append(cb, "    pop r13\n");
+    buf_append(cb, "    pop r12\n");
+    buf_append(cb, "    pop rbx\n");
+    buf_append(cb, "    ret\n");
+
+    /* __matum_env_get_override：rdi=name -> rax=0 未覆写 / 1 墓碑 / 其余为值指针 */
+    buf_append(cb, "__matum_env_get_override:\n");
+    buf_append(cb, "    sub rsp, 8\n");
+    buf_append(cb, "    call __matum_env_slot_find\n");
+    buf_append(cb, "    add rsp, 8\n");
+    buf_append(cb, "    cmp rax, -1\n");
+    buf_append(cb, "    je .ego_none\n");
+    buf_append(cb, "    lea rdx, [rel __matum_env_vals]\n");
+    buf_append(cb, "    mov rax, [rdx + rax*8]\n");
+    buf_append(cb, "    test rax, rax\n");
+    buf_append(cb, "    jz .ego_tomb\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".ego_tomb:\n");
+    buf_append(cb, "    mov eax, 1\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".ego_none:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+
+    /* __matum_child_envp：-> rax=新的 NULL 结尾 envp（malloc），失败 0 */
+    buf_append(cb, "__matum_child_envp:\n");
+    buf_append(cb, "    push rbx\n");
+    buf_append(cb, "    push r12\n");
+    buf_append(cb, "    push r13\n");
+    buf_append(cb, "    push r14\n");
+    buf_append(cb, "    push r15\n");
+    buf_append(cb, "    sub rsp, 48\n");
+    buf_append(cb, "    mov rbx, [rel __matum_envp]\n");
+    buf_append(cb, "    xor r12d, r12d\n");
+    buf_append(cb, "    test rbx, rbx\n");
+    buf_append(cb, "    jz .ce_orig_counted\n");
+    buf_append(cb, ".ce_orig_cnt:\n");
+    buf_append(cb, "    cmp qword [rbx + r12*8], 0\n");
+    buf_append(cb, "    je .ce_orig_counted\n");
+    buf_append(cb, "    inc r12\n");
+    buf_append(cb, "    jmp .ce_orig_cnt\n");
+    buf_append(cb, ".ce_orig_counted:\n");
+    buf_append(cb, "    mov [rsp+0], r12\n");
+    buf_append(cb, "    xor r12d, r12d\n");
+    buf_append(cb, "    xor r13d, r13d\n");
+    buf_append(cb, "    mov r14, [rel __matum_env_n]\n");
+    buf_append(cb, "    lea r15, [rel __matum_env_vals]\n");
+    buf_append(cb, ".ce_ov_cnt:\n");
+    buf_append(cb, "    cmp r12, r14\n");
+    buf_append(cb, "    jae .ce_ov_counted\n");
+    buf_append(cb, "    cmp qword [r15 + r12*8], 0\n");
+    buf_append(cb, "    je .ce_ov_cnt_next\n");
+    buf_append(cb, "    inc r13\n");
+    buf_append(cb, ".ce_ov_cnt_next:\n");
+    buf_append(cb, "    inc r12\n");
+    buf_append(cb, "    jmp .ce_ov_cnt\n");
+    buf_append(cb, ".ce_ov_counted:\n");
+    buf_append(cb, "    mov [rsp+8], r13\n");
+    buf_append(cb, "    mov rax, [rsp+0]\n");
+    buf_append(cb, "    add rax, r13\n");
+    buf_append(cb, "    inc rax\n");
+    buf_append(cb, "    shl rax, 3\n");
+    buf_append(cb, "    mov rdi, rax\n");
+    buf_append(cb, "    call malloc\n");
+    buf_append(cb, "    test rax, rax\n");
+    buf_append(cb, "    jz .ce_fail\n");
+    buf_append(cb, "    mov [rsp+16], rax\n");
+    buf_append(cb, "    mov qword [rsp+24], 0\n");
+    buf_append(cb, "    xor r12d, r12d\n");
+    buf_append(cb, ".ce_copy_orig:\n");
+    buf_append(cb, "    cmp r12, [rsp+0]\n");
+    buf_append(cb, "    jae .ce_copy_ov\n");
+    buf_append(cb, "    mov rbx, [rel __matum_envp]\n");
+    buf_append(cb, "    mov rbx, [rbx + r12*8]\n");
+    buf_append(cb, "    xor r13d, r13d\n");
+    buf_append(cb, "    mov r14, [rel __matum_env_n]\n");
+    buf_append(cb, "    lea r15, [rel __matum_env_names]\n");
+    buf_append(cb, ".ce_chk_k:\n");
+    buf_append(cb, "    cmp r13, r14\n");
+    buf_append(cb, "    jae .ce_keep_orig\n");
+    buf_append(cb, "    mov rax, [r15 + r13*8]\n");
+    buf_append(cb, "    mov rcx, rbx\n");
+    buf_append(cb, ".ce_chk_cmp:\n");
+    buf_append(cb, "    mov dl, [rax]\n");
+    buf_append(cb, "    test dl, dl\n");
+    buf_append(cb, "    jz .ce_chk_name_end\n");
+    buf_append(cb, "    cmp dl, [rcx]\n");
+    buf_append(cb, "    jne .ce_chk_nextk\n");
+    buf_append(cb, "    inc rax\n");
+    buf_append(cb, "    inc rcx\n");
+    buf_append(cb, "    jmp .ce_chk_cmp\n");
+    buf_append(cb, ".ce_chk_name_end:\n");
+    buf_append(cb, "    cmp byte [rcx], 61\n");
+    buf_append(cb, "    je .ce_drop_orig\n");
+    buf_append(cb, ".ce_chk_nextk:\n");
+    buf_append(cb, "    inc r13\n");
+    buf_append(cb, "    jmp .ce_chk_k\n");
+    buf_append(cb, ".ce_drop_orig:\n");
+    buf_append(cb, "    jmp .ce_copy_orig_next\n");
+    buf_append(cb, ".ce_keep_orig:\n");
+    buf_append(cb, "    mov rax, [rsp+16]\n");
+    buf_append(cb, "    mov rcx, [rsp+24]\n");
+    buf_append(cb, "    mov [rax + rcx*8], rbx\n");
+    buf_append(cb, "    inc rcx\n");
+    buf_append(cb, "    mov [rsp+24], rcx\n");
+    buf_append(cb, ".ce_copy_orig_next:\n");
+    buf_append(cb, "    inc r12\n");
+    buf_append(cb, "    jmp .ce_copy_orig\n");
+    buf_append(cb, ".ce_copy_ov:\n");
+    buf_append(cb, "    xor r12d, r12d\n");
+    buf_append(cb, ".ce_ov_loop:\n");
+    buf_append(cb, "    cmp r12, [rel __matum_env_n]\n");
+    buf_append(cb, "    jae .ce_finish\n");
+    buf_append(cb, "    lea r15, [rel __matum_env_vals]\n");
+    buf_append(cb, "    mov rbx, [r15 + r12*8]\n");
+    buf_append(cb, "    test rbx, rbx\n");
+    buf_append(cb, "    jz .ce_ov_next\n");
+    buf_append(cb, "    lea r15, [rel __matum_env_names]\n");
+    buf_append(cb, "    mov r14, [r15 + r12*8]\n");
+    buf_append(cb, "    xor r13d, r13d\n");
+    buf_append(cb, ".ce_len_name:\n");
+    buf_append(cb, "    cmp byte [r14 + r13], 0\n");
+    buf_append(cb, "    je .ce_len_name_done\n");
+    buf_append(cb, "    inc r13\n");
+    buf_append(cb, "    jmp .ce_len_name\n");
+    buf_append(cb, ".ce_len_name_done:\n");
+    buf_append(cb, "    xor r15d, r15d\n");
+    buf_append(cb, ".ce_len_val:\n");
+    buf_append(cb, "    cmp byte [rbx + r15], 0\n");
+    buf_append(cb, "    je .ce_len_val_done\n");
+    buf_append(cb, "    inc r15\n");
+    buf_append(cb, "    jmp .ce_len_val\n");
+    buf_append(cb, ".ce_len_val_done:\n");
+    buf_append(cb, "    lea rdi, [r13 + r15 + 2]\n");
+    buf_append(cb, "    call malloc\n");
+    buf_append(cb, "    test rax, rax\n");
+    buf_append(cb, "    jz .ce_fail\n");
+    buf_append(cb, "    mov [rsp+32], rax\n");
+    buf_append(cb, "    mov rdi, rax\n");
+    buf_append(cb, "    mov rsi, r14\n");
+    buf_append(cb, "    mov rcx, r13\n");
+    buf_append(cb, "    rep movsb\n");
+    buf_append(cb, "    mov byte [rdi], 61\n");
+    buf_append(cb, "    inc rdi\n");
+    buf_append(cb, "    mov rsi, rbx\n");
+    buf_append(cb, "    mov rcx, r15\n");
+    buf_append(cb, "    rep movsb\n");
+    buf_append(cb, "    mov byte [rdi], 0\n");
+    buf_append(cb, "    mov rax, [rsp+16]\n");
+    buf_append(cb, "    mov rcx, [rsp+24]\n");
+    buf_append(cb, "    mov rdx, [rsp+32]\n");
+    buf_append(cb, "    mov [rax + rcx*8], rdx\n");
+    buf_append(cb, "    inc rcx\n");
+    buf_append(cb, "    mov [rsp+24], rcx\n");
+    buf_append(cb, ".ce_ov_next:\n");
+    buf_append(cb, "    inc r12\n");
+    buf_append(cb, "    jmp .ce_ov_loop\n");
+    buf_append(cb, ".ce_finish:\n");
+    buf_append(cb, "    mov rax, [rsp+16]\n");
+    buf_append(cb, "    mov rcx, [rsp+24]\n");
+    buf_append(cb, "    mov qword [rax + rcx*8], 0\n");
+    buf_append(cb, "    jmp .ce_ret\n");
+    buf_append(cb, ".ce_fail:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, ".ce_ret:\n");
+    buf_append(cb, "    add rsp, 48\n");
+    buf_append(cb, "    pop r15\n");
+    buf_append(cb, "    pop r14\n");
+    buf_append(cb, "    pop r13\n");
+    buf_append(cb, "    pop r12\n");
+    buf_append(cb, "    pop rbx\n");
+    buf_append(cb, "    ret\n");
+
+    /* SetEnvironmentVariableA(name=rdi, value=rsi)：NULL 删除，成功 1 失败 0 */
+    buf_append(cb, "SetEnvironmentVariableA:\n");
+    buf_append(cb, "    push rbx\n");
+    buf_append(cb, "    push r12\n");
+    buf_append(cb, "    push r13\n");
+    buf_append(cb, "    push r14\n");
+    buf_append(cb, "    push r15\n");
+    buf_append(cb, "    sub rsp, 16\n");
+    buf_append(cb, "    mov rbx, rdi\n");
+    buf_append(cb, "    mov r12, rsi\n");
+    buf_append(cb, "    test rbx, rbx\n");
+    buf_append(cb, "    jz .sev_fail\n");
+    buf_append(cb, "    xor r13d, r13d\n");
+    buf_append(cb, ".sev_nscan:\n");
+    buf_append(cb, "    mov al, [rbx + r13]\n");
+    buf_append(cb, "    test al, al\n");
+    buf_append(cb, "    jz .sev_nend\n");
+    buf_append(cb, "    cmp al, 61\n");
+    buf_append(cb, "    je .sev_fail\n");
+    buf_append(cb, "    inc r13\n");
+    buf_append(cb, "    cmp r13, 255\n");
+    buf_append(cb, "    ja .sev_fail\n");
+    buf_append(cb, "    jmp .sev_nscan\n");
+    buf_append(cb, ".sev_nend:\n");
+    buf_append(cb, "    test r13, r13\n");
+    buf_append(cb, "    jz .sev_fail\n");
+    buf_append(cb, "    test r12, r12\n");
+    buf_append(cb, "    jz .sev_lookup\n");
+    buf_append(cb, "    xor r14d, r14d\n");
+    buf_append(cb, ".sev_vscan:\n");
+    buf_append(cb, "    cmp byte [r12 + r14], 0\n");
+    buf_append(cb, "    je .sev_lookup\n");
+    buf_append(cb, "    inc r14\n");
+    buf_append(cb, "    cmp r14, 4095\n");
+    buf_append(cb, "    ja .sev_fail\n");
+    buf_append(cb, "    jmp .sev_vscan\n");
+    buf_append(cb, ".sev_lookup:\n");
+    buf_append(cb, "    mov rdi, rbx\n");
+    buf_append(cb, "    call __matum_env_slot_find\n");
+    buf_append(cb, "    mov r14, rax\n");
+    buf_append(cb, "    test r12, r12\n");
+    buf_append(cb, "    jz .sev_delete\n");
+    buf_append(cb, "    cmp r14, -1\n");
+    buf_append(cb, "    je .sev_new\n");
+    buf_append(cb, "    mov rdi, r12\n");
+    buf_append(cb, "    call __matum_env_dupz\n");
+    buf_append(cb, "    test rax, rax\n");
+    buf_append(cb, "    jz .sev_fail\n");
+    buf_append(cb, "    lea rdx, [rel __matum_env_vals]\n");
+    buf_append(cb, "    mov [rdx + r14*8], rax\n");
+    buf_append(cb, "    jmp .sev_ok\n");
+    buf_append(cb, ".sev_new:\n");
+    buf_append(cb, "    mov rax, [rel __matum_env_n]\n");
+    buf_append(cb, "    cmp rax, 32\n");
+    buf_append(cb, "    jae .sev_fail\n");
+    buf_append(cb, "    mov r14, rax\n");
+    buf_append(cb, "    mov rdi, r12\n");
+    buf_append(cb, "    call __matum_env_dupz\n");
+    buf_append(cb, "    test rax, rax\n");
+    buf_append(cb, "    jz .sev_fail\n");
+    buf_append(cb, "    mov [rsp+0], rax\n");
+    buf_append(cb, "    mov rdi, rbx\n");
+    buf_append(cb, "    call __matum_env_dupz\n");
+    buf_append(cb, "    test rax, rax\n");
+    buf_append(cb, "    jz .sev_fail\n");
+    buf_append(cb, "    lea rdx, [rel __matum_env_names]\n");
+    buf_append(cb, "    mov [rdx + r14*8], rax\n");
+    buf_append(cb, "    lea rdx, [rel __matum_env_vals]\n");
+    buf_append(cb, "    mov rcx, [rsp+0]\n");
+    buf_append(cb, "    mov [rdx + r14*8], rcx\n");
+    buf_append(cb, "    mov rax, [rel __matum_env_n]\n");
+    buf_append(cb, "    inc rax\n");
+    buf_append(cb, "    mov [rel __matum_env_n], rax\n");
+    buf_append(cb, "    jmp .sev_ok\n");
+    buf_append(cb, ".sev_delete:\n");
+    buf_append(cb, "    cmp r14, -1\n");
+    buf_append(cb, "    jne .sev_del_clear\n");
+    /* 删除未登记在覆写表中的名字（可能来自原始 envp）：新建墓碑槽以遮蔽继承项 */
+    buf_append(cb, "    mov rax, [rel __matum_env_n]\n");
+    buf_append(cb, "    cmp rax, 32\n");
+    buf_append(cb, "    jae .sev_fail\n");
+    buf_append(cb, "    mov r14, rax\n");
+    buf_append(cb, "    mov rdi, rbx\n");
+    buf_append(cb, "    call __matum_env_dupz\n");
+    buf_append(cb, "    test rax, rax\n");
+    buf_append(cb, "    jz .sev_fail\n");
+    buf_append(cb, "    lea rdx, [rel __matum_env_names]\n");
+    buf_append(cb, "    mov [rdx + r14*8], rax\n");
+    buf_append(cb, "    lea rdx, [rel __matum_env_vals]\n");
+    buf_append(cb, "    mov qword [rdx + r14*8], 0\n");
+    buf_append(cb, "    mov rax, [rel __matum_env_n]\n");
+    buf_append(cb, "    inc rax\n");
+    buf_append(cb, "    mov [rel __matum_env_n], rax\n");
+    buf_append(cb, "    jmp .sev_ok\n");
+    buf_append(cb, ".sev_del_clear:\n");
+    buf_append(cb, "    lea rdx, [rel __matum_env_vals]\n");
+    buf_append(cb, "    mov qword [rdx + r14*8], 0\n");
+    buf_append(cb, "    jmp .sev_ok\n");
+    buf_append(cb, ".sev_ok:\n");
+    buf_append(cb, "    mov eax, 1\n");
+    buf_append(cb, "    jmp .sev_ret\n");
+    buf_append(cb, ".sev_fail:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, ".sev_ret:\n");
+    buf_append(cb, "    add rsp, 16\n");
+    buf_append(cb, "    pop r15\n");
+    buf_append(cb, "    pop r14\n");
+    buf_append(cb, "    pop r13\n");
+    buf_append(cb, "    pop r12\n");
+    buf_append(cb, "    pop rbx\n");
+    buf_append(cb, "    ret\n");
+
+    /* GetEnvironmentVariableA(name=rdi, buf=rsi, size=edx)：先查覆写表，再回落 envp */
+    buf_append(cb, "GetEnvironmentVariableA:\n");
+    buf_append(cb, "    push rbx\n");
+    buf_append(cb, "    push r12\n");
+    buf_append(cb, "    sub rsp, 8\n");
+    buf_append(cb, "    mov r12d, edx\n");
+    buf_append(cb, "    mov rbx, rsi\n");
+    buf_append(cb, "    call __matum_env_get_override\n");
+    buf_append(cb, "    cmp rax, 0\n");
+    buf_append(cb, "    je .gev_fallback\n");
+    buf_append(cb, "    cmp rax, 1\n");
+    buf_append(cb, "    je .gev_zero\n");
+    buf_append(cb, "    mov r8, rax\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, ".gev_ov_cp:\n");
+    buf_append(cb, "    mov cl, [r8 + rax]\n");
+    buf_append(cb, "    test cl, cl\n");
+    buf_append(cb, "    jz .gev_ov_term\n");
+    buf_append(cb, "    lea r9d, [eax + 1]\n");
+    buf_append(cb, "    cmp r9d, r12d\n");
+    buf_append(cb, "    jae .gev_ov_term\n");
+    buf_append(cb, "    mov [rbx + rax], cl\n");
+    buf_append(cb, "    inc eax\n");
+    buf_append(cb, "    jmp .gev_ov_cp\n");
+    buf_append(cb, ".gev_ov_term:\n");
+    buf_append(cb, "    test r12d, r12d\n");
+    buf_append(cb, "    jz .gev_return\n");
+    buf_append(cb, "    mov byte [rbx + rax], 0\n");
+    buf_append(cb, "    jmp .gev_return\n");
+    buf_append(cb, ".gev_fallback:\n");
+    buf_append(cb, "    mov r8, [rel __matum_envp]\n");
+    buf_append(cb, "    test r8, r8\n");
+    buf_append(cb, "    jz .gev_zero\n");
+    buf_append(cb, ".gev_loop:\n");
+    buf_append(cb, "    mov r9, [r8]\n");
+    buf_append(cb, "    test r9, r9\n");
+    buf_append(cb, "    jz .gev_zero\n");
+    buf_append(cb, "    mov r10, rdi\n");
+    buf_append(cb, "    mov r11, r9\n");
+    buf_append(cb, ".gev_cmp:\n");
+    buf_append(cb, "    mov al, [r10]\n");
+    buf_append(cb, "    test al, al\n");
+    buf_append(cb, "    jz .gev_eq\n");
+    buf_append(cb, "    cmp al, [r11]\n");
+    buf_append(cb, "    jne .gev_next\n");
+    buf_append(cb, "    inc r10\n");
+    buf_append(cb, "    inc r11\n");
+    buf_append(cb, "    jmp .gev_cmp\n");
+    buf_append(cb, ".gev_eq:\n");
+    buf_append(cb, "    cmp byte [r11], 61\n");
+    buf_append(cb, "    jne .gev_next\n");
+    buf_append(cb, "    inc r11\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, ".gev_cp:\n");
+    buf_append(cb, "    mov cl, [r11 + rax]\n");
+    buf_append(cb, "    test cl, cl\n");
+    buf_append(cb, "    jz .gev_term\n");
+    buf_append(cb, "    lea r10d, [eax + 1]\n");
+    buf_append(cb, "    cmp r10d, r12d\n");
+    buf_append(cb, "    jae .gev_term\n");
+    buf_append(cb, "    mov [rbx + rax], cl\n");
+    buf_append(cb, "    inc eax\n");
+    buf_append(cb, "    jmp .gev_cp\n");
+    buf_append(cb, ".gev_term:\n");
+    buf_append(cb, "    test r12d, r12d\n");
+    buf_append(cb, "    jz .gev_return\n");
+    buf_append(cb, "    mov byte [rbx + rax], 0\n");
+    buf_append(cb, "    jmp .gev_return\n");
+    buf_append(cb, ".gev_next:\n");
+    buf_append(cb, "    add r8, 8\n");
+    buf_append(cb, "    jmp .gev_loop\n");
+    buf_append(cb, ".gev_zero:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, ".gev_return:\n");
+    buf_append(cb, "    add rsp, 8\n");
+    buf_append(cb, "    pop r12\n");
+    buf_append(cb, "    pop rbx\n");
+    buf_append(cb, "    ret\n");
+}
+
 static void gas_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf, int need_src_name) {
     (void)need_src_buf;
     (void)need_out_buf;
@@ -211,6 +636,7 @@ static void gas_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf, in
     buf_append(cb, "global WriteFile\n");
     buf_append(cb, "global CloseHandle\n");
     buf_append(cb, "global GetEnvironmentVariableA\n");
+    buf_append(cb, "global SetEnvironmentVariableA\n");
     buf_append(cb, "global CreateProcessA\n");
     buf_append(cb, "global WaitForSingleObject\n");
     buf_append(cb, "global GetExitCodeProcess\n");
@@ -223,6 +649,7 @@ static void gas_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf, in
     buf_append(cb, "global GetCurrentProcessId\n");
     buf_append(cb, "global Sleep\n");
     buf_append(cb, "global GetLastError\n");
+    buf_append(cb, "global GetTickCount\n");
     buf_append(cb, "global FindFirstFileA\n");
     buf_append(cb, "global FindNextFileA\n");
     buf_append(cb, "global FindClose\n");
@@ -444,60 +871,22 @@ static void gas_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf, in
     buf_append(cb, "    mov eax, 1\n");
     buf_append(cb, "    ret\n");
 
-    /* GetEnvironmentVariableA(name=rdi, buf=rsi, size=edx) */
-    buf_append(cb, "GetEnvironmentVariableA:\n");
-    buf_append(cb, "    mov r8, [rel __matum_envp]\n");
-    buf_append(cb, "    test r8, r8\n");
-    buf_append(cb, "    jz .gev_none\n");
-    buf_append(cb, ".gev_loop:\n");
-    buf_append(cb, "    mov r9, [r8]\n");
-    buf_append(cb, "    test r9, r9\n");
-    buf_append(cb, "    jz .gev_none\n");
-    buf_append(cb, "    mov r10, rdi\n");
-    buf_append(cb, "    mov r11, r9\n");
-    buf_append(cb, ".gev_cmp:\n");
-    buf_append(cb, "    mov al, [r10]\n");
-    buf_append(cb, "    test al, al\n");
-    buf_append(cb, "    jz .gev_eq\n");
-    buf_append(cb, "    cmp al, [r11]\n");
-    buf_append(cb, "    jne .gev_next\n");
-    buf_append(cb, "    inc r10\n");
-    buf_append(cb, "    inc r11\n");
-    buf_append(cb, "    jmp .gev_cmp\n");
-    buf_append(cb, ".gev_eq:\n");
-    buf_append(cb, "    cmp byte [r11], 61\n");
-    buf_append(cb, "    jne .gev_next\n");
-    buf_append(cb, "    inc r11\n");
-    buf_append(cb, "    xor eax, eax\n");
-    buf_append(cb, ".gev_cp:\n");
-    buf_append(cb, "    mov cl, [r11 + rax]\n");
-    buf_append(cb, "    test cl, cl\n");
-    buf_append(cb, "    jz .gev_term\n");
-    buf_append(cb, "    lea r10d, [eax + 1]\n");
-    buf_append(cb, "    cmp r10d, edx\n");
-    buf_append(cb, "    jae .gev_term\n");
-    buf_append(cb, "    mov [rsi + rax], cl\n");
-    buf_append(cb, "    inc eax\n");
-    buf_append(cb, "    jmp .gev_cp\n");
-    buf_append(cb, ".gev_term:\n");
-    buf_append(cb, "    test edx, edx\n");
-    buf_append(cb, "    jz .gev_ret\n");
-    buf_append(cb, "    mov byte [rsi + rax], 0\n");
-    buf_append(cb, ".gev_ret:\n");
-    buf_append(cb, "    ret\n");
-    buf_append(cb, ".gev_next:\n");
-    buf_append(cb, "    add r8, 8\n");
-    buf_append(cb, "    jmp .gev_loop\n");
-    buf_append(cb, ".gev_none:\n");
-    buf_append(cb, "    xor eax, eax\n");
-    buf_append(cb, "    ret\n");
+    /* 共享环境垫片（Get/SetEnvironmentVariableA + __matum_child_envp），见 gas_emit_env_shims */
+    gas_emit_env_shims(cb);
 
-    /* CreateProcessA(app=rdi, cmdline=rsi, ..., pi=[rsp+32]) via fork(57)+execve(59) /bin/sh -c */
+    /* CreateProcessA(app=rdi, cmdline=rsi, ..., pi=[rsp0+32]) via fork(57)+execve(59) /bin/sh -c */
     buf_append(cb, "CreateProcessA:\n");
     buf_append(cb, "    push rbx\n");
     buf_append(cb, "    push r12\n");
+    buf_append(cb, "    push r13\n");
     buf_append(cb, "    mov r12, rsi\n");
-    buf_append(cb, "    mov rbx, [rsp + 48]\n");
+    buf_append(cb, "    mov rbx, [rsp + 56]\n");
+    buf_append(cb, "    call __matum_child_envp\n");
+    buf_append(cb, "    test rax, rax\n");
+    buf_append(cb, "    jnz .cp_have_env\n");
+    buf_append(cb, "    mov rax, [rel __matum_envp]\n");
+    buf_append(cb, ".cp_have_env:\n");
+    buf_append(cb, "    mov r13, rax\n");
     buf_append(cb, "    mov eax, 57\n");
     buf_append(cb, "    syscall\n");
     buf_append(cb, "    test rax, rax\n");
@@ -509,6 +898,7 @@ static void gas_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf, in
     buf_append(cb, "    mov qword [rbx + 8], 0\n");
     buf_append(cb, ".cp_ok:\n");
     buf_append(cb, "    mov eax, 1\n");
+    buf_append(cb, "    pop r13\n");
     buf_append(cb, "    pop r12\n");
     buf_append(cb, "    pop rbx\n");
     buf_append(cb, "    ret\n");
@@ -522,7 +912,7 @@ static void gas_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf, in
     buf_append(cb, "    mov qword [rsp + 24], 0\n");
     buf_append(cb, "    lea rdi, [rel __sh_path]\n");
     buf_append(cb, "    mov rsi, rsp\n");
-    buf_append(cb, "    mov rdx, [rel __matum_envp]\n");
+    buf_append(cb, "    mov rdx, r13\n");
     buf_append(cb, "    mov eax, 59\n");
     buf_append(cb, "    syscall\n");
     buf_append(cb, "    mov edi, 127\n");
@@ -530,6 +920,7 @@ static void gas_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf, in
     buf_append(cb, "    syscall\n");
     buf_append(cb, ".cp_fail:\n");
     buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    pop r13\n");
     buf_append(cb, "    pop r12\n");
     buf_append(cb, "    pop rbx\n");
     buf_append(cb, "    ret\n");
@@ -589,8 +980,14 @@ static void gas_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf, in
     buf_append(cb, "    mov eax, 87\n");
     buf_append(cb, "    syscall\n");
     buf_append(cb, "    test rax, rax\n");
-    buf_append(cb, "    setns al\n");
-    buf_append(cb, "    movzx eax, al\n");
+    buf_append(cb, "    jns .ldfa_ok\n");
+    buf_append(cb, "    neg rax\n");
+    buf_append(cb, "    mov dword [rel __matum_last_error], eax\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".ldfa_ok:\n");
+    buf_append(cb, "    mov dword [rel __matum_last_error], 0\n");
+    buf_append(cb, "    mov eax, 1\n");
     buf_append(cb, "    ret\n");
 
     buf_append(cb, "CreateDirectoryA:\n");
@@ -598,16 +995,36 @@ static void gas_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf, in
     buf_append(cb, "    mov eax, 83\n");
     buf_append(cb, "    syscall\n");
     buf_append(cb, "    test rax, rax\n");
-    buf_append(cb, "    setns al\n");
-    buf_append(cb, "    movzx eax, al\n");
+    buf_append(cb, "    jns .lcda_ok\n");
+    buf_append(cb, "    neg rax\n");
+    buf_append(cb, "    cmp eax, 17\n");
+    buf_append(cb, "    jne .lcda_store\n");
+    buf_append(cb, "    mov eax, 183\n");
+    buf_append(cb, ".lcda_store:\n");
+    buf_append(cb, "    mov dword [rel __matum_last_error], eax\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".lcda_ok:\n");
+    buf_append(cb, "    mov dword [rel __matum_last_error], 0\n");
+    buf_append(cb, "    mov eax, 1\n");
     buf_append(cb, "    ret\n");
 
     buf_append(cb, "RemoveDirectoryA:\n");
     buf_append(cb, "    mov eax, 84\n");
     buf_append(cb, "    syscall\n");
     buf_append(cb, "    test rax, rax\n");
-    buf_append(cb, "    setns al\n");
-    buf_append(cb, "    movzx eax, al\n");
+    buf_append(cb, "    jns .lrda_ok\n");
+    buf_append(cb, "    neg rax\n");
+    buf_append(cb, "    cmp eax, 39\n");
+    buf_append(cb, "    jne .lrda_store\n");
+    buf_append(cb, "    mov eax, 145\n");
+    buf_append(cb, ".lrda_store:\n");
+    buf_append(cb, "    mov dword [rel __matum_last_error], eax\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".lrda_ok:\n");
+    buf_append(cb, "    mov dword [rel __matum_last_error], 0\n");
+    buf_append(cb, "    mov eax, 1\n");
     buf_append(cb, "    ret\n");
 
     buf_append(cb, "MoveFileA:\n");
@@ -624,8 +1041,6 @@ static void gas_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf, in
     buf_append(cb, "    ret\n");
 
     buf_append(cb, "CopyFileA:\n");
-    buf_append(cb, "Sleep:\n");
-    buf_append(cb, "GetLastError:\n");
     buf_append(cb, "FindNextFileA:\n");
     buf_append(cb, "FindClose:\n");
     buf_append(cb, "CreatePipe:\n");
@@ -635,6 +1050,55 @@ static void gas_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf, in
     buf_append(cb, "    ret\n");
     buf_append(cb, "FindFirstFileA:\n");
     buf_append(cb, "    mov rax, -1\n");
+    buf_append(cb, "    ret\n");
+
+    /* GetLastError：返回最近一次目录/文件垫片写入的 Win32 错误码 */
+    buf_append(cb, "GetLastError:\n");
+    buf_append(cb, "    mov eax, dword [rel __matum_last_error]\n");
+    buf_append(cb, "    ret\n");
+
+    /* Sleep(ms) via nanosleep(35)，timespec{tv_sec, tv_nsec} */
+    buf_append(cb, "Sleep:\n");
+    buf_append(cb, "    test edi, edi\n");
+    buf_append(cb, "    jz .lsl_done\n");
+    buf_append(cb, "    sub rsp, 16\n");
+    buf_append(cb, "    mov eax, edi\n");
+    buf_append(cb, "    xor edx, edx\n");
+    buf_append(cb, "    mov ecx, 1000\n");
+    buf_append(cb, "    div ecx\n");
+    buf_append(cb, "    mov [rsp], rax\n");
+    buf_append(cb, "    imul rdx, rdx, 1000000\n");
+    buf_append(cb, "    mov [rsp + 8], rdx\n");
+    buf_append(cb, "    mov rdi, rsp\n");
+    buf_append(cb, "    xor esi, esi\n");
+    buf_append(cb, "    mov eax, 35\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    add rsp, 16\n");
+    buf_append(cb, ".lsl_done:\n");
+    buf_append(cb, "    ret\n");
+
+    /* GetTickCount：gettimeofday(96) 换算毫秒低 32 位 */
+    buf_append(cb, "GetTickCount:\n");
+    buf_append(cb, "    sub rsp, 24\n");
+    buf_append(cb, "    mov rdi, rsp\n");
+    buf_append(cb, "    xor esi, esi\n");
+    buf_append(cb, "    mov eax, 96\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    test rax, rax\n");
+    buf_append(cb, "    js .lgt_fail\n");
+    buf_append(cb, "    mov rax, [rsp]\n");
+    buf_append(cb, "    imul rax, rax, 1000\n");
+    buf_append(cb, "    mov r8, rax\n");
+    buf_append(cb, "    mov rax, [rsp + 8]\n");
+    buf_append(cb, "    xor edx, edx\n");
+    buf_append(cb, "    mov ecx, 1000\n");
+    buf_append(cb, "    div rcx\n");
+    buf_append(cb, "    add rax, r8\n");
+    buf_append(cb, "    add rsp, 24\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".lgt_fail:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    add rsp, 24\n");
     buf_append(cb, "    ret\n");
 
     if (cb->buf && strstr(cb->buf, "call read_file_arg") != NULL) {
@@ -711,6 +1175,10 @@ static void gas_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf, in
     buf_append(cb, "__matum_argv: resq 1\n");
     buf_append(cb, "__matum_envp: resq 1\n");
     buf_append(cb, "__matum_last_exit: resd 1\n");
+    buf_append(cb, "__matum_last_error: resd 1\n");
+    buf_append(cb, "__matum_env_n: resq 1\n");
+    buf_append(cb, "__matum_env_names: resq 32\n");
+    buf_append(cb, "__matum_env_vals: resq 32\n");
     buf_append(cb, "__matum_cmdline_init: resb 1\n");
     buf_append(cb, "__matum_cmdline: resb 8192\n");
 }
@@ -871,15 +1339,19 @@ static void darwin_os_read(CodeBuf *cb) {
 static void darwin_code_header(CodeBuf *cb, char (*externs)[64], int count,
                                BackendNameFilter need_extern_decl) {
     gas_emit_externs(cb, externs, count, need_extern_decl, 0);
+    /* TC-0188 / MAC-08：CreateProcessA 的 Darwin 实现按需调用 libSystem _posix_spawn
+     * （未引用时不产生未定义引用，由链接参数 -l system 解析）。 */
+    buf_append(cb, "extern _posix_spawn\n");
     buf_append(cb, "section .text\n");
     buf_append(cb, "global _start\n");
     buf_append(cb, "global main\n\n");
     buf_append(cb, "_start:\n");
-    buf_append(cb, "    mov rcx, [rsp]\n");
-    buf_append(cb, "    mov [rel __matum_argc], rcx\n");
-    buf_append(cb, "    lea rax, [rsp + 8]\n");
-    buf_append(cb, "    mov [rel __matum_argv], rax\n");
-    buf_append(cb, "    lea rdx, [rax + rcx*8 + 8]\n");
+    /* Mach-O 经 LC_MAIN 由 dyld 以函数调用形式进入 _start：argc/argv/envp 在
+     * rdi/rsi/rdx（不是 Linux 内核入口的 [rsp] 栈布局）。实测本机 rsp 上是返回
+     * 地址，原按 [rsp] 读取会得到垃圾 argc/argv，导致使用命令行参数的产物在
+     * 入口即崩溃（TC-0188 实测发现）。 */
+    buf_append(cb, "    mov [rel __matum_argc], rdi\n");
+    buf_append(cb, "    mov [rel __matum_argv], rsi\n");
     buf_append(cb, "    mov [rel __matum_envp], rdx\n");
     /* Darwin 进程入口 rsp 为 16n+8（与 Linux 入口 16n 不同）：实测本机
      * 入口 rsp&15==8，直接 call main 会让 main 帧 rbp 偏 8 字节，SysV 的
@@ -920,6 +1392,7 @@ static void darwin_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf,
     buf_append(cb, "global WriteFile\n");
     buf_append(cb, "global CloseHandle\n");
     buf_append(cb, "global GetEnvironmentVariableA\n");
+    buf_append(cb, "global SetEnvironmentVariableA\n");
     buf_append(cb, "global CreateProcessA\n");
     buf_append(cb, "global WaitForSingleObject\n");
     buf_append(cb, "global GetExitCodeProcess\n");
@@ -932,6 +1405,7 @@ static void darwin_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf,
     buf_append(cb, "global GetCurrentProcessId\n");
     buf_append(cb, "global Sleep\n");
     buf_append(cb, "global GetLastError\n");
+    buf_append(cb, "global GetTickCount\n");
     buf_append(cb, "global FindFirstFileA\n");
     buf_append(cb, "global FindNextFileA\n");
     buf_append(cb, "global FindClose\n");
@@ -1162,59 +1636,62 @@ static void darwin_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf,
     buf_append(cb, "    mov eax, 1\n");
     buf_append(cb, "    ret\n");
 
-    /* GetEnvironmentVariableA(name=rdi, buf=rsi, size=edx)：纯用户态扫描 envp */
-    buf_append(cb, "GetEnvironmentVariableA:\n");
-    buf_append(cb, "    mov r8, [rel __matum_envp]\n");
-    buf_append(cb, "    test r8, r8\n");
-    buf_append(cb, "    jz .dgev_none\n");
-    buf_append(cb, ".dgev_loop:\n");
-    buf_append(cb, "    mov r9, [r8]\n");
-    buf_append(cb, "    test r9, r9\n");
-    buf_append(cb, "    jz .dgev_none\n");
-    buf_append(cb, "    mov r10, rdi\n");
-    buf_append(cb, "    mov r11, r9\n");
-    buf_append(cb, ".dgev_cmp:\n");
-    buf_append(cb, "    mov al, [r10]\n");
-    buf_append(cb, "    test al, al\n");
-    buf_append(cb, "    jz .dgev_eq\n");
-    buf_append(cb, "    cmp al, [r11]\n");
-    buf_append(cb, "    jne .dgev_next\n");
-    buf_append(cb, "    inc r10\n");
-    buf_append(cb, "    inc r11\n");
-    buf_append(cb, "    jmp .dgev_cmp\n");
-    buf_append(cb, ".dgev_eq:\n");
-    buf_append(cb, "    cmp byte [r11], 61\n");
-    buf_append(cb, "    jne .dgev_next\n");
-    buf_append(cb, "    inc r11\n");
-    buf_append(cb, "    xor eax, eax\n");
-    buf_append(cb, ".dgev_cp:\n");
-    buf_append(cb, "    mov cl, [r11 + rax]\n");
-    buf_append(cb, "    test cl, cl\n");
-    buf_append(cb, "    jz .dgev_term\n");
-    buf_append(cb, "    lea r10d, [eax + 1]\n");
-    buf_append(cb, "    cmp r10d, edx\n");
-    buf_append(cb, "    jae .dgev_term\n");
-    buf_append(cb, "    mov [rsi + rax], cl\n");
-    buf_append(cb, "    inc eax\n");
-    buf_append(cb, "    jmp .dgev_cp\n");
-    buf_append(cb, ".dgev_term:\n");
-    buf_append(cb, "    test edx, edx\n");
-    buf_append(cb, "    jz .dgev_ret\n");
-    buf_append(cb, "    mov byte [rsi + rax], 0\n");
-    buf_append(cb, ".dgev_ret:\n");
-    buf_append(cb, "    ret\n");
-    buf_append(cb, ".dgev_next:\n");
-    buf_append(cb, "    add r8, 8\n");
-    buf_append(cb, "    jmp .dgev_loop\n");
-    buf_append(cb, ".dgev_none:\n");
-    buf_append(cb, "    xor eax, eax\n");
-    buf_append(cb, "    ret\n");
+    /* 共享环境垫片（Get/SetEnvironmentVariableA + __matum_child_envp），见 gas_emit_env_shims */
+    gas_emit_env_shims(cb);
 
-    /* CreateProcessA：MAC-08 再落地 Darwin 进程创建（raw fork(2) 实测 ENOSYS，
-     * raw posix_spawn(244) 与 libc 签名不一致）；此前如实返回失败（0）。 */
-    buf_append(cb, "CreateProcessA:\n");
-    buf_append(cb, "    xor eax, eax\n");
-    buf_append(cb, "    ret\n");
+    /* CreateProcessA：仅当本单元出现 call CreateProcessA 时发射 libSystem _posix_spawn 实现
+     * （raw fork(2) 实测 ENOSYS，raw posix_spawn(244) 与 libc 签名不一致）；否则保持静态
+     * 失败桩，使不使用进程创建的 macOS 产物仍为静态 Mach-O。 */
+    if (cb->buf && strstr(cb->buf, "call CreateProcessA") != NULL) {
+        buf_append(cb, "CreateProcessA:\n");
+        buf_append(cb, "    push rbx\n");
+        buf_append(cb, "    push r12\n");
+        buf_append(cb, "    push r13\n");
+        buf_append(cb, "    sub rsp, 48\n");
+        buf_append(cb, "    mov r12, rsi\n");
+        buf_append(cb, "    mov r13, [rsp + 104]\n");
+        buf_append(cb, "    call __matum_child_envp\n");
+        buf_append(cb, "    test rax, rax\n");
+        buf_append(cb, "    jnz .dcp_have_env\n");
+        buf_append(cb, "    mov rax, [rel __matum_envp]\n");
+        buf_append(cb, ".dcp_have_env:\n");
+        buf_append(cb, "    mov rbx, rax\n");
+        buf_append(cb, "    lea rax, [rel __sh_path]\n");
+        buf_append(cb, "    mov [rsp], rax\n");
+        buf_append(cb, "    lea rax, [rel __sh_flag]\n");
+        buf_append(cb, "    mov [rsp + 8], rax\n");
+        buf_append(cb, "    mov [rsp + 16], r12\n");
+        buf_append(cb, "    mov qword [rsp + 24], 0\n");
+        buf_append(cb, "    lea rdi, [rsp + 32]\n");
+        buf_append(cb, "    lea rsi, [rel __sh_path]\n");
+        buf_append(cb, "    xor edx, edx\n");
+        buf_append(cb, "    xor ecx, ecx\n");
+        buf_append(cb, "    mov r8, rsp\n");
+        buf_append(cb, "    mov r9, rbx\n");
+        buf_append(cb, "    call _posix_spawn\n");
+        buf_append(cb, "    test eax, eax\n");
+        buf_append(cb, "    jnz .dcp_fail\n");
+        buf_append(cb, "    test r13, r13\n");
+        buf_append(cb, "    jz .dcp_ok\n");
+        buf_append(cb, "    mov rdx, [rsp + 32]\n");
+        buf_append(cb, "    mov [r13], rdx\n");
+        buf_append(cb, "    mov qword [r13 + 8], 0\n");
+        buf_append(cb, ".dcp_ok:\n");
+        buf_append(cb, "    mov eax, 1\n");
+        buf_append(cb, "    jmp .dcp_ret\n");
+        buf_append(cb, ".dcp_fail:\n");
+        buf_append(cb, "    xor eax, eax\n");
+        buf_append(cb, ".dcp_ret:\n");
+        buf_append(cb, "    add rsp, 48\n");
+        buf_append(cb, "    pop r13\n");
+        buf_append(cb, "    pop r12\n");
+        buf_append(cb, "    pop rbx\n");
+        buf_append(cb, "    ret\n");
+    } else {
+        buf_append(cb, "CreateProcessA:\n");
+        buf_append(cb, "    xor eax, eax\n");
+        buf_append(cb, "    ret\n");
+    }
 
     /* WaitForSingleObject(pid=rdi, ms=esi) via wait4(7) */
     buf_append(cb, "WaitForSingleObject:\n");
@@ -1266,37 +1743,52 @@ static void darwin_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf,
     buf_append(cb, "    add rsp, 160\n");
     buf_append(cb, "    ret\n");
 
-    /* DeleteFileA(unlink 10) */
+    /* DeleteFileA(unlink 10)，失败记录 errno 到 __matum_last_error */
     buf_append(cb, "DeleteFileA:\n");
     buf_append(cb, "    mov eax, 0x200000A\n");
     buf_append(cb, "    syscall\n");
     buf_append(cb, "    jnc .ddfa_ok\n");
+    buf_append(cb, "    mov dword [rel __matum_last_error], eax\n");
     buf_append(cb, "    xor eax, eax\n");
     buf_append(cb, "    ret\n");
     buf_append(cb, ".ddfa_ok:\n");
+    buf_append(cb, "    mov dword [rel __matum_last_error], 0\n");
     buf_append(cb, "    mov eax, 1\n");
     buf_append(cb, "    ret\n");
 
-    /* CreateDirectoryA(path=rdi, mode=esi ignored) -> mkdir(path, 0755) */
+    /* CreateDirectoryA(path=rdi, mode=esi ignored) -> mkdir(path, 0755)；
+     * EEXIST(17) 映射为 Win32 ERROR_ALREADY_EXISTS(183)。 */
     buf_append(cb, "CreateDirectoryA:\n");
     buf_append(cb, "    mov esi, 0x1ED\n");
     buf_append(cb, "    mov eax, 0x2000088\n");
     buf_append(cb, "    syscall\n");
     buf_append(cb, "    jnc .dcda_ok\n");
+    buf_append(cb, "    cmp eax, 17\n");
+    buf_append(cb, "    jne .dcda_store\n");
+    buf_append(cb, "    mov eax, 183\n");
+    buf_append(cb, ".dcda_store:\n");
+    buf_append(cb, "    mov dword [rel __matum_last_error], eax\n");
     buf_append(cb, "    xor eax, eax\n");
     buf_append(cb, "    ret\n");
     buf_append(cb, ".dcda_ok:\n");
+    buf_append(cb, "    mov dword [rel __matum_last_error], 0\n");
     buf_append(cb, "    mov eax, 1\n");
     buf_append(cb, "    ret\n");
 
-    /* RemoveDirectoryA(rmdir 137) */
+    /* RemoveDirectoryA(rmdir 137)；ENOTEMPTY(66) 映射为 Win32 ERROR_DIR_NOT_EMPTY(145)。 */
     buf_append(cb, "RemoveDirectoryA:\n");
     buf_append(cb, "    mov eax, 0x2000089\n");
     buf_append(cb, "    syscall\n");
     buf_append(cb, "    jnc .drda_ok\n");
+    buf_append(cb, "    cmp eax, 66\n");
+    buf_append(cb, "    jne .drda_store\n");
+    buf_append(cb, "    mov eax, 145\n");
+    buf_append(cb, ".drda_store:\n");
+    buf_append(cb, "    mov dword [rel __matum_last_error], eax\n");
     buf_append(cb, "    xor eax, eax\n");
     buf_append(cb, "    ret\n");
     buf_append(cb, ".drda_ok:\n");
+    buf_append(cb, "    mov dword [rel __matum_last_error], 0\n");
     buf_append(cb, "    mov eax, 1\n");
     buf_append(cb, "    ret\n");
 
@@ -1318,8 +1810,6 @@ static void darwin_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf,
     buf_append(cb, "    ret\n");
 
     buf_append(cb, "CopyFileA:\n");
-    buf_append(cb, "Sleep:\n");
-    buf_append(cb, "GetLastError:\n");
     buf_append(cb, "FindNextFileA:\n");
     buf_append(cb, "FindClose:\n");
     buf_append(cb, "CreatePipe:\n");
@@ -1329,6 +1819,58 @@ static void darwin_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf,
     buf_append(cb, "    ret\n");
     buf_append(cb, "FindFirstFileA:\n");
     buf_append(cb, "    mov rax, -1\n");
+    buf_append(cb, "    ret\n");
+
+    /* GetLastError：返回最近一次目录/文件垫片写入的 Win32 错误码 */
+    buf_append(cb, "GetLastError:\n");
+    buf_append(cb, "    mov eax, dword [rel __matum_last_error]\n");
+    buf_append(cb, "    ret\n");
+
+    /* Sleep(ms) via select(93, 0, 0, 0, &timeval)（Darwin timeval{tv_sec, tv_usec}） */
+    buf_append(cb, "Sleep:\n");
+    buf_append(cb, "    test edi, edi\n");
+    buf_append(cb, "    jz .dsl_done\n");
+    buf_append(cb, "    sub rsp, 16\n");
+    buf_append(cb, "    mov eax, edi\n");
+    buf_append(cb, "    xor edx, edx\n");
+    buf_append(cb, "    mov ecx, 1000\n");
+    buf_append(cb, "    div ecx\n");
+    buf_append(cb, "    mov [rsp], rax\n");
+    buf_append(cb, "    imul edx, edx, 1000\n");
+    buf_append(cb, "    mov [rsp + 8], rdx\n");
+    buf_append(cb, "    xor edi, edi\n");
+    buf_append(cb, "    xor esi, esi\n");
+    buf_append(cb, "    xor edx, edx\n");
+    buf_append(cb, "    xor r10d, r10d\n");
+    buf_append(cb, "    mov r8, rsp\n");
+    buf_append(cb, "    mov eax, 0x200005D\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    add rsp, 16\n");
+    buf_append(cb, ".dsl_done:\n");
+    buf_append(cb, "    ret\n");
+
+    /* GetTickCount：gettimeofday(116) 换算毫秒低 32 位 */
+    buf_append(cb, "GetTickCount:\n");
+    buf_append(cb, "    sub rsp, 24\n");
+    buf_append(cb, "    mov rdi, rsp\n");
+    buf_append(cb, "    xor esi, esi\n");
+    buf_append(cb, "    mov eax, 0x2000074\n");
+    buf_append(cb, "    syscall\n");
+    buf_append(cb, "    jc .dgt_fail\n");
+    buf_append(cb, "    mov rax, [rsp]\n");
+    buf_append(cb, "    imul rax, rax, 1000\n");
+    buf_append(cb, "    mov r8, rax\n");
+    buf_append(cb, "    mov ecx, [rsp + 8]\n");
+    buf_append(cb, "    mov rax, rcx\n");
+    buf_append(cb, "    xor edx, edx\n");
+    buf_append(cb, "    mov ecx, 1000\n");
+    buf_append(cb, "    div rcx\n");
+    buf_append(cb, "    add rax, r8\n");
+    buf_append(cb, "    add rsp, 24\n");
+    buf_append(cb, "    ret\n");
+    buf_append(cb, ".dgt_fail:\n");
+    buf_append(cb, "    xor eax, eax\n");
+    buf_append(cb, "    add rsp, 24\n");
     buf_append(cb, "    ret\n");
 
     if (cb->buf && strstr(cb->buf, "call read_file_arg") != NULL) {
@@ -1406,6 +1948,10 @@ static void darwin_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf,
     buf_append(cb, "__matum_argv: resq 1\n");
     buf_append(cb, "__matum_envp: resq 1\n");
     buf_append(cb, "__matum_last_exit: resd 1\n");
+    buf_append(cb, "__matum_last_error: resd 1\n");
+    buf_append(cb, "__matum_env_n: resq 1\n");
+    buf_append(cb, "__matum_env_names: resq 32\n");
+    buf_append(cb, "__matum_env_vals: resq 32\n");
     buf_append(cb, "__matum_cmdline_init: resb 1\n");
     buf_append(cb, "__matum_cmdline: resb 8192\n");
 }

@@ -1324,13 +1324,23 @@
 - **状态**：`Open`（待 MAC-03/04 夹具平台化）
 - **关联**：`TC-0187`、`TC-0170`、`TC-0171`、`BUG-068`、`BUG-069`、`tests/defer/test.py`、`tests/stack_phase/test.py`
 
+### BUG-077 POSIX 侧剩余 Win32 兼容垫片仍为空桩（`FindFirstFileA` 等 7 个符号）
+
+- **发现时间**：2026-12-28T02:10:00+08:00（TC-0188 / MAC-08 补齐环境/进程/目录垫片后核对 `compiler/src/*.mtm` 全部 `extern function` 与两端 trailer）
+- **位置**：`src/backend/backend_gas.c` 的 Linux `gas_file_trailer` 与 Darwin `darwin_file_trailer` 末尾垫片区：`FindFirstFileA` 返回 `-1`；`FindNextFileA`/`FindClose`/`CreatePipe`/`SetHandleInformation`/`TerminateProcess`/`CopyFileA` 返回 `0`
+- **现象**：`compiler/src/main.mtm` 的 `cleanup_tmp_work_dir` 依赖 `FindFirstFileA`/`FindNextFileA`/`DeleteFileA`/`RemoveDirectoryA` 遍历删除临时目录内容；POSIX 下 `FindFirstFileA` 恒返回 `-1`，清理循环无法枚举目录内文件，只能重试若干次后退出（`TC-0188` 实测 `matumc --manifest compiler/matum.toml` 仍能构建并运行 `HelloWorld`，但临时目录清理不完整）；依赖目录枚举（`FindFirstFileA/FindNextFileA/FindClose`）或管道（`CreatePipe`/`SetHandleInformation`）的 Win32 API 调用方在 macOS/Linux 行为缺失；`CopyFileA`/`TerminateProcess` 恒返回 0。
+- **判定**：实现缺口（超出 `TC-0188`「编译→运行」最小闭包的垫片，任务卡明确留待后续切片并登记）；`TC-0188` 白名单与「逐符号补并各补 1 条断言」策略下不在本卡顺手扩展，按红线 4 记账。
+- **建议修法**：按符号逐个补最小语义并各补 1 条断言（沿用 `shim_env_roundtrip` 的临时 `.mtm` 编译运行模式）：`FindFirstFileA/FindNextFileA/FindClose` 需在 Darwin `getdirentries64`/`open` 或 `fdopendir` 语义与 `WIN32_FIND_DATAA` 布局间做映射；`CreatePipe`/`SetHandleInformation` 用 `pipe(2)`（Darwin/Linux raw syscall 号分别核对 SDK `sys/syscall.h` 与 Linux x86_64 表）或用户态缓冲实现；`TerminateProcess` 用 `kill`；`CopyFileA` 用读写循环 + `unlink`/`chmod`。
+- **状态**：`Open`（待后续垫片切片；RISK-29）
+- **关联**：`TC-0188`、`RISK-29`、`compiler/src/main.mtm`、`src/backend/backend_gas.c`
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-076 |
+| `Open` | BUG-076、BUG-077 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

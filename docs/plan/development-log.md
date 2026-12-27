@@ -1,10 +1,10 @@
 ---
 title: Matum 历史实测与演进归档日志
 doc_id: DEV-LOG
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-28
 source_of_truth: false
 ---
 
@@ -23,6 +23,10 @@ source_of_truth: false
 
 （归档自 `status.md`，原定稿于 2026-12-27；版本快照）
 
+- **TC-0178 / ADR-0053 S2 收口**（2026-12-27，C11 `extern "<abi>"` 显式调用约定）：C11（`src/ast.{h,c}`、`src/parser.c`、`src/module.c`、`src/codegen.c`、`src/ir/{ir.h,irgen.h,irgen.c}`、`src/backend/{backend.h,backend.c,backend_masm.c,backend_gas.c,backend_8086.c,x64_ir.c}`）落地`extern "C"|"win64"|"sysv64"|"efiapi"` 声明/定义、带标签定义源名导出、非默认 ABI 取址拒绝、冲突 ABI 诊断、8086-rom 拒绝与 `BackendAbi`（`backend_abi_win64`/`backend_abi_sysv`）方言/调用约定两维拆分；跨 ABI 直接调用点 Win64→SysV 保存/恢复 `RDI`/`RSI`/`XMM6`–`XMM15`，SysV→Win64 由 Win64 路径分配影子空间；`tests/abi/test.py` 扩展至 43 条（S2 11 正例 + 8 负例 + Linux 互操作夹具 1 条；L2 下 S2 用例显式 `[SKIP]` 不计数）。红阶段 C11 **24/43（19 失败）**、L2 **24/24**（S2 跳过）；绿阶段 C11 **43/43 PASS**、L2 **24/24 PASS**；`python tools/verify.py` → **`VERIFY OK`**（C11 全量 **797/797 PASS, 0 Failed**，Wall 83.1s）；`tests/basics/HelloWorld.mtm` `-S` 输出改动前后 SHA-256 一致 `F7EB4BF22A93622F9A64B03504360C773B03FE816DC8CCBB3E865C2DE400B116`；**未验证面**：`extern_abi/linux_interop_fixture`（`tests/abi/linux_fixtures/` 与 GCC 互操作）在 Windows 宿主跳过，待 Linux 宿主复验；L2 自举前端尚未同步 `extern "<abi>"`（属 S3 另卡），`tests/abi/` L2 仅原 24 条。
+
+（归档自 `status.md`，原定稿于 2026-12-27；版本快照）
+
 **TC-0177 / ADR-0053 S1 收口**（2026-12-27，`#[export_name]` 与 `#[section]` 双前端同步）：C11（`src/ast.{h,c}`、`src/parser.c`、`src/module.c`、`src/ir/{ir.h,ir.c,irgen.c}`、`src/backend/{backend.h,backend_masm.c,backend_gas.c,backend_8086.c,x64_ir.c}`）与 L2（`compiler/src/{ast,parser,codegen_x64,main}.mtm`）双前端锁步落地 `#[export_name("SYM")]`（绕过模块前缀与方言 mangle 并始终公开导出）与 `#[section("NAME")]`（按代码/已初始化数据/BSS 发射 Tatum `section NAME(...)` 并在默认节与自定义节间无副作用切换），语义阶段完成名称形状/默认节/内部点号/重复属性/错挂目标/`private`/`package` 冲突/节用途混用/重复导出符号（同模块与跨模块）及 8086-rom 拒绝诊断。新增 `tests/abi/`（24 条：7 正例 + 17 负例）：红阶段 C11 **0/24**、L2 **0/24**；绿阶段 C11 **24/24 PASS**、L2 **24/24 PASS**；抽样对照 `tests/basics/HelloWorld.mtm` `-S` 输出 SHA-256 改动前后逐字节一致（C11 `F7EB4BF22A93622F9A64B03504360C773B03FE816DC8CCBB3E865C2DE400B116`、L2 `2AB339DAD1C2B410967059D6053F37FDAB4A584E455898CE267E27FEC2A0555A`）；`python tools/bootstrap.py --mode l2 --no-build` **12 模块固定点一致**（`l2_stage2.exe == l2_stage3.exe` SHA-256 `07FFE74BD23A74E16FF080850612671763B1DA975869475788F5294FF6FBCB67`）；`python tools/verify.py --bootstrap` → **`VERIFY OK`**（46 套件，C11 **778/778 PASS, 0 Failed**，Wall 90.8s；L2 **586/586 PASS, 0 Failed**，Wall 96.2s）。
 
 （归档自 `status.md`，原定稿于 2026-12-27；版本快照）
@@ -34,6 +38,14 @@ source_of_truth: false
 **TC-0175 / BUG-072 收口**（2026-12-27，`tests/compiler_pkg 两处固定点比对空断言`）：`tests/compiler_pkg/test.ps1` 新增 `Test-FixedPointExe`（先 `Test-Path` 两份可执行文件，缺失即失败；再取 SHA-256，任一为空即失败；不等即失败，失败消息带两份哈希），`self_compile_fixed_point` 与 `manifest_self_build` 两处改用该函数，移除对已不存在 `<exe>_<i>.asm` 的哈希循环与对应清理循环，保留 stage3 编译并运行 `HelloWorld` 的步骤。失败注入（抽取脚本内真实函数执行）：同文件 → `Ok=true`；`build/matumc.exe` vs `bootstrap/l2_stage3.exe` → `Ok=false`（`fixed-point exe mismatch`）；缺失路径 → `Ok=false`（`fixed-point exe missing`）。绿：`python tools/test.py -c compiler_pkg` **20/20 PASS**（Wall 77.0s）；`python tools/verify.py --bootstrap` → `VERIFY OK`。
 
 （归档自 `status.md`，原定稿于 2026-12-27；版本快照）
+
+（归档自 `status.md`，原定稿于 2026-12-27；版本快照）
+
+- **TC-0174 / BUG-071 收口**（2026-12-27，`中间汇编由平台层统一管理，ADR-0052`）：`src/platform/platform.h` 新增 `PlatformBuildKind`（`PLAT_BUILD_EXE` / `PLAT_BUILD_OBJ` / `PLAT_BUILD_OBJ_WIN64` / `PLAT_BUILD_KEX` / `PLAT_BUILD_ROM_BIN`）与 `platform_build_from_asm`；Windows `win_masm.c` 抽出 `run_assemble_link`（工作目录内汇编+链接）并实现 `masm_build_from_asm`（汇编文本写进输出目录下 `.matum_masm_<pid>_<tick>\unit_0.asm`，所有退出路径 `remove_work_dir`），`platform_win.c` 分派 ROM；`rom8086.c` 新增 `rom8086_build_from_asm`（文本落输出镜像旁 `.matum-<pid>-<tick>.asm`，成败都删除）；Linux `linux_asm.c` / `platform_linux.c` 同步实现（临时文件 `/tmp/matum_<pid>_0.s`，未在本机实跑）；`src/main.c` 只在 `-S` 且未给 `-c` 时派生默认 `.asm`，显式 `-c` 仍走文件接口并保留产物，其余模式把汇编文本交平台层——默认编译（不带 `-o`）与 `-o` 到别处都不再在源文件旁留下 `<输入>.asm`。测试：`tests/l2_tmp_isolation/test.py` 新增 7 条（`single_no_asm_beside_source`、`failed_build_no_asm_left`、`default_build_no_asm_left`、`explicit_S_default_asm_preserved`、`freestanding_no_asm_left`、`rom8086_no_asm_left`、`kex_no_asm_left`），红阶段 C11 **6/11**（5 条失败：源目录多出 `<名>.asm`）、L2 **6/6**（后 5 条为 C11 专属并跳过）；绿阶段 C11 **11/11 PASS**、L2 **6/6 PASS**。`tests/rom8086/test.py` 的 `compile_rom` 改为显式 `-c <asm> -o <bin>`（用户确认扩白名单；原断言全部保留），`rom8086` **16/16 PASS**。一次 C11 全量前后对比 `tests/`（不含 `_test_tmp`）`.asm` 集合：**183 → 183，新增 0**；C11 全量 **754/754 PASS, 0 Failed**（Wall 128.3s）；L2 全量 **560/560 PASS, 0 Failed**（Wall 78.8s）。另实测（未入库）链接失败路径（输出路径被目录占用）工作目录被清干净、`--object-format=win64` / `--user-program` 默认产出 `.obj` 且源目录不变。新登记 `BUG-073`（`Open`）：L2 驱动在 `--target=x64-freestanding` 与 `--target=8086-rom` 的 `-o` 模式下仍把过渡 `.asm` 写在输入源文件旁（与 ADR-0052 决策 5「两前端一致」不符，待开卡）。
+
+（归档自 `status.md`，原定稿于 2026-12-27；版本快照）
+
+- **TC-0173 / BUG-070 收口**（2026-12-27，`C11 manifest 多单元包的跨单元 #[panic_handler]`）：`src/module.c` 的 `clone_extern_from_func` 在为其它单元可见函数生成 extern 签名声明时补拷 `is_panic_handler` 与 `is_unsafe`（后者不可省：导入单元会对该克隆做 `unsafe` 校验）。新增 `tests/panic/pkg_handler/`（manifest 双模块包，处理器在非入口单元）与自定义检查 `panic/pkg_handler`；改前 C11 **15/16**（`panic/pkg_handler` 失败：实际输出 `go` / `panic: pkg`，回落到 hosted 默认行为）、L2 **15/15**；改后 C11 **16/16**、L2 **15/15**。L2 前端未改动。收口门禁：`python tools/verify.py --bootstrap` 退出码 0，`VERIFY OK`；C11 全量 **747/747 PASS, 0 Failed**（Wall 87.0s）；L2 全量 **558/558 PASS, 0 Failed**（Wall 78.1s）。
 
 **TC-0172 / ADR-0051 收口**（2026-12-27，`panic` 内建与 `#[panic_handler]`）：C11（`src/ast.h`、`src/ast.c`、`src/parser.c`、`src/ir/ir.h`、`src/ir/irgen.c`、`src/backend/x64_ir.c`、`src/backend/backend_8086.c`）与 L2（`compiler/src/ast.mtm`、`parser.mtm`、`codegen_x64.mtm`、`main.mtm`）双前端锁步落地 `#[panic_handler]` 属性（独立 AST 字段、按函数符号归并的唯一性与签名校验）与 `panic(msg: String)` 内建（新增平台无关内建 `IRI_PANIC_DEFAULT` / `IRI_TRAP`：hosted 默认向 stderr 打印 `panic: <msg>` 并以退出码 101 终止，用户处理器优先，freestanding 缺处理器诊断，8086-rom 拒绝，Atalanta 静态用户程序以 `sys_exit(101)` 终止）。新增 `tests/panic/`（运行器原生 12 条 + 自定义检查 3 条）：红阶段 C11 **0/11**、L2 **0/11**；绿阶段 C11 **15/15**、L2 **14/14**（`--user-program` 为 C11 驱动选项，L2 不参与该条）。`python tools/bootstrap.py --mode l2` **12 模块二进制固定点一致**（`l2_stage2.exe == l2_stage3.exe`）；C11 全量 **746/746 PASS, 0 Failed**（Wall 85.9s）；L2 全量 **557/557 PASS, 0 Failed**（Wall 93.3s）；`python tools/verify.py --bootstrap` 退出码 0，`VERIFY OK`。新登记 `BUG-070`（`Open`）：C11 manifest 多单元包路径下跨单元的 `#[panic_handler]` 对其它单元不可见（`src/module.c` 的 `clone_extern_from_func` 不携带属性），同形程序 L2 行为正确。收口时另登记 `BUG-071`（`Open`，非本卡引入）：C11 驱动 `-o` 模式把汇编产物写在输入源文件旁，测试套件目录持续累积被忽略的 `.asm`。
 

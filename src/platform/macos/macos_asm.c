@@ -95,7 +95,7 @@ int macos_assemble_link_many(const char **asm_files, int asm_count, const char *
         return 1;
 
     char obj_paths[MACOS_ASM_MAX_OBJS][MACOS_TMP_PATH_MAX];
-    char *link_argv[MACOS_ASM_MAX_OBJS + 6];
+    char *link_argv[MACOS_ASM_MAX_OBJS + 8];
     int count = asm_count < MACOS_ASM_MAX_OBJS ? asm_count : MACOS_ASM_MAX_OBJS;
     int assembled = 0;
     int rc = 0;
@@ -122,6 +122,10 @@ int macos_assemble_link_many(const char **asm_files, int asm_count, const char *
         link_argv[k++] = "_start";
         link_argv[k++] = "-o";
         link_argv[k++] = (char *)exe_name;
+        /* TC-0188 / MAC-08：按需解析 libSystem 动态符号（_posix_spawn）；对无动态导入的
+         * 静态 Mach-O 产物逐字节无影响（探针实测 sha256 相同）。 */
+        link_argv[k++] = "-l";
+        link_argv[k++] = "system";
         for (int i = 0; i < assembled; i++)
             link_argv[k++] = obj_paths[i];
         link_argv[k] = NULL;
