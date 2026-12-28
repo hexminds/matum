@@ -13,7 +13,8 @@ if not COMPILER:
 # 双前端约定差异（I-05 / ADR-0024 决策 4）：自举前端（bootstrap/l2_stage3.exe）
 # 不实现 --ir 转储，且 -S 输出路径与符号命名约定和 C11 前端不同。IS_L2 用于在
 # 直跑 l2_stage3.exe 时跳过 C11 专属用例或适配其 CLI。
-L2_COMPILER = os.path.join(root, "bootstrap", "l2_stage3.exe")
+L2_COMPILER = os.path.join(root, "bootstrap", "l2_stage3.exe") if sys.platform == "win32" \
+    else os.path.join(root, "bootstrap", "l2_s3", "l2_stage3")
 # Windows 盘符大小写不敏感：os.path.abspath 不会归一化盘符大小写，
 # 需用 os.path.normcase 后再比较，否则 env 的小写 c: 与 __file__ 的大写 C:
 # 会被误判为不同路径，导致 IS_L2 与 L2 段条件判定错误。

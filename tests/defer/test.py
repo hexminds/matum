@@ -1,4 +1,5 @@
 """tests/defer/test.py — migrated from tests/defer/test.ps1 (TC-0181)."""
+import os
 import sys
 from pathlib import Path
 
@@ -34,7 +35,12 @@ def _host_stack_align_case():
     夹具原文保持 Win64 形态；非 Win64 宿主把探针存储指令的寄存器替换为
     `arg_regs_int[0]`，生成同文副本到 tests/_test_tmp/defer/ 后运行；
     用例名与 ExpectOutput 不变。"""
-    arg0 = tr.get_host_caps()["arg_regs_int"][0]
+    # TC-0201 / BUG-083：L2 前端沿用 ADR-0053 决策 11 的 Win64 默认 ABI（rcx），
+    # 即使 macOS 宿主的 C11 默认 ABI 为 SysV（rdi）；按编译器而非宿主判定探针寄存器。
+    compiler = os.environ.get("MATUM_COMPILER", "")
+    is_l2 = (os.path.basename(compiler).startswith("l2_stage")
+             and compiler.endswith(".exe") == (sys.platform == "win32"))
+    arg0 = "rcx" if is_l2 else tr.get_host_caps()["arg_regs_int"][0]
     if arg0 == "rcx":
         return
     src = ROOT / "tests" / "defer" / "stack_align.mtm"

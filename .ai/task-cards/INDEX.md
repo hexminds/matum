@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 200 张：Confirmed 21、Done 155、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 201 张：Confirmed 21、Done 156、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（155）
+### Done（156）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -191,6 +191,7 @@
 | TC-0198 | MAC-13 CI 增加 macOS x86_64 job 与文档同步 | L1 | 2026-12-28 | [TC-0198-mac13-ci-macos-job-and-docs.md](TC-0198-mac13-ci-macos-job-and-docs.md) |
 | TC-0199 | MAC-14 收口复验与两平台口径记录（含 ADR-0054 决策 6 冲突裁定） | L1 | 2026-12-28 | [TC-0199-mac14-closeout-verification.md](TC-0199-mac14-closeout-verification.md) |
 | TC-0200 | BUG-083 第一类 L2 宿主缺口清零（Darwin 目录枚举/文件复制/进程管道垫片与宿主工具链路径） | L2 | 2026-12-28 | [TC-0200-bug083-l2-darwin-host-shims-and-paths.md](TC-0200-bug083-l2-darwin-host-shims-and-paths.md) |
+| TC-0201 | BUG-083 余 15 条 L2 宿主缺口清零（ABI 节区/诊断、内联汇编、env 垫片、freestanding 与夹具识别） | L2 | 2026-12-28 | [TC-0201-bug083-l2-remaining-15-cases.md](TC-0201-bug083-l2-remaining-15-cases.md) |
 
 ### Completed（2）
 

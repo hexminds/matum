@@ -221,6 +221,7 @@ let g_target_freestanding: i32 = 0;
 let g_target_linux: i32 = 0;
 let g_target_darwin: i32 = 0;
 let g_host_darwin: i32 = 0;
+let g_win64_tatum: i32 = 0;
 let g_linux_nasm_compat: i32 = 0;
 let g_linux_asm_dialect_set: i32 = 0;
 
@@ -679,15 +680,22 @@ unsafe function assemble_freestanding_one(asm_path: pointer(byte), out_path: poi
     let cmd: char[4096];
     if (g_host_darwin != 0) {
         /* TC-0200 / BUG-083：对齐 C11 macos_assemble_freestanding，直接调用
-         * tatum --syntax=tatum -f macho64，无 cmd /c。 */
-        let cp: i32 = cmd_append_str(address(cmd[0]), 0, "tatum --syntax=tatum -f macho64 -o \"");
+         * tatum --syntax=tatum -f macho64，无 cmd /c；TC-0201 增 --object-format=win64
+         * 分支以 -f win64 产出 COFF64 对象。 */
+        let fs_fmt: String = "macho64";
+        if (g_win64_tatum != 0) { fs_fmt = "win64"; }
+        let cp: i32 = cmd_append_str(address(cmd[0]), 0, "tatum --syntax=tatum -f ");
+        cp = cmd_append_str(address(cmd[0]), cp, fs_fmt);
+        cp = cmd_append_str(address(cmd[0]), cp, " -o \"");
         cp = cmd_append_cstr(address(cmd[0]), cp, out_path, olen);
         cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
         cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
         cp = cmd_append_str(address(cmd[0]), cp, "\"");
         let rc: i32 = sys::sys_exec_ptr(address(cmd[0]));
         if (rc != 0) {
-            cp = cmd_append_str(address(cmd[0]), 0, "../tatum/build/release/bin/tatum --syntax=tatum -f macho64 -o \"");
+            cp = cmd_append_str(address(cmd[0]), 0, "../tatum/build/release/bin/tatum --syntax=tatum -f ");
+            cp = cmd_append_str(address(cmd[0]), cp, fs_fmt);
+            cp = cmd_append_str(address(cmd[0]), cp, " -o \"");
             cp = cmd_append_cstr(address(cmd[0]), cp, out_path, olen);
             cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
             cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
@@ -2296,6 +2304,13 @@ unsafe function driver_main(): i32 {
             continue;
         }
         if (cstr_eq_lit(address(arg_buf[0]), alen, "--no-runtime")) {
+            ai = ai + 1;
+            continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--object-format=win64")) {
+            /* TC-0201 / BUG-083：对齐 C11 src/main.c 的 --object-format=win64，
+             * 产出 COFF64 + Win64 ABI 的 freestanding 对象（x64_os 内核）。 */
+            g_win64_tatum = 1;
             ai = ai + 1;
             continue;
         }

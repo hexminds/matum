@@ -295,7 +295,14 @@ unsafe function abi_is_sysv(tag: i32): i32 {
     return 0;
 }
 
+/* TC-0201 / BUG-083：函数指针语境下的「非默认 ABI」按宿主 C11 目标默认 ABI 判定
+ * （macOS=SysV，Windows/Linux=Win64）。L2 自身仍按 ADR-0053 决策 11 使用 Win64
+ * 代码生成模型；此处只让显式 extern "win64"/"efiapi" 在 Darwin 宿主被诊断，
+ * 与 C11 irgen 的 function_abi_allows_pointer 对齐，不改变非 Darwin 分支。 */
 unsafe function abi_is_nondefault(tag: i32): i32 {
+    if (g_darwin_x64 != 0 && (tag == ast::CALL_ABI_WIN64() || tag == ast::CALL_ABI_EFIAPI())) {
+        return 1;
+    }
     if (abi_is_sysv(tag) != abi_is_sysv(g_default_abi)) { return 1; }
     return 0;
 }
@@ -8070,6 +8077,8 @@ unsafe function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
         let has_mem_nosize: i32 = 0;
         let has_imm_op: i32 = 0;
         let op_count: i32 = 0;
+        let mem_sym_off: i32 = -1;
+        let mem_sym_len: i32 = 0;
         let op_buf: AsmBuf;
         asm_buf_init(address(op_buf));
 
@@ -8161,9 +8170,13 @@ unsafe function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
                         } else {
                             if (inside_mem != 0) {
                                 if (asm_is_reg(src, ws, wl) != 0) { mem_has_reg = 1; }
-                                else { mem_has_sym = 1; }
+                                else {
+                                    mem_has_sym = 1;
+                                    if (mem_sym_len == 0) { mem_sym_off = ws; mem_sym_len = wl; }
+                                }
                             }
                             if (wl > 8 && tokens::buf_eq_lit(src, ws, 8, "matum_g_") != 0) {
+                                if (mem_sym_len > 0) { mem_sym_off = ws + 8; mem_sym_len = wl - 8; }
                                 ab_span(address(op_buf), src, ws + 8, wl - 8);
                             } else {
                                 ab_span(address(op_buf), src, ws, wl);
@@ -8192,14 +8205,60 @@ unsafe function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
             return;
         }
 
-        ab_str(ab, "    ");
-        if (has_lock != 0) { ab_str(ab, "lock "); }
-        ab_span(ab, src, mstart, mlen);
-        if (op_buf.len > 0) {
-            ab_ch(ab, 32);
-            ab_span(ab, op_buf.data, 0, op_buf.len);
+        if (g_darwin_x64 != 0 && mem_sym_len > 0 && mem_has_reg == 0 && has_imm_op != 0 &&
+            (asm_eq_ci(src, mstart, mlen, "add") != 0 ||
+             asm_eq_ci(src, mstart, mlen, "sub") != 0 ||
+             asm_eq_ci(src, mstart, mlen, "and") != 0 ||
+             asm_eq_ci(src, mstart, mlen, "or") != 0 ||
+             asm_eq_ci(src, mstart, mlen, "xor") != 0)) {
+            /* TC-0201 / BUG-083：Tatum Mach-O 对 `add dword [sym], imm` 等立即数读改写
+             * 的 RIP 相对位移与 mov 相差 4 字节；对齐 C11 backend_darwin 以 r11 取符号
+             * 地址后间接访问，普通 mov [sym] 形态保持不变以满足既有 asm 断言。 */
+            ab_str(ab, "    push r11\n    lea r11, [rel ");
+            ab_span(ab, src, mem_sym_off, mem_sym_len);
+            ab_str(ab, "]\n    ");
+            if (has_lock != 0) { ab_str(ab, "lock "); }
+            ab_span(ab, src, mstart, mlen);
+            if (op_buf.len > 0) {
+                ab_ch(ab, 32);
+                let obp: pointer(byte) = op_buf.data;
+                let oi: i32 = 0;
+                while (oi < op_buf.len) {
+                    let matched: i32 = 1;
+                    if (cast(i32, dereference(obp + oi)) == 91 &&
+                        oi + 1 + mem_sym_len < op_buf.len) {
+                        let si: i32 = 0;
+                        while (si < mem_sym_len) {
+                            if (cast(i32, dereference(obp + (oi + 1 + si))) !=
+                                cast(i32, dereference(src + (mem_sym_off + si)))) {
+                                matched = 0;
+                                break;
+                            }
+                            si = si + 1;
+                        }
+                        if (matched != 0 &&
+                            cast(i32, dereference(obp + (oi + 1 + mem_sym_len))) == 93) {
+                            ab_str(ab, "[r11]");
+                            oi = oi + 2 + mem_sym_len;
+                            continue;
+                        }
+                    }
+                    ab_ch(ab, cast(byte, dereference(obp + oi)));
+                    oi = oi + 1;
+                }
+            }
+            ab_ch(ab, 10);
+            ab_str(ab, "    pop r11\n");
+        } else {
+            ab_str(ab, "    ");
+            if (has_lock != 0) { ab_str(ab, "lock "); }
+            ab_span(ab, src, mstart, mlen);
+            if (op_buf.len > 0) {
+                ab_ch(ab, 32);
+                ab_span(ab, op_buf.data, 0, op_buf.len);
+            }
+            ab_ch(ab, 10);
         }
-        ab_ch(ab, 10);
         asm_buf_free(address(op_buf));
     }
 }
@@ -13119,61 +13178,420 @@ unsafe function emit_darwin_win64_shims(ab: pointer(AsmBuf)): void {
     ab_str(ab, "    pop rdi\n");
     ab_str(ab, "    ret\n\n");
 
-    /* GetEnvironmentVariableA(rcx=name, rdx=buf, r8d=size) */
+    /* TC-0201 / BUG-083：Win64 环境垫片转接 Darwin 环境覆写表（对齐 C11 backend_darwin）。 */
     ab_str(ab, "GetEnvironmentVariableA:\n");
-    ab_str(ab, "    mov r9, [rel __mtm_envp]\n");
-    ab_str(ab, "    test r9, r9\n");
-    ab_str(ab, "    jz __mtm_dgev_none\n");
-    ab_str(ab, "__mtm_dgev_loop:\n");
-    ab_str(ab, "    mov r10, [r9]\n");
-    ab_str(ab, "    test r10, r10\n");
-    ab_str(ab, "    jz __mtm_dgev_none\n");
-    ab_str(ab, "    mov r11, rcx\n");
-    ab_str(ab, "    push r10\n");
-    ab_str(ab, "__mtm_dgev_cmp:\n");
-    ab_str(ab, "    mov al, [r11]\n");
-    ab_str(ab, "    test al, al\n");
-    ab_str(ab, "    jz __mtm_dgev_eq\n");
-    ab_str(ab, "    cmp al, [r10]\n");
-    ab_str(ab, "    jne __mtm_dgev_next\n");
-    ab_str(ab, "    inc r11\n");
-    ab_str(ab, "    inc r10\n");
-    ab_str(ab, "    jmp __mtm_dgev_cmp\n");
-    ab_str(ab, "__mtm_dgev_eq:\n");
-    ab_str(ab, "    cmp byte [r10], 61\n");
-    ab_str(ab, "    jne __mtm_dgev_next\n");
-    ab_str(ab, "    pop rax\n");
-    ab_str(ab, "    inc r10\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_dgev_cp:\n");
-    ab_str(ab, "    mov cl, [r10 + rax]\n");
-    ab_str(ab, "    test cl, cl\n");
-    ab_str(ab, "    jz __mtm_dgev_term\n");
-    ab_str(ab, "    lea r11d, [eax + 1]\n");
-    ab_str(ab, "    cmp r11d, r8d\n");
-    ab_str(ab, "    jae __mtm_dgev_term\n");
-    ab_str(ab, "    mov [rdx + rax], cl\n");
-    ab_str(ab, "    inc eax\n");
-    ab_str(ab, "    jmp __mtm_dgev_cp\n");
-    ab_str(ab, "__mtm_dgev_term:\n");
-    ab_str(ab, "    test r8d, r8d\n");
-    ab_str(ab, "    jz __mtm_dgev_ret\n");
-    ab_str(ab, "    mov byte [rdx + rax], 0\n");
-    ab_str(ab, "__mtm_dgev_ret:\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_dgev_next:\n");
-    ab_str(ab, "    pop r10\n");
-    ab_str(ab, "    add r9, 8\n");
-    ab_str(ab, "    jmp __mtm_dgev_loop\n");
-    ab_str(ab, "__mtm_dgev_none:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* SetEnvironmentVariableA(rcx=name, rdx=value)：桩返回 1（不注入子进程 env） */
+    ab_str(ab, "    mov rdi, rcx\n");
+    ab_str(ab, "    mov rsi, rdx\n");
+    ab_str(ab, "    mov edx, r8d\n");
+    ab_str(ab, "    jmp __mtm_denv_get\n\n");
     ab_str(ab, "SetEnvironmentVariableA:\n");
+    ab_str(ab, "    mov rdi, rcx\n");
+    ab_str(ab, "    mov rsi, rdx\n");
+    ab_str(ab, "    jmp __mtm_denv_set\n\n");
+    ab_str(ab, "__mtm_denv_slot_find:\n");
+    ab_str(ab, "    mov r8, rdi\n");
+    ab_str(ab, "    xor r9d, r9d\n");
+    ab_str(ab, "    lea r10, [rel __mtm_denv_names]\n");
+    ab_str(ab, "__mtm_denv_esf_loop:\n");
+    ab_str(ab, "    cmp r9, [rel __mtm_denv_n]\n");
+    ab_str(ab, "    jae __mtm_denv_esf_none\n");
+    ab_str(ab, "    mov rax, [r10 + r9*8]\n");
+    ab_str(ab, "    mov rcx, r8\n");
+    ab_str(ab, "__mtm_denv_esf_cmp:\n");
+    ab_str(ab, "    mov dl, [rcx]\n");
+    ab_str(ab, "    cmp dl, [rax]\n");
+    ab_str(ab, "    jne __mtm_denv_esf_next\n");
+    ab_str(ab, "    test dl, dl\n");
+    ab_str(ab, "    jz __mtm_denv_esf_found\n");
+    ab_str(ab, "    inc rcx\n");
+    ab_str(ab, "    inc rax\n");
+    ab_str(ab, "    jmp __mtm_denv_esf_cmp\n");
+    ab_str(ab, "__mtm_denv_esf_next:\n");
+    ab_str(ab, "    inc r9\n");
+    ab_str(ab, "    jmp __mtm_denv_esf_loop\n");
+    ab_str(ab, "__mtm_denv_esf_found:\n");
+    ab_str(ab, "    mov rax, r9\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__mtm_denv_esf_none:\n");
+    ab_str(ab, "    mov rax, -1\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__mtm_denv_dupz:\n");
+    ab_str(ab, "    push rbx\n");
+    ab_str(ab, "    push r12\n");
+    ab_str(ab, "    push r13\n");
+    ab_str(ab, "    mov rbx, rdi\n");
+    ab_str(ab, "    xor r12d, r12d\n");
+    ab_str(ab, "__mtm_denv_ed_len:\n");
+    ab_str(ab, "    cmp byte [rbx + r12], 0\n");
+    ab_str(ab, "    je __mtm_denv_ed_len_done\n");
+    ab_str(ab, "    inc r12\n");
+    ab_str(ab, "    jmp __mtm_denv_ed_len\n");
+    ab_str(ab, "__mtm_denv_ed_len_done:\n");
+    ab_str(ab, "    lea rcx, [r12 + 1]\n");
+    ab_str(ab, "    call malloc\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jz __mtm_denv_ed_done\n");
+    ab_str(ab, "    mov r13, rax\n");
+    ab_str(ab, "    mov rdi, rax\n");
+    ab_str(ab, "    mov rsi, rbx\n");
+    ab_str(ab, "    lea rcx, [r12 + 1]\n");
+    ab_str(ab, "    rep movsb\n");
+    ab_str(ab, "    mov rax, r13\n");
+    ab_str(ab, "__mtm_denv_ed_done:\n");
+    ab_str(ab, "    pop r13\n");
+    ab_str(ab, "    pop r12\n");
+    ab_str(ab, "    pop rbx\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__mtm_denv_get_override:\n");
+    ab_str(ab, "    sub rsp, 8\n");
+    ab_str(ab, "    call __mtm_denv_slot_find\n");
+    ab_str(ab, "    add rsp, 8\n");
+    ab_str(ab, "    cmp rax, -1\n");
+    ab_str(ab, "    je __mtm_denv_ego_none\n");
+    ab_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
+    ab_str(ab, "    mov rax, [rdx + rax*8]\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jz __mtm_denv_ego_tomb\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__mtm_denv_ego_tomb:\n");
     ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n\n");
-
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__mtm_denv_ego_none:\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__mtm_denv_child_envp:\n");
+    ab_str(ab, "    push rbx\n");
+    ab_str(ab, "    push r12\n");
+    ab_str(ab, "    push r13\n");
+    ab_str(ab, "    push r14\n");
+    ab_str(ab, "    push r15\n");
+    ab_str(ab, "    sub rsp, 48\n");
+    ab_str(ab, "    mov rbx, [rel __mtm_envp]\n");
+    ab_str(ab, "    xor r12d, r12d\n");
+    ab_str(ab, "    test rbx, rbx\n");
+    ab_str(ab, "    jz __mtm_denv_ce_orig_counted\n");
+    ab_str(ab, "__mtm_denv_ce_orig_cnt:\n");
+    ab_str(ab, "    cmp qword [rbx + r12*8], 0\n");
+    ab_str(ab, "    je __mtm_denv_ce_orig_counted\n");
+    ab_str(ab, "    inc r12\n");
+    ab_str(ab, "    jmp __mtm_denv_ce_orig_cnt\n");
+    ab_str(ab, "__mtm_denv_ce_orig_counted:\n");
+    ab_str(ab, "    mov [rsp+0], r12\n");
+    ab_str(ab, "    xor r12d, r12d\n");
+    ab_str(ab, "    xor r13d, r13d\n");
+    ab_str(ab, "    mov r14, [rel __mtm_denv_n]\n");
+    ab_str(ab, "    lea r15, [rel __mtm_denv_vals]\n");
+    ab_str(ab, "__mtm_denv_ce_ov_cnt:\n");
+    ab_str(ab, "    cmp r12, r14\n");
+    ab_str(ab, "    jae __mtm_denv_ce_ov_counted\n");
+    ab_str(ab, "    cmp qword [r15 + r12*8], 0\n");
+    ab_str(ab, "    je __mtm_denv_ce_ov_cnt_next\n");
+    ab_str(ab, "    inc r13\n");
+    ab_str(ab, "__mtm_denv_ce_ov_cnt_next:\n");
+    ab_str(ab, "    inc r12\n");
+    ab_str(ab, "    jmp __mtm_denv_ce_ov_cnt\n");
+    ab_str(ab, "__mtm_denv_ce_ov_counted:\n");
+    ab_str(ab, "    mov [rsp+8], r13\n");
+    ab_str(ab, "    mov rax, [rsp+0]\n");
+    ab_str(ab, "    add rax, r13\n");
+    ab_str(ab, "    inc rax\n");
+    ab_str(ab, "    shl rax, 3\n");
+    ab_str(ab, "    mov rcx, rax\n");
+    ab_str(ab, "    call malloc\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jz __mtm_denv_ce_fail\n");
+    ab_str(ab, "    mov [rsp+16], rax\n");
+    ab_str(ab, "    mov qword [rsp+24], 0\n");
+    ab_str(ab, "    xor r12d, r12d\n");
+    ab_str(ab, "__mtm_denv_ce_copy_orig:\n");
+    ab_str(ab, "    cmp r12, [rsp+0]\n");
+    ab_str(ab, "    jae __mtm_denv_ce_copy_ov\n");
+    ab_str(ab, "    mov rbx, [rel __mtm_envp]\n");
+    ab_str(ab, "    mov rbx, [rbx + r12*8]\n");
+    ab_str(ab, "    xor r13d, r13d\n");
+    ab_str(ab, "    mov r14, [rel __mtm_denv_n]\n");
+    ab_str(ab, "    lea r15, [rel __mtm_denv_names]\n");
+    ab_str(ab, "__mtm_denv_ce_chk_k:\n");
+    ab_str(ab, "    cmp r13, r14\n");
+    ab_str(ab, "    jae __mtm_denv_ce_keep_orig\n");
+    ab_str(ab, "    mov rax, [r15 + r13*8]\n");
+    ab_str(ab, "    mov rcx, rbx\n");
+    ab_str(ab, "__mtm_denv_ce_chk_cmp:\n");
+    ab_str(ab, "    mov dl, [rax]\n");
+    ab_str(ab, "    test dl, dl\n");
+    ab_str(ab, "    jz __mtm_denv_ce_chk_name_end\n");
+    ab_str(ab, "    cmp dl, [rcx]\n");
+    ab_str(ab, "    jne __mtm_denv_ce_chk_nextk\n");
+    ab_str(ab, "    inc rax\n");
+    ab_str(ab, "    inc rcx\n");
+    ab_str(ab, "    jmp __mtm_denv_ce_chk_cmp\n");
+    ab_str(ab, "__mtm_denv_ce_chk_name_end:\n");
+    ab_str(ab, "    cmp byte [rcx], 61\n");
+    ab_str(ab, "    je __mtm_denv_ce_drop_orig\n");
+    ab_str(ab, "__mtm_denv_ce_chk_nextk:\n");
+    ab_str(ab, "    inc r13\n");
+    ab_str(ab, "    jmp __mtm_denv_ce_chk_k\n");
+    ab_str(ab, "__mtm_denv_ce_drop_orig:\n");
+    ab_str(ab, "    jmp __mtm_denv_ce_copy_orig_next\n");
+    ab_str(ab, "__mtm_denv_ce_keep_orig:\n");
+    ab_str(ab, "    mov rax, [rsp+16]\n");
+    ab_str(ab, "    mov rcx, [rsp+24]\n");
+    ab_str(ab, "    mov [rax + rcx*8], rbx\n");
+    ab_str(ab, "    inc rcx\n");
+    ab_str(ab, "    mov [rsp+24], rcx\n");
+    ab_str(ab, "__mtm_denv_ce_copy_orig_next:\n");
+    ab_str(ab, "    inc r12\n");
+    ab_str(ab, "    jmp __mtm_denv_ce_copy_orig\n");
+    ab_str(ab, "__mtm_denv_ce_copy_ov:\n");
+    ab_str(ab, "    xor r12d, r12d\n");
+    ab_str(ab, "__mtm_denv_ce_ov_loop:\n");
+    ab_str(ab, "    cmp r12, [rel __mtm_denv_n]\n");
+    ab_str(ab, "    jae __mtm_denv_ce_finish\n");
+    ab_str(ab, "    lea r15, [rel __mtm_denv_vals]\n");
+    ab_str(ab, "    mov rbx, [r15 + r12*8]\n");
+    ab_str(ab, "    test rbx, rbx\n");
+    ab_str(ab, "    jz __mtm_denv_ce_ov_next\n");
+    ab_str(ab, "    lea r15, [rel __mtm_denv_names]\n");
+    ab_str(ab, "    mov r14, [r15 + r12*8]\n");
+    ab_str(ab, "    xor r13d, r13d\n");
+    ab_str(ab, "__mtm_denv_ce_len_name:\n");
+    ab_str(ab, "    cmp byte [r14 + r13], 0\n");
+    ab_str(ab, "    je __mtm_denv_ce_len_name_done\n");
+    ab_str(ab, "    inc r13\n");
+    ab_str(ab, "    jmp __mtm_denv_ce_len_name\n");
+    ab_str(ab, "__mtm_denv_ce_len_name_done:\n");
+    ab_str(ab, "    xor r15d, r15d\n");
+    ab_str(ab, "__mtm_denv_ce_len_val:\n");
+    ab_str(ab, "    cmp byte [rbx + r15], 0\n");
+    ab_str(ab, "    je __mtm_denv_ce_len_val_done\n");
+    ab_str(ab, "    inc r15\n");
+    ab_str(ab, "    jmp __mtm_denv_ce_len_val\n");
+    ab_str(ab, "__mtm_denv_ce_len_val_done:\n");
+    ab_str(ab, "    lea rcx, [r13 + r15 + 2]\n");
+    ab_str(ab, "    call malloc\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jz __mtm_denv_ce_fail\n");
+    ab_str(ab, "    mov [rsp+32], rax\n");
+    ab_str(ab, "    mov rdi, rax\n");
+    ab_str(ab, "    mov rsi, r14\n");
+    ab_str(ab, "    mov rcx, r13\n");
+    ab_str(ab, "    rep movsb\n");
+    ab_str(ab, "    mov byte [rdi], 61\n");
+    ab_str(ab, "    inc rdi\n");
+    ab_str(ab, "    mov rsi, rbx\n");
+    ab_str(ab, "    mov rcx, r15\n");
+    ab_str(ab, "    rep movsb\n");
+    ab_str(ab, "    mov byte [rdi], 0\n");
+    ab_str(ab, "    mov rax, [rsp+16]\n");
+    ab_str(ab, "    mov rcx, [rsp+24]\n");
+    ab_str(ab, "    mov rdx, [rsp+32]\n");
+    ab_str(ab, "    mov [rax + rcx*8], rdx\n");
+    ab_str(ab, "    inc rcx\n");
+    ab_str(ab, "    mov [rsp+24], rcx\n");
+    ab_str(ab, "__mtm_denv_ce_ov_next:\n");
+    ab_str(ab, "    inc r12\n");
+    ab_str(ab, "    jmp __mtm_denv_ce_ov_loop\n");
+    ab_str(ab, "__mtm_denv_ce_finish:\n");
+    ab_str(ab, "    mov rax, [rsp+16]\n");
+    ab_str(ab, "    mov rcx, [rsp+24]\n");
+    ab_str(ab, "    mov qword [rax + rcx*8], 0\n");
+    ab_str(ab, "    jmp __mtm_denv_ce_ret\n");
+    ab_str(ab, "__mtm_denv_ce_fail:\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "__mtm_denv_ce_ret:\n");
+    ab_str(ab, "    add rsp, 48\n");
+    ab_str(ab, "    pop r15\n");
+    ab_str(ab, "    pop r14\n");
+    ab_str(ab, "    pop r13\n");
+    ab_str(ab, "    pop r12\n");
+    ab_str(ab, "    pop rbx\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__mtm_denv_set:\n");
+    ab_str(ab, "    push rbx\n");
+    ab_str(ab, "    push r12\n");
+    ab_str(ab, "    push r13\n");
+    ab_str(ab, "    push r14\n");
+    ab_str(ab, "    push r15\n");
+    ab_str(ab, "    sub rsp, 16\n");
+    ab_str(ab, "    mov rbx, rdi\n");
+    ab_str(ab, "    mov r12, rsi\n");
+    ab_str(ab, "    test rbx, rbx\n");
+    ab_str(ab, "    jz __mtm_denv_sev_fail\n");
+    ab_str(ab, "    xor r13d, r13d\n");
+    ab_str(ab, "__mtm_denv_sev_nscan:\n");
+    ab_str(ab, "    mov al, [rbx + r13]\n");
+    ab_str(ab, "    test al, al\n");
+    ab_str(ab, "    jz __mtm_denv_sev_nend\n");
+    ab_str(ab, "    cmp al, 61\n");
+    ab_str(ab, "    je __mtm_denv_sev_fail\n");
+    ab_str(ab, "    inc r13\n");
+    ab_str(ab, "    cmp r13, 255\n");
+    ab_str(ab, "    ja __mtm_denv_sev_fail\n");
+    ab_str(ab, "    jmp __mtm_denv_sev_nscan\n");
+    ab_str(ab, "__mtm_denv_sev_nend:\n");
+    ab_str(ab, "    test r13, r13\n");
+    ab_str(ab, "    jz __mtm_denv_sev_fail\n");
+    ab_str(ab, "    test r12, r12\n");
+    ab_str(ab, "    jz __mtm_denv_sev_lookup\n");
+    ab_str(ab, "    xor r14d, r14d\n");
+    ab_str(ab, "__mtm_denv_sev_vscan:\n");
+    ab_str(ab, "    cmp byte [r12 + r14], 0\n");
+    ab_str(ab, "    je __mtm_denv_sev_lookup\n");
+    ab_str(ab, "    inc r14\n");
+    ab_str(ab, "    cmp r14, 4095\n");
+    ab_str(ab, "    ja __mtm_denv_sev_fail\n");
+    ab_str(ab, "    jmp __mtm_denv_sev_vscan\n");
+    ab_str(ab, "__mtm_denv_sev_lookup:\n");
+    ab_str(ab, "    mov rdi, rbx\n");
+    ab_str(ab, "    call __mtm_denv_slot_find\n");
+    ab_str(ab, "    mov r14, rax\n");
+    ab_str(ab, "    test r12, r12\n");
+    ab_str(ab, "    jz __mtm_denv_sev_delete\n");
+    ab_str(ab, "    cmp r14, -1\n");
+    ab_str(ab, "    je __mtm_denv_sev_new\n");
+    ab_str(ab, "    mov rdi, r12\n");
+    ab_str(ab, "    call __mtm_denv_dupz\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jz __mtm_denv_sev_fail\n");
+    ab_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
+    ab_str(ab, "    mov [rdx + r14*8], rax\n");
+    ab_str(ab, "    jmp __mtm_denv_sev_ok\n");
+    ab_str(ab, "__mtm_denv_sev_new:\n");
+    ab_str(ab, "    mov rax, [rel __mtm_denv_n]\n");
+    ab_str(ab, "    cmp rax, 32\n");
+    ab_str(ab, "    jae __mtm_denv_sev_fail\n");
+    ab_str(ab, "    mov r14, rax\n");
+    ab_str(ab, "    mov rdi, r12\n");
+    ab_str(ab, "    call __mtm_denv_dupz\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jz __mtm_denv_sev_fail\n");
+    ab_str(ab, "    mov [rsp+0], rax\n");
+    ab_str(ab, "    mov rdi, rbx\n");
+    ab_str(ab, "    call __mtm_denv_dupz\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jz __mtm_denv_sev_fail\n");
+    ab_str(ab, "    lea rdx, [rel __mtm_denv_names]\n");
+    ab_str(ab, "    mov [rdx + r14*8], rax\n");
+    ab_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
+    ab_str(ab, "    mov rcx, [rsp+0]\n");
+    ab_str(ab, "    mov [rdx + r14*8], rcx\n");
+    ab_str(ab, "    mov rax, [rel __mtm_denv_n]\n");
+    ab_str(ab, "    inc rax\n");
+    ab_str(ab, "    mov [rel __mtm_denv_n], rax\n");
+    ab_str(ab, "    jmp __mtm_denv_sev_ok\n");
+    ab_str(ab, "__mtm_denv_sev_delete:\n");
+    ab_str(ab, "    cmp r14, -1\n");
+    ab_str(ab, "    jne __mtm_denv_sev_del_clear\n");
+    ab_str(ab, "    mov rax, [rel __mtm_denv_n]\n");
+    ab_str(ab, "    cmp rax, 32\n");
+    ab_str(ab, "    jae __mtm_denv_sev_fail\n");
+    ab_str(ab, "    mov r14, rax\n");
+    ab_str(ab, "    mov rdi, rbx\n");
+    ab_str(ab, "    call __mtm_denv_dupz\n");
+    ab_str(ab, "    test rax, rax\n");
+    ab_str(ab, "    jz __mtm_denv_sev_fail\n");
+    ab_str(ab, "    lea rdx, [rel __mtm_denv_names]\n");
+    ab_str(ab, "    mov [rdx + r14*8], rax\n");
+    ab_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
+    ab_str(ab, "    mov qword [rdx + r14*8], 0\n");
+    ab_str(ab, "    mov rax, [rel __mtm_denv_n]\n");
+    ab_str(ab, "    inc rax\n");
+    ab_str(ab, "    mov [rel __mtm_denv_n], rax\n");
+    ab_str(ab, "    jmp __mtm_denv_sev_ok\n");
+    ab_str(ab, "__mtm_denv_sev_del_clear:\n");
+    ab_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
+    ab_str(ab, "    mov qword [rdx + r14*8], 0\n");
+    ab_str(ab, "    jmp __mtm_denv_sev_ok\n");
+    ab_str(ab, "__mtm_denv_sev_ok:\n");
+    ab_str(ab, "    mov eax, 1\n");
+    ab_str(ab, "    jmp __mtm_denv_sev_ret\n");
+    ab_str(ab, "__mtm_denv_sev_fail:\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "__mtm_denv_sev_ret:\n");
+    ab_str(ab, "    add rsp, 16\n");
+    ab_str(ab, "    pop r15\n");
+    ab_str(ab, "    pop r14\n");
+    ab_str(ab, "    pop r13\n");
+    ab_str(ab, "    pop r12\n");
+    ab_str(ab, "    pop rbx\n");
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__mtm_denv_get:\n");
+    ab_str(ab, "    push rbx\n");
+    ab_str(ab, "    push r12\n");
+    ab_str(ab, "    sub rsp, 8\n");
+    ab_str(ab, "    mov r12d, edx\n");
+    ab_str(ab, "    mov rbx, rsi\n");
+    ab_str(ab, "    call __mtm_denv_get_override\n");
+    ab_str(ab, "    cmp rax, 0\n");
+    ab_str(ab, "    je __mtm_denv_gev_fallback\n");
+    ab_str(ab, "    cmp rax, 1\n");
+    ab_str(ab, "    je __mtm_denv_gev_zero\n");
+    ab_str(ab, "    mov r8, rax\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "__mtm_denv_gev_ov_cp:\n");
+    ab_str(ab, "    mov cl, [r8 + rax]\n");
+    ab_str(ab, "    test cl, cl\n");
+    ab_str(ab, "    jz __mtm_denv_gev_ov_term\n");
+    ab_str(ab, "    lea r9d, [eax + 1]\n");
+    ab_str(ab, "    cmp r9d, r12d\n");
+    ab_str(ab, "    jae __mtm_denv_gev_ov_term\n");
+    ab_str(ab, "    mov [rbx + rax], cl\n");
+    ab_str(ab, "    inc eax\n");
+    ab_str(ab, "    jmp __mtm_denv_gev_ov_cp\n");
+    ab_str(ab, "__mtm_denv_gev_ov_term:\n");
+    ab_str(ab, "    test r12d, r12d\n");
+    ab_str(ab, "    jz __mtm_denv_gev_return\n");
+    ab_str(ab, "    mov byte [rbx + rax], 0\n");
+    ab_str(ab, "    jmp __mtm_denv_gev_return\n");
+    ab_str(ab, "__mtm_denv_gev_fallback:\n");
+    ab_str(ab, "    mov r8, [rel __mtm_envp]\n");
+    ab_str(ab, "    test r8, r8\n");
+    ab_str(ab, "    jz __mtm_denv_gev_zero\n");
+    ab_str(ab, "__mtm_denv_gev_loop:\n");
+    ab_str(ab, "    mov r9, [r8]\n");
+    ab_str(ab, "    test r9, r9\n");
+    ab_str(ab, "    jz __mtm_denv_gev_zero\n");
+    ab_str(ab, "    mov r10, rdi\n");
+    ab_str(ab, "    mov r11, r9\n");
+    ab_str(ab, "__mtm_denv_gev_cmp:\n");
+    ab_str(ab, "    mov al, [r10]\n");
+    ab_str(ab, "    test al, al\n");
+    ab_str(ab, "    jz __mtm_denv_gev_eq\n");
+    ab_str(ab, "    cmp al, [r11]\n");
+    ab_str(ab, "    jne __mtm_denv_gev_next\n");
+    ab_str(ab, "    inc r10\n");
+    ab_str(ab, "    inc r11\n");
+    ab_str(ab, "    jmp __mtm_denv_gev_cmp\n");
+    ab_str(ab, "__mtm_denv_gev_eq:\n");
+    ab_str(ab, "    cmp byte [r11], 61\n");
+    ab_str(ab, "    jne __mtm_denv_gev_next\n");
+    ab_str(ab, "    inc r11\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "__mtm_denv_gev_cp:\n");
+    ab_str(ab, "    mov cl, [r11 + rax]\n");
+    ab_str(ab, "    test cl, cl\n");
+    ab_str(ab, "    jz __mtm_denv_gev_term\n");
+    ab_str(ab, "    lea r10d, [eax + 1]\n");
+    ab_str(ab, "    cmp r10d, r12d\n");
+    ab_str(ab, "    jae __mtm_denv_gev_term\n");
+    ab_str(ab, "    mov [rbx + rax], cl\n");
+    ab_str(ab, "    inc eax\n");
+    ab_str(ab, "    jmp __mtm_denv_gev_cp\n");
+    ab_str(ab, "__mtm_denv_gev_term:\n");
+    ab_str(ab, "    test r12d, r12d\n");
+    ab_str(ab, "    jz __mtm_denv_gev_return\n");
+    ab_str(ab, "    mov byte [rbx + rax], 0\n");
+    ab_str(ab, "    jmp __mtm_denv_gev_return\n");
+    ab_str(ab, "__mtm_denv_gev_next:\n");
+    ab_str(ab, "    add r8, 8\n");
+    ab_str(ab, "    jmp __mtm_denv_gev_loop\n");
+    ab_str(ab, "__mtm_denv_gev_zero:\n");
+    ab_str(ab, "    xor eax, eax\n");
+    ab_str(ab, "__mtm_denv_gev_return:\n");
+    ab_str(ab, "    add rsp, 8\n");
+    ab_str(ab, "    pop r12\n");
+    ab_str(ab, "    pop rbx\n");
+    ab_str(ab, "    ret\n");
     /* TC-0200 / BUG-083：CreateProcessA 的 Windows 语义在可执行文件缺失时返回 0
      * （pf_run_capture 据此报 "git is not available"）。Darwin 经 /bin/sh -c 时
      * 脚本总是能启动，故先按 cmdline 首参数（含 PATH 搜索）做存在性检查。 */
@@ -13346,6 +13764,8 @@ unsafe function emit_darwin_win64_shims(ab: pointer(AsmBuf)): void {
     ab_str(ab, "    test eax, eax\n");
     ab_str(ab, "    jnz __mtm_dcp_fail_fa\n");
     ab_str(ab, "__mtm_dcp_spawn:\n");
+    ab_str(ab, "    call __mtm_denv_child_envp\n");
+    ab_str(ab, "    mov [rsp + 56], rax\n");
     ab_str(ab, "    lea rax, [rel __mtm_sh_path]\n");
     ab_str(ab, "    mov [rsp + 8], rax\n");
     ab_str(ab, "    lea rax, [rel __mtm_sh_flag]\n");
@@ -13357,7 +13777,7 @@ unsafe function emit_darwin_win64_shims(ab: pointer(AsmBuf)): void {
     ab_str(ab, "    lea rdx, [rsp]\n");
     ab_str(ab, "    xor ecx, ecx\n");
     ab_str(ab, "    lea r8, [rsp + 8]\n");
-    ab_str(ab, "    mov r9, [rel __mtm_envp]\n");
+    ab_str(ab, "    mov r9, [rsp + 56]\n");
     ab_str(ab, "    call _posix_spawn\n");
     ab_str(ab, "    mov dword [rsp + 48], eax\n");
     ab_str(ab, "    mov rdi, [rsp]\n");
@@ -13945,6 +14365,9 @@ unsafe function emit_darwin_win64_shims(ab: pointer(AsmBuf)): void {
     ab_str(ab, "__mtm_argc: resq 1\n");
     ab_str(ab, "__mtm_argv: resq 1\n");
     ab_str(ab, "__mtm_envp: resq 1\n");
+    ab_str(ab, "__mtm_denv_n: resq 1\n");
+    ab_str(ab, "__mtm_denv_names: resq 64\n");
+    ab_str(ab, "__mtm_denv_vals: resq 64\n");
     ab_str(ab, "__mtm_last_exit: resd 1\n");
     ab_str(ab, "__mtm_last_error: resd 1\n");
     ab_str(ab, "__mtm_cmdline_init: resb 1\n");
@@ -13969,6 +14392,7 @@ unsafe function convert_masm_to_darwin(src_ab: pointer(AsmBuf), out_ab: pointer(
     let buf: pointer(byte) = src_ab.data;
     let total: i32 = src_ab.len;
     let pos: i32 = 0;
+    let in_nobits: i32 = 0;
     while (pos < total) {
         let start: i32 = pos;
         while (pos < total && cast(i32, dereference(buf + pos)) != 10) {
@@ -13988,11 +14412,17 @@ unsafe function convert_masm_to_darwin(src_ab: pointer(AsmBuf), out_ab: pointer(
         }
         if (tokens::buf_eq_lit(buf, start, llen, "    .data") != 0) {
             ab_str(out_ab, "section .data\n");
+            in_nobits = 0;
             continue;
         }
         if (tokens::buf_eq_lit(buf, start, llen, "    .code") != 0) {
             ab_str(out_ab, "section .text\n");
+            in_nobits = 0;
             continue;
+        }
+        if (line_starts_with(buf, start, llen, "section ") != 0) {
+            in_nobits = 0;
+            if (find_sub_in_line(buf, start, llen, "nobits") > 0) { in_nobits = 1; }
         }
         if (line_starts_with(buf, start, llen, "EXTERN ") != 0) {
             let colon: i32 = find_sub_in_line(buf, start, llen, ":");
@@ -14037,14 +14467,23 @@ unsafe function convert_masm_to_darwin(src_ab: pointer(AsmBuf), out_ab: pointer(
             if (dup_pos < 0) {
                 dup_pos = find_sub_in_line(buf, start, llen, " DUP(?)");
             }
+            ab_span(out_ab, buf, start, db_pos);
+            ab_ch(out_ab, 58);
+            ab_ch(out_ab, 10);
             if (dup_pos > db_pos) {
-                ab_span(out_ab, buf, start, db_pos);
-                ab_str(out_ab, ": times ");
+                if (in_nobits != 0) {
+                    ab_str(out_ab, "    resb ");
+                } else {
+                    ab_str(out_ab, "    times ");
+                }
                 ab_span(out_ab, buf, start + db_pos + 4, dup_pos - (db_pos + 4));
-                ab_str(out_ab, " db 0\n");
+                if (in_nobits != 0) {
+                    ab_ch(out_ab, 10);
+                } else {
+                    ab_str(out_ab, " db 0\n");
+                }
             } else {
-                ab_span(out_ab, buf, start, db_pos);
-                ab_str(out_ab, ": db ");
+                ab_str(out_ab, "    db ");
                 ab_span(out_ab, buf, start + db_pos + 4, llen - (db_pos + 4));
                 ab_ch(out_ab, 10);
             }
@@ -14053,7 +14492,7 @@ unsafe function convert_masm_to_darwin(src_ab: pointer(AsmBuf), out_ab: pointer(
         let dq_pos: i32 = find_sub_in_line(buf, start, llen, " DQ ");
         if (dq_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
             ab_span(out_ab, buf, start, dq_pos);
-            ab_str(out_ab, ": dq ");
+            ab_str(out_ab, ":\n    dq ");
             ab_span(out_ab, buf, start + dq_pos + 4, llen - (dq_pos + 4));
             ab_ch(out_ab, 10);
             continue;
