@@ -262,8 +262,12 @@ def main() -> int:
             tr.remove_path_safe(tmp, recurse=True)
     else:
         print("")
-        print("  [skip] stage1 pass skipped: bootstrap/stage1.exe not found.")
-        print("         Run `python tools/bootstrap.py --mode all` to build stage1.")
+        rel_stage1 = stage1.relative_to(root).as_posix()
+        print(f"  [skip] stage1 pass skipped: {rel_stage1} not found.")
+        if sys.platform == "darwin":
+            print("         L1 bootstrap is not supported on macOS yet (L2 only).")
+        else:
+            print("         Run `python tools/bootstrap.py --mode all` to build stage1.")
 
     return tr.emit_suite_result(res)
 

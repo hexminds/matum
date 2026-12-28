@@ -537,8 +537,10 @@ def case_bochs_harness_guard(report, bochs):
         problems.append("rom8086 配置含不安全日志动作")
     if ("panic: action=report" not in bochs_caps.SAFE_LOG_LINES
             or "error: action=report" not in bochs_caps.SAFE_LOG_LINES
-            or "warn: action=ignore" not in bochs_caps.SAFE_LOG_LINES):
+            or (os.name == "nt" and "warn: action=ignore" not in bochs_caps.SAFE_LOG_LINES)):
         problems.append("SAFE_LOG_LINES 缺 report/ignore 条目")
+    if os.name != "nt" and "warn: action=ignore" in bochs_caps.SAFE_LOG_LINES:
+        problems.append("非 Windows Bochs 2.7 不支持 warn 指令（BUG-092）")
     if "romimage:" in probe_cfg:
         problems.append("探测配置仍引用 ROM（会触发 ROM panic）")
     if "matum_bochs_probe_stop" not in probe_cfg:

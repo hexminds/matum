@@ -295,6 +295,213 @@ def main() -> int:
         tr.remove_path_safe(rel_dir, recurse=True)
         tr.remove_path_safe(rel_missing)
 
+    # 1d. TC-0208 / BUG-077: POSIX Win32 垫片逐符号探针（目录枚举/管道/复制/终止）
+    #     Windows 走真实 Win32 API 同断言；POSIX 覆盖 backend_gas/darwin 垫片实现。
+    def run_shim_probe(name: str, src_file: Path, exe_file: Path, expect_out: str, verify=None) -> None:
+        try:
+            rc, comp = run_s([str(compiler), str(src_file), "-o", str(exe_file)])
+            if rc != 0 or not exe_file.is_file():
+                add_check(
+                    name,
+                    "run",
+                    expect_out,
+                    f"compile failed ({rc}): {comp.strip()}",
+                    False,
+                    f"{compiler} {src_file.name} -o {exe_file.name}",
+                )
+                return
+            rc2, out = run_s([str(exe_file)])
+            clean = out.replace("\r\n", "\n").strip()
+            ok = (rc2 == 0) and (clean == expect_out)
+            actual = clean if rc2 == 0 else f"exit={rc2}: {clean}"
+            if verify is not None:
+                v_ok, v_msg = verify()
+                if not v_ok:
+                    ok = False
+                    actual = f"{actual}; {v_msg}"
+            add_check(
+                name,
+                "run",
+                expect_out,
+                actual,
+                ok,
+                f"{compiler} {src_file.name} -o {exe_file.name} && {exe_file.name}",
+            )
+        finally:
+            for p in (src_file, exe_file, Path(f"{exe_file}.asm"), Path(f"{exe_file}.obj")):
+                tr.remove_path_safe(p)
+
+    # 1d-1. FindFirstFileA / FindNextFileA / FindClose 枚举目录
+    enum_dir = root / "build" / f"_cp_shim_enum_dir_{os.getpid()}"
+    enum_missing = root / "build" / f"_cp_shim_missing_{os.getpid()}"
+    enum_src = root / "build" / "_cp_shim_enum_src.mtm"
+    enum_exe = root / "build" / f"_cp_shim_enum{exe_ext}"
+    tr.remove_path_safe(enum_dir, recurse=True)
+    tr.remove_path_safe(enum_missing, recurse=True)
+    try:
+        enum_dir.mkdir(parents=True, exist_ok=True)
+        (enum_dir / "a.txt").write_text("x", encoding="utf-8")
+        (enum_dir / "sub").mkdir(exist_ok=True)
+        enum_code = (
+            "extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): i64;\n"
+            "extern function FindNextFileA(hFindFile: usize, lpFindFileData: pointer(byte)): i32;\n"
+            "extern function FindClose(hFindFile: usize): i32;\n\n"
+            "unsafe function main(): i32 {\n"
+            + _matum_cbytes("pat", str(enum_dir) + os.sep + "*")
+            + _matum_cbytes("missing", str(enum_missing) + os.sep + "*")
+            + "    let fd: byte[320];\n"
+            "    let files: i32 = 0;\n"
+            "    let dirs: i32 = 0;\n"
+            "    let seen_a: i32 = 0;\n"
+            "    let seen_sub: i32 = 0;\n"
+            "    let keep: i32 = 1;\n"
+            "    let a0: i32 = 0;\n"
+            "    let n0: i32 = 0;\n"
+            "    let h: i64 = FindFirstFileA(address(pat[0]), address(fd[0]));\n"
+            "    if (h < 0) { return 1; }\n"
+            "    while (keep != 0) {\n"
+            "        a0 = cast(i32, fd[0]);\n"
+            "        n0 = cast(i32, fd[44]);\n"
+            "        if (n0 != 46) {\n"
+            "            if (a0 == 16) {\n"
+            "                dirs = dirs + 1;\n"
+            "                if (n0 == 115 && cast(i32, fd[45]) == 117 && cast(i32, fd[46]) == 98 && cast(i32, fd[47]) == 0) { seen_sub = 1; }\n"
+            "            } else {\n"
+            "                if (a0 == 128) {\n"
+            "                    files = files + 1;\n"
+            "                    if (n0 == 97 && cast(i32, fd[45]) == 46 && cast(i32, fd[46]) == 116 && cast(i32, fd[47]) == 120 && cast(i32, fd[48]) == 116 && cast(i32, fd[49]) == 0) { seen_a = 1; }\n"
+            "                }\n"
+            "            }\n"
+            "        }\n"
+            "        if (FindNextFileA(cast(usize, h), address(fd[0])) == 0) { keep = 0; }\n"
+            "    }\n"
+            "    if (FindClose(cast(usize, h)) == 0) { return 2; }\n"
+            "    if (files != 1 || dirs != 1 || seen_a != 1 || seen_sub != 1) { return 3; }\n"
+            "    let h2: i64 = FindFirstFileA(address(missing[0]), address(fd[0]));\n"
+            "    if (h2 >= 0) { return 4; }\n"
+            '    println("shim-enum-ok files=1 dirs=1");\n'
+            "    return 0;\n"
+            "}\n"
+        )
+        enum_src.write_text(enum_code, encoding="utf-8")
+        run_shim_probe(
+            "compiler_pkg/shim_find_file_enum",
+            enum_src,
+            enum_exe,
+            "shim-enum-ok files=1 dirs=1",
+        )
+    finally:
+        tr.remove_path_safe(enum_dir, recurse=True)
+        tr.remove_path_safe(enum_missing, recurse=True)
+
+    # 1d-2. CreatePipe / SetHandleInformation / WriteFile / ReadFile 管道往返
+    pipe_src = root / "build" / "_cp_shim_pipe_src.mtm"
+    pipe_exe = root / "build" / f"_cp_shim_pipe{exe_ext}"
+    pipe_checks = [
+        "extern function CreatePipe(hReadPipe: pointer(usize), hWritePipe: pointer(usize), lpPipeAttributes: pointer(byte), nSize: u32): i32;\n"
+        "extern function SetHandleInformation(hObject: usize, dwMask: u32, dwFlags: u32): i32;\n"
+        "extern function WriteFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: pointer(u32), lpOverlapped: pointer(byte)): i32;\n"
+        "extern function ReadFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToRead: u32, lpNumberOfBytesRead: pointer(u32), lpOverlapped: pointer(byte)): i32;\n"
+        "extern function CloseHandle(hObject: usize): i32;\n\n"
+        "unsafe function main(): i32 {\n"
+        "    let hr: usize = 0;\n"
+        "    let hw: usize = 0;\n"
+        "    let written: u32 = 0;\n"
+        "    let got: u32 = 0;\n"
+        "    let msg: byte[4];\n"
+        "    let buf: byte[16];\n"
+        "    msg[0] = 112; msg[1] = 105; msg[2] = 112; msg[3] = 101;\n"
+        "    if (CreatePipe(address(hr), address(hw), null, cast(u32, 0)) == 0) { return 1; }\n"
+        "    if (SetHandleInformation(hr, cast(u32, 1), cast(u32, 0)) == 0) { return 2; }\n"
+        "    if (WriteFile(hw, address(msg[0]), cast(u32, 4), address(written), null) == 0) { return 3; }\n"
+        "    if (written != cast(u32, 4)) { return 4; }\n"
+        "    if (CloseHandle(hw) == 0) { return 5; }\n"
+        "    if (ReadFile(hr, address(buf[0]), cast(u32, 16), address(got), null) == 0) { return 6; }\n"
+        "    if (got != cast(u32, 4)) { return 7; }\n"
+        "    if (cast(i32, buf[0]) != 112) { return 8; }\n"
+        "    if (cast(i32, buf[1]) != 105) { return 9; }\n"
+        "    if (cast(i32, buf[2]) != 112) { return 10; }\n"
+        "    if (cast(i32, buf[3]) != 101) { return 11; }\n"
+        "    if (CloseHandle(hr) == 0) { return 12; }\n"
+    ]
+    if is_posix_shim:
+        pipe_checks.append(
+            "    if (SetHandleInformation(cast(usize, 999999), cast(u32, 1), cast(u32, 0)) != 0) { return 13; }\n"
+        )
+    pipe_checks += [
+        '    println("shim-pipe-ok");\n',
+        "    return 0;\n",
+        "}\n",
+    ]
+    pipe_src.write_text("".join(pipe_checks), encoding="utf-8")
+    run_shim_probe("compiler_pkg/shim_pipe_handle_info", pipe_src, pipe_exe, "shim-pipe-ok")
+
+    # 1d-3. CopyFileA（含 failIfExists 目标已存在必失败）
+    copy_in = root / "build" / f"_cp_shim_copy_in_{os.getpid()}.txt"
+    copy_out = root / "build" / f"_cp_shim_copy_out_{os.getpid()}.txt"
+    copy_src = root / "build" / "_cp_shim_copy_src.mtm"
+    copy_exe = root / "build" / f"_cp_shim_copy{exe_ext}"
+    copy_in.write_text("copy-src-42\n", encoding="utf-8")
+    tr.remove_path_safe(copy_out)
+    copy_code = (
+        "extern function CopyFileA(lpExistingFileName: pointer(byte), lpNewFileName: pointer(byte), bFailIfExists: i32): i32;\n\n"
+        "unsafe function main(): i32 {\n"
+        + _matum_cbytes("src", str(copy_in))
+        + _matum_cbytes("dst", str(copy_out))
+        + "    if (CopyFileA(address(src[0]), address(dst[0]), 0) == 0) { return 1; }\n"
+        "    if (CopyFileA(address(src[0]), address(dst[0]), 1) != 0) { return 2; }\n"
+        '    println("shim-copy-ok");\n'
+        "    return 0;\n"
+        "}\n"
+    )
+    copy_src.write_text(copy_code, encoding="utf-8")
+
+    def _copy_verify() -> tuple[bool, str]:
+        expect = b"copy-src-42\n"
+        try:
+            got = copy_out.read_bytes()
+        except OSError as exc:
+            return False, f"dst missing: {exc}"
+        return got == expect, f"dst={got!r} expected={expect!r}"
+
+    try:
+        run_shim_probe("compiler_pkg/shim_copy_file", copy_src, copy_exe, "shim-copy-ok", verify=_copy_verify)
+    finally:
+        tr.remove_path_safe(copy_in)
+        tr.remove_path_safe(copy_out)
+
+    # 1d-4. TerminateProcess（POSIX 经 CreateProcessA 派生 sleep 后终止；Windows 仅无效句柄）
+    term_src = root / "build" / "_cp_shim_term_src.mtm"
+    term_exe = root / "build" / f"_cp_shim_term{exe_ext}"
+    term_code = "extern function TerminateProcess(hProcess: usize, uExitCode: u32): i32;\n"
+    if is_posix_shim:
+        term_code += (
+            "extern function CreateProcessA(lpApplicationName: pointer(byte), lpCommandLine: pointer(byte), lpProcessAttributes: pointer(byte), lpThreadAttributes: pointer(byte), bInheritHandles: i32, dwCreationFlags: u32, lpEnvironment: pointer(byte), lpCurrentDirectory: pointer(byte), lpStartupInfo: pointer(byte), lpProcessInformation: pointer(usize)): i32;\n"
+            "extern function WaitForSingleObject(hHandle: usize, dwMilliseconds: u32): u32;\n"
+            "extern function CloseHandle(hObject: usize): i32;\n"
+        )
+    term_code += "\nunsafe function main(): i32 {\n"
+    if is_posix_shim:
+        term_code += (
+            _matum_cbytes("cmd", "exec sleep 30")
+            + "    let pi: usize[2];\n"
+            "    pi[0] = 0;\n"
+            "    pi[1] = 0;\n"
+            "    if (CreateProcessA(null, address(cmd[0]), null, null, 0, cast(u32, 0), null, null, null, address(pi[0])) == 0) { return 1; }\n"
+            "    if (pi[0] == 0) { return 2; }\n"
+            "    if (TerminateProcess(pi[0], cast(u32, 1)) == 0) { return 3; }\n"
+            "    let _ = WaitForSingleObject(pi[0], cast(u32, 1000));\n"
+            "    if (CloseHandle(pi[0]) == 0) { return 4; }\n"
+        )
+    term_code += (
+        "    if (TerminateProcess(cast(usize, 2147483647), cast(u32, 1)) != 0) { return 5; }\n"
+        '    println("shim-term-ok");\n'
+        "    return 0;\n"
+        "}\n"
+    )
+    term_src.write_text(term_code, encoding="utf-8")
+    run_shim_probe("compiler_pkg/shim_terminate_process", term_src, term_exe, "shim-term-ok")
+
     if build_ok:
         hello_src = root / "tests" / "basics" / "HelloWorld.mtm"
 

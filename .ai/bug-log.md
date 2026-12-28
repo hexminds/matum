@@ -1331,8 +1331,8 @@
 - **现象**：`compiler/src/main.mtm` 的 `cleanup_tmp_work_dir` 依赖 `FindFirstFileA`/`FindNextFileA`/`DeleteFileA`/`RemoveDirectoryA` 遍历删除临时目录内容；POSIX 下 `FindFirstFileA` 恒返回 `-1`，清理循环无法枚举目录内文件，只能重试若干次后退出（`TC-0188` 实测 `matumc --manifest compiler/matum.toml` 仍能构建并运行 `HelloWorld`，但临时目录清理不完整）；依赖目录枚举（`FindFirstFileA/FindNextFileA/FindClose`）或管道（`CreatePipe`/`SetHandleInformation`）的 Win32 API 调用方在 macOS/Linux 行为缺失；`CopyFileA`/`TerminateProcess` 恒返回 0。
 - **判定**：实现缺口（超出 `TC-0188`「编译→运行」最小闭包的垫片，任务卡明确留待后续切片并登记）；`TC-0188` 白名单与「逐符号补并各补 1 条断言」策略下不在本卡顺手扩展，按红线 4 记账。
 - **建议修法**：按符号逐个补最小语义并各补 1 条断言（沿用 `shim_env_roundtrip` 的临时 `.mtm` 编译运行模式）：`FindFirstFileA/FindNextFileA/FindClose` 需在 Darwin `getdirentries64`/`open` 或 `fdopendir` 语义与 `WIN32_FIND_DATAA` 布局间做映射；`CreatePipe`/`SetHandleInformation` 用 `pipe(2)`（Darwin/Linux raw syscall 号分别核对 SDK `sys/syscall.h` 与 Linux x86_64 表）或用户态缓冲实现；`TerminateProcess` 用 `kill`；`CopyFileA` 用读写循环 + `unlink`/`chmod`。
-- **状态**：`Open`（待后续垫片切片；RISK-29）
-- **关联**：`TC-0188`、`RISK-29`、`compiler/src/main.mtm`、`src/backend/backend_gas.c`
+- **状态**：`Fixed`（2026-12-28，TC-0208）——C11 双端 trailer 与 L2 Darwin `emit_darwin_win64_shims` 共 7 个符号按 Win32 语义补齐：目录枚举（16 槽 `WIN32_FIND_DATAA` 320 字节，`getdirentries64`/`getdents64` + 1024 缓冲）、`pipe`、`fcntl(FD_CLOEXEC)`、`kill`、4096 字节分块拷贝；`tests/compiler_pkg` 新增 4 条探针（`shim_find_file_enum`/`shim_pipe_handle_info`/`shim_copy_file`/`shim_terminate_process`），红→绿（改前 4 条 FAIL，改后 `compiler_pkg` 26/26）；Linux 侧仅代码审查未实跑（见 RISK-29）。
+- **关联**：`TC-0188`、`TC-0208`、`RISK-29`、`compiler/src/main.mtm`、`src/backend/backend_gas.c`
 
 ### BUG-078 `src/main.c` 路径上限诊断把 `int` 实参传给 `%zu`，64 位 SysV 下限值输出垃圾数字
 
@@ -1466,13 +1466,45 @@
 - **验证**：`bochs_caps.get_bochs_caps` 0.062s、无新窗口；`python tools/test.py -c rom8086,x64_os` → `rom8086` 17/17、`x64_os` 16/16、合计 33/33 PASS，Wall 1.9s（改前 10.1s），窗口监控无 Bochs 弹窗；`python tools/verify.py` → 47 套件 **820 PASS / 0 FAIL**，`VERIFY OK`。
 - **状态**：`Fixed`（2026-12-28，TC-0207）
 - **关联**：`TC-0207`、`BUG-085`、`BUG-017`、`BUG-018`、`tests/scripts/bochs_caps.py`、`tests/rom8086/test.py`、`tests/x64_os/test.py`
+
+### BUG-090 C11 POSIX `CreateProcessA` 忽略 `STARTF_USESTDHANDLES`，管道句柄无法重定向子进程 stdio
+
+- **发现时间**：2026-12-28（TC-0208 补齐 `CreatePipe`/`SetHandleInformation` 后对照 `compiler/src/codegen_x64.mtm` 的 L2 Darwin `_posix_spawn_file_actions` 实现）
+- **位置**：`src/backend/backend_gas.c` 的 Linux `gas_translate_child`（约 877 行起 `fork+execve /bin/sh -c`）与 Darwin `_posix_spawn` 实现（约 2057 行起）
+- **现象**：C11 两端 `CreateProcessA` 只取 `cmdline` 与 `PROCESS_INFORMATION*`，不解析 `STARTUPINFOA` 的 `dwFlags & STARTF_USESTDHANDLES`（`hStdInput/hStdOutput/hStdError`），`_posix_spawn` 也传 `file_actions=NULL`；`rf_run_capture` 一类「`CreatePipe` + `SetHandleInformation` + 重定向子进程输出」调用方在 C11 产物上读不到子进程输出（L2 Darwin 实现已对接）。
+- **判定**：实现缺口（`BUG-077` 7 个垫片之外的独立缺口）；按 TC-0208 否决方案 E 记账不顺手实现。
+- **建议修法**：Linux 子进程 `fork` 后 `dup2` 三路句柄再 `execve`；Darwin 在 `_posix_spawn` 前后用 `_posix_spawn_file_actions_init/adddup2`（已有 libSystem 动态导入路径）接线；补一条 `rf_run_capture` 风格的管道捕获探针。
+- **状态**：`Open`
+- **关联**：`TC-0208`、`BUG-077`、`src/backend/backend_gas.c`
+
+### BUG-091 L2 `expr_type_tag` 对 `extern` 声明调用回落 `TY_I32()`，TC-0205 的 cast 归一化插入 `movsxd rax, eax` 截断 64 位指针
+
+- **发现时间**：2026-12-28（TC-0208 在 macOS 复验 `compiler_pkg`：`compile_run_sys`、`self_compile_fixed_point`、`manifest_self_build` 失败）
+- **位置**：`compiler/src/codegen_x64.mtm` 的 `expr_type_tag`（`AST_CALL` 分支只查 `cg.fn_*`，`extern` 声明只登记在 `ext_decl_*`）与 `emit_expr` 的 `AST_CAST` 分支（TC-0205 新增 `cast_src == TY_I32()` → `movsxd rax, eax`）
+- **现象**：`let p: pointer(i32) = cast(pointer(i32), malloc(8));` 被 L2 编译器（TC-0205 之后）生成 `call malloc` 后接 `movsxd rax, eax`，堆指针高 32 位被截断导致段错误；`compiler_pkg/compile_run_sys` 实际输出停在 `14\n15\n42`（期望 `14\n15\n42\n77\n88\n88`），`self_compile_fixed_point`/`manifest_self_build` 自编译产物同样崩溃（`s3=`）。用普通函数 `myalloc()` 返回指针不触发，仅 `extern` 声明函数触发。
+- **根因**：`expr_type_tag` 对 `extern` 声明函数调用回落到 `TY_I32()`：本单元声明只在 `cg.ext_decl_*` 表；来自其它编译单元的 `extern` 声明（如 `buffer` 单元调用 `alloc_heap.mtm` 声明的 `realloc`）只在共享 `StructReg` 登记了符号名（`sym_kind=3`），没有返回类型。TC-0205 的 cast 归一化据此认为源是 `i32` 并做符号扩展，掩盖了 `malloc`/`realloc` 声明的 `pointer(byte)` 返回类型。
+- **修复**：① `CodegenCtx` 新增 `ext_decl_ret_type`/`ext_decl_ret_sidx`，在 `AST_EXTERN_DECL` 收集时记录 `node_type_tag` 与 `node_struct_idx`，新增 `extern_decl_index` 查询；② `StructReg` 新增跨单元 extern 声明签名表 `ed_offs/ed_lens/ed_ret_type/ed_ret_sidx`（`struct_reg_collect_mod` 对每个输入的 `AST_EXTERN_DECL` 登记，`sr_extern_decl_index` 按名查询）；③ `expr_type_tag` 在本单元表未命中后回落共享表，按声明返回类型返回（含 `TY_PTR()`/`TY_VOID()` 与结构体 `sidx`）；保留 TC-0205 对真 `i32` 源（如 `cast(i32, u32)`、`tests/datatypes/integer/test_cast_widths.mtm`）的归一化。
+- **验证**：最小探针 `cast(pointer(usize), realloc(null, 32))` 在 L2 下由段错误恢复输出 `7`；`memory` 套件 L2 复跑 15/15（`memory/test_vec` 转绿）；`compiler_pkg` 26/26 PASS；L2 自举固定点两次一致（重建后 SHA-256 `996B327BE1C95AA6AC41CA2BDE1FB18F667E66734194EC1CB4F8F0278E8B9E70`）。
+- **状态**：`Fixed`（2026-12-28，TC-0208）
+- **关联**：`TC-0205`、`TC-0208`、`compiler/src/codegen_x64.mtm`、`tests/compiler_pkg/test.py`
+
+### BUG-092 TC-0207 的 `SAFE_LOG_LINES` 在 macOS Bochs 2.7 写入不支持的 `warn:` 指令，`rom8086`/`x64_os` 全量失败
+
+- **发现时间**：2026-12-28（TC-0208 在 macOS 跑 `tools/verify.py --bootstrap`：C11 全量 `rom8086` 9/17、`x64_os` 1/8 失败）
+- **位置**：`tests/scripts/bochs_caps.py` 的 `SAFE_LOG_LINES`（TC-0207 无条件包含 `warn: action=ignore`）；`tests/rom8086/test.py` 的 `rom8086/bochs_guard` 断言
+- **现象**：macOS Homebrew Bochs 2.7 启动即报 `os.bochsrc:3: directive 'warn' not understood` 并 exit（`bochs --help` 实测 2.7 接受 `panic/error/info/debug`，不接受 `warn`）；Windows Bochs 3.1 需要 `warn: action=ignore` 防弹框（BUG-089）。
+- **判定**：TC-0207 修复只按 Windows Bochs 3.1 方言写死，未做平台化；非 Windows 端属回归。
+- **修复**：`SAFE_LOG_LINES` 按 `os.name == "nt"` 分支（Windows 保持原 5 行逐字节不变；非 Windows 去掉 `warn:` 行 4 行）；`rom8086/bochs_guard` 同步按平台断言（Windows 必含 `warn:`，非 Windows 必不含）。
+- **验证**：`python3 tools/test.py -c rom8086,x64_os` → `rom8086` 17/17、`x64_os` 8/8 = **25/25 PASS**（2.8s）。
+- **状态**：`Fixed`（2026-12-28，TC-0208 范围补充）
+- **关联**：`TC-0207`、`TC-0208`、`BUG-089`、`tests/scripts/bochs_caps.py`、`tests/rom8086/test.py`
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-077、BUG-087、BUG-088 |
-| `Fixed` | BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-087、BUG-088、BUG-090 |
+| `Fixed` | BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

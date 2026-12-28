@@ -390,9 +390,12 @@ def main(argv: list[str] | None = None) -> int:
             f"[fast] 快速回归模式：跳过慢套件 ({', '.join(sorted(FAST_SKIP_SUITES))})。"
             "收口前请跑完整 python tools/verify.py。"
         )
-    if not (REPO_ROOT / "bootstrap" / "stage1.exe").is_file():
+    # L1 stage1 只在 Windows（bootstrap/stage1.exe）与 Linux（bootstrap/stage1）产出；
+    # macOS 尚无 L1 自举（bootstrap.py --mode l1 明确不支持），不打告警。
+    stage1_name = "stage1.exe" if os.name == "nt" else "stage1"
+    if sys.platform != "darwin" and not (REPO_ROOT / "bootstrap" / stage1_name).is_file():
         print(
-            "[warn] bootstrap\\stage1.exe 不存在：bootstrap 套件将少跑 stage1 段。"
+            f"[warn] bootstrap/{stage1_name} 不存在：bootstrap 套件将少跑 stage1 段。"
         )
     print("")
 

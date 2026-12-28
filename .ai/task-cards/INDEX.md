@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 207 张：Confirmed 21、Done 162、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 209 张：Confirmed 21、Done 164、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（162）
+### Done（164）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -198,6 +198,8 @@
 | TC-0205 | Fix L2 explicit cast width normalization (BUG-084 Windows compiler_pkg self-build regression) | L2 | 2026-12-28 | [TC-0205-bug084-l2-cast-conversion.md](TC-0205-bug084-l2-cast-conversion.md) |
 | TC-0206 | Fix asm/inline_asm_direct_rel_imm Windows L2 MASM expectation (BUG-086) | L1 | 2026-12-28 | [TC-0206-asm-direct-rel-imm-l2-masm-expect.md](TC-0206-asm-direct-rel-imm-l2-masm-expect.md) |
 | TC-0207 | Eliminate Windows Bochs modal dialog popups in capability probe and test configs (BUG-089) | L1 | 2026-12-28 | [TC-0207-bug089-bochs-modal-popups.md](TC-0207-bug089-bochs-modal-popups.md) |
+| TC-0208 | BUG-077 POSIX Win32 兼容垫片 7 个空桩补齐（目录枚举/管道/复制/终止） | L2 | 2026-12-28 | [TC-0208-bug077-posix-shim-stubs.md](TC-0208-bug077-posix-shim-stubs.md) |
+| TC-0209 | 修复 tools/test.py 在 macOS/Linux 误报 bootstrap/stage1.exe 不存在的告警文案与平台路径 | L1 | 2026-12-28 | [TC-0209-warn-stage1-platform-path.md](TC-0209-warn-stage1-platform-path.md) |
 
 ### Completed（2）
 

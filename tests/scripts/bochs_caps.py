@@ -24,13 +24,24 @@ E9_CANDIDATES = (
 # Windows 版 Bochs 3.1 的 ask/fatal/warn 三种日志动作都会弹模态对话框
 # （ask=询问框、fatal=PANIC 框、warn=默认消息框），CREATE_NO_WINDOW/SW_HIDE
 # 管不到 MessageBox；测试配置统一只用 report/ignore（BUG-089）。
-SAFE_LOG_LINES = (
-    "panic: action=report",
-    "error: action=report",
-    "warn: action=ignore",
-    "info: action=ignore",
-    "debug: action=ignore",
-)
+# Bochs 2.7（macOS/Linux Homebrew）不认识 `warn:` 指令（报 directive 'warn'
+# not understood 并 exit 1，BUG-092），故非 Windows 端不写该行；Windows 端配置
+# 保持与 TC-0207 逐字节一致。
+if os.name == "nt":
+    SAFE_LOG_LINES = (
+        "panic: action=report",
+        "error: action=report",
+        "warn: action=ignore",
+        "info: action=ignore",
+        "debug: action=ignore",
+    )
+else:
+    SAFE_LOG_LINES = (
+        "panic: action=report",
+        "error: action=report",
+        "info: action=ignore",
+        "debug: action=ignore",
+    )
 
 PROBE_STOP_DIRECTIVE = "matum_bochs_probe_stop: 1"
 
