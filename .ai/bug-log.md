@@ -1670,8 +1670,8 @@
 - **现象**：`compiler/src/main.mtm` 里 `let r: Result(i64, sys::SysError) = sys::env_get(name, out, cap); let n: i32 = match r { Ok(v) => cast(i32, v), Err(e) => -1 };`：C11 前端编译 `compiler/matum.toml` 通过，L2 stage2（`bootstrap/l2_stage1.exe --manifest compiler/matum.toml`）报 `main.mtm:31: error: match requires an enum variable`。
 - **复现**：同一写法在单模块探针通过（`tests\_test_tmp\matchprobe\p1.mtm` 直写 `let r ... match`、`p3.mtm` helper 内 `return match r {...}`、`p5/p6.mtm` 加 `namespace` + `use sys::SysError;` 的限定/未限定标注，`bootstrap\l2_stage1.exe -L src\lib -S` 全部编译通过）；仅在 `compiler/matum.toml` 多模块包内失败。反之 `use sys::SysError;` + 未限定标注在 C11 前端报 `main.mtm:31: error: unknown type 'SysError'`（`use` 不引入枚举类型）。
 - **判定**：属 `.ai/bug-log.md` 既有「跨模块 `core::Result` 实例化缺口」（BUG-041 族，~730 行 `error: match requires an enum variable`）在 `std.sys`（`sys::SysError`）上的同源复现，不是 TC-0215 引入的回归。TC-0215 因此撤回 `main.mtm` 环境变量迁移，保留 `GetEnvironmentVariableA`（`docs/06-low-level-design.md` §8 表行与 ADR-0055 S2 进度已注明）。
-- **状态**：`Open`（待跨模块枚举负载实例化修复后，把 `main.mtm` 三处环境变量读取改 `sys::env_get` 并入后续卡）
-- **关联**：`TC-0215`、`BUG-041`、`docs/adr/0055-os-primitive-abstraction-and-utf8-contract.md`、`compiler/src/main.mtm`
+- **状态**：`Fixed`（2026-12-29，TC-0219：随 `TC-0216` 补齐 manifest `"sys"` 别名与 `TC-0217`/`TC-0218` `StructReg.m_*` 动态扩容后，跨模块 `match Result(i64, sys::SysError)` 在 `compiler/src/main.mtm` 已可正常编译运行；全部 4 处 `GetEnvironmentVariableA` 已迁至 `env_read_lit`（包装 `sys::env_get` 并保证 NUL 结尾），删除死 extern，`verify.py --bootstrap` 全绿：C11 887/887、L2 693/693、固定点 `DC6D41F9301747BEF1E7BC0DBC90ED552030F5E494050968E40D4B68CA78F6A9`）
+- **关联**：`TC-0215`、`TC-0216`、`TC-0217`、`TC-0218`、`TC-0219`、`BUG-041`、`docs/adr/0055-os-primitive-abstraction-and-utf8-contract.md`、`compiler/src/main.mtm`
 
 ### BUG-110 L2 自举前端在多模块 `compiler` 构建中将跨模块枚举常量 `sys::StdStream::OUT` / `ERR` 误编为空指针解引用（`0xC0000005`），阻塞 `TC-0215` 收口
 
@@ -1697,7 +1697,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102、BUG-106、BUG-107、BUG-108、BUG-109 |
-| `Fixed` | BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102、BUG-106、BUG-107、BUG-108 |
+| `Fixed` | BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

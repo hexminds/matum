@@ -13,9 +13,9 @@ use compiler::pkg_verify;
 use compiler::pkg_fetch;
 use compiler::backend_8086;
 
-// TC-0215：std.sys 公共面（String / Result）与编译器内部 C 缓冲之间的桥。
-// 语言侧无法从 pointer(byte) 构造 String，故标准流直写字节。环境变量读取仍
-// 保留 GetEnvironmentVariableA：L2 跨模块 Result 匹配缺口（BUG-041 族）阻塞。
+// TC-0215 / TC-0219：std.sys 公共面（String / Result）与编译器内部 C 缓冲之间的桥。
+// 语言侧无法从 pointer(byte) 构造 String，故标准流直写字节；环境变量经 sys::env_get
+// 读取并保证 NUL 结尾（BUG-109 已随 TC-0216/0217/0218 解除）。
 unsafe function out_bytes(buf: pointer(byte), n: i32): void {
     if (n <= 0) { return; }
     let _ = sys::write_file(sys::std_handle(sys::StdStream::OUT), buf, n);
@@ -26,10 +26,22 @@ unsafe function err_bytes(buf: pointer(byte), n: i32): void {
     let _ = sys::write_file(sys::std_handle(sys::StdStream::ERR), buf, n);
 }
 
+unsafe function env_read_lit(name: String, out: pointer(byte), cap: i32): i32 {
+    if (out == null || cap <= 0) { return -1; }
+    dereference(out) = cast(byte, 0);
+    let r: Result(i64, sys::SysError) = sys::env_get(name, out, cap - 1);
+    let n: i32 = match r { Ok(v) => cast(i32, v), Err(e) => -1 };
+    if (n < 0 || n >= cap) {
+        dereference(out) = cast(byte, 0);
+        return -1;
+    }
+    dereference(out + n) = cast(byte, 0);
+    return n;
+}
+
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
-extern function GetEnvironmentVariableA(name: pointer(byte), buf: pointer(byte), size: u32): u32;
 extern function SetEnvironmentVariableA(name: pointer(byte), value: pointer(byte)): i32;
 extern function GetCurrentProcessId(): u32;
 extern function GetTickCount(): u32;
@@ -268,11 +280,7 @@ let g_tmp_old_temp: char[1024];
 let g_tmp_env_saved: i32 = 0;
 
 unsafe function tmp_getenv_lit(name: String, out: pointer(byte), cap: i32): void {
-    let key: char[16];
-    let _ = cmd_append_str(address(key[0]), 0, name);
-    dereference(out) = cast(byte, 0);
-    let n: u32 = GetEnvironmentVariableA(address(key[0]), out, cast(u32, cap));
-    if (n >= cast(u32, cap)) { dereference(out) = cast(byte, 0); }
+    let _ = env_read_lit(name, out, cap);
 }
 
 unsafe function tmp_setenv_lit(name: String, value: pointer(byte)): void {
@@ -1229,12 +1237,7 @@ unsafe function run_tatum_link(link_tail: pointer(byte), tp: i32): i32 {
     let lib_env: pointer(byte) = malloc(2048);
     if (lib_env == null) { return 1; }
     defer free(lib_env);
-    let lib_name: char[4];
-    lib_name[0] = cast(byte, 76);
-    lib_name[1] = cast(byte, 73);
-    lib_name[2] = cast(byte, 66);
-    lib_name[3] = cast(byte, 0);
-    let lib_len: i32 = cast(i32, GetEnvironmentVariableA(address(lib_name[0]), lib_env, cast(u32, 2048)));
+    let lib_len: i32 = env_read_lit("LIB", lib_env, 2048);
     if (lib_len > 0 && lib_len < 2048) {
         let li: i32 = 0;
         let seg_start: i32 = 0;
@@ -1419,11 +1422,8 @@ unsafe function load_config_lib_paths(cfg_path: pointer(byte), cfg_len: i32,
 
 unsafe function load_env_lib_paths(lib_pool: pointer(byte), lib_pool_len: pointer(i32),
                             lib_offs: pointer(i32), lib_lens: pointer(i32), lib_count: pointer(i32)): void {
-    let key: char[32];
-    let kn: i32 = cmd_append_str(address(key[0]), 0, "MATUM_LIB_PATH");
-    let _ = kn;
     let env_buf: char[4096];
-    let elen: i32 = cast(i32, GetEnvironmentVariableA(address(key[0]), address(env_buf[0]), cast(u32, 4096)));
+    let elen: i32 = env_read_lit("MATUM_LIB_PATH", address(env_buf[0]), 4096);
     if (elen <= 0 || elen >= 4096) { return; }
     let start: i32 = 0;
     let i: i32 = 0;
@@ -2566,13 +2566,8 @@ unsafe function driver_main(): i32 {
                 while (ri < rglen && ri < 1023) { reg_root[ri] = reg_buf[ri]; ri = ri + 1; }
                 reg_root[ri] = cast(byte, 0);
             } else {
-                let env_name: char[20];
-                let ens: String = "MATUM_REGISTRY";
-                let eni: i32 = 0;
-                while (eni < str_len(ens)) { env_name[eni] = cast(byte, str_byte_at(ens, eni)); eni = eni + 1; }
-                env_name[eni] = cast(byte, 0);
-                let er: u32 = GetEnvironmentVariableA(address(env_name[0]), address(reg_root[0]), cast(u32, 1024));
-                if (er == cast(u32, 0) || er >= cast(u32, 1024)) {
+                let er: i32 = env_read_lit("MATUM_REGISTRY", address(reg_root[0]), 1024);
+                if (er <= 0 || er >= 1024) {
                     reg_root[0] = cast(byte, 0);
                     if (has_cfg != 0) {
                         let _ = read_config_registry_root(address(cfg_buf[0]), cfglen, address(reg_root[0]), 1024);
