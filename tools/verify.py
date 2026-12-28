@@ -84,13 +84,20 @@ def _is_doc_only_path(rel: str) -> bool:
     )
 
 
-def _compute_code_fingerprint(env: dict[str, str]) -> tuple[str, str]:
-    """Compute a deterministic SHA-256 over HEAD, non-doc workspace changes, and upstream tools."""
+def _compute_code_fingerprint(env: dict[str, str], base_ref: str = "HEAD") -> tuple[str, str]:
+    """Compute a deterministic SHA-256 over non-doc workspace changes vs base_ref and upstream tools."""
     head = _git_stdout(["rev-parse", "HEAD"], env).strip() or "UNKNOWN"
     h = hashlib.sha256()
-    h.update(f"head={head}\nplatform={sys.platform}\n".encode("utf-8"))
+    h.update(f"platform={sys.platform}\n".encode("utf-8"))
 
-    for rel in _changed_files(False, env):
+    changed: set[str] = set()
+    for cmd in (["diff", "--name-only", base_ref], ["ls-files", "--others", "--exclude-standard"]):
+        for line in _git_stdout(cmd, env).splitlines():
+            s = line.strip()
+            if s:
+                changed.add(s)
+
+    for rel in sorted(changed):
         if _is_doc_only_path(rel):
             continue
         p = REPO_ROOT / rel
@@ -117,6 +124,25 @@ def _compute_code_fingerprint(env: dict[str, str]) -> tuple[str, str]:
             h.update(f"tool:{name}:none\n".encode("utf-8"))
 
     return h.hexdigest(), head
+
+
+def _stamp_is_valid(stamp: dict, requested_tier: str, env: dict[str, str]) -> tuple[bool, str]:
+    if TIER_RANK.get(str(stamp.get("tier", "")), 0) < TIER_RANK[requested_tier]:
+        return False, ""
+    stamped_head = str(stamp.get("head", "")).strip()
+    if not stamped_head or stamped_head == "UNKNOWN":
+        return False, ""
+    chk = subprocess.run(
+        ["git", "cat-file", "-e", f"{stamped_head}^{{commit}}"],
+        cwd=str(REPO_ROOT),
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    if chk.returncode != 0:
+        return False, ""
+    fp_vs_stamped, _ = _compute_code_fingerprint(env, base_ref=stamped_head)
+    return fp_vs_stamped == stamp.get("fingerprint"), fp_vs_stamped
 
 
 def _load_stamp() -> dict | None:
@@ -234,18 +260,16 @@ def main(argv: list[str] | None = None) -> int:
         fp, head = _compute_code_fingerprint(env)
         if not args.force:
             stamp = _load_stamp()
-            if (
-                stamp is not None
-                and stamp.get("fingerprint") == fp
-                and TIER_RANK.get(str(stamp.get("tier", "")), 0) >= TIER_RANK[requested_tier]
-            ):
-                print(
-                    f"\n[SKIP] Code/test fingerprint unchanged since last {stamp['tier']} pass "
-                    f"({stamp.get('timestamp', 'unknown')}, sha256={fp[:12]}); "
-                    "reusing verification result (pass --force to re-run)."
-                )
-                print("VERIFY OK")
-                return 0
+            if stamp is not None:
+                ok_stamp, matched_fp = _stamp_is_valid(stamp, requested_tier, env)
+                if ok_stamp:
+                    print(
+                        f"\n[SKIP] Code/test contents unchanged since last {stamp['tier']} pass "
+                        f"({stamp.get('timestamp', 'unknown')}, sha256={matched_fp[:12]}); "
+                        "reusing verification result (pass --force to re-run)."
+                    )
+                    print("VERIFY OK")
+                    return 0
 
     _step("构建 matumc")
     build_cmd = [sys.executable, str(TOOLS_DIR / "build.py")]

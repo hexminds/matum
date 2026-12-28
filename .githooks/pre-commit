@@ -59,11 +59,15 @@ fi
 
 STAGED=$(git diff --cached --name-only)
 if echo "$STAGED" | grep -Eq '\.(c|h|mtm|py|js|mjs|json)$|^CMakeLists\.txt$'; then
-    echo ""
-    echo "[pre-commit] 本次提交包含代码/脚本改动 —— 提交前必须已运行全量验证："
-    echo "[pre-commit]     python tools/verify.py               （构建 + C11 全量并发测试）"
-    echo "[pre-commit]     python tools/verify.py --bootstrap   （改动 L2/双前端时必跑）"
-    echo "[pre-commit] 钩子只拦文档与协作门禁；代码验证请勿省略（AGENTS.md §8）。"
+    if [ -f ".verify_stamp.json" ]; then
+        STAMP_INFO=$("$PY" -c 'import json; d=json.load(open(".verify_stamp.json", encoding="utf-8")); print(d.get("tier","?"), d.get("timestamp","?"))' 2>/dev/null || echo "present")
+        echo "[pre-commit] [OK] verify stamp found ($STAMP_INFO); skip re-running full tests unless code changed."
+    else
+        echo ""
+        echo "[pre-commit] 本次提交包含代码/脚本改动且未检测到 .verify_stamp.json —— 如尚未跑过全量测试，请先执行："
+        echo "[pre-commit]     python tools/verify.py               （构建 + C11 全量并发测试）"
+        echo "[pre-commit]     python tools/verify.py --bootstrap   （改动 L2/双前端时必跑）"
+    fi
 fi
 
 echo "[pre-commit] OK"

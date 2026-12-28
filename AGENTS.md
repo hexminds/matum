@@ -1,7 +1,7 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.13
+version: 0.14
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-28
@@ -287,7 +287,7 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 - **编号锚点置冒号后首位且不加方括号**：`TC-xxxx` / `ADR-xxxx` / `FR-xx` / `NFR-xx` / `RISK-xx` / `BUG-xxx` / `ENV-REPRO` / `TRI-REPO`（丢了锚点会被 `.githooks/commit-msg` 拦截）。
 - 默认使用英文撰写提交信息（与双语英文事实源口径一致）。
 - 一次提交只做一件事。文档升版与代码改动可以同批（版本锁要求），但无关改动不许混进来。
-- 提交前必须已完成 1 次 `python tools/verify.py`（改 L2 时加 `--bootstrap`）全绿并把实际输出贴进交付说明；Handoff 仅补充文档/交接记录时，提交前只跑 `python tools/verify.py --gates-only`（或复用 `.verify_stamp.json` 的 `[SKIP]`），不重复跑全量测试。
+- 提交前必须已完成 1 次 `python tools/verify.py`（改 L2 时加 `--bootstrap`）全绿并把实际输出贴进交付说明。**授权提交直通规则**：用户回复「提交」时，若代码/测试自本轮全绿后零改动（含 Handoff 补文档），**直接 `git add` + `git commit`**（依赖 `.githooks/pre-commit` 秒级校验），**严禁**再次运行 `verify.py` / `test.py` / `bootstrap.py`。
 - 主分支固定 `master`。本仓库无远端、无 CI，分支策略见 `docs/process/branching-strategy.md`。
 
 ---

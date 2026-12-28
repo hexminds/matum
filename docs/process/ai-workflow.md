@@ -1,10 +1,10 @@
 ---
 title: Matum AI 协作流程
 doc_id: AI-WORKFLOW
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-28
 source_of_truth: true
 ---
 
@@ -96,17 +96,18 @@ Matum 的对策是 **文档即契约**：文档是 AI 的授权边界与唯一�
 
 按顺序执行，任一失败停止：
 
-```powershell
-.\verify.ps1              # 文档门禁 + 版本锁 + 站点检查 + 构建 + 全量测试（默认 -NoReport 提速）
-.\verify.ps1 -Fast        # 文档门禁 + 构建 + 快速回归（迭代自测，收口仍须跑完整 verify.ps1）
-.\verify.ps1 -Report      # 全量验证并生成 results.json + report.html
-.\verify.ps1 -DocsOnly    # 仅文档改动：门禁 + 版本锁 + 站点检查
-.\test.ps1 -Category <suite> -NoReport   # 迭代中定向单套件验证
+```sh
+python tools/verify.py                     # T3：文档门禁 + 构建 + C11 全量并发测试（通过后写 .verify_stamp.json）
+python tools/verify.py --bootstrap         # T4：T3 + L2 固定点 + L2 全量复验
+python tools/verify.py --fast              # T2：文档门禁 + 构建 + 快速回归
+python tools/verify.py --category <suite>  # T1：迭代中定向单套件验证
+python tools/verify.py --docs-only         # T0：纯文档任务卡门禁（含代码改动会中止）
+python tools/verify.py --gates-only        # T0+：仅秒级文档/索引/预算/站点门禁（Handoff 复验专用）
 ```
 
-> 避免重复全量测试：开发迭代期用 `-Category` 或 `-Fast` 快速反馈；收口前统一跑一次 `.\verify.ps1` 即可，不必先跑全量 `.\test.ps1` 再跑 `.\verify.ps1`。
+> **禁止重复全量测试**：开发迭代期用 `--category` 或 `--fast`；代码冻结后跑 **1 次** `python tools/verify.py`（改 L2 加 `--bootstrap`）。Handoff 补完文档或用户回复「提交」时，只要代码/测试零改动，直接 `git add` + `git commit`（或只跑 `--gates-only`），**严禁**重跑全量测试。
 
-**豁免**：仅改动文档（`docs/**`、`AGENTS.md`、`README.md`、`.ai/**`）时可跳过构建与测试，用 `-DocsOnly`；`verify.ps1` 会依据 `git diff --name-only` 自动判定，检测到代码/配置/脚本文件即中止。
+**豁免**：仅改动文档（`docs/**`、`AGENTS.md`、`README.md`、`.ai/**`）时用 `--docs-only`；`verify.py` 会依据 `git diff --name-only` 自动判定，检测到代码/配置/脚本文件即中止。
 
 ## 8. 提交与文档同步
 
