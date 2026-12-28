@@ -220,13 +220,15 @@ let g_dump_ast: i32 = 0;
 let g_target_freestanding: i32 = 0;
 let g_target_linux: i32 = 0;
 let g_target_darwin: i32 = 0;
+let g_host_darwin: i32 = 0;
 let g_linux_nasm_compat: i32 = 0;
 let g_linux_asm_dialect_set: i32 = 0;
 
-/* TC-0194 / MAC-10：宿主目标探测与路径分隔符。宿主为 macOS 且未显式指定 --target=
- * 时默认 darwin-x64；Windows / Linux 宿主保持原默认行为不变。 */
+/* TC-0194 / MAC-10、TC-0200 / BUG-083：宿主目标探测与路径分隔符。
+ * g_host_darwin 与 --target= 解耦：显式 freestanding/8086-rom 目标在 macOS 宿主上
+ * 仍使用 '/' 与无 cmd /c 工具链；Windows / Linux 宿主保持原默认行为不变。 */
 unsafe function path_sep_byte(): byte {
-    if (g_target_darwin != 0) { return cast(byte, 47); }
+    if (g_host_darwin != 0) { return cast(byte, 47); }
     return cast(byte, 92);
 }
 
@@ -315,9 +317,10 @@ unsafe function cleanup_tmp_work_dir(): void {
         tmp_setenv_lit("TMPDIR", address(g_tmp_old_tmp[0]));
         g_tmp_env_saved = 0;
     }
-    /* TC-0194 / MAC-10：Darwin 无 FindFirstFileA 通配枚举，按已知中间产物名逐个删除
-     * （u0..u63 的 .asm/.obj 与 8086/freestanding 两个固定名），再删目录。 */
-    if (g_target_darwin != 0) {
+    /* TC-0194 / MAC-10、TC-0200 / BUG-083：Darwin 宿主无 FindFirstFileA 通配枚举（或走
+     * 宿主路径时按已知中间产物名逐个删除）；按宿主而非目标判定，覆盖显式 freestanding /
+     * 8086-rom 目标（此时 g_target_darwin=0）。 */
+    if (g_host_darwin != 0) {
         let dattempt: i32 = 0;
         while (dattempt < 15) {
             let ui2: i32 = 0;
@@ -338,9 +341,9 @@ unsafe function cleanup_tmp_work_dir(): void {
             let full3: char[1600];
             let fp3: i32 = cmd_append_cstr(address(full3[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
             fp3 = cmd_append_sep(address(full3[0]), fp3);
-            let nm3: i32 = cmd_append_str(address(full3[0]), fp3, "rom8086.asm");
+            let _ = cmd_append_str(address(full3[0]), fp3, "rom8086.asm");
             let _ = DeleteFileA(address(full3[0]));
-            let _ = cmd_append_str(address(full3[0]), nm3, "freestanding.asm");
+            let _ = cmd_append_str(address(full3[0]), fp3, "freestanding.asm");
             let _ = DeleteFileA(address(full3[0]));
             if (RemoveDirectoryA(address(g_tmp_work_dir[0])) != 0) { break; }
             let derr: u32 = GetLastError();
@@ -674,6 +677,25 @@ unsafe function assemble_freestanding_one(asm_path: pointer(byte), out_path: poi
         fmt = "elf64";
     }
     let cmd: char[4096];
+    if (g_host_darwin != 0) {
+        /* TC-0200 / BUG-083：对齐 C11 macos_assemble_freestanding，直接调用
+         * tatum --syntax=tatum -f macho64，无 cmd /c。 */
+        let cp: i32 = cmd_append_str(address(cmd[0]), 0, "tatum --syntax=tatum -f macho64 -o \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, out_path, olen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+        cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
+        cp = cmd_append_str(address(cmd[0]), cp, "\"");
+        let rc: i32 = sys::sys_exec_ptr(address(cmd[0]));
+        if (rc != 0) {
+            cp = cmd_append_str(address(cmd[0]), 0, "../tatum/build/release/bin/tatum --syntax=tatum -f macho64 -o \"");
+            cp = cmd_append_cstr(address(cmd[0]), cp, out_path, olen);
+            cp = cmd_append_str(address(cmd[0]), cp, "\" \"");
+            cp = cmd_append_cstr(address(cmd[0]), cp, asm_path, alen);
+            cp = cmd_append_str(address(cmd[0]), cp, "\"");
+            rc = sys::sys_exec_ptr(address(cmd[0]));
+        }
+        return rc;
+    }
     let cp: i32 = cmd_append_str(address(cmd[0]), 0, "cmd /c tatum --syntax=masm -f ");
     cp = cmd_append_str(address(cmd[0]), cp, fmt);
     cp = cmd_append_str(address(cmd[0]), cp, " -o \"");
@@ -2346,11 +2368,16 @@ unsafe function driver_main(): i32 {
         return 1;
     }
 
-    /* TC-0194 / MAC-10：macOS 宿主且未显式指定 --target= 时默认 darwin-x64；
-     * Windows / Linux 宿主仍走既有默认（Win64 / 由调用方显式指定 Linux 目标）。 */
-    if (target_explicit == 0 && host_is_darwin() != 0) {
-        g_target_darwin = 1;
+    /* TC-0194 / MAC-10、TC-0200 / BUG-083：无条件探测宿主；macOS 上启用 Tatum
+     * 语法转换与 '/' 路径分隔符（含显式 freestanding 目标），未显式 --target= 时
+     * 默认 darwin-x64。Windows / Linux 宿主仍走既有默认分支。 */
+    g_host_darwin = host_is_darwin();
+    if (g_host_darwin != 0) {
         codegen_x64::set_darwin_x64(1);
+        backend_8086::set_host_darwin(1);
+    }
+    if (target_explicit == 0 && g_host_darwin != 0) {
+        g_target_darwin = 1;
     }
 
     load_env_lib_paths(lib_pool, address(lib_pool_len), address(lib_offs[0]), address(lib_lens[0]), address(lib_count));
@@ -2699,7 +2726,11 @@ unsafe function driver_main(): i32 {
         if (has_manifest && cur_m >= 0 && cur_m < mod_count && mod_lens[cur_m] > 0) {
             let map: i32 = cmd_append_cstr(address(mod_asm_path[0]), 0, out_dir_ptr, out_dir_len);
             map = cmd_append_cstr(address(mod_asm_path[0]), map, path_pool + mod_offs[cur_m], mod_lens[cur_m]);
-            map = cmd_append_str(address(mod_asm_path[0]), map, ".asm");
+            if (g_host_darwin != 0) {
+                map = cmd_append_str(address(mod_asm_path[0]), map, ".s");
+            } else {
+                map = cmd_append_str(address(mod_asm_path[0]), map, ".asm");
+            }
             mod_asm_ptr = address(mod_asm_path[0]);
             if (mtmi_inited) {
                 mtmi_bufs.len = 0;

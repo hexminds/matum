@@ -19,6 +19,13 @@ extern function ReadFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesTo
 extern function CloseHandle(hObject: usize): i32;
 extern function DeleteFileA(lpFileName: pointer(byte)): i32;
 
+/* TC-0200 / BUG-083：Darwin 宿主下 nasm 直接调用，不经 cmd /c。 */
+let g_b86_host_darwin: i32 = 0;
+
+public unsafe function set_host_darwin(flag: i32): void {
+    g_b86_host_darwin = flag;
+}
+
 public struct RomAsmBuf {
     buf: pointer(byte);
     len: i32;
@@ -1646,6 +1653,16 @@ unsafe function b86_read_bin(path: pointer(byte), out_len: pointer(i32)): pointe
 
 unsafe function b86_run_nasm(nasm: pointer(byte), asm_path: pointer(byte), bin_path: pointer(byte)): i32 {
     let cmd: char[4096];
+    if (g_b86_host_darwin != 0) {
+        let p: i32 = b86_copy_lit(address(cmd[0]), 0, 4096, "\"");
+        p = b86_copy_cstr(address(cmd[0]), p, 4096, nasm);
+        p = b86_copy_lit(address(cmd[0]), p, 4096, "\" -f bin -o \"");
+        p = b86_copy_cstr(address(cmd[0]), p, 4096, bin_path);
+        p = b86_copy_lit(address(cmd[0]), p, 4096, "\" \"");
+        p = b86_copy_cstr(address(cmd[0]), p, 4096, asm_path);
+        let _ = b86_copy_lit(address(cmd[0]), p, 4096, "\"");
+        return sys::sys_exec_ptr(address(cmd[0]));
+    }
     let p: i32 = b86_copy_lit(address(cmd[0]), 0, 4096, "cmd /c \"\"");
     p = b86_copy_cstr(address(cmd[0]), p, 4096, nasm);
     p = b86_copy_lit(address(cmd[0]), p, 4096, "\" -f bin -o \"");

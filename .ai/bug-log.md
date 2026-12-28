@@ -1403,8 +1403,9 @@
   - `stack_phase` 1：`stack_phase`
   - `x64_os` 1：`build_image`
 - **判定**：**L2 编译器自身宿主能力缺口**（非 C11 前端回归，非测试断言写错）。按根因分四类：① L2 包管理/工具链 Windows 路径与命令（`cmd`、反斜杠、`.exe`）27 条（checksum 4、fetch 5、git 7、registry 8、l2_tmp_isolation 3）；② L2 沿用 Win64 MASM 代码生成模型（`PUBLIC`/`EXTERN`、section/export_name 属性、freestanding/rom8086/x64_os 目标命令）27 条（abi 8、extern_let 6、freestanding 2、rom8086 9、x64_os 1、multimod 1）；③ L2 垫片/运行时与 IR 标记差异 5 条（compiler_pkg 1、defer 1、stack_phase 1、os_primitives 2）；④ L2 内联汇编实现差异 1 条（asm 1）。按 `AGENTS.md` 红线 2 禁止以 skip/改期望换绿；用户已裁定路线 A（保持 ADR-0054 决策 6 与 `verify.py` 门禁不变，另开 L2/L3 清零卡逐条修复）。
-- **状态**：`Open`（后续另立 L2 宿主缺口清零任务卡；全部转绿后复跑 `python3 tools/verify.py --bootstrap` 达 `VERIFY OK` 才算 MAC-14 终态达成）
-- **关联**：`TC-0199`、`ADR-0054` 决策 6、`docs/plan/macos-hosted-target-plan.md` §6、`docs/plan/status.md`、`compiler/src/`、`tools/verify.py`
+- **状态**：`Open`（第一类 27 条已由 `TC-0200` 转绿，余 15 条属第二～四类；全部清零后复跑 `python3 tools/verify.py --bootstrap` 达 `VERIFY OK` 才算 MAC-14 终态达成）
+- **转绿记录（TC-0200，2026-12-28）**：第一类 27 条逐条转绿——`checksum` 4（`tree`/`single`/`hidden_only`/`symlink`）、`fetch` 5、`git` 7、`registry` 8、`l2_tmp_isolation` 3（`manifest_mtmi_contract_preserved`/`freestanding_no_asm_left`/`rom8086_no_asm_left`）；5 套件单独复验 **44 PASS / 0 FAIL**（基线 17/27）。实现：`compiler/src/codegen_x64.mtm` 补齐 Darwin `FindFirstFileA`/`FindNextFileA`/`FindClose`（`opendir`/`readdir`/`lstat(0x2000152)`，不跟随符号链接）、`CopyFileA`（`open/read/write/close`）、`CreatePipe`（`pipe(42)`）与 `CreateProcessA` 的 `_posix_spawn_file_actions_*` 管道连接；`compiler/src/main.mtm` 新增 `g_host_darwin` 并按宿主选择路径分隔符/汇编后缀 `.s`/freestanding 命令；`compiler/src/backend_8086.mtm` 的 `b86_run_nasm` 去 `cmd /c`。同批宿主路径与命令修正还使 `abi` 8、`extern_let` 6、`freestanding` 2、`multimod` 1、`rom8086` 9 转绿；`python3 tools/verify.py --bootstrap` → C11 760/0、L2 固定点 OK、L2 全量复验 **587 PASS / 15 FAIL**（余 `abi` 8、`os_primitives` 2、`asm` 1、`compiler_pkg` 1、`defer` 1、`stack_phase` 1、`x64_os` 1）。
+- **关联**：`TC-0199`、`TC-0200`、`ADR-0054` 决策 6、`docs/plan/macos-hosted-target-plan.md` §6、`docs/plan/status.md`、`compiler/src/`、`tools/verify.py`
 
 ---
 
