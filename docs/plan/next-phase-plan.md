@@ -1,10 +1,10 @@
 ---
 title: Matum 下一阶段开发计划（AI 接手执行手册）
 doc_id: NEXT_PHASE_PLAN
-version: 0.16
+version: 0.17
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-29
 source_of_truth: false
 ---
 
@@ -144,7 +144,7 @@ flowchart TD
 | 切片 | 主题 | 级别与 ADR 前置 | 范围与核心实现要点 | 可判定验收标准 |
 | --- | --- | --- | --- | --- |
 | **NP-13** | Linux 全量语言测试套件打通（关闭 `RISK-02`） | **L2**（无新 ADR，直接开工） | 在 Linux 环境（如远端 Ubuntu）提供跨平台测试执行入口（Python 驱动或跨平台 runner），跑通所有非 Windows 专属语言/模块/泛型/freestanding 套件，修复暴露出的 SysV ABI 或路径差异，并把实测基线写入 `docs/plan/status.md`。 | Linux 上全量可运行套件退出码 0，Windows 专属用例显式标记跳过理由；更新 `docs/plan/risks.md` 中 `RISK-02` 状态。 |
-| **NP-14** | `T4` 语言完整度收尾 | **L2/L3**（每项独立开 ADR 获批后推进） | 按需逐项落地 [type-system-and-utf8-plan.md](./type-system-and-utf8-plan.md) `T4`：单元 `()`、元组 `(A, B)`、`never` `!`、原生非标签 `union`、`#[cfg(target_arch/target_env)]`、`Range(T)`。 | 每项独立 ADR + 任务卡 + 正/边/负用例 + 双前端一致 + 固定点不变。 |
+| **NP-14** | `T4` 语言完整度收尾 | **L2/L3**（每项独立开 ADR 获批后推进） | 按需逐项落地 [type-system-and-utf8-plan.md](./type-system-and-utf8-plan.md) `T4`：单元 `()`、元组 `(A, B)`、`never` `!`、原生非标签 `union`、`#[cfg(target_arch/target_env)]`、`Range(T)`。 | 每项独立 ADR + 任务卡 + 正/边/负用例 + 双前端一致 + 固定点不变。  **进展（2026-12-29）**：其中条件编译子项已由 ADR-0056（Accepted）单独立项并落地（路线图 `T-23`、实施卡 `TC-0214` 完成，v1 仅顶层声明与导入静态剔除），谓词集合以 ADR-0056 决策 2 为准。 |
 | **NP-15** | L2 驱动层边界定案与 `verify.ps1 -Bootstrap` 全绿 | **L2**（需架构决策 ADR 获批） | 明确二选一架构边界：① L2 补齐 `outpath`/`libpath`/`manifest`/`lockfile`/`registry`/`freestanding` 驱动层选项；或 ② 将包管理拆分为独立 CLI 工具，L2 专注编译器核心并调整套件归属。落地后消除剩余 41 条 L2 驱动层失败。 | `.\verify.ps1 -Bootstrap` 退出码 0，无既有失败豁免列表，确立放弃 C11 stage0、独立演进 L2 的客观达标条件。 |
 
 ---

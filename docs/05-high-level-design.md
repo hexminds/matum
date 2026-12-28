@@ -1,7 +1,7 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.18
+version: 0.19
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
@@ -86,6 +86,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 | 诊断格式 | `<文件>:<行>[:<列>]: error: <原因>`（stderr） | `<文件>:<行>: error: <原因>`（stdout） | `<文件>:<行>[:<列>]: error: <原因>`（stderr） |
 | 结构体布局属性与默认布局（ADR-0049） | 已支持 `#[layout(auto/C/packed)]`、`#[packed]`、`#[align(N)]`（N ∈ {1,2,4,8,16}）、裸默认自然字段对齐（min size 8）与 x86-64 局部/全局/数组元素真实地址对齐（TC-0161） | 未支持 | 已支持 `#[layout(auto/C/packed)]`、`#[packed]`、`#[align(N)]`（N ∈ {1,2,4,8,16}）、裸默认自然字段对齐（min size 8）与 x86-64 局部/全局/数组元素真实地址对齐（TC-0161，与 C11 同契约） |
 | 外部数据符号 `extern let`（ADR-0047） | 支持（S1：原名链接、按需 `EXTERN`、幂等去重与冲突诊断、`unsafe` 访问边界；S2：`extern let immut` 只读与 `#[linker_symbol]` 纯地址符号；8086-rom 显式拒绝；TC-0162 / TC-0168） | 未支持 | 支持（S4 与 C11 同卡对齐 S1，S2 与 C11 同步；TC-0162 / TC-0168） |
+| 条件编译属性 `#[cfg]`（ADR-0056） | 支持（v1 顶层声明与 `import`/`use` 静态剔除、封闭谓词集合、未激活项在 `parse_*` 前 token 区间跳过；TC-0214） | 未支持 | 支持（v1 与 C11 同契约，目标快照由驱动注入；TC-0214） |
 
 **规则**：新增语言特性时，若只在一侧实现，必须在本表登记"未实现"，并在 `plan/risks.md` 评估是否需要同步（RISK-01）。
 

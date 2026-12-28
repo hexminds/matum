@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 213 张：Confirmed 21、Done 168、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 214 张：Confirmed 21、Done 169、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（168）
+### Done（169）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -204,6 +204,7 @@
 | TC-0211 | ADR-0055 S1（上）：std.sys 平台无关原语契约、POSIX 原始 syscall 原语与平台实现（文件/目录/环境/时间/错误/编码） | L2 | 2026-12-29 | [TC-0211-std-sys-contract-posix-core.md](TC-0211-std-sys-contract-posix-core.md) |
 | TC-0212 | ADR-0055 S1（下）：std.sys 进程与标准流域原语（argv/退出/标准句柄/管道/spawn/wait/terminate） | L2 | 2026-12-29 | [TC-0212-std-sys-process-pipe-streams.md](TC-0212-std-sys-process-pipe-streams.md) |
 | TC-0213 | 修复 compiler_pkg 三条 POSIX 编写 shim 探针在 Windows 宿主的测试夹具假设缺陷（BUG-105） | L1 | 2026-12-29 | [TC-0213-compiler-pkg-shim-probes-win-host.md](TC-0213-compiler-pkg-shim-probes-win-host.md) |
+| TC-0214 | 落地条件编译属性 #[cfg]（顶层声明与导入的编译期静态剔除，双前端同步） | L3 | 2026-12-29 | [TC-0214-cfg-conditional-compilation.md](TC-0214-cfg-conditional-compilation.md) |
 
 ### Completed（2）
 

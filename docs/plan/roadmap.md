@@ -1,10 +1,10 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.66
+version: 0.67
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-29
 source_of_truth: true
 ---
 
@@ -50,6 +50,7 @@ source_of_truth: true
 | T-20 | 内核异常体系与内存管理子系统 | ① 0～31 号异常统一跳板（区分有/无 Error Code）与 `#PF`/`#GP`/`#DF` 寄存器/CR2 转储；② 基于 E820 的物理页帧分配器（PMM）；③ 4 级页表动态映射/解映射（VMM、`invlpg`）、高半核迁移与内核堆（`kmalloc`/`kfree`） | T-18、T-19 | 进行中（①② 已达成；③ VMM 动态映射/解映射已达成（TC-0096），内核堆已放弃（TC-0100）；高半核迁移转atalanta（待建仓）） |
 | T-21 | 定时器、多任务调度与 Ring 3 用户态 | ① PIT / Local APIC 定时器与 IOAPIC 迁移；② 内核线程 TCB、寄存器上下文切换与抢占式轮转调度；③ TSS（`IST`/`RSP0`）、用户态 GDT 段、`syscall`/`sysret` 与首个 Ring 3 用户态进程 | T-20 | 转atalanta（待建仓） |
 | T-22 | 存储驱动、文件系统与用户程序加载 | ① PCI 配置空间枚举与 ATA PIO / AHCI 块设备驱动（Bochs/QEMU 挂载磁盘镜像）；② 基础文件系统（FAT32 或简化读写 FS）；③ ELF64/PE64 用户态加载器，Shell 支持从磁盘加载运行用户程序 | T-21 | 转atalanta（待建仓） |
+| T-23 | 条件编译属性 `#[cfg]`（`NP-14` 条件编译子项，`FR-37`） | v1 顶层声明与 `import`/`use` 的编译期静态剔除、封闭谓词集合、双前端 parser 同步与新增 `tests/cfg/` 套件；语句/字段级 `#[cfg]` 与自定义 `--cfg` 不在 v1（细节以 ADR-0056 为准） | ADR-0056、T-17 | 已完成（ADR-0056 Accepted；`TC-0214` C11+L2 双前端落地，`tests/cfg/` 45 用例，2026-12-29） |
 
 ## 3. 执行顺序与范围边界
 
