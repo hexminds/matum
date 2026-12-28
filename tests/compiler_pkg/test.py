@@ -207,6 +207,94 @@ def main() -> int:
         for p in (shim_src, shim_exe, Path(f"{shim_exe}.asm"), Path(f"{shim_exe}.obj")):
             tr.remove_path_safe(p)
 
+    # 1c. TC-0204: POSIX shim `mov dword [rel __matum_last_error], 0` / `__matum_env_n`
+    #     adjacency guard (BUG-080; would have been clobbered before tatum TC-472).
+    #     Note: real Win32 APIs do not clear last error on success, so only the
+    #     POSIX shim path asserts GetLastError()==0 after a successful directory op;
+    #     env survival across directory ops is asserted on every host.
+    rel_src = root / "build" / "_cp_shim_rel_src.mtm"
+    rel_exe = root / "build" / f"_cp_shim_rel{exe_ext}"
+    rel_dir = root / "build" / f"_cp_shim_pc32_{os.getpid()}"
+    rel_missing = root / "build" / f"_cp_shim_missing_{os.getpid()}"
+    tr.remove_path_safe(rel_dir, recurse=True)
+    tr.remove_path_safe(rel_missing)
+
+    def _matum_cbytes(name: str, text: str) -> str:
+        vals = [ord(ch) for ch in text] + [0]
+        out = [f"    let {name}: byte[{len(vals)}];\n"]
+        for i, v in enumerate(vals):
+            out.append(f"    {name}[{i}] = {v};")
+            if i % 8 == 7 or i == len(vals) - 1:
+                out.append("\n")
+        return "".join(out)
+
+    is_posix_shim = os.name != "nt"
+    rel_checks = [
+        "    if (SetEnvironmentVariableA(address(key[0]), address(val[0])) == 0) { return 1; }\n",
+        "    if (DeleteFileA(address(missing[0])) != 0) { return 2; }\n",
+        "    if (GetLastError() == cast(u32, 0)) { return 3; }\n",
+        "    if (CreateDirectoryA(address(dir[0]), null) == 0) { return 4; }\n",
+    ]
+    if is_posix_shim:
+        rel_checks.append("    if (GetLastError() != cast(u32, 0)) { return 11; }\n")
+    rel_checks += [
+        "    let n: u32 = GetEnvironmentVariableA(address(key[0]), address(buf[0]), cast(u32, 32));\n",
+        "    if (n != cast(u32, 2)) { return 5; }\n",
+        "    if (cast(i32, buf[0]) != 111) { return 6; }\n",
+        "    if (cast(i32, buf[1]) != 107) { return 7; }\n",
+        "    if (RemoveDirectoryA(address(dir[0])) == 0) { return 8; }\n",
+        "    let n2: u32 = GetEnvironmentVariableA(address(key[0]), address(buf[0]), cast(u32, 32));\n",
+        "    if (n2 != cast(u32, 2)) { return 9; }\n",
+        "    if (SetEnvironmentVariableA(address(key[0]), null) == 0) { return 10; }\n",
+        '    println("shim-rel-ok");\n',
+        "    println(cast(i32, n2));\n",
+        "    return 0;\n",
+        "}\n",
+    ]
+    rel_code = (
+        "extern function SetEnvironmentVariableA(name: pointer(byte), value: pointer(byte)): i32;\n"
+        "extern function GetEnvironmentVariableA(name: pointer(byte), buf: pointer(byte), size: u32): u32;\n"
+        "extern function DeleteFileA(lpFileName: pointer(byte)): i32;\n"
+        "extern function CreateDirectoryA(lpPathName: pointer(byte), lpSecurityAttributes: pointer(byte)): i32;\n"
+        "extern function RemoveDirectoryA(lpPathName: pointer(byte)): i32;\n"
+        "extern function GetLastError(): u32;\n\n"
+        "unsafe function main(): i32 {\n"
+        + _matum_cbytes("key", "MATUM_PC32")
+        + _matum_cbytes("val", "ok")
+        + _matum_cbytes("missing", str(rel_missing))
+        + _matum_cbytes("dir", str(rel_dir))
+        + "    let buf: byte[32];\n"
+        + "".join(rel_checks)
+    )
+    rel_src.write_text(rel_code, encoding="utf-8")
+    try:
+        rc, rel_comp = run_s([str(compiler), str(rel_src), "-o", str(rel_exe)])
+        if rc == 0 and rel_exe.is_file():
+            rc2, rel_out = run_s([str(rel_exe)])
+            rel_clean = rel_out.replace("\r\n", "\n").strip()
+            add_check(
+                "compiler_pkg/shim_last_error_clear_keeps_env",
+                "run",
+                "shim-rel-ok\n2",
+                rel_clean if rc2 == 0 else f"exit={rc2}: {rel_clean}",
+                rc2 == 0 and rel_clean == "shim-rel-ok\n2",
+                f"{compiler} {rel_src.name} -o {rel_exe.name} && {rel_exe.name}",
+            )
+        else:
+            add_check(
+                "compiler_pkg/shim_last_error_clear_keeps_env",
+                "run",
+                "shim-rel-ok\n2",
+                f"compile failed ({rc}): {rel_comp.strip()}",
+                False,
+                f"{compiler} {rel_src.name} -o {rel_exe.name}",
+            )
+    finally:
+        for p in (rel_src, rel_exe, Path(f"{rel_exe}.asm"), Path(f"{rel_exe}.obj")):
+            tr.remove_path_safe(p)
+        tr.remove_path_safe(rel_dir, recurse=True)
+        tr.remove_path_safe(rel_missing)
+
     if build_ok:
         hello_src = root / "tests" / "basics" / "HelloWorld.mtm"
 

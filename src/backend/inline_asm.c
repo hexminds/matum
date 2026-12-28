@@ -29,50 +29,38 @@
 
 /* 语句/操作数的定长缓冲。超长直接报错，不静默截断。 */
 #define IA_STMT_MAX 512
-#define IA_OP_MAX   256
+#define IA_OP_MAX 256
 
 /* ============================================================
  * 寄存器表
  * ============================================================ */
 
-static const char *const k_reg64[] = {
-    "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp",
-    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", NULL
-};
-static const char *const k_reg32[] = {
-    "eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "esp",
-    "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d", NULL
-};
-static const char *const k_reg16[] = {
-    "ax", "bx", "cx", "dx", "si", "di", "bp", "sp",
-    "r8w", "r9w", "r10w", "r11w", "r12w", "r13w", "r14w", "r15w", NULL
-};
-static const char *const k_reg8[] = {
-    "al", "bl", "cl", "dl", "ah", "bh", "ch", "dh",
-    "sil", "dil", "bpl", "spl",
-    "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b", NULL
-};
+static const char *const k_reg64[] = {"rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp", "r8",
+                                      "r9",  "r10", "r11", "r12", "r13", "r14", "r15", NULL};
+static const char *const k_reg32[] = {"eax",  "ebx",  "ecx",  "edx",  "esi",  "edi",
+                                      "ebp",  "esp",  "r8d",  "r9d",  "r10d", "r11d",
+                                      "r12d", "r13d", "r14d", "r15d", NULL};
+static const char *const k_reg16[] = {"ax",   "bx",   "cx",   "dx",   "si",   "di",
+                                      "bp",   "sp",   "r8w",  "r9w",  "r10w", "r11w",
+                                      "r12w", "r13w", "r14w", "r15w", NULL};
+static const char *const k_reg8[] = {"al",   "bl",   "cl",   "dl",   "ah",   "bh",   "ch",
+                                     "dh",   "sil",  "dil",  "bpl",  "spl",  "r8b",  "r9b",
+                                     "r10b", "r11b", "r12b", "r13b", "r14b", "r15b", NULL};
 
 /* 指令前缀：可以出现在助记符之前，不是独立指令 */
-static const char *const k_prefixes[] = {
-    "lock", "rep", "repe", "repne", "repz", "repnz", NULL
-};
+static const char *const k_prefixes[] = {"lock", "rep", "repe", "repne", "repz", "repnz", NULL};
 
 /* 段超越前缀名（8086 有且只有这四个段寄存器）。
  * 只对 `--target=8086-rom` 生效：长模式下段前缀被忽略，MASM/GAS 也不接受
  * 这套写法，与其让外部汇编器报错，不如在这里按目标拒绝（ADR-0013 §5）。 */
-static const char *const k_segregs[] = {
-    "es", "cs", "ss", "ds", NULL
-};
+static const char *const k_segregs[] = {"es", "cs", "ss", "ds", NULL};
 
 /* 内联块里不允许出现的数据/段伪指令（ADR-0013 §1）。 */
 static const char *const k_directives[] = {
-    "db", "dw", "dd", "dq", "ddq", "float", "double",
-    "resb", "resw", "resd", "resq", "align", "org",
-    "section", "segment", "cpu", "global", "extern", "public",
-    "proc", "endp", "end", "intel_syntax", "att_syntax",
-    "macro", "endm", "include", "equ", NULL
-};
+    "db",     "dw",     "dd",      "dq",    "ddq",  "float",   "double",       "resb",
+    "resw",   "resd",   "resq",    "align", "org",  "section", "segment",      "cpu",
+    "global", "extern", "public",  "proc",  "endp", "end",     "intel_syntax", "att_syntax",
+    "macro",  "endm",   "include", "equ",   NULL};
 
 static int ieq(const char *a, const char *b) {
     while (*a && *b) {
@@ -91,13 +79,9 @@ static int in_list(const char *name, const char *const *list) {
     return 0;
 }
 
-static int ident_start(int ch) {
-    return isalpha((unsigned char)ch) || ch == '_';
-}
+static int ident_start(int ch) { return isalpha((unsigned char)ch) || ch == '_'; }
 
-static int ident_char(int ch) {
-    return isalnum((unsigned char)ch) || ch == '_';
-}
+static int ident_char(int ch) { return isalnum((unsigned char)ch) || ch == '_'; }
 
 /* 大小写不敏感地判断 s 是否以 word 开头，且其后是边界（空格/制表符/'['/结尾）。 */
 static int starts_with_word(const char *s, const char *word) {
@@ -113,12 +97,15 @@ static int starts_with_word(const char *s, const char *word) {
 /* 寄存器字节宽度；0 = 不是寄存器。xmm 记 16，仅用于「宽度是否可推断」，
  * 渲染时不会据此补宽度前缀。 */
 static int reg_width(const char *name) {
-    if (in_list(name, k_reg64)) return 8;
-    if (in_list(name, k_reg32)) return 4;
-    if (in_list(name, k_reg16)) return 2;
-    if (in_list(name, k_reg8))  return 1;
-    if ((tolower((unsigned char)name[0]) == 'x') &&
-        (tolower((unsigned char)name[1]) == 'm') &&
+    if (in_list(name, k_reg64))
+        return 8;
+    if (in_list(name, k_reg32))
+        return 4;
+    if (in_list(name, k_reg16))
+        return 2;
+    if (in_list(name, k_reg8))
+        return 1;
+    if ((tolower((unsigned char)name[0]) == 'x') && (tolower((unsigned char)name[1]) == 'm') &&
         (tolower((unsigned char)name[2]) == 'm')) {
         const char *p = name + 3;
         if (*p < '0' || *p > '9')
@@ -135,12 +122,18 @@ static int reg_width(const char *name) {
     return 0;
 }
 
-static const char *size_name(int size) {    switch (size) {
-    case 1: return "byte";
-    case 2: return "word";
-    case 4: return "dword";
-    case 8: return "qword";
-    default: return NULL;
+static const char *size_name(int size) {
+    switch (size) {
+    case 1:
+        return "byte";
+    case 2:
+        return "word";
+    case 4:
+        return "dword";
+    case 8:
+        return "qword";
+    default:
+        return NULL;
     }
 }
 
@@ -149,14 +142,14 @@ static const char *size_name(int size) {    switch (size) {
  * ============================================================ */
 
 typedef struct {
-    const char *path;    /* 输入文件路径（可空） */
-    CodeBuf    *cb;
+    const char *path; /* 输入文件路径（可空） */
+    CodeBuf *cb;
     CodegenTarget target;
     const char *p;
     const char *end;
-    int  first_line;     /* 'asm' 关键字所在行 */
-    int  line;           /* 块内相对行，0 = 关键字所在行 */
-    int  failed;
+    int first_line; /* 'asm' 关键字所在行 */
+    int line;       /* 块内相对行，0 = 关键字所在行 */
+    int failed;
 } AsmCtx;
 
 /* 行号按「块内相对行 + 关键字行」换算；形状与 TC-0013 一致。 */
@@ -196,8 +189,7 @@ static void skip_block_comment(AsmCtx *c, int rel_line) {
 /* 返回 1 = 还有语句，0 = 到块尾 */
 static int skip_filler(AsmCtx *c) {
     for (;;) {
-        while (c->p < c->end &&
-               (*c->p == ' ' || *c->p == '\t' || *c->p == '\r'))
+        while (c->p < c->end && (*c->p == ' ' || *c->p == '\t' || *c->p == '\r'))
             c->p++;
         if (c->p >= c->end)
             return 0;
@@ -297,15 +289,15 @@ typedef enum {
     OP_IMM,
     OP_SYM,
     OP_MEM,
-    OP_FAR      /* `段:偏移` 立即数（远调用/远跳转），仅 8086-rom */
+    OP_FAR /* `段:偏移` 立即数（远调用/远跳转），仅 8086-rom */
 } OpKind;
 
 typedef struct {
     OpKind kind;
-    int    size;        /* 显式宽度（字节），0 = 未写 */
-    int    mem_symbol;  /* 内存操作数含符号且不含寄存器 → Tatum 目标加 rel */
-    char   seg[4];      /* 段超越前缀（"es"/"cs"/"ss"/"ds"），空串 = 无 */
-    char   text[IA_OP_MAX];
+    int size;       /* 显式宽度（字节），0 = 未写 */
+    int mem_symbol; /* 内存操作数含符号且不含寄存器 → Tatum 目标加 rel */
+    char seg[4];    /* 段超越前缀（"es"/"cs"/"ss"/"ds"），空串 = 无 */
+    char text[IA_OP_MAX];
 } AsmOperand;
 
 static void lower_copy(char *dst, const char *src, size_t cap) {
@@ -388,8 +380,7 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
         if (colon) {
             size_t sn = (size_t)(colon - term);
             if (sn == 0 || sn > 2) {
-                asm_error(c, rel_line, "invalid segment override '%.*s'",
-                          (int)sn, term);
+                asm_error(c, rel_line, "invalid segment override '%.*s'", (int)sn, term);
                 return -1;
             }
             char seg[4];
@@ -398,13 +389,11 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
             for (char *q = seg; *q; q++)
                 *q = (char)tolower((unsigned char)*q);
             if (!in_list(seg, k_segregs)) {
-                asm_error(c, rel_line,
-                          "unknown segment '%s'; expected es, cs, ss or ds", seg);
+                asm_error(c, rel_line, "unknown segment '%s'; expected es, cs, ss or ds", seg);
                 return -1;
             }
             if (!first_term) {
-                asm_error(c, rel_line,
-                          "a segment override must come first in a memory operand");
+                asm_error(c, rel_line, "a segment override must come first in a memory operand");
                 return -1;
             }
             if (negative) {
@@ -413,8 +402,7 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
             }
             if (c->target != CODEGEN_NASM16) {
                 asm_error(c, rel_line,
-                          "segment override '%s:' is only supported on the 8086-rom target",
-                          seg);
+                          "segment override '%s:' is only supported on the 8086-rom target", seg);
                 return -1;
             }
             snprintf(segpart, sizeof(segpart), "%s", seg);
@@ -431,8 +419,7 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
             *star = '\0';
             const char *scale = star + 1;
             if (reg_width(term) == 0) {
-                asm_error(c, rel_line,
-                          "only a register may be scaled in a memory operand");
+                asm_error(c, rel_line, "only a register may be scaled in a memory operand");
                 return -1;
             }
             if (*scale == '\0') {
@@ -461,12 +448,12 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
             lower_copy(base, term, sizeof(base));
             has_reg = 1;
         } else if (ieq(term, "rip")) {
-            asm_error(c, rel_line,
-                      "do not write 'rip' explicitly; '[sym]' is RIP-relative on GAS");
+            asm_error(c, rel_line, "do not write 'rip' explicitly; '[sym]' is RIP-relative on GAS");
             return -1;
         } else if (ieq(term, "ptr")) {
             asm_error(c, rel_line,
-                      "'ptr' is not part of the inline asm syntax; write the size prefix before the operand (e.g. dword [sym])");
+                      "'ptr' is not part of the inline asm syntax; write the size prefix before "
+                      "the operand (e.g. dword [sym])");
             return -1;
         } else if (ident_start(term[0])) {
             for (const char *q = term; *q; q++) {
@@ -516,8 +503,7 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
         /* 8086 段内直接寻址：`[es:0]`、`[es:0x40]` 是合法且常用的形态
          * （IVT 表项就在 0x0000 段的低端），段前缀本身就是地址基址。 */
         if (!(c->target == CODEGEN_NASM16 && segpart[0])) {
-            asm_error(c, rel_line,
-                      "memory operand needs a register or a symbol base");
+            asm_error(c, rel_line, "memory operand needs a register or a symbol base");
             return -1;
         }
     }
@@ -526,7 +512,8 @@ static int parse_memory(AsmCtx *c, const char *s, AsmOperand *op, int rel_line) 
      * 与其让错误沉到链接器，不如在这里拒绝并给出写法。 */
     if (has_reg && has_symbol) {
         asm_error(c, rel_line,
-                  "a symbol cannot be combined with registers in a memory operand; load its address into a register first (e.g. lea rdx, sym)");
+                  "a symbol cannot be combined with registers in a memory operand; load its "
+                  "address into a register first (e.g. lea rdx, sym)");
         return -1;
     }
 
@@ -560,9 +547,10 @@ static int parse_operand(AsmCtx *c, const char *raw, AsmOperand *op, int rel_lin
     }
 
     /* 显式宽度前缀：byte|word|dword|qword */
-    static const struct { const char *name; int size; } k_widths[] = {
-        {"byte", 1}, {"word", 2}, {"dword", 4}, {"qword", 8}
-    };
+    static const struct {
+        const char *name;
+        int size;
+    } k_widths[] = {{"byte", 1}, {"word", 2}, {"dword", 4}, {"qword", 8}};
     for (int i = 0; i < 4; i++) {
         if (!starts_with_word(s, k_widths[i].name))
             continue;
@@ -574,7 +562,8 @@ static int parse_operand(AsmCtx *c, const char *raw, AsmOperand *op, int rel_lin
     /* `dword ptr [...]`：宽度前缀后面跟了 MASM 的 ptr */
     if (op->size != 0 && starts_with_word(s, "ptr")) {
         asm_error(c, rel_line,
-                  "'ptr' is not part of the inline asm syntax; write the size prefix before the operand (e.g. dword [sym])");
+                  "'ptr' is not part of the inline asm syntax; write the size prefix before the "
+                  "operand (e.g. dword [sym])");
         return -1;
     }
 
@@ -602,7 +591,8 @@ static int parse_operand(AsmCtx *c, const char *raw, AsmOperand *op, int rel_lin
         snprintf(right, sizeof(right), "%s", fcolon + 1);
         if (!is_imm_token(left) || !is_imm_token(right)) {
             asm_error(c, rel_line,
-                      "':' in an operand must be a far pointer written as 'segment:offset' with two integer literals (e.g. call 0C000h:0003h)");
+                      "':' in an operand must be a far pointer written as 'segment:offset' with "
+                      "two integer literals (e.g. call 0C000h:0003h)");
             return -1;
         }
         if (c->target != CODEGEN_NASM16) {
@@ -622,12 +612,13 @@ static int parse_operand(AsmCtx *c, const char *raw, AsmOperand *op, int rel_lin
     }
     if (ieq(s, "ptr")) {
         asm_error(c, rel_line,
-                  "'ptr' is not part of the inline asm syntax; write the size prefix before the operand (e.g. dword [sym])");
+                  "'ptr' is not part of the inline asm syntax; write the size prefix before the "
+                  "operand (e.g. dword [sym])");
         return -1;
     }
     if (s[0] == '%') {
-        asm_error(c, rel_line,
-                  "'%%' register syntax is not allowed; write 'rax' instead of '%s'", s);
+        asm_error(c, rel_line, "'%%' register syntax is not allowed; write 'rax' instead of '%s'",
+                  s);
         return -1;
     }
 
@@ -696,8 +687,7 @@ static void map_tatum_symbols(const char *text, CodegenTarget target, char *out,
     out[o] = '\0';
 }
 
-static void format_operand(const AsmOperand *op, CodegenTarget target,
-                           char *out, size_t cap) {
+static void format_operand(const AsmOperand *op, CodegenTarget target, char *out, size_t cap) {
     if (op->kind != OP_MEM) {
         if (op->kind == OP_SYM && is_tatum_target(target)) {
             char mapped[IA_OP_MAX + 32];
@@ -773,19 +763,22 @@ static int check_mnemonic(AsmCtx *c, const char *mn, int rel_line) {
     }
     if (ieq(mn, "ptr")) {
         asm_error(c, rel_line,
-                  "'ptr' is not part of the inline asm syntax; write the size prefix before the operand (e.g. dword [sym])");
+                  "'ptr' is not part of the inline asm syntax; write the size prefix before the "
+                  "operand (e.g. dword [sym])");
         return -1;
     }
     if (mn[0] == '%') {
-        asm_error(c, rel_line,
-                  "'%%' register syntax is not allowed; write 'rax' instead of '%s'", mn);
+        asm_error(c, rel_line, "'%%' register syntax is not allowed; write 'rax' instead of '%s'",
+                  mn);
         return -1;
     }
     for (const char *q = mn; *q; q++) {
         if (!ident_char(*q)) {
             if ((unsigned char)*q >= 0x80)
-                asm_error(c, rel_line,
-                          "invalid mnemonic '%s'; ';' separates statements and comments start with '//'", mn);
+                asm_error(
+                    c, rel_line,
+                    "invalid mnemonic '%s'; ';' separates statements and comments start with '//'",
+                    mn);
             else
                 asm_error(c, rel_line, "invalid mnemonic '%s'", mn);
             return -1;
@@ -863,9 +856,12 @@ static void parse_statement(AsmCtx *c, char *stmt, int rel_line) {
         char *end = q;
         int depth = 0;
         while (*end) {
-            if (*end == '[') depth++;
-            else if (*end == ']') depth--;
-            else if (*end == ',' && depth == 0) break;
+            if (*end == '[')
+                depth++;
+            else if (*end == ']')
+                depth--;
+            else if (*end == ',' && depth == 0)
+                break;
             end++;
         }
         int last = (*end == '\0');
@@ -893,8 +889,7 @@ static void parse_statement(AsmCtx *c, char *stmt, int rel_line) {
             has_reg_operand = 1;
     for (int i = 0; i < op_count; i++) {
         if (ops[i].kind == OP_MEM && ops[i].size == 0 && !has_reg_operand) {
-            asm_error(c, rel_line,
-                      "operand size is ambiguous; add byte|word|dword|qword");
+            asm_error(c, rel_line, "operand size is ambiguous; add byte|word|dword|qword");
             return;
         }
     }
@@ -903,38 +898,9 @@ static void parse_statement(AsmCtx *c, char *stmt, int rel_line) {
     char mn_lower[64];
     lower_copy(mn_lower, mn, sizeof(mn_lower));
 
-    /* Tatum 目标上 `mem_sym + imm` 形式的指令：Tatum 的 Mach-O 目标文件写入器
-     * 未把重定位 addend 回写到节字节（`src/lang_obj_macho.c` 只写 reloc 表，
-     * 链接器按节内字段算 addend），`[rel sym]` 后跟立即数时目标会偏移 tail 字节
-     * （`add dword [sym], 1` 实测写到 `sym + 1`）。matum 侧先把符号地址装进
-     * 临时寄存器再以 `[r11]` 访问，避开带尾随立即数的 RIP 相对重定位；push/pop
-     * 与 lea 均不改写标志位，r11 前后恢复。已按红线 11 向 tatum 提交交接单，
-     * 对方修复后应移除此规避。 */
-    if (is_tatum_target(c->target) && op_count == 2 && ops[0].kind == OP_MEM &&
-        ops[0].mem_symbol && ops[1].kind == OP_IMM) {
-        char mapped[IA_OP_MAX + 32];
-        map_tatum_symbols(ops[0].text, c->target, mapped, sizeof(mapped));
-        buf_append(c->cb, "    push r11\n");
-        buf_appendf(c->cb, "    lea r11, [rel %s]\n", mapped);
-        buf_append(c->cb, "    ");
-        if (prefix[0]) {
-            buf_append(c->cb, prefix);
-            buf_append(c->cb, " ");
-        }
-        buf_append(c->cb, mn_lower);
-        char memreg[IA_OP_MAX + 32];
-        const char *msz = size_name(ops[0].size);
-        if (msz)
-            snprintf(memreg, sizeof(memreg), "%s [r11]", msz);
-        else
-            snprintf(memreg, sizeof(memreg), "[r11]");
-        char imm[IA_OP_MAX + 32];
-        format_operand(&ops[1], c->target, imm, sizeof(imm));
-        buf_appendf(c->cb, " %s, %s\n", memreg, imm);
-        buf_append(c->cb, "    pop r11\n");
-        return;
-    }
-
+    /* TC-0204：tatum TC-472 / BUG-075 已修复 Mach-O PC32 重定位 addend 回写
+     * （`e96740f0`），`mem_sym + imm` 直接渲染为 `[rel sym], imm`，不再用 r11
+     * 临时寄存器包裹。 */
     buf_append(c->cb, "    ");
     if (prefix[0]) {
         buf_append(c->cb, prefix);
@@ -963,8 +929,8 @@ static void parse_statement(AsmCtx *c, char *stmt, int rel_line) {
  * 入口
  * ============================================================ */
 
-int inline_asm_render(CodeBuf *cb, const char *text, int first_line,
-                      const char *path, CodegenTarget target) {
+int inline_asm_render(CodeBuf *cb, const char *text, int first_line, const char *path,
+                      CodegenTarget target) {
     AsmCtx c;
     memset(&c, 0, sizeof(c));
     c.path = path;

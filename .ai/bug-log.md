@@ -1360,8 +1360,9 @@
 - **位置**：`src/backend/inline_asm.c`（内联汇编写偏源头由本卡规避）；后端生成文本（`-S` 产物，约第 18704/18706/19262/19278/19293 行）：`cmp byte [rel __matum_cmdline_init], 0`、`mov byte [rel __matum_cmdline_init], 1`、3 处 `mov dword [rel __matum_last_error], 0`（`DeleteFileA`/`CreateDirectoryA`/`RemoveDirectoryA` 成功路径）
 - **现象**：tatum `macho64` 目标文件写 PC32 重定位时未回写节字节 addend（`tatum/src/lang_asm_mem_encode.c:409` 计算 `field - 4 - tail`，`tatum/src/lang_obj_macho.c` 不回写，`tatum/src/link/link_macho.c` 读取后只 `addend -= 4`），所以任何 RIP 相对内存操作数带尾随立即数的指令在链接后都偏移 `tail` 字节执行。内联汇编 `add dword [rel value], 1` 实测值 1234→1490（应为 1235，写到 `value+1`）；本卡已对 `asm {}` 的 `mem_sym + imm` 两操作数形态用 `push r11 / lea r11, [rel sym] / op [r11], imm / pop r11` 规避（`tests/asm` 12/12），但后端自身这 5 处不在 `inline_asm.c` 渲染路径内，无法由本卡规避。潜在后果：`__matum_last_error` 清零写到 `__matum_last_error+4` 即 `__matum_env_n` 低 32 位（若环境覆写表已使用则计数被清零）；`__matum_cmdline_init` 的写 1 落在 `__matum_cmdline[0]`（首调后被 cmdline 内容覆盖，二调非零恰好跳过初始化，目前表现为「碰巧可用」）。
 - **判定**：**上游工具链缺陷**（tatum Mach-O 目标文件 addend 处理）+ matum 侧受影响面记账。已按红线 11 向 `tatum/.ai/inbox/MATUM-TC0189-tatum-macho-pc32-addend-tail.md` 提交五段式交接单（含指令表、源码位置、两种修法与验收建议）；tatum 修复并回执后 matum 应移除 `inline_asm.c` 的 `push r11` 规避并复核本 5 处。
-- **状态**：`Open`（等 tatum 回执；RISK-30）
-- **关联**：`TC-0189`、`RISK-30`、`src/backend/backend_gas.c`、`src/backend/inline_asm.c`、`tatum/.ai/inbox/MATUM-TC0189-tatum-macho-pc32-addend-tail.md`
+- **状态**：`Fixed`（2026-12-28，tatum `e96740f0` / `TC-472` / `BUG-075` 修复 PC32 addend 回写，回执 `.ai/inbox/TATUM-TC472-receipt-macho-pc32-addend-tail.md`；TC-0204 复验并移除 r11 规避）
+- **复核记录（TC-0204，2026-12-28）**：① tatum 本地二进制运行 `macho64_pc32_tail4_add` 夹具退出码 `114`（= `(1234+100000)&0xFF`，与回执 §4 一致），确认 PC32 尾随立即数重定位已正确；② 移除 `src/backend/inline_asm.c` 的 `push r11/lea r11/[r11]/pop r11` 规避与 `compiler/src/codegen_x64.mtm` 的同类 Darwin 内联汇编规避：C11 `-S` 现输出 `add dword [rel value], 1`（全文 0 处 `push r11`），L2 `-S` 输出 `add dword [value], 1`（Tatum 默认 RIP 相对）；`tests/asm` 双前端各 **13/13**（12 既有 + 新增形态检查 `asm/inline_asm_direct_rel_imm`，`1234\n1235`）；③ 后端自身 5 处（`cmp/mov byte [rel __matum_cmdline_init], …`、3 处 `mov dword [rel __matum_last_error], 0`）随 tatum 修复不再写偏；新增 `compiler_pkg/shim_last_error_clear_keeps_env` 探针（设 env → `DeleteFileA` 失败置 last error → `CreateDirectoryA` 成功清 last error → 断言 POSIX `GetLastError()==0` 且 env 仍可读，防止写偏清零 `__matum_env_n`）；`tests/compiler_pkg` C11 **22/22**、L2 随 `verify.py --bootstrap` 复验；④ `python3 tools/bootstrap.py --mode l2` 两次固定点一致（新 SHA-256 `B4B563E015306303ACC1FA33A66A5B50EA421BAFBC979A1A5CFC312293E78546`）。`RISK-30` 标关闭；`src/backend/inline_asm.c` 注释保留 tatum 修复提交号引用。
+- **关联**：`TC-0189`、`TC-0204`、`RISK-30`、`src/backend/backend_gas.c`、`src/backend/inline_asm.c`、`tatum` `e96740f0`（`TC-472` / `BUG-075`）、`.ai/inbox/TATUM-TC472-receipt-macho-pc32-addend-tail.md`
 
 ### BUG-081 `tests/freestanding/test.py` 的 `naked_and_port_io` 夹具在 `asm {}` 内用 MASM 十六进制后缀 `20h`，Tatum 目标报 `LX003`
 
@@ -1429,7 +1430,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-084、BUG-077、BUG-080 |
-| `Fixed` | BUG-085、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-084、BUG-077 |
+| `Fixed` | BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

@@ -1,5 +1,6 @@
 """tests/asm/test.py — migrated from tests/asm/test.ps1 (TC-0181)."""
 import sys
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -60,5 +61,41 @@ TEST_CASES = [{'ExpectOutput': '1234\n1235',
   'File': 'tests/asm/inline_asm_far_x64.mtm',
   'Type': 'compile_error'}]
 
+def _check_direct_rel_imm(res: dict) -> None:
+    """TC-0204：Tatum 目标下 `[rel sym], imm` 直接渲染，不得再用 r11 包裹
+    （tatum TC-472 / BUG-075 已修复 Mach-O PC32 addend 回写，规避已移除）。"""
+    comp = tr.resolve_compiler()
+    src = ROOT / "tests" / "asm" / "inline_asm.mtm"
+    tmp = tr.new_test_work_dir(ROOT, "asm_shape")
+    asm_file = tmp / f"shape_{uuid.uuid4().hex}.s"
+    rc, out, _, _ = tr.run_cmd([comp, "-S", "-c", str(asm_file), str(src)], timeout=60)
+    text = ""
+    if asm_file.is_file():
+        text = asm_file.read_text(encoding="utf-8", errors="replace")
+    tr.remove_path_safe(asm_file)
+    body = tr.asm_func_body(text, "main").lower()
+    if tr.get_host_caps()["asm_syntax"] == "masm":
+        expects = ["add dword ptr [matum_g_value], 1"]
+    else:
+        # C11 显式渲染 `[rel sym]`；L2 转换器保留 Tatum 默认 RIP 相对的 `[sym]`。
+        expects = ["add dword [rel value], 1", "add dword [value], 1"]
+    found = any(needle in body for needle in expects)
+    has_r11 = ("push r11" in body) or ("lea r11" in body)
+    ok = (rc == 0) and found and (not has_r11)
+    detail = f"rc={rc}, expect_any={expects}, found={found}, r11_wrapper={has_r11}"
+    tr.add_custom_result(
+        res,
+        "asm/inline_asm_direct_rel_imm",
+        "run",
+        f"{expects[0]} (no r11 wrapper)",
+        detail,
+        ok,
+        command=" ".join([comp, "-S", "-c", "<asm>", str(src)]),
+        output="" if ok else (body[:2000] if body else out),
+    )
+
+
 if __name__ == "__main__":
-    tr.emit_suite_result(tr.invoke_test_cases(TEST_CASES, category='Inline Assembly'))
+    result = tr.invoke_test_cases(TEST_CASES, category='Inline Assembly')
+    _check_direct_rel_imm(result)
+    tr.emit_suite_result(result)

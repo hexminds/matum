@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 203 张：Confirmed 21、Done 158、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 204 张：Confirmed 21、Done 159、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（158）
+### Done（159）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -194,6 +194,7 @@
 | TC-0201 | BUG-083 余 15 条 L2 宿主缺口清零（ABI 节区/诊断、内联汇编、env 垫片、freestanding 与夹具识别） | L2 | 2026-12-28 | [TC-0201-bug083-l2-remaining-15-cases.md](TC-0201-bug083-l2-remaining-15-cases.md) |
 | TC-0202 | Eliminate redundant full test runs via --gates-only and .verify_stamp.json cache | L1 | 2026-12-28 | [TC-0202-verify-gates-only-and-stamp-cache.md](TC-0202-verify-gates-only-and-stamp-cache.md) |
 | TC-0203 | Replace manual status.md closeout with auto-generated .ai/STATUS.md | L1 | 2026-12-28 | [TC-0203-auto-status-board.md](TC-0203-auto-status-board.md) |
+| TC-0204 | 移除 tatum PC32 addend 修复后的 r11 规避并补 BUG-080 回归守卫（RISK-30 关闭） | L2 | 2026-12-28 | [TC-0204-remove-pc32-workarounds-and-bug080-guard.md](TC-0204-remove-pc32-workarounds-and-bug080-guard.md) |
 
 ### Completed（2）
 

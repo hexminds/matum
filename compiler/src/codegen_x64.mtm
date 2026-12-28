@@ -8077,8 +8077,6 @@ unsafe function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
         let has_mem_nosize: i32 = 0;
         let has_imm_op: i32 = 0;
         let op_count: i32 = 0;
-        let mem_sym_off: i32 = -1;
-        let mem_sym_len: i32 = 0;
         let op_buf: AsmBuf;
         asm_buf_init(address(op_buf));
 
@@ -8170,13 +8168,9 @@ unsafe function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
                         } else {
                             if (inside_mem != 0) {
                                 if (asm_is_reg(src, ws, wl) != 0) { mem_has_reg = 1; }
-                                else {
-                                    mem_has_sym = 1;
-                                    if (mem_sym_len == 0) { mem_sym_off = ws; mem_sym_len = wl; }
-                                }
+                                else { mem_has_sym = 1; }
                             }
                             if (wl > 8 && tokens::buf_eq_lit(src, ws, 8, "matum_g_") != 0) {
-                                if (mem_sym_len > 0) { mem_sym_off = ws + 8; mem_sym_len = wl - 8; }
                                 ab_span(address(op_buf), src, ws + 8, wl - 8);
                             } else {
                                 ab_span(address(op_buf), src, ws, wl);
@@ -8205,60 +8199,14 @@ unsafe function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
             return;
         }
 
-        if (g_darwin_x64 != 0 && mem_sym_len > 0 && mem_has_reg == 0 && has_imm_op != 0 &&
-            (asm_eq_ci(src, mstart, mlen, "add") != 0 ||
-             asm_eq_ci(src, mstart, mlen, "sub") != 0 ||
-             asm_eq_ci(src, mstart, mlen, "and") != 0 ||
-             asm_eq_ci(src, mstart, mlen, "or") != 0 ||
-             asm_eq_ci(src, mstart, mlen, "xor") != 0)) {
-            /* TC-0201 / BUG-083：Tatum Mach-O 对 `add dword [sym], imm` 等立即数读改写
-             * 的 RIP 相对位移与 mov 相差 4 字节；对齐 C11 backend_darwin 以 r11 取符号
-             * 地址后间接访问，普通 mov [sym] 形态保持不变以满足既有 asm 断言。 */
-            ab_str(ab, "    push r11\n    lea r11, [rel ");
-            ab_span(ab, src, mem_sym_off, mem_sym_len);
-            ab_str(ab, "]\n    ");
-            if (has_lock != 0) { ab_str(ab, "lock "); }
-            ab_span(ab, src, mstart, mlen);
-            if (op_buf.len > 0) {
-                ab_ch(ab, 32);
-                let obp: pointer(byte) = op_buf.data;
-                let oi: i32 = 0;
-                while (oi < op_buf.len) {
-                    let matched: i32 = 1;
-                    if (cast(i32, dereference(obp + oi)) == 91 &&
-                        oi + 1 + mem_sym_len < op_buf.len) {
-                        let si: i32 = 0;
-                        while (si < mem_sym_len) {
-                            if (cast(i32, dereference(obp + (oi + 1 + si))) !=
-                                cast(i32, dereference(src + (mem_sym_off + si)))) {
-                                matched = 0;
-                                break;
-                            }
-                            si = si + 1;
-                        }
-                        if (matched != 0 &&
-                            cast(i32, dereference(obp + (oi + 1 + mem_sym_len))) == 93) {
-                            ab_str(ab, "[r11]");
-                            oi = oi + 2 + mem_sym_len;
-                            continue;
-                        }
-                    }
-                    ab_ch(ab, cast(byte, dereference(obp + oi)));
-                    oi = oi + 1;
-                }
-            }
-            ab_ch(ab, 10);
-            ab_str(ab, "    pop r11\n");
-        } else {
-            ab_str(ab, "    ");
-            if (has_lock != 0) { ab_str(ab, "lock "); }
-            ab_span(ab, src, mstart, mlen);
-            if (op_buf.len > 0) {
-                ab_ch(ab, 32);
-                ab_span(ab, op_buf.data, 0, op_buf.len);
-            }
-            ab_ch(ab, 10);
+        ab_str(ab, "    ");
+        if (has_lock != 0) { ab_str(ab, "lock "); }
+        ab_span(ab, src, mstart, mlen);
+        if (op_buf.len > 0) {
+            ab_ch(ab, 32);
+            ab_span(ab, op_buf.data, 0, op_buf.len);
         }
+        ab_ch(ab, 10);
         asm_buf_free(address(op_buf));
     }
 }
