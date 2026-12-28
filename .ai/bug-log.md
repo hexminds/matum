@@ -1605,6 +1605,37 @@
 - **状态**：`Open`
 - **关联**：`TC-0212`、`compiler/src/codegen_x64.mtm`、`tests/std_sys/sys_child.mtm`
 
+### BUG-103 `sys_win.mtm` 把 `MB_ERR_INVALID_CHARS`(0x8) 误作 `WideCharToMultiByte` 的严格标志（实为 `WC_ERR_INVALID_CHARS`=0x80），flag 非法导致全部调用失败
+
+- **发现时间**：2026-12-29T03:12:08+08:00（TC-0211/TC-0212 Windows 宿主首次实跑复验 `tests/std_sys`）
+- **位置**：`src/lib/sys_win.mtm:374`、`src/lib/sys_win.mtm:377`（`__sys_arg_get` 内两处 `WideCharToMultiByte(65001, 8, ...)`）
+- **现象**：Windows 宿主 `python tools/test.py -c std_sys` → 10/12，`sys_proc_args` 与 `sys_proc_spawn` 失败。`arg_get` 对任意参数（含纯 ASCII `"a b"`）返回 `INVALID_ENCODING`；`arg_count` 正常（5）。子夹具 `sys_child` 因 `arg_get(1)` 失败 `return 92`，父夹具各 spawn 段 wait_code 全为 92；cap 不足/零容量/恰好相等用例本应返回 `INVALID_ARGUMENT`/`Ok(len)` 也全变 `INVALID_ENCODING`（说明 `need <= 0` 先于 `need > cap` 触发，即 `WideCharToMultiByte` 返回 0）。macOS 宿主同套件 12/12 通过（POSIX 分支不经过该调用）。
+- **判定**：代码缺陷。`WideCharToMultiByte` 的 `dwFlags` 无 `0x8` 位——严格无效输入失败标志是 `WC_ERR_INVALID_CHARS = 0x00000080`，且仅当 CodePage 为 65001 时合法；flag=0x8 属非法组合，API 以 `ERROR_INVALID_FLAGS` 失败返回 0。`0x8` 是 `MultiByteToWideChar` 方向的 `MB_ERR_INVALID_CHARS`（同文件 `__to_wide`/`__w_try_append_arg` 用法正确，故文件路径转换与 spawn 命令行构建不受影响）。TC-0211/TC-0212 交付时未在 Windows 宿主实跑（交接「未验证面」），本缺陷由 Windows 实机复验暴露。
+- **修复**：两处 flag `8` → `128`（`WC_ERR_INVALID_CHARS`）。L1 单文件缺陷修复（不改公开契约，恢复既定契约行为）；`tests/std_sys` 双前端套件即为回归护栏（Windows 上由红转绿）。
+- **状态**：`Fixed`（2026-12-29，Windows 宿主修复并复验通过：C11/L2 `std_sys` 各 12/12）
+- **关联**：`TC-0211`、`TC-0212`、`src/lib/sys_win.mtm`、`tests/std_sys/`
+
+### BUG-104 `sys_win.mtm` `__w_try_append_arg` 引号分支不转义内嵌 `"`，含引号参数经 MSVCRT 解析后引号丢失并与相邻参数合并
+
+- **发现时间**：2026-12-29T03:18:31+08:00（BUG-103 修复后 Windows 宿主复跑 `tests/std_sys`，`sys_proc_spawn` 仍 FAIL）
+- **位置**：`src/lib/sys_win.mtm` `__w_try_append_arg` 引号分支普通字符透传处（约 562 行）
+- **现象**：Windows 宿主 `sys_proc_spawn` section A：`spawn_argv` 传 `q"uote` 与 `back\slash`，子进程 echo 输出 28 字节 `你好\na b\nquote back\slash\n`（期望 29 字节 `你好\na b\nq"uote\nback\slash\n`）。`q"uote` 被原样（引号不转义）写进命令行 `"q"uote back\slash"`，MSVCRT 规则解析时首个内嵌 `"` 提前闭合引号段，其后 `uote back\slash` 全部并入同一参数，且引号本身丢失。
+- **判定**：代码缺陷。`__w_try_append_arg` 对含空格/制表/引号的参数会加外层引号并按反斜杠规则 doubling，但普通字符分支把 `"`(34) 与普通字符同样裸写——MSVCRT 引号段内字面引号必须转义为 `\"`。同文件子侧解析器 `__sys_arg_get` 已按 MSVCRT 规则处理 `\"`（bs 奇数 + 引号 → 输出字面引号），父侧发射与子侧解析不对称。
+- **附带约束**：`__sys_spawn_shell` 的命令尾巴走 `cmd.exe /d /s /c`，`/s` 语义是剥最外层引号后**原样**执行剩余部分（cmd 自身解析，非 MSVCRT 参数规则）；本修复使引号转义生效后，shell 尾巴若仍经 `__w_try_append_arg` 会把夹具命令中的 `\"` 双倍反斜杠化（`\\\"`）导致 cmd 解析出多余反斜杠。故同批把 `__sys_spawn_shell` 改为：命令转换 UTF-16 后加最外层引号**原样**传递，不经参数引号转义。
+- **修复**：`__w_try_append_arg` 引号分支对 `c == 34` 发射 `\` + `"`；`__sys_spawn_shell` 命令尾巴改为 raw append（外层引号包裹、内部原样）。L1 单文件缺陷修复（不改公开契约，恢复 spawn 契约既定行为）；`tests/std_sys/sys_proc_spawn` section A 即回归护栏。
+- **状态**：`Fixed`（2026-12-29，Windows 宿主修复并复验通过：C11/L2 `std_sys` 各 12/12）
+- **关联**：`TC-0212`、`src/lib/sys_win.mtm`、`tests/std_sys/sys_proc_spawn.mtm`、BUG-103
+
+### BUG-105 `tests/compiler_pkg` 三条 TC-0208/TC-0210 shim 探针含 POSIX 专属假设，Windows 宿主首次运行稳定 3 败
+
+- **发现时间**：2026-12-29（Windows 宿主接手 `SESSION-20261229-03` 后首次跑 `python tools/verify.py --bootstrap` 的 C11 全量阶段，单独重跑 `compiler_pkg` 亦 28/31 稳定复现）
+- **位置**：`tests/compiler_pkg/test.py` 的 `shim_find_file_enum`、`shim_copy_file`、`shim_create_process_stdio` 三处探针（约 367/371、444、518/519 行）
+- **现象与取证**：Windows 宿主 `compiler_pkg` 28/31：① `shim_find_file_enum` `Actual: exit=3`（`files` 计数为 0，Windows 真实 `FindFirstFileA` 对新建 `a.txt` 返回 `dwFileAttributes=FILE_ATTRIBUTE_ARCHIVE(32)`，探针按 POSIX 合成垫片假定 `a0==128`）；② `shim_copy_file` `Actual: shim-copy-ok; dst=b'copy-src-42\r\n' expected=b'copy-src-42\n'`（`write_text` 文本模式在 Windows 把 `\n` 翻译成 `\r\n`）；③ `shim_create_process_stdio` `Actual: exit=16: err-ok`（`"printf err-ok >&2"` 未经 shell 解析，`>&2` 被当参数传给 `printf.exe`，`err-ok` 输出到继承的 stdout 而非 stderr 管道，且外部 `printf.exe` 依赖 Git `usr/bin` 在 PATH）。
+- **判定**：测试夹具平台假设缺陷（TC-0208/TC-0210 均在 macOS 收口，Windows 未实跑过这 3 条探针；与本次 `src/lib/sys_win.mtm` 修复无关——独立目录复现简化探针 `enum`/`copy` 在 Win32 下均正常返回 rc=0）。不是 Win32 API 或编译器后端缺陷。
+- **修复**：`TC-0213`（L1）——`shim_find_file_enum` 在 Windows 按 `FILE_ATTRIBUTE_DIRECTORY` 位 `(a0 & 16)` 判别目录/文件（POSIX 保持 `a0==16`/`a0==128` 字面不变）；`shim_copy_file` 源文件改 `write_bytes(b"copy-src-42\n")`；`shim_create_process_stdio` Windows 命令改用纯 cmd 内建 `cmd.exe /d /s /c "<nul set /p=out-ok"` 与 `cmd.exe /d /s /c "1>&2 <nul set /p=err-ok"`（精确 6 字节输出，无外部 `printf.exe` 依赖；POSIX 命令串不变）。断言计数、逐字节期望、`files=1 dirs=1` 均不放宽，不加 skip。
+- **状态**：`Fixed`（2026-12-29，Windows 宿主验证见 `TC-0213` / `SESSION-20261229-04`）
+- **关联**：`TC-0213`、`TC-0208`、`TC-0210`、`tests/compiler_pkg/test.py`
+
 ---
 
 ## 汇总
@@ -1612,6 +1643,6 @@
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102 |
-| `Fixed` | BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Fixed` | BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

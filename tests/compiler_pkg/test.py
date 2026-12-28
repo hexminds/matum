@@ -342,6 +342,8 @@ def main() -> int:
         enum_dir.mkdir(parents=True, exist_ok=True)
         (enum_dir / "a.txt").write_text("x", encoding="utf-8")
         (enum_dir / "sub").mkdir(exist_ok=True)
+        enum_dir_if = "            if (a0 == 16) {\n" if is_posix_shim else "            if ((a0 & 16) != 0) {\n"
+        enum_file_if = "                if (a0 == 128) {\n" if is_posix_shim else "                if ((a0 & 16) == 0) {\n"
         enum_code = (
             "extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): i64;\n"
             "extern function FindNextFileA(hFindFile: usize, lpFindFileData: pointer(byte)): i32;\n"
@@ -363,12 +365,12 @@ def main() -> int:
             "        a0 = cast(i32, fd[0]);\n"
             "        n0 = cast(i32, fd[44]);\n"
             "        if (n0 != 46) {\n"
-            "            if (a0 == 16) {\n"
-            "                dirs = dirs + 1;\n"
+            + enum_dir_if
+            + "                dirs = dirs + 1;\n"
             "                if (n0 == 115 && cast(i32, fd[45]) == 117 && cast(i32, fd[46]) == 98 && cast(i32, fd[47]) == 0) { seen_sub = 1; }\n"
             "            } else {\n"
-            "                if (a0 == 128) {\n"
-            "                    files = files + 1;\n"
+            + enum_file_if
+            + "                    files = files + 1;\n"
             "                    if (n0 == 97 && cast(i32, fd[45]) == 46 && cast(i32, fd[46]) == 116 && cast(i32, fd[47]) == 120 && cast(i32, fd[48]) == 116 && cast(i32, fd[49]) == 0) { seen_a = 1; }\n"
             "                }\n"
             "            }\n"
@@ -441,7 +443,7 @@ def main() -> int:
     copy_out = root / "build" / f"_cp_shim_copy_out_{os.getpid()}.txt"
     copy_src = root / "build" / "_cp_shim_copy_src.mtm"
     copy_exe = root / "build" / f"_cp_shim_copy{exe_ext}"
-    copy_in.write_text("copy-src-42\n", encoding="utf-8")
+    copy_in.write_bytes(b"copy-src-42\n")
     tr.remove_path_safe(copy_out)
     copy_code = (
         "extern function CopyFileA(lpExistingFileName: pointer(byte), lpNewFileName: pointer(byte), bFailIfExists: i32): i32;\n\n"
@@ -514,8 +516,8 @@ def main() -> int:
         "extern function CloseHandle(hObject: usize): i32;\n"
         "extern function ReadFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToRead: u32, lpNumberOfBytesRead: pointer(u32), lpOverlapped: pointer(byte)): i32;\n\n"
         "unsafe function main(): i32 {\n"
-        + _matum_cbytes("cmd_out", "printf out-ok")
-        + _matum_cbytes("cmd_err", "printf err-ok >&2")
+        + _matum_cbytes("cmd_out", "printf out-ok" if is_posix_shim else 'cmd.exe /d /s /c "<nul set /p=out-ok"')
+        + _matum_cbytes("cmd_err", "printf err-ok >&2" if is_posix_shim else 'cmd.exe /d /s /c "1>&2 <nul set /p=err-ok"')
         + _matum_cbytes("exp_out", "out-ok")
         + _matum_cbytes("exp_err", "err-ok")
         + "    let in_h: usize = GetStdHandle(-10);\n"

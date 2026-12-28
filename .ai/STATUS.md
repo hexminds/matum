@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 212 (Confirmed 22, Done 166, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 153 (latest: [SESSION-20261229-03](sessions/SESSION-20261229-03.md))
+- **Task cards**: 213 (Confirmed 21, Done 168, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 154 (latest: [SESSION-20261229-04](sessions/SESSION-20261229-04.md))
 - **ADRs**: 55
 - **Open bugs**: 6 (BUG-087, BUG-088, BUG-093, BUG-097, BUG-099, BUG-102)
 
@@ -14,7 +14,6 @@
 
 | Card | Status | Level | Title |
 | --- | --- | --- | --- |
-| [TC-0212](task-cards/TC-0212-std-sys-process-pipe-streams.md) | Confirmed | L2 | ADR-0055 S1（下）：std.sys 进程与标准流域原语（argv/退出/标准句柄/管道/spawn/wait/terminate） |
 | [TC-0181](task-cards/TC-0181-c4-local-escape-analysis.md) | Confirmed | L2 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） |
 | [TC-0141](task-cards/TC-0141-lock-writing-and-locked-frozen.md) | Confirmed | L2 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 |
 | [TC-0139](task-cards/TC-0139-fetch-verify-closure.md) | Confirmed | L2 | --fetch 与 --verify-lock 依赖闭包 |
@@ -24,23 +23,24 @@
 | [TC-0122](task-cards/TC-0122-allocator-trait-v1-slice2.md) | Confirmed | L2 | allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现 |
 | [TC-0121](task-cards/TC-0121-l2-fp-diag-and-dump-compat.md) | Confirmed | L2 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） |
 | [TC-0120](task-cards/TC-0120-l2-fn-node-alloc-scale.md) | Confirmed | L2 | 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027） |
+| [TC-0119](task-cards/TC-0119-git-fixture-idempotent.md) | Confirmed | L1 | 修复 git 套件夹具非幂等导致同进程二次运行 commit 失败（BUG-021） |
 
 ## Recent 5 Task Cards
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
-| [TC-0212](task-cards/TC-0212-std-sys-process-pipe-streams.md) | Confirmed | L2 | 2026-12-29 | ADR-0055 S1（下）：std.sys 进程与标准流域原语（argv/退出/标准句柄/管道/spawn/wait/terminate） |
+| [TC-0213](task-cards/TC-0213-compiler-pkg-shim-probes-win-host.md) | Done | L1 | 2026-12-29 | 修复 compiler_pkg 三条 POSIX 编写 shim 探针在 Windows 宿主的测试夹具假设缺陷（BUG-105） |
+| [TC-0212](task-cards/TC-0212-std-sys-process-pipe-streams.md) | Done | L2 | 2026-12-29 | ADR-0055 S1（下）：std.sys 进程与标准流域原语（argv/退出/标准句柄/管道/spawn/wait/terminate） |
 | [TC-0211](task-cards/TC-0211-std-sys-contract-posix-core.md) | Done | L2 | 2026-12-29 | ADR-0055 S1（上）：std.sys 平台无关原语契约、POSIX 原始 syscall 原语与平台实现（文件/目录/环境/时间/错误/编码） |
 | [TC-0210](task-cards/TC-0210-bug090-c11-darwin-createprocess-stdio.md) | Done | L2 | 2026-12-29 | BUG-090 C11 Darwin CreateProcessA 对接 STARTF_USESTDHANDLES 管道重定向 |
 | [TC-0209](task-cards/TC-0209-warn-stage1-platform-path.md) | Done | L1 | 2026-12-28 | 修复 tools/test.py 在 macOS/Linux 误报 bootstrap/stage1.exe 不存在的告警文案与平台路径 |
-| [TC-0208](task-cards/TC-0208-bug077-posix-shim-stubs.md) | Done | L2 | 2026-12-28 | BUG-077 POSIX Win32 兼容垫片 7 个空桩补齐（目录枚举/管道/复制/终止） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-29 | [SESSION-20261229-04](sessions/SESSION-20261229-04.md) |  |
 | 2026-12-29 | [SESSION-20261229-03](sessions/SESSION-20261229-03.md) |  |
 | 2026-12-29 | [SESSION-20261229-02](sessions/SESSION-20261229-02.md) |  |
 | 2026-12-29 | [SESSION-20261229-01](sessions/SESSION-20261229-01.md) |  |
 | 2026-12-28 | [SESSION-20261228-18](sessions/SESSION-20261228-18.md) |  |
-| 2026-12-28 | [SESSION-20261228-17](sessions/SESSION-20261228-17.md) |  |

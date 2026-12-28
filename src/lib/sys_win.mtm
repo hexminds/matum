@@ -371,10 +371,13 @@ unsafe function __sys_arg_get(index: i32, out_buf: pointer(byte), cap: i32): i64
                 i = i + 1;
             }
             if (tl == 0) { return 0; }
-            let need: i32 = WideCharToMultiByte(65001, 8, address(tok[0]), tl, null, 0, null, null);
+            // 严格 UTF-8 输出：WideCharToMultiByte 的无效输入失败标志是
+            // WC_ERR_INVALID_CHARS(0x80)，仅 CodePage 65001 可用（BUG-103：
+            // 此前误用 MultiByteToWideChar 方向的 MB_ERR_INVALID_CHARS(0x8)）。
+            let need: i32 = WideCharToMultiByte(65001, 128, address(tok[0]), tl, null, 0, null, null);
             if (need <= 0) { return -7; }
             if (need > cap) { return -6; }
-            let got: i32 = WideCharToMultiByte(65001, 8, address(tok[0]), tl, out_buf, cap, null, null);
+            let got: i32 = WideCharToMultiByte(65001, 128, address(tok[0]), tl, out_buf, cap, null, null);
             if (got <= 0) { return -7; }
             return cast(i64, got);
         }
@@ -556,6 +559,16 @@ unsafe function __w_try_append_arg(cmd: pointer(u16), pos: i32, cap: i32, arg_ut
             }
             continue;
         }
+        // 引号段内的字面引号必须转义为 \"，否则提前闭合引号段（BUG-104）。
+        if (c == 34) {
+            if (pos + 3 > cap) { return -6; }
+            dereference(cmd + pos) = cast(u16, 92);
+            pos = pos + 1;
+            dereference(cmd + pos) = cast(u16, c);
+            pos = pos + 1;
+            i = i + 1;
+            continue;
+        }
         if (pos + 2 > cap) { return -6; }
         dereference(cmd + pos) = cast(u16, c);
         pos = pos + 1;
@@ -671,8 +684,25 @@ unsafe function __sys_spawn_shell(command: pointer(byte), cwd: pointer(byte), st
     if (pos < 0) { return pos; }
     pos = __w_try_append_arg(cmd, pos, 8192, cast(pointer(byte), address(a3[0])));
     if (pos < 0) { return pos; }
-    pos = __w_try_append_arg(cmd, pos, 8192, command);
-    if (pos < 0) { return pos; }
+    // cmd.exe /s /c 的尾巴必须原样传递：/s 剥最外层引号后按 cmd 自身规则
+    // 解析剩余部分（非 MSVCRT 参数规则），内部引号不经 \ 转义（BUG-104）。
+    let wcmd: u16[2048];
+    let wn: i32 = MultiByteToWideChar(65001, 8, command, -1, address(wcmd[0]), 2048);
+    if (wn <= 0) { return -7; }
+    let wlen: i32 = wn - 1;
+    if (pos + wlen + 3 > 8192) { return -6; }
+    dereference(cmd + pos) = cast(u16, 34);
+    pos = pos + 1;
+    let wbase: pointer(u16) = address(wcmd[0]);
+    let ci: i32 = 0;
+    while (ci < wlen) {
+        dereference(cmd + pos) = dereference(wbase + ci);
+        pos = pos + 1;
+        ci = ci + 1;
+    }
+    dereference(cmd + pos) = cast(u16, 34);
+    pos = pos + 1;
+    dereference(cmd + pos) = cast(u16, 0);
     let wcwd: u16[2048];
     let cwd_ptr: pointer(u16) = null;
     let cp: i32 = __w_prepare_cwd(cwd, address(wcwd[0]));

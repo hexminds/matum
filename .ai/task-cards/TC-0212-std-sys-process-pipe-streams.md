@@ -2,7 +2,7 @@
 card_id: TC-0212
 title: ADR-0055 S1（下）：std.sys 进程与标准流域原语（argv/退出/标准句柄/管道/spawn/wait/terminate）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-29
 related_fr: [FR-21, NFR-03]
@@ -130,8 +130,8 @@ L2：新增 `std.sys` 公开原语契约（进程创建/等待/终止/管道/标
 - [x] `python3 tools/verify.py --bootstrap` 通过（C11 808/808、L2 固定点 OK、L2 632/632 → `VERIFY OK`；固定点 SHA-256 因 `sys.mtm` 新增导出变为 `E24DB2CA…C92CD4`，如实记录、基准值未改）
 - [x] `python3 tools/gen_ai_index.py` 已更新索引；`gen_docs_site.py` 无错
 - [x] 受控文档已 `--bump` 且本卡只升一轮（06 0.66→0.67、07 0.106→0.107、status 0.187→0.188、risks 0.23→0.24）
-- [ ] 提示音：done / attention
-- [ ] DoD 任务级清单全部勾选
+- [x] 提示音：done（`python tools/notify.py --type done`）
+- [x] DoD 任务级清单全部勾选（Windows 宿主补验与 BUG-103/104 收口见 `SESSION-20261229-04`）
 
 ## 需要同步的文档
 
@@ -146,10 +146,11 @@ L2：新增 `std.sys` 公开原语契约（进程创建/等待/终止/管道/标
 - **三平台实现**：
   - `src/lib/sys_darwin.mtm`：`__NSGetArgc`/`__NSGetArgv`（`char***` 经 `pointer(i64)` 双级解引用）、`_exit`、`_pipe`、`_fork`+`_execvp`（`cwd` 走 `_chdir`，重定向 `dup2`/`/dev/null`）、`_waitpid`（EINTR 重试，状态解码 `(st>>8)&0xff` / `128+signo`）、`kill(9)`；`__d_err` 增补 `ESRCH(3)→NOT_FOUND`。
   - `src/lib/sys_linux.mtm`：`/proc/self/cmdline` 静态缓存 `char[8192]`、`SYS_EXIT`、`pipe2(293)`、`fork`+子进程 `dup2`/`chdir`/`execve`（`envp` = `/proc/self/environ` 与 `__lx_env_*` 覆写表合并；`prog` 无 `/` 时按 `PATH` 逐目录 `access(X_OK)` 试探并回退 `/bin`、`/usr/bin`）、`wait4`、`kill(9)`；修复既有 `let match` 关键字冲突（BUG-100）。
-  - `src/lib/sys_win.mtm`：`GetCommandLineW` 按 MSVCRT 引号/反斜杠规则解析、`WideCharToMultiByte(65001, 8)` 严格转码、`ExitProcess`、`GetStdHandle`、`CreatePipe`+`SetHandleInformation`、`CreateProcessW`（`STARTUPINFOW` 104B 布局手工填写，`cmd.exe /d /s /c` 走 `spawn_shell`）、`WaitForSingleObject`+`GetExitCodeProcess`、`TerminateProcess`、`CloseHandle`；`__sys_file_open` 的 `CreateFileW` 改用 24 字节可继承 `SECURITY_ATTRIBUTES`。
+  - `src/lib/sys_win.mtm`：`GetCommandLineW` 按 MSVCRT 引号/反斜杠规则解析、`WideCharToMultiByte(65001, 128)`（`WC_ERR_INVALID_CHARS`）严格转码、`ExitProcess`、`GetStdHandle`、`CreatePipe`+`SetHandleInformation`、`CreateProcessW`（`STARTUPINFOW` 104B 布局手工填写，`cmd.exe /d /s /c` 走 `spawn_shell`）、`WaitForSingleObject`+`GetExitCodeProcess`、`TerminateProcess`、`CloseHandle`；`__sys_file_open` 的 `CreateFileW` 改用 24 字节可继承 `SECURITY_ATTRIBUTES`。
 - **测试**：`tests/std_sys/` 新增 `sys_child.mtm`（子进程夹具：`echo`/`exit`/`sleep`/`env`/`cwdmark`/`stdin`/`both`，输出用 `write_file` 显式 `\n` 规避 BUG-102）、`sys_proc_args.mtm`（固定 argv 逐字节断言）、`sys_proc_spawn.mtm`（12 个 section：重定向/退出码/shell/管道/终止/环境继承/stdin 文件/分流与 `IO_NULL`/`cwd` 指定与继承/入口错误码/`std_handle`）、`sys_proc_exit.mtm`；`test.py` 增用例与宿主校验（8→12）。
 - **偏离 1（Darwin 进程创建实现）**：改用 libSystem `_fork`+`_execvp` 而非 ADR 决策 2 的 `_posix_spawn`（本机 macOS 11.7 无 `posix_spawn_file_actions_addchdir_np`/`posix_spawnattr_setchdir_np`，`cwd` 不可表达；统一 `fork`+`exec` 使双 POSIX 平台语义一致），已写入 `docs/06-low-level-design.md` §8。
 - **偏离 2（Darwin 管道）**：裸 `pipe` 系统调用不写用户缓冲（BUG-101），改用 libSystem `_pipe`。
 - **偏离 3（`argc` 上限）**：`spawn_argv` 的 `argc` 上限 64，单个文本条目上限 4095 字节（实现内定长槽，避免引入堆）。
 - **缺陷记账**：`BUG-100`（Fixed，`sys_linux.mtm` `let match` 关键字冲突）、`BUG-101`（Fixed，Darwin 裸 `pipe` 不写用户缓冲）、`BUG-102`（Open，L2 `println` 固定发射 CRLF `0d 0a` 与 C11 不一致，`compiler/src/` 超出白名单，夹具以 `write_file` 显式写 `\n` 规避）。
-- **未验证面**：`sys_linux.mtm`/`sys_win.mtm` 仅经 `build/debug/matumc -S -c` 独立语法/类型检查（rc=0）与代码审查，未在 Linux/Windows 宿主实跑；`sys_proc_spawn` 的 Windows 终止码断言（1）与 `sys_win` 的 `GetCommandLineW`/`CreateProcessW` 路径待对应宿主复验。
+- **Windows 宿主复验补记（2026-12-29，`SESSION-20261229-04`）**：Windows 宿主首跑 10/12，修复 `BUG-103`（`WideCharToMultiByte` flag `8`→`128` `WC_ERR_INVALID_CHARS`）与 `BUG-104`（`__w_try_append_arg` 引号段 `\"` 转义 + `__sys_spawn_shell` 尾巴 raw append）后，C11 与 L2（`bootstrap/l2_stage3.exe`）`std_sys` 各 **12/12 PASS**；任务卡状态由 `Confirmed` 补正为 `Done`。
+- **未验证面**：`sys_win.mtm` 与 Windows 终止码断言（1）已在 Windows 宿主实跑通过（C11/L2 各 12/12）；仅剩 `sys_linux.mtm` 未在 Linux 宿主实跑（仅经 `-S -c` 语法/类型检查与代码审查），待 Linux 宿主复验。
