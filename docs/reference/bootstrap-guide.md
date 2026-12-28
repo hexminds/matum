@@ -1,10 +1,10 @@
 ---
 title: Matum 自举指南
 doc_id: REF-BOOTSTRAP
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-28
 source_of_truth: false
 ---
 
@@ -26,7 +26,7 @@ source_of_truth: false
 - **CMake** 与 **Ninja**
 - **Tatum 工具链**（`tatum.exe`、`tatum-link.exe`：L2 无 CRT 编译与链接所需；置于 `..\tatum\build-release\bin\Release\` 或加入 `PATH`，亦可通过 `MATUM_TATUM` / `MATUM_TATUM_LINK` 指定）
 - **NASM** 与 **Bochs**（仅 8086-rom 目标及 `rom8086` 测试套件需要）
-- **PowerShell 7+**、**Python 3.8+**（门禁脚本用）
+- **PowerShell 7+**、**Python 3.10+**（门禁、构建、测试与自举脚本用，见 `docs/process/build-environment-requirements.md` §2）
 
 无需手工配置环境变量（`bootstrap.ps1` 与 `tools/build.py` 会通过 `Launch-VsDevShell.ps1` 自动加载 MSVC/SDK）。首次克隆建议先体检环境并启用 Git 提交门禁钩子：
 

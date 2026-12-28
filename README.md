@@ -52,7 +52,7 @@ matum/
 
 - MSVC toolchain (Visual Studio / Build Tools) and Windows SDK
 - CMake and Ninja
-- Python 3.13+ (for documentation gates and test helpers)
+- Python 3.10+ (required for build, test, bootstrap, and documentation gates)
 - Node.js 22+ (for HTML test report generation)
 - See [docs/09-operations.md](docs/09-operations.md) for exact versions and troubleshooting.
 
