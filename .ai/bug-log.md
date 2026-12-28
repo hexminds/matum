@@ -1381,13 +1381,38 @@
 - **状态**：`Fixed`（TC-0198 / MAC-13：同步 `04-tech-selection.md` 0.9、`06-low-level-design.md` 0.65、`09-operations.md` 0.26、`07-traceability.md` 0.99、`plan/status.md` 0.183、`plan/roadmap.md` 0.66；2026-12-28）
 - **关联**：`TC-0198`、`ADR-0054`、`T-10`、`docs/09-operations.md` §2/§5、`docs/04-tech-selection.md` §5、`.github/workflows/ci.yml`
 
+### BUG-083 macOS 上 L2 编译器全量复验存在 60 条 L2 宿主缺口，`verify.py --bootstrap` 未达 `VERIFY OK`
+
+- **发现时间**：2026-12-28T17:13:56+0800（TC-0199 / MAC-14 收口复验基线实测；与 MAC-11 登记的 539/60 失败数一致，新增 3 例为 MAC-12 `hosted_smoke` 3/3 全通过）
+- **位置**：`bootstrap/l2_s3/l2_stage3` 作为编译器执行 `python3 tools/verify.py --bootstrap` 的「L2 编译器全量复验（0 Failed 门禁）」阶段（C11 全量 760/0 与 L2 12 模块固定点均通过）
+- **现象**：`python3 tools/verify.py --bootstrap` → `VERIFY FAILED：L2 编译器全量复验失败`（602 例 542 PASS / 60 FAIL）。逐条清单（按套件，合计 60）：
+  - `abi` 8：`export_name/global`、`section/data_init`、`section/bss`、`section/dotted_data_init`、`section/dotted_bss`、`section/dotted_num_segment`、`err/address_nondefault_abi`、`err/cast_nondefault_abi`
+  - `asm` 1：`test_inline_asm`
+  - `checksum` 4：`tree`、`single`、`hidden_only`、`symlink`
+  - `compiler_pkg` 1：`shim_env_roundtrip`
+  - `defer` 1：`stack_align`
+  - `extern_let` 6：`scalar_rw_widths`、`address_and_linker_sym`、`array_and_struct_ref`、`unreferenced_no_extern`、`export_public_prefix`、`s2_immut_and_linker_symbol`
+  - `fetch` 5：`checksum_mismatch`、`path`、`two_deps`、`lock_ok`、`lock_missing`
+  - `freestanding` 2：`tatum_coff64_obj`、`naked_and_port_io`
+  - `git` 7：`clone`、`cached`、`lock_ok`、`lock_missing`、`checksum_mismatch`、`short_rev`、`core_config_override`
+  - `l2_tmp_isolation` 3：`manifest_mtmi_contract_preserved`、`freestanding_no_asm_left`、`rom8086_no_asm_left`
+  - `multimod` 1：`mtmi_emit`
+  - `os_primitives` 2：`ir_volatile_flag`、`ir_atomic_markers`
+  - `registry` 8：`checksum_mismatch`、`fetch`、`star_locked`、`lock_ok`、`cached`、`root_cli`、`root_env`、`root_config`
+  - `rom8086` 9：`emit_loop`、`s2_tables`、`s2_arith`、`s3_ram`、`s3b_seg`、`s3c_interrupt`、`image`、`reject_data_budget`、`data_budget_boundary`
+  - `stack_phase` 1：`stack_phase`
+  - `x64_os` 1：`build_image`
+- **判定**：**L2 编译器自身宿主能力缺口**（非 C11 前端回归，非测试断言写错）。按根因分四类：① L2 包管理/工具链 Windows 路径与命令（`cmd`、反斜杠、`.exe`）27 条（checksum 4、fetch 5、git 7、registry 8、l2_tmp_isolation 3）；② L2 沿用 Win64 MASM 代码生成模型（`PUBLIC`/`EXTERN`、section/export_name 属性、freestanding/rom8086/x64_os 目标命令）27 条（abi 8、extern_let 6、freestanding 2、rom8086 9、x64_os 1、multimod 1）；③ L2 垫片/运行时与 IR 标记差异 5 条（compiler_pkg 1、defer 1、stack_phase 1、os_primitives 2）；④ L2 内联汇编实现差异 1 条（asm 1）。按 `AGENTS.md` 红线 2 禁止以 skip/改期望换绿；用户已裁定路线 A（保持 ADR-0054 决策 6 与 `verify.py` 门禁不变，另开 L2/L3 清零卡逐条修复）。
+- **状态**：`Open`（后续另立 L2 宿主缺口清零任务卡；全部转绿后复跑 `python3 tools/verify.py --bootstrap` 达 `VERIFY OK` 才算 MAC-14 终态达成）
+- **关联**：`TC-0199`、`ADR-0054` 决策 6、`docs/plan/macos-hosted-target-plan.md` §6、`docs/plan/status.md`、`compiler/src/`、`tools/verify.py`
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-077、BUG-080 |
+| `Open` | BUG-077、BUG-080、BUG-083 |
 | `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
