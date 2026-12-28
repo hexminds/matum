@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.64
+version: 0.65
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-28
 source_of_truth: true
 ---
 
@@ -236,6 +236,10 @@ error: cannot read config file 'matum.json'
 未声明标识符（TC-0022 / BUG-013）：语义阶段就判定，报 `undefined symbol '<名字>'`，**不发出任何符号引用**。合法性判定看五种解析结果——全局变量 / 顶层数组 / 全局字符串 / 函数名 / 枚举常量——任一命中即放行；模块限定名在 `module.c` 改名之后才会进入 `irgen`，所以判定只见到改名后的名字，不会误杀合法导入。旧行为是把 `matum_g_<名字>` 交给 `ml64`/`link`（或自举前端静默发 `mov eax, 0`），错误的位置与原因都指向下游工具，违反 NFR-05。同一类缺陷的另外两条入口本来就已覆盖：未声明**函数调用**报 `call to undeclared function '<名字>'`，对未声明对象的**字段访问**报 `unknown field in field access`。
 
 ## 7. 命令行与库搜索契约
+
+### macOS x86_64 hosted 平台契约（ADR-0054）
+
+宿主为 macOS x86_64（Darwin）时，`src/platform/macos/` 提供平台层：汇编经 `tatum --syntax=tatum -f macho64` 产出 Mach-O 对象，由 `tatum-link` 链接为无扩展名可执行产物；入口按 Darwin 栈布局解析 `argc/argv/envp`，退出与 I/O 走 Darwin 系统调用（`0x2000000 + 类号`，出错进位标志 + errno），`src/lib/stdio_darwin.mtm` 由 `platform_stdio_file()` 返回；`compiler/` 包依赖的 Win32 surface 垫片在 Darwin 上以系统调用实现。C11 前端 CLI 不新增 `--target` 值（hosted 目标由宿主决定，ADR-0054 决策 5）；L2 自举前端新增 `--target=darwin-x64` 并在 Darwin 宿主默认选取（TC-0194，详见 `09-operations.md` §4 已知坑），既有 Windows/Linux 目标拼写与行为不变。`src/ir/` 不感知任何平台差异（I-02 / I-12）；测试按宿主能力断言且保持等价强度、禁止新增 skip；CI 在 `macos-15-intel` 上运行既有全量验证入口（TC-0198）。
 
 ### Atalanta 静态用户程序（ADR-0044）
 

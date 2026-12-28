@@ -58,3 +58,37 @@ jobs:
 
       - name: Build matumc (Debug & Release)
         run: python tools/build.py -c both
+
+  build-macos:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: matum
+
+      - uses: actions/checkout@v4
+        with:
+          repository: hexminds/tatum
+          path: tatum
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install Ninja, NASM and Bochs
+        run: brew install ninja nasm bochs
+
+      - name: Build tatum (Release)
+        working-directory: tatum
+        run: python tools/build.py -c release
+
+      - name: Build matumc (Debug & Release)
+        working-directory: matum
+        run: python tools/build.py -c both
+
+      - name: Full verification (docs, build, C11 suite)
+        working-directory: matum
+        env:
+          MATUM_TATUM: ${{ github.workspace }}/tatum/build/release/bin/tatum
+          MATUM_TATUM_LINK: ${{ github.workspace }}/tatum/build/release/bin/tatum-link
+        run: python tools/verify.py

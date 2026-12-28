@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.25
+version: 0.26
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-28
@@ -18,7 +18,7 @@ source_of_truth: true
 | --- | --- | --- |
 | Windows 10/11 x64 | Windows 构建、自举与运行测试平台 | — |
 | Linux x86_64 | GCC/CMake 构建 C11 stage0；Tatum 原生语法生成普通目标与 freestanding ELF64；Tatum 与 `tatum-link` 用于 L1/L2 自举 | `gcc --version`、`cmake --version`、`tatum --help` |
-| macOS x86_64（Darwin） | 已立项为一等 hosted 目标（ADR-0054，2026-12-27 接受；Tatum `macho64` + Darwin 运行时），按 `docs/plan/macos-hosted-target-plan.md` 的 `MAC` 切片实施中：可构建 `matumc` 并运行多数 C11 套件（含 Bochs 执行的 `rom8086`），夹具平台化与 L2 固定点尚未打通，**未落地前不得宣称可用**；实测基线见 `plan/status.md` §2.1 | `uname -m`、`sw_vers` |
+| macOS x86_64（Darwin） | 已立项为一等 hosted 目标（ADR-0054，2026-12-27 接受；Tatum `macho64` + Darwin 运行时），按 `docs/plan/macos-hosted-target-plan.md` 的 `MAC` 切片实施中：可构建 `matumc` 并运行全量套件（含 Bochs 执行的 `rom8086`），夹具平台化与 L2 固定点已打通，CI 已加 macOS x86_64 job；`verify.py --bootstrap` 收口复验待 MAC-14，**未落地前不得宣称可用**；实测基线见 `plan/status.md` §1、§2.1 | `uname -m`、`sw_vers` |
 | Visual Studio 2022+（含 C++ 工作负载） | 需要 `cl`、`ml64`、`link`；本机实测 VS 18 Enterprise / MSVC **14.52.37025**（2026-12-10；此前为 14.51.36231，VS 自身更新后已升版） | `python tools/doctor.py` |
 | Windows SDK | 提供 `rc`、`mt` 与链接库；本机实测 10.0.26100 | `where rc` |
 | CMake | ≥ 3.21（本机 4.3.1-msvc1） | `cmake --version` |
@@ -183,14 +183,14 @@ Remove-Item build\matumc-msvc.bak
 
 ## 5. 发布
 
-当前无远端仓库、无 CI、无安装包。发布以"可复现的本地产物"为准：
+远端为 `https://github.com/hexminds/matum`，CI 配置见 `.github/workflows/ci.yml`（`docs-and-governance` + `build-windows` + `build-linux` + `build-macos`）；无安装包。发布以"可复现的本地产物"为准：
 
-1. `.\verify.ps1` 全绿（文档门禁 + 构建 + 全量测试 + 固定点）；
-2. 记录环境（MSVC/CMake/Windows SDK 版本）到 `plan/status.md` 的"最近实测"；
-3. 产物：`build/matumc.exe` + `src/lib/`；
+1. `python3 tools/verify.py` 全绿（文档门禁 + 构建 + 全量测试）；改动 L2 / 双前端时加 `--bootstrap`；
+2. 记录环境（MSVC/CMake/Windows SDK 或 Darwin/Tatum 版本）到 `plan/status.md` 的"最近实测"；
+3. 产物：`build/matumc.exe`（Windows）或 `build/debug/matumc` / `build/release/matumc`（POSIX）+ `src/lib/`；
 4. 不使用代码签名（已知缺口，见 `08-security-privacy.md` §3）。
 
-**启用 CI 的触发条件**（满足任一即需新增 ADR）：出现远端仓库 / 出现第二名提交者 / 首次对外发布。
+**CI 与远端口径**：CI 由提交 `9053079` 落地，macOS x86_64 job 由 `ADR-0054` 决策 7 授权（TC-0198 / MAC-13）；新增平台 job 或改变门禁判定口径按 `process/change-control.md` 分级处理，必要时新开 ADR。此前「当前无远端、无 CI」与「启用 CI 需新增 ADR」的过时表述已按 `BUG-082` 修正。
 
 ## 6. 回滚
 

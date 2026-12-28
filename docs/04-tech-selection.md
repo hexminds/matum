@@ -1,10 +1,10 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.8
+version: 0.9
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-28
 source_of_truth: true
 ---
 
@@ -67,7 +67,7 @@ source_of_truth: true
 | 包管理器（vcpkg、Conan） | 无第三方依赖，无需解析；**注意**：ADR-0016 的「包管理」是 Matum **语言级** Package（清单/锁/版本），与此表的 C/C++ 构建期包管理器不是同一概念，解禁前者不等于引入后者 |
 | 静态分析器（clang-tidy、PVS）作为门禁 | 当前以 `/W4` + 评审为准；引入需先解决误报治理（后续可评估） |
 | 文档静态站点框架（MkDocs、Docusaurus） | 需要 Node/Python 生态；`tools/gen_docs_site.py` 已够用 |
-| CI 服务与远端（GitHub Actions 等） | 当前仓库无远端；引入后需同步 `09-operations.md` 与 ADR |
+| CI 服务与远端（GitHub Actions 等） | 已使用 GitHub 托管远端与 `.github/workflows/ci.yml`（`docs-and-governance` + `build-windows` + `build-linux` + `build-macos`）；macOS x86_64 job 由 ADR-0054 决策 7 授权，仅只读 checkout 兄弟仓 `hexminds/tatum` 与调用纯 Python 入口，不引入新第三方依赖 |
 | 代码格式化工具（clang-format） | 现有代码风格稳定，格式化会制造巨量 diff；如需引入先冻结改动窗口 |
 
 ## 6. 变更规则

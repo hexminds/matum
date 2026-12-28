@@ -1372,6 +1372,15 @@
 - **状态**：`Fixed`（TC-0192 / MAC-04：夹具 `20h`→十进制 `32`，两方言同值；`freestanding` 28/28、全量 721/36 实测通过，2026-12-28）
 - **关联**：`TC-0189`、`ADR-0013`、`tests/freestanding/test.py`、`FR-15`、`MAC-03`/`MAC-04`
 
+### BUG-082 `docs/09-operations.md` §5、`docs/04-tech-selection.md` §5 与 `docs/plan/roadmap.md` T-10 仍写「无远端/无 CI」，与既有远端和 CI 冲突
+
+- **发现时间**：2026-12-28T16:22:10+0800（TC-0198 / MAC-13 开卡核对 CI 现状时发现）
+- **位置**：`docs/09-operations.md` §5「当前无远端仓库、无 CI、无安装包」「启用 CI 的触发条件（满足任一即需新增 ADR）」、§2 平台表 macOS 行；`docs/04-tech-selection.md` §5「CI 服务与远端（GitHub Actions 等）」行；`docs/plan/roadmap.md` T-10 行。
+- **现象**：`origin` 为 `https://github.com/hexminds/matum`，`.github/workflows/ci.yml` 已由 `9053079` 落地（`docs-and-governance` + `build-windows` + `build-linux`），但上述受控文档仍声明无远端、无 CI，且 T-10 指向已过时的「启用 CI 需新增 ADR」触发条件；§2 平台表仍写「夹具平台化与 L2 固定点尚未打通」，与 MAC-11/MAC-12 已收口不符。
+- **判定**：**文档过时**（按 `AGENTS.md` §12 判定：对照 ADR-0054 决策 7/8、既有 CI 配置与测试断言，无代码违反不变量；CI 增加 macOS job 已由 Accepted 的 ADR-0054 决策 7 授权，无需为既有 CI 补开 ADR）。修法：按 L0/L1 直接修文档并各 +0.1，不扩大代码范围。
+- **状态**：`Fixed`（TC-0198 / MAC-13：同步 `04-tech-selection.md` 0.9、`06-low-level-design.md` 0.65、`09-operations.md` 0.26、`07-traceability.md` 0.99、`plan/status.md` 0.183、`plan/roadmap.md` 0.66；2026-12-28）
+- **关联**：`TC-0198`、`ADR-0054`、`T-10`、`docs/09-operations.md` §2/§5、`docs/04-tech-selection.md` §5、`.github/workflows/ci.yml`
+
 ---
 
 ## 汇总
@@ -1379,6 +1388,6 @@
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | BUG-077、BUG-080 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081 |
+| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
