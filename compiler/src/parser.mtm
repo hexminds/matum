@@ -1212,6 +1212,7 @@ unsafe function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
     let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fn);
     fp.tok_idx = name;
     fp.call_abi = call_abi;
+    fp.is_extern_decl = is_extern;
     if (is_unsafe != 0) { fp.flags = fp.flags + 2; }
     if (tp_argc > 0) {
         fp.gen_role = 3;

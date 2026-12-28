@@ -68,6 +68,8 @@ const char *platform_asm_ext(void) { return ".asm"; }
 
 const char *platform_stdio_file(void) { return "stdio_win.mtm"; }
 
+const char *platform_sys_file(void) { return "sys_win.mtm"; }
+
 char platform_path_list_separator(void) { return ';'; }
 
 int platform_is_abs_path(const char *path) {

@@ -139,7 +139,11 @@ enum {
     /* ADR-0051：panic 内建（追加在末尾，既有编号不变）。两者均为平台无关的终止类内建，
      * 目标序列由后端发射（hosted：ExitProcess(101)；freestanding：ud2）。 */
     IRI_PANIC_DEFAULT, /* hosted 缺处理器：stderr 打印 `panic: <msg>` 后终止 */
-    IRI_TRAP           /* 终止兜底：panic 调用点之后与处理器 RET 点 */
+    IRI_TRAP,          /* 终止兜底：panic 调用点之后与处理器 RET 点 */
+    /* ADR-0055 S1：原始系统调用内建 __syscall6(nr, a1..a6): i64（追加在末尾，既有编号不变）。
+     * 平台无关：只携带 7 个标量操作数；系统调用号与错误惯例由平台实现文件决定，
+     * 目标序列由后端按目标发射（POSIX hosted 有效；Windows/freestanding/8086 在语义阶段拒绝）。 */
+    IRI_SYSCALL6
 };
 
 typedef struct {

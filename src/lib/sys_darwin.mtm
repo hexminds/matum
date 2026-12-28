@@ -1,0 +1,163 @@
+// macOS（Darwin）平台实现：ADR-0055 S1 的 std.sys 原语面。
+// 仅实现 sys.mtm 声明的内部函数 __sys_*；系统调用号、errno 数值与
+// libSystem 符号全部封在本文件，不向公共 API 泄漏。
+// 返回值约定：>= 0 成功值；< 0 为 -(1 + SysError 序号)：
+//   1 NOT_FOUND, 2 ALREADY_EXISTS, 3 PERMISSION_DENIED, 4 NOT_EMPTY,
+//   5 INVALID_ARGUMENT, 6 INVALID_ENCODING, 7 IO, 8 OTHER
+// 全部文本参数为已校验的 NUL 结尾 UTF-8 字节串（由 sys.mtm 准备）。
+
+module std.sys_darwin;
+
+function __syscall6(nr: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64): i64;
+
+// libSystem：环境变量与睡眠（Darwin 无环境变量系统调用，且 BSD syscall 表
+// 不含 nanosleep；两者均走 libSystem）。显式 sysv64 ABI：macOS 宿主上的
+// C 库符号走 SysV 调用约定（L2 默认 Win64 模型需显式标注）。
+extern "sysv64" function _getenv(name: pointer(byte)): pointer(byte);
+extern "sysv64" function _setenv(name: pointer(byte), value: pointer(byte), overwrite: i32): i32;
+extern "sysv64" function _nanosleep(req: pointer(byte), rem: pointer(byte)): i32;
+extern "sysv64" function ___error(): pointer(byte);
+
+// Darwin BSD syscall class 前缀 0x2000000
+// read=3 write=4 open=5 close=6 unlink=10 access=33 gettimeofday=116
+// rename=128 mkdir=136 rmdir=137
+let SYS_READ: i64 = 0x2000003;
+let SYS_WRITE: i64 = 0x2000004;
+let SYS_OPEN: i64 = 0x2000005;
+let SYS_CLOSE: i64 = 0x2000006;
+let SYS_UNLINK: i64 = 0x200000a;
+let SYS_ACCESS: i64 = 0x2000021;
+let SYS_GETTIMEOFDAY: i64 = 0x2000074;
+let SYS_RENAME: i64 = 0x2000080;
+let SYS_MKDIR: i64 = 0x2000088;
+let SYS_RMDIR: i64 = 0x2000089;
+
+function __d_err(e: i64): i64 {
+    if (e == 2) { return -2; }              // ENOENT -> NOT_FOUND
+    if (e == 17) { return -3; }             // EEXIST -> ALREADY_EXISTS
+    if (e == 66) { return -5; }             // ENOTEMPTY -> NOT_EMPTY
+    if (e == 13 || e == 1) { return -4; }   // EACCES/EPERM -> PERMISSION_DENIED
+    if (e == 22 || e == 63) { return -6; }  // EINVAL/ENAMETOOLONG -> INVALID_ARGUMENT
+    if (e == 20 || e == 21 || e == 28 || e == 30) { return -8; } // ENOTDIR/EISDIR/ENOSPC/EROFS -> IO
+    return -9;                              // OTHER
+}
+
+unsafe function __sys_file_open(path: pointer(byte), mode: i32): i64 {
+    let flags: i64 = 0;
+    if (mode == 0) {          // READ: O_RDONLY
+        flags = 0;
+    } elseif (mode == 1) {    // WRITE_CREATE: O_WRONLY|O_CREAT|O_TRUNC (0x601)
+        flags = 0x601;
+    } elseif (mode == 2) {    // WRITE_TRUNCATE: O_WRONLY|O_TRUNC (0x401)
+        flags = 0x401;
+    } elseif (mode == 3) {    // READ_WRITE: O_RDWR|O_CREAT (0x202)
+        flags = 0x202;
+    } else {
+        return -6;
+    }
+    let raw: i64 = __syscall6(SYS_OPEN, cast(i64, path), flags, 0x1A4, 0, 0, 0);
+    if (raw < 0) { return __d_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_file_read(fd: i64, buf: pointer(byte), cap: i32): i64 {
+    let raw: i64 = __syscall6(SYS_READ, fd, cast(i64, buf), cast(i64, cap), 0, 0, 0);
+    if (raw < 0) { return __d_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_file_write(fd: i64, buf: pointer(byte), count: i32): i64 {
+    let raw: i64 = __syscall6(SYS_WRITE, fd, cast(i64, buf), cast(i64, count), 0, 0, 0);
+    if (raw < 0) { return __d_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_file_close(fd: i64): i64 {
+    let raw: i64 = __syscall6(SYS_CLOSE, fd, 0, 0, 0, 0, 0);
+    if (raw < 0) { return __d_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_path_exists(path: pointer(byte)): i64 {
+    let raw: i64 = __syscall6(SYS_ACCESS, cast(i64, path), 0, 0, 0, 0, 0);
+    if (raw == 0) { return 1; }
+    let e: i64 = -raw;
+    if (e == 2 || e == 20) { return 0; }     // ENOENT / ENOTDIR：不存在
+    if (e == 13) { return 1; }               // EACCES：存在但不可访问
+    return __d_err(e);
+}
+
+unsafe function __sys_path_remove(path: pointer(byte)): i64 {
+    let raw: i64 = __syscall6(SYS_UNLINK, cast(i64, path), 0, 0, 0, 0, 0);
+    if (raw < 0) { return __d_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_dir_create(path: pointer(byte)): i64 {
+    let raw: i64 = __syscall6(SYS_MKDIR, cast(i64, path), 0x1ED, 0, 0, 0, 0); // 0755
+    if (raw < 0) { return __d_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_dir_remove(path: pointer(byte)): i64 {
+    let raw: i64 = __syscall6(SYS_RMDIR, cast(i64, path), 0, 0, 0, 0, 0);
+    if (raw < 0) { return __d_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_path_rename(from: pointer(byte), to: pointer(byte)): i64 {
+    let raw: i64 = __syscall6(SYS_RENAME, cast(i64, from), cast(i64, to), 0, 0, 0, 0);
+    if (raw < 0) { return __d_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_env_get(name: pointer(byte), out_buf: pointer(byte), cap: i32): i64 {
+    if (cap < 0) { return -6; }
+    let p: pointer(byte) = _getenv(name);
+    if (p == null) { return -2; }            // NOT_FOUND
+    let n: i64 = 0;
+    while (dereference(p + n) != 0) { n = n + 1; }
+    if (n > cast(i64, cap)) { return -6; }
+    let i: i64 = 0;
+    while (i < n) {
+        dereference(out_buf + i) = dereference(p + i);
+        i = i + 1;
+    }
+    return n;
+}
+
+unsafe function __sys_env_set(name: pointer(byte), value: pointer(byte)): i64 {
+    let rc: i32 = _setenv(name, value, 1);
+    if (rc != 0) {
+        let ep: pointer(byte) = ___error();
+        if (ep == null) { return -9; }
+        let e: i64 = cast(i64, dereference(ep));
+        return __d_err(e);
+    }
+    return 0;
+}
+
+unsafe function __sys_time_ms(): i64 {
+    let tv: i64[2];
+    tv[0] = 0;
+    tv[1] = 0;
+    let raw: i64 = __syscall6(SYS_GETTIMEOFDAY, cast(i64, address(tv[0])), 0, 0, 0, 0, 0);
+    if (raw < 0) { return 0; }
+    // Darwin struct timeval: tv_sec (long, 8 字节) + tv_usec (int, 4 字节)
+    let usec: i64 = tv[1];
+    return tv[0] * 1000 + usec / 1000;
+}
+
+unsafe function __sys_sleep_ms(ms: i32): i64 {
+    let ts: i64[2];
+    ts[0] = cast(i64, ms) / 1000;
+    ts[1] = (cast(i64, ms) % 1000) * 1000000;
+    let rc: i32 = _nanosleep(address(ts[0]), null);
+    if (rc != 0) {
+        let ep: pointer(byte) = ___error();
+        if (ep == null) { return -9; }
+        let e: i64 = cast(i64, dereference(ep));
+        return __d_err(e);
+    }
+    return 0;
+}

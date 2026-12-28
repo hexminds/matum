@@ -1,0 +1,55 @@
+import "sys";
+
+function rcode_present(r: Result(i64, sys::SysError)): i64 {
+    return match r {
+        Ok(v) => v,
+        Err(e) => 100 + cast(i64, to_number(e))
+    };
+}
+
+function main(): int {
+    // 1. 设置并读取 UTF-8 值（"hello-值" = 9 字节）
+    let es: sys::SysError = sys::env_set("MATUM_STD_SYS_TEST", "hello-值");
+    println(to_number(es));                                      // 0
+    let buf: byte[256];
+    let r1: Result(i64, sys::SysError) = sys::env_get("MATUM_STD_SYS_TEST", address(buf[0]), 256);
+    println(rcode_present(r1));                                  // 9
+    println(cast(i32, buf[0]));                                  // 104 ('h')
+    println(cast(i32, buf[5]));                                  // 45  ('-')
+    println(cast(i32, buf[6]));                                  // 229 (0xE5)
+    println(cast(i32, buf[7]));                                  // 128 (0x80)
+    println(cast(i32, buf[8]));                                  // 188 (0xBC)
+
+    // 2. 缓冲边界：cap 等于长度可读；少 1 字节 -> INVALID_ARGUMENT(105)
+    let b2: byte[16];
+    let r2: Result(i64, sys::SysError) = sys::env_get("MATUM_STD_SYS_TEST", address(b2[0]), 9);
+    println(rcode_present(r2));                                  // 9
+    let r3: Result(i64, sys::SysError) = sys::env_get("MATUM_STD_SYS_TEST", address(b2[0]), 8);
+    println(rcode_present(r3));                                  // 105
+    let r4: Result(i64, sys::SysError) = sys::env_get("MATUM_STD_SYS_TEST", address(b2[0]), 4);
+    println(rcode_present(r4));                                  // 105
+
+    // 3. 不存在 -> Err(NOT_FOUND) = 101
+    let r5: Result(i64, sys::SysError) = sys::env_get("MATUM_STD_SYS_ABSENT", address(b2[0]), 16);
+    println(rcode_present(r5));                                  // 101
+
+    // 4. 覆盖同名变量
+    let es2: sys::SysError = sys::env_set("MATUM_STD_SYS_TEST", "xyz");
+    println(to_number(es2));                                     // 0
+    let r6: Result(i64, sys::SysError) = sys::env_get("MATUM_STD_SYS_TEST", address(b2[0]), 16);
+    println(rcode_present(r6));                                  // 3
+    println(cast(i32, b2[0]) * 100 + cast(i32, b2[2]));          // 12122 ("xz")
+
+    // 5. 非法 UTF-8（在字符中间切片）-> INVALID_ENCODING(6)
+    let bad: String = str_slice("你好", 1, 4);
+    println(to_number(sys::env_set(bad, "v")));                  // 6
+    println(to_number(sys::env_set("MATUM_STD_SYS_TEST", bad))); // 6
+    let r7: Result(i64, sys::SysError) = sys::env_get(bad, address(b2[0]), 16);
+    println(rcode_present(r7));                                  // 106
+
+    // 6. 超长变量名（>=1024 字节）-> INVALID_ARGUMENT(5)
+    let long_name: String = "@LONGPATH@";
+    println(to_number(sys::env_set(long_name, "v")));            // 5
+
+    return 0;
+}

@@ -440,6 +440,10 @@ public struct StructReg {
     imp_offs: pointer(i32);
     imp_lens: pointer(i32);
     imp_dst_mod: pointer(i32);
+    /* ADR-0055 S1: module indices used by import-alias resolution (lib units
+     * share -1); imp_src_mod/imp_dst_mod stay unit indices for closure walks. */
+    imp_src_mmod: pointer(i32);
+    imp_dst_mmod: pointer(i32);
     imp_count: i32;
     en_mod: pointer(i32);
     en_offs: pointer(i32);
@@ -513,6 +517,8 @@ public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
     sr.imp_offs = cast(pointer(i32), malloc(256 * 4));
     sr.imp_lens = cast(pointer(i32), malloc(256 * 4));
     sr.imp_dst_mod = cast(pointer(i32), malloc(256 * 4));
+    sr.imp_src_mmod = cast(pointer(i32), malloc(256 * 4));
+    sr.imp_dst_mmod = cast(pointer(i32), malloc(256 * 4));
     sr.imp_count = 0;
     sr.en_mod = cast(pointer(i32), malloc(256 * 4));
     sr.en_offs = cast(pointer(i32), malloc(256 * 4));
@@ -577,6 +583,8 @@ public unsafe function struct_reg_free(sr: pointer(StructReg)): void {
     if (sr.imp_offs != null) { free(cast(pointer(byte), sr.imp_offs)); }
     if (sr.imp_lens != null) { free(cast(pointer(byte), sr.imp_lens)); }
     if (sr.imp_dst_mod != null) { free(cast(pointer(byte), sr.imp_dst_mod)); }
+    if (sr.imp_src_mmod != null) { free(cast(pointer(byte), sr.imp_src_mmod)); }
+    if (sr.imp_dst_mmod != null) { free(cast(pointer(byte), sr.imp_dst_mmod)); }
     if (sr.en_mod != null) { free(cast(pointer(byte), sr.en_mod)); }
     if (sr.en_offs != null) { free(cast(pointer(byte), sr.en_offs)); }
     if (sr.en_lens != null) { free(cast(pointer(byte), sr.en_lens)); }
@@ -656,6 +664,7 @@ struct CodegenCtx {
     ext_decl_abis: pointer(i32);
     ext_decl_ret_type: pointer(i32);
     ext_decl_ret_sidx: pointer(i32);
+    ext_decl_is_extern: pointer(i32);
     ext_decl_count: i32;
     pub_glob_offs: pointer(i32);
     pub_glob_lens: pointer(i32);
@@ -893,7 +902,7 @@ unsafe function sr_eq(sr: pointer(StructReg), off1: i32, len1: i32, src: pointer
 
 public unsafe function sr_register_import_alias(sr: pointer(StructReg), src_mod: i32,
                                          alias_src: pointer(byte), alias_off: i32, alias_len: i32,
-                                         dst_mod: i32): i32 {
+                                         dst_mod: i32, src_mmod: i32, dst_mmod: i32): i32 {
     if (sr == null || alias_len <= 0) { return 0; }
     let i: i32 = 0;
     while (i < sr.imp_count) {
@@ -902,6 +911,8 @@ public unsafe function sr_register_import_alias(sr: pointer(StructReg), src_mod:
             if (dereference(sr.imp_dst_mod + i) != dst_mod) {
                 return 1;
             }
+            dereference(sr.imp_src_mmod + i) = src_mmod;
+            dereference(sr.imp_dst_mmod + i) = dst_mmod;
             return 0;
         }
         i = i + 1;
@@ -912,6 +923,8 @@ public unsafe function sr_register_import_alias(sr: pointer(StructReg), src_mod:
         dereference(sr.imp_offs + idx) = sr_intern(sr, alias_src, alias_off, alias_len);
         dereference(sr.imp_lens + idx) = alias_len;
         dereference(sr.imp_dst_mod + idx) = dst_mod;
+        dereference(sr.imp_src_mmod + idx) = src_mmod;
+        dereference(sr.imp_dst_mmod + idx) = dst_mmod;
         sr.imp_count = idx + 1;
     }
     return 0;
@@ -935,21 +948,27 @@ public unsafe function sr_register_import_edge(sr: pointer(StructReg), src_mod: 
         dereference(sr.imp_offs + idx) = -1;
         dereference(sr.imp_lens + idx) = 0;
         dereference(sr.imp_dst_mod + idx) = dst_mod;
+        dereference(sr.imp_src_mmod + idx) = src_mod;
+        dereference(sr.imp_dst_mmod + idx) = dst_mod;
         sr.imp_count = idx + 1;
     }
 }
 
+/* Module index recorded by import aliases.  -1 is a valid module index for
+ * library units (src/lib), so "unresolved" uses -2 (ADR-0055 S1). */
+unsafe function ALIAS_NONE(): i32 { return -2; }
+
 unsafe function resolve_import_alias(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
-    if (cg.sr == null || cg.cur_mod_idx < 0 || len <= 0) { return -1; }
+    if (cg.sr == null || cg.cur_mod_idx < 0 || len <= 0) { return ALIAS_NONE(); }
     let i: i32 = 0;
     while (i < cg.sr.imp_count) {
-        if (dereference(cg.sr.imp_src_mod + i) == cg.cur_mod_idx &&
+        if (dereference(cg.sr.imp_src_mmod + i) == cg.cur_mod_idx &&
             sr_eq(cg.sr, dereference(cg.sr.imp_offs + i), dereference(cg.sr.imp_lens + i), cg.src, off, len)) {
-            return dereference(cg.sr.imp_dst_mod + i);
+            return dereference(cg.sr.imp_dst_mmod + i);
         }
         i = i + 1;
     }
-    return -1;
+    return ALIAS_NONE();
 }
 
 unsafe function find_struct_in_mod(cg: pointer(CodegenCtx), mod_idx: i32, off: i32, len: i32): i32 {
@@ -1078,7 +1097,7 @@ unsafe function node_struct_idx(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
     if (tidx < 0) { return -1; }
     if (np.b >= 0) {
         let qm: i32 = resolve_import_alias(cg, tok_off(cg, np.b), tok_len(cg, np.b));
-        if (qm >= 0) {
+        if (qm != ALIAS_NONE()) {
             return find_struct_in_mod(cg, qm, tok_off(cg, tidx), tok_len(cg, tidx));
         }
     }
@@ -1714,7 +1733,7 @@ unsafe function resolve_sr_enum_val(cg: pointer(CodegenCtx), mod_idx: i32,
     let sr: pointer(StructReg) = cg.sr;
     let ei: i32 = 0;
     while (ei < sr.en_count) {
-        if ((mod_idx < 0 || dereference(sr.en_mod + ei) == mod_idx) &&
+        if (dereference(sr.en_mod + ei) == mod_idx &&
             sr_eq(sr, dereference(sr.en_offs + ei), dereference(sr.en_lens + ei), cg.src, eoff, elen)) {
             let vi: i32 = 0;
             while (vi < sr.ev_count) {
@@ -2396,7 +2415,7 @@ unsafe function eval_const_int(cg: pointer(CodegenCtx), idx: i32, out_ok: pointe
             let b2: pointer(ast::AstNode) = ast::ast_get(cg.pool, base.a);
             if (b2 != null && b2.kind == ast::AST_IDENT()) {
                 let qm: i32 = resolve_import_alias(cg, b2.text_off, b2.text_len);
-                if (qm >= 0) {
+                if (qm != ALIAS_NONE()) {
                     return resolve_sr_enum_val(cg, qm, tok_off(cg, base.tok_idx), tok_len(cg, base.tok_idx),
                                                tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), out_ok);
                 }
@@ -4075,7 +4094,7 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
         let base_f: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
         if (base_f != null && base_f.kind == ast::AST_IDENT()) {
             let qm: i32 = resolve_import_alias(cg, base_f.text_off, base_f.text_len);
-            if (qm >= 0 && np.tok_idx >= 0) {
+            if (qm != ALIAS_NONE() && np.tok_idx >= 0) {
                 let moff: i32 = tok_off(cg, np.tok_idx);
                 let mlen: i32 = tok_len(cg, np.tok_idx);
                 if (np.flags == 0) {
@@ -4752,6 +4771,7 @@ unsafe function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: point
                 tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_usize")) { return TY_U64(); }
             if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_f32")) { return TY_F32(); }
             if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "to_f64")) { return TY_F64(); }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "__syscall6")) { return TY_I64(); }
         }
         /* TC-0208：extern 声明调用的返回类型按声明元数据解析，避免 pointer(T) 返回被误判为
          * TY_I32() 而让显式 cast 归一化插入 movsxd rax, eax 截断 64 位指针。 */
@@ -4949,8 +4969,9 @@ unsafe function is_extern_declared_lit(cg: pointer(CodegenCtx), lit: String): i3
 
 unsafe function is_extern_declared(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
     let i: i32 = 0;
-    while (i < cg.ext_count) {
-        if (span_eq(cg.src, dereference(cg.ext_offs + i), dereference(cg.ext_lens + i), off, len) != 0) {
+    while (i < cg.ext_decl_count) {
+        if (dereference(cg.ext_decl_is_extern + i) == 1 &&
+            span_eq(cg.src, dereference(cg.ext_decl_offs + i), dereference(cg.ext_decl_lens + i), off, len) != 0) {
             return 1;
         }
         i = i + 1;
@@ -5037,10 +5058,11 @@ unsafe function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_e
         let base_cal: pointer(ast::AstNode) = ast::ast_get(cg.pool, callee.a);
         if (base_cal != null && base_cal.kind == ast::AST_IDENT()) {
             let qm: i32 = resolve_import_alias(cg, base_cal.text_off, base_cal.text_len);
-            if (qm >= 0) {
+            if (qm != ALIAS_NONE()) {
                 let foff_q: i32 = tok_off(cg, callee.tok_idx);
                 let flen_q: i32 = tok_len(cg, callee.tok_idx);
                 let qi: i32 = 0;
+                if (qm < 0) { qi = cg.fn_local_count; }
                 while (qi < cg.fn_count) {
                     if (dereference(cg.fn_owner_sidx + qi) < 0 &&
                         dereference(cg.fn_ext_mod + qi) == qm &&
@@ -6370,7 +6392,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         let sidx: i32 = -1;
         if (np.b >= 0) {
             let qm: i32 = resolve_import_alias(cg, tok_off(cg, np.b), tok_len(cg, np.b));
-            if (qm >= 0) {
+            if (qm != ALIAS_NONE()) {
                 sidx = find_struct_in_mod(cg, qm, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
             }
         } else {
@@ -6583,7 +6605,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         let base: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
         if (base != null && base.kind == ast::AST_IDENT()) {
             let qm: i32 = resolve_import_alias(cg, base.text_off, base.text_len);
-            if (qm >= 0 && np.tok_idx >= 0) {
+            if (qm != ALIAS_NONE() && np.tok_idx >= 0) {
                 let moff: i32 = tok_off(cg, np.tok_idx);
                 let mlen: i32 = tok_len(cg, np.tok_idx);
                 if (np.flags == 0) {
@@ -6650,7 +6672,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             let b2: pointer(ast::AstNode) = ast::ast_get(cg.pool, base.a);
             if (b2 != null && b2.kind == ast::AST_IDENT()) {
                 let qm: i32 = resolve_import_alias(cg, b2.text_off, b2.text_len);
-                if (qm >= 0) {
+                if (qm != ALIAS_NONE()) {
                     let eok: i32 = 0;
                     let ev: i64 = resolve_sr_enum_val(cg, qm, tok_off(cg, base.tok_idx), tok_len(cg, base.tok_idx),
                                                       tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), address(eok));
@@ -7320,13 +7342,13 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             }
             let is_method_call: i32 = 0;
             let m_recv_node: i32 = -1;
-            let cal_mod: i32 = -1;
+            let cal_mod: i32 = ALIAS_NONE();
             if (callee != null && callee.kind == ast::AST_FIELD()) {
                 let b_cal: pointer(ast::AstNode) = ast::ast_get(cg.pool, callee.a);
                 if (b_cal != null && b_cal.kind == ast::AST_IDENT()) {
                     cal_mod = resolve_import_alias(cg, b_cal.text_off, b_cal.text_len);
                 }
-                if (cal_mod >= 0) {
+                if (cal_mod != ALIAS_NONE()) {
                     if (callee.flags == 0) {
                         let mb_c: AsmBuf;
                         asm_buf_init(address(mb_c));
@@ -7362,7 +7384,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                     }
                 }
             }
-            if (is_method_call == 0 && cal_mod < 0 && fp_field == null) {
+            if (is_method_call == 0 && cal_mod == ALIAS_NONE() && fp_field == null) {
                 check_cross_mod_vis(cg, cname_off, cname_len, np.line, np.col);
             }
             let is_putchar: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "putchar") ||
@@ -7393,12 +7415,18 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             let is_file_close: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "__file_close");
             let is_file_read: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "__file_read");
             let is_file_write: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "__file_write");
+            /* ADR-0055 S1：__syscall6(nr, a1..a6) 平台无关 POSIX 原始 syscall 内建 */
+            let is_syscall6: i32 = tokens::buf_eq_lit(cg.src, cname_off, cname_len, "__syscall6");
+            if (is_syscall6 != 0 && (cg.is_lib == 2 || (g_darwin_x64 == 0 && g_linux_x64 == 0))) {
+                diag::diag_error(np.line, 0, "intrinsic '__syscall6' is only supported on POSIX hosted targets");
+            }
             let resolved_fi: i32 = -1;
             if (is_putchar == 0 && is_print_int == 0 && is_print_chars == 0 && is_read_line == 0 &&
                 is_str_len == 0 && is_str_byte == 0 && is_str_eq == 0 && is_str_slice == 0 &&
                 is_mem_copy == 0 && is_mem_move == 0 && is_mem_set == 0 && is_mem_cmp == 0 &&
                 is_bb_app == 0 && is_bb_read == 0 && is_bb_write == 0 &&
-                is_file_open == 0 && is_file_close == 0 && is_file_read == 0 && is_file_write == 0) {
+                is_file_open == 0 && is_file_close == 0 && is_file_read == 0 && is_file_write == 0 &&
+                is_syscall6 == 0) {
                 if (fp_local >= 0 || fp_global >= 0 || fp_field != null) {
                     resolved_fi = -1;   /* 间接调用：不解析为具名函数 */
                 } else {
@@ -7406,7 +7434,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 }
                 if (resolved_fi < 0) {
                     if (fp_local < 0 && fp_global < 0 && fp_field == null) {
-                        if (cal_mod < 0 && is_method_call == 0 && sym_is_ambiguous(cg, cname_off, cname_len) != 0) {
+                        if (cal_mod == ALIAS_NONE() && is_method_call == 0 && sym_is_ambiguous(cg, cname_off, cname_len) != 0) {
                             diag::diag_error_lit(np.line, 0, "ambiguous symbol", cg.src, cname_off, cname_len);
                         }
                         if (cg.unsafe_depth < 1 && is_extern_declared(cg, cname_off, cname_len) != 0 && is_defined_func_any(cg, cname_off, cname_len) == 0) {
@@ -7837,6 +7865,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 elseif (is_file_close) { ab_str(ab, "__matum_file_close"); }
                 elseif (is_file_read) { ab_str(ab, "__matum_file_read"); }
                 elseif (is_file_write) { ab_str(ab, "__matum_file_write"); }
+                elseif (is_syscall6) { ab_str(ab, "__matum_syscall6"); }
                 elseif (resolved_fi >= 0) { ab_fn_sym(cg, ab, resolved_fi); }
                 else {
                     // TC-0079: cross-module bare call — decorate with the
@@ -7906,6 +7935,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 }
                 ab_str(ab, "    call ");
                 if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { ab_str(ab, "qword ptr [rax]"); }
+                elseif (is_syscall6) { ab_str(ab, "__matum_syscall6"); }
                 elseif (resolved_fi >= 0) { ab_fn_sym(cg, ab, resolved_fi); }
                 else {
                     let cm_s: i32 = sym_owner_mod(cg, cname_off, cname_len);
@@ -8393,7 +8423,11 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             }
         }
         let vty: i32 = node_type_tag(cg, np);
-        if (is_arr == 0 && np.ptr_depth == 0 && eidx >= 0) {
+        /* ADR-0055 S1 / BUG-094: tagless enum (total_size <= 4) is a scalar value,
+         * not a block returned by address; only payload enums copy via memory. */
+        let eidx_block: i32 = 0;
+        if (eidx >= 0 && dereference(cg.en_total_size + eidx) > 4) { eidx_block = 1; }
+        if (is_arr == 0 && np.ptr_depth == 0 && eidx >= 0 && eidx_block != 0) {
             /* ADR-0037: 带负载 enum 局部变量先零化判别位与负载区，再构造写入 */
             ab_str(ab, "    lea rcx, [rbp - ");
             ab_int(ab, cast(i64, slot));
@@ -10026,6 +10060,27 @@ unsafe function emit_runtime_helpers(ab: pointer(AsmBuf)): void {
     ab_str(ab, "    add rsp, 56\n");
     ab_str(ab, "    ret\n");
     ab_str(ab, "__matum_file_write ENDP\n\n");
+
+    /* ADR-0055 S1：__syscall6 运行时助手（Win64 传参 -> SysV syscall 寄存器）。
+     * 入参：rcx=nr, rdx=a1, r8=a2, r9=a3, [rsp+40]=a4, [rsp+48]=a5, [rsp+56]=a6。
+     * 返回 rax；Darwin 出错时 CF=1 且 rax=errno，此处归一为 -errno；Linux 原样返回。 */
+    ab_str(ab, "__matum_syscall6 PROC\n");
+    ab_str(ab, "    mov rax, rcx\n");
+    ab_str(ab, "    mov r10, r9\n");
+    ab_str(ab, "    mov r9, qword ptr [rsp + 56]\n");
+    ab_str(ab, "    mov rdi, rdx\n");
+    ab_str(ab, "    mov rdx, r10\n");
+    ab_str(ab, "    mov r10, qword ptr [rsp + 40]\n");
+    ab_str(ab, "    mov rsi, r8\n");
+    ab_str(ab, "    mov r8, qword ptr [rsp + 48]\n");
+    ab_str(ab, "    syscall\n");
+    if (g_darwin_x64 != 0) {
+        ab_str(ab, "    jnc __mtm_sys6_ok\n");
+        ab_str(ab, "    neg rax\n");
+        ab_str(ab, "__mtm_sys6_ok:\n");
+    }
+    ab_str(ab, "    ret\n");
+    ab_str(ab, "__matum_syscall6 ENDP\n\n");
 }
 
 unsafe function emit_data_section(cg: pointer(CodegenCtx)): void {
@@ -10226,7 +10281,8 @@ unsafe function is_builtin_extern(cg: pointer(CodegenCtx), off: i32, len: i32, i
         tokens::buf_eq_lit(cg.src, off, len, "__file_open") ||
         tokens::buf_eq_lit(cg.src, off, len, "__file_close") ||
         tokens::buf_eq_lit(cg.src, off, len, "__file_read") ||
-        tokens::buf_eq_lit(cg.src, off, len, "__file_write")) {
+        tokens::buf_eq_lit(cg.src, off, len, "__file_write") ||
+        tokens::buf_eq_lit(cg.src, off, len, "__syscall6")) {
         return 1;
     }
     if (is_lib != 0) { return 0; }
@@ -10551,6 +10607,16 @@ unsafe function mono_known_type(cg: pointer(CodegenCtx), tok: i32): i32 {
     if (find_enum_idx(cg, off, len) >= 0) { return 1; }
     if (ga_find(cg.src, off, len) >= 0) { return 1; }
     if (ge_find(cg.src, off, len) >= 0) { return 1; }
+    /* ADR-0055 S1：mono_expand 早于本单元 enum 注册（en_offs 尚空），此处补查
+     * 共享 StructReg 中已收集的枚举名，使本单元/跨单元非泛型枚举可作类型实参。 */
+    if (cg.sr != null) {
+        let sei: i32 = 0;
+        while (sei < cg.sr.en_count) {
+            if (sr_eq(cg.sr, dereference(cg.sr.en_offs + sei), dereference(cg.sr.en_lens + sei),
+                      cg.src, off, len) != 0) { return 1; }
+            sei = sei + 1;
+        }
+    }
     if (tokens::buf_eq_lit(cg.src, off, len, "AllocError") != 0) { return 1; }
     if (tokens::buf_eq_lit(cg.src, off, len, "StringError") != 0) { return 1; }
     return 0;
@@ -14759,6 +14825,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.ext_decl_abis = cast(pointer(i32), malloc(256 * 4));
     cg.ext_decl_ret_type = cast(pointer(i32), malloc(256 * 4));
     cg.ext_decl_ret_sidx = cast(pointer(i32), malloc(256 * 4));
+    cg.ext_decl_is_extern = cast(pointer(i32), malloc(256 * 4));
     cg.ext_decl_count = 0;
     cg.pub_glob_offs = cast(pointer(i32), malloc(8192 * 4));
     cg.pub_glob_lens = cast(pointer(i32), malloc(8192 * 4));
@@ -14889,6 +14956,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     defer free(cast(pointer(byte), cg.ext_decl_abis));
     defer free(cast(pointer(byte), cg.ext_decl_ret_type));
     defer free(cast(pointer(byte), cg.ext_decl_ret_sidx));
+    defer free(cast(pointer(byte), cg.ext_decl_is_extern));
     defer free(cast(pointer(byte), cg.pub_glob_offs));
     defer free(cast(pointer(byte), cg.pub_glob_lens));
     defer free(cast(pointer(byte), cg.use_alias_offs));
@@ -15044,6 +15112,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                 let edrsi: i32 = -1;
                 if (cp.ptr_depth == 0) { edrsi = node_struct_idx(address(cg), cp); }
                 dereference(cg.ext_decl_ret_sidx + edi2) = edrsi;
+                dereference(cg.ext_decl_is_extern + edi2) = cp.is_extern_decl;
                 cg.ext_decl_count = edi2 + 1;
             }
         } elseif (cp.kind == ast::AST_EXTERN_LET_DECL()) {
@@ -15184,7 +15253,10 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
             register_panic_handler_flag(address(cg), imp_ph, 0);
             if (m_si < 0) {
                 dereference(cg.fn_owner_sidx + fi) = -1;
-                dereference(cg.fn_ext_mod + fi) = -1 - m_si;
+                /* ADR-0055 S1: src/lib functions have m_sidx == -1; keep the
+                 * library module index (-1) so qualified alias lookups match. */
+                if (m_si == -1) { dereference(cg.fn_ext_mod + fi) = -1; }
+                else { dereference(cg.fn_ext_mod + fi) = -1 - m_si; }
             } else {
                 dereference(cg.fn_owner_sidx + fi) = m_si;
                 dereference(cg.fn_ext_mod + fi) = -1;
@@ -15302,6 +15374,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "EXTERN __matum_file_close:PROC\n");
         ab_str(out_ab, "EXTERN __matum_file_read:PROC\n");
         ab_str(out_ab, "EXTERN __matum_file_write:PROC\n");
+        ab_str(out_ab, "EXTERN __matum_syscall6:PROC\n");
         /* 库单元只有发射了宿主终止序列（panic 调用点 / 处理器收尾）才需要 ExitProcess。 */
         if (cg.panic_trap_used != 0) {
             ab_str(out_ab, "EXTERN ExitProcess:PROC\n");
@@ -15435,6 +15508,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "PUBLIC __matum_file_close\n");
         ab_str(out_ab, "PUBLIC __matum_file_read\n");
         ab_str(out_ab, "PUBLIC __matum_file_write\n");
+        ab_str(out_ab, "PUBLIC __matum_syscall6\n");
     }
     fi = 0;
     while (fi < cg.fn_local_count) {
@@ -15655,6 +15729,10 @@ public unsafe function target8086_check_panic(src: pointer(byte), tl: pointer(le
             }
             if (c_off >= 0 && tokens::buf_eq_lit(src, c_off, c_len, "panic") != 0) {
                 diag::diag_error(np.line, np.col, "panic is not supported on the 8086-rom target");
+                return -1;
+            }
+            if (c_off >= 0 && tokens::buf_eq_lit(src, c_off, c_len, "__syscall6") != 0) {
+                diag::diag_error(np.line, np.col, "intrinsic '__syscall6' is only supported on POSIX hosted targets");
                 return -1;
             }
         }

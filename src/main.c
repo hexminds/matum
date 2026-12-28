@@ -298,7 +298,7 @@ static int sibling_lib_path(char *out, size_t out_size, const char *base, const 
     return 1;
 }
 
-#define PRELUDE_MAX_FILES 7
+#define PRELUDE_MAX_FILES 8
 
 typedef struct {
     char paths[PRELUDE_MAX_FILES][MAIN_PATH_MAX];
@@ -306,7 +306,8 @@ typedef struct {
 } PreludePaths;
 
 /* Resolve the prelude file list (stdio.mtm + ByteBuffer.mtm + memory.mtm +
- * alloc_heap.mtm + buffer.mtm + fileio_intrinsics.mtm + platform stdio).
+ * alloc_heap.mtm + buffer.mtm + fileio_intrinsics.mtm + platform stdio +
+ * platform sys primitive impl, ADR-0055 S1).
  * Each file is parsed separately by main() and loaded as its own module via
  * module_load_program_with_prelude(), so every file can declare its own
  * `module` without hitting the one-declaration-per-buffer parser limit.
@@ -314,26 +315,31 @@ typedef struct {
  * heap-free. fileio_intrinsics declares the __file_* intrinsics so that
  * programs which do raw file I/O without importing src/lib/fileio.mtm
  * (notably the self-hosted compiler matumc.mtm) can call them directly. */
-static int read_stdio_pair(const char *common_path, const char *platform_path, PreludePaths *out) {
+static int read_stdio_pair(const char *common_path, const char *platform_path, PreludePaths *out,
+                           int include_sys) {
     char buffer_path[MAIN_PATH_MAX];
     char memory_path[MAIN_PATH_MAX];
     char alloc_heap_path[MAIN_PATH_MAX];
     char owned_buffer_path[MAIN_PATH_MAX];
     char fileio_path[MAIN_PATH_MAX];
+    char sys_path[MAIN_PATH_MAX];
     if (!sibling_lib_path(buffer_path, sizeof(buffer_path), common_path, "ByteBuffer.mtm") ||
         !sibling_lib_path(memory_path, sizeof(memory_path), common_path, "memory.mtm") ||
         !sibling_lib_path(alloc_heap_path, sizeof(alloc_heap_path), common_path,
                           "alloc_heap.mtm") ||
         !sibling_lib_path(owned_buffer_path, sizeof(owned_buffer_path), common_path,
                           "buffer.mtm") ||
-        !sibling_lib_path(fileio_path, sizeof(fileio_path), common_path, "fileio_intrinsics.mtm"))
+        !sibling_lib_path(fileio_path, sizeof(fileio_path), common_path, "fileio_intrinsics.mtm") ||
+        (include_sys &&
+         !sibling_lib_path(sys_path, sizeof(sys_path), common_path, platform_sys_file())))
         return 0;
 
     const char *names[PRELUDE_MAX_FILES] = {common_path,     buffer_path,       memory_path,
                                             alloc_heap_path, owned_buffer_path, fileio_path,
-                                            platform_path};
+                                            platform_path,   sys_path};
+    int nfiles = include_sys ? PRELUDE_MAX_FILES : PRELUDE_MAX_FILES - 1;
     out->count = 0;
-    for (int i = 0; i < PRELUDE_MAX_FILES; i++) {
+    for (int i = 0; i < nfiles; i++) {
         if (!readable_file(names[i]))
             return 0;
         size_t name_len = strlen(names[i]);
@@ -822,7 +828,7 @@ static int resolve_registry_root(const char *registry_arg, const char *config_fi
 /* 解析标准库预置文件位置。返回 1 成功、0 未找到（走通用错误）、-1 路径超限或异常
  * （已报诊断，BUG-048 / TC-0148）。 */
 static int read_runtime_source(const char *argv0, PreludePaths *out, char *runtime_path,
-                               size_t runtime_path_size) {
+                               size_t runtime_path_size, int include_sys) {
     char path[MAIN_PATH_MAX];
     char platform[MAIN_PATH_MAX];
     const char *stdio_plat = platform_stdio_file();
@@ -853,7 +859,7 @@ static int read_runtime_source(const char *argv0, PreludePaths *out, char *runti
                        (size_t)(MAIN_PATH_MAX - 1));
             return -1;
         }
-        if (read_stdio_pair(env, platform, out)) {
+        if (read_stdio_pair(env, platform, out, include_sys)) {
             memcpy(runtime_path, env, env_len + 1);
             return 1;
         }
@@ -870,7 +876,7 @@ static int read_runtime_source(const char *argv0, PreludePaths *out, char *runti
             continue;
         if (!readable_file(path) || !readable_file(platform))
             continue;
-        if (read_stdio_pair(path, platform, out)) {
+        if (read_stdio_pair(path, platform, out, include_sys)) {
             size_t path_len = strlen(path);
             if (path_len >= runtime_path_size) {
                 diag_error(dir, 0, 0, "runtime path is too long (%zu bytes, limit %zu bytes)",
@@ -1467,8 +1473,8 @@ int main(int argc, char **argv) {
     PreludeUnit prelude[PRELUDE_MAX_FILES];
     int prelude_count = 0;
     if (!no_runtime) {
-        int runtime_res =
-            read_runtime_source(argv[0], &prelude_paths, runtime_path, sizeof(runtime_path));
+        int runtime_res = read_runtime_source(argv[0], &prelude_paths, runtime_path,
+                                              sizeof(runtime_path), !target_8086);
         if (runtime_res < 0) {
             /* 路径超限等已由 read_runtime_source 报诊断（BUG-048 / TC-0148）。 */
             free(source);

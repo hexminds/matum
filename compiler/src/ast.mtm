@@ -120,6 +120,9 @@ public struct AstNode {
     /* ADR-0053 S2/S3: extern "<abi>" 调用约定标签（CallAbi 常量；0 = 未标注）。
      * 独立字段而非 flags 位，避免 flags 掩码读取点漏过滤（见 §12 护栏）。 */
     call_abi: i32;
+    /* ADR-0055 S1：AST_EXTERN_DECL 来源区分。1 = `extern` 声明（调用需 unsafe），
+     * 0 = 函数原型前向声明或生成签名（不要求 unsafe，与 C11 is_extern_decl 对齐）。 */
+    is_extern_decl: i32;
 }
 
 public struct AstPool {
@@ -198,6 +201,7 @@ public unsafe function ast_new(pool: pointer(AstPool), kind: i32, line: i32, col
     np.exp_off = -1;
     np.exp_len = 0;
     np.call_abi = 0;
+    np.is_extern_decl = 0;
     return idx;
 }
 

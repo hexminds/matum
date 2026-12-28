@@ -1,10 +1,10 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.17
+version: 0.18
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-29
 source_of_truth: true
 ---
 
@@ -62,6 +62,8 @@ main → platform
 
 **目标态（ADR-0016 Accepted，未实现）**：正式目标是四层组织模型——Package（分发）/ Module（编译）/ Namespace（名称）/ Symbol（实体），四者职责正交。Package 解析将插在 `main → module` 之前（具体插入点另开 L2 ADR），Module 由一文件一模块扩为「一模块多源文件 + DAG」，Namespace 为独立逻辑层。上述改动**均未落地**，当前分层表与依赖方向描述的是现状（ADR-0005 模型）；按 P-04/I-07，未落地前不得在本文件或输出中把四层写成既有能力。落地切片见 `plan/roadmap.md` T-16。
 
+**OS 原语抽象层（ADR-0055，已接受，切片实施中）**：平台无关 OS 原语归口 `src/lib/sys.mtm`（`module std.sys`），按目标选择实现文件 `sys_win.mtm` / `sys_linux.mtm` / `sys_darwin.mtm`（沿用 `stdio` 的「平台无关模块 + 平台实现 + 平台层 `platform_*` 选择」模式，选择不进入 IR 与驱动公共路径）；平台实现内可用目标系统调用号、结构体布局、libSystem 符号与平台错误码，但以 Matum 枚举/结构体/统一错误枚举对外，不暴露 Win32 常量或 `HANDLE` 语义。文本统一 UTF-8，`sys_win` 是唯一出现 UTF-16LE 的模块（`*W` 接口 + 严格 `UTF-8 ↔ UTF-16LE` 边界转换）；POSIX 目标字节透传。后端 trailer 仅保留入口/内存/syscall 最小封装，旧 Win32 命名垫片在 S3 从 POSIX trailer 移除。**现状**：S1（上）已落地（TC-0211：`std.sys` 原语面 + 三平台实现 + `platform_sys_file()` 选择 + `tests/std_sys` 探针）；`src/lib/sys.mtm` 仍保留旧 `sys_*` Win32 面服务 `compiler/src/`，新原语面尚未成为唯一入口（P-04），S1 剩余域与 S2–S4 待后续切片。
+
 ## 3. 双前端能力对照（必须与实现同步）
 
 C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。下表是**唯一**的差异登记处，任一侧能力变化必须先改这张表。
@@ -117,6 +119,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 | 目标架构 | x86-64 | 需重写 `x64_ir.c` 的指令选择与 ABI 数据 | ADR（L3） |
 | IR 形态 | 三地址码 | 影响 `irgen` 与 `x64_ir` 两侧；可加优化遍而不改后端接口 | ADR（L2） |
 | 预置库注入方式 | 源码拼接 | 影响 `main.c` 与自举前端 | ADR（L2） |
+| OS 原语平台实现 | 旧 Win32 垫片（POSIX 目标由后端 trailer 发射同名符号） | 新增目标只需实现 `std.sys` 原语面与 `platform_sys_file()` 选择（ADR-0055） | ADR-0055（已 Accepted），S1（上）已落地（TC-0211），按切片 S1–S4 实施 |
 | 模块加载策略 | 合并 AST + 重命名 | 改为独立目标文件属 L3（涉及 ABI，ADR-0016 未解禁） | ADR（L3） |
 | 代码组织模型（目标态） | 文件级模块 + 库搜索路径 | ADR-0016 四层模型：Package 解析插入点、Namespace 名称解析、三层可见性，均会改前端与双前端契约 | ADR-0016（已 Accepted）+ 每层切片 ADR；T-16 |
 | 测试编排 | PowerShell 套件 | 换 runner 需重写全部 `test.ps1` | ADR（L2） |

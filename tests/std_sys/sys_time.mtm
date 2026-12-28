@@ -1,0 +1,20 @@
+import "sys";
+
+function main(): int {
+    let t0: i64 = sys::time_ms();
+    // 墙上时钟毫秒数合理性（2023-11-14 之后、2100 年之前）
+    if (t0 > 1700000000000) { println(1); } else { println(0); }  // 1
+    if (t0 < 4102444800000) { println(1); } else { println(0); }  // 1
+
+    // 睡眠 30ms 后时间前进
+    println(to_number(sys::sleep_ms(30)));                       // 0
+    let t1: i64 = sys::time_ms();
+    if (t1 >= t0) { println(1); } else { println(0); }            // 1
+    if (t1 - t0 >= 20) { println(1); } else { println(0); }       // 1
+
+    // 边界：0ms 立即返回 OK；负值参数校验 -> INVALID_ARGUMENT(5)
+    println(to_number(sys::sleep_ms(0)));                        // 0
+    println(to_number(sys::sleep_ms(-1)));                       // 5
+    println(to_number(sys::sleep_ms(-1000)));                    // 5
+    return 0;
+}

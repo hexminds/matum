@@ -1,0 +1,37 @@
+import "sys";
+
+function rcode_present(r: Result(i64, sys::SysError)): i64 {
+    return match r {
+        Ok(v) => v,
+        Err(e) => 100 + cast(i64, to_number(e))
+    };
+}
+
+function main(): int {
+    // 1. 切在 UTF-8 多字节字符中间：非法 UTF-8 路径 -> INVALID_ENCODING(6)
+    let bad_path: String = str_slice("你好", 1, 4);            // BD A0 E5
+    let r1: Result(i64, sys::SysError) = sys::path_exists(bad_path);
+    println(rcode_present(r1));                                // 106
+    let r2: Result(i64, sys::SysError) = sys::open_file(bad_path, sys::SysOpenMode::READ);
+    println(rcode_present(r2));                                // 106
+    println(to_number(sys::dir_create(bad_path)));             // 6
+    println(to_number(sys::path_remove(bad_path)));            // 6
+    println(to_number(sys::path_rename(bad_path, "@WORKDIR@/ok.txt"))); // 6
+    println(to_number(sys::path_rename("@WORKDIR@/ok.txt", bad_path))); // 6
+
+    // 2. 截断的 3 字节序列（"你好" 前 2 字节 E4 BD）同样非法
+    let trunc: String = str_slice("你好", 0, 2);
+    let r3: Result(i64, sys::SysError) = sys::path_exists(trunc);
+    println(rcode_present(r3));                                // 106
+    println(to_number(sys::path_rename("@WORKDIR@/ok.txt", trunc))); // 6
+
+    // 3. 超长路径（>=1024 字节缓冲上限）-> INVALID_ARGUMENT(5)
+    let long_path: String = "@LONGPATH@";
+    let r4: Result(i64, sys::SysError) = sys::path_exists(long_path);
+    println(rcode_present(r4));                                // 105
+    let r5: Result(i64, sys::SysError) = sys::open_file(long_path, sys::SysOpenMode::READ);
+    println(rcode_present(r5));                                // 105
+    println(to_number(sys::dir_create(long_path)));            // 5
+
+    return 0;
+}

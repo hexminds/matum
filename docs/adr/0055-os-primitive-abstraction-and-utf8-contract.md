@@ -1,8 +1,8 @@
 ---
 title: OS 原语抽象层与 UTF-8 单一文本契约
 adr_id: ADR-0055
-version: 0.1
-status: Proposed
+version: 0.2
+status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
 source_of_truth: false
@@ -12,7 +12,9 @@ source_of_truth: false
 
 ## 状态
 
-`Proposed`（2026-12-29 用户要求起草，待用户批准；本 ADR 未 `Accepted` 前不得据此改实现，见 `I-10`）。
+`Accepted`（2026-12-29 用户批准；此前于 2026-12-29 起草为 Proposed）。本 ADR 自接受起作为 L2 变更的授权记录，按「决策 6」的切片逐卡实施，不一次性铺开：S1 由 `TC-0211` 起各片独立开卡（五要素方案先行、先红后绿、`python tools/verify.py --bootstrap` 收口）。
+
+**过渡态口径（P-04）**：截至本 ADR 接受时，`src/lib/sys.mtm` 仍直接 `extern` Win32 接口并以 `sys_*` 旧函数面服务 `compiler/src/`；POSIX 目标仍由后端 trailer 的同名 Win32 垫片承接；`sys_win`/`sys_linux`/`sys_darwin` 实现与 `std.sys` 平台无关原语面随 S1 落地，旧垫片在 S3 才从 POSIX trailer 移除。落地进度以 `docs/plan/status.md` 与 `.ai/task-cards/` 为准，未完成前不得把目标态写成现状。
 
 本 ADR 为 **L2** 变更：触及标准库契约（预置库 `std` 层新增平台无关 OS 原语面）、`compiler/src/` 自举编译器源码、C11 与 L2 双前端/双后端运行时、平台层选文件机制与测试契约。批准后按「决策 6」的切片逐卡实施，不一次性铺开。
 

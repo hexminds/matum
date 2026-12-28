@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "std.sys 平台原语（ADR-0055 S1）",
+    "description": "ADR-0055 S1 / TC-0211：std.sys 统一错误模型、UTF-8 文本契约、文件/目录/环境/时间原语在 C11 与 L2 双前端下的行为断言（宿主实跑）"
+  },
+  "en": {
+    "name": "std.sys platform primitives (ADR-0055 S1)",
+    "description": "ADR-0055 S1 / TC-0211: std.sys unified error model, UTF-8 text contract, and file/dir/env/time primitives verified on both C11 and L2 frontends (hosted run)"
+  },
+  "order": 32
+}

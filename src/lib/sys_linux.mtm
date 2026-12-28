@@ -1,0 +1,265 @@
+// Linux（x86_64）平台实现：ADR-0055 S1 的 std.sys 原语面。
+// 仅实现 sys.mtm 声明的内部函数 __sys_*；syscall 号与 errno 数值封在本文件。
+// 返回值约定：>= 0 成功值；< 0 为 -(1 + SysError 序号)：
+//   1 NOT_FOUND, 2 ALREADY_EXISTS, 3 PERMISSION_DENIED, 4 NOT_EMPTY,
+//   5 INVALID_ARGUMENT, 6 INVALID_ENCODING, 7 IO, 8 OTHER
+// 全部文本参数为已校验的 NUL 结尾 UTF-8 字节串（由 sys.mtm 准备）。
+// 注意：本后端与 C11 Linux 后端均为零 libc 静态链接，故环境变量读取走
+// /proc/self/environ；env_set 使用进程内固定槽覆盖表（S1 尚无子进程创建，
+// 与 Darwin/Windows 的进程内 get/set 往返语义一致）。
+
+module std.sys_linux;
+
+function __syscall6(nr: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64): i64;
+
+// Linux x86_64 syscall 号
+let SYS_READ: i64 = 0;
+let SYS_WRITE: i64 = 1;
+let SYS_OPEN: i64 = 2;
+let SYS_CLOSE: i64 = 3;
+let SYS_ACCESS: i64 = 21;
+let SYS_NANOSLEEP: i64 = 35;
+let SYS_RENAME: i64 = 82;
+let SYS_MKDIR: i64 = 83;
+let SYS_RMDIR: i64 = 84;
+let SYS_UNLINK: i64 = 87;
+let SYS_GETTIMEOFDAY: i64 = 96;
+
+// 进程内环境变量覆盖表（8 槽：name 256B/槽、value 1024B/槽，槽 0 字节为 0 表示空槽）
+let __lx_env_names: char[2048];
+let __lx_env_vals: char[8192];
+
+unsafe function __l_err(e: i64): i64 {
+    if (e == 2) { return -2; }               // ENOENT -> NOT_FOUND
+    if (e == 17) { return -3; }              // EEXIST -> ALREADY_EXISTS
+    if (e == 39) { return -5; }              // ENOTEMPTY -> NOT_EMPTY
+    if (e == 13 || e == 1) { return -4; }    // EACCES/EPERM -> PERMISSION_DENIED
+    if (e == 22 || e == 36) { return -6; }   // EINVAL/ENAMETOOLONG -> INVALID_ARGUMENT
+    if (e == 20 || e == 21 || e == 28 || e == 30) { return -8; } // ENOTDIR/EISDIR/ENOSPC/EROFS -> IO
+    return -9;                               // OTHER
+}
+
+unsafe function __sys_file_open(path: pointer(byte), mode: i32): i64 {
+    let flags: i64 = 0;
+    if (mode == 0) {          // READ: O_RDONLY
+        flags = 0;
+    } elseif (mode == 1) {    // WRITE_CREATE: O_WRONLY|O_CREAT|O_TRUNC (01101 八进制 = 0x241)
+        flags = 0x241;
+    } elseif (mode == 2) {    // WRITE_TRUNCATE: O_WRONLY|O_TRUNC (0x201)
+        flags = 0x201;
+    } elseif (mode == 3) {    // READ_WRITE: O_RDWR|O_CREAT (0x42)
+        flags = 0x42;
+    } else {
+        return -6;
+    }
+    let raw: i64 = __syscall6(SYS_OPEN, cast(i64, path), flags, 0x1A4, 0, 0, 0);
+    if (raw < 0) { return __l_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_file_read(fd: i64, buf: pointer(byte), cap: i32): i64 {
+    let raw: i64 = __syscall6(SYS_READ, fd, cast(i64, buf), cast(i64, cap), 0, 0, 0);
+    if (raw < 0) { return __l_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_file_write(fd: i64, buf: pointer(byte), count: i32): i64 {
+    let raw: i64 = __syscall6(SYS_WRITE, fd, cast(i64, buf), cast(i64, count), 0, 0, 0);
+    if (raw < 0) { return __l_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_file_close(fd: i64): i64 {
+    let raw: i64 = __syscall6(SYS_CLOSE, fd, 0, 0, 0, 0, 0);
+    if (raw < 0) { return __l_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_path_exists(path: pointer(byte)): i64 {
+    let raw: i64 = __syscall6(SYS_ACCESS, cast(i64, path), 0, 0, 0, 0, 0);
+    if (raw == 0) { return 1; }
+    let e: i64 = -raw;
+    if (e == 2 || e == 20) { return 0; }     // ENOENT / ENOTDIR：不存在
+    if (e == 13) { return 1; }               // EACCES：存在但不可访问
+    return __l_err(e);
+}
+
+unsafe function __sys_path_remove(path: pointer(byte)): i64 {
+    let raw: i64 = __syscall6(SYS_UNLINK, cast(i64, path), 0, 0, 0, 0, 0);
+    if (raw < 0) { return __l_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_dir_create(path: pointer(byte)): i64 {
+    let raw: i64 = __syscall6(SYS_MKDIR, cast(i64, path), 0x1ED, 0, 0, 0, 0); // 0755
+    if (raw < 0) { return __l_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_dir_remove(path: pointer(byte)): i64 {
+    let raw: i64 = __syscall6(SYS_RMDIR, cast(i64, path), 0, 0, 0, 0, 0);
+    if (raw < 0) { return __l_err(-raw); }
+    return raw;
+}
+
+unsafe function __sys_path_rename(from: pointer(byte), to: pointer(byte)): i64 {
+    let raw: i64 = __syscall6(SYS_RENAME, cast(i64, from), cast(i64, to), 0, 0, 0, 0);
+    if (raw < 0) { return __l_err(-raw); }
+    return raw;
+}
+
+unsafe function __lx_str_eq(a: pointer(byte), b: pointer(byte)): i32 {
+    let i: i32 = 0;
+    while (1) {
+        let ca: i32 = cast(i32, dereference(a + i));
+        let cb: i32 = cast(i32, dereference(b + i));
+        if (ca != cb) { return 0; }
+        if (ca == 0) { return 1; }
+        i = i + 1;
+    }
+    return 0;
+}
+
+// 在进程内覆盖表中查 name；命中返回 value 指针（NUL 结尾），否则 null
+unsafe function __lx_override_find(name: pointer(byte)): pointer(byte) {
+    let slot: i32 = 0;
+    while (slot < 8) {
+        let noff: i32 = slot * 256;
+        if (cast(i32, dereference(address(__lx_env_names[0]) + noff)) != 0 &&
+            __lx_str_eq(address(__lx_env_names[0]) + noff, name) != 0) {
+            return address(__lx_env_vals[0]) + slot * 1024;
+        }
+        slot = slot + 1;
+    }
+    return null;
+}
+
+unsafe function __sys_env_get(name: pointer(byte), out_buf: pointer(byte), cap: i32): i64 {
+    if (cap < 0) { return -6; }
+    let ov: pointer(byte) = __lx_override_find(name);
+    if (ov != null) {
+        let n: i64 = 0;
+        while (dereference(ov + n) != 0) { n = n + 1; }
+        if (n > cast(i64, cap)) { return -6; }
+        let i: i64 = 0;
+        while (i < n) {
+            dereference(out_buf + i) = dereference(ov + i);
+            i = i + 1;
+        }
+        return n;
+    }
+    let pbuf: char[26];
+    let p: String = "/proc/self/environ";
+    let pn: i32 = str_len(p);
+    let i: i32 = 0;
+    while (i < pn) {
+        pbuf[i] = cast(byte, str_byte_at(p, i));
+        i = i + 1;
+    }
+    pbuf[pn] = cast(byte, 0);
+    let fd: i64 = __sys_file_open(address(pbuf[0]), 0);
+    if (fd < 0) { return fd; }
+    let data: char[8192];
+    let total: i64 = 0;
+    let reading: i32 = 1;
+    while (reading == 1) {
+        let r: i64 = __sys_file_read(fd, address(data[0]) + total, cast(i32, 8192 - total));
+        if (r < 0) {
+            let _ = __sys_file_close(fd);
+            return r;
+        }
+        if (r == 0) {
+            reading = 0;
+        } else {
+            total = total + r;
+            if (total >= 8192) { reading = 0; }
+        }
+    }
+    let _ = __sys_file_close(fd);
+    // 解析 NUL 分隔的 NAME=VALUE 条目
+    let pos: i64 = 0;
+    while (pos < total) {
+        let entry: pointer(byte) = address(data[0]) + pos;
+        let elen: i64 = 0;
+        while (pos + elen < total && dereference(entry + elen) != 0) { elen = elen + 1; }
+        // 比较 name 与 '='
+        let k: i64 = 0;
+        let match: i32 = 1;
+        while (1) {
+            let nb: i32 = cast(i32, dereference(name + k));
+            let eb: i32 = 0;
+            if (k < elen) { eb = cast(i32, dereference(entry + k)); }
+            if (nb == 0) {
+                if (k >= elen || eb != 61) { match = 0; }
+                break;
+            }
+            if (nb != eb) { match = 0; break; }
+            k = k + 1;
+        }
+        if (match == 1) {
+            let vstart: i64 = k + 1;
+            let vlen: i64 = elen - vstart;
+            if (vlen > cast(i64, cap)) { return -6; }
+            let vi: i64 = 0;
+            while (vi < vlen) {
+                dereference(out_buf + vi) = dereference(entry + vstart + vi);
+                vi = vi + 1;
+            }
+            return vlen;
+        }
+        pos = pos + elen + 1;
+    }
+    return -2;                               // NOT_FOUND
+}
+
+unsafe function __sys_env_set(name: pointer(byte), value: pointer(byte)): i64 {
+    // 写入覆盖表：命中同名槽则覆盖 value，否则写首个空槽
+    let free_slot: i32 = -1;
+    let slot: i32 = 0;
+    while (slot < 8) {
+        let noff: i32 = slot * 256;
+        let base: pointer(byte) = address(__lx_env_names[0]) + noff;
+        if (cast(i32, dereference(base)) == 0) {
+            if (free_slot < 0) { free_slot = slot; }
+        } elseif (__lx_str_eq(base, name) != 0) {
+            free_slot = slot;
+            break;
+        }
+        slot = slot + 1;
+    }
+    if (free_slot < 0) { return -9; }         // OTHER：覆盖表已满
+    let nbase: pointer(byte) = address(__lx_env_names[0]) + free_slot * 256;
+    let i: i32 = 0;
+    while (cast(i32, dereference(name + i)) != 0 && i < 255) {
+        dereference(nbase + i) = dereference(name + i);
+        i = i + 1;
+    }
+    dereference(nbase + i) = cast(byte, 0);
+    let vbase: pointer(byte) = address(__lx_env_vals[0]) + free_slot * 1024;
+    let j: i32 = 0;
+    while (cast(i32, dereference(value + j)) != 0 && j < 1023) {
+        dereference(vbase + j) = dereference(value + j);
+        j = j + 1;
+    }
+    dereference(vbase + j) = cast(byte, 0);
+    return 0;
+}
+
+unsafe function __sys_time_ms(): i64 {
+    let tv: i64[2];
+    tv[0] = 0;
+    tv[1] = 0;
+    let raw: i64 = __syscall6(SYS_GETTIMEOFDAY, cast(i64, address(tv[0])), 0, 0, 0, 0, 0);
+    if (raw < 0) { return 0; }
+    let usec: i64 = tv[1];
+    return tv[0] * 1000 + usec / 1000;
+}
+
+unsafe function __sys_sleep_ms(ms: i32): i64 {
+    let ts: i64[2];
+    ts[0] = cast(i64, ms) / 1000;
+    ts[1] = (cast(i64, ms) % 1000) * 1000000;
+    let raw: i64 = __syscall6(SYS_NANOSLEEP, cast(i64, address(ts[0])), 0, 0, 0, 0, 0);
+    if (raw < 0) { return __l_err(-raw); }
+    return raw;
+}

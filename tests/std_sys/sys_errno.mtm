@@ -1,0 +1,60 @@
+import "sys";
+
+function rcode_present(r: Result(i64, sys::SysError)): i64 {
+    return match r {
+        Ok(v) => v,
+        Err(e) => 100 + cast(i64, to_number(e))
+    };
+}
+
+function main(): int {
+    // 枚举数值即统一错误模型契约（ADR-0055 决策 4）
+    println(to_number(sys::SysError::OK));                 // 0
+    println(to_number(sys::SysError::NOT_FOUND));          // 1
+    println(to_number(sys::SysError::ALREADY_EXISTS));     // 2
+    println(to_number(sys::SysError::PERMISSION_DENIED));  // 3
+    println(to_number(sys::SysError::NOT_EMPTY));          // 4
+    println(to_number(sys::SysError::INVALID_ARGUMENT));   // 5
+    println(to_number(sys::SysError::INVALID_ENCODING));   // 6
+    println(to_number(sys::SysError::IO));                 // 7
+    println(to_number(sys::SysError::OTHER));              // 8
+    println(to_number(sys::SysOpenMode::READ));            // 0
+    println(to_number(sys::SysOpenMode::WRITE_CREATE));    // 1
+    println(to_number(sys::SysOpenMode::WRITE_TRUNCATE));  // 2
+    println(to_number(sys::SysOpenMode::READ_WRITE));      // 3
+
+    // 打开不存在路径 -> Err(NOT_FOUND) = 101
+    let r1: Result(i64, sys::SysError) = sys::open_file("@WORKDIR@/missing_err.txt", sys::SysOpenMode::READ);
+    println(rcode_present(r1));                            // 101
+
+    // path_exists：不存在 -> Ok(0)；存在 -> Ok(1)
+    let r2: Result(i64, sys::SysError) = sys::path_exists("@WORKDIR@/missing_err.txt");
+    println(rcode_present(r2));                            // 0
+    let r3: Result(i64, sys::SysError) = sys::path_exists("src/lib/sys.mtm");
+    println(rcode_present(r3));                            // 1
+
+    // 删除不存在路径 -> NOT_FOUND(1)
+    println(to_number(sys::path_remove("@WORKDIR@/missing_err.txt"))); // 1
+    println(to_number(sys::dir_remove("@WORKDIR@/missing_err_dir")));  // 1
+
+    // 参数校验（不触达平台）：负 cap/count -> INVALID_ARGUMENT(5) = 105
+    let buf: byte[8];
+    let r4: Result(i64, sys::SysError) = sys::read_file(0, address(buf[0]), -1);
+    println(rcode_present(r4));                            // 105
+    let r5: Result(i64, sys::SysError) = sys::write_file(0, address(buf[0]), -1);
+    println(rcode_present(r5));                            // 105
+    let r6: Result(i64, sys::SysError) = sys::env_get("PATH", address(buf[0]), -1);
+    println(rcode_present(r6));                            // 105
+
+    // sleep_ms 负数 -> INVALID_ARGUMENT(5)
+    println(to_number(sys::sleep_ms(-1)));                 // 5
+
+    // 环境变量不存在 -> Err(NOT_FOUND) = 101
+    let r7: Result(i64, sys::SysError) = sys::env_get("MATUM_STD_SYS_ABSENT_ERRNO", address(buf[0]), 8);
+    println(rcode_present(r7));                            // 101
+
+    // 父目录缺失的目录创建 -> NOT_FOUND(1)
+    println(to_number(sys::dir_create("@WORKDIR@/no_parent/child"))); // 1
+
+    return 0;
+}

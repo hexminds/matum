@@ -1857,6 +1857,52 @@ static void emit_intrinsic(EmitCtx *cx, const IrInstr *in) {
         }
         break;
     }
+    case IRI_SYSCALL6: {
+        /* ADR-0055 S1：__syscall6(nr, a1..a6) -> i64。
+         * 7 个标量实参先落 64 字节栈槽，再按 SysV syscall 寄存器约定装载：
+         * rax=nr, rdi=a1, rsi=a2, rdx=a3, r10=a4, r8=a5, r9=a6。
+         * Linux：rax 原样（负值为 -errno）；Darwin：CF 置位时 rax=errno，归一为 -errno。
+         * Windows/非 POSIX 目标在 irgen 语义阶段已拒绝，这里仅留 ud2 兜底。 */
+        if (strcmp(g_be->name, "x86_64-linux-gas") == 0) {
+            buf_append(cb, "    sub rsp, 64\n");
+            for (int k = 0; k < 7; k++) {
+                emit_load_scalar(cx, args[k].op);
+                buf_appendf(cb, "    mov [rsp + %d], rax\n", k * 8);
+            }
+            buf_append(cb, "    mov rax, [rsp]\n");
+            buf_append(cb, "    mov rdi, [rsp + 8]\n");
+            buf_append(cb, "    mov rsi, [rsp + 16]\n");
+            buf_append(cb, "    mov rdx, [rsp + 24]\n");
+            buf_append(cb, "    mov r10, [rsp + 32]\n");
+            buf_append(cb, "    mov r8, [rsp + 40]\n");
+            buf_append(cb, "    mov r9, [rsp + 48]\n");
+            buf_append(cb, "    syscall\n");
+            buf_append(cb, "    add rsp, 64\n");
+        } else if (is_darwin_target()) {
+            static int ds6_id = 0;
+            int id = ++ds6_id;
+            buf_append(cb, "    sub rsp, 64\n");
+            for (int k = 0; k < 7; k++) {
+                emit_load_scalar(cx, args[k].op);
+                buf_appendf(cb, "    mov [rsp + %d], rax\n", k * 8);
+            }
+            buf_append(cb, "    mov rax, [rsp]\n");
+            buf_append(cb, "    mov rdi, [rsp + 8]\n");
+            buf_append(cb, "    mov rsi, [rsp + 16]\n");
+            buf_append(cb, "    mov rdx, [rsp + 24]\n");
+            buf_append(cb, "    mov r10, [rsp + 32]\n");
+            buf_append(cb, "    mov r8, [rsp + 40]\n");
+            buf_append(cb, "    mov r9, [rsp + 48]\n");
+            buf_append(cb, "    syscall\n");
+            buf_appendf(cb, "    jnc .ds6_ok_%d\n", id);
+            buf_append(cb, "    neg rax\n");
+            buf_appendf(cb, ".ds6_ok_%d:\n", id);
+            buf_append(cb, "    add rsp, 64\n");
+        } else {
+            buf_append(cb, "    ud2\n");
+        }
+        break;
+    }
     default:
         break;
     }

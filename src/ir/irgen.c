@@ -657,7 +657,7 @@ static int is_intrinsic(const char *name) {
            strcmp(name, "atomic_load") == 0 || strcmp(name, "atomic_store") == 0 ||
            strcmp(name, "atomic_fetch_add") == 0 || strcmp(name, "atomic_exchange") == 0 ||
            strcmp(name, "atomic_compare_exchange") == 0 || strcmp(name, "memory_barrier") == 0 ||
-           strcmp(name, "panic") == 0;
+           strcmp(name, "panic") == 0 || strcmp(name, "__syscall6") == 0;
 }
 
 /* unsafe intrinsics (ADR-0032 decision 2): volatile/atomic/memory_barrier require unsafe context */
@@ -665,7 +665,8 @@ static int is_unsafe_intrinsic(const char *name) {
     return strcmp(name, "volatile_read") == 0 || strcmp(name, "volatile_write") == 0 ||
            strcmp(name, "atomic_load") == 0 || strcmp(name, "atomic_store") == 0 ||
            strcmp(name, "atomic_fetch_add") == 0 || strcmp(name, "atomic_exchange") == 0 ||
-           strcmp(name, "atomic_compare_exchange") == 0 || strcmp(name, "memory_barrier") == 0;
+           strcmp(name, "atomic_compare_exchange") == 0 || strcmp(name, "memory_barrier") == 0 ||
+           strcmp(name, "__syscall6") == 0;
 }
 
 static const char *top_var_decl_name(const ASTNode *s) {
@@ -3219,6 +3220,8 @@ static const char *intrinsic_ssa_name(int id) {
         return "file_read";
     case IRI_FILE_WRITE:
         return "file_write";
+    case IRI_SYSCALL6:
+        return "syscall6";
     default:
         return "intrinsic";
     }
@@ -3243,6 +3246,8 @@ static IrOperand lower_intrinsic(GenCtx *cx, ASTNode *node, int id) {
     VarType rt = TYPE_I32;
     if (id == IRI_STR_SLICE)
         rt = TYPE_STRING;
+    else if (id == IRI_SYSCALL6)
+        rt = TYPE_I64;
     IrOperand dst = ir_new_temp(cx->fn, rt, NULL);
     IrInstr *in = ir_emit(cx->fn, IR_INTRINSIC);
     in->dst = dst;
@@ -3586,6 +3591,14 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
         return lower_intrinsic(cx, node, IRI_FILE_READ);
     if (strcmp(name, "__file_write") == 0 && node->arg_count == 3)
         return lower_intrinsic(cx, node, IRI_FILE_WRITE);
+    if (strcmp(name, "__syscall6") == 0 && node->arg_count == 7) {
+        if (g_freestanding || !g_target_default_sysv) {
+            irgen_error_at(node,
+                           "intrinsic '__syscall6' is only supported on POSIX hosted targets");
+            return ir_imm(0, TYPE_I64);
+        }
+        return lower_intrinsic(cx, node, IRI_SYSCALL6);
+    }
 
     /* 间接调用：fp(args)，fp 为 function 类型变量/全局（ADR-0026）。 */
     VarType fp_type = fn_var_type(cx, name);
@@ -3767,11 +3780,9 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
     /* BUG-075：结构体字段作为值传参（如 sum_point(box.p)）时，SysV 调用方
      * 需要按结构体真实大小分类/拷贝，临时量必须携带字段结构体名，否则
      * sysv_describe_value 退化成标量大小（Win64 按地址传参故未暴露）。 */
-    IrOperand addr = ir_new_temp(cx->fn, type_make_pointer(ft),
-                                 ft == TYPE_STRUCT
-                                     ? struct_registry_field_struct_name(obj_struct,
-                                                                         node->field_name)
-                                     : NULL);
+    IrOperand addr = ir_new_temp(
+        cx->fn, type_make_pointer(ft),
+        ft == TYPE_STRUCT ? struct_registry_field_struct_name(obj_struct, node->field_name) : NULL);
     IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
     add->dst = addr;
     add->a = base;

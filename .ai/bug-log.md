@@ -1500,13 +1500,85 @@
 - **验证**：`python3 tools/test.py -c rom8086,x64_os` → `rom8086` 17/17、`x64_os` 8/8 = **25/25 PASS**（2.8s）。
 - **状态**：`Fixed`（2026-12-28，TC-0208 范围补充）
 - **关联**：`TC-0207`、`TC-0208`、`BUG-089`、`tests/scripts/bochs_caps.py`、`tests/rom8086/test.py`
+### BUG-093 L2 库模块局部枚举变量作 `Result::Err` 负载时报 payload type mismatch
+
+- **发现时间**：2026-12-29T01:10:00+08:00（TC-0211 编写 `src/lib/sys.mtm`）
+- **位置**：`compiler/src/codegen_x64.mtm`（`Result::Err` 构造/泛型负载类型校验对局部枚举变量取类型标记）
+- **现象**：`let e: SysError = NOT_FOUND; Err(e)` 在库模块（`is_lib`）内被 L2 报 payload type mismatch，同源 C11 通过。
+- **判定**：L2 缺陷；非本卡修复目标。
+- **规避**：`src/lib/sys.mtm` 的 `__err_result` 改用枚举字面量 `if` 链逐项返回 `Result::Err(<EnumLiteral>)`，行为等价。
+- **状态**：`Open`（待另开卡修 L2 局部枚举负载类型）
+- **关联**：`TC-0211`、`src/lib/sys.mtm`、`compiler/src/codegen_x64.mtm`
+
+### BUG-094 L2 把无体前向声明误当 `extern` 声明，非 `unsafe` 函数内调用报 requires an unsafe block
+
+- **发现时间**：2026-12-29T01:20:00+08:00（TC-0211 编译 `src/lib/sys.mtm` 的 `file_close`/`__err_result`）
+- **位置**：`compiler/src/parser.mtm` 的 `parse_func_or_extern`、`compiler/src/ast.mtm`、`compiler/src/codegen_x64.mtm` 的 `is_extern_declared`
+- **现象**：L2 对 `function __sys_file_close(...);` 这类前向声明与 `Err` 枚举构造声明（带 `;` 无体）统一置 `AST_EXTERN_DECL`，`is_extern_declared` 命中后在非 `unsafe` 函数内报 `calling extern function '__sys_file_close' requires an unsafe block or function`（`compiler_pkg/manifest_self_build`、`self_compile_fixed_point` 失败）；C11 只对 `is_extern_decl == 1` 报错。
+- **修复**：`AstNode` 新增 `is_extern_decl`（parser 记录 `is_extern`，前向声明为 0）；`CodegenCtx` 新增 `ext_decl_is_extern`（仅 `AST_EXTERN_DECL` 登记时写入），`is_extern_declared` 改为查 `ext_decl_*` 且仅 `is_extern == 1` 命中。
+- **验证**：`compiler_pkg` 31/31（含两自举用例）、`std_sys` 8/8（C11 与 L2）。
+- **状态**：`Fixed`（2026-12-29，TC-0211）
+- **关联**：`TC-0211`、`compiler/src/ast.mtm`、`compiler/src/parser.mtm`、`compiler/src/codegen_x64.mtm`
+
+### BUG-095 L2 `--target=8086-rom` 未在编译期拒绝 `__syscall6`
+
+- **发现时间**：2026-12-29T01:30:00+08:00（TC-0211 新增探针 `compiler_pkg/self_syscall6_reject_8086`）
+- **位置**：`compiler/src/codegen_x64.mtm` 的 `target8086_check_panic`
+- **现象**：L2 `--target=8086-rom -S -c out.s probe.mtm` 未报目标拒绝诊断，改为汇编器报 `symbol 'mtm_f___syscall6' not defined`。
+- **修复**：`target8086_check_panic` 的 `AST_CALL` 分支对 `__syscall6` 报与 C11 同一文案 `intrinsic '__syscall6' is only supported on POSIX hosted targets`。
+- **验证**：`compiler_pkg` 4 条探针（C11 2 + L2 2）全过，`compiler_pkg` 31/31。
+- **状态**：`Fixed`（2026-12-29，TC-0211）
+- **关联**：`TC-0211`、`tests/compiler_pkg/test.py`、`compiler/src/codegen_x64.mtm`
+
+### BUG-096 L2 驱动在多文件/清单模式下未为 `std.sys` 补齐平台实现与 `core` 模板可见性
+
+- **发现时间**：2026-12-29T01:40:00+08:00（TC-0211 验证 L2 清单自举与多文件自举）
+- **位置**：`compiler/src/main.mtm` 的 `load_manifest_sources` 与 `resolve_all_imports`
+- **现象**：`--manifest` 模式 L2 自举报 `tatum-link: error[LK020]: undefined symbol 'Err'`；多文件自举 Stage2 报 `undefined symbol '__sys_file_open'`。
+- **判定**：L2 驱动接线缺陷（`sys.mtm` 依赖 `core` 泛型模板需 `g_dep_*` 可见性边；显式输入 `src/lib/sys.mtm` 时平台单元追加原只在新追加分支执行）。
+- **修复**：清单模式同步追加 `src/lib/core.mtm` 并 `sr_register_import_edge(sr, sys_unit, core_unit)`；`resolve_all_imports` 的 `import "sys"` 平台单元追加移到 `dst_idx` 分支之外（`path_already_added` 去重）。
+- **验证**：L2 `--manifest compiler/matum.toml` 自举 rc=0、多文件 Stage2 rc=0；`compiler_pkg` 31/31、`std_sys` 8/8。
+- **状态**：`Fixed`（2026-12-29，TC-0211）
+- **关联**：`TC-0211`、`compiler/src/main.mtm`
+
+### BUG-097 `tools/gen_docs_site.py` 对孤立 `|` 开头行死循环，文档门禁挂死
+
+- **发现时间**：2026-12-29T01:50:00+08:00（TC-0211 运行 `verify.py --bootstrap`）
+- **位置**：`tools/gen_docs_site.py` 的 `render()`（表头分支要求下一行是分隔线，段落分支遇 `|` 开头立即结束）
+- **现象**：`docs/plan/risks.md` 的 RISK-31 行与 RISK-30 之间误留空行成为孤立 `|` 行；`render()` 表格分支不成立，段落分支 `buf` 为空且 `i` 不前进，无限追加 `<p></p>`；`python3 tools/gen_docs_site.py --check` 长时间 98% CPU 不退出。
+- **判定**：工具健壮性缺陷；文档侧已修（删除 `risks.md` 空行使 RISK-31 留在表内），工具侧未改（超出本卡白名单）。
+- **验证**：修复 `risks.md` 后 `gen_docs_site.render` 即时返回，`gen_docs_site.py --check` 0 error。
+- **状态**：`Open`（建议另开卡为 `render()` 增加「孤立 `|` 行按段落处理或 `i` 必前进」防护）
+- **关联**：`TC-0211`、`tools/gen_docs_site.py`、`docs/plan/risks.md`
+
+### BUG-098 C11 预置库在 `--target=8086-rom` 下也加载 `platform_sys_file()`，`sys_darwin.mtm` 的 `__syscall6` 被语义阶段拒绝
+
+- **发现时间**：2026-12-29T02:05:00+08:00（TC-0211 运行 `verify.py --bootstrap`：C11 全量 804 例 10 FAIL）
+- **位置**：`src/main.c` 的 `read_stdio_pair`/`read_runtime_source`
+- **现象**：`l2_tmp_isolation/rom8086_no_asm_left` 与 `rom8086` 9 条失败；`./build/debug/matumc --target=8086-rom tests/rom8086/emit_loop.mtm -o out.bin` 报 `intrinsic '__syscall6' is only supported on POSIX hosted targets`（8086 目标也合并 stdio prelude，新增的 sys 平台实现被一并解析）。
+- **修复**：`read_stdio_pair`/`read_runtime_source` 增加 `include_sys` 参数，调用点传 `!target_8086`；8086-rom 预置库路径保持原 7 个文件，hosted 目标仍为 8 个。
+- **验证**：`python3 tools/test.py --compiler build/debug/matumc -c rom8086,l2_tmp_isolation,std_sys` → **36/36 PASS**（`rom8086` 17/17、`l2_tmp_isolation` 11/11、`std_sys` 8/8）。
+- **状态**：`Fixed`（2026-12-29，TC-0211）
+- **关联**：`TC-0211`、`src/main.c`、`src/lib/sys_darwin.mtm`
+
+### BUG-099 L2 库模块导出符号共享扁平常量命名空间，跨库同名函数链接期 `LK004`
+
+- **发现时间**：2026-12-29T02:12:00+08:00（TC-0211 C11 全量转绿后 L2 全量复验 `sys_exec` 0/1）
+- **位置**：`compiler/src/codegen_x64.mtm` 的 `sr_sym_is_cross_mod`/`sym_is_cross_mod` 与 `compiler/src/main.mtm` 把库单元的 `in_mods[i]` 设为 `-1`
+- **现象**：程序同时 `import "sys";` 与 `import "fileio";` 时，`std.sys` 新导出 `file_read`/`file_write`/`file_close` 与 `std.fileio` 同名导出在 L2 多文件链接期报 `tatum-link: error[LK004]: symbol 'file_close' is defined more than once`（C11 经模块前缀 mangle 不受影响）；最小探针 `import "sys"; import "fileio"; function main(): void { println(1); }` 复现；`tests/sys_exec/exec_and_io.mtm` 触发。
+- **判定**：L2 缺陷（库单元 `sym_mod == -1`，`sym_is_cross_mod` 无法区分两个不同库模块，TC-0079 的冲突前缀不生效）。
+- **规避**：`std.sys` 新文件原语改名 `open_file`/`read_file`/`write_file`/`close_file`（与 `std.fileio` 的 `file_*` 及旧 `sys_file_*` 面均不重名）；`tests/std_sys` 夹具与文档同步。L2 侧未修。
+- **验证**：最小探针与 `sys_exec/exec_and_io` 经 L2 编译链接 rc=0；`tests/std_sys` 8/8、`compiler_pkg` 31/31。
+- **状态**：`Open`（待另开卡修 L2 库模块同符号冲突；风险：S2/S3 继续向 `std.sys` 增导出时需避免与既有库重名）
+- **关联**：`TC-0211`、`tests/sys_exec/exec_and_io.mtm`、`src/lib/sys.mtm`、`src/lib/fileio.mtm`、`compiler/src/codegen_x64.mtm`
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-087、BUG-088 |
-| `Fixed` | BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099 |
+| `Fixed` | BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

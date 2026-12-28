@@ -1,0 +1,104 @@
+import "sys";
+
+function rcode_present(r: Result(i64, sys::SysError)): i64 {
+    return match r {
+        Ok(v) => v,
+        Err(e) => 100 + cast(i64, to_number(e))
+    };
+}
+
+function main(): int {
+    let p: String = "@WORKDIR@/数据_中文.txt";
+
+    // 1. 写入 UTF-8 内容到含中文路径（WRITE_CREATE）
+    let op1: Result(i64, sys::SysError) = sys::open_file(p, sys::SysOpenMode::WRITE_CREATE);
+    let fd1: i64 = match op1 {
+        Ok(h) => h,
+        Err(e) => -1 - cast(i64, to_number(e))
+    };
+    if (fd1 < 0) { println(fd1); return 1; }
+    println(1);                                            // 1
+
+    let msg: String = "你好,UTF-8!";                        // 13 个字节
+    let wbuf: char[64];
+    let n: i32 = str_len(msg);
+    let i: i32 = 0;
+    while (i < n) {
+        wbuf[i] = cast(byte, str_byte_at(msg, i));
+        i = i + 1;
+    }
+    let wr1: Result(i64, sys::SysError) = sys::write_file(fd1, address(wbuf[0]), n);
+    println(rcode_present(wr1));                           // 13
+    println(to_number(sys::close_file(fd1)));              // 0
+
+    let ex1: Result(i64, sys::SysError) = sys::path_exists(p);
+    println(rcode_present(ex1));                           // 1
+
+    // 2. 读回并逐字节校验
+    let op2: Result(i64, sys::SysError) = sys::open_file(p, sys::SysOpenMode::READ);
+    let fd2: i64 = match op2 {
+        Ok(h) => h,
+        Err(e) => -1 - cast(i64, to_number(e))
+    };
+    if (fd2 < 0) { println(fd2); return 2; }
+    let rbuf: byte[64];
+    let rr1: Result(i64, sys::SysError) = sys::read_file(fd2, address(rbuf[0]), 64);
+    println(rcode_present(rr1));                           // 13
+    println(cast(i32, rbuf[0]));                           // 228 (0xE4)
+    println(cast(i32, rbuf[6]));                           // 44  (',')
+    println(cast(i32, rbuf[12]));                          // 33  ('!')
+    let sum: i32 = 0;
+    let k: i32 = 0;
+    while (k < 13) {
+        sum = sum + cast(i32, rbuf[k]);
+        k = k + 1;
+    }
+    println(sum);                                          // 1577
+    let rr2: Result(i64, sys::SysError) = sys::read_file(fd2, address(rbuf[0]), 64);
+    println(rcode_present(rr2));                           // 0 (EOF)
+    println(to_number(sys::close_file(fd2)));              // 0
+
+    // 3. WRITE_TRUNCATE 截断重写
+    let op3: Result(i64, sys::SysError) = sys::open_file(p, sys::SysOpenMode::WRITE_TRUNCATE);
+    let fd3: i64 = match op3 {
+        Ok(h) => h,
+        Err(e) => -1 - cast(i64, to_number(e))
+    };
+    if (fd3 < 0) { println(fd3); return 3; }
+    let abuf: char[3];
+    abuf[0] = cast(byte, 97);
+    abuf[1] = cast(byte, 98);
+    abuf[2] = cast(byte, 99);
+    let wr3: Result(i64, sys::SysError) = sys::write_file(fd3, address(abuf[0]), 3);
+    println(rcode_present(wr3));                           // 3
+    println(to_number(sys::close_file(fd3)));              // 0
+
+    let op4: Result(i64, sys::SysError) = sys::open_file(p, sys::SysOpenMode::READ);
+    let fd4: i64 = match op4 {
+        Ok(h) => h,
+        Err(e) => -1 - cast(i64, to_number(e))
+    };
+    if (fd4 < 0) { println(fd4); return 4; }
+    let rbuf2: byte[64];
+    let rr4: Result(i64, sys::SysError) = sys::read_file(fd4, address(rbuf2[0]), 64);
+    println(rcode_present(rr4));                           // 3
+    println(cast(i32, rbuf2[0]));                          // 97
+    println(cast(i32, rbuf2[2]));                          // 99
+    println(to_number(sys::close_file(fd4)));              // 0
+
+    // 4. READ_WRITE 打开现有文件并读回
+    let op5: Result(i64, sys::SysError) = sys::open_file(p, sys::SysOpenMode::READ_WRITE);
+    let fd5: i64 = match op5 {
+        Ok(h) => h,
+        Err(e) => -1 - cast(i64, to_number(e))
+    };
+    if (fd5 < 0) { println(fd5); return 5; }
+    println(1);                                            // 1
+    let rbuf3: byte[64];
+    let rr5: Result(i64, sys::SysError) = sys::read_file(fd5, address(rbuf3[0]), 64);
+    println(rcode_present(rr5));                           // 3
+    println(cast(i32, rbuf3[1]));                          // 98
+    println(to_number(sys::close_file(fd5)));              // 0
+
+    return 0;
+}

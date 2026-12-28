@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.65
+version: 0.66
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-29
 source_of_truth: true
 ---
 
@@ -94,6 +94,7 @@ source_of_truth: true
 | 受限函数指针（ADR-0026） | 类型 `function(T1,...): R`：C11 前端编码为 `TYPE_FN_FLAG | (sig_id << 8)`，签名注册表记录返回类型与逐参数类型；`address(fn)`（单个函数）降为 `IR_LEA` + 函数符号操作数，`fp(args)` 降为带 `IRF_INDIRECT` 的 `IR_CALL`；重载取址须 `cast` 到具体 `function` 类型消歧；调用参数/返回类型结构式精确匹配，无隐式转换；`--ir` 显示 `lea, func:<name>` 与 `call.indirect(...)`；`--target=8086-rom` 显式报错拒绝 |
 | `extern "<abi>"` 调用约定标签（ADR-0053 S2，**已实现，C11；TC-0178**；S3 L2 同步，**已实现，TC-0179**） | `IrFunc` 与 `IrInstr`（仅 `IR_CALL`）新增 `call_abi` 字段，取值按 ADR-0053 决策 8 顺序：`DEFAULT`（未标注/裸 `extern`）、`C`、`WIN64`、`SYSV64`、`EFIAPI`；语义阶段把标签按目标默认解析为有效 ABI（`DEFAULT`/`C` → 目标默认，`WIN64`/`EFIAPI` → Microsoft x64，`SYSV64` → System V AMD64），同签名声明/定义有效 ABI 不同报 `conflicting ABI for function '<name>'`；间接调用（`IRF_INDIRECT`）恒按目标默认 ABI；`src/ir/` 只保存源级标签，不含寄存器/方言文本（I-02），`--ir` 文本格式不变；L2 自举前端无 IR，标签置于 `AstNode.call_abi`（独立字段，`DEFAULT`/`C`/`WIN64`/`SYSV64`/`EFIAPI` 同序），有效 ABI 解析、ABI 冲突与取址拒绝在 L2 parser/codegen 阶段完成（`tests/abi/` 双前端同样断言）。 |
 | 外部数据符号全局项（ADR-0047，**已实现，TC-0162 / TC-0168**） | `IRGlobal` 增加平台无关字段 `int is_extern`（`0` 本单元定义，`1` 外部引用）、`int is_readonly`（`1` = `extern let immut`，禁止写入）与 `int is_linker_symbol`（`1` = `#[linker_symbol]`，禁止直接读写值、仅允许 `address()`）；既有 `is_external` 字段保留表示「不分配本单元存储」（`extern let` 同时置 `is_external = 1` 复用存储豁免，凭 `is_extern` 区分走原始链接名与按需发射），`irgen` 对 `extern let` 只产生普通全局引用（`IRV_GLOBAL` + 读/写/地址），不生成存储分配、不编码汇编宽度/伪指令/`__imp_`；常量折叠与优化不得假定 `is_extern == 1` 初值为 0 或跨调用不变；后端仅对**实际被引用**的外部符号发射外部声明（MASM `EXTERN <name>:BYTE/WORD/DWORD/QWORD`（聚合用 `BYTE` 配 `lea` 取址），ELF64 发射 `extern <name>` 走 RIP-relative），原名发射不改名；8086-rom 编译期报 `extern let is not supported on the 8086-rom target` |
+| `__syscall6` 内建（ADR-0055 S1，**已实现，C11 与 L2，TC-0211**） | `__syscall6(nr, a1, a2, a3, a4, a5, a6): i64` 是编译器内建（7 个 `i64` 实参，需在 `unsafe` 上下文调用，无需声明或导入）：`IRI_SYSCALL6` 追加在内建编号表末尾（既有编号不变），`--ir` 显示为 `syscall6`；POSIX 目标按 System V syscall 寄存器传参（Linux 返回原始 rax，负值即 `-errno`；Darwin 把 CF 置位的 `rax=errno` 归一为 `-errno`），L2 由运行时助手 `__matum_syscall6` 承接；`--target=x64-freestanding`、`--target=8086-rom` 与 Windows 等非 POSIX hosted 目标在语义阶段报 `intrinsic '__syscall6' is only supported on POSIX hosted targets`（L2 的 8086 路径在 `target8086_check_panic` 报同一文案）；`src/ir/` 不含方言文本（I-02） |
 
 机器可读定义见 `src/ir/ir.h`。
 
@@ -290,6 +291,17 @@ matumc [options] <input.mtm>
 | 内存约定 | 拥有型容器必须 `init`/`deinit` 配对，禁止按值拷贝（`design/memory.md` §7.2） |
 | 三层裁剪（ADR-0030） | 标准库分 `core`（无堆无 OS，8086-rom/x64-freestanding 可复用）/ `alloc`（显式分配器容器，`Allocator` 显式参数）/ `std`（OS 层宿主）三层；一律显式 `import`，无隐式注入；`src/lib/alloc.mtm` 为 `alloc` 层落地（`module alloc;`，导出 `Result(T,E)` 别名、`Allocator` trait、`Arena`/`ArenaState` 参考实现与 `VecCore` 容器），按库名 `import "alloc"` 导入 |
 | 不可恢复错误入口（ADR-0051） | `panic(msg: String)` 是编译器内建而非库函数：不属三层标准库、不经 `import`、不隐式注入符号；hosted 默认行为由编译器内联发射，freestanding 的终止行为由用户 `#[panic_handler]` 提供（§2、§3、§6） |
+
+### OS 原语层 `std.sys` 契约（ADR-0055，S1（上）已落地，TC-0211）
+
+| 项 | 约定 |
+| --- | --- |
+| 归口 | 平台无关 OS 原语面定义于 `src/lib/sys.mtm`（`module std.sys`）；`compiler/src/` 与用户程序只依赖该面，不新增 Win32 `extern`、不按宿主写平台分支 |
+| 平台实现选择 | 平台层提供 `platform_sys_file()`（同 `platform_stdio_file()` 机制）返回 `sys_win.mtm` / `sys_linux.mtm` / `sys_darwin.mtm`；实现文件置于 `src/lib/`，沿用 `stdio_{win,linux,darwin}.mtm` 先例；平台实现内部可出现系统调用号、结构体布局、libSystem 符号与平台错误码，不得泄漏到公共 API 与 `src/ir/` |
+| 原语域 | 进程参数、环境变量、文件打开/读/写/关闭、文件元数据/删除/移动/复制、目录创建/删除/枚举、管道、进程创建/等待/退出码/终止、标准句柄、时间与睡眠、进程退出、统一错误枚举（至少 `NotFound`/`AlreadyExists`/`PermissionDenied`/`NotEmpty`/`InvalidArgument`/`InvalidEncoding`/`Other`） |
+| 文本编码 | 上层唯一表示 UTF-8（`ADR-0008`）；Linux/macOS 字节透传（macOS 不做 NFC/NFD 归一）；Windows 仅在 `sys_win` 内做严格 `UTF-8 ↔ UTF-16LE`（`MultiByteToWideChar`/`WideCharToMultiByte` + `MB_ERR_INVALID_CHARS`/`WC_ERR_INVALID_CHARS`，拒绝非法序列与孤立代理项，不静默替换）；进程创建按 `argv` 数组定义，不再经 `/bin/sh -c` 隐式解释 |
+| 错误模型 | 平台错误码/errno 映射为统一错误枚举；不向调用方暴露 Win32 错误码数值与 errno 数值 |
+| 过渡态（P-04） | S1（上）已落地（TC-0211）：`__syscall6` 内建（§2）、`src/lib/sys.mtm` 的 `SysError`/`SysOpenMode` 与文件/目录/环境/时间域原语（`env_get`/`env_set`/`open_file`/`read_file`/`write_file`/`close_file`/`path_exists`/`path_remove`/`dir_create`/`dir_remove`/`path_rename`/`time_ms`/`sleep_ms`）、三平台实现 `sys_win.mtm`/`sys_linux.mtm`/`sys_darwin.mtm` 与 `platform_sys_file()` 的 C11 预置库 / L2 导入解析接入，以及 `tests/std_sys` 探针。**其余归属**：S1 下段（目录枚举、管道、进程创建/等待/退出码/终止、元数据/复制）另开卡；旧 Win32 垫片保留给尚未迁移的调用方；`compiler/src/` 迁移属 S2，POSIX trailer 垫片移除与 L2 固定点一次性重算属 S3，Windows `*A→*W` 全量切换与实机验证属 S4；进度以 `plan/status.md` 与任务卡为准。C11 预置库仅在 hosted 目标（非 `--target=8086-rom`）加载 `platform_sys_file()`（`--target=x64-freestanding` 本就不合并预置库） |
 
 ## 9. 测试契约
 

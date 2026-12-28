@@ -588,6 +588,53 @@ def main() -> int:
     stdio_src.write_text(stdio_code, encoding="utf-8")
     run_shim_probe("compiler_pkg/shim_create_process_stdio", stdio_src, stdio_exe, "shim-stdio-ok")
 
+    # 1e. ADR-0055 S1 / TC-0211: `__syscall6` 仅在 POSIX hosted 目标可用；
+    #     freestanding 与 8086-rom 必须编译期拒绝（C11 与自举前端同一诊断）。
+    def run_syscall6_reject(comp: str | Path, prefix: str) -> None:
+        probes = [
+            (
+                "freestanding",
+                "--target=x64-freestanding",
+                (
+                    "unsafe function main(): i32 {\n"
+                    "    let r: i64 = __syscall6(3, 0, 0, 0, 0, 0, 0);\n"
+                    "    return cast(i32, r);\n"
+                    "}\n"
+                ),
+            ),
+            (
+                "8086",
+                "--target=8086-rom",
+                (
+                    "unsafe function main(): i32 {\n"
+                    "    __syscall6(1, 0, 0, 0, 0, 0, 0);\n"
+                    "    return 0;\n"
+                    "}\n"
+                ),
+            ),
+        ]
+        for tag, target_arg, code in probes:
+            probe_src = root / "build" / f"_cp_err_syscall6_{tag}_{prefix}.mtm"
+            probe_asm = root / "build" / f"_cp_err_syscall6_{tag}_{prefix}{asm_ext}"
+            probe_src.write_text(code, encoding="utf-8")
+            try:
+                rc, out = run_s([str(comp), target_arg, "-S", "-c", str(probe_asm), str(probe_src)])
+                clean = out.strip()
+                expect = "intrinsic '__syscall6' is only supported on POSIX hosted targets"
+                add_check(
+                    f"compiler_pkg/{prefix}syscall6_reject_{tag}",
+                    "compile_error",
+                    expect,
+                    clean,
+                    (rc != 0) and (expect in clean),
+                    f"{comp} {target_arg} -S -c {probe_asm.name} {probe_src.name}",
+                )
+            finally:
+                tr.remove_path_safe(probe_src)
+                tr.remove_path_safe(probe_asm)
+
+    run_syscall6_reject(compiler, "")
+
     if build_ok:
         hello_src = root / "tests" / "basics" / "HelloWorld.mtm"
 
@@ -1025,6 +1072,9 @@ def main() -> int:
         rc, unk_out = run_s([str(out_exe), "--bogus-flag"])
         unk_ok = (rc != 0) and ("unknown option: --bogus-flag" in unk_out)
         add_check("compiler_pkg/cli_unknown_opt", "compile_error", "unknown option: --bogus-flag", unk_out.strip(), unk_ok, "--bogus-flag")
+
+        # 20. 自举前端同样在 freestanding / 8086-rom 拒绝 `__syscall6`
+        run_syscall6_reject(out_exe, "self_")
     else:
         for skipped_name, skipped_type, skipped_exp in [
             ("compiler_pkg/parse_hello", "run", "ok"),
@@ -1046,6 +1096,8 @@ def main() -> int:
             ("compiler_pkg/dump_ast", "run", "ok"),
             ("compiler_pkg/cli_help", "run", "ok"),
             ("compiler_pkg/cli_unknown_opt", "compile_error", "unknown option:"),
+            ("compiler_pkg/self_syscall6_reject_freestanding", "compile_error", "intrinsic '__syscall6'"),
+            ("compiler_pkg/self_syscall6_reject_8086", "compile_error", "intrinsic '__syscall6'"),
         ]:
             add_check(skipped_name, skipped_type, skipped_exp, "skipped", False, "")
 

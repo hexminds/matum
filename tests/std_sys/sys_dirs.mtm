@@ -1,0 +1,78 @@
+import "sys";
+
+function rcode_present(r: Result(i64, sys::SysError)): i64 {
+    return match r {
+        Ok(v) => v,
+        Err(e) => 100 + cast(i64, to_number(e))
+    };
+}
+
+function main(): int {
+    // 1. 创建目录 + 存在性
+    println(to_number(sys::dir_create("@WORKDIR@/d1")));             // 0
+    let e1: Result(i64, sys::SysError) = sys::path_exists("@WORKDIR@/d1");
+    println(rcode_present(e1));                                      // 1
+    // 已存在 -> ALREADY_EXISTS(2)
+    println(to_number(sys::dir_create("@WORKDIR@/d1")));             // 2
+    // 父目录缺失 -> NOT_FOUND(1)
+    println(to_number(sys::dir_create("@WORKDIR@/no_parent/child"))); // 1
+
+    // 2. 目录内建文件
+    let op1: Result(i64, sys::SysError) = sys::open_file("@WORKDIR@/d1/a.txt", sys::SysOpenMode::WRITE_CREATE);
+    let fd1: i64 = match op1 {
+        Ok(h) => h,
+        Err(e) => -1 - cast(i64, to_number(e))
+    };
+    if (fd1 < 0) { println(fd1); return 1; }
+    let hb: char[2];
+    hb[0] = cast(byte, 104);
+    hb[1] = cast(byte, 105);
+    let wr1: Result(i64, sys::SysError) = sys::write_file(fd1, address(hb[0]), 2);
+    println(rcode_present(wr1));                                     // 2
+    println(to_number(sys::close_file(fd1)));                        // 0
+
+    // 非空目录删除 -> NOT_EMPTY(4)
+    println(to_number(sys::dir_remove("@WORKDIR@/d1")));             // 4
+
+    // 3. 文件重命名
+    println(to_number(sys::path_rename("@WORKDIR@/d1/a.txt", "@WORKDIR@/d1/b.txt"))); // 0
+    let e2: Result(i64, sys::SysError) = sys::path_exists("@WORKDIR@/d1/a.txt");
+    println(rcode_present(e2));                                      // 0
+    let e3: Result(i64, sys::SysError) = sys::path_exists("@WORKDIR@/d1/b.txt");
+    println(rcode_present(e3));                                      // 1
+
+    // 读回重命名后内容
+    let op2: Result(i64, sys::SysError) = sys::open_file("@WORKDIR@/d1/b.txt", sys::SysOpenMode::READ);
+    let fd2: i64 = match op2 {
+        Ok(h) => h,
+        Err(e) => -1 - cast(i64, to_number(e))
+    };
+    if (fd2 < 0) { println(fd2); return 2; }
+    let rb: byte[16];
+    let rr: Result(i64, sys::SysError) = sys::read_file(fd2, address(rb[0]), 16);
+    println(rcode_present(rr));                                      // 2
+    println(cast(i32, rb[0]) * 10 + cast(i32, rb[1]));               // 1145 ("hi")
+    println(to_number(sys::close_file(fd2)));                        // 0
+
+    // 4. 删除文件 + 空目录
+    println(to_number(sys::path_remove("@WORKDIR@/d1/b.txt")));      // 0
+    let e4: Result(i64, sys::SysError) = sys::path_exists("@WORKDIR@/d1/b.txt");
+    println(rcode_present(e4));                                      // 0
+    println(to_number(sys::dir_remove("@WORKDIR@/d1")));             // 0
+    let e5: Result(i64, sys::SysError) = sys::path_exists("@WORKDIR@/d1");
+    println(rcode_present(e5));                                      // 0
+
+    // 5. UTF-8 目录创建 + 目录重命名 + 删除
+    println(to_number(sys::dir_create("@WORKDIR@/目录甲")));         // 0
+    println(to_number(sys::path_rename("@WORKDIR@/目录甲", "@WORKDIR@/目录乙"))); // 0
+    let e6: Result(i64, sys::SysError) = sys::path_exists("@WORKDIR@/目录甲");
+    println(rcode_present(e6));                                      // 0
+    let e7: Result(i64, sys::SysError) = sys::path_exists("@WORKDIR@/目录乙");
+    println(rcode_present(e7));                                      // 1
+    println(to_number(sys::dir_remove("@WORKDIR@/目录乙")));         // 0
+
+    // 6. 删除不存在路径的错误码
+    println(to_number(sys::path_remove("@WORKDIR@/no_such.txt")));   // 1
+    println(to_number(sys::dir_remove("@WORKDIR@/no_such_dir")));    // 1
+    return 0;
+}

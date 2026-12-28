@@ -1,10 +1,10 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.27
+version: 0.28
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-29
 source_of_truth: true
 ---
 
@@ -97,6 +97,7 @@ python tools/verify.py --fast         # 跨平台构建 + 快速回归
 | `.\bootstrap.ps1` 报 `Clean INCOMPLETE: tests\_test_tmp` 后仍继续 | 白名单清理按项容错，被宿主删除配额拦下的项会登记失败并 `exit 1`；自举侧只警告不阻断（产物会覆盖写） | 属预期行为（BUG-008）。要真正清干净就手工删 `tests/_test_tmp`，或用 `.\bootstrap.ps1 -NoClean` |
 | `.\bootstrap.ps1` 在 `stage1` 清理处抛 `Remove-Item: missing path operand` | 旧实现用逗号列表作位置参数，在部分包装层下丢参（BUG-005） | 已改为逐条 `-LiteralPath`；若仍复现，检查是否运行的是未更新的脚本副本 |
 | 中文输出乱码 | 控制台编码 | `test.ps1` 已设 `[Console]::OutputEncoding = UTF8`；`--tokens` 对控制字符转义 |
+| Windows 上非 ASCII 路径/命令行参数/环境变量取决于系统区域设置（ACP），换机器或换区域可能乱码/打不开文件 | 现状：Windows 目标仍调用 `*A` 文本接口（编码为 ANSI 代码页，中文 Windows 为 CP936），`stdio_win.mtm` 另以 `SetConsoleOutputCP/SetConsoleCP(65001)` 切控制台代码页，两套编码并存（ADR-0055 背景 3/4） | ADR-0055 已 Accepted：S1 起 `std.sys` 原语面统一 UTF-8，`sys_win` 内部全部切 `*W` 并在边界严格 `UTF-8 ↔ UTF-16LE` 转换（非法编码返回 `InvalidEncoding`，不静默替换）；S4 完成 Windows `*A→*W` 全量切换与 Windows 实机 `python tools/verify.py` 验证前，不得宣称 Windows 文本编码已修复。S1 验收用例的跨平台文本路径/argv/环境/重定向探针随切片补齐 |
 | 全量总数比平常少 10 个（`bootstrap` 显示 10/10 而不是 20/20） | `bootstrap/stage1.exe` 不存在，stage1 段（10 个用例）被 `if (Test-Path …stage1.exe)` 条件跳过。`bootstrap/` 是 `.gitignore` 的可再生产物，跑过 `-Clean` 或清理中断后就会没有 | `test.ps1` 现在会在运行前与汇总处各打一次 `[warn]`（TC-0006），`tests/bootstrap` 内还会留一行 `[skip]`。补全基线：`.\bootstrap.ps1 -NoClean` 再重跑。**少这 10 个不是回归**，完整基线的具体数字见 `plan/status.md` §3 |
 | 报 `error: ml64/link exceeded 60000 ms and was terminated` | 外部工具链单步超过上限（默认 60 s）被主动中止（BUG-009 的超时保护） | 放宽：`$env:MATUM_MASM_TIMEOUT_MS = 180000`。**不要**把超时当成"机器慢"——先按下面一行排查是否真的僵死。现象若只出现在**个别**用例上、同文件单独重编只要 2 s，那是一次偶发而不必查代码（见下一行） |
 | 全量里**单个**用例报上面的 60 s 超时，套件单独复跑却全过 | 环境偶发：`setup_env.ps1` 里的 `cmd /c vcvars64.bat && set` 会调用被安全策略拉黑的 `reg.exe`；被拦时导出的 `LIB`/`PATH` 可能不全，matumc 于是退回"每次编译都 `call vcvars64.bat`"，偶尔拖满 60 s | 先复跑该套件确认是不是一过性；连续复现才当回归查。根治办法是让 `PATH` 上直接有 `ml64`/`link` 且 `LIB` 非空（`setup_env.ps1` 正常情况下就会这样做），此时 matumc 打印 `skipping vcvars64.bat` 并绕开被拉黑的 `reg.exe` |
