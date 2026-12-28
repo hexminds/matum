@@ -1473,9 +1473,11 @@
 - **位置**：`src/backend/backend_gas.c` 的 Linux `gas_translate_child`（约 877 行起 `fork+execve /bin/sh -c`）与 Darwin `_posix_spawn` 实现（约 2057 行起）
 - **现象**：C11 两端 `CreateProcessA` 只取 `cmdline` 与 `PROCESS_INFORMATION*`，不解析 `STARTUPINFOA` 的 `dwFlags & STARTF_USESTDHANDLES`（`hStdInput/hStdOutput/hStdError`），`_posix_spawn` 也传 `file_actions=NULL`；`rf_run_capture` 一类「`CreatePipe` + `SetHandleInformation` + 重定向子进程输出」调用方在 C11 产物上读不到子进程输出（L2 Darwin 实现已对接）。
 - **判定**：实现缺口（`BUG-077` 7 个垫片之外的独立缺口）；按 TC-0208 否决方案 E 记账不顺手实现。
-- **建议修法**：Linux 子进程 `fork` 后 `dup2` 三路句柄再 `execve`；Darwin 在 `_posix_spawn` 前后用 `_posix_spawn_file_actions_init/adddup2`（已有 libSystem 动态导入路径）接线；补一条 `rf_run_capture` 风格的管道捕获探针。
-- **状态**：`Open`
-- **关联**：`TC-0208`、`BUG-077`、`src/backend/backend_gas.c`
+- **修法**：Linux 子进程 `fork` 后 `dup2` 三路句柄再 `execve`；Darwin 在 `_posix_spawn` 前后用 `_posix_spawn_file_actions_init/adddup2`（已有 libSystem 动态导入路径）接线；补一条 `rf_run_capture` 风格的管道捕获探针。
+- **修复**（TC-0210，2026-12-29）：Darwin `CreateProcessA` 解析第 9 参 `lpStartupInfo`，`dwFlags & STARTF_USESTDHANDLES(0x100)` 时用 `_posix_spawn_file_actions_init` + 三路 `_posix_spawn_file_actions_adddup2(si+80/88/96 → 0/1/2)` 接线，spawn 后 `destroy`（`darwin_code_header` 增加 3 个 libSystem extern）；Linux `CreateProcessA` 同步在 `fork` 后子进程按 `STARTF_USESTDHANDLES` 做三路 `dup2(33)`（本机无 Linux 未实跑）。
+- **验证**：新增探针 `compiler_pkg/shim_create_process_stdio`（stdout `printf out-ok` 与 stderr `printf err-ok >&2` 管道捕获各一轮，`compiler_pkg` 红 26/27 → 绿 27/27，C11 debug 100.7s、L2 `bootstrap/l2_s3/l2_stage3` 55.9s）。
+- **状态**：`Fixed`（2026-12-29，TC-0210）
+- **关联**：`TC-0208`、`TC-0210`、`BUG-077`、`src/backend/backend_gas.c`、`tests/compiler_pkg/test.py`
 
 ### BUG-091 L2 `expr_type_tag` 对 `extern` 声明调用回落 `TY_I32()`，TC-0205 的 cast 归一化插入 `movsxd rax, eax` 截断 64 位指针
 
@@ -1504,7 +1506,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-087、BUG-088、BUG-090 |
-| `Fixed` | BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-087、BUG-088 |
+| `Fixed` | BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

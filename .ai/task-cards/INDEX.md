@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 209 张：Confirmed 21、Done 164、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 210 张：Confirmed 21、Done 165、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（164）
+### Done（165）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -200,6 +200,7 @@
 | TC-0207 | Eliminate Windows Bochs modal dialog popups in capability probe and test configs (BUG-089) | L1 | 2026-12-28 | [TC-0207-bug089-bochs-modal-popups.md](TC-0207-bug089-bochs-modal-popups.md) |
 | TC-0208 | BUG-077 POSIX Win32 兼容垫片 7 个空桩补齐（目录枚举/管道/复制/终止） | L2 | 2026-12-28 | [TC-0208-bug077-posix-shim-stubs.md](TC-0208-bug077-posix-shim-stubs.md) |
 | TC-0209 | 修复 tools/test.py 在 macOS/Linux 误报 bootstrap/stage1.exe 不存在的告警文案与平台路径 | L1 | 2026-12-28 | [TC-0209-warn-stage1-platform-path.md](TC-0209-warn-stage1-platform-path.md) |
+| TC-0210 | BUG-090 C11 Darwin CreateProcessA 对接 STARTF_USESTDHANDLES 管道重定向 | L2 | 2026-12-29 | [TC-0210-bug090-c11-darwin-createprocess-stdio.md](TC-0210-bug090-c11-darwin-createprocess-stdio.md) |
 
 ### Completed（2）
 

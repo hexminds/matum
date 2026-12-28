@@ -502,6 +502,92 @@ def main() -> int:
     term_src.write_text(term_code, encoding="utf-8")
     run_shim_probe("compiler_pkg/shim_terminate_process", term_src, term_exe, "shim-term-ok")
 
+    # 1d-5. CreateProcessA STARTF_USESTDHANDLES 管道重定向（stdout / stderr 各捕获一次）
+    stdio_src = root / "build" / "_cp_shim_stdio_src.mtm"
+    stdio_exe = root / "build" / f"_cp_shim_stdio{exe_ext}"
+    stdio_code = (
+        "extern function CreatePipe(hReadPipe: pointer(usize), hWritePipe: pointer(usize), lpPipeAttributes: pointer(byte), nSize: u32): i32;\n"
+        "extern function SetHandleInformation(hObject: usize, dwMask: u32, dwFlags: u32): i32;\n"
+        "extern function GetStdHandle(nStdHandle: i32): usize;\n"
+        "extern function CreateProcessA(lpApplicationName: pointer(byte), lpCommandLine: pointer(byte), lpProcessAttributes: pointer(byte), lpThreadAttributes: pointer(byte), bInheritHandles: i32, dwCreationFlags: u32, lpEnvironment: pointer(byte), lpCurrentDirectory: pointer(byte), lpStartupInfo: pointer(byte), lpProcessInformation: pointer(usize)): i32;\n"
+        "extern function WaitForSingleObject(hHandle: usize, dwMilliseconds: u32): u32;\n"
+        "extern function CloseHandle(hObject: usize): i32;\n"
+        "extern function ReadFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToRead: u32, lpNumberOfBytesRead: pointer(u32), lpOverlapped: pointer(byte)): i32;\n\n"
+        "unsafe function main(): i32 {\n"
+        + _matum_cbytes("cmd_out", "printf out-ok")
+        + _matum_cbytes("cmd_err", "printf err-ok >&2")
+        + _matum_cbytes("exp_out", "out-ok")
+        + _matum_cbytes("exp_err", "err-ok")
+        + "    let in_h: usize = GetStdHandle(-10);\n"
+        "    let out_h: usize = GetStdHandle(-11);\n"
+        "    let err_h: usize = GetStdHandle(-12);\n"
+        "    let hr: usize = 0;\n"
+        "    let hw: usize = 0;\n"
+        "    let got: u32 = 0;\n"
+        "    let si: byte[104];\n"
+        "    let pi: usize[3];\n"
+        "    let buf: byte[64];\n"
+        "    let i: i32 = 0;\n"
+        "    let j: i32 = 0;\n"
+        "    let same: i32 = 0;\n"
+        # case 1: capture stdout
+        "    if (CreatePipe(address(hr), address(hw), null, cast(u32, 0)) == 0) { return 1; }\n"
+        "    if (SetHandleInformation(hr, cast(u32, 1), cast(u32, 0)) == 0) { return 2; }\n"
+        "    if (SetHandleInformation(hw, cast(u32, 1), cast(u32, 1)) == 0) { return 3; }\n"
+        "    i = 0;\n"
+        "    while (i < 104) { si[i] = cast(byte, 0); i = i + 1; }\n"
+        "    pi[0] = 0; pi[1] = 0; pi[2] = 0;\n"
+        "    dereference(cast(pointer(u32), address(si[0]))) = cast(u32, 104);\n"
+        "    dereference(cast(pointer(u32), address(si[0]) + 60)) = cast(u32, 0x100);\n"
+        "    dereference(cast(pointer(usize), address(si[0]) + 80)) = in_h;\n"
+        "    dereference(cast(pointer(usize), address(si[0]) + 88)) = hw;\n"
+        "    dereference(cast(pointer(usize), address(si[0]) + 96)) = err_h;\n"
+        "    if (CreateProcessA(null, address(cmd_out[0]), null, null, 1, cast(u32, 0), null, null, address(si[0]), address(pi[0])) == 0) { return 4; }\n"
+        "    let _ = CloseHandle(hw);\n"
+        "    let _ = WaitForSingleObject(pi[0], cast(u32, 5000));\n"
+        "    got = 0;\n"
+        "    if (ReadFile(hr, address(buf[0]), cast(u32, 64), address(got), null) == 0) { return 5; }\n"
+        "    if (got != cast(u32, 6)) { return 6; }\n"
+        "    same = 1;\n"
+        "    j = 0;\n"
+        "    while (j < 6) { if (cast(i32, buf[j]) != cast(i32, exp_out[j])) { same = 0; } j = j + 1; }\n"
+        "    if (same == 0) { return 7; }\n"
+        "    let _ = CloseHandle(hr);\n"
+        "    let _ = CloseHandle(pi[0]);\n"
+        "    let _ = CloseHandle(pi[1]);\n"
+        # case 2: capture stderr
+        "    hr = 0; hw = 0;\n"
+        "    if (CreatePipe(address(hr), address(hw), null, cast(u32, 0)) == 0) { return 11; }\n"
+        "    if (SetHandleInformation(hr, cast(u32, 1), cast(u32, 0)) == 0) { return 12; }\n"
+        "    if (SetHandleInformation(hw, cast(u32, 1), cast(u32, 1)) == 0) { return 13; }\n"
+        "    i = 0;\n"
+        "    while (i < 104) { si[i] = cast(byte, 0); i = i + 1; }\n"
+        "    pi[0] = 0; pi[1] = 0; pi[2] = 0;\n"
+        "    dereference(cast(pointer(u32), address(si[0]))) = cast(u32, 104);\n"
+        "    dereference(cast(pointer(u32), address(si[0]) + 60)) = cast(u32, 0x100);\n"
+        "    dereference(cast(pointer(usize), address(si[0]) + 80)) = in_h;\n"
+        "    dereference(cast(pointer(usize), address(si[0]) + 88)) = out_h;\n"
+        "    dereference(cast(pointer(usize), address(si[0]) + 96)) = hw;\n"
+        "    if (CreateProcessA(null, address(cmd_err[0]), null, null, 1, cast(u32, 0), null, null, address(si[0]), address(pi[0])) == 0) { return 14; }\n"
+        "    let _ = CloseHandle(hw);\n"
+        "    let _ = WaitForSingleObject(pi[0], cast(u32, 5000));\n"
+        "    got = 0;\n"
+        "    if (ReadFile(hr, address(buf[0]), cast(u32, 64), address(got), null) == 0) { return 15; }\n"
+        "    if (got != cast(u32, 6)) { return 16; }\n"
+        "    same = 1;\n"
+        "    j = 0;\n"
+        "    while (j < 6) { if (cast(i32, buf[j]) != cast(i32, exp_err[j])) { same = 0; } j = j + 1; }\n"
+        "    if (same == 0) { return 17; }\n"
+        "    let _ = CloseHandle(hr);\n"
+        "    let _ = CloseHandle(pi[0]);\n"
+        "    let _ = CloseHandle(pi[1]);\n"
+        '    println("shim-stdio-ok");\n'
+        "    return 0;\n"
+        "}\n"
+    )
+    stdio_src.write_text(stdio_code, encoding="utf-8")
+    run_shim_probe("compiler_pkg/shim_create_process_stdio", stdio_src, stdio_exe, "shim-stdio-ok")
+
     if build_ok:
         hello_src = root / "tests" / "basics" / "HelloWorld.mtm"
 

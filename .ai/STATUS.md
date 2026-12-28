@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 209 (Confirmed 21, Done 164, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 150 (latest: [SESSION-20261228-18](sessions/SESSION-20261228-18.md))
+- **Task cards**: 210 (Confirmed 21, Done 165, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 151 (latest: [SESSION-20261229-01](sessions/SESSION-20261229-01.md))
 - **ADRs**: 54
-- **Open bugs**: 3 (BUG-087, BUG-088, BUG-090)
+- **Open bugs**: 2 (BUG-087, BUG-088)
 
 ## Active Task Cards
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0210](task-cards/TC-0210-bug090-c11-darwin-createprocess-stdio.md) | Done | L2 | 2026-12-29 | BUG-090 C11 Darwin CreateProcessA 对接 STARTF_USESTDHANDLES 管道重定向 |
 | [TC-0209](task-cards/TC-0209-warn-stage1-platform-path.md) | Done | L1 | 2026-12-28 | 修复 tools/test.py 在 macOS/Linux 误报 bootstrap/stage1.exe 不存在的告警文案与平台路径 |
 | [TC-0208](task-cards/TC-0208-bug077-posix-shim-stubs.md) | Done | L2 | 2026-12-28 | BUG-077 POSIX Win32 兼容垫片 7 个空桩补齐（目录枚举/管道/复制/终止） |
 | [TC-0207](task-cards/TC-0207-bug089-bochs-modal-popups.md) | Done | L1 | 2026-12-28 | Eliminate Windows Bochs modal dialog popups in capability probe and test configs (BUG-089) |
 | [TC-0206](task-cards/TC-0206-asm-direct-rel-imm-l2-masm-expect.md) | Done | L1 | 2026-12-28 | Fix asm/inline_asm_direct_rel_imm Windows L2 MASM expectation (BUG-086) |
-| [TC-0205](task-cards/TC-0205-bug084-l2-cast-conversion.md) | Done | L2 | 2026-12-28 | Fix L2 explicit cast width normalization (BUG-084 Windows compiler_pkg self-build regression) |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-29 | [SESSION-20261229-01](sessions/SESSION-20261229-01.md) |  |
 | 2026-12-28 | [SESSION-20261228-18](sessions/SESSION-20261228-18.md) |  |
 | 2026-12-28 | [SESSION-20261228-17](sessions/SESSION-20261228-17.md) |  |
 | 2026-12-28 | [SESSION-20261228-16](sessions/SESSION-20261228-16.md) |  |
 | 2026-12-28 | [SESSION-20261228-15](sessions/SESSION-20261228-15.md) |  |
-| 2026-12-28 | [SESSION-20261228-14](sessions/SESSION-20261228-14.md) |  |
