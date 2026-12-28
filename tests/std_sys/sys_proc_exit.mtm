@@ -1,0 +1,10 @@
+// 进程退出原语夹具（TC-0212）：process_exit 立即终止进程，不返回。
+// 期望：stdout 只有 "exit-before"，退出码 42（由 test.py 的 ExpectExit 断言）。
+import "sys";
+
+function main(): int {
+    println("exit-before");
+    sys::process_exit(42);
+    println("exit-after");
+    return 0;
+}

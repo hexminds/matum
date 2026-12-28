@@ -1,0 +1,429 @@
+// 进程与标准流域原语夹具（TC-0212）：由 test.py 替换 @WORKDIR@ / @CHILD@ / @CHILDQ@ 后运行。
+// 覆盖 spawn_argv / spawn_shell / pipe_create / wait_process / terminate_process /
+// close_process / std_handle / env 继承 / stdin 重定向 / stdout+stderr 分离 / cwd /
+// IO_NULL / 入口校验错误路径。
+import "sys";
+
+unsafe function cstr_put(s: String, dst: pointer(byte), cap: i32): i32 {
+    let n: i32 = str_len(s);
+    if (n >= cap) { return -1; }
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(dst + i) = cast(byte, str_byte_at(s, i));
+        i = i + 1;
+    }
+    dereference(dst + n) = cast(byte, 0);
+    return n;
+}
+
+unsafe function blob_put(blob: pointer(byte), pos: i32, s: String): i32 {
+    let n: i32 = str_len(s);
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(blob + pos + i) = cast(byte, str_byte_at(s, i));
+        i = i + 1;
+    }
+    dereference(blob + pos + n) = cast(byte, 0);
+    return pos + n + 1;
+}
+
+unsafe function wait_code(proc: i64): i32 {
+    let code: i32[1];
+    code[0] = -1;
+    let es: sys::SysError = sys::wait_process(proc, address(code[0]));
+    if (to_number(es) != 0) { return -100 - to_number(es); }
+    return code[0];
+}
+
+unsafe function read_whole(path: String, buf: pointer(byte), cap: i32): i32 {
+    let op: Result(i64, sys::SysError) = sys::open_file(path, sys::SysOpenMode::READ);
+    let fd: i64 = match op { Ok(h) => h, Err(e) => -1 - cast(i64, to_number(e)) };
+    if (fd < 0) { return -1; }
+    let total: i32 = 0;
+    let done: i32 = 0;
+    while (done == 0) {
+        let rr: Result(i64, sys::SysError) = sys::read_file(fd, buf + total, cap - total);
+        let n: i64 = match rr { Ok(v) => v, Err(e) => -1 };
+        if (n <= 0) {
+            done = 1;
+        } else {
+            total = total + cast(i32, n);
+            if (total >= cap) { done = 1; }
+        }
+    }
+    let _ = sys::close_file(fd);
+    return total;
+}
+
+unsafe function write_text_file(path: String, text: String): i32 {
+    let op: Result(i64, sys::SysError) = sys::open_file(path, sys::SysOpenMode::WRITE_CREATE);
+    let fd: i64 = match op { Ok(h) => h, Err(e) => -1 - cast(i64, to_number(e)) };
+    if (fd < 0) { return -1; }
+    let n: i32 = str_len(text);
+    let b: char[256];
+    if (n >= 256) { return -2; }
+    let i: i32 = 0;
+    while (i < n) {
+        b[i] = cast(byte, str_byte_at(text, i));
+        i = i + 1;
+    }
+    let wr: Result(i64, sys::SysError) = sys::write_file(fd, address(b[0]), n);
+    let w: i64 = match wr { Ok(v) => v, Err(e) => -1 };
+    let _ = sys::close_file(fd);
+    if (w != cast(i64, n)) { return -3; }
+    return 0;
+}
+
+unsafe function dump_bytes(buf: pointer(byte), n: i32): void {
+    println(n);
+    let i: i32 = 0;
+    while (i < n) {
+        println(cast(i32, dereference(buf + i)));
+        i = i + 1;
+    }
+}
+
+// A. spawn_argv + stdout 重定向到文件；参数含中文、空格、引号、反斜杠
+unsafe function section_a(): void {
+    let prog: char[1024];
+    let _ = cstr_put("@CHILD@", address(prog[0]), 1024);
+    let args: byte[1024];
+    let ap: i32 = 0;
+    ap = blob_put(address(args[0]), ap, "echo");
+    ap = blob_put(address(args[0]), ap, "你好");
+    ap = blob_put(address(args[0]), ap, "a b");
+    ap = blob_put(address(args[0]), ap, "q\"uote");
+    ap = blob_put(address(args[0]), ap, "back\\slash");
+
+    let op: Result(i64, sys::SysError) = sys::open_file("@WORKDIR@/echo_out.txt", sys::SysOpenMode::WRITE_CREATE);
+    let ofd: i64 = match op { Ok(h) => h, Err(e) => -1 - cast(i64, to_number(e)) };
+    let slot: i64[1];
+    slot[0] = 0;
+    let es: sys::SysError = sys::spawn_argv(
+        address(prog[0]), address(args[0]), 6, null,
+        sys::IO_INHERIT, ofd, sys::IO_INHERIT, address(slot[0]));
+    println(to_number(es));
+    let _ = sys::close_file(ofd);
+    println(wait_code(slot[0]));
+    println(to_number(sys::close_process(slot[0])));
+    let rb: byte[256];
+    let rn: i32 = read_whole("@WORKDIR@/echo_out.txt", address(rb[0]), 256);
+    dump_bytes(address(rb[0]), rn);
+}
+
+// B. 退出码传播：child exit 42
+unsafe function section_b(): void {
+    let prog: char[1024];
+    let _ = cstr_put("@CHILD@", address(prog[0]), 1024);
+    let args: byte[64];
+    let ap: i32 = 0;
+    ap = blob_put(address(args[0]), ap, "exit");
+    ap = blob_put(address(args[0]), ap, "42");
+    let slot: i64[1];
+    slot[0] = 0;
+    let es: sys::SysError = sys::spawn_argv(
+        address(prog[0]), address(args[0]), 3, null,
+        sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, address(slot[0]));
+    println(to_number(es));
+    println(wait_code(slot[0]));
+    println(to_number(sys::close_process(slot[0])));
+}
+
+// C. spawn_shell：显式 shell 语义，stdout 重定向到文件
+unsafe function section_c(): void {
+    let cmd: String = "@CHILDQ@ echo shell-out";
+    let op: Result(i64, sys::SysError) = sys::open_file("@WORKDIR@/shell_out.txt", sys::SysOpenMode::WRITE_CREATE);
+    let ofd: i64 = match op { Ok(h) => h, Err(e) => -1 - cast(i64, to_number(e)) };
+    let slot: i64[1];
+    slot[0] = 0;
+    let es: sys::SysError = sys::spawn_shell(cmd, "", sys::IO_INHERIT, ofd, sys::IO_INHERIT, address(slot[0]));
+    println(to_number(es));
+    let _ = sys::close_file(ofd);
+    println(wait_code(slot[0]));
+    println(to_number(sys::close_process(slot[0])));
+    let rb: byte[128];
+    let rn: i32 = read_whole("@WORKDIR@/shell_out.txt", address(rb[0]), 128);
+    dump_bytes(address(rb[0]), rn);
+}
+
+// D. spawn_shell：退出码 7 + 非空 cwd
+unsafe function section_d(): void {
+    let cmd: String = "@CHILDQ@ exit 7";
+    let slot: i64[1];
+    slot[0] = 0;
+    let es: sys::SysError = sys::spawn_shell(cmd, "@WORKDIR@", sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, address(slot[0]));
+    println(to_number(es));
+    println(wait_code(slot[0]));
+    println(to_number(sys::close_process(slot[0])));
+}
+
+// E. pipe_create + 子进程 stdout 重定向到管道写端
+unsafe function section_e(): void {
+    let prog: char[1024];
+    let _ = cstr_put("@CHILD@", address(prog[0]), 1024);
+    let args: byte[64];
+    let ap: i32 = 0;
+    ap = blob_put(address(args[0]), ap, "echo");
+    ap = blob_put(address(args[0]), ap, "pipe-ok");
+    let fds: i64[2];
+    fds[0] = -1;
+    fds[1] = -1;
+    println(to_number(sys::pipe_create(address(fds[0]))));
+    let slot: i64[1];
+    slot[0] = 0;
+    let es: sys::SysError = sys::spawn_argv(
+        address(prog[0]), address(args[0]), 3, null,
+        sys::IO_INHERIT, fds[1], sys::IO_INHERIT, address(slot[0]));
+    println(to_number(es));
+    let _ = sys::close_file(fds[1]);
+    println(wait_code(slot[0]));
+    println(to_number(sys::close_process(slot[0])));
+    let pb: byte[128];
+    let total: i32 = 0;
+    let done: i32 = 0;
+    while (done == 0 && total < 128) {
+        let rr: Result(i64, sys::SysError) = sys::read_file(fds[0], address(pb[0]) + total, 128 - total);
+        let n: i64 = match rr { Ok(v) => v, Err(e) => -1 };
+        if (n <= 0) {
+            done = 1;
+        } else {
+            total = total + cast(i32, n);
+            if (total >= 128) { done = 1; }
+        }
+    }
+    println(to_number(sys::close_file(fds[0])));
+    dump_bytes(address(pb[0]), total);
+}
+
+// F. terminate_process：杀 sleep 子进程后 wait 的退出码
+unsafe function section_f(): void {
+    let prog: char[1024];
+    let _ = cstr_put("@CHILD@", address(prog[0]), 1024);
+    let args: byte[64];
+    let ap: i32 = 0;
+    ap = blob_put(address(args[0]), ap, "sleep");
+    ap = blob_put(address(args[0]), ap, "5000");
+    let slot: i64[1];
+    slot[0] = 0;
+    let es: sys::SysError = sys::spawn_argv(
+        address(prog[0]), address(args[0]), 3, null,
+        sys::IO_INHERIT, sys::IO_NULL, sys::IO_NULL, address(slot[0]));
+    println(to_number(es));
+    println(to_number(sys::terminate_process(slot[0])));
+    println(wait_code(slot[0]));
+    println(to_number(sys::close_process(slot[0])));
+}
+
+// G. 环境变量继承：env_set 后子进程 env 模式读回
+unsafe function section_g(): void {
+    println(to_number(sys::env_set("MATUM_STD_SYS_CHILD", "子进程-env")));
+    let prog: char[1024];
+    let _ = cstr_put("@CHILD@", address(prog[0]), 1024);
+    let args: byte[64];
+    let ap: i32 = 0;
+    ap = blob_put(address(args[0]), ap, "env");
+    let op: Result(i64, sys::SysError) = sys::open_file("@WORKDIR@/env_out.txt", sys::SysOpenMode::WRITE_CREATE);
+    let ofd: i64 = match op { Ok(h) => h, Err(e) => -1 - cast(i64, to_number(e)) };
+    let slot: i64[1];
+    slot[0] = 0;
+    let es: sys::SysError = sys::spawn_argv(
+        address(prog[0]), address(args[0]), 2, null,
+        sys::IO_INHERIT, ofd, sys::IO_INHERIT, address(slot[0]));
+    println(to_number(es));
+    let _ = sys::close_file(ofd);
+    println(wait_code(slot[0]));
+    println(to_number(sys::close_process(slot[0])));
+    let eb: byte[128];
+    let en: i32 = read_whole("@WORKDIR@/env_out.txt", address(eb[0]), 128);
+    dump_bytes(address(eb[0]), en);
+}
+
+// H. stdin 重定向：父打开文件作为子进程 std_in，子进程统计字节数与字节和
+unsafe function section_h(): void {
+    println(write_text_file("@WORKDIR@/stdin.txt", "in-data"));
+    let prog: char[1024];
+    let _ = cstr_put("@CHILD@", address(prog[0]), 1024);
+    let args: byte[64];
+    let ap: i32 = 0;
+    ap = blob_put(address(args[0]), ap, "stdin");
+    let op1: Result(i64, sys::SysError) = sys::open_file("@WORKDIR@/stdin_out.txt", sys::SysOpenMode::WRITE_CREATE);
+    let ofd: i64 = match op1 { Ok(h) => h, Err(e) => -1 - cast(i64, to_number(e)) };
+    let op2: Result(i64, sys::SysError) = sys::open_file("@WORKDIR@/stdin.txt", sys::SysOpenMode::READ);
+    let ifd: i64 = match op2 { Ok(h) => h, Err(e) => -1 - cast(i64, to_number(e)) };
+    let slot: i64[1];
+    slot[0] = 0;
+    let es: sys::SysError = sys::spawn_argv(
+        address(prog[0]), address(args[0]), 2, null,
+        ifd, ofd, sys::IO_INHERIT, address(slot[0]));
+    println(to_number(es));
+    let _ = sys::close_file(ofd);
+    let _ = sys::close_file(ifd);
+    println(wait_code(slot[0]));
+    println(to_number(sys::close_process(slot[0])));
+    let ob: byte[128];
+    let on: i32 = read_whole("@WORKDIR@/stdin_out.txt", address(ob[0]), 128);
+    dump_bytes(address(ob[0]), on);
+}
+
+// I. stdout 与 stderr 分别重定向到不同文件；IO_NULL 丢弃全部输出
+unsafe function section_i(): void {
+    let prog: char[1024];
+    let _ = cstr_put("@CHILD@", address(prog[0]), 1024);
+    let args: byte[64];
+    let ap: i32 = 0;
+    ap = blob_put(address(args[0]), ap, "both");
+    let op1: Result(i64, sys::SysError) = sys::open_file("@WORKDIR@/both_out.txt", sys::SysOpenMode::WRITE_CREATE);
+    let ofd: i64 = match op1 { Ok(h) => h, Err(e) => -1 - cast(i64, to_number(e)) };
+    let op2: Result(i64, sys::SysError) = sys::open_file("@WORKDIR@/both_err.txt", sys::SysOpenMode::WRITE_CREATE);
+    let efd: i64 = match op2 { Ok(h) => h, Err(e) => -1 - cast(i64, to_number(e)) };
+    let slot: i64[1];
+    slot[0] = 0;
+    let es: sys::SysError = sys::spawn_argv(
+        address(prog[0]), address(args[0]), 2, null,
+        sys::IO_INHERIT, ofd, efd, address(slot[0]));
+    println(to_number(es));
+    let _ = sys::close_file(ofd);
+    let _ = sys::close_file(efd);
+    println(wait_code(slot[0]));
+    println(to_number(sys::close_process(slot[0])));
+    let ob: byte[128];
+    let on: i32 = read_whole("@WORKDIR@/both_out.txt", address(ob[0]), 128);
+    dump_bytes(address(ob[0]), on);
+    let eb: byte[128];
+    let en: i32 = read_whole("@WORKDIR@/both_err.txt", address(eb[0]), 128);
+    dump_bytes(address(eb[0]), en);
+
+    // IO_NULL：三个流全部丢弃
+    let a2: byte[64];
+    let ap2: i32 = 0;
+    ap2 = blob_put(address(a2[0]), ap2, "echo");
+    ap2 = blob_put(address(a2[0]), ap2, "ignored");
+    let s2: i64[1];
+    s2[0] = 0;
+    let es2: sys::SysError = sys::spawn_argv(
+        address(prog[0]), address(a2[0]), 3, null,
+        sys::IO_NULL, sys::IO_NULL, sys::IO_NULL, address(s2[0]));
+    println(to_number(es2));
+    println(wait_code(s2[0]));
+    println(to_number(sys::close_process(s2[0])));
+}
+
+// J. cwd：指定工作目录生效；null 继承父进程工作目录
+unsafe function section_j(): void {
+    println(write_text_file("@WORKDIR@/std_sys_cwd_marker.txt", "m"));
+    let prog: char[1024];
+    let _ = cstr_put("@CHILD@", address(prog[0]), 1024);
+    let args: byte[64];
+    let ap: i32 = 0;
+    ap = blob_put(address(args[0]), ap, "cwdmark");
+    let cw: char[1024];
+    let _ = cstr_put("@WORKDIR@", address(cw[0]), 1024);
+
+    let op1: Result(i64, sys::SysError) = sys::open_file("@WORKDIR@/cwd1.txt", sys::SysOpenMode::WRITE_CREATE);
+    let ofd1: i64 = match op1 { Ok(h) => h, Err(e) => -1 - cast(i64, to_number(e)) };
+    let s1: i64[1];
+    s1[0] = 0;
+    let es1: sys::SysError = sys::spawn_argv(
+        address(prog[0]), address(args[0]), 2, address(cw[0]),
+        sys::IO_INHERIT, ofd1, sys::IO_INHERIT, address(s1[0]));
+    println(to_number(es1));
+    let _ = sys::close_file(ofd1);
+    println(wait_code(s1[0]));
+    println(to_number(sys::close_process(s1[0])));
+    let b1: byte[32];
+    let n1: i32 = read_whole("@WORKDIR@/cwd1.txt", address(b1[0]), 32);
+    dump_bytes(address(b1[0]), n1);
+
+    let op2: Result(i64, sys::SysError) = sys::open_file("@WORKDIR@/cwd2.txt", sys::SysOpenMode::WRITE_CREATE);
+    let ofd2: i64 = match op2 { Ok(h) => h, Err(e) => -1 - cast(i64, to_number(e)) };
+    let s2: i64[1];
+    s2[0] = 0;
+    let es2: sys::SysError = sys::spawn_argv(
+        address(prog[0]), address(args[0]), 2, null,
+        sys::IO_INHERIT, ofd2, sys::IO_INHERIT, address(s2[0]));
+    println(to_number(es2));
+    let _ = sys::close_file(ofd2);
+    println(wait_code(s2[0]));
+    println(to_number(sys::close_process(s2[0])));
+    let b2: byte[32];
+    let n2: i32 = read_whole("@WORKDIR@/cwd2.txt", address(b2[0]), 32);
+    dump_bytes(address(b2[0]), n2);
+}
+
+// K. 入口参数校验错误路径（不触达平台）
+unsafe function section_k(): void {
+    let prog: char[1024];
+    let _ = cstr_put("@CHILD@", address(prog[0]), 1024);
+    let slot: i64[1];
+    slot[0] = 0;
+
+    // 空 prog
+    println(to_number(sys::spawn_argv(null, null, 1, null, sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, address(slot[0]))));
+    // 空 out_proc
+    println(to_number(sys::spawn_argv(address(prog[0]), null, 1, null, sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, null)));
+    // argc < 1
+    println(to_number(sys::spawn_argv(address(prog[0]), null, 0, null, sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, address(slot[0]))));
+    // argc > 1 但 args 为空
+    println(to_number(sys::spawn_argv(address(prog[0]), null, 2, null, sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, address(slot[0]))));
+    // argc 超过 64
+    let a: byte[8];
+    a[0] = cast(byte, 0);
+    println(to_number(sys::spawn_argv(address(prog[0]), address(a[0]), 65, null, sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, address(slot[0]))));
+    // 非法流策略哨兵
+    println(to_number(sys::spawn_argv(address(prog[0]), null, 1, null, -7, sys::IO_INHERIT, sys::IO_INHERIT, address(slot[0]))));
+
+    // 非法 UTF-8：prog / cwd / args 条目
+    let badp: byte[4];
+    badp[0] = cast(byte, 255);
+    badp[1] = cast(byte, 254);
+    badp[2] = cast(byte, 0);
+    badp[3] = cast(byte, 0);
+    println(to_number(sys::spawn_argv(address(badp[0]), null, 1, null, sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, address(slot[0]))));
+    println(to_number(sys::spawn_argv(address(prog[0]), null, 1, address(badp[0]), sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, address(slot[0]))));
+    let bada: byte[4];
+    bada[0] = cast(byte, 255);
+    bada[1] = cast(byte, 0);
+    bada[2] = cast(byte, 0);
+    bada[3] = cast(byte, 0);
+    println(to_number(sys::spawn_argv(address(prog[0]), address(bada[0]), 2, null, sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, address(slot[0]))));
+
+    // spawn_shell：非法 UTF-8 command / 空 out_proc / 非法 UTF-8 cwd
+    let bads: String = str_slice("你好", 1, 4);
+    println(to_number(sys::spawn_shell(bads, "", sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, address(slot[0]))));
+    println(to_number(sys::spawn_shell("echo hi", "", sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, null)));
+    println(to_number(sys::spawn_shell("echo hi", bads, sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, address(slot[0]))));
+}
+
+// L. std_handle(OUT) 直接写原始字节
+unsafe function section_l(): void {
+    let h: i64 = sys::std_handle(sys::StdStream::OUT);
+    let s: String = "std-handle\n";
+    let n: i32 = str_len(s);
+    let b: char[32];
+    let i: i32 = 0;
+    while (i < n) {
+        b[i] = cast(byte, str_byte_at(s, i));
+        i = i + 1;
+    }
+    let r: Result(i64, sys::SysError) = sys::write_file(h, address(b[0]), n);
+    let w: i64 = match r { Ok(v) => v, Err(e) => -1 };
+    if (w == 11) { println(1); } else { println(0); }
+}
+
+function main(): int {
+    unsafe {
+        section_a();
+        section_b();
+        section_c();
+        section_d();
+        section_e();
+        section_f();
+        section_g();
+        section_h();
+        section_i();
+        section_j();
+        section_k();
+        section_l();
+    }
+    return 0;
+}

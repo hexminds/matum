@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.66
+version: 0.67
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
@@ -292,7 +292,7 @@ matumc [options] <input.mtm>
 | 三层裁剪（ADR-0030） | 标准库分 `core`（无堆无 OS，8086-rom/x64-freestanding 可复用）/ `alloc`（显式分配器容器，`Allocator` 显式参数）/ `std`（OS 层宿主）三层；一律显式 `import`，无隐式注入；`src/lib/alloc.mtm` 为 `alloc` 层落地（`module alloc;`，导出 `Result(T,E)` 别名、`Allocator` trait、`Arena`/`ArenaState` 参考实现与 `VecCore` 容器），按库名 `import "alloc"` 导入 |
 | 不可恢复错误入口（ADR-0051） | `panic(msg: String)` 是编译器内建而非库函数：不属三层标准库、不经 `import`、不隐式注入符号；hosted 默认行为由编译器内联发射，freestanding 的终止行为由用户 `#[panic_handler]` 提供（§2、§3、§6） |
 
-### OS 原语层 `std.sys` 契约（ADR-0055，S1（上）已落地，TC-0211）
+### OS 原语层 `std.sys` 契约（ADR-0055，S1（上）/（下）已落地，TC-0211 / TC-0212）
 
 | 项 | 约定 |
 | --- | --- |
@@ -301,7 +301,11 @@ matumc [options] <input.mtm>
 | 原语域 | 进程参数、环境变量、文件打开/读/写/关闭、文件元数据/删除/移动/复制、目录创建/删除/枚举、管道、进程创建/等待/退出码/终止、标准句柄、时间与睡眠、进程退出、统一错误枚举（至少 `NotFound`/`AlreadyExists`/`PermissionDenied`/`NotEmpty`/`InvalidArgument`/`InvalidEncoding`/`Other`） |
 | 文本编码 | 上层唯一表示 UTF-8（`ADR-0008`）；Linux/macOS 字节透传（macOS 不做 NFC/NFD 归一）；Windows 仅在 `sys_win` 内做严格 `UTF-8 ↔ UTF-16LE`（`MultiByteToWideChar`/`WideCharToMultiByte` + `MB_ERR_INVALID_CHARS`/`WC_ERR_INVALID_CHARS`，拒绝非法序列与孤立代理项，不静默替换）；进程创建按 `argv` 数组定义，不再经 `/bin/sh -c` 隐式解释 |
 | 错误模型 | 平台错误码/errno 映射为统一错误枚举；不向调用方暴露 Win32 错误码数值与 errno 数值 |
-| 过渡态（P-04） | S1（上）已落地（TC-0211）：`__syscall6` 内建（§2）、`src/lib/sys.mtm` 的 `SysError`/`SysOpenMode` 与文件/目录/环境/时间域原语（`env_get`/`env_set`/`open_file`/`read_file`/`write_file`/`close_file`/`path_exists`/`path_remove`/`dir_create`/`dir_remove`/`path_rename`/`time_ms`/`sleep_ms`）、三平台实现 `sys_win.mtm`/`sys_linux.mtm`/`sys_darwin.mtm` 与 `platform_sys_file()` 的 C11 预置库 / L2 导入解析接入，以及 `tests/std_sys` 探针。**其余归属**：S1 下段（目录枚举、管道、进程创建/等待/退出码/终止、元数据/复制）另开卡；旧 Win32 垫片保留给尚未迁移的调用方；`compiler/src/` 迁移属 S2，POSIX trailer 垫片移除与 L2 固定点一次性重算属 S3，Windows `*A→*W` 全量切换与实机验证属 S4；进度以 `plan/status.md` 与任务卡为准。C11 预置库仅在 hosted 目标（非 `--target=8086-rom`）加载 `platform_sys_file()`（`--target=x64-freestanding` 本就不合并预置库） |
+| 进程参数与退出（S1（下），TC-0212） | `arg_count()`（含 argv[0]；平台不可用返回 0）、`arg_get(index, out_buf, cap)`（不写 NUL；`index<0`/`cap<0`/`out_buf==null`/缓冲不足/越界 `InvalidArgument`，取回字节非严格 RFC 3629 UTF-8 `InvalidEncoding`）、`process_exit(code)`（立即终止，不返回）、`enum StdStream { IN = 0, OUT = 1, ERR = 2 }` + `std_handle(stream)`（POSIX 返回 fd 0/1/2，Windows 走 `GetStdHandle`；枚举非法或取句柄失败返回 `-1`）。平台实现：Darwin libSystem `__NSGetArgc`/`__NSGetArgv`（`char***` 经 `pointer(i64)` 双级解引用）、`_exit`；Linux `/proc/self/cmdline`（文件内 `char[8192]` 缓存）与 `SYS_EXIT`；Windows `GetCommandLineW` 按 MSVCRT 引号/反斜杠规则解析、`WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS)` 严格转码、`ExitProcess` |
+| 管道与进程创建（S1（下），TC-0212） | `pipe_create(fds: pointer(i64))` 写 `fds[0]`=读端、`fds[1]`=写端（`fds==null` → `InvalidArgument`）；Darwin 走 libSystem `_pipe`（裸 `pipe` 系统调用双寄存器返回不写用户缓冲，见 BUG-101），Linux `pipe2(fds, 0)`，Windows `CreatePipe` + `SetHandleInformation(HANDLE_FLAG_INHERIT)`，`open_file` 的 `CreateFileW` 用可继承 `SECURITY_ATTRIBUTES` 使句柄可被继承。`spawn_argv(prog, args, argc, cwd, std_in, std_out, std_err, out_proc)` 为 **argv 数组语义**（`args` 是 `argc-1` 个 NUL 结尾 UTF-8 参数顺序拼接的 blob，`argc>1` 时不可为 null；不隐式经 `/bin/sh -c`）；`spawn_shell(command, cwd, ...)` 为**显式 shell 语义**（POSIX `/bin/sh -c`，Windows `cmd.exe /d /s /c`；`command` 与 `cwd` 为 UTF-8 `String`，`cwd` 空串表示继承）。标准流目标：`IO_INHERIT = -1` 继承、`IO_NULL = -2` 重定向至空设备、`>= 0` 为具体句柄（POSIX fd / Windows HANDLE）；进程标识公共面统一 `i64`（POSIX pid / Windows 进程 HANDLE） |
+| 进程同步与收口（S1（下），TC-0212） | `wait_process(proc, out_code)` 阻塞等待并写退出码（POSIX `waitpid`/`wait4`，EINTR 重试；正常退出 `(status>>8)&0xff`，被信号终止 `128+signo`；Windows `WaitForSingleObject(INFINITE)` + `GetExitCodeProcess` 原值）；`terminate_process(proc)`（POSIX `SIGKILL`，Windows `TerminateProcess`）；`close_process(proc)`（POSIX 空操作，Windows `CloseHandle`）；`proc<=0`/`out_code==null` → `InvalidArgument` |
+| S1（下）入口校验与平台差异（TC-0212） | `sys.mtm` 统一校验并在平台调用前返回：`out_proc`/`prog` 非 null、`argc` 1..64、`argc>1` 时 `args` 非 null、标准流目标为 `IO_INHERIT`/`IO_NULL`/`>=0`、`prog`/`cwd` 及各参数条目不超过 4095 字节且严格 UTF-8（越界 `InvalidArgument`、非法 UTF-8 `InvalidEncoding`）；`spawn_shell` 的 `command`/`cwd` 按 `< 4096` 字节 `String` 校验。**POSIX 与 Windows 差异**：POSIX 的 exec 失败发生在子进程，`spawn_*` 返回成功、子进程以 127 退出（父进程需经 `wait_process` 观察）；Windows `CreateProcessW` 失败在父进程直接返回映射后的 `SysError`（`NotFound`/`PermissionDenied`/`InvalidArgument` 等）。**Darwin 偏离（ADR-0055 决策 2）**：本机 macOS 11.7 libSystem 不提供 `posix_spawn_file_actions_addchdir_np`/`posix_spawnattr_setchdir_np`，无法在 `posix_spawn` 下表达 `cwd`，Darwin 统一改用 libSystem `_fork` + `_execvp`（`cwd` 走 `_chdir`，环境经 `_execvp` 继承），与 Linux `fork` + `execve`（`envp` 为 `/proc/self/environ` 与进程内 `__lx_env_*` 覆写表合并；`prog` 不含 `/` 时按 `PATH`（优先覆写表）逐目录 `access(X_OK)` 试探并回退 `/bin`、`/usr/bin`）保持同一语义 |
+| 过渡态（P-04） | S1（上）已落地（TC-0211）：`__syscall6` 内建（§2）、`src/lib/sys.mtm` 的 `SysError`/`SysOpenMode` 与文件/目录/环境/时间域原语（`env_get`/`env_set`/`open_file`/`read_file`/`write_file`/`close_file`/`path_exists`/`path_remove`/`dir_create`/`dir_remove`/`path_rename`/`time_ms`/`sleep_ms`）、三平台实现 `sys_win.mtm`/`sys_linux.mtm`/`sys_darwin.mtm` 与 `platform_sys_file()` 的 C11 预置库 / L2 导入解析接入，以及 `tests/std_sys` 探针；S1（下）已落地（TC-0212）：进程参数/退出/标准句柄/管道/`spawn_argv`/`spawn_shell`/`wait_process`/`terminate_process`/`close_process` 与 `IO_INHERIT`/`IO_NULL` 哨兵，`tests/std_sys` 12 用例（含固定 argv 运行与子进程夹具）。**其余归属**：S1 余下文件系统域（目录枚举、元数据/复制）另开卡；旧 Win32 垫片保留给尚未迁移的调用方；`compiler/src/` 迁移属 S2，POSIX trailer 垫片移除与 L2 固定点一次性重算属 S3，Windows `*A→*W` 全量切换与实机验证属 S4；进度以 `plan/status.md` 与任务卡为准。C11 预置库仅在 hosted 目标（非 `--target=8086-rom`）加载 `platform_sys_file()`（`--target=x64-freestanding` 本就不合并预置库） |
 
 ## 9. 测试契约
 

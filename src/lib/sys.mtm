@@ -268,6 +268,21 @@ export enum SysOpenMode {
     READ_WRITE = 3
 }
 
+// 标准流枚举（与平台句柄无关的公共标识）。
+export enum StdStream {
+    IN = 0,
+    OUT = 1,
+    ERR = 2
+}
+
+// 标准流重定向策略哨兵（仅公共 API 语义，不是平台常量）：
+// IO_INHERIT 继承父进程对应标准流；IO_NULL 重定向到空设备；>= 0 为具体句柄。
+export let IO_INHERIT: i64 = -1;
+export let IO_NULL: i64 = -2;
+
+// 进程参数上限：argc 含 argv[0]，最多 64 项（平台侧 argv 槽位 64 + 结尾 null）。
+// 单个 prog / 参数字符串 UTF-8 上限 4095 字节（NUL 结尾缓冲 4096）。
+
 // 平台实现（sys_win.mtm / sys_linux.mtm / sys_darwin.mtm 由平台层按目标选择）
 function __sys_file_open(path: pointer(byte), mode: i32): i64;
 function __sys_file_read(fd: i64, buf: pointer(byte), cap: i32): i64;
@@ -282,6 +297,16 @@ function __sys_env_get(name: pointer(byte), out_buf: pointer(byte), cap: i32): i
 function __sys_env_set(name: pointer(byte), value: pointer(byte)): i64;
 function __sys_time_ms(): i64;
 function __sys_sleep_ms(ms: i32): i64;
+function __sys_arg_count(): i64;
+function __sys_arg_get(index: i32, out_buf: pointer(byte), cap: i32): i64;
+function __sys_process_exit(code: i32): i64;
+function __sys_stdio_handle(stream: i32): i64;
+function __sys_pipe_create(fds: pointer(i64)): i64;
+function __sys_spawn(prog: pointer(byte), args: pointer(byte), argc: i32, cwd: pointer(byte), std_in: i64, std_out: i64, std_err: i64, out_proc: pointer(i64)): i64;
+function __sys_spawn_shell(command: pointer(byte), cwd: pointer(byte), std_in: i64, std_out: i64, std_err: i64, out_proc: pointer(i64)): i64;
+function __sys_wait(proc: i64, out_code: pointer(i32)): i64;
+function __sys_terminate(proc: i64): i64;
+function __sys_close_process(proc: i64): i64;
 
 function __err_from_raw(raw: i64): SysError {
     let code: i64 = -raw - 1;
@@ -497,6 +522,202 @@ export function time_ms(): i64 {
 export function sleep_ms(ms: i32): SysError {
     if (ms < 0) { return SysError::INVALID_ARGUMENT; }
     let raw: i64 = __sys_sleep_ms(ms);
+    if (raw < 0) { return __err_from_raw(raw); }
+    return SysError::OK;
+}
+
+// ---------------------------------------------------------------------
+// ADR-0055 S1（下）：进程与标准流域原语
+// ---------------------------------------------------------------------
+
+// 严格 RFC 3629 UTF-8 校验（字节缓冲版本；规则同上方 String 版本）。
+unsafe function __utf8_valid_buf(p: pointer(byte), n: i32): i32 {
+    let i: i32 = 0;
+    while (i < n) {
+        let b0: i32 = cast(i32, dereference(p + i));
+        if (b0 <= 127) {
+            i = i + 1;
+            continue;
+        }
+        if (b0 >= 194 && b0 <= 223) {
+            if (i + 1 >= n) { return 0; }
+            let b1: i32 = cast(i32, dereference(p + i + 1));
+            if (b1 < 128 || b1 > 191) { return 0; }
+            i = i + 2;
+            continue;
+        }
+        if (b0 >= 224 && b0 <= 239) {
+            if (i + 2 >= n) { return 0; }
+            let b1: i32 = cast(i32, dereference(p + i + 1));
+            let b2: i32 = cast(i32, dereference(p + i + 2));
+            if (b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191) { return 0; }
+            if (b0 == 224 && b1 < 160) { return 0; }
+            if (b0 == 237 && b1 > 159) { return 0; }
+            i = i + 3;
+            continue;
+        }
+        if (b0 >= 240 && b0 <= 244) {
+            if (i + 3 >= n) { return 0; }
+            let b1: i32 = cast(i32, dereference(p + i + 1));
+            let b2: i32 = cast(i32, dereference(p + i + 2));
+            let b3: i32 = cast(i32, dereference(p + i + 3));
+            if (b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191) { return 0; }
+            if (b0 == 240 && b1 < 144) { return 0; }
+            if (b0 == 244 && b1 > 143) { return 0; }
+            i = i + 4;
+            continue;
+        }
+        return 0;
+    }
+    return 1;
+}
+
+// NUL 结尾字节串长度；超过 max 字节仍未遇 NUL 返回 -1。调用前 p 非 null。
+unsafe function __cstr_len(p: pointer(byte), max: i32): i32 {
+    let i: i32 = 0;
+    while (1) {
+        if (i > max) { return -1; }
+        if (cast(i32, dereference(p + i)) == 0) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// 标准流重定向目标合法性：IO_INHERIT / IO_NULL / 非负句柄。
+function __std_target_ok(v: i64): i32 {
+    if (v == IO_INHERIT || v == IO_NULL || v >= 0) { return 1; }
+    return 0;
+}
+
+// 返回进程参数个数（含 argv[0]）；平台不可用时返回 0。
+export function arg_count(): i32 {
+    let raw: i64 = __sys_arg_count();
+    if (raw < 0) { return 0; }
+    return cast(i32, raw);
+}
+
+// 取第 index 个进程参数到 out_buf（最多 cap 字节，不写 NUL）。
+// 成功返回 Ok(字节长度)；越界 / cap 为负 / 缓冲不足 / out_buf 为空 -> INVALID_ARGUMENT；
+// 参数不是严格 UTF-8 -> INVALID_ENCODING。
+export unsafe function arg_get(index: i32, out_buf: pointer(byte), cap: i32): Result(i64, SysError) {
+    if (index < 0 || cap < 0) { return Result::Err(SysError::INVALID_ARGUMENT); }
+    if (out_buf == null) { return Result::Err(SysError::INVALID_ARGUMENT); }
+    let raw: i64 = __sys_arg_get(index, out_buf, cap);
+    if (raw < 0) { return __err_result(raw); }
+    if (raw > cast(i64, cap)) { return Result::Err(SysError::INVALID_ARGUMENT); }
+    if (__utf8_valid_buf(out_buf, cast(i32, raw)) == 0) {
+        return Result::Err(SysError::INVALID_ENCODING);
+    }
+    return Result::Ok(raw);
+}
+
+// 立即终止当前进程，不返回。code 为进程退出码（平台按各自规则截取/映射）。
+export function process_exit(code: i32): void {
+    let _ = __sys_process_exit(code);
+}
+
+// 标准流对应的原生句柄（POSIX 为 fd 0/1/2；Windows 为 GetStdHandle 结果）；
+// 枚举非法或平台取句柄失败返回 -1。
+export function std_handle(stream: StdStream): i64 {
+    let s: i32 = to_number(stream);
+    if (s < 0 || s > 2) { return -1; }
+    return __sys_stdio_handle(s);
+}
+
+// 创建匿名管道：fds[0] 读端、fds[1] 写端（句柄可被 spawn_* 重定向继承）。
+export unsafe function pipe_create(fds: pointer(i64)): SysError {
+    if (fds == null) { return SysError::INVALID_ARGUMENT; }
+    let raw: i64 = __sys_pipe_create(fds);
+    if (raw < 0) { return __err_from_raw(raw); }
+    return SysError::OK;
+}
+
+// 进程创建（argv 数组语义，不经 shell 包装）：
+//   prog     NUL 结尾 UTF-8 可执行路径/程序名（最大 4095 字节）
+//   args     argc-1 个 NUL 结尾 UTF-8 参数依次拼接的 blob（argc==1 时可为 null）
+//   argc     含 argv[0]（即子进程 argv[0] 为 prog）；1..64
+//   cwd      NUL 结尾 UTF-8 工作目录；null 继承当前目录
+//   标准流    IO_INHERIT / IO_NULL / 具体句柄
+//   out_proc 成功时写入子进程标识（POSIX 为 pid、Windows 为进程句柄）
+// 注：POSIX 下 prog 不存在时 spawn 返回 OK，子进程 exec 失败以 127 退出；
+//     Windows 下 CreateProcessW 失败直接返回 NOT_FOUND 等映射错误。
+export unsafe function spawn_argv(prog: pointer(byte), args: pointer(byte), argc: i32, cwd: pointer(byte), std_in: i64, std_out: i64, std_err: i64, out_proc: pointer(i64)): SysError {
+    if (out_proc == null || prog == null) { return SysError::INVALID_ARGUMENT; }
+    if (argc < 1 || argc > 64) { return SysError::INVALID_ARGUMENT; }
+    if (argc > 1 && args == null) { return SysError::INVALID_ARGUMENT; }
+    if (__std_target_ok(std_in) == 0 || __std_target_ok(std_out) == 0 || __std_target_ok(std_err) == 0) {
+        return SysError::INVALID_ARGUMENT;
+    }
+    let plen: i32 = __cstr_len(prog, 4095);
+    if (plen < 0) { return SysError::INVALID_ARGUMENT; }
+    if (__utf8_valid_buf(prog, plen) == 0) { return SysError::INVALID_ENCODING; }
+    if (cwd != null) {
+        let clen: i32 = __cstr_len(cwd, 4095);
+        if (clen < 0) { return SysError::INVALID_ARGUMENT; }
+        if (__utf8_valid_buf(cwd, clen) == 0) { return SysError::INVALID_ENCODING; }
+    }
+    if (argc > 1) {
+        let pos: i32 = 0;
+        let k: i32 = 1;
+        while (k < argc) {
+            let alen: i32 = __cstr_len(args + pos, 4095);
+            if (alen < 0) { return SysError::INVALID_ARGUMENT; }
+            if (__utf8_valid_buf(args + pos, alen) == 0) { return SysError::INVALID_ENCODING; }
+            pos = pos + alen + 1;
+            k = k + 1;
+        }
+    }
+    let raw: i64 = __sys_spawn(prog, args, argc, cwd, std_in, std_out, std_err, out_proc);
+    if (raw < 0) { return __err_from_raw(raw); }
+    return SysError::OK;
+}
+
+// 进程创建（显式 shell 语义）：POSIX `/bin/sh -c command`，Windows
+// `cmd.exe /d /s /c command`。command 与 cwd 为 UTF-8 String（各 < 4096 字节）；
+// cwd 空串表示继承当前目录。
+export unsafe function spawn_shell(command: String, cwd: String, std_in: i64, std_out: i64, std_err: i64, out_proc: pointer(i64)): SysError {
+    if (out_proc == null) { return SysError::INVALID_ARGUMENT; }
+    if (__std_target_ok(std_in) == 0 || __std_target_ok(std_out) == 0 || __std_target_ok(std_err) == 0) {
+        return SysError::INVALID_ARGUMENT;
+    }
+    let cbuf: char[4096];
+    let pe: SysError = __prep_text(command, address(cbuf[0]), 4096);
+    if (pe != SysError::OK) { return pe; }
+    let wbuf: char[4096];
+    let cptr: pointer(byte) = null;
+    if (str_len(cwd) > 0) {
+        pe = __prep_text(cwd, address(wbuf[0]), 4096);
+        if (pe != SysError::OK) { return pe; }
+        cptr = address(wbuf[0]);
+    }
+    let raw: i64 = __sys_spawn_shell(address(cbuf[0]), cptr, std_in, std_out, std_err, out_proc);
+    if (raw < 0) { return __err_from_raw(raw); }
+    return SysError::OK;
+}
+
+// 阻塞等待子进程结束并写入退出码（out_code 非空）：
+// POSIX 正常退出为 exit code（0..255），被信号终止为 128+信号；
+// Windows 为 GetExitCodeProcess 原值。
+export unsafe function wait_process(proc: i64, out_code: pointer(i32)): SysError {
+    if (out_code == null) { return SysError::INVALID_ARGUMENT; }
+    if (proc <= 0) { return SysError::INVALID_ARGUMENT; }
+    let raw: i64 = __sys_wait(proc, out_code);
+    if (raw < 0) { return __err_from_raw(raw); }
+    return SysError::OK;
+}
+
+// 强制终止子进程（POSIX SIGKILL；Windows TerminateProcess）。
+export function terminate_process(proc: i64): SysError {
+    if (proc <= 0) { return SysError::INVALID_ARGUMENT; }
+    let raw: i64 = __sys_terminate(proc);
+    if (raw < 0) { return __err_from_raw(raw); }
+    return SysError::OK;
+}
+
+// 释放进程标识资源（POSIX 空操作；Windows CloseHandle）。
+export function close_process(proc: i64): SysError {
+    if (proc <= 0) { return SysError::INVALID_ARGUMENT; }
+    let raw: i64 = __sys_close_process(proc);
     if (raw < 0) { return __err_from_raw(raw); }
     return SysError::OK;
 }

@@ -1,0 +1,70 @@
+// 进程参数原语夹具（TC-0212）：由 test.py 以固定 argv 运行：
+//   [<exe>, "你好", "a b", "q\"uote", "back\\slash"]
+// 逐字节断言 arg_count / arg_get，并覆盖越界、缓冲不足、空指针、负容量路径。
+import "sys";
+
+function rcode_present(r: Result(i64, sys::SysError)): i64 {
+    return match r {
+        Ok(v) => v,
+        Err(e) => -1 - cast(i64, to_number(e))
+    };
+}
+
+unsafe function main_body(): void {
+    // 1. argc 含 argv[0]：本用例传 4 个参数 -> 5
+    println(sys::arg_count());
+
+    // 2. argv[0]：长度 > 0，且两次读取结果逐字节一致
+    let b0: byte[2048];
+    let b0b: byte[2048];
+    let l0: i64 = rcode_present(sys::arg_get(0, address(b0[0]), 2048));
+    if (l0 > 0) { println(1); } else { println(0); }
+    let l0b: i64 = rcode_present(sys::arg_get(0, address(b0b[0]), 2048));
+    let eq: i32 = 1;
+    if (l0 != l0b) {
+        eq = 0;
+    } elseif (l0 > 0) {
+        let i: i32 = 0;
+        while (i < cast(i32, l0)) {
+            if (b0[i] != b0b[i]) { eq = 0; }
+            i = i + 1;
+        }
+    }
+    println(eq);
+
+    // 3. 参数 1..4：UTF-8（中文）、空格、引号、反斜杠逐字节断言
+    let idx: i32 = 1;
+    while (idx <= 4) {
+        let ab: byte[256];
+        let l: i64 = rcode_present(sys::arg_get(idx, address(ab[0]), 256));
+        println(cast(i32, l));
+        if (l > 0) {
+            let k: i32 = 0;
+            while (k < cast(i32, l)) {
+                println(cast(i32, ab[k]));
+                k = k + 1;
+            }
+        }
+        idx = idx + 1;
+    }
+
+    // 4. 错误路径
+    let eb: byte[64];
+    // 越界 / 负下标 -> INVALID_ARGUMENT = -1 - 5 = -6
+    println(rcode_present(sys::arg_get(5, address(eb[0]), 64)));
+    println(rcode_present(sys::arg_get(-1, address(eb[0]), 64)));
+    // 缓冲不足 / 零容量 -> INVALID_ARGUMENT；恰好等于长度 -> Ok(6)
+    println(rcode_present(sys::arg_get(1, address(eb[0]), 5)));
+    println(rcode_present(sys::arg_get(1, address(eb[0]), 0)));
+    println(rcode_present(sys::arg_get(1, address(eb[0]), 6)));
+    // 空输出缓冲 / 负容量 -> INVALID_ARGUMENT
+    println(rcode_present(sys::arg_get(1, null, 64)));
+    println(rcode_present(sys::arg_get(1, address(eb[0]), -1)));
+}
+
+function main(): int {
+    unsafe {
+        main_body();
+    }
+    return 0;
+}

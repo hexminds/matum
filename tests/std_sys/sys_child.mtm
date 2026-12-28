@@ -1,0 +1,184 @@
+// 辅助子进程夹具（TC-0212）：按 argv 模式运行，由 sys_proc_args / 父夹具派生。
+// 模式：
+//   echo <args...>  逐个参数原样写 stdout（每个后跟 LF）
+//   exit N          以退出码 N 返回
+//   sleep MS        睡眠 MS 毫秒后返回 0
+//   env             打印环境变量 MATUM_STD_SYS_CHILD 的原始字节 + LF（缺失写 missing+LF）
+//   cwdmark         打印当前工作目录下 std_sys_cwd_marker.txt 是否存在（1/0）
+//   stdin           读 stdin 直到 EOF，打印字节数与字节和（各一行）
+//   both            分别往 stdout 写 child-out、stderr 写 child-err（各带 LF）
+import "sys";
+
+unsafe function buf_is(buf: pointer(byte), len: i32, lit: String): i32 {
+    let n: i32 = str_len(lit);
+    if (n != len) { return 0; }
+    let i: i32 = 0;
+    while (i < n) {
+        if (cast(i32, dereference(buf + i)) != str_byte_at(lit, i)) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+unsafe function arg_into(index: i32, buf: pointer(byte), cap: i32): i32 {
+    let r: Result(i64, sys::SysError) = sys::arg_get(index, buf, cap);
+    return match r {
+        Ok(v) => cast(i32, v),
+        Err(e) => -1 - cast(i32, to_number(e))
+    };
+}
+
+unsafe function write_all(h: i64, buf: pointer(byte), len: i32): i32 {
+    let off: i32 = 0;
+    while (off < len) {
+        let r: Result(i64, sys::SysError) = sys::write_file(h, buf + off, len - off);
+        let n: i64 = match r { Ok(v) => v, Err(e) => -1 };
+        if (n <= 0) { return -1; }
+        off = off + cast(i32, n);
+    }
+    return 0;
+}
+
+unsafe function write_str(h: i64, s: String): i32 {
+    let n: i32 = str_len(s);
+    let b: char[256];
+    if (n >= 256) { return -1; }
+    let i: i32 = 0;
+    while (i < n) {
+        b[i] = cast(byte, str_byte_at(s, i));
+        i = i + 1;
+    }
+    return write_all(h, address(b[0]), n);
+}
+
+// 以原始 ASCII 数字 + 单个 LF 写入句柄（不经 println，避免不同前端换行字节差异）。
+unsafe function write_int_line(h: i64, v: i32): void {
+    let b: byte[16];
+    let x: i32 = v;
+    let n: i32 = 0;
+    if (x == 0) {
+        b[0] = cast(byte, 48);
+        n = 1;
+    }
+    while (x > 0) {
+        b[n] = cast(byte, 48 + (x % 10));
+        n = n + 1;
+        x = x / 10;
+    }
+    let k: i32 = n - 1;
+    while (k >= 0) {
+        let _ = write_all(h, address(b[k]), 1);
+        k = k - 1;
+    }
+    let _ = write_str(h, "\n");
+}
+
+unsafe function parse_dec(buf: pointer(byte), len: i32): i32 {
+    let v: i32 = 0;
+    let i: i32 = 0;
+    while (i < len) {
+        let c: i32 = cast(i32, dereference(buf + i));
+        if (c >= 48 && c <= 57) { v = v * 10 + (c - 48); }
+        i = i + 1;
+    }
+    return v;
+}
+
+function main(): int {
+    unsafe {
+        let nargs: i32 = sys::arg_count();
+        if (nargs < 2) { return 91; }
+        let mb: byte[64];
+        let mlen: i32 = arg_into(1, address(mb[0]), 64);
+        if (mlen < 0) { return 92; }
+        let hout: i64 = sys::std_handle(sys::StdStream::OUT);
+
+        if (buf_is(address(mb[0]), mlen, "echo") != 0) {
+            let k: i32 = 2;
+            while (k < nargs) {
+                let ab: byte[1024];
+                let al: i32 = arg_into(k, address(ab[0]), 1024);
+                if (al < 0) { return 93; }
+                let _ = write_all(hout, address(ab[0]), al);
+                let _ = write_str(hout, "\n");
+                k = k + 1;
+            }
+            return 0;
+        }
+
+        if (buf_is(address(mb[0]), mlen, "exit") != 0) {
+            let ab: byte[32];
+            let al: i32 = arg_into(2, address(ab[0]), 32);
+            if (al < 0) { return 94; }
+            return parse_dec(address(ab[0]), al);
+        }
+
+        if (buf_is(address(mb[0]), mlen, "sleep") != 0) {
+            let ab: byte[32];
+            let al: i32 = arg_into(2, address(ab[0]), 32);
+            if (al < 0) { return 95; }
+            let ms: i32 = parse_dec(address(ab[0]), al);
+            let _ = sys::sleep_ms(ms);
+            return 0;
+        }
+
+        if (buf_is(address(mb[0]), mlen, "env") != 0) {
+            let eb: byte[256];
+            let r: Result(i64, sys::SysError) = sys::env_get("MATUM_STD_SYS_CHILD", address(eb[0]), 256);
+            let n: i64 = match r { Ok(v) => v, Err(e) => -1 };
+            if (n < 0) {
+                let _ = write_str(hout, "missing\n");
+                return 0;
+            }
+            let _ = write_all(hout, address(eb[0]), cast(i32, n));
+            let _ = write_str(hout, "\n");
+            return 0;
+        }
+
+        if (buf_is(address(mb[0]), mlen, "cwdmark") != 0) {
+            let r: Result(i64, sys::SysError) = sys::path_exists("std_sys_cwd_marker.txt");
+            let v: i64 = match r { Ok(x) => x, Err(e) => -1 };
+            if (v < 0) {
+                let _ = write_str(hout, "-1\n");
+            } else {
+                write_int_line(hout, cast(i32, v));
+            }
+            return 0;
+        }
+
+        if (buf_is(address(mb[0]), mlen, "stdin") != 0) {
+            let hin: i64 = sys::std_handle(sys::StdStream::IN);
+            let ib: byte[256];
+            let total: i32 = 0;
+            let done: i32 = 0;
+            while (done == 0) {
+                let rr: Result(i64, sys::SysError) = sys::read_file(hin, address(ib[0]) + total, 256 - total);
+                let n: i64 = match rr { Ok(v) => v, Err(e) => -1 };
+                if (n <= 0) {
+                    done = 1;
+                } else {
+                    total = total + cast(i32, n);
+                    if (total >= 256) { done = 1; }
+                }
+            }
+            let sum: i32 = 0;
+            let k: i32 = 0;
+            while (k < total) {
+                sum = sum + cast(i32, ib[k]);
+                k = k + 1;
+            }
+            write_int_line(hout, total);
+            write_int_line(hout, sum);
+            return 0;
+        }
+
+        if (buf_is(address(mb[0]), mlen, "both") != 0) {
+            let herr: i64 = sys::std_handle(sys::StdStream::ERR);
+            let _ = write_str(hout, "child-out\n");
+            let _ = write_str(herr, "child-err\n");
+            return 0;
+        }
+
+        return 96;
+    }
+}

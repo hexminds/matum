@@ -5,8 +5,8 @@
 //   5 INVALID_ARGUMENT, 6 INVALID_ENCODING, 7 IO, 8 OTHER
 // 全部文本参数为已校验的 NUL 结尾 UTF-8 字节串（由 sys.mtm 准备）。
 // 注意：本后端与 C11 Linux 后端均为零 libc 静态链接，故环境变量读取走
-// /proc/self/environ；env_set 使用进程内固定槽覆盖表（S1 尚无子进程创建，
-// 与 Darwin/Windows 的进程内 get/set 往返语义一致）。
+// /proc/self/environ；env_set 使用进程内固定槽覆盖表，进程创建时与
+// /proc/self/environ 合并生成子进程 envp（见 __lx_build_envp）。
 
 module std.sys_linux;
 
@@ -19,11 +19,19 @@ let SYS_OPEN: i64 = 2;
 let SYS_CLOSE: i64 = 3;
 let SYS_ACCESS: i64 = 21;
 let SYS_NANOSLEEP: i64 = 35;
+let SYS_DUP2: i64 = 33;
+let SYS_FORK: i64 = 57;
+let SYS_EXECVE: i64 = 59;
+let SYS_EXIT: i64 = 60;
+let SYS_WAIT4: i64 = 61;
+let SYS_KILL: i64 = 62;
+let SYS_CHDIR: i64 = 80;
 let SYS_RENAME: i64 = 82;
 let SYS_MKDIR: i64 = 83;
 let SYS_RMDIR: i64 = 84;
 let SYS_UNLINK: i64 = 87;
 let SYS_GETTIMEOFDAY: i64 = 96;
+let SYS_PIPE2: i64 = 293;
 
 // 进程内环境变量覆盖表（8 槽：name 256B/槽、value 1024B/槽，槽 0 字节为 0 表示空槽）
 let __lx_env_names: char[2048];
@@ -31,6 +39,7 @@ let __lx_env_vals: char[8192];
 
 unsafe function __l_err(e: i64): i64 {
     if (e == 2) { return -2; }               // ENOENT -> NOT_FOUND
+    if (e == 3) { return -2; }               // ESRCH -> NOT_FOUND
     if (e == 17) { return -3; }              // EEXIST -> ALREADY_EXISTS
     if (e == 39) { return -5; }              // ENOTEMPTY -> NOT_EMPTY
     if (e == 13 || e == 1) { return -4; }    // EACCES/EPERM -> PERMISSION_DENIED
@@ -184,19 +193,19 @@ unsafe function __sys_env_get(name: pointer(byte), out_buf: pointer(byte), cap: 
         while (pos + elen < total && dereference(entry + elen) != 0) { elen = elen + 1; }
         // 比较 name 与 '='
         let k: i64 = 0;
-        let match: i32 = 1;
+        let is_match: i32 = 1;
         while (1) {
             let nb: i32 = cast(i32, dereference(name + k));
             let eb: i32 = 0;
             if (k < elen) { eb = cast(i32, dereference(entry + k)); }
             if (nb == 0) {
-                if (k >= elen || eb != 61) { match = 0; }
+                if (k >= elen || eb != 61) { is_match = 0; }
                 break;
             }
-            if (nb != eb) { match = 0; break; }
+            if (nb != eb) { is_match = 0; break; }
             k = k + 1;
         }
-        if (match == 1) {
+        if (is_match == 1) {
             let vstart: i64 = k + 1;
             let vlen: i64 = elen - vstart;
             if (vlen > cast(i64, cap)) { return -6; }
@@ -262,4 +271,542 @@ unsafe function __sys_sleep_ms(ms: i32): i64 {
     let raw: i64 = __syscall6(SYS_NANOSLEEP, cast(i64, address(ts[0])), 0, 0, 0, 0, 0);
     if (raw < 0) { return __l_err(-raw); }
     return raw;
+}
+
+// =====================================================================
+// TC-0212 / ADR-0055 S1（下）：进程与标准流域原语
+// =====================================================================
+
+// 进程参数缓存：首次调用读 /proc/self/cmdline（NUL 分隔）到静态缓冲。
+let __lx_args_loaded: i32 = 0;
+let __lx_args_bad: i32 = 0;
+let __lx_args_len: i64 = 0;
+let __lx_args_buf: char[8192];
+
+unsafe function __lx_load_args(): void {
+    if (__lx_args_loaded != 0) { return; }
+    __lx_args_loaded = 1;
+    let path: char[19];
+    path[0] = cast(byte, 47);   // /
+    path[1] = cast(byte, 112);  // p
+    path[2] = cast(byte, 114);  // r
+    path[3] = cast(byte, 111);  // o
+    path[4] = cast(byte, 99);   // c
+    path[5] = cast(byte, 47);   // /
+    path[6] = cast(byte, 115);  // s
+    path[7] = cast(byte, 101);  // e
+    path[8] = cast(byte, 108);  // l
+    path[9] = cast(byte, 102);  // f
+    path[10] = cast(byte, 47);  // /
+    path[11] = cast(byte, 99);  // c
+    path[12] = cast(byte, 109); // m
+    path[13] = cast(byte, 100); // d
+    path[14] = cast(byte, 108); // l
+    path[15] = cast(byte, 105); // i
+    path[16] = cast(byte, 110); // n
+    path[17] = cast(byte, 101); // e
+    path[18] = cast(byte, 0);
+    let fd: i64 = __syscall6(SYS_OPEN, cast(i64, address(path[0])), 0, 0, 0, 0, 0);
+    if (fd < 0) {
+        __lx_args_bad = 1;
+        return;
+    }
+    let total: i64 = 0;
+    let reading: i32 = 1;
+    while (reading == 1) {
+        let r: i64 = __syscall6(SYS_READ, fd, cast(i64, address(__lx_args_buf[0])) + total, 8192 - total, 0, 0, 0);
+        if (r < 0) {
+            __lx_args_bad = 1;
+            reading = 0;
+        } elseif (r == 0) {
+            reading = 0;
+        } else {
+            total = total + r;
+            if (total >= 8192) {
+                __lx_args_bad = 1;
+                reading = 0;
+            }
+        }
+    }
+    let _ = __syscall6(SYS_CLOSE, fd, 0, 0, 0, 0, 0);
+    __lx_args_len = total;
+}
+
+unsafe function __sys_arg_count(): i64 {
+    __lx_load_args();
+    if (__lx_args_bad != 0) { return -9; }
+    let base: pointer(byte) = cast(pointer(byte), address(__lx_args_buf[0]));
+    let n: i64 = 0;
+    let pos: i64 = 0;
+    while (pos < __lx_args_len) {
+        if (cast(i32, dereference(base + pos)) == 0) { n = n + 1; }
+        pos = pos + 1;
+    }
+    return n;
+}
+
+unsafe function __sys_arg_get(index: i32, out_buf: pointer(byte), cap: i32): i64 {
+    if (index < 0 || cap < 0) { return -6; }
+    __lx_load_args();
+    if (__lx_args_bad != 0) { return -9; }
+    let base: pointer(byte) = cast(pointer(byte), address(__lx_args_buf[0]));
+    let cur: i32 = 0;
+    let start: i64 = 0;
+    let pos: i64 = 0;
+    while (pos < __lx_args_len) {
+        if (cast(i32, dereference(base + pos)) == 0) {
+            if (cur == index) {
+                let len: i64 = pos - start;
+                if (len > cast(i64, cap)) { return -6; }
+                let i: i64 = 0;
+                while (i < len) {
+                    dereference(out_buf + i) = dereference(base + start + i);
+                    i = i + 1;
+                }
+                return len;
+            }
+            cur = cur + 1;
+            start = pos + 1;
+        }
+        pos = pos + 1;
+    }
+    return -6;
+}
+
+// 进程退出：SYS_EXIT(60)，不返回。
+unsafe function __sys_process_exit(code: i32): i64 {
+    let _ = __syscall6(SYS_EXIT, cast(i64, code), 0, 0, 0, 0, 0);
+    return 0;
+}
+
+function __sys_stdio_handle(stream: i32): i64 {
+    if (stream < 0 || stream > 2) { return -1; }
+    return cast(i64, stream);
+}
+
+// 匿名管道：pipe2(293, ptr, 0) 写 int32[2] 后转 i64 输出。
+unsafe function __sys_pipe_create(fds: pointer(i64)): i64 {
+    let pair: i32[2];
+    pair[0] = 0;
+    pair[1] = 0;
+    let raw: i64 = __syscall6(SYS_PIPE2, cast(i64, address(pair[0])), 0, 0, 0, 0, 0);
+    if (raw < 0) { return __l_err(-raw); }
+    dereference(fds) = cast(i64, pair[0]);
+    dereference(fds + 1) = cast(i64, pair[1]);
+    return 0;
+}
+
+// ---- 子进程环境块：/proc/self/environ 条目 + __lx_env_* 覆写表合并 ----
+let __lx_env_src: char[16384];
+let __lx_env_dst: char[16384];
+let __lx_envp_slots: i64[257];
+let __lx_argv_slots: i64[65];
+let __lx_env_src_len: i64 = 0;
+let __lx_path_cand: char[4096];
+
+// 在 src（total 字节）中查 NAME=... 条目，返回条目起始偏移；未找到 -1。
+unsafe function __lx_env_find_in(src: pointer(byte), total: i64, name: pointer(byte)): i64 {
+    let pos: i64 = 0;
+    while (pos < total) {
+        let entry: pointer(byte) = src + pos;
+        let elen: i64 = 0;
+        while (pos + elen < total && cast(i32, dereference(entry + elen)) != 0) { elen = elen + 1; }
+        let k: i64 = 0;
+        let is_match: i32 = 1;
+        while (1) {
+            let nb: i32 = cast(i32, dereference(name + k));
+            let eb: i32 = 0;
+            if (k < elen) { eb = cast(i32, dereference(entry + k)); }
+            if (nb == 0) {
+                if (k >= elen || eb != 61) { is_match = 0; }
+                break;
+            }
+            if (nb != eb) { is_match = 0; break; }
+            k = k + 1;
+        }
+        if (is_match == 1) { return pos; }
+        pos = pos + elen + 1;
+    }
+    return -1;
+}
+
+unsafe function __lx_build_envp(): i64 {
+    // 1. 读 /proc/self/environ 到 __lx_env_src
+    let path: char[19];
+    path[0] = cast(byte, 47);   // /
+    path[1] = cast(byte, 112);  // p
+    path[2] = cast(byte, 114);  // r
+    path[3] = cast(byte, 111);  // o
+    path[4] = cast(byte, 99);   // c
+    path[5] = cast(byte, 47);   // /
+    path[6] = cast(byte, 115);  // s
+    path[7] = cast(byte, 101);  // e
+    path[8] = cast(byte, 108);  // l
+    path[9] = cast(byte, 102);  // f
+    path[10] = cast(byte, 47);  // /
+    path[11] = cast(byte, 101); // e
+    path[12] = cast(byte, 110); // n
+    path[13] = cast(byte, 118); // v
+    path[14] = cast(byte, 105); // i
+    path[15] = cast(byte, 114); // r
+    path[16] = cast(byte, 111); // o
+    path[17] = cast(byte, 110); // n
+    path[18] = cast(byte, 0);
+    let total: i64 = 0;
+    let fd: i64 = __syscall6(SYS_OPEN, cast(i64, address(path[0])), 0, 0, 0, 0, 0);
+    if (fd >= 0) {
+        let done: i32 = 0;
+        while (done == 0) {
+            let r: i64 = __syscall6(SYS_READ, fd, cast(i64, address(__lx_env_src[0])) + total, 16384 - total, 0, 0, 0);
+            if (r <= 0) {
+                done = 1;
+            } else {
+                total = total + r;
+                if (total >= 16384) { done = 1; }
+            }
+        }
+        let _ = __syscall6(SYS_CLOSE, fd, 0, 0, 0, 0, 0);
+    }
+    __lx_env_src_len = total;
+
+    // 2. 合并到 __lx_env_dst 并填指针槽
+    let src: pointer(byte) = cast(pointer(byte), address(__lx_env_src[0]));
+    let dst: pointer(byte) = cast(pointer(byte), address(__lx_env_dst[0]));
+    let out: i64 = 0;
+    let count: i64 = 0;
+    let pos: i64 = 0;
+    while (pos < total) {
+        let entry: pointer(byte) = src + pos;
+        let elen: i64 = 0;
+        while (pos + elen < total && cast(i32, dereference(entry + elen)) != 0) { elen = elen + 1; }
+        if (elen > 0) {
+            let nlen: i64 = 0;
+            while (nlen < elen && cast(i32, dereference(entry + nlen)) != 61) { nlen = nlen + 1; }
+            let skip: i32 = 0;
+            let nm: char[256];
+            if (nlen < 255) {
+                let j: i64 = 0;
+                while (j < nlen) {
+                    nm[j] = dereference(entry + j);
+                    j = j + 1;
+                }
+                nm[nlen] = cast(byte, 0);
+                if (__lx_override_find(cast(pointer(byte), address(nm[0]))) != null) { skip = 1; }
+            }
+            if (skip == 0) {
+                if (count >= 256) { return -9; }
+                if (out + elen + 1 > 16384) { return -6; }
+                __lx_envp_slots[count] = cast(i64, dst + out);
+                count = count + 1;
+                let j: i64 = 0;
+                while (j < elen) {
+                    dereference(dst + out + j) = dereference(entry + j);
+                    j = j + 1;
+                }
+                dereference(dst + out + elen) = cast(byte, 0);
+                out = out + elen + 1;
+            }
+        }
+        pos = pos + elen + 1;
+    }
+    // 3. 追加 __lx_env_* 覆写表条目
+    let slot: i32 = 0;
+    while (slot < 8) {
+        let noff: i32 = slot * 256;
+        let nbase: pointer(byte) = cast(pointer(byte), address(__lx_env_names[0]) + noff);
+        if (cast(i32, dereference(nbase)) != 0) {
+            let vbase: pointer(byte) = cast(pointer(byte), address(__lx_env_vals[0]) + slot * 1024);
+            let nlen: i64 = 0;
+            while (cast(i32, dereference(nbase + nlen)) != 0) { nlen = nlen + 1; }
+            let vlen: i64 = 0;
+            while (cast(i32, dereference(vbase + vlen)) != 0) { vlen = vlen + 1; }
+            if (count >= 256) { return -9; }
+            if (out + nlen + 1 + vlen + 1 > 16384) { return -6; }
+            __lx_envp_slots[count] = cast(i64, dst + out);
+            count = count + 1;
+            let j: i64 = 0;
+            while (j < nlen) {
+                dereference(dst + out + j) = dereference(nbase + j);
+                j = j + 1;
+            }
+            dereference(dst + out + nlen) = cast(byte, 61);
+            let k: i64 = 0;
+            while (k < vlen) {
+                dereference(dst + out + nlen + 1 + k) = dereference(vbase + k);
+                k = k + 1;
+            }
+            dereference(dst + out + nlen + 1 + vlen) = cast(byte, 0);
+            out = out + nlen + 1 + vlen + 1;
+        }
+        slot = slot + 1;
+    }
+    __lx_envp_slots[count] = 0;
+    return 0;
+}
+
+// 子进程重定向：v 为 -1 继承 / -2 空设备 / >=0 具体 fd。
+unsafe function __lx_redirect(v: i64, target: i32): i64 {
+    if (v == -1) { return 0; }
+    if (v == -2) {
+        let dev: char[10];
+        dev[0] = cast(byte, 47);   // /
+        dev[1] = cast(byte, 100);  // d
+        dev[2] = cast(byte, 101);  // e
+        dev[3] = cast(byte, 118);  // v
+        dev[4] = cast(byte, 47);   // /
+        dev[5] = cast(byte, 110);  // n
+        dev[6] = cast(byte, 117);  // u
+        dev[7] = cast(byte, 108);  // l
+        dev[8] = cast(byte, 108);  // l
+        dev[9] = cast(byte, 0);
+        let fd: i64 = __syscall6(SYS_OPEN, cast(i64, address(dev[0])), 2, 0, 0, 0, 0);
+        if (fd < 0) { return -1; }
+        let rc: i64 = __syscall6(SYS_DUP2, fd, cast(i64, target), 0, 0, 0, 0);
+        if (rc < 0) {
+            let _ = __syscall6(SYS_CLOSE, fd, 0, 0, 0, 0, 0);
+            return -1;
+        }
+        if (fd != cast(i64, target)) {
+            let _ = __syscall6(SYS_CLOSE, fd, 0, 0, 0, 0, 0);
+        }
+        return 0;
+    }
+    if (v < 0) { return -1; }
+    if (v == cast(i64, target)) { return 0; }
+    let rc2: i64 = __syscall6(SYS_DUP2, v, cast(i64, target), 0, 0, 0, 0);
+    if (rc2 < 0) { return -1; }
+    return 0;
+}
+
+// 拼接 dir + "/" + prog 到 cand；返回 0 成功 / -1 溢出。
+unsafe function __lx_join_path(cand: pointer(byte), dir: pointer(byte), dlen: i32, prog: pointer(byte)): i32 {
+    let pos: i32 = 0;
+    if (dlen > 0) {
+        if (dlen > 4000) { return -1; }
+        let i: i32 = 0;
+        while (i < dlen) {
+            dereference(cand + pos) = dereference(dir + i);
+            pos = pos + 1;
+            i = i + 1;
+        }
+        dereference(cand + pos) = cast(byte, 47);
+        pos = pos + 1;
+    }
+    let j: i32 = 0;
+    while (cast(i32, dereference(prog + j)) != 0) {
+        if (pos >= 4095) { return -1; }
+        dereference(cand + pos) = dereference(prog + j);
+        pos = pos + 1;
+        j = j + 1;
+    }
+    dereference(cand + pos) = cast(byte, 0);
+    return 0;
+}
+
+// 在目录 dir 下试探 prog：access(X_OK) 通过后 execve；未命中返回（不成功替换即返回）。
+unsafe function __lx_try_dir(dir: pointer(byte), dlen: i32, prog: pointer(byte), argv: pointer(i64), envp: pointer(i64), cand: pointer(byte)): void {
+    if (__lx_join_path(cand, dir, dlen, prog) != 0) { return; }
+    let a: i64 = __syscall6(SYS_ACCESS, cast(i64, cand), 1, 0, 0, 0, 0);
+    if (a != 0) { return; }
+    let _ = __syscall6(SYS_EXECVE, cast(i64, cand), cast(i64, argv), cast(i64, envp), 0, 0, 0);
+}
+
+// 按 PATH 冒号分隔逐目录试探。
+unsafe function __lx_try_path_list(path_val: pointer(byte), prog: pointer(byte), argv: pointer(i64), envp: pointer(i64), cand: pointer(byte)): void {
+    let pos: i32 = 0;
+    while (1) {
+        let start: i32 = pos;
+        while (cast(i32, dereference(path_val + pos)) != 0 && cast(i32, dereference(path_val + pos)) != 58) {
+            pos = pos + 1;
+        }
+        let dlen: i32 = pos - start;
+        __lx_try_dir(path_val + start, dlen, prog, argv, envp, cand);
+        if (cast(i32, dereference(path_val + pos)) == 0) { break; }
+        pos = pos + 1;
+    }
+}
+
+// 子进程内按 PATH（优先覆写表，其次 /proc/self/environ 源缓冲；最后 /bin、/usr/bin）查找并 execve。
+unsafe function __lx_exec_path(prog: pointer(byte), argv: pointer(i64), envp: pointer(i64)): void {
+    let has_slash: i32 = 0;
+    let i: i32 = 0;
+    while (cast(i32, dereference(prog + i)) != 0) {
+        if (cast(i32, dereference(prog + i)) == 47) { has_slash = 1; }
+        i = i + 1;
+    }
+    if (has_slash == 1) {
+        let _ = __syscall6(SYS_EXECVE, cast(i64, prog), cast(i64, argv), cast(i64, envp), 0, 0, 0);
+        return;
+    }
+    let pname: char[5];
+    pname[0] = cast(byte, 80);  // P
+    pname[1] = cast(byte, 65);  // A
+    pname[2] = cast(byte, 84);  // T
+    pname[3] = cast(byte, 72);  // H
+    pname[4] = cast(byte, 0);
+    let path_val: pointer(byte) = __lx_override_find(cast(pointer(byte), address(pname[0])));
+    if (path_val == null && __lx_env_src_len > 0) {
+        let src: pointer(byte) = cast(pointer(byte), address(__lx_env_src[0]));
+        let off: i64 = __lx_env_find_in(src, __lx_env_src_len, cast(pointer(byte), address(pname[0])));
+        if (off >= 0) {
+            let p: pointer(byte) = src + off;
+            let k: i64 = 0;
+            while (cast(i32, dereference(p + k)) != 61 && cast(i32, dereference(p + k)) != 0) { k = k + 1; }
+            if (cast(i32, dereference(p + k)) == 61) { path_val = p + k + 1; }
+        }
+    }
+    let cand: pointer(byte) = cast(pointer(byte), address(__lx_path_cand[0]));
+    if (path_val != null) {
+        __lx_try_path_list(path_val, prog, argv, envp, cand);
+    }
+    let b1: char[5];
+    b1[0] = cast(byte, 47);  // /
+    b1[1] = cast(byte, 98);  // b
+    b1[2] = cast(byte, 105); // i
+    b1[3] = cast(byte, 110); // n
+    b1[4] = cast(byte, 0);
+    __lx_try_dir(address(b1[0]), 4, prog, argv, envp, cand);
+    let b2: char[9];
+    b2[0] = cast(byte, 47);  // /
+    b2[1] = cast(byte, 117); // u
+    b2[2] = cast(byte, 115); // s
+    b2[3] = cast(byte, 114); // r
+    b2[4] = cast(byte, 47);  // /
+    b2[5] = cast(byte, 98);  // b
+    b2[6] = cast(byte, 105); // i
+    b2[7] = cast(byte, 110); // n
+    b2[8] = cast(byte, 0);
+    __lx_try_dir(address(b2[0]), 8, prog, argv, envp, cand);
+}
+
+unsafe function __lx_child_run(prog: pointer(byte), args: pointer(byte), argc: i32, cwd: pointer(byte), std_in: i64, std_out: i64, std_err: i64): void {
+    __lx_argv_slots[0] = cast(i64, prog);
+    let pos: i32 = 0;
+    let k: i32 = 1;
+    while (k < argc) {
+        __lx_argv_slots[k] = cast(i64, args + pos);
+        while (cast(i32, dereference(args + pos)) != 0) { pos = pos + 1; }
+        pos = pos + 1;
+        k = k + 1;
+    }
+    __lx_argv_slots[argc] = 0;
+    if (__lx_redirect(std_in, 0) != 0) {
+        let _ = __syscall6(SYS_EXIT, 127, 0, 0, 0, 0, 0);
+        return;
+    }
+    if (__lx_redirect(std_out, 1) != 0) {
+        let _ = __syscall6(SYS_EXIT, 127, 0, 0, 0, 0, 0);
+        return;
+    }
+    if (__lx_redirect(std_err, 2) != 0) {
+        let _ = __syscall6(SYS_EXIT, 127, 0, 0, 0, 0, 0);
+        return;
+    }
+    if (cwd != null) {
+        let cr: i64 = __syscall6(SYS_CHDIR, cast(i64, cwd), 0, 0, 0, 0, 0);
+        if (cr < 0) {
+            let _ = __syscall6(SYS_EXIT, 127, 0, 0, 0, 0, 0);
+            return;
+        }
+    }
+    let argvp: pointer(i64) = address(__lx_argv_slots[0]);
+    let envpp: pointer(i64) = address(__lx_envp_slots[0]);
+    __lx_exec_path(prog, argvp, envpp);
+    let _ = __syscall6(SYS_EXIT, 127, 0, 0, 0, 0, 0);
+}
+
+unsafe function __sys_spawn(prog: pointer(byte), args: pointer(byte), argc: i32, cwd: pointer(byte), std_in: i64, std_out: i64, std_err: i64, out_proc: pointer(i64)): i64 {
+    let eb: i64 = __lx_build_envp();
+    if (eb < 0) { return eb; }
+    let pid: i64 = __syscall6(SYS_FORK, 0, 0, 0, 0, 0, 0);
+    if (pid < 0) { return __l_err(-pid); }
+    if (pid == 0) {
+        __lx_child_run(prog, args, argc, cwd, std_in, std_out, std_err);
+        let _ = __syscall6(SYS_EXIT, 127, 0, 0, 0, 0, 0);
+    }
+    dereference(out_proc) = pid;
+    return 0;
+}
+
+// 显式 shell：/bin/sh -c <command>。
+unsafe function __sys_spawn_shell(command: pointer(byte), cwd: pointer(byte), std_in: i64, std_out: i64, std_err: i64, out_proc: pointer(i64)): i64 {
+    let eb: i64 = __lx_build_envp();
+    if (eb < 0) { return eb; }
+    let pid: i64 = __syscall6(SYS_FORK, 0, 0, 0, 0, 0, 0);
+    if (pid < 0) { return __l_err(-pid); }
+    if (pid == 0) {
+        let sh: char[8];
+        sh[0] = cast(byte, 47);   // /
+        sh[1] = cast(byte, 98);   // b
+        sh[2] = cast(byte, 105);  // i
+        sh[3] = cast(byte, 110);  // n
+        sh[4] = cast(byte, 47);   // /
+        sh[5] = cast(byte, 115);  // s
+        sh[6] = cast(byte, 104);  // h
+        sh[7] = cast(byte, 0);
+        let dashc: char[3];
+        dashc[0] = cast(byte, 45); // -
+        dashc[1] = cast(byte, 99); // c
+        dashc[2] = cast(byte, 0);
+        let slots: i64[4];
+        slots[0] = cast(i64, address(sh[0]));
+        slots[1] = cast(i64, address(dashc[0]));
+        slots[2] = cast(i64, command);
+        slots[3] = 0;
+        let ok: i32 = 1;
+        if (__lx_redirect(std_in, 0) != 0) { ok = 0; }
+        if (__lx_redirect(std_out, 1) != 0) { ok = 0; }
+        if (__lx_redirect(std_err, 2) != 0) { ok = 0; }
+        if (ok == 1 && cwd != null) {
+            let cr: i64 = __syscall6(SYS_CHDIR, cast(i64, cwd), 0, 0, 0, 0, 0);
+            if (cr < 0) { ok = 0; }
+        }
+        if (ok == 1) {
+            let _ = __syscall6(SYS_EXECVE, cast(i64, address(sh[0])), cast(i64, address(slots[0])), cast(i64, address(__lx_envp_slots[0])), 0, 0, 0);
+        }
+        let _ = __syscall6(SYS_EXIT, 127, 0, 0, 0, 0, 0);
+    }
+    dereference(out_proc) = pid;
+    return 0;
+}
+
+// 等待子进程：wait4 阻塞（EINTR 重试）；退出码解码同 Darwin。
+unsafe function __sys_wait(proc: i64, out_code: pointer(i32)): i64 {
+    let st: i32[1];
+    st[0] = 0;
+    let raw: i64 = 0;
+    let errv: i64 = 0;
+    let done: i32 = 0;
+    while (done == 0) {
+        raw = __syscall6(SYS_WAIT4, proc, cast(i64, address(st[0])), 0, 0, 0, 0);
+        if (raw < 0) {
+            errv = -raw;
+            if (errv != 4) { done = 1; }     // EINTR 重试
+        } else {
+            done = 1;
+        }
+    }
+    if (raw < 0) { return __l_err(errv); }
+    let s: i32 = st[0];
+    let sig: i32 = s & 127;
+    let code: i32 = 0;
+    if (sig == 0) {
+        code = (s >> 8) & 255;
+    } else {
+        code = 128 + sig;
+    }
+    dereference(out_code) = code;
+    return 0;
+}
+
+// 终止子进程：kill(pid, SIGKILL)。
+unsafe function __sys_terminate(proc: i64): i64 {
+    let raw: i64 = __syscall6(SYS_KILL, proc, 9, 0, 0, 0, 0);
+    if (raw < 0) { return __l_err(-raw); }
+    return 0;
+}
+
+function __sys_close_process(proc: i64): i64 {
+    let _ = proc;
+    return 0;
 }

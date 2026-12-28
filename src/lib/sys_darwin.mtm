@@ -17,29 +17,48 @@ extern "sysv64" function _getenv(name: pointer(byte)): pointer(byte);
 extern "sysv64" function _setenv(name: pointer(byte), value: pointer(byte), overwrite: i32): i32;
 extern "sysv64" function _nanosleep(req: pointer(byte), rem: pointer(byte)): i32;
 extern "sysv64" function ___error(): pointer(byte);
+extern "sysv64" function __NSGetArgc(): pointer(i32);
+extern "sysv64" function __NSGetArgv(): pointer(i64);
+extern "sysv64" function _fork(): i32;
+extern "sysv64" function _execvp(file: pointer(byte), argv: pointer(byte)): i32;
+extern "sysv64" function _waitpid(pid: i32, status: pointer(i32), options: i32): i32;
+extern "sysv64" function _chdir(path: pointer(byte)): i32;
+extern "sysv64" function _exit(status: i32): void;
+extern "sysv64" function _pipe(fds: pointer(i32)): i32;
 
 // Darwin BSD syscall class 前缀 0x2000000
-// read=3 write=4 open=5 close=6 unlink=10 access=33 gettimeofday=116
-// rename=128 mkdir=136 rmdir=137
+// read=3 write=4 open=5 close=6 unlink=10 chdir=12 access=33 kill=37
+// pipe=42 gettimeofday=116 rename=128 mkdir=136 rmdir=137 dup2=90
 let SYS_READ: i64 = 0x2000003;
 let SYS_WRITE: i64 = 0x2000004;
 let SYS_OPEN: i64 = 0x2000005;
 let SYS_CLOSE: i64 = 0x2000006;
 let SYS_UNLINK: i64 = 0x200000a;
 let SYS_ACCESS: i64 = 0x2000021;
+let SYS_KILL: i64 = 0x2000025;
+let SYS_PIPE: i64 = 0x200002a;
 let SYS_GETTIMEOFDAY: i64 = 0x2000074;
 let SYS_RENAME: i64 = 0x2000080;
 let SYS_MKDIR: i64 = 0x2000088;
 let SYS_RMDIR: i64 = 0x2000089;
+let SYS_DUP2: i64 = 0x200005a;
 
 function __d_err(e: i64): i64 {
     if (e == 2) { return -2; }              // ENOENT -> NOT_FOUND
+    if (e == 3) { return -2; }              // ESRCH -> NOT_FOUND
     if (e == 17) { return -3; }             // EEXIST -> ALREADY_EXISTS
     if (e == 66) { return -5; }             // ENOTEMPTY -> NOT_EMPTY
     if (e == 13 || e == 1) { return -4; }   // EACCES/EPERM -> PERMISSION_DENIED
     if (e == 22 || e == 63) { return -6; }  // EINVAL/ENAMETOOLONG -> INVALID_ARGUMENT
     if (e == 20 || e == 21 || e == 28 || e == 30) { return -8; } // ENOTDIR/EISDIR/ENOSPC/EROFS -> IO
     return -9;                              // OTHER
+}
+
+// errno 当前值（Darwin 通过 ___error() 返回指针）。
+unsafe function __d_errno(): i64 {
+    let ep: pointer(byte) = ___error();
+    if (ep == null) { return 0; }
+    return cast(i64, dereference(ep));
 }
 
 unsafe function __sys_file_open(path: pointer(byte), mode: i32): i64 {
@@ -159,5 +178,209 @@ unsafe function __sys_sleep_ms(ms: i32): i64 {
         let e: i64 = cast(i64, dereference(ep));
         return __d_err(e);
     }
+    return 0;
+}
+
+// =====================================================================
+// TC-0212 / ADR-0055 S1（下）：进程与标准流域原语
+// =====================================================================
+
+// 进程参数：libSystem 的 __NSGetArgc / __NSGetArgv（argv 以 i64 槽读取）。
+unsafe function __sys_arg_count(): i64 {
+    let pc: pointer(i32) = __NSGetArgc();
+    if (pc == null) { return 0; }
+    let n: i32 = dereference(pc);
+    if (n < 0) { return 0; }
+    return cast(i64, n);
+}
+
+unsafe function __sys_arg_get(index: i32, out_buf: pointer(byte), cap: i32): i64 {
+    if (index < 0 || cap < 0) { return -6; }
+    let n: i64 = __sys_arg_count();
+    if (cast(i64, index) >= n) { return -6; }
+    // __NSGetArgv 返回 char***（指向保存 argv 数组首地址的全局槽）；
+    // 先取出 char**，再按 index 取 argv[index] 的 char* 地址（双级解引用）。
+    let ppp: pointer(i64) = __NSGetArgv();
+    if (ppp == null) { return -6; }
+    let arr64: i64 = dereference(ppp);
+    if (arr64 == 0) { return -6; }
+    let argv: pointer(i64) = cast(pointer(i64), arr64);
+    let ap: i64 = dereference(argv + index);
+    if (ap == 0) { return -6; }
+    let sp: pointer(byte) = cast(pointer(byte), ap);
+    let len: i32 = 0;
+    while (cast(i32, dereference(sp + len)) != 0) { len = len + 1; }
+    if (len > cap) { return -6; }
+    let i: i32 = 0;
+    while (i < len) {
+        dereference(out_buf + i) = dereference(sp + i);
+        i = i + 1;
+    }
+    return cast(i64, len);
+}
+
+// 进程退出：libSystem _exit（不返回）。
+unsafe function __sys_process_exit(code: i32): i64 {
+    _exit(code);
+    return 0;
+}
+
+// 标准句柄：POSIX fd 0/1/2。
+function __sys_stdio_handle(stream: i32): i64 {
+    if (stream < 0 || stream > 2) { return -1; }
+    return cast(i64, stream);
+}
+
+// 匿名管道：Darwin 的管道系统调用以双寄存器返回值返回两个 fd（裸 syscall 不写
+// 用户缓冲），故走 libSystem _pipe 包装（rc=0 并写 int32[2]），再转 i64 输出。
+unsafe function __sys_pipe_create(fds: pointer(i64)): i64 {
+    let pair: i32[2];
+    pair[0] = 0;
+    pair[1] = 0;
+    let rc: i32 = _pipe(address(pair[0]));
+    if (rc != 0) { return __d_err(__d_errno()); }
+    dereference(fds) = cast(i64, pair[0]);
+    dereference(fds + 1) = cast(i64, pair[1]);
+    return 0;
+}
+
+// 子进程重定向：v 为 -1 继承 / -2 空设备 / >=0 具体 fd。
+unsafe function __d_redirect(v: i64, target: i32): i64 {
+    if (v == -1) { return 0; }
+    if (v == -2) {
+        let dev: char[10];
+        dev[0] = cast(byte, 47);   // /
+        dev[1] = cast(byte, 100);  // d
+        dev[2] = cast(byte, 101);  // e
+        dev[3] = cast(byte, 118);  // v
+        dev[4] = cast(byte, 47);   // /
+        dev[5] = cast(byte, 110);  // n
+        dev[6] = cast(byte, 117);  // u
+        dev[7] = cast(byte, 108);  // l
+        dev[8] = cast(byte, 108);  // l
+        dev[9] = cast(byte, 0);
+        let raw: i64 = __syscall6(SYS_OPEN, cast(i64, address(dev[0])), 2, 0, 0, 0, 0); // O_RDWR
+        if (raw < 0) { return -1; }
+        let drc: i64 = __syscall6(SYS_DUP2, raw, cast(i64, target), 0, 0, 0, 0);
+        if (drc < 0) {
+            let _ = __syscall6(SYS_CLOSE, raw, 0, 0, 0, 0, 0);
+            return -1;
+        }
+        if (raw != cast(i64, target)) {
+            let _ = __syscall6(SYS_CLOSE, raw, 0, 0, 0, 0, 0);
+        }
+        return 0;
+    }
+    if (v < 0) { return -1; }
+    if (v == cast(i64, target)) { return 0; }
+    let rc: i64 = __syscall6(SYS_DUP2, v, cast(i64, target), 0, 0, 0, 0);
+    if (rc < 0) { return -1; }
+    return 0;
+}
+
+// 子进程：应用重定向/工作目录后 execvp；任何失败以 127 退出。
+unsafe function __d_child_exec(prog: pointer(byte), slots: pointer(i64), cwd: pointer(byte), std_in: i64, std_out: i64, std_err: i64): void {
+    if (__d_redirect(std_in, 0) != 0) { _exit(127); }
+    if (__d_redirect(std_out, 1) != 0) { _exit(127); }
+    if (__d_redirect(std_err, 2) != 0) { _exit(127); }
+    if (cwd != null) {
+        if (_chdir(cwd) != 0) { _exit(127); }
+    }
+    let _ = _execvp(prog, cast(pointer(byte), slots));
+    _exit(127);
+}
+
+// 进程创建：fork + 子进程重定向/execvp；exec 失败退出码 127。
+unsafe function __sys_spawn(prog: pointer(byte), args: pointer(byte), argc: i32, cwd: pointer(byte), std_in: i64, std_out: i64, std_err: i64, out_proc: pointer(i64)): i64 {
+    let pid: i32 = _fork();
+    if (pid < 0) { return __d_err(__d_errno()); }
+    if (pid == 0) {
+        let slots: i64[65];
+        slots[0] = cast(i64, prog);
+        let pos: i32 = 0;
+        let k: i32 = 1;
+        while (k < argc) {
+            slots[k] = cast(i64, args + pos);
+            while (cast(i32, dereference(args + pos)) != 0) { pos = pos + 1; }
+            pos = pos + 1;
+            k = k + 1;
+        }
+        slots[argc] = 0;
+        __d_child_exec(prog, address(slots[0]), cwd, std_in, std_out, std_err);
+        _exit(127);
+    }
+    dereference(out_proc) = cast(i64, pid);
+    return 0;
+}
+
+// 显式 shell：/bin/sh -c <command>。
+unsafe function __sys_spawn_shell(command: pointer(byte), cwd: pointer(byte), std_in: i64, std_out: i64, std_err: i64, out_proc: pointer(i64)): i64 {
+    let pid: i32 = _fork();
+    if (pid < 0) { return __d_err(__d_errno()); }
+    if (pid == 0) {
+        let sh: char[8];
+        sh[0] = cast(byte, 47);   // /
+        sh[1] = cast(byte, 98);   // b
+        sh[2] = cast(byte, 105);  // i
+        sh[3] = cast(byte, 110);  // n
+        sh[4] = cast(byte, 47);   // /
+        sh[5] = cast(byte, 115);  // s
+        sh[6] = cast(byte, 104);  // h
+        sh[7] = cast(byte, 0);
+        let dashc: char[3];
+        dashc[0] = cast(byte, 45); // -
+        dashc[1] = cast(byte, 99); // c
+        dashc[2] = cast(byte, 0);
+        let slots: i64[4];
+        slots[0] = cast(i64, address(sh[0]));
+        slots[1] = cast(i64, address(dashc[0]));
+        slots[2] = cast(i64, command);
+        slots[3] = 0;
+        __d_child_exec(address(sh[0]), address(slots[0]), cwd, std_in, std_out, std_err);
+        _exit(127);
+    }
+    dereference(out_proc) = cast(i64, pid);
+    return 0;
+}
+
+// 等待子进程：waitpid 阻塞（EINTR 重试）；正常退出解码 exit code，信号终止解码 128+sig。
+unsafe function __sys_wait(proc: i64, out_code: pointer(i32)): i64 {
+    let st: i32[1];
+    st[0] = 0;
+    let rc: i32 = 0;
+    let errv: i64 = 0;
+    let done: i32 = 0;
+    while (done == 0) {
+        rc = _waitpid(cast(i32, proc), address(st[0]), 0);
+        if (rc < 0) {
+            errv = __d_errno();
+            if (errv != 4) { done = 1; }     // EINTR 重试
+        } else {
+            done = 1;
+        }
+    }
+    if (rc < 0) { return __d_err(errv); }
+    let s: i32 = st[0];
+    let sig: i32 = s & 127;
+    let code: i32 = 0;
+    if (sig == 0) {
+        code = (s >> 8) & 255;
+    } else {
+        code = 128 + sig;
+    }
+    dereference(out_code) = code;
+    return 0;
+}
+
+// 终止子进程：kill(pid, SIGKILL)。
+unsafe function __sys_terminate(proc: i64): i64 {
+    let raw: i64 = __syscall6(SYS_KILL, proc, 9, 0, 0, 0, 0);
+    if (raw < 0) { return __d_err(-raw); }
+    return 0;
+}
+
+// POSIX 无进程句柄资源：空操作。
+function __sys_close_process(proc: i64): i64 {
+    let _ = proc;
     return 0;
 }

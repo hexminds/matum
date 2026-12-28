@@ -1572,13 +1572,46 @@
 - **状态**：`Open`（待另开卡修 L2 库模块同符号冲突；风险：S2/S3 继续向 `std.sys` 增导出时需避免与既有库重名）
 - **关联**：`TC-0211`、`tests/sys_exec/exec_and_io.mtm`、`src/lib/sys.mtm`、`src/lib/fileio.mtm`、`compiler/src/codegen_x64.mtm`
 
+### BUG-100 `src/lib/sys_linux.mtm` 用保留字 `match` 作局部变量名，独立解析即报语法错误
+
+- **发现时间**：2026-12-29T02:20:00+08:00（TC-0212 对 `sys_linux.mtm` 做独立语法检查）
+- **位置**：`src/lib/sys_linux.mtm` 的 `__sys_env_get`（原 `let match: i32 = 1;`、`match = 0`、`if (match == 1)`）
+- **现象**：`build/debug/matumc -S -c /tmp/x.s src/lib/sys_linux.mtm` 解析报错（`match` 是语言保留字，不能作标识符）。macOS 宿主 C11 预置库只加载 `sys_darwin.mtm`，故 TC-0211 未暴露；Linux 宿主 C11 预置库加载 `sys_linux.mtm` 时会直接编译失败。
+- **判定**：既有缺陷（TC-0211 引入文件时未在 Linux 宿主实跑）。本卡在 `sys_linux.mtm` 内一并修正。
+- **修复**：变量改名 `is_match`（声明/赋值/判断两处路径）。
+- **验证**：`build/debug/matumc -S -c /tmp/mtm_probe/linux.s src/lib/sys_linux.mtm` rc=0。
+- **状态**：`Fixed`（2026-12-29，TC-0212）
+- **关联**：`TC-0212`、`src/lib/sys_linux.mtm`
+
+### BUG-101 Darwin 裸 `pipe` 系统调用（0x200002a）走双寄存器返回，不把 fd 写入用户缓冲
+
+- **发现时间**：2026-12-29T02:35:00+08:00（TC-0212 `sys_proc_spawn` 管道用例初跑）
+- **位置**：`src/lib/sys_darwin.mtm` 的 `__sys_pipe_create`（初版 `__syscall6(0x200002a, address(fds), 0)`）
+- **现象**：调用返回 0，但两个 fd 槽保持旧值（0/0）；子进程写 stdout 失败、父进程读端立即 EOF。`cc` 写的 C 探针直接发 `syscall 0x200002a` 同样不写用户缓冲（Darwin 把读写 fd 放在返回寄存器），而 libSystem `_pipe(fds)` 正常写入。
+- **判定**：Darwin 平台语义差异（实现误用裸系统调用）。`src/backend/` 与自举垫片的 `CreatePipe` 同走 Darwin pipe 路径，是否受同类假设影响未核查（超出本卡白名单），建议 S3 一并复核。
+- **修复**：`__sys_pipe_create` 改调 libSystem `_pipe(fds: pointer(i32)): i32`，非 0 时经 `___error()` 读 errno 映射 `SysError`。
+- **验证**：C11 `std_sys` 12/12、L2 `std_sys` 12/12（含 `pipe_create` + 子进程 stdout 重定向读取）。
+- **状态**：`Fixed`（2026-12-29，TC-0212）
+- **关联**：`TC-0212`、`src/lib/sys_darwin.mtm`
+
+### BUG-102 L2 自举前端 `println` 固定输出 CRLF（`0d 0a`），与 C11 的 LF（`0a`）不一致
+
+- **发现时间**：2026-12-29T02:45:00+08:00（TC-0212 L2 复验 `sys_proc_spawn`）
+- **位置**：`compiler/src/codegen_x64.mtm:10089`（`ab_str(ab, "matum_nl_str DB 13, 10, 0\n");`）
+- **现象**：最小探针 `/tmp/nl_probe.mtm`（`println("A")`）C11 产物输出 `41 0a`；`bootstrap/l2_s3/l2_stage3` 编译同一源码输出 `41 0d 0a`。L2 编译的宿主程序在 POSIX 上逐字节输出与 C11 不一致（含输出重定向到文件/管道的场景）。
+- **判定**：L2 代码缺陷（既有，硬编码 Windows 换行）；回归面广（L2 全量期望输出、固定点、S2 迁移后的编译器自身输出），不宜随 TC-0212 改。
+- **规避**：`tests/std_sys/sys_child.mtm` 改用 `write_file` 显式写数字与 `\n`，不经 `println`，双前端断言一致。
+- **修复**：未修（`compiler/src/` 超出 TC-0212 白名单），另开卡；建议按宿主平台或目标平台选择 `0a` / `0d 0a`，并同步 L2 固定点一次性重算（归 S3 窗口）。
+- **状态**：`Open`
+- **关联**：`TC-0212`、`compiler/src/codegen_x64.mtm`、`tests/std_sys/sys_child.mtm`
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099 |
-| `Fixed` | BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102 |
+| `Fixed` | BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

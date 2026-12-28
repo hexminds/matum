@@ -61,6 +61,26 @@ extern function SetEnvironmentVariableW(name: pointer(u16), value: pointer(u16))
 extern function GetLastError(): u32;
 extern function GetSystemTimeAsFileTime(out: pointer(i64)): void;
 extern function Sleep(ms: u32): void;
+extern function GetCommandLineW(): pointer(u16);
+extern function GetStdHandle(n_std_handle: u32): usize;
+extern function ExitProcess(code: u32): void;
+extern function CreatePipe(h_read: pointer(usize), h_write: pointer(usize), attrs: pointer(byte), size: u32): i32;
+extern function SetHandleInformation(h: usize, mask: u32, flags: u32): i32;
+extern function CreateProcessW(
+    app: pointer(u16),
+    cmd: pointer(u16),
+    proc_attr: pointer(byte),
+    thread_attr: pointer(byte),
+    inherit: i32,
+    flags: u32,
+    env: pointer(byte),
+    cwd: pointer(u16),
+    startup: pointer(byte),
+    procinfo: pointer(byte)
+): i32;
+extern function WaitForSingleObject(h: usize, ms: u32): u32;
+extern function GetExitCodeProcess(h: usize, code: pointer(u32)): i32;
+extern function TerminateProcess(h: usize, code: u32): i32;
 
 unsafe function __w_err(e: u32): i64 {
     if (e == 2 || e == 3) { return -2; }      // FILE_NOT_FOUND / PATH_NOT_FOUND -> NOT_FOUND
@@ -107,7 +127,16 @@ unsafe function __sys_file_open(path: pointer(byte), mode: i32): i64 {
     } else {
         return -6;
     }
-    let h: usize = CreateFileW(address(wpath[0]), access, cast(u32, 3), null, disp, cast(u32, 128), 0);
+    // 可继承句柄：供 spawn_* 的 stdout/stderr/stdin 重定向使用
+    let sa: byte[24];
+    let si: i32 = 0;
+    while (si < 24) {
+        sa[si] = cast(byte, 0);
+        si = si + 1;
+    }
+    sa[0] = cast(byte, 24);  // nLength
+    sa[16] = cast(byte, 1);  // bInheritHandle = TRUE
+    let h: usize = CreateFileW(address(wpath[0]), access, cast(u32, 3), address(sa[0]), disp, cast(u32, 128), 0);
     if (cast(i64, h) < 0) { return __w_err(GetLastError()); }
     return cast(i64, h);
 }
@@ -222,5 +251,455 @@ unsafe function __sys_time_ms(): i64 {
 
 unsafe function __sys_sleep_ms(ms: i32): i64 {
     Sleep(cast(u32, ms));
+    return 0;
+}
+
+// =====================================================================
+// TC-0212 / ADR-0055 S1（下）：进程与标准流域原语（UTF-16LE 边界）
+// =====================================================================
+
+let __w_cmdline: u16[8192];
+
+unsafe function __w_put_usize(base: pointer(byte), off: i32, v: usize): void {
+    let p: pointer(usize) = cast(pointer(usize), base + off);
+    dereference(p) = v;
+}
+
+function __w_ws(c: i32): i32 {
+    if (c == 32 || c == 9) { return 1; }
+    return 0;
+}
+
+// Windows 命令行扫描：返回参数个数（引号切换、反斜杠+引号转义规则）。
+unsafe function __sys_arg_count(): i64 {
+    let p: pointer(u16) = GetCommandLineW();
+    if (p == null) { return 0; }
+    let i: i32 = 0;
+    let count: i64 = 0;
+    while (1) {
+        while (__w_ws(cast(i32, dereference(p + i))) != 0) { i = i + 1; }
+        if (cast(i32, dereference(p + i)) == 0) { break; }
+        count = count + 1;
+        let inq: i32 = 0;
+        while (1) {
+            let ch: i32 = cast(i32, dereference(p + i));
+            if (ch == 0) { break; }
+            if (ch == 92) {
+                let bs: i32 = 0;
+                while (cast(i32, dereference(p + i)) == 92) {
+                    bs = bs + 1;
+                    i = i + 1;
+                }
+                if (cast(i32, dereference(p + i)) == 34) {
+                    if ((bs % 2) == 0) { inq = 1 - inq; }
+                    i = i + 1;
+                }
+                continue;
+            }
+            if (ch == 34) {
+                inq = 1 - inq;
+                i = i + 1;
+                continue;
+            }
+            if (inq == 0 && __w_ws(ch) != 0) { break; }
+            i = i + 1;
+        }
+    }
+    return count;
+}
+
+// 取第 index 个命令行 token，处理引号/反斜杠转义后按严格 UTF-8 写出。
+unsafe function __sys_arg_get(index: i32, out_buf: pointer(byte), cap: i32): i64 {
+    if (index < 0 || cap < 0) { return -6; }
+    let p: pointer(u16) = GetCommandLineW();
+    if (p == null) { return -6; }
+    let i: i32 = 0;
+    let cur: i32 = 0;
+    while (1) {
+        while (__w_ws(cast(i32, dereference(p + i))) != 0) { i = i + 1; }
+        if (cast(i32, dereference(p + i)) == 0) { return -6; }
+        if (cur == index) {
+            let tok: u16[2048];
+            let tl: i32 = 0;
+            let inq: i32 = 0;
+            while (1) {
+                let ch: i32 = cast(i32, dereference(p + i));
+                if (ch == 0) { break; }
+                if (ch == 92) {
+                    let bs: i32 = 0;
+                    while (cast(i32, dereference(p + i)) == 92) {
+                        bs = bs + 1;
+                        i = i + 1;
+                    }
+                    if (cast(i32, dereference(p + i)) == 34) {
+                        let half: i32 = bs / 2;
+                        let kk: i32 = 0;
+                        while (kk < half) {
+                            if (tl >= 2047) { return -6; }
+                            tok[tl] = cast(u16, 92);
+                            tl = tl + 1;
+                            kk = kk + 1;
+                        }
+                        if ((bs % 2) == 1) {
+                            if (tl >= 2047) { return -6; }
+                            tok[tl] = cast(u16, 34);
+                            tl = tl + 1;
+                        } else {
+                            inq = 1 - inq;
+                        }
+                        i = i + 1;
+                    } else {
+                        let k2: i32 = 0;
+                        while (k2 < bs) {
+                            if (tl >= 2047) { return -6; }
+                            tok[tl] = cast(u16, 92);
+                            tl = tl + 1;
+                            k2 = k2 + 1;
+                        }
+                    }
+                    continue;
+                }
+                if (ch == 34) {
+                    inq = 1 - inq;
+                    i = i + 1;
+                    continue;
+                }
+                if (inq == 0 && __w_ws(ch) != 0) { break; }
+                if (tl >= 2047) { return -6; }
+                tok[tl] = cast(u16, ch);
+                tl = tl + 1;
+                i = i + 1;
+            }
+            if (tl == 0) { return 0; }
+            let need: i32 = WideCharToMultiByte(65001, 8, address(tok[0]), tl, null, 0, null, null);
+            if (need <= 0) { return -7; }
+            if (need > cap) { return -6; }
+            let got: i32 = WideCharToMultiByte(65001, 8, address(tok[0]), tl, out_buf, cap, null, null);
+            if (got <= 0) { return -7; }
+            return cast(i64, got);
+        }
+        let inq2: i32 = 0;
+        while (1) {
+            let ch2: i32 = cast(i32, dereference(p + i));
+            if (ch2 == 0) { break; }
+            if (ch2 == 92) {
+                let bs2: i32 = 0;
+                while (cast(i32, dereference(p + i)) == 92) {
+                    bs2 = bs2 + 1;
+                    i = i + 1;
+                }
+                if (cast(i32, dereference(p + i)) == 34) {
+                    if ((bs2 % 2) == 0) { inq2 = 1 - inq2; }
+                    i = i + 1;
+                }
+                continue;
+            }
+            if (ch2 == 34) {
+                inq2 = 1 - inq2;
+                i = i + 1;
+                continue;
+            }
+            if (inq2 == 0 && __w_ws(ch2) != 0) { break; }
+            i = i + 1;
+        }
+        cur = cur + 1;
+    }
+    return -6;
+}
+
+unsafe function __sys_process_exit(code: i32): i64 {
+    ExitProcess(cast(u32, code));
+    return 0;
+}
+
+unsafe function __sys_stdio_handle(stream: i32): i64 {
+    if (stream < 0 || stream > 2) { return -1; }
+    let h: usize = GetStdHandle(cast(u32, -10 - stream));
+    if (cast(i64, h) == -1) { return -1; }
+    return cast(i64, h);
+}
+
+// 匿名管道：CreatePipe + SetHandleInformation(HANDLE_FLAG_INHERIT)。
+unsafe function __sys_pipe_create(fds: pointer(i64)): i64 {
+    let hr: usize[1];
+    let hw: usize[1];
+    hr[0] = 0;
+    hw[0] = 0;
+    let sa: byte[24];
+    let i: i32 = 0;
+    while (i < 24) {
+        sa[i] = cast(byte, 0);
+        i = i + 1;
+    }
+    sa[0] = cast(byte, 24);   // nLength
+    sa[16] = cast(byte, 1);   // bInheritHandle = TRUE
+    let ok: i32 = CreatePipe(address(hr[0]), address(hw[0]), address(sa[0]), cast(u32, 0));
+    if (ok == 0) { return __w_err(GetLastError()); }
+    let _ = SetHandleInformation(hr[0], cast(u32, 1), cast(u32, 1));
+    let _ = SetHandleInformation(hw[0], cast(u32, 1), cast(u32, 1));
+    dereference(fds) = cast(i64, hr[0]);
+    dereference(fds + 1) = cast(i64, hw[0]);
+    return 0;
+}
+
+// 打开 NUL 设备（可继承），失败返回 (usize)-1。
+unsafe function __w_open_nul(): usize {
+    let nul: u16[4];
+    nul[0] = cast(u16, 78);
+    nul[1] = cast(u16, 85);
+    nul[2] = cast(u16, 76);
+    nul[3] = cast(u16, 0);
+    let sa: byte[24];
+    let i: i32 = 0;
+    while (i < 24) {
+        sa[i] = cast(byte, 0);
+        i = i + 1;
+    }
+    sa[0] = cast(byte, 24);
+    sa[16] = cast(byte, 1);
+    let h: usize = CreateFileW(address(nul[0]), cast(u32, 3221225472), cast(u32, 3), address(sa[0]), cast(u32, 3), cast(u32, 0), 0);
+    if (cast(i64, h) == -1) { return cast(usize, -1); }
+    return h;
+}
+
+// 解析单个标准流的重定向目标为可直接填入 STARTUPINFOW 的句柄。
+unsafe function __w_resolve_target(v: i64, std_id: i32, out_h: pointer(usize)): i64 {
+    if (v == -1) {
+        let h: usize = GetStdHandle(cast(u32, std_id));
+        if (cast(i64, h) == -1) { return -9; }
+        dereference(out_h) = h;
+        return 0;
+    }
+    if (v == -2) {
+        let h2: usize = __w_open_nul();
+        if (cast(i64, h2) == -1) { return -9; }
+        dereference(out_h) = h2;
+        return 0;
+    }
+    if (v >= 0) {
+        dereference(out_h) = cast(usize, v);
+        return 0;
+    }
+    return -6;
+}
+
+// 把 UTF-8 参数按 Windows 引号规则追加进 UTF-16 命令行缓冲（带前导空格与结尾 NUL）。
+unsafe function __w_try_append_arg(cmd: pointer(u16), pos: i32, cap: i32, arg_utf8: pointer(byte)): i32 {
+    let tmp: u16[2048];
+    let n: i32 = MultiByteToWideChar(65001, 8, arg_utf8, -1, address(tmp[0]), 2048);
+    if (n <= 0) { return -7; }
+    let wlen: i32 = n - 1;
+    let wbase: pointer(u16) = address(tmp[0]);
+    let need: i32 = 0;
+    if (wlen == 0) { need = 1; }
+    let i: i32 = 0;
+    while (i < wlen) {
+        let c: i32 = cast(i32, dereference(wbase + i));
+        if (c == 32 || c == 9 || c == 34) { need = 1; }
+        i = i + 1;
+    }
+    if (pos > 0) {
+        if (pos + 1 >= cap) { return -6; }
+        dereference(cmd + pos) = cast(u16, 32);
+        pos = pos + 1;
+    }
+    if (need == 0) {
+        if (pos + wlen + 1 > cap) { return -6; }
+        i = 0;
+        while (i < wlen) {
+            dereference(cmd + pos) = dereference(wbase + i);
+            pos = pos + 1;
+            i = i + 1;
+        }
+        dereference(cmd + pos) = cast(u16, 0);
+        return pos;
+    }
+    if (pos + 2 > cap) { return -6; }
+    dereference(cmd + pos) = cast(u16, 34);
+    pos = pos + 1;
+    i = 0;
+    while (i < wlen) {
+        let c: i32 = cast(i32, dereference(wbase + i));
+        if (c == 92) {
+            let bs: i32 = 0;
+            while (i < wlen && cast(i32, dereference(wbase + i)) == 92) {
+                bs = bs + 1;
+                i = i + 1;
+            }
+            if (i < wlen && cast(i32, dereference(wbase + i)) == 34) {
+                if (pos + bs * 2 + 2 > cap) { return -6; }
+                let kk: i32 = 0;
+                while (kk < bs * 2 + 1) {
+                    dereference(cmd + pos) = cast(u16, 92);
+                    pos = pos + 1;
+                    kk = kk + 1;
+                }
+                dereference(cmd + pos) = cast(u16, 34);
+                pos = pos + 1;
+                i = i + 1;
+            } elseif (i == wlen) {
+                if (pos + bs * 2 + 2 > cap) { return -6; }
+                let k2: i32 = 0;
+                while (k2 < bs * 2) {
+                    dereference(cmd + pos) = cast(u16, 92);
+                    pos = pos + 1;
+                    k2 = k2 + 1;
+                }
+            } else {
+                if (pos + bs + 2 > cap) { return -6; }
+                let k3: i32 = 0;
+                while (k3 < bs) {
+                    dereference(cmd + pos) = cast(u16, 92);
+                    pos = pos + 1;
+                    k3 = k3 + 1;
+                }
+            }
+            continue;
+        }
+        if (pos + 2 > cap) { return -6; }
+        dereference(cmd + pos) = cast(u16, c);
+        pos = pos + 1;
+        i = i + 1;
+    }
+    if (pos + 2 > cap) { return -6; }
+    dereference(cmd + pos) = cast(u16, 34);
+    pos = pos + 1;
+    dereference(cmd + pos) = cast(u16, 0);
+    return pos;
+}
+
+// 用命令行 + STARTUPINFOW(104B, dwFlags@+60, hStd*@+80/88/96) 调 CreateProcessW。
+unsafe function __w_spawn_cmdline(cmdline: pointer(u16), cwd_wide: pointer(u16), std_in: i64, std_out: i64, std_err: i64, out_proc: pointer(i64)): i64 {
+    let hs_in: usize[1];
+    let hs_out: usize[1];
+    let hs_err: usize[1];
+    hs_in[0] = 0;
+    hs_out[0] = 0;
+    hs_err[0] = 0;
+    let r1: i64 = __w_resolve_target(std_in, -10, address(hs_in[0]));
+    if (r1 < 0) { return r1; }
+    let r2: i64 = __w_resolve_target(std_out, -11, address(hs_out[0]));
+    if (r2 < 0) { return r2; }
+    let r3: i64 = __w_resolve_target(std_err, -12, address(hs_err[0]));
+    if (r3 < 0) { return r3; }
+    let si: byte[104];
+    let i: i32 = 0;
+    while (i < 104) {
+        si[i] = cast(byte, 0);
+        i = i + 1;
+    }
+    si[0] = cast(byte, 104);         // cb
+    si[61] = cast(byte, 1);          // dwFlags @ +60 = STARTF_USESTDHANDLES (0x100)
+    __w_put_usize(address(si[0]), 80, hs_in[0]);
+    __w_put_usize(address(si[0]), 88, hs_out[0]);
+    __w_put_usize(address(si[0]), 96, hs_err[0]);
+    let pi: usize[3];
+    pi[0] = 0;
+    pi[1] = 0;
+    pi[2] = 0;
+    let ok: i32 = CreateProcessW(
+        null, cmdline, null, null, 1, cast(u32, 0), null, cwd_wide,
+        address(si[0]), cast(pointer(byte), address(pi[0]))
+    );
+    if (ok == 0) { return __w_err(GetLastError()); }
+    let _ = CloseHandle(pi[1]);      // 关闭线程句柄，仅保留进程句柄
+    dereference(out_proc) = cast(i64, pi[0]);
+    return 0;
+}
+
+unsafe function __w_prepare_cwd(cwd: pointer(byte), dst: pointer(u16)): i32 {
+    if (cwd == null) { return 0; }
+    if (cast(i32, dereference(cwd)) == 0) { return 0; }
+    let n: i32 = __to_wide(cwd, dst, 2048);
+    if (n <= 0) { return -7; }
+    return 1;
+}
+
+// 进程创建（argv 语义）：argv[0]=prog，其后为 args blob 内 argc-1 个 NUL 结尾参数。
+unsafe function __sys_spawn(prog: pointer(byte), args: pointer(byte), argc: i32, cwd: pointer(byte), std_in: i64, std_out: i64, std_err: i64, out_proc: pointer(i64)): i64 {
+    let cmd: pointer(u16) = cast(pointer(u16), address(__w_cmdline[0]));
+    let pos: i32 = 0;
+    pos = __w_try_append_arg(cmd, pos, 8192, prog);
+    if (pos < 0) { return pos; }
+    let apos: i32 = 0;
+    let k: i32 = 1;
+    while (k < argc) {
+        pos = __w_try_append_arg(cmd, pos, 8192, args + apos);
+        if (pos < 0) { return pos; }
+        while (cast(i32, dereference(args + apos)) != 0) { apos = apos + 1; }
+        apos = apos + 1;
+        k = k + 1;
+    }
+    let wcwd: u16[2048];
+    let cwd_ptr: pointer(u16) = null;
+    let cp: i32 = __w_prepare_cwd(cwd, address(wcwd[0]));
+    if (cp < 0) { return cp; }
+    if (cp == 1) { cwd_ptr = address(wcwd[0]); }
+    return __w_spawn_cmdline(cmd, cwd_ptr, std_in, std_out, std_err, out_proc);
+}
+
+// 显式 shell：cmd.exe /d /s /c <command>。
+unsafe function __sys_spawn_shell(command: pointer(byte), cwd: pointer(byte), std_in: i64, std_out: i64, std_err: i64, out_proc: pointer(i64)): i64 {
+    let cmd: pointer(u16) = cast(pointer(u16), address(__w_cmdline[0]));
+    let pos: i32 = 0;
+    let a0: char[8];
+    a0[0] = cast(byte, 99);   // c
+    a0[1] = cast(byte, 109);  // m
+    a0[2] = cast(byte, 100);  // d
+    a0[3] = cast(byte, 46);   // .
+    a0[4] = cast(byte, 101);  // e
+    a0[5] = cast(byte, 120);  // x
+    a0[6] = cast(byte, 101);  // e
+    a0[7] = cast(byte, 0);
+    let a1: char[3];
+    a1[0] = cast(byte, 47);   // /
+    a1[1] = cast(byte, 100);  // d
+    a1[2] = cast(byte, 0);
+    let a2: char[3];
+    a2[0] = cast(byte, 47);   // /
+    a2[1] = cast(byte, 115);  // s
+    a2[2] = cast(byte, 0);
+    let a3: char[3];
+    a3[0] = cast(byte, 47);   // /
+    a3[1] = cast(byte, 99);   // c
+    a3[2] = cast(byte, 0);
+    pos = __w_try_append_arg(cmd, pos, 8192, cast(pointer(byte), address(a0[0])));
+    if (pos < 0) { return pos; }
+    pos = __w_try_append_arg(cmd, pos, 8192, cast(pointer(byte), address(a1[0])));
+    if (pos < 0) { return pos; }
+    pos = __w_try_append_arg(cmd, pos, 8192, cast(pointer(byte), address(a2[0])));
+    if (pos < 0) { return pos; }
+    pos = __w_try_append_arg(cmd, pos, 8192, cast(pointer(byte), address(a3[0])));
+    if (pos < 0) { return pos; }
+    pos = __w_try_append_arg(cmd, pos, 8192, command);
+    if (pos < 0) { return pos; }
+    let wcwd: u16[2048];
+    let cwd_ptr: pointer(u16) = null;
+    let cp: i32 = __w_prepare_cwd(cwd, address(wcwd[0]));
+    if (cp < 0) { return cp; }
+    if (cp == 1) { cwd_ptr = address(wcwd[0]); }
+    return __w_spawn_cmdline(cmd, cwd_ptr, std_in, std_out, std_err, out_proc);
+}
+
+unsafe function __sys_wait(proc: i64, out_code: pointer(i32)): i64 {
+    let h: usize = cast(usize, proc);
+    let w: u32 = WaitForSingleObject(h, cast(u32, 4294967295));
+    if (w == cast(u32, 4294967295)) { return __w_err(GetLastError()); }
+    let code: u32 = cast(u32, 0);
+    let ok: i32 = GetExitCodeProcess(h, address(code));
+    if (ok == 0) { return __w_err(GetLastError()); }
+    dereference(out_code) = cast(i32, code);
+    return 0;
+}
+
+unsafe function __sys_terminate(proc: i64): i64 {
+    let ok: i32 = TerminateProcess(cast(usize, proc), cast(u32, 1));
+    if (ok == 0) { return __w_err(GetLastError()); }
+    return 0;
+}
+
+unsafe function __sys_close_process(proc: i64): i64 {
+    let ok: i32 = CloseHandle(cast(usize, proc));
+    if (ok == 0) { return __w_err(GetLastError()); }
     return 0;
 }
