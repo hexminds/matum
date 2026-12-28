@@ -1,0 +1,8 @@
+module noncfg_multi_main;
+
+import "noncfg_multi_helper";
+
+function main(): i32 {
+    println(noncfg_multi_helper::triple(7));
+    return 0;
+}

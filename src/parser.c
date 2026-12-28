@@ -210,6 +210,426 @@ static Token *advance(Parser *p) {
     return tok;
 }
 
+/* ---- ADR-0056 / FR-37: #[cfg] conditional compilation ---- */
+
+static CfgTargetInfo g_cfg_target = {CFG_OS_WINDOWS, CFG_ARCH_X86_64, 0};
+
+void parser_set_cfg_target(CfgTargetInfo info) { g_cfg_target = info; }
+
+static Token *cfg_tok_at(Parser *p, int idx) {
+    if (idx < 0)
+        idx = 0;
+    if (idx >= p->count)
+        idx = p->count - 1;
+    return p->tokens[idx];
+}
+
+static void cfg_step(Parser *p) {
+    if (p->pos < p->count - 1)
+        p->pos++;
+}
+
+static void cfg_set_err(Parser *p, int line, const char *msg) {
+    diag_error(p->path, line, 0, "%s", msg);
+    p->had_error = 1;
+}
+
+static void cfg_skip_to_rbracket(Parser *p) {
+    int sq = 0;
+    while (current(p)->type != TOK_EOF) {
+        TokenType t = current(p)->type;
+        if (t == TOK_LBRACKET)
+            sq++;
+        else if (t == TOK_RBRACKET) {
+            if (sq == 0) {
+                cfg_step(p);
+                return;
+            }
+            sq--;
+        }
+        cfg_step(p);
+    }
+}
+
+static int cfg_key_value_ok(const char *key, const char *val, int *out_id) {
+    if (strcmp(key, "target_os") == 0) {
+        if (strcmp(val, "windows") == 0) {
+            *out_id = CFG_OS_WINDOWS;
+            return 1;
+        }
+        if (strcmp(val, "linux") == 0) {
+            *out_id = CFG_OS_LINUX;
+            return 1;
+        }
+        if (strcmp(val, "darwin") == 0) {
+            *out_id = CFG_OS_DARWIN;
+            return 1;
+        }
+        if (strcmp(val, "uefi") == 0) {
+            *out_id = CFG_OS_UEFI;
+            return 1;
+        }
+        if (strcmp(val, "none") == 0) {
+            *out_id = CFG_OS_NONE;
+            return 1;
+        }
+        return 0;
+    }
+    if (strcmp(key, "target_arch") == 0) {
+        if (strcmp(val, "x86_64") == 0) {
+            *out_id = CFG_ARCH_X86_64;
+            return 1;
+        }
+        if (strcmp(val, "x86") == 0) {
+            *out_id = CFG_ARCH_X86;
+            return 1;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+static int eval_cfg_predicate(Parser *p, int depth) {
+    if (depth > 64) {
+        cfg_set_err(p, current(p)->line, "invalid cfg predicate operator arguments");
+        return -1;
+    }
+    if (current(p)->type != TOK_IDENT) {
+        cfg_set_err(p, current(p)->line, "invalid cfg predicate operator arguments");
+        return -1;
+    }
+    Token *tok = advance(p);
+    char name[64];
+    size_t nl = strlen(tok->literal);
+    if (nl >= sizeof(name))
+        nl = sizeof(name) - 1;
+    memcpy(name, tok->literal, nl);
+    name[nl] = '\0';
+    int tline = tok->line;
+
+    if (strcmp(name, "target_os") == 0 || strcmp(name, "target_arch") == 0) {
+        if (current(p)->type != TOK_ASSIGN) {
+            cfg_set_err(p, tline, "cfg key predicate expects a string value");
+            return -1;
+        }
+        advance(p); /* = */
+        if (current(p)->type != TOK_STRING) {
+            cfg_set_err(p, tline, "cfg key predicate expects a string value");
+            return -1;
+        }
+        Token *stok = advance(p);
+        int target_id = 0;
+        if (!cfg_key_value_ok(name, stok->literal, &target_id)) {
+            diag_error(p->path, tline, 0, "invalid value '%s' for cfg predicate '%s'",
+                       stok->literal, name);
+            p->had_error = 1;
+            return -1;
+        }
+        return target_id ==
+                       (strcmp(name, "target_os") == 0 ? g_cfg_target.os_id : g_cfg_target.arch_id)
+                   ? 1
+                   : 0;
+    }
+
+    if (strcmp(name, "freestanding") == 0) {
+        return g_cfg_target.freestanding ? 1 : 0;
+    }
+
+    if (strcmp(name, "all") == 0 || strcmp(name, "any") == 0 || strcmp(name, "not") == 0) {
+        if (current(p)->type != TOK_LPAREN) {
+            cfg_set_err(p, tline, "invalid cfg predicate operator arguments");
+            return -1;
+        }
+        advance(p); /* ( */
+        if (strcmp(name, "not") == 0) {
+            int r = eval_cfg_predicate(p, depth + 1);
+            if (r < 0)
+                return -1;
+            if (current(p)->type != TOK_RPAREN) {
+                cfg_set_err(p, tline, "invalid cfg predicate operator arguments");
+                return -1;
+            }
+            advance(p); /* ) */
+            return r ? 0 : 1;
+        }
+        int is_all = (strcmp(name, "all") == 0);
+        int acc = eval_cfg_predicate(p, depth + 1);
+        if (acc < 0)
+            return -1;
+        while (current(p)->type == TOK_COMMA) {
+            advance(p); /* , */
+            int r = eval_cfg_predicate(p, depth + 1);
+            if (r < 0)
+                return -1;
+            acc = is_all ? (acc & r) : (acc | r);
+        }
+        if (current(p)->type != TOK_RPAREN) {
+            cfg_set_err(p, tline, "invalid cfg predicate operator arguments");
+            return -1;
+        }
+        advance(p); /* ) */
+        return acc;
+    }
+
+    diag_error(p->path, tline, 0, "unknown cfg predicate '%s'", name);
+    p->had_error = 1;
+    return -1;
+}
+
+/* Parse (predicate) ] starting just after the `cfg` ident. Returns 0/1, or -1 on error. */
+static int parse_cfg_attr_body(Parser *p, int cfg_line) {
+    if (current(p)->type != TOK_LPAREN) {
+        cfg_set_err(p, cfg_line, "cfg attribute requires a predicate in parentheses");
+        cfg_skip_to_rbracket(p);
+        return -1;
+    }
+    advance(p); /* ( */
+    int r = eval_cfg_predicate(p, 0);
+    if (r < 0) {
+        if (current(p)->type != TOK_EOF)
+            cfg_skip_to_rbracket(p);
+        return -1;
+    }
+    if (current(p)->type == TOK_COMMA) {
+        cfg_set_err(p, cfg_line,
+                    "top-level cfg predicate cannot be a comma list; use all(...) or any(...)");
+        cfg_skip_to_rbracket(p);
+        return -1;
+    }
+    if (current(p)->type != TOK_RPAREN) {
+        cfg_set_err(p, cfg_line, "invalid cfg predicate operator arguments");
+        cfg_skip_to_rbracket(p);
+        return -1;
+    }
+    advance(p); /* ) */
+    if (current(p)->type != TOK_RBRACKET) {
+        cfg_set_err(p, cfg_line, "invalid cfg predicate operator arguments");
+        cfg_skip_to_rbracket(p);
+        return -1;
+    }
+    advance(p); /* ] */
+    return r;
+}
+
+static int cfg_is_mod_tok(TokenType t) {
+    return t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE ||
+           t == TOK_UNSAFE || t == TOK_CONST || t == TOK_EXTERN;
+}
+
+static int cfg_first_item_tok_idx(Parser *p, int idx) {
+    while (cfg_is_mod_tok(cfg_tok_at(p, idx)->type)) {
+        int was_ext = (cfg_tok_at(p, idx)->type == TOK_EXTERN);
+        idx++;
+        if (was_ext && cfg_tok_at(p, idx)->type == TOK_STRING)
+            idx++;
+    }
+    return idx;
+}
+
+/* 1 = brace-body item kind, 2 = semicolon-terminated item kind, 0 = not a whitelist start */
+static int cfg_classify_item_start(Parser *p, int idx) {
+    int k = cfg_first_item_tok_idx(p, idx);
+    TokenType t = cfg_tok_at(p, k)->type;
+    if (t == TOK_FUNCTION || t == TOK_STRUCT || t == TOK_CLASS || t == TOK_ENUM || t == TOK_TRAIT)
+        return 1;
+    if (t == TOK_TYPE || t == TOK_LET || t == TOK_IMPORT)
+        return 2;
+    if (t == TOK_IDENT && strcmp(cfg_tok_at(p, k)->literal, "use") == 0)
+        return 2;
+    return 0;
+}
+
+/* Skip tokens of one cfg-excluded top-level item starting at p->pos. Returns 1 ok, -1 error. */
+static int skip_cfg_excluded_item(Parser *p, int kind, int cfg_line) {
+    int k = cfg_first_item_tok_idx(p, p->pos);
+    p->pos = k;
+    int par = 0, sq = 0, br = 0, seen_brace = 0;
+    if (kind == 1) {
+        while (current(p)->type != TOK_EOF) {
+            TokenType t = current(p)->type;
+            if (t == TOK_LPAREN)
+                par++;
+            else if (t == TOK_RPAREN) {
+                if (par == 0) {
+                    cfg_set_err(p, cfg_line, "unexpected closing bracket in cfg-excluded item");
+                    return -1;
+                }
+                par--;
+            } else if (t == TOK_LBRACKET)
+                sq++;
+            else if (t == TOK_RBRACKET) {
+                if (sq == 0) {
+                    cfg_set_err(p, cfg_line, "unexpected closing bracket in cfg-excluded item");
+                    return -1;
+                }
+                sq--;
+            } else if (t == TOK_LBRACE) {
+                br++;
+                seen_brace = 1;
+            } else if (t == TOK_RBRACE) {
+                if (br == 0) {
+                    cfg_set_err(p, cfg_line, "unexpected closing bracket in cfg-excluded item");
+                    return -1;
+                }
+                br--;
+                if (br == 0 && seen_brace) {
+                    cfg_step(p);
+                    return 1;
+                }
+            } else if (t == TOK_SEMICOLON && !seen_brace && br == 0 && par == 0 && sq == 0) {
+                cfg_step(p);
+                return 1;
+            }
+            cfg_step(p);
+        }
+        cfg_set_err(p, cfg_line, "unclosed cfg-excluded item");
+        return -1;
+    }
+    while (current(p)->type != TOK_EOF) {
+        TokenType t = current(p)->type;
+        if (t == TOK_LPAREN)
+            par++;
+        else if (t == TOK_RPAREN) {
+            if (par == 0) {
+                cfg_set_err(p, cfg_line, "unexpected closing bracket in cfg-excluded item");
+                return -1;
+            }
+            par--;
+        } else if (t == TOK_LBRACKET)
+            sq++;
+        else if (t == TOK_RBRACKET) {
+            if (sq == 0) {
+                cfg_set_err(p, cfg_line, "unexpected closing bracket in cfg-excluded item");
+                return -1;
+            }
+            sq--;
+        } else if (t == TOK_LBRACE)
+            br++;
+        else if (t == TOK_RBRACE) {
+            if (br == 0) {
+                cfg_set_err(p, cfg_line, "unexpected closing bracket in cfg-excluded item");
+                return -1;
+            }
+            br--;
+        } else if (t == TOK_SEMICOLON && par == 0 && sq == 0 && br == 0) {
+            cfg_step(p);
+            return 1;
+        }
+        cfg_step(p);
+    }
+    cfg_set_err(p, cfg_line, "unclosed cfg-excluded item");
+    return -1;
+}
+
+/* Pre-scan a consecutive run of top-level #[...] attributes when the current
+ * token starts a `#[cfg...]` attribute. Returns:
+ *  0 = current attribute is not cfg (normal per-attribute loop handles it),
+ *  1 = active cfg attribute consumed (caller continues),
+ *  2 = inactive cfg: remaining attrs and the following item skipped
+ *      (caller clears pending attribute state and continues),
+ * -1 = error (p->had_error set).
+ */
+static int handle_top_cfg_block(Parser *p) {
+    if (cfg_tok_at(p, p->pos)->type != TOK_HASH ||
+        cfg_tok_at(p, p->pos + 1)->type != TOK_LBRACKET ||
+        cfg_tok_at(p, p->pos + 2)->type != TOK_IDENT ||
+        strcmp(cfg_tok_at(p, p->pos + 2)->literal, "cfg") != 0)
+        return 0;
+    int start = p->pos;
+    int sp_h[128], sp_e[128];
+    int n_sp = 0;
+    int pos = start;
+    while (pos < p->count && cfg_tok_at(p, pos)->type == TOK_HASH) {
+        if (pos + 1 >= p->count || cfg_tok_at(p, pos + 1)->type != TOK_LBRACKET)
+            break;
+        int k = pos + 2, sq = 1;
+        while (k < p->count && sq > 0) {
+            TokenType t = cfg_tok_at(p, k)->type;
+            if (t == TOK_LBRACKET)
+                sq++;
+            else if (t == TOK_RBRACKET)
+                sq--;
+            k++;
+        }
+        if (sq != 0)
+            break; /* unclosed attribute bracket: let normal loop report */
+        if (n_sp >= 128)
+            break;
+        sp_h[n_sp] = pos;
+        sp_e[n_sp] = k - 1;
+        n_sp++;
+        pos = k;
+    }
+    if (n_sp == 0)
+        return 0;
+
+    int cfg_idx[128], n_cfg = 0;
+    for (int i = 0; i < n_sp; i++) {
+        int aidx = sp_h[i] + 2;
+        if (aidx < sp_e[i] && cfg_tok_at(p, aidx)->type == TOK_IDENT &&
+            strcmp(cfg_tok_at(p, aidx)->literal, "cfg") == 0) {
+            cfg_idx[n_cfg++] = i;
+        }
+    }
+    if (n_cfg == 0)
+        return 0;
+
+    int all_active = 1;
+    int had_err = 0;
+    int first_cfg_line = cfg_tok_at(p, sp_h[cfg_idx[0]] + 2)->line;
+    int save_pos = p->pos;
+    for (int j = 0; j < n_cfg; j++) {
+        int si = cfg_idx[j];
+        int cfg_line = cfg_tok_at(p, sp_h[si] + 2)->line;
+        p->pos = sp_h[si] + 3; /* token right after `cfg` ident */
+        int r = parse_cfg_attr_body(p, cfg_line);
+        if (r < 0 || p->had_error) {
+            had_err = 1;
+            break;
+        }
+        if (r != 1)
+            all_active = 0;
+    }
+    p->pos = save_pos;
+    if (had_err)
+        return -1;
+
+    int scan_end = sp_e[n_sp - 1] + 1;
+    int kind = cfg_classify_item_start(p, scan_end);
+    if (kind == 0) {
+        cfg_set_err(p, first_cfg_line,
+                    "cfg attribute must precede a top-level declaration or import");
+        p->pos = scan_end;
+        return -1;
+    }
+    if (all_active) {
+        /* Consume only this cfg attribute; the remaining attributes of the run
+         * are validated by the normal top-level attribute loop. */
+        p->pos = sp_e[0] + 1;
+        return 1;
+    }
+
+    /* At least one cfg in the consecutive run is false: skip the remaining
+     * attrs (without running their handlers) and the following item. */
+    p->pos = scan_end;
+    if (skip_cfg_excluded_item(p, kind, first_cfg_line) < 0)
+        return -1;
+    return 2;
+}
+
+/* Non-whitelist position check: #[cfg...] appearing where statements/fields/etc. begin. */
+static int handle_misplaced_cfg(Parser *p) {
+    if (cfg_tok_at(p, p->pos)->type != TOK_HASH ||
+        cfg_tok_at(p, p->pos + 1)->type != TOK_LBRACKET ||
+        cfg_tok_at(p, p->pos + 2)->type != TOK_IDENT ||
+        strcmp(cfg_tok_at(p, p->pos + 2)->literal, "cfg") != 0)
+        return 0;
+    int line = cfg_tok_at(p, p->pos + 2)->line;
+    cfg_set_err(p, line, "cfg attribute must precede a top-level declaration or import");
+    cfg_skip_to_rbracket(p);
+    return 1;
+}
+
 static Token *expect(Parser *p, TokenType type, const char *msg) {
     Token *tok = current(p);
     if (tok->type != type) {
@@ -362,6 +782,8 @@ static void parse_struct_body(Parser *p, ASTNode *decl, const char *owner_name) 
     expect(p, TOK_LBRACE, "{");
 
     while (current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {
+        if (handle_misplaced_cfg(p))
+            break;
         if (current(p)->type == TOK_HASH) {
             Token *htok = advance(p);
             expect(p, TOK_LBRACKET, "[");
@@ -632,6 +1054,8 @@ static ASTNode *parse_trait_decl(Parser *p) {
 
     expect(p, TOK_LBRACE, "{");
     while (current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {
+        if (handle_misplaced_cfg(p))
+            break;
         if (current(p)->type != TOK_FUNCTION) {
             diag_error(p->path, current(p)->line, 0, "trait body only accepts function signatures");
             p->had_error = 1;
@@ -781,6 +1205,8 @@ static ASTNode *parse_enum_decl(Parser *p) {
     int next_value = 0;
 
     while (current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {
+        if (handle_misplaced_cfg(p))
+            break;
         Token *variant_name = expect(p, TOK_IDENT, "variant name");
 
         int value = next_value;
@@ -1010,6 +1436,8 @@ static ASTNode *parse_match(Parser *p) {
 
 /* primary = NUMBER | STRING | IDENT [ "[" expr "]" | "(" args ")" ] | "(" expr ")" */
 static ASTNode *parse_primary(Parser *p) {
+    if (handle_misplaced_cfg(p))
+        return NULL;
     Token *tok = current(p);
 
     if (tok->type == TOK_MATCH)
@@ -2316,6 +2744,8 @@ static ASTNode *parse_defer(Parser *p) {
 
 /* stmt */
 static ASTNode *parse_stmt(Parser *p) {
+    if (handle_misplaced_cfg(p))
+        return NULL;
     TokenType type = current(p)->type;
 
     switch (type) {
@@ -2737,6 +3167,41 @@ ASTNode *parser_parse_program(Parser *p) {
 
     while (current(p)->type != TOK_EOF && !p->had_error) {
         TokenType t = current(p)->type;
+
+        if (t == TOK_HASH) {
+            int cfg_r = handle_top_cfg_block(p);
+            if (cfg_r < 0)
+                continue;
+            if (cfg_r == 2) {
+                /* Inactive #[cfg] item: drop any pending attribute state of the skipped item. */
+                has_pending_layout = 0;
+                pending_layout = LAYOUT_DEFAULT;
+                pending_layout_line = 0;
+                has_pending_align = 0;
+                pending_align = 0;
+                pending_align_line = 0;
+                has_pending_must_use = 0;
+                pending_must_use_line = 0;
+                has_pending_naked = 0;
+                pending_naked_line = 0;
+                has_pending_interrupt = 0;
+                pending_interrupt_line = 0;
+                has_pending_panic_handler = 0;
+                pending_panic_handler_line = 0;
+                has_pending_linker_symbol = 0;
+                pending_linker_symbol_line = 0;
+                free(pending_section);
+                pending_section = NULL;
+                has_pending_section = 0;
+                pending_section_line = 0;
+                free(pending_export_name);
+                pending_export_name = NULL;
+                has_pending_export_name = 0;
+                pending_export_name_line = 0;
+            }
+            if (cfg_r != 0)
+                continue;
+        }
 
         if (t == TOK_HASH) {
             module_declaration_allowed = 0;

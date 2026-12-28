@@ -1,0 +1,14 @@
+#[cfg(freestanding)]
+function probe_a(): i32 { return 111; }
+#[cfg(not(freestanding))]
+function probe_b(): i32 { return 222; }
+#[cfg(all(freestanding, target_os = "none"))]
+function probe_c(): i32 { return 333; }
+#[cfg(target_arch = "x86")]
+function probe_d(): i32 { return 444; }
+#[cfg(target_os = "uefi")]
+function probe_e(): i32 { return 555; }
+
+function main(): i32 {
+    return 0;
+}

@@ -43,6 +43,26 @@ CodegenTarget platform_codegen_target(void);
 const char *platform_asm_ext(void);
 const char *platform_stdio_file(void);
 const char *platform_sys_file(void);
+/* ADR-0056 / FR-37: hosted target OS name for #[cfg] snapshot ("windows"/"linux"/"darwin").
+ * Returned by the selected platform implementation file as a constant string (no #ifdef
+ * in callers/parser). */
+const char *platform_target_os_name(void);
+
+typedef enum {
+    CFG_OS_WINDOWS = 0,
+    CFG_OS_LINUX,
+    CFG_OS_DARWIN,
+    CFG_OS_UEFI,
+    CFG_OS_NONE
+} CfgOsKind;
+
+typedef enum { CFG_ARCH_X86_64 = 0, CFG_ARCH_X86 } CfgArchKind;
+
+typedef struct {
+    int os_id;
+    int arch_id;
+    int freestanding;
+} CfgTargetInfo;
 /* Separator used in MATUM_LIB_PATH and --lib-path values: ';' on Windows,
  * ':' elsewhere. */
 char platform_path_list_separator(void);

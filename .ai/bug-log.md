@@ -1636,13 +1636,40 @@
 - **状态**：`Fixed`（2026-12-29，Windows 宿主验证见 `TC-0213` / `SESSION-20261229-04`）
 - **关联**：`TC-0213`、`TC-0208`、`TC-0210`、`tests/compiler_pkg/test.py`
 
+### BUG-106 L2 前端对未声明函数调用不在编译期报未定义符号，留到链接期失败；C11 报 `call to undeclared function`
+
+- **发现时间**：2026-12-29（TC-0214 实现 `#[cfg]` 期间，编写“激活代码引用被裁符号”负例时）
+- **位置**：`compiler/src/codegen_x64.mtm` 函数调用解析/发射路径（C11 对应 `src/ir/irgen.c` `call to undeclared function '<name>'`）
+- **现象**：`function main(): i32 { return nonexistent_fn_xyz(); }` 在 C11 下报 `error: call to undeclared function 'nonexistent_fn_xyz'`；在 L2 下编译阶段无诊断，`-S` 成功，`-o` 进入链接阶段报 `error: tatum-link failed`。未定义**全局变量**访问两端一致报 `undefined symbol '<name>'`。
+- **判定**：双前端既有行为差异（非 TC-0214 引入）。TC-0214 的 `err_ref_excluded` 改为引用被裁掉的全局 `let` 符号以在双端得到同一 `undefined symbol 'EXCLUDED_G'` 诊断；函数调用场景保留既有行为。
+- **状态**：`Open`（待后续 L2 前端未定义函数编译期诊断对齐另卡）
+- **关联**：`TC-0214`、`tests/cfg/test.py`（`err_ref_excluded`）、`FR-37`
+
+### BUG-107 `type Alias = struct { ... }` 的 `size_of` 与字段访问双前端不一致
+
+- **发现时间**：2026-12-29（TC-0214 `cfg_predicates` 夹具编写期间）
+- **位置**：C11 `src/parser.c`/`src/ir/irgen.c` 类型别名结构体布局计算与字段赋值检查；L2 对应 `compiler/src/parser.mtm`/`codegen_x64.mtm`
+- **现象**：`type ActiveT = struct { x: i32; y: i32; };` 下 `size_of(ActiveT)` C11 输出 `4`、L2 输出 `8`；`type ActiveT = struct { x: i32; };` 时 C11 输出 `4`、L2 输出 `8`。另：`let at: ActiveT; at.x = 5;` C11 报 `unknown field in field assignment`，L2 可正常赋值。普通 `struct S { x: i32; }` 的 `size_of` 双端均为 `8`。
+- **判定**：双前端既有行为差异（非 TC-0214 引入，根因待查）。TC-0214 的 `cfg_predicates` 夹具改用 `type ActiveT = i32;` 与局部变量赋值验证 `type` 声明挂 `#[cfg]`，不依赖别名结构体布局。
+- **状态**：`Open`（待另卡对齐双前端 type alias 结构体语义）
+- **关联**：`TC-0214`、`tests/cfg/cfg_predicates.mtm`
+
+### BUG-108 既有 `#[align(3)]` 诊断列号双前端不一致（L2 带列号，C11 无列号）
+
+- **发现时间**：2026-12-29（TC-0214 `err_active_other_attr` 负例编写期间）
+- **位置**：C11 `src/parser.c` 布局属性诊断 `diag_error(..., 0, ...)`；L2 `compiler/src/parser.mtm` 布局属性诊断传 `cl`
+- **现象**：`#[align(3)]` 修饰 struct：C11 输出 `file.mtm:2: error: align attribute requires N to be a power of two between 1 and 16`，L2 输出 `file.mtm:2:1: error: ...`（带列号 `:1:`）。
+- **判定**：双前端既有诊断格式差异（非 TC-0214 新增文案；`05-high-level-design.md` §3 已登记两前端诊断格式列号口径不同）。TC-0214 的 `err_active_other_attr` 按编译器类型分别精确断言两端既有格式，不放宽断言。
+- **状态**：`Open`（如需统一列号另卡）
+- **关联**：`TC-0214`、`tests/cfg/test.py`（`err_active_other_attr`）
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102 |
+| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102、BUG-106、BUG-107、BUG-108 |
 | `Fixed` | BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

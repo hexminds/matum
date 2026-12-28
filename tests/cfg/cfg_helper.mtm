@@ -1,0 +1,5 @@
+module cfg_helper;
+
+export function helper_val(): i32 {
+    return 77;
+}

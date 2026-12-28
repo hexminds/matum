@@ -82,6 +82,7 @@ const char *platform_asm_ext(void) { return ".s"; }
 const char *platform_stdio_file(void) { return "stdio_linux.mtm"; }
 
 const char *platform_sys_file(void) { return "sys_linux.mtm"; }
+const char *platform_target_os_name(void) { return "linux"; }
 
 char platform_path_list_separator(void) { return ':'; }
 

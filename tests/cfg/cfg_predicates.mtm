@@ -1,0 +1,92 @@
+#[cfg(target_os = "windows")]
+function p_win(): i32 { return 1; }
+#[cfg(not(target_os = "windows"))]
+function p_win(): i32 { return 0; }
+
+#[cfg(target_os = "linux")]
+function p_linux(): i32 { return 1; }
+#[cfg(not(target_os = "linux"))]
+function p_linux(): i32 { return 0; }
+
+#[cfg(target_os = "darwin")]
+function p_darwin(): i32 { return 1; }
+#[cfg(not(target_os = "darwin"))]
+function p_darwin(): i32 { return 0; }
+
+#[cfg(target_os = "none")]
+function p_none(): i32 { return 1; }
+#[cfg(not(target_os = "none"))]
+function p_none(): i32 { return 0; }
+
+#[cfg(target_os = "uefi")]
+function p_uefi(): i32 { return only_uefi_missing_sym(); }
+#[cfg(not(target_os = "uefi"))]
+function p_uefi(): i32 { return 0; }
+
+#[cfg(target_arch = "x86_64")]
+function p_x64(): i32 { return 1; }
+#[cfg(not(target_arch = "x86_64"))]
+function p_x64(): i32 { return 0; }
+
+#[cfg(target_arch = "x86")]
+function p_x86(): i32 { return 1; }
+#[cfg(not(target_arch = "x86"))]
+function p_x86(): i32 { return 0; }
+
+#[cfg(freestanding)]
+function p_free(): i32 { return 1; }
+#[cfg(not(freestanding))]
+function p_free(): i32 { return 0; }
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+function p_all_wx(): i32 { return 1; }
+#[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
+function p_all_wx(): i32 { return 0; }
+
+#[cfg(any(target_os = "darwin", all(target_os = "linux", not(freestanding))))]
+function p_any_mix(): i32 { return 1; }
+#[cfg(not(any(target_os = "darwin", all(target_os = "linux", not(freestanding)))))]
+function p_any_mix(): i32 { return 0; }
+
+#[cfg(target_arch = "x86_64")]
+#[cfg(not(freestanding))]
+function p_stacked(): i32 { return 42; }
+
+#[cfg(freestanding)]
+type HiddenT = struct { a: i64; b: i64; };
+#[cfg(not(freestanding))]
+type ActiveT = i32;
+
+#[cfg(freestanding)]
+enum HiddenE { H0 = 1 }
+#[cfg(not(freestanding))]
+enum ActiveE { E0 = 1 }
+
+#[cfg(freestanding)]
+trait HiddenTr { function h(): i32; }
+#[cfg(not(freestanding))]
+trait ActiveTr { function t(): i32; }
+
+function cfg(): i32 {
+    return 41;
+}
+
+function main(): i32 {
+    let cfg: i32 = 1;
+    let at: ActiveT = 7;
+    println(p_win());
+    println(p_linux());
+    println(p_darwin());
+    println(p_none());
+    println(p_uefi());
+    println(p_x64());
+    println(p_x86());
+    println(p_free());
+    println(p_all_wx());
+    println(p_any_mix());
+    println(p_stacked());
+    println(at);
+    println(to_number(ActiveE::E0));
+    println(cfg() + cfg);
+    return 0;
+}

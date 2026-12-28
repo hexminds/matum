@@ -1,7 +1,7 @@
 ---
 title: Matum 历史实测与演进归档日志
 doc_id: DEV-LOG
-version: 0.11
+version: 0.12
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
@@ -707,6 +707,10 @@ python tools/gen_docs_site.py --check
 | 2026-11-17T18:11:00+08:00 | 全仓行尾归一化（`939f42a`）：把最后 97 个违反 `eol=lf` 的文件转 LF（`src/lib/*.mtm` 8 个、`tests/**/*.mtm` 与 `meta.json` 83 个、`examples/hello.*`、`CMakeSettings.json` 等），2872 增 / 2872 删 —— `git diff --cached --ignore-cr-at-eol` 为空，全部是同一批行的行尾。`.mtm` 行号未变，含「文件名:行:」的断言全部不受影响。全量 **132/132**、15 套件，文档门禁 0/0/0、`VERIFY OK` | `.\verify.ps1`；`git diff --cached --ignore-cr-at-eol` |
 | 2026-11-17T18:06:00+08:00 | TC-0014 语义诊断带位置（GAP-04 收尾）：`ASTNode` 增加 `line`（0 = 未知），parser 在 40 余处构造点用 `at_line(node, tok->line)` 就地填，只填会报错的节点类型（字面量/标识符/调用/`new`/cast/一元二元/字段与数组访问/赋值/控制流/类型与函数声明）；`irgen.c` 20 处诊断改走 `irgen_error_at(node, msg)`，源路径由 `codegen_set_source_path()` → `irgen_build(program, start, path)` 传入，同时去掉 `codegen error:` 前缀；`struct_registry_register(decl, path)` 带路径与声明行号，并给「同一声明注册两次」加了去重。7 条语义用例 + 1 条重载用例的断言提到 `文件名:行:`，反向验证改错行号会转红。全量 **132/132**、15 套件，文档门禁 0/0/0；固定点 `554DCF9A…21083A` 未变（本轮未动 `matumc.mtm`） | `.\verify.ps1`；`.\bootstrap.ps1 -NoClean`；逐条比对 8 个错误用例的实际输出行号与源文件 |
 | 2026-11-17T16:21:00+08:00 | TC-0013 统一诊断格式（T-07）：有源位置的诊断统一为 `<文件>:<行>[:<列>]: error: <原因>`，出口收敛到 `src/utils.c` 的 `diag_error()`；`Lexer`/`Parser` 各带一个 `path`，`module.c` 的错误改带所属模块路径并去掉重复的 `in '<file>'`；自举前端新增 `diag_begin(line)`，三处诊断同形状。8 条 `compile_error` 用例的断言从「一句话」提到「文件名 + 行号 + 原因」，并做了反向验证（把行号改成 9 后该用例确实 FAIL）。全量 **132/132**、15 套件，文档门禁 0/0/0；固定点更新为 `554DCF9A…21083A`（`matumc.mtm` 源码变化，stage1 = stage2 仍成立） | `.\verify.ps1`；`.\bootstrap.ps1 -NoClean`；`bootstrap/stage1.exe` 编译坏输入比对形状 |
+
+- **ADR-0055 接受：OS 原语抽象层与 UTF-8 单一文本契约**（2026-12-29，用户批准；`docs/adr/0055-…md` 0.1→0.2 `Proposed→Accepted`，同批同步 `03-requirements` FR-21/NFR-03、`05-high-level-design`、`06-low-level-design` §8 `std.sys` 契约、`09-operations` 编码坑、`07-traceability`、`adr/README`、`00-index` 与 `plan/risks` RISK-31）。按决策 6 切片 S1–S4 逐卡实施：S1（`std.sys` 原语面 + `sys_win`/`sys_linux`/`sys_darwin` 平台实现 + 平台探针）由 `TC-0211` 承接；S2 `compiler/src` 迁移、S3 POSIX trailer 垫片移除与 L2 固定点一次性重算、S4 Windows `*A→*W` 全量切换与 Windows 实机验证另行开卡。**过渡态（P-04）**：`src/lib/sys.mtm` 旧 `sys_*` Win32 面与后端 trailer 旧垫片仍为现状，未迁移调用方不变。（归档自 `status.md` v0.189）
+
+- **MAC-13 / TC-0198 CI 增加 macOS x86_64 job 与文档同步**（2026-12-28，改 `.github/workflows/ci.yml` 与 6 篇受控文档各 +0.1，记账 `BUG-082`）：`build-macos` 用 `macos-15-intel`，只读 checkout `hexminds/tatum` 到兄弟目录并 `python tools/build.py -c release`，以 `MATUM_TATUM`/`MATUM_TATUM_LINK` 显式注入，经 `brew install ninja nasm bochs` 安装外部工具（令 `rom8086`/`x64_os` 在 CI 真实执行而非缺工具跳过），最后 `python tools/build.py -c both` 与 `python tools/verify.py`；既有 3 个 job 字节不变。红（CI 结构断言 `ruby -ryaml` 取 `jobs.build-macos`）：`KeyError: "build-macos"`（exit 1）；绿：解析通过（4 个 job、7 个 macOS 步骤）；本机 `python3 tools/verify.py` → **VERIFY OK**（47 套件 760/0，Release Wall 134.3s，docs 门禁 0 error、上下文预算 ok、docs_site 0 error），与 MAC-12 基线逐项一致。**未验证面**：GitHub 托管 `macos-15-intel` runner 上的真实执行需 push 后由远端 CI 验证（见 §2）。（归档自 `status.md` v0.190）
 
 ## 8. 维护规则
 

@@ -82,6 +82,7 @@ const char *platform_asm_ext(void) { return ".s"; }
 const char *platform_stdio_file(void) { return "stdio_darwin.mtm"; }
 
 const char *platform_sys_file(void) { return "sys_darwin.mtm"; }
+const char *platform_target_os_name(void) { return "darwin"; }
 
 char platform_path_list_separator(void) { return ':'; }
 

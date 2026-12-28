@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "条件编译属性 #[cfg]（ADR-0056）",
+    "description": "ADR-0056 / FR-37 / TC-0214：#[cfg] 顶层声明与导入的静态求值、同名声明条件二选一、未激活 import 跳过、token 跳过器安全边界与诊断契约（C11/L2 双前端）"
+  },
+  "en": {
+    "name": "Conditional compilation attribute #[cfg] (ADR-0056)",
+    "description": "ADR-0056 / FR-37 / TC-0214: static evaluation of #[cfg] on top-level items and imports, mutually exclusive same-name items, inactive import skipping, token-skip safety and diagnostics on C11 and L2"
+  },
+  "order": 36
+}

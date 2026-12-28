@@ -2460,6 +2460,19 @@ unsafe function driver_main(): i32 {
         g_target_darwin = 1;
     }
 
+    /* ADR-0056 / FR-37: cfg target snapshot for parser (shared by all units/imports) */
+    if (target_8086 != 0) {
+        parser::set_cfg_target(4, 1, 1);
+    } elseif (g_target_freestanding != 0) {
+        parser::set_cfg_target(4, 0, 1);
+    } elseif (g_target_darwin != 0) {
+        parser::set_cfg_target(2, 0, 0);
+    } elseif (g_target_linux != 0) {
+        parser::set_cfg_target(1, 0, 0);
+    } else {
+        parser::set_cfg_target(0, 0, 0);
+    }
+
     load_env_lib_paths(lib_pool, address(lib_pool_len), address(lib_offs[0]), address(lib_lens[0]), address(lib_count));
 
     if (has_checksum != 0) {

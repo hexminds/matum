@@ -1,0 +1,27 @@
+#[cfg(target_os = "windows")]
+struct WinVal {
+    a: i64;
+    b: i64;
+}
+#[cfg(not(target_os = "windows"))]
+struct WinVal {
+    a: i64;
+}
+
+#[cfg(target_os = "windows")]
+function pick(): i32 {
+    return 11;
+}
+#[cfg(not(target_os = "windows"))]
+function pick(): i32 {
+    return 22;
+}
+
+function main(): i32 {
+    let v: WinVal;
+    v.a = 100;
+    println(size_of(WinVal));
+    println(pick());
+    println(v.a);
+    return 0;
+}

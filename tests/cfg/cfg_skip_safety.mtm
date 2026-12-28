@@ -1,0 +1,42 @@
+#[cfg(freestanding)]
+function skip_complex(): i32 {
+    let s1: String = "} ]] ; \"";
+    if (s1 == "") {
+        while (1 == 1) {
+            if (1 == 0) {
+                return 888;
+            }
+        }
+    }
+    let broken_local: i32 = 123
+    return 999;
+}
+
+#[cfg(freestanding)]
+function fwd_only(): i32;
+
+#[cfg(freestanding)]
+let SKIP_G: i32 = ;
+
+#[cfg(freestanding)]
+type SkipPair = struct {
+    a: i32;
+    b: i32;
+};
+
+function live_after_fwd(): i32 {
+    return 613;
+}
+
+let LIVE_G: i32 = 937;
+
+#[cfg(freestanding)]
+#[export_name("cfg_skipped_export_sym_should_vanish")]
+function skipped_sym(): i32 { return 4242; }
+
+function main(): i32 {
+    println(live_after_fwd());
+    println(LIVE_G);
+    println(4242);
+    return 0;
+}

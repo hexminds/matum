@@ -1,0 +1,28 @@
+module cfg_import_main;
+
+#[cfg(target_os = "uefi")]
+import "missing_cfg_module_does_not_exist_xyz";
+
+#[cfg(target_os = "uefi")]
+use no_such_namespace_xyz::sub::thing;
+
+#[cfg(target_os = "uefi")]
+import "cfg_helper" as missing_alias;
+
+#[cfg(not(target_os = "uefi"))]
+import "cfg_helper";
+
+#[cfg(target_os = "uefi")]
+export function pick_mod(): i32 {
+    return missing_alias::nonexistent_fn();
+}
+
+#[cfg(not(target_os = "uefi"))]
+export function pick_mod(): i32 {
+    return cfg_helper::helper_val();
+}
+
+function main(): i32 {
+    println(pick_mod());
+    return 0;
+}

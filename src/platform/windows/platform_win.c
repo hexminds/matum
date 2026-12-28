@@ -69,6 +69,7 @@ const char *platform_asm_ext(void) { return ".asm"; }
 const char *platform_stdio_file(void) { return "stdio_win.mtm"; }
 
 const char *platform_sys_file(void) { return "sys_win.mtm"; }
+const char *platform_target_os_name(void) { return "windows"; }
 
 char platform_path_list_separator(void) { return ';'; }
 

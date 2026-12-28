@@ -186,6 +186,475 @@ unsafe function starts_tagged_extern_at(p: pointer(Parser), offset: i32): i32 {
     return starts_function_at(p, offset);
 }
 
+/* ---- ADR-0056 / FR-37: #[cfg] conditional compilation ---- */
+
+let g_cfg_os_id: i32 = 0;
+let g_cfg_arch_id: i32 = 0;
+let g_cfg_freestanding: i32 = 0;
+
+public unsafe function set_cfg_target(os_id: i32, arch_id: i32, freestanding: i32): void {
+    g_cfg_os_id = os_id;
+    g_cfg_arch_id = arch_id;
+    g_cfg_freestanding = freestanding;
+}
+
+unsafe function cfg_tok_kind(p: pointer(Parser), idx: i32): i32 {
+    if (idx < 0 || idx >= p.tl.count) { return tokens::TK_EOF(); }
+    return dereference(p.tl.kinds + idx);
+}
+
+unsafe function tok_line(p: pointer(Parser), idx: i32): i32 {
+    if (idx < 0 || idx >= p.tl.count) { return 0; }
+    return dereference(p.tl.lines + idx);
+}
+
+unsafe function tok_eq(p: pointer(Parser), idx: i32, lit: String): i32 {
+    if (idx < 0 || idx >= p.tl.count) { return 0; }
+    return tokens::buf_eq_lit(p.src, dereference(p.tl.offs + idx), dereference(p.tl.lens + idx), lit);
+}
+
+/* String token span includes both quotes; compare the inner bytes with a literal. */
+unsafe function cfg_str_eq(p: pointer(Parser), idx: i32, lit: String): i32 {
+    if (idx < 0 || idx >= p.tl.count) { return 0; }
+    let off: i32 = dereference(p.tl.offs + idx) + 1;
+    let len: i32 = dereference(p.tl.lens + idx) - 2;
+    if (len < 0) { return 0; }
+    return tokens::buf_eq_lit(p.src, off, len, lit);
+}
+
+unsafe function cfg_skip_to_rbracket(p: pointer(Parser)): void {
+    let sq: i32 = 0;
+    while (cur_kind(p) != tokens::TK_EOF()) {
+        let t: i32 = cur_kind(p);
+        if (t == tokens::TK_LBRACKET()) {
+            sq = sq + 1;
+        } elseif (t == tokens::TK_RBRACKET()) {
+            if (sq == 0) {
+                let _ = advance(p);
+                return;
+            }
+            sq = sq - 1;
+        }
+        let _ = advance(p);
+    }
+}
+
+/* "invalid value '<value>' for cfg predicate '<key>'" via raw diagnostic buffer. */
+unsafe function cfg_put_ascii(dst: pointer(byte), pos: i32, b: i32): i32 {
+    dereference(dst + pos) = cast(byte, b);
+    return pos + 1;
+}
+
+unsafe function cfg_err_invalid_value(p: pointer(Parser), line: i32, key_idx: i32, val_idx: i32): void {
+    let buf: char[256];
+    let dst: pointer(byte) = address(buf[0]);
+    let n: i32 = 0;
+    /* "invalid value '" */
+    n = cfg_put_ascii(dst, n, 105);
+    n = cfg_put_ascii(dst, n, 110);
+    n = cfg_put_ascii(dst, n, 118);
+    n = cfg_put_ascii(dst, n, 97);
+    n = cfg_put_ascii(dst, n, 108);
+    n = cfg_put_ascii(dst, n, 105);
+    n = cfg_put_ascii(dst, n, 100);
+    n = cfg_put_ascii(dst, n, 32);
+    n = cfg_put_ascii(dst, n, 118);
+    n = cfg_put_ascii(dst, n, 97);
+    n = cfg_put_ascii(dst, n, 108);
+    n = cfg_put_ascii(dst, n, 117);
+    n = cfg_put_ascii(dst, n, 101);
+    n = cfg_put_ascii(dst, n, 32);
+    n = cfg_put_ascii(dst, n, 39);
+    let vo: i32 = dereference(p.tl.offs + val_idx) + 1;
+    let vl: i32 = dereference(p.tl.lens + val_idx) - 2;
+    let i: i32 = 0;
+    while (i < vl) {
+        dereference(dst + n) = dereference(p.src + vo + i);
+        n = n + 1;
+        i = i + 1;
+    }
+    /* "' for cfg predicate '" */
+    n = cfg_put_ascii(dst, n, 39);
+    n = cfg_put_ascii(dst, n, 32);
+    n = cfg_put_ascii(dst, n, 102);
+    n = cfg_put_ascii(dst, n, 111);
+    n = cfg_put_ascii(dst, n, 114);
+    n = cfg_put_ascii(dst, n, 32);
+    n = cfg_put_ascii(dst, n, 99);
+    n = cfg_put_ascii(dst, n, 102);
+    n = cfg_put_ascii(dst, n, 103);
+    n = cfg_put_ascii(dst, n, 32);
+    n = cfg_put_ascii(dst, n, 112);
+    n = cfg_put_ascii(dst, n, 114);
+    n = cfg_put_ascii(dst, n, 101);
+    n = cfg_put_ascii(dst, n, 100);
+    n = cfg_put_ascii(dst, n, 105);
+    n = cfg_put_ascii(dst, n, 99);
+    n = cfg_put_ascii(dst, n, 97);
+    n = cfg_put_ascii(dst, n, 116);
+    n = cfg_put_ascii(dst, n, 101);
+    n = cfg_put_ascii(dst, n, 32);
+    n = cfg_put_ascii(dst, n, 39);
+    let ko: i32 = dereference(p.tl.offs + key_idx);
+    let kl: i32 = dereference(p.tl.lens + key_idx);
+    i = 0;
+    while (i < kl) {
+        dereference(dst + n) = dereference(p.src + ko + i);
+        n = n + 1;
+        i = i + 1;
+    }
+    n = cfg_put_ascii(dst, n, 39);
+    diag::diag_error_raw(line, 0, dst, n);
+}
+
+unsafe function eval_cfg_predicate(p: pointer(Parser), depth: i32): i32 {
+    if (depth > 64) {
+        diag::diag_error(cur_line(p), 0, "invalid cfg predicate operator arguments");
+        return -1;
+    }
+    if (cur_kind(p) != tokens::TK_IDENT()) {
+        diag::diag_error(cur_line(p), 0, "invalid cfg predicate operator arguments");
+        return -1;
+    }
+    let tidx: i32 = advance(p);
+    let tline: i32 = tok_line(p, tidx);
+    let toff: i32 = dereference(p.tl.offs + tidx);
+    let tlen: i32 = dereference(p.tl.lens + tidx);
+    let is_os: i32 = tokens::buf_eq_lit(p.src, toff, tlen, "target_os");
+    let is_arch: i32 = tokens::buf_eq_lit(p.src, toff, tlen, "target_arch");
+
+    if (is_os != 0 || is_arch != 0) {
+        if (cur_kind(p) != tokens::TK_ASSIGN()) {
+            diag::diag_error(tline, 0, "cfg key predicate expects a string value");
+            return -1;
+        }
+        let _ = advance(p);
+        if (cur_kind(p) != tokens::TK_STRING()) {
+            diag::diag_error(tline, 0, "cfg key predicate expects a string value");
+            return -1;
+        }
+        let vidx: i32 = advance(p);
+        let valid: i32 = 0;
+        let target_id: i32 = 0;
+        if (is_os != 0) {
+            if (cfg_str_eq(p, vidx, "windows")) { valid = 1; target_id = 0; }
+            elseif (cfg_str_eq(p, vidx, "linux")) { valid = 1; target_id = 1; }
+            elseif (cfg_str_eq(p, vidx, "darwin")) { valid = 1; target_id = 2; }
+            elseif (cfg_str_eq(p, vidx, "uefi")) { valid = 1; target_id = 3; }
+            elseif (cfg_str_eq(p, vidx, "none")) { valid = 1; target_id = 4; }
+            if (valid == 0) {
+                cfg_err_invalid_value(p, tline, tidx, vidx);
+                return -1;
+            }
+            if (target_id == g_cfg_os_id) { return 1; }
+            return 0;
+        }
+        if (cfg_str_eq(p, vidx, "x86_64")) { valid = 1; target_id = 0; }
+        elseif (cfg_str_eq(p, vidx, "x86")) { valid = 1; target_id = 1; }
+        if (valid == 0) {
+            cfg_err_invalid_value(p, tline, tidx, vidx);
+            return -1;
+        }
+        if (target_id == g_cfg_arch_id) { return 1; }
+        return 0;
+    }
+
+    if (tokens::buf_eq_lit(p.src, toff, tlen, "freestanding") != 0) {
+        if (g_cfg_freestanding != 0) { return 1; }
+        return 0;
+    }
+
+    let is_all: i32 = tokens::buf_eq_lit(p.src, toff, tlen, "all");
+    let is_any: i32 = tokens::buf_eq_lit(p.src, toff, tlen, "any");
+    let is_not: i32 = tokens::buf_eq_lit(p.src, toff, tlen, "not");
+    if (is_all != 0 || is_any != 0 || is_not != 0) {
+        if (cur_kind(p) != tokens::TK_LPAREN()) {
+            diag::diag_error(tline, 0, "invalid cfg predicate operator arguments");
+            return -1;
+        }
+        let _ = advance(p);
+        if (is_not != 0) {
+            let r: i32 = eval_cfg_predicate(p, depth + 1);
+            if (r < 0) { return -1; }
+            if (cur_kind(p) != tokens::TK_RPAREN()) {
+                diag::diag_error(tline, 0, "invalid cfg predicate operator arguments");
+                return -1;
+            }
+            let _ = advance(p);
+            if (r != 0) { return 0; }
+            return 1;
+        }
+        let acc: i32 = eval_cfg_predicate(p, depth + 1);
+        if (acc < 0) { return -1; }
+        while (cur_kind(p) == tokens::TK_COMMA()) {
+            let _ = advance(p);
+            let r: i32 = eval_cfg_predicate(p, depth + 1);
+            if (r < 0) { return -1; }
+            if (is_all != 0) { acc = acc & r; }
+            else { acc = acc | r; }
+        }
+        if (cur_kind(p) != tokens::TK_RPAREN()) {
+            diag::diag_error(tline, 0, "invalid cfg predicate operator arguments");
+            return -1;
+        }
+        let _ = advance(p);
+        return acc;
+    }
+
+    diag::diag_error_lit(tline, 0, "unknown cfg predicate", p.src, toff, tlen);
+    return -1;
+}
+
+/* Parse (predicate) ] starting just after the `cfg` ident. Returns 0/1, or -1 on error. */
+unsafe function parse_cfg_attr_body(p: pointer(Parser), cfg_line: i32): i32 {
+    if (cur_kind(p) != tokens::TK_LPAREN()) {
+        diag::diag_error(cfg_line, 0, "cfg attribute requires a predicate in parentheses");
+        cfg_skip_to_rbracket(p);
+        return -1;
+    }
+    let _ = advance(p);
+    let r: i32 = eval_cfg_predicate(p, 0);
+    if (r < 0) {
+        if (cur_kind(p) != tokens::TK_EOF()) { cfg_skip_to_rbracket(p); }
+        return -1;
+    }
+    if (cur_kind(p) == tokens::TK_COMMA()) {
+        diag::diag_error(cfg_line, 0, "top-level cfg predicate cannot be a comma list; use all(...) or any(...)");
+        cfg_skip_to_rbracket(p);
+        return -1;
+    }
+    if (cur_kind(p) != tokens::TK_RPAREN()) {
+        diag::diag_error(cfg_line, 0, "invalid cfg predicate operator arguments");
+        cfg_skip_to_rbracket(p);
+        return -1;
+    }
+    let _ = advance(p);
+    if (cur_kind(p) != tokens::TK_RBRACKET()) {
+        diag::diag_error(cfg_line, 0, "invalid cfg predicate operator arguments");
+        cfg_skip_to_rbracket(p);
+        return -1;
+    }
+    let _ = advance(p);
+    return r;
+}
+
+unsafe function cfg_is_mod_tok(p: pointer(Parser), idx: i32): i32 {
+    if (cfg_tok_kind(p, idx) != tokens::TK_KEYWORD()) { return 0; }
+    if (tok_eq(p, idx, "export") != 0 || tok_eq(p, idx, "public") != 0 ||
+        tok_eq(p, idx, "package") != 0 || tok_eq(p, idx, "private") != 0 ||
+        tok_eq(p, idx, "unsafe") != 0 || tok_eq(p, idx, "const") != 0 ||
+        tok_eq(p, idx, "extern") != 0) {
+        return 1;
+    }
+    return 0;
+}
+
+unsafe function cfg_first_item_tok_idx(p: pointer(Parser), idx: i32): i32 {
+    let i: i32 = idx;
+    while (cfg_is_mod_tok(p, i) != 0) {
+        let was_ext: i32 = tok_eq(p, i, "extern");
+        i = i + 1;
+        if (was_ext != 0 && cfg_tok_kind(p, i) == tokens::TK_STRING()) { i = i + 1; }
+    }
+    return i;
+}
+
+/* 1 = brace-body item kind, 2 = semicolon-terminated item kind, 0 = not a whitelist start */
+unsafe function cfg_classify_item_start(p: pointer(Parser), idx: i32): i32 {
+    let k: i32 = cfg_first_item_tok_idx(p, idx);
+    let kk: i32 = cfg_tok_kind(p, k);
+    if (kk == tokens::TK_KEYWORD()) {
+        if (tok_eq(p, k, "function") != 0 || tok_eq(p, k, "struct") != 0 ||
+            tok_eq(p, k, "class") != 0 || tok_eq(p, k, "enum") != 0 ||
+            tok_eq(p, k, "trait") != 0) {
+            return 1;
+        }
+        if (tok_eq(p, k, "type") != 0 || tok_eq(p, k, "let") != 0 ||
+            tok_eq(p, k, "import") != 0) {
+            return 2;
+        }
+        return 0;
+    }
+    if (kk == tokens::TK_IDENT() && tok_eq(p, k, "use") != 0) { return 2; }
+    return 0;
+}
+
+/* Skip tokens of one cfg-excluded top-level item starting at p.pos. 1 ok, -1 error. */
+unsafe function skip_cfg_excluded_item(p: pointer(Parser), kind: i32, cfg_line: i32): i32 {
+    let k: i32 = cfg_first_item_tok_idx(p, p.pos);
+    p.pos = k;
+    let par: i32 = 0;
+    let sq: i32 = 0;
+    let br: i32 = 0;
+    let seen_brace: i32 = 0;
+    if (kind == 1) {
+        while (cur_kind(p) != tokens::TK_EOF()) {
+            let t: i32 = cur_kind(p);
+            if (t == tokens::TK_LPAREN()) {
+                par = par + 1;
+            } elseif (t == tokens::TK_RPAREN()) {
+                if (par == 0) {
+                    diag::diag_error(cfg_line, 0, "unexpected closing bracket in cfg-excluded item");
+                    return -1;
+                }
+                par = par - 1;
+            } elseif (t == tokens::TK_LBRACKET()) {
+                sq = sq + 1;
+            } elseif (t == tokens::TK_RBRACKET()) {
+                if (sq == 0) {
+                    diag::diag_error(cfg_line, 0, "unexpected closing bracket in cfg-excluded item");
+                    return -1;
+                }
+                sq = sq - 1;
+            } elseif (t == tokens::TK_LBRACE()) {
+                br = br + 1;
+                seen_brace = 1;
+            } elseif (t == tokens::TK_RBRACE()) {
+                if (br == 0) {
+                    diag::diag_error(cfg_line, 0, "unexpected closing bracket in cfg-excluded item");
+                    return -1;
+                }
+                br = br - 1;
+                if (br == 0 && seen_brace != 0) {
+                    let _ = advance(p);
+                    return 1;
+                }
+            } elseif (t == tokens::TK_SEMICOLON() && seen_brace == 0 && br == 0 && par == 0 && sq == 0) {
+                let _ = advance(p);
+                return 1;
+            }
+            let _ = advance(p);
+        }
+        diag::diag_error(cfg_line, 0, "unclosed cfg-excluded item");
+        return -1;
+    }
+    while (cur_kind(p) != tokens::TK_EOF()) {
+        let t: i32 = cur_kind(p);
+        if (t == tokens::TK_LPAREN()) {
+            par = par + 1;
+        } elseif (t == tokens::TK_RPAREN()) {
+            if (par == 0) {
+                diag::diag_error(cfg_line, 0, "unexpected closing bracket in cfg-excluded item");
+                return -1;
+            }
+            par = par - 1;
+        } elseif (t == tokens::TK_LBRACKET()) {
+            sq = sq + 1;
+        } elseif (t == tokens::TK_RBRACKET()) {
+            if (sq == 0) {
+                diag::diag_error(cfg_line, 0, "unexpected closing bracket in cfg-excluded item");
+                return -1;
+            }
+            sq = sq - 1;
+        } elseif (t == tokens::TK_LBRACE()) {
+            br = br + 1;
+        } elseif (t == tokens::TK_RBRACE()) {
+            if (br == 0) {
+                diag::diag_error(cfg_line, 0, "unexpected closing bracket in cfg-excluded item");
+                return -1;
+            }
+            br = br - 1;
+        } elseif (t == tokens::TK_SEMICOLON() && par == 0 && sq == 0 && br == 0) {
+            let _ = advance(p);
+            return 1;
+        }
+        let _ = advance(p);
+    }
+    diag::diag_error(cfg_line, 0, "unclosed cfg-excluded item");
+    return -1;
+}
+
+/* Pre-scan consecutive top-level #[...] attributes when current token starts `#[cfg`.
+ * 0 = not cfg (normal attribute loop handles it), 1 = active cfg consumed,
+ * 2 = inactive cfg: remaining attrs + item skipped (caller clears pending state), -1 = error. */
+unsafe function handle_top_cfg_block(p: pointer(Parser)): i32 {
+    if (cur_kind(p) != tokens::TK_HASH()) { return 0; }
+    if (kind_at(p, 1) != tokens::TK_LBRACKET()) { return 0; }
+    if (kind_at(p, 2) != tokens::TK_IDENT()) { return 0; }
+    if (tok_eq(p, p.pos + 2, "cfg") == 0) { return 0; }
+
+    let start: i32 = p.pos;
+    let sp_h: i32[64];
+    let sp_e: i32[64];
+    let n_sp: i32 = 0;
+    let pos: i32 = start;
+    while (pos < p.tl.count && cfg_tok_kind(p, pos) == tokens::TK_HASH()) {
+        if (pos + 1 >= p.tl.count || cfg_tok_kind(p, pos + 1) != tokens::TK_LBRACKET()) { break; }
+        let k: i32 = pos + 2;
+        let sq: i32 = 1;
+        while (k < p.tl.count && sq > 0) {
+            let t: i32 = cfg_tok_kind(p, k);
+            if (t == tokens::TK_LBRACKET()) { sq = sq + 1; }
+            elseif (t == tokens::TK_RBRACKET()) { sq = sq - 1; }
+            k = k + 1;
+        }
+        if (sq != 0) { break; }
+        if (n_sp >= 64) { break; }
+        sp_h[n_sp] = pos;
+        sp_e[n_sp] = k - 1;
+        n_sp = n_sp + 1;
+        pos = k;
+    }
+    if (n_sp == 0) { return 0; }
+
+    let cfg_idx: i32[64];
+    let n_cfg: i32 = 0;
+    let i: i32 = 0;
+    while (i < n_sp) {
+        let aidx: i32 = sp_h[i] + 2;
+        if (aidx < sp_e[i] && cfg_tok_kind(p, aidx) == tokens::TK_IDENT() && tok_eq(p, aidx, "cfg") != 0) {
+            cfg_idx[n_cfg] = i;
+            n_cfg = n_cfg + 1;
+        }
+        i = i + 1;
+    }
+    if (n_cfg == 0) { return 0; }
+
+    let all_active: i32 = 1;
+    let had_err: i32 = 0;
+    let first_cfg_line: i32 = tok_line(p, sp_h[cfg_idx[0]] + 2);
+    let save_pos: i32 = p.pos;
+    let j: i32 = 0;
+    while (j < n_cfg) {
+        let si: i32 = cfg_idx[j];
+        let cfg_line: i32 = tok_line(p, sp_h[si] + 2);
+        p.pos = sp_h[si] + 3;
+        let r: i32 = parse_cfg_attr_body(p, cfg_line);
+        if (r < 0) { had_err = 1; break; }
+        if (r != 1) { all_active = 0; }
+        j = j + 1;
+    }
+    if (had_err != 0) { return -1; }
+    p.pos = save_pos;
+
+    let scan_end: i32 = sp_e[n_sp - 1] + 1;
+    let kind: i32 = cfg_classify_item_start(p, scan_end);
+    if (kind == 0) {
+        diag::diag_error(first_cfg_line, 0, "cfg attribute must precede a top-level declaration or import");
+        p.pos = scan_end;
+        return -1;
+    }
+    if (all_active != 0) {
+        p.pos = sp_e[0] + 1;
+        return 1;
+    }
+    p.pos = scan_end;
+    if (skip_cfg_excluded_item(p, kind, first_cfg_line) < 0) { return -1; }
+    return 2;
+}
+
+/* Non-whitelist position check: #[cfg...] where statements/fields/etc. begin. */
+unsafe function handle_misplaced_cfg(p: pointer(Parser)): i32 {
+    if (cur_kind(p) != tokens::TK_HASH()) { return 0; }
+    if (kind_at(p, 1) != tokens::TK_LBRACKET()) { return 0; }
+    if (kind_at(p, 2) != tokens::TK_IDENT()) { return 0; }
+    if (tok_eq(p, p.pos + 2, "cfg") == 0) { return 0; }
+    let line: i32 = tok_line(p, p.pos + 2);
+    diag::diag_error(line, 0, "cfg attribute must precede a top-level declaration or import");
+    cfg_skip_to_rbracket(p);
+    return 1;
+}
+
 unsafe function parse_int_lit_simple(buf: pointer(byte), off: i32, len: i32): i32 {
     let v: i32 = 0;
     let i: i32 = 0;
@@ -483,6 +952,7 @@ unsafe function parse_match(p: pointer(Parser)): i32 {
 }
 
 unsafe function parse_primary(p: pointer(Parser)): i32 {
+    if (handle_misplaced_cfg(p) != 0) { return -1; }
     let k: i32 = cur_kind(p);
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
@@ -1011,6 +1481,7 @@ unsafe function parse_if_stmt(p: pointer(Parser)): i32 {
 }
 
 unsafe function parse_stmt(p: pointer(Parser)): i32 {
+    if (handle_misplaced_cfg(p) != 0) { return -1; }
     let k: i32 = cur_kind(p);
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
@@ -1275,6 +1746,7 @@ unsafe function parse_trait_decl(p: pointer(Parser)): i32 {
     dp.tok_idx = name;
     let _ = expect_kind(p, tokens::TK_LBRACE(), "expected '{' after trait name");
     while (cur_kind(p) != tokens::TK_RBRACE() && cur_kind(p) != tokens::TK_EOF()) {
+        if (handle_misplaced_cfg(p) != 0) { break; }
         if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "function")) {
             let mln: i32 = cur_line(p);
             let mcl: i32 = cur_col(p);
@@ -1378,6 +1850,7 @@ unsafe function parse_struct_decl(p: pointer(Parser)): i32 {
     if (is_class != 0) { sp.flags = 128; }
     let pending_m_mu: i32 = 0;
     while (cur_kind(p) != tokens::TK_RBRACE() && cur_kind(p) != tokens::TK_EOF()) {
+        if (handle_misplaced_cfg(p) != 0) { break; }
         if (cur_kind(p) == tokens::TK_HASH()) {
             let mln: i32 = cur_line(p);
             let mcl: i32 = cur_col(p);
@@ -1478,6 +1951,7 @@ unsafe function parse_enum_decl(p: pointer(Parser)): i32 {
         ep.gen_tok_count = tp_count;
     }
     while (cur_kind(p) != tokens::TK_RBRACE() && cur_kind(p) != tokens::TK_EOF()) {
+        if (handle_misplaced_cfg(p) != 0) { break; }
         let iln: i32 = cur_line(p);
         let icl: i32 = cur_col(p);
         let iname: i32 = expect_kind(p, tokens::TK_IDENT(), "expected enum variant");
@@ -1636,6 +2110,33 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
         let k: i32 = cur_kind(p);
         let ln: i32 = cur_line(p);
         let cl: i32 = cur_col(p);
+
+        if (k == tokens::TK_HASH()) {
+            let cfg_r: i32 = handle_top_cfg_block(p);
+            if (cfg_r == 2) {
+                pending_layout = 0;
+                pending_layout_line = 0;
+                pending_align_code = 0;
+                pending_align_line = 0;
+                pending_must_use = 0;
+                pending_vis = 0;
+                pending_has_vis = 0;
+                pending_naked = 0;
+                pending_interrupt = 0;
+                pending_panic_handler = 0;
+                pending_panic_handler_line = 0;
+                pending_linker_symbol = 0;
+                pending_linker_symbol_line = 0;
+                pending_sec_off = -1;
+                pending_sec_len = 0;
+                pending_sec_line = 0;
+                pending_exp_off = -1;
+                pending_exp_len = 0;
+                pending_exp_line = 0;
+                continue;
+            }
+            if (cfg_r != 0) { continue; }
+        }
 
         if (k == tokens::TK_HASH()) {
             let _ = advance(p);

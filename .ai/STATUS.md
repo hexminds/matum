@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 213 (Confirmed 21, Done 168, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 154 (latest: [SESSION-20261229-04](sessions/SESSION-20261229-04.md))
-- **ADRs**: 55
-- **Open bugs**: 6 (BUG-087, BUG-088, BUG-093, BUG-097, BUG-099, BUG-102)
+- **Task cards**: 214 (Confirmed 21, Done 169, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 155 (latest: [SESSION-20261229-05](sessions/SESSION-20261229-05.md))
+- **ADRs**: 56
+- **Open bugs**: 9 (BUG-087, BUG-088, BUG-093, BUG-097, BUG-099, BUG-102, BUG-106, BUG-107, BUG-108)
 
 ## Active Task Cards
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0214](task-cards/TC-0214-cfg-conditional-compilation.md) | Done | L3 | 2026-12-29 | 落地条件编译属性 #[cfg]（顶层声明与导入的编译期静态剔除，双前端同步） |
 | [TC-0213](task-cards/TC-0213-compiler-pkg-shim-probes-win-host.md) | Done | L1 | 2026-12-29 | 修复 compiler_pkg 三条 POSIX 编写 shim 探针在 Windows 宿主的测试夹具假设缺陷（BUG-105） |
 | [TC-0212](task-cards/TC-0212-std-sys-process-pipe-streams.md) | Done | L2 | 2026-12-29 | ADR-0055 S1（下）：std.sys 进程与标准流域原语（argv/退出/标准句柄/管道/spawn/wait/terminate） |
 | [TC-0211](task-cards/TC-0211-std-sys-contract-posix-core.md) | Done | L2 | 2026-12-29 | ADR-0055 S1（上）：std.sys 平台无关原语契约、POSIX 原始 syscall 原语与平台实现（文件/目录/环境/时间/错误/编码） |
 | [TC-0210](task-cards/TC-0210-bug090-c11-darwin-createprocess-stdio.md) | Done | L2 | 2026-12-29 | BUG-090 C11 Darwin CreateProcessA 对接 STARTF_USESTDHANDLES 管道重定向 |
-| [TC-0209](task-cards/TC-0209-warn-stage1-platform-path.md) | Done | L1 | 2026-12-28 | 修复 tools/test.py 在 macOS/Linux 误报 bootstrap/stage1.exe 不存在的告警文案与平台路径 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-29 | [SESSION-20261229-05](sessions/SESSION-20261229-05.md) |  |
 | 2026-12-29 | [SESSION-20261229-04](sessions/SESSION-20261229-04.md) |  |
 | 2026-12-29 | [SESSION-20261229-03](sessions/SESSION-20261229-03.md) |  |
 | 2026-12-29 | [SESSION-20261229-02](sessions/SESSION-20261229-02.md) |  |
 | 2026-12-29 | [SESSION-20261229-01](sessions/SESSION-20261229-01.md) |  |
-| 2026-12-28 | [SESSION-20261228-18](sessions/SESSION-20261228-18.md) |  |

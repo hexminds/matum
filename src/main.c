@@ -1118,6 +1118,29 @@ int main(int argc, char **argv) {
     }
     if (user_program)
         entry_symbol = "_start";
+    /* ADR-0056 / FR-37: cfg target snapshot for parser (shared by all modules/imports) */
+    {
+        CfgTargetInfo cfg_info;
+        const char *host_os_name = platform_target_os_name();
+        cfg_info.os_id = CFG_OS_WINDOWS;
+        if (host_os_name != NULL) {
+            if (strcmp(host_os_name, "linux") == 0)
+                cfg_info.os_id = CFG_OS_LINUX;
+            else if (strcmp(host_os_name, "darwin") == 0)
+                cfg_info.os_id = CFG_OS_DARWIN;
+        }
+        cfg_info.arch_id = CFG_ARCH_X86_64;
+        cfg_info.freestanding = 0;
+        if (target_8086) {
+            cfg_info.os_id = CFG_OS_NONE;
+            cfg_info.arch_id = CFG_ARCH_X86;
+            cfg_info.freestanding = 1;
+        } else if (target_freestanding) {
+            cfg_info.os_id = CFG_OS_NONE;
+            cfg_info.freestanding = 1;
+        }
+        parser_set_cfg_target(cfg_info);
+    }
     if (win64_tatum && (!target_freestanding || manifest_file || target_8086)) {
         fprintf(stderr,
                 "error: --object-format=win64 requires a single-file x64-freestanding target\n");
