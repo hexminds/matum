@@ -13,6 +13,19 @@ use compiler::pkg_verify;
 use compiler::pkg_fetch;
 use compiler::backend_8086;
 
+// TC-0215：std.sys 公共面（String / Result）与编译器内部 C 缓冲之间的桥。
+// 语言侧无法从 pointer(byte) 构造 String，故标准流直写字节。环境变量读取仍
+// 保留 GetEnvironmentVariableA：L2 跨模块 Result 匹配缺口（BUG-041 族）阻塞。
+unsafe function out_bytes(buf: pointer(byte), n: i32): void {
+    if (n <= 0) { return; }
+    let _ = sys::write_file(sys::std_handle(sys::StdStream::OUT), buf, n);
+}
+
+unsafe function err_bytes(buf: pointer(byte), n: i32): void {
+    if (n <= 0) { return; }
+    let _ = sys::write_file(sys::std_handle(sys::StdStream::ERR), buf, n);
+}
+
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
@@ -27,9 +40,6 @@ extern function DeleteFileA(lpFileName: pointer(byte)): i32;
 extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): usize;
 extern function FindNextFileA(hFindFile: usize, lpFindFileData: pointer(byte)): i32;
 extern function FindClose(hFindFile: usize): i32;
-extern function Sleep(dwMilliseconds: u32): void;
-extern function GetStdHandle(nStdHandle: i32): usize;
-extern function WriteFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: pointer(u32), lpOverlapped: pointer(byte)): i32;
 extern function GetFileAttributesA(lpFileName: pointer(byte)): u32;
 
 unsafe function cstr_eq_lit(buf: pointer(byte), len: i32, lit: String): i32 {
@@ -349,7 +359,7 @@ unsafe function cleanup_tmp_work_dir(): void {
             if (RemoveDirectoryA(address(g_tmp_work_dir[0])) != 0) { break; }
             let derr: u32 = GetLastError();
             if (derr == cast(u32, 2) || derr == cast(u32, 3)) { break; }
-            Sleep(cast(u32, 30));
+            let _ = sys::sleep_ms(30);
             dattempt = dattempt + 1;
         }
         g_tmp_work_len = 0;
@@ -380,7 +390,7 @@ unsafe function cleanup_tmp_work_dir(): void {
         if (RemoveDirectoryA(address(g_tmp_work_dir[0])) != 0) { break; }
         let err: u32 = GetLastError();
         if (err == cast(u32, 2) || err == cast(u32, 3)) { break; }
-        Sleep(cast(u32, 30));
+        let _ = sys::sleep_ms(30);
         attempt = attempt + 1;
     }
     g_tmp_work_len = 0;
@@ -446,8 +456,7 @@ unsafe function dump_ast_rec(src: pointer(byte), tl: pointer(lexer::TokenList), 
         let len: i32 = dereference(tl.lens + np.tok_idx);
         if (len > 0) {
             print(": ");
-            let wr: u32 = 0;
-            let _ = WriteFile(GetStdHandle(-11), src + off, cast(u32, len), address(wr), null);
+            out_bytes(src + off, len);
         }
     }
     println();
@@ -503,8 +512,7 @@ unsafe function dump_token_list(src: pointer(byte), tl: pointer(lexer::TokenList
         else { print("SYMBOL"); }
         print(" '");
         if (len > 0) {
-            let wr: u32 = 0;
-            let _ = WriteFile(GetStdHandle(-11), src + off, cast(u32, len), address(wr), null);
+            out_bytes(src + off, len);
         }
         println("'");
         i = i + 1;
@@ -534,8 +542,7 @@ unsafe function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): v
         j = j + 1;
     }
     if (j > 0) {
-        let wr: u32 = 0;
-        let _ = WriteFile(GetStdHandle(-11), bp, cast(u32, j), address(wr), null);
+        out_bytes(bp, j);
     }
     print(":");
     print_int(diag::diag_last_line());
@@ -545,14 +552,12 @@ unsafe function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): v
     }
     print(": error: ");
     if (diag::diag_last_raw_len() > 0) {
-        let wr_r: u32 = 0;
-        let _ = WriteFile(GetStdHandle(-11), diag::diag_last_raw_buf(), cast(u32, diag::diag_last_raw_len()), address(wr_r), null);
+        out_bytes(diag::diag_last_raw_buf(), diag::diag_last_raw_len());
         println("");
     } elseif (diag::diag_last_lit_len() > 0 && diag::diag_last_lit_buf() != null) {
         print(diag::diag_last_msg());
         print(" '");
-        let wr2: u32 = 0;
-        let _ = WriteFile(GetStdHandle(-11), diag::diag_last_lit_buf() + diag::diag_last_lit_off(), cast(u32, diag::diag_last_lit_len()), address(wr2), null);
+        out_bytes(diag::diag_last_lit_buf() + diag::diag_last_lit_off(), diag::diag_last_lit_len());
         println("'");
     } else {
         println(diag::diag_last_msg());
@@ -908,6 +913,8 @@ unsafe function mod_dfs_cycle(m: i32, mod_count: i32, color: pointer(i32),
 
 let g_manifest_sys_unit: i32 = -1;
 let g_manifest_core_unit: i32 = -1;
+let g_manifest_sys_imp_units: i32[64];
+let g_manifest_sys_imp_count: i32 = 0;
 
 unsafe function load_manifest_sources(mpath: pointer(byte), mlen: i32,
                                pool: pointer(byte), pool_len: pointer(i32),
@@ -1042,18 +1049,20 @@ unsafe function load_manifest_sources(mpath: pointer(byte), mlen: i32,
                             }
                             let slen: i32 = j - sstart;
                             if (slen > 0) {
-                                if (need_sys == 0) {
-                                    // Peek if file imports sys
-                                    let tmp_p: char[512];
-                                    let ti: i32 = 0;
-                                    while (ti < dlen && ti < 500) { tmp_p[ti] = dereference(mpath + ti); ti = ti + 1; }
-                                    let ri: i32 = 0;
-                                    while (ri < slen && ti < 510) { tmp_p[ti] = dereference(msrc + (sstart + ri)); ti = ti + 1; ri = ri + 1; }
-                                    tmp_p[ti] = cast(byte, 0);
-                                    let flen: i32 = 0;
-                                    let fsrc: pointer(byte) = read_source_file(address(tmp_p[0]), address(flen));
-                                    if (fsrc != null) {
-                                        if (buf_contains_lit(fsrc, flen, "import \"sys\"")) {
+                                let unit_imports_sys: i32 = 0;
+                                // Peek if file imports sys (record alias for every unit that imports it).
+                                let tmp_p: char[512];
+                                let ti: i32 = 0;
+                                while (ti < dlen && ti < 500) { tmp_p[ti] = dereference(mpath + ti); ti = ti + 1; }
+                                let ri: i32 = 0;
+                                while (ri < slen && ti < 510) { tmp_p[ti] = dereference(msrc + (sstart + ri)); ti = ti + 1; ri = ri + 1; }
+                                tmp_p[ti] = cast(byte, 0);
+                                let flen: i32 = 0;
+                                let fsrc: pointer(byte) = read_source_file(address(tmp_p[0]), address(flen));
+                                if (fsrc != null) {
+                                    if (buf_contains_lit(fsrc, flen, "import \"sys\"")) {
+                                        unit_imports_sys = 1;
+                                        if (need_sys == 0) {
                                             need_sys = 1;
                                             let prev_c: i32 = dereference(count);
                                             add_input_lit(pool, pool_len, offs, lens, count, "src/lib/sys.mtm");
@@ -1085,13 +1094,17 @@ unsafe function load_manifest_sources(mpath: pointer(byte), mlen: i32,
                                             }
                                             g_manifest_core_unit = path_find_index(pool, offs, lens, dereference(count), address(core_p[0]), core_l);
                                         }
-                                        free(fsrc);
                                     }
+                                    free(fsrc);
                                 }
                                 let prev_c2: i32 = dereference(count);
                                 add_input_path(pool, pool_len, offs, lens, count, mpath, dlen, msrc + sstart, slen);
                                 if (dereference(count) > prev_c2) {
                                     dereference(in_mods + prev_c2) = cur_mod;
+                                    if (unit_imports_sys != 0 && g_manifest_sys_imp_count < 64) {
+                                        g_manifest_sys_imp_units[g_manifest_sys_imp_count] = prev_c2;
+                                        g_manifest_sys_imp_count = g_manifest_sys_imp_count + 1;
+                                    }
                                 }
                             }
                         }
@@ -2326,8 +2339,7 @@ unsafe function driver_main(): i32 {
                 let ebuf: char[64];
                 let ei: i32 = 0;
                 while (ei < n_err) { ebuf[ei] = cast(byte, str_byte_at(err_s, ei)); ei = ei + 1; }
-                let wr: u32 = 0;
-                let _ = WriteFile(GetStdHandle(-12), address(ebuf[0]), cast(u32, n_err), address(wr), null);
+                err_bytes(address(ebuf[0]), n_err);
                 return 1;
             }
         }
@@ -2432,11 +2444,10 @@ unsafe function driver_main(): i32 {
             let ebuf: char[32];
             let ei: i32 = 0;
             while (ei < p_len) { ebuf[ei] = cast(byte, str_byte_at(p_str, ei)); ei = ei + 1; }
-            let wr: u32 = 0;
-            let _ = WriteFile(GetStdHandle(-12), address(ebuf[0]), cast(u32, p_len), address(wr), null);
-            let _ = WriteFile(GetStdHandle(-12), address(arg_buf[0]), cast(u32, alen), address(wr), null);
+            err_bytes(address(ebuf[0]), p_len);
+            err_bytes(address(arg_buf[0]), alen);
             ebuf[0] = cast(byte, 10);
-            let _ = WriteFile(GetStdHandle(-12), address(ebuf[0]), cast(u32, 1), address(wr), null);
+            err_bytes(address(ebuf[0]), 1);
             return 1;
         }
         add_input_path(path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_count), null, 0, address(arg_buf[0]), alen);
@@ -2490,8 +2501,7 @@ unsafe function driver_main(): i32 {
         let ebuf: char[64];
         let ei: i32 = 0;
         while (ei < n_err) { ebuf[ei] = cast(byte, str_byte_at(err_s, ei)); ei = ei + 1; }
-        let wr: u32 = 0;
-        let _ = WriteFile(GetStdHandle(-12), address(ebuf[0]), cast(u32, n_err), address(wr), null);
+        err_bytes(address(ebuf[0]), n_err);
         return 1;
     }
 
@@ -2501,8 +2511,7 @@ unsafe function driver_main(): i32 {
         let ebuf: char[64];
         let ei: i32 = 0;
         while (ei < n_err) { ebuf[ei] = cast(byte, str_byte_at(err_s, ei)); ei = ei + 1; }
-        let wr: u32 = 0;
-        let _ = WriteFile(GetStdHandle(-12), address(ebuf[0]), cast(u32, n_err), address(wr), null);
+        err_bytes(address(ebuf[0]), n_err);
         return 1;
     }
 
@@ -2512,8 +2521,7 @@ unsafe function driver_main(): i32 {
         let ebuf: char[64];
         let ei: i32 = 0;
         while (ei < n_err) { ebuf[ei] = cast(byte, str_byte_at(err_s, ei)); ei = ei + 1; }
-        let wr: u32 = 0;
-        let _ = WriteFile(GetStdHandle(-12), address(ebuf[0]), cast(u32, n_err), address(wr), null);
+        err_bytes(address(ebuf[0]), n_err);
         return 1;
     }
 
@@ -2729,6 +2737,21 @@ unsafe function driver_main(): i32 {
      * 使 core 的泛型模板（Result）对 sys 单元单态化可见。 */
     if (g_manifest_sys_unit >= 0 && g_manifest_core_unit >= 0) {
         codegen_x64::sr_register_import_edge(address(sr), g_manifest_sys_unit, g_manifest_core_unit);
+    }
+    if (g_manifest_sys_unit >= 0 && g_manifest_sys_imp_count > 0) {
+        let sys_al: char[4];
+        sys_al[0] = cast(byte, 115);
+        sys_al[1] = cast(byte, 121);
+        sys_al[2] = cast(byte, 115);
+        sys_al[3] = cast(byte, 0);
+        let sui: i32 = 0;
+        while (sui < g_manifest_sys_imp_count) {
+            let imp_ui: i32 = g_manifest_sys_imp_units[sui];
+            if (imp_ui >= 0 && imp_ui < in_count) {
+                let _ = codegen_x64::sr_register_import_alias(address(sr), imp_ui, address(sys_al[0]), 0, 3, g_manifest_sys_unit, in_mods[imp_ui], -1);
+            }
+            sui = sui + 1;
+        }
     }
 
     if ((has_manifest == 0 || mod_count == 0) && mode == 2) {

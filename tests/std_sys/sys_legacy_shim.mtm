@@ -1,0 +1,65 @@
+// TC-0215：旧 Win32 兼容面（sys_argc / sys_argv / sys_file_*）垫片化回归夹具。
+// 迁移前 sys_argv 在缓冲不足时静默截断（返回 3），迁移后按 -1 报错。
+import "sys";
+
+// String -> NUL 结尾 C 缓冲（旧面 API 只收 pointer(byte)）。
+unsafe function to_cstr(s: String, out: pointer(byte), cap: i32): i32 {
+    let n: i32 = str_len(s);
+    if (n <= 0 || n >= cap) { return -1; }
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(out + i) = cast(byte, str_byte_at(s, i));
+        i = i + 1;
+    }
+    dereference(out + n) = cast(byte, 0);
+    return n;
+}
+
+unsafe function main(): int {
+    // 1. 旧面 argv：argc 至少 1；argv[0] 非空且两次读取长度一致
+    let argc: i32 = sys::sys_argc();
+    if (argc >= 1) { println(1); } else { println(0); }              // 1
+    let a: byte[512];
+    let n0: i32 = sys::sys_argv(0, a, 512);
+    if (n0 > 0) { println(1); } else { println(0); }                 // 1
+    let n1: i32 = sys::sys_argv(0, a, 512);
+    if (n0 == n1) { println(1); } else { println(0); }               // 1
+
+    // 2. 缓冲不足 -> -1（迁移前是静默截断，返回 3）
+    println(sys::sys_argv(0, a, 4));                                 // -1
+
+    // 3. 索引越界 -> -1
+    println(sys::sys_argv(argc + 7, a, 64));                         // -1
+
+    // 4. 旧面文件：open_write -> write -> close -> open_read -> read -> close
+    let path: byte[512];
+    let plen: i32 = to_cstr("@WORKDIR@/legacy_shim.txt", address(path[0]), 512);
+    if (plen > 0) { println(1); } else { println(0); }                // 1
+    let wh: int = sys::sys_file_open_write(address(path[0]));
+    if (wh == -1) { println(0); } else { println(1); }               // 1
+    let data: byte[8];
+    dereference(data + 0) = cast(byte, 108);                         // 'l'
+    dereference(data + 1) = cast(byte, 101);                         // 'e'
+    dereference(data + 2) = cast(byte, 103);                         // 'g'
+    dereference(data + 3) = cast(byte, 97);                          // 'a'
+    dereference(data + 4) = cast(byte, 99);                          // 'c'
+    dereference(data + 5) = cast(byte, 121);                         // 'y'
+    println(sys::sys_file_write(wh, address(data[0]), 6));           // 6
+    let _ = sys::sys_file_close(wh);
+
+    let fh: int = sys::sys_file_open_read(address(path[0]));
+    if (fh == -1) { println(0); } else { println(1); }               // 1
+    let rb: byte[8];
+    println(sys::sys_file_read(fh, address(rb[0]), 8));              // 6
+    println(cast(i32, dereference(rb + 0)));                         // 108
+    println(cast(i32, dereference(rb + 5)));                         // 121
+    let _ = sys::sys_file_close(fh);
+
+    // 5. 错误路径：无效句柄读 -> -1；打开不存在文件 -> -1
+    println(sys::sys_file_read(-1, address(rb[0]), 4));              // -1
+    let miss: byte[512];
+    let mlen: i32 = to_cstr("@WORKDIR@/legacy_absent.txt", address(miss[0]), 512);
+    if (mlen > 0) { println(1); } else { println(0); }                // 1
+    println(sys::sys_file_open_read(address(miss[0])));              // -1
+    return 0;
+}

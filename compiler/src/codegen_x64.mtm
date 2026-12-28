@@ -491,22 +491,22 @@ public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
     sr.sym_mod = cast(pointer(i32), malloc(16384 * 4));
     sr.sym_kind = cast(pointer(i32), malloc(16384 * 4));
     sr.sym_count = 0;
-    sr.m_sidx = cast(pointer(i32), malloc(512 * 4));
-    sr.m_offs = cast(pointer(i32), malloc(512 * 4));
-    sr.m_lens = cast(pointer(i32), malloc(512 * 4));
-    sr.m_must_use = cast(pointer(i32), malloc(512 * 4));
-    sr.m_panic_handler = cast(pointer(i32), malloc(512 * 4));
-    sr.m_ph_mod = cast(pointer(i32), malloc(512 * 4));
-    sr.m_exp_off = cast(pointer(i32), malloc(512 * 4));
-    sr.m_exp_len = cast(pointer(i32), malloc(512 * 4));
-    sr.m_call_abi = cast(pointer(i32), malloc(512 * 4));
+    sr.m_sidx = cast(pointer(i32), malloc(2048 * 4));
+    sr.m_offs = cast(pointer(i32), malloc(2048 * 4));
+    sr.m_lens = cast(pointer(i32), malloc(2048 * 4));
+    sr.m_must_use = cast(pointer(i32), malloc(2048 * 4));
+    sr.m_panic_handler = cast(pointer(i32), malloc(2048 * 4));
+    sr.m_ph_mod = cast(pointer(i32), malloc(2048 * 4));
+    sr.m_exp_off = cast(pointer(i32), malloc(2048 * 4));
+    sr.m_exp_len = cast(pointer(i32), malloc(2048 * 4));
+    sr.m_call_abi = cast(pointer(i32), malloc(2048 * 4));
     sr.exp_sym_off = cast(pointer(i32), malloc(512 * 4));
     sr.exp_sym_len = cast(pointer(i32), malloc(512 * 4));
     sr.exp_sym_count = 0;
-    sr.m_ret_sidx = cast(pointer(i32), malloc(512 * 4));
-    sr.m_ret_ptr_depth = cast(pointer(i32), malloc(512 * 4));
-    sr.m_ret_type = cast(pointer(i32), malloc(512 * 4));
-    sr.m_ret_elem_size = cast(pointer(i32), malloc(512 * 4));
+    sr.m_ret_sidx = cast(pointer(i32), malloc(2048 * 4));
+    sr.m_ret_ptr_depth = cast(pointer(i32), malloc(2048 * 4));
+    sr.m_ret_type = cast(pointer(i32), malloc(2048 * 4));
+    sr.m_ret_elem_size = cast(pointer(i32), malloc(2048 * 4));
     sr.m_count = 0;
     sr.ed_offs = cast(pointer(i32), malloc(512 * 4));
     sr.ed_lens = cast(pointer(i32), malloc(512 * 4));
@@ -1831,7 +1831,7 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                 sr_register_sym(sr, src, so, sl, vis, mod_idx, 2);
                 let owner_si: i32 = find_struct_in_mod(address(cg), mod_idx, so, sl);
                 let mc: i32 = cp.child_head;
-                while (mc >= 0 && sr.m_count < 512) {
+                while (mc >= 0 && sr.m_count < 2048) {
                     let mp: pointer(ast::AstNode) = ast::ast_get(pool, mc);
                     if (mp.kind == ast::AST_FUNC_DEF() && mp.tok_idx >= 0) {
                         let mo: i32 = tok_off(address(cg), mp.tok_idx);
@@ -1895,7 +1895,7 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
             if (node_is_string_type(address(cg), cp)) {
                 sr_register_str_fn(sr, src, fo, fl);
             }
-            if (sr.m_count < 512) {
+            if (sr.m_count < 2048) {
                 let mi: i32 = sr.m_count;
                 if (mod_idx >= 0) {
                     dereference(sr.m_sidx + mi) = -1 - mod_idx;

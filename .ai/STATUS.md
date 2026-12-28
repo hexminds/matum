@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 214 (Confirmed 21, Done 169, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 155 (latest: [SESSION-20261229-05](sessions/SESSION-20261229-05.md))
+- **Task cards**: 217 (Confirmed 21, Done 172, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 156 (latest: [SESSION-20261229-06](sessions/SESSION-20261229-06.md))
 - **ADRs**: 56
-- **Open bugs**: 9 (BUG-087, BUG-088, BUG-093, BUG-097, BUG-099, BUG-102, BUG-106, BUG-107, BUG-108)
+- **Open bugs**: 10 (BUG-087, BUG-088, BUG-093, BUG-097, BUG-099, BUG-102, BUG-106, BUG-107, BUG-108, BUG-109)
 
 ## Active Task Cards
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0217](task-cards/TC-0217-structreg-method-cap-2048.md) | Done | L2 | 2026-12-29 | 扩容 L2 StructReg.m_* 表上限 512→2048，修复跨模块 payload-enum sret 丢失（BUG-111） |
+| [TC-0216](task-cards/TC-0216-manifest-sys-import-alias.md) | Done | L2 | 2026-12-29 | 修复清单模式下 import "sys" 未登记别名导致跨模块枚举误编（BUG-110） |
+| [TC-0215](task-cards/TC-0215-sys-legacy-shim.md) | Done | L2 | 2026-12-29 | std.sys 旧 Win32 面垫片化（一）：原语接管 + 编译器标准流/环境读取/睡眠迁移 |
 | [TC-0214](task-cards/TC-0214-cfg-conditional-compilation.md) | Done | L3 | 2026-12-29 | 落地条件编译属性 #[cfg]（顶层声明与导入的编译期静态剔除，双前端同步） |
 | [TC-0213](task-cards/TC-0213-compiler-pkg-shim-probes-win-host.md) | Done | L1 | 2026-12-29 | 修复 compiler_pkg 三条 POSIX 编写 shim 探针在 Windows 宿主的测试夹具假设缺陷（BUG-105） |
-| [TC-0212](task-cards/TC-0212-std-sys-process-pipe-streams.md) | Done | L2 | 2026-12-29 | ADR-0055 S1（下）：std.sys 进程与标准流域原语（argv/退出/标准句柄/管道/spawn/wait/terminate） |
-| [TC-0211](task-cards/TC-0211-std-sys-contract-posix-core.md) | Done | L2 | 2026-12-29 | ADR-0055 S1（上）：std.sys 平台无关原语契约、POSIX 原始 syscall 原语与平台实现（文件/目录/环境/时间/错误/编码） |
-| [TC-0210](task-cards/TC-0210-bug090-c11-darwin-createprocess-stdio.md) | Done | L2 | 2026-12-29 | BUG-090 C11 Darwin CreateProcessA 对接 STARTF_USESTDHANDLES 管道重定向 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-29 | [SESSION-20261229-06](sessions/SESSION-20261229-06.md) |  |
 | 2026-12-29 | [SESSION-20261229-05](sessions/SESSION-20261229-05.md) |  |
 | 2026-12-29 | [SESSION-20261229-04](sessions/SESSION-20261229-04.md) |  |
 | 2026-12-29 | [SESSION-20261229-03](sessions/SESSION-20261229-03.md) |  |
 | 2026-12-29 | [SESSION-20261229-02](sessions/SESSION-20261229-02.md) |  |
-| 2026-12-29 | [SESSION-20261229-01](sessions/SESSION-20261229-01.md) |  |

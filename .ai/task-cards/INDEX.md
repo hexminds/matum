@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 214 张：Confirmed 21、Done 169、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 217 张：Confirmed 21、Done 172、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（169）
+### Done（172）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -205,6 +205,9 @@
 | TC-0212 | ADR-0055 S1（下）：std.sys 进程与标准流域原语（argv/退出/标准句柄/管道/spawn/wait/terminate） | L2 | 2026-12-29 | [TC-0212-std-sys-process-pipe-streams.md](TC-0212-std-sys-process-pipe-streams.md) |
 | TC-0213 | 修复 compiler_pkg 三条 POSIX 编写 shim 探针在 Windows 宿主的测试夹具假设缺陷（BUG-105） | L1 | 2026-12-29 | [TC-0213-compiler-pkg-shim-probes-win-host.md](TC-0213-compiler-pkg-shim-probes-win-host.md) |
 | TC-0214 | 落地条件编译属性 #[cfg]（顶层声明与导入的编译期静态剔除，双前端同步） | L3 | 2026-12-29 | [TC-0214-cfg-conditional-compilation.md](TC-0214-cfg-conditional-compilation.md) |
+| TC-0215 | std.sys 旧 Win32 面垫片化（一）：原语接管 + 编译器标准流/环境读取/睡眠迁移 | L2 | 2026-12-29 | [TC-0215-sys-legacy-shim.md](TC-0215-sys-legacy-shim.md) |
+| TC-0216 | 修复清单模式下 import "sys" 未登记别名导致跨模块枚举误编（BUG-110） | L2 | 2026-12-29 | [TC-0216-manifest-sys-import-alias.md](TC-0216-manifest-sys-import-alias.md) |
+| TC-0217 | 扩容 L2 StructReg.m_* 表上限 512→2048，修复跨模块 payload-enum sret 丢失（BUG-111） | L2 | 2026-12-29 | [TC-0217-structreg-method-cap-2048.md](TC-0217-structreg-method-cap-2048.md) |
 
 ### Completed（2）
 

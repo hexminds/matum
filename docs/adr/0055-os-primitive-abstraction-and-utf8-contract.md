@@ -1,7 +1,7 @@
 ---
 title: OS 原语抽象层与 UTF-8 单一文本契约
 adr_id: ADR-0055
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
@@ -15,6 +15,8 @@ source_of_truth: false
 `Accepted`（2026-12-29 用户批准；此前于 2026-12-29 起草为 Proposed）。本 ADR 自接受起作为 L2 变更的授权记录，按「决策 6」的切片逐卡实施，不一次性铺开：S1 由 `TC-0211` 起各片独立开卡（五要素方案先行、先红后绿、`python tools/verify.py --bootstrap` 收口）。
 
 **过渡态口径（P-04）**：截至本 ADR 接受时，`src/lib/sys.mtm` 仍直接 `extern` Win32 接口并以 `sys_*` 旧函数面服务 `compiler/src/`；POSIX 目标仍由后端 trailer 的同名 Win32 垫片承接；`sys_win`/`sys_linux`/`sys_darwin` 实现与 `std.sys` 平台无关原语面随 S1 落地，旧垫片在 S3 才从 POSIX trailer 移除。落地进度以 `docs/plan/status.md` 与 `.ai/task-cards/` 为准，未完成前不得把目标态写成现状。
+
+**S2 进度（滚动更新，细节以任务卡为准）**：`TC-0215`（2026-12-29）完成 S2 第一批——`src/lib/sys.mtm` 去掉全部 Win32 `extern`，旧 `sys_*` 面退化为只调 `__sys_*` 的垫片段（`sys_argv` 缓冲不足改 `-1`、argv 走 `GetCommandLineW` 分词、`sys_exec_ptr` 经 `spawn_shell`、`sys_file_close` 成功 `0`/失败 `-1`）；`compiler/src/main.mtm` 的 STDOUT/STDERR 原始写与 `Sleep` 迁到 `write_file`+`std_handle` / `sleep_ms`；`GetEnvironmentVariableA` 因 L2 跨模块 `Result` 匹配缺口（BUG-041 族，BUG-109）暂留，随该缺口修复再迁 `env_get`。目录枚举、文件属性、`SetEnvironmentVariableA` 与进程管道仍在后续卡。
 
 本 ADR 为 **L2** 变更：触及标准库契约（预置库 `std` 层新增平台无关 OS 原语面）、`compiler/src/` 自举编译器源码、C11 与 L2 双前端/双后端运行时、平台层选文件机制与测试契约。批准后按「决策 6」的切片逐卡实施，不一次性铺开。
 

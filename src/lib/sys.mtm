@@ -1,249 +1,19 @@
-// matum sys library - CRT-free CLI arguments & child process execution (Windows)
+// matum sys library - platform-agnostic OS primitives (std.sys)
 
 module std.sys;
 
 import "core";
 
-extern function GetCommandLineA(): pointer(byte);
-extern function CreateFileA(
-    filename: pointer(byte),
-    desired_access: u32,
-    share_mode: u32,
-    sec_attr: pointer(byte),
-    creation_disp: u32,
-    flags_attr: u32,
-    template_file: usize
-): usize;
-extern function CreateProcessA(
-    app: pointer(byte),
-    cmd: pointer(byte),
-    proc_attr: pointer(byte),
-    thread_attr: pointer(byte),
-    inherit_handles: i32,
-    creation_flags: u32,
-    env: pointer(byte),
-    cwd: pointer(byte),
-    startup_info: pointer(byte),
-    proc_info: pointer(byte)
-): i32;
-extern function WaitForSingleObject(handle: usize, ms: u32): u32;
-extern function GetExitCodeProcess(handle: usize, exit_code: pointer(u32)): i32;
-extern function CloseHandle(handle: usize): i32;
-extern function ReadFile(
-    hFile: usize,
-    lpBuffer: pointer(byte),
-    nNumberOfBytesToRead: u32,
-    lpNumberOfBytesRead: pointer(u32),
-    lpOverlapped: pointer(byte)
-): i32;
-extern function WriteFile(
-    hFile: usize,
-    lpBuffer: pointer(byte),
-    nNumberOfBytesToWrite: u32,
-    lpNumberOfBytesWritten: pointer(u32),
-    lpOverlapped: pointer(byte)
-): i32;
-
-function is_ws(c: i32): i32 {
-    if (c == 32 || c == 9) { return 1; }
-    return 0;
-}
-
-// Return the number of command-line arguments (including argv[0]).
-export unsafe function sys_argc(): i32 {
-    let p: pointer(byte) = GetCommandLineA();
-    if (p == null) { return 0; }
-    let i: i32 = 0;
-    let count: i32 = 0;
-    while (1) {
-        while (is_ws(cast(i32, dereference(p + i)))) {
-            i = i + 1;
-        }
-        let ch: i32 = cast(i32, dereference(p + i));
-        if (ch == 0) { break; }
-        count = count + 1;
-        let in_quote: i32 = 0;
-        while (1) {
-            ch = cast(i32, dereference(p + i));
-            if (ch == 0) { break; }
-            if (ch == 34) {
-                in_quote = 1 - in_quote;
-                i = i + 1;
-                continue;
-            }
-            if (in_quote == 0 && is_ws(ch)) { break; }
-            i = i + 1;
-        }
-    }
-    return count;
-}
-
-// Copy argument `index` (0-based) into `out_buf` (null-terminated).
-// Returns copied byte length, or -1 if `index` is out of range.
-export unsafe function sys_argv(index: i32, out_buf: char[], max_len: i32): i32 {
-    if (index < 0 || max_len <= 0) { return -1; }
-    let p: pointer(byte) = GetCommandLineA();
-    if (p == null) { return -1; }
-    let i: i32 = 0;
-    let cur: i32 = 0;
-    while (1) {
-        while (is_ws(cast(i32, dereference(p + i)))) {
-            i = i + 1;
-        }
-        let ch: i32 = cast(i32, dereference(p + i));
-        if (ch == 0) { break; }
-        let out_i: i32 = 0;
-        let in_quote: i32 = 0;
-        while (1) {
-            ch = cast(i32, dereference(p + i));
-            if (ch == 0) { break; }
-            if (ch == 34) {
-                in_quote = 1 - in_quote;
-                i = i + 1;
-                continue;
-            }
-            if (in_quote == 0 && is_ws(ch)) { break; }
-            if (cur == index && out_i + 1 < max_len) {
-                out_buf[out_i] = cast(byte, ch);
-                out_i = out_i + 1;
-            }
-            i = i + 1;
-        }
-        if (cur == index) {
-            out_buf[out_i] = cast(byte, 0);
-            return out_i;
-        }
-        cur = cur + 1;
-    }
-    return -1;
-}
-
-// Execute NUL-terminated command buffer `cmd_ptr` synchronously.
-export unsafe function sys_exec_ptr(cmd_ptr: pointer(byte)): i32 {
-    let si: byte[104];
-    let i: i32 = 0;
-    while (i < 104) {
-        si[i] = cast(byte, 0);
-        i = i + 1;
-    }
-    si[0] = cast(byte, 104);
-
-    let pi: usize[4];
-    i = 0;
-    while (i < 4) {
-        pi[i] = 0;
-        i = i + 1;
-    }
-
-    let ok: i32 = CreateProcessA(
-        null,
-        cmd_ptr,
-        null,
-        null,
-        0,
-        cast(u32, 0),
-        null,
-        null,
-        address(si[0]),
-        cast(pointer(byte), address(pi[0]))
-    );
-    if (ok == 0) { return -1; }
-
-    let h_proc: usize = pi[0];
-    let h_thread: usize = pi[1];
-    let _ = WaitForSingleObject(h_proc, cast(u32, 4294967295));
-
-    let exit_code: u32 = cast(u32, 0);
-    let _ = GetExitCodeProcess(h_proc, address(exit_code));
-    let _ = CloseHandle(h_thread);
-    let _ = CloseHandle(h_proc);
-
-    return cast(i32, exit_code);
-}
-
-// Execute `cmd` synchronously and return its exit code, or -1 if CreateProcessA fails.
-export function sys_exec(cmd: String): i32 {
-    let n: i32 = str_len(cmd);
-    if (n < 0 || n >= 4095) { return -1; }
-
-    let cmd_buf: char[4096];
-    let i: i32 = 0;
-    while (i < n) {
-        cmd_buf[i] = cast(byte, str_byte_at(cmd, i));
-        i = i + 1;
-    }
-    cmd_buf[n] = cast(byte, 0);
-    return sys_exec_ptr(address(cmd_buf[0]));
-}
-
-// Open an existing file for reading from a NUL-terminated byte path.
-// Returns handle as int, or -1 on failure.
-export unsafe function sys_file_open_read(path: pointer(byte)): int {
-    let h: usize = CreateFileA(
-        path,
-        cast(u32, 2147483648),
-        cast(u32, 3),
-        null,
-        cast(u32, 3),
-        cast(u32, 128),
-        0
-    );
-    return cast(int, h);
-}
-
-// Read up to `count` bytes from `handle` into `buf`. Returns bytes read, or -1 on error.
-export unsafe function sys_file_read(handle: int, buf: pointer(byte), count: i32): i32 {
-    let bytes_read: u32 = cast(u32, 0);
-    let ok: i32 = ReadFile(
-        cast(usize, handle),
-        buf,
-        cast(u32, count),
-        address(bytes_read),
-        null
-    );
-    if (ok == 0) { return -1; }
-    return cast(i32, bytes_read);
-}
-
-// Open or create a file for writing from a NUL-terminated byte path.
-// Returns handle as int, or -1 on failure.
-export unsafe function sys_file_open_write(path: pointer(byte)): int {
-    let h: usize = CreateFileA(
-        path,
-        cast(u32, 1073741824),
-        cast(u32, 3),
-        null,
-        cast(u32, 2),
-        cast(u32, 128),
-        0
-    );
-    return cast(int, h);
-}
-
-// Write up to `count` bytes from `buf` to `handle`. Returns bytes written, or -1 on error.
-export unsafe function sys_file_write(handle: int, buf: pointer(byte), count: i32): i32 {
-    let bytes_written: u32 = cast(u32, 0);
-    let ok: i32 = WriteFile(
-        cast(usize, handle),
-        buf,
-        cast(u32, count),
-        address(bytes_written),
-        null
-    );
-    if (ok == 0) { return -1; }
-    return cast(i32, bytes_written);
-}
-
-// Close an open file handle.
-export unsafe function sys_file_close(handle: int): int {
-    return CloseHandle(cast(usize, handle));
-}
+// ---------------------------------------------------------------------
+// 平台无关原语面的内部实现由平台层提供（sys_win.mtm / sys_linux.mtm /
+// sys_darwin.mtm 按目标选择）；旧 Win32 兼容面见文件末尾的垫片段。
+// ---------------------------------------------------------------------
 
 // =====================================================================
 // ADR-0055 S1：平台无关 OS 原语面（std.sys）
 // ---------------------------------------------------------------------
-// 上面到 sys_file_close 为止是旧 Win32 面（S2/S3 迁移与移除，过渡期保留）。
-// 下面为平台无关原语：文本统一 UTF-8（长度化 String / 字节缓冲），
+// 旧 Win32 面已迁到文件末尾的垫片段（S2 / TC-0215 起），此处只保留
+// 平台无关原语：文本统一 UTF-8（长度化 String / 字节缓冲），
 // 错误统一映射为 SysError，平台细节封在 sys_win / sys_linux / sys_darwin。
 // 内部约定：__sys_* 返回 >= 0 为成功值；< 0 表示 -(1 + SysError 序号)，
 // 序号从 OK=0 起（平台实现只用与下方枚举顺序一致的字面量）。
@@ -697,7 +467,7 @@ export unsafe function spawn_shell(command: String, cwd: String, std_in: i64, st
 
 // 阻塞等待子进程结束并写入退出码（out_code 非空）：
 // POSIX 正常退出为 exit code（0..255），被信号终止为 128+信号；
-// Windows 为 GetExitCodeProcess 原值。
+// Windows 为 process-exit-code 原值。
 export unsafe function wait_process(proc: i64, out_code: pointer(i32)): SysError {
     if (out_code == null) { return SysError::INVALID_ARGUMENT; }
     if (proc <= 0) { return SysError::INVALID_ARGUMENT; }
@@ -714,10 +484,189 @@ export function terminate_process(proc: i64): SysError {
     return SysError::OK;
 }
 
-// 释放进程标识资源（POSIX 空操作；Windows CloseHandle）。
+// 释放进程标识资源（POSIX 空操作；Windows 需释放内核句柄）。
 export function close_process(proc: i64): SysError {
     if (proc <= 0) { return SysError::INVALID_ARGUMENT; }
     let raw: i64 = __sys_close_process(proc);
     if (raw < 0) { return __err_from_raw(raw); }
     return SysError::OK;
+}
+
+// =====================================================================
+// 旧 Win32 兼容面（ADR-0055 S2 过渡期垫片，TC-0215）
+// ---------------------------------------------------------------------
+// 以下函数是历史 API 的兼容垫片：签名与错误约定保持原样（失败 -1），
+// 内部只调用本模块的平台无关原语 __sys_*（raw < 0 为错误，见
+// docs/06-low-level-design.md §8）。旧面在 TC-0218 删除；调用点全部
+// 迁移完成后不得新增使用者。
+// =====================================================================
+
+// 命令行参数个数（含 argv[0]）；取不到时返回 0。
+export unsafe function sys_argc(): i32 {
+    let raw: i64 = __sys_arg_count();
+    if (raw < 0) { return 0; }
+    return cast(i32, raw);
+}
+
+// 把参数 index（0 起）拷贝到 out_buf（NUL 结尾），返回拷贝字节数。
+// 越界或缓冲不足返回 -1（缓冲不足不再静默截断）。
+export unsafe function sys_argv(index: i32, out_buf: char[], max_len: i32): i32 {
+    if (index < 0 || max_len <= 0) { return -1; }
+    let buf: pointer(byte) = cast(pointer(byte), address(out_buf[0]));
+    let raw: i64 = __sys_arg_get(index, buf, max_len - 1);
+    if (raw < 0) {
+        out_buf[0] = cast(byte, 0);
+        return -1;
+    }
+    out_buf[cast(i32, raw)] = cast(byte, 0);
+    return cast(i32, raw);
+}
+
+// 同步执行 NUL 结尾的命令行，返回子进程退出码；失败 -1。
+// 命令行按 MSVCRT 规则切分为 argv（引号分组、反斜杠仅在引号前转义），argv[0] 作为
+// 程序路径交给 spawn_argv 直启，语义与旧 CreateProcessA 一致（命令不存在 -> -1）。
+unsafe function __cmdline_split(cmd: pointer(byte), prog: pointer(byte), prog_cap: i32,
+                                args: pointer(byte), args_cap: i32): i32 {
+    let n: i32 = __cstr_len(cmd, 65535);
+    if (n < 0) { return -1; }
+    let argc: i32 = 0;
+    let ai: i32 = 0;
+    let i: i32 = 0;
+    while (i < n) {
+        while (i < n) {
+            let c: i32 = cast(i32, dereference(cmd + i));
+            if (c != 32 && c != 9) { break; }
+            i = i + 1;
+        }
+        if (i >= n) { break; }
+        let target: pointer(byte) = args;
+        let cap: i32 = args_cap;
+        let base: i32 = ai;
+        if (argc == 0) { target = prog; cap = prog_cap; base = 0; }
+        let in_quote: i32 = 0;
+        let out_len: i32 = 0;
+        while (i < n) {
+            let c: i32 = cast(i32, dereference(cmd + i));
+            if (in_quote == 0 && (c == 32 || c == 9)) { break; }
+            if (c == 92) {
+                let bs: i32 = 0;
+                while (i < n && cast(i32, dereference(cmd + i)) == 92) { bs = bs + 1; i = i + 1; }
+                if (i < n && cast(i32, dereference(cmd + i)) == 34) {
+                    let j: i32 = 0;
+                    while (j < bs / 2) {
+                        if (base + out_len >= cap) { return -1; }
+                        dereference(target + base + out_len) = cast(byte, 92);
+                        out_len = out_len + 1;
+                        j = j + 1;
+                    }
+                    if (bs - (bs / 2) * 2 != 0) {
+                        if (base + out_len >= cap) { return -1; }
+                        dereference(target + base + out_len) = cast(byte, 34);
+                        out_len = out_len + 1;
+                    } else {
+                        in_quote = 1 - in_quote;
+                    }
+                    i = i + 1;
+                } else {
+                    let j: i32 = 0;
+                    while (j < bs) {
+                        if (base + out_len >= cap) { return -1; }
+                        dereference(target + base + out_len) = cast(byte, 92);
+                        out_len = out_len + 1;
+                        j = j + 1;
+                    }
+                }
+                continue;
+            }
+            if (c == 34) { in_quote = 1 - in_quote; i = i + 1; continue; }
+            if (base + out_len >= cap) { return -1; }
+            dereference(target + base + out_len) = cast(byte, c);
+            out_len = out_len + 1;
+            i = i + 1;
+        }
+        if (argc == 0) {
+            if (out_len <= 0 || out_len + 1 > prog_cap) { return -1; }
+            dereference(prog + out_len) = cast(byte, 0);
+            argc = 1;
+        } else {
+            if (out_len + 1 > args_cap - ai) { return -1; }
+            dereference(args + ai + out_len) = cast(byte, 0);
+            ai = ai + out_len + 1;
+            argc = argc + 1;
+        }
+        if (argc > 64) { return -1; }
+    }
+    if (argc == 0) { return -1; }
+    return argc;
+}
+
+export unsafe function sys_exec_ptr(cmd_ptr: pointer(byte)): i32 {
+    if (cmd_ptr == null) { return -1; }
+    let prog: char[4096];
+    let argv_buf: char[32768];
+    let argc: i32 = __cmdline_split(cmd_ptr, address(prog[0]), 4096, address(argv_buf[0]), 32768);
+    if (argc < 1) { return -1; }
+    let proc: i64 = 0;
+    let argv_ptr: pointer(byte) = null;
+    if (argc > 1) { argv_ptr = address(argv_buf[0]); }
+    let se: SysError = spawn_argv(address(prog[0]), argv_ptr, argc, null, IO_INHERIT, IO_INHERIT, IO_INHERIT, address(proc));
+    if (se != SysError::OK) { return -1; }
+    let code: i32 = -1;
+    let we: SysError = wait_process(proc, address(code));
+    let _ = close_process(proc);
+    if (we != SysError::OK) { return -1; }
+    return code;
+}
+
+// 同步执行 `cmd` 并返回退出码，失败 -1（无调用者，TC-0218 随旧面删除）。
+export function sys_exec(cmd: String): i32 {
+    let n: i32 = str_len(cmd);
+    if (n < 0 || n >= 4095) { return -1; }
+
+    let cmd_buf: char[4096];
+    let i: i32 = 0;
+    while (i < n) {
+        cmd_buf[i] = cast(byte, str_byte_at(cmd, i));
+        i = i + 1;
+    }
+    cmd_buf[n] = cast(byte, 0);
+    return sys_exec_ptr(address(cmd_buf[0]));
+}
+
+// 打开已存在文件（只读），失败 -1。
+export unsafe function sys_file_open_read(path: pointer(byte)): int {
+    let raw: i64 = __sys_file_open(path, to_number(SysOpenMode::READ));
+    if (raw < 0) { return -1; }
+    return cast(int, raw);
+}
+
+// 打开/创建文件（截断写入），失败 -1。
+export unsafe function sys_file_open_write(path: pointer(byte)): int {
+    let raw: i64 = __sys_file_open(path, to_number(SysOpenMode::WRITE_TRUNCATE));
+    if (raw < 0) { return -1; }
+    return cast(int, raw);
+}
+
+// 最多读 count 字节，返回读取字节数；失败 -1。
+export unsafe function sys_file_read(handle: int, buf: pointer(byte), count: i32): i32 {
+    if (count < 0) { return -1; }
+    let raw: i64 = __sys_file_read(cast(i64, handle), buf, count);
+    if (raw < 0) { return -1; }
+    return cast(i32, raw);
+}
+
+// 最多写 count 字节，返回写入字节数；失败 -1。
+export unsafe function sys_file_write(handle: int, buf: pointer(byte), count: i32): i32 {
+    if (count < 0) { return -1; }
+    let raw: i64 = __sys_file_write(cast(i64, handle), buf, count);
+    if (raw < 0) { return -1; }
+    return cast(i32, raw);
+}
+
+// 关闭句柄：成功 0，失败 -1。
+// 旧实现返回关闭句柄的 BOOL；全仓调用点均为 `let _ = ...`，无判定。
+export unsafe function sys_file_close(handle: int): int {
+    let raw: i64 = __sys_file_close(cast(i64, handle));
+    if (raw < 0) { return -1; }
+    return 0;
 }

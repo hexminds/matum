@@ -1665,11 +1665,39 @@
 
 ---
 
+### BUG-109 L2 前端在多模块包内对 `Result` 做 `match` 报 `match requires an enum variable`（跨模块 Result 实例化缺口，阻塞 `main.mtm` 环境变量迁移）
+
+- **现象**：`compiler/src/main.mtm` 里 `let r: Result(i64, sys::SysError) = sys::env_get(name, out, cap); let n: i32 = match r { Ok(v) => cast(i32, v), Err(e) => -1 };`：C11 前端编译 `compiler/matum.toml` 通过，L2 stage2（`bootstrap/l2_stage1.exe --manifest compiler/matum.toml`）报 `main.mtm:31: error: match requires an enum variable`。
+- **复现**：同一写法在单模块探针通过（`tests\_test_tmp\matchprobe\p1.mtm` 直写 `let r ... match`、`p3.mtm` helper 内 `return match r {...}`、`p5/p6.mtm` 加 `namespace` + `use sys::SysError;` 的限定/未限定标注，`bootstrap\l2_stage1.exe -L src\lib -S` 全部编译通过）；仅在 `compiler/matum.toml` 多模块包内失败。反之 `use sys::SysError;` + 未限定标注在 C11 前端报 `main.mtm:31: error: unknown type 'SysError'`（`use` 不引入枚举类型）。
+- **判定**：属 `.ai/bug-log.md` 既有「跨模块 `core::Result` 实例化缺口」（BUG-041 族，~730 行 `error: match requires an enum variable`）在 `std.sys`（`sys::SysError`）上的同源复现，不是 TC-0215 引入的回归。TC-0215 因此撤回 `main.mtm` 环境变量迁移，保留 `GetEnvironmentVariableA`（`docs/06-low-level-design.md` §8 表行与 ADR-0055 S2 进度已注明）。
+- **状态**：`Open`（待跨模块枚举负载实例化修复后，把 `main.mtm` 三处环境变量读取改 `sys::env_get` 并入后续卡）
+- **关联**：`TC-0215`、`BUG-041`、`docs/adr/0055-os-primitive-abstraction-and-utf8-contract.md`、`compiler/src/main.mtm`
+
+### BUG-110 L2 自举前端在多模块 `compiler` 构建中将跨模块枚举常量 `sys::StdStream::OUT` / `ERR` 误编为空指针解引用（`0xC0000005`），阻塞 `TC-0215` 收口
+
+- **发现时间**：2026-12-29T06:51:00+08:00
+- **位置**：`compiler/src/main.mtm`（`out_bytes`/`err_bytes` 调用 `sys::std_handle(sys::StdStream::OUT)` 与 `ERR`）与 `bootstrap/driver.asm`（`out_bytes PROC` / `err_bytes PROC`）
+- **现象**：`python tools/verify.py --bootstrap` 全量测试 **864 PASS / 23 FAIL**（退出码 1）：`os_primitives_l2` 16/16 负例与 `unsafe_l2` 7/7 负例全部 `exit=3221225477`（`0xC0000005`）；直接运行 `bootstrap/l2_stage3.exe --compile` 或 `bootstrap/l2_stage3.exe -S -c out.asm tests/unsafe/err_deref_not_unsafe.mtm` 均以 `0xC0000005` 崩溃且无输出。反查生成的 `bootstrap/driver.asm`，`out_bytes PROC` 与 `err_bytes PROC` 在调用 `std_handle` 前直接发射 `mov rax, qword ptr [rax]`（此时 `rax == 0`，未载入枚举常量 `1`/`2`）。同一调用在单模块探针中编译运行均通过。
+- **判定**：**代码缺陷**（L2 多模块构建下跨模块枚举常量解析缺口，与 `BUG-109` 属同源族）。`TC-0215` 白名单禁止修改 `compiler/src/codegen_x64.mtm`，故不在此卡直接修代码生成器。
+- **状态**：`Fixed`（2026-12-29，TC-0216：`compiler/src/main.mtm` 在 `--manifest` 模式下记录每个含 `import "sys"` 的源单元并调用 `sr_register_import_alias` 登记 `"sys" -> dst_mmod=-1`；`bootstrap/driver.asm` 的 `out_bytes`/`err_bytes` 已正确发射 `mov rax, 1` / `mov rax, 2`，不再出现空指针解引用。注：随后复验暴露同源但独立的 `BUG-111`）
+- **关联**：`TC-0215`、`TC-0216`、`BUG-109`、`BUG-111`、`docs/adr/0055-os-primitive-abstraction-and-utf8-contract.md`
+
+### BUG-111 L2 自举前端跨模块调用返回带负载枚举（如 `Result(i64, SysError)`）的函数时漏传隐藏 `sret` 指针，导致 `0xC0000005`
+
+- **发现时间**：2026-12-29T07:08:00+08:00
+- **位置**：`compiler/src/codegen_x64.mtm:15241`（导入跨模块函数时置 `cg.fn_nodes[fi] = -1`）、`3053`（`fn_payload_enum_ret_idx` 遇 `fn_node < 0` 直接返回 `-1`）、`7477`/`7742`（SysV / Win64 调用点判定 `sret`）
+- **现象**：`TC-0216` 修复 `BUG-110` 后，`bootstrap/driver.asm` 的 `out_bytes`/`err_bytes` 已正确发射 `mov rax, 1`/`2`，但 `bootstrap/l2_stage2.exe` 与 `bootstrap/l2_stage3.exe` 在 `--compile` 与 `os_primitives_l2`/`unsafe_l2` 23 条报错用例上仍以 `0xC0000005` 崩溃；`l2_stage1.exe`（由 C11 编译）正常输出 `unknown option: --compile` 并退出 1。反查 `bootstrap/driver.asm` 的 `call write_file` 调用点：未分配并传入隐藏 `sret` 指针，而是把 `handle=1` 放进 `rcx`、`buf` 放 `rdx`、`count` 放 `r8`；而被调用的 `sys::write_file`（返回 16 字节 `Result(i64, SysError)`，C11 汇编确认 `mov [rbp-8], rcx` 为 `sret` 指针）尝试向 `[0x1]` 写入 `Result`，触发 `0xC0000005`。
+- **判定**：**代码缺陷**（L2 `StructReg` 未跨模块传递带负载枚举 / 泛型 `Result` 返回的 `sret` 元数据；与 `BUG-109` 同源族）。
+- **状态**：`Fixed`（2026-12-29，TC-0217：根因是 `compiler/matum.toml` 共含 1,074 个函数定义，超出 `compiler/src/codegen_x64.mtm` 中 `StructReg.m_*` 硬编码上限 `512` 导致 `sys::write_file` 被静默丢弃、`mono_refresh_dep_sigs` 无法刷新其 `sret` 签名；将 `sr.m_*` 13 个数组与 2 处上限判断扩至 `2048` 后，`driver.asm` 正确传递 `sret` 指针，`python tools/verify.py --bootstrap` 全绿：C11 887/887、L2 693/693、固定点 `D8666D5611F8B9CC211C933ED6459D02DE5AFF80B3095D1E8F438C5931EE5CE6`）
+- **关联**：`TC-0215`、`TC-0216`、`TC-0217`、`BUG-109`、`BUG-110`
+
+---
+
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102、BUG-106、BUG-107、BUG-108 |
-| `Fixed` | BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102、BUG-106、BUG-107、BUG-108、BUG-109 |
+| `Fixed` | BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
