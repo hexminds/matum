@@ -7,7 +7,7 @@
 
 - **Task cards**: 210 (Confirmed 21, Done 165, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
 - **Sessions**: 151 (latest: [SESSION-20261229-01](sessions/SESSION-20261229-01.md))
-- **ADRs**: 54
+- **ADRs**: 55
 - **Open bugs**: 2 (BUG-087, BUG-088)
 
 ## Active Task Cards
