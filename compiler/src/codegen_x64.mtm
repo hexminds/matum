@@ -403,6 +403,7 @@ public struct StructReg {
     str_fn_offs: pointer(i32);
     str_fn_lens: pointer(i32);
     str_fn_count: i32;
+    str_fn_cap: i32;
     sym_offs: pointer(i32);
     sym_lens: pointer(i32);
     sym_vis: pointer(i32);
@@ -425,17 +426,20 @@ public struct StructReg {
     exp_sym_off: pointer(i32);
     exp_sym_len: pointer(i32);
     exp_sym_count: i32;
+    exp_sym_cap: i32;
     m_ret_sidx: pointer(i32);
     m_ret_ptr_depth: pointer(i32);
     m_ret_type: pointer(i32);
     m_ret_elem_size: pointer(i32);
     m_count: i32;
+    m_cap: i32;
     /* TC-0208 / BUG-091：跨单元 extern 声明签名（返回类型），按名字查询。 */
     ed_offs: pointer(i32);
     ed_lens: pointer(i32);
     ed_ret_type: pointer(i32);
     ed_ret_sidx: pointer(i32);
     ed_count: i32;
+    ed_cap: i32;
     imp_src_mod: pointer(i32);
     imp_offs: pointer(i32);
     imp_lens: pointer(i32);
@@ -445,15 +449,18 @@ public struct StructReg {
     imp_src_mmod: pointer(i32);
     imp_dst_mmod: pointer(i32);
     imp_count: i32;
+    imp_cap: i32;
     en_mod: pointer(i32);
     en_offs: pointer(i32);
     en_lens: pointer(i32);
     en_count: i32;
+    en_cap: i32;
     ev_eidx: pointer(i32);
     ev_offs: pointer(i32);
     ev_lens: pointer(i32);
     ev_vals: pointer(i64);
     ev_count: i32;
+    ev_cap: i32;
 }
 
 public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
@@ -485,6 +492,7 @@ public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
     sr.str_fn_offs = cast(pointer(i32), malloc(512 * 4));
     sr.str_fn_lens = cast(pointer(i32), malloc(512 * 4));
     sr.str_fn_count = 0;
+    sr.str_fn_cap = 512;
     sr.sym_offs = cast(pointer(i32), malloc(16384 * 4));
     sr.sym_lens = cast(pointer(i32), malloc(16384 * 4));
     sr.sym_vis = cast(pointer(i32), malloc(16384 * 4));
@@ -503,16 +511,19 @@ public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
     sr.exp_sym_off = cast(pointer(i32), malloc(512 * 4));
     sr.exp_sym_len = cast(pointer(i32), malloc(512 * 4));
     sr.exp_sym_count = 0;
+    sr.exp_sym_cap = 512;
     sr.m_ret_sidx = cast(pointer(i32), malloc(2048 * 4));
     sr.m_ret_ptr_depth = cast(pointer(i32), malloc(2048 * 4));
     sr.m_ret_type = cast(pointer(i32), malloc(2048 * 4));
     sr.m_ret_elem_size = cast(pointer(i32), malloc(2048 * 4));
     sr.m_count = 0;
+    sr.m_cap = 2048;
     sr.ed_offs = cast(pointer(i32), malloc(512 * 4));
     sr.ed_lens = cast(pointer(i32), malloc(512 * 4));
     sr.ed_ret_type = cast(pointer(i32), malloc(512 * 4));
     sr.ed_ret_sidx = cast(pointer(i32), malloc(512 * 4));
     sr.ed_count = 0;
+    sr.ed_cap = 512;
     sr.imp_src_mod = cast(pointer(i32), malloc(256 * 4));
     sr.imp_offs = cast(pointer(i32), malloc(256 * 4));
     sr.imp_lens = cast(pointer(i32), malloc(256 * 4));
@@ -520,15 +531,18 @@ public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
     sr.imp_src_mmod = cast(pointer(i32), malloc(256 * 4));
     sr.imp_dst_mmod = cast(pointer(i32), malloc(256 * 4));
     sr.imp_count = 0;
+    sr.imp_cap = 256;
     sr.en_mod = cast(pointer(i32), malloc(256 * 4));
     sr.en_offs = cast(pointer(i32), malloc(256 * 4));
     sr.en_lens = cast(pointer(i32), malloc(256 * 4));
     sr.en_count = 0;
+    sr.en_cap = 256;
     sr.ev_eidx = cast(pointer(i32), malloc(1024 * 4));
     sr.ev_offs = cast(pointer(i32), malloc(1024 * 4));
     sr.ev_lens = cast(pointer(i32), malloc(1024 * 4));
     sr.ev_vals = cast(pointer(i64), malloc(1024 * 8));
     sr.ev_count = 0;
+    sr.ev_cap = 1024;
 }
 
 public unsafe function struct_reg_free(sr: pointer(StructReg)): void {
@@ -890,6 +904,172 @@ unsafe function sr_ensure_fld_cap(sr: pointer(StructReg), extra: i32): i32 {
     return 0;
 }
 
+/* TC-0218: StructReg 其余 7 组并行池按需倍增；失败保留旧容量并走统一诊断。 */
+unsafe function sr_ensure_m_cap(sr: pointer(StructReg), extra: i32): i32 {
+    if (sr.m_count + extra <= sr.m_cap) { return 0; }
+    let nc: i32 = sr.m_cap * 2;
+    while (nc < sr.m_count + extra) { nc = nc * 2; }
+    let nb: i32 = nc * 4;
+    let p1: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_sidx), cast(usize, nb)));
+    if (p1 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_sidx = p1;
+    let p2: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_offs), cast(usize, nb)));
+    if (p2 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_offs = p2;
+    let p3: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_lens), cast(usize, nb)));
+    if (p3 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_lens = p3;
+    let p4: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_must_use), cast(usize, nb)));
+    if (p4 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_must_use = p4;
+    let p5: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_panic_handler), cast(usize, nb)));
+    if (p5 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_panic_handler = p5;
+    let p6: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_ph_mod), cast(usize, nb)));
+    if (p6 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_ph_mod = p6;
+    let p7: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_exp_off), cast(usize, nb)));
+    if (p7 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_exp_off = p7;
+    let p8: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_exp_len), cast(usize, nb)));
+    if (p8 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_exp_len = p8;
+    let p9: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_call_abi), cast(usize, nb)));
+    if (p9 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_call_abi = p9;
+    let p10: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_ret_sidx), cast(usize, nb)));
+    if (p10 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_ret_sidx = p10;
+    let p11: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_ret_ptr_depth), cast(usize, nb)));
+    if (p11 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_ret_ptr_depth = p11;
+    let p12: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_ret_type), cast(usize, nb)));
+    if (p12 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_ret_type = p12;
+    let p13: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_ret_elem_size), cast(usize, nb)));
+    if (p13 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_ret_elem_size = p13;
+    sr.m_cap = nc;
+    return 0;
+}
+
+unsafe function sr_ensure_ed_cap(sr: pointer(StructReg), extra: i32): i32 {
+    if (sr.ed_count + extra <= sr.ed_cap) { return 0; }
+    let nc: i32 = sr.ed_cap * 2;
+    while (nc < sr.ed_count + extra) { nc = nc * 2; }
+    let nb: i32 = nc * 4;
+    let p1: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.ed_offs), cast(usize, nb)));
+    if (p1 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    sr.ed_offs = p1;
+    let p2: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.ed_lens), cast(usize, nb)));
+    if (p2 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    sr.ed_lens = p2;
+    let p3: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.ed_ret_type), cast(usize, nb)));
+    if (p3 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    sr.ed_ret_type = p3;
+    let p4: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.ed_ret_sidx), cast(usize, nb)));
+    if (p4 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    sr.ed_ret_sidx = p4;
+    sr.ed_cap = nc;
+    return 0;
+}
+
+unsafe function sr_ensure_imp_cap(sr: pointer(StructReg), extra: i32): i32 {
+    if (sr.imp_count + extra <= sr.imp_cap) { return 0; }
+    let nc: i32 = sr.imp_cap * 2;
+    while (nc < sr.imp_count + extra) { nc = nc * 2; }
+    let nb: i32 = nc * 4;
+    let p1: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.imp_src_mod), cast(usize, nb)));
+    if (p1 == null) { diag::diag_error(0, 0, "out of memory growing import alias table"); return -1; }
+    sr.imp_src_mod = p1;
+    let p2: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.imp_offs), cast(usize, nb)));
+    if (p2 == null) { diag::diag_error(0, 0, "out of memory growing import alias table"); return -1; }
+    sr.imp_offs = p2;
+    let p3: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.imp_lens), cast(usize, nb)));
+    if (p3 == null) { diag::diag_error(0, 0, "out of memory growing import alias table"); return -1; }
+    sr.imp_lens = p3;
+    let p4: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.imp_dst_mod), cast(usize, nb)));
+    if (p4 == null) { diag::diag_error(0, 0, "out of memory growing import alias table"); return -1; }
+    sr.imp_dst_mod = p4;
+    let p5: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.imp_src_mmod), cast(usize, nb)));
+    if (p5 == null) { diag::diag_error(0, 0, "out of memory growing import alias table"); return -1; }
+    sr.imp_src_mmod = p5;
+    let p6: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.imp_dst_mmod), cast(usize, nb)));
+    if (p6 == null) { diag::diag_error(0, 0, "out of memory growing import alias table"); return -1; }
+    sr.imp_dst_mmod = p6;
+    sr.imp_cap = nc;
+    return 0;
+}
+
+unsafe function sr_ensure_en_cap(sr: pointer(StructReg), extra: i32): i32 {
+    if (sr.en_count + extra <= sr.en_cap) { return 0; }
+    let nc: i32 = sr.en_cap * 2;
+    while (nc < sr.en_count + extra) { nc = nc * 2; }
+    let nb: i32 = nc * 4;
+    let p1: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.en_mod), cast(usize, nb)));
+    if (p1 == null) { diag::diag_error(0, 0, "out of memory growing enum registry table"); return -1; }
+    sr.en_mod = p1;
+    let p2: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.en_offs), cast(usize, nb)));
+    if (p2 == null) { diag::diag_error(0, 0, "out of memory growing enum registry table"); return -1; }
+    sr.en_offs = p2;
+    let p3: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.en_lens), cast(usize, nb)));
+    if (p3 == null) { diag::diag_error(0, 0, "out of memory growing enum registry table"); return -1; }
+    sr.en_lens = p3;
+    sr.en_cap = nc;
+    return 0;
+}
+
+unsafe function sr_ensure_ev_cap(sr: pointer(StructReg), extra: i32): i32 {
+    if (sr.ev_count + extra <= sr.ev_cap) { return 0; }
+    let nc: i32 = sr.ev_cap * 2;
+    while (nc < sr.ev_count + extra) { nc = nc * 2; }
+    let nb: i32 = nc * 4;
+    let p1: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.ev_eidx), cast(usize, nb)));
+    if (p1 == null) { diag::diag_error(0, 0, "out of memory growing enum variant table"); return -1; }
+    sr.ev_eidx = p1;
+    let p2: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.ev_offs), cast(usize, nb)));
+    if (p2 == null) { diag::diag_error(0, 0, "out of memory growing enum variant table"); return -1; }
+    sr.ev_offs = p2;
+    let p3: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.ev_lens), cast(usize, nb)));
+    if (p3 == null) { diag::diag_error(0, 0, "out of memory growing enum variant table"); return -1; }
+    sr.ev_lens = p3;
+    let p4: pointer(i64) = cast(pointer(i64), realloc(cast(pointer(byte), sr.ev_vals), cast(usize, nc * 8)));
+    if (p4 == null) { diag::diag_error(0, 0, "out of memory growing enum variant table"); return -1; }
+    sr.ev_vals = p4;
+    sr.ev_cap = nc;
+    return 0;
+}
+
+unsafe function sr_ensure_str_fn_cap(sr: pointer(StructReg), extra: i32): i32 {
+    if (sr.str_fn_count + extra <= sr.str_fn_cap) { return 0; }
+    let nc: i32 = sr.str_fn_cap * 2;
+    while (nc < sr.str_fn_count + extra) { nc = nc * 2; }
+    let nb: i32 = nc * 4;
+    let p1: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.str_fn_offs), cast(usize, nb)));
+    if (p1 == null) { diag::diag_error(0, 0, "out of memory growing string fn table"); return -1; }
+    sr.str_fn_offs = p1;
+    let p2: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.str_fn_lens), cast(usize, nb)));
+    if (p2 == null) { diag::diag_error(0, 0, "out of memory growing string fn table"); return -1; }
+    sr.str_fn_lens = p2;
+    sr.str_fn_cap = nc;
+    return 0;
+}
+
+unsafe function sr_ensure_exp_sym_cap(sr: pointer(StructReg), extra: i32): i32 {
+    if (sr.exp_sym_count + extra <= sr.exp_sym_cap) { return 0; }
+    let nc: i32 = sr.exp_sym_cap * 2;
+    while (nc < sr.exp_sym_count + extra) { nc = nc * 2; }
+    let nb: i32 = nc * 4;
+    let p1: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.exp_sym_off), cast(usize, nb)));
+    if (p1 == null) { diag::diag_error(0, 0, "out of memory growing export symbol table"); return -1; }
+    sr.exp_sym_off = p1;
+    let p2: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.exp_sym_len), cast(usize, nb)));
+    if (p2 == null) { diag::diag_error(0, 0, "out of memory growing export symbol table"); return -1; }
+    sr.exp_sym_len = p2;
+    sr.exp_sym_cap = nc;
+    return 0;
+}
+
 unsafe function sr_eq(sr: pointer(StructReg), off1: i32, len1: i32, src: pointer(byte), off2: i32, len2: i32): i32 {
     if (len1 != len2) { return 0; }
     let i: i32 = 0;
@@ -917,7 +1097,7 @@ public unsafe function sr_register_import_alias(sr: pointer(StructReg), src_mod:
         }
         i = i + 1;
     }
-    if (sr.imp_count < 256) {
+    if (sr_ensure_imp_cap(sr, 1) == 0) {
         let idx: i32 = sr.imp_count;
         dereference(sr.imp_src_mod + idx) = src_mod;
         dereference(sr.imp_offs + idx) = sr_intern(sr, alias_src, alias_off, alias_len);
@@ -942,7 +1122,7 @@ public unsafe function sr_register_import_edge(sr: pointer(StructReg), src_mod: 
         }
         i = i + 1;
     }
-    if (sr.imp_count < 256) {
+    if (sr_ensure_imp_cap(sr, 1) == 0) {
         let idx: i32 = sr.imp_count;
         dereference(sr.imp_src_mod + idx) = src_mod;
         dereference(sr.imp_offs + idx) = -1;
@@ -1375,7 +1555,7 @@ unsafe function ty_size(t: i32): i32 {
 }
 
 unsafe function sr_register_str_fn(sr: pointer(StructReg), src: pointer(byte), off: i32, len: i32): void {
-    if (sr == null || sr.str_fn_count >= 512) { return; }
+    if (sr == null) { return; }
     let i: i32 = 0;
     while (i < sr.str_fn_count) {
         if (sr_eq(sr, dereference(sr.str_fn_offs + i), dereference(sr.str_fn_lens + i), src, off, len)) {
@@ -1383,6 +1563,7 @@ unsafe function sr_register_str_fn(sr: pointer(StructReg), src: pointer(byte), o
         }
         i = i + 1;
     }
+    if (sr_ensure_str_fn_cap(sr, 1) != 0) { return; }
     let idx: i32 = sr.str_fn_count;
     dereference(sr.str_fn_offs + idx) = sr_intern(sr, src, off, len);
     dereference(sr.str_fn_lens + idx) = len;
@@ -1781,7 +1962,7 @@ unsafe function sr_register_export_sym(sr: pointer(StructReg), src: pointer(byte
         }
         i = i + 1;
     }
-    if (sr.exp_sym_count < 512) {
+    if (sr_ensure_exp_sym_cap(sr, 1) == 0) {
         let idx: i32 = sr.exp_sym_count;
         dereference(sr.exp_sym_off + idx) = sr_intern(sr, src, off, len);
         dereference(sr.exp_sym_len + idx) = len;
@@ -1831,9 +2012,10 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                 sr_register_sym(sr, src, so, sl, vis, mod_idx, 2);
                 let owner_si: i32 = find_struct_in_mod(address(cg), mod_idx, so, sl);
                 let mc: i32 = cp.child_head;
-                while (mc >= 0 && sr.m_count < 2048) {
+                while (mc >= 0) {
                     let mp: pointer(ast::AstNode) = ast::ast_get(pool, mc);
                     if (mp.kind == ast::AST_FUNC_DEF() && mp.tok_idx >= 0) {
+                        if (sr_ensure_m_cap(sr, 1) != 0) { break; }
                         let mo: i32 = tok_off(address(cg), mp.tok_idx);
                         let ml: i32 = tok_len(address(cg), mp.tok_idx);
                         let mi: i32 = sr.m_count;
@@ -1858,7 +2040,7 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                 }
             }
         } elseif (cp.kind == ast::AST_ENUM_DECL()) {
-            if (cp.tok_idx >= 0 && sr.en_count < 256) {
+            if (cp.tok_idx >= 0 && sr_ensure_en_cap(sr, 1) == 0) {
                 let ei: i32 = sr.en_count;
                 let eo: i32 = tok_off(address(cg), cp.tok_idx);
                 let el: i32 = tok_len(address(cg), cp.tok_idx);
@@ -1868,7 +2050,7 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                 sr.en_count = ei + 1;
                 let next_v: i64 = 0;
                 let ec: i32 = cp.child_head;
-                while (ec >= 0 && sr.ev_count < 1024) {
+                while (ec >= 0) {
                     let evp: pointer(ast::AstNode) = ast::ast_get(pool, ec);
                     if (evp.a >= 0) {
                         let ev_np: pointer(ast::AstNode) = ast::ast_get(pool, evp.a);
@@ -1876,6 +2058,7 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                             next_v = parse_int_span(src, ev_np.text_off, ev_np.text_len);
                         }
                     }
+                    if (sr_ensure_ev_cap(sr, 1) != 0) { break; }
                     let evi: i32 = sr.ev_count;
                     let ivo: i32 = tok_off(address(cg), evp.tok_idx);
                     let ivl: i32 = tok_len(address(cg), evp.tok_idx);
@@ -1895,7 +2078,7 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
             if (node_is_string_type(address(cg), cp)) {
                 sr_register_str_fn(sr, src, fo, fl);
             }
-            if (sr.m_count < 2048) {
+            if (sr_ensure_m_cap(sr, 1) == 0) {
                 let mi: i32 = sr.m_count;
                 if (mod_idx >= 0) {
                     dereference(sr.m_sidx + mi) = -1 - mod_idx;
@@ -1938,7 +2121,7 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                 sr_register_sym(sr, src, eo, el, vis, mod_idx, 3);
                 /* TC-0208 / BUG-091：记录 extern 声明返回类型，供其它单元调用点解析
                  * （如 buffer 单元调用 alloc_heap 声明的 realloc 返回 pointer(byte)）。 */
-                if (sr.ed_count < 512 && sr_extern_decl_index(sr, src, eo, el) < 0) {
+                if (sr_extern_decl_index(sr, src, eo, el) < 0 && sr_ensure_ed_cap(sr, 1) == 0) {
                     let edi: i32 = sr.ed_count;
                     dereference(sr.ed_offs + edi) = sr_intern(sr, src, eo, el);
                     dereference(sr.ed_lens + edi) = el;

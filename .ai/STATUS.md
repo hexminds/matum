@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 217 (Confirmed 21, Done 172, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 156 (latest: [SESSION-20261229-06](sessions/SESSION-20261229-06.md))
+- **Task cards**: 218 (Confirmed 21, Done 173, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 157 (latest: [SESSION-20261229-07](sessions/SESSION-20261229-07.md))
 - **ADRs**: 56
 - **Open bugs**: 10 (BUG-087, BUG-088, BUG-093, BUG-097, BUG-099, BUG-102, BUG-106, BUG-107, BUG-108, BUG-109)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0218](task-cards/TC-0218-structreg-dynamic-growth.md) | Done | L2 | 2026-12-29 | L2 StructReg 定长表改为 realloc 动态倍增扩容并消除静默截断 |
 | [TC-0217](task-cards/TC-0217-structreg-method-cap-2048.md) | Done | L2 | 2026-12-29 | 扩容 L2 StructReg.m_* 表上限 512→2048，修复跨模块 payload-enum sret 丢失（BUG-111） |
 | [TC-0216](task-cards/TC-0216-manifest-sys-import-alias.md) | Done | L2 | 2026-12-29 | 修复清单模式下 import "sys" 未登记别名导致跨模块枚举误编（BUG-110） |
 | [TC-0215](task-cards/TC-0215-sys-legacy-shim.md) | Done | L2 | 2026-12-29 | std.sys 旧 Win32 面垫片化（一）：原语接管 + 编译器标准流/环境读取/睡眠迁移 |
 | [TC-0214](task-cards/TC-0214-cfg-conditional-compilation.md) | Done | L3 | 2026-12-29 | 落地条件编译属性 #[cfg]（顶层声明与导入的编译期静态剔除，双前端同步） |
-| [TC-0213](task-cards/TC-0213-compiler-pkg-shim-probes-win-host.md) | Done | L1 | 2026-12-29 | 修复 compiler_pkg 三条 POSIX 编写 shim 探针在 Windows 宿主的测试夹具假设缺陷（BUG-105） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-29 | [SESSION-20261229-07](sessions/SESSION-20261229-07.md) |  |
 | 2026-12-29 | [SESSION-20261229-06](sessions/SESSION-20261229-06.md) |  |
 | 2026-12-29 | [SESSION-20261229-05](sessions/SESSION-20261229-05.md) |  |
 | 2026-12-29 | [SESSION-20261229-04](sessions/SESSION-20261229-04.md) |  |
 | 2026-12-29 | [SESSION-20261229-03](sessions/SESSION-20261229-03.md) |  |
-| 2026-12-29 | [SESSION-20261229-02](sessions/SESSION-20261229-02.md) |  |
