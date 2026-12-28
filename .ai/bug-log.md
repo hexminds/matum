@@ -1408,13 +1408,28 @@
 - **转绿记录（TC-0201，2026-12-28）**：余 15 条（第二～四类）逐条转绿——`abi` 8（`export_name/global`、`section/data_init`、`section/bss`、`section/dotted_data_init`、`section/dotted_bss`、`section/dotted_num_segment`、`err/address_nondefault_abi`、`err/cast_nondefault_abi`）、`os_primitives` 2、`asm` 1（`test_inline_asm`）、`compiler_pkg` 1（`shim_env_roundtrip`）、`defer` 1（`stack_align`）、`stack_phase` 1、`x64_os` 1（`build_image`）；7 套件单独复验 **119 PASS / 0 FAIL**（基线 99/15）。实现：`compiler/src/codegen_x64.mtm` 的 Darwin 数据标签独占行与 `nobits` 节 `resb`、显式 `extern "win64"/"efiapi"` 非默认 ABI 诊断、内联汇编 `[sym],imm` 的 r11 间接、`__mtm_denv_*` 环境覆写表（`__mtm_denv_n`/`__mtm_denv_names`/`__mtm_denv_vals`，`SetEnvironmentVariableA`/`GetEnvironmentVariableA`/`CreateProcessA` 合并 envp）；`compiler/src/main.mtm` 新增 `--object-format=win64` 供 Darwin freestanding 产 COFF64；`tests/abi/test.py`、`tests/os_primitives/test.py`、`tests/defer/test.py`、`tests/stack_phase/test.py` 按编译器前端平台化判定（L2 固定 Win64）。收口：两次 `python3 tools/bootstrap.py --mode l2` 最终 Mach-O SHA-256 均为 `98781A6509AD7AEF6905B249695814DF7A016FFCA983EFD2FAA73B13E63EE17C`；`python3 tools/verify.py --bootstrap` → C11 760/0、L2 固定点 OK、L2 全量复验 **607 PASS / 0 FAIL** → **`VERIFY OK`**。
 - **关联**：`TC-0199`、`TC-0200`、`TC-0201`、`ADR-0054` 决策 6、`docs/plan/macos-hosted-target-plan.md` §6、`docs/plan/status.md`、`compiler/src/`、`tools/verify.py`
 
+
+### BUG-084 Windows 基线 `compiler_pkg/self_compile_fixed_point` 与 `compiler_pkg/manifest_self_build` 失败
+
+- **发现时间**：2026-12-28T20:44:00+08:00（TC-0202 在 Windows 跑 `python tools/verify.py` 全量 813 例得 811 PASS / 2 FAIL）
+- **位置**：`tests/compiler_pkg/test.py`（`self_compile_fixed_point`、`manifest_self_build`）
+- **状态**：`Open`
+- **关联**：`TC-0202`、`TC-0196`、`TC-0194`
+
+### BUG-085 Windows 上 `tests/scripts/bochs_caps.py` 与 `tests/rom8086/test.py` 缺少隐藏窗口与 `panic: action=fatal`，导致弹窗/卡死系统
+
+- **发现时间**：2026-12-28T20:49:00+08:00
+- **位置**：`tests/scripts/bochs_caps.py`、`tests/rom8086/test.py`
+- **修复**：`bochs_caps.py` 新增 `_no_window_kwargs()`（`CREATE_NO_WINDOW + SW_HIDE`）；`probe.bochsrc` 与 `rom8086/test.py` 顶部补齐 `panic: action=fatal`、`error: action=report`、`info: action=ignore`、`debug: action=ignore`。
+- **状态**：`Fixed`（2026-12-28，`rom8086` 16/16 + `x64_os` 16/16 = 32/32 PASS in 8.4s）
+- **关联**：`TC-0191`、`tests/scripts/bochs_caps.py`、`tests/rom8086/test.py`
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-077、BUG-080 |
-| `Fixed` | BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-084、BUG-077、BUG-080 |
+| `Fixed` | BUG-085、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

@@ -1,7 +1,7 @@
 ---
 title: Matum 设计、评审、开发与测试一体化流程手册
 doc_id: DEV-TEST-PLAYBOOK
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-28
@@ -24,14 +24,14 @@ flowchart LR
     S2 --> S3["3. Implement (TDD)<br/>红 -> 实现 -> --category/--fast"]
     S3 --> S4["4. Verify<br/>python tools/verify.py [--bootstrap]"]
     S4 --> S5["5. Code Review<br/>质量/不变量/diff 自查"]
-    S5 --> S6["6. Handoff<br/>status / bug-log / sessions / INDEX"]
+    S5 --> S6["6. Handoff & Gates<br/>status/sessions/INDEX + --gates-only"]
     S6 --> S7["7. Commit<br/>授权 + pre-commit & commit-msg"]
     S7 --> S8["8. Push<br/>授权推送（tatum->matum->atalanta）"]
 ```
 
 核心优化原则：
 - **先契约、后编码**：黄区及以上必须先有任务卡与五要素设计方案（L2/L3 须先有 `Accepted` ADR），禁止边改边猜。
-- **分层测试、不重复全量**：迭代期只跑 `--category` 或 `--fast`，收口统一跑一次 `python tools/verify.py`（改自举/L2 时跑 `python tools/verify.py --bootstrap`）。
+- **分层测试、严禁重复全量**：迭代期只跑 `--category` 或 `--fast`，**禁止**手跑全量 `test.py` 后再跑 `verify.py`；代码冻结后统一跑 **1 次** `python tools/verify.py`（改自举/L2 时跑 `--bootstrap`），通过后自动写入 `.verify_stamp.json`；Handoff 补写文档与交接记录后只跑 `--gates-only`（或再调 `verify.py` 时命中代码指纹自动 `[SKIP]`，传 `--force` 可强制重跑）。
 - **冷环境开箱即用**：构建与测试入口自动探测 MSVC、Windows SDK、最新 `matumc`、兄弟仓 `tatum`/`tatum-link` 与 `MATUM_LIB_PATH`，不依赖人工预配置终端。
 - **0 Failed 硬门禁**：C11 与 L2 均以退出码 `0`（0 Failed）作为客观判定，不依赖人工正则比对“允许失败列表”。
 
@@ -43,7 +43,7 @@ flowchart LR
    - 用一句话说清「谁、在什么场景、要什么行为、可判定验收是什么」，显式列举边界与错误路径。
    - 按 `L0`（措辞/格式）/ `L1`（单文件内部实现）/ `L2`（跨模块、公开契约、IR/CLI）/ `L3`（不变量、语言/ABI/架构重构）判级；判不准取高一级。
 2. **上下文按需加载**（[ai-workflow.md](./ai-workflow.md) §4）：
-   - 必读：`AGENTS.md`、`docs/00-index.md`、`docs/plan/status.md`、最新 `.ai/sessions/` 及相关 ADR/设计章节（单次建议 ≤ 6 份）。
+   - 必读：`AGENTS.md`、`.ai/STATUS.md`（自动状态看板，≤ 6 KB）、最新 `.ai/sessions/` 及相关 ADR/设计章节（单次建议 ≤ 6 份；`docs/plan/status.md` 为里程碑快照，按需读取而非每次整读）。
 3. **ADR 先行（L2/L3 强制）**：
    - 复制 [docs/adr/0000-template.md](../adr/0000-template.md) 起草 `Proposed` 状态 ADR，必须包含：≥2 个备选与否决理由、负面后果、可观测复审触发条件、不变量 `I-01`～`I-12` 合规检查。
    - AI 不得自行将自己起草的 ADR 改为 `Accepted`。
@@ -94,11 +94,12 @@ flowchart LR
 
 | 档位 | 命令 | 覆盖范围与用途 | 何时执行 |
 | --- | --- | --- | --- |
-| **T0 纯文档豁免** | `python tools/verify.py --docs-only` | 仅跑 `check_docs`、`doc_version`、`gen_ai_index`、`check_context_budget`、`docs_site` | 仅改 `docs/**`、`AGENTS.md`、`.ai/**` 时 |
+| **T0 纯文档豁免** | `python tools/verify.py --docs-only` | 仅跑 `check_docs`、`doc_version`、`gen_ai_index`、`check_context_budget`、`docs_site`（检测到代码改动会报错中止） | 仅改 `docs/**`、`AGENTS.md`、`.ai/**` 的纯文档任务卡 |
+| **T0+ 门禁复验** | `python tools/verify.py --gates-only` | 同 T0 全部秒级文档/版本锁/索引/预算/站点门禁，**不拦截**混合工作区的代码改动 | 代码已通过 T3/T4、Handoff 补完文档与交接记录后的最终复验 |
 | **T1 定向快测** | `python tools/verify.py --category <suite>` | 构建 + 单套件直跑，跳过二次 IR dump | TDD 红/绿迭代 |
 | **T2 迭代快测** | `python tools/verify.py --fast` | 文档门禁 + 构建 + 并发快测（跳过 `compiler_pkg`/`limits`/`rom8086`/`x64_os`） | 跨模块改动中途自测 |
-| **T3 收口全量** | `python tools/verify.py` | 文档门禁 + 构建 + **全部套件并发执行**（默认不生成报告提速） | 普通 C11 / 工具链任务收口（单卡只跑一次） |
-| **T4 双前端自举收口** | `python tools/verify.py --bootstrap` | T3 全量 + `tools/bootstrap.py --mode l2` 12 模块固定点 + L2 全量 0-Fail 复验 | 改动 `compiler/src/`、代码生成、语言特性或 ABI 时 |
+| **T3 收口全量** | `python tools/verify.py` | 文档门禁 + 构建 + **全部套件并发执行**（通过后写 `.verify_stamp.json`，代码未变时自动 `[SKIP]`；加 `--force` 强制重跑） | 普通 C11 / 工具链任务代码冻结时（单卡只跑一次） |
+| **T4 双前端自举收口** | `python tools/verify.py --bootstrap` | T3 全量 + `tools/bootstrap.py --mode l2` 12 模块固定点 + L2 全量 0-Fail 复验（通过后写 `.verify_stamp.json`） | 改动 `compiler/src/`、代码生成、语言特性或 ABI 时（单卡只跑一次） |
 | **按需报告** | `python tools/verify.py --report` | 同 T3，额外采集 IR/AST/SSA dump 并生成 `results.json` + `report.html` | 排查前端/IR 详情或归档报告时 |
 
 > 可选参数：`-j <N>` 控制并发度（默认 6 workers，`-j 1` 退回串行）；也可直接调用 `python tools/test.py`（支持 `-c a,b`、`--fast`、`--report`、`-j N`、`--compiler <path>`）。
@@ -169,17 +170,15 @@ flowchart LR
 
 ---
 
-## 6. 阶段五：收口、文档同步与提交（Deliver & Commit）
+## 6. 阶段五：两段式收口、文档同步与提交（Deliver & Commit）
 
-1. **文档与台账同步**：
-   - 代码改动涉及设计/需求/状态变化时，同步更新受控文档并用 `python tools/doc_version.py --bump <files>` 升版 `+0.1`（受控文档升版与本次代码改动**同批提交**，禁止只改正文不升版或单次连升两级）；
-   - 将本次实测数字与时间写入 [plan/status.md](../plan/status.md)；
-   - 若已生成本地 `docs/site/`，执行 `python tools/gen_docs_site.py` 保持站点一致；
-   - 顺手发现未修的问题记入 `.ai/bug-log.md`；
-   - 在 `.ai/sessions/SESSION-YYYYMMDD-XX.md` 写明改动、实测命令输出与下一步接手点。
-2. **收口验证与通知**：
-   - 按变更类型跑通对应门禁（`python tools/verify.py`、`--bootstrap` 或 `--docs-only`），确保退出码 `0`；
-   - 运行 `python tools/gen_ai_index.py` 刷新 `.ai/*/INDEX.md`；
+1. **第一段（代码冻结与唯一一次全量验证）**：
+   - 代码与受控技术文档改动冻结后，跑 **1 次** `python tools/verify.py`（改 L2/双前端时加 `--bootstrap`），记录真实实测数字；通过后自动写入 gitignored `.verify_stamp.json`。
+2. **第二段（Handoff 同步与秒级门禁复验，严禁重跑全量）**：
+   - 更新任务卡验收段、补写 `.ai/sessions/SESSION-YYYYMMDD-XX.md` 并将未修问题记入 `.ai/bug-log.md`；**日常任务不再手工改写 [plan/status.md](../plan/status.md) 或 `development-log.md`**（仅大阶段里程碑切换或发版时更新）；
+   - 对改动的受控文档用 `python tools/doc_version.py --bump <files>` 升版 `+0.1`（同批提交，禁止连升两级）；
+   - 运行 `python tools/gen_ai_index.py` 自动刷新 `.ai/*/INDEX.md` 与 `.ai/STATUS.md`；若存在本地 `docs/site/`，执行 `python tools/gen_docs_site.py`；
+   - 运行 `python tools/verify.py --gates-only`（秒级复验全部文档/版本锁/索引/预算/站点门禁，退出码 `0`）；即使再次执行 `python tools/verify.py`，只要代码/测试与上游工具链指纹未变也会自动打印 `[SKIP]` 复用结果；
    - 播放完成提示音：`python tools/notify.py --type done`。
 3. **授权提交与推送（Commit & Push）**：
    - 向用户汇报改动清单、实测证据、剩余风险与未验证面；

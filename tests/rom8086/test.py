@@ -174,6 +174,10 @@ def run_rom(bochs, image, workdir, tag, stop_on=None, stop_substring=False):
     # 一旦显式给 address=0xE0000/0xF0000，两者错位，ROM 在客户机里根本不可见。
     # port_e9_hack 方言按运行时探测取（Bochs 2.7 不接受 all_rings，TC-0191）。
     lines = [
+        "panic: action=fatal",
+        "error: action=report",
+        "info: action=ignore",
+        "debug: action=ignore",
         "romimage: file=%s" % image,
         "memory: guest=16, host=32",
     ]

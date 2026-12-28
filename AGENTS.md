@@ -1,10 +1,10 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.12
+version: 0.13
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-28
 source_of_truth: true
 ---
 
@@ -199,17 +199,19 @@ python tools/test.py --report          # 全量并发测试并生成 results.jso
 ### 8.4 统一验证入口（`tools/verify.py`）
 
 ```sh
-python tools/verify.py --docs-only            # T0：纯文档/协作门禁（检测到代码改动会中止）
+python tools/verify.py --docs-only            # T0：纯文档任务卡门禁（检测到代码改动会中止）
+python tools/verify.py --gates-only           # T0+：纯文档/索引/预算/站点门禁（不拦截代码改动，供 Handoff 补文档后秒级复验）
 python tools/verify.py --category arrays      # T1：文档门禁 + 构建 + 单套件 TDD 快测
 python tools/verify.py --fast                 # T2：文档门禁 + 构建 + 快速回归
-python tools/verify.py                        # T3：普通代码收口（文档/协作门禁 + 构建 + C11 全量并发）
-python tools/verify.py --bootstrap            # T4：双前端/L2 收口（T3 + L2 12 模块固定点 + L2 全量 0 Failed）
+python tools/verify.py                        # T3：普通代码收口（文档/协作门禁 + 构建 + C11 全量并发；通过后写入 .verify_stamp.json）
+python tools/verify.py --bootstrap            # T4：双前端/L2 收口（T3 + L2 12 模块固定点 + L2 全量 0 Failed；通过后写入 .verify_stamp.json）
+python tools/verify.py --force                # 忽略 .verify_stamp.json 指纹缓存，强制重跑构建与全量测试
 python tools/verify.py --report               # 全量验证并额外生成 results.json + report.html
 python tools/verify.py --no-tests             # 文档门禁 + 构建，不跑测试
 python tools/verify.py --staged               # 只校验已暂存内容
 ```
 
-它是交付前的**唯一**判定标准。全项绿才算完成：
+它是交付前的**唯一**判定标准（两段式收口：代码冻结后跑 **1 次** T3/T4，拿到实测数字写入 `status.md`/任务卡/`.ai/sessions/` 并刷新索引后，只要代码与测试零改动，只跑 `--gates-only` 或复用 `.verify_stamp.json` 的显式 `[SKIP]`，**禁止**重复跑全量测试）：
 
 ```
 check_docs.py → doc_version.py --check → gen_ai_index.py --check → check_context_budget.py → gen_docs_site.py --check → build + test [→ bootstrap]
@@ -223,7 +225,7 @@ check_docs.py → doc_version.py --check → gen_ai_index.py --check → check_c
 | `python tools/check_docs.py` | 文档规则校验；`--selftest` 验证规则有效性 |
 | `python tools/doc_version.py --check` | 版本锁：正文改动必须 `+0.1`、禁连升两级、新文档必须 `0.1` |
 | `python tools/doc_version.py --bump <files>` | 批量升版（`+0.1`） |
-| `python tools/gen_ai_index.py [--check]` | 生成/校验 `.ai/sessions/INDEX.md` 与 `.ai/task-cards/INDEX.md` |
+| `python tools/gen_ai_index.py [--check]` | 生成/校验 `.ai/sessions/INDEX.md`、`.ai/task-cards/INDEX.md` 与 `.ai/STATUS.md`（自动状态看板） |
 | `python tools/check_context_budget.py` | AI 启动与记录体积预算门禁 |
 | `python tools/gen_docs_site.py [--check]` | Markdown → `docs/site/`（不入库） |
 | `python tools/notify.py --type <done\|attention\|fail>` | 提示音；`--dry-run` 只看不发 |
@@ -285,7 +287,7 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 - **编号锚点置冒号后首位且不加方括号**：`TC-xxxx` / `ADR-xxxx` / `FR-xx` / `NFR-xx` / `RISK-xx` / `BUG-xxx` / `ENV-REPRO` / `TRI-REPO`（丢了锚点会被 `.githooks/commit-msg` 拦截）。
 - 默认使用英文撰写提交信息（与双语英文事实源口径一致）。
 - 一次提交只做一件事。文档升版与代码改动可以同批（版本锁要求），但无关改动不许混进来。
-- 提交前必须 `python tools/verify.py` 全绿，并把实际输出贴进交付说明。
+- 提交前必须已完成 1 次 `python tools/verify.py`（改 L2 时加 `--bootstrap`）全绿并把实际输出贴进交付说明；Handoff 仅补充文档/交接记录时，提交前只跑 `python tools/verify.py --gates-only`（或复用 `.verify_stamp.json` 的 `[SKIP]`），不重复跑全量测试。
 - 主分支固定 `master`。本仓库无远端、无 CI，分支策略见 `docs/process/branching-strategy.md`。
 
 ---
@@ -323,10 +325,10 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 
 逐项打勾，任何一项打不上就别说「完成」：
 
-- [ ] `python tools/verify.py`（改动 L2 时加 `--bootstrap`）全绿（贴实际输出，不贴「预期」）
+- [ ] 代码冻结后已完成 1 次 `python tools/verify.py`（改动 L2 时加 `--bootstrap`）全绿（贴实际输出，不贴「预期」）；Handoff 补文档后已跑通 `python tools/verify.py --gates-only`（禁止因仅改文档重跑全量测试）
 - [ ] 新增/修改用例与需求编号一一对应
 - [ ] 受控文档已按 §9.1 升版，`doc_version.py --check` 通过
-- [ ] `.ai/sessions/INDEX.md` 与 `.ai/task-cards/INDEX.md` 已通过 `python tools/gen_ai_index.py` 更新
+- [ ] `.ai/sessions/INDEX.md`、`.ai/task-cards/INDEX.md` 与 `.ai/STATUS.md` 已通过 `python tools/gen_ai_index.py` 更新（日常 L0/L1/L2 任务无需手工改写 `docs/plan/status.md` 或 `development-log.md`，仅里程碑大阶段切换时更新）
 - [ ] 新学到的可复用排障要点已补入 `.ai/handoff-practices.md`（无则写明）
 - [ ] 新文档已登记进 `docs/00-index.md`
 - [ ] 触及架构决策的，有对应 ADR 且状态正确

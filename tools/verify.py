@@ -2,16 +2,20 @@
 """Cross-platform unified verification entry point for Matum (`python tools/verify.py`).
 
 Tiered verification aligned with the tri-repo governance baseline:
-    T0: python tools/verify.py --docs-only           # doc/index/budget gates only
+    T0: python tools/verify.py --docs-only           # pure-doc card guard (rejects code edits)
+    T0+: python tools/verify.py --gates-only         # fast doc/index/budget/site gates for post-Handoff closeout
     T1: python tools/verify.py --category arrays     # targeted single-suite TDD
     T2: python tools/verify.py --fast                # doc gates + build + fast regression
-    T3: python tools/verify.py                       # doc gates + build + full parallel suite
-    T4: python tools/verify.py --bootstrap           # T3 + L2 fixed point + L2 full 0-Fail re-run
+    T3: python tools/verify.py                       # doc gates + build + full parallel suite (stamps .verify_stamp.json)
+    T4: python tools/verify.py --bootstrap           # T3 + L2 fixed point + L2 full 0-Fail re-run (stamps .verify_stamp.json)
 """
 
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -24,7 +28,9 @@ if str(TOOLS_DIR) not in sys.path:
 import env_config as ec  # noqa: E402
 
 REPO_ROOT = ec.REPO_ROOT
+STAMP_FILE = REPO_ROOT / ".verify_stamp.json"
 CODE_PATTERN = re.compile(r"\.(c|h|mtm|ps1|py|js|mjs|json|yml|yaml|cmake)$|^CMakeLists\.txt$")
+TIER_RANK = {"t3": 1, "t4_bootstrap": 2}
 
 
 def _step(title: str) -> None:
@@ -36,40 +42,119 @@ def _run(cmd: list[str], env: dict[str, str]) -> int:
     return proc.returncode
 
 
+def _git_stdout(args: list[str], env: dict[str, str]) -> str:
+    p = subprocess.run(
+        ["git", *args],
+        cwd=str(REPO_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    return p.stdout or ""
+
+
 def _changed_files(staged: bool, env: dict[str, str]) -> list[str]:
     cmds = (
-        [["git", "diff", "--cached", "--name-only"]]
+        [["diff", "--cached", "--name-only"]]
         if staged
         else [
-            ["git", "diff", "--name-only", "HEAD"],
-            ["git", "ls-files", "--others", "--exclude-standard"],
+            ["diff", "--name-only", "HEAD"],
+            ["ls-files", "--others", "--exclude-standard"],
         ]
     )
     out: set[str] = set()
     for cmd in cmds:
-        p = subprocess.run(
-            cmd,
-            cwd=str(REPO_ROOT),
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-        for line in (p.stdout or "").splitlines():
+        for line in _git_stdout(cmd, env).splitlines():
             s = line.strip()
             if s:
                 out.add(s)
     return sorted(out)
 
 
+def _is_doc_only_path(rel: str) -> bool:
+    norm = rel.replace("\\", "/").removeprefix("./")
+    return (
+        norm == ".verify_stamp.json"
+        or norm.startswith(".ai/")
+        or norm.startswith("docs/site/")
+        or norm.endswith(".md")
+    )
+
+
+def _compute_code_fingerprint(env: dict[str, str]) -> tuple[str, str]:
+    """Compute a deterministic SHA-256 over HEAD, non-doc workspace changes, and upstream tools."""
+    head = _git_stdout(["rev-parse", "HEAD"], env).strip() or "UNKNOWN"
+    h = hashlib.sha256()
+    h.update(f"head={head}\nplatform={sys.platform}\n".encode("utf-8"))
+
+    for rel in _changed_files(False, env):
+        if _is_doc_only_path(rel):
+            continue
+        p = REPO_ROOT / rel
+        if p.is_file():
+            fh = hashlib.sha256(p.read_bytes()).hexdigest()
+            h.update(f"file:{rel}:{fh}\n".encode("utf-8"))
+        else:
+            h.update(f"deleted:{rel}\n".encode("utf-8"))
+
+    # Include resolved upstream toolchain binary stats so rebuilding tatum invalidates the stamp.
+    for name, resolver in (("tatum", ec.resolve_tatum), ("tatum_link", ec.resolve_tatum_link)):
+        try:
+            tool_path, _ = resolver(env=env)
+        except Exception:
+            tool_path = None
+        if tool_path:
+            tp = Path(tool_path)
+            try:
+                st = tp.stat()
+                h.update(f"tool:{name}:{tp.resolve()}:{st.st_size}:{st.st_mtime_ns}\n".encode("utf-8"))
+            except OSError:
+                h.update(f"tool:{name}:{tool_path}:missing\n".encode("utf-8"))
+        else:
+            h.update(f"tool:{name}:none\n".encode("utf-8"))
+
+    return h.hexdigest(), head
+
+
+def _load_stamp() -> dict | None:
+    if not STAMP_FILE.is_file():
+        return None
+    try:
+        data = json.loads(STAMP_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("version") == 1:
+            return data
+    except Exception:
+        return None
+    return None
+
+
+def _save_stamp(tier: str, fingerprint: str, head: str) -> None:
+    payload = {
+        "version": 1,
+        "tier": tier,
+        "fingerprint": fingerprint,
+        "head": head,
+        "platform": sys.platform,
+        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    STAMP_FILE.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Cross-platform Matum verification entry point.")
-    parser.add_argument("--docs-only", action="store_true", help="T0: Run doc/index/budget gates only.")
+    parser.add_argument("--docs-only", action="store_true", help="T0: Run doc/index/budget gates only (rejects code edits).")
+    parser.add_argument(
+        "--gates-only",
+        action="store_true",
+        help="Run fast doc/version/index/budget/site gates only (allows code edits; for post-Handoff closeout).",
+    )
     parser.add_argument("-c", "--category", default="", help="T1: Run build + a single test suite.")
     parser.add_argument("--fast", action="store_true", help="T2: Run doc gates + build + fast regression.")
     parser.add_argument("--bootstrap", action="store_true", help="T4: T3 + L2 12-module fixed point + L2 full suite.")
+    parser.add_argument("--force", action="store_true", help="Ignore .verify_stamp.json and force full build/test re-run.")
     parser.add_argument("--no-tests", action="store_true", help="Run doc gates + build only.")
     parser.add_argument("--staged", action="store_true", help="Inspect staged files only.")
     parser.add_argument("--report", action="store_true", help="Generate results.json + report.html.")
@@ -125,10 +210,14 @@ def main(argv: list[str] | None = None) -> int:
         if _run([sys.executable, str(TOOLS_DIR / "gen_docs_site.py"), "--check"], env) != 0:
             failed.append("docs_site")
 
-    if args.docs_only:
+    if args.docs_only or args.gates_only:
+        mode_tag = "docs-only" if args.docs_only else "gates-only"
         if not failed:
-            print("\n[SKIP] 纯文档改动：已跳过构建与测试（--docs-only）。")
-            print("VERIFY OK（docs-only）")
+            if args.docs_only:
+                print("\n[SKIP] 纯文档改动：已跳过构建与测试（--docs-only）。")
+            else:
+                print("\n[SKIP] 仅门禁复验：已跳过构建与测试（--gates-only）。")
+            print(f"VERIFY OK（{mode_tag}）")
             return 0
         print(f"\nVERIFY FAILED：{', '.join(failed)}", file=sys.stderr)
         return 1
@@ -136,6 +225,27 @@ def main(argv: list[str] | None = None) -> int:
     if failed:
         print(f"\n文档门禁已失败，停止后续构建与测试：{', '.join(failed)}", file=sys.stderr)
         return 1
+
+    use_stamp = not (args.category or args.fast or args.no_tests or args.report or args.staged)
+    requested_tier = "t4_bootstrap" if args.bootstrap else "t3"
+    fp = ""
+    head = ""
+    if use_stamp:
+        fp, head = _compute_code_fingerprint(env)
+        if not args.force:
+            stamp = _load_stamp()
+            if (
+                stamp is not None
+                and stamp.get("fingerprint") == fp
+                and TIER_RANK.get(str(stamp.get("tier", "")), 0) >= TIER_RANK[requested_tier]
+            ):
+                print(
+                    f"\n[SKIP] Code/test fingerprint unchanged since last {stamp['tier']} pass "
+                    f"({stamp.get('timestamp', 'unknown')}, sha256={fp[:12]}); "
+                    "reusing verification result (pass --force to re-run)."
+                )
+                print("VERIFY OK")
+                return 0
 
     _step("构建 matumc")
     build_cmd = [sys.executable, str(TOOLS_DIR / "build.py")]
@@ -190,6 +300,9 @@ def main(argv: list[str] | None = None) -> int:
         if _run(l2_test_cmd, env) != 0:
             print("\nVERIFY FAILED：L2 编译器全量复验失败", file=sys.stderr)
             return 1
+
+    if use_stamp and fp:
+        _save_stamp(requested_tier, fp, head)
 
     print("\nVERIFY OK")
     return 0

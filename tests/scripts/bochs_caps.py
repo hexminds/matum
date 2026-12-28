@@ -24,6 +24,19 @@ E9_CANDIDATES = (
 _CACHE: dict[str, dict] = {}
 
 
+def _no_window_kwargs() -> dict:
+    """Prevent Bochs from flashing console/GUI windows or stealing focus on Windows."""
+    if os.name != "nt":
+        return {}
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = subprocess.SW_HIDE
+    return {
+        "startupinfo": si,
+        "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+    }
+
+
 def _run_capture(cmd: list[str], timeout: float,
                  cwd: str | None = None) -> tuple[int | None, str]:
     """Run `cmd`; rc is None when the process could not be started at all."""
@@ -35,6 +48,7 @@ def _run_capture(cmd: list[str], timeout: float,
             stderr=subprocess.STDOUT,
             timeout=timeout,
             cwd=cwd,
+            **_no_window_kwargs(),
         )
         out = proc.stdout or b""
         return proc.returncode, out.decode("utf-8", "replace")
@@ -54,6 +68,10 @@ def _probe_e9_dialect(bochs: str) -> tuple[str | None, str]:
         for name, line in E9_CANDIDATES:
             with open(cfg, "w", encoding="ascii", newline="\n") as f:
                 f.write(
+                    "panic: action=fatal\n"
+                    "error: action=report\n"
+                    "info: action=ignore\n"
+                    "debug: action=ignore\n"
                     "memory: guest=16, host=32\n"
                     "romimage: file=/nonexistent/matum_bochs_probe_rom.bin\n"
                     f"{line}\n"

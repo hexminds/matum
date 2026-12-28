@@ -1,10 +1,10 @@
 ---
 title: Matum 完成定义（DoD）
 doc_id: DOD
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-28
 source_of_truth: false
 ---
 
@@ -22,7 +22,7 @@ source_of_truth: false
 - [ ] 正确性相关任务已**先写用例**并记录红阶段输出
 - [ ] **TDD 红/绿证据已记录**：命令 + 失败数 / 通过数
 - [ ] 新增语言特性有对应用例；`compile_error` 用例断言了诊断片段
-- [ ] 代码改动收口已跑通一次 `.\verify.ps1`（含构建、全量测试与三项文档门禁，无需重复先跑 `.\test.ps1` 再跑 `.\verify.ps1`）；纯文档改动附 `.\verify.ps1 -DocsOnly` 的通过输出
+- [ ] 代码改动冻结后已跑通 **1 次** `python tools/verify.py`（改 L2 时加 `--bootstrap`，禁止先手跑全量 `test.py` 再跑 `verify.py`）；Handoff 补写文档与交接后仅跑 `python tools/verify.py --gates-only`（或复用 `.verify_stamp.json` 的 `[SKIP]`）；纯文档改动附 `python tools/verify.py --docs-only` 通过输出
 - [ ] 改动涉及降级/发射或 `compiler/src/` 时，自举固定点一致
 - [ ] 受控文档已升版且本卡只升一轮；提交已通过 pre-commit
 - [ ] 追踪矩阵对应行状态更新（`Implemented` / `Verified`）
@@ -39,7 +39,7 @@ source_of_truth: false
 - [ ] 追踪矩阵无 `—` 或孤立 ID
 - [ ] `plan/risks.md` 触发信号已逐行复审
 - [ ] 文档审计结果写入交接记录
-- [ ] 全量 `verify.ps1` 通过（含构建与测试）
+- [ ] 全量 `python tools/verify.py` 通过（含构建与测试）
 - [ ] 所有受控文档版本与 HEAD 一致，无"已升级未提交"残留
 - [ ] 每个任务卡都有测试执行记录或合规的纯文档豁免记录
 
