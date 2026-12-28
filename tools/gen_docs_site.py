@@ -20,6 +20,8 @@ import shutil
 import sys
 from pathlib import Path
 
+import env_config  # noqa: F401
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = REPO_ROOT / "docs" / "site"
 

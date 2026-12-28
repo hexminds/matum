@@ -28,6 +28,8 @@ import sys
 import time
 from pathlib import Path
 
+import env_config  # noqa: F401
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VSWHERE = Path(
     r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"

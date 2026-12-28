@@ -38,6 +38,7 @@ import env_config as ec  # noqa: E402
 
 REPO_ROOT = ec.REPO_ROOT
 IS_WIN = sys.platform == "win32"
+IS_DARWIN = sys.platform == "darwin"
 
 
 def _fail(msg: str) -> None:
@@ -327,6 +328,64 @@ def _run_linux(
         print("L2 BOOTSTRAP FIXED-POINT OK")
 
 
+def _run_darwin(
+    matumc: Path,
+    boot_dir: Path,
+    mode: str,
+    local_cfg: dict,
+    env: dict[str, str],
+) -> None:
+    """macOS 原生 L2 自举（ADR-0054 路线 A / MAC-11）。
+
+    L1 单模块固定点尚无 macOS 切片（matumc_linux.mtm 为 Linux 专用），
+    本轮仅支持 L2：`matumc` -> `l2_stage1` -> `l2_s2/l2_stage2` -> `l2_s3/l2_stage3`，
+    宿主默认目标（Darwin）由 L2 自举前端探测，汇编/链接走
+    `tatum --syntax=tatum -f macho64` + `tatum-link -e _start -l system`（MAC-10）。
+    """
+    run_env = dict(env)
+    tatum_exe, _ = ec.resolve_tatum(local_cfg=local_cfg, env=run_env, repo_root=REPO_ROOT)
+    tatum_link, _ = ec.resolve_tatum_link(tatum_exe=tatum_exe, local_cfg=local_cfg, env=run_env, repo_root=REPO_ROOT)
+    if tatum_exe:
+        ec.prepend_path(run_env, str(Path(tatum_exe).parent))
+    if not tatum_exe or not tatum_link:
+        _fail("tatum / tatum-link not found on macOS")
+
+    if mode == "l1":
+        _fail("L1 bootstrap is not yet available on macOS (native L2 is the current plan slice MAC-11)")
+    if mode == "all":
+        print("\n[SKIP] L1 bootstrap is not yet available on macOS; running native L2 only (MAC-11).", flush=True)
+
+    if mode in ("l2", "all"):
+        manifest = REPO_ROOT / "compiler" / "matum.toml"
+        l2_s1 = boot_dir / "l2_stage1"
+        s2_dir = boot_dir / "l2_s2"
+        s3_dir = boot_dir / "l2_s3"
+        _rm_if_exists(s2_dir)
+        _rm_if_exists(s3_dir)
+        s2_dir.mkdir(parents=True, exist_ok=True)
+        s3_dir.mkdir(parents=True, exist_ok=True)
+
+        print("=== [L2 stage1] matumc --manifest compiler/matum.toml -> bootstrap/l2_stage1 ===", flush=True)
+        if _run([str(matumc), "--manifest", str(manifest), "-o", str(l2_s1)], run_env) != 0:
+            _fail("L2 stage1 build failed")
+
+        l2_s2 = s2_dir / "l2_stage2"
+        l2_s3 = s3_dir / "l2_stage3"
+        if _run([str(l2_s1), "--manifest", str(manifest), "-o", str(l2_s2)], run_env) != 0:
+            _fail("L2 stage2 build failed")
+        if _run([str(l2_s2), "--manifest", str(manifest), "-o", str(l2_s3)], run_env) != 0:
+            _fail("L2 stage3 build failed")
+
+        # TC-0169 / BUG-067: 内部 .asm/.obj 已按进程隔离并清理，
+        # 固定点由最终 Mach-O 二进制 SHA-256 校验保证。
+        b2, b3 = _sha256(l2_s2), _sha256(l2_s3)
+        print(f"L2 l2_stage2 Mach-O SHA256: {b2}")
+        print(f"L2 l2_stage3 Mach-O SHA256: {b3}")
+        if b2 != b3:
+            _fail("L2 binary fixed-point mismatch")
+        print("L2 BOOTSTRAP FIXED-POINT OK")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Cross-platform Matum self-hosting bootstrap.")
     parser.add_argument("--mode", choices=("l1", "l2", "all"), default="l1", help="Bootstrap mode (default: l1).")
@@ -368,6 +427,8 @@ def main(argv: list[str] | None = None) -> int:
             _run_l2_windows(matumc, boot_dir, args.toolchain, env)
         if args.mode in ("l1", "all"):
             _run_l1_windows(matumc, boot_dir, args.toolchain, local_cfg, env)
+    elif IS_DARWIN:
+        _run_darwin(matumc, boot_dir, args.mode, local_cfg, env)
     else:
         _run_linux(matumc, boot_dir, args.mode, args.asm_dialect, local_cfg, env)
 

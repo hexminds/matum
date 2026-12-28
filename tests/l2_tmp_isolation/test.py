@@ -19,7 +19,9 @@ import tempfile
 import time
 
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-COMPILER = os.environ.get("MATUM_COMPILER", "") or os.path.join(root, "build", "matumc.exe")
+EXE_EXT = ".exe" if os.name == "nt" else ""
+ASM_EXT = ".s" if sys.platform == "darwin" else ".asm"
+COMPILER = os.environ.get("MATUM_COMPILER", "") or os.path.join(root, "build", "matumc" + EXE_EXT)
 TMP_BASE = os.path.join(root, "tests", "_test_tmp", "l2_tmp_isolation")
 os.makedirs(TMP_BASE, exist_ok=True)
 
@@ -74,12 +76,12 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     src = "tests/basics/HelloWorld.mtm"
     d1 = os.path.join(tmp, "single")
     os.makedirs(d1)
-    exe1 = os.path.join(d1, "hello.exe")
+    exe1 = os.path.join(d1, "hello" + EXE_EXT)
     cmd1 = [COMPILER, "-o", exe1, src]
     rc, out, dur = run_cmd(cmd1)
     run_rc, run_out, _ = run_cmd([exe1]) if rc == 0 and os.path.isfile(exe1) else (1, "", 0)
     files1 = file_set(d1)
-    expect1 = ["hello.exe"]
+    expect1 = ["hello" + EXE_EXT]
     ok1 = rc == 0 and run_rc == 0 and run_out.strip() == "Hello, World!" and files1 == expect1
     record("tmp_isolation/single_no_intermediates", "run",
            f"exit=0, output='Hello, World!', files={expect1}",
@@ -90,7 +92,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     def compile_one(i):
         cdir = os.path.join(tmp, f"conc_{i}")
         os.makedirs(cdir)
-        cexe = os.path.join(cdir, f"c{i}.exe")
+        cexe = os.path.join(cdir, f"c{i}" + EXE_EXT)
         ccmd = [COMPILER, "-o", cexe, src]
         crc, cout, cdur = run_cmd(ccmd)
         rrc, rout, _ = run_cmd([cexe]) if crc == 0 and os.path.isfile(cexe) else (1, "", 0)
@@ -101,7 +103,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         conc = list(pool.map(compile_one, range(6)))
     cdur = time.time() - t0
     bad = [c for c in conc if c[1] != 0 or c[4] != 0 or c[5] != "Hello, World!"
-           or c[6] != [f"c{c[0]}.exe"]]
+           or c[6] != [f"c{c[0]}" + EXE_EXT]]
     record("tmp_isolation/concurrent_six", "run",
            "6/6 exit=0, output='Hello, World!', each dir contains only its exe",
            "; ".join(f"{c[0]}:compile={c[1]},run={c[4]},out={c[5]!r},files={c[6]}" for c in bad)
@@ -127,13 +129,13 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     d4 = os.path.join(tmp, "manifest")
     os.makedirs(d4)
     m_src = "tests/multimod/pkg_ok/matum.toml"
-    m_asm = os.path.join(d4, "pkg_ok.asm")
-    m_exe = os.path.join(d4, "pkg_ok.exe")
+    m_asm = os.path.join(d4, "pkg_ok" + ASM_EXT)
+    m_exe = os.path.join(d4, "pkg_ok" + EXE_EXT)
     cmd4 = [COMPILER, "--manifest", m_src, "-c", m_asm, "-o", m_exe]
     rc, out, dur = run_cmd(cmd4)
     run_rc, run_out, _ = run_cmd([m_exe]) if rc == 0 and os.path.isfile(m_exe) else (1, "", 0)
     files4 = file_set(d4)
-    expect4 = ["app.asm", "app.mtmi", "core_mod.asm", "core_mod.mtmi", "pkg_ok.exe"]
+    expect4 = sorted(["app" + ASM_EXT, "app.mtmi", "core_mod" + ASM_EXT, "core_mod.mtmi", "pkg_ok" + EXE_EXT])
     ok4 = (rc == 0 and run_rc == 0 and run_out.strip() == "42"
            and files4 == expect4
            and all(os.path.getsize(os.path.join(d4, f)) > 0 for f in expect4))
@@ -161,15 +163,15 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     src5 = os.path.join(s5, "HelloWorld.mtm")
     shutil.copy(hello_src, src5)
     before5 = file_set(s5)
-    exe5 = os.path.join(o5, "hello.exe")
+    exe5 = os.path.join(o5, "hello" + EXE_EXT)
     cmd5 = [COMPILER, "-o", exe5, src5]
     rc, out, dur = run_cmd(cmd5)
     run_rc, run_out, _ = run_cmd([exe5]) if rc == 0 and os.path.isfile(exe5) else (1, "", 0)
     src_after5, out_after5 = file_set(s5), file_set(o5)
     ok5 = (rc == 0 and run_rc == 0 and run_out.strip() == "Hello, World!"
-           and src_after5 == before5 and out_after5 == ["hello.exe"])
+           and src_after5 == before5 and out_after5 == ["hello" + EXE_EXT])
     record("tmp_isolation/single_no_asm_beside_source", "run",
-           "exit=0, output='Hello, World!', src dir=['HelloWorld.mtm'], out dir=['hello.exe']",
+           "exit=0, output='Hello, World!', src dir=['HelloWorld.mtm'], out dir=['hello" + EXE_EXT + "']",
            f"exit={rc}, run_exit={run_rc}, output={run_out.strip()!r}, src={src_after5}, out={out_after5}",
            ok5, dur, src5, " ".join(cmd5), out)
 
@@ -210,19 +212,19 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
                f"exit={rc}, run_exit={run_rc}, output={run_out.strip()!r}, src={src_after7}, cwd={out_after7}",
                ok7, dur, src7, " ".join(cmd7), out)
 
-        # 8: -S 不带 -c：仍按既有契约把 <输入>.asm 写在输入旁
+        # 8: -S 不带 -c：仍按既有契约把 <输入><ASM_EXT> 写在输入旁（宿主平台扩展名）
         s8, o8 = new_dirs("explicit_S_default")
         src8 = os.path.join(s8, "HelloWorld.mtm")
         shutil.copy(hello_src, src8)
         cmd8 = [COMPILER, "-S", src8]
         rc, out, dur = run_cmd(cmd8, cwd=o8)
-        asm8 = os.path.join(s8, "HelloWorld.asm")
+        asm8 = os.path.join(s8, "HelloWorld" + ASM_EXT)
         size8 = os.path.getsize(asm8) if os.path.isfile(asm8) else 0
         src_after8, out_after8 = file_set(s8), file_set(o8)
-        ok8 = (rc == 0 and src_after8 == ["HelloWorld.asm", "HelloWorld.mtm"]
+        ok8 = (rc == 0 and src_after8 == sorted(["HelloWorld" + ASM_EXT, "HelloWorld.mtm"])
                and size8 > 0 and out_after8 == [])
         record("tmp_isolation/explicit_S_default_asm_preserved", "run",
-               "exit=0, src dir=['HelloWorld.asm', 'HelloWorld.mtm'], size>0, cwd empty",
+               "exit=0, src dir=['HelloWorld" + ASM_EXT + "', 'HelloWorld.mtm'], size>0, cwd empty",
                f"exit={rc}, src={src_after8}, size={size8}, cwd={out_after8}",
                ok8, dur, src8, " ".join(cmd8), out)
 
