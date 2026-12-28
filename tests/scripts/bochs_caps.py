@@ -21,7 +21,32 @@ E9_CANDIDATES = (
     ("minimal", "port_e9_hack: enabled=1"),
 )
 
+# Windows 版 Bochs 3.1 的 ask/fatal/warn 三种日志动作都会弹模态对话框
+# （ask=询问框、fatal=PANIC 框、warn=默认消息框），CREATE_NO_WINDOW/SW_HIDE
+# 管不到 MessageBox；测试配置统一只用 report/ignore（BUG-089）。
+SAFE_LOG_LINES = (
+    "panic: action=report",
+    "error: action=report",
+    "warn: action=ignore",
+    "info: action=ignore",
+    "debug: action=ignore",
+)
+
+PROBE_STOP_DIRECTIVE = "matum_bochs_probe_stop: 1"
+
 _CACHE: dict[str, dict] = {}
+
+
+def build_probe_bochsrc(e9_line: str) -> str:
+    """生成能力探测配置：候选行后放非法指令让配置解析期立即退出，不触发 panic 弹窗。"""
+    return (
+        "\n".join(SAFE_LOG_LINES)
+        + "\n"
+        + "memory: guest=16, host=32\n"
+        + f"{e9_line}\n"
+        + f"{PROBE_STOP_DIRECTIVE}\n"
+        + "display_library: nogui\n"
+    )
 
 
 def _no_window_kwargs() -> dict:
@@ -62,21 +87,20 @@ def _run_capture(cmd: list[str], timeout: float,
 
 
 def _probe_e9_dialect(bochs: str) -> tuple[str | None, str]:
-    """Return (e9_line or None, dialect name) accepted by this Bochs config parser."""
+    """Return (e9_line or None, dialect name) accepted by this Bochs config parser.
+
+    不能用不存在的 ROM 制造 panic 来让 Bochs 提前退出：Windows 版 Bochs 的
+    `panic: action=ask`（默认）与 `action=fatal` 都会弹模态 PANIC 对话框并
+    阻塞，`CREATE_NO_WINDOW`/`SW_HIDE` 管不到 MessageBox（BUG-085 回归）。
+    这里改为：在候选 `port_e9_hack` 行之后放一条故意非法的指令，让配置解析
+    期直接报错退出（实测 rc=1、约 0.08 秒、无任何窗口），再用输出里是否出现
+    `port_e9_hack directive` 判断候选方言是否被接受。
+    """
     with tempfile.TemporaryDirectory(prefix="matum_bochs_probe_") as tmp:
         cfg = os.path.join(tmp, "probe.bochsrc")
         for name, line in E9_CANDIDATES:
             with open(cfg, "w", encoding="ascii", newline="\n") as f:
-                f.write(
-                    "panic: action=fatal\n"
-                    "error: action=report\n"
-                    "info: action=ignore\n"
-                    "debug: action=ignore\n"
-                    "memory: guest=16, host=32\n"
-                    "romimage: file=/nonexistent/matum_bochs_probe_rom.bin\n"
-                    f"{line}\n"
-                    "display_library: nogui\n"
-                )
+                f.write(build_probe_bochsrc(line))
             rc, out = _run_capture([bochs, "-q", "-f", cfg], timeout=8.0, cwd=tmp)
             if rc is None:
                 return None, "unavailable"

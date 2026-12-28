@@ -171,9 +171,13 @@ def boot_and_drive(tmp, os_img, steps, tag="boot"):
     bochs_log = os.path.join(boot_dir, "bochs.log")
     bochsrc = os.path.join(boot_dir, "os.bochsrc")
     e9_line = (BOCHS_CAPS["e9_line"] + "\n") if BOCHS_CAPS["e9_line"] else ""
+    safe_log = "".join(line + "\n" for line in bochs_caps.SAFE_LOG_LINES)
     with open(bochsrc, "w", encoding="utf-8") as f:
         f.write(
-            f"memory: guest=32, host=32\n"
+            # 日志动作放最前，统一取 SAFE_LOG_LINES（Windows 上 ask/fatal/warn
+            # 都会弹模态框阻塞宿主，BUG-089）。
+            safe_log
+            + f"memory: guest=32, host=32\n"
             f"romimage: file=\"{bios_rom}\"\n"
             f"vgaromimage: file=\"{vga_rom}\"\n"
             f"ata0: enabled=1, ioaddr1=0x1f0, ioaddr2=0x3f0, irq=14\n"
@@ -182,10 +186,6 @@ def boot_and_drive(tmp, os_img, steps, tag="boot"):
             f"com1: enabled=1, mode=socket-server, dev=127.0.0.1:{port}\n"
             + e9_line
             + f"display_library: nogui\n"
-            f"panic: action=fatal\n"
-            f"error: action=report\n"
-            f"info: action=ignore\n"
-            f"debug: action=ignore\n"
             f"log: \"{bochs_log}\"\n"
         )
 

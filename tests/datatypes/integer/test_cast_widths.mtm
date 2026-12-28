@@ -1,0 +1,38 @@
+// test_cast_widths.mtm - 显式 cast 整数/浮点宽度与符号归一化（BUG-084 / TC-0205）
+function main(): i32 {
+    let u: u32 = 4294967295;
+    print(cast(i32, u));                  // -1
+    let u2: u32 = 2147483648;
+    print(cast(i32, u2) == -2147483648);  // 1（u32→i32 符号扩展）
+    print(cast(i64, cast(i32, u2)));      // -2147483648
+    let x: i32 = -1;
+    print(cast(u32, x));                  // 4294967295（i32→u32 零扩展）
+    let y: i8 = -1;
+    print(cast(i64, y));                  // -1
+    let y2: i16 = -2;
+    print(cast(i64, y2));                 // -2
+    let b: u8 = 255;
+    print(cast(i32, b));                  // 255
+    let w: u64 = 4294967295;
+    print(cast(i32, w));                  // -1（u64→i32 截断并符号扩展）
+    let z: i64 = -1;
+    print(cast(u32, z));                  // 4294967295（i64→u32 截断并零扩展）
+    let f: f64 = -2.7;
+    print(cast(i32, f));                  // -2（向零截断）
+    let fl: f32 = -7.9;
+    print(cast(i64, fl));                 // -7
+    let g: i32 = -5;
+    print(cast(i8, g));                   // -5
+    print(cast(u16, g));                  // 65531
+    let h: i64 = 4294967296 + 5;
+    print(cast(i32, h));                  // 5
+    let big: u64 = 4294967295;
+    print(cast(i64, big));                // 4294967295
+    print(cast(u8, 300));                 // 44
+    let neg64: i64 = -4294967297;
+    print(cast(i32, neg64));              // -1
+    print(cast(u32, neg64));              // 4294967295
+    let ch: i32 = 200;
+    print(cast(i32, cast(char, ch)));     // -56（char 有符号 1 字节）
+    return 0;
+}

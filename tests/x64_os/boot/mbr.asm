@@ -54,7 +54,8 @@ disk_err:
     out 0xE9, al
 .halt:
     cli
-    hlt
+    ; nop 占掉原 hlt 的 1 字节：Bochs 对「IF=0 时执行 HLT」会弹 WARNING 框（BUG-018）
+    nop
     jmp .halt
 
 boot_drive: db 0

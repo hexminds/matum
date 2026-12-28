@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.26
+version: 0.27
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-28
@@ -109,6 +109,7 @@ python tools/verify.py --fast         # 跨平台构建 + 快速回归
 | 跑 `tests/rom8086` 时反复弹出黑色控制台窗口，窗口里持续刷帧信息（BUG-017） | 从没有控制台的父进程（IDE / 桌面端助手）启动套件时，Windows 会为 NASM / matumc / Bochs 的**每一个**子进程新建一个控制台窗口。bochsrc 的 `display_library: nogui` 只管客户机显示，管不到宿主窗口 | `tests/rom8086/test.py` 的 `hidden_console()` 已对三处子进程统一传 `CREATE_NO_WINDOW` + `SW_HIDE`；POSIX 返回空字典，不影响 Linux。**不要**靠删套餐件解决——14 条是 FR-28 唯一的实机执行证据 |
 | 弹出标题 `WARNING`、正文 `[CPU0] HLT instruction with IF=0!` 的**模态框**，点「确定」前宿主桌面卡死（BUG-018） | ROM 停机序列 `cli` + `hlt`：IF=0 下执行 HLT 被 Bochs 3.1 判为错误用法，弹模态 MessageBox。它不是 Bochs 主窗口（`MainWindowHandle=0`），也不是 stdout 或控制台窗口，所以 `nogui` / `-q` / stdout 过滤 / `CREATE_NO_WINDOW` 全都不管用 | `smoke_bios.asm` 与 `backend_8086.c` 的 `_halt` 序列已把 `hlt` 换成**等长**的 `nop` 后接 `jmp` 自旋。等长不可省：`data_budget_boundary` 把代码段终点卡在 0xE000，短一字节就会让越界用例放行。若仍见此框，先确认 `build/matumc.exe` 是改动后重建的产物 |
 | `tests/rom8086` / `tests/x64_os` 里 Bochs 一启动就退、端口 0xE9 无任何输出：输出含 `port_e9_hack directive: wrong # args`（macOS Homebrew Bochs 2.7；给 `all_rings=1` 时解析报错后 SIGSEGV 退出），或配置通过却停在 `<bochs:N>` 提示符（调试器构建，`bochs --help` 列出 `-rc filename`） | 配置方言与构建形态随 Bochs 版本/构建而不同：2.7 只接受 `port_e9_hack: enabled=1`；调试器构建在 `-q -f <cfg>` 后不自动执行，不喂继续命令就因 stdin EOF 退出 | `tests/scripts/bochs_caps.py` 运行时探测方言与是否需要继续脚本（进程内缓存），两套件据此生成配置并按需追加 `-rc <file 含 c>`（`rom8086`/`x64_os`）。**不要**按版本号硬编码，也**不要**删掉 `port_e9_hack` 或跳过用例（TC-0191） |
+| Windows 跑测试时 Bochs 弹标题 `PANIC`（或 `WARNING`）的模态框，套件白等 8 秒后超时（BUG-089） | Windows 版 Bochs 3.1 的 `ask`/`fatal`/`warn` 日志动作都会弹 MessageBox（`fatal` 也会弹 `PANIC` 框阻塞），`CREATE_NO_WINDOW`/`SW_HIDE` 管不到；探测用不存在的 ROM 触发 panic 时每次必弹（BUG-085 只把默认 `ask` 改成 `fatal`，未解决） | 统一使用 `tests/scripts/bochs_caps.py` 的 `SAFE_LOG_LINES`（`panic/error: report`、`warn/info/debug: ignore`），禁用 `action=fatal/ask/warn`；探测改为候选行后放非法指令让配置解析期退出，不引用 ROM；`rom8086/bochs_guard` 守住约定。若仍见弹框，先确认跑的是更新后的测试脚本 |
 | POSIX 宿主上 `MATUM_GIT` 指向不存在的路径，报错是 `git command failed` 而不是 `git is not available` | POSIX `platform_run_capture()` 曾把子进程 `execvp` 失败折叠为 `_exit(127)`；`src/fetch.c` 的 `git_err()` 只在 `rc < 0` 时判「工具不可用」 | 已修（TC-0191）：两 POSIX 平台层用 `FD_CLOEXEC` 错误管道上报 exec 失败并返回 `-1`。若复现，先确认跑的是改动后重建的 `matumc`（`python3 tools/build.py`） |
 | 非 Windows 宿主上 `tests/x64_os` 构建第 5 步 `tatum-link` 失败（报 `LK013 cannot mix COFF, ELF, Mach-O` 或 PE 引导器无法加载） | `tests/x64_os/kernel/isr.asm` 固定以 `tatum --syntax=nasm -f win64` 汇编出 COFF64；而 `matumc --target=x64-freestanding` 在 macOS/Linux 宿主默认产出 Mach-O/ELF64（SysV ABI）。引导器按 PE64 头映射节并以 Win64 约定调用 `kernel_main` | 已修（TC-0192）：x64_os 在 `object_format != coff64` 的宿主上编译内核时追加 `--object-format=win64`，产出 COFF64 + Win64 ABI；引导器与内核源码不变。手工复现用此参数，不要改引导器去解析 Mach-O |
 | macOS Homebrew Bochs 启动 `tests/x64_os` 找不到 BIOS/VGA ROM（`romimage`/`vgaromimage` 文件不存在） | Homebrew 把 ROM 装在 `<prefix>/share/bochs`（如 `/usr/local/share/bochs`），不在 `bin/bochs` 同目录；Windows 安装包则与 `bochs.exe` 同目录 | 已修（TC-0192）：`tests/scripts/bochs_caps.py` 的 `get_bochs_rom_dir(bochs)` 依次探测 `dirname(bochs)`（Windows 首选不变）、`<prefix>/share/bochs`、`/usr/local/share/bochs`、`/opt/homebrew/share/bochs`，取首个含 `BIOS-bochs-latest` 的目录 |

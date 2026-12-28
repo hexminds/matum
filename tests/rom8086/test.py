@@ -149,6 +149,31 @@ def find_compiler():
 
 # ---------------------------------------------------------------- 执行 ROM
 
+def build_bochsrc_lines(image, log, caps):
+    """生成 ROM 运行配置行。
+
+    注意：romimage 不能写 address=。Bochs 3.1 里 load_BIOS 按
+    `romaddress & BIOS_MASK` 往 4MB 缓冲写，而读路径用
+    `BIOS_MAP_LAST128K` 把 0xE0000-0xFFFFF 映到 0x3EB000 起的最后 128K；
+    一旦显式给 address=0xE0000/0xF0000，两者错位，ROM 在客户机里根本不可见。
+    port_e9_hack 方言按运行时探测取（Bochs 2.7 不接受 all_rings，TC-0191）。
+    日志动作统一取 bochs_caps.SAFE_LOG_LINES（Windows 上 ask/fatal/warn 都会弹框，BUG-089）。
+    """
+    lines = list(bochs_caps.SAFE_LOG_LINES) + [
+        "romimage: file=%s" % image,
+        "memory: guest=16, host=32",
+    ]
+    if caps["e9_line"]:
+        lines.append(caps["e9_line"])
+    lines += [
+        "display_library: nogui",
+        "log: %s" % log,
+        "ata0-master: type=none",
+        "boot: disk",
+    ]
+    return lines
+
+
 def run_rom(bochs, image, workdir, tag, stop_on=None, stop_substring=False):
     """用 Bochs 跑一个 ROM，返回（过滤后的 stdout 文本）。
 
@@ -168,27 +193,7 @@ def run_rom(bochs, image, workdir, tag, stop_on=None, stop_substring=False):
     log = os.path.join(workdir, tag + ".bochs.log")
     caps = bochs_caps.get_bochs_caps(bochs)
 
-    # 注意：romimage 不能写 address=。Bochs 3.1 里 load_BIOS 按
-    # `romaddress & BIOS_MASK` 往 4MB 缓冲写，而读路径用
-    # `BIOS_MAP_LAST128K` 把 0xE0000-0xFFFFF 映到 0x3EB000 起的最后 128K；
-    # 一旦显式给 address=0xE0000/0xF0000，两者错位，ROM 在客户机里根本不可见。
-    # port_e9_hack 方言按运行时探测取（Bochs 2.7 不接受 all_rings，TC-0191）。
-    lines = [
-        "panic: action=fatal",
-        "error: action=report",
-        "info: action=ignore",
-        "debug: action=ignore",
-        "romimage: file=%s" % image,
-        "memory: guest=16, host=32",
-    ]
-    if caps["e9_line"]:
-        lines.append(caps["e9_line"])
-    lines += [
-        "display_library: nogui",
-        "log: %s" % log,
-        "ata0-master: type=none",
-        "boot: disk",
-    ]
+    lines = build_bochsrc_lines(image, log, caps)
     with open(cfg, "w", encoding="ascii", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 
@@ -516,6 +521,40 @@ def case_data_budget_boundary(report, compiler, nasm, bochs, workdir):
                       "matumc --target=8086-rom data_budget_boundary.mtm")
 
 
+def case_bochs_harness_guard(report, bochs):
+    """回归守卫（BUG-089）：配置不得用会弹模态框的日志动作，探测不得被 PANIC 框卡住。"""
+    unsafe_actions = ("action=fatal", "action=ask", "action=warn")
+    probe_cfg = bochs_caps.build_probe_bochsrc(bochs_caps.E9_CANDIDATES[0][1])
+    rom_cfg = "\n".join(build_bochsrc_lines(
+        "guard.bin", "guard.log", {"e9_line": bochs_caps.E9_CANDIDATES[0][1]}))
+    t0 = time.monotonic()
+    e9_line, dialect = bochs_caps._probe_e9_dialect(bochs)
+    dur = time.monotonic() - t0
+    problems = []
+    if any(a in probe_cfg for a in unsafe_actions):
+        problems.append("探测配置含不安全日志动作")
+    if any(a in rom_cfg for a in unsafe_actions):
+        problems.append("rom8086 配置含不安全日志动作")
+    if ("panic: action=report" not in bochs_caps.SAFE_LOG_LINES
+            or "error: action=report" not in bochs_caps.SAFE_LOG_LINES
+            or "warn: action=ignore" not in bochs_caps.SAFE_LOG_LINES):
+        problems.append("SAFE_LOG_LINES 缺 report/ignore 条目")
+    if "romimage:" in probe_cfg:
+        problems.append("探测配置仍引用 ROM（会触发 ROM panic）")
+    if "matum_bochs_probe_stop" not in probe_cfg:
+        problems.append("探测配置缺解析期快速退出哨兵")
+    if e9_line is None:
+        problems.append("探测未得到 port_e9_hack 方言")
+    if dur >= 3.0:
+        problems.append("探测耗时 %.1fs（疑似被弹窗阻塞超时）" % dur)
+    ok = not problems
+    expected = "仅 report/ignore 日志动作；探测无 ROM panic 且 <3s"
+    actual = "ok（%.3fs, %s）" % (dur, dialect) if ok else "；".join(problems)
+    return report.add("rom8086/bochs_guard", ok, expected, actual,
+                      "tests/scripts/bochs_caps.py + tests/rom8086/test.py",
+                      "python tests/rom8086/test.py")
+
+
 # ---------------------------------------------------------------- 入口
 
 def main():
@@ -582,6 +621,7 @@ def main():
         ("reject_local_address", lambda r, d: case_reject(r, compiler, nasm, d, "reject_local_address.mtm", "reject_local_address", "reject_local_address.mtm:5: error: taking the address of a local variable is not supported on target 8086-rom")),
         ("reject_data_budget", lambda r, d: case_reject(r, compiler, nasm, d, "reject_data_budget.mtm", "reject_data_budget", "error: data segment budget exceeded")),
         ("data_budget_boundary", lambda r, d: case_data_budget_boundary(r, compiler, nasm, bochs, d)),
+        ("bochs_guard", lambda r, d: case_bochs_harness_guard(r, bochs)),
     ]
 
     try:

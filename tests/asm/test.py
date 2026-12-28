@@ -1,4 +1,5 @@
 """tests/asm/test.py — migrated from tests/asm/test.ps1 (TC-0181)."""
+import os
 import sys
 import uuid
 from pathlib import Path
@@ -74,11 +75,13 @@ def _check_direct_rel_imm(res: dict) -> None:
         text = asm_file.read_text(encoding="utf-8", errors="replace")
     tr.remove_path_safe(asm_file)
     body = tr.asm_func_body(text, "main").lower()
+    is_l2 = os.path.basename(comp).lower().startswith("l2_stage")
     if tr.get_host_caps()["asm_syntax"] == "masm":
-        expects = ["add dword ptr [matum_g_value], 1"]
+        # C11 全局符号带 matum_g_ 前缀；L2 转换器直接输出原符号名（TC-0206 / BUG-086）。
+        expects = ["add dword ptr [value], 1"] if is_l2 else ["add dword ptr [matum_g_value], 1"]
     else:
         # C11 显式渲染 `[rel sym]`；L2 转换器保留 Tatum 默认 RIP 相对的 `[sym]`。
-        expects = ["add dword [rel value], 1", "add dword [value], 1"]
+        expects = ["add dword [value], 1"] if is_l2 else ["add dword [rel value], 1"]
     found = any(needle in body for needle in expects)
     has_r11 = ("push r11" in body) or ("lea r11" in body)
     ok = (rc == 0) and found and (not has_r11)

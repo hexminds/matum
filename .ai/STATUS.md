@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 204 (Confirmed 21, Done 159, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 148 (latest: [SESSION-20261228-16](sessions/SESSION-20261228-16.md))
+- **Task cards**: 207 (Confirmed 21, Done 162, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 149 (latest: [SESSION-20261228-17](sessions/SESSION-20261228-17.md))
 - **ADRs**: 54
-- **Open bugs**: 2 (BUG-077, BUG-084)
+- **Open bugs**: 3 (BUG-077, BUG-087, BUG-088)
 
 ## Active Task Cards
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0207](task-cards/TC-0207-bug089-bochs-modal-popups.md) | Done | L1 | 2026-12-28 | Eliminate Windows Bochs modal dialog popups in capability probe and test configs (BUG-089) |
+| [TC-0206](task-cards/TC-0206-asm-direct-rel-imm-l2-masm-expect.md) | Done | L1 | 2026-12-28 | Fix asm/inline_asm_direct_rel_imm Windows L2 MASM expectation (BUG-086) |
+| [TC-0205](task-cards/TC-0205-bug084-l2-cast-conversion.md) | Done | L2 | 2026-12-28 | Fix L2 explicit cast width normalization (BUG-084 Windows compiler_pkg self-build regression) |
 | [TC-0204](task-cards/TC-0204-remove-pc32-workarounds-and-bug080-guard.md) | Done | L2 | 2026-12-28 | 移除 tatum PC32 addend 修复后的 r11 规避并补 BUG-080 回归守卫（RISK-30 关闭） |
 | [TC-0203](task-cards/TC-0203-auto-status-board.md) | Done | L1 | 2026-12-28 | Replace manual status.md closeout with auto-generated .ai/STATUS.md |
-| [TC-0202](task-cards/TC-0202-verify-gates-only-and-stamp-cache.md) | Done | L1 | 2026-12-28 | Eliminate redundant full test runs via --gates-only and .verify_stamp.json cache |
-| [TC-0201](task-cards/TC-0201-bug083-l2-remaining-15-cases.md) | Done | L2 | 2026-12-28 | BUG-083 余 15 条 L2 宿主缺口清零（ABI 节区/诊断、内联汇编、env 垫片、freestanding 与夹具识别） |
-| [TC-0200](task-cards/TC-0200-bug083-l2-darwin-host-shims-and-paths.md) | Done | L2 | 2026-12-28 | BUG-083 第一类 L2 宿主缺口清零（Darwin 目录枚举/文件复制/进程管道垫片与宿主工具链路径） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-28 | [SESSION-20261228-17](sessions/SESSION-20261228-17.md) |  |
 | 2026-12-28 | [SESSION-20261228-16](sessions/SESSION-20261228-16.md) |  |
 | 2026-12-28 | [SESSION-20261228-15](sessions/SESSION-20261228-15.md) |  |
 | 2026-12-28 | [SESSION-20261228-14](sessions/SESSION-20261228-14.md) |  |
 | 2026-12-28 | [SESSION-20261228-13](sessions/SESSION-20261228-13.md) | 会话 2026-12-28-13：TC-0201 BUG-083 余 15 条 L2 宿主缺口清零 |
-| 2026-12-28 | [SESSION-20261228-12](sessions/SESSION-20261228-12.md) | 会话 2026-12-28-12：BUG-083 第一类 L2 宿主缺口清零（TC-0200） |

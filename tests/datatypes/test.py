@@ -26,6 +26,11 @@ TEST_CASES = [{'ExpectOutput': '1\n0\n2\n1\n1\n1',
   'Name': 'datatypes/test_integer_cast',
   'File': 'tests/datatypes/integer/test_integer_cast.mtm',
   'Type': 'run'},
+ {'ExpectOutput': '-1\n1\n-2147483648\n4294967295\n-1\n-2\n255\n-1\n4294967295\n-2\n'
+                  '-7\n-5\n65531\n5\n4294967295\n44\n-1\n4294967295\n-56',
+  'Name': 'datatypes/test_cast_widths',
+  'File': 'tests/datatypes/integer/test_cast_widths.mtm',
+  'Type': 'run'},
  {'ExpectOutput': '1\n'
                   '2000000000\n'
                   '1000000000\n'

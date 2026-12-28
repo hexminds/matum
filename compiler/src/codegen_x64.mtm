@@ -6645,6 +6645,45 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             elseif (cast_dst == TY_U16()) { ab_str(ab, "    movzx rax, ax\n"); }
             elseif (cast_dst == TY_I32()) { ab_str(ab, "    movsxd rax, eax\n"); }
             elseif (cast_dst == TY_U32()) { ab_str(ab, "    mov eax, eax\n"); }
+            return;
+        }
+        /* BUG-084 / TC-0205：显式 cast 需按目标类型归一化 rax（对齐 C11
+         * emit_integer_cast_conversion / emit_float_to_integer_cast），否则
+         * u32→i32 等转换保留源宽度扩展，宿主探测等场景误判。
+         * 整数字面量已由 emit_expr 装入完整 64 位 rax（expr_type_tag 对其默认
+         * 报 TY_I32），不得再按 TY_I32 截断/符号扩展。 */
+        let cast_src_lit: i32 = enum_arg_is_int_lit(cg, np.a);
+        if (cast_src == TY_F32() || cast_src == TY_F64()) {
+            if (cast_src == TY_F64()) { ab_str(ab, "    cvttsd2si rax, xmm0\n"); }
+            else { ab_str(ab, "    cvttss2si rax, xmm0\n"); }
+            if (cast_dst == TY_I8() || cast_dst == TY_CHAR()) { ab_str(ab, "    movsx rax, al\n"); }
+            elseif (cast_dst == TY_U8() || cast_dst == TY_BOOL()) { ab_str(ab, "    movzx eax, al\n"); }
+            elseif (cast_dst == TY_I16()) { ab_str(ab, "    movsx rax, ax\n"); }
+            elseif (cast_dst == TY_U16()) { ab_str(ab, "    movzx eax, ax\n"); }
+            elseif (cast_dst == TY_I32()) { ab_str(ab, "    movsxd rax, eax\n"); }
+            elseif (cast_dst == TY_U32()) { ab_str(ab, "    mov eax, eax\n"); }
+            return;
+        }
+        if (cast_dst == TY_PTR() || cast_dst == TY_FN()) {
+            if (cast_src_lit == 0) {
+                if (cast_src == TY_I8() || cast_src == TY_CHAR()) { ab_str(ab, "    movsx rax, al\n"); }
+                elseif (cast_src == TY_I16()) { ab_str(ab, "    movsx rax, ax\n"); }
+                elseif (cast_src == TY_I32()) { ab_str(ab, "    movsxd rax, eax\n"); }
+            }
+            return;
+        }
+        if (ty_is_integer(cast_dst) != 0 || cast_dst == TY_BOOL() || cast_dst == TY_CHAR()) {
+            if (cast_dst == TY_I8() || cast_dst == TY_CHAR()) { ab_str(ab, "    movsx rax, al\n"); }
+            elseif (cast_dst == TY_U8() || cast_dst == TY_BOOL()) { ab_str(ab, "    movzx eax, al\n"); }
+            elseif (cast_dst == TY_I16()) { ab_str(ab, "    movsx rax, ax\n"); }
+            elseif (cast_dst == TY_U16()) { ab_str(ab, "    movzx eax, ax\n"); }
+            elseif (cast_dst == TY_I32()) { ab_str(ab, "    movsxd rax, eax\n"); }
+            elseif (cast_dst == TY_U32()) { ab_str(ab, "    mov eax, eax\n"); }
+            elseif (cast_src_lit == 0) {
+                if (cast_src == TY_I8() || cast_src == TY_CHAR()) { ab_str(ab, "    movsx rax, al\n"); }
+                elseif (cast_src == TY_I16()) { ab_str(ab, "    movsx rax, ax\n"); }
+                elseif (cast_src == TY_I32()) { ab_str(ab, "    movsxd rax, eax\n"); }
+            }
         }
         return;
     }

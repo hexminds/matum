@@ -1413,9 +1413,39 @@
 ### BUG-084 Windows 基线 `compiler_pkg/self_compile_fixed_point` 与 `compiler_pkg/manifest_self_build` 失败
 
 - **发现时间**：2026-12-28T20:44:00+08:00（TC-0202 在 Windows 跑 `python tools/verify.py` 全量 813 例得 811 PASS / 2 FAIL）
-- **位置**：`tests/compiler_pkg/test.py`（`self_compile_fixed_point`、`manifest_self_build`）
+- **位置**：`tests/compiler_pkg/test.py`（`self_compile_fixed_point`、`manifest_self_build`）；根因在 `compiler/src/codegen_x64.mtm` 的 `emit_expr` `AST_CAST` 分支
+- **现象**：Windows 上 L2 自编译 Stage2 运行 `compiler_pkg/self_compile_fixed_point` 时以 `system: error[LK019]: cannot find dynamic library` 失败；`manifest_self_build` 同。探针对比 C11 与 L2：`cast(i32, u32)`、`cast(u32, i32)`、`cast(i32, u64)`、`cast(u32, i64)`、`cast(i32, f64)`、`cast(u16, i32)` 等均与 C11 不一致（L2 保留源宽度扩展或不转换）。
+- **根因**：L2 前端 `AST_CAST` 分支只处理 128 位转换，普通 `cast(T, x)` 不按目标类型归一化 `rax`。`compiler/src/main.mtm` 的 `host_is_darwin()` 使用 `cast(i32, GetFileAttributesA(...)) != -1`，L2 自编译产物把 `0xFFFFFFFF` 零扩展成 `4294967295`，误判为 macOS 宿主并走 `-l system` 链接。
+- **修复**：`compiler/src/codegen_x64.mtm` 的 `AST_CAST` 分支补齐整数/浮点转换（对齐 C11 `emit_integer_cast_conversion` / `emit_float_to_integer_cast`），并跳过整数字面量源的 64 位符号扩展（`enum_arg_is_int_lit`，字面量已由 `emit_expr` 装入完整 64 位 `rax`，避免截断 `cast(u64, 9223372036854775807)` 等）；新增 `tests/datatypes/integer/test_cast_widths.mtm`（19 行输出，C11/L2 逐项一致）。
+- **状态**：`Fixed`（2026-12-28，TC-0205；`compiler_pkg` 22/22 PASS；T3 819/819 PASS；L2 固定点 `D9E5D19837310FD67661C93A9782DA66B3BBE6F967432E2560EC2632701D1CF7`）
+- **关联**：`TC-0205`、`TC-0202`、`TC-0196`、`TC-0194`、`tests/datatypes/integer/test_cast_widths.mtm`
+
+### BUG-086 `asm/inline_asm_direct_rel_imm` 在 Windows + L2 下期望形态写成 C11 的 `[matum_g_value]`
+
+- **发现时间**：2026-12-28（TC-0205 在 Windows 跑 L2 全量复验：624 PASS / 1 FAIL）
+- **位置**：`tests/asm/test.py` 的 `_check_direct_rel_imm`
+- **现象**：Windows 上 L2 编译器 `-S` 输出 `add dword ptr [value], 1`（L2 转换器直接输出原符号名），测试在 MASM 方言下固定期望 C11 形态 `add dword ptr [matum_g_value], 1`，导致 L2 全量唯一失败。
+- **修复**：`_check_direct_rel_imm` 按编译器名 `l2_stage*` 区分前端：MASM 下 L2 期望 `add dword ptr [value], 1`、C11 保持 `add dword ptr [matum_g_value], 1`；Tatum 方言下 L2 期望 `add dword [value], 1`、C11 保持 `add dword [rel value], 1`（TC-0206）。
+- **状态**：`Fixed`（2026-12-28，TC-0206；`asm` 双前端各 13/13 PASS）
+- **关联**：`TC-0206`、`TC-0204`、`tests/asm/test.py`
+
+### BUG-087 C11 的 `print(i32)` 打印 `i32` 最小值 `-2147483648` 输出 `-8`
+
+- **发现时间**：2026-12-28（TC-0205 对比双前端 `cast` 探针时实测）
+- **位置**：C11 前端 `print` 重载 / prelude 的 `print_int` 路径（`matum_fn_print__ov0` → `matum_fn_print_int`）
+- **现象**：`let x: i32 = cast(i32, 2147483648u32); print(x);` C11 输出 `-8`（`x == -2147483648` 为 `1`，`cast(i64, x)` 输出 `-2147483648`）；L2 输出 `-2147483648`。`print(-2147483648)` 字面量路径正常。
+- **判定**：C11 打印路径对 `INT_MIN` 的 `neg` 溢出/循环条件缺陷，与 `cast` 语义无关；本卡不扩大范围，登记待修。
 - **状态**：`Open`
-- **关联**：`TC-0202`、`TC-0196`、`TC-0194`
+- **关联**：`TC-0205`、`tests/datatypes/integer/test_cast_widths.mtm`
+
+### BUG-088 L2 前端接受 `cast(f64, int)`，C11 前端报 `cast target must be a pointer, function, or integer type`
+
+- **发现时间**：2026-12-28（TC-0205 对比双前端 `cast` 探针时实测）
+- **位置**：L2 前端 `compiler/src/codegen_x64.mtm` / 解析与类型检查路径；C11 侧 `src/ast.c` / `src/ir/irgen.c`
+- **现象**：`let f: f64 = cast(f64, x);`（`x: i32`）C11 以 exit 1 报上述诊断；L2 无诊断并生成产物（数值按未转换的整数位模式解释）。
+- **判定**：双前端诊断一致性缺口；本卡只对齐已允许的 `cast` 转换语义，不扩大诊断范围，登记待修。
+- **状态**：`Open`
+- **关联**：`TC-0205`、`compiler/src/codegen_x64.mtm`
 
 ### BUG-085 Windows 上 `tests/scripts/bochs_caps.py` 与 `tests/rom8086/test.py` 缺少隐藏窗口与 `panic: action=fatal`，导致弹窗/卡死系统
 
@@ -1423,14 +1453,26 @@
 - **位置**：`tests/scripts/bochs_caps.py`、`tests/rom8086/test.py`
 - **修复**：`bochs_caps.py` 新增 `_no_window_kwargs()`（`CREATE_NO_WINDOW + SW_HIDE`）；`probe.bochsrc` 与 `rom8086/test.py` 顶部补齐 `panic: action=fatal`、`error: action=report`、`info: action=ignore`、`debug: action=ignore`。
 - **状态**：`Fixed`（2026-12-28，`rom8086` 16/16 + `x64_os` 16/16 = 32/32 PASS in 8.4s）
+- **补充（2026-12-28）**：Windows 上 `panic: action=fatal` 仍会弹标题 `PANIC` 的模态框并阻塞，探测每次白等 8 秒；本条修复不完整，真正根因与修复见 BUG-089。
 - **关联**：`TC-0191`、`tests/scripts/bochs_caps.py`、`tests/rom8086/test.py`
+
+### BUG-089 Windows 上 Bochs 能力探测仍弹 `PANIC` 模态框并阻塞 8 秒（BUG-085 修复不完整）
+
+- **发现时间**：2026-12-28T22:40:00+08:00（用户再次反馈「bochs 反复弹窗」）
+- **位置**：`tests/scripts/bochs_caps.py` 的 `_probe_e9_dialect`、`tests/rom8086/test.py`、`tests/x64_os/test.py` 的 bochsrc 日志动作
+- **现象**：运行 `python tools/test.py -c rom8086,x64_os` 时窗口监控抓到 2 个新可见 `bochs.exe` 窗口（class `#32770`，标题 `PANIC`，分别在 +2.09s/+2.19s）；套件仍 32/32 PASS，但耗时 10.1s（每个探测被弹窗阻塞到 8 秒超时）。手工用 `panic: action=fatal` + 不存在 romimage 的探测配置复现：Bochs 弹出 PANIC 框并阻塞；`panic: action=report` 不弹框；`panic: action=ignore` 不被支持（rc=1）。
+- **根因**：Windows 版 Bochs 3.1 的 `ask`/`fatal`/`warn` 三种日志动作都会弹模态对话框（`CREATE_NO_WINDOW`/`SW_HIDE` 管不到 MessageBox）；探测配置故意用不存在的 ROM 触发 panic，`fatal` 仍弹框阻塞；另外三处 bochsrc 均未配置 `warn:`（默认 `warn` 动作即弹框），x64_os 的 `panic/error/info/debug` 还写在配置末尾，且 `mbr.asm`/`loader.asm` 的 `.halt` 保留 `cli; hlt`（BUG-018 同类隐患）。
+- **修法**：`bochs_caps.py` 新增 `SAFE_LOG_LINES`（`panic/error: report`，`warn/info/debug: ignore`）与 `build_probe_bochsrc()`：探测不再引用 ROM，改为在候选 `port_e9_hack` 行后放非法指令让配置解析期报错退出（实测 rc=1、0.06s、无窗口）；rom8086/x64_os 统一复用 `SAFE_LOG_LINES`；`mbr.asm`/`loader.asm` 的 `hlt` 用等长 `nop` 替换；`rom8086/test.py` 新增 `rom8086/bochs_guard` 回归守卫（断言无 `action=fatal/ask/warn`、探测无 romimage、探测耗时 <3s）。
+- **验证**：`bochs_caps.get_bochs_caps` 0.062s、无新窗口；`python tools/test.py -c rom8086,x64_os` → `rom8086` 17/17、`x64_os` 16/16、合计 33/33 PASS，Wall 1.9s（改前 10.1s），窗口监控无 Bochs 弹窗；`python tools/verify.py` → 47 套件 **820 PASS / 0 FAIL**，`VERIFY OK`。
+- **状态**：`Fixed`（2026-12-28，TC-0207）
+- **关联**：`TC-0207`、`BUG-085`、`BUG-017`、`BUG-018`、`tests/scripts/bochs_caps.py`、`tests/rom8086/test.py`、`tests/x64_os/test.py`
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-084、BUG-077 |
-| `Fixed` | BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-077、BUG-087、BUG-088 |
+| `Fixed` | BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
