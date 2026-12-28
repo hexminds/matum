@@ -1,0 +1,6 @@
+import "smoke_lib.mtm";
+
+function main(): int {
+    println(smoke_lib::smoke_value());
+    return 0;
+}

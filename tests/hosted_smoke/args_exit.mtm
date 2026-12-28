@@ -1,0 +1,18 @@
+import "sys";
+
+function main(): int {
+    let n: i32 = 0;
+    let arg1: char[128];
+    let len: i32 = -1;
+    unsafe {
+        n = sys::sys_argc();
+        len = sys::sys_argv(1, arg1, 128);
+    }
+    println(n);
+    if (len > 0) {
+        println("smoke-arg");
+    } else {
+        println("no-arg");
+    }
+    return 7;
+}

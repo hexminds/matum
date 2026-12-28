@@ -1,0 +1,164 @@
+"""Hosted executable smoke suite (MAC-12 / TC-0197).
+
+Validates that the compiler produces a host-native executable header (Mach-O 64,
+PE32+, or ELF64 per format specification) and that the produced executable
+really runs with the expected stdout and exit code. Every host runs every case;
+no skip or platform-specific assertion weakening is used.
+"""
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import time
+import uuid
+
+root = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(root / "tests" / "scripts"))
+import test_runner as tr  # noqa: E402
+
+SUITE_DIR = Path(__file__).resolve().parent
+CAPS = tr.get_host_caps()
+COMPILER = tr.resolve_compiler(os.environ.get("MATUM_COMPILER", ""), root)
+EXE_EXT = CAPS["exe_ext"]
+TMP_BASE = root / "tests" / "_test_tmp" / "hosted_smoke"
+TMP_BASE.mkdir(parents=True, exist_ok=True)
+
+results = []
+passed = 0
+failed = 0
+
+
+def record(name, ctype, expected, actual, ok, dur, src, cmd, out=""):
+    global passed, failed
+    if ok:
+        passed += 1
+        print(f"  [PASS] {name}")
+    else:
+        failed += 1
+        print(f"  [FAIL] {name}: expected {expected}, got {actual}")
+    results.append({
+        "Name": name,
+        "Type": ctype,
+        "Expected": expected,
+        "Actual": actual,
+        "Status": "PASS" if ok else "FAIL",
+        "Duration": round(dur, 3),
+        "Source": src,
+        "CompileCommand": cmd,
+        "RunCommand": "",
+        "Input": "",
+        "CompileOutput": out,
+        "Tokens": "",
+        "Ast": "",
+        "Ir": "",
+        "Ssa": "",
+    })
+
+
+def check_executable_header(exe_path: Path, fmt: str) -> tuple[bool, str]:
+    """Check the executable header against published binary format specs."""
+    data = exe_path.read_bytes()
+    if fmt == "macho64":
+        if len(data) < 32:
+            return False, f"macho64: too short ({len(data)} bytes)"
+        magic, cputype, _cpusub, filetype = struct.unpack_from("<IIII", data, 0)
+        ok = (magic == 0xfeedfacf and cputype == 0x01000007 and filetype == 2)
+        return ok, (f"macho64: magic=0x{magic:08x} cputype=0x{cputype:08x} "
+                    f"filetype={filetype} (expect 0xfeedfacf / 0x01000007 / 2)")
+    if fmt == "coff64":
+        if len(data) < 0x40 or data[:2] != b"MZ":
+            return False, "coff64: missing MZ DOS stub"
+        pe_off = struct.unpack_from("<I", data, 0x3c)[0]
+        if pe_off + 6 > len(data) or data[pe_off:pe_off + 4] != b"PE\0\0":
+            return False, f"coff64: missing PE signature at 0x{pe_off:x}"
+        machine = struct.unpack_from("<H", data, pe_off + 4)[0]
+        ok = (machine == 0x8664)
+        return ok, f"coff64: PE32+ Machine=0x{machine:04x} (expect 0x8664)"
+    if fmt == "elf64":
+        if len(data) < 64 or data[:4] != b"\x7fELF":
+            return False, "elf64: missing ELF magic"
+        ei_class, ei_data = data[4], data[5]
+        e_type, e_machine = struct.unpack_from("<HH", data, 16)
+        ok = (ei_class == 2 and ei_data == 1 and e_type == 2 and e_machine == 62)
+        return ok, (f"elf64: class={ei_class} data={ei_data} type={e_type} "
+                    f"machine={e_machine} (expect 2 / 1 / 2 / 62)")
+    return False, f"unsupported object_format '{fmt}'"
+
+
+def compile_and_run(name, src_name, expect_out, expect_exit, run_args=None,
+                    verify_header=False, expect_header=""):
+    src_path = SUITE_DIR / src_name
+    tag = uuid.uuid4().hex[:10]
+    exe_path = TMP_BASE / f"smoke_{tag}{EXE_EXT}"
+    compile_cmd = [COMPILER, "-o", str(exe_path), str(src_path)]
+    t0 = time.time()
+    try:
+        p = subprocess.run(compile_cmd, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        compile_out = ((p.stdout or "") + (p.stderr or "")).strip()
+        if p.returncode != 0 or not exe_path.is_file():
+            record(name, "run", expect_out,
+                   f"compile failed (exit={p.returncode}): {compile_out}",
+                   False, time.time() - t0, src_name,
+                   " ".join(compile_cmd), compile_out)
+            return
+        header_desc = ""
+        if verify_header:
+            hdr_ok, header_desc = check_executable_header(exe_path, CAPS["object_format"])
+            if not hdr_ok:
+                record(name, "run",
+                       f"header {expect_header}, stdout={expect_out!r}, exit={expect_exit}",
+                       f"header {header_desc}", False, time.time() - t0,
+                       src_name, " ".join(compile_cmd), compile_out)
+                return
+        r = subprocess.run([str(exe_path.resolve()), *(run_args or [])],
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        actual_out = ((r.stdout or "") + (r.stderr or "")).replace("\r\n", "\n").strip()
+        expected_desc = (f"header {expect_header}, stdout={expect_out!r}, exit={expect_exit}"
+                         if verify_header else f"stdout={expect_out!r}, exit={expect_exit}")
+        actual_desc = (f"header {header_desc}, stdout={actual_out!r}, exit={r.returncode}"
+                       if verify_header else f"stdout={actual_out!r}, exit={r.returncode}")
+        ok = (actual_out == expect_out and r.returncode == expect_exit)
+        record(name, "run", expected_desc, actual_desc, ok,
+               time.time() - t0, src_name, " ".join(compile_cmd), compile_out)
+    finally:
+        tr.remove_path_safe(exe_path)
+
+
+print("\n--- Hosted Smoke (MAC-12) ---")
+
+compile_and_run(
+    "hosted_smoke/hello_executable_header_and_run",
+    "hello.mtm",
+    "Hello, World!",
+    0,
+    verify_header=True,
+    expect_header="Mach-O 64 MH_EXECUTE x86_64 / PE32+ 0x8664 / ELF64 EM_X86_64 ET_EXEC",
+)
+
+compile_and_run(
+    "hosted_smoke/argv_and_exit_code",
+    "args_exit.mtm",
+    "2\nsmoke-arg",
+    7,
+    run_args=["smoke-arg"],
+)
+
+compile_and_run(
+    "hosted_smoke/multifile_run",
+    "mod_main.mtm",
+    "42",
+    0,
+)
+
+payload = {
+    "Passed": passed,
+    "Failed": failed,
+    "Total": passed + failed,
+    "Results": results,
+}
+print("MATUM_TEST_JSON:" + json.dumps(payload, ensure_ascii=False))
+sys.exit(0 if failed == 0 else 1)

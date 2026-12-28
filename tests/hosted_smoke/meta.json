@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "宿主冒烟",
+    "description": "校验宿主原生可执行文件头，并真实运行验证 stdout 与退出码"
+  },
+  "en": {
+    "name": "Hosted Smoke",
+    "description": "Validate host-native executable headers and verify stdout/exit codes by real execution"
+  },
+  "order": 72
+}
