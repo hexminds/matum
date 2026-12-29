@@ -10,13 +10,7 @@ use compiler::ast;
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
-extern function GetStdHandle(nStdHandle: i32): usize;
-extern function WriteFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: pointer(u32), lpOverlapped: pointer(byte)): i32;
 extern function GetFileAttributesA(lpFileName: pointer(byte)): u32;
-extern function GetEnvironmentVariableA(lpName: pointer(byte), lpBuffer: pointer(byte), nSize: u32): u32;
-extern function CreateFileA(lpFileName: pointer(byte), dwDesiredAccess: u32, dwShareMode: u32, lpSecurityAttributes: pointer(byte), dwCreationDisposition: u32, dwFlagsAndAttributes: u32, hTemplateFile: usize): usize;
-extern function ReadFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToRead: u32, lpNumberOfBytesRead: pointer(u32), lpOverlapped: pointer(byte)): i32;
-extern function CloseHandle(hObject: usize): i32;
 extern function DeleteFileA(lpFileName: pointer(byte)): i32;
 
 /* TC-0200 / BUG-083：Darwin 宿主下 nasm 直接调用，不经 cmd /c。 */
@@ -112,8 +106,15 @@ unsafe function b86_int(ab: pointer(RomAsmBuf), v: i32): void {
 
 unsafe function b86_write_fd(fd: i32, buf: pointer(byte), len: i32): void {
     if (buf == null || len <= 0) { return; }
-    let wr: u32 = cast(u32, 0);
-    let _ = WriteFile(GetStdHandle(fd), buf, cast(u32, len), address(wr), null);
+    let h: i64 = 0;
+    if (fd == -11) {
+        h = sys::std_handle(sys::StdStream::OUT);
+    } elseif (fd == -12) {
+        h = sys::std_handle(sys::StdStream::ERR);
+    } else {
+        return;
+    }
+    let _ = sys::write_file(h, buf, len);
 }
 
 unsafe function b86_write_lit(fd: i32, lit: String): void {
@@ -1585,14 +1586,16 @@ unsafe function b86_copy_cstr(dst: pointer(byte), pos: i32, cap: i32, s: pointer
 }
 
 unsafe function b86_getenv(name: String, out: pointer(byte), cap: i32): i32 {
-    let nb: char[64];
-    let _ = b86_copy_lit(address(nb[0]), 0, 64, name);
-    let r: u32 = GetEnvironmentVariableA(address(nb[0]), out, cast(u32, cap));
-    if (r == cast(u32, 0) || r >= cast(u32, cap)) {
+    if (out == null || cap <= 0) { return 0; }
+    dereference(out) = cast(byte, 0);
+    let r: Result(i64, sys::SysError) = sys::env_get(name, out, cap - 1);
+    let n: i32 = match r { Ok(v) => cast(i32, v), Err(e) => -1 };
+    if (n <= 0 || n >= cap) {
         dereference(out) = cast(byte, 0);
         return 0;
     }
-    return cast(i32, r);
+    dereference(out + n) = cast(byte, 0);
+    return n;
 }
 
 unsafe function b86_file_exists(path: pointer(byte)): i32 {
@@ -1634,19 +1637,18 @@ unsafe function b86_write_all(path: pointer(byte), data: pointer(byte), len: i32
 }
 
 unsafe function b86_read_bin(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
-    let h: usize = CreateFileA(path, cast(u32, 0x80000000), cast(u32, 1), null, cast(u32, 3), cast(u32, 0x80), cast(usize, 0));
-    if (h == cast(usize, -1)) { return null; }
+    let h: int = sys::sys_file_open_read(path);
+    if (h == -1) { return null; }
     let cap: i32 = 70000;
     let buf: pointer(byte) = malloc(cast(usize, cap));
-    if (buf == null) { let _ = CloseHandle(h); return null; }
+    if (buf == null) { let _ = sys::sys_file_close(h); return null; }
     let total: i32 = 0;
     while (total < cap) {
-        let nr: u32 = cast(u32, 0);
-        let ok: i32 = ReadFile(h, buf + total, cast(u32, cap - total), address(nr), null);
-        if (ok == 0 || nr == cast(u32, 0)) { break; }
-        total = total + cast(i32, nr);
+        let nr: i32 = sys::sys_file_read(h, buf + total, cap - total);
+        if (nr <= 0) { break; }
+        total = total + nr;
     }
-    let _ = CloseHandle(h);
+    let _ = sys::sys_file_close(h);
     dereference(out_len) = total;
     return buf;
 }
