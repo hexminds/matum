@@ -1,10 +1,10 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.16
+version: 0.17
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -215,7 +215,7 @@ python tools/verify.py --staged               # 只校验已暂存内容
 它是交付前的**唯一**判定标准（两段式收口：代码冻结后跑 **1 次** T3/T4，拿到实测数字写入 `status.md`/任务卡/`.ai/sessions/` 并刷新索引后，只要代码与测试零改动，只跑 `--gates-only` 或复用 `.verify_stamp.json` 的显式 `[SKIP]`，**禁止**重复跑全量测试）：
 
 ```
-check_docs.py → doc_version.py --check → gen_ai_index.py --check → check_context_budget.py → gen_docs_site.py --check → build + test [→ bootstrap]
+check_docs.py → doc_version.py --check → gen_ai_index.py --check → check_context_budget.py → gen_docs_site.py --check → format.py --check (changed src/*.{c,h}) → build + test [→ bootstrap]
 ```
 
 ### 8.5 工具脚本
@@ -229,6 +229,7 @@ check_docs.py → doc_version.py --check → gen_ai_index.py --check → check_c
 | `python tools/gen_ai_index.py [--check]` | 生成/校验 `.ai/sessions/INDEX.md`、`.ai/task-cards/INDEX.md` 与 `.ai/STATUS.md`（自动状态看板） |
 | `python tools/check_context_budget.py` | AI 启动与记录体积预算门禁 |
 | `python tools/gen_docs_site.py [--check]` | Markdown → `docs/site/`（不入库） |
+| `python tools/format.py [--check] [files]` | C11 源码 `.clang-format` 格式化/检查（改动 `src/**/*.{c,h}` 时收口前必跑） |
 | `python tools/notify.py --type <done\|attention\|fail>` | 提示音；`--dry-run` 只看不发 |
 
 ---
@@ -326,6 +327,7 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 
 逐项打勾，任何一项打不上就别说「完成」：
 
+- [ ] 改动过 `src/**/*.{c,h}` 时，已在终验前运行 `python tools/format.py <files>`（`tools/verify.py` 门禁已内置 `format.py --check`）
 - [ ] 代码冻结后已完成 1 次 `python tools/verify.py`（改动 L2 时加 `--bootstrap`）全绿（贴实际输出，不贴「预期」）；Handoff 补文档后已跑通 `python tools/verify.py --gates-only`（禁止因仅改文档重跑全量测试）
 - [ ] 新增/修改用例与需求编号一一对应
 - [ ] 受控文档已按 §9.1 升版，`doc_version.py --check` 通过

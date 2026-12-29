@@ -240,6 +240,19 @@ def main(argv: list[str] | None = None) -> int:
         if _run([sys.executable, str(TOOLS_DIR / "gen_docs_site.py"), "--check"], env) != 0:
             failed.append("docs_site")
 
+    c_changed = [
+        f
+        for f in changed
+        if f.replace("\\", "/").startswith("src/")
+        and f.endswith((".c", ".h"))
+        and (REPO_ROOT / f).is_file()
+    ]
+    if c_changed:
+        _step("C 源码格式检查 clang-format")
+        fmt_cmd = [sys.executable, str(TOOLS_DIR / "format.py"), "--check", *c_changed]
+        if _run(fmt_cmd, env) != 0:
+            failed.append("clang_format")
+
     if args.docs_only or args.gates_only:
         mode_tag = "docs-only" if args.docs_only else "gates-only"
         if not failed:
