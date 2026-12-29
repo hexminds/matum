@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 167 份：当前 167 份，归档 0 份。
+> 收录 168 份：当前 168 份，归档 0 份。
 
-### 2026-12（147 份）
+### 2026-12（148 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-29 | `SESSION-20261229-18` | 会话交接：TC-0229（解耦 BUG-113：cfg C11 基线不再耦合 sys_win.mtm） | [SESSION-20261229-18.md](SESSION-20261229-18.md) |
 | 2026-12-29 | `SESSION-20261229-17` | 会话交接：TC-0228（登记 T-24 低优先级待办并修复 BUG-112） | [SESSION-20261229-17.md](SESSION-20261229-17.md) |
 | 2026-12-29 | `SESSION-20261229-16` | 会话交接：TC-0227（ADR-0055 S2 收官：compiler/src Win32 extern 清零） | [SESSION-20261229-16.md](SESSION-20261229-16.md) |
 | 2026-12-29 | `SESSION-20261229-15` | 会话交接：TC-0226（std.sys 目录枚举原语与 Find* extern 清零） | [SESSION-20261229-15.md](SESSION-20261229-15.md) |

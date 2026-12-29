@@ -140,19 +140,35 @@ def main() -> int:
            rca == 0 and rcb == 0 and ba == bb and len(ba) > 0)
 
     # 6b. Baseline -S assembly SHA-256 (C11/L2).
-    # The programs contain no #[cfg]; output must stay byte-identical unless std.sys changes.
-    # TC-0223 / TC-0226 (ADR-0055): updated C11 hashes after adding primitives to sys_win.mtm
-    # (BUG-113; L2 hashes unchanged).
+    # The programs contain no #[cfg].
+    # BUG-113 / TC-0229: C11 emits implicitly imported sys_win.mtm helpers into the same .s file,
+    # so C11 hashes only the target user PROC..ENDP blocks (decoupling std.sys growth from cfg
+    # baselines). L2 keeps full-file SHA-256 unchanged.
     import hashlib
+    import re
+    def extract_user_procs(asm_path: Path, procs: tuple[str, ...]) -> bytes:
+        txt = asm_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+        parts: list[str] = []
+        for p in procs:
+            m = re.search(rf"^{re.escape(p)} PROC\b.*?^{re.escape(p)} ENDP\b", txt, re.M | re.S)
+            if not m:
+                return b""
+            parts.append(m.group(0))
+        return "\n".join(parts).encode("utf-8")
+
     base_hashes = {
-        False: {  # C11
-            "hw": "4155C504475AD885D10E0C752749FA29D992D3EC9978F87660E6E105020DDF54",
-            "multi": "9199DCF2867585BE4D3E38957976D18D9F948398162A48D72B47651A93A5EB2F",
+        False: {  # C11 (user PROC..ENDP blocks only)
+            "hw": "BC681A28A839358D5089C90B193E5606A2631D3F68BFB45CEB67CBA587FF5740",
+            "multi": "F1F6CB946B90DEFB763F30B9094F21A5BC7BBB84326624A03A738A46D50DCC98",
         },
-        True: {  # L2
+        True: {  # L2 (full file)
             "hw": "450D7BE8F582DCAC520B0C15FB2EA90A39C5DDDFED35D5930395648C5ACA7EA6",
             "multi": "5B4BDF16B47629489CE3BD0182B86E2296C03C8BF7E2A3D28A74584A992781E7",
         },
+    }
+    user_procs = {
+        "hw": ("main",),
+        "multi": ("matum_fn_noncfg_multi_helper__triple", "main"),
     }
     for tag, cmd_args, exp in (
         ("hw", [str(SUITE_DIR.parent / "basics" / "HelloWorld.mtm")], base_hashes[is_l2]["hw"]),
@@ -162,8 +178,11 @@ def main() -> int:
         asm_out = TMP / "out" / f"baseline_{tag}.s"
         cmd = [comp, *cmd_args, "-S", "-c", str(asm_out)]
         rc, out, err, to = tr.run_cmd(cmd, cwd=ROOT, timeout=180)
-        got = (hashlib.sha256(asm_out.read_bytes()).hexdigest().upper()
-               if rc == 0 and asm_out.is_file() else "MISSING")
+        if rc == 0 and asm_out.is_file():
+            payload = asm_out.read_bytes() if is_l2 else extract_user_procs(asm_out, user_procs[tag])
+            got = hashlib.sha256(payload).hexdigest().upper() if payload else "MISSING_PROC"
+        else:
+            got = "MISSING"
         record(f"noncfg_baseline_{tag}", "run", exp, got,
                rc == 0 and not to and got == exp, " ".join(cmd))
 

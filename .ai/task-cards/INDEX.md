@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 228 张：Confirmed 21、Done 183、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 229 张：Confirmed 21、Done 184、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（183）
+### Done（184）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -219,6 +219,7 @@
 | TC-0226 | 新增 std.sys 目录枚举原语并清空 main/pkg_verify/pkg_fetch 全部 Find* extern | L2 | 2026-12-29 | [TC-0226-sys-dir-enum-migration.md](TC-0226-sys-dir-enum-migration.md) |
 | TC-0227 | 清空 pkg_fetch.mtm 最后 9 个 Win32 extern（ADR-0055 S2 收官） | L2 | 2026-12-29 | [TC-0227-pkg-fetch-final-sys-migration.md](TC-0227-pkg-fetch-final-sys-migration.md) |
 | TC-0228 | 登记 T-24 低优先级超时待办并修复 BUG-112（fetch 夹具幂等清理） | L1 | 2026-12-29 | [TC-0228-roadmap-t24-and-fix-bug112.md](TC-0228-roadmap-t24-and-fix-bug112.md) |
+| TC-0229 | 解耦 BUG-113（tests/cfg/test.py C11 基线不再耦合隐式加载的 sys_win.mtm） | L1 | 2026-12-29 | [TC-0229-decouple-bug113-cfg-baseline.md](TC-0229-decouple-bug113-cfg-baseline.md) |
 
 ### Completed（2）
 

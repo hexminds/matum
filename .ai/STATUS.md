@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 228 (Confirmed 21, Done 183, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 167 (latest: [SESSION-20261229-17](sessions/SESSION-20261229-17.md))
+- **Task cards**: 229 (Confirmed 21, Done 184, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 168 (latest: [SESSION-20261229-18](sessions/SESSION-20261229-18.md))
 - **ADRs**: 56
-- **Open bugs**: 10 (BUG-087, BUG-088, BUG-093, BUG-097, BUG-099, BUG-102, BUG-106, BUG-107, BUG-108, BUG-113)
+- **Open bugs**: 9 (BUG-087, BUG-088, BUG-093, BUG-097, BUG-099, BUG-102, BUG-106, BUG-107, BUG-108)
 
 ## Active Task Cards
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0229](task-cards/TC-0229-decouple-bug113-cfg-baseline.md) | Done | L1 | 2026-12-29 | 解耦 BUG-113（tests/cfg/test.py C11 基线不再耦合隐式加载的 sys_win.mtm） |
 | [TC-0228](task-cards/TC-0228-roadmap-t24-and-fix-bug112.md) | Done | L1 | 2026-12-29 | 登记 T-24 低优先级超时待办并修复 BUG-112（fetch 夹具幂等清理） |
 | [TC-0227](task-cards/TC-0227-pkg-fetch-final-sys-migration.md) | Done | L2 | 2026-12-29 | 清空 pkg_fetch.mtm 最后 9 个 Win32 extern（ADR-0055 S2 收官） |
 | [TC-0226](task-cards/TC-0226-sys-dir-enum-migration.md) | Done | L2 | 2026-12-29 | 新增 std.sys 目录枚举原语并清空 main/pkg_verify/pkg_fetch 全部 Find* extern |
 | [TC-0225](task-cards/TC-0225-migrate-dir-env-rename-tick.md) | Done | L2 | 2026-12-29 | 迁移 main 与 pkg_fetch 的目录/环境变量/重命名/时钟原语至 std.sys |
-| [TC-0224](task-cards/TC-0224-migrate-path-kind-remove.md) | Done | L2 | 2026-12-29 | 迁移 pkg_verify/main/pkg_fetch 全部 GetFileAttributesA 与 DeleteFileA 至 std.sys |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-29 | [SESSION-20261229-18](sessions/SESSION-20261229-18.md) | 会话交接：TC-0229（解耦 BUG-113：cfg C11 基线不再耦合 sys_win.mtm） |
 | 2026-12-29 | [SESSION-20261229-17](sessions/SESSION-20261229-17.md) | 会话交接：TC-0228（登记 T-24 低优先级待办并修复 BUG-112） |
 | 2026-12-29 | [SESSION-20261229-16](sessions/SESSION-20261229-16.md) | 会话交接：TC-0227（ADR-0055 S2 收官：compiler/src Win32 extern 清零） |
 | 2026-12-29 | [SESSION-20261229-15](sessions/SESSION-20261229-15.md) | 会话交接：TC-0226（std.sys 目录枚举原语与 Find* extern 清零） |
 | 2026-12-29 | [SESSION-20261229-14](sessions/SESSION-20261229-14.md) | TC-0225 迁移 main 与 pkg_fetch 的目录/环境变量/重命名/时钟原语至 std.sys |
-| 2026-12-29 | [SESSION-20261229-13](sessions/SESSION-20261229-13.md) | TC-0224 清空 GetFileAttributesA 与 DeleteFileA |
