@@ -1691,13 +1691,23 @@
 - **状态**：`Fixed`（2026-12-29，TC-0217：根因是 `compiler/matum.toml` 共含 1,074 个函数定义，超出 `compiler/src/codegen_x64.mtm` 中 `StructReg.m_*` 硬编码上限 `512` 导致 `sys::write_file` 被静默丢弃、`mono_refresh_dep_sigs` 无法刷新其 `sret` 签名；将 `sr.m_*` 13 个数组与 2 处上限判断扩至 `2048` 后，`driver.asm` 正确传递 `sret` 指针，`python tools/verify.py --bootstrap` 全绿：C11 887/887、L2 693/693、固定点 `D8666D5611F8B9CC211C933ED6459D02DE5AFF80B3095D1E8F438C5931EE5CE6`）
 - **关联**：`TC-0215`、`TC-0216`、`TC-0217`、`BUG-109`、`BUG-110`
 
+### BUG-112 `tests/fetch/test.py` 的 `closure_dir` 未先清理残留目录，可能偶发 `fetch/closure_registry` 失败
+
+- **发现时间**：2026-12-29T08:20:00+08:00
+- **位置**：`tests/fetch/test.py:39-40`
+- **现象**：`TC-0220` 首次 `python tools/verify.py --bootstrap` 中 C11 为 886/887，仅 `fetch/closure_registry` 失败；紧接着单独重跑 `python tools/test.py -c fetch` 为 16/16，再次全量 `verify.py --bootstrap` 为 887/887。
+- **判定**：**测试夹具非幂等缺陷**。`tests/fetch/test.py` 中 `path_dir`（第 48-49 行）会先 `shutil.rmtree(path_dir)`，但 `closure_dir`（第 39-40 行）只做了 `mkdir(parents=True, exist_ok=True)`，若工作目录残留 `.matum/deps/` 缓存，则期望 `fetched=` 的 `fetch/closure_registry` 会命中 `cached=`。
+- **建议修法**：在 `tests/fetch/test.py:39` 创建 `closure_dir` 前补 `if closure_dir.exists(): shutil.rmtree(closure_dir)`。
+- **状态**：`Open`
+- **关联**：`TC-0220`、`tests/fetch/test.py`
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102、BUG-106、BUG-107、BUG-108 |
+| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102、BUG-106、BUG-107、BUG-108、BUG-112 |
 | `Fixed` | BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 219 张：Confirmed 21、Done 174、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 220 张：Confirmed 21、Done 175、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（174）
+### Done（175）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -210,6 +210,7 @@
 | TC-0217 | 扩容 L2 StructReg.m_* 表上限 512→2048，修复跨模块 payload-enum sret 丢失（BUG-111） | L2 | 2026-12-29 | [TC-0217-structreg-method-cap-2048.md](TC-0217-structreg-method-cap-2048.md) |
 | TC-0218 | L2 StructReg 定长表改为 realloc 动态倍增扩容并消除静默截断 | L2 | 2026-12-29 | [TC-0218-structreg-dynamic-growth.md](TC-0218-structreg-dynamic-growth.md) |
 | TC-0219 | 迁移 main.mtm 环境变量读取至 sys::env_get 并关闭 BUG-109 | L2 | 2026-12-29 | [TC-0219-main-env-get-migration.md](TC-0219-main-env-get-migration.md) |
+| TC-0220 | 迁移 pkg_meta.mtm 标准流写入至 std.sys（清空 Win32 extern） | L2 | 2026-12-29 | [TC-0220-pkg-meta-sys-stdio.md](TC-0220-pkg-meta-sys-stdio.md) |
 
 ### Completed（2）
 

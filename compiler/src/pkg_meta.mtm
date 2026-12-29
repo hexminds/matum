@@ -8,8 +8,6 @@ use compiler::tokens;
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
-extern function GetStdHandle(nStdHandle: i32): usize;
-extern function WriteFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToWrite: u32, lpNumberOfBytesWritten: pointer(u32), lpOverlapped: pointer(byte)): i32;
 
 // ============================================================
 // Low-level string, I/O and diagnostic helpers
@@ -17,9 +15,15 @@ extern function WriteFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesT
 
 unsafe function pm_write_fd(fd: i32, buf: pointer(byte), len: i32): void {
     if (buf == null || len <= 0) { return; }
-    let h: usize = GetStdHandle(fd);
-    let wr: u32 = 0;
-    let _ = WriteFile(h, buf, cast(u32, len), address(wr), null);
+    let h: i64 = 0;
+    if (fd == -11) {
+        h = sys::std_handle(sys::StdStream::OUT);
+    } elseif (fd == -12) {
+        h = sys::std_handle(sys::StdStream::ERR);
+    } else {
+        return;
+    }
+    let _ = sys::write_file(h, buf, len);
 }
 
 public unsafe function pm_write_lit(fd: i32, lit: String): void {
