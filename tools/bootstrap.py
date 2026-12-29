@@ -126,7 +126,8 @@ def _run_l2_windows(
         _fail(f"L2 binary fixed-point mismatch ({b2} != {b3})")
 
     print("\n============================================================")
-    print(" native L2 bootstrap OK (12 modules, binary fixed point)")
+    mod_count = manifest.read_text(encoding="utf-8").count("[[module]]") + 1
+    print(f" native L2 bootstrap OK ({mod_count} modules, binary fixed point)")
     print("============================================================")
     print("  l2_stage2.exe == l2_stage3.exe")
     print(f"  stage1: {s1}")

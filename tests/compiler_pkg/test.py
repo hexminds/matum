@@ -900,6 +900,7 @@ def main() -> int:
             str(root / "compiler" / "src" / "lexer.mtm"),
             str(root / "compiler" / "src" / "ast.mtm"),
             str(root / "compiler" / "src" / "parser.mtm"),
+            str(root / "compiler" / "src" / "sema_mem.mtm"),
             str(root / "compiler" / "src" / "codegen_x64.mtm"),
             str(root / "compiler" / "src" / "pkg_meta.mtm"),
             str(root / "compiler" / "src" / "pkg_verify.mtm"),

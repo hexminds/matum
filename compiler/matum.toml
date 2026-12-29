@@ -26,8 +26,13 @@ deps = ["diag", "tokens", "lexer", "ast"]
 sources = ["src/parser.mtm"]
 
 [[module]]
-name = "codegen_x64"
+name = "sema_mem"
 deps = ["diag", "tokens", "lexer", "ast"]
+sources = ["src/sema_mem.mtm"]
+
+[[module]]
+name = "codegen_x64"
+deps = ["diag", "tokens", "lexer", "ast", "sema_mem"]
 sources = ["src/codegen_x64.mtm"]
 
 [[module]]
@@ -52,5 +57,5 @@ sources = ["src/backend_8086.mtm"]
 
 [[module]]
 name = "driver"
-deps = ["diag", "tokens", "lexer", "ast", "parser", "codegen_x64", "pkg_meta", "pkg_verify", "pkg_fetch", "backend_8086"]
+deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "codegen_x64", "pkg_meta", "pkg_verify", "pkg_fetch", "backend_8086"]
 sources = ["src/main.mtm"]

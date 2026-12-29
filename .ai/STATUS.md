@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 262 (Confirmed 18, Done 218, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
-- **Sessions**: 201 (latest: [SESSION-20261230-21](sessions/SESSION-20261230-21.md))
+- **Task cards**: 263 (Confirmed 18, Done 219, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
+- **Sessions**: 202 (latest: [SESSION-20261230-22](sessions/SESSION-20261230-22.md))
 - **ADRs**: 59
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0263](task-cards/TC-0263-l2-extract-sema-mem.md) | Done | L2 | 2026-12-30T06:02:00+08:00 | 将 L2 compiler/src/codegen_x64.mtm 中的内存安全静态分析 pass 抽离为独立模块 compiler/src/sema_mem.mtm |
 | [TC-0262](task-cards/TC-0262-adr0059-docs-sync.md) | Done | L1 | 2026-12-30T06:00:00+08:00 | 同步 ADR-0059 后续文档（需求、低层设计、追踪矩阵与设计参考） |
 | [TC-0261](task-cards/TC-0261-adr0059-linear-resources.md) | Done | L3 | 2026-12-30T05:42:00+08:00 | 落地 ADR-0059：linear 线性资源标记、三态消费检查与跨边界原语（双前端） |
 | [TC-0260](task-cards/TC-0260-adr0058-definite-init-and-errdefer.md) | Done | L3 | 2026-12-30T05:10:00+08:00 | 落地 ADR-0058：局部变量确定性初始化检查与 errdefer 错误早退清理（双前端） |
 | [TC-0259](task-cards/TC-0259-np11-s4h-ssa-asm-and-incomplete-inline.md) | Done | L2 | 2026-12-30T05:00:00+08:00 | NP-11 / ADR-0029 S4h：修复 SSA AST_ASM 漏标 incomplete 与 incomplete 叶子函数被误内联缺陷 |
-| [TC-0258](task-cards/TC-0258-np11-s4g-ssa-remaining-suites.md) | Done | L2 | 2026-12-30T04:42:00+08:00 | NP-11 / ADR-0029 S4g：将 --ssa-codegen 差分扩展至 allocator/layout/must_use/panic/io/unsafe/abi 7 个套件并修复 3 处根因缺陷 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-22](sessions/SESSION-20261230-22.md) | TC-0263：将 L2 codegen_x64.mtm 内存安全静态分析 pass 抽离为 compiler/src/sema_mem.mtm |
 | 2026-12-30 | [SESSION-20261230-21](sessions/SESSION-20261230-21.md) | ADR-0059 / TC-0262：单卡补齐后续 6 份受控文档同步 |
 | 2026-12-30 | [SESSION-20261230-20](sessions/SESSION-20261230-20.md) | ADR-0059 / TC-0261：双前端落地 linear 线性资源标记、三态消费检查与跨边界原语 |
 | 2026-12-30 | [SESSION-20261230-19](sessions/SESSION-20261230-19.md) | ADR-0058 / TC-0260：双前端落地局部变量确定性初始化检查与 errdefer 错误早退清理 |
 | 2026-12-30 | [SESSION-20261230-18](sessions/SESSION-20261230-18.md) | NP-11 / ADR-0029 S4h：剩余 17 套件 `--ssa-codegen` 差分与 2 处根因修复 |
-| 2026-12-30 | [SESSION-20261230-17](sessions/SESSION-20261230-17.md) | NP-11 / ADR-0029 S4g：其余 7 套件 `--ssa-codegen` 差分全对齐 |
