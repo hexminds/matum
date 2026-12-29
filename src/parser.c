@@ -1001,6 +1001,12 @@ static ASTNode *parse_type_decl(Parser *p) {
         body->line = skw->line;
         parse_struct_body(p, body, name->literal);
         decl->type_body = body;
+        if (decl->type_param_count == 0) {
+            /* 无参 type Alias = struct { ... }; 直接注册为结构体类型并指向该结构（BUG-107） */
+            struct_registry_register(body, p->path);
+            decl->alias_target_type = TYPE_STRUCT;
+            decl->alias_target_struct = strdup(body->struct_name);
+        }
     } else {
         char *sname = NULL;
         VarType t = parse_type_spec_with_struct(p, &sname);

@@ -1801,12 +1801,18 @@ unsafe function parse_type_decl(p: pointer(Parser)): i32 {
 
     if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "struct")) {
         let st: i32 = parse_struct_decl(p);
-        dp.gen_role = 1;
-        dp.gen_body = st;
         if (st >= 0) {
             let sp: pointer(ast::AstNode) = ast::ast_get(p.pool, st);
             sp.tok_idx = name; // 模板结构体名取别名，便于诊断
         }
+        if (tp_count == 0) {
+            /* 无参 type Alias = struct { ... }; 直接作为普通 struct 声明处理（BUG-107）。 */
+            let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';' after type declaration");
+            tp_pop(saved);
+            return st;
+        }
+        dp.gen_role = 1;
+        dp.gen_body = st;
     } else {
         let target: i32 = ast::ast_new(p.pool, ast::AST_TYPE_PARAM(), ln, cl);
         parse_type_into(p, ast::ast_get(p.pool, target));
@@ -2175,7 +2181,7 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                     acode = parse_align_code_span(p.src, dereference(p.tl.offs + nidx), dereference(p.tl.lens + nidx));
                 }
                 if (acode == 0) {
-                    diag::diag_error(ln, cl, "align attribute requires N to be a power of two between 1 and 16");
+                    diag::diag_error(ln, 0, "align attribute requires N to be a power of two between 1 and 16");
                 }
                 let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
                 let _ = expect_kind(p, tokens::TK_RBRACKET(), "expected ']'");

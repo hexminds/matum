@@ -1648,20 +1648,22 @@
 ### BUG-107 `type Alias = struct { ... }` 的 `size_of` 与字段访问双前端不一致
 
 - **发现时间**：2026-12-29（TC-0214 `cfg_predicates` 夹具编写期间）
-- **位置**：C11 `src/parser.c`/`src/ir/irgen.c` 类型别名结构体布局计算与字段赋值检查；L2 对应 `compiler/src/parser.mtm`/`codegen_x64.mtm`
-- **现象**：`type ActiveT = struct { x: i32; y: i32; };` 下 `size_of(ActiveT)` C11 输出 `4`、L2 输出 `8`；`type ActiveT = struct { x: i32; };` 时 C11 输出 `4`、L2 输出 `8`。另：`let at: ActiveT; at.x = 5;` C11 报 `unknown field in field assignment`，L2 可正常赋值。普通 `struct S { x: i32; }` 的 `size_of` 双端均为 `8`。
-- **判定**：双前端既有行为差异（非 TC-0214 引入，根因待查）。TC-0214 的 `cfg_predicates` 夹具改用 `type ActiveT = i32;` 与局部变量赋值验证 `type` 声明挂 `#[cfg]`，不依赖别名结构体布局。
-- **状态**：`Open`（待另卡对齐双前端 type alias 结构体语义）
-- **关联**：`TC-0214`、`tests/cfg/cfg_predicates.mtm`
+- **位置**：C11 `src/parser.c` `parse_type_decl`；L2 `compiler/src/parser.mtm` `parse_type_decl`
+- **现象**：`type ActiveT = struct { x: i32; y: i32; };` 下 `size_of(ActiveT)` C11 输出 `4`、L2 输出 `8`；`type ActiveT = struct { x: i32; };` 时 C11 输出 `4`、L2 输出 `8`。另：`let at: ActiveT; at.x = 5;` C11 报 `unknown field in field assignment`，L2 可正常赋值但探针 `at.x = 5; at.y = 7; println(at.x + at.y);` 输出 `14`（字段偏移重叠），且 `type ActiveT3 = struct { a: i64; b: i64; };` 的 `size_of` 在 L2 为 `8`。普通 `struct S { x: i32; }` 的 `size_of` 双端均为 `8`。
+- **判定**：双前端缺陷。C11 未对无参 `type Alias = struct { ... };` 调用 `struct_registry_register` 且未设置 `alias_target_type = TYPE_STRUCT` / `alias_target_struct`（保持默认值 `0 == TYPE_INT`）；L2 将其误标为 `gen_role = 1` 参数化模板而未作为普通 `AST_STRUCT_DECL` 注册。
+- **修复**：`TC-0230`（L2）——C11 `src/parser.c` 在 `type_param_count == 0` 且体为 `struct` 时注册结构体并设置别名目标；L2 `compiler/src/parser.mtm` 在 `tp_count == 0` 且体为 `struct` 时直接消费 `;` 并返回 `st`（`AST_STRUCT_DECL`）。`tests/cfg/test.py` 新增 `type_alias_struct` 双前端回归用例（`8 / 8 / 16 / 12`）。
+- **状态**：`Fixed`（2026-12-29，TC-0230）
+- **关联**：`TC-0214`、`TC-0230`、`tests/cfg/test.py`（`type_alias_struct`）
 
 ### BUG-108 既有 `#[align(3)]` 诊断列号双前端不一致（L2 带列号，C11 无列号）
 
 - **发现时间**：2026-12-29（TC-0214 `err_active_other_attr` 负例编写期间）
-- **位置**：C11 `src/parser.c` 布局属性诊断 `diag_error(..., 0, ...)`；L2 `compiler/src/parser.mtm` 布局属性诊断传 `cl`
+- **位置**：C11 `src/parser.c:3248` 布局属性诊断 `diag_error(..., 0, ...)`；L2 `compiler/src/parser.mtm:2178` 布局属性诊断传 `cl`
 - **现象**：`#[align(3)]` 修饰 struct：C11 输出 `file.mtm:2: error: align attribute requires N to be a power of two between 1 and 16`，L2 输出 `file.mtm:2:1: error: ...`（带列号 `:1:`）。
-- **判定**：双前端既有诊断格式差异（非 TC-0214 新增文案；`05-high-level-design.md` §3 已登记两前端诊断格式列号口径不同）。TC-0214 的 `err_active_other_attr` 按编译器类型分别精确断言两端既有格式，不放宽断言。
-- **状态**：`Open`（如需统一列号另卡）
-- **关联**：`TC-0214`、`tests/cfg/test.py`（`err_active_other_attr`）
+- **判定**：双前端既有诊断格式差异（C11 `src/parser.c` 96/109 处 `diag_error` 使用 `col=0`，L2 `compiler/src/parser.mtm` 44/89 处使用 `col=0`）。
+- **修复**：`TC-0230`（L2）——L2 `compiler/src/parser.mtm` 的 `align attribute requires N to be a power of two between 1 and 16` 诊断列号由 `cl` 改为 `0`，与 C11 及 `#[cfg]` 诊断一致；`tests/cfg/test.py` 移除 `err_active_other_attr` 的 `is_l2` `:1:` 特判分支。
+- **状态**：`Fixed`（2026-12-29，TC-0230）
+- **关联**：`TC-0214`、`TC-0230`、`tests/cfg/test.py`（`err_active_other_attr`）
 
 ---
 
@@ -1717,7 +1719,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102、BUG-106、BUG-107、BUG-108 |
-| `Fixed` | BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102、BUG-106 |
+| `Fixed` | BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

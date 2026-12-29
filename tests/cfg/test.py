@@ -63,6 +63,38 @@ def main() -> int:
     pred_lines = [win, lin, dar, 0, 0, 1, 0, 0, all_wx, any_mix, 42, 7, 1, 42]
     run_fixture("predicates", "cfg_predicates.mtm", "\n".join(str(x) for x in pred_lines))
 
+    # 1b. Non-parameterized type Alias = struct { ... } layout and field access (BUG-107)
+    alias_struct_src = (
+        "type ActiveT1 = struct { x: i32; };\n"
+        "type ActiveT2 = struct { x: i32; y: i32; };\n"
+        "type ActiveT3 = struct { a: i64; b: i64; };\n"
+        "function main(): i32 {\n"
+        "    println(size_of(ActiveT1));\n"
+        "    println(size_of(ActiveT2));\n"
+        "    println(size_of(ActiveT3));\n"
+        "    let at: ActiveT2;\n"
+        "    at.x = 5;\n"
+        "    at.y = 7;\n"
+        "    println(at.x + at.y);\n"
+        "    return 0;\n"
+        "}\n"
+    )
+    alias_struct_mtm = TMP / "src" / "type_alias_struct.mtm"
+    alias_struct_mtm.write_text(alias_struct_src, encoding="utf-8")
+    alias_exe = TMP / "out" / f"type_alias_struct{EXE_EXT}"
+    alias_cmd = [comp, "-o", str(alias_exe), str(alias_struct_mtm)]
+    arc, aout, aerr, ato = tr.run_cmd(alias_cmd, cwd=ROOT, timeout=180)
+    if arc != 0 or ato or not alias_exe.is_file():
+        record("type_alias_struct", "run", "8\\n8\\n16\\n12",
+               f"compile rc={arc} to={ato}: {tr._norm_nl(aout + aerr).strip()[:400]}", False, " ".join(alias_cmd))
+    else:
+        rrc, rout, rerr, rto = tr.run_cmd([str(alias_exe.resolve())], cwd=ROOT, timeout=60)
+        got = tr._norm_nl(rout).strip()
+        exp = "8\n8\n16\n12"
+        ok = (rrc == 0 and not rto and got == exp)
+        act = got if ok else f"exit={rrc} to={rto} out={got!r} err={tr._norm_nl(rerr)[:300]!r}"
+        record("type_alias_struct", "run", exp.replace("\n", "\\n"), act.replace("\n", "\\n"), ok, str(alias_exe))
+
     # 2. Same-name struct and function across two platform cfg branches
     sn_lines = ["16", "11", "100"] if host_os == "windows" else ["8", "22", "100"]
     run_fixture("same_name", "cfg_same_name.mtm", "\n".join(sn_lines))
@@ -241,11 +273,7 @@ def main() -> int:
         cmd = [comp, str(src), "-o", str(exe)]
         rc, out, err, to = tr.run_cmd(cmd, cwd=ROOT, timeout=120)
         combined = tr._norm_nl(out + err)
-        if name == "err_active_other_attr" and is_l2:
-            # L2 existing align diagnostic includes the column (C11 uses col=0); assert both verbatim.
-            snippet = f"{src.name}:{line}:1: error: {frag}"
-        else:
-            snippet = f"{src.name}:{line}: error: {frag}"
+        snippet = f"{src.name}:{line}: error: {frag}"
         ok = (rc != 0 and not to and snippet in combined)
         record(name, "compile_error", snippet,
                f"rc={rc} " + (snippet if ok else combined.strip()[:400]), ok, " ".join(cmd))
