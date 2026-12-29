@@ -197,6 +197,10 @@ if __name__ == "__main__":
          "tests/allocator/test_alloc_layer_vec.mtm", 0, "7\n9\n16\n12\n16\n1\n20\n"),
         ("ir_ssa/test_ssa_codegen_panic_default",
          "tests/panic/panic_default.mtm", 101, "before\n"),
+        ("ir_ssa/test_ssa_codegen_inline_asm",
+         "tests/asm/inline_asm.mtm", 0, "1234\n1235\n"),
+        ("ir_ssa/test_ssa_codegen_sys_time",
+         "tests/std_sys/sys_time.mtm", 0, "1\n1\n0\n1\n1\n0\n5\n5\n"),
     ]:
         e2e_src = ROOT / e2e_rel
         e2e_ok = False

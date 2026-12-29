@@ -1725,6 +1725,8 @@ static int ssa_is_inlinable_leaf(const SsaFunc *caller, const SsaFunc *callee,
                                  const SsaInstr *call_ins) {
     if (!callee || callee == caller)
         return 0;
+    if (callee->incomplete)
+        return 0;
     if (callee->block_count != 1)
         return 0;
     const SsaBlock *cb = &callee->blocks[0];
@@ -1888,6 +1890,8 @@ int ssa_optimize_program(SsaProgram *p) {
         int changed = 0;
         for (int fi = 0; fi < p->func_count; fi++) {
             SsaFunc *f = &p->funcs[fi];
+            if (f->incomplete)
+                continue;
             changed += ssa_inline_func_calls(p, f);
             changed += ssa_fold_constants_func(p, f);
             changed += ssa_remove_unreachable_blocks_func(f);
