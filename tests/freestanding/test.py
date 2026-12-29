@@ -516,7 +516,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         # Win64 ABI with Tatum syntax is independent of the host default ABI.
         win_src = write_case("win64_abi.mtm",
             "let value: i64 = 7;\n"
-            "export function add(a: i64, b: i64, c: i64, d: i64, e: i64): i64 { "
+            "export unsafe function add(a: i64, b: i64, c: i64, d: i64, e: i64): i64 { "
             "return value + a + b + c + d + e; }\n")
         win_asm = os.path.join(tmp, "win64_abi.asm")
         cmd = [COMPILER, "--target=x64-freestanding", "--object-format=win64",
@@ -616,7 +616,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         kex_src = write_case("atalanta_image.mtm",
             'let initialized: i64 = 7;\n'
             'let counter: i64;\n'
-            'export function main(): i32 { counter = initialized; '
+            'export unsafe function main(): i32 { counter = initialized; '
             'sys_putstr("hello from ring 3"); return 0; }\n')
         image_a = os.path.join(tmp, "a.kex")
         image_b = os.path.join(tmp, "b.kex")

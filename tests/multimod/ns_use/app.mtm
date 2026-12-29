@@ -8,6 +8,8 @@ use demo::math::g_scale;
 public function main(): i32 {
     let s: i32 = add(5, 7);
     let d: i32 = dbl(s);
-    println(d + g_scale);
+    unsafe {
+        println(d + g_scale);
+    }
     return 0;
 }

@@ -15,7 +15,9 @@ function get_ptr(t: Tag, bias: usize): pointer(byte) {
     if (t.seed < bias) {
         return null;
     }
-    return address(g_sink[0]);
+    unsafe {
+        return address(g_sink[0]);
+    }
 }
 
 function has_ptr[A: Picker](a: A, bias: usize): i32 {

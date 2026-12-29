@@ -36,7 +36,9 @@ function skipped_sym(): i32 { return 4242; }
 
 function main(): i32 {
     println(live_after_fwd());
-    println(LIVE_G);
+    unsafe {
+        println(LIVE_G);
+    }
     println(4242);
     return 0;
 }

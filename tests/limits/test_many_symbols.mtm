@@ -20006,9 +20006,11 @@ function main(): int {
     let s: S4999;
     s.a = 7;
     print(s.a);
-    g4999 = 4999;
-    print(g4999);
+    unsafe {
+        g4999 = 4999;
+        print(g4999);
+    }
     print(fn4999());
-    print(to_number(E::V4999));
+    print(to_number(E.V4999));
     return 0;
 }

@@ -144,7 +144,7 @@ def main() -> int:
     # 6. Non-cfg program wrapped in true #[cfg] + junk false #[cfg] compiles to byte-identical -S
     base_src = (
         "struct PairS {\n    x: i32;\n    y: i32;\n}\n"
-        "let g_val: i32 = 17;\n"
+        "let g_val: const i32 = 17;\n"
         "function add_one(a: i32): i32 {\n    return a + 1;\n}\n"
         "function main(): i32 {\n    let p: PairS;\n    p.x = g_val;\n    p.y = 2;\n"
         "    return add_one(p.x) + p.y;\n}\n"
@@ -153,7 +153,7 @@ def main() -> int:
         "#[cfg(freestanding)]\nstruct JunkOnlyFree { zz: i64; }\n"
         "#[cfg(freestanding)]\nfunction junk_free_fn(): i32 { return undefined_junk_sym(); }\n"
         "#[cfg(not(freestanding))]\nstruct PairS {\n    x: i32;\n    y: i32;\n}\n"
-        "#[cfg(not(freestanding))]\nlet g_val: i32 = 17;\n"
+        "#[cfg(not(freestanding))]\nlet g_val: const i32 = 17;\n"
         "#[cfg(not(freestanding))]\nfunction add_one(a: i32): i32 {\n    return a + 1;\n}\n"
         "#[cfg(not(freestanding))]\nfunction main(): i32 {\n    let p: PairS;\n    p.x = g_val;\n    p.y = 2;\n"
         "    return add_one(p.x) + p.y;\n}\n"

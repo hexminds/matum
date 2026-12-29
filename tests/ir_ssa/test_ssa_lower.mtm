@@ -5,7 +5,9 @@
 let g_base: i32 = 10;
 
 function helper(x: i32, y: i32): i32 {
-    return x + y + g_base;
+    unsafe {
+        return x + y + g_base;
+    }
 }
 
 function branch_and_call(flag: i32): i32 {

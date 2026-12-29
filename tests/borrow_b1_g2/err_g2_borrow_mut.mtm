@@ -1,0 +1,6 @@
+let g_val: i32 = 1;
+
+function main(): i32 {
+    let mr: mut ref(i32) = borrow_mut(g_val);
+    return 0;
+}

@@ -1,0 +1,11 @@
+// 对照旧 datatypes/test_struct.mtm：安全区直接写入全局结构体字段须报错
+struct Point {
+    x: i32;
+}
+
+let g_p: Point;
+
+function main(): i32 {
+    g_p.x = 1;
+    return 0;
+}

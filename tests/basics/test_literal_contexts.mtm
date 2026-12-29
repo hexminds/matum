@@ -17,12 +17,14 @@ function main(): int {
     if (Flags::A == 10) { print(10); }
     if (Flags::B == 15) { print(15); }
     if (Flags::C == 65535) { print(65535); }
-    print(g_hex);      // 16
-    print(g_oct);      // 64
-    print(g_bin);      // 255
-    print(g_sep);      // 1000
-    print(g_u8);       // 255
-    print(g_i64);      // 4294967296
-    print(g_enum);     // 15
+    unsafe {
+        print(g_hex);      // 16
+        print(g_oct);      // 64
+        print(g_bin);      // 255
+        print(g_sep);      // 1000
+        print(g_u8);       // 255
+        print(g_i64);      // 4294967296
+        print(g_enum);     // 15
+    }
     return 0;
 }

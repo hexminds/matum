@@ -1,0 +1,7 @@
+struct Holder {
+    mr: mut ref(i32);
+}
+
+function main(): i32 {
+    return 0;
+}

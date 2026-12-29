@@ -1,0 +1,5 @@
+let g_r: ref(i32);
+
+function main(): i32 {
+    return 0;
+}

@@ -4,11 +4,13 @@ import "other.mtm";
 import "math.mtm";
 let app_offset: i32 = 2;
 function main(): int {
-    factor = 8;
-    print(compute(5));
-    print(factor);
-    print(other_value(9));
-    print(app_offset);
+    unsafe {
+        factor = 8;
+        print(compute(5));
+        print(factor);
+        print(other_value(9));
+        print(app_offset);
+    }
     return 0;
 }
 

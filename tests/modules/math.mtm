@@ -4,7 +4,9 @@ let private_offset: i32 = 3;
 export let factor: i32 = 7;
 
 function calculate(value: i32): i32 {
-    return value * factor + private_offset;
+    unsafe {
+        return value * factor + private_offset;
+    }
 }
 
 export function compute(value: i32): i32 {

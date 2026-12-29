@@ -157,6 +157,21 @@ def main() -> int:
                 work = tmp / f"{src_path.stem}_s1.mtm"
                 asm = work.with_suffix(".asm")
                 shutil.copy2(src_path, work)
+                if src_path.name == "stage1_int_literals.mtm":
+                    # Legacy L1 stage1.exe predates `unsafe { ... }` blocks; keep G2 unsafe
+                    # blocks in the shared fixture for C11/L2 while unwrapping only for L1.
+                    raw_lines = work.read_text(encoding="utf-8").splitlines()
+                    unwrapped: list[str] = []
+                    in_u = False
+                    for ln in raw_lines:
+                        if ln.strip() == "unsafe {":
+                            in_u = True
+                            continue
+                        if in_u and ln.strip() == "}":
+                            in_u = False
+                            continue
+                        unwrapped.append(ln[4:] if in_u and ln.startswith("    ") else ln)
+                    work.write_text("\n".join(unwrapped) + "\n", encoding="utf-8")
                 tr.remove_path_safe(asm)
                 rc, out, _, _ = tr.run_cmd([str(stage1), str(work)])
                 asm_text = asm.read_text(encoding="utf-8", errors="replace") if asm.is_file() else ""
@@ -202,6 +217,21 @@ def main() -> int:
                 work = tmp / f"{src_path.stem}_s1.mtm"
                 asm = work.with_suffix(".asm")
                 shutil.copy2(src_path, work)
+                if src_path.name == "stage1_int_literals.mtm":
+                    # Legacy L1 stage1.exe predates `unsafe { ... }` blocks; keep G2 unsafe
+                    # blocks in the shared fixture for C11/L2 while unwrapping only for L1.
+                    raw_lines = work.read_text(encoding="utf-8").splitlines()
+                    unwrapped: list[str] = []
+                    in_u = False
+                    for ln in raw_lines:
+                        if ln.strip() == "unsafe {":
+                            in_u = True
+                            continue
+                        if in_u and ln.strip() == "}":
+                            in_u = False
+                            continue
+                        unwrapped.append(ln[4:] if in_u and ln.startswith("    ") else ln)
+                    work.write_text("\n".join(unwrapped) + "\n", encoding="utf-8")
                 tr.remove_path_safe(asm)
                 _, out, _, _ = tr.run_cmd([str(stage1), str(work)])
                 out_s = out.strip()

@@ -1,5 +1,7 @@
 private let secret_bias: i32 = 10;
 
 private function helper_add(a: i32, b: i32): i32 {
-    return a + b + secret_bias;
+    unsafe {
+        return a + b + secret_bias;
+    }
 }

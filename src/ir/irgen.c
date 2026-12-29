@@ -6619,6 +6619,247 @@ static void check_definite_init(const ASTNode *decl) {
         di_check_scope_exit(&d, decl, 0, d.count, 0);
 }
 
+/* ---- ADR-0060 M3a：B1 非逃逸引用禁令与 G2 裸可变全局 unsafe 隔离 ---- */
+
+static int ir_type_is_ref_any(VarType t) {
+    VarType base = type_strip_const(t);
+    return type_is_ref(base) || type_is_mref(base);
+}
+
+static void check_b1_decls(const ASTNode *program) {
+    if (!program)
+        return;
+    for (int i = 0; i < program->stmt_count; i++) {
+        const ASTNode *stmt = program->stmts[i];
+        if (!stmt)
+            continue;
+        if (stmt->type == AST_STRUCT_DECL) {
+            for (int f = 0; f < stmt->field_count; f++) {
+                if (ir_type_is_ref_any(stmt->field_types[f])) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "reference type cannot be stored in struct field '%s'",
+                             stmt->field_names[f] ? stmt->field_names[f] : "");
+                    irgen_error_at(stmt, msg);
+                }
+            }
+        } else if ((stmt->type == AST_VAR_DECL || stmt->type == AST_ARRAY_DECL) &&
+                   !stmt->is_extern_let) {
+            if (ir_type_is_ref_any(stmt->var_type)) {
+                const char *gname = top_var_decl_name(stmt);
+                char msg[256];
+                snprintf(msg, sizeof(msg), "reference type cannot be used in global variable '%s'",
+                         gname ? gname : "");
+                irgen_error_at(stmt, msg);
+            }
+        }
+    }
+}
+
+#define G2_MAX_LOCALS 512
+
+typedef struct {
+    const char *locals[G2_MAX_LOCALS];
+    int local_count;
+    int unsafe_depth;
+} G2Ctx;
+
+static int g2_is_local(const G2Ctx *g, const char *name) {
+    if (!name)
+        return 0;
+    for (int i = g->local_count - 1; i >= 0; i--) {
+        if (strcmp(g->locals[i], name) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static void g2_push_local(G2Ctx *g, const char *name) {
+    if (!name || g->local_count >= G2_MAX_LOCALS)
+        return;
+    g->locals[g->local_count++] = name;
+}
+
+static void g2_check_ident(const G2Ctx *g, const ASTNode *n, const char *name) {
+    if (!name || g->unsafe_depth >= 1)
+        return;
+    if (g2_is_local(g, name))
+        return;
+    if (name_in_list(g_extern_var_names, g_extern_var_count, name))
+        return;
+    int is_mut_global = 0;
+    if (is_global_var(name) && !type_is_const(find_global_var_type(name)))
+        is_mut_global = 1;
+    else if (is_global_array(name) && !type_is_const(find_global_array_type(name)))
+        is_mut_global = 1;
+    if (is_mut_global) {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "access to mutable global '%s' requires unsafe block", name);
+        irgen_error_at(n, msg);
+    }
+}
+
+static void g2_check_expr(const G2Ctx *g, const ASTNode *n) {
+    if (!n)
+        return;
+    switch (n->type) {
+    case AST_IDENT:
+        g2_check_ident(g, n, n->value);
+        return;
+    case AST_ARRAY_ACCESS:
+        g2_check_ident(g, n, n->array_access_name);
+        g2_check_expr(g, n->array_access_index);
+        return;
+    case AST_BINARY:
+        g2_check_expr(g, n->left);
+        g2_check_expr(g, n->right);
+        return;
+    case AST_UNARY:
+        g2_check_expr(g, n->unary_expr);
+        return;
+    case AST_CAST:
+    case AST_QUESTION:
+        g2_check_expr(g, n->expr);
+        return;
+    case AST_FUNC_CALL:
+    case AST_ENUM_VARIANT:
+        for (int i = 0; i < n->arg_count; i++)
+            g2_check_expr(g, n->args[i]);
+        return;
+    case AST_FIELD_ACCESS:
+        g2_check_expr(g, n->field_object);
+        return;
+    case AST_METHOD_CALL:
+        g2_check_expr(g, n->receiver);
+        for (int i = 0; i < n->arg_count; i++)
+            g2_check_expr(g, n->args[i]);
+        return;
+    case AST_NEW:
+        for (int i = 0; i < n->new_arg_count; i++)
+            g2_check_expr(g, n->new_args[i]);
+        return;
+    case AST_MATCH: {
+        g2_check_expr(g, n->expr);
+        G2Ctx arm_g;
+        for (int i = 0; i < n->stmt_count; i++) {
+            const ASTNode *arm = n->stmts[i];
+            if (!arm)
+                continue;
+            arm_g = *g;
+            if (arm->arg_count > 0 && arm->args) {
+                for (int b = 0; b < arm->arg_count; b++) {
+                    if (arm->args[b] && arm->args[b]->value)
+                        g2_push_local(&arm_g, arm->args[b]->value);
+                }
+            }
+            if (arm->expr)
+                g2_check_expr(&arm_g, arm->expr);
+        }
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+static void g2_check_stmt(G2Ctx *g, const ASTNode *n) {
+    if (!n)
+        return;
+    switch (n->type) {
+    case AST_BLOCK: {
+        int saved_count = g->local_count;
+        if (n->is_unsafe)
+            g->unsafe_depth++;
+        for (int i = 0; i < n->stmt_count; i++)
+            g2_check_stmt(g, n->stmts[i]);
+        if (n->is_unsafe)
+            g->unsafe_depth--;
+        g->local_count = saved_count;
+        return;
+    }
+    case AST_VAR_DECL:
+        g2_check_expr(g, n->var_init);
+        g2_push_local(g, n->var_name);
+        return;
+    case AST_ARRAY_DECL:
+        g2_push_local(g, n->array_name);
+        return;
+    case AST_ASSIGN:
+        g2_check_ident(g, n, n->assign_name);
+        g2_check_expr(g, n->assign_expr);
+        return;
+    case AST_ARRAY_ASSIGN:
+        g2_check_ident(g, n, n->array_assign_name);
+        g2_check_expr(g, n->array_index);
+        g2_check_expr(g, n->array_assign_expr);
+        return;
+    case AST_FIELD_ASSIGN:
+        g2_check_expr(g, n->field_object);
+        g2_check_expr(g, n->field_value);
+        return;
+    case AST_DEREF_ASSIGN:
+        g2_check_expr(g, n->deref_target);
+        g2_check_expr(g, n->deref_value);
+        return;
+    case AST_DELETE:
+    case AST_RETURN:
+    case AST_EXPR_STMT:
+        g2_check_expr(g, n->expr);
+        return;
+    case AST_DEFER:
+    case AST_ERRDEFER:
+        g2_check_stmt(g, n->expr);
+        return;
+    case AST_IF:
+        g2_check_expr(g, n->if_cond);
+        g2_check_stmt(g, n->if_body);
+        g2_check_stmt(g, n->else_body);
+        return;
+    case AST_WHILE:
+        g2_check_expr(g, n->while_cond);
+        g2_check_stmt(g, n->while_body);
+        return;
+    case AST_MATCH: {
+        g2_check_expr(g, n->expr);
+        for (int i = 0; i < n->stmt_count; i++) {
+            const ASTNode *arm = n->stmts[i];
+            if (!arm)
+                continue;
+            int saved = g->local_count;
+            if (arm->arg_count > 0 && arm->args) {
+                for (int b = 0; b < arm->arg_count; b++) {
+                    if (arm->args[b] && arm->args[b]->value)
+                        g2_push_local(g, arm->args[b]->value);
+                }
+            }
+            if (arm->expr) {
+                if (arm->expr->type == AST_BLOCK)
+                    g2_check_stmt(g, arm->expr);
+                else
+                    g2_check_expr(g, arm->expr);
+            }
+            g->local_count = saved;
+        }
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+static void check_g2_globals(const ASTNode *decl) {
+    if (!decl || !decl->func_body)
+        return;
+    G2Ctx g;
+    memset(&g, 0, sizeof(g));
+    g.unsafe_depth = decl->is_unsafe ? 1 : 0;
+    for (int i = 0; i < decl->param_count; i++) {
+        if (decl->params && decl->params[i] && decl->params[i]->value)
+            g2_push_local(&g, decl->params[i]->value);
+    }
+    g2_check_stmt(&g, decl->func_body);
+}
+
 /* ---- 函数降级 ---- */
 
 static int g_label_seed = 0;
@@ -6630,6 +6871,7 @@ static int g_user_stmt_start = -1;
 static void lower_function(ASTNode *decl, int from_input) {
     check_local_escape(decl);
     check_definite_init(decl);
+    check_g2_globals(decl);
     IrFunc *fn = ir_new_func(P);
     fn->next_label = g_label_seed;
     fn->from_input = from_input;
@@ -6987,6 +7229,7 @@ IrProgram *irgen_build(ASTNode *program, int user_stmt_start, const char *src_pa
     check_extern_let_decls(program);
     check_export_and_sections(program);
     check_linear_decls(program);
+    check_b1_decls(program);
     collect_symbols(program);
     for (int i = 0; i < program->stmt_count; i++) {
         ASTNode *stmt = program->stmts[i];

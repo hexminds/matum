@@ -1,0 +1,6 @@
+let g_val: i32 = 1;
+
+function main(): i32 {
+    g_val = 2;
+    return 0;
+}

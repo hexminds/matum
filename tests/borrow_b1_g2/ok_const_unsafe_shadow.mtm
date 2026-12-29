@@ -1,0 +1,24 @@
+import "stdio";
+
+let G_CONST: const i32 = 10;
+let g_val: i32 = 5;
+
+unsafe function bump(): void {
+    g_val = g_val + 7;
+}
+
+function shadow(g_val: i32): i32 {
+    return g_val;
+}
+
+function main(): i32 {
+    let base: i32 = G_CONST;
+    let sh: i32 = shadow(20);
+    unsafe {
+        bump();
+        let r: ref(i32) = borrow(g_val);
+        base = base + dereference(r) + sh;
+    }
+    print_int(base);
+    return 0;
+}

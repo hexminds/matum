@@ -166,12 +166,14 @@ function main(): i32 {
     if (cast(usize, address(arr16[6])) % 16 != 0) { return 14; }
     if (cast(usize, address(o)) % 16 != 0) { return 15; }
     if (cast(usize, cast(pointer(u8), address(o)) + offset_of(OuterDefault, inner)) % 16 != 0) { return 16; }
-    if (cast(usize, address(g16)) % 16 != 0) { return 17; }
-    if (cast(usize, address(g_arr)) % 16 != 0) { return 18; }
-    if (cast(usize, address(g_arr[4])) % 16 != 0) { return 19; }
-    if (cast(usize, address(g8)) % 8 != 0) { return 20; }
+    unsafe {
+        if (cast(usize, address(g16)) % 16 != 0) { return 17; }
+        if (cast(usize, address(g_arr)) % 16 != 0) { return 18; }
+        if (cast(usize, address(g_arr[4])) % 16 != 0) { return 19; }
+        if (cast(usize, address(g8)) % 8 != 0) { return 20; }
 
-    g16.x = 7;
-    println(g16.x + 12);
+        g16.x = 7;
+        println(g16.x + 12);
+    }
     return 0;
 }

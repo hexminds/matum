@@ -9,5 +9,7 @@ function pick(a: i32, b: i32): i32 {
 }
 
 function main(): i32 {
-    return pick(g_base, pick(11));
+    unsafe {
+        return pick(g_base, pick(11));
+    }
 }

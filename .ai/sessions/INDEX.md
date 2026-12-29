@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 202 份：当前 202 份，归档 0 份。
+> 收录 203 份：当前 203 份，归档 0 份。
 
-### 2026-12（182 份）
+### 2026-12（183 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-30 | `SESSION-20261230-23` | TC-0264：ADR-0060 M3a（B1 非逃逸引用禁令与 G2 裸可变全局 unsafe 隔离，双前端） | [SESSION-20261230-23.md](SESSION-20261230-23.md) |
 | 2026-12-30 | `SESSION-20261230-22` | TC-0263：将 L2 codegen_x64.mtm 内存安全静态分析 pass 抽离为 compiler/src/sema_mem.mtm | [SESSION-20261230-22.md](SESSION-20261230-22.md) |
 | 2026-12-30 | `SESSION-20261230-21` | ADR-0059 / TC-0262：单卡补齐后续 6 份受控文档同步 | [SESSION-20261230-21.md](SESSION-20261230-21.md) |
 | 2026-12-30 | `SESSION-20261230-20` | ADR-0059 / TC-0261：双前端落地 linear 线性资源标记、三态消费检查与跨边界原语 | [SESSION-20261230-20.md](SESSION-20261230-20.md) |

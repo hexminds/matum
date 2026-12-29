@@ -48,8 +48,8 @@ export enum StdStream {
 
 // 标准流重定向策略哨兵（仅公共 API 语义，不是平台常量）：
 // IO_INHERIT 继承父进程对应标准流；IO_NULL 重定向到空设备；>= 0 为具体句柄。
-export let IO_INHERIT: i64 = -1;
-export let IO_NULL: i64 = -2;
+export let IO_INHERIT: const i64 = -1;
+export let IO_NULL: const i64 = -2;
 
 // 进程参数上限：argc 含 argv[0]，最多 64 项（平台侧 argv 槽位 64 + 结尾 null）。
 // 单个 prog / 参数字符串 UTF-8 上限 4095 字节（NUL 结尾缓冲 4096）。

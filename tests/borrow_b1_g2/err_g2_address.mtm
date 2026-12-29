@@ -1,0 +1,6 @@
+let g_val: i32 = 1;
+
+function main(): i32 {
+    let p: pointer(i32) = address(g_val);
+    return 0;
+}

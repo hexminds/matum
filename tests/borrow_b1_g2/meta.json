@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "借用 B1 与全局隔离 G1/G2（ADR-0060 M3a）",
+    "description": "非逃逸第二类引用（禁止存入 struct 字段与全局变量）及裸可变全局 unsafe 隔离"
+  },
+  "en": {
+    "name": "Borrow B1 and Global Isolation G1/G2 (ADR-0060 M3a)",
+    "description": "Second-class non-escaping references (forbidden in struct fields and globals) and unsafe isolation for bare mutable globals"
+  },
+  "order": 52
+}

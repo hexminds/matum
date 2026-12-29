@@ -1,0 +1,11 @@
+// 对照旧 compiler_pkg/compile_run_sys 与 ir_ssa 模式：unsafe 不会穿透到非 unsafe 被调辅助函数
+let g_acc: i32 = 10;
+
+function add_global(v: i32): void {
+    g_acc = g_acc + v;
+}
+
+unsafe function main(): i32 {
+    defer add_global(5);
+    return 0;
+}

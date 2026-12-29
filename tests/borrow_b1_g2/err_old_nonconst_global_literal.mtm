@@ -1,0 +1,6 @@
+// 对照旧 basics/cfg 模式：全局常量漏标 const 在安全区读取须报错（与 const i32 正反对照）
+let g_hex: i32 = 0x2A;
+
+function main(): i32 {
+    return g_hex;
+}

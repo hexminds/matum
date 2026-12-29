@@ -1,0 +1,6 @@
+let g_val: i32 = 1;
+
+function main(): i32 {
+    let r: ref(i32) = borrow(g_val);
+    return 0;
+}

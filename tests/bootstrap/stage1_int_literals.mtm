@@ -4,7 +4,9 @@ let g_hex: i32 = 0x2A;
 let g_arr: i32 [0o10];
 
 function main(): int {
-    print(g_hex);              // 42
+    unsafe {
+        print(g_hex);              // 42
+    }
     print(0xFF);               // 255
     print(0Xff);               // 255
     print(0o17);               // 15
@@ -26,7 +28,9 @@ function main(): int {
     loc[3] = 1_2 + 3_4;
     print(loc[0] + loc[1] + loc[2] + loc[3]);   // 69
 
-    g_arr[0o7] = 0x63;
-    print(g_arr[7]);           // 99
+    unsafe {
+        g_arr[0o7] = 0x63;
+        print(g_arr[7]);           // 99
+    }
     return 0;
 }

@@ -28,15 +28,19 @@ unsafe function put(ok: bool): void {
 }
 
 function bump(): void {
-    counter = counter + 1;
+    unsafe {
+        counter = counter + 1;
+    }
 }
 
 function sum_table(n: int): int {
     let i: int = 0;
     let s: int = 0;
-    while (i < n) {
-        s = s + table[i];
-        i = i + 1;
+    unsafe {
+        while (i < n) {
+            s = s + table[i];
+            i = i + 1;
+        }
     }
     return s;
 }

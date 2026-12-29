@@ -1,0 +1,15 @@
+// 对照旧 refs/err_escape_return_via_field.mtm：B1 在 C4 局部逃逸之前拦截 struct 字段持 ref
+struct Holder {
+    r: ref(i32);
+}
+
+function bad(): ref(i32) {
+    let x: i32 = 7;
+    let h: Holder;
+    h.r = borrow(x);
+    return h.r;
+}
+
+function main(): i32 {
+    return 0;
+}

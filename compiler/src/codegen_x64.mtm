@@ -9316,6 +9316,7 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
     make_sema_ctx(cg, address(sc));
     sema_mem::check_local_escape(address(sc), fn_idx);
     sema_mem::check_definite_init(address(sc), fn_idx);
+    sema_mem::check_g2_globals(address(sc), fn_idx);
     let fn_off: i32 = tok_off(cg, fp.tok_idx);
     let fn_len: i32 = tok_len(cg, fp.tok_idx);
 
@@ -15508,6 +15509,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     let sc_lin: sema_mem::SemaCtx;
     make_sema_ctx(address(cg), address(sc_lin));
     sema_mem::check_linear_decls(address(sc_lin), prog);
+    sema_mem::check_b1_decls(address(sc_lin), prog);
     let mi_imp: i32 = 0;
     while (mi_imp < use_sr.m_count && cg.fn_count < 8192) {
         let m_si: i32 = dereference(use_sr.m_sidx + mi_imp);

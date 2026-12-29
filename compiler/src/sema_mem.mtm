@@ -1110,3 +1110,285 @@ public unsafe function check_definite_init(sc: pointer(SemaCtx), fn_idx: i32): v
         di_check_scope_exit(sc, address(dc), fp.line, fp.col, 0, dc.count, 0);
     }
 }
+
+/* ---- ADR-0060 M3a：B1 非逃逸引用禁令与 G2 裸可变全局 unsafe 隔离 ---- */
+
+unsafe function b1_node_is_ref(np: pointer(ast::AstNode)): i32 {
+    if (np == null) { return 0; }
+    if ((np.flags & (ast::TF_REF() | ast::TF_MREF())) != 0) { return 1; }
+    return 0;
+}
+
+public unsafe function check_b1_decls(sc: pointer(SemaCtx), prog: i32): void {
+    let pp: pointer(ast::AstNode) = ast::ast_get(sc.pool, prog);
+    if (pp == null) { return; }
+    let cur: i32 = pp.child_head;
+    while (cur >= 0) {
+        let np: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur);
+        if (np == null) { break; }
+        if (np.kind == ast::AST_STRUCT_DECL()) {
+            let fcur: i32 = np.child_head;
+            while (fcur >= 0) {
+                let fp: pointer(ast::AstNode) = ast::ast_get(sc.pool, fcur);
+                if (fp != null && fp.kind == ast::AST_FIELD_DECL() && fp.tok_idx >= 0) {
+                    if (b1_node_is_ref(fp) != 0) {
+                        lin_report(sc, fp.line, fp.col,
+                                   "reference type cannot be stored in struct field '",
+                                   sm_tok_off(sc, fp.tok_idx), sm_tok_len(sc, fp.tok_idx), "'");
+                    }
+                }
+                fcur = fp.next;
+            }
+        } elseif (np.kind == ast::AST_VAR_DECL() && np.tok_idx >= 0) {
+            if (b1_node_is_ref(np) != 0) {
+                lin_report(sc, np.line, np.col,
+                           "reference type cannot be used in global variable '",
+                           sm_tok_off(sc, np.tok_idx), sm_tok_len(sc, np.tok_idx), "'");
+            }
+        }
+        cur = np.next;
+    }
+}
+
+struct G2Ctx {
+    g_offs: pointer(i32);
+    g_lens: pointer(i32);
+    g_count: i32;
+    l_offs: pointer(i32);
+    l_lens: pointer(i32);
+    l_count: i32;
+    unsafe_depth: i32;
+}
+
+unsafe function g2_is_local(sc: pointer(SemaCtx), gc: pointer(G2Ctx), off: i32, len: i32): i32 {
+    let i: i32 = gc.l_count - 1;
+    while (i >= 0) {
+        if (sm_span_eq(sc.src, dereference(gc.l_offs + i), dereference(gc.l_lens + i), off, len) != 0) {
+            return 1;
+        }
+        i = i - 1;
+    }
+    return 0;
+}
+
+unsafe function g2_is_mut_global(sc: pointer(SemaCtx), gc: pointer(G2Ctx), off: i32, len: i32): i32 {
+    let i: i32 = 0;
+    while (i < gc.g_count) {
+        if (sm_span_eq(sc.src, dereference(gc.g_offs + i), dereference(gc.g_lens + i), off, len) != 0) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+unsafe function g2_push_local(gc: pointer(G2Ctx), off: i32, len: i32): void {
+    if (gc.l_count >= 256) { return; }
+    dereference(gc.l_offs + gc.l_count) = off;
+    dereference(gc.l_lens + gc.l_count) = len;
+    gc.l_count = gc.l_count + 1;
+}
+
+unsafe function g2_check_ident(sc: pointer(SemaCtx), gc: pointer(G2Ctx), line: i32, col: i32, off: i32, len: i32): void {
+    if (gc.unsafe_depth >= 1) { return; }
+    if (g2_is_local(sc, gc, off, len) != 0) { return; }
+    if (g2_is_mut_global(sc, gc, off, len) != 0) {
+        lin_report(sc, line, col, "access to mutable global '", off, len, "' requires unsafe block");
+    }
+}
+
+unsafe function g2_check_expr(sc: pointer(SemaCtx), gc: pointer(G2Ctx), idx: i32): void {
+    if (idx < 0) { return; }
+    let np: pointer(ast::AstNode) = ast::ast_get(sc.pool, idx);
+    if (np == null) { return; }
+    if (np.kind == ast::AST_IDENT()) {
+        g2_check_ident(sc, gc, np.line, np.col, np.text_off, np.text_len);
+        return;
+    }
+    if (np.kind == ast::AST_INDEX()) {
+        g2_check_expr(sc, gc, np.a);
+        g2_check_expr(sc, gc, np.b);
+        return;
+    }
+    if (np.kind == ast::AST_BINARY()) {
+        g2_check_expr(sc, gc, np.a);
+        g2_check_expr(sc, gc, np.b);
+        return;
+    }
+    if (np.kind == ast::AST_UNARY() || np.kind == ast::AST_CAST() ||
+        np.kind == ast::AST_QUESTION() || np.kind == ast::AST_FIELD()) {
+        g2_check_expr(sc, gc, np.a);
+        return;
+    }
+    if (np.kind == ast::AST_CALL()) {
+        let acur: i32 = np.child_head;
+        while (acur >= 0) {
+            let ap: pointer(ast::AstNode) = ast::ast_get(sc.pool, acur);
+            g2_check_expr(sc, gc, acur);
+            acur = ap.next;
+        }
+        if (np.a >= 0) {
+            let callee: pointer(ast::AstNode) = ast::ast_get(sc.pool, np.a);
+            if (callee != null && callee.kind == ast::AST_FIELD()) {
+                g2_check_expr(sc, gc, callee.a);
+            }
+        }
+        return;
+    }
+    if (np.kind == ast::AST_OBJ_NEW()) {
+        let acur: i32 = np.child_head;
+        while (acur >= 0) {
+            let ap: pointer(ast::AstNode) = ast::ast_get(sc.pool, acur);
+            g2_check_expr(sc, gc, acur);
+            acur = ap.next;
+        }
+        return;
+    }
+    if (np.kind == ast::AST_MATCH()) {
+        g2_check_expr(sc, gc, np.a);
+        let acur: i32 = np.child_head;
+        while (acur >= 0) {
+            let arm: pointer(ast::AstNode) = ast::ast_get(sc.pool, acur);
+            if (arm != null && arm.kind == ast::AST_MATCH_ARM()) {
+                let saved: i32 = gc.l_count;
+                let bcur: i32 = arm.child_head;
+                while (bcur >= 0) {
+                    let bp: pointer(ast::AstNode) = ast::ast_get(sc.pool, bcur);
+                    if (bp != null && bp.tok_idx >= 0) {
+                        g2_push_local(gc, sm_tok_off(sc, bp.tok_idx), sm_tok_len(sc, bp.tok_idx));
+                    }
+                    bcur = bp.next;
+                }
+                if (arm.a >= 0) { g2_check_expr(sc, gc, arm.a); }
+                gc.l_count = saved;
+            }
+            acur = arm.next;
+        }
+        return;
+    }
+}
+
+unsafe function g2_check_stmt(sc: pointer(SemaCtx), gc: pointer(G2Ctx), idx: i32): void {
+    if (idx < 0) { return; }
+    let np: pointer(ast::AstNode) = ast::ast_get(sc.pool, idx);
+    if (np == null) { return; }
+    if (np.kind == ast::AST_BLOCK()) {
+        let saved: i32 = gc.l_count;
+        let is_u: i32 = (np.flags / 2) % 2;
+        if (is_u != 0) { gc.unsafe_depth = gc.unsafe_depth + 1; }
+        let cur: i32 = np.child_head;
+        while (cur >= 0) {
+            g2_check_stmt(sc, gc, cur);
+            let cp: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur);
+            cur = cp.next;
+        }
+        if (is_u != 0) { gc.unsafe_depth = gc.unsafe_depth - 1; }
+        gc.l_count = saved;
+        return;
+    }
+    if (np.kind == ast::AST_VAR_DECL()) {
+        if (np.a >= 0) { g2_check_expr(sc, gc, np.a); }
+        if (np.tok_idx >= 0) {
+            g2_push_local(gc, sm_tok_off(sc, np.tok_idx), sm_tok_len(sc, np.tok_idx));
+        }
+        return;
+    }
+    if (np.kind == ast::AST_ASSIGN()) {
+        g2_check_expr(sc, gc, np.a);
+        g2_check_expr(sc, gc, np.b);
+        return;
+    }
+    if (np.kind == ast::AST_OBJ_DEL() || np.kind == ast::AST_RETURN() || np.kind == ast::AST_EXPR_STMT()) {
+        g2_check_expr(sc, gc, np.a);
+        return;
+    }
+    if (np.kind == ast::AST_DEFER() || np.kind == ast::AST_ERRDEFER()) {
+        g2_check_stmt(sc, gc, np.a);
+        return;
+    }
+    if (np.kind == ast::AST_IF()) {
+        g2_check_expr(sc, gc, np.a);
+        g2_check_stmt(sc, gc, np.b);
+        g2_check_stmt(sc, gc, np.c);
+        return;
+    }
+    if (np.kind == ast::AST_WHILE()) {
+        g2_check_expr(sc, gc, np.a);
+        g2_check_stmt(sc, gc, np.b);
+        return;
+    }
+    if (np.kind == ast::AST_MATCH()) {
+        g2_check_expr(sc, gc, np.a);
+        let acur: i32 = np.child_head;
+        while (acur >= 0) {
+            let arm: pointer(ast::AstNode) = ast::ast_get(sc.pool, acur);
+            if (arm != null && arm.kind == ast::AST_MATCH_ARM()) {
+                let saved: i32 = gc.l_count;
+                let bcur: i32 = arm.child_head;
+                while (bcur >= 0) {
+                    let bp: pointer(ast::AstNode) = ast::ast_get(sc.pool, bcur);
+                    if (bp != null && bp.tok_idx >= 0) {
+                        g2_push_local(gc, sm_tok_off(sc, bp.tok_idx), sm_tok_len(sc, bp.tok_idx));
+                    }
+                    bcur = bp.next;
+                }
+                if (arm.a >= 0) {
+                    let bp2: pointer(ast::AstNode) = ast::ast_get(sc.pool, arm.a);
+                    if (bp2 != null && bp2.kind == ast::AST_BLOCK()) {
+                        g2_check_stmt(sc, gc, arm.a);
+                    } else {
+                        g2_check_expr(sc, gc, arm.a);
+                    }
+                }
+                gc.l_count = saved;
+            }
+            acur = arm.next;
+        }
+        return;
+    }
+}
+
+public unsafe function check_g2_globals(sc: pointer(SemaCtx), fn_idx: i32): void {
+    if (sc.prog_idx < 0) { return; }
+    let fp: pointer(ast::AstNode) = ast::ast_get(sc.pool, fn_idx);
+    if (fp == null || fp.a < 0) { return; }
+    let is_u: i32 = (fp.flags / 2) % 2;
+    if (is_u != 0) { return; }
+    let g_offs: i32[512];
+    let g_lens: i32[512];
+    let l_offs: i32[256];
+    let l_lens: i32[256];
+    let gc: G2Ctx;
+    gc.g_offs = address(g_offs[0]);
+    gc.g_lens = address(g_lens[0]);
+    gc.g_count = 0;
+    gc.l_offs = address(l_offs[0]);
+    gc.l_lens = address(l_lens[0]);
+    gc.l_count = 0;
+    gc.unsafe_depth = 0;
+    let pp: pointer(ast::AstNode) = ast::ast_get(sc.pool, sc.prog_idx);
+    if (pp != null) {
+        let cur: i32 = pp.child_head;
+        while (cur >= 0) {
+            let np: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur);
+            if (np == null) { break; }
+            if (np.kind == ast::AST_VAR_DECL() && np.tok_idx >= 0 &&
+                (np.flags & ast::TF_CONST()) == 0 && gc.g_count < 512) {
+                dereference(gc.g_offs + gc.g_count) = sm_tok_off(sc, np.tok_idx);
+                dereference(gc.g_lens + gc.g_count) = sm_tok_len(sc, np.tok_idx);
+                gc.g_count = gc.g_count + 1;
+            }
+            cur = np.next;
+        }
+    }
+    if (gc.g_count == 0) { return; }
+    let pcur: i32 = fp.child_head;
+    while (pcur >= 0) {
+        let pnp: pointer(ast::AstNode) = ast::ast_get(sc.pool, pcur);
+        if (pnp.kind == ast::AST_PARAM() && pnp.tok_idx >= 0) {
+            g2_push_local(address(gc), sm_tok_off(sc, pnp.tok_idx), sm_tok_len(sc, pnp.tok_idx));
+        }
+        pcur = pnp.next;
+    }
+    g2_check_stmt(sc, address(gc), fp.a);
+}

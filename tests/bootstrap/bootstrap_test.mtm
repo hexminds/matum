@@ -80,32 +80,32 @@ function is_digit(ch: int): int {
     }
     return 0;
 }
-function src_peek(): int {
+unsafe function src_peek(): int {
     if (src_pos < src_len) {
         return src_buf[src_pos];
     }
     return -1;
 }
-function src_advance(): void {
+unsafe function src_advance(): void {
     if (src_pos < src_len) {
         src_pos = src_pos + 1;
     }
 }
 // -- tokenizer ------------------------------------------------
-function lex_number(): void {
+unsafe function lex_number(): void {
     while (is_digit(src_peek()) == 1) {
         tok_str_buf[tok_offsets[tok_count + 1]] = src_peek();
         src_advance();
     }
 }
-function lex_ident(): void {
+unsafe function lex_ident(): void {
     let ch: i32 = src_peek();
     while (is_alpha(ch) == 1 || is_digit(ch) == 1 || ch == 95) {
         src_advance();
         ch = src_peek();
     }
 }
-function match_keyword(off: int, len: int, kw: char[]): int {
+unsafe function match_keyword(off: int, len: int, kw: char[]): int {
     let i: i32 = 0;
     while (i < len && kw[i] != 0) {
         if (tok_str_buf[off + i] != kw[i]) {
@@ -118,7 +118,7 @@ function match_keyword(off: int, len: int, kw: char[]): int {
     }
     return 0;
 }
-function lex(): void {
+unsafe function lex(): void {
     tok_count = 0;
     tok_pos = 0;
     src_pos = 0;
@@ -133,16 +133,16 @@ function lex(): void {
     }
 }
 // -- parser helpers -------------------------------------------
-function cur_tok(): int {
+unsafe function cur_tok(): int {
     return 0;
 }
-function advance_tok(): int {
+unsafe function advance_tok(): int {
     if (tok_pos < tok_count) {
         tok_pos = tok_pos + 1;
     }
     return 0;
 }
-function emit(s: char[]): void {
+unsafe function emit(s: char[]): void {
     let i: i32 = 0;
     while (s[i] != 0) {
         out_buf[out_len] = s[i];
@@ -151,47 +151,47 @@ function emit(s: char[]): void {
     }
 }
 // -- expression parsing ---------------------------------------
-function parse_primary(): void {
+unsafe function parse_primary(): void {
     emit("0");
 }
-function parse_unary(): void {
+unsafe function parse_unary(): void {
     parse_primary();
 }
-function parse_muldiv(): void {
+unsafe function parse_muldiv(): void {
     parse_unary();
 }
-function parse_addsub(): void {
+unsafe function parse_addsub(): void {
     parse_muldiv();
 }
-function parse_comparison(): void {
+unsafe function parse_comparison(): void {
     parse_addsub();
 }
-function parse_and(): void {
+unsafe function parse_and(): void {
     parse_comparison();
 }
-function parse_or(): void {
+unsafe function parse_or(): void {
     parse_and();
 }
-function parse_expr(): void {
+unsafe function parse_expr(): void {
     parse_or();
 }
 // -- statement parsing ----------------------------------------
-function parse_assign_or_call(): void {
+unsafe function parse_assign_or_call(): void {
     advance_tok();
 }
-function parse_if(): void {
+unsafe function parse_if(): void {
 }
-function parse_while(): void {
+unsafe function parse_while(): void {
 }
-function parse_return(): void {
+unsafe function parse_return(): void {
 }
-function parse_print(): void {
+unsafe function parse_print(): void {
 }
-function parse_continue(): void {
+unsafe function parse_continue(): void {
 }
-function parse_break(): void {
+unsafe function parse_break(): void {
 }
-function parse_stmt(): void {
+unsafe function parse_stmt(): void {
     let t: i32 = cur_tok();
     if (t == TOK_IDENT) {
         parse_assign_or_call();
@@ -223,7 +223,7 @@ function parse_stmt(): void {
     }
     advance_tok();
 }
-function parse_block(): void {
+unsafe function parse_block(): void {
     while (1) {
         let t: i32 = cur_tok();
         if (t == TOK_RBRACE || t == TOK_EOF) {
@@ -233,7 +233,7 @@ function parse_block(): void {
     }
 }
 // -- top-level parsing ----------------------------------------
-function parse_type_spec(): int {
+unsafe function parse_type_spec(): int {
     let t: i32 = cur_tok();
     if (t == TOK_INT) {
         advance_tok();
@@ -250,7 +250,7 @@ function parse_type_spec(): int {
     advance_tok();
     return 0;
 }
-function parse_var_decl(ret_type: int): void {
+unsafe function parse_var_decl(ret_type: int): void {
     let name_off: i32 = tok_offsets[tok_pos];
     advance_tok();
     if (cur_tok() == TOK_SEMICOLON) {
@@ -266,7 +266,7 @@ function parse_var_decl(ret_type: int): void {
         return;
     }
 }
-function parse_top_level(): void {
+unsafe function parse_top_level(): void {
     let ret_type: i32 = parse_type_spec();
     let name_off: i32 = tok_offsets[tok_pos];
     advance_tok();
@@ -305,7 +305,7 @@ function parse_top_level(): void {
     parse_block();
     emit("}\n\n");
 }
-function parse_program(): void {
+unsafe function parse_program(): void {
     out_len = 0;
     emit("#include <stdio.h>\n");
     emit("#include <stdlib.h>\n\n");
@@ -354,7 +354,7 @@ function test_memcpy(): int {
     }
     return 0;
 }
-function test_global_var(): int {
+unsafe function test_global_var(): int {
     TOK_PLUS = 99;
     if (TOK_PLUS == 99) {
         TOK_PLUS = 4;
@@ -437,7 +437,7 @@ function test_array_access(): int {
     }
     return 0;
 }
-function run_all_tests(): int {
+unsafe function run_all_tests(): int {
     let passed: i32 = 0;
     let total: i32 = 0;
     if (test_strlen() == 1) {

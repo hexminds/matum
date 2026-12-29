@@ -270,7 +270,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         src11 = os.path.join(s11, "prog.mtm")
         with open(src11, "w", encoding="utf-8") as f:
             f.write("let initialized: i64 = 7;\nlet counter: i64;\n"
-                    "export function main(): i32 { counter = initialized; "
+                    "export unsafe function main(): i32 { counter = initialized; "
                     'sys_putstr("hello from ring 3"); return 0; }\n')
         before11 = file_set(s11)
         kex11 = os.path.join(o11, "prog.kex")

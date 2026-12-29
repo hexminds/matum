@@ -742,7 +742,7 @@ def main() -> int:
             "    y: i32;\n"
             "}\n\n"
             "function add_global(v: i32): void {\n"
-            "    g_acc = g_acc + v;\n"
+            "    unsafe { g_acc = g_acc + v; }\n"
             "}\n\n"
             "function mutate_pair(p: pointer(Pair), dx: i32): i32 {\n"
             "    defer add_global(5);\n"

@@ -5,8 +5,10 @@
 let g_mem: i32 = 1;
 
 function side_effect(): i32 {
-    if (g_mem != 0) {
-        return 7;
+    unsafe {
+        if (g_mem != 0) {
+            return 7;
+        }
     }
     return 8;
 }

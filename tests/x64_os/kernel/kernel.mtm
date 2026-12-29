@@ -156,7 +156,7 @@ unsafe function vga_putc(ch: u8): void {
 }
 
 // ---- Unified Console Output ----
-function kputc(ch: u8): void {
+unsafe function kputc(ch: u8): void {
     serial_putc(ch);
     vga_putc(ch);
 }
@@ -270,7 +270,7 @@ export unsafe function isr_dispatch(frame: pointer(InterruptFrame)): void {
 }
 
 // ---- 64-bit IDT & 8259 PIC ----
-function idt_set_gate(vec: i32, handler: u64): void {
+unsafe function idt_set_gate(vec: i32, handler: u64): void {
     let lo: u64 = (handler & cast(u64, 0xFFFF)) |
                   (cast(u64, 0x18) << cast(u64, 16)) |
                   (cast(u64, 0x8E00) << cast(u64, 32)) |
@@ -354,7 +354,7 @@ export unsafe function kbd_irq_handler(): void {
     outb(cast(u16, 0x20), cast(u8, 0x20));
 }
 
-function kgetc(): u8 {
+unsafe function kgetc(): u8 {
     while (1) {
         if (g_kbd_tail != g_kbd_head) {
             let ch: u8 = g_kbd_buf[g_kbd_tail];
@@ -372,7 +372,7 @@ function kgetc(): u8 {
 // One bit per frame; byte index = frame>>3, bit index = frame&7 (looked up in
 // g_pmm_mask / g_pmm_not_mask so no variable shift is emitted by either frontend).
 
-function pmm_bit_set(frame: u64): void {
+unsafe function pmm_bit_set(frame: u64): void {
     let byte_off: i32 = cast(i32, frame >> cast(u64, 3));
     let bit: i32 = cast(i32, frame & cast(u64, 7));
     let mask: u8 = g_pmm_mask[bit];
@@ -380,7 +380,7 @@ function pmm_bit_set(frame: u64): void {
     g_pmm_bitmap[byte_off] = cast(u8, cast(i32, cur) | cast(i32, mask));
 }
 
-function pmm_bit_clear(frame: u64): void {
+unsafe function pmm_bit_clear(frame: u64): void {
     let byte_off: i32 = cast(i32, frame >> cast(u64, 3));
     let bit: i32 = cast(i32, frame & cast(u64, 7));
     let not_mask: u8 = g_pmm_not_mask[bit];
@@ -388,7 +388,7 @@ function pmm_bit_clear(frame: u64): void {
     g_pmm_bitmap[byte_off] = cast(u8, cast(i32, cur) & cast(i32, not_mask));
 }
 
-function pmm_bit_get(frame: u64): i32 {
+unsafe function pmm_bit_get(frame: u64): i32 {
     let byte_off: i32 = cast(i32, frame >> cast(u64, 3));
     let bit: i32 = cast(i32, frame & cast(u64, 7));
     let mask: u8 = g_pmm_mask[bit];
@@ -485,7 +485,7 @@ unsafe function pmm_init(): void {
     g_pmm_next_hint = 0;
 }
 
-function pmm_alloc_page(): u64 {
+unsafe function pmm_alloc_page(): u64 {
     let scanned: u64 = 0;
     let f: u64 = g_pmm_next_hint;
     while (scanned < g_pmm_total_frames) {
@@ -505,7 +505,7 @@ function pmm_alloc_page(): u64 {
     return cast(u64, 0);
 }
 
-function pmm_free_page(addr: u64): void {
+unsafe function pmm_free_page(addr: u64): void {
     if (addr == cast(u64, 0)) { return; }
     let frame: u64 = addr / cast(u64, 4096);
     if (frame >= g_pmm_total_frames) { return; }
@@ -516,7 +516,7 @@ function pmm_free_page(addr: u64): void {
     }
 }
 
-function pmm_self_test(): void {
+unsafe function pmm_self_test(): void {
     let f0: u64 = g_pmm_free_frames;
     let p1: u64 = pmm_alloc_page();
     let p2: u64 = pmm_alloc_page();
@@ -788,7 +788,7 @@ unsafe function shell_exec(): void {
     kputs("\n");
 }
 
-function shell_loop(): void {
+unsafe function shell_loop(): void {
     while (1) {
         kputs("matum> ");
         g_cmd_len = 0;
