@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 160 份：当前 160 份，归档 0 份。
+> 收录 161 份：当前 161 份，归档 0 份。
 
-### 2026-12（140 份）
+### 2026-12（141 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-29 | `SESSION-20261229-11` | TC-0222 pkg_fetch/pkg_verify 迁至 std.sys | [SESSION-20261229-11.md](SESSION-20261229-11.md) |
 | 2026-12-29 | `SESSION-20261229-10` | TC-0221 backend_8086.mtm 迁至 std.sys | [SESSION-20261229-10.md](SESSION-20261229-10.md) |
 | 2026-12-29 | `SESSION-20261229-09` | TC-0220 pkg_meta.mtm 标准流迁移至 std.sys | [SESSION-20261229-09.md](SESSION-20261229-09.md) |
 | 2026-12-29 | `SESSION-20261229-08` |  | [SESSION-20261229-08.md](SESSION-20261229-08.md) |

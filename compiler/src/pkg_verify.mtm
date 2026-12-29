@@ -12,9 +12,6 @@ extern function GetFileAttributesA(lpFileName: pointer(byte)): u32;
 extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): usize;
 extern function FindNextFileA(hFindFile: usize, lpFindFileData: pointer(byte)): i32;
 extern function FindClose(hFindFile: usize): i32;
-extern function CreateFileA(lpFileName: pointer(byte), dwDesiredAccess: u32, dwShareMode: u32, lpSecurityAttributes: pointer(byte), dwCreationDisposition: u32, dwFlagsAndAttributes: u32, hTemplateFile: usize): usize;
-extern function ReadFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToRead: u32, lpNumberOfBytesRead: pointer(u32), lpOverlapped: pointer(byte)): i32;
-extern function CloseHandle(hObject: usize): i32;
 
 // ============================================================
 // SHA-256 (FIPS 180-4)
@@ -308,12 +305,12 @@ unsafe function ck_list_add(w: pointer(CkWalk), rel: pointer(byte), sz: u64, hex
 }
 
 unsafe function ck_read_bytes(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
-    let h: usize = CreateFileA(path, cast(u32, 0x80000000), cast(u32, 1), null, cast(u32, 3), cast(u32, 0x80), cast(usize, 0));
-    if (h == cast(usize, -1)) { return null; }
+    let h: int = sys::sys_file_open_read(path);
+    if (h == -1) { return null; }
     let cap: i32 = 4096;
     let buf: pointer(byte) = malloc(cast(usize, cap));
     if (buf == null) {
-        let _ = CloseHandle(h);
+        let _ = sys::sys_file_close(h);
         return null;
     }
     let total: i32 = 0;
@@ -323,23 +320,22 @@ unsafe function ck_read_bytes(path: pointer(byte), out_len: pointer(i32)): point
             let nbuf: pointer(byte) = realloc(buf, cast(usize, ncap));
             if (nbuf == null) {
                 free(buf);
-                let _ = CloseHandle(h);
+                let _ = sys::sys_file_close(h);
                 return null;
             }
             buf = nbuf;
             cap = ncap;
         }
-        let nr: u32 = cast(u32, 0);
-        let ok: i32 = ReadFile(h, buf + total, cast(u32, cap - total), address(nr), null);
-        if (ok == 0) {
+        let nr: i32 = sys::sys_file_read(h, buf + total, cap - total);
+        if (nr < 0) {
             free(buf);
-            let _ = CloseHandle(h);
+            let _ = sys::sys_file_close(h);
             return null;
         }
-        if (nr == cast(u32, 0)) { break; }
-        total = total + cast(i32, nr);
+        if (nr == 0) { break; }
+        total = total + nr;
     }
-    let _ = CloseHandle(h);
+    let _ = sys::sys_file_close(h);
     dereference(out_len) = total;
     return buf;
 }

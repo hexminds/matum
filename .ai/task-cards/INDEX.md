@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 221 张：Confirmed 21、Done 176、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 222 张：Confirmed 21、Done 177、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -32,7 +32,7 @@
 | TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 
-### Done（176）
+### Done（177）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -212,6 +212,7 @@
 | TC-0219 | 迁移 main.mtm 环境变量读取至 sys::env_get 并关闭 BUG-109 | L2 | 2026-12-29 | [TC-0219-main-env-get-migration.md](TC-0219-main-env-get-migration.md) |
 | TC-0220 | 迁移 pkg_meta.mtm 标准流写入至 std.sys（清空 Win32 extern） | L2 | 2026-12-29 | [TC-0220-pkg-meta-sys-stdio.md](TC-0220-pkg-meta-sys-stdio.md) |
 | TC-0221 | 迁移 backend_8086.mtm 标准流、环境变量与文件读取至 std.sys | L2 | 2026-12-29 | [TC-0221-backend8086-sys-migration.md](TC-0221-backend8086-sys-migration.md) |
+| TC-0222 | 迁移 pkg_fetch.mtm 睡眠/环境读取与 pkg_verify.mtm 文件读取至 std.sys | L2 | 2026-12-29 | [TC-0222-pkg-fetch-verify-sys-migration.md](TC-0222-pkg-fetch-verify-sys-migration.md) |
 
 ### Completed（2）
 

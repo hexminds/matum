@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 221 (Confirmed 21, Done 176, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 160 (latest: [SESSION-20261229-10](sessions/SESSION-20261229-10.md))
+- **Task cards**: 222 (Confirmed 21, Done 177, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 161 (latest: [SESSION-20261229-11](sessions/SESSION-20261229-11.md))
 - **ADRs**: 56
 - **Open bugs**: 10 (BUG-087, BUG-088, BUG-093, BUG-097, BUG-099, BUG-102, BUG-106, BUG-107, BUG-108, BUG-112)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0222](task-cards/TC-0222-pkg-fetch-verify-sys-migration.md) | Done | L2 | 2026-12-29 | 迁移 pkg_fetch.mtm 睡眠/环境读取与 pkg_verify.mtm 文件读取至 std.sys |
 | [TC-0221](task-cards/TC-0221-backend8086-sys-migration.md) | Done | L2 | 2026-12-29 | 迁移 backend_8086.mtm 标准流、环境变量与文件读取至 std.sys |
 | [TC-0220](task-cards/TC-0220-pkg-meta-sys-stdio.md) | Done | L2 | 2026-12-29 | 迁移 pkg_meta.mtm 标准流写入至 std.sys（清空 Win32 extern） |
 | [TC-0219](task-cards/TC-0219-main-env-get-migration.md) | Done | L2 | 2026-12-29 | 迁移 main.mtm 环境变量读取至 sys::env_get 并关闭 BUG-109 |
 | [TC-0218](task-cards/TC-0218-structreg-dynamic-growth.md) | Done | L2 | 2026-12-29 | L2 StructReg 定长表改为 realloc 动态倍增扩容并消除静默截断 |
-| [TC-0217](task-cards/TC-0217-structreg-method-cap-2048.md) | Done | L2 | 2026-12-29 | 扩容 L2 StructReg.m_* 表上限 512→2048，修复跨模块 payload-enum sret 丢失（BUG-111） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-29 | [SESSION-20261229-11](sessions/SESSION-20261229-11.md) | TC-0222 pkg_fetch/pkg_verify 迁至 std.sys |
 | 2026-12-29 | [SESSION-20261229-10](sessions/SESSION-20261229-10.md) | TC-0221 backend_8086.mtm 迁至 std.sys |
 | 2026-12-29 | [SESSION-20261229-09](sessions/SESSION-20261229-09.md) | TC-0220 pkg_meta.mtm 标准流迁移至 std.sys |
 | 2026-12-29 | [SESSION-20261229-08](sessions/SESSION-20261229-08.md) |  |
 | 2026-12-29 | [SESSION-20261229-07](sessions/SESSION-20261229-07.md) |  |
-| 2026-12-29 | [SESSION-20261229-06](sessions/SESSION-20261229-06.md) |  |
