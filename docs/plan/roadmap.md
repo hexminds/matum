@@ -1,7 +1,7 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.71
+version: 0.72
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -53,7 +53,7 @@ source_of_truth: true
 | T-22 | 存储驱动、文件系统与用户程序加载 | PCI/ATA/AHCI 块设备、基础文件系统、ELF64/PE64 加载器 | T-21 | 已转独立仓 `atalanta` |
 | T-23 | 条件编译属性 `#[cfg]`（`NP-14` 条件编译子项，`FR-37`） | v1 顶层声明与 `import`/`use` 的编译期静态剔除、封闭谓词集合、双前端 parser 同步与新增 `tests/cfg/` 套件（ADR-0056） | ADR-0056、T-17 | **已完成**（ADR-0056 Accepted；`TC-0214` C11+L2 双前端落地，`tests/cfg/` 45 用例，2026-12-29） |
 | T-24 | `std.sys` 子进程捕获真超时控制 | `pkg_fetch.mtm::pf_run_capture` 全链路超时（`read_pipe_timeout` / `wait_process_timeout` 三平台实现） | ADR-0055、TC-0227 | **已完成**（`TC-0239`，macOS 双前端全量与固定点通过，Windows/Linux 待对应宿主复验） |
-| T-25 | 内存管理、访问与分配模型演进（M1～M4 + 远期 M5+） | 落实「带着镣铐跳舞」完整内存模型（`docs/plan/memory-model-plan.md`）：M1 确定性初始化 + `errdefer`（ADR-0058）；M2 C1 `linear` 线性销毁；M3 XOR 独占 + B1 非逃逸引用 + V1 内置视图 + R1 返回借用 + G1～G3 全局隔离；M4 A1 显式分配 + Arena-1/2 + N1 `NonBlockingAllocator` + `MaybeUninit`/五档原子序/SSA `noalias` 衔接；远期 M5+ `tatum+matum` 高低级协同 | ADR-0057、ADR-0032/0033/0034/0039、ADR-0029（优化项） | **规划已定案（2026-12-30）**：选型落盘 `04-tech-selection.md` §7 与 `plan/memory-model-plan.md`；前置切片 M1 已起草 [ADR-0058](../adr/0058-definite-init-and-errdefer.md)（`Proposed`，待批准后开卡实施） |
+| T-25 | 内存管理、访问与分配模型演进（M1～M4 + 远期 M5+） | 落实「带着镣铐跳舞」完整内存模型（`docs/plan/memory-model-plan.md`）：M1 确定性初始化 + `errdefer`（ADR-0058）；M2 C1 `linear` 线性销毁（ADR-0059）；M3 XOR 独占 + B1 非逃逸引用 + V1 内置视图 + R1 返回借用 + G1～G3 全局隔离；M4 A1 显式分配 + Arena-1/2 + N1 `NonBlockingAllocator` + `MaybeUninit`/五档原子序/SSA `noalias` 衔接；远期 M5+ `tatum+matum` 高低级协同 | ADR-0057、ADR-0032/0033/0034/0039、ADR-0029（优化项） | **进行中（2026-12-30）**：M1 [ADR-0058](../adr/0058-definite-init-and-errdefer.md)（`TC-0260`）已落地；M2 [ADR-0059](../adr/0059-linear-resources.md) 已批准为 `Accepted`（待开任务卡实施） |
 
 ## 3. 执行顺序与范围边界
 

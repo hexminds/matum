@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.55
+version: 0.56
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -105,6 +105,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0056 | 条件编译属性 `#[cfg]`（顶层声明与导入的编译期静态剔除） | Accepted（2026-12-29 用户批准，L3；实施卡 `TC-0214` 已完成，`FR-37`/`T-23`） | 语言语法 / 双前端 parser / 目标上下文 / 确定性固定点 / NP-14 |
 | ADR-0057 | interned `TypeId` 与 `TypeTable` 类型池重构（T3a / NP-09） | Accepted（2026-12-29 用户批准，L3；S1+S2 实施见 `TC-0236`） | 类型系统 / AST / IR / 后端 / 泛型与函数指针 |
 | ADR-0058 | 内存模型前置基建 M1：局部变量确定性初始化检查与 `errdefer` 错误早退清理 | Accepted（2026-12-30 用户批准，L3；实施见 `TC-0260`） | 词法 / 语法 / 语义检查 / 双前端 / `defer` 与 `?` 降级 |
+| ADR-0059 | 内存模型 M2：`linear` 线性资源标记、三态消费检查与跨边界原语 | Accepted（2026-12-30 用户批准，L3；待开任务卡实施） | 词法 / 语法 / `TypeTable` / 三态数据流 / 双前端 / `unsafe` |
 
 ## 4. 编写规则
 

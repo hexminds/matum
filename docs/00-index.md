@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.68
+version: 0.69
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -108,6 +108,7 @@ source_of_truth: true
 | [ADR-0056](./adr/0056-cfg-conditional-compilation.md) | 条件编译属性 `#[cfg]`（顶层声明与导入的编译期静态剔除）（Accepted，2026-12-29 批准，L3；实施卡 `TC-0214` 已完成，`FR-37`/`T-23`） |
 | [ADR-0057](./adr/0057-typeid-type-table.md) | interned `TypeId` 与 `TypeTable` 类型池重构（T3a / NP-09）（Accepted，2026-12-29 用户批准，L3；S1+S2 实施见 `TC-0236`） |
 | [ADR-0058](./adr/0058-definite-init-and-errdefer.md) | 内存模型前置基建 M1：局部变量确定性初始化检查与 `errdefer` 错误早退清理（Proposed，2026-12-30 起草，L3，待评审批准） |
+| [ADR-0059](./adr/0059-linear-resources.md) | 内存模型 M2：`linear` 线性资源标记、三态消费检查与跨边界原语（Accepted，2026-12-30 用户批准，L3；待开任务卡实施） |
 
 ### 3.2 计划与状态
 

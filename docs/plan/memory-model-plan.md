@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理、访问与分配模型演进计划与可行性评估
 doc_id: PLAN-MEMORY-MODEL
-version: 0.1
+version: 0.2
 status: Draft
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -133,7 +133,7 @@ Matum 强调**要求程序员主动通过有限的、显式的、可静态验证
 | 切片 | 目标范围 | 对应 ADR | 前置依赖 | 核心验收门槛 |
 | --- | --- | --- | --- | --- |
 | **M1（前置基建）** | 局部变量确定性初始化（`check_definite_init`，标量严格 + 聚合过渡边界）+ `errdefer`（共享 `defer` LIFO 栈、零 Drop Flag） | [ADR-0058](../adr/0058-definite-init-and-errdefer.md)（`Proposed`，已起草） | ADR-0039、ADR-0048、TC-0181 | 双前端诊断文案逐字一致；`Ok` 路径 `errdefer` 0 指令；12 模块固定点一致 |
-| **M2（销毁机制 C1）** | `linear` 类型标记、结构体传染性、use-after-move、分支汇合消费一致性、`defer`/`errdefer` 线性消费联动、`linear_into_raw`/`linear_from_raw` | 待开独立 ADR（M2） | M1（ADR-0058）、ADR-0057 | 零 Drop Flag；漏消费/重复消费/条件单分支消费均编译报错；双前端全绿 |
+| **M2（销毁机制 C1）** | `linear` 类型标记、结构体传染性、use-after-move、分支汇合消费一致性、`defer`/`errdefer` 线性消费联动、`linear_into_raw`/`linear_from_raw` | [ADR-0059](../adr/0059-linear-resources.md)（`Accepted`，待开卡实施） | M1（ADR-0058）、ADR-0057 | 零 Drop Flag；漏消费/重复消费/条件单分支消费均编译报错；双前端全绿 |
 | **M3（访问与借用）** | XOR 可变独占检查（含非重叠字段拆分）、B1 禁止自定义结构体/全局存 `ref`、V1 内置非逃逸视图（含存量平滑迁移）、R1 返回借用隐式绑定、G1～G3 全局可变 `unsafe` 隔离 | 待开独立 ADR（M3） | M2、L2 `sema_mem.mtm` 拆模 | 扩容悬空与切片悬空均编译报错；合法拆分借用与返回借用全绿；12 模块固定点一致 |
 | **M4（分配体系与硬件/SSA 衔接）** | `NonBlockingAllocator`（N1）、Arena-1/2 标准库参考实现、淘汰/降级 `new`/`delete`、`MaybeUninit(T)`（收紧 M1 过渡规则）、五档原子序、切片边界检查 + `get_unchecked`、SSA `noalias` 标记衔接 | 待开独立 ADR（M4 按子切片拆开） | M3、ADR-0029（优化项） | 中断路径误传阻塞分配器编译报错；Arena-1 连续分配与防 reset UAF 全绿；`MaybeUninit` 收紧回归全绿 |
 | **M5+（远期探索：`tatum+matum` 高低级协同）** | ① `matum↔tatum` 结构化内联汇编协同（类型偏移/寄存器约束穿透，衔接 ADR-0013）；② 轻量级 `requires`/`ensures` 契约（Debug 断言 + Release SSA 值域分析消除切片越界检查）；③ 基于 `tatum` 的轻量机器级 ABI/中断帧对称自检（明确不引入重型定理证明器） | 远期探索，待 M4 与 ADR-0029 成熟后另行立项 ADR | M4、ADR-0013、ADR-0029、`tatum` 协同 | 契约消除热点循环越界检查可观测；中断函数压栈/出栈对称性与禁 SSE 静态自检零漏报 |
