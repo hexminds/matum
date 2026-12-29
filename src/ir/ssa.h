@@ -192,4 +192,33 @@ IrProgram *ssa_lower_to_ir(const SsaProgram *p);
  * 平台无关（I-02），返回本轮改写/消除总数。 */
 int ssa_optimize_program(SsaProgram *p);
 
+/* ---- 平台无关活跃区间与线性扫描寄存器分配（ADR-0029 / NP-11 S3a / TC-0245） ---- */
+typedef struct {
+    int value_id;
+    const char *name;
+    int is_float;
+    int start;        /* 定义点线性位置 */
+    int end;          /* 最后使用点线性位置 */
+    int crosses_call; /* 是否跨越 IR_CALL */
+    int reg;          /* 抽象寄存器槽编号 >= 0；-1 表示溢出 */
+    int spill_slot;   /* 溢出槽编号 >= 0；-1 表示在寄存器中 */
+} SsaLiveInterval;
+
+typedef struct {
+    const char *func_name;
+    SsaLiveInterval *intervals;
+    int interval_count;
+    int gp_reg_budget;
+    int fp_reg_budget;
+    int gp_regs_used;
+    int fp_regs_used;
+    int gp_spill_count;
+    int fp_spill_count;
+} SsaRegAllocPlan;
+
+SsaRegAllocPlan *ssa_linear_scan_func(const SsaFunc *f, int max_value_id, int gp_budget,
+                                      int fp_budget);
+void ssa_free_regalloc_plan(SsaRegAllocPlan *plan);
+void ssa_print_regalloc_program(const SsaProgram *p, int gp_budget, int fp_budget);
+
 #endif /* MATUM_SSA_H */

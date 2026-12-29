@@ -28,6 +28,9 @@ void codegen_set_ssa_dump(int enabled);
  * （常量传播/折叠 + 分支折叠 + 不可达块清理 + 级联 DCE）并打印优化后 SSA。 */
 void codegen_set_ssa_opt_dump(int enabled);
 
+/* 调试支持（--ssa-regalloc）：enabled 为真时打印平台无关线性扫描寄存器分配方案（NP-11 S3a）。 */
+void codegen_set_ssa_regalloc_dump(int enabled);
+
 /* 登记输入文件路径：语义阶段（irgen）的诊断用它输出 `<文件>:<行>: error: …`。
  * 传 NULL 时诊断退化为 `error: …`。 */
 void codegen_set_source_path(const char *path);

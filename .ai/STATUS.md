@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 244 (Confirmed 18, Done 202, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 184 (latest: [SESSION-20261230-04](sessions/SESSION-20261230-04.md))
+- **Task cards**: 245 (Confirmed 18, Done 203, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 185 (latest: [SESSION-20261230-05](sessions/SESSION-20261230-05.md))
 - **ADRs**: 58
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0245](task-cards/TC-0245-np11-s3a-ssa-linear-scan-regalloc.md) | Done | L3 | 2026-12-30T01:42:00+08:00 | NP-11 / ADR-0029 S3a：平台无关 SSA 活跃区间计算与线性扫描寄存器分配底座 |
 | [TC-0244](task-cards/TC-0244-np11-s2b-ssa-leaf-inlining.md) | Done | L3 | 2026-12-30T01:40:00+08:00 | NP-11 / ADR-0029 S2b：SSA 单块叶子小函数内联（与常量折叠/DCE 固定点协同） |
 | [TC-0243](task-cards/TC-0243-np11-s2-ssa-constfold-dce.md) | Done | L3 | 2026-12-30T01:36:00+08:00 | NP-11 / ADR-0029 S2：SSA 常量传播/折叠、死代码消除（DCE）与不可达块清理 |
 | [TC-0242](task-cards/TC-0242-np11-s1b-ssavalue-metadata.md) | Done | L3 | 2026-12-30T01:32:00+08:00 | NP-11 / ADR-0029 S1b：补齐 SsaValue 元数据与无损 Lowering 值还原 |
 | [TC-0241](task-cards/TC-0241-np11-s1-ssa-validator-and-lowering.md) | Done | L3 | 2026-12-30T01:23:00+08:00 | NP-11 / ADR-0029 S1：Block-Argument SSA 结构合法性校验器与基础 Lowering |
-| [TC-0240](task-cards/TC-0240-typeid-nominal-struct-name-convergence.md) | Done | L3 | 2026-12-29T23:20:00+08:00 | NP-09 / ADR-0057 S3：由 TypeId 携带 struct/enum 名义身份并收敛旁路 struct_name |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-05](sessions/SESSION-20261230-05.md) | NP-11 / ADR-0029 S3a：平台无关 SSA 活跃区间计算与线性扫描寄存器分配底座 |
 | 2026-12-30 | [SESSION-20261230-04](sessions/SESSION-20261230-04.md) | NP-11 / ADR-0029 S2b：SSA 单块叶子小函数内联 + 整数 IR_CAST 常量折叠 |
 | 2026-12-30 | [SESSION-20261230-03](sessions/SESSION-20261230-03.md) | NP-11 / ADR-0029 S2：SSA 常量传播/折叠、分支折叠、不可达块清理、死块参数消除与级联 DCE |
 | 2026-12-30 | [SESSION-20261230-02](sessions/SESSION-20261230-02.md) | NP-11 / ADR-0029 S1：落地 Block-Argument SSA 结构校验器与基础 Lowering，修复分支局部量泄漏缺陷 |
 | 2026-12-30 | [SESSION-20261230-01](sessions/SESSION-20261230-01.md) | 规划与评估存档：Matum 内存管理/访问/分配模型选型、ADR-0058（M1）起草与代码实践可行性评估 |
-| 2026-12-29 | [SESSION-20261229-30](sessions/SESSION-20261229-30.md) | 会话交接：接手并完成 silverfox 上的 TC-0240（NP-09 / ADR-0057 S3 收敛旁路 struct_name） |

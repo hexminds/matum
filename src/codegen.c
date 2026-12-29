@@ -24,9 +24,10 @@ static int g_codegen_error = 0;
 static int g_win64_tatum = 0;
 static int g_dump_ir = 0;
 static int g_user_stmt_start = -1;
-/* --ssa / --ssa-opt 调试输出配置（ADR-0029） */
+/* --ssa / --ssa-opt / --ssa-regalloc 调试输出配置（ADR-0029） */
 static int g_dump_ssa = 0;
 static int g_dump_ssa_opt = 0;
+static int g_dump_ssa_regalloc = 0;
 static const char *g_src_path = NULL; /* 输入文件路径，用于语义诊断定位 */
 
 void codegen_set_user_program(int enabled) { x64_emit_set_user_program(enabled); }
@@ -45,11 +46,14 @@ void codegen_set_ssa_dump(int enabled) { g_dump_ssa = enabled; }
 
 void codegen_set_ssa_opt_dump(int enabled) { g_dump_ssa_opt = enabled; }
 
+void codegen_set_ssa_regalloc_dump(int enabled) { g_dump_ssa_regalloc = enabled; }
+
 /* 打印块参数 SSA 观察器 dump：读取 irgen 双发射产出的真实 SSA 并先做结构校验。
- * --ssa 保持输出原始 SSA；--ssa-opt 运行 NP-11 S2 优化遍并复验后打印。
+ * --ssa 保持输出原始 SSA；--ssa-opt 运行 NP-11 S2 优化遍并复验后打印；
+ * --ssa-regalloc 运行 NP-11 S3a 平台无关线性扫描分配并打印抽象槽位方案。
  * 标题在此打印（而非 main.c），确保与 --ir 的内容顺序一致、互不干扰。 */
 static int codegen_dump_ssa(void) {
-    if (!g_dump_ssa && !g_dump_ssa_opt)
+    if (!g_dump_ssa && !g_dump_ssa_opt && !g_dump_ssa_regalloc)
         return 0;
     const SsaProgram *ssa = irgen_get_ssa();
     if (!ssa)
@@ -64,7 +68,7 @@ static int codegen_dump_ssa(void) {
         printf("=== IR (SSA) ===\n");
         ssa_print_program(ssa);
     }
-    if (g_dump_ssa_opt) {
+    if (g_dump_ssa_opt || g_dump_ssa_regalloc) {
         ssa_optimize_program((SsaProgram *)ssa);
         if (ssa_validate_program(ssa, g_src_path) != 0)
             return -1;
@@ -72,8 +76,14 @@ static int codegen_dump_ssa(void) {
         if (!opt_lowered)
             return -1;
         ir_free_program(opt_lowered);
-        printf("=== IR (SSA OPT) ===\n");
-        ssa_print_program(ssa);
+        if (g_dump_ssa_opt) {
+            printf("=== IR (SSA OPT) ===\n");
+            ssa_print_program(ssa);
+        }
+        if (g_dump_ssa_regalloc) {
+            printf("=== SSA REGALLOC (abstract) ===\n");
+            ssa_print_regalloc_program(ssa, 8, 8);
+        }
     }
     return 0;
 }
@@ -98,7 +108,7 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
      * 其余（MASM / win64-tatum）为 Win64。 */
     irgen_set_target_default_abi((target == CODEGEN_GAS || target == CODEGEN_DARWIN) &&
                                  !g_win64_tatum);
-    irgen_set_ssa_dump(g_dump_ssa || g_dump_ssa_opt);
+    irgen_set_ssa_dump(g_dump_ssa || g_dump_ssa_opt || g_dump_ssa_regalloc);
     IrProgram *ir = irgen_build(program, g_user_stmt_start, g_src_path);
     if (!ir) {
         g_codegen_error = 1;
@@ -141,7 +151,7 @@ char *codegen_generate_8086(ASTNode *program) {
     }
 
     irgen_set_target_default_abi(0);
-    irgen_set_ssa_dump(g_dump_ssa || g_dump_ssa_opt);
+    irgen_set_ssa_dump(g_dump_ssa || g_dump_ssa_opt || g_dump_ssa_regalloc);
     IrProgram *ir = irgen_build(program, g_user_stmt_start, g_src_path);
     if (!ir) {
         g_codegen_error = 1;

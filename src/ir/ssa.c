@@ -1557,3 +1557,324 @@ int ssa_optimize_program(SsaProgram *p) {
     }
     return total;
 }
+
+/* ============================================================
+ * 平台无关活跃区间与线性扫描寄存器分配（ADR-0029 / NP-11 S3a / TC-0245）
+ * ============================================================ */
+
+static int ssa_interval_cmp(const void *a, const void *b) {
+    const SsaLiveInterval *ia = (const SsaLiveInterval *)a;
+    const SsaLiveInterval *ib = (const SsaLiveInterval *)b;
+    if (ia->start != ib->start)
+        return (ia->start < ib->start) ? -1 : 1;
+    if (ia->value_id != ib->value_id)
+        return (ia->value_id < ib->value_id) ? -1 : 1;
+    return 0;
+}
+
+static void ssa_li_def(SsaLiveInterval *by_id, unsigned char *present, int max_id, int vid,
+                       const char *name, VarType type, int pos) {
+    if (vid < 0 || vid >= max_id)
+        return;
+    if (!present[vid]) {
+        present[vid] = 1;
+        by_id[vid].value_id = vid;
+        by_id[vid].name = name;
+        by_id[vid].is_float = (type == TYPE_F32 || type == TYPE_F64);
+        by_id[vid].start = pos;
+        by_id[vid].end = pos;
+        by_id[vid].crosses_call = 0;
+        by_id[vid].reg = -1;
+        by_id[vid].spill_slot = -1;
+    } else if (pos < by_id[vid].start) {
+        by_id[vid].start = pos;
+    }
+}
+
+static void ssa_li_use(SsaLiveInterval *by_id, unsigned char *present, int max_id,
+                       const SsaValue *v, int pos) {
+    if (!v || v->id < 0 || v->id >= max_id)
+        return;
+    if (v->kind == IRV_IMM || v->kind == IRV_STR || v->kind == IRV_FLOAT)
+        return;
+    if (!present[v->id]) {
+        ssa_li_def(by_id, present, max_id, v->id, v->name, v->type, pos);
+    } else if (pos > by_id[v->id].end) {
+        by_id[v->id].end = pos;
+    }
+}
+
+static void ssa_scan_class(SsaLiveInterval *intervals, int count, int is_float, int budget,
+                           int *out_regs_used, int *out_spills) {
+    int max_reg_used = 0;
+    int spill_next = 0;
+    if (budget <= 0) {
+        for (int i = 0; i < count; i++) {
+            if (intervals[i].is_float != is_float)
+                continue;
+            intervals[i].reg = -1;
+            intervals[i].spill_slot = spill_next++;
+        }
+        *out_regs_used = 0;
+        *out_spills = spill_next;
+        return;
+    }
+
+    int *active = (int *)malloc((size_t)budget * sizeof(int));
+    unsigned char *in_use = (unsigned char *)calloc((size_t)budget, 1);
+    int active_n = 0;
+    if (!active || !in_use) {
+        free(active);
+        free(in_use);
+        *out_regs_used = 0;
+        *out_spills = 0;
+        return;
+    }
+
+    for (int i = 0; i < count; i++) {
+        SsaLiveInterval *cur = &intervals[i];
+        if (cur->is_float != is_float)
+            continue;
+
+        /* 过期区间回收 */
+        int w = 0;
+        for (int k = 0; k < active_n; k++) {
+            int ai = active[k];
+            if (intervals[ai].end < cur->start) {
+                int r = intervals[ai].reg;
+                if (r >= 0 && r < budget)
+                    in_use[r] = 0;
+            } else {
+                active[w++] = ai;
+            }
+        }
+        active_n = w;
+
+        /* 寻找最小编号空闲槽位 */
+        int free_reg = -1;
+        for (int r = 0; r < budget; r++) {
+            if (!in_use[r]) {
+                free_reg = r;
+                break;
+            }
+        }
+        if (free_reg >= 0) {
+            cur->reg = free_reg;
+            cur->spill_slot = -1;
+            in_use[free_reg] = 1;
+            active[active_n++] = i;
+            if (free_reg + 1 > max_reg_used)
+                max_reg_used = free_reg + 1;
+        } else {
+            /* 线性扫描溢出策略：淘汰结束位置最晚的活跃区间 */
+            int victim_pos = 0;
+            int victim_idx = active[0];
+            for (int k = 1; k < active_n; k++) {
+                int ai = active[k];
+                if (intervals[ai].end > intervals[victim_idx].end ||
+                    (intervals[ai].end == intervals[victim_idx].end &&
+                     intervals[ai].value_id > intervals[victim_idx].value_id)) {
+                    victim_pos = k;
+                    victim_idx = ai;
+                }
+            }
+            if (intervals[victim_idx].end > cur->end) {
+                int stolen = intervals[victim_idx].reg;
+                intervals[victim_idx].reg = -1;
+                intervals[victim_idx].spill_slot = spill_next++;
+                cur->reg = stolen;
+                cur->spill_slot = -1;
+                active[victim_pos] = i;
+            } else {
+                cur->reg = -1;
+                cur->spill_slot = spill_next++;
+            }
+        }
+    }
+
+    free(active);
+    free(in_use);
+    *out_regs_used = max_reg_used;
+    *out_spills = spill_next;
+}
+
+SsaRegAllocPlan *ssa_linear_scan_func(const SsaFunc *f, int max_value_id, int gp_budget,
+                                      int fp_budget) {
+    SsaRegAllocPlan *plan = (SsaRegAllocPlan *)calloc(1, sizeof(SsaRegAllocPlan));
+    if (!plan || !f)
+        return plan;
+    plan->func_name = f->name;
+    plan->gp_reg_budget = gp_budget;
+    plan->fp_reg_budget = fp_budget;
+    if (max_value_id <= 0 || f->block_count <= 0)
+        return plan;
+
+    SsaLiveInterval *by_id =
+        (SsaLiveInterval *)calloc((size_t)max_value_id, sizeof(SsaLiveInterval));
+    unsigned char *present = (unsigned char *)calloc((size_t)max_value_id, 1);
+    int *blk_start = (int *)calloc((size_t)f->block_count, sizeof(int));
+    int *blk_end = (int *)calloc((size_t)f->block_count, sizeof(int));
+    int *call_positions = NULL;
+    int call_count = 0, call_cap = 0;
+
+    if (!by_id || !present || !blk_start || !blk_end) {
+        free(by_id);
+        free(present);
+        free(blk_start);
+        free(blk_end);
+        return plan;
+    }
+
+    int pos = 0;
+    for (int bi = 0; bi < f->block_count; bi++) {
+        const SsaBlock *blk = &f->blocks[bi];
+        blk_start[bi] = pos;
+        for (int k = 0; k < blk->param_count; k++) {
+            ssa_li_def(by_id, present, max_value_id, blk->params[k].value_id, blk->params[k].name,
+                       blk->params[k].type, pos);
+        }
+        pos++;
+        for (int ii = 0; ii < blk->instr_count; ii++) {
+            const SsaInstr *ins = &blk->instrs[ii];
+            if (ins->op == IR_CALL || ins->op == IR_INTRINSIC || ins->op == IR_STORE_ARR ||
+                ins->op == IR_ATOMIC_CMPXCHG) {
+                for (int a = 0; a < ins->arg_count; a++)
+                    ssa_li_use(by_id, present, max_value_id, &ins->args[a], pos);
+            } else {
+                ssa_li_use(by_id, present, max_value_id, &ins->lhs, pos);
+                if (ins->has_rhs)
+                    ssa_li_use(by_id, present, max_value_id, &ins->rhs, pos);
+            }
+            if (ins->op == IR_CALL) {
+                if (call_count >= call_cap) {
+                    call_cap = call_cap ? call_cap * 2 : 16;
+                    call_positions = (int *)realloc(call_positions, (size_t)call_cap * sizeof(int));
+                }
+                call_positions[call_count++] = pos;
+            }
+            if (ins->has_result) {
+                ssa_li_def(by_id, present, max_value_id, ins->result.id, ins->result.name,
+                           ins->result.type, pos);
+            }
+            pos++;
+        }
+        const SsaTerminator *t = &blk->term;
+        switch (t->kind) {
+        case SSA_TERM_JUMP:
+            for (int a = 0; a < t->jump_arg_count; a++)
+                ssa_li_use(by_id, present, max_value_id, &t->jump_args[a], pos);
+            break;
+        case SSA_TERM_BRANCH:
+            ssa_li_use(by_id, present, max_value_id, &t->cond, pos);
+            for (int a = 0; a < t->then_arg_count; a++)
+                ssa_li_use(by_id, present, max_value_id, &t->then_args[a], pos);
+            for (int a = 0; a < t->else_arg_count; a++)
+                ssa_li_use(by_id, present, max_value_id, &t->else_args[a], pos);
+            break;
+        case SSA_TERM_RETURN:
+            if (t->has_ret_value)
+                ssa_li_use(by_id, present, max_value_id, &t->ret_value, pos);
+            break;
+        case SSA_TERM_ASM:
+        case SSA_TERM_UNREACHABLE:
+            break;
+        }
+        blk_end[bi] = pos;
+        pos++;
+    }
+
+    /* 循环回边保守扩展：回边目标入口活跃的值延伸到回边源块末尾 */
+    for (int bi = 0; bi < f->block_count; bi++) {
+        const SsaTerminator *t = &f->blocks[bi].term;
+        int targets[2] = {-1, -1};
+        int tn = 0;
+        if (t->kind == SSA_TERM_JUMP) {
+            targets[tn++] = ssa_find_block_index(f, t->jump_block);
+        } else if (t->kind == SSA_TERM_BRANCH) {
+            targets[tn++] = ssa_find_block_index(f, t->then_block);
+            targets[tn++] = ssa_find_block_index(f, t->else_block);
+        }
+        for (int ti_k = 0; ti_k < tn; ti_k++) {
+            int ti = targets[ti_k];
+            if (ti >= 0 && ti <= bi) {
+                int lstart = blk_start[ti];
+                int lend = blk_end[bi];
+                for (int vid = 0; vid < max_value_id; vid++) {
+                    if (present[vid] && by_id[vid].start <= lstart && by_id[vid].end >= lstart &&
+                        by_id[vid].end < lend) {
+                        by_id[vid].end = lend;
+                    }
+                }
+            }
+        }
+    }
+
+    /* 压缩有效区间并标记 crosses_call */
+    int count = 0;
+    for (int vid = 0; vid < max_value_id; vid++) {
+        if (present[vid])
+            count++;
+    }
+    if (count > 0) {
+        plan->intervals = (SsaLiveInterval *)malloc((size_t)count * sizeof(SsaLiveInterval));
+        plan->interval_count = count;
+        int w = 0;
+        for (int vid = 0; vid < max_value_id; vid++) {
+            if (!present[vid])
+                continue;
+            SsaLiveInterval li = by_id[vid];
+            for (int c = 0; c < call_count; c++) {
+                if (li.start < call_positions[c] && li.end > call_positions[c]) {
+                    li.crosses_call = 1;
+                    break;
+                }
+            }
+            plan->intervals[w++] = li;
+        }
+        qsort(plan->intervals, (size_t)count, sizeof(SsaLiveInterval), ssa_interval_cmp);
+        ssa_scan_class(plan->intervals, count, 0, gp_budget, &plan->gp_regs_used,
+                       &plan->gp_spill_count);
+        ssa_scan_class(plan->intervals, count, 1, fp_budget, &plan->fp_regs_used,
+                       &plan->fp_spill_count);
+    }
+
+    free(call_positions);
+    free(blk_start);
+    free(blk_end);
+    free(present);
+    free(by_id);
+    return plan;
+}
+
+void ssa_free_regalloc_plan(SsaRegAllocPlan *plan) {
+    if (!plan)
+        return;
+    free(plan->intervals);
+    free(plan);
+}
+
+void ssa_print_regalloc_program(const SsaProgram *p, int gp_budget, int fp_budget) {
+    if (!p)
+        return;
+    for (int fi = 0; fi < p->func_count; fi++) {
+        const SsaFunc *f = &p->funcs[fi];
+        SsaRegAllocPlan *plan = ssa_linear_scan_func(f, p->next_value_id, gp_budget, fp_budget);
+        printf("func @%s (gp_used=%d/%d gp_spills=%d fp_used=%d/%d fp_spills=%d)\n",
+               plan->func_name ? plan->func_name : "?", plan->gp_regs_used, plan->gp_reg_budget,
+               plan->gp_spill_count, plan->fp_regs_used, plan->fp_reg_budget, plan->fp_spill_count);
+        for (int i = 0; i < plan->interval_count; i++) {
+            const SsaLiveInterval *li = &plan->intervals[i];
+            printf("  %s [%d..%d] -> ", li->name ? li->name : "?", li->start, li->end);
+            if (li->reg >= 0) {
+                printf("%s%d", li->is_float ? "fr" : "r", li->reg);
+            } else {
+                printf("spill%d", li->spill_slot);
+            }
+            if (li->crosses_call)
+                printf(" (crosses_call)");
+            printf("\n");
+        }
+        ssa_free_regalloc_plan(plan);
+        printf("\n");
+    }
+}
