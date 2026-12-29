@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 163 份：当前 163 份，归档 0 份。
+> 收录 164 份：当前 164 份，归档 0 份。
 
-### 2026-12（143 份）
+### 2026-12（144 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-29 | `SESSION-20261229-14` | TC-0225 迁移 main 与 pkg_fetch 的目录/环境变量/重命名/时钟原语至 std.sys | [SESSION-20261229-14.md](SESSION-20261229-14.md) |
 | 2026-12-29 | `SESSION-20261229-13` | TC-0224 清空 GetFileAttributesA 与 DeleteFileA | [SESSION-20261229-13.md](SESSION-20261229-13.md) |
 | 2026-12-29 | `SESSION-20261229-12` | TC-0223 std.sys process_id/path_kind 与清空 backend_8086.mtm | [SESSION-20261229-12.md](SESSION-20261229-12.md) |
 | 2026-12-29 | `SESSION-20261229-11` | TC-0222 pkg_fetch/pkg_verify 迁至 std.sys | [SESSION-20261229-11.md](SESSION-20261229-11.md) |

@@ -8,10 +8,6 @@ use compiler::pkg_verify;
 
 extern function malloc(size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
-extern function GetLastError(): u32;
-extern function CreateDirectoryA(lpPathName: pointer(byte), lpSecurityAttributes: pointer(byte)): i32;
-extern function RemoveDirectoryA(lpPathName: pointer(byte)): i32;
-extern function MoveFileA(lpExistingFileName: pointer(byte), lpNewFileName: pointer(byte)): i32;
 extern function CopyFileA(lpExistingFileName: pointer(byte), lpNewFileName: pointer(byte), bFailIfExists: i32): i32;
 extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): usize;
 extern function FindNextFileA(hFindFile: usize, lpFindFileData: pointer(byte)): i32;
@@ -157,7 +153,7 @@ unsafe function pf_mkdir_p(path: pointer(byte)): i32 {
             if (cast(i32, tmp[0]) != 0) {
                 let k: i32 = pf_path_kind(address(tmp[0]));
                 if (k == 0) {
-                    if (CreateDirectoryA(address(tmp[0]), null) == 0) {
+                    if (sys::dir_create_cstr(address(tmp[0])) < 0) {
                         if (pf_path_kind(address(tmp[0])) != 1) { return 0; }
                     }
                 } elseif (k != 1) {
@@ -169,7 +165,7 @@ unsafe function pf_mkdir_p(path: pointer(byte)): i32 {
         i = i + 1;
     }
     if (pf_path_kind(address(tmp[0])) == 1) { return 1; }
-    if (CreateDirectoryA(address(tmp[0]), null) != 0) { return 1; }
+    if (sys::dir_create_cstr(address(tmp[0])) >= 0) { return 1; }
     if (pf_path_kind(address(tmp[0])) == 1) { return 1; }
     return 0;
 }
@@ -193,7 +189,7 @@ unsafe function pf_copy_tree(src_dir: pointer(byte), dst_dir: pointer(byte)): i3
             let _ = pf_join_path(address(src_p[0]), 2048, src_dir, name);
             let _ = pf_join_path(address(dst_p[0]), 2048, dst_dir, name);
             if ((attr & cast(u32, 0x10)) != cast(u32, 0)) {
-                if (CreateDirectoryA(address(dst_p[0]), null) == 0 || pf_copy_tree(address(src_p[0]), address(dst_p[0])) == 0) {
+                if (sys::dir_create_cstr(address(dst_p[0])) < 0 || pf_copy_tree(address(src_p[0]), address(dst_p[0])) == 0) {
                     ok = 0;
                     break;
                 }
@@ -218,7 +214,7 @@ unsafe function pf_remove_tree(path: pointer(byte)): void {
     let fd: u8[320];
     let h: usize = FindFirstFileA(address(pat[0]), address(fd[0]));
     if (h == cast(usize, -1)) {
-        let _ = RemoveDirectoryA(path);
+        let _ = sys::dir_remove_cstr(path);
         return;
     }
     while (1) {
@@ -236,7 +232,7 @@ unsafe function pf_remove_tree(path: pointer(byte)): void {
         if (FindNextFileA(h, address(fd[0])) == 0) { break; }
     }
     let _ = FindClose(h);
-    let _ = RemoveDirectoryA(path);
+    let _ = sys::dir_remove_cstr(path);
 }
 
 unsafe function pf_write_file(path: pointer(byte), content: pointer(byte)): i32 {
@@ -618,11 +614,12 @@ unsafe function commit_atomic_dir(src_dir: pointer(byte), dst_dir: pointer(byte)
     let committed: i32 = 0;
     let last_err: u32 = cast(u32, 0);
     while (attempt < 8) {
-        if (MoveFileA(src_dir, dst_dir) != 0) {
+        let mr: i64 = sys::path_rename_cstr(src_dir, dst_dir);
+        if (mr >= 0) {
             committed = 1;
             break;
         }
-        last_err = GetLastError();
+        last_err = cast(u32, -mr - 1);
         if (pf_path_kind(dst_dir) == 1) { break; }
         if (attempt + 1 < 8) {
             let _ = sys::sleep_ms(10 * (attempt + 1));

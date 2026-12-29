@@ -268,6 +268,26 @@ export unsafe function path_remove_cstr(path: pointer(byte)): i64 {
     return __sys_path_remove(path);
 }
 
+export unsafe function dir_create_cstr(path: pointer(byte)): i64 {
+    if (path == null) { return -6; }
+    return __sys_dir_create(path);
+}
+
+export unsafe function dir_remove_cstr(path: pointer(byte)): i64 {
+    if (path == null) { return -6; }
+    return __sys_dir_remove(path);
+}
+
+export unsafe function path_rename_cstr(from: pointer(byte), to: pointer(byte)): i64 {
+    if (from == null || to == null) { return -6; }
+    return __sys_path_rename(from, to);
+}
+
+export unsafe function env_set_cstr(name: pointer(byte), value: pointer(byte)): i64 {
+    if (name == null || value == null) { return -6; }
+    return __sys_env_set(name, value);
+}
+
 // 删除文件。
 export unsafe function path_remove(path: String): SysError {
     let pbuf: char[1024];

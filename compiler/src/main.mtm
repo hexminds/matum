@@ -42,11 +42,6 @@ unsafe function env_read_lit(name: String, out: pointer(byte), cap: i32): i32 {
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
-extern function SetEnvironmentVariableA(name: pointer(byte), value: pointer(byte)): i32;
-extern function GetTickCount(): u32;
-extern function GetLastError(): u32;
-extern function CreateDirectoryA(lpPathName: pointer(byte), lpSecurityAttributes: pointer(byte)): i32;
-extern function RemoveDirectoryA(lpPathName: pointer(byte)): i32;
 extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): usize;
 extern function FindNextFileA(hFindFile: usize, lpFindFileData: pointer(byte)): i32;
 extern function FindClose(hFindFile: usize): i32;
@@ -283,7 +278,7 @@ unsafe function tmp_getenv_lit(name: String, out: pointer(byte), cap: i32): void
 unsafe function tmp_setenv_lit(name: String, value: pointer(byte)): void {
     let key: char[16];
     let _ = cmd_append_str(address(key[0]), 0, name);
-    let _ = SetEnvironmentVariableA(address(key[0]), value);
+    let _ = sys::env_set_cstr(address(key[0]), value);
 }
 
 unsafe function ensure_tmp_work_dir(base_dir: pointer(byte), base_len: i32): i32 {
@@ -308,13 +303,12 @@ unsafe function ensure_tmp_work_dir(base_dir: pointer(byte), base_len: i32): i32
     p = cmd_append_str(address(g_tmp_work_dir[0]), p, ".matum_masm_");
     p = cmd_append_u32(address(g_tmp_work_dir[0]), p, cast(u32, sys::process_id()));
     p = cmd_append_str(address(g_tmp_work_dir[0]), p, "_");
-    /* BUG-078 / TC-0194：GetTickCount() 直接作实参在 C11 编译产物中会破坏调用前已写入的
+    /* BUG-078 / TC-0194：时钟调用直接作实参在 C11 编译产物中会破坏调用前已写入的
      * 全局缓冲首 8 字节（macOS 11 实测），先落局部变量再传入规避。 */
-    let tick_now: u32 = GetTickCount();
+    let tick_now: u32 = cast(u32, sys::time_ms());
     p = cmd_append_u32(address(g_tmp_work_dir[0]), p, tick_now);
-    if (CreateDirectoryA(address(g_tmp_work_dir[0]), null) == 0) {
-        if (GetLastError() != cast(u32, 183)) { return 0; } /* ERROR_ALREADY_EXISTS */
-    }
+    let dc: i64 = sys::dir_create_cstr(address(g_tmp_work_dir[0]));
+    if (dc < 0 && dc != -3) { return 0; } /* -3 == ALREADY_EXISTS */
     tmp_getenv_lit("TMP", address(g_tmp_old_tmp[0]), 1024);
     tmp_getenv_lit("TEMP", address(g_tmp_old_temp[0]), 1024);
     g_tmp_env_saved = 1;
@@ -361,9 +355,8 @@ unsafe function cleanup_tmp_work_dir(): void {
             let _ = sys::path_remove_cstr(address(full3[0]));
             let _ = cmd_append_str(address(full3[0]), fp3, "freestanding.asm");
             let _ = sys::path_remove_cstr(address(full3[0]));
-            if (RemoveDirectoryA(address(g_tmp_work_dir[0])) != 0) { break; }
-            let derr: u32 = GetLastError();
-            if (derr == cast(u32, 2) || derr == cast(u32, 3)) { break; }
+            let dr: i64 = sys::dir_remove_cstr(address(g_tmp_work_dir[0]));
+            if (dr >= 0 || dr == -2) { break; } /* -2 == NOT_FOUND */
             let _ = sys::sleep_ms(30);
             dattempt = dattempt + 1;
         }
@@ -392,9 +385,8 @@ unsafe function cleanup_tmp_work_dir(): void {
             }
             let _ = FindClose(h);
         }
-        if (RemoveDirectoryA(address(g_tmp_work_dir[0])) != 0) { break; }
-        let err: u32 = GetLastError();
-        if (err == cast(u32, 2) || err == cast(u32, 3)) { break; }
+        let dr2: i64 = sys::dir_remove_cstr(address(g_tmp_work_dir[0]));
+        if (dr2 >= 0 || dr2 == -2) { break; } /* -2 == NOT_FOUND */
         let _ = sys::sleep_ms(30);
         attempt = attempt + 1;
     }
