@@ -2553,6 +2553,14 @@ static ASTNode *parse_defer(Parser *p) {
     return node;
 }
 
+static ASTNode *parse_errdefer(Parser *p) {
+    Token *tok = advance(p);
+    ASTNode *body = (current(p)->type == TOK_LBRACE) ? parse_block(p) : parse_stmt(p);
+    ASTNode *node = ast_new_errdefer(body);
+    node->line = tok->line;
+    return node;
+}
+
 /* stmt */
 static ASTNode *parse_stmt(Parser *p) {
     if (handle_misplaced_cfg(p))
@@ -2610,6 +2618,9 @@ static ASTNode *parse_stmt(Parser *p) {
 
     case TOK_DEFER:
         return parse_defer(p);
+
+    case TOK_ERRDEFER:
+        return parse_errdefer(p);
 
     case TOK_STATIC_ASSERT:
         return parse_static_assert(p);

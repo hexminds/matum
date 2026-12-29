@@ -1,0 +1,52 @@
+struct Point {
+    x: i32;
+    y: i32;
+}
+
+enum Choice {
+    A(i32),
+    B(i32)
+}
+
+function test_if_else(c: i32): i32 {
+    let x: i32;
+    if (c != 0) {
+        x = 10;
+    } else {
+        x = 20;
+    }
+    return x;
+}
+
+function test_early_return(c: i32): i32 {
+    let x: i32;
+    if (c == 0) {
+        return 7;
+    } else {
+        x = 30;
+    }
+    return x;
+}
+
+function test_match(ch: Choice): i32 {
+    let r: i32 = match (ch) {
+        A(v) => v + 1,
+        B(v) => v + 2
+    };
+    return r;
+}
+
+function main(): int {
+    println(test_if_else(1));
+    println(test_if_else(0));
+    println(test_early_return(0));
+    println(test_early_return(1));
+    println(test_match(Choice::A(40)));
+    println(test_match(Choice::B(40)));
+
+    let p: Point;
+    p.x = 3;
+    p.y = 4;
+    println(p.x + p.y);
+    return 0;
+}

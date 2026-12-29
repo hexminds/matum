@@ -1,0 +1,6 @@
+function main(): int {
+    let x: i32;
+    let r: ref(i32) = borrow(x);
+    let _ = dereference(r);
+    return 0;
+}

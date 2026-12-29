@@ -469,6 +469,11 @@ unsafe function gate_expr(g: pointer(GateCtx), idx: i32): i32 {
         g.failed = 1;
         return -1;
     }
+    if (np.kind == ast::AST_ERRDEFER()) {
+        b86_diag(g.path, np.line, "'errdefer' is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
     if (np.kind == ast::AST_NUMBER()) {
         let v: u64 = b86_parse_u64_lit(g.src, b86_tok_off(g.tl, np.tok_idx), b86_tok_len(g.tl, np.tok_idx));
         return gate_lit(g, v, 0, np.line);
@@ -559,6 +564,11 @@ unsafe function gate_stmt(g: pointer(GateCtx), idx: i32, is_top: i32): i32 {
     }
     if (np.kind == ast::AST_QUESTION()) {
         b86_diag(g.path, np.line, "'?' is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
+    if (np.kind == ast::AST_ERRDEFER()) {
+        b86_diag(g.path, np.line, "'errdefer' is not supported on target 8086-rom");
         g.failed = 1;
         return -1;
     }

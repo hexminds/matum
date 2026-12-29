@@ -1,0 +1,20 @@
+enum Res {
+    Ok(i32),
+    Err(i32)
+}
+
+function bad(): Res {
+    let i: i32 = 0;
+    while (i < 1) {
+        errdefer {
+            break;
+        }
+        i = i + 1;
+    }
+    return Res::Ok(0);
+}
+
+function main(): int {
+    let _ = bad();
+    return 0;
+}

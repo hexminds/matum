@@ -1,0 +1,9 @@
+function main(): int {
+    let x: i32;
+    let c: i32 = 1;
+    if (c != 0) {
+        x = 42;
+    }
+    println(x);
+    return 0;
+}

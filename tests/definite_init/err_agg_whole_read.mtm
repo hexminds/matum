@@ -1,0 +1,14 @@
+struct Pair {
+    a: i32;
+    b: i32;
+}
+
+function consume(p: Pair): i32 {
+    return p.a;
+}
+
+function main(): int {
+    let p: Pair;
+    println(consume(p));
+    return 0;
+}

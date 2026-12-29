@@ -1,0 +1,8 @@
+function not_result(): i32 {
+    errdefer println(1);
+    return 0;
+}
+
+function main(): int {
+    return not_result();
+}

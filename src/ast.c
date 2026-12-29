@@ -817,6 +817,12 @@ ASTNode *ast_new_defer(ASTNode *body) {
     return node;
 }
 
+ASTNode *ast_new_errdefer(ASTNode *body) {
+    ASTNode *node = ast_alloc(AST_ERRDEFER);
+    node->expr = body;
+    return node;
+}
+
 ASTNode *ast_new_expr_stmt(ASTNode *expr) {
     ASTNode *node = ast_alloc(AST_EXPR_STMT);
     node->expr = expr;
@@ -1590,6 +1596,7 @@ void ast_free(ASTNode *node) {
     case AST_RETURN:
     case AST_EXPR_STMT:
     case AST_DEFER:
+    case AST_ERRDEFER:
     case AST_CAST:
         ast_free(node->expr);
         break;
@@ -2103,6 +2110,7 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
     case AST_RETURN:
     case AST_EXPR_STMT:
     case AST_DEFER:
+    case AST_ERRDEFER:
         n->expr = ast_clone_subst(node->expr, args, argc);
         break;
 
@@ -2306,6 +2314,10 @@ void ast_print(ASTNode *node, int indent) {
         break;
     case AST_DEFER:
         printf("DEFER\n");
+        ast_print(node->expr, indent + 1);
+        break;
+    case AST_ERRDEFER:
+        printf("ERRDEFER\n");
         ast_print(node->expr, indent + 1);
         break;
 

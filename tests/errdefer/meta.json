@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "错误早退清理 errdefer（ADR-0058）",
+    "description": "errdefer 仅在 Result 函数 Err 早退/?/动态 Err 返回时按共享 LIFO 栈执行，Ok 路径零开销跳过"
+  },
+  "en": {
+    "name": "errdefer Cleanup (ADR-0058)",
+    "description": "errdefer executes on shared LIFO stack only on Result Err / ? / dynamic Err return; skipped on Ok path"
+  },
+  "order": 50
+}

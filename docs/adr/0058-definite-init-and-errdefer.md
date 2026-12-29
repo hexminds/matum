@@ -1,8 +1,8 @@
 ---
 title: 内存模型前置基建 M1：局部变量确定性初始化检查与 errdefer 错误早退清理
 adr_id: ADR-0058
-version: 0.1
-status: Proposed
+version: 0.2
+status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
 source_of_truth: false
@@ -12,7 +12,7 @@ source_of_truth: false
 
 ## 状态
 
-`Proposed`（2026-12-30 起草，待用户评审批准；L3 语言行为变更，批准前不得开卡写实现代码）
+`Accepted`（2026-12-30 用户批准，L3；实施见 `TC-0260`）
 
 本 ADR 对应 `docs/04-tech-selection.md` §7.8 规划的 **切片 M1**，是 Matum 内存管理与访问模型（C1 线性资源 + B1 非逃逸独占借用）的第一道前置基建。
 

@@ -1,0 +1,16 @@
+enum Res {
+    Ok(i32),
+    Err(i32)
+}
+
+function bad(): Res {
+    errdefer {
+        return Res::Err(1);
+    }
+    return Res::Ok(0);
+}
+
+function main(): int {
+    let _ = bad();
+    return 0;
+}

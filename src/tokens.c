@@ -99,6 +99,8 @@ const char *tok_type_name(TokenType type) {
         return "BREAK";
     case TOK_DEFER:
         return "DEFER";
+    case TOK_ERRDEFER:
+        return "ERRDEFER";
     case TOK_STRUCT:
         return "STRUCT";
     case TOK_CLASS:

@@ -1551,6 +1551,14 @@ unsafe function parse_stmt(p: pointer(Parser)): i32 {
         np.a = inner;
         return n;
     }
+    if (k == tokens::TK_KEYWORD() && cur_eq(p, "errdefer")) {
+        let _ = advance(p);
+        let inner: i32 = parse_stmt(p);
+        let n: i32 = ast::ast_new(p.pool, ast::AST_ERRDEFER(), ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        np.a = inner;
+        return n;
+    }
     if (k == tokens::TK_IDENT() && cur_eq(p, "asm")) {
         let _ = advance(p);
         let n: i32 = ast::ast_new(p.pool, ast::AST_ASM(), ln, cl);

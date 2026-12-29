@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.54
+version: 0.55
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -104,7 +104,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0055 | OS 原语抽象层与 UTF-8 单一文本契约 | Accepted（2026-12-29 用户批准；L2，按决策 6 切片 S1–S4 逐卡实施，S1 自 `TC-0211` 起） | 标准库 / 编译器源码 / 双前端 / 平台层 / 后端运行时 / 文本编码 |
 | ADR-0056 | 条件编译属性 `#[cfg]`（顶层声明与导入的编译期静态剔除） | Accepted（2026-12-29 用户批准，L3；实施卡 `TC-0214` 已完成，`FR-37`/`T-23`） | 语言语法 / 双前端 parser / 目标上下文 / 确定性固定点 / NP-14 |
 | ADR-0057 | interned `TypeId` 与 `TypeTable` 类型池重构（T3a / NP-09） | Accepted（2026-12-29 用户批准，L3；S1+S2 实施见 `TC-0236`） | 类型系统 / AST / IR / 后端 / 泛型与函数指针 |
-| ADR-0058 | 内存模型前置基建 M1：局部变量确定性初始化检查与 `errdefer` 错误早退清理 | Proposed（2026-12-30 起草，L3；待用户评审批准） | 词法 / 语法 / 语义检查 / 双前端 / `defer` 与 `?` 降级 |
+| ADR-0058 | 内存模型前置基建 M1：局部变量确定性初始化检查与 `errdefer` 错误早退清理 | Accepted（2026-12-30 用户批准，L3；实施见 `TC-0260`） | 词法 / 语法 / 语义检查 / 双前端 / `defer` 与 `?` 降级 |
 
 ## 4. 编写规则
 

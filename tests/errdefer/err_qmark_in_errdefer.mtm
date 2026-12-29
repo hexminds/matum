@@ -1,0 +1,20 @@
+enum Res {
+    Ok(i32),
+    Err(i32)
+}
+
+function helper(): Res {
+    return Res::Err(1);
+}
+
+function bad(): Res {
+    errdefer {
+        let _ = helper()?;
+    }
+    return Res::Ok(0);
+}
+
+function main(): int {
+    let _ = bad();
+    return 0;
+}

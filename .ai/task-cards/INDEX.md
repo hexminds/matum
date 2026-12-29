@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 259 张：Confirmed 18、Done 215、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
+> 收录 260 张：Confirmed 18、Done 216、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（215）
+### Done（216）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -248,6 +248,7 @@
 | TC-0257 | NP-11 / ADR-0029 S4f：修复 x64_ir 负 64 位立即数零扩展、SSA cast 32 位截断折叠与 struct/enum sret/match 完整性守卫 | L2 | 2026-12-30T04:28:00+08:00 | [TC-0257-np11-s4f-ssa-types-sret-enum-guards.md](TC-0257-np11-s4f-ssa-types-sret-enum-guards.md) |
 | TC-0258 | NP-11 / ADR-0029 S4g：将 --ssa-codegen 差分扩展至 allocator/layout/must_use/panic/io/unsafe/abi 7 个套件并修复 3 处根因缺陷 | L2 | 2026-12-30T04:42:00+08:00 | [TC-0258-np11-s4g-ssa-remaining-suites.md](TC-0258-np11-s4g-ssa-remaining-suites.md) |
 | TC-0259 | NP-11 / ADR-0029 S4h：修复 SSA AST_ASM 漏标 incomplete 与 incomplete 叶子函数被误内联缺陷 | L2 | 2026-12-30T05:00:00+08:00 | [TC-0259-np11-s4h-ssa-asm-and-incomplete-inline.md](TC-0259-np11-s4h-ssa-asm-and-incomplete-inline.md) |
+| TC-0260 | 落地 ADR-0058：局部变量确定性初始化检查与 errdefer 错误早退清理（双前端） | L3 | 2026-12-30T05:10:00+08:00 | [TC-0260-adr0058-definite-init-and-errdefer.md](TC-0260-adr0058-definite-init-and-errdefer.md) |
 
 ### Completed（2）
 

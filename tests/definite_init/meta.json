@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "确定性初始化检查（ADR-0058）",
+    "description": "局部变量两态前向控制流确定性初始化检查（标量严格 + 聚合过渡边界）"
+  },
+  "en": {
+    "name": "Definite Initialization (ADR-0058)",
+    "description": "Two-state forward CFG definite initialization check for local variables (strict scalars, transitional aggregates)"
+  },
+  "order": 49
+}

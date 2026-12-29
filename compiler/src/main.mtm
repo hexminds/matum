@@ -403,6 +403,7 @@ unsafe function ast_kind_name(k: i32): String {
     if (k == ast::AST_BREAK()) { return "BREAK"; }
     if (k == ast::AST_CONTINUE()) { return "CONTINUE"; }
     if (k == ast::AST_DEFER()) { return "DEFER"; }
+    if (k == ast::AST_ERRDEFER()) { return "ERRDEFER"; }
     if (k == ast::AST_EXPR_STMT()) { return "EXPR_STMT"; }
     if (k == ast::AST_ASSIGN()) { return "ASSIGN"; }
     if (k == ast::AST_CALL()) { return "CALL"; }

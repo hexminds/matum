@@ -251,8 +251,10 @@ typedef struct {
     int unsafe_depth;
     ASTNode *defer_stmts[128];
     int defer_scopes[128];
+    int defer_is_err[128]; /* 0 = DEFER_ALWAYS, 1 = DEFER_ON_ERR（ADR-0058） */
     int defer_count;
     int defer_active_depth;
+    int defer_active_is_err[16];
     int defer_while_bases[16];
     /* ---- SSA 双发射状态（g_build_ssa 打开且本函数属于受控子集时有效） ---- */
     int ssa_on;            /* 本函数是否发射 SSA */
@@ -4190,7 +4192,7 @@ static IrOperand convert_to(GenCtx *cx, IrOperand value, VarType from, VarType t
 
 /* ---- ADR-0038：match 表达式降级（纯链式判别位比较，不引入新 IR） ---- */
 
-static void emit_defer_slice(GenCtx *cx, int min_idx);
+static void emit_defer_slice(GenCtx *cx, int min_idx, int include_err);
 
 /* 识别 ADR-0039 S3 Result 形状：带负载枚举且变体集恰为 {Ok, Err}（顺序无关），各恰好 1 个负载。 */
 static int enum_is_result_shape(const EnumDef *def, int *ok_idx_out, int *err_idx_out) {
@@ -4244,7 +4246,10 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     if (cx->ssa_on && cx->ssa_func)
         cx->ssa_func->incomplete = 1;
     if (cx->defer_active_depth > 0) {
-        irgen_error_at(node, "'?' is not allowed inside a defer block");
+        if (cx->defer_active_is_err[cx->defer_active_depth - 1])
+            irgen_error_at(node, "'?' is not allowed inside an errdefer block");
+        else
+            irgen_error_at(node, "'?' is not allowed inside a defer block");
         return ir_imm(0, TYPE_I32);
     }
 
@@ -4402,7 +4407,7 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     rcp->imm = fn_def->total_size;
     rcp->type = TYPE_ENUM;
 
-    emit_defer_slice(cx, 0);
+    emit_defer_slice(cx, 0, 1);
     IrInstr *ret = ir_emit(cx->fn, IR_RET);
     ret->flags |= IRF_SRET;
     ret->type = TYPE_VOID;
@@ -5211,11 +5216,130 @@ static void lower_if(GenCtx *cx, ASTNode *node) {
 
 static void lower_stmt(GenCtx *cx, ASTNode *node);
 
-static void emit_defer_slice(GenCtx *cx, int min_idx) {
+static void validate_errdefer_expr(const ASTNode *n) {
+    if (!n)
+        return;
+    if (n->type == AST_QUESTION) {
+        irgen_error_at(n, "'?' is not allowed inside an errdefer block");
+        return;
+    }
+    switch (n->type) {
+    case AST_BINARY:
+        validate_errdefer_expr(n->left);
+        validate_errdefer_expr(n->right);
+        break;
+    case AST_UNARY:
+        validate_errdefer_expr(n->unary_expr);
+        break;
+    case AST_CAST:
+    case AST_FIELD_ACCESS:
+        validate_errdefer_expr(n->expr ? n->expr : n->field_object);
+        break;
+    case AST_ARRAY_ACCESS:
+        validate_errdefer_expr(n->array_access_index);
+        break;
+    case AST_FUNC_CALL:
+        for (int i = 0; i < n->arg_count; i++)
+            validate_errdefer_expr(n->args[i]);
+        break;
+    case AST_METHOD_CALL:
+        validate_errdefer_expr(n->receiver);
+        for (int i = 0; i < n->arg_count; i++)
+            validate_errdefer_expr(n->args[i]);
+        break;
+    case AST_NEW:
+        for (int i = 0; i < n->new_arg_count; i++)
+            validate_errdefer_expr(n->new_args[i]);
+        break;
+    case AST_MATCH:
+        validate_errdefer_expr(n->expr);
+        for (int i = 0; i < n->match_arm_count; i++) {
+            const ASTNode *arm = n->match_arms[i];
+            if (arm && arm->expr)
+                validate_errdefer_expr(arm->expr);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static void validate_errdefer_stmt(const ASTNode *n, int loop_depth) {
+    if (!n)
+        return;
+    switch (n->type) {
+    case AST_BLOCK:
+        for (int i = 0; i < n->stmt_count; i++)
+            validate_errdefer_stmt(n->stmts[i], loop_depth);
+        break;
+    case AST_RETURN:
+        irgen_error_at(n, "'return' is not allowed inside an errdefer block");
+        break;
+    case AST_BREAK:
+        if (loop_depth == 0)
+            irgen_error_at(n, "'break' cannot exit an errdefer block");
+        break;
+    case AST_CONTINUE:
+        if (loop_depth == 0)
+            irgen_error_at(n, "'continue' cannot exit an errdefer block");
+        break;
+    case AST_IF:
+        validate_errdefer_expr(n->if_cond);
+        validate_errdefer_stmt(n->if_body, loop_depth);
+        validate_errdefer_stmt(n->else_body, loop_depth);
+        break;
+    case AST_WHILE:
+        validate_errdefer_expr(n->while_cond);
+        validate_errdefer_stmt(n->while_body, loop_depth + 1);
+        break;
+    case AST_VAR_DECL:
+        validate_errdefer_expr(n->var_init);
+        break;
+    case AST_ASSIGN:
+        validate_errdefer_expr(n->assign_expr);
+        break;
+    case AST_FIELD_ASSIGN:
+        validate_errdefer_expr(n->field_object);
+        validate_errdefer_expr(n->field_value);
+        break;
+    case AST_ARRAY_ASSIGN:
+        validate_errdefer_expr(n->array_index);
+        validate_errdefer_expr(n->array_assign_expr);
+        break;
+    case AST_DEREF_ASSIGN:
+        validate_errdefer_expr(n->deref_target);
+        validate_errdefer_expr(n->deref_value);
+        break;
+    case AST_EXPR_STMT:
+    case AST_DELETE:
+        validate_errdefer_expr(n->expr);
+        break;
+    case AST_DEFER:
+    case AST_ERRDEFER:
+        validate_errdefer_stmt(n->expr, loop_depth);
+        break;
+    default:
+        break;
+    }
+}
+
+static int has_errdefer_in_range(GenCtx *cx, int min_idx) {
+    for (int i = min_idx; i < cx->defer_count; i++) {
+        if (cx->defer_is_err[i])
+            return 1;
+    }
+    return 0;
+}
+
+static void emit_defer_slice(GenCtx *cx, int min_idx, int include_err) {
     int top = cx->defer_count;
     for (int i = top - 1; i >= min_idx; i--) {
-        if (cx->defer_active_depth < 16)
+        if (!include_err && cx->defer_is_err[i])
+            continue;
+        if (cx->defer_active_depth < 16) {
             cx->defer_while_bases[cx->defer_active_depth] = cx->while_depth;
+            cx->defer_active_is_err[cx->defer_active_depth] = cx->defer_is_err[i];
+        }
         cx->defer_active_depth++;
         lower_stmt(cx, cx->defer_stmts[i]);
         cx->defer_active_depth--;
@@ -5335,7 +5459,10 @@ static void lower_while(GenCtx *cx, ASTNode *node) {
 
 static void lower_return(GenCtx *cx, ASTNode *node) {
     if (cx->defer_active_depth > 0) {
-        irgen_error_at(node, "return is not allowed inside defer");
+        if (cx->defer_active_is_err[cx->defer_active_depth - 1])
+            irgen_error_at(node, "'return' is not allowed inside an errdefer block");
+        else
+            irgen_error_at(node, "return is not allowed inside defer");
         return;
     }
     if (node->expr) {
@@ -5365,7 +5492,53 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
             cp->type = is_struct_sret ? TYPE_STRUCT : TYPE_ENUM;
             if (cx->ssa_on && cx->ssa_func)
                 cx->ssa_func->incomplete = 1;
-            emit_defer_slice(cx, 0);
+            int fn_ok = -1, fn_err = -1;
+            int is_res = ret_enum && enum_is_result_shape(ret_enum, &fn_ok, &fn_err);
+            if (is_res && has_errdefer_in_range(cx, 0)) {
+                if (node->expr->type == AST_ENUM_VARIANT && node->expr->value) {
+                    if (strcmp(node->expr->value, "Err") == 0) {
+                        /* 路径 B：显式 return Err(...) */
+                        emit_defer_slice(cx, 0, 1);
+                    } else {
+                        /* 路径 A：显式 return Ok(...)，跳过 errdefer（0 条指令） */
+                        emit_defer_slice(cx, 0, 0);
+                    }
+                    IrInstr *in = ir_emit(cx->fn, IR_RET);
+                    in->flags |= IRF_SRET;
+                    return;
+                }
+                /* 路径 C：动态 Result 变量返回，读取偏移 0 的 i32 判别位与 Err 比较 */
+                IrOperand tag = ir_new_temp(cx->fn, TYPE_I32);
+                IrInstr *ldtag = ir_emit(cx->fn, IR_LOAD_IND);
+                ldtag->dst = tag;
+                ldtag->a = dst;
+                ldtag->type = TYPE_I32;
+
+                IrOperand cmp = ir_new_temp(cx->fn, TYPE_I32);
+                IrInstr *bin = ir_emit(cx->fn, IR_BINOP);
+                bin->dst = cmp;
+                bin->a = tag;
+                bin->b = ir_imm(ret_enum->variant_values[fn_err], TYPE_I32);
+                bin->text = "==";
+                bin->type = TYPE_I32;
+
+                int ok_label = ir_new_label(cx->fn);
+                IrInstr *jz = ir_emit(cx->fn, IR_JZ);
+                jz->a = cmp;
+                jz->label = ok_label;
+
+                emit_defer_slice(cx, 0, 1);
+                IrInstr *err_ret = ir_emit(cx->fn, IR_RET);
+                err_ret->flags |= IRF_SRET;
+
+                IrInstr *lbl = ir_emit(cx->fn, IR_LABEL);
+                lbl->label = ok_label;
+                emit_defer_slice(cx, 0, 0);
+                IrInstr *ok_ret = ir_emit(cx->fn, IR_RET);
+                ok_ret->flags |= IRF_SRET;
+                return;
+            }
+            emit_defer_slice(cx, 0, 0);
             IrInstr *in = ir_emit(cx->fn, IR_RET);
             in->flags |= IRF_SRET;
             return;
@@ -5374,14 +5547,14 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
         val = convert_to(cx, val, expr_type_cx(cx, node->expr), cx->ret_type);
         if (cx->ssa_on && cx->ssa_cur && cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE)
             ssa_term_return(cx->ssa_cur, cx->ssa_last, ssa_value_valid(cx->ssa_last));
-        emit_defer_slice(cx, 0);
+        emit_defer_slice(cx, 0, 0);
         IrInstr *in = ir_emit(cx->fn, IR_RET);
         in->a = val;
         in->type = cx->ret_type;
         in->flags |= IRF_RET_VAL;
         return;
     }
-    emit_defer_slice(cx, 0);
+    emit_defer_slice(cx, 0, 0);
     if (cx->ssa_on && cx->ssa_cur && cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE) {
         SsaValue none = ssa_invalid();
         ssa_term_return(cx->ssa_cur, none, 0);
@@ -5448,7 +5621,7 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
         int saved_ssa_on = cx->ssa_on;
         if (cx->ssa_on && cx->ssa_cur && cx->ssa_cur->term.kind != SSA_TERM_UNREACHABLE)
             cx->ssa_on = 0;
-        emit_defer_slice(cx, pop_to);
+        emit_defer_slice(cx, pop_to, 0);
         cx->ssa_on = saved_ssa_on;
         cx->defer_count = pop_to;
         if (node->is_unsafe)
@@ -5463,8 +5636,27 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
         }
         cx->defer_stmts[cx->defer_count] = node->expr;
         cx->defer_scopes[cx->defer_count] = cx->scope_depth;
+        cx->defer_is_err[cx->defer_count] = 0;
         cx->defer_count++;
         break;
+    case AST_ERRDEFER: {
+        EnumDef *fn_def = payload_enum_lookup(cx->ret_type, cx->ret_struct);
+        int fn_ok = -1, fn_err = -1;
+        if (!enum_is_result_shape(fn_def, &fn_ok, &fn_err)) {
+            irgen_error_at(node, "'errdefer' can only be used in a function returning a Result");
+            break;
+        }
+        validate_errdefer_stmt(node->expr, 0);
+        if (cx->defer_count >= 128) {
+            irgen_error_at(node, "too many defer statements in function (max 128)");
+            break;
+        }
+        cx->defer_stmts[cx->defer_count] = node->expr;
+        cx->defer_scopes[cx->defer_count] = cx->scope_depth;
+        cx->defer_is_err[cx->defer_count] = 1;
+        cx->defer_count++;
+        break;
+    }
     case AST_VAR_DECL:
         lower_var_decl(cx, node);
         break;
@@ -5495,11 +5687,14 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
     case AST_CONTINUE: {
         if (cx->defer_active_depth > 0 &&
             cx->while_depth <= cx->defer_while_bases[cx->defer_active_depth - 1]) {
-            irgen_error_at(node, "continue cannot escape defer");
+            if (cx->defer_active_is_err[cx->defer_active_depth - 1])
+                irgen_error_at(node, "'continue' cannot exit an errdefer block");
+            else
+                irgen_error_at(node, "continue cannot escape defer");
             break;
         }
         if (cx->while_depth > 0) {
-            emit_defer_slice(cx, cx->while_defer_bases[cx->while_depth - 1]);
+            emit_defer_slice(cx, cx->while_defer_bases[cx->while_depth - 1], 0);
             IrInstr *j = ir_emit(cx->fn, IR_JMP);
             j->label = cx->while_labels[cx->while_depth - 1][0];
             if (cx->ssa_on && cx->ssa_cur && cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE) {
@@ -5517,11 +5712,14 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
     case AST_BREAK: {
         if (cx->defer_active_depth > 0 &&
             cx->while_depth <= cx->defer_while_bases[cx->defer_active_depth - 1]) {
-            irgen_error_at(node, "break cannot escape defer");
+            if (cx->defer_active_is_err[cx->defer_active_depth - 1])
+                irgen_error_at(node, "'break' cannot exit an errdefer block");
+            else
+                irgen_error_at(node, "break cannot escape defer");
             break;
         }
         if (cx->while_depth > 0) {
-            emit_defer_slice(cx, cx->while_defer_bases[cx->while_depth - 1]);
+            emit_defer_slice(cx, cx->while_defer_bases[cx->while_depth - 1], 0);
             IrInstr *j = ir_emit(cx->fn, IR_JMP);
             j->label = cx->while_labels[cx->while_depth - 1][1];
             if (cx->ssa_on && cx->ssa_cur && cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE) {
@@ -5710,6 +5908,7 @@ static void esc_check_stmt(EscapeCtx *e, const ASTNode *n) {
         esc_check_stmt(e, n->while_body);
         break;
     case AST_DEFER:
+    case AST_ERRDEFER:
         esc_check_stmt(e, n->expr);
         break;
     case AST_RETURN:
@@ -5730,6 +5929,413 @@ static void check_local_escape(const ASTNode *decl) {
     esc_check_stmt(&e, decl->func_body);
 }
 
+/* ---- ADR-0058 决策 1：局部变量确定性初始化检查（Definite Initialization）---- */
+
+#define DI_MAX_VARS 256
+
+typedef struct {
+    const char *name;
+    unsigned char init;     /* 0 = Uninit, 1 = Init */
+    unsigned char is_agg;   /* 1 = struct/class/array（M1 过渡规则） */
+    unsigned char is_array; /* 1 = local array (decays to pointer when passed to calls) */
+} DiVar;
+
+typedef struct {
+    DiVar vars[DI_MAX_VARS];
+    int count;
+} DiCtx;
+
+static DiVar *di_find(DiCtx *d, const char *name) {
+    if (!name)
+        return NULL;
+    for (int i = d->count - 1; i >= 0; i--) {
+        if (strcmp(d->vars[i].name, name) == 0)
+            return &d->vars[i];
+    }
+    return NULL;
+}
+
+static void di_push(DiCtx *d, const char *name, int init, int is_agg, int is_array) {
+    if (!name || d->count >= DI_MAX_VARS)
+        return;
+    DiVar *v = &d->vars[d->count++];
+    v->name = name;
+    v->init = (unsigned char)(init ? 1 : 0);
+    v->is_agg = (unsigned char)(is_agg ? 1 : 0);
+    v->is_array = (unsigned char)(is_array ? 1 : 0);
+}
+
+static void di_save_init(const DiCtx *d, unsigned char *out, int n) {
+    for (int i = 0; i < n; i++)
+        out[i] = d->vars[i].init;
+}
+
+static void di_restore_init(DiCtx *d, const unsigned char *in, int n) {
+    for (int i = 0; i < n; i++)
+        d->vars[i].init = in[i];
+}
+
+static void di_report_uninit(const ASTNode *node, const char *name) {
+    char msg[256];
+    snprintf(msg, sizeof(msg), "use of uninitialized local variable '%s'", name);
+    irgen_error_at(node, msg);
+}
+
+static int di_type_is_agg(VarType t) { return type_is_struct(type_strip_const(t)); }
+
+static const char *di_lvalue_root_name(const ASTNode *n) {
+    while (n) {
+        if (n->type == AST_IDENT)
+            return n->value;
+        if (n->type == AST_ARRAY_ACCESS)
+            return n->array_access_name;
+        if (n->type == AST_FIELD_ACCESS) {
+            n = n->field_object;
+            continue;
+        }
+        break;
+    }
+    return NULL;
+}
+
+static void di_mark_init_root(DiCtx *d, const ASTNode *n) {
+    const char *root = di_lvalue_root_name(n);
+    if (!root)
+        return;
+    DiVar *v = di_find(d, root);
+    if (v)
+        v->init = 1;
+}
+
+static int di_check_stmt(DiCtx *d, const ASTNode *n);
+static void di_check_expr(DiCtx *d, const ASTNode *n);
+
+static int di_check_match(DiCtx *d, const ASTNode *n) {
+    di_check_expr(d, n->expr);
+    if (n->match_arm_count <= 0)
+        return 0;
+    int orig_count = d->count;
+    unsigned char entry_init[DI_MAX_VARS];
+    unsigned char merged_init[DI_MAX_VARS];
+    di_save_init(d, entry_init, orig_count);
+    int has_merged = 0;
+    for (int i = 0; i < n->match_arm_count; i++) {
+        const ASTNode *arm = n->match_arms[i];
+        if (!arm)
+            continue;
+        d->count = orig_count;
+        di_restore_init(d, entry_init, orig_count);
+        for (int b = 0; b < arm->param_count; b++) {
+            if (arm->params[b] && arm->params[b]->value)
+                di_push(d, arm->params[b]->value, 1, 0, 0);
+        }
+        int arm_term = 0;
+        if (arm->expr) {
+            if (arm->expr->type == AST_BLOCK)
+                arm_term = di_check_stmt(d, arm->expr);
+            else
+                di_check_expr(d, arm->expr);
+        }
+        if (!arm_term) {
+            if (!has_merged) {
+                di_save_init(d, merged_init, orig_count);
+                has_merged = 1;
+            } else {
+                for (int k = 0; k < orig_count; k++)
+                    merged_init[k] = (unsigned char)(merged_init[k] && d->vars[k].init);
+            }
+        }
+    }
+    d->count = orig_count;
+    if (!has_merged) {
+        di_restore_init(d, entry_init, orig_count);
+        return 1;
+    }
+    di_restore_init(d, merged_init, orig_count);
+    return 0;
+}
+
+static void di_check_expr(DiCtx *d, const ASTNode *n) {
+    if (!n)
+        return;
+    switch (n->type) {
+    case AST_IDENT: {
+        DiVar *v = di_find(d, n->value);
+        if (v && !v->init)
+            di_report_uninit(n, n->value);
+        break;
+    }
+    case AST_ARRAY_ACCESS: {
+        di_check_expr(d, n->array_access_index);
+        DiVar *v = di_find(d, n->array_access_name);
+        if (v && !v->init)
+            di_report_uninit(n, n->array_access_name);
+        break;
+    }
+    case AST_BINARY:
+        di_check_expr(d, n->left);
+        di_check_expr(d, n->right);
+        break;
+    case AST_UNARY:
+        if (n->unary_op && strcmp(n->unary_op, "address") == 0) {
+            /* M1 过渡兼容边界：address(x) 视作可能经出参初始化，不报错并置 Init。 */
+            if (n->unary_expr && n->unary_expr->type == AST_ARRAY_ACCESS)
+                di_check_expr(d, n->unary_expr->array_access_index);
+            di_mark_init_root(d, n->unary_expr);
+            break;
+        }
+        if (n->unary_op &&
+            (strcmp(n->unary_op, "borrow") == 0 || strcmp(n->unary_op, "borrow_mut") == 0)) {
+            di_check_expr(d, n->unary_expr);
+            break;
+        }
+        di_check_expr(d, n->unary_expr);
+        break;
+    case AST_CAST:
+    case AST_QUESTION:
+        di_check_expr(d, n->expr);
+        break;
+    case AST_FUNC_CALL:
+        for (int i = 0; i < n->arg_count; i++) {
+            const ASTNode *arg = n->args[i];
+            if (arg && arg->type == AST_IDENT) {
+                DiVar *v = di_find(d, arg->value);
+                if (v && v->is_array && !v->init) {
+                    /* M1 过渡兼容边界：数组名作实参退化为裸指针，等价于 address(arr)。 */
+                    v->init = 1;
+                    continue;
+                }
+            }
+            di_check_expr(d, arg);
+        }
+        break;
+    case AST_METHOD_CALL: {
+        for (int i = 0; i < n->arg_count; i++) {
+            const ASTNode *arg = n->args[i];
+            if (arg && arg->type == AST_IDENT) {
+                DiVar *v = di_find(d, arg->value);
+                if (v && v->is_array && !v->init) {
+                    v->init = 1;
+                    continue;
+                }
+            }
+            di_check_expr(d, arg);
+        }
+        /* M1 过渡规则：对未初始化聚合局部变量调用方法（如 b.init()）视作初始化。 */
+        if (n->receiver && n->receiver->type == AST_IDENT) {
+            DiVar *v = di_find(d, n->receiver->value);
+            if (v && v->is_agg && !v->init) {
+                v->init = 1;
+                break;
+            }
+        }
+        di_check_expr(d, n->receiver);
+        break;
+    }
+    case AST_FIELD_ACCESS:
+        di_check_expr(d, n->field_object);
+        break;
+    case AST_NEW:
+        for (int i = 0; i < n->new_arg_count; i++)
+            di_check_expr(d, n->new_args[i]);
+        break;
+    case AST_MATCH:
+        (void)di_check_match(d, n);
+        break;
+    default:
+        break;
+    }
+}
+
+static int di_is_panic_call(const ASTNode *expr) {
+    return expr && expr->type == AST_FUNC_CALL && expr->call_name &&
+           strcmp(expr->call_name, "panic") == 0;
+}
+
+static int di_check_stmt(DiCtx *d, const ASTNode *n) {
+    if (!n)
+        return 0;
+    switch (n->type) {
+    case AST_BLOCK: {
+        int saved = d->count;
+        int term = 0;
+        for (int i = 0; i < n->stmt_count; i++) {
+            if (di_check_stmt(d, n->stmts[i])) {
+                term = 1;
+                break;
+            }
+        }
+        d->count = saved;
+        return term;
+    }
+    case AST_VAR_DECL: {
+        int is_agg = di_type_is_agg(n->var_type);
+        if (n->var_init) {
+            di_check_expr(d, n->var_init);
+            di_push(d, n->var_name, 1, is_agg, 0);
+        } else {
+            di_push(d, n->var_name, 0, is_agg, 0);
+        }
+        return 0;
+    }
+    case AST_ARRAY_DECL:
+        di_push(d, n->array_name, 0, 1, 1);
+        return 0;
+    case AST_ASSIGN: {
+        di_check_expr(d, n->assign_expr);
+        DiVar *v = di_find(d, n->assign_name);
+        if (v)
+            v->init = 1;
+        return 0;
+    }
+    case AST_ARRAY_ASSIGN: {
+        di_check_expr(d, n->array_index);
+        di_check_expr(d, n->array_assign_expr);
+        DiVar *v = di_find(d, n->array_assign_name);
+        if (v && v->is_agg)
+            v->init = 1;
+        else if (v && !v->init)
+            di_report_uninit(n, n->array_assign_name);
+        return 0;
+    }
+    case AST_FIELD_ASSIGN: {
+        di_check_expr(d, n->field_value);
+        if (n->field_object) {
+            const char *root = di_lvalue_root_name(n->field_object);
+            DiVar *v = root ? di_find(d, root) : NULL;
+            if (v && v->is_agg)
+                v->init = 1;
+            else
+                di_check_expr(d, n->field_object);
+        }
+        return 0;
+    }
+    case AST_DEREF_ASSIGN:
+        di_check_expr(d, n->deref_value);
+        if (n->deref_target) {
+            const ASTNode *tgt = n->deref_target;
+            if (tgt->type == AST_BINARY && tgt->left && tgt->left->type == AST_IDENT) {
+                DiVar *v = di_find(d, tgt->left->value);
+                if (v && v->is_array && !v->init) {
+                    di_check_expr(d, tgt->right);
+                    v->init = 1;
+                    return 0;
+                }
+            } else if (tgt->type == AST_IDENT) {
+                DiVar *v = di_find(d, tgt->value);
+                if (v && v->is_array && !v->init) {
+                    v->init = 1;
+                    return 0;
+                }
+            }
+            di_check_expr(d, tgt);
+        }
+        return 0;
+    case AST_DELETE:
+        di_check_expr(d, n->expr);
+        return 0;
+    case AST_EXPR_STMT:
+        di_check_expr(d, n->expr);
+        return di_is_panic_call(n->expr);
+    case AST_RETURN:
+        if (n->expr)
+            di_check_expr(d, n->expr);
+        return 1;
+    case AST_BREAK:
+    case AST_CONTINUE:
+        return 1;
+    case AST_DEFER:
+    case AST_ERRDEFER: {
+        int saved = d->count;
+        unsigned char entry_init[DI_MAX_VARS];
+        di_save_init(d, entry_init, saved);
+        (void)di_check_stmt(d, n->expr);
+        d->count = saved;
+        di_restore_init(d, entry_init, saved);
+        return 0;
+    }
+    case AST_IF: {
+        di_check_expr(d, n->if_cond);
+        int orig_count = d->count;
+        unsigned char entry_init[DI_MAX_VARS];
+        unsigned char then_init[DI_MAX_VARS];
+        di_save_init(d, entry_init, orig_count);
+        int then_term = di_check_stmt(d, n->if_body);
+        di_save_init(d, then_init, orig_count);
+        d->count = orig_count;
+        di_restore_init(d, entry_init, orig_count);
+        int else_term = n->else_body ? di_check_stmt(d, n->else_body) : 0;
+        if (then_term && else_term) {
+            d->count = orig_count;
+            for (int k = 0; k < orig_count; k++) {
+                if (d->vars[k].is_agg)
+                    d->vars[k].init = (unsigned char)(then_init[k] || d->vars[k].init);
+                else
+                    d->vars[k].init = entry_init[k];
+            }
+            return 1;
+        }
+        if (then_term && !else_term) {
+            d->count = orig_count;
+            for (int k = 0; k < orig_count; k++) {
+                if (d->vars[k].is_agg && then_init[k])
+                    d->vars[k].init = 1;
+            }
+            return 0;
+        }
+        if (!then_term && else_term) {
+            d->count = orig_count;
+            for (int k = 0; k < orig_count; k++) {
+                if (d->vars[k].is_agg)
+                    d->vars[k].init = (unsigned char)(then_init[k] || d->vars[k].init);
+                else
+                    d->vars[k].init = then_init[k];
+            }
+            return 0;
+        }
+        d->count = orig_count;
+        for (int k = 0; k < orig_count; k++) {
+            if (d->vars[k].is_agg)
+                d->vars[k].init = (unsigned char)(then_init[k] || d->vars[k].init);
+            else
+                d->vars[k].init = (unsigned char)(then_init[k] && d->vars[k].init);
+        }
+        return 0;
+    }
+    case AST_WHILE: {
+        di_check_expr(d, n->while_cond);
+        int orig_count = d->count;
+        unsigned char entry_init[DI_MAX_VARS];
+        di_save_init(d, entry_init, orig_count);
+        (void)di_check_stmt(d, n->while_body);
+        /* 保守规则：循环体可能执行 0 次，不提升外部标量 Uninit 变量状态；
+         * M1 过渡规则：聚合局部缓冲（如 while 循环逐元素填充 digits[i] = ...）保留其 Init 提升。 */
+        d->count = orig_count;
+        for (int k = 0; k < orig_count; k++) {
+            if (!d->vars[k].is_agg)
+                d->vars[k].init = entry_init[k];
+        }
+        return 0;
+    }
+    case AST_MATCH:
+        return di_check_match(d, n);
+    default:
+        return 0;
+    }
+}
+
+static void check_definite_init(const ASTNode *decl) {
+    if (!decl || !decl->func_body)
+        return;
+    DiCtx d;
+    memset(&d, 0, sizeof(d));
+    for (int i = 0; i < decl->param_count; i++) {
+        if (decl->params && decl->params[i] && decl->params[i]->value)
+            di_push(&d, decl->params[i]->value, 1, di_type_is_agg(decl->param_types[i]), 0);
+    }
+    (void)di_check_stmt(&d, decl->func_body);
+}
+
 /* ---- 函数降级 ---- */
 
 static int g_label_seed = 0;
@@ -5740,6 +6346,7 @@ static int g_user_stmt_start = -1;
 
 static void lower_function(ASTNode *decl, int from_input) {
     check_local_escape(decl);
+    check_definite_init(decl);
     IrFunc *fn = ir_new_func(P);
     fn->next_label = g_label_seed;
     fn->from_input = from_input;
