@@ -1632,6 +1632,7 @@ static TypeArg *infer_type_args(GenCtx *cx, ASTNode *tmpl, const ASTNode *call, 
  * ——首参隐含为实现类型，其余参数与返回类型逐项精确匹配。 */
 static int trait_impl_has_method(const char *trait_name, const ASTNode *method,
                                  const TypeArg *concrete) {
+    (void)trait_name;
     for (int i = 0; i < g_function_count; i++) {
         ASTNode *impl = g_functions[i].decl;
         if (!impl->func_name || strcmp(impl->func_name, method->func_name) != 0)
