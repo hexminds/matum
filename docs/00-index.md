@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.66
+version: 0.67
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
@@ -106,6 +106,7 @@ source_of_truth: true
 | [ADR-0054](./adr/0054-macos-x86-64-hosted-target.md) | macOS x86_64 作为一等 hosted 目标（Tatum Mach-O + Darwin 运行时）（Accepted，2026-12-27 用户批准，L2/L3；`MAC-01` 见 TC-0184，实施计划见 `plan/macos-hosted-target-plan.md`） |
 | [ADR-0055](./adr/0055-os-primitive-abstraction-and-utf8-contract.md) | OS 原语抽象层与 UTF-8 单一文本契约（Accepted，2026-12-29 批准；`std.sys` 原语层、按目标实现、窄/宽字节边界方案） |
 | [ADR-0056](./adr/0056-cfg-conditional-compilation.md) | 条件编译属性 `#[cfg]`（顶层声明与导入的编译期静态剔除）（Accepted，2026-12-29 批准，L3；实施卡 `TC-0214` 已完成，`FR-37`/`T-23`） |
+| [ADR-0057](./adr/0057-typeid-type-table.md) | interned `TypeId` 与 `TypeTable` 类型池重构（T3a / NP-09）（Accepted，2026-12-29 用户批准，L3；S1+S2 实施见 `TC-0236`） |
 
 ### 3.2 计划与状态
 

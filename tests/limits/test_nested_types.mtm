@@ -1,0 +1,37 @@
+// TC-0236 (NP-09 / ADR-0057): deeply nested pointer/ref/immut pointer types
+unsafe function read_nested(p: pointer(pointer(pointer(pointer(i32))))): i32 {
+    return dereference(dereference(dereference(dereference(p))));
+}
+
+function read_ref_ptr(p: ref(pointer(immut i32))): i32 {
+    let inner: pointer(immut i32) = dereference(p);
+    unsafe {
+        return dereference(inner);
+    }
+}
+
+function read_mref_ref(r: mut ref(ref(i32))): i32 {
+    let inner: ref(i32) = dereference(r);
+    return dereference(inner);
+}
+
+function main(): i32 {
+    let v: i32 = 42;
+    let p1: pointer(i32) = address(v);
+    let p2: pointer(pointer(i32)) = address(p1);
+    let p3: pointer(pointer(pointer(i32))) = address(p2);
+    let p4: pointer(pointer(pointer(pointer(i32)))) = address(p3);
+    unsafe {
+        println(read_nested(p4));
+    }
+
+    let pi: pointer(immut i32) = address(v);
+    let rpi: ref(pointer(immut i32)) = borrow(pi);
+    println(read_ref_ptr(rpi));
+
+    let ri: ref(i32) = borrow(v);
+    let mrri: mut ref(ref(i32)) = borrow_mut(ri);
+    println(read_mref_ref(mrri));
+
+    return 0;
+}

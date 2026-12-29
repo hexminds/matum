@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.52
+version: 0.53
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
@@ -103,6 +103,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0054 | macOS x86_64 作为一等 hosted 目标（Tatum Mach-O + Darwin 运行时） | Accepted（2026-12-27 用户批准，L2/L3；`MAC-01` 由 TC-0184 批准并同步文档，后续按 `plan/macos-hosted-target-plan.md` 切片实施） | 平台层 / 后端 / 双前端 / 测试夹具 / 宪章平台范围 |
 | ADR-0055 | OS 原语抽象层与 UTF-8 单一文本契约 | Accepted（2026-12-29 用户批准；L2，按决策 6 切片 S1–S4 逐卡实施，S1 自 `TC-0211` 起） | 标准库 / 编译器源码 / 双前端 / 平台层 / 后端运行时 / 文本编码 |
 | ADR-0056 | 条件编译属性 `#[cfg]`（顶层声明与导入的编译期静态剔除） | Accepted（2026-12-29 用户批准，L3；实施卡 `TC-0214` 已完成，`FR-37`/`T-23`） | 语言语法 / 双前端 parser / 目标上下文 / 确定性固定点 / NP-14 |
+| ADR-0057 | interned `TypeId` 与 `TypeTable` 类型池重构（T3a / NP-09） | Accepted（2026-12-29 用户批准，L3；S1+S2 实施见 `TC-0236`） | 类型系统 / AST / IR / 后端 / 泛型与函数指针 |
 
 ## 4. 编写规则
 

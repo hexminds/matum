@@ -289,71 +289,82 @@ int struct_registry_total_size(const char *struct_name) {
     return def ? def->total_size : 0;
 }
 
-const char *var_type_name(VarType t) {
-    static char pointer_name[64];
-    /* const 可包住任意类型（const i32 / const pointer(T) / const ref(T)），
-     * 必须最先处理，否则会被内层 type_is_pointer/type_is_param 提前吃光。 */
+static void append_fmt(char *buf, size_t cap, int *pos, const char *s) {
+    if (*pos >= (int)cap - 1)
+        return;
+    int n = snprintf(buf + *pos, cap - (size_t)*pos, "%s", s);
+    if (n > 0) {
+        *pos += n;
+        if (*pos >= (int)cap)
+            *pos = (int)cap - 1;
+    }
+}
+
+static void format_var_type(VarType t, char *buf, size_t cap, int *pos) {
     if (type_is_const(t)) {
-        static char const_name[96];
-        snprintf(const_name, sizeof(const_name), "const %s", var_type_name(type_strip_const(t)));
-        return const_name;
+        append_fmt(buf, cap, pos, "const ");
+        format_var_type(type_strip_const(t), buf, cap, pos);
+        return;
     }
     if (type_is_ref(t)) {
-        static char ref_name[64];
-        snprintf(ref_name, sizeof(ref_name), "ref(%s)", var_type_name(type_pointee(t)));
-        return ref_name;
+        append_fmt(buf, cap, pos, "ref(");
+        format_var_type(type_pointee(t), buf, cap, pos);
+        append_fmt(buf, cap, pos, ")");
+        return;
     }
     if (type_is_mref(t)) {
-        static char mref_name[64];
-        snprintf(mref_name, sizeof(mref_name), "mut ref(%s)", var_type_name(type_pointee(t)));
-        return mref_name;
+        append_fmt(buf, cap, pos, "mut ref(");
+        format_var_type(type_pointee(t), buf, cap, pos);
+        append_fmt(buf, cap, pos, ")");
+        return;
     }
     if (type_is_pimmut(t)) {
-        static char pimmut_name[64];
-        snprintf(pimmut_name, sizeof(pimmut_name), "pointer(immut %s)",
-                 var_type_name(type_pointee(t)));
-        return pimmut_name;
+        append_fmt(buf, cap, pos, "pointer(immut ");
+        format_var_type(type_pointee(t), buf, cap, pos);
+        append_fmt(buf, cap, pos, ")");
+        return;
     }
     if (type_is_param(t)) {
-        static char param_name[24];
-        snprintf(param_name, sizeof(param_name), "T%d", type_param_index(t));
-        return param_name;
-    }
-    if (type_is_param_ptr(t)) {
-        static char param_ptr_name[32];
-        snprintf(param_ptr_name, sizeof(param_ptr_name), "pointer(T%d)", type_param_index(t));
-        return param_ptr_name;
+        char tmp[32];
+        snprintf(tmp, sizeof(tmp), "T%d", type_param_index(t));
+        append_fmt(buf, cap, pos, tmp);
+        return;
     }
     if (type_is_pointer(t)) {
-        int depth = ((int)t >> TYPE_POINTER_DEPTH_SHIFT) & 0xFF;
-        VarType base = (VarType)((int)t & TYPE_POINTER_BASE_MASK);
-        int pointers = depth;
-        int used = 0;
-        while (pointers-- > 0 && used < (int)sizeof(pointer_name) - 1) {
-            used += snprintf(pointer_name + used, sizeof(pointer_name) - (size_t)used, "pointer(");
-        }
-        used += snprintf(pointer_name + used, sizeof(pointer_name) - (size_t)used, "%s",
-                         var_type_name(base));
-        while (depth-- > 0 && used < (int)sizeof(pointer_name) - 1) {
-            used += snprintf(pointer_name + used, sizeof(pointer_name) - (size_t)used, ")");
-        }
-        return pointer_name;
+        append_fmt(buf, cap, pos, "pointer(");
+        format_var_type(type_pointee(t), buf, cap, pos);
+        append_fmt(buf, cap, pos, ")");
+        return;
     }
     if (type_is_fn(t)) {
-        static char fn_name[256];
         const FnSig *sig = fn_sig_lookup(type_fn_sig(t));
-        if (!sig)
-            return "function";
-        int used = snprintf(fn_name, sizeof(fn_name), "function(");
+        if (!sig) {
+            append_fmt(buf, cap, pos, "function");
+            return;
+        }
+        append_fmt(buf, cap, pos, "function(");
         for (int i = 0; i < sig->param_count; i++) {
             if (i > 0)
-                used += snprintf(fn_name + used, sizeof(fn_name) - (size_t)used, ", ");
-            used += snprintf(fn_name + used, sizeof(fn_name) - (size_t)used, "%s",
-                             var_type_name(sig->param_types[i]));
+                append_fmt(buf, cap, pos, ", ");
+            format_var_type(sig->param_types[i], buf, cap, pos);
         }
-        snprintf(fn_name + used, sizeof(fn_name) - (size_t)used, "): %s",
-                 var_type_name(sig->ret_type));
-        return fn_name;
+        append_fmt(buf, cap, pos, "): ");
+        format_var_type(sig->ret_type, buf, cap, pos);
+        return;
+    }
+    append_fmt(buf, cap, pos, var_type_name(t));
+}
+
+const char *var_type_name(VarType t) {
+    if (t >= TYPE_PRIM_COUNT) {
+        static char bufs[4][256];
+        static int next_buf = 0;
+        char *buf = bufs[next_buf & 3];
+        next_buf++;
+        int pos = 0;
+        buf[0] = '\0';
+        format_var_type(t, buf, sizeof(bufs[0]), &pos);
+        return buf;
     }
     switch (t) {
     case TYPE_INT:
@@ -405,15 +416,32 @@ const char *var_type_name(VarType t) {
     }
 }
 
-VarType type_strip_const(VarType type) { return (VarType)((int)type & ~TYPE_CONST_FLAG); }
+VarType type_strip_const(VarType type) {
+    const TypeDesc *d = type_table_get(type);
+    if (d && d->kind == TYK_CONST)
+        return d->inner;
+    return type;
+}
 
-int type_is_const(VarType type) { return (((int)type & TYPE_CONST_FLAG) != 0); }
+int type_is_const(VarType type) {
+    const TypeDesc *d = type_table_get(type);
+    return (d && d->kind == TYK_CONST) ? 1 : 0;
+}
 
-int type_is_ref(VarType type) { return (((int)type & TYPE_REF_FLAG) != 0); }
+int type_is_ref(VarType type) {
+    const TypeDesc *d = type_table_get(type_strip_const(type));
+    return (d && d->kind == TYK_REF) ? 1 : 0;
+}
 
-int type_is_mref(VarType type) { return (((int)type & TYPE_MREF_FLAG) != 0); }
+int type_is_mref(VarType type) {
+    const TypeDesc *d = type_table_get(type_strip_const(type));
+    return (d && d->kind == TYK_MREF) ? 1 : 0;
+}
 
-int type_is_pimmut(VarType type) { return (((int)type & TYPE_PIMMUT_FLAG) != 0); }
+int type_is_pimmut(VarType type) {
+    const TypeDesc *d = type_table_get(type_strip_const(type));
+    return (d && d->kind == TYK_POINTER_IMMUT) ? 1 : 0;
+}
 
 int type_is_readonly_ptr(VarType type) {
     type = type_strip_const(type);
@@ -421,52 +449,44 @@ int type_is_readonly_ptr(VarType type) {
 }
 
 int type_is_pointer(VarType type) {
-    type = type_strip_const(type);
-    return (((int)type & TYPE_POINTER_FLAG) != 0) || (((int)type & TYPE_PARAM_PTR_FLAG) != 0) ||
-           type_is_ref(type) || type_is_mref(type) || type_is_pimmut(type);
+    const TypeDesc *d = type_table_get(type_strip_const(type));
+    if (!d)
+        return 0;
+    return d->kind == TYK_POINTER || d->kind == TYK_POINTER_IMMUT || d->kind == TYK_REF ||
+           d->kind == TYK_MREF;
 }
 
 VarType type_make_pointer(VarType pointee) {
-    if (type_is_param(pointee))
-        return (VarType)(TYPE_PARAM_PTR_FLAG | (type_param_index(pointee) << TYPE_PARAM_SHIFT));
-    int depth = 1;
-    int base = (int)pointee;
-    if (type_is_pointer(pointee)) {
-        depth = (((int)pointee >> TYPE_POINTER_DEPTH_SHIFT) & 0xFF) + 1;
-        base = (int)pointee & TYPE_POINTER_BASE_MASK;
-    }
-    if (depth > 255)
-        return TYPE_VOID;
-    return (VarType)(TYPE_POINTER_FLAG | (depth << TYPE_POINTER_DEPTH_SHIFT) | base);
+    return type_table_make_unary(TYK_POINTER, type_strip_const(pointee));
 }
 
 VarType type_pointee(VarType pointer_type) {
-    pointer_type = type_strip_const(pointer_type);
-    if (type_is_param_ptr(pointer_type))
-        return type_make_param(type_param_index(pointer_type));
-    /* ref(T) / mut ref(T) / pointer(immut T)：直接以低位内容为 pointee */
-    if (type_is_ref(pointer_type) || type_is_mref(pointer_type) || type_is_pimmut(pointer_type))
-        return (VarType)((int)pointer_type & ~(TYPE_REF_FLAG | TYPE_MREF_FLAG | TYPE_PIMMUT_FLAG));
-    int depth = ((int)pointer_type >> TYPE_POINTER_DEPTH_SHIFT) & 0xFF;
-    int base = (int)pointer_type & TYPE_POINTER_BASE_MASK;
-    if (depth <= 1)
-        return (VarType)base;
-    return (VarType)(TYPE_POINTER_FLAG | ((depth - 1) << TYPE_POINTER_DEPTH_SHIFT) | base);
+    const TypeDesc *d = type_table_get(type_strip_const(pointer_type));
+    if (!d)
+        return TYPE_VOID;
+    if (d->kind == TYK_POINTER || d->kind == TYK_POINTER_IMMUT || d->kind == TYK_REF ||
+        d->kind == TYK_MREF)
+        return d->inner;
+    return TYPE_VOID;
 }
 
 VarType type_make_ref(VarType pointee) {
-    return (VarType)((int)type_strip_const(pointee) | TYPE_REF_FLAG);
+    return type_table_make_unary(TYK_REF, type_strip_const(pointee));
 }
 
 VarType type_make_mref(VarType pointee) {
-    return (VarType)((int)type_strip_const(pointee) | TYPE_MREF_FLAG);
+    return type_table_make_unary(TYK_MREF, type_strip_const(pointee));
 }
 
 VarType type_make_pimmut(VarType pointee) {
-    return (VarType)((int)type_strip_const(pointee) | TYPE_PIMMUT_FLAG);
+    return type_table_make_unary(TYK_POINTER_IMMUT, type_strip_const(pointee));
 }
 
-VarType type_make_const(VarType t) { return (VarType)((int)t | TYPE_CONST_FLAG); }
+VarType type_make_const(VarType t) {
+    if (type_is_const(t))
+        return t;
+    return type_table_make_unary(TYK_CONST, t);
+}
 
 int type_is_integer(VarType type) {
     type = type_strip_const(type);
@@ -494,35 +514,55 @@ int type_is_integer(VarType type) {
 }
 
 int type_is_fn(VarType type) {
-    type = type_strip_const(type);
-    return (((int)type & TYPE_FN_FLAG) != 0);
+    const TypeDesc *d = type_table_get(type_strip_const(type));
+    return (d && d->kind == TYK_FN) ? 1 : 0;
 }
 
 VarType type_make_fn(int sig_id) {
-    if (sig_id < 0 || sig_id > TYPE_FN_SIG_MASK)
+    if (sig_id < 0)
         return TYPE_VOID;
-    return (VarType)(TYPE_FN_FLAG | (sig_id << TYPE_FN_SIG_SHIFT));
+    return type_table_make_indexed(TYK_FN, (uint32_t)sig_id);
 }
 
-int type_fn_sig(VarType type) { return ((int)type >> TYPE_FN_SIG_SHIFT) & TYPE_FN_SIG_MASK; }
+int type_fn_sig(VarType type) {
+    const TypeDesc *d = type_table_get(type_strip_const(type));
+    if (d && d->kind == TYK_FN)
+        return (int)d->index;
+    return -1;
+}
 
 int type_is_param(VarType type) {
-    type = type_strip_const(type);
-    return (((int)type & (TYPE_PARAM_FLAG | TYPE_PARAM_PTR_FLAG)) == TYPE_PARAM_FLAG);
+    const TypeDesc *d = type_table_get(type_strip_const(type));
+    return (d && d->kind == TYK_PARAM) ? 1 : 0;
 }
 
 int type_is_param_ptr(VarType type) {
-    type = type_strip_const(type);
-    return (((int)type & TYPE_PARAM_PTR_FLAG) != 0);
+    const TypeDesc *d = type_table_get(type_strip_const(type));
+    if (!d || d->kind != TYK_POINTER)
+        return 0;
+    const TypeDesc *inner = type_table_get(d->inner);
+    return (inner && inner->kind == TYK_PARAM) ? 1 : 0;
 }
 
 VarType type_make_param(int index) {
-    if (index < 0 || index > TYPE_PARAM_MASK)
+    if (index < 0)
         return TYPE_VOID;
-    return (VarType)(TYPE_PARAM_FLAG | (index << TYPE_PARAM_SHIFT));
+    return type_table_make_indexed(TYK_PARAM, (uint32_t)index);
 }
 
-int type_param_index(VarType type) { return ((int)type >> TYPE_PARAM_SHIFT) & TYPE_PARAM_MASK; }
+int type_param_index(VarType type) {
+    const TypeDesc *d = type_table_get(type_strip_const(type));
+    if (!d)
+        return -1;
+    if (d->kind == TYK_PARAM)
+        return (int)d->index;
+    if (d->kind == TYK_POINTER) {
+        const TypeDesc *inner = type_table_get(d->inner);
+        if (inner && inner->kind == TYK_PARAM)
+            return (int)inner->index;
+    }
+    return -1;
+}
 
 static ASTNode *ast_alloc(ASTNodeType type) {
     ASTNode *node = (ASTNode *)calloc(1, sizeof(ASTNode));

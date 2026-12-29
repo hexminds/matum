@@ -1,6 +1,8 @@
 #ifndef AST_H
 #define AST_H
 
+#include "types.h"
+
 /* AST 节点类型 */
 typedef enum {
     AST_PROGRAM,       /* 程序根节点 */
@@ -51,11 +53,11 @@ typedef enum {
     AST_QUESTION,      /* expr? 后缀错误传播（ADR-0039 S3） */
 } ASTNodeType;
 
-/* 变量类型 */
-typedef enum {
+/* 变量类型（ADR-0057：基础类型保留固定 TypeId 0..21，复合与限定类型由 TypeTable 动态驻留） */
+enum {
     /* legacy aliases */
-    TYPE_INT,  /* alias for i32 */
-    TYPE_CHAR, /* alias for i8 */
+    TYPE_INT = 0, /* alias for i32 */
+    TYPE_CHAR,    /* alias for i8 */
     TYPE_STRING,
     TYPE_VOID,
     /* primitive types */
@@ -77,38 +79,9 @@ typedef enum {
     TYPE_ISIZE,  /* target-dependent: 64-bit on x86-64 */
     TYPE_STRUCT, /* user-defined struct type */
     TYPE_ENUM,   /* user-defined enum type */
-} VarType;
+};
 
-#define TYPE_POINTER_FLAG 0x10000
-#define TYPE_POINTER_DEPTH_SHIFT 8
-#define TYPE_POINTER_BASE_MASK 0xFF
-
-/* 受限函数指针类型（ADR-0026）：高位标志位 + 函数签名索引，
- * 仿 TYPE_POINTER_FLAG 的位编码思路。函数类型本身即指针宽度（x64 8 字节）。 */
-#define TYPE_FN_FLAG 0x20000
-#define TYPE_FN_SIG_SHIFT 8
-#define TYPE_FN_SIG_MASK 0xFF
-
-/* 类型参数（ADR-0028）：value = TYPE_PARAM_FLAG | (index << 8)。
- * pointer(T_k) 单独编码为 TYPE_PARAM_PTR_FLAG | (k << 8)，因为
- * 类型参数本身无法塞进 TYPE_POINTER_FLAG 的 8 位 base 域。 */
-#define TYPE_PARAM_FLAG 0x40000
-#define TYPE_PARAM_PTR_FLAG 0x80000
-#define TYPE_PARAM_SHIFT 8
-#define TYPE_PARAM_MASK 0xFF
-
-/* 引用类型与只读指针（ADR-0033）：
- *   ref(T)          -> TYPE_REF_FLAG    | pointee（只读引用）
- *   mut ref(T)      -> TYPE_MREF_FLAG   | pointee（可变引用）
- *   pointer(immut T)-> TYPE_PIMMUT_FLAG | pointee（只读原始指针）
- * 三者均与 TYPE_POINTER_FLAG 一样是「指针宽度」类型，编码直接以 pointee
- * 作为低位内容（pointee 自身可能是 pointer(T)/ref(T)/struct 等）。 */
-#define TYPE_REF_FLAG 0x100000
-#define TYPE_MREF_FLAG 0x200000
-#define TYPE_PIMMUT_FLAG 0x400000
-/* const T：不可重赋值绑定（ADR-0033）。非结构性限定符，不改变运行时表示，
- * 只约束变量初始化后的重赋值。 */
-#define TYPE_CONST_FLAG 0x800000
+typedef TypeId VarType;
 
 int type_is_pointer(VarType type);
 int type_is_param(VarType type);
@@ -123,7 +96,7 @@ int type_is_pimmut(VarType type);
 int type_is_const(VarType type);
 /* 只读引用或只读原始指针：不可写透（dereference(...) = 报错） */
 int type_is_readonly_ptr(VarType type);
-/* 剥掉 const 限定符，返回结构性类型（TYPE_CONST_FLAG 清零） */
+/* 剥掉 const 限定符，返回结构性类型 */
 VarType type_strip_const(VarType type);
 VarType type_make_ref(VarType pointee);
 VarType type_make_mref(VarType pointee);

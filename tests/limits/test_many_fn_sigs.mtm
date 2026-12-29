@@ -1,0 +1,829 @@
+// Generated for TC-0236 (NP-09 / ADR-0057): >256 distinct function pointer signatures
+struct SigTag0 { v: i32; }
+struct SigTag1 { v: i32; }
+struct SigTag2 { v: i32; }
+struct SigTag3 { v: i32; }
+struct SigTag4 { v: i32; }
+struct SigTag5 { v: i32; }
+struct SigTag6 { v: i32; }
+struct SigTag7 { v: i32; }
+struct SigTag8 { v: i32; }
+struct SigTag9 { v: i32; }
+struct SigTag10 { v: i32; }
+struct SigTag11 { v: i32; }
+struct SigTag12 { v: i32; }
+struct SigTag13 { v: i32; }
+struct SigTag14 { v: i32; }
+struct SigTag15 { v: i32; }
+struct SigTag16 { v: i32; }
+struct SigTag17 { v: i32; }
+struct SigTag18 { v: i32; }
+struct SigTag19 { v: i32; }
+struct SigTag20 { v: i32; }
+struct SigTag21 { v: i32; }
+struct SigTag22 { v: i32; }
+struct SigTag23 { v: i32; }
+struct SigTag24 { v: i32; }
+struct SigTag25 { v: i32; }
+struct SigTag26 { v: i32; }
+struct SigTag27 { v: i32; }
+struct SigTag28 { v: i32; }
+struct SigTag29 { v: i32; }
+struct SigTag30 { v: i32; }
+struct SigTag31 { v: i32; }
+struct SigTag32 { v: i32; }
+struct SigTag33 { v: i32; }
+struct SigTag34 { v: i32; }
+struct SigTag35 { v: i32; }
+struct SigTag36 { v: i32; }
+struct SigTag37 { v: i32; }
+struct SigTag38 { v: i32; }
+struct SigTag39 { v: i32; }
+struct SigTag40 { v: i32; }
+struct SigTag41 { v: i32; }
+struct SigTag42 { v: i32; }
+struct SigTag43 { v: i32; }
+struct SigTag44 { v: i32; }
+struct SigTag45 { v: i32; }
+struct SigTag46 { v: i32; }
+struct SigTag47 { v: i32; }
+struct SigTag48 { v: i32; }
+struct SigTag49 { v: i32; }
+struct SigTag50 { v: i32; }
+struct SigTag51 { v: i32; }
+struct SigTag52 { v: i32; }
+struct SigTag53 { v: i32; }
+struct SigTag54 { v: i32; }
+struct SigTag55 { v: i32; }
+struct SigTag56 { v: i32; }
+struct SigTag57 { v: i32; }
+struct SigTag58 { v: i32; }
+struct SigTag59 { v: i32; }
+struct SigTag60 { v: i32; }
+struct SigTag61 { v: i32; }
+struct SigTag62 { v: i32; }
+struct SigTag63 { v: i32; }
+struct SigTag64 { v: i32; }
+struct SigTag65 { v: i32; }
+struct SigTag66 { v: i32; }
+struct SigTag67 { v: i32; }
+struct SigTag68 { v: i32; }
+struct SigTag69 { v: i32; }
+struct SigTag70 { v: i32; }
+struct SigTag71 { v: i32; }
+struct SigTag72 { v: i32; }
+struct SigTag73 { v: i32; }
+struct SigTag74 { v: i32; }
+struct SigTag75 { v: i32; }
+struct SigTag76 { v: i32; }
+struct SigTag77 { v: i32; }
+struct SigTag78 { v: i32; }
+struct SigTag79 { v: i32; }
+struct SigTag80 { v: i32; }
+struct SigTag81 { v: i32; }
+struct SigTag82 { v: i32; }
+struct SigTag83 { v: i32; }
+struct SigTag84 { v: i32; }
+struct SigTag85 { v: i32; }
+struct SigTag86 { v: i32; }
+struct SigTag87 { v: i32; }
+struct SigTag88 { v: i32; }
+struct SigTag89 { v: i32; }
+struct SigTag90 { v: i32; }
+struct SigTag91 { v: i32; }
+struct SigTag92 { v: i32; }
+struct SigTag93 { v: i32; }
+struct SigTag94 { v: i32; }
+struct SigTag95 { v: i32; }
+struct SigTag96 { v: i32; }
+struct SigTag97 { v: i32; }
+struct SigTag98 { v: i32; }
+struct SigTag99 { v: i32; }
+struct SigTag100 { v: i32; }
+struct SigTag101 { v: i32; }
+struct SigTag102 { v: i32; }
+struct SigTag103 { v: i32; }
+struct SigTag104 { v: i32; }
+struct SigTag105 { v: i32; }
+struct SigTag106 { v: i32; }
+struct SigTag107 { v: i32; }
+struct SigTag108 { v: i32; }
+struct SigTag109 { v: i32; }
+struct SigTag110 { v: i32; }
+struct SigTag111 { v: i32; }
+struct SigTag112 { v: i32; }
+struct SigTag113 { v: i32; }
+struct SigTag114 { v: i32; }
+struct SigTag115 { v: i32; }
+struct SigTag116 { v: i32; }
+struct SigTag117 { v: i32; }
+struct SigTag118 { v: i32; }
+struct SigTag119 { v: i32; }
+struct SigTag120 { v: i32; }
+struct SigTag121 { v: i32; }
+struct SigTag122 { v: i32; }
+struct SigTag123 { v: i32; }
+struct SigTag124 { v: i32; }
+struct SigTag125 { v: i32; }
+struct SigTag126 { v: i32; }
+struct SigTag127 { v: i32; }
+struct SigTag128 { v: i32; }
+struct SigTag129 { v: i32; }
+struct SigTag130 { v: i32; }
+struct SigTag131 { v: i32; }
+struct SigTag132 { v: i32; }
+struct SigTag133 { v: i32; }
+struct SigTag134 { v: i32; }
+struct SigTag135 { v: i32; }
+struct SigTag136 { v: i32; }
+struct SigTag137 { v: i32; }
+struct SigTag138 { v: i32; }
+struct SigTag139 { v: i32; }
+struct SigTag140 { v: i32; }
+struct SigTag141 { v: i32; }
+struct SigTag142 { v: i32; }
+struct SigTag143 { v: i32; }
+struct SigTag144 { v: i32; }
+struct SigTag145 { v: i32; }
+struct SigTag146 { v: i32; }
+struct SigTag147 { v: i32; }
+struct SigTag148 { v: i32; }
+struct SigTag149 { v: i32; }
+struct SigTag150 { v: i32; }
+struct SigTag151 { v: i32; }
+struct SigTag152 { v: i32; }
+struct SigTag153 { v: i32; }
+struct SigTag154 { v: i32; }
+struct SigTag155 { v: i32; }
+struct SigTag156 { v: i32; }
+struct SigTag157 { v: i32; }
+struct SigTag158 { v: i32; }
+struct SigTag159 { v: i32; }
+struct SigTag160 { v: i32; }
+struct SigTag161 { v: i32; }
+struct SigTag162 { v: i32; }
+struct SigTag163 { v: i32; }
+struct SigTag164 { v: i32; }
+struct SigTag165 { v: i32; }
+struct SigTag166 { v: i32; }
+struct SigTag167 { v: i32; }
+struct SigTag168 { v: i32; }
+struct SigTag169 { v: i32; }
+struct SigTag170 { v: i32; }
+struct SigTag171 { v: i32; }
+struct SigTag172 { v: i32; }
+struct SigTag173 { v: i32; }
+struct SigTag174 { v: i32; }
+struct SigTag175 { v: i32; }
+struct SigTag176 { v: i32; }
+struct SigTag177 { v: i32; }
+struct SigTag178 { v: i32; }
+struct SigTag179 { v: i32; }
+struct SigTag180 { v: i32; }
+struct SigTag181 { v: i32; }
+struct SigTag182 { v: i32; }
+struct SigTag183 { v: i32; }
+struct SigTag184 { v: i32; }
+struct SigTag185 { v: i32; }
+struct SigTag186 { v: i32; }
+struct SigTag187 { v: i32; }
+struct SigTag188 { v: i32; }
+struct SigTag189 { v: i32; }
+struct SigTag190 { v: i32; }
+struct SigTag191 { v: i32; }
+struct SigTag192 { v: i32; }
+struct SigTag193 { v: i32; }
+struct SigTag194 { v: i32; }
+struct SigTag195 { v: i32; }
+struct SigTag196 { v: i32; }
+struct SigTag197 { v: i32; }
+struct SigTag198 { v: i32; }
+struct SigTag199 { v: i32; }
+struct SigTag200 { v: i32; }
+struct SigTag201 { v: i32; }
+struct SigTag202 { v: i32; }
+struct SigTag203 { v: i32; }
+struct SigTag204 { v: i32; }
+struct SigTag205 { v: i32; }
+struct SigTag206 { v: i32; }
+struct SigTag207 { v: i32; }
+struct SigTag208 { v: i32; }
+struct SigTag209 { v: i32; }
+struct SigTag210 { v: i32; }
+struct SigTag211 { v: i32; }
+struct SigTag212 { v: i32; }
+struct SigTag213 { v: i32; }
+struct SigTag214 { v: i32; }
+struct SigTag215 { v: i32; }
+struct SigTag216 { v: i32; }
+struct SigTag217 { v: i32; }
+struct SigTag218 { v: i32; }
+struct SigTag219 { v: i32; }
+struct SigTag220 { v: i32; }
+struct SigTag221 { v: i32; }
+struct SigTag222 { v: i32; }
+struct SigTag223 { v: i32; }
+struct SigTag224 { v: i32; }
+struct SigTag225 { v: i32; }
+struct SigTag226 { v: i32; }
+struct SigTag227 { v: i32; }
+struct SigTag228 { v: i32; }
+struct SigTag229 { v: i32; }
+struct SigTag230 { v: i32; }
+struct SigTag231 { v: i32; }
+struct SigTag232 { v: i32; }
+struct SigTag233 { v: i32; }
+struct SigTag234 { v: i32; }
+struct SigTag235 { v: i32; }
+struct SigTag236 { v: i32; }
+struct SigTag237 { v: i32; }
+struct SigTag238 { v: i32; }
+struct SigTag239 { v: i32; }
+struct SigTag240 { v: i32; }
+struct SigTag241 { v: i32; }
+struct SigTag242 { v: i32; }
+struct SigTag243 { v: i32; }
+struct SigTag244 { v: i32; }
+struct SigTag245 { v: i32; }
+struct SigTag246 { v: i32; }
+struct SigTag247 { v: i32; }
+struct SigTag248 { v: i32; }
+struct SigTag249 { v: i32; }
+struct SigTag250 { v: i32; }
+struct SigTag251 { v: i32; }
+struct SigTag252 { v: i32; }
+struct SigTag253 { v: i32; }
+struct SigTag254 { v: i32; }
+struct SigTag255 { v: i32; }
+struct SigTag256 { v: i32; }
+struct SigTag257 { v: i32; }
+struct SigTag258 { v: i32; }
+struct SigTag259 { v: i32; }
+struct SigTag260 { v: i32; }
+struct SigTag261 { v: i32; }
+struct SigTag262 { v: i32; }
+struct SigTag263 { v: i32; }
+struct SigTag264 { v: i32; }
+struct SigTag265 { v: i32; }
+struct SigTag266 { v: i32; }
+struct SigTag267 { v: i32; }
+struct SigTag268 { v: i32; }
+struct SigTag269 { v: i32; }
+
+function sig_fn_0(x: SigTag0): i32 { return x.v + 0; }
+function take_fp_0(fp: function(SigTag0): i32): i32 { return 0; }
+function sig_fn_1(x: SigTag1): i32 { return x.v + 1; }
+function take_fp_1(fp: function(SigTag1): i32): i32 { return 0; }
+function sig_fn_2(x: SigTag2): i32 { return x.v + 2; }
+function take_fp_2(fp: function(SigTag2): i32): i32 { return 0; }
+function sig_fn_3(x: SigTag3): i32 { return x.v + 3; }
+function take_fp_3(fp: function(SigTag3): i32): i32 { return 0; }
+function sig_fn_4(x: SigTag4): i32 { return x.v + 4; }
+function take_fp_4(fp: function(SigTag4): i32): i32 { return 0; }
+function sig_fn_5(x: SigTag5): i32 { return x.v + 5; }
+function take_fp_5(fp: function(SigTag5): i32): i32 { return 0; }
+function sig_fn_6(x: SigTag6): i32 { return x.v + 6; }
+function take_fp_6(fp: function(SigTag6): i32): i32 { return 0; }
+function sig_fn_7(x: SigTag7): i32 { return x.v + 7; }
+function take_fp_7(fp: function(SigTag7): i32): i32 { return 0; }
+function sig_fn_8(x: SigTag8): i32 { return x.v + 8; }
+function take_fp_8(fp: function(SigTag8): i32): i32 { return 0; }
+function sig_fn_9(x: SigTag9): i32 { return x.v + 9; }
+function take_fp_9(fp: function(SigTag9): i32): i32 { return 0; }
+function sig_fn_10(x: SigTag10): i32 { return x.v + 10; }
+function take_fp_10(fp: function(SigTag10): i32): i32 { return 0; }
+function sig_fn_11(x: SigTag11): i32 { return x.v + 11; }
+function take_fp_11(fp: function(SigTag11): i32): i32 { return 0; }
+function sig_fn_12(x: SigTag12): i32 { return x.v + 12; }
+function take_fp_12(fp: function(SigTag12): i32): i32 { return 0; }
+function sig_fn_13(x: SigTag13): i32 { return x.v + 13; }
+function take_fp_13(fp: function(SigTag13): i32): i32 { return 0; }
+function sig_fn_14(x: SigTag14): i32 { return x.v + 14; }
+function take_fp_14(fp: function(SigTag14): i32): i32 { return 0; }
+function sig_fn_15(x: SigTag15): i32 { return x.v + 15; }
+function take_fp_15(fp: function(SigTag15): i32): i32 { return 0; }
+function sig_fn_16(x: SigTag16): i32 { return x.v + 16; }
+function take_fp_16(fp: function(SigTag16): i32): i32 { return 0; }
+function sig_fn_17(x: SigTag17): i32 { return x.v + 17; }
+function take_fp_17(fp: function(SigTag17): i32): i32 { return 0; }
+function sig_fn_18(x: SigTag18): i32 { return x.v + 18; }
+function take_fp_18(fp: function(SigTag18): i32): i32 { return 0; }
+function sig_fn_19(x: SigTag19): i32 { return x.v + 19; }
+function take_fp_19(fp: function(SigTag19): i32): i32 { return 0; }
+function sig_fn_20(x: SigTag20): i32 { return x.v + 20; }
+function take_fp_20(fp: function(SigTag20): i32): i32 { return 0; }
+function sig_fn_21(x: SigTag21): i32 { return x.v + 21; }
+function take_fp_21(fp: function(SigTag21): i32): i32 { return 0; }
+function sig_fn_22(x: SigTag22): i32 { return x.v + 22; }
+function take_fp_22(fp: function(SigTag22): i32): i32 { return 0; }
+function sig_fn_23(x: SigTag23): i32 { return x.v + 23; }
+function take_fp_23(fp: function(SigTag23): i32): i32 { return 0; }
+function sig_fn_24(x: SigTag24): i32 { return x.v + 24; }
+function take_fp_24(fp: function(SigTag24): i32): i32 { return 0; }
+function sig_fn_25(x: SigTag25): i32 { return x.v + 25; }
+function take_fp_25(fp: function(SigTag25): i32): i32 { return 0; }
+function sig_fn_26(x: SigTag26): i32 { return x.v + 26; }
+function take_fp_26(fp: function(SigTag26): i32): i32 { return 0; }
+function sig_fn_27(x: SigTag27): i32 { return x.v + 27; }
+function take_fp_27(fp: function(SigTag27): i32): i32 { return 0; }
+function sig_fn_28(x: SigTag28): i32 { return x.v + 28; }
+function take_fp_28(fp: function(SigTag28): i32): i32 { return 0; }
+function sig_fn_29(x: SigTag29): i32 { return x.v + 29; }
+function take_fp_29(fp: function(SigTag29): i32): i32 { return 0; }
+function sig_fn_30(x: SigTag30): i32 { return x.v + 30; }
+function take_fp_30(fp: function(SigTag30): i32): i32 { return 0; }
+function sig_fn_31(x: SigTag31): i32 { return x.v + 31; }
+function take_fp_31(fp: function(SigTag31): i32): i32 { return 0; }
+function sig_fn_32(x: SigTag32): i32 { return x.v + 32; }
+function take_fp_32(fp: function(SigTag32): i32): i32 { return 0; }
+function sig_fn_33(x: SigTag33): i32 { return x.v + 33; }
+function take_fp_33(fp: function(SigTag33): i32): i32 { return 0; }
+function sig_fn_34(x: SigTag34): i32 { return x.v + 34; }
+function take_fp_34(fp: function(SigTag34): i32): i32 { return 0; }
+function sig_fn_35(x: SigTag35): i32 { return x.v + 35; }
+function take_fp_35(fp: function(SigTag35): i32): i32 { return 0; }
+function sig_fn_36(x: SigTag36): i32 { return x.v + 36; }
+function take_fp_36(fp: function(SigTag36): i32): i32 { return 0; }
+function sig_fn_37(x: SigTag37): i32 { return x.v + 37; }
+function take_fp_37(fp: function(SigTag37): i32): i32 { return 0; }
+function sig_fn_38(x: SigTag38): i32 { return x.v + 38; }
+function take_fp_38(fp: function(SigTag38): i32): i32 { return 0; }
+function sig_fn_39(x: SigTag39): i32 { return x.v + 39; }
+function take_fp_39(fp: function(SigTag39): i32): i32 { return 0; }
+function sig_fn_40(x: SigTag40): i32 { return x.v + 40; }
+function take_fp_40(fp: function(SigTag40): i32): i32 { return 0; }
+function sig_fn_41(x: SigTag41): i32 { return x.v + 41; }
+function take_fp_41(fp: function(SigTag41): i32): i32 { return 0; }
+function sig_fn_42(x: SigTag42): i32 { return x.v + 42; }
+function take_fp_42(fp: function(SigTag42): i32): i32 { return 0; }
+function sig_fn_43(x: SigTag43): i32 { return x.v + 43; }
+function take_fp_43(fp: function(SigTag43): i32): i32 { return 0; }
+function sig_fn_44(x: SigTag44): i32 { return x.v + 44; }
+function take_fp_44(fp: function(SigTag44): i32): i32 { return 0; }
+function sig_fn_45(x: SigTag45): i32 { return x.v + 45; }
+function take_fp_45(fp: function(SigTag45): i32): i32 { return 0; }
+function sig_fn_46(x: SigTag46): i32 { return x.v + 46; }
+function take_fp_46(fp: function(SigTag46): i32): i32 { return 0; }
+function sig_fn_47(x: SigTag47): i32 { return x.v + 47; }
+function take_fp_47(fp: function(SigTag47): i32): i32 { return 0; }
+function sig_fn_48(x: SigTag48): i32 { return x.v + 48; }
+function take_fp_48(fp: function(SigTag48): i32): i32 { return 0; }
+function sig_fn_49(x: SigTag49): i32 { return x.v + 49; }
+function take_fp_49(fp: function(SigTag49): i32): i32 { return 0; }
+function sig_fn_50(x: SigTag50): i32 { return x.v + 50; }
+function take_fp_50(fp: function(SigTag50): i32): i32 { return 0; }
+function sig_fn_51(x: SigTag51): i32 { return x.v + 51; }
+function take_fp_51(fp: function(SigTag51): i32): i32 { return 0; }
+function sig_fn_52(x: SigTag52): i32 { return x.v + 52; }
+function take_fp_52(fp: function(SigTag52): i32): i32 { return 0; }
+function sig_fn_53(x: SigTag53): i32 { return x.v + 53; }
+function take_fp_53(fp: function(SigTag53): i32): i32 { return 0; }
+function sig_fn_54(x: SigTag54): i32 { return x.v + 54; }
+function take_fp_54(fp: function(SigTag54): i32): i32 { return 0; }
+function sig_fn_55(x: SigTag55): i32 { return x.v + 55; }
+function take_fp_55(fp: function(SigTag55): i32): i32 { return 0; }
+function sig_fn_56(x: SigTag56): i32 { return x.v + 56; }
+function take_fp_56(fp: function(SigTag56): i32): i32 { return 0; }
+function sig_fn_57(x: SigTag57): i32 { return x.v + 57; }
+function take_fp_57(fp: function(SigTag57): i32): i32 { return 0; }
+function sig_fn_58(x: SigTag58): i32 { return x.v + 58; }
+function take_fp_58(fp: function(SigTag58): i32): i32 { return 0; }
+function sig_fn_59(x: SigTag59): i32 { return x.v + 59; }
+function take_fp_59(fp: function(SigTag59): i32): i32 { return 0; }
+function sig_fn_60(x: SigTag60): i32 { return x.v + 60; }
+function take_fp_60(fp: function(SigTag60): i32): i32 { return 0; }
+function sig_fn_61(x: SigTag61): i32 { return x.v + 61; }
+function take_fp_61(fp: function(SigTag61): i32): i32 { return 0; }
+function sig_fn_62(x: SigTag62): i32 { return x.v + 62; }
+function take_fp_62(fp: function(SigTag62): i32): i32 { return 0; }
+function sig_fn_63(x: SigTag63): i32 { return x.v + 63; }
+function take_fp_63(fp: function(SigTag63): i32): i32 { return 0; }
+function sig_fn_64(x: SigTag64): i32 { return x.v + 64; }
+function take_fp_64(fp: function(SigTag64): i32): i32 { return 0; }
+function sig_fn_65(x: SigTag65): i32 { return x.v + 65; }
+function take_fp_65(fp: function(SigTag65): i32): i32 { return 0; }
+function sig_fn_66(x: SigTag66): i32 { return x.v + 66; }
+function take_fp_66(fp: function(SigTag66): i32): i32 { return 0; }
+function sig_fn_67(x: SigTag67): i32 { return x.v + 67; }
+function take_fp_67(fp: function(SigTag67): i32): i32 { return 0; }
+function sig_fn_68(x: SigTag68): i32 { return x.v + 68; }
+function take_fp_68(fp: function(SigTag68): i32): i32 { return 0; }
+function sig_fn_69(x: SigTag69): i32 { return x.v + 69; }
+function take_fp_69(fp: function(SigTag69): i32): i32 { return 0; }
+function sig_fn_70(x: SigTag70): i32 { return x.v + 70; }
+function take_fp_70(fp: function(SigTag70): i32): i32 { return 0; }
+function sig_fn_71(x: SigTag71): i32 { return x.v + 71; }
+function take_fp_71(fp: function(SigTag71): i32): i32 { return 0; }
+function sig_fn_72(x: SigTag72): i32 { return x.v + 72; }
+function take_fp_72(fp: function(SigTag72): i32): i32 { return 0; }
+function sig_fn_73(x: SigTag73): i32 { return x.v + 73; }
+function take_fp_73(fp: function(SigTag73): i32): i32 { return 0; }
+function sig_fn_74(x: SigTag74): i32 { return x.v + 74; }
+function take_fp_74(fp: function(SigTag74): i32): i32 { return 0; }
+function sig_fn_75(x: SigTag75): i32 { return x.v + 75; }
+function take_fp_75(fp: function(SigTag75): i32): i32 { return 0; }
+function sig_fn_76(x: SigTag76): i32 { return x.v + 76; }
+function take_fp_76(fp: function(SigTag76): i32): i32 { return 0; }
+function sig_fn_77(x: SigTag77): i32 { return x.v + 77; }
+function take_fp_77(fp: function(SigTag77): i32): i32 { return 0; }
+function sig_fn_78(x: SigTag78): i32 { return x.v + 78; }
+function take_fp_78(fp: function(SigTag78): i32): i32 { return 0; }
+function sig_fn_79(x: SigTag79): i32 { return x.v + 79; }
+function take_fp_79(fp: function(SigTag79): i32): i32 { return 0; }
+function sig_fn_80(x: SigTag80): i32 { return x.v + 80; }
+function take_fp_80(fp: function(SigTag80): i32): i32 { return 0; }
+function sig_fn_81(x: SigTag81): i32 { return x.v + 81; }
+function take_fp_81(fp: function(SigTag81): i32): i32 { return 0; }
+function sig_fn_82(x: SigTag82): i32 { return x.v + 82; }
+function take_fp_82(fp: function(SigTag82): i32): i32 { return 0; }
+function sig_fn_83(x: SigTag83): i32 { return x.v + 83; }
+function take_fp_83(fp: function(SigTag83): i32): i32 { return 0; }
+function sig_fn_84(x: SigTag84): i32 { return x.v + 84; }
+function take_fp_84(fp: function(SigTag84): i32): i32 { return 0; }
+function sig_fn_85(x: SigTag85): i32 { return x.v + 85; }
+function take_fp_85(fp: function(SigTag85): i32): i32 { return 0; }
+function sig_fn_86(x: SigTag86): i32 { return x.v + 86; }
+function take_fp_86(fp: function(SigTag86): i32): i32 { return 0; }
+function sig_fn_87(x: SigTag87): i32 { return x.v + 87; }
+function take_fp_87(fp: function(SigTag87): i32): i32 { return 0; }
+function sig_fn_88(x: SigTag88): i32 { return x.v + 88; }
+function take_fp_88(fp: function(SigTag88): i32): i32 { return 0; }
+function sig_fn_89(x: SigTag89): i32 { return x.v + 89; }
+function take_fp_89(fp: function(SigTag89): i32): i32 { return 0; }
+function sig_fn_90(x: SigTag90): i32 { return x.v + 90; }
+function take_fp_90(fp: function(SigTag90): i32): i32 { return 0; }
+function sig_fn_91(x: SigTag91): i32 { return x.v + 91; }
+function take_fp_91(fp: function(SigTag91): i32): i32 { return 0; }
+function sig_fn_92(x: SigTag92): i32 { return x.v + 92; }
+function take_fp_92(fp: function(SigTag92): i32): i32 { return 0; }
+function sig_fn_93(x: SigTag93): i32 { return x.v + 93; }
+function take_fp_93(fp: function(SigTag93): i32): i32 { return 0; }
+function sig_fn_94(x: SigTag94): i32 { return x.v + 94; }
+function take_fp_94(fp: function(SigTag94): i32): i32 { return 0; }
+function sig_fn_95(x: SigTag95): i32 { return x.v + 95; }
+function take_fp_95(fp: function(SigTag95): i32): i32 { return 0; }
+function sig_fn_96(x: SigTag96): i32 { return x.v + 96; }
+function take_fp_96(fp: function(SigTag96): i32): i32 { return 0; }
+function sig_fn_97(x: SigTag97): i32 { return x.v + 97; }
+function take_fp_97(fp: function(SigTag97): i32): i32 { return 0; }
+function sig_fn_98(x: SigTag98): i32 { return x.v + 98; }
+function take_fp_98(fp: function(SigTag98): i32): i32 { return 0; }
+function sig_fn_99(x: SigTag99): i32 { return x.v + 99; }
+function take_fp_99(fp: function(SigTag99): i32): i32 { return 0; }
+function sig_fn_100(x: SigTag100): i32 { return x.v + 100; }
+function take_fp_100(fp: function(SigTag100): i32): i32 { return 0; }
+function sig_fn_101(x: SigTag101): i32 { return x.v + 101; }
+function take_fp_101(fp: function(SigTag101): i32): i32 { return 0; }
+function sig_fn_102(x: SigTag102): i32 { return x.v + 102; }
+function take_fp_102(fp: function(SigTag102): i32): i32 { return 0; }
+function sig_fn_103(x: SigTag103): i32 { return x.v + 103; }
+function take_fp_103(fp: function(SigTag103): i32): i32 { return 0; }
+function sig_fn_104(x: SigTag104): i32 { return x.v + 104; }
+function take_fp_104(fp: function(SigTag104): i32): i32 { return 0; }
+function sig_fn_105(x: SigTag105): i32 { return x.v + 105; }
+function take_fp_105(fp: function(SigTag105): i32): i32 { return 0; }
+function sig_fn_106(x: SigTag106): i32 { return x.v + 106; }
+function take_fp_106(fp: function(SigTag106): i32): i32 { return 0; }
+function sig_fn_107(x: SigTag107): i32 { return x.v + 107; }
+function take_fp_107(fp: function(SigTag107): i32): i32 { return 0; }
+function sig_fn_108(x: SigTag108): i32 { return x.v + 108; }
+function take_fp_108(fp: function(SigTag108): i32): i32 { return 0; }
+function sig_fn_109(x: SigTag109): i32 { return x.v + 109; }
+function take_fp_109(fp: function(SigTag109): i32): i32 { return 0; }
+function sig_fn_110(x: SigTag110): i32 { return x.v + 110; }
+function take_fp_110(fp: function(SigTag110): i32): i32 { return 0; }
+function sig_fn_111(x: SigTag111): i32 { return x.v + 111; }
+function take_fp_111(fp: function(SigTag111): i32): i32 { return 0; }
+function sig_fn_112(x: SigTag112): i32 { return x.v + 112; }
+function take_fp_112(fp: function(SigTag112): i32): i32 { return 0; }
+function sig_fn_113(x: SigTag113): i32 { return x.v + 113; }
+function take_fp_113(fp: function(SigTag113): i32): i32 { return 0; }
+function sig_fn_114(x: SigTag114): i32 { return x.v + 114; }
+function take_fp_114(fp: function(SigTag114): i32): i32 { return 0; }
+function sig_fn_115(x: SigTag115): i32 { return x.v + 115; }
+function take_fp_115(fp: function(SigTag115): i32): i32 { return 0; }
+function sig_fn_116(x: SigTag116): i32 { return x.v + 116; }
+function take_fp_116(fp: function(SigTag116): i32): i32 { return 0; }
+function sig_fn_117(x: SigTag117): i32 { return x.v + 117; }
+function take_fp_117(fp: function(SigTag117): i32): i32 { return 0; }
+function sig_fn_118(x: SigTag118): i32 { return x.v + 118; }
+function take_fp_118(fp: function(SigTag118): i32): i32 { return 0; }
+function sig_fn_119(x: SigTag119): i32 { return x.v + 119; }
+function take_fp_119(fp: function(SigTag119): i32): i32 { return 0; }
+function sig_fn_120(x: SigTag120): i32 { return x.v + 120; }
+function take_fp_120(fp: function(SigTag120): i32): i32 { return 0; }
+function sig_fn_121(x: SigTag121): i32 { return x.v + 121; }
+function take_fp_121(fp: function(SigTag121): i32): i32 { return 0; }
+function sig_fn_122(x: SigTag122): i32 { return x.v + 122; }
+function take_fp_122(fp: function(SigTag122): i32): i32 { return 0; }
+function sig_fn_123(x: SigTag123): i32 { return x.v + 123; }
+function take_fp_123(fp: function(SigTag123): i32): i32 { return 0; }
+function sig_fn_124(x: SigTag124): i32 { return x.v + 124; }
+function take_fp_124(fp: function(SigTag124): i32): i32 { return 0; }
+function sig_fn_125(x: SigTag125): i32 { return x.v + 125; }
+function take_fp_125(fp: function(SigTag125): i32): i32 { return 0; }
+function sig_fn_126(x: SigTag126): i32 { return x.v + 126; }
+function take_fp_126(fp: function(SigTag126): i32): i32 { return 0; }
+function sig_fn_127(x: SigTag127): i32 { return x.v + 127; }
+function take_fp_127(fp: function(SigTag127): i32): i32 { return 0; }
+function sig_fn_128(x: SigTag128): i32 { return x.v + 128; }
+function take_fp_128(fp: function(SigTag128): i32): i32 { return 0; }
+function sig_fn_129(x: SigTag129): i32 { return x.v + 129; }
+function take_fp_129(fp: function(SigTag129): i32): i32 { return 0; }
+function sig_fn_130(x: SigTag130): i32 { return x.v + 130; }
+function take_fp_130(fp: function(SigTag130): i32): i32 { return 0; }
+function sig_fn_131(x: SigTag131): i32 { return x.v + 131; }
+function take_fp_131(fp: function(SigTag131): i32): i32 { return 0; }
+function sig_fn_132(x: SigTag132): i32 { return x.v + 132; }
+function take_fp_132(fp: function(SigTag132): i32): i32 { return 0; }
+function sig_fn_133(x: SigTag133): i32 { return x.v + 133; }
+function take_fp_133(fp: function(SigTag133): i32): i32 { return 0; }
+function sig_fn_134(x: SigTag134): i32 { return x.v + 134; }
+function take_fp_134(fp: function(SigTag134): i32): i32 { return 0; }
+function sig_fn_135(x: SigTag135): i32 { return x.v + 135; }
+function take_fp_135(fp: function(SigTag135): i32): i32 { return 0; }
+function sig_fn_136(x: SigTag136): i32 { return x.v + 136; }
+function take_fp_136(fp: function(SigTag136): i32): i32 { return 0; }
+function sig_fn_137(x: SigTag137): i32 { return x.v + 137; }
+function take_fp_137(fp: function(SigTag137): i32): i32 { return 0; }
+function sig_fn_138(x: SigTag138): i32 { return x.v + 138; }
+function take_fp_138(fp: function(SigTag138): i32): i32 { return 0; }
+function sig_fn_139(x: SigTag139): i32 { return x.v + 139; }
+function take_fp_139(fp: function(SigTag139): i32): i32 { return 0; }
+function sig_fn_140(x: SigTag140): i32 { return x.v + 140; }
+function take_fp_140(fp: function(SigTag140): i32): i32 { return 0; }
+function sig_fn_141(x: SigTag141): i32 { return x.v + 141; }
+function take_fp_141(fp: function(SigTag141): i32): i32 { return 0; }
+function sig_fn_142(x: SigTag142): i32 { return x.v + 142; }
+function take_fp_142(fp: function(SigTag142): i32): i32 { return 0; }
+function sig_fn_143(x: SigTag143): i32 { return x.v + 143; }
+function take_fp_143(fp: function(SigTag143): i32): i32 { return 0; }
+function sig_fn_144(x: SigTag144): i32 { return x.v + 144; }
+function take_fp_144(fp: function(SigTag144): i32): i32 { return 0; }
+function sig_fn_145(x: SigTag145): i32 { return x.v + 145; }
+function take_fp_145(fp: function(SigTag145): i32): i32 { return 0; }
+function sig_fn_146(x: SigTag146): i32 { return x.v + 146; }
+function take_fp_146(fp: function(SigTag146): i32): i32 { return 0; }
+function sig_fn_147(x: SigTag147): i32 { return x.v + 147; }
+function take_fp_147(fp: function(SigTag147): i32): i32 { return 0; }
+function sig_fn_148(x: SigTag148): i32 { return x.v + 148; }
+function take_fp_148(fp: function(SigTag148): i32): i32 { return 0; }
+function sig_fn_149(x: SigTag149): i32 { return x.v + 149; }
+function take_fp_149(fp: function(SigTag149): i32): i32 { return 0; }
+function sig_fn_150(x: SigTag150): i32 { return x.v + 150; }
+function take_fp_150(fp: function(SigTag150): i32): i32 { return 0; }
+function sig_fn_151(x: SigTag151): i32 { return x.v + 151; }
+function take_fp_151(fp: function(SigTag151): i32): i32 { return 0; }
+function sig_fn_152(x: SigTag152): i32 { return x.v + 152; }
+function take_fp_152(fp: function(SigTag152): i32): i32 { return 0; }
+function sig_fn_153(x: SigTag153): i32 { return x.v + 153; }
+function take_fp_153(fp: function(SigTag153): i32): i32 { return 0; }
+function sig_fn_154(x: SigTag154): i32 { return x.v + 154; }
+function take_fp_154(fp: function(SigTag154): i32): i32 { return 0; }
+function sig_fn_155(x: SigTag155): i32 { return x.v + 155; }
+function take_fp_155(fp: function(SigTag155): i32): i32 { return 0; }
+function sig_fn_156(x: SigTag156): i32 { return x.v + 156; }
+function take_fp_156(fp: function(SigTag156): i32): i32 { return 0; }
+function sig_fn_157(x: SigTag157): i32 { return x.v + 157; }
+function take_fp_157(fp: function(SigTag157): i32): i32 { return 0; }
+function sig_fn_158(x: SigTag158): i32 { return x.v + 158; }
+function take_fp_158(fp: function(SigTag158): i32): i32 { return 0; }
+function sig_fn_159(x: SigTag159): i32 { return x.v + 159; }
+function take_fp_159(fp: function(SigTag159): i32): i32 { return 0; }
+function sig_fn_160(x: SigTag160): i32 { return x.v + 160; }
+function take_fp_160(fp: function(SigTag160): i32): i32 { return 0; }
+function sig_fn_161(x: SigTag161): i32 { return x.v + 161; }
+function take_fp_161(fp: function(SigTag161): i32): i32 { return 0; }
+function sig_fn_162(x: SigTag162): i32 { return x.v + 162; }
+function take_fp_162(fp: function(SigTag162): i32): i32 { return 0; }
+function sig_fn_163(x: SigTag163): i32 { return x.v + 163; }
+function take_fp_163(fp: function(SigTag163): i32): i32 { return 0; }
+function sig_fn_164(x: SigTag164): i32 { return x.v + 164; }
+function take_fp_164(fp: function(SigTag164): i32): i32 { return 0; }
+function sig_fn_165(x: SigTag165): i32 { return x.v + 165; }
+function take_fp_165(fp: function(SigTag165): i32): i32 { return 0; }
+function sig_fn_166(x: SigTag166): i32 { return x.v + 166; }
+function take_fp_166(fp: function(SigTag166): i32): i32 { return 0; }
+function sig_fn_167(x: SigTag167): i32 { return x.v + 167; }
+function take_fp_167(fp: function(SigTag167): i32): i32 { return 0; }
+function sig_fn_168(x: SigTag168): i32 { return x.v + 168; }
+function take_fp_168(fp: function(SigTag168): i32): i32 { return 0; }
+function sig_fn_169(x: SigTag169): i32 { return x.v + 169; }
+function take_fp_169(fp: function(SigTag169): i32): i32 { return 0; }
+function sig_fn_170(x: SigTag170): i32 { return x.v + 170; }
+function take_fp_170(fp: function(SigTag170): i32): i32 { return 0; }
+function sig_fn_171(x: SigTag171): i32 { return x.v + 171; }
+function take_fp_171(fp: function(SigTag171): i32): i32 { return 0; }
+function sig_fn_172(x: SigTag172): i32 { return x.v + 172; }
+function take_fp_172(fp: function(SigTag172): i32): i32 { return 0; }
+function sig_fn_173(x: SigTag173): i32 { return x.v + 173; }
+function take_fp_173(fp: function(SigTag173): i32): i32 { return 0; }
+function sig_fn_174(x: SigTag174): i32 { return x.v + 174; }
+function take_fp_174(fp: function(SigTag174): i32): i32 { return 0; }
+function sig_fn_175(x: SigTag175): i32 { return x.v + 175; }
+function take_fp_175(fp: function(SigTag175): i32): i32 { return 0; }
+function sig_fn_176(x: SigTag176): i32 { return x.v + 176; }
+function take_fp_176(fp: function(SigTag176): i32): i32 { return 0; }
+function sig_fn_177(x: SigTag177): i32 { return x.v + 177; }
+function take_fp_177(fp: function(SigTag177): i32): i32 { return 0; }
+function sig_fn_178(x: SigTag178): i32 { return x.v + 178; }
+function take_fp_178(fp: function(SigTag178): i32): i32 { return 0; }
+function sig_fn_179(x: SigTag179): i32 { return x.v + 179; }
+function take_fp_179(fp: function(SigTag179): i32): i32 { return 0; }
+function sig_fn_180(x: SigTag180): i32 { return x.v + 180; }
+function take_fp_180(fp: function(SigTag180): i32): i32 { return 0; }
+function sig_fn_181(x: SigTag181): i32 { return x.v + 181; }
+function take_fp_181(fp: function(SigTag181): i32): i32 { return 0; }
+function sig_fn_182(x: SigTag182): i32 { return x.v + 182; }
+function take_fp_182(fp: function(SigTag182): i32): i32 { return 0; }
+function sig_fn_183(x: SigTag183): i32 { return x.v + 183; }
+function take_fp_183(fp: function(SigTag183): i32): i32 { return 0; }
+function sig_fn_184(x: SigTag184): i32 { return x.v + 184; }
+function take_fp_184(fp: function(SigTag184): i32): i32 { return 0; }
+function sig_fn_185(x: SigTag185): i32 { return x.v + 185; }
+function take_fp_185(fp: function(SigTag185): i32): i32 { return 0; }
+function sig_fn_186(x: SigTag186): i32 { return x.v + 186; }
+function take_fp_186(fp: function(SigTag186): i32): i32 { return 0; }
+function sig_fn_187(x: SigTag187): i32 { return x.v + 187; }
+function take_fp_187(fp: function(SigTag187): i32): i32 { return 0; }
+function sig_fn_188(x: SigTag188): i32 { return x.v + 188; }
+function take_fp_188(fp: function(SigTag188): i32): i32 { return 0; }
+function sig_fn_189(x: SigTag189): i32 { return x.v + 189; }
+function take_fp_189(fp: function(SigTag189): i32): i32 { return 0; }
+function sig_fn_190(x: SigTag190): i32 { return x.v + 190; }
+function take_fp_190(fp: function(SigTag190): i32): i32 { return 0; }
+function sig_fn_191(x: SigTag191): i32 { return x.v + 191; }
+function take_fp_191(fp: function(SigTag191): i32): i32 { return 0; }
+function sig_fn_192(x: SigTag192): i32 { return x.v + 192; }
+function take_fp_192(fp: function(SigTag192): i32): i32 { return 0; }
+function sig_fn_193(x: SigTag193): i32 { return x.v + 193; }
+function take_fp_193(fp: function(SigTag193): i32): i32 { return 0; }
+function sig_fn_194(x: SigTag194): i32 { return x.v + 194; }
+function take_fp_194(fp: function(SigTag194): i32): i32 { return 0; }
+function sig_fn_195(x: SigTag195): i32 { return x.v + 195; }
+function take_fp_195(fp: function(SigTag195): i32): i32 { return 0; }
+function sig_fn_196(x: SigTag196): i32 { return x.v + 196; }
+function take_fp_196(fp: function(SigTag196): i32): i32 { return 0; }
+function sig_fn_197(x: SigTag197): i32 { return x.v + 197; }
+function take_fp_197(fp: function(SigTag197): i32): i32 { return 0; }
+function sig_fn_198(x: SigTag198): i32 { return x.v + 198; }
+function take_fp_198(fp: function(SigTag198): i32): i32 { return 0; }
+function sig_fn_199(x: SigTag199): i32 { return x.v + 199; }
+function take_fp_199(fp: function(SigTag199): i32): i32 { return 0; }
+function sig_fn_200(x: SigTag200): i32 { return x.v + 200; }
+function take_fp_200(fp: function(SigTag200): i32): i32 { return 0; }
+function sig_fn_201(x: SigTag201): i32 { return x.v + 201; }
+function take_fp_201(fp: function(SigTag201): i32): i32 { return 0; }
+function sig_fn_202(x: SigTag202): i32 { return x.v + 202; }
+function take_fp_202(fp: function(SigTag202): i32): i32 { return 0; }
+function sig_fn_203(x: SigTag203): i32 { return x.v + 203; }
+function take_fp_203(fp: function(SigTag203): i32): i32 { return 0; }
+function sig_fn_204(x: SigTag204): i32 { return x.v + 204; }
+function take_fp_204(fp: function(SigTag204): i32): i32 { return 0; }
+function sig_fn_205(x: SigTag205): i32 { return x.v + 205; }
+function take_fp_205(fp: function(SigTag205): i32): i32 { return 0; }
+function sig_fn_206(x: SigTag206): i32 { return x.v + 206; }
+function take_fp_206(fp: function(SigTag206): i32): i32 { return 0; }
+function sig_fn_207(x: SigTag207): i32 { return x.v + 207; }
+function take_fp_207(fp: function(SigTag207): i32): i32 { return 0; }
+function sig_fn_208(x: SigTag208): i32 { return x.v + 208; }
+function take_fp_208(fp: function(SigTag208): i32): i32 { return 0; }
+function sig_fn_209(x: SigTag209): i32 { return x.v + 209; }
+function take_fp_209(fp: function(SigTag209): i32): i32 { return 0; }
+function sig_fn_210(x: SigTag210): i32 { return x.v + 210; }
+function take_fp_210(fp: function(SigTag210): i32): i32 { return 0; }
+function sig_fn_211(x: SigTag211): i32 { return x.v + 211; }
+function take_fp_211(fp: function(SigTag211): i32): i32 { return 0; }
+function sig_fn_212(x: SigTag212): i32 { return x.v + 212; }
+function take_fp_212(fp: function(SigTag212): i32): i32 { return 0; }
+function sig_fn_213(x: SigTag213): i32 { return x.v + 213; }
+function take_fp_213(fp: function(SigTag213): i32): i32 { return 0; }
+function sig_fn_214(x: SigTag214): i32 { return x.v + 214; }
+function take_fp_214(fp: function(SigTag214): i32): i32 { return 0; }
+function sig_fn_215(x: SigTag215): i32 { return x.v + 215; }
+function take_fp_215(fp: function(SigTag215): i32): i32 { return 0; }
+function sig_fn_216(x: SigTag216): i32 { return x.v + 216; }
+function take_fp_216(fp: function(SigTag216): i32): i32 { return 0; }
+function sig_fn_217(x: SigTag217): i32 { return x.v + 217; }
+function take_fp_217(fp: function(SigTag217): i32): i32 { return 0; }
+function sig_fn_218(x: SigTag218): i32 { return x.v + 218; }
+function take_fp_218(fp: function(SigTag218): i32): i32 { return 0; }
+function sig_fn_219(x: SigTag219): i32 { return x.v + 219; }
+function take_fp_219(fp: function(SigTag219): i32): i32 { return 0; }
+function sig_fn_220(x: SigTag220): i32 { return x.v + 220; }
+function take_fp_220(fp: function(SigTag220): i32): i32 { return 0; }
+function sig_fn_221(x: SigTag221): i32 { return x.v + 221; }
+function take_fp_221(fp: function(SigTag221): i32): i32 { return 0; }
+function sig_fn_222(x: SigTag222): i32 { return x.v + 222; }
+function take_fp_222(fp: function(SigTag222): i32): i32 { return 0; }
+function sig_fn_223(x: SigTag223): i32 { return x.v + 223; }
+function take_fp_223(fp: function(SigTag223): i32): i32 { return 0; }
+function sig_fn_224(x: SigTag224): i32 { return x.v + 224; }
+function take_fp_224(fp: function(SigTag224): i32): i32 { return 0; }
+function sig_fn_225(x: SigTag225): i32 { return x.v + 225; }
+function take_fp_225(fp: function(SigTag225): i32): i32 { return 0; }
+function sig_fn_226(x: SigTag226): i32 { return x.v + 226; }
+function take_fp_226(fp: function(SigTag226): i32): i32 { return 0; }
+function sig_fn_227(x: SigTag227): i32 { return x.v + 227; }
+function take_fp_227(fp: function(SigTag227): i32): i32 { return 0; }
+function sig_fn_228(x: SigTag228): i32 { return x.v + 228; }
+function take_fp_228(fp: function(SigTag228): i32): i32 { return 0; }
+function sig_fn_229(x: SigTag229): i32 { return x.v + 229; }
+function take_fp_229(fp: function(SigTag229): i32): i32 { return 0; }
+function sig_fn_230(x: SigTag230): i32 { return x.v + 230; }
+function take_fp_230(fp: function(SigTag230): i32): i32 { return 0; }
+function sig_fn_231(x: SigTag231): i32 { return x.v + 231; }
+function take_fp_231(fp: function(SigTag231): i32): i32 { return 0; }
+function sig_fn_232(x: SigTag232): i32 { return x.v + 232; }
+function take_fp_232(fp: function(SigTag232): i32): i32 { return 0; }
+function sig_fn_233(x: SigTag233): i32 { return x.v + 233; }
+function take_fp_233(fp: function(SigTag233): i32): i32 { return 0; }
+function sig_fn_234(x: SigTag234): i32 { return x.v + 234; }
+function take_fp_234(fp: function(SigTag234): i32): i32 { return 0; }
+function sig_fn_235(x: SigTag235): i32 { return x.v + 235; }
+function take_fp_235(fp: function(SigTag235): i32): i32 { return 0; }
+function sig_fn_236(x: SigTag236): i32 { return x.v + 236; }
+function take_fp_236(fp: function(SigTag236): i32): i32 { return 0; }
+function sig_fn_237(x: SigTag237): i32 { return x.v + 237; }
+function take_fp_237(fp: function(SigTag237): i32): i32 { return 0; }
+function sig_fn_238(x: SigTag238): i32 { return x.v + 238; }
+function take_fp_238(fp: function(SigTag238): i32): i32 { return 0; }
+function sig_fn_239(x: SigTag239): i32 { return x.v + 239; }
+function take_fp_239(fp: function(SigTag239): i32): i32 { return 0; }
+function sig_fn_240(x: SigTag240): i32 { return x.v + 240; }
+function take_fp_240(fp: function(SigTag240): i32): i32 { return 0; }
+function sig_fn_241(x: SigTag241): i32 { return x.v + 241; }
+function take_fp_241(fp: function(SigTag241): i32): i32 { return 0; }
+function sig_fn_242(x: SigTag242): i32 { return x.v + 242; }
+function take_fp_242(fp: function(SigTag242): i32): i32 { return 0; }
+function sig_fn_243(x: SigTag243): i32 { return x.v + 243; }
+function take_fp_243(fp: function(SigTag243): i32): i32 { return 0; }
+function sig_fn_244(x: SigTag244): i32 { return x.v + 244; }
+function take_fp_244(fp: function(SigTag244): i32): i32 { return 0; }
+function sig_fn_245(x: SigTag245): i32 { return x.v + 245; }
+function take_fp_245(fp: function(SigTag245): i32): i32 { return 0; }
+function sig_fn_246(x: SigTag246): i32 { return x.v + 246; }
+function take_fp_246(fp: function(SigTag246): i32): i32 { return 0; }
+function sig_fn_247(x: SigTag247): i32 { return x.v + 247; }
+function take_fp_247(fp: function(SigTag247): i32): i32 { return 0; }
+function sig_fn_248(x: SigTag248): i32 { return x.v + 248; }
+function take_fp_248(fp: function(SigTag248): i32): i32 { return 0; }
+function sig_fn_249(x: SigTag249): i32 { return x.v + 249; }
+function take_fp_249(fp: function(SigTag249): i32): i32 { return 0; }
+function sig_fn_250(x: SigTag250): i32 { return x.v + 250; }
+function take_fp_250(fp: function(SigTag250): i32): i32 { return 0; }
+function sig_fn_251(x: SigTag251): i32 { return x.v + 251; }
+function take_fp_251(fp: function(SigTag251): i32): i32 { return 0; }
+function sig_fn_252(x: SigTag252): i32 { return x.v + 252; }
+function take_fp_252(fp: function(SigTag252): i32): i32 { return 0; }
+function sig_fn_253(x: SigTag253): i32 { return x.v + 253; }
+function take_fp_253(fp: function(SigTag253): i32): i32 { return 0; }
+function sig_fn_254(x: SigTag254): i32 { return x.v + 254; }
+function take_fp_254(fp: function(SigTag254): i32): i32 { return 0; }
+function sig_fn_255(x: SigTag255): i32 { return x.v + 255; }
+function take_fp_255(fp: function(SigTag255): i32): i32 { return 0; }
+function sig_fn_256(x: SigTag256): i32 { return x.v + 256; }
+function take_fp_256(fp: function(SigTag256): i32): i32 { return 0; }
+function sig_fn_257(x: SigTag257): i32 { return x.v + 257; }
+function take_fp_257(fp: function(SigTag257): i32): i32 { return 0; }
+function sig_fn_258(x: SigTag258): i32 { return x.v + 258; }
+function take_fp_258(fp: function(SigTag258): i32): i32 { return 0; }
+function sig_fn_259(x: SigTag259): i32 { return x.v + 259; }
+function take_fp_259(fp: function(SigTag259): i32): i32 { return 0; }
+function sig_fn_260(x: SigTag260): i32 { return x.v + 260; }
+function take_fp_260(fp: function(SigTag260): i32): i32 { return 0; }
+function sig_fn_261(x: SigTag261): i32 { return x.v + 261; }
+function take_fp_261(fp: function(SigTag261): i32): i32 { return 0; }
+function sig_fn_262(x: SigTag262): i32 { return x.v + 262; }
+function take_fp_262(fp: function(SigTag262): i32): i32 { return 0; }
+function sig_fn_263(x: SigTag263): i32 { return x.v + 263; }
+function take_fp_263(fp: function(SigTag263): i32): i32 { return 0; }
+function sig_fn_264(x: SigTag264): i32 { return x.v + 264; }
+function take_fp_264(fp: function(SigTag264): i32): i32 { return 0; }
+function sig_fn_265(x: SigTag265): i32 { return x.v + 265; }
+function take_fp_265(fp: function(SigTag265): i32): i32 { return 0; }
+function sig_fn_266(x: SigTag266): i32 { return x.v + 266; }
+function take_fp_266(fp: function(SigTag266): i32): i32 { return 0; }
+function sig_fn_267(x: SigTag267): i32 { return x.v + 267; }
+function take_fp_267(fp: function(SigTag267): i32): i32 { return 0; }
+function sig_fn_268(x: SigTag268): i32 { return x.v + 268; }
+function take_fp_268(fp: function(SigTag268): i32): i32 { return 0; }
+function sig_fn_269(x: SigTag269): i32 { return x.v + 269; }
+function take_fp_269(fp: function(SigTag269): i32): i32 { return 0; }
+
+function apply_last(fp: function(SigTag269): i32, x: SigTag269): i32 {
+    return fp(x);
+}
+function main(): i32 {
+    let a: SigTag0;
+    a.v = 10;
+    let f0: function(SigTag0): i32 = address(sig_fn_0);
+    let r0: i32 = f0(a);
+    let b: SigTag269;
+    b.v = 10;
+    let f269: function(SigTag269): i32 = address(sig_fn_269);
+    let r269: i32 = apply_last(f269, b);
+    println(r0);
+    println(r269);
+    return 0;
+}

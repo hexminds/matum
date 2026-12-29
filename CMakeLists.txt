@@ -9,6 +9,7 @@ set(SOURCES
     src/main.c
     src/tokens.c
     src/lexer.c
+    src/types.c
     src/ast.c
     src/parser.c
     src/module.c

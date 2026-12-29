@@ -92,7 +92,7 @@ static void out(Ctx *c, const char *fmt, ...) {
 static int width8086(VarType t) {
     if (type_is_fn(t))
         return 0; /* 16 位 far call 不支持：FR-28 显式拒绝 */
-    if (t & TYPE_POINTER_FLAG) {
+    if (type_is_pointer(t)) {
         VarType base = type_pointee(t);
         if (base == TYPE_VOID)
             return 2; /* void* 当不透明 16 位偏移用 */
@@ -127,7 +127,7 @@ static int slot_width(VarType t) { return width8086(t) == 1 ? 1 : 2; }
 /* 数组元素/指针步长。不能用 x64 的 type_size：那里的指针是 8 字节。
  * 门禁已保证元素只可能是 1/2 字节或指针，所以这里只有 1 和 2。 */
 static int scale8086(VarType t) {
-    if (t & TYPE_POINTER_FLAG)
+    if (type_is_pointer(t))
         return 2;
     return width8086(t) == 1 ? 1 : 2;
 }
@@ -1449,7 +1449,7 @@ static int gate_type(VarType t, const char *what, const char *name, int line, co
                    what, nm);
         return -1;
     }
-    if (t & TYPE_POINTER_FLAG) {
+    if (type_is_pointer(t)) {
         VarType base = type_pointee(t);
         if (base != TYPE_VOID && width8086(base) == 0) {
             diag_error(path, line, 0,

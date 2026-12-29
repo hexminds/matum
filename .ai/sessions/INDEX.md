@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 175 份：当前 175 份，归档 0 份。
+> 收录 176 份：当前 176 份，归档 0 份。
 
-### 2026-12（155 份）
+### 2026-12（156 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-29 | `SESSION-20261229-26` | 会话交接：TC-0236（NP-09 / ADR-0057 S1+S2）TypeTable/TypeId 内核与替换 VarType 位掩码全绿 | [SESSION-20261229-26.md](SESSION-20261229-26.md) |
 | 2026-12-29 | `SESSION-20261229-25` | 会话交接：TC-0235（SL-08 / NP-08）实现与收口（silverfox macOS 11） | [SESSION-20261229-25.md](SESSION-20261229-25.md) |
 | 2026-12-29 | `SESSION-20261229-24` | 会话交接：TC-0235（NP-08 / SL-08）ADR-0042 0.4 修订获批并提交，实现待做 | [SESSION-20261229-24.md](SESSION-20261229-24.md) |
 | 2026-12-29 | `SESSION-20261229-23` | 会话交接：TC-0234（第三批 Open 缺陷 BUG-093 / BUG-099 清理，Open 清零） | [SESSION-20261229-23.md](SESSION-20261229-23.md) |
