@@ -126,6 +126,16 @@ TEST_CASES = [{'ExpectSsa': ['@main', 'block', 'br', 'jump', 'ret'],
   'SsaFlag': '--ssa-x64-regalloc',
   'Name': 'ir_ssa/test_ssa_x64_regalloc',
   'File': 'tests/ir_ssa/test_ssa_x64_regalloc.mtm',
+  'Type': 'ssa_expect'},
+ {'ExpectSsa': ['=== SSA STATS (x64 ',
+                '@folded_branch',
+                'blocks=',
+                'instrs=',
+                'spill_frame=',
+                'TOTAL funcs='],
+  'SsaFlag': '--ssa-stats',
+  'Name': 'ir_ssa/test_ssa_stats',
+  'File': 'tests/ir_ssa/test_ssa_stats.mtm',
   'Type': 'ssa_expect'}]
 
 if __name__ == "__main__":

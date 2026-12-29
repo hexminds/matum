@@ -35,6 +35,10 @@ void codegen_set_ssa_regalloc_dump(int enabled);
  * 感知物理寄存器映射与溢出槽布局（NP-11 S3b）。 */
 void codegen_set_ssa_x64_regalloc_dump(int enabled);
 
+/* 调试支持（--ssa-stats）：enabled 为真时打印 SSA 优化与寄存器分配前后
+ * 指令数/栈帧对比（NP-11 S3c）。 */
+void codegen_set_ssa_stats_dump(int enabled);
+
 /* 登记输入文件路径：语义阶段（irgen）的诊断用它输出 `<文件>:<行>: error: …`。
  * 传 NULL 时诊断退化为 `error: …`。 */
 void codegen_set_source_path(const char *path);

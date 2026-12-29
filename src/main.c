@@ -218,6 +218,7 @@ static void print_usage(const char *prog) {
     printf("  --ssa-opt   Print optimized block-argument SSA IR (debug)\n");
     printf("  --ssa-regalloc Print abstract linear-scan regalloc plan (debug)\n");
     printf("  --ssa-x64-regalloc Print x86-64 ABI-mapped SSA regalloc plan (debug)\n");
+    printf("  --ssa-stats Print before/after SSA optimization and regalloc stats (debug)\n");
     printf("  -L, --lib-path <dir>  Add a library search directory (repeatable;\n");
     printf("              multiple dirs in one value are separated by '%c')\n",
            platform_path_list_separator());
@@ -978,6 +979,7 @@ int main(int argc, char **argv) {
     int dump_ssa_opt = 0;
     int dump_ssa_regalloc = 0;
     int dump_ssa_x64_regalloc = 0;
+    int dump_ssa_stats = 0;
     int target_8086 = 0;
     int target_freestanding = 0;
     int win64_tatum = 0;
@@ -1038,6 +1040,8 @@ int main(int argc, char **argv) {
             dump_ssa_regalloc = 1;
         } else if (strcmp(argv[i], "--ssa-x64-regalloc") == 0) {
             dump_ssa_x64_regalloc = 1;
+        } else if (strcmp(argv[i], "--ssa-stats") == 0) {
+            dump_ssa_stats = 1;
         } else if ((strcmp(argv[i], "-L") == 0 || strcmp(argv[i], "--lib-path") == 0) &&
                    i + 1 < argc) {
             if (cli_lib_path_count < 16)
@@ -1789,6 +1793,7 @@ int main(int argc, char **argv) {
     codegen_set_ssa_opt_dump(dump_ssa_opt);
     codegen_set_ssa_regalloc_dump(dump_ssa_regalloc);
     codegen_set_ssa_x64_regalloc_dump(dump_ssa_x64_regalloc);
+    codegen_set_ssa_stats_dump(dump_ssa_stats);
     codegen_set_source_path(input_file);
     codegen_set_freestanding(target_freestanding, entry_symbol ? entry_symbol : "kernel_main");
     if (target_8086) {

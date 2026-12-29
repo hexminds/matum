@@ -1,0 +1,21 @@
+// test_ssa_stats.mtm — TC-0247 / NP-11 S3c:
+// 验证 --ssa-stats 输出优化与线性扫描寄存器分配前后的块数、指令数、
+// 溢出槽、对齐栈帧字节数与 save 寄存器数对比及 TOTAL 汇总。
+
+function add_two(x: i32): i32 {
+    return x + 2;
+}
+
+function folded_branch(): i32 {
+    let a: i32 = 10;
+    let b: i32 = add_two(a);
+    let dead: i32 = 100 + 200;
+    if (b == 12) {
+        return 42;
+    }
+    return dead;
+}
+
+function main(): i32 {
+    return folded_branch();
+}

@@ -1,6 +1,7 @@
 #include "x64_common.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 int type_size(VarType t) {
     t = type_strip_const(t);
@@ -384,4 +385,135 @@ void x64_ssa_print_regalloc_map(const SsaProgram *p, const BackendAbi *abi) {
         ssa_free_regalloc_plan(plan);
         printf("\n");
     }
+}
+
+/* ---- NP-11 S3c / TC-0247：序言/尾声保存恢复助手与优化/分配前后统计 ---- */
+
+void x64_ssa_emit_prologue_saves(CodeBuf *cb, const X64SsaRegAllocMap *map) {
+    if (!cb || !map)
+        return;
+    for (int i = 0; i < map->save_gp_count; i++)
+        buf_appendf(cb, "    push %s\n", map->save_gp[i]);
+    if (map->save_xmm_count > 0) {
+        int xmm_bytes = map->save_xmm_count * 16;
+        buf_appendf(cb, "    sub rsp, %d\n", xmm_bytes);
+        for (int i = 0; i < map->save_xmm_count; i++)
+            buf_appendf(cb, "    movdqu [rsp + %d], %s\n", i * 16, map->save_xmm[i]);
+    }
+}
+
+void x64_ssa_emit_epilogue_restores(CodeBuf *cb, const X64SsaRegAllocMap *map) {
+    if (!cb || !map)
+        return;
+    if (map->save_xmm_count > 0) {
+        int xmm_bytes = map->save_xmm_count * 16;
+        for (int i = map->save_xmm_count - 1; i >= 0; i--)
+            buf_appendf(cb, "    movdqu %s, [rsp + %d]\n", map->save_xmm[i], i * 16);
+        buf_appendf(cb, "    add rsp, %d\n", xmm_bytes);
+    }
+    for (int i = map->save_gp_count - 1; i >= 0; i--)
+        buf_appendf(cb, "    pop %s\n", map->save_gp[i]);
+}
+
+X64SsaFuncStat *x64_ssa_collect_stats(const SsaProgram *p, const BackendAbi *abi, int *out_count) {
+    if (out_count)
+        *out_count = 0;
+    if (!p || !abi || p->func_count <= 0)
+        return NULL;
+
+    int gp_budget = abi->alloc_gp_callee_count + abi->alloc_gp_caller_count;
+    int fp_budget = abi->alloc_xmm_callee_count + abi->alloc_xmm_caller_count;
+    if (gp_budget <= 0)
+        gp_budget = 8;
+    if (fp_budget <= 0)
+        fp_budget = 8;
+
+    X64SsaFuncStat *stats = (X64SsaFuncStat *)calloc((size_t)p->func_count, sizeof(X64SsaFuncStat));
+    if (!stats)
+        return NULL;
+
+    for (int fi = 0; fi < p->func_count; fi++) {
+        const SsaFunc *f = &p->funcs[fi];
+        X64SsaFuncStat *st = &stats[fi];
+        st->func_name = f->name ? f->name : "?";
+        st->blocks = f->block_count;
+        int total_instrs = 0;
+        for (int bi = 0; bi < f->block_count; bi++)
+            total_instrs += f->blocks[bi].instr_count;
+        st->instrs = total_instrs;
+
+        SsaRegAllocPlan *plan = ssa_linear_scan_func(f, p->next_value_id, gp_budget, fp_budget);
+        X64SsaRegAllocMap *map = x64_ssa_map_regalloc(plan, abi);
+        if (map) {
+            st->spills = map->spill_slot_count;
+            st->spill_frame_bytes = map->spill_frame_bytes;
+            st->save_gp_count = map->save_gp_count;
+            st->save_xmm_count = map->save_xmm_count;
+            st->demoted_count = map->demoted_count;
+        }
+        x64_ssa_free_regalloc_map(map);
+        ssa_free_regalloc_plan(plan);
+    }
+
+    if (out_count)
+        *out_count = p->func_count;
+    return stats;
+}
+
+static const X64SsaFuncStat *x64_find_stat(const X64SsaFuncStat *arr, int count, const char *name) {
+    if (!arr || !name)
+        return NULL;
+    for (int i = 0; i < count; i++) {
+        if (arr[i].func_name && strcmp(arr[i].func_name, name) == 0)
+            return &arr[i];
+    }
+    return NULL;
+}
+
+void x64_ssa_print_stats_diff(const X64SsaFuncStat *before, int before_count,
+                              const X64SsaFuncStat *after, int after_count, const BackendAbi *abi) {
+    if (!abi)
+        return;
+    printf("=== SSA STATS (x64 %s) ===\n", abi->is_sysv ? "sysv" : "win64");
+    int tot_b0 = 0, tot_b1 = 0;
+    int tot_i0 = 0, tot_i1 = 0;
+    int tot_s0 = 0, tot_s1 = 0;
+    int tot_f0 = 0, tot_f1 = 0;
+    int tot_save0 = 0, tot_save1 = 0;
+
+    for (int i = 0; i < before_count; i++) {
+        const X64SsaFuncStat *b = &before[i];
+        const X64SsaFuncStat *a = x64_find_stat(after, after_count, b->func_name);
+        int b1 = a ? a->blocks : 0;
+        int i1 = a ? a->instrs : 0;
+        int s1 = a ? a->spills : 0;
+        int f1 = a ? a->spill_frame_bytes : 0;
+        int save0 = b->save_gp_count + b->save_xmm_count;
+        int save1 = a ? (a->save_gp_count + a->save_xmm_count) : 0;
+
+        tot_b0 += b->blocks;
+        tot_b1 += b1;
+        tot_i0 += b->instrs;
+        tot_i1 += i1;
+        tot_s0 += b->spills;
+        tot_s1 += s1;
+        tot_f0 += b->spill_frame_bytes;
+        tot_f1 += f1;
+        tot_save0 += save0;
+        tot_save1 += save1;
+
+        if (b->blocks != b1 || b->instrs != i1 || b->spills != s1 || b->spill_frame_bytes != f1 ||
+            save0 != save1) {
+            printf("func @%s blocks=%d->%d instrs=%d->%d (%+d) spills=%d->%d "
+                   "spill_frame=%d->%d (%+d) save=%d->%d\n",
+                   b->func_name, b->blocks, b1, b->instrs, i1, i1 - b->instrs, b->spills, s1,
+                   b->spill_frame_bytes, f1, f1 - b->spill_frame_bytes, save0, save1);
+        }
+    }
+
+    printf("TOTAL funcs=%d->%d blocks=%d->%d (%+d) instrs=%d->%d (%+d) "
+           "spills=%d->%d (%+d) spill_frame=%d->%d (%+d) save=%d->%d (%+d)\n",
+           before_count, after_count, tot_b0, tot_b1, tot_b1 - tot_b0, tot_i0, tot_i1,
+           tot_i1 - tot_i0, tot_s0, tot_s1, tot_s1 - tot_s0, tot_f0, tot_f1, tot_f1 - tot_f0,
+           tot_save0, tot_save1, tot_save1 - tot_save0);
 }

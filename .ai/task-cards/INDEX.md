@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 246 张：Confirmed 18、Done 204、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 247 张：Confirmed 18、Done 205、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（204）
+### Done（205）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -237,6 +237,7 @@
 | TC-0244 | NP-11 / ADR-0029 S2b：SSA 单块叶子小函数内联（与常量折叠/DCE 固定点协同） | L3 | 2026-12-30T01:40:00+08:00 | [TC-0244-np11-s2b-ssa-leaf-inlining.md](TC-0244-np11-s2b-ssa-leaf-inlining.md) |
 | TC-0245 | NP-11 / ADR-0029 S3a：平台无关 SSA 活跃区间计算与线性扫描寄存器分配底座 | L3 | 2026-12-30T01:42:00+08:00 | [TC-0245-np11-s3a-ssa-linear-scan-regalloc.md](TC-0245-np11-s3a-ssa-linear-scan-regalloc.md) |
 | TC-0246 | NP-11 / ADR-0029 S3b：x86-64 ABI 感知的 SSA 物理寄存器映射层与溢出槽布局 | L3 | 2026-12-30T01:46:00+08:00 | [TC-0246-np11-s3b-x64-ssa-regalloc-map.md](TC-0246-np11-s3b-x64-ssa-regalloc-map.md) |
+| TC-0247 | NP-11 / ADR-0029 S3c：SSA 优化/寄存器分配前后指令数与栈帧对比（--ssa-stats）及序言/尾声保存助手 | L3 | 2026-12-30T01:58:00+08:00 | [TC-0247-np11-s3c-ssa-stats-and-frame-helpers.md](TC-0247-np11-s3c-ssa-stats-and-frame-helpers.md) |
 
 ### Completed（2）
 

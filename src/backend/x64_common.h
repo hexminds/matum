@@ -62,4 +62,22 @@ X64SsaRegAllocMap *x64_ssa_map_regalloc(const SsaRegAllocPlan *plan, const Backe
 void x64_ssa_free_regalloc_map(X64SsaRegAllocMap *map);
 void x64_ssa_print_regalloc_map(const SsaProgram *p, const BackendAbi *abi);
 
+/* ---- NP-11 S3c / TC-0247：序言/尾声保存恢复助手与优化/分配前后统计 ---- */
+typedef struct {
+    const char *func_name;
+    int blocks;
+    int instrs;
+    int spills;
+    int spill_frame_bytes;
+    int save_gp_count;
+    int save_xmm_count;
+    int demoted_count;
+} X64SsaFuncStat;
+
+void x64_ssa_emit_prologue_saves(CodeBuf *cb, const X64SsaRegAllocMap *map);
+void x64_ssa_emit_epilogue_restores(CodeBuf *cb, const X64SsaRegAllocMap *map);
+X64SsaFuncStat *x64_ssa_collect_stats(const SsaProgram *p, const BackendAbi *abi, int *out_count);
+void x64_ssa_print_stats_diff(const X64SsaFuncStat *before, int before_count,
+                              const X64SsaFuncStat *after, int after_count, const BackendAbi *abi);
+
 #endif /* X64_COMMON_H */
