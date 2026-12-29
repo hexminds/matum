@@ -14775,6 +14775,7 @@ unsafe function emit_darwin_win64_shims(ab: pointer(AsmBuf)): void {
     ab_str(ab, "section .data\n");
     ab_str(ab, "__mtm_sh_path: db '/bin/sh', 0\n");
     ab_str(ab, "__mtm_sh_flag: db '-c', 0\n");
+    ab_str(ab, "section .bss\n");
     ab_str(ab, "__mtm_argc: resq 1\n");
     ab_str(ab, "__mtm_argv: resq 1\n");
     ab_str(ab, "__mtm_envp: resq 1\n");
@@ -14785,6 +14786,7 @@ unsafe function emit_darwin_win64_shims(ab: pointer(AsmBuf)): void {
     ab_str(ab, "__mtm_last_error: resd 1\n");
     ab_str(ab, "__mtm_cmdline_init: resb 1\n");
     ab_str(ab, "__mtm_cmdline: resb 8192\n");
+    ab_str(ab, "section .data\n");
     ab_str(ab, "__mtm_dfind_fd: times 16 dq 0\n");
     ab_str(ab, "__mtm_dfind_off: times 16 dd 0\n");
     ab_str(ab, "__mtm_dfind_len: times 16 dd 0\n");
