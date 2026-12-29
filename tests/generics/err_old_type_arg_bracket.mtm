@@ -1,0 +1,11 @@
+// Regression test (ADR-0028 / 0d88bc7): generic type arguments moved
+// from brackets `Pair[T]` to parentheses `Pair(T)`.
+type Pair[T] = struct {
+    first: T;
+    second: T;
+};
+
+function main(): i32 {
+    let p: Pair[i32];
+    return 0;
+}

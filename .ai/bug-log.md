@@ -1768,13 +1768,23 @@
 - **状态**：`Fixed`（2026-12-30，`python tools/verify.py --bootstrap` 全绿：C11 916/916、L2 固定点 `C518038F…`、L2 704/704 含 `git 8/8`）
 - **关联**：`TC-0252`、`tests/git/test.py`、`compiler/src/pkg_fetch.mtm`
 
+### BUG-119 双前端仍接受枚举变体旧点号写法 `Color.RED`（`exit=0`）
+
+- **发现时间**：2026-12-30T06:55:00+08:00
+- **位置**：`src/parser.c` / `compiler/src/parser.mtm`（枚举变体静态限定符解析）
+- **现象**：回溯 git 历史（`735d8a7` / `943e741`，`TC-0027` / `TC-0028`）复测最小用例 `enum Color { RED, GREEN } function main(): i32 { let c: Color = Color.RED; return 0; }`，当前 `build/debug/matumc.exe` 与 `bootstrap/l2_stage3.exe` 均返回 `exit=0` 且无任何诊断；对比模块别名旧点号写法（`a.Point` / `a.value`）已被 `modules/test_compat_exit_base`、`modules/test_compat_exit_new_type`、`modules/legacy_dot_hint` 正确拒绝。
+- **判定**：**发现的不一致**（`ADR-0017` 已将静态限定符统一为 `::`，但枚举变体 `.` 写法在双前端仍被放行）。本次任务仅补充负面回归用例、不改编译器代码，故只记账不动手。
+- **建议修法**：确认 `ADR-0017` 是否要求对枚举变体 `.` 同样兼容退出；若要求，单开任务卡在双前端同步报错并补充 `compile_error` 用例。
+- **状态**：`Open`
+- **关联**：`ADR-0017`、`TC-0027`、`TC-0028`
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
+| `Open` | BUG-119 |
 | `Fixed` | BUG-118、BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

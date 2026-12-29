@@ -1,0 +1,9 @@
+// Regression test (ADR-0028 v0.5 / 821cd53): generic function type parameters moved
+// from parentheses `function id(T)(...)` to brackets `function id[T](...)`.
+function id(T)(x: T): T {
+    return x;
+}
+
+function main(): i32 {
+    return id(42);
+}

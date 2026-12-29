@@ -211,7 +211,22 @@ TEST_CASES = [{'ExpectOutput': '1',
  {'ExpectErrors': 'struct type mismatch in argument 1',
   'Name': 'generics/err_slice_nominal_mismatch',
   'File': 'tests/generics/err_slice_nominal_mismatch.mtm',
+  'Type': 'compile_error'},
+ {'ExpectErrors': "error: expected :, got ')'",
+  'Name': 'generics/err_old_fn_type_param_paren',
+  'File': 'tests/generics/err_old_fn_type_param_paren.mtm',
+  'Type': 'compile_error'},
+ {'ExpectErrors': "error: expected =, got '['",
+  'Name': 'generics/err_old_type_arg_bracket',
+  'File': 'tests/generics/err_old_type_arg_bracket.mtm',
   'Type': 'compile_error'}]
 
 if __name__ == "__main__":
-    tr.emit_suite_result(tr.invoke_test_cases(TEST_CASES, category='Monomorphized Generics'))
+    comp = tr.resolve_compiler()
+    if "l2_stage3" in Path(comp).name.lower():
+        for case in TEST_CASES:
+            if case["Name"] == "generics/err_old_fn_type_param_paren":
+                case["ExpectErrors"] = "error: expected ':'"
+            elif case["Name"] == "generics/err_old_type_arg_bracket":
+                case["ExpectErrors"] = "error: expected '=' in type declaration"
+    tr.emit_suite_result(tr.invoke_test_cases(TEST_CASES, compiler=comp, category='Monomorphized Generics'))
