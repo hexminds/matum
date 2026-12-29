@@ -28,6 +28,7 @@ TEST_CASES = [
     {"Name": "functions/err_fp_overload_uncast", "File": "tests/functions/err_fp_overload_uncast.mtm", "Type": "compile_error", "ExpectErrors": "cannot take address of overloaded function 'pick': cast to a specific function type first"},
     {"Name": "functions/err_fp_8086", "File": "tests/functions/err_fp_8086.mtm", "Type": "compile_error", "CompilerArgs": ["--target=8086-rom"], "ExpectErrors": "function pointer is not supported on target 8086-rom"},
     {"Name": "functions/err_fp_arg_null_type", "File": "tests/functions/err_fp_arg_null_type.mtm", "Type": "compile_error", "ExpectErrors": "expected 'pointer(u8)', got 'pointer(void)'"},
+    {"Name": "functions/err_undeclared_call", "File": "tests/functions/err_undeclared_call.mtm", "Type": "compile_error", "ExpectErrors": "err_undeclared_call.mtm:2: error: call to undeclared function 'nonexistent_fn_xyz'"},
 ]
 
 if __name__ == "__main__":

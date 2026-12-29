@@ -7629,6 +7629,19 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 }
                 if (resolved_fi < 0) {
                     if (fp_local < 0 && fp_global < 0 && fp_field == null) {
+                        /* BUG-106 / TC-0233: 未声明函数调用在编译期报诊断，与 C11
+                         * src/ir/irgen.c:1761 及 06-low-level-design.md §6 一致；
+                         * 已声明 extern / 前向声明、跨单元 extern 声明（sr.ed_*）、
+                         * 已定义函数、内建与模块限定调用放行。 */
+                        if (callee != null && callee.kind == ast::AST_IDENT() &&
+                            cal_mod == ALIAS_NONE() && is_method_call == 0 &&
+                            extern_decl_index(cg, cname_off, cname_len) < 0 &&
+                            sr_extern_decl_index(cg.sr, cg.src, cname_off, cname_len) < 0 &&
+                            is_defined_func_any(cg, cname_off, cname_len) == 0 &&
+                            sym_is_ambiguous(cg, cname_off, cname_len) == 0) {
+                            diag::diag_error_lit(np.line, 0, "call to undeclared function", cg.src, cname_off, cname_len);
+                            return;
+                        }
                         if (cal_mod == ALIAS_NONE() && is_method_call == 0 && sym_is_ambiguous(cg, cname_off, cname_len) != 0) {
                             diag::diag_error_lit(np.line, 0, "ambiguous symbol", cg.src, cname_off, cname_len);
                         }
@@ -9732,7 +9745,12 @@ unsafe function emit_runtime_helpers(ab: pointer(AsmBuf)): void {
     ab_str(ab, "__matum_print_nl PROC\n");
     ab_str(ab, "    sub rsp, 40\n");
     ab_str(ab, "    lea rcx, matum_nl_str\n");
-    ab_str(ab, "    mov edx, 2\n");
+    /* BUG-102 / TC-0233: POSIX 目标输出 LF（与 C11 stdio.mtm 一致），Windows 保持 CRLF。 */
+    if (g_darwin_x64 != 0 || g_linux_x64 != 0) {
+        ab_str(ab, "    mov edx, 1\n");
+    } else {
+        ab_str(ab, "    mov edx, 2\n");
+    }
     ab_str(ab, "    call __matum_print_str\n");
     ab_str(ab, "    add rsp, 40\n");
     ab_str(ab, "    ret\n");
@@ -10281,7 +10299,12 @@ unsafe function emit_runtime_helpers(ab: pointer(AsmBuf)): void {
 unsafe function emit_data_section(cg: pointer(CodegenCtx)): void {
     let ab: pointer(AsmBuf) = cg.ab;
     ab_str(ab, "    .data\n");
-    ab_str(ab, "matum_nl_str DB 13, 10, 0\n");
+    /* BUG-102 / TC-0233: 与 C11 stdio_win.mtm 的 __io_putc(10) 换行分工对齐。 */
+    if (g_darwin_x64 != 0 || g_linux_x64 != 0) {
+        ab_str(ab, "matum_nl_str DB 10, 0\n");
+    } else {
+        ab_str(ab, "matum_nl_str DB 13, 10, 0\n");
+    }
 
     let in_default_data: i32 = 1;
     let cur_sec_off: i32 = -1;

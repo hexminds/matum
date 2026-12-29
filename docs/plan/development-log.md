@@ -1,7 +1,7 @@
 ---
 title: Matum 历史实测与演进归档日志
 doc_id: DEV-LOG
-version: 0.14
+version: 0.15
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
@@ -719,6 +719,8 @@ python tools/gen_docs_site.py --check
 - **MAC-12 / TC-0197 新增宿主冒烟套件 `tests/hosted_smoke/`**（2026-12-28，新增 `tests/hosted_smoke/meta.json`、`test.py`、`hello.mtm`、`args_exit.mtm`、`smoke_lib.mtm`、`mod_main.mtm`；同步 `docs/07-traceability.md` 0.97→0.98）：按 `test_runner.get_host_caps()["object_format"]` 与格式规范校验可执行文件头（Mach-O `0xfeedfacf`/`0x01000007`/`MH_EXECUTE`、PE32+ `MZ`+`PE\0\0`+`0x8664`、ELF64 `\x7fELF`/CLASS=2/`e_machine=62`/`ET_EXEC`），并真实运行断言 stdout 与退出码；3 条用例覆盖头校验+HelloWorld、带参 `sys_argc`/`sys_argv` 与退出码 7、多模块 `smoke_lib::smoke_value()==42`，三平台同步可用、无 skip。红（魔数变异 `0xfeedface`）：`python3 tools/test.py --compiler build/debug/matumc -c hosted_smoke` → **2 PASS / 1 FAIL**（仅头校验用例失败，证明断言生效）；绿（恢复 `0xfeedfacf`）：**3/3**；全量 47 套件 **760 PASS / 0 FAIL**（760 例，Wall 174.1s；47/47 全绿，较 MAC-11 基线 757/0 +3，其余 46 套件逐项一致）。**未验证面**：Windows PE32+ 与 Linux ELF64 头分支在本机未实跑（按格式规范实现，待对应宿主 `python tools/verify.py` 复核）；L2 全量复验宿主缺口同 MAC-11。（归档自 `status.md` v0.190）
 
 - **TC-0231 macOS 宿主 `std.sys` Darwin 后端与全量转绿（BUG-114 Fixed）**（2026-12-29，L2；不改任何测试断言）：红基线（重建 `build/release/matumc` 后）C11 **798/858**（`std_sys` 12/16、`compiler_pkg` 22/31、`sys_exec` 0/1、`cfg` 44/46），L2 **679/682**（`cfg` 2、`git/matum_git_missing` 1）。根因与修复：① `src/lib/sys_darwin.mtm` 裸 `_lstat`/`_readdir` 走 legacy 32-bit ino_t ABI（`st_mode@8`、`d_type@6`/`d_name@8`，本机探针与 clang `offsetof` 双证），修正偏移；② `src/lib/sys.mtm` 的 `file_copy_cstr` 与 `sys_file_open_write` 改用 `WRITE_CREATE`（与 Windows `CREATE_ALWAYS` 等价，连带修 `compiler_pkg` 9 条），`sys_exec_ptr` 回归 TC-0215 / `docs/06-low-level-design.md` §8 的 `__sys_spawn_shell` 契约；③ `compiler/src/pkg_fetch.mtm` 新增 `pf_cmd_first_exe_missing`，对齐 Windows `CreateProcessA` 路径缺失语义；④ `tests/cfg/test.py` 增补 Tatum 函数块提取与按平台区分的基线哈希（Windows MASM 字面不变）。绿：`python3 tools/verify.py --bootstrap` → **VERIFY OK**，文档门禁 0/0/0、C11 全量 **858/858 PASS**（49 套件，Wall 120.1s）、L2 固定点 `l2_stage2 == l2_stage3` （Mach-O SHA-256 `146F3F3EA0BAC1C77054399592478A483C101C6C738763DBD3080F93CA67BBAF`）、L2 全量复验 **682/682 PASS**（49 套件，Wall 104.8s）。未验证面见 §2。（归档自 `status.md` v0.191）
+
+- **TC-0233 清理第二批 Open 缺陷 BUG-106 / BUG-102（2 项剩余 Open）**（2026-12-29，L2；不改既有断言语义，新增 2 条双前端用例并重算 L2 POSIX 基线哈希）：红基线：`functions/err_undeclared_call` 在 L2 编译期无诊断、落 `tatum-link failed`（C11 报 `err_undeclared_call.mtm:2: error: call to undeclared function 'nonexistent_fn_xyz'`）；`hosted_smoke/println_newline_bytes` 在 L2 POSIX 实测 `b"A\r\n"` ≠ 期望 `b"A\n"`。修复：① `compiler/src/codegen_x64.mtm` `AST_CALL` 的 `resolved_fi < 0` 分支在排除函数指针/方法/模块限定/内建/本单元 `extern_decl_index`/跨单元 `sr_extern_decl_index`/已定义函数后，经 `diag::diag_error_lit` 报 `call to undeclared function '<name>'` 并 `return`，与 C11 `src/ir/irgen.c:1761` 逐字一致；② 同文件按 `g_darwin_x64` / `g_linux_x64` 在 `__matum_print_nl` 与 `emit_data_section` 发射 LF（`mov edx, 1` + `DB 10, 0`）或 CRLF（`mov edx, 2` + `DB 13, 10, 0`），对齐 C11 `stdio.mtm` + `stdio_win.mtm`；③ `tests/cfg/test.py` 仅重算 L2 POSIX 两条全文件 `-S` 基线 SHA-256（Windows 不变）。绿：C11/L2 `functions` 22/22、`hosted_smoke` 4/4、`cfg` 46/46；`python3 tools/verify.py --bootstrap --force` → **VERIFY OK**（文档门禁 0 error；C11 全量 0 Failed，基线 860 + 新增 2 = 862，本轮终端仅保留 L2 尾段未记录 C11 Wall；L2 固定点 `l2_stage2 == l2_stage3`，Mach-O SHA-256 `D5D05ED69129F0F2D115D66804705333D900DBA7F47489FAECE9BCB0FC4798E9`；L2 全量复验 **686/686 PASS**，49 套件，Wall 115.2s）。未验证面见 `status.md` §2；剩余 Open 2 项（`BUG-093`、`BUG-099`）。（归档自 `status.md` v0.193）
 
 ## 8. 维护规则
 

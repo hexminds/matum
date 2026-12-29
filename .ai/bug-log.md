@@ -1601,9 +1601,9 @@
 - **现象**：最小探针 `/tmp/nl_probe.mtm`（`println("A")`）C11 产物输出 `41 0a`；`bootstrap/l2_s3/l2_stage3` 编译同一源码输出 `41 0d 0a`。L2 编译的宿主程序在 POSIX 上逐字节输出与 C11 不一致（含输出重定向到文件/管道的场景）。
 - **判定**：L2 代码缺陷（既有，硬编码 Windows 换行）；回归面广（L2 全量期望输出、固定点、S2 迁移后的编译器自身输出），不宜随 TC-0212 改。
 - **规避**：`tests/std_sys/sys_child.mtm` 改用 `write_file` 显式写数字与 `\n`，不经 `println`，双前端断言一致。
-- **修复**：未修（`compiler/src/` 超出 TC-0212 白名单），另开卡；建议按宿主平台或目标平台选择 `0a` / `0d 0a`，并同步 L2 固定点一次性重算（归 S3 窗口）。
-- **状态**：`Open`
-- **关联**：`TC-0212`、`compiler/src/codegen_x64.mtm`、`tests/std_sys/sys_child.mtm`
+- **修复**：`TC-0233`（L2）——`compiler/src/codegen_x64.mtm` 按目标平台标志 `g_darwin_x64` / `g_linux_x64` 在 `__matum_print_nl` 发射 `mov edx, 1`（LF）或 `mov edx, 2`（CRLF），在 `emit_data_section` 发射 `matum_nl_str DB 10, 0` 或 `DB 13, 10, 0`，对齐 C11 `stdio.mtm` + `stdio_win.mtm` 的分工；新增 `tests/hosted_smoke/println_newline.mtm` 与二进制 stdout 逐字节断言（POSIX `b"A\n"`、Windows `b"A\r\n"`），并重算 L2 POSIX 两条 `-S` 全文件基线哈希与 L2 12 模块固定点。红：L2 `hosted_smoke/println_newline_bytes` 实测 `b"A\r\n"` ≠ `b"A\n"`；绿：C11/L2 `hosted_smoke` 4/4、`verify.py --bootstrap --force` 全绿。
+- **状态**：`Fixed`（2026-12-29，TC-0233）
+- **关联**：`TC-0212`、`TC-0233`、`compiler/src/codegen_x64.mtm`、`tests/hosted_smoke/println_newline.mtm`、`tests/cfg/test.py`、`tests/std_sys/sys_child.mtm`
 
 ### BUG-103 `sys_win.mtm` 把 `MB_ERR_INVALID_CHARS`(0x8) 误作 `WideCharToMultiByte` 的严格标志（实为 `WC_ERR_INVALID_CHARS`=0x80），flag 非法导致全部调用失败
 
@@ -1642,8 +1642,9 @@
 - **位置**：`compiler/src/codegen_x64.mtm` 函数调用解析/发射路径（C11 对应 `src/ir/irgen.c` `call to undeclared function '<name>'`）
 - **现象**：`function main(): i32 { return nonexistent_fn_xyz(); }` 在 C11 下报 `error: call to undeclared function 'nonexistent_fn_xyz'`；在 L2 下编译阶段无诊断，`-S` 成功，`-o` 进入链接阶段报 `error: tatum-link failed`。未定义**全局变量**访问两端一致报 `undefined symbol '<name>'`。
 - **判定**：双前端既有行为差异（非 TC-0214 引入）。TC-0214 的 `err_ref_excluded` 改为引用被裁掉的全局 `let` 符号以在双端得到同一 `undefined symbol 'EXCLUDED_G'` 诊断；函数调用场景保留既有行为。
-- **状态**：`Open`（待后续 L2 前端未定义函数编译期诊断对齐另卡）
-- **关联**：`TC-0214`、`tests/cfg/test.py`（`err_ref_excluded`）、`FR-37`
+- **修复**：`TC-0233`（L2）——`compiler/src/codegen_x64.mtm` 在 `AST_CALL` 的 `resolved_fi < 0` 分支新增编译期判定：裸 `AST_IDENT` 调用且无函数指针/方法/模块限定/内建（`is_*` 白名单）、无本单元 `extern_decl_index`、无跨单元 `sr_extern_decl_index`、无 `is_defined_func_any`、无歧义时，经 `diag::diag_error_lit(np.line, 0, "call to undeclared function", cg.src, cname_off, cname_len)` 报与 C11 `src/ir/irgen.c:1761` 逐字一致的诊断并 `return`，消除链接期 `tatum-link failed` 泄漏。新增 `tests/functions/err_undeclared_call.mtm` 双前端 `compile_error` 用例。红：L2 `functions` 21/22（无编译期诊断，落链接期）；绿：C11/L2 `functions` 22/22、`cfg` 46/46、`verify.py --bootstrap --force` 全绿。
+- **状态**：`Fixed`（2026-12-29，TC-0233）
+- **关联**：`TC-0214`、`TC-0233`、`compiler/src/codegen_x64.mtm`、`tests/functions/err_undeclared_call.mtm`、`tests/cfg/test.py`（`err_ref_excluded`）、`FR-13`、`FR-24`、`FR-37`
 
 ### BUG-107 `type Alias = struct { ... }` 的 `size_of` 与字段访问双前端不一致
 
@@ -1732,7 +1733,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-093、BUG-099、BUG-102、BUG-106 |
-| `Fixed` | BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-093、BUG-099 |
+| `Fixed` | BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

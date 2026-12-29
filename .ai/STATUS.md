@@ -5,15 +5,16 @@
 
 ## Overview
 
-- **Task cards**: 232 (Confirmed 21, Done 187, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 171 (latest: [SESSION-20261229-21](sessions/SESSION-20261229-21.md))
+- **Task cards**: 233 (Confirmed 22, Done 187, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 172 (latest: [SESSION-20261229-22](sessions/SESSION-20261229-22.md))
 - **ADRs**: 56
-- **Open bugs**: 4 (BUG-093, BUG-099, BUG-102, BUG-106)
+- **Open bugs**: 2 (BUG-093, BUG-099)
 
 ## Active Task Cards
 
 | Card | Status | Level | Title |
 | --- | --- | --- | --- |
+| [TC-0233](task-cards/TC-0233-fix-bug106-bug102.md) | Confirmed | L2 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） |
 | [TC-0181](task-cards/TC-0181-c4-local-escape-analysis.md) | Confirmed | L2 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） |
 | [TC-0141](task-cards/TC-0141-lock-writing-and-locked-frozen.md) | Confirmed | L2 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 |
 | [TC-0139](task-cards/TC-0139-fetch-verify-closure.md) | Confirmed | L2 | --fetch 与 --verify-lock 依赖闭包 |
@@ -23,24 +24,23 @@
 | [TC-0122](task-cards/TC-0122-allocator-trait-v1-slice2.md) | Confirmed | L2 | allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现 |
 | [TC-0121](task-cards/TC-0121-l2-fp-diag-and-dump-compat.md) | Confirmed | L2 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） |
 | [TC-0120](task-cards/TC-0120-l2-fn-node-alloc-scale.md) | Confirmed | L2 | 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027） |
-| [TC-0119](task-cards/TC-0119-git-fixture-idempotent.md) | Confirmed | L1 | 修复 git 套件夹具非幂等导致同进程二次运行 commit 失败（BUG-021） |
 
 ## Recent 5 Task Cards
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0233](task-cards/TC-0233-fix-bug106-bug102.md) | Confirmed | L2 | 2026-12-29T19:45:00+08:00 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） |
 | [TC-0232](task-cards/TC-0232-fix-bug097-bug087-bug088.md) | Done | L2 | 2026-12-29T18:58:00+08:00 | 清理 Open 缺陷 BUG-097 / BUG-087 / BUG-088（文档站点死循环、C11 INT_MIN 打印、L2 cast 目标诊断） |
 | [TC-0231](task-cards/TC-0231-darwin-std-sys-host-fix.md) | Done | L2 | 2026-12-29T18:35:00+08:00 | 修复 macOS 宿主 std.sys Darwin 后端真实缺陷（struct stat/dirent 布局与旧面创建语义） |
 | [TC-0230](task-cards/TC-0230-fix-bug107-bug108.md) | Done | L2 | 2026-12-29T18:05:00+08:00 | 清理剩余 Open 缺陷 BUG-107 / BUG-108（双前端无参结构体类型别名与 #[align] 诊断列号对齐） |
 | [TC-0229](task-cards/TC-0229-decouple-bug113-cfg-baseline.md) | Done | L1 | 2026-12-29 | 解耦 BUG-113（tests/cfg/test.py C11 基线不再耦合隐式加载的 sys_win.mtm） |
-| [TC-0228](task-cards/TC-0228-roadmap-t24-and-fix-bug112.md) | Done | L1 | 2026-12-29 | 登记 T-24 低优先级超时待办并修复 BUG-112（fetch 夹具幂等清理） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-29 | [SESSION-20261229-22](sessions/SESSION-20261229-22.md) | 会话交接：TC-0233（第二批 Open 缺陷 BUG-106 / BUG-102 清理） |
 | 2026-12-29 | [SESSION-20261229-21](sessions/SESSION-20261229-21.md) | 会话交接：TC-0232（清理 Open 缺陷 BUG-097 / BUG-087 / BUG-088 第一批） |
 | 2026-12-29 | [SESSION-20261229-20](sessions/SESSION-20261229-20.md) | 会话交接：TC-0231（macOS 宿主 std.sys / 旧面 / L2 git 缺失与 cfg 基线全绿） |
 | 2026-12-29 | [SESSION-20261229-19](sessions/SESSION-20261229-19.md) | 会话交接：TC-0230（清理 Open 缺陷 BUG-107 / BUG-108） |
 | 2026-12-29 | [SESSION-20261229-18](sessions/SESSION-20261229-18.md) | 会话交接：TC-0229（解耦 BUG-113：cfg C11 基线不再耦合 sys_win.mtm） |
-| 2026-12-29 | [SESSION-20261229-17](sessions/SESSION-20261229-17.md) | 会话交接：TC-0228（登记 T-24 低优先级待办并修复 BUG-112） |

@@ -154,6 +154,36 @@ compile_and_run(
     0,
 )
 
+
+def check_newline_bytes(name, src_name, expect_bytes):
+    """Byte-exact stdout check (BUG-102): test_runner normalizes CRLF, so this
+    assertion must inspect raw bytes on both front ends."""
+    src_path = SUITE_DIR / src_name
+    tag = uuid.uuid4().hex[:10]
+    exe_path = TMP_BASE / f"nl_{tag}{EXE_EXT}"
+    compile_cmd = [COMPILER, "-o", str(exe_path), str(src_path)]
+    t0 = time.time()
+    try:
+        p = subprocess.run(compile_cmd, capture_output=True)
+        compile_out = ((p.stdout or b"") + (p.stderr or b"")).decode("utf-8", errors="replace").strip()
+        if p.returncode != 0 or not exe_path.is_file():
+            record(name, "run", f"stdout bytes={expect_bytes!r}, exit=0",
+                   f"compile failed (exit={p.returncode}): {compile_out}",
+                   False, time.time() - t0, src_name, " ".join(compile_cmd), compile_out)
+            return
+        r = subprocess.run([str(exe_path.resolve())], capture_output=True)
+        actual = r.stdout or b""
+        ok = (r.returncode == 0 and actual == expect_bytes)
+        record(name, "run", f"stdout bytes={expect_bytes!r}, exit=0",
+               f"stdout bytes={actual!r}, exit={r.returncode}",
+               ok, time.time() - t0, src_name, " ".join(compile_cmd), compile_out)
+    finally:
+        tr.remove_path_safe(exe_path)
+
+
+expect_nl = b"A\r\n" if os.name == "nt" else b"A\n"
+check_newline_bytes("hosted_smoke/println_newline_bytes", "println_newline.mtm", expect_nl)
+
 payload = {
     "Passed": passed,
     "Failed": failed,
