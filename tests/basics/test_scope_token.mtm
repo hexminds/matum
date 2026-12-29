@@ -1,4 +1,4 @@
-module app;
+namespace app;
 
 function main(): int {
     let colon: int = 1;

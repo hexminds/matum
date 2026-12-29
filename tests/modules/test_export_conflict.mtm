@@ -1,5 +1,5 @@
 // expect_error: ambiguous
-module app;
+namespace app;
 import "conflict_a.mtm";
 import "conflict_b.mtm";
 function main(): int {

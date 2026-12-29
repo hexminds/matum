@@ -114,5 +114,54 @@ if __name__ == "__main__":
                          command=f"{comp} --manifest tests/multimod/ns_use/matum.toml -c {ns_asm} -o {ns_exe}",
                          output="" if nc_rc == 0 else n_actual, duration_ms=dur)
 
+    # 6. ns_relaxed (one [[module]], multiple namespaces)
+    nrx_dir = work / "ns_relaxed"
+    nrx_dir.mkdir(parents=True, exist_ok=True)
+    nrx_manifest = ROOT / "tests/multimod/ns_relaxed/matum.toml"
+    nrx_exe = nrx_dir / f"ns_relaxed{tr.EXE_EXT}"
+    nrx_asm = nrx_dir / "ns_relaxed.asm"
+    t0 = time.perf_counter()
+    nrx_rc, nrx_out, _, _ = tr.run_cmd([comp, "--manifest", str(nrx_manifest), "-c", str(nrx_asm), "-o", str(nrx_exe)])
+    nrx_run_rc, nrx_actual = -1, nrx_out.replace("\r\n", "\n").strip()
+    if nrx_rc == 0 and nrx_exe.is_file():
+        nrx_run_rc, r_out, _, _ = tr.run_cmd([str(nrx_exe)])
+        nrx_actual = r_out.replace("\r\n", "\n").strip()
+    dur = int((time.perf_counter() - t0) * 1000)
+    tr.add_custom_result(res, "multimod/ns_relaxed", "run", "42", nrx_actual, nrx_rc == 0 and nrx_run_rc == 0 and nrx_actual == "42",
+                         command=f"{comp} --manifest tests/multimod/ns_relaxed/matum.toml -c {nrx_asm} -o {nrx_exe}",
+                         output="" if nrx_rc == 0 else nrx_actual, duration_ms=dur)
+
+    # 7. ns_alias_merge (use demo::math as m; across two modules)
+    nam_dir = work / "ns_alias_merge"
+    nam_dir.mkdir(parents=True, exist_ok=True)
+    nam_manifest = ROOT / "tests/multimod/ns_alias_merge/matum.toml"
+    nam_exe = nam_dir / f"ns_alias_merge{tr.EXE_EXT}"
+    nam_asm = nam_dir / "ns_alias_merge.asm"
+    t0 = time.perf_counter()
+    nam_rc, nam_out, _, _ = tr.run_cmd([comp, "--manifest", str(nam_manifest), "-c", str(nam_asm), "-o", str(nam_exe)])
+    nam_run_rc, nam_actual = -1, nam_out.replace("\r\n", "\n").strip()
+    if nam_rc == 0 and nam_exe.is_file():
+        nam_run_rc, r_out, _, _ = tr.run_cmd([str(nam_exe)])
+        nam_actual = r_out.replace("\r\n", "\n").strip()
+    dur = int((time.perf_counter() - t0) * 1000)
+    tr.add_custom_result(res, "multimod/ns_alias_merge", "run", "24", nam_actual, nam_rc == 0 and nam_run_rc == 0 and nam_actual == "24",
+                         command=f"{comp} --manifest tests/multimod/ns_alias_merge/matum.toml -c {nam_asm} -o {nam_exe}",
+                         output="" if nam_rc == 0 else nam_actual, duration_ms=dur)
+
+    # 8. ns_ambiguous (colliding visible exports across two modules in same namespace)
+    namb_dir = work / "ns_ambiguous"
+    namb_dir.mkdir(parents=True, exist_ok=True)
+    namb_manifest = ROOT / "tests/multimod/ns_ambiguous/matum.toml"
+    namb_exe = namb_dir / f"ns_ambiguous{tr.EXE_EXT}"
+    namb_asm = namb_dir / "ns_ambiguous.asm"
+    t0 = time.perf_counter()
+    namb_rc, namb_out, _, _ = tr.run_cmd([comp, "--manifest", str(namb_manifest), "-c", str(namb_asm), "-o", str(namb_exe)])
+    dur = int((time.perf_counter() - t0) * 1000)
+    namb_actual = namb_out.replace("\r\n", "\n").strip()
+    namb_ok = namb_rc != 0 and ("ambiguous symbol" in namb_actual.lower())
+    tr.add_custom_result(res, "multimod/ns_ambiguous", "compile_error", "ambiguous symbol", namb_actual, namb_ok,
+                         command=f"{comp} --manifest tests/multimod/ns_ambiguous/matum.toml -c {namb_asm} -o {namb_exe}",
+                         output=namb_actual, duration_ms=dur)
+
     shutil.rmtree(work, ignore_errors=True)
     tr.emit_suite_result(res)

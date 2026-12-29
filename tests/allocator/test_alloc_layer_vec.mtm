@@ -2,7 +2,7 @@
 // alloc 层标准库（import "alloc"）+ VecCore 显式分配器容器（vec_init/vec_push/vec_deinit）
 // ADR-0030 三层 stdlib / ADR-0034 决策 1/5
 
-module app;
+namespace app;
 
 import "alloc";
 

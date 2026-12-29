@@ -2,7 +2,7 @@
 // 使用 Windows API: CreateFileA / ReadFile / WriteFile / CloseHandle
 // HANDLE 是 64 位指针，用 int 存储（自举编译器中 int 是 8 字节）
 
-module std.fileio;
+namespace std::fileio;
 
 import "fileio_intrinsics";
 

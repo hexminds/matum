@@ -1,6 +1,6 @@
 // tests/memory/test_cstring.mtm — TC-0155 T2: alloc 层 CString
 // 拥有型 NUL 结尾字节串（from_str / free / as_cstr）+ C strlen 互操作。
-module app;
+namespace app;
 
 import "core";
 import "memory";

@@ -1,4 +1,4 @@
-module core.math-2;
+namespace core::math_2;
 
 let private_offset: i32 = 3;
 export let factor: i32 = 7;

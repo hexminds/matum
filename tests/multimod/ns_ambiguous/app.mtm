@@ -1,0 +1,7 @@
+namespace app;
+
+use demo::math::clash;
+
+public function main(): i32 {
+    return clash();
+}

@@ -1,0 +1,9 @@
+namespace app;
+
+import "stdio";
+use demo::math as m;
+
+public function main(): i32 {
+    println(m::mul2(m::add(5, 7)));
+    return 0;
+}

@@ -1,5 +1,5 @@
 // TC-0123 / BUG-032：无别名 import 的跨单元结构体按值返回（sret 契约）
-module app;
+namespace app;
 
 import "ret_byvalue_lib.mtm";
 

@@ -1,4 +1,4 @@
-module core.other_3;
+namespace core::other_3;
 
 import "helpers.mtm";
 

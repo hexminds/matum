@@ -504,8 +504,6 @@ static Token *read_ident(Lexer *lex) {
         return token_new(TOK_PACKAGE, buf, lex->line, start_col);
     if (strcmp(buf, "private") == 0)
         return token_new(TOK_PRIVATE, buf, lex->line, start_col);
-    if (strcmp(buf, "module") == 0)
-        return token_new(TOK_MODULE, buf, lex->line, start_col);
     if (strcmp(buf, "namespace") == 0)
         return token_new(TOK_NAMESPACE, buf, lex->line, start_col);
     if (strcmp(buf, "let") == 0)

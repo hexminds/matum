@@ -1,5 +1,5 @@
 // TC-0028: 旧别名限定基类写法 class Derived : a.Point 升为 error
-module app;
+namespace app;
 
 import "ns_type_a.mtm" as a;
 

@@ -10,7 +10,7 @@
 // 借用：字符串值 / 数字原文都是对输入 String 的切片（转义字符保持原样，
 //       不进行解码），因此输入文本的生命周期必须覆盖整棵树。
 
-module alloc.jsonc;
+namespace alloc::jsonc;
 
 enum JsonError {
     OK,

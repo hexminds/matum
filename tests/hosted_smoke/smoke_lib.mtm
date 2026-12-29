@@ -1,4 +1,4 @@
-module smoke_lib;
+namespace smoke_lib;
 
 export function smoke_value(): int {
     return 42;

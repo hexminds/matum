@@ -8,7 +8,7 @@
 // /proc/self/environ；env_set 使用进程内固定槽覆盖表，进程创建时与
 // /proc/self/environ 合并生成子进程 envp（见 __lx_build_envp）。
 
-module std.sys_linux;
+namespace std::sys_linux;
 
 function __syscall6(nr: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64): i64;
 

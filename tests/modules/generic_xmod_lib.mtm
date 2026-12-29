@@ -1,5 +1,5 @@
 // TC-0124 / BUG-032：跨单元导出泛型模板（含受 trait 约束的分配器形态）
-module tests.generic_xmod_lib;
+namespace tests::generic_xmod_lib;
 
 type Result(T, E) = struct {
     ok: T;

@@ -1,4 +1,4 @@
-module 123.alpha_x-1beta;
+namespace n123::alpha_x_1beta;
 function main(): int {
     return 0;
 }

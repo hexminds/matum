@@ -1,0 +1,5 @@
+namespace demo::alpha;
+
+public function a_val(): i32 {
+    return 19;
+}

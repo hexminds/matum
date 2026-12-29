@@ -1,4 +1,4 @@
-module conflict_b;
+namespace conflict_b;
 
 export function shared_value(): int {
     return 2;

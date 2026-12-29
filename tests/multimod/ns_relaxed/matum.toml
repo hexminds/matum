@@ -1,0 +1,13 @@
+[package]
+name = "ns_relaxed_pkg"
+id = "hexminds.ns_relaxed_pkg"
+version = "0.1.0"
+
+[[module]]
+name = "bundle"
+sources = ["a.mtm", "b.mtm"]
+
+[[module]]
+name = "app"
+deps = ["bundle"]
+sources = ["app.mtm"]

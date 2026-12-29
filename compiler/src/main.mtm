@@ -1485,11 +1485,8 @@ unsafe function path_find_index(pool: pointer(byte), offs: pointer(i32), lens: p
     return -1;
 }
 
-// Extract the source span of a `module <name>;` / `namespace <name>;` declaration.
-// Stores a contiguous [start,end) covering the declared name tokens (dots and
-// dashes included) into out_off/out_len, plus the declaration line.  Returns 1
-// when a declaration was found, 0 otherwise.  Names are compared verbatim by
-// the caller, matching module.c validate_module_names.
+// Extract the source span of a `namespace <name>;` declaration.
+// Used for freestanding std-layer gating (ADR-0030).
 unsafe function extract_module_name(src: pointer(byte), tl: pointer(lexer::TokenList),
                              out_off: pointer(i32), out_len: pointer(i32), out_line: pointer(i32)): i32 {
     dereference(out_off) = -1;
@@ -1499,8 +1496,7 @@ unsafe function extract_module_name(src: pointer(byte), tl: pointer(lexer::Token
         if (dereference(tl.kinds + i) == tokens::TK_KEYWORD()) {
             let mo: i32 = dereference(tl.offs + i);
             let ml: i32 = dereference(tl.lens + i);
-            if (tokens::buf_eq_lit(src, mo, ml, "module") != 0 ||
-                tokens::buf_eq_lit(src, mo, ml, "namespace") != 0) {
+            if (tokens::buf_eq_lit(src, mo, ml, "namespace") != 0) {
                 let j: i32 = i + 1;
                 let start: i32 = -1;
                 let end: i32 = -1;
@@ -1580,6 +1576,7 @@ unsafe function maybe_add_prelude(path_pool: pointer(byte), path_pool_len: point
 unsafe function is_std_layer_name(buf: pointer(byte), len: i32): i32 {
     if (buf == null || len <= 0) { return 0; }
     if (len == 3 && tokens::buf_eq_lit(buf, 0, 3, "std") != 0) { return 1; }
+    if (len >= 5 && tokens::buf_eq_lit(buf, 0, 5, "std::") != 0) { return 1; }
     if (len >= 4 && tokens::buf_eq_lit(buf, 0, 4, "std.") != 0) { return 1; }
     return 0;
 }
@@ -1971,28 +1968,9 @@ unsafe function resolve_all_imports(sr: pointer(codegen_x64::StructReg),
         free(src);
         ui = ui + 1;
     }
-    // Duplicate module name detection: two files declaring the same module
-    // name is a conflict.  Report at the first declarer (smallest input index),
-    // mirroring module.c validate_module_names.
-    let da: i32 = 0;
-    while (da < dereference(in_count)) {
-        if (da < 64 && mod_offs[da] >= 0) {
-            let db: i32 = da + 1;
-            while (db < dereference(in_count)) {
-                if (db < 64 && mod_offs[db] >= 0) {
-                    if (module_name_eq(address(mod_pool[0]), mod_offs[da], mod_lens[da],
-                                       address(mod_pool[0]), mod_offs[db], mod_lens[db]) != 0) {
-                        diag::diag_error_lit(mod_lines[da], 0, "duplicate module name",
-                                             address(mod_pool[0]), mod_offs[da], mod_lens[da]);
-                        print_diag_with_file(path_pool + dereference(in_offs + da), 0);
-                        return 1;
-                    }
-                }
-                db = db + 1;
-            }
-        }
-        da = da + 1;
-    }
+    // Source-level `namespace` declarations are logical and may legitimately
+    // be shared across multiple files/modules (ADR-0016 v0.4).  Physical
+    // `[[module]].name` uniqueness is validated in manifest parsing.
 
     // Assign a unique module index to every resolved input so that the
     // cross-module visibility check and private-symbol name mangling in

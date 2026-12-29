@@ -1,4 +1,4 @@
-module byvalue.lib;
+namespace byvalue::lib;
 
 struct Pair {
     a: int;

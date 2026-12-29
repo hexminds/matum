@@ -1,6 +1,6 @@
 // matum sys library - platform-agnostic OS primitives (std.sys)
 
-module std.sys;
+namespace std::sys;
 
 import "core";
 

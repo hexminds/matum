@@ -1,7 +1,7 @@
 // core 层标准库（ADR-0030 / FR-34）
 // Result 与通用错误码枚举的权威落点。
 
-module core;
+namespace core;
 
 export enum AllocError {
     NONE,

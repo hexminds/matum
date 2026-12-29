@@ -1,4 +1,4 @@
-module app;
+namespace app;
 
 import "byvalue_lib.mtm" as lib;
 

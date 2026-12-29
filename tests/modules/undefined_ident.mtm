@@ -2,7 +2,7 @@
 // 未声明标识符：必须在语义阶段报错（BUG-013 / TC-0022）。
 // 红阶段（实现前）的实际行为是 exit 0 并发出 `lea rdx, matum_g_nosuchname`，
 // 错误被推给 ml64/link，位置与原因都指向下游工具。
-module app;
+namespace app;
 
 function main(): int {
     let x: int = nosuchname;

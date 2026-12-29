@@ -48,13 +48,12 @@ typedef enum {
     TOK_PUBLIC,
     TOK_PACKAGE,
     TOK_PRIVATE,
-    TOK_MODULE,
     TOK_NAMESPACE,
     TOK_IF,
     TOK_ELSE,
     TOK_ELSEIF,
     TOK_WHILE,
-    TOK_MATCH,      /* match 表达式（ADR-0038 S2） */
+    TOK_MATCH, /* match 表达式（ADR-0038 S2） */
     TOK_RETURN,
     TOK_CONTINUE,
     TOK_BREAK,
@@ -62,60 +61,60 @@ typedef enum {
     TOK_STRUCT,
     TOK_CLASS,
     TOK_ENUM,
-    TOK_TYPE,       /* type 别名/参数化类型声明（ADR-0028） */
-    TOK_TRAIT,      /* trait 声明（ADR-0035，显式分配器 v1 第一刀） */
+    TOK_TYPE,  /* type 别名/参数化类型声明（ADR-0028） */
+    TOK_TRAIT, /* trait 声明（ADR-0035，显式分配器 v1 第一刀） */
     TOK_NEW,
     TOK_DELETE,
-    TOK_ASM,        /* 内联汇编: asm { ... } */
-    TOK_UNSAFE,     /* unsafe block / unsafe function marker (ADR-0032) */
-    TOK_REF,        /* ref(T)：只读引用（ADR-0033） */
-    TOK_MUT,        /* mut ref(T)：可变引用（ADR-0033） */
-    TOK_IMMUT,      /* pointer(immut T)：只读原始指针（ADR-0033） */
-    TOK_CONST,      /* const T：不可重赋值绑定（ADR-0033） */
+    TOK_ASM,    /* 内联汇编: asm { ... } */
+    TOK_UNSAFE, /* unsafe block / unsafe function marker (ADR-0032) */
+    TOK_REF,    /* ref(T)：只读引用（ADR-0033） */
+    TOK_MUT,    /* mut ref(T)：可变引用（ADR-0033） */
+    TOK_IMMUT,  /* pointer(immut T)：只读原始指针（ADR-0033） */
+    TOK_CONST,  /* const T：不可重赋值绑定（ADR-0033） */
 
     /* 标识符和字面量 */
     TOK_IDENT,
     TOK_NUMBER,
-    TOK_FLOAT,      /* 浮点字面量 */
-    TOK_STRING,     /* 字符串字面量 */
+    TOK_FLOAT,  /* 浮点字面量 */
+    TOK_STRING, /* 字符串字面量 */
 
     /* 运算符 */
-    TOK_PLUS,       /* + */
-    TOK_MINUS,      /* - */
-    TOK_STAR,       /* * */
-    TOK_SLASH,      /* / */
-    TOK_PERCENT,    /* % */
-    TOK_ASSIGN,     /* = */
-    TOK_FATARROW,   /* => （ADR-0038 S2） */
-    TOK_EQ,         /* == */
-    TOK_NE,         /* != */
-    TOK_LT,         /* < */
-    TOK_LE,         /* <= */
-    TOK_GT,         /* > */
-    TOK_GE,         /* >= */
-    TOK_AND,        /* && */
-    TOK_OR,         /* || */
-    TOK_AMPERSAND,  /* & */
-    TOK_PIPE,       /* | */
-    TOK_CARET,      /* ^ */
-    TOK_TILDE,      /* ~ */
-    TOK_LSHIFT,     /* << */
-    TOK_RSHIFT,     /* >> */
+    TOK_PLUS,      /* + */
+    TOK_MINUS,     /* - */
+    TOK_STAR,      /* * */
+    TOK_SLASH,     /* / */
+    TOK_PERCENT,   /* % */
+    TOK_ASSIGN,    /* = */
+    TOK_FATARROW,  /* => （ADR-0038 S2） */
+    TOK_EQ,        /* == */
+    TOK_NE,        /* != */
+    TOK_LT,        /* < */
+    TOK_LE,        /* <= */
+    TOK_GT,        /* > */
+    TOK_GE,        /* >= */
+    TOK_AND,       /* && */
+    TOK_OR,        /* || */
+    TOK_AMPERSAND, /* & */
+    TOK_PIPE,      /* | */
+    TOK_CARET,     /* ^ */
+    TOK_TILDE,     /* ~ */
+    TOK_LSHIFT,    /* << */
+    TOK_RSHIFT,    /* >> */
 
     /* 分隔符 */
-    TOK_SEMICOLON,  /* ; */
-    TOK_COLON,      /* : */
-    TOK_SCOPE,      /* :: （目标态限定名分隔符，ADR-0017；本卡只加 token，解析由 TC-0025 承接） */
-    TOK_COMMA,      /* , */
-    TOK_DOT,        /* . */
-    TOK_LPAREN,     /* ( */
-    TOK_RPAREN,     /* ) */
-    TOK_LBRACE,     /* { */
-    TOK_RBRACE,     /* } */
-    TOK_LBRACKET,   /* [ */
-    TOK_RBRACKET,   /* ] */
-    TOK_HASH,       /* # */
-    TOK_QUESTION,   /* ? （后缀错误传播运算符，ADR-0039 S3） */
+    TOK_SEMICOLON, /* ; */
+    TOK_COLON,     /* : */
+    TOK_SCOPE,     /* :: （目标态限定名分隔符，ADR-0017；本卡只加 token，解析由 TC-0025 承接） */
+    TOK_COMMA,     /* , */
+    TOK_DOT,       /* . */
+    TOK_LPAREN,    /* ( */
+    TOK_RPAREN,    /* ) */
+    TOK_LBRACE,    /* { */
+    TOK_RBRACE,    /* } */
+    TOK_LBRACKET,  /* [ */
+    TOK_RBRACKET,  /* ] */
+    TOK_HASH,      /* # */
+    TOK_QUESTION,  /* ? （后缀错误传播运算符，ADR-0039 S3） */
 
     /* 特殊 */
     TOK_EOF,
@@ -124,9 +123,9 @@ typedef enum {
 
 typedef struct {
     TokenType type;
-    char     *literal;   /* 字符串值（标识符名或数字文本等） */
-    int       line;
-    int       col;
+    char *literal; /* 字符串值（标识符名或数字文本等） */
+    int line;
+    int col;
 } Token;
 
 /* 返回 TokenType 的名称字符串 */

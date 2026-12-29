@@ -1,4 +1,4 @@
-module ns.beta-2;
+namespace ns::beta_2;
 
 export let shared: int = 20;
 

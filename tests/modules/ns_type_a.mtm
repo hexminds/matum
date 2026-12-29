@@ -1,4 +1,4 @@
-module ns.type-alpha;
+namespace ns::type_alpha;
 
 enum Color {
     RED = 10,

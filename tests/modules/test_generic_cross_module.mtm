@@ -1,5 +1,5 @@
 // TC-0124 / BUG-032：调用方单元 import 后可直接调用导出单元的泛型函数
-module app;
+namespace app;
 
 import "generic_xmod_lib.mtm";
 

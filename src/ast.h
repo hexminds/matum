@@ -168,8 +168,8 @@ typedef struct ASTNode {
     int line;                   /* 源码行号（0 = 未知），仅用于诊断定位 */
 
     /* AST_PROGRAM, AST_BLOCK */
-    char *module_name; /* AST_PROGRAM: optional declared module name */
-    int module_line;   /* AST_PROGRAM: `module` 关键字所在行（0 = 未声明） */
+    char *namespace_name; /* AST_PROGRAM: optional declared logical namespace */
+    int namespace_line;   /* AST_PROGRAM: `namespace` 关键字所在行（0 = 未声明） */
     struct ASTNode **stmts;
     int stmt_count;
     int stmt_cap;

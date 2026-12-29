@@ -1,10 +1,10 @@
 ---
 title: ADR-0016 采用四层代码组织模型（Package / Module / Namespace / Symbol）
 adr_id: ADR-0016
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-30
 source_of_truth: false
 ---
 
@@ -74,22 +74,29 @@ source_of_truth: false
    - 清单文件 `matum.toml`、锁文件 `matum.lock`。
    - 字段至少含：名称、稳定唯一 ID、版本、依赖、构建配置、发布信息。
    - Package 身份是名称解析的**外部边界**：不同 Package 的同名 Namespace 不得冲突。
+   - `package` 可见性按**同一 Package 身份（`[package].id`）**判定，不得退化为无身份区分的布尔标记（跨包合并编译时，不同 Package 的模块互相不得访问对方的 `package` 符号）。
    - Package 不直接决定符号的 Namespace，也不与仓库一一绑定。
 
 2. **Module（编译单位）**
    - 一个 Module 可由多个源文件组成；一个源文件只属于一个 Module。
    - 有明确的公共接口入口；接口与实现可分离，但必须同属一个 Module。
    - 依赖关系构成有向无环图，环在编译期报错。
+   - **同一 `[[module]]` 内允许多个 Namespace（放宽模式，2026-12-30 定案）**：`[[module]]` 是纯物理编译/分发/依赖单元，不与单个 Namespace 绑死。同一 `[[module]]` 下的不同 `.mtm` 源文件可以各自声明不同的 `namespace`（例如 `core` 模块内同时包含 `core`、`core::memory`、`core::bytebuffer`）；符号的逻辑归属按其所在源文件的 `namespace` 记录（`ModuleSymbol.ns_name`），`.mtmi` 按完整 `<ns>::<sym>` 路径导出。未显式声明 `namespace` 的源文件归入该 Module 的默认作用域。
+   - **freestanding `std` 分层门禁**：保留无 `matum.toml` 单文件与 `stdin`/`stdout` 编译能力；在 `--target=x64-freestanding` 下，清单模式校验 `[[module]].layer = "std"` 与源码 `namespace std` / `namespace std::*`，无清单模式校验 `namespace std` / `namespace std::*`。
    - 可见性三层：默认（当前 Module）/ `package`（当前 Package）/ `public`（外部 Package）。
-   - 导出只暴露 Public 接口，不自动重导出依赖模块。
+   - 导出只暴露 Public 接口，不自动重导出依赖模块；跨模块 `use` 在清单模式下受 `[[module]].deps` 依赖图边界约束。
 
 3. **Namespace（名称组织）**
    - 纯逻辑概念，不与目录、Module、Package 强制绑定。
    - 同名 Namespace 可由多个 Module 共同贡献声明。
+   - **彻底退役源码级 `module` 关键字（一步硬切，2026-12-30 定案）**：
+     - 从 C11 与 L2 双前端词法/语法彻底删除 `TOK_MODULE` / `module` 保留字，源码顶部**唯一**的逻辑层次声明为 `namespace <a::b>;`（每文件至多一次，位于其它声明之前）。
+     - AST 使用 `namespace_name` / `namespace_line`（取代原 `module_name` / `module_line`），物理编译单元名仅由 `matum.toml` 的 `[[module]].name` 决定；无清单单文件/`import` 模式下，物理 mangle 前缀沿用既有规则（按文件名/下标生成）。
+     - 全仓存量 `module` 声明（`src/lib/*.mtm` 与测试文件）同批迁移为 `namespace <a::b>;`。
+     - **重复名校验边界**：`duplicate module name` 仅针对 `matum.toml` 中的 `[[module]].name`，**不得**应用于 `namespace <a::b>;`。在清单模式与 `import` 模式下，多个源文件声明同名 `namespace` 均合法。
+     - **整体导入聚合与歧义报错**：当多个 Module 共同贡献同一 Namespace 时，`use <ns> [as <alias>];` 暴露的是所有可达参与模块中可见符号的**合并视图**，不得按模块遍历顺序以后写覆盖前写；`use <ns>::<sym>;` 或 `<alias>::<sym>` 若在多个参与模块中同时命中可见符号，必须报 **`ambiguous symbol`** 编译期错误（禁止取首个命中）。
    - 允许显式 `namespace ...;` 声明与不声明的 Module 默认作用域两种形态。
-   - **分隔符与关键字的落地方式由 ADR-0017 定案（L2，Accepted）**：本 ADR 冻结「Namespace 是独立层」这一事实；
-     `::` 限定命名空间、`.` 访问成员，别名限定全改为 `::`。现状 `.` 仍用于限定名、成员访问、枚举变体
-     （见 C6 与 ADR-0005），迁移至 T-16 切片执行，未落地前不得把新写法写成现状。
+   - **分隔符与关键字的落地方式由 ADR-0017 定案（L2，Accepted）**：`::` 限定命名空间、`.` 访问成员，别名限定全改为 `::`。
 
 4. **Symbol（语言实体）**
    - Struct / Enum / Function / Variable / Constant / Type 为语言内建实体，归属某个 Namespace。
@@ -140,6 +147,18 @@ source_of_truth: false
 
 - **四层正交是提案的核心主张**：Namespace 是逻辑概念、Module 是编译概念、Package 是分发概念、Library 是链接概念。
   现状把「文件 = 模块 = 命名空间边界」三者合一，跨包同名与模块多文件两个需求都无法表达。
+- **行业对比取舍（为什么走 C# / C++20 路线而非 Rust / Go）**：
+  - Rust/Go/Swift/Zig 将「编译单元」与「命名空间」绑死为一棵封闭树，规则更少；
+  - Matum 面向 OS 内核与多架构裸机（例如 `arch_x86_64` 与 `arch_riscv64` 同时向 `kernel::arch::mmu` 贡献符号），采用 **C# / C++20 的解耦路线 + Cargo 式 `matum.toml`** 更自然，无需为多架构拼装额外套一层重导出胶水。
+  - 代价是编译器需维护「物理 `[[module]]` ↔ 逻辑 `namespace`」映射、合并视图与歧义报错。
+- **为什么彻底退役 `module` 关键字（一步硬切）**：
+  - 同时保留 `[[module]]`（清单）与 `module`（源码）会造成两套重叠语法与心智负担；彻底退役后，物理模块只写在 `matum.toml`，源码只写 `namespace`，职责零重叠。
+- **为什么选「放宽模式」（1 个 `[[module]]` 可含多个 `namespace`）**：
+  - 若强制 1 `[[module]]` = 1 `namespace`，仅 `src/lib/` 就需拆出约 10 个 `[[module]]`，`compiler/src/` 需拆出 12 个 `[[module]]`；
+  - 放宽模式下，`src/lib/` 恰好对应 `core` / `alloc` / `std` 3 个 `[[module]]`，`compiler/src/` 可按层合并为 1～3 个 `[[module]]`，而逻辑 `namespace` 保持细粒度不变，只需把 `ns_name` 从 `Module` 下沉到 `ModuleSymbol`。
+- **为什么不强制所有编译都带 `matum.toml`**：
+  - 全局强制 `matum.toml` 会破坏自举 `stdin`/`stdout` 管道（I-05）与数百个单文件测试用例；
+  - 改为：**清单模式**支持 `[[module]].layer = "std"` 与源码 `namespace std` / `std::*` 双重门禁，**无清单单文件模式**继续可用并按 `namespace std` / `std::*` 拦截 freestanding 越层。
 - **Package 身份作为名称解析外部边界**解决了「两个第三方 Package 都有 `namespace common`」时的冲突问题；
   现状只靠 `<模块>__<原名>` 重命名，没有 Package 身份这一层。
 - **链接层维持 host 工具链**符合使用者的现实约束：Windows 侧 `ml64` + `link` 已跑通全部用例与固定点；
@@ -147,6 +166,22 @@ source_of_truth: false
 - **语法沿用现状**避免把整份提案的示例语法一次性带入：类型标注、关键字、文件后缀牵动 lexer/parser/自举/全部测试；
   提案示例只是表达设计意图，不是语法规范。
 - **可证伪**：若落地时发现四层无法通过双前端一致性验证（C2）或固定点（C1），应以实测结果修订本 ADR，而不是绕开门禁。
+
+### 边界情况速查矩阵
+
+| 场景 | 预期行为 |
+| --- | --- |
+| 源码顶部写旧 `module foo;` | **编译错误**（`module` 关键字已彻底退役） |
+| 源码文件省略 `namespace` | 合法；符号归属当前 `[[module]]`（或单文件）的默认作用域 |
+| 同一文件出现两次 `namespace` 或不在文件顶部 | **编译错误**（每文件至多声明一次，须位于其余声明之前） |
+| 两个不同文件（清单或 `import` 模式）声明同名 `namespace` | **合法**；`duplicate module name` 仅检查 `[[module]].name` |
+| 同一 `[[module]]` 内多个源文件声明**不同** `namespace` | **合法**（放宽模式）；每个符号按所在文件记录 `ns_name` |
+| `matum.toml` 中两个 `[[module]]` 同名 | **编译错误**（`duplicate module name`） |
+| 多模块贡献同一 `namespace`，`use ns [as alias];` | 暴露所有可达参与模块中可见符号的**合并视图**，不得后写覆盖前写 |
+| 多模块贡献同一 `namespace` 且导出同名符号，经 `use ns::sym;` 或 `alias::sym` 引用 | **编译错误**（`ambiguous symbol`），禁止按遍历顺序取首个命中 |
+| 清单模式下 `use` 引用未在 `[[module]].deps` 声明的同包模块 | **编译错误** / 不可见（受依赖图边界约束） |
+| 无 `matum.toml` 单文件 / `import` / `stdin→stdout` 自举 | **合法**；物理 mangle 前缀沿用既有文件名/下标规则 |
+| `--target=x64-freestanding` 遇到 `namespace std` / `namespace std::*` 或 `[[module]].layer = "std"` | **编译错误**（拒绝 `std` 层） |
 
 ## 后果
 

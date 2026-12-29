@@ -7,7 +7,7 @@
 //   5 INVALID_ARGUMENT, 6 INVALID_ENCODING, 7 IO, 8 OTHER
 // 全部文本参数为已校验的 NUL 结尾 UTF-8 字节串（由 sys.mtm 准备）。
 
-module std.sys_win;
+namespace std::sys_win;
 
 extern function MultiByteToWideChar(
     code_page: u32,

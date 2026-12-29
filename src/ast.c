@@ -1421,7 +1421,7 @@ void ast_free(ASTNode *node) {
         break;
 
     case AST_PROGRAM:
-        free(node->module_name);
+        free(node->namespace_name);
         for (i = 0; i < node->stmt_count; i++) {
             ast_free(node->stmts[i]);
         }
@@ -1870,8 +1870,8 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
         break;
 
     case AST_PROGRAM:
-        n->module_name = node->module_name ? strdup(node->module_name) : NULL;
-        n->module_line = node->module_line;
+        n->namespace_name = node->namespace_name ? strdup(node->namespace_name) : NULL;
+        n->namespace_line = node->namespace_line;
         n->stmt_count = node->stmt_count;
         n->stmt_cap = node->stmt_count;
         n->stmts =
@@ -2193,8 +2193,8 @@ void ast_print(ASTNode *node, int indent) {
         break;
 
     case AST_PROGRAM:
-        if (node->module_name)
-            printf("PROGRAM: %s\n", node->module_name);
+        if (node->namespace_name)
+            printf("PROGRAM: %s\n", node->namespace_name);
         else
             printf("PROGRAM\n");
         for (int i = 0; i < node->stmt_count; i++)

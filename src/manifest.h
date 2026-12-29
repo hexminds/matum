@@ -12,6 +12,7 @@ typedef struct {
 
 typedef struct {
     char *name;
+    char *layer; /* 可选：core | alloc | std（freestanding 分层门禁，ADR-0030） */
     char **sources;
     int source_count;
     int source_cap;
@@ -20,6 +21,7 @@ typedef struct {
     int dep_cap;
     int line;
     int name_line;
+    int layer_line;
     int sources_line;
     int deps_line;
 } ManifestModule;

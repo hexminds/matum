@@ -1,5 +1,5 @@
 // TC-0131 red/green: core Result + AllocError
-module app;
+namespace app;
 
 import "core";
 

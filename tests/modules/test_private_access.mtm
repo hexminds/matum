@@ -1,5 +1,5 @@
 // expect_error: private
-module app;
+namespace app;
 import "math.mtm";
 function main(): int {
     print(private_offset);

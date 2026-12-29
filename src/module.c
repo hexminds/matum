@@ -48,6 +48,7 @@ const char *module_search_path_at(int index) {
 /* 一个顶层符号（函数、全局变量、数组、类型）。 */
 typedef struct {
     char *name;      /* 源码中声明的名字 */
+    char *ns_name;   /* 逻辑 namespace（来自声明所在源文件，放宽模式） */
     char *canonical; /* 命名空间化后的名字 */
     ASTNode *decl;   /* 声明节点 */
     int is_function;
@@ -78,8 +79,15 @@ typedef struct {
     int is_prelude;      /* 1 = C11 前端按文件独立加载的预置库单元 */
     int emit_order;      /* 合并到最终 AST 时的稳定排序键；-1 = 默认逆序 */
     char *pkg_mod_name;  /* [[module]].name（仅多文件包模块使用） */
-    char *ns_name;       /* 逻辑 namespace（如 demo::math） */
-    char *prefix;        /* 命名空间前缀；根模块为空串 */
+    char *pkg_layer;     /* [[module]].layer（可选：core/alloc/std） */
+    int pkg_layer_line;
+    char **pkg_deps; /* [[module]].deps（清单模式依赖图边界） */
+    int pkg_dep_count;
+    char *ns_name;  /* 单文件逻辑 namespace（或包模块首个 namespace 兼容字段） */
+    char **stmt_ns; /* 包模块中每条 stmt 的来源源文件 namespace */
+    int stmt_ns_count;
+    int stmt_ns_cap;
+    char *prefix; /* 命名空间前缀；根模块为空串 */
     ModuleSymbol *syms;
     int sym_count;
     int sym_cap;
@@ -193,7 +201,8 @@ static int g_reject_std_layer = 0;
 void module_set_reject_std_layer(int enable) { g_reject_std_layer = enable ? 1 : 0; }
 
 static int is_std_layer_name(const char *name) {
-    return name && (strcmp(name, "std") == 0 || strncmp(name, "std.", 4) == 0);
+    return name && (strcmp(name, "std") == 0 || strncmp(name, "std::", 5) == 0 ||
+                    strncmp(name, "std.", 4) == 0);
 }
 
 static void diag_std_layer_rejected(const char *path, int line, const char *name) {
@@ -268,9 +277,9 @@ static void load_module_imports(ModuleList *modules, int module_index, const cha
         if (target_idx < 0)
             break;
         if (g_reject_std_layer && modules->items[target_idx].ast &&
-            is_std_layer_name(modules->items[target_idx].ast->module_name)) {
+            is_std_layer_name(modules->items[target_idx].ast->namespace_name)) {
             diag_std_layer_rejected(canonical_path, stmt->line,
-                                    modules->items[target_idx].ast->module_name);
+                                    modules->items[target_idx].ast->namespace_name);
             modules->had_error = 1;
             break;
         }
@@ -357,26 +366,9 @@ static int module_import_index(const ModuleList *modules, int module_index,
 }
 
 static int validate_module_names(const ModuleList *modules) {
-    for (int i = 0; i < modules->count; i++) {
-        if (modules->items[i].in_same_package || modules->items[i].is_prelude)
-            continue;
-        const char *name_i = modules->items[i].ast->module_name;
-        if (!name_i)
-            continue;
-        for (int j = i + 1; j < modules->count; j++) {
-            if (modules->items[j].in_same_package)
-                continue;
-            const char *name_j = modules->items[j].ast->module_name;
-            if (!name_j)
-                continue;
-            if (strcmp(name_i, name_j) == 0) {
-                diag_error(modules->items[i].path, modules->items[i].ast->module_line, 0,
-                           "duplicate module name '%s', also declared in '%s'", name_i,
-                           modules->items[j].path);
-                return 1;
-            }
-        }
-    }
+    /* 逻辑 namespace 允许多个源文件/模块共同贡献（ADR-0016 v0.4）；
+     * 物理 [[module]].name 唯一性由 manifest_validate_modules 校验。 */
+    (void)modules;
     return 0;
 }
 
@@ -451,8 +443,9 @@ static char *module_prefix_for(const char *module_name, int index, int is_root, 
     return concat_names(sanitized, "__");
 }
 
-static void module_add_symbol(Module *module, ASTNode *decl, const char *name, int is_function,
-                              int is_type, int is_enum, int is_exported, Visibility visibility) {
+static void module_add_symbol(Module *module, ASTNode *decl, const char *name, const char *ns_name,
+                              int is_function, int is_type, int is_enum, int is_exported,
+                              Visibility visibility) {
     if (!name)
         return;
     if (module->sym_count == module->sym_cap) {
@@ -467,6 +460,7 @@ static void module_add_symbol(Module *module, ASTNode *decl, const char *name, i
     ModuleSymbol *symbol = &module->syms[module->sym_count++];
     memset(symbol, 0, sizeof(*symbol));
     symbol->name = strdup(name);
+    symbol->ns_name = ns_name ? strdup(ns_name) : NULL;
     symbol->decl = decl;
     symbol->is_function = is_function;
     symbol->is_type = is_type;
@@ -480,40 +474,50 @@ static int is_heap_hook_name(const char *name) {
     return strcmp(name, "malloc") == 0 || strcmp(name, "realloc") == 0 || strcmp(name, "free") == 0;
 }
 
+static const char *module_stmt_ns(const Module *module, int stmt_idx) {
+    if (module->stmt_ns && stmt_idx >= 0 && stmt_idx < module->stmt_ns_count &&
+        module->stmt_ns[stmt_idx])
+        return module->stmt_ns[stmt_idx];
+    if (module->ns_name)
+        return module->ns_name;
+    return module->ast ? module->ast->namespace_name : NULL;
+}
+
 static void module_collect_symbols(ModuleList *modules, int index) {
     Module *module = &modules->items[index];
     ASTNode *ast = module->ast;
 
     for (int i = 0; i < ast->stmt_count; i++) {
         ASTNode *stmt = ast->stmts[i];
+        const char *ns = module_stmt_ns(module, i);
         Visibility type_vis = stmt->has_explicit_vis ? stmt->visibility : VIS_PUBLIC;
         switch (stmt->type) {
         case AST_FUNC_DEF:
-            module_add_symbol(module, stmt, stmt->func_name, 1, 0, 0, stmt->is_exported,
+            module_add_symbol(module, stmt, stmt->func_name, ns, 1, 0, 0, stmt->is_exported,
                               stmt->visibility);
             break;
         case AST_EXTERN_DECL:
-            module_add_symbol(module, stmt, stmt->func_name, 1, 0, 0, stmt->is_exported,
+            module_add_symbol(module, stmt, stmt->func_name, ns, 1, 0, 0, stmt->is_exported,
                               stmt->visibility);
             break;
         case AST_VAR_DECL:
-            module_add_symbol(module, stmt, stmt->var_name, 0, 0, 0, stmt->is_exported,
+            module_add_symbol(module, stmt, stmt->var_name, ns, 0, 0, 0, stmt->is_exported,
                               stmt->visibility);
             break;
         case AST_ARRAY_DECL:
-            module_add_symbol(module, stmt, stmt->array_name, 0, 0, 0, stmt->is_exported,
+            module_add_symbol(module, stmt, stmt->array_name, ns, 0, 0, 0, stmt->is_exported,
                               stmt->visibility);
             break;
         case AST_STRUCT_DECL:
-            module_add_symbol(module, stmt, stmt->struct_name, 0, 1, 0, type_vis != VIS_PRIVATE,
+            module_add_symbol(module, stmt, stmt->struct_name, ns, 0, 1, 0, type_vis != VIS_PRIVATE,
                               type_vis);
             break;
         case AST_TRAIT_DECL:
-            module_add_symbol(module, stmt, stmt->trait_name, 0, 1, 0, type_vis != VIS_PRIVATE,
+            module_add_symbol(module, stmt, stmt->trait_name, ns, 0, 1, 0, type_vis != VIS_PRIVATE,
                               type_vis);
             break;
         case AST_ENUM_DECL:
-            module_add_symbol(module, stmt, stmt->enum_name, 0, 1, 1, type_vis != VIS_PRIVATE,
+            module_add_symbol(module, stmt, stmt->enum_name, ns, 0, 1, 1, type_vis != VIS_PRIVATE,
                               type_vis);
             break;
         default:
@@ -626,6 +630,48 @@ static ModuleSymbol *module_find_use(const Module *module, const char *name, int
     return NULL;
 }
 
+static int module_can_use_target(const Module *from_mod, const Module *target_mod) {
+    if (from_mod == target_mod)
+        return 1;
+    if (from_mod->in_same_package && target_mod->in_same_package) {
+        if (!target_mod->pkg_mod_name)
+            return 1;
+        for (int d = 0; d < from_mod->pkg_dep_count; d++) {
+            if (strcmp(from_mod->pkg_deps[d], target_mod->pkg_mod_name) == 0)
+                return 1;
+        }
+        return 0;
+    }
+    return 1;
+}
+
+static int module_has_any_symbol_in_ns(const Module *mod, const char *ns) {
+    if (!ns)
+        return 0;
+    for (int i = 0; i < mod->sym_count; i++) {
+        if (mod->syms[i].ns_name && strcmp(mod->syms[i].ns_name, ns) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static ModuleSymbol *module_find_symbol_in_ns(const Module *mod, const char *ns, const char *name,
+                                              int want_type, int want_function) {
+    for (int i = 0; i < mod->sym_count; i++) {
+        ModuleSymbol *symbol = &mod->syms[i];
+        if (symbol->is_type != want_type)
+            continue;
+        if (!symbol->ns_name || strcmp(symbol->ns_name, ns) != 0)
+            continue;
+        if (strcmp(symbol->name, name) != 0)
+            continue;
+        if (!want_type && want_function >= 0 && symbol->is_function != want_function)
+            continue;
+        return symbol;
+    }
+    return NULL;
+}
+
 static void module_build_aliases(ModuleList *modules, int index) {
     Module *module = &modules->items[index];
     ASTNode *ast = module->ast;
@@ -645,12 +691,12 @@ static void module_build_aliases(ModuleList *modules, int index) {
             for (int m = 0; m < modules->count; m++) {
                 if (m == index)
                     continue;
-                const char *m_ns = modules->items[m].ns_name ? modules->items[m].ns_name
-                                                             : modules->items[m].ast->module_name;
-                if (m_ns && strcmp(m_ns, path) == 0) {
-                    module_add_alias(module, ns_alias, m);
-                    ns_matched = 1;
-                }
+                if (!module_has_any_symbol_in_ns(&modules->items[m], path))
+                    continue;
+                if (!module_can_use_target(module, &modules->items[m]))
+                    continue;
+                module_add_alias(module, ns_alias, m);
+                ns_matched = 1;
             }
             if (ns_matched)
                 continue;
@@ -668,31 +714,42 @@ static void module_build_aliases(ModuleList *modules, int index) {
             const char *sym_name = sep + 2;
             const char *local_name = stmt->import_alias ? stmt->import_alias : sym_name;
 
-            int found_any = 0, denied = 0;
+            int hits = 0, denied = 0, blocked_dep = 0;
+            int hit_mod = -1;
+            ModuleSymbol *hit_sym = NULL;
             for (int m = 0; m < modules->count; m++) {
                 if (m == index)
                     continue;
-                const char *m_ns = modules->items[m].ns_name ? modules->items[m].ns_name
-                                                             : modules->items[m].ast->module_name;
-                if (!m_ns || strcmp(m_ns, ns_prefix) != 0)
-                    continue;
-                ModuleSymbol *sym = module_find_symbol(&modules->items[m], sym_name, 0, -1);
+                ModuleSymbol *sym =
+                    module_find_symbol_in_ns(&modules->items[m], ns_prefix, sym_name, 0, -1);
                 if (!sym)
-                    sym = module_find_symbol(&modules->items[m], sym_name, 1, -1);
+                    sym = module_find_symbol_in_ns(&modules->items[m], ns_prefix, sym_name, 1, -1);
                 if (!sym)
                     continue;
+                if (!module_can_use_target(module, &modules->items[m])) {
+                    blocked_dep = 1;
+                    continue;
+                }
                 if (!symbol_accessible(module, &modules->items[m], sym)) {
                     denied = 1;
                     continue;
                 }
-                module_add_use(module, local_name, m, sym);
-                found_any = 1;
-                break;
+                hit_mod = m;
+                hit_sym = sym;
+                hits++;
             }
             free(ns_prefix);
-            if (!found_any) {
+            if (hits > 1) {
+                diag_error(module->path, stmt->line, 0, "ambiguous symbol '%s'", path);
+                modules->had_error = 1;
+            } else if (hits == 1) {
+                module_add_use(module, local_name, hit_mod, hit_sym);
+            } else {
                 diag_error(module->path, stmt->line, 0,
-                           denied ? "symbol '%s' is private" : "unknown symbol '%s'", path);
+                           denied ? "symbol '%s' is private"
+                                  : (blocked_dep ? "module dependency not declared for '%s'"
+                                                 : "unknown symbol '%s'"),
+                           path);
                 modules->had_error = 1;
             }
             continue;
@@ -763,17 +820,33 @@ static int resolve_type_symbol(ModuleList *modules, int index, const char *name,
     const char *rest = NULL;
     char *alias = qualified_prefix(name, &rest);
     if (alias) {
-        int imported = module_alias_index(module, alias);
+        int matched_alias = 0;
+        int hits = 0;
+        ModuleSymbol *found = NULL;
+        for (int i = 0; i < module->alias_count; i++) {
+            if (strcmp(module->aliases[i].alias, alias) != 0)
+                continue;
+            matched_alias = 1;
+            int imported = module->aliases[i].module_index;
+            ModuleSymbol *symbol = module_find_symbol(&modules->items[imported], rest, 1, -1);
+            if (!symbol)
+                continue;
+            found = symbol;
+            hits++;
+        }
         free(alias);
-        if (imported < 0)
+        if (!matched_alias)
             return 0;
-        ModuleSymbol *symbol = module_find_symbol(&modules->items[imported], rest, 1, -1);
-        if (!symbol) {
-            diag_error(module->path, line, 0, "unknown type '%s'", name);
+        if (hits > 1) {
+            diag_error(module->path, line, 0, "ambiguous type '%s'", name);
             return -1;
         }
-        *out = symbol;
-        return 1;
+        if (hits == 1) {
+            *out = found;
+            return 1;
+        }
+        diag_error(module->path, line, 0, "unknown type '%s'", name);
+        return -1;
     }
 
     ModuleSymbol *own = module_find_symbol(module, name, 1, -1);
@@ -834,23 +907,46 @@ static int resolve_value_symbol(ModuleList *modules, int index, const char *name
     const char *rest = NULL;
     char *alias = qualified_prefix(name, &rest);
     if (alias) {
-        int imported = module_alias_index(module, alias);
+        int matched_alias = 0;
+        int hits = 0;
+        int private_seen = 0;
+        int private_mod = -1;
+        ModuleSymbol *found = NULL;
+        for (int i = 0; i < module->alias_count; i++) {
+            if (strcmp(module->aliases[i].alias, alias) != 0)
+                continue;
+            matched_alias = 1;
+            int imported = module->aliases[i].module_index;
+            ModuleSymbol *symbol =
+                module_find_symbol(&modules->items[imported], rest, 0, want_function);
+            if (!symbol)
+                continue;
+            if (!symbol_accessible(module, &modules->items[imported], symbol)) {
+                private_seen = 1;
+                private_mod = imported;
+                continue;
+            }
+            found = symbol;
+            hits++;
+        }
         free(alias);
-        if (imported < 0)
+        if (!matched_alias)
             return 0;
-        ModuleSymbol *symbol =
-            module_find_symbol(&modules->items[imported], rest, 0, want_function);
-        if (!symbol) {
-            diag_error(module->path, line, 0, "unknown symbol '%s'", name);
+        if (hits > 1) {
+            diag_error(module->path, line, 0, "ambiguous symbol '%s'", name);
             return -1;
         }
-        if (!symbol_accessible(module, &modules->items[imported], symbol)) {
+        if (hits == 1) {
+            *out = found;
+            return 1;
+        }
+        if (private_seen) {
             diag_error(module->path, line, 0, "symbol '%s' is private in '%s'", name,
-                       modules->items[imported].path);
+                       modules->items[private_mod].path);
             return -1;
         }
-        *out = symbol;
-        return 1;
+        diag_error(module->path, line, 0, "unknown symbol '%s'", name);
+        return -1;
     }
 
     ModuleSymbol *own = module_find_symbol(module, name, 0, want_function);
@@ -901,11 +997,19 @@ static int has_value_symbol(ModuleList *modules, int index, const char *name) {
     const char *rest = NULL;
     char *alias = qualified_prefix(name, &rest);
     if (alias) {
-        int imported = module_alias_index(&modules->items[index], alias);
+        int found = 0;
+        const Module *mod = &modules->items[index];
+        for (int i = 0; i < mod->alias_count; i++) {
+            if (strcmp(mod->aliases[i].alias, alias) != 0)
+                continue;
+            int imported = mod->aliases[i].module_index;
+            if (module_find_symbol(&modules->items[imported], rest, 0, -1)) {
+                found = 1;
+                break;
+            }
+        }
         free(alias);
-        if (imported < 0)
-            return 0;
-        return module_find_symbol(&modules->items[imported], rest, 0, -1) != NULL;
+        return found;
     }
     if (module_find_symbol(&modules->items[index], name, 0, -1))
         return 1;
@@ -1447,6 +1551,7 @@ static void register_module_types(ModuleList *modules) {
 }
 
 static void validate_module_prefixes(ModuleList *modules) {
+    /* 无清单单文件模式下前缀由文件名/下标决定；若有冲突仅诊断物理模块名。 */
     for (int i = 1; i < modules->count; i++) {
         if (modules->items[i].is_prelude)
             continue;
@@ -1454,12 +1559,10 @@ static void validate_module_prefixes(ModuleList *modules) {
             if (modules->items[j].is_prelude)
                 continue;
             if (strcmp(modules->items[i].prefix, modules->items[j].prefix) == 0) {
-                diag_error(
-                    modules->items[i].path, modules->items[i].ast->module_line, 0,
-                    "module names '%s' and '%s' normalize to the same namespace '%s'",
-                    modules->items[i].ast->module_name ? modules->items[i].ast->module_name : "",
-                    modules->items[j].ast->module_name ? modules->items[j].ast->module_name : "",
-                    modules->items[i].prefix);
+                diag_error(modules->items[i].path, modules->items[i].ast->namespace_line, 0,
+                           "module prefixes for '%s' and '%s' collide on '%s'",
+                           modules->items[i].path, modules->items[j].path,
+                           modules->items[i].prefix);
                 modules->had_error = 1;
                 return;
             }
@@ -1470,8 +1573,21 @@ static void validate_module_prefixes(ModuleList *modules) {
 static void free_module_metadata(Module *module) {
     free(module->pkg_mod_name);
     module->pkg_mod_name = NULL;
+    free(module->pkg_layer);
+    module->pkg_layer = NULL;
+    for (int i = 0; i < module->pkg_dep_count; i++)
+        free(module->pkg_deps[i]);
+    free(module->pkg_deps);
+    module->pkg_deps = NULL;
+    module->pkg_dep_count = 0;
     free(module->ns_name);
     module->ns_name = NULL;
+    for (int i = 0; i < module->stmt_ns_count; i++)
+        free(module->stmt_ns[i]);
+    free(module->stmt_ns);
+    module->stmt_ns = NULL;
+    module->stmt_ns_count = 0;
+    module->stmt_ns_cap = 0;
     free(module->prefix);
     module->prefix = NULL;
     for (int i = 0; i < module->use_count; i++)
@@ -1482,6 +1598,7 @@ static void free_module_metadata(Module *module) {
     module->use_cap = 0;
     for (int i = 0; i < module->sym_count; i++) {
         free(module->syms[i].name);
+        free(module->syms[i].ns_name);
         free(module->syms[i].canonical);
     }
     free(module->syms);
@@ -1508,12 +1625,18 @@ static void free_modules(ModuleList *modules) {
 static ASTNode *finalize_modules(ModuleList *modules, int *had_error, int *out_prelude_stmt_count) {
     if (g_reject_std_layer) {
         for (int i = 0; i < modules->count; i++) {
-            if (!modules->items[i].is_root || !modules->items[i].ast)
+            const Module *m = &modules->items[i];
+            if (m->pkg_layer && strcmp(m->pkg_layer, "std") == 0) {
+                diag_std_layer_rejected(m->path, m->pkg_layer_line,
+                                        m->pkg_mod_name ? m->pkg_mod_name : "std");
+                modules->had_error = 1;
+                break;
+            }
+            if (!m->is_root || !m->ast)
                 continue;
-            const char *name = modules->items[i].ast->module_name;
+            const char *name = m->ast->namespace_name;
             if (is_std_layer_name(name)) {
-                diag_std_layer_rejected(modules->items[i].path, modules->items[i].ast->module_line,
-                                        name);
+                diag_std_layer_rejected(m->path, m->ast->namespace_line, name);
                 modules->had_error = 1;
                 break;
             }
@@ -1523,10 +1646,18 @@ static ASTNode *finalize_modules(ModuleList *modules, int *had_error, int *out_p
         modules->had_error = 1;
 
     if (!modules->had_error) {
-        for (int i = 0; i < modules->count; i++)
-            modules->items[i].prefix =
-                module_prefix_for(modules->items[i].ast->module_name, i, modules->items[i].is_root,
-                                  modules->items[i].is_prelude);
+        for (int i = 0; i < modules->count; i++) {
+            if (modules->items[i].pkg_mod_name) {
+                modules->items[i].prefix =
+                    module_prefix_for(modules->items[i].pkg_mod_name, i, modules->items[i].is_root,
+                                      modules->items[i].is_prelude);
+            } else {
+                char *base = default_alias_from_path(modules->items[i].path);
+                modules->items[i].prefix = module_prefix_for(base, i, modules->items[i].is_root,
+                                                             modules->items[i].is_prelude);
+                free(base);
+            }
+        }
         validate_module_prefixes(modules);
     }
     if (!modules->had_error) {
@@ -1580,8 +1711,8 @@ static ASTNode *finalize_modules(ModuleList *modules, int *had_error, int *out_p
     if (out_prelude_stmt_count)
         *out_prelude_stmt_count = 0;
     ASTNode *program = ast_new_program();
-    if (root_idx >= 0 && modules->items[root_idx].ast->module_name)
-        program->module_name = strdup(modules->items[root_idx].ast->module_name);
+    if (root_idx >= 0 && modules->items[root_idx].ast->namespace_name)
+        program->namespace_name = strdup(modules->items[root_idx].ast->namespace_name);
     for (int k = 0; k < modules->count; k++) {
         int m = order[k];
         ASTNode *module_ast = modules->items[m].ast;
@@ -1598,7 +1729,7 @@ static ASTNode *finalize_modules(ModuleList *modules, int *had_error, int *out_p
                 (*out_prelude_stmt_count)++;
         }
         free(module_ast->stmts);
-        free(module_ast->module_name);
+        free(module_ast->namespace_name);
         free(module_ast);
         modules->items[m].ast = NULL;
     }
@@ -1716,9 +1847,11 @@ static int prepare_package_modules(const char *manifest_path, const Manifest *ma
     for (int k = 0; k < manifest->module_count && !modules->had_error; k++) {
         const ManifestModule *mm = &manifest->modules[order[k]];
         ASTNode *merged = ast_new_program();
-        merged->module_name = strdup(mm->name);
         char first_src_path[MODULE_PATH_CAP] = "";
         char *declared_ns = NULL;
+        char **stmt_ns = NULL;
+        int stmt_ns_count = 0;
+        int stmt_ns_cap = 0;
 
         for (int s = 0; s < mm->source_count && !modules->had_error; s++) {
             char resolved[MODULE_PATH_CAP];
@@ -1744,16 +1877,37 @@ static int prepare_package_modules(const char *manifest_path, const Manifest *ma
                 modules->had_error = 1;
                 break;
             }
-            if (!declared_ns && part->module_name)
-                declared_ns = strdup(part->module_name);
-            for (int j = 0; j < part->stmt_count; j++)
+            if (g_reject_std_layer && is_std_layer_name(part->namespace_name)) {
+                diag_std_layer_rejected(resolved, part->namespace_line, part->namespace_name);
+                ast_free(part);
+                modules->had_error = 1;
+                break;
+            }
+            if (!declared_ns && part->namespace_name)
+                declared_ns = strdup(part->namespace_name);
+            for (int j = 0; j < part->stmt_count; j++) {
                 ast_add_stmt(merged, part->stmts[j]);
+                if (stmt_ns_count == stmt_ns_cap) {
+                    int ncap = stmt_ns_cap ? stmt_ns_cap * 2 : 16;
+                    char **next_ns = (char **)realloc(stmt_ns, sizeof(char *) * (size_t)ncap);
+                    if (next_ns) {
+                        stmt_ns = next_ns;
+                        stmt_ns_cap = ncap;
+                    }
+                }
+                if (stmt_ns_count < stmt_ns_cap)
+                    stmt_ns[stmt_ns_count++] =
+                        part->namespace_name ? strdup(part->namespace_name) : NULL;
+            }
             free(part->stmts);
-            free(part->module_name);
+            free(part->namespace_name);
             free(part);
         }
 
         if (modules->had_error) {
+            for (int i = 0; i < stmt_ns_count; i++)
+                free(stmt_ns[i]);
+            free(stmt_ns);
             free(declared_ns);
             ast_free(merged);
             break;
@@ -1762,6 +1916,9 @@ static int prepare_package_modules(const char *manifest_path, const Manifest *ma
             int next_cap = modules->capacity ? modules->capacity * 2 : 8;
             Module *next = (Module *)realloc(modules->items, sizeof(Module) * (size_t)next_cap);
             if (!next) {
+                for (int i = 0; i < stmt_ns_count; i++)
+                    free(stmt_ns[i]);
+                free(stmt_ns);
                 free(declared_ns);
                 ast_free(merged);
                 modules->had_error = 1;
@@ -1777,7 +1934,20 @@ static int prepare_package_modules(const char *manifest_path, const Manifest *ma
         modules->items[idx].state = 2;
         modules->items[idx].in_same_package = 1;
         modules->items[idx].pkg_mod_name = strdup(mm->name);
+        modules->items[idx].pkg_layer = mm->layer ? strdup(mm->layer) : NULL;
+        modules->items[idx].pkg_layer_line = mm->layer_line;
+        if (mm->dep_count > 0) {
+            modules->items[idx].pkg_deps = (char **)calloc((size_t)mm->dep_count, sizeof(char *));
+            if (modules->items[idx].pkg_deps) {
+                modules->items[idx].pkg_dep_count = mm->dep_count;
+                for (int d = 0; d < mm->dep_count; d++)
+                    modules->items[idx].pkg_deps[d] = strdup(mm->deps[d]);
+            }
+        }
         modules->items[idx].ns_name = declared_ns;
+        modules->items[idx].stmt_ns = stmt_ns;
+        modules->items[idx].stmt_ns_count = stmt_ns_count;
+        modules->items[idx].stmt_ns_cap = stmt_ns_cap;
     }
     free(order);
 
@@ -1850,8 +2020,12 @@ static char *build_mtmi_text(const Manifest *manifest, const Module *mod) {
             kind = "enum";
         else if (sym->is_type)
             kind = "struct";
-        buf_appendf(&cb, "%s %s %s canonical=%s\n", vis_label(sym->visibility), kind, sym->name,
-                    sym->canonical ? sym->canonical : sym->name);
+        if (sym->ns_name && sym->ns_name[0])
+            buf_appendf(&cb, "%s %s %s::%s canonical=%s\n", vis_label(sym->visibility), kind,
+                        sym->ns_name, sym->name, sym->canonical ? sym->canonical : sym->name);
+        else
+            buf_appendf(&cb, "%s %s %s canonical=%s\n", vis_label(sym->visibility), kind, sym->name,
+                        sym->canonical ? sym->canonical : sym->name);
     }
     return cb.buf;
 }
@@ -1870,7 +2044,7 @@ int module_build_package(const char *manifest_path, const Manifest *manifest, Pa
     if (!modules.had_error) {
         for (int i = 0; i < modules.count; i++)
             modules.items[i].prefix =
-                module_prefix_for(modules.items[i].ast->module_name, i, i == 0, 0);
+                module_prefix_for(modules.items[i].pkg_mod_name, i, i == 0, 0);
         validate_module_prefixes(&modules);
     }
     if (!modules.had_error) {
@@ -1907,8 +2081,8 @@ int module_build_package(const char *manifest_path, const Manifest *manifest, Pa
         out->units[k].mtmi_text = build_mtmi_text(manifest, mod);
 
         ASTNode *uast = ast_new_program();
-        if (mod->ast->module_name)
-            uast->module_name = strdup(mod->ast->module_name);
+        if (mod->ast->namespace_name)
+            uast->namespace_name = strdup(mod->ast->namespace_name);
 
         /* 为非本模块定义的可见函数与标量全局变量添加 extern 签名声明 */
         for (int other = 0; other < modules.count; other++) {
@@ -1968,7 +2142,7 @@ int module_build_package(const char *manifest_path, const Manifest *manifest, Pa
                     ast_add_stmt(uast, stmt);
                 }
                 free(mast->stmts);
-                free(mast->module_name);
+                free(mast->namespace_name);
                 free(mast);
                 modules.items[ext_m].ast = NULL;
             }
@@ -1985,7 +2159,7 @@ int module_build_package(const char *manifest_path, const Manifest *manifest, Pa
             ast_add_stmt(uast, stmt);
         }
         free(mast->stmts);
-        free(mast->module_name);
+        free(mast->namespace_name);
         free(mast);
         mod->ast = NULL;
         out->units[k].ast = uast;

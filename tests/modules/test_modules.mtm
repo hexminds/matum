@@ -1,4 +1,4 @@
-module app.v2_core-test;
+namespace app::v2_core_test;
 import "math.mtm";
 import "other.mtm";
 import "math.mtm";

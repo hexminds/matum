@@ -1,7 +1,7 @@
 // mathx.mtm - fixture library used by tests/libpath.
 // It is imported by bare name ("mathx") and only exists in this directory,
 // so resolution depends on the configured library search path.
-module test.mathx;
+namespace test::mathx;
 
 export function triple(x: int): int {
     return x * 3;

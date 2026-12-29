@@ -1,10 +1,10 @@
 ---
 title: Next-Gen Matum Architecture Blueprint (OS / BIOS / UEFI Systems Language)
 doc_id: NEXT_GEN_ARCH
-version: 0.5
+version: 0.6
 status: Draft
 owner: funnyddq
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-30
 source_of_truth: false
 ---
 
@@ -99,15 +99,20 @@ flowchart TB
   ```
 
 - **Logical Hierarchy (`namespace` & `use`)**:
-  Source files declare only logical namespaces. Multiple modules (e.g., `arch_x86_64` and `arch_riscv64`) may contribute to the same logical namespace (e.g., `kernel::arch::mmu`).
+  Source files declare only logical namespaces (the legacy source-level `module` keyword is retired in a single hard cut; physical modules live strictly in `matum.toml` `[[module]]`). Multiple modules (e.g., `arch_x86_64` and `arch_riscv64`) may contribute to the same logical namespace (e.g., `kernel::arch::mmu`), and a single `[[module]]` may contain source files declaring different logical namespaces (relaxed mode: namespace ownership is tracked per symbol).
   ```rust
   namespace kernel::arch::mmu;
 
   use core::mem::size_of;
   use kernel::hal::port::out_u8;
   ```
+  - `duplicate module name` checks apply only to `[[module]].name` in `matum.toml`, never to `namespace` declarations.
+  - Non-manifest single-file/`import` mode remains supported (including bootstrap stdin/stdout) and derives physical mangle prefixes from the existing filename/index rule.
+  - In `--target=x64-freestanding`, `std` layer rejection checks `[[module]].layer = "std"` (when a manifest is present) and `namespace std` / `namespace std::*`.
+  - `use <ns> [as <alias>];` resolves to the merged view of accessible symbols across all reachable contributing modules (respecting `[[module]].deps` in manifest mode), never a last-writer-wins overwrite. Colliding visible exports across modules report an explicit `ambiguous symbol` error.
   - `::` is strictly reserved for static paths (namespaces, enum variants, associated items).
   - `.` is strictly reserved for runtime value/pointer field and method access.
+  - **Design rationale & trade-offs**: Matum adopts the decoupled C#/C++20 model over Rust/Go's fused module-tree model so multi-arch units (e.g., `arch_x86_64` and `arch_riscv64`) can naturally contribute to the same logical namespace. Relaxed mode (`ModuleSymbol.ns_name`) keeps `matum.toml` compact (`core`/`alloc`/`std` = 3 modules instead of ~10, `compiler/` = 1–3 instead of 12). Source-level `module` is retired in one hard cut to eliminate overlapping syntax; zero-manifest single-file/bootstrap compilation remains intact.
 
 ### 3.2 Three-Tier Visibility
 

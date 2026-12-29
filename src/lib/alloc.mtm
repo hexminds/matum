@@ -5,7 +5,7 @@
 // 的 class Vec 与 alloc 层容器在全局结构体注册表（按纯名字符串匹配、无命名空间
 // 隔离）中的同名字段覆盖。
 
-module alloc;
+namespace alloc;
 import "core";
 
 trait Allocator {

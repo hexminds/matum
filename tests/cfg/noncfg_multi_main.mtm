@@ -1,4 +1,4 @@
-module noncfg_multi_main;
+namespace noncfg_multi_main;
 
 import "noncfg_multi_helper";
 

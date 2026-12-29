@@ -1,5 +1,5 @@
 // expect_error: invalid module name
-module invalid..name;
+namespace invalid..name;
 function main(): int {
     return 0;
 }

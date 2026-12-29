@@ -643,75 +643,6 @@ static Token *expect(Parser *p, TokenType type, const char *msg) {
     return advance(p);
 }
 
-static int module_name_token(TokenType type) {
-    /* TOK_TYPE 允许出现在模块名片段中（如 ns.type-beta），避免新增关键字破坏既有模块名 */
-    return type == TOK_IDENT || type == TOK_NUMBER || type == TOK_FLOAT || type == TOK_TYPE ||
-           type == TOK_MINUS || type == TOK_DOT;
-}
-
-static int valid_module_name(const char *name) {
-    int segment_has_char = 0;
-    for (const unsigned char *p = (const unsigned char *)name; *p; p++) {
-        if (*p == '.') {
-            if (!segment_has_char)
-                return 0;
-            segment_has_char = 0;
-        } else if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
-                   (*p >= '0' && *p <= '9') || *p == '_' || *p == '-') {
-            segment_has_char = 1;
-        } else {
-            return 0;
-        }
-    }
-    return segment_has_char;
-}
-
-static char *parse_module_name(Parser *p) {
-    size_t length = 0;
-    int count = 0;
-    for (int i = p->pos; i < p->count && module_name_token(p->tokens[i]->type); i++) {
-        if (i > p->pos) {
-            Token *previous = p->tokens[i - 1];
-            Token *part = p->tokens[i];
-            int previous_end_col = previous->col + (int)strlen(previous->literal);
-            if (previous->line != part->line || previous_end_col != part->col)
-                break;
-        }
-        length += strlen(p->tokens[i]->literal);
-        count++;
-    }
-    if (count == 0) {
-        expect(p, TOK_IDENT, "module name");
-        return NULL;
-    }
-
-    char *name = (char *)malloc(length + 1);
-    if (!name) {
-        diag_error(p->path, 0, 0, "out of memory while reading module name");
-        p->had_error = 1;
-        return NULL;
-    }
-    size_t offset = 0;
-    for (int i = 0; i < count; i++) {
-        Token *part = advance(p);
-        size_t part_length = strlen(part->literal);
-        memcpy(name + offset, part->literal, part_length);
-        offset += part_length;
-    }
-    name[offset] = '\0';
-
-    if (!valid_module_name(name)) {
-        diag_error(p->path, p->tokens[p->pos - count]->line, 0,
-                   "invalid module name '%s'; use dot-separated segments containing only letters, "
-                   "digits, '_' or '-'",
-                   name);
-        p->had_error = 1;
-        free(name);
-        return NULL;
-    }
-    return name;
-}
-
 static int is_struct_keyword(Parser *p) {
     return current(p)->type == TOK_STRUCT || current(p)->type == TOK_CLASS;
 }
@@ -3339,20 +3270,19 @@ ASTNode *parser_parse_program(Parser *p) {
             }
         }
 
-        if (t == TOK_MODULE || t == TOK_NAMESPACE) {
-            Token *module_token = advance(p);
-            if (!module_declaration_allowed || program->module_name) {
-                diag_error(p->path, module_token->line, 0,
-                           "module declaration must appear once at the beginning of the file");
+        if (t == TOK_NAMESPACE) {
+            Token *ns_token = advance(p);
+            if (!module_declaration_allowed || program->namespace_name) {
+                diag_error(p->path, ns_token->line, 0,
+                           "namespace declaration must appear once at the beginning of the file");
                 p->had_error = 1;
                 break;
             }
-            char *name =
-                (t == TOK_NAMESPACE) ? parse_ns_path(p, "namespace name") : parse_module_name(p);
+            char *name = parse_ns_path(p, "namespace name");
             expect(p, TOK_SEMICOLON, ";");
             if (!p->had_error) {
-                program->module_name = name;
-                program->module_line = module_token->line;
+                program->namespace_name = name;
+                program->namespace_line = ns_token->line;
             } else
                 free(name);
         } else if (t == TOK_IMPORT) {

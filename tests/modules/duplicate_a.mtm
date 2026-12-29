@@ -1,4 +1,4 @@
-module repeated;
+namespace repeated;
 
 export function first_value(): int {
     return 1;

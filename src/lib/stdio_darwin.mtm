@@ -4,7 +4,7 @@
 // 底层 __write_cp / __write_byte / __read_byte 走 Darwin 系统调用
 // （write=0x2000004 / read=0x2000003），与 stdio_linux.mtm 同形。
 
-module std.stdio_darwin;
+namespace std::stdio_darwin;
 
 import "stdio_intrinsics";
 

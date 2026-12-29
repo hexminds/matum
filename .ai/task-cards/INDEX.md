@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 253 张：Confirmed 18、Done 209、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
+> 收录 254 张：Confirmed 18、Done 210、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（209）
+### Done（210）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -242,6 +242,7 @@
 | TC-0249 | NP-11 / ADR-0029 S4b：受控开关 --ssa-codegen（优化后 SSA 降级接入 x64_emit_program 端到端运行） | L3 | 2026-12-30T02:09:00+08:00 | [TC-0249-np11-s4b-ssa-codegen-e2e.md](TC-0249-np11-s4b-ssa-codegen-e2e.md) |
 | TC-0250 | NP-11 / ADR-0029 S4c：补齐 IRV_GLOBAL 全局变量 SSA 双发射与重载序号传递 | L3 | 2026-12-30T02:15:00+08:00 | [TC-0250-np11-s4c-ssa-global-and-overload.md](TC-0250-np11-s4c-ssa-global-and-overload.md) |
 | TC-0253 | NP-11 / ADR-0029 S4d：SsaFunc incomplete 完整性守卫与字符串参数 SSA 双发射 | L3 | 2026-12-30T03:07:00+08:00 | [TC-0253-np11-s4d-ssa-incomplete-guard-and-str-calls.md](TC-0253-np11-s4d-ssa-incomplete-guard-and-str-calls.md) |
+| TC-0254 | 彻底退役 module 关键字、启用放宽模式命名空间（符号级 ns_name）并修复合并视图/歧义诊断 | L3 | 2026-12-30 | [TC-0254-decouple-ast-module-and-namespace.md](TC-0254-decouple-ast-module-and-namespace.md) |
 
 ### Completed（2）
 

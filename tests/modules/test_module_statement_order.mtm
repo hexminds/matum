@@ -1,6 +1,6 @@
 // expect_error: module declaration must appear once at the beginning
 import "math.mtm";
-module app;
+namespace app;
 function main(): int {
     return compute(1);
 }

@@ -1,4 +1,4 @@
-module app;
+namespace app;
 
 import "ns_type_a.mtm" as a;
 import "ns_type_b.mtm" as b;

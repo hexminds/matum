@@ -341,7 +341,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         tmp, "export_name/module_prefix_bypass",
         {
             "mod_m.mtm": (
-                'module m;\n'
+                'namespace m;\n'
                 '#[export_name("custom_add")]\n'
                 'public function add(a: i32, b: i32): i32 { return a + b; }\n'
                 'public function sub(a: i32, b: i32): i32 { return a - b; }\n'
@@ -537,7 +537,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         tmp, "err/duplicate_export_name_cross",
         {
             "mod_a.mtm": (
-                'module a;\n'
+                'namespace a;\n'
                 '#[export_name("dup_cross")]\n'
                 'public function fa(): i32 { return 1; }\n'
             ),
@@ -937,7 +937,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         tmp, "extern_abi/c_export_module",
         {
             "mod_m.mtm": (
-                'module m;\n'
+                'namespace m;\n'
                 'extern "C" function c_mod_add(a: i64, b: i64): i64 {\n'
                 '    return a + b;\n'
                 '}\n'

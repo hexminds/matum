@@ -2256,29 +2256,23 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             continue;
         }
 
-        if (k == tokens::TK_KEYWORD() &&
-            (cur_eq(p, "namespace") || cur_eq(p, "module"))) {
-            let is_mod_kw: i32 = cur_eq(p, "module");
+        if (k == tokens::TK_KEYWORD() && cur_eq(p, "namespace")) {
             let _ = advance(p);
-            if (is_mod_kw != 0) {
-                if (seen_module != 0 || seen_other != 0) {
-                    diag::diag_error(ln, 0, "module declaration must appear once");
-                }
-                seen_module = 1;
+            if (seen_module != 0 || seen_other != 0) {
+                diag::diag_error(ln, 0, "namespace declaration must appear once at the beginning of the file");
             }
+            seen_module = 1;
             let prev_dot: i32 = 0;
-            let bad_mod: i32 = 0;
+            let bad_ns: i32 = 0;
             while (cur_kind(p) != tokens::TK_SEMICOLON() && cur_kind(p) != tokens::TK_EOF()) {
                 if (cur_kind(p) == tokens::TK_DOT()) {
-                    if (prev_dot != 0) { bad_mod = 1; }
-                    prev_dot = 1;
-                } else {
-                    prev_dot = 0;
+                    bad_ns = 1;
                 }
+                prev_dot = 0;
                 let _ = advance(p);
             }
-            if (bad_mod != 0) {
-                diag::diag_error(ln, 0, "invalid module name 'invalid..name'");
+            if (bad_ns != 0) {
+                diag::diag_error(ln, 0, "expected ;, got '.'");
             }
             let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
             ast::ast_add_child(p.pool, prog, ast::ast_new(p.pool, ast::AST_NAMESPACE(), ln, cl));

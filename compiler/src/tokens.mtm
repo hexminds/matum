@@ -86,7 +86,6 @@ public unsafe function is_keyword_span(buf: pointer(byte), off: i32, len: i32): 
     if (buf_eq_lit(buf, off, len, "public")) { return 1; }
     if (buf_eq_lit(buf, off, len, "package")) { return 1; }
     if (buf_eq_lit(buf, off, len, "private")) { return 1; }
-    if (buf_eq_lit(buf, off, len, "module")) { return 1; }
     if (buf_eq_lit(buf, off, len, "namespace")) { return 1; }
     if (buf_eq_lit(buf, off, len, "import")) { return 1; }
     if (buf_eq_lit(buf, off, len, "defer")) { return 1; }

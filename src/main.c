@@ -1644,18 +1644,18 @@ int main(int argc, char **argv) {
             ASTNode *entry_merged = NULL;
             if (unit->is_entry && runtime_ast) {
                 entry_merged = ast_new_program();
-                entry_merged->module_name =
-                    unit->ast->module_name ? strdup(unit->ast->module_name) : NULL;
+                entry_merged->namespace_name =
+                    unit->ast->namespace_name ? strdup(unit->ast->namespace_name) : NULL;
                 for (int i = 0; i < runtime_ast->stmt_count; i++)
                     ast_add_stmt(entry_merged, runtime_ast->stmts[i]);
                 for (int i = 0; i < unit->ast->stmt_count; i++)
                     ast_add_stmt(entry_merged, unit->ast->stmts[i]);
                 free(runtime_ast->stmts);
-                free(runtime_ast->module_name);
+                free(runtime_ast->namespace_name);
                 free(runtime_ast);
                 runtime_ast = NULL;
                 free(unit->ast->stmts);
-                free(unit->ast->module_name);
+                free(unit->ast->namespace_name);
                 free(unit->ast);
                 unit->ast = entry_merged;
                 compile_ast = entry_merged;
@@ -1774,9 +1774,9 @@ int main(int argc, char **argv) {
     int user_stmt_start = 0;
     if (runtime_ast) {
         ASTNode *merged = ast_new_program();
-        merged->module_name = ast->module_name;
-        merged->module_line = ast->module_line;
-        ast->module_name = NULL;
+        merged->namespace_name = ast->namespace_name;
+        merged->namespace_line = ast->namespace_line;
+        ast->namespace_name = NULL;
         /* 合并顺序：预置库语句在前，输入文件语句在后；记录输入起始下标，
          * 供 --ir 只输出输入文件产生的函数/全局变量。 */
         user_stmt_start = runtime_ast->stmt_count;

@@ -11,7 +11,7 @@
 //  - Borrowed views must not outlive their backing storage (no language-level
 //    lifetime checks yet; enforced by convention).
 
-module core.memory;
+namespace core::memory;
 
 import "core";
 

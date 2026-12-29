@@ -35,15 +35,15 @@ TEST_CASES = [{'ExpectOutput': '43\n8\n10\n2',
   'Name': 'modules/test_export_conflict',
   'File': 'tests/modules/test_export_conflict.mtm',
   'Type': 'compile_error'},
- {'ExpectErrors': "duplicate_a.mtm:1: error: duplicate module name 'repeated'",
+ {'ExpectOutput': '3',
   'Name': 'modules/test_duplicate_module_name',
   'File': 'tests/modules/test_duplicate_module_name.mtm',
-  'Type': 'compile_error'},
- {'ExpectErrors': 'test_module_statement_order.mtm:3: error: module declaration must appear once',
+  'Type': 'run'},
+ {'ExpectErrors': 'test_module_statement_order.mtm:3: error: namespace declaration must appear once',
   'Name': 'modules/test_module_statement_order',
   'File': 'tests/modules/test_module_statement_order.mtm',
   'Type': 'compile_error'},
- {'ExpectErrors': "test_invalid_module_name.mtm:2: error: invalid module name 'invalid..name'",
+ {'ExpectErrors': "error: expected ;, got '.'",
   'Name': 'modules/test_invalid_module_name',
   'File': 'tests/modules/test_invalid_module_name.mtm',
   'Type': 'compile_error'},
@@ -125,23 +125,23 @@ if __name__ == "__main__":
     finally:
         tr.remove_path_safe(work, recurse=True)
 
-    # TC-0132: stdlib module declarations
+    # TC-0132: stdlib namespace declarations (ADR-0016 v0.4)
     expected_stdlib = {
         "core.mtm": "core",
-        "memory.mtm": "core.memory",
-        "ByteBuffer.mtm": "core.bytebuffer",
+        "memory.mtm": "core::memory",
+        "ByteBuffer.mtm": "core::bytebuffer",
         "alloc.mtm": "alloc",
-        "alloc_heap.mtm": "alloc.heap",
-        "buffer.mtm": "alloc.buffer",
-        "jsonc.mtm": "alloc.jsonc",
-        "sys.mtm": "std.sys",
-        "stdio_intrinsics.mtm": "std.stdio_intrinsics",
-        "stdio.mtm": "std.stdio",
-        "stdio_linux.mtm": "std.stdio_linux",
-        "stdio_win.mtm": "std.stdio_win",
-        "stdio_darwin.mtm": "std.stdio_darwin",
-        "fileio_intrinsics.mtm": "std.fileio_intrinsics",
-        "fileio.mtm": "std.fileio",
+        "alloc_heap.mtm": "alloc::heap",
+        "buffer.mtm": "alloc::buffer",
+        "jsonc.mtm": "alloc::jsonc",
+        "sys.mtm": "std::sys",
+        "stdio_intrinsics.mtm": "std::stdio_intrinsics",
+        "stdio.mtm": "std::stdio",
+        "stdio_linux.mtm": "std::stdio_linux",
+        "stdio_win.mtm": "std::stdio_win",
+        "stdio_darwin.mtm": "std::stdio_darwin",
+        "fileio_intrinsics.mtm": "std::fileio_intrinsics",
+        "fileio.mtm": "std::fileio",
     }
     decl_failures, decl_texts = [], []
     for fname in sorted(expected_stdlib):
@@ -149,18 +149,18 @@ if __name__ == "__main__":
         lf = ROOT / "src" / "lib" / fname
         txt = lf.read_text(encoding="utf-8", errors="replace") if lf.is_file() else ""
         decl_texts.append(f"{fname}={want}")
-        m = re.search(r"(?m)^\s*module\s+([A-Za-z0-9_.]+)\s*;", txt)
+        m = re.search(r"(?m)^\s*namespace\s+([A-Za-z0-9_:]+)\s*;", txt)
         if not m or m.group(1) != want:
             found = m.group(1) if m else "<none>"
             decl_failures.append(f"{fname}: expected '{want}', got '{found}'")
     tr.add_custom_result(
         res, "modules/stdlib_module_declarations", "compile_error",
-        f"all {len(expected_stdlib)} src/lib/*.mtm files declare the expected core/alloc/std module name",
+        f"all {len(expected_stdlib)} src/lib/*.mtm files declare the expected core/alloc/std namespace",
         f"all {len(expected_stdlib)} matched" if not decl_failures else "; ".join(decl_failures),
         len(decl_failures) == 0, source="\n".join(decl_texts),
     )
 
-    # TC-0133: core.memory must not contain L1 heap primitives; alloc.heap owns them
+    # TC-0133: core::memory must not contain L1 heap primitives; alloc::heap owns them
     cm_file = ROOT / "src" / "lib" / "memory.mtm"
     ah_file = ROOT / "src" / "lib" / "alloc_heap.mtm"
     cm_txt = cm_file.read_text(encoding="utf-8", errors="replace") if cm_file.is_file() else ""
@@ -168,9 +168,9 @@ if __name__ == "__main__":
     reasons = []
     if re.search(r"(?m)^\s*extern\s+function\s+(malloc|realloc|free)\s*\(", cm_txt) or \
        re.search(r"(?m)^\s*export\s+(unsafe\s+)?function\s+(alloc|dealloc)\s*\(", cm_txt):
-        reasons.append("core.memory still declares L1 heap primitives")
-    if not re.search(r"(?m)^\s*module\s+alloc\.heap\s*;", ah_txt):
-        reasons.append("alloc_heap.mtm missing 'module alloc.heap;'")
+        reasons.append("core::memory still declares L1 heap primitives")
+    if not re.search(r"(?m)^\s*namespace\s+alloc::heap\s*;", ah_txt):
+        reasons.append("alloc_heap.mtm missing 'namespace alloc::heap;'")
     for sym in ("malloc", "realloc", "free"):
         if not re.search(rf"(?m)^\s*extern\s+function\s+{sym}\s*\(", ah_txt):
             reasons.append(f"alloc.heap missing extern {sym}")

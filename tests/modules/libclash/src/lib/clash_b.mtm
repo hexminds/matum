@@ -1,4 +1,4 @@
-module std.clash_b;
+namespace std::clash_b;
 
 export function clash(): i32 {
     return 22;

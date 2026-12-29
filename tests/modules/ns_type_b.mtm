@@ -1,4 +1,4 @@
-module ns.type-beta;
+namespace ns::type_beta;
 
 enum Color {
     RED = 30,

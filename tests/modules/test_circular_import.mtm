@@ -1,5 +1,5 @@
 // expect_error: circular import
-module app;
+namespace app;
 import "cycle_a.mtm";
 function main(): int {
     return cycle_a_value();

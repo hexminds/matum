@@ -439,14 +439,14 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         neg_asm = os.path.join(tmp, f"std_layer_{mod}.asm")
         cmd = [COMPILER, "--target=x64-freestanding", "-L", lib_dir, "-S", "-c", neg_asm, neg_src]
         rc, out, dur = run_cmd(cmd)
-        has_module = f"std layer module 'std.{mod}'" in out
+        has_module = f"std layer module 'std::{mod}'" in out
         has_target = "x64-freestanding" in out
         has_loc = ("error:" in out) and (":1:" in out)
         ok = (rc != 0) and has_module and has_target and has_loc
         record(
             f"freestanding/std_layer_rejected_{mod}",
             "compile_error",
-            f"non-zero exit + std layer module 'std.{mod}' + x64-freestanding + file:line",
+            f"non-zero exit + std layer module 'std::{mod}' + x64-freestanding + file:line",
             f"exit={rc}, module={has_module}, target={has_target}, loc={has_loc}",
             ok,
             dur,
@@ -455,10 +455,10 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
             out,
         )
 
-    # Layer gate must follow the `module` declaration rather than the file name.
+    # Layer gate must follow the `namespace` declaration rather than the file name.
     custom_std_src = write_case(
         "custom_std_decl.mtm",
-        "module std.custom;\n"
+        "namespace std::custom;\n"
         "export function custom_helper(): i64 { return 1; }\n",
     )
     decl_neg_src = write_case(
@@ -469,14 +469,14 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     decl_neg_asm = os.path.join(tmp, "std_layer_custom_decl.asm")
     cmd = [COMPILER, "--target=x64-freestanding", "-L", tmp, "-S", "-c", decl_neg_asm, decl_neg_src]
     rc, out, dur = run_cmd(cmd)
-    has_module = "std layer module 'std.custom'" in out
+    has_module = "std layer module 'std::custom'" in out
     has_target = "x64-freestanding" in out
     has_loc = ("error:" in out) and (":1:" in out)
     ok = (rc != 0) and has_module and has_target and has_loc
     record(
         "freestanding/std_layer_rejected_by_module_decl",
         "compile_error",
-        "non-zero exit + std layer module 'std.custom' + x64-freestanding + file:line",
+        "non-zero exit + std layer module 'std::custom' + x64-freestanding + file:line",
         f"exit={rc}, module={has_module}, target={has_target}, loc={has_loc}",
         ok,
         dur,
@@ -714,14 +714,14 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
                 utf8_text = f.read()
         forbidden_heap = ["malloc", "realloc", "free", "HeapAlloc", "GetProcessHeap"]
         leaks = [sym for sym in forbidden_heap if sym in utf8_text]
-        cstr_symbols = ["core_memory__cstr_from_ptr", "core_memory__cstr_len",
-                        "core_memory__cstr_to_str", "core_memory__cstr_to_str_lossy",
-                        "core_memory__cstr_to_str_unchecked",
-                        "core_memory__cstr_from_bytes_with_nul",
-                        "core_memory__str_to_cstr_buf"]
+        cstr_symbols = ["__cstr_from_ptr", "__cstr_len",
+                        "__cstr_to_str", "__cstr_to_str_lossy",
+                        "__cstr_to_str_unchecked",
+                        "__cstr_from_bytes_with_nul",
+                        "__str_to_cstr_buf"]
         ok = (rc == 0 and tr.asm_has_public(utf8_text, "kernel_main")
-              and "core_memory__utf8_decode_next" in utf8_text
-              and "core_memory__str_slice_checked" in utf8_text
+              and "__utf8_decode_next" in utf8_text
+              and "__str_slice_checked" in utf8_text
               and all(sym in utf8_text for sym in cstr_symbols)
               and len(utf8_text) > 0 and len(leaks) == 0)
         record(

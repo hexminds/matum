@@ -1,4 +1,4 @@
-module ns.alpha-1;
+namespace ns::alpha_1;
 
 export let shared: int = 10;
 

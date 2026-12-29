@@ -1,0 +1,10 @@
+namespace app;
+
+import "stdio";
+use demo::alpha::a_val;
+use demo::beta::b_val;
+
+public function main(): i32 {
+    println(a_val() + b_val());
+    return 0;
+}

@@ -8,7 +8,7 @@
 //  - realloc is the raw C primitive: realloc(null, n) behaves like alloc(n).
 //  - malloc/realloc/free keep unmangled names per the ADR-0027 heap-hook contract.
 
-module alloc.heap;
+namespace alloc::heap;
 
 // ---- platform C runtime (heap hooks) ----
 

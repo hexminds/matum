@@ -19,7 +19,7 @@
 //    library-level policy checked in reserve(), not a codegen limit
 //    (overflow helpers detect wraparound at 2^64 in memory.mtm).
 
-module alloc.buffer;
+namespace alloc::buffer;
 
 import "core";
 import "memory";

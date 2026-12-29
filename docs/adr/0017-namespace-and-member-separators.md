@@ -1,10 +1,10 @@
 ---
 title: ADR-0017 分隔符定案：:: 限定命名空间，. 访问成员
 adr_id: ADR-0017
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-30
 source_of_truth: false
 ---
 
@@ -58,9 +58,9 @@ ADR-0016 已采纳四层模型，其中 Namespace 是独立于 Module/Package �
 - **保留 `m.add`（别名限定用 `.`）**：迁移成本为零，但 `.` 同时承担「别名限定」与「成员访问」，`m.Color.RED` 中两个 `.` 含义不同，二义性未消除，直接触发 ADR-0016 D1.3。
 - **`::` 仅用于 Package 根**：同一符号用什么分隔符取决于「跨没跨 Package」，名称解析需额外查来源，规则更复杂而无收益。
 
-### D2 模块名与导入路径的边界
+### D2 模块名与导入路径的边界（2026-12-30 更新）
 
-本 ADR **不改变** `module` 声明的名称格式与 `import` 的路径/库名语法；现状 `module app.v2_core-test;` 中的 `.` 仍是模块名内部的分段符，不是运算符。四层模型下模块名如何迁移到 `::` 由 T-16 的实现切片另行处理；本 ADR 只规定**表达式/类型位置**的限定规则。
+按 ADR-0016（v0.4）最终定案，源码级 `module <name>;` 关键字将**一步硬切彻底退役**：物理模块名仅由 `matum.toml` 中的 `[[module]].name` 承担，源码顶部唯一允许的逻辑层次声明为 `namespace <a::b>;`（统一使用 `::` 分隔符）。无清单单文件/`import` 模式下不再要求或允许 `module` 声明，物理 mangle 前缀沿用文件名/下标规则。
 
 ### D3 词法与解析影响
 

@@ -6,7 +6,7 @@
 //   5 INVALID_ARGUMENT, 6 INVALID_ENCODING, 7 IO, 8 OTHER
 // 全部文本参数为已校验的 NUL 结尾 UTF-8 字节串（由 sys.mtm 准备）。
 
-module std.sys_darwin;
+namespace std::sys_darwin;
 
 function __syscall6(nr: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64): i64;
 

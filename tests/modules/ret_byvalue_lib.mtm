@@ -1,4 +1,4 @@
-module retbyvalue.lib;
+namespace retbyvalue::lib;
 
 struct Box {
     v: int;

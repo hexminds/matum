@@ -1,0 +1,5 @@
+namespace demo::math;
+
+public function clash(): i32 {
+    return 2;
+}

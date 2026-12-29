@@ -1,4 +1,4 @@
-module core.helpers-4;
+namespace core::helpers_4;
 
 export function increment(value: i32): i32 {
     return value + 1;

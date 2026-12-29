@@ -1,0 +1,17 @@
+[package]
+name = "ns_alias_merge_pkg"
+id = "hexminds.ns_alias_merge_pkg"
+version = "0.1.0"
+
+[[module]]
+name = "mod_a"
+sources = ["a.mtm"]
+
+[[module]]
+name = "mod_b"
+sources = ["b.mtm"]
+
+[[module]]
+name = "app"
+deps = ["mod_a", "mod_b"]
+sources = ["app.mtm"]

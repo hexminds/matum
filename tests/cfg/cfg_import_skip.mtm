@@ -1,4 +1,4 @@
-module cfg_import_main;
+namespace cfg_import_main;
 
 #[cfg(target_os = "uefi")]
 import "missing_cfg_module_does_not_exist_xyz";

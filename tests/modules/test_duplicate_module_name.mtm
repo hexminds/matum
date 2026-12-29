@@ -1,8 +1,8 @@
-// expect_error: duplicate module name
-module app;
+namespace app;
 import "duplicate_a.mtm";
 import "duplicate_b.mtm";
 function main(): int {
-    return first_value() + second_value();
+    println(first_value() + second_value());
+    return 0;
 }
 

@@ -1,4 +1,4 @@
-module cycle_b;
+namespace cycle_b;
 
 import "cycle_a.mtm";
 
