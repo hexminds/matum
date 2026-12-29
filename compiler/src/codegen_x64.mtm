@@ -444,8 +444,8 @@ public struct StructReg {
     imp_offs: pointer(i32);
     imp_lens: pointer(i32);
     imp_dst_mod: pointer(i32);
-    /* ADR-0055 S1: module indices used by import-alias resolution (lib units
-     * share -1); imp_src_mod/imp_dst_mod stay unit indices for closure walks. */
+    /* BUG-099: module indices used by import-alias resolution (each input unit
+     * has a unique index); imp_src_mod/imp_dst_mod stay unit indices for closure walks. */
     imp_src_mmod: pointer(i32);
     imp_dst_mmod: pointer(i32);
     imp_count: i32;
@@ -461,6 +461,9 @@ public struct StructReg {
     ev_vals: pointer(i64);
     ev_count: i32;
     ev_cap: i32;
+    /* BUG-099: 库单元也分配唯一模块下标用于跨库同名符号前缀；标记用于
+     * 保持「库符号不受跨模块私有可见性检查」的既有语义（TC-0081）。 */
+    mod_is_lib: pointer(i32);
 }
 
 public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
@@ -543,6 +546,22 @@ public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
     sr.ev_vals = cast(pointer(i64), malloc(1024 * 8));
     sr.ev_count = 0;
     sr.ev_cap = 1024;
+    sr.mod_is_lib = cast(pointer(i32), malloc(2048 * 4));
+    let li: i32 = 0;
+    while (li < 2048) {
+        dereference(sr.mod_is_lib + li) = 0;
+        li = li + 1;
+    }
+}
+
+public unsafe function sr_register_lib_mod(sr: pointer(StructReg), mod_idx: i32): void {
+    if (sr == null || sr.mod_is_lib == null || mod_idx < 0 || mod_idx >= 2048) { return; }
+    dereference(sr.mod_is_lib + mod_idx) = 1;
+}
+
+unsafe function sr_mod_is_lib(sr: pointer(StructReg), mod_idx: i32): i32 {
+    if (sr == null || sr.mod_is_lib == null || mod_idx < 0 || mod_idx >= 2048) { return 0; }
+    return dereference(sr.mod_is_lib + mod_idx);
 }
 
 public unsafe function struct_reg_free(sr: pointer(StructReg)): void {
@@ -606,6 +625,7 @@ public unsafe function struct_reg_free(sr: pointer(StructReg)): void {
     if (sr.ev_offs != null) { free(cast(pointer(byte), sr.ev_offs)); }
     if (sr.ev_lens != null) { free(cast(pointer(byte), sr.ev_lens)); }
     if (sr.ev_vals != null) { free(cast(pointer(byte), sr.ev_vals)); }
+    if (sr.mod_is_lib != null) { free(cast(pointer(byte), sr.mod_is_lib)); }
 }
 
 struct CodegenCtx {
@@ -4611,7 +4631,8 @@ unsafe function ab_fn_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), fi: i32)
         ab_span(ab, cg.src, dereference(cg.fn_exp_off + fi), dereference(cg.fn_exp_len + fi));
         return;
     }
-    if (cg.is_lib != 0 && cg.has_module != 0 && cg.cur_mod_idx >= 0 && dereference(cg.fn_nodes + fi) >= 0) {
+    if (cg.is_lib != 0 && cg.has_module != 0 && cg.cur_mod_idx >= 0 &&
+        sr_mod_is_lib(cg.sr, cg.cur_mod_idx) == 0 && dereference(cg.fn_nodes + fi) >= 0) {
         let fnp: pointer(ast::AstNode) = ast::ast_get(cg.pool, dereference(cg.fn_nodes + fi));
         if (fnp != null && ((fnp.flags / 8) % 4) == 0 && tokens::buf_eq_lit(cg.src, fo, fl, "main") == 0) {
             ab_str(ab, "mtm_p");
@@ -5455,7 +5476,7 @@ unsafe function check_cross_mod_vis(cg: pointer(CodegenCtx), off: i32, len: i32,
             if (sm == cg.cur_mod_idx) {
                 local_hit = 1;
             }
-            if (sm >= 0 && sm != cg.cur_mod_idx && sv == 0) {
+            if (sm >= 0 && sm != cg.cur_mod_idx && sv == 0 && sr_mod_is_lib(cg.sr, sm) == 0) {
                 foreign_private = 1;
             }
         }
@@ -15733,7 +15754,8 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         let fo: i32 = dereference(cg.fn_offs + fi);
         let fl: i32 = dereference(cg.fn_lens + fi);
         let is_priv_mod: i32 = 0;
-        if (is_lib != 0 && cg.has_module != 0 && cg.cur_mod_idx >= 0 && dereference(cg.fn_owner_sidx + fi) < 0 && dereference(cg.fn_nodes + fi) >= 0) {
+        if (is_lib != 0 && cg.has_module != 0 && cg.cur_mod_idx >= 0 &&
+            sr_mod_is_lib(cg.sr, cg.cur_mod_idx) == 0 && dereference(cg.fn_owner_sidx + fi) < 0 && dereference(cg.fn_nodes + fi) >= 0) {
             let fnp: pointer(ast::AstNode) = ast::ast_get(pool, dereference(cg.fn_nodes + fi));
             if (fnp != null && ((fnp.flags / 8) % 4) == 0) { is_priv_mod = 1; }
         }

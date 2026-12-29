@@ -1505,10 +1505,11 @@
 - **发现时间**：2026-12-29T01:10:00+08:00（TC-0211 编写 `src/lib/sys.mtm`）
 - **位置**：`compiler/src/codegen_x64.mtm`（`Result::Err` 构造/泛型负载类型校验对局部枚举变量取类型标记）
 - **现象**：`let e: SysError = NOT_FOUND; Err(e)` 在库模块（`is_lib`）内被 L2 报 payload type mismatch，同源 C11 通过。
-- **判定**：L2 缺陷；非本卡修复目标。
-- **规避**：`src/lib/sys.mtm` 的 `__err_result` 改用枚举字面量 `if` 链逐项返回 `Result::Err(<EnumLiteral>)`，行为等价。
-- **状态**：`Open`（待另开卡修 L2 局部枚举负载类型）
-- **关联**：`TC-0211`、`src/lib/sys.mtm`、`compiler/src/codegen_x64.mtm`
+- **判定**：原判「L2 缺陷」经 TC-0234 实测更正：当前 HEAD 为 **C11 缺陷**（`src/ir/irgen.c`），L2 已通过。
+- **修复**：① `src/ir/irgen.c` 新增 `enum_short_vs_canonical`，`agg_names_equal` 在 `TYPE_ENUM` 时除规范名相等外，仅当一侧精确命中短名占位、另一侧是其在枚举注册表中的 `<mod>__<Name>` 规范名时视为同一名义枚举；不改 `enum_registry_resolve_name` 全局优先级；② `src/lib/sys.mtm` `__err_result` 恢复为 `let e: SysError = __err_from_raw(raw); Result::Err(e)`（移除规避 if 链）。
+- **验证**：红 C11 `std_sys` 1/16（`payload type mismatch in argument 1 of enum variant 'core__Result::Err'`）；绿 C11 与 L2 `std_sys` 16/16，`python3 tools/verify.py --bootstrap --force` → VERIFY OK（L2 全量 687/687、固定点 `e05dc7c2…`）。
+- **状态**：`Fixed`（2026-12-29，TC-0234）
+- **关联**：`TC-0211`、`TC-0234`、`src/lib/sys.mtm`、`src/ir/irgen.c`
 
 ### BUG-094 L2 把无体前向声明误当 `extern` 声明，非 `unsafe` 函数内调用报 requires an unsafe block
 
@@ -1566,11 +1567,11 @@
 - **发现时间**：2026-12-29T02:12:00+08:00（TC-0211 C11 全量转绿后 L2 全量复验 `sys_exec` 0/1）
 - **位置**：`compiler/src/codegen_x64.mtm` 的 `sr_sym_is_cross_mod`/`sym_is_cross_mod` 与 `compiler/src/main.mtm` 把库单元的 `in_mods[i]` 设为 `-1`
 - **现象**：程序同时 `import "sys";` 与 `import "fileio";` 时，`std.sys` 新导出 `file_read`/`file_write`/`file_close` 与 `std.fileio` 同名导出在 L2 多文件链接期报 `tatum-link: error[LK004]: symbol 'file_close' is defined more than once`（C11 经模块前缀 mangle 不受影响）；最小探针 `import "sys"; import "fileio"; function main(): void { println(1); }` 复现；`tests/sys_exec/exec_and_io.mtm` 触发。
-- **判定**：L2 缺陷（库单元 `sym_mod == -1`，`sym_is_cross_mod` 无法区分两个不同库模块，TC-0079 的冲突前缀不生效）。
-- **规避**：`std.sys` 新文件原语改名 `open_file`/`read_file`/`write_file`/`close_file`（与 `std.fileio` 的 `file_*` 及旧 `sys_file_*` 面均不重名）；`tests/std_sys` 夹具与文档同步。L2 侧未修。
-- **验证**：最小探针与 `sys_exec/exec_and_io` 经 L2 编译链接 rc=0；`tests/std_sys` 8/8、`compiler_pkg` 31/31。
-- **状态**：`Open`（待另开卡修 L2 库模块同符号冲突；风险：S2/S3 继续向 `std.sys` 增导出时需避免与既有库重名）
-- **关联**：`TC-0211`、`tests/sys_exec/exec_and_io.mtm`、`src/lib/sys.mtm`、`src/lib/fileio.mtm`、`compiler/src/codegen_x64.mtm`
+- **判定**：L2 缺陷（库单元 `sym_mod == -1`，`sym_is_cross_mod` 无法区分两个不同库模块，TC-0079 的冲突前缀不生效）。原规避保留（`std.sys` 导出名 `*_file` 仍不复名）。
+- **修复**：① `compiler/src/main.mtm` 每个输入单元（含 `src/lib` / prelude / bare-import 库单元）分配唯一 `in_mods[ai] = ai`，新增 `unit_is_lib` 并在 `resolve_all_imports` 与清单模式下经 `sr_register_lib_mod` 标记库单元；`unit_effective_mod` 同步返回唯一索引；② `compiler/src/codegen_x64.mtm` `StructReg` 新增 `mod_is_lib` 与 `sr_register_lib_mod`/`sr_mod_is_lib`，`check_cross_mod_vis` 跳过库模块符号的 `foreign_private`（保住 TC-0081 库符号同 package 语义），`ab_fn_sym`/`emit_unit_mod` 的库私有前缀判定同样以 `sr_mod_is_lib == 0` 守卫；跨库同名导出由 TC-0079 `mtm_m<idx>__` 前缀消解。
+- **验证**：红 L2 双库夹具报 `tatum-link: error[LK004]: symbol 'clash' is defined more than once`（C11 通过）；绿 `tests/modules/test_lib_module_clash.mtm` 双前端输出 `11\n22`，L2 `modules` 25/25、`cfg` 46/46（L2 POSIX `-S` 基线未变），`python3 tools/verify.py --bootstrap --force` → VERIFY OK（L2 全量 687/687、固定点 `e05dc7c2…`）。
+- **状态**：`Fixed`（2026-12-29，TC-0234）
+- **关联**：`TC-0211`、`TC-0234`、`tests/sys_exec/exec_and_io.mtm`、`src/lib/sys.mtm`、`src/lib/fileio.mtm`、`compiler/src/codegen_x64.mtm`、`compiler/src/main.mtm`、`tests/modules/test_lib_module_clash.mtm`
 
 ### BUG-100 `src/lib/sys_linux.mtm` 用保留字 `match` 作局部变量名，独立解析即报语法错误
 
@@ -1733,7 +1734,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-093、BUG-099 |
-| `Fixed` | BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | （无） |
+| `Fixed` | BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

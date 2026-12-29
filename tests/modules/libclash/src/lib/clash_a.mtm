@@ -1,0 +1,9 @@
+module std.clash_a;
+
+export function clash(): i32 {
+    return 11;
+}
+
+export function use_a(): i32 {
+    return clash();
+}

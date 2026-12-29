@@ -95,20 +95,10 @@ function __err_from_raw(raw: i64): SysError {
     return SysError::OTHER;
 }
 
-// 构造 Err 负载。注意：本模块内的枚举类型在模块重写后为规范名，而
-// Result(i64, SysError) 实例的负载类型名记录的是未限定短名，编译器
-// 对「局部枚举变量作 Result::Err 负载」会误报 payload type mismatch
-// （BUG-093）；因此此处用枚举字面量分派，绕开该缺陷。
+// 构造 Err 负载：局部枚举变量直接作 Result::Err 负载（BUG-093 回归路径）。
 function __err_result(raw: i64): Result(i64, SysError) {
-    let code: i64 = -raw - 1;
-    if (code == 1) { return Result::Err(SysError::NOT_FOUND); }
-    if (code == 2) { return Result::Err(SysError::ALREADY_EXISTS); }
-    if (code == 3) { return Result::Err(SysError::PERMISSION_DENIED); }
-    if (code == 4) { return Result::Err(SysError::NOT_EMPTY); }
-    if (code == 5) { return Result::Err(SysError::INVALID_ARGUMENT); }
-    if (code == 6) { return Result::Err(SysError::INVALID_ENCODING); }
-    if (code == 7) { return Result::Err(SysError::IO); }
-    return Result::Err(SysError::OTHER);
+    let e: SysError = __err_from_raw(raw);
+    return Result::Err(e);
 }
 
 function __prep_err(pe: SysError): Result(i64, SysError) {

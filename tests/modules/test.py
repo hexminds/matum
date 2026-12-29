@@ -92,7 +92,11 @@ TEST_CASES = [{'ExpectOutput': '43\n8\n10\n2',
                   '(ADR-0017)',
   'Name': 'modules/test_compat_exit_new_type',
   'File': 'tests/modules/test_compat_exit_new_type.mtm',
-  'Type': 'compile_error'}]
+  'Type': 'compile_error'},
+ {'ExpectOutput': '11\n22',
+  'Name': 'modules/test_lib_module_clash',
+  'File': 'tests/modules/test_lib_module_clash.mtm',
+  'Type': 'run'}]
 
 if __name__ == "__main__":
     comp = tr.resolve_compiler()

@@ -1058,7 +1058,7 @@ unsafe function load_manifest_sources(mpath: pointer(byte), mlen: i32,
                                             let prev_c: i32 = dereference(count);
                                             add_input_lit(pool, pool_len, offs, lens, count, "src/lib/sys.mtm");
                                             if (dereference(count) > prev_c) {
-                                                dereference(in_mods + prev_c) = -1;
+                                                dereference(in_mods + prev_c) = prev_c;
                                                 g_manifest_sys_unit = prev_c;
                                             }
                                             /* ADR-0055 S1：按目标追加 sys 平台实现单元（sys_win/linux/darwin） */
@@ -1071,7 +1071,7 @@ unsafe function load_manifest_sources(mpath: pointer(byte), mlen: i32,
                                                 add_input_lit(pool, pool_len, offs, lens, count, "src/lib/sys_win.mtm");
                                             }
                                             if (dereference(count) > prev_cp) {
-                                                dereference(in_mods + prev_cp) = -1;
+                                                dereference(in_mods + prev_cp) = prev_cp;
                                             }
                                             /* ADR-0055 S1：sys.mtm 依赖 core（Result/SysError 负载类型）。 */
                                             let core_p: char[32];
@@ -1080,7 +1080,7 @@ unsafe function load_manifest_sources(mpath: pointer(byte), mlen: i32,
                                             if (path_already_added(pool, offs, lens, prev_cc, address(core_p[0]), core_l) == 0) {
                                                 add_input_lit(pool, pool_len, offs, lens, count, "src/lib/core.mtm");
                                                 if (dereference(count) > prev_cc) {
-                                                    dereference(in_mods + prev_cc) = -1;
+                                                    dereference(in_mods + prev_cc) = prev_cc;
                                                 }
                                             }
                                             g_manifest_core_unit = path_find_index(pool, offs, lens, dereference(count), address(core_p[0]), core_l);
@@ -1705,17 +1705,24 @@ unsafe function default_import_alias_span(spec: pointer(byte), spec_len: i32, ou
     dereference(out_len) = end - start;
 }
 
-/* ADR-0055 S1: effective module index of an input unit, mirroring the loop at
- * the end of resolve_all_imports: unit 0 is the root module; src/lib, prelude
- * and library-imported units share the library module index -1. */
+/* BUG-099: 每个输入单元（含 src/lib / prelude / bare-import 库单元）分配唯一
+ * 模块下标，使 TC-0079 的跨模块同名前缀能区分不同库模块；库单元由
+ * StructReg.mod_is_lib 标记，私有可见性检查继续跳过它们（TC-0081）。 */
+unsafe function unit_is_lib(unit: i32, path_pool: pointer(byte), in_offs: pointer(i32),
+                            in_lens: pointer(i32), in_parent: pointer(i32),
+                            in_is_lib: pointer(i32)): i32 {
+    if (unit <= 0) { return 0; }
+    if (dereference(in_is_lib + unit) != 0 || dereference(in_parent + unit) < 0) { return 1; }
+    let ap: pointer(byte) = path_pool + dereference(in_offs + unit);
+    let al: i32 = dereference(in_lens + unit);
+    if (buf_contains_lit(ap, al, "src/lib") != 0) { return 1; }
+    return 0;
+}
+
 unsafe function unit_effective_mod(unit: i32, path_pool: pointer(byte), in_offs: pointer(i32),
                                    in_lens: pointer(i32), in_parent: pointer(i32),
                                    in_is_lib: pointer(i32)): i32 {
     if (unit <= 0) { return 0; }
-    if (dereference(in_is_lib + unit) != 0 || dereference(in_parent + unit) < 0) { return -1; }
-    let ap: pointer(byte) = path_pool + dereference(in_offs + unit);
-    let al: i32 = dereference(in_lens + unit);
-    if (buf_contains_lit(ap, al, "src/lib") != 0) { return -1; }
     return unit;
 }
 
@@ -1923,6 +1930,7 @@ unsafe function resolve_all_imports(sr: pointer(codegen_x64::StructReg),
                                 if (dereference(in_count) > plat_idx) {
                                     in_parent[plat_idx] = -1;
                                     in_is_lib[plat_idx] = 1;
+                                    in_mods[plat_idx] = plat_idx;
                                 }
                             }
                         }
@@ -1991,15 +1999,11 @@ unsafe function resolve_all_imports(sr: pointer(codegen_x64::StructReg),
     // codegen (which require cur_mod_idx >= 0) become active in -o mode.
     let ai: i32 = 0;
     while (ai < dereference(in_count)) {
-        let ap: pointer(byte) = path_pool + dereference(in_offs + ai);
-        let al: i32 = dereference(in_lens + ai);
-        let prelude_lib: i32 = 0;
-        if (ai > 0 && in_parent[ai] < 0) { prelude_lib = 1; }
-        if (buf_contains_lit(ap, al, "src/lib") != 0) { prelude_lib = 1; }
-        if ((in_is_lib[ai] != 0 || prelude_lib != 0) && ai > 0) {
-            dereference(in_mods + ai) = -1;
-        } else {
-            dereference(in_mods + ai) = ai;
+        dereference(in_mods + ai) = ai;
+        if (ai > 0 && ai < 64) {
+            if (unit_is_lib(ai, path_pool, in_offs, in_lens, address(in_parent[0]), address(in_is_lib[0])) != 0) {
+                codegen_x64::sr_register_lib_mod(sr, ai);
+            }
         }
         ai = ai + 1;
     }
@@ -2711,6 +2715,18 @@ unsafe function driver_main(): i32 {
     let sr: codegen_x64::StructReg;
     codegen_x64::struct_reg_init(address(sr));
     defer codegen_x64::struct_reg_free(address(sr));
+    /* BUG-099: 清单模式追加的 src/lib 库单元同样标记为库模块，保持私有可见性豁免。 */
+    if (has_manifest != 0) {
+        let lib_ui: i32 = 1;
+        while (lib_ui < in_count) {
+            let lpath: pointer(byte) = path_pool + in_offs[lib_ui];
+            let llen: i32 = in_lens[lib_ui];
+            if (buf_contains_lit(lpath, llen, "src/lib") != 0) {
+                codegen_x64::sr_register_lib_mod(address(sr), in_mods[lib_ui]);
+            }
+            lib_ui = lib_ui + 1;
+        }
+    }
     /* ADR-0055 S1: 清单模式自动追加的 sys/core 库单元登记导入边，
      * 使 core 的泛型模板（Result）对 sys 单元单态化可见。 */
     if (g_manifest_sys_unit >= 0 && g_manifest_core_unit >= 0) {
@@ -2726,7 +2742,7 @@ unsafe function driver_main(): i32 {
         while (sui < g_manifest_sys_imp_count) {
             let imp_ui: i32 = g_manifest_sys_imp_units[sui];
             if (imp_ui >= 0 && imp_ui < in_count) {
-                let _ = codegen_x64::sr_register_import_alias(address(sr), imp_ui, address(sys_al[0]), 0, 3, g_manifest_sys_unit, in_mods[imp_ui], -1);
+                let _ = codegen_x64::sr_register_import_alias(address(sr), imp_ui, address(sys_al[0]), 0, 3, g_manifest_sys_unit, in_mods[imp_ui], g_manifest_sys_unit);
             }
             sui = sui + 1;
         }

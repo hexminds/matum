@@ -1088,6 +1088,17 @@ static const char *canonical_agg_name(const char *name) {
     return NULL;
 }
 
+/* BUG-093：解析期短名占位与模块重写后的 "<mod>__<Name>" 规范名可能同时留在
+ * 枚举注册表；仅当一侧精确命中短名占位、另一侧是该短名的模块规范名时视为同一
+ * 名义枚举，不放行两个不同模块的规范名互用。 */
+static int enum_short_vs_canonical(const char *full, const char *short_name) {
+    if (!full || !short_name || !short_name[0])
+        return 0;
+    size_t fl = strlen(full), sl = strlen(short_name);
+    return fl > sl + 2 && full[fl - sl - 2] == '_' && full[fl - sl - 1] == '_' &&
+           strcmp(full + (fl - sl), short_name) == 0 && enum_registry_lookup(full) != NULL;
+}
+
 /* 名义类型名比较：两侧都归一化为规范注册名后逐字比较（ADR-0048）。 */
 static int agg_names_equal(VarType kind, const char *a, const char *b) {
     if (!a || !b)
@@ -1095,14 +1106,19 @@ static int agg_names_equal(VarType kind, const char *a, const char *b) {
     if (strcmp(a, b) == 0)
         return 1;
     kind = type_strip_const(kind);
-    const char *ca = NULL, *cb = NULL;
     if (kind == TYPE_ENUM) {
-        ca = enum_registry_resolve_name(a);
-        cb = enum_registry_resolve_name(b);
-    } else if (kind == TYPE_STRUCT) {
-        ca = struct_registry_resolve_name(a);
-        cb = struct_registry_resolve_name(b);
+        const char *ca = enum_registry_resolve_name(a);
+        const char *cb = enum_registry_resolve_name(b);
+        if (ca && cb && strcmp(ca, cb) == 0)
+            return 1;
+        if (ca && cb && strcmp(ca, a) == 0 && enum_short_vs_canonical(cb, a))
+            return 1;
+        if (ca && cb && strcmp(cb, b) == 0 && enum_short_vs_canonical(ca, b))
+            return 1;
+        return 0;
     }
+    const char *ca = struct_registry_resolve_name(a);
+    const char *cb = struct_registry_resolve_name(b);
     return ca && cb && strcmp(ca, cb) == 0;
 }
 

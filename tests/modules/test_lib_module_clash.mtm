@@ -1,0 +1,7 @@
+import "libclash/src/lib/clash_a.mtm";
+import "libclash/src/lib/clash_b.mtm";
+
+function main(): void {
+    println(use_a());
+    println(use_b());
+}
