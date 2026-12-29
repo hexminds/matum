@@ -179,28 +179,48 @@ def main() -> int:
     import hashlib
     import re
     def extract_user_procs(asm_path: Path, procs: tuple[str, ...]) -> bytes:
+        """仅提取目标用户函数的精确文本块，与隐式内联的平台库解耦（BUG-113）。
+
+        Windows（MASM）为 `name PROC ... name ENDP`；POSIX（Tatum）为
+        `name:` 起至下一个 `section` / 顶层标签或空行前的函数体。
+        """
         txt = asm_path.read_text(encoding="utf-8").replace("\r\n", "\n")
-        parts: list[str] = []
+        masm_parts: list[str] = []
+        tatum_parts: list[str] = []
         for p in procs:
             m = re.search(rf"^{re.escape(p)} PROC\b.*?^{re.escape(p)} ENDP\b", txt, re.M | re.S)
-            if not m:
-                return b""
-            parts.append(m.group(0))
-        return "\n".join(parts).encode("utf-8")
+            if m:
+                masm_parts.append(m.group(0))
+                continue
+            t = re.search(rf"^{re.escape(p)}:\s*\n", txt, re.M)
+            if t:
+                tail = txt[t.end():]
+                stop = re.search(r"^(?:section\b|[A-Za-z_][A-Za-z0-9_.]*:|\s*$)", tail, re.M)
+                body = tail[:stop.start()] if stop else tail
+                tatum_parts.append(f"{p}:\n" + body.rstrip("\n"))
+                continue
+            return b""
+        return ("\n".join(masm_parts) if masm_parts else "\n".join(tatum_parts)).encode("utf-8")
 
     base_hashes = {
-        False: {  # C11 (user PROC..ENDP blocks only)
-            "hw": "BC681A28A839358D5089C90B193E5606A2631D3F68BFB45CEB67CBA587FF5740",
-            "multi": "F1F6CB946B90DEFB763F30B9094F21A5BC7BBB84326624A03A738A46D50DCC98",
+        False: {  # C11 (user function blocks only; MASM on Windows, Tatum on POSIX)
+            "hw": "BC681A28A839358D5089C90B193E5606A2631D3F68BFB45CEB67CBA587FF5740"
+                  if host_os == "windows" else "7D9E9CBE25A2198D6E66709436893C85EACA5F118FC1D52DF78FCFE66531DFAC",
+            "multi": "F1F6CB946B90DEFB763F30B9094F21A5BC7BBB84326624A03A738A46D50DCC98"
+                     if host_os == "windows" else "A9423FA6FEDE384C04CDAA5DDA788597E9D5D1DF851C27AAC37EA3CDDC2C8567",
         },
-        True: {  # L2 (full file)
-            "hw": "450D7BE8F582DCAC520B0C15FB2EA90A39C5DDDFED35D5930395648C5ACA7EA6",
-            "multi": "5B4BDF16B47629489CE3BD0182B86E2296C03C8BF7E2A3D28A74584A992781E7",
+        True: {  # L2 (full file; Windows MASM vs POSIX Tatum)
+            "hw": "450D7BE8F582DCAC520B0C15FB2EA90A39C5DDDFED35D5930395648C5ACA7EA6"
+                  if host_os == "windows" else "A5D3B2FFDE297C7B26A4756C117CDC98EA685B33EAA59FE414CAE68A0D93DC64",
+            "multi": "5B4BDF16B47629489CE3BD0182B86E2296C03C8BF7E2A3D28A74584A992781E7"
+                     if host_os == "windows" else "EED4AC87A696674014B97B2039C5BD59E6D3CA88F2F1740043D575E84ACCC9A3",
         },
     }
     user_procs = {
         "hw": ("main",),
-        "multi": ("matum_fn_noncfg_multi_helper__triple", "main"),
+        # Windows MASM 带 `matum_fn_` 前缀；POSIX Tatum 直接用模块限定名。
+        "multi": (("matum_fn_noncfg_multi_helper__triple", "main")
+                  if host_os == "windows" else ("noncfg_multi_helper__triple", "main")),
     }
     for tag, cmd_args, exp in (
         ("hw", [str(SUITE_DIR.parent / "basics" / "HelloWorld.mtm")], base_hashes[is_l2]["hw"]),

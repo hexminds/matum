@@ -323,10 +323,51 @@ unsafe function cmd_append_arg(cmd: pointer(byte), pos: i32, cap: i32, arg: poin
     return p;
 }
 
+// POSIX 经 /bin/sh -c 启动命令时，显式路径缺失仍会得到 shell 退出码 127；
+// 与 Windows CreateProcessA 的路径缺失语义对齐，先判首 token 显式路径存在性，
+// 缺失返回 -1，使 print_git_err 报 "git is not available"（TC-0200 / BUG-083 同构）。
+unsafe function pf_cmd_first_exe_missing(cmdline: pointer(byte)): i32 {
+    let tok: char[1024];
+    let p: i32 = 0;
+    let i: i32 = 0;
+    let quoted: i32 = 0;
+    if (cast(i32, dereference(cmdline)) == 34) { quoted = 1; i = 1; }
+    while (1) {
+        let c: i32 = cast(i32, dereference(cmdline + i));
+        if (c == 0 || c == 32 || c == 9) { break; }
+        if (quoted == 1 && c == 34) {
+            if (cast(i32, dereference(cmdline + i + 1)) == 34) {
+                if (p + 1 >= 1024) { return 0; }
+                tok[p] = cast(byte, 34);
+                p = p + 1;
+                i = i + 2;
+                continue;
+            }
+            break;
+        }
+        if (p + 1 >= 1024) { return 0; }
+        tok[p] = cast(byte, c);
+        p = p + 1;
+        i = i + 1;
+    }
+    tok[p] = cast(byte, 0);
+    if (p == 0) { return 0; }
+    let has_sep: i32 = 0;
+    let k: i32 = 0;
+    while (k < p) {
+        if (tok[k] == cast(byte, 47) || tok[k] == cast(byte, 92)) { has_sep = 1; break; }
+        k = k + 1;
+    }
+    if (has_sep == 0) { return 0; }
+    if (pf_path_kind(address(tok[0])) == 0) { return 1; }
+    return 0;
+}
+
 unsafe function pf_run_capture(cwd: pointer(byte), cmdline: pointer(byte), out: pointer(byte), outcap: i32, timeout_ms: i32): i32 {
     let _ = timeout_ms;
     if (outcap <= 0) { return -1; }
     dereference(out) = cast(byte, 0);
+    if (pf_cmd_first_exe_missing(cmdline) == 1) { return -1; }
 
     let fds: i64[2];
     fds[0] = 0;

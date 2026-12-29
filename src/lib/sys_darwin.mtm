@@ -123,7 +123,10 @@ unsafe function __sys_path_kind(path: pointer(byte)): i64 {
         if (e == 2 || e == 20) { return 0; }
         return __d_err(e);
     }
-    let mode: u32 = cast(u32, dereference(cast(pointer(u16), address(st[0]) + 4)));
+    // libSystem 裸 `_lstat` 使用 legacy 32-bit ino_t 布局：
+    // st_dev@0(4), st_ino@4(4), st_mode@8(2), st_nlink@10(2), st_uid@12(4)。
+    // 64-bit ino_t 变体（SDK 的 `lstat` 宏 → `_lstat$INODE64`）才把 st_mode 放在 @4。
+    let mode: u32 = cast(u32, dereference(cast(pointer(u16), address(st[0]) + 8)));
     let fmt: u32 = mode & cast(u32, 0xF000);
     if (fmt == cast(u32, 0xA000)) { return 3; } // S_IFLNK
     if (fmt == cast(u32, 0x4000)) { return 2; } // S_IFDIR
@@ -410,7 +413,9 @@ function __sys_close_process(proc: i64): i64 {
     return 0;
 }
 
-// Darwin 目录枚举（64-bit inode struct dirent: d_type@20, d_name@21）
+// Darwin 目录枚举：libSystem 裸 `_readdir` 返回 legacy 32-bit ino_t 布局
+// （d_ino@0(4), d_reclen@4(2), d_type@6(1), d_namlen@7(1), d_name@8）；
+// 64-bit ino_t 变体（`_readdir$INODE64`）才是 d_type@20 / d_name@21。
 unsafe function __sys_dir_open(path: pointer(byte)): i64 {
     let dp: usize = _opendir(path);
     if (dp == 0) { return __d_err(__d_errno()); }
@@ -424,8 +429,8 @@ unsafe function __sys_dir_next(handle: i64, name_buf: pointer(byte), name_cap: i
         let ent_u: usize = _readdir(dp);
         if (ent_u == 0) { return 0; }
         let ent: pointer(byte) = cast(pointer(byte), ent_u);
-        let dtype: i32 = cast(i32, dereference(ent + 20));
-        let dname: pointer(byte) = ent + 21;
+        let dtype: i32 = cast(i32, dereference(ent + 6));
+        let dname: pointer(byte) = ent + 8;
         let c0: i32 = cast(i32, dereference(dname));
         let c1: i32 = cast(i32, dereference(dname + 1));
         if (c0 == 46 && c1 == 0) { continue; }

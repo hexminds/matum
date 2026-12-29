@@ -675,7 +675,7 @@ export unsafe function file_copy_cstr(src: pointer(byte), dst: pointer(byte)): i
     if (src == null || dst == null) { return -6; }
     let rfd: i64 = __sys_file_open(src, to_number(SysOpenMode::READ));
     if (rfd < 0) { return rfd; }
-    let wfd: i64 = __sys_file_open(dst, to_number(SysOpenMode::WRITE_TRUNCATE));
+    let wfd: i64 = __sys_file_open(dst, to_number(SysOpenMode::WRITE_CREATE));
     if (wfd < 0) {
         let _ = __sys_file_close(rfd);
         return wfd;
@@ -720,21 +720,17 @@ export unsafe function spawn_cmdline_cstr(cmd: pointer(byte), cwd: pointer(byte)
     return spawn_argv(address(prog[0]), argv_ptr, argc, cwd, std_in, std_out, std_err, out_proc);
 }
 
+// TC-0215 / docs/06-low-level-design.md §8：旧面经 spawn_shell 执行
+// （POSIX /bin/sh -c，Windows cmd.exe /d /s /c），保留原退出码与 -1 约定。
 export unsafe function sys_exec_ptr(cmd_ptr: pointer(byte)): i32 {
     if (cmd_ptr == null) { return -1; }
-    let prog: char[4096];
-    let argv_buf: char[32768];
-    let argc: i32 = __cmdline_split(cmd_ptr, address(prog[0]), 4096, address(argv_buf[0]), 32768);
-    if (argc < 1) { return -1; }
     let proc: i64 = 0;
-    let argv_ptr: pointer(byte) = null;
-    if (argc > 1) { argv_ptr = address(argv_buf[0]); }
-    let se: SysError = spawn_argv(address(prog[0]), argv_ptr, argc, null, IO_INHERIT, IO_INHERIT, IO_INHERIT, address(proc));
-    if (se != SysError::OK) { return -1; }
+    let se: i64 = __sys_spawn_shell(cmd_ptr, null, IO_INHERIT, IO_INHERIT, IO_INHERIT, address(proc));
+    if (se < 0) { return -1; }
     let code: i32 = -1;
-    let we: SysError = wait_process(proc, address(code));
-    let _ = close_process(proc);
-    if (we != SysError::OK) { return -1; }
+    let we: i64 = __sys_wait(proc, address(code));
+    let _ = __sys_close_process(proc);
+    if (we < 0) { return -1; }
     return code;
 }
 
@@ -762,7 +758,7 @@ export unsafe function sys_file_open_read(path: pointer(byte)): int {
 
 // 打开/创建文件（截断写入），失败 -1。
 export unsafe function sys_file_open_write(path: pointer(byte)): int {
-    let raw: i64 = __sys_file_open(path, to_number(SysOpenMode::WRITE_TRUNCATE));
+    let raw: i64 = __sys_file_open(path, to_number(SysOpenMode::WRITE_CREATE));
     if (raw < 0) { return -1; }
     return cast(int, raw);
 }

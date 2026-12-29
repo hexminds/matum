@@ -1713,6 +1713,19 @@
 - **状态**：`Fixed`（2026-12-29，TC-0229：C11 侧 `noncfg_baseline_hw` / `noncfg_baseline_multi` 改为只对用户 `PROC..ENDP` 块计算精确 SHA-256，与隐式加载的 `sys_win.mtm` 彻底解耦；L2 侧整文件 SHA-256 保持不变）
 - **关联**：`TC-0223`、`TC-0214`、`TC-0229`、`tests/cfg/test.py`
 
+### BUG-114 macOS 宿主 `std.sys` Darwin 布局错位、旧面无 `O_CREAT`、`sys_exec_ptr` 与 L2 git 缺失诊断偏离
+
+- **发现时间**：2026-12-29T18:30:00+08:00
+- **位置**：`src/lib/sys_darwin.mtm`（`__sys_path_kind` / `__sys_dir_next`）、`src/lib/sys.mtm`（`file_copy_cstr` / `sys_file_open_write` / `sys_exec_ptr`）、`compiler/src/pkg_fetch.mtm`（`pf_run_capture`）、`tests/cfg/test.py`（`extract_user_procs` / `base_hashes`）
+- **现象**：macOS 11.7.11 宿主重建后全量基线 **798/858**（4 套件 60 FAIL）：`std_sys` 12/16、`compiler_pkg` 22/31、`sys_exec` 0/1、`cfg` 44/46；L2 全量另有 `git/matum_git_missing` 失败（`git command failed` 而非 `git is not available`）。
+- **判定**：**代码缺陷 + 测试平台化缺口**。
+  1. clang SDK 的 64-bit ino_t 布局为 `st_mode@4`、`d_type@20`、`d_name@21`（链接 `_lstat$INODE64`/`_readdir$INODE64`），但 Matum 裸 `_lstat`/`_readdir` 实际走 legacy 32-bit ino_t 布局（`st_mode@8`、`d_type@6`、`d_name@8`）；本机探针与 clang `offsetof` 双证。
+  2. `sys_file_open_write` 与 `file_copy_cstr` 用 `WRITE_TRUNCATE`，Darwin/Linux 无 `O_CREAT`，与 Windows `CREATE_ALWAYS` 不等价，连带 `compiler/src/main.mtm` 的 `write_all_file` 写 `-S` 失败。
+  3. `sys_exec_ptr` 实现走 `spawn_argv`，偏离 TC-0215 与 `docs/06-low-level-design.md` §8 的 `spawn_shell` 契约，POSIX 上 `sys_exec("exit 0")` 返回 127。
+  4. `tests/cfg/test.py` 的 `extract_user_procs` 与基线哈希只覆盖 Windows MASM，macOS Tatum 形态报 `MISSING_PROC`；L2 `pf_run_capture` 经 `/bin/sh -c` 时显式路径缺失仍返回 shell 127。
+- **状态**：`Fixed`（2026-12-29，TC-0231：按 legacy ABI 偏移、调用点 `WRITE_CREATE`、`sys_exec_ptr` 回归 `__sys_spawn_shell`、`pf_cmd_first_exe_missing` 入口检查、`tests/cfg/test.py` 增补 Tatum 分支与平台基线；`python3 tools/verify.py --bootstrap` → **VERIFY OK**，C11 858/858、L2 固定点 `146F3F3E…`、L2 682/682）
+- **关联**：`TC-0231`、`TC-0215`、`TC-0229`、`ADR-0055`、`tests/std_sys/test.py`、`tests/cfg/test.py`、`tests/git/test.py`
+
 ---
 
 ## 汇总
@@ -1720,6 +1733,6 @@
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102、BUG-106 |
-| `Fixed` | BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Fixed` | BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
