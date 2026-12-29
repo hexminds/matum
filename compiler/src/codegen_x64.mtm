@@ -7070,6 +7070,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             let ok_lv: i32 = 0;
             let opnp: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
             if (opnp != null && opnp.kind == ast::AST_INDEX()) { ok_lv = 1; }
+            if (opnp != null && opnp.kind == ast::AST_FIELD()) { ok_lv = 1; }
             if (opnp != null && opnp.kind == ast::AST_IDENT()) {
                 let ali2: i32 = find_local_idx(cg, opnp.text_off, opnp.text_len);
                 let agi2: i32 = find_global_idx(cg, opnp.text_off, opnp.text_len);

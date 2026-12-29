@@ -1,0 +1,11 @@
+function id_ref(r: ref(i32)): ref(i32) {
+    return r;
+}
+
+function main(): int {
+    let x: i32 = 7;
+    let p: ref(i32) = id_ref(borrow(x));
+    x = 20;
+    print(dereference(p));
+    return 0;
+}

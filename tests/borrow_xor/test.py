@@ -97,6 +97,61 @@ TEST_CASES = [
         "Type": "compile_error",
         "ExpectErrors": "cannot assign to 'x' while it is borrowed",
     },
+    # M3b-2: disjoint fields, linear freeze, call aliasing, R1
+    {
+        "Name": "borrow_xor/ok_disjoint_fields",
+        "File": "tests/borrow_xor/ok_disjoint_fields.mtm",
+        "Type": "run",
+        "ExpectOutput": "10\n20",
+    },
+    {
+        "Name": "borrow_xor/ok_r1_id_ref_non_conflict",
+        "File": "tests/borrow_xor/ok_r1_id_ref_non_conflict.mtm",
+        "Type": "run",
+        "ExpectOutput": "7\n20",
+    },
+    {
+        "Name": "borrow_xor/err_overlap_struct_and_field",
+        "File": "tests/borrow_xor/err_overlap_struct_and_field.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "cannot mutably borrow 's' while it is already borrowed",
+    },
+    {
+        "Name": "borrow_xor/err_overlap_array_index",
+        "File": "tests/borrow_xor/err_overlap_array_index.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "cannot mutably borrow 'a' while it is already borrowed",
+    },
+    {
+        "Name": "borrow_xor/err_consume_linear_while_borrowed",
+        "File": "tests/borrow_xor/err_consume_linear_while_borrowed.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "cannot consume linear variable 'h' while it is borrowed",
+    },
+    {
+        "Name": "borrow_xor/err_call_arg_alias_mut_shared",
+        "File": "tests/borrow_xor/err_call_arg_alias_mut_shared.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "cannot immutably borrow 'x' while it is mutably borrowed",
+    },
+    {
+        "Name": "borrow_xor/err_call_arg_alias_mut_mut",
+        "File": "tests/borrow_xor/err_call_arg_alias_mut_mut.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "cannot mutably borrow 's' while it is already borrowed",
+    },
+    {
+        "Name": "borrow_xor/err_r1_no_ref_param",
+        "File": "tests/borrow_xor/err_r1_no_ref_param.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "cannot return reference without an input reference parameter",
+    },
+    {
+        "Name": "borrow_xor/err_r1_call_uaf_mutate",
+        "File": "tests/borrow_xor/err_r1_call_uaf_mutate.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "cannot assign to 'x' while it is borrowed",
+    },
 ]
 
 if __name__ == "__main__":

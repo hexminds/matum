@@ -1,0 +1,17 @@
+struct Pair {
+    a: i32;
+    b: i32;
+}
+
+function main(): int {
+    let s: Pair;
+    s.a = 1;
+    s.b = 2;
+    let ma: mut ref(i32) = borrow_mut(s.a);
+    let mb: mut ref(i32) = borrow_mut(s.b);
+    dereference(ma) = 10;
+    dereference(mb) = 20;
+    print(s.a);
+    print(s.b);
+    return 0;
+}

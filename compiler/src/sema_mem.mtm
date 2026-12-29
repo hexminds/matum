@@ -1396,7 +1396,7 @@ public unsafe function check_g2_globals(sc: pointer(SemaCtx), fn_idx: i32): void
     g2_check_stmt(sc, address(gc), fp.a);
 }
 
-/* ---- ADR-0060 M3b-1: 函数内精简版 Polonius CFG/loan 数据流与基础 XOR 独占检查 ----
+/* ---- ADR-0060 M3b-1 / M3b-2: 函数内精简版 Polonius CFG/loan 数据流、XOR 独占、字段拆分、R1 与 linear 冻结 ----
  * 与 C11 src/ir/irgen.c 的 check_borrow_xor 逐行同构。 */
 
 unsafe function bx_ev_none(): i32 { return 0; }
@@ -1408,23 +1408,33 @@ unsafe function bx_ev_use_origin(): i32 { return 5; }
 unsafe function bx_ev_read_place(): i32 { return 6; }
 unsafe function bx_ev_write_place(): i32 { return 7; }
 unsafe function bx_ev_return_origin(): i32 { return 8; }
+unsafe function bx_ev_consume_linear(): i32 { return 9; }
+unsafe function bx_ev_add_loan(): i32 { return 10; }
+unsafe function bx_ev_add_subset(): i32 { return 11; }
 
 unsafe function bx_res_none(): i32 { return 0; }
 unsafe function bx_res_loan(): i32 { return 1; }
 unsafe function bx_res_origin(): i32 { return 2; }
+unsafe function bx_res_call_deps(): i32 { return 3; }
 
 unsafe function bx_words(): i32 { return 4; }
 unsafe function bx_bits_per_word(): i32 { return 30; }
 unsafe function bx_max_origins(): i32 { return 120; }
 unsafe function bx_max_places(): i32 { return 128; }
+unsafe function bx_max_field_depth(): i32 { return 4; }
 unsafe function bx_max_loans(): i32 { return 128; }
 unsafe function bx_max_points(): i32 { return 512; }
 unsafe function bx_max_edges(): i32 { return 1024; }
 unsafe function bx_max_scopes(): i32 { return 256; }
+unsafe function bx_max_call_deps(): i32 { return 8; }
+unsafe function bx_max_call_args(): i32 { return 16; }
 
 struct BxCtx {
     pl_offs: pointer(i32);
     pl_lens: pointer(i32);
+    pl_depth: pointer(i32);
+    pl_foffs: pointer(i32);
+    pl_flens: pointer(i32);
     pl_count: i32;
 
     sc_offs: pointer(i32);
@@ -1432,6 +1442,7 @@ struct BxCtx {
     sc_oids: pointer(i32);
     sc_count: i32;
     origin_count: i32;
+    orig_is_linear: pointer(i32);
 
     ln_place: pointer(i32);
     ln_mut: pointer(i32);
@@ -1455,6 +1466,10 @@ struct BxCtx {
     in_hold: pointer(i32);
     out_hold: pointer(i32);
     reported: pointer(i32);
+
+    call_dep_kinds: pointer(i32);
+    call_dep_ids: pointer(i32);
+    call_dep_count: i32;
 
     exit_pt: i32;
     break_pt: i32;
@@ -1578,12 +1593,71 @@ unsafe function bx_w_store_to_pt(dst: pointer(i32), pt: i32, src: pointer(i32)):
     return changed;
 }
 
-unsafe function bx_intern_place(sc: pointer(SemaCtx), bx: pointer(BxCtx), off: i32, len: i32): i32 {
-    if (off < 0 || len <= 0) { return -1; }
+unsafe function bx_places_overlap(sc: pointer(SemaCtx), bx: pointer(BxCtx), pid_a: i32, pid_b: i32): i32 {
+    if (pid_a < 0 || pid_b < 0 || pid_a >= bx.pl_count || pid_b >= bx.pl_count) { return 0; }
+    if (sm_span_eq(sc.src, dereference(bx.pl_offs + pid_a), dereference(bx.pl_lens + pid_a),
+                   dereference(bx.pl_offs + pid_b), dereference(bx.pl_lens + pid_b)) == 0) {
+        return 0;
+    }
+    let da: i32 = dereference(bx.pl_depth + pid_a);
+    let db: i32 = dereference(bx.pl_depth + pid_b);
+    let m: i32 = da;
+    if (db < m) { m = db; }
+    let ba: i32 = pid_a * bx_max_field_depth();
+    let bb: i32 = pid_b * bx_max_field_depth();
+    let i: i32 = 0;
+    while (i < m) {
+        if (sm_span_eq(sc.src, dereference(bx.pl_foffs + (ba + i)), dereference(bx.pl_flens + (ba + i)),
+                       dereference(bx.pl_foffs + (bb + i)), dereference(bx.pl_flens + (bb + i))) == 0) {
+            return 0;
+        }
+        i = i + 1;
+    }
+    return 1;
+}
+
+unsafe function bx_report_place_msg(sc: pointer(SemaCtx), bx: pointer(BxCtx),
+                                    line: i32, col: i32, prefix: pointer(byte),
+                                    pid: i32, suffix: pointer(byte)): void {
+    let buf: byte[256];
+    let mb: MsgBuf;
+    mb.data = address(buf[0]);
+    mb.len = 0;
+    mb.cap = 255;
+    mb_str(address(mb), prefix);
+    mb_span(address(mb), sc.src, dereference(bx.pl_offs + pid), dereference(bx.pl_lens + pid));
+    let d: i32 = dereference(bx.pl_depth + pid);
+    let b: i32 = pid * bx_max_field_depth();
+    let i: i32 = 0;
+    while (i < d) {
+        mb_str(address(mb), ".");
+        mb_span(address(mb), sc.src, dereference(bx.pl_foffs + (b + i)), dereference(bx.pl_flens + (b + i)));
+        i = i + 1;
+    }
+    mb_str(address(mb), suffix);
+    diag::diag_error_raw(line, col, mb.data, mb.len);
+}
+
+unsafe function bx_intern_place_ex(sc: pointer(SemaCtx), bx: pointer(BxCtx),
+                                   roff: i32, rlen: i32, depth: i32,
+                                   foffs: pointer(i32), flens: pointer(i32)): i32 {
+    if (roff < 0 || rlen <= 0) { return -1; }
     let i: i32 = 0;
     while (i < bx.pl_count) {
-        if (sm_span_eq(sc.src, dereference(bx.pl_offs + i), dereference(bx.pl_lens + i), off, len) != 0) {
-            return i;
+        if (dereference(bx.pl_depth + i) == depth &&
+            sm_span_eq(sc.src, dereference(bx.pl_offs + i), dereference(bx.pl_lens + i), roff, rlen) != 0) {
+            let eq: i32 = 1;
+            let bi: i32 = i * bx_max_field_depth();
+            let k: i32 = 0;
+            while (k < depth) {
+                if (sm_span_eq(sc.src, dereference(bx.pl_foffs + (bi + k)), dereference(bx.pl_flens + (bi + k)),
+                               dereference(foffs + k), dereference(flens + k)) == 0) {
+                    eq = 0;
+                    break;
+                }
+                k = k + 1;
+            }
+            if (eq != 0) { return i; }
         }
         i = i + 1;
     }
@@ -1593,9 +1667,68 @@ unsafe function bx_intern_place(sc: pointer(SemaCtx), bx: pointer(BxCtx), off: i
     }
     let id: i32 = bx.pl_count;
     bx.pl_count = bx.pl_count + 1;
-    dereference(bx.pl_offs + id) = off;
-    dereference(bx.pl_lens + id) = len;
+    dereference(bx.pl_offs + id) = roff;
+    dereference(bx.pl_lens + id) = rlen;
+    dereference(bx.pl_depth + id) = depth;
+    let bid: i32 = id * bx_max_field_depth();
+    let k: i32 = 0;
+    while (k < depth) {
+        dereference(bx.pl_foffs + (bid + k)) = dereference(foffs + k);
+        dereference(bx.pl_flens + (bid + k)) = dereference(flens + k);
+        k = k + 1;
+    }
     return id;
+}
+
+unsafe function bx_intern_place(sc: pointer(SemaCtx), bx: pointer(BxCtx), off: i32, len: i32): i32 {
+    let dummy: i32[1];
+    return bx_intern_place_ex(sc, bx, off, len, 0, address(dummy[0]), address(dummy[0]));
+}
+
+unsafe function bx_extract_and_intern_place(sc: pointer(SemaCtx), bx: pointer(BxCtx), idx: i32): i32 {
+    let rev_off: i32[32];
+    let rev_len: i32[32];
+    let rlen: i32 = 0;
+    let roff: i32 = -1;
+    let r_len: i32 = 0;
+    let cur: i32 = idx;
+    while (cur >= 0) {
+        let np: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur);
+        if (np == null) { return -1; }
+        if (np.kind == ast::AST_IDENT()) {
+            roff = np.text_off;
+            r_len = np.text_len;
+            break;
+        }
+        if (np.kind == ast::AST_INDEX()) {
+            /* 数组下标借用保守折叠至数组根路径 */
+            rlen = 0;
+            cur = np.a;
+        } elseif (np.kind == ast::AST_FIELD()) {
+            if (np.tok_idx >= 0 && rlen < 32) {
+                dereference(address(rev_off[0]) + rlen) = sm_tok_off(sc, np.tok_idx);
+                dereference(address(rev_len[0]) + rlen) = sm_tok_len(sc, np.tok_idx);
+                rlen = rlen + 1;
+            }
+            cur = np.a;
+        } elseif (np.kind == ast::AST_CAST()) {
+            cur = np.a;
+        } else {
+            return -1;
+        }
+    }
+    if (roff < 0 || r_len <= 0) { return -1; }
+    let foffs: i32[4];
+    let flens: i32[4];
+    let d: i32 = 0;
+    let i: i32 = rlen - 1;
+    while (i >= 0 && d < bx_max_field_depth()) {
+        dereference(address(foffs[0]) + d) = dereference(address(rev_off[0]) + i);
+        dereference(address(flens[0]) + d) = dereference(address(rev_len[0]) + i);
+        d = d + 1;
+        i = i - 1;
+    }
+    return bx_intern_place_ex(sc, bx, roff, r_len, d, address(foffs[0]), address(flens[0]));
 }
 
 unsafe function bx_find_origin(sc: pointer(SemaCtx), bx: pointer(BxCtx), off: i32, len: i32): i32 {
@@ -1610,7 +1743,7 @@ unsafe function bx_find_origin(sc: pointer(SemaCtx), bx: pointer(BxCtx), off: i3
     return -1;
 }
 
-unsafe function bx_new_origin(bx: pointer(BxCtx), off: i32, len: i32): i32 {
+unsafe function bx_new_origin(bx: pointer(BxCtx), off: i32, len: i32, is_linear: i32): i32 {
     if (off < 0 || len <= 0) { return -1; }
     if (bx.origin_count >= bx_max_origins() || bx.sc_count >= bx_max_scopes()) {
         bx.overflow = 1;
@@ -1618,6 +1751,7 @@ unsafe function bx_new_origin(bx: pointer(BxCtx), off: i32, len: i32): i32 {
     }
     let oid: i32 = bx.origin_count;
     bx.origin_count = bx.origin_count + 1;
+    dereference(bx.orig_is_linear + oid) = is_linear;
     dereference(bx.sc_offs + bx.sc_count) = off;
     dereference(bx.sc_lens + bx.sc_count) = len;
     dereference(bx.sc_oids + bx.sc_count) = oid;
@@ -1739,6 +1873,93 @@ unsafe function bx_expr_has_borrow(sc: pointer(SemaCtx), idx: i32): i32 {
     return 0;
 }
 
+unsafe function bx_bind_res_to_origin(bx: pointer(BxCtx), cur_p: pointer(i32), oid: i32,
+                                      rk: i32, rid: i32, node_idx: i32): void {
+    if (oid < 0) { return; }
+    if (rk == bx_res_loan()) {
+        let p: i32 = bx_emit(bx, dereference(cur_p), bx_ev_assign_loan(), oid, rid, node_idx);
+        dereference(cur_p) = p;
+        dereference(bx.ln_ipt + rid) = p;
+    } elseif (rk == bx_res_origin()) {
+        dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_subset(), oid, rid, node_idx);
+    } elseif (rk == bx_res_call_deps()) {
+        if (bx.call_dep_count == 1) {
+            let dk: i32 = dereference(bx.call_dep_kinds + 0);
+            let did: i32 = dereference(bx.call_dep_ids + 0);
+            if (dk == bx_res_loan()) {
+                let p: i32 = bx_emit(bx, dereference(cur_p), bx_ev_assign_loan(), oid, did, node_idx);
+                dereference(cur_p) = p;
+                dereference(bx.ln_ipt + did) = p;
+            } else {
+                dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_subset(), oid, did, node_idx);
+            }
+        } elseif (bx.call_dep_count > 1) {
+            dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_kill_origin(), oid, 0, node_idx);
+            let i: i32 = 0;
+            while (i < bx.call_dep_count) {
+                let dk: i32 = dereference(bx.call_dep_kinds + i);
+                let did: i32 = dereference(bx.call_dep_ids + i);
+                if (dk == bx_res_loan()) {
+                    let p: i32 = bx_emit(bx, dereference(cur_p), bx_ev_add_loan(), oid, did, node_idx);
+                    dereference(cur_p) = p;
+                    dereference(bx.ln_ipt + did) = p;
+                } else {
+                    dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_add_subset(), oid, did, node_idx);
+                }
+                i = i + 1;
+            }
+        } else {
+            dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_kill_origin(), oid, 0, node_idx);
+        }
+    } else {
+        dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_kill_origin(), oid, 0, node_idx);
+    }
+}
+
+unsafe function bx_maybe_consume_linear(sc: pointer(SemaCtx), bx: pointer(BxCtx), cur_p: pointer(i32),
+                                        rk: i32, rid: i32, node_idx: i32): void {
+    if (rk != bx_res_origin() || rid < 0 || rid >= bx.origin_count) { return; }
+    if (dereference(bx.orig_is_linear + rid) == 0 || node_idx < 0) { return; }
+    let np: pointer(ast::AstNode) = ast::ast_get(sc.pool, node_idx);
+    if (np != null && np.kind == ast::AST_IDENT()) {
+        let pid: i32 = bx_intern_place(sc, bx, np.text_off, np.text_len);
+        if (pid >= 0) {
+            dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_consume_linear(), pid, 0, node_idx);
+        }
+    }
+}
+
+unsafe function bx_check_call_aliasing(sc: pointer(SemaCtx), bx: pointer(BxCtx),
+                                       pids: pointer(i32), muts: pointer(i32),
+                                       nodes: pointer(i32), count: i32): void {
+    let i: i32 = 0;
+    while (i < count) {
+        let j: i32 = i + 1;
+        while (j < count) {
+            if (bx_places_overlap(sc, bx, dereference(pids + i), dereference(pids + j)) != 0) {
+                let mi: i32 = dereference(muts + i);
+                let mj: i32 = dereference(muts + j);
+                if (mi != 0 || mj != 0) {
+                    let np: pointer(ast::AstNode) = ast::ast_get(sc.pool, dereference(nodes + j));
+                    if (np != null) {
+                        if (mj != 0) {
+                            bx_report_place_msg(sc, bx, np.line, np.col,
+                                                "cannot mutably borrow '", dereference(pids + i),
+                                                "' while it is already borrowed");
+                        } else {
+                            bx_report_place_msg(sc, bx, np.line, np.col,
+                                                "cannot immutably borrow '", dereference(pids + i),
+                                                "' while it is mutably borrowed");
+                        }
+                    }
+                }
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+}
+
 unsafe function bx_build_expr(sc: pointer(SemaCtx), bx: pointer(BxCtx), cur_p: pointer(i32), idx: i32): void {
     bx.res_kind = bx_res_none();
     bx.res_id = -1;
@@ -1759,13 +1980,9 @@ unsafe function bx_build_expr(sc: pointer(SemaCtx), bx: pointer(BxCtx), cur_p: p
     }
     if (np.kind == ast::AST_INDEX()) {
         bx_build_expr(sc, bx, cur_p, np.b);
-        let r_idx: i32 = bx_root_place_ident(sc, np.a);
-        if (r_idx >= 0) {
-            let rp: pointer(ast::AstNode) = ast::ast_get(sc.pool, r_idx);
-            let pid: i32 = bx_intern_place(sc, bx, rp.text_off, rp.text_len);
-            if (pid >= 0) {
-                dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_read_place(), pid, 0, idx);
-            }
+        let pid: i32 = bx_extract_and_intern_place(sc, bx, np.a);
+        if (pid >= 0) {
+            dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_read_place(), pid, 0, idx);
         } else {
             bx_build_expr(sc, bx, cur_p, np.a);
             if (bx.res_kind == bx_res_origin()) {
@@ -1777,12 +1994,12 @@ unsafe function bx_build_expr(sc: pointer(SemaCtx), bx: pointer(BxCtx), cur_p: p
         return;
     }
     if (np.kind == ast::AST_FIELD()) {
-        let r_idx: i32 = bx_root_place_ident(sc, np.a);
-        if (r_idx >= 0) {
-            let rp: pointer(ast::AstNode) = ast::ast_get(sc.pool, r_idx);
-            let pid: i32 = bx_intern_place(sc, bx, rp.text_off, rp.text_len);
-            if (pid >= 0) {
-                dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_read_place(), pid, 0, idx);
+        let pid: i32 = bx_extract_and_intern_place(sc, bx, idx);
+        if (pid >= 0) {
+            dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_read_place(), pid, 0, idx);
+            let oid: i32 = bx_find_origin(sc, bx, dereference(bx.pl_offs + pid), dereference(bx.pl_lens + pid));
+            if (oid >= 0) {
+                dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_use_origin(), oid, 0, idx);
             }
         } else {
             bx_build_expr(sc, bx, cur_p, np.a);
@@ -1809,20 +2026,16 @@ unsafe function bx_build_expr(sc: pointer(SemaCtx), bx: pointer(BxCtx), cur_p: p
                         bx_build_expr(sc, bx, cur_p, tp.b);
                     }
                 }
-                let r_idx: i32 = bx_root_place_ident(sc, np.a);
-                if (r_idx >= 0) {
-                    let rp: pointer(ast::AstNode) = ast::ast_get(sc.pool, r_idx);
-                    let pid: i32 = bx_intern_place(sc, bx, rp.text_off, rp.text_len);
-                    if (pid >= 0) {
-                        let p: i32 = bx_new_point(bx, bx_ev_issue(), pid, is_mut, idx);
-                        bx_add_edge(bx, dereference(cur_p), p);
-                        dereference(cur_p) = p;
-                        let lid: i32 = bx_new_loan(bx, pid, is_mut, p, idx);
-                        if (lid >= 0) {
-                            bx.res_kind = bx_res_loan();
-                            bx.res_id = lid;
-                            return;
-                        }
+                let pid: i32 = bx_extract_and_intern_place(sc, bx, np.a);
+                if (pid >= 0) {
+                    let p: i32 = bx_new_point(bx, bx_ev_issue(), pid, is_mut, idx);
+                    bx_add_edge(bx, dereference(cur_p), p);
+                    dereference(cur_p) = p;
+                    let lid: i32 = bx_new_loan(bx, pid, is_mut, p, idx);
+                    if (lid >= 0) {
+                        bx.res_kind = bx_res_loan();
+                        bx.res_id = lid;
+                        return;
                     }
                 }
                 bx.res_kind = bx_res_none();
@@ -1870,23 +2083,75 @@ unsafe function bx_build_expr(sc: pointer(SemaCtx), bx: pointer(BxCtx), cur_p: p
         return;
     }
     if (np.kind == ast::AST_CALL()) {
+        let alias_pids: i32[16];
+        let alias_muts: i32[16];
+        let alias_nodes: i32[16];
+        let alias_cnt: i32 = 0;
+
+        let dep_kinds: i32[8];
+        let dep_ids: i32[8];
+        let dep_cnt: i32 = 0;
+
         if (np.a >= 0) {
             let cp: pointer(ast::AstNode) = ast::ast_get(sc.pool, np.a);
             if (cp != null && cp.kind == ast::AST_FIELD()) {
                 bx_build_expr(sc, bx, cur_p, cp.a);
-                if (bx.res_kind == bx_res_origin()) {
-                    dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_use_origin(), bx.res_id, 0, cp.a);
+                let rk: i32 = bx.res_kind;
+                let rid: i32 = bx.res_id;
+                if (rk == bx_res_loan() && alias_cnt < bx_max_call_args()) {
+                    dereference(address(alias_pids[0]) + alias_cnt) = dereference(bx.ln_place + rid);
+                    dereference(address(alias_muts[0]) + alias_cnt) = dereference(bx.ln_mut + rid);
+                    dereference(address(alias_nodes[0]) + alias_cnt) = cp.a;
+                    alias_cnt = alias_cnt + 1;
+                }
+                if ((rk == bx_res_loan() || rk == bx_res_origin()) && dep_cnt < bx_max_call_deps()) {
+                    dereference(address(dep_kinds[0]) + dep_cnt) = rk;
+                    dereference(address(dep_ids[0]) + dep_cnt) = rid;
+                    dep_cnt = dep_cnt + 1;
+                }
+                if (rk == bx_res_origin()) {
+                    dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_use_origin(), rid, 0, cp.a);
                 }
             }
         }
         let acur: i32 = np.child_head;
         while (acur >= 0) {
             bx_build_expr(sc, bx, cur_p, acur);
-            if (bx.res_kind == bx_res_origin()) {
-                dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_use_origin(), bx.res_id, 0, acur);
+            let rk: i32 = bx.res_kind;
+            let rid: i32 = bx.res_id;
+            if (rk == bx_res_loan() && alias_cnt < bx_max_call_args()) {
+                dereference(address(alias_pids[0]) + alias_cnt) = dereference(bx.ln_place + rid);
+                dereference(address(alias_muts[0]) + alias_cnt) = dereference(bx.ln_mut + rid);
+                dereference(address(alias_nodes[0]) + alias_cnt) = acur;
+                alias_cnt = alias_cnt + 1;
+            }
+            if ((rk == bx_res_loan() || rk == bx_res_origin()) && dep_cnt < bx_max_call_deps()) {
+                dereference(address(dep_kinds[0]) + dep_cnt) = rk;
+                dereference(address(dep_ids[0]) + dep_cnt) = rid;
+                dep_cnt = dep_cnt + 1;
+            }
+            if (rk == bx_res_origin()) {
+                dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_use_origin(), rid, 0, acur);
+                bx_maybe_consume_linear(sc, bx, cur_p, rk, rid, acur);
             }
             let ap: pointer(ast::AstNode) = ast::ast_get(sc.pool, acur);
             acur = ap.next;
+        }
+        if (alias_cnt >= 2) {
+            bx_check_call_aliasing(sc, bx, address(alias_pids[0]), address(alias_muts[0]),
+                                   address(alias_nodes[0]), alias_cnt);
+        }
+        if (dep_cnt > 0) {
+            bx.call_dep_count = dep_cnt;
+            let k: i32 = 0;
+            while (k < dep_cnt) {
+                dereference(bx.call_dep_kinds + k) = dereference(address(dep_kinds[0]) + k);
+                dereference(bx.call_dep_ids + k) = dereference(address(dep_ids[0]) + k);
+                k = k + 1;
+            }
+            bx.res_kind = bx_res_call_deps();
+            bx.res_id = dep_cnt;
+            return;
         }
         bx.res_kind = bx_res_none();
         bx.res_id = -1;
@@ -1917,17 +2182,15 @@ unsafe function bx_build_stmt(sc: pointer(SemaCtx), bx: pointer(BxCtx), cur_p: p
             bx_build_expr(sc, bx, cur_p, np.a);
             rk = bx.res_kind;
             rid = bx.res_id;
+            if (rk == bx_res_origin()) {
+                bx_maybe_consume_linear(sc, bx, cur_p, rk, rid, np.a);
+            }
         }
         if (np.tok_idx >= 0) {
-            let oid: i32 = bx_new_origin(bx, sm_tok_off(sc, np.tok_idx), sm_tok_len(sc, np.tok_idx));
-            if (oid >= 0) {
-                if (rk == bx_res_loan()) {
-                    let p: i32 = bx_emit(bx, dereference(cur_p), bx_ev_assign_loan(), oid, rid, idx);
-                    dereference(cur_p) = p;
-                    dereference(bx.ln_ipt + rid) = p;
-                } elseif (rk == bx_res_origin()) {
-                    dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_subset(), oid, rid, idx);
-                }
+            let is_lin: i32 = lin_node_is_linear(sc, np);
+            let oid: i32 = bx_new_origin(bx, sm_tok_off(sc, np.tok_idx), sm_tok_len(sc, np.tok_idx), is_lin);
+            if (oid >= 0 && np.a >= 0) {
+                bx_bind_res_to_origin(bx, cur_p, oid, rk, rid, idx);
             }
         }
         return;
@@ -1938,21 +2201,16 @@ unsafe function bx_build_stmt(sc: pointer(SemaCtx), bx: pointer(BxCtx), cur_p: p
             bx_build_expr(sc, bx, cur_p, np.b);
             let rk: i32 = bx.res_kind;
             let rid: i32 = bx.res_id;
+            if (rk == bx_res_origin()) {
+                bx_maybe_consume_linear(sc, bx, cur_p, rk, rid, np.b);
+            }
             let pid: i32 = bx_intern_place(sc, bx, lhs.text_off, lhs.text_len);
             if (pid >= 0) {
                 dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_write_place(), pid, 0, idx);
             }
             let oid: i32 = bx_find_origin(sc, bx, lhs.text_off, lhs.text_len);
             if (oid >= 0) {
-                if (rk == bx_res_loan()) {
-                    let p: i32 = bx_emit(bx, dereference(cur_p), bx_ev_assign_loan(), oid, rid, idx);
-                    dereference(cur_p) = p;
-                    dereference(bx.ln_ipt + rid) = p;
-                } elseif (rk == bx_res_origin()) {
-                    dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_subset(), oid, rid, idx);
-                } else {
-                    dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_kill_origin(), oid, 0, idx);
-                }
+                bx_bind_res_to_origin(bx, cur_p, oid, rk, rid, idx);
             }
             return;
         }
@@ -1961,16 +2219,20 @@ unsafe function bx_build_stmt(sc: pointer(SemaCtx), bx: pointer(BxCtx), cur_p: p
                 bx_build_expr(sc, bx, cur_p, lhs.b);
             }
             bx_build_expr(sc, bx, cur_p, np.b);
-            if (bx.res_kind == bx_res_origin()) {
-                dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_use_origin(), bx.res_id, 0, np.b);
+            let rk: i32 = bx.res_kind;
+            let rid: i32 = bx.res_id;
+            if (rk == bx_res_origin()) {
+                dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_use_origin(), rid, 0, np.b);
+                bx_maybe_consume_linear(sc, bx, cur_p, rk, rid, np.b);
             }
-            let r_idx: i32 = bx_root_place_ident(sc, lhs.a);
-            if (r_idx >= 0) {
-                let rp: pointer(ast::AstNode) = ast::ast_get(sc.pool, r_idx);
-                let pid: i32 = bx_intern_place(sc, bx, rp.text_off, rp.text_len);
-                if (pid >= 0) {
-                    dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_write_place(), pid, 0, idx);
-                }
+            let pid: i32 = -1;
+            if (lhs.kind == ast::AST_INDEX()) {
+                pid = bx_extract_and_intern_place(sc, bx, lhs.a);
+            } else {
+                pid = bx_extract_and_intern_place(sc, bx, np.a);
+            }
+            if (pid >= 0) {
+                dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_write_place(), pid, 0, idx);
             } else {
                 bx_build_expr(sc, bx, cur_p, lhs.a);
                 if (bx.res_kind == bx_res_origin()) {
@@ -1981,8 +2243,11 @@ unsafe function bx_build_stmt(sc: pointer(SemaCtx), bx: pointer(BxCtx), cur_p: p
         }
         /* dereference(target) = rhs */
         bx_build_expr(sc, bx, cur_p, np.b);
-        if (bx.res_kind == bx_res_origin()) {
-            dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_use_origin(), bx.res_id, 0, np.b);
+        let rk2: i32 = bx.res_kind;
+        let rid2: i32 = bx.res_id;
+        if (rk2 == bx_res_origin()) {
+            dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_use_origin(), rid2, 0, np.b);
+            bx_maybe_consume_linear(sc, bx, cur_p, rk2, rid2, np.b);
         }
         bx_build_expr(sc, bx, cur_p, np.a);
         if (bx.res_kind == bx_res_origin()) {
@@ -2001,6 +2266,7 @@ unsafe function bx_build_stmt(sc: pointer(SemaCtx), bx: pointer(BxCtx), cur_p: p
         if (np.a >= 0) {
             bx_build_expr(sc, bx, cur_p, np.a);
             if (bx.res_kind == bx_res_origin()) {
+                bx_maybe_consume_linear(sc, bx, cur_p, bx.res_kind, bx.res_id, np.a);
                 dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_return_origin(), bx.res_id, 0, idx);
             }
         }
@@ -2079,7 +2345,7 @@ unsafe function bx_build_stmt(sc: pointer(SemaCtx), bx: pointer(BxCtx), cur_p: p
                 while (bcur >= 0) {
                     let bp: pointer(ast::AstNode) = ast::ast_get(sc.pool, bcur);
                     if (bp != null && bp.tok_idx >= 0) {
-                        bx_new_origin(bx, sm_tok_off(sc, bp.tok_idx), sm_tok_len(sc, bp.tok_idx));
+                        bx_new_origin(bx, sm_tok_off(sc, bp.tok_idx), sm_tok_len(sc, bp.tok_idx), 0);
                     }
                     bcur = bp.next;
                 }
@@ -2113,36 +2379,62 @@ unsafe function bx_report_conflict(sc: pointer(SemaCtx), bx: pointer(BxCtx), p: 
     let pb: i32 = dereference(bx.pt_b + p);
     let l_place: i32 = dereference(bx.ln_place + lid);
     let l_mut: i32 = dereference(bx.ln_mut + lid);
+    if (bx_places_overlap(sc, bx, pa, l_place) == 0) { return; }
     let p_node: i32 = dereference(bx.pt_node + p);
     let np: pointer(ast::AstNode) = ast::ast_get(sc.pool, p_node);
     if (np == null) { return; }
-    let poff: i32 = dereference(bx.pl_offs + l_place);
-    let plen: i32 = dereference(bx.pl_lens + l_place);
-    if (ev == bx_ev_issue() && pa == l_place) {
+    if (ev == bx_ev_issue()) {
         if (pb == 1) {
             dereference(bx.reported + p) = 1;
-            lin_report(sc, np.line, np.col, "cannot mutably borrow '", poff, plen, "' while it is already borrowed");
+            bx_report_place_msg(sc, bx, np.line, np.col, "cannot mutably borrow '", l_place, "' while it is already borrowed");
         } elseif (l_mut != 0) {
             dereference(bx.reported + p) = 1;
-            lin_report(sc, np.line, np.col, "cannot immutably borrow '", poff, plen, "' while it is mutably borrowed");
+            bx_report_place_msg(sc, bx, np.line, np.col, "cannot immutably borrow '", l_place, "' while it is mutably borrowed");
         }
-    } elseif (ev == bx_ev_read_place() && pa == l_place && l_mut != 0) {
+    } elseif (ev == bx_ev_read_place() && l_mut != 0) {
         dereference(bx.reported + p) = 1;
-        lin_report(sc, np.line, np.col, "cannot access '", poff, plen, "' while it is mutably borrowed");
-    } elseif (ev == bx_ev_write_place() && pa == l_place) {
+        bx_report_place_msg(sc, bx, np.line, np.col, "cannot access '", l_place, "' while it is mutably borrowed");
+    } elseif (ev == bx_ev_write_place()) {
         dereference(bx.reported + p) = 1;
-        lin_report(sc, np.line, np.col, "cannot assign to '", poff, plen, "' while it is borrowed");
+        bx_report_place_msg(sc, bx, np.line, np.col, "cannot assign to '", l_place, "' while it is borrowed");
+    } elseif (ev == bx_ev_consume_linear()) {
+        dereference(bx.reported + p) = 1;
+        let roff: i32 = dereference(bx.pl_offs + pa);
+        let rlen: i32 = dereference(bx.pl_lens + pa);
+        lin_report(sc, np.line, np.col, "cannot consume linear variable '", roff, rlen, "' while it is borrowed");
     }
 }
 
 public unsafe function check_borrow_xor(sc: pointer(SemaCtx), fn_idx: i32): void {
     let fp: pointer(ast::AstNode) = ast::ast_get(sc.pool, fn_idx);
     if (fp == null || fp.a < 0) { return; }
+
+    /* R1：返回引用必须至少有一个引用形参 */
+    if ((fp.flags & (ast::TF_REF() | ast::TF_MREF())) != 0) {
+        let has_ref_param: i32 = 0;
+        let rpcur: i32 = fp.child_head;
+        while (rpcur >= 0) {
+            let rpp: pointer(ast::AstNode) = ast::ast_get(sc.pool, rpcur);
+            if (rpp.kind == ast::AST_PARAM() && (rpp.flags & (ast::TF_REF() | ast::TF_MREF())) != 0) {
+                has_ref_param = 1;
+                break;
+            }
+            rpcur = rpp.next;
+        }
+        if (has_ref_param == 0) {
+            diag::diag_error(fp.line, fp.col, "cannot return reference without an input reference parameter");
+            return;
+        }
+    }
+
     if (bx_expr_has_borrow(sc, fp.a) == 0) { return; }
 
     let bx: BxCtx;
     bx.pl_offs = cast(pointer(i32), malloc(cast(usize, bx_max_places() * 4)));
     bx.pl_lens = cast(pointer(i32), malloc(cast(usize, bx_max_places() * 4)));
+    bx.pl_depth = cast(pointer(i32), malloc(cast(usize, bx_max_places() * 4)));
+    bx.pl_foffs = cast(pointer(i32), malloc(cast(usize, bx_max_places() * bx_max_field_depth() * 4)));
+    bx.pl_flens = cast(pointer(i32), malloc(cast(usize, bx_max_places() * bx_max_field_depth() * 4)));
     bx.pl_count = 0;
 
     bx.sc_offs = cast(pointer(i32), malloc(cast(usize, bx_max_scopes() * 4)));
@@ -2150,6 +2442,7 @@ public unsafe function check_borrow_xor(sc: pointer(SemaCtx), fn_idx: i32): void
     bx.sc_oids = cast(pointer(i32), malloc(cast(usize, bx_max_scopes() * 4)));
     bx.sc_count = 0;
     bx.origin_count = 0;
+    bx.orig_is_linear = cast(pointer(i32), malloc(cast(usize, bx_max_origins() * 4)));
 
     bx.ln_place = cast(pointer(i32), malloc(cast(usize, bx_max_loans() * 4)));
     bx.ln_mut = cast(pointer(i32), malloc(cast(usize, bx_max_loans() * 4)));
@@ -2174,6 +2467,10 @@ public unsafe function check_borrow_xor(sc: pointer(SemaCtx), fn_idx: i32): void
     bx.out_hold = cast(pointer(i32), malloc(set_bytes));
     bx.reported = cast(pointer(i32), malloc(cast(usize, bx_max_points() * 4)));
 
+    bx.call_dep_kinds = cast(pointer(i32), malloc(cast(usize, bx_max_call_deps() * 4)));
+    bx.call_dep_ids = cast(pointer(i32), malloc(cast(usize, bx_max_call_deps() * 4)));
+    bx.call_dep_count = 0;
+
     let zi: i32 = 0;
     while (zi < bx_max_points()) {
         bx_set_zero(bx.in_live, zi);
@@ -2194,7 +2491,8 @@ public unsafe function check_borrow_xor(sc: pointer(SemaCtx), fn_idx: i32): void
     while (pcur >= 0) {
         let pnp: pointer(ast::AstNode) = ast::ast_get(sc.pool, pcur);
         if (pnp.kind == ast::AST_PARAM() && pnp.tok_idx >= 0) {
-            bx_new_origin(address(bx), sm_tok_off(sc, pnp.tok_idx), sm_tok_len(sc, pnp.tok_idx));
+            let is_lin: i32 = lin_node_is_linear(sc, pnp);
+            bx_new_origin(address(bx), sm_tok_off(sc, pnp.tok_idx), sm_tok_len(sc, pnp.tok_idx), is_lin);
         }
         pcur = pnp.next;
     }
@@ -2228,6 +2526,8 @@ public unsafe function check_borrow_xor(sc: pointer(SemaCtx), fn_idx: i32): void
                     let dst_live: i32 = bx_set_has(bx.out_live, p, pa);
                     bx_w_clear(address(nv[0]), pa);
                     if (dst_live != 0) { bx_w_add(address(nv[0]), pb); }
+                } elseif (ev == bx_ev_add_subset()) {
+                    if (bx_set_has(bx.out_live, p, pa) != 0) { bx_w_add(address(nv[0]), pb); }
                 } elseif (ev == bx_ev_use_origin() || ev == bx_ev_return_origin()) {
                     bx_w_add(address(nv[0]), pa);
                 }
@@ -2241,7 +2541,8 @@ public unsafe function check_borrow_xor(sc: pointer(SemaCtx), fn_idx: i32): void
         let lid: i32 = 0;
         while (lid < bx.ln_count) {
             let ip: i32 = dereference(bx.ln_ipt + lid);
-            if (ip >= 0 && dereference(bx.pt_ev + ip) == bx_ev_assign_loan()) {
+            if (ip >= 0 && (dereference(bx.pt_ev + ip) == bx_ev_assign_loan() ||
+                            dereference(bx.pt_ev + ip) == bx_ev_add_loan())) {
                 let init_o: i32 = dereference(bx.pt_a + ip);
                 let zp: i32 = 0;
                 while (zp < bx.pt_count) {
@@ -2288,9 +2589,13 @@ public unsafe function check_borrow_xor(sc: pointer(SemaCtx), fn_idx: i32): void
                             } elseif (ev == bx_ev_assign_loan()) {
                                 if (pb == lid) { bx_w_add(address(nv[0]), pa); }
                                 else { bx_w_clear(address(nv[0]), pa); }
+                            } elseif (ev == bx_ev_add_loan()) {
+                                if (pb == lid) { bx_w_add(address(nv[0]), pa); }
                             } elseif (ev == bx_ev_subset()) {
                                 if (bx_w_has(address(nv[0]), pb) != 0) { bx_w_add(address(nv[0]), pa); }
                                 else { bx_w_clear(address(nv[0]), pa); }
+                            } elseif (ev == bx_ev_add_subset()) {
+                                if (bx_w_has(address(nv[0]), pb) != 0) { bx_w_add(address(nv[0]), pa); }
                             }
                             bx_w_and_pt(address(nv[0]), bx.out_live, p);
                             if (bx_w_store_to_pt(bx.out_hold, p, address(nv[0])) != 0) {
@@ -2314,9 +2619,13 @@ public unsafe function check_borrow_xor(sc: pointer(SemaCtx), fn_idx: i32): void
 
     free(cast(pointer(byte), bx.pl_offs));
     free(cast(pointer(byte), bx.pl_lens));
+    free(cast(pointer(byte), bx.pl_depth));
+    free(cast(pointer(byte), bx.pl_foffs));
+    free(cast(pointer(byte), bx.pl_flens));
     free(cast(pointer(byte), bx.sc_offs));
     free(cast(pointer(byte), bx.sc_lens));
     free(cast(pointer(byte), bx.sc_oids));
+    free(cast(pointer(byte), bx.orig_is_linear));
     free(cast(pointer(byte), bx.ln_place));
     free(cast(pointer(byte), bx.ln_mut));
     free(cast(pointer(byte), bx.ln_ipt));
@@ -2332,4 +2641,6 @@ public unsafe function check_borrow_xor(sc: pointer(SemaCtx), fn_idx: i32): void
     free(cast(pointer(byte), bx.in_hold));
     free(cast(pointer(byte), bx.out_hold));
     free(cast(pointer(byte), bx.reported));
+    free(cast(pointer(byte), bx.call_dep_kinds));
+    free(cast(pointer(byte), bx.call_dep_ids));
 }

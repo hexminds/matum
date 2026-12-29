@@ -1,0 +1,15 @@
+linear struct Handle {
+    id: i32;
+}
+
+function main(): int {
+    let h: Handle;
+    h.id = 7;
+    let r: ref(Handle) = borrow(h);
+    unsafe {
+        let raw: i32 = linear_into_raw(h);
+        print(raw);
+    }
+    print(r.id);
+    return 0;
+}

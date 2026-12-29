@@ -1,0 +1,9 @@
+function pair(a: mut ref(i32), b: ref(i32)): void {
+    dereference(a) = dereference(b) + 1;
+}
+
+function main(): int {
+    let x: i32 = 7;
+    pair(borrow_mut(x), borrow(x));
+    return 0;
+}

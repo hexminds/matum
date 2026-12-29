@@ -1,0 +1,13 @@
+let g_val: i32 = 42;
+
+function global_ref(): ref(i32) {
+    unsafe {
+        return borrow(g_val);
+    }
+}
+
+function main(): int {
+    let g: ref(i32) = global_ref();
+    print(dereference(g));
+    return 0;
+}
