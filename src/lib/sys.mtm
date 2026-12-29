@@ -77,6 +77,8 @@ function __sys_spawn_shell(command: pointer(byte), cwd: pointer(byte), std_in: i
 function __sys_wait(proc: i64, out_code: pointer(i32)): i64;
 function __sys_terminate(proc: i64): i64;
 function __sys_close_process(proc: i64): i64;
+function __sys_process_id(): i64;
+function __sys_path_kind(path: pointer(byte)): i64;
 
 function __err_from_raw(raw: i64): SysError {
     let code: i64 = -raw - 1;
@@ -238,6 +240,32 @@ export unsafe function path_exists(path: String): Result(i64, SysError) {
     let raw: i64 = __sys_path_exists(address(pbuf[0]));
     if (raw < 0) { return __err_result(raw); }
     return Result::Ok(raw);
+}
+
+// 路径类型：0 不存在、1 普通文件、2 目录、3 符号链接、4 其他。
+export unsafe function path_kind(path: String): Result(i64, SysError) {
+    let pbuf: char[1024];
+    let pe: SysError = __prep_text(path, address(pbuf[0]), 1024);
+    if (pe != SysError::OK) { return __prep_err(pe); }
+    let raw: i64 = __sys_path_kind(address(pbuf[0]));
+    if (raw < 0) { return __err_result(raw); }
+    return Result::Ok(raw);
+}
+
+// 当前进程 ID。
+export function process_id(): i64 {
+    return __sys_process_id();
+}
+
+// NUL 结尾字节路径辅助（供编译器内部 C 缓冲直接调用）。
+export unsafe function path_kind_cstr(path: pointer(byte)): i64 {
+    if (path == null) { return -6; }
+    return __sys_path_kind(path);
+}
+
+export unsafe function path_remove_cstr(path: pointer(byte)): i64 {
+    if (path == null) { return -6; }
+    return __sys_path_remove(path);
 }
 
 // 删除文件。

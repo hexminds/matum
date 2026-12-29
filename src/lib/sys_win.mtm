@@ -59,6 +59,7 @@ extern function MoveFileExW(existing: pointer(u16), new_name: pointer(u16), flag
 extern function GetEnvironmentVariableW(name: pointer(u16), buf: pointer(u16), size: u32): u32;
 extern function SetEnvironmentVariableW(name: pointer(u16), value: pointer(u16)): i32;
 extern function GetLastError(): u32;
+extern function GetCurrentProcessId(): u32;
 extern function GetSystemTimeAsFileTime(out: pointer(i64)): void;
 extern function Sleep(ms: u32): void;
 extern function GetCommandLineW(): pointer(u16);
@@ -252,6 +253,24 @@ unsafe function __sys_time_ms(): i64 {
 unsafe function __sys_sleep_ms(ms: i32): i64 {
     Sleep(cast(u32, ms));
     return 0;
+}
+
+unsafe function __sys_process_id(): i64 {
+    return cast(i64, GetCurrentProcessId());
+}
+
+unsafe function __sys_path_kind(path: pointer(byte)): i64 {
+    let wpath: u16[1024];
+    if (__to_wide(path, address(wpath[0]), 1024) == 0) { return -7; }
+    let attr: u32 = GetFileAttributesW(address(wpath[0]));
+    if (attr == cast(u32, 0xFFFFFFFF)) {
+        let e: u32 = GetLastError();
+        if (e == 2 || e == 3) { return 0; }
+        return __w_err(e);
+    }
+    if ((attr & cast(u32, 0x400)) != cast(u32, 0)) { return 3; }
+    if ((attr & cast(u32, 0x10)) != cast(u32, 0)) { return 2; }
+    return 1;
 }
 
 // =====================================================================

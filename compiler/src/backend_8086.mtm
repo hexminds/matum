@@ -10,8 +10,6 @@ use compiler::ast;
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
-extern function GetFileAttributesA(lpFileName: pointer(byte)): u32;
-extern function DeleteFileA(lpFileName: pointer(byte)): i32;
 
 /* TC-0200 / BUG-083：Darwin 宿主下 nasm 直接调用，不经 cmd /c。 */
 let g_b86_host_darwin: i32 = 0;
@@ -1599,9 +1597,8 @@ unsafe function b86_getenv(name: String, out: pointer(byte), cap: i32): i32 {
 }
 
 unsafe function b86_file_exists(path: pointer(byte)): i32 {
-    let attr: u32 = GetFileAttributesA(path);
-    if (attr == cast(u32, 0xffffffff)) { return 0; }
-    return 1;
+    if (sys::path_kind_cstr(path) > 0) { return 1; }
+    return 0;
 }
 
 unsafe function b86_find_nasm(out: pointer(byte), cap: i32): void {
@@ -1695,8 +1692,8 @@ public unsafe function rom8086_build(ab: pointer(RomAsmBuf), asm_path: pointer(b
             if (bbuf != null) {
                 free(bbuf);
                 if (blen > 57344) {
-                    let _ = DeleteFileA(address(probe_asm[0]));
-                    let _ = DeleteFileA(address(probe_bin[0]));
+                    let _ = sys::path_remove_cstr(address(probe_asm[0]));
+                    let _ = sys::path_remove_cstr(address(probe_bin[0]));
                     b86_diag_prefix(src_path, 0);
                     b86_write_lit(-12, "data segment budget exceeded: image ends at 0x");
                     let hx: char[8];
@@ -1717,8 +1714,8 @@ public unsafe function rom8086_build(ab: pointer(RomAsmBuf), asm_path: pointer(b
                 }
             }
         }
-        let _ = DeleteFileA(address(probe_asm[0]));
-        let _ = DeleteFileA(address(probe_bin[0]));
+        let _ = sys::path_remove_cstr(address(probe_asm[0]));
+        let _ = sys::path_remove_cstr(address(probe_bin[0]));
     }
 
     // 2. Append reset vector + 64KB padding

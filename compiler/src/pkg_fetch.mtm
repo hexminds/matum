@@ -8,7 +8,6 @@ use compiler::pkg_verify;
 
 extern function malloc(size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
-extern function GetCurrentProcessId(): u32;
 extern function GetLastError(): u32;
 extern function GetFileAttributesA(lpFileName: pointer(byte)): u32;
 extern function CreateDirectoryA(lpPathName: pointer(byte), lpSecurityAttributes: pointer(byte)): i32;
@@ -793,7 +792,7 @@ unsafe function fetch_one_registry(base: pointer(byte), regroot: pointer(byte), 
     tp = pf_copy_lit(address(tmp_dir[0]), tp, 2048, "/");
     tp = pf_copy_cstr(address(tmp_dir[0]), tp, 2048, address(key[0]));
     tp = pf_copy_lit(address(tmp_dir[0]), tp, 2048, ".tmp-");
-    let _ = pf_copy_int(address(tmp_dir[0]), tp, 2048, cast(i32, GetCurrentProcessId()));
+    let _ = pf_copy_int(address(tmp_dir[0]), tp, 2048, cast(i32, sys::process_id()));
     pf_remove_tree(address(tmp_dir[0]));
 
     if (pf_mkdir_p(address(tmp_dir[0])) == 0) {
@@ -893,7 +892,7 @@ unsafe function fetch_one_git(base: pointer(byte), d: pointer(pkg_meta::Manifest
         }
         let sdp: i32 = pf_copy_cstr(address(scratch_dir[0]), 0, 2048, address(deps_root[0]));
         sdp = pf_copy_lit(address(scratch_dir[0]), sdp, 2048, "/git-resolve.tmp-");
-        let _ = pf_copy_int(address(scratch_dir[0]), sdp, 2048, cast(i32, GetCurrentProcessId()));
+        let _ = pf_copy_int(address(scratch_dir[0]), sdp, 2048, cast(i32, sys::process_id()));
         pf_remove_tree(address(scratch_dir[0]));
 
         let rc: i32 = pf_git_clone(address(git[0]), url, address(scratch_dir[0]), out_buf, 8192);
@@ -998,7 +997,7 @@ unsafe function fetch_one_git(base: pointer(byte), d: pointer(pkg_meta::Manifest
         tp = pf_copy_lit(address(materialized[0]), tp, 2048, "/");
         tp = pf_copy_cstr(address(materialized[0]), tp, 2048, address(key[0]));
         tp = pf_copy_lit(address(materialized[0]), tp, 2048, ".tmp-");
-        let _ = pf_copy_int(address(materialized[0]), tp, 2048, cast(i32, GetCurrentProcessId()));
+        let _ = pf_copy_int(address(materialized[0]), tp, 2048, cast(i32, sys::process_id()));
         pf_remove_tree(address(materialized[0]));
         let rc: i32 = pf_git_clone(address(git[0]), url, address(materialized[0]), out_buf, 8192);
         if (rc != 0) {

@@ -105,6 +105,12 @@ FIXTURES: list[tuple[str, str, list[str]]] = [
             "-1", "1", "-1",
         ],
     ),
+    (
+        # TC-0223：process_id 与 path_kind / *_cstr 边界
+        "sys_meta",
+        "sys_meta.mtm",
+        ["1", "2", "0", "0", "0", "1", "0", "0", "106", "-6", "-6"],
+    ),
 ]
 
 

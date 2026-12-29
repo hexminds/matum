@@ -139,13 +139,15 @@ def main() -> int:
            f"identical (len={len(bb)})" if ba == bb else f"mismatch len_a={len(ba)} len_b={len(bb)} rc={rca}/{rcb} {tr._norm_nl(oa+ob+ea+eb)[:300]}",
            rca == 0 and rcb == 0 and ba == bb and len(ba) > 0)
 
-    # 6b. Baseline -S assembly SHA-256 from pre-cfg HEAD (computed once with HEAD C11 and HEAD L2).
-    # The programs contain no #[cfg]; output must stay byte-identical after the cfg change.
+    # 6b. Baseline -S assembly SHA-256 (C11/L2).
+    # The programs contain no #[cfg]; output must stay byte-identical unless std.sys changes.
+    # TC-0223 (ADR-0055): updated C11 hashes after adding __sys_process_id / __sys_path_kind
+    # to sys_win.mtm (L2 hashes unchanged).
     import hashlib
     base_hashes = {
         False: {  # C11
-            "hw": "86C79B9FFA886F850FF8F6F9FE756B88C3930183442267BA3733E0E4F334DDDC",
-            "multi": "B4A1F91BFA9DDAFCB72EC72774875039863194F5903FABD7D09B9988E72E9496",
+            "hw": "008D5D5F691DD0FCA248BF86ADAD2403FF733BE9F0DEF4F79707E107B40CCE2F",
+            "multi": "E1BD54B68B808E33D28E64786AF56994EC6870E43355B9E5EAB0511FDE830CAB",
         },
         True: {  # L2
             "hw": "450D7BE8F582DCAC520B0C15FB2EA90A39C5DDDFED35D5930395648C5ACA7EA6",

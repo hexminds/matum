@@ -43,7 +43,6 @@ extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
 extern function SetEnvironmentVariableA(name: pointer(byte), value: pointer(byte)): i32;
-extern function GetCurrentProcessId(): u32;
 extern function GetTickCount(): u32;
 extern function GetLastError(): u32;
 extern function CreateDirectoryA(lpPathName: pointer(byte), lpSecurityAttributes: pointer(byte)): i32;
@@ -309,7 +308,7 @@ unsafe function ensure_tmp_work_dir(base_dir: pointer(byte), base_len: i32): i32
         p = p + 1;
     }
     p = cmd_append_str(address(g_tmp_work_dir[0]), p, ".matum_masm_");
-    p = cmd_append_u32(address(g_tmp_work_dir[0]), p, GetCurrentProcessId());
+    p = cmd_append_u32(address(g_tmp_work_dir[0]), p, cast(u32, sys::process_id()));
     p = cmd_append_str(address(g_tmp_work_dir[0]), p, "_");
     /* BUG-078 / TC-0194：GetTickCount() 直接作实参在 C11 编译产物中会破坏调用前已写入的
      * 全局缓冲首 8 字节（macOS 11 实测），先落局部变量再传入规避。 */

@@ -25,15 +25,17 @@ extern "sysv64" function _waitpid(pid: i32, status: pointer(i32), options: i32):
 extern "sysv64" function _chdir(path: pointer(byte)): i32;
 extern "sysv64" function _exit(status: i32): void;
 extern "sysv64" function _pipe(fds: pointer(i32)): i32;
+extern "sysv64" function _lstat(path: pointer(byte), buf: pointer(byte)): i32;
 
 // Darwin BSD syscall class 前缀 0x2000000
-// read=3 write=4 open=5 close=6 unlink=10 chdir=12 access=33 kill=37
+// read=3 write=4 open=5 close=6 unlink=10 chdir=12 getpid=20 access=33 kill=37
 // pipe=42 gettimeofday=116 rename=128 mkdir=136 rmdir=137 dup2=90
 let SYS_READ: i64 = 0x2000003;
 let SYS_WRITE: i64 = 0x2000004;
 let SYS_OPEN: i64 = 0x2000005;
 let SYS_CLOSE: i64 = 0x2000006;
 let SYS_UNLINK: i64 = 0x200000a;
+let SYS_GETPID: i64 = 0x2000014;
 let SYS_ACCESS: i64 = 0x2000021;
 let SYS_KILL: i64 = 0x2000025;
 let SYS_PIPE: i64 = 0x200002a;
@@ -104,6 +106,26 @@ unsafe function __sys_path_exists(path: pointer(byte)): i64 {
     if (e == 2 || e == 20) { return 0; }     // ENOENT / ENOTDIR：不存在
     if (e == 13) { return 1; }               // EACCES：存在但不可访问
     return __d_err(e);
+}
+
+unsafe function __sys_process_id(): i64 {
+    return __syscall6(SYS_GETPID, 0, 0, 0, 0, 0, 0);
+}
+
+unsafe function __sys_path_kind(path: pointer(byte)): i64 {
+    let st: byte[144];
+    let rc: i32 = _lstat(path, address(st[0]));
+    if (rc != 0) {
+        let e: i64 = __d_errno();
+        if (e == 2 || e == 20) { return 0; }
+        return __d_err(e);
+    }
+    let mode: u32 = cast(u32, dereference(cast(pointer(u16), address(st[0]) + 4)));
+    let fmt: u32 = mode & cast(u32, 0xF000);
+    if (fmt == cast(u32, 0xA000)) { return 3; } // S_IFLNK
+    if (fmt == cast(u32, 0x4000)) { return 2; } // S_IFDIR
+    if (fmt == cast(u32, 0x8000)) { return 1; } // S_IFREG
+    return 4;
 }
 
 unsafe function __sys_path_remove(path: pointer(byte)): i64 {

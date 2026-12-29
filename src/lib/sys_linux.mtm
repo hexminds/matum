@@ -17,8 +17,10 @@ let SYS_READ: i64 = 0;
 let SYS_WRITE: i64 = 1;
 let SYS_OPEN: i64 = 2;
 let SYS_CLOSE: i64 = 3;
+let SYS_LSTAT: i64 = 6;
 let SYS_ACCESS: i64 = 21;
 let SYS_NANOSLEEP: i64 = 35;
+let SYS_GETPID: i64 = 39;
 let SYS_DUP2: i64 = 33;
 let SYS_FORK: i64 = 57;
 let SYS_EXECVE: i64 = 59;
@@ -91,6 +93,26 @@ unsafe function __sys_path_exists(path: pointer(byte)): i64 {
     if (e == 2 || e == 20) { return 0; }     // ENOENT / ENOTDIR：不存在
     if (e == 13) { return 1; }               // EACCES：存在但不可访问
     return __l_err(e);
+}
+
+unsafe function __sys_process_id(): i64 {
+    return __syscall6(SYS_GETPID, 0, 0, 0, 0, 0, 0);
+}
+
+unsafe function __sys_path_kind(path: pointer(byte)): i64 {
+    let st: byte[144];
+    let raw: i64 = __syscall6(SYS_LSTAT, cast(i64, path), cast(i64, address(st[0])), 0, 0, 0, 0);
+    if (raw < 0) {
+        let e: i64 = -raw;
+        if (e == 2 || e == 20) { return 0; }
+        return __l_err(e);
+    }
+    let mode: u32 = dereference(cast(pointer(u32), address(st[0]) + 24));
+    let fmt: u32 = mode & cast(u32, 0xF000);
+    if (fmt == cast(u32, 0xA000)) { return 3; } // S_IFLNK
+    if (fmt == cast(u32, 0x4000)) { return 2; } // S_IFDIR
+    if (fmt == cast(u32, 0x8000)) { return 1; } // S_IFREG
+    return 4;
 }
 
 unsafe function __sys_path_remove(path: pointer(byte)): i64 {

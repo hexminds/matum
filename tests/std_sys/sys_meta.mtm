@@ -1,0 +1,51 @@
+// ADR-0055 S2 / TC-0223：process_id 与 path_kind 契约探针（双前端共用）。
+// 覆盖：process_id > 0、目录/不存在/UTF-8 文件、非法 UTF-8 拒收、*_cstr null 边界。
+import "core";
+import "sys";
+import "stdio";
+
+function rcode(r: Result(i64, sys::SysError)): i64 {
+    return match r {
+        Ok(v) => v,
+        Err(e) => 100 + cast(i64, to_number(e))
+    };
+}
+
+function show_res(r: Result(i64, sys::SysError)): void {
+    println(rcode(r));
+}
+
+unsafe function main(): int {
+    // 1. 当前进程 ID 为正整数
+    let pid: i64 = sys::process_id();
+    if (pid > 0) { println(1); } else { println(0); }
+
+    // 2. 工作目录（已由宿主创建）与不存在路径
+    show_res(sys::path_kind("@WORKDIR@"));
+    show_res(sys::path_kind("@WORKDIR@/no_such_meta_entry"));
+
+    // 3. 创建 UTF-8 文件并探测 path_kind -> 1，删除后 -> 0
+    let fpath: String = "@WORKDIR@/meta_你好.txt";
+    let oh: Result(i64, sys::SysError) = sys::open_file(fpath, sys::SysOpenMode::WRITE_CREATE);
+    let fd: i64 = match oh {
+        Ok(h) => h,
+        Err(e) => -1
+    };
+    if (fd >= 0) { println(0); } else { println(1); }
+    let data: char[2];
+    data[0] = cast(byte, 111); // 'o'
+    data[1] = cast(byte, 107); // 'k'
+    let _ = sys::write_file(fd, address(data[0]), 2);
+    println(to_number(sys::close_file(fd)));
+    show_res(sys::path_kind(fpath));
+    println(to_number(sys::path_remove(fpath)));
+    show_res(sys::path_kind(fpath));
+
+    // 4. 非法 UTF-8 路径 -> INVALID_ENCODING (106)
+    show_res(sys::path_kind(str_slice("你好", 1, 4)));
+
+    // 5. *_cstr null 边界 -> INVALID_ARGUMENT (-6)
+    println(sys::path_kind_cstr(null));
+    println(sys::path_remove_cstr(null));
+    return 0;
+}
