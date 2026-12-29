@@ -1,7 +1,7 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.15
+version: 0.16
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
@@ -13,6 +13,7 @@ source_of_truth: true
 > 本文件是 AI 与人类协作者进入本仓库的唯一入口协议。
 > 它**不重复**受控文档的正文，只规定「怎么做」和「去哪里查」。
 > 事实以 `docs/` 下的受控文档为唯一来源（见 §7）；本文件与它们冲突时，以受控文档为准并立即修正本文件。
+> 若本机存在 `.local/AGENTS.local.md`（已 `.gitignore`，不入库），启动时先读它。
 
 ---
 

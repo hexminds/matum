@@ -94,6 +94,8 @@ vc140.pdb
 # 开发者本地工具路径覆盖与本地工具包目录（不入库，见 .matum.local.example.json）
 .matum.local.json
 .tools/
+# 机器本地私有备注目录（不入库，见 AGENTS.md）
+.local/
 
 # 版本选择器本地钉住文件（pyenv/uv 等按用户机器不同，版本要求以
 # docs/process/build-environment-requirements.md §2 为准，不入库）
