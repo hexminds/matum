@@ -33,24 +33,6 @@ function print_char(c: int): void {
     putchar(c);
 }
 
-// 打印 int 型整数（十进制，不含换行）。
-export function print_int(n: int): void {
-    __io_ensure();
-    if (n < 0) {
-        __io_putc(45);          // '-'
-        n = -n;
-    }
-    if (n >= 10) {
-        print_int(n / 10);
-    }
-    __io_putc(48 + n - n / 10 * 10);
-}
-
-function print(n: int): void {
-    print_int(n);
-    __io_putc(10);              // '\n'
-}
-
 // 打印 i64 型整数（十进制，不含换行）。
 export function print_i64(n: i64): void {
     __io_ensure();
@@ -62,6 +44,16 @@ export function print_i64(n: i64): void {
         print_i64(n / 10);
     }
     __io_putc(48 + n - n / 10 * 10);
+}
+
+// 打印 int 型整数（十进制，不含换行）；提升到 i64 再取负，避免 INT_MIN 溢出（BUG-087）。
+export function print_int(n: int): void {
+    print_i64(cast(i64, n));
+}
+
+function print(n: int): void {
+    print_int(n);
+    __io_putc(10);              // '\n'
 }
 
 function print(n: i64): void {

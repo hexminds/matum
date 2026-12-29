@@ -1,0 +1,7 @@
+// err_cast_to_f64.mtm — BUG-088: cast 目标不得为 f64（浮点转换走 to_f64 内建）
+function main(): i32 {
+    let x: i32 = 1;
+    let f: f64 = cast(f64, x);
+    print(f);
+    return 0;
+}

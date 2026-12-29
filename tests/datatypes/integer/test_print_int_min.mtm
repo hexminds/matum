@@ -1,0 +1,8 @@
+// test_print_int_min.mtm — BUG-087: print_int 不得在 i32::MIN 取负溢出
+function main(): i32 {
+    let u: u32 = 2147483648;
+    println(cast(i32, u));            // -2147483648
+    let u2: u32 = 2147483649;
+    println(cast(i32, u2));           // -2147483647
+    return 0;
+}

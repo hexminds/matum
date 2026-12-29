@@ -278,6 +278,14 @@ TEST_CASES = [{'ExpectOutput': '1\n0\n2\n1\n1\n1',
  {'ExpectErrors': 'test_i128_s2_overflow.mtm:3: error: integer literal out of range for u128',
   'Name': 'datatypes/test_i128_s2_overflow',
   'File': 'tests/datatypes/integer/test_i128_s2_overflow.mtm',
+  'Type': 'compile_error'},
+ {'ExpectOutput': '-2147483648\n-2147483647',
+  'Name': 'datatypes/test_print_int_min',
+  'File': 'tests/datatypes/integer/test_print_int_min.mtm',
+  'Type': 'run'},
+ {'ExpectErrors': 'cast target must be a pointer, function, or integer type',
+  'Name': 'datatypes/err_cast_to_f64',
+  'File': 'tests/datatypes/integer/err_cast_to_f64.mtm',
   'Type': 'compile_error'}]
 
 if __name__ == "__main__":

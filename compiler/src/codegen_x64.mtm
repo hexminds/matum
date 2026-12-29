@@ -6880,6 +6880,18 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
     }
 
     if (np.kind == ast::AST_CAST()) {
+        /* BUG-088: 与 C11 src/parser.c 对齐，cast 目标只允许 pointer/function/integer；
+         * 浮点转换走 to_f32 / to_f64 内建。 */
+        let ct: i32 = node_type_tag(cg, np);
+        let ctok: i32 = 0;
+        if ((ct >= TY_I8() && ct <= TY_CHAR()) || ct == TY_PTR() ||
+            ct == TY_FN() || is_128_ty(ct) != 0) {
+            ctok = 1;
+        }
+        if (ctok == 0) {
+            diag::diag_error(np.line, 0, "cast target must be a pointer, function, or integer type");
+            return;
+        }
         if (node_is_fn(np) != 0) {
             let cn: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
             /* 只有操作数确实是函数名时才消歧；函数指针变量必须按值转换。 */

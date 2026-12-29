@@ -1435,8 +1435,8 @@
 - **位置**：C11 前端 `print` 重载 / prelude 的 `print_int` 路径（`matum_fn_print__ov0` → `matum_fn_print_int`）
 - **现象**：`let x: i32 = cast(i32, 2147483648u32); print(x);` C11 输出 `-8`（`x == -2147483648` 为 `1`，`cast(i64, x)` 输出 `-2147483648`）；L2 输出 `-2147483648`。`print(-2147483648)` 字面量路径正常。
 - **判定**：C11 打印路径对 `INT_MIN` 的 `neg` 溢出/循环条件缺陷，与 `cast` 语义无关；本卡不扩大范围，登记待修。
-- **状态**：`Open`
-- **关联**：`TC-0205`、`tests/datatypes/integer/test_cast_widths.mtm`
+- **状态**：`Fixed`（2026-12-29，TC-0232：`src/lib/stdio.mtm` 将 `print_int` 提升到 `i64` 后委托 `print_i64`，消除 `INT_MIN` 取负溢出；新增双前端 `datatypes/test_print_int_min` 用例）
+- **关联**：`TC-0205`、`TC-0232`、`tests/datatypes/integer/test_cast_widths.mtm`、`tests/datatypes/integer/test_print_int_min.mtm`
 
 ### BUG-088 L2 前端接受 `cast(f64, int)`，C11 前端报 `cast target must be a pointer, function, or integer type`
 
@@ -1444,8 +1444,8 @@
 - **位置**：L2 前端 `compiler/src/codegen_x64.mtm` / 解析与类型检查路径；C11 侧 `src/ast.c` / `src/ir/irgen.c`
 - **现象**：`let f: f64 = cast(f64, x);`（`x: i32`）C11 以 exit 1 报上述诊断；L2 无诊断并生成产物（数值按未转换的整数位模式解释）。
 - **判定**：双前端诊断一致性缺口；本卡只对齐已允许的 `cast` 转换语义，不扩大诊断范围，登记待修。
-- **状态**：`Open`
-- **关联**：`TC-0205`、`compiler/src/codegen_x64.mtm`
+- **状态**：`Fixed`（2026-12-29，TC-0232：`compiler/src/codegen_x64.mtm` 的 `AST_CAST` 发射入口校验目标类型 tag，仅允许 pointer/function/integer，否则报与 C11 逐字一致的 `cast target must be a pointer, function, or integer type`；新增双前端 `datatypes/err_cast_to_f64` 编译错误用例）
+- **关联**：`TC-0205`、`TC-0232`、`compiler/src/codegen_x64.mtm`、`tests/datatypes/integer/err_cast_to_f64.mtm`
 
 ### BUG-085 Windows 上 `tests/scripts/bochs_caps.py` 与 `tests/rom8086/test.py` 缺少隐藏窗口与 `panic: action=fatal`，导致弹窗/卡死系统
 
@@ -1548,8 +1548,8 @@
 - **现象**：`docs/plan/risks.md` 的 RISK-31 行与 RISK-30 之间误留空行成为孤立 `|` 行；`render()` 表格分支不成立，段落分支 `buf` 为空且 `i` 不前进，无限追加 `<p></p>`；`python3 tools/gen_docs_site.py --check` 长时间 98% CPU 不退出。
 - **判定**：工具健壮性缺陷；文档侧已修（删除 `risks.md` 空行使 RISK-31 留在表内），工具侧未改（超出本卡白名单）。
 - **验证**：修复 `risks.md` 后 `gen_docs_site.render` 即时返回，`gen_docs_site.py --check` 0 error。
-- **状态**：`Open`（建议另开卡为 `render()` 增加「孤立 `|` 行按段落处理或 `i` 必前进」防护）
-- **关联**：`TC-0211`、`tools/gen_docs_site.py`、`docs/plan/risks.md`
+- **状态**：`Fixed`（2026-12-29，TC-0232：`render()` 段落分支在 `buf` 为空时按普通段落文本消费孤立 `|` 行，保证 `i` 必前进；新增 `--selftest` 纯内存自检并接入 `tools/verify.py` 文档门禁）
+- **关联**：`TC-0211`、`TC-0232`、`tools/gen_docs_site.py`、`tools/verify.py`、`docs/plan/risks.md`
 
 ### BUG-098 C11 预置库在 `--target=8086-rom` 下也加载 `platform_sys_file()`，`sys_darwin.mtm` 的 `__syscall6` 被语义阶段拒绝
 
@@ -1732,7 +1732,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-087、BUG-088、BUG-093、BUG-097、BUG-099、BUG-102、BUG-106 |
-| `Fixed` | BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-093、BUG-099、BUG-102、BUG-106 |
+| `Fixed` | BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

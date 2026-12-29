@@ -231,6 +231,10 @@ def main(argv: list[str] | None = None) -> int:
         if _run([sys.executable, str(ctx_budget)], env) != 0:
             failed.append("check_context_budget")
 
+    _step("文档站点渲染自检 gen_docs_site --selftest")
+    if _run([sys.executable, str(TOOLS_DIR / "gen_docs_site.py"), "--selftest"], env) != 0:
+        failed.append("docs_site_selftest")
+
     if (REPO_ROOT / "docs" / "site").is_dir():
         _step("文档站点一致性")
         if _run([sys.executable, str(TOOLS_DIR / "gen_docs_site.py"), "--check"], env) != 0:

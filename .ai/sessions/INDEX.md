@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 170 份：当前 170 份，归档 0 份。
+> 收录 171 份：当前 171 份，归档 0 份。
 
-### 2026-12（150 份）
+### 2026-12（151 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-29 | `SESSION-20261229-21` | 会话交接：TC-0232（清理 Open 缺陷 BUG-097 / BUG-087 / BUG-088 第一批） | [SESSION-20261229-21.md](SESSION-20261229-21.md) |
 | 2026-12-29 | `SESSION-20261229-20` | 会话交接：TC-0231（macOS 宿主 std.sys / 旧面 / L2 git 缺失与 cfg 基线全绿） | [SESSION-20261229-20.md](SESSION-20261229-20.md) |
 | 2026-12-29 | `SESSION-20261229-19` | 会话交接：TC-0230（清理 Open 缺陷 BUG-107 / BUG-108） | [SESSION-20261229-19.md](SESSION-20261229-19.md) |
 | 2026-12-29 | `SESSION-20261229-18` | 会话交接：TC-0229（解耦 BUG-113：cfg C11 基线不再耦合 sys_win.mtm） | [SESSION-20261229-18.md](SESSION-20261229-18.md) |

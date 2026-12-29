@@ -217,9 +217,28 @@ def render(md: str) -> tuple[dict[str, str], str]:
         ):
             buf.append(lines[i].strip())
             i += 1
+        if not buf:
+            # BUG-097: 孤立 `|` 行（表格分支不成立）按普通段落文本消费，
+            # 保证 i 必前进，避免空 <p></p> 无限追加导致门禁挂死。
+            buf.append(lines[i].strip())
+            i += 1
         out.append("<p>" + inline(" ".join(buf)) + "</p>")
 
     return meta, "\n".join(out)
+
+
+def selftest() -> int:
+    """纯内存自检：畸形孤立管道行不得死循环，正常表格渲染逐字节不变。"""
+    _, orphan = render("| orphan\n")
+    if orphan != "<p>| orphan</p>":
+        print(f"selftest: 孤立管道行渲染异常: {orphan!r}")
+        return 1
+    _, mixed = render("| orphan\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n")
+    if "<p>| orphan</p>" not in mixed or "<td>1</td>" not in mixed or "<td>2</td>" not in mixed:
+        print(f"selftest: 孤立管道行 + 表格渲染异常: {mixed!r}")
+        return 1
+    print("gen_docs_site selftest: OK")
+    return 0
 
 
 def fix_links(body: str, doc_rel: str) -> str:
@@ -337,7 +356,11 @@ def generate(out_dir: Path) -> tuple[int, list[str]]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="生成 Matum 文档站点（Markdown → HTML）")
     parser.add_argument("--check", action="store_true", help="校验已有产物是否与源一致")
+    parser.add_argument("--selftest", action="store_true", help="自检：孤立管道行不死循环且表格渲染不变")
     args = parser.parse_args()
+
+    if args.selftest:
+        return selftest()
 
     if args.check:
         if not OUT_DIR.exists():

@@ -1,7 +1,7 @@
 ---
 title: Matum 历史实测与演进归档日志
 doc_id: DEV-LOG
-version: 0.13
+version: 0.14
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
@@ -717,6 +717,8 @@ python tools/gen_docs_site.py --check
 - **MAC-14 / TC-0199 收口复验记录（路线 A：保持 ADR-0054 决策 6 与 `--bootstrap` 门禁不变，L2 宿主缺口另开卡清零）**（2026-12-28，用户裁定；同步 `docs/07-traceability.md` 0.100，登记 `BUG-083`）：`python3 tools/verify.py --bootstrap` → 文档/协作门禁全过、Release 构建通过、C11 全量 47 套件 **760 PASS / 0 FAIL**（Wall 162.5s）、L2 12 模块固定点 `L2 BOOTSTRAP FIXED-POINT OK`（Stage2==Stage3 SHA-256 `180C905B08800332B7898101942A69932793247B4BBF84D00A201CD8F27ADCF8`）、L2 编译器全量复验 **542 PASS / 60 FAIL**（602 例，Wall 111.6s）→ `VERIFY FAILED：L2 编译器全量复验失败`。60 条与 MAC-11 基线 539/60 失败数一致（总数 +3 为 MAC-12 新增 `hosted_smoke` 3/3 全通过），按套件：registry 8、abi 8、rom8086 9、git 7、extern_let 6、fetch 5、checksum 4、l2_tmp_isolation 3、freestanding 2、os_primitives 2、asm 1、compiler_pkg 1、defer 1、multimod 1、stack_phase 1、x64_os 1；根因均为 L2 编译器自身宿主差异（Win64 MASM 模型、`cmd`/`\`、`.exe`、Win32 垫片空桩、部分 C11 特性未覆盖），非 C11 回归。**两平台口径**：macOS 终态判据 `VERIFY OK` 待 L2 宿主缺口清零卡完成后复验；Windows 全量基线本机不可实跑（MAC-01～MAC-13 未改 Windows 源码分支），待 Windows `python tools/verify.py --bootstrap` 复核。（归档自 `status.md` v0.190）
 
 - **MAC-12 / TC-0197 新增宿主冒烟套件 `tests/hosted_smoke/`**（2026-12-28，新增 `tests/hosted_smoke/meta.json`、`test.py`、`hello.mtm`、`args_exit.mtm`、`smoke_lib.mtm`、`mod_main.mtm`；同步 `docs/07-traceability.md` 0.97→0.98）：按 `test_runner.get_host_caps()["object_format"]` 与格式规范校验可执行文件头（Mach-O `0xfeedfacf`/`0x01000007`/`MH_EXECUTE`、PE32+ `MZ`+`PE\0\0`+`0x8664`、ELF64 `\x7fELF`/CLASS=2/`e_machine=62`/`ET_EXEC`），并真实运行断言 stdout 与退出码；3 条用例覆盖头校验+HelloWorld、带参 `sys_argc`/`sys_argv` 与退出码 7、多模块 `smoke_lib::smoke_value()==42`，三平台同步可用、无 skip。红（魔数变异 `0xfeedface`）：`python3 tools/test.py --compiler build/debug/matumc -c hosted_smoke` → **2 PASS / 1 FAIL**（仅头校验用例失败，证明断言生效）；绿（恢复 `0xfeedfacf`）：**3/3**；全量 47 套件 **760 PASS / 0 FAIL**（760 例，Wall 174.1s；47/47 全绿，较 MAC-11 基线 757/0 +3，其余 46 套件逐项一致）。**未验证面**：Windows PE32+ 与 Linux ELF64 头分支在本机未实跑（按格式规范实现，待对应宿主 `python tools/verify.py` 复核）；L2 全量复验宿主缺口同 MAC-11。（归档自 `status.md` v0.190）
+
+- **TC-0231 macOS 宿主 `std.sys` Darwin 后端与全量转绿（BUG-114 Fixed）**（2026-12-29，L2；不改任何测试断言）：红基线（重建 `build/release/matumc` 后）C11 **798/858**（`std_sys` 12/16、`compiler_pkg` 22/31、`sys_exec` 0/1、`cfg` 44/46），L2 **679/682**（`cfg` 2、`git/matum_git_missing` 1）。根因与修复：① `src/lib/sys_darwin.mtm` 裸 `_lstat`/`_readdir` 走 legacy 32-bit ino_t ABI（`st_mode@8`、`d_type@6`/`d_name@8`，本机探针与 clang `offsetof` 双证），修正偏移；② `src/lib/sys.mtm` 的 `file_copy_cstr` 与 `sys_file_open_write` 改用 `WRITE_CREATE`（与 Windows `CREATE_ALWAYS` 等价，连带修 `compiler_pkg` 9 条），`sys_exec_ptr` 回归 TC-0215 / `docs/06-low-level-design.md` §8 的 `__sys_spawn_shell` 契约；③ `compiler/src/pkg_fetch.mtm` 新增 `pf_cmd_first_exe_missing`，对齐 Windows `CreateProcessA` 路径缺失语义；④ `tests/cfg/test.py` 增补 Tatum 函数块提取与按平台区分的基线哈希（Windows MASM 字面不变）。绿：`python3 tools/verify.py --bootstrap` → **VERIFY OK**，文档门禁 0/0/0、C11 全量 **858/858 PASS**（49 套件，Wall 120.1s）、L2 固定点 `l2_stage2 == l2_stage3` （Mach-O SHA-256 `146F3F3EA0BAC1C77054399592478A483C101C6C738763DBD3080F93CA67BBAF`）、L2 全量复验 **682/682 PASS**（49 套件，Wall 104.8s）。未验证面见 §2。（归档自 `status.md` v0.191）
 
 ## 8. 维护规则
 
