@@ -36,15 +36,14 @@ typedef enum {
 
 typedef struct {
     IrVarKind kind;
-    VarType type;            /* 操作数自身的类型 */
-    const char *name;        /* TEMP/LOCAL/GLOBAL/FUNC/LABEL 的名字 */
-    const char *struct_name; /* TYPE_STRUCT 时的结构体/类名 */
-    long long imm;           /* IRV_IMM（128 位时为低 64 位字） */
-    long long imm_hi;        /* IRV_IMM 的 128 位高 64 位字（TC-0164） */
-    int lit_index;           /* IRV_FLOAT / IRV_STR */
-    int is_array;            /* 数组（栈上数组或数组形参） */
-    int is_param;            /* 数组形参：栈槽中保存的是指针 */
-    int is_string;           /* String 切片（ptr + len 两个槽） */
+    VarType type;     /* 操作数自身的类型 */
+    const char *name; /* TEMP/LOCAL/GLOBAL/FUNC/LABEL 的名字 */
+    long long imm;    /* IRV_IMM（128 位时为低 64 位字） */
+    long long imm_hi; /* IRV_IMM 的 128 位高 64 位字（TC-0164） */
+    int lit_index;    /* IRV_FLOAT / IRV_STR */
+    int is_array;     /* 数组（栈上数组或数组形参） */
+    int is_param;     /* 数组形参：栈槽中保存的是指针 */
+    int is_string;    /* String 切片（ptr + len 两个槽） */
 } IrOperand;
 
 typedef enum {
@@ -176,7 +175,6 @@ typedef struct {
 typedef struct {
     char *name;
     VarType type;
-    const char *struct_name;
     int is_array;
 } IrParam;
 
@@ -195,7 +193,6 @@ typedef struct {
     int call_abi;            /* extern "<abi>" 调用约定标签（ADR-0053 S2，0 = 默认） */
 
     VarType ret_type;
-    const char *ret_struct;
     int is_void;
     int sret; /* 结构体返回值：隐藏 sret 指针 */
     const char *sret_name;
@@ -222,7 +219,6 @@ typedef struct {
     const char *name; /* 逻辑名 */
     IrGlobalKind kind;
     VarType type; /* 变量类型或数组元素类型 */
-    const char *struct_name;
     int array_size;
     int is_string; /* 全局 String（16 字节 ptr+len） */
     int init_kind;
@@ -277,16 +273,14 @@ IrOperand ir_none(void);
 IrOperand ir_imm(long long value, VarType type);
 IrOperand ir_imm128(unsigned long long lo, unsigned long long hi, VarType type);
 IrOperand ir_null(void);
-IrOperand ir_temp_op(const char *name, VarType type, const char *struct_name);
-IrOperand ir_local_op(const char *name, VarType type, const char *struct_name, int is_array,
-                      int is_param, int is_string);
-IrOperand ir_global_op(const char *name, VarType type, const char *struct_name, int is_array,
-                       int is_string);
+IrOperand ir_temp_op(const char *name, VarType type);
+IrOperand ir_local_op(const char *name, VarType type, int is_array, int is_param, int is_string);
+IrOperand ir_global_op(const char *name, VarType type, int is_array, int is_string);
 IrOperand ir_func_op(const char *name, VarType type); /* 函数符号（IR_LEA 取地址） */
 
 IrFunc *ir_new_func(IrProgram *p);
 IrInstr *ir_emit(IrFunc *f, IrOp op);
-IrOperand ir_new_temp(IrFunc *f, VarType type, const char *struct_name);
+IrOperand ir_new_temp(IrFunc *f, VarType type);
 int ir_new_label(IrFunc *f);
 
 int ir_add_string(IrProgram *p, const char *value);

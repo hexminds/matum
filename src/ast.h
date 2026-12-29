@@ -107,6 +107,18 @@ int type_is_fn(VarType type);
 VarType type_make_fn(int sig_id);
 int type_fn_sig(VarType type);
 
+/* 名义聚合类型（ADR-0057 S3）：struct/enum 身份随 TypeId 携带，不再旁路字符串。 */
+VarType type_make_struct(const char *name);
+VarType type_make_enum(const char *name);
+int type_is_struct(VarType type);
+int type_is_enum(VarType type);
+int type_is_aggregate(VarType type);
+const char *type_struct_name(VarType type);
+const char *type_enum_name(VarType type);
+const char *type_aggregate_name(VarType type);
+/* 沿 const / pointer / ref / mut ref / pointer(immut) 链下钻，返回首个聚合名义名。 */
+const char *type_agg_name_deep(VarType type);
+
 /* 结构体内存布局策略（TC-0046） */
 typedef enum {
     LAYOUT_DEFAULT = 0,
@@ -164,11 +176,9 @@ typedef struct ASTNode {
 
     /* AST_FUNC_DEF */
     char *func_name;
-    VarType func_ret_type;     /* 返回类型 */
-    char *ret_struct_name;     /* 返回类型的结构体/类名（TYPE_STRUCT 时有效） */
-    struct ASTNode **params;   /* 参数名列表 (AST_IDENT) */
-    VarType *param_types;      /* 参数类型列表 */
-    char **param_struct_names; /* 参数的结构体/类名（TYPE_STRUCT 或指针类型，否则 NULL） */
+    VarType func_ret_type;   /* 返回类型 */
+    struct ASTNode **params; /* 参数名列表 (AST_IDENT) */
+    VarType *param_types;    /* 参数类型列表 */
     int param_count;
     int *is_array_param;       /* 参数是否为数组 (1=是, 0=否) */
     int is_extern_decl;        /* AST_EXTERN_DECL: 1=extern声明, 0=前向声明 */
@@ -177,7 +187,6 @@ typedef struct ASTNode {
     /* AST_VAR_DECL */
     char *var_name;
     struct ASTNode *var_init; /* 初始化表达式，可为 NULL */
-    char *var_struct_name;    /* struct type name (TYPE_STRUCT only) */
 
     /* AST_ARRAY_DECL */
     char *array_name;
@@ -232,9 +241,8 @@ typedef struct ASTNode {
 
     /* AST_STRUCT_DECL */
     char *struct_name;
-    char **field_names;        /* field name strings */
-    VarType *field_types;      /* field type of each field */
-    char **field_struct_names; /* 字段的结构体/类名（TYPE_STRUCT 时有效，否则 NULL） */
+    char **field_names;   /* field name strings */
+    VarType *field_types; /* field type of each field */
     int field_count;
     int field_cap;
     int struct_size;          /* total byte size, computed after declaration */
@@ -254,8 +262,7 @@ typedef struct ASTNode {
     char **enum_type_params; /* 泛型类型参数名列表（无参为 NULL） */
     int enum_type_param_count;
     VarType **enum_variant_payload_types; /* [variant_count]，每变体负载类型数组（无负载为 NULL） */
-    char ***enum_variant_payload_struct_names; /* [variant_count]，TYPE_STRUCT 时有效 */
-    int *enum_variant_payload_counts;          /* [variant_count]，每变体负载个数（0 = 无负载） */
+    int *enum_variant_payload_counts;     /* [variant_count]，每变体负载个数（0 = 无负载） */
 
     /* AST_FIELD_ACCESS & AST_FIELD_ASSIGN */
     struct ASTNode *field_object; /* the struct expression */
@@ -282,7 +289,6 @@ typedef struct ASTNode {
     int type_param_count;
     struct ASTNode *type_body; /* 参数化 struct 模板（AST_STRUCT_DECL），普通别名为 NULL */
     VarType alias_target_type; /* 普通别名目标类型 */
-    char *alias_target_struct; /* 普通别名目标结构体名（TYPE_STRUCT 时） */
 
     /* AST_FUNC_DEF: 泛型函数模板的类型参数（普通函数为 NULL） */
     char **func_type_params; /* 类型参数名列表 */
@@ -342,9 +348,9 @@ ASTNode *ast_new_array_access(const char *name, ASTNode *index);
 ASTNode *ast_new_func_call(const char *name, ASTNode **args, int arg_count);
 ASTNode *ast_new_null(void);
 ASTNode *ast_new_cast(VarType target_type, ASTNode *expr);
-ASTNode *ast_new_sizeof(VarType target_type, const char *struct_name);
-ASTNode *ast_new_alignof(VarType target_type, const char *struct_name);
-ASTNode *ast_new_offsetof(const char *struct_name, const char *field_name);
+ASTNode *ast_new_sizeof(VarType target_type);
+ASTNode *ast_new_alignof(VarType target_type);
+ASTNode *ast_new_offsetof(VarType struct_type, const char *field_name);
 ASTNode *ast_new_static_assert(ASTNode *cond);
 ASTNode *ast_new_deref_assign(ASTNode *target, ASTNode *value);
 ASTNode *ast_new_struct_decl(const char *name);
@@ -374,7 +380,6 @@ typedef struct {
     int param_count;
     ASTNode *template_struct; /* 参数化 struct 的 AST_STRUCT_DECL 模板（深拷贝自有；无参为 NULL） */
     VarType alias_type;       /* 无参别名目标类型 */
-    char *alias_struct;       /* 无参别名目标结构体名（TYPE_STRUCT 时） */
 } TypeAliasDef;
 
 void type_alias_register(ASTNode *type_decl);
@@ -386,15 +391,14 @@ char *generic_mangled_name(const char *base, const TypeArg *args, int arg_count)
 void type_alias_reset(void);
 
 /* struct field management */
-void ast_struct_add_field(ASTNode *struct_decl, const char *name, VarType type,
-                          const char *struct_name);
+void ast_struct_add_field(ASTNode *struct_decl, const char *name, VarType type);
 void ast_struct_add_method(ASTNode *struct_decl, ASTNode *method);
 void ast_enum_add_variant(ASTNode *enum_decl, const char *name, int value);
 /* ADR-0037：设置泛型 enum 类型参数名（深拷贝） */
 void ast_enum_set_type_params(ASTNode *enum_decl, char **type_params, int count);
 /* ADR-0037：为已添加的变体设置负载类型（深拷贝）。variant_index 从 0 起。 */
 void ast_enum_set_variant_payload(ASTNode *enum_decl, int variant_index, const VarType *types,
-                                  char *const *struct_names, int count);
+                                  int count);
 
 /* 向 program/block 添加语句 */
 void ast_add_stmt(ASTNode *block, ASTNode *stmt);
@@ -414,7 +418,6 @@ typedef struct {
     char *base_name; /* 单继承基类名（无则 NULL） */
     char **field_names;
     VarType *field_types;
-    char **field_struct_names; /* 字段的结构体/类名（TYPE_STRUCT 时有效） */
     int *field_offsets;
     int field_count;
     int total_size;
@@ -444,7 +447,6 @@ typedef struct {
     char **param_names;
     int param_count;
     VarType **variant_payload_types;
-    char ***variant_payload_struct_names;
     int *variant_payload_counts;
     int total_size; /* 判别位 + 负载 union 的布局总大小 */
     int total_align;
@@ -458,7 +460,7 @@ typedef struct {
 /* 实例化参数化 enum，返回具体枚举名（mangled）；失败返回 NULL。 */
 char *generic_enum_instantiate(EnumDef *def, const TypeArg *args, int arg_count);
 /* 带负载枚举负载类型的尺寸/对齐（布局唯一计算入口，ADR-0037） */
-void enum_payload_layout(VarType t, const char *struct_name, int *out_size, int *out_align);
+void enum_payload_layout(VarType t, int *out_size, int *out_align);
 void enum_registry_register(ASTNode *enum_decl);
 void enum_registry_register_pre(ASTNode *enum_decl);
 void enum_registry_rename_instance(const char *from_name, const char *to_name);
@@ -469,15 +471,12 @@ void enum_registry_reset(void);
 /* function signature registry - 函数指针签名表（ADR-0026） */
 typedef struct {
     VarType ret_type;
-    char *ret_struct_name;     /* 返回类型的结构体/类名（TYPE_STRUCT 时有效） */
-    VarType *param_types;      /* 参数类型列表 */
-    char **param_struct_names; /* 参数的结构体/类名（TYPE_STRUCT 时有效，否则 NULL） */
+    VarType *param_types; /* 参数类型列表（struct/enum 名义身份随 TypeId 携带） */
     int param_count;
 } FnSig;
 
 /* 注册函数签名并去重，返回签名索引（可传给 type_make_fn） */
-int fn_sig_register(VarType ret_type, const char *ret_struct_name, const VarType *param_types,
-                    char *const *param_struct_names, int param_count);
+int fn_sig_register(VarType ret_type, const VarType *param_types, int param_count);
 const FnSig *fn_sig_lookup(int sig_id);
 int fn_sig_count(void);
 void fn_sig_reset(void);

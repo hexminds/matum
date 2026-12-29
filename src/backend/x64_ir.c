@@ -118,12 +118,12 @@ static int slot_size_for(VarType type, const char *struct_name, int is_string, i
     if (is_array) {
         if (is_param)
             return 8;
-        int elem = struct_name && (type == TYPE_STRUCT || type == TYPE_ENUM)
+        int elem = struct_name && (type_is_struct(type) || type_is_enum(type))
                        ? type_size_named(type, struct_name)
                        : type_size(type);
         return elem * (array_size > 0 ? array_size : 1);
     }
-    if (type == TYPE_STRUCT || type == TYPE_ENUM)
+    if (type_is_struct(type) || type_is_enum(type))
         return type_size_named(type, struct_name);
     return type_size(type);
 }
@@ -147,7 +147,8 @@ static Slot *slot_record(EmitCtx *cx, const char *name, int size, int off) {
 static int slot_struct_align(VarType type, const char *struct_name, int is_string) {
     if (is_128bit_type(type))
         return 16;
-    if (is_string || type_is_pointer(type) || type_strip_const(type) != TYPE_STRUCT || !struct_name)
+    if (is_string || type_is_pointer(type) || !type_is_struct(type_strip_const(type)) ||
+        !struct_name)
         return 1;
     StructDef *def = struct_registry_lookup(struct_name);
     int a = def ? def->total_align : 1;
@@ -659,7 +660,7 @@ static void emit_call_arg_conversion(CodeBuf *cb, VarType actual_type, VarType e
 static void emit_to_float_conversion(CodeBuf *cb, VarType src, VarType dst) {
     if (!is_float_type(dst) || src == dst)
         return;
-    if (src == TYPE_ENUM || type_is_integer(src)) {
+    if (type_is_enum(src) || type_is_integer(src)) {
         int wide = type_size(src) == 8 || (type_is_integer(src) && !is_signed_integer_type(src));
         buf_appendf(cb, "    %s xmm0, %s\n", dst == TYPE_F64 ? "cvtsi2sd" : "cvtsi2ss",
                     wide ? "rax" : "eax");
@@ -761,11 +762,11 @@ static int sysv_enum_has_payload(const char *name) {
 static int sysv_type_align(VarType type, const char *name) {
     if (type_is_pointer(type) || type_is_fn(type) || type == TYPE_STRING)
         return 8;
-    if (type == TYPE_STRUCT) {
+    if (type_is_struct(type)) {
         StructDef *def = name ? struct_registry_lookup(name) : NULL;
         return def && def->total_align > 0 ? def->total_align : 1;
     }
-    if (type == TYPE_ENUM && sysv_enum_has_payload(name)) {
+    if (type_is_enum(type) && sysv_enum_has_payload(name)) {
         EnumDef *def = enum_registry_lookup(name);
         return def && def->total_align > 0 ? def->total_align : 4;
     }
@@ -807,7 +808,7 @@ static int sysv_classify_at(SysvValue *value, VarType type, const char *name, in
         sysv_merge_class(value, base, 16, SYSV_INTEGER);
         return 1;
     }
-    if (type == TYPE_STRUCT) {
+    if (type_is_struct(type)) {
         StructDef *def = name ? struct_registry_lookup(name) : NULL;
         if (!def) {
             value->memory = 1;
@@ -815,7 +816,7 @@ static int sysv_classify_at(SysvValue *value, VarType type, const char *name, in
         }
         for (int i = 0; i < def->field_count; i++) {
             VarType ft = def->field_types[i];
-            const char *fs = def->field_struct_names[i];
+            const char *fs = type_aggregate_name(ft);
             int offset = base + def->field_offsets[i];
             int align = sysv_type_align(ft, fs);
             if (align > 1 && offset % align != 0) {
@@ -827,7 +828,7 @@ static int sysv_classify_at(SysvValue *value, VarType type, const char *name, in
         }
         return 1;
     }
-    if (type == TYPE_ENUM && sysv_enum_has_payload(name)) {
+    if (type_is_enum(type) && sysv_enum_has_payload(name)) {
         EnumDef *def = enum_registry_lookup(name);
         if (!def) {
             value->memory = 1;
@@ -839,11 +840,9 @@ static int sysv_classify_at(SysvValue *value, VarType type, const char *name, in
             int offset = 0;
             for (int j = 0; j < count; j++) {
                 VarType ft = def->variant_payload_types[i][j];
-                const char *fs = def->variant_payload_struct_names[i]
-                                     ? def->variant_payload_struct_names[i][j]
-                                     : NULL;
+                const char *fs = type_aggregate_name(ft);
                 int size = 0, align = 1;
-                enum_payload_layout(ft, fs, &size, &align);
+                enum_payload_layout(ft, &size, &align);
                 offset = align_to(offset, align);
                 int field_offset = base + def->payload_offset + offset;
                 if (align > 1 && field_offset % align != 0) {
@@ -865,7 +864,7 @@ static SysvValue sysv_describe_value(VarType type, const char *name, int force_a
     SysvValue value;
     memset(&value, 0, sizeof(value));
     value.size = type_size_named(type, name);
-    value.aggregate = force_aggregate || type == TYPE_STRING || type == TYPE_STRUCT ||
+    value.aggregate = force_aggregate || type == TYPE_STRING || type_is_struct(type) ||
                       sysv_enum_has_payload(name);
     if (value.size < 1)
         value.size = 1;
@@ -993,12 +992,12 @@ static void sysv_store_reg_to_chunk(CodeBuf *cb, const char *base, int offset, i
 
 static int sysv_param_is_aggregate(const IrParam *param) {
     return !param->is_array &&
-           (param->type == TYPE_STRING || param->type == TYPE_STRUCT ||
-            (param->type == TYPE_ENUM && sysv_enum_has_payload(param->struct_name)));
+           (param->type == TYPE_STRING || type_is_struct(param->type) ||
+            (type_is_enum(param->type) && sysv_enum_has_payload(type_enum_name(param->type))));
 }
 
 static int sysv_return_is_direct(VarType type, const char *name, SysvValue *out) {
-    if (type != TYPE_STRUCT && !(type == TYPE_ENUM && sysv_enum_has_payload(name)))
+    if (!type_is_struct(type) && !(type_is_enum(type) && sysv_enum_has_payload(name)))
         return 0;
     *out = sysv_describe_value(type, name, 1);
     return !out->memory;
@@ -1007,13 +1006,13 @@ static int sysv_return_is_direct(VarType type, const char *name, SysvValue *out)
 static void sysv_emit_value_address(EmitCtx *cx, IrOperand op, VarType value_type) {
     CodeBuf *cb = cx->cb;
     if ((op.kind == IRV_LOCAL || op.kind == IRV_TEMP) && !type_is_pointer(op.type) &&
-        (op.type == TYPE_STRUCT || op.type == TYPE_ENUM)) {
+        (type_is_struct(op.type) || type_is_enum(op.type))) {
         Slot *slot = slot_find(cx, op.name);
         if (slot)
             buf_appendf(cb, "    lea rax, [rbp %d]\n", slot->off);
         else
             buf_append(cb, "    xor eax, eax\n");
-    } else if (op.kind == IRV_GLOBAL && (value_type == TYPE_STRUCT || value_type == TYPE_ENUM)) {
+    } else if (op.kind == IRV_GLOBAL && (type_is_struct(value_type) || type_is_enum(value_type))) {
         char sym[128];
         mangle_global_name(cx, op.name, sym, sizeof(sym));
         g_be->emit_symbol_lea(cb, "rax", sym);
@@ -1058,8 +1057,8 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in, const BackendAbi *abi
 
     SysvValue ret_value;
     memset(&ret_value, 0, sizeof(ret_value));
-    int direct_sret =
-        (in->flags & IRF_SRET) && sysv_return_is_direct(in->type, in->dst.struct_name, &ret_value);
+    int direct_sret = (in->flags & IRF_SRET) &&
+                      sysv_return_is_direct(in->type, type_agg_name_deep(in->type), &ret_value);
     int hidden_sret = (in->flags & IRF_SRET) && !direct_sret;
     SysvArgPlan *plans = sysv_alloc_plans(in->arg_count);
     if (!plans)
@@ -1068,12 +1067,15 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in, const BackendAbi *abi
     for (int i = 0; i < in->arg_count; i++) {
         IrCallArg *arg = &in->args[i];
         int pointer_value = arg->mode != IR_ARG_STRUCT && type_is_pointer(arg->op.type);
+        const char *arg_name = type_agg_name_deep(arg->op.type);
+        if (!arg_name)
+            arg_name = type_agg_name_deep(arg->pass_type);
         int aggregate = arg->mode == IR_ARG_STRUCT ||
-                        (!pointer_value && arg->pass_type == TYPE_STRUCT && !arg->op.is_array) ||
+                        (!pointer_value && type_is_struct(arg->pass_type) && !arg->op.is_array) ||
                         arg->pass_type == TYPE_STRING ||
-                        (arg->pass_type == TYPE_ENUM && sysv_enum_has_payload(arg->op.struct_name));
+                        (type_is_enum(arg->pass_type) && sysv_enum_has_payload(arg_name));
         VarType abi_type = pointer_value ? arg->op.type : arg->pass_type;
-        plans[i].value = sysv_describe_value(abi_type, arg->op.struct_name, aggregate);
+        plans[i].value = sysv_describe_value(abi_type, arg_name, aggregate);
         sysv_assign_arg(&plans[i], &gp, &xmm, &spill, abi);
     }
 
@@ -2019,7 +2021,8 @@ static void emit_sret_return_ptr(EmitCtx *cx) {
     Slot *s = slot_find(cx, "__sret");
     if (cx->fn && abi_for_func(cx->fn)->is_sysv && s) {
         SysvValue value;
-        if (sysv_return_is_direct(cx->fn->ret_type, cx->fn->ret_struct, &value)) {
+        if (sysv_return_is_direct(cx->fn->ret_type, type_aggregate_name(cx->fn->ret_type),
+                                  &value)) {
             buf_appendf(cb, "    mov r11, qword ptr [rbp %d]\n", s->off);
             int gp_ret = 0, xmm_ret = 0;
             for (int c = 0; c < value.chunks; c++) {
@@ -2848,7 +2851,8 @@ static void note_temp(EmitCtx *cx, IrOperand op, int pos) {
     int idx = temp_number(op.name);
     if (idx < 0) {
         /* 命名不合约定：退化为全程存活的固定槽，保守但正确 */
-        slot_add(cx, op.name, op.type, op.struct_name, 0, 0, op.type == TYPE_STRING, 0, 0);
+        slot_add(cx, op.name, op.type, type_aggregate_name(op.type), 0, 0, op.type == TYPE_STRING,
+                 0, 0);
         return;
     }
     if (idx >= cx->tmps_cap) {
@@ -2864,7 +2868,7 @@ static void note_temp(EmitCtx *cx, IrOperand op, int pos) {
         t->seen = 1;
         t->name = op.name;
         t->type = op.type;
-        t->struct_name = op.struct_name;
+        t->struct_name = type_aggregate_name(op.type);
         t->is_string = op.type == TYPE_STRING;
         t->def_pos = pos;
         t->last_use = pos;
@@ -2880,21 +2884,22 @@ static void layout_function(EmitCtx *cx, IrFunc *fn) {
     if (fn->sret_name)
         slot_add(cx, fn->sret_name, type_make_pointer(TYPE_VOID), NULL, 0, 0, 0, 0, 1);
     SysvValue sret_value;
+    const char *ret_agg = type_aggregate_name(fn->ret_type);
     if (abi_for_func(fn)->is_sysv && fn->sret_name &&
-        sysv_return_is_direct(fn->ret_type, fn->ret_struct, &sret_value))
-        slot_add(cx, "__matum_sysv_sret_buffer", fn->ret_type, fn->ret_struct, 0, 0, 0, 0, 0);
+        sysv_return_is_direct(fn->ret_type, ret_agg, &sret_value))
+        slot_add(cx, "__matum_sysv_sret_buffer", fn->ret_type, ret_agg, 0, 0, 0, 0, 0);
 
     for (int i = 0; i < fn->param_count; i++) {
         IrParam *p = &fn->params[i];
-        slot_add(cx, p->name, p->type, p->struct_name, p->is_array, p->is_array,
+        slot_add(cx, p->name, p->type, type_aggregate_name(p->type), p->is_array, p->is_array,
                  p->type == TYPE_STRING, 0, 0);
     }
 
     for (int i = 0; i < fn->code_count; i++) {
         IrInstr *in = &fn->code[i];
         if (in->op == IR_LOCAL_DECL) {
-            slot_add(cx, in->a.name, in->a.type, in->a.struct_name, in->a.is_array, in->a.is_param,
-                     in->a.is_string, (int)in->imm, 0);
+            slot_add(cx, in->a.name, in->a.type, type_aggregate_name(in->a.type), in->a.is_array,
+                     in->a.is_param, in->a.is_string, (int)in->imm, 0);
         }
     }
 
@@ -2928,17 +2933,19 @@ static void layout_function(EmitCtx *cx, IrFunc *fn) {
  * ============================================================ */
 
 static int param_is_aggregate_value(const IrParam *p) {
-    if (!p->struct_name || !p->struct_name[0] || p->is_array)
+    const char *agg = type_aggregate_name(p->type);
+    if (!agg || !agg[0] || p->is_array)
         return 0;
-    if (p->type == TYPE_STRUCT)
+    if (type_is_struct(p->type))
         return !type_is_pointer(p->type);
-    return p->type == TYPE_ENUM && sysv_enum_has_payload(p->struct_name);
+    return type_is_enum(p->type) && sysv_enum_has_payload(agg);
 }
 
 static SysvValue sysv_describe_param(const IrParam *param) {
     if (param->is_array)
         return sysv_describe_value(TYPE_USIZE, NULL, 0);
-    return sysv_describe_value(param->type, param->struct_name, sysv_param_is_aggregate(param));
+    return sysv_describe_value(param->type, type_aggregate_name(param->type),
+                               sysv_param_is_aggregate(param));
 }
 
 static void sysv_store_stack_scalar(CodeBuf *cb, int source_offset, int destination_offset,
@@ -2960,7 +2967,8 @@ static void emit_params_sysv(EmitCtx *cx, IrFunc *fn, CodeBuf *cb, const Backend
         return;
     SysvValue return_value;
     int direct_sret =
-        fn->sret_name && sysv_return_is_direct(fn->ret_type, fn->ret_struct, &return_value);
+        fn->sret_name &&
+        sysv_return_is_direct(fn->ret_type, type_aggregate_name(fn->ret_type), &return_value);
     int gp = 0, xmm = 0, stack = 0;
     if (fn->sret_name && !direct_sret)
         gp++;
@@ -3123,7 +3131,7 @@ static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
         }
 
         if (param_is_aggregate_value(p)) {
-            int sz = type_size_named(p->type, p->struct_name);
+            int sz = type_size_named(p->type, type_aggregate_name(p->type));
             if (gp < max_slots)
                 buf_appendf(cb, "    mov rax, %s\n", pr64[gp]);
             else if (abi->read_stack_params) {
@@ -3515,8 +3523,8 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
                     continue;
                 if (emitted_count < 256)
                     snprintf(emitted[emitted_count++], 128, "%s", g->name);
-                int sz = type_size_named(g->type, g->struct_name);
-                int width_code = (g->kind == IRG_ARRAY || g->type == TYPE_STRUCT || g->is_string ||
+                int sz = type_size_named(g->type, type_aggregate_name(g->type));
+                int width_code = (g->kind == IRG_ARRAY || type_is_struct(g->type) || g->is_string ||
                                   (sz != 1 && sz != 2 && sz != 4 && sz != 8))
                                      ? -1
                                      : sz;
@@ -3524,7 +3532,8 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
             } else if (g->is_external) {
                 char sym[128];
                 g_be->mangle_global(g->name, sym, sizeof(sym));
-                g_be->emit_extern_data(&cb, sym, type_size_named(g->type, g->struct_name));
+                g_be->emit_extern_data(&cb, sym,
+                                       type_size_named(g->type, type_aggregate_name(g->type)));
             }
         }
     }
@@ -3653,7 +3662,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         char sym[160];
         resolve_global_link_name(program, g->name, sym, sizeof(sym));
         g_be->emit_public(&cb, sym);
-        int galign = slot_struct_align(g->type, g->struct_name, g->is_string);
+        int galign = slot_struct_align(g->type, type_aggregate_name(g->type), g->is_string);
         if (galign > 1 && g_be->emit_data_align)
             g_be->emit_data_align(&cb, galign);
         buf_appendf(&cb, "%s:\n", sym);
@@ -3702,18 +3711,19 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         char sym[160];
         resolve_global_link_name(program, g->name, sym, sizeof(sym));
         g_be->emit_public(&cb, sym);
-        int galign = slot_struct_align(g->type, g->struct_name, g->is_string);
+        const char *gagg = type_aggregate_name(g->type);
+        int galign = slot_struct_align(g->type, gagg, g->is_string);
         if (galign > 1 && g_be->emit_data_align)
             g_be->emit_data_align(&cb, galign);
         buf_appendf(&cb, "%s:\n", sym);
         if (g->kind == IRG_ARRAY) {
-            int elem_size = g->struct_name && (g->type == TYPE_STRUCT || g->type == TYPE_ENUM)
-                                ? type_size_named(g->type, g->struct_name)
+            int elem_size = gagg && (type_is_struct(g->type) || type_is_enum(g->type))
+                                ? type_size_named(g->type, gagg)
                                 : type_size(g->type);
             g_be->emit_bss_array(&cb, sym, elem_size, g->array_size);
         } else {
-            g_be->emit_bss_var(&cb, sym, type_size_named(g->type, g->struct_name), g->is_string,
-                               g->type == TYPE_STRUCT && !type_is_pointer(g->type));
+            g_be->emit_bss_var(&cb, sym, type_size_named(g->type, gagg), g->is_string,
+                               type_is_struct(g->type) && !type_is_pointer(g->type));
         }
     }
 

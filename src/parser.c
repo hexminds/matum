@@ -728,7 +728,7 @@ static ASTNode *parse_block(Parser *p);
 static ASTNode *parse_stmt(Parser *p);
 static ASTNode *parse_func_def(Parser *p, int is_exported);
 static VarType parse_type_spec(Parser *p);
-static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out);
+static VarType parse_type_spec(Parser *p);
 static ASTNode *parse_method(Parser *p, const char *class_name);
 static void parse_struct_body(Parser *p, ASTNode *decl, const char *owner_name);
 static ASTNode *parse_type_decl(Parser *p);
@@ -844,8 +844,7 @@ static void parse_struct_body(Parser *p, ASTNode *decl, const char *owner_name) 
 
         Token *field_name = expect(p, TOK_IDENT, "field name");
         expect(p, TOK_COLON, ":");
-        char *field_struct_name = NULL;
-        VarType field_type = parse_type_spec_with_struct(p, &field_struct_name);
+        VarType field_type = parse_type_spec(p);
 
         /* 数组字段: type[] 或 type[N]，按指向元素的指针处理（8 字节） */
         if (current(p)->type == TOK_LBRACKET) {
@@ -853,15 +852,12 @@ static void parse_struct_body(Parser *p, ASTNode *decl, const char *owner_name) 
             if (current(p)->type == TOK_NUMBER)
                 advance(p); /* 吞掉 N（尺寸忽略） */
             expect(p, TOK_RBRACKET, "]");
-            free(field_struct_name);
-            field_struct_name = NULL;
             field_type = type_make_pointer(field_type);
         }
 
         expect(p, TOK_SEMICOLON, ";");
 
-        ast_struct_add_field(decl, field_name->literal, field_type, field_struct_name);
-        free(field_struct_name);
+        ast_struct_add_field(decl, field_name->literal, field_type);
     }
 
     expect(p, TOK_RBRACE, "}");
@@ -876,9 +872,11 @@ static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out) {
     TypeArg *args = NULL;
     if (current(p)->type != TOK_RPAREN) {
         for (;;) {
-            char *sname = NULL;
-            VarType t = parse_type_spec_with_struct(p, &sname);
-            if (t == TYPE_STRUCT && sname) {
+            VarType t = parse_type_spec(p);
+            if (type_is_struct(t)) {
+                const char *sname = type_struct_name(t);
+                if (!sname)
+                    sname = "";
                 EnumDef *edef = enum_registry_lookup(sname);
                 if (!edef) {
                     const char *dot = strchr(sname, '.');
@@ -892,32 +890,31 @@ static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out) {
                                 prefix[plen] = '\0';
                             }
                             if (prefix && parser_is_import_alias(p, prefix))
-                                t = TYPE_ENUM;
+                                t = type_make_enum(sname);
                             free(prefix);
                         }
                     } else if (strcmp(sname, "AllocError") == 0 &&
                                parser_is_import_alias(p, "core")) {
-                        t = TYPE_ENUM;
+                        t = type_make_enum(sname);
                     } else if (strcmp(sname, "StringError") == 0 &&
                                parser_is_import_alias(p, "core")) {
-                        t = TYPE_ENUM;
+                        t = type_make_enum(sname);
                     }
                 }
                 if (edef)
-                    t = TYPE_ENUM;
+                    t = type_make_enum(sname);
             }
+            char *sname = NULL;
             if (type_is_param(t) || type_is_param_ptr(t)) {
                 diag_error(p->path, current(p)->line, 0, "type argument must be a concrete type");
                 p->had_error = 1;
-                free(sname);
-                sname = NULL;
                 t = TYPE_VOID;
             }
-            if (t != TYPE_STRUCT && t != TYPE_ENUM) {
-                free(sname);
-                sname = NULL;
+            if (type_is_aggregate(t)) {
+                const char *an = type_agg_name_deep(t);
+                sname = an ? strdup(an) : NULL;
             }
-            if (t == TYPE_STRUCT && sname && struct_registry_lookup(sname) == NULL) {
+            if (type_is_struct(t) && sname && struct_registry_lookup(sname) == NULL) {
                 diag_error(p->path, current(p)->line, 0, "unknown type '%s'", sname);
                 p->had_error = 1;
                 free(sname);
@@ -1004,21 +1001,16 @@ static ASTNode *parse_type_decl(Parser *p) {
         if (decl->type_param_count == 0) {
             /* 无参 type Alias = struct { ... }; 直接注册为结构体类型并指向该结构（BUG-107） */
             struct_registry_register(body, p->path);
-            decl->alias_target_type = TYPE_STRUCT;
-            decl->alias_target_struct = strdup(body->struct_name);
+            decl->alias_target_type = type_make_struct(body->struct_name);
         }
     } else {
-        char *sname = NULL;
-        VarType t = parse_type_spec_with_struct(p, &sname);
+        VarType t = parse_type_spec(p);
         if (type_is_param(t) || type_is_param_ptr(t)) {
             diag_error(p->path, kw->line, 0, "type alias target cannot be a bare type parameter");
             p->had_error = 1;
-            free(sname);
-            sname = NULL;
             t = TYPE_VOID;
         }
         decl->alias_target_type = t;
-        decl->alias_target_struct = sname;
     }
 
     expect(p, TOK_SEMICOLON, ";");
@@ -1076,52 +1068,35 @@ static ASTNode *parse_trait_decl(Parser *p) {
         expect(p, TOK_LPAREN, "(");
         ASTNode **params = NULL;
         VarType *param_types = NULL;
-        char **param_struct_names = NULL;
         int *is_array_param = NULL;
         int param_count = 0, param_cap = 0;
         if (current(p)->type == TOK_IDENT) {
             param_cap = 4;
             params = (ASTNode **)malloc(sizeof(ASTNode *) * param_cap);
             param_types = (VarType *)malloc(sizeof(VarType) * param_cap);
-            param_struct_names = (char **)calloc(param_cap, sizeof(char *));
             is_array_param = (int *)malloc(sizeof(int) * param_cap);
             do {
                 Token *pname = expect(p, TOK_IDENT, "parameter name");
                 expect(p, TOK_COLON, ":");
-                char *sname = NULL;
-                VarType pt = parse_type_spec_with_struct(p, &sname);
-                if (pt != TYPE_STRUCT && !type_is_pointer(pt)) {
-                    free(sname);
-                    sname = NULL;
-                }
+                VarType pt = parse_type_spec(p);
                 if (param_count >= param_cap) {
                     param_cap *= 2;
                     params = (ASTNode **)realloc(params, sizeof(ASTNode *) * param_cap);
                     param_types = (VarType *)realloc(param_types, sizeof(VarType) * param_cap);
-                    param_struct_names =
-                        (char **)realloc(param_struct_names, sizeof(char *) * param_cap);
                     is_array_param = (int *)realloc(is_array_param, sizeof(int) * param_cap);
                 }
                 params[param_count] = at_line(ast_new_ident(pname->literal), pname->line);
                 param_types[param_count] = pt;
-                param_struct_names[param_count] = sname;
                 is_array_param[param_count] = 0;
                 param_count++;
             } while (current(p)->type == TOK_COMMA && advance(p));
         }
         expect(p, TOK_RPAREN, ")");
         expect(p, TOK_COLON, ":");
-        char *rsname = NULL;
-        VarType rt = parse_type_spec_with_struct(p, &rsname);
-        if (rt != TYPE_STRUCT && !type_is_pointer(rt)) {
-            free(rsname);
-            rsname = NULL;
-        }
+        VarType rt = parse_type_spec(p);
 
         ASTNode *sig = ast_new_extern_decl(rt, mname->literal, params, param_types, param_count,
                                            is_array_param, 0);
-        sig->param_struct_names = param_struct_names;
-        sig->ret_struct_name = rsname;
         sig->line = fnkw->line;
         if (current(p)->type == TOK_LBRACE) {
             diag_error(p->path, current(p)->line, 0, "trait method cannot have a body");
@@ -1252,11 +1227,9 @@ static ASTNode *parse_enum_decl(Parser *p) {
             advance(p); /* 吞掉 ( */
             int pc = 0, pcap = 0;
             VarType *ptypes = NULL;
-            char **pstruct = NULL;
             if (current(p)->type != TOK_RPAREN) {
                 for (;;) {
-                    char *sname = NULL;
-                    VarType t = parse_type_spec_with_struct(p, &sname);
+                    VarType t = parse_type_spec(p);
                     if (t == TYPE_VOID) {
                         diag_error(p->path, variant_name->line, 0, "payload type cannot be 'void'");
                         p->had_error = 1;
@@ -1264,10 +1237,8 @@ static ASTNode *parse_enum_decl(Parser *p) {
                     if (pc >= pcap) {
                         pcap = pcap ? pcap * 2 : 4;
                         ptypes = (VarType *)realloc(ptypes, sizeof(VarType) * (size_t)pcap);
-                        pstruct = (char **)realloc(pstruct, sizeof(char *) * (size_t)pcap);
                     }
                     ptypes[pc] = t;
-                    pstruct[pc] = sname;
                     pc++;
                     if (current(p)->type != TOK_COMMA)
                         break;
@@ -1275,10 +1246,7 @@ static ASTNode *parse_enum_decl(Parser *p) {
                 }
             }
             expect(p, TOK_RPAREN, ")");
-            ast_enum_set_variant_payload(decl, variant_index, ptypes, pstruct, pc);
-            for (int i = 0; i < pc; i++)
-                free(pstruct[i]);
-            free(pstruct);
+            ast_enum_set_variant_payload(decl, variant_index, ptypes, pc);
             free(ptypes);
         }
 
@@ -1330,25 +1298,20 @@ static ASTNode *parse_method(Parser *p, const char *class_name) {
     int count = fn->param_count;
     ASTNode **params = (ASTNode **)malloc(sizeof(ASTNode *) * (count + 1));
     VarType *param_types = (VarType *)malloc(sizeof(VarType) * (count + 1));
-    char **param_struct_names = (char **)malloc(sizeof(char *) * (count + 1));
     int *is_array_param = (int *)malloc(sizeof(int) * (count + 1));
     params[0] = at_line(ast_new_ident("self"), fn->line);
-    param_types[0] = type_make_pointer(TYPE_STRUCT);
-    param_struct_names[0] = NULL; /* self 的类型名由 owner_class 提供 */
+    param_types[0] = type_make_pointer(type_make_struct(class_name));
     is_array_param[0] = 0;
     for (int i = 0; i < count; i++) {
         params[i + 1] = fn->params[i];
         param_types[i + 1] = fn->param_types[i];
-        param_struct_names[i + 1] = fn->param_struct_names ? fn->param_struct_names[i] : NULL;
         is_array_param[i + 1] = fn->is_array_param[i];
     }
-    free(fn->param_struct_names);
     free(fn->params);
     free(fn->param_types);
     free(fn->is_array_param);
     fn->params = params;
     fn->param_types = param_types;
-    fn->param_struct_names = param_struct_names;
     fn->is_array_param = is_array_param;
     fn->param_count = count + 1;
 
@@ -1533,30 +1496,26 @@ static ASTNode *parse_primary(Parser *p) {
         TokenType kind = tok->type;
         advance(p);
         expect(p, TOK_LPAREN, "(");
-        char *sname = NULL;
-        VarType target = parse_type_spec_with_struct(p, &sname);
+        VarType target = parse_type_spec(p);
         expect(p, TOK_RPAREN, ")");
-        ASTNode *node = at_line(kind == TOK_SIZEOF ? ast_new_sizeof(target, sname)
-                                                   : ast_new_alignof(target, sname),
-                                tok->line);
-        free(sname);
+        ASTNode *node = at_line(
+            kind == TOK_SIZEOF ? ast_new_sizeof(target) : ast_new_alignof(target), tok->line);
         return node;
     }
 
     if (tok->type == TOK_OFFSETOF) {
         advance(p);
         expect(p, TOK_LPAREN, "(");
-        char *sname = NULL;
-        VarType target = parse_type_spec_with_struct(p, &sname);
+        VarType target = parse_type_spec(p);
+        const char *sname = type_struct_name(target);
         expect(p, TOK_COMMA, ",");
         Token *fld = expect(p, TOK_IDENT, "field name");
         expect(p, TOK_RPAREN, ")");
-        if (target != TYPE_STRUCT || !sname) {
+        if (!type_is_struct(target) || !sname) {
             diag_error(p->path, tok->line, 0, "offset_of requires a struct type");
             p->had_error = 1;
         }
-        ASTNode *node = at_line(ast_new_offsetof(sname, fld ? fld->literal : NULL), tok->line);
-        free(sname);
+        ASTNode *node = at_line(ast_new_offsetof(target, fld ? fld->literal : NULL), tok->line);
         return node;
     }
 
@@ -1921,14 +1880,14 @@ static ASTNode *parse_expr(Parser *p) { return parse_or(p); }
 
 /* ---- 类型解析 ---- */
 
-static VarType parse_function_type(Parser *p, char **struct_name_out);
+static VarType parse_function_type(Parser *p);
 
 /* type_spec = "int" | "char" | "void" | "bool" | "i8" | ... | "usize" | "isize" */
-static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
+static VarType parse_type_spec(Parser *p) {
     TokenType t = current(p)->type;
     if (t == TOK_CONST) {
         Token *tok = advance(p);
-        VarType inner = parse_type_spec_with_struct(p, struct_name_out);
+        VarType inner = parse_type_spec(p);
         if (type_is_const(inner)) {
             diag_error(p->path, tok->line, 0, "duplicate const qualifier");
             p->had_error = 1;
@@ -1939,7 +1898,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
     if (t == TOK_REF) {
         Token *tok = advance(p);
         expect(p, TOK_LPAREN, "(");
-        VarType pointee = parse_type_spec_with_struct(p, struct_name_out);
+        VarType pointee = parse_type_spec(p);
         expect(p, TOK_RPAREN, ")");
         if (type_is_fn(pointee)) {
             diag_error(p->path, tok->line, 0,
@@ -1954,7 +1913,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
         if (current(p)->type == TOK_REF) {
             advance(p);
             expect(p, TOK_LPAREN, "(");
-            VarType pointee = parse_type_spec_with_struct(p, struct_name_out);
+            VarType pointee = parse_type_spec(p);
             expect(p, TOK_RPAREN, ")");
             if (type_is_fn(pointee)) {
                 diag_error(p->path, tok->line, 0,
@@ -1973,7 +1932,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
         diag_error(p->path, tok->line, 0, "immut is only allowed inside pointer(...)");
         p->had_error = 1;
         /* 继续解析以尽可能恢复，但类型无效 */
-        return parse_type_spec_with_struct(p, struct_name_out);
+        return parse_type_spec(p);
     }
     if (t == TOK_POINTER) {
         Token *tok = advance(p);
@@ -1986,7 +1945,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
                 advance(p);
             }
             /* 透传结构体名：pointer(immut ClassName) 记录指向的类名 */
-            VarType pointee = parse_type_spec_with_struct(p, struct_name_out);
+            VarType pointee = parse_type_spec(p);
             expect(p, TOK_RPAREN, ")");
             if (type_is_fn(pointee)) {
                 diag_error(p->path, tok->line, 0,
@@ -1997,7 +1956,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
             return type_make_pimmut(pointee);
         }
         /* 透传结构体名：pointer(ClassName) 记录指向的类名，便于 p.field 自动解引用 */
-        VarType pointee = parse_type_spec_with_struct(p, struct_name_out);
+        VarType pointee = parse_type_spec(p);
         expect(p, TOK_RPAREN, ")");
         if (type_is_fn(pointee)) {
             diag_error(p->path, tok->line, 0,
@@ -2013,7 +1972,7 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
         return result;
     }
     if (t == TOK_FUNCTION) {
-        return parse_function_type(p, struct_name_out);
+        return parse_function_type(p);
     }
     if (t == TOK_INT) {
         advance(p);
@@ -2115,8 +2074,6 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
         int tp = parser_type_param_index(p, name);
         if (tp >= 0) {
             free(name);
-            if (struct_name_out)
-                *struct_name_out = NULL;
             return type_make_param(tp);
         }
 
@@ -2132,21 +2089,15 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
             diag_error(p->path, first->line, 0, "trait '%s' cannot be used as a type", name);
             p->had_error = 1;
             free(name);
-            if (struct_name_out)
-                *struct_name_out = NULL;
             return TYPE_VOID;
         }
 
         if (parser_is_import_alias(p, "core") &&
             (strcmp(name, "AllocError") == 0 || strcmp(name, "StringError") == 0 ||
              strcmp(name, "core.AllocError") == 0 || strcmp(name, "core.StringError") == 0)) {
-            char *qualified = strchr(name, '.') ? strdup(name) : strdup(name);
-            if (struct_name_out)
-                *struct_name_out = qualified;
-            else
-                free(qualified);
+            VarType et = type_make_enum(name);
             free(name);
-            return TYPE_ENUM;
+            return et;
         }
 
         /* type 别名（ADR-0028）：参数化别名需圆括号类型实参触发实例化；
@@ -2155,8 +2106,6 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
         if (alias) {
             if (alias->param_count == 0) {
                 free(name);
-                if (struct_name_out)
-                    *struct_name_out = alias->alias_struct ? strdup(alias->alias_struct) : NULL;
                 return alias->alias_type;
             }
             if (current(p)->type == TOK_LPAREN) {
@@ -2171,15 +2120,11 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
                                "type alias '%s' expects %d type argument(s), got %d",
                                first->literal, alias->param_count, arg_count);
                     p->had_error = 1;
-                    if (struct_name_out)
-                        *struct_name_out = NULL;
                     return TYPE_VOID;
                 }
-                if (struct_name_out)
-                    *struct_name_out = inst_name;
-                else
-                    free(inst_name);
-                return TYPE_STRUCT;
+                VarType st = type_make_struct(inst_name);
+                free(inst_name);
+                return st;
             }
             /* 共存回退（TC-0160）：参数化别名（如 core 的 Slice(T)）与同名非泛型 struct
              * （如 core.memory 的 Slice）并存时，无圆括号写法解析为非泛型 struct。 */
@@ -2191,19 +2136,15 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
                         co_sd = struct_registry_lookup(dot + 1);
                 }
                 if (co_sd) {
-                    if (struct_name_out)
-                        *struct_name_out = name;
-                    else
-                        free(name);
-                    return TYPE_STRUCT;
+                    VarType st = type_make_struct(name);
+                    free(name);
+                    return st;
                 }
             }
             diag_error(p->path, first->line, 0, "type alias '%s' requires %d type argument(s)",
                        first->literal, alias->param_count);
             p->had_error = 1;
             free(name);
-            if (struct_name_out)
-                *struct_name_out = NULL;
             return TYPE_VOID;
         }
 
@@ -2227,29 +2168,21 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
                                    "enum '%s' expects %d type argument(s), got %d", first->literal,
                                    edef->param_count, arg_count);
                         p->had_error = 1;
-                        if (struct_name_out)
-                            *struct_name_out = NULL;
                         return TYPE_VOID;
                     }
-                    if (struct_name_out)
-                        *struct_name_out = inst_name;
-                    else
-                        free(inst_name);
-                    return TYPE_ENUM;
+                    VarType et = type_make_enum(inst_name);
+                    free(inst_name);
+                    return et;
                 }
                 diag_error(p->path, first->line, 0, "enum '%s' requires %d type argument(s)",
                            first->literal, edef->param_count);
                 p->had_error = 1;
                 free(name);
-                if (struct_name_out)
-                    *struct_name_out = NULL;
                 return TYPE_VOID;
             }
-            if (struct_name_out)
-                *struct_name_out = name;
-            else
-                free(name);
-            return TYPE_ENUM;
+            VarType et = type_make_enum(name);
+            free(name);
+            return et;
         }
         if (current(p)->type == TOK_LPAREN) {
             TypeArg *args = NULL;
@@ -2258,22 +2191,15 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
             char *inst_name = generic_mangled_name(name, args, arg_count);
             free_type_args(&args, arg_count);
             free(name);
-            if (!inst_name) {
-                if (struct_name_out)
-                    *struct_name_out = NULL;
+            if (!inst_name)
                 return TYPE_VOID;
-            }
-            if (struct_name_out)
-                *struct_name_out = inst_name;
-            else
-                free(inst_name);
-            return TYPE_ENUM;
+            VarType et = type_make_enum(inst_name);
+            free(inst_name);
+            return et;
         }
-        if (struct_name_out)
-            *struct_name_out = name;
-        else
-            free(name);
-        return TYPE_STRUCT;
+        VarType st = type_make_struct(name);
+        free(name);
+        return st;
     }
 
     diag_error(p->path, current(p)->line, 0, "expected type, got '%s'", current(p)->literal);
@@ -2282,43 +2208,28 @@ static VarType parse_type_spec_with_struct(Parser *p, char **struct_name_out) {
     return TYPE_I32;
 }
 
-/* parse_type_spec: 不关心具体的结构体类型名，仅返回 VarType */
-static VarType parse_type_spec(Parser *p) { return parse_type_spec_with_struct(p, NULL); }
-
 /* function(param_types...): ret_type —— 受限函数指针类型（ADR-0026）。
  * 无参数名、无闭包、无嵌套函数类型；参数/返回值仅允许基础标量、struct、pointer。 */
-static VarType parse_function_type(Parser *p, char **struct_name_out) {
+static VarType parse_function_type(Parser *p) {
     Token *tok = advance(p); /* 吞掉 'function' */
     expect(p, TOK_LPAREN, "(");
 
     VarType *param_types = NULL;
-    char **param_struct_names = NULL;
     int param_count = 0, param_cap = 0;
 
     if (current(p)->type != TOK_RPAREN) {
         for (;;) {
-            char *ps = NULL;
-            VarType pt = parse_type_spec_with_struct(p, &ps);
+            VarType pt = parse_type_spec(p);
             if (type_is_fn(pt)) {
                 diag_error(p->path, tok->line, 0, "nested function types are not supported");
                 p->had_error = 1;
-                free(ps);
-                ps = NULL;
                 pt = TYPE_VOID;
-            }
-            if (pt != TYPE_STRUCT && !type_is_pointer(pt)) {
-                free(ps);
-                ps = NULL;
             }
             if (param_count >= param_cap) {
                 param_cap = param_cap ? param_cap * 2 : 4;
                 param_types = (VarType *)realloc(param_types, sizeof(VarType) * (size_t)param_cap);
-                param_struct_names =
-                    (char **)realloc(param_struct_names, sizeof(char *) * (size_t)param_cap);
             }
-            param_types[param_count] = pt;
-            param_struct_names[param_count] = ps;
-            param_count++;
+            param_types[param_count++] = pt;
             if (current(p)->type != TOK_COMMA)
                 break;
             advance(p);
@@ -2327,30 +2238,15 @@ static VarType parse_function_type(Parser *p, char **struct_name_out) {
     expect(p, TOK_RPAREN, ")");
     expect(p, TOK_COLON, ":");
 
-    char *ret_struct = NULL;
-    VarType ret_type = parse_type_spec_with_struct(p, &ret_struct);
+    VarType ret_type = parse_type_spec(p);
     if (type_is_fn(ret_type)) {
         diag_error(p->path, tok->line, 0, "nested function types are not supported (return type)");
         p->had_error = 1;
-        free(ret_struct);
-        ret_struct = NULL;
         ret_type = TYPE_VOID;
     }
-    if (ret_type != TYPE_STRUCT && !type_is_pointer(ret_type)) {
-        free(ret_struct);
-        ret_struct = NULL;
-    }
 
-    int sig = fn_sig_register(ret_type, ret_struct, param_types, param_struct_names, param_count);
-
-    for (int i = 0; i < param_count; i++)
-        free(param_struct_names[i]);
+    int sig = fn_sig_register(ret_type, param_types, param_count);
     free(param_types);
-    free(param_struct_names);
-    free(ret_struct);
-
-    if (struct_name_out)
-        *struct_name_out = NULL;
     return type_make_fn(sig);
 }
 
@@ -2368,15 +2264,13 @@ static ASTNode *parse_var_decl(Parser *p) {
         return at_line(ast_new_var_decl(TYPE_VOID, "_", init), name->line);
     }
     expect(p, TOK_COLON, ":");
-    char *struct_name = NULL;
-    VarType type = parse_type_spec_with_struct(p, &struct_name);
+    VarType type = parse_type_spec(p);
 
     /* 数组声明: let IDENT : type [N] */
     if (current(p)->type == TOK_LBRACKET) {
         if (type == TYPE_STRING) {
             diag_error(p->path, current(p)->line, 0, "String arrays are not supported");
             p->had_error = 1;
-            free(struct_name);
             return NULL;
         }
         advance(p); /* 吞掉 [ */
@@ -2384,12 +2278,7 @@ static ASTNode *parse_var_decl(Parser *p) {
         int size = (int)parse_int_literal(size_tok->literal);
         expect(p, TOK_RBRACKET, "]");
         expect(p, TOK_SEMICOLON, ";");
-        ASTNode *decl = at_line(ast_new_array_decl(type, name->literal, size), name->line);
-        if ((type == TYPE_STRUCT || type == TYPE_ENUM) && struct_name)
-            decl->var_struct_name = struct_name;
-        else
-            free(struct_name);
-        return decl;
+        return at_line(ast_new_array_decl(type, name->literal, size), name->line);
     }
 
     /* 普通变量声明 */
@@ -2400,13 +2289,7 @@ static ASTNode *parse_var_decl(Parser *p) {
     }
 
     expect(p, TOK_SEMICOLON, ";");
-    ASTNode *decl = at_line(ast_new_var_decl(type, name->literal, init), name->line);
-    if (struct_name && (type == TYPE_STRUCT || type == TYPE_ENUM || type_is_pointer(type))) {
-        decl->var_struct_name = struct_name;
-    } else {
-        free(struct_name);
-    }
-    return decl;
+    return at_line(ast_new_var_decl(type, name->literal, init), name->line);
 }
 
 /* extern let: "extern" "let" IDENT ":" type [ "[" NUMBER "]" ] ";"（ADR-0047，仅顶层） */
@@ -2421,8 +2304,7 @@ static ASTNode *parse_extern_let(Parser *p, Visibility vis, int has_vis, int is_
     }
     Token *name = expect(p, TOK_IDENT, "variable name");
     expect(p, TOK_COLON, ":");
-    char *struct_name = NULL;
-    VarType type = parse_type_spec_with_struct(p, &struct_name);
+    VarType type = parse_type_spec(p);
     ASTNode *decl = NULL;
 
     if (current(p)->type == TOK_LBRACKET) {
@@ -2438,10 +2320,6 @@ static ASTNode *parse_extern_let(Parser *p, Visibility vis, int has_vis, int is_
             (void)parse_expr(p);
         }
         decl = at_line(ast_new_array_decl(type, name ? name->literal : "_", size), kw->line);
-        if ((type == TYPE_STRUCT || type == TYPE_ENUM) && struct_name)
-            decl->var_struct_name = struct_name;
-        else
-            free(struct_name);
     } else {
         if (current(p)->type == TOK_ASSIGN) {
             diag_error(p->path, current(p)->line, current(p)->col,
@@ -2451,10 +2329,6 @@ static ASTNode *parse_extern_let(Parser *p, Visibility vis, int has_vis, int is_
             (void)parse_expr(p);
         }
         decl = at_line(ast_new_var_decl(type, name ? name->literal : "_", NULL), kw->line);
-        if (struct_name && (type == TYPE_STRUCT || type == TYPE_ENUM || type_is_pointer(type)))
-            decl->var_struct_name = struct_name;
-        else
-            free(struct_name);
     }
     expect(p, TOK_SEMICOLON, ";");
     if (type == TYPE_VOID) {
@@ -2915,7 +2789,6 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
 
     ASTNode **params = NULL;
     VarType *param_types = NULL;
-    char **param_struct_names = NULL;
     int *is_array_param = NULL;
     int param_count = 0;
     int param_cap = 0;
@@ -2924,28 +2797,19 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
         param_cap = 4;
         params = (ASTNode **)malloc(sizeof(ASTNode *) * param_cap);
         param_types = (VarType *)malloc(sizeof(VarType) * param_cap);
-        param_struct_names = (char **)malloc(sizeof(char *) * param_cap);
         is_array_param = (int *)malloc(sizeof(int) * param_cap);
 
         do {
             Token *pname = expect(p, TOK_IDENT, "parameter name");
             expect(p, TOK_COLON, ":");
-            char *pstruct_name = NULL;
-            VarType ptype = parse_type_spec_with_struct(p, &pstruct_name);
-            if (ptype != TYPE_STRUCT && ptype != TYPE_ENUM && !type_is_pointer(ptype)) {
-                free(pstruct_name);
-                pstruct_name = NULL;
-            }
+            VarType ptype = parse_type_spec(p);
             if (param_count >= param_cap) {
                 param_cap *= 2;
                 params = (ASTNode **)realloc(params, sizeof(ASTNode *) * param_cap);
                 param_types = (VarType *)realloc(param_types, sizeof(VarType) * param_cap);
-                param_struct_names =
-                    (char **)realloc(param_struct_names, sizeof(char *) * param_cap);
                 is_array_param = (int *)realloc(is_array_param, sizeof(int) * param_cap);
             }
             param_types[param_count] = ptype;
-            param_struct_names[param_count] = pstruct_name;
             params[param_count] = at_line(ast_new_ident(pname->literal), pname->line);
             is_array_param[param_count] = 0;
             /* 检查数组参数: name: type[] */
@@ -2967,9 +2831,6 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
                 advance(p);
                 expect(p, TOK_RBRACKET, "]");
                 is_array_param[param_count] = 1;
-                /* 数组参数按指针传递，不参与按值结构体语义 */
-                free(param_struct_names[param_count]);
-                param_struct_names[param_count] = NULL;
             }
             param_count++;
         } while (current(p)->type == TOK_COMMA && advance(p));
@@ -2977,12 +2838,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
 
     expect(p, TOK_RPAREN, ")");
     expect(p, TOK_COLON, ":");
-    char *ret_struct_name = NULL;
-    VarType ret_type = parse_type_spec_with_struct(p, &ret_struct_name);
-    if (ret_type != TYPE_STRUCT && ret_type != TYPE_ENUM && !type_is_pointer(ret_type)) {
-        free(ret_struct_name);
-        ret_struct_name = NULL;
-    }
+    VarType ret_type = parse_type_spec(p);
 
     if ((is_extern && call_abi == CALL_ABI_DEFAULT) || current(p)->type == TOK_SEMICOLON) {
         /* 裸 extern 或前向声明（没有函数体）；带标签 extern 允许只写 ';' 声明 */
@@ -2990,8 +2846,6 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
         ASTNode *decl = ast_new_extern_decl(ret_type, name->literal, params, param_types,
                                             param_count, is_array_param, is_extern);
         decl->line = name->line;
-        decl->param_struct_names = param_struct_names;
-        decl->ret_struct_name = ret_struct_name;
         decl->is_exported = is_exported;
         decl->is_unsafe = is_unsafe;
         decl->call_abi = call_abi;
@@ -3006,8 +2860,6 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     ASTNode *decl = ast_new_func_def(ret_type, name->literal, params, param_types, param_count,
                                      is_array_param, body);
     decl->line = name->line;
-    decl->param_struct_names = param_struct_names;
-    decl->ret_struct_name = ret_struct_name;
     decl->is_exported = is_exported;
     decl->is_unsafe = is_unsafe;
     decl->call_abi = call_abi;
@@ -3675,14 +3527,12 @@ ASTNode *parser_parse_program(Parser *p) {
             advance(p); /* <vis> let */
             Token *var_name = expect(p, TOK_IDENT, "variable name");
             expect(p, TOK_COLON, ":");
-            char *struct_name = NULL;
-            VarType vtype = parse_type_spec_with_struct(p, &struct_name);
+            VarType vtype = parse_type_spec(p);
             ASTNode *decl = NULL;
             if (current(p)->type == TOK_LBRACKET) {
                 if (vtype == TYPE_STRING) {
                     diag_error(p->path, current(p)->line, 0, "String arrays are not supported");
                     p->had_error = 1;
-                    free(struct_name);
                     return program;
                 }
                 advance(p);
@@ -3691,10 +3541,6 @@ ASTNode *parser_parse_program(Parser *p) {
                 decl = at_line(ast_new_array_decl(vtype, var_name->literal,
                                                   (int)parse_int_literal(size_token->literal)),
                                var_name->line);
-                if ((vtype == TYPE_STRUCT || vtype == TYPE_ENUM) && struct_name)
-                    decl->var_struct_name = struct_name;
-                else
-                    free(struct_name);
             } else {
                 ASTNode *init = NULL;
                 if (current(p)->type == TOK_ASSIGN) {
@@ -3702,10 +3548,6 @@ ASTNode *parser_parse_program(Parser *p) {
                     init = parse_expr(p);
                 }
                 decl = at_line(ast_new_var_decl(vtype, var_name->literal, init), var_name->line);
-                if ((vtype == TYPE_STRUCT || vtype == TYPE_ENUM) && struct_name)
-                    decl->var_struct_name = struct_name;
-                else
-                    free(struct_name);
             }
             decl->is_exported = (vis != VIS_PRIVATE);
             decl->visibility = vis;
@@ -3858,14 +3700,12 @@ ASTNode *parser_parse_program(Parser *p) {
             advance(p); /* 吞掉 let */
             Token *var_name = expect(p, TOK_IDENT, "variable name");
             expect(p, TOK_COLON, ":");
-            char *struct_name = NULL;
-            VarType vtype = parse_type_spec_with_struct(p, &struct_name);
+            VarType vtype = parse_type_spec(p);
 
             if (current(p)->type == TOK_LBRACKET) {
                 if (vtype == TYPE_STRING) {
                     diag_error(p->path, current(p)->line, 0, "String arrays are not supported");
                     p->had_error = 1;
-                    free(struct_name);
                     return program;
                 }
                 advance(p);
@@ -3875,10 +3715,6 @@ ASTNode *parser_parse_program(Parser *p) {
                     at_line(ast_new_array_decl(vtype, var_name->literal,
                                                (int)parse_int_literal(size_token->literal)),
                             var_name->line);
-                if ((vtype == TYPE_STRUCT || vtype == TYPE_ENUM) && struct_name)
-                    adecl->var_struct_name = struct_name;
-                else
-                    free(struct_name);
                 if (has_pending_section) {
                     adecl->section_name = pending_section;
                     pending_section = NULL;
@@ -3900,10 +3736,6 @@ ASTNode *parser_parse_program(Parser *p) {
                 }
                 ASTNode *decl =
                     at_line(ast_new_var_decl(vtype, var_name->literal, init), var_name->line);
-                if ((vtype == TYPE_STRUCT || vtype == TYPE_ENUM) && struct_name)
-                    decl->var_struct_name = struct_name;
-                else
-                    free(struct_name);
                 if (has_pending_section) {
                     decl->section_name = pending_section;
                     pending_section = NULL;

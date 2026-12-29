@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 239 (Confirmed 23, Done 192, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 179 (latest: [SESSION-20261229-29](sessions/SESSION-20261229-29.md))
+- **Task cards**: 240 (Confirmed 23, Done 193, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 180 (latest: [SESSION-20261229-30](sessions/SESSION-20261229-30.md))
 - **ADRs**: 57
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0240](task-cards/TC-0240-typeid-nominal-struct-name-convergence.md) | Done | L3 | 2026-12-29T23:20:00+08:00 | NP-09 / ADR-0057 S3：由 TypeId 携带 struct/enum 名义身份并收敛旁路 struct_name |
 | [TC-0239](task-cards/TC-0239-t24-std-sys-capture-timeout.md) | Done | L2 | 2026-12-29T23:03:00+08:00 | T-24 std.sys 子进程捕获真超时控制（read_pipe_timeout / wait_process_timeout / pf_run_capture） |
 | [TC-0238](task-cards/TC-0238-l2-darwin-zerofill-bss.md) | Done | L2 | 2026-12-29T22:43:00+08:00 | 补齐 L2 自举前端 Darwin 运行时 .bss 节（修复 TC-0237 后 hosted_smoke 失败） |
 | [TC-0237](task-cards/TC-0237-darwin-restore-zerofill-bss.md) | Done | L2 | 2026-12-29T22:13:00+08:00 | 消费 TATUM-TC456 回执并移除 backend_darwin 的 BSS 并入 .data 临时规避 |
 | [TC-0236](task-cards/TC-0236-typeid-type-table-s1-s2.md) | Done | L3 | 2026-12-29T21:55:00+08:00 | NP-09 / ADR-0057 S1+S2：interned TypeId 与 TypeTable 类型池内核并替换 VarType 位掩码 |
-| [TC-0235](task-cards/TC-0235-sl08-prerelease-match-scope.md) | Done | L2 | 2026-12-29T21:00:00+08:00 | SL-08 SemVer 预发布匹配作用域对齐 npm/cargo（NP-08，ADR-0042 修订 + src/semver.c） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-29 | [SESSION-20261229-30](sessions/SESSION-20261229-30.md) | 会话交接：接手并完成 silverfox 上的 TC-0240（NP-09 / ADR-0057 S3 收敛旁路 struct_name） |
 | 2026-12-29 | [SESSION-20261229-29](sessions/SESSION-20261229-29.md) | 会话交接：TC-0239 完成 T-24 std.sys 子进程捕获真超时控制（silverfox macOS 11 全绿） |
 | 2026-12-29 | [SESSION-20261229-28](sessions/SESSION-20261229-28.md) | 会话交接：清理 silverfox 收件箱并完成 TC-0238（L2 Darwin 运行时恢复 .bss 节） |
 | 2026-12-29 | [SESSION-20261229-27](sessions/SESSION-20261229-27.md) | 会话交接：TC-0237 消费 TATUM-TC456 回执并恢复 Darwin 真 zerofill .bss（silverfox macOS 11） |
 | 2026-12-29 | [SESSION-20261229-26](sessions/SESSION-20261229-26.md) | 会话交接：TC-0236（NP-09 / ADR-0057 S1+S2）TypeTable/TypeId 内核与替换 VarType 位掩码全绿 |
-| 2026-12-29 | [SESSION-20261229-25](sessions/SESSION-20261229-25.md) | 会话交接：TC-0235（SL-08 / NP-08）实现与收口（silverfox macOS 11） |

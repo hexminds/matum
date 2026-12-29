@@ -321,7 +321,7 @@ static int is_global_string(const char *name) {
 static void add_global_var_named(const char *name, VarType vt, const char *struct_name) {
     for (int i = 0; i < g_global_var_count; i++) {
         if (strcmp(g_global_var_names[i], name) == 0) {
-            if (vt == TYPE_STRUCT && struct_name)
+            if (type_is_struct(vt) && struct_name)
                 snprintf(g_global_var_struct_names[i], 64, "%s", struct_name);
             return;
         }
@@ -334,7 +334,7 @@ static void add_global_var_named(const char *name, VarType vt, const char *struc
         g_global_var_struct_names, &g_global_var_struct_names_cap, g_global_var_count + 1, 64);
     snprintf(g_global_var_names[g_global_var_count], 64, "%s", name);
     g_global_var_types[g_global_var_count] = vt;
-    if (vt == TYPE_STRUCT && struct_name)
+    if (type_is_struct(vt) && struct_name)
         snprintf(g_global_var_struct_names[g_global_var_count], 64, "%s", struct_name);
     else
         g_global_var_struct_names[g_global_var_count][0] = '\0';
@@ -345,7 +345,7 @@ static void add_global_array_named(const char *name, VarType vt, const char *str
     for (int i = 0; i < g_global_array_count; i++) {
         if (strcmp(g_global_arrays[i], name) == 0) {
             g_global_array_types[i] = vt;
-            if (vt == TYPE_STRUCT && struct_name)
+            if (type_is_struct(vt) && struct_name)
                 snprintf(g_global_array_struct_names[i], 64, "%s", struct_name);
             else
                 g_global_array_struct_names[i][0] = '\0';
@@ -361,7 +361,7 @@ static void add_global_array_named(const char *name, VarType vt, const char *str
                                  g_global_array_count + 1, 64);
     snprintf(g_global_arrays[g_global_array_count], 64, "%s", name);
     g_global_array_types[g_global_array_count] = vt;
-    if (vt == TYPE_STRUCT && struct_name)
+    if (type_is_struct(vt) && struct_name)
         snprintf(g_global_array_struct_names[g_global_array_count], 64, "%s", struct_name);
     else
         g_global_array_struct_names[g_global_array_count][0] = '\0';
@@ -503,11 +503,9 @@ static int get_enum_constant_value(const char *name) {
 }
 
 static int param_is_struct_value(const ASTNode *decl, int index) {
-    if (!decl || !decl->param_struct_names || index < 0 || index >= decl->param_count)
+    if (!decl || index < 0 || index >= decl->param_count)
         return 0;
-    if (!decl->param_struct_names[index] || !decl->param_struct_names[index][0])
-        return 0;
-    if (decl->param_types[index] != TYPE_STRUCT || type_is_pointer(decl->param_types[index]))
+    if (!type_is_struct(decl->param_types[index]) || type_is_pointer(decl->param_types[index]))
         return 0;
     if (decl->is_array_param && decl->is_array_param[index])
         return 0;
@@ -522,14 +520,6 @@ static int function_signatures_equal(const ASTNode *left, const ASTNode *right) 
         int right_array = right->is_array_param && right->is_array_param[i];
         if (left->param_types[i] != right->param_types[i] || left_array != right_array)
             return 0;
-        const char *left_struct = left->param_struct_names ? left->param_struct_names[i] : NULL;
-        const char *right_struct = right->param_struct_names ? right->param_struct_names[i] : NULL;
-        if (left_struct && right_struct) {
-            if (strcmp(left_struct, right_struct) != 0)
-                return 0;
-        } else if (left_struct != right_struct) {
-            return 0;
-        }
     }
     return 1;
 }
@@ -617,15 +607,10 @@ static int struct_names_equal(const char *a, const char *b) {
 /* 声明与已注册的函数签名是否结构式相等（无协变/逆变）。 */
 static int fn_sig_matches_decl(const FnSig *sig, const ASTNode *decl) {
     if (!sig || !decl || sig->ret_type != decl->func_ret_type ||
-        !struct_names_equal(sig->ret_struct_name, decl->ret_struct_name) ||
         sig->param_count != decl->param_count)
         return 0;
     for (int i = 0; i < sig->param_count; i++) {
         if (sig->param_types[i] != decl->param_types[i])
-            return 0;
-        const char *a = sig->param_struct_names ? sig->param_struct_names[i] : NULL;
-        const char *b = decl->param_struct_names ? decl->param_struct_names[i] : NULL;
-        if (!struct_names_equal(a, b))
             return 0;
     }
     return 1;
@@ -633,8 +618,7 @@ static int fn_sig_matches_decl(const FnSig *sig, const ASTNode *decl) {
 
 /* 按声明注册（去重）签名，返回可用于 type_make_fn 的 sig_id。 */
 static int fn_sig_from_decl(ASTNode *decl) {
-    return fn_sig_register(decl->func_ret_type, decl->ret_struct_name, decl->param_types,
-                           decl->param_struct_names, decl->param_count);
+    return fn_sig_register(decl->func_ret_type, decl->param_types, decl->param_count);
 }
 
 /* address(fn) / cast 消歧时按签名挑出唯一重载。 */
@@ -688,10 +672,6 @@ static int extern_let_same_type(const ASTNode *a, const ASTNode *b) {
         return 0;
     if (aa && a->array_size != b->array_size)
         return 0;
-    if ((a->var_struct_name == NULL) != (b->var_struct_name == NULL))
-        return 0;
-    if (a->var_struct_name && strcmp(a->var_struct_name, b->var_struct_name) != 0)
-        return 0;
     if (a->is_extern_immut != b->is_extern_immut || a->is_linker_symbol != b->is_linker_symbol)
         return 0;
     return 1;
@@ -703,7 +683,8 @@ static void check_extern_let_decls(ASTNode *program) {
         const char *na = top_var_decl_name(a);
         if (!na)
             continue;
-        if (a->is_extern_let && type_size_named(a->var_type, a->var_struct_name) <= 0) {
+        if (a->is_extern_let &&
+            type_size_named(a->var_type, type_aggregate_name(a->var_type)) <= 0) {
             char msg[256];
             snprintf(msg, sizeof(msg), "extern let type must have a computable size ('%s')", na);
             irgen_error_at(a, msg);
@@ -792,9 +773,11 @@ static void collect_symbols(ASTNode *program) {
             else
                 add_name(&g_externs, &g_extern_count, &g_extern_cap, stmt->func_name);
         } else if (stmt->type == AST_ARRAY_DECL) {
-            add_global_array_named(stmt->array_name, stmt->var_type, stmt->var_struct_name);
+            add_global_array_named(stmt->array_name, stmt->var_type,
+                                   type_agg_name_deep(stmt->var_type));
         } else if (stmt->type == AST_VAR_DECL) {
-            add_global_var_named(stmt->var_name, stmt->var_type, stmt->var_struct_name);
+            add_global_var_named(stmt->var_name, stmt->var_type,
+                                 type_agg_name_deep(stmt->var_type));
             if (stmt->var_type == TYPE_STRING)
                 add_name(&g_global_strings, &g_global_string_count, &g_global_string_cap,
                          stmt->var_name);
@@ -847,7 +830,7 @@ static int ssa_value_valid(SsaValue v) { return v.id >= 0; }
  * 指针 pointer(T)、函数指针 function(...)、字符串 String。
  * （不含结构体、数组）。 */
 static int ssa_scalar_ok(VarType t) {
-    return type_is_integer(t) || t == TYPE_BOOL || t == TYPE_ENUM || is_float_type(t) ||
+    return type_is_integer(t) || t == TYPE_BOOL || type_is_enum(t) || is_float_type(t) ||
            type_is_pointer(t) || type_is_fn(t) || t == TYPE_STRING;
 }
 
@@ -992,6 +975,12 @@ static GenLocal *gen_add_local_ex(GenCtx *cx, const char *name, VarType type,
         cx->cap *= 2;
         cx->locals = (GenLocal *)realloc(cx->locals, sizeof(GenLocal) * cx->cap);
     }
+    if (struct_name && struct_name[0]) {
+        if (type == TYPE_STRUCT)
+            type = type_make_struct(struct_name);
+        else if (type == TYPE_ENUM)
+            type = type_make_enum(struct_name);
+    }
     GenLocal *v = &cx->locals[cx->count++];
     memset(v, 0, sizeof(*v));
     snprintf(v->name, sizeof(v->name), "%s", name);
@@ -1000,13 +989,12 @@ static GenLocal *gen_add_local_ex(GenCtx *cx, const char *name, VarType type,
     v->is_param = is_param;
     v->is_string = is_string;
     v->array_size = array_size;
-    if (struct_name && (type == TYPE_STRUCT || type == TYPE_ENUM || type_is_pointer(type)))
+    if (struct_name && (type_is_struct(type) || type_is_enum(type) || type_is_pointer(type)))
         snprintf(v->struct_name, sizeof(v->struct_name), "%s", struct_name);
 
     if (declare) {
         IrInstr *in = ir_emit(cx->fn, IR_LOCAL_DECL);
-        in->a = ir_local_op(v->name, type, v->struct_name[0] ? v->struct_name : NULL, is_array,
-                            is_param, is_string);
+        in->a = ir_local_op(v->name, type, is_array, is_param, is_string);
         in->imm = array_size;
     }
     return v;
@@ -1039,7 +1027,7 @@ static int match_type_is_scalar(VarType t) {
     t = type_strip_const(t);
     if (type_is_param(t) || type_is_param_ptr(t))
         return 0;
-    if (t == TYPE_VOID || t == TYPE_STRUCT || t == TYPE_ENUM || t == TYPE_STRING)
+    if (t == TYPE_VOID || type_is_struct(t) || type_is_enum(t) || t == TYPE_STRING)
         return 0;
     return type_is_integer(t) || is_float_type(t) || type_is_pointer(t) || type_is_fn(t);
 }
@@ -1054,7 +1042,7 @@ static int match_integer_only(VarType t) {
 /* ADR-0048：聚合类型（TYPE_STRUCT / TYPE_ENUM）可作为 match 绑定、臂结果与 ? 负载。 */
 static int match_type_is_aggregate(VarType t) {
     t = type_strip_const(t);
-    return t == TYPE_STRUCT || t == TYPE_ENUM;
+    return type_is_struct(t) || type_is_enum(t);
 }
 
 /* match 绑定与臂结果允许的类型：标量或聚合；TYPE_STRING / 数组 / void 继续拒绝。 */
@@ -1065,10 +1053,9 @@ static int match_type_supported(VarType t) {
 static const char *canonical_agg_name(const char *name);
 
 static const char *match_payload_struct_name(const EnumDef *def, int vidx, int j) {
-    if (!def || !def->variant_payload_struct_names || vidx < 0 ||
-        !def->variant_payload_struct_names[vidx])
+    if (!def || !def->variant_payload_types || vidx < 0 || !def->variant_payload_types[vidx])
         return NULL;
-    const char *n = def->variant_payload_struct_names[vidx][j];
+    const char *n = type_aggregate_name(def->variant_payload_types[vidx][j]);
     if (!n || !n[0])
         return NULL;
     const char *cn = canonical_agg_name(n);
@@ -1106,7 +1093,7 @@ static int agg_names_equal(VarType kind, const char *a, const char *b) {
     if (strcmp(a, b) == 0)
         return 1;
     kind = type_strip_const(kind);
-    if (kind == TYPE_ENUM) {
+    if (type_is_enum(kind)) {
         const char *ca = enum_registry_resolve_name(a);
         const char *cb = enum_registry_resolve_name(b);
         if (ca && cb && strcmp(ca, cb) == 0)
@@ -1140,7 +1127,7 @@ static VarType match_unify_pair(VarType a, VarType b, int *ok) {
 
 static const char *match_type_display_into(VarType t, const char *name, char *buf, size_t n) {
     t = type_strip_const(t);
-    if ((t == TYPE_STRUCT || t == TYPE_ENUM) && name && name[0])
+    if ((type_is_struct(t) || type_is_enum(t)) && name && name[0])
         snprintf(buf, n, "%s", name);
     else
         snprintf(buf, n, "%s", var_type_name(t));
@@ -1152,11 +1139,11 @@ static EnumDef *match_scrutinee_enum(GenCtx *cx, ASTNode *scrut) {
         return NULL;
     GenLocal *v = gen_find_local(cx, scrut->value);
     if (v) {
-        if (v->type == TYPE_ENUM && v->struct_name[0])
+        if (type_is_enum(v->type) && v->struct_name[0])
             return enum_registry_lookup(v->struct_name);
         return NULL;
     }
-    if (find_global_var_type(scrut->value) == TYPE_ENUM) {
+    if (type_is_enum(find_global_var_type(scrut->value))) {
         const char *gs = find_global_var_struct_name(scrut->value);
         if (gs && gs[0])
             return enum_registry_lookup(gs);
@@ -1234,10 +1221,10 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node) {
         VarType fp_type = fn_var_type(cx, node->call_name);
         if (type_is_fn(fp_type)) {
             const FnSig *sig = fn_sig_lookup(type_fn_sig(fp_type));
-            return sig ? sig->ret_struct_name : NULL;
+            return sig ? type_agg_name_deep(sig->ret_type) : NULL;
         }
         ASTNode *decl = resolve_function_call(cx, node);
-        return decl ? decl->ret_struct_name : NULL;
+        return decl ? type_agg_name_deep(decl->func_ret_type) : NULL;
     }
     if (node->type == AST_METHOD_CALL) {
         const char *obj_struct = expr_struct_name_cx(cx, node->receiver);
@@ -1245,11 +1232,11 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node) {
             VarType ft = struct_registry_field_type(obj_struct, node->call_name);
             if (type_is_fn(ft)) {
                 const FnSig *sig = fn_sig_lookup(type_fn_sig(ft));
-                return sig ? sig->ret_struct_name : NULL;
+                return sig ? type_agg_name_deep(sig->ret_type) : NULL;
             }
         }
         ASTNode *decl = resolve_method_call(cx, node);
-        return decl ? decl->ret_struct_name : NULL;
+        return decl ? type_agg_name_deep(decl->func_ret_type) : NULL;
     }
     if (node->type == AST_NEW)
         return node->new_class_name;
@@ -1377,8 +1364,10 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         long long value = parse_int_literal(node->value);
         return (value > 2147483647LL || value < -2147483648LL) ? TYPE_I64 : TYPE_I32;
     }
-    case AST_ENUM_VARIANT:
-        return TYPE_ENUM;
+    case AST_ENUM_VARIANT: {
+        EnumDef *ed = enum_registry_lookup(node->enum_name);
+        return type_make_enum(ed ? ed->name : node->enum_name);
+    }
     case AST_MATCH:
         if (node->var_type != TYPE_VOID)
             return node->var_type;
@@ -1561,7 +1550,7 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         return decl ? decl->func_ret_type : TYPE_INT;
     }
     case AST_NEW:
-        return type_make_pointer(TYPE_STRUCT);
+        return type_make_pointer(type_make_struct(node->new_class_name));
     default:
         return TYPE_INT;
     }
@@ -1607,7 +1596,7 @@ static TypeArg *infer_type_args(GenCtx *cx, ASTNode *tmpl, const ASTNode *call, 
         VarType resolved =
             is_ptr ? (type_is_pointer(actual) ? type_pointee(actual) : TYPE_VOID) : actual;
         const char *resolved_struct =
-            (resolved == TYPE_STRUCT || resolved == TYPE_ENUM) ? actual_struct : NULL;
+            (type_is_struct(resolved) || type_is_enum(resolved)) ? actual_struct : NULL;
 
         if (seen[k]) {
             if (args[k].type != resolved ||
@@ -1648,9 +1637,7 @@ static int trait_impl_has_method(const char *trait_name, const ASTNode *method,
         /* 首参 = 实现类型 */
         if (impl->param_types[0] != concrete->type)
             continue;
-        const char *impl_struct = (impl->param_struct_names && impl->param_types[0] == TYPE_STRUCT)
-                                      ? impl->param_struct_names[0]
-                                      : NULL;
+        const char *impl_struct = type_struct_name(impl->param_types[0]);
         if (!struct_names_equal(impl_struct, concrete->type_name))
             continue;
         /* 其余参数 */
@@ -1660,10 +1647,8 @@ static int trait_impl_has_method(const char *trait_name, const ASTNode *method,
                 ok = 0;
                 break;
             }
-            const char *a = method->param_struct_names ? method->param_struct_names[k] : NULL;
-            const char *b = (impl->param_struct_names && method->param_types[k] == TYPE_STRUCT)
-                                ? impl->param_struct_names[k + 1]
-                                : NULL;
+            const char *a = type_struct_name(method->param_types[k]);
+            const char *b = type_struct_name(impl->param_types[k + 1]);
             if (!struct_names_equal(a, b)) {
                 ok = 0;
                 break;
@@ -1673,8 +1658,8 @@ static int trait_impl_has_method(const char *trait_name, const ASTNode *method,
             continue;
         if (impl->func_ret_type != method->func_ret_type)
             continue;
-        const char *ra = method->ret_struct_name;
-        const char *rb = (impl->func_ret_type == TYPE_STRUCT) ? impl->ret_struct_name : NULL;
+        const char *ra = type_struct_name(method->func_ret_type);
+        const char *rb = type_struct_name(impl->func_ret_type);
         if (!struct_names_equal(ra, rb))
             continue;
         return 1;
@@ -1802,10 +1787,9 @@ static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call) {
                 break;
             }
             if (actual_type == expected_type) {
-                if (!type_is_pointer(actual_type) && actual_type == TYPE_STRUCT) {
+                if (!type_is_pointer(actual_type) && type_is_struct(actual_type)) {
                     const char *actual_struct = expr_struct_name_cx(cx, call->args[arg]);
-                    const char *expected_struct =
-                        decl->param_struct_names ? decl->param_struct_names[arg] : NULL;
+                    const char *expected_struct = type_struct_name(decl->param_types[arg]);
                     if (actual_struct && expected_struct &&
                         strcmp(actual_struct, expected_struct) != 0) {
                         exact_match = 0;
@@ -1889,7 +1873,7 @@ static IrOperand emit_conv(GenCtx *cx, IrOperand src, VarType to, int mode) {
     if (src.kind == IRV_NONE)
         return src;
     SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    IrOperand dst = ir_new_temp(cx->fn, to, NULL);
+    IrOperand dst = ir_new_temp(cx->fn, to);
     IrInstr *in = ir_emit(cx->fn, IR_CAST);
     in->dst = dst;
     in->a = src;
@@ -1905,7 +1889,7 @@ static IrOperand emit_conv(GenCtx *cx, IrOperand src, VarType to, int mode) {
 }
 
 static IrOperand emit_tobool(GenCtx *cx, IrOperand src) {
-    IrOperand dst = ir_new_temp(cx->fn, TYPE_I32, NULL);
+    IrOperand dst = ir_new_temp(cx->fn, TYPE_I32);
     IrInstr *in = ir_emit(cx->fn, IR_TOBOOL);
     in->dst = dst;
     in->a = src;
@@ -1914,7 +1898,7 @@ static IrOperand emit_tobool(GenCtx *cx, IrOperand src) {
 }
 
 static IrOperand emit_move(GenCtx *cx, VarType type, IrOperand src) {
-    IrOperand dst = ir_new_temp(cx->fn, type, NULL);
+    IrOperand dst = ir_new_temp(cx->fn, type);
     IrInstr *in = ir_emit(cx->fn, IR_MOVE);
     in->dst = dst;
     in->a = src;
@@ -1923,7 +1907,14 @@ static IrOperand emit_move(GenCtx *cx, VarType type, IrOperand src) {
 }
 
 static IrOperand emit_lea(GenCtx *cx, IrOperand place, VarType ptr_type, const char *struct_name) {
-    IrOperand dst = ir_new_temp(cx->fn, ptr_type, struct_name);
+    if (struct_name && struct_name[0] && type_is_pointer(ptr_type)) {
+        VarType inner = type_pointee(ptr_type);
+        if (inner == TYPE_STRUCT)
+            ptr_type = type_make_pointer(type_make_struct(struct_name));
+        else if (inner == TYPE_ENUM)
+            ptr_type = type_make_pointer(type_make_enum(struct_name));
+    }
+    IrOperand dst = ir_new_temp(cx->fn, ptr_type);
     IrInstr *in = ir_emit(cx->fn, IR_LEA);
     in->dst = dst;
     in->a = place;
@@ -1965,9 +1956,13 @@ static int enum_payload_type_match(VarType expected, const char *expected_name, 
                                    const char *actual_name) {
     expected = type_strip_const(expected);
     actual = type_strip_const(actual);
-    if (expected == TYPE_STRUCT || expected == TYPE_ENUM || actual == TYPE_STRUCT ||
-        actual == TYPE_ENUM)
-        return expected == actual && agg_names_equal(expected, expected_name, actual_name);
+    if (type_is_struct(expected) || type_is_enum(expected) || type_is_struct(actual) ||
+        type_is_enum(actual)) {
+        if (type_is_struct(expected) != type_is_struct(actual) ||
+            type_is_enum(expected) != type_is_enum(actual))
+            return 0;
+        return agg_names_equal(expected, expected_name, actual_name);
+    }
     if (is_float_type(expected) || is_float_type(actual) || type_is_pointer(expected) ||
         type_is_pointer(actual) || type_is_fn(expected) || type_is_fn(actual))
         return expected == actual;
@@ -2013,7 +2008,7 @@ static EnumDef *resolve_payload_enum_variant(GenCtx *cx, ASTNode *node, const ch
                 consistent = 0;
                 break;
             }
-            char *owned = (at == TYPE_STRUCT || at == TYPE_ENUM) && an ? strdup(an) : NULL;
+            char *owned = (type_is_struct(at) || type_is_enum(at)) && an ? strdup(an) : NULL;
             if (known[k]) {
                 if (args[k].type != at ||
                     ((owned || args[k].type_name) &&
@@ -2080,10 +2075,7 @@ static EnumDef *resolve_payload_enum_variant(GenCtx *cx, ASTNode *node, const ch
     }
     for (int j = 0; j < pcount; j++) {
         VarType expected = def->variant_payload_types[vidx][j];
-        const char *ename =
-            (def->variant_payload_struct_names && def->variant_payload_struct_names[vidx])
-                ? def->variant_payload_struct_names[vidx][j]
-                : NULL;
+        const char *ename = type_agg_name_deep(expected);
         ASTNode *arg = node->args[j];
         if (arg && arg->type == AST_NULL && type_is_pointer(expected))
             continue;
@@ -2120,9 +2112,9 @@ static void emit_enum_zero(GenCtx *cx, IrOperand place, const EnumDef *def) {
 /* 负载类型是否按内存块（取源地址整块复制）：结构体与带负载枚举是；
  * 无负载（tagless）枚举的表示是 4 字节标量值，按标量存储路径处理。 */
 static int payload_type_is_block(VarType pt, const char *ps) {
-    if (pt == TYPE_STRUCT)
+    if (type_is_struct(pt))
         return 1;
-    if (pt == TYPE_ENUM) {
+    if (type_is_enum(pt)) {
         EnumDef *ed = enum_registry_lookup(ps);
         return ed && ed->payload_size > 0;
     }
@@ -2137,16 +2129,13 @@ static void emit_enum_payload_writes_at(GenCtx *cx, IrOperand addr, const EnumDe
     int off = def->payload_offset;
     for (int j = 0; j < node->arg_count; j++) {
         VarType pt = def->variant_payload_types[vidx][j];
-        const char *ps =
-            (def->variant_payload_struct_names && def->variant_payload_struct_names[vidx])
-                ? def->variant_payload_struct_names[vidx][j]
-                : NULL;
+        const char *ps = type_aggregate_name(pt);
         int sz = 0, al = 1;
-        enum_payload_layout(pt, ps, &sz, &al);
+        enum_payload_layout(pt, &sz, &al);
         off = (off + al - 1) & ~(al - 1);
         IrOperand dst = addr;
         if (off > 0) {
-            dst = ir_new_temp(cx->fn, type_make_pointer(TYPE_ENUM), def->name);
+            dst = ir_new_temp(cx->fn, type_make_pointer(type_make_enum(def->name)));
             IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
             add->dst = dst;
             add->a = addr;
@@ -2185,7 +2174,7 @@ static void emit_enum_payload_writes(GenCtx *cx, IrOperand place, const EnumDef 
 /* 判断命名类型是否为「带负载枚举」：需 sret 按值传递（判别位 + 负载整体复制）。
  * 无负载枚举（tagless）总大小为 4，按普通标量返回判别位即可。 */
 static EnumDef *payload_enum_lookup(VarType type, const char *name) {
-    if (type != TYPE_ENUM || !name || !name[0])
+    if (!type_is_enum(type) || !name || !name[0])
         return NULL;
     EnumDef *def = enum_registry_lookup(name);
     if (!def || def->payload_size <= 0)
@@ -2204,9 +2193,10 @@ static IrOperand emit_enum_variant_construct(GenCtx *cx, ASTNode *node, const En
                                   : enum_registry_variant_value(node->enum_name, node->value);
     char name[64];
     hidden_name(cx, "enumtmp", name, sizeof(name));
-    gen_add_local_ex(cx, name, TYPE_ENUM, def->name, 0, 0, 0, 0, 1);
-    IrOperand place = ir_local_op(name, TYPE_ENUM, def->name, 0, 0, 0);
-    IrOperand addr = emit_lea(cx, place, type_make_pointer(TYPE_ENUM), def->name);
+    VarType def_type = type_make_enum(def->name);
+    gen_add_local_ex(cx, name, def_type, def->name, 0, 0, 0, 0, 1);
+    IrOperand place = ir_local_op(name, def_type, 0, 0, 0);
+    IrOperand addr = emit_lea(cx, place, type_make_pointer(def_type), def->name);
     emit_enum_zero_at(cx, addr, def);
     IrInstr *st = ir_emit(cx->fn, IR_STORE);
     st->dst = place;
@@ -2224,12 +2214,9 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
     if (node->type == AST_IDENT) {
         GenLocal *v = gen_find_local(cx, node->value);
         if (v) {
-            IrOperand place =
-                ir_local_op(v->name, v->type, v->struct_name[0] ? v->struct_name : NULL,
-                            v->is_array, v->is_param, v->is_string);
+            IrOperand place = ir_local_op(v->name, v->type, v->is_array, v->is_param, v->is_string);
             if (type_is_pointer(v->type)) {
-                IrOperand dst =
-                    ir_new_temp(cx->fn, v->type, v->struct_name[0] ? v->struct_name : NULL);
+                IrOperand dst = ir_new_temp(cx->fn, v->type);
                 IrInstr *in = ir_emit(cx->fn, IR_LOAD);
                 in->dst = dst;
                 in->a = place;
@@ -2245,9 +2232,8 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
         }
         check_extern_var_access(cx, node, node->value, 0);
         VarType gt = find_global_var_type(node->value);
-        IrOperand place = ir_global_op(node->value, gt, find_global_var_struct_name(node->value), 0,
-                                       is_global_string(node->value));
-        VarType gpt = type_make_pointer(gt == TYPE_STRUCT ? TYPE_STRUCT : gt);
+        IrOperand place = ir_global_op(node->value, gt, 0, is_global_string(node->value));
+        VarType gpt = type_make_pointer(type_is_struct(gt) ? TYPE_STRUCT : gt);
         IrOperand dst = emit_lea(cx, place, gpt, find_global_var_struct_name(node->value));
         ssa_emit_lea(cx, node->value, gpt);
         return dst;
@@ -2258,14 +2244,14 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
         IrOperand idx = lower_expr(cx, node->array_access_index);
         SsaValue ssa_idx = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         VarType elem = expr_type_cx(cx, node);
-        IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(elem), elem_struct);
+        IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(elem));
         IrInstr *in = ir_emit(cx->fn, IR_ELEM_ADDR);
         in->dst = dst;
         in->a = idx;
         in->c = array_place_operand(cx, node->array_access_name, node);
         in->type = elem;
-        in->imm = (elem == TYPE_STRUCT && elem_struct) ? type_size_named(elem, elem_struct)
-                                                       : type_size(elem);
+        in->imm = (type_is_struct(elem) && elem_struct) ? type_size_named(elem, elem_struct)
+                                                        : type_size(elem);
         if (cx->ssa_on && ssa_value_valid(ssa_idx)) {
             SsaValue base_v =
                 ssa_value_new(g_ssa_prog, type_make_pointer(elem), node->array_access_name);
@@ -2291,13 +2277,12 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
 static IrOperand array_place_operand(GenCtx *cx, const char *name, const ASTNode *site) {
     GenLocal *v = gen_find_local(cx, name);
     if (v) {
-        return ir_local_op(v->name, v->type, v->struct_name[0] ? v->struct_name : NULL, 1,
-                           v->is_param, v->is_string);
+        return ir_local_op(v->name, v->type, 1, v->is_param, v->is_string);
     }
     check_extern_var_access(cx, site, name, 0);
     if (is_global_string(name))
-        return ir_global_op(name, TYPE_STRING, NULL, 0, 1);
-    return ir_global_op(name, find_global_array_type(name), NULL, 1, 0);
+        return ir_global_op(name, TYPE_STRING, 0, 1);
+    return ir_global_op(name, find_global_array_type(name), 1, 0);
 }
 
 /* ---- 调用参数构建 ---- */
@@ -2335,13 +2320,13 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
             is_float_type(expected_type) && (is_float_type(at) || type_is_integer(at));
 
         if (param_is_struct_value(decl, pidx)) {
-            const char *expected_struct = decl->param_struct_names[pidx];
+            const char *expected_struct = type_agg_name_deep(expected_type);
             const char *actual_struct = expr_struct_name_cx(cx, arg);
             if (actual_struct && !agg_names_equal(TYPE_STRUCT, actual_struct, expected_struct)) {
                 char msg[192];
                 snprintf(msg, sizeof(msg),
                          "struct type mismatch in argument %d: expected '%s', got '%s'", pidx + 1,
-                         expected_struct, actual_struct);
+                         expected_struct ? expected_struct : "?", actual_struct);
                 irgen_error_at(arg, msg);
             }
             IrOperand addr = lower_struct_base(cx, arg);
@@ -2353,11 +2338,11 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
 
         /* BUG-054：带负载枚举按值传参与结构体同口径——调用者传源地址，被调者按 total_size 复制；
          * tagless 枚举（payload_size == 0）仍走下方标量判别位路径。 */
-        if (decl && decl->param_struct_names && pidx >= 0 && pidx < decl->param_count &&
-            type_strip_const(expected_type) == TYPE_ENUM &&
+        if (decl && pidx >= 0 && pidx < decl->param_count &&
+            type_is_enum(type_strip_const(expected_type)) &&
             !(decl->is_array_param && decl->is_array_param[pidx])) {
-            EnumDef *param_enum = payload_enum_lookup(type_strip_const(expected_type),
-                                                      decl->param_struct_names[pidx]);
+            const char *param_agg = type_agg_name_deep(expected_type);
+            EnumDef *param_enum = payload_enum_lookup(type_strip_const(expected_type), param_agg);
             if (param_enum) {
                 IrOperand src = arg->type == AST_ENUM_VARIANT
                                     ? emit_enum_variant_construct(cx, arg, param_enum)
@@ -2422,8 +2407,10 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name, 
 
     IrOperand sret_addr = ir_none();
     VarType ret_type = decl ? decl->func_ret_type : TYPE_I32;
-    const char *ret_struct = decl ? decl->ret_struct_name : NULL;
-    int struct_sret = decl && ret_type == TYPE_STRUCT && ret_struct && ret_struct[0];
+    const char *ret_struct = decl ? type_agg_name_deep(ret_type) : NULL;
+    if (!ret_struct && decl)
+        ret_struct = type_aggregate_name(decl->func_ret_type);
+    int struct_sret = decl && type_is_struct(ret_type) && ret_struct && ret_struct[0];
     EnumDef *ret_enum = struct_sret ? NULL : payload_enum_lookup(ret_type, ret_struct);
     int need_sret = struct_sret || (ret_enum != NULL);
 
@@ -2432,9 +2419,9 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name, 
         char prefix[32];
         snprintf(prefix, sizeof(prefix), "sret");
         hidden_name(cx, prefix, name, sizeof(name));
-        VarType slot_type = struct_sret ? TYPE_STRUCT : TYPE_ENUM;
+        VarType slot_type = struct_sret ? type_make_struct(ret_struct) : type_make_enum(ret_struct);
         gen_add_local_ex(cx, name, slot_type, ret_struct, 0, 0, 0, 0, 1);
-        sret_addr = emit_lea(cx, ir_local_op(name, slot_type, ret_struct, 0, 0, 0),
+        sret_addr = emit_lea(cx, ir_local_op(name, slot_type, 0, 0, 0),
                              type_make_pointer(slot_type), ret_struct);
     }
 
@@ -2448,16 +2435,16 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name, 
 
     build_call_args(cx, decl, args, arg_count, param_offset, &list, ssa_args, &ssa_ok);
 
-    const char *ret_struct_use = need_sret ? ret_struct : NULL;
     VarType dst_type;
     if (need_sret)
-        dst_type = type_make_pointer(struct_sret ? TYPE_STRUCT : TYPE_ENUM);
+        dst_type = type_make_pointer(struct_sret ? type_make_struct(ret_struct)
+                                                 : type_make_enum(ret_struct));
     else if (ret_type == TYPE_VOID)
         dst_type = TYPE_VOID;
     else
         dst_type = ret_type;
 
-    IrOperand dst = ir_new_temp(cx->fn, dst_type, ret_struct_use);
+    IrOperand dst = ir_new_temp(cx->fn, dst_type);
     IrInstr *in = ir_emit(cx->fn, IR_CALL);
     in->dst = dst;
     in->type = ret_type;
@@ -2516,9 +2503,9 @@ static IrOperand lower_fn_call(GenCtx *cx, ASTNode *call_node, VarType fn_type, 
         VarType actual = expr_type_cx(cx, args[i]);
         VarType expected = sig->param_types[i];
         int bad = actual != expected;
-        if (!bad && expected == TYPE_STRUCT) {
+        if (!bad && type_is_struct(expected)) {
             const char *a = expr_struct_name_cx(cx, args[i]);
-            const char *b = sig->param_struct_names ? sig->param_struct_names[i] : NULL;
+            const char *b = type_agg_name_deep(expected);
             bad = !struct_names_equal(a, b);
         }
         if (bad) {
@@ -2541,9 +2528,7 @@ static IrOperand lower_fn_call(GenCtx *cx, ASTNode *call_node, VarType fn_type, 
     memset(&decl, 0, sizeof(decl));
     decl.type = AST_FUNC_DEF;
     decl.func_ret_type = sig->ret_type;
-    decl.ret_struct_name = sig->ret_struct_name;
     decl.param_types = sig->param_types;
-    decl.param_struct_names = sig->param_struct_names;
     decl.param_count = sig->param_count;
     return lower_call(cx, &decl, NULL, ir_none(), args, arg_count, 0, fp);
 }
@@ -2576,10 +2561,9 @@ static IrOperand lower_ident(GenCtx *cx, ASTNode *node) {
     if (v) {
         if (cx->ssa_on && !v->is_array && ssa_scalar_ok(v->type))
             cx->ssa_last = ssa_env_get(cx, name);
-        IrOperand place = ir_local_op(v->name, v->type, v->struct_name[0] ? v->struct_name : NULL,
-                                      v->is_array, v->is_param, v->is_string);
+        IrOperand place = ir_local_op(v->name, v->type, v->is_array, v->is_param, v->is_string);
         VarType val_type = v->is_array ? type_make_pointer(v->type) : v->type;
-        IrOperand dst = ir_new_temp(cx->fn, val_type, v->struct_name[0] ? v->struct_name : NULL);
+        IrOperand dst = ir_new_temp(cx->fn, val_type);
         IrInstr *in = ir_emit(cx->fn, IR_LOAD);
         in->dst = dst;
         in->a = place;
@@ -2592,8 +2576,8 @@ static IrOperand lower_ident(GenCtx *cx, ASTNode *node) {
         return undefined_ident_error(node, name);
 
     if (is_global_array(name)) {
-        IrOperand place = ir_global_op(name, find_global_array_type(name), NULL, 1, 0);
-        IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(find_global_array_type(name)), NULL);
+        IrOperand place = ir_global_op(name, find_global_array_type(name), 1, 0);
+        IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(find_global_array_type(name)));
         IrInstr *in = ir_emit(cx->fn, IR_LOAD);
         in->dst = dst;
         in->a = place;
@@ -2601,10 +2585,9 @@ static IrOperand lower_ident(GenCtx *cx, ASTNode *node) {
         return dst;
     }
 
-    IrOperand place = ir_global_op(name, find_global_var_type(name),
-                                   find_global_var_struct_name(name), 0, is_global_string(name));
+    IrOperand place = ir_global_op(name, find_global_var_type(name), 0, is_global_string(name));
     VarType vt = is_global_string(name) ? TYPE_STRING : find_global_var_type(name);
-    IrOperand dst = ir_new_temp(cx->fn, vt, find_global_var_struct_name(name));
+    IrOperand dst = ir_new_temp(cx->fn, vt);
     IrInstr *in = ir_emit(cx->fn, IR_LOAD);
     in->dst = dst;
     in->a = place;
@@ -2616,7 +2599,7 @@ static IrOperand lower_logical(GenCtx *cx, ASTNode *node, int is_and) {
     int end_label = ir_new_label(cx->fn);
     int false_label = ir_new_label(cx->fn);
     int right_label = ir_new_label(cx->fn);
-    IrOperand dst = ir_new_temp(cx->fn, TYPE_I32, NULL);
+    IrOperand dst = ir_new_temp(cx->fn, TYPE_I32);
 
     /* ---- SSA 双发射：&& / || 拆成 head/right/one/zero/join 五个块，结果值经 join
      * 块参数合并。right 块承载右侧求值，one/zero 块分别产生常量 1/0，head 按短路方向
@@ -2776,7 +2759,7 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             SsaValue ssa_a = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrOperand b = lower_expr(cx, node->right);
             SsaValue ssa_b = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-            IrOperand dst = ir_new_temp(cx->fn, TYPE_I32, NULL);
+            IrOperand dst = ir_new_temp(cx->fn, TYPE_I32);
             IrInstr *in = ir_emit(cx->fn, IR_BINOP);
             in->dst = dst;
             in->a = a;
@@ -2811,7 +2794,7 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrOperand idx = left_pointer ? lower_expr(cx, node->right) : lower_expr(cx, node->left);
             SsaValue ssa_idx = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-            IrOperand dst = ir_new_temp(cx->fn, pointer_type, NULL);
+            IrOperand dst = ir_new_temp(cx->fn, pointer_type);
             IrInstr *in = ir_emit(cx->fn, IR_PTR_ADD);
             in->dst = dst;
             in->a = ptr;
@@ -2836,7 +2819,7 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             }
             IrOperand ptr = lower_expr(cx, node->left);
             IrOperand idx = lower_expr(cx, node->right);
-            IrOperand dst = ir_new_temp(cx->fn, left_type, NULL);
+            IrOperand dst = ir_new_temp(cx->fn, left_type);
             IrInstr *in = ir_emit(cx->fn, IR_PTR_SUB);
             in->dst = dst;
             in->a = ptr;
@@ -2856,7 +2839,7 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             }
             IrOperand a = lower_expr(cx, node->left);
             IrOperand b = lower_expr(cx, node->right);
-            IrOperand dst = ir_new_temp(cx->fn, TYPE_ISIZE, NULL);
+            IrOperand dst = ir_new_temp(cx->fn, TYPE_ISIZE);
             IrInstr *in = ir_emit(cx->fn, IR_PTR_DIFF);
             in->dst = dst;
             in->a = a;
@@ -2897,7 +2880,7 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             a = emit_conv(cx, a, target, IRC_ASSIGN);
         if (b.type != target)
             b = emit_conv(cx, b, target, IRC_ASSIGN);
-        IrOperand dst = ir_new_temp(cx->fn, dst_type, NULL);
+        IrOperand dst = ir_new_temp(cx->fn, dst_type);
         IrInstr *in = ir_emit(cx->fn, IR_BINOP);
         in->dst = dst;
         in->a = a;
@@ -2946,7 +2929,7 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
                             strcmp(op, ">=") == 0;
         VarType dst_type = is_comparison ? TYPE_I32 : common;
 
-        IrOperand dst = ir_new_temp(cx->fn, dst_type, NULL);
+        IrOperand dst = ir_new_temp(cx->fn, dst_type);
         IrInstr *in = ir_emit(cx->fn, IR_BINOP);
         in->dst = dst;
         in->a = a;
@@ -2984,7 +2967,7 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
     SsaValue ssa_a = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand b = lower_expr(cx, node->right);
     SsaValue ssa_b = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    IrOperand dst = ir_new_temp(cx->fn, ft, NULL);
+    IrOperand dst = ir_new_temp(cx->fn, ft);
     IrInstr *in = ir_emit(cx->fn, IR_BINOP);
     in->dst = dst;
     in->a = a;
@@ -3019,7 +3002,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
                     if (!function_abi_allows_pointer(node, decl, name))
                         return ir_null();
                     VarType fn_type = type_make_fn(fn_sig_from_decl(decl));
-                    IrOperand dst = ir_new_temp(cx->fn, fn_type, NULL);
+                    IrOperand dst = ir_new_temp(cx->fn, fn_type);
                     IrInstr *in = ir_emit(cx->fn, IR_LEA);
                     in->dst = dst;
                     in->a = ir_func_op(name, fn_type);
@@ -3042,8 +3025,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             }
             if (v) {
                 IrOperand place =
-                    ir_local_op(v->name, v->type, v->struct_name[0] ? v->struct_name : NULL,
-                                v->is_array, v->is_param, v->is_string);
+                    ir_local_op(v->name, v->type, v->is_array, v->is_param, v->is_string);
                 VarType pt = type_make_pointer(v->is_array ? v->type : v->type);
                 IrOperand dst = emit_lea(cx, place, pt, v->struct_name[0] ? v->struct_name : NULL);
                 ssa_emit_lea(cx, v->name, pt);
@@ -3051,9 +3033,8 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             }
             VarType gt = is_global_array(operand->value) ? find_global_array_type(operand->value)
                                                          : find_global_var_type(operand->value);
-            IrOperand place =
-                ir_global_op(operand->value, gt, find_global_var_struct_name(operand->value),
-                             is_global_array(operand->value), is_global_string(operand->value));
+            IrOperand place = ir_global_op(operand->value, gt, is_global_array(operand->value),
+                                           is_global_string(operand->value));
             IrOperand dst = emit_lea(cx, place, type_make_pointer(gt),
                                      find_global_var_struct_name(operand->value));
             ssa_emit_lea(cx, operand->value, type_make_pointer(gt));
@@ -3065,14 +3046,14 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             VarType elem = expr_type_cx(cx, operand);
             const char *elem_struct = expr_struct_name_cx(cx, operand);
             VarType apt = type_make_pointer(elem);
-            IrOperand dst = ir_new_temp(cx->fn, apt, elem_struct);
+            IrOperand dst = ir_new_temp(cx->fn, apt);
             IrInstr *in = ir_emit(cx->fn, IR_ELEM_ADDR);
             in->dst = dst;
             in->a = idx;
             in->c = array_place_operand(cx, operand->array_access_name, operand);
             in->type = elem;
-            in->imm = (elem == TYPE_STRUCT && elem_struct) ? type_size_named(elem, elem_struct)
-                                                           : type_size(elem);
+            in->imm = (type_is_struct(elem) && elem_struct) ? type_size_named(elem, elem_struct)
+                                                            : type_size(elem);
             if (cx->ssa_on && ssa_value_valid(ssa_idx)) {
                 SsaValue base_v = ssa_value_new(g_ssa_prog, apt, operand->array_access_name);
                 SsaValue res = ssa_value_new(g_ssa_prog, apt, ssa_temp_name(g_ssa_prog));
@@ -3103,8 +3084,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
                     return ir_null();
                 }
                 IrOperand place =
-                    ir_local_op(v->name, v->type, v->struct_name[0] ? v->struct_name : NULL,
-                                v->is_array, v->is_param, v->is_string);
+                    ir_local_op(v->name, v->type, v->is_array, v->is_param, v->is_string);
                 VarType pt = is_mut ? type_make_mref(v->type) : type_make_ref(v->type);
                 IrOperand dst = emit_lea(cx, place, pt, v->struct_name[0] ? v->struct_name : NULL);
                 ssa_emit_lea(cx, v->name, pt);
@@ -3116,8 +3096,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
                 irgen_error_at(node, "borrow_mut() requires a non-const binding");
                 return ir_null();
             }
-            IrOperand place = ir_global_op(name, gt, find_global_var_struct_name(name),
-                                           is_global_array(name), is_global_string(name));
+            IrOperand place = ir_global_op(name, gt, is_global_array(name), is_global_string(name));
             VarType pt = is_mut ? type_make_mref(gt) : type_make_ref(gt);
             IrOperand dst = emit_lea(cx, place, pt, find_global_var_struct_name(name));
             ssa_emit_lea(cx, name, pt);
@@ -3133,14 +3112,14 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             }
             VarType pt = is_mut ? type_make_mref(elem) : type_make_ref(elem);
             const char *elem_struct = expr_struct_name_cx(cx, operand);
-            IrOperand dst = ir_new_temp(cx->fn, pt, elem_struct);
+            IrOperand dst = ir_new_temp(cx->fn, pt);
             IrInstr *in = ir_emit(cx->fn, IR_ELEM_ADDR);
             in->dst = dst;
             in->a = idx;
             in->c = array_place_operand(cx, operand->array_access_name, operand);
             in->type = elem;
-            in->imm = (elem == TYPE_STRUCT && elem_struct) ? type_size_named(elem, elem_struct)
-                                                           : type_size(elem);
+            in->imm = (type_is_struct(elem) && elem_struct) ? type_size_named(elem, elem_struct)
+                                                            : type_size(elem);
             if (cx->ssa_on && ssa_value_valid(ssa_idx)) {
                 SsaValue base_v = ssa_value_new(g_ssa_prog, pt, operand->array_access_name);
                 SsaValue res = ssa_value_new(g_ssa_prog, pt, ssa_temp_name(g_ssa_prog));
@@ -3171,7 +3150,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
         VarType pointee = type_pointee(pointer_type);
         IrOperand ptr = lower_expr(cx, node->unary_expr);
         SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-        IrOperand dst = ir_new_temp(cx->fn, pointee, NULL);
+        IrOperand dst = ir_new_temp(cx->fn, pointee);
         IrInstr *in = ir_emit(cx->fn, IR_LOAD_IND);
         in->dst = dst;
         in->a = ptr;
@@ -3192,7 +3171,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
     IrOperand src = lower_expr(cx, node->unary_expr);
     SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     VarType rt = expr_type_cx(cx, node);
-    IrOperand dst = ir_new_temp(cx->fn, rt, NULL);
+    IrOperand dst = ir_new_temp(cx->fn, rt);
     IrInstr *in = ir_emit(cx->fn, IR_UNOP);
     in->dst = dst;
     in->a = src;
@@ -3264,7 +3243,7 @@ static IrOperand lower_intrinsic(GenCtx *cx, ASTNode *node, int id) {
         rt = TYPE_STRING;
     else if (id == IRI_SYSCALL6)
         rt = TYPE_I64;
-    IrOperand dst = ir_new_temp(cx->fn, rt, NULL);
+    IrOperand dst = ir_new_temp(cx->fn, rt);
     IrInstr *in = ir_emit(cx->fn, IR_INTRINSIC);
     in->dst = dst;
     in->intrinsic = id;
@@ -3315,7 +3294,7 @@ static IrOperand lower_volatile_read(GenCtx *cx, ASTNode *node) {
         return ir_imm(0, TYPE_I32);
     IrOperand ptr = lower_expr(cx, node->args[0]);
     SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    IrOperand dst = ir_new_temp(cx->fn, t, NULL);
+    IrOperand dst = ir_new_temp(cx->fn, t);
     IrInstr *in = ir_emit(cx->fn, IR_LOAD_IND);
     in->dst = dst;
     in->a = ptr;
@@ -3370,7 +3349,7 @@ static IrOperand lower_atomic_load(GenCtx *cx, ASTNode *node) {
         return ir_imm(0, TYPE_I32);
     IrOperand ptr = lower_expr(cx, node->args[0]);
     SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    IrOperand dst = ir_new_temp(cx->fn, t, NULL);
+    IrOperand dst = ir_new_temp(cx->fn, t);
     IrInstr *in = ir_emit(cx->fn, IR_LOAD_IND);
     in->dst = dst;
     in->a = ptr;
@@ -3424,7 +3403,7 @@ static IrOperand lower_atomic_fetch_add(GenCtx *cx, ASTNode *node) {
     IrOperand delta = lower_expr(cx, node->args[1]);
     delta = emit_conv(cx, delta, t, IRC_ASSIGN);
     SsaValue ssa_delta = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    IrOperand dst = ir_new_temp(cx->fn, t, NULL);
+    IrOperand dst = ir_new_temp(cx->fn, t);
     IrInstr *in = ir_emit(cx->fn, IR_ATOMIC_FETCH_ADD);
     in->dst = dst;
     in->a = ptr;
@@ -3453,7 +3432,7 @@ static IrOperand lower_atomic_exchange(GenCtx *cx, ASTNode *node) {
     IrOperand val = lower_expr(cx, node->args[1]);
     val = emit_conv(cx, val, t, IRC_ASSIGN);
     SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    IrOperand dst = ir_new_temp(cx->fn, t, NULL);
+    IrOperand dst = ir_new_temp(cx->fn, t);
     IrInstr *in = ir_emit(cx->fn, IR_ATOMIC_EXCHANGE);
     in->dst = dst;
     in->a = ptr;
@@ -3485,7 +3464,7 @@ static IrOperand lower_atomic_cmpxchg(GenCtx *cx, ASTNode *node) {
     IrOperand desired = lower_expr(cx, node->args[2]);
     desired = emit_conv(cx, desired, t, IRC_ASSIGN);
     SsaValue ssa_desired = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    IrOperand dst = ir_new_temp(cx->fn, TYPE_BOOL, NULL);
+    IrOperand dst = ir_new_temp(cx->fn, TYPE_BOOL);
     IrInstr *in = ir_emit(cx->fn, IR_ATOMIC_CMPXCHG);
     in->dst = dst;
     in->a = ptr;
@@ -3639,7 +3618,7 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
                      "calling extern function '%s' requires an unsafe block or function", name);
             irgen_error_at(node, msg);
         }
-        if (decl->func_ret_type == TYPE_STRUCT)
+        if (type_is_struct(decl->func_ret_type))
             irgen_error_at(node, "struct by value is not supported for extern functions");
     }
 
@@ -3678,7 +3657,7 @@ static IrOperand lower_new(GenCtx *cx, ASTNode *node) {
     }
     if (g_freestanding && find_function_decl_named("malloc", NULL) == NULL)
         irgen_error_at(node, g_allocator_diag);
-    IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(TYPE_STRUCT), cls);
+    IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(type_make_struct(cls)));
     IrInstr *in = ir_emit(cx->fn, IR_NEW);
     in->dst = dst;
     in->imm = sz;
@@ -3733,7 +3712,7 @@ static IrOperand lower_cast(GenCtx *cx, ASTNode *node) {
                     if (!function_abi_allows_pointer(node, decl, name_node->value))
                         return ir_none();
                     VarType fn_type = type_make_fn(sig);
-                    IrOperand dst = ir_new_temp(cx->fn, fn_type, NULL);
+                    IrOperand dst = ir_new_temp(cx->fn, fn_type);
                     IrInstr *in = ir_emit(cx->fn, IR_LEA);
                     in->dst = dst;
                     in->a = ir_func_op(name_node->value, fn_type);
@@ -3749,7 +3728,7 @@ static IrOperand lower_cast(GenCtx *cx, ASTNode *node) {
 
     int source_is_fn = type_is_fn(source_type);
     int target_is_fn = type_is_fn(target);
-    int source_is_enum = (source_type == TYPE_ENUM);
+    int source_is_enum = (type_is_enum(source_type));
     int source_is_float = is_float_type(source_type);
     int source_is_int = type_is_integer(source_type) || source_is_enum;
     int source_is_ptr = type_is_pointer(source_type);
@@ -3796,9 +3775,7 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
     /* BUG-075：结构体字段作为值传参（如 sum_point(box.p)）时，SysV 调用方
      * 需要按结构体真实大小分类/拷贝，临时量必须携带字段结构体名，否则
      * sysv_describe_value 退化成标量大小（Win64 按地址传参故未暴露）。 */
-    IrOperand addr = ir_new_temp(
-        cx->fn, type_make_pointer(ft),
-        ft == TYPE_STRUCT ? struct_registry_field_struct_name(obj_struct, node->field_name) : NULL);
+    IrOperand addr = ir_new_temp(cx->fn, type_make_pointer(ft));
     IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
     add->dst = addr;
     add->a = base;
@@ -3812,12 +3789,11 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
         cx->ssa_last = res;
     }
 
-    if (ft == TYPE_STRUCT)
+    if (type_is_struct(ft))
         return addr;
 
     SsaValue ssa_addr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    IrOperand dst =
-        ir_new_temp(cx->fn, ft, struct_registry_field_struct_name(obj_struct, node->field_name));
+    IrOperand dst = ir_new_temp(cx->fn, ft);
     IrInstr *in = ir_emit(cx->fn, IR_LOAD_IND);
     in->dst = dst;
     in->a = addr;
@@ -3836,7 +3812,7 @@ static IrOperand lower_array_access(GenCtx *cx, ASTNode *node) {
     SsaValue ssa_idx = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand place = array_place_operand(cx, node->array_access_name, node);
     VarType elem = expr_type_cx(cx, node);
-    IrOperand dst = ir_new_temp(cx->fn, elem, NULL);
+    IrOperand dst = ir_new_temp(cx->fn, elem);
     IrInstr *in = ir_emit(cx->fn, IR_LOAD_ARR);
     in->dst = dst;
     in->a = idx;
@@ -3858,13 +3834,13 @@ static long long type_align_named(VarType t, const char *struct_name) {
         return 8;
     if (type_is_fn(t))
         return 8;
-    if (t == TYPE_STRUCT && struct_name) {
+    if (type_is_struct(t) && struct_name) {
         StructDef *def = struct_registry_lookup(struct_name);
         if (def && def->total_align > 0)
             return def->total_align;
         return 8;
     }
-    if (t == TYPE_ENUM && struct_name) {
+    if (type_is_enum(t) && struct_name) {
         EnumDef *def = enum_registry_lookup(struct_name);
         if (def && def->total_align > 0)
             return def->total_align;
@@ -3879,12 +3855,12 @@ static long long type_align_named(VarType t, const char *struct_name) {
 }
 
 static long long eval_offset_of(ASTNode *node) {
-    int off = struct_registry_field_offset(node->var_struct_name, node->field_name);
+    const char *sname = type_struct_name(node->var_type);
+    int off = struct_registry_field_offset(sname, node->field_name);
     if (off < 0) {
         char msg[160];
         snprintf(msg, sizeof(msg), "unknown struct '%s' or field '%s' in offset_of",
-                 node->var_struct_name ? node->var_struct_name : "",
-                 node->field_name ? node->field_name : "");
+                 sname ? sname : "", node->field_name ? node->field_name : "");
         irgen_error_at(node, msg);
         return 0;
     }
@@ -3899,10 +3875,10 @@ static int eval_const_int(ASTNode *expr, long long *out) {
         *out = parse_int_literal(expr->value);
         return 1;
     case AST_SIZEOF:
-        *out = (long long)type_size_named(expr->var_type, expr->var_struct_name);
+        *out = (long long)type_size_named(expr->var_type, type_aggregate_name(expr->var_type));
         return 1;
     case AST_ALIGNOF:
-        *out = type_align_named(expr->var_type, expr->var_struct_name);
+        *out = type_align_named(expr->var_type, type_aggregate_name(expr->var_type));
         return 1;
     case AST_OFFSETOF:
         *out = eval_offset_of(expr);
@@ -4089,10 +4065,12 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
     case AST_CAST:
         return lower_cast(cx, node);
     case AST_SIZEOF:
-        return ir_imm((long long)type_size_named(node->var_type, node->var_struct_name),
-                      TYPE_USIZE);
+        return ir_imm(
+            (long long)type_size_named(node->var_type, type_aggregate_name(node->var_type)),
+            TYPE_USIZE);
     case AST_ALIGNOF:
-        return ir_imm(type_align_named(node->var_type, node->var_struct_name), TYPE_USIZE);
+        return ir_imm(type_align_named(node->var_type, type_aggregate_name(node->var_type)),
+                      TYPE_USIZE);
     case AST_OFFSETOF:
         return ir_imm(eval_offset_of(node), TYPE_USIZE);
     case AST_BINARY:
@@ -4147,11 +4125,8 @@ static int enum_is_result_shape(const EnumDef *def, int *ok_idx_out, int *err_id
 
 static int enum_payload_offset_for(const EnumDef *def, int vidx) {
     VarType pt = def->variant_payload_types[vidx][0];
-    const char *ps = (def->variant_payload_struct_names && def->variant_payload_struct_names[vidx])
-                         ? def->variant_payload_struct_names[vidx][0]
-                         : NULL;
     int sz = 0, al = 1;
-    enum_payload_layout(pt, ps, &sz, &al);
+    enum_payload_layout(pt, &sz, &al);
     return (def->payload_offset + al - 1) & ~(al - 1);
 }
 
@@ -4160,7 +4135,7 @@ static EnumDef *question_scrutinee_enum(GenCtx *cx, ASTNode *scrut) {
         return NULL;
     if (scrut->type == AST_IDENT)
         return match_scrutinee_enum(cx, scrut);
-    if (expr_type_cx(cx, scrut) != TYPE_ENUM)
+    if (!type_is_enum(expr_type_cx(cx, scrut)))
         return NULL;
     const char *sname = expr_struct_name_cx(cx, scrut);
     if (!sname || !sname[0])
@@ -4238,9 +4213,10 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
 
     char tname[64];
     hidden_name(cx, "qres", tname, sizeof(tname));
-    gen_add_local_ex(cx, tname, TYPE_ENUM, src_def->name, 0, 0, 0, 0, 1);
-    IrOperand tplace = ir_local_op(tname, TYPE_ENUM, src_def->name, 0, 0, 0);
-    IrOperand base = emit_lea(cx, tplace, type_make_pointer(TYPE_ENUM), src_def->name);
+    VarType src_type = type_make_enum(src_def->name);
+    gen_add_local_ex(cx, tname, src_type, src_def->name, 0, 0, 0, 0, 1);
+    IrOperand tplace = ir_local_op(tname, src_type, 0, 0, 0);
+    IrOperand base = emit_lea(cx, tplace, type_make_pointer(src_type), src_def->name);
     IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
     cp->a = src_addr;
     cp->b = base;
@@ -4248,13 +4224,13 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     cp->type = TYPE_ENUM;
 
     /* 2. 读取偏移 0 的判别位，与 Err 变体实际判别值比较 */
-    IrOperand tag = ir_new_temp(cx->fn, TYPE_I32, NULL);
+    IrOperand tag = ir_new_temp(cx->fn, TYPE_I32);
     IrInstr *ldtag = ir_emit(cx->fn, IR_LOAD_IND);
     ldtag->dst = tag;
     ldtag->a = base;
     ldtag->type = TYPE_I32;
 
-    IrOperand cmp = ir_new_temp(cx->fn, TYPE_I32, NULL);
+    IrOperand cmp = ir_new_temp(cx->fn, TYPE_I32);
     IrInstr *bin = ir_emit(cx->fn, IR_BINOP);
     bin->dst = cmp;
     bin->a = tag;
@@ -4271,7 +4247,7 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     int src_err_off = enum_payload_offset_for(src_def, src_err);
     IrOperand err_src_ptr = base;
     if (src_err_off > 0) {
-        err_src_ptr = ir_new_temp(cx->fn, type_make_pointer(TYPE_ENUM), src_def->name);
+        err_src_ptr = ir_new_temp(cx->fn, type_make_pointer(src_type));
         IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
         add->dst = err_src_ptr;
         add->a = base;
@@ -4280,7 +4256,7 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     }
     IrOperand err_val = ir_none();
     if (!match_type_is_aggregate(t_err)) {
-        err_val = ir_new_temp(cx->fn, t_err, NULL);
+        err_val = ir_new_temp(cx->fn, t_err);
         IrInstr *lderr = ir_emit(cx->fn, IR_LOAD_IND);
         lderr->dst = err_val;
         lderr->a = err_src_ptr;
@@ -4289,9 +4265,10 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
 
     char etname[64];
     hidden_name(cx, "qerr", etname, sizeof(etname));
-    gen_add_local_ex(cx, etname, TYPE_ENUM, fn_def->name, 0, 0, 0, 0, 1);
-    IrOperand etplace = ir_local_op(etname, TYPE_ENUM, fn_def->name, 0, 0, 0);
-    IrOperand etaddr = emit_lea(cx, etplace, type_make_pointer(TYPE_ENUM), fn_def->name);
+    VarType fn_type = type_make_enum(fn_def->name);
+    gen_add_local_ex(cx, etname, fn_type, fn_def->name, 0, 0, 0, 0, 1);
+    IrOperand etplace = ir_local_op(etname, fn_type, 0, 0, 0);
+    IrOperand etaddr = emit_lea(cx, etplace, type_make_pointer(fn_type), fn_def->name);
     emit_enum_zero_at(cx, etaddr, fn_def);
     IrInstr *sttag = ir_emit(cx->fn, IR_STORE);
     sttag->dst = etplace;
@@ -4301,7 +4278,7 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     int fn_err_off = enum_payload_offset_for(fn_def, fn_err);
     IrOperand err_dst_ptr = etaddr;
     if (fn_err_off > 0) {
-        err_dst_ptr = ir_new_temp(cx->fn, type_make_pointer(TYPE_ENUM), fn_def->name);
+        err_dst_ptr = ir_new_temp(cx->fn, type_make_pointer(fn_type));
         IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
         add->dst = err_dst_ptr;
         add->a = etaddr;
@@ -4322,8 +4299,8 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
         sterr->type = t_err;
     }
 
-    IrOperand sret_place = ir_local_op("__sret", type_make_pointer(TYPE_VOID), NULL, 0, 1, 0);
-    IrOperand sret_dst = ir_new_temp(cx->fn, type_make_pointer(TYPE_VOID), NULL);
+    IrOperand sret_place = ir_local_op("__sret", type_make_pointer(TYPE_VOID), 0, 1, 0);
+    IrOperand sret_dst = ir_new_temp(cx->fn, type_make_pointer(TYPE_VOID));
     IrInstr *lds = ir_emit(cx->fn, IR_LOAD);
     lds->dst = sret_dst;
     lds->a = sret_place;
@@ -4346,7 +4323,7 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     int src_ok_off = enum_payload_offset_for(src_def, src_ok);
     IrOperand ok_src_ptr = base;
     if (src_ok_off > 0) {
-        ok_src_ptr = ir_new_temp(cx->fn, type_make_pointer(TYPE_ENUM), src_def->name);
+        ok_src_ptr = ir_new_temp(cx->fn, type_make_pointer(src_type));
         IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
         add->dst = ok_src_ptr;
         add->a = base;
@@ -4355,7 +4332,7 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     }
     if (match_type_is_aggregate(t_ok))
         return ok_src_ptr;
-    IrOperand ok_val = ir_new_temp(cx->fn, t_ok, NULL);
+    IrOperand ok_val = ir_new_temp(cx->fn, t_ok);
     IrInstr *ldok = ir_emit(cx->fn, IR_LOAD_IND);
     ldok->dst = ok_val;
     ldok->a = ok_src_ptr;
@@ -4527,7 +4504,7 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
 
     /* 判别位读取源：scrutinee 变量地址 */
     IrOperand base = lower_struct_base(cx, node->expr);
-    IrOperand tag = ir_new_temp(cx->fn, TYPE_I32, NULL);
+    IrOperand tag = ir_new_temp(cx->fn, TYPE_I32);
     IrInstr *ldtag = ir_emit(cx->fn, IR_LOAD_IND);
     ldtag->dst = tag;
     ldtag->a = base;
@@ -4537,7 +4514,7 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
     char rname[64];
     hidden_name(cx, "mr", rname, sizeof(rname));
     gen_add_local_ex(cx, rname, rtype, res_struct, 0, 0, 0, 0, 1);
-    IrOperand rplace = ir_local_op(rname, rtype, res_struct, 0, 0, 0);
+    IrOperand rplace = ir_local_op(rname, rtype, 0, 0, 0);
     if (!is_agg_result) {
         IrInstr *init = ir_emit(cx->fn, IR_STORE);
         init->dst = rplace;
@@ -4556,7 +4533,7 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
 
         if (!is_wild) {
             next_label = ir_new_label(cx->fn);
-            IrOperand cmp = ir_new_temp(cx->fn, TYPE_I32, NULL);
+            IrOperand cmp = ir_new_temp(cx->fn, TYPE_I32);
             IrInstr *bin = ir_emit(cx->fn, IR_BINOP);
             bin->dst = cmp;
             bin->a = tag;
@@ -4571,12 +4548,9 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
             int pc = def->variant_payload_counts ? def->variant_payload_counts[vidx] : 0;
             for (int j = 0; j < pc; j++) {
                 VarType pt = def->variant_payload_types[vidx][j];
-                const char *ps =
-                    (def->variant_payload_struct_names && def->variant_payload_struct_names[vidx])
-                        ? def->variant_payload_struct_names[vidx][j]
-                        : NULL;
+                const char *ps = type_aggregate_name(pt);
                 int sz = 0, al = 1;
-                enum_payload_layout(pt, ps, &sz, &al);
+                enum_payload_layout(pt, &sz, &al);
                 off = (off + al - 1) & ~(al - 1);
                 if (j < arm->param_count) {
                     const char *bn = arm->params[j] ? arm->params[j]->value : "";
@@ -4596,14 +4570,15 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
                         }
                         IrOperand addr = base;
                         if (off > 0) {
-                            addr = ir_new_temp(cx->fn, type_make_pointer(TYPE_ENUM), def->name);
+                            addr =
+                                ir_new_temp(cx->fn, type_make_pointer(type_make_enum(def->name)));
                             IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
                             add->dst = addr;
                             add->a = base;
                             add->imm = off;
                             add->type = addr.type;
                         }
-                        IrOperand lplace = ir_local_op(hname, pt, ps, 0, 0, 0);
+                        IrOperand lplace = ir_local_op(hname, pt, 0, 0, 0);
                         if (match_type_is_aggregate(pt)) {
                             /* ADR-0048：聚合负载按值复制到带名义名的隐藏局部 */
                             IrOperand laddr = emit_lea(cx, lplace, type_make_pointer(pt), ps);
@@ -4613,7 +4588,7 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
                             cp->imm = sz;
                             cp->type = pt;
                         } else {
-                            IrOperand val = ir_new_temp(cx->fn, pt, NULL);
+                            IrOperand val = ir_new_temp(cx->fn, pt);
                             IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
                             ld->dst = val;
                             ld->a = addr;
@@ -4664,7 +4639,7 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
         /* ADR-0048：聚合结果求值为结果槽地址（与结构体值表达式同形态） */
         return emit_lea(cx, rplace, type_make_pointer(rtype), res_struct);
     }
-    IrOperand out = ir_new_temp(cx->fn, rtype, NULL);
+    IrOperand out = ir_new_temp(cx->fn, rtype);
     IrInstr *ldr = ir_emit(cx->fn, IR_LOAD);
     ldr->dst = out;
     ldr->a = rplace;
@@ -4679,25 +4654,23 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         return;
     }
     int is_string = node->var_type == TYPE_STRING;
-    gen_add_local_ex(cx, node->var_name, node->var_type, node->var_struct_name, 0, 0, is_string, 0,
-                     1);
+    const char *vstruct = type_agg_name_deep(node->var_type);
+    gen_add_local_ex(cx, node->var_name, node->var_type, vstruct, 0, 0, is_string, 0, 1);
     if (node->var_init && node->var_init->type == AST_UNARY && node->var_init->unary_op &&
         strcmp(node->var_init->unary_op, "address") == 0 && node->var_init->unary_expr &&
         node->var_init->unary_expr->type == AST_IDENT &&
         is_extern_immut(node->var_init->unary_expr->value))
         extern_alias_record(cx, node->var_name, node->var_init->unary_expr->value);
-    IrOperand place =
-        ir_local_op(node->var_name, node->var_type, node->var_struct_name, 0, 0, is_string);
+    IrOperand place = ir_local_op(node->var_name, node->var_type, 0, 0, is_string);
 
-    EnumDef *enum_def = (node->var_type == TYPE_ENUM && node->var_struct_name)
-                            ? enum_registry_lookup(node->var_struct_name)
-                            : NULL;
+    EnumDef *enum_def =
+        (type_is_enum(node->var_type) && vstruct) ? enum_registry_lookup(vstruct) : NULL;
     if (enum_def)
         emit_enum_zero(cx, place, enum_def);
 
     /* ADR-0037：带负载枚举变体构造——判别位 + 负载写入 */
     if (enum_def && node->var_init && node->var_init->type == AST_ENUM_VARIANT) {
-        EnumDef *vdef = resolve_payload_enum_variant(cx, node->var_init, node->var_struct_name);
+        EnumDef *vdef = resolve_payload_enum_variant(cx, node->var_init, vstruct);
         int vidx = vdef ? enum_variant_index(vdef, node->var_init->value) : -1;
         int tag = (vdef && vidx >= 0) ? vdef->variant_values[vidx]
                                       : enum_registry_variant_value(node->var_init->enum_name,
@@ -4711,13 +4684,12 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         return;
     }
 
-    if (node->var_type == TYPE_STRUCT && node->var_init &&
+    if (type_is_struct(node->var_type) && node->var_init &&
         expr_struct_name_cx(cx, node->var_init)) {
-        int sz = type_size_named(node->var_type, node->var_struct_name);
+        int sz = type_size_named(node->var_type, vstruct);
         IrOperand src = lower_struct_base(cx, node->var_init);
         SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-        IrOperand dst_addr =
-            emit_lea(cx, place, type_make_pointer(TYPE_STRUCT), node->var_struct_name);
+        IrOperand dst_addr = emit_lea(cx, place, type_make_pointer(node->var_type), vstruct);
         ssa_emit_lea(cx, node->var_name, type_make_pointer(TYPE_STRUCT));
         SsaValue ssa_dst = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrInstr *in = ir_emit(cx->fn, IR_STRUCT_COPY);
@@ -4738,8 +4710,7 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         int sz = enum_def->total_size;
         IrOperand src = lower_struct_base(cx, node->var_init);
         SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-        IrOperand dst_addr =
-            emit_lea(cx, place, type_make_pointer(TYPE_ENUM), node->var_struct_name);
+        IrOperand dst_addr = emit_lea(cx, place, type_make_pointer(node->var_type), vstruct);
         ssa_emit_lea(cx, node->var_name, type_make_pointer(TYPE_ENUM));
         SsaValue ssa_dst = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrInstr *in = ir_emit(cx->fn, IR_STRUCT_COPY);
@@ -4780,11 +4751,11 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
             SsaValue zero = ssa_value_new(g_ssa_prog, node->var_type, "0");
             ssa_bind_local(cx, node->var_name, zero);
         }
-    } else if (node->var_type == TYPE_STRUCT) {
-        IrOperand addr = emit_lea(cx, place, type_make_pointer(TYPE_STRUCT), node->var_struct_name);
+    } else if (type_is_struct(node->var_type)) {
+        IrOperand addr = emit_lea(cx, place, type_make_pointer(node->var_type), vstruct);
         IrInstr *in = ir_emit(cx->fn, IR_ZERO_MEM);
         in->a = addr;
-        in->imm = type_size_named(node->var_type, node->var_struct_name);
+        in->imm = type_size_named(node->var_type, vstruct);
         in->type = TYPE_STRUCT;
     } else if (cx->ssa_on && ssa_scalar_ok(node->var_type)) {
         SsaValue zero = ssa_value_new(g_ssa_prog, node->var_type, "0");
@@ -4793,8 +4764,8 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
 }
 
 static void lower_array_decl(GenCtx *cx, ASTNode *node) {
-    gen_add_local_ex(cx, node->array_name, node->var_type, node->var_struct_name, 1, 0, 0,
-                     node->array_size, 1);
+    gen_add_local_ex(cx, node->array_name, node->var_type, type_agg_name_deep(node->var_type), 1, 0,
+                     0, node->array_size, 1);
 }
 
 static void lower_assign(GenCtx *cx, ASTNode *node) {
@@ -4809,12 +4780,11 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
     }
     const char *target_struct = av ? (av->struct_name[0] ? av->struct_name : NULL)
                                    : find_global_var_struct_name(node->assign_name);
-    IrOperand place = av ? ir_local_op(av->name, av->type, target_struct, av->is_array,
-                                       av->is_param, av->is_string)
-                         : ir_global_op(node->assign_name, target_vt, target_struct, 0,
-                                        is_global_string(node->assign_name));
+    IrOperand place =
+        av ? ir_local_op(av->name, av->type, av->is_array, av->is_param, av->is_string)
+           : ir_global_op(node->assign_name, target_vt, 0, is_global_string(node->assign_name));
 
-    if (target_vt == TYPE_STRUCT && target_struct && expr_struct_name_cx(cx, node->assign_expr)) {
+    if (type_is_struct(target_vt) && target_struct && expr_struct_name_cx(cx, node->assign_expr)) {
         int sz = type_size_named(TYPE_STRUCT, target_struct);
         IrOperand src = lower_struct_base(cx, node->assign_expr);
         SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
@@ -4834,7 +4804,7 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
     }
 
     /* ADR-0037：带负载枚举重新构造赋值——清零 + 判别位 + 负载写入 */
-    if (target_vt == TYPE_ENUM && target_struct && node->assign_expr &&
+    if (type_is_enum(target_vt) && target_struct && node->assign_expr &&
         node->assign_expr->type == AST_ENUM_VARIANT) {
         EnumDef *target_def = enum_registry_lookup(target_struct);
         EnumDef *vdef = resolve_payload_enum_variant(cx, node->assign_expr, target_struct);
@@ -4856,7 +4826,7 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
     /* 带负载枚举按值复制赋值（如 x = f() 且 f 返回 Result）：整体复制判别位 + 负载 */
     {
         EnumDef *target_def =
-            (target_vt == TYPE_ENUM && target_struct) ? enum_registry_lookup(target_struct) : NULL;
+            (type_is_enum(target_vt) && target_struct) ? enum_registry_lookup(target_struct) : NULL;
         if (target_def && target_def->payload_size > 0 && node->assign_expr &&
             node->assign_expr->type != AST_ENUM_VARIANT &&
             expr_struct_name_cx(cx, node->assign_expr)) {
@@ -4899,7 +4869,7 @@ static void lower_field_assign(GenCtx *cx, ASTNode *node) {
     VarType ft = struct_registry_field_type(obj_struct, node->field_name);
     IrOperand base = lower_struct_base(cx, node->field_object);
     SsaValue ssa_base = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    IrOperand addr = ir_new_temp(cx->fn, type_make_pointer(ft), NULL);
+    IrOperand addr = ir_new_temp(cx->fn, type_make_pointer(ft));
     IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
     add->dst = addr;
     add->a = base;
@@ -4914,7 +4884,7 @@ static void lower_field_assign(GenCtx *cx, ASTNode *node) {
         cx->ssa_last = ssa_addr;
     }
 
-    if (ft == TYPE_STRUCT) {
+    if (type_is_struct(ft)) {
         int sz = type_size_named(TYPE_STRUCT,
                                  struct_registry_field_struct_name(obj_struct, node->field_name));
         IrOperand src = lower_struct_base(cx, node->field_value);
@@ -5251,7 +5221,7 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
         return;
     }
     if (node->expr) {
-        int is_struct_sret = (cx->ret_type == TYPE_STRUCT && cx->ret_struct[0]);
+        int is_struct_sret = (type_is_struct(cx->ret_type) && cx->ret_struct[0]);
         EnumDef *ret_enum =
             is_struct_sret ? NULL : payload_enum_lookup(cx->ret_type, cx->ret_struct);
         if (is_struct_sret || ret_enum) {
@@ -5264,9 +5234,8 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
                 src = lower_struct_base(cx, node->expr);
             /* 目标必须是 sret 槽中保存的指针值（调用者提供的缓冲区地址），
              * 而不是 sret 槽自身的地址。 */
-            IrOperand sret_place =
-                ir_local_op("__sret", type_make_pointer(TYPE_VOID), cx->ret_struct, 0, 0, 0);
-            IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(TYPE_VOID), cx->ret_struct);
+            IrOperand sret_place = ir_local_op("__sret", type_make_pointer(TYPE_VOID), 0, 0, 0);
+            IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(TYPE_VOID));
             IrInstr *ld = ir_emit(cx->fn, IR_LOAD);
             ld->dst = dst;
             ld->a = sret_place;
@@ -5331,12 +5300,12 @@ static void check_must_use_expr(GenCtx *cx, ASTNode *expr) {
         irgen_error_at(expr, msg);
         return;
     }
-    if (decl->func_ret_type == TYPE_STRUCT && decl->ret_struct_name) {
-        StructDef *sd = struct_registry_lookup(decl->ret_struct_name);
+    if (type_is_struct(decl->func_ret_type)) {
+        const char *ret_s = type_struct_name(decl->func_ret_type);
+        StructDef *sd = ret_s ? struct_registry_lookup(ret_s) : NULL;
         if (sd && sd->is_must_use) {
             char msg[256];
-            snprintf(msg, sizeof(msg), "unused return value of must_use type '%s'",
-                     decl->ret_struct_name);
+            snprintf(msg, sizeof(msg), "unused return value of must_use type '%s'", ret_s);
             irgen_error_at(expr, msg);
         }
     }
@@ -5666,12 +5635,11 @@ static void lower_function(ASTNode *decl, int from_input) {
     if (decl->is_interrupt && !decl->is_unsafe)
         irgen_error_at(decl, "'#[interrupt]' function must be declared 'unsafe function'");
 
+    const char *ret_agg = type_aggregate_name(decl->func_ret_type);
     fn->ret_type = decl->func_ret_type;
-    fn->ret_struct = decl->ret_struct_name;
     fn->is_void = decl->func_ret_type == TYPE_VOID;
-    fn->sret =
-        (decl->func_ret_type == TYPE_STRUCT && decl->ret_struct_name && decl->ret_struct_name[0]) ||
-        (payload_enum_lookup(decl->func_ret_type, decl->ret_struct_name) != NULL);
+    fn->sret = (type_is_struct(decl->func_ret_type) && ret_agg && ret_agg[0]) ||
+               (payload_enum_lookup(decl->func_ret_type, ret_agg) != NULL);
     fn->sret_name = fn->sret ? "__sret" : NULL;
 
     if (decl->param_count > 0) {
@@ -5683,8 +5651,8 @@ static void lower_function(ASTNode *decl, int from_input) {
     genctx_init(&cx, fn);
     cx.ret_type = decl->func_ret_type;
     cx.unsafe_depth = decl->is_unsafe ? 1 : 0;
-    if (decl->ret_struct_name)
-        snprintf(cx.ret_struct, sizeof(cx.ret_struct), "%s", decl->ret_struct_name);
+    if (ret_agg)
+        snprintf(cx.ret_struct, sizeof(cx.ret_struct), "%s", ret_agg);
 
     /* SSA 双发射：仅对受控子集（整型返回、有函数体）开启，未开启时零影响。 */
     if (g_build_ssa && decl->func_body && ssa_scalar_ok(decl->func_ret_type)) {
@@ -5695,17 +5663,14 @@ static void lower_function(ASTNode *decl, int from_input) {
     }
 
     for (int i = 0; i < decl->param_count; i++) {
-        const char *param_struct =
-            (decl->owner_class && i == 0)
-                ? decl->owner_class
-                : (decl->param_struct_names ? decl->param_struct_names[i] : NULL);
         VarType pt = decl->param_types[i];
+        const char *param_struct =
+            (decl->owner_class && i == 0) ? decl->owner_class : type_agg_name_deep(pt);
         int is_array = decl->is_array_param && decl->is_array_param[i];
         int is_string = pt == TYPE_STRING;
 
         fn->params[i].name = safe_strdup(decl->params[i]->value);
         fn->params[i].type = pt;
-        fn->params[i].struct_name = param_struct;
         fn->params[i].is_array = is_array;
 
         gen_add_local_ex(&cx, decl->params[i]->value, pt, param_struct, is_array, is_array,
@@ -5748,7 +5713,6 @@ static void lower_global_var(ASTNode *stmt, int from_input) {
     IrGlobal *g = ir_add_global(P, stmt->var_name, IRG_VAR);
     g->from_input = from_input;
     g->type = stmt->var_type;
-    g->struct_name = stmt->var_struct_name;
     g->is_string = is_string;
     g->is_external = stmt->is_external_global || stmt->is_extern_let;
     g->is_extern = stmt->is_extern_let;
@@ -5838,7 +5802,6 @@ static void lower_global_array(ASTNode *stmt, int from_input) {
     g->export_name = stmt->export_name ? safe_strdup(stmt->export_name) : NULL;
     g->section = stmt->section_name ? safe_strdup(stmt->section_name) : NULL;
     g->type = stmt->var_type;
-    g->struct_name = stmt->var_struct_name;
     g->array_size = stmt->array_size;
 }
 

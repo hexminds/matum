@@ -41,35 +41,30 @@ IrOperand ir_null(void) {
     return op;
 }
 
-IrOperand ir_temp_op(const char *name, VarType type, const char *struct_name) {
+IrOperand ir_temp_op(const char *name, VarType type) {
     IrOperand op = ir_none();
     op.kind = IRV_TEMP;
     op.name = name ? safe_strdup(name) : NULL;
     op.type = type;
-    op.struct_name = struct_name ? safe_strdup(struct_name) : NULL;
     return op;
 }
 
-IrOperand ir_local_op(const char *name, VarType type, const char *struct_name, int is_array,
-                      int is_param, int is_string) {
+IrOperand ir_local_op(const char *name, VarType type, int is_array, int is_param, int is_string) {
     IrOperand op = ir_none();
     op.kind = IRV_LOCAL;
     op.name = name ? safe_strdup(name) : NULL;
     op.type = type;
-    op.struct_name = struct_name ? safe_strdup(struct_name) : NULL;
     op.is_array = is_array;
     op.is_param = is_param;
     op.is_string = is_string;
     return op;
 }
 
-IrOperand ir_global_op(const char *name, VarType type, const char *struct_name, int is_array,
-                       int is_string) {
+IrOperand ir_global_op(const char *name, VarType type, int is_array, int is_string) {
     IrOperand op = ir_none();
     op.kind = IRV_GLOBAL;
     op.name = name ? safe_strdup(name) : NULL;
     op.type = type;
-    op.struct_name = struct_name ? safe_strdup(struct_name) : NULL;
     op.is_array = is_array;
     op.is_string = is_string;
     return op;
@@ -110,10 +105,10 @@ IrInstr *ir_emit(IrFunc *f, IrOp op) {
     return in;
 }
 
-IrOperand ir_new_temp(IrFunc *f, VarType type, const char *struct_name) {
+IrOperand ir_new_temp(IrFunc *f, VarType type) {
     char name[32];
     snprintf(name, sizeof(name), "##t%d", f->next_temp++);
-    return ir_temp_op(name, type, struct_name);
+    return ir_temp_op(name, type);
 }
 
 int ir_new_label(IrFunc *f) { return f->next_label++; }
@@ -197,25 +192,11 @@ static void collect_operand_name(const IrOperand *op, char ***names, int *count,
     (*names)[(*count)++] = (char *)op->name;
 }
 
-static void collect_operand_struct_name(const IrOperand *op, char ***names, int *count, int *cap) {
-    if (!op->struct_name)
-        return;
-    for (int i = 0; i < *count; i++) {
-        if ((*names)[i] == op->struct_name)
-            return;
-    }
-    if (*count >= *cap)
-        *names = (char **)grow_array(*names, cap, *count + 1, sizeof(char *));
-    (*names)[(*count)++] = (char *)op->struct_name;
-}
-
 void ir_free_program(IrProgram *p) {
     if (!p)
         return;
     char **names = NULL;
     int name_count = 0, name_cap = 0;
-    char **struct_names = NULL;
-    int struct_count = 0, struct_cap = 0;
 
     for (int i = 0; i < p->func_count; i++) {
         IrFunc *f = &p->funcs[i];
@@ -231,14 +212,8 @@ void ir_free_program(IrProgram *p) {
             collect_operand_name(&in->a, &names, &name_count, &name_cap);
             collect_operand_name(&in->b, &names, &name_count, &name_cap);
             collect_operand_name(&in->c, &names, &name_count, &name_cap);
-            collect_operand_struct_name(&in->dst, &struct_names, &struct_count, &struct_cap);
-            collect_operand_struct_name(&in->a, &struct_names, &struct_count, &struct_cap);
-            collect_operand_struct_name(&in->b, &struct_names, &struct_count, &struct_cap);
-            collect_operand_struct_name(&in->c, &struct_names, &struct_count, &struct_cap);
             for (int n = 0; n < in->arg_count; n++) {
                 collect_operand_name(&in->args[n].op, &names, &name_count, &name_cap);
-                collect_operand_struct_name(&in->args[n].op, &struct_names, &struct_count,
-                                            &struct_cap);
             }
             free(in->args);
         }
@@ -247,9 +222,6 @@ void ir_free_program(IrProgram *p) {
     for (int i = 0; i < name_count; i++)
         free(names[i]);
     free(names);
-    for (int i = 0; i < struct_count; i++)
-        free(struct_names[i]);
-    free(struct_names);
     for (int i = 0; i < p->global_count; i++) {
         free((char *)p->globals[i].name);
         free((char *)p->globals[i].init_float);

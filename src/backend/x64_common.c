@@ -42,12 +42,12 @@ int type_size(VarType t) {
 
 /* 带结构体名的尺寸查询：TYPE_STRUCT 需要结构体/类名才能查到真实大小 */
 int type_size_named(VarType t, const char *struct_name) {
-    if (t == TYPE_STRUCT && struct_name && struct_name[0]) {
+    if (type_is_struct(t) && struct_name && struct_name[0]) {
         int sz = struct_registry_total_size(struct_name);
         if (sz > 0)
             return sz;
     }
-    if (t == TYPE_ENUM && struct_name && struct_name[0]) {
+    if (type_is_enum(t) && struct_name && struct_name[0]) {
         EnumDef *edef = enum_registry_lookup(struct_name);
         if (edef && edef->total_size > 0)
             return edef->total_size;

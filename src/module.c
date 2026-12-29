@@ -929,8 +929,7 @@ static void replace_name(char **slot, const char *name) {
     *slot = strdup(name);
 }
 
-static void rewrite_type_slot(ModuleList *modules, int index, char **slot, VarType *type,
-                              int update_kind, int line) {
+static void rewrite_type_slot(ModuleList *modules, int index, char **slot, int line) {
     if (!slot || !*slot)
         return;
     const char *instance_marker = strstr(*slot, "__T");
@@ -948,8 +947,6 @@ static void rewrite_type_slot(ModuleList *modules, int index, char **slot, VarTy
                     enum_registry_rename_instance(*slot, canonical);
                     replace_name(slot, canonical);
                     free(canonical);
-                    if (update_kind && type)
-                        *type = TYPE_ENUM;
                 }
             }
             free(base_name);
@@ -966,8 +963,70 @@ static void rewrite_type_slot(ModuleList *modules, int index, char **slot, VarTy
     if (result == 0)
         return;
     replace_name(slot, symbol->canonical);
-    if (update_kind && type && !type_is_pointer(*type))
-        *type = symbol->is_enum ? TYPE_ENUM : TYPE_STRUCT;
+}
+
+static void rewrite_var_type(ModuleList *modules, int index, VarType *type, int line) {
+    if (!type)
+        return;
+    VarType t = *type;
+    const TypeDesc *d = type_table_get(t);
+    if (!d)
+        return;
+    if (d->kind == TYK_CONST || d->kind == TYK_POINTER || d->kind == TYK_POINTER_IMMUT ||
+        d->kind == TYK_REF || d->kind == TYK_MREF) {
+        VarType inner = d->inner;
+        rewrite_var_type(modules, index, &inner, line);
+        if (inner != d->inner)
+            *type = type_table_make_unary(d->kind, inner);
+        return;
+    }
+    if ((d->kind == TYK_STRUCT || d->kind == TYK_ENUM) && d->name && d->name[0]) {
+        const char *orig = d->name;
+        char *tmp = strdup(orig);
+        if (!tmp)
+            return;
+        int is_enum = (d->kind == TYK_ENUM);
+        const char *instance_marker = strstr(tmp, "__T");
+        if (instance_marker) {
+            size_t base_len = (size_t)(instance_marker - tmp);
+            char *base_name = (char *)malloc(base_len + 1);
+            if (base_name) {
+                memcpy(base_name, tmp, base_len);
+                base_name[base_len] = '\0';
+                ModuleSymbol *base_symbol = NULL;
+                int base_result =
+                    resolve_type_symbol(modules, index, base_name, line, &base_symbol);
+                if (base_result == 1 && base_symbol && base_symbol->is_enum) {
+                    char *canonical = concat_names(base_symbol->canonical, instance_marker);
+                    if (canonical) {
+                        enum_registry_rename_instance(tmp, canonical);
+                        replace_name(&tmp, canonical);
+                        free(canonical);
+                        is_enum = 1;
+                    }
+                }
+                free(base_name);
+                if (base_result == 1) {
+                    if (strcmp(tmp, orig) != 0 || is_enum != (d->kind == TYK_ENUM))
+                        *type = is_enum ? type_make_enum(tmp) : type_make_struct(tmp);
+                    free(tmp);
+                    return;
+                }
+            }
+        }
+        ModuleSymbol *symbol = NULL;
+        int result = resolve_type_symbol(modules, index, tmp, line, &symbol);
+        if (result < 0) {
+            modules->had_error = 1;
+            free(tmp);
+            return;
+        }
+        if (result == 1 && symbol && symbol->canonical) {
+            *type = symbol->is_enum ? type_make_enum(symbol->canonical)
+                                    : type_make_struct(symbol->canonical);
+        }
+        free(tmp);
+    }
 }
 
 static void rewrite_value_ref(ModuleList *modules, int index, char **slot, int want_function,
@@ -1071,8 +1130,7 @@ static void rewrite_block(ASTNode *block, ModuleList *modules, int index, LocalN
             rewrite_block(stmt, modules, index, locals);
             break;
         case AST_VAR_DECL:
-            rewrite_type_slot(modules, index, &stmt->var_struct_name, &stmt->var_type, 1,
-                              stmt->line);
+            rewrite_var_type(modules, index, &stmt->var_type, stmt->line);
             rewrite_expr(stmt->var_init, modules, index, locals);
             local_push(locals, stmt->var_name);
             break;
@@ -1167,7 +1225,7 @@ static void rewrite_expr(ASTNode *node, ModuleList *modules, int index, LocalNam
         rewrite_expr(node->expr, modules, index, locals);
         break;
     case AST_NEW:
-        rewrite_type_slot(modules, index, &node->new_class_name, NULL, 0, node->line);
+        rewrite_type_slot(modules, index, &node->new_class_name, node->line);
         for (int i = 0; i < node->new_arg_count; i++)
             rewrite_expr(node->new_args[i], modules, index, locals);
         break;
@@ -1279,12 +1337,9 @@ static void rename_top_level_declarations(ModuleList *modules, int index) {
             ModuleSymbol *symbol = module_find_symbol(module, stmt->func_name, 0, 1);
             if (symbol)
                 replace_name(&stmt->func_name, symbol->canonical);
-            for (int p = 0; stmt->param_struct_names && p < stmt->param_count; p++) {
-                rewrite_type_slot(modules, index, &stmt->param_struct_names[p],
-                                  &stmt->param_types[p], 1, stmt->line);
-            }
-            rewrite_type_slot(modules, index, &stmt->ret_struct_name, &stmt->func_ret_type, 1,
-                              stmt->line);
+            for (int p = 0; stmt->param_types && p < stmt->param_count; p++)
+                rewrite_var_type(modules, index, &stmt->param_types[p], stmt->line);
+            rewrite_var_type(modules, index, &stmt->func_ret_type, stmt->line);
             for (int b = 0; stmt->func_type_bounds && b < stmt->func_type_param_count; b++) {
                 if (!stmt->func_type_bounds[b])
                     continue;
@@ -1298,14 +1353,14 @@ static void rename_top_level_declarations(ModuleList *modules, int index) {
             ModuleSymbol *symbol = module_find_symbol(module, stmt->var_name, 0, 0);
             if (symbol)
                 replace_name(&stmt->var_name, symbol->canonical);
-            rewrite_type_slot(modules, index, &stmt->var_struct_name, &stmt->var_type, 1,
-                              stmt->line);
+            rewrite_var_type(modules, index, &stmt->var_type, stmt->line);
             break;
         }
         case AST_ARRAY_DECL: {
             ModuleSymbol *symbol = module_find_symbol(module, stmt->array_name, 0, 0);
             if (symbol)
                 replace_name(&stmt->array_name, symbol->canonical);
+            rewrite_var_type(modules, index, &stmt->var_type, stmt->line);
             break;
         }
         case AST_STRUCT_DECL: {
@@ -1313,18 +1368,14 @@ static void rename_top_level_declarations(ModuleList *modules, int index) {
             ModuleSymbol *symbol = module_find_symbol(module, stmt->struct_name, 1, -1);
             if (symbol)
                 replace_name(&stmt->struct_name, symbol->canonical);
-            rewrite_type_slot(modules, index, &stmt->base_name, NULL, 0, stmt->line);
+            rewrite_type_slot(modules, index, &stmt->base_name, stmt->line);
             for (int f = 0; f < stmt->field_count; f++)
-                rewrite_type_slot(modules, index, &stmt->field_struct_names[f],
-                                  &stmt->field_types[f], 1, stmt->line);
+                rewrite_var_type(modules, index, &stmt->field_types[f], stmt->line);
             for (int m = 0; m < stmt->method_count; m++) {
                 ASTNode *method = stmt->methods[m];
-                for (int p = 0; method->param_struct_names && p < method->param_count; p++) {
-                    rewrite_type_slot(modules, index, &method->param_struct_names[p],
-                                      &method->param_types[p], 1, method->line);
-                }
-                rewrite_type_slot(modules, index, &method->ret_struct_name, &method->func_ret_type,
-                                  1, method->line);
+                for (int p = 0; method->param_types && p < method->param_count; p++)
+                    rewrite_var_type(modules, index, &method->param_types[p], method->line);
+                rewrite_var_type(modules, index, &method->func_ret_type, method->line);
             }
             rename_methods(stmt, original_class);
             free(original_class);
@@ -1345,12 +1396,6 @@ static void rename_top_level_declarations(ModuleList *modules, int index) {
                 ModuleSymbol *msym = module_find_symbol(module, method->func_name, 0, 1);
                 if (msym)
                     replace_name(&method->func_name, msym->canonical);
-                for (int p = 0; method->param_struct_names && p < method->param_count; p++) {
-                    rewrite_type_slot(modules, index, &method->param_struct_names[p],
-                                      &method->param_types[p], 1, method->line);
-                }
-                rewrite_type_slot(modules, index, &method->ret_struct_name, &method->func_ret_type,
-                                  1, method->line);
             }
             break;
         }
@@ -1777,15 +1822,6 @@ static ASTNode *clone_extern_from_func(const ASTNode *fn_decl, const char *canon
     ext->call_abi = fn_decl->call_abi;
     if (fn_decl->export_name)
         ext->export_name = strdup(fn_decl->export_name);
-    if (fn_decl->ret_struct_name)
-        ext->ret_struct_name = strdup(fn_decl->ret_struct_name);
-    if (pc > 0 && fn_decl->param_struct_names) {
-        ext->param_struct_names = (char **)calloc((size_t)pc, sizeof(char *));
-        for (int i = 0; i < pc; i++) {
-            if (fn_decl->param_struct_names[i])
-                ext->param_struct_names[i] = strdup(fn_decl->param_struct_names[i]);
-        }
-    }
     return ext;
 }
 
@@ -1906,13 +1942,11 @@ int module_build_package(const char *manifest_path, const Manifest *manifest, Pa
                         ext_g->is_external_global = 1;
                         ext_g->visibility = sym->decl->visibility;
                         ext_g->is_exported = sym->decl->is_exported;
-                        if (sym->decl->var_struct_name)
-                            ext_g->var_struct_name = strdup(sym->decl->var_struct_name);
                         ast_add_stmt(uast, ext_g);
                     }
                 } else if (!sym->is_function && !sym->is_type && sym->decl->type == AST_VAR_DECL &&
                            sym->decl->var_type != TYPE_STRING &&
-                           sym->decl->var_type != TYPE_STRUCT) {
+                           !type_is_struct(sym->decl->var_type)) {
                     ASTNode *ext_g = ast_new_var_decl(
                         sym->decl->var_type, sym->canonical ? sym->canonical : sym->name, NULL);
                     ext_g->is_external_global = 1;

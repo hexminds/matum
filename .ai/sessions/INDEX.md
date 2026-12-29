@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 179 份：当前 179 份，归档 0 份。
+> 收录 180 份：当前 180 份，归档 0 份。
 
-### 2026-12（159 份）
+### 2026-12（160 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-29 | `SESSION-20261229-30` | 会话交接：接手并完成 silverfox 上的 TC-0240（NP-09 / ADR-0057 S3 收敛旁路 struct_name） | [SESSION-20261229-30.md](SESSION-20261229-30.md) |
 | 2026-12-29 | `SESSION-20261229-29` | 会话交接：TC-0239 完成 T-24 std.sys 子进程捕获真超时控制（silverfox macOS 11 全绿） | [SESSION-20261229-29.md](SESSION-20261229-29.md) |
 | 2026-12-29 | `SESSION-20261229-28` | 会话交接：清理 silverfox 收件箱并完成 TC-0238（L2 Darwin 运行时恢复 .bss 节） | [SESSION-20261229-28.md](SESSION-20261229-28.md) |
 | 2026-12-29 | `SESSION-20261229-27` | 会话交接：TC-0237 消费 TATUM-TC456 回执并恢复 Darwin 真 zerofill .bss（silverfox macOS 11） | [SESSION-20261229-27.md](SESSION-20261229-27.md) |

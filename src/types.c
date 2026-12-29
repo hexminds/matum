@@ -24,6 +24,7 @@ static void init_prims(void) {
         g_prim_descs[i].inner = 0;
         g_prim_descs[i].index = i;
         g_prim_descs[i].len = 0;
+        g_prim_descs[i].name = NULL;
     }
     g_prims_inited = 1;
 }
@@ -37,17 +38,62 @@ static uint64_t hash_mix(uint64_t h, uint64_t v) {
     return h;
 }
 
+static uint64_t hash_name(uint64_t h, const char *s) {
+    if (!s)
+        return hash_mix(h, 0xFFFFFFFFu);
+    while (*s) {
+        h ^= (unsigned char)*s++;
+        h *= 1099511628211ULL;
+    }
+    h ^= 0;
+    h *= 1099511628211ULL;
+    return h;
+}
+
 static uint64_t hash_desc(const TypeDesc *d) {
     uint64_t h = 14695981039346656037ULL;
     h = hash_mix(h, (uint64_t)d->kind);
     h = hash_mix(h, (uint64_t)d->inner);
     h = hash_mix(h, (uint64_t)d->index);
     h = hash_mix(h, d->len);
+    h = hash_name(h, d->name);
     return h;
 }
 
 static int desc_equal(const TypeDesc *a, const TypeDesc *b) {
-    return a->kind == b->kind && a->inner == b->inner && a->index == b->index && a->len == b->len;
+    if (a->kind != b->kind || a->inner != b->inner || a->index != b->index || a->len != b->len)
+        return 0;
+    if (a->name == b->name)
+        return 1;
+    if (!a->name || !b->name)
+        return 0;
+    return strcmp(a->name, b->name) == 0;
+}
+
+typedef struct {
+    TypeKind kind;
+    char *name;
+    TypeId id;
+} NominalSlot;
+
+static NominalSlot *g_nominals = NULL;
+static uint32_t g_nominal_count = 0;
+static uint32_t g_nominal_cap = 0;
+static TypeNominalResolver g_nominal_resolver = NULL;
+
+void type_table_set_nominal_resolver(TypeNominalResolver resolver) {
+    g_nominal_resolver = resolver;
+}
+
+static const char *nominal_resolve(TypeKind kind, const char *name) {
+    if (!name)
+        return NULL;
+    if (g_nominal_resolver) {
+        const char *r = g_nominal_resolver(kind, name);
+        if (r && r[0])
+            return r;
+    }
+    return name;
 }
 
 static int rehash(uint32_t new_cap) {
@@ -70,6 +116,12 @@ static int rehash(uint32_t new_cap) {
 }
 
 void type_table_reset(void) {
+    for (uint32_t i = 0; i < g_nominal_count; i++)
+        free(g_nominals[i].name);
+    free(g_nominals);
+    g_nominals = NULL;
+    g_nominal_count = 0;
+    g_nominal_cap = 0;
     free(g_dyn_descs);
     g_dyn_descs = NULL;
     g_dyn_count = 0;
@@ -148,4 +200,57 @@ TypeId type_table_make_indexed(TypeKind kind, uint32_t index) {
     d.kind = kind;
     d.index = index;
     return type_table_intern(&d);
+}
+
+TypeId type_make_nominal(TypeKind kind, const char *name) {
+    if (kind != TYK_STRUCT && kind != TYK_ENUM)
+        return TYPE_ID_INVALID;
+    if (!name || !name[0])
+        return kind == TYK_STRUCT ? 20u : 21u; /* legacy TYPE_STRUCT / TYPE_ENUM */
+    const char *canon = nominal_resolve(kind, name);
+    for (uint32_t i = 0; i < g_nominal_count; i++) {
+        NominalSlot *slot = &g_nominals[i];
+        if (slot->kind != kind)
+            continue;
+        if (strcmp(slot->name, name) == 0)
+            return slot->id;
+        const char *sc = nominal_resolve(kind, slot->name);
+        if (sc && canon && strcmp(sc, canon) == 0)
+            return slot->id;
+    }
+    if (g_nominal_count >= g_nominal_cap) {
+        uint32_t new_cap = g_nominal_cap == 0 ? 16u : g_nominal_cap * 2u;
+        NominalSlot *ns = (NominalSlot *)realloc(g_nominals, (size_t)new_cap * sizeof(NominalSlot));
+        if (!ns) {
+            fprintf(stderr, "error: out of memory growing nominal type table\n");
+            return TYPE_ID_INVALID;
+        }
+        g_nominals = ns;
+        g_nominal_cap = new_cap;
+    }
+    char *owned = (char *)malloc(strlen(name) + 1);
+    if (!owned)
+        return TYPE_ID_INVALID;
+    memcpy(owned, name, strlen(name) + 1);
+    TypeDesc d;
+    memset(&d, 0, sizeof(d));
+    d.kind = kind;
+    d.name = owned;
+    TypeId id = type_table_intern(&d);
+    if (id == TYPE_ID_INVALID) {
+        free(owned);
+        return TYPE_ID_INVALID;
+    }
+    g_nominals[g_nominal_count].kind = kind;
+    g_nominals[g_nominal_count].name = owned;
+    g_nominals[g_nominal_count].id = id;
+    g_nominal_count++;
+    return id;
+}
+
+const char *type_nominal_stored_name(TypeId id) {
+    const TypeDesc *d = type_table_get(id);
+    if (d && (d->kind == TYK_STRUCT || d->kind == TYK_ENUM))
+        return d->name;
+    return NULL;
 }
