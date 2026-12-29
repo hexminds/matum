@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 252 (Confirmed 18, Done 208, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
-- **Sessions**: 193 (latest: [SESSION-20261230-13](sessions/SESSION-20261230-13.md))
+- **Task cards**: 253 (Confirmed 18, Done 209, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
+- **Sessions**: 194 (latest: [SESSION-20261230-14](sessions/SESSION-20261230-14.md))
 - **ADRs**: 58
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0253](task-cards/TC-0253-np11-s4d-ssa-incomplete-guard-and-str-calls.md) | Done | L3 | 2026-12-30T03:07:00+08:00 | NP-11 / ADR-0029 S4d：SsaFunc incomplete 完整性守卫与字符串参数 SSA 双发射 |
 | [TC-0252](task-cards/TC-0252-fix-bug117.md) | Unknown | - | - | TC-0252 — 修复 BUG-117（mod_idx == 0 与 src/lib 哨兵 -1 碰撞导致跨模块 sret 丢失） |
 | [TC-0251](task-cards/TC-0251-fix-bug115-bug116.md) | Unknown | - | - | TC-0251 — 修复 BUG-115 / BUG-116 |
 | [TC-0250](task-cards/TC-0250-np11-s4c-ssa-global-and-overload.md) | Done | L3 | 2026-12-30T02:15:00+08:00 | NP-11 / ADR-0029 S4c：补齐 IRV_GLOBAL 全局变量 SSA 双发射与重载序号传递 |
 | [TC-0249](task-cards/TC-0249-np11-s4b-ssa-codegen-e2e.md) | Done | L3 | 2026-12-30T02:09:00+08:00 | NP-11 / ADR-0029 S4b：受控开关 --ssa-codegen（优化后 SSA 降级接入 x64_emit_program 端到端运行） |
-| [TC-0248](task-cards/TC-0248-np11-s4a-ssa-lower-metadata.md) | Done | L3 | 2026-12-30T02:05:00+08:00 | NP-11 / ADR-0029 S4a：补齐 ssa_lower_to_ir() 程序/函数/调用/标签元数据与 --ssa-lower 观察器 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-14](sessions/SESSION-20261230-14.md) | NP-11 / ADR-0029 S4d：`SsaFunc.incomplete` 守卫与 `--ssa-codegen` 差分修复 |
 | 2026-12-30 | [SESSION-20261230-13](sessions/SESSION-20261230-13.md) | 修复 BUG-118（L2 Windows `pf_cmd_first_exe_missing` 引号路径空格截断） |
 | 2026-12-30 | [SESSION-20261230-12](sessions/SESSION-20261230-12.md) | 修复 BUG-117（TC-0252） |
 | 2026-12-30 | [SESSION-20261230-11](sessions/SESSION-20261230-11.md) | 修复 BUG-115 / BUG-116（TC-0251） |
 | 2026-12-30 | [SESSION-20261230-10](sessions/SESSION-20261230-10.md) | NP-11 / ADR-0029 S4c：补齐 IRV_GLOBAL 全局变量 SSA 双发射与重载序号传递 |
-| 2026-12-30 | [SESSION-20261230-09](sessions/SESSION-20261230-09.md) | NP-11 / ADR-0029 S4b：--ssa-codegen 端到端编译运行打通（EXIT=42）与两处 lowering 缺口定位 |

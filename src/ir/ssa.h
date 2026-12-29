@@ -102,6 +102,7 @@ typedef struct {
     VarType ret_type;
     int sym_overload_index;
     int sym_overloaded;
+    int incomplete; /* 1 = 函数体内含跳过 SSA 双发射的构筑，禁止在 --ssa-codegen 中替换 */
     SsaBlock *blocks;
     int block_count;
 } SsaFunc;
@@ -142,6 +143,10 @@ SsaValue ssa_value_float(SsaProgram *p, VarType type, int lit_index, const char 
 /* 分配一个全局变量/数组符号 SSA 值（kind = IRV_GLOBAL）。 */
 SsaValue ssa_value_global(SsaProgram *p, VarType type, const char *name, int is_array,
                           int is_string);
+
+/* 构造一个局部变量/数组引用 SSA 值（IRV_LOCAL，保留 is_array/is_param/is_string 元数据） */
+SsaValue ssa_value_local(SsaProgram *p, VarType type, const char *name, int is_array, int is_param,
+                         int is_string);
 
 /* 追加一个函数，返回其内部存储指针（f->name 由调用方保证生命周期）。 */
 SsaFunc *ssa_program_add_func(SsaProgram *p, const char *name, VarType ret_type);

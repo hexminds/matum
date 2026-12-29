@@ -164,16 +164,23 @@ if __name__ == "__main__":
         print("[skip] ir_ssa 套件断言 C11 前端 --ssa 转储（自举前端不实现 --ssa，见 05-high-level-design.md §3）")
         tr.emit_suite_result({"Passed": 0, "Failed": 0, "Total": 0, "Results": []})
     res = tr.invoke_test_cases(TEST_CASES, compiler=comp, category='Block-Argument SSA IR')
-    # TC-0249 / NP-11 S4b & TC-0250 / NP-11 S4c: end-to-end compile, link, and execute via --ssa-codegen
-    for e2e_name, e2e_file, expected_rc in [
-        ("ir_ssa/test_ssa_codegen_e2e", "test_ssa_codegen.mtm", 42),
-        ("ir_ssa/test_ssa_global_and_overload_e2e", "test_ssa_global_and_overload.mtm", 42),
+    # TC-0249 / NP-11 S4b & TC-0250 / NP-11 S4c & TC-0253 / NP-11 S4d:
+    # end-to-end compile, link, and execute via --ssa-codegen
+    for e2e_name, e2e_rel, expected_rc, expected_out in [
+        ("ir_ssa/test_ssa_codegen_e2e", "tests/ir_ssa/test_ssa_codegen.mtm", 42, None),
+        ("ir_ssa/test_ssa_global_and_overload_e2e",
+         "tests/ir_ssa/test_ssa_global_and_overload.mtm", 42, None),
+        ("ir_ssa/test_ssa_codegen_hello", "tests/basics/HelloWorld.mtm", 0, "Hello, World!\n"),
+        ("ir_ssa/test_ssa_codegen_arrays", "tests/arrays/test_arrays.mtm", 0,
+         "10\n50\n150\n65\n66\n67\n"),
+        ("ir_ssa/test_ssa_codegen_overloads", "tests/functions/test_overloads.mtm", 0,
+         "42\n3\nstring overload"),
     ]:
-        e2e_src = ROOT / "tests" / "ir_ssa" / e2e_file
+        e2e_src = ROOT / e2e_rel
         e2e_ok = False
         e2e_err = ""
         with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
-            stem = Path(e2e_file).stem
+            stem = Path(e2e_rel).stem
             exe = Path(tmpdir) / (f"{stem}.exe" if os.name == "nt" else stem)
             c = subprocess.run([comp, "--ssa-codegen", "-o", str(exe), str(e2e_src)],
                                capture_output=True, text=True)
@@ -181,10 +188,12 @@ if __name__ == "__main__":
                 e2e_err = f"compile rc={c.returncode}: {(c.stderr or c.stdout).strip()[:200]}"
             else:
                 r = subprocess.run([str(exe)], capture_output=True, text=True)
-                if r.returncode == expected_rc:
-                    e2e_ok = True
-                else:
+                if r.returncode != expected_rc:
                     e2e_err = f"run rc={r.returncode} (expected {expected_rc})"
+                elif expected_out is not None and r.stdout != expected_out:
+                    e2e_err = f"stdout {r.stdout!r} != {expected_out!r}"
+                else:
+                    e2e_ok = True
         res["Total"] = res.get("Total", 0) + 1
         if e2e_ok:
             res["Passed"] = res.get("Passed", 0) + 1

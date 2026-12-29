@@ -256,6 +256,7 @@ typedef struct {
     int defer_while_bases[16];
     /* ---- SSA 双发射状态（g_build_ssa 打开且本函数属于受控子集时有效） ---- */
     int ssa_on;            /* 本函数是否发射 SSA */
+    SsaFunc *ssa_func;     /* 当前 SSA 函数 */
     SsaBlock *ssa_cur;     /* 当前基本块 */
     int ssa_next_block_id; /* 下一个块编号 */
     SsaEnvEntry *ssa_env;  /* 局部名 -> SsaValue 值环境 */
@@ -2358,7 +2359,9 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
         if (is_str) {
             IrOperand val = lower_expr(cx, arg);
             arglist_add(out, val, TYPE_STRING, IR_ARG_GP);
-            if (ssa_ok)
+            if (ssa_args)
+                ssa_args[i] = cx->ssa_last;
+            if (ssa_ok && !ssa_value_valid(cx->ssa_last))
                 *ssa_ok = 0;
         } else if (expr_is_array_argument(cx, arg) && decl && decl->is_array_param &&
                    pidx < decl->param_count && decl->is_array_param[pidx]) {
@@ -2469,18 +2472,24 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name, 
     in->args = list.v;
     in->arg_count = list.n;
 
-    if (cx->ssa_on && self_op.kind == IRV_NONE && !need_sret && ssa_ok) {
-        const char *callee = decl ? decl->func_name : (extern_name ? extern_name : "");
-        int has_result = (ret_type != TYPE_VOID);
-        SsaValue result = ssa_invalid();
-        if (has_result)
-            result = ssa_value_new(g_ssa_prog, ret_type, ssa_temp_name(g_ssa_prog));
-        ssa_block_add_call(cx->ssa_cur, callee, ret_type, result, has_result, ssa_args, arg_count);
-        if (cx->ssa_cur && cx->ssa_cur->instr_count > 0) {
-            cx->ssa_cur->instrs[cx->ssa_cur->instr_count - 1].sym_overload_index =
-                in->sym_overload_index;
+    if (cx->ssa_on) {
+        if (self_op.kind == IRV_NONE && !need_sret && ssa_ok) {
+            const char *callee = decl ? decl->func_name : (extern_name ? extern_name : "");
+            int has_result = (ret_type != TYPE_VOID);
+            SsaValue result = ssa_invalid();
+            if (has_result)
+                result = ssa_value_new(g_ssa_prog, ret_type, ssa_temp_name(g_ssa_prog));
+            ssa_block_add_call(cx->ssa_cur, callee, ret_type, result, has_result, ssa_args,
+                               arg_count);
+            if (cx->ssa_cur && cx->ssa_cur->instr_count > 0) {
+                cx->ssa_cur->instrs[cx->ssa_cur->instr_count - 1].sym_overload_index =
+                    in->sym_overload_index;
+            }
+            cx->ssa_last = has_result ? result : ssa_invalid();
+        } else if (cx->ssa_func) {
+            cx->ssa_func->incomplete = 1;
+            cx->ssa_last = ssa_invalid();
         }
-        cx->ssa_last = has_result ? result : ssa_invalid();
     }
     if (ssa_args)
         free(ssa_args);
@@ -3845,12 +3854,18 @@ static IrOperand lower_array_access(GenCtx *cx, ASTNode *node) {
     in->c = place;
     in->type = elem;
     if (cx->ssa_on && ssa_scalar_ok(elem) && ssa_value_valid(ssa_idx)) {
-        SsaValue base_v =
-            ssa_value_new(g_ssa_prog, type_make_pointer(elem), node->array_access_name);
+        SsaValue base_v = (place.kind == IRV_GLOBAL)
+                              ? ssa_value_global(g_ssa_prog, place.type, place.name, place.is_array,
+                                                 place.is_string)
+                              : ssa_value_local(g_ssa_prog, place.type, place.name, place.is_array,
+                                                place.is_param, place.is_string);
         SsaValue res = ssa_value_new(g_ssa_prog, elem, ssa_temp_name(g_ssa_prog));
         ssa_block_add_instr(cx->ssa_cur, IR_LOAD_ARR, "load_arr", elem, res, 1, base_v, ssa_idx, 1,
                             0, 0);
         cx->ssa_last = res;
+    } else if (cx->ssa_on && cx->ssa_func) {
+        cx->ssa_func->incomplete = 1;
+        cx->ssa_last = ssa_invalid();
     }
     return dst;
 }
@@ -4994,14 +5009,19 @@ static void lower_array_assign(GenCtx *cx, ASTNode *node) {
     in->type = elem_t;
     if (cx->ssa_on && ssa_scalar_ok(elem_t) && ssa_value_valid(ssa_idx) &&
         ssa_value_valid(ssa_val)) {
-        SsaValue base_v =
-            ssa_value_new(g_ssa_prog, type_make_pointer(elem_t), node->array_assign_name);
+        SsaValue base_v = (in->c.kind == IRV_GLOBAL)
+                              ? ssa_value_global(g_ssa_prog, in->c.type, in->c.name, in->c.is_array,
+                                                 in->c.is_string)
+                              : ssa_value_local(g_ssa_prog, in->c.type, in->c.name, in->c.is_array,
+                                                in->c.is_param, in->c.is_string);
         SsaValue args[3];
         args[0] = base_v;
         args[1] = ssa_idx;
         args[2] = ssa_val;
         ssa_block_add_instr_args(cx->ssa_cur, IR_STORE_ARR, "store_arr", elem_t, ssa_invalid(), 0,
                                  args, 3);
+    } else if (cx->ssa_on && cx->ssa_func) {
+        cx->ssa_func->incomplete = 1;
     }
 }
 
@@ -5688,6 +5708,7 @@ static void lower_function(ASTNode *decl, int from_input) {
         SsaFunc *sf = ssa_program_add_func(g_ssa_prog, decl->func_name, decl->func_ret_type);
         sf->sym_overload_index = fn->sym_overload_index;
         sf->sym_overloaded = fn->sym_overloaded;
+        cx.ssa_func = sf;
         cx.ssa_cur = ssa_func_add_block(sf, 0);
     }
 

@@ -106,6 +106,16 @@ SsaValue ssa_value_global(SsaProgram *p, VarType type, const char *name, int is_
     return v;
 }
 
+SsaValue ssa_value_local(SsaProgram *p, VarType type, const char *name, int is_array, int is_param,
+                         int is_string) {
+    SsaValue v = ssa_value_new(p, type, name);
+    v.kind = IRV_LOCAL;
+    v.is_array = is_array;
+    v.is_param = is_param;
+    v.is_string = is_string;
+    return v;
+}
+
 SsaFunc *ssa_program_add_func(SsaProgram *p, const char *name, VarType ret_type) {
     p->funcs = realloc(p->funcs, (size_t)(p->func_count + 1) * sizeof(SsaFunc));
     SsaFunc *f = &p->funcs[p->func_count++];
@@ -715,6 +725,22 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
             }
         }
 
+        /* 复刻 mf 中的 IR_LOCAL_DECL 栈槽声明（局部数组/结构体/lea 目标），确保 x64_ir 分配完整栈帧
+         */
+        if (mf) {
+            for (int k = 0; k < mf->code_count; k++) {
+                const IrInstr *mi = &mf->code[k];
+                if (mi->op != IR_LOCAL_DECL)
+                    continue;
+                IrInstr *ld = ir_emit(irf, IR_LOCAL_DECL);
+                ld->a = mi->a;
+                ld->a.name = mi->a.name ? safe_strdup(mi->a.name) : NULL;
+                ld->imm = mi->imm;
+                ld->type = mi->type;
+                ld->flags = mi->flags;
+            }
+        }
+
         /* 为所有基本块预先分配全程序唯一的确定性整数 label 编号，匹配后端 matum_L%d */
         int *blk_labels = NULL;
         if (sf->block_count > 0) {
@@ -797,6 +823,10 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
                                     : IR_ARG_GP;
                         }
                     }
+                } else if (si->op == IR_LOAD_ARR) {
+                    in->c = ssa_val_to_ir(si->lhs);
+                    if (si->has_rhs)
+                        in->a = ssa_val_to_ir(si->rhs);
                 } else if (si->op == IR_ATOMIC_CMPXCHG) {
                     if (si->arg_count >= 3) {
                         in->a = ssa_val_to_ir(si->args[0]);
@@ -1585,11 +1615,12 @@ static int ssa_remove_dead_block_params_func(SsaProgram *p, SsaFunc *f) {
     return removed;
 }
 
-static const SsaFunc *ssa_find_func(const SsaProgram *p, const char *name) {
+static const SsaFunc *ssa_find_func(const SsaProgram *p, const char *name, int sym_overload_index) {
     if (!p || !name)
         return NULL;
     for (int i = 0; i < p->func_count; i++) {
-        if (p->funcs[i].name && strcmp(p->funcs[i].name, name) == 0)
+        if (p->funcs[i].name && strcmp(p->funcs[i].name, name) == 0 &&
+            p->funcs[i].sym_overload_index == sym_overload_index)
             return &p->funcs[i];
     }
     return NULL;
@@ -1646,7 +1677,7 @@ static int ssa_inline_func_calls(SsaProgram *p, SsaFunc *caller) {
                 ii++;
                 continue;
             }
-            const SsaFunc *callee = ssa_find_func(p, ins->text);
+            const SsaFunc *callee = ssa_find_func(p, ins->text, ins->sym_overload_index);
             if (!ssa_is_inlinable_leaf(caller, callee, ins)) {
                 ii++;
                 continue;

@@ -135,14 +135,28 @@ static int codegen_ssa_func_eligible(const IrFunc *bf, const IrFunc *sf) {
     return 1;
 }
 
+static int codegen_ssa_func_incomplete(const SsaProgram *ssa, const char *name,
+                                       int sym_overload_index) {
+    if (!ssa || !name)
+        return 1;
+    for (int i = 0; i < ssa->func_count; i++) {
+        const SsaFunc *sf = &ssa->funcs[i];
+        if (sf->name && strcmp(sf->name, name) == 0 && sf->sym_overload_index == sym_overload_index)
+            return sf->incomplete;
+    }
+    return 1;
+}
+
 /* 将优化并降级后的 SSA 用户函数安全替换进 base IrProgram（swap 所有权，零泄漏）。
  * 同时将替换函数的整数标签整体平移到 base 现有最大标签之上，避免与预置库 matum_L%d 冲突。 */
-static int codegen_splice_ssa_funcs(IrProgram *base, IrProgram *ssa_ir) {
+static int codegen_splice_ssa_funcs(IrProgram *base, const SsaProgram *ssa, IrProgram *ssa_ir) {
     int label_bias = codegen_ir_func_max_label(base);
     int replaced = 0;
     for (int i = 0; i < base->func_count; i++) {
         IrFunc *bf = &base->funcs[i];
         if (!bf->from_input || !bf->name)
+            continue;
+        if (codegen_ssa_func_incomplete(ssa, bf->name, bf->sym_overload_index))
             continue;
         for (int j = 0; j < ssa_ir->func_count; j++) {
             IrFunc *sf = &ssa_ir->funcs[j];
@@ -298,7 +312,7 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
             g_codegen_error = 1;
             return NULL;
         }
-        codegen_splice_ssa_funcs(ir, ssa_emit_ir);
+        codegen_splice_ssa_funcs(ir, ssa, ssa_emit_ir);
         ir_free_program(ssa_emit_ir);
         ssa_emit_ir = NULL;
     }
