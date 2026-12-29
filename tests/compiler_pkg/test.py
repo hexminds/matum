@@ -892,8 +892,9 @@ def main() -> int:
                 tr.remove_path_safe(p)
 
         # 13. L2 multi-module self-compilation & fixed point (Stage1 -> Stage2 -> Stage3)
+        # Let main.mtm auto-resolve src/lib/sys.mtm + platform unit (in_is_lib=1),
+        # matching compiler/matum.toml (see BUG-116 / BUG-117).
         self_modules = [
-            str(root / "src" / "lib" / "sys.mtm"),
             str(root / "compiler" / "src" / "diag.mtm"),
             str(root / "compiler" / "src" / "tokens.mtm"),
             str(root / "compiler" / "src" / "lexer.mtm"),

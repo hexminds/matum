@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 250 张：Confirmed 18、Done 208、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 251 张：Confirmed 18、Done 208、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 20。
 
 ## By Status
 
@@ -267,7 +267,7 @@
 | --- | --- | --- | --- | --- |
 | TC-0087 | M6 长期开发计划：Matum + Tatum x64 裸机引导与命令行操作系统（Bochs 验证） | L2 | 2026-12-16 | [TC-0087-x64-freestanding-os-plan.md](TC-0087-x64-freestanding-os-plan.md) |
 
-### Unknown（19）
+### Unknown（20）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -290,3 +290,4 @@
 | TC-0099 | TC-0099 T-19 单态化泛型（`type` 参数化类型别名 + 泛型函数 + `__T<hash>` 符号名编码，双前端同步） | - | - | [TC-0099-t19-monomorphized-generics.md](TC-0099-t19-monomorphized-generics.md) |
 | TC-0138 | --- | - | - | [TC-0138-resolve-closure.md](TC-0138-resolve-closure.md) |
 | TC-0140 | TC-0140 Atalanta 静态用户代码 | - | - | [TC-0140-atalanta-static-user-code.md](TC-0140-atalanta-static-user-code.md) |
+| TC-0251 | TC-0251 — 修复 BUG-115 / BUG-116 | - | - | [TC-0251-fix-bug115-bug116.md](TC-0251-fix-bug115-bug116.md) |

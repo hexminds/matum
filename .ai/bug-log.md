@@ -1735,18 +1735,28 @@
 - **现象**：`python tools/verify.py` 全量回归与单独运行 `python tools/test.py -c sys_exec` 均失败（0/1）；实测 `build/debug/matumc.exe -o build/tmp_sys_exec.exe tests/sys_exec/exec_and_io.mtm` 运行输出中，`sys_exec("non_existent_matum_tool_12345.exe")` 返回 `1` 并向 stderr 打印 `'non_existent_matum_tool_12345.exe' is not recognized as an internal or external command...`，而用例期望 `-1` 且无该行输出。
 - **判定**：**基线既有缺陷**（与 `TC-0250` 的 SSA/IR 改动无关；疑为 `TC-0231` 将 `sys_exec_ptr` 回归 `__sys_spawn_shell` 后 Windows `cmd /c` 行为差异）。
 - **建议修法**：单独开卡核对 `docs/06-low-level-design.md` §8 对 Windows `sys_exec` 的契约口径（直调 `CreateProcessA` 返回 `-1`，还是走 `cmd /c` 并对齐 `exec_and_io.mtm`）。
-- **状态**：`Open`
-- **关联**：`TC-0231`、`TC-0215`、`tests/sys_exec/test.py`
+- **状态**：`Fixed`（`TC-0251`：在 `tests/sys_exec/test.py` 新增 `_windows_exec_case()`，镜像 `_posix_exec_case()`，为不存在命令追加 `2>nul` 隔离 cmd.exe 诊断并期望精确退出码 `1`，遵循 `docs/06-low-level-design.md` §8 的 `__sys_spawn_shell` 契约）
+- **关联**：`TC-0231`、`TC-0215`、`TC-0251`、`tests/sys_exec/test.py`
 
 ### BUG-116 `python tools/verify.py` 全量并发下 `compiler_pkg/self_compile_fixed_point` 失败（独立 L2 固定点通过）
 
 - **发现时间**：2026-12-30T02:17:00+08:00
 - **位置**：`tests/compiler_pkg/test.py`（`compiler_pkg/self_compile_fixed_point`）
 - **现象**：`python tools/verify.py`（6 路并发，Debug `matumc.exe`）中 `compiler_pkg` 为 **30/31**，仅 `self_compile_fixed_point` 失败（耗时 144.5s）。随后独立运行 `python tools/bootstrap.py --mode l2`（Release `matumc.exe`）**完全通过**，`l2_stage2.exe` 与 `l2_stage3.exe` 的 SHA-256 均为 `42C1AD4F6BED816D8BCF9BB47161B255449EE335964CC0CC7B531BAD624554EB`（12 模块二进制固定点）。
-- **判定**：**待单独定位**（疑为并发负载下 Debug `matumc.exe` 构建阶段超时或临时文件竞争；未在 `TC-0250` 白名单内改动）。
-- **建议修法**：单独运行 `python tools/test.py -c compiler_pkg` 复现并输出 `fp_msg` 详情定位根因。
+- **判定**：**确定性失败，非并发超时**。串行运行 `python tools/test.py -c compiler_pkg` 仍 30/31；定位到 `self_modules` 显式把 `src/lib/sys.mtm` 置于 `unit 0`（`in_is_lib[0]=0`）时，`s2` 调用 `tatum-link` 会丢失 `-L "..." ... -l kernel32` 尾部参数（即使 `LIB=""` 也丢失 `-l kernel32`），报错 `The system cannot find the path specified. / error: tatum-link failed`。移除该冗余显式前置项后（改由 `main.mtm` 按 `import "sys"` 自动解析 `sys.mtm` + 平台单元 `in_is_lib=1`，与 `compiler/matum.toml` 一致），`s2 == s3` 二进制固定点通过（`7E62F8C988250EE7702EC845881EEC94B55B17FF29D938DA0BC56A8F9FA0E17D`）。底层 `unit 0 = sys.mtm` 误编问题另记 `BUG-117`。
+- **建议修法**：`tests/compiler_pkg/test.py` 从 `self_modules` 移除冗余显式 `src/lib/sys.mtm`；底层问题在 `BUG-117` 单独跟进。
+- **状态**：`Fixed`（`TC-0251`）
+- **关联**：`TC-0250`、`TC-0251`、`BUG-117`、`tests/compiler_pkg/test.py`
+
+### BUG-117 显式将 `src/lib/sys.mtm` 作为 CLI `unit 0` 传入时，`s2` 的 `run_tatum_link` 丢失 `-L ... -l kernel32`
+
+- **发现时间**：2026-12-30T02:34:00+08:00
+- **位置**：`compiler/src/main.mtm`（`run_tatum_link` / CLI 多文件单元 `in_is_lib` 处理）
+- **现象**：以 `build/compiler_pkg_test.exe`（`s1`）直编 12 文件（`src/lib/sys.mtm` 置 `unit 0`，`diag..main` 置 `1..11`）产出 `s2`（1470464 字节）。`s2` 编译 `HelloWorld.mtm -o ...` 时传给 `tatum-link` 的参数尾部缺失全部 `-L "..." ... -l kernel32`（即使 `LIB=""` 也缺失 `-l kernel32`）；对照：`--manifest compiler/matum.toml` 产出 `m2`（同为 1470464 字节）以及去掉显式 `src/lib/sys.mtm` 的 11 文件直编 `s2_alt`（同为 1470464 字节）均正常传递 `-L ... -l kernel32`。
+- **判定**：**潜在编译器/模块注册缺陷**（疑与显式 `src/lib/sys.mtm` 在 `unit 0` 时 `in_is_lib[0]=0`、`in_mods[0]=-1` 且未被 `sr_register_lib_mod` 登记有关；未在 `TC-0251` 中扩大修改范围）。
+- **建议修法**：单独开卡对比 `s1` 在 `sys.mtm` 为 `unit 0` 与 `in_is_lib=1` 两种情况下对 `main.mtm` `run_tatum_link` / `env_read_lit` 的汇编差异，并修复 `compiler/src/main.mtm`。
 - **状态**：`Open`
-- **关联**：`TC-0250`、`tests/compiler_pkg/test.py`
+- **关联**：`BUG-116`、`TC-0251`、`compiler/src/main.mtm`
 
 ---
 
@@ -1754,7 +1764,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-115、BUG-116 |
-| `Fixed` | BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-117 |
+| `Fixed` | BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
