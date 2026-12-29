@@ -8,7 +8,6 @@ use compiler::pkg_meta;
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
-extern function GetFileAttributesA(lpFileName: pointer(byte)): u32;
 extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): usize;
 extern function FindNextFileA(hFindFile: usize, lpFindFileData: pointer(byte)): i32;
 extern function FindClose(hFindFile: usize): i32;
@@ -470,12 +469,12 @@ public unsafe function checksum_tree(root: pointer(byte), out_hex: pointer(byte)
         pkg_meta::pm_diag_q1(null, 0, "cannot read directory '", root, "'");
         return 0;
     }
-    let attr: u32 = GetFileAttributesA(root);
-    if (attr == cast(u32, 0xffffffff)) {
+    let pk: i64 = sys::path_kind_cstr(root);
+    if (pk <= 0) {
         pkg_meta::pm_diag_q1(null, 0, "cannot read directory '", root, "'");
         return 0;
     }
-    if ((attr & cast(u32, 0x10)) == cast(u32, 0)) {
+    if (pk != 2) {
         pkg_meta::pm_diag_q1(null, 0, "'", root, "' is not a directory");
         return 0;
     }

@@ -47,11 +47,9 @@ extern function GetTickCount(): u32;
 extern function GetLastError(): u32;
 extern function CreateDirectoryA(lpPathName: pointer(byte), lpSecurityAttributes: pointer(byte)): i32;
 extern function RemoveDirectoryA(lpPathName: pointer(byte)): i32;
-extern function DeleteFileA(lpFileName: pointer(byte)): i32;
 extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): usize;
 extern function FindNextFileA(hFindFile: usize, lpFindFileData: pointer(byte)): i32;
 extern function FindClose(hFindFile: usize): i32;
-extern function GetFileAttributesA(lpFileName: pointer(byte)): u32;
 
 unsafe function cstr_eq_lit(buf: pointer(byte), len: i32, lit: String): i32 {
     return tokens::buf_eq_lit(buf, 0, len, lit);
@@ -260,7 +258,7 @@ unsafe function host_is_darwin(): i32 {
      * （见 BUG-078），文件存在性判断在两种编译产物下一致。 */
     let probe: char[64];
     let _ = cmd_append_str(address(probe[0]), 0, "/System/Library/CoreServices/SystemVersion.plist");
-    if (cast(i32, GetFileAttributesA(address(probe[0]))) != -1) { return 1; }
+    if (sys::path_kind_cstr(address(probe[0])) > 0) { return 1; }
     return 0;
 }
 
@@ -351,18 +349,18 @@ unsafe function cleanup_tmp_work_dir(): void {
                 fp2 = cmd_append_sep(address(full2[0]), fp2);
                 let nm2: i32 = cmd_append_cstr(address(full2[0]), fp2, address(stem[0]), sp2);
                 let _ = cmd_append_str(address(full2[0]), nm2, ".asm");
-                let _ = DeleteFileA(address(full2[0]));
+                let _ = sys::path_remove_cstr(address(full2[0]));
                 let _ = cmd_append_str(address(full2[0]), nm2, ".obj");
-                let _ = DeleteFileA(address(full2[0]));
+                let _ = sys::path_remove_cstr(address(full2[0]));
                 ui2 = ui2 + 1;
             }
             let full3: char[1600];
             let fp3: i32 = cmd_append_cstr(address(full3[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
             fp3 = cmd_append_sep(address(full3[0]), fp3);
             let _ = cmd_append_str(address(full3[0]), fp3, "rom8086.asm");
-            let _ = DeleteFileA(address(full3[0]));
+            let _ = sys::path_remove_cstr(address(full3[0]));
             let _ = cmd_append_str(address(full3[0]), fp3, "freestanding.asm");
-            let _ = DeleteFileA(address(full3[0]));
+            let _ = sys::path_remove_cstr(address(full3[0]));
             if (RemoveDirectoryA(address(g_tmp_work_dir[0])) != 0) { break; }
             let derr: u32 = GetLastError();
             if (derr == cast(u32, 2) || derr == cast(u32, 3)) { break; }
@@ -388,7 +386,7 @@ unsafe function cleanup_tmp_work_dir(): void {
                     let fp: i32 = cmd_append_cstr(address(full[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
                     fp = cmd_append_str(address(full[0]), fp, "\\");
                     let _ = cmd_append_cstr(address(full[0]), fp, name, cstr_len(name));
-                    let _ = DeleteFileA(address(full[0]));
+                    let _ = sys::path_remove_cstr(address(full[0]));
                 }
                 if (FindNextFileA(h, address(fd[0])) == 0) { break; }
             }

@@ -9,10 +9,8 @@ use compiler::pkg_verify;
 extern function malloc(size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
 extern function GetLastError(): u32;
-extern function GetFileAttributesA(lpFileName: pointer(byte)): u32;
 extern function CreateDirectoryA(lpPathName: pointer(byte), lpSecurityAttributes: pointer(byte)): i32;
 extern function RemoveDirectoryA(lpPathName: pointer(byte)): i32;
-extern function DeleteFileA(lpFileName: pointer(byte)): i32;
 extern function MoveFileA(lpExistingFileName: pointer(byte), lpNewFileName: pointer(byte)): i32;
 extern function CopyFileA(lpExistingFileName: pointer(byte), lpNewFileName: pointer(byte), bFailIfExists: i32): i32;
 extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): usize;
@@ -104,9 +102,9 @@ unsafe function pf_getenv(name: String, out: pointer(byte), cap: i32): i32 {
 }
 
 unsafe function pf_path_kind(path: pointer(byte)): i32 {
-    let attr: u32 = GetFileAttributesA(path);
-    if (attr == cast(u32, 0xffffffff)) { return 0; }
-    if ((attr & cast(u32, 0x10)) != cast(u32, 0)) { return 1; }
+    let k: i64 = sys::path_kind_cstr(path);
+    if (k <= 0) { return 0; }
+    if (k == 2) { return 1; }
     return 2;
 }
 
@@ -232,7 +230,7 @@ unsafe function pf_remove_tree(path: pointer(byte)): void {
             if ((attr & cast(u32, 0x10)) != cast(u32, 0)) {
                 pf_remove_tree(address(full[0]));
             } else {
-                let _ = DeleteFileA(address(full[0]));
+                let _ = sys::path_remove_cstr(address(full[0]));
             }
         }
         if (FindNextFileA(h, address(fd[0])) == 0) { break; }

@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 223 (Confirmed 21, Done 178, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 162 (latest: [SESSION-20261229-12](sessions/SESSION-20261229-12.md))
+- **Task cards**: 224 (Confirmed 21, Done 179, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 163 (latest: [SESSION-20261229-13](sessions/SESSION-20261229-13.md))
 - **ADRs**: 56
 - **Open bugs**: 11 (BUG-087, BUG-088, BUG-093, BUG-097, BUG-099, BUG-102, BUG-106, BUG-107, BUG-108, BUG-112, BUG-113)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0224](task-cards/TC-0224-migrate-path-kind-remove.md) | Done | L2 | 2026-12-29 | 迁移 pkg_verify/main/pkg_fetch 全部 GetFileAttributesA 与 DeleteFileA 至 std.sys |
 | [TC-0223](task-cards/TC-0223-sys-process-id-and-path-kind.md) | Done | L2 | 2026-12-29 | 为 std.sys 新增 process_id / path_kind 原语并清空 backend_8086.mtm Win32 extern |
 | [TC-0222](task-cards/TC-0222-pkg-fetch-verify-sys-migration.md) | Done | L2 | 2026-12-29 | 迁移 pkg_fetch.mtm 睡眠/环境读取与 pkg_verify.mtm 文件读取至 std.sys |
 | [TC-0221](task-cards/TC-0221-backend8086-sys-migration.md) | Done | L2 | 2026-12-29 | 迁移 backend_8086.mtm 标准流、环境变量与文件读取至 std.sys |
 | [TC-0220](task-cards/TC-0220-pkg-meta-sys-stdio.md) | Done | L2 | 2026-12-29 | 迁移 pkg_meta.mtm 标准流写入至 std.sys（清空 Win32 extern） |
-| [TC-0219](task-cards/TC-0219-main-env-get-migration.md) | Done | L2 | 2026-12-29 | 迁移 main.mtm 环境变量读取至 sys::env_get 并关闭 BUG-109 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-29 | [SESSION-20261229-13](sessions/SESSION-20261229-13.md) | TC-0224 清空 GetFileAttributesA 与 DeleteFileA |
 | 2026-12-29 | [SESSION-20261229-12](sessions/SESSION-20261229-12.md) | TC-0223 std.sys process_id/path_kind 与清空 backend_8086.mtm |
 | 2026-12-29 | [SESSION-20261229-11](sessions/SESSION-20261229-11.md) | TC-0222 pkg_fetch/pkg_verify 迁至 std.sys |
 | 2026-12-29 | [SESSION-20261229-10](sessions/SESSION-20261229-10.md) | TC-0221 backend_8086.mtm 迁至 std.sys |
 | 2026-12-29 | [SESSION-20261229-09](sessions/SESSION-20261229-09.md) | TC-0220 pkg_meta.mtm 标准流迁移至 std.sys |
-| 2026-12-29 | [SESSION-20261229-08](sessions/SESSION-20261229-08.md) |  |
