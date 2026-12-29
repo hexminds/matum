@@ -1806,13 +1806,6 @@ static void darwin_code_header(CodeBuf *cb, char (*externs)[64], int count,
     buf_append(cb, "    syscall\n\n");
 }
 
-/* Darwin：暂把 BSS 也放进 .data（resb 在 .data 里是文件内零填充）。
- * 原因：tatum-link 当前 Mach-O 写出的 __LINKEDIT vmaddr 只按 __DATA 的
- * filesize 推进，未计入 __bss 的 zerofill 页，__bss 跨页时 __LINKEDIT 与
- * __DATA 虚拟地址重叠，内核以 SIGKILL 拒绝加载（实测 100 字节 bss 无 .data
- * 即触发；跨仓缺陷见 tatum/.ai/inbox/，本仓先规避）。 */
-static void darwin_bss_section(CodeBuf *cb) { buf_append(cb, "\nsection .data\n"); }
-
 static void darwin_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf,
                                 int need_src_name) {
     (void)need_src_buf;
@@ -2826,7 +2819,7 @@ static void darwin_file_trailer(CodeBuf *cb, int need_src_buf, int need_out_buf,
     buf_append(cb, "section .data\n");
     buf_append(cb, "__sh_path: db '/bin/sh', 0\n");
     buf_append(cb, "__sh_flag: db '-c', 0\n");
-    /* 仍在 .data 内（见 darwin_bss_section 注释：规避 tatum-link __bss 跨页重叠）。 */
+    buf_append(cb, "section .bss\n");
     buf_append(cb, "__matum_brk_cur: resq 1\n");
     buf_append(cb, "__matum_brk_end: resq 1\n");
     buf_append(cb, "__matum_argc: resq 1\n");
@@ -2881,7 +2874,7 @@ const Backend backend_darwin = {
 
     gas_rodata_section,
     gas_data_section,
-    darwin_bss_section,
+    gas_bss_section,
     gas_db,
     gas_float_const,
     gas_public,

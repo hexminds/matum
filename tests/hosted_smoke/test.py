@@ -63,10 +63,53 @@ def check_executable_header(exe_path: Path, fmt: str) -> tuple[bool, str]:
     if fmt == "macho64":
         if len(data) < 32:
             return False, f"macho64: too short ({len(data)} bytes)"
-        magic, cputype, _cpusub, filetype = struct.unpack_from("<IIII", data, 0)
-        ok = (magic == 0xfeedfacf and cputype == 0x01000007 and filetype == 2)
-        return ok, (f"macho64: magic=0x{magic:08x} cputype=0x{cputype:08x} "
-                    f"filetype={filetype} (expect 0xfeedfacf / 0x01000007 / 2)")
+        magic, cputype, _cpusub, filetype, ncmds, sizeofcmds = struct.unpack_from("<IIIIII", data, 0)
+        if not (magic == 0xfeedfacf and cputype == 0x01000007 and filetype == 2):
+            return False, (f"macho64: magic=0x{magic:08x} cputype=0x{cputype:08x} "
+                           f"filetype={filetype} (expect 0xfeedfacf / 0x01000007 / 2)")
+        off = 32
+        end = min(len(data), 32 + sizeofcmds)
+        data_seg = None
+        linkedit_seg = None
+        bss_info = None
+        for _ in range(ncmds):
+            if off + 8 > end:
+                return False, "macho64: truncated load command"
+            cmd, cmdsize = struct.unpack_from("<II", data, off)
+            if cmdsize < 8 or off + cmdsize > end:
+                return False, f"macho64: invalid cmdsize {cmdsize} at offset {off}"
+            if cmd == 0x19 and cmdsize >= 72:  # LC_SEGMENT_64
+                segname = data[off + 8:off + 24].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+                vmaddr, vmsize, fileoff, filesize = struct.unpack_from("<QQQQ", data, off + 24)
+                nsects = struct.unpack_from("<I", data, off + 64)[0]
+                if segname == "__DATA":
+                    data_seg = (vmaddr, vmsize, fileoff, filesize)
+                    soff = off + 72
+                    for _s in range(nsects):
+                        if soff + 80 > off + cmdsize:
+                            return False, "macho64: truncated __DATA section header"
+                        sectname = data[soff:soff + 16].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+                        s_size = struct.unpack_from("<Q", data, soff + 40)[0]
+                        s_flags = struct.unpack_from("<I", data, soff + 64)[0]
+                        if sectname == "__bss":
+                            bss_info = (s_size, s_flags & 0xff)
+                        soff += 80
+                elif segname == "__LINKEDIT":
+                    linkedit_seg = (vmaddr, vmsize, fileoff, filesize)
+            off += cmdsize
+        if data_seg is None or linkedit_seg is None:
+            return False, f"macho64: missing __DATA or __LINKEDIT segment (data={data_seg}, linkedit={linkedit_seg})"
+        if bss_info is None or bss_info[1] != 0x1 or bss_info[0] == 0:
+            return False, f"macho64: missing non-empty S_ZEROFILL __DATA.__bss section (got {bss_info})"
+        d_vm, d_vmsz, d_foff, d_fsz = data_seg
+        l_vm, _l_vmsz, l_foff, _l_fsz = linkedit_seg
+        if l_vm < d_vm + d_vmsz or l_foff != d_foff + d_fsz:
+            return False, (f"macho64: __LINKEDIT overlaps __DATA or fileoff mismatch "
+                           f"(DATA vm=0x{d_vm:x}+0x{d_vmsz:x} file=0x{d_foff:x}+0x{d_fsz:x}, "
+                           f"LINKEDIT vm=0x{l_vm:x} file=0x{l_foff:x})")
+        return True, (f"macho64: magic=0x{magic:08x} cputype=0x{cputype:08x} "
+                      f"filetype={filetype} __bss=S_ZEROFILL({bss_info[0]}B) "
+                      f"__LINKEDIT ok")
     if fmt == "coff64":
         if len(data) < 0x40 or data[:2] != b"MZ":
             return False, "coff64: missing MZ DOS stub"
