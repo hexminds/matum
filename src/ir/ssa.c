@@ -1005,6 +1005,8 @@ static int ssa_fold_constants_func(SsaProgram *p, SsaFunc *f) {
                     changes += ssa_replace_if_const(&ins->args[a], has_const, const_map, map_len);
             } else {
                 changes += ssa_replace_if_const(&ins->lhs, has_const, const_map, map_len);
+                if (ins->op == IR_MOVE)
+                    ins->text = ins->lhs.name;
                 if (ins->has_rhs)
                     changes += ssa_replace_if_const(&ins->rhs, has_const, const_map, map_len);
             }
@@ -1017,6 +1019,29 @@ static int ssa_fold_constants_func(SsaProgram *p, SsaFunc *f) {
             if (ins->op == IR_MOVE && ins->lhs.kind == IRV_IMM) {
                 has_const[ins->result.id] = 1;
                 const_map[ins->result.id] = ins->lhs;
+            } else if (ins->op == IR_CAST && ins->lhs.kind == IRV_IMM &&
+                       (ins->type == TYPE_I8 || ins->type == TYPE_I16 || ins->type == TYPE_I32 ||
+                        ins->type == TYPE_I64 || ins->type == TYPE_U8 || ins->type == TYPE_U16 ||
+                        ins->type == TYPE_U32 || ins->type == TYPE_U64 || ins->type == TYPE_BOOL)) {
+                int is_u =
+                    (ins->type == TYPE_U8 || ins->type == TYPE_U16 || ins->type == TYPE_U32 ||
+                     ins->type == TYPE_U64 || ins->type == TYPE_BOOL);
+                int is_w = (ins->type == TYPE_I64 || ins->type == TYPE_U64);
+                long long v = ins->lhs.imm;
+                if (ins->type == TYPE_I8)
+                    v = (long long)(signed char)v;
+                else if (ins->type == TYPE_U8)
+                    v = (long long)(unsigned char)v;
+                else if (ins->type == TYPE_I16)
+                    v = (long long)(short)v;
+                else if (ins->type == TYPE_U16)
+                    v = (long long)(unsigned short)v;
+                else if (ins->type == TYPE_BOOL)
+                    v = (v != 0) ? 1 : 0;
+                SsaValue cv = ssa_make_folded_imm(p, ins->type, v, is_u, is_w);
+                has_const[ins->result.id] = 1;
+                const_map[ins->result.id] = cv;
+                changes++;
             } else if (ins->op == IR_BINOP && ins->has_rhs && ins->lhs.kind == IRV_IMM &&
                        ins->rhs.kind == IRV_IMM) {
                 long long folded = 0;
@@ -1346,6 +1371,172 @@ static int ssa_remove_dead_block_params_func(SsaProgram *p, SsaFunc *f) {
     return removed;
 }
 
+static const SsaFunc *ssa_find_func(const SsaProgram *p, const char *name) {
+    if (!p || !name)
+        return NULL;
+    for (int i = 0; i < p->func_count; i++) {
+        if (p->funcs[i].name && strcmp(p->funcs[i].name, name) == 0)
+            return &p->funcs[i];
+    }
+    return NULL;
+}
+
+static int ssa_is_inlinable_leaf(const SsaFunc *caller, const SsaFunc *callee,
+                                 const SsaInstr *call_ins) {
+    if (!callee || callee == caller)
+        return 0;
+    if (callee->block_count != 1)
+        return 0;
+    const SsaBlock *cb = &callee->blocks[0];
+    if (cb->term.kind != SSA_TERM_RETURN)
+        return 0;
+    if (cb->instr_count > 6)
+        return 0;
+    if (call_ins->arg_count != cb->param_count)
+        return 0;
+    if (call_ins->has_result && !cb->term.has_ret_value)
+        return 0;
+    for (int i = 0; i < cb->instr_count; i++) {
+        switch (cb->instrs[i].op) {
+        case IR_CALL:
+        case IR_LOCAL_DECL:
+        case IR_NEW:
+        case IR_DELETE:
+        case IR_FENCE:
+        case IR_ASM:
+            return 0;
+        default:
+            break;
+        }
+    }
+    return 1;
+}
+
+static SsaValue ssa_remap_value(SsaValue v, const unsigned char *has_map, const SsaValue *val_map,
+                                int map_len) {
+    if (v.id >= 0 && v.id < map_len && has_map[v.id])
+        return val_map[v.id];
+    return v;
+}
+
+static int ssa_inline_func_calls(SsaProgram *p, SsaFunc *caller) {
+    int inlined = 0;
+    const int max_inlines_per_func = 16;
+
+    for (int bi = 0; bi < caller->block_count && inlined < max_inlines_per_func; bi++) {
+        SsaBlock *blk = &caller->blocks[bi];
+        int ii = 0;
+        while (ii < blk->instr_count && inlined < max_inlines_per_func) {
+            SsaInstr *ins = &blk->instrs[ii];
+            if (ins->op != IR_CALL || (ins->flags & IRF_INDIRECT) || !ins->text) {
+                ii++;
+                continue;
+            }
+            const SsaFunc *callee = ssa_find_func(p, ins->text);
+            if (!ssa_is_inlinable_leaf(caller, callee, ins)) {
+                ii++;
+                continue;
+            }
+
+            const SsaBlock *cb = &callee->blocks[0];
+            int orig_map_len = p->next_value_id;
+            if (orig_map_len <= 0) {
+                ii++;
+                continue;
+            }
+            unsigned char *has_map = (unsigned char *)calloc((size_t)orig_map_len, 1);
+            SsaValue *val_map = (SsaValue *)calloc((size_t)orig_map_len, sizeof(SsaValue));
+            if (!has_map || !val_map) {
+                free(has_map);
+                free(val_map);
+                break;
+            }
+
+            /* 映射 callee entry 形参 -> 调用实参 */
+            for (int k = 0; k < cb->param_count; k++) {
+                int pid = cb->params[k].value_id;
+                if (pid >= 0 && pid < orig_map_len) {
+                    has_map[pid] = 1;
+                    val_map[pid] = ins->args[k];
+                }
+            }
+
+            int extra_ret = (ins->has_result && cb->term.has_ret_value) ? 1 : 0;
+            int emit_n = cb->instr_count + extra_ret;
+            int new_count = blk->instr_count - 1 + emit_n;
+            SsaInstr *new_arr =
+                new_count > 0 ? (SsaInstr *)calloc((size_t)new_count, sizeof(SsaInstr)) : NULL;
+            if (new_count > 0 && !new_arr) {
+                free(has_map);
+                free(val_map);
+                break;
+            }
+
+            /* 拷贝调用点之前的指令 */
+            if (ii > 0)
+                memcpy(new_arr, blk->instrs, (size_t)ii * sizeof(SsaInstr));
+
+            int out = ii;
+            for (int ci = 0; ci < cb->instr_count; ci++) {
+                const SsaInstr *src = &cb->instrs[ci];
+                SsaInstr dst = *src;
+                dst.args = NULL;
+                if (src->op == IR_INTRINSIC || src->op == IR_STORE_ARR ||
+                    src->op == IR_ATOMIC_CMPXCHG) {
+                    if (src->arg_count > 0 && src->args) {
+                        dst.args = (SsaValue *)malloc((size_t)src->arg_count * sizeof(SsaValue));
+                        for (int a = 0; a < src->arg_count; a++)
+                            dst.args[a] =
+                                ssa_remap_value(src->args[a], has_map, val_map, orig_map_len);
+                    }
+                } else {
+                    dst.lhs = ssa_remap_value(src->lhs, has_map, val_map, orig_map_len);
+                    if (dst.op == IR_MOVE)
+                        dst.text = dst.lhs.name;
+                    if (src->has_rhs)
+                        dst.rhs = ssa_remap_value(src->rhs, has_map, val_map, orig_map_len);
+                }
+                if (src->has_result && src->result.id >= 0 && src->result.id < orig_map_len) {
+                    SsaValue nv = ssa_value_new(p, src->result.type, ssa_temp_name(p));
+                    has_map[src->result.id] = 1;
+                    val_map[src->result.id] = nv;
+                    dst.result = nv;
+                }
+                new_arr[out++] = dst;
+            }
+
+            if (extra_ret) {
+                SsaValue rv = ssa_remap_value(cb->term.ret_value, has_map, val_map, orig_map_len);
+                SsaInstr mv;
+                memset(&mv, 0, sizeof(mv));
+                mv.op = IR_MOVE;
+                mv.text = rv.name;
+                mv.type = ins->result.type;
+                mv.result = ins->result;
+                mv.has_result = 1;
+                mv.lhs = rv;
+                new_arr[out++] = mv;
+            }
+
+            /* 拷贝调用点之后的指令 */
+            int tail = blk->instr_count - ii - 1;
+            if (tail > 0)
+                memcpy(&new_arr[out], &blk->instrs[ii + 1], (size_t)tail * sizeof(SsaInstr));
+
+            free(ins->args);
+            free(blk->instrs);
+            blk->instrs = new_arr;
+            blk->instr_count = new_count;
+
+            free(has_map);
+            free(val_map);
+            inlined++;
+            ii += emit_n;
+        }
+    }
+    return inlined;
+}
+
 int ssa_optimize_program(SsaProgram *p) {
     if (!p)
         return 0;
@@ -1354,6 +1545,7 @@ int ssa_optimize_program(SsaProgram *p) {
         int changed = 0;
         for (int fi = 0; fi < p->func_count; fi++) {
             SsaFunc *f = &p->funcs[fi];
+            changed += ssa_inline_func_calls(p, f);
             changed += ssa_fold_constants_func(p, f);
             changed += ssa_remove_unreachable_blocks_func(f);
             changed += ssa_dce_func(p, f);

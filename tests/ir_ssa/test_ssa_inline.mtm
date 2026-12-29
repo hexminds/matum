@@ -1,0 +1,41 @@
+// test_ssa_inline.mtm — TC-0244 / NP-11 S2b:
+// 验证单块叶子小函数内联与常量折叠/DCE 联动、volatile 副作用保留、
+// 以及多块函数/自递归函数不被内联。
+
+let g_io: i32 = 1;
+
+function add_one(x: i32): i32 {
+    return x + 1;
+}
+
+function call_inlined_const(): i32 {
+    return add_one(41);
+}
+
+unsafe function leaf_volatile_read(): i32 {
+    let p: pointer(i32) = address(g_io);
+    return volatile_read(p);
+}
+
+unsafe function call_leaf_volatile(): i32 {
+    return leaf_volatile_read();
+}
+
+function multi_block(x: i32): i32 {
+    if (x != 0) {
+        return x + 1;
+    }
+    return 0;
+}
+
+function call_multi_block(x: i32): i32 {
+    return multi_block(x);
+}
+
+function self_rec(n: i32): i32 {
+    return self_rec(n - 1);
+}
+
+function main(): i32 {
+    return call_inlined_const() + call_multi_block(1);
+}
