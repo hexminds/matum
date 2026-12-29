@@ -1,7 +1,7 @@
 ---
 title: Matum 语言关键字参考
 doc_id: DESIGN-KEYWORDS
-version: 0.12
+version: 0.13
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -259,6 +259,7 @@ function main(): int {
 | `extern`（数据，已实现） | `[#[linker_symbol]] extern let [immut] name: 类型;`（仅顶层、无初值、不改名的外部数据符号） | ADR-0047，S1+S4 由 TC-0162、S2（`immut` 只读与 `#[linker_symbol]` 纯地址符号）由 TC-0168 在 C11 与 L2 双前端落地；读写与 `address()` 取址须在 `unsafe` 内，8086-rom 显式拒绝 |
 | `let` | `let name: 类型 [= 表达式];` | 声明局部或全局变量 |
 | `struct` | `struct Name { field: 类型; ... }` | 定义值类型结构体（无方法、无继承） |
+| `linear` | `linear struct Name { ... }` / `linear enum Name { ... }` / `linear type Name[T] = struct { ... }` | 线性资源类型标记（ADR-0059）：聚合传染、禁隐式 Copy 与裸全局变量、三态消费检查、`defer`/`errdefer` 联动；`unsafe` 内配零指令原语 `linear_into_raw`/`linear_from_raw` |
 | `class` | `class Name [: Base] { field: 类型; function ... }` | 定义类（可有方法与 `init`，支持单继承） |
 | `enum` | `enum Name { A, B = 3 }` | 定义枚举；变体按 4 字节有符号整数表示 |
 | `import` | `import "path.mtm" [as alias];` / `import "name" [as alias];` | 导入模块：路径形式按导入文件所在目录解析；库名称形式在库搜索路径中查找 `<dir>/name.mtm`；导出符号可按原名使用，也可用 `alias::symbol` 限定访问（旧 `alias.symbol` 已升为 error，见 ADR-0017） |
@@ -655,6 +656,7 @@ function main(): int {
 | `extern` | 声明 | — |
 | `let` | 声明 | — |
 | `struct` | 声明 | — |
+| `linear` | 类型/资源声明 | 线性资源标记（ADR-0059） |
 | `class` | 声明 | — |
 | `enum` | 声明 | — |
 | `module` | 模块 | — |

@@ -1,7 +1,7 @@
 ---
 title: Matum 数据类型设计（当前实现与目标设计）
 doc_id: DESIGN-LANG
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -368,6 +368,14 @@ type CCallback = extern "C" function(i32): void;            // 目标语法
 - 标量局部变量（含 `String`、指针、引用、函数指针、枚举）必须先赋值后读取或借用（`borrow`/`borrow_mut`），否则报 `use of uninitialized local variable '<name>'`；`if/else` 与 `match` 汇合取可达分支交集，`while` 循环保守不提升外部标量状态。
 - M1 过渡兼容边界（待 M4 `MaybeUninit(T)` 落地后收紧）：对 `Uninit` 变量取 `address(x)` 或局部数组作实参退化指针视作可能经出参初始化；聚合局部变量（`struct`/`class`/固定数组）允许经字段赋值、下标赋值、`b.init()` 方法调用或 `dereference(arr + off) = v` 转为 `Init`，但在任何写入前整体按值读取仍报错。
 - `errdefer` 仅限返回 `Result` 形状的函数，与 `defer` 共享同一条 LIFO 注册栈，在 `Ok` / 正常退出路径零指令跳过，在 `?` `Err` 早退、显式 `return Err(...)` 及动态 `Result` 变量返回 `Err` 分支时按 LIFO 执行。
+
+### 2.11 `linear` 线性资源与三态消费约束（ADR-0059 / TC-0261）
+
+自 `ADR-0059` 起，双前端支持 `linear` 关键字修饰 `struct` / `enum` / 参数化 `type Name[T] = struct`，在 M1 `check_definite_init` 基础上扩展为三态前向数据流检查（`Uninit` / `Init` / `Consumed`），零运行期 Drop Flag、无隐式析构调用：
+
+- **传染性与禁令**：包含线性字段的 `struct` 或包含线性负载的 `enum` 必须显式标 `linear`；固定数组自动继承线性性；禁隐式 Copy、禁直接声明线性全局变量。
+- **消费与汇合规则**：按值传参/赋值移交/返回/`linear_into_raw` 将状态推进为 `Consumed`；禁止 use-after-move、覆盖未消费变量、作用域退出未消费、分支汇合消费状态不一致及循环内消费外层线性变量。
+- **`defer`/`errdefer` 与跨边界原语**：`defer` 覆盖正常与错误双路径消费终点，`errdefer` 仅覆盖错误早退路径（不阻止 `return Ok(res);`），注册后禁重复消费；`unsafe` 块内提供零指令原语 `linear_into_raw` 与 `linear_from_raw`。
 
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: Matum 特殊语法参考
 doc_id: DESIGN-SPECIAL-SYNTAX
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -695,6 +695,33 @@ function open_all(flag: i32): Res {
 - **约束**：注册时静态扫描块体，禁止 `return`、`?`、以及跳出该 `errdefer` 块的 `break`/`continue`；L2 8086-rom 后端显式拒绝。
 - **测试**：正例 [errdefer_lifo.mtm](../../tests/errdefer/errdefer_lifo.mtm)；负例 [err_non_result.mtm](../../tests/errdefer/err_non_result.mtm)、[err_return_in_errdefer.mtm](../../tests/errdefer/err_return_in_errdefer.mtm)、[err_qmark_in_errdefer.mtm](../../tests/errdefer/err_qmark_in_errdefer.mtm)、[err_break_in_errdefer.mtm](../../tests/errdefer/err_break_in_errdefer.mtm)。
 
+### §9.2c `linear`（线性资源标记与跨边界原语）✅
+
+`linear` 用于修饰必须显式消费一次的资源类型（`linear struct` / `linear enum` / `linear type Name[T] = struct`），纯前端三态消费检查（`Uninit` / `Init` / `Consumed`），零 Drop Flag、无隐式析构（ADR-0059 / TC-0261）。
+
+```matum
+linear struct Handle { id: i32; }
+
+function test_errdefer(fail: i32): Res {
+    let h: Handle = make_handle(9);
+    errdefer free_handle(h);   // 仅 Err 早退路径消费
+    if (fail != 0) {
+        return Res::Err(1);
+    }
+    return Res::Ok(h);         // Ok 路径仍允许移交
+}
+
+function into_raw_example(h: Handle): i32 {
+    let raw: i32;
+    unsafe { raw = linear_into_raw(h.id); }
+    let _c: i32 = free_handle(h);
+    return raw;
+}
+```
+
+- **约束**：聚合/枚举含线性成员必须显式标 `linear`；禁线性全局变量；拦截 use-after-move、覆盖未消费变量、作用域退出泄漏、分支汇合不一致、循环内消费外层线性变量、`defer`/`errdefer` 注册后重复消费；`linear_into_raw` / `linear_from_raw` 仅限 `unsafe` 块内调用（0 条额外机器指令）。
+- **测试**：正例 [linear_basic.mtm](../../tests/linear/linear_basic.mtm)；负例 [err_struct_contagion.mtm](../../tests/linear/err_struct_contagion.mtm)、[err_enum_contagion.mtm](../../tests/linear/err_enum_contagion.mtm)、[err_global_linear.mtm](../../tests/linear/err_global_linear.mtm)、[err_leak_scope_exit.mtm](../../tests/linear/err_leak_scope_exit.mtm)、[err_use_after_move.mtm](../../tests/linear/err_use_after_move.mtm)、[err_overwrite_unconsumed.mtm](../../tests/linear/err_overwrite_unconsumed.mtm)、[err_branch_inconsistent.mtm](../../tests/linear/err_branch_inconsistent.mtm)、[err_loop_consume_outer.mtm](../../tests/linear/err_loop_consume_outer.mtm)、[err_double_defer_consume.mtm](../../tests/linear/err_double_defer_consume.mtm)、[err_into_raw_outside_unsafe.mtm](../../tests/linear/err_into_raw_outside_unsafe.mtm)。
+
 ### §9.3 `static_assert(cond);`（编译期断言）✅
 
 `static_assert` 后跟 `(表达式);`，在编译期求值，条件为假则编译失败。
@@ -768,6 +795,7 @@ match r {
 | 内联汇编 | `asm { ... }` | 原文捕获 | ✅ |
 | 延迟执行 | `defer` | `defer stmt` | ✅ |
 | 错误早退清理 | `errdefer` | `errdefer stmt` | ✅ |
+| 线性资源 | `linear` | `linear struct`/`enum`/`type` + `linear_into_raw`/`linear_from_raw` | ✅ |
 | 编译期断言 | `static_assert` | `static_assert(cond);` | ✅ |
 | 不安全边界 | `unsafe` | `unsafe {}` / `unsafe function` | ✅ |
 | 模式匹配 | `match` | `match e { pat => expr }` | ✅ |
