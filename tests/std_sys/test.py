@@ -117,6 +117,12 @@ FIXTURES: list[tuple[str, str, list[str]]] = [
         "sys_dir_enum.mtm",
         ["0", "0", "0", "0", "1", "3", "2", "1", "0", "-2", "-6", "-6", "-6", "0", "0", "0", "0"],
     ),
+    (
+        # TC-0227：file_copy_cstr 与 spawn_cmdline_cstr 边界测试
+        "sys_copy_spawn",
+        "sys_copy_spawn.mtm",
+        ["0", "6", "6", "6", "1", "-2", "-6", "5", "5"],
+    ),
 ]
 
 

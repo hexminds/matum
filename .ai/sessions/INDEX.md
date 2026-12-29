@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 165 份：当前 165 份，归档 0 份。
+> 收录 166 份：当前 166 份，归档 0 份。
 
-### 2026-12（145 份）
+### 2026-12（146 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-29 | `SESSION-20261229-16` | 会话交接：TC-0227（ADR-0055 S2 收官：compiler/src Win32 extern 清零） | [SESSION-20261229-16.md](SESSION-20261229-16.md) |
 | 2026-12-29 | `SESSION-20261229-15` | 会话交接：TC-0226（std.sys 目录枚举原语与 Find* extern 清零） | [SESSION-20261229-15.md](SESSION-20261229-15.md) |
 | 2026-12-29 | `SESSION-20261229-14` | TC-0225 迁移 main 与 pkg_fetch 的目录/环境变量/重命名/时钟原语至 std.sys | [SESSION-20261229-14.md](SESSION-20261229-14.md) |
 | 2026-12-29 | `SESSION-20261229-13` | TC-0224 清空 GetFileAttributesA 与 DeleteFileA | [SESSION-20261229-13.md](SESSION-20261229-13.md) |

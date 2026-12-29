@@ -8,15 +8,6 @@ use compiler::pkg_verify;
 
 extern function malloc(size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
-extern function CopyFileA(lpExistingFileName: pointer(byte), lpNewFileName: pointer(byte), bFailIfExists: i32): i32;
-extern function CreatePipe(hReadPipe: pointer(usize), hWritePipe: pointer(usize), lpPipeAttributes: pointer(byte), nSize: u32): i32;
-extern function SetHandleInformation(hObject: usize, dwMask: u32, dwFlags: u32): i32;
-extern function CreateProcessA(lpApplicationName: pointer(byte), lpCommandLine: pointer(byte), lpProcessAttributes: pointer(byte), lpThreadAttributes: pointer(byte), bInheritHandles: i32, dwCreationFlags: u32, lpEnvironment: pointer(byte), lpCurrentDirectory: pointer(byte), lpStartupInfo: pointer(byte), lpProcessInformation: pointer(byte)): i32;
-extern function WaitForSingleObject(hHandle: usize, dwMilliseconds: u32): u32;
-extern function GetExitCodeProcess(hProcess: usize, lpExitCode: pointer(u32)): i32;
-extern function TerminateProcess(hProcess: usize, uExitCode: u32): i32;
-extern function ReadFile(hFile: usize, lpBuffer: pointer(byte), nNumberOfBytesToRead: u32, lpNumberOfBytesRead: pointer(u32), lpOverlapped: pointer(byte)): i32;
-extern function CloseHandle(hObject: usize): i32;
 
 // ============================================================
 // String & path helpers
@@ -187,7 +178,7 @@ unsafe function pf_copy_tree(src_dir: pointer(byte), dst_dir: pointer(byte)): i3
                     break;
                 }
             } else {
-                if (CopyFileA(address(src_p[0]), address(dst_p[0]), 0) == 0) {
+                if (sys::file_copy_cstr(address(src_p[0]), address(dst_p[0])) < 0) {
                     ok = 0;
                     break;
                 }
@@ -333,62 +324,31 @@ unsafe function cmd_append_arg(cmd: pointer(byte), pos: i32, cap: i32, arg: poin
 }
 
 unsafe function pf_run_capture(cwd: pointer(byte), cmdline: pointer(byte), out: pointer(byte), outcap: i32, timeout_ms: i32): i32 {
+    let _ = timeout_ms;
     if (outcap <= 0) { return -1; }
     dereference(out) = cast(byte, 0);
 
-    let sa: u8[24];
-    let si_i: i32 = 0;
-    while (si_i < 24) { sa[si_i] = cast(u8, 0); si_i = si_i + 1; }
-    dereference(cast(pointer(u32), address(sa[0]))) = cast(u32, 24);
-    dereference(cast(pointer(i32), address(sa[0]) + 16)) = 1;
-
-    let out_read: usize = cast(usize, 0);
-    let out_write: usize = cast(usize, 0);
-    if (CreatePipe(address(out_read), address(out_write), address(sa[0]), cast(u32, 0)) == 0) {
-        return -1;
-    }
-    let _ = SetHandleInformation(out_read, cast(u32, 1), cast(u32, 0));
-
-    let in_read: usize = cast(usize, 0);
-    let in_write: usize = cast(usize, 0);
-    if (CreatePipe(address(in_read), address(in_write), address(sa[0]), cast(u32, 0)) == 0) {
-        let _ = CloseHandle(out_read);
-        let _ = CloseHandle(out_write);
-        return -1;
-    }
-    let _ = CloseHandle(in_write);
-
-    let si: u8[104];
-    si_i = 0;
-    while (si_i < 104) { si[si_i] = cast(u8, 0); si_i = si_i + 1; }
-    dereference(cast(pointer(u32), address(si[0]))) = cast(u32, 104);
-    dereference(cast(pointer(u32), address(si[0]) + 60)) = cast(u32, 0x100);
-    dereference(cast(pointer(usize), address(si[0]) + 80)) = in_read;
-    dereference(cast(pointer(usize), address(si[0]) + 88)) = out_write;
-    dereference(cast(pointer(usize), address(si[0]) + 96)) = out_write;
-
-    let pi: u8[24];
-    si_i = 0;
-    while (si_i < 24) { pi[si_i] = cast(u8, 0); si_i = si_i + 1; }
-
-    let ok: i32 = CreateProcessA(null, cmdline, null, null, 1, cast(u32, 0x08000000), null, cwd, address(si[0]), address(pi[0]));
-    let _ = CloseHandle(out_write);
-    let _ = CloseHandle(in_read);
-    if (ok == 0) {
-        let _ = CloseHandle(out_read);
+    let fds: i64[2];
+    fds[0] = 0;
+    fds[1] = 0;
+    if (sys::pipe_create(address(fds[0])) != sys::SysError::OK) {
         return -1;
     }
 
-    let hProc: usize = dereference(cast(pointer(usize), address(pi[0])));
-    let hThread: usize = dereference(cast(pointer(usize), address(pi[0]) + 8));
+    let proc: i64 = 0;
+    let se: sys::SysError = sys::spawn_cmdline_cstr(cmdline, cwd, sys::IO_NULL, fds[1], fds[1], address(proc));
+    let _ = sys::sys_file_close(cast(int, fds[1]));
+    if (se != sys::SysError::OK) {
+        let _ = sys::sys_file_close(cast(int, fds[0]));
+        return -1;
+    }
 
     let total: i32 = 0;
     let tmp: u8[512];
     while (1) {
-        let nr: u32 = cast(u32, 0);
-        let r_ok: i32 = ReadFile(out_read, address(tmp[0]), cast(u32, 512), address(nr), null);
-        if (r_ok == 0 || nr == cast(u32, 0)) { break; }
-        let take: i32 = cast(i32, nr);
+        let nr: i32 = sys::sys_file_read(cast(int, fds[0]), address(tmp[0]), 512);
+        if (nr <= 0) { break; }
+        let take: i32 = nr;
         if (total + take >= outcap) {
             take = outcap - 1 - total;
         }
@@ -400,20 +360,15 @@ unsafe function pf_run_capture(cwd: pointer(byte), cmdline: pointer(byte), out: 
         total = total + take;
     }
     dereference(out + total) = cast(byte, 0);
-    let _ = CloseHandle(out_read);
+    let _ = sys::sys_file_close(cast(int, fds[0]));
 
-    let wr: u32 = WaitForSingleObject(hProc, cast(u32, timeout_ms));
-    let ec: u32 = cast(u32, 1);
-    if (wr != cast(u32, 0)) {
-        let _ = TerminateProcess(hProc, cast(u32, 1));
-        let _ = CloseHandle(hProc);
-        let _ = CloseHandle(hThread);
+    let ec: i32 = 1;
+    let we: sys::SysError = sys::wait_process(proc, address(ec));
+    let _ = sys::close_process(proc);
+    if (we != sys::SysError::OK) {
         return -1;
     }
-    let _ = GetExitCodeProcess(hProc, address(ec));
-    let _ = CloseHandle(hProc);
-    let _ = CloseHandle(hThread);
-    return cast(i32, ec);
+    return ec;
 }
 
 unsafe function pf_find_git(out: pointer(byte), cap: i32): void {

@@ -671,6 +671,55 @@ unsafe function __cmdline_split(cmd: pointer(byte), prog: pointer(byte), prog_ca
     return argc;
 }
 
+export unsafe function file_copy_cstr(src: pointer(byte), dst: pointer(byte)): i64 {
+    if (src == null || dst == null) { return -6; }
+    let rfd: i64 = __sys_file_open(src, to_number(SysOpenMode::READ));
+    if (rfd < 0) { return rfd; }
+    let wfd: i64 = __sys_file_open(dst, to_number(SysOpenMode::WRITE_TRUNCATE));
+    if (wfd < 0) {
+        let _ = __sys_file_close(rfd);
+        return wfd;
+    }
+    let buf: byte[4096];
+    let total: i64 = 0;
+    let err: i64 = 0;
+    while (1) {
+        let nr: i64 = __sys_file_read(rfd, address(buf[0]), 4096);
+        if (nr < 0) { err = nr; break; }
+        if (nr == 0) { break; }
+        let off: i32 = 0;
+        let rem: i32 = cast(i32, nr);
+        while (rem > 0) {
+            let nw: i64 = __sys_file_write(wfd, address(buf[0]) + off, rem);
+            if (nw <= 0) {
+                if (nw < 0) { err = nw; } else { err = -8; }
+                break;
+            }
+            off = off + cast(i32, nw);
+            rem = rem - cast(i32, nw);
+            total = total + nw;
+        }
+        if (err < 0) { break; }
+    }
+    let _ = __sys_file_close(rfd);
+    let _ = __sys_file_close(wfd);
+    if (err < 0) { return err; }
+    return total;
+}
+
+export unsafe function spawn_cmdline_cstr(cmd: pointer(byte), cwd: pointer(byte),
+                                          std_in: i64, std_out: i64, std_err: i64,
+                                          out_proc: pointer(i64)): SysError {
+    if (cmd == null || out_proc == null) { return SysError::INVALID_ARGUMENT; }
+    let prog: char[4096];
+    let argv_buf: char[32768];
+    let argc: i32 = __cmdline_split(cmd, address(prog[0]), 4096, address(argv_buf[0]), 32768);
+    if (argc < 1) { return SysError::INVALID_ARGUMENT; }
+    let argv_ptr: pointer(byte) = null;
+    if (argc > 1) { argv_ptr = address(argv_buf[0]); }
+    return spawn_argv(address(prog[0]), argv_ptr, argc, cwd, std_in, std_out, std_err, out_proc);
+}
+
 export unsafe function sys_exec_ptr(cmd_ptr: pointer(byte)): i32 {
     if (cmd_ptr == null) { return -1; }
     let prog: char[4096];

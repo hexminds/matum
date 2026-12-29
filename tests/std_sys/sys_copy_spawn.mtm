@@ -1,0 +1,75 @@
+// TC-0227: std.sys file_copy_cstr & spawn_cmdline_cstr contract tests
+import "core";
+import "sys";
+import "stdio";
+
+unsafe function cstr_from_string(s: String, out: pointer(byte), cap: i32): i32 {
+    let n: i32 = str_len(s);
+    if (n < 0 || n + 1 > cap) { return 0; }
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(out + i) = cast(byte, str_byte_at(s, i));
+        i = i + 1;
+    }
+    dereference(out + n) = cast(byte, 0);
+    return 1;
+}
+
+unsafe function main(): int {
+    let dir: String = "@WORKDIR@/copy_test";
+    let src: String = "@WORKDIR@/copy_test/src_你好.txt";
+    let dst: String = "@WORKDIR@/copy_test/dst_世界.txt";
+    let miss: String = "@WORKDIR@/copy_test/nope.txt";
+
+    println(to_number(sys::dir_create(dir)));
+
+    let src_b: char[512];
+    let dst_b: char[512];
+    let miss_b: char[512];
+    let _ = cstr_from_string(src, address(src_b[0]), 512);
+    let _ = cstr_from_string(dst, address(dst_b[0]), 512);
+    let _ = cstr_from_string(miss, address(miss_b[0]), 512);
+
+    let data: char[8];
+    data[0] = cast(byte, 109); // m
+    data[1] = cast(byte, 97);  // a
+    data[2] = cast(byte, 116); // t
+    data[3] = cast(byte, 117); // u
+    data[4] = cast(byte, 109); // m
+    data[5] = cast(byte, 33);  // !
+    let wf: int = sys::sys_file_open_write(address(src_b[0]));
+    let nw: i32 = sys::sys_file_write(wf, address(data[0]), 6);
+    let _ = sys::sys_file_close(wf);
+    println(nw);
+
+    let copied: i64 = sys::file_copy_cstr(address(src_b[0]), address(dst_b[0]));
+    println(copied);
+
+    let rf: int = sys::sys_file_open_read(address(dst_b[0]));
+    let rb: char[16];
+    let nr: i32 = sys::sys_file_read(rf, address(rb[0]), 16);
+    let _ = sys::sys_file_close(rf);
+    println(nr);
+    if (nr == 6 && rb[0] == data[0] && rb[5] == data[5]) {
+        println(1);
+    } else {
+        println(0);
+    }
+
+    // error paths
+    println(sys::file_copy_cstr(address(miss_b[0]), address(dst_b[0]))); // -2 == NOT_FOUND
+    println(sys::file_copy_cstr(null, address(dst_b[0])));               // -6 == INVALID_ARGUMENT
+
+    // spawn_cmdline_cstr null & empty boundary
+    let empty_cmd: char[4];
+    empty_cmd[0] = cast(byte, 0);
+    let proc: i64 = 0;
+    println(to_number(sys::spawn_cmdline_cstr(null, null, sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, address(proc))));
+    println(to_number(sys::spawn_cmdline_cstr(address(empty_cmd[0]), null, sys::IO_INHERIT, sys::IO_INHERIT, sys::IO_INHERIT, address(proc))));
+
+    // cleanup
+    let _ = sys::path_remove(src);
+    let _ = sys::path_remove(dst);
+    let _ = sys::dir_remove(dir);
+    return 0;
+}
