@@ -364,7 +364,6 @@ unsafe function pf_cmd_first_exe_missing(cmdline: pointer(byte)): i32 {
 }
 
 unsafe function pf_run_capture(cwd: pointer(byte), cmdline: pointer(byte), out: pointer(byte), outcap: i32, timeout_ms: i32): i32 {
-    let _ = timeout_ms;
     if (outcap <= 0) { return -1; }
     dereference(out) = cast(byte, 0);
     if (pf_cmd_first_exe_missing(cmdline) == 1) { return -1; }
@@ -384,10 +383,35 @@ unsafe function pf_run_capture(cwd: pointer(byte), cmdline: pointer(byte), out: 
         return -1;
     }
 
+    let has_deadline: i32 = 0;
+    let deadline: i64 = 0;
+    if (timeout_ms > 0) {
+        has_deadline = 1;
+        deadline = sys::time_ms() + cast(i64, timeout_ms);
+    }
+
+    let timed_out: i32 = 0;
     let total: i32 = 0;
     let tmp: u8[512];
     while (1) {
-        let nr: i32 = sys::sys_file_read(cast(int, fds[0]), address(tmp[0]), 512);
+        let rem_ms: i32 = -1;
+        if (has_deadline == 1) {
+            let rem64: i64 = deadline - sys::time_ms();
+            if (rem64 <= 0) {
+                timed_out = 1;
+                break;
+            }
+            rem_ms = cast(i32, rem64);
+        }
+        let rr: Result(i64, sys::SysError) = sys::read_pipe_timeout(fds[0], address(tmp[0]), 512, rem_ms);
+        let nr: i32 = match rr {
+            Ok(v) => cast(i32, v),
+            Err(e) => -100 - to_number(e)
+        };
+        if (nr == -109) {
+            timed_out = 1;
+            break;
+        }
         if (nr <= 0) { break; }
         let take: i32 = nr;
         if (total + take >= outcap) {
@@ -404,7 +428,28 @@ unsafe function pf_run_capture(cwd: pointer(byte), cmdline: pointer(byte), out: 
     let _ = sys::sys_file_close(cast(int, fds[0]));
 
     let ec: i32 = 1;
-    let we: sys::SysError = sys::wait_process(proc, address(ec));
+    if (timed_out == 1) {
+        let _ = sys::terminate_process(proc);
+        let _ = sys::wait_process(proc, address(ec));
+        let _ = sys::close_process(proc);
+        return -1;
+    }
+
+    let we: sys::SysError = sys::SysError::OK;
+    if (has_deadline == 1) {
+        let rem64: i64 = deadline - sys::time_ms();
+        let rem_w: i32 = 0;
+        if (rem64 > 0) { rem_w = cast(i32, rem64); }
+        we = sys::wait_process_timeout(proc, rem_w, address(ec));
+        if (we == sys::SysError::TIMEOUT) {
+            let _ = sys::terminate_process(proc);
+            let _ = sys::wait_process(proc, address(ec));
+            let _ = sys::close_process(proc);
+            return -1;
+        }
+    } else {
+        we = sys::wait_process(proc, address(ec));
+    }
     let _ = sys::close_process(proc);
     if (we != sys::SysError::OK) {
         return -1;

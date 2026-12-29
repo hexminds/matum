@@ -66,6 +66,14 @@ extern function GetCommandLineW(): pointer(u16);
 extern function GetStdHandle(n_std_handle: u32): usize;
 extern function ExitProcess(code: u32): void;
 extern function CreatePipe(h_read: pointer(usize), h_write: pointer(usize), attrs: pointer(byte), size: u32): i32;
+extern function PeekNamedPipe(
+    h_pipe: usize,
+    buf: pointer(byte),
+    size: u32,
+    bytes_read: pointer(u32),
+    total_avail: pointer(u32),
+    bytes_left: pointer(u32)
+): i32;
 extern function SetHandleInformation(h: usize, mask: u32, flags: u32): i32;
 extern function CreateProcessW(
     app: pointer(u16),
@@ -733,9 +741,52 @@ unsafe function __sys_spawn_shell(command: pointer(byte), cwd: pointer(byte), st
     return __w_spawn_cmdline(cmd, cwd_ptr, std_in, std_out, std_err, out_proc);
 }
 
+unsafe function __sys_file_read_timeout(fd: i64, buf: pointer(byte), cap: i32, timeout_ms: i32): i64 {
+    if (timeout_ms < 0) {
+        return __sys_file_read(fd, buf, cap);
+    }
+    let deadline: i64 = __sys_time_ms() + cast(i64, timeout_ms);
+    let h: usize = cast(usize, fd);
+    while (1) {
+        let avail: u32 = cast(u32, 0);
+        let ok: i32 = PeekNamedPipe(h, null, cast(u32, 0), null, address(avail), null);
+        if (ok == 0) {
+            let e: u32 = GetLastError();
+            if (e == 109) { return 0; } // ERROR_BROKEN_PIPE -> EOF
+            return __w_err(e);
+        }
+        if (avail > cast(u32, 0)) {
+            return __sys_file_read(fd, buf, cap);
+        }
+        let rem: i64 = deadline - __sys_time_ms();
+        if (rem <= 0) {
+            return -10; // TIMEOUT
+        }
+        let nap: i64 = rem;
+        if (nap > 10) { nap = 10; }
+        Sleep(cast(u32, nap));
+    }
+    return -10;
+}
+
 unsafe function __sys_wait(proc: i64, out_code: pointer(i32)): i64 {
     let h: usize = cast(usize, proc);
     let w: u32 = WaitForSingleObject(h, cast(u32, 4294967295));
+    if (w == cast(u32, 4294967295)) { return __w_err(GetLastError()); }
+    let code: u32 = cast(u32, 0);
+    let ok: i32 = GetExitCodeProcess(h, address(code));
+    if (ok == 0) { return __w_err(GetLastError()); }
+    dereference(out_code) = cast(i32, code);
+    return 0;
+}
+
+unsafe function __sys_wait_timeout(proc: i64, timeout_ms: i32, out_code: pointer(i32)): i64 {
+    if (timeout_ms < 0) {
+        return __sys_wait(proc, out_code);
+    }
+    let h: usize = cast(usize, proc);
+    let w: u32 = WaitForSingleObject(h, cast(u32, timeout_ms));
+    if (w == cast(u32, 258)) { return -10; } // WAIT_TIMEOUT
     if (w == cast(u32, 4294967295)) { return __w_err(GetLastError()); }
     let code: u32 = cast(u32, 0);
     let ok: i32 = GetExitCodeProcess(h, address(code));

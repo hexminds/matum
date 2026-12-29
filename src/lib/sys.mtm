@@ -28,7 +28,8 @@ export enum SysError {
     INVALID_ARGUMENT = 5,
     INVALID_ENCODING = 6,
     IO = 7,
-    OTHER = 8
+    OTHER = 8,
+    TIMEOUT = 9
 }
 
 export enum SysOpenMode {
@@ -56,6 +57,7 @@ export let IO_NULL: i64 = -2;
 // 平台实现（sys_win.mtm / sys_linux.mtm / sys_darwin.mtm 由平台层按目标选择）
 function __sys_file_open(path: pointer(byte), mode: i32): i64;
 function __sys_file_read(fd: i64, buf: pointer(byte), cap: i32): i64;
+function __sys_file_read_timeout(fd: i64, buf: pointer(byte), cap: i32, timeout_ms: i32): i64;
 function __sys_file_write(fd: i64, buf: pointer(byte), count: i32): i64;
 function __sys_file_close(fd: i64): i64;
 function __sys_path_exists(path: pointer(byte)): i64;
@@ -75,6 +77,7 @@ function __sys_pipe_create(fds: pointer(i64)): i64;
 function __sys_spawn(prog: pointer(byte), args: pointer(byte), argc: i32, cwd: pointer(byte), std_in: i64, std_out: i64, std_err: i64, out_proc: pointer(i64)): i64;
 function __sys_spawn_shell(command: pointer(byte), cwd: pointer(byte), std_in: i64, std_out: i64, std_err: i64, out_proc: pointer(i64)): i64;
 function __sys_wait(proc: i64, out_code: pointer(i32)): i64;
+function __sys_wait_timeout(proc: i64, timeout_ms: i32, out_code: pointer(i32)): i64;
 function __sys_terminate(proc: i64): i64;
 function __sys_close_process(proc: i64): i64;
 function __sys_process_id(): i64;
@@ -92,6 +95,7 @@ function __err_from_raw(raw: i64): SysError {
     if (code == 5) { return SysError::INVALID_ARGUMENT; }
     if (code == 6) { return SysError::INVALID_ENCODING; }
     if (code == 7) { return SysError::IO; }
+    if (code == 9) { return SysError::TIMEOUT; }
     return SysError::OTHER;
 }
 
@@ -206,6 +210,15 @@ export unsafe function open_file(path: String, mode: SysOpenMode): Result(i64, S
 export unsafe function read_file(handle: i64, buf: pointer(byte), cap: i32): Result(i64, SysError) {
     if (cap < 0) { return Result::Err(SysError::INVALID_ARGUMENT); }
     let raw: i64 = __sys_file_read(handle, buf, cap);
+    if (raw < 0) { return __err_result(raw); }
+    return Result::Ok(raw);
+}
+
+// 带超时从管道读端读取最多 cap 字节到 buf；
+// timeout_ms < 0 退化为阻塞读，== 0 立即探测，超时返回 Err(SysError::TIMEOUT)。
+export unsafe function read_pipe_timeout(handle: i64, buf: pointer(byte), cap: i32, timeout_ms: i32): Result(i64, SysError) {
+    if (handle < 0 || buf == null || cap < 0) { return Result::Err(SysError::INVALID_ARGUMENT); }
+    let raw: i64 = __sys_file_read_timeout(handle, buf, cap, timeout_ms);
     if (raw < 0) { return __err_result(raw); }
     return Result::Ok(raw);
 }
@@ -533,6 +546,15 @@ export unsafe function wait_process(proc: i64, out_code: pointer(i32)): SysError
     if (out_code == null) { return SysError::INVALID_ARGUMENT; }
     if (proc <= 0) { return SysError::INVALID_ARGUMENT; }
     let raw: i64 = __sys_wait(proc, out_code);
+    if (raw < 0) { return __err_from_raw(raw); }
+    return SysError::OK;
+}
+
+// 带超时等待子进程结束并写入退出码；timeout_ms < 0 退化为阻塞等待，
+// 超时未退出返回 SysError::TIMEOUT（不终止子进程）。
+export unsafe function wait_process_timeout(proc: i64, timeout_ms: i32, out_code: pointer(i32)): SysError {
+    if (out_code == null || proc <= 0) { return SysError::INVALID_ARGUMENT; }
+    let raw: i64 = __sys_wait_timeout(proc, timeout_ms, out_code);
     if (raw < 0) { return __err_from_raw(raw); }
     return SysError::OK;
 }

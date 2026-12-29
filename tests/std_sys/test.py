@@ -278,6 +278,26 @@ def main() -> int:
             "ExpectExit": 42,
         })
 
+        term_code = "1" if CAPS["host_os"] == "windows" else "137"
+        timeout_path = prepare_fixture("sys_timeout.mtm", {
+            "@CHILD@": child_lit,
+        })
+        timeout_expect = [
+            "-105", "-105", "-105",
+            "0", "-109", "-109",
+            "2", "2", "111", "107",
+            "0", "0", "0",
+            "5", "5",
+            "0", "9", "0", "0", term_code, "0",
+            "0", "0", "23", "0",
+        ]
+        cases.append({
+            "Name": "std_sys/sys_timeout",
+            "Type": "run",
+            "File": timeout_path.relative_to(ROOT).as_posix(),
+            "ExpectOutput": "\n".join(timeout_expect),
+        })
+
         args_path = prepare_fixture("sys_proc_args.mtm")
 
         res = tr.invoke_test_cases(

@@ -25,6 +25,7 @@ extern "sysv64" function _waitpid(pid: i32, status: pointer(i32), options: i32):
 extern "sysv64" function _chdir(path: pointer(byte)): i32;
 extern "sysv64" function _exit(status: i32): void;
 extern "sysv64" function _pipe(fds: pointer(i32)): i32;
+extern "sysv64" function _poll(fds: pointer(byte), nfds: u32, timeout: i32): i32;
 extern "sysv64" function _lstat(path: pointer(byte), buf: pointer(byte)): i32;
 extern "sysv64" function _opendir(path: pointer(byte)): usize;
 extern "sysv64" function _readdir(dirp: usize): usize;
@@ -88,6 +89,35 @@ unsafe function __sys_file_read(fd: i64, buf: pointer(byte), cap: i32): i64 {
     let raw: i64 = __syscall6(SYS_READ, fd, cast(i64, buf), cast(i64, cap), 0, 0, 0);
     if (raw < 0) { return __d_err(-raw); }
     return raw;
+}
+
+unsafe function __sys_file_read_timeout(fd: i64, buf: pointer(byte), cap: i32, timeout_ms: i32): i64 {
+    if (timeout_ms < 0) {
+        return __sys_file_read(fd, buf, cap);
+    }
+    let deadline: i64 = __sys_time_ms() + cast(i64, timeout_ms);
+    let pfd: byte[8];
+    dereference(cast(pointer(i32), address(pfd[0]))) = cast(i32, fd);
+    dereference(cast(pointer(u16), address(pfd[0]) + 4)) = cast(u16, 1); // POLLIN
+    dereference(cast(pointer(u16), address(pfd[0]) + 6)) = cast(u16, 0);
+    while (1) {
+        let rem: i64 = deadline - __sys_time_ms();
+        if (rem < 0) { rem = 0; }
+        let rc: i32 = _poll(address(pfd[0]), cast(u32, 1), cast(i32, rem));
+        if (rc < 0) {
+            let errv: i64 = __d_errno();
+            if (errv == 4) { // EINTR
+                if (__sys_time_ms() >= deadline) { return -10; }
+                continue;
+            }
+            return __d_err(errv);
+        }
+        if (rc == 0) {
+            return -10; // TIMEOUT
+        }
+        return __sys_file_read(fd, buf, cap);
+    }
+    return -10;
 }
 
 unsafe function __sys_file_write(fd: i64, buf: pointer(byte), count: i32): i64 {
@@ -398,6 +428,43 @@ unsafe function __sys_wait(proc: i64, out_code: pointer(i32)): i64 {
     }
     dereference(out_code) = code;
     return 0;
+}
+
+unsafe function __sys_wait_timeout(proc: i64, timeout_ms: i32, out_code: pointer(i32)): i64 {
+    if (timeout_ms < 0) {
+        return __sys_wait(proc, out_code);
+    }
+    let deadline: i64 = __sys_time_ms() + cast(i64, timeout_ms);
+    let st: i32[1];
+    while (1) {
+        st[0] = 0;
+        let rc: i32 = _waitpid(cast(i32, proc), address(st[0]), 1); // WNOHANG
+        if (rc < 0) {
+            let errv: i64 = __d_errno();
+            if (errv == 4) { continue; } // EINTR
+            return __d_err(errv);
+        }
+        if (rc > 0) {
+            let s: i32 = st[0];
+            let sig: i32 = s & 127;
+            let code: i32 = 0;
+            if (sig == 0) {
+                code = (s >> 8) & 255;
+            } else {
+                code = 128 + sig;
+            }
+            dereference(out_code) = code;
+            return 0;
+        }
+        let rem: i64 = deadline - __sys_time_ms();
+        if (rem <= 0) {
+            return -10; // TIMEOUT
+        }
+        let nap: i64 = rem;
+        if (nap > 10) { nap = 10; }
+        let _ = __sys_sleep_ms(cast(i32, nap));
+    }
+    return -10;
 }
 
 // 终止子进程：kill(pid, SIGKILL)。

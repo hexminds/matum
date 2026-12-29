@@ -1,0 +1,107 @@
+// T-24 / TC-0239：std.sys 读管道与等待进程超时契约用例。
+// 由 tests/std_sys/test.py 替换 @CHILD@ 后编译运行（双前端）。
+import "sys";
+
+unsafe function cstr_put(s: String, dst: pointer(byte), cap: i32): i32 {
+    let n: i32 = str_len(s);
+    if (n >= cap) { return -1; }
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(dst + i) = cast(byte, str_byte_at(s, i));
+        i = i + 1;
+    }
+    dereference(dst + n) = cast(byte, 0);
+    return n;
+}
+
+unsafe function blob_put(blob: pointer(byte), pos: i32, s: String): i32 {
+    let n: i32 = str_len(s);
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(blob + pos + i) = cast(byte, str_byte_at(s, i));
+        i = i + 1;
+    }
+    dereference(blob + pos + n) = cast(byte, 0);
+    return pos + n + 1;
+}
+
+unsafe function r_pipe_code(r: Result(i64, sys::SysError)): i64 {
+    return match r {
+        Ok(v) => v,
+        Err(e) => -100 - cast(i64, to_number(e))
+    };
+}
+
+function main(): int {
+    unsafe {
+        // 1. read_pipe_timeout 参数校验 -> INVALID_ARGUMENT (5 -> -105)
+        let buf: byte[16];
+        println(r_pipe_code(sys::read_pipe_timeout(-1, address(buf[0]), 16, 10)));
+        println(r_pipe_code(sys::read_pipe_timeout(0, null, 16, 10)));
+        println(r_pipe_code(sys::read_pipe_timeout(0, address(buf[0]), -1, 10)));
+
+        // 2. 管道空读超时（50ms / 0ms）-> TIMEOUT (9 -> -109)
+        let fds: i64[2];
+        fds[0] = 0;
+        fds[1] = 0;
+        println(to_number(sys::pipe_create(address(fds[0]))));
+        println(r_pipe_code(sys::read_pipe_timeout(fds[0], address(buf[0]), 16, 50)));
+        println(r_pipe_code(sys::read_pipe_timeout(fds[0], address(buf[0]), 16, 0)));
+
+        // 3. 写入数据后正常读出 "ok"
+        let msg: byte[2];
+        msg[0] = cast(byte, 111); // 'o'
+        msg[1] = cast(byte, 107); // 'k'
+        let wr: Result(i64, sys::SysError) = sys::write_file(fds[1], address(msg[0]), 2);
+        println(r_pipe_code(wr));
+        println(r_pipe_code(sys::read_pipe_timeout(fds[0], address(buf[0]), 16, 500)));
+        println(cast(i32, buf[0]));
+        println(cast(i32, buf[1]));
+
+        // 4. 关闭写端后 EOF -> Ok(0)
+        println(to_number(sys::close_file(fds[1])));
+        println(r_pipe_code(sys::read_pipe_timeout(fds[0], address(buf[0]), 16, 500)));
+        println(to_number(sys::close_file(fds[0])));
+
+        // 5. wait_process_timeout 参数校验 -> INVALID_ARGUMENT (5)
+        let ec: i32[1];
+        ec[0] = -1;
+        println(to_number(sys::wait_process_timeout(1, 10, null)));
+        println(to_number(sys::wait_process_timeout(0, 10, address(ec[0]))));
+
+        // 6. 子进程 sleep 10000 -> wait_process_timeout 超时 (9) -> terminate -> wait_process_timeout 回收
+        let prog: char[1024];
+        let _ = cstr_put("@CHILD@", address(prog[0]), 1024);
+        let args1: byte[64];
+        let p1: i32 = 0;
+        p1 = blob_put(address(args1[0]), p1, "sleep");
+        p1 = blob_put(address(args1[0]), p1, "10000");
+        let slot1: i64[1];
+        slot1[0] = 0;
+        println(to_number(sys::spawn_argv(
+            address(prog[0]), address(args1[0]), 3, null,
+            sys::IO_NULL, sys::IO_NULL, sys::IO_NULL, address(slot1[0]))));
+        println(to_number(sys::wait_process_timeout(slot1[0], 80, address(ec[0]))));
+        println(to_number(sys::terminate_process(slot1[0])));
+        ec[0] = -1;
+        println(to_number(sys::wait_process_timeout(slot1[0], 2000, address(ec[0]))));
+        println(ec[0]);
+        println(to_number(sys::close_process(slot1[0])));
+
+        // 7. 子进程 exit 23 -> wait_process_timeout 正常返回 (0) 与退出码 23
+        let args2: byte[64];
+        let p2: i32 = 0;
+        p2 = blob_put(address(args2[0]), p2, "exit");
+        p2 = blob_put(address(args2[0]), p2, "23");
+        let slot2: i64[1];
+        slot2[0] = 0;
+        println(to_number(sys::spawn_argv(
+            address(prog[0]), address(args2[0]), 3, null,
+            sys::IO_NULL, sys::IO_NULL, sys::IO_NULL, address(slot2[0]))));
+        ec[0] = -1;
+        println(to_number(sys::wait_process_timeout(slot2[0], 5000, address(ec[0]))));
+        println(ec[0]);
+        println(to_number(sys::close_process(slot2[0])));
+    }
+    return 0;
+}

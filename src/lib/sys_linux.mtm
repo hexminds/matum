@@ -18,6 +18,7 @@ let SYS_WRITE: i64 = 1;
 let SYS_OPEN: i64 = 2;
 let SYS_CLOSE: i64 = 3;
 let SYS_LSTAT: i64 = 6;
+let SYS_POLL: i64 = 7;
 let SYS_ACCESS: i64 = 21;
 let SYS_NANOSLEEP: i64 = 35;
 let SYS_GETPID: i64 = 39;
@@ -73,6 +74,35 @@ unsafe function __sys_file_read(fd: i64, buf: pointer(byte), cap: i32): i64 {
     let raw: i64 = __syscall6(SYS_READ, fd, cast(i64, buf), cast(i64, cap), 0, 0, 0);
     if (raw < 0) { return __l_err(-raw); }
     return raw;
+}
+
+unsafe function __sys_file_read_timeout(fd: i64, buf: pointer(byte), cap: i32, timeout_ms: i32): i64 {
+    if (timeout_ms < 0) {
+        return __sys_file_read(fd, buf, cap);
+    }
+    let deadline: i64 = __sys_time_ms() + cast(i64, timeout_ms);
+    let pfd: byte[8];
+    dereference(cast(pointer(i32), address(pfd[0]))) = cast(i32, fd);
+    dereference(cast(pointer(u16), address(pfd[0]) + 4)) = cast(u16, 1); // POLLIN
+    dereference(cast(pointer(u16), address(pfd[0]) + 6)) = cast(u16, 0);
+    while (1) {
+        let rem: i64 = deadline - __sys_time_ms();
+        if (rem < 0) { rem = 0; }
+        let rc: i64 = __syscall6(SYS_POLL, cast(i64, address(pfd[0])), 1, rem, 0, 0, 0);
+        if (rc < 0) {
+            let errv: i64 = -rc;
+            if (errv == 4) { // EINTR
+                if (__sys_time_ms() >= deadline) { return -10; }
+                continue;
+            }
+            return __l_err(errv);
+        }
+        if (rc == 0) {
+            return -10; // TIMEOUT
+        }
+        return __sys_file_read(fd, buf, cap);
+    }
+    return -10;
 }
 
 unsafe function __sys_file_write(fd: i64, buf: pointer(byte), count: i32): i64 {
@@ -820,6 +850,43 @@ unsafe function __sys_wait(proc: i64, out_code: pointer(i32)): i64 {
     }
     dereference(out_code) = code;
     return 0;
+}
+
+unsafe function __sys_wait_timeout(proc: i64, timeout_ms: i32, out_code: pointer(i32)): i64 {
+    if (timeout_ms < 0) {
+        return __sys_wait(proc, out_code);
+    }
+    let deadline: i64 = __sys_time_ms() + cast(i64, timeout_ms);
+    let st: i32[1];
+    while (1) {
+        st[0] = 0;
+        let raw: i64 = __syscall6(SYS_WAIT4, proc, cast(i64, address(st[0])), 1, 0, 0, 0); // WNOHANG
+        if (raw < 0) {
+            let errv: i64 = -raw;
+            if (errv == 4) { continue; } // EINTR
+            return __l_err(errv);
+        }
+        if (raw > 0) {
+            let s: i32 = st[0];
+            let sig: i32 = s & 127;
+            let code: i32 = 0;
+            if (sig == 0) {
+                code = (s >> 8) & 255;
+            } else {
+                code = 128 + sig;
+            }
+            dereference(out_code) = code;
+            return 0;
+        }
+        let rem: i64 = deadline - __sys_time_ms();
+        if (rem <= 0) {
+            return -10; // TIMEOUT
+        }
+        let nap: i64 = rem;
+        if (nap > 10) { nap = 10; }
+        let _ = __sys_sleep_ms(cast(i32, nap));
+    }
+    return -10;
 }
 
 // 终止子进程：kill(pid, SIGKILL)。
