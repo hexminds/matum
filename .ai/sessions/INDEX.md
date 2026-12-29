@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 180 份：当前 180 份，归档 0 份。
+> 收录 181 份：当前 181 份，归档 0 份。
 
-### 2026-12（160 份）
+### 2026-12（161 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-30 | `SESSION-20261230-01` | 规划与评估存档：Matum 内存管理/访问/分配模型选型、ADR-0058（M1）起草与代码实践可行性评估 | [SESSION-20261230-01.md](SESSION-20261230-01.md) |
 | 2026-12-29 | `SESSION-20261229-30` | 会话交接：接手并完成 silverfox 上的 TC-0240（NP-09 / ADR-0057 S3 收敛旁路 struct_name） | [SESSION-20261229-30.md](SESSION-20261229-30.md) |
 | 2026-12-29 | `SESSION-20261229-29` | 会话交接：TC-0239 完成 T-24 std.sys 子进程捕获真超时控制（silverfox macOS 11 全绿） | [SESSION-20261229-29.md](SESSION-20261229-29.md) |
 | 2026-12-29 | `SESSION-20261229-28` | 会话交接：清理 silverfox 收件箱并完成 TC-0238（L2 Darwin 运行时恢复 .bss 节） | [SESSION-20261229-28.md](SESSION-20261229-28.md) |

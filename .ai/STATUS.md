@@ -6,8 +6,8 @@
 ## Overview
 
 - **Task cards**: 240 (Confirmed 18, Done 198, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 180 (latest: [SESSION-20261229-30](sessions/SESSION-20261229-30.md))
-- **ADRs**: 57
+- **Sessions**: 181 (latest: [SESSION-20261230-01](sessions/SESSION-20261230-01.md))
+- **ADRs**: 58
 - **Open bugs**: 0 (none)
 
 ## Active Task Cards
@@ -39,8 +39,8 @@
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-01](sessions/SESSION-20261230-01.md) | 规划与评估存档：Matum 内存管理/访问/分配模型选型、ADR-0058（M1）起草与代码实践可行性评估 |
 | 2026-12-29 | [SESSION-20261229-30](sessions/SESSION-20261229-30.md) | 会话交接：接手并完成 silverfox 上的 TC-0240（NP-09 / ADR-0057 S3 收敛旁路 struct_name） |
 | 2026-12-29 | [SESSION-20261229-29](sessions/SESSION-20261229-29.md) | 会话交接：TC-0239 完成 T-24 std.sys 子进程捕获真超时控制（silverfox macOS 11 全绿） |
 | 2026-12-29 | [SESSION-20261229-28](sessions/SESSION-20261229-28.md) | 会话交接：清理 silverfox 收件箱并完成 TC-0238（L2 Darwin 运行时恢复 .bss 节） |
 | 2026-12-29 | [SESSION-20261229-27](sessions/SESSION-20261229-27.md) | 会话交接：TC-0237 消费 TATUM-TC456 回执并恢复 Darwin 真 zerofill .bss（silverfox macOS 11） |
-| 2026-12-29 | [SESSION-20261229-26](sessions/SESSION-20261229-26.md) | 会话交接：TC-0236（NP-09 / ADR-0057 S1+S2）TypeTable/TypeId 内核与替换 VarType 位掩码全绿 |

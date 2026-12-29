@@ -1,10 +1,10 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -36,6 +36,9 @@ source_of_truth: true
 | 文档渲染 | Markdown 为源，本地生成 HTML | 手工维护 HTML / 引入静态站点框架 | 手工维护已出现漂移；框架引入依赖（ADR-0011） |
 | 代码组织模型（目标态，ADR-0016） | 四层：Package / Module / Namespace / Symbol | 保持 ADR-0005 文件级模块 | 已被 L3 决策取代；实现待 T-16 切片，未落地前不得写成现状 |
 | 链接器（Windows x64） | Visual Studio 2026 `link.exe`（现状 `ml64` + `link`） | `tatum-link` / 自研链接器 | 使用者 2026-12-10 决定暂不采用 `tatum-link`；自研违反 I-04/ADR-0006；ADR-0016 明确不授权 |
+| 资源销毁机制（规划选型，未实现，待 ADR） | **C1 两层模型**：POD/普通值按作用域自由丢弃 + `linear` 资源显式消费（联动 `defer`/`errdefer`），无隐式 Drop | 方案 A（仿射类型 + 隐式 Drop）/ 方案 B（全员严格线性）/ 方案 C2（POD + 隐式 Drop + `linear` 三层混合） | 隐式 Drop（A/C2）与显式 `Allocator` 冲突（迫使容器内嵌 allocator 指针）、无法返回 `Result` 处理清理失败、条件移动需引入运行期 Drop Flag 与隐藏控制流、双前端实现成本翻倍；全员线性（B）对标量/POD 不实用；详见 §7（**当前未实现，落地前须按 I-10 另开 ADR**） |
+| 内存访问与借用模型（规划选型，未实现，待 ADR） | **B1 非逃逸第二类引用 + 可变即独占（XOR Mutability）+ V1 内置非逃逸视图 + R1 隐式绑定返回借用** | 路线 A（Zig 式无借用检查）/ 路线 B2（Rust 式 `'a` 生命周期标注与结构体持引用）/ V2（切片不参与借用检查）/ R2（禁止函数返回引用） | 路线 A 无法编译期拦截扩容 UAF 且失去 `noalias` 优化；B2 追求通用表现力但引入高复杂度生命周期求解器，违背“克制表现力、安全优先”理念且双前端自举成本过高；V2 放任切片悬空；R2 损害容器访问人体工学；详见 §7（**当前未实现，落地前须按 I-10 另开 ADR**） |
+| 内存分配与全局状态模型（规划选型，未实现，待 ADR） | **A1 彻底显式 `Allocator` + 四层分配金字塔（Arena-1/2）+ N1 `NonBlockingAllocator` 静态约束 + G1～G3 全局可变隔离** | A2（`std` 保留隐式全局堆 `new`/`delete`）/ N2（单一 `Allocator` + 运行时 `AllocFlags`）/ 裸可变全局安全区直写 | A2 导致标准库分裂与隐藏全局锁/OOM；N2 引入运行期 flags 开销且编译期无法拦截中断分配死锁；安全区直写全局可变变量破坏 XOR 独占并引发中断/多核数据竞争；详见 §7（**当前未实现，落地前须按 I-10 另开 ADR**） |
 
 ## 3. 运行时与构建依赖
 
@@ -73,3 +76,110 @@ source_of_truth: true
 ## 6. 变更规则
 
 新增/替换依赖、升级大版本、把 §5 中的项目拉进白名单，都属于 **L2 变更**：必须先有 `Accepted` ADR，并同步本文件 §3–§5、`09-operations.md` 与 `plan/risks.md`。
+
+## 7. 内存管理与访问模型选型记录（规划中，未实现）
+
+> **状态声明（P-04 / I-07）**：本节记录 2026-12-30 面向 OS / BIOS / UEFI 场景的规划选型结论，**属于目标态设计选型，当前尚未实现**，不得视为既有语言能力。正式实施前须按 I-10 分阶段另开 L3 ADR 冻结语法、语义与双前端契约。完整演进计划、结合双前端代码实践的四维可行性评估与工程暗礁详见 [plan/memory-model-plan.md](./plan/memory-model-plan.md)（Draft）。
+
+### 7.1 核心设计哲学与既有地基
+
+**最高设计理念（“带着镣铐跳舞”）**：Matum 强调**要求程序员主动通过有限的、显式的、可静态验证的安全方式组织代码**，而不无限追求语言的表现力与语法自由度，避免因过度灵活或隐式魔法让程序员写出难以察觉的内存安全缺陷；冲突裁决严格遵循 **性能 > 安全性 > 掌控力 > 简洁 > 人体工程学**（详见 [design/philosophy-and-evolution.md](./design/philosophy-and-evolution.md)）。在这一理念下，所有安全区规则优先保证**静态可判定、零隐藏运行时负担、对编译器优化友好，且受双前端（C11 + L2 自举）固定点一致（I-05）约束**。
+
+选型基于已落地的五项地基能力：`unsafe` 边界（ADR-0032）、双轨引用/指针 `ref(T)`/`mut ref(T)`/`pointer(T)`/`pointer(immut T)` 与局部逃逸检查（ADR-0033、TC-0181）、显式 `Allocator` trait 静态单态化与 Sized Free（ADR-0034/0035）、`Result(T, E)` + `?` + `defer` LIFO（ADR-0036～0039）、以及 interned `TypeId`/`TypeTable`（ADR-0057）。
+
+### 7.2 现代系统语言内存模型横向对比
+
+| 代表语言 / 模型 | 核心机制 | 防 UAF / Double-Free | 对编译器优化的帮助 | OS/UEFI 底层编写摩擦 | 双前端自举实现成本 |
+| --- | --- | --- | --- | --- | --- |
+| **Zig / C3**（显式手动 + 工程护栏） | 显式 `Allocator` + `defer`/`errdefer` + 切片边界检查；无所有权/借用检查 | 弱（主要依赖 Debug 运行时检测） | 中（无独占别名保证，指针别名保守） | 极低 | 极低 |
+| **Rust**（仿射类型 + 显式生命周期借用检查） | Move + RAII 隐式 Drop + `'a` 生命周期标注 + 共享不可变/可变独占（XOR） | 极强（编译期静态防线） | 极强（`&mut T` 天然 `noalias`） | 高（侵入式链表、页表树、自引用结构常与 `'a` 冲突） | 极高（NLL/区域约束求解器双前端维护成本过高） |
+| **Hylo (Val) / Swift 6**（可变值语义 + 非逃逸借用） | 无显式 `'a`；引用为第二类非逃逸值 + Move/Consume + 独占法则（Law of Exclusivity） | 很强（编译期防 Double-Free、防扩容悬空） | 极强（独占可变借用同样提供 `noalias` 保证） | 低～中（侵入式结构下沉 `unsafe` 裸指针） | 中（局部控制流分析，无需全局生命周期求解器） |
+| **Austral**（线性类型 + 显式消费） | 区分 Free 值与 Linear 资源；Linear 必须恰好消费一次，无隐式 Drop | 极强（且静态防资源泄漏、防忘解锁/忘关闭） | 强 | 中（配 `defer`/`errdefer` 可大幅降低样板） | 低～中（纯静态控制流状态机） |
+| **Vale / Cone**（代际引用） | 运行时携带代际号比对 | 强（运行时拦截） | 弱（有运行时开销） | 不适合（违背零运行时与裸机/MMIO 定位） | — |
+
+### 7.3 销毁机制候选方案对比与定案（选定 C1）
+
+针对资源销毁机制，评估了四条路线：
+
+- **方案 A（仿射类型 + 隐式 Drop）**：值最多用一次；离开作用域若未 move 走，编译器自动插入隐式 `drop(self)`。
+- **方案 B（全员严格线性 + 显式消费）**：所有值必须恰好消费一次，无隐式 Drop（对标量与 POD 过重，实用语言均区分 POD 与资源）。
+- **方案 C1（两层混合：POD 自由丢弃 + `linear` 资源显式消费 + `defer`/`errdefer` 联动，无隐式 Drop）**：普通纯数据离开作用域自然失效；需要显式销毁的资源标为 `linear`，编译期强制恰好消费一次，`defer`/`errdefer` 可作为合法消费终点。
+- **方案 C2（三层混合：POD + `affine` 隐式 Drop + `linear` 显式消费）**：同时维护隐式 Drop 与显式线性两套销毁规则。
+
+四项关键底层场景验证结果：
+
+1. **与显式 `Allocator` 的契合度（ADR-0034）**：隐式 `drop(self)` 无法传参，迫使 `Vec`/`StrBuf` 等容器内嵌 8 字节 allocator 指针造成内核结构体膨胀；C1 的显式消费函数（如 `v.deinit(alloc)`）天然支持任意参数，零结构体膨胀，且避免 C2 下库生态分裂为“带指针 Drop 容器”与“无指针 Linear 容器”。
+2. **可失败清理（Fallible Destruction）**：OS/UEFI 中 `flush_block_cache()`、`efi_close_protocol()`、`unmap_dma()` 等清理本身可能失败；隐式 Drop 无法返回 `Result`（只能吞错或 panic），C1 的显式消费可直接返回 `Result` 并由 `?` 传播。
+3. **零隐藏控制流与零 Drop Flag**：在条件移交（`if cond { send(pkt); }`）或覆盖赋值（`y = new_res`）场景下，A/C2 的隐式 Drop 必须在栈上插入运行期 **Drop Flag** 与隐式析构分支；C1 在分支汇合点直接静态报错（要求各路径消费状态一致），实现绝对零运行时开销与所见即所得的汇编输出，双前端（C11 + L2）实现与固定点验证复杂度大幅低于 C2。
+4. **`?` 早退与多步构造样板控制**：C1 通过将 `defer`（常规作用域释放，含锁守卫如 `let g = spin_lock(...); defer spin_unlock(g);`）与 `errdefer`（仅在错误早退路径执行，用于多步构造失败回滚）纳入线性消费静态检查，既消除手动在每个 `?` 前重复清理的样板，又能在漏写 `defer`/`errdefer` 时由编译器静态拦截，避免静默泄漏。
+
+| 对比维度 | 方案 A（仿射 + 隐式 Drop） | 方案 C1（POD + `linear` + `defer`/`errdefer`，**采纳**） | 方案 C2（POD + `affine` Drop + `linear`） |
+| --- | --- | --- | --- |
+| 用户心智模型 | 两层（Copy / Affine） | **两层**（POD 自由值 / `linear` 资源），规则统一 | 三层（POD / Affine / Linear），分支与泛型规则割裂 |
+| 显式 `Allocator` 契合度 | 差（容器被迫存 alloc 指针） | **极佳**（`deinit(alloc)` 零指针开销） | 中（容器风格易分裂） |
+| 可失败清理（返回 `Result`） | 不支持 | **原生支持** | 仅 `linear` 支持 |
+| 隐藏控制流与 Drop Flag | 有（运行期 Drop Flag + 隐式调用） | **完全没有**（纯静态检查，零运行时开销） | 有（Affine 路径仍需 Drop Flag） |
+| 双前端（C11 + L2）实现成本 | 高 | **低～中**（纯静态数据流状态机，复用现有 `defer`） | 最高（同时维护两套析构系统） |
+
+**选型定案（2026-12-30）**：销毁机制采纳 **方案 C1（POD 自由丢弃 + `linear` 资源显式消费 + `defer`/`errdefer` 联动，彻底不引入隐式 Drop 与 Drop Flag）**。
+
+### 7.4 为何 Rust 未采用线性或混合模型（以及为何 Matum 适用 C1）
+
+Rust 最终选择了「仿射类型 + 隐式 Drop（方案 A）」，既未采用纯线性（C1），也未在仿射之上叠加线性形成混合模型（C2），核心原因有五点——而这五点恰恰反衬出 Matum 选择 C1 的前提差异：
+
+1. **Panic 栈展开（Unwinding）与异常安全冲突**：Rust 标准库支持 `panic = "unwind"` 与 `catch_unwind`，栈展开时程序无法执行后续的显式消费语句，严格线性不变量会被打破，迫使清理退化为隐式 `Drop`。Matum 面向 OS / BIOS / UEFI，无 C++ 异常与栈展开（ADR-0051 `#[panic_handler]` 直接终止/停机），不存在 `catch_unwind` 后继续执行的语义包袱。
+2. **泛型生态与 `async` 取消语义的分裂（Bifurcation）**：Rust 在“Leakpocalypse”后将不泄漏移出内存安全边界（允许 `mem::forget` 与 `Rc`/`Arc` 循环泄漏），且全生态泛型 `fn f<T>` 默认隐含“可静默 Drop”。若引入线性类型（`?Drop`），会导致全库泛型签名分裂，且与 `async Future` 随时可被 `drop` 取消的机制根本冲突。这同样是 Rust 社区多次讨论混合模型（C2）却始终搁置的根因——同时维护仿射与线性会让容器（如 `Vec::clear`）和控制流（如条件移动）分裂成两套规则。Matum 无 `async` 运行时与引用计数生态，且采用 C1（两层）而非 C2（三层），从源头避免分裂。
+3. **默认全局分配器 vs 显式分配器**：Rust 1.0 起以 `#[global_allocator]` 为默认，`Box`/`Vec`/`String` 释放无需传参，隐式 `Drop::drop(&mut self)` 零体积膨胀（反而后来引入自定义 `Allocator` API 时暴露出结构体被迫携带分配器引用的痛点）。Matum 已在 ADR-0034 确立**无隐藏全局堆 + 显式 `Allocator` + Sized Free**，C1 的带参显式消费反而更契合。
+4. **通用应用人体工学 vs 底层零隐藏开销**：Rust 面向从内核到 Web/CLI/GUI 的全栈通用开发，优先降低 C++ RAII 迁移摩擦，愿意接受编译器插入隐式析构点与运行期 Drop Flag。Matum 聚焦 OS / BIOS / UEFI，**零运行期 Drop Flag、无隐藏控制流、汇编透明可控、双前端自举可维护**的权重更高。
+5. **与 `defer`/`errdefer` 的工程互补**：Rust 没有语言级 `defer`/`errdefer`，纯显式线性在多步 `?` 早退时会产生严重样板；Matum 已具备 `defer` LIFO（ADR-0039），补齐 `errdefer` 并与 `linear` 静态检查联动后，既消除了早退样板，又保留了编译期防泄漏与显式控制流。
+
+### 7.5 借用、别名与视图模型定案（XOR Mutability + B1 + V1 + R1）
+
+围绕“克制表现力、安全与优化并重”的理念，内存访问与借用模型确立以下四项正交定案：
+
+1. **可变即独占（Aliasing XOR Mutability）**：在安全区内，`mut ref(T)` 存活期间禁止存在指向同一对象的其他任何 `ref(T)` 或 `mut ref(T)`；同一时刻允许多个只读 `ref(T)`。
+   - **安全收益**：编译期直接拦截容器扩容悬空（如借出元素/切片后调用 `push` 触发 `realloc`）与迭代失效。
+   - **优化收益**：为未来 Block-Argument SSA 优化器（ADR-0029）提供严格的 `noalias` 语义，解锁寄存器提升、循环不变量外提与死存储消除。
+   - **拆分与下沉**：同一结构体的非重叠字段允许拆分借用；复杂共享可变图结构（侵入式双向链表、页表树等）显式下沉至 `pointer(T)` + `unsafe` 封装。
+2. **非逃逸第二类引用（B1，无 `'a` 生命周期语法）**：`ref(T)` / `mut ref(T)` 只能作为**函数参数、局部变量与局部借用块**存在，**禁止存入自定义 `struct`/`class` 字段与全局变量**。
+   - 主动舍弃 Rust 式一等引用与 `'a` 生命周期标注系统，引导程序员以“状态与输入数据分离、索引/句柄、或显式所有权转移”组织数据结构；与 C1 线性类型天然互补（线性值在局部借用期间冻结，借用结束恢复可消费），双前端维护成本可控。
+3. **内置非逃逸借用视图（V1）**：`Slice(T)` / `mut Slice(T)` / `Str` 作为**编译器内置的非逃逸借用视图**，与 `ref(T)` 享有同等的独占法则与非逃逸保护（防切片悬空 UAF），不可存入自定义结构体或全局。结构体若需持久持有数据，要么拥有 `linear` 容器，要么在 `unsafe` 下存原始 `pointer(T) + usize`（或存 `(offset, len)` 索引）。
+4. **返回借用隐式绑定输入引用（R1）**：不引入 `'a` 语法；函数返回的 `ref(T)` / `mut ref(T)` 或内置借用视图由编译器默认绑定到该函数全部兼容的输入引用参数（返回值存活期间输入对象保持借用锁定），零新语法即可覆盖容器 `get` / `get_mut` / `as_slice` / `first` 等高频场景。
+
+### 7.6 全局可变状态、跨边界与底层硬件内存访问契约（OS / BIOS / UEFI）
+
+1. **全局可变状态隔离（G1～G3，零额外指令开销）**：
+   - **G1**：不可变全局常量（`const`）在安全区直接读，0 开销。
+   - **G2**：裸可变全局变量（`mut` 全局）**严禁在安全区直接读写或 `borrow_mut`**，必须置于 `unsafe` 内（由程序员自证单核引导期或已关中断）。
+   - **G3**：安全区共享可变全局必须封装在同步原语中（`Atomic*`、`SpinLock(T)`、`IrqCell(T)`、`OnceInit(T)`），在指令级与手写 C 锁/原子等价，零额外抽象损耗，且从类型层杜绝忘记加锁或中断重入竞争。
+2. **`linear` 资源跨越 `unsafe` / FFI / 硬件边界**：
+   - 提供纯编译期类型转换原语 `unsafe { linear_into_raw(res) }`（消费线性值并产出裸地址/句柄，移交硬件或 C/UEFI）与 `unsafe { linear_from_raw(raw) }`（从硬件完成队列或 FFI 回收后恢复线性追踪），生成 **0 条机器指令**。
+3. **硬件级访问四项契约**：
+
+| 底层场景 | 规划契约 | 设计理由 |
+| --- | --- | --- |
+| **未初始化内存**（磁盘扇区缓冲、DMA 环、大栈数组） | 普通变量编译期强制先赋值后使用（Definite Initialization）；延迟初始化提供 `MaybeUninit(T)`（写入安全，读出/转为 `T` 需 `unsafe`） | 兼顾零强制清零的性能与杜绝误读栈垃圾的安全 |
+| **MMIO / DMA 共享内存** | **严禁**对 MMIO/DMA 地址创建 `ref(T)` / `mut ref(T)`；必须通过 `pointer(T)` + `volatile_read`/`volatile_write`（ADR-0024）在 `unsafe` 内访问 | 硬件随时可能异步改写内存，违背 `ref` 的独占/不可变前提；隔离硬件易变性以保护普通 `ref` 的激进优化空间 |
+| **并发原子内存序** | 在 ADR-0025 现有 `seq_cst` 基础上，规划扩展至标准五档：`Relaxed` / `Acquire` / `Release` / `AcqRel` / `SeqCst` | x86-64 TSO 下 `Acquire`/`Release` 几乎零额外硬件指令开销（仅约束编译器重排），避免全员 `seq_cst` 带来不必要性能损耗 |
+| **数组 / 切片越界检查** | 安全区 `s[i]` 默认边界检查，结合 SSA 范围分析消除循环冗余检查；提供 `unsafe { s.get_unchecked(i) }` 作为极热路径零开销逃生舱 | 默认安全 + 内核热路径可控逃生 |
+
+### 7.7 内存分配模型定案（A1 + 四层金字塔 + Arena-1/2 + N1）
+
+1. **彻底显式分配器（A1）**：语言核心与 `core`/`alloc` 不存在隐式全局堆；历史 `new`/`delete` 逐步降级/淘汰。凡触发动态分配的函数须在签名显式接收 `alloc: mut ref(A)`；全链路分配与扩容默认可失败，返回 `Result(T, AllocError)`；泛型包装 `alloc_one(T)`/`alloc_slice(T, n)` 编译期从 `TypeTable`（ADR-0057）提取 `sizeof(T)` 与 `alignof(T)`（含 `#[align(4096)]`），实现零运行时计算开销与 Sized Free 对齐安全。
+2. **四层分配金字塔**：
+   - **L0 零分配**：栈、静态区、`FixedVec(T, N)`、`MaybeUninit(T)`（引导与中断路径首选）。
+   - **L1 区域分配（`Arena`）**：O(1) 递增分配、整块回收，采用两种互补形态：
+     - **Arena-1（临时切片/对象）**：`Arena` 本身为 `linear`，`alloc_slice` 仅借用只读 `ref(Arena)`（内部由标准库极小受控 `unsafe` 游标单调递增，确保分出切片严格不相交且可连续分配），`reset()` 需 `mut ref(Arena)`、`deinit(backing)` 消费 `Arena`，在 B1 + XOR 下编译期 100% 杜绝 `reset`/`deinit` 后悬空 UAF。
+     - **Arena-2（索引池）**：返回整数句柄 `NodeId`（POD），用于 AST/树/图等自引用结构，零 `unsafe` 且 32 位索引更省内存。
+   - **L2 固定块对象池（`Pool` / `Slab`）**：O(1) 无碎片分配与精确 `linear` 归还，服务高频同尺寸内核对象。
+   - **L3 通用页/堆（Buddy / TLSF / UEFI `AllocatePool` / OS `mmap`）**：主要作为 L1/L2 后备内存来源或处理变长交错分配。
+3. **非阻塞分配静态约束（N1）**：在 `Allocator` 之上定义零开销标记 trait `NonBlockingAllocator : Allocator`（`Arena` / 无锁 `Pool` / 中断应急池实现，会睡眠换页的分配器不实现）。中断或持锁路径 API 约束 `A: NonBlockingAllocator`，编译期拦截经典中断分配死锁，无需引入运行期 `AllocFlags` 或语言级 Effect System。
+
+### 7.8 后续分阶段 ADR 落地建议（规划）
+
+遵循 Matum「按切片逐项 ADR、双前端（C11 + L2）同步」的工程纪律，建议按以下依赖顺序拆分正式 ADR 与实施切片：
+
+1. **切片 M1（前置基建）**：`Definite Initialization`（先赋值后使用静态检查）+ `errdefer` 语句（补齐与 `defer` 的对称性）。
+2. **切片 M2（销毁机制 C1）**：`linear` 类型标记、传染性规则、移动后失效（use-after-move）、分支汇合消费一致性、`defer`/`errdefer` 线性消费联动、以及 `linear_into_raw`/`linear_from_raw`。
+3. **切片 M3（访问与借用 B1 + XOR + V1 + R1 + 全局隔离）**：局部可变独占检查（含结构体非重叠字段拆分）、禁止自定义结构体/全局存 `ref(T)`、内置非逃逸 `Slice(T)`/`Str` 视图、返回借用隐式绑定、以及裸可变全局 `unsafe` 隔离。
+4. **切片 M4（分配体系与底层硬件衔接）**：`NonBlockingAllocator` 静态约束、Arena-1/2 标准库参考实现、淘汰/降级 `new`/`delete` 路线、`MaybeUninit(T)`、五档原子内存序、切片边界检查 + `get_unchecked`、以及向 Block-Argument SSA（ADR-0029）传递 `noalias` 标记。

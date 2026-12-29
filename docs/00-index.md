@@ -1,10 +1,10 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.67
+version: 0.68
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -107,12 +107,13 @@ source_of_truth: true
 | [ADR-0055](./adr/0055-os-primitive-abstraction-and-utf8-contract.md) | OS 原语抽象层与 UTF-8 单一文本契约（Accepted，2026-12-29 批准；`std.sys` 原语层、按目标实现、窄/宽字节边界方案） |
 | [ADR-0056](./adr/0056-cfg-conditional-compilation.md) | 条件编译属性 `#[cfg]`（顶层声明与导入的编译期静态剔除）（Accepted，2026-12-29 批准，L3；实施卡 `TC-0214` 已完成，`FR-37`/`T-23`） |
 | [ADR-0057](./adr/0057-typeid-type-table.md) | interned `TypeId` 与 `TypeTable` 类型池重构（T3a / NP-09）（Accepted，2026-12-29 用户批准，L3；S1+S2 实施见 `TC-0236`） |
+| [ADR-0058](./adr/0058-definite-init-and-errdefer.md) | 内存模型前置基建 M1：局部变量确定性初始化检查与 `errdefer` 错误早退清理（Proposed，2026-12-30 起草，L3，待评审批准） |
 
 ### 3.2 计划与状态
 
 | 文件 | 内容 |
 | --- | --- |
-| [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M6、任务组 T-01～T-22（T-09 废弃、T-16 四层模型、T-17 完整自举、T-18～T-22 x64 裸机与 OS 内核演进），执行顺序、门禁 G1/G2 |
+| [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M7、任务组 T-01～T-25（T-09 废弃、T-16 四层模型已闭环、T-17 完整自举、T-18～T-22 裸机与 OS、T-23/T-24 已完成、T-25 内存模型演进），执行顺序、门禁 G1/G2 |
 | [plan/next-phase-plan.md](./plan/next-phase-plan.md) | 下一阶段开发计划（AI 接手执行手册：Wave 1～4、15 个可执行切片 `NP-01`～`NP-15`、前置 ADR、可判定验收与 SOP） |
 | [plan/tri-repo-governance-baseline.md](./plan/tri-repo-governance-baseline.md) | 三仓统一架构、开发模式与工程治理基线（`tatum` / `matum` / `atalanta` 八项拍板策略、Wave A～D 路线图与跨仓 inbox 交接单草稿） |
 | [plan/os-kernel-plan.md](./plan/os-kernel-plan.md) | M6（`T-18`～`T-22`）x64 OS 内核与 Shell 完整开发计划（AI 接手指南：基线资产、切片拆解、验收标准、跨仓协同与执行 SOP） |
@@ -120,6 +121,7 @@ source_of_truth: true
 | [plan/semver-lock-improvement-plan.md](./plan/semver-lock-improvement-plan.md) | SemVer 与 `matum.lock` 改进计划（SL-01～SL-12，含预发布匹配作用域对齐 npm/cargo 与分阶段路线） |
 | [plan/macos-hosted-target-plan.md](./plan/macos-hosted-target-plan.md) | macOS 一等宿主目标开发计划（路线 A：Tatum Mach-O + Darwin 运行时；P0～P4 波次与 `MAC-01`～`MAC-14` 切片、可判定验收与风险） |
 | [plan/type-system-and-utf8-plan.md](./plan/type-system-and-utf8-plan.md) | Matum 类型系统演进与 UTF-8 / C 字符串支持计划（原生类型不足、Atalanta 零堆 UTF-8 模型、`CStr`/`CString` 兼容与 T0～T4 路线） |
+| [plan/memory-model-plan.md](./plan/memory-model-plan.md) | Matum 内存管理、访问与分配模型演进计划与可行性评估（「带着镣铐跳舞」理念、C1/XOR/B1/V1/R1/G1～G3/A1/Arena/N1 全套定案、结合双前端代码的四维评估与三大暗礁、M1～M4 路线图，Draft） |
 | [plan/status.md](./plan/status.md) | 当前实测状态快照与运行数字（**唯一允许写运行数字的地方**，≤24 KB） |
 | [plan/development-log.md](./plan/development-log.md) | 历史实测与演进归档日志（append-only，从 `status.md` 移出历史记录） |
 | [plan/risks.md](./plan/risks.md) | 风险登记册 RISK-01～RISK-18，含可观测触发信号与缓解 |
@@ -153,6 +155,7 @@ source_of_truth: true
 | [reference/toolchain-capabilities.md](./reference/toolchain-capabilities.md) | 工具链与自举能力现状盘点：各工具链/自举路径的保留状态、默认链路与已关闭的 GAS 路径 | 参考 |
 | [design/keywords.md](./design/keywords.md) | 语言关键字、字面量、类型与运算符规范 | **语言行为事实源** |
 | [design/design.md](./design/design.md) | 语言设计：类型系统、表达式、语句、转换 | **语言行为事实源** |
+| [design/philosophy-and-evolution.md](./design/philosophy-and-evolution.md) | Matum 语言设计思想与演进脉络（「带着镣铐跳舞」理念、六大支柱原则、五阶段演进脉络与长期红线，Draft） | 思想与演进 |
 | [design/special-syntax.md](./design/special-syntax.md) | 特殊语法速查：属性、标点、字面量、泛型括号、引用/指针类型、内建伪函数、上下文关键字、`extern`、语句级语法，每条绑定 `tests/` 正/负用例 | 速查（派生自源码，以源码为准） |
 | [design/architecture.md](./design/architecture.md) | 模块系统、库搜索路径、内部结构与算法 | **模块与内部结构事实源** |
 | [design/next-gen-architecture.md](./design/next-gen-architecture.md) | 面向 OS/BIOS/UEFI 的下一代架构选型蓝图（四层正交、`.o/.mtmi`、Block-Argument SSA、显式 ABI） | **Draft（2026-12-15，架构选型蓝图，未替代当前实现）** |
