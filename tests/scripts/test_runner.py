@@ -178,8 +178,8 @@ def resolve_compiler(explicit: str = "", root_dir: Path | None = None) -> str:
     if env_c:
         return env_c
     for rel in (
-        f"build/release/matumc{EXE_EXT}",
         f"build/debug/matumc{EXE_EXT}",
+        f"build/release/matumc{EXE_EXT}",
         f"build/matumc{EXE_EXT}",
         f"matumc{EXE_EXT}",
     ):
