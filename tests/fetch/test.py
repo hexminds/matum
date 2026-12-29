@@ -37,6 +37,8 @@ if __name__ == "__main__":
     tree_sum = "sha256:c171ba76024282fb95a736e3bb3ade9c2b3a89da16865e67c6987ceed6a3af60"
     single_sum = "sha256:a753b67c2b5c618c87fb544fcca325ccc77777132626e3f3214223c23123ac69"
     closure_dir = work / "closure"
+    if closure_dir.exists():
+        shutil.rmtree(closure_dir)
     closure_dir.mkdir(parents=True, exist_ok=True)
     closure_manifest = closure_dir / "matum.toml"
     shutil.copyfile(ROOT / "tests/fetch/closure.toml", closure_manifest)

@@ -1,7 +1,7 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.67
+version: 0.68
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
@@ -51,6 +51,7 @@ source_of_truth: true
 | T-21 | 定时器、多任务调度与 Ring 3 用户态 | ① PIT / Local APIC 定时器与 IOAPIC 迁移；② 内核线程 TCB、寄存器上下文切换与抢占式轮转调度；③ TSS（`IST`/`RSP0`）、用户态 GDT 段、`syscall`/`sysret` 与首个 Ring 3 用户态进程 | T-20 | 转atalanta（待建仓） |
 | T-22 | 存储驱动、文件系统与用户程序加载 | ① PCI 配置空间枚举与 ATA PIO / AHCI 块设备驱动（Bochs/QEMU 挂载磁盘镜像）；② 基础文件系统（FAT32 或简化读写 FS）；③ ELF64/PE64 用户态加载器，Shell 支持从磁盘加载运行用户程序 | T-21 | 转atalanta（待建仓） |
 | T-23 | 条件编译属性 `#[cfg]`（`NP-14` 条件编译子项，`FR-37`） | v1 顶层声明与 `import`/`use` 的编译期静态剔除、封闭谓词集合、双前端 parser 同步与新增 `tests/cfg/` 套件；语句/字段级 `#[cfg]` 与自定义 `--cfg` 不在 v1（细节以 ADR-0056 为准） | ADR-0056、T-17 | 已完成（ADR-0056 Accepted；`TC-0214` C11+L2 双前端落地，`tests/cfg/` 45 用例，2026-12-29） |
+| T-24 | `std.sys` 子进程捕获真超时控制（低优先级） | 将 `pkg_fetch.mtm::pf_run_capture` 补齐为「读管道 + 等待进程」全链路超时（Windows 非阻塞读/`WaitForSingleObject`，POSIX `poll` + `SIGKILL`），用于无人值守 CI 或不稳定外网 `git:` 依赖场景 | ADR-0055、TC-0227 | 待办（低优先级，非阻塞） |
 
 ## 3. 执行顺序与范围边界
 
