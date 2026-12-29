@@ -141,13 +141,13 @@ def main() -> int:
 
     # 6b. Baseline -S assembly SHA-256 (C11/L2).
     # The programs contain no #[cfg]; output must stay byte-identical unless std.sys changes.
-    # TC-0223 (ADR-0055): updated C11 hashes after adding __sys_process_id / __sys_path_kind
-    # to sys_win.mtm (L2 hashes unchanged).
+    # TC-0223 / TC-0226 (ADR-0055): updated C11 hashes after adding primitives to sys_win.mtm
+    # (BUG-113; L2 hashes unchanged).
     import hashlib
     base_hashes = {
         False: {  # C11
-            "hw": "008D5D5F691DD0FCA248BF86ADAD2403FF733BE9F0DEF4F79707E107B40CCE2F",
-            "multi": "E1BD54B68B808E33D28E64786AF56994EC6870E43355B9E5EAB0511FDE830CAB",
+            "hw": "4155C504475AD885D10E0C752749FA29D992D3EC9978F87660E6E105020DDF54",
+            "multi": "9199DCF2867585BE4D3E38957976D18D9F948398162A48D72B47651A93A5EB2F",
         },
         True: {  # L2
             "hw": "450D7BE8F582DCAC520B0C15FB2EA90A39C5DDDFED35D5930395648C5ACA7EA6",

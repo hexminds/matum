@@ -82,6 +82,9 @@ extern function CreateProcessW(
 extern function WaitForSingleObject(h: usize, ms: u32): u32;
 extern function GetExitCodeProcess(h: usize, code: pointer(u32)): i32;
 extern function TerminateProcess(h: usize, code: u32): i32;
+extern function FindFirstFileW(filename: pointer(u16), find_data: pointer(byte)): usize;
+extern function FindNextFileW(handle: usize, find_data: pointer(byte)): i32;
+extern function FindClose(handle: usize): i32;
 
 unsafe function __w_err(e: u32): i64 {
     if (e == 2 || e == 3) { return -2; }      // FILE_NOT_FOUND / PATH_NOT_FOUND -> NOT_FOUND
@@ -750,5 +753,97 @@ unsafe function __sys_terminate(proc: i64): i64 {
 unsafe function __sys_close_process(proc: i64): i64 {
     let ok: i32 = CloseHandle(cast(usize, proc));
     if (ok == 0) { return __w_err(GetLastError()); }
+    return 0;
+}
+
+// 目录枚举句柄池（最多 64 层并发/递归目录打开；每槽 WIN32_FIND_DATAW = 592 字节）
+let __w_dir_active: i32[64];
+let __w_dir_has_first: i32[64];
+let __w_dir_h: usize[64];
+let __w_dir_fd: byte[37888];
+
+unsafe function __sys_dir_open(path: pointer(byte)): i64 {
+    let slot: i32 = -1;
+    let i: i32 = 0;
+    while (i < 64) {
+        if (__w_dir_active[i] == 0) {
+            slot = i;
+            break;
+        }
+        i = i + 1;
+    }
+    if (slot < 0) { return -9; }
+    let pat: char[2048];
+    let pos: i32 = 0;
+    while (cast(i32, dereference(path + pos)) != 0) {
+        if (pos >= 2044) { return -6; }
+        pat[pos] = dereference(path + pos);
+        pos = pos + 1;
+    }
+    if (pos == 0) { return -6; }
+    let last: i32 = cast(i32, pat[pos - 1]);
+    if (last != 47 && last != 92) {
+        pat[pos] = cast(byte, 92);
+        pos = pos + 1;
+    }
+    pat[pos] = cast(byte, 42); // '*'
+    pos = pos + 1;
+    pat[pos] = cast(byte, 0);
+
+    let wpat: u16[2048];
+    if (__to_wide(address(pat[0]), address(wpat[0]), 2048) == 0) { return -7; }
+    let fdp: pointer(byte) = address(__w_dir_fd[0]) + slot * 592;
+    let h: usize = FindFirstFileW(address(wpat[0]), fdp);
+    if (h == cast(usize, -1)) { return __w_err(GetLastError()); }
+    __w_dir_active[slot] = 1;
+    __w_dir_has_first[slot] = 1;
+    __w_dir_h[slot] = h;
+    return cast(i64, slot + 1);
+}
+
+unsafe function __sys_dir_next(handle: i64, name_buf: pointer(byte), name_cap: i32, out_kind: pointer(i32)): i64 {
+    let slot: i32 = cast(i32, handle) - 1;
+    if (slot < 0 || slot >= 64) { return -6; }
+    if (__w_dir_active[slot] == 0) { return -6; }
+    let fdp: pointer(byte) = address(__w_dir_fd[0]) + slot * 592;
+    while (1) {
+        if (__w_dir_has_first[slot] != 0) {
+            __w_dir_has_first[slot] = 0;
+        } else {
+            if (FindNextFileW(__w_dir_h[slot], fdp) == 0) {
+                let err: u32 = GetLastError();
+                if (err == cast(u32, 18)) { return 0; } // ERROR_NO_MORE_FILES
+                return __w_err(err);
+            }
+        }
+        let wname: pointer(u16) = cast(pointer(u16), fdp + 44);
+        let c0: i32 = cast(i32, dereference(wname));
+        let c1: i32 = cast(i32, dereference(wname + 1));
+        if (c0 == 46 && c1 == 0) { continue; }
+        if (c0 == 46 && c1 == 46 && cast(i32, dereference(wname + 2)) == 0) { continue; }
+        let n: i32 = WideCharToMultiByte(65001, 0, wname, -1, name_buf, name_cap, null, null);
+        if (n <= 0) { return -6; }
+        let attr: u32 = dereference(cast(pointer(u32), fdp));
+        let kind: i32 = 1; // FILE
+        if ((attr & cast(u32, 0x400)) != cast(u32, 0)) {
+            kind = 3; // SYMLINK / reparse point
+        } elseif ((attr & cast(u32, 0x10)) != cast(u32, 0)) {
+            kind = 2; // DIR
+        }
+        dereference(out_kind) = kind;
+        return 1;
+    }
+    return 0;
+}
+
+unsafe function __sys_dir_close(handle: i64): i64 {
+    let slot: i32 = cast(i32, handle) - 1;
+    if (slot < 0 || slot >= 64) { return -6; }
+    if (__w_dir_active[slot] == 0) { return -6; }
+    let h: usize = __w_dir_h[slot];
+    __w_dir_active[slot] = 0;
+    __w_dir_has_first[slot] = 0;
+    __w_dir_h[slot] = 0;
+    let _ = FindClose(h);
     return 0;
 }

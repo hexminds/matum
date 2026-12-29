@@ -42,9 +42,6 @@ unsafe function env_read_lit(name: String, out: pointer(byte), cap: i32): i32 {
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
-extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): usize;
-extern function FindNextFileA(hFindFile: usize, lpFindFileData: pointer(byte)): i32;
-extern function FindClose(hFindFile: usize): i32;
 
 unsafe function cstr_eq_lit(buf: pointer(byte), len: i32, lit: String): i32 {
     return tokens::buf_eq_lit(buf, 0, len, lit);
@@ -366,14 +363,12 @@ unsafe function cleanup_tmp_work_dir(): void {
     /* Windows 上杀软/链接器可能短暂占用目录内文件，做有限次尽力清理（对齐 C11） */
     let attempt: i32 = 0;
     while (attempt < 15) {
-        let pat: char[1600];
-        let pp: i32 = cmd_append_cstr(address(pat[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
-        let _ = cmd_append_str(address(pat[0]), pp, "\\*");
-        let fd: u8[320];
-        let h: usize = FindFirstFileA(address(pat[0]), address(fd[0]));
-        if (h != cast(usize, -1)) {
-            while (1) {
-                let name: pointer(byte) = address(fd[0]) + 44;
+        let dh: i64 = sys::dir_open_cstr(address(g_tmp_work_dir[0]));
+        if (dh > 0) {
+            let name_buf: char[512];
+            let kind: i32 = 0;
+            while (sys::dir_next_cstr(dh, address(name_buf[0]), 512, address(kind)) > 0) {
+                let name: pointer(byte) = address(name_buf[0]);
                 if (cast(i32, dereference(name)) != 46) {
                     let full: char[1600];
                     let fp: i32 = cmd_append_cstr(address(full[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
@@ -381,9 +376,8 @@ unsafe function cleanup_tmp_work_dir(): void {
                     let _ = cmd_append_cstr(address(full[0]), fp, name, cstr_len(name));
                     let _ = sys::path_remove_cstr(address(full[0]));
                 }
-                if (FindNextFileA(h, address(fd[0])) == 0) { break; }
             }
-            let _ = FindClose(h);
+            let _ = sys::dir_close(dh);
         }
         let dr2: i64 = sys::dir_remove_cstr(address(g_tmp_work_dir[0]));
         if (dr2 >= 0 || dr2 == -2) { break; } /* -2 == NOT_FOUND */

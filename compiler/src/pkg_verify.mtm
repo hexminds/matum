@@ -8,9 +8,6 @@ use compiler::pkg_meta;
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
-extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): usize;
-extern function FindNextFileA(hFindFile: usize, lpFindFileData: pointer(byte)): i32;
-extern function FindClose(hFindFile: usize): i32;
 
 // ============================================================
 // SHA-256 (FIPS 180-4)
@@ -381,28 +378,22 @@ unsafe function ck_join_abs(out: pointer(byte), dir: pointer(byte), tail: pointe
 
 unsafe function ck_walk_dir(w: pointer(CkWalk), abs_dir: pointer(byte), rel_dir: pointer(byte)): void {
     if (w.ok == 0) { return; }
-    let pat: char[2048];
-    let star: char[2];
-    star[0] = cast(byte, 42);
-    star[1] = cast(byte, 0);
-    ck_join_abs(address(pat[0]), abs_dir, address(star[0]));
-
-    let fd: u8[320];
-    let h: usize = FindFirstFileA(address(pat[0]), address(fd[0]));
-    if (h == cast(usize, -1)) {
+    let dh: i64 = sys::dir_open_cstr(abs_dir);
+    if (dh <= 0) {
         pkg_meta::pm_diag_q1(null, 0, "cannot read directory '", abs_dir, "'");
         w.ok = 0;
         return;
     }
 
-    while (1) {
-        let attr: u32 = dereference(cast(pointer(u32), address(fd[0])));
-        let name: pointer(byte) = address(fd[0]) + 44;
+    let name_buf: char[512];
+    let kind: i32 = 0;
+    while (sys::dir_next_cstr(dh, address(name_buf[0]), 512, address(kind)) > 0) {
+        let name: pointer(byte) = address(name_buf[0]);
         if (cast(i32, dereference(name)) != 46) {
             let is_sym: i32 = 0;
-            if ((attr & cast(u32, 0x400)) != cast(u32, 0)) { is_sym = 1; }
+            if (kind == 3) { is_sym = 1; }
             let is_dir: i32 = 0;
-            if ((attr & cast(u32, 0x10)) != cast(u32, 0)) { is_dir = 1; }
+            if (kind == 2) { is_dir = 1; }
 
             let rel: char[2048];
             let abs: char[2048];
@@ -436,9 +427,8 @@ unsafe function ck_walk_dir(w: pointer(CkWalk), abs_dir: pointer(byte), rel_dir:
                 }
             }
         }
-        if (FindNextFileA(h, address(fd[0])) == 0) { break; }
     }
-    let _ = FindClose(h);
+    let _ = sys::dir_close(dh);
 }
 
 unsafe function ck_sort_entries(items: pointer(CkEntry), count: i32): void {

@@ -1,0 +1,82 @@
+// ADR-0055 S2 / TC-0226：目录枚举原语契约探针（双前端共用）。
+// 覆盖：dir_open_cstr/dir_next_cstr/dir_close（含 UTF-8 文件名与子目录）、
+// 跳过 "."/".."、不存在路径与 null/非法句柄边界。
+import "core";
+import "sys";
+import "stdio";
+
+unsafe function touch_file(path: String): i32 {
+    let oh: Result(i64, sys::SysError) = sys::open_file(path, sys::SysOpenMode::WRITE_CREATE);
+    let fd: i64 = match oh {
+        Ok(h) => h,
+        Err(e) => -1
+    };
+    if (fd < 0) { return 1; }
+    let d: char[1];
+    d[0] = cast(byte, 120); // 'x'
+    let _ = sys::write_file(fd, address(d[0]), 1);
+    let _ = sys::close_file(fd);
+    return 0;
+}
+
+unsafe function cstr_from_string(s: String, out: pointer(byte), cap: i32): i32 {
+    let n: i32 = str_len(s);
+    if (n < 0 || n + 1 > cap) { return 0; }
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(out + i) = cast(byte, str_byte_at(s, i));
+        i = i + 1;
+    }
+    dereference(out + n) = cast(byte, 0);
+    return 1;
+}
+
+unsafe function main(): int {
+    let base: String = "@WORKDIR@/enum_test";
+    let f1: String = "@WORKDIR@/enum_test/a.txt";
+    let f2: String = "@WORKDIR@/enum_test/你好.txt";
+    let sub: String = "@WORKDIR@/enum_test/sub";
+    let missing: String = "@WORKDIR@/enum_test_missing";
+
+    println(to_number(sys::dir_create(base)));
+    println(touch_file(f1));
+    println(touch_file(f2));
+    println(to_number(sys::dir_create(sub)));
+
+    let pbuf: char[512];
+    let _ = cstr_from_string(base, address(pbuf[0]), 512);
+    let dh: i64 = sys::dir_open_cstr(address(pbuf[0]));
+    if (dh > 0) { println(1); } else { println(0); }
+
+    let total: i32 = 0;
+    let files: i32 = 0;
+    let dirs: i32 = 0;
+    let nbuf: char[512];
+    let kind: i32 = 0;
+    while (sys::dir_next_cstr(dh, address(nbuf[0]), 512, address(kind)) > 0) {
+        total = total + 1;
+        if (kind == 1) { files = files + 1; }
+        if (kind == 2) { dirs = dirs + 1; }
+    }
+    println(total);
+    println(files);
+    println(dirs);
+    println(sys::dir_close(dh));
+
+    // 不存在路径 -> NOT_FOUND (-2)
+    let mbuf: char[512];
+    let _ = cstr_from_string(missing, address(mbuf[0]), 512);
+    println(sys::dir_open_cstr(address(mbuf[0])));
+
+    // null 与非法句柄边界 -> INVALID_ARGUMENT (-6)
+    println(sys::dir_open_cstr(null));
+    println(sys::dir_next_cstr(0, address(nbuf[0]), 512, address(kind)));
+    println(sys::dir_close(0));
+
+    // 清理
+    println(to_number(sys::path_remove(f1)));
+    println(to_number(sys::path_remove(f2)));
+    println(to_number(sys::dir_remove(sub)));
+    println(to_number(sys::dir_remove(base)));
+    return 0;
+}

@@ -9,9 +9,6 @@ use compiler::pkg_verify;
 extern function malloc(size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
 extern function CopyFileA(lpExistingFileName: pointer(byte), lpNewFileName: pointer(byte), bFailIfExists: i32): i32;
-extern function FindFirstFileA(lpFileName: pointer(byte), lpFindFileData: pointer(byte)): usize;
-extern function FindNextFileA(hFindFile: usize, lpFindFileData: pointer(byte)): i32;
-extern function FindClose(hFindFile: usize): i32;
 extern function CreatePipe(hReadPipe: pointer(usize), hWritePipe: pointer(usize), lpPipeAttributes: pointer(byte), nSize: u32): i32;
 extern function SetHandleInformation(hObject: usize, dwMask: u32, dwFlags: u32): i32;
 extern function CreateProcessA(lpApplicationName: pointer(byte), lpCommandLine: pointer(byte), lpProcessAttributes: pointer(byte), lpThreadAttributes: pointer(byte), bInheritHandles: i32, dwCreationFlags: u32, lpEnvironment: pointer(byte), lpCurrentDirectory: pointer(byte), lpStartupInfo: pointer(byte), lpProcessInformation: pointer(byte)): i32;
@@ -171,24 +168,20 @@ unsafe function pf_mkdir_p(path: pointer(byte)): i32 {
 }
 
 unsafe function pf_copy_tree(src_dir: pointer(byte), dst_dir: pointer(byte)): i32 {
-    let pat: char[2048];
-    let p: i32 = pf_copy_cstr(address(pat[0]), 0, 2048, src_dir);
-    let _ = pf_copy_lit(address(pat[0]), p, 2048, "\\*");
-
-    let fd: u8[320];
-    let h: usize = FindFirstFileA(address(pat[0]), address(fd[0]));
-    if (h == cast(usize, -1)) { return 0; }
+    let dh: i64 = sys::dir_open_cstr(src_dir);
+    if (dh <= 0) { return 0; }
 
     let ok: i32 = 1;
-    while (1) {
-        let attr: u32 = dereference(cast(pointer(u32), address(fd[0])));
-        let name: pointer(byte) = address(fd[0]) + 44;
+    let name_buf: char[512];
+    let kind: i32 = 0;
+    while (sys::dir_next_cstr(dh, address(name_buf[0]), 512, address(kind)) > 0) {
+        let name: pointer(byte) = address(name_buf[0]);
         if (cast(i32, dereference(name)) != 46) {
             let src_p: char[2048];
             let dst_p: char[2048];
             let _ = pf_join_path(address(src_p[0]), 2048, src_dir, name);
             let _ = pf_join_path(address(dst_p[0]), 2048, dst_dir, name);
-            if ((attr & cast(u32, 0x10)) != cast(u32, 0)) {
+            if (kind == 2) {
                 if (sys::dir_create_cstr(address(dst_p[0])) < 0 || pf_copy_tree(address(src_p[0]), address(dst_p[0])) == 0) {
                     ok = 0;
                     break;
@@ -200,38 +193,30 @@ unsafe function pf_copy_tree(src_dir: pointer(byte), dst_dir: pointer(byte)): i3
                 }
             }
         }
-        if (FindNextFileA(h, address(fd[0])) == 0) { break; }
     }
-    let _ = FindClose(h);
+    let _ = sys::dir_close(dh);
     return ok;
 }
 
 unsafe function pf_remove_tree(path: pointer(byte)): void {
-    let pat: char[2048];
-    let p: i32 = pf_copy_cstr(address(pat[0]), 0, 2048, path);
-    let _ = pf_copy_lit(address(pat[0]), p, 2048, "\\*");
-
-    let fd: u8[320];
-    let h: usize = FindFirstFileA(address(pat[0]), address(fd[0]));
-    if (h == cast(usize, -1)) {
+    let dh: i64 = sys::dir_open_cstr(path);
+    if (dh <= 0) {
         let _ = sys::dir_remove_cstr(path);
         return;
     }
-    while (1) {
-        let attr: u32 = dereference(cast(pointer(u32), address(fd[0])));
-        let name: pointer(byte) = address(fd[0]) + 44;
-        if (pkg_meta::pm_streq_lit(name, ".") == 0 && pkg_meta::pm_streq_lit(name, "..") == 0) {
-            let full: char[2048];
-            let _ = pf_join_path(address(full[0]), 2048, path, name);
-            if ((attr & cast(u32, 0x10)) != cast(u32, 0)) {
-                pf_remove_tree(address(full[0]));
-            } else {
-                let _ = sys::path_remove_cstr(address(full[0]));
-            }
+    let name_buf: char[512];
+    let kind: i32 = 0;
+    while (sys::dir_next_cstr(dh, address(name_buf[0]), 512, address(kind)) > 0) {
+        let name: pointer(byte) = address(name_buf[0]);
+        let full: char[2048];
+        let _ = pf_join_path(address(full[0]), 2048, path, name);
+        if (kind == 2) {
+            pf_remove_tree(address(full[0]));
+        } else {
+            let _ = sys::path_remove_cstr(address(full[0]));
         }
-        if (FindNextFileA(h, address(fd[0])) == 0) { break; }
     }
-    let _ = FindClose(h);
+    let _ = sys::dir_close(dh);
     let _ = sys::dir_remove_cstr(path);
 }
 

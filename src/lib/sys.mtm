@@ -79,6 +79,9 @@ function __sys_terminate(proc: i64): i64;
 function __sys_close_process(proc: i64): i64;
 function __sys_process_id(): i64;
 function __sys_path_kind(path: pointer(byte)): i64;
+function __sys_dir_open(path: pointer(byte)): i64;
+function __sys_dir_next(handle: i64, name_buf: pointer(byte), name_cap: i32, out_kind: pointer(i32)): i64;
+function __sys_dir_close(handle: i64): i64;
 
 function __err_from_raw(raw: i64): SysError {
     let code: i64 = -raw - 1;
@@ -286,6 +289,26 @@ export unsafe function path_rename_cstr(from: pointer(byte), to: pointer(byte)):
 export unsafe function env_set_cstr(name: pointer(byte), value: pointer(byte)): i64 {
     if (name == null || value == null) { return -6; }
     return __sys_env_set(name, value);
+}
+
+// 目录枚举（跳过 "." 与 ".."）：
+//   dir_open_cstr(path) -> >= 0 句柄；< 0 为 -(1 + SysError)
+//   dir_next_cstr(h, buf, cap, out_kind) -> 1 条目、0 EOF、< 0 错误；
+//     out_kind: 0=UNKNOWN, 1=FILE, 2=DIR, 3=SYMLINK
+//   dir_close(h) -> >= 0 成功；< 0 错误
+export unsafe function dir_open_cstr(path: pointer(byte)): i64 {
+    if (path == null) { return -6; }
+    return __sys_dir_open(path);
+}
+
+export unsafe function dir_next_cstr(handle: i64, name_buf: pointer(byte), name_cap: i32, out_kind: pointer(i32)): i64 {
+    if (handle <= 0 || name_buf == null || name_cap <= 0 || out_kind == null) { return -6; }
+    return __sys_dir_next(handle, name_buf, name_cap, out_kind);
+}
+
+export function dir_close(handle: i64): i64 {
+    if (handle <= 0) { return -6; }
+    return __sys_dir_close(handle);
 }
 
 // 删除文件。
