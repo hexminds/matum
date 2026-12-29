@@ -27,6 +27,8 @@ CLI_CASES = [
     {"Name": "depverify/git_ok", "Args": ["--manifest", "tests/depverify/git_ok.toml", "--verify-lock", "tests/depverify/git_ok.lock"], "ExpectOutput": "dep=git source=git:https://example.com/a.git version=-\nverified=1"},
     {"Name": "depverify/range_ok", "SkipCompiler": "l2_stage3", "Args": ["--manifest", "tests/depverify/range_ok.toml", "--verify-lock", "tests/depverify/range_ok.lock"], "ExpectOutput": "dep=json source=registry:acme.json version=1.2.3\nverified=1"},
     {"Name": "depverify/requires_manifest", "Args": ["--verify-lock", "tests/depverify/ok.lock"], "ExpectError": "error: --verify-lock requires --manifest <file>"},
+    {"Name": "depverify/sl08_lock_same_tuple_ok", "SkipCompiler": "l2_stage3", "Args": ["--manifest", "tests/depverify/sl08_lock_same_tuple.toml", "--verify-lock", "tests/depverify/sl08_lock_same_tuple.lock"], "ExpectOutput": "dep=pre source=registry:acme.prerange version=1.2.3-beta.1\nverified=1"},
+    {"Name": "depverify/sl08_lock_other_tuple_rejected", "SkipCompiler": "l2_stage3", "Args": ["--manifest", "tests/depverify/sl08_lock_other_tuple.toml", "--verify-lock", "tests/depverify/sl08_lock_other_tuple.lock"], "ExpectError": "tests/depverify/sl08_lock_other_tuple.toml:5: error: locked version '1.9.0-beta.1' for 'acme.prerange' does not satisfy constraint '>=1.2.3-alpha.1<2.0.0'"},
 ]
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 ---
 title: Matum 下一阶段开发计划（AI 接手执行手册）
 doc_id: NEXT_PHASE_PLAN
-version: 0.17
+version: 0.18
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
@@ -120,7 +120,7 @@ flowchart TD
 | **NP-05** | `panic` 与 `#[panic_handler]`（B1 收口）—— **已完成（2026-12-27，TC-0172；实测数字见 `plan/status.md`）** | **L2**（[ADR-0051](../adr/0051-panic-and-panic-handler.md) 已 `Accepted`，2026-12-26 用户批准） | 落地 ADR-0051：`panic(msg: String)` 编译器内建与 `#[panic_handler] unsafe function <name>(msg: String): void` 契约（全程序至多一个）；hosted 默认向 stderr 打印 `panic: <msg>` 并以退出码 101 终止，用户处理器优先；freestanding 下用到 `panic` 时必须有且仅有一个处理器（缺失或重复报编译期诊断）；8086-rom 显式拒绝；C11 与 L2 双前端同步。 | `tests/panic/` 覆盖 hosted 默认行为、用户处理器优先、跨模块处理器、属性与签名负例、freestanding 缺处理器与终止序列、8086-rom 拒绝（双前端）；L2 固定点一致，`python tools/verify.py --bootstrap` 全绿。遗留的 `BUG-070`（manifest 多单元包跨单元处理器可见性）已由 `TC-0173` 修复。 |
 | **NP-06** | ABI 与节区控制：`#[section]`、`#[export_name]`、`extern "<abi>"`（B2）—— **已完成（2026-12-27）：S1 TC-0177、S2 TC-0178（C11）、S3 TC-0179（L2 同步）；实测数字见 `plan/status.md`** | **L2/L3**（[ADR-0053](../adr/0053-abi-boundary-and-section-control.md) 已 `Accepted`，2026-12-27 用户批准；决策 11 登记 L2 默认 ABI=Win64 偏差） | S1（TC-0177 已落地双前端）：`#[section("NAME")]` 与 `#[export_name("SYM")]` 及全部语义校验与 8086-rom 拒绝；S2（TC-0178 已落地 C11）：`extern "C"` / `"win64"` / `"sysv64"` / `"efiapi"` 声明/定义、`BackendAbi` 方言与调用约定两维拆分、跨 ABI 直接调用与寄存器保护、非默认 ABI 取址拒绝、冲突 ABI 与 8086 拒绝；S3（TC-0179 已落地 L2 同步）：L2 语法/语义/双 ABI 代码生成/取址拒绝，放开 S2 用例的 L2 跳过；L2 Linux 原生 SysV 默认（含运行时）另立切片。 | `tests/abi/` 双前端 **43/43**（S1 24/24 保持；S3 后 C11 与 L2 均 43/43，`python tools/verify.py --bootstrap` 全绿；Linux/GCC 互操作夹具写入并在 Windows 宿主跳过登记未验证面）；L2 全量 **605/605**、L2 12 模块固定点一致；L2 默认 ABI=Win64 偏差登记于 ADR-0053 决策 11。 |
 | **NP-07** | `--target=uefi` 目标落地（C3） | **L2/L3**（[ADR-0031](../adr/0031-uefi-target.md) 已 `Accepted`，依赖 `NP-06` 的 `efiapi` 或先对齐 Microsoft x64 约定） | 实现 `--target=uefi` 编译与链接流水线：采用 Microsoft x64 ABI、无宿主 CRT/kernel32、入口 `EfiMain(handle, system_table)`、经 `tatum` + 链接器产出 PE32+ `.efi`（Subsystem = EFI_APPLICATION）；若 `tatum-link` 缺 UEFI 子系统标志则先发跨仓交接单到 `tatum/.ai/inbox/`。 | 新增 `tests/uefi/`：校验产出 `.efi` 的 PE32+ 头（Machine=AMD64、Subsystem=10、入口符号、无 kernel32 导入）与非法的宿主库导入拒绝；`.\verify.ps1` 全绿。 |
-| **NP-08** | `SL-08`：SemVer 预发布匹配作用域对齐 npm/cargo（可并行） | **L2**（须先修订 [ADR-0042](../adr/0042-version-solving-semver-range.md) 并获用户批准） | 按 [semver-lock-improvement-plan.md](./semver-lock-improvement-plan.md) §3 精确规则修改 `src/semver.c` 的 `semver_range_matches`：预发布候选仅在同分句存在同 `(M, m, p)` 预发布比较符时匹配；同步更新文档与测试。 | `>=1.2.3-alpha.1,<2.0.0` 匹配 `1.2.3-alpha.2`/`1.2.3-beta.1`/`1.2.3`，拒绝 `1.2.4-alpha.1`/`1.9.0-beta.1`；多 `||` 分句按分句独立判定；`.\verify.ps1` 全绿。 |
+| **NP-08** | `SL-08`：SemVer 预发布匹配作用域对齐 npm/cargo（可并行）—— **已完成（2026-12-29，TC-0235；ADR-0042 0.4 D2.1，`resolve`/`depspec`/`depverify` 107/107）** | **L2**（须先修订 [ADR-0042](../adr/0042-version-solving-semver-range.md) 并获用户批准） | 按 [semver-lock-improvement-plan.md](./semver-lock-improvement-plan.md) §3 精确规则修改 `src/semver.c` 的 `semver_range_matches`：预发布候选仅在同分句存在同 `(M, m, p)` 预发布比较符时匹配；同步更新文档与测试。 | `>=1.2.3-alpha.1,<2.0.0` 匹配 `1.2.3-alpha.2`/`1.2.3-beta.1`/`1.2.3`，拒绝 `1.2.4-alpha.1`/`1.9.0-beta.1`；多 `||` 分句按分句独立判定；`.\verify.ps1` 全绿。 |
 
 ---
 

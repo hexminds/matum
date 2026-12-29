@@ -18,11 +18,11 @@ typedef struct {
 /* 比较符运算符（`^`/`~` 在解析期展开为下列之一，不进入比较阶段）。 */
 typedef enum {
     SEMOP_INVALID = 0,
-    SEMOP_EQ,   /* =  */
-    SEMOP_GT,   /* >  */
-    SEMOP_GTE,  /* >= */
-    SEMOP_LT,   /* <  */
-    SEMOP_LTE   /* <= */
+    SEMOP_EQ,  /* =  */
+    SEMOP_GT,  /* >  */
+    SEMOP_GTE, /* >= */
+    SEMOP_LT,  /* <  */
+    SEMOP_LTE  /* <= */
 } SemOp;
 
 typedef struct {
@@ -63,8 +63,9 @@ void semver_range_free(SemRange *r);
  * 这些输入一律返回 0，不静默放宽或补零。 */
 int semver_range_parse(const char *text, SemRange *out, char *detail, size_t detail_cap);
 
-/* 判定版本是否落入范围：分句间取并、分句内取交。
- * 预发布候选只在约束中存在带预发布标识的比较符时才能匹配（ADR-0042 理由）。 */
+/* 判定版本是否落入范围：分句间取并、分句内取交，各 `||` 分句独立判定。
+ * 预发布候选 M.m.p-pre 仅在命中的同一分句内存在至少一个带预发布标识且
+ * 同 (M, m, p) 元组的比较符时才可匹配（ADR-0042 D2.1 / SL-08）。 */
 int semver_range_matches(const SemRange *r, const SemVer *v);
 
 /* 供 depverify 判断锁中精确版本是否满足清单约束（TC-0137 用）。 */

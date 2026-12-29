@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 235 张：Confirmed 24、Done 187、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 235 张：Confirmed 23、Done 188、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
-### Confirmed（24）
+### Confirmed（23）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -33,9 +33,8 @@
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
-| TC-0235 | SL-08 SemVer 预发布匹配作用域对齐 npm/cargo（NP-08，ADR-0042 修订 + src/semver.c） | L2 | 2026-12-29T21:00:00+08:00 | [TC-0235-sl08-prerelease-match-scope.md](TC-0235-sl08-prerelease-match-scope.md) |
 
-### Done（187）
+### Done（188）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -226,6 +225,7 @@
 | TC-0230 | 清理剩余 Open 缺陷 BUG-107 / BUG-108（双前端无参结构体类型别名与 #[align] 诊断列号对齐） | L2 | 2026-12-29T18:05:00+08:00 | [TC-0230-fix-bug107-bug108.md](TC-0230-fix-bug107-bug108.md) |
 | TC-0231 | 修复 macOS 宿主 std.sys Darwin 后端真实缺陷（struct stat/dirent 布局与旧面创建语义） | L2 | 2026-12-29T18:35:00+08:00 | [TC-0231-darwin-std-sys-host-fix.md](TC-0231-darwin-std-sys-host-fix.md) |
 | TC-0232 | 清理 Open 缺陷 BUG-097 / BUG-087 / BUG-088（文档站点死循环、C11 INT_MIN 打印、L2 cast 目标诊断） | L2 | 2026-12-29T18:58:00+08:00 | [TC-0232-fix-bug097-bug087-bug088.md](TC-0232-fix-bug097-bug087-bug088.md) |
+| TC-0235 | SL-08 SemVer 预发布匹配作用域对齐 npm/cargo（NP-08，ADR-0042 修订 + src/semver.c） | L2 | 2026-12-29T21:00:00+08:00 | [TC-0235-sl08-prerelease-match-scope.md](TC-0235-sl08-prerelease-match-scope.md) |
 
 ### Completed（2）
 

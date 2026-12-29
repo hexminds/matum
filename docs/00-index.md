@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.65
+version: 0.66
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
@@ -91,7 +91,7 @@ source_of_truth: true
 | [ADR-0039](./adr/0039-result-s3-question-mark.md) | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO）（Accepted，TC-0128 已落地：C11 + L2） |
 | [ADR-0040](./adr/0040-linux-x64-freestanding.md) | Linux C11 前端支持 x64-freestanding ELF64 目标（Accepted，TC-0129 已完成 SysV AMD64 定向验证） |
 | [ADR-0041](./adr/0041-linux-tatum-native-bootstrap.md) | Linux L1/L2 自举采用 Tatum 原生语法（Accepted，TC-0130） |
-| [ADR-0042](./adr/0042-version-solving-semver-range.md) | 依赖版本求解与 SemVer 范围语义（Accepted，2026-12-24 批准；实现已落地 TC-0136/0137） |
+| [ADR-0042](./adr/0042-version-solving-semver-range.md) | 依赖版本求解与 SemVer 范围语义（Accepted，2026-12-24 批准；0.4 修订 D2.1 预发布作用域；实现已落地 TC-0136/0137/0235） |
 | [ADR-0043](./adr/0043-dependency-tree-recursion.md) | 依赖树递归（传递依赖闭包与逐层贪心求解）（Accepted，2026-12-24 批准；实现待开卡 TC-0138/0139） |
 | [ADR-0044](./adr/0044-atalanta-static-user-code.md) | Atalanta 静态用户程序代码生成（Accepted） |
 | [ADR-0045](./adr/0045-lock-writing-and-locked-frozen.md) | 锁文件写入与 `--locked` / `--frozen`（锁落盘与只读构建开关）（Accepted） |

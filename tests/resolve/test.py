@@ -389,7 +389,52 @@ CLI_CASES = [{'Args': ['--manifest',
                   'source=registry:acme.json '
                   'checksum=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n'
                   'resolved=1',
-  'Name': 'resolve/bug046_long_lock_version'}]
+  'Name': 'resolve/bug046_long_lock_version'},
+ {'Args': ['--manifest',
+           'tests/resolve/sl08_scope_same_tuple_winner.toml',
+           '--resolve',
+           '--registry',
+           'tests/resolve/registry'],
+  'ExpectOutput': 'resolved=json id=acme.prerange version=1.2.3 source=registry:acme.prerange '
+                  'checksum=sha256:ff9fd363a784c3e84323bba9ecc5dea043527f998e44fa378f09ad651429f514\n'
+                  'resolved=1',
+  'Name': 'resolve/sl08_scope_same_tuple_winner'},
+ {'Args': ['--manifest',
+           'tests/resolve/sl08_scope_same_tuple_prerelease.toml',
+           '--resolve',
+           '--registry',
+           'tests/resolve/registry'],
+  'ExpectOutput': 'resolved=json id=acme.prerange version=1.2.3-beta.1 source=registry:acme.prerange '
+                  'checksum=sha256:301c51fbedebb57b13e1e6fb1d0304f16cd2556792f8e5dece8723f8b3e295f8\n'
+                  'resolved=1',
+  'Name': 'resolve/sl08_scope_same_tuple_prerelease'},
+ {'Args': ['--manifest',
+           'tests/resolve/sl08_scope_other_tuple_no_candidate.toml',
+           '--resolve',
+           '--registry',
+           'tests/resolve/registry'],
+  'ExpectError': 'tests/resolve/sl08_scope_other_tuple_no_candidate.toml:5: error: '
+                 "no candidate version for 'acme.prerange' satisfies '>=1.2.5-alpha.1<2.0.0'; "
+                 'candidates: [1.2.3, 1.2.3-alpha.1, 1.2.3-alpha.2, 1.2.3-beta.1, 1.2.4-alpha.1, 1.9.0-beta.1]',
+  'Name': 'resolve/sl08_scope_other_tuple_no_candidate'},
+ {'Args': ['--manifest',
+           'tests/resolve/sl08_scope_union_clause.toml',
+           '--resolve',
+           '--registry',
+           'tests/resolve/registry'],
+  'ExpectOutput': 'resolved=json id=acme.prerange version=1.9.0-beta.1 source=registry:acme.prerange '
+                  'checksum=sha256:1a787c026f9d2a1eb322c0531e3986a9eb33d403a3a39ae24d9990eb90ee5c99\n'
+                  'resolved=1',
+  'Name': 'resolve/sl08_scope_union_clause'},
+ {'Args': ['--manifest',
+           'tests/resolve/sl08_scope_caret_prerelease.toml',
+           '--resolve',
+           '--registry',
+           'tests/resolve/registry'],
+  'ExpectOutput': 'resolved=json id=acme.prerange version=1.2.3 source=registry:acme.prerange '
+                  'checksum=sha256:ff9fd363a784c3e84323bba9ecc5dea043527f998e44fa378f09ad651429f514\n'
+                  'resolved=1',
+  'Name': 'resolve/sl08_scope_caret_prerelease'}]
 
 if __name__ == "__main__":
     comp = tr.resolve_compiler()

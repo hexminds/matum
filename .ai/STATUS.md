@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 235 (Confirmed 24, Done 187, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 174 (latest: [SESSION-20261229-24](sessions/SESSION-20261229-24.md))
+- **Task cards**: 235 (Confirmed 23, Done 188, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 175 (latest: [SESSION-20261229-25](sessions/SESSION-20261229-25.md))
 - **ADRs**: 56
 - **Open bugs**: 0 (none)
 
@@ -14,7 +14,6 @@
 
 | Card | Status | Level | Title |
 | --- | --- | --- | --- |
-| [TC-0235](task-cards/TC-0235-sl08-prerelease-match-scope.md) | Confirmed | L2 | SL-08 SemVer 预发布匹配作用域对齐 npm/cargo（NP-08，ADR-0042 修订 + src/semver.c） |
 | [TC-0234](task-cards/TC-0234-fix-bug093-bug099.md) | Confirmed | L2 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） |
 | [TC-0233](task-cards/TC-0233-fix-bug106-bug102.md) | Confirmed | L2 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） |
 | [TC-0181](task-cards/TC-0181-c4-local-escape-analysis.md) | Confirmed | L2 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） |
@@ -24,12 +23,13 @@
 | [TC-0128](task-cards/TC-0128-result-s3-question-mark.md) | Confirmed | L3 | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO） |
 | [TC-0125](task-cards/TC-0125-allocator-trait-v1-slice3-alloc-layer.md) | Confirmed | L2 | allocator trait v1 第三刀：alloc 层标准库模块与显式分配器容器（VecCore） |
 | [TC-0122](task-cards/TC-0122-allocator-trait-v1-slice2.md) | Confirmed | L2 | allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现 |
+| [TC-0121](task-cards/TC-0121-l2-fp-diag-and-dump-compat.md) | Confirmed | L2 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） |
 
 ## Recent 5 Task Cards
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
-| [TC-0235](task-cards/TC-0235-sl08-prerelease-match-scope.md) | Confirmed | L2 | 2026-12-29T21:00:00+08:00 | SL-08 SemVer 预发布匹配作用域对齐 npm/cargo（NP-08，ADR-0042 修订 + src/semver.c） |
+| [TC-0235](task-cards/TC-0235-sl08-prerelease-match-scope.md) | Done | L2 | 2026-12-29T21:00:00+08:00 | SL-08 SemVer 预发布匹配作用域对齐 npm/cargo（NP-08，ADR-0042 修订 + src/semver.c） |
 | [TC-0234](task-cards/TC-0234-fix-bug093-bug099.md) | Confirmed | L2 | 2026-12-29T20:30:00+08:00 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） |
 | [TC-0233](task-cards/TC-0233-fix-bug106-bug102.md) | Confirmed | L2 | 2026-12-29T19:45:00+08:00 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） |
 | [TC-0232](task-cards/TC-0232-fix-bug097-bug087-bug088.md) | Done | L2 | 2026-12-29T18:58:00+08:00 | 清理 Open 缺陷 BUG-097 / BUG-087 / BUG-088（文档站点死循环、C11 INT_MIN 打印、L2 cast 目标诊断） |
@@ -39,8 +39,8 @@
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-29 | [SESSION-20261229-25](sessions/SESSION-20261229-25.md) | 会话交接：TC-0235（SL-08 / NP-08）实现与收口（silverfox macOS 11） |
 | 2026-12-29 | [SESSION-20261229-24](sessions/SESSION-20261229-24.md) | 会话交接：TC-0235（NP-08 / SL-08）ADR-0042 0.4 修订获批并提交，实现待做 |
 | 2026-12-29 | [SESSION-20261229-23](sessions/SESSION-20261229-23.md) | 会话交接：TC-0234（第三批 Open 缺陷 BUG-093 / BUG-099 清理，Open 清零） |
 | 2026-12-29 | [SESSION-20261229-22](sessions/SESSION-20261229-22.md) | 会话交接：TC-0233（第二批 Open 缺陷 BUG-106 / BUG-102 清理） |
 | 2026-12-29 | [SESSION-20261229-21](sessions/SESSION-20261229-21.md) | 会话交接：TC-0232（清理 Open 缺陷 BUG-097 / BUG-087 / BUG-088 第一批） |
-| 2026-12-29 | [SESSION-20261229-20](sessions/SESSION-20261229-20.md) | 会话交接：TC-0231（macOS 宿主 std.sys / 旧面 / L2 git 缺失与 cfg 基线全绿） |

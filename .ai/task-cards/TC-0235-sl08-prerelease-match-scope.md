@@ -2,7 +2,7 @@
 task_id: TC-0235
 title: SL-08 SemVer 预发布匹配作用域对齐 npm/cargo（NP-08，ADR-0042 修订 + src/semver.c）
 level: L2
-status: Confirmed
+status: Done
 created: 2026-12-29T21:00:00+08:00
 owner: funnyddq
 related: NP-08, SL-08, FR-29, T-16, ADR-0042, TC-0136, TC-0137, TC-0142, TC-0143, TC-0144
@@ -158,4 +158,6 @@ L2（按 `next-phase-plan.md` NP-08 定级）：改动限于 C11 编译驱动层
 
 ## 11. 实际改动 / 偏离项（完成后填写）
 
-（待实现完成后填写：改动文件清单、红/绿证据、版本升级清单、提示音、未验证面与任何偏离项。）
+- 改动：`src/semver.c`（`semver_same_tuple` + `semver_range_matches`）、`src/semver.h` 注释、`acme.prerange` 夹具、`sl08_*` 清单/锁及 `resolve`/`depverify` 7 用例；5 份受控文档已升版。
+- 验证（silverfox）：红 `59/63`（R1/R3/R5/D2 失败）→ 绿 `107/107` → `verify.py --force` **870/870 PASS**（`VERIFY OK`）。
+- 备注：Windows/Linux 未实机跑（纯 C 驱动）；L2 不参与；仅改远程工作区，未 commit/push。

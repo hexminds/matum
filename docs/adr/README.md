@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.51
+version: 0.52
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-29
@@ -88,7 +88,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0039 | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO） | Accepted（2026-12-23 批准，L3；TC-0128 已落地：C11 + L2，固定点 12 模块一致） | 语言 / 类型系统 / irgen / 双前端 |
 | ADR-0040 | Linux C11 前端支持 x64-freestanding ELF64 目标 | Accepted（2026-12-23 用户批准；TC-0129 完成目标实现与 SysV ABI 定向验证，extern struct 返回限制见 ADR 正文） | C11 backend / Linux platform / 目标 ABI |
 | ADR-0041 | Linux L1/L2 自举采用 Tatum 原生语法 | Accepted（2026-12-23 用户决定；TC-0130） | Linux bootstrap / L1 / L2 |
-| ADR-0042 | 依赖版本求解与 SemVer 范围语义（锁优先 → 约束求交 → 就高不就低） | Accepted（2026-12-24 用户批准；实现已落地 TC-0136/0137） | 包管理 / 可复现性 / 诊断 |
+| ADR-0042 | 依赖版本求解与 SemVer 范围语义（锁优先 → 约束求交 → 就高不就低；0.4 D2.1 预发布作用域） | Accepted（2026-12-24 批准，2026-12-29 0.4 修订；实现已落地 TC-0136/0137/0235） | 包管理 / 可复现性 / 诊断 |
 | ADR-0043 | 依赖树递归（传递依赖闭包与逐层贪心求解） | Accepted（2026-12-24 用户批准；实现待开卡 TC-0138/0139） | 包管理 / 可复现性 / 诊断 |
 | ADR-0044 | Atalanta 静态用户程序代码生成 | Accepted（2026-12-25 用户批准） | 后端 / ABI / 工具链 |
 | ADR-0045 | 锁文件写入与 `--locked` / `--frozen`（锁落盘与只读构建开关） | Accepted（2026-12-25 用户批准，L3；实现已落地 TC-0141） | 包管理 / 锁文件 / CLI / 可复现性 |
