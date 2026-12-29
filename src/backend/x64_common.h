@@ -3,6 +3,8 @@
 
 #include "../ast.h"
 #include "../codebuf.h"
+#include "../ir/ssa.h"
+#include "backend.h"
 
 /*
  * x86-64 目标共享助手：类型尺寸/分类谓词与窄类型加载指令片段。
@@ -26,5 +28,38 @@ void emit_load_narrow_typed(CodeBuf *cb, VarType type, const char *addr);
 
 /* 结构体内存拷贝：rax = 源地址, r11 = 目标地址；破坏 r10、rax、r11 */
 void emit_struct_copy_regs(CodeBuf *cb, int sz);
+
+/* ---- NP-11 S3b / TC-0246：x86-64 ABI 感知的 SSA 物理寄存器映射与溢出槽布局 ---- */
+typedef struct {
+    int value_id;
+    const char *name;
+    int is_float;
+    int start;
+    int end;
+    int crosses_call;
+    int abstract_reg;  /* S3a 抽象槽位；-1 表示 S3a 已溢出 */
+    const char *phys;  /* 物理寄存器名（如 "r12" / "r8" / "xmm6"）；NULL 表示溢出到栈 */
+    int is_callee;     /* 1 = 落在 callee-saved 集合 */
+    int spill_rbp_off; /* > 0 时表示 [rbp - spill_rbp_off] */
+    int demoted_spill; /* 1 = S3a 在寄存器中，但因 ABI 池/callee-saved 限制降级到栈 */
+} X64SsaRegBinding;
+
+typedef struct {
+    const char *func_name;
+    const char *abi_name; /* "win64" 或 "sysv" */
+    X64SsaRegBinding *bindings;
+    int binding_count;
+    const char **save_gp;
+    int save_gp_count;
+    const char **save_xmm;
+    int save_xmm_count;
+    int spill_slot_count;
+    int spill_frame_bytes; /* 按 16 字节向上对齐 */
+    int demoted_count;
+} X64SsaRegAllocMap;
+
+X64SsaRegAllocMap *x64_ssa_map_regalloc(const SsaRegAllocPlan *plan, const BackendAbi *abi);
+void x64_ssa_free_regalloc_map(X64SsaRegAllocMap *map);
+void x64_ssa_print_regalloc_map(const SsaProgram *p, const BackendAbi *abi);
 
 #endif /* X64_COMMON_H */

@@ -53,6 +53,16 @@ typedef struct {
     int call_max_xmm;
     int call_shadow_space; /* 被调方影子空间（未使用也要预留） */
     int call_spill_base;   /* 溢出槽相对 rsp 的起始偏移 */
+
+    /* ---- SSA 线性扫描物理寄存器分配池（NP-11 S3b / TC-0246） ---- */
+    const char **alloc_gp_callee;
+    int alloc_gp_callee_count;
+    const char **alloc_gp_caller;
+    int alloc_gp_caller_count;
+    const char **alloc_xmm_callee;
+    int alloc_xmm_callee_count;
+    const char **alloc_xmm_caller;
+    int alloc_xmm_caller_count;
 } BackendAbi;
 
 typedef struct Backend {
