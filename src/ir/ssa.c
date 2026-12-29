@@ -97,6 +97,15 @@ SsaValue ssa_value_float(SsaProgram *p, VarType type, int lit_index, const char 
     return v;
 }
 
+SsaValue ssa_value_global(SsaProgram *p, VarType type, const char *name, int is_array,
+                          int is_string) {
+    SsaValue v = ssa_value_new(p, type, name);
+    v.kind = IRV_GLOBAL;
+    v.is_array = is_array;
+    v.is_string = is_string;
+    return v;
+}
+
 SsaFunc *ssa_program_add_func(SsaProgram *p, const char *name, VarType ret_type) {
     p->funcs = realloc(p->funcs, (size_t)(p->func_count + 1) * sizeof(SsaFunc));
     SsaFunc *f = &p->funcs[p->func_count++];
@@ -325,8 +334,8 @@ void ssa_print_program(const SsaProgram *p) {
                         ssa_print_value(&ins->lhs);
                         printf(", ");
                         ssa_print_value(&ins->rhs);
-                    } else if (ins->op == IR_UNOP || ins->op == IR_CAST || ins->op == IR_LOAD_IND ||
-                               ins->op == IR_LEA) {
+                    } else if (ins->op == IR_UNOP || ins->op == IR_CAST || ins->op == IR_LOAD ||
+                               ins->op == IR_LOAD_IND || ins->op == IR_LEA) {
                         printf(" ");
                         ssa_print_value(&ins->lhs);
                     }
@@ -546,14 +555,20 @@ static int ssa_block_index(const SsaFunc *sf, int id) {
     return -1;
 }
 
-static const IrFunc *ssa_find_meta_func(const IrProgram *meta, const char *name) {
+static const IrFunc *ssa_find_meta_func(const IrProgram *meta, const char *name,
+                                        int sym_overload_index) {
     if (!meta || !name)
         return NULL;
+    const IrFunc *fallback = NULL;
     for (int i = 0; i < meta->func_count; i++) {
-        if (meta->funcs[i].name && strcmp(meta->funcs[i].name, name) == 0)
-            return &meta->funcs[i];
+        if (meta->funcs[i].name && strcmp(meta->funcs[i].name, name) == 0) {
+            if (meta->funcs[i].sym_overload_index == sym_overload_index)
+                return &meta->funcs[i];
+            if (!fallback)
+                fallback = &meta->funcs[i];
+        }
     }
-    return NULL;
+    return fallback;
 }
 
 static int ssa_intrinsic_id_from_name(const char *name) {
@@ -664,7 +679,7 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
 
     for (int fi = 0; fi < p->func_count; fi++) {
         const SsaFunc *sf = &p->funcs[fi];
-        const IrFunc *mf = ssa_find_meta_func(meta, sf->name);
+        const IrFunc *mf = ssa_find_meta_func(meta, sf->name, sf->sym_overload_index);
         IrFunc *irf = ir_new_func(ir);
         irf->name = sf->name ? safe_strdup(sf->name) : safe_strdup("?");
         irf->ret_type = sf->ret_type;
@@ -726,7 +741,8 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
                     in->dst = ssa_val_to_ir(si->result);
                 if (si->op == IR_CALL) {
                     in->sym_name = si->text;
-                    const IrFunc *callee_mf = ssa_find_meta_func(meta, si->text);
+                    const IrFunc *callee_mf =
+                        ssa_find_meta_func(meta, si->text, si->sym_overload_index);
                     if (callee_mf) {
                         in->sym_overload_index = callee_mf->sym_overload_index;
                         in->sym_overloaded = callee_mf->sym_overloaded;
@@ -1793,7 +1809,7 @@ static void ssa_li_use(SsaLiveInterval *by_id, unsigned char *present, int max_i
                        const SsaValue *v, int pos) {
     if (!v || v->id < 0 || v->id >= max_id)
         return;
-    if (v->kind == IRV_IMM || v->kind == IRV_STR || v->kind == IRV_FLOAT)
+    if (v->kind == IRV_IMM || v->kind == IRV_STR || v->kind == IRV_FLOAT || v->kind == IRV_GLOBAL)
         return;
     if (!present[v->id]) {
         ssa_li_def(by_id, present, max_id, v->id, v->name, v->type, pos);

@@ -148,6 +148,8 @@ static int codegen_splice_ssa_funcs(IrProgram *base, IrProgram *ssa_ir) {
             IrFunc *sf = &ssa_ir->funcs[j];
             if (!sf->name || strcmp(bf->name, sf->name) != 0)
                 continue;
+            if (bf->sym_overload_index != sf->sym_overload_index)
+                continue;
             if (!codegen_ssa_func_eligible(bf, sf))
                 break;
             for (int k = 0; k < sf->code_count; k++) {

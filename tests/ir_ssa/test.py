@@ -143,11 +143,15 @@ TEST_CASES = [{'ExpectSsa': ['@main', 'block', 'br', 'jump', 'ret'],
                 'func @branch_and_call from_input=1',
                 'jz L',
                 'jmp L',
-                'call @helper args=2',
+                'call @branch_and_call args=1',
                 'func @main from_input=1'],
   'SsaFlag': '--ssa-lower',
   'Name': 'ir_ssa/test_ssa_lower',
   'File': 'tests/ir_ssa/test_ssa_lower.mtm',
+  'Type': 'ssa_expect'},
+ {'ExpectSsa': ['@main', 'load g_base', 'call @pick', 'ret'],
+  'Name': 'ir_ssa/test_ssa_global_and_overload',
+  'File': 'tests/ir_ssa/test_ssa_global_and_overload.mtm',
   'Type': 'ssa_expect'}]
 
 if __name__ == "__main__":
@@ -160,28 +164,32 @@ if __name__ == "__main__":
         print("[skip] ir_ssa 套件断言 C11 前端 --ssa 转储（自举前端不实现 --ssa，见 05-high-level-design.md §3）")
         tr.emit_suite_result({"Passed": 0, "Failed": 0, "Total": 0, "Results": []})
     res = tr.invoke_test_cases(TEST_CASES, compiler=comp, category='Block-Argument SSA IR')
-    # TC-0249 / NP-11 S4b: end-to-end compile, link, and execute via --ssa-codegen
-    e2e_src = ROOT / "tests" / "ir_ssa" / "test_ssa_codegen.mtm"
-    e2e_name = "ir_ssa/test_ssa_codegen_e2e"
-    e2e_ok = False
-    e2e_err = ""
-    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
-        exe = Path(tmpdir) / ("test_ssa_codegen.exe" if os.name == "nt" else "test_ssa_codegen")
-        c = subprocess.run([comp, "--ssa-codegen", "-o", str(exe), str(e2e_src)],
-                           capture_output=True, text=True)
-        if c.returncode != 0:
-            e2e_err = f"compile rc={c.returncode}: {(c.stderr or c.stdout).strip()[:200]}"
-        else:
-            r = subprocess.run([str(exe)], capture_output=True, text=True)
-            if r.returncode == 42:
-                e2e_ok = True
+    # TC-0249 / NP-11 S4b & TC-0250 / NP-11 S4c: end-to-end compile, link, and execute via --ssa-codegen
+    for e2e_name, e2e_file, expected_rc in [
+        ("ir_ssa/test_ssa_codegen_e2e", "test_ssa_codegen.mtm", 42),
+        ("ir_ssa/test_ssa_global_and_overload_e2e", "test_ssa_global_and_overload.mtm", 42),
+    ]:
+        e2e_src = ROOT / "tests" / "ir_ssa" / e2e_file
+        e2e_ok = False
+        e2e_err = ""
+        with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+            stem = Path(e2e_file).stem
+            exe = Path(tmpdir) / (f"{stem}.exe" if os.name == "nt" else stem)
+            c = subprocess.run([comp, "--ssa-codegen", "-o", str(exe), str(e2e_src)],
+                               capture_output=True, text=True)
+            if c.returncode != 0:
+                e2e_err = f"compile rc={c.returncode}: {(c.stderr or c.stdout).strip()[:200]}"
             else:
-                e2e_err = f"run rc={r.returncode} (expected 42)"
-    res["Total"] = res.get("Total", 0) + 1
-    if e2e_ok:
-        res["Passed"] = res.get("Passed", 0) + 1
-        res.setdefault("Results", []).append({"Name": e2e_name, "Status": "PASS"})
-    else:
-        res["Failed"] = res.get("Failed", 0) + 1
-        res.setdefault("Results", []).append({"Name": e2e_name, "Status": "FAIL", "Detail": e2e_err})
+                r = subprocess.run([str(exe)], capture_output=True, text=True)
+                if r.returncode == expected_rc:
+                    e2e_ok = True
+                else:
+                    e2e_err = f"run rc={r.returncode} (expected {expected_rc})"
+        res["Total"] = res.get("Total", 0) + 1
+        if e2e_ok:
+            res["Passed"] = res.get("Passed", 0) + 1
+            res.setdefault("Results", []).append({"Name": e2e_name, "Status": "PASS"})
+        else:
+            res["Failed"] = res.get("Failed", 0) + 1
+            res.setdefault("Results", []).append({"Name": e2e_name, "Status": "FAIL", "Detail": e2e_err})
     tr.emit_suite_result(res)

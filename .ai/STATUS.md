@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 249 (Confirmed 18, Done 207, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 189 (latest: [SESSION-20261230-09](sessions/SESSION-20261230-09.md))
+- **Task cards**: 250 (Confirmed 18, Done 208, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 190 (latest: [SESSION-20261230-10](sessions/SESSION-20261230-10.md))
 - **ADRs**: 58
-- **Open bugs**: 0 (none)
+- **Open bugs**: 2 (BUG-115, BUG-116)
 
 ## Active Task Cards
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0250](task-cards/TC-0250-np11-s4c-ssa-global-and-overload.md) | Done | L3 | 2026-12-30T02:15:00+08:00 | NP-11 / ADR-0029 S4c：补齐 IRV_GLOBAL 全局变量 SSA 双发射与重载序号传递 |
 | [TC-0249](task-cards/TC-0249-np11-s4b-ssa-codegen-e2e.md) | Done | L3 | 2026-12-30T02:09:00+08:00 | NP-11 / ADR-0029 S4b：受控开关 --ssa-codegen（优化后 SSA 降级接入 x64_emit_program 端到端运行） |
 | [TC-0248](task-cards/TC-0248-np11-s4a-ssa-lower-metadata.md) | Done | L3 | 2026-12-30T02:05:00+08:00 | NP-11 / ADR-0029 S4a：补齐 ssa_lower_to_ir() 程序/函数/调用/标签元数据与 --ssa-lower 观察器 |
 | [TC-0247](task-cards/TC-0247-np11-s3c-ssa-stats-and-frame-helpers.md) | Done | L3 | 2026-12-30T01:58:00+08:00 | NP-11 / ADR-0029 S3c：SSA 优化/寄存器分配前后指令数与栈帧对比（--ssa-stats）及序言/尾声保存助手 |
 | [TC-0246](task-cards/TC-0246-np11-s3b-x64-ssa-regalloc-map.md) | Done | L3 | 2026-12-30T01:46:00+08:00 | NP-11 / ADR-0029 S3b：x86-64 ABI 感知的 SSA 物理寄存器映射层与溢出槽布局 |
-| [TC-0245](task-cards/TC-0245-np11-s3a-ssa-linear-scan-regalloc.md) | Done | L3 | 2026-12-30T01:42:00+08:00 | NP-11 / ADR-0029 S3a：平台无关 SSA 活跃区间计算与线性扫描寄存器分配底座 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-10](sessions/SESSION-20261230-10.md) | NP-11 / ADR-0029 S4c：补齐 IRV_GLOBAL 全局变量 SSA 双发射与重载序号传递 |
 | 2026-12-30 | [SESSION-20261230-09](sessions/SESSION-20261230-09.md) | NP-11 / ADR-0029 S4b：--ssa-codegen 端到端编译运行打通（EXIT=42）与两处 lowering 缺口定位 |
 | 2026-12-30 | [SESSION-20261230-08](sessions/SESSION-20261230-08.md) | NP-11 / ADR-0029 S4a：ssa_lower_to_ir_with_meta() 元数据补全与 --ssa-lower 观察器 |
 | 2026-12-30 | [SESSION-20261230-07](sessions/SESSION-20261230-07.md) | NP-11 / ADR-0029 S3c：--ssa-stats 优化/寄存器分配实测对比与序言/尾声保存恢复助手 |
 | 2026-12-30 | [SESSION-20261230-06](sessions/SESSION-20261230-06.md) | NP-11 / ADR-0029 S3b：x86-64 ABI 感知的 SSA 物理寄存器映射层与溢出槽布局 |
-| 2026-12-30 | [SESSION-20261230-05](sessions/SESSION-20261230-05.md) | NP-11 / ADR-0029 S3a：平台无关 SSA 活跃区间计算与线性扫描寄存器分配底座 |

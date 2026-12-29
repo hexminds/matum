@@ -1728,13 +1728,33 @@
 - **状态**：`Fixed`（2026-12-29，TC-0231：按 legacy ABI 偏移、调用点 `WRITE_CREATE`、`sys_exec_ptr` 回归 `__sys_spawn_shell`、`pf_cmd_first_exe_missing` 入口检查、`tests/cfg/test.py` 增补 Tatum 分支与平台基线；`python3 tools/verify.py --bootstrap` → **VERIFY OK**，C11 858/858、L2 固定点 `146F3F3E…`、L2 682/682）
 - **关联**：`TC-0231`、`TC-0215`、`TC-0229`、`ADR-0055`、`tests/std_sys/test.py`、`tests/cfg/test.py`、`tests/git/test.py`
 
+### BUG-115 Windows 下 `sys_exec/exec_and_io` 调用不存在可执行文件返回 `1` 而非 `-1`
+
+- **发现时间**：2026-12-30T02:17:00+08:00
+- **位置**：`tests/sys_exec/exec_and_io.mtm`、`src/lib/sys.mtm` / `src/lib/sys_win.mtm`
+- **现象**：`python tools/verify.py` 全量回归与单独运行 `python tools/test.py -c sys_exec` 均失败（0/1）；实测 `build/debug/matumc.exe -o build/tmp_sys_exec.exe tests/sys_exec/exec_and_io.mtm` 运行输出中，`sys_exec("non_existent_matum_tool_12345.exe")` 返回 `1` 并向 stderr 打印 `'non_existent_matum_tool_12345.exe' is not recognized as an internal or external command...`，而用例期望 `-1` 且无该行输出。
+- **判定**：**基线既有缺陷**（与 `TC-0250` 的 SSA/IR 改动无关；疑为 `TC-0231` 将 `sys_exec_ptr` 回归 `__sys_spawn_shell` 后 Windows `cmd /c` 行为差异）。
+- **建议修法**：单独开卡核对 `docs/06-low-level-design.md` §8 对 Windows `sys_exec` 的契约口径（直调 `CreateProcessA` 返回 `-1`，还是走 `cmd /c` 并对齐 `exec_and_io.mtm`）。
+- **状态**：`Open`
+- **关联**：`TC-0231`、`TC-0215`、`tests/sys_exec/test.py`
+
+### BUG-116 `python tools/verify.py` 全量并发下 `compiler_pkg/self_compile_fixed_point` 失败（独立 L2 固定点通过）
+
+- **发现时间**：2026-12-30T02:17:00+08:00
+- **位置**：`tests/compiler_pkg/test.py`（`compiler_pkg/self_compile_fixed_point`）
+- **现象**：`python tools/verify.py`（6 路并发，Debug `matumc.exe`）中 `compiler_pkg` 为 **30/31**，仅 `self_compile_fixed_point` 失败（耗时 144.5s）。随后独立运行 `python tools/bootstrap.py --mode l2`（Release `matumc.exe`）**完全通过**，`l2_stage2.exe` 与 `l2_stage3.exe` 的 SHA-256 均为 `42C1AD4F6BED816D8BCF9BB47161B255449EE335964CC0CC7B531BAD624554EB`（12 模块二进制固定点）。
+- **判定**：**待单独定位**（疑为并发负载下 Debug `matumc.exe` 构建阶段超时或临时文件竞争；未在 `TC-0250` 白名单内改动）。
+- **建议修法**：单独运行 `python tools/test.py -c compiler_pkg` 复现并输出 `fp_msg` 详情定位根因。
+- **状态**：`Open`
+- **关联**：`TC-0250`、`tests/compiler_pkg/test.py`
+
 ---
 
 ## 汇总
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
+| `Open` | BUG-115、BUG-116 |
 | `Fixed` | BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

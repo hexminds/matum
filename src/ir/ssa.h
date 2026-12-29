@@ -79,10 +79,11 @@ typedef struct {
     int has_rhs;
     SsaValue *args; /* 实参列表（IR_CALL 的 N 个实参） */
     int arg_count;
-    VarType type;  /* 结果/操作值类型 */
-    long long imm; /* 立即数（IR_ADD_IMM 等） */
-    int flags;     /* IRF_* 与 IRC_* 元数据（浮点/宽/无符号/转换模式） */
-    int line;      /* 源行号（ASM 用；0 = 未知） */
+    VarType type;           /* 结果/操作值类型 */
+    long long imm;          /* 立即数（IR_ADD_IMM 等） */
+    int flags;              /* IRF_* 与 IRC_* 元数据（浮点/宽/无符号/转换模式） */
+    int line;               /* 源行号（ASM 用；0 = 未知） */
+    int sym_overload_index; /* IR_CALL 目标的重载序号（0 = 非重载/首重载） */
 } SsaInstr;
 
 /* 基本块 */
@@ -99,6 +100,8 @@ typedef struct {
 typedef struct {
     const char *name;
     VarType ret_type;
+    int sym_overload_index;
+    int sym_overloaded;
     SsaBlock *blocks;
     int block_count;
 } SsaFunc;
@@ -135,6 +138,10 @@ SsaValue ssa_value_str(SsaProgram *p, int lit_index, const char *name);
 
 /* 分配一个浮点字面量 SSA 值（kind = IRV_FLOAT）。 */
 SsaValue ssa_value_float(SsaProgram *p, VarType type, int lit_index, const char *name);
+
+/* 分配一个全局变量/数组符号 SSA 值（kind = IRV_GLOBAL）。 */
+SsaValue ssa_value_global(SsaProgram *p, VarType type, const char *name, int is_array,
+                          int is_string);
 
 /* 追加一个函数，返回其内部存储指针（f->name 由调用方保证生命周期）。 */
 SsaFunc *ssa_program_add_func(SsaProgram *p, const char *name, VarType ret_type);

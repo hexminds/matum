@@ -2476,6 +2476,10 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name, 
         if (has_result)
             result = ssa_value_new(g_ssa_prog, ret_type, ssa_temp_name(g_ssa_prog));
         ssa_block_add_call(cx->ssa_cur, callee, ret_type, result, has_result, ssa_args, arg_count);
+        if (cx->ssa_cur && cx->ssa_cur->instr_count > 0) {
+            cx->ssa_cur->instrs[cx->ssa_cur->instr_count - 1].sym_overload_index =
+                in->sym_overload_index;
+        }
         cx->ssa_last = has_result ? result : ssa_invalid();
     }
     if (ssa_args)
@@ -2577,8 +2581,17 @@ static IrOperand lower_ident(GenCtx *cx, ASTNode *node) {
         return undefined_ident_error(node, name);
 
     if (is_global_array(name)) {
-        IrOperand place = ir_global_op(name, find_global_array_type(name), 1, 0);
-        IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(find_global_array_type(name)));
+        VarType et = find_global_array_type(name);
+        VarType pt = type_make_pointer(et);
+        if (cx->ssa_on) {
+            SsaValue gv = ssa_value_global(g_ssa_prog, et, name, 1, 0);
+            SsaValue res = ssa_value_new(g_ssa_prog, pt, ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_LOAD, "load", pt, res, 1, gv, ssa_invalid(), 0, 0,
+                                0);
+            cx->ssa_last = res;
+        }
+        IrOperand place = ir_global_op(name, et, 1, 0);
+        IrOperand dst = ir_new_temp(cx->fn, pt);
         IrInstr *in = ir_emit(cx->fn, IR_LOAD);
         in->dst = dst;
         in->a = place;
@@ -2586,8 +2599,20 @@ static IrOperand lower_ident(GenCtx *cx, ASTNode *node) {
         return dst;
     }
 
-    IrOperand place = ir_global_op(name, find_global_var_type(name), 0, is_global_string(name));
-    VarType vt = is_global_string(name) ? TYPE_STRING : find_global_var_type(name);
+    int is_gs = is_global_string(name);
+    VarType vt = is_gs ? TYPE_STRING : find_global_var_type(name);
+    if (cx->ssa_on) {
+        if (ssa_scalar_ok(vt)) {
+            SsaValue gv = ssa_value_global(g_ssa_prog, vt, name, 0, is_gs);
+            SsaValue res = ssa_value_new(g_ssa_prog, vt, ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_LOAD, "load", vt, res, 1, gv, ssa_invalid(), 0, 0,
+                                0);
+            cx->ssa_last = res;
+        } else {
+            cx->ssa_last = ssa_invalid();
+        }
+    }
+    IrOperand place = ir_global_op(name, find_global_var_type(name), 0, is_gs);
     IrOperand dst = ir_new_temp(cx->fn, vt);
     IrInstr *in = ir_emit(cx->fn, IR_LOAD);
     in->dst = dst;
@@ -5661,6 +5686,8 @@ static void lower_function(ASTNode *decl, int from_input) {
         cx.ssa_on = 1;
         cx.ssa_next_block_id = 1;
         SsaFunc *sf = ssa_program_add_func(g_ssa_prog, decl->func_name, decl->func_ret_type);
+        sf->sym_overload_index = fn->sym_overload_index;
+        sf->sym_overloaded = fn->sym_overloaded;
         cx.ssa_cur = ssa_func_add_block(sf, 0);
     }
 

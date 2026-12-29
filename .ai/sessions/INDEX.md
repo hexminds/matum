@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 189 份：当前 189 份，归档 0 份。
+> 收录 190 份：当前 190 份，归档 0 份。
 
-### 2026-12（169 份）
+### 2026-12（170 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-30 | `SESSION-20261230-10` | NP-11 / ADR-0029 S4c：补齐 IRV_GLOBAL 全局变量 SSA 双发射与重载序号传递 | [SESSION-20261230-10.md](SESSION-20261230-10.md) |
 | 2026-12-30 | `SESSION-20261230-09` | NP-11 / ADR-0029 S4b：--ssa-codegen 端到端编译运行打通（EXIT=42）与两处 lowering 缺口定位 | [SESSION-20261230-09.md](SESSION-20261230-09.md) |
 | 2026-12-30 | `SESSION-20261230-08` | NP-11 / ADR-0029 S4a：ssa_lower_to_ir_with_meta() 元数据补全与 --ssa-lower 观察器 | [SESSION-20261230-08.md](SESSION-20261230-08.md) |
 | 2026-12-30 | `SESSION-20261230-07` | NP-11 / ADR-0029 S3c：--ssa-stats 优化/寄存器分配实测对比与序言/尾声保存恢复助手 | [SESSION-20261230-07.md](SESSION-20261230-07.md) |
