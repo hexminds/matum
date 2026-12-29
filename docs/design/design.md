@@ -1,10 +1,10 @@
 ---
 title: Matum 数据类型设计（当前实现与目标设计）
 doc_id: DESIGN-LANG
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -360,6 +360,14 @@ type CCallback = extern "C" function(i32): void;            // 目标语法
 3. **目标平台的实际执行能力**：决定运算使用原生指令，还是由编译器生成多条指令或调用运行时函数。
 
 语言类型的语义不能仅由宿主 C 编译器的默认类型规则决定。`i128` / `u128` 即使没有原生指令，也可通过软件序列实现，但必须规定参数传递、返回值和结构体布局等 ABI 行为。`usize`、`isize` 和指针类型必须依据目标平台处理，不能沿用宿主平台宽度。
+
+### 2.10 确定性初始化与 `errdefer` 约束（ADR-0058 / TC-0260）
+
+自 `ADR-0058` 起，双前端在函数入口执行两态前向控制流确定性初始化检查（`check_definite_init`，`Uninit` / `Init`）：
+
+- 标量局部变量（含 `String`、指针、引用、函数指针、枚举）必须先赋值后读取或借用（`borrow`/`borrow_mut`），否则报 `use of uninitialized local variable '<name>'`；`if/else` 与 `match` 汇合取可达分支交集，`while` 循环保守不提升外部标量状态。
+- M1 过渡兼容边界（待 M4 `MaybeUninit(T)` 落地后收紧）：对 `Uninit` 变量取 `address(x)` 或局部数组作实参退化指针视作可能经出参初始化；聚合局部变量（`struct`/`class`/固定数组）允许经字段赋值、下标赋值、`b.init()` 方法调用或 `dereference(arr + off) = v` 转为 `Init`，但在任何写入前整体按值读取仍报错。
+- `errdefer` 仅限返回 `Result` 形状的函数，与 `defer` 共享同一条 LIFO 注册栈，在 `Ok` / 正常退出路径零指令跳过，在 `?` `Err` 早退、显式 `return Err(...)` 及动态 `Result` 变量返回 `Err` 分支时按 LIFO 执行。
 
 ---
 

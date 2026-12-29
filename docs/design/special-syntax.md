@@ -1,10 +1,10 @@
 ---
 title: Matum 特殊语法参考
 doc_id: DESIGN-SPECIAL-SYNTAX
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-30
 source_of_truth: false
 ---
 
@@ -679,6 +679,22 @@ function f(): void {
 - **约束**：`defer` 块内不能 `return`、不能跳出作用域（`break`/`continue` 受控）。
 - **测试**：正例 [lifo_and_return.mtm](../../tests/defer/lifo_and_return.mtm)、[stack_align.mtm](../../tests/defer/stack_align.mtm)、[loop_break_continue.mtm](../../tests/defer/loop_break_continue.mtm)；负例 [err_return_in_defer.mtm](../../tests/defer/err_return_in_defer.mtm)、[err_break_escape.mtm](../../tests/defer/err_break_escape.mtm)。
 
+### §9.2b `errdefer`（错误早退清理，共享 LIFO）✅
+
+`errdefer` 后跟单条语句或 `{ ... }` 块，仅允许出现在返回类型为 `Result` 形状（`{Ok, Err}` 各 1 负载）的函数体内，与 `defer` 共享同一条 LIFO 注册栈（ADR-0058 / TC-0260）。
+
+```matum
+function open_all(flag: i32): Res {
+    errdefer cleanup_a();      // 仅在 Err / ? / 动态 Err 返回时执行
+    defer unlock_lock();       // 正常与错误路径都执行，保持严格 LIFO
+    let v: i32 = step(flag)?;
+    return Res::Ok(v);         // 零开销跳过 errdefer
+}
+```
+
+- **约束**：注册时静态扫描块体，禁止 `return`、`?`、以及跳出该 `errdefer` 块的 `break`/`continue`；L2 8086-rom 后端显式拒绝。
+- **测试**：正例 [errdefer_lifo.mtm](../../tests/errdefer/errdefer_lifo.mtm)；负例 [err_non_result.mtm](../../tests/errdefer/err_non_result.mtm)、[err_return_in_errdefer.mtm](../../tests/errdefer/err_return_in_errdefer.mtm)、[err_qmark_in_errdefer.mtm](../../tests/errdefer/err_qmark_in_errdefer.mtm)、[err_break_in_errdefer.mtm](../../tests/errdefer/err_break_in_errdefer.mtm)。
+
 ### §9.3 `static_assert(cond);`（编译期断言）✅
 
 `static_assert` 后跟 `(表达式);`，在编译期求值，条件为假则编译失败。
@@ -751,6 +767,7 @@ match r {
 | 外部声明 | `extern` | `extern function` / `extern let` / `extern "<abi>" function` | ✅ |
 | 内联汇编 | `asm { ... }` | 原文捕获 | ✅ |
 | 延迟执行 | `defer` | `defer stmt` | ✅ |
+| 错误早退清理 | `errdefer` | `errdefer stmt` | ✅ |
 | 编译期断言 | `static_assert` | `static_assert(cond);` | ✅ |
 | 不安全边界 | `unsafe` | `unsafe {}` / `unsafe function` | ✅ |
 | 模式匹配 | `match` | `match e { pat => expr }` | ✅ |

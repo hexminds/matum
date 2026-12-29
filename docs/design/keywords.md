@@ -1,10 +1,10 @@
 ---
 title: Matum 语言关键字参考
 doc_id: DESIGN-KEYWORDS
-version: 0.11
+version: 0.12
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -194,6 +194,7 @@ const answer: i32 = 42;            // const 绑定，初始化后不可重赋值
 | `while` | `while (条件) { ... }` | 循环，条件为真时重复执行 |
 | `match` | `match 枚举变量 { 变体(绑定...) => 表达式, _ => 表达式 }` | 枚举模式匹配（ADR-0038：变体解构、可选标量负载绑定、`_` 通配、穷尽性检查；纯表达式，可作语句加 `;`） |
 | `return` | `return 表达式;` | 从函数返回，带返回值 |
+| `errdefer` | `errdefer 语句` / `errdefer { ... }` | 仅限返回 `Result` 形状的函数体；与 `defer` 共享 LIFO 栈，仅在 `?`/`Err`/动态 `Err` 返回时执行，`Ok` 路径零指令跳过（ADR-0058） |
 | `break` | `break;` | 跳出当前 `while` 循环 |
 | `continue` | `continue;` | 跳过当前迭代，进入下一次循环 |
 | `asm` | `asm { ... }` | 内联汇编，花括号内文本原样交给目标汇编器 |
@@ -675,6 +676,7 @@ function main(): int {
 | `while` | 控制流 | — |
 | `match` | 模式匹配 | — |
 | `return` | 控制流 | — |
+| `errdefer` | 错误早退清理 | 仅限 `Result` 函数（ADR-0058） |
 | `break` | 控制流 | — |
 | `continue` | 控制流 | — |
 | `asm` | 内联汇编 | — |
