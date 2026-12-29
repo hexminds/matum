@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 187 份：当前 187 份，归档 0 份。
+> 收录 188 份：当前 188 份，归档 0 份。
 
-### 2026-12（167 份）
+### 2026-12（168 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-30 | `SESSION-20261230-08` | NP-11 / ADR-0029 S4a：ssa_lower_to_ir_with_meta() 元数据补全与 --ssa-lower 观察器 | [SESSION-20261230-08.md](SESSION-20261230-08.md) |
 | 2026-12-30 | `SESSION-20261230-07` | NP-11 / ADR-0029 S3c：--ssa-stats 优化/寄存器分配实测对比与序言/尾声保存恢复助手 | [SESSION-20261230-07.md](SESSION-20261230-07.md) |
 | 2026-12-30 | `SESSION-20261230-06` | NP-11 / ADR-0029 S3b：x86-64 ABI 感知的 SSA 物理寄存器映射层与溢出槽布局 | [SESSION-20261230-06.md](SESSION-20261230-06.md) |
 | 2026-12-30 | `SESSION-20261230-05` | NP-11 / ADR-0029 S3a：平台无关 SSA 活跃区间计算与线性扫描寄存器分配底座 | [SESSION-20261230-05.md](SESSION-20261230-05.md) |

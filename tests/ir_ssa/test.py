@@ -136,6 +136,18 @@ TEST_CASES = [{'ExpectSsa': ['@main', 'block', 'br', 'jump', 'ret'],
   'SsaFlag': '--ssa-stats',
   'Name': 'ir_ssa/test_ssa_stats',
   'File': 'tests/ir_ssa/test_ssa_stats.mtm',
+  'Type': 'ssa_expect'},
+ {'ExpectSsa': ['=== IR (SSA LOWERED) ===',
+                'meta globals=',
+                'strings=',
+                'func @branch_and_call from_input=1',
+                'L0:',
+                'jz L',
+                'call @helper args=2',
+                'func @main from_input=1'],
+  'SsaFlag': '--ssa-lower',
+  'Name': 'ir_ssa/test_ssa_lower',
+  'File': 'tests/ir_ssa/test_ssa_lower.mtm',
   'Type': 'ssa_expect'}]
 
 if __name__ == "__main__":

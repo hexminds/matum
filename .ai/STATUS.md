@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 247 (Confirmed 18, Done 205, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 187 (latest: [SESSION-20261230-07](sessions/SESSION-20261230-07.md))
+- **Task cards**: 248 (Confirmed 18, Done 206, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 188 (latest: [SESSION-20261230-08](sessions/SESSION-20261230-08.md))
 - **ADRs**: 58
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0248](task-cards/TC-0248-np11-s4a-ssa-lower-metadata.md) | Done | L3 | 2026-12-30T02:05:00+08:00 | NP-11 / ADR-0029 S4a：补齐 ssa_lower_to_ir() 程序/函数/调用/标签元数据与 --ssa-lower 观察器 |
 | [TC-0247](task-cards/TC-0247-np11-s3c-ssa-stats-and-frame-helpers.md) | Done | L3 | 2026-12-30T01:58:00+08:00 | NP-11 / ADR-0029 S3c：SSA 优化/寄存器分配前后指令数与栈帧对比（--ssa-stats）及序言/尾声保存助手 |
 | [TC-0246](task-cards/TC-0246-np11-s3b-x64-ssa-regalloc-map.md) | Done | L3 | 2026-12-30T01:46:00+08:00 | NP-11 / ADR-0029 S3b：x86-64 ABI 感知的 SSA 物理寄存器映射层与溢出槽布局 |
 | [TC-0245](task-cards/TC-0245-np11-s3a-ssa-linear-scan-regalloc.md) | Done | L3 | 2026-12-30T01:42:00+08:00 | NP-11 / ADR-0029 S3a：平台无关 SSA 活跃区间计算与线性扫描寄存器分配底座 |
 | [TC-0244](task-cards/TC-0244-np11-s2b-ssa-leaf-inlining.md) | Done | L3 | 2026-12-30T01:40:00+08:00 | NP-11 / ADR-0029 S2b：SSA 单块叶子小函数内联（与常量折叠/DCE 固定点协同） |
-| [TC-0243](task-cards/TC-0243-np11-s2-ssa-constfold-dce.md) | Done | L3 | 2026-12-30T01:36:00+08:00 | NP-11 / ADR-0029 S2：SSA 常量传播/折叠、死代码消除（DCE）与不可达块清理 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-08](sessions/SESSION-20261230-08.md) | NP-11 / ADR-0029 S4a：ssa_lower_to_ir_with_meta() 元数据补全与 --ssa-lower 观察器 |
 | 2026-12-30 | [SESSION-20261230-07](sessions/SESSION-20261230-07.md) | NP-11 / ADR-0029 S3c：--ssa-stats 优化/寄存器分配实测对比与序言/尾声保存恢复助手 |
 | 2026-12-30 | [SESSION-20261230-06](sessions/SESSION-20261230-06.md) | NP-11 / ADR-0029 S3b：x86-64 ABI 感知的 SSA 物理寄存器映射层与溢出槽布局 |
 | 2026-12-30 | [SESSION-20261230-05](sessions/SESSION-20261230-05.md) | NP-11 / ADR-0029 S3a：平台无关 SSA 活跃区间计算与线性扫描寄存器分配底座 |
 | 2026-12-30 | [SESSION-20261230-04](sessions/SESSION-20261230-04.md) | NP-11 / ADR-0029 S2b：SSA 单块叶子小函数内联 + 整数 IR_CAST 常量折叠 |
-| 2026-12-30 | [SESSION-20261230-03](sessions/SESSION-20261230-03.md) | NP-11 / ADR-0029 S2：SSA 常量传播/折叠、分支折叠、不可达块清理、死块参数消除与级联 DCE |

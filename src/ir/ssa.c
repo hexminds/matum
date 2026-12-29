@@ -524,14 +524,106 @@ static IrOperand ssa_val_to_ir(SsaValue v) {
     }
 }
 
-static void ssa_lower_emit_label(IrFunc *irf, const char *label_name) {
+static void ssa_lower_emit_label(IrFunc *irf, int label_id, const char *label_name) {
     IrInstr *in = ir_emit(irf, IR_LABEL);
+    in->label = label_id;
     in->text = label_name ? safe_strdup(label_name) : NULL;
 }
 
-static void ssa_lower_emit_jmp(IrFunc *irf, const char *label_name) {
+static void ssa_lower_emit_jmp(IrFunc *irf, int label_id, const char *label_name) {
     IrInstr *in = ir_emit(irf, IR_JMP);
+    in->label = label_id;
     in->text = label_name ? safe_strdup(label_name) : NULL;
+}
+
+static int ssa_block_index(const SsaFunc *sf, int id) {
+    if (!sf)
+        return -1;
+    for (int i = 0; i < sf->block_count; i++) {
+        if (sf->blocks[i].id == id)
+            return i;
+    }
+    return -1;
+}
+
+static const IrFunc *ssa_find_meta_func(const IrProgram *meta, const char *name) {
+    if (!meta || !name)
+        return NULL;
+    for (int i = 0; i < meta->func_count; i++) {
+        if (meta->funcs[i].name && strcmp(meta->funcs[i].name, name) == 0)
+            return &meta->funcs[i];
+    }
+    return NULL;
+}
+
+static int ssa_intrinsic_id_from_name(const char *name) {
+    if (!name)
+        return -1;
+    if (strcmp(name, "write_cp") == 0)
+        return IRI_WRITE_CP;
+    if (strcmp(name, "read_byte") == 0)
+        return IRI_READ_BYTE;
+    if (strcmp(name, "str_len") == 0)
+        return IRI_STR_LEN;
+    if (strcmp(name, "write_byte") == 0)
+        return IRI_WRITE_BYTE;
+    if (strcmp(name, "str_slice") == 0)
+        return IRI_STR_SLICE;
+    if (strcmp(name, "file_open") == 0)
+        return IRI_FILE_OPEN;
+    if (strcmp(name, "file_close") == 0)
+        return IRI_FILE_CLOSE;
+    if (strcmp(name, "file_read") == 0)
+        return IRI_FILE_READ;
+    if (strcmp(name, "file_write") == 0)
+        return IRI_FILE_WRITE;
+    if (strcmp(name, "panic_default") == 0)
+        return IRI_PANIC_DEFAULT;
+    if (strcmp(name, "trap") == 0)
+        return IRI_TRAP;
+    if (strcmp(name, "syscall6") == 0)
+        return IRI_SYSCALL6;
+    return -1;
+}
+
+static void ssa_lower_copy_program_meta(IrProgram *ir, const IrProgram *meta) {
+    if (!ir || !meta)
+        return;
+    ir->need_src_buf = meta->need_src_buf;
+    ir->need_out_buf = meta->need_out_buf;
+    ir->need_src_name = meta->need_src_name;
+
+    for (int i = 0; i < meta->string_count; i++) {
+        int idx = ir_add_string(ir, meta->strings[i].value ? meta->strings[i].value : "");
+        if (idx >= 0 && idx < ir->string_count)
+            ir->strings[idx].is_f64 = meta->strings[i].is_f64;
+    }
+    for (int i = 0; i < meta->float_count; i++) {
+        ir_add_float(ir, meta->floats[i].value ? meta->floats[i].value : "0.0",
+                     meta->floats[i].is_f64);
+    }
+    for (int i = 0; i < meta->global_count; i++) {
+        const IrGlobal *mg = &meta->globals[i];
+        IrGlobal *g = ir_add_global(ir, mg->name ? mg->name : "?", mg->kind);
+        g->type = mg->type;
+        g->array_size = mg->array_size;
+        g->is_string = mg->is_string;
+        g->init_kind = mg->init_kind;
+        g->init_int = mg->init_int;
+        g->init_int_hi = mg->init_int_hi;
+        g->init_float = mg->init_float ? safe_strdup(mg->init_float) : NULL;
+        g->init_str = mg->init_str;
+        g->from_input = mg->from_input;
+        g->is_external = mg->is_external;
+        g->is_extern = mg->is_extern;
+        g->is_readonly = mg->is_readonly;
+        g->is_linker_symbol = mg->is_linker_symbol;
+        g->export_name = mg->export_name ? safe_strdup(mg->export_name) : NULL;
+        g->section = mg->section ? safe_strdup(mg->section) : NULL;
+    }
+    for (int i = 0; i < meta->extern_count; i++) {
+        ir_add_extern(ir, meta->externs[i]);
+    }
 }
 
 static void ssa_lower_emit_edge_moves(IrFunc *irf, const SsaBlock *target, const SsaValue *args,
@@ -557,18 +649,39 @@ static void ssa_lower_emit_edge_moves(IrFunc *irf, const SsaBlock *target, const
     free(snaps);
 }
 
-IrProgram *ssa_lower_to_ir(const SsaProgram *p) {
+IrProgram *ssa_lower_to_ir(const SsaProgram *p) { return ssa_lower_to_ir_with_meta(p, NULL); }
+
+IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta) {
     IrProgram *ir = (IrProgram *)calloc(1, sizeof(IrProgram));
     if (!ir || !p)
         return ir;
 
+    if (meta)
+        ssa_lower_copy_program_meta(ir, meta);
+
     for (int fi = 0; fi < p->func_count; fi++) {
         const SsaFunc *sf = &p->funcs[fi];
+        const IrFunc *mf = ssa_find_meta_func(meta, sf->name);
         IrFunc *irf = ir_new_func(ir);
         irf->name = sf->name ? safe_strdup(sf->name) : safe_strdup("?");
         irf->ret_type = sf->ret_type;
         irf->is_void = (sf->ret_type == TYPE_VOID);
-        irf->from_input = 1;
+        irf->from_input = mf ? mf->from_input : 1;
+        if (mf) {
+            irf->sym_overload_index = mf->sym_overload_index;
+            irf->sym_overloaded = mf->sym_overloaded;
+            irf->sym_is_user = mf->sym_is_user;
+            irf->sym_plain_extern = mf->sym_plain_extern;
+            irf->is_exported = mf->is_exported;
+            irf->is_naked = mf->is_naked;
+            irf->is_interrupt = mf->is_interrupt;
+            irf->is_panic_handler = mf->is_panic_handler;
+            irf->export_name = mf->export_name ? safe_strdup(mf->export_name) : NULL;
+            irf->section = mf->section ? safe_strdup(mf->section) : NULL;
+            irf->call_abi = mf->call_abi;
+            irf->sret = mf->sret;
+            irf->sret_name = mf->sret_name;
+        }
 
         /* entry 块参数映射为函数形参 */
         if (sf->block_count > 0 && sf->blocks[0].param_count > 0) {
@@ -579,14 +692,24 @@ IrProgram *ssa_lower_to_ir(const SsaProgram *p) {
                 irf->params[k].name =
                     entry->params[k].name ? safe_strdup(entry->params[k].name) : safe_strdup("?");
                 irf->params[k].type = entry->params[k].type;
+                if (mf && k < mf->param_count)
+                    irf->params[k].is_array = mf->params[k].is_array;
             }
+        }
+
+        /* 为所有基本块预先分配确定性整数 label 编号，匹配后端 matum_L%d */
+        int *blk_labels = NULL;
+        if (sf->block_count > 0) {
+            blk_labels = (int *)malloc((size_t)sf->block_count * sizeof(int));
+            for (int bi = 0; bi < sf->block_count; bi++)
+                blk_labels[bi] = ir_new_label(irf);
         }
 
         for (int bi = 0; bi < sf->block_count; bi++) {
             const SsaBlock *blk = &sf->blocks[bi];
             char blk_lbl[128];
             snprintf(blk_lbl, sizeof(blk_lbl), ".ssa_%s_b%d", sf->name ? sf->name : "fn", blk->id);
-            ssa_lower_emit_label(irf, blk_lbl);
+            ssa_lower_emit_label(irf, blk_labels[bi], blk_lbl);
 
             for (int ii = 0; ii < blk->instr_count; ii++) {
                 const SsaInstr *si = &blk->instrs[ii];
@@ -598,8 +721,69 @@ IrProgram *ssa_lower_to_ir(const SsaProgram *p) {
                 in->line = si->line;
                 if (si->has_result)
                     in->dst = ssa_val_to_ir(si->result);
-                if (si->op == IR_CALL || si->op == IR_INTRINSIC || si->op == IR_STORE_ARR ||
-                    si->op == IR_ATOMIC_CMPXCHG) {
+                if (si->op == IR_CALL) {
+                    in->sym_name = si->text;
+                    const IrFunc *callee_mf = ssa_find_meta_func(meta, si->text);
+                    if (callee_mf) {
+                        in->sym_overload_index = callee_mf->sym_overload_index;
+                        in->sym_overloaded = callee_mf->sym_overloaded;
+                        in->sym_is_user = callee_mf->sym_is_user;
+                        in->sym_plain_extern = callee_mf->sym_plain_extern;
+                        in->sym_export_name = callee_mf->export_name;
+                        in->call_abi = callee_mf->call_abi;
+                    }
+                    if (si->arg_count > 0) {
+                        in->args = (IrCallArg *)calloc((size_t)si->arg_count, sizeof(IrCallArg));
+                        in->arg_count = si->arg_count;
+                        for (int a = 0; a < si->arg_count; a++) {
+                            in->args[a].op = ssa_val_to_ir(si->args[a]);
+                            in->args[a].pass_type = si->args[a].type;
+                            in->args[a].mode =
+                                (si->args[a].type == TYPE_F32 || si->args[a].type == TYPE_F64)
+                                    ? IR_ARG_XMM
+                                    : IR_ARG_GP;
+                        }
+                    }
+                } else if (si->op == IR_INTRINSIC) {
+                    int iid = ssa_intrinsic_id_from_name(si->text);
+                    if (iid >= 0)
+                        in->intrinsic = iid;
+                    if (si->arg_count > 0) {
+                        in->args = (IrCallArg *)calloc((size_t)si->arg_count, sizeof(IrCallArg));
+                        in->arg_count = si->arg_count;
+                        for (int a = 0; a < si->arg_count; a++) {
+                            in->args[a].op = ssa_val_to_ir(si->args[a]);
+                            in->args[a].pass_type = si->args[a].type;
+                            in->args[a].mode =
+                                (si->args[a].type == TYPE_F32 || si->args[a].type == TYPE_F64)
+                                    ? IR_ARG_XMM
+                                    : IR_ARG_GP;
+                        }
+                    }
+                } else if (si->op == IR_STORE_ARR) {
+                    if (si->arg_count >= 3) {
+                        in->c = ssa_val_to_ir(si->args[0]);
+                        in->a = ssa_val_to_ir(si->args[1]);
+                        in->b = ssa_val_to_ir(si->args[2]);
+                    }
+                    if (si->arg_count > 0) {
+                        in->args = (IrCallArg *)calloc((size_t)si->arg_count, sizeof(IrCallArg));
+                        in->arg_count = si->arg_count;
+                        for (int a = 0; a < si->arg_count; a++) {
+                            in->args[a].op = ssa_val_to_ir(si->args[a]);
+                            in->args[a].pass_type = si->args[a].type;
+                            in->args[a].mode =
+                                (si->args[a].type == TYPE_F32 || si->args[a].type == TYPE_F64)
+                                    ? IR_ARG_XMM
+                                    : IR_ARG_GP;
+                        }
+                    }
+                } else if (si->op == IR_ATOMIC_CMPXCHG) {
+                    if (si->arg_count >= 3) {
+                        in->a = ssa_val_to_ir(si->args[0]);
+                        in->b = ssa_val_to_ir(si->args[1]);
+                        in->c = ssa_val_to_ir(si->args[2]);
+                    }
                     if (si->arg_count > 0) {
                         in->args = (IrCallArg *)calloc((size_t)si->arg_count, sizeof(IrCallArg));
                         in->arg_count = si->arg_count;
@@ -622,17 +806,23 @@ IrProgram *ssa_lower_to_ir(const SsaProgram *p) {
             const SsaTerminator *t = &blk->term;
             switch (t->kind) {
             case SSA_TERM_JUMP: {
-                const SsaBlock *dst = ssa_find_block(sf, t->jump_block);
+                int dst_idx = ssa_block_index(sf, t->jump_block);
+                const SsaBlock *dst = dst_idx >= 0 ? &sf->blocks[dst_idx] : NULL;
+                int dst_lbl_id = dst_idx >= 0 ? blk_labels[dst_idx] : -1;
                 char dst_lbl[128];
                 snprintf(dst_lbl, sizeof(dst_lbl), ".ssa_%s_b%d", sf->name ? sf->name : "fn",
                          t->jump_block);
                 ssa_lower_emit_edge_moves(irf, dst, t->jump_args, t->jump_arg_count);
-                ssa_lower_emit_jmp(irf, dst_lbl);
+                ssa_lower_emit_jmp(irf, dst_lbl_id, dst_lbl);
                 break;
             }
             case SSA_TERM_BRANCH: {
-                const SsaBlock *then_b = ssa_find_block(sf, t->then_block);
-                const SsaBlock *else_b = ssa_find_block(sf, t->else_block);
+                int then_idx = ssa_block_index(sf, t->then_block);
+                int else_idx = ssa_block_index(sf, t->else_block);
+                const SsaBlock *then_b = then_idx >= 0 ? &sf->blocks[then_idx] : NULL;
+                const SsaBlock *else_b = else_idx >= 0 ? &sf->blocks[else_idx] : NULL;
+                int then_lbl_id = then_idx >= 0 ? blk_labels[then_idx] : -1;
+                int else_lbl_id = else_idx >= 0 ? blk_labels[else_idx] : -1;
                 char then_lbl[128], else_lbl[128];
                 snprintf(then_lbl, sizeof(then_lbl), ".ssa_%s_b%d", sf->name ? sf->name : "fn",
                          t->then_block);
@@ -641,20 +831,23 @@ IrProgram *ssa_lower_to_ir(const SsaProgram *p) {
                 if (t->then_arg_count == 0 && t->else_arg_count == 0) {
                     IrInstr *jz = ir_emit(irf, IR_JZ);
                     jz->a = ssa_val_to_ir(t->cond);
+                    jz->label = else_lbl_id;
                     jz->text = safe_strdup(else_lbl);
-                    ssa_lower_emit_jmp(irf, then_lbl);
+                    ssa_lower_emit_jmp(irf, then_lbl_id, then_lbl);
                 } else {
+                    int else_edge_id = ir_new_label(irf);
                     char else_edge[160];
                     snprintf(else_edge, sizeof(else_edge), ".ssa_%s_e%d_%d",
                              sf->name ? sf->name : "fn", blk->id, t->else_block);
                     IrInstr *jz = ir_emit(irf, IR_JZ);
                     jz->a = ssa_val_to_ir(t->cond);
+                    jz->label = else_edge_id;
                     jz->text = safe_strdup(else_edge);
                     ssa_lower_emit_edge_moves(irf, then_b, t->then_args, t->then_arg_count);
-                    ssa_lower_emit_jmp(irf, then_lbl);
-                    ssa_lower_emit_label(irf, else_edge);
+                    ssa_lower_emit_jmp(irf, then_lbl_id, then_lbl);
+                    ssa_lower_emit_label(irf, else_edge_id, else_edge);
                     ssa_lower_emit_edge_moves(irf, else_b, t->else_args, t->else_arg_count);
-                    ssa_lower_emit_jmp(irf, else_lbl);
+                    ssa_lower_emit_jmp(irf, else_lbl_id, else_lbl);
                 }
                 break;
             }
@@ -676,6 +869,7 @@ IrProgram *ssa_lower_to_ir(const SsaProgram *p) {
                 break;
             }
         }
+        free(blk_labels);
     }
     return ir;
 }

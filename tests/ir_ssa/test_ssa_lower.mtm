@@ -1,0 +1,21 @@
+// test_ssa_lower.mtm — TC-0248 / NP-11 S4a:
+// 验证 --ssa-lower 输出元数据补全后的 SSA->IR 降级摘要：
+// globals/strings/floats/externs 计数、确定性 L%d 整数标签编号与 call @sym。
+
+let g_base: i32 = 10;
+
+function helper(x: i32, y: i32): i32 {
+    return x + y + g_base;
+}
+
+function branch_and_call(flag: i32): i32 {
+    if (flag != 0) {
+        return helper(flag, 3);
+    }
+    let s: String = "lower-ok";
+    return str_len(s);
+}
+
+function main(): i32 {
+    return branch_and_call(1);
+}

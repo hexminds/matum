@@ -39,6 +39,10 @@ void codegen_set_ssa_x64_regalloc_dump(int enabled);
  * 指令数/栈帧对比（NP-11 S3c）。 */
 void codegen_set_ssa_stats_dump(int enabled);
 
+/* 调试支持（--ssa-lower）：enabled 为真时打印元数据补全后的 SSA->IR 降级摘要
+ * （NP-11 S4a / TC-0248）。 */
+void codegen_set_ssa_lower_dump(int enabled);
+
 /* 登记输入文件路径：语义阶段（irgen）的诊断用它输出 `<文件>:<行>: error: …`。
  * 传 NULL 时诊断退化为 `error: …`。 */
 void codegen_set_source_path(const char *path);

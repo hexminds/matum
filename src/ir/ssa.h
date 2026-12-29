@@ -180,11 +180,14 @@ void ssa_print_program(const SsaProgram *p);
  * 错误确定性输出至 stderr，返回错误数（0 = 合法）。 */
 int ssa_validate_program(const SsaProgram *p, const char *src_path);
 
-/* 基础 Lowering（ADR-0029 / TC-0241）：
+/* 基础 Lowering（ADR-0029 / TC-0241 / TC-0248）：
  * 将 Block-Argument SSA 确定性降级为线性 IrProgram（块标签 + 边上块参数
  * 并行 IR_MOVE 临时快照 + IR_JZ/IR_JMP/IR_RET/IR_ASM）。
- * 平台无关（I-02），返回新分配的 IrProgram*，由调用方 ir_free_program()。 */
+ * 平台无关（I-02），返回新分配的 IrProgram*，由调用方 ir_free_program()。
+ * meta != NULL 时完整复制 globals/strings/floats/externs 及函数/调用元数据，
+ * 并为 IR_LABEL/IR_JMP/IR_JZ 分配确定性整数 label 编号。 */
 IrProgram *ssa_lower_to_ir(const SsaProgram *p);
+IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta);
 
 /* 基础优化遍（ADR-0029 / NP-11 S2 / TC-0243）：
  * 确定性固定点执行：整数常量传播与折叠、分支折叠（br const -> jump）、
