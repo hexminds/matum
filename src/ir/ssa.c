@@ -1315,8 +1315,34 @@ static int ssa_fold_constants_func(SsaProgram *p, SsaFunc *f) {
                 continue;
 
             if (ins->op == IR_MOVE && ins->lhs.kind == IRV_IMM) {
-                has_const[ins->result.id] = 1;
-                const_map[ins->result.id] = ins->lhs;
+                VarType mt = ins->type;
+                if (mt == TYPE_I8 || mt == TYPE_I16 || mt == TYPE_I32 || mt == TYPE_I64 ||
+                    mt == TYPE_U8 || mt == TYPE_U16 || mt == TYPE_U32 || mt == TYPE_U64 ||
+                    mt == TYPE_BOOL) {
+                    int is_u = (mt == TYPE_U8 || mt == TYPE_U16 || mt == TYPE_U32 ||
+                                mt == TYPE_U64 || mt == TYPE_BOOL);
+                    int is_w = (mt == TYPE_I64 || mt == TYPE_U64);
+                    long long v = ins->lhs.imm;
+                    if (mt == TYPE_I8)
+                        v = (long long)(signed char)v;
+                    else if (mt == TYPE_U8)
+                        v = (long long)(unsigned char)v;
+                    else if (mt == TYPE_I16)
+                        v = (long long)(short)v;
+                    else if (mt == TYPE_U16)
+                        v = (long long)(unsigned short)v;
+                    else if (mt == TYPE_I32)
+                        v = (long long)(int)v;
+                    else if (mt == TYPE_U32)
+                        v = (long long)(unsigned int)v;
+                    else if (mt == TYPE_BOOL)
+                        v = (v != 0) ? 1 : 0;
+                    has_const[ins->result.id] = 1;
+                    const_map[ins->result.id] = ssa_make_folded_imm(p, mt, v, is_u, is_w);
+                } else {
+                    has_const[ins->result.id] = 1;
+                    const_map[ins->result.id] = ins->lhs;
+                }
             } else if (ins->op == IR_CAST && ins->lhs.kind == IRV_IMM &&
                        (ins->type == TYPE_I8 || ins->type == TYPE_I16 || ins->type == TYPE_I32 ||
                         ins->type == TYPE_I64 || ins->type == TYPE_U8 || ins->type == TYPE_U16 ||
@@ -1334,6 +1360,10 @@ static int ssa_fold_constants_func(SsaProgram *p, SsaFunc *f) {
                     v = (long long)(short)v;
                 else if (ins->type == TYPE_U16)
                     v = (long long)(unsigned short)v;
+                else if (ins->type == TYPE_I32)
+                    v = (long long)(int)v;
+                else if (ins->type == TYPE_U32)
+                    v = (long long)(unsigned int)v;
                 else if (ins->type == TYPE_BOOL)
                     v = (v != 0) ? 1 : 0;
                 SsaValue cv = ssa_make_folded_imm(p, ins->type, v, is_u, is_w);

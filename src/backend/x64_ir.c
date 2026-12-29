@@ -300,7 +300,8 @@ static void emit_load_scalar(EmitCtx *cx, IrOperand op) {
             }
         } else if (op.imm == 0) {
             buf_append(cb, "    xor eax, eax\n");
-        } else if (op.imm > 2147483647LL || op.imm < -2147483648LL) {
+        } else if (op.imm > 2147483647LL || op.imm < -2147483648LL ||
+                   (op.imm < 0 && is_64bit_type(op.type))) {
             buf_appendf(cb, "    mov rax, %lld\n", op.imm);
         } else {
             buf_appendf(cb, "    mov eax, %lld\n", op.imm);

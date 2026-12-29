@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 256 张：Confirmed 18、Done 212、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
+> 收录 257 张：Confirmed 18、Done 213、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（212）
+### Done（213）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -245,6 +245,7 @@
 | TC-0254 | 彻底退役 module 关键字、启用放宽模式命名空间（符号级 ns_name）并修复合并视图/歧义诊断 | L3 | 2026-12-30 | [TC-0254-decouple-ast-module-and-namespace.md](TC-0254-decouple-ast-module-and-namespace.md) |
 | TC-0255 | 将 Module.in_same_package 布尔标记升级为基于 [package].id 的身份判定 | L1 | 2026-12-30 | [TC-0255-package-id-visibility.md](TC-0255-package-id-visibility.md) |
 | TC-0256 | NP-11 / ADR-0029 S4e：修复 SSA Lowering 操作数契约（STORE_IND/ELEM_ADDR/LEA/间接调用）与双发射守卫 | L2 | 2026-12-30T04:15:00+08:00 | [TC-0256-np11-s4e-ssa-codegen-diff-zero.md](TC-0256-np11-s4e-ssa-codegen-diff-zero.md) |
+| TC-0257 | NP-11 / ADR-0029 S4f：修复 x64_ir 负 64 位立即数零扩展、SSA cast 32 位截断折叠与 struct/enum sret/match 完整性守卫 | L2 | 2026-12-30T04:28:00+08:00 | [TC-0257-np11-s4f-ssa-types-sret-enum-guards.md](TC-0257-np11-s4f-ssa-types-sret-enum-guards.md) |
 
 ### Completed（2）
 

@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 195 份：当前 195 份，归档 0 份。
+> 收录 196 份：当前 196 份，归档 0 份。
 
-### 2026-12（175 份）
+### 2026-12（176 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-30 | `SESSION-20261230-16` | NP-11 / ADR-0029 S4f：高阶 5 套件 `--ssa-codegen` 差分 94/94 全对齐 | [SESSION-20261230-16.md](SESSION-20261230-16.md) |
 | 2026-12-30 | `SESSION-20261230-15` | NP-11 / ADR-0029 S4e：基础 6 套件 `--ssa-codegen` 差分 39/39 全对齐 | [SESSION-20261230-15.md](SESSION-20261230-15.md) |
 | 2026-12-30 | `SESSION-20261230-14` | NP-11 / ADR-0029 S4d：`SsaFunc.incomplete` 守卫与 `--ssa-codegen` 差分修复 | [SESSION-20261230-14.md](SESSION-20261230-14.md) |
 | 2026-12-30 | `SESSION-20261230-13` | 修复 BUG-118（L2 Windows `pf_cmd_first_exe_missing` 引号路径空格截断） | [SESSION-20261230-13.md](SESSION-20261230-13.md) |

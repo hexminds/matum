@@ -833,6 +833,8 @@ static int ssa_value_valid(SsaValue v) { return v.id >= 0; }
  * 指针 pointer(T)、函数指针 function(...)、字符串 String。
  * （不含结构体、数组）。 */
 static int ssa_scalar_ok(VarType t) {
+    if (is_128bit_type(t))
+        return 0;
     return type_is_integer(t) || t == TYPE_BOOL || type_is_enum(t) || is_float_type(t) ||
            type_is_pointer(t) || type_is_fn(t) || t == TYPE_STRING;
 }
@@ -2169,6 +2171,8 @@ static void emit_enum_payload_writes_at(GenCtx *cx, IrOperand addr, const EnumDe
             cp->b = dst;
             cp->imm = sz;
             cp->type = pt;
+            if (cx->ssa_on && cx->ssa_func)
+                cx->ssa_func->incomplete = 1;
         } else {
             IrOperand val = lower_expr(cx, node->args[j]);
             val = convert_to(cx, val, expr_type_cx(cx, node->args[j]), pt);
@@ -2206,6 +2210,8 @@ static EnumDef *payload_enum_lookup(VarType type, const char *name) {
  * 临时值槽位会被后定义的同尺寸临时值接管，导致「取地址后槽位被覆盖」的
  * 别名破坏（判别位/负载整体丢失）。 */
 static IrOperand emit_enum_variant_construct(GenCtx *cx, ASTNode *node, const EnumDef *def) {
+    if (cx->ssa_on && cx->ssa_func)
+        cx->ssa_func->incomplete = 1;
     EnumDef *vdef = resolve_payload_enum_variant(cx, node, def->name);
     int vidx = vdef ? enum_variant_index(vdef, node->value) : -1;
     int tag = (vdef && vidx >= 0) ? vdef->variant_values[vidx]
@@ -4231,6 +4237,8 @@ static VarType question_expr_type_cx(GenCtx *cx, ASTNode *node) {
 }
 
 static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
+    if (cx->ssa_on && cx->ssa_func)
+        cx->ssa_func->incomplete = 1;
     if (cx->defer_active_depth > 0) {
         irgen_error_at(node, "'?' is not allowed inside a defer block");
         return ir_imm(0, TYPE_I32);
@@ -4299,6 +4307,8 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     cp->b = base;
     cp->imm = src_def->total_size;
     cp->type = TYPE_ENUM;
+    if (cx->ssa_on && cx->ssa_func)
+        cx->ssa_func->incomplete = 1;
 
     /* 2. 读取偏移 0 的判别位，与 Err 变体实际判别值比较 */
     IrOperand tag = ir_new_temp(cx->fn, TYPE_I32);
@@ -4418,6 +4428,8 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
 }
 
 static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
+    if (cx->ssa_on && cx->ssa_func)
+        cx->ssa_func->incomplete = 1;
     EnumDef *def = match_scrutinee_enum(cx, node->expr);
     if (!def) {
         irgen_error_at(node, "match requires an enum variable");
@@ -4664,6 +4676,8 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
                             cp->b = laddr;
                             cp->imm = sz;
                             cp->type = pt;
+                            if (cx->ssa_on && cx->ssa_func)
+                                cx->ssa_func->incomplete = 1;
                         } else {
                             IrOperand val = ir_new_temp(cx->fn, pt);
                             IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
@@ -4690,6 +4704,8 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
             cp->b = dst;
             cp->imm = sz;
             cp->type = type_strip_const(rtype);
+            if (cx->ssa_on && cx->ssa_func)
+                cx->ssa_func->incomplete = 1;
         } else {
             VarType at = expr_type_cx(cx, arm->expr);
             IrOperand val = lower_expr(cx, arm->expr);
@@ -4806,9 +4822,9 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
 
     if (node->var_init) {
         IrOperand val = lower_expr(cx, node->var_init);
+        val = convert_to(cx, val, expr_type_cx(cx, node->var_init), node->var_type);
         if (cx->ssa_on && ssa_scalar_ok(node->var_type))
             ssa_bind_local(cx, node->var_name, cx->ssa_last);
-        val = convert_to(cx, val, expr_type_cx(cx, node->var_init), node->var_type);
         IrInstr *in = ir_emit(cx->fn, IR_STORE);
         in->dst = place;
         in->a = val;
@@ -4933,6 +4949,7 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
     }
 
     IrOperand val = lower_expr(cx, node->assign_expr);
+    val = convert_to(cx, val, expr_type_cx(cx, node->assign_expr), target_vt);
     if (cx->ssa_on) {
         if (av && !av->is_array && ssa_scalar_ok(target_vt)) {
             ssa_bind_local(cx, node->assign_name, cx->ssa_last);
@@ -4945,7 +4962,6 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
             cx->ssa_func->incomplete = 1;
         }
     }
-    val = convert_to(cx, val, expr_type_cx(cx, node->assign_expr), target_vt);
     IrInstr *in = ir_emit(cx->fn, IR_STORE);
     in->dst = place;
     in->a = val;
@@ -4995,8 +5011,8 @@ static void lower_field_assign(GenCtx *cx, ASTNode *node) {
     }
 
     IrOperand val = lower_expr(cx, node->field_value);
-    SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     val = convert_to(cx, val, expr_type_cx(cx, node->field_value), ft);
+    SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrInstr *in = ir_emit(cx->fn, IR_STORE_IND);
     in->dst = addr;
     in->a = val;
@@ -5055,8 +5071,8 @@ static void lower_array_assign(GenCtx *cx, ASTNode *node) {
     GenLocal *arr_v = gen_find_local(cx, node->array_assign_name);
     VarType elem_t = arr_v ? arr_v->type : find_global_array_type(node->array_assign_name);
     IrOperand val = lower_expr(cx, node->array_assign_expr);
-    SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     val = convert_to(cx, val, expr_type_cx(cx, node->array_assign_expr), elem_t);
+    SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrInstr *in = ir_emit(cx->fn, IR_STORE_ARR);
     in->a = idx;
     in->b = val;
@@ -5343,15 +5359,17 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
             cp->b = dst;
             cp->imm = sz;
             cp->type = is_struct_sret ? TYPE_STRUCT : TYPE_ENUM;
+            if (cx->ssa_on && cx->ssa_func)
+                cx->ssa_func->incomplete = 1;
             emit_defer_slice(cx, 0);
             IrInstr *in = ir_emit(cx->fn, IR_RET);
             in->flags |= IRF_SRET;
             return;
         }
         IrOperand val = lower_expr(cx, node->expr);
+        val = convert_to(cx, val, expr_type_cx(cx, node->expr), cx->ret_type);
         if (cx->ssa_on && cx->ssa_cur && cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE)
             ssa_term_return(cx->ssa_cur, cx->ssa_last, ssa_value_valid(cx->ssa_last));
-        val = convert_to(cx, val, expr_type_cx(cx, node->expr), cx->ret_type);
         emit_defer_slice(cx, 0);
         IrInstr *in = ir_emit(cx->fn, IR_RET);
         in->a = val;
@@ -5766,6 +5784,8 @@ static void lower_function(ASTNode *decl, int from_input) {
         sf->sym_overloaded = fn->sym_overloaded;
         cx.ssa_func = sf;
         cx.ssa_cur = ssa_func_add_block(sf, 0);
+        if (fn->sret)
+            sf->incomplete = 1;
     }
 
     for (int i = 0; i < decl->param_count; i++) {
@@ -5782,9 +5802,14 @@ static void lower_function(ASTNode *decl, int from_input) {
         gen_add_local_ex(&cx, decl->params[i]->value, pt, param_struct, is_array, is_array,
                          is_string, 0, 0);
 
-        if (cx.ssa_on && !is_array && ssa_scalar_ok(pt)) {
-            SsaValue pv = ssa_block_add_param(g_ssa_prog, cx.ssa_cur, decl->params[i]->value, pt);
-            ssa_env_set(&cx, decl->params[i]->value, pv);
+        if (cx.ssa_on) {
+            if (!is_array && ssa_scalar_ok(pt)) {
+                SsaValue pv =
+                    ssa_block_add_param(g_ssa_prog, cx.ssa_cur, decl->params[i]->value, pt);
+                ssa_env_set(&cx, decl->params[i]->value, pv);
+            } else if (cx.ssa_func) {
+                cx.ssa_func->incomplete = 1;
+            }
         }
     }
 

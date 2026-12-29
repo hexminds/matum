@@ -183,6 +183,16 @@ if __name__ == "__main__":
          "3\n98\n1\n0\nabc\nbc\n"),
         ("ir_ssa/test_ssa_codegen_defer_lifo", "tests/defer/lifo_and_return.mtm", 0,
          "10\n21\n42\n321\n"),
+        ("ir_ssa/test_ssa_codegen_class_struct_by_value",
+         "tests/class/test_class_struct_by_value.mtm", 0, "6\n7\n67\n11\n12\n16\n27\n"),
+        ("ir_ssa/test_ssa_codegen_i64", "tests/datatypes/integer/test_i64.mtm", 0,
+         "0\n100000\n-1\n-50000\n42\n300000\n10000\n"),
+        ("ir_ssa/test_ssa_codegen_u32_print", "tests/datatypes/integer/test_u32_print.mtm", 0,
+         "0\n2147483647\n3000000000\n4294967295\n705032704\n4294967295\n3000000000\n"),
+        ("ir_ssa/test_ssa_codegen_float_int_assign",
+         "tests/datatypes/float/test_float_int_assign.mtm", 0, "2\n-3\n-56\n7\n5\n-6\n9\n4\n3\n"),
+        ("ir_ssa/test_ssa_codegen_float_conversion",
+         "tests/datatypes/float/test_float_conversion.mtm", 0, "1\n" * 15),
     ]:
         e2e_src = ROOT / e2e_rel
         e2e_ok = False

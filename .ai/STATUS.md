@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 256 (Confirmed 18, Done 212, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
-- **Sessions**: 195 (latest: [SESSION-20261230-15](sessions/SESSION-20261230-15.md))
+- **Task cards**: 257 (Confirmed 18, Done 213, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
+- **Sessions**: 196 (latest: [SESSION-20261230-16](sessions/SESSION-20261230-16.md))
 - **ADRs**: 58
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0257](task-cards/TC-0257-np11-s4f-ssa-types-sret-enum-guards.md) | Done | L2 | 2026-12-30T04:28:00+08:00 | NP-11 / ADR-0029 S4f：修复 x64_ir 负 64 位立即数零扩展、SSA cast 32 位截断折叠与 struct/enum sret/match 完整性守卫 |
 | [TC-0256](task-cards/TC-0256-np11-s4e-ssa-codegen-diff-zero.md) | Done | L2 | 2026-12-30T04:15:00+08:00 | NP-11 / ADR-0029 S4e：修复 SSA Lowering 操作数契约（STORE_IND/ELEM_ADDR/LEA/间接调用）与双发射守卫 |
 | [TC-0255](task-cards/TC-0255-package-id-visibility.md) | Done | L1 | 2026-12-30 | 将 Module.in_same_package 布尔标记升级为基于 [package].id 的身份判定 |
 | [TC-0254](task-cards/TC-0254-decouple-ast-module-and-namespace.md) | Done | L3 | 2026-12-30 | 彻底退役 module 关键字、启用放宽模式命名空间（符号级 ns_name）并修复合并视图/歧义诊断 |
 | [TC-0253](task-cards/TC-0253-np11-s4d-ssa-incomplete-guard-and-str-calls.md) | Done | L3 | 2026-12-30T03:07:00+08:00 | NP-11 / ADR-0029 S4d：SsaFunc incomplete 完整性守卫与字符串参数 SSA 双发射 |
-| [TC-0252](task-cards/TC-0252-fix-bug117.md) | Unknown | - | - | TC-0252 — 修复 BUG-117（mod_idx == 0 与 src/lib 哨兵 -1 碰撞导致跨模块 sret 丢失） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-16](sessions/SESSION-20261230-16.md) | NP-11 / ADR-0029 S4f：高阶 5 套件 `--ssa-codegen` 差分 94/94 全对齐 |
 | 2026-12-30 | [SESSION-20261230-15](sessions/SESSION-20261230-15.md) | NP-11 / ADR-0029 S4e：基础 6 套件 `--ssa-codegen` 差分 39/39 全对齐 |
 | 2026-12-30 | [SESSION-20261230-14](sessions/SESSION-20261230-14.md) | NP-11 / ADR-0029 S4d：`SsaFunc.incomplete` 守卫与 `--ssa-codegen` 差分修复 |
 | 2026-12-30 | [SESSION-20261230-13](sessions/SESSION-20261230-13.md) | 修复 BUG-118（L2 Windows `pf_cmd_first_exe_missing` 引号路径空格截断） |
 | 2026-12-30 | [SESSION-20261230-12](sessions/SESSION-20261230-12.md) | 修复 BUG-117（TC-0252） |
-| 2026-12-30 | [SESSION-20261230-11](sessions/SESSION-20261230-11.md) | 修复 BUG-115 / BUG-116（TC-0251） |
