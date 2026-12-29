@@ -193,6 +193,10 @@ if __name__ == "__main__":
          "tests/datatypes/float/test_float_int_assign.mtm", 0, "2\n-3\n-56\n7\n5\n-6\n9\n4\n3\n"),
         ("ir_ssa/test_ssa_codegen_float_conversion",
          "tests/datatypes/float/test_float_conversion.mtm", 0, "1\n" * 15),
+        ("ir_ssa/test_ssa_codegen_alloc_layer_vec",
+         "tests/allocator/test_alloc_layer_vec.mtm", 0, "7\n9\n16\n12\n16\n1\n20\n"),
+        ("ir_ssa/test_ssa_codegen_panic_default",
+         "tests/panic/panic_default.mtm", 101, "before\n"),
     ]:
         e2e_src = ROOT / e2e_rel
         e2e_ok = False

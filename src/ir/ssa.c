@@ -447,6 +447,8 @@ int ssa_validate_program(const SsaProgram *p, const char *src_path) {
     int errs = 0;
     for (int fi = 0; fi < p->func_count; fi++) {
         const SsaFunc *f = &p->funcs[fi];
+        if (f->incomplete)
+            continue;
         if (f->block_count <= 0) {
             fprintf(stderr, "%s: error: ssa: %s: function has no basic blocks\n", path,
                     f->name ? f->name : "?");
@@ -766,7 +768,7 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
                 if (si->has_result)
                     in->dst = ssa_val_to_ir(si->result);
                 if (si->op == IR_CALL) {
-                    in->sym_name = si->text;
+                    in->sym_name = in->text;
                     const IrFunc *callee_mf =
                         ssa_find_meta_func(meta, si->text, si->sym_overload_index);
                     if (callee_mf) {
@@ -774,7 +776,8 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
                         in->sym_overloaded = callee_mf->sym_overloaded;
                         in->sym_is_user = callee_mf->sym_is_user;
                         in->sym_plain_extern = callee_mf->sym_plain_extern;
-                        in->sym_export_name = callee_mf->export_name;
+                        in->sym_export_name =
+                            callee_mf->export_name ? safe_strdup(callee_mf->export_name) : NULL;
                         in->call_abi = callee_mf->call_abi;
                     }
                     if (si->arg_count > 0) {

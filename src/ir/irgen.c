@@ -2499,7 +2499,8 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name, 
     in->arg_count = list.n;
 
     if (cx->ssa_on) {
-        if (self_op.kind == IRV_NONE && indirect_fp.kind == IRV_NONE && !need_sret && ssa_ok) {
+        if (self_op.kind == IRV_NONE && indirect_fp.kind == IRV_NONE && !need_sret && ssa_ok &&
+            !in->sym_plain_extern && !in->sym_export_name && in->call_abi == CALL_ABI_DEFAULT) {
             const char *callee = decl ? decl->func_name : (extern_name ? extern_name : "");
             int has_result = (ret_type != TYPE_VOID);
             SsaValue result = ssa_invalid();
@@ -3614,6 +3615,8 @@ static IrOperand lower_panic(GenCtx *cx, ASTNode *node) {
     in->intrinsic = IRI_TRAP;
     in->line = node->line;
     in->type = TYPE_VOID;
+    if (cx->ssa_on && cx->ssa_func)
+        cx->ssa_func->incomplete = 1;
     return ir_none();
 }
 
