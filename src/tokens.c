@@ -101,6 +101,8 @@ const char *tok_type_name(TokenType type) {
         return "DEFER";
     case TOK_ERRDEFER:
         return "ERRDEFER";
+    case TOK_LINEAR:
+        return "LINEAR";
     case TOK_STRUCT:
         return "STRUCT";
     case TOK_CLASS:

@@ -797,6 +797,7 @@ struct CodegenCtx {
     in_errdefer: i32;
     defer_loop_depth: i32;
     unsafe_depth: i32;
+    prog_idx: i32;
 }
 
 unsafe function span_eq(buf: pointer(byte), off1: i32, len1: i32, off2: i32, len2: i32): i32 {
@@ -1544,6 +1545,13 @@ unsafe function atomic_call_kind(cg: pointer(CodegenCtx), off: i32, len: i32): i
     if (tokens::buf_eq_lit(cg.src, off, len, "atomic_exchange") != 0) { return 4; }
     if (tokens::buf_eq_lit(cg.src, off, len, "atomic_compare_exchange") != 0) { return 5; }
     if (tokens::buf_eq_lit(cg.src, off, len, "memory_barrier") != 0) { return 6; }
+    return 0;
+}
+
+unsafe function linear_call_kind(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    if (len <= 0) { return 0; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "linear_into_raw") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, off, len, "linear_from_raw") != 0) { return 2; }
     return 0;
 }
 
@@ -4945,6 +4953,11 @@ unsafe function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: point
             }
             if (ak == 5) { return TY_BOOL(); }
             if (ak == 2 || ak == 6) { return TY_VOID(); }
+            let lk: i32 = linear_call_kind(cg, vcallee.text_off, vcallee.text_len);
+            if (lk != 0) {
+                if (np.child_head >= 0) { return expr_base_type_tag(cg, np.child_head); }
+                return TY_I32();
+            }
         }
         let rfi: i32 = resolve_func_call(cg, idx, 0);
         if (rfi >= 0) {
@@ -7475,6 +7488,22 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 emit_atomic_call(cg, idx, ak_call);
                 return;
             }
+            let lk_call: i32 = linear_call_kind(cg, cname_off, cname_len);
+            if (lk_call != 0) {
+                if (cg.unsafe_depth < 1) {
+                    let usb_l: AsmBuf;
+                    asm_buf_init(address(usb_l));
+                    ab_ch(address(usb_l), 39);
+                    ab_span(address(usb_l), cg.src, cname_off, cname_len);
+                    ab_str(address(usb_l), "' requires an unsafe block or function");
+                    diag::diag_error_raw(np.line, 0, usb_l.data, usb_l.len);
+                    asm_buf_free(address(usb_l));
+                }
+                if (np.child_head >= 0) {
+                    emit_expr(cg, np.child_head);
+                }
+                return;
+            }
             /* ADR-0051：panic 内建（与 volatile_read / atomic_load 同族，编译器识别的名字）。 */
             if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "panic") != 0) {
                 emit_call_builtin_panic(cg, np);
@@ -9422,7 +9451,7 @@ unsafe function check_local_escape(cg: pointer(CodegenCtx), fn_idx: i32): void {
     esc_check_stmt(cg, address(ec), fp.a);
 }
 
-/* ---- ADR-0058 决策 1：局部变量确定性初始化检查（Definite Initialization）---- */
+/* ---- ADR-0058 决策 1 & ADR-0059 决策 3/4：三态初始化与线性资源消费检查 ---- */
 
 struct DiCtx {
     offs: pointer(i32);
@@ -9430,7 +9459,126 @@ struct DiCtx {
     init: pointer(byte);
     is_agg: pointer(byte);
     is_arr: pointer(byte);
+    is_lin: pointer(byte);
+    defer_c: pointer(byte);
+    errdefer_c: pointer(byte);
+    loop_limit: pointer(i32);
+    in_defer: i32;
+    in_ok_ret: i32;
+    loop_depth: i32;
     count: i32;
+}
+
+unsafe function lin_decl_is_linear(cg: pointer(CodegenCtx), name_off: i32, name_len: i32): i32 {
+    if (cg.prog_idx < 0 || name_len <= 0) { return 0; }
+    let pp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cg.prog_idx);
+    if (pp == null) { return 0; }
+    let cur: i32 = pp.child_head;
+    while (cur >= 0) {
+        let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+        if (np != null && (np.kind == ast::AST_STRUCT_DECL() || np.kind == ast::AST_ENUM_DECL()) &&
+            np.tok_idx >= 0) {
+            if (span_eq(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), name_off, name_len) != 0) {
+                if ((np.flags & ast::EF_LINEAR()) != 0) { return 1; }
+                return 0;
+            }
+        }
+        cur = np.next;
+    }
+    return 0;
+}
+
+unsafe function lin_node_is_linear(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32 {
+    if (np == null) { return 0; }
+    if (np.ptr_depth > 0) { return 0; }
+    if ((np.flags & (ast::TF_REF() | ast::TF_MREF())) != 0) { return 0; }
+    if (np.type_tok < 0) { return 0; }
+    let toff: i32 = tok_off(cg, np.type_tok);
+    let tlen: i32 = tok_len(cg, np.type_tok);
+    if (tlen <= 0) { return 0; }
+    return lin_decl_is_linear(cg, toff, tlen);
+}
+
+unsafe function lin_report(cg: pointer(CodegenCtx), line: i32, col: i32, prefix: pointer(byte),
+                           off: i32, len: i32, suffix: pointer(byte)): void {
+    let eb: AsmBuf;
+    asm_buf_init(address(eb));
+    ab_str(address(eb), prefix);
+    ab_span(address(eb), cg.src, off, len);
+    ab_str(address(eb), suffix);
+    diag::diag_error_raw(line, col, eb.data, eb.len);
+    asm_buf_free(address(eb));
+}
+
+unsafe function check_linear_decls(cg: pointer(CodegenCtx), prog: i32): void {
+    let pp: pointer(ast::AstNode) = ast::ast_get(cg.pool, prog);
+    if (pp == null) { return; }
+    let cur: i32 = pp.child_head;
+    while (cur >= 0) {
+        let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+        if (np == null) { break; }
+        if (np.kind == ast::AST_STRUCT_DECL() && (np.flags & ast::EF_LINEAR()) == 0) {
+            let fcur: i32 = np.child_head;
+            while (fcur >= 0) {
+                let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, fcur);
+                if (fp != null && fp.kind == ast::AST_FIELD_DECL() && fp.tok_idx >= 0) {
+                    if (lin_node_is_linear(cg, fp) != 0) {
+                        let eb: AsmBuf;
+                        asm_buf_init(address(eb));
+                        ab_str(address(eb), "struct '");
+                        if (np.tok_idx >= 0) {
+                            ab_span(address(eb), cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
+                        }
+                        ab_str(address(eb), "' contains linear field '");
+                        ab_span(address(eb), cg.src, tok_off(cg, fp.tok_idx), tok_len(cg, fp.tok_idx));
+                        ab_str(address(eb), "' and must be declared linear");
+                        diag::diag_error_raw(np.line, np.col, eb.data, eb.len);
+                        asm_buf_free(address(eb));
+                    }
+                }
+                fcur = fp.next;
+            }
+        } elseif (np.kind == ast::AST_ENUM_DECL() && (np.flags & ast::EF_LINEAR()) == 0) {
+            let vcur: i32 = np.child_head;
+            while (vcur >= 0) {
+                let vp: pointer(ast::AstNode) = ast::ast_get(cg.pool, vcur);
+                if (vp != null && vp.kind == ast::AST_ENUM_ITEM() && vp.child_head >= 0) {
+                    let pcur: i32 = vp.child_head;
+                    let bad: i32 = 0;
+                    while (pcur >= 0) {
+                        let pap: pointer(ast::AstNode) = ast::ast_get(cg.pool, pcur);
+                        if (pap != null && lin_node_is_linear(cg, pap) != 0) {
+                            bad = 1;
+                            break;
+                        }
+                        pcur = pap.next;
+                    }
+                    if (bad != 0) {
+                        let eb: AsmBuf;
+                        asm_buf_init(address(eb));
+                        ab_str(address(eb), "enum '");
+                        if (np.tok_idx >= 0) {
+                            ab_span(address(eb), cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
+                        }
+                        ab_str(address(eb), "' contains linear payload in variant '");
+                        if (vp.tok_idx >= 0) {
+                            ab_span(address(eb), cg.src, tok_off(cg, vp.tok_idx), tok_len(cg, vp.tok_idx));
+                        }
+                        ab_str(address(eb), "' and must be declared linear");
+                        diag::diag_error_raw(np.line, np.col, eb.data, eb.len);
+                        asm_buf_free(address(eb));
+                    }
+                }
+                vcur = vp.next;
+            }
+        } elseif (np.kind == ast::AST_VAR_DECL() && np.tok_idx >= 0) {
+            if (lin_node_is_linear(cg, np) != 0) {
+                lin_report(cg, np.line, np.col, "global variable '",
+                           tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "' cannot have linear type");
+            }
+        }
+        cur = np.next;
+    }
 }
 
 unsafe function di_find(cg: pointer(CodegenCtx), dc: pointer(DiCtx), off: i32, len: i32): i32 {
@@ -9444,7 +9592,8 @@ unsafe function di_find(cg: pointer(CodegenCtx), dc: pointer(DiCtx), off: i32, l
     return -1;
 }
 
-unsafe function di_push(dc: pointer(DiCtx), off: i32, len: i32, init_v: i32, is_agg_v: i32, is_arr_v: i32): void {
+unsafe function di_push(dc: pointer(DiCtx), off: i32, len: i32, init_v: i32, is_agg_v: i32,
+                        is_arr_v: i32, is_lin_v: i32): void {
     if (dc.count >= 256 || off < 0 || len <= 0) { return; }
     let idx: i32 = dc.count;
     dc.count = dc.count + 1;
@@ -9453,32 +9602,99 @@ unsafe function di_push(dc: pointer(DiCtx), off: i32, len: i32, init_v: i32, is_
     dereference(dc.init + idx) = cast(byte, init_v);
     dereference(dc.is_agg + idx) = cast(byte, is_agg_v);
     dereference(dc.is_arr + idx) = cast(byte, is_arr_v);
+    dereference(dc.is_lin + idx) = cast(byte, is_lin_v);
+    dereference(dc.defer_c + idx) = cast(byte, 0);
+    dereference(dc.errdefer_c + idx) = cast(byte, 0);
 }
 
-unsafe function di_save(dc: pointer(DiCtx), out_buf: pointer(byte), n: i32): void {
+unsafe function di_save(dc: pointer(DiCtx), out_init: pointer(byte), out_dc: pointer(byte),
+                        out_ec: pointer(byte), n: i32): void {
     let i: i32 = 0;
     while (i < n) {
-        dereference(out_buf + i) = dereference(dc.init + i);
+        dereference(out_init + i) = dereference(dc.init + i);
+        dereference(out_dc + i) = dereference(dc.defer_c + i);
+        dereference(out_ec + i) = dereference(dc.errdefer_c + i);
         i = i + 1;
     }
 }
 
-unsafe function di_restore(dc: pointer(DiCtx), in_buf: pointer(byte), n: i32): void {
+unsafe function di_restore(dc: pointer(DiCtx), in_init: pointer(byte), in_dc: pointer(byte),
+                           in_ec: pointer(byte), n: i32): void {
     let i: i32 = 0;
     while (i < n) {
-        dereference(dc.init + i) = dereference(in_buf + i);
+        dereference(dc.init + i) = dereference(in_init + i);
+        dereference(dc.defer_c + i) = dereference(in_dc + i);
+        dereference(dc.errdefer_c + i) = dereference(in_ec + i);
         i = i + 1;
     }
 }
 
 unsafe function di_report_uninit(cg: pointer(CodegenCtx), line: i32, col: i32, off: i32, len: i32): void {
-    let eb: AsmBuf;
-    asm_buf_init(address(eb));
-    ab_str(address(eb), "use of uninitialized local variable '");
-    ab_span(address(eb), cg.src, off, len);
-    ab_str(address(eb), "'");
-    diag::diag_error_raw(line, col, eb.data, eb.len);
-    asm_buf_free(address(eb));
+    lin_report(cg, line, col, "use of uninitialized local variable '", off, len, "'");
+}
+
+unsafe function di_consume_var(cg: pointer(CodegenCtx), dc: pointer(DiCtx), line: i32, col: i32,
+                               di: i32): void {
+    if (di < 0 || di >= dc.count) { return; }
+    if (dereference(dc.is_lin + di) == cast(byte, 0)) { return; }
+    let off: i32 = dereference(dc.offs + di);
+    let len: i32 = dereference(dc.lens + di);
+    let st: i32 = cast(i32, dereference(dc.init + di));
+    if (st == 0) {
+        di_report_uninit(cg, line, col, off, len);
+        return;
+    }
+    if (st == 2) {
+        lin_report(cg, line, col, "use of consumed linear variable '", off, len, "'");
+        return;
+    }
+    if (dc.in_defer == 1) {
+        if (dereference(dc.defer_c + di) != cast(byte, 0)) {
+            lin_report(cg, line, col, "linear variable '", off, len, "' is already consumed by defer");
+            return;
+        }
+        dereference(dc.defer_c + di) = cast(byte, 1);
+        return;
+    }
+    if (dc.in_defer == 2) {
+        if (dereference(dc.errdefer_c + di) != cast(byte, 0)) {
+            lin_report(cg, line, col, "linear variable '", off, len, "' is already consumed by errdefer");
+            return;
+        }
+        dereference(dc.errdefer_c + di) = cast(byte, 1);
+        return;
+    }
+    if (dereference(dc.defer_c + di) != cast(byte, 0)) {
+        lin_report(cg, line, col, "linear variable '", off, len, "' is already consumed by defer");
+        return;
+    }
+    if (dereference(dc.errdefer_c + di) != cast(byte, 0) && dc.in_ok_ret == 0) {
+        lin_report(cg, line, col, "linear variable '", off, len, "' is already consumed by errdefer");
+        return;
+    }
+    if (dc.loop_depth > 0 && di < dereference(dc.loop_limit + (dc.loop_depth - 1))) {
+        lin_report(cg, line, col, "cannot consume outer linear variable '", off, len, "' inside loop");
+        return;
+    }
+    dereference(dc.init + di) = cast(byte, 2);
+}
+
+unsafe function di_check_scope_exit(cg: pointer(CodegenCtx), dc: pointer(DiCtx), line: i32, col: i32,
+                                    from_idx: i32, to_idx: i32, is_err_exit: i32): void {
+    let i: i32 = to_idx - 1;
+    while (i >= from_idx) {
+        if (dereference(dc.is_lin + i) != cast(byte, 0) &&
+            dereference(dc.init + i) == cast(byte, 1)) {
+            let skip: i32 = 0;
+            if (dereference(dc.defer_c + i) != cast(byte, 0)) { skip = 1; }
+            if (is_err_exit != 0 && dereference(dc.errdefer_c + i) != cast(byte, 0)) { skip = 1; }
+            if (skip == 0) {
+                lin_report(cg, line, col, "linear variable '", dereference(dc.offs + i),
+                           dereference(dc.lens + i), "' is not consumed before scope exit");
+            }
+        }
+        i = i - 1;
+    }
 }
 
 unsafe function di_lvalue_root(cg: pointer(CodegenCtx), idx: i32): i32 {
@@ -9504,17 +9720,45 @@ unsafe function di_mark_init_root(cg: pointer(CodegenCtx), dc: pointer(DiCtx), i
 }
 
 unsafe function di_check_stmt(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: i32): i32;
-unsafe function di_check_expr(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: i32): void;
+unsafe function di_check_expr_mode(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: i32, consume: i32): void;
+
+unsafe function di_check_expr(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: i32): void {
+    di_check_expr_mode(cg, dc, idx, 0);
+}
+
+unsafe function di_is_variant_call(cg: pointer(CodegenCtx), idx: i32, lit: pointer(byte)): i32 {
+    if (idx < 0) { return 0; }
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (np == null) { return 0; }
+    if (np.kind == ast::AST_CALL() && np.a >= 0) {
+        let cp: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (cp != null && cp.kind == ast::AST_IDENT() &&
+            tokens::buf_eq_lit(cg.src, cp.text_off, cp.text_len, lit) != 0) {
+            return 1;
+        }
+        if (cp != null && cp.kind == ast::AST_FIELD() && cp.tok_idx >= 0 &&
+            tokens::buf_eq_lit(cg.src, tok_off(cg, cp.tok_idx), tok_len(cg, cp.tok_idx), lit) != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
 
 unsafe function di_check_match(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: i32): i32 {
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (np == null) { return 0; }
-    di_check_expr(cg, dc, np.a);
+    di_check_expr_mode(cg, dc, np.a, 1);
     let orig_count: i32 = dc.count;
     let entry_init: byte[256];
+    let entry_dc: byte[256];
+    let entry_ec: byte[256];
     let merged_init: byte[256];
+    let merged_dc: byte[256];
+    let merged_ec: byte[256];
     merged_init[0] = cast(byte, 0);
-    di_save(dc, address(entry_init[0]), orig_count);
+    merged_dc[0] = cast(byte, 0);
+    merged_ec[0] = cast(byte, 0);
+    di_save(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
     let has_merged: i32 = 0;
     let arm_idx: i32 = np.child_head;
     let any_arm: i32 = 0;
@@ -9522,12 +9766,12 @@ unsafe function di_check_match(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx:
         any_arm = 1;
         let ap: pointer(ast::AstNode) = ast::ast_get(cg.pool, arm_idx);
         dc.count = orig_count;
-        di_restore(dc, address(entry_init[0]), orig_count);
+        di_restore(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
         let bcur: i32 = ap.child_head;
         while (bcur >= 0) {
             let bp: pointer(ast::AstNode) = ast::ast_get(cg.pool, bcur);
             if (bp.kind == ast::AST_IDENT() && bp.text_off >= 0) {
-                di_push(dc, bp.text_off, bp.text_len, 1, 0, 0);
+                di_push(dc, bp.text_off, bp.text_len, 1, 0, 0, 0);
             }
             bcur = bp.next;
         }
@@ -9537,19 +9781,28 @@ unsafe function di_check_match(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx:
             if (body_np != null && body_np.kind == ast::AST_BLOCK()) {
                 arm_term = di_check_stmt(cg, dc, ap.a);
             } else {
-                di_check_expr(cg, dc, ap.a);
+                di_check_expr_mode(cg, dc, ap.a, 0);
             }
         }
         if (arm_term == 0) {
             if (has_merged == 0) {
-                di_save(dc, address(merged_init[0]), orig_count);
+                di_save(dc, address(merged_init[0]), address(merged_dc[0]), address(merged_ec[0]), orig_count);
                 has_merged = 1;
             } else {
                 let k: i32 = 0;
                 while (k < orig_count) {
-                    if (dereference(merged_init + k) == cast(byte, 0) ||
-                        dereference(dc.init + k) == cast(byte, 0)) {
-                        dereference(merged_init + k) = cast(byte, 0);
+                    if (dereference(dc.is_lin + k) != cast(byte, 0)) {
+                        if (dereference(merged_init + k) != dereference(dc.init + k)) {
+                            lin_report(cg, np.line, np.col, "linear variable '", dereference(dc.offs + k),
+                                       dereference(dc.lens + k), "' has inconsistent consumption state across branches");
+                        }
+                        if (dereference(dc.defer_c + k) == cast(byte, 0)) { dereference(merged_dc + k) = cast(byte, 0); }
+                        if (dereference(dc.errdefer_c + k) == cast(byte, 0)) { dereference(merged_ec + k) = cast(byte, 0); }
+                    } else {
+                        if (dereference(merged_init + k) != cast(byte, 1) ||
+                            dereference(dc.init + k) != cast(byte, 1)) {
+                            dereference(merged_init + k) = cast(byte, 0);
+                        }
                     }
                     k = k + 1;
                 }
@@ -9559,31 +9812,38 @@ unsafe function di_check_match(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx:
     }
     dc.count = orig_count;
     if (any_arm == 0) {
-        di_restore(dc, address(entry_init[0]), orig_count);
+        di_restore(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
         return 0;
     }
     if (has_merged == 0) {
-        di_restore(dc, address(entry_init[0]), orig_count);
+        di_restore(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
         return 1;
     }
-    di_restore(dc, address(merged_init[0]), orig_count);
+    di_restore(dc, address(merged_init[0]), address(merged_dc[0]), address(merged_ec[0]), orig_count);
     return 0;
 }
 
-unsafe function di_check_expr(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: i32): void {
+unsafe function di_check_expr_mode(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: i32, consume: i32): void {
     if (idx < 0) { return; }
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (np == null) { return; }
     if (np.kind == ast::AST_IDENT()) {
         let di: i32 = di_find(cg, dc, np.text_off, np.text_len);
-        if (di >= 0 && dereference(dc.init + di) == cast(byte, 0)) {
-            di_report_uninit(cg, np.line, np.col, np.text_off, np.text_len);
+        if (di >= 0) {
+            let st: i32 = cast(i32, dereference(dc.init + di));
+            if (st == 0) {
+                di_report_uninit(cg, np.line, np.col, np.text_off, np.text_len);
+            } elseif (st == 2) {
+                lin_report(cg, np.line, np.col, "use of consumed linear variable '", np.text_off, np.text_len, "'");
+            } elseif (consume != 0 && dereference(dc.is_lin + di) != cast(byte, 0)) {
+                di_consume_var(cg, dc, np.line, np.col, di);
+            }
         }
         return;
     }
     if (np.kind == ast::AST_INDEX()) {
         di_check_expr(cg, dc, np.b);
-        di_check_expr(cg, dc, np.a);
+        di_check_expr_mode(cg, dc, np.a, 0);
         return;
     }
     if (np.kind == ast::AST_BINARY()) {
@@ -9603,11 +9863,21 @@ unsafe function di_check_expr(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: 
             di_mark_init_root(cg, dc, np.a);
             return;
         }
+        if (np.tok_idx >= 0 &&
+            (tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow") != 0 ||
+             tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "borrow_mut") != 0)) {
+            di_check_expr_mode(cg, dc, np.a, 0);
+            return;
+        }
         di_check_expr(cg, dc, np.a);
         return;
     }
-    if (np.kind == ast::AST_CAST() || np.kind == ast::AST_QUESTION() || np.kind == ast::AST_FIELD()) {
-        di_check_expr(cg, dc, np.a);
+    if (np.kind == ast::AST_CAST() || np.kind == ast::AST_QUESTION()) {
+        di_check_expr_mode(cg, dc, np.a, consume);
+        return;
+    }
+    if (np.kind == ast::AST_FIELD()) {
+        di_check_expr_mode(cg, dc, np.a, 0);
         return;
     }
     if (np.kind == ast::AST_CALL()) {
@@ -9624,7 +9894,7 @@ unsafe function di_check_expr(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: 
                 }
             }
             if (handled == 0) {
-                di_check_expr(cg, dc, acur);
+                di_check_expr_mode(cg, dc, acur, 1);
             }
             acur = ap.next;
         }
@@ -9635,12 +9905,13 @@ unsafe function di_check_expr(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: 
                 if (recv != null && recv.kind == ast::AST_IDENT()) {
                     let rdi: i32 = di_find(cg, dc, recv.text_off, recv.text_len);
                     if (rdi >= 0 && dereference(dc.is_agg + rdi) != cast(byte, 0) &&
+                        dereference(dc.is_lin + rdi) == cast(byte, 0) &&
                         dereference(dc.init + rdi) == cast(byte, 0)) {
                         dereference(dc.init + rdi) = cast(byte, 1);
                         return;
                     }
                 }
-                di_check_expr(cg, dc, callee.a);
+                di_check_expr_mode(cg, dc, callee.a, 0);
             }
         }
         return;
@@ -9649,7 +9920,7 @@ unsafe function di_check_expr(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: 
         let acur: i32 = np.child_head;
         while (acur >= 0) {
             let ap: pointer(ast::AstNode) = ast::ast_get(cg.pool, acur);
-            di_check_expr(cg, dc, acur);
+            di_check_expr_mode(cg, dc, acur, 1);
             acur = ap.next;
         }
         return;
@@ -9676,6 +9947,9 @@ unsafe function di_check_stmt(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: 
             let cp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
             cur = cp.next;
         }
+        if (term == 0) {
+            di_check_scope_exit(cg, dc, np.line, np.col, saved, dc.count, 0);
+        }
         dc.count = saved;
         return term;
     }
@@ -9684,11 +9958,12 @@ unsafe function di_check_stmt(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: 
         let noff: i32 = tok_off(cg, np.tok_idx);
         let nlen: i32 = tok_len(cg, np.tok_idx);
         if (tokens::buf_eq_lit(cg.src, noff, nlen, "_") != 0) {
-            if (np.a >= 0) { di_check_expr(cg, dc, np.a); }
+            if (np.a >= 0) { di_check_expr_mode(cg, dc, np.a, 1); }
             return 0;
         }
         let is_arr: i32 = 0;
         let is_agg: i32 = 0;
+        let is_lin: i32 = lin_node_is_linear(cg, np);
         if (np.arr_len > 0) {
             is_arr = 1;
             is_agg = 1;
@@ -9698,20 +9973,30 @@ unsafe function di_check_stmt(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: 
             is_agg = 1;
         }
         if (np.a >= 0) {
-            di_check_expr(cg, dc, np.a);
-            di_push(dc, noff, nlen, 1, is_agg, is_arr);
+            di_check_expr_mode(cg, dc, np.a, 1);
+            di_push(dc, noff, nlen, 1, is_agg, is_arr, is_lin);
         } else {
-            di_push(dc, noff, nlen, 0, is_agg, is_arr);
+            di_push(dc, noff, nlen, 0, is_agg, is_arr, is_lin);
         }
         return 0;
     }
     if (np.kind == ast::AST_ASSIGN()) {
-        di_check_expr(cg, dc, np.b);
+        di_check_expr_mode(cg, dc, np.b, 1);
         let lhs: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
         if (lhs == null) { return 0; }
         if (lhs.kind == ast::AST_IDENT()) {
             let di: i32 = di_find(cg, dc, lhs.text_off, lhs.text_len);
-            if (di >= 0) { dereference(dc.init + di) = cast(byte, 1); }
+            if (di >= 0) {
+                if (dereference(dc.is_lin + di) != cast(byte, 0) &&
+                    dereference(dc.init + di) == cast(byte, 1)) {
+                    lin_report(cg, np.line, np.col, "cannot overwrite unconsumed linear variable '",
+                               lhs.text_off, lhs.text_len, "'");
+                    return 0;
+                }
+                dereference(dc.init + di) = cast(byte, 1);
+                dereference(dc.defer_c + di) = cast(byte, 0);
+                dereference(dc.errdefer_c + di) = cast(byte, 0);
+            }
             return 0;
         }
         if (lhs.kind == ast::AST_INDEX()) {
@@ -9772,7 +10057,7 @@ unsafe function di_check_stmt(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: 
         return 0;
     }
     if (np.kind == ast::AST_OBJ_DEL()) {
-        di_check_expr(cg, dc, np.a);
+        di_check_expr_mode(cg, dc, np.a, 1);
         return 0;
     }
     if (np.kind == ast::AST_EXPR_STMT()) {
@@ -9790,38 +10075,68 @@ unsafe function di_check_stmt(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: 
         return 0;
     }
     if (np.kind == ast::AST_RETURN()) {
-        if (np.a >= 0) { di_check_expr(cg, dc, np.a); }
+        let is_err: i32 = 0;
+        let is_ok: i32 = 0;
+        if (np.a >= 0) {
+            if (di_is_variant_call(cg, np.a, "Ok") != 0) { is_ok = 1; }
+            elseif (di_is_variant_call(cg, np.a, "Err") != 0) { is_err = 1; }
+            let prev_ok: i32 = dc.in_ok_ret;
+            if (is_ok != 0) { dc.in_ok_ret = 1; }
+            di_check_expr_mode(cg, dc, np.a, 1);
+            dc.in_ok_ret = prev_ok;
+        }
+        di_check_scope_exit(cg, dc, np.line, np.col, 0, dc.count, is_err);
         return 1;
     }
     if (np.kind == ast::AST_BREAK() || np.kind == ast::AST_CONTINUE()) {
+        if (dc.loop_depth > 0) {
+            di_check_scope_exit(cg, dc, np.line, np.col, dereference(dc.loop_limit + (dc.loop_depth - 1)), dc.count, 0);
+        }
         return 1;
     }
     if (np.kind == ast::AST_DEFER() || np.kind == ast::AST_ERRDEFER()) {
         let saved: i32 = dc.count;
+        let prev_defer: i32 = dc.in_defer;
         let entry_init: byte[256];
-        di_save(dc, address(entry_init[0]), saved);
+        let entry_dc: byte[256];
+        let entry_ec: byte[256];
+        di_save(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), saved);
+        if (np.kind == ast::AST_ERRDEFER()) { dc.in_defer = 2; }
+        else { dc.in_defer = 1; }
         di_check_stmt(cg, dc, np.a);
+        dc.in_defer = prev_defer;
         dc.count = saved;
-        di_restore(dc, address(entry_init[0]), saved);
+        let k: i32 = 0;
+        while (k < saved) {
+            dereference(dc.init + k) = dereference(entry_init + k);
+            if (dereference(entry_dc + k) != cast(byte, 0)) { dereference(dc.defer_c + k) = cast(byte, 1); }
+            if (dereference(entry_ec + k) != cast(byte, 0)) { dereference(dc.errdefer_c + k) = cast(byte, 1); }
+            k = k + 1;
+        }
         return 0;
     }
     if (np.kind == ast::AST_IF()) {
         di_check_expr(cg, dc, np.a);
         let orig_count: i32 = dc.count;
         let entry_init: byte[256];
+        let entry_dc: byte[256];
+        let entry_ec: byte[256];
         let then_init: byte[256];
-        di_save(dc, address(entry_init[0]), orig_count);
+        let then_dc: byte[256];
+        let then_ec: byte[256];
+        di_save(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
         let then_term: i32 = di_check_stmt(cg, dc, np.b);
-        di_save(dc, address(then_init[0]), orig_count);
+        di_save(dc, address(then_init[0]), address(then_dc[0]), address(then_ec[0]), orig_count);
         dc.count = orig_count;
-        di_restore(dc, address(entry_init[0]), orig_count);
+        di_restore(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
         let else_term: i32 = 0;
         if (np.c >= 0) { else_term = di_check_stmt(cg, dc, np.c); }
         if (then_term != 0 && else_term != 0) {
             dc.count = orig_count;
             let k: i32 = 0;
             while (k < orig_count) {
-                if (dereference(dc.is_agg + k) != cast(byte, 0)) {
+                if (dereference(dc.is_agg + k) != cast(byte, 0) &&
+                    dereference(dc.is_lin + k) == cast(byte, 0)) {
                     if (dereference(then_init + k) != cast(byte, 0)) {
                         dereference(dc.init + k) = cast(byte, 1);
                     }
@@ -9837,7 +10152,8 @@ unsafe function di_check_stmt(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: 
             let k: i32 = 0;
             while (k < orig_count) {
                 if (dereference(dc.is_agg + k) != cast(byte, 0) &&
-                    dereference(then_init + k) != cast(byte, 0)) {
+                    dereference(dc.is_lin + k) == cast(byte, 0) &&
+                    dereference(then_init + k) == cast(byte, 1)) {
                     dereference(dc.init + k) = cast(byte, 1);
                 }
                 k = k + 1;
@@ -9848,7 +10164,8 @@ unsafe function di_check_stmt(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: 
             dc.count = orig_count;
             let k: i32 = 0;
             while (k < orig_count) {
-                if (dereference(dc.is_agg + k) != cast(byte, 0)) {
+                if (dereference(dc.is_agg + k) != cast(byte, 0) &&
+                    dereference(dc.is_lin + k) == cast(byte, 0)) {
                     if (dereference(then_init + k) != cast(byte, 0)) {
                         dereference(dc.init + k) = cast(byte, 1);
                     }
@@ -9862,12 +10179,19 @@ unsafe function di_check_stmt(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: 
         dc.count = orig_count;
         let k: i32 = 0;
         while (k < orig_count) {
-            if (dereference(dc.is_agg + k) != cast(byte, 0)) {
+            if (dereference(dc.is_lin + k) != cast(byte, 0)) {
+                if (dereference(then_init + k) != dereference(dc.init + k)) {
+                    lin_report(cg, np.line, np.col, "linear variable '", dereference(dc.offs + k),
+                               dereference(dc.lens + k), "' has inconsistent consumption state across branches");
+                }
+                if (dereference(then_dc + k) == cast(byte, 0)) { dereference(dc.defer_c + k) = cast(byte, 0); }
+                if (dereference(then_ec + k) == cast(byte, 0)) { dereference(dc.errdefer_c + k) = cast(byte, 0); }
+            } elseif (dereference(dc.is_agg + k) != cast(byte, 0)) {
                 if (dereference(then_init + k) != cast(byte, 0)) {
                     dereference(dc.init + k) = cast(byte, 1);
                 }
-            } elseif (dereference(then_init + k) == cast(byte, 0) ||
-                      dereference(dc.init + k) == cast(byte, 0)) {
+            } elseif (dereference(then_init + k) != cast(byte, 1) ||
+                      dereference(dc.init + k) != cast(byte, 1)) {
                 dereference(dc.init + k) = cast(byte, 0);
             }
             k = k + 1;
@@ -9878,12 +10202,20 @@ unsafe function di_check_stmt(cg: pointer(CodegenCtx), dc: pointer(DiCtx), idx: 
         di_check_expr(cg, dc, np.a);
         let orig_count: i32 = dc.count;
         let entry_init: byte[256];
-        di_save(dc, address(entry_init[0]), orig_count);
+        let entry_dc: byte[256];
+        let entry_ec: byte[256];
+        di_save(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
+        if (dc.loop_depth < 16) {
+            dereference(dc.loop_limit + dc.loop_depth) = orig_count;
+        }
+        dc.loop_depth = dc.loop_depth + 1;
         di_check_stmt(cg, dc, np.b);
+        dc.loop_depth = dc.loop_depth - 1;
         dc.count = orig_count;
         let k: i32 = 0;
         while (k < orig_count) {
-            if (dereference(dc.is_agg + k) == cast(byte, 0)) {
+            if (dereference(dc.is_agg + k) == cast(byte, 0) ||
+                dereference(dc.is_lin + k) != cast(byte, 0)) {
                 dereference(dc.init + k) = dereference(entry_init + k);
             }
             k = k + 1;
@@ -9904,12 +10236,23 @@ unsafe function check_definite_init(cg: pointer(CodegenCtx), fn_idx: i32): void 
     let init_b: byte[256];
     let is_agg_b: byte[256];
     let is_arr_b: byte[256];
+    let is_lin_b: byte[256];
+    let defer_c_b: byte[256];
+    let errdefer_c_b: byte[256];
+    let loop_lim: i32[16];
     let dc: DiCtx;
     dc.offs = address(offs[0]);
     dc.lens = address(lens[0]);
     dc.init = address(init_b[0]);
     dc.is_agg = address(is_agg_b[0]);
     dc.is_arr = address(is_arr_b[0]);
+    dc.is_lin = address(is_lin_b[0]);
+    dc.defer_c = address(defer_c_b[0]);
+    dc.errdefer_c = address(errdefer_c_b[0]);
+    dc.loop_limit = address(loop_lim[0]);
+    dc.in_defer = 0;
+    dc.in_ok_ret = 0;
+    dc.loop_depth = 0;
     dc.count = 0;
     let pcur: i32 = fp.child_head;
     while (pcur >= 0) {
@@ -9920,11 +10263,15 @@ unsafe function check_definite_init(cg: pointer(CodegenCtx), fn_idx: i32): void 
                 node_struct_idx(cg, pp) >= 0) {
                 is_agg = 1;
             }
-            di_push(address(dc), tok_off(cg, pp.tok_idx), tok_len(cg, pp.tok_idx), 1, is_agg, 0);
+            let is_lin: i32 = lin_node_is_linear(cg, pp);
+            di_push(address(dc), tok_off(cg, pp.tok_idx), tok_len(cg, pp.tok_idx), 1, is_agg, 0, is_lin);
         }
         pcur = pp.next;
     }
-    di_check_stmt(cg, address(dc), fp.a);
+    let term: i32 = di_check_stmt(cg, address(dc), fp.a);
+    if (term == 0) {
+        di_check_scope_exit(cg, address(dc), fp.line, fp.col, 0, dc.count, 0);
+    }
 }
 
 unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
@@ -15660,6 +16007,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.src = work_src;
     src = work_src;
     cg.is_lib = is_lib;
+    cg.prog_idx = prog;
     cg.has_import = 0;
     cg.has_module = 0;
     cg.cur_mod_idx = mod_idx;
@@ -16126,6 +16474,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     }
 
     cg.fn_local_count = cg.fn_count;
+    check_linear_decls(address(cg), prog);
     let mi_imp: i32 = 0;
     while (mi_imp < use_sr.m_count && cg.fn_count < 8192) {
         let m_si: i32 = dereference(use_sr.m_sidx + mi_imp);

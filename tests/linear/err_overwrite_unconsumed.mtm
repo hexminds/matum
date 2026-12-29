@@ -1,0 +1,21 @@
+linear struct Handle {
+    id: i32;
+}
+
+function make_handle(id: i32): Handle {
+    let h: Handle;
+    h.id = id;
+    return h;
+}
+
+function free_handle(h: Handle): i32 {
+    let id: i32 = h.id;
+    unsafe { linear_into_raw(h); }
+    return id;
+}
+
+function main(): i32 {
+    let h: Handle = make_handle(1);
+    h = make_handle(2);
+    return free_handle(h);
+}

@@ -1,0 +1,77 @@
+linear struct Handle {
+    id: i32;
+}
+
+linear enum Res {
+    Ok(Handle),
+    Err(i32)
+}
+
+function make_handle(id: i32): Handle {
+    let h: Handle;
+    h.id = id;
+    return h;
+}
+
+function free_handle(h: Handle): i32 {
+    let id: i32 = h.id;
+    unsafe { linear_into_raw(h); }
+    return id;
+}
+
+function test_branch(cond: i32): i32 {
+    let h: Handle = make_handle(7);
+    if (cond != 0) {
+        return free_handle(h);
+    } else {
+        return free_handle(h);
+    }
+}
+
+function test_defer(): i32 {
+    let h: Handle = make_handle(5);
+    defer free_handle(h);
+    return 10;
+}
+
+function test_errdefer(fail: i32): Res {
+    let h: Handle = make_handle(9);
+    errdefer free_handle(h);
+    if (fail != 0) {
+        return Res::Err(1);
+    }
+    return Res::Ok(h);
+}
+
+function test_raw_roundtrip(): i32 {
+    let h: Handle = make_handle(42);
+    let raw: i32;
+    unsafe {
+        raw = linear_into_raw(h.id);
+    }
+    let _consumed: i32 = free_handle(h);
+    let h2: Handle;
+    unsafe {
+        h2.id = linear_from_raw(raw);
+    }
+    return free_handle(h2);
+}
+
+function main(): i32 {
+    let a: i32 = test_branch(1);
+    let b: i32 = test_branch(0);
+    let c: i32 = test_defer();
+    let d: i32 = test_raw_roundtrip();
+    let r: Res = test_errdefer(0);
+    let e: i32 = match (r) {
+        Ok(h) => free_handle(h),
+        Err(code) => code,
+    };
+    let r2: Res = test_errdefer(1);
+    let f: i32 = match (r2) {
+        Ok(h) => free_handle(h),
+        Err(code) => code,
+    };
+    println(a + b + c + d + e + f);
+    return 0;
+}

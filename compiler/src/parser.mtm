@@ -2104,6 +2104,7 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
     let pending_align_line: i32 = 0;
     let pending_must_use: i32 = 0;
     let pending_vis: i32 = 0;
+    let pending_linear: i32 = 0;
     let pending_has_vis: i32 = 0;
     let pending_naked: i32 = 0;
     let pending_interrupt: i32 = 0;
@@ -2475,13 +2476,25 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             continue;
         }
 
+        if (k == tokens::TK_KEYWORD() && cur_eq(p, "linear")) {
+            let _ = advance(p);
+            let nk: i32 = cur_kind(p);
+            if (nk == tokens::TK_KEYWORD() && (cur_eq(p, "struct") || cur_eq(p, "class") || cur_eq(p, "enum") || cur_eq(p, "type"))) {
+                pending_linear = 1;
+            } else {
+                diag::diag_error(ln, cl, "expected struct, enum, or type after linear");
+            }
+            continue;
+        }
+
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "enum")) {
             let en: i32 = parse_enum_decl(p);
             if (en >= 0) {
                 let ep: pointer(ast::AstNode) = ast::ast_get(p.pool, en);
-                ep.flags = ep.flags + pending_vis * 8;
+                ep.flags = ep.flags + pending_vis * 8 + pending_linear * ast::EF_LINEAR();
             }
             pending_vis = 0;
+            pending_linear = 0;
             ast::ast_add_child(p.pool, prog, en);
             continue;
         }
@@ -2634,7 +2647,18 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
 
         if (k == tokens::TK_KEYWORD() && cur_eq(p, "type")) {
             let td: i32 = parse_type_decl(p);
+            if (td >= 0 && pending_linear != 0) {
+                let tp: pointer(ast::AstNode) = ast::ast_get(p.pool, td);
+                tp.flags = tp.flags + ast::EF_LINEAR();
+                if (tp.a >= 0) {
+                    let bp: pointer(ast::AstNode) = ast::ast_get(p.pool, tp.a);
+                    if (bp.kind == ast::AST_STRUCT_DECL()) {
+                        bp.flags = bp.flags + ast::EF_LINEAR();
+                    }
+                }
+            }
             pending_vis = 0;
+            pending_linear = 0;
             ast::ast_add_child(p.pool, prog, td);
             continue;
         }
@@ -2643,12 +2667,13 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             let st: i32 = parse_struct_decl(p);
             if (st >= 0) {
                 let sp: pointer(ast::AstNode) = ast::ast_get(p.pool, st);
-                sp.flags = sp.flags + pending_layout + pending_align_code * 256 + pending_must_use * 4 + pending_vis * 8;
+                sp.flags = sp.flags + pending_layout + pending_align_code * 256 + pending_must_use * 4 + pending_vis * 8 + pending_linear * ast::EF_LINEAR();
                 pending_layout = 0;
                 pending_align_code = 0;
                 pending_must_use = 0;
             }
             pending_vis = 0;
+            pending_linear = 0;
             ast::ast_add_child(p.pool, prog, st);
             continue;
         }

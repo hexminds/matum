@@ -644,6 +644,7 @@ static int is_intrinsic(const char *name) {
            strcmp(name, "atomic_load") == 0 || strcmp(name, "atomic_store") == 0 ||
            strcmp(name, "atomic_fetch_add") == 0 || strcmp(name, "atomic_exchange") == 0 ||
            strcmp(name, "atomic_compare_exchange") == 0 || strcmp(name, "memory_barrier") == 0 ||
+           strcmp(name, "linear_into_raw") == 0 || strcmp(name, "linear_from_raw") == 0 ||
            strcmp(name, "panic") == 0 || strcmp(name, "__syscall6") == 0;
 }
 
@@ -653,6 +654,7 @@ static int is_unsafe_intrinsic(const char *name) {
            strcmp(name, "atomic_load") == 0 || strcmp(name, "atomic_store") == 0 ||
            strcmp(name, "atomic_fetch_add") == 0 || strcmp(name, "atomic_exchange") == 0 ||
            strcmp(name, "atomic_compare_exchange") == 0 || strcmp(name, "memory_barrier") == 0 ||
+           strcmp(name, "linear_into_raw") == 0 || strcmp(name, "linear_from_raw") == 0 ||
            strcmp(name, "__syscall6") == 0;
 }
 
@@ -1527,6 +1529,12 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         }
         if (strcmp(node->call_name, "atomic_compare_exchange") == 0)
             return TYPE_BOOL;
+        if (strcmp(node->call_name, "linear_into_raw") == 0 ||
+            strcmp(node->call_name, "linear_from_raw") == 0) {
+            if (node->arg_count == 1)
+                return expr_type_cx(cx, node->args[0]);
+            return TYPE_VOID;
+        }
         if (strcmp(node->call_name, "atomic_store") == 0 ||
             strcmp(node->call_name, "memory_barrier") == 0 || strcmp(node->call_name, "panic") == 0)
             return TYPE_VOID;
@@ -3648,6 +3656,16 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
         return lower_atomic_cmpxchg(cx, node);
     if (strcmp(name, "memory_barrier") == 0)
         return lower_memory_barrier(cx, node);
+    if (strcmp(name, "linear_into_raw") == 0 || strcmp(name, "linear_from_raw") == 0) {
+        if (node->arg_count != 1) {
+            char msg[160];
+            snprintf(msg, sizeof(msg), "'%s' expects 1 argument", name);
+            irgen_error_at(node, msg);
+            return ir_imm(0, TYPE_I32);
+        }
+        /* ADR-0059 决策 5：纯编译期零指令转换原语，直接透传底层值。 */
+        return lower_expr(cx, node->args[0]);
+    }
     if (strcmp(name, "panic") == 0)
         return lower_panic(cx, node);
 
@@ -5929,56 +5947,225 @@ static void check_local_escape(const ASTNode *decl) {
     esc_check_stmt(&e, decl->func_body);
 }
 
-/* ---- ADR-0058 决策 1：局部变量确定性初始化检查（Definite Initialization）---- */
+/* ---- ADR-0058 决策 1 & ADR-0059 决策 3/4：三态初始化与线性资源消费检查 ---- */
 
 #define DI_MAX_VARS 256
+#define DI_MAX_LOOPS 16
+
+enum {
+    DI_UNINIT = 0,
+    DI_INIT = 1,
+    DI_CONSUMED = 2,
+};
 
 typedef struct {
     const char *name;
-    unsigned char init;     /* 0 = Uninit, 1 = Init */
-    unsigned char is_agg;   /* 1 = struct/class/array（M1 过渡规则） */
-    unsigned char is_array; /* 1 = local array (decays to pointer when passed to calls) */
+    unsigned char init;       /* 0 = Uninit, 1 = Init, 2 = Consumed */
+    unsigned char is_agg;     /* 1 = struct/class/array（M1 过渡规则） */
+    unsigned char is_array;   /* 1 = local array (decays to pointer when passed to calls) */
+    unsigned char is_linear;  /* 1 = linear type (ADR-0059) */
+    unsigned char defer_c;    /* 1 = consumed by DEFER_ALWAYS */
+    unsigned char errdefer_c; /* 1 = consumed by DEFER_ON_ERR */
 } DiVar;
+
+typedef struct {
+    unsigned char init[DI_MAX_VARS];
+    unsigned char defer_c[DI_MAX_VARS];
+    unsigned char errdefer_c[DI_MAX_VARS];
+} DiSnap;
 
 typedef struct {
     DiVar vars[DI_MAX_VARS];
     int count;
+    int in_defer;     /* 0 = normal, 1 = DEFER_ALWAYS, 2 = DEFER_ON_ERR */
+    int in_ok_return; /* 1 = inside return Ok(...) */
+    int loop_depth;
+    int loop_var_limit[DI_MAX_LOOPS];
 } DiCtx;
 
-static DiVar *di_find(DiCtx *d, const char *name) {
-    if (!name)
-        return NULL;
-    for (int i = d->count - 1; i >= 0; i--) {
-        if (strcmp(d->vars[i].name, name) == 0)
-            return &d->vars[i];
-    }
-    return NULL;
+static int ir_type_is_linear(VarType t) {
+    VarType base = type_strip_const(t);
+    if (!type_is_struct(base))
+        return 0;
+    const char *sname = type_struct_name(base);
+    if (!sname)
+        return 0;
+    EnumDef *ed = enum_registry_lookup(sname);
+    if (ed && ed->is_linear)
+        return 1;
+    StructDef *sd = struct_registry_lookup(sname);
+    if (sd && sd->is_linear)
+        return 1;
+    return 0;
 }
 
-static void di_push(DiCtx *d, const char *name, int init, int is_agg, int is_array) {
+static void check_linear_decls(const ASTNode *program) {
+    if (!program)
+        return;
+    for (int i = 0; i < program->stmt_count; i++) {
+        const ASTNode *stmt = program->stmts[i];
+        if (!stmt)
+            continue;
+        if (stmt->type == AST_STRUCT_DECL) {
+            if (!stmt->is_linear) {
+                for (int f = 0; f < stmt->field_count; f++) {
+                    if (ir_type_is_linear(stmt->field_types[f])) {
+                        char msg[256];
+                        snprintf(
+                            msg, sizeof(msg),
+                            "struct '%s' contains linear field '%s' and must be declared linear",
+                            stmt->struct_name ? stmt->struct_name : "",
+                            stmt->field_names[f] ? stmt->field_names[f] : "");
+                        irgen_error_at(stmt, msg);
+                    }
+                }
+            }
+        } else if (stmt->type == AST_ENUM_DECL) {
+            if (!stmt->is_linear && stmt->enum_variant_payload_counts &&
+                stmt->enum_variant_payload_types) {
+                for (int v = 0; v < stmt->enum_variant_count; v++) {
+                    int pc = stmt->enum_variant_payload_counts[v];
+                    for (int j = 0; j < pc; j++) {
+                        if (ir_type_is_linear(stmt->enum_variant_payload_types[v][j])) {
+                            char msg[256];
+                            snprintf(msg, sizeof(msg),
+                                     "enum '%s' contains linear payload in variant '%s' and must "
+                                     "be declared linear",
+                                     stmt->enum_name ? stmt->enum_name : "",
+                                     stmt->enum_variant_names[v] ? stmt->enum_variant_names[v]
+                                                                 : "");
+                            irgen_error_at(stmt, msg);
+                            break;
+                        }
+                    }
+                }
+            }
+        } else if ((stmt->type == AST_VAR_DECL || stmt->type == AST_ARRAY_DECL) &&
+                   !stmt->is_extern_let) {
+            if (ir_type_is_linear(stmt->var_type)) {
+                const char *gname = top_var_decl_name(stmt);
+                char msg[256];
+                snprintf(msg, sizeof(msg), "global variable '%s' cannot have linear type",
+                         gname ? gname : "");
+                irgen_error_at(stmt, msg);
+            }
+        }
+    }
+}
+
+static int di_find_idx(const DiCtx *d, const char *name) {
+    if (!name)
+        return -1;
+    for (int i = d->count - 1; i >= 0; i--) {
+        if (strcmp(d->vars[i].name, name) == 0)
+            return i;
+    }
+    return -1;
+}
+
+static DiVar *di_find(DiCtx *d, const char *name) {
+    int idx = di_find_idx(d, name);
+    return idx >= 0 ? &d->vars[idx] : NULL;
+}
+
+static void di_push(DiCtx *d, const char *name, int init, int is_agg, int is_array, int is_linear) {
     if (!name || d->count >= DI_MAX_VARS)
         return;
     DiVar *v = &d->vars[d->count++];
     v->name = name;
-    v->init = (unsigned char)(init ? 1 : 0);
+    v->init = (unsigned char)(init ? DI_INIT : DI_UNINIT);
     v->is_agg = (unsigned char)(is_agg ? 1 : 0);
     v->is_array = (unsigned char)(is_array ? 1 : 0);
+    v->is_linear = (unsigned char)(is_linear ? 1 : 0);
+    v->defer_c = 0;
+    v->errdefer_c = 0;
 }
 
-static void di_save_init(const DiCtx *d, unsigned char *out, int n) {
-    for (int i = 0; i < n; i++)
-        out[i] = d->vars[i].init;
+static void di_save_snap(const DiCtx *d, DiSnap *out, int n) {
+    for (int i = 0; i < n; i++) {
+        out->init[i] = d->vars[i].init;
+        out->defer_c[i] = d->vars[i].defer_c;
+        out->errdefer_c[i] = d->vars[i].errdefer_c;
+    }
 }
 
-static void di_restore_init(DiCtx *d, const unsigned char *in, int n) {
-    for (int i = 0; i < n; i++)
-        d->vars[i].init = in[i];
+static void di_restore_snap(DiCtx *d, const DiSnap *in, int n) {
+    for (int i = 0; i < n; i++) {
+        d->vars[i].init = in->init[i];
+        d->vars[i].defer_c = in->defer_c[i];
+        d->vars[i].errdefer_c = in->errdefer_c[i];
+    }
 }
 
 static void di_report_uninit(const ASTNode *node, const char *name) {
     char msg[256];
     snprintf(msg, sizeof(msg), "use of uninitialized local variable '%s'", name);
     irgen_error_at(node, msg);
+}
+
+static void di_report_linear(const ASTNode *node, const char *fmt, const char *name) {
+    char msg[256];
+    snprintf(msg, sizeof(msg), fmt, name ? name : "");
+    irgen_error_at(node, msg);
+}
+
+static void di_consume_var(DiCtx *d, const ASTNode *node, int idx) {
+    if (idx < 0 || idx >= d->count)
+        return;
+    DiVar *v = &d->vars[idx];
+    if (!v->is_linear)
+        return;
+    if (v->init == DI_UNINIT) {
+        di_report_uninit(node, v->name);
+        return;
+    }
+    if (v->init == DI_CONSUMED) {
+        di_report_linear(node, "use of consumed linear variable '%s'", v->name);
+        return;
+    }
+    if (d->in_defer == 1) {
+        if (v->defer_c) {
+            di_report_linear(node, "linear variable '%s' is already consumed by defer", v->name);
+            return;
+        }
+        v->defer_c = 1;
+        return;
+    }
+    if (d->in_defer == 2) {
+        if (v->errdefer_c) {
+            di_report_linear(node, "linear variable '%s' is already consumed by errdefer", v->name);
+            return;
+        }
+        v->errdefer_c = 1;
+        return;
+    }
+    if (v->defer_c) {
+        di_report_linear(node, "linear variable '%s' is already consumed by defer", v->name);
+        return;
+    }
+    if (v->errdefer_c && !d->in_ok_return) {
+        di_report_linear(node, "linear variable '%s' is already consumed by errdefer", v->name);
+        return;
+    }
+    if (d->loop_depth > 0 && idx < d->loop_var_limit[d->loop_depth - 1]) {
+        di_report_linear(node, "cannot consume outer linear variable '%s' inside loop", v->name);
+        return;
+    }
+    v->init = DI_CONSUMED;
+}
+
+static void di_check_scope_exit(DiCtx *d, const ASTNode *node, int from_idx, int to_idx,
+                                int is_err_exit) {
+    for (int i = to_idx - 1; i >= from_idx; i--) {
+        DiVar *v = &d->vars[i];
+        if (!v->is_linear || v->init != DI_INIT)
+            continue;
+        if (v->defer_c)
+            continue;
+        if (is_err_exit && v->errdefer_c)
+            continue;
+        di_report_linear(node, "linear variable '%s' is not consumed before scope exit", v->name);
+    }
 }
 
 static int di_type_is_agg(VarType t) { return type_is_struct(type_strip_const(t)); }
@@ -6004,72 +6191,98 @@ static void di_mark_init_root(DiCtx *d, const ASTNode *n) {
         return;
     DiVar *v = di_find(d, root);
     if (v)
-        v->init = 1;
+        v->init = DI_INIT;
 }
 
 static int di_check_stmt(DiCtx *d, const ASTNode *n);
-static void di_check_expr(DiCtx *d, const ASTNode *n);
+static void di_check_expr_mode(DiCtx *d, const ASTNode *n, int consume);
+
+static void di_check_expr(DiCtx *d, const ASTNode *n) { di_check_expr_mode(d, n, 0); }
 
 static int di_check_match(DiCtx *d, const ASTNode *n) {
-    di_check_expr(d, n->expr);
+    di_check_expr_mode(d, n->expr, 1);
     if (n->match_arm_count <= 0)
         return 0;
     int orig_count = d->count;
-    unsigned char entry_init[DI_MAX_VARS];
-    unsigned char merged_init[DI_MAX_VARS];
-    di_save_init(d, entry_init, orig_count);
+    DiSnap entry_snap;
+    DiSnap merged_snap;
+    di_save_snap(d, &entry_snap, orig_count);
     int has_merged = 0;
     for (int i = 0; i < n->match_arm_count; i++) {
         const ASTNode *arm = n->match_arms[i];
         if (!arm)
             continue;
         d->count = orig_count;
-        di_restore_init(d, entry_init, orig_count);
+        di_restore_snap(d, &entry_snap, orig_count);
         for (int b = 0; b < arm->param_count; b++) {
             if (arm->params[b] && arm->params[b]->value)
-                di_push(d, arm->params[b]->value, 1, 0, 0);
+                di_push(d, arm->params[b]->value, 1, 0, 0, 0);
         }
         int arm_term = 0;
         if (arm->expr) {
             if (arm->expr->type == AST_BLOCK)
                 arm_term = di_check_stmt(d, arm->expr);
             else
-                di_check_expr(d, arm->expr);
+                di_check_expr_mode(d, arm->expr, 0);
         }
         if (!arm_term) {
             if (!has_merged) {
-                di_save_init(d, merged_init, orig_count);
+                di_save_snap(d, &merged_snap, orig_count);
                 has_merged = 1;
             } else {
-                for (int k = 0; k < orig_count; k++)
-                    merged_init[k] = (unsigned char)(merged_init[k] && d->vars[k].init);
+                for (int k = 0; k < orig_count; k++) {
+                    if (d->vars[k].is_linear) {
+                        if (merged_snap.init[k] != d->vars[k].init)
+                            di_report_linear(
+                                n,
+                                "linear variable '%s' has inconsistent consumption state across "
+                                "branches",
+                                d->vars[k].name);
+                        merged_snap.defer_c[k] =
+                            (unsigned char)(merged_snap.defer_c[k] && d->vars[k].defer_c);
+                        merged_snap.errdefer_c[k] =
+                            (unsigned char)(merged_snap.errdefer_c[k] && d->vars[k].errdefer_c);
+                    } else {
+                        merged_snap.init[k] = (unsigned char)((merged_snap.init[k] == DI_INIT) &&
+                                                              (d->vars[k].init == DI_INIT));
+                    }
+                }
             }
         }
     }
     d->count = orig_count;
     if (!has_merged) {
-        di_restore_init(d, entry_init, orig_count);
+        di_restore_snap(d, &entry_snap, orig_count);
         return 1;
     }
-    di_restore_init(d, merged_init, orig_count);
+    di_restore_snap(d, &merged_snap, orig_count);
     return 0;
 }
 
-static void di_check_expr(DiCtx *d, const ASTNode *n) {
+static void di_check_expr_mode(DiCtx *d, const ASTNode *n, int consume) {
     if (!n)
         return;
     switch (n->type) {
     case AST_IDENT: {
-        DiVar *v = di_find(d, n->value);
-        if (v && !v->init)
-            di_report_uninit(n, n->value);
+        int idx = di_find_idx(d, n->value);
+        if (idx >= 0) {
+            DiVar *v = &d->vars[idx];
+            if (v->init == DI_UNINIT)
+                di_report_uninit(n, n->value);
+            else if (v->init == DI_CONSUMED)
+                di_report_linear(n, "use of consumed linear variable '%s'", n->value);
+            else if (consume && v->is_linear)
+                di_consume_var(d, n, idx);
+        }
         break;
     }
     case AST_ARRAY_ACCESS: {
         di_check_expr(d, n->array_access_index);
         DiVar *v = di_find(d, n->array_access_name);
-        if (v && !v->init)
+        if (v && v->init == DI_UNINIT)
             di_report_uninit(n, n->array_access_name);
+        else if (v && v->init == DI_CONSUMED)
+            di_report_linear(n, "use of consumed linear variable '%s'", n->array_access_name);
         break;
     }
     case AST_BINARY:
@@ -6086,58 +6299,64 @@ static void di_check_expr(DiCtx *d, const ASTNode *n) {
         }
         if (n->unary_op &&
             (strcmp(n->unary_op, "borrow") == 0 || strcmp(n->unary_op, "borrow_mut") == 0)) {
-            di_check_expr(d, n->unary_expr);
+            /* 非消费借用：不改变 Init 状态，但拦截 Uninit / Consumed。 */
+            di_check_expr_mode(d, n->unary_expr, 0);
             break;
         }
         di_check_expr(d, n->unary_expr);
         break;
     case AST_CAST:
     case AST_QUESTION:
-        di_check_expr(d, n->expr);
+        di_check_expr_mode(d, n->expr, consume);
+        break;
+    case AST_ENUM_VARIANT:
+        for (int i = 0; i < n->arg_count; i++)
+            di_check_expr_mode(d, n->args[i], 1);
         break;
     case AST_FUNC_CALL:
         for (int i = 0; i < n->arg_count; i++) {
             const ASTNode *arg = n->args[i];
             if (arg && arg->type == AST_IDENT) {
-                DiVar *v = di_find(d, arg->value);
-                if (v && v->is_array && !v->init) {
+                int idx = di_find_idx(d, arg->value);
+                if (idx >= 0 && d->vars[idx].is_array && d->vars[idx].init == DI_UNINIT) {
                     /* M1 过渡兼容边界：数组名作实参退化为裸指针，等价于 address(arr)。 */
-                    v->init = 1;
+                    d->vars[idx].init = DI_INIT;
                     continue;
                 }
             }
-            di_check_expr(d, arg);
+            /* 按值传递实参消费线性变量；linear_into_raw 同理。 */
+            di_check_expr_mode(d, arg, 1);
         }
         break;
     case AST_METHOD_CALL: {
         for (int i = 0; i < n->arg_count; i++) {
             const ASTNode *arg = n->args[i];
             if (arg && arg->type == AST_IDENT) {
-                DiVar *v = di_find(d, arg->value);
-                if (v && v->is_array && !v->init) {
-                    v->init = 1;
+                int idx = di_find_idx(d, arg->value);
+                if (idx >= 0 && d->vars[idx].is_array && d->vars[idx].init == DI_UNINIT) {
+                    d->vars[idx].init = DI_INIT;
                     continue;
                 }
             }
-            di_check_expr(d, arg);
+            di_check_expr_mode(d, arg, 1);
         }
         /* M1 过渡规则：对未初始化聚合局部变量调用方法（如 b.init()）视作初始化。 */
         if (n->receiver && n->receiver->type == AST_IDENT) {
             DiVar *v = di_find(d, n->receiver->value);
-            if (v && v->is_agg && !v->init) {
-                v->init = 1;
+            if (v && v->is_agg && !v->is_linear && v->init == DI_UNINIT) {
+                v->init = DI_INIT;
                 break;
             }
         }
-        di_check_expr(d, n->receiver);
+        di_check_expr_mode(d, n->receiver, 0);
         break;
     }
     case AST_FIELD_ACCESS:
-        di_check_expr(d, n->field_object);
+        di_check_expr_mode(d, n->field_object, 0);
         break;
     case AST_NEW:
         for (int i = 0; i < n->new_arg_count; i++)
-            di_check_expr(d, n->new_args[i]);
+            di_check_expr_mode(d, n->new_args[i], 1);
         break;
     case AST_MATCH:
         (void)di_check_match(d, n);
@@ -6150,6 +6369,16 @@ static void di_check_expr(DiCtx *d, const ASTNode *n) {
 static int di_is_panic_call(const ASTNode *expr) {
     return expr && expr->type == AST_FUNC_CALL && expr->call_name &&
            strcmp(expr->call_name, "panic") == 0;
+}
+
+static int di_is_variant_call(const ASTNode *expr, const char *vname) {
+    if (!expr || !vname)
+        return 0;
+    if (expr->type == AST_FUNC_CALL && expr->call_name && strcmp(expr->call_name, vname) == 0)
+        return 1;
+    if (expr->type == AST_ENUM_VARIANT && expr->value && strcmp(expr->value, vname) == 0)
+        return 1;
+    return 0;
 }
 
 static int di_check_stmt(DiCtx *d, const ASTNode *n) {
@@ -6165,46 +6394,57 @@ static int di_check_stmt(DiCtx *d, const ASTNode *n) {
                 break;
             }
         }
+        if (!term)
+            di_check_scope_exit(d, n, saved, d->count, 0);
         d->count = saved;
         return term;
     }
     case AST_VAR_DECL: {
         int is_agg = di_type_is_agg(n->var_type);
+        int is_lin = ir_type_is_linear(n->var_type);
         if (n->var_init) {
-            di_check_expr(d, n->var_init);
-            di_push(d, n->var_name, 1, is_agg, 0);
+            di_check_expr_mode(d, n->var_init, 1);
+            di_push(d, n->var_name, 1, is_agg, 0, is_lin);
         } else {
-            di_push(d, n->var_name, 0, is_agg, 0);
+            di_push(d, n->var_name, 0, is_agg, 0, is_lin);
         }
         return 0;
     }
     case AST_ARRAY_DECL:
-        di_push(d, n->array_name, 0, 1, 1);
+        di_push(d, n->array_name, 0, 1, 1, ir_type_is_linear(n->var_type));
         return 0;
     case AST_ASSIGN: {
-        di_check_expr(d, n->assign_expr);
-        DiVar *v = di_find(d, n->assign_name);
-        if (v)
-            v->init = 1;
+        di_check_expr_mode(d, n->assign_expr, 1);
+        int idx = di_find_idx(d, n->assign_name);
+        if (idx >= 0) {
+            DiVar *v = &d->vars[idx];
+            if (v->is_linear && v->init == DI_INIT) {
+                di_report_linear(n, "cannot overwrite unconsumed linear variable '%s'", v->name);
+                return 0;
+            }
+            v->init = DI_INIT;
+            v->defer_c = 0;
+            v->errdefer_c = 0;
+        }
         return 0;
     }
     case AST_ARRAY_ASSIGN: {
         di_check_expr(d, n->array_index);
-        di_check_expr(d, n->array_assign_expr);
+        di_check_expr_mode(d, n->array_assign_expr, 1);
         DiVar *v = di_find(d, n->array_assign_name);
         if (v && v->is_agg)
-            v->init = 1;
-        else if (v && !v->init)
+            v->init = DI_INIT;
+        else if (v && v->init == DI_UNINIT)
             di_report_uninit(n, n->array_assign_name);
         return 0;
     }
     case AST_FIELD_ASSIGN: {
-        di_check_expr(d, n->field_value);
+        di_check_expr_mode(d, n->field_value, 1);
         if (n->field_object) {
             const char *root = di_lvalue_root_name(n->field_object);
             DiVar *v = root ? di_find(d, root) : NULL;
             if (v && v->is_agg)
-                v->init = 1;
+                v->init = DI_INIT;
             else
                 di_check_expr(d, n->field_object);
         }
@@ -6216,15 +6456,15 @@ static int di_check_stmt(DiCtx *d, const ASTNode *n) {
             const ASTNode *tgt = n->deref_target;
             if (tgt->type == AST_BINARY && tgt->left && tgt->left->type == AST_IDENT) {
                 DiVar *v = di_find(d, tgt->left->value);
-                if (v && v->is_array && !v->init) {
+                if (v && v->is_array && v->init == DI_UNINIT) {
                     di_check_expr(d, tgt->right);
-                    v->init = 1;
+                    v->init = DI_INIT;
                     return 0;
                 }
             } else if (tgt->type == AST_IDENT) {
                 DiVar *v = di_find(d, tgt->value);
-                if (v && v->is_array && !v->init) {
-                    v->init = 1;
+                if (v && v->is_array && v->init == DI_UNINIT) {
+                    v->init = DI_INIT;
                     return 0;
                 }
             }
@@ -6232,88 +6472,128 @@ static int di_check_stmt(DiCtx *d, const ASTNode *n) {
         }
         return 0;
     case AST_DELETE:
-        di_check_expr(d, n->expr);
+        di_check_expr_mode(d, n->expr, 1);
         return 0;
     case AST_EXPR_STMT:
         di_check_expr(d, n->expr);
         return di_is_panic_call(n->expr);
-    case AST_RETURN:
-        if (n->expr)
-            di_check_expr(d, n->expr);
+    case AST_RETURN: {
+        int is_err = 0;
+        int is_ok = 0;
+        if (n->expr) {
+            if (di_is_variant_call(n->expr, "Ok"))
+                is_ok = 1;
+            else if (di_is_variant_call(n->expr, "Err"))
+                is_err = 1;
+            int prev_ok = d->in_ok_return;
+            if (is_ok)
+                d->in_ok_return = 1;
+            di_check_expr_mode(d, n->expr, 1);
+            d->in_ok_return = prev_ok;
+        }
+        di_check_scope_exit(d, n, 0, d->count, is_err);
         return 1;
+    }
     case AST_BREAK:
     case AST_CONTINUE:
+        if (d->loop_depth > 0)
+            di_check_scope_exit(d, n, d->loop_var_limit[d->loop_depth - 1], d->count, 0);
         return 1;
     case AST_DEFER:
     case AST_ERRDEFER: {
         int saved = d->count;
-        unsigned char entry_init[DI_MAX_VARS];
-        di_save_init(d, entry_init, saved);
+        int prev_defer = d->in_defer;
+        DiSnap entry_snap;
+        di_save_snap(d, &entry_snap, saved);
+        d->in_defer = (n->type == AST_ERRDEFER) ? 2 : 1;
         (void)di_check_stmt(d, n->expr);
+        d->in_defer = prev_defer;
         d->count = saved;
-        di_restore_init(d, entry_init, saved);
+        /* 仅保留 defer/errdefer 对外层线性变量的消费承诺标记，不改 init 状态。 */
+        for (int k = 0; k < saved; k++) {
+            unsigned char dc = d->vars[k].defer_c;
+            unsigned char ec = d->vars[k].errdefer_c;
+            d->vars[k].init = entry_snap.init[k];
+            d->vars[k].defer_c = (unsigned char)(dc || entry_snap.defer_c[k]);
+            d->vars[k].errdefer_c = (unsigned char)(ec || entry_snap.errdefer_c[k]);
+        }
         return 0;
     }
     case AST_IF: {
         di_check_expr(d, n->if_cond);
         int orig_count = d->count;
-        unsigned char entry_init[DI_MAX_VARS];
-        unsigned char then_init[DI_MAX_VARS];
-        di_save_init(d, entry_init, orig_count);
+        DiSnap entry_snap;
+        DiSnap then_snap;
+        di_save_snap(d, &entry_snap, orig_count);
         int then_term = di_check_stmt(d, n->if_body);
-        di_save_init(d, then_init, orig_count);
+        di_save_snap(d, &then_snap, orig_count);
         d->count = orig_count;
-        di_restore_init(d, entry_init, orig_count);
+        di_restore_snap(d, &entry_snap, orig_count);
         int else_term = n->else_body ? di_check_stmt(d, n->else_body) : 0;
         if (then_term && else_term) {
             d->count = orig_count;
             for (int k = 0; k < orig_count; k++) {
-                if (d->vars[k].is_agg)
-                    d->vars[k].init = (unsigned char)(then_init[k] || d->vars[k].init);
+                if (d->vars[k].is_agg && !d->vars[k].is_linear)
+                    d->vars[k].init = (unsigned char)(then_snap.init[k] || d->vars[k].init);
                 else
-                    d->vars[k].init = entry_init[k];
+                    d->vars[k].init = entry_snap.init[k];
             }
             return 1;
         }
         if (then_term && !else_term) {
             d->count = orig_count;
             for (int k = 0; k < orig_count; k++) {
-                if (d->vars[k].is_agg && then_init[k])
-                    d->vars[k].init = 1;
+                if (d->vars[k].is_agg && !d->vars[k].is_linear && then_snap.init[k] == DI_INIT)
+                    d->vars[k].init = DI_INIT;
             }
             return 0;
         }
         if (!then_term && else_term) {
             d->count = orig_count;
             for (int k = 0; k < orig_count; k++) {
-                if (d->vars[k].is_agg)
-                    d->vars[k].init = (unsigned char)(then_init[k] || d->vars[k].init);
+                if (d->vars[k].is_agg && !d->vars[k].is_linear)
+                    d->vars[k].init = (unsigned char)(then_snap.init[k] || d->vars[k].init);
                 else
-                    d->vars[k].init = then_init[k];
+                    d->vars[k].init = then_snap.init[k];
             }
             return 0;
         }
         d->count = orig_count;
         for (int k = 0; k < orig_count; k++) {
-            if (d->vars[k].is_agg)
-                d->vars[k].init = (unsigned char)(then_init[k] || d->vars[k].init);
-            else
-                d->vars[k].init = (unsigned char)(then_init[k] && d->vars[k].init);
+            if (d->vars[k].is_linear) {
+                if (then_snap.init[k] != d->vars[k].init)
+                    di_report_linear(
+                        n,
+                        "linear variable '%s' has inconsistent consumption state across branches",
+                        d->vars[k].name);
+                d->vars[k].defer_c = (unsigned char)(then_snap.defer_c[k] && d->vars[k].defer_c);
+                d->vars[k].errdefer_c =
+                    (unsigned char)(then_snap.errdefer_c[k] && d->vars[k].errdefer_c);
+            } else if (d->vars[k].is_agg) {
+                d->vars[k].init = (unsigned char)(then_snap.init[k] || d->vars[k].init);
+            } else {
+                d->vars[k].init =
+                    (unsigned char)((then_snap.init[k] == DI_INIT) && (d->vars[k].init == DI_INIT));
+            }
         }
         return 0;
     }
     case AST_WHILE: {
         di_check_expr(d, n->while_cond);
         int orig_count = d->count;
-        unsigned char entry_init[DI_MAX_VARS];
-        di_save_init(d, entry_init, orig_count);
+        DiSnap entry_snap;
+        di_save_snap(d, &entry_snap, orig_count);
+        if (d->loop_depth < DI_MAX_LOOPS)
+            d->loop_var_limit[d->loop_depth] = orig_count;
+        d->loop_depth++;
         (void)di_check_stmt(d, n->while_body);
+        d->loop_depth--;
         /* 保守规则：循环体可能执行 0 次，不提升外部标量 Uninit 变量状态；
-         * M1 过渡规则：聚合局部缓冲（如 while 循环逐元素填充 digits[i] = ...）保留其 Init 提升。 */
+         * M1 过渡规则：非线性的聚合局部缓冲保留其 Init 提升。 */
         d->count = orig_count;
         for (int k = 0; k < orig_count; k++) {
-            if (!d->vars[k].is_agg)
-                d->vars[k].init = entry_init[k];
+            if (!d->vars[k].is_agg || d->vars[k].is_linear)
+                d->vars[k].init = entry_snap.init[k];
         }
         return 0;
     }
@@ -6331,9 +6611,12 @@ static void check_definite_init(const ASTNode *decl) {
     memset(&d, 0, sizeof(d));
     for (int i = 0; i < decl->param_count; i++) {
         if (decl->params && decl->params[i] && decl->params[i]->value)
-            di_push(&d, decl->params[i]->value, 1, di_type_is_agg(decl->param_types[i]), 0);
+            di_push(&d, decl->params[i]->value, 1, di_type_is_agg(decl->param_types[i]), 0,
+                    ir_type_is_linear(decl->param_types[i]));
     }
-    (void)di_check_stmt(&d, decl->func_body);
+    int term = di_check_stmt(&d, decl->func_body);
+    if (!term)
+        di_check_scope_exit(&d, decl, 0, d.count, 0);
 }
 
 /* ---- 函数降级 ---- */
@@ -6703,6 +6986,7 @@ IrProgram *irgen_build(ASTNode *program, int user_stmt_start, const char *src_pa
 
     check_extern_let_decls(program);
     check_export_and_sections(program);
+    check_linear_decls(program);
     collect_symbols(program);
     for (int i = 0; i < program->stmt_count; i++) {
         ASTNode *stmt = program->stmts[i];

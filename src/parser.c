@@ -3441,6 +3441,79 @@ ASTNode *parser_parse_program(Parser *p) {
                 }
                 continue;
             }
+            if (nt == TOK_LINEAR) {
+                Token *lkw = advance(p);
+                TokenType lt = current(p)->type;
+                if (lt == TOK_ENUM) {
+                    ASTNode *decl = parse_enum_decl(p);
+                    if (decl) {
+                        decl->is_linear = 1;
+                        {
+                            EnumDef *ed = enum_registry_lookup(decl->enum_name);
+                            if (ed)
+                                ed->is_linear = 1;
+                        }
+                        decl->visibility = vis;
+                        decl->has_explicit_vis = 1;
+                        decl->is_exported = (vis != VIS_PRIVATE);
+                        ast_add_stmt(program, decl);
+                    }
+                    continue;
+                }
+                if (lt == TOK_STRUCT || lt == TOK_CLASS) {
+                    ASTNode *decl = parse_struct_decl(p);
+                    if (decl) {
+                        decl->is_linear = 1;
+                        {
+                            StructDef *sd = struct_registry_lookup(decl->struct_name);
+                            if (sd)
+                                sd->is_linear = 1;
+                        }
+                        decl->visibility = vis;
+                        decl->has_explicit_vis = 1;
+                        decl->is_exported = (vis != VIS_PRIVATE);
+                        if (has_pending_layout) {
+                            decl->struct_layout = pending_layout;
+                            has_pending_layout = 0;
+                            pending_layout = LAYOUT_DEFAULT;
+                        }
+                        if (has_pending_align) {
+                            decl->explicit_align = pending_align;
+                            has_pending_align = 0;
+                            pending_align = 0;
+                        }
+                        if (has_pending_must_use) {
+                            decl->is_must_use = 1;
+                            has_pending_must_use = 0;
+                        }
+                        ast_add_stmt(program, decl);
+                    }
+                    continue;
+                }
+                if (lt == TOK_TYPE) {
+                    ASTNode *tdecl = parse_type_decl(p);
+                    if (tdecl) {
+                        tdecl->is_linear = 1;
+                        if (tdecl->type_body) {
+                            tdecl->type_body->is_linear = 1;
+                            {
+                                StructDef *sd =
+                                    struct_registry_lookup(tdecl->type_body->struct_name);
+                                if (sd)
+                                    sd->is_linear = 1;
+                            }
+                        }
+                        tdecl->visibility = vis;
+                        tdecl->has_explicit_vis = 1;
+                        tdecl->is_exported = (vis != VIS_PRIVATE);
+                        ast_add_stmt(program, tdecl);
+                    }
+                    continue;
+                }
+                diag_error(p->path, lkw->line, 0, "expected struct, enum, or type after linear");
+                p->had_error = 1;
+                continue;
+            }
             if (is_struct_or_enum_keyword(p)) {
                 ASTNode *decl = (nt == TOK_ENUM) ? parse_enum_decl(p) : parse_struct_decl(p);
                 if (decl) {
@@ -3513,6 +3586,65 @@ ASTNode *parser_parse_program(Parser *p) {
             }
             ast_add_stmt(program, decl);
             expect(p, TOK_SEMICOLON, ";");
+        } else if (t == TOK_LINEAR) {
+            module_declaration_allowed = 0;
+            Token *lkw = advance(p);
+            TokenType lt = current(p)->type;
+            if (lt == TOK_ENUM) {
+                ASTNode *decl = parse_enum_decl(p);
+                if (decl) {
+                    decl->is_linear = 1;
+                    {
+                        EnumDef *ed = enum_registry_lookup(decl->enum_name);
+                        if (ed)
+                            ed->is_linear = 1;
+                    }
+                    ast_add_stmt(program, decl);
+                }
+            } else if (lt == TOK_STRUCT || lt == TOK_CLASS) {
+                ASTNode *decl = parse_struct_decl(p);
+                if (decl) {
+                    decl->is_linear = 1;
+                    {
+                        StructDef *sd = struct_registry_lookup(decl->struct_name);
+                        if (sd)
+                            sd->is_linear = 1;
+                    }
+                    if (has_pending_layout) {
+                        decl->struct_layout = pending_layout;
+                        has_pending_layout = 0;
+                        pending_layout = LAYOUT_DEFAULT;
+                    }
+                    if (has_pending_align) {
+                        decl->explicit_align = pending_align;
+                        has_pending_align = 0;
+                        pending_align = 0;
+                    }
+                    if (has_pending_must_use) {
+                        decl->is_must_use = 1;
+                        has_pending_must_use = 0;
+                    }
+                    ast_add_stmt(program, decl);
+                }
+            } else if (lt == TOK_TYPE) {
+                ASTNode *tdecl = parse_type_decl(p);
+                if (tdecl) {
+                    tdecl->is_linear = 1;
+                    if (tdecl->type_body) {
+                        tdecl->type_body->is_linear = 1;
+                        {
+                            StructDef *sd = struct_registry_lookup(tdecl->type_body->struct_name);
+                            if (sd)
+                                sd->is_linear = 1;
+                        }
+                    }
+                    tdecl->is_exported = 1;
+                    ast_add_stmt(program, tdecl);
+                }
+            } else {
+                diag_error(p->path, lkw->line, 0, "expected struct, enum, or type after linear");
+                p->had_error = 1;
+            }
         } else if (t == TOK_TYPE) {
             module_declaration_allowed = 0;
             ASTNode *tdecl = parse_type_decl(p);

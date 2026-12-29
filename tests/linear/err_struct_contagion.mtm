@@ -1,0 +1,11 @@
+linear struct Handle {
+    id: i32;
+}
+
+struct Wrapper {
+    h: Handle;
+}
+
+function main(): i32 {
+    return 0;
+}

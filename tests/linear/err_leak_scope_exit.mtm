@@ -1,0 +1,9 @@
+linear struct Handle {
+    id: i32;
+}
+
+function main(): i32 {
+    let h: Handle;
+    h.id = 1;
+    return 0;
+}

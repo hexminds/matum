@@ -90,6 +90,7 @@ public unsafe function is_keyword_span(buf: pointer(byte), off: i32, len: i32): 
     if (buf_eq_lit(buf, off, len, "import")) { return 1; }
     if (buf_eq_lit(buf, off, len, "defer")) { return 1; }
     if (buf_eq_lit(buf, off, len, "errdefer")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "linear")) { return 1; }
     if (buf_eq_lit(buf, off, len, "static_assert")) { return 1; }
     if (buf_eq_lit(buf, off, len, "size_of")) { return 1; }
     if (buf_eq_lit(buf, off, len, "align_of")) { return 1; }

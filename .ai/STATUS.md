@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 260 (Confirmed 18, Done 216, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
-- **Sessions**: 199 (latest: [SESSION-20261230-19](sessions/SESSION-20261230-19.md))
+- **Task cards**: 261 (Confirmed 18, Done 217, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
+- **Sessions**: 200 (latest: [SESSION-20261230-20](sessions/SESSION-20261230-20.md))
 - **ADRs**: 59
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0261](task-cards/TC-0261-adr0059-linear-resources.md) | Done | L3 | 2026-12-30T05:42:00+08:00 | 落地 ADR-0059：linear 线性资源标记、三态消费检查与跨边界原语（双前端） |
 | [TC-0260](task-cards/TC-0260-adr0058-definite-init-and-errdefer.md) | Done | L3 | 2026-12-30T05:10:00+08:00 | 落地 ADR-0058：局部变量确定性初始化检查与 errdefer 错误早退清理（双前端） |
 | [TC-0259](task-cards/TC-0259-np11-s4h-ssa-asm-and-incomplete-inline.md) | Done | L2 | 2026-12-30T05:00:00+08:00 | NP-11 / ADR-0029 S4h：修复 SSA AST_ASM 漏标 incomplete 与 incomplete 叶子函数被误内联缺陷 |
 | [TC-0258](task-cards/TC-0258-np11-s4g-ssa-remaining-suites.md) | Done | L2 | 2026-12-30T04:42:00+08:00 | NP-11 / ADR-0029 S4g：将 --ssa-codegen 差分扩展至 allocator/layout/must_use/panic/io/unsafe/abi 7 个套件并修复 3 处根因缺陷 |
 | [TC-0257](task-cards/TC-0257-np11-s4f-ssa-types-sret-enum-guards.md) | Done | L2 | 2026-12-30T04:28:00+08:00 | NP-11 / ADR-0029 S4f：修复 x64_ir 负 64 位立即数零扩展、SSA cast 32 位截断折叠与 struct/enum sret/match 完整性守卫 |
-| [TC-0256](task-cards/TC-0256-np11-s4e-ssa-codegen-diff-zero.md) | Done | L2 | 2026-12-30T04:15:00+08:00 | NP-11 / ADR-0029 S4e：修复 SSA Lowering 操作数契约（STORE_IND/ELEM_ADDR/LEA/间接调用）与双发射守卫 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-20](sessions/SESSION-20261230-20.md) | ADR-0059 / TC-0261：双前端落地 linear 线性资源标记、三态消费检查与跨边界原语 |
 | 2026-12-30 | [SESSION-20261230-19](sessions/SESSION-20261230-19.md) | ADR-0058 / TC-0260：双前端落地局部变量确定性初始化检查与 errdefer 错误早退清理 |
 | 2026-12-30 | [SESSION-20261230-18](sessions/SESSION-20261230-18.md) | NP-11 / ADR-0029 S4h：剩余 17 套件 `--ssa-codegen` 差分与 2 处根因修复 |
 | 2026-12-30 | [SESSION-20261230-17](sessions/SESSION-20261230-17.md) | NP-11 / ADR-0029 S4g：其余 7 套件 `--ssa-codegen` 差分全对齐 |
 | 2026-12-30 | [SESSION-20261230-16](sessions/SESSION-20261230-16.md) | NP-11 / ADR-0029 S4f：高阶 5 套件 `--ssa-codegen` 差分 94/94 全对齐 |
-| 2026-12-30 | [SESSION-20261230-15](sessions/SESSION-20261230-15.md) | NP-11 / ADR-0029 S4e：基础 6 套件 `--ssa-codegen` 差分 39/39 全对齐 |

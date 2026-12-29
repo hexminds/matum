@@ -530,6 +530,8 @@ static Token *read_ident(Lexer *lex) {
         return token_new(TOK_DEFER, buf, lex->line, start_col);
     if (strcmp(buf, "errdefer") == 0)
         return token_new(TOK_ERRDEFER, buf, lex->line, start_col);
+    if (strcmp(buf, "linear") == 0)
+        return token_new(TOK_LINEAR, buf, lex->line, start_col);
     if (strcmp(buf, "struct") == 0)
         return token_new(TOK_STRUCT, buf, lex->line, start_col);
     if (strcmp(buf, "class") == 0)

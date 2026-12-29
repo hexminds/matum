@@ -159,6 +159,7 @@ typedef struct ASTNode {
     StructLayout struct_layout; /* AST_STRUCT_DECL: default / C / auto / packed */
     int explicit_align;         /* AST_STRUCT_DECL: #[align(N)] 字节数 N，0 = 未指定（ADR-0049） */
     int is_must_use;            /* #[must_use] on function / extern / struct / class */
+    int is_linear;              /* linear struct / enum / type（ADR-0059） */
     int is_naked;               /* #[naked] on function */
     int is_interrupt;           /* #[interrupt] on function */
     int is_panic_handler;       /* #[panic_handler] on function（ADR-0051：全程序至多一个） */
@@ -425,6 +426,7 @@ typedef struct {
     int total_size;
     int total_align;
     int is_must_use;
+    int is_linear; /* linear struct/class（ADR-0059） */
 } StructDef;
 
 /* register/lookup struct definitions by name */
@@ -457,6 +459,7 @@ typedef struct {
     int payload_align;      /* union 对齐 = max 各变体负载对齐 */
     ASTNode *template_decl; /* 泛型模板 AST（注册表自有深拷贝） */
     int pre_registered;     /* 非 0 表示模块预注册短名占位条目（精确同名真定义优先） */
+    int is_linear;          /* linear enum（ADR-0059） */
 } EnumDef;
 
 /* 实例化参数化 enum，返回具体枚举名（mangled）；失败返回 NULL。 */

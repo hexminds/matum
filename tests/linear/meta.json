@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "线性资源 linear（ADR-0059）",
+    "description": "linear 类型标记、传染性规则、三态消费数据流、defer/errdefer 联动与零指令跨边界原语"
+  },
+  "en": {
+    "name": "Linear Resources (ADR-0059)",
+    "description": "linear type markers, contagion rules, three-state consumption flow, defer/errdefer integration, and zero-cost raw conversion primitives"
+  },
+  "order": 51
+}

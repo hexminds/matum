@@ -1,0 +1,12 @@
+linear struct Handle {
+    id: i32;
+}
+
+enum Holder {
+    None,
+    Some(Handle)
+}
+
+function main(): i32 {
+    return 0;
+}

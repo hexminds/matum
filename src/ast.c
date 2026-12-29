@@ -116,6 +116,7 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
     def->field_count = total_fields;
     def->total_size = struct_decl->struct_size;
     def->is_must_use = struct_decl->is_must_use;
+    def->is_linear = struct_decl->is_linear;
 
     for (int i = 0; i < base_count; i++) {
         def->field_names[i] = strdup(base->field_names[i]);
@@ -1153,6 +1154,7 @@ void enum_registry_register(ASTNode *enum_decl) {
     EnumDef *def = &g_enum_defs[g_enum_count++];
     def->name = strdup(enum_decl->enum_name);
     def->pre_registered = 0;
+    def->is_linear = enum_decl->is_linear;
     if (enum_decl->enum_type_param_count > 0) {
         TypeArg *identity =
             (TypeArg *)calloc((size_t)enum_decl->enum_type_param_count, sizeof(TypeArg));
@@ -1971,6 +1973,7 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
         n->struct_name = safe_strdup(node->struct_name);
         n->base_name = node->base_name ? strdup(node->base_name) : NULL;
         n->is_class = node->is_class;
+        n->is_linear = node->is_linear;
         n->field_count = node->field_count;
         n->struct_size = node->struct_size;
         n->field_names =
@@ -1990,6 +1993,7 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
 
     case AST_ENUM_DECL:
         n->enum_name = safe_strdup(node->enum_name);
+        n->is_linear = node->is_linear;
         n->enum_variant_count = node->enum_variant_count;
         n->enum_variant_names = (char **)malloc(
             sizeof(char *) * (node->enum_variant_count ? node->enum_variant_count : 1));

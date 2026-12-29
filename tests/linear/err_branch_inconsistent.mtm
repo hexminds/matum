@@ -1,0 +1,19 @@
+linear struct Handle {
+    id: i32;
+}
+
+function free_handle(h: Handle): i32 {
+    let id: i32 = h.id;
+    unsafe { linear_into_raw(h); }
+    return id;
+}
+
+function main(): i32 {
+    let h: Handle;
+    h.id = 1;
+    let c: i32 = 1;
+    if (c != 0) {
+        free_handle(h);
+    }
+    return 0;
+}

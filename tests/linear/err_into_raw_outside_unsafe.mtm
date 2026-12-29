@@ -1,0 +1,10 @@
+linear struct Handle {
+    id: i32;
+}
+
+function main(): i32 {
+    let h: Handle;
+    h.id = 1;
+    let r: i32 = linear_into_raw(h);
+    return r;
+}
