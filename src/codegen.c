@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "backend/backend_8086.h"
 #include "backend/x64_common.h"
@@ -33,6 +34,7 @@ static int g_dump_ssa_regalloc = 0;
 static int g_dump_ssa_x64_regalloc = 0;
 static int g_dump_ssa_stats = 0;
 static int g_dump_ssa_lower = 0;
+static int g_ssa_codegen = 0;
 static const char *g_src_path = NULL; /* 输入文件路径，用于语义诊断定位 */
 
 void codegen_set_user_program(int enabled) { x64_emit_set_user_program(enabled); }
@@ -58,6 +60,8 @@ void codegen_set_ssa_x64_regalloc_dump(int enabled) { g_dump_ssa_x64_regalloc = 
 void codegen_set_ssa_stats_dump(int enabled) { g_dump_ssa_stats = enabled; }
 
 void codegen_set_ssa_lower_dump(int enabled) { g_dump_ssa_lower = enabled; }
+
+void codegen_set_ssa_codegen(int enabled) { g_ssa_codegen = enabled ? 1 : 0; }
 
 static void codegen_print_ssa_lower_summary(const IrProgram *ir) {
     printf("=== IR (SSA LOWERED) ===\n");
@@ -98,6 +102,69 @@ static void codegen_print_ssa_lower_summary(const IrProgram *ir) {
             }
         }
     }
+}
+
+static int codegen_ir_func_max_label(const IrProgram *p) {
+    int max_lbl = 0;
+    for (int i = 0; i < p->func_count; i++) {
+        const IrFunc *f = &p->funcs[i];
+        if (f->next_label > max_lbl)
+            max_lbl = f->next_label;
+        for (int k = 0; k < f->code_count; k++) {
+            const IrInstr *in = &f->code[k];
+            if ((in->op == IR_LABEL || in->op == IR_JMP || in->op == IR_JZ) && in->label >= max_lbl)
+                max_lbl = in->label + 1;
+        }
+    }
+    return max_lbl;
+}
+
+static int codegen_ssa_func_eligible(const IrFunc *bf, const IrFunc *sf) {
+    if (!bf || !sf || !bf->from_input)
+        return 0;
+    if (bf->sret || bf->is_naked || bf->is_interrupt || bf->is_panic_handler || bf->sym_overloaded)
+        return 0;
+    /* 确保降级后的调用/标签/返回完整（防止未双发射表达式导致空 ret） */
+    for (int k = 0; k < sf->code_count; k++) {
+        const IrInstr *in = &sf->code[k];
+        if (in->op == IR_CALL && !(in->flags & IRF_INDIRECT) && !in->sym_name)
+            return 0;
+        if (in->op == IR_RET && !bf->is_void && !(in->flags & IRF_RET_VAL))
+            return 0;
+    }
+    return 1;
+}
+
+/* 将优化并降级后的 SSA 用户函数安全替换进 base IrProgram（swap 所有权，零泄漏）。
+ * 同时将替换函数的整数标签整体平移到 base 现有最大标签之上，避免与预置库 matum_L%d 冲突。 */
+static int codegen_splice_ssa_funcs(IrProgram *base, IrProgram *ssa_ir) {
+    int label_bias = codegen_ir_func_max_label(base);
+    int replaced = 0;
+    for (int i = 0; i < base->func_count; i++) {
+        IrFunc *bf = &base->funcs[i];
+        if (!bf->from_input || !bf->name)
+            continue;
+        for (int j = 0; j < ssa_ir->func_count; j++) {
+            IrFunc *sf = &ssa_ir->funcs[j];
+            if (!sf->name || strcmp(bf->name, sf->name) != 0)
+                continue;
+            if (!codegen_ssa_func_eligible(bf, sf))
+                break;
+            for (int k = 0; k < sf->code_count; k++) {
+                IrInstr *in = &sf->code[k];
+                if (in->op == IR_LABEL || in->op == IR_JMP || in->op == IR_JZ)
+                    in->label += label_bias;
+            }
+            sf->next_label += label_bias;
+            /* swap：让 ir_free_program(ssa_ir) 回收旧函数体，base 持有优化降级后的函数体 */
+            IrFunc tmp = *bf;
+            *bf = *sf;
+            *sf = tmp;
+            replaced++;
+            break;
+        }
+    }
+    return replaced;
 }
 
 /* 打印块参数 SSA 观察器 dump：读取 irgen 双发射产出的真实 SSA 并先做结构校验。
@@ -187,7 +254,8 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
     int is_sysv = (target == CODEGEN_GAS || target == CODEGEN_DARWIN) && !g_win64_tatum;
     irgen_set_target_default_abi(is_sysv);
     irgen_set_ssa_dump(g_dump_ssa || g_dump_ssa_opt || g_dump_ssa_regalloc ||
-                       g_dump_ssa_x64_regalloc || g_dump_ssa_stats || g_dump_ssa_lower);
+                       g_dump_ssa_x64_regalloc || g_dump_ssa_stats || g_dump_ssa_lower ||
+                       g_ssa_codegen);
     IrProgram *ir = irgen_build(program, g_user_stmt_start, g_src_path);
     if (!ir) {
         g_codegen_error = 1;
@@ -207,14 +275,44 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
         return NULL;
     }
 
+    IrProgram *emit_ir = ir;
+    IrProgram *ssa_emit_ir = NULL;
+    if (g_ssa_codegen) {
+        const SsaProgram *ssa = irgen_get_ssa();
+        if (!ssa || ssa_validate_program(ssa, g_src_path) != 0) {
+            ir_free_program(ir);
+            g_codegen_error = 1;
+            return NULL;
+        }
+        ssa_optimize_program((SsaProgram *)ssa);
+        if (ssa_validate_program(ssa, g_src_path) != 0) {
+            ir_free_program(ir);
+            g_codegen_error = 1;
+            return NULL;
+        }
+        ssa_emit_ir = ssa_lower_to_ir_with_meta(ssa, ir);
+        if (!ssa_emit_ir) {
+            ir_free_program(ir);
+            g_codegen_error = 1;
+            return NULL;
+        }
+        codegen_splice_ssa_funcs(ir, ssa_emit_ir);
+        ir_free_program(ssa_emit_ir);
+        ssa_emit_ir = NULL;
+    }
+
     x64_emit_set_source_path(g_src_path);
-    char *asm_text = x64_emit_program(ir, target);
+    char *asm_text = x64_emit_program(emit_ir, target);
     if (x64_emit_had_error()) { /* 内联汇编渲染失败：诊断已输出 */
         free(asm_text);
+        if (ssa_emit_ir)
+            ir_free_program(ssa_emit_ir);
         ir_free_program(ir);
         g_codegen_error = 1;
         return NULL;
     }
+    if (ssa_emit_ir)
+        ir_free_program(ssa_emit_ir);
     ir_free_program(ir);
     return asm_text;
 }

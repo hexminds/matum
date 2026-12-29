@@ -659,6 +659,9 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
     if (meta)
         ssa_lower_copy_program_meta(ir, meta);
 
+    /* matum_L%d 在目标汇编中为全程序唯一标签空间，跨函数单调递增分配 */
+    int next_global_label = 0;
+
     for (int fi = 0; fi < p->func_count; fi++) {
         const SsaFunc *sf = &p->funcs[fi];
         const IrFunc *mf = ssa_find_meta_func(meta, sf->name);
@@ -697,12 +700,12 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
             }
         }
 
-        /* 为所有基本块预先分配确定性整数 label 编号，匹配后端 matum_L%d */
+        /* 为所有基本块预先分配全程序唯一的确定性整数 label 编号，匹配后端 matum_L%d */
         int *blk_labels = NULL;
         if (sf->block_count > 0) {
             blk_labels = (int *)malloc((size_t)sf->block_count * sizeof(int));
             for (int bi = 0; bi < sf->block_count; bi++)
-                blk_labels[bi] = ir_new_label(irf);
+                blk_labels[bi] = next_global_label++;
         }
 
         for (int bi = 0; bi < sf->block_count; bi++) {
@@ -835,7 +838,7 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
                     jz->text = safe_strdup(else_lbl);
                     ssa_lower_emit_jmp(irf, then_lbl_id, then_lbl);
                 } else {
-                    int else_edge_id = ir_new_label(irf);
+                    int else_edge_id = next_global_label++;
                     char else_edge[160];
                     snprintf(else_edge, sizeof(else_edge), ".ssa_%s_e%d_%d",
                              sf->name ? sf->name : "fn", blk->id, t->else_block);
@@ -870,6 +873,7 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
             }
         }
         free(blk_labels);
+        irf->next_label = next_global_label;
     }
     return ir;
 }

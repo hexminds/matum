@@ -43,6 +43,10 @@ void codegen_set_ssa_stats_dump(int enabled);
  * （NP-11 S4a / TC-0248）。 */
 void codegen_set_ssa_lower_dump(int enabled);
 
+/* 实验开关（--ssa-codegen）：enabled 为真时将优化并降级后的 SSA IR
+ * 实际送入目标后端发射代码（NP-11 S4b / TC-0249，默认关闭）。 */
+void codegen_set_ssa_codegen(int enabled);
+
 /* 登记输入文件路径：语义阶段（irgen）的诊断用它输出 `<文件>:<行>: error: …`。
  * 传 NULL 时诊断退化为 `error: …`。 */
 void codegen_set_source_path(const char *path);

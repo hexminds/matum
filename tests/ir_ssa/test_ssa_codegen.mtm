@@ -1,0 +1,20 @@
+// test_ssa_codegen.mtm — TC-0249 / NP-11 S4b:
+// 验证 --ssa-codegen 经「SSA 优化 -> 校验 -> ssa_lower_to_ir_with_meta -> x64_emit_program」
+// 端到端编译、汇编、链接并运行得到预期退出码 42。
+
+function add_one(x: i32): i32 {
+    return x + 1;
+}
+
+function choose(flag: i32, v: i32, offset: i32): i32 {
+    if (flag != 0) {
+        return add_one(v) + offset;
+    }
+    return v - offset;
+}
+
+function main(): i32 {
+    let a: i32 = choose(1, 36, 5);
+    let b: i32 = choose(0, 5, 5);
+    return a + b;
+}
