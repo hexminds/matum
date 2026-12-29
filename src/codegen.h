@@ -24,6 +24,10 @@ void codegen_set_ir_dump(int enabled, int user_stmt_start);
  * 最小可观察路径，不接真实 irgen 降级、不改现有发射路径。 */
 void codegen_set_ssa_dump(int enabled);
 
+/* 调试支持（--ssa-opt）：enabled 为真时在校验后执行 ssa_optimize_program()
+ * （常量传播/折叠 + 分支折叠 + 不可达块清理 + 级联 DCE）并打印优化后 SSA。 */
+void codegen_set_ssa_opt_dump(int enabled);
+
 /* 登记输入文件路径：语义阶段（irgen）的诊断用它输出 `<文件>:<行>: error: …`。
  * 传 NULL 时诊断退化为 `error: …`。 */
 void codegen_set_source_path(const char *path);

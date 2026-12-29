@@ -215,6 +215,7 @@ static void print_usage(const char *prog) {
     printf("  --ast       Print AST (debug)\n");
     printf("  --ir        Print three-address code (TAC) of the input file (debug)\n");
     printf("  --ssa       Print block-argument SSA IR (debug)\n");
+    printf("  --ssa-opt   Print optimized block-argument SSA IR (debug)\n");
     printf("  -L, --lib-path <dir>  Add a library search directory (repeatable;\n");
     printf("              multiple dirs in one value are separated by '%c')\n",
            platform_path_list_separator());
@@ -972,6 +973,7 @@ int main(int argc, char **argv) {
     int dump_ast = 0;
     int dump_ir = 0;
     int dump_ssa = 0;
+    int dump_ssa_opt = 0;
     int target_8086 = 0;
     int target_freestanding = 0;
     int win64_tatum = 0;
@@ -1026,6 +1028,8 @@ int main(int argc, char **argv) {
             dump_ir = 1;
         } else if (strcmp(argv[i], "--ssa") == 0) {
             dump_ssa = 1;
+        } else if (strcmp(argv[i], "--ssa-opt") == 0) {
+            dump_ssa_opt = 1;
         } else if ((strcmp(argv[i], "-L") == 0 || strcmp(argv[i], "--lib-path") == 0) &&
                    i + 1 < argc) {
             if (cli_lib_path_count < 16)
@@ -1774,6 +1778,7 @@ int main(int argc, char **argv) {
     }
     codegen_set_ir_dump(dump_ir, user_stmt_start);
     codegen_set_ssa_dump(dump_ssa);
+    codegen_set_ssa_opt_dump(dump_ssa_opt);
     codegen_set_source_path(input_file);
     codegen_set_freestanding(target_freestanding, entry_symbol ? entry_symbol : "kernel_main");
     if (target_8086) {

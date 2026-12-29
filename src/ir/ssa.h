@@ -34,6 +34,7 @@ typedef struct {
 typedef struct {
     const char *name; /* 块内引用名 */
     VarType type;
+    int value_id; /* 对应的全程序唯一 SsaValue.id（TC-0243） */
 } SsaBlockArg;
 
 /* 终结符种类 */
@@ -184,5 +185,11 @@ int ssa_validate_program(const SsaProgram *p, const char *src_path);
  * 并行 IR_MOVE 临时快照 + IR_JZ/IR_JMP/IR_RET/IR_ASM）。
  * 平台无关（I-02），返回新分配的 IrProgram*，由调用方 ir_free_program()。 */
 IrProgram *ssa_lower_to_ir(const SsaProgram *p);
+
+/* 基础优化遍（ADR-0029 / NP-11 S2 / TC-0243）：
+ * 确定性固定点执行：整数常量传播与折叠、分支折叠（br const -> jump）、
+ * 不可达基本块清理、级联死代码消除（保护副作用与 volatile/atomic）。
+ * 平台无关（I-02），返回本轮改写/消除总数。 */
+int ssa_optimize_program(SsaProgram *p);
 
 #endif /* MATUM_SSA_H */

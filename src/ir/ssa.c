@@ -120,13 +120,15 @@ SsaBlock *ssa_func_add_block(SsaFunc *f, int id) {
 
 SsaValue ssa_block_add_param(SsaProgram *p, SsaBlock *blk, const char *name, VarType type) {
     const char *n = ssa_intern(p, name);
+    int vid = p->next_value_id++;
     blk->params = realloc(blk->params, (size_t)(blk->param_count + 1) * sizeof(SsaBlockArg));
     blk->params[blk->param_count].name = n;
     blk->params[blk->param_count].type = type;
+    blk->params[blk->param_count].value_id = vid;
     blk->param_count++;
     SsaValue v;
     memset(&v, 0, sizeof(v));
-    v.id = p->next_value_id++;
+    v.id = vid;
     v.type = type;
     v.name = n;
     v.kind = IRV_TEMP;
@@ -676,4 +678,690 @@ IrProgram *ssa_lower_to_ir(const SsaProgram *p) {
         }
     }
     return ir;
+}
+
+/* ============================================================
+ * 基础优化遍：常量传播/折叠 + 分支折叠 + 不可达块清理 + DCE
+ * （ADR-0029 / NP-11 S2 / TC-0243）
+ * ============================================================ */
+
+static SsaValue ssa_make_folded_imm(SsaProgram *p, VarType type, long long imm, int is_unsigned,
+                                    int is_wide) {
+    long long norm = imm;
+    char buf[32];
+    if (is_wide) {
+        if (is_unsigned)
+            snprintf(buf, sizeof(buf), "%llu", (unsigned long long)norm);
+        else
+            snprintf(buf, sizeof(buf), "%lld", norm);
+    } else if (is_unsigned) {
+        norm = (long long)(unsigned int)imm;
+        snprintf(buf, sizeof(buf), "%u", (unsigned int)norm);
+    } else {
+        norm = (long long)(int)imm;
+        snprintf(buf, sizeof(buf), "%d", (int)norm);
+    }
+    SsaValue v = ssa_value_imm(p, type, norm, buf);
+    return v;
+}
+
+static int ssa_eval_binop(const char *op, long long a, long long b, int flags, long long *out) {
+    if (!op || (flags & IRF_FLOAT) || (flags & IRF_WIDE128))
+        return 0;
+    int wide = (flags & IRF_WIDE) != 0;
+    int is_u = (flags & IRF_UNSIGNED) != 0;
+    int width = wide ? 64 : 32;
+
+    if (strcmp(op, "==") == 0) {
+        *out = wide ? (is_u ? ((unsigned long long)a == (unsigned long long)b) : (a == b))
+                    : (is_u ? ((unsigned int)a == (unsigned int)b) : ((int)a == (int)b));
+        return 1;
+    }
+    if (strcmp(op, "!=") == 0) {
+        *out = wide ? (is_u ? ((unsigned long long)a != (unsigned long long)b) : (a != b))
+                    : (is_u ? ((unsigned int)a != (unsigned int)b) : ((int)a != (int)b));
+        return 1;
+    }
+    if (strcmp(op, "<") == 0) {
+        *out = wide ? (is_u ? ((unsigned long long)a < (unsigned long long)b) : (a < b))
+                    : (is_u ? ((unsigned int)a < (unsigned int)b) : ((int)a < (int)b));
+        return 1;
+    }
+    if (strcmp(op, "<=") == 0) {
+        *out = wide ? (is_u ? ((unsigned long long)a <= (unsigned long long)b) : (a <= b))
+                    : (is_u ? ((unsigned int)a <= (unsigned int)b) : ((int)a <= (int)b));
+        return 1;
+    }
+    if (strcmp(op, ">") == 0) {
+        *out = wide ? (is_u ? ((unsigned long long)a > (unsigned long long)b) : (a > b))
+                    : (is_u ? ((unsigned int)a > (unsigned int)b) : ((int)a > (int)b));
+        return 1;
+    }
+    if (strcmp(op, ">=") == 0) {
+        *out = wide ? (is_u ? ((unsigned long long)a >= (unsigned long long)b) : (a >= b))
+                    : (is_u ? ((unsigned int)a >= (unsigned int)b) : ((int)a >= (int)b));
+        return 1;
+    }
+
+    if (strcmp(op, "+") == 0) {
+        if (wide)
+            *out = (long long)((unsigned long long)a + (unsigned long long)b);
+        else if (is_u)
+            *out = (long long)((unsigned int)a + (unsigned int)b);
+        else
+            *out = (long long)(int)((unsigned int)a + (unsigned int)b);
+        return 1;
+    }
+    if (strcmp(op, "-") == 0) {
+        if (wide)
+            *out = (long long)((unsigned long long)a - (unsigned long long)b);
+        else if (is_u)
+            *out = (long long)((unsigned int)a - (unsigned int)b);
+        else
+            *out = (long long)(int)((unsigned int)a - (unsigned int)b);
+        return 1;
+    }
+    if (strcmp(op, "*") == 0) {
+        if (wide)
+            *out = (long long)((unsigned long long)a * (unsigned long long)b);
+        else if (is_u)
+            *out = (long long)((unsigned int)a * (unsigned int)b);
+        else
+            *out = (long long)(int)((unsigned int)a * (unsigned int)b);
+        return 1;
+    }
+    if (strcmp(op, "/") == 0) {
+        if (wide) {
+            if (is_u) {
+                if ((unsigned long long)b == 0)
+                    return 0;
+                *out = (long long)((unsigned long long)a / (unsigned long long)b);
+            } else {
+                if (b == 0 || (a == (-9223372036854775807LL - 1) && b == -1))
+                    return 0;
+                *out = a / b;
+            }
+        } else if (is_u) {
+            if ((unsigned int)b == 0)
+                return 0;
+            *out = (long long)((unsigned int)a / (unsigned int)b);
+        } else {
+            int ai = (int)a, bi = (int)b;
+            if (bi == 0 || (ai == (-2147483647 - 1) && bi == -1))
+                return 0;
+            *out = (long long)(ai / bi);
+        }
+        return 1;
+    }
+    if (strcmp(op, "%") == 0) {
+        if (wide) {
+            if (is_u) {
+                if ((unsigned long long)b == 0)
+                    return 0;
+                *out = (long long)((unsigned long long)a % (unsigned long long)b);
+            } else {
+                if (b == 0 || (a == (-9223372036854775807LL - 1) && b == -1))
+                    return 0;
+                *out = a % b;
+            }
+        } else if (is_u) {
+            if ((unsigned int)b == 0)
+                return 0;
+            *out = (long long)((unsigned int)a % (unsigned int)b);
+        } else {
+            int ai = (int)a, bi = (int)b;
+            if (bi == 0 || (ai == (-2147483647 - 1) && bi == -1))
+                return 0;
+            *out = (long long)(ai % bi);
+        }
+        return 1;
+    }
+    if (strcmp(op, "&") == 0) {
+        *out = wide ? (a & b) : (long long)((unsigned int)a & (unsigned int)b);
+        return 1;
+    }
+    if (strcmp(op, "|") == 0) {
+        *out = wide ? (a | b) : (long long)((unsigned int)a | (unsigned int)b);
+        return 1;
+    }
+    if (strcmp(op, "^") == 0) {
+        *out = wide ? (a ^ b) : (long long)((unsigned int)a ^ (unsigned int)b);
+        return 1;
+    }
+    if (strcmp(op, "<<") == 0) {
+        long long sh = wide ? b : (long long)(int)b;
+        if (sh < 0 || sh >= width)
+            return 0;
+        if (wide)
+            *out = (long long)((unsigned long long)a << (unsigned int)sh);
+        else
+            *out = (long long)((unsigned int)a << (unsigned int)sh);
+        return 1;
+    }
+    if (strcmp(op, ">>") == 0) {
+        long long sh = wide ? b : (long long)(int)b;
+        if (sh < 0 || sh >= width)
+            return 0;
+        if (wide)
+            *out = is_u ? (long long)((unsigned long long)a >> (unsigned int)sh)
+                        : (a >> (unsigned int)sh);
+        else
+            *out = is_u ? (long long)((unsigned int)a >> (unsigned int)sh)
+                        : (long long)((int)a >> (unsigned int)sh);
+        return 1;
+    }
+    return 0;
+}
+
+static int ssa_eval_unop(const char *op, long long a, int flags, long long *out) {
+    if (!op || (flags & IRF_FLOAT) || (flags & IRF_WIDE128))
+        return 0;
+    int wide = (flags & IRF_WIDE) != 0;
+    int is_u = (flags & IRF_UNSIGNED) != 0;
+    if (strcmp(op, "-") == 0) {
+        if (wide)
+            *out = (long long)(0ULL - (unsigned long long)a);
+        else if (is_u)
+            *out = (long long)(0U - (unsigned int)a);
+        else
+            *out = (long long)(int)(0U - (unsigned int)a);
+        return 1;
+    }
+    if (strcmp(op, "~") == 0) {
+        *out = wide ? ~a : (long long)~(unsigned int)a;
+        return 1;
+    }
+    if (strcmp(op, "!") == 0) {
+        *out = wide ? (a == 0 ? 1 : 0) : ((unsigned int)a == 0 ? 1 : 0);
+        return 1;
+    }
+    return 0;
+}
+
+static int ssa_replace_if_const(SsaValue *v, const unsigned char *has_const,
+                                const SsaValue *const_map, int map_len) {
+    if (v->id >= 0 && v->id < map_len && has_const[v->id]) {
+        if (v->id != const_map[v->id].id || v->kind != const_map[v->id].kind ||
+            v->imm != const_map[v->id].imm) {
+            *v = const_map[v->id];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int ssa_instr_has_side_effect(const SsaInstr *ins) {
+    if (ins->flags & (IRF_VOLATILE | IRF_ATOMIC))
+        return 1;
+    switch (ins->op) {
+    case IR_CALL:
+    case IR_INTRINSIC:
+    case IR_STORE:
+    case IR_STORE_IND:
+    case IR_STORE_ARR:
+    case IR_STRUCT_COPY:
+    case IR_ZERO_MEM:
+    case IR_ATOMIC_FETCH_ADD:
+    case IR_ATOMIC_EXCHANGE:
+    case IR_ATOMIC_CMPXCHG:
+    case IR_FENCE:
+    case IR_NEW:
+    case IR_DELETE:
+    case IR_ASM:
+    case IR_LOCAL_DECL:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static void ssa_seed_const_block_params(const SsaFunc *f, unsigned char *has_const,
+                                        SsaValue *const_map, int map_len) {
+    /* 若非 entry 块所有入边的第 k 个实参均为同一个整数常量，则该块参数等价于该常量。 */
+    for (int bi = 1; bi < f->block_count; bi++) {
+        const SsaBlock *target = &f->blocks[bi];
+        if (target->param_count <= 0)
+            continue;
+        for (int k = 0; k < target->param_count; k++) {
+            int vid = target->params[k].value_id;
+            if (vid < 0 || vid >= map_len)
+                continue;
+            int seen = 0;
+            int uniform = 1;
+            SsaValue common;
+            memset(&common, 0, sizeof(common));
+
+            for (int pi = 0; pi < f->block_count && uniform; pi++) {
+                const SsaTerminator *t = &f->blocks[pi].term;
+                const SsaValue *edges[2] = {NULL, NULL};
+                int counts[2] = {0, 0};
+                int edge_n = 0;
+                if (t->kind == SSA_TERM_JUMP && t->jump_block == target->id) {
+                    edges[edge_n] = t->jump_args;
+                    counts[edge_n] = t->jump_arg_count;
+                    edge_n++;
+                } else if (t->kind == SSA_TERM_BRANCH) {
+                    if (t->then_block == target->id) {
+                        edges[edge_n] = t->then_args;
+                        counts[edge_n] = t->then_arg_count;
+                        edge_n++;
+                    }
+                    if (t->else_block == target->id) {
+                        edges[edge_n] = t->else_args;
+                        counts[edge_n] = t->else_arg_count;
+                        edge_n++;
+                    }
+                }
+                for (int e = 0; e < edge_n; e++) {
+                    if (k >= counts[e]) {
+                        uniform = 0;
+                        break;
+                    }
+                    const SsaValue *arg = &edges[e][k];
+                    if (arg->kind != IRV_IMM) {
+                        uniform = 0;
+                        break;
+                    }
+                    if (!seen) {
+                        common = *arg;
+                        seen = 1;
+                    } else if (arg->imm != common.imm || arg->imm_hi != common.imm_hi ||
+                               arg->type != common.type) {
+                        uniform = 0;
+                        break;
+                    }
+                }
+            }
+            if (seen && uniform) {
+                has_const[vid] = 1;
+                const_map[vid] = common;
+            }
+        }
+    }
+}
+
+static int ssa_fold_constants_func(SsaProgram *p, SsaFunc *f) {
+    int map_len = p->next_value_id;
+    if (map_len <= 0)
+        return 0;
+    unsigned char *has_const = (unsigned char *)calloc((size_t)map_len, 1);
+    SsaValue *const_map = (SsaValue *)calloc((size_t)map_len, sizeof(SsaValue));
+    if (!has_const || !const_map) {
+        free(has_const);
+        free(const_map);
+        return 0;
+    }
+
+    ssa_seed_const_block_params(f, has_const, const_map, map_len);
+
+    int changes = 0;
+    for (int bi = 0; bi < f->block_count; bi++) {
+        SsaBlock *blk = &f->blocks[bi];
+        for (int ii = 0; ii < blk->instr_count; ii++) {
+            SsaInstr *ins = &blk->instrs[ii];
+            if (ins->op == IR_CALL || ins->op == IR_INTRINSIC || ins->op == IR_STORE_ARR ||
+                ins->op == IR_ATOMIC_CMPXCHG) {
+                for (int a = 0; a < ins->arg_count; a++)
+                    changes += ssa_replace_if_const(&ins->args[a], has_const, const_map, map_len);
+            } else {
+                changes += ssa_replace_if_const(&ins->lhs, has_const, const_map, map_len);
+                if (ins->has_rhs)
+                    changes += ssa_replace_if_const(&ins->rhs, has_const, const_map, map_len);
+            }
+
+            if (!ins->has_result || ins->result.id < 0 || ins->result.id >= map_len)
+                continue;
+            if (ins->flags & (IRF_FLOAT | IRF_WIDE128 | IRF_VOLATILE | IRF_ATOMIC))
+                continue;
+
+            if (ins->op == IR_MOVE && ins->lhs.kind == IRV_IMM) {
+                has_const[ins->result.id] = 1;
+                const_map[ins->result.id] = ins->lhs;
+            } else if (ins->op == IR_BINOP && ins->has_rhs && ins->lhs.kind == IRV_IMM &&
+                       ins->rhs.kind == IRV_IMM) {
+                long long folded = 0;
+                if (ssa_eval_binop(ins->text, ins->lhs.imm, ins->rhs.imm, ins->flags, &folded)) {
+                    int is_u = (ins->flags & IRF_UNSIGNED) != 0;
+                    int is_w = (ins->flags & IRF_WIDE) != 0;
+                    SsaValue cv = ssa_make_folded_imm(p, ins->type, folded, is_u, is_w);
+                    has_const[ins->result.id] = 1;
+                    const_map[ins->result.id] = cv;
+                    changes++;
+                }
+            } else if (ins->op == IR_UNOP && ins->lhs.kind == IRV_IMM) {
+                long long folded = 0;
+                if (ssa_eval_unop(ins->text, ins->lhs.imm, ins->flags, &folded)) {
+                    int is_u = (ins->flags & IRF_UNSIGNED) != 0;
+                    int is_w = (ins->flags & IRF_WIDE) != 0;
+                    SsaValue cv = ssa_make_folded_imm(p, ins->type, folded, is_u, is_w);
+                    has_const[ins->result.id] = 1;
+                    const_map[ins->result.id] = cv;
+                    changes++;
+                }
+            }
+        }
+
+        SsaTerminator *t = &blk->term;
+        switch (t->kind) {
+        case SSA_TERM_JUMP:
+            for (int a = 0; a < t->jump_arg_count; a++)
+                changes += ssa_replace_if_const(&t->jump_args[a], has_const, const_map, map_len);
+            break;
+        case SSA_TERM_BRANCH:
+            changes += ssa_replace_if_const(&t->cond, has_const, const_map, map_len);
+            for (int a = 0; a < t->then_arg_count; a++)
+                changes += ssa_replace_if_const(&t->then_args[a], has_const, const_map, map_len);
+            for (int a = 0; a < t->else_arg_count; a++)
+                changes += ssa_replace_if_const(&t->else_args[a], has_const, const_map, map_len);
+            if (t->cond.kind == IRV_IMM) {
+                int take_then = (t->cond.imm != 0);
+                int target = take_then ? t->then_block : t->else_block;
+                SsaValue *keep_args = take_then ? t->then_args : t->else_args;
+                int keep_count = take_then ? t->then_arg_count : t->else_arg_count;
+                SsaValue *drop_args = take_then ? t->else_args : t->then_args;
+                free(drop_args);
+                t->kind = SSA_TERM_JUMP;
+                t->jump_block = target;
+                t->jump_args = keep_args;
+                t->jump_arg_count = keep_count;
+                t->then_args = NULL;
+                t->then_arg_count = 0;
+                t->else_args = NULL;
+                t->else_arg_count = 0;
+                t->then_block = -1;
+                t->else_block = -1;
+                changes++;
+            }
+            break;
+        case SSA_TERM_RETURN:
+            if (t->has_ret_value)
+                changes += ssa_replace_if_const(&t->ret_value, has_const, const_map, map_len);
+            break;
+        case SSA_TERM_ASM:
+        case SSA_TERM_UNREACHABLE:
+            break;
+        }
+    }
+
+    free(has_const);
+    free(const_map);
+    return changes;
+}
+
+static int ssa_find_block_index(const SsaFunc *f, int id) {
+    for (int i = 0; i < f->block_count; i++) {
+        if (f->blocks[i].id == id)
+            return i;
+    }
+    return -1;
+}
+
+static int ssa_remove_unreachable_blocks_func(SsaFunc *f) {
+    if (f->block_count <= 1)
+        return 0;
+    unsigned char *reach = (unsigned char *)calloc((size_t)f->block_count, 1);
+    int *queue = (int *)malloc((size_t)f->block_count * sizeof(int));
+    if (!reach || !queue) {
+        free(reach);
+        free(queue);
+        return 0;
+    }
+
+    int qhead = 0, qtail = 0;
+    reach[0] = 1;
+    queue[qtail++] = 0;
+    while (qhead < qtail) {
+        int bi = queue[qhead++];
+        const SsaTerminator *t = &f->blocks[bi].term;
+        if (t->kind == SSA_TERM_JUMP) {
+            int ti = ssa_find_block_index(f, t->jump_block);
+            if (ti >= 0 && !reach[ti]) {
+                reach[ti] = 1;
+                queue[qtail++] = ti;
+            }
+        } else if (t->kind == SSA_TERM_BRANCH) {
+            int ti = ssa_find_block_index(f, t->then_block);
+            int ei = ssa_find_block_index(f, t->else_block);
+            if (ti >= 0 && !reach[ti]) {
+                reach[ti] = 1;
+                queue[qtail++] = ti;
+            }
+            if (ei >= 0 && !reach[ei]) {
+                reach[ei] = 1;
+                queue[qtail++] = ei;
+            }
+        }
+    }
+
+    int removed = 0;
+    int write = 0;
+    for (int bi = 0; bi < f->block_count; bi++) {
+        if (reach[bi]) {
+            if (write != bi)
+                f->blocks[write] = f->blocks[bi];
+            write++;
+        } else {
+            SsaBlock *blk = &f->blocks[bi];
+            free(blk->params);
+            for (int ii = 0; ii < blk->instr_count; ii++)
+                free(blk->instrs[ii].args);
+            free(blk->instrs);
+            free(blk->term.then_args);
+            free(blk->term.else_args);
+            free(blk->term.jump_args);
+            removed++;
+        }
+    }
+    f->block_count = write;
+
+    free(reach);
+    free(queue);
+    return removed;
+}
+
+static void ssa_mark_use(int *uses, int map_len, const SsaValue *v) {
+    if (v->id >= 0 && v->id < map_len)
+        uses[v->id]++;
+}
+
+static int ssa_dce_func(SsaProgram *p, SsaFunc *f) {
+    int map_len = p->next_value_id;
+    if (map_len <= 0)
+        return 0;
+    int total_removed = 0;
+    for (;;) {
+        int *uses = (int *)calloc((size_t)map_len, sizeof(int));
+        if (!uses)
+            break;
+        for (int bi = 0; bi < f->block_count; bi++) {
+            const SsaBlock *blk = &f->blocks[bi];
+            for (int ii = 0; ii < blk->instr_count; ii++) {
+                const SsaInstr *ins = &blk->instrs[ii];
+                if (ins->op == IR_CALL || ins->op == IR_INTRINSIC || ins->op == IR_STORE_ARR ||
+                    ins->op == IR_ATOMIC_CMPXCHG) {
+                    for (int a = 0; a < ins->arg_count; a++)
+                        ssa_mark_use(uses, map_len, &ins->args[a]);
+                } else {
+                    ssa_mark_use(uses, map_len, &ins->lhs);
+                    if (ins->has_rhs)
+                        ssa_mark_use(uses, map_len, &ins->rhs);
+                }
+            }
+            const SsaTerminator *t = &blk->term;
+            switch (t->kind) {
+            case SSA_TERM_JUMP:
+                for (int a = 0; a < t->jump_arg_count; a++)
+                    ssa_mark_use(uses, map_len, &t->jump_args[a]);
+                break;
+            case SSA_TERM_BRANCH:
+                ssa_mark_use(uses, map_len, &t->cond);
+                for (int a = 0; a < t->then_arg_count; a++)
+                    ssa_mark_use(uses, map_len, &t->then_args[a]);
+                for (int a = 0; a < t->else_arg_count; a++)
+                    ssa_mark_use(uses, map_len, &t->else_args[a]);
+                break;
+            case SSA_TERM_RETURN:
+                if (t->has_ret_value)
+                    ssa_mark_use(uses, map_len, &t->ret_value);
+                break;
+            case SSA_TERM_ASM:
+            case SSA_TERM_UNREACHABLE:
+                break;
+            }
+        }
+
+        int removed = 0;
+        for (int bi = 0; bi < f->block_count; bi++) {
+            SsaBlock *blk = &f->blocks[bi];
+            int write = 0;
+            for (int ii = 0; ii < blk->instr_count; ii++) {
+                SsaInstr *ins = &blk->instrs[ii];
+                int dead = 0;
+                if (!ssa_instr_has_side_effect(ins)) {
+                    if (!ins->has_result)
+                        dead = 1;
+                    else if (ins->result.id >= 0 && ins->result.id < map_len &&
+                             uses[ins->result.id] == 0)
+                        dead = 1;
+                }
+                if (dead) {
+                    free(ins->args);
+                    removed++;
+                } else {
+                    if (write != ii)
+                        blk->instrs[write] = blk->instrs[ii];
+                    write++;
+                }
+            }
+            blk->instr_count = write;
+        }
+        free(uses);
+        total_removed += removed;
+        if (removed == 0)
+            break;
+    }
+    return total_removed;
+}
+
+static void ssa_compact_edge_args(SsaValue *args, int *arg_count, const unsigned char *keep,
+                                  int orig_count) {
+    if (!args || !arg_count)
+        return;
+    int w = 0;
+    int n = *arg_count < orig_count ? *arg_count : orig_count;
+    for (int k = 0; k < n; k++) {
+        if (keep[k])
+            args[w++] = args[k];
+    }
+    *arg_count = w;
+}
+
+static int ssa_remove_dead_block_params_func(SsaProgram *p, SsaFunc *f) {
+    int map_len = p->next_value_id;
+    if (map_len <= 0 || f->block_count <= 1)
+        return 0;
+    int *uses = (int *)calloc((size_t)map_len, sizeof(int));
+    if (!uses)
+        return 0;
+    for (int bi = 0; bi < f->block_count; bi++) {
+        const SsaBlock *blk = &f->blocks[bi];
+        for (int ii = 0; ii < blk->instr_count; ii++) {
+            const SsaInstr *ins = &blk->instrs[ii];
+            if (ins->op == IR_CALL || ins->op == IR_INTRINSIC || ins->op == IR_STORE_ARR ||
+                ins->op == IR_ATOMIC_CMPXCHG) {
+                for (int a = 0; a < ins->arg_count; a++)
+                    ssa_mark_use(uses, map_len, &ins->args[a]);
+            } else {
+                ssa_mark_use(uses, map_len, &ins->lhs);
+                if (ins->has_rhs)
+                    ssa_mark_use(uses, map_len, &ins->rhs);
+            }
+        }
+        const SsaTerminator *t = &blk->term;
+        switch (t->kind) {
+        case SSA_TERM_JUMP:
+            for (int a = 0; a < t->jump_arg_count; a++)
+                ssa_mark_use(uses, map_len, &t->jump_args[a]);
+            break;
+        case SSA_TERM_BRANCH:
+            ssa_mark_use(uses, map_len, &t->cond);
+            for (int a = 0; a < t->then_arg_count; a++)
+                ssa_mark_use(uses, map_len, &t->then_args[a]);
+            for (int a = 0; a < t->else_arg_count; a++)
+                ssa_mark_use(uses, map_len, &t->else_args[a]);
+            break;
+        case SSA_TERM_RETURN:
+            if (t->has_ret_value)
+                ssa_mark_use(uses, map_len, &t->ret_value);
+            break;
+        case SSA_TERM_ASM:
+        case SSA_TERM_UNREACHABLE:
+            break;
+        }
+    }
+
+    int removed = 0;
+    for (int bi = 1; bi < f->block_count; bi++) {
+        SsaBlock *target = &f->blocks[bi];
+        int orig_n = target->param_count;
+        if (orig_n <= 0)
+            continue;
+        unsigned char *keep = (unsigned char *)calloc((size_t)orig_n, 1);
+        if (!keep)
+            continue;
+        int dead_here = 0;
+        for (int k = 0; k < orig_n; k++) {
+            int vid = target->params[k].value_id;
+            if (vid >= 0 && vid < map_len && uses[vid] == 0) {
+                keep[k] = 0;
+                dead_here++;
+            } else {
+                keep[k] = 1;
+            }
+        }
+        if (dead_here > 0) {
+            int w = 0;
+            for (int k = 0; k < orig_n; k++) {
+                if (keep[k])
+                    target->params[w++] = target->params[k];
+            }
+            target->param_count = w;
+            for (int pi = 0; pi < f->block_count; pi++) {
+                SsaTerminator *t = &f->blocks[pi].term;
+                if (t->kind == SSA_TERM_JUMP && t->jump_block == target->id) {
+                    ssa_compact_edge_args(t->jump_args, &t->jump_arg_count, keep, orig_n);
+                } else if (t->kind == SSA_TERM_BRANCH) {
+                    if (t->then_block == target->id)
+                        ssa_compact_edge_args(t->then_args, &t->then_arg_count, keep, orig_n);
+                    if (t->else_block == target->id)
+                        ssa_compact_edge_args(t->else_args, &t->else_arg_count, keep, orig_n);
+                }
+            }
+            removed += dead_here;
+        }
+        free(keep);
+    }
+
+    free(uses);
+    return removed;
+}
+
+int ssa_optimize_program(SsaProgram *p) {
+    if (!p)
+        return 0;
+    int total = 0;
+    for (int iter = 0; iter < 8; iter++) {
+        int changed = 0;
+        for (int fi = 0; fi < p->func_count; fi++) {
+            SsaFunc *f = &p->funcs[fi];
+            changed += ssa_fold_constants_func(p, f);
+            changed += ssa_remove_unreachable_blocks_func(f);
+            changed += ssa_dce_func(p, f);
+            changed += ssa_remove_dead_block_params_func(p, f);
+        }
+        total += changed;
+        if (changed == 0)
+            break;
+    }
+    return total;
 }

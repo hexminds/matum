@@ -1,0 +1,37 @@
+// test_ssa_constfold_dce.mtm — TC-0243 / NP-11 S2:
+// 验证 SSA 常量传播/折叠、分支折叠、不可达块清理、级联 DCE、
+// 除零/移位越界安全保护，以及 volatile/atomic/call 副作用保留。
+
+let g_mem: i32 = 1;
+
+function side_effect(): i32 {
+    return 7;
+}
+
+unsafe function fold_and_dce(): i32 {
+    let a: i32 = 40;
+    let b: i32 = 2;
+    let dead1: i32 = 100 + 200;
+    let dead2: i32 = dead1 * 3;
+    let p: pointer(i32) = address(g_mem);
+    let _v: i32 = volatile_read(p);
+    let _at: i32 = atomic_load(p);
+    let _c: i32 = side_effect();
+    if (10 > 5) {
+        return a + b;
+    } else {
+        return 999;
+    }
+}
+
+function guard_div_zero(x: i32): i32 {
+    if (x != 0) {
+        let z: i32 = 1 / 0;
+        return z;
+    }
+    return 0;
+}
+
+function main(): i32 {
+    return fold_and_dce() + guard_div_zero(0);
+}

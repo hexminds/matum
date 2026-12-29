@@ -441,11 +441,13 @@ def invoke_test_cases(
 
         elif ctype == "ssa_expect":
             expect_ssa = [str(p) for p in (t.get("ExpectSsa") or [])]
+            forbid_ssa = [str(p) for p in (t.get("ForbidSsa") or [])]
+            ssa_flag = str(t.get("SsaFlag") or "--ssa")
             min_count = int(t.get("ExpectSsaMin") or 1)
             ssa_ok = True
             ssa_detail = ""
             asm_file = temp_dir / f"ssa_{uuid.uuid4().hex}.asm"
-            ssa_args = ["--ssa", "-S", "-c", str(asm_file), *compiler_args, str(src_file)]
+            ssa_args = [ssa_flag, "-S", "-c", str(asm_file), *compiler_args, str(src_file)]
             compile_cmd = " ".join([comp, *ssa_args])
             src_rc, ssa_out, _, _ = run_cmd([comp, *ssa_args], env=case_env, timeout=case_timeout, merge_stderr=False)
             remove_path_safe(asm_file)
@@ -458,6 +460,11 @@ def invoke_test_cases(
                     if cnt < min_count:
                         ssa_ok = False
                         ssa_detail += f"pattern '{pat}' count={cnt} (min={min_count})\n"
+                for pat in forbid_ssa:
+                    cnt = ssa_out.count(pat)
+                    if cnt > 0:
+                        ssa_ok = False
+                        ssa_detail += f"forbidden pattern '{pat}' count={cnt}\n"
             actual_output = ssa_detail
             compile_output = ssa_detail
             if ssa_ok:
