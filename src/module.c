@@ -74,12 +74,12 @@ typedef struct {
     char *path;
     ASTNode *ast;
     int state;
-    int in_same_package; /* 1 = 同一 matum.toml 声明的 [[module]] */
-    int is_root;         /* 1 = 入口/根模块（保留原名以维持入口点） */
-    int is_prelude;      /* 1 = C11 前端按文件独立加载的预置库单元 */
-    int emit_order;      /* 合并到最终 AST 时的稳定排序键；-1 = 默认逆序 */
-    char *pkg_mod_name;  /* [[module]].name（仅多文件包模块使用） */
-    char *pkg_layer;     /* [[module]].layer（可选：core/alloc/std） */
+    char *package_id;   /* [package].id（仅 matum.toml 声明的 [[module]] 使用） */
+    int is_root;        /* 1 = 入口/根模块（保留原名以维持入口点） */
+    int is_prelude;     /* 1 = C11 前端按文件独立加载的预置库单元 */
+    int emit_order;     /* 合并到最终 AST 时的稳定排序键；-1 = 默认逆序 */
+    char *pkg_mod_name; /* [[module]].name（仅多文件包模块使用） */
+    char *pkg_layer;    /* [[module]].layer（可选：core/alloc/std） */
     int pkg_layer_line;
     char **pkg_deps; /* [[module]].deps（清单模式依赖图边界） */
     int pkg_dep_count;
@@ -630,10 +630,16 @@ static ModuleSymbol *module_find_use(const Module *module, const char *name, int
     return NULL;
 }
 
+static int modules_same_package(const Module *a, const Module *b) {
+    if (!a->package_id || !b->package_id || !a->package_id[0] || !b->package_id[0])
+        return 0;
+    return strcmp(a->package_id, b->package_id) == 0;
+}
+
 static int module_can_use_target(const Module *from_mod, const Module *target_mod) {
     if (from_mod == target_mod)
         return 1;
-    if (from_mod->in_same_package && target_mod->in_same_package) {
+    if (modules_same_package(from_mod, target_mod)) {
         if (!target_mod->pkg_mod_name)
             return 1;
         for (int d = 0; d < from_mod->pkg_dep_count; d++) {
@@ -896,7 +902,7 @@ static int symbol_accessible(const Module *from_mod, const Module *target_mod,
     if (symbol->visibility == VIS_PUBLIC)
         return 1;
     if (symbol->visibility == VIS_PACKAGE)
-        return from_mod->in_same_package && target_mod->in_same_package;
+        return modules_same_package(from_mod, target_mod);
     return 0;
 }
 
@@ -1571,6 +1577,8 @@ static void validate_module_prefixes(ModuleList *modules) {
 }
 
 static void free_module_metadata(Module *module) {
+    free(module->package_id);
+    module->package_id = NULL;
     free(module->pkg_mod_name);
     module->pkg_mod_name = NULL;
     free(module->pkg_layer);
@@ -1932,7 +1940,8 @@ static int prepare_package_modules(const char *manifest_path, const Manifest *ma
         modules->items[idx].path = strdup(first_src_path);
         modules->items[idx].ast = merged;
         modules->items[idx].state = 2;
-        modules->items[idx].in_same_package = 1;
+        modules->items[idx].package_id =
+            (manifest->id && manifest->id[0]) ? strdup(manifest->id) : NULL;
         modules->items[idx].pkg_mod_name = strdup(mm->name);
         modules->items[idx].pkg_layer = mm->layer ? strdup(mm->layer) : NULL;
         modules->items[idx].pkg_layer_line = mm->layer_line;

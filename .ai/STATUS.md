@@ -5,7 +5,7 @@
 
 ## Overview
 
-- **Task cards**: 254 (Confirmed 18, Done 210, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
+- **Task cards**: 255 (Confirmed 18, Done 211, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
 - **Sessions**: 194 (latest: [SESSION-20261230-14](sessions/SESSION-20261230-14.md))
 - **ADRs**: 58
 - **Open bugs**: 0 (none)
@@ -29,11 +29,11 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0255](task-cards/TC-0255-package-id-visibility.md) | Done | L1 | 2026-12-30 | 将 Module.in_same_package 布尔标记升级为基于 [package].id 的身份判定 |
 | [TC-0254](task-cards/TC-0254-decouple-ast-module-and-namespace.md) | Done | L3 | 2026-12-30 | 彻底退役 module 关键字、启用放宽模式命名空间（符号级 ns_name）并修复合并视图/歧义诊断 |
 | [TC-0253](task-cards/TC-0253-np11-s4d-ssa-incomplete-guard-and-str-calls.md) | Done | L3 | 2026-12-30T03:07:00+08:00 | NP-11 / ADR-0029 S4d：SsaFunc incomplete 完整性守卫与字符串参数 SSA 双发射 |
 | [TC-0252](task-cards/TC-0252-fix-bug117.md) | Unknown | - | - | TC-0252 — 修复 BUG-117（mod_idx == 0 与 src/lib 哨兵 -1 碰撞导致跨模块 sret 丢失） |
 | [TC-0251](task-cards/TC-0251-fix-bug115-bug116.md) | Unknown | - | - | TC-0251 — 修复 BUG-115 / BUG-116 |
-| [TC-0250](task-cards/TC-0250-np11-s4c-ssa-global-and-overload.md) | Done | L3 | 2026-12-30T02:15:00+08:00 | NP-11 / ADR-0029 S4c：补齐 IRV_GLOBAL 全局变量 SSA 双发射与重载序号传递 |
 
 ## Recent 5 Sessions
 
