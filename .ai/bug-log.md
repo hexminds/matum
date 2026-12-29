@@ -1763,9 +1763,9 @@
 - **发现时间**：2026-12-30T02:51:00+08:00
 - **位置**：`compiler/src/pkg_fetch.mtm`（`pf_run_capture`） / `src/lib/sys_win.mtm`（`__sys_spawn`）
 - **现象**：`python tools/verify.py --bootstrap` 中 C11 全量 `916/916 PASS`（含 `git 8/8`），L2 12 模块固定点通过（`10B2E91396453D31738845B13D4D29E7717845F2B8C716A319C4580C99240D38`），L2 全量 **697/704**，仅 `git` 套件 **1/8**（`git/matum_git_missing` PASS，其余 7 条报 `git clone ... failed: git is not available`）。直接跑 `bootstrap/l2_stage1.exe`（由 C11 编译产出）同样复现 `git 1/8`。
-- **判定**：**基线既有缺陷**（与 `TC-0252` 对 `codegen_x64.mtm:5272` 的 `qm == 0` 修复无关——`--manifest` 模式下 `g_manifest_sys_unit` 非 `0`）。
-- **建议修法**：单独开卡排查 `pkg_fetch.mtm:379` `sys::spawn_cmdline_cstr` / `sys::pipe_create` 在 Windows L2 下返回非 `OK` 的根因。
-- **状态**：`Open`
+- **判定**：**代码缺陷**（`pf_cmd_first_exe_missing` 首 token 解析未区分引号内外空格）。`compiler/src/pkg_fetch.mtm:337` 原为 `if (c == 0 || c == 32 || c == 9) { break; }`，当 `cmdline` 以引号包裹含空格的 Windows 路径（如 `"C:\Program Files\Git\cmd\git.exe" ...`）时，`quoted == 1` 仍在空格处提前截断为 `C:\Program`，`pf_path_kind` 返回 `0` 导致 `pf_run_capture` 未启动进程即返回 `-1`。
+- **修复**：改为 `if (c == 0) { break; }` + `if (quoted == 0 && (c == 32 || c == 9)) { break; }`，仅在引号外按空格/制表符终止首 token。
+- **状态**：`Fixed`（2026-12-30，`python tools/verify.py --bootstrap` 全绿：C11 916/916、L2 固定点 `C518038F…`、L2 704/704 含 `git 8/8`）
 - **关联**：`TC-0252`、`tests/git/test.py`、`compiler/src/pkg_fetch.mtm`
 
 ---
@@ -1774,7 +1774,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-118 |
-| `Fixed` | BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | （无） |
+| `Fixed` | BUG-118、BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

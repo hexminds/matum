@@ -6,9 +6,9 @@
 ## Overview
 
 - **Task cards**: 252 (Confirmed 18, Done 208, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
-- **Sessions**: 192 (latest: [SESSION-20261230-12](sessions/SESSION-20261230-12.md))
+- **Sessions**: 193 (latest: [SESSION-20261230-13](sessions/SESSION-20261230-13.md))
 - **ADRs**: 58
-- **Open bugs**: 1 (BUG-118)
+- **Open bugs**: 0 (none)
 
 ## Active Task Cards
 
@@ -39,8 +39,8 @@
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-13](sessions/SESSION-20261230-13.md) | 修复 BUG-118（L2 Windows `pf_cmd_first_exe_missing` 引号路径空格截断） |
 | 2026-12-30 | [SESSION-20261230-12](sessions/SESSION-20261230-12.md) | 修复 BUG-117（TC-0252） |
 | 2026-12-30 | [SESSION-20261230-11](sessions/SESSION-20261230-11.md) | 修复 BUG-115 / BUG-116（TC-0251） |
 | 2026-12-30 | [SESSION-20261230-10](sessions/SESSION-20261230-10.md) | NP-11 / ADR-0029 S4c：补齐 IRV_GLOBAL 全局变量 SSA 双发射与重载序号传递 |
 | 2026-12-30 | [SESSION-20261230-09](sessions/SESSION-20261230-09.md) | NP-11 / ADR-0029 S4b：--ssa-codegen 端到端编译运行打通（EXIT=42）与两处 lowering 缺口定位 |
-| 2026-12-30 | [SESSION-20261230-08](sessions/SESSION-20261230-08.md) | NP-11 / ADR-0029 S4a：ssa_lower_to_ir_with_meta() 元数据补全与 --ssa-lower 观察器 |
