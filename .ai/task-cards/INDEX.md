@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 264 张：Confirmed 18、Done 220、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
+> 收录 265 张：Confirmed 18、Done 220、Completed 2、Draft 1、Abandoned 1、Approved 1、Ready 1、Unknown 21。
 
 ## By Status
 
@@ -260,6 +260,12 @@
 | --- | --- | --- | --- | --- |
 | TC-0015 | 内联汇编改用 tatum 语法子集（T-14） | L2 | 2026-11-17T18:40:00+08:00 | [TC-0015-inline-asm-tatum.md](TC-0015-inline-asm-tatum.md) |
 | TC-0091 | 用 tatum TC-378 原生 iretq 替换 isr.asm 硬编码 | L1 | 2026-12-17 | [TC-0091-isr-native-iretq.md](TC-0091-isr-native-iretq.md) |
+
+### Draft（1）
+
+| Card | Title | Level | Created | Location |
+| --- | --- | --- | --- | --- |
+| TC-0265 | ADR-0060 M3b-1：函数内精简版 Polonius CFG/loan 数据流与基础 XOR 独占检查（双前端） | L3 | 2026-12-30T07:05:00+08:00 | [TC-0265-adr0060-m3b1-polonius-xor.md](TC-0265-adr0060-m3b1-polonius-xor.md) |
 
 ### Abandoned（1）
 

@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 264 (Confirmed 18, Done 220, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
-- **Sessions**: 203 (latest: [SESSION-20261230-23](sessions/SESSION-20261230-23.md))
+- **Task cards**: 265 (Confirmed 18, Done 220, Completed 2, Draft 1, Abandoned 1, Approved 1, Ready 1, Unknown 21)
+- **Sessions**: 204 (latest: [SESSION-20261230-24](sessions/SESSION-20261230-24.md))
 - **ADRs**: 60
-- **Open bugs**: 1 (BUG-119)
+- **Open bugs**: 0 (none)
 
 ## Active Task Cards
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0265](task-cards/TC-0265-adr0060-m3b1-polonius-xor.md) | Draft | L3 | 2026-12-30T07:05:00+08:00 | ADR-0060 M3b-1：函数内精简版 Polonius CFG/loan 数据流与基础 XOR 独占检查（双前端） |
 | [TC-0264](task-cards/TC-0264-adr0060-m3a-b1-and-g2.md) | Done | L3 | 2026-12-30T06:26:00+08:00 | ADR-0060 M3a：B1 非逃逸引用禁令与 G2 裸可变全局 unsafe 隔离（双前端） |
 | [TC-0263](task-cards/TC-0263-l2-extract-sema-mem.md) | Done | L2 | 2026-12-30T06:02:00+08:00 | 将 L2 compiler/src/codegen_x64.mtm 中的内存安全静态分析 pass 抽离为独立模块 compiler/src/sema_mem.mtm |
 | [TC-0262](task-cards/TC-0262-adr0059-docs-sync.md) | Done | L1 | 2026-12-30T06:00:00+08:00 | 同步 ADR-0059 后续文档（需求、低层设计、追踪矩阵与设计参考） |
 | [TC-0261](task-cards/TC-0261-adr0059-linear-resources.md) | Done | L3 | 2026-12-30T05:42:00+08:00 | 落地 ADR-0059：linear 线性资源标记、三态消费检查与跨边界原语（双前端） |
-| [TC-0260](task-cards/TC-0260-adr0058-definite-init-and-errdefer.md) | Done | L3 | 2026-12-30T05:10:00+08:00 | 落地 ADR-0058：局部变量确定性初始化检查与 errdefer 错误早退清理（双前端） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-24](sessions/SESSION-20261230-24.md) | BUG-119 双前端拒绝枚举变体旧点号写法 Color.RED（ADR-0017），并起草 TC-0265（M3b-1） |
 | 2026-12-30 | [SESSION-20261230-23](sessions/SESSION-20261230-23.md) | TC-0264：ADR-0060 M3a（B1 非逃逸引用禁令与 G2 裸可变全局 unsafe 隔离，双前端） |
 | 2026-12-30 | [SESSION-20261230-22](sessions/SESSION-20261230-22.md) | TC-0263：将 L2 codegen_x64.mtm 内存安全静态分析 pass 抽离为 compiler/src/sema_mem.mtm |
 | 2026-12-30 | [SESSION-20261230-21](sessions/SESSION-20261230-21.md) | ADR-0059 / TC-0262：单卡补齐后续 6 份受控文档同步 |
 | 2026-12-30 | [SESSION-20261230-20](sessions/SESSION-20261230-20.md) | ADR-0059 / TC-0261：双前端落地 linear 线性资源标记、三态消费检查与跨边界原语 |
-| 2026-12-30 | [SESSION-20261230-19](sessions/SESSION-20261230-19.md) | ADR-0058 / TC-0260：双前端落地局部变量确定性初始化检查与 errdefer 错误早退清理 |

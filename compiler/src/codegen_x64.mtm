@@ -2589,6 +2589,23 @@ unsafe function parse_const_i128_node(cg: pointer(CodegenCtx), idx: i32,
     return cast(i64, lo);
 }
 
+unsafe function emit_enum_dot_error(cg: pointer(CodegenCtx), np: pointer(ast::AstNode),
+                                      eoff: i32, elen: i32, voff: i32, vlen: i32): void {
+    let mb: AsmBuf;
+    asm_buf_init(address(mb));
+    ab_ch(address(mb), 39);
+    ab_span(address(mb), cg.src, eoff, elen);
+    ab_ch(address(mb), 46);
+    ab_span(address(mb), cg.src, voff, vlen);
+    ab_str(address(mb), "' uses deprecated '.' for enum variant; use '");
+    ab_span(address(mb), cg.src, eoff, elen);
+    ab_str(address(mb), "::");
+    ab_span(address(mb), cg.src, voff, vlen);
+    ab_str(address(mb), "' instead (ADR-0017)");
+    diag::diag_error_raw(np.line, 0, mb.data, mb.len);
+    asm_buf_free(address(mb));
+}
+
 unsafe function eval_const_int(cg: pointer(CodegenCtx), idx: i32, out_ok: pointer(i32)): i64 {
     if (idx < 0) { dereference(out_ok) = 0; return 0; }
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
@@ -2622,6 +2639,10 @@ unsafe function eval_const_int(cg: pointer(CodegenCtx), idx: i32, out_ok: pointe
             let ev: i64 = 0;
             if (ei >= 0 && np.tok_idx >= 0 &&
                 find_enum_val(cg, ei, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), address(ev))) {
+                if (np.flags == 0) {
+                    emit_enum_dot_error(cg, np, base.text_off, base.text_len,
+                                        tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
+                }
                 dereference(out_ok) = 1;
                 return ev;
             }
@@ -2910,6 +2931,10 @@ unsafe function expr_agg_ref(cg: pointer(CodegenCtx), idx: i32): i32 {
             if (ei >= 0) {
                 let item: i32 = -1;
                 if (enum_find_variant(cg, ei, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), address(item)) >= 0) {
+                    if (np.flags == 0) {
+                        emit_enum_dot_error(cg, np, base.text_off, base.text_len,
+                                            tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
+                    }
                     return AGG_ENUM_BASE() + ei;
                 }
             }
@@ -6890,6 +6915,10 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             }
             if (ei >= 0 && np.tok_idx >= 0 &&
                 find_enum_val(cg, ei, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), address(ev))) {
+                if (np.flags == 0) {
+                    emit_enum_dot_error(cg, np, base.text_off, base.text_len,
+                                        tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
+                }
                 ab_str(ab, "    mov rax, ");
                 ab_int(ab, ev);
                 ab_ch(ab, 10);

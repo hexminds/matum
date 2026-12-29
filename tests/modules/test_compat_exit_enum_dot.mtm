@@ -1,0 +1,10 @@
+// BUG-119: 枚举变体旧点号写法 Color.RED 应按 ADR-0017 拒绝
+enum Color {
+    RED,
+    GREEN
+}
+
+function main(): i32 {
+    let c: Color = Color.RED;
+    return 0;
+}

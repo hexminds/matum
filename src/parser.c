@@ -187,6 +187,14 @@ static void error_alias_dot(Parser *p, const char *left, const char *right, int 
     p->had_error = 1;
 }
 
+static void error_enum_dot(Parser *p, const char *left, const char *right, int line) {
+    fprintf(stderr,
+            "%s:%d: error: '%s.%s' uses deprecated '.' for enum variant; "
+            "use '%s::%s' instead (ADR-0017)\n",
+            p->path ? p->path : "", line > 0 ? line : 0, left, right, left, right);
+    p->had_error = 1;
+}
+
 /* TC-0025: :: 的左侧必须是静态名字（枚举名 / 导入别名 / 已归一化的跨模块名）。
  * 值/实例（局部变量、字段访问链）只允许用 '.' 做成员访问。 */
 static int is_static_qualifier(const Parser *p, const ASTNode *n) {
@@ -1502,8 +1510,11 @@ static ASTNode *parse_primary(Parser *p) {
             /* 检查是否是 enum 变体访问；具体枚举由 module.c 在命名空间解析后校验 */
             if (result->type == AST_IDENT &&
                 (enum_registry_lookup(result->value) || current(p)->type == TOK_SCOPE)) {
+                int old_enum_dot = current(p)->type == TOK_DOT;
                 advance(p); /* 吞掉 . 或 :: */
                 Token *variant = expect(p, TOK_IDENT, "variant name");
+                if (old_enum_dot)
+                    error_enum_dot(p, result->value, variant->literal, variant->line);
                 ASTNode *ev =
                     at_line(ast_new_enum_variant(result->value, variant->literal), variant->line);
                 ast_free(result);
