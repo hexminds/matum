@@ -1,10 +1,10 @@
 ---
 title: Matum 任务卡规则与模板
 doc_id: TASK-CARD
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-29
 source_of_truth: false
 ---
 
@@ -24,7 +24,6 @@ source_of_truth: false
 - L2/L3 任务必须填 `Accepted` 的 ADR 编号，否则人工确认不得通过。
 - **TDD 证据是验收项**：卡内必须留"红阶段命令 + 失败数 / 绿阶段命令 + 通过数"。
 - 涉及受控文档时，卡内列出 `doc_version.py --bump` 的目标文件；一张卡只做一轮 `+0.1`，对应一次提交。
-- 收口时注明提示音类型（`done` / `attention`）。
 
 ## 2. 模板
 
@@ -82,7 +81,6 @@ related_task: [T-xx]
 - [ ] `python tools/verify.py`（改动 L2 时加 `--bootstrap`，纯文档加 `--docs-only`）通过
 - [ ] `python tools/gen_ai_index.py` 已更新索引
 - [ ] 受控文档已 `--bump` 且本卡只升一轮
-- [ ] 提示音：done / attention
 - [ ] DoD 任务级清单全部勾选
 
 ## 需要同步的文档
@@ -91,7 +89,7 @@ related_task: [T-xx]
 - [ ] <本轮 bump 的全部受控文档>
 
 ## 实际改动 / 偏离项（完成后填写）
-<改动文件清单；红/绿证据；版本升级清单；提示音；与文档的任何不符；未解决问题；无则写「无」。>
+<改动文件清单；红/绿证据；版本升级清单；与文档的任何不符；未解决问题；无则写「无」。>
 ```
 
 ## 3. 与会话交接的关系

@@ -1,10 +1,10 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.14
+version: 0.15
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-29
 source_of_truth: true
 ---
 
@@ -351,4 +351,4 @@ python tools/notify.py --type attention   # 需要用户决策
 python tools/notify.py --type fail        # 失败、阻塞
 ```
 
-只在真正的阶段边界发声，别每一步都响。
+只在真正的阶段边界发声，别每一步都响。播放后**不要**把提示音结果写入任务卡、交接记录或其他文件。

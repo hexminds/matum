@@ -1,10 +1,10 @@
 ---
 title: Matum 设计、评审、开发与测试一体化流程手册
 doc_id: DEV-TEST-PLAYBOOK
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-29
 source_of_truth: false
 ---
 
@@ -179,7 +179,7 @@ flowchart LR
    - 对改动的受控文档用 `python tools/doc_version.py --bump <files>` 升版 `+0.1`（同批提交，禁止连升两级）；
    - 运行 `python tools/gen_ai_index.py` 自动刷新 `.ai/*/INDEX.md` 与 `.ai/STATUS.md`；若存在本地 `docs/site/`，执行 `python tools/gen_docs_site.py`；
    - 运行 `python tools/verify.py --gates-only`（秒级复验全部文档/版本锁/索引/预算/站点门禁，退出码 `0`）；即使再次执行 `python tools/verify.py`，只要代码/测试与上游工具链指纹未变也会自动打印 `[SKIP]` 复用结果；
-   - 播放完成提示音：`python tools/notify.py --type done`。
+   - 播放完成提示音：`python tools/notify.py --type done`（仅播放，无需写入任务卡或交接记录）。
 3. **授权提交与推送（Commit & Push）**：
    - 向用户汇报改动清单、实测证据、剩余风险与未验证面；
    - **仅在获得用户明确许可后**执行 `git add` / `git commit`（提交信息遵循 `<type>(<scope>): <ANCHOR> <subject>`，由 `.githooks/pre-commit` 与 `.githooks/commit-msg` 自动拦截，严禁使用 `--no-verify`）；

@@ -1,10 +1,10 @@
 ---
 title: Matum 会话交接协议
 doc_id: HANDOFF
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-29
 source_of_truth: false
 ---
 
@@ -82,10 +82,6 @@ status: Complete | Partial | Blocked
 - [ ] `--bump` 升级清单与对应 commit
 - [ ] `check_docs.py` 结果
 
-## 提示音
-- [ ] done / [ ] attention / [ ] fail
-- 播放结果：成功 / 降级为 BEL / 静音环境
-
 ## 下一轮开场必读
 1. `AGENTS.md`
 2. `.ai/sessions/<本文件>`
@@ -103,7 +99,7 @@ status: Complete | Partial | Blocked
 2. 读 docs/plan/status.md（当前状态与未完成事项）
 3. 读 .ai/sessions/ 最新一份交接记录
 4. 读该记录「下一轮开场必读」列出的文档
-5. 复核上一轮测试证据、版本升级清单、提示音登记是否齐全
+5. 复核上一轮测试证据、版本升级清单是否齐全
 6. python tools/doc_version.py --check（确认无「已升级未提交」残留）
 7. 复述：当前阶段、进行中的任务卡、未决问题、已知偏离项，等人工确认再动手
 ```

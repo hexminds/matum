@@ -1,10 +1,10 @@
 ---
 title: Matum 完成定义（DoD）
 doc_id: DOD
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-29
 source_of_truth: false
 ---
 
@@ -29,7 +29,7 @@ source_of_truth: false
 - [ ] 受影响文档已按 `change-control.md` §5 顺序同步
 - [ ] 提交信息符合 `<type>(<scope>): <简述> [FR-xx / ADR-NNNN / T-xx]`
 - [ ] 开发中发现的缺陷已记入 `.ai/bug-log.md`（现象/根因/修复/验证/教训/ID）
-- [ ] 会话交接记录已写（含偏离项、未决问题、测试证据、提示音）
+- [ ] 会话交接记录已写（含偏离项、未决问题、测试证据）
 - [ ] 未引入 `04-tech-selection.md` §5 的暂不引入项
 - [ ] 未触碰 `AGENTS.md` 红区（不变量、Non-goals、门禁口径）
 
@@ -63,7 +63,6 @@ source_of_truth: false
 | 改测试契约 | `06-low-level-design.md` §9、`process/tdd-policy.md`、ADR |
 | 改门禁口径 | `tools/*`、`process/document-versioning.md`、`AGENTS.md` §9、ADR |
 | 改任何受控文档 | `--bump`（+0.1）、`last_reviewed`、与本次改动同批提交（见 `AGENTS.md` §9.1） |
-| 任务收口 / 等待交互 | 交接记录的提示音登记 |
 
 ## 5. 评审清单（人工，不可由 AI 自评替代）
 

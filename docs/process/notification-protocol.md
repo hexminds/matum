@@ -1,10 +1,10 @@
 ---
 title: Matum 提示音协议
 doc_id: NOTIFY
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-29
 source_of_truth: true
 ---
 
@@ -44,7 +44,7 @@ python tools/notify.py --type done --dry-run     # CI/无人值守
 ```
 
 - `--strict` 才让播放失败返回非零；默认失败也返回 0。
-- 播放记录写入本轮交接记录的"提示音"段。
+- 播放是即时协作信号，**不要**把播放记录写入任务卡、交接记录或其他文件。
 
 ## 4. 平台与降级
 
