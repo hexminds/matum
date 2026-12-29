@@ -175,6 +175,14 @@ if __name__ == "__main__":
          "10\n50\n150\n65\n66\n67\n"),
         ("ir_ssa/test_ssa_codegen_overloads", "tests/functions/test_overloads.mtm", 0,
          "42\n3\nstring overload"),
+        ("ir_ssa/test_ssa_codegen_fp_return_pointer",
+         "tests/functions/test_fp_return_pointer.mtm", 0, "65\n66\n"),
+        ("ir_ssa/test_ssa_codegen_pointer", "tests/arrays/test_pointer.mtm", 0,
+         "7\n42\n43\n20\n10\n20\n30\n2\n10\n10\n1\n9\n"),
+        ("ir_ssa/test_ssa_codegen_string", "tests/strings/test_string.mtm", 0,
+         "3\n98\n1\n0\nabc\nbc\n"),
+        ("ir_ssa/test_ssa_codegen_defer_lifo", "tests/defer/lifo_and_return.mtm", 0,
+         "10\n21\n42\n321\n"),
     ]:
         e2e_src = ROOT / e2e_rel
         e2e_ok = False

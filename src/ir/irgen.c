@@ -1924,14 +1924,31 @@ static IrOperand emit_lea(GenCtx *cx, IrOperand place, VarType ptr_type, const c
     return dst;
 }
 
-/* address() 路径的 SSA 双发射：%t = lea %place。place_name 为局部/全局/函数名。 */
-static void ssa_emit_lea(GenCtx *cx, const char *place_name, VarType ptr_type) {
-    if (!cx->ssa_on || !ssa_scalar_ok(ptr_type))
+/* 保留 IrOperand 的种类与修饰位（IRV_LOCAL/IRV_GLOBAL/is_array/is_param/is_string）。 */
+static SsaValue ssa_place_value(const IrOperand *place) {
+    if (!place || !place->name || !place->name[0])
+        return ssa_invalid();
+    if (place->kind == IRV_GLOBAL)
+        return ssa_value_global(g_ssa_prog, place->type, place->name, place->is_array,
+                                place->is_string);
+    if (place->kind == IRV_LOCAL)
+        return ssa_value_local(g_ssa_prog, place->type, place->name, place->is_array,
+                               place->is_param, place->is_string);
+    return ssa_value_new(g_ssa_prog, place->type, place->name);
+}
+
+/* address() 路径的 SSA 双发射：%t = lea %place。保留局部/全局/函数种类。 */
+static void ssa_emit_lea(GenCtx *cx, IrOperand place, VarType ptr_type) {
+    if (!cx->ssa_on)
         return;
+    if (!ssa_scalar_ok(ptr_type) || place.kind == IRV_FUNC) {
+        if (cx->ssa_func)
+            cx->ssa_func->incomplete = 1;
+        cx->ssa_last = ssa_invalid();
+        return;
+    }
     SsaValue res = ssa_value_new(g_ssa_prog, ptr_type, ssa_temp_name(g_ssa_prog));
-    SsaValue place_v = ssa_invalid();
-    if (place_name && place_name[0])
-        place_v = ssa_value_new(g_ssa_prog, ptr_type, place_name);
+    SsaValue place_v = ssa_place_value(&place);
     ssa_block_add_instr(cx->ssa_cur, IR_LEA, "lea", ptr_type, res, 1, place_v, ssa_invalid(), 0, 0,
                         0);
     cx->ssa_last = res;
@@ -2229,7 +2246,7 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
             }
             IrOperand dst = emit_lea(cx, place, type_make_pointer(TYPE_STRUCT),
                                      v->struct_name[0] ? v->struct_name : NULL);
-            ssa_emit_lea(cx, v->name, type_make_pointer(TYPE_STRUCT));
+            ssa_emit_lea(cx, place, type_make_pointer(TYPE_STRUCT));
             return dst;
         }
         check_extern_var_access(cx, node, node->value, 0);
@@ -2237,7 +2254,7 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
         IrOperand place = ir_global_op(node->value, gt, 0, is_global_string(node->value));
         VarType gpt = type_make_pointer(type_is_struct(gt) ? TYPE_STRUCT : gt);
         IrOperand dst = emit_lea(cx, place, gpt, find_global_var_struct_name(node->value));
-        ssa_emit_lea(cx, node->value, gpt);
+        ssa_emit_lea(cx, place, gpt);
         return dst;
     }
     if (node->type == AST_ARRAY_ACCESS) {
@@ -2255,13 +2272,15 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
         in->imm = (type_is_struct(elem) && elem_struct) ? type_size_named(elem, elem_struct)
                                                         : type_size(elem);
         if (cx->ssa_on && ssa_value_valid(ssa_idx)) {
-            SsaValue base_v =
-                ssa_value_new(g_ssa_prog, type_make_pointer(elem), node->array_access_name);
+            SsaValue base_v = ssa_place_value(&in->c);
             SsaValue res =
                 ssa_value_new(g_ssa_prog, type_make_pointer(elem), ssa_temp_name(g_ssa_prog));
             ssa_block_add_instr(cx->ssa_cur, IR_ELEM_ADDR, "elem_addr", type_make_pointer(elem),
-                                res, 1, base_v, ssa_idx, 1, 0, 0);
+                                res, 1, base_v, ssa_idx, 1, in->imm, 0);
             cx->ssa_last = res;
+        } else if (cx->ssa_on && cx->ssa_func) {
+            cx->ssa_func->incomplete = 1;
+            cx->ssa_last = ssa_invalid();
         }
         return dst;
     }
@@ -2473,7 +2492,7 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name, 
     in->arg_count = list.n;
 
     if (cx->ssa_on) {
-        if (self_op.kind == IRV_NONE && !need_sret && ssa_ok) {
+        if (self_op.kind == IRV_NONE && indirect_fp.kind == IRV_NONE && !need_sret && ssa_ok) {
             const char *callee = decl ? decl->func_name : (extern_name ? extern_name : "");
             int has_result = (ret_type != TYPE_VOID);
             SsaValue result = ssa_invalid();
@@ -2841,6 +2860,9 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
                 ssa_block_add_instr(cx->ssa_cur, IR_PTR_ADD, "ptr_add", pointer_type, res, 1,
                                     ssa_ptr, ssa_idx, 1, scale, 0);
                 cx->ssa_last = res;
+            } else if (cx->ssa_on && cx->ssa_func) {
+                cx->ssa_func->incomplete = 1;
+                cx->ssa_last = ssa_invalid();
             }
             return dst;
         }
@@ -2861,6 +2883,10 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             in->b = idx;
             in->imm = scale;
             in->type = left_type;
+            if (cx->ssa_on && cx->ssa_func) {
+                cx->ssa_func->incomplete = 1;
+                cx->ssa_last = ssa_invalid();
+            }
             return dst;
         }
 
@@ -2881,6 +2907,10 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             in->b = b;
             in->imm = scale;
             in->type = TYPE_ISIZE;
+            if (cx->ssa_on && cx->ssa_func) {
+                cx->ssa_func->incomplete = 1;
+                cx->ssa_last = ssa_invalid();
+            }
             return dst;
         }
 
@@ -3043,7 +3073,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
                     in->a = ir_func_op(name, fn_type);
                     in->type = fn_type;
                     call_sym_from_decl(decl, in);
-                    ssa_emit_lea(cx, name, fn_type);
+                    ssa_emit_lea(cx, in->a, fn_type);
                     return dst;
                 }
                 char msg[192];
@@ -3063,7 +3093,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
                     ir_local_op(v->name, v->type, v->is_array, v->is_param, v->is_string);
                 VarType pt = type_make_pointer(v->is_array ? v->type : v->type);
                 IrOperand dst = emit_lea(cx, place, pt, v->struct_name[0] ? v->struct_name : NULL);
-                ssa_emit_lea(cx, v->name, pt);
+                ssa_emit_lea(cx, place, pt);
                 return dst;
             }
             VarType gt = is_global_array(operand->value) ? find_global_array_type(operand->value)
@@ -3072,7 +3102,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
                                            is_global_string(operand->value));
             IrOperand dst = emit_lea(cx, place, type_make_pointer(gt),
                                      find_global_var_struct_name(operand->value));
-            ssa_emit_lea(cx, operand->value, type_make_pointer(gt));
+            ssa_emit_lea(cx, place, type_make_pointer(gt));
             return dst;
         }
         if (operand->type == AST_ARRAY_ACCESS) {
@@ -3090,11 +3120,14 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             in->imm = (type_is_struct(elem) && elem_struct) ? type_size_named(elem, elem_struct)
                                                             : type_size(elem);
             if (cx->ssa_on && ssa_value_valid(ssa_idx)) {
-                SsaValue base_v = ssa_value_new(g_ssa_prog, apt, operand->array_access_name);
+                SsaValue base_v = ssa_place_value(&in->c);
                 SsaValue res = ssa_value_new(g_ssa_prog, apt, ssa_temp_name(g_ssa_prog));
                 ssa_block_add_instr(cx->ssa_cur, IR_ELEM_ADDR, "elem_addr", apt, res, 1, base_v,
-                                    ssa_idx, 1, 0, 0);
+                                    ssa_idx, 1, in->imm, 0);
                 cx->ssa_last = res;
+            } else if (cx->ssa_on && cx->ssa_func) {
+                cx->ssa_func->incomplete = 1;
+                cx->ssa_last = ssa_invalid();
             }
             return dst;
         }
@@ -3122,7 +3155,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
                     ir_local_op(v->name, v->type, v->is_array, v->is_param, v->is_string);
                 VarType pt = is_mut ? type_make_mref(v->type) : type_make_ref(v->type);
                 IrOperand dst = emit_lea(cx, place, pt, v->struct_name[0] ? v->struct_name : NULL);
-                ssa_emit_lea(cx, v->name, pt);
+                ssa_emit_lea(cx, place, pt);
                 return dst;
             }
             VarType gt =
@@ -3134,7 +3167,7 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             IrOperand place = ir_global_op(name, gt, is_global_array(name), is_global_string(name));
             VarType pt = is_mut ? type_make_mref(gt) : type_make_ref(gt);
             IrOperand dst = emit_lea(cx, place, pt, find_global_var_struct_name(name));
-            ssa_emit_lea(cx, name, pt);
+            ssa_emit_lea(cx, place, pt);
             return dst;
         }
         if (operand->type == AST_ARRAY_ACCESS) {
@@ -3156,11 +3189,14 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             in->imm = (type_is_struct(elem) && elem_struct) ? type_size_named(elem, elem_struct)
                                                             : type_size(elem);
             if (cx->ssa_on && ssa_value_valid(ssa_idx)) {
-                SsaValue base_v = ssa_value_new(g_ssa_prog, pt, operand->array_access_name);
+                SsaValue base_v = ssa_place_value(&in->c);
                 SsaValue res = ssa_value_new(g_ssa_prog, pt, ssa_temp_name(g_ssa_prog));
                 ssa_block_add_instr(cx->ssa_cur, IR_ELEM_ADDR, "elem_addr", pt, res, 1, base_v,
-                                    ssa_idx, 1, 0, 0);
+                                    ssa_idx, 1, in->imm, 0);
                 cx->ssa_last = res;
+            } else if (cx->ssa_on && cx->ssa_func) {
+                cx->ssa_func->incomplete = 1;
+                cx->ssa_last = ssa_invalid();
             }
             return dst;
         }
@@ -3838,6 +3874,9 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
         ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", ft, res, 1, ssa_addr,
                             ssa_invalid(), 0, 0, 0);
         cx->ssa_last = res;
+    } else if (cx->ssa_on && cx->ssa_func) {
+        cx->ssa_func->incomplete = 1;
+        cx->ssa_last = ssa_invalid();
     }
     return dst;
 }
@@ -3854,11 +3893,7 @@ static IrOperand lower_array_access(GenCtx *cx, ASTNode *node) {
     in->c = place;
     in->type = elem;
     if (cx->ssa_on && ssa_scalar_ok(elem) && ssa_value_valid(ssa_idx)) {
-        SsaValue base_v = (place.kind == IRV_GLOBAL)
-                              ? ssa_value_global(g_ssa_prog, place.type, place.name, place.is_array,
-                                                 place.is_string)
-                              : ssa_value_local(g_ssa_prog, place.type, place.name, place.is_array,
-                                                place.is_param, place.is_string);
+        SsaValue base_v = ssa_place_value(&place);
         SsaValue res = ssa_value_new(g_ssa_prog, elem, ssa_temp_name(g_ssa_prog));
         ssa_block_add_instr(cx->ssa_cur, IR_LOAD_ARR, "load_arr", elem, res, 1, base_v, ssa_idx, 1,
                             0, 0);
@@ -4732,7 +4767,7 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         IrOperand src = lower_struct_base(cx, node->var_init);
         SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrOperand dst_addr = emit_lea(cx, place, type_make_pointer(node->var_type), vstruct);
-        ssa_emit_lea(cx, node->var_name, type_make_pointer(TYPE_STRUCT));
+        ssa_emit_lea(cx, place, type_make_pointer(TYPE_STRUCT));
         SsaValue ssa_dst = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrInstr *in = ir_emit(cx->fn, IR_STRUCT_COPY);
         in->a = src;
@@ -4741,7 +4776,9 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         in->type = TYPE_STRUCT;
         if (cx->ssa_on && ssa_value_valid(ssa_src) && ssa_value_valid(ssa_dst)) {
             ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy", TYPE_STRUCT,
-                                ssa_invalid(), 0, ssa_src, ssa_dst, 1, 0, 0);
+                                ssa_invalid(), 0, ssa_src, ssa_dst, 1, sz, 0);
+        } else if (cx->ssa_on && cx->ssa_func) {
+            cx->ssa_func->incomplete = 1;
         }
         return;
     }
@@ -4753,7 +4790,7 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         IrOperand src = lower_struct_base(cx, node->var_init);
         SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrOperand dst_addr = emit_lea(cx, place, type_make_pointer(node->var_type), vstruct);
-        ssa_emit_lea(cx, node->var_name, type_make_pointer(TYPE_ENUM));
+        ssa_emit_lea(cx, place, type_make_pointer(TYPE_ENUM));
         SsaValue ssa_dst = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrInstr *in = ir_emit(cx->fn, IR_STRUCT_COPY);
         in->a = src;
@@ -4831,7 +4868,7 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
         IrOperand src = lower_struct_base(cx, node->assign_expr);
         SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrOperand dst_addr = emit_lea(cx, place, type_make_pointer(TYPE_STRUCT), target_struct);
-        ssa_emit_lea(cx, node->assign_name, type_make_pointer(TYPE_STRUCT));
+        ssa_emit_lea(cx, place, type_make_pointer(TYPE_STRUCT));
         SsaValue ssa_dst = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrInstr *in = ir_emit(cx->fn, IR_STRUCT_COPY);
         in->a = src;
@@ -4840,7 +4877,9 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
         in->type = TYPE_STRUCT;
         if (cx->ssa_on && ssa_value_valid(ssa_src) && ssa_value_valid(ssa_dst)) {
             ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy", TYPE_STRUCT,
-                                ssa_invalid(), 0, ssa_src, ssa_dst, 1, 0, 0);
+                                ssa_invalid(), 0, ssa_src, ssa_dst, 1, sz, 0);
+        } else if (cx->ssa_on && cx->ssa_func) {
+            cx->ssa_func->incomplete = 1;
         }
         return;
     }
@@ -4876,7 +4915,7 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
             IrOperand src = lower_struct_base(cx, node->assign_expr);
             SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrOperand dst_addr = emit_lea(cx, place, type_make_pointer(TYPE_ENUM), target_struct);
-            ssa_emit_lea(cx, node->assign_name, type_make_pointer(TYPE_ENUM));
+            ssa_emit_lea(cx, place, type_make_pointer(TYPE_ENUM));
             SsaValue ssa_dst = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrInstr *in = ir_emit(cx->fn, IR_STRUCT_COPY);
             in->a = src;
@@ -4885,15 +4924,27 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
             in->type = TYPE_ENUM;
             if (cx->ssa_on && ssa_value_valid(ssa_src) && ssa_value_valid(ssa_dst)) {
                 ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy", TYPE_ENUM,
-                                    ssa_invalid(), 0, ssa_src, ssa_dst, 1, 0, 0);
+                                    ssa_invalid(), 0, ssa_src, ssa_dst, 1, sz, 0);
+            } else if (cx->ssa_on && cx->ssa_func) {
+                cx->ssa_func->incomplete = 1;
             }
             return;
         }
     }
 
     IrOperand val = lower_expr(cx, node->assign_expr);
-    if (cx->ssa_on && av && !av->is_array && ssa_scalar_ok(target_vt))
-        ssa_bind_local(cx, node->assign_name, cx->ssa_last);
+    if (cx->ssa_on) {
+        if (av && !av->is_array && ssa_scalar_ok(target_vt)) {
+            ssa_bind_local(cx, node->assign_name, cx->ssa_last);
+        } else if (place.kind == IRV_GLOBAL && ssa_scalar_ok(target_vt) &&
+                   ssa_value_valid(cx->ssa_last)) {
+            SsaValue gv = ssa_place_value(&place);
+            ssa_block_add_instr(cx->ssa_cur, IR_STORE, "store", target_vt, gv, 1, cx->ssa_last,
+                                ssa_invalid(), 0, 0, 0);
+        } else if (cx->ssa_func) {
+            cx->ssa_func->incomplete = 1;
+        }
+    }
     val = convert_to(cx, val, expr_type_cx(cx, node->assign_expr), target_vt);
     IrInstr *in = ir_emit(cx->fn, IR_STORE);
     in->dst = place;
@@ -4953,6 +5004,8 @@ static void lower_field_assign(GenCtx *cx, ASTNode *node) {
     if (cx->ssa_on && ssa_scalar_ok(ft) && ssa_value_valid(ssa_addr) && ssa_value_valid(ssa_val)) {
         ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", ft, ssa_invalid(), 0, ssa_addr,
                             ssa_val, 1, 0, 0);
+    } else if (cx->ssa_on && cx->ssa_func) {
+        cx->ssa_func->incomplete = 1;
     }
 }
 
@@ -4991,6 +5044,8 @@ static void lower_deref_assign(GenCtx *cx, ASTNode *node) {
         ssa_value_valid(ssa_val)) {
         ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", value_type, ssa_invalid(), 0,
                             ssa_addr, ssa_val, 1, 0, 0);
+    } else if (cx->ssa_on && cx->ssa_func) {
+        cx->ssa_func->incomplete = 1;
     }
 }
 
@@ -5009,11 +5064,7 @@ static void lower_array_assign(GenCtx *cx, ASTNode *node) {
     in->type = elem_t;
     if (cx->ssa_on && ssa_scalar_ok(elem_t) && ssa_value_valid(ssa_idx) &&
         ssa_value_valid(ssa_val)) {
-        SsaValue base_v = (in->c.kind == IRV_GLOBAL)
-                              ? ssa_value_global(g_ssa_prog, in->c.type, in->c.name, in->c.is_array,
-                                                 in->c.is_string)
-                              : ssa_value_local(g_ssa_prog, in->c.type, in->c.name, in->c.is_array,
-                                                in->c.is_param, in->c.is_string);
+        SsaValue base_v = ssa_place_value(&in->c);
         SsaValue args[3];
         args[0] = base_v;
         args[1] = ssa_idx;
@@ -5371,7 +5422,12 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
         int pop_to = cx->defer_count;
         while (pop_to > 0 && cx->defer_scopes[pop_to - 1] == cx->scope_depth)
             pop_to--;
+        /* 若当前 SSA 块已由 return/break/continue 终结，块尾清理不再写入该 SSA 块。 */
+        int saved_ssa_on = cx->ssa_on;
+        if (cx->ssa_on && cx->ssa_cur && cx->ssa_cur->term.kind != SSA_TERM_UNREACHABLE)
+            cx->ssa_on = 0;
         emit_defer_slice(cx, pop_to);
+        cx->ssa_on = saved_ssa_on;
         cx->defer_count = pop_to;
         if (node->is_unsafe)
             cx->unsafe_depth--;

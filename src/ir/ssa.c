@@ -827,6 +827,14 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
                     in->c = ssa_val_to_ir(si->lhs);
                     if (si->has_rhs)
                         in->a = ssa_val_to_ir(si->rhs);
+                } else if (si->op == IR_ELEM_ADDR) {
+                    in->c = ssa_val_to_ir(si->lhs);
+                    if (si->has_rhs)
+                        in->a = ssa_val_to_ir(si->rhs);
+                } else if (si->op == IR_STORE_IND) {
+                    in->dst = ssa_val_to_ir(si->lhs);
+                    if (si->has_rhs)
+                        in->a = ssa_val_to_ir(si->rhs);
                 } else if (si->op == IR_ATOMIC_CMPXCHG) {
                     if (si->arg_count >= 3) {
                         in->a = ssa_val_to_ir(si->args[0]);
@@ -1224,6 +1232,45 @@ static void ssa_seed_const_block_params(const SsaFunc *f, unsigned char *has_con
     }
 }
 
+static int ssa_name_aliased(const char *const *names, int count, const char *name) {
+    if (!names || !name)
+        return 0;
+    for (int i = 0; i < count; i++) {
+        if (names[i] && strcmp(names[i], name) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static const char **ssa_collect_aliased_names(const SsaFunc *f, int *out_count) {
+    const char **names = NULL;
+    int count = 0;
+    int cap = 0;
+    for (int bi = 0; bi < f->block_count; bi++) {
+        const SsaBlock *blk = &f->blocks[bi];
+        for (int ii = 0; ii < blk->instr_count; ii++) {
+            const SsaInstr *ins = &blk->instrs[ii];
+            if ((ins->op == IR_LEA || ins->op == IR_ELEM_ADDR) && ins->lhs.name &&
+                ins->lhs.name[0]) {
+                if (!ssa_name_aliased((const char *const *)names, count, ins->lhs.name)) {
+                    if (count >= cap) {
+                        int ncap = cap == 0 ? 16 : cap * 2;
+                        const char **nn =
+                            (const char **)realloc((void *)names, (size_t)ncap * sizeof(char *));
+                        if (!nn)
+                            break;
+                        names = nn;
+                        cap = ncap;
+                    }
+                    names[count++] = ins->lhs.name;
+                }
+            }
+        }
+    }
+    *out_count = count;
+    return names;
+}
+
 static int ssa_fold_constants_func(SsaProgram *p, SsaFunc *f) {
     int map_len = p->next_value_id;
     if (map_len <= 0)
@@ -1235,6 +1282,8 @@ static int ssa_fold_constants_func(SsaProgram *p, SsaFunc *f) {
         free(const_map);
         return 0;
     }
+    int aliased_n = 0;
+    const char **aliased = ssa_collect_aliased_names(f, &aliased_n);
 
     ssa_seed_const_block_params(f, has_const, const_map, map_len);
 
@@ -1247,6 +1296,8 @@ static int ssa_fold_constants_func(SsaProgram *p, SsaFunc *f) {
                 ins->op == IR_ATOMIC_CMPXCHG) {
                 for (int a = 0; a < ins->arg_count; a++)
                     changes += ssa_replace_if_const(&ins->args[a], has_const, const_map, map_len);
+            } else if (ins->op == IR_LEA) {
+                /* 绝不能把取址目标替换为常量 */
             } else {
                 changes += ssa_replace_if_const(&ins->lhs, has_const, const_map, map_len);
                 if (ins->op == IR_MOVE)
@@ -1258,6 +1309,9 @@ static int ssa_fold_constants_func(SsaProgram *p, SsaFunc *f) {
             if (!ins->has_result || ins->result.id < 0 || ins->result.id >= map_len)
                 continue;
             if (ins->flags & (IRF_FLOAT | IRF_WIDE128 | IRF_VOLATILE | IRF_ATOMIC))
+                continue;
+            if (ins->result.kind == IRV_GLOBAL ||
+                ssa_name_aliased((const char *const *)aliased, aliased_n, ins->result.name))
                 continue;
 
             if (ins->op == IR_MOVE && ins->lhs.kind == IRV_IMM) {
@@ -1352,6 +1406,7 @@ static int ssa_fold_constants_func(SsaProgram *p, SsaFunc *f) {
         }
     }
 
+    free(aliased);
     free(has_const);
     free(const_map);
     return changes;
@@ -1479,6 +1534,8 @@ static int ssa_dce_func(SsaProgram *p, SsaFunc *f) {
             }
         }
 
+        int aliased_n = 0;
+        const char **aliased = ssa_collect_aliased_names(f, &aliased_n);
         int removed = 0;
         for (int bi = 0; bi < f->block_count; bi++) {
             SsaBlock *blk = &f->blocks[bi];
@@ -1486,7 +1543,11 @@ static int ssa_dce_func(SsaProgram *p, SsaFunc *f) {
             for (int ii = 0; ii < blk->instr_count; ii++) {
                 SsaInstr *ins = &blk->instrs[ii];
                 int dead = 0;
-                if (!ssa_instr_has_side_effect(ins)) {
+                int keep_aliased =
+                    (ins->has_result &&
+                     (ins->result.kind == IRV_GLOBAL ||
+                      ssa_name_aliased((const char *const *)aliased, aliased_n, ins->result.name)));
+                if (!ssa_instr_has_side_effect(ins) && !keep_aliased) {
                     if (!ins->has_result)
                         dead = 1;
                     else if (ins->result.id >= 0 && ins->result.id < map_len &&
@@ -1504,6 +1565,7 @@ static int ssa_dce_func(SsaProgram *p, SsaFunc *f) {
             }
             blk->instr_count = write;
         }
+        free(aliased);
         free(uses);
         total_removed += removed;
         if (removed == 0)
@@ -1649,6 +1711,9 @@ static int ssa_is_inlinable_leaf(const SsaFunc *caller, const SsaFunc *callee,
         case IR_DELETE:
         case IR_FENCE:
         case IR_ASM:
+        case IR_LOAD_ARR:
+        case IR_STORE_ARR:
+        case IR_ELEM_ADDR:
             return 0;
         default:
             break;
