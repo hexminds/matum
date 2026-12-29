@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 204 份：当前 204 份，归档 0 份。
+> 收录 205 份：当前 205 份，归档 0 份。
 
-### 2026-12（184 份）
+### 2026-12（185 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-30 | `SESSION-20261230-25` | TC-0265（ADR-0060 M3b-1）：双前端落地函数内精简版 Polonius CFG/loan 数据流与基础 XOR 独占检查 | [SESSION-20261230-25.md](SESSION-20261230-25.md) |
 | 2026-12-30 | `SESSION-20261230-24` | BUG-119 双前端拒绝枚举变体旧点号写法 Color.RED（ADR-0017），并起草 TC-0265（M3b-1） | [SESSION-20261230-24.md](SESSION-20261230-24.md) |
 | 2026-12-30 | `SESSION-20261230-23` | TC-0264：ADR-0060 M3a（B1 非逃逸引用禁令与 G2 裸可变全局 unsafe 隔离，双前端） | [SESSION-20261230-23.md](SESSION-20261230-23.md) |
 | 2026-12-30 | `SESSION-20261230-22` | TC-0263：将 L2 codegen_x64.mtm 内存安全静态分析 pass 抽离为 compiler/src/sema_mem.mtm | [SESSION-20261230-22.md](SESSION-20261230-22.md) |

@@ -6860,6 +6860,800 @@ static void check_g2_globals(const ASTNode *decl) {
     g2_check_stmt(&g, decl->func_body);
 }
 
+/* ---- ADR-0060 M3b-1: 函数内精简版 Polonius CFG/loan 数据流与基础 XOR 独占检查 ---- */
+
+#define BX_WORDS 4
+#define BX_BITS_PER_WORD 30
+#define BX_MAX_ORIGINS (BX_WORDS * BX_BITS_PER_WORD)
+#define BX_MAX_PLACES 128
+#define BX_MAX_LOANS 128
+#define BX_MAX_POINTS 512
+#define BX_MAX_EDGES 1024
+#define BX_MAX_SCOPES 256
+
+enum {
+    BX_EV_NONE = 0,
+    BX_EV_ISSUE = 1,
+    BX_EV_ASSIGN_LOAN = 2,
+    BX_EV_SUBSET = 3,
+    BX_EV_KILL_ORIGIN = 4,
+    BX_EV_USE_ORIGIN = 5,
+    BX_EV_READ_PLACE = 6,
+    BX_EV_WRITE_PLACE = 7,
+    BX_EV_RETURN_ORIGIN = 8
+};
+
+enum { BX_RES_NONE = 0, BX_RES_LOAN = 1, BX_RES_ORIGIN = 2 };
+
+typedef struct {
+    int w[BX_WORDS];
+} BxSet;
+
+typedef struct {
+    int kind;
+    int id; /* loan_id or origin_id */
+} BxRes;
+
+typedef struct {
+    int ev;
+    int a; /* loan_id / place_id / dst_origin */
+    int b; /* src_origin / is_mut */
+    const ASTNode *node;
+} BxPoint;
+
+typedef struct {
+    int from;
+    int to;
+} BxEdge;
+
+typedef struct {
+    int place_id;
+    int is_mut;
+    int issue_pt;
+    const ASTNode *node;
+} BxLoan;
+
+typedef struct {
+    const char *name;
+    int origin_id;
+} BxScope;
+
+typedef struct {
+    const char *places[BX_MAX_PLACES];
+    int place_count;
+
+    BxScope scopes[BX_MAX_SCOPES];
+    int scope_count;
+    int origin_count;
+
+    BxLoan loans[BX_MAX_LOANS];
+    int loan_count;
+
+    BxPoint points[BX_MAX_POINTS];
+    int point_count;
+
+    BxEdge edges[BX_MAX_EDGES];
+    int edge_count;
+
+    BxSet in_live[BX_MAX_POINTS];
+    BxSet out_live[BX_MAX_POINTS];
+    BxSet in_hold[BX_MAX_POINTS];
+    BxSet out_hold[BX_MAX_POINTS];
+    unsigned char reported[BX_MAX_POINTS];
+
+    int exit_pt;
+    int break_pt;
+    int continue_pt;
+    int overflow;
+} BxCtx;
+
+static void bx_set_zero(BxSet *s) {
+    for (int i = 0; i < BX_WORDS; i++)
+        s->w[i] = 0;
+}
+
+static int bx_set_empty(const BxSet *s) {
+    for (int i = 0; i < BX_WORDS; i++) {
+        if (s->w[i] != 0)
+            return 0;
+    }
+    return 1;
+}
+
+static int bx_set_has(const BxSet *s, int id) {
+    if (id < 0 || id >= BX_MAX_ORIGINS)
+        return 0;
+    int wi = id / BX_BITS_PER_WORD;
+    int bi = id % BX_BITS_PER_WORD;
+    return (s->w[wi] & (1 << bi)) != 0;
+}
+
+static int bx_set_add(BxSet *s, int id) {
+    if (id < 0 || id >= BX_MAX_ORIGINS)
+        return 0;
+    int wi = id / BX_BITS_PER_WORD;
+    int bi = id % BX_BITS_PER_WORD;
+    int mask = 1 << bi;
+    if ((s->w[wi] & mask) != 0)
+        return 0;
+    s->w[wi] |= mask;
+    return 1;
+}
+
+static void bx_set_clear(BxSet *s, int id) {
+    if (id < 0 || id >= BX_MAX_ORIGINS)
+        return;
+    int wi = id / BX_BITS_PER_WORD;
+    int bi = id % BX_BITS_PER_WORD;
+    s->w[wi] &= ~(1 << bi);
+}
+
+static int bx_set_or_into(BxSet *dst, const BxSet *src) {
+    int changed = 0;
+    for (int i = 0; i < BX_WORDS; i++) {
+        int nv = dst->w[i] | src->w[i];
+        if (nv != dst->w[i]) {
+            dst->w[i] = nv;
+            changed = 1;
+        }
+    }
+    return changed;
+}
+
+static void bx_set_and_into(BxSet *dst, const BxSet *src) {
+    for (int i = 0; i < BX_WORDS; i++)
+        dst->w[i] &= src->w[i];
+}
+
+static int bx_set_eq(const BxSet *a, const BxSet *b) {
+    for (int i = 0; i < BX_WORDS; i++) {
+        if (a->w[i] != b->w[i])
+            return 0;
+    }
+    return 1;
+}
+
+static int bx_intern_place(BxCtx *bx, const char *name) {
+    if (!name || !name[0])
+        return -1;
+    for (int i = 0; i < bx->place_count; i++) {
+        if (strcmp(bx->places[i], name) == 0)
+            return i;
+    }
+    if (bx->place_count >= BX_MAX_PLACES) {
+        bx->overflow = 1;
+        return -1;
+    }
+    int id = bx->place_count++;
+    bx->places[id] = name;
+    return id;
+}
+
+static int bx_find_origin(const BxCtx *bx, const char *name) {
+    if (!name || !name[0])
+        return -1;
+    for (int i = bx->scope_count - 1; i >= 0; i--) {
+        if (strcmp(bx->scopes[i].name, name) == 0)
+            return bx->scopes[i].origin_id;
+    }
+    return -1;
+}
+
+static int bx_new_origin(BxCtx *bx, const char *name) {
+    if (!name || !name[0])
+        return -1;
+    if (bx->origin_count >= BX_MAX_ORIGINS || bx->scope_count >= BX_MAX_SCOPES) {
+        bx->overflow = 1;
+        return -1;
+    }
+    int oid = bx->origin_count++;
+    bx->scopes[bx->scope_count].name = name;
+    bx->scopes[bx->scope_count].origin_id = oid;
+    bx->scope_count++;
+    return oid;
+}
+
+static int bx_new_point(BxCtx *bx, int ev, int a, int b, const ASTNode *node) {
+    if (bx->point_count >= BX_MAX_POINTS) {
+        bx->overflow = 1;
+        return -1;
+    }
+    int p = bx->point_count++;
+    bx->points[p].ev = ev;
+    bx->points[p].a = a;
+    bx->points[p].b = b;
+    bx->points[p].node = node;
+    return p;
+}
+
+static void bx_add_edge(BxCtx *bx, int from, int to) {
+    if (from < 0 || to < 0)
+        return;
+    if (bx->edge_count >= BX_MAX_EDGES) {
+        bx->overflow = 1;
+        return;
+    }
+    bx->edges[bx->edge_count].from = from;
+    bx->edges[bx->edge_count].to = to;
+    bx->edge_count++;
+}
+
+static int bx_emit(BxCtx *bx, int cur, int ev, int a, int b, const ASTNode *node) {
+    if (cur < 0)
+        return -1;
+    int p = bx_new_point(bx, ev, a, b, node);
+    bx_add_edge(bx, cur, p);
+    return p;
+}
+
+static int bx_new_loan(BxCtx *bx, int place_id, int is_mut, int issue_pt, const ASTNode *node) {
+    if (bx->loan_count >= BX_MAX_LOANS) {
+        bx->overflow = 1;
+        return -1;
+    }
+    int lid = bx->loan_count++;
+    bx->loans[lid].place_id = place_id;
+    bx->loans[lid].is_mut = is_mut;
+    bx->loans[lid].issue_pt = issue_pt;
+    bx->loans[lid].node = node;
+    return lid;
+}
+
+static const char *bx_root_place_name(const ASTNode *n) {
+    while (n) {
+        if (n->type == AST_IDENT)
+            return n->value;
+        if (n->type == AST_ARRAY_ACCESS)
+            return n->array_access_name;
+        if (n->type == AST_FIELD_ACCESS) {
+            n = n->field_object;
+            continue;
+        }
+        if (n->type == AST_CAST) {
+            n = n->expr;
+            continue;
+        }
+        return NULL;
+    }
+    return NULL;
+}
+
+static int bx_expr_has_borrow(const ASTNode *n) {
+    if (!n)
+        return 0;
+    if (n->type == AST_UNARY && n->unary_op &&
+        (strcmp(n->unary_op, "borrow") == 0 || strcmp(n->unary_op, "borrow_mut") == 0))
+        return 1;
+    switch (n->type) {
+    case AST_BINARY:
+        return bx_expr_has_borrow(n->left) || bx_expr_has_borrow(n->right);
+    case AST_UNARY:
+        return bx_expr_has_borrow(n->unary_expr);
+    case AST_CAST:
+    case AST_QUESTION:
+    case AST_RETURN:
+    case AST_DELETE:
+    case AST_EXPR_STMT:
+        return bx_expr_has_borrow(n->expr);
+    case AST_VAR_DECL:
+        return bx_expr_has_borrow(n->var_init);
+    case AST_ASSIGN:
+        return bx_expr_has_borrow(n->assign_expr);
+    case AST_ARRAY_ASSIGN:
+        return bx_expr_has_borrow(n->array_index) || bx_expr_has_borrow(n->array_assign_expr);
+    case AST_ARRAY_ACCESS:
+        return bx_expr_has_borrow(n->array_access_index);
+    case AST_FIELD_ACCESS:
+        return bx_expr_has_borrow(n->field_object);
+    case AST_FIELD_ASSIGN:
+        return bx_expr_has_borrow(n->field_object) || bx_expr_has_borrow(n->field_value);
+    case AST_DEREF_ASSIGN:
+        return bx_expr_has_borrow(n->deref_target) || bx_expr_has_borrow(n->deref_value);
+    case AST_BLOCK:
+        for (int i = 0; i < n->stmt_count; i++) {
+            if (bx_expr_has_borrow(n->stmts[i]))
+                return 1;
+        }
+        return 0;
+    case AST_IF:
+        return bx_expr_has_borrow(n->if_cond) || bx_expr_has_borrow(n->if_body) ||
+               bx_expr_has_borrow(n->else_body);
+    case AST_WHILE:
+        return bx_expr_has_borrow(n->while_cond) || bx_expr_has_borrow(n->while_body);
+    case AST_MATCH:
+        if (bx_expr_has_borrow(n->expr))
+            return 1;
+        for (int i = 0; i < n->stmt_count; i++) {
+            if (n->stmts[i] && bx_expr_has_borrow(n->stmts[i]->expr))
+                return 1;
+        }
+        return 0;
+    case AST_FUNC_CALL:
+    case AST_ENUM_VARIANT:
+        for (int i = 0; i < n->arg_count; i++) {
+            if (bx_expr_has_borrow(n->args[i]))
+                return 1;
+        }
+        return 0;
+    case AST_METHOD_CALL:
+        if (bx_expr_has_borrow(n->receiver))
+            return 1;
+        for (int i = 0; i < n->arg_count; i++) {
+            if (bx_expr_has_borrow(n->args[i]))
+                return 1;
+        }
+        return 0;
+    case AST_NEW:
+        for (int i = 0; i < n->new_arg_count; i++) {
+            if (bx_expr_has_borrow(n->new_args[i]))
+                return 1;
+        }
+        return 0;
+    default:
+        return 0;
+    }
+}
+
+static BxRes bx_build_expr(BxCtx *bx, int *cur, const ASTNode *n) {
+    BxRes none = {BX_RES_NONE, -1};
+    if (!n || *cur < 0 || bx->overflow)
+        return none;
+    switch (n->type) {
+    case AST_IDENT: {
+        int oid = bx_find_origin(bx, n->value);
+        int pid = bx_intern_place(bx, n->value);
+        if (pid >= 0)
+            *cur = bx_emit(bx, *cur, BX_EV_READ_PLACE, pid, 0, n);
+        if (oid >= 0) {
+            BxRes r = {BX_RES_ORIGIN, oid};
+            return r;
+        }
+        return none;
+    }
+    case AST_ARRAY_ACCESS: {
+        bx_build_expr(bx, cur, n->array_access_index);
+        int pid = bx_intern_place(bx, n->array_access_name);
+        if (pid >= 0)
+            *cur = bx_emit(bx, *cur, BX_EV_READ_PLACE, pid, 0, n);
+        return none;
+    }
+    case AST_FIELD_ACCESS: {
+        const char *root = bx_root_place_name(n->field_object);
+        if (root) {
+            int pid = bx_intern_place(bx, root);
+            if (pid >= 0)
+                *cur = bx_emit(bx, *cur, BX_EV_READ_PLACE, pid, 0, n);
+            return none;
+        }
+        BxRes obj = bx_build_expr(bx, cur, n->field_object);
+        if (obj.kind == BX_RES_ORIGIN)
+            *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, obj.id, 0, n);
+        return none;
+    }
+    case AST_UNARY: {
+        if (n->unary_op &&
+            (strcmp(n->unary_op, "borrow") == 0 || strcmp(n->unary_op, "borrow_mut") == 0)) {
+            int is_mut = (strcmp(n->unary_op, "borrow_mut") == 0) ? 1 : 0;
+            const ASTNode *target = n->unary_expr;
+            if (target && target->type == AST_ARRAY_ACCESS)
+                bx_build_expr(bx, cur, target->array_access_index);
+            const char *root = bx_root_place_name(target);
+            if (!root)
+                return none;
+            int pid = bx_intern_place(bx, root);
+            if (pid < 0)
+                return none;
+            int p = bx_new_point(bx, BX_EV_ISSUE, pid, is_mut, n);
+            bx_add_edge(bx, *cur, p);
+            *cur = p;
+            int lid = bx_new_loan(bx, pid, is_mut, p, n);
+            if (lid >= 0) {
+                BxRes r = {BX_RES_LOAN, lid};
+                return r;
+            }
+            return none;
+        }
+        BxRes inner = bx_build_expr(bx, cur, n->unary_expr);
+        if (n->unary_op && strcmp(n->unary_op, "dereference") == 0 && inner.kind == BX_RES_ORIGIN) {
+            *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, inner.id, 0, n);
+        }
+        return none;
+    }
+    case AST_BINARY: {
+        BxRes lr = bx_build_expr(bx, cur, n->left);
+        if (lr.kind == BX_RES_ORIGIN)
+            *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, lr.id, 0, n->left);
+        BxRes rr = bx_build_expr(bx, cur, n->right);
+        if (rr.kind == BX_RES_ORIGIN)
+            *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, rr.id, 0, n->right);
+        return none;
+    }
+    case AST_CAST:
+        return bx_build_expr(bx, cur, n->expr);
+    case AST_QUESTION: {
+        BxRes r = bx_build_expr(bx, cur, n->expr);
+        if (r.kind == BX_RES_ORIGIN)
+            *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, r.id, 0, n->expr);
+        return none;
+    }
+    case AST_FUNC_CALL:
+    case AST_ENUM_VARIANT:
+        for (int i = 0; i < n->arg_count; i++) {
+            BxRes ar = bx_build_expr(bx, cur, n->args[i]);
+            if (ar.kind == BX_RES_ORIGIN)
+                *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, ar.id, 0, n->args[i]);
+        }
+        return none;
+    case AST_METHOD_CALL: {
+        BxRes rr = bx_build_expr(bx, cur, n->receiver);
+        if (rr.kind == BX_RES_ORIGIN)
+            *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, rr.id, 0, n->receiver);
+        for (int i = 0; i < n->arg_count; i++) {
+            BxRes ar = bx_build_expr(bx, cur, n->args[i]);
+            if (ar.kind == BX_RES_ORIGIN)
+                *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, ar.id, 0, n->args[i]);
+        }
+        return none;
+    }
+    case AST_NEW:
+        for (int i = 0; i < n->new_arg_count; i++) {
+            BxRes ar = bx_build_expr(bx, cur, n->new_args[i]);
+            if (ar.kind == BX_RES_ORIGIN)
+                *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, ar.id, 0, n->new_args[i]);
+        }
+        return none;
+    default:
+        return none;
+    }
+}
+
+static void bx_build_stmt(BxCtx *bx, int *cur, const ASTNode *n) {
+    if (!n || *cur < 0 || bx->overflow)
+        return;
+    switch (n->type) {
+    case AST_BLOCK: {
+        int saved_scope = bx->scope_count;
+        for (int i = 0; i < n->stmt_count; i++) {
+            if (*cur < 0)
+                break;
+            bx_build_stmt(bx, cur, n->stmts[i]);
+        }
+        bx->scope_count = saved_scope;
+        return;
+    }
+    case AST_VAR_DECL: {
+        BxRes init = bx_build_expr(bx, cur, n->var_init);
+        int oid = bx_new_origin(bx, n->var_name);
+        if (oid >= 0) {
+            if (init.kind == BX_RES_LOAN) {
+                int p = bx_emit(bx, *cur, BX_EV_ASSIGN_LOAN, oid, init.id, n);
+                *cur = p;
+                bx->loans[init.id].issue_pt = p;
+            } else if (init.kind == BX_RES_ORIGIN) {
+                *cur = bx_emit(bx, *cur, BX_EV_SUBSET, oid, init.id, n);
+            }
+        }
+        return;
+    }
+    case AST_ARRAY_DECL:
+        bx_new_origin(bx, n->array_name);
+        return;
+    case AST_ASSIGN: {
+        BxRes rhs = bx_build_expr(bx, cur, n->assign_expr);
+        int pid = bx_intern_place(bx, n->assign_name);
+        if (pid >= 0)
+            *cur = bx_emit(bx, *cur, BX_EV_WRITE_PLACE, pid, 0, n);
+        int oid = bx_find_origin(bx, n->assign_name);
+        if (oid >= 0) {
+            if (rhs.kind == BX_RES_LOAN) {
+                int p = bx_emit(bx, *cur, BX_EV_ASSIGN_LOAN, oid, rhs.id, n);
+                *cur = p;
+                bx->loans[rhs.id].issue_pt = p;
+            } else if (rhs.kind == BX_RES_ORIGIN) {
+                *cur = bx_emit(bx, *cur, BX_EV_SUBSET, oid, rhs.id, n);
+            } else {
+                *cur = bx_emit(bx, *cur, BX_EV_KILL_ORIGIN, oid, 0, n);
+            }
+        }
+        return;
+    }
+    case AST_ARRAY_ASSIGN: {
+        bx_build_expr(bx, cur, n->array_index);
+        BxRes rhs = bx_build_expr(bx, cur, n->array_assign_expr);
+        if (rhs.kind == BX_RES_ORIGIN)
+            *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, rhs.id, 0, n->array_assign_expr);
+        int pid = bx_intern_place(bx, n->array_assign_name);
+        if (pid >= 0)
+            *cur = bx_emit(bx, *cur, BX_EV_WRITE_PLACE, pid, 0, n);
+        return;
+    }
+    case AST_FIELD_ASSIGN: {
+        BxRes rhs = bx_build_expr(bx, cur, n->field_value);
+        if (rhs.kind == BX_RES_ORIGIN)
+            *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, rhs.id, 0, n->field_value);
+        const char *root = bx_root_place_name(n->field_object);
+        if (root) {
+            int pid = bx_intern_place(bx, root);
+            if (pid >= 0)
+                *cur = bx_emit(bx, *cur, BX_EV_WRITE_PLACE, pid, 0, n);
+        } else {
+            BxRes obj = bx_build_expr(bx, cur, n->field_object);
+            if (obj.kind == BX_RES_ORIGIN)
+                *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, obj.id, 0, n->field_object);
+        }
+        return;
+    }
+    case AST_DEREF_ASSIGN: {
+        BxRes rhs = bx_build_expr(bx, cur, n->deref_value);
+        if (rhs.kind == BX_RES_ORIGIN)
+            *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, rhs.id, 0, n->deref_value);
+        BxRes tgt = bx_build_expr(bx, cur, n->deref_target);
+        if (tgt.kind == BX_RES_ORIGIN)
+            *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, tgt.id, 0, n->deref_target);
+        return;
+    }
+    case AST_EXPR_STMT:
+    case AST_DELETE: {
+        BxRes r = bx_build_expr(bx, cur, n->expr);
+        if (r.kind == BX_RES_ORIGIN)
+            *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, r.id, 0, n->expr);
+        return;
+    }
+    case AST_RETURN: {
+        BxRes r = bx_build_expr(bx, cur, n->expr);
+        if (r.kind == BX_RES_ORIGIN)
+            *cur = bx_emit(bx, *cur, BX_EV_RETURN_ORIGIN, r.id, 0, n);
+        bx_add_edge(bx, *cur, bx->exit_pt);
+        *cur = -1;
+        return;
+    }
+    case AST_BREAK:
+        if (bx->break_pt >= 0)
+            bx_add_edge(bx, *cur, bx->break_pt);
+        *cur = -1;
+        return;
+    case AST_CONTINUE:
+        if (bx->continue_pt >= 0)
+            bx_add_edge(bx, *cur, bx->continue_pt);
+        *cur = -1;
+        return;
+    case AST_IF: {
+        BxRes cr = bx_build_expr(bx, cur, n->if_cond);
+        if (cr.kind == BX_RES_ORIGIN)
+            *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, cr.id, 0, n->if_cond);
+        int branch_pt = *cur;
+        int join_pt = bx_new_point(bx, BX_EV_NONE, 0, 0, n);
+        int then_cur = bx_new_point(bx, BX_EV_NONE, 0, 0, n);
+        bx_add_edge(bx, branch_pt, then_cur);
+        bx_build_stmt(bx, &then_cur, n->if_body);
+        if (then_cur >= 0)
+            bx_add_edge(bx, then_cur, join_pt);
+        if (n->else_body) {
+            int else_cur = bx_new_point(bx, BX_EV_NONE, 0, 0, n);
+            bx_add_edge(bx, branch_pt, else_cur);
+            bx_build_stmt(bx, &else_cur, n->else_body);
+            if (else_cur >= 0)
+                bx_add_edge(bx, else_cur, join_pt);
+        } else {
+            bx_add_edge(bx, branch_pt, join_pt);
+        }
+        *cur = join_pt;
+        return;
+    }
+    case AST_WHILE: {
+        int cond_entry = bx_new_point(bx, BX_EV_NONE, 0, 0, n);
+        int after_pt = bx_new_point(bx, BX_EV_NONE, 0, 0, n);
+        bx_add_edge(bx, *cur, cond_entry);
+        int cond_cur = cond_entry;
+        BxRes cr = bx_build_expr(bx, &cond_cur, n->while_cond);
+        if (cr.kind == BX_RES_ORIGIN)
+            cond_cur = bx_emit(bx, cond_cur, BX_EV_USE_ORIGIN, cr.id, 0, n->while_cond);
+        bx_add_edge(bx, cond_cur, after_pt);
+        int body_cur = bx_new_point(bx, BX_EV_NONE, 0, 0, n);
+        bx_add_edge(bx, cond_cur, body_cur);
+        int saved_break = bx->break_pt;
+        int saved_cont = bx->continue_pt;
+        bx->break_pt = after_pt;
+        bx->continue_pt = cond_entry;
+        bx_build_stmt(bx, &body_cur, n->while_body);
+        bx->break_pt = saved_break;
+        bx->continue_pt = saved_cont;
+        if (body_cur >= 0)
+            bx_add_edge(bx, body_cur, cond_entry);
+        *cur = after_pt;
+        return;
+    }
+    case AST_MATCH: {
+        BxRes sr = bx_build_expr(bx, cur, n->expr);
+        if (sr.kind == BX_RES_ORIGIN)
+            *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, sr.id, 0, n->expr);
+        int branch_pt = *cur;
+        int join_pt = bx_new_point(bx, BX_EV_NONE, 0, 0, n);
+        for (int i = 0; i < n->stmt_count; i++) {
+            const ASTNode *arm = n->stmts[i];
+            if (!arm)
+                continue;
+            int saved_scope = bx->scope_count;
+            if (arm->arg_count > 0 && arm->args) {
+                for (int b = 0; b < arm->arg_count; b++) {
+                    if (arm->args[b] && arm->args[b]->value)
+                        bx_new_origin(bx, arm->args[b]->value);
+                }
+            }
+            int arm_cur = bx_new_point(bx, BX_EV_NONE, 0, 0, arm);
+            bx_add_edge(bx, branch_pt, arm_cur);
+            if (arm->expr) {
+                if (arm->expr->type == AST_BLOCK)
+                    bx_build_stmt(bx, &arm_cur, arm->expr);
+                else {
+                    BxRes ar = bx_build_expr(bx, &arm_cur, arm->expr);
+                    if (ar.kind == BX_RES_ORIGIN)
+                        arm_cur = bx_emit(bx, arm_cur, BX_EV_USE_ORIGIN, ar.id, 0, arm->expr);
+                }
+            }
+            if (arm_cur >= 0)
+                bx_add_edge(bx, arm_cur, join_pt);
+            bx->scope_count = saved_scope;
+        }
+        *cur = join_pt;
+        return;
+    }
+    case AST_DEFER:
+    case AST_ERRDEFER:
+        return;
+    default:
+        return;
+    }
+}
+
+static void bx_report_conflict(BxCtx *bx, int p, const BxLoan *loan) {
+    if (bx->reported[p])
+        return;
+    const BxPoint *pt = &bx->points[p];
+    const char *pname = bx->places[loan->place_id];
+    char msg[256];
+    if (pt->ev == BX_EV_ISSUE && pt->a == loan->place_id) {
+        if (pt->b == 1) {
+            snprintf(msg, sizeof(msg), "cannot mutably borrow '%s' while it is already borrowed",
+                     pname);
+            bx->reported[p] = 1;
+            irgen_error_at(pt->node, msg);
+        } else if (loan->is_mut) {
+            snprintf(msg, sizeof(msg), "cannot immutably borrow '%s' while it is mutably borrowed",
+                     pname);
+            bx->reported[p] = 1;
+            irgen_error_at(pt->node, msg);
+        }
+    } else if (pt->ev == BX_EV_READ_PLACE && pt->a == loan->place_id && loan->is_mut) {
+        snprintf(msg, sizeof(msg), "cannot access '%s' while it is mutably borrowed", pname);
+        bx->reported[p] = 1;
+        irgen_error_at(pt->node, msg);
+    } else if (pt->ev == BX_EV_WRITE_PLACE && pt->a == loan->place_id) {
+        snprintf(msg, sizeof(msg), "cannot assign to '%s' while it is borrowed", pname);
+        bx->reported[p] = 1;
+        irgen_error_at(pt->node, msg);
+    }
+}
+
+static void check_borrow_xor(const ASTNode *decl) {
+    if (!decl || !decl->func_body)
+        return;
+    if (!bx_expr_has_borrow(decl->func_body))
+        return;
+
+    BxCtx *bx = (BxCtx *)calloc(1, sizeof(BxCtx));
+    if (!bx)
+        return;
+    bx->break_pt = -1;
+    bx->continue_pt = -1;
+    bx->exit_pt = bx_new_point(bx, BX_EV_NONE, 0, 0, decl);
+    int entry_pt = bx_new_point(bx, BX_EV_NONE, 0, 0, decl);
+    for (int i = 0; i < decl->param_count; i++) {
+        if (decl->params && decl->params[i] && decl->params[i]->value)
+            bx_new_origin(bx, decl->params[i]->value);
+    }
+    int cur = entry_pt;
+    bx_build_stmt(bx, &cur, decl->func_body);
+    if (cur >= 0)
+        bx_add_edge(bx, cur, bx->exit_pt);
+
+    if (bx->overflow || bx->loan_count == 0) {
+        free(bx);
+        return;
+    }
+
+    /* 1. 后向数据流：计算每个程序点入口/出口的活跃 origin 集合 */
+    int changed = 1;
+    while (changed) {
+        changed = 0;
+        for (int e = 0; e < bx->edge_count; e++) {
+            int u = bx->edges[e].from;
+            int v = bx->edges[e].to;
+            if (bx_set_or_into(&bx->out_live[u], &bx->in_live[v]))
+                changed = 1;
+        }
+        for (int p = 0; p < bx->point_count; p++) {
+            BxSet nv = bx->out_live[p];
+            const BxPoint *pt = &bx->points[p];
+            if (pt->ev == BX_EV_KILL_ORIGIN) {
+                bx_set_clear(&nv, pt->a);
+            } else if (pt->ev == BX_EV_ASSIGN_LOAN) {
+                bx_set_clear(&nv, pt->a);
+            } else if (pt->ev == BX_EV_SUBSET) {
+                int dst_live = bx_set_has(&bx->out_live[p], pt->a);
+                bx_set_clear(&nv, pt->a);
+                if (dst_live)
+                    bx_set_add(&nv, pt->b);
+            } else if (pt->ev == BX_EV_USE_ORIGIN || pt->ev == BX_EV_RETURN_ORIGIN) {
+                bx_set_add(&nv, pt->a);
+            }
+            if (!bx_set_eq(&nv, &bx->in_live[p])) {
+                bx->in_live[p] = nv;
+                changed = 1;
+            }
+        }
+    }
+
+    /* 2. 逐 loan 前向传播（经 backward liveness 过滤）并检测 XOR 冲突 */
+    for (int lid = 0; lid < bx->loan_count; lid++) {
+        const BxLoan *loan = &bx->loans[lid];
+        int ip = loan->issue_pt;
+        if (ip < 0 || bx->points[ip].ev != BX_EV_ASSIGN_LOAN)
+            continue;
+        int init_o = bx->points[ip].a;
+        for (int p = 0; p < bx->point_count; p++) {
+            bx_set_zero(&bx->in_hold[p]);
+            bx_set_zero(&bx->out_hold[p]);
+        }
+        if (bx_set_has(&bx->out_live[ip], init_o))
+            bx_set_add(&bx->out_hold[ip], init_o);
+        if (bx_set_empty(&bx->out_hold[ip]))
+            continue;
+
+        changed = 1;
+        while (changed) {
+            changed = 0;
+            for (int e = 0; e < bx->edge_count; e++) {
+                int u = bx->edges[e].from;
+                int v = bx->edges[e].to;
+                BxSet masked = bx->out_hold[u];
+                bx_set_and_into(&masked, &bx->in_live[v]);
+                if (bx_set_or_into(&bx->in_hold[v], &masked))
+                    changed = 1;
+            }
+            for (int p = 0; p < bx->point_count; p++) {
+                BxSet cur_s = bx->in_hold[p];
+                const BxPoint *pt = &bx->points[p];
+                if (pt->ev == BX_EV_KILL_ORIGIN) {
+                    bx_set_clear(&cur_s, pt->a);
+                } else if (pt->ev == BX_EV_ASSIGN_LOAN) {
+                    if (pt->b == lid)
+                        bx_set_add(&cur_s, pt->a);
+                    else
+                        bx_set_clear(&cur_s, pt->a);
+                } else if (pt->ev == BX_EV_SUBSET) {
+                    if (bx_set_has(&cur_s, pt->b))
+                        bx_set_add(&cur_s, pt->a);
+                    else
+                        bx_set_clear(&cur_s, pt->a);
+                }
+                bx_set_and_into(&cur_s, &bx->out_live[p]);
+                if (!bx_set_eq(&cur_s, &bx->out_hold[p])) {
+                    bx->out_hold[p] = cur_s;
+                    changed = 1;
+                }
+            }
+        }
+
+        for (int p = 0; p < bx->point_count; p++) {
+            if (p != ip && !bx_set_empty(&bx->in_hold[p]))
+                bx_report_conflict(bx, p, loan);
+        }
+    }
+
+    free(bx);
+}
+
 /* ---- 函数降级 ---- */
 
 static int g_label_seed = 0;
@@ -6872,6 +7666,7 @@ static void lower_function(ASTNode *decl, int from_input) {
     check_local_escape(decl);
     check_definite_init(decl);
     check_g2_globals(decl);
+    check_borrow_xor(decl);
     IrFunc *fn = ir_new_func(P);
     fn->next_label = g_label_seed;
     fn->from_input = from_input;

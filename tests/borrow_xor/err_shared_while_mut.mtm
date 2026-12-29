@@ -1,0 +1,8 @@
+function main(): int {
+    let x: i32 = 7;
+    let m: mut ref(i32) = borrow_mut(x);
+    let r: ref(i32) = borrow(x);
+    dereference(m) = 10;
+    print(dereference(r));
+    return 0;
+}

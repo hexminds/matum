@@ -1,0 +1,15 @@
+function bad(cond: i32): i32 {
+    let x: i32 = 10;
+    let r: ref(i32) = borrow(x);
+    if (cond != 0) {
+        return dereference(r);
+    } else {
+        x = 20;
+    }
+    return dereference(r);
+}
+
+function main(): int {
+    print(bad(0));
+    return 0;
+}

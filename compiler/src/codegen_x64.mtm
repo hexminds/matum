@@ -9346,6 +9346,7 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
     sema_mem::check_local_escape(address(sc), fn_idx);
     sema_mem::check_definite_init(address(sc), fn_idx);
     sema_mem::check_g2_globals(address(sc), fn_idx);
+    sema_mem::check_borrow_xor(address(sc), fn_idx);
     let fn_off: i32 = tok_off(cg, fp.tok_idx);
     let fn_len: i32 = tok_len(cg, fp.tok_idx);
 

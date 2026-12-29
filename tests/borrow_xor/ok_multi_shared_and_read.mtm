@@ -1,0 +1,8 @@
+function main(): int {
+    let x: i32 = 7;
+    let r1: ref(i32) = borrow(x);
+    let r2: ref(i32) = borrow(x);
+    let sum: i32 = dereference(r1) + dereference(r2) + x;
+    print(sum);
+    return 0;
+}

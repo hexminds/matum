@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "借用 XOR 独占检查（ADR-0060 M3b-1）",
+    "description": "函数内精简版 Polonius CFG/loan 数据流、subset 传播与四条基础 XOR 独占冲突诊断"
+  },
+  "en": {
+    "name": "Borrow XOR Exclusivity (ADR-0060 M3b-1)",
+    "description": "Function-local simplified Polonius CFG/loan dataflow, subset propagation, and the four base XOR exclusivity diagnostics"
+  },
+  "order": 53
+}

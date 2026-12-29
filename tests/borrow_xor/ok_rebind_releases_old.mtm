@@ -1,0 +1,12 @@
+function main(): int {
+    let x: i32 = 1;
+    let y: i32 = 2;
+    let r: ref(i32) = borrow(x);
+    print(dereference(r));
+
+    r = borrow(y);
+    x = 20;
+    print(x);
+    print(dereference(r));
+    return 0;
+}

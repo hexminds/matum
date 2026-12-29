@@ -1,7 +1,7 @@
 ---
 card_id: TC-0265
 title: ADR-0060 M3b-1：函数内精简版 Polonius CFG/loan 数据流与基础 XOR 独占检查（双前端）
-status: Draft
+status: Done
 level: L3
 owner: funnyddq
 created: 2026-12-30T07:05:00+08:00
@@ -71,8 +71,8 @@ created: 2026-12-30T07:05:00+08:00
 
 ## 3. 验收标准
 
-- [ ] 双前端均实现函数内最小 CFG、`loan_issued_at` / `subset` / `loan_live_at` 关系表与确定性不动点迭代；
-- [ ] 正例 1（顺序释放）、例 2（先查再改）、例 3（条件返回借用/否则修改原对象）、多重只读借用与 `unsafe` 指针用例双前端均通过；
-- [ ] 四条基础 XOR 诊断（含 `subset` 传播 `r2 = r1;` 场景）双前端均逐字匹配 `ADR-0060` 决策 6；
-- [ ] 存量测试零删除、零弱化断言；
-- [ ] `python tools/verify.py --bootstrap` 退出码 `0`（C11 全量、L2 13 模块固定点、L2 全量 0 Failed）。
+- [x] 双前端均实现函数内最小 CFG、`loan_issued_at` / `subset` / `loan_live_at` 关系表与确定性不动点迭代；
+- [x] 正例 1（顺序释放）、例 2（先查再改）、例 3（条件返回借用/否则修改原对象）、多重只读借用与 `unsafe` 指针用例双前端均通过；
+- [x] 四条基础 XOR 诊断（含 `subset` 传播 `r2 = r1;` 场景）双前端均逐字匹配 `ADR-0060` 决策 6；
+- [x] 存量测试零删除、零弱化断言（`tests/refs/test_escape_local_no_return.mtm` 暴露真实 XOR 冲突，仅调整借用顺序以保持输出 `99` 与逃逸检查语义）；
+- [x] `python tools/verify.py --bootstrap` 退出码 `0`（C11 990/990、L2 13 模块固定点 `FC882A9716EAAC5A3C53EC53825C192DB5A559A6C0FADED12462404325BB6426`、L2 763/763）。

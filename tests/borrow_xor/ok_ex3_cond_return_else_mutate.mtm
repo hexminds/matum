@@ -1,0 +1,16 @@
+function pick_or_mutate(cond: i32): i32 {
+    let x: i32 = 10;
+    let r: ref(i32) = borrow(x);
+    if (cond != 0) {
+        return dereference(r);
+    } else {
+        x = 20;
+    }
+    return x;
+}
+
+function main(): int {
+    print(pick_or_mutate(1));
+    print(pick_or_mutate(0));
+    return 0;
+}

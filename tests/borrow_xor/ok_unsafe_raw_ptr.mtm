@@ -1,0 +1,10 @@
+function main(): int {
+    let x: i32 = 10;
+    unsafe {
+        let p1: pointer(i32) = address(x);
+        let p2: pointer(immut i32) = address(x);
+        dereference(p1) = 99;
+        print(dereference(p2));
+    }
+    return 0;
+}
