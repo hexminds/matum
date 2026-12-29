@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理、访问与分配模型演进计划与可行性评估
 doc_id: PLAN-MEMORY-MODEL
-version: 0.2
+version: 0.3
 status: Draft
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -63,6 +63,82 @@ Matum 强调**要求程序员主动通过有限的、显式的、可静态验证
 2. **非逃逸第二类引用（B1，无 `'a` 生命周期语法）**：`ref(T)` / `mut ref(T)` 仅限作为函数参数、局部变量与局部借用块，**禁止存入自定义 `struct`/`class` 字段与全局变量**。与 C1 线性类型天然互补（借用期间冻结，借用结束恢复可消费），彻底省去全局生命周期求解器。
 3. **内置非逃逸借用视图（V1）**：将 `Slice(T)` / `mut Slice(T)` / `Str` 提升为编译器内置的非逃逸借用视图，享有同等独占与非逃逸保护（堵死切片悬空 UAF）。
 4. **返回借用隐式绑定输入引用（R1）**：不引入 `'a` 语法；函数返回的 `ref(T)` / 视图默认绑定至该函数全部兼容的输入引用参数，零新语法覆盖容器 `get`/`get_mut`/`as_slice`/`first`。
+
+#### 2.2.1 借用存活期设计取舍：为何 M3b 选择函数内精简版 Polonius（附三例对比）
+
+在设计 M3b（[ADR-0060](../adr/0060-borrow-exclusivity-and-global-isolation.md)）时，我们对比了借用存活期分析的四个梯度：**① 声明块词法作用域**、**② 轻量末次使用释放（NLL-lite）**、**③ 函数内精简版 Polonius（CFG / loan 数据流）**、**④ 显式 `'a` 生命周期 + 全局求解**（已否决）。以下三个递进例子直观展示了为什么最终拍板选择 **方案 ③**：
+
+**例 1：顺序代码末次使用后修改（词法作用域误伤，NLL-lite 与方案 ③ 均可化解）**
+
+```matum
+function f(): i32 {
+    let x: i32 = 10;
+    let r: ref(i32) = borrow(x);   // 借用创建
+    let y: i32 = dereference(r);   // r 的最后一次使用
+    x = 20;                        // 之后 r 不再出现
+    return y + x;
+}
+```
+
+- **词法作用域**：借用活到函数末尾 `}`，误报冲突，逼程序员手动包一层 `{ ... }`。
+- **NLL-lite / 方案 ③**：检测到 `r` 在 `let y = ...` 后不再活跃，借用自动释放，`x = 20` 直接通过。
+
+**例 2：先只读查找再修改（`if` 分支内未再用借用）**
+
+```matum
+function ensure(m: mut ref(Map), key: i32): void {
+    let found: ref(i32) = get(borrow(dereference(m)), key);
+    if dereference(found) == -1 {  // found 最后一次使用在这里
+        insert(m, key, 42);        // if 分支内不再使用 found
+    }
+}
+```
+
+- **词法作用域**：报错。
+- **NLL-lite / 方案 ③**：`found` 在条件求值后死亡，`insert` 直接通过。
+
+**例 3：条件返回借用、否则修改原对象（NLL-lite 的极限，方案 ③ Polonius 的核心价值）**
+
+```matum
+function get_or_insert(m: mut ref(Map), key: i32, val: i32): mut ref(i32) {
+    let found: mut ref(i32) = get_mut(m, key); // 发出 loan
+    if found_valid(found) {
+        return found;          // 路径 A：loan 随返回值流出函数
+    }
+    // 路径 B：未走 if，found 在此路径上再也不会被使用
+    insert(m, key, val);       // 修改 m
+    return get_mut(m, key);    // 重新借用 m 并返回
+}
+```
+
+| 方案 | 例 1（顺序） | 例 2（先查再改） | 例 3（条件返回借用 / 否则修改） | 双前端工程代价 |
+| --- | --- | --- | --- | --- |
+| **① 声明块词法作用域** | ✗ | ✗ | ✗ | 最低（数十行） |
+| **② NLL-lite（末次使用释放）** | ✓ | ✓ | **✗ 报错**（保守合并分支，认为 `found` 仍可能流出函数） | 中等（局部活跃集合） |
+| **③ 函数内精简版 Polonius（采纳）** | ✓ | ✓ | **✓ 通过**（按每条路径独立追踪 `loan` 是否仍可达） | 中高（NLL-lite 的 3～5 倍，但无 `'a`） |
+| **④ 显式 `'a` + 全局求解** | ✓ | ✓ | ✓ | 极高（已否决） |
+
+**选择理由**：Matum 面向内核（Atalanta）、BIOS 与 UEFI，容器查询-插入（例 3）是高频底层写法。方案 ③ 不引入任何 `'a` 语法，仅在函数内维护 `loan_issued_at(point, loan)`、`subset(origin1, origin2, point)` 与 `loan_live_at(point, loan)` 三张关系表并迭代至不动点，就能在**保持双前端边界封闭**（仅 C11 `irgen` 与 L2 `sema_mem.mtm`）的前提下，让例 1/2/3 全部自然通过，同时为 M4 SSA `noalias` 奠定精准基础。
+
+#### 2.2.2 G2 全局可变隔离示例（为什么裸可变全局必须进 `unsafe`）
+
+```matum
+const PAGE_SIZE: usize = 4096;  // G1：安全区直接读，0 额外指令
+let tick_count: u64 = 0;        // 裸可变全局（非 const）
+
+function on_timer(): void {
+    tick_count = tick_count + 1;   // ✗ 报错：access to mutable global 'tick_count' requires unsafe block
+}
+function read_tick(): u64 {
+    return tick_count;             // ✗ 报错：只读也不行（中断或另一核可能同时写）
+}
+function on_timer_safe(): void {
+    unsafe { tick_count = tick_count + 1; }  // ✓ 显式标记风险边界（G2）
+}
+// 安全区共享可变状态应封装在 Atomic* / SpinLock(T) / IrqCell(T) / OnceInit(T) 中（G3）
+```
+
+> **迁移提示**：M3a 开工前须盘点既有 `tests/` 中在安全区直接读写裸可变全局的单线程测试，显式包裹 `unsafe { ... }` 或改为 `const`，不削弱安全边界。
 
 ### 2.3 全局可变状态、跨边界与底层硬件契约
 
@@ -134,7 +210,7 @@ Matum 强调**要求程序员主动通过有限的、显式的、可静态验证
 | --- | --- | --- | --- | --- |
 | **M1（前置基建）** | 局部变量确定性初始化（`check_definite_init`，标量严格 + 聚合过渡边界）+ `errdefer`（共享 `defer` LIFO 栈、零 Drop Flag） | [ADR-0058](../adr/0058-definite-init-and-errdefer.md)（`Proposed`，已起草） | ADR-0039、ADR-0048、TC-0181 | 双前端诊断文案逐字一致；`Ok` 路径 `errdefer` 0 指令；12 模块固定点一致 |
 | **M2（销毁机制 C1）** | `linear` 类型标记、结构体传染性、use-after-move、分支汇合消费一致性、`defer`/`errdefer` 线性消费联动、`linear_into_raw`/`linear_from_raw` | [ADR-0059](../adr/0059-linear-resources.md)（`Accepted`，待开卡实施） | M1（ADR-0058）、ADR-0057 | 零 Drop Flag；漏消费/重复消费/条件单分支消费均编译报错；双前端全绿 |
-| **M3（访问与借用）** | XOR 可变独占检查（含非重叠字段拆分）、B1 禁止自定义结构体/全局存 `ref`、V1 内置非逃逸视图（含存量平滑迁移）、R1 返回借用隐式绑定、G1～G3 全局可变 `unsafe` 隔离 | 待开独立 ADR（M3） | M2、L2 `sema_mem.mtm` 拆模 | 扩容悬空与切片悬空均编译报错；合法拆分借用与返回借用全绿；12 模块固定点一致 |
+| **M3（访问与借用）** | XOR 可变独占检查（**函数内精简版 Polonius CFG/loan 数据流**，含非重叠字段拆分）、B1 禁止自定义结构体/全局存 `ref`、V1 内置非逃逸视图（含存量平滑迁移）、R1 返回借用隐式绑定、G1～G3 全局可变 `unsafe` 隔离 | [ADR-0060](../adr/0060-borrow-exclusivity-and-global-isolation.md)（`Accepted`，按 M3a → M3b → M3c 切片实施） | M2、L2 `sema_mem.mtm` 拆模（`TC-0263` 已完成） | 扩容悬空与切片悬空均编译报错；例 1/2/3 与合法拆分借用全绿；13 模块固定点一致 |
 | **M4（分配体系与硬件/SSA 衔接）** | `NonBlockingAllocator`（N1）、Arena-1/2 标准库参考实现、淘汰/降级 `new`/`delete`、`MaybeUninit(T)`（收紧 M1 过渡规则）、五档原子序、切片边界检查 + `get_unchecked`、SSA `noalias` 标记衔接 | 待开独立 ADR（M4 按子切片拆开） | M3、ADR-0029（优化项） | 中断路径误传阻塞分配器编译报错；Arena-1 连续分配与防 reset UAF 全绿；`MaybeUninit` 收紧回归全绿 |
 | **M5+（远期探索：`tatum+matum` 高低级协同）** | ① `matum↔tatum` 结构化内联汇编协同（类型偏移/寄存器约束穿透，衔接 ADR-0013）；② 轻量级 `requires`/`ensures` 契约（Debug 断言 + Release SSA 值域分析消除切片越界检查）；③ 基于 `tatum` 的轻量机器级 ABI/中断帧对称自检（明确不引入重型定理证明器） | 远期探索，待 M4 与 ADR-0029 成熟后另行立项 ADR | M4、ADR-0013、ADR-0029、`tatum` 协同 | 契约消除热点循环越界检查可观测；中断函数压栈/出栈对称性与禁 SSE 静态自检零漏报 |
 
