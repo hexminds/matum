@@ -1753,10 +1753,20 @@
 - **发现时间**：2026-12-30T02:34:00+08:00
 - **位置**：`compiler/src/main.mtm`（`run_tatum_link` / CLI 多文件单元 `in_is_lib` 处理）
 - **现象**：以 `build/compiler_pkg_test.exe`（`s1`）直编 12 文件（`src/lib/sys.mtm` 置 `unit 0`，`diag..main` 置 `1..11`）产出 `s2`（1470464 字节）。`s2` 编译 `HelloWorld.mtm -o ...` 时传给 `tatum-link` 的参数尾部缺失全部 `-L "..." ... -l kernel32`（即使 `LIB=""` 也缺失 `-l kernel32`）；对照：`--manifest compiler/matum.toml` 产出 `m2`（同为 1470464 字节）以及去掉显式 `src/lib/sys.mtm` 的 11 文件直编 `s2_alt`（同为 1470464 字节）均正常传递 `-L ... -l kernel32`。
-- **判定**：**潜在编译器/模块注册缺陷**（疑与显式 `src/lib/sys.mtm` 在 `unit 0` 时 `in_is_lib[0]=0`、`in_mods[0]=-1` 且未被 `sr_register_lib_mod` 登记有关；未在 `TC-0251` 中扩大修改范围）。
-- **建议修法**：单独开卡对比 `s1` 在 `sys.mtm` 为 `unit 0` 与 `in_is_lib=1` 两种情况下对 `main.mtm` `run_tatum_link` / `env_read_lit` 的汇编差异，并修复 `compiler/src/main.mtm`。
+- **判定**：**已定位并根治**（`TC-0252`）：`mod_idx == 0` 在 `StructReg.m_sidx` 中编码为 `-1 - 0 = -1`，与 `src/lib` 哨兵 `-1` 碰撞（`compiler/src/codegen_x64.mtm:15499`），导致 `cg.fn_ext_mod[qi] == -1`。`resolve_call_fn`（`codegen_x64.mtm:5272`）按 `fn_ext_mod == qm` 查找失败（`-1 != 0`），`env_read_lit` 退化为 3 参数非 sret 调用（丢失 `Result(i64, SysError)` 隐藏 `sret` 指针），破坏 `run_tatum_link` 参数。已在 `codegen_x64.mtm:5272` 补齐 `qm == 0 && qi >= cg.fn_local_count && fn_ext_mod == -1` 匹配。
+- **建议修法**：见 `TC-0252`。
+- **状态**：`Fixed`（`TC-0252`）
+- **关联**：`BUG-116`、`TC-0251`、`TC-0252`、`compiler/src/codegen_x64.mtm`
+
+### BUG-118 Windows 下 L2 编译器（`l2_stage1`/`l2_stage2`）运行 `tests/git` 为 `1/8`（报 `git is not available`）
+
+- **发现时间**：2026-12-30T02:51:00+08:00
+- **位置**：`compiler/src/pkg_fetch.mtm`（`pf_run_capture`） / `src/lib/sys_win.mtm`（`__sys_spawn`）
+- **现象**：`python tools/verify.py --bootstrap` 中 C11 全量 `916/916 PASS`（含 `git 8/8`），L2 12 模块固定点通过（`10B2E91396453D31738845B13D4D29E7717845F2B8C716A319C4580C99240D38`），L2 全量 **697/704**，仅 `git` 套件 **1/8**（`git/matum_git_missing` PASS，其余 7 条报 `git clone ... failed: git is not available`）。直接跑 `bootstrap/l2_stage1.exe`（由 C11 编译产出）同样复现 `git 1/8`。
+- **判定**：**基线既有缺陷**（与 `TC-0252` 对 `codegen_x64.mtm:5272` 的 `qm == 0` 修复无关——`--manifest` 模式下 `g_manifest_sys_unit` 非 `0`）。
+- **建议修法**：单独开卡排查 `pkg_fetch.mtm:379` `sys::spawn_cmdline_cstr` / `sys::pipe_create` 在 Windows L2 下返回非 `OK` 的根因。
 - **状态**：`Open`
-- **关联**：`BUG-116`、`TC-0251`、`compiler/src/main.mtm`
+- **关联**：`TC-0252`、`tests/git/test.py`、`compiler/src/pkg_fetch.mtm`
 
 ---
 
@@ -1764,7 +1774,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-117 |
-| `Fixed` | BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | BUG-118 |
+| `Fixed` | BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |

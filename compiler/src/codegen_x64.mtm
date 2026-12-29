@@ -5268,8 +5268,11 @@ unsafe function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_e
                 let qi: i32 = 0;
                 if (qm < 0) { qi = cg.fn_local_count; }
                 while (qi < cg.fn_count) {
+                    /* BUG-117: mod_idx == 0 encodes to m_sidx == -1, which collides
+                     * with the src/lib sentinel stored as fn_ext_mod == -1. */
                     if (dereference(cg.fn_owner_sidx + qi) < 0 &&
-                        dereference(cg.fn_ext_mod + qi) == qm &&
+                        (dereference(cg.fn_ext_mod + qi) == qm ||
+                         (qm == 0 && qi >= cg.fn_local_count && dereference(cg.fn_ext_mod + qi) == -1)) &&
                         fn_name_eq(cg, qi, foff_q, flen_q)) {
                         return qi;
                     }
