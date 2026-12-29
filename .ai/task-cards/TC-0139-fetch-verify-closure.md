@@ -2,7 +2,7 @@
 card_id: TC-0139
 title: --fetch 与 --verify-lock 依赖闭包
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-25
 related_fr: [FR-29]

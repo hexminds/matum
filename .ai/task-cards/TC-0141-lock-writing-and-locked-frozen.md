@@ -2,7 +2,7 @@
 card_id: TC-0141
 title: --update-lock 锁写入与 --locked / --frozen 只读构建开关
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-25
 related_fr: [FR-29]

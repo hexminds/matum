@@ -2,7 +2,7 @@
 card_id: TC-0025
 title: C 前端支持 :: 静态限定链与 . 成员链，兼容期给迁移提示
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-11
 related_fr: [FR-01]

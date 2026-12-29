@@ -2,7 +2,7 @@
 card_id: TC-0136
 title: SemVer 比较器与版本范围表达式解析（ADR-0042 D1/D2）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-24
 related_fr: [FR-29]

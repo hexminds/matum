@@ -2,16 +2,14 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 240 张：Confirmed 23、Done 193、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 240 张：Confirmed 18、Done 198、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
-### Confirmed（23）
+### Confirmed（18）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
-| TC-0025 | C 前端支持 :: 静态限定链与 . 成员链，兼容期给迁移提示 | L2 | 2026-12-11 | [TC-0025-cfrontend-scope-resolution.md](TC-0025-cfrontend-scope-resolution.md) |
-| TC-0035 | registry 本地镜像获取 + 缓存骨架（.matum/deps/<key>） | L2 | 2026-12-12 | [TC-0035-registry-cache.md](TC-0035-registry-cache.md) |
 | TC-0097 | T-19c 受限函数指针（function 类型 + address(fn) 取址 + fp(args) 间接调用，双前端同步） | L2 | 2026-12-18 | [TC-0097-t19c-restricted-function-pointers.md](TC-0097-t19c-restricted-function-pointers.md) |
 | TC-0111 | 修复 L2 自举前端函数指针返回类型的 pointer(...) 解析缺口（trait Allocator 前置切片） | L2 | 2026-12-21 | [TC-0111-l2-fnptr-pointer-return-parse.md](TC-0111-l2-fnptr-pointer-return-parse.md) |
 | TC-0112 | 修复 L2 函数指针返回 pointer(T) 参与重载取址消歧时返回 tag 漏匹配（BUG-022） | L2 | 2026-12-21 | [TC-0112-l2-fnptr-overload-pointer-return-tag.md](TC-0112-l2-fnptr-overload-pointer-return-tag.md) |
@@ -27,14 +25,11 @@
 | TC-0122 | allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现 | L2 | 2026-12-22T01:05:00+08:00 | [TC-0122-allocator-trait-v1-slice2.md](TC-0122-allocator-trait-v1-slice2.md) |
 | TC-0125 | allocator trait v1 第三刀：alloc 层标准库模块与显式分配器容器（VecCore） | L2 | 2026-12-22T02:30:00+08:00 | [TC-0125-allocator-trait-v1-slice3-alloc-layer.md](TC-0125-allocator-trait-v1-slice3-alloc-layer.md) |
 | TC-0128 | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO） | L3 | 2026-12-23T16:00:00+08:00 | [TC-0128-result-s3-question-mark.md](TC-0128-result-s3-question-mark.md) |
-| TC-0136 | SemVer 比较器与版本范围表达式解析（ADR-0042 D1/D2） | L2 | 2026-12-24 | [TC-0136-semver-comparator-and-range-parse.md](TC-0136-semver-comparator-and-range-parse.md) |
-| TC-0139 | --fetch 与 --verify-lock 依赖闭包 | L2 | 2026-12-25 | [TC-0139-fetch-verify-closure.md](TC-0139-fetch-verify-closure.md) |
-| TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（193）
+### Done（198）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -61,6 +56,7 @@
 | TC-0022 | 未定义标识符在语义阶段报错，不再发 `mtm_g_xxx` 交给汇编器 | L2 | 2026-12-10 | [TC-0022-undefined-ident-diagnostic.md](TC-0022-undefined-ident-diagnostic.md) |
 | TC-0023 | 8086 ROM 目标的数据段预算守卫（镜像 + 栈同处 64KB，超限编译期拒绝） | L2 | 2026-12-10 | [TC-0023-rom8086-data-budget-guard.md](TC-0023-rom8086-data-budget-guard.md) |
 | TC-0024 | 词法层新增 TOK_SCOPE（::），双冒号优先于单冒号 | L2 | 2026-12-11 | [TC-0024-scope-token.md](TC-0024-scope-token.md) |
+| TC-0025 | C 前端支持 :: 静态限定链与 . 成员链，兼容期给迁移提示 | L2 | 2026-12-11 | [TC-0025-cfrontend-scope-resolution.md](TC-0025-cfrontend-scope-resolution.md) |
 | TC-0026 | 自举前端同步支持 :: 词法与解析，双前端同口径并复验固定点 | L2 | 2026-12-11 | [TC-0026-bootstrap-scope-support.md](TC-0026-bootstrap-scope-support.md) |
 | TC-0027 | 存量源码迁移 :: 限定名（枚举变体与别名限定），不动 module 名 | L2 | 2026-12-11 | [TC-0027-migrate-qualified-names.md](TC-0027-migrate-qualified-names.md) |
 | TC-0028 | 兼容期收口：旧 . 限定名升为错误，目标态文档转正 | L2 | 2026-12-11 | [TC-0028-compat-exit.md](TC-0028-compat-exit.md) |
@@ -70,6 +66,7 @@
 | TC-0032 | T-16 ①d：Package 源树摘要计算与 --checksum 入口 | L2 | 2026-12-11 | [TC-0032-tree-checksum.md](TC-0032-tree-checksum.md) |
 | TC-0033 | T-16 ①e：清单与锁文件一致性校验与 --verify-lock 入口 | L2 | 2026-12-11 | [TC-0033-manifest-lock-verify.md](TC-0033-manifest-lock-verify.md) |
 | TC-0034 | T-16 ①f：path: 依赖获取编排与 --fetch 入口 | L2 | 2026-12-11 | [TC-0034-fetch-path-orchestration.md](TC-0034-fetch-path-orchestration.md) |
+| TC-0035 | registry 本地镜像获取 + 缓存骨架（.matum/deps/<key>） | L2 | 2026-12-12 | [TC-0035-registry-cache.md](TC-0035-registry-cache.md) |
 | TC-0042 | Implement multi-file Module aggregation, DAG validation, and 3-tier visibility (T-16 Slice 2) | L2 | 2026-12-15 | [TC-0042-multi-file-module-and-visibility.md](TC-0042-multi-file-module-and-visibility.md) |
 | TC-0043 | Separate per-module .obj compilation, .mtmi emission, and tatum/tatum-link multi-object linking | L2 | 2026-12-15 | [TC-0043-separate-module-obj-and-mtmi.md](TC-0043-separate-module-obj-and-mtmi.md) |
 | TC-0044 | Logical namespace decoupling, contextual use imports, and cross-module globals (T-16 Slice 3) | L2 | 2026-12-15 | [TC-0044-logical-namespace-and-use.md](TC-0044-logical-namespace-and-use.md) |
@@ -135,7 +132,10 @@
 | TC-0133 | memory.mtm L1 堆原语拆分至 alloc.heap 预置模块 | L2 | 2026-12-24 | [TC-0133-memory-l1-heap-split.md](TC-0133-memory-l1-heap-split.md) |
 | TC-0134 | T-16 ④ 分层编译门禁（x64-freestanding 拒绝 std 层）与 I-06 用例 | L2 | 2026-12-24 | [TC-0134-freestanding-layer-gate.md](TC-0134-freestanding-layer-gate.md) |
 | TC-0135 | BUG-043 第一刀：L2 跨模块泛型模板传递可见性（预置/传递导入） | L2 | 2026-12-24 | [TC-0135-l2-generic-template-transitive.md](TC-0135-l2-generic-template-transitive.md) |
+| TC-0136 | SemVer 比较器与版本范围表达式解析（ADR-0042 D1/D2） | L2 | 2026-12-24 | [TC-0136-semver-comparator-and-range-parse.md](TC-0136-semver-comparator-and-range-parse.md) |
 | TC-0137 | 依赖求解器（候选枚举 + 三层算法）与 `--resolve` 只读输出（ADR-0042 D3–D7） | L2 | 2026-12-24 | [TC-0137-dep-resolver-and-resolve-cli.md](TC-0137-dep-resolver-and-resolve-cli.md) |
+| TC-0139 | --fetch 与 --verify-lock 依赖闭包 | L2 | 2026-12-25 | [TC-0139-fetch-verify-closure.md](TC-0139-fetch-verify-closure.md) |
+| TC-0141 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 | L2 | 2026-12-25 | [TC-0141-lock-writing-and-locked-frozen.md](TC-0141-lock-writing-and-locked-frozen.md) |
 | TC-0142 | Phase 1 SemVer 规范正确性与 ADR-0042 D8 候选诊断（SL-01～SL-04） | L2 | 2026-12-25 | [TC-0142-semver-validity-and-diagnostics.md](TC-0142-semver-validity-and-diagnostics.md) |
 | TC-0143 | Phase 2 求解器与锁写入稳健性（SL-05～SL-07） | L2 | 2026-12-25 | [TC-0143-resolver-robustness.md](TC-0143-resolver-robustness.md) |
 | TC-0144 | Phase 3 边界与持久化硬化（SL-09～SL-12） | L2 | 2026-12-25 | [TC-0144-boundary-and-durability-hardening.md](TC-0144-boundary-and-durability-hardening.md) |

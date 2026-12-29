@@ -1,10 +1,10 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.44
+version: 0.45
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -69,7 +69,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | FR-26 | 命令行接口：`-o`、`-c`、`-S`、`-L/--lib-path`、`--config`、`--verbose`、`--help` | M | 每个选项至少被一个用例或脚本覆盖；`--help` 文案与实现一致 | — |
 | FR-27 | 规模上限：符号表、字面量池、结构体/枚举注册表按需扩容，无固定条目上限；扩容失败显式终止 | M | `limits/test_many_symbols`、`limits/test_many_literals` 通过；自举前端的固定数组限制在 `05-high-level-design.md` §3 登记 | I-07 |
 | FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`）：整数子集发射为 16 位汇编，经外部 NASM `-f bin` 产出 flat ROM（无链接步骤）；`f32/f64`、`String`、`new`/`delete` 与 `function` 类型/间接调用在该目标上显式拒绝；堆钩子契约（ADR-0027）不新增 16 位分配器 | S | S1 探针：可启动 ROM 在 Bochs 里留下可比对证据；不支持特性有 `compile_error` 用例，不静默降级；`functions/err_fp_8086` 断言双前端都报错；8086-rom 维持 `new`/`delete`/`String` 显式拒绝 | ADR-0014、ADR-0026、ADR-0027 |
-| FR-29 | 四层代码组织模型（Package / Module / Namespace / Symbol）**目标态**：Package 分发与依赖（清单/锁/版本/Workspace）、Module 编译单位（多源文件、DAG、三层可见性）、Namespace 逻辑名称层、Symbol 实体归属；链接仍用 host 工具链 | C | **当前状态：未实现**（`07-traceability.md` 标「缺口」，T-16 待办）。本行仅确立目标与验收方向，不得据此宣称可用。每个落地切片另开 ADR/任务卡，验收须含：Package 身份隔离同名 Namespace 的正例、循环依赖 `compile_error` 断言、可见性三层用例、固定点复验；源码语法沿用 `.mtm` + `function`/`let` | ADR-0016 |
+| FR-29 | 四层代码组织模型（Package / Module / Namespace / Symbol） | C | **当前状态：已实现（T-16 ①–⑤ 切片全部落地，2026-12-30 收口）**：Package 分发与依赖（`TC-0029`～`0036`、`TC-0136`～`0139`、`TC-0141`、`TC-0235`，CLI 归 C11 驱动层）、Module 多源文件/DAG/三层可见性（`TC-0042`/`0043`）、Namespace 分隔符与逻辑层（`TC-0024`～`0028`、`TC-0044`）、三层标准库与分层门禁（`TC-0132`～`0134`）、双前端固定点复验均已交付（`BUG-043` 已于 2026-12-24 随 `TC-0135` 修复） | ADR-0016 |
 | FR-30 | x64 裸机目标（`--target=x64-freestanding`、`--no-runtime`、`--entry <sym>`）与 OS 原语（`#[naked]`、`#[interrupt]`、系统指令内联汇编、volatile 读写内建 `volatile_read`/`volatile_write`、原子操作与内存屏障内建 `atomic_load`/`atomic_store`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`memory_barrier`）：不注入宿主运行时胶水；分层裁剪按 ADR-0030 决策 5 只允许 `core`/`alloc`，声明 `std` / `std.*` 的模块显式拒绝；Windows 产出 COFF64，Linux C11 产出 ELF64，均可与外部引导器链接；ADR-0044 增加显式 Win64 COFF 与 Atalanta 静态用户代码，KEX 链接依赖 Tatum 支持；`panic` 内建与 `#[panic_handler]`（ADR-0051）：freestanding 程序使用 `panic` 时必须提供恰好一个 `unsafe function <name>(msg: String): void` 处理器，缺失与重复均报编译期诊断，处理器返回点与调用点由编译器追加终止序列（freestanding 为 `ud2`），8086-rom 显式拒绝 `panic` 与 `#[panic_handler]` | S | `tests/freestanding/` 覆盖 Windows COFF64 与 Linux ELF64 目标生成、宿主胶水边界及 GCC C ABI 互操作；TC-0134 补 `core`/`alloc` 正例与 8 条越层 `compile_error` 负例（断言 `std layer module` 诊断与文件行号，双前端一致）；`tests/x64_os/` 与 `tests/os_primitives/` 覆盖既有 Windows/L2 裸机能力；`panic/` 覆盖 freestanding 缺处理器与重复处理器的 `compile_error` 负例、有处理器时的终止序列汇编断言，以及 8086-rom 对 `panic` / `#[panic_handler]` 的拒绝（双前端） | ADR-0022、ADR-0023、ADR-0024、ADR-0025、ADR-0030、ADR-0040、ADR-0051 |
 | FR-31 | 单态化泛型：`type` 参数化类型别名（`type Vec[T] = struct { ... }`）与泛型函数（`function id[T](x: T): T`）；类型实参用方括号（`Vec[i32]`）仅限类型位置，值位置无 turbofish（实参推断或局部标注）；`irgen` 阶段单态化展开，实例符号 `__T<hash>`（类型实参规范串 FNV-1a 32 位、8 位小写十六进制），确定性、无 RTTI、零运行期分配 | M | `tests/generics/` 正例（`Vec[i32]` 与 `Vec[u8]` 各自实例、泛型函数实参推断与显式标注、跨模块实例符号确定性）与 `compile_error` 负例（类型实参不匹配、实参无法推断、turbofish 位置非法）；C11 与 L2 双前端一致，根 `bootstrap.ps1` 固定点复验 | ADR-0028 |
 | FR-32 | 引用类型 `ref(T)`（只读，不可写透）与 `mut ref(T)`（可变，可写透），及只读原始指针 `pointer(immut T)`（可空、可算术、不可写透），与可变原始指针 `pointer(T)` 并存（对齐 Rust `&T`/`&mut T`/`*const T`/`*mut T`）；通用 `const` 限定符（不可重赋值绑定，`const i32`、`const pointer(T)`、`const pointer(immut T)`、`const String` 均允许），与 `immut`（pointee 只读）正交。立即强制（纯类型检查，无需借用检查器）：`ref(T)` 与 `pointer(immut T)` 禁止写透（`dereference(...) = x` 编译期报错）、`mut ref(T)` 与 `pointer(T)` 允许写透、`const` 绑定重赋值报错；cast 纪律：`pointer(T)` → `pointer(immut T)` 免费宽化、反向需显式 `cast`；暂不强制（留给后续借用检查器）：`mut ref(T)` 独占性；术语：写透 = `dereference(r) = x`、重绑定 = `r = other`；冲突/重复形式（`const const T`、`immut i32`、`mut ref(immut T)`、`pointer(immut immut T)`）编译报错。引用创建：内建 `borrow(x)` → `ref(T)`、`borrow_mut(x)` → `mut ref(T)`（安全操作，要求左值，`borrow_mut` 要求非 `const` 绑定，与 `address` 语义分家）；解引用：显式 `dereference(r)`，作用于 `ref(T)`/`mut ref(T)` 为安全操作，作用于 `pointer(...)` 仍须 `unsafe`；重绑定：默认可重赋值，`const` 禁止 | S | **当前状态：已交付（TC-0107 第一切片 + TC-0108 第二切片，决策 8/9/10 全部落地）**。验收：`tests/refs/` 15 条（`borrow`/`borrow_mut` 创建、引用解引用安全边界、重绑定正例，及非左值/`const` 绑定/裸指针 `unsafe`/`const` 重绑定 `compile_error` 负例），双前端一致，固定点复验 | ADR-0033 |

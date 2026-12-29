@@ -5,7 +5,7 @@
 
 ## Overview
 
-- **Task cards**: 240 (Confirmed 23, Done 193, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Task cards**: 240 (Confirmed 18, Done 198, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
 - **Sessions**: 180 (latest: [SESSION-20261229-30](sessions/SESSION-20261229-30.md))
 - **ADRs**: 57
 - **Open bugs**: 0 (none)
@@ -17,13 +17,13 @@
 | [TC-0234](task-cards/TC-0234-fix-bug093-bug099.md) | Confirmed | L2 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） |
 | [TC-0233](task-cards/TC-0233-fix-bug106-bug102.md) | Confirmed | L2 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） |
 | [TC-0181](task-cards/TC-0181-c4-local-escape-analysis.md) | Confirmed | L2 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） |
-| [TC-0141](task-cards/TC-0141-lock-writing-and-locked-frozen.md) | Confirmed | L2 | --update-lock 锁写入与 --locked / --frozen 只读构建开关 |
-| [TC-0139](task-cards/TC-0139-fetch-verify-closure.md) | Confirmed | L2 | --fetch 与 --verify-lock 依赖闭包 |
-| [TC-0136](task-cards/TC-0136-semver-comparator-and-range-parse.md) | Confirmed | L2 | SemVer 比较器与版本范围表达式解析（ADR-0042 D1/D2） |
 | [TC-0128](task-cards/TC-0128-result-s3-question-mark.md) | Confirmed | L3 | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO） |
 | [TC-0125](task-cards/TC-0125-allocator-trait-v1-slice3-alloc-layer.md) | Confirmed | L2 | allocator trait v1 第三刀：alloc 层标准库模块与显式分配器容器（VecCore） |
 | [TC-0122](task-cards/TC-0122-allocator-trait-v1-slice2.md) | Confirmed | L2 | allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现 |
 | [TC-0121](task-cards/TC-0121-l2-fp-diag-and-dump-compat.md) | Confirmed | L2 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） |
+| [TC-0120](task-cards/TC-0120-l2-fn-node-alloc-scale.md) | Confirmed | L2 | 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027） |
+| [TC-0119](task-cards/TC-0119-git-fixture-idempotent.md) | Confirmed | L1 | 修复 git 套件夹具非幂等导致同进程二次运行 commit 失败（BUG-021） |
+| [TC-0118](task-cards/TC-0118-l2-int-plus-ptr-order.md) | Confirmed | L2 | 修复 L2 前端 int + pointer/array 操作数顺序按右侧指针缩放（BUG-026） |
 
 ## Recent 5 Task Cards
 

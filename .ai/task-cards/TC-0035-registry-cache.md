@@ -2,7 +2,7 @@
 card_id: TC-0035
 title: registry 本地镜像获取 + 缓存骨架（.matum/deps/<key>）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-12
 related_fr: [FR-29]

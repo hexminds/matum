@@ -1,10 +1,10 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.69
+version: 0.70
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -20,7 +20,7 @@ source_of_truth: true
 | M1 | 代码生成提纯 | AST → TAC → 汇编三层；后端 vtable；IR 可 dump | 基本完成，收口项见 T-05 |
 | M2 | 治理与文档框架 | 受控文档、ADR、流程、运行时记录、门禁全链路可用 | 本批（T-01～T-04） |
 | M3 | 可移植性与健壮性 | Linux C11/Tatum 目标验证；诊断质量；规模上限；环境自检 | 完成：旧 GAS 路径曾按范围收缩关闭；TC-0129 重新启用 Linux C11/Tatum 目标并验证 SysV ABI 互操作；诊断、limits 与自举前端上限见既有 TC-0013/0014/0017/0011/0016。Linux 全量语言套件与 macOS 仍未验证 |
-| M4 | 语言扩展与四层组织模型 | T-16 四层模型（Package/Module/Namespace/Symbol，ADR-0016 已 Accepted）+ `i128/u128` + 浮点显式转换 + IR 优化遍 | 未开始（每项需 ADR；T-16 为 L3 授权下的多个 L2 切片） |
+| M4 | 语言扩展与四层组织模型 | T-16 四层模型（Package/Module/Namespace/Symbol，ADR-0016 已 Accepted）+ `i128/u128` + 浮点显式转换 + IR 优化遍 | 进行中（T-16 四层模型 ①–⑤ 已闭环；`i128/u128`、浮点显式转换与 IR 优化遍见各自任务卡/规划） |
 | M5 | 完整自举（L2 多文件 Matum 编译器） | T-17：用现代 Matum（`[[module]]` + `tatum`/`tatum-link` + 无 CRT）重写并自举取代 C 版 `matumc`，四阶段推进（Phase 1 OS/容器基建 → Phase 2 `compiler/` 多文件移植 → Phase 3 多模块固定点与核心套件对齐 → Phase 4 全量收口） | 核心自举闭环达成（TC-0059：`bootstrap.ps1 -Mode l2` 8 模块固定点一致） |
 | M6 | 裸机与 OS 开发支持 | T-18～T-22：支持 `--target=x64-freestanding`，联合 `tatum` 引导器在 Bochs 下运行 x64 内核与 Shell，并逐步演进至实用级内核（原语补齐、PMM/VMM、调度/用户态、存储/FS） | 原型闭环达成（`TC-0088`/`TC-0089` 通过 Bochs Shell 验收；T-18 收口与 T-19～T-22 规划已立项） |
 
@@ -37,7 +37,7 @@ source_of_truth: true
 | T-07 | 诊断质量提升 | 统一错误格式（文件:行: 原因），补齐缺失的行号定位 | — | 完成（TC-0013 统一格式、TC-0014 补齐语义层行号，2026-11-17；GAP-04 关闭） |
 | T-08 | 规模上限与内存审计 | `limits` 套件扩容；自举前端固定数组上限登记 | T-05 | 完成（TC-0016，2026-11-17）：上限表进 `06-low-level-design.md` §1.2，自举前端全部写入点加容量检查、超限报 `error: too many … (limit N)` 并 exit 1（此前是静默写穿到相邻表），`bootstrap/stage1_limit_*` 3 条用例锁住 `tok_*`/`loc_*`/`glob_*`。**未做**：扩容量本身（硬编码上限不随输入增长，需另议 `.bss` 体积与固定点） |
 | T-09 | 模块系统 `require` / 按符号 import | 原 `design/模块设计.md` 草案方案 | T-05 | **废弃（2026-12-10）**：ADR-0016 采纳四层模型，`require` 草案收敛并随该文件标 Deprecated；由 T-16 承接。编号保留不复用 |
-| T-16 | 四层代码组织模型落地（ADR-0016） | 按切片实施：① Package 清单/锁/版本/依赖图（解禁项；清单格式与解析边界由 ADR-0018 冻结、读取已由 TC-0029 落地；锁格式由 ADR-0019 冻结、只读解析已由 TC-0030 落地、spec 语法校验已由 TC-0031 落地、源树摘要已由 TC-0032 落地、清单/锁一致性已由 TC-0033 落地，**① 的只读部分闭环**；获取面边界由 ADR-0020 冻结（Accepted），`path:` 获取已由 TC-0034 落地、`registry:` 本地镜像获取与缓存骨架已由 TC-0035 落地、`git:` 获取分支已由 TC-0036 落地，版本求解已落地（TC-0136/TC-0137），传递依赖的 `--resolve` 已由 TC-0138 落地，`--fetch` / `--verify-lock` 已由 TC-0139 落地，锁写入与 `--locked` / `--frozen` 已由 TC-0141 落地（ADR-0045 / ADR-0046））；② Module 多源文件 + DAG + 三层可见性（`[[module]]` 聚合、DAG 环路/重复源文件校验、`private`/`package`/`public` 关键字与兼容 `export` 已由 TC-0042 落地；独立 `.asm`/`.obj` 编译、`.mtmi` 接口发射与 `tatum`/`tatum-link` 多目标链接已由 TC-0043 落地）；③ Namespace 逻辑层与分隔符规则（ADR-0017 已 Accepted：`::` 限定名、`.` 成员访问，别名限定全改 `::`——分隔符部分已由 TC-0024～0028 落地；逻辑 `namespace a::b;` 与上下文 `use` 导入及跨模块标量全局变量已由 TC-0044 落地）；④ 标准库 `matum::*` 与 Runtime 分离（三层 `core`/`alloc`/`std` 结构已由 ADR-0030 冻结 Accepted）；⑤ 双前端一致性与固定点复验。链接仍用 MSVC `link.exe`，不引入 tatum-link、不写目标文件、不做稳定 ABI | T-05、ADR-0016 | ① 只读/获取、② 多文件模块/独立 `.obj`/`.mtmi` 与三层可见性、③ 分隔符与逻辑 `namespace`/`use`、④ 三层标准库命名/L1 拆层/freestanding 分层门禁（TC-0132/0133/0134）已落地；⑤ 双前端固定点与切片级一致性已复验，L2 全量 6 条既有漂移登记 BUG-043；版本求解已落地（TC-0136/TC-0137）/`--resolve` 闭包已落地（TC-0138），其余闭包 CLI 已由 TC-0139 落地，锁写入与 `--locked` / `--frozen` 已由 TC-0141 落地（ADR-0045 / ADR-0046） |
+| T-16 | 四层代码组织模型落地（ADR-0016） | 按切片实施：① Package 清单/锁/版本/依赖图（解禁项；清单格式与解析边界由 ADR-0018 冻结、读取已由 TC-0029 落地；锁格式由 ADR-0019 冻结、只读解析已由 TC-0030 落地、spec 语法校验已由 TC-0031 落地、源树摘要已由 TC-0032 落地、清单/锁一致性已由 TC-0033 落地，**① 的只读部分闭环**；获取面边界由 ADR-0020 冻结（Accepted），`path:` 获取已由 TC-0034 落地、`registry:` 本地镜像获取与缓存骨架已由 TC-0035 落地、`git:` 获取分支已由 TC-0036 落地，版本求解已落地（TC-0136/TC-0137，预发布作用域修订 TC-0235），传递依赖的 `--resolve` 已由 TC-0138 落地，`--fetch` / `--verify-lock` 已由 TC-0139 落地，锁写入与 `--locked` / `--frozen` 已由 TC-0141 落地（ADR-0045 / ADR-0046））；② Module 多源文件 + DAG + 三层可见性（`[[module]]` 聚合、DAG 环路/重复源文件校验、`private`/`package`/`public` 关键字与兼容 `export` 已由 TC-0042 落地；独立 `.asm`/`.obj` 编译、`.mtmi` 接口发射与 `tatum`/`tatum-link` 多目标链接已由 TC-0043 落地）；③ Namespace 逻辑层与分隔符规则（ADR-0017 已 Accepted：`::` 限定名、`.` 成员访问，别名限定全改 `::`——分隔符部分已由 TC-0024～0028 落地；逻辑 `namespace a::b;` 与上下文 `use` 导入及跨模块标量全局变量已由 TC-0044 落地）；④ 标准库 `matum::*` 与 Runtime 分离（三层 `core`/`alloc`/`std` 结构已由 ADR-0030 冻结 Accepted）；⑤ 双前端一致性与固定点复验。链接仍用 MSVC `link.exe`，不引入 tatum-link、不写目标文件、不做稳定 ABI | T-05、ADR-0016 | **已闭环（2026-12-30 收口）**：① 只读/获取/求解/闭包/锁写入（TC-0029～0036、TC-0136～0139、TC-0141、TC-0235）、② 多文件模块/独立 `.obj`/`.mtmi` 与三层可见性（TC-0042/0043）、③ 分隔符与逻辑 `namespace`/`use`（TC-0024～0028、TC-0044）、④ 三层标准库命名/L1 拆层/freestanding 分层门禁（TC-0132/0133/0134）、⑤ 双前端固定点复验已落地，`BUG-043` 已于 2026-12-24 随 `TC-0135` 修复（包管理/求解/锁写入 CLI 归 C11 驱动层） |
 | T-10 | CI 与远端 | 已启用 GitHub Actions（`.github/workflows/ci.yml`，`9053079`）；macOS x86_64 job 由 ADR-0054 决策 7 授权（TC-0198 / MAC-13） | ADR-0054 | 三平台 job 已就位；云端 macOS 实跑与 `verify.py --bootstrap` 复验待 MAC-14 |
 | T-11 | 文档站点与索引增强 | 生成站点导航/搜索（当前仅目录） | T-04 | 待办（非阻塞） |
 | T-12 | 里程碑文档审计 | 按 `process/ai-workflow.md` §9 逐项核对 | 每阶段末 | 周期任务 |
