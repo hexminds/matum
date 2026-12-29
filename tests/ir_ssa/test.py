@@ -70,6 +70,10 @@ TEST_CASES = [{'ExpectSsa': ['@main', 'block', 'br', 'jump', 'ret'],
                 'ret'],
   'Name': 'ir_ssa/test_ssa_atomic_volatile',
   'File': 'tests/ir_ssa/test_ssa_atomic_volatile.mtm',
+  'Type': 'ssa_expect'},
+ {'ExpectSsa': ['@pick', 'block', 'br', 'jump', 'ret', '@main'],
+  'Name': 'ir_ssa/test_ssa_branch_local',
+  'File': 'tests/ir_ssa/test_ssa_branch_local.mtm',
   'Type': 'ssa_expect'}]
 
 if __name__ == "__main__":

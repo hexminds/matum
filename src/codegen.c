@@ -42,16 +42,23 @@ void codegen_set_ir_dump(int enabled, int user_stmt_start) {
 
 void codegen_set_ssa_dump(int enabled) { g_dump_ssa = enabled; }
 
-/* 打印块参数 SSA 观察器 dump：读取 irgen 双发射产出的真实 SSA 并打印。
+/* 打印块参数 SSA 观察器 dump：读取 irgen 双发射产出的真实 SSA 并先做结构校验。
  * 标题在此打印（而非 main.c），确保与 --ir 的内容顺序一致、互不干扰。 */
-static void codegen_dump_ssa(void) {
+static int codegen_dump_ssa(void) {
     if (!g_dump_ssa)
-        return;
+        return 0;
     const SsaProgram *ssa = irgen_get_ssa();
     if (!ssa)
-        return;
+        return 0;
+    if (ssa_validate_program(ssa, g_src_path) != 0)
+        return -1;
+    IrProgram *lowered = ssa_lower_to_ir(ssa);
+    if (!lowered)
+        return -1;
+    ir_free_program(lowered);
     printf("=== IR (SSA) ===\n");
     ssa_print_program(ssa);
+    return 0;
 }
 
 void codegen_set_source_path(const char *path) { g_src_path = path; }
@@ -72,7 +79,8 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
 
     /* 目标默认调用约定（ADR-0053 S2）：GAS/Darwin 非 win64-tatum 为 SysV，
      * 其余（MASM / win64-tatum）为 Win64。 */
-    irgen_set_target_default_abi((target == CODEGEN_GAS || target == CODEGEN_DARWIN) && !g_win64_tatum);
+    irgen_set_target_default_abi((target == CODEGEN_GAS || target == CODEGEN_DARWIN) &&
+                                 !g_win64_tatum);
     irgen_set_ssa_dump(g_dump_ssa);
     IrProgram *ir = irgen_build(program, g_user_stmt_start, g_src_path);
     if (!ir) {
@@ -87,7 +95,11 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
 
     if (g_dump_ir)
         ir_print_program(ir, 1);
-    codegen_dump_ssa();
+    if (codegen_dump_ssa() != 0) {
+        ir_free_program(ir);
+        g_codegen_error = 1;
+        return NULL;
+    }
 
     x64_emit_set_source_path(g_src_path);
     char *asm_text = x64_emit_program(ir, target);
@@ -126,7 +138,11 @@ char *codegen_generate_8086(ASTNode *program) {
 
     if (g_dump_ir)
         ir_print_program(ir, 1);
-    codegen_dump_ssa();
+    if (codegen_dump_ssa() != 0) {
+        ir_free_program(ir);
+        g_codegen_error = 1;
+        return NULL;
+    }
 
     char *asm_text = emit8086_program(ir, g_src_path);
     ir_free_program(ir);

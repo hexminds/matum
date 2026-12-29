@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 240 (Confirmed 18, Done 198, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
-- **Sessions**: 181 (latest: [SESSION-20261230-01](sessions/SESSION-20261230-01.md))
+- **Task cards**: 242 (Confirmed 18, Done 200, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 19)
+- **Sessions**: 182 (latest: [SESSION-20261230-02](sessions/SESSION-20261230-02.md))
 - **ADRs**: 58
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0242](task-cards/TC-0242-np11-s1b-ssavalue-metadata.md) | Done | L3 | 2026-12-30T01:32:00+08:00 | NP-11 / ADR-0029 S1b：补齐 SsaValue 元数据与无损 Lowering 值还原 |
+| [TC-0241](task-cards/TC-0241-np11-s1-ssa-validator-and-lowering.md) | Done | L3 | 2026-12-30T01:23:00+08:00 | NP-11 / ADR-0029 S1：Block-Argument SSA 结构合法性校验器与基础 Lowering |
 | [TC-0240](task-cards/TC-0240-typeid-nominal-struct-name-convergence.md) | Done | L3 | 2026-12-29T23:20:00+08:00 | NP-09 / ADR-0057 S3：由 TypeId 携带 struct/enum 名义身份并收敛旁路 struct_name |
 | [TC-0239](task-cards/TC-0239-t24-std-sys-capture-timeout.md) | Done | L2 | 2026-12-29T23:03:00+08:00 | T-24 std.sys 子进程捕获真超时控制（read_pipe_timeout / wait_process_timeout / pf_run_capture） |
 | [TC-0238](task-cards/TC-0238-l2-darwin-zerofill-bss.md) | Done | L2 | 2026-12-29T22:43:00+08:00 | 补齐 L2 自举前端 Darwin 运行时 .bss 节（修复 TC-0237 后 hosted_smoke 失败） |
-| [TC-0237](task-cards/TC-0237-darwin-restore-zerofill-bss.md) | Done | L2 | 2026-12-29T22:13:00+08:00 | 消费 TATUM-TC456 回执并移除 backend_darwin 的 BSS 并入 .data 临时规避 |
-| [TC-0236](task-cards/TC-0236-typeid-type-table-s1-s2.md) | Done | L3 | 2026-12-29T21:55:00+08:00 | NP-09 / ADR-0057 S1+S2：interned TypeId 与 TypeTable 类型池内核并替换 VarType 位掩码 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-02](sessions/SESSION-20261230-02.md) | NP-11 / ADR-0029 S1：落地 Block-Argument SSA 结构校验器与基础 Lowering，修复分支局部量泄漏缺陷 |
 | 2026-12-30 | [SESSION-20261230-01](sessions/SESSION-20261230-01.md) | 规划与评估存档：Matum 内存管理/访问/分配模型选型、ADR-0058（M1）起草与代码实践可行性评估 |
 | 2026-12-29 | [SESSION-20261229-30](sessions/SESSION-20261229-30.md) | 会话交接：接手并完成 silverfox 上的 TC-0240（NP-09 / ADR-0057 S3 收敛旁路 struct_name） |
 | 2026-12-29 | [SESSION-20261229-29](sessions/SESSION-20261229-29.md) | 会话交接：TC-0239 完成 T-24 std.sys 子进程捕获真超时控制（silverfox macOS 11 全绿） |
 | 2026-12-29 | [SESSION-20261229-28](sessions/SESSION-20261229-28.md) | 会话交接：清理 silverfox 收件箱并完成 TC-0238（L2 Darwin 运行时恢复 .bss 节） |
-| 2026-12-29 | [SESSION-20261229-27](sessions/SESSION-20261229-27.md) | 会话交接：TC-0237 消费 TATUM-TC456 回执并恢复 Darwin 真 zerofill .bss（silverfox macOS 11） |

@@ -1,7 +1,7 @@
 #ifndef MATUM_SSA_H
 #define MATUM_SSA_H
 
-#include "ir.h"   /* IrOp（复用语义动作）、VarType（经 ir.h 引入 ast.h）*/
+#include "ir.h" /* IrOp（复用语义动作）、VarType（经 ir.h 引入 ast.h）*/
 
 /*
  * 块参数 SSA 中间表示（ADR-0029，C1 第一切片：数据结构 + 观察器）。
@@ -13,27 +13,35 @@
  * - 符号名保持逻辑名，由目标后端在发射时完成命名（mangle）。
  */
 
-/* SSA 值引用：块参数或某条指令的结果，本切片用唯一编号 + 类型表达。
+/* SSA 值引用：块参数或某条指令的结果，携带完整 IrVarKind 元数据（TC-0242），
+ * 供后续常量折叠（S2）与无损 Lowering 到 IrProgram 使用。
  * name 为展示名（如 "%t0"、"%arg0"、"x"），仅用于 --ssa 打印，
- * 由构造方保证其生命周期稳定（本切片探针使用字符串字面量）。 */
+ * 由构造方经 ssa_intern 保证其生命周期稳定。 */
 typedef struct {
-    int         id;      /* 全程序唯一编号 */
-    VarType     type;    /* 值的类型 */
-    const char *name;    /* 展示名（仅打印用） */
+    int id;           /* 全程序唯一编号 */
+    VarType type;     /* 值的类型 */
+    const char *name; /* 展示名（仅打印用） */
+    IrVarKind kind;   /* IRV_TEMP / IRV_IMM / IRV_FLOAT / IRV_STR / IRV_GLOBAL / IRV_LOCAL */
+    long long imm;    /* IRV_IMM（128 位时为低 64 位） */
+    long long imm_hi; /* IRV_IMM 的 128 位高 64 位 */
+    int lit_index;    /* IRV_FLOAT / IRV_STR */
+    int is_array;
+    int is_param;
+    int is_string;
 } SsaValue;
 
 /* 块参数：基本块入口处接收的跨块活跃值 */
 typedef struct {
-    const char *name;    /* 块内引用名 */
-    VarType     type;
+    const char *name; /* 块内引用名 */
+    VarType type;
 } SsaBlockArg;
 
 /* 终结符种类 */
 typedef enum {
-    SSA_TERM_JUMP,        /* jump 目标块(实参...) */
-    SSA_TERM_BRANCH,      /* br 条件值, then 块(实参...), else 块(实参...) */
-    SSA_TERM_RETURN,      /* ret [返回值] */
-    SSA_TERM_ASM,         /* 内联汇编原文，延续线性 IR 的 IR_ASM 承载 */
+    SSA_TERM_JUMP,   /* jump 目标块(实参...) */
+    SSA_TERM_BRANCH, /* br 条件值, then 块(实参...), else 块(实参...) */
+    SSA_TERM_RETURN, /* ret [返回值] */
+    SSA_TERM_ASM,    /* 内联汇编原文，延续线性 IR 的 IR_ASM 承载 */
     SSA_TERM_UNREACHABLE
 } SsaTermKind;
 
@@ -41,68 +49,68 @@ typedef enum {
 typedef struct {
     SsaTermKind kind;
     /* BRANCH */
-    SsaValue   cond;          /* 条件值 */
-    int        then_block;    /* then 目标块编号 */
-    int        else_block;    /* else 目标块编号 */
-    SsaValue  *then_args;     /* then 侧实参 */
-    int        then_arg_count;
-    SsaValue  *else_args;     /* else 侧实参 */
-    int        else_arg_count;
+    SsaValue cond;       /* 条件值 */
+    int then_block;      /* then 目标块编号 */
+    int else_block;      /* else 目标块编号 */
+    SsaValue *then_args; /* then 侧实参 */
+    int then_arg_count;
+    SsaValue *else_args; /* else 侧实参 */
+    int else_arg_count;
     /* JUMP */
-    int        jump_block;    /* 目标块编号 */
-    SsaValue  *jump_args;     /* 实参列表 */
-    int        jump_arg_count;
+    int jump_block;      /* 目标块编号 */
+    SsaValue *jump_args; /* 实参列表 */
+    int jump_arg_count;
     /* RETURN */
-    SsaValue   ret_value;
-    int        has_ret_value;
+    SsaValue ret_value;
+    int has_ret_value;
     /* ASM */
     const char *asm_text;
 } SsaTerminator;
 
 /* SSA 指令：每条至多一个运算符、若干值源、一个值结果 */
 typedef struct {
-    IrOp        op;          /* 复用现行 IrOp 语义动作 */
-    const char *text;        /* 运算符 / 辅助名字（如 "+"、"cmp"） */
-    SsaValue    result;
-    int         has_result;
-    SsaValue    lhs;         /* 源操作数 */
-    SsaValue    rhs;         /* 源操作数 */
-    int         has_rhs;
-    SsaValue   *args;        /* 实参列表（IR_CALL 的 N 个实参） */
-    int         arg_count;
-    VarType     type;        /* 结果/操作值类型 */
-    long long   imm;         /* 立即数（IR_ADD_IMM 等） */
-    int         flags;       /* IRF_* 与 IRC_* 元数据（浮点/宽/无符号/转换模式） */
-    int         line;        /* 源行号（ASM 用；0 = 未知） */
+    IrOp op;          /* 复用现行 IrOp 语义动作 */
+    const char *text; /* 运算符 / 辅助名字（如 "+"、"cmp"） */
+    SsaValue result;
+    int has_result;
+    SsaValue lhs; /* 源操作数 */
+    SsaValue rhs; /* 源操作数 */
+    int has_rhs;
+    SsaValue *args; /* 实参列表（IR_CALL 的 N 个实参） */
+    int arg_count;
+    VarType type;  /* 结果/操作值类型 */
+    long long imm; /* 立即数（IR_ADD_IMM 等） */
+    int flags;     /* IRF_* 与 IRC_* 元数据（浮点/宽/无符号/转换模式） */
+    int line;      /* 源行号（ASM 用；0 = 未知） */
 } SsaInstr;
 
 /* 基本块 */
 typedef struct {
-    int           id;
-    SsaBlockArg  *params;
-    int           param_count;
-    SsaInstr     *instrs;
-    int           instr_count;
+    int id;
+    SsaBlockArg *params;
+    int param_count;
+    SsaInstr *instrs;
+    int instr_count;
     SsaTerminator term;
 } SsaBlock;
 
 /* SSA 函数 */
 typedef struct {
     const char *name;
-    VarType     ret_type;
-    SsaBlock   *blocks;
-    int         block_count;
+    VarType ret_type;
+    SsaBlock *blocks;
+    int block_count;
 } SsaFunc;
 
 /* SSA 程序 */
 typedef struct {
     SsaFunc *funcs;
-    int      func_count;
-    int      next_value_id;
-    int      next_temp;    /* %tN 展示名计数器 */
-    char   **names;        /* 动态展示名池（ssa_intern 分配，释放时统一回收） */
-    int      name_count;
-    int      name_cap;
+    int func_count;
+    int next_value_id;
+    int next_temp; /* %tN 展示名计数器 */
+    char **names;  /* 动态展示名池（ssa_intern 分配，释放时统一回收） */
+    int name_count;
+    int name_cap;
 } SsaProgram;
 
 /* ---- 构造/释放 ---- */
@@ -115,8 +123,17 @@ const char *ssa_intern(SsaProgram *p, const char *name);
 /* 分配一个新的临时展示名（%t0/%t1…），已 intern。 */
 const char *ssa_temp_name(SsaProgram *p);
 
-/* 分配一个 SSA 值引用（唯一编号 + 类型 + 展示名，展示名已 intern）。 */
+/* 分配一个 SSA 值引用（唯一编号 + 类型 + 展示名，展示名已 intern，默认 IRV_TEMP）。 */
 SsaValue ssa_value_new(SsaProgram *p, VarType type, const char *name);
+
+/* 分配一个整数/枚举/null 立即数 SSA 值（kind = IRV_IMM）。 */
+SsaValue ssa_value_imm(SsaProgram *p, VarType type, long long imm, const char *name);
+
+/* 分配一个字符串字面量 SSA 值（kind = IRV_STR）。 */
+SsaValue ssa_value_str(SsaProgram *p, int lit_index, const char *name);
+
+/* 分配一个浮点字面量 SSA 值（kind = IRV_FLOAT）。 */
+SsaValue ssa_value_float(SsaProgram *p, VarType type, int lit_index, const char *name);
 
 /* 追加一个函数，返回其内部存储指针（f->name 由调用方保证生命周期）。 */
 SsaFunc *ssa_program_add_func(SsaProgram *p, const char *name, VarType ret_type);
@@ -125,38 +142,47 @@ SsaFunc *ssa_program_add_func(SsaProgram *p, const char *name, VarType ret_type)
 SsaBlock *ssa_func_add_block(SsaFunc *f, int id);
 
 /* 追加一个块参数，返回其值引用（参数名已 intern，值名与参数名一致）。 */
-SsaValue ssa_block_add_param(SsaProgram *p, SsaBlock *blk,
-                             const char *name, VarType type);
+SsaValue ssa_block_add_param(SsaProgram *p, SsaBlock *blk, const char *name, VarType type);
 
 /* 向当前块追加一条 SSA 指令（单结果、至多两个源操作数）。 */
-void ssa_block_add_instr(SsaBlock *blk, IrOp op, const char *text, VarType type,
-                         SsaValue result, int has_result, SsaValue lhs,
-                         SsaValue rhs, int has_rhs, long long imm, int flags);
+void ssa_block_add_instr(SsaBlock *blk, IrOp op, const char *text, VarType type, SsaValue result,
+                         int has_result, SsaValue lhs, SsaValue rhs, int has_rhs, long long imm,
+                         int flags);
 
 /* 追加一条调用指令（op=IR_CALL，text=callee，args 承载 N 个实参）。
  * 实参数组由构造器内部拷贝，调用方负责释放传入的 args 内存。 */
-void ssa_block_add_call(SsaBlock *blk, const char *callee, VarType ret_type,
-                        SsaValue result, int has_result,
-                        const SsaValue *args, int arg_count);
+void ssa_block_add_call(SsaBlock *blk, const char *callee, VarType ret_type, SsaValue result,
+                        int has_result, const SsaValue *args, int arg_count);
 
 /* 追加一条多实参指令（如 IR_STORE_ARR），args 承载 N 个源操作数。
  * 实参数组由构造器内部拷贝，调用方负责释放传入的 args 内存。 */
 void ssa_block_add_instr_args(SsaBlock *blk, IrOp op, const char *text, VarType type,
-                              SsaValue result, int has_result,
-                              const SsaValue *args, int arg_count);
+                              SsaValue result, int has_result, const SsaValue *args, int arg_count);
 
 /* 终结符：无条件跳转（带实参）。 */
 void ssa_term_jump(SsaBlock *blk, int target, const SsaValue *args, int arg_count);
 
 /* 终结符：条件分支（cond, then(实参…), else(实参…)）。 */
-void ssa_term_branch(SsaBlock *blk, SsaValue cond,
-                     int then_block, const SsaValue *then_args, int then_arg_count,
-                     int else_block, const SsaValue *else_args, int else_arg_count);
+void ssa_term_branch(SsaBlock *blk, SsaValue cond, int then_block, const SsaValue *then_args,
+                     int then_arg_count, int else_block, const SsaValue *else_args,
+                     int else_arg_count);
 
 /* 终结符：返回（可带返回值）。 */
 void ssa_term_return(SsaBlock *blk, SsaValue value, int has_value);
 
 /* 调试输出：把块参数 SSA 打印为稳定文本（--ssa 观察器用） */
 void ssa_print_program(const SsaProgram *p);
+
+/* 结构合法性校验（ADR-0029 / TC-0241）：
+ * 检查每个函数至少有一个基本块、块编号唯一、跳转/分支目标块存在、
+ * 跳转实参数量与目标块参数数量严格匹配、非空引用与条件值 id >= 0。
+ * 错误确定性输出至 stderr，返回错误数（0 = 合法）。 */
+int ssa_validate_program(const SsaProgram *p, const char *src_path);
+
+/* 基础 Lowering（ADR-0029 / TC-0241）：
+ * 将 Block-Argument SSA 确定性降级为线性 IrProgram（块标签 + 边上块参数
+ * 并行 IR_MOVE 临时快照 + IR_JZ/IR_JMP/IR_RET/IR_ASM）。
+ * 平台无关（I-02），返回新分配的 IrProgram*，由调用方 ir_free_program()。 */
+IrProgram *ssa_lower_to_ir(const SsaProgram *p);
 
 #endif /* MATUM_SSA_H */

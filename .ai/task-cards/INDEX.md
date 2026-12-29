@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 240 张：Confirmed 18、Done 198、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
+> 收录 242 张：Confirmed 18、Done 200、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 19。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（198）
+### Done（200）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -231,6 +231,8 @@
 | TC-0238 | 补齐 L2 自举前端 Darwin 运行时 .bss 节（修复 TC-0237 后 hosted_smoke 失败） | L2 | 2026-12-29T22:43:00+08:00 | [TC-0238-l2-darwin-zerofill-bss.md](TC-0238-l2-darwin-zerofill-bss.md) |
 | TC-0239 | T-24 std.sys 子进程捕获真超时控制（read_pipe_timeout / wait_process_timeout / pf_run_capture） | L2 | 2026-12-29T23:03:00+08:00 | [TC-0239-t24-std-sys-capture-timeout.md](TC-0239-t24-std-sys-capture-timeout.md) |
 | TC-0240 | NP-09 / ADR-0057 S3：由 TypeId 携带 struct/enum 名义身份并收敛旁路 struct_name | L3 | 2026-12-29T23:20:00+08:00 | [TC-0240-typeid-nominal-struct-name-convergence.md](TC-0240-typeid-nominal-struct-name-convergence.md) |
+| TC-0241 | NP-11 / ADR-0029 S1：Block-Argument SSA 结构合法性校验器与基础 Lowering | L3 | 2026-12-30T01:23:00+08:00 | [TC-0241-np11-s1-ssa-validator-and-lowering.md](TC-0241-np11-s1-ssa-validator-and-lowering.md) |
+| TC-0242 | NP-11 / ADR-0029 S1b：补齐 SsaValue 元数据与无损 Lowering 值还原 | L3 | 2026-12-30T01:32:00+08:00 | [TC-0242-np11-s1b-ssavalue-metadata.md](TC-0242-np11-s1b-ssavalue-metadata.md) |
 
 ### Completed（2）
 

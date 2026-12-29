@@ -1,0 +1,20 @@
+// 回归测试（TC-0241 / NP-11 S1）：
+// if/else 分支内部声明的局部变量不得泄入 join 块参数，
+// 否则另一侧分支跳转到 join 时会传入无效 SsaValue (id = -1)。
+
+function pick(cond: int, base: int): int {
+    let out: int = base;
+    if (cond != 0) {
+        let branch_tmp: int = base + 10;
+        out = branch_tmp;
+    } else {
+        out = base + 20;
+    }
+    return out;
+}
+
+function main(): int {
+    print(pick(1, 5));
+    print(pick(0, 5));
+    return 0;
+}

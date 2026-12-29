@@ -818,9 +818,11 @@ static void genctx_free(GenCtx *cx) {
 
 static SsaValue ssa_invalid(void) {
     SsaValue v;
+    memset(&v, 0, sizeof(v));
     v.id = -1;
     v.type = TYPE_VOID;
     v.name = NULL;
+    v.kind = IRV_NONE;
     return v;
 }
 
@@ -901,22 +903,21 @@ static void ssa_enter_block(GenCtx *cx, SsaBlock *blk, SsaEnvEntry *snap, int co
     cx->ssa_cur = blk;
 }
 
-/* 合并两个值环境快照的键集（join 块参数）：保持 a 的顺序，追加 b 独有的键。 */
+/* 合并两个值环境快照的键集（join 块参数）：取交集并保持 a 的顺序，
+ * 确保两侧分支都有合法的 SsaValue 传入 join 块（避免分支局部量泄入汇合参数）。 */
 static SsaEnvEntry *ssa_merge_envs(SsaEnvEntry *a, int ac, SsaEnvEntry *b, int bc, int *out_count) {
-    SsaEnvEntry *out = (SsaEnvEntry *)malloc(sizeof(SsaEnvEntry) * (ac + bc));
+    SsaEnvEntry *out = (SsaEnvEntry *)malloc(sizeof(SsaEnvEntry) * (ac > 0 ? ac : 1));
     int n = 0;
-    for (int i = 0; i < ac; i++)
-        out[n++] = a[i];
-    for (int j = 0; j < bc; j++) {
+    for (int i = 0; i < ac; i++) {
         int found = 0;
-        for (int i = 0; i < n; i++) {
-            if (strcmp(out[i].name, b[j].name) == 0) {
+        for (int j = 0; j < bc; j++) {
+            if (strcmp(a[i].name, b[j].name) == 0) {
                 found = 1;
                 break;
             }
         }
-        if (!found)
-            out[n++] = b[j];
+        if (found)
+            out[n++] = a[i];
     }
     *out_count = n;
     return out;
@@ -2682,7 +2683,7 @@ static IrOperand lower_logical(GenCtx *cx, ASTNode *node, int is_and) {
     if (do_ssa) {
         /* one 块：结果恒为 1，跳 join。 */
         ssa_enter_block(cx, &sf->blocks[one_idx], entry_snap, entry_count);
-        SsaValue one_val = ssa_value_new(g_ssa_prog, TYPE_I32, "1");
+        SsaValue one_val = ssa_value_imm(g_ssa_prog, TYPE_I32, 1, "1");
         SsaValue *one_args = ssa_join_args(one_val, entry_snap, entry_count);
         ssa_term_jump(&sf->blocks[one_idx], join_id, one_args, entry_count + 1);
         free(one_args);
@@ -2698,7 +2699,7 @@ static IrOperand lower_logical(GenCtx *cx, ASTNode *node, int is_and) {
     if (do_ssa) {
         /* zero 块：结果恒为 0，跳 join。 */
         ssa_enter_block(cx, &sf->blocks[zero_idx], entry_snap, entry_count);
-        SsaValue zero_val = ssa_value_new(g_ssa_prog, TYPE_I32, "0");
+        SsaValue zero_val = ssa_value_imm(g_ssa_prog, TYPE_I32, 0, "0");
         SsaValue *zero_args = ssa_join_args(zero_val, entry_snap, entry_count);
         ssa_term_jump(&sf->blocks[zero_idx], join_id, zero_args, entry_count + 1);
         free(zero_args);
@@ -4019,26 +4020,27 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
             parse_int128_literal(node->value, &lo, &hi, &uns);
             return ir_imm128(lo, hi, t);
         }
+        long long iv = parse_int_literal(node->value);
         if (cx->ssa_on && ssa_scalar_ok(t))
-            cx->ssa_last = ssa_value_new(g_ssa_prog, t, node->value);
-        return ir_imm(parse_int_literal(node->value), t);
+            cx->ssa_last = ssa_value_imm(g_ssa_prog, t, iv, node->value);
+        return ir_imm(iv, t);
     }
     case AST_ENUM_VARIANT: {
         EnumDef *def = resolve_payload_enum_variant(cx, node, NULL);
         int tag = def ? enum_registry_variant_value(def->name, node->value)
                       : enum_registry_variant_value(node->enum_name, node->value);
         if (cx->ssa_on && ssa_scalar_ok(TYPE_ENUM))
-            cx->ssa_last = ssa_value_new(g_ssa_prog, TYPE_ENUM, node->value);
+            cx->ssa_last = ssa_value_imm(g_ssa_prog, TYPE_ENUM, tag, node->value);
         return ir_imm(tag, TYPE_ENUM);
     }
     case AST_NULL:
         if (cx->ssa_on)
-            cx->ssa_last = ssa_value_new(g_ssa_prog, type_make_pointer(TYPE_VOID), "null");
+            cx->ssa_last = ssa_value_imm(g_ssa_prog, type_make_pointer(TYPE_VOID), 0, "null");
         return ir_null();
     case AST_STRING: {
         int idx = ir_add_string(P, node->value);
         if (cx->ssa_on && ssa_scalar_ok(TYPE_STRING))
-            cx->ssa_last = ssa_value_new(g_ssa_prog, TYPE_STRING, node->value);
+            cx->ssa_last = ssa_value_str(g_ssa_prog, idx, node->value);
         IrOperand op = ir_none();
         op.kind = IRV_STR;
         op.type = TYPE_STRING;
@@ -4049,7 +4051,7 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
         VarType ft = expr_type_cx(cx, node);
         int idx = ir_add_float(P, node->value, ft == TYPE_F64);
         if (cx->ssa_on && ssa_scalar_ok(ft))
-            cx->ssa_last = ssa_value_new(g_ssa_prog, ft, node->value);
+            cx->ssa_last = ssa_value_float(g_ssa_prog, ft, idx, node->value);
         IrOperand op = ir_none();
         op.kind = IRV_FLOAT;
         op.type = ft;
@@ -4748,7 +4750,7 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         in->a = ir_imm(0, node->var_type);
         in->type = node->var_type;
         if (cx->ssa_on && ssa_scalar_ok(node->var_type)) {
-            SsaValue zero = ssa_value_new(g_ssa_prog, node->var_type, "0");
+            SsaValue zero = ssa_value_imm(g_ssa_prog, node->var_type, 0, "0");
             ssa_bind_local(cx, node->var_name, zero);
         }
     } else if (type_is_struct(node->var_type)) {
@@ -4758,7 +4760,7 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         in->imm = type_size_named(node->var_type, vstruct);
         in->type = TYPE_STRUCT;
     } else if (cx->ssa_on && ssa_scalar_ok(node->var_type)) {
-        SsaValue zero = ssa_value_new(g_ssa_prog, node->var_type, "0");
+        SsaValue zero = ssa_value_imm(g_ssa_prog, node->var_type, 0, "0");
         ssa_bind_local(cx, node->var_name, zero);
     }
 }
