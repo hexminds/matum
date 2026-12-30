@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 275 (Confirmed 18, Done 231, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
-- **Sessions**: 215 (latest: [SESSION-20261230-35](sessions/SESSION-20261230-35.md))
+- **Task cards**: 276 (Confirmed 18, Done 232, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
+- **Sessions**: 216 (latest: [SESSION-20261230-36](sessions/SESSION-20261230-36.md))
 - **ADRs**: 64
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0276](task-cards/TC-0276-m4d1-ssa-noalias-and-barriers.md) | Done | L3 | 2026-12-30T12:41:00+08:00 | ADR-0064 M4d-1：SSA noalias 元数据（IRF_NOALIAS + [noalias] 打印）与屏障保护验证 |
 | [TC-0275](task-cards/TC-0275-m4c2-bounds-check-and-get-unchecked.md) | Done | L3 | 2026-12-30T11:48:00+08:00 | ADR-0063 M4c-2：数组/切片默认边界检查、编译期常量越界报错与 unsafe { get_unchecked(...) } |
 | [TC-0274](task-cards/TC-0274-m4c1-atomic-orderings.md) | Done | L3 | 2026-12-30T11:06:00+08:00 | ADR-0063 M4c-1：五档原子内存序（必填显式 Ordering::* 伪命名空间 + IR_ORD_* + x64 TSO 映射） |
 | [TC-0273](task-cards/TC-0273-cleanup-new-delete-dead-code.md) | Done | L2 | 2026-12-30T10:50:00+08:00 | 清理历史 AST_NEW / AST_DELETE / IR_NEW / IR_DELETE 与 L2 AST_OBJ_NEW / AST_OBJ_DEL 死代码 |
 | [TC-0272](task-cards/TC-0272-adr0062-m4b3-remove-new-delete.md) | Done | L3 | 2026-12-30T09:56:00+08:00 | ADR-0062 M4b-3：D-A 淘汰 new/delete（双前端报错）并迁移标准库与存量测试 |
-| [TC-0271](task-cards/TC-0271-fix-bug122-bug123.md) | Done | L2 | 2026-12-30T09:38:00+08:00 | 修复 BUG-122（L2 跨单元重载函数签名与 __ov 修饰）与 BUG-123（泛型约束 ns::Trait） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-36](sessions/SESSION-20261230-36.md) | ADR-0064 批准入库（73915b0）与 TC-0276（M4d-1）：SSA noalias 元数据与屏障保护验证 |
 | 2026-12-30 | [SESSION-20261230-35](sessions/SESSION-20261230-35.md) | TC-0275（ADR-0063 M4c-2）：数组/切片默认边界检查、编译期常量越界报错与方法形式 get_unchecked 双前端落地 |
 | 2026-12-30 | [SESSION-20261230-34](sessions/SESSION-20261230-34.md) | ADR-0063 批准与 TC-0274（M4c-1）：必填显式 Ordering::* 五档原子内存序双前端落地 |
 | 2026-12-30 | [SESSION-20261230-33](sessions/SESSION-20261230-33.md) | TC-0273：清理历史 AST_NEW / AST_DELETE / IR_NEW / IR_DELETE 与 L2 AST_OBJ_NEW / AST_OBJ_DEL 死代码 |
 | 2026-12-30 | [SESSION-20261230-32](sessions/SESSION-20261230-32.md) | TC-0272（ADR-0062 M4b-3）：D-A 淘汰 new/delete（双前端报错）并迁移标准库与存量测试 |
-| 2026-12-30 | [SESSION-20261230-31](sessions/SESSION-20261230-31.md) | TC-0271：修复全部 Open 缺陷 BUG-122 与 BUG-123（双前端清零） |

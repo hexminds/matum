@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 215 份：当前 215 份，归档 0 份。
+> 收录 216 份：当前 216 份，归档 0 份。
 
-### 2026-12（195 份）
+### 2026-12（196 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-30 | `SESSION-20261230-36` | ADR-0064 批准入库（73915b0）与 TC-0276（M4d-1）：SSA noalias 元数据与屏障保护验证 | [SESSION-20261230-36.md](SESSION-20261230-36.md) |
 | 2026-12-30 | `SESSION-20261230-35` | TC-0275（ADR-0063 M4c-2）：数组/切片默认边界检查、编译期常量越界报错与方法形式 get_unchecked 双前端落地 | [SESSION-20261230-35.md](SESSION-20261230-35.md) |
 | 2026-12-30 | `SESSION-20261230-34` | ADR-0063 批准与 TC-0274（M4c-1）：必填显式 Ordering::* 五档原子内存序双前端落地 | [SESSION-20261230-34.md](SESSION-20261230-34.md) |
 | 2026-12-30 | `SESSION-20261230-33` | TC-0273：清理历史 AST_NEW / AST_DELETE / IR_NEW / IR_DELETE 与 L2 AST_OBJ_NEW / AST_OBJ_DEL 死代码 | [SESSION-20261230-33.md](SESSION-20261230-33.md) |

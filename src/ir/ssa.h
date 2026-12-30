@@ -28,13 +28,15 @@ typedef struct {
     int is_array;
     int is_param;
     int is_string;
+    int is_noalias; /* 1 = 独占无别名（ADR-0064 M4d-1：mut ref(T) 形参等） */
 } SsaValue;
 
 /* 块参数：基本块入口处接收的跨块活跃值 */
 typedef struct {
     const char *name; /* 块内引用名 */
     VarType type;
-    int value_id; /* 对应的全程序唯一 SsaValue.id（TC-0243） */
+    int value_id;   /* 对应的全程序唯一 SsaValue.id（TC-0243） */
+    int is_noalias; /* 1 = 独占无别名（ADR-0064 M4d-1） */
 } SsaBlockArg;
 
 /* 终结符种类 */

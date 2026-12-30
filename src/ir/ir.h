@@ -119,7 +119,8 @@ enum {
         64, /* volatile 访问（ADR-0024）：IR_LOAD_IND/IR_STORE_IND 不可被优化遍消除或合并 */
     IRF_ATOMIC = 128,   /* 原子访问（ADR-0025）：IR_LOAD_IND/IR_STORE_IND 为 seq_cst 原子读写 */
     IRF_INDIRECT = 256, /* 间接调用（ADR-0026）：IR_CALL 的 a 为函数指针值，而非符号名 */
-    IRF_WIDE128 = 512   /* 128 位整数路径（TC-0164）：双 64 位值（low/high 两字） */
+    IRF_WIDE128 = 512,  /* 128 位整数路径（TC-0164）：双 64 位值（low/high 两字） */
+    IRF_NOALIAS = 1024  /* 独占无别名访问（ADR-0064 M4d-1）：源自 M3 XOR 校验的 mut ref(T) */
 };
 
 /* 原子内存序（ADR-0063 M4c-1，平台无关；0 默认 SeqCst 兼容零初始化 IrInstr） */

@@ -1,0 +1,36 @@
+// ADR-0064 M4d-1: SSA [noalias] metadata on mut ref(T), conservative omission
+// on raw pointer(T), and barrier preservation for fence/volatile/atomic.
+
+function accum_twice(dst: mut ref(i32), src: ref(i32)): i32 {
+    dereference(dst) = dereference(dst) + dereference(src);
+    dereference(dst) = dereference(dst) + dereference(src);
+    return dereference(dst);
+}
+
+unsafe function copy_raw(dst: pointer(i32), src: pointer(i32)): i32 {
+    dereference(dst) = dereference(src);
+    dereference(dst) = dereference(dst) + dereference(src);
+    return dereference(dst);
+}
+
+unsafe function publish_flag(data: pointer(i32), ready: pointer(i32)): i32 {
+    volatile_write(data, 42);
+    memory_barrier(Ordering::Release);
+    atomic_store(ready, 1, Ordering::Relaxed);
+    return volatile_read(data);
+}
+
+function main(): i32 {
+    let a: i32 = 1;
+    let b: i32 = 2;
+    let c: i32 = 3;
+    let d: i32 = 4;
+    let r1: i32 = accum_twice(borrow_mut(a), borrow(b));
+    let r2: i32 = 0;
+    let r3: i32 = 0;
+    unsafe {
+        r2 = copy_raw(address(c), address(d));
+        r3 = publish_flag(address(c), address(d));
+    }
+    return r1 + r2 + r3;
+}

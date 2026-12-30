@@ -144,6 +144,7 @@ SsaValue ssa_block_add_param(SsaProgram *p, SsaBlock *blk, const char *name, Var
     blk->params[blk->param_count].name = n;
     blk->params[blk->param_count].type = type;
     blk->params[blk->param_count].value_id = vid;
+    blk->params[blk->param_count].is_noalias = 0;
     blk->param_count++;
     SsaValue v;
     memset(&v, 0, sizeof(v));
@@ -265,7 +266,8 @@ void ssa_print_program(const SsaProgram *p) {
             for (int k = 0; k < entry->param_count; k++) {
                 if (k > 0)
                     printf(", ");
-                printf("%s: %s", entry->params[k].name, var_type_name(entry->params[k].type));
+                printf("%s: %s%s", entry->params[k].name, var_type_name(entry->params[k].type),
+                       entry->params[k].is_noalias ? " [noalias]" : "");
             }
         }
         printf(") -> %s\n", var_type_name(f->ret_type));
@@ -278,7 +280,8 @@ void ssa_print_program(const SsaProgram *p) {
                 for (int k = 0; k < blk->param_count; k++) {
                     if (k > 0)
                         printf(", ");
-                    printf("%s: %s", blk->params[k].name, var_type_name(blk->params[k].type));
+                    printf("%s: %s%s", blk->params[k].name, var_type_name(blk->params[k].type),
+                           blk->params[k].is_noalias ? " [noalias]" : "");
                 }
                 printf(")");
             }
@@ -330,6 +333,8 @@ void ssa_print_program(const SsaProgram *p) {
                         suffix = ".volatile";
                     else if (ins->flags & IRF_ATOMIC)
                         suffix = ".atomic";
+                    else if (ins->flags & IRF_NOALIAS)
+                        suffix = ".noalias";
                     if (ins->has_result) {
                         ssa_print_value(&ins->result);
                         printf(" = %s%s%s", prefix, ins->text ? ins->text : "?", suffix);

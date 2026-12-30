@@ -3474,8 +3474,9 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
         in->type = pointee;
         if (cx->ssa_on && ssa_scalar_ok(pointee) && ssa_value_valid(ssa_ptr)) {
             SsaValue res = ssa_value_new(g_ssa_prog, pointee, ssa_temp_name(g_ssa_prog));
+            int na_flag = ssa_ptr.is_noalias ? IRF_NOALIAS : 0;
             ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", pointee, res, 1, ssa_ptr,
-                                ssa_invalid(), 0, 0, 0);
+                                ssa_invalid(), 0, 0, na_flag);
             cx->ssa_last = res;
         }
         return dst;
@@ -5590,8 +5591,9 @@ static void lower_deref_assign(GenCtx *cx, ASTNode *node) {
     in->type = value_type;
     if (cx->ssa_on && ssa_scalar_ok(value_type) && ssa_value_valid(ssa_addr) &&
         ssa_value_valid(ssa_val)) {
+        int na_flag = ssa_addr.is_noalias ? IRF_NOALIAS : 0;
         ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", value_type, ssa_invalid(), 0,
-                            ssa_addr, ssa_val, 1, 0, 0);
+                            ssa_addr, ssa_val, 1, 0, na_flag);
     } else if (cx->ssa_on && cx->ssa_func) {
         cx->ssa_func->incomplete = 1;
     }
@@ -8622,6 +8624,10 @@ static void lower_function(ASTNode *decl, int from_input) {
             if (!is_array && ssa_scalar_ok(pt)) {
                 SsaValue pv =
                     ssa_block_add_param(g_ssa_prog, cx.ssa_cur, decl->params[i]->value, pt);
+                if (type_is_mref(pt)) {
+                    pv.is_noalias = 1;
+                    cx.ssa_cur->params[cx.ssa_cur->param_count - 1].is_noalias = 1;
+                }
                 ssa_env_set(&cx, decl->params[i]->value, pv);
             } else if (cx.ssa_func) {
                 cx.ssa_func->incomplete = 1;
