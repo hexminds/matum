@@ -13,6 +13,13 @@ trait Allocator {
     function free_raw(p: pointer(byte), size: usize, align: usize): void;
 }
 
+/* 非阻塞分配器零开销标记 trait（ADR-0062 M4b-1/2） */
+trait NonBlockingAllocator: Allocator { }
+
+export unsafe function alloc_raw_nonblocking[A: NonBlockingAllocator](a: A, size: usize, align: usize): Result(pointer(byte), core::AllocError) {
+    return alloc_raw(a, size, align);
+}
+
 /* 纯用户态 Arena 状态：共享游标 + 容量 + 释放记账，无 OS/物理页依赖。 */
 export struct ArenaState {
     base: pointer(byte);
@@ -43,6 +50,117 @@ export unsafe function free_raw(a: Arena, p: pointer(byte), size: usize, align: 
     let st: pointer(ArenaState) = a.state;
     st.freed_blocks = st.freed_blocks + 1;
     st.freed_bytes = st.freed_bytes + size + align;
+}
+
+impl NonBlockingAllocator for Arena;
+
+/* Arena-1：linear 所有权 + 只读借用游标分配 + mut ref 重置（ADR-0062 M4b-2） */
+export linear struct LinearArena {
+    base: pointer(byte);
+    cap: usize;
+    cursor: usize;
+    freed_blocks: i32;
+    freed_bytes: usize;
+}
+
+export function linear_arena_init(base: pointer(byte), cap: usize): LinearArena {
+    let a: LinearArena;
+    a.base = base;
+    a.cap = cap;
+    a.cursor = 0;
+    a.freed_blocks = 0;
+    a.freed_bytes = 0;
+    return a;
+}
+
+export function linear_arena_alloc_slice(a: ref(LinearArena), len: usize, elem_size: usize, elem_align: usize): Result(pointer(byte), core::AllocError) {
+    if (len != 0 && elem_size > 0) {
+        let max_bytes: usize = a.cap;
+        if (len > max_bytes / elem_size) {
+            return Result::Err(core::AllocError::OUT_OF_MEMORY);
+        }
+    }
+    let total: usize = len * elem_size;
+    let al: usize = elem_align;
+    if (al == 0) { al = 1; }
+    let cur: usize = a.cursor;
+    let aligned: usize = cur + ((al - (cur % al)) % al);
+    if (aligned > a.cap || total > a.cap - aligned) {
+        return Result::Err(core::AllocError::OUT_OF_MEMORY);
+    }
+    let out: pointer(byte) = null;
+    unsafe {
+        let raw_a: pointer(LinearArena) = cast(pointer(LinearArena), a);
+        raw_a.cursor = aligned + total;
+        out = raw_a.base + aligned;
+    }
+    return Result::Ok(out);
+}
+
+export function linear_arena_reset(a: mut ref(LinearArena)): void {
+    a.cursor = 0;
+}
+
+export function linear_arena_deinit(a: LinearArena): void {
+    unsafe {
+        linear_into_raw(a);
+    }
+}
+
+/* Arena-2：零 unsafe 裸指针之外的 32 位句柄索引池（AST/树/图推荐容器，ADR-0062 M4b-2） */
+export struct IndexArena {
+    values: pointer(i64);
+    cap: u32;
+    length: u32;
+}
+
+export function index_arena_init(values: pointer(i64), cap: u32): IndexArena {
+    let a: IndexArena;
+    a.values = values;
+    a.cap = cap;
+    a.length = 0;
+    return a;
+}
+
+export function index_arena_push(a: mut ref(IndexArena), v: i64): Result(u32, core::AllocError) {
+    let n: u32 = a.length;
+    if (n >= a.cap) {
+        return Result::Err(core::AllocError::OUT_OF_MEMORY);
+    }
+    unsafe {
+        dereference(a.values + n) = v;
+    }
+    a.length = n + 1;
+    return Result::Ok(n);
+}
+
+export function index_arena_get(a: ref(IndexArena), id: u32): Option(i64) {
+    if (id >= a.length) {
+        return Option::None;
+    }
+    let val: i64 = 0;
+    unsafe {
+        val = dereference(a.values + id);
+    }
+    return Option::Some(val);
+}
+
+export function index_arena_set(a: mut ref(IndexArena), id: u32, v: i64): bool {
+    if (id >= a.length) {
+        return 0;
+    }
+    unsafe {
+        dereference(a.values + id) = v;
+    }
+    return 1;
+}
+
+export function index_arena_reset(a: mut ref(IndexArena)): void {
+    a.length = 0;
+}
+
+export function index_arena_len(a: ref(IndexArena)): u32 {
+    return a.length;
 }
 
 /* 显式分配器容器：字节级指针 + 长度/容量/对齐记账，所有操作显式携带分配器。 */

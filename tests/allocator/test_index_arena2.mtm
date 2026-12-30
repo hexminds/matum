@@ -1,0 +1,44 @@
+// tests/allocator/test_index_arena2.mtm — ADR-0062 M4b-2 正例：
+// Arena-2（IndexArena）零 unsafe、32 位 u32 句柄、越界返回 Option::None。
+
+namespace app;
+
+import "alloc";
+
+function unwrap_or(o: Option(i64), fallback: i64): i64 {
+    return match o {
+        Some(v) => v,
+        None => fallback
+    };
+}
+
+function main(): i32 {
+    let buf: i64[64];
+    let bptr: pointer(i64) = null;
+    unsafe {
+        bptr = address(buf[0]);
+    }
+    let pool: IndexArena = index_arena_init(bptr, 64);
+    let r0: Result(u32, core::AllocError) = index_arena_push(borrow_mut(pool), 10);
+    let r1: Result(u32, core::AllocError) = index_arena_push(borrow_mut(pool), 20);
+    let id0: u32 = match r0 {
+        Ok(i) => i,
+        Err(_) => 999
+    };
+    let id1: u32 = match r1 {
+        Ok(i) => i,
+        Err(_) => 999
+    };
+    println(id0);
+    println(id1);
+    println(index_arena_len(borrow(pool)));
+    println(unwrap_or(index_arena_get(borrow(pool), id0), -1));
+    println(unwrap_or(index_arena_get(borrow(pool), id1), -1));
+    println(index_arena_set(borrow_mut(pool), id1, 42));
+    println(unwrap_or(index_arena_get(borrow(pool), id1), -1));
+    println(unwrap_or(index_arena_get(borrow(pool), 99), -1));
+    index_arena_reset(borrow_mut(pool));
+    println(index_arena_len(borrow(pool)));
+    println(unwrap_or(index_arena_get(borrow(pool), id0), -1));
+    return 0;
+}

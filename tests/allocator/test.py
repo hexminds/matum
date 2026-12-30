@@ -91,6 +91,18 @@ TEST_CASES = [{'ExpectOutput': '11\n22',
  {'ExpectErrors': "unknown trait 'NoSuchTrait'",
   'Name': 'allocator/err_unknown_impl_trait',
   'File': 'tests/allocator/err_unknown_impl_trait.mtm',
+  'Type': 'compile_error'},
+ {'ExpectOutput': '1\n1\n8\n1\n0\n1\n32',
+  'Name': 'allocator/test_nonblocking_arena1',
+  'File': 'tests/allocator/test_nonblocking_arena1.mtm',
+  'Type': 'run'},
+ {'ExpectOutput': '0\n1\n2\n10\n20\n1\n42\n-1\n0\n-1',
+  'Name': 'allocator/test_index_arena2',
+  'File': 'tests/allocator/test_index_arena2.mtm',
+  'Type': 'run'},
+ {'ExpectErrors': 'linear',
+  'Name': 'allocator/err_linear_arena_leak',
+  'File': 'tests/allocator/err_linear_arena_leak.mtm',
   'Type': 'compile_error'}]
 
 if __name__ == "__main__":

@@ -1,0 +1,13 @@
+// tests/allocator/err_linear_arena_leak.mtm — ADR-0062 M4b-2 负例：
+// LinearArena 未调用 linear_arena_deinit 退出作用域，必须报线性资源泄漏。
+
+namespace app;
+
+import "alloc";
+
+function main(): i32 {
+    let backing: byte[16];
+    let la: LinearArena = linear_arena_init(address(backing[0]), 16);
+    println(la.cursor);
+    return 0;
+}

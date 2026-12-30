@@ -3394,8 +3394,8 @@ ASTNode *parser_parse_program(Parser *p) {
             TokenType nt = current(p)->type;
             int is_extern_let_tok = (nt == TOK_EXTERN && peek_token(p)->type == TOK_LET);
             int is_tagged_extern_tok = (nt == TOK_EXTERN && token_starts_tagged_extern_at(p, 0));
-            if (nt != TOK_FUNCTION && nt != TOK_UNSAFE && nt != TOK_LET && !is_extern_let_tok &&
-                !is_tagged_extern_tok && !is_struct_or_enum_keyword(p)) {
+            if (nt != TOK_FUNCTION && nt != TOK_UNSAFE && nt != TOK_LET && nt != TOK_LINEAR &&
+                !is_extern_let_tok && !is_tagged_extern_tok && !is_struct_or_enum_keyword(p)) {
                 diag_error(p->path, current(p)->line, 0,
                            "%s must precede a function, type, or global variable", kw);
                 p->had_error = 1;

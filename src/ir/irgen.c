@@ -1675,11 +1675,18 @@ static int trait_impl_has_method(const char *trait_name, const ASTNode *method,
         if (impl->param_count != method->param_count + 1)
             continue;
         /* 首参 = 实现类型 */
-        if (impl->param_types[0] != concrete->type)
-            continue;
         const char *impl_struct = type_struct_name(impl->param_types[0]);
-        if (!struct_names_equal(impl_struct, concrete->type_name))
-            continue;
+        if (concrete->type_name && concrete->type_name[0]) {
+            if (!struct_names_equal(impl_struct, concrete->type_name))
+                continue;
+            const TypeDesc *id0 = type_table_get(impl->param_types[0]);
+            const TypeDesc *cd0 = type_table_get(concrete->type);
+            if (!id0 || !cd0 || id0->kind != cd0->kind)
+                continue;
+        } else {
+            if (impl->param_types[0] != concrete->type)
+                continue;
+        }
         /* 其余参数 */
         int ok = 1;
         for (int k = 0; k < method->param_count; k++) {

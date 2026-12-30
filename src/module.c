@@ -1511,6 +1511,9 @@ static void rename_top_level_declarations(ModuleList *modules, int index) {
                 ModuleSymbol *msym = module_find_symbol(module, method->func_name, 0, 1);
                 if (msym)
                     replace_name(&method->func_name, msym->canonical);
+                for (int p = 0; method->param_types && p < method->param_count; p++)
+                    rewrite_var_type(modules, index, &method->param_types[p], method->line);
+                rewrite_var_type(modules, index, &method->func_ret_type, method->line);
             }
             break;
         }

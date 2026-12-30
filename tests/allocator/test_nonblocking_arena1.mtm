@@ -1,0 +1,64 @@
+// tests/allocator/test_nonblocking_arena1.mtm — ADR-0062 M4b-2 正例：
+// Arena 满足 NonBlockingAllocator；LinearArena 支持 init / alloc_slice / reset / deinit。
+
+namespace app;
+
+import "alloc";
+
+unsafe function on_irq(a: Arena): usize {
+    let r: Result(pointer(byte), core::AllocError) = alloc_raw_nonblocking(a, 8, 8);
+    return match r {
+        Ok(_) => 1,
+        Err(_) => 0
+    };
+}
+
+function main(): i32 {
+    let buf: byte[32];
+    let st: ArenaState;
+    let a: Arena;
+    unsafe {
+        st.base = address(buf[0]);
+        st.cap = 32;
+        st.cursor = 0;
+        st.freed_blocks = 0;
+        st.freed_bytes = 0;
+        a.state = address(st);
+        println(on_irq(a));
+    }
+
+    let backing: byte[32];
+    let bptr: pointer(byte) = null;
+    unsafe {
+        bptr = address(backing[0]);
+    }
+    let la: LinearArena = linear_arena_init(bptr, 32);
+    let r1: Result(pointer(byte), core::AllocError) = linear_arena_alloc_slice(borrow(la), 2, 4, 4);
+    let ok1: i32 = match r1 {
+        Ok(_) => 1,
+        Err(_) => 0
+    };
+    println(ok1);
+    println(la.cursor);
+
+    let r2: Result(pointer(byte), core::AllocError) = linear_arena_alloc_slice(borrow(la), 8, 8, 8);
+    let oom: i32 = match r2 {
+        Ok(_) => 0,
+        Err(_) => 1
+    };
+    println(oom);
+
+    linear_arena_reset(borrow_mut(la));
+    println(la.cursor);
+
+    let r3: Result(pointer(byte), core::AllocError) = linear_arena_alloc_slice(borrow(la), 4, 8, 8);
+    let ok3: i32 = match r3 {
+        Ok(_) => 1,
+        Err(_) => 0
+    };
+    println(ok3);
+    println(la.cursor);
+
+    linear_arena_deinit(la);
+    return 0;
+}

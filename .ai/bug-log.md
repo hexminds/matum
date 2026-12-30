@@ -1784,7 +1784,7 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | （无） |
+| `Open` | BUG-122、BUG-123 |
 | `Fixed` | BUG-120、BUG-119、BUG-118、BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
@@ -1807,3 +1807,23 @@
 - **location**: `docs/01-charter.md`、`docs/02-glossary.md`、`docs/03-requirements.md`、`docs/05-high-level-design.md`、`docs/06-low-level-design.md`、`docs/07-traceability.md`、`docs/09-operations.md`、`docs/plan/roadmap.md`、`docs/process/*.md`、`docs/reference/bootstrap-guide.md`
 - **evidence**: 仓库已于 `TC-0182` 全量迁为纯 Python 3 入口并移除全部 `.ps1`（`Get-ChildItem -Filter "*.ps1" -Recurse -Depth 2` 为 0 个），但上述受控文档仍把 `.\build.ps1` / `.\test.ps1` / `.\verify.ps1` / `test.ps1` 写成现行入口。`docs/04-tech-selection.md` 已在本次校准（升版 `0.13`）。
 - **resolution**: 批量将上述 18 份受控文档中的现行入口与测试说明对齐为 `python tools/build.py` / `python tools/test.py` / `python tools/verify.py` / `python tools/bootstrap.py` / `tests/<suite>/test.py`（`build/debug|release/matumc[.exe]`），历史记录（如 `09-operations.md` §4/§4.1 与 `roadmap.md` G1 历史达成说明）显式标注历史属性，未触碰历史日志 `development-log.md` 与已接受 ADR。
+
+### BUG-122 L2 跨单元导入重载函数丢失参数签名与 `__ov` 修饰
+
+- **发现时间**：2026-12-30T09:24:00+08:00
+- **位置**：`compiler/src/codegen_x64.mtm:15709-15756`
+- **现象**：当 `src/lib/alloc.mtm` 新增同名重载 `alloc_raw(a: LinearArena, ...)` 时，L2 在 `alloc` 单元将两者均修饰为 `alloc_raw__ov...`，但在消费单元 `tests/allocator/test_alloc_layer_vec.mtm` 中 `dereference(cg.fn_nodes + fi) = -1` 且 `cg.fn_is_overloaded = 0`，发出裸调用 `alloc_raw`，导致 `tatum-link: error[LK005]: undefined symbol 'alloc_raw'`。
+- **判定**：代码缺陷（双前端能力差异，I-05）。
+- **状态**：`Open`（本次 `TC-0270` 临时规避：`LinearArena` 仅提供 `linear_arena_*` 原语，不在 `alloc.mtm` 新增重载版 `alloc_raw`/`free_raw`）
+- **建议修法**：在 L2 的 `StructReg` 导入函数元数据中同步 `is_overloaded` 与修饰名（或参数类型签名）。
+- **关联**：`TC-0270`、`ADR-0062`
+
+### BUG-123 泛型约束 `A: Trait` 语法暂不支持命名空间限定名 `A: ns::Trait`
+
+- **发现时间**：2026-12-30T09:18:00+08:00
+- **位置**：`src/parser.c` / `compiler/src/parser.mtm`（泛型类型参数约束解析）
+- **现象**：`unsafe function on_irq[A: alloc::NonBlockingAllocator](a: A)` 报错 `expected ], got '::' (SCOPE)`。
+- **判定**：代码缺陷/语法缺口（跨模块命名空间内 `trait` 不能以限定名直接用于下游泛型约束）。
+- **状态**：`Open`（本次 `TC-0270` 在 `src/lib/alloc.mtm` 内提供 `alloc_raw_nonblocking[A: NonBlockingAllocator]` 供下游调用）
+- **建议修法**：允许泛型约束位置解析 `ident ('::' ident)*` 并在 `module.c` / L2 命名空间解析中重写。
+- **关联**：`TC-0270`、`ADR-0062`
