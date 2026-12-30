@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.73
+version: 0.74
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -112,6 +112,7 @@ source_of_truth: true
 | [ADR-0060](./adr/0060-borrow-exclusivity-and-global-isolation.md) | 内存模型 M3：借用独占性、非逃逸引用/视图、返回借用绑定与全局可变隔离（Accepted，2026-12-30，L3；M3b 采纳函数内精简版 Polonius CFG/loan 数据流） |
 | [ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md) | 内存模型 M4a：`MaybeUninit(T)` 与确定性初始化规则收紧（策略 A，Accepted，2026-12-30，L3） |
 | [ADR-0062](./adr/0062-nonblocking-allocator-arena-and-new-delete.md) | 内存模型 M4b：`NonBlockingAllocator`、`Arena-1/2` 与 `new`/`delete` 淘汰策略（Accepted，2026-12-30，L3；N-B + D-A） |
+| [ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md) | 内存模型 M4c：五档原子内存序与切片边界检查 / `get_unchecked`（Accepted，2026-12-30，L3；`Ordering::*` + 常量越界报错 + M4c-1/2） |
 
 ### 3.2 计划与状态
 
