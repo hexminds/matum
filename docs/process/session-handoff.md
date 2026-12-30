@@ -1,10 +1,10 @@
 ---
 title: Matum 会话交接协议
 doc_id: HANDOFF
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-30
 source_of_truth: false
 ---
 
@@ -73,7 +73,7 @@ status: Complete | Partial | Blocked
 ## 测试证据
 - 红阶段：<命令 + 失败数>
 - 绿阶段：<命令 + 通过数>
-- `.\verify.ps1` 结果：PASS / FAIL（附原因）；纯文档改动附 `-DocsOnly` 输出
+- `python tools/verify.py` 结果：PASS / FAIL（附原因）；纯文档改动附 `--docs-only` 输出
 - 固定点：一致 / 不一致 / 未涉及
 
 ## 文档同步情况

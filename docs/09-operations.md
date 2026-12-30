@@ -1,10 +1,10 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.28
+version: 0.29
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -27,34 +27,24 @@ source_of_truth: true
 | Python | ≥ 3.10（Win/Linux/macOS 三平台一致；构建、测试、自举与文档门禁统一使用纯 Python 3 标准库；各平台编译环境最低版本详见 [process/build-environment-requirements.md](./process/build-environment-requirements.md)） | `python --version` |
 | Node.js | ≥ 18（仅测试报告需要） | `node --version` |
 
-Windows 端 `tools/build.py`、`tools/doctor.py`、`tools/test.py`、`build.ps1`、`bootstrap.ps1` 均通过 `vswhere.exe` + `Launch-VsDevShell.ps1` 原生跨 shell 自动加载 MSVC 与 Windows SDK，并自动把 `<repo>/src/lib` 追加到 `MATUM_LIB_PATH`（历史脚本 `setup_env.ps1` 已废弃移除，对齐 `tatum`）。
+Windows 端 `tools/build.py`、`tools/doctor.py`、`tools/test.py`、`tools/bootstrap.py` 与 `tools/verify.py` 均通过 `vswhere.exe` + `Launch-VsDevShell.ps1` 原生跨 shell 自动加载 MSVC 与 Windows SDK，并自动把 `<repo>/src/lib` 追加到 `MATUM_LIB_PATH`（历史 `.ps1` 脚本已全部移除，对齐 `tatum`）。
 
 ## 2. 常用命令
 
 | 目的 | 命令 |
 | --- | --- |
 | **环境体检（推荐首次运行，1 秒排雷）** | `python tools/doctor.py`（支持 `--json` / `--strict`） |
-| **跨平台统一验证（全量 / 快测 / 纯文档）** | `python tools/verify.py`、`python tools/verify.py --fast`、`python tools/verify.py --docs-only` |
+| **跨平台统一验证（全量 / L2 自举 / 快测 / 纯文档）** | `python tools/verify.py`、`python tools/verify.py --bootstrap`、`python tools/verify.py --fast`、`python tools/verify.py --docs-only` |
 | **跨平台并发测试（默认 6 workers）** | `python tools/test.py`、`python tools/test.py --fast`、`python tools/test.py -c basics,arrays` |
+| **自举与固定点验证（L2 / 全量）** | `python tools/bootstrap.py --mode l2`、`python tools/bootstrap.py --mode all` |
 | 跨平台构建 Debug（推荐，自动加载 MSVC 环境 + Ninja preset） | `python tools/build.py` |
 | 跨平台构建 Release | `python tools/build.py -c release` |
 | 跨平台构建 Debug + Release | `python tools/build.py -c both` |
 | 跨平台构建并跑测试（Windows） | `python tools/build.py -c release --test` |
 | 清理指定 preset 目录并重建 | `python tools/build.py -c debug --clean` |
-| Linux L1/L2 默认 Tatum 原生语法自举并检查固定点 | `./bootstrap.sh --mode all` |
 | Linux native 与 NASM 兼容路径集成回归 | `python3 tests/bootstrap_linux/test.py` |
-| Linux 显式选择 NASM 兼容发射 | `./bootstrap.sh --mode all --asm-dialect=nasm` |
-| 构建 Linux C11 stage0 | `cmake --build build` |
-| Linux 普通目标、freestanding ELF64 与 SysV C ABI 互操作回归 | `PATH="<Tatum bin>:$PATH" MATUM_COMPILER=build/matumc python3 tests/freestanding/test_linux.py` |
-| 构建（Debug）+ 跑全部测试 | `.\build.ps1` |
-| 构建 Release | `.\build.ps1 -Release` |
-| 只构建 | `.\build.ps1 -SkipTest` |
-| 清理产物（白名单：`build/`、`tests/test_reports/`、`tests/_test_tmp/`、`docs/site/`） | `.\build.ps1 -Clean` |
-| 只跑某个套件 | `.\test.ps1 -Category datatypes` |
-| 只跑测试（已有可执行文件） | `.\test.ps1` |
-| 统一验证（文档 + 版本锁 + 可选构建测试） | `.\verify.ps1` |
-| 纯文档改动验证 | `.\verify.ps1 -DocsOnly` |
-| 自举与固定点验证 | `.\bootstrap.ps1`（受限环境用 `-NoClean` 跳过清理） |
+| 构建 Linux C11 stage0 | `cmake --build build/debug` |
+| Linux 普通目标、freestanding ELF64 与 SysV C ABI 互操作回归 | `PATH="<Tatum bin>:$PATH" MATUM_COMPILER=build/debug/matumc python3 tests/freestanding/test_linux.py` |
 | 文档一致性 | `python tools/check_docs.py`（`--selftest` 自检） |
 | 文档版本锁 | `python tools/doc_version.py --check` |
 | 文档站点生成 | `python tools/gen_docs_site.py`（产物在 `docs/site/`，不入库） |
@@ -62,7 +52,7 @@ Windows 端 `tools/build.py`、`tools/doctor.py`、`tools/test.py`、`build.ps1`
 | 获取与校验依赖闭包 | `matumc --manifest <manifest.toml> --fetch` 获取并校验源树，缓存位于根项目；`matumc --manifest <manifest.toml> --verify-lock <matum.lock>` 只读检查已有源树清单和锁，不获取依赖。两者均可用 `--registry <dir>` 指定镜像 |
 | 依赖版本求解（只读，不写 `matum.lock`） | `matumc --manifest <manifest.toml> --resolve`（ADR-0042 三层求解与 ADR-0043 声明序 BFS 闭包；跨层冲突报错且不回溯，逐行 `resolved=<alias> id=... version=... source=... checksum=...`，见 `06-low-level-design.md` §7） |
 
-构建产物：使用 `python tools/build.py`（`CMakePresets.json`）时固定在 `build/debug/matumc[.exe]` 与 `build/release/matumc[.exe]`（Windows/Linux 统一 Ninja 单配置扁平布局）；使用旧版 `.\build.ps1` 时固定在 `build/matumc.exe`。测试报告写在 `tests/test_reports/{results.json,report.html}`（gitignore）。
+构建产物：`python tools/build.py`（`CMakePresets.json`）固定在 `build/debug/matumc[.exe]` 与 `build/release/matumc[.exe]`（Windows/Linux/macOS 统一 Ninja 单配置扁平布局）。测试报告写在 `tests/test_reports/{results.json,report.html}`（gitignore）。
 
 Atalanta 用户对象可用 `matumc --target=x64-freestanding --user-program -c user.asm -o user.obj user.mtm`。
 静态镜像请求使用 `--format=kex --static --pie=no --no-relocations --entry=_start`。
@@ -70,7 +60,7 @@ Atalanta 用户对象可用 `matumc --target=x64-freestanding --user-program -c 
 
 ## 3. 首次配置
 
-首次执行 CMake 配置（例如运行 `.\build.ps1`）时，`CMakeLists.txt` 会自动在本地仓库设置 `git config --local core.hooksPath .githooks`（支持常规克隆与 `git worktree`；若已有自定义 `core.hooksPath` 则保留不覆盖；在 `CI` 环境变量下或传入 `-DMATUM_INSTALL_GIT_HOOKS=OFF` 时跳过）。
+首次执行 CMake 配置（例如运行 `python tools/build.py`）时，`CMakeLists.txt` 会自动在本地仓库设置 `git config --local core.hooksPath .githooks`（支持常规克隆与 `git worktree`；若已有自定义 `core.hooksPath` 则保留不覆盖；在 `CI` 环境变量下或传入 `-DMATUM_INSTALL_GIT_HOOKS=OFF` 时跳过）。
 
 若在运行 CMake 之前只提交文档/脚本，或需要检查钩子状态，可使用纯 Python 标准库脚本或克隆参数：
 
@@ -89,16 +79,16 @@ python tools/verify.py --fast         # 跨平台构建 + 快速回归
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| `CMakeCache.txt is different than the directory ...` | 仓库被移动/改名过，`build/` 里留着旧绝对路径；或换了生成器 | 删除 `build/` 后重新配置（`.\build.ps1 -Clean` 即可，它只删白名单路径） |
-| `The C compiler identification is unknown`，报错里的路径指向 `...\MSVC\<旧版本号>\bin\Hostx64\x64\cl.exe`，该文件已不存在 | **VS 自身升级**换掉了 MSVC 目录（2026-12-10 实测 14.51 → 14.52），`build/CMakeCache.txt` 仍钉着旧编译器绝对路径。与上一行同源：缓存里的绝对路径过期，只是触发源不是仓库搬家 | `.\build.ps1 -Clean`（白名单清理）后重建。判定方法：`grep CMAKE_C_COMPILER build/CMakeCache.txt`，把路径拿去 `Test-Path`，为假即命中。**换编译器版本后自举固定点不变**（2026-12-10 实测仍为 `0580094…F02CD`），所以重建后直接跑 `.\bootstrap.ps1 -NoClean` 即可确认 |
+| `CMakeCache.txt is different than the directory ...` | 仓库被移动/改名过，`build/` 里留着旧绝对路径；或换了生成器 | 清空对应预设目录后重建（`python tools/build.py -c debug --clean`） |
+| `The C compiler identification is unknown`，报错里的路径指向 `...\MSVC\<旧版本号>\bin\Hostx64\x64\cl.exe`，该文件已不存在 | **VS 自身升级**换掉了 MSVC 目录（2026-12-10 实测 14.51 → 14.52），`build/CMakeCache.txt` 仍钉着旧编译器绝对路径。与上一行同源：缓存里的绝对路径过期，只是触发源不是仓库搬家 | `python tools/build.py -c debug --clean` 后重建。判定方法：`grep CMAKE_C_COMPILER build/debug/CMakeCache.txt`，路径不存在即命中。换编译器版本后重建即可用 `python tools/bootstrap.py --mode all` 复验固定点 |
 | `No CMAKE_C_COMPILER could be found` 或 `rc ... no such file` | `vcvars64.bat` 靠 `reg.exe` 定位 Windows SDK；`reg.exe` 不可用时只导入 MSVC 部分，`INCLUDE`/`LIB` 缺 ucrt/um，`PATH` 缺 `rc` | `setup_env.ps1` 已改为**直接扫描文件系统**补齐 SDK（不依赖注册表），并在缺件时明确报错。若仍失败，按提示安装 SDK 组件 |
 | `The C compiler identification is unknown` + MSBuild 报 `MSB6001`（关键字 `HTTPS_PROXY` 与 `https_proxy` 重复） | 默认 `Visual Studio ...` 生成器走 MSBuild（.NET），遇到环境里仅大小写不同的重复变量会抛异常 | `build.ps1` 已优先使用 **Ninja** 生成器（不经过 MSBuild）。若机器上没有 `ninja`，脚本会警告并回退默认生成器 |
-| 测试因宿主机安全策略中断（大量临时文件删除被拦） | 运行环境对批量删除有护栏 | **已不再中断**（TC-0004）：清理失败只打印一次 `[warn]` 并继续，用例判定不受影响；代价是 `tests/_test_tmp` 留残留。要清干净就手工删或用 `.\build.ps1 -Clean` |
+| 测试因宿主机安全策略中断（大量临时文件删除被拦） | 运行环境对批量删除有护栏 | **已不再中断**（TC-0004）：清理失败只打印一次 `[warn]` 并继续，用例判定不受影响；代价是 `tests/_test_tmp` 留残留，可手工清理 |
 | `.\bootstrap.ps1` 报 `Clean INCOMPLETE: tests\_test_tmp` 后仍继续 | 白名单清理按项容错，被宿主删除配额拦下的项会登记失败并 `exit 1`；自举侧只警告不阻断（产物会覆盖写） | 属预期行为（BUG-008）。要真正清干净就手工删 `tests/_test_tmp`，或用 `.\bootstrap.ps1 -NoClean` |
 | `.\bootstrap.ps1` 在 `stage1` 清理处抛 `Remove-Item: missing path operand` | 旧实现用逗号列表作位置参数，在部分包装层下丢参（BUG-005） | 已改为逐条 `-LiteralPath`；若仍复现，检查是否运行的是未更新的脚本副本 |
 | 中文输出乱码 | 控制台编码 | `test.ps1` 已设 `[Console]::OutputEncoding = UTF8`；`--tokens` 对控制字符转义 |
 | Windows 上非 ASCII 路径/命令行参数/环境变量取决于系统区域设置（ACP），换机器或换区域可能乱码/打不开文件 | 现状：Windows 目标仍调用 `*A` 文本接口（编码为 ANSI 代码页，中文 Windows 为 CP936），`stdio_win.mtm` 另以 `SetConsoleOutputCP/SetConsoleCP(65001)` 切控制台代码页，两套编码并存（ADR-0055 背景 3/4） | ADR-0055 已 Accepted：S1 起 `std.sys` 原语面统一 UTF-8，`sys_win` 内部全部切 `*W` 并在边界严格 `UTF-8 ↔ UTF-16LE` 转换（非法编码返回 `InvalidEncoding`，不静默替换）；S4 完成 Windows `*A→*W` 全量切换与 Windows 实机 `python tools/verify.py` 验证前，不得宣称 Windows 文本编码已修复。S1 验收用例的跨平台文本路径/argv/环境/重定向探针随切片补齐 |
-| 全量总数比平常少 10 个（`bootstrap` 显示 10/10 而不是 20/20） | `bootstrap/stage1.exe` 不存在，stage1 段（10 个用例）被 `if (Test-Path …stage1.exe)` 条件跳过。`bootstrap/` 是 `.gitignore` 的可再生产物，跑过 `-Clean` 或清理中断后就会没有 | `test.ps1` 现在会在运行前与汇总处各打一次 `[warn]`（TC-0006），`tests/bootstrap` 内还会留一行 `[skip]`。补全基线：`.\bootstrap.ps1 -NoClean` 再重跑。**少这 10 个不是回归**，完整基线的具体数字见 `plan/status.md` §3 |
+| 全量总数比平常少 10 个（`bootstrap` 显示 10/10 而不是 20/20） | `bootstrap/stage1.exe` 不存在，stage1 段被条件跳过。`bootstrap/` 是 `.gitignore` 的可再生产物，清理后就会没有 | `python tools/test.py` 会打 `[warn]`，补全基线请先运行 `python tools/bootstrap.py --mode all` 再重跑 |
 | 报 `error: ml64/link exceeded 60000 ms and was terminated` | 外部工具链单步超过上限（默认 60 s）被主动中止（BUG-009 的超时保护） | 放宽：`$env:MATUM_MASM_TIMEOUT_MS = 180000`。**不要**把超时当成"机器慢"——先按下面一行排查是否真的僵死。现象若只出现在**个别**用例上、同文件单独重编只要 2 s，那是一次偶发而不必查代码（见下一行） |
 | 全量里**单个**用例报上面的 60 s 超时，套件单独复跑却全过 | 环境偶发：`setup_env.ps1` 里的 `cmd /c vcvars64.bat && set` 会调用被安全策略拉黑的 `reg.exe`；被拦时导出的 `LIB`/`PATH` 可能不全，matumc 于是退回"每次编译都 `call vcvars64.bat`"，偶尔拖满 60 s | 先复跑该套件确认是不是一过性；连续复现才当回归查。根治办法是让 `PATH` 上直接有 `ml64`/`link` 且 `LIB` 非空（`setup_env.ps1` 正常情况下就会这样做），此时 matumc 打印 `skipping vcvars64.bat` 并绕开被拉黑的 `reg.exe` |
 | `verify.ps1` 最后打 `VERIFY OK`，但日志里明确写着 `FAILURE: N test(s) failed.` | 曾经的真 bug（BUG-010）：`build.ps1` 调用 `test.ps1` 后不看 `$LASTEXITCODE`，末尾无条件 `exit 0`，`verify.ps1` 被骗 | 已在 TC-0008 修复（`build.ps1` 非零即带原码 `exit`）。**若再次出现**，先看 `build.ps1` 测试调用段是否还在，别去改 `verify.ps1` |
@@ -106,7 +96,7 @@ python tools/verify.py --fast         # 跨平台构建 + 快速回归
 | 排查"到底走没走 vcvars" | 两条分支的日志不同：跳过时打印 `asm: ml64/link found in PATH, skipping vcvars64.bat`（需要 `--verbose`）；回退时没有这行，且 `find_vcvars` 是靠 `vswhere` 的**全路径**定位，**不依赖 `PATH`** | 想复现回退分支：把 `PATH` 剥成 `C:\Windows\System32;C:\Windows` 并清空 `LIB`，编译仍应成功（已验证） |
 | 编出的程序一启动就退出，退出码 `-1073741819`（`0xC0000005`），且**时崩时不崩**；源码里没有指针或递归 | Windows 栈按需提交，序言一次性 `sub rsp, N` 跳过 guard page，写帧底部落进未提交页（BUG-011，TC-0010 已修）。触发门槛：单函数栈帧 ≳ 进入函数时已提交的栈区（6000 条语句 ≈ 48 KB 就稳定复现） | 先看生成的 `.asm` 里该函数的 `sub rsp`：帧 ≥ 4096 时应能看到 `matum_sp<N>` 探测循环，没有就是旧产物，重建即可。若仍崩，用 `cdb -c "sxe av; g" <exe>` 取故障帧——`WARNING: Stack overflow detected` 是同一族的信号 |
 | 用例结果里出现 `[TIMEOUT after 60s]` 并判 `FAIL` | 被测程序死循环或等待 stdin（`tests/scripts/test_runner.py` 的运行超时） | 用 `MATUM_RUN_TIMEOUT_SEC` 调整；根因通常是用例本身，别只调大超时。**只有 `limits/test_runaway` 是故意超时**（`TimeoutSec=2`），它的 `FAIL` 意味着超时保护本身坏了 |
-| `.\test.ps1` 长时间停在某个用例不前进（既不 PASS 也不 FAIL） | 若仍在跑旧产物/旧脚本，可能是僵死。当前实现已有超时兜底，正常应在 60 s 内给出结论 | 判定顺序：① 看 `matumc` 进程 CPU 是否停在接近 0；② 看 `tests/_test_tmp/<Suite>-<pid>/.matum_masm_*/` 里是否只有 `build.bat` 而没有 `obj`。两条都命中即为挂起，**杀掉自己启动的那个 `matumc` 进程**（不要按进程名批量杀） |
+| `python tools/test.py` 长时间停在某个用例不前进（既不 PASS 也不 FAIL） | 若仍在跑旧产物/旧脚本，可能是僵死。当前实现已有超时兜底，正常应在 60 s 内给出结论 | 判定顺序：① 看 `matumc` 进程 CPU 是否停在接近 0；② 看 `tests/_test_tmp/<Suite>-<pid>/.matum_masm_*/` 里是否只有 `build.bat` 而没有 `obj`。两条都命中即为挂起，**杀掉自己启动的那个 `matumc` 进程**（不要按进程名批量杀） |
 | 跑 `tests/rom8086` 时反复弹出黑色控制台窗口，窗口里持续刷帧信息（BUG-017） | 从没有控制台的父进程（IDE / 桌面端助手）启动套件时，Windows 会为 NASM / matumc / Bochs 的**每一个**子进程新建一个控制台窗口。bochsrc 的 `display_library: nogui` 只管客户机显示，管不到宿主窗口 | `tests/rom8086/test.py` 的 `hidden_console()` 已对三处子进程统一传 `CREATE_NO_WINDOW` + `SW_HIDE`；POSIX 返回空字典，不影响 Linux。**不要**靠删套餐件解决——14 条是 FR-28 唯一的实机执行证据 |
 | 弹出标题 `WARNING`、正文 `[CPU0] HLT instruction with IF=0!` 的**模态框**，点「确定」前宿主桌面卡死（BUG-018） | ROM 停机序列 `cli` + `hlt`：IF=0 下执行 HLT 被 Bochs 3.1 判为错误用法，弹模态 MessageBox。它不是 Bochs 主窗口（`MainWindowHandle=0`），也不是 stdout 或控制台窗口，所以 `nogui` / `-q` / stdout 过滤 / `CREATE_NO_WINDOW` 全都不管用 | `smoke_bios.asm` 与 `backend_8086.c` 的 `_halt` 序列已把 `hlt` 换成**等长**的 `nop` 后接 `jmp` 自旋。等长不可省：`data_budget_boundary` 把代码段终点卡在 0xE000，短一字节就会让越界用例放行。若仍见此框，先确认 `build/matumc.exe` 是改动后重建的产物 |
 | `tests/rom8086` / `tests/x64_os` 里 Bochs 一启动就退、端口 0xE9 无任何输出：输出含 `port_e9_hack directive: wrong # args`（macOS Homebrew Bochs 2.7；给 `all_rings=1` 时解析报错后 SIGSEGV 退出），或配置通过却停在 `<bochs:N>` 提示符（调试器构建，`bochs --help` 列出 `-rc filename`） | 配置方言与构建形态随 Bochs 版本/构建而不同：2.7 只接受 `port_e9_hack: enabled=1`；调试器构建在 `-q -f <cfg>` 后不自动执行，不喂继续命令就因 stdin EOF 退出 | `tests/scripts/bochs_caps.py` 运行时探测方言与是否需要继续脚本（进程内缓存），两套件据此生成配置并按需追加 `-rc <file 含 c>`（`rom8086`/`x64_os`）。**不要**按版本号硬编码，也**不要**删掉 `port_e9_hack` 或跳过用例（TC-0191） |
@@ -120,7 +110,7 @@ python tools/verify.py --fast         # 跨平台构建 + 快速回归
 | `#[naked]` 探针写死 Win64 首参寄存器 `rcx`（`mov dword [rcx], eax`）在 SysV 宿主崩溃（`exit=-11`/`-10`） | SysV 默认首参在 `rdi`（`arg_regs_int[0]`），`rcx` 不是首参地址 | 夹具原文保持 Win64；非 Win64 宿主由 `tests/defer/test.py`、`tests/stack_phase/test.py`（以及 `tests/abi/test.py` 的 `sysv64_win64_preserve` SysV 侧）按宿主 ABI 生成副本，用例名与期望值不变（TC-0193） |
 | L2 自举编译器（`build/l2_stage1` / `build/compiler_pkg_test`）在 macOS 上 `-o` 直接失败（`cmd /c` 不存在，或 `tatum-link` 报 `kernel32` 类未定义符号） | L2 原仅识别 `8086-rom`/`x64-freestanding`/`linux-x64`，默认汇编与链接写死 Win64 工具链（`cmd /c tatum --syntax=masm -f win64`、`tatum-link -l kernel32`、`-e matum_start --image-base 0x400000`）（TC-0194 前） | 已修（TC-0194）：新增 `--target=darwin-x64`；未显式给 `--target=` 且 `host_is_darwin()`（探测 `/System/Library/CoreServices`）为真时默认选 Darwin，其它宿主默认行为不变。L2 代码生成仍是 Win64 MASM，末尾经 `convert_masm_to_darwin` 转 Tatum 语法（`.data`/`.code`→`section .data`/`section .text`、`EXTERN X:PROC`→`extern X`、`X PROC/ENDP`→`X:`、`lea REG, sym`→`lea REG, [rel sym]`、`DUP(n)`→`times n`）并附加 Darwin Win32 垫片（`_start` 按 LC_MAIN 取 `rdi/rsi/rdx`、`rax=0x2000000+号` syscall、`mmap` 堆、`_posix_spawn` 子进程）；汇编 `tatum --syntax=tatum -f macho64`、链接 `tatum-link -e _start -l system`。Windows/Linux 既有分支字面未改，`--target=linux-x64` 仍出 ELF64。L2 Darwin 的 `SetEnvironmentVariableA` 为返回 1 的桩（不向子进程注入 env），临时目录清理按已知名删除兜底 |
 
-> **`.\build.ps1 -Clean` 已改为白名单删除（BUG-001，`Fixed`）。** 只删 `build/`、`tests/test_reports/`、`tests/_test_tmp/`、`docs/site/` 四个工具生成路径，逐条打印并 `-LiteralPath` 删除；`.git/`、`.ai/`、`.githooks/`、`docs/**/*.md`、`src/`、`tests/` 一律不动（根目录零散残留改为手工处理）。`-Clean` 也不再要求工具链可用——清理不需要编译器。
+> **历史说明**：早期 `.ps1` 脚本（`build.ps1`、`test.ps1`、`verify.ps1`、`bootstrap.ps1`、`setup_env.ps1`）已于 `TC-0182` 全量迁为纯 Python 3 入口并移除；上表中涉及上述脚本的条目仅作历史故障排查记录保留。
 
 ### 4.1 历史记录：在 Windows 上语法检查旧 GAS 生成物（需要 MSYS2 的 as）
 

@@ -1,10 +1,10 @@
 ---
 title: Matum AI 协作流程
 doc_id: AI-WORKFLOW
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-28
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -52,7 +52,7 @@ Matum 的对策是 **文档即契约**：文档是 AI 的授权边界与唯一�
 | ④ 任务卡 | 填 `task-card.md` 模板：白名单、禁止项、验收命令 | 任务卡草稿 |
 | ⑤ 确认 | 黄区以上必须人工确认 | 已确认任务卡 |
 | ⑥ 实现 | 先写测试（正确性相关任务）；只改白名单文件 | 代码 + 测试 |
-| ⑦ 验证 | `.\verify.ps1`（或 `-DocsOnly`）；逐项勾 DoD；同步文档 | 可提交变更 |
+| ⑦ 验证 | `python tools/verify.py`（或 `--docs-only`）；逐项勾 DoD；同步文档 | 可提交变更 |
 | ⑧ 交接 | 写 `.ai/sessions/`；登记缺陷 | 交接记录入库 |
 
 **门禁**：L2/L3 无 `Accepted` ADR 时，第 ⑤ 步不得通过。
@@ -68,8 +68,8 @@ Matum 的对策是 **文档即契约**：文档是 AI 的授权边界与唯一�
 | 降级 / 发射 | `implementation/tac-ir-codegen.md`、`06-low-level-design.md` §2 §3、ADR-0003 | `design/architecture.md` §7 |
 | 后端 / 平台 | `06-low-level-design.md` §3、`design/architecture.md` §7.1、ADR-0006/0007 | `09-operations.md` §4 |
 | 模块 / 库搜索 | `design/architecture.md` §2.3–2.4、ADR-0005、FR-17/FR-18 | `design/模块设计.md`（草案） |
-| 自举 | ADR-0004、`tests/bootstrap/test.ps1`、FR-23 | `design/architecture.md` §8 |
-| 测试框架 | `06-low-level-design.md` §9、ADR-0009、FR-25 | `tests/scripts/test_runner.ps1` |
+| 自举 | ADR-0004、`tests/bootstrap/test.py`、FR-23 | `design/architecture.md` §8 |
+| 测试框架 | `06-low-level-design.md` §9、ADR-0009、FR-25 | `tests/scripts/test_runner.py` |
 | 文档 / 门禁 | `process/document-versioning.md`、ADR-0010/0011/0012 | `tools/check_docs.py` |
 | 写 ADR | `adr/README.md`、`adr/0000-template.md`、`01-charter.md` §5 §6 | 被替代的旧 ADR |
 
@@ -135,7 +135,7 @@ ADR（Accepted）→ 宪章/术语表（如涉及）→ 需求 → 选型
 | 3 | 任务卡白名单 | 越界改动、顺手优化 | 评审 + 交接记录 |
 | 4 | ADR 强制触发 | 架构决策被无声推翻 | `check_docs.py` 引用校验 |
 | 5 | 追踪矩阵 + 覆盖率 | 需求漏实现、引用失效 | 全自动 |
-| 6 | TDD + 全量套件 + 固定点 | 无测试改动、跳过测试 | pre-commit + `verify.ps1` |
+| 6 | TDD + 全量套件 + 固定点 | 无测试改动、跳过测试 | pre-commit + `verify.py` |
 | 7 | 版本锁 | 改文档不升版、连升两级 | `doc_version.py` + pre-commit |
 
 **里程碑审计**（每个 Gate 前）：逐项检查追踪矩阵覆盖率、ADR 状态、风险触发信号、`.ai/sessions/` 是否连续、反模式清单；结果写入交接记录。
@@ -149,7 +149,7 @@ ADR（Accepted）→ 宪章/术语表（如涉及）→ 需求 → 选型
 | 「顺手加个 `to_f64`，反正小」 | 语言行为变更是 L2，先 ADR |
 | 「这个词差不多就那意思」 | 查术语表；需新词先加表 |
 | 「先写实现，测试下个任务补」 | 先写失败用例并记录红阶段 |
-| 「就改几行，不用跑全量」 | 代码改动一律跑 `verify.ps1`；只有纯文档才 `-DocsOnly` |
+| 「就改几行，不用跑全量」 | 代码改动一律跑 `verify.py`；只有纯文档才 `--docs-only` |
 | 「hook 挡住了，加 `--no-verify`」 | 禁止；修根因或走变更控制 |
 | 「在 `ir/` 里判一下 MASM 就行」 | 违反 I-02；走 `Backend` |
 | 「交接记录下次再写」 | 当轮写，上下文丢失是 RISK-05 |
@@ -176,5 +176,5 @@ ADR（Accepted）→ 宪章/术语表（如涉及）→ 需求 → 选型
 | `check_docs.py` 失败的提交 | 0 | pre-commit |
 | 追踪矩阵覆盖率 | 100% | `check_docs.py` |
 | 交接记录覆盖率 | 100% 会话 | 审计 |
-| 代码改动未跑测试的提交 | 0 | `verify.ps1` |
+| 代码改动未跑测试的提交 | 0 | `verify.py` |
 | 未提交即二次升版 | 0 | `doc_version.py` |

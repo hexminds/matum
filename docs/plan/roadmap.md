@@ -1,7 +1,7 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.73
+version: 0.74
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -32,7 +32,7 @@ source_of_truth: true
 | T-01 | 建立文档框架骨架 | `docs/00-index`～`09`、`adr/`、`plan/`、`process/`、`reference/` | — | 本批完成 |
 | T-02 | 改造既有设计文档 | 补 frontmatter、索引登记、HTML 降级为历史副本 | T-01 | 本批完成 |
 | T-03 | 建立运行时记录 | `.ai/`（任务卡、会话交接、缺陷台账） | T-01 | 本批完成 |
-| T-04 | 门禁与验证入口 | `tools/check_docs.py`、`doc_version.py`、`gen_docs_site.py`、`notify.py`、`verify.ps1`、`.githooks/pre-commit` | T-01 | 本批完成 |
+| T-04 | 门禁与验证入口 | `tools/check_docs.py`、`doc_version.py`、`gen_docs_site.py`、`notify.py`、`verify.py`、`.githooks/pre-commit` | T-01 | 本批完成（原 `verify.ps1` 已于 `TC-0182` 迁至 `tools/verify.py`） |
 | T-05 | M1 收口：IR/后端改造入库 | 提交 `src/ir/`、`src/backend/x64_ir.*` 与文档同步 | — | 完成（`dac17c6`，2026-11-15） |
 | T-06 | Linux 后端运行时验证 | 在 Linux 或 WSL/MinGW 跑通 `bootstrap` 之外的套件，或明确降级声明 | T-05 | **已完成（TC-0129）**：Linux C11/Tatum 原生路径已覆盖普通目标、freestanding ELF64 与 SysV C ABI 互操作；这不是 Linux 全量语言套件或 macOS 支持声明。旧 GNU as 语法探针仅作为历史记录保留 |
 | T-07 | 诊断质量提升 | 统一错误格式（文件:行: 原因），补齐缺失的行号定位 | — | 完成（TC-0013 统一格式、TC-0014 补齐语义层行号，2026-11-17；GAP-04 关闭） |
@@ -45,7 +45,7 @@ source_of_truth: true
 | T-13 | 栈槽复用（治理帧膨胀） | `src/backend/x64_ir.c` 的槽位布局改为活跃区间分配；不改 IR 指令集、`Backend` 契约与语言行为；关闭 RISK-16 剩余部分 | T-05 | 完成（TC-0012，2026-11-16） |
 | T-15 | 16 位 8086 实模式目标（S1 探针起步） | `src/backend/backend_8086.*` + `src/platform/rom8086/`：NASM `-f bin` 产 flat ROM，Bochs 判定；只做整数子集，`f64`/`String`/堆显式拒绝；8086 全覆盖与 BIOS 能力另开卡 | T-05 | **S3b 达成**（2026-11-18，TC-0021）：`asm {}` 支持段超越（`[es:di]` / `[es:0x40]`）与远立即数（`call 0C000h:0003h`），x64 目标按目标拒绝；用例调 VGA ROM 的 POST 入口装 IVT，再用 `INT 10h` 与 `B8000` 文本显存三方互证（BIOS 写我们读、我们写 BIOS 读、语言循环写整行 BIOS 逐字符读），`tests/rom8086` 12 条、`tests/asm` 12 条。**下一步 S3c**：自己实现中断服务——需要「裸函数」形态（`iret` 结尾、不走函数序言），之后才是 `INT 10h/13h/16h/19h` 的 clean-room 实现与 `0F000h` 布局细化 |
 | T-14 | 内联汇编语法改用 tatum 语法 | 现状是 MASM 原文透传（FR-15）；改为 tatum 的汇编语法需要重新定义 FR-15、`asm {}` 的捕获形态与两端（MASM/GAS）方言映射 | T-05 | 完成（TC-0015，2026-11-17）：ADR-0013 转 Accepted，`asm {}` 按 tatum 语法子集解析并由 `src/backend/inline_asm.c` 按方言渲染；子集外写法报 `文件:行: error: inline asm: …` |
-| T-17 | 完整自举（L2 多文件 Matum 编译器取代 C 前端） | 四阶段路线图：① Phase 1 OS 原语（命令行 `argv`/按路径文件 I/O/子进程执行）与动态容器；② Phase 2 基于 `[[module]]` + `.mtmi` 搭建 `compiler/` 多文件 Matum 编译器（`diag`/`lexer`/`ast`/`parser`/`module`/`ir`/`irgen`/`backend_x64`/`driver`）；③ Phase 3 `stage2.asm == stage3.asm` 多模块固定点并跑通核心测试套件；④ Phase 4 补齐外围模块并切换 `bootstrap.ps1` 默认自举链路 | M0、T-16 ②③ | **全面自举达成**（TC-0049～0086：`bootstrap.ps1 -Mode l2` 12 模块固定点一致、`l2_stage3` 全量 30 套件含 x64 与 8086-rom 全部通过；独立 TAC IR 层暂未拆分） |
+| T-17 | 完整自举（L2 多文件 Matum 编译器取代 C 前端） | 四阶段路线图：① Phase 1 OS 原语（命令行 `argv`/按路径文件 I/O/子进程执行）与动态容器；② Phase 2 基于 `[[module]]` + `.mtmi` 搭建 `compiler/` 多文件 Matum 编译器（`diag`/`lexer`/`ast`/`parser`/`module`/`ir`/`irgen`/`backend_x64`/`driver`）；③ Phase 3 `stage2.asm == stage3.asm` 多模块固定点并跑通核心测试套件；④ Phase 4 补齐外围模块并切换 `python tools/bootstrap.py` 默认自举链路 | M0、T-16 ②③ | **全面自举达成**（`python tools/bootstrap.py --mode l2` 12 模块固定点一致、`l2_stage3` 全量套件含 x64 与 8086-rom 全部通过；独立 TAC IR 层暂未拆分） |
 | T-18 | x64 裸机目标与 Bochs 命令行 OS（`TC-0087`） | ① ADR-0022/0023 契约冻结；② T-18a `--target=x64-freestanding` 与 `--no-runtime`（C11 与 `compiler/` 双前端 + `tests/freestanding/`）；③ T-18b `tatum` 16→32→64 引导器与 Matum x64 内核（GDT/IDT、PIC、VGA、COM1、PS/2 键盘）；④ T-18c 零宿主依赖 Shell（`help`/`clear`/`echo`/`mem`/`halt`）；⑤ T-18d Bochs 无头串口验收与门禁收口 | T-17、ADR-0022、ADR-0023 | **达成**（`TC-0088`/`TC-0089` 完成 C11 前端与 Bochs Shell 验收；`TC-0090` 收口双前端：内核字符串改用 `pointer(u8)` + NUL 扫描，`x64_os` 套件同时以 C11 与 `l2_stage3.exe` 各跑一组 Bochs 验收、6/6 通过，自举固定点未变）。`TC-0091` 收口最后一项：依 `tatum` `TC-378`（提交 `73d92c4`）对话回执，将 `isr.asm` 两处 `db 0x48,0xCF` 替换为原生 `iretq`，`tatum --syntax=nasm -f win64` 汇编产物 598 字节逐字节相同，Bochs 双前端 6/6 |
 | T-19 | OS 编译器与工具链基础能力补齐 | ① 语言原语（需 ADR）：`volatile_read`/`volatile_write`、原子操作与内存屏障内建、函数指针评估、`freestanding` 下自定义 `malloc`/`free` 堆钩子契约、单态化泛型（ADR-0028，L3 解禁）；② 跨仓交接 `tatum/.ai/inbox/`：推动 `tatum-link` 支持高半核/裸机基址、VMA/LMA 分离或轻量链接脚本及标准 `elf64` 内核链接 | T-18、ADR-0022、ADR-0023、ADR-0024、ADR-0025、ADR-0026、ADR-0027 | **达成**：① 的 `volatile_read`/`volatile_write` 已落地（`ADR-0024` / `TC-0092`）：C11 `irgen` 与自举 `codegen_x64.mtm` 同步识别，IR 复用 `IR_LOAD_IND`/`IR_STORE_IND` 加 `IRF_VOLATILE` 并 dump 为 `.volatile`，x64 单条 `mov` 无 helper；① 的原子/屏障内建已落地（`ADR-0025` / `TC-0093`）：六个按名内建（`atomic_load`/`atomic_store`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`memory_barrier`），读写复用 `IR_LOAD_IND`/`IR_STORE_IND` 加 `IRF_ATOMIC` 并 dump 为 `.atomic`，其余走新增 `ATOMIC_FETCH_ADD`/`ATOMIC_EXCHANGE`/`ATOMIC_CMPXCHG`/`FENCE`，x64 发射 `mov`/`lock xchg`/`lock xadd`/`lock cmpxchg` + `sete al; movzx eax, al`/`mfence` 无 helper，`8086-rom` 对 `IRF_ATOMIC` 显式报错拒绝；`tests/os_primitives/` 49/49（C11 26 + L2 23，含 16 条诊断与宽度/IR/汇编/freestanding 用例）。① 的受限函数指针已落地（`ADR-0026` / `TC-0097`）：C11 前端与 L2 自举前端同步支持 `function(...): R`、`address(fn)`、间接调用/struct 字段回调、重载 cast 消歧、结构式签名诊断与 8086-rom 显式拒绝；IR 新增 `IRF_INDIRECT` + 函数符号 `IR_LEA`，`--ir` 可观察；`tests/functions/` 14/14（新增 3 正例 + 3 负例），L2 固定点 12 模块一致。① 的堆钩子契约已落地（`ADR-0027` / `TC-0098`）：`malloc`/`realloc`/`free` 冻结为未 mangled 保留分配器符号（不参与 `<模块>__<原名>` 名字改编、可 PUBLIC），`new`/`delete`/堆 `String` 接线到 `call malloc`/`call realloc`/`call free`，freestanding 下未定义/未 `extern` 声明对应分配器时报 `compile_error`（文案含 `freestanding target requires custom allocator (malloc/free) or avoid heap allocation`），C11 与 L2 双前端同步；`tests/freestanding/` 新增 3 条（`heap_hook_unmangled_symbols` 正例 + `heap_hook_missing_malloc`/`heap_hook_missing_free` 负例）；② 跨仓交接已交付（`T-19e` 收口：`tatum` P28 已提供高半核基址/VMA-LMA 分离/`elf64` 裸机镜像输出，见 `os-kernel-plan.md` §4）；**追加**：单态化泛型（ADR-0028，2026-12-18 批准解禁宪章 §3.2）已落地（`TC-0099`）：`type Name[T] = struct { ... }` 参数化类型别名与 `function id[T](x: T): T` 泛型函数，方括号类型实参仅限类型位置、值位置无 turbofish；C11 侧在 `irgen` 单态化展开、L2 自举侧在 `codegen_x64.mtm` 发射前新增单态化 pass，双前端共用规范串（基础类型归一 `int→i32`/`byte→u8`/`string→String`，`usize`/`i64` 等原样）+ FNV-1a 32 位 `__T<8hex>` 实例符号名，确定、无路径、无时间戳；`tests/generics/` 9 条（3 正例 + 4 负例 + 2 汇编符号断言）双前端各 9/9，全量 407/407，L2 固定点 12 模块 SHA256 一致；TC-0101 补齐直接覆盖：L2 泛型函数单态化对齐（`__T<8hex>` 实例符号与调用点改写）、`err_infer_type_arg`（`cannot infer type arguments for generic function`）、跨编译单元 `id__Tcaa7f4a5` 汇编符号两次编译断言，TC-0099 §11 偏离项 1/2 消除 |
 | T-20 | 内核异常体系与内存管理子系统 | ① 0～31 号异常统一跳板与 `#PF`/`#GP`/`#DF` 寄存器/CR2 转储；② 基于 E820 的 PMM；③ 4 级页表动态映射/解映射（VMM、`invlpg`）与高半核迁移 | T-18、T-19 | ①②③ VMM 已在 matum 验证达成（TC-0096）；内核堆已放弃（TC-0100）；高半核与后续内核演进已转独立仓 `atalanta` |
@@ -79,9 +79,9 @@ M7 执行主线（严格按「性能 > 安全性 > 掌控力 > 简洁」排期�
 
 - [x] `python tools/check_docs.py` 0 error，且 `--selftest` 通过（2026-11-15）
 - [x] `python tools/doc_version.py --check` 无"未升版/连升两级"（2026-11-15；新增文件只校验初始 0.1，真实周期待首次提交后生效）
-- [x] `.\verify.ps1 -DocsOnly` 通过（2026-11-16T02:07，提交 `a6362ce` 后的干净工作区）：输出 `VERIFY OK（docs-only）`、四条门禁 0/0/0、退出码 0。注：该入口在无代码改动时先打印「未检测到改动（按全量验证处理）」，随后按纯文档改动跳过构建与测试
-- [x] 全量测试全绿（`.\test.ps1`，最近一次数字见 `plan/status.md` §3——用例数只在该文件写，避免过期）
-- [x] 固定点一致（根 `bootstrap.ps1`，stage1/stage2 汇编 SHA256 相等，2026-11-15T14:25:11+08:00）
+- [x] `python tools/verify.py --docs-only` 通过（历史上 2026-11-16 由原 `.\verify.ps1 -DocsOnly` 达成，现行入口为 `python tools/verify.py --docs-only`）
+- [x] 全量测试全绿（`python tools/test.py`，最近一次数字见 `plan/status.md` §3——用例数只在该文件写，避免过期）
+- [x] 固定点一致（`python tools/bootstrap.py --mode all`，历史上 2026-11-15 由原 `bootstrap.ps1` 达成）
 - [x] 所有既有文档已在 `00-index.md` 登记，无未登记文件
 - [x] `AGENTS.md` 与 `process/` 无相互矛盾条目
 

@@ -1,10 +1,10 @@
 ---
 title: Matum 跨开发者环境可复现与分发规范
 doc_id: ENV-REPRO
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-30
 source_of_truth: false
 ---
 
@@ -71,7 +71,7 @@ Copy-Item .matum.local.example.json .matum.local.json
 # 3. 跨平台一键构建 + 快速回归（自动净化环境变量、自动加载 MSVC/Ninja）
 python tools/verify.py --fast
 
-# 4. 收口全量验证（或 Windows 原生入口 .\verify.ps1 / .\verify.ps1 -Bootstrap）
+# 4. 收口全量验证（改动 L2 时加 --bootstrap）
 python tools/verify.py
 ```
 
@@ -80,7 +80,7 @@ python tools/verify.py
 ## 5. 后续演进建议（按触发条件启动）
 
 1. **工具链版本锁（`toolchain.json`）**：当外部贡献者增加或 `tatum` 频繁升级时，在 `doctor.py` 中对 `tatum --version` 做最低版本号硬校验。
-2. **统一 `tools/bootstrap.py`**：与 `tools/build.py`、`tools/test.py`、`tools/verify.py` 合拢，消除 `bootstrap.ps1` 与 `bootstrap.sh` 双份维护成本。
+2. **统一 `tools/bootstrap.py`**：已与 `tools/build.py`、`tools/test.py`、`tools/verify.py` 合拢，`bootstrap.ps1` 与 `bootstrap.sh` 已移除。
 3. **Dev Container 与 CI 矩阵**：开启远端仓库后（`roadmap.md` `T-10`），在全新 `windows-latest` 与 `ubuntu-latest` 虚拟机上把 `doctor → verify → bootstrap` 纳入必过门禁。
 
 ---

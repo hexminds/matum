@@ -1,10 +1,10 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.19
+version: 0.20
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -109,7 +109,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 
 - **单进程、单线程、同步**：编译器没有线程、没有异步 IO、没有后台任务。
 - **子进程**：平台层派生汇编器与链接器：Windows `ml64`/`link`，Linux `tatum`/`tatum-link`；Linux 自举另由脚本调用 CMake/GCC。
-- **测试并发**：测试套件按"每个套件一个独立工作目录 `tests/_test_tmp/<suite>-<pid>/`"隔离，可并行运行（`tests/scripts/test_runner.ps1`）。
+- **测试并发**：测试套件按"每个套件一个独立工作目录 `tests/_test_tmp/<suite>-<pid>/`"隔离，可并行运行（`tests/scripts/test_runner.py`）。
 - **确定性要求**：禁止引入依赖时间、随机数、目录遍历顺序、绝对路径的状态（I-05）。
 
 ## 6. 可替换点
@@ -123,13 +123,13 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 | OS 原语平台实现 | 旧 Win32 垫片（POSIX 目标由后端 trailer 发射同名符号） | 新增目标只需实现 `std.sys` 原语面与 `platform_sys_file()` 选择（ADR-0055） | ADR-0055（已 Accepted），S1（上）已落地（TC-0211），按切片 S1–S4 实施 |
 | 模块加载策略 | 合并 AST + 重命名 | 改为独立目标文件属 L3（涉及 ABI，ADR-0016 未解禁） | ADR（L3） |
 | 代码组织模型（目标态） | 文件级模块 + 库搜索路径 | ADR-0016 四层模型：Package 解析插入点、Namespace 名称解析、三层可见性，均会改前端与双前端契约 | ADR-0016（已 Accepted）+ 每层切片 ADR；T-16 |
-| 测试编排 | PowerShell 套件 | 换 runner 需重写全部 `test.ps1` | ADR（L2） |
+| 测试编排 | Python 3 套件（`tests/<suite>/test.py`） | 换 runner 需重写全部 `test.py` | ADR（L2） |
 
 ## 7. 部署与产物
 
 - **产物形态**：单个 `matumc.exe`（Release 约 400KB Debug 量级），无安装器、无注册表项、无服务。
 - **安装方式**：把 `matumc.exe` 与 `src/lib/` 放在同一相对布局下即可；库搜索路径可用 `MATUM_LIB_PATH` 覆盖（`06-low-level-design.md` §7）。
-- **发布门禁**：`plan/roadmap.md` 的 Gate 通过；`.\test.ps1` 全绿；根 `bootstrap.ps1` 固定点一致。
+- **发布门禁**：`plan/roadmap.md` 的 Gate 通过；`python tools/test.py` 全绿；`python tools/bootstrap.py --mode l2` 固定点一致。
 - **回滚**：旧版可执行文件保留即可，无数据迁移；仓库层面用 `git revert`（`process/change-control.md` §6）。
 
 ## 8. 与详细设计的关系

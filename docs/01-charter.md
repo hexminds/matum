@@ -1,10 +1,10 @@
 ---
 title: Matum 项目宪章
 doc_id: CHARTER
-version: 0.10
+version: 0.11
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -33,7 +33,7 @@ Matum 是**自举的系统编程语言及其编译器**。它用 C11 写一个�
 
 ### 3.1 当前范围内
 
-词法、语法、模块与命名空间、类型系统（定宽整数 / 浮点 / 指针 / 数组 / struct / class / enum）、三地址码降级、x86-64 汇编发射（Windows MASM/COFF64；Linux C11 前端使用 Tatum 原生语法与 ELF64/SysV AMD64；**macOS x86_64 hosted 目标已立项，ADR-0054，2026-12-27 接受，实施中：Tatum `macho64` + Darwin 运行时，当前尚未可用**）、**16 位 8086 实模式 ROM 目标**（ADR-0014，2026-11-18 接受，探针中：经外部 NASM `-f bin` 产 flat 镜像，无链接步骤）、平台汇编链接封装、预置标准库（stdio / memory / buffer / fileio / jsonc）、自举与固定点验证、PowerShell 测试套件与报告。
+词法、语法、模块与命名空间、类型系统（定宽整数 / 浮点 / 指针 / 数组 / struct / class / enum）、三地址码降级、x86-64 汇编发射（Windows MASM/COFF64；Linux C11 前端使用 Tatum 原生语法与 ELF64/SysV AMD64；**macOS x86_64 hosted 目标已立项，ADR-0054，2026-12-27 接受，实施中：Tatum `macho64` + Darwin 运行时，当前尚未可用**）、**16 位 8086 实模式 ROM 目标**（ADR-0014，2026-11-18 接受，探针中：经外部 NASM `-f bin` 产 flat 镜像，无链接步骤）、平台汇编链接封装、预置标准库（stdio / memory / buffer / fileio / jsonc）、自举与固定点验证、Python 测试套件与报告。
 
 ### 3.2 明确不做（Non-goals）
 
@@ -69,7 +69,7 @@ ADR-0016（2026-12-10 Accepted，L3）确立四层代码组织模型为正式目
 | P-03 | 自举诚实 | C 前端与自举前端的能力差异必须逐项写明（`05-high-level-design.md` §3），不得用"已支持"一词掩盖差异 |
 | P-04 | 文档即事实 | 文档只描述已实现能力；未实现项必须显式标注为未实现，不得以目标设计口吻混写 |
 | P-05 | 诊断可定位 | 每条编译错误至少给出文件、行号与可执行的原因描述，不接受裸错误码 |
-| P-06 | 不引入不必要依赖 | 编译器本体只用 C11 + 平台 API；测试与门禁只用 PowerShell 与 Python 标准库 |
+| P-06 | 不引入不必要依赖 | 编译器本体只用 C11 + 平台 API；测试与门禁只用 Python 3 标准库 |
 
 ## 5. 架构不变量（Invariants）
 
@@ -81,8 +81,8 @@ ADR-0016（2026-12-10 Accepted，L3）确立四层代码组织模型为正式目
 | I-02 | `src/ir/` 与平台无关：不得出现 MASM/GAS 文本、寄存器名、段名或 ABI 常量 | 静态扫描 `src/ir/` 中的方言关键字 |
 | I-03 | 语义解析只发生一次：类型推断、重载选择、字段偏移只在 `irgen` 完成；发射阶段不得二次推断 | 代码审查 + `--ir` 输出比对 |
 | I-04 | 目标代码必须经外部汇编器与链接器生成；编译器不自行写目标文件 | 代码审查（`platform/platform.h` 是唯一出口） |
-| I-05 | 输出确定性：自举 stage1 与 stage2 的汇编 SHA256 一致 | 根 `bootstrap.ps1`（`Get-FileHash` 比对 `stage1.asm` 与 `stage2.asm`） |
-| I-06 | 每个语言特性必须有测试用例；`compile_error` 用例必须断言诊断文案片段，不接受"只看退出码" | 各套件 `test.ps1` + 追踪矩阵 |
+| I-05 | 输出确定性：自举 stage1 与 stage2 的汇编 SHA256 一致 | `python tools/bootstrap.py`（比对相邻阶段汇编 SHA256） |
+| I-06 | 每个语言特性必须有测试用例；`compile_error` 用例必须断言诊断文案片段，不接受"只看退出码" | 各套件 `tests/<suite>/test.py` + 追踪矩阵 |
 | I-07 | 文档与实现一致：文档不得把未实现能力写成既有能力 | `check_docs.py` + 变更控制 |
 | I-08 | 受控文档每次实质修改 `version` 恰好 +0.1，且升版与提交绑定 | `tools/doc_version.py` / pre-commit |
 | I-09 | 生成物（`tests/test_reports/*`、`docs/site/*`、`docs/**/*.html` 历史副本）不是事实源 | 索引登记 + 评审 |
@@ -117,8 +117,8 @@ ADR-0016（2026-12-10 Accepted，L3）确立四层代码组织模型为正式目
 
 | 指标 | 目标 | 测量 |
 | --- | --- | --- |
-| 自举固定点 | stage1 与 stage2 汇编 SHA256 一致，每次改动后复验 | 根 `bootstrap.ps1` |
-| 测试全绿 | 全部套件 0 失败；失败即为不可交付 | `.\test.ps1` |
+| 自举固定点 | stage1 与 stage2 汇编 SHA256 一致，每次改动后复验 | `python tools/bootstrap.py` |
+| 测试全绿 | 全部套件 0 失败；失败即为不可交付 | `python tools/test.py` |
 | 语言行为一致性 | C 前端与自举前端的差异项全部登记，无"隐形差异" | `05-high-level-design.md` §3 对照表 |
 | 文档门禁 | `python tools/check_docs.py` 0 error；无未登记文档 | pre-commit |
 | 版本锁 | 无"改动未升版"或"一次升两级" | `tools/doc_version.py` |

@@ -1,10 +1,10 @@
 ---
 title: Matum 文档版本与提交锁规范
 doc_id: DOC-VERSION
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -64,7 +64,7 @@ python tools/doc_version.py --bump docs/03-requirements.md docs/07-traceability.
 # 2. 修改正文；新增文档手工写 version: 0.1
 
 # 3. 校验（文档一致性 + 版本跃迁 + 站点）
-.\verify.ps1 -DocsOnly
+python tools/verify.py --docs-only
 
 # 4. 提交（pre-commit 自动再跑一遍）
 git add -A

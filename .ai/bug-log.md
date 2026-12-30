@@ -1801,9 +1801,9 @@
 
 ### BUG-121 多份受控文档仍残留已移除的 `build.ps1` / `test.ps1` / `verify.ps1` 与旧工具链描述
 
-- **status**: Open
+- **status**: Fixed（2026-12-30，L0 文档校准：对齐 18 份受控文档现行入口至纯 Python 3 `tools/*.py` 与 `tests/<suite>/test.py`，并逐一 `doc_version.py --bump` +0.1；历史排障与里程碑记录保留历史注记）
 - **severity**: Low（文档一致性漂移，不影响编译/测试）
 - **discovered**: 2026-12-30（用户审阅 `docs/04-tech-selection.md` 后全仓核查）
 - **location**: `docs/01-charter.md`、`docs/02-glossary.md`、`docs/03-requirements.md`、`docs/05-high-level-design.md`、`docs/06-low-level-design.md`、`docs/07-traceability.md`、`docs/09-operations.md`、`docs/plan/roadmap.md`、`docs/process/*.md`、`docs/reference/bootstrap-guide.md`
 - **evidence**: 仓库已于 `TC-0182` 全量迁为纯 Python 3 入口并移除全部 `.ps1`（`Get-ChildItem -Filter "*.ps1" -Recurse -Depth 2` 为 0 个），但上述受控文档仍把 `.\build.ps1` / `.\test.ps1` / `.\verify.ps1` / `test.ps1` 写成现行入口。`docs/04-tech-selection.md` 已在本次校准（升版 `0.13`）。
-- **suggestion**: 另开 L0/L1 文档校准卡，批量对齐为 `python tools/build.py` / `python tools/test.py` / `python tools/verify.py` / `tests/<suite>/test.py` 并同步升版。
+- **resolution**: 批量将上述 18 份受控文档中的现行入口与测试说明对齐为 `python tools/build.py` / `python tools/test.py` / `python tools/verify.py` / `python tools/bootstrap.py` / `tests/<suite>/test.py`（`build/debug|release/matumc[.exe]`），历史记录（如 `09-operations.md` §4/§4.1 与 `roadmap.md` G1 历史达成说明）显式标注历史属性，未触碰历史日志 `development-log.md` 与已接受 ADR。

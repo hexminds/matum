@@ -1,10 +1,10 @@
 ---
 title: Matum 术语表
 doc_id: GLOSSARY
-version: 0.10
+version: 0.11
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -84,8 +84,8 @@ source_of_truth: true
 
 | 术语 | 定义 | 禁止用法 |
 | --- | --- | --- |
-| 套件 | suite：`tests/<category>/` 下的一个测试目录，含 `test.ps1`、用例源码与 `meta.json` | 测试组、测试集 |
-| 用例 | case：`test.ps1` 中 `$TestCases` 的一个条目，有 `Name`/`File`/`Type` | 测试项、test（口语可） |
+| 套件 | suite：`tests/<category>/` 下的一个测试目录，含 `test.py`、用例源码与 `meta.json` | 测试组、测试集 |
+| 用例 | case：`test.py` 中声明的一个测试条目，有 `name`/`file`/`type` | 测试项、test（口语可） |
 | `run` 用例 | 编译并运行，断言 stdout 与退出码 | 正常用例 |
 | `run_input` 用例 | 编译并运行，向 stdin 喂入固定输入后断言 stdout | 交互用例 |
 | `compile_error` 用例 | 断言编译失败，且 stderr 含指定片段 | 负向用例（口语可，正式文档用 `compile_error` 用例） |

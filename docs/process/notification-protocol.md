@@ -1,10 +1,10 @@
 ---
 title: Matum 提示音协议
 doc_id: NOTIFY
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-30
 source_of_truth: true
 ---
 
@@ -16,7 +16,7 @@ source_of_truth: true
 
 | # | 时机 | 类型 |
 | --- | --- | --- |
-| N-1 | 任务卡完成且 `verify.ps1` 通过 | `done` |
+| N-1 | 任务卡完成且 `verify.py` 通过 | `done` |
 | N-2 | 需要用户确认/澄清/批准（任务卡、ADR、基线、Gate） | `attention` |
 | N-3 | 因阻塞、缺权限、发现文档冲突而停止实现 | `attention` |
 | N-4 | Gate 通过或一票否决 | `done` / `fail` |

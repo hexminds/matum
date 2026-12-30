@@ -1,10 +1,10 @@
 ---
 title: Matum 变更控制与漂移防护
 doc_id: CHANGE-CONTROL
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-30
 source_of_truth: false
 ---
 
@@ -98,13 +98,13 @@ source_of_truth: false
 7. 追踪矩阵
 8. 计划 / 风险 / status
 9. 详细设计（design/、implementation/）
-10. 红（用例）→ 绿（实现）→ verify.ps1
+10. 红（用例）→ 绿（实现）→ python tools/verify.py
 11. 会话交接记录
 12. git commit（pre-commit 再跑门禁）
 13. 提示音
 ```
 
-L1 可裁剪为：任务卡 → `--bump` → 代码/用例 → 受影响文档 → `verify.ps1` → 交接 → 提交 → 提示音。**步骤 0/1/12 不可裁剪。**
+L1 可裁剪为：任务卡 → `--bump` → 代码/用例 → 受影响文档 → `verify.py` → 交接 → 提交 → 提示音。**步骤 0/1/12 不可裁剪。**
 
 ## 6. 废弃与回滚
 

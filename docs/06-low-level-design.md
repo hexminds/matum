@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.75
+version: 0.76
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -331,12 +331,12 @@ matumc [options] <input.mtm>
 
 | 项 | 约定 |
 | --- | --- |
-| 用例声明 | 每个套件 `tests/<suite>/test.ps1` 内 `$TestCases` 数组；`Name`/`File`/`Type` 必填 |
+| 用例声明 | 每个套件 `tests/<suite>/test.py` 内的用例清单；`name`/`file`/`type` 必填 |
 | 用例类型 | `run`、`run_input`、`compile_error`（见 `02-glossary.md` §4）；`tests/rom8086` 另有 `rom` 形态——编译成镜像后在 Bochs 里跑，断言端口 `0xE9` 输出（§11） |
 | 期望值来源 | 手工推导的 `ExpectOutput` / `ExpectErrors`；不得用被测实现输出反向生成 |
 | 隔离 | 每个套件一个 `tests/_test_tmp/<suite>-<pid>/` 工作目录 |
 | 报告 | `tests/test_reports/results.json` + `report.html`（含 Token/AST/IR/SSA 快照） |
-| 固定点 | Windows 根 `bootstrap.ps1`：stage2 用 stage1 汇编产物链接后编译 `matumc.mtm`，比对 `stage1.asm` 与 `stage2.asm` 的 SHA256；Linux `bootstrap.sh`：验证 L1 汇编固定点及 L2 相邻阶段模块/静态 ELF64 固定点，默认 `tatum --syntax=tatum`，可显式选 `--asm-dialect=nasm` |
+| 固定点 | `python tools/bootstrap.py --mode l2`（L2 12 模块 `stage2 == stage3` SHA256 一致）与 `--mode all`（含 L1）；Linux 默认 `tatum --syntax=tatum`，可显式选 `--asm-dialect=nasm` |
 
 ## 10. 变更触发
 

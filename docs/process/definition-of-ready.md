@@ -1,10 +1,10 @@
 ---
 title: Matum 就绪定义（DoR）
 doc_id: DOR
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2026-12-30
 source_of_truth: false
 ---
 
@@ -35,7 +35,7 @@ DoR 通过 ≠ 允许改白名单外的文件。
 | 5 | 上下文矩阵已记录 | 列出实际读过的文档（≤ 6 份） | 任务卡"加载的上下文" |
 | 6 | 测试计划含行为红用例 | 用例名、期望失败形态、红阶段命令 | `tdd-policy.md` |
 | 7 | 固定点是否受影响 | 明确"是/否"；为"是"时必须计划跑 `bootstrap` | ADR-0004 |
-| 8 | 环境就绪 | `.\build.ps1 -SkipTest` 可成功；`python tools/check_docs.py` 可运行 | `09-operations.md` §1 |
+| 8 | 环境就绪 | `python tools/build.py` 可成功；`python tools/check_docs.py` 可运行 | `09-operations.md` §1 |
 | 9 | 人工确认已留痕 | 黄区以上事前确认；L3 须 funnyddq 批准 | 任务卡与交接记录 |
 
 ## 3. 按级别的裁剪
