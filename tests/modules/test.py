@@ -105,7 +105,11 @@ TEST_CASES = [{'ExpectOutput': '43\n8\n10\n2',
  {'ExpectErrors': "error: unexpected token 'module' at top level",
   'Name': 'modules/err_retired_module_kw',
   'File': 'tests/modules/err_retired_module_kw.mtm',
-  'Type': 'compile_error'}]
+  'Type': 'compile_error'},
+ {'ExpectOutput': '13\n19',
+  'Name': 'modules/test_cross_module_overload',
+  'File': 'tests/modules/test_cross_module_overload.mtm',
+  'Type': 'run'}]
 
 if __name__ == "__main__":
     comp = tr.resolve_compiler()

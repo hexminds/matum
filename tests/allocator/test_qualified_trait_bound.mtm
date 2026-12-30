@@ -1,0 +1,30 @@
+// tests/allocator/test_qualified_trait_bound.mtm — BUG-123 regression:
+// Generic constraint A: alloc::NonBlockingAllocator uses a namespace-qualified trait name.
+
+namespace app;
+
+import "alloc";
+
+unsafe function on_irq[A: alloc::NonBlockingAllocator](a: A): usize {
+    let r: Result(pointer(byte), core::AllocError) = alloc_raw(a, 8, 8);
+    return match r {
+        Ok(_) => 1,
+        Err(_) => 0
+    };
+}
+
+function main(): i32 {
+    let buf: byte[32];
+    let st: ArenaState;
+    let a: Arena;
+    unsafe {
+        st.base = address(buf[0]);
+        st.cap = 32;
+        st.cursor = 0;
+        st.freed_blocks = 0;
+        st.freed_bytes = 0;
+        a.state = address(st);
+        println(on_irq(a));
+    }
+    return 0;
+}

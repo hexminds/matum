@@ -103,7 +103,11 @@ TEST_CASES = [{'ExpectOutput': '11\n22',
  {'ExpectErrors': 'linear',
   'Name': 'allocator/err_linear_arena_leak',
   'File': 'tests/allocator/err_linear_arena_leak.mtm',
-  'Type': 'compile_error'}]
+  'Type': 'compile_error'},
+ {'ExpectOutput': '1',
+  'Name': 'allocator/test_qualified_trait_bound',
+  'File': 'tests/allocator/test_qualified_trait_bound.mtm',
+  'Type': 'run'}]
 
 if __name__ == "__main__":
     tr.emit_suite_result(tr.invoke_test_cases(TEST_CASES, category='Allocator trait v1 slice 1+2+3'))

@@ -2750,14 +2750,27 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
                         func_type_bounds = (char **)calloc(PARSER_MAX_TYPE_PARAMS, sizeof(char *));
                     }
                     func_type_params[func_type_param_count] = strdup(tp->literal);
-                    /* ADR-0035: 可选 `: TraitName` 约束 */
+                    /* ADR-0035 / BUG-123: 可选 `: TraitName` 或 `: ns::TraitName` 约束 */
                     if (current(p)->type == TOK_COLON) {
                         advance(p);
                         Token *bound = expect(p, TOK_IDENT, "trait bound name");
-                        if (bound && bound->type == TOK_IDENT)
-                            func_type_bounds[func_type_param_count] = strdup(bound->literal);
-                        else
+                        if (bound && bound->type == TOK_IDENT) {
+                            char *bname = strdup(bound->literal);
+                            while (current(p)->type == TOK_SCOPE) {
+                                advance(p);
+                                Token *seg = expect(p, TOK_IDENT, "trait bound name after '::'");
+                                if (!seg || seg->type != TOK_IDENT) {
+                                    p->had_error = 1;
+                                    break;
+                                }
+                                char *qualified = join_qualified_name(bname, seg->literal);
+                                free(bname);
+                                bname = qualified;
+                            }
+                            func_type_bounds[func_type_param_count] = bname;
+                        } else {
                             p->had_error = 1;
+                        }
                     }
                     func_type_param_count++;
                     parser_push_type_param(p, tp->literal);

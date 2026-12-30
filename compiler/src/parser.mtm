@@ -1671,10 +1671,14 @@ unsafe function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
                 if (first_tp_tok < 0) { first_tp_tok = tp; }
                 let _ = tp_push(dereference(p.tl.offs + tp), dereference(p.tl.lens + tp));
                 tp_argc = tp_argc + 1;
-                /* ADR-0035：`A: TraitName` 约束标注；约束校验在单态化时做。 */
+                /* ADR-0035 / BUG-123：`A: TraitName` 或 `A: ns::TraitName` 约束标注；约束校验在单态化时做。 */
                 if (cur_kind(p) == tokens::TK_COLON()) {
                     let _ = advance(p);
                     let _ = expect_kind(p, tokens::TK_IDENT(), "expected trait name after ':'");
+                    while (cur_kind(p) == tokens::TK_SCOPE()) {
+                        let _ = advance(p);
+                        let _ = expect_kind(p, tokens::TK_IDENT(), "expected trait name after '::'");
+                    }
                 }
             }
             if (cur_kind(p) != tokens::TK_COMMA()) { break; }

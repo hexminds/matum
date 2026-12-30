@@ -1,0 +1,17 @@
+namespace ovlib;
+
+export struct BoxA {
+    v: i64;
+}
+
+export struct BoxB {
+    w: i64;
+}
+
+export function pick(a: BoxA, add: usize): i64 {
+    return a.v + cast(i64, add);
+}
+
+export function pick(b: BoxB, add: usize): i64 {
+    return b.w * 2 + cast(i64, add);
+}

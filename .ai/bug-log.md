@@ -1784,8 +1784,8 @@
 
 | 状态 | 编号 |
 | --- | --- |
-| `Open` | BUG-122、BUG-123 |
-| `Fixed` | BUG-120、BUG-119、BUG-118、BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Open` | （无） |
+| `Fixed` | BUG-123、BUG-122、BUG-120、BUG-119、BUG-118、BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
 
@@ -1814,9 +1814,9 @@
 - **位置**：`compiler/src/codegen_x64.mtm:15709-15756`
 - **现象**：当 `src/lib/alloc.mtm` 新增同名重载 `alloc_raw(a: LinearArena, ...)` 时，L2 在 `alloc` 单元将两者均修饰为 `alloc_raw__ov...`，但在消费单元 `tests/allocator/test_alloc_layer_vec.mtm` 中 `dereference(cg.fn_nodes + fi) = -1` 且 `cg.fn_is_overloaded = 0`，发出裸调用 `alloc_raw`，导致 `tatum-link: error[LK005]: undefined symbol 'alloc_raw'`。
 - **判定**：代码缺陷（双前端能力差异，I-05）。
-- **状态**：`Open`（本次 `TC-0270` 临时规避：`LinearArena` 仅提供 `linear_arena_*` 原语，不在 `alloc.mtm` 新增重载版 `alloc_raw`/`free_raw`）
+- **状态**：`Fixed`（2026-12-30，`TC-0271`：`StructReg` 新增 `m_ov_off`/`m_ov_len` 以 `|` 分隔记录参数标签；导入时按同 `m_sidx` 同名检测 `fn_is_overloaded`；`ab_fn_name` 与 `EXTERN` 发射走 `__ov_<tags>`；`resolve_extern_sr_call` 支持跨单元多候选签名匹配。回归：`modules/test_cross_module_overload`，`python tools/verify.py --bootstrap` 全绿：C11 `1024/1024`、L2 固定点 `CFD5554B…`、L2 `797/797`）
 - **建议修法**：在 L2 的 `StructReg` 导入函数元数据中同步 `is_overloaded` 与修饰名（或参数类型签名）。
-- **关联**：`TC-0270`、`ADR-0062`
+- **关联**：`TC-0270`、`TC-0271`、`ADR-0062`
 
 ### BUG-123 泛型约束 `A: Trait` 语法暂不支持命名空间限定名 `A: ns::Trait`
 
@@ -1824,6 +1824,6 @@
 - **位置**：`src/parser.c` / `compiler/src/parser.mtm`（泛型类型参数约束解析）
 - **现象**：`unsafe function on_irq[A: alloc::NonBlockingAllocator](a: A)` 报错 `expected ], got '::' (SCOPE)`。
 - **判定**：代码缺陷/语法缺口（跨模块命名空间内 `trait` 不能以限定名直接用于下游泛型约束）。
-- **状态**：`Open`（本次 `TC-0270` 在 `src/lib/alloc.mtm` 内提供 `alloc_raw_nonblocking[A: NonBlockingAllocator]` 供下游调用）
+- **状态**：`Fixed`（2026-12-30，`TC-0271`：双前端约束解析支持 `ident ('::' ident)*`，C11 经 `join_qualified_name` + `resolve_type_symbol` 解析，L2 `mono_tp_name_tok`/`mono_tp_bound_tok` 跳过 `::` 段并取最末段 trait token。回归：`allocator/test_qualified_trait_bound`）
 - **建议修法**：允许泛型约束位置解析 `ident ('::' ident)*` 并在 `module.c` / L2 命名空间解析中重写。
-- **关联**：`TC-0270`、`ADR-0062`
+- **关联**：`TC-0270`、`TC-0271`、`ADR-0062`

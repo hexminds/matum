@@ -1,0 +1,16 @@
+// tests/modules/test_cross_module_overload.mtm — BUG-122 regression:
+// Cross-module overloaded free functions keep their __ov parameter signature mangling in L2.
+
+namespace main;
+
+import "ov_lib.mtm";
+
+function main(): i32 {
+    let a: BoxA;
+    a.v = 10;
+    let b: BoxB;
+    b.w = 7;
+    println(pick(a, 3));
+    println(pick(b, 5));
+    return 0;
+}

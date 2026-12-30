@@ -1453,8 +1453,10 @@ static void rename_top_level_declarations(ModuleList *modules, int index) {
             for (int b = 0; stmt->func_type_bounds && b < stmt->func_type_param_count; b++) {
                 if (!stmt->func_type_bounds[b])
                     continue;
-                ModuleSymbol *bsym = module_find_symbol(module, stmt->func_type_bounds[b], 1, -1);
-                if (bsym)
+                ModuleSymbol *bsym = NULL;
+                int br = resolve_type_symbol(modules, index, stmt->func_type_bounds[b], stmt->line,
+                                             &bsym);
+                if (br == 1 && bsym)
                     replace_name(&stmt->func_type_bounds[b], bsym->canonical);
             }
             break;

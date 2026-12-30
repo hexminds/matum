@@ -432,6 +432,8 @@ public struct StructReg {
     m_ret_ptr_depth: pointer(i32);
     m_ret_type: pointer(i32);
     m_ret_elem_size: pointer(i32);
+    m_ov_off: pointer(i32);
+    m_ov_len: pointer(i32);
     m_count: i32;
     m_cap: i32;
     /* TC-0208 / BUG-091：跨单元 extern 声明签名（返回类型），按名字查询。 */
@@ -520,6 +522,8 @@ public unsafe function struct_reg_init(sr: pointer(StructReg)): void {
     sr.m_ret_ptr_depth = cast(pointer(i32), malloc(2048 * 4));
     sr.m_ret_type = cast(pointer(i32), malloc(2048 * 4));
     sr.m_ret_elem_size = cast(pointer(i32), malloc(2048 * 4));
+    sr.m_ov_off = cast(pointer(i32), malloc(2048 * 4));
+    sr.m_ov_len = cast(pointer(i32), malloc(2048 * 4));
     sr.m_count = 0;
     sr.m_cap = 2048;
     sr.ed_offs = cast(pointer(i32), malloc(512 * 4));
@@ -609,6 +613,8 @@ public unsafe function struct_reg_free(sr: pointer(StructReg)): void {
     if (sr.m_ret_ptr_depth != null) { free(cast(pointer(byte), sr.m_ret_ptr_depth)); }
     if (sr.m_ret_type != null) { free(cast(pointer(byte), sr.m_ret_type)); }
     if (sr.m_ret_elem_size != null) { free(cast(pointer(byte), sr.m_ret_elem_size)); }
+    if (sr.m_ov_off != null) { free(cast(pointer(byte), sr.m_ov_off)); }
+    if (sr.m_ov_len != null) { free(cast(pointer(byte), sr.m_ov_len)); }
     if (sr.ed_offs != null) { free(cast(pointer(byte), sr.ed_offs)); }
     if (sr.ed_lens != null) { free(cast(pointer(byte), sr.ed_lens)); }
     if (sr.ed_ret_type != null) { free(cast(pointer(byte), sr.ed_ret_type)); }
@@ -973,6 +979,12 @@ unsafe function sr_ensure_m_cap(sr: pointer(StructReg), extra: i32): i32 {
     let p13: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_ret_elem_size), cast(usize, nb)));
     if (p13 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
     sr.m_ret_elem_size = p13;
+    let p14: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_ov_off), cast(usize, nb)));
+    if (p14 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_ov_off = p14;
+    let p15: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.m_ov_len), cast(usize, nb)));
+    if (p15 == null) { diag::diag_error(0, 0, "out of memory growing struct method table"); return -1; }
+    sr.m_ov_len = p15;
     sr.m_cap = nc;
     return 0;
 }
@@ -2065,6 +2077,8 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                         dereference(sr.m_ret_ptr_depth + mi) = mp.ptr_depth;
                         dereference(sr.m_ret_type + mi) = node_type_tag(address(cg), mp);
                         dereference(sr.m_ret_elem_size + mi) = node_base_elem_size(address(cg), mp);
+                        dereference(sr.m_ov_off + mi) = -1;
+                        dereference(sr.m_ov_len + mi) = 0;
                         sr.m_count = mi + 1;
                     }
                     mc = mp.next;
@@ -2136,6 +2150,28 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                 dereference(sr.m_ret_ptr_depth + mi) = cp.ptr_depth;
                 dereference(sr.m_ret_type + mi) = node_type_tag(address(cg), cp);
                 dereference(sr.m_ret_elem_size + mi) = node_base_elem_size(address(cg), cp);
+                /* BUG-122: 保存参数签名（以 '|' 分隔，发射时转为 '_'），供跨单元
+                 * 重载函数匹配与 __ov 修饰名发射使用。 */
+                let ov_ab: AsmBuf;
+                asm_buf_init(address(ov_ab));
+                let ov_p: i32 = cp.child_head;
+                while (ov_p >= 0) {
+                    let ov_pp: pointer(ast::AstNode) = ast::ast_get(pool, ov_p);
+                    if (ov_pp == null) { break; }
+                    ab_ch(address(ov_ab), 124);
+                    let ov_pt: i32 = node_type_tag(address(cg), ov_pp);
+                    let ov_ps: i32 = node_struct_idx(address(cg), ov_pp);
+                    ab_ty_tag(address(cg), address(ov_ab), ov_pt, ov_ps, ov_pp.ptr_depth, ov_pp.elem_tok);
+                    ov_p = ov_pp.next;
+                }
+                if (ov_ab.len > 0) {
+                    dereference(sr.m_ov_off + mi) = sr_intern(sr, ov_ab.data, 0, ov_ab.len);
+                    dereference(sr.m_ov_len + mi) = ov_ab.len;
+                } else {
+                    dereference(sr.m_ov_off + mi) = -1;
+                    dereference(sr.m_ov_len + mi) = 0;
+                }
+                asm_buf_free(address(ov_ab));
                 sr.m_count = mi + 1;
             }
         } elseif (cp.kind == ast::AST_VAR_DECL()) {
@@ -4665,6 +4701,18 @@ unsafe function ab_fn_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), fi: i32)
             ab_str(ab, "mtm_fn_");
         }
         ab_span(ab, cg.sr.names, dereference(cg.sr.m_offs + mi), dereference(cg.sr.m_lens + mi));
+        if (dereference(cg.fn_is_overloaded + fi) != 0 && dereference(cg.sr.m_ov_len + mi) > 0) {
+            ab_str(ab, "__ov");
+            let ovi: i32 = 0;
+            let ov_off: i32 = dereference(cg.sr.m_ov_off + mi);
+            let ov_len: i32 = dereference(cg.sr.m_ov_len + mi);
+            while (ovi < ov_len) {
+                let ov_c: byte = dereference(cg.sr.names + ov_off + ovi);
+                if (ov_c == 124) { ab_ch(ab, 95); }
+                else { ab_ch(ab, ov_c); }
+                ovi = ovi + 1;
+            }
+        }
         return;
     }
     if (dereference(cg.fn_exp_len + fi) > 0) {
@@ -5276,7 +5324,67 @@ unsafe function resolve_method_lit(cg: pointer(CodegenCtx), sidx: i32, name: Str
  * the StructReg-derived external function table (index >= fn_local_count,
  * fn_owner_sidx < 0, fn_nodes < 0). One hit returns that entry so the call site
  * reuses the local sret / return-type paths; zero or several hits return -1. */
-unsafe function resolve_extern_sr_func(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+/* BUG-122: 判断 '|' 分隔的单个类型标签是否为整数标签（i8..i128 / u8..u128）。 */
+unsafe function ov_tag_is_int(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (len < 2 || len > 4) { return 0; }
+    let c0: byte = dereference(buf + off);
+    if (c0 != 105 && c0 != 117) { return 0; }
+    let k: i32 = 1;
+    while (k < len) {
+        let ck: byte = dereference(buf + off + k);
+        if (ck < 48 || ck > 57) { return 0; }
+        k = k + 1;
+    }
+    return 1;
+}
+
+/* BUG-122: 比对跨单元候选函数的参数签名（cand）与调用实参签名（call），
+ * 均以 '|' 分隔。返回匹配罚分（0=精确，>0=仅整数宽度差异，-1=不匹配）。 */
+unsafe function ov_sig_score(cand_buf: pointer(byte), cand_off: i32, cand_len: i32,
+                             call_buf: pointer(byte), call_off: i32, call_len: i32): i32 {
+    let pi: i32 = 0;
+    let qi: i32 = 0;
+    let score: i32 = 0;
+    while (pi < cand_len && qi < call_len) {
+        if (dereference(cand_buf + cand_off + pi) != 124 ||
+            dereference(call_buf + call_off + qi) != 124) {
+            return -1;
+        }
+        pi = pi + 1;
+        qi = qi + 1;
+        let ps: i32 = pi;
+        while (pi < cand_len && dereference(cand_buf + cand_off + pi) != 124) { pi = pi + 1; }
+        let qs: i32 = qi;
+        while (qi < call_len && dereference(call_buf + call_off + qi) != 124) { qi = qi + 1; }
+        let plen: i32 = pi - ps;
+        let qlen: i32 = qi - qs;
+        let same: i32 = 0;
+        if (plen == qlen) {
+            same = 1;
+            let k: i32 = 0;
+            while (k < plen) {
+                if (dereference(cand_buf + cand_off + ps + k) != dereference(call_buf + call_off + qs + k)) {
+                    same = 0;
+                    break;
+                }
+                k = k + 1;
+            }
+        }
+        if (same == 0) {
+            if (ov_tag_is_int(cand_buf, cand_off + ps, plen) != 0 &&
+                ov_tag_is_int(call_buf, call_off + qs, qlen) != 0) {
+                score = score + 1;
+            } else {
+                return -1;
+            }
+        }
+    }
+    if (pi != cand_len || qi != call_len) { return -1; }
+    return score;
+}
+
+unsafe function resolve_extern_sr_call(cg: pointer(CodegenCtx), off: i32, len: i32,
+                                       call_np: pointer(ast::AstNode)): i32 {
     if (cg.sr == null) { return -1; }
     let hit: i32 = -1;
     let hits: i32 = 0;
@@ -5290,7 +5398,53 @@ unsafe function resolve_extern_sr_func(cg: pointer(CodegenCtx), off: i32, len: i
         i = i + 1;
     }
     if (hits == 1) { return hit; }
+    if (hits <= 1 || call_np == null) { return -1; }
+    let call_ab: AsmBuf;
+    asm_buf_init(address(call_ab));
+    let acur: i32 = call_np.child_head;
+    while (acur >= 0) {
+        let anp: pointer(ast::AstNode) = ast::ast_get(cg.pool, acur);
+        if (anp == null) { break; }
+        let asidx: i32 = -1;
+        let aty: i32 = expr_type_tag(cg, acur, address(asidx));
+        let apd: i32 = expr_ptr_depth(cg, acur);
+        ab_ch(address(call_ab), 124);
+        ab_ty_tag(cg, address(call_ab), aty, asidx, apd, -1);
+        acur = anp.next;
+    }
+    let best_fi: i32 = -1;
+    let best_score: i32 = 2147483647;
+    let best_matches: i32 = 0;
+    i = cg.fn_local_count;
+    while (i < cg.fn_count) {
+        if (dereference(cg.fn_owner_sidx + i) < 0 &&
+            fn_name_eq(cg, i, off, len) != 0) {
+            let fo: i32 = dereference(cg.fn_offs + i);
+            if (fo < 0) {
+                let mi: i32 = -1 - fo;
+                let sc: i32 = ov_sig_score(cg.sr.names, dereference(cg.sr.m_ov_off + mi),
+                                           dereference(cg.sr.m_ov_len + mi),
+                                           call_ab.data, 0, call_ab.len);
+                if (sc >= 0) {
+                    if (sc < best_score) {
+                        best_fi = i;
+                        best_score = sc;
+                        best_matches = 1;
+                    } elseif (sc == best_score) {
+                        best_matches = best_matches + 1;
+                    }
+                }
+            }
+        }
+        i = i + 1;
+    }
+    asm_buf_free(address(call_ab));
+    if (best_matches == 1) { return best_fi; }
     return -1;
+}
+
+unsafe function resolve_extern_sr_func(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
+    return resolve_extern_sr_call(cg, off, len, null);
 }
 
 unsafe function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_err: i32): i32 {
@@ -5363,7 +5517,7 @@ unsafe function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_e
             ei = ei + 1;
         }
         if (exp_hits == 1) { return exp_hit; }
-        return resolve_extern_sr_func(cg, cname_off, cname_len);
+        return resolve_extern_sr_call(cg, cname_off, cname_len, call_np);
     }
     if (overload_count == 1) {
         if (emit_err != 0) {
@@ -7746,7 +7900,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                         }
                         add_extern_unique_mod(cg, cname_off, cname_len, cal_mod);
                     }
-                } elseif (resolved_fi >= cg.fn_local_count && dereference(cg.fn_owner_sidx + resolved_fi) < 0) {
+                } elseif (resolved_fi >= cg.fn_local_count && dereference(cg.fn_owner_sidx + resolved_fi) < 0 && dereference(cg.fn_is_overloaded + resolved_fi) == 0) {
                     let em_e: i32 = dereference(cg.fn_ext_mod + resolved_fi);
                     add_extern_unique_mod(cg, cname_off, cname_len, em_e);
                 } else {
@@ -11971,7 +12125,7 @@ unsafe function mono_infer_expr_tok(cg: pointer(CodegenCtx), pool: pointer(ast::
     return -1;
 }
 
-/* ADR-0035: 定位第 k 个类型参数名 token（类型参数表可带 `: Trait` 约束）。 */
+/* ADR-0035: 定位第 k 个类型参数名 token（类型参数表可带 `: Trait` 或 `: ns::Trait` 约束）。 */
 unsafe function mono_tp_name_tok(cg: pointer(CodegenCtx), first: i32, k: i32): i32 {
     let cur: i32 = first;
     let idx: i32 = 0;
@@ -11980,6 +12134,9 @@ unsafe function mono_tp_name_tok(cg: pointer(CodegenCtx), first: i32, k: i32): i
         let nxt: i32 = cur + 1;
         if (nxt < cg.tl.count && tok_kind(cg, nxt) == tokens::TK_COLON()) {
             nxt = nxt + 2;
+            while (nxt + 1 < cg.tl.count && tok_kind(cg, nxt) == tokens::TK_SCOPE()) {
+                nxt = nxt + 2;
+            }
         }
         if (nxt < cg.tl.count && tok_kind(cg, nxt) == tokens::TK_COMMA()) {
             cur = nxt + 1;
@@ -11991,7 +12148,7 @@ unsafe function mono_tp_name_tok(cg: pointer(CodegenCtx), first: i32, k: i32): i
     return -1;
 }
 
-/* ADR-0035: 第 k 个类型参数若带 `: Trait` 约束，返回 trait 名 token；否则 -1。 */
+/* ADR-0035: 第 k 个类型参数若带 `: Trait` 或 `: ns::Trait` 约束，返回最末段 trait 名 token；否则 -1。 */
 unsafe function mono_tp_bound_tok(cg: pointer(CodegenCtx), first: i32, k: i32): i32 {
     let cur: i32 = first;
     let idx: i32 = 0;
@@ -12001,6 +12158,10 @@ unsafe function mono_tp_bound_tok(cg: pointer(CodegenCtx), first: i32, k: i32): 
         if (nxt < cg.tl.count && tok_kind(cg, nxt) == tokens::TK_COLON()) {
             bound = nxt + 1;
             nxt = nxt + 2;
+            while (nxt + 1 < cg.tl.count && tok_kind(cg, nxt) == tokens::TK_SCOPE()) {
+                bound = nxt + 1;
+                nxt = nxt + 2;
+            }
         }
         if (idx == k) { return bound; }
         if (nxt < cg.tl.count && tok_kind(cg, nxt) == tokens::TK_COMMA()) {
@@ -15711,7 +15872,19 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
             dereference(cg.fn_ret_type + fi) = dereference(use_sr.m_ret_type + mi_imp);
             dereference(cg.fn_ret_ptr_depth + fi) = dereference(use_sr.m_ret_ptr_depth + mi_imp);
             dereference(cg.fn_ret_elem_size + fi) = dereference(use_sr.m_ret_elem_size + mi_imp);
-            dereference(cg.fn_is_overloaded + fi) = 0;
+            let imp_ov: i32 = 0;
+            if (m_si < 0 && dereference(use_sr.m_ov_len + mi_imp) > 0) {
+                let mj: i32 = 0;
+                while (mj < use_sr.m_count) {
+                    if (mj != mi_imp && dereference(use_sr.m_sidx + mj) == m_si &&
+                        sr_eq(use_sr, m_off, m_len, use_sr.names, dereference(use_sr.m_offs + mj), dereference(use_sr.m_lens + mj))) {
+                        imp_ov = 1;
+                        break;
+                    }
+                    mj = mj + 1;
+                }
+            }
+            dereference(cg.fn_is_overloaded + fi) = imp_ov;
             /* collect 会把本单元自由函数也收进 m_*；别名条目若就是本单元已登记的
              * 处理器定义（同模块、同名）则不重复计数，否则单文件路径会误报 duplicate。 */
             let imp_ph: i32 = dereference(use_sr.m_panic_handler + mi_imp);
