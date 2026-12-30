@@ -1,7 +1,7 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.11
+version: 0.12
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -158,14 +158,58 @@ Rust 最终选择了「仿射类型 + 隐式 Drop（方案 A）」，既未采�
 
 | 底层场景 | 规划契约 | 设计理由 |
 | --- | --- | --- |
-| **未初始化内存**（磁盘扇区缓冲、DMA 环、大栈数组） | 普通变量编译期强制先赋值后使用（Definite Initialization）；延迟初始化提供 `MaybeUninit(T)`（写入安全，读出/转为 `T` 需 `unsafe`） | 兼顾零强制清零的性能与杜绝误读栈垃圾的安全 |
+| **未初始化内存**（磁盘扇区缓冲、DMA 环、大栈数组） | 普通变量编译期强制先赋值后使用（Definite Initialization）；延迟初始化提供 `MaybeUninit(T)`（写入安全，读出/转为 `T` 需 `unsafe`）；`address(uninit)` 采纳**策略 A**：安全区报错，`unsafe` 内放行（详见 §7.6.1 / [ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md)） | 兼顾零强制清零的性能、杜绝安全区栈垃圾 UB 与兼容 C/UEFI 出参写法 |
 | **MMIO / DMA 共享内存** | **严禁**对 MMIO/DMA 地址创建 `ref(T)` / `mut ref(T)`；必须通过 `pointer(T)` + `volatile_read`/`volatile_write`（ADR-0024）在 `unsafe` 内访问 | 硬件随时可能异步改写内存，违背 `ref` 的独占/不可变前提；隔离硬件易变性以保护普通 `ref` 的激进优化空间 |
 | **并发原子内存序** | 在 ADR-0025 现有 `seq_cst` 基础上，规划扩展至标准五档：`Relaxed` / `Acquire` / `Release` / `AcqRel` / `SeqCst` | x86-64 TSO 下 `Acquire`/`Release` 几乎零额外硬件指令开销（仅约束编译器重排），避免全员 `seq_cst` 带来不必要性能损耗 |
 | **数组 / 切片越界检查** | 安全区 `s[i]` 默认边界检查，结合 SSA 范围分析消除循环冗余检查；提供 `unsafe { s.get_unchecked(i) }` 作为极热路径零开销逃生舱 | 默认安全 + 内核热路径可控逃生 |
 
+#### 7.6.1 `address(uninit)` 收紧策略与示例（M4a 选型定案，2026-12-30）
+
+M1（[ADR-0058](./adr/0058-definite-init-and-errdefer.md)）在 `MaybeUninit(T)` 落地前留了过渡宽松规则：只要代码里写了 `address(x)`，编译器就**盲信**出参函数一定会把 `x` 写满，直接将其状态置为 `Init`。这在安全区存在两类真实 UB 漏检：
+
+- **例 1：根本未写入，却骗过编译器读出栈垃圾**
+  ```matum
+  function bad(): i32 {
+      let x: i32;
+      let p: pointer(i32) = address(x);  // M1 盲信：x 现在已初始化
+      return x;                          // 实际读取未初始化栈垃圾
+  }
+  ```
+- **例 2：出参只写部分字段，或中途失败提前返回**
+  ```matum
+  struct Info { a: i32; b: i32; }
+  function partial(): Info {
+      let info: Info;
+      fill_only_a(address(info));        // 只写了 info.a 或出错提前返回
+      return info;                       // info.b 是栈垃圾，M1 仍放行
+  }
+  ```
+
+把未初始化变量的地址交出去后，编译器无法证明它是否被写满，“保证写满”的责任从编译器转移给了程序员——这正好属于 `unsafe` 的边界。两种收紧方案对比：
+
+| 方案 | 安全区 `address(uninit)` | `unsafe` 内 `address(uninit)` | 代价与适用性 |
+| --- | --- | --- | --- |
+| **策略 A（采纳，[ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md)）** | **报错**，要求改用 `MaybeUninit(T)` | **放行**（程序员承诺由 FFI/出参初始化） | 堵住安全区漏洞，同时保持 UEFI/C ABI 出参简洁，存量迁移成本更低 |
+| **策略 B（未采纳）** | **报错** | **也报错**，一律 `MaybeUninit(T)` + `as_mut_ptr()` | 规则零特例，但 FFI/UEFI 出参更啰嗦、存量迁移面更大 |
+
+**策略 A 用法示意**：
+
+```matum
+// 安全区：显式使用 MaybeUninit
+let info: MaybeUninit(Info) = MaybeUninit::uninit();
+info.write(Info { a: 1, b: 2 });
+let ready: Info = unsafe { info.assume_init() };
+
+// FFI / UEFI 出参：契约显式放进 unsafe
+let handle: usize;
+unsafe {
+    efi_get_handle(address(handle));   // 程序员承诺成功时会写入 handle
+}
+```
+
 ### 7.7 内存分配模型定案（A1 + 四层金字塔 + Arena-1/2 + N1）
 
-1. **彻底显式分配器（A1）**：语言核心与 `core`/`alloc` 不存在隐式全局堆；历史 `new`/`delete` 逐步降级/淘汰。凡触发动态分配的函数须在签名显式接收 `alloc: mut ref(A)`；全链路分配与扩容默认可失败，返回 `Result(T, AllocError)`；泛型包装 `alloc_one(T)`/`alloc_slice(T, n)` 编译期从 `TypeTable`（ADR-0057）提取 `sizeof(T)` 与 `alignof(T)`（含 `#[align(4096)]`），实现零运行时计算开销与 Sized Free 对齐安全。
+1. **彻底显式分配器（A1）**：语言核心与 `core`/`alloc` 不存在隐式全局堆；历史 `new`/`delete` 在 **M4b 直接报错拒绝**（2026-12-30 定案，不再仅发 deprecation 警告）。凡触发动态分配的函数须在签名显式接收 `alloc: mut ref(A)`；全链路分配与扩容默认可失败，返回 `Result(T, AllocError)`；泛型包装 `alloc_one(T)`/`alloc_slice(T, n)` 编译期从 `TypeTable`（ADR-0057）提取 `sizeof(T)` 与 `alignof(T)`（含 `#[align(4096)]`），实现零运行时计算开销与 Sized Free 对齐安全。
 2. **四层分配金字塔**：
    - **L0 零分配**：栈、静态区、`FixedVec(T, N)`、`MaybeUninit(T)`（引导与中断路径首选）。
    - **L1 区域分配（`Arena`）**：O(1) 递增分配、整块回收，采用两种互补形态：
@@ -182,7 +226,11 @@ Rust 最终选择了「仿射类型 + 隐式 Drop（方案 A）」，既未采�
 1. **切片 M1（前置基建）**：`Definite Initialization`（先赋值后使用静态检查）+ `errdefer` 语句（补齐与 `defer` 的对称性）。
 2. **切片 M2（销毁机制 C1）**：`linear` 类型标记、传染性规则、移动后失效（use-after-move）、分支汇合消费一致性、`defer`/`errdefer` 线性消费联动、以及 `linear_into_raw`/`linear_from_raw`。
 3. **切片 M3（访问与借用 B1 + XOR + V1 + R1 + 全局隔离）**：局部可变独占检查（含结构体非重叠字段拆分）、禁止自定义结构体/全局存 `ref(T)`、内置非逃逸 `Slice(T)`/`Str` 视图、返回借用隐式绑定、以及裸可变全局 `unsafe` 隔离。
-4. **切片 M4（分配体系与底层硬件衔接）**：`NonBlockingAllocator` 静态约束、Arena-1/2 标准库参考实现、淘汰/降级 `new`/`delete` 路线、`MaybeUninit(T)`、五档原子内存序、切片边界检查 + `get_unchecked`、以及向 Block-Argument SSA（ADR-0029）传递 `noalias` 标记。
+4. **切片 M4（分配体系与底层硬件/SSA 衔接，按 `M4a → M4b → M4c → M4d` 推进）**：
+   - **M4a**（[ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md)，`Accepted`，待开卡实施）：`core::MaybeUninit(T)`、安全区 `address(uninit)` 禁令（策略 A：`unsafe` 内放行）与聚合部分初始化收紧；
+   - **M4b**（待开 ADR）：`NonBlockingAllocator` 静态约束、`Arena-1/2` 标准库升级、历史 `new`/`delete` 直接报错；
+   - **M4c**（待开 ADR）：五档原子内存序（`Relaxed`/`Acquire`/`Release`/`AcqRel`/`SeqCst`）+ 切片边界检查与 `unsafe { get_unchecked }`；
+   - **M4d**（待开 ADR）：向 Block-Argument SSA（[ADR-0029](./adr/0029-block-argument-ssa-ir.md)）传递 `noalias` 标记并落地冗余加载与基础边界检查消除。
 
 ## 8. IR 形态选型评估记录（工程实践与性能第一视角）
 
