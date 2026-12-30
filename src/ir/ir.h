@@ -88,6 +88,7 @@ typedef enum {
     IR_ATOMIC_EXCHANGE,  /* dst = 旧值；*a = b（原子交换） */
     IR_ATOMIC_CMPXCHG,   /* dst = (*a == b) ? (*a = c, 1) : 0；type 为元素类型 */
     IR_FENCE,            /* 全内存屏障（seq_cst） */
+    IR_BOUNDS_CHECK,     /* 边界检查（ADR-0064 M4d-2）：unsigned(a) >= unsigned(b) 则 panic+trap */
     /* 控制流 */
     IR_LABEL, /* label */
     IR_JMP,   /* goto label */

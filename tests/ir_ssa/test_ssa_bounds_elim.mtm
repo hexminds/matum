@@ -1,0 +1,58 @@
+// ADR-0064 M4d-2 / TC-0277：SSA IR_BOUNDS_CHECK 与三规则保守消除验证。
+
+// 规则 3（规范递增计数循环）：0 <= i < 8，循环内 bounds_check 应被消除。
+function sum_arr(): i32 {
+    let a: i32[8];
+    let s: i32 = 0;
+    let i: i32 = 0;
+    while (i < 8) {
+        a[i] = i + 1;
+        s = s + a[i];
+        i = i + 1;
+    }
+    return s;
+}
+
+// 规则 2（同块支配去重）：两次相同 a[idx]，只保留第一次 bounds_check。
+function sum_pair(idx: i32): i32 {
+    let a: i32[8];
+    a[0] = 10;
+    a[3] = 20;
+    let x: i32 = a[idx];
+    let y: i32 = a[idx];
+    return x + y;
+}
+
+// 规则 1（常量传播后证明）：idx 经常量传播变成 2 < 8，bounds_check 应被消除。
+function const_prop_read(): i32 {
+    let a: i32[8];
+    a[2] = 7;
+    let k: i32 = 1;
+    let idx: i32 = k + 1;
+    return a[idx];
+}
+
+// 反例（无法证明的外部索引）：必须保留 bounds_check，越界运行期 panic。
+function read_at(idx: i32): i32 {
+    let a: i32[8];
+    a[7] = 9;
+    return a[idx];
+}
+
+// 协同 M4d-1：mut ref(i32) 形参在 --ssa-stats 中应报 noalias_values=1。
+function accum_twice(dst: mut ref(i32), src: ref(i32)): i32 {
+    dereference(dst) = dereference(dst) + dereference(src);
+    dereference(dst) = dereference(dst) + dereference(src);
+    return dereference(dst);
+}
+
+function main(): i32 {
+    let total: i32 = sum_arr();
+    let pair: i32 = sum_pair(3);
+    let cp: i32 = const_prop_read();
+    let rd: i32 = read_at(7);
+    let acc: i32 = 1;
+    let src: i32 = 2;
+    let r: i32 = accum_twice(borrow_mut(acc), borrow(src));
+    return total + pair + cp + rd + r;
+}

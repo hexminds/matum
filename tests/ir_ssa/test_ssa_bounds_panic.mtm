@@ -1,0 +1,10 @@
+// ADR-0064 M4d-2 / TC-0277：--ssa-codegen 下保留的 IR_BOUNDS_CHECK 越界必 panic（退出码 101）。
+function read_at(idx: i32): i32 {
+    let a: i32[4];
+    a[0] = 1;
+    return a[idx];
+}
+
+function main(): i32 {
+    return read_at(9);
+}

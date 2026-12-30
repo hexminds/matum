@@ -203,11 +203,16 @@ int ssa_validate_program(const SsaProgram *p, const char *src_path);
 IrProgram *ssa_lower_to_ir(const SsaProgram *p);
 IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta);
 
-/* 基础优化遍（ADR-0029 / NP-11 S2 / TC-0243）：
+/* 基础优化遍（ADR-0029 / NP-11 S2 / TC-0243；ADR-0064 M4d-2 / TC-0277）：
  * 确定性固定点执行：整数常量传播与折叠、分支折叠（br const -> jump）、
- * 不可达基本块清理、级联死代码消除（保护副作用与 volatile/atomic）。
+ * 不可达基本块清理、保守边界检查消除（IR_BOUNDS_CHECK）、
+ * 级联死代码消除（保护副作用、volatile/atomic 与未消除的 IR_BOUNDS_CHECK）。
  * 平台无关（I-02），返回本轮改写/消除总数。 */
 int ssa_optimize_program(SsaProgram *p);
+
+/* 统计单函数的 noalias 值数量与 IR_BOUNDS_CHECK 指令数量（ADR-0064 M4d-2）。 */
+int ssa_func_count_noalias(const SsaFunc *f);
+int ssa_func_count_bounds_checks(const SsaFunc *f);
 
 /* ---- 平台无关活跃区间与线性扫描寄存器分配（ADR-0029 / NP-11 S3a / TC-0245） ---- */
 typedef struct {

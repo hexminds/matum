@@ -72,6 +72,8 @@ typedef struct {
     int save_gp_count;
     int save_xmm_count;
     int demoted_count;
+    int noalias_values;
+    int bounds_checks;
 } X64SsaFuncStat;
 
 void x64_ssa_emit_prologue_saves(CodeBuf *cb, const X64SsaRegAllocMap *map);

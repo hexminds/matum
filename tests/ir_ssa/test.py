@@ -167,6 +167,20 @@ TEST_CASES = [{'ExpectSsa': ['@main', 'block', 'br', 'jump', 'ret'],
   'SsaFlag': '--ssa-opt',
   'Name': 'ir_ssa/test_ssa_noalias',
   'File': 'tests/ir_ssa/test_ssa_noalias.mtm',
+  'Type': 'ssa_expect'},
+ {'ExpectSsa': ['func @sum_arr ',
+                'bounds_checks_before=2 bounds_checks_after=0 bounds_checks_removed=2',
+                'func @sum_pair ',
+                'bounds_checks_before=2 bounds_checks_after=1 bounds_checks_removed=1',
+                'func @const_prop_read ',
+                'bounds_checks_before=1 bounds_checks_after=0 bounds_checks_removed=1',
+                'func @read_at ',
+                'bounds_checks_before=1 bounds_checks_after=1 bounds_checks_removed=0',
+                'func @accum_twice ',
+                'noalias_values=1 bounds_checks_before=0 bounds_checks_after=0 bounds_checks_removed=0'],
+  'SsaFlag': '--ssa-stats',
+  'Name': 'ir_ssa/test_ssa_bounds_elim_stats',
+  'File': 'tests/ir_ssa/test_ssa_bounds_elim.mtm',
   'Type': 'ssa_expect'}]
 
 if __name__ == "__main__":
@@ -216,6 +230,10 @@ if __name__ == "__main__":
          "tests/asm/inline_asm.mtm", 0, "1234\n1235\n"),
         ("ir_ssa/test_ssa_codegen_sys_time",
          "tests/std_sys/sys_time.mtm", 0, "1\n1\n0\n1\n1\n0\n5\n5\n"),
+        ("ir_ssa/test_ssa_bounds_elim_e2e",
+         "tests/ir_ssa/test_ssa_bounds_elim.mtm", 97, None),
+        ("ir_ssa/test_ssa_bounds_panic_e2e",
+         "tests/ir_ssa/test_ssa_bounds_panic.mtm", 101, None),
     ]:
         e2e_src = ROOT / e2e_rel
         e2e_ok = False

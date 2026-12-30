@@ -300,6 +300,8 @@ static const char *ir_op_name(IrOp op) {
         return "atomic_compare_exchange";
     case IR_FENCE:
         return "fence";
+    case IR_BOUNDS_CHECK:
+        return "bounds_check";
     case IR_LABEL:
         return "label";
     case IR_JMP:

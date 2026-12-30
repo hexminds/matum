@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 276 张：Confirmed 18、Done 232、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
+> 收录 277 张：Confirmed 18、Done 233、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（232）
+### Done（233）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -265,6 +265,7 @@
 | TC-0274 | ADR-0063 M4c-1：五档原子内存序（必填显式 Ordering::* 伪命名空间 + IR_ORD_* + x64 TSO 映射） | L3 | 2026-12-30T11:06:00+08:00 | [TC-0274-m4c1-atomic-orderings.md](TC-0274-m4c1-atomic-orderings.md) |
 | TC-0275 | ADR-0063 M4c-2：数组/切片默认边界检查、编译期常量越界报错与 unsafe { get_unchecked(...) } | L3 | 2026-12-30T11:48:00+08:00 | [TC-0275-m4c2-bounds-check-and-get-unchecked.md](TC-0275-m4c2-bounds-check-and-get-unchecked.md) |
 | TC-0276 | ADR-0064 M4d-1：SSA noalias 元数据（IRF_NOALIAS + [noalias] 打印）与屏障保护验证 | L3 | 2026-12-30T12:41:00+08:00 | [TC-0276-m4d1-ssa-noalias-and-barriers.md](TC-0276-m4d1-ssa-noalias-and-barriers.md) |
+| TC-0277 | ADR-0064 M4d-2：IR_BOUNDS_CHECK + 三规则保守消除 + --ssa-stats 4 项统计 | L3 | 2026-12-30T13:05:18+08:00 | [TC-0277-m4d2-ssa-bounds-check-elim.md](TC-0277-m4d2-ssa-bounds-check-elim.md) |
 
 ### Completed（2）
 

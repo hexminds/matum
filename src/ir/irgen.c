@@ -4044,7 +4044,10 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
 
 /* ---- ADR-0063 M4c-2：数组/切片默认边界检查与 unsafe get_unchecked ---- */
 
-static void emit_bounds_panic(GenCtx *cx, ASTNode *node) {
+static void emit_bounds_panic(GenCtx *cx, ASTNode *node, int mark_incomplete) {
+    int saved_ssa_on = cx->ssa_on;
+    if (!mark_incomplete)
+        cx->ssa_on = 0; /* SSA 侧已发射 IR_BOUNDS_CHECK，避免把 panic 分支直接发入主块 */
     if (g_panic_handler_decl) {
         ASTNode msg_lit;
         memset(&msg_lit, 0, sizeof(msg_lit));
@@ -4055,6 +4058,7 @@ static void emit_bounds_panic(GenCtx *cx, ASTNode *node) {
         args[0] = &msg_lit;
         lower_call(cx, g_panic_handler_decl, NULL, ir_none(), args, 1, 0, ir_none());
     } else if (g_freestanding) {
+        cx->ssa_on = saved_ssa_on;
         irgen_error_at(node, "freestanding target requires a #[panic_handler] function");
         return;
     } else {
@@ -4077,11 +4081,19 @@ static void emit_bounds_panic(GenCtx *cx, ASTNode *node) {
     trap->intrinsic = IRI_TRAP;
     trap->line = node ? node->line : 0;
     trap->type = TYPE_VOID;
-    if (cx->ssa_on && cx->ssa_func)
+    cx->ssa_on = saved_ssa_on;
+    if (mark_incomplete && cx->ssa_on && cx->ssa_func)
         cx->ssa_func->incomplete = 1;
 }
 
-static void emit_runtime_bounds_check(GenCtx *cx, ASTNode *node, IrOperand idx, IrOperand len_op) {
+static void emit_runtime_bounds_check(GenCtx *cx, ASTNode *node, IrOperand idx, IrOperand len_op,
+                                      SsaValue ssa_idx, SsaValue ssa_len) {
+    int ssa_emitted = 0;
+    if (cx->ssa_on && cx->ssa_cur && ssa_value_valid(ssa_idx) && ssa_value_valid(ssa_len)) {
+        ssa_block_add_instr(cx->ssa_cur, IR_BOUNDS_CHECK, "bounds_check", TYPE_VOID, ssa_invalid(),
+                            0, ssa_idx, ssa_len, 1, 0, 0);
+        ssa_emitted = 1;
+    }
     IrOperand idx_u = emit_conv(cx, idx, TYPE_U64, IRC_CAST);
     IrOperand cmp = ir_new_temp(cx->fn, TYPE_BOOL);
     IrInstr *bi = ir_emit(cx->fn, IR_BINOP);
@@ -4095,14 +4107,14 @@ static void emit_runtime_bounds_check(GenCtx *cx, ASTNode *node, IrOperand idx, 
     IrInstr *jz = ir_emit(cx->fn, IR_JZ);
     jz->a = cmp;
     jz->label = ok_label;
-    emit_bounds_panic(cx, node);
+    emit_bounds_panic(cx, node, !ssa_emitted);
     IrInstr *lbl = ir_emit(cx->fn, IR_LABEL);
     lbl->label = ok_label;
 }
 
 /* 返回 1 表示编译期已拦截错误（调用方可提前返回），否则返回 0。 */
 static int check_array_bounds(GenCtx *cx, ASTNode *node, ASTNode *idx_expr, IrOperand idx,
-                              long long arr_len) {
+                              SsaValue ssa_idx, long long arr_len) {
     if (arr_len <= 0)
         return 0;
     long long cv = 0;
@@ -4113,7 +4125,9 @@ static int check_array_bounds(GenCtx *cx, ASTNode *node, ASTNode *idx_expr, IrOp
         }
         return 0; /* 合法编译期常量：零运行期开销 */
     }
-    emit_runtime_bounds_check(cx, node, idx, ir_imm(arr_len, TYPE_U64));
+    SsaValue ssa_len =
+        cx->ssa_on ? ssa_value_imm(g_ssa_prog, TYPE_U64, arr_len, NULL) : ssa_invalid();
+    emit_runtime_bounds_check(cx, node, idx, ir_imm(arr_len, TYPE_U64), ssa_idx, ssa_len);
     return 0;
 }
 
@@ -4237,7 +4251,7 @@ static IrOperand lower_method_call_expr(GenCtx *cx, ASTNode *node) {
                                                           (is_get || is_set) ? &len_op : NULL);
             IrOperand idx = lower_expr(cx, node->args[0]);
             if (is_get || is_set)
-                emit_runtime_bounds_check(cx, node, idx, len_op);
+                emit_runtime_bounds_check(cx, node, idx, len_op, ssa_invalid(), ssa_invalid());
             IrOperand idx_u = emit_conv(cx, idx, TYPE_U64, IRC_CAST);
             IrOperand elem_ptr = ir_new_temp(cx->fn, type_make_pointer(TYPE_U8));
             IrInstr *pa = ir_emit(cx->fn, IR_PTR_ADD);
@@ -4419,7 +4433,7 @@ static IrOperand lower_array_access(GenCtx *cx, ASTNode *node) {
     long long arr_len =
         arr_v ? (long long)arr_v->array_size : find_global_array_size(node->array_access_name);
     if (arr_len > 0) {
-        if (check_array_bounds(cx, node, node->array_access_index, idx, arr_len))
+        if (check_array_bounds(cx, node, node->array_access_index, idx, ssa_idx, arr_len))
             return ir_none();
     }
     IrOperand place = array_place_operand(cx, node->array_access_name, node);
@@ -5606,7 +5620,7 @@ static void lower_array_assign(GenCtx *cx, ASTNode *node) {
     long long arr_len =
         arr_v ? (long long)arr_v->array_size : find_global_array_size(node->array_assign_name);
     if (arr_len > 0) {
-        if (check_array_bounds(cx, node, node->array_index, idx, arr_len))
+        if (check_array_bounds(cx, node, node->array_index, idx, ssa_idx, arr_len))
             return;
     }
     VarType elem_t = arr_v ? arr_v->type : find_global_array_type(node->array_assign_name);

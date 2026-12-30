@@ -246,7 +246,14 @@ void ssa_term_return(SsaBlock *blk, SsaValue value, int has_value) {
     blk->term.has_ret_value = has_value;
 }
 
-static void ssa_print_value(const SsaValue *v) { printf("%s", v->name ? v->name : "?"); }
+static void ssa_print_value(const SsaValue *v) {
+    if (v->name)
+        printf("%s", v->name);
+    else if (v->kind == IRV_IMM)
+        printf("%lld", v->imm);
+    else
+        printf("?");
+}
 
 static void ssa_print_value_list(const SsaValue *args, int count) {
     for (int i = 0; i < count; i++) {
@@ -327,6 +334,11 @@ void ssa_print_program(const SsaProgram *p) {
                     }
                     printf("atomic_compare_exchange ");
                     ssa_print_value_list(ins->args, ins->arg_count);
+                } else if (ins->op == IR_BOUNDS_CHECK) {
+                    printf("bounds_check ");
+                    ssa_print_value(&ins->lhs);
+                    printf(", ");
+                    ssa_print_value(&ins->rhs);
                 } else {
                     const char *suffix = "";
                     if (ins->flags & IRF_VOLATILE)
@@ -761,6 +773,79 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
 
             for (int ii = 0; ii < blk->instr_count; ii++) {
                 const SsaInstr *si = &blk->instrs[ii];
+                if (si->op == IR_BOUNDS_CHECK) {
+                    IrOperand idx_op = ssa_val_to_ir(si->lhs);
+                    IrOperand idx_u = ir_new_temp(irf, TYPE_U64);
+                    IrInstr *cv = ir_emit(irf, IR_CAST);
+                    cv->dst = idx_u;
+                    cv->a = idx_op;
+                    cv->type = TYPE_U64;
+                    cv->flags = IRC_CAST;
+                    IrOperand cmp = ir_new_temp(irf, TYPE_BOOL);
+                    IrInstr *bc_cmp = ir_emit(irf, IR_BINOP);
+                    bc_cmp->dst = cmp;
+                    bc_cmp->text = safe_strdup(">=");
+                    bc_cmp->a = idx_u;
+                    bc_cmp->b = ssa_val_to_ir(si->rhs);
+                    bc_cmp->type = TYPE_U64;
+                    bc_cmp->flags = IRF_WIDE | IRF_UNSIGNED;
+                    int ok_lbl = next_global_label++;
+                    IrInstr *jz = ir_emit(irf, IR_JZ);
+                    jz->a = cmp;
+                    jz->label = ok_lbl;
+                    /* 展开 panic 分支：优先复用 #[panic_handler]，否则 IRI_PANIC_DEFAULT */
+                    const IrFunc *panic_mf = NULL;
+                    if (meta) {
+                        for (int mfi = 0; mfi < meta->func_count; mfi++) {
+                            if (meta->funcs[mfi].is_panic_handler) {
+                                panic_mf = &meta->funcs[mfi];
+                                break;
+                            }
+                        }
+                    }
+                    int sidx = ir_add_string(ir, "index out of bounds");
+                    IrOperand msg;
+                    memset(&msg, 0, sizeof(msg));
+                    msg.kind = IRV_STR;
+                    msg.type = TYPE_STRING;
+                    msg.lit_index = sidx;
+                    if (panic_mf && panic_mf->name) {
+                        IrInstr *pc = ir_emit(irf, IR_CALL);
+                        pc->sym_name = safe_strdup(panic_mf->name);
+                        pc->text = safe_strdup(panic_mf->name);
+                        pc->sym_overload_index = panic_mf->sym_overload_index;
+                        pc->sym_overloaded = panic_mf->sym_overloaded;
+                        pc->sym_is_user = panic_mf->sym_is_user;
+                        pc->sym_plain_extern = panic_mf->sym_plain_extern;
+                        pc->sym_export_name =
+                            panic_mf->export_name ? safe_strdup(panic_mf->export_name) : NULL;
+                        pc->call_abi = panic_mf->call_abi;
+                        pc->type = TYPE_VOID;
+                        pc->args = (IrCallArg *)calloc(1, sizeof(IrCallArg));
+                        pc->arg_count = 1;
+                        pc->args[0].op = msg;
+                        pc->args[0].pass_type = TYPE_STRING;
+                        pc->args[0].mode = IR_ARG_GP;
+                    } else {
+                        IrInstr *pn = ir_emit(irf, IR_INTRINSIC);
+                        pn->intrinsic = IRI_PANIC_DEFAULT;
+                        pn->type = TYPE_VOID;
+                        pn->line = si->line;
+                        pn->args = (IrCallArg *)calloc(1, sizeof(IrCallArg));
+                        pn->arg_count = 1;
+                        pn->args[0].op = msg;
+                        pn->args[0].pass_type = TYPE_STRING;
+                        pn->args[0].mode = IR_ARG_GP;
+                    }
+                    IrInstr *tr = ir_emit(irf, IR_INTRINSIC);
+                    tr->intrinsic = IRI_TRAP;
+                    tr->type = TYPE_VOID;
+                    tr->line = si->line;
+                    char ok_name[64];
+                    snprintf(ok_name, sizeof(ok_name), ".ssa_bc_ok_%d", ok_lbl);
+                    ssa_lower_emit_label(irf, ok_lbl, ok_name);
+                    continue;
+                }
                 IrInstr *in = ir_emit(irf, si->op);
                 in->text = si->text ? safe_strdup(si->text) : NULL;
                 in->type = si->type;
@@ -1162,6 +1247,7 @@ static int ssa_instr_has_side_effect(const SsaInstr *ins) {
     case IR_ATOMIC_EXCHANGE:
     case IR_ATOMIC_CMPXCHG:
     case IR_FENCE:
+    case IR_BOUNDS_CHECK:
     case IR_ASM:
     case IR_LOCAL_DECL:
         return 1;
@@ -1743,6 +1829,7 @@ static int ssa_is_inlinable_leaf(const SsaFunc *caller, const SsaFunc *callee,
         case IR_CALL:
         case IR_LOCAL_DECL:
         case IR_FENCE:
+        case IR_BOUNDS_CHECK:
         case IR_ASM:
         case IR_LOAD_ARR:
         case IR_STORE_ARR:
@@ -1880,6 +1967,280 @@ static int ssa_inline_func_calls(SsaProgram *p, SsaFunc *caller) {
     return inlined;
 }
 
+/* ---- ADR-0064 M4d-2 / TC-0277：保守边界检查消除与可观测统计 ---- */
+
+static int ssa_val_same_key(const SsaValue *a, const SsaValue *b) {
+    if (a->kind == IRV_IMM && b->kind == IRV_IMM)
+        return a->imm == b->imm && a->imm_hi == b->imm_hi;
+    return a->kind == b->kind && a->id >= 0 && a->id == b->id;
+}
+
+/* 在单函数内追踪 IR_MOVE / 整数 IR_CAST 别名，返回根 SsaValue id（带步数上限防环）。 */
+static int ssa_resolve_int_root_id(const SsaFunc *f, SsaValue v) {
+    int cur_id = v.id;
+    for (int depth = 0; depth < 16 && cur_id >= 0; depth++) {
+        int stepped = 0;
+        for (int bi = 0; bi < f->block_count && !stepped; bi++) {
+            const SsaBlock *blk = &f->blocks[bi];
+            for (int ii = 0; ii < blk->instr_count; ii++) {
+                const SsaInstr *ins = &blk->instrs[ii];
+                if (!ins->has_result || ins->result.id != cur_id)
+                    continue;
+                if ((ins->op == IR_MOVE || ins->op == IR_CAST) &&
+                    !(ins->flags & (IRF_FLOAT | IRF_WIDE128)) && ins->lhs.id >= 0) {
+                    cur_id = ins->lhs.id;
+                    stepped = 1;
+                }
+                break;
+            }
+        }
+        if (!stepped)
+            break;
+    }
+    return cur_id;
+}
+
+static const SsaInstr *ssa_find_def_instr(const SsaFunc *f, int vid) {
+    if (vid < 0)
+        return NULL;
+    for (int bi = 0; bi < f->block_count; bi++) {
+        const SsaBlock *blk = &f->blocks[bi];
+        for (int ii = 0; ii < blk->instr_count; ii++) {
+            const SsaInstr *ins = &blk->instrs[ii];
+            if (ins->has_result && ins->result.id == vid)
+                return ins;
+        }
+    }
+    return NULL;
+}
+
+/* 规则 3（规范递增计数循环）：判断 body_blk 中的 IR_BOUNDS_CHECK(idx, len) 是否被
+ * 单回边计数循环守卫严格证明 0 <= idx < len。宁可漏消，绝不误消。 */
+static int ssa_bc_proven_by_counted_loop(const SsaFunc *f, int body_idx, const SsaInstr *bc) {
+    const SsaBlock *body = &f->blocks[body_idx];
+    int idx_root = ssa_resolve_int_root_id(f, bc->lhs);
+    if (idx_root < 0)
+        return 0;
+
+    /* 找一个 header 块：其 branch 的 then_block == body->id，且包含 param value_id == idx_root */
+    for (int hi = 0; hi < f->block_count; hi++) {
+        const SsaBlock *hdr = &f->blocks[hi];
+        if (hdr->term.kind != SSA_TERM_BRANCH || hdr->term.then_block != body->id)
+            continue;
+        int idx_hdr_id = idx_root;
+        for (int bk = 0; bk < body->param_count; bk++) {
+            if (body->params[bk].value_id == idx_root && bk < hdr->term.then_arg_count &&
+                hdr->term.then_args) {
+                idx_hdr_id = ssa_resolve_int_root_id(f, hdr->term.then_args[bk]);
+                break;
+            }
+        }
+        int param_idx = -1;
+        for (int pk = 0; pk < hdr->param_count; pk++) {
+            if (hdr->params[pk].value_id == idx_hdr_id) {
+                param_idx = pk;
+                break;
+            }
+        }
+        if (param_idx < 0)
+            continue;
+
+        /* 核对 header 条件：cond 追溯为 (< 或 <=) (i_hdr, bound_val) */
+        const SsaInstr *cond_ins = ssa_find_def_instr(f, hdr->term.cond.id);
+        while (cond_ins && (cond_ins->op == IR_TOBOOL || cond_ins->op == IR_MOVE))
+            cond_ins = ssa_find_def_instr(f, cond_ins->lhs.id);
+        if (!cond_ins || cond_ins->op != IR_BINOP || !cond_ins->text || !cond_ins->has_rhs)
+            continue;
+        if (cond_ins->flags & (IRF_FLOAT | IRF_WIDE128))
+            continue;
+        int is_lt = (strcmp(cond_ins->text, "<") == 0);
+        int is_le = (strcmp(cond_ins->text, "<=") == 0);
+        if (!is_lt && !is_le)
+            continue;
+        if (ssa_resolve_int_root_id(f, cond_ins->lhs) != idx_hdr_id)
+            continue;
+        SsaValue bound_v = cond_ins->rhs;
+
+        /* 核对上界关系：bound_v vs bc->rhs (len) */
+        int upper_ok = 0;
+        long long bound_imm = 0;
+        int has_bound_imm = (bound_v.kind == IRV_IMM);
+        if (has_bound_imm)
+            bound_imm = bound_v.imm;
+        if (is_lt) {
+            if (bound_v.kind == IRV_IMM && bc->rhs.kind == IRV_IMM && bound_v.imm >= 0 &&
+                bound_v.imm <= bc->rhs.imm)
+                upper_ok = 1;
+            else if (bound_v.kind != IRV_IMM && bc->rhs.kind != IRV_IMM &&
+                     ssa_resolve_int_root_id(f, bound_v) == ssa_resolve_int_root_id(f, bc->rhs))
+                upper_ok = 1;
+        } else if (is_le) {
+            if (bound_v.kind == IRV_IMM && bc->rhs.kind == IRV_IMM && bound_v.imm >= 0 &&
+                bound_v.imm < bc->rhs.imm)
+                upper_ok = 1;
+        }
+        if (!upper_ok)
+            continue;
+
+        /* 核对所有到达 header 的边：
+         * - 至少 1 个非回边（来自循环外），传非负常量初值 init >= 0；
+         * - 恰有 1 个来自 body 的回边，传 idx_root + step（step > 0 且无有符号溢出）。 */
+        int entry_edges = 0;
+        int back_edges = 0;
+        int edges_ok = 1;
+        for (int pi = 0; pi < f->block_count && edges_ok; pi++) {
+            const SsaBlock *pred = &f->blocks[pi];
+            const SsaTerminator *t = &pred->term;
+            const SsaValue *eargs[2] = {NULL, NULL};
+            int ecounts[2] = {0, 0};
+            int en = 0;
+            if (t->kind == SSA_TERM_JUMP && t->jump_block == hdr->id) {
+                eargs[en] = t->jump_args;
+                ecounts[en] = t->jump_arg_count;
+                en++;
+            } else if (t->kind == SSA_TERM_BRANCH) {
+                if (t->then_block == hdr->id) {
+                    eargs[en] = t->then_args;
+                    ecounts[en] = t->then_arg_count;
+                    en++;
+                }
+                if (t->else_block == hdr->id) {
+                    eargs[en] = t->else_args;
+                    ecounts[en] = t->else_arg_count;
+                    en++;
+                }
+            }
+            for (int e = 0; e < en; e++) {
+                if (param_idx >= ecounts[e] || !eargs[e]) {
+                    edges_ok = 0;
+                    break;
+                }
+                SsaValue arg = eargs[e][param_idx];
+                if (pred->id == body->id) {
+                    back_edges++;
+                    int arg_root = ssa_resolve_int_root_id(f, arg);
+                    const SsaInstr *step_ins = ssa_find_def_instr(f, arg_root);
+                    if (!step_ins || step_ins->op != IR_BINOP || !step_ins->text ||
+                        strcmp(step_ins->text, "+") != 0 || !step_ins->has_rhs ||
+                        (step_ins->flags & (IRF_FLOAT | IRF_WIDE128))) {
+                        edges_ok = 0;
+                        break;
+                    }
+                    SsaValue var_side = step_ins->lhs;
+                    SsaValue imm_side = step_ins->rhs;
+                    if (step_ins->lhs.kind == IRV_IMM && step_ins->rhs.kind != IRV_IMM) {
+                        var_side = step_ins->rhs;
+                        imm_side = step_ins->lhs;
+                    }
+                    int var_root = ssa_resolve_int_root_id(f, var_side);
+                    if ((var_root != idx_root && var_root != idx_hdr_id) ||
+                        imm_side.kind != IRV_IMM || imm_side.imm <= 0) {
+                        edges_ok = 0;
+                        break;
+                    }
+                    /* 防止 32 位有符号上溢：有常量上界时要求 bound + step <= INT32_MAX - 1 */
+                    if (has_bound_imm) {
+                        if (imm_side.imm > 0x7FFFFFFLL || bound_imm > 0x7FFFFFFELL - imm_side.imm) {
+                            edges_ok = 0;
+                            break;
+                        }
+                    } else if (imm_side.imm != 1) {
+                        edges_ok = 0;
+                        break;
+                    }
+                } else {
+                    entry_edges++;
+                    if (arg.kind != IRV_IMM || arg.imm < 0) {
+                        edges_ok = 0;
+                        break;
+                    }
+                    if (bc->rhs.kind == IRV_IMM && arg.imm >= bc->rhs.imm) {
+                        edges_ok = 0;
+                        break;
+                    }
+                }
+            }
+        }
+        if (edges_ok && entry_edges >= 1 && back_edges == 1)
+            return 1;
+    }
+    return 0;
+}
+
+static int ssa_elim_bounds_checks_func(SsaFunc *f) {
+    int removed = 0;
+    for (int bi = 0; bi < f->block_count; bi++) {
+        SsaBlock *blk = &f->blocks[bi];
+        int w = 0;
+        for (int ii = 0; ii < blk->instr_count; ii++) {
+            SsaInstr ins = blk->instrs[ii];
+            if (ins.op == IR_BOUNDS_CHECK) {
+                int elim = 0;
+                /* 规则 1：常量证明 0 <= unsigned(lhs) < unsigned(rhs) */
+                if (ins.lhs.kind == IRV_IMM && ins.rhs.kind == IRV_IMM) {
+                    unsigned long long uv_idx = (unsigned long long)ins.lhs.imm;
+                    unsigned long long uv_len = (unsigned long long)ins.rhs.imm;
+                    if (uv_idx < uv_len)
+                        elim = 1;
+                }
+                /* 规则 2：同块支配去重（先前已保留相同 (lhs, rhs) 的检查） */
+                if (!elim) {
+                    for (int prev = 0; prev < w; prev++) {
+                        if (blk->instrs[prev].op == IR_BOUNDS_CHECK &&
+                            ssa_val_same_key(&blk->instrs[prev].lhs, &ins.lhs) &&
+                            ssa_val_same_key(&blk->instrs[prev].rhs, &ins.rhs)) {
+                            elim = 1;
+                            break;
+                        }
+                    }
+                }
+                /* 规则 3：规范递增计数循环证明 */
+                if (!elim && ssa_bc_proven_by_counted_loop(f, bi, &ins))
+                    elim = 1;
+                if (elim) {
+                    removed++;
+                    continue;
+                }
+            }
+            blk->instrs[w++] = ins;
+        }
+        blk->instr_count = w;
+    }
+    return removed;
+}
+
+int ssa_func_count_noalias(const SsaFunc *f) {
+    if (!f)
+        return 0;
+    int count = 0;
+    for (int bi = 0; bi < f->block_count; bi++) {
+        const SsaBlock *blk = &f->blocks[bi];
+        for (int pk = 0; pk < blk->param_count; pk++) {
+            if (blk->params[pk].is_noalias)
+                count++;
+        }
+        for (int ii = 0; ii < blk->instr_count; ii++) {
+            if (blk->instrs[ii].has_result && blk->instrs[ii].result.is_noalias)
+                count++;
+        }
+    }
+    return count;
+}
+
+int ssa_func_count_bounds_checks(const SsaFunc *f) {
+    if (!f)
+        return 0;
+    int count = 0;
+    for (int bi = 0; bi < f->block_count; bi++) {
+        const SsaBlock *blk = &f->blocks[bi];
+        for (int ii = 0; ii < blk->instr_count; ii++) {
+            if (blk->instrs[ii].op == IR_BOUNDS_CHECK)
+                count++;
+        }
+    }
+    return count;
+}
+
 int ssa_optimize_program(SsaProgram *p) {
     if (!p)
         return 0;
@@ -1892,6 +2253,7 @@ int ssa_optimize_program(SsaProgram *p) {
                 continue;
             changed += ssa_inline_func_calls(p, f);
             changed += ssa_fold_constants_func(p, f);
+            changed += ssa_elim_bounds_checks_func(f);
             changed += ssa_remove_unreachable_blocks_func(f);
             changed += ssa_dce_func(p, f);
             changed += ssa_remove_dead_block_params_func(p, f);

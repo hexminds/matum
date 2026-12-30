@@ -441,6 +441,8 @@ X64SsaFuncStat *x64_ssa_collect_stats(const SsaProgram *p, const BackendAbi *abi
         for (int bi = 0; bi < f->block_count; bi++)
             total_instrs += f->blocks[bi].instr_count;
         st->instrs = total_instrs;
+        st->noalias_values = ssa_func_count_noalias(f);
+        st->bounds_checks = ssa_func_count_bounds_checks(f);
 
         SsaRegAllocPlan *plan = ssa_linear_scan_func(f, p->next_value_id, gp_budget, fp_budget);
         X64SsaRegAllocMap *map = x64_ssa_map_regalloc(plan, abi);
@@ -480,6 +482,7 @@ void x64_ssa_print_stats_diff(const X64SsaFuncStat *before, int before_count,
     int tot_s0 = 0, tot_s1 = 0;
     int tot_f0 = 0, tot_f1 = 0;
     int tot_save0 = 0, tot_save1 = 0;
+    int tot_noalias = 0, tot_bc0 = 0, tot_bc1 = 0;
 
     for (int i = 0; i < before_count; i++) {
         const X64SsaFuncStat *b = &before[i];
@@ -490,6 +493,10 @@ void x64_ssa_print_stats_diff(const X64SsaFuncStat *before, int before_count,
         int f1 = a ? a->spill_frame_bytes : 0;
         int save0 = b->save_gp_count + b->save_xmm_count;
         int save1 = a ? (a->save_gp_count + a->save_xmm_count) : 0;
+        int na = a ? a->noalias_values : b->noalias_values;
+        int bc0 = b->bounds_checks;
+        int bc1 = a ? a->bounds_checks : 0;
+        int bc_removed = bc0 - bc1;
 
         tot_b0 += b->blocks;
         tot_b1 += b1;
@@ -501,19 +508,27 @@ void x64_ssa_print_stats_diff(const X64SsaFuncStat *before, int before_count,
         tot_f1 += f1;
         tot_save0 += save0;
         tot_save1 += save1;
+        tot_noalias += na;
+        tot_bc0 += bc0;
+        tot_bc1 += bc1;
 
         if (b->blocks != b1 || b->instrs != i1 || b->spills != s1 || b->spill_frame_bytes != f1 ||
-            save0 != save1) {
+            save0 != save1 || na > 0 || bc0 > 0 || bc1 > 0) {
             printf("func @%s blocks=%d->%d instrs=%d->%d (%+d) spills=%d->%d "
-                   "spill_frame=%d->%d (%+d) save=%d->%d\n",
+                   "spill_frame=%d->%d (%+d) save=%d->%d noalias_values=%d "
+                   "bounds_checks_before=%d bounds_checks_after=%d bounds_checks_removed=%d\n",
                    b->func_name, b->blocks, b1, b->instrs, i1, i1 - b->instrs, b->spills, s1,
-                   b->spill_frame_bytes, f1, f1 - b->spill_frame_bytes, save0, save1);
+                   b->spill_frame_bytes, f1, f1 - b->spill_frame_bytes, save0, save1, na, bc0, bc1,
+                   bc_removed);
         }
     }
 
     printf("TOTAL funcs=%d->%d blocks=%d->%d (%+d) instrs=%d->%d (%+d) "
-           "spills=%d->%d (%+d) spill_frame=%d->%d (%+d) save=%d->%d (%+d)\n",
+           "spills=%d->%d (%+d) spill_frame=%d->%d (%+d) save=%d->%d (%+d) "
+           "noalias_values=%d bounds_checks_before=%d bounds_checks_after=%d "
+           "bounds_checks_removed=%d\n",
            before_count, after_count, tot_b0, tot_b1, tot_b1 - tot_b0, tot_i0, tot_i1,
            tot_i1 - tot_i0, tot_s0, tot_s1, tot_s1 - tot_s0, tot_f0, tot_f1, tot_f1 - tot_f0,
-           tot_save0, tot_save1, tot_save1 - tot_save0);
+           tot_save0, tot_save1, tot_save1 - tot_save0, tot_noalias, tot_bc0, tot_bc1,
+           tot_bc0 - tot_bc1);
 }
