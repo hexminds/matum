@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.60
+version: 0.61
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -120,6 +120,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 5. **必须关联 FR / NFR 与追踪矩阵**，并同步 `../07-traceability.md`。
 6. 结论要可证伪：写"因为 X 所以选 A"，而不是"A 是业界最佳实践"。
 7. frontmatter 字段齐全（ADR 用 `adr_id`），`status` 属于 §2 的合法值。
+8. **必须含完整的正/反代码示例**（对齐 `../04-tech-selection.md` 顶部编写原则）：服务于架构设计师、开发人员、测试人员、普通使用者、学生与教育从业者等不同角色，不仅讲清怎么写，还要讲清为什么这么设计而非那样设计；禁止用表格里的一行伪代码或一句摘要代替代码块。
 
 ## 5. 与其他文档的关系
 

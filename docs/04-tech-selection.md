@@ -1,7 +1,7 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.13
+version: 0.14
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -11,6 +11,17 @@ source_of_truth: true
 # 技术选型
 
 本文件记录**选型结论**：用什么、为什么、明确不引入什么。理由主要在 ADR 中，本文件只给结论与边界。
+
+> **编写原则：为什么技术选型必须讲清理念、场景与示例**
+>
+> 一门编程语言面向的不只是编译器开发者，还服务于**架构设计师、开发人员、测试人员、普通使用者、学生与教育从业者**等不同角色。把设计理念、关键决策、适用场景与具体代码示例讲清楚，目的在于让各类读者都能快速建立对语言特性与边界的准确认知——不仅知道**怎么写**，更明白**为什么这么写**，以及设计者当初**为何选择此方案而非彼方案**，从而从更高维度理解这门语言。
+>
+> 据此，本文件记录每一项关键技术选型时，统一按以下四要素展开：
+>
+> 1. **背景与问题**：交代当时的语言/工程约束、实际痛点与前提条件（必要时附与主流系统语言的横向对照），说明“为什么此刻必须做这个决定”。
+> 2. **备选方案对比**：列出真实权衡过的候选方案，同时写清各自的优点、代价与适用边界，不把未采用的方案简单贴上“不好”的标签。
+> 3. **结论与取舍理由**：明确采纳哪一项、放弃什么、付出了什么代价，以及它如何服务于 Matum 的设计哲学与优先级排序。
+> 4. **完整的正/反代码示例**：至少给出可直接读懂的对比代码块——既展示推荐写法（以及它带来的语义或性能效果），也展示被否决或会报错的写法——**不以表格里的一行伪代码或一句口头摘要代替实际代码**。
 
 ## 1. 选型原则
 
@@ -128,6 +139,40 @@ source_of_truth: true
 
 **选型定案（2026-12-30）**：销毁机制采纳 **方案 C1（POD 自由丢弃 + `linear` 资源显式消费 + `defer`/`errdefer` 联动，彻底不引入隐式 Drop 与 Drop Flag）**。
 
+```matum
+// 1) 显式 Allocator + 零结构体膨胀（对比隐式 Drop 被迫内嵌 8 字节 alloc 指针）
+linear struct Buf { ptr: pointer(byte); len: usize; }
+function deinit_buf(b: Buf, alloc: mut ref(Arena)): void { ... }
+
+// 2) 条件单分支消费：C1 直接在编译期报错，不插运行期 Drop Flag
+function maybe_send(pkt: Packet, cond: bool): void {
+    if (cond) {
+        send(pkt);
+    }
+    // ✗ compile_error: linear variable 'pkt' has inconsistent consumption state across branches
+}
+
+// 3) 联动 defer / errdefer：多步可失败构造零样板、零泄漏
+function open_pair(alloc: mut ref(Arena)): Result(Pair, AllocError) {
+    let a: Buf = alloc_buf(alloc)?;
+    errdefer deinit_buf(a, alloc);       // 仅在下方 `?` 失败早退时执行
+    let b: Buf = alloc_buf(alloc)?;
+    return Ok(Pair { a: a, b: b });      // 正常路径移交 a、b，errdefer 不执行
+}
+
+// 4) 可失败清理（返回 Result）与锁守卫 defer
+//    隐式 Drop::drop(&mut self) 不能返回 Result；C1 显式消费可直接用 `?` 传播错误
+function flush_and_close(dev: BlockDev): Result(void, IoError) {
+    flush_block_cache(dev)?;             // 若清理失败，错误直接向上传播
+    return Ok(void);
+}
+function update_shared(lk: mut ref(SpinLock)): void {
+    let g: LockGuard = spin_lock(lk);
+    defer spin_unlock(g);                // 正常返回或 `?` 早退都保证恰好解锁一次
+    // ... 临界区 ...
+}
+```
+
 ### 7.4 为何 Rust 未采用线性或混合模型（以及为何 Matum 适用 C1）
 
 Rust 最终选择了「仿射类型 + 隐式 Drop（方案 A）」，既未采用纯线性（C1），也未在仿射之上叠加线性形成混合模型（C2），核心原因有五点——而这五点恰恰反衬出 Matum 选择 C1 的前提差异：
@@ -151,22 +196,100 @@ Rust 最终选择了「仿射类型 + 隐式 Drop（方案 A）」，既未采�
 3. **内置非逃逸借用视图（V1）**：`Slice(T)` / `mut Slice(T)` / `Str` 作为**编译器内置的非逃逸借用视图**，与 `ref(T)` 享有同等的独占法则与非逃逸保护（防切片悬空 UAF），不可存入自定义结构体或全局。结构体若需持久持有数据，要么拥有 `linear` 容器，要么在 `unsafe` 下存原始 `pointer(T) + usize`（或存 `(offset, len)` 索引）。
 4. **返回借用隐式绑定输入引用（R1）**：不引入 `'a` 语法；函数返回的 `ref(T)` / `mut ref(T)` 或内置借用视图由编译器默认绑定到该函数全部兼容的输入引用参数（返回值存活期间输入对象保持借用锁定），零新语法即可覆盖容器 `get` / `get_mut` / `as_slice` / `first` 等高频场景。
 
+**关键场景代码示例（XOR + B1 + R1 + 精简版 Polonius）**：
+
+```matum
+// B1：非逃逸第二类引用——禁止存入自定义结构体或全局变量（免去 `'a` 语法）
+struct BadHolder {
+    r: ref(i32);  // ✗ compile_error：引用禁止存入自定义结构体字段
+}
+
+// XOR：编译期拦截可变与只读并存（防扩容 UAF，并为 SSA 提供 noalias）
+function bad_alias(v: mut ref(Vec)): void {
+    let p: ref(i32) = first(borrow(dereference(v)));
+    push(v, 42);                  // ✗ 报错：p 仍存活，禁止同时可变借用 v
+    print(dereference(p));
+}
+
+// 精简版 Polonius（M3b）：条件返回借用、否则修改原对象（NLL-lite 会误报，Polonius 可精准放行）
+function get_or_insert(m: mut ref(Map), key: i32, val: i32): mut ref(i32) {
+    let found: mut ref(i32) = get_mut(m, key); // 发出 loan
+    if (found_valid(found)) {
+        return found;                          // 路径 A：loan 随返回值流出函数
+    }
+    insert(m, key, val);                       // 路径 B：found 已不再可达，允许修改 m
+    return get_mut(m, key);                    // 重新借用 m 并返回
+}
+
+// 拆分借用（Disjoint Fields）：同一结构体的不同字段允许同时可变借用
+function split_fields(p: mut ref(Pair)): void {
+    let ra: mut ref(i32) = borrow_mut(p.a);
+    let rb: mut ref(i32) = borrow_mut(p.b);    // ✓ 字段不重叠，合法
+    dereference(ra) = 1;
+    dereference(rb) = 2;
+}
+
+// R1：返回借用隐式绑定输入引用——无 `'a` 语法也能防悬空
+function first(v: ref(Vec)): ref(i32) { ... }  // 返回值借用自动绑定到 v
+// let r = first(borrow(vec));
+// push(borrow_mut(vec), 9);  // ✗ 报错：r 存活期间 vec 处于只读锁定
+
+// V1：Slice/Str 为内置非逃逸视图；结构体持久存储须改用 RawSlice/RawStr（unsafe）
+struct BadCache { s: Slice; }       // ✗ B1 拒绝：视图不得存入结构体字段
+struct RawCache { s: RawSlice; }    // ✓ POD 裸视图，解引用由 unsafe 管辖
+```
+
 ### 7.6 全局可变状态、跨边界与底层硬件内存访问契约（OS / BIOS / UEFI）
 
 1. **全局可变状态隔离（G1～G3，零额外指令开销）**：
    - **G1**：不可变全局常量（`const`）在安全区直接读，0 开销。
    - **G2**：裸可变全局变量（`mut` 全局）**严禁在安全区直接读写或 `borrow_mut`**，必须置于 `unsafe` 内（由程序员自证单核引导期或已关中断）。
    - **G3**：安全区共享可变全局必须封装在同步原语中（`Atomic*`、`SpinLock(T)`、`IrqCell(T)`、`OnceInit(T)`），在指令级与手写 C 锁/原子等价，零额外抽象损耗，且从类型层杜绝忘记加锁或中断重入竞争。
+
+```matum
+const PAGE_SIZE: usize = 4096;  // G1：安全区直接读，0 额外指令
+let tick_count: u64 = 0;        // 裸可变全局（非 const）
+
+function on_timer(): void {
+    tick_count = tick_count + 1;           // ✗ 报错：裸可变全局须进 unsafe
+}
+function on_timer_safe(): void {
+    unsafe { tick_count = tick_count + 1; } // ✓ G2：显式标记风险边界
+}
+```
 2. **`linear` 资源跨越 `unsafe` / FFI / 硬件边界**：
    - 提供纯编译期类型转换原语 `unsafe { linear_into_raw(res) }`（消费线性值并产出裸地址/句柄，移交硬件或 C/UEFI）与 `unsafe { linear_from_raw(raw) }`（从硬件完成队列或 FFI 回收后恢复线性追踪），生成 **0 条机器指令**。
+
+```matum
+// 将 DMA 缓冲区移交给网卡硬件（消费线性值），稍后完成中断里回收并恢复线性追踪
+let raw: pointer(byte) = unsafe { linear_into_raw(dma_buf) };
+submit_to_nic(raw);
+// ... 完成队列取回后 ...
+let reclaimed: DmaBuf = unsafe { linear_from_raw(raw) };
+free_dma(reclaimed);
+```
+
 3. **硬件级访问四项契约**：
 
 | 底层场景 | 规划契约 | 设计理由 |
 | --- | --- | --- |
 | **未初始化内存**（磁盘扇区缓冲、DMA 环、大栈数组） | 普通变量编译期强制先赋值后使用（Definite Initialization）；延迟初始化提供 `MaybeUninit(T)`（写入安全，读出/转为 `T` 需 `unsafe`）；`address(uninit)` 采纳**策略 A**：安全区报错，`unsafe` 内放行（详见 §7.6.1 / [ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md)） | 兼顾零强制清零的性能、杜绝安全区栈垃圾 UB 与兼容 C/UEFI 出参写法 |
 | **MMIO / DMA 共享内存** | **严禁**对 MMIO/DMA 地址创建 `ref(T)` / `mut ref(T)`；必须通过 `pointer(T)` + `volatile_read`/`volatile_write`（ADR-0024）在 `unsafe` 内访问 | 硬件随时可能异步改写内存，违背 `ref` 的独占/不可变前提；隔离硬件易变性以保护普通 `ref` 的激进优化空间 |
-| **并发原子内存序** | 在 ADR-0025 现有 `seq_cst` 基础上，规划扩展至标准五档：`Relaxed` / `Acquire` / `Release` / `AcqRel` / `SeqCst` | x86-64 TSO 下 `Acquire`/`Release` 几乎零额外硬件指令开销（仅约束编译器重排），避免全员 `seq_cst` 带来不必要性能损耗 |
-| **数组 / 切片越界检查** | 安全区 `s[i]` 默认边界检查，结合 SSA 范围分析消除循环冗余检查；提供 `unsafe { s.get_unchecked(i) }` 作为极热路径零开销逃生舱 | 默认安全 + 内核热路径可控逃生 |
+| **并发原子内存序** | 在 ADR-0025 现有 `seq_cst` 基础上，已落地标准五档：`Relaxed` / `Acquire` / `Release` / `AcqRel` / `SeqCst`（详见 §7.6.2 / [ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md)） | x86-64 TSO 下 `Acquire`/`Release` 零额外 `lock` 指令开销，避免全员 `seq_cst` 带来不必要性能损耗 |
+| **数组 / 切片越界检查** | 安全区 `s[i]` 默认边界检查，结合 SSA 范围分析消除循环冗余检查；提供 `unsafe { get_unchecked(...) }` 作为极热路径零开销逃生舱 | 默认安全 + 内核热路径可控逃生 |
+
+```matum
+// MMIO：严禁建 ref(u16)，必须 pointer + volatile_read/volatile_write（ADR-0024）
+unsafe {
+    let vga: pointer(u16) = cast(pointer(u16), 0xB8000);
+    volatile_write(vga, cast(u16, 0x0F41));
+    let ch: u16 = volatile_read(vga);
+}
+
+// 切片边界检查 vs 极热路径逃生舱（ADR-0063 M4c-2 规划）
+// let x = s[i];                        // 默认生成无符号比较 + panic("index out of bounds")
+// let y = unsafe { get_unchecked(s, i) }; // 显式放弃检查，与手写 C p[i] 指令等价
+```
 
 #### 7.6.1 `address(uninit)` 收紧策略与示例（M4a 选型定案，2026-12-30）
 
@@ -212,6 +335,85 @@ unsafe {
 }
 ```
 
+#### 7.6.2 五档原子内存序表达选型与示例（M4c-1 定案，2026-12-30）
+
+在扩展 [ADR-0025](./adr/0025-atomic-operations-and-memory-barrier-builtins.md) 到五档原子内存序（[ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md) / `TC-0274`）时，围绕「怎么表达内存序」讨论并拍板了三个正交问题：
+
+**背景：为何内存序必须是编译期常量？**
+内存序决定的是**编译器生成什么机器指令、以及优化遍能否重排周围内存访问**，而不是运行期分支变量：x86-64 TSO 下 `atomic_store(p, v, Ordering::Release)` 发普通 `mov`，而 `Ordering::SeqCst` 发昂贵的 `lock xchg`；ARM64 等弱序架构下 `Relaxed` 是 `ldr`/`str`，`Acquire`/`Release` 是 `ldar`/`stlr`。
+
+**决策 1：必填显式参数 vs 可选尾参（默认 `SeqCst`）**
+
+```matum
+// 否决（可选尾参默认 SeqCst）：调用点看不出隐藏的 lock xchg 重开销，且开了默认参数特例
+unsafe {
+    let v: i32 = atomic_load(p);
+    atomic_store(p, 1);                             // x86-64 静默发射 lock xchg！
+    let ok: bool = atomic_compare_exchange(p, 0, 1);
+    memory_barrier();                               // 静默发射 mfence！
+}
+
+// 采纳（必填显式 Ordering::*）：每个调用点的语义与硬件开销 100% 透明
+unsafe {
+    let v: i32 = atomic_load(p, Ordering::Acquire);
+    atomic_store(p, 1, Ordering::Release);          // x86-64 仅发普通 mov（无 lock）
+    let old: i32 = atomic_fetch_add(p, 1, Ordering::Relaxed);
+    let prev: i32 = atomic_exchange(p, 2, Ordering::AcqRel);
+    let ok: bool = atomic_compare_exchange(p, 0, 1, Ordering::AcqRel, Ordering::Acquire);
+    memory_barrier(Ordering::SeqCst);
+}
+```
+
+| 方案 | 写法示例 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- | --- |
+| **可选尾参（默认 `SeqCst`）** | `atomic_store(p, 1);` | 兼容 ADR-0025 旧写法 | 在调用点隐藏昂贵的 `lock xchg`；给 6 个内建开了普通函数没有的变参/默认参数特权 | 否决 |
+| **必填显式参数（采纳）** | `atomic_store(p, 1, Ordering::Release);` | 硬件开销与并发契约在调用点 100% 可见；语言规则一致（无默认参数特例）；实测 `src/lib/` 与 `compiler/src/` 实际调用点均为 0，迁移成本极低 | 需一次性迁移存量测试文件中约 40 余行调用点 | **采纳** |
+
+> **延伸参考：为何 Rust 不支持函数默认参数？**
+> ① 调用点局部可读（不用跳转查签名猜隐藏默认值）；② 函数是一等值并可转 `fn(...) -> R` / 实现 `Fn` trait，默认参数会破坏单一函数签名类型且与借用/生命周期纠缠；③ 改默认值会静默改变调用方行为（SemVer 风险）；④ 已有 `Option<T>`、`..Default::default()`、Builder 等零成本替代。Matum 同样**不引入通用默认参数语法**——即便早期讨论过“内建允许省略尾参”，最终也因不背历史包袱而选择彻底必填显式。
+
+**决策 2：命名空间 `Ordering::*` vs 裸短名 vs 字符串/整数**
+
+```matum
+// 采纳：Ordering::*（与 Matum `::` 命名空间风格一致，不污染顶层标识符）
+unsafe {
+    atomic_fetch_add(address(rx_packets), 1, Ordering::Relaxed);
+    atomic_store(address(lock_flag), 0, Ordering::Release);
+}
+
+// 否决：裸短名（占用 5 个顶层名，易与用户自己的 Acquire/Release 冲突）
+// unsafe { atomic_store(address(lock_flag), 0, Release); }
+
+// 否决：字符串或裸整数魔法值（可读性差、易拼错）
+// unsafe { atomic_store(address(lock_flag), 0, "release"); }
+// unsafe { atomic_store(address(lock_flag), 0, 3); }
+```
+
+**决策 3：编译器静态识别伪命名空间 vs 真实 `enum Ordering`**
+
+```matum
+// 真实枚举（方式二）允许把内存序存变量、传给普通函数：
+//   let o: Ordering = Ordering::Release;
+//   function my_store(p: pointer(i32), v: i32, ord: Ordering): void {
+//       atomic_store(p, v, ord);  // 若无 LLVM 级常量折叠，这里只能在运行期 match 分发跳表！
+//   }
+//
+// 伪命名空间（方式一，采纳）：
+//   let o = Ordering::Release;    // ✗ 直接报错：Ordering 不是运行期类型
+//   atomic_store(p, 1, 3);        // ✗ invalid atomic memory ordering
+//   atomic_store(p, 1, Ordering::Release); // ✓ 编译期直接映射到 IR_ORD_RELEASE -> mov
+```
+
+| 对比维度 | 伪命名空间 `Ordering::*`（**采纳**） | 真实枚举 `core::Ordering`（否决） |
+| --- | --- | --- |
+| 是否定义运行期类型 | 否（仅在 6 个原子内建参数位静态识别） | 是（`export enum Ordering { ... }`） |
+| 裸机 / `--no-runtime` | 开箱即用，零 `core` 依赖 | 需 `import core` 或语言预置全局 |
+| 写 `let o = Ordering::Release;` | 编译期拒绝（诚实反映“必须是编译期常量”） | 允许存变量/传参，但若无 LLVM 级常量折叠，热路径会偷偷生成 `match` 分发跳表（Rust 的 `Ordering` 就是靠运行期 `match` 分发 + LLVM 折叠兜底） |
+| 双前端（C11 + L2）成本 | **极低**（parser 零改动：C11 已解析为 `AST_ENUM_VARIANT`，L2 已解析为 `AST_FIELD(flags=1)`） | 需处理枚举声明、跨模块导入与变量常量折叠 |
+| 未来演进 | 如以后落地受限 `comptime` 或强常量折叠，升级为 `enum Ordering` **用户调用点零迁移** | 一步到位但过早引入割裂心智模型 |
+
+**选型定案（2026-12-30）**：结合 Matum「带着镣铐跳舞」哲学（**显式、零隐藏运行期开销、诚实心智模型、双前端易维护**），采纳 **必填显式 + 编译器静态识别的 `Ordering::*` 伪命名空间**（已于 `ADR-0063` / `TC-0274` 落地）。
+
 ### 7.7 内存分配模型定案（A1 + 四层金字塔 + Arena-1/2 + N1）
 
 1. **彻底显式分配器（A1）**：语言核心与 `core`/`alloc` 不存在隐式全局堆；历史 `new`/`delete` 在 **M4b 直接报错拒绝**（2026-12-30 定案，不再仅发 deprecation 警告）。凡触发动态分配的函数须在签名显式接收 `alloc: mut ref(A)`；全链路分配与扩容默认可失败，返回 `Result(T, AllocError)`；泛型包装 `alloc_one(T)`/`alloc_slice(T, n)` 编译期从 `TypeTable`（ADR-0057）提取 `sizeof(T)` 与 `alignof(T)`（含 `#[align(4096)]`），实现零运行时计算开销与 Sized Free 对齐安全。
@@ -222,7 +424,39 @@ unsafe {
      - **Arena-2（索引池）**：返回整数句柄 `NodeId`（POD），用于 AST/树/图等自引用结构，零 `unsafe` 且 32 位索引更省内存。
    - **L2 固定块对象池（`Pool` / `Slab`）**：O(1) 无碎片分配与精确 `linear` 归还，服务高频同尺寸内核对象。
    - **L3 通用页/堆（Buddy / TLSF / UEFI `AllocatePool` / OS `mmap`）**：主要作为 L1/L2 后备内存来源或处理变长交错分配。
+
+```matum
+// Arena-1（LinearArena）：alloc_slice 只借用 ref(LinearArena)，可连续分配而不触发 XOR 冲突
+let arena: LinearArena = linear_arena_init(base, 4096);
+let a = linear_arena_alloc_slice(borrow(arena), 16, 4, 4)?;
+let b = linear_arena_alloc_slice(borrow(arena), 8, 8, 8)?;   // ✓ 与 a 严格不相交
+// linear_arena_reset(borrow_mut(arena));  // 若 a/b 仍存活，XOR 独占检查拦截悬空 UAF
+linear_arena_deinit(arena);                                // 消费线性值，漏写即 compile_error
+
+// Arena-2（IndexArena）：返回 32 位 NodeId 句柄，适合 AST/树/图等自引用结构
+let pool: IndexArena = index_arena_init();
+let id: u32 = index_arena_push(borrow_mut(pool), 42)?;
+let val: Option(i64) = index_arena_get(borrow(pool), id);  // 越界返回 Option::None
+
+// D-A 淘汰历史 new/delete（ADR-0062 M4b-3 已落地）：
+// let p = new Node; delete p;   // ✗ compile_error: new/delete are removed; use explicit Allocator
+```
 3. **非阻塞分配静态约束（N1，[ADR-0062](./adr/0062-nonblocking-allocator-arena-and-new-delete.md) 拍板 N-B）**：通过 `trait Sub: Super` 继承与 `impl Trait for Type;` 显式标记声明（`impl`/`for` 作上下文关键字），在 `Allocator` 之上定义零开销标记 trait `NonBlockingAllocator: Allocator`（`Arena`/`LinearArena`/无锁 `Pool`/中断应急池显式 `impl`，会睡眠换页的分配器不 `impl`）。中断或持锁路径 API 约束 `A: NonBlockingAllocator`，编译期拦截经典中断分配死锁，无需引入运行期 `AllocFlags` 或约定式空壳标记方法。
+
+```matum
+// 否决 N-A：在空标记 trait 里塞约定式空壳函数（未来 Send/Sync 等都要复制）
+// trait NonBlockingAllocator { function non_blocking_marker(): void; }
+
+// 采纳 N-B：trait 继承 + 显式零开销标记 impl
+trait NonBlockingAllocator: Allocator { }
+impl NonBlockingAllocator for Arena;
+
+function on_irq[A: NonBlockingAllocator](a: A): void {
+    let r = alloc_raw(a, 64, 8);
+}
+// on_irq(arena);          // ✓ 通过
+// on_irq(blocking_heap);  // ✗ type 'BlockingHeap' does not implement trait 'NonBlockingAllocator'
+```
 
 ### 7.8 后续分阶段 ADR 落地建议（规划）
 
@@ -234,7 +468,7 @@ unsafe {
 4. **切片 M4（分配体系与底层硬件/SSA 衔接，按 `M4a → M4b → M4c → M4d` 推进）**：
    - **M4a**（[ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md)，`Accepted`，`TC-0268` 已落地）：`core::MaybeUninit(T)`、安全区 `address(uninit)` 禁令（策略 A：`unsafe` 内放行）与聚合部分初始化收紧；
    - **M4b**（[ADR-0062](./adr/0062-nonblocking-allocator-arena-and-new-delete.md)，`Accepted`，拍板 N-B + D-A）：`trait Sub: Super` + `impl Trait for Type;`、`NonBlockingAllocator` 静态约束、`Arena-1/2` 标准库升级、历史 `new`/`delete` 立即报错（按 `M4b-1 → M4b-2 → M4b-3` 实施）；
-   - **M4c**（待开 ADR）：五档原子内存序（`Relaxed`/`Acquire`/`Release`/`AcqRel`/`SeqCst`）+ 切片边界检查与 `unsafe { get_unchecked }`；
+   - **M4c**（[ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md)，`Accepted`）：**M4c-1**（`TC-0274` 已落地）必填显式 `Ordering::*` 五档原子内存序（`Relaxed`/`Acquire`/`Release`/`AcqRel`/`SeqCst`）+ x64 TSO 映射；**M4c-2**（待开卡）数组/切片默认边界检查（常量越界 `compile_error` + 运行期 `panic`）与 `unsafe { get_unchecked }`；
    - **M4d**（待开 ADR）：向 Block-Argument SSA（[ADR-0029](./adr/0029-block-argument-ssa-ir.md)）传递 `noalias` 标记并落地冗余加载与基础边界检查消除。
 
 ## 8. IR 形态选型评估记录（工程实践与性能第一视角）
@@ -254,7 +488,22 @@ unsafe {
 
 ### 8.2 核心结论：为何不回头采用经典 `phi` 指令 SSA
 
-1. **性能天花板完全等价**：Block-Argument SSA 与经典 `phi` 指令 SSA 在数学上严格一一等价（`block B(x: T)` + 边 `jump B(v)` ⟺ `B:` 入口 `x = phi [pred: v]`）。所有决定最终机器码速度的核心手段——**寄存器分配、常量折叠/传播、DCE、CSE/GVN、轻量内联、LICM、`noalias` 与边界检查消除、指令选择**——在两者上完全通用，换用 `phi` 不会带来额外指令级性能收益。
+1. **性能天花板完全等价**：Block-Argument SSA 与经典 `phi` 指令 SSA 在数学上严格一一等价（`block B(x: T)` + 边 `jump B(v)` ⟺ `B:` 入口 `x = phi [pred: v]`）。
+
+```text
+// 经典 phi SSA（LLVM 风格）          // Block-Argument SSA（Matum ADR-0029 采纳）
+then:                                 then:
+    %v1 = const 1                         %v1 = const 1
+    jmp merge                             jmp merge(%v1)
+else:                                 else:
+    %v2 = const 2                         %v2 = const 2
+    jmp merge                             jmp merge(%v2)
+merge:                                merge(%x: i32):
+    %x = phi [then: %v1, else: %v2]       ret %x
+    ret %x
+```
+
+所有决定最终机器码速度的核心手段——**寄存器分配、常量折叠/传播、DCE、CSE/GVN、轻量内联、LICM、`noalias` 与边界检查消除、指令选择**——在两者上完全通用，换用 `phi` 不会带来额外指令级性能收益。
 2. **工程投入产出比差异显著**：
    - 在无 LLVM 依赖、且需维护 C11 + L2 自举双前端（I-05）的约束下，经典 `phi` 要求实现支配树、支配边界、`phi` 前驱校验与消解，bug 面与维护成本明显更高；
    - Block-Argument SSA 支持 `irgen` 单遍直出（I-03），结构校验退化为清晰的「目标块参数个数 == 边实参数量」契约（已于 TC-0241 验证，首次运行即捕获分支局部变量泄漏缺陷）；
@@ -267,3 +516,83 @@ unsafe {
 ### 8.3 复审触发条件
 
 沿用 ADR-0029 触发条款：若实测发现块参数 lower 到 Win64 ABI 存在不可消除的性能或代码体积开销，重新复审 `phi` 方案。
+
+## 9. 其他关键语言与架构选型速查（背景与示例）
+
+本节补齐 `ADR-0032` 与 `ADR-0051`～`ADR-0057` 中经常被问到「为什么这么选、代码长什么样」的核心决策。
+
+### 9.1 `#[cfg]` 条件编译（ADR-0056）
+
+- **背景**：跨平台（Windows / Linux / macOS / x64-freestanding / 8086-rom）需要按目标剔除不适用代码。若用运行期 `if (is_windows)`，另一平台的系统调用或汇编指令仍会被编译报错；若引入 C 预处理器 `#ifdef`，则会把词法/宏替换复杂度拉进双前端。
+- **选型**：封闭谓词集合 + 顶层声明/`use` 编译期静态剔除（未命中分支**不参与语义检查与代码生成**）。
+
+```matum
+#[cfg(target_os = "windows")]
+use std::sys::windows;
+
+#[cfg(target_os = "macos")]
+use std::sys::macos;
+
+#[cfg(freestanding)]
+#[panic_handler]
+function kernel_panic(msg: String): void {
+    asm { cli; hlt; }
+}
+```
+
+### 9.2 `panic` 与 `#[panic_handler]`（ADR-0051）
+
+- **背景**：Rust 等通用语言支持 `panic = "unwind"`（栈展开），要求生成 `.eh_frame`/展开表并维护 Drop Flag，裸机/中断内核几乎从不使用。
+- **选型**：Matum 只有不可恢复终止语义——hosted 默认向 stderr 打印 `panic: <msg>` 并以 `101` 退出；freestanding 强制要求用户提供 `#[panic_handler]`，**零展开表、零隐式栈展开**。
+
+```matum
+// freestanding 目标下若调用 panic("boom") 但未定义 #[panic_handler] -> compile_error
+#[panic_handler]
+function on_panic(msg: String): void {
+    // 写入串口 / VGA 后由编译器追加终止兜底（如 ud2 / hlt）
+}
+```
+
+### 9.3 ABI 边界与节区控制（ADR-0053）
+
+- **背景**：OS 内核和引导器必须把特定函数/数据放进指定节区（如 `.multiboot`、`.text.boot`），并以约定链接名和调用约定（SysV / Win64）暴露给汇编或 C。
+- **选型**：提供语言级 `#[section]`、`#[export_name]` 与 `extern "<abi>"`，避免把脆弱的符号重命名逻辑藏进构建脚本。
+
+```matum
+#[section(".text.boot")]
+#[export_name("_start")]
+function boot_entry(): void { ... }
+
+extern "sysv64" function c_callback(a: i64, b: i64): i64;
+```
+
+### 9.4 interned `TypeId` 与 `TypeTable`（ADR-0057）
+
+- **背景**：重构前双前端多处用结构体/递归字符串比较类型，既慢（`strcmp` + 拼接规范名）又容易在指针/泛型/函数指针组合下出现不一致；且难以集中挂载 `is_linear`、`sizeof`、`alignof` 等元数据。
+- **选型**：引入全局 `TypeTable` 与整数句柄 `TypeId`（interned），**相同结构类型只存一份，类型相等比较退化为 `O(1)` 整数比较 `a == b`**。
+
+```c
+// 概念对比：
+// 重构前：strcmp(type_name_a, type_name_b) == 0  // 递归拼接 + 字符串比对，元数据分散
+// 重构后：tid_a == tid_b                        // O(1) 整数比较；TypeTable 集中存 is_linear / size / align
+```
+
+### 9.5 `std.sys` OS 原语抽象与 UTF-8 单一文本契约（ADR-0055）
+
+- **背景**：自举编译器（L2）和标准库需要命令行、文件 I/O 与子进程执行。若把 `#ifdef _WIN32` / 平台 syscall 散落在编译器业务代码里，会违反 `I-12`（平台相关代码边界）。
+- **选型**：统一收口至 `std.sys` 原语层（按 `windows`/`linux`/`macos` 分文件实现），文本契约全链路固定 **UTF-8**（Windows 窄/宽转换仅发生在 `std.sys` 边界内）。
+
+### 9.6 `unsafe` 隔离舱（ADR-0032）
+
+- **背景**：底层开发离不开裸指针、MMIO、原子操作和内联汇编，但绝不能让它们无声混入普通业务代码。
+- **选型**：仅将**无法由编译器静态证明内存安全**的操作关进 `unsafe`（审计代码时只需 `grep unsafe` 即可定位全部风险面）：
+
+```matum
+unsafe {
+    let p: pointer(u32) = cast(pointer(u32), 0xB8000);
+    volatile_write(p, cast(u32, 0x0F41));           // MMIO
+    atomic_store(p, cast(u32, 1), Ordering::Release); // 原子操作
+    let x: u32 = dereference(p);                    // 裸指针解引用
+    asm { cli; }                                    // 内联汇编
+}
+```
