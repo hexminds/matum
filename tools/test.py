@@ -382,20 +382,21 @@ def main(argv: list[str] | None = None) -> int:
     req_jobs = args.jobs if args.jobs > 0 else (cfg_jobs or default_jobs)
     jobs = max(1, min(req_jobs, len(suite_dirs)))
 
+    report_tag = "on" if args.report else "off"
     print(f"Compiler: {compiler}")
     print(f"Tatum   : {tatum_info}")
-    print(f"Suites  : {len(suite_dirs)}  |  Workers: {jobs}  |  Report: {args.report}")
+    print(f"Suites  : {len(suite_dirs)} | Workers: {jobs} | Report: {report_tag}")
     if args.fast:
         print(
-            f"[fast] 快速回归模式：跳过慢套件 ({', '.join(sorted(FAST_SKIP_SUITES))})。"
-            "收口前请跑完整 python tools/verify.py。"
+            f"[INFO] fast mode: skipping slow suites ({', '.join(sorted(FAST_SKIP_SUITES))}); "
+            "run `python tools/verify.py` before closing out."
         )
     # L1 stage1 只在 Windows（bootstrap/stage1.exe）与 Linux（bootstrap/stage1）产出；
     # macOS 尚无 L1 自举（bootstrap.py --mode l1 明确不支持），不打告警。
     stage1_name = "stage1.exe" if os.name == "nt" else "stage1"
     if sys.platform != "darwin" and not (REPO_ROOT / "bootstrap" / stage1_name).is_file():
         print(
-            f"[warn] bootstrap/{stage1_name} 不存在：bootstrap 套件将少跑 stage1 段。"
+            f"[WARN] bootstrap/{stage1_name} not found: bootstrap suite will skip stage1."
         )
     print("")
 
@@ -418,52 +419,46 @@ def main(argv: list[str] | None = None) -> int:
             cat = res["category"]
             results_by_cat[cat] = res
             mark = "PASS" if res["failed"] == 0 else "FAIL"
+            counts = f"{res['passed']}/{res['total']}"
             print(
-                f"  [{mark}] {cat:<16s} {res['passed']:>3d}/{res['total']:<3d} "
-                f"({res['duration']:5.1f}s)",
+                f"[{mark}] {cat:<18s} {counts:>7s}  ({res['duration']:5.1f}s)",
                 flush=True,
             )
             if res["failed"] > 0 or args.verbose:
                 for line in res["output"].splitlines():
                     if line.strip():
-                        print(f"         {line}")
+                        print(f"       {line}", flush=True)
 
     wall = time.monotonic() - t_start
     ordered = [results_by_cat[d.name] for d in sorted(suite_dirs, key=lambda p: p.name)]
-
-    print("")
-    print("=" * 60)
-    print("  MATUM TEST SUITE - RESULTS")
-    print("=" * 60)
-    total_passed = 0
-    total_failed = 0
-    for s in ordered:
-        total_passed += s["passed"]
-        total_failed += s["failed"]
-        cat = s["category"]
-        mark = "PASS" if s["failed"] == 0 else "WARN"
-        meta = metas.get(cat)
-        loc = (meta.get("zh-Hans-CN") or meta) if meta else None
-        label = f"{cat} ({loc['name']})" if (loc and loc.get("name")) else cat
-        fail_txt = f" ({s['failed']} failed)" if s["failed"] > 0 else ""
-        print(
-            f"  {mark} {label}: {s['passed']}/{s['total']}{fail_txt} [{s['duration']:.1f}s]"
-        )
-
+    total_passed = sum(s["passed"] for s in ordered)
+    total_failed = sum(s["failed"] for s in ordered)
     grand = total_passed + total_failed
+    failed_suites = [s for s in ordered if s["failed"] > 0]
+
     print("")
+    if failed_suites:
+        print("-" * 60)
+        print("Failed suites:")
+        for s in failed_suites:
+            print(
+                f"  [FAIL] {s['category']} ({s['failed']} failed, "
+                f"{s['passed']}/{s['total']}, {s['duration']:.1f}s)"
+            )
+    print("-" * 60)
+    suite_word = "suite" if len(ordered) == 1 else "suites"
     print(
-        f"  Total: {grand}  |  Passed: {total_passed}  |  Failed: {total_failed}  |  Wall: {wall:.1f}s"
+        f"Summary: {len(ordered)} {suite_word} | "
+        f"{total_passed}/{grand} passed | {total_failed} failed | {wall:.1f}s"
     )
-    print("")
 
     if args.report:
         write_reports(ordered, metas)
 
     if total_failed > 0:
-        print(f"FAILURE: {total_failed} test(s) failed.")
+        print("RESULT: FAIL")
         return 1
-    print(f"SUCCESS: All {total_passed} tests passed.")
+    print("RESULT: PASS")
     return 0
 
 

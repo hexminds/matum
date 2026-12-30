@@ -35,12 +35,64 @@ TIER_RANK = {"t3": 1, "t4_bootstrap": 2}
 
 
 def _step(title: str) -> None:
-    print(f"\n=== {title} ===", flush=True)
+    print(f"\n--- {title} ---", flush=True)
 
 
 def _run(cmd: list[str], env: dict[str, str]) -> int:
     proc = subprocess.run(cmd, cwd=str(REPO_ROOT), env=env, check=False)
     return proc.returncode
+
+
+def _gate_pass_detail(stdout: str) -> str:
+    lines = [ln.strip() for ln in (stdout or "").splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    if len(lines) > 1 and all(ln.startswith("OK ") for ln in lines):
+        return f"{len(lines)} ok"
+    return lines[-1]
+
+
+def _run_gate(
+    name: str,
+    cmd: list[str],
+    env: dict[str, str],
+    records: list[tuple[str, str, float]],
+) -> bool:
+    """Run a fast verification gate with concise PASS/FAIL output; dump full logs on failure."""
+    t0 = time.perf_counter()
+    proc = subprocess.run(
+        cmd,
+        cwd=str(REPO_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    dt = time.perf_counter() - t0
+    ok = proc.returncode == 0
+    mark = "PASS" if ok else "FAIL"
+    detail = _gate_pass_detail(proc.stdout) if ok else ""
+    suffix = f"  {detail}" if detail else ""
+    print(f"[{mark}] {name:<22s} ({dt:5.2f}s){suffix}", flush=True)
+    if not ok:
+        combined = "\n".join(part.rstrip() for part in (proc.stdout, proc.stderr) if part and part.strip())
+        for line in combined.splitlines():
+            print(f"       {line}", file=sys.stderr, flush=True)
+    records.append((name, mark, dt))
+    return ok
+
+
+def _print_summary(records: list[tuple[str, str, float]]) -> None:
+    print("\n" + "=" * 60)
+    print("Summary")
+    total = 0.0
+    for name, mark, dt in records:
+        total += dt
+        print(f"  [{mark}] {name:<22s} ({dt:6.2f}s)")
+    print(f"  Total time: {total:.2f}s")
+    print("=" * 60)
 
 
 def _git_stdout(args: list[str], env: dict[str, str]) -> str:
@@ -200,45 +252,45 @@ def main(argv: list[str] | None = None) -> int:
     changed = _changed_files(args.staged, env)
     code_changed = [f for f in changed if CODE_PATTERN.search(f)]
     if changed:
-        print(f"改动文件 {len(changed)} 个；其中代码/配置/脚本 {len(code_changed)} 个。")
+        print(f"Changed files: {len(changed)} (code/config/script: {len(code_changed)})")
     else:
-        print("未检测到改动（按全量验证处理）。")
+        print("Changed files: none (running full verification)")
 
     if args.docs_only and code_changed:
-        print("--docs-only 与代码改动冲突，拒绝跳过构建与测试：", file=sys.stderr)
+        print("[FAIL] --docs-only conflicts with code changes:", file=sys.stderr)
         for f in code_changed:
-            print(f"  {f}", file=sys.stderr)
+            print(f"       {f}", file=sys.stderr)
         return 1
 
+    records: list[tuple[str, str, float]] = []
     failed: list[str] = []
 
-    _step("文档一致性 check_docs")
-    if _run([sys.executable, str(TOOLS_DIR / "check_docs.py")], env) != 0:
+    if not _run_gate("check_docs", [sys.executable, str(TOOLS_DIR / "check_docs.py")], env, records):
         failed.append("check_docs")
 
-    _step("文档版本锁 doc_version")
-    if _run([sys.executable, str(TOOLS_DIR / "doc_version.py"), "--check"], env) != 0:
+    if not _run_gate("doc_version", [sys.executable, str(TOOLS_DIR / "doc_version.py"), "--check"], env, records):
         failed.append("doc_version")
 
     gen_ai = TOOLS_DIR / "gen_ai_index.py"
     if gen_ai.is_file():
-        _step(".ai 索引一致性 gen_ai_index")
-        if _run([sys.executable, str(gen_ai), "--check"], env) != 0:
+        if not _run_gate("gen_ai_index", [sys.executable, str(gen_ai), "--check"], env, records):
             failed.append("gen_ai_index")
 
     ctx_budget = TOOLS_DIR / "check_context_budget.py"
     if ctx_budget.is_file():
-        _step("上下文预算 check_context_budget")
-        if _run([sys.executable, str(ctx_budget)], env) != 0:
+        if not _run_gate("check_context_budget", [sys.executable, str(ctx_budget)], env, records):
             failed.append("check_context_budget")
 
-    _step("文档站点渲染自检 gen_docs_site --selftest")
-    if _run([sys.executable, str(TOOLS_DIR / "gen_docs_site.py"), "--selftest"], env) != 0:
+    if not _run_gate(
+        "docs_site_selftest",
+        [sys.executable, str(TOOLS_DIR / "gen_docs_site.py"), "--selftest"],
+        env,
+        records,
+    ):
         failed.append("docs_site_selftest")
 
     if (REPO_ROOT / "docs" / "site").is_dir():
-        _step("文档站点一致性")
-        if _run([sys.executable, str(TOOLS_DIR / "gen_docs_site.py"), "--check"], env) != 0:
+        if not _run_gate("docs_site", [sys.executable, str(TOOLS_DIR / "gen_docs_site.py"), "--check"], env, records):
             failed.append("docs_site")
 
     c_changed = [
@@ -249,25 +301,23 @@ def main(argv: list[str] | None = None) -> int:
         and (REPO_ROOT / f).is_file()
     ]
     if c_changed:
-        _step("C 源码格式检查 clang-format")
         fmt_cmd = [sys.executable, str(TOOLS_DIR / "format.py"), "--check", *c_changed]
-        if _run(fmt_cmd, env) != 0:
+        if not _run_gate("clang_format", fmt_cmd, env, records):
             failed.append("clang_format")
 
     if args.docs_only or args.gates_only:
         mode_tag = "docs-only" if args.docs_only else "gates-only"
+        _print_summary(records)
         if not failed:
-            if args.docs_only:
-                print("\n[SKIP] 纯文档改动：已跳过构建与测试（--docs-only）。")
-            else:
-                print("\n[SKIP] 仅门禁复验：已跳过构建与测试（--gates-only）。")
-            print(f"VERIFY OK（{mode_tag}）")
+            print(f"[SKIP] build & test ({mode_tag})")
+            print(f"VERIFY OK ({mode_tag})")
             return 0
-        print(f"\nVERIFY FAILED：{', '.join(failed)}", file=sys.stderr)
+        print(f"VERIFY FAILED: {', '.join(failed)}", file=sys.stderr)
         return 1
 
     if failed:
-        print(f"\n文档门禁已失败，停止后续构建与测试：{', '.join(failed)}", file=sys.stderr)
+        _print_summary(records)
+        print(f"VERIFY FAILED: {', '.join(failed)}", file=sys.stderr)
         return 1
 
     use_stamp = not (args.category or args.fast or args.no_tests or args.report or args.staged)
@@ -281,34 +331,36 @@ def main(argv: list[str] | None = None) -> int:
             if stamp is not None:
                 ok_stamp, matched_fp = _stamp_is_valid(stamp, requested_tier, env)
                 if ok_stamp:
+                    _print_summary(records)
                     print(
-                        f"\n[SKIP] Code/test contents unchanged since last {stamp['tier']} pass "
-                        f"({stamp.get('timestamp', 'unknown')}, sha256={matched_fp[:12]}); "
-                        "reusing verification result (pass --force to re-run)."
+                        f"[SKIP] build & test: unchanged since last {stamp['tier']} pass "
+                        f"({stamp.get('timestamp', 'unknown')}, sha256={matched_fp[:12]}; "
+                        "pass --force to re-run)."
                     )
                     print("VERIFY OK")
                     return 0
 
-    timings: list[tuple[str, float]] = []
-
-    _step("构建 matumc")
     build_cfg = "release" if args.bootstrap else "debug"
+    _step(f"build ({build_cfg})")
     build_cmd = [sys.executable, str(TOOLS_DIR / "build.py"), "-c", build_cfg]
     t0 = time.perf_counter()
     if _run(build_cmd, env) != 0:
-        print("\nVERIFY FAILED：build（可运行 `python tools/doctor.py` 诊断环境）", file=sys.stderr)
+        dt = time.perf_counter() - t0
+        records.append((f"build ({build_cfg})", "FAIL", dt))
+        _print_summary(records)
+        print("VERIFY FAILED: build (run `python tools/doctor.py` to diagnose)", file=sys.stderr)
         return 1
-    timings.append((f"build matumc ({build_cfg})", time.perf_counter() - t0))
+    records.append((f"build ({build_cfg})", "PASS", time.perf_counter() - t0))
 
     built_compiler = REPO_ROOT / "build" / build_cfg / ("matumc.exe" if sys.platform == "win32" else "matumc")
 
     if not args.no_tests:
         if args.category:
-            label = f"定向套件测试（--category {args.category}）"
+            label = f"test ({args.category})"
         elif args.fast:
-            label = "快速测试（--fast）"
+            label = "test (fast)"
         else:
-            label = f"全量并发测试（{build_cfg}）"
+            label = f"test ({build_cfg})"
         _step(label)
         test_cmd = [sys.executable, str(TOOLS_DIR / "test.py")]
         if built_compiler.is_file():
@@ -323,12 +375,14 @@ def main(argv: list[str] | None = None) -> int:
             test_cmd.extend(["-j", str(args.jobs)])
         t0 = time.perf_counter()
         if _run(test_cmd, env) != 0:
-            print("\nVERIFY FAILED：test（如遇环境问题请先运行 `python tools/doctor.py`）", file=sys.stderr)
+            records.append((label, "FAIL", time.perf_counter() - t0))
+            _print_summary(records)
+            print("VERIFY FAILED: test (run `python tools/doctor.py` for environment diagnostics)", file=sys.stderr)
             return 1
-        timings.append((f"C11 test ({build_cfg})", time.perf_counter() - t0))
+        records.append((label, "PASS", time.perf_counter() - t0))
 
     if args.bootstrap:
-        _step("L2 自举固定点（tools/bootstrap.py --mode l2）")
+        _step("bootstrap (L2 fixed-point)")
         boot_cmd = [
             sys.executable,
             str(TOOLS_DIR / "bootstrap.py"),
@@ -340,33 +394,30 @@ def main(argv: list[str] | None = None) -> int:
         ]
         t0 = time.perf_counter()
         if _run(boot_cmd, env) != 0:
-            print("\nVERIFY FAILED：bootstrap（L2 固定点未通过）", file=sys.stderr)
+            records.append(("bootstrap (L2)", "FAIL", time.perf_counter() - t0))
+            _print_summary(records)
+            print("VERIFY FAILED: bootstrap (L2 fixed-point mismatch)", file=sys.stderr)
             return 1
-        timings.append(("L2 bootstrap (s1+s2+s3)", time.perf_counter() - t0))
+        records.append(("bootstrap (L2)", "PASS", time.perf_counter() - t0))
 
         l2_exe = REPO_ROOT / "bootstrap" / ("l2_stage3.exe" if sys.platform == "win32" else "l2_s3/l2_stage3")
-        _step("L2 编译器全量复验（0 Failed 门禁）")
-        # BUG-067 / TC-0169 已修复：L2 驱动层按进程隔离临时目录并覆盖 TMP/TEMP/TMPDIR，
-        # 复验沿用 tools/test.py 默认并发（用户可通过 -j 显式指定）。
+        _step("test (L2)")
         l2_jobs = args.jobs
         l2_test_cmd = [sys.executable, str(TOOLS_DIR / "test.py"), "--compiler", str(l2_exe), "-j", str(l2_jobs)]
         t0 = time.perf_counter()
         if _run(l2_test_cmd, env) != 0:
-            print("\nVERIFY FAILED：L2 编译器全量复验失败", file=sys.stderr)
+            records.append(("test (L2)", "FAIL", time.perf_counter() - t0))
+            _print_summary(records)
+            print("VERIFY FAILED: test (L2)", file=sys.stderr)
             return 1
-        timings.append(("L2 test", time.perf_counter() - t0))
+        records.append(("test (L2)", "PASS", time.perf_counter() - t0))
 
-    if timings:
-        _step("耗时汇总")
-        total = sum(dt for _, dt in timings)
-        for name, dt in timings:
-            print(f"  {name:<26} {dt:6.2f}s")
-        print(f"  {'TOTAL':<26} {total:6.2f}s")
+    _print_summary(records)
 
     if use_stamp and fp:
         _save_stamp(requested_tier, fp, head)
 
-    print("\nVERIFY OK")
+    print("VERIFY OK")
     return 0
 
 
