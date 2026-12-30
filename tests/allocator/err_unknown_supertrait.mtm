@@ -1,0 +1,7 @@
+// ADR-0062 M4b-1: 未知父 trait
+
+trait BadTrait: NoSuchSuper { }
+
+function main(): i32 {
+    return 0;
+}

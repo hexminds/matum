@@ -75,7 +75,23 @@ TEST_CASES = [{'ExpectOutput': '11\n22',
  {'ExpectOutput': '41',
   'Name': 'allocator/test_core_result_pointer_value',
   'File': 'tests/allocator/test_core_result_pointer_value.mtm',
-  'Type': 'run'}]
+  'Type': 'run'},
+ {'ExpectOutput': '77',
+  'Name': 'allocator/test_trait_inherit_impl_marker',
+  'File': 'tests/allocator/test_trait_inherit_impl_marker.mtm',
+  'Type': 'run'},
+ {'ExpectErrors': "type 'SlowHeap' does not implement trait 'NonBlockingAllocator'",
+  'Name': 'allocator/err_missing_marker_impl',
+  'File': 'tests/allocator/err_missing_marker_impl.mtm',
+  'Type': 'compile_error'},
+ {'ExpectErrors': "unknown supertrait 'NoSuchSuper'",
+  'Name': 'allocator/err_unknown_supertrait',
+  'File': 'tests/allocator/err_unknown_supertrait.mtm',
+  'Type': 'compile_error'},
+ {'ExpectErrors': "unknown trait 'NoSuchTrait'",
+  'Name': 'allocator/err_unknown_impl_trait',
+  'File': 'tests/allocator/err_unknown_impl_trait.mtm',
+  'Type': 'compile_error'}]
 
 if __name__ == "__main__":
     tr.emit_suite_result(tr.invoke_test_cases(TEST_CASES, category='Allocator trait v1 slice 1+2+3'))

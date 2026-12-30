@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理、访问与分配模型演进计划与可行性评估
 doc_id: PLAN-MEMORY-MODEL
-version: 0.3
+version: 0.4
 status: Draft
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -165,6 +165,53 @@ function on_timer_safe(): void {
    - **L3 通用页/堆（Buddy / TLSF / UEFI `AllocatePool` / OS `mmap`）**：主要作为 L1/L2 后备内存来源。
 3. **非阻塞分配静态约束（N1）**：新增零开销标记 trait `NonBlockingAllocator : Allocator`（`Arena`/无锁 `Pool`/中断应急池实现，会睡眠换页的分配器不实现），在中断/持锁路径 API 上编译期拦截经典中断分配死锁，无需运行期 `AllocFlags` 或语言级 Effect System。
 
+#### 2.4.1 `NonBlockingAllocator` 标记 trait 设计取舍：为何选择 N-B（附代码对比）
+
+在设计 M4b（[ADR-0062](../adr/0062-nonblocking-allocator-arena-and-new-delete.md)）时，我们面临一个语法与架构约束冲突：
+
+- **背景事实**：Matum 现行 `trait`（[ADR-0035](../adr/0035-allocator-trait-v1-slice1.md)）采用**结构化签名匹配**——既没有 `impl Trait for Type` 显式声明，也没有 `trait Sub: Super` 继承语法。只要某个类型定义了同签名的 `alloc_raw` 与 `free_raw`，就自动满足 `Allocator`。
+- **问题核心**：如果 `NonBlockingAllocator` 只是没有任何方法的**空 trait**，在结构化匹配下**所有类型都会自动满足它**，无法在编译期拦截会睡眠/换页的阻塞分配器。
+
+为此我们对比了两种表达方案：
+
+| 方案 | 实现方式 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- | --- |
+| **N-A** | 在空标记 trait 里塞一个约定式空壳方法 `function non_blocking_marker(): void;`，实现者手写空函数“盖章” | 不改 lexer/parser，改动最小、双前端固定点风险最低 | 写法约定式，未来若新增 `Send`/`Sync`/`Copy` 等 marker trait 需不断复制空壳函数模式 | 否决（用户 2026-12-30 拍板） |
+| **N-B（采纳）** | 新增 `trait Sub: Super` 继承语法与 `impl Trait for Type;` 显式标记声明（`impl`/`for` 作上下文关键字） | 语义正统、零空壳函数污染，可直接复用于未来其他 marker trait；`A: NonBlockingAllocator` 同时校验父 trait 签名族与显式 `impl` | 需同步改动双前端 parser/AST/模块合并与语义表，故拆为独立切片 `M4b-1` 控制风险 | **采纳**（用户 2026-12-30 拍板） |
+
+**代码对比示例**：
+
+- **方案 N-A（已否决）**：
+
+```matum
+trait NonBlockingAllocator {
+    function alloc_raw(size: usize, align: usize): Result(pointer(byte), core::AllocError);
+    function free_raw(p: pointer(byte), size: usize, align: usize): void;
+    function non_blocking_marker(): void;   // 约定式空壳标记
+}
+
+export function non_blocking_marker(a: Arena): void {}
+```
+
+- **方案 N-B（已采纳，ADR-0062）**：
+
+```matum
+// 支持 trait 继承
+trait NonBlockingAllocator: Allocator { }
+
+// 显式“盖章”（零运行时开销：不产生代码、符号或虚表）
+impl NonBlockingAllocator for Arena;
+
+function on_irq[A: NonBlockingAllocator](a: A): void {
+    let r = alloc_raw(a, 64, 8);
+}
+
+on_irq(arena);          // ✓ 通过：已显式 impl 且满足父 trait Allocator 签名族
+on_irq(blocking_heap);  // ✗ 编译报错：type 'BlockingHeap' does not implement trait 'NonBlockingAllocator'
+```
+
+- **历史 `new` / `delete` 处置取舍（决策 3）**：用户同步拍板采纳 **D-A**——立即在双前端将 `new`/`delete` 设为 `compile_error`，同步迁移 `src/lib/buffer.mtm`、`src/lib/jsonc.mtm` 及存量测试，一步到位落实 A1「无隐藏全局堆」。
+
 ---
 
 ## 3. 结合 Matum 代码实践的四维可行性评估
@@ -211,7 +258,9 @@ function on_timer_safe(): void {
 | **M1（前置基建）** | 局部变量确定性初始化（`check_definite_init`，标量严格 + 聚合过渡边界）+ `errdefer`（共享 `defer` LIFO 栈、零 Drop Flag） | [ADR-0058](../adr/0058-definite-init-and-errdefer.md)（`Proposed`，已起草） | ADR-0039、ADR-0048、TC-0181 | 双前端诊断文案逐字一致；`Ok` 路径 `errdefer` 0 指令；12 模块固定点一致 |
 | **M2（销毁机制 C1）** | `linear` 类型标记、结构体传染性、use-after-move、分支汇合消费一致性、`defer`/`errdefer` 线性消费联动、`linear_into_raw`/`linear_from_raw` | [ADR-0059](../adr/0059-linear-resources.md)（`Accepted`，待开卡实施） | M1（ADR-0058）、ADR-0057 | 零 Drop Flag；漏消费/重复消费/条件单分支消费均编译报错；双前端全绿 |
 | **M3（访问与借用）** | XOR 可变独占检查（**函数内精简版 Polonius CFG/loan 数据流**，含非重叠字段拆分）、B1 禁止自定义结构体/全局存 `ref`、V1 内置非逃逸视图（含存量平滑迁移）、R1 返回借用隐式绑定、G1～G3 全局可变 `unsafe` 隔离 | [ADR-0060](../adr/0060-borrow-exclusivity-and-global-isolation.md)（`Accepted`，按 M3a → M3b → M3c 切片实施） | M2、L2 `sema_mem.mtm` 拆模（`TC-0263` 已完成） | 扩容悬空与切片悬空均编译报错；例 1/2/3 与合法拆分借用全绿；13 模块固定点一致 |
-| **M4（分配体系与硬件/SSA 衔接）** | `NonBlockingAllocator`（N1）、Arena-1/2 标准库参考实现、淘汰/降级 `new`/`delete`、`MaybeUninit(T)`（收紧 M1 过渡规则）、五档原子序、切片边界检查 + `get_unchecked`、SSA `noalias` 标记衔接 | 待开独立 ADR（M4 按子切片拆开） | M3、ADR-0029（优化项） | 中断路径误传阻塞分配器编译报错；Arena-1 连续分配与防 reset UAF 全绿；`MaybeUninit` 收紧回归全绿 |
+| **M4a（未初始化收紧）** | `core::MaybeUninit(T)`、安全区 `address(uninit)` 禁令（策略 A）、聚合部分初始化收紧 | [ADR-0061](../adr/0061-maybe-uninit-and-init-tightening.md)（`Accepted`，`TC-0268` 已落地） | M3（ADR-0060） | 双前端全绿；13 模块固定点一致 |
+| **M4b（分配体系与淘汰 `new`/`delete`）** | N-B `trait Sub: Super` + `impl Trait for Type;`、`NonBlockingAllocator`（N1）、`Arena-1/2` 标准库参考实现、D-A 淘汰 `new`/`delete`（按 `M4b-1 → M4b-2 → M4b-3` 拆卡） | [ADR-0062](../adr/0062-nonblocking-allocator-arena-and-new-delete.md)（`Accepted`，`TC-0269` 起实施） | M4a（ADR-0061） | 中断路径误传阻塞分配器编译报错；`Arena-1` 连续分配与防 `reset` UAF 全绿；`new`/`delete` 直接报错 |
+| **M4c/M4d（硬件契约与 SSA 衔接）** | 五档原子序、切片边界检查 + `get_unchecked`、SSA `noalias` 标记与边界检查消除 | 待开独立 ADR（M4c / M4d） | M4b、ADR-0029（优化项） | 边界检查与 `noalias` 优化生效可观测 |
 | **M5+（远期探索：`tatum+matum` 高低级协同）** | ① `matum↔tatum` 结构化内联汇编协同（类型偏移/寄存器约束穿透，衔接 ADR-0013）；② 轻量级 `requires`/`ensures` 契约（Debug 断言 + Release SSA 值域分析消除切片越界检查）；③ 基于 `tatum` 的轻量机器级 ABI/中断帧对称自检（明确不引入重型定理证明器） | 远期探索，待 M4 与 ADR-0029 成熟后另行立项 ADR | M4、ADR-0013、ADR-0029、`tatum` 协同 | 契约消除热点循环越界检查可观测；中断函数压栈/出栈对称性与禁 SSE 静态自检零漏报 |
 
 ---

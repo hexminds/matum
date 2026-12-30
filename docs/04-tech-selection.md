@@ -1,7 +1,7 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.12
+version: 0.13
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -15,9 +15,9 @@ source_of_truth: true
 ## 1. 选型原则
 
 1. **编译器本体零第三方依赖**：只允许 C11 标准库与目标平台 API（Win32 / POSIX）。
-2. **工具链复用优于自研**：汇编与链接交给成熟工具（`ml64`/`link`、`as`/`ld`），编译器只产汇编文本。
-3. **构建系统只做一件事**：CMake 负责把 `src/**/*.c` 编成 `matumc.exe`，不承载代码生成或测试编排。
-4. **测试与门禁不引入生态包袱**：PowerShell 跑套件，Python 标准库跑文档门禁，不引入 Jest/Vitest/pytest 之类的框架。
+2. **工具链复用优于自研**：汇编与链接交给外部工具链（主力为兄弟仓 `tatum` / `tatum-link`，Windows 亦兼容 `ml64`/`link`，8086-rom 用 `nasm`/`bochs`），编译器只产汇编文本。
+3. **构建系统只做一件事**：CMake 负责把 `src/**/*.c` 编成 `matumc[.exe]`，不承载代码生成或测试编排。
+4. **测试与门禁不引入生态包袱**：全部构建、测试、自举与文档门禁统一使用纯 Python 3 标准库脚本（`tools/build.py`、`tools/test.py`、`tools/bootstrap.py`、`tools/verify.py`，已于 `TC-0182` 去除 PowerShell 依赖），不引入 Jest/Vitest/pytest 之类的框架。
 5. **任何新增依赖都是 L2 变更**：先写 ADR，再进 §5 白名单。
 
 ## 2. 评估矩阵（关键项）
@@ -27,38 +27,38 @@ source_of_truth: true
 | 宿主实现语言 | C11 | C++17 / Rust / Go / 自举优先 | C++/Rust 引入运行时与构建复杂度，违背"最小可信内核"；Go 需 GC；自举优先会陷入"没有编译器就写不了编译器" |
 | 构建系统 | CMake ≥ 3.21 | MSBuild 手写 / Makefile / 直接 cl 脚本 | Makefile 在 Windows 上依赖额外 shell；直接 cl 脚本无法表达 Debug/Release 与依赖 |
 | 目标代码落地 | 外部汇编器 + 链接器 | 自研汇编器 / 自研 ELF/PE 写出 | 自研会让"编译器是否正确"与"目标格式是否正确"耦合，破坏可验证性（ADR-0006） |
-| 目标架构 | x86-64 | 32 位 x86 / ARM64 | 寄存器与 ABI 复杂度最低、工具链最成熟；ARM64 需重写后端且当前无验证环境 |
-| 汇编方言 | Windows MASM；Linux C11 使用 Tatum 原生 x64 语法 | 只做 MASM / GNU GAS AT&T | 单一方言无法覆盖 Linux；AT&T 与现有发射模板差异过大；Linux 目标由 Tatum 原生语法处理，不依赖 GNU as |
-| 中间表示 | 自研三地址码 | LLVM IR / 无 IR（AST 直发） | LLVM 是巨型依赖且与自举目标冲突；无 IR 已被证明维护困难（ADR-0003） |
-| 自举 I/O | stdin/stdout | 文件 I/O / 命令行 | 自举编译器不能用依赖运行时的文件 API（鸡生蛋问题，ADR-0004） |
-| 测试编排 | PowerShell 套件 + JSON/HTML 报告 | CTest / Pester / 自研 runner | CTest 无法表达"编译后运行并断言 stdout"的用例形态；Pester 增加依赖（ADR-0009） |
+| 目标架构 | x86-64（主力 hosted + freestanding）与 16 位 8086 实模式（ROM 目标） | 32 位 x86 / ARM64 | x86-64 覆盖桌面/服务器/裸机，8086-rom 由 ADR-0014/0015 批准并落地；ARM64 需重写后端且当前无验证环境 |
+| 汇编方言 | 三平台主力使用 Tatum 原生语法（Windows win64 / Linux elf64 / macOS Mach-O）；Windows 另兼容 MASM | 只做 MASM / GNU GAS AT&T | 单一方言无法跨平台；AT&T 与现有发射模板差异过大；Tatum 原生语法统一覆盖 Win/Linux/macOS（ADR-0021 / ADR-0040 / ADR-0054） |
+| 中间表示 | 自研三地址码 + Block-Argument SSA（ADR-0029，C11 优化/差分推进中） | LLVM IR / 无 IR（AST 直发） | LLVM 是巨型依赖且与自举目标冲突；无 IR 已被证明维护困难（ADR-0003）；Block-Argument SSA 与 `phi` 等价且更易维护（见 §8） |
+| 自举 I/O | L1 走 stdin/stdout；L2 多模块编译器走 `std.sys` OS 原语 | 仅文件 I/O / 仅 stdin | L1 避免鸡生蛋问题（ADR-0004）；L2 经 `std.sys` 跨平台抽象实现无 CRT 自举（ADR-0021 / ADR-0055） |
+| 测试编排 | 纯 Python 3 并发套件（`tools/test.py` + `tests/*/test.py` + `meta.json`）+ 可选 JSON/HTML 报告 | CTest / Pester / PowerShell / pytest | `TC-0182` 已全量迁移去除 PowerShell 依赖；CTest 无法表达"编译后运行并断言 stdout"；Pester/pytest 增加外部框架依赖 |
 | 文档门禁 | Python 标准库脚本 | Node 脚本 / PowerShell 脚本 | Node 引入 npm 生态；PowerShell 处理 UTF-8/YAML 文本易踩编码坑；Python 标准库足够（ADR-0010） |
 | 文档渲染 | Markdown 为源，本地生成 HTML | 手工维护 HTML / 引入静态站点框架 | 手工维护已出现漂移；框架引入依赖（ADR-0011） |
-| 代码组织模型（目标态，ADR-0016） | 四层：Package / Module / Namespace / Symbol | 保持 ADR-0005 文件级模块 | 已被 L3 决策取代；实现待 T-16 切片，未落地前不得写成现状 |
-| 链接器（Windows x64） | Visual Studio 2026 `link.exe`（现状 `ml64` + `link`） | `tatum-link` / 自研链接器 | 使用者 2026-12-10 决定暂不采用 `tatum-link`；自研违反 I-04/ADR-0006；ADR-0016 明确不授权 |
-| 资源销毁机制（规划选型，未实现，待 ADR） | **C1 两层模型**：POD/普通值按作用域自由丢弃 + `linear` 资源显式消费（联动 `defer`/`errdefer`），无隐式 Drop | 方案 A（仿射类型 + 隐式 Drop）/ 方案 B（全员严格线性）/ 方案 C2（POD + 隐式 Drop + `linear` 三层混合） | 隐式 Drop（A/C2）与显式 `Allocator` 冲突（迫使容器内嵌 allocator 指针）、无法返回 `Result` 处理清理失败、条件移动需引入运行期 Drop Flag 与隐藏控制流、双前端实现成本翻倍；全员线性（B）对标量/POD 不实用；详见 §7（**当前未实现，落地前须按 I-10 另开 ADR**） |
-| 内存访问与借用模型（规划选型，未实现，待 ADR） | **B1 非逃逸第二类引用 + 可变即独占（XOR Mutability）+ V1 内置非逃逸视图 + R1 隐式绑定返回借用** | 路线 A（Zig 式无借用检查）/ 路线 B2（Rust 式 `'a` 生命周期标注与结构体持引用）/ V2（切片不参与借用检查）/ R2（禁止函数返回引用） | 路线 A 无法编译期拦截扩容 UAF 且失去 `noalias` 优化；B2 追求通用表现力但引入高复杂度生命周期求解器，违背“克制表现力、安全优先”理念且双前端自举成本过高；V2 放任切片悬空；R2 损害容器访问人体工学；详见 §7（**当前未实现，落地前须按 I-10 另开 ADR**） |
-| 内存分配与全局状态模型（规划选型，未实现，待 ADR） | **A1 彻底显式 `Allocator` + 四层分配金字塔（Arena-1/2）+ N1 `NonBlockingAllocator` 静态约束 + G1～G3 全局可变隔离** | A2（`std` 保留隐式全局堆 `new`/`delete`）/ N2（单一 `Allocator` + 运行时 `AllocFlags`）/ 裸可变全局安全区直写 | A2 导致标准库分裂与隐藏全局锁/OOM；N2 引入运行期 flags 开销且编译期无法拦截中断分配死锁；安全区直写全局可变变量破坏 XOR 独占并引发中断/多核数据竞争；详见 §7（**当前未实现，落地前须按 I-10 另开 ADR**） |
+| 代码组织模型（已落地，ADR-0016） | 四层：Package / Module / Namespace / Symbol | 保持 ADR-0005 文件级模块 | T-16 ①–⑤ 已闭环（清单/锁/求解/多文件模块/三层 stdlib/双前端固定点），`module` 关键字已退役（TC-0254） |
+| 链接器（全平台） | 兄弟仓 `tatum-link`（Windows win64 / Linux elf64 / macOS Mach-O 默认主力；Windows 亦兼容 `link.exe`） | 仅 `link.exe` / 自研链接器 | 自研违反 I-04/ADR-0006；ADR-0021（2026-12-15）与 ADR-0054 已接入 `tatum`/`tatum-link` 剥离 CRT，L2 自举默认 `toolchain=tatum` |
+| 资源销毁机制（已落地，ADR-0059） | **C1 两层模型**：POD/普通值按作用域自由丢弃 + `linear` 资源显式消费（联动 `defer`/`errdefer`），无隐式 Drop | 方案 A（仿射类型 + 隐式 Drop）/ 方案 B（全员严格线性）/ 方案 C2（POD + 隐式 Drop + `linear` 三层混合） | 隐式 Drop（A/C2）与显式 `Allocator` 冲突、无法返回 `Result`、需要运行期 Drop Flag；全员线性（B）对标量/POD 不实用；详见 §7（M1 `TC-0260` / M2 `TC-0261` 已落地） |
+| 内存访问与借用模型（已落地，ADR-0060） | **B1 非逃逸第二类引用 + 可变即独占（XOR Mutability，精简版 Polonius）+ V1 内置非逃逸视图 + R1 隐式绑定返回借用** | 路线 A（Zig 式无借用检查）/ 路线 B2（Rust 式 `'a` 生命周期标注与结构体持引用）/ V2（切片不参与借用检查）/ R2（禁止函数返回引用） | 路线 A 无法编译期拦截扩容 UAF 且失去 `noalias` 优化；B2 引入高复杂度生命周期求解器；V2 放任切片悬空；R2 损害容器访问人体工学；详见 §7（M3a–M3c `TC-0264`～`TC-0267` 已落地） |
+| 内存分配与全局状态模型（分切片推进中） | **A1 彻底显式 `Allocator` + 四层分配金字塔（Arena-1/2）+ N1 `NonBlockingAllocator`（N-B）+ G1～G3 全局可变隔离 + `MaybeUninit(T)`** | A2（保留隐式全局堆 `new`/`delete`）/ N2（运行期 `AllocFlags`）/ 裸可变全局安全区直写 | A2 导致标准库分裂与隐藏全局锁/OOM；N2 引入运行期开销且编译期无法拦截中断分配死锁；G1～G3 已落地（ADR-0060），M4a（ADR-0061 / `TC-0268`）与 M4b-1（ADR-0062 / `TC-0269`）已落地，M4b-2/3 与 M4c/M4d 待实施 |
 
 ## 3. 运行时与构建依赖
 
 | 组件 | 版本要求 | 用途 | 缺失后果 |
 | --- | --- | --- | --- |
-| MSVC（`cl`/`ml64`/`link`） | VS 2022+（本机实测 VS 18 Enterprise，MSVC 14.51） | 编译宿主前端、汇编链接生成物 | 无法构建、无法运行测试 |
+| MSVC（`cl`；另兼容 `ml64`/`link`） | VS 2022+（本机实测 VS 18 Enterprise，MSVC 14.51/14.52） | Windows 宿主编译 C11 前端 `matumc.exe`；可选回退汇编/链接生成物 | Windows 上无法构建 C11 前端 |
 | Windows SDK | 10.0.26100 实测 | `rc`/`mt`、链接库 | CMake 配置失败、链接缺库 |
-| CMake | ≥ 3.21（本机 4.3.1-msvc1） | 构建 `matumc.exe` | 只能手工调用 `cl` |
-| PowerShell | 5.1 或 7+ | `build.ps1`/`test.ps1`/`verify.ps1` | 无法构建与测试 |
-| Python | ≥ 3.10（本机 3.13 Win / 3.10.0 macOS） | 构建、测试、自举与文档门禁（全部 `tools/*.py` 入口） | 任一 Python 工具入口均不可用（`tools/*.py` 用 PEP 604 `X \| None`，<3.10 import 即崩；详见 [process/build-environment-requirements.md](./process/build-environment-requirements.md) §2） |
-| Node.js | ≥ 18（本机 22） | `tests/scripts/gen_html.js` 生成测试报告 | 测试仍跑，只是不产 HTML 报告 |
+| CMake + Ninja | CMake ≥ 3.21（本机 4.3.1-msvc1） | 构建 `matumc[.exe]`（统一扁平布局 `build/debug\|release/`） | 只能手工调用 `cl`/`cc` |
+| `tatum` / `tatum-link`（兄弟仓） | 与本仓协同（`tools/env_config.py` 自动探测） | Windows / Linux / macOS 默认汇编与链接工具链、L2 自举固定点 | 无法完成默认 Tatum 工具链汇编/链接与 L2 自举 |
+| Python | ≥ 3.10（本机 3.13 Win / 3.10.0 macOS） | 构建、测试、自举与文档门禁（全部 `tools/*.py` 入口，已去除 PowerShell 依赖） | 任一 Python 工具入口均不可用（`tools/*.py` 用 PEP 604 `X \| None`，<3.10 import 即崩；详见 [process/build-environment-requirements.md](./process/build-environment-requirements.md) §2） |
+| Node.js（可选） | ≥ 18（本机 22） | 仅 `tests/scripts/gen_html.js` 生成旧版 HTML 测试报告 | 不影响构建与测试执行 |
 
 ## 4. 依赖清单
 
 - **编译器本体**：无第三方库。链接的系统库仅 `advapi32`（Windows 平台层使用注册表相关 API），其余由 `link` 默认提供。
-- **测试与门禁**：Python 标准库（`pathlib`/`re`/`json`/`subprocess`/`argparse`）、Node 内置模块（`fs`/`path`）、PowerShell 内置 cmdlet。
-- **生成物**：`build/matumc.exe`、`tests/test_reports/{results.json,report.html}`、`docs/site/**`（均不入库或入库但非事实源）。
-- **外部工具（不打包、只调命令行）**：`nasm`（`-f bin` 出 16 位 flat 镜像，`--target=8086-rom` 的唯一汇编器，I-04）与 `bochs`（跑 ROM，`port_e9_hack` 作执行证据）。两者都只在 8086 目标与 `tests/rom8086` 里用到；缺失时该套件显式跳过，不影响 x86-64 链路。路径分别由 `MATUM_NASM` / `MATUM_BOCHS` 覆盖。
-- **Linux x86-64 外部工具**：`tatum` 使用 `--syntax=tatum` 汇编 Linux 后端发射的原生语法；freestanding 以 `-f elf64` 生成 relocatable object，普通目标再调用 `tatum-link`。二者是目标工具链，不链接进编译器；缺失时明确失败，不静默回退。`tests/freestanding/test_linux.py` 需可用 GCC C 编译器作为互操作驱动。
-- **外部工具（依赖获取，ADR-0020）**：`git`（`--fetch` 时克隆 `git:` 依赖，`https://` 专用）。**不是库依赖**——不引入 libgit2/libcurl，NFR-02 不变。只在 `--fetch` 且清单含 `git:` 依赖时调用；缺失即报错，不做内置实现（ADR-0020 D7）。调用时固定 `-c core.hooksPath= -c core.autocrlf=false -c advice.detachedHead=false`，不执行依赖包内脚本。路径由 `MATUM_GIT` 覆盖。**当前未实现**：`--fetch` 与缓存目录都还不存在，本行登记的是已冻结的决策（ADR-0020 Accepted），不是已落地能力。
+- **测试与门禁**：纯 Python 3 标准库（`pathlib`/`re`/`json`/`subprocess`/`argparse`/`concurrent.futures`）；可选 `tests/scripts/gen_html.js` 使用 Node 内置模块（`fs`/`path`）。已彻底去除 PowerShell 依赖（`TC-0182`）。
+- **生成物**：`build/debug|release/matumc[.exe]`、`bootstrap/l2_stage{1,2,3}[.exe]`、`tests/test_reports/{results.json,report.html}`、`docs/site/**`（均不入库或非事实源）。
+- **外部工具（不打包、只调命令行）**：`nasm`（`-f bin` 出 16 位 flat 镜像，`--target=8086-rom` 的唯一汇编器，I-04）与 `bochs`（跑 ROM，`port_e9_hack` 作执行证据）。两者都只在 8086 / `x64_os` 目标相关套件里用到；缺失时显式跳过，不影响 hosted x86-64 链路。路径分别由 `MATUM_NASM` / `MATUM_BOCHS` 覆盖。
+- **跨平台外部工具链**：兄弟仓 `tatum`（`--syntax=tatum` / `--syntax=nasm`）与 `tatum-link` 负责 Windows win64、Linux elf64 与 macOS Mach-O 的汇编与链接（ADR-0021 / ADR-0040 / ADR-0054）。二者是独立外部工具链，不链接进编译器；缺失时明确失败，不静默回退。`tests/freestanding/test_linux.py` 需可用 GCC C 编译器作为互操作驱动。
+- **外部工具（依赖获取，ADR-0020）**：`git`（`--fetch` 时克隆 `git:` 依赖，`https://` 专用）。**不是库依赖**——不引入 libgit2/libcurl，NFR-02 不变。只在 `--fetch` 且清单含 `git:` 依赖时调用；缺失即报错，不做内置实现（ADR-0020 D7）。调用时固定 `-c core.hooksPath= -c core.autocrlf=false -c advice.detachedHead=false`，不执行依赖包内脚本。路径由 `MATUM_GIT` 覆盖。**已实现**：`path:`（`TC-0034`）、`registry:`（`TC-0035`）与 `git:`（`TC-0036`）均已落地并由常驻套件 `tests/fetch`、`tests/registry`、`tests/git` 覆盖。
 
 ## 5. 暂不引入（白名单外一律需 ADR）
 
@@ -70,16 +70,21 @@ source_of_truth: true
 | 包管理器（vcpkg、Conan） | 无第三方依赖，无需解析；**注意**：ADR-0016 的「包管理」是 Matum **语言级** Package（清单/锁/版本），与此表的 C/C++ 构建期包管理器不是同一概念，解禁前者不等于引入后者 |
 | 静态分析器（clang-tidy、PVS）作为门禁 | 当前以 `/W4` + 评审为准；引入需先解决误报治理（后续可评估） |
 | 文档静态站点框架（MkDocs、Docusaurus） | 需要 Node/Python 生态；`tools/gen_docs_site.py` 已够用 |
-| CI 服务与远端（GitHub Actions 等） | 已使用 GitHub 托管远端与 `.github/workflows/ci.yml`（`docs-and-governance` + `build-windows` + `build-linux` + `build-macos`）；macOS x86_64 job 由 ADR-0054 决策 7 授权，仅只读 checkout 兄弟仓 `hexminds/tatum` 与调用纯 Python 入口，不引入新第三方依赖 |
-| 代码格式化工具（clang-format） | 现有代码风格稳定，格式化会制造巨量 diff；如需引入先冻结改动窗口 |
+
+### 已移出「暂不引入」白名单的既有能力（2026-12-30 校准）
+
+| 项目 | 现状说明 |
+| --- | --- |
+| GitHub Actions CI | 已启用 `.github/workflows/ci.yml`（`docs-and-governance` + `build-windows` + `build-linux` + `build-macos`）；macOS x86_64 job 由 ADR-0054 决策 7 授权 |
+| `clang-format` | 已接入 `tools/format.py` 与 `.clang-format`，并内置为 `tools/verify.py` 门禁（改动 `src/**/*.{c,h}` 收口必检） |
 
 ## 6. 变更规则
 
 新增/替换依赖、升级大版本、把 §5 中的项目拉进白名单，都属于 **L2 变更**：必须先有 `Accepted` ADR，并同步本文件 §3–§5、`09-operations.md` 与 `plan/risks.md`。
 
-## 7. 内存管理与访问模型选型记录（规划中，未实现）
+## 7. 内存管理与访问模型选型记录（分切片落地中）
 
-> **状态声明（P-04 / I-07）**：本节记录 2026-12-30 面向 OS / BIOS / UEFI 场景的规划选型结论，**属于目标态设计选型，当前尚未实现**，不得视为既有语言能力。正式实施前须按 I-10 分阶段另开 L3 ADR 冻结语法、语义与双前端契约。完整演进计划、结合双前端代码实践的四维可行性评估与工程暗礁详见 [plan/memory-model-plan.md](./plan/memory-model-plan.md)（Draft）。
+> **状态声明（P-04 / I-07）**：本节记录 2026-12-30 面向 OS / BIOS / UEFI 场景的选型结论。截至 2026-12-30，**M1（ADR-0058 / `TC-0260`）、M2（ADR-0059 / `TC-0261`）、M3a–M3c（ADR-0060 / `TC-0264`～`TC-0267`）、M4a（ADR-0061 / `TC-0268`）与 M4b-1（ADR-0062 / `TC-0269`）已落地**；**M4b-2/3（`Arena-1/2`、淘汰 `new`/`delete`）与 M4c/M4d 尚未落地**，落地前不得写成既有能力。完整演进计划、结合双前端代码实践的四维可行性评估与工程暗礁详见 [plan/memory-model-plan.md](./plan/memory-model-plan.md)。
 
 ### 7.1 核心设计哲学与既有地基
 
@@ -217,18 +222,18 @@ unsafe {
      - **Arena-2（索引池）**：返回整数句柄 `NodeId`（POD），用于 AST/树/图等自引用结构，零 `unsafe` 且 32 位索引更省内存。
    - **L2 固定块对象池（`Pool` / `Slab`）**：O(1) 无碎片分配与精确 `linear` 归还，服务高频同尺寸内核对象。
    - **L3 通用页/堆（Buddy / TLSF / UEFI `AllocatePool` / OS `mmap`）**：主要作为 L1/L2 后备内存来源或处理变长交错分配。
-3. **非阻塞分配静态约束（N1）**：在 `Allocator` 之上定义零开销标记 trait `NonBlockingAllocator : Allocator`（`Arena` / 无锁 `Pool` / 中断应急池实现，会睡眠换页的分配器不实现）。中断或持锁路径 API 约束 `A: NonBlockingAllocator`，编译期拦截经典中断分配死锁，无需引入运行期 `AllocFlags` 或语言级 Effect System。
+3. **非阻塞分配静态约束（N1，[ADR-0062](./adr/0062-nonblocking-allocator-arena-and-new-delete.md) 拍板 N-B）**：通过 `trait Sub: Super` 继承与 `impl Trait for Type;` 显式标记声明（`impl`/`for` 作上下文关键字），在 `Allocator` 之上定义零开销标记 trait `NonBlockingAllocator: Allocator`（`Arena`/`LinearArena`/无锁 `Pool`/中断应急池显式 `impl`，会睡眠换页的分配器不 `impl`）。中断或持锁路径 API 约束 `A: NonBlockingAllocator`，编译期拦截经典中断分配死锁，无需引入运行期 `AllocFlags` 或约定式空壳标记方法。
 
 ### 7.8 后续分阶段 ADR 落地建议（规划）
 
 遵循 Matum「按切片逐项 ADR、双前端（C11 + L2）同步」的工程纪律，建议按以下依赖顺序拆分正式 ADR 与实施切片：
 
-1. **切片 M1（前置基建）**：`Definite Initialization`（先赋值后使用静态检查）+ `errdefer` 语句（补齐与 `defer` 的对称性）。
-2. **切片 M2（销毁机制 C1）**：`linear` 类型标记、传染性规则、移动后失效（use-after-move）、分支汇合消费一致性、`defer`/`errdefer` 线性消费联动、以及 `linear_into_raw`/`linear_from_raw`。
-3. **切片 M3（访问与借用 B1 + XOR + V1 + R1 + 全局隔离）**：局部可变独占检查（含结构体非重叠字段拆分）、禁止自定义结构体/全局存 `ref(T)`、内置非逃逸 `Slice(T)`/`Str` 视图、返回借用隐式绑定、以及裸可变全局 `unsafe` 隔离。
+1. **切片 M1（前置基建，已落地：`ADR-0058` / `TC-0260`）**：`Definite Initialization`（先赋值后使用静态检查）+ `errdefer` 语句（补齐与 `defer` 的对称性）。
+2. **切片 M2（销毁机制 C1，已落地：`ADR-0059` / `TC-0261`）**：`linear` 类型标记、传染性规则、移动后失效（use-after-move）、分支汇合消费一致性、`defer`/`errdefer` 线性消费联动、以及 `linear_into_raw`/`linear_from_raw`。
+3. **切片 M3（访问与借用 B1 + XOR + V1 + R1 + 全局隔离，已落地：`ADR-0060` / `TC-0264`～`TC-0267`）**：局部可变独占检查（精简版 Polonius，含结构体非重叠字段拆分）、禁止自定义结构体/全局存 `ref(T)`、内置非逃逸 `Slice(T)`/`Str` 视图、返回借用隐式绑定、以及裸可变全局 `unsafe` 隔离。
 4. **切片 M4（分配体系与底层硬件/SSA 衔接，按 `M4a → M4b → M4c → M4d` 推进）**：
-   - **M4a**（[ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md)，`Accepted`，待开卡实施）：`core::MaybeUninit(T)`、安全区 `address(uninit)` 禁令（策略 A：`unsafe` 内放行）与聚合部分初始化收紧；
-   - **M4b**（待开 ADR）：`NonBlockingAllocator` 静态约束、`Arena-1/2` 标准库升级、历史 `new`/`delete` 直接报错；
+   - **M4a**（[ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md)，`Accepted`，`TC-0268` 已落地）：`core::MaybeUninit(T)`、安全区 `address(uninit)` 禁令（策略 A：`unsafe` 内放行）与聚合部分初始化收紧；
+   - **M4b**（[ADR-0062](./adr/0062-nonblocking-allocator-arena-and-new-delete.md)，`Accepted`，拍板 N-B + D-A）：`trait Sub: Super` + `impl Trait for Type;`、`NonBlockingAllocator` 静态约束、`Arena-1/2` 标准库升级、历史 `new`/`delete` 立即报错（按 `M4b-1 → M4b-2 → M4b-3` 实施）；
    - **M4c**（待开 ADR）：五档原子内存序（`Relaxed`/`Acquire`/`Release`/`AcqRel`/`SeqCst`）+ 切片边界检查与 `unsafe { get_unchecked }`；
    - **M4d**（待开 ADR）：向 Block-Argument SSA（[ADR-0029](./adr/0029-block-argument-ssa-ir.md)）传递 `noalias` 标记并落地冗余加载与基础边界检查消除。
 

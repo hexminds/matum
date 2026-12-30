@@ -170,10 +170,14 @@ static GenericTemplate *g_generic_templates = NULL;
 static int g_generic_template_count = 0;
 static int g_generic_template_cap = 0;
 
-/* ---- trait 签名族注册表（ADR-0035） ---- */
+/* ---- trait 签名族注册表（ADR-0035）与显式标记实现表（ADR-0062） ---- */
 static ASTNode **g_traits = NULL;
 static int g_trait_count = 0;
 static int g_trait_cap = 0;
+
+static ASTNode **g_trait_impls = NULL;
+static int g_trait_impl_count = 0;
+static int g_trait_impl_cap = 0;
 
 static ASTNode *trait_named(const char *name) {
     for (int i = 0; i < g_trait_count; i++) {
@@ -181,6 +185,21 @@ static ASTNode *trait_named(const char *name) {
             return g_traits[i];
     }
     return NULL;
+}
+
+static void validate_trait_decls_and_impls(void);
+
+static int trait_has_explicit_impl(const char *trait_name, const char *type_name) {
+    if (!trait_name || !type_name)
+        return 0;
+    for (int i = 0; i < g_trait_impl_count; i++) {
+        ASTNode *im = g_trait_impls[i];
+        if (strcmp(im->impl_trait_name, trait_name) == 0 &&
+            strcmp(im->impl_target_type, type_name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 typedef struct {
@@ -750,6 +769,7 @@ static void collect_symbols(ASTNode *program) {
     g_enum_constant_count = 0;
     g_generic_template_count = 0;
     g_trait_count = 0;
+    g_trait_impl_count = 0;
     g_panic_handler_decl = NULL;
     for (int i = 0; i < program->stmt_count; i++) {
         ASTNode *stmt = program->stmts[i];
@@ -757,6 +777,10 @@ static void collect_symbols(ASTNode *program) {
             g_traits = (ASTNode **)grow_array(g_traits, &g_trait_cap, g_trait_count + 1,
                                               sizeof(ASTNode *));
             g_traits[g_trait_count++] = stmt;
+        } else if (stmt->type == AST_IMPL_TRAIT) {
+            g_trait_impls = (ASTNode **)grow_array(g_trait_impls, &g_trait_impl_cap,
+                                                   g_trait_impl_count + 1, sizeof(ASTNode *));
+            g_trait_impls[g_trait_impl_count++] = stmt;
         } else if (stmt->type == AST_FUNC_DEF) {
             if (stmt->func_type_param_count > 0) {
                 /* 泛型函数模板：不参与普通重载，登记后等待实参推断单态化 */
@@ -802,6 +826,7 @@ static void collect_symbols(ASTNode *program) {
         }
     }
     resolve_panic_handler();
+    validate_trait_decls_and_impls();
 }
 
 /* ---- 局部变量环境 ---- */
@@ -1682,6 +1707,77 @@ static int trait_impl_has_method(const char *trait_name, const ASTNode *method,
     return 0;
 }
 
+static int check_trait_satisfies(const ASTNode *tr, const TypeArg *arg, const ASTNode *site,
+                                 int require_explicit, int depth) {
+    if (!tr || depth > 16)
+        return 1;
+    /* 空体标记 trait 或声明了父 trait 的 trait：在约束点要求显式 impl Trait for Type; */
+    if (require_explicit && (tr->trait_method_count == 0 || tr->trait_super_count > 0)) {
+        if (!trait_has_explicit_impl(tr->trait_name, arg->type_name)) {
+            char msg[320];
+            snprintf(msg, sizeof(msg), "type '%s' does not implement trait '%s'",
+                     arg->type_name ? arg->type_name : "type", tr->trait_name);
+            irgen_error_at(site, msg);
+            return 0;
+        }
+    }
+    for (int s = 0; s < tr->trait_super_count; s++) {
+        const char *sname = tr->trait_supers[s];
+        ASTNode *super_tr = trait_named(sname);
+        if (!super_tr) {
+            char msg[192];
+            snprintf(msg, sizeof(msg), "unknown supertrait '%s'", sname);
+            irgen_error_at(tr, msg);
+            return 0;
+        }
+        if (!check_trait_satisfies(super_tr, arg, site, 0, depth + 1))
+            return 0;
+    }
+    for (int m = 0; m < tr->trait_method_count; m++) {
+        ASTNode *sig = tr->trait_methods[m];
+        if (!trait_impl_has_method(tr->trait_name, sig, arg)) {
+            char msg[320];
+            snprintf(
+                msg, sizeof(msg),
+                "type '%s' does not implement trait '%s': missing '%s' with matching signature",
+                arg->type_name ? arg->type_name : "type", tr->trait_name,
+                sig->func_name ? sig->func_name : "?");
+            irgen_error_at(site, msg);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void validate_trait_decls_and_impls(void) {
+    for (int i = 0; i < g_trait_count; i++) {
+        ASTNode *tr = g_traits[i];
+        for (int s = 0; s < tr->trait_super_count; s++) {
+            const char *sname = tr->trait_supers[s];
+            if (!trait_named(sname)) {
+                char msg[192];
+                snprintf(msg, sizeof(msg), "unknown supertrait '%s'", sname);
+                irgen_error_at(tr, msg);
+            }
+        }
+    }
+    for (int i = 0; i < g_trait_impl_count; i++) {
+        ASTNode *im = g_trait_impls[i];
+        ASTNode *tr = trait_named(im->impl_trait_name);
+        if (!tr) {
+            char msg[192];
+            snprintf(msg, sizeof(msg), "unknown trait '%s'", im->impl_trait_name);
+            irgen_error_at(im, msg);
+            continue;
+        }
+        TypeArg arg;
+        memset(&arg, 0, sizeof(arg));
+        arg.type_name = im->impl_target_type;
+        arg.type = type_make_struct(im->impl_target_type);
+        check_trait_satisfies(tr, &arg, im, 0, 0);
+    }
+}
+
 static int check_trait_bounds(const ASTNode *tmpl, const TypeArg *args, int arg_count,
                               const ASTNode *call) {
     if (!tmpl->func_type_bounds)
@@ -1697,19 +1793,8 @@ static int check_trait_bounds(const ASTNode *tmpl, const TypeArg *args, int arg_
             irgen_error_at(call, msg);
             return 0;
         }
-        for (int m = 0; m < tr->trait_method_count; m++) {
-            ASTNode *sig = tr->trait_methods[m];
-            if (!trait_impl_has_method(tr->trait_name, sig, &args[k])) {
-                char msg[320];
-                snprintf(
-                    msg, sizeof(msg),
-                    "type '%s' does not implement trait '%s': missing '%s' with matching signature",
-                    args[k].type_name ? args[k].type_name : "type", tname,
-                    sig->func_name ? sig->func_name : "?");
-                irgen_error_at(call, msg);
-                return 0;
-            }
-        }
+        if (!check_trait_satisfies(tr, &args[k], call, 1, 0))
+            return 0;
     }
     return 1;
 }

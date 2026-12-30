@@ -1,0 +1,30 @@
+// ADR-0062 M4b-1: 有 Allocator 签名但未显式 impl NonBlockingAllocator for SlowHeap;
+
+trait Allocator {
+    function alloc_raw(size: usize, align: usize): Result(pointer(byte), i32);
+    function free_raw(p: pointer(byte), size: usize, align: usize): void;
+}
+
+trait NonBlockingAllocator: Allocator { }
+
+struct SlowHeap {
+    tag: i32;
+}
+
+function alloc_raw(a: SlowHeap, size: usize, align: usize): Result(pointer(byte), i32) {
+    return Result::Err(a.tag);
+}
+
+function free_raw(a: SlowHeap, p: pointer(byte), size: usize, align: usize): void {
+}
+
+function on_irq[A: NonBlockingAllocator](a: A): i32 {
+    return 0;
+}
+
+function main(): i32 {
+    let h: SlowHeap;
+    h.tag = 1;
+    println(on_irq(h));
+    return 0;
+}

@@ -848,6 +848,13 @@ ASTNode *ast_new_trait_decl(const char *name) {
     return node;
 }
 
+ASTNode *ast_new_impl_trait(const char *trait_name, const char *target_type) {
+    ASTNode *node = ast_alloc(AST_IMPL_TRAIT);
+    node->impl_trait_name = safe_strdup(trait_name ? trait_name : "");
+    node->impl_target_type = safe_strdup(target_type ? target_type : "");
+    return node;
+}
+
 ASTNode *ast_new_binary(const char *op, ASTNode *left, ASTNode *right) {
     ASTNode *node = ast_alloc(AST_BINARY);
     node->binary_op = safe_strdup(op);

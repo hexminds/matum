@@ -1,0 +1,11 @@
+// ADR-0062 M4b-1: impl 指向未知 trait
+
+struct FastArena {
+    tag: i32;
+}
+
+impl NoSuchTrait for FastArena;
+
+function main(): i32 {
+    return 0;
+}

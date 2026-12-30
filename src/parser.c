@@ -672,6 +672,7 @@ static ASTNode *parse_method(Parser *p, const char *class_name);
 static void parse_struct_body(Parser *p, ASTNode *decl, const char *owner_name);
 static ASTNode *parse_type_decl(Parser *p);
 static ASTNode *parse_trait_decl(Parser *p);
+static ASTNode *parse_impl_trait(Parser *p);
 static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out);
 static void free_type_args(TypeArg **args, int count);
 
@@ -989,6 +990,19 @@ static ASTNode *parse_trait_decl(Parser *p) {
         p->had_error = 1;
     }
 
+    /* ADR-0062: 可选父 trait 继承列表 `: Super1, Super2` */
+    if (current(p)->type == TOK_COLON) {
+        advance(p); /* 吞掉 : */
+        do {
+            Token *sname = expect(p, TOK_IDENT, "supertrait name");
+            if (!sname || sname->type != TOK_IDENT)
+                break;
+            decl->trait_supers = (char **)realloc(decl->trait_supers,
+                                                  sizeof(char *) * (decl->trait_super_count + 1));
+            decl->trait_supers[decl->trait_super_count++] = strdup(sname->literal);
+        } while (current(p)->type == TOK_COMMA && advance(p));
+    }
+
     expect(p, TOK_LBRACE, "{");
     while (current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {
         if (handle_misplaced_cfg(p))
@@ -1061,6 +1075,27 @@ static ASTNode *parse_trait_decl(Parser *p) {
     }
     expect(p, TOK_RBRACE, "}");
     return decl;
+}
+
+/* impl Trait for Type;（ADR-0062）：上下文关键字 impl 与 for */
+static ASTNode *parse_impl_trait(Parser *p) {
+    Token *kw = advance(p); /* 吞掉 impl */
+    Token *tname = expect(p, TOK_IDENT, "trait name");
+    if (!tname || tname->type != TOK_IDENT)
+        return NULL;
+    if (current(p)->type != TOK_IDENT || strcmp(current(p)->literal, "for") != 0) {
+        diag_error(p->path, current(p)->line, 0, "expected 'for' after trait name in impl");
+        p->had_error = 1;
+        return NULL;
+    }
+    advance(p); /* 吞掉 for */
+    Token *target = expect(p, TOK_IDENT, "target type name");
+    if (!target || target->type != TOK_IDENT)
+        return NULL;
+    expect(p, TOK_SEMICOLON, ";");
+    ASTNode *node = ast_new_impl_trait(tname->literal, target->literal);
+    node->line = kw->line;
+    return node;
 }
 
 static void skip_struct_decl(Parser *p) {
@@ -3670,6 +3705,11 @@ ASTNode *parser_parse_program(Parser *p) {
                 tdecl->is_exported = 1;
                 ast_add_stmt(program, tdecl);
             }
+        } else if (t == TOK_IDENT && strcmp(current(p)->literal, "impl") == 0) {
+            module_declaration_allowed = 0;
+            ASTNode *idecl = parse_impl_trait(p);
+            if (idecl)
+                ast_add_stmt(program, idecl);
         } else if (is_struct_or_enum_keyword(p)) {
             module_declaration_allowed = 0;
             if (current(p)->type == TOK_ENUM) {

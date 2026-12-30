@@ -1752,6 +1752,23 @@ unsafe function parse_trait_decl(p: pointer(Parser)): i32 {
     let decl: i32 = ast::ast_new(p.pool, ast::AST_TRAIT_DECL(), ln, cl);
     let dp: pointer(ast::AstNode) = ast::ast_get(p.pool, decl);
     dp.tok_idx = name;
+    /* ADR-0062: 可选父 trait 继承列表 `: Super1, Super2`，以 AST_TYPE_PARAM 挂在 child 链。 */
+    if (cur_kind(p) == tokens::TK_COLON()) {
+        let _ = advance(p);
+        while (cur_kind(p) != tokens::TK_EOF()) {
+            let sln: i32 = cur_line(p);
+            let scl: i32 = cur_col(p);
+            let sname: i32 = expect_kind(p, tokens::TK_IDENT(), "expected supertrait name");
+            if (sname >= 0) {
+                let snode: i32 = ast::ast_new(p.pool, ast::AST_TYPE_PARAM(), sln, scl);
+                let sp: pointer(ast::AstNode) = ast::ast_get(p.pool, snode);
+                sp.tok_idx = sname;
+                ast::ast_add_child(p.pool, decl, snode);
+            }
+            if (cur_kind(p) != tokens::TK_COMMA()) { break; }
+            let _ = advance(p);
+        }
+    }
     let _ = expect_kind(p, tokens::TK_LBRACE(), "expected '{' after trait name");
     while (cur_kind(p) != tokens::TK_RBRACE() && cur_kind(p) != tokens::TK_EOF()) {
         if (handle_misplaced_cfg(p) != 0) { break; }
@@ -1773,6 +1790,26 @@ unsafe function parse_trait_decl(p: pointer(Parser)): i32 {
     }
     let _ = expect_kind(p, tokens::TK_RBRACE(), "expected '}' after trait body");
     return decl;
+}
+
+/* ADR-0062: impl Trait for Type;（上下文关键字 impl 与 for）。 */
+unsafe function parse_impl_trait(p: pointer(Parser)): i32 {
+    let ln: i32 = cur_line(p);
+    let cl: i32 = cur_col(p);
+    let _ = advance(p); /* 吞 impl */
+    let tname: i32 = expect_kind(p, tokens::TK_IDENT(), "expected trait name");
+    if (cur_kind(p) != tokens::TK_IDENT() || cur_eq(p, "for") == 0) {
+        diag::diag_error(cur_line(p), cur_col(p), "expected 'for' after trait name in impl");
+        return -1;
+    }
+    let _ = advance(p); /* 吞 for */
+    let target: i32 = expect_kind(p, tokens::TK_IDENT(), "expected target type name");
+    let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';' after impl declaration");
+    let node: i32 = ast::ast_new(p.pool, ast::AST_IMPL_TRAIT(), ln, cl);
+    let np: pointer(ast::AstNode) = ast::ast_get(p.pool, node);
+    np.tok_idx = tname;
+    np.type_tok = target;
+    return node;
 }
 
 /* ADR-0028: type Name(T1,...) = struct { ... }（参数化模板，gen_role=1）
@@ -2503,6 +2540,15 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             let td: i32 = parse_trait_decl(p);
             pending_vis = 0;
             ast::ast_add_child(p.pool, prog, td);
+            continue;
+        }
+
+        if (k == tokens::TK_IDENT() && cur_eq(p, "impl")) {
+            let id: i32 = parse_impl_trait(p);
+            pending_vis = 0;
+            if (id >= 0) {
+                ast::ast_add_child(p.pool, prog, id);
+            }
             continue;
         }
 

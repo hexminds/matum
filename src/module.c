@@ -1501,12 +1501,26 @@ static void rename_top_level_declarations(ModuleList *modules, int index) {
             ModuleSymbol *tsym = module_find_symbol(module, stmt->trait_name, 1, -1);
             if (tsym)
                 replace_name(&stmt->trait_name, tsym->canonical);
+            for (int s = 0; s < stmt->trait_super_count; s++) {
+                ModuleSymbol *ssym = module_find_symbol(module, stmt->trait_supers[s], 1, -1);
+                if (ssym)
+                    replace_name(&stmt->trait_supers[s], ssym->canonical);
+            }
             for (int m = 0; m < stmt->trait_method_count; m++) {
                 ASTNode *method = stmt->trait_methods[m];
                 ModuleSymbol *msym = module_find_symbol(module, method->func_name, 0, 1);
                 if (msym)
                     replace_name(&method->func_name, msym->canonical);
             }
+            break;
+        }
+        case AST_IMPL_TRAIT: {
+            ModuleSymbol *tsym = module_find_symbol(module, stmt->impl_trait_name, 1, -1);
+            if (tsym)
+                replace_name(&stmt->impl_trait_name, tsym->canonical);
+            ModuleSymbol *gsym = module_find_symbol(module, stmt->impl_target_type, 1, -1);
+            if (gsym)
+                replace_name(&stmt->impl_target_type, gsym->canonical);
             break;
         }
         default:

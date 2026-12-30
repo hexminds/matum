@@ -55,6 +55,8 @@ public unsafe function AST_MATCH_ARM(): i32 { return 43; }
 public unsafe function AST_QUESTION(): i32 { return 44; }
 public unsafe function AST_EXTERN_LET_DECL(): i32 { return 45; }
 public unsafe function AST_ERRDEFER(): i32 { return 46; }
+/* ADR-0062: impl Trait for Type; 节点。tok_idx=trait 名 token，type_tok=目标类型 token。 */
+public unsafe function AST_IMPL_TRAIT(): i32 { return 47; }
 
 /* ADR-0033：类型标志位。与 C11 前端高位编码一致，复用 AstNode.flags 高位。
  * 位 256  const   绑定不可重赋值（T* const）

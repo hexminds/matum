@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.72
+version: 0.73
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -111,6 +111,7 @@ source_of_truth: true
 | [ADR-0059](./adr/0059-linear-resources.md) | 内存模型 M2：`linear` 线性资源标记、三态消费检查与跨边界原语（Accepted，2026-12-30，L3；`TC-0261` 已落地） |
 | [ADR-0060](./adr/0060-borrow-exclusivity-and-global-isolation.md) | 内存模型 M3：借用独占性、非逃逸引用/视图、返回借用绑定与全局可变隔离（Accepted，2026-12-30，L3；M3b 采纳函数内精简版 Polonius CFG/loan 数据流） |
 | [ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md) | 内存模型 M4a：`MaybeUninit(T)` 与确定性初始化规则收紧（策略 A，Accepted，2026-12-30，L3） |
+| [ADR-0062](./adr/0062-nonblocking-allocator-arena-and-new-delete.md) | 内存模型 M4b：`NonBlockingAllocator`、`Arena-1/2` 与 `new`/`delete` 淘汰策略（Accepted，2026-12-30，L3；N-B + D-A） |
 
 ### 3.2 计划与状态
 

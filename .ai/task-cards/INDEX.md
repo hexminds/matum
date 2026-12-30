@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 268 张：Confirmed 18、Done 224、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
+> 收录 269 张：Confirmed 18、Done 225、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（224）
+### Done（225）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -257,6 +257,7 @@
 | TC-0266 | ADR-0060 M3b-2：非重叠字段拆分借用、R1 返回借用隐式绑定、实参别名与 linear 消费冻结（双前端） | L3 | 2026-12-30T07:32:00+08:00 | [TC-0266-adr0060-m3b2-field-r1-alias-linear.md](TC-0266-adr0060-m3b2-field-r1-alias-linear.md) |
 | TC-0267 | ADR-0060 M3c：Slice/Str 内置非逃逸借用视图（B1/R1）与 RawSlice/RawStr 迁移（双前端） | L3 | 2026-12-30T07:50:00+08:00 | [TC-0267-adr0060-m3c-borrowed-views.md](TC-0267-adr0060-m3c-borrowed-views.md) |
 | TC-0268 | ADR-0061 M4a：MaybeUninit(T) 与确定性初始化规则收紧（策略 A，双前端） | L3 | 2026-12-30T08:15:00+08:00 | [TC-0268-adr0061-m4a-maybe-uninit.md](TC-0268-adr0061-m4a-maybe-uninit.md) |
+| TC-0269 | ADR-0062 M4b-1：trait 继承（: Super）与显式标记实现（impl Trait for Type;）（双前端） | L3 | 2026-12-30T08:54:00+08:00 | [TC-0269-m4b1-trait-inherit-and-impl.md](TC-0269-m4b1-trait-inherit-and-impl.md) |
 
 ### Completed（2）
 

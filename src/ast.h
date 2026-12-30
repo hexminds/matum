@@ -48,7 +48,8 @@ typedef enum {
     AST_DELETE,        /* delete ptr; */
     AST_ASM,           /* asm { ... } 内联汇编（原始文本透传） */
     AST_TYPE_DECL,     /* type Name[T...] = <type-expr>（ADR-0028） */
-    AST_TRAIT_DECL,    /* trait Name { function m(...): R; ... }（ADR-0035） */
+    AST_TRAIT_DECL,    /* trait Name[: Super] { function m(...): R; ... }（ADR-0035/0062） */
+    AST_IMPL_TRAIT,    /* impl Trait for Type;（ADR-0062） */
     AST_MATCH,         /* match 表达式（ADR-0038 S2） */
     AST_MATCH_ARM,     /* match 臂：value=变体名/"_"，params=绑定名，expr=臂表达式 */
     AST_QUESTION,      /* expr? 后缀错误传播（ADR-0039 S3） */
@@ -298,10 +299,16 @@ typedef struct ASTNode {
     char **
         func_type_bounds; /* 各类型参数的 trait 约束名（NULL = 无约束），与 func_type_params 等长 */
 
-    /*     AST_TRAIT_DECL（ADR-0035） */
+    /*     AST_TRAIT_DECL（ADR-0035 / ADR-0062） */
     char *trait_name;               /* trait 名 */
     struct ASTNode **trait_methods; /* 签名列表（AST_EXTERN_DECL 形状，无函数体） */
     int trait_method_count;
+    char **trait_supers; /* 父 trait 名列表（可为 NULL，ADR-0062） */
+    int trait_super_count;
+
+    /*     AST_IMPL_TRAIT（ADR-0062）：impl Trait for Type; */
+    char *impl_trait_name;
+    char *impl_target_type;
 
     /* AST_MATCH（ADR-0038 S2）：expr 为 scrutinee，match_arms 为 AST_MATCH_ARM 数组 */
     struct ASTNode **match_arms;
@@ -324,6 +331,7 @@ ASTNode *ast_new_func_def(VarType ret_type, const char *name, ASTNode **params,
                           VarType *param_types, int param_count, int *is_array_param,
                           ASTNode *body);
 ASTNode *ast_new_trait_decl(const char *name);
+ASTNode *ast_new_impl_trait(const char *trait_name, const char *target_type);
 ASTNode *ast_new_var_decl(VarType type, const char *name, ASTNode *init);
 ASTNode *ast_new_array_decl(VarType type, const char *name, int size);
 ASTNode *ast_new_assign(const char *name, ASTNode *expr);

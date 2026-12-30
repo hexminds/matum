@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.58
+version: 0.59
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -107,7 +107,8 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0058 | 内存模型前置基建 M1：局部变量确定性初始化检查与 `errdefer` 错误早退清理 | Accepted（2026-12-30 用户批准，L3；实施见 `TC-0260`） | 词法 / 语法 / 语义检查 / 双前端 / `defer` 与 `?` 降级 |
 | ADR-0059 | 内存模型 M2：`linear` 线性资源标记、三态消费检查与跨边界原语 | Accepted（2026-12-30 用户批准，L3；实施见 `TC-0261`） | 词法 / 语法 / `TypeTable` / 三态数据流 / 双前端 / `unsafe` |
 | ADR-0060 | 内存模型 M3：借用独占性、非逃逸引用/视图、返回借用绑定与全局可变隔离 | Accepted（2026-12-30 用户批准，L3；M3b 采纳函数内精简版 Polonius CFG/loan 数据流；按 M3a → M3b → M3c 逐卡实施） | 语义检查 / 双前端 / `sema_mem.mtm` / `unsafe` / 预置库视图 |
-| ADR-0061 | 内存模型 M4a：`MaybeUninit(T)` 与确定性初始化规则收紧（策略 A） | Accepted（2026-12-30 用户批准，L3；待开卡实施） | `core` / 确定性初始化 / 双前端 / `sema_mem.mtm` / `unsafe` |
+| ADR-0061 | 内存模型 M4a：`MaybeUninit(T)` 与确定性初始化规则收紧（策略 A） | Accepted（2026-12-30 用户批准，L3；`TC-0268` 已落地） | `core` / 确定性初始化 / 双前端 / `sema_mem.mtm` / `unsafe` |
+| ADR-0062 | 内存模型 M4b：`NonBlockingAllocator`、`Arena-1/2` 与 `new`/`delete` 淘汰策略 | Accepted（2026-12-30 用户批准，L3；N-B + D-A，按 M4b-1/2/3 实施） | `alloc` / `trait` / 双前端 / 显式分配器 |
 
 ## 4. 编写规则
 

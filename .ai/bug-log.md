@@ -1797,3 +1797,13 @@
 - **位置**：`compiler/src/codegen_x64.mtm`（`mono_expand_type_use` 与其 `gen_role == 2` 调用点）。
 - **判定**：代码缺陷（双前端行为不一致，I-05）：`compiler/src/parser.mtm` 解析 `pointer(Generic(Arg))` 时将泛型基名写入 `elem_tok` 并保持 `type_tok = -1`，而 `codegen_x64.mtm` 仅扫描并改写 `type_tok >= 0`，导致 `q` 的 `loc_struct_idx` 为 `-1`，`q.value.a` / `q.value.b` 均落到默认偏移 0、宽度 8 字节。
 - **修法**：在 `mono_expand_type_use` 与其 `gen_role == 2` 调用点兼容 `np.ptr_depth > 0 && np.elem_tok >= 0`，展开后按 `ptr_depth > 0` 写回 `elem_tok`。
+
+
+### BUG-121 多份受控文档仍残留已移除的 `build.ps1` / `test.ps1` / `verify.ps1` 与旧工具链描述
+
+- **status**: Open
+- **severity**: Low（文档一致性漂移，不影响编译/测试）
+- **discovered**: 2026-12-30（用户审阅 `docs/04-tech-selection.md` 后全仓核查）
+- **location**: `docs/01-charter.md`、`docs/02-glossary.md`、`docs/03-requirements.md`、`docs/05-high-level-design.md`、`docs/06-low-level-design.md`、`docs/07-traceability.md`、`docs/09-operations.md`、`docs/plan/roadmap.md`、`docs/process/*.md`、`docs/reference/bootstrap-guide.md`
+- **evidence**: 仓库已于 `TC-0182` 全量迁为纯 Python 3 入口并移除全部 `.ps1`（`Get-ChildItem -Filter "*.ps1" -Recurse -Depth 2` 为 0 个），但上述受控文档仍把 `.\build.ps1` / `.\test.ps1` / `.\verify.ps1` / `test.ps1` 写成现行入口。`docs/04-tech-selection.md` 已在本次校准（升版 `0.13`）。
+- **suggestion**: 另开 L0/L1 文档校准卡，批量对齐为 `python tools/build.py` / `python tools/test.py` / `python tools/verify.py` / `tests/<suite>/test.py` 并同步升版。

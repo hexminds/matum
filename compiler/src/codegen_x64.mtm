@@ -12109,7 +12109,160 @@ unsafe function mono_impl_has_method(cg: pointer(CodegenCtx), pool: pointer(ast:
     return 0;
 }
 
-/* ADR-0035: 静态校验类型参数约束 `A: Trait`（只做一次）。 */
+/* ADR-0062: 是否存在显式 `impl Trait for Type;`。 */
+unsafe function mono_has_explicit_impl(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
+                                 trait_tok: i32, target_tok: i32): i32 {
+    let i: i32 = 0;
+    while (i < pool.count) {
+        let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (np != null && np.kind == ast::AST_IMPL_TRAIT() &&
+            np.tok_idx >= 0 && np.type_tok >= 0 &&
+            mono_tok_span_eq(cg, np.tok_idx, trait_tok) != 0 &&
+            mono_tok_span_eq(cg, np.type_tok, target_tok) != 0) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+unsafe function mono_trait_counts(pool: pointer(ast::AstPool), tr_idx: i32,
+                            out_supers: pointer(i32), out_methods: pointer(i32)): void {
+    let sc: i32 = 0;
+    let mc: i32 = 0;
+    let trp: pointer(ast::AstNode) = ast::ast_get(pool, tr_idx);
+    let cur: i32 = trp.child_head;
+    while (cur >= 0) {
+        let cp: pointer(ast::AstNode) = ast::ast_get(pool, cur);
+        if (cp == null) { break; }
+        if (cp.kind == ast::AST_TYPE_PARAM()) { sc = sc + 1; }
+        if (cp.kind == ast::AST_EXTERN_DECL()) { mc = mc + 1; }
+        cur = cp.next;
+    }
+    dereference(out_supers) = sc;
+    dereference(out_methods) = mc;
+}
+
+unsafe function mono_check_trait_satisfies(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
+                                     tr_idx: i32, concrete: i32, require_explicit: i32,
+                                     line: i32, col: i32, depth: i32): i32 {
+    if (tr_idx < 0 || depth > 16) { return 1; }
+    let trp: pointer(ast::AstNode) = ast::ast_get(pool, tr_idx);
+    let ttok: i32 = trp.tok_idx;
+    let sc: i32 = 0;
+    let mc: i32 = 0;
+    mono_trait_counts(pool, tr_idx, address(sc), address(mc));
+    if (require_explicit != 0 && (mc == 0 || sc > 0)) {
+        if (mono_has_explicit_impl(cg, pool, ttok, concrete) == 0) {
+            let mb: AsmBuf;
+            asm_buf_init(address(mb));
+            ab_str(address(mb), "type '");
+            ab_span(address(mb), cg.src, tok_off(cg, concrete), tok_len(cg, concrete));
+            ab_str(address(mb), "' does not implement trait '");
+            ab_span(address(mb), cg.src, tok_off(cg, ttok), tok_len(cg, ttok));
+            ab_str(address(mb), "'");
+            diag::diag_error_raw(line, col, mb.data, mb.len);
+            asm_buf_free(address(mb));
+            return 0;
+        }
+    }
+    /* 递归校验父 trait */
+    let scur: i32 = trp.child_head;
+    while (scur >= 0) {
+        let sp: pointer(ast::AstNode) = ast::ast_get(pool, scur);
+        if (sp == null) { break; }
+        if (sp.kind == ast::AST_TYPE_PARAM()) {
+            let super_idx: i32 = mono_find_trait(cg, pool, sp.tok_idx);
+            if (super_idx < 0) {
+                let mb: AsmBuf;
+                asm_buf_init(address(mb));
+                ab_str(address(mb), "unknown supertrait '");
+                ab_span(address(mb), cg.src, tok_off(cg, sp.tok_idx), tok_len(cg, sp.tok_idx));
+                ab_str(address(mb), "'");
+                diag::diag_error_raw(trp.line, trp.col, mb.data, mb.len);
+                asm_buf_free(address(mb));
+                return 0;
+            }
+            if (mono_check_trait_satisfies(cg, pool, super_idx, concrete, 0, line, col, depth + 1) == 0) {
+                return 0;
+            }
+        }
+        scur = sp.next;
+    }
+    /* 校验自身方法签名族 */
+    let mcur: i32 = trp.child_head;
+    while (mcur >= 0) {
+        let method: pointer(ast::AstNode) = ast::ast_get(pool, mcur);
+        if (method == null) { break; }
+        if (method.kind == ast::AST_EXTERN_DECL()) {
+            if (mono_impl_has_method(cg, pool, method, concrete) == 0) {
+                let mb: AsmBuf;
+                asm_buf_init(address(mb));
+                ab_str(address(mb), "type '");
+                ab_span(address(mb), cg.src, tok_off(cg, concrete), tok_len(cg, concrete));
+                ab_str(address(mb), "' does not implement trait '");
+                ab_span(address(mb), cg.src, tok_off(cg, ttok), tok_len(cg, ttok));
+                ab_str(address(mb), "': missing '");
+                ab_span(address(mb), cg.src, tok_off(cg, method.tok_idx),
+                        tok_len(cg, method.tok_idx));
+                ab_str(address(mb), "' with matching signature");
+                diag::diag_error_raw(line, col, mb.data, mb.len);
+                asm_buf_free(address(mb));
+                return 0;
+            }
+        }
+        mcur = method.next;
+    }
+    return 1;
+}
+
+unsafe function mono_validate_traits_and_impls(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool)): void {
+    let i: i32 = 0;
+    while (i < pool.count) {
+        let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (np != null && np.kind == ast::AST_TRAIT_DECL()) {
+            let scur: i32 = np.child_head;
+            while (scur >= 0) {
+                let sp: pointer(ast::AstNode) = ast::ast_get(pool, scur);
+                if (sp == null) { break; }
+                if (sp.kind == ast::AST_TYPE_PARAM()) {
+                    if (mono_find_trait(cg, pool, sp.tok_idx) < 0) {
+                        let mb: AsmBuf;
+                        asm_buf_init(address(mb));
+                        ab_str(address(mb), "unknown supertrait '");
+                        ab_span(address(mb), cg.src, tok_off(cg, sp.tok_idx), tok_len(cg, sp.tok_idx));
+                        ab_str(address(mb), "'");
+                        diag::diag_error_raw(np.line, np.col, mb.data, mb.len);
+                        asm_buf_free(address(mb));
+                    }
+                }
+                scur = sp.next;
+            }
+        }
+        i = i + 1;
+    }
+    let j: i32 = 0;
+    while (j < pool.count) {
+        let im: pointer(ast::AstNode) = ast::ast_get(pool, j);
+        if (im != null && im.kind == ast::AST_IMPL_TRAIT() && im.tok_idx >= 0 && im.type_tok >= 0) {
+            let tr_idx: i32 = mono_find_trait(cg, pool, im.tok_idx);
+            if (tr_idx < 0) {
+                let mb: AsmBuf;
+                asm_buf_init(address(mb));
+                ab_str(address(mb), "unknown trait '");
+                ab_span(address(mb), cg.src, tok_off(cg, im.tok_idx), tok_len(cg, im.tok_idx));
+                ab_str(address(mb), "'");
+                diag::diag_error_raw(im.line, im.col, mb.data, mb.len);
+                asm_buf_free(address(mb));
+            } else {
+                let _ = mono_check_trait_satisfies(cg, pool, tr_idx, im.type_tok, 0, im.line, im.col, 0);
+            }
+        }
+        j = j + 1;
+    }
+}
+
+/* ADR-0035 / ADR-0062: 静态校验类型参数约束 `A: Trait`（只做一次）。 */
 unsafe function mono_check_trait_bounds(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool),
                                   tp_first: i32, tp_count: i32, line: i32, col: i32): i32 {
     let k: i32 = 0;
@@ -12128,28 +12281,8 @@ unsafe function mono_check_trait_bounds(cg: pointer(CodegenCtx), pool: pointer(a
                 asm_buf_free(address(mb));
                 return 0;
             }
-            let trp: pointer(ast::AstNode) = ast::ast_get(pool, tr_idx);
-            let mcur: i32 = trp.child_head;
-            while (mcur >= 0) {
-                let method: pointer(ast::AstNode) = ast::ast_get(pool, mcur);
-                if (method != null && method.kind == ast::AST_EXTERN_DECL()) {
-                    if (mono_impl_has_method(cg, pool, method, concrete) == 0) {
-                        let mb: AsmBuf;
-                        asm_buf_init(address(mb));
-                        ab_str(address(mb), "type '");
-                        ab_span(address(mb), cg.src, tok_off(cg, concrete), tok_len(cg, concrete));
-                        ab_str(address(mb), "' does not implement trait '");
-                        ab_span(address(mb), cg.src, tok_off(cg, btok), tok_len(cg, btok));
-                        ab_str(address(mb), "': missing '");
-                        ab_span(address(mb), cg.src, tok_off(cg, method.tok_idx),
-                                tok_len(cg, method.tok_idx));
-                        ab_str(address(mb), "' with matching signature");
-                        diag::diag_error_raw(line, col, mb.data, mb.len);
-                        asm_buf_free(address(mb));
-                        return 0;
-                    }
-                }
-                mcur = method.next;
+            if (mono_check_trait_satisfies(cg, pool, tr_idx, concrete, 1, line, col, 0) == 0) {
+                return 0;
             }
         }
         k = k + 1;
@@ -12349,6 +12482,7 @@ unsafe function mono_walk_node(cg: pointer(CodegenCtx), pool: pointer(ast::AstPo
 
 /* 泛型函数单态化驱动：收集模板，遍历所有函数（含新克隆实例）处理调用点。 */
 unsafe function mono_expand_funcs(cg: pointer(CodegenCtx), pool: pointer(ast::AstPool), prog: i32): void {
+    mono_validate_traits_and_impls(cg, pool);
     mono_gf_reset();
     let i: i32 = 0;
     while (i < pool.count) {

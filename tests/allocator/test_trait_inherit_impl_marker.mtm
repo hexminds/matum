@@ -1,0 +1,36 @@
+// ADR-0062 M4b-1: trait 继承（: Super）与显式标记实现（impl Trait for Type;）正例
+
+trait Allocator {
+    function alloc_raw(size: usize, align: usize): Result(pointer(byte), i32);
+    function free_raw(p: pointer(byte), size: usize, align: usize): void;
+}
+
+trait NonBlockingAllocator: Allocator { }
+
+struct FastArena {
+    tag: i32;
+}
+
+function alloc_raw(a: FastArena, size: usize, align: usize): Result(pointer(byte), i32) {
+    return Result::Err(a.tag);
+}
+
+function free_raw(a: FastArena, p: pointer(byte), size: usize, align: usize): void {
+}
+
+impl NonBlockingAllocator for FastArena;
+
+function on_irq[A: NonBlockingAllocator](a: A): i32 {
+    let r: Result(pointer(byte), i32) = alloc_raw(a, 64, 8);
+    return match r {
+        Ok(_) => 0,
+        Err(e) => e
+    };
+}
+
+function main(): i32 {
+    let a: FastArena;
+    a.tag = 77;
+    println(on_irq(a));
+    return 0;
+}
