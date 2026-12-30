@@ -1,7 +1,7 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.15
+version: 0.16
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -539,6 +539,149 @@ function main(): i32 {
 - **8086-rom 案例（`tests/rom8086/{s2_tables,s3_ram,s3b_seg}.mtm`）**：按 ADR-0051 决策 5，`8086-rom` 目标本身**禁止**定义 `#[panic_handler]`，因此 16 位 ROM 上的运行期查表无法靠添加处理器解决，正确写法是将其显式迁移到零开销的 `unsafe { zeroes.get_unchecked(i) }` / `unsafe { table.set_unchecked(i, i) }`（双前端 `backend_8086` 已放行该内建数组逃生舱，不误报 `struct/class is not supported`）。
 - **多单元 L2 自举链接经验**：库单元发射运行期越界分支时，错误字符串标签采用模块唯一命名 `matum_oob_str_m<cur_mod_idx>`（避免跨 `.obj` 重定义），且主单元须显式导出 `PUBLIC __matum_panic_default`（避免多单元链接报 `LK005: undefined symbol '__matum_panic_default'`）。
 
+#### 7.6.4 SSA `noalias` 标记、屏障保护、`IR_BOUNDS_CHECK` 与 `--ssa-stats` 可观测性（M4d 定案，2026-12-30）
+
+> **状态声明（P-04 / I-07）**：本节记录 2026-12-30 用户批准的 [ADR-0064](./adr/0064-ssa-noalias-and-bounds-check-elim.md)（`Accepted`，L3）完整选型决策、背景与示例。按 `M4d-1`（`noalias` + 屏障保护）→ `M4d-2`（`IR_BOUNDS_CHECK` + 三规则保守消除 + `--ssa-stats` 4 项统计）拆卡实施，落地前不得将其中优化能力宣称为已实现。
+
+##### 决策 1：`noalias` 标记范围与屏障保护（拍板 `NA-A`）
+
+**背景与问题**：
+
+- 在底层编译优化中，阻止编译器「少读一次内存、把值缓存在寄存器里」的最大障碍叫 **指针别名（Pointer Aliasing）**——编译器不知道两个指针 `dst` 和 `src` 是否指向同一块内存。如果怀疑它们可能重叠，每次写 `*dst` 后都必须假设 `*src` 的值可能被改写，从而被迫重新从内存加载。
+- Matum 在 M3（[ADR-0060](./adr/0060-borrow-exclusivity-and-global-isolation.md)）已经通过借用检查保证了：**安全区 `mut ref(T)` 存活期间，不存在指向同一对象的其他 `ref(T)` 或 `mut ref(T)`**。但在当前代码里，这个「保证不重叠」的事实进入 SSA IR（`src/ir/ssa.h`）后就丢掉了。
+- 与此同时，处于 `unsafe` 语义域的裸指针 `pointer(T)`（例如 C FFI、MMIO 寄存器、侵入式链表节点）**没有**经过 XOR 独占检查，两个裸指针完全可能指向同一地址或同一硬件寄存器。
+- 此外，M4c-1（[ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md)）引入的五档原子序中，在 x86-64 TSO 下 `IR_FENCE(Acquire/Release/AcqRel)` 仅作为编译器屏障（0 字节机器指令），后续任何 SSA 优化遍都不得删除或跨越它重排内存操作。
+
+**备选方案对比**：
+
+| 方案 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- |
+| **NA-A（采纳）**：在 `SsaValue` 与 `IrInstr`（标志 `IRF_NOALIAS = 1024`）上携带布尔 `noalias` 标记（仅对 `mut ref(T)` 形参、经 XOR 验证的局部非逃逸借用置位）；`--ssa` / `--ssa-opt` 显式打印 `[noalias]` | 零新语法、与现有 `SsaValue` 元数据模型（`is_array`/`is_param`/`is_string`）同构；前端判定一次即可随值传播；`--ssa-stats` 可直接统计 `noalias_values` | 仅表达「与本函数其他指针/全局不别名」的基础独占契约，不表达成对别名图（pair-wise alias set） | **采纳**（用户 2026-12-30 拍板） |
+| **NA-B**：在 SSA 层实现完整的 LLVM 风格 TBAA + AliasSet 矩阵 | 理论精度最高 | 复杂度与双前端维护成本剧增，超出 M4d 最小闭环目标 | 否决 |
+| **NA-C**：仅在文档中承诺 `noalias`，不在 IR 中显式记录 | 零改动 | 违反 I-07 与「优化生效可观测」验收标准 | 否决 |
+
+**结论与取舍理由**：采纳 `NA-A`。`mut ref(T)` 形参经前端语义层一次性置位 `is_noalias = 1`；`pointer(T)` / `pointer(immut T)` 裸指针、全局可变变量地址、`volatile`/`atomic` 指针一律保持 `is_noalias = 0`。同时确立屏障保护铁律：`ssa_optimize_program`（含 DCE、常量传播、内联与后续 CSE/LICM）必须将 `IR_FENCE`（全部五档内存序，含 `Acquire`/`Release`/`AcqRel` 编译器屏障）、`IRF_VOLATILE`、`IRF_ATOMIC` 与 `IR_BOUNDS_CHECK` 视为有副作用/不可消除锚点，严禁删除或跨越它们重排内存访问。
+
+**完整的正/反代码示例**：
+
+```matum
+// 例 1（可标 [noalias]）：mut ref(T) 经 ADR-0060 保证 dst 与 src 绝不指向同一对象
+function accum_twice(dst: mut ref(i32), src: ref(i32)): void {
+    dereference(dst) = dereference(dst) + dereference(src);
+    dereference(dst) = dereference(dst) + dereference(src);
+}
+// - 若不标 [noalias]：写回 dst 后，编译器必须怀疑 src 可能被改写，第二次被迫重新 load_ind src。
+// - 若标 [noalias]：编译器确知 dst 与 src 不重叠，可直接复用第一次 load_ind src 的寄存器值。
+
+// 例 2（严禁标 [noalias]）：裸指针可能别名（比如调用方传入 copy_raw(p, p) 或相邻重叠区）
+unsafe function copy_raw(dst: pointer(i32), src: pointer(i32)): void {
+    dereference(dst) = dereference(src);
+    dereference(dst) = dereference(dst) + dereference(src);
+}
+// 若错误给 dst/src 标了 [noalias]，当 dst == src 时，优化器复用旧值就会算错。
+
+// 例 3（严禁标 [noalias] + 严禁跨屏障重排）：内核发布/获取模式（ADR-0063）
+unsafe function publish_flag(data: pointer(i32), ready: pointer(i32)): void {
+    dereference(data) = 42;
+    memory_barrier(Ordering::Release); // x64 TSO 下为 0 字节编译器屏障，绝不能删
+    atomic_store(ready, 1, Ordering::Relaxed);
+}
+// 若删除或跨越 IR_FENCE 重排，ready = 1 可能先于 data = 42 发射，引发并发可见性 bug。
+```
+
+##### 决策 2：SSA `IR_BOUNDS_CHECK` 表达、三规则保守消除与双切片划分（拍板 `BC-A` + 双切片）
+
+**背景与问题**：
+
+- 在 `M4c-2`（[ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md) / `TC-0275`）中，为了默认内存安全，所有运行期数组/切片下标访问 `a[i]` 都自动插入了边界检查：若 `usize(i) >= len` 则调用 `panic("index out of bounds")` 并 trap。
+- **但这里存在一个直接冲突**：`src/ir/irgen.c` 的 `emit_bounds_panic`（L4079）在开启 SSA 双发射时直接设置了 `cx->ssa_func->incomplete = 1`，而 `src/ir/ssa.c` 的 `ssa_optimize_program`（L1885）**只要看到 `incomplete == 1` 就跳过整个函数**。结果就是：现在任何一个包含 `a[i]` 运行期下标的函数（几乎涵盖所有真实算法与内核循环），都完全无法进入 SSA 优化或 `--ssa-codegen`。
+- 如果不新增显式 `IR_BOUNDS_CHECK(idx, len)` 指令，优化遍就只能用脆弱的模式匹配去认 `IR_BINOP(>=) + IR_JZ + panic + trap` 四条散装指令，一旦中间插了内联或常量折叠就会认不出来。
+
+**备选方案对比**：
+
+| 方案 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- |
+| **BC-A（采纳）**：在 SSA 新增显式 `IR_BOUNDS_CHECK(idx, len)` 指令（解除 `incomplete = 1`），在 `ssa_optimize_program` 中执行三规则保守消除；Lowering 时将剩余检查展开为既有 `cmp >= unsigned` + `jz ok` + `panic("index out of bounds")` + `trap` | 彻底解除 `emit_bounds_panic` 对 SSA 的阻塞；优化遍无需脆弱地模式匹配散装指令；`--ssa-opt` 与 `--ssa-stats` 能精确对比消除前后数量；`x64_ir.c`/`backend_8086.c` 零改动 | 需在 `ir.h` / `ssa.c` 新增 `IR_BOUNDS_CHECK` 指令及 Lowering 分支，短期内与线性 IR 路径存在轻微不对称 | **采纳**（用户 2026-12-30 拍板） |
+| **BC-B**：保持 `irgen` 展开为 `IR_BINOP >=` + `IR_JZ` + `panic`，在 SSA 中做模式匹配消除 | 不新增 `IrOp` | 模式脆弱，易受内联/常量折叠/块合并影响；且仍需为 `panic` + `trap` 补齐 SSA 发射 | 否决 |
+| **BC-C**：将边界检查消除推迟到后端汇编层 | 不碰 SSA | 违背 I-01/I-03，无法复用于多个后端（x64/8086/未来 ARM64） | 否决 |
+
+**结论与取舍理由**：采纳 `BC-A`，严格遵守「**宁可漏消一次边界检查，绝不误消一次可能越界的访问**」保守正确性原则，在 `ssa_elim_bounds_checks_func(SsaFunc *f)` 中先实现三条确定性规则：① **常量证明**（`lhs`、`rhs` 均为 `IRV_IMM` 且 `unsigned(lhs) < unsigned(rhs)` 则删除，否则保留）；② **同块支配去重**（同块先前已有相同 `(lhs.id, rhs.id)` 检查且未修改则删后续重复检查）；③ **规范计数循环证明**（`i = 0` 非负常量初值 → 块头 `br (i < N)` → 循环体使用 `i` 且 `len >= N` → 回到块头仅做严格正步长递增 `i = i + 1`，消除循环内 `IR_BOUNDS_CHECK(i, len)`）。并拆为两张独立任务卡：**`M4d-1`**（`noalias` + 屏障保护，改动小、不改控制流）与 **`M4d-2`**（`IR_BOUNDS_CHECK` + 三规则消除 + 统计，集中回归 `tests/arrays/` 与 `tests/ir_ssa/`）。
+
+**完整的正/反代码示例**：
+
+```matum
+// 例 1（规范递增循环 → 可安全消除）：
+function sum_arr(a: i32[8]): i32 {
+    let s: i32 = 0;
+    let i: i32 = 0;
+    while i < 8 {
+        s = s + a[i];   // 现状：emit_bounds_panic 置 incomplete=1，整函数跳过 SSA 优化
+                        // BC-A：发 IR_BOUNDS_CHECK(i, 8)；优化遍证明 0 <= i < 8 后删除检查
+        i = i + 1;
+    }
+    return s;
+}
+
+// 例 2（同块重复检查 → 可安全去重）：
+function sum_pair(a: i32[8], idx: i32): i32 {
+    let x: i32 = a[idx]; // 第一次检查：保留 IR_BOUNDS_CHECK(idx, 8)（越界在此 panic）
+    let y: i32 = a[idx]; // 第二次检查：idx 与 len 均未变，删除重复检查
+    return x + y;
+}
+
+// 例 3（无法证明的外部索引 → 必须保留）：
+function read_at(a: i32[8], idx: i32): i32 {
+    return a[idx];       // 无法证明 0 <= idx < 8：保留 IR_BOUNDS_CHECK(idx, 8)，越界必 panic
+}
+```
+
+##### 决策 3：`--ssa-stats` 可观测统计指标（拍板采纳 4 个确定性字段）
+
+**背景与问题**：
+
+- 架构宪章与 [memory-model-plan.md](./plan/memory-model-plan.md) §4 对 `M4d` 写明的硬性验收门槛是：**「边界检查与 `noalias` 优化生效可观测」**。
+- 在 Matum 中，目前没有一套 LLVM 风格的 pass 调试日志；现有 `--ssa-stats`（`src/main.c` L221）是唯一的量化优化前后对比入口。如果只靠人眼翻 `--ssa-opt` 文本，很难写自动化回归断言，也容易在后续重构时不小心把优化弄失效却没人发现（静默退化）。
+
+**结论与取舍理由**：在 `--ssa-stats` 输出中新增 4 个确定性字段：`noalias_values`、`bounds_checks_before`、`bounds_checks_after`、`bounds_checks_removed`，写入 `tests/ir_ssa/` 自动化断言，杜绝静默退化。
+
+**预期输出示例**（`matumc --ssa-stats tests/ir_ssa/test_ssa_bounds_elim.mtm`）：
+
+```text
+=== SSA STATS ===
+@sum_arr:
+  instrs: 14 -> 13 (-1)
+  noalias_values: 0
+  bounds_checks_before: 1
+  bounds_checks_after: 0
+  bounds_checks_removed: 1
+
+@sum_pair:
+  instrs: 9 -> 8 (-1)
+  noalias_values: 0
+  bounds_checks_before: 2
+  bounds_checks_after: 1
+  bounds_checks_removed: 1
+
+@read_at:
+  instrs: 5 -> 5 (0)
+  noalias_values: 0
+  bounds_checks_before: 1
+  bounds_checks_after: 1
+  bounds_checks_removed: 0
+
+@accum_twice:
+  noalias_values: 1
+  bounds_checks_before: 0
+  bounds_checks_after: 0
+  bounds_checks_removed: 0
+```
+
+有了这四个确定性字段，测试用例可以直接断言：
+- `@sum_arr`：`bounds_checks_removed: 1`、`bounds_checks_after: 0`（证明循环消除真生效）；
+- `@sum_pair`：`bounds_checks_before: 2`、`bounds_checks_after: 1`（证明同块去重真生效，且没误删第一次检查）；
+- `@read_at`：`bounds_checks_after: 1`（证明未知索引没有被误消，安全底线守住）；
+- `@accum_twice`：`noalias_values: 1`（证明 `mut ref(T)` 独占性真传到了 SSA）。
+
 ### 7.7 内存分配模型定案（A1 + 四层金字塔 + Arena-1/2 + N1）
 
 1. **彻底显式分配器（A1）**：语言核心与 `core`/`alloc` 不存在隐式全局堆；历史 `new`/`delete` 在 **M4b 直接报错拒绝**（2026-12-30 定案，不再仅发 deprecation 警告）。凡触发动态分配的函数须在签名显式接收 `alloc: mut ref(A)`；全链路分配与扩容默认可失败，返回 `Result(T, AllocError)`；泛型包装 `alloc_one(T)`/`alloc_slice(T, n)` 编译期从 `TypeTable`（ADR-0057）提取 `sizeof(T)` 与 `alignof(T)`（含 `#[align(4096)]`），实现零运行时计算开销与 Sized Free 对齐安全。
@@ -594,7 +737,7 @@ function on_irq[A: NonBlockingAllocator](a: A): void {
    - **M4a**（[ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md)，`Accepted`，`TC-0268` 已落地）：`core::MaybeUninit(T)`、安全区 `address(uninit)` 禁令（策略 A：`unsafe` 内放行）与聚合部分初始化收紧；
    - **M4b**（[ADR-0062](./adr/0062-nonblocking-allocator-arena-and-new-delete.md)，`Accepted`，拍板 N-B + D-A）：`trait Sub: Super` + `impl Trait for Type;`、`NonBlockingAllocator` 静态约束、`Arena-1/2` 标准库升级、历史 `new`/`delete` 立即报错（按 `M4b-1 → M4b-2 → M4b-3` 实施）；
    - **M4c**（[ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md)，`Accepted`）：**M4c-1**（`TC-0274` 已落地）必填显式 `Ordering::*` 五档原子内存序（`Relaxed`/`Acquire`/`Release`/`AcqRel`/`SeqCst`）+ x64 TSO 映射；**M4c-2**（`TC-0275` 已落地）数组/切片默认边界检查（常量越界 `compile_error` + 运行期 `panic`、freestanding 无 `#[panic_handler]` 直接报错）与方法形式 `unsafe { arr.get_unchecked(...) }` / `Slice`/`Str` 逃生舱；
-   - **M4d**（待开 ADR）：向 Block-Argument SSA（[ADR-0029](./adr/0029-block-argument-ssa-ir.md)）传递 `noalias` 标记并落地冗余加载与基础边界检查消除。
+   - **M4d**（[ADR-0064](./adr/0064-ssa-noalias-and-bounds-check-elim.md)，`Accepted`，拍板 `NA-A` + `BC-A` + 4 项统计）：向 Block-Argument SSA（[ADR-0029](./adr/0029-block-argument-ssa-ir.md)）传递 `noalias` 标记、保护 `IR_FENCE`/`volatile`/`atomic` 屏障、引入 `IR_BOUNDS_CHECK` 并落地三规则保守消除与 `--ssa-stats` 可观测统计（详见 §7.6.4，按 `M4d-1 → M4d-2` 开卡实施）。
 
 ## 8. IR 形态选型评估记录（工程实践与性能第一视角）
 

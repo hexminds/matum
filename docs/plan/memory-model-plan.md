@@ -1,7 +1,7 @@
 ---
 title: Matum 内存管理、访问与分配模型演进计划与可行性评估
 doc_id: PLAN-MEMORY-MODEL
-version: 0.4
+version: 0.5
 status: Draft
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -260,7 +260,8 @@ on_irq(blocking_heap);  // ✗ 编译报错：type 'BlockingHeap' does not imple
 | **M3（访问与借用）** | XOR 可变独占检查（**函数内精简版 Polonius CFG/loan 数据流**，含非重叠字段拆分）、B1 禁止自定义结构体/全局存 `ref`、V1 内置非逃逸视图（含存量平滑迁移）、R1 返回借用隐式绑定、G1～G3 全局可变 `unsafe` 隔离 | [ADR-0060](../adr/0060-borrow-exclusivity-and-global-isolation.md)（`Accepted`，按 M3a → M3b → M3c 切片实施） | M2、L2 `sema_mem.mtm` 拆模（`TC-0263` 已完成） | 扩容悬空与切片悬空均编译报错；例 1/2/3 与合法拆分借用全绿；13 模块固定点一致 |
 | **M4a（未初始化收紧）** | `core::MaybeUninit(T)`、安全区 `address(uninit)` 禁令（策略 A）、聚合部分初始化收紧 | [ADR-0061](../adr/0061-maybe-uninit-and-init-tightening.md)（`Accepted`，`TC-0268` 已落地） | M3（ADR-0060） | 双前端全绿；13 模块固定点一致 |
 | **M4b（分配体系与淘汰 `new`/`delete`）** | N-B `trait Sub: Super` + `impl Trait for Type;`、`NonBlockingAllocator`（N1）、`Arena-1/2` 标准库参考实现、D-A 淘汰 `new`/`delete`（按 `M4b-1 → M4b-2 → M4b-3` 拆卡） | [ADR-0062](../adr/0062-nonblocking-allocator-arena-and-new-delete.md)（`Accepted`，`TC-0269` 起实施） | M4a（ADR-0061） | 中断路径误传阻塞分配器编译报错；`Arena-1` 连续分配与防 `reset` UAF 全绿；`new`/`delete` 直接报错 |
-| **M4c/M4d（硬件契约与 SSA 衔接）** | 五档原子序、切片边界检查 + `get_unchecked`、SSA `noalias` 标记与边界检查消除 | 待开独立 ADR（M4c / M4d） | M4b、ADR-0029（优化项） | 边界检查与 `noalias` 优化生效可观测 |
+| **M4c（原子序与边界检查）** | 五档原子序（`Ordering::*`）、数组/切片默认边界检查 + `get_unchecked` | [ADR-0063](../adr/0063-atomic-orderings-and-slice-bounds-check.md)（`Accepted`，`TC-0274` / `TC-0275` 已落地） | M4b（ADR-0062） | 双前端全绿；13 模块固定点一致 |
+| **M4d（SSA `noalias` 与边界检查消除）** | SSA `noalias` 标记、屏障保护、`IR_BOUNDS_CHECK` 与三规则保守消除、`--ssa-stats` 可观测统计 | [ADR-0064](../adr/0064-ssa-noalias-and-bounds-check-elim.md)（`Accepted`，按 `M4d-1` / `M4d-2` 开卡实施） | M4c（ADR-0063）、ADR-0029 | 边界检查与 `noalias` 优化生效可观测 |
 | **M5+（远期探索：`tatum+matum` 高低级协同）** | ① `matum↔tatum` 结构化内联汇编协同（类型偏移/寄存器约束穿透，衔接 ADR-0013）；② 轻量级 `requires`/`ensures` 契约（Debug 断言 + Release SSA 值域分析消除切片越界检查）；③ 基于 `tatum` 的轻量机器级 ABI/中断帧对称自检（明确不引入重型定理证明器） | 远期探索，待 M4 与 ADR-0029 成熟后另行立项 ADR | M4、ADR-0013、ADR-0029、`tatum` 协同 | 契约消除热点循环越界检查可观测；中断函数压栈/出栈对称性与禁 SSE 静态自检零漏报 |
 
 ---
