@@ -1,0 +1,9 @@
+import "memory";
+
+struct Bad {
+    s: Slice;
+}
+
+function main(): int {
+    return 0;
+}

@@ -6659,6 +6659,34 @@ static int ir_type_is_ref_any(VarType t) {
     return type_is_ref(base) || type_is_mref(base);
 }
 
+static int ir_type_is_view(VarType t) {
+    VarType base = type_strip_const(t);
+    const char *name = type_struct_name(base);
+    if (!name)
+        return 0;
+    const char *dot = strrchr(name, '.');
+    if (dot)
+        name = dot + 1;
+    const char *colon = strstr(name, "::");
+    while (colon) {
+        name = colon + 2;
+        colon = strstr(name, "::");
+    }
+    for (;;) {
+        if (strcmp(name, "Slice") == 0 || strcmp(name, "Str") == 0 ||
+            strncmp(name, "Slice__T", 8) == 0)
+            return 1;
+        const char *du = strstr(name, "__");
+        if (!du)
+            return 0;
+        name = du + 2;
+    }
+}
+
+static int ir_type_is_non_escaping(VarType t) {
+    return ir_type_is_ref_any(t) || ir_type_is_view(t);
+}
+
 static void check_b1_decls(const ASTNode *program) {
     if (!program)
         return;
@@ -6668,7 +6696,7 @@ static void check_b1_decls(const ASTNode *program) {
             continue;
         if (stmt->type == AST_STRUCT_DECL) {
             for (int f = 0; f < stmt->field_count; f++) {
-                if (ir_type_is_ref_any(stmt->field_types[f])) {
+                if (ir_type_is_non_escaping(stmt->field_types[f])) {
                     char msg[256];
                     snprintf(msg, sizeof(msg),
                              "reference type cannot be stored in struct field '%s'",
@@ -6678,7 +6706,7 @@ static void check_b1_decls(const ASTNode *program) {
             }
         } else if ((stmt->type == AST_VAR_DECL || stmt->type == AST_ARRAY_DECL) &&
                    !stmt->is_extern_let) {
-            if (ir_type_is_ref_any(stmt->var_type)) {
+            if (ir_type_is_non_escaping(stmt->var_type)) {
                 const char *gname = top_var_decl_name(stmt);
                 char msg[256];
                 snprintf(msg, sizeof(msg), "reference type cannot be used in global variable '%s'",
@@ -7785,7 +7813,7 @@ static void check_borrow_xor(const ASTNode *decl) {
     if (!decl || !decl->func_body)
         return;
 
-    /* R1：返回引用必须至少有一个引用形参 */
+    /* R1：返回引用必须至少有一个引用形参；安全函数返回 Slice/Str 视图须至少有一个引用/视图形参 */
     if (ir_type_is_ref_any(decl->func_ret_type)) {
         int has_ref_param = 0;
         for (int i = 0; i < decl->param_count; i++) {
@@ -7795,6 +7823,18 @@ static void check_borrow_xor(const ASTNode *decl) {
             }
         }
         if (!has_ref_param) {
+            irgen_error_at(decl, "cannot return reference without an input reference parameter");
+            return;
+        }
+    } else if (!decl->is_unsafe && ir_type_is_view(decl->func_ret_type)) {
+        int has_view_param = 0;
+        for (int i = 0; i < decl->param_count; i++) {
+            if (decl->param_types && ir_type_is_non_escaping(decl->param_types[i])) {
+                has_view_param = 1;
+                break;
+            }
+        }
+        if (!has_view_param) {
             irgen_error_at(decl, "cannot return reference without an input reference parameter");
             return;
         }

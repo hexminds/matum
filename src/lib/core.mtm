@@ -36,3 +36,9 @@ type Slice(T) = struct {
     data: pointer(T);
     length: usize;
 };
+
+// 原始非拥有泛型切片（POD 结构体，允许存入结构体字段与全局变量；ADR-0060 M3c）
+type RawSlice(T) = struct {
+    data: pointer(T);
+    length: usize;
+};

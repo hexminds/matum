@@ -1,0 +1,9 @@
+import "core";
+
+struct Bad {
+    s: Slice(i32);
+}
+
+function main(): int {
+    return 0;
+}

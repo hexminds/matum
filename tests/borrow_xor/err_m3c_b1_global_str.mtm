@@ -1,0 +1,7 @@
+import "memory";
+
+let g_s: Str;
+
+function main(): int {
+    return 0;
+}

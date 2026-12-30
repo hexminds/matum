@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 266 张：Confirmed 18、Done 222、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
+> 收录 267 张：Confirmed 18、Done 223、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（222）
+### Done（223）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -255,6 +255,7 @@
 | TC-0264 | ADR-0060 M3a：B1 非逃逸引用禁令与 G2 裸可变全局 unsafe 隔离（双前端） | L3 | 2026-12-30T06:26:00+08:00 | [TC-0264-adr0060-m3a-b1-and-g2.md](TC-0264-adr0060-m3a-b1-and-g2.md) |
 | TC-0265 | ADR-0060 M3b-1：函数内精简版 Polonius CFG/loan 数据流与基础 XOR 独占检查（双前端） | L3 | 2026-12-30T07:05:00+08:00 | [TC-0265-adr0060-m3b1-polonius-xor.md](TC-0265-adr0060-m3b1-polonius-xor.md) |
 | TC-0266 | ADR-0060 M3b-2：非重叠字段拆分借用、R1 返回借用隐式绑定、实参别名与 linear 消费冻结（双前端） | L3 | 2026-12-30T07:32:00+08:00 | [TC-0266-adr0060-m3b2-field-r1-alias-linear.md](TC-0266-adr0060-m3b2-field-r1-alias-linear.md) |
+| TC-0267 | ADR-0060 M3c：Slice/Str 内置非逃逸借用视图（B1/R1）与 RawSlice/RawStr 迁移（双前端） | L3 | 2026-12-30T07:50:00+08:00 | [TC-0267-adr0060-m3c-borrowed-views.md](TC-0267-adr0060-m3c-borrowed-views.md) |
 
 ### Completed（2）
 

@@ -1,0 +1,31 @@
+import "core";
+import "memory";
+
+function id_str(s: Str): Str {
+    return s;
+}
+
+function id_slice(s: Slice): Slice {
+    return s;
+}
+
+function main(): int {
+    let s: Str;
+    s.ptr = null;
+    s.length = 4;
+    let s2: Str = id_str(s);
+
+    let b: Slice;
+    b.data = null;
+    b.length = 9;
+    let b2: Slice = id_slice(b);
+
+    let g: Slice(i32);
+    g.data = null;
+    g.length = 6;
+
+    print(s2.length);
+    print(b2.length);
+    print(g.length);
+    return 0;
+}

@@ -152,6 +152,61 @@ TEST_CASES = [
         "Type": "compile_error",
         "ExpectErrors": "cannot assign to 'x' while it is borrowed",
     },
+    # M3c: Slice/Str built-in non-escaping views (B1/R1) & RawSlice/RawStr
+    {
+        "Name": "borrow_xor/ok_m3c_raw_views_in_struct",
+        "File": "tests/borrow_xor/ok_m3c_raw_views_in_struct.mtm",
+        "Type": "run",
+        "ExpectOutput": "11\n3\n5\n7",
+    },
+    {
+        "Name": "borrow_xor/ok_m3c_view_local_and_param",
+        "File": "tests/borrow_xor/ok_m3c_view_local_and_param.mtm",
+        "Type": "run",
+        "ExpectOutput": "4\n9\n6",
+    },
+    {
+        "Name": "borrow_xor/err_m3c_b1_struct_slice",
+        "File": "tests/borrow_xor/err_m3c_b1_struct_slice.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "reference type cannot be stored in struct field 's'",
+    },
+    {
+        "Name": "borrow_xor/err_m3c_b1_struct_slice_generic",
+        "File": "tests/borrow_xor/err_m3c_b1_struct_slice_generic.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "reference type cannot be stored in struct field 's'",
+    },
+    {
+        "Name": "borrow_xor/err_m3c_b1_struct_str",
+        "File": "tests/borrow_xor/err_m3c_b1_struct_str.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "reference type cannot be stored in struct field 's'",
+    },
+    {
+        "Name": "borrow_xor/err_m3c_b1_global_slice",
+        "File": "tests/borrow_xor/err_m3c_b1_global_slice.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "reference type cannot be used in global variable 'g_sl'",
+    },
+    {
+        "Name": "borrow_xor/err_m3c_b1_global_str",
+        "File": "tests/borrow_xor/err_m3c_b1_global_str.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "reference type cannot be used in global variable 'g_s'",
+    },
+    {
+        "Name": "borrow_xor/err_m3c_r1_safe_return_str",
+        "File": "tests/borrow_xor/err_m3c_r1_safe_return_str.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "cannot return reference without an input reference parameter",
+    },
+    {
+        "Name": "borrow_xor/err_m3c_r1_safe_return_slice",
+        "File": "tests/borrow_xor/err_m3c_r1_safe_return_slice.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "cannot return reference without an input reference parameter",
+    },
 ]
 
 if __name__ == "__main__":

@@ -83,6 +83,18 @@ struct Str {
     length: usize;
 }
 
+// Raw non-owning byte slice (POD, permitted in struct fields and globals; ADR-0060 M3c).
+struct RawSlice {
+    data: pointer(byte);
+    length: usize;
+}
+
+// Raw non-owning UTF-8 byte view (POD, permitted in struct fields and globals; ADR-0060 M3c).
+struct RawStr {
+    ptr: pointer(byte);
+    length: usize;
+}
+
 // Borrowed NUL-terminated byte string; UTF-8 is NOT implied.
 struct CStr {
     ptr: pointer(byte);

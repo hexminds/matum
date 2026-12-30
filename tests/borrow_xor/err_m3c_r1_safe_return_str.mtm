@@ -1,0 +1,14 @@
+import "memory";
+
+function bad_str(): Str {
+    let s: Str;
+    s.ptr = null;
+    s.length = 0;
+    return s;
+}
+
+function main(): int {
+    let r: Str = bad_str();
+    print(r.length);
+    return 0;
+}

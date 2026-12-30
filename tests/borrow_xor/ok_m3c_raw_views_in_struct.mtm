@@ -1,0 +1,29 @@
+import "core";
+import "memory";
+
+struct Holder {
+    rs: RawSlice;
+    rst: RawSlice(i32);
+    rstr: RawStr;
+}
+
+let g_rstr: RawStr;
+
+function main(): int {
+    let h: Holder;
+    h.rs.data = null;
+    h.rs.length = 3;
+    h.rst.data = null;
+    h.rst.length = 5;
+    h.rstr.ptr = null;
+    h.rstr.length = 7;
+    unsafe {
+        g_rstr.ptr = null;
+        g_rstr.length = 11;
+        print(g_rstr.length);
+    }
+    print(h.rs.length);
+    print(h.rst.length);
+    print(h.rstr.length);
+    return 0;
+}

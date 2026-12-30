@@ -1,0 +1,7 @@
+import "memory";
+
+let g_sl: Slice;
+
+function main(): int {
+    return 0;
+}

@@ -1,0 +1,9 @@
+import "memory";
+
+struct Bad {
+    s: Str;
+}
+
+function main(): int {
+    return 0;
+}

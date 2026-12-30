@@ -1,0 +1,14 @@
+import "memory";
+
+function bad_slice(): Slice {
+    let b: Slice;
+    b.data = null;
+    b.length = 0;
+    return b;
+}
+
+function main(): int {
+    let r: Slice = bad_slice();
+    print(r.length);
+    return 0;
+}
