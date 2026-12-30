@@ -1136,6 +1136,7 @@ static VarType fn_var_type(GenCtx *cx, const char *name);
 static VarType fn_call_ret_type(VarType fn_type);
 static int enum_variant_index(const EnumDef *def, const char *variant);
 static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node);
+static IrOperand lower_struct_base_ex(GenCtx *cx, ASTNode *node, const char *expected_struct);
 static EnumDef *question_scrutinee_enum(GenCtx *cx, ASTNode *scrut);
 static int enum_is_result_shape(const EnumDef *def, int *ok_idx_out, int *err_idx_out);
 
@@ -1269,36 +1270,100 @@ static EnumDef *match_scrutinee_enum(GenCtx *cx, ASTNode *scrut) {
     return NULL;
 }
 
-/* 只压入绑定类型预览（不发射 IR / 不新增局部），返回旧表深度。 */
-static int match_push_preview_bindings(GenCtx *cx, const EnumDef *def, int vidx, ASTNode *arm) {
-    int saved = cx->match_bind_count;
-    if (!def || vidx < 0 || !arm)
-        return saved;
-    int pc = def->variant_payload_counts ? def->variant_payload_counts[vidx] : 0;
-    for (int j = 0; j < pc && j < arm->param_count; j++) {
-        const char *bn = arm->params[j] ? arm->params[j]->value : "";
-        if (strcmp(bn, "_") == 0)
-            continue;
-        if (cx->match_bind_count >= 64)
-            break;
+static VarType tuple_expr_type_cx(GenCtx *cx, ASTNode *node) {
+    if (!node || node->type != AST_TUPLE_LIT || node->arg_count <= 0)
+        return TYPE_UNIT;
+    VarType *elems = (VarType *)malloc(sizeof(VarType) * node->arg_count);
+    for (int i = 0; i < node->arg_count; i++)
+        elems[i] = expr_type_cx(cx, node->args[i]);
+    VarType tt = tuple_register_type(elems, node->arg_count);
+    free(elems);
+    return tt;
+}
+
+static int match_pattern_is_irrefutable(ASTNode *pat) {
+    if (!pat)
+        return 1;
+    if (pat->type == AST_IDENT || pat->type == AST_UNIT)
+        return 1;
+    if (pat->type == AST_TUPLE_LIT) {
+        for (int i = 0; i < pat->arg_count; i++) {
+            if (!match_pattern_is_irrefutable(pat->args[i]))
+                return 0;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static void match_push_pattern_preview(GenCtx *cx, ASTNode *pat, VarType pt, const char *ps) {
+    if (!pat)
+        return;
+    if (pat->type == AST_IDENT) {
+        const char *bn = pat->value ? pat->value : "";
+        if (strcmp(bn, "_") == 0 || cx->match_bind_count >= 64)
+            return;
         MatchBindEntry *e = &cx->match_binds[cx->match_bind_count++];
         memset(e, 0, sizeof(*e));
         snprintf(e->name, sizeof(e->name), "%s", bn);
         snprintf(e->local.name, sizeof(e->local.name), "%s", bn);
-        e->local.type = def->variant_payload_types[vidx][j];
-        const char *ps = match_payload_struct_name(def, vidx, j);
+        e->local.type = pt;
         if (ps)
             snprintf(e->local.struct_name, sizeof(e->local.struct_name), "%s", ps);
+        return;
+    }
+    if (pat->type == AST_TUPLE_LIT && ps && type_is_tuple(pt)) {
+        StructDef *sd = struct_registry_lookup(ps);
+        if (!sd)
+            return;
+        for (int i = 0; i < pat->arg_count && i < sd->field_count; i++) {
+            char fname[32];
+            snprintf(fname, sizeof(fname), "_%d", i);
+            VarType ft = struct_registry_field_type(ps, fname);
+            const char *fs = struct_registry_field_struct_name(ps, fname);
+            match_push_pattern_preview(cx, pat->args[i], ft, fs);
+        }
+    }
+}
+
+/* 只压入绑定类型预览（不发射 IR / 不新增局部），返回旧表深度。 */
+static int match_push_preview_bindings(GenCtx *cx, const EnumDef *def, int vidx, ASTNode *arm) {
+    int saved = cx->match_bind_count;
+    if (!arm)
+        return saved;
+    if (arm->match_pattern) {
+        VarType st = expr_type_cx(cx, arm->match_pattern);
+        (void)st;
+        return saved;
+    }
+    if (!def || vidx < 0)
+        return saved;
+    int pc = def->variant_payload_counts ? def->variant_payload_counts[vidx] : 0;
+    for (int j = 0; j < pc && j < arm->param_count; j++) {
+        VarType pt = def->variant_payload_types[vidx][j];
+        const char *ps = match_payload_struct_name(def, vidx, j);
+        match_push_pattern_preview(cx, arm->params[j], pt, ps);
     }
     return saved;
 }
 
 /* 未降级前的 match 类型查询：按第一臂预览推断结果类型。 */
 static VarType match_expr_type_cx(GenCtx *cx, ASTNode *node) {
-    EnumDef *def = match_scrutinee_enum(cx, node->expr);
-    if (!def || node->match_arm_count <= 0)
+    if (!node || node->match_arm_count <= 0)
         return TYPE_I32;
     ASTNode *arm = node->match_arms[0];
+    if (arm->match_pattern) {
+        VarType st = expr_type_cx(cx, node->expr);
+        const char *ss = expr_struct_name_cx(cx, node->expr);
+        int saved = cx->match_bind_count;
+        match_push_pattern_preview(cx, arm->match_pattern, st, ss);
+        VarType t = expr_type_cx(cx, arm->expr);
+        cx->match_bind_count = saved;
+        return t;
+    }
+    EnumDef *def = match_scrutinee_enum(cx, node->expr);
+    if (!def)
+        return TYPE_I32;
     int vidx = -1;
     if (arm->value && strcmp(arm->value, "_") != 0)
         vidx = enum_variant_index(def, arm->value);
@@ -1365,13 +1430,28 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node) {
         ASTNode *decl = resolve_method_call(cx, node);
         return decl ? type_agg_name_deep(decl->func_ret_type) : NULL;
     }
+    if (node->type == AST_TUPLE_LIT) {
+        VarType tt = tuple_expr_type_cx(cx, node);
+        return type_struct_name(tt);
+    }
     if (node->type == AST_MATCH) {
         if (node->agg_struct_name && node->agg_struct_name[0])
             return node->agg_struct_name;
-        EnumDef *def = match_scrutinee_enum(cx, node->expr);
-        if (!def || node->match_arm_count <= 0)
+        if (node->match_arm_count <= 0)
             return NULL;
         ASTNode *arm = node->match_arms[0];
+        if (arm->match_pattern) {
+            VarType st = expr_type_cx(cx, node->expr);
+            const char *ss = expr_struct_name_cx(cx, node->expr);
+            int saved = cx->match_bind_count;
+            match_push_pattern_preview(cx, arm->match_pattern, st, ss);
+            const char *rn = expr_struct_name_cx(cx, arm->expr);
+            cx->match_bind_count = saved;
+            return canonical_agg_name(rn);
+        }
+        EnumDef *def = match_scrutinee_enum(cx, node->expr);
+        if (!def)
+            return NULL;
         int vidx = -1;
         if (arm->value && strcmp(arm->value, "_") != 0)
             vidx = enum_variant_index(def, arm->value);
@@ -1512,6 +1592,8 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         return TYPE_RUNE;
     case AST_UNIT:
         return TYPE_UNIT;
+    case AST_TUPLE_LIT:
+        return tuple_expr_type_cx(cx, node);
     case AST_NULL:
         return type_make_pointer(TYPE_VOID);
     case AST_CAST:
@@ -2232,6 +2314,17 @@ static EnumDef *resolve_payload_enum_variant(GenCtx *cx, ASTNode *node, const ch
     const char *inst_name = base->name;
     int has_expected = 0;
     if (base->param_count > 0) {
+        /* 期望枚举实例优先：元组字面量的成员类型由上下文定型，不能反推泛型实参
+         * （例如 Option((i64, i64)) 的 Some((4, 6)) 不应被推断成 Option((i32, i32))）。 */
+        if (expected_enum) {
+            EnumDef *cand = enum_registry_lookup(expected_enum);
+            size_t blen = strlen(base->name);
+            if (cand && cand->param_count == 0 && strncmp(expected_enum, base->name, blen) == 0 &&
+                strncmp(expected_enum + blen, "__T", 3) == 0) {
+                inst_name = expected_enum;
+                has_expected = 1;
+            }
+        }
         TypeArg *args = (TypeArg *)calloc((size_t)base->param_count, sizeof(TypeArg));
         int *known = (int *)calloc((size_t)base->param_count, sizeof(int));
         int pcount = base->variant_payload_counts ? base->variant_payload_counts[vidx] : 0;
@@ -2267,7 +2360,7 @@ static EnumDef *resolve_payload_enum_variant(GenCtx *cx, ASTNode *node, const ch
             }
         }
         char *inferred = NULL;
-        if (consistent) {
+        if (!has_expected && consistent) {
             int all = 1;
             for (int k = 0; k < base->param_count; k++)
                 if (!known[k]) {
@@ -2282,17 +2375,8 @@ static EnumDef *resolve_payload_enum_variant(GenCtx *cx, ASTNode *node, const ch
         free(args);
         free(known);
 
-        if (inferred) {
+        if (!has_expected && inferred)
             inst_name = inferred;
-        } else if (expected_enum) {
-            EnumDef *cand = enum_registry_lookup(expected_enum);
-            size_t blen = strlen(base->name);
-            if (cand && cand->param_count == 0 && strncmp(expected_enum, base->name, blen) == 0 &&
-                strncmp(expected_enum + blen, "__T", 3) == 0) {
-                inst_name = expected_enum;
-                has_expected = 1;
-            }
-        }
         if (!inferred && !has_expected) {
             char msg[192];
             snprintf(msg, sizeof(msg), "cannot infer type arguments for enum variant '%s::%s'",
@@ -2324,6 +2408,8 @@ static EnumDef *resolve_payload_enum_variant(GenCtx *cx, ASTNode *node, const ch
         ASTNode *arg = node->args[j];
         if (arg && arg->type == AST_NULL && type_is_pointer(expected))
             continue;
+        if (arg && arg->type == AST_TUPLE_LIT)
+            continue; /* 元组字面量按载荷期望类型定型，元素做隐式转换 */
         if (!enum_payload_type_match(expected, ename, expr_type_cx(cx, arg),
                                      expr_struct_name_cx(cx, arg))) {
             char msg[192];
@@ -2393,7 +2479,7 @@ static void emit_enum_payload_writes_at(GenCtx *cx, IrOperand addr, const EnumDe
         }
         if (payload_type_is_block(pt, ps)) {
             /* ADR-0048：聚合负载按布局尺寸整块复制（不新增 IR/运行时 helper） */
-            IrOperand src = lower_struct_base(cx, node->args[j]);
+            IrOperand src = lower_struct_base_ex(cx, node->args[j], ps);
             IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
             cp->a = src;
             cp->b = dst;
@@ -2461,7 +2547,7 @@ static IrOperand emit_enum_variant_construct(GenCtx *cx, ASTNode *node, const En
 }
 
 /* 结构体表达式的基址（值类型取地址，指针类型取指针值） */
-static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
+static IrOperand lower_struct_base_ex(GenCtx *cx, ASTNode *node, const char *expected_struct) {
     if (!node)
         return ir_null();
     if (node->type == AST_IDENT) {
@@ -2518,6 +2604,64 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
         }
         return dst;
     }
+    if (node->type == AST_TUPLE_LIT) {
+        VarType tt = tuple_expr_type_cx(cx, node);
+        const char *ts = type_struct_name(tt);
+        /* 元组字面量按上下文期望类型定型：元素逐字段隐式转换，嵌套元组递归传期望类型 */
+        StructDef *esd = (expected_struct && strncmp(expected_struct, "__tuple_", 8) == 0)
+                             ? struct_registry_lookup(expected_struct)
+                             : NULL;
+        if (esd && esd->field_count == node->arg_count) {
+            ts = expected_struct;
+            tt = type_make_struct(ts);
+        }
+        char tname[64];
+        hidden_name(cx, "tup", tname, sizeof(tname));
+        gen_add_local_ex(cx, tname, tt, ts, 0, 0, 0, 0, 1);
+        IrOperand place = ir_local_op(tname, tt, 0, 0, 0);
+        IrOperand base = emit_lea(cx, place, type_make_pointer(tt), ts);
+        if (cx->ssa_on && cx->ssa_func)
+            cx->ssa_func->incomplete = 1;
+        for (int i = 0; i < node->arg_count; i++) {
+            char fname[32];
+            snprintf(fname, sizeof(fname), "_%d", i);
+            int off = struct_registry_field_offset(ts, fname);
+            VarType ft = struct_registry_field_type(ts, fname);
+            const char *fs = struct_registry_field_struct_name(ts, fname);
+            if (ft == TYPE_UNIT) {
+                (void)lower_expr(cx, node->args[i]);
+                continue;
+            }
+            IrOperand faddr = base;
+            if (off > 0) {
+                faddr = ir_new_temp(cx->fn, type_make_pointer(ft));
+                IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
+                add->dst = faddr;
+                add->a = base;
+                add->imm = off;
+                add->type = faddr.type;
+            }
+            if (type_is_struct(ft) || (type_is_enum(ft) && fs && enum_registry_lookup(fs) &&
+                                       enum_registry_lookup(fs)->payload_size > 0)) {
+                int fsz = type_is_struct(ft) ? type_size_named(ft, fs)
+                                             : enum_registry_lookup(fs)->total_size;
+                IrOperand src = lower_struct_base_ex(cx, node->args[i], fs);
+                IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
+                cp->a = src;
+                cp->b = faddr;
+                cp->imm = fsz;
+                cp->type = type_is_struct(ft) ? TYPE_STRUCT : TYPE_ENUM;
+            } else {
+                IrOperand val = lower_expr(cx, node->args[i]);
+                val = convert_to(cx, val, expr_type_cx(cx, node->args[i]), ft);
+                IrInstr *st = ir_emit(cx->fn, IR_STORE_IND);
+                st->dst = faddr;
+                st->a = val;
+                st->type = ft;
+            }
+        }
+        return base;
+    }
     if (node->type == AST_FIELD_ACCESS) {
         /* 结构体字段：lower_expr 返回字段地址 */
         return lower_expr(cx, node);
@@ -2526,6 +2670,10 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
         return lower_expr(cx, node->unary_expr);
     }
     return lower_expr(cx, node);
+}
+
+static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node) {
+    return lower_struct_base_ex(cx, node, NULL);
 }
 
 /* 数组/字符串所在位置的操作数 */
@@ -4548,7 +4696,10 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
     const char *obj_struct = expr_struct_name_cx(cx, node->field_object);
     int off = obj_struct ? struct_registry_field_offset(obj_struct, node->field_name) : -1;
     if (off < 0) {
-        irgen_error_at(node, "unknown field in field access");
+        if (obj_struct && strncmp(obj_struct, "__tuple_", 8) == 0)
+            irgen_error_at(node, "tuple index out of bounds");
+        else
+            irgen_error_at(node, "unknown field in field access");
         return ir_imm(0, TYPE_I32);
     }
     VarType ft = struct_registry_field_type(obj_struct, node->field_name);
@@ -4854,6 +5005,8 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
     }
     case AST_UNIT:
         return ir_imm(0, TYPE_UNIT);
+    case AST_TUPLE_LIT:
+        return lower_struct_base(cx, node);
     case AST_FLOAT: {
         VarType ft = expr_type_cx(cx, node);
         int idx = ir_add_float(P, node->value, ft == TYPE_F64);
@@ -5156,9 +5309,237 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     return ok_val;
 }
 
+/* ADR-0066 S2：递归匹配模式并绑定局部变量（bind_to_match_scope=1 绑定进 match_binds，0
+ * 绑定进函数局部） */
+static int emit_pattern_match_and_bind(GenCtx *cx, ASTNode *pat, IrOperand addr, VarType pt,
+                                       const char *ps, int fail_label, int bind_to_match_scope,
+                                       ASTNode *site) {
+    if (!pat)
+        return 1;
+    if (pat->type == AST_UNIT)
+        return 1;
+    if (pat->type == AST_IDENT) {
+        const char *bn = pat->value ? pat->value : "";
+        if (strcmp(bn, "_") == 0)
+            return 1;
+        char hname[64];
+        const char *dest_name = bn;
+        if (bind_to_match_scope) {
+            hidden_name(cx, "mb", hname, sizeof(hname));
+            dest_name = hname;
+        }
+        int is_str = pt == TYPE_STRING || pt == TYPE_STR;
+        gen_add_local_ex(cx, dest_name, pt, ps, 0, 0, is_str, 0, 1);
+        if (bind_to_match_scope && cx->match_bind_count < 64) {
+            MatchBindEntry *e = &cx->match_binds[cx->match_bind_count++];
+            memset(e, 0, sizeof(*e));
+            snprintf(e->name, sizeof(e->name), "%s", bn);
+            snprintf(e->local.name, sizeof(e->local.name), "%s", dest_name);
+            e->local.type = pt;
+            if (ps)
+                snprintf(e->local.struct_name, sizeof(e->local.struct_name), "%s", ps);
+        }
+        if (pt == TYPE_UNIT)
+            return 1;
+        IrOperand lplace = ir_local_op(dest_name, pt, 0, 0, is_str);
+        if (match_type_is_aggregate(pt)) {
+            int sz = type_size_named(type_strip_const(pt), ps);
+            IrOperand laddr = emit_lea(cx, lplace, type_make_pointer(pt), ps);
+            IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
+            cp->a = addr;
+            cp->b = laddr;
+            cp->imm = sz;
+            cp->type = type_strip_const(pt);
+        } else {
+            IrOperand val = ir_new_temp(cx->fn, pt);
+            IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
+            ld->dst = val;
+            ld->a = addr;
+            ld->type = pt;
+            IrInstr *st = ir_emit(cx->fn, IR_STORE);
+            st->dst = lplace;
+            st->a = val;
+            st->type = pt;
+        }
+        return 1;
+    }
+    if (pat->type == AST_NUMBER) {
+        if (fail_label < 0)
+            return 1;
+        long long lit = parse_int_literal(pat->value);
+        IrOperand val = ir_new_temp(cx->fn, pt);
+        IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
+        ld->dst = val;
+        ld->a = addr;
+        ld->type = pt;
+        IrOperand cmp = ir_new_temp(cx->fn, TYPE_I32);
+        IrInstr *bin = ir_emit(cx->fn, IR_BINOP);
+        bin->dst = cmp;
+        bin->a = val;
+        bin->b = ir_imm(lit, pt);
+        bin->text = "==";
+        bin->type = TYPE_I32;
+        IrInstr *jz = ir_emit(cx->fn, IR_JZ);
+        jz->a = cmp;
+        jz->label = fail_label;
+        return 1;
+    }
+    if (pat->type == AST_TUPLE_LIT) {
+        if (!type_is_tuple(pt) || !ps) {
+            irgen_error_at(site, "tuple destructuring arity mismatch");
+            return 0;
+        }
+        StructDef *sd = struct_registry_lookup(ps);
+        if (!sd || sd->field_count != pat->arg_count) {
+            irgen_error_at(site, "tuple destructuring arity mismatch");
+            return 0;
+        }
+        for (int i = 0; i < pat->arg_count; i++) {
+            char fname[32];
+            snprintf(fname, sizeof(fname), "_%d", i);
+            int off = struct_registry_field_offset(ps, fname);
+            VarType ft = struct_registry_field_type(ps, fname);
+            const char *fs = struct_registry_field_struct_name(ps, fname);
+            IrOperand faddr = addr;
+            if (off > 0) {
+                faddr = ir_new_temp(cx->fn, type_make_pointer(ft));
+                IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
+                add->dst = faddr;
+                add->a = addr;
+                add->imm = off;
+                add->type = faddr.type;
+            }
+            if (!emit_pattern_match_and_bind(cx, pat->args[i], faddr, ft, fs, fail_label,
+                                             bind_to_match_scope, site))
+                return 0;
+        }
+        return 1;
+    }
+    return 1;
+}
+
+static IrOperand lower_tuple_match_expr(GenCtx *cx, ASTNode *node, VarType scrut_t,
+                                        const char *scrut_s) {
+    int arm_count = node->match_arm_count;
+    if (arm_count <= 0) {
+        irgen_error_at(node, "match requires at least one arm");
+        return ir_imm(0, TYPE_I32);
+    }
+    StructDef *sd = struct_registry_lookup(scrut_s);
+    int exhaustive = 0;
+    for (int i = 0; i < arm_count; i++) {
+        ASTNode *arm = node->match_arms[i];
+        ASTNode *pat = arm->match_pattern;
+        if (!pat && arm->value && strcmp(arm->value, "_") == 0) {
+            exhaustive = 1;
+            continue;
+        }
+        if (pat && pat->type == AST_TUPLE_LIT && sd && pat->arg_count != sd->field_count) {
+            irgen_error_at(arm, "tuple destructuring arity mismatch");
+            return ir_imm(0, TYPE_I32);
+        }
+        if (match_pattern_is_irrefutable(pat))
+            exhaustive = 1;
+    }
+    if (!exhaustive) {
+        irgen_error_at(node, "non-exhaustive match on tuple");
+        return ir_imm(0, TYPE_I32);
+    }
+    /* 推断臂结果类型 */
+    VarType rtype = TYPE_VOID;
+    const char *rstruct = NULL;
+    int have_result = 0;
+    for (int i = 0; i < arm_count; i++) {
+        ASTNode *arm = node->match_arms[i];
+        int saved = cx->match_bind_count;
+        if (arm->match_pattern)
+            match_push_pattern_preview(cx, arm->match_pattern, scrut_t, scrut_s);
+        VarType at = expr_type_cx(cx, arm->expr);
+        const char *aname = expr_struct_name_cx(cx, arm->expr);
+        cx->match_bind_count = saved;
+        if (!have_result) {
+            rtype = at;
+            rstruct = match_type_is_aggregate(at) ? canonical_agg_name(aname) : NULL;
+            have_result = 1;
+        } else if (!match_type_is_aggregate(at) && !match_type_is_aggregate(rtype)) {
+            int ok = 0;
+            rtype = match_unify_pair(rtype, at, &ok);
+        }
+    }
+    int is_agg_result = match_type_is_aggregate(rtype);
+    if (is_agg_result)
+        node->agg_struct_name = rstruct;
+    const char *res_struct = is_agg_result ? rstruct : NULL;
+
+    IrOperand base = lower_struct_base(cx, node->expr);
+    char rname[64];
+    hidden_name(cx, "mr", rname, sizeof(rname));
+    gen_add_local_ex(cx, rname, rtype, res_struct, 0, 0, 0, 0, 1);
+    IrOperand rplace = ir_local_op(rname, rtype, 0, 0, 0);
+    if (!is_agg_result) {
+        IrInstr *init = ir_emit(cx->fn, IR_STORE);
+        init->dst = rplace;
+        init->a = ir_imm(0, rtype);
+        init->type = rtype;
+    }
+
+    int end_label = ir_new_label(cx->fn);
+    for (int i = 0; i < arm_count; i++) {
+        ASTNode *arm = node->match_arms[i];
+        int next_label = ir_new_label(cx->fn);
+        int saved_mb = cx->match_bind_count;
+        int is_irref = (!arm->match_pattern && arm->value && strcmp(arm->value, "_") == 0) ||
+                       (arm->match_pattern && match_pattern_is_irrefutable(arm->match_pattern));
+        if (arm->match_pattern) {
+            emit_pattern_match_and_bind(cx, arm->match_pattern, base, scrut_t, scrut_s,
+                                        is_irref ? -1 : next_label, 1, arm);
+        }
+        if (is_agg_result) {
+            int sz = type_size_named(type_strip_const(rtype), res_struct);
+            IrOperand src = lower_struct_base(cx, arm->expr);
+            IrOperand dst = emit_lea(cx, rplace, type_make_pointer(rtype), res_struct);
+            IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
+            cp->a = src;
+            cp->b = dst;
+            cp->imm = sz;
+            cp->type = type_strip_const(rtype);
+        } else {
+            VarType at = expr_type_cx(cx, arm->expr);
+            IrOperand val = lower_expr(cx, arm->expr);
+            val = convert_to(cx, val, at, rtype);
+            IrInstr *st = ir_emit(cx->fn, IR_STORE);
+            st->dst = rplace;
+            st->a = val;
+            st->type = rtype;
+        }
+        IrInstr *jp = ir_emit(cx->fn, IR_JMP);
+        jp->label = end_label;
+        cx->match_bind_count = saved_mb;
+        if (!is_irref) {
+            IrInstr *nl = ir_emit(cx->fn, IR_LABEL);
+            nl->label = next_label;
+        }
+    }
+    IrInstr *el = ir_emit(cx->fn, IR_LABEL);
+    el->label = end_label;
+    if (is_agg_result)
+        return emit_lea(cx, rplace, type_make_pointer(rtype), res_struct);
+    IrOperand res = ir_new_temp(cx->fn, rtype);
+    IrInstr *ld = ir_emit(cx->fn, IR_LOAD);
+    ld->dst = res;
+    ld->a = rplace;
+    ld->type = rtype;
+    return res;
+}
+
 static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
     if (cx->ssa_on && cx->ssa_func)
         cx->ssa_func->incomplete = 1;
+    VarType scrut_t = expr_type_cx(cx, node->expr);
+    if (type_is_tuple(scrut_t)) {
+        const char *scrut_s = expr_struct_name_cx(cx, node->expr);
+        return lower_tuple_match_expr(cx, node, scrut_t, scrut_s);
+    }
     EnumDef *def = match_scrutinee_enum(cx, node->expr);
     if (!def) {
         irgen_error_at(node, "match requires an enum variable");
@@ -5220,7 +5601,18 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
             continue;
         }
         for (int j = 0; j < arm->param_count; j++) {
-            const char *bn = arm->params[j] ? arm->params[j]->value : "";
+            ASTNode *bp = arm->params[j];
+            if (bp && bp->type == AST_TUPLE_LIT) {
+                VarType pt = def->variant_payload_types[vidx][j];
+                const char *ps = match_payload_struct_name(def, vidx, j);
+                StructDef *sd = ps ? struct_registry_lookup(ps) : NULL;
+                if (!type_is_tuple(pt) || !sd || sd->field_count != bp->arg_count) {
+                    irgen_error_at(bp, "tuple destructuring arity mismatch");
+                    bad = 1;
+                }
+                continue;
+            }
+            const char *bn = bp ? bp->value : "";
             if (strcmp(bn, "_") != 0) {
                 for (int k = 0; k < j; k++) {
                     const char *prev = arm->params[k] ? arm->params[k]->value : "";
@@ -5371,21 +5763,8 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
                 enum_payload_layout(pt, &sz, &al);
                 off = (off + al - 1) & ~(al - 1);
                 if (j < arm->param_count) {
-                    const char *bn = arm->params[j] ? arm->params[j]->value : "";
-                    if (strcmp(bn, "_") != 0) {
-                        char hname[64];
-                        hidden_name(cx, "mb", hname, sizeof(hname));
-                        gen_add_local_ex(cx, hname, pt, ps, 0, 0, 0, 0, 1);
-                        if (cx->match_bind_count < 64) {
-                            MatchBindEntry *e = &cx->match_binds[cx->match_bind_count++];
-                            memset(e, 0, sizeof(*e));
-                            snprintf(e->name, sizeof(e->name), "%s", bn);
-                            snprintf(e->local.name, sizeof(e->local.name), "%s", hname);
-                            e->local.type = pt;
-                            if (ps)
-                                snprintf(e->local.struct_name, sizeof(e->local.struct_name), "%s",
-                                         ps);
-                        }
+                    ASTNode *bp = arm->params[j];
+                    if (bp && bp->type == AST_TUPLE_LIT) {
                         IrOperand addr = base;
                         if (off > 0) {
                             addr =
@@ -5396,27 +5775,55 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
                             add->imm = off;
                             add->type = addr.type;
                         }
-                        IrOperand lplace = ir_local_op(hname, pt, 0, 0, 0);
-                        if (match_type_is_aggregate(pt)) {
-                            /* ADR-0048：聚合负载按值复制到带名义名的隐藏局部 */
-                            IrOperand laddr = emit_lea(cx, lplace, type_make_pointer(pt), ps);
-                            IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
-                            cp->a = addr;
-                            cp->b = laddr;
-                            cp->imm = sz;
-                            cp->type = pt;
-                            if (cx->ssa_on && cx->ssa_func)
-                                cx->ssa_func->incomplete = 1;
-                        } else {
-                            IrOperand val = ir_new_temp(cx->fn, pt);
-                            IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
-                            ld->dst = val;
-                            ld->a = addr;
-                            ld->type = pt;
-                            IrInstr *st = ir_emit(cx->fn, IR_STORE);
-                            st->dst = lplace;
-                            st->a = val;
-                            st->type = pt;
+                        emit_pattern_match_and_bind(cx, bp, addr, pt, ps, next_label, 1, bp);
+                    } else {
+                        const char *bn = bp ? bp->value : "";
+                        if (strcmp(bn, "_") != 0) {
+                            char hname[64];
+                            hidden_name(cx, "mb", hname, sizeof(hname));
+                            gen_add_local_ex(cx, hname, pt, ps, 0, 0, 0, 0, 1);
+                            if (cx->match_bind_count < 64) {
+                                MatchBindEntry *e = &cx->match_binds[cx->match_bind_count++];
+                                memset(e, 0, sizeof(*e));
+                                snprintf(e->name, sizeof(e->name), "%s", bn);
+                                snprintf(e->local.name, sizeof(e->local.name), "%s", hname);
+                                e->local.type = pt;
+                                if (ps)
+                                    snprintf(e->local.struct_name, sizeof(e->local.struct_name),
+                                             "%s", ps);
+                            }
+                            IrOperand addr = base;
+                            if (off > 0) {
+                                addr = ir_new_temp(cx->fn,
+                                                   type_make_pointer(type_make_enum(def->name)));
+                                IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
+                                add->dst = addr;
+                                add->a = base;
+                                add->imm = off;
+                                add->type = addr.type;
+                            }
+                            IrOperand lplace = ir_local_op(hname, pt, 0, 0, 0);
+                            if (match_type_is_aggregate(pt)) {
+                                /* ADR-0048：聚合负载按值复制到带名义名的隐藏局部 */
+                                IrOperand laddr = emit_lea(cx, lplace, type_make_pointer(pt), ps);
+                                IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
+                                cp->a = addr;
+                                cp->b = laddr;
+                                cp->imm = sz;
+                                cp->type = pt;
+                                if (cx->ssa_on && cx->ssa_func)
+                                    cx->ssa_func->incomplete = 1;
+                            } else {
+                                IrOperand val = ir_new_temp(cx->fn, pt);
+                                IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
+                                ld->dst = val;
+                                ld->a = addr;
+                                ld->type = pt;
+                                IrInstr *st = ir_emit(cx->fn, IR_STORE);
+                                st->dst = lplace;
+                                st->a = val;
+                                st->type = pt;
+                            }
                         }
                     }
                 }
@@ -5470,6 +5877,18 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
 }
 
 static void lower_var_decl(GenCtx *cx, ASTNode *node) {
+    /* ADR-0066 S2：let (a, b) = expr; 解构绑定 */
+    if (node->match_pattern) {
+        VarType init_t = node->var_init ? expr_type_cx(cx, node->var_init) : TYPE_VOID;
+        const char *init_s = node->var_init ? expr_struct_name_cx(cx, node->var_init) : NULL;
+        if (!type_is_tuple(init_t) || !init_s) {
+            irgen_error_at(node, "tuple destructuring arity mismatch");
+            return;
+        }
+        IrOperand src = lower_struct_base(cx, node->var_init);
+        emit_pattern_match_and_bind(cx, node->match_pattern, src, init_t, init_s, -1, 0, node);
+        return;
+    }
     if (strcmp(node->var_name, "_") == 0 &&
         (node->var_type == TYPE_VOID || node->var_type == TYPE_UNIT)) {
         if (node->var_init)
@@ -5515,8 +5934,15 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
 
     if (type_is_struct(node->var_type) && node->var_init &&
         expr_struct_name_cx(cx, node->var_init)) {
+        const char *init_sname = expr_struct_name_cx(cx, node->var_init);
+        if (vstruct && init_sname && node->var_init->type != AST_TUPLE_LIT &&
+            !agg_names_equal(node->var_type, vstruct, init_sname) &&
+            (type_is_tuple(node->var_type) || type_is_tuple(expr_type_cx(cx, node->var_init)))) {
+            irgen_error_at(node, "type mismatch: tuple is nominally distinct from named struct");
+            return;
+        }
         int sz = type_size_named(node->var_type, vstruct);
-        IrOperand src = lower_struct_base(cx, node->var_init);
+        IrOperand src = lower_struct_base_ex(cx, node->var_init, vstruct);
         SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrOperand dst_addr = emit_lea(cx, place, type_make_pointer(node->var_type), vstruct);
         ssa_emit_lea(cx, place, type_make_pointer(TYPE_STRUCT));
@@ -6207,13 +6633,23 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
         EnumDef *ret_enum =
             is_struct_sret ? NULL : payload_enum_lookup(cx->ret_type, cx->ret_struct);
         if (is_struct_sret || ret_enum) {
+            if (is_struct_sret) {
+                const char *src_sname = expr_struct_name_cx(cx, node->expr);
+                if (src_sname && cx->ret_struct[0] && node->expr->type != AST_TUPLE_LIT &&
+                    !agg_names_equal(cx->ret_type, cx->ret_struct, src_sname) &&
+                    (type_is_tuple(cx->ret_type) || type_is_tuple(expr_type_cx(cx, node->expr)))) {
+                    irgen_error_at(node,
+                                   "type mismatch: tuple is nominally distinct from named struct");
+                    return;
+                }
+            }
             int sz =
                 is_struct_sret ? struct_registry_total_size(cx->ret_struct) : ret_enum->total_size;
             IrOperand src;
             if (ret_enum && node->expr->type == AST_ENUM_VARIANT)
                 src = emit_enum_variant_construct(cx, node->expr, ret_enum);
             else
-                src = lower_struct_base(cx, node->expr);
+                src = lower_struct_base_ex(cx, node->expr, is_struct_sret ? cx->ret_struct : NULL);
             /* 目标必须是 sret 槽中保存的指针值（调用者提供的缓冲区地址），
              * 而不是 sret 槽自身的地址。 */
             IrOperand sret_place = ir_local_op("__sret", type_make_pointer(TYPE_VOID), 0, 0, 0);

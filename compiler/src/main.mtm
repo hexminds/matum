@@ -141,7 +141,9 @@ unsafe function write_all_file(path: pointer(byte), data: pointer(byte), len: i3
 unsafe function read_source_file(path: pointer(byte), out_len: pointer(i32)): pointer(byte) {
     let fh: int = sys::sys_file_open_read(path);
     if (fh == -1) { return null; }
-    let cap: i32 = 65536;
+    /* ADR-0066 S2: 额外预留 36864 字节（32768 元组名字池 + 哨兵），
+     * parser::parse_program 会把合成名字池追加到源文本尾部。 */
+    let cap: i32 = 65536 + 36864;
     let src: pointer(byte) = malloc(cast(usize, cap));
     if (src == null) {
         let _ = sys::sys_file_close(fh);
@@ -149,7 +151,7 @@ unsafe function read_source_file(path: pointer(byte), out_len: pointer(i32)): po
     }
     let total: i32 = 0;
     while (1) {
-        if (total + 4096 >= cap) {
+        if (total + 4096 + 32768 >= cap) {
             let ncap: i32 = cap * 2;
             let nsrc: pointer(byte) = realloc(src, cast(usize, ncap));
             if (nsrc == null) { break; }
@@ -221,8 +223,9 @@ unsafe function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg
         print_diag_with_file(in_path, 0);
         return 1;
     }
-    /* BUG-032 / TC-0124: 含泛型节点的单元登记进模板表，供导入方单元合并实例化。 */
-    codegen_x64::mono_imp_add(src, total, address(tl), address(pool), unit_idx, mod_idx);
+    /* BUG-032 / TC-0124: 含泛型节点的单元登记进模板表，供导入方单元合并实例化。
+     * ADR-0066 S2: 源缓冲已在 parse_program 末尾追加元组名字池，长度需含该池。 */
+    codegen_x64::mono_imp_add(src, total + parser::tup_names_len(), address(tl), address(pool), unit_idx, mod_idx);
     return 0;
 }
 

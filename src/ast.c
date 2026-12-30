@@ -911,6 +911,86 @@ ASTNode *ast_new_unit(void) {
     return node;
 }
 
+ASTNode *ast_new_tuple_lit(ASTNode **elems, int elem_count) {
+    ASTNode *node = ast_alloc(AST_TUPLE_LIT);
+    node->arg_count = elem_count;
+    if (elem_count > 0) {
+        node->args = (ASTNode **)malloc(sizeof(ASTNode *) * elem_count);
+        for (int i = 0; i < elem_count; i++)
+            node->args[i] = elems[i];
+    }
+    return node;
+}
+
+/* 可逆编码：把 '_' 编为 "_u"、其它非字母数字编为 "_xHH"，使元组名内部不出现
+ * "__"，避免触发 struct_registry_resolve_name 的 "<prefix>__<name>" 后缀归属匹配。 */
+static void append_sanitized_type_id(char *buf, size_t cap, size_t *pos, const char *s) {
+    for (size_t i = 0; s && s[i] && *pos + 1 < cap; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+            buf[(*pos)++] = (char)c;
+        } else if (c == '(' && s[i + 1] == ')') {
+            const char *u = "unit";
+            for (size_t k = 0; u[k] && *pos + 1 < cap; k++)
+                buf[(*pos)++] = u[k];
+            i++;
+        } else if (c == '_') {
+            if (*pos + 2 < cap) {
+                buf[(*pos)++] = '_';
+                buf[(*pos)++] = 'u';
+            }
+        } else if (*pos + 4 < cap) {
+            int n = snprintf(buf + *pos, cap - *pos, "_x%02x", c);
+            if (n > 0)
+                *pos += (size_t)n;
+        }
+    }
+    buf[*pos] = '\0';
+}
+
+VarType tuple_register_type(const VarType *elems, int count) {
+    if (!elems || count <= 0)
+        return TYPE_UNIT;
+    char name[512];
+    size_t pos = 0;
+    pos += (size_t)snprintf(name + pos, sizeof(name) - pos, "__tuple_%d", count);
+    for (int i = 0; i < count; i++) {
+        VarType et = elems[i];
+        if (pos + 1 < sizeof(name)) {
+            name[pos++] = '_';
+            name[pos] = '\0';
+        }
+        if (type_is_struct(et) && type_struct_name(et)) {
+            append_sanitized_type_id(name, sizeof(name), &pos, type_struct_name(et));
+        } else if (type_is_enum(et) && type_enum_name(et)) {
+            append_sanitized_type_id(name, sizeof(name), &pos, type_enum_name(et));
+        } else if (et == TYPE_UNIT) {
+            append_sanitized_type_id(name, sizeof(name), &pos, "unit");
+        } else {
+            append_sanitized_type_id(name, sizeof(name), &pos, var_type_name(et));
+        }
+    }
+    if (!struct_registry_lookup(name)) {
+        ASTNode *decl = ast_new_struct_decl(name);
+        decl->struct_layout = LAYOUT_C;
+        for (int i = 0; i < count; i++) {
+            char fname[32];
+            snprintf(fname, sizeof(fname), "_%d", i);
+            ast_struct_add_field(decl, fname, elems[i]);
+        }
+        struct_registry_register(decl, "");
+        ast_free(decl);
+    }
+    return type_make_struct(name);
+}
+
+int type_is_tuple(VarType t) {
+    if (!type_is_struct(t))
+        return 0;
+    const char *sn = type_struct_name(t);
+    return sn && strncmp(sn, "__tuple_", 8) == 0;
+}
+
 ASTNode *ast_new_ident(const char *name) {
     ASTNode *node = ast_alloc(AST_IDENT);
     node->value = strdup(name);
@@ -1495,6 +1575,7 @@ void ast_free(ASTNode *node) {
     case AST_VAR_DECL:
         free(node->var_name);
         ast_free(node->var_init);
+        ast_free(node->match_pattern);
         break;
 
     case AST_ARRAY_DECL:
@@ -1598,7 +1679,14 @@ void ast_free(ASTNode *node) {
         for (i = 0; i < node->param_count; i++)
             ast_free(node->params[i]);
         free(node->params);
+        ast_free(node->match_pattern);
         ast_free(node->expr);
+        break;
+
+    case AST_TUPLE_LIT:
+        for (i = 0; i < node->arg_count; i++)
+            ast_free(node->args[i]);
+        free(node->args);
         break;
 
     case AST_QUESTION:
@@ -1957,6 +2045,7 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
     case AST_VAR_DECL:
         n->var_name = safe_strdup(node->var_name);
         n->var_init = ast_clone_subst(node->var_init, args, argc);
+        n->match_pattern = ast_clone_subst(node->match_pattern, args, argc);
         break;
 
     case AST_ARRAY_DECL:
@@ -2095,11 +2184,22 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
     case AST_MATCH_ARM:
         n->value = safe_strdup(node->value);
         n->expr = ast_clone_subst(node->expr, args, argc);
+        n->match_pattern = ast_clone_subst(node->match_pattern, args, argc);
         n->param_count = node->param_count;
         if (node->param_count > 0) {
             n->params = (ASTNode **)malloc(sizeof(ASTNode *) * node->param_count);
             for (i = 0; i < node->param_count; i++)
                 n->params[i] = ast_clone_subst(node->params[i], args, argc);
+        }
+        break;
+
+    case AST_TUPLE_LIT:
+        n->var_type = node->var_type;
+        n->arg_count = node->arg_count;
+        if (node->arg_count > 0) {
+            n->args = (ASTNode **)malloc(sizeof(ASTNode *) * node->arg_count);
+            for (i = 0; i < node->arg_count; i++)
+                n->args[i] = ast_clone_subst(node->args[i], args, argc);
         }
         break;
 
@@ -2286,6 +2386,11 @@ void ast_print(ASTNode *node, int indent) {
 
     case AST_MATCH_ARM:
         printf("MATCH_ARM: %s\n", node->value ? node->value : "");
+        if (node->match_pattern) {
+            print_indent(indent + 1);
+            printf("PAT:\n");
+            ast_print(node->match_pattern, indent + 2);
+        }
         for (int bi = 0; bi < node->param_count; bi++) {
             print_indent(indent + 1);
             printf("BIND:\n");
@@ -2293,6 +2398,12 @@ void ast_print(ASTNode *node, int indent) {
         }
         printf("  BODY:\n");
         ast_print(node->expr, indent + 2);
+        break;
+
+    case AST_TUPLE_LIT:
+        printf("TUPLE_LIT (elems: %d)\n", node->arg_count);
+        for (int ti = 0; ti < node->arg_count; ti++)
+            ast_print(node->args[ti], indent + 1);
         break;
 
     case AST_QUESTION:

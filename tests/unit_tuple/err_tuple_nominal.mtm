@@ -1,0 +1,13 @@
+struct ManualPair {
+    _0: i32;
+    _1: i32;
+}
+
+function bad_nominal_mix(): ManualPair {
+    let p: (i32, i32) = (1, 2);
+    return p;
+}
+
+function main(): int {
+    return 0;
+}

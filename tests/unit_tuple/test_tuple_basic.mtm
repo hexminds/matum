@@ -1,0 +1,32 @@
+function make_pair(a: i32, b: i32): (i32, i32) {
+    return (a, b);
+}
+
+function main(): int {
+    let one: (i32,) = (42,);
+    println(one.0);
+
+    let p: (i32, i32) = make_pair(10, 20);
+    println(p.0);
+    println(p.1);
+
+    let t3: (i64, i32, bool) = (100, 200, 1);
+    println(t3.0);
+    println(t3.1);
+    if (t3.2) {
+        println(1);
+    } else {
+        println(0);
+    }
+
+    let nested: (i32, (i32, i32)) = (1, (2, 3));
+    println(nested.0);
+    println(nested.1.0);
+    println(nested.1.1);
+
+    let zu: (i32, ()) = (7, ());
+    println(zu.0);
+    println(size_of((i32, ())));
+    println(align_of((i32, ())));
+    return 0;
+}

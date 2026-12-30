@@ -31,6 +31,42 @@ TEST_CASES = [
         "Type": "compile_error",
         "ExpectErrors": "void cannot be used as a variable type",
     },
+    {
+        "Name": "unit_tuple/test_tuple_basic",
+        "File": "tests/unit_tuple/test_tuple_basic.mtm",
+        "Type": "run",
+        "ExpectOutput": "42\n10\n20\n100\n200\n1\n1\n2\n3\n7\n4\n4",
+    },
+    {
+        "Name": "unit_tuple/test_tuple_destruct",
+        "File": "tests/unit_tuple/test_tuple_destruct.mtm",
+        "Type": "run",
+        "ExpectOutput": "3\n2\n3\n60\n77",
+    },
+    {
+        "Name": "unit_tuple/test_tuple_result_match",
+        "File": "tests/unit_tuple/test_tuple_result_match.mtm",
+        "Type": "run",
+        "ExpectOutput": "7\n50\n7\n9\n42\n-9\n24",
+    },
+    {
+        "Name": "unit_tuple/err_tuple_oob",
+        "File": "tests/unit_tuple/err_tuple_oob.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "tuple index out of bounds",
+    },
+    {
+        "Name": "unit_tuple/err_tuple_arity",
+        "File": "tests/unit_tuple/err_tuple_arity.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "tuple destructuring arity mismatch",
+    },
+    {
+        "Name": "unit_tuple/err_tuple_nominal",
+        "File": "tests/unit_tuple/err_tuple_nominal.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "type mismatch",
+    },
 ]
 
 

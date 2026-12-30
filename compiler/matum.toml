@@ -32,7 +32,7 @@ sources = ["src/sema_mem.mtm"]
 
 [[module]]
 name = "codegen_x64"
-deps = ["diag", "tokens", "lexer", "ast", "sema_mem"]
+deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem"]
 sources = ["src/codegen_x64.mtm"]
 
 [[module]]

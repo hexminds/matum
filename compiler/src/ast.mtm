@@ -59,6 +59,9 @@ public unsafe function AST_IMPL_TRAIT(): i32 { return 47; }
 public unsafe function AST_RUNE(): i32 { return 48; }
 /* ADR-0066 S1: () 零大小单元字面量。 */
 public unsafe function AST_UNIT(): i32 { return 49; }
+/* ADR-0066 S2: (e0, ...) 元组字面量/构造，亦用于 let / match 解构模式。
+ * child 链为元素或模式节点；type_tok 为期望匿名元组结构体合成 token（可为 -1）。 */
+public unsafe function AST_TUPLE_LIT(): i32 { return 50; }
 
 /* ADR-0033：类型标志位。与 C11 前端高位编码一致，复用 AstNode.flags 高位。
  * 位 256  const   绑定不可重赋值（T* const）

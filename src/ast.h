@@ -53,6 +53,7 @@ typedef enum {
     AST_MATCH_ARM,     /* match 臂：value=变体名/"_"，params=绑定名，expr=臂表达式 */
     AST_QUESTION,      /* expr? 后缀错误传播（ADR-0039 S3） */
     AST_UNIT,          /* () 单元字面量（ADR-0066 S1） */
+    AST_TUPLE_LIT,     /* (e0, ...) 元组字面量或元组解构模式（ADR-0066 S2） */
 } ASTNodeType;
 
 /* 变量类型（ADR-0057：基础类型保留固定 TypeId 0..21，复合与限定类型由 TypeTable 动态驻留） */
@@ -315,6 +316,9 @@ typedef struct ASTNode {
     /* ADR-0048：聚合结果表达式（match / ?）的结构体或枚举注册名（借用，不释放） */
     const char *agg_struct_name;
 
+    /* ADR-0066 S2：let 元组解构模式 / match 元组模式（AST_TUPLE_LIT / AST_IDENT / AST_NUMBER） */
+    struct ASTNode *match_pattern;
+
 } ASTNode;
 
 /* 创建 AST 节点 */
@@ -354,6 +358,10 @@ ASTNode *ast_new_float(const char *value);
 ASTNode *ast_new_string(const char *value);
 ASTNode *ast_new_rune(const char *value);
 ASTNode *ast_new_unit(void);
+ASTNode *ast_new_tuple_lit(ASTNode **elems, int elem_count);
+/* ADR-0066 S2：注册确定性匿名元组结构体（__tuple_<arity>__...，LAYOUT_C），返回 struct TypeId */
+VarType tuple_register_type(const VarType *elems, int count);
+int type_is_tuple(VarType t);
 ASTNode *ast_new_ident(const char *name);
 ASTNode *ast_new_array_access(const char *name, ASTNode *index);
 ASTNode *ast_new_func_call(const char *name, ASTNode **args, int arg_count);

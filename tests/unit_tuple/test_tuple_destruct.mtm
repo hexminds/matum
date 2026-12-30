@@ -1,0 +1,19 @@
+function divmod(a: i64, b: i64): (i64, i64) {
+    return (a / b, a % b);
+}
+
+function main(): int {
+    let (q, r) = divmod(17, 5);
+    println(q);
+    println(r);
+
+    let (only_q, _) = divmod(23, 6);
+    println(only_q);
+
+    let (x, (y, z)) = (10, (20, 30));
+    println(x + y + z);
+
+    let (only,) = (77,);
+    println(only);
+    return 0;
+}

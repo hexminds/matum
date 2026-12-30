@@ -1,0 +1,4 @@
+function main(): int {
+    let p: (i32, i32) = (1, 2);
+    return p.2;
+}

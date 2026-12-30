@@ -655,6 +655,182 @@ unsafe function handle_misplaced_cfg(p: pointer(Parser)): i32 {
     return 1;
 }
 
+/* ADR-0066 S2: 元组匿名结构体与位置字段的合成名字池（每次 parse_program 重置）。
+ * 名字内部不出现 "__"，避免与 struct_registry_resolve_name 的后缀归属匹配冲突。 */
+let g_tup_names: byte[32768];
+let g_tup_names_len: i32 = 0;
+let g_prog_idx: i32 = -1;
+/* 词法 token 之后追加的合成 token 起始下标（用于区分 off 指向名字池还是源码） */
+let g_tl_base: i32 = 0;
+
+/* 供 codegen_x64 读取合成 token 指向的名字缓冲与本次解析的池长度 */
+public unsafe function tup_name_pool(): pointer(byte) { return address(g_tup_names[0]); }
+public unsafe function tup_names_len(): i32 { return g_tup_names_len; }
+
+unsafe function tup_hex(v: i32): i32 {
+    if (v < 10) { return 48 + v; }
+    return 97 + (v - 10);
+}
+
+unsafe function tup_append_byte(b: i32): void {
+    if (g_tup_names_len + 1 < 32768) {
+        dereference(address(g_tup_names[0]) + g_tup_names_len) = cast(byte, b);
+        g_tup_names_len = g_tup_names_len + 1;
+    }
+}
+
+unsafe function tup_append_sanitized(buf: pointer(byte), off: i32, len: i32): void {
+    /* 类型别名归一，与 C11 var_type_name / tuple_register_type 对齐 */
+    if (tokens::buf_eq_lit(buf, off, len, "int") != 0) {
+        tup_append_byte(105); tup_append_byte(51); tup_append_byte(50); /* i32 */
+        return;
+    }
+    if (tokens::buf_eq_lit(buf, off, len, "byte") != 0) {
+        tup_append_byte(117); tup_append_byte(56); /* u8 */
+        return;
+    }
+    if (tokens::buf_eq_lit(buf, off, len, "string") != 0) {
+        tup_append_byte(83); tup_append_byte(116); tup_append_byte(114);
+        tup_append_byte(105); tup_append_byte(110); tup_append_byte(103); /* String */
+        return;
+    }
+    if (tokens::buf_eq_lit(buf, off, len, "(") != 0) {
+        tup_append_byte(117); tup_append_byte(110); tup_append_byte(105);
+        tup_append_byte(116); /* unit */
+        return;
+    }
+    let i: i32 = 0;
+    while (i < len) {
+        let c: i32 = cast(i32, dereference(buf + (off + i))) & 255;
+        if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57)) {
+            tup_append_byte(c);
+        } elseif (c == 95) {
+            tup_append_byte(95); tup_append_byte(117); /* _u */
+        } else {
+            tup_append_byte(95); tup_append_byte(120); /* _xHH */
+            tup_append_byte(tup_hex((c >> 4) & 15));
+            tup_append_byte(tup_hex(c & 15));
+        }
+        i = i + 1;
+    }
+}
+
+unsafe function tup_append_digits(v: i32): void {
+    if (v >= 10) { tup_append_digits(v / 10); }
+    tup_append_byte(48 + (v % 10));
+}
+
+/* 在名字池中查找同名字（避免重复注册同一匿名元组结构体），返回 token idx 或 -1。 */
+unsafe function tup_find_name_token(start: i32, len: i32,
+                                     tl: pointer(lexer::TokenList)): i32 {
+    let k: i32 = 0;
+    while (k < tl.count) {
+        if (dereference(tl.kinds + k) == tokens::TK_IDENT()) {
+            let o: i32 = dereference(tl.offs + k);
+            let l: i32 = dereference(tl.lens + k);
+            if (o >= 0 && o < start && l == len && o + l <= start) {
+                let eq: i32 = 1;
+                let j: i32 = 0;
+                while (j < len) {
+                    if (dereference(address(g_tup_names[0]) + (o + j)) !=
+                        dereference(address(g_tup_names[0]) + (start + j))) {
+                        eq = 0;
+                        j = len;
+                    } else { j = j + 1; }
+                }
+                if (eq != 0) { return k; }
+            }
+        }
+        k = k + 1;
+    }
+    return -1;
+}
+
+/* 追加一个合成 IDENT token，返回 token idx（超容返回 -1）。 */
+unsafe function tup_emit_ident(p: pointer(Parser), start: i32, len: i32,
+                               line: i32, col: i32): i32 {
+    let existing: i32 = tup_find_name_token(start, len, p.tl);
+    if (existing >= 0) { return existing; }
+    return lexer::tok_append(p.tl, tokens::TK_IDENT(), line, col, start, len);
+}
+
+/* 为位置字段 _<idx> 生成（或复用）合成 IDENT token。 */
+unsafe function tup_field_token(p: pointer(Parser), idx: i32, line: i32, col: i32): i32 {
+    let start: i32 = g_tup_names_len;
+    tup_append_byte(95);
+    tup_append_digits(idx);
+    return tup_emit_ident(p, start, g_tup_names_len - start, line, col);
+}
+
+/* 为由 AST_FIELD_DECL 数组 fields[0..count) 描述的成员类型列表构造确定性匿名
+ * 结构体 __tuple_<argc>_<canon...>，追加到 AST_PROGRAM 供 struct_reg_collect_mod 注册。
+ * 返回该合成结构体名的 token idx；同名结构体只声明一次。 */
+unsafe function tup_register_struct(p: pointer(Parser), fields: pointer(i32), count: i32,
+                                    line: i32, col: i32): i32 {
+    let start: i32 = g_tup_names_len;
+    tup_append_byte(95); tup_append_byte(95);
+    tup_append_byte(116); tup_append_byte(117); tup_append_byte(112);
+    tup_append_byte(108); tup_append_byte(101); tup_append_byte(95); /* __tuple_ */
+    tup_append_digits(count);
+    let k: i32 = 0;
+    while (k < count) {
+        let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, dereference(fields + k));
+        let ti: i32 = fp.type_tok;
+        if (fp.elem_tok >= 0) { ti = fp.elem_tok; }
+        if (ti >= 0 && ti < p.tl.count) {
+            let synth: i32 = ti >= g_tl_base;
+            let toff: i32 = dereference(p.tl.offs + ti);
+            let tlen: i32 = dereference(p.tl.lens + ti);
+            let src: pointer(byte) = p.src;
+            if (synth != 0) { src = address(g_tup_names[0]); }
+            /* 与 C11 tuple_register_type / codegen tuple_lit_sidx 一致：每个元素
+             * 之前无条件加 '_' 分隔符；合成类型名以 '_' 开头时不得省略该分隔符。 */
+            if (g_tup_names_len > start &&
+                dereference(address(g_tup_names[0]) + (g_tup_names_len - 1)) != 95) {
+                tup_append_byte(95);
+            }
+            tup_append_sanitized(src, toff, tlen);
+        }
+        let pd: i32 = fp.ptr_depth;
+        while (pd > 0) { tup_append_byte(112); pd = pd - 1; }
+        if ((fp.flags / 256) % 2 != 0) { tup_append_byte(99); }
+        k = k + 1;
+    }
+    let existing: i32 = tup_find_name_token(start, g_tup_names_len - start, p.tl);
+    if (existing >= 0) {
+        g_tup_names_len = start;
+        return existing;
+    }
+    let name_tok: i32 = lexer::tok_append(p.tl, tokens::TK_IDENT(), line, col, start,
+                                          g_tup_names_len - start);
+    if (g_prog_idx >= 0) {
+        let decl: i32 = ast::ast_new(p.pool, ast::AST_STRUCT_DECL(), line, col);
+        let dp: pointer(ast::AstNode) = ast::ast_get(p.pool, decl);
+        dp.tok_idx = name_tok;
+        dp.flags = 1; /* layout(C) */
+        let j: i32 = 0;
+        while (j < count) {
+            let ftok: i32 = tup_field_token(p, j, line, col);
+            let f: i32 = ast::ast_new(p.pool, ast::AST_FIELD_DECL(), line, col);
+            let fld: pointer(ast::AstNode) = ast::ast_get(p.pool, f);
+            let sf: pointer(ast::AstNode) = ast::ast_get(p.pool, dereference(fields + j));
+            fld.tok_idx = ftok;
+            fld.type_tok = sf.type_tok;
+            fld.elem_tok = sf.elem_tok;
+            fld.ptr_depth = sf.ptr_depth;
+            fld.arr_len = sf.arr_len;
+            fld.flags = sf.flags;
+            fld.gen_role = sf.gen_role;
+            fld.gen_tok_first = sf.gen_tok_first;
+            fld.gen_tok_count = sf.gen_tok_count;
+            ast::ast_add_child(p.pool, decl, f);
+            j = j + 1;
+        }
+        ast::ast_add_child(p.pool, g_prog_idx, decl);
+    }
+    return name_tok;
+}
+
 unsafe function parse_int_lit_simple(buf: pointer(byte), off: i32, len: i32): i32 {
     let v: i32 = 0;
     let i: i32 = 0;
@@ -669,6 +845,8 @@ unsafe function parse_int_lit_simple(buf: pointer(byte), off: i32, len: i32): i3
 }
 
 unsafe function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): void {
+    let ln: i32 = cur_line(p);
+    let cl: i32 = cur_col(p);
     /* 受限函数指针类型（ADR-0026）：function(T1, T2, ...): R。
      * 与 C11 前端同语法；flags 位 1 标记为函数类型，b/c 记录参数 token 区间，
      * elem_tok 记录返回类型 token，arr_len 记录参数个数。 */
@@ -772,13 +950,34 @@ unsafe function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): 
         parse_type_into(p, np);
         return;
     }
-    if (cur_kind(p) == tokens::TK_LPAREN() &&
-        p.pos + 1 < p.tl.count &&
-        dereference(p.tl.kinds + (p.pos + 1)) == tokens::TK_RPAREN()) {
+    if (cur_kind(p) == tokens::TK_LPAREN()) {
         let lp: i32 = advance(p);
-        let _ = advance(p);
-        if (np != null) {
-            np.type_tok = lp;
+        if (cur_kind(p) == tokens::TK_RPAREN()) {
+            let _ = advance(p);
+            if (np != null) { np.type_tok = lp; }
+            return;
+        }
+        /* ADR-0066 S2：多元组类型 (T,) / (T0, T1, ...)，注册确定性匿名 struct。
+         * np.type_tok 指向该匿名 struct 的合成名 token（无需额外标记：匿名名以
+         * "__tuple_" 前缀区分，避免占用 gen_role 触发单态化路径）。 */
+        let flds: i32[32];
+        let n: i32 = 0;
+        while (cur_kind(p) != tokens::TK_RPAREN() && cur_kind(p) != tokens::TK_EOF() && n < 32) {
+            let fln: i32 = cur_line(p);
+            let fcl: i32 = cur_col(p);
+            let ft: i32 = tup_field_token(p, n, fln, fcl);
+            let fi: i32 = ast::ast_new(p.pool, ast::AST_FIELD_DECL(), fln, fcl);
+            let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fi);
+            fp.tok_idx = ft;
+            parse_type_into(p, fp);
+            dereference(address(flds[0]) + n) = fi;
+            n = n + 1;
+            if (match_kind(p, tokens::TK_COMMA()) == 0) { break; }
+        }
+        let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in tuple type");
+        let st_tok: i32 = tup_register_struct(p, address(flds[0]), n, ln, cl);
+        if (np != null && st_tok >= 0) {
+            np.type_tok = st_tok;
         }
         return;
     }
@@ -904,6 +1103,45 @@ unsafe function parse_block(p: pointer(Parser)): i32;
 unsafe function parse_struct_decl(p: pointer(Parser)): i32;
 
 /* ADR-0038 S2: match 表达式（纯链式判别位分支由 codegen 降级）。 */
+/* ADR-0066 S2：解析解构/匹配模式：IDENT | _ | NUMBER | "()" | "(" pat { "," pat } [","] ")" */
+unsafe function parse_pattern(p: pointer(Parser)): i32 {
+    let ln: i32 = cur_line(p);
+    let cl: i32 = cur_col(p);
+    if (cur_kind(p) == tokens::TK_LPAREN()) {
+        let _ = advance(p);
+        if (cur_kind(p) == tokens::TK_RPAREN()) {
+            let _ = advance(p);
+            return ast::ast_new(p.pool, ast::AST_UNIT(), ln, cl);
+        }
+        let tup: i32 = ast::ast_new(p.pool, ast::AST_TUPLE_LIT(), ln, cl);
+        while (cur_kind(p) != tokens::TK_RPAREN() && cur_kind(p) != tokens::TK_EOF()) {
+            let el: i32 = parse_pattern(p);
+            ast::ast_add_child(p.pool, tup, el);
+            if (match_kind(p, tokens::TK_COMMA()) == 0) { break; }
+        }
+        let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in tuple pattern");
+        return tup;
+    }
+    if (cur_kind(p) == tokens::TK_NUMBER()) {
+        let tidx: i32 = advance(p);
+        let n: i32 = ast::ast_new(p.pool, ast::AST_NUMBER(), ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        np.tok_idx = tidx;
+        np.text_off = dereference(p.tl.offs + tidx);
+        np.text_len = dereference(p.tl.lens + tidx);
+        return n;
+    }
+    let bt: i32 = expect_kind(p, tokens::TK_IDENT(), "binding name");
+    let n: i32 = ast::ast_new(p.pool, ast::AST_IDENT(), ln, cl);
+    let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+    np.tok_idx = bt;
+    if (bt >= 0) {
+        np.text_off = dereference(p.tl.offs + bt);
+        np.text_len = dereference(p.tl.lens + bt);
+    }
+    return n;
+}
+
 unsafe function parse_match(p: pointer(Parser)): i32 {
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
@@ -921,7 +1159,10 @@ unsafe function parse_match(p: pointer(Parser)): i32 {
         let aln: i32 = cur_line(p);
         let acl: i32 = cur_col(p);
         let vt: i32 = -1;
-        if (cur_kind(p) == tokens::TK_IDENT()) {
+        let direct_pat: i32 = -1;
+        if (cur_kind(p) == tokens::TK_LPAREN()) {
+            direct_pat = parse_pattern(p);
+        } elseif (cur_kind(p) == tokens::TK_IDENT()) {
             vt = advance(p);
         } else {
             diag::diag_error(aln, acl, "expected match pattern");
@@ -930,21 +1171,13 @@ unsafe function parse_match(p: pointer(Parser)): i32 {
         let arm: i32 = ast::ast_new(p.pool, ast::AST_MATCH_ARM(), aln, acl);
         let ap: pointer(ast::AstNode) = ast::ast_get(p.pool, arm);
         ap.tok_idx = vt;
+        ap.b = direct_pat;
         if (cur_kind(p) == tokens::TK_LPAREN()) {
             let _ = advance(p);
             if (cur_kind(p) != tokens::TK_RPAREN()) {
                 while (1) {
-                    let bln: i32 = cur_line(p);
-                    let bcl: i32 = cur_col(p);
-                    let btok: i32 = expect_kind(p, tokens::TK_IDENT(), "expected binding name");
-                    if (btok >= 0) {
-                        let bn: i32 = ast::ast_new(p.pool, ast::AST_IDENT(), bln, bcl);
-                        let bp: pointer(ast::AstNode) = ast::ast_get(p.pool, bn);
-                        bp.tok_idx = btok;
-                        bp.text_off = dereference(p.tl.offs + btok);
-                        bp.text_len = dereference(p.tl.lens + btok);
-                        ast::ast_add_child(p.pool, arm, bn);
-                    }
+                    let bp: i32 = parse_pattern(p);
+                    ast::ast_add_child(p.pool, arm, bp);
                     if (match_kind(p, tokens::TK_COMMA()) == 0) { break; }
                 }
             }
@@ -1097,9 +1330,20 @@ unsafe function parse_primary(p: pointer(Parser)): i32 {
             let _ = advance(p);
             return ast::ast_new(p.pool, ast::AST_UNIT(), ln, cl);
         }
-        let inner: i32 = parse_expr(p);
+        let first: i32 = parse_expr(p);
+        if (match_kind(p, tokens::TK_COMMA())) {
+            let tup: i32 = ast::ast_new(p.pool, ast::AST_TUPLE_LIT(), ln, cl);
+            ast::ast_add_child(p.pool, tup, first);
+            while (cur_kind(p) != tokens::TK_RPAREN() && cur_kind(p) != tokens::TK_EOF()) {
+                let el: i32 = parse_expr(p);
+                ast::ast_add_child(p.pool, tup, el);
+                if (match_kind(p, tokens::TK_COMMA()) == 0) { break; }
+            }
+            let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' in tuple");
+            return tup;
+        }
         let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
-        return inner;
+        return first;
     }
 
     diag::diag_error(ln, cl, "expected expression");
@@ -1167,6 +1411,36 @@ unsafe function parse_postfix(p: pointer(Parser)): i32 {
                 break;
             }
             let _ = advance(p);
+            /* ADR-0066 S2：元组位置访问 .0 / .1.0（TOK_FLOAT 拆分为多个索引） */
+            if (is_scope == 0 &&
+                (cur_kind(p) == tokens::TK_NUMBER() || cur_kind(p) == tokens::TK_FLOAT())) {
+                let nt: i32 = advance(p);
+                let noff: i32 = dereference(p.tl.offs + nt);
+                let nlen: i32 = dereference(p.tl.lens + nt);
+                let seg_start: i32 = noff;
+                let si: i32 = 0;
+                while (si <= nlen) {
+                    if (si == nlen || dereference(p.src + (noff + si)) == 46) {
+                        let slen: i32 = (noff + si) - seg_start;
+                        let start: i32 = g_tup_names_len;
+                        tup_append_byte(95);
+                        let c: i32 = 0;
+                        while (c < slen) {
+                            tup_append_byte(cast(i32, dereference(p.src + (seg_start + c))));
+                            c = c + 1;
+                        }
+                        let ft: i32 = tup_emit_ident(p, start, g_tup_names_len - start, ln, cl);
+                        let fnode: i32 = ast::ast_new(p.pool, ast::AST_FIELD(), ln, cl);
+                        let fnp: pointer(ast::AstNode) = ast::ast_get(p.pool, fnode);
+                        fnp.a = expr;
+                        fnp.tok_idx = ft;
+                        expr = fnode;
+                        seg_start = noff + si + 1;
+                    }
+                    si = si + 1;
+                }
+                continue;
+            }
             let mtok: i32 = expect_kind(p, tokens::TK_IDENT(), "expected member name");
             let node: i32 = ast::ast_new(p.pool, ast::AST_FIELD(), ln, cl);
             let np: pointer(ast::AstNode) = ast::ast_get(p.pool, node);
@@ -1386,6 +1660,18 @@ unsafe function parse_var_decl(p: pointer(Parser)): i32 {
     let ln: i32 = cur_line(p);
     let cl: i32 = cur_col(p);
     let _ = advance(p); // let
+    /* ADR-0066 S2: let (a, b) = expr; 解构绑定（模式保存在 b，初值在 a） */
+    if (cur_kind(p) == tokens::TK_LPAREN()) {
+        let pat: i32 = parse_pattern(p);
+        let _ = expect_kind(p, tokens::TK_ASSIGN(), "expected '=' after tuple pattern");
+        let init: i32 = parse_expr(p);
+        let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
+        let dn: i32 = ast::ast_new(p.pool, ast::AST_VAR_DECL(), ln, cl);
+        let dp: pointer(ast::AstNode) = ast::ast_get(p.pool, dn);
+        dp.b = pat;
+        dp.a = init;
+        return dn;
+    }
     let name: i32 = expect_kind(p, tokens::TK_IDENT(), "expected variable name");
     if (name >= 0 && cur_kind(p) == tokens::TK_ASSIGN()) {
         let _ = advance(p);
@@ -2147,6 +2433,9 @@ unsafe function validate_export_name_span(src: pointer(byte), off: i32, len: i32
 
 public unsafe function parse_program(p: pointer(Parser)): i32 {
     let prog: i32 = ast::ast_new(p.pool, ast::AST_PROGRAM(), 1, 1);
+    g_prog_idx = prog;
+    g_tup_names_len = 0;
+    g_tl_base = p.tl.count;
     let pending_layout: i32 = 0;
     let pending_layout_line: i32 = 0;
     let pending_align_code: i32 = 0;
@@ -2781,5 +3070,23 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
         let _ = advance(p);
     }
 
+    /* ADR-0066 S2：把合成名字池整体追加到源缓冲尾部（read_source_file 预留空间），
+     * 并把合成 token 的 off 从池内偏移改写为源缓冲内绝对偏移，使 codegen 的
+     * tok_off/cg.src 统一读取路径无需特殊分支。 */
+    if (g_tup_names_len > 0 && p.src != null) {
+        let slen: i32 = 0;
+        while (dereference(p.src + slen) != cast(byte, 0)) { slen = slen + 1; }
+        let pi: i32 = 0;
+        while (pi < g_tup_names_len) {
+            dereference(p.src + (slen + pi)) = dereference(address(g_tup_names[0]) + pi);
+            pi = pi + 1;
+        }
+        dereference(p.src + (slen + g_tup_names_len)) = cast(byte, 0);
+        let ti: i32 = g_tl_base;
+        while (ti < p.tl.count) {
+            dereference(p.tl.offs + ti) = dereference(p.tl.offs + ti) + slen;
+            ti = ti + 1;
+        }
+    }
     return prog;
 }

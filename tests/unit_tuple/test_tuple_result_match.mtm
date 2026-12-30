@@ -1,0 +1,66 @@
+enum Result(T, E) {
+    Ok(T),
+    Err(E)
+}
+
+enum Option(T) {
+    Some(T),
+    None
+}
+
+function make_res(flag: int): Result((i32, i32), i32) {
+    if (flag != 0) {
+        return Result::Ok((15, 27));
+    }
+    return Result::Err(-9);
+}
+
+function make_opt(flag: int): Option((i64, i64)) {
+    if (flag != 0) {
+        return Option::Some((4, 6));
+    }
+    let n: Option((i64, i64)) = Option::None;
+    return n;
+}
+
+function classify(p: (i32, i32)): i32 {
+    return match (p) {
+        (0, y) => y,
+        (x, 0) => x * 10,
+        (x, y) => x + y
+    };
+}
+
+function main(): int {
+    println(classify((0, 7)));
+    println(classify((5, 0)));
+    println(classify((3, 4)));
+
+    let p: (i32, i32) = (9, 1);
+    let first: i32 = match (p) {
+        (a, _) => a
+    };
+    println(first);
+
+    let r1: Result((i32, i32), i32) = make_res(1);
+    let v1: i32 = match (r1) {
+        Ok((x, y)) => x + y,
+        Err(e) => e
+    };
+    println(v1);
+
+    let r2: Result((i32, i32), i32) = make_res(0);
+    let v2: i32 = match (r2) {
+        Ok((x, y)) => x + y,
+        Err(e) => e
+    };
+    println(v2);
+
+    let o1: Option((i64, i64)) = make_opt(1);
+    let v3: i64 = match (o1) {
+        Some((a, b)) => a * b,
+        None => 0
+    };
+    println(v3);
+    return 0;
+}

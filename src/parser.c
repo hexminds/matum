@@ -1322,6 +1322,93 @@ static int parse_to_cast_type(const char *name, VarType *out) {
 }
 
 /* match 表达式（ADR-0038 S2）：match <enum-var> { pat => expr, ... [,_] } */
+/* ADR-0066 S2：解析元组/解构模式：IDENT | _ | NUMBER | "(" pattern { "," pattern } [","] ")" */
+static ASTNode *parse_pattern(Parser *p) {
+    Token *tok = current(p);
+    if (tok->type == TOK_LPAREN) {
+        advance(p); /* ( */
+        if (current(p)->type == TOK_RPAREN) {
+            advance(p); /* ) */
+            return at_line(ast_new_unit(), tok->line);
+        }
+        ASTNode **elems = NULL;
+        int count = 0, cap = 0;
+        for (;;) {
+            ASTNode *el = parse_pattern(p);
+            if (count >= cap) {
+                cap = cap ? cap * 2 : 4;
+                elems = (ASTNode **)realloc(elems, sizeof(ASTNode *) * cap);
+            }
+            elems[count++] = el;
+            if (current(p)->type == TOK_COMMA) {
+                advance(p);
+                if (current(p)->type == TOK_RPAREN)
+                    break;
+                continue;
+            }
+            break;
+        }
+        expect(p, TOK_RPAREN, ")");
+        ASTNode *pat = at_line(ast_new_tuple_lit(elems, count), tok->line);
+        free(elems);
+        return pat;
+    }
+    if (tok->type == TOK_NUMBER) {
+        advance(p);
+        return at_line(ast_new_number(tok->literal), tok->line);
+    }
+    if (tok->type == TOK_MINUS && peek_token(p)->type == TOK_NUMBER) {
+        advance(p); /* - */
+        Token *nt = advance(p);
+        size_t nl = strlen(nt->literal) + 2;
+        char *buf = (char *)malloc(nl);
+        snprintf(buf, nl, "-%s", nt->literal);
+        ASTNode *num = at_line(ast_new_number(buf), tok->line);
+        free(buf);
+        return num;
+    }
+    Token *bt = expect(p, TOK_IDENT, "binding name");
+    return at_line(ast_new_ident(bt && bt->literal ? bt->literal : "_"), bt ? bt->line : tok->line);
+}
+
+/* ADR-0066 S2：解析 ".0" / ".1.0"（TOK_FLOAT 拆分为两个索引） */
+static int consume_dot_tuple_index(Parser *p, ASTNode **result_io) {
+    if (current(p)->type != TOK_DOT)
+        return 0;
+    TokenType nt = peek_token(p)->type;
+    if (nt == TOK_NUMBER) {
+        advance(p); /* . */
+        Token *num = advance(p);
+        char fname[64];
+        snprintf(fname, sizeof(fname), "_%s", num->literal);
+        *result_io = at_line(ast_new_field_access(*result_io, fname), num->line);
+        return 1;
+    }
+    if (nt == TOK_FLOAT) {
+        advance(p); /* . */
+        Token *flt = advance(p);
+        const char *dot = strchr(flt->literal, '.');
+        if (dot) {
+            char f1[64], f2[64];
+            size_t l1 = (size_t)(dot - flt->literal);
+            if (l1 >= sizeof(f1) - 2)
+                l1 = sizeof(f1) - 2;
+            f1[0] = '_';
+            memcpy(f1 + 1, flt->literal, l1);
+            f1[1 + l1] = '\0';
+            snprintf(f2, sizeof(f2), "_%s", dot + 1);
+            *result_io = at_line(ast_new_field_access(*result_io, f1), flt->line);
+            *result_io = at_line(ast_new_field_access(*result_io, f2), flt->line);
+            return 1;
+        }
+        char fname[64];
+        snprintf(fname, sizeof(fname), "_%s", flt->literal);
+        *result_io = at_line(ast_new_field_access(*result_io, fname), flt->line);
+        return 1;
+    }
+    return 0;
+}
+
 static ASTNode *parse_match(Parser *p) {
     Token *kw = advance(p); /* 吞掉 match */
     ASTNode *scrut = parse_expr(p);
@@ -1333,6 +1420,20 @@ static ASTNode *parse_match(Parser *p) {
     }
     while (current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {
         Token *vt = current(p);
+        if (vt->type == TOK_LPAREN) {
+            /* 直接匹配元组：(0, y) => ..., (x, _) => ...（ADR-0066 Q3=B） */
+            ASTNode *pat = parse_pattern(p);
+            expect(p, TOK_FATARROW, "=>");
+            ASTNode *body = parse_expr(p);
+            ASTNode *arm = at_line(ast_new_match_arm("__tuple__", NULL, 0, body), vt->line);
+            arm->match_pattern = pat;
+            ast_match_add_arm(node, arm);
+            if (current(p)->type == TOK_COMMA) {
+                advance(p);
+                continue;
+            }
+            break;
+        }
         if (vt->type != TOK_IDENT) {
             diag_error(p->path, vt->line, vt->col, "expected match pattern");
             p->had_error = 1;
@@ -1345,13 +1446,20 @@ static ASTNode *parse_match(Parser *p) {
             advance(p); /* 吞掉 ( */
             if (current(p)->type != TOK_RPAREN) {
                 for (;;) {
-                    Token *bt = expect(p, TOK_IDENT, "binding name");
-                    if (bt && bt->type == TOK_IDENT) {
+                    ASTNode *bp = NULL;
+                    if (current(p)->type == TOK_LPAREN) {
+                        bp = parse_pattern(p);
+                    } else {
+                        Token *bt = expect(p, TOK_IDENT, "binding name");
+                        if (bt && bt->type == TOK_IDENT)
+                            bp = at_line(ast_new_ident(bt->literal), bt->line);
+                    }
+                    if (bp) {
                         if (bcount >= bcap) {
                             bcap = bcap ? bcap * 2 : 4;
                             bindings = (ASTNode **)realloc(bindings, sizeof(ASTNode *) * bcap);
                         }
-                        bindings[bcount++] = at_line(ast_new_ident(bt->literal), bt->line);
+                        bindings[bcount++] = bp;
                     }
                     if (current(p)->type == TOK_COMMA) {
                         advance(p);
@@ -1517,6 +1625,9 @@ static ASTNode *parse_primary(Parser *p) {
         while (current(p)->type == TOK_DOT ||
                (current(p)->type == TOK_SCOPE && peek_token(p)->type != TOK_LPAREN &&
                 is_static_qualifier(p, result))) {
+            /* 元组位置访问：ident.0 / ident.1.0（ADR-0066 S2） */
+            if (consume_dot_tuple_index(p, &result))
+                continue;
             /* 检查是否是 enum 变体访问；具体枚举由 module.c 在命名空间解析后校验 */
             if (result->type == AST_IDENT &&
                 (enum_registry_lookup(result->value) || current(p)->type == TOK_SCOPE)) {
@@ -1667,9 +1778,37 @@ static ASTNode *parse_primary(Parser *p) {
             advance(p); /* 吞掉 ) */
             return at_line(ast_new_unit(), tok->line);
         }
-        ASTNode *expr = parse_expr(p);
+        ASTNode *first = parse_expr(p);
+        if (current(p)->type == TOK_COMMA) {
+            advance(p); /* 吞掉 , —— 1 元及以上元组字面量（ADR-0066 Q2=A） */
+            ASTNode **elems = NULL;
+            int count = 0, cap = 4;
+            elems = (ASTNode **)malloc(sizeof(ASTNode *) * cap);
+            elems[count++] = first;
+            while (current(p)->type != TOK_RPAREN && current(p)->type != TOK_EOF) {
+                ASTNode *el = parse_expr(p);
+                if (count >= cap) {
+                    cap *= 2;
+                    elems = (ASTNode **)realloc(elems, sizeof(ASTNode *) * cap);
+                }
+                elems[count++] = el;
+                if (current(p)->type == TOK_COMMA) {
+                    advance(p);
+                    continue;
+                }
+                break;
+            }
+            expect(p, TOK_RPAREN, ")");
+            ASTNode *tup = at_line(ast_new_tuple_lit(elems, count), tok->line);
+            free(elems);
+            while (consume_dot_tuple_index(p, &tup)) {
+            }
+            return tup;
+        }
         expect(p, TOK_RPAREN, ")");
-        return expr;
+        while (consume_dot_tuple_index(p, &first)) {
+        }
+        return first;
     }
 
     diag_error(p->path, tok->line, tok->col, "unexpected token '%s'", tok->literal);
@@ -1950,10 +2089,40 @@ static VarType parse_type_spec(Parser *p) {
         advance(p);
         return TYPE_RUNE;
     }
-    if (t == TOK_LPAREN && peek_token(p)->type == TOK_RPAREN) {
+    if (t == TOK_LPAREN) {
+        if (peek_token(p)->type == TOK_RPAREN) {
+            advance(p); /* ( */
+            advance(p); /* ) */
+            return TYPE_UNIT;
+        }
         advance(p); /* ( */
-        advance(p); /* ) */
-        return TYPE_UNIT;
+        VarType first = parse_type_spec(p);
+        if (current(p)->type == TOK_COMMA) {
+            advance(p); /* , */
+            VarType *elems = NULL;
+            int count = 0, cap = 4;
+            elems = (VarType *)malloc(sizeof(VarType) * cap);
+            elems[count++] = first;
+            while (current(p)->type != TOK_RPAREN && current(p)->type != TOK_EOF) {
+                VarType et = parse_type_spec(p);
+                if (count >= cap) {
+                    cap *= 2;
+                    elems = (VarType *)realloc(elems, sizeof(VarType) * cap);
+                }
+                elems[count++] = et;
+                if (current(p)->type == TOK_COMMA) {
+                    advance(p);
+                    continue;
+                }
+                break;
+            }
+            expect(p, TOK_RPAREN, ")");
+            VarType tup_t = tuple_register_type(elems, count);
+            free(elems);
+            return tup_t;
+        }
+        expect(p, TOK_RPAREN, ")");
+        return first;
     }
     if (t == TOK_VOID) {
         advance(p);
@@ -2224,7 +2393,17 @@ static VarType parse_function_type(Parser *p) {
 /* 变量声明: "let" IDENT ":" type [ "=" expr ] ";"
    数组声明: "let" IDENT ":" type "[" NUMBER "]" ";" */
 static ASTNode *parse_var_decl(Parser *p) {
-    advance(p); /* 吞掉 let */
+    Token *kw = advance(p); /* 吞掉 let */
+    /* ADR-0066 S2：let (a, b) = expr; 解构绑定 */
+    if (current(p)->type == TOK_LPAREN) {
+        ASTNode *pat = parse_pattern(p);
+        expect(p, TOK_ASSIGN, "=");
+        ASTNode *init = parse_expr(p);
+        expect(p, TOK_SEMICOLON, ";");
+        ASTNode *vd = at_line(ast_new_var_decl(TYPE_VOID, "__tuple_destruct", init), kw->line);
+        vd->match_pattern = pat;
+        return vd;
+    }
     Token *name = expect(p, TOK_IDENT, "variable name");
     if (name && strcmp(name->literal, "_") == 0 && current(p)->type == TOK_ASSIGN) {
         advance(p); /* 吞掉 = */

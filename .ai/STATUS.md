@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 282 (Confirmed 18, Done 238, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
-- **Sessions**: 221 (latest: [SESSION-20261230-41](sessions/SESSION-20261230-41.md))
+- **Task cards**: 283 (Confirmed 18, Done 239, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
+- **Sessions**: 222 (latest: [SESSION-20261230-42](sessions/SESSION-20261230-42.md))
 - **ADRs**: 66
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0283](task-cards/TC-0283-adr0066-s2-tuples.md) | Done | L3 | 2026-12-30T15:40:00+08:00 | ADR-0066 S2：多元组 (A, B, ...)、.0/.1 访问、let 解构与 match 元组模式（双前端） |
 | [TC-0282](task-cards/TC-0282-stdlib-reachability-dce.md) | Done | L2 | 2026-12-30T15:19:00+08:00 | 预置标准库按可达性裁剪（消除 7 行源码产 830 KB 汇编与 tatum 重复汇编瓶颈） |
 | [TC-0281](task-cards/TC-0281-dedup-compiler-pkg-bootstrap.md) | Done | L1 | 2026-12-30T15:10:00+08:00 | 消除 verify.py --bootstrap 中 compiler_pkg 对 13 模块 L2 编译器的重复构建 |
 | [TC-0280](task-cards/TC-0280-adr0066-s1-unit-type.md) | Done | L3 | 2026-12-30T14:42:00+08:00 | ADR-0066 S1：零大小单元类型 ()（ZST）与 void 返回等价性（双前端） |
 | [TC-0279](task-cards/TC-0279-adr0065-s2-rune-literal-and-core-bridge.md) | Done | L3 | 2026-12-30T14:12:00+08:00 | ADR-0065 S2：单引号 rune 字面量编译期码点校验与 String::as_str() / core.memory 桥接 |
-| [TC-0278](task-cards/TC-0278-np10-s1-str-and-rune.md) | Done | L3 | 2026-12-30T13:37:00+08:00 | ADR-0065 S1：原生 str / rune 类型内核、零堆字面量与双前端语义护栏 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-42](sessions/SESSION-20261230-42.md) | TC-0283 ADR-0066 S2 多元组双前端落地收口 |
 | 2026-12-30 | [SESSION-20261230-41](sessions/SESSION-20261230-41.md) | TC-0282 预置标准库按可达性裁剪（C11 首版） |
 | 2026-12-30 | [SESSION-20261230-40](sessions/SESSION-20261230-40.md) | ADR-0066 起草批准（Q1=A, Q2=A, Q3=B）与 TC-0280（S1）：零大小单元类型 () 双前端落地 |
 | 2026-12-30 | [SESSION-20261230-39](sessions/SESSION-20261230-39.md) | ADR-0065 0.2 文档对齐提交（6b0f55f）与 TC-0279（S2）：单引号 rune 字面量与 String::as_str() 双前端落地 |
 | 2026-12-30 | [SESSION-20261230-38](sessions/SESSION-20261230-38.md) | NP-10 / ADR-0065 批准与 TC-0278（S1）：原生 str/rune 类型内核与双前端落地 |
-| 2026-12-30 | [SESSION-20261230-37](sessions/SESSION-20261230-37.md) | TC-0277（ADR-0064 M4d-2）：IR_BOUNDS_CHECK、三规则保守消除与 --ssa-stats 4 项统计 |
