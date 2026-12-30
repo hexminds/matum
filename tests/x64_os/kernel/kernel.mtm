@@ -14,6 +14,14 @@ extern function read_cr2(): u64;
 extern function trigger_ud(): void;
 extern function invlpg_addr(addr: u64): void;
 
+// ---- Freestanding panic handler (ADR-0051 / ADR-0063 M4c-2) ----
+#[panic_handler]
+unsafe function kernel_panic(msg: String): void {
+    kputs("panic: ");
+    let _ = msg;
+    cpu_halt_loop();
+}
+
 // ---- Global State ----
 let g_vga_row: i32 = 0;
 let g_vga_col: i32 = 0;

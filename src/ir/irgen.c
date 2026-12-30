@@ -332,6 +332,95 @@ static VarType find_global_array_type(const char *name) {
     return TYPE_I32;
 }
 
+static long long find_global_array_size(const char *name) {
+    if (!P || !name)
+        return 0;
+    for (int i = 0; i < P->global_count; i++) {
+        IrGlobal *g = &P->globals[i];
+        if (g->kind == IRG_ARRAY && g->name && strcmp(g->name, name) == 0)
+            return (long long)g->array_size;
+    }
+    return 0;
+}
+
+static GenLocal *gen_find_local(GenCtx *cx, const char *name);
+static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node);
+static int eval_const_int(ASTNode *expr, long long *out);
+
+static int receiver_is_fixed_array(GenCtx *cx, ASTNode *recv, const char **out_name,
+                                   VarType *out_elem, long long *out_len) {
+    if (!recv || recv->type != AST_IDENT || !recv->value)
+        return 0;
+    GenLocal *v = gen_find_local(cx, recv->value);
+    if (v && v->is_array) {
+        if (out_name)
+            *out_name = recv->value;
+        if (out_elem)
+            *out_elem = v->type;
+        if (out_len)
+            *out_len = (long long)v->array_size;
+        return 1;
+    }
+    if (is_global_array(recv->value)) {
+        if (out_name)
+            *out_name = recv->value;
+        if (out_elem)
+            *out_elem = find_global_array_type(recv->value);
+        if (out_len)
+            *out_len = find_global_array_size(recv->value);
+        return 1;
+    }
+    return 0;
+}
+
+static int receiver_is_slice_or_str(GenCtx *cx, ASTNode *recv, int *out_is_str) {
+    const char *sname = expr_struct_name_cx(cx, recv);
+    if (!sname)
+        return 0;
+    const char *name = sname;
+    const char *dot = strrchr(name, '.');
+    if (dot)
+        name = dot + 1;
+    const char *colon = strstr(name, "::");
+    while (colon) {
+        name = colon + 2;
+        colon = strstr(name, "::");
+    }
+    for (;;) {
+        if (strcmp(name, "Slice") == 0) {
+            if (out_is_str)
+                *out_is_str = 0;
+            return 1;
+        }
+        if (strcmp(name, "Str") == 0) {
+            if (out_is_str)
+                *out_is_str = 1;
+            return 1;
+        }
+        const char *du = strstr(name, "__");
+        if (!du)
+            return 0;
+        name = du + 2;
+    }
+}
+
+static int is_builtin_arr_or_slice_method(GenCtx *cx, const ASTNode *node) {
+    const char *mname = node->call_name;
+    if (!mname)
+        return 0;
+    if (receiver_is_fixed_array(cx, node->receiver, NULL, NULL, NULL)) {
+        return strcmp(mname, "get_unchecked") == 0 || strcmp(mname, "set_unchecked") == 0;
+    }
+    int is_str = 0;
+    if (receiver_is_slice_or_str(cx, node->receiver, &is_str)) {
+        if (strcmp(mname, "get") == 0 || strcmp(mname, "get_unchecked") == 0)
+            return 1;
+        if (!is_str && (strcmp(mname, "set") == 0 || strcmp(mname, "set_unchecked") == 0))
+            return 1;
+    }
+    return 0;
+}
+
 static int is_global_string(const char *name) {
     return name_in_list(g_global_strings, g_global_string_count, name);
 }
@@ -1256,6 +1345,12 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node) {
         return decl ? type_agg_name_deep(decl->func_ret_type) : NULL;
     }
     if (node->type == AST_METHOD_CALL) {
+        VarType arr_elem = TYPE_INT;
+        if (node->call_name && receiver_is_fixed_array(cx, node->receiver, NULL, &arr_elem, NULL) &&
+            strcmp(node->call_name, "get_unchecked") == 0)
+            return type_agg_name_deep(arr_elem);
+        if (is_builtin_arr_or_slice_method(cx, node))
+            return NULL;
         const char *obj_struct = expr_struct_name_cx(cx, node->receiver);
         if (obj_struct) {
             VarType ft = struct_registry_field_type(obj_struct, node->call_name);
@@ -1321,6 +1416,8 @@ static int expr_is_string_cx(GenCtx *cx, ASTNode *node) {
         return struct_registry_field_type(obj_struct, node->field_name) == TYPE_STRING;
     }
     if (node->type == AST_METHOD_CALL) {
+        if (is_builtin_arr_or_slice_method(cx, node))
+            return 0;
         const char *obj_struct = expr_struct_name_cx(cx, node->receiver);
         if (obj_struct) {
             VarType ft = struct_registry_field_type(obj_struct, node->call_name);
@@ -1573,6 +1670,20 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         return struct_registry_field_type(obj_struct, node->field_name);
     }
     case AST_METHOD_CALL: {
+        const char *mname = node->call_name;
+        VarType arr_elem = TYPE_INT;
+        if (mname && receiver_is_fixed_array(cx, node->receiver, NULL, &arr_elem, NULL)) {
+            if (strcmp(mname, "get_unchecked") == 0)
+                return arr_elem;
+            if (strcmp(mname, "set_unchecked") == 0)
+                return TYPE_VOID;
+        }
+        if (mname && receiver_is_slice_or_str(cx, node->receiver, NULL)) {
+            if (strcmp(mname, "get") == 0 || strcmp(mname, "get_unchecked") == 0)
+                return TYPE_U8;
+            if (strcmp(mname, "set") == 0 || strcmp(mname, "set_unchecked") == 0)
+                return TYPE_VOID;
+        }
         const char *obj_struct = expr_struct_name_cx(cx, node->receiver);
         if (obj_struct) {
             VarType ft = struct_registry_field_type(obj_struct, node->call_name);
@@ -3930,7 +4041,230 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
                       ir_none());
 }
 
+/* ---- ADR-0063 M4c-2：数组/切片默认边界检查与 unsafe get_unchecked ---- */
+
+static void emit_bounds_panic(GenCtx *cx, ASTNode *node) {
+    if (g_panic_handler_decl) {
+        ASTNode msg_lit;
+        memset(&msg_lit, 0, sizeof(msg_lit));
+        msg_lit.type = AST_STRING;
+        msg_lit.value = "index out of bounds";
+        msg_lit.line = node ? node->line : 0;
+        ASTNode *args[1];
+        args[0] = &msg_lit;
+        lower_call(cx, g_panic_handler_decl, NULL, ir_none(), args, 1, 0, ir_none());
+    } else if (g_freestanding) {
+        irgen_error_at(node, "freestanding target requires a #[panic_handler] function");
+        return;
+    } else {
+        int sidx = ir_add_string(P, "index out of bounds");
+        IrOperand msg = ir_none();
+        msg.kind = IRV_STR;
+        msg.type = TYPE_STRING;
+        msg.lit_index = sidx;
+        ArgList list;
+        memset(&list, 0, sizeof(list));
+        arglist_add(&list, msg, TYPE_STRING, IR_ARG_GP);
+        IrInstr *in = ir_emit(cx->fn, IR_INTRINSIC);
+        in->intrinsic = IRI_PANIC_DEFAULT;
+        in->line = node ? node->line : 0;
+        in->type = TYPE_VOID;
+        in->args = list.v;
+        in->arg_count = list.n;
+    }
+    IrInstr *trap = ir_emit(cx->fn, IR_INTRINSIC);
+    trap->intrinsic = IRI_TRAP;
+    trap->line = node ? node->line : 0;
+    trap->type = TYPE_VOID;
+    if (cx->ssa_on && cx->ssa_func)
+        cx->ssa_func->incomplete = 1;
+}
+
+static void emit_runtime_bounds_check(GenCtx *cx, ASTNode *node, IrOperand idx, IrOperand len_op) {
+    IrOperand idx_u = emit_conv(cx, idx, TYPE_U64, IRC_CAST);
+    IrOperand cmp = ir_new_temp(cx->fn, TYPE_BOOL);
+    IrInstr *bi = ir_emit(cx->fn, IR_BINOP);
+    bi->dst = cmp;
+    bi->text = ">=";
+    bi->a = idx_u;
+    bi->b = len_op;
+    bi->type = TYPE_U64;
+    bi->flags = IRF_WIDE | IRF_UNSIGNED;
+    int ok_label = ir_new_label(cx->fn);
+    IrInstr *jz = ir_emit(cx->fn, IR_JZ);
+    jz->a = cmp;
+    jz->label = ok_label;
+    emit_bounds_panic(cx, node);
+    IrInstr *lbl = ir_emit(cx->fn, IR_LABEL);
+    lbl->label = ok_label;
+}
+
+/* 返回 1 表示编译期已拦截错误（调用方可提前返回），否则返回 0。 */
+static int check_array_bounds(GenCtx *cx, ASTNode *node, ASTNode *idx_expr, IrOperand idx,
+                              long long arr_len) {
+    if (arr_len <= 0)
+        return 0;
+    long long cv = 0;
+    if (eval_const_int(idx_expr, &cv)) {
+        if (cv < 0 || cv >= arr_len) {
+            irgen_error_at(node, "index out of bounds");
+            return 1;
+        }
+        return 0; /* 合法编译期常量：零运行期开销 */
+    }
+    emit_runtime_bounds_check(cx, node, idx, ir_imm(arr_len, TYPE_U64));
+    return 0;
+}
+
+static IrOperand lower_slice_data_and_len(GenCtx *cx, ASTNode *recv, int is_str,
+                                          IrOperand *out_len) {
+    const char *sname = expr_struct_name_cx(cx, recv);
+    if (!sname)
+        sname = is_str ? "Str" : "Slice";
+    const char *data_field = is_str ? "ptr" : "data";
+    IrOperand base = lower_struct_base(cx, recv);
+    int data_off = struct_registry_field_offset(sname, data_field);
+    int len_off = struct_registry_field_offset(sname, "length");
+    if (data_off < 0)
+        data_off = 0;
+    if (len_off < 0)
+        len_off = 8;
+
+    IrOperand data_addr = base;
+    if (data_off > 0) {
+        data_addr = ir_new_temp(cx->fn, type_make_pointer(TYPE_U8));
+        IrInstr *ai = ir_emit(cx->fn, IR_ADD_IMM);
+        ai->dst = data_addr;
+        ai->a = base;
+        ai->imm = data_off;
+        ai->type = type_make_pointer(TYPE_U8);
+    }
+    IrOperand data_ptr = ir_new_temp(cx->fn, type_make_pointer(TYPE_U8));
+    IrInstr *ld_p = ir_emit(cx->fn, IR_LOAD_IND);
+    ld_p->dst = data_ptr;
+    ld_p->a = data_addr;
+    ld_p->type = type_make_pointer(TYPE_U8);
+
+    if (out_len) {
+        IrOperand len_addr = base;
+        if (len_off > 0) {
+            len_addr = ir_new_temp(cx->fn, type_make_pointer(TYPE_U64));
+            IrInstr *ai = ir_emit(cx->fn, IR_ADD_IMM);
+            ai->dst = len_addr;
+            ai->a = base;
+            ai->imm = len_off;
+            ai->type = type_make_pointer(TYPE_U64);
+        }
+        IrOperand len_val = ir_new_temp(cx->fn, TYPE_U64);
+        IrInstr *ld_l = ir_emit(cx->fn, IR_LOAD_IND);
+        ld_l->dst = len_val;
+        ld_l->a = len_addr;
+        ld_l->type = TYPE_U64;
+        *out_len = len_val;
+    }
+    return data_ptr;
+}
+
 static IrOperand lower_method_call_expr(GenCtx *cx, ASTNode *node) {
+    /* ADR-0063 M4c-2：定长数组与 Slice/Str 的 get/set/get_unchecked/set_unchecked 方法拦截 */
+    const char *mname = node->call_name;
+    const char *arr_name = NULL;
+    VarType arr_elem = TYPE_INT;
+    long long arr_len = 0;
+    if (mname && receiver_is_fixed_array(cx, node->receiver, &arr_name, &arr_elem, &arr_len)) {
+        if (strcmp(mname, "get_unchecked") == 0) {
+            if (cx->unsafe_depth < 1) {
+                irgen_error_at(node, "get_unchecked() requires an unsafe block");
+                return ir_none();
+            }
+            if (node->arg_count != 1) {
+                irgen_error_at(node, "get_unchecked() requires 1 argument");
+                return ir_none();
+            }
+            IrOperand idx = lower_expr(cx, node->args[0]);
+            IrOperand place = array_place_operand(cx, arr_name, node);
+            IrOperand dst = ir_new_temp(cx->fn, arr_elem);
+            IrInstr *in = ir_emit(cx->fn, IR_LOAD_ARR);
+            in->dst = dst;
+            in->a = idx;
+            in->c = place;
+            in->type = arr_elem;
+            if (cx->ssa_on && cx->ssa_func)
+                cx->ssa_func->incomplete = 1;
+            return dst;
+        }
+        if (strcmp(mname, "set_unchecked") == 0) {
+            if (cx->unsafe_depth < 1) {
+                irgen_error_at(node, "get_unchecked() requires an unsafe block");
+                return ir_none();
+            }
+            if (node->arg_count != 2) {
+                irgen_error_at(node, "set_unchecked() requires 2 arguments");
+                return ir_none();
+            }
+            IrOperand idx = lower_expr(cx, node->args[0]);
+            IrOperand val = lower_expr(cx, node->args[1]);
+            val = convert_to(cx, val, expr_type_cx(cx, node->args[1]), arr_elem);
+            IrInstr *in = ir_emit(cx->fn, IR_STORE_ARR);
+            in->a = idx;
+            in->b = val;
+            in->c = array_place_operand(cx, arr_name, node);
+            in->type = arr_elem;
+            if (cx->ssa_on && cx->ssa_func)
+                cx->ssa_func->incomplete = 1;
+            return ir_none();
+        }
+    }
+    int is_str = 0;
+    if (mname && receiver_is_slice_or_str(cx, node->receiver, &is_str)) {
+        int is_get = (strcmp(mname, "get") == 0);
+        int is_get_u = (strcmp(mname, "get_unchecked") == 0);
+        int is_set = (!is_str && strcmp(mname, "set") == 0);
+        int is_set_u = (!is_str && strcmp(mname, "set_unchecked") == 0);
+        if (is_get || is_get_u || is_set || is_set_u) {
+            if ((is_get_u || is_set_u) && cx->unsafe_depth < 1) {
+                irgen_error_at(node, "get_unchecked() requires an unsafe block");
+                return ir_none();
+            }
+            int want_args = (is_get || is_get_u) ? 1 : 2;
+            if (node->arg_count != want_args) {
+                irgen_error_at(node, "invalid argument count for slice element access");
+                return ir_none();
+            }
+            IrOperand len_op = ir_none();
+            IrOperand data_ptr = lower_slice_data_and_len(cx, node->receiver, is_str,
+                                                          (is_get || is_set) ? &len_op : NULL);
+            IrOperand idx = lower_expr(cx, node->args[0]);
+            if (is_get || is_set)
+                emit_runtime_bounds_check(cx, node, idx, len_op);
+            IrOperand idx_u = emit_conv(cx, idx, TYPE_U64, IRC_CAST);
+            IrOperand elem_ptr = ir_new_temp(cx->fn, type_make_pointer(TYPE_U8));
+            IrInstr *pa = ir_emit(cx->fn, IR_PTR_ADD);
+            pa->dst = elem_ptr;
+            pa->a = data_ptr;
+            pa->b = idx_u;
+            pa->imm = 1;
+            pa->type = type_make_pointer(TYPE_U8);
+            if (cx->ssa_on && cx->ssa_func)
+                cx->ssa_func->incomplete = 1;
+            if (is_get || is_get_u) {
+                IrOperand dst = ir_new_temp(cx->fn, TYPE_U8);
+                IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
+                ld->dst = dst;
+                ld->a = elem_ptr;
+                ld->type = TYPE_U8;
+                return dst;
+            }
+            IrOperand val = lower_expr(cx, node->args[1]);
+            val = convert_to(cx, val, expr_type_cx(cx, node->args[1]), TYPE_U8);
+            IrInstr *st = ir_emit(cx->fn, IR_STORE_IND);
+            st->dst = elem_ptr;
+            st->a = val;
+            st->type = TYPE_U8;
+            return ir_none();
+        }
+    }
+
     /* obj.cb(args)：cb 为 function 类型字段时走间接调用，而非类方法解析。 */
     const char *obj_struct = expr_struct_name_cx(cx, node->receiver);
     if (obj_struct) {
@@ -4080,6 +4414,13 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
 static IrOperand lower_array_access(GenCtx *cx, ASTNode *node) {
     IrOperand idx = lower_expr(cx, node->array_access_index);
     SsaValue ssa_idx = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+    GenLocal *arr_v = gen_find_local(cx, node->array_access_name);
+    long long arr_len =
+        arr_v ? (long long)arr_v->array_size : find_global_array_size(node->array_access_name);
+    if (arr_len > 0) {
+        if (check_array_bounds(cx, node, node->array_access_index, idx, arr_len))
+            return ir_none();
+    }
     IrOperand place = array_place_operand(cx, node->array_access_name, node);
     VarType elem = expr_type_cx(cx, node);
     IrOperand dst = ir_new_temp(cx->fn, elem);
@@ -5260,6 +5601,12 @@ static void lower_array_assign(GenCtx *cx, ASTNode *node) {
     IrOperand idx = lower_expr(cx, node->array_index);
     SsaValue ssa_idx = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     GenLocal *arr_v = gen_find_local(cx, node->array_assign_name);
+    long long arr_len =
+        arr_v ? (long long)arr_v->array_size : find_global_array_size(node->array_assign_name);
+    if (arr_len > 0) {
+        if (check_array_bounds(cx, node, node->array_index, idx, arr_len))
+            return;
+    }
     VarType elem_t = arr_v ? arr_v->type : find_global_array_type(node->array_assign_name);
     IrOperand val = lower_expr(cx, node->array_assign_expr);
     val = convert_to(cx, val, expr_type_cx(cx, node->array_assign_expr), elem_t);
@@ -5752,6 +6099,8 @@ static void check_must_use_expr(GenCtx *cx, ASTNode *expr) {
         decl = resolve_function_call(cx, expr);
         name = expr->call_name;
     } else if (expr->type == AST_METHOD_CALL) {
+        if (is_builtin_arr_or_slice_method(cx, expr))
+            return;
         const char *obj_struct = expr_struct_name_cx(cx, expr->receiver);
         if (obj_struct && type_is_fn(struct_registry_field_type(obj_struct, expr->call_name)))
             return;

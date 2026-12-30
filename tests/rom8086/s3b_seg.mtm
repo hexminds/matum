@@ -145,7 +145,7 @@ unsafe function main(): int {
     let i: int = 0;
     while (i < 4) {
         vid_off = 160 + i * 2;
-        vid_ch = msg[i];
+        unsafe { vid_ch = msg.get_unchecked(i); }
         video_put();
         i = i + 1;
     }

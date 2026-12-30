@@ -1,0 +1,14 @@
+import "memory";
+
+function get_idx(v: i32): i32 {
+    return v;
+}
+
+function main(): i32 {
+    let s: Slice;
+    s.data = null;
+    s.length = 0;
+    let i: i32 = get_idx(0);
+    println(cast(i32, s.get(i)));
+    return 0;
+}

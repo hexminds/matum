@@ -1,7 +1,7 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.14
+version: 0.15
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -276,7 +276,7 @@ free_dma(reclaimed);
 | **未初始化内存**（磁盘扇区缓冲、DMA 环、大栈数组） | 普通变量编译期强制先赋值后使用（Definite Initialization）；延迟初始化提供 `MaybeUninit(T)`（写入安全，读出/转为 `T` 需 `unsafe`）；`address(uninit)` 采纳**策略 A**：安全区报错，`unsafe` 内放行（详见 §7.6.1 / [ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md)） | 兼顾零强制清零的性能、杜绝安全区栈垃圾 UB 与兼容 C/UEFI 出参写法 |
 | **MMIO / DMA 共享内存** | **严禁**对 MMIO/DMA 地址创建 `ref(T)` / `mut ref(T)`；必须通过 `pointer(T)` + `volatile_read`/`volatile_write`（ADR-0024）在 `unsafe` 内访问 | 硬件随时可能异步改写内存，违背 `ref` 的独占/不可变前提；隔离硬件易变性以保护普通 `ref` 的激进优化空间 |
 | **并发原子内存序** | 在 ADR-0025 现有 `seq_cst` 基础上，已落地标准五档：`Relaxed` / `Acquire` / `Release` / `AcqRel` / `SeqCst`（详见 §7.6.2 / [ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md)） | x86-64 TSO 下 `Acquire`/`Release` 零额外 `lock` 指令开销，避免全员 `seq_cst` 带来不必要性能损耗 |
-| **数组 / 切片越界检查** | 安全区 `s[i]` 默认边界检查，结合 SSA 范围分析消除循环冗余检查；提供 `unsafe { get_unchecked(...) }` 作为极热路径零开销逃生舱 | 默认安全 + 内核热路径可控逃生 |
+| **数组 / 切片越界检查** | 安全区 `s[i]` 与 `arr[i]` 默认边界检查（常量越界 `compile_error` + 运行期无符号比较 `panic("index out of bounds")`），`unsafe` 内普通下标仍保留检查；提供方法形式 `unsafe { arr.get_unchecked(i) }` / `unsafe { s.get_unchecked(i) }` 作为极热路径零开销逃生舱（详见 §7.6.3 / [ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md) / `TC-0275`） | 默认安全 + 内核热路径可控逃生 |
 
 ```matum
 // MMIO：严禁建 ref(u16)，必须 pointer + volatile_read/volatile_write（ADR-0024）
@@ -286,9 +286,10 @@ unsafe {
     let ch: u16 = volatile_read(vga);
 }
 
-// 切片边界检查 vs 极热路径逃生舱（ADR-0063 M4c-2 规划）
-// let x = s[i];                        // 默认生成无符号比较 + panic("index out of bounds")
-// let y = unsafe { get_unchecked(s, i) }; // 显式放弃检查，与手写 C p[i] 指令等价
+// 切片边界检查 vs 极热路径逃生舱（ADR-0063 M4c-2 / TC-0275 已落地）
+let b: byte = s.get(i);                                  // 默认检查：usize(i) >= s.length 时 panic("index out of bounds")
+let y: i32 = unsafe { arr.get_unchecked(i) };            // 显式放弃检查，与手写 C p[i] 指令等价
+let c: byte = unsafe { s.get_unchecked(i) };             // 显式放弃检查，零比较/跳转
 ```
 
 #### 7.6.1 `address(uninit)` 收紧策略与示例（M4a 选型定案，2026-12-30）
@@ -414,6 +415,130 @@ unsafe {
 
 **选型定案（2026-12-30）**：结合 Matum「带着镣铐跳舞」哲学（**显式、零隐藏运行期开销、诚实心智模型、双前端易维护**），采纳 **必填显式 + 编译器静态识别的 `Ordering::*` 伪命名空间**（已于 `ADR-0063` / `TC-0274` 落地）。
 
+#### 7.6.3 数组/切片默认边界检查与 `unsafe { get_unchecked }` 选型与示例（M4c-2 定案，2026-12-30）
+
+在落地 [ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md) 第二子切片（`M4c-2` / `TC-0275`）时，围绕「默认边界检查怎么覆盖、逃生舱 API 长什么样、以及无 `#[panic_handler]` 的裸机/16 位 ROM 目标越界怎么处理」进行了详细评估与拍板。
+
+**背景知识：为何默认开启无符号边界检查，且 `unsafe` 内也不隐式关闭？**
+1. **默认开启（Debug 与 Release 一致）**：系统/内核的 Release 构建恰恰是越界读写（buffer over-read / out-of-bounds write）漏洞危害最高的场景；仅在 Debug 开启检查会制造「测试环境安全、生产环境裸奔」的错觉。
+2. **用无符号比较一次捕获上下界**：对运行期下标 `i` 与已知长度 `N`（或 `s.length`），编译器统一将 `i` 转换为 64 位无符号整数 `usize` 后做 `cmp (usize)i, N`（x86-64 下用 `jb` 跳转至正常访问路径）。若 `i` 为负数（例如 `-1`），转换为无符号后变为极大数（`0xFFFFFFFF` 或 `0xFFFFFFFFFFFFFFFF`），天然满足 `>= N` 并进入越界 `panic` 分支——**只需一条比较指令同时拦截负索引与上界越界**。
+3. **编译期常量零开销折叠与报错**：若索引是编译期常量表达式（`eval_const_int` 命中），`0 <= i < N` 时直接跳过比较与跳转（零额外指令）；`i < 0` 或 `i >= N` 时直接在编译期报 `compile_error: index out of bounds`，不必等到运行时踩雷。
+4. **`unsafe` 块内普通 `a[i]` 仍保留检查**：在 OS/驱动代码中，`unsafe` 块往往只是为了调用 MMIO、`volatile_read` 或转换裸指针，顺手写的普通数组下标 `arr[i]` 依然希望受到保护。如果进入 `unsafe` 就静默关闭所有 `arr[i]` 的检查，极易引入隐蔽越界。只有程序员**显式写出** `arr.get_unchecked(i)` / `s.get_unchecked(i)` 时，才放弃边界检查。
+5. **IR 策略 `IR-A`**：首版在前端 `irgen` 直接展开为平台无关的无符号比较 + 条件跳转 + 既有 `panic("index out of bounds")` 出口（不新增 `IR_BOUNDS_CHECK` 指令、不改 `x64_ir.c`），把显式 `IR_BOUNDS_CHECK` 与循环值域消除优化延后至 **M4d**。
+
+**决策 1：逃生舱与切片访问 API 形式（方法语法 vs 全局内建名）**
+
+| 方案 | 书写示例 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- | --- |
+| **选项 A：全局内建名** | `get_unchecked(arr, i)`、`slice_get(s, i)`、`slice_set(s, i, v)`、`slice_get_unchecked(s, i)` | 风格与 `atomic_load(p, order)`、`borrow(x)`、`dereference(p)`、`volatile_read(p)` 一致，双前端零 `AST_METHOD_CALL` 拦截改动 | 点号链式感不如方法语法，读起来更像 C 辅助函数 | 未采纳 |
+| **选项 B：方法语法（采纳）** | `arr.get_unchecked(i)`、`arr.set_unchecked(i, v)`、`s.get(i)`、`s.set(i, v)`、`s.get_unchecked(i)`、`s.set_unchecked(i, v)` | 与 Rust / 现代系统语言心智模型一致，数组与 `Slice`/`Str` API 对称、调用点简洁直观；同样零 parser 改动 | 双前端需在方法调用降级与类型推导处显式拦截（C11 拦截 `AST_METHOD_CALL`，L2 拦截 `AST_CALL` + `AST_FIELD`，并从 `cg.sr.names` 识别跨模块 `Slice`/`Str`） | **采纳**（用户 2026-12-30 拍板 `1 = B`） |
+
+完整正/反代码示例：
+
+```matum
+import "memory";
+
+function get_idx(v: i32): i32 {
+    return v;
+}
+
+function demo_bounds_check(): void {
+    let arr: i32[4];
+    arr[0] = 10;
+    arr[1] = 20;
+    arr[2] = 30;
+    arr[3] = 40;
+
+    // 1. 合法编译期常量：编译期折叠，零比较、零跳转指令
+    println(arr[1]);
+
+    // 2. 编译期常量越界：直接编译期报错 `index out of bounds`
+    // println(arr[4]);   // ✗ compile_error: index out of bounds
+    // println(arr[-1]);  // ✗ compile_error: index out of bounds
+
+    // 3. 运行期索引：自动插入无符号比较 `usize(i) >= 4` -> panic("index out of bounds")
+    let i_ok: i32 = get_idx(3);
+    let i_bad: i32 = get_idx(4);
+    let i_neg: i32 = get_idx(-1);
+    println(arr[i_ok]);   // ✓ 输出 40
+    // println(arr[i_bad]); // 运行期退出码 101，输出 `panic: index out of bounds`
+    // println(arr[i_neg]); // 负有符号数转无符号后 >= 4，同样触发 `panic: index out of bounds`
+
+    // 4. unsafe 块内普通 arr[i] 仍默认检查（防止顺手写错）
+    unsafe {
+        // println(arr[i_bad]); // 依然触发 `panic: index out of bounds`
+        println(arr.get_unchecked(i_ok));   // ✓ 显式放弃检查，零比较指令
+        arr.set_unchecked(i_ok, 99);        // ✓ 显式放弃检查，直接写内存
+    }
+
+    // 5. 安全区调用 get_unchecked：直接编译期报错
+    // println(arr.get_unchecked(0)); // ✗ compile_error: get_unchecked() requires an unsafe block
+
+    // 6. Slice / Str 视图安全访问与逃生舱（Str 为只读视图，不开放 set / set_unchecked）
+    let buf: byte[3];
+    buf[0] = 65;
+    buf[1] = 66;
+    buf[2] = 67;
+    let s: Slice;
+    unsafe {
+        s.data = address(buf[0]);
+    }
+    s.length = 3;
+
+    println(cast(i32, s.get(get_idx(0))));  // ✓ 默认检查 `usize(i) >= s.length`
+    s.set(get_idx(1), 88);                  // ✓ 写透前先做边界检查
+
+    unsafe {
+        println(cast(i32, s.get_unchecked(get_idx(0)))); // ✓ 零检查读取
+        s.set_unchecked(get_idx(2), 90);                 // ✓ 零检查写入
+    }
+
+    // 空切片（length == 0）访问任何下标均触发越界 panic
+    let empty: Slice;
+    empty.data = null;
+    empty.length = 0;
+    // println(cast(i32, empty.get(get_idx(0)))); // 运行期 `panic: index out of bounds`
+
+    // 安全区调用切片逃生舱同样报错
+    // println(cast(i32, s.get_unchecked(0))); // ✗ compile_error: get_unchecked() requires an unsafe block
+}
+```
+
+> **明确不做边界检查的对象**：裸指针 `pointer(T)` 解引用与指针算术（本身已受 `unsafe` 管辖，[ADR-0032](./adr/0032-unsafe-boundary.md)）。
+
+**决策 2：无 `#[panic_handler]` 的 freestanding / `8086-rom` 目标越界策略**
+
+当目标程序在 `--target=x64-freestanding` 或 `--target=8086-rom` 下编译，并且包含了**运行期未知下标**（例如从硬件端口或参数读来的 `i`）：
+
+```matum
+// 编译命令：matumc --target=8086-rom rom.mtm
+function main(): i32 {
+    let table: i32[4];
+    let i: i32 = read_port();   // 编译期不知道 i 是几
+    return table[i];            // 编译器必须在这里插入“若 i >= 4 则越界处理”的分支
+}
+```
+
+两种候选方案对比：
+
+| 方案 | 无 `#[panic_handler]` 时的行为 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- | --- |
+| **选项 A：直接复用 `lower_panic`（采纳）** | 编译期直接报错：`freestanding target requires a #[panic_handler] function` | 与 [ADR-0051](./adr/0051-panic-and-panic-handler.md) 契约 100% 一致，绝不在开发者不知情的情况下静默塞入 `cli; hlt` 死机；逼迫作者显式提供处理器或显式写出 `unsafe { table.get_unchecked(i) }` | 存量无 `#[panic_handler]` 的裸机内核/ROM 代码必须显式补处理器或迁移为 `get_unchecked` | **采纳**（用户 2026-12-30 拍板 `2 = A`） |
+| **选项 B：最小 `hlt` 兜底** | 编译通过；运行时若真的发生 `i >= 4`，CPU 直接 `cli; hlt` 停机，无任何诊断信息 | 不要求老代码补 `#[panic_handler]` | 静默死机难以排查，破坏 ADR-0051「freestanding 必须有 `#[panic_handler]`」的统一契约 | 否决 |
+
+**落地验证与真实案例（`TC-0275`）**：
+- **x64-freestanding 内核案例（`tests/x64_os/kernel/kernel.mtm`）**：内核 `kput_u64` 内有运行期下标 `buf[pos]`，无处理器时被编译期准确拦截，补齐最小 `#[panic_handler]` 后双前端与 Bochs 全绿：
+  ```matum
+  #[panic_handler]
+  unsafe function kernel_panic(msg: String): void {
+      kputs("panic: ");
+      let _ = msg;
+      cpu_halt_loop();
+  }
+  ```
+- **8086-rom 案例（`tests/rom8086/{s2_tables,s3_ram,s3b_seg}.mtm`）**：按 ADR-0051 决策 5，`8086-rom` 目标本身**禁止**定义 `#[panic_handler]`，因此 16 位 ROM 上的运行期查表无法靠添加处理器解决，正确写法是将其显式迁移到零开销的 `unsafe { zeroes.get_unchecked(i) }` / `unsafe { table.set_unchecked(i, i) }`（双前端 `backend_8086` 已放行该内建数组逃生舱，不误报 `struct/class is not supported`）。
+- **多单元 L2 自举链接经验**：库单元发射运行期越界分支时，错误字符串标签采用模块唯一命名 `matum_oob_str_m<cur_mod_idx>`（避免跨 `.obj` 重定义），且主单元须显式导出 `PUBLIC __matum_panic_default`（避免多单元链接报 `LK005: undefined symbol '__matum_panic_default'`）。
+
 ### 7.7 内存分配模型定案（A1 + 四层金字塔 + Arena-1/2 + N1）
 
 1. **彻底显式分配器（A1）**：语言核心与 `core`/`alloc` 不存在隐式全局堆；历史 `new`/`delete` 在 **M4b 直接报错拒绝**（2026-12-30 定案，不再仅发 deprecation 警告）。凡触发动态分配的函数须在签名显式接收 `alloc: mut ref(A)`；全链路分配与扩容默认可失败，返回 `Result(T, AllocError)`；泛型包装 `alloc_one(T)`/`alloc_slice(T, n)` 编译期从 `TypeTable`（ADR-0057）提取 `sizeof(T)` 与 `alignof(T)`（含 `#[align(4096)]`），实现零运行时计算开销与 Sized Free 对齐安全。
@@ -468,7 +593,7 @@ function on_irq[A: NonBlockingAllocator](a: A): void {
 4. **切片 M4（分配体系与底层硬件/SSA 衔接，按 `M4a → M4b → M4c → M4d` 推进）**：
    - **M4a**（[ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md)，`Accepted`，`TC-0268` 已落地）：`core::MaybeUninit(T)`、安全区 `address(uninit)` 禁令（策略 A：`unsafe` 内放行）与聚合部分初始化收紧；
    - **M4b**（[ADR-0062](./adr/0062-nonblocking-allocator-arena-and-new-delete.md)，`Accepted`，拍板 N-B + D-A）：`trait Sub: Super` + `impl Trait for Type;`、`NonBlockingAllocator` 静态约束、`Arena-1/2` 标准库升级、历史 `new`/`delete` 立即报错（按 `M4b-1 → M4b-2 → M4b-3` 实施）；
-   - **M4c**（[ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md)，`Accepted`）：**M4c-1**（`TC-0274` 已落地）必填显式 `Ordering::*` 五档原子内存序（`Relaxed`/`Acquire`/`Release`/`AcqRel`/`SeqCst`）+ x64 TSO 映射；**M4c-2**（待开卡）数组/切片默认边界检查（常量越界 `compile_error` + 运行期 `panic`）与 `unsafe { get_unchecked }`；
+   - **M4c**（[ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md)，`Accepted`）：**M4c-1**（`TC-0274` 已落地）必填显式 `Ordering::*` 五档原子内存序（`Relaxed`/`Acquire`/`Release`/`AcqRel`/`SeqCst`）+ x64 TSO 映射；**M4c-2**（`TC-0275` 已落地）数组/切片默认边界检查（常量越界 `compile_error` + 运行期 `panic`、freestanding 无 `#[panic_handler]` 直接报错）与方法形式 `unsafe { arr.get_unchecked(...) }` / `Slice`/`Str` 逃生舱；
    - **M4d**（待开 ADR）：向 Block-Argument SSA（[ADR-0029](./adr/0029-block-argument-ssa-ir.md)）传递 `noalias` 标记并落地冗余加载与基础边界检查消除。
 
 ## 8. IR 形态选型评估记录（工程实践与性能第一视角）

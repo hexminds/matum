@@ -1621,7 +1621,12 @@ static int gate_expr(ASTNode *n, const char *path) {
         return 0;
     case AST_FIELD_ACCESS:
     case AST_FIELD_ASSIGN:
+        diag_error(path, n->line, 0, "struct/class is not supported on target 8086-rom");
+        return -1;
     case AST_METHOD_CALL:
+        if (n->call_name && (strcmp(n->call_name, "get_unchecked") == 0 ||
+                             strcmp(n->call_name, "set_unchecked") == 0))
+            return 0;
         diag_error(path, n->line, 0, "struct/class is not supported on target 8086-rom");
         return -1;
     default:

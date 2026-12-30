@@ -1,0 +1,6 @@
+function main(): i32 {
+    let arr: i32[4];
+    arr[0] = 10;
+    println(arr.get_unchecked(0));
+    return 0;
+}

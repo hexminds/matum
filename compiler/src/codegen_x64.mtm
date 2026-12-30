@@ -654,6 +654,7 @@ struct CodegenCtx {
     loc_sizes: pointer(i32);
     loc_elem_sizes: pointer(i32);
     loc_is_arr: pointer(i32);
+    loc_arr_lens: pointer(i32);
     loc_ptr_depth: pointer(i32);
     loc_struct_idx: pointer(i32);
     loc_enum_idx: pointer(i32);   /* ADR-0037: 局部/参数的枚举下标（-1 表示非枚举） */
@@ -739,6 +740,8 @@ struct CodegenCtx {
     panic_handler_count: i32;
     /* 本单元是否发射过宿主终止序列（call ExitProcess）：库单元需据此补 extern 声明。 */
     panic_trap_used: i32;
+    /* ADR-0063 M4c-2：本单元是否发射过边界检查 panic 字符串 matum_oob_str。 */
+    oob_msg_used: i32;
     ext_m_idxs: pointer(i32);
     ext_m_count: i32;
     cur_ret_sidx: i32;
@@ -2322,6 +2325,7 @@ unsafe function add_local_ex(cg: pointer(CodegenCtx), off: i32, len: i32,
     dereference(cg.loc_sizes + idx) = sz;
     dereference(cg.loc_elem_sizes + idx) = elem_sz;
     dereference(cg.loc_is_arr + idx) = is_arr;
+    dereference(cg.loc_arr_lens + idx) = 0;
     dereference(cg.loc_ptr_depth + idx) = ptr_d;
     dereference(cg.loc_struct_idx + idx) = sidx;
     dereference(cg.loc_is_str + idx) = 0;
@@ -4268,6 +4272,193 @@ unsafe function def_let_hits_extern(cg: pointer(CodegenCtx), cp: pointer(ast::As
     return 0;
 }
 
+/* ===== ADR-0063 M4c-2：数组/切片默认边界检查与 unsafe get_unchecked ===== */
+
+unsafe function emit_bounds_panic_l2(cg: pointer(CodegenCtx), line: i32): void {
+    let ab: pointer(AsmBuf) = cg.ab;
+    let hfi: i32 = find_panic_handler_slot(cg);
+    if (hfi < 0 && cg.is_lib == 2) {
+        diag::diag_error(line, 0, "freestanding target requires a #[panic_handler] function");
+        return;
+    }
+    cg.oob_msg_used = 1;
+    ab_str(ab, "    lea rcx, matum_oob_str");
+    if (cg.cur_mod_idx >= 0) {
+        ab_str(ab, "_m");
+        ab_int(ab, cast(i64, cg.cur_mod_idx));
+    }
+    ab_ch(ab, 10);
+    ab_str(ab, "    sub rsp, 32\n    call ");
+    if (hfi >= 0) {
+        ab_fn_sym(cg, ab, hfi);
+    } else {
+        ab_str(ab, "__matum_panic_default");
+    }
+    ab_str(ab, "\n    add rsp, 32\n");
+    emit_trap(cg);
+}
+
+unsafe function emit_rt_bounds_check_l2(cg: pointer(CodegenCtx), line: i32, arr_len: i32): void {
+    let ab: pointer(AsmBuf) = cg.ab;
+    let lbl: i32 = cg.label_seq;
+    cg.label_seq = lbl + 1;
+    ab_str(ab, "    cmp rax, ");
+    ab_int(ab, cast(i64, arr_len));
+    ab_str(ab, "\n    jb .Lbc_ok_");
+    ab_int(ab, cast(i64, lbl));
+    ab_ch(ab, 10);
+    emit_bounds_panic_l2(cg, line);
+    ab_str(ab, ".Lbc_ok_");
+    ab_int(ab, cast(i64, lbl));
+    ab_str(ab, ":\n");
+}
+
+/* 约定：rax = idx, r10 = length。 */
+unsafe function emit_rt_slice_bounds_check_l2(cg: pointer(CodegenCtx), line: i32): void {
+    let ab: pointer(AsmBuf) = cg.ab;
+    let lbl: i32 = cg.label_seq;
+    cg.label_seq = lbl + 1;
+    ab_str(ab, "    cmp rax, r10\n    jb .Lbc_ok_");
+    ab_int(ab, cast(i64, lbl));
+    ab_ch(ab, 10);
+    emit_bounds_panic_l2(cg, line);
+    ab_str(ab, ".Lbc_ok_");
+    ab_int(ab, cast(i64, lbl));
+    ab_str(ab, ":\n");
+}
+
+unsafe function l2_recv_is_fixed_array(cg: pointer(CodegenCtx), recv_idx: i32,
+                                       out_li: pointer(i32), out_gi: pointer(i32)): i32 {
+    let rnp: pointer(ast::AstNode) = ast::ast_get(cg.pool, recv_idx);
+    if (rnp == null || rnp.kind != ast::AST_IDENT()) { return 0; }
+    let li: i32 = find_local_idx(cg, rnp.text_off, rnp.text_len);
+    if (li >= 0 && dereference(cg.loc_is_arr + li) != 0) {
+        if (out_li != null) { dereference(out_li) = li; }
+        if (out_gi != null) { dereference(out_gi) = -1; }
+        return 1;
+    }
+    let gi: i32 = find_global_idx(cg, rnp.text_off, rnp.text_len);
+    if (gi >= 0 && dereference(cg.glob_is_arr + gi) != 0) {
+        if (out_li != null) { dereference(out_li) = -1; }
+        if (out_gi != null) { dereference(out_gi) = gi; }
+        return 1;
+    }
+    return 0;
+}
+
+unsafe function l2_recv_is_slice_or_str(cg: pointer(CodegenCtx), recv_idx: i32,
+                                        out_is_str: pointer(i32)): i32 {
+    let sidx: i32 = expr_struct_idx(cg, recv_idx);
+    if (sidx < 0) { return 0; }
+    let noff: i32 = dereference(cg.sr.st_offs + sidx);
+    let nlen: i32 = dereference(cg.sr.st_lens + sidx);
+    if (tokens::buf_eq_lit(cg.sr.names, noff, nlen, "Slice") != 0) {
+        if (out_is_str != null) { dereference(out_is_str) = 0; }
+        return 1;
+    }
+    if (tokens::buf_eq_lit(cg.sr.names, noff, nlen, "Str") != 0) {
+        if (out_is_str != null) { dereference(out_is_str) = 1; }
+        return 1;
+    }
+    return 0;
+}
+
+unsafe function l2_try_emit_arr_or_slice_method(cg: pointer(CodegenCtx), np: pointer(ast::AstNode),
+                                                callee: pointer(ast::AstNode)): i32 {
+    if (callee == null || callee.kind != ast::AST_FIELD() || callee.tok_idx < 0) { return 0; }
+    let moff: i32 = tok_off(cg, callee.tok_idx);
+    let mlen: i32 = tok_len(cg, callee.tok_idx);
+    let is_get: i32 = tokens::buf_eq_lit(cg.src, moff, mlen, "get");
+    let is_get_u: i32 = tokens::buf_eq_lit(cg.src, moff, mlen, "get_unchecked");
+    let is_set: i32 = tokens::buf_eq_lit(cg.src, moff, mlen, "set");
+    let is_set_u: i32 = tokens::buf_eq_lit(cg.src, moff, mlen, "set_unchecked");
+    if (is_get == 0 && is_get_u == 0 && is_set == 0 && is_set_u == 0) { return 0; }
+
+    let ab: pointer(AsmBuf) = cg.ab;
+    let ali: i32 = -1;
+    let agi: i32 = -1;
+    if (l2_recv_is_fixed_array(cg, callee.a, address(ali), address(agi)) != 0) {
+        if (is_get_u == 0 && is_set_u == 0) { return 0; }
+        if (cg.unsafe_depth < 1) {
+            diag::diag_error(np.line, 0, "get_unchecked() requires an unsafe block");
+            return 1;
+        }
+        let arg0_idx: i32 = np.child_head;
+        if (arg0_idx < 0) {
+            diag::diag_error(np.line, 0, "get_unchecked() requires 1 argument");
+            return 1;
+        }
+        let arg0_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg0_idx);
+        let elem_sz: i32 = 8;
+        let is_u: i32 = 0;
+        if (ali >= 0) {
+            elem_sz = dereference(cg.loc_elem_sizes + ali);
+            if (dereference(cg.loc_ptr_depth + ali) > 0) { elem_sz = 8; }
+            is_u = dereference(cg.loc_is_unsigned + ali);
+            ab_str(ab, "    lea rax, [rbp - ");
+            ab_int(ab, cast(i64, dereference(cg.loc_slots + ali)));
+            ab_str(ab, "]\n");
+        } else {
+            elem_sz = dereference(cg.glob_elem_sizes + agi);
+            if (dereference(cg.glob_ptr_depth + agi) > 0) { elem_sz = 8; }
+            let gt_u: i32 = dereference(cg.glob_type + agi);
+            if (gt_u == TY_U8() || gt_u == TY_U16() || gt_u == TY_U32() || gt_u == TY_U64()) { is_u = 1; }
+            emit_expr(cg, callee.a);
+        }
+        push_live_rax(ab);
+        emit_expr(cg, arg0_idx);
+        if (elem_sz != 1) {
+            ab_str(ab, "    imul rax, ");
+            ab_int(ab, cast(i64, elem_sz));
+            ab_ch(ab, 10);
+        }
+        ab_str(ab, "    pop rcx\n    add rsp, 8\n    add rax, rcx\n");
+        if (is_get_u != 0) {
+            emit_load_sized(ab, elem_sz, is_u);
+        } elseif (arg0_np != null && arg0_np.next >= 0) {
+            push_live_rax(ab);
+            emit_expr(cg, arg0_np.next);
+            ab_str(ab, "    pop rcx\n    add rsp, 8\n");
+            emit_store_sized(ab, elem_sz);
+        }
+        return 1;
+    }
+
+    let is_str: i32 = 0;
+    if (l2_recv_is_slice_or_str(cg, callee.a, address(is_str)) != 0) {
+        if (is_str != 0 && (is_set != 0 || is_set_u != 0)) { return 0; }
+        if ((is_get_u != 0 || is_set_u != 0) && cg.unsafe_depth < 1) {
+            diag::diag_error(np.line, 0, "get_unchecked() requires an unsafe block");
+            return 1;
+        }
+        let arg0_idx: i32 = np.child_head;
+        if (arg0_idx < 0) {
+            diag::diag_error(np.line, 0, "invalid argument count for slice element access");
+            return 1;
+        }
+        let arg0_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg0_idx);
+        let _ = emit_lvalue_addr(cg, callee.a);
+        push_live_rax(ab); /* base ptr to Slice/Str struct */
+        emit_expr(cg, arg0_idx);
+        ab_str(ab, "    mov rcx, qword ptr [rsp]\n");
+        if (is_get != 0 || is_set != 0) {
+            ab_str(ab, "    mov r10, qword ptr [rcx + 8]\n");
+            emit_rt_slice_bounds_check_l2(cg, np.line);
+        }
+        ab_str(ab, "    mov rcx, qword ptr [rcx]\n    add rsp, 16\n    add rax, rcx\n");
+        if (is_get != 0 || is_get_u != 0) {
+            emit_load_sized(ab, 1, 1);
+        } elseif (arg0_np != null && arg0_np.next >= 0) {
+            push_live_rax(ab);
+            emit_expr(cg, arg0_np.next);
+            ab_str(ab, "    pop rcx\n    add rsp, 8\n");
+            emit_store_sized(ab, 1);
+        }
+        return 1;
+    }
+    return 0;
+}
+
 unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
     // Emits address into rax and returns element byte size
     let ab: pointer(AsmBuf) = cg.ab;
@@ -4326,11 +4517,13 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
     if (np.kind == ast::AST_INDEX()) {
         let base_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
         let elem_sz: i32 = 8;
+        let arr_len: i32 = 0;
         if (base_np != null && base_np.kind == ast::AST_IDENT()) {
             let li: i32 = find_local_idx(cg, base_np.text_off, base_np.text_len);
             if (li >= 0) {
                 elem_sz = dereference(cg.loc_elem_sizes + li);
                 if (dereference(cg.loc_is_arr + li)) {
+                    arr_len = dereference(cg.loc_arr_lens + li);
                     if (dereference(cg.loc_ptr_depth + li) > 0) { elem_sz = 8; }
                     ab_str(ab, "    lea rax, [rbp - ");
                     ab_int(ab, cast(i64, dereference(cg.loc_slots + li)));
@@ -4344,8 +4537,9 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
                 let gi: i32 = find_global_idx(cg, base_np.text_off, base_np.text_len);
                 if (gi >= 0) {
                     elem_sz = dereference(cg.glob_elem_sizes + gi);
-                    if (dereference(cg.glob_is_arr + gi) != 0 && dereference(cg.glob_ptr_depth + gi) > 0) {
-                        elem_sz = 8;
+                    if (dereference(cg.glob_is_arr + gi) != 0) {
+                        arr_len = dereference(cg.glob_arr_lens + gi);
+                        if (dereference(cg.glob_ptr_depth + gi) > 0) { elem_sz = 8; }
                     }
                 }
                 emit_expr(cg, np.a);
@@ -4354,8 +4548,23 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
             elem_sz = expr_pointee_size(cg, np.a);
             emit_expr(cg, np.a);
         }
+        let bc_need_rt: i32 = 0;
+        if (arr_len > 0) {
+            let bc_ok: i32 = 0;
+            let bc_val: i64 = eval_const_int(cg, np.b, address(bc_ok));
+            if (bc_ok != 0) {
+                if (bc_val < 0 || bc_val >= cast(i64, arr_len)) {
+                    diag::diag_error(np.line, 0, "index out of bounds");
+                }
+            } else {
+                bc_need_rt = 1;
+            }
+        }
         push_live_rax(ab);
         emit_expr(cg, np.b);
+        if (bc_need_rt != 0) {
+            emit_rt_bounds_check_l2(cg, np.line, arr_len);
+        }
         if (elem_sz != 1) {
             ab_str(ab, "    imul rax, ");
             ab_int(ab, cast(i64, elem_sz));
@@ -5043,6 +5252,27 @@ unsafe function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: point
         } elseif (callee != null && callee.kind == ast::AST_FIELD() && callee.tok_idx >= 0) {
             cname_off = tok_off(cg, callee.tok_idx);
             cname_len = tok_len(cg, callee.tok_idx);
+            let ali_t: i32 = -1;
+            let agi_t: i32 = -1;
+            if (l2_recv_is_fixed_array(cg, callee.a, address(ali_t), address(agi_t)) != 0) {
+                if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "get_unchecked") != 0) {
+                    if (ali_t >= 0) { return dereference(cg.loc_type + ali_t); }
+                    return dereference(cg.glob_type + agi_t);
+                }
+                if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "set_unchecked") != 0) {
+                    return TY_VOID();
+                }
+            }
+            if (l2_recv_is_slice_or_str(cg, callee.a, null) != 0) {
+                if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "get") != 0 ||
+                    tokens::buf_eq_lit(cg.src, cname_off, cname_len, "get_unchecked") != 0) {
+                    return TY_U8();
+                }
+                if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "set") != 0 ||
+                    tokens::buf_eq_lit(cg.src, cname_off, cname_len, "set_unchecked") != 0) {
+                    return TY_VOID();
+                }
+            }
         }
         if (cname_len > 0 &&
             (sr_is_str_fn(cg.sr, cg.src, cname_off, cname_len) != 0 ||
@@ -7574,6 +7804,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
 
     if (np.kind == ast::AST_CALL()) {
         let callee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (l2_try_emit_arr_or_slice_method(cg, np, callee) != 0) { return; }
         let fp_local: i32 = -1;
         let fp_global: i32 = -1;
         let fp_field: pointer(ast::AstNode) = null;
@@ -8968,6 +9199,9 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
         let sidx: i32 = node_struct_idx(cg, np);
         let eidx: i32 = node_enum_idx(cg, np);
         let slot: i32 = add_local_ex(cg, name_off, name_len, total_sz, elem_sz, is_arr, np.ptr_depth, sidx, np.flags);
+        if (np.arr_len > 0 && cg.loc_count > 0) {
+            dereference(cg.loc_arr_lens + (cg.loc_count - 1)) = np.arr_len;
+        }
         if (np.a >= 0 && np.tok_idx >= 0) {
             let init_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
             if (init_np != null && init_np.kind == ast::AST_UNARY() && init_np.tok_idx >= 0 &&
@@ -10556,6 +10790,14 @@ unsafe function emit_data_section(cg: pointer(CodegenCtx)): void {
         ab_str(ab, "matum_nl_str DB 10, 0\n");
     } else {
         ab_str(ab, "matum_nl_str DB 13, 10, 0\n");
+    }
+    if (cg.oob_msg_used != 0) {
+        ab_str(ab, "matum_oob_str");
+        if (cg.cur_mod_idx >= 0) {
+            ab_str(ab, "_m");
+            ab_int(ab, cast(i64, cg.cur_mod_idx));
+        }
+        ab_str(ab, " DB 105,110,100,101,120,32,111,117,116,32,111,102,32,98,111,117,110,100,115,0\n");
     }
 
     let in_default_data: i32 = 1;
@@ -15370,6 +15612,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.loc_sizes = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_elem_sizes = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_is_arr = cast(pointer(i32), malloc(8192 * 4));
+    cg.loc_arr_lens = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_ptr_depth = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_struct_idx = cast(pointer(i32), malloc(8192 * 4));
     cg.loc_enum_idx = cast(pointer(i32), malloc(8192 * 4));
@@ -15470,6 +15713,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.cur_call_abi = 0;
     cg.panic_handler_count = 0;
     cg.panic_trap_used = 0;
+    cg.oob_msg_used = 0;
     cg.ext_m_idxs = cast(pointer(i32), malloc(128 * 4));
     cg.ext_m_count = 0;
 
@@ -15529,6 +15773,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     defer free(cast(pointer(byte), cg.loc_sizes));
     defer free(cast(pointer(byte), cg.loc_elem_sizes));
     defer free(cast(pointer(byte), cg.loc_is_arr));
+    defer free(cast(pointer(byte), cg.loc_arr_lens));
     defer free(cast(pointer(byte), cg.loc_ptr_depth));
     defer free(cast(pointer(byte), cg.loc_struct_idx));
     defer free(cast(pointer(byte), cg.loc_enum_idx));
@@ -16118,6 +16363,7 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
         ab_str(out_ab, "PUBLIC realloc\n");
         ab_str(out_ab, "PUBLIC free\n");
         ab_str(out_ab, "PUBLIC __matum_print_str\n");
+        ab_str(out_ab, "PUBLIC __matum_panic_default\n");
         ab_str(out_ab, "PUBLIC __matum_print_nl\n");
         ab_str(out_ab, "PUBLIC __matum_print_i64\n");
         ab_str(out_ab, "PUBLIC __matum_str_len\n");

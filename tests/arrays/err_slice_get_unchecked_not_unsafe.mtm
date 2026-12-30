@@ -1,0 +1,14 @@
+import "memory";
+
+function main(): i32 {
+    let buf: byte[2];
+    buf[0] = 1;
+    buf[1] = 2;
+    let s: Slice;
+    unsafe {
+        s.data = address(buf[0]);
+    }
+    s.length = 2;
+    println(cast(i32, s.get_unchecked(0)));
+    return 0;
+}

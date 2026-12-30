@@ -1,7 +1,7 @@
 ---
 title: 内存模型 M4c：五档原子内存序与切片边界检查 / get_unchecked
 adr_id: ADR-0063
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -141,7 +141,7 @@ source_of_truth: false
 | 切片 | 任务卡 | 内容 |
 | --- | --- | --- |
 | **M4c-1** | `TC-0274` | 五档原子内存序（必填显式 `Ordering::*` 伪命名空间 + `IR_ORD_*` + x64 TSO 映射 + 双前端诊断与 `--ir`/`-S` 审计） |
-| **M4c-2** | 待开 | 数组/切片默认边界检查（编译期常量越界 `compile_error` + 运行期 `panic("index out of bounds")`）与 `unsafe { get_unchecked(...) }` 逃生舱 |
+| **M4c-2** | `TC-0275` | 数组/切片默认边界检查（编译期常量越界 `compile_error` + 运行期 `panic("index out of bounds")`）与 `unsafe { arr.get_unchecked(...) }` / `Slice`/`Str` 方法逃生舱（已落地，双前端同步） |
 
 ## 理由
 

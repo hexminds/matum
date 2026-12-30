@@ -38,7 +38,7 @@ function sum_table(n: int): int {
     let s: int = 0;
     unsafe {
         while (i < n) {
-            s = s + table[i];
+            s = s + table.get_unchecked(i);
             i = i + 1;
         }
     }
@@ -58,7 +58,7 @@ unsafe function main(): int {
     // 3 写全局数组元素（i8，步长 1），0..7 求和为 28
     let i: int = 0;
     while (i < 8) {
-        table[i] = i;
+        unsafe { table.set_unchecked(i, i); }
         i = i + 1;
     }
     put(sum_table(8) == 28);
@@ -71,7 +71,7 @@ unsafe function main(): int {
     // 5 写 u16 数组（步长 2）后读回
     let j: int = 0;
     while (j < 4) {
-        words[j] = 1000 + j;
+        unsafe { words.set_unchecked(j, 1000 + j); }
         j = j + 1;
     }
     put(words[0] == 1000 && words[3] == 1003);

@@ -993,6 +993,54 @@ unsafe function emit86_expr(c: pointer(Ctx86), idx: i32): void {
     }
 
     if (np.kind == ast::AST_CALL()) {
+        // ADR-0063 M4c-2: arr.get_unchecked(i) / arr.set_unchecked(i, v)
+        if (np.a >= 0) {
+            let calp: pointer(ast::AstNode) = ast::ast_get(c.pool, np.a);
+            if (calp != null && calp.kind == ast::AST_FIELD() && calp.tok_idx >= 0) {
+                let moff: i32 = b86_tok_off(c.tl, calp.tok_idx);
+                let mlen: i32 = b86_tok_len(c.tl, calp.tok_idx);
+                let is_gu: i32 = tokens::buf_eq_lit(c.src, moff, mlen, "get_unchecked");
+                let is_su: i32 = tokens::buf_eq_lit(c.src, moff, mlen, "set_unchecked");
+                if (is_gu != 0 || is_su != 0) {
+                    let etk: i32 = T86_I32();
+                    let is_p: i32 = expr86_is_ptr(c, calp.a, address(etk));
+                    let w: i32 = 2;
+                    if (is_p != 0) { w = width8086(etk, 0); }
+                    let sg: i32 = signed8086(etk, 0);
+                    let a0: i32 = np.child_head;
+                    if (is_gu != 0 && a0 >= 0) {
+                        emit86_expr(c, calp.a);
+                        b86_str(c.ab, "    push ax\n");
+                        emit86_expr(c, a0);
+                        if (w == 2) { b86_str(c.ab, "    shl ax, 1\n"); }
+                        b86_str(c.ab, "    pop bx\n    add bx, ax\n");
+                        if (w == 1) {
+                            b86_str(c.ab, "    mov al, [bx]\n");
+                            if (sg != 0) { b86_str(c.ab, "    cbw\n"); }
+                            else { b86_str(c.ab, "    xor ah, ah\n"); }
+                        } else {
+                            b86_str(c.ab, "    mov ax, [bx]\n");
+                        }
+                        return;
+                    }
+                    if (is_su != 0 && a0 >= 0) {
+                        let a0p: pointer(ast::AstNode) = ast::ast_get(c.pool, a0);
+                        if (a0p != null && a0p.next >= 0) {
+                            emit86_expr(c, a0p.next);
+                            b86_str(c.ab, "    push ax\n");
+                            emit86_expr(c, calp.a);
+                            b86_str(c.ab, "    push ax\n");
+                            emit86_expr(c, a0);
+                            if (w == 2) { b86_str(c.ab, "    shl ax, 1\n"); }
+                            b86_str(c.ab, "    pop bx\n    add bx, ax\n    pop ax\n");
+                            if (w == 1) { b86_str(c.ab, "    mov [bx], al\n"); }
+                            else { b86_str(c.ab, "    mov [bx], ax\n"); }
+                        }
+                        return;
+                    }
+                }
+            }
+        }
         // Push arguments right-to-left
         let argc: i32 = np.child_count;
         let args: pointer(i32) = null;

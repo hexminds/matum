@@ -1,0 +1,46 @@
+import "memory";
+
+function get_idx(v: i32): i32 {
+    return v;
+}
+
+function main(): i32 {
+    let arr: i32[4];
+    arr[0] = 10;
+    arr[1] = 20;
+    arr[2] = 30;
+    arr[3] = 40;
+    let i0: i32 = get_idx(0);
+    let i3: i32 = get_idx(3);
+    println(arr[i0]);
+    println(arr[i3]);
+    println(arr[1]);
+    arr[i3] = 99;
+    println(arr[i3]);
+
+    unsafe {
+        println(arr.get_unchecked(i0));
+        println(arr.get_unchecked(i3));
+    }
+
+    let buf: byte[3];
+    buf[0] = 65;
+    buf[1] = 66;
+    buf[2] = 67;
+    let s: Slice;
+    unsafe {
+        s.data = address(buf[0]);
+    }
+    s.length = 3;
+    println(cast(i32, s.get(i0)));
+    println(cast(i32, s.get(get_idx(2))));
+    s.set(get_idx(1), 88);
+    println(cast(i32, s.get(get_idx(1))));
+
+    unsafe {
+        println(cast(i32, s.get_unchecked(get_idx(0))));
+        s.set_unchecked(get_idx(2), 90);
+        println(cast(i32, s.get_unchecked(get_idx(2))));
+    }
+    return 0;
+}
