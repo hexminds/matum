@@ -1,7 +1,7 @@
 ---
 title: 零堆不可变 str 切片与独立 Unicode 标量 rune（NP-10 / T3b）
 adr_id: ADR-0065
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -80,7 +80,7 @@ source_of_truth: false
   - 双前端词法/解析新增关键字 `str` 与 `rune`；
   - 双前端支持 `str` 零堆 `.rdata` 字面量（`hosted` 上下文推断 + `freestanding` 默认）；
   - `str` 接入 `M3c` B1/XOR/R1 检查；
-  - 实现决策 4 的隐式转换/不可变/下标禁令诊断；
+  - 实现决策 4 的隐式转换/不可变/下标禁令诊断（其中 `L2` 的 `AST_STRING()` 返回 NUL 结尾 `.rdata` 指针，故 `L2` `str.len` 内联发射零堆 NUL 扫描循环，不依赖任何分配器或外部运行时）；
   - 新增 `tests/utf8_types/`（正常/边界/负例 + `freestanding` 零堆符号断言）。
 - **S2（`rune` 字符字面量与 `core` 桥接）**：
   - 引入单引号 `rune` 字面量（如 `'a'`、`'\n'`、`'\u{4E2D}'`），编译期严格拒绝空字面量、多标量、代理区 `U+D800..=U+DFFF` 及 `> U+10FFFF`；
@@ -95,7 +95,7 @@ source_of_truth: false
 | S1 | `rune` 与整数/字符别名隐式互转 | `cannot implicitly convert 'rune' to integer type` / `cannot implicitly convert integer type to 'rune'` |
 | S1 | 尝试修改 `str` | `str is immutable and cannot be mutated` |
 | S1 | 直接对 `str` 下标 `s[i]` | `str does not support direct indexing; use byte/utf8 helpers` |
-| S1 | `str` 逃逸至结构体字段或全局（复用 M3c） | `view type cannot be stored in struct field '<field>'` / `view type cannot be used in global variable '<name>'` |
+| S1 | `str` 逃逸至结构体字段或全局（复用 M3c B1） | `reference type cannot be stored in struct field '<field>'` / `reference type cannot be used in global variable '<name>'` |
 | S2 | 非法 `rune` 字面量（多字符/代理项/越界） | `invalid unicode scalar value in rune literal` |
 
 ## 完整正 / 反代码示例
@@ -144,7 +144,7 @@ function bad_index(s: str): rune {
 
 // 反例 4：禁止将非逃逸视图 str 存入结构体（B1，避免悬空视图）
 struct BadHolder {
-    text: str;  // compile_error: view type cannot be stored in struct field 'text'
+    text: str;  // compile_error: reference type cannot be stored in struct field 'text'
 }
 
 // 反例 5：编译期拒绝代理区码点（S2）

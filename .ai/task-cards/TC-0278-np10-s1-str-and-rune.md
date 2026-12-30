@@ -43,7 +43,7 @@ related_reqs: [NP-10]
 ### 2.2 技术取向
 
 - **复用既有胖指针与 32 位标量通道**：`str` 在 `x64_ir` 后端走与 `String` 同构的 `{ptr, len}` 16B 传递/返回（仅从只读 `.rdata` 初始化，**绝不发射** `malloc`/`realloc`/`free`）；`rune` 走无符号 4B 整数通道，但在前端 `TypeId` 层与 `i32`/`u32`/`char`/`i8`/`u8` 严格名义隔离。
-- **复用 M3c 视图保护**：将 `TYPE_STR` / `TY_STR()` 直接纳入既有非逃逸视图判定谓词，复用 `view type cannot be stored in struct field` / `view type cannot be used in global variable` 与 R1 检查。
+- **复用 M3c 视图保护**：将 `TYPE_STR` / `TY_STR()` 直接纳入既有非逃逸视图判定谓词，复用既有 M3c B1 诊断 `reference type cannot be stored in struct field '<field>'` / `reference type cannot be used in global variable '<name>'` 与 R1 检查。
 
 ### 2.3 兼容性与影响面
 
@@ -73,8 +73,8 @@ related_reqs: [NP-10]
   - `cannot implicitly convert integer type to 'rune'`
   - `str is immutable and cannot be mutated`
   - `str does not support direct indexing; use byte/utf8 helpers`
-  - `view type cannot be stored in struct field '<field>'`
-  - `view type cannot be used in global variable '<name>'`
+  - `reference type cannot be stored in struct field '<field>'`
+  - `reference type cannot be used in global variable '<name>'`
 - **终验收口**：`python tools/verify.py --bootstrap`（退出码 `0`，文档/格式化/C11 全量/L2 13 模块固定点/L2 全量 0 Failed）。
 
 ## 3. 验收标准
