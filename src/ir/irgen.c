@@ -8777,6 +8777,7 @@ static void lower_function(ASTNode *decl, int from_input) {
     IrFunc *fn = ir_new_func(P);
     fn->next_label = g_label_seed;
     fn->from_input = from_input;
+    fn->is_from_lib = decl->is_from_lib;
     fn->name = safe_strdup(decl->func_name);
     FunctionSymbol *symbol = function_symbol_for_decl(decl);
     fn->sym_overloaded = (symbol && symbol->overload_count > 1) ? 1 : 0;
@@ -8815,8 +8816,9 @@ static void lower_function(ASTNode *decl, int from_input) {
     if (ret_agg)
         snprintf(cx.ret_struct, sizeof(cx.ret_struct), "%s", ret_agg);
 
-    /* SSA 双发射：仅对受控子集（整型返回、有函数体）开启，未开启时零影响。 */
-    if (g_build_ssa && decl->func_body && ssa_scalar_ok(decl->func_ret_type)) {
+    /* SSA 双发射：仅对输入文件且非库模块的受控子集（整型返回、有函数体）开启，未开启时零影响。 */
+    if (g_build_ssa && from_input && !decl->is_from_lib && decl->func_body &&
+        ssa_scalar_ok(decl->func_ret_type)) {
         cx.ssa_on = 1;
         cx.ssa_next_block_id = 1;
         SsaFunc *sf = ssa_program_add_func(g_ssa_prog, decl->func_name, decl->func_ret_type);

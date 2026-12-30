@@ -154,6 +154,7 @@ typedef struct ASTNode {
     ASTNodeType type;
     VarType var_type;       /* 用于变量声明和函数返回类型 */
     int is_exported;        /* 顶层函数或变量是否导出 */
+    int is_from_lib;        /* 来自预置库或 search_path 导入的库模块（TC-0282 可达性裁剪） */
     Visibility visibility;  /* 三层可见性：private / package / public */
     int has_explicit_vis;   /* 是否显式标注了可见性修饰符 */
     int is_external_global; /* 1 = 跨模块外部全局变量（仅声明 EXTERN，不分配存储） */

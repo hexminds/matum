@@ -3304,6 +3304,154 @@ static int function_defines_link_name(const IrFunc *fn, const char *sym) {
     return strcmp(resolved, sym) == 0;
 }
 
+static void mark_func_reachable(unsigned char *reachable, int *queue, int *qtail, int idx) {
+    if (!reachable[idx]) {
+        reachable[idx] = 1;
+        queue[(*qtail)++] = idx;
+    }
+}
+
+static void mark_link_name_reachable(const IrProgram *p, char (*link_names)[160],
+                                     unsigned char *reachable, int *queue, int *qtail,
+                                     const char *cname, const char *raw_name) {
+    int matched = 0;
+    for (int j = 0; j < p->func_count; j++) {
+        if (strcmp(link_names[j], cname) == 0) {
+            mark_func_reachable(reachable, queue, qtail, j);
+            matched = 1;
+        }
+    }
+    if (!matched && raw_name) {
+        for (int j = 0; j < p->func_count; j++) {
+            if (strcmp(p->funcs[j].name, raw_name) == 0)
+                mark_func_reachable(reachable, queue, qtail, j);
+        }
+    }
+}
+
+/* TC-0282：按调用图可达性裁剪未被引用且非根的预置库函数（!from_input）。
+ * 确定性（P-01）：按 funcs 数组顺序遍历，不依赖指针哈希或时间戳。 */
+static unsigned char *compute_reachable_funcs(const IrProgram *p) {
+    int n = p->func_count;
+    if (n <= 0)
+        return NULL;
+    unsigned char *reachable = (unsigned char *)calloc((size_t)n, sizeof(unsigned char));
+    if (!reachable)
+        return NULL;
+
+    /* 库单元模式或未标记任何输入函数时保守保留全部函数 */
+    int has_input_func = 0;
+    for (int i = 0; i < n; i++) {
+        if (p->funcs[i].from_input) {
+            has_input_func = 1;
+            break;
+        }
+    }
+    if (g_is_library_unit || !has_input_func) {
+        memset(reachable, 1, (size_t)n);
+        return reachable;
+    }
+
+    char (*link_names)[160] = (char (*)[160])malloc(sizeof(char[160]) * (size_t)n);
+    int *queue = (int *)malloc(sizeof(int) * (size_t)n);
+    if (!link_names || !queue) {
+        free(link_names);
+        free(queue);
+        memset(reachable, 1, (size_t)n);
+        return reachable;
+    }
+
+    int qhead = 0, qtail = 0;
+    for (int i = 0; i < n; i++) {
+        const IrFunc *fn = &p->funcs[i];
+        resolve_func_link_name(fn->export_name, fn->name, fn->sym_is_user, fn->sym_overloaded,
+                               fn->sym_overload_index, fn->sym_plain_extern, link_names[i],
+                               sizeof(link_names[i]));
+        int is_root = (fn->from_input && !fn->is_from_lib) ||
+                      ((g_emit_package_publics || g_freestanding) && fn->is_exported) ||
+                      (fn->export_name && fn->export_name[0]) || fn->is_panic_handler ||
+                      fn->is_naked || fn->is_interrupt || (fn->section && fn->section[0]) ||
+                      strcmp(fn->name, "main") == 0 || strcmp(fn->name, "_start") == 0 ||
+                      strcmp(fn->name, "matum_start") == 0 ||
+                      (g_freestanding && g_freestanding_entry &&
+                       strcmp(fn->name, g_freestanding_entry) == 0) ||
+                      ((g_freestanding || g_emit_package_publics) && is_heap_hook_name(fn->name)) ||
+                      (g_user_program && strcmp(fn->name, "sys_exit") == 0);
+        if (is_root)
+            mark_func_reachable(reachable, queue, &qtail, i);
+    }
+
+    while (qhead < qtail) {
+        int fi = queue[qhead++];
+        const IrFunc *fn = &p->funcs[fi];
+        for (int k = 0; k < fn->code_count; k++) {
+            const IrInstr *in = &fn->code[k];
+            if (in->op == IR_CALL && !(in->flags & IRF_INDIRECT) && in->sym_name) {
+                char cname[160];
+                resolve_func_link_name(in->sym_export_name, in->sym_name, in->sym_is_user,
+                                       in->sym_overloaded, in->sym_overload_index,
+                                       in->sym_plain_extern, cname, sizeof(cname));
+                mark_link_name_reachable(p, link_names, reachable, queue, &qtail, cname,
+                                         in->sym_name);
+            }
+            if (in->op == IR_ASM && in->text) {
+                for (int j = 0; j < n; j++) {
+                    if (reachable[j])
+                        continue;
+                    if ((link_names[j][0] && strstr(in->text, link_names[j]) != NULL) ||
+                        (p->funcs[j].name && strstr(in->text, p->funcs[j].name) != NULL)) {
+                        mark_func_reachable(reachable, queue, &qtail, j);
+                    }
+                }
+            }
+            int has_func_op = (in->dst.kind == IRV_FUNC || in->a.kind == IRV_FUNC ||
+                               in->b.kind == IRV_FUNC || in->c.kind == IRV_FUNC);
+            if (!has_func_op) {
+                for (int ai = 0; ai < in->arg_count; ai++) {
+                    if (in->args[ai].op.kind == IRV_FUNC) {
+                        has_func_op = 1;
+                        break;
+                    }
+                }
+            }
+            if (has_func_op) {
+                if (in->sym_name) {
+                    char cname[160];
+                    resolve_func_link_name(in->sym_export_name, in->sym_name, in->sym_is_user,
+                                           in->sym_overloaded, in->sym_overload_index,
+                                           in->sym_plain_extern, cname, sizeof(cname));
+                    mark_link_name_reachable(p, link_names, reachable, queue, &qtail, cname,
+                                             in->sym_name);
+                }
+                const IrOperand *ops[4] = {&in->dst, &in->a, &in->b, &in->c};
+                for (int o = 0; o < 4; o++) {
+                    if (ops[o]->kind == IRV_FUNC && ops[o]->name) {
+                        for (int j = 0; j < n; j++) {
+                            if (strcmp(p->funcs[j].name, ops[o]->name) == 0 ||
+                                strcmp(link_names[j], ops[o]->name) == 0)
+                                mark_func_reachable(reachable, queue, &qtail, j);
+                        }
+                    }
+                }
+                for (int ai = 0; ai < in->arg_count; ai++) {
+                    const IrOperand *ao = &in->args[ai].op;
+                    if (ao->kind == IRV_FUNC && ao->name) {
+                        for (int j = 0; j < n; j++) {
+                            if (strcmp(p->funcs[j].name, ao->name) == 0 ||
+                                strcmp(link_names[j], ao->name) == 0)
+                                mark_func_reachable(reachable, queue, &qtail, j);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    free(link_names);
+    free(queue);
+    return reachable;
+}
+
 static int extern_needs_decl_impl(const char *name) {
     if (name_is_intrinsic(name))
         return 0;
@@ -3319,13 +3467,16 @@ static int extern_needs_decl_impl(const char *name) {
 }
 
 /* 收集需要声明的 extern：用户声明 + 跨模块调用 + 目标后端内建 */
-static int build_externs(char (*out)[64], int cap, const IrProgram *p) {
+static int build_externs(char (*out)[64], int cap, const IrProgram *p,
+                         const unsigned char *reachable) {
     int n = 0;
     for (int i = 0; i < p->extern_count && n < cap; i++) {
         snprintf(out[n], 64, "%s", p->externs[i]);
         n++;
     }
     for (int f = 0; f < p->func_count && n < cap; f++) {
+        if (reachable && !reachable[f])
+            continue;
         const IrFunc *fn = &p->funcs[f];
         for (int k = 0; k < fn->code_count && n < cap; k++) {
             const IrInstr *in = &fn->code[k];
@@ -3440,11 +3591,13 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
 
     g_be->emit_file_header(&cb);
 
+    unsigned char *reachable = compute_reachable_funcs(program);
+
     char (*externs)[64] = NULL;
     int extern_count = 0;
     int extern_cap = 256;
     externs = (char (*)[64])malloc(sizeof(char[64]) * extern_cap);
-    extern_count = build_externs(externs, extern_cap, program);
+    extern_count = build_externs(externs, extern_cap, program, reachable);
     if (g_be->emit_extern_data) {
         char emitted[256][128];
         int emitted_count = 0;
@@ -3454,6 +3607,8 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
                 /* 外部数据符号仅在实际被 IR 引用时按需发射，原名不改名 */
                 int used = 0;
                 for (int f = 0; f < program->func_count && !used; f++) {
+                    if (reachable && !reachable[f])
+                        continue;
                     const IrFunc *fn = &program->funcs[f];
                     for (int k = 0; k < fn->code_count && !used; k++) {
                         const IrInstr *in = &fn->code[k];
@@ -3561,6 +3716,8 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
 
     const char *cur_code_sec = NULL;
     for (int i = 0; i < program->func_count; i++) {
+        if (reachable && !reachable[i])
+            continue;
         IrFunc *fn = &program->funcs[i];
         const char *want_sec = (fn->section && fn->section[0]) ? fn->section : NULL;
         if (want_sec != cur_code_sec &&
@@ -3574,6 +3731,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         emit_function(&cx, fn);
     }
 
+    free(reachable);
     free(cx.slots);
     free(cx.pool);
     free(cx.tmps);

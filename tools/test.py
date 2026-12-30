@@ -49,14 +49,18 @@ FAST_SKIP_SUITES = {"rom8086", "x64_os", "limits", "compiler_pkg"}
 # Longest-Processing-Time-first scheduling hints to avoid tail latency
 HEAVY_SUITES_PRIORITY = {
     "compiler_pkg": 100,
+    "ir_ssa": 98,
     "datatypes": 95,
     "generics": 90,
     "limits": 85,
+    "abi": 82,
+    "std_sys": 81,
     "os_primitives": 80,
     "memory": 75,
     "modules": 70,
     "functions": 65,
     "allocator": 60,
+    "borrow_xor": 58,
     "class": 55,
     "arrays": 50,
     "freestanding": 45,

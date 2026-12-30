@@ -77,6 +77,7 @@ typedef struct {
     char *package_id;   /* [package].id（仅 matum.toml 声明的 [[module]] 使用） */
     int is_root;        /* 1 = 入口/根模块（保留原名以维持入口点） */
     int is_prelude;     /* 1 = C11 前端按文件独立加载的预置库单元 */
+    int is_from_lib;    /* 1 = 通过模块搜索路径加载的库模块（如 src/lib/*.mtm） */
     int emit_order;     /* 合并到最终 AST 时的稳定排序键；-1 = 默认逆序 */
     char *pkg_mod_name; /* [[module]].name（仅多文件包模块使用） */
     char *pkg_layer;    /* [[module]].layer（可选：core/alloc/std） */
@@ -157,7 +158,9 @@ static int resolve_relative_import(const char *module_path, const char *relative
 }
 
 static int resolve_import_path(const char *module_path, const char *import_path, char *out,
-                               size_t out_size) {
+                               size_t out_size, int *out_from_lib) {
+    if (out_from_lib)
+        *out_from_lib = 0;
     if (is_bare_library_name(import_path)) {
         char candidate[MODULE_PATH_CAP];
         for (int i = 0; i < module_search_path_count(); i++) {
@@ -169,8 +172,11 @@ static int resolve_import_path(const char *module_path, const char *import_path,
                 continue;
             if (!import_path_exists(candidate))
                 continue;
-            if (canonicalize_path(candidate, out, out_size))
+            if (canonicalize_path(candidate, out, out_size)) {
+                if (out_from_lib)
+                    *out_from_lib = 1;
                 return 1;
+            }
         }
         /* Fall back to a sibling file next to the importing module. */
         return resolve_relative_import(module_path, import_path, 1, out, out_size);
@@ -259,8 +265,9 @@ static void load_module_imports(ModuleList *modules, int module_index, const cha
         if (pkg_idx >= 0)
             continue;
         char imported_path[MODULE_PATH_CAP];
-        if (!resolve_import_path(canonical_path, stmt->value, imported_path,
-                                 sizeof(imported_path))) {
+        int from_lib = 0;
+        if (!resolve_import_path(canonical_path, stmt->value, imported_path, sizeof(imported_path),
+                                 &from_lib)) {
             diag_error(canonical_path, stmt->line, 0, "cannot resolve import '%s'", stmt->value);
             modules->had_error = 1;
             break;
@@ -276,6 +283,8 @@ static void load_module_imports(ModuleList *modules, int module_index, const cha
         int target_idx = load_module(modules, imported_path, NULL, stmt->line);
         if (target_idx < 0)
             break;
+        if (from_lib)
+            modules->items[target_idx].is_from_lib = 1;
         if (g_reject_std_layer && modules->items[target_idx].ast &&
             is_std_layer_name(modules->items[target_idx].ast->namespace_name)) {
             diag_std_layer_rejected(canonical_path, stmt->line,
@@ -360,7 +369,7 @@ static int module_import_index(const ModuleList *modules, int module_index,
         return pkg_idx;
     char resolved[MODULE_PATH_CAP];
     if (!resolve_import_path(modules->items[module_index].path, import_path, resolved,
-                             sizeof(resolved)))
+                             sizeof(resolved), NULL))
         return -1;
     return find_module(modules, resolved);
 }
@@ -1740,11 +1749,22 @@ static ASTNode *finalize_modules(ModuleList *modules, int *had_error, int *out_p
         ASTNode *module_ast = modules->items[m].ast;
         int is_prelude_stmt =
             modules->items[m].emit_order >= 0 && modules->items[m].emit_order < 100;
+        int is_lib_mod = modules->items[m].is_prelude || modules->items[m].is_from_lib;
         for (int i = 0; i < module_ast->stmt_count; i++) {
             ASTNode *stmt = module_ast->stmts[i];
             if (stmt->type == AST_IMPORT) {
                 ast_free(stmt);
                 continue;
+            }
+            if (is_lib_mod) {
+                if (stmt->type == AST_FUNC_DEF)
+                    stmt->is_from_lib = 1;
+                else if (stmt->type == AST_STRUCT_DECL) {
+                    for (int mi = 0; mi < stmt->method_count; mi++) {
+                        if (stmt->methods[mi])
+                            stmt->methods[mi]->is_from_lib = 1;
+                    }
+                }
             }
             ast_add_stmt(program, stmt);
             if (is_prelude_stmt && out_prelude_stmt_count)
@@ -1877,7 +1897,8 @@ static int prepare_package_modules(const char *manifest_path, const Manifest *ma
 
         for (int s = 0; s < mm->source_count && !modules->had_error; s++) {
             char resolved[MODULE_PATH_CAP];
-            if (!resolve_import_path(manifest_path, mm->sources[s], resolved, sizeof(resolved))) {
+            if (!resolve_import_path(manifest_path, mm->sources[s], resolved, sizeof(resolved),
+                                     NULL)) {
                 diag_error(manifest_path, mm->sources_line ? mm->sources_line : mm->line, 0,
                            "cannot resolve module source '%s'", mm->sources[s]);
                 modules->had_error = 1;

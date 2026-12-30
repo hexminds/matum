@@ -217,8 +217,9 @@ typedef struct {
 
     int next_temp;
     int next_label;
-    int stack_size; /* 由目标后端分配栈帧后填写 */
-    int from_input; /* 调试用：定义来自输入文件（而非预置库） */
+    int stack_size;  /* 由目标后端分配栈帧后填写 */
+    int from_input;  /* 调试用：定义来自输入文件（而非预置库） */
+    int is_from_lib; /* 来自预置库或 search_path 导入的库模块（TC-0282 可达性裁剪） */
 } IrFunc;
 
 typedef enum { IRG_VAR = 0, IRG_ARRAY = 1 } IrGlobalKind;
