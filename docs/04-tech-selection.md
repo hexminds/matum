@@ -1,7 +1,7 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.17
+version: 0.18
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -1046,4 +1046,277 @@ unsafe function old_handler(msg: String): void {
 // 反例 7（Q2=A）：S1 不把 return / break / continue 作为 match 臂值表达式
 // 如需提前返回，使用 ? 错误传播或显式 if/match 语句
 // 暂不支持：let port: i32 = match r { Ok(v) => v, Err(_) => return -1 };
+```
+
+### 9.8 原生非标签 `union` 类型（ADR-0068 / TC-0286）
+
+#### 1. 背景与问题
+
+在系统编程、OS 内核、UEFI 固件、网络/文件协议解析与 C ABI 互操作中，经常需要**多字段共享同一段内存、从偏移 `0` 开始重叠、且没有任何额外判别位**的类型：
+
+- 既有的带负载 `enum`（[ADR-0037](./adr/0037-result-s1-payload-enum.md)）为了支持安全的 `match` 穷尽性检查，强制在偏移 `0` 放置 **4 字节 `i32` 判别位**，负载区从 `align_up(4, P_align)` 开始，因此无法零开销映射 C `union`（如 `tests/freestanding/test_linux.py` 中的 `union { int64_t number; double ratio; }`）或硬件寄存器多视图。
+- 没有原生 `union` 时，开发者只能用 `u8[N]` 字节数组加 `cast(pointer(T), ...)` 手动管理大小、对齐与偏移，代码冗长且极易发生未对齐访问或尺寸算错。
+- 全仓核实无任何 `union` 关键字或标识符冲突（仅 `enum` 负载区注释/局部变量及 C 测试夹具字符串中出现）。
+
+#### 2. 主流系统语言横向对比
+
+| 语言 | 声明写法 | 写字段 | 读字段 | 含资源/非 POD 类型 | 泛型支持 |
+| --- | --- | --- | --- | --- | --- |
+| **C（C11/C23）** | `union U { uint32_t i; float f; };` | 安全（无 `unsafe` 概念） | 安全（无静态防错，type punning 易踩 UB） | 无析构器 | 无 |
+| **C++** | `union U { int i; std::string s; };` | 安全（非平凡类型需手动构造） | 安全（无静态防错） | 需手动调用析构/placement new，极易漏销毁 | 支持模板 `template<typename T> union U` |
+| **Rust** | `union U { i: u32, f: f32 }` | **安全**（`u.i = 1;`） | **`unsafe`**（`unsafe { u.i }`） | 默认禁止带 `Drop` 类型（须包 `ManuallyDrop<T>`） | 支持 `union U<T>` |
+| **Zig** | `extern union { i: u32, f: f32 }` | 安全 | 安全（Debug 模式部分安全检查，Release 无检查） | 仅允许布局确定的值类型 | 支持通过 `comptime` 函数返回 `union` |
+| **Matum（采纳）** | `union U { i: u32; f: f32; }` | **安全**（Q1=A，写任意字段即初始化） | **`unsafe`**（编译器拦截安全读） | 禁止 `linear`、非逃逸引用/视图、`never` 与 `String`（Q2=B） | 支持 `type U(T) = union { ... };`（Q3=B） |
+
+对比直观代码：
+
+```c
+// C：读写均无安全边界标记，把整数误当指针读也不会有编译期提示
+union Reg { uint64_t raw; uint8_t *ptr; };
+union Reg r;
+r.raw = 0x1234;
+uint8_t x = *r.ptr; // 编译期零警告，运行期直接崩
+```
+
+```rust
+// Rust：写字段安全，仅读字段需要 unsafe；禁止裸含 Drop 类型
+union IntOrFloat { i: u32, f: f32 }
+let mut u = IntOrFloat { i: 0 };
+u.i = 0x3F800000;              // 安全：仅覆盖字节
+let val = unsafe { u.f };      // unsafe：程序员承诺类型解释正确
+```
+
+#### 3. 备选方案对比
+
+| 方案 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- |
+| **A（采纳）**：独立关键字 `union Name { f: T; ... }`（复用 `StructDef` / `AST_STRUCT_DECL` 管线并标记 `is_union` / `EF_UNION()`） | 语义清晰直白，符合 C/C++/Rust/Zig 直觉；所有字段偏移固定为 `0`，复用现有结构体符号表、值拷贝、传参/返回/sret、布局属性与泛型单态化代码，双前端改动集中可控 | 新增关键字 `union`（已核实无冲突）；需在字段读取、初始化分析与类型检查处显式区分 `is_union` | **采纳** |
+| **B**：属性形式 `#[union] struct Name { ... }` | 不新增关键字 | 语义与普通 `struct` 本质不同（字段重叠且读字段必须 `unsafe`），外观伪装成普通 `struct` 容易误导读者 | 否决 |
+| **C**：无判别位枚举 `#[untagged] enum` | 复用 `enum` 语法 | `enum` 的核心契约是判别位 + `match` 穷尽性检查；无标签枚举既不能做 `match`，又易与带负载 `enum` 混淆 | 否决 |
+| **D**：纯库方案（`u8[N]` + 裸指针强制转换） | 无需改编译器 | 无类型安全、无自动对齐与尺寸推导、代码冗长且易错 | 否决 |
+
+#### 4. 三大关键决策（Q1 / Q2 / Q3）的背景、对比与动机
+
+##### 决策 Q1：`union` 字段写入（`u.f = v;`）是否要求 `unsafe`？（拍板 **Q1 = A**）
+
+- **背景**：非标签 `union` 不记录“当前存的是哪个字段”，因此：
+  - **读字段**一定会产生内存解释风险（例如刚写入 `u.f: f32 = 1.0`，紧接着读 `u.ptr: pointer(u8)`，会得到野指针），所以读字段必须 `unsafe` 没有争议。
+  - **写字段**只是把一段新字节覆盖进去。在 Matum 中，由于已经禁止了 `linear` 资源与引用视图进入 `union`，覆盖旧字节**不会**跳过资源销毁，也不会破坏借用/内存安全；只有后续“读”的时候才可能读错类型。
+- **代码对比**：
+
+```matum
+union IntOrFloat {
+    i: u32;
+    f: f32;
+}
+
+function example(): u32 {
+    let u: IntOrFloat;
+
+    // ─── Q1 = A（Rust 口径，采纳）───
+    // 写字段安全，只有读字段需要 unsafe：
+    u.i = 0x3F800000;
+    unsafe {
+        return u.i;
+    }
+
+    // ─── Q1 = B（更严格，未采纳）───
+    // 写字段也必须放进 unsafe：
+    // unsafe {
+    //     u.i = 0x3F800000;
+    //     return u.i;
+    // }
+}
+```
+
+- **最终动机**：**Q1 = A** 与 Rust 标准语义一致；初始化与覆盖写不需要套 `unsafe`，代码更清爽，而真正的风险点（解释读）被 `unsafe` 显式标出。同时在确定性初始化分析（`check_definite_init`）中，对 `union` 写入**任意一个字段**即视作整个 `union` 已初始化（`DI_INIT`）。
+
+##### 决策 Q2：`union` 字段允许的类型范围与 `String` 历史包袱（拍板 **Q2 = B**）
+
+- **背景与全量类型核查**：在敲定允许范围时，逐一核查了 `src/ast.h`、`src/types.h` 全部 26 个内建原语类型以及 `src/lib/` 中全部调用 `malloc`/`realloc`/`free` 的库类型，结论非常明确：
+
+  1. **语言内建类型层里，只有 `String` 这一个异类**：
+
+  | 分类 | 类型 | 有无隐式堆 / 销毁问题 | 能否进 `union` |
+  | --- | --- | --- | --- |
+  | 纯标量 / 值类型 | `bool`, `i8..i128`, `u8..u128`, `f32`, `f64`, `usize`, `isize`, `int`, `char`, `byte`, `rune` | 无 | 可以 |
+  | 原始指针 / 函数指针 | `pointer(T)`, `pointer(immut T)`, `function(...): R` | 无 | 可以 |
+  | 零大小单元 | `()` | 无 | 可以 |
+  | **内建拥有型（历史包袱）** | **`String`** | **有**：唯一会隐式调全局 `realloc` 的内建类型，且无 `linear`/Drop 追踪 | **Q2 唯一争议点（已禁）** |
+  | 已有规则禁止的类型 | `never`（不可构造，ADR-0067）、`ref(T)` / `mut ref(T)`（非逃逸，ADR-0060 B1）、`void`（非值类型） | 已有明确禁令 | 禁止 |
+
+  2. **标准库（`src/lib/`）里的非 `linear` 堆容器性质不同**：
+     - `src/lib/buffer.mtm`：`ByteBuffer`、`StrBuf`、`Vec`、`CString`
+     - `src/lib/alloc.mtm`：`ArenaState`、`Arena`、`IndexArena`、`VecCore`（注：`LinearArena` 已标 `linear struct`）
+     - `src/lib/core.mtm`：`Slice(T)` / `Str`（ADR-0060 M3c 已纳入 B1 非逃逸禁令）
+     - 它们只是普通的 `struct`/`class`（字段为 `pointer(byte)` / `usize`），不是语言内建类型。未来只要给它们加上 `linear` 标记，就会**自动**被 `union` 的「禁 `linear`」规则拦截，不需要在编译器里硬编码任何库类型名。
+
+- **关于「无隐式堆下，现有 `String` 设计是否合理」的评估**：
+  - 历史上 `String`（[ADR-0008](./adr/0008-string-fat-pointer.md)）是内建 `{ptr, len}` 胖指针，字面量默认是 `String`，拼接/扩容隐式 `call realloc`——这与 Matum「无隐式堆、显式分配器」的系统语言理念确实存在张力，属于历史过渡态。
+  - [ADR-0065](./adr/0065-zero-heap-str-and-rune.md)（`TC-0278`/`0279`）已经拆分出零堆、不可变 UTF-8 视图 `str`（`x64-freestanding` 下字面量直接落 `.rdata`、零 `malloc`/`realloc`/`free` 引用）。
+  - 拥有型可增长字符串未来应迁入 `alloc` 层并显式带分配器，并**计划移除内建 `String`**。
+- **代码对比**：
+
+```matum
+// ✅ 两种方案都允许（标量、指针、POD struct、定长数组、非 linear enum）：
+union Reg64 {
+    raw: u64;
+    lo: u32;
+    b: u8;
+}
+
+// ─── 争议用例：含 String 的 union ───
+// Q2 = B（采纳）：直接编译期报错 `union field 'text' cannot have type 'String'`
+union Value {
+    num: u64;
+    text: String; // 16 字节 { ptr, len }，历史内建隐式堆拥有型
+}
+```
+
+- **最终动机与零残留核实**：选择 **Q2 = B（禁止 `String` 进 `union`）**，既符合「非拥有 POD 才能按位重叠」的直觉，也为下一步删除内建 `String` 避免产生任何遗留 `union` 包袱。且全仓为此新增的判断**只有 2 处单行代码**（C11 `src/ir/irgen.c` 的 `ir_type_contains_string` 与 L2 `compiler/src/codegen_x64.mtm` 的 `node_is_string_type` 检查，外加 2 条负例）；未来删除 `TYPE_STRING` / `TY_STRING()` 时，编译器会直接报错指出这两行，顺手删除即可，**不会留下隐蔽冗余**。
+
+##### 决策 Q3：S1 是否同步支持泛型 `union`？（拍板 **Q3 = B**）
+
+- **背景与泛型 `union` 的实际用途**：
+  非标签 `union` 最常见的场景是具体定型的硬件寄存器/协议头/C ABI 结构，但底层库与分配器作者在以下 3 类场景中确实需要泛型 `union`：
+
+  1. **内存池空闲链表节点（零额外开销 Free-list）**：对象槽位空闲时复用同一块内存存放链表指针，已分配时存用户对象 `T`，省去额外的指针字段开销：
+     ```matum
+     type PoolSlot(T) = union {
+         value: T;                        // 已分配时使用
+         next_free: pointer(PoolSlot(T)); // 空闲时复用同一块内存
+     };
+     ```
+  2. **自定义紧凑标签的变体（1 字节 tag 或低位指针压缩）**：Matum 的 `enum` 判别位固定占 4 字节 `i32`；如果需要极致紧凑的 1 字节 tag，只能自行组合 `struct { tag: u8; data: Payload(T); }`。
+  3. **底层未初始化槽位 `MaybeUninit(T)`**：Rust 标准库就是用 `pub union MaybeUninit<T> { uninit: (), value: ManuallyDrop<T> }` 实现的（Matum 已有专门的 `core::MaybeUninit(T)`，见 [ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md)）。
+
+- **最终动机**：虽然实际使用频率不如具体 `union`，但因 Matum 双前端的 `union` 复用 `AST_STRUCT_DECL` / `StructDef`，且 L2 的 `mono_inst_struct` 本身就会完整克隆 `inp.flags = tflags`（自动继承 `EF_UNION()`），C11 的 `ast_clone_subst` 也只需多拷贝 `is_union`、`struct_layout`、`explicit_align` 与 `is_must_use`——**一步到位支持泛型 `union`（Q3 = B）增量成本极低**，同时在 `check_union_decls`（C11 遍历 `struct_registry_count/at`）与 `register_struct`（L2）中统一兜底检查泛型实例（例如 `Slot(String)` 同样被拒绝）。注：`match` 本身不适用于无标签 `union`，两种方案均不支持。
+
+#### 5. 完整的 Matum 正 / 反代码示例
+
+**正例**：
+
+```matum
+// 1. 基本重叠布局：所有字段偏移恒为 0；写字段安全，读字段须在 unsafe 内
+union IntOrFloat {
+    i: u32;
+    f: f32;
+}
+
+function basic_demo(): void {
+    let u: IntOrFloat;
+    u.i = 42;
+    let v: u32 = 0;
+    unsafe {
+        v = u.i;
+    }
+    // size_of(IntOrFloat) == 4, align_of(IntOrFloat) == 4
+    // offset_of(IntOrFloat, i) == 0, offset_of(IntOrFloat, f) == 0
+    println(v);
+}
+
+// 2. 布局属性：#[packed] 与 #[align(16)]
+union Reg64 {
+    raw: u64;
+    lo: u32;
+    b: u8;
+}
+
+#[packed]
+union PackedU {
+    a: u32;
+    b: u16;
+}
+// size_of(PackedU) == 4, align_of(PackedU) == 1
+
+#[align(16)]
+union AlignedU {
+    a: u32;
+    b: u64;
+}
+// size_of(AlignedU) == 16, align_of(AlignedU) == 16
+
+// 3. 按值传参：写任意字段即视作整个 union 已初始化
+function read_lo(r: Reg64): u32 {
+    unsafe {
+        return r.lo;
+    }
+}
+
+// 4. 泛型 union（Q3=B）
+type PoolSlot(T) = union {
+    value: T;
+    raw: u64;
+};
+
+function generic_demo(): void {
+    let s: PoolSlot(i32);
+    s.raw = 0;
+    s.value = 99;
+    let out: i32 = 0;
+    unsafe {
+        out = s.value;
+    }
+    // size_of(PoolSlot(i32)) == 8
+    println(out);
+}
+```
+
+**反例（全部在编译期拒绝）**：
+
+```matum
+union RawBits {
+    a: u32;
+    b: f32;
+}
+
+// 反例 1（Q1=A）：安全代码中读取 union 字段
+// error: reading union field 'a' requires an unsafe block or function
+function bad_read(u: RawBits): u32 {
+    return u.a;
+}
+
+// 反例 2：空 union
+// error: union 'Empty' must have at least one field
+union Empty {
+}
+
+// 反例 3（Q2=B）：禁止 String 字段
+// error: union field 's' cannot have type 'String'
+union BadStr {
+    n: i32;
+    s: String;
+}
+
+// 反例 4：禁止 linear 资源字段
+// error: union field 'h' cannot have linear type
+linear struct Handle { fd: i32; }
+union BadLin {
+    h: Handle;
+    raw: i32;
+}
+
+// 反例 5：禁止 never 字段（ADR-0067 Q3=A）
+// error: union field 'n' cannot have type 'never'
+union BadNever {
+    x: i32;
+    n: never;
+}
+
+// 反例 6：禁止非逃逸引用/视图字段（ADR-0060 B1）
+// error: union field 'r' cannot have reference type
+union BadRef {
+    r: ref(i32);
+    raw: usize;
+}
+
+// 反例 7（Q2=B + Q3=B）：泛型实例化后同样拦截非法字段类型
+// error: union field 'val' cannot have type 'String'
+type Slot(T) = union {
+    val: T;
+    raw: u64;
+};
+function bad_generic(): void {
+    let s: Slot(String);
+}
 ```
