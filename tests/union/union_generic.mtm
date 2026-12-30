@@ -1,0 +1,19 @@
+type PoolSlot(T) = union {
+    value: T;
+    raw: u64;
+};
+
+function main(): i32 {
+    let s: PoolSlot(i32);
+    s.raw = 0;
+    s.value = 99;
+    let out: i32 = 0;
+    unsafe {
+        out = s.value;
+    }
+    print("sz=");
+    println(size_of(PoolSlot(i32)));
+    print("v=");
+    println(out);
+    return 0;
+}

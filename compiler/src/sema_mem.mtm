@@ -441,7 +441,21 @@ public unsafe function check_linear_decls(sc: pointer(SemaCtx), prog: i32): void
     while (cur >= 0) {
         let np: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur);
         if (np == null) { break; }
-        if (np.kind == ast::AST_STRUCT_DECL() && (np.flags & ast::EF_LINEAR()) == 0) {
+        if (np.kind == ast::AST_STRUCT_DECL() && (np.flags & ast::EF_UNION()) != 0) {
+            let fcur_u: i32 = np.child_head;
+            while (fcur_u >= 0) {
+                let fp_u: pointer(ast::AstNode) = ast::ast_get(sc.pool, fcur_u);
+                if (fp_u != null && fp_u.kind == ast::AST_FIELD_DECL() && fp_u.tok_idx >= 0) {
+                    if (lin_node_is_linear(sc, fp_u) != 0) {
+                        lin_report(sc, fp_u.line, fp_u.col,
+                                   "union field '",
+                                   sm_tok_off(sc, fp_u.tok_idx), sm_tok_len(sc, fp_u.tok_idx),
+                                   "' cannot have linear type");
+                    }
+                }
+                fcur_u = fp_u.next;
+            }
+        } elseif (np.kind == ast::AST_STRUCT_DECL() && (np.flags & ast::EF_LINEAR()) == 0) {
             let fcur: i32 = np.child_head;
             while (fcur >= 0) {
                 let fp: pointer(ast::AstNode) = ast::ast_get(sc.pool, fcur);
@@ -1026,9 +1040,15 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
                                                                 sm_tok_off(sc, tfp.tok_idx),
                                                                 sm_tok_len(sc, tfp.tok_idx));
                             if (fidx >= 0) {
-                                dereference(dc.fmask + di) = dereference(dc.fmask + di) | di_bit64(fidx);
-                                if (dereference(dc.fmask + di) == di_all_mask64(fc)) {
+                                let sdp_u: pointer(ast::AstNode) = ast::ast_get(sc.pool, dereference(dc.sdecl + di));
+                                if (sdp_u != null && (sdp_u.flags & ast::EF_UNION()) != 0) {
+                                    dereference(dc.fmask + di) = di_all_mask64(fc);
                                     dereference(dc.init + di) = cast(byte, 1);
+                                } else {
+                                    dereference(dc.fmask + di) = dereference(dc.fmask + di) | di_bit64(fidx);
+                                    if (dereference(dc.fmask + di) == di_all_mask64(fc)) {
+                                        dereference(dc.init + di) = cast(byte, 1);
+                                    }
                                 }
                             }
                             return 0;
@@ -1351,7 +1371,7 @@ public unsafe function check_b1_decls(sc: pointer(SemaCtx), prog: i32): void {
     while (cur >= 0) {
         let np: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur);
         if (np == null) { break; }
-        if (np.kind == ast::AST_STRUCT_DECL()) {
+        if (np.kind == ast::AST_STRUCT_DECL() && (np.flags & ast::EF_UNION()) == 0) {
             let fcur: i32 = np.child_head;
             while (fcur >= 0) {
                 let fp: pointer(ast::AstNode) = ast::ast_get(sc.pool, fcur);

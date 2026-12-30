@@ -1,0 +1,9 @@
+type Slot(T) = union {
+    val: T;
+    raw: u64;
+};
+
+function main(): i32 {
+    let s: Slot(String);
+    return 0;
+}

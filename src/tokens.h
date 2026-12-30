@@ -64,6 +64,7 @@ typedef enum {
     TOK_ERRDEFER,
     TOK_LINEAR,
     TOK_STRUCT,
+    TOK_UNION, /* 非标签联合体（ADR-0068） */
     TOK_CLASS,
     TOK_ENUM,
     TOK_TYPE,  /* type 别名/参数化类型声明（ADR-0028） */

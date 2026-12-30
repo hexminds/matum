@@ -1739,6 +1739,7 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
     let layout_mode: i32 = sp.flags % 4;
     let is_mu: i32 = (sp.flags / 4) % 2;
     let is_cls: i32 = (sp.flags / 128) % 2;
+    let is_union: i32 = (sp.flags & ast::EF_UNION()) != 0;
     let align_code: i32 = (sp.flags / 256) % 8;
     let explicit_al: i32 = 0;
     if (align_code == 1) { explicit_al = 1; }
@@ -1770,12 +1771,52 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
             return;
         }
     }
+    if (is_union != 0 && nfields == 0) {
+        let eb: AsmBuf;
+        asm_buf_init(address(eb));
+        ab_str(address(eb), "union '");
+        ab_span(address(eb), cg.src, soff, slen);
+        ab_str(address(eb), "' must have at least one field");
+        diag::diag_error_raw(sp.line, sp.col, eb.data, eb.len);
+        asm_buf_free(address(eb));
+    }
     let fill_idx: i32 = 0;
     let cur: i32 = sp.child_head;
     while (cur >= 0) {
         let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
         if (fp.kind == ast::AST_FIELD_DECL()) {
-            if (fp.ptr_depth == 0 && fp.type_tok >= 0 &&
+            if (is_union != 0 && fp.tok_idx >= 0) {
+                let fn_off: i32 = tok_off(cg, fp.tok_idx);
+                let fn_len: i32 = tok_len(cg, fp.tok_idx);
+                let bad_kind: i32 = 0;
+                if (fp.ptr_depth == 0 && fp.type_tok >= 0 &&
+                    tokens::buf_eq_lit(cg.src, tok_off(cg, fp.type_tok), tok_len(cg, fp.type_tok), "never") != 0) {
+                    bad_kind = 1;
+                } elseif (fp.ptr_depth == 0 && node_is_string_type(cg, fp) != 0) {
+                    bad_kind = 2;
+                } elseif (tflags_is_ref(fp.flags) != 0 || tflags_is_mref(fp.flags) != 0) {
+                    bad_kind = 3;
+                } elseif (fp.ptr_depth == 0 && fp.type_tok >= 0) {
+                    let ft_off: i32 = tok_off(cg, fp.type_tok);
+                    let ft_len: i32 = tok_len(cg, fp.type_tok);
+                    if (tokens::buf_eq_lit(cg.src, ft_off, ft_len, "Slice") != 0 ||
+                        tokens::buf_eq_lit(cg.src, ft_off, ft_len, "Str") != 0) {
+                        bad_kind = 3;
+                    }
+                }
+                if (bad_kind != 0) {
+                    let eb: AsmBuf;
+                    asm_buf_init(address(eb));
+                    ab_str(address(eb), "union field '");
+                    ab_span(address(eb), cg.src, fn_off, fn_len);
+                    if (bad_kind == 1) { ab_str(address(eb), "' cannot have type 'never'"); }
+                    elseif (bad_kind == 2) { ab_str(address(eb), "' cannot have type 'String'"); }
+                    elseif (bad_kind == 3) { ab_str(address(eb), "' cannot have reference type"); }
+                    else { ab_str(address(eb), "' cannot have linear type"); }
+                    diag::diag_error_raw(fp.line, fp.col, eb.data, eb.len);
+                    asm_buf_free(address(eb));
+                }
+            } elseif (fp.ptr_depth == 0 && fp.type_tok >= 0 &&
                 tokens::buf_eq_lit(cg.src, tok_off(cg, fp.type_tok), tok_len(cg, fp.type_tok), "never") != 0) {
                 diag::diag_error(fp.line, fp.col, "struct field cannot have type 'never'");
             }
@@ -1843,14 +1884,21 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
         max_align = dereference(sr.st_aligns + base_idx);
     }
     let k: i32 = 0;
+    let u_max_sz: i32 = 0;
     while (k < nfields && ok != 0) {
         let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, dereference(fidxs + k));
         let fsz: i32 = node_type_size(cg, fp);
         let align: i32 = dereference(faligns + k);
         if (layout_mode == 3) { align = 1; }
         if (align > max_align) { max_align = align; }
-        let rem: i32 = offset % align;
-        if (rem != 0) { offset = offset + (align - rem); }
+        let fboff: i32 = 0;
+        if (is_union != 0) {
+            if (fsz > u_max_sz) { u_max_sz = fsz; }
+        } else {
+            let rem: i32 = offset % align;
+            if (rem != 0) { offset = offset + (align - rem); }
+            fboff = offset;
+        }
 
         let fi: i32 = sr.fld_count;
         let foff: i32 = tok_off(cg, fp.tok_idx);
@@ -1861,7 +1909,7 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
         } else {
             dereference(sr.fld_offs + fi) = f_name_off;
             dereference(sr.fld_lens + fi) = flen;
-            dereference(sr.fld_byte_offs + fi) = offset;
+            dereference(sr.fld_byte_offs + fi) = fboff;
             dereference(sr.fld_sizes + fi) = fsz;
             dereference(sr.fld_elem_sizes + fi) = node_elem_size(cg, fp);
             dereference(sr.fld_ptr_depth + fi) = fp.ptr_depth;
@@ -1870,10 +1918,11 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
             dereference(sr.fld_type + fi) = node_type_tag(cg, fp);
             sr.fld_count = fi + 1;
             fcount = fcount + 1;
-            offset = offset + fsz;
+            if (is_union == 0) { offset = offset + fsz; }
         }
         k = k + 1;
     }
+    if (is_union != 0) { offset = u_max_sz; }
     if (fidxs != null) { free(cast(pointer(byte), fidxs)); }
     if (faligns != null) { free(cast(pointer(byte), faligns)); }
     if (ok == 0) { sr.fld_count = fld_start; return; }
@@ -1883,7 +1932,7 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
         let rem_a: i32 = offset % total_align;
         if (rem_a != 0) { offset = offset + (total_align - rem_a); }
     }
-    if (layout_mode != 3 && is_tuple_st == 0) {
+    if (is_union == 0 && layout_mode != 3 && is_tuple_st == 0) {
         if (offset < 8) { offset = 8; }
     } else {
         if (offset < 1) { offset = 1; }
@@ -1892,7 +1941,7 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
     dereference(sr.st_sizes + si) = offset;
     dereference(sr.st_aligns + si) = total_align;
     dereference(sr.st_must_use + si) = is_mu;
-    dereference(sr.st_is_class + si) = is_cls;
+    dereference(sr.st_is_class + si) = is_cls + is_union * 2;
     dereference(sr.st_base_idx + si) = base_idx;
     dereference(sr.st_mod + si) = cg.cur_mod_idx;
     sr.st_count = si + 1;
@@ -8416,6 +8465,18 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
     }
 
     if (np.kind == ast::AST_INDEX() || np.kind == ast::AST_FIELD()) {
+        if (np.kind == ast::AST_FIELD() && cg.unsafe_depth < 1) {
+            let usi: i32 = expr_struct_idx(cg, np.a);
+            if (usi >= 0 && ((dereference(cg.sr.st_is_class + usi) / 2) % 2) != 0 && np.tok_idx >= 0) {
+                let eb: AsmBuf;
+                asm_buf_init(address(eb));
+                ab_str(address(eb), "reading union field '");
+                ab_span(address(eb), cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
+                ab_str(address(eb), "' requires an unsafe block or function");
+                diag::diag_error_raw(np.line, np.col, eb.data, eb.len);
+                asm_buf_free(address(eb));
+            }
+        }
         if (np.kind == ast::AST_INDEX()) {
             let idx_base: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
             if (idx_base != null && idx_base.kind == ast::AST_IDENT()) {

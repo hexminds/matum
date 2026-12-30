@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.78
+version: 0.79
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -117,6 +117,7 @@ source_of_truth: true
 | [ADR-0065](./adr/0065-zero-heap-str-and-rune.md) | 零堆不可变 `str` 切片与独立 Unicode 标量 `rune`（NP-10 / T3b，Accepted，2026-12-30，L3；按 S1 → S2 实施） |
 | [ADR-0066](./adr/0066-unit-and-tuple-types.md) | 单元类型 `()` 与元组 `(A, B)`（NP-14，Accepted，2026-12-30，L3；Q1=A, Q2=A, Q3=B，按 S1 → S2 实施） |
 | [ADR-0067](./adr/0067-never-type.md) | 永不返回类型 `never`（NP-14，Accepted，2026-12-31，L3；定名 `never`，Q1=B, Q2=A, Q3=A；实施见 `TC-0285`） |
+| [ADR-0068](./adr/0068-untagged-union-type.md) | 原生非标签 `union` 类型（NP-14，Accepted，2026-12-31，L3；Q1=A, Q2=B, Q3=B；实施见 `TC-0286`） |
 
 ### 3.2 计划与状态
 

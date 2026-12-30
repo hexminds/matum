@@ -111,6 +111,8 @@ const char *tok_type_name(TokenType type) {
         return "LINEAR";
     case TOK_STRUCT:
         return "STRUCT";
+    case TOK_UNION:
+        return "UNION";
     case TOK_CLASS:
         return "CLASS";
     case TOK_ENUM:

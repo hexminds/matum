@@ -4705,6 +4705,7 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
         return dst;
     }
     const char *obj_struct = expr_struct_name_cx(cx, node->field_object);
+    StructDef *obj_def = obj_struct ? struct_registry_lookup(obj_struct) : NULL;
     int off = obj_struct ? struct_registry_field_offset(obj_struct, node->field_name) : -1;
     if (off < 0) {
         if (obj_struct && strncmp(obj_struct, "__tuple_", 8) == 0)
@@ -4712,6 +4713,12 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
         else
             irgen_error_at(node, "unknown field in field access");
         return ir_imm(0, TYPE_I32);
+    }
+    if (obj_def && obj_def->is_union && cx->unsafe_depth < 1) {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "reading union field '%s' requires an unsafe block or function",
+                 node->field_name ? node->field_name : "");
+        irgen_error_at(node, msg);
     }
     VarType ft = struct_registry_field_type(obj_struct, node->field_name);
     IrOperand base = lower_struct_base(cx, node->field_object);
@@ -7246,6 +7253,8 @@ static void check_linear_decls(const ASTNode *program) {
         if (!stmt)
             continue;
         if (stmt->type == AST_STRUCT_DECL) {
+            if (stmt->is_union)
+                continue;
             if (!stmt->is_linear) {
                 for (int f = 0; f < stmt->field_count; f++) {
                     if (ir_type_is_linear(stmt->field_types[f])) {
@@ -7745,9 +7754,16 @@ static int di_check_stmt(DiCtx *d, const ASTNode *n) {
                 if (v && v->is_agg && v->field_count > 0) {
                     int fidx = di_field_index(v, top_fname);
                     if (fidx >= 0) {
-                        v->field_mask |= (1ULL << fidx);
-                        if (v->field_mask == di_all_fields_mask(v->field_count))
+                        StructDef *sd =
+                            v->struct_name ? struct_registry_lookup(v->struct_name) : NULL;
+                        if (sd && sd->is_union) {
+                            v->field_mask = di_all_fields_mask(v->field_count);
                             v->init = DI_INIT;
+                        } else {
+                            v->field_mask |= (1ULL << fidx);
+                            if (v->field_mask == di_all_fields_mask(v->field_count))
+                                v->init = DI_INIT;
+                        }
                     }
                     return 0;
                 }
@@ -7977,6 +7993,81 @@ static int ir_type_is_non_escaping(VarType t) {
     return ir_type_is_ref_any(t) || ir_type_is_view(t);
 }
 
+static int ir_type_contains_string(VarType t) {
+    t = type_strip_const(t);
+    if (t == TYPE_STRING)
+        return 1;
+    if (type_is_pointer(t) || type_is_ref(t) || type_is_mref(t) || type_is_pimmut(t) ||
+        type_is_fn(t))
+        return 0;
+    const char *sn = type_struct_name(t);
+    if (sn) {
+        const StructDef *sd = struct_registry_lookup(sn);
+        if (sd) {
+            for (int f = 0; f < sd->field_count; f++) {
+                if (ir_type_contains_string(sd->field_types[f]))
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static void check_union_def(const StructDef *sd, const ASTNode *site) {
+    if (!sd || !sd->is_union)
+        return;
+    for (int f = 0; f < sd->field_count; f++) {
+        VarType ft = sd->field_types[f];
+        const char *fn = sd->field_names[f] ? sd->field_names[f] : "";
+        char msg[256];
+        if (type_strip_const(ft) == TYPE_NEVER) {
+            snprintf(msg, sizeof(msg), "union field '%s' cannot have type 'never'", fn);
+            irgen_error_at(site, msg);
+        } else if (ir_type_is_linear(ft)) {
+            snprintf(msg, sizeof(msg), "union field '%s' cannot have linear type", fn);
+            irgen_error_at(site, msg);
+        } else if (ir_type_is_non_escaping(ft)) {
+            snprintf(msg, sizeof(msg), "union field '%s' cannot have reference type", fn);
+            irgen_error_at(site, msg);
+        } else if (ir_type_contains_string(ft)) {
+            snprintf(msg, sizeof(msg), "union field '%s' cannot have type 'String'", fn);
+            irgen_error_at(site, msg);
+        }
+    }
+}
+
+static void check_union_decls(const ASTNode *program) {
+    /* 先检查所有顶层声明（能带精准源码行号），再兜底扫描所有注册表中的 union（覆盖泛型实例） */
+    int checked_count = 0;
+    const char *checked_names[256];
+    if (program) {
+        for (int i = 0; i < program->stmt_count; i++) {
+            const ASTNode *stmt = program->stmts[i];
+            if (!stmt || stmt->type != AST_STRUCT_DECL || !stmt->is_union)
+                continue;
+            const StructDef *sd = struct_registry_lookup(stmt->struct_name);
+            check_union_def(sd, stmt);
+            if (sd && sd->name && checked_count < 256)
+                checked_names[checked_count++] = sd->name;
+        }
+    }
+    int total = struct_registry_count();
+    for (int i = 0; i < total; i++) {
+        const StructDef *sd = struct_registry_at(i);
+        if (!sd || !sd->is_union)
+            continue;
+        int seen = 0;
+        for (int k = 0; k < checked_count; k++) {
+            if (checked_names[k] && strcmp(checked_names[k], sd->name) == 0) {
+                seen = 1;
+                break;
+            }
+        }
+        if (!seen)
+            check_union_def(sd, program);
+    }
+}
+
 static void check_b1_decls(const ASTNode *program) {
     if (!program)
         return;
@@ -7985,6 +8076,8 @@ static void check_b1_decls(const ASTNode *program) {
         if (!stmt)
             continue;
         if (stmt->type == AST_STRUCT_DECL) {
+            if (stmt->is_union)
+                continue;
             for (int f = 0; f < stmt->field_count; f++) {
                 if (type_strip_const(stmt->field_types[f]) == TYPE_NEVER) {
                     irgen_error_at(stmt, "struct field cannot have type 'never'");
@@ -9692,6 +9785,7 @@ IrProgram *irgen_build(ASTNode *program, int user_stmt_start, const char *src_pa
     check_export_and_sections(program);
     check_linear_decls(program);
     check_b1_decls(program);
+    check_union_decls(program);
     collect_symbols(program);
     for (int i = 0; i < program->stmt_count; i++) {
         ASTNode *stmt = program->stmts[i];

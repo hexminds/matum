@@ -167,6 +167,7 @@ typedef struct ASTNode {
     int explicit_align;         /* AST_STRUCT_DECL: #[align(N)] 字节数 N，0 = 未指定（ADR-0049） */
     int is_must_use;            /* #[must_use] on function / extern / struct / class */
     int is_linear;              /* linear struct / enum / type（ADR-0059） */
+    int is_union;               /* 非标签 union 声明（ADR-0068） */
     int is_naked;               /* #[naked] on function */
     int is_interrupt;           /* #[interrupt] on function */
     int is_panic_handler;       /* #[panic_handler] on function（ADR-0051：全程序至多一个） */
@@ -442,11 +443,14 @@ typedef struct {
     int total_align;
     int is_must_use;
     int is_linear; /* linear struct/class（ADR-0059） */
+    int is_union;  /* 非标签 union（ADR-0068） */
 } StructDef;
 
 /* register/lookup struct definitions by name */
 void struct_registry_register(ASTNode *struct_decl, const char *path);
 StructDef *struct_registry_lookup(const char *name);
+int struct_registry_count(void);
+const StructDef *struct_registry_at(int index);
 int struct_registry_field_offset(const char *struct_name, const char *field_name);
 VarType struct_registry_field_type(const char *struct_name, const char *field_name);
 const char *struct_registry_field_struct_name(const char *struct_name, const char *field_name);

@@ -728,6 +728,8 @@ static Token *read_ident(Lexer *lex) {
         return token_new(TOK_LINEAR, buf, lex->line, start_col);
     if (strcmp(buf, "struct") == 0)
         return token_new(TOK_STRUCT, buf, lex->line, start_col);
+    if (strcmp(buf, "union") == 0)
+        return token_new(TOK_UNION, buf, lex->line, start_col);
     if (strcmp(buf, "class") == 0)
         return token_new(TOK_CLASS, buf, lex->line, start_col);
     if (strcmp(buf, "enum") == 0)

@@ -1,10 +1,10 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.119
+version: 0.120
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2026-12-31
 source_of_truth: true
 ---
 
@@ -58,6 +58,7 @@ source_of_truth: true
 | FR-35 | 外部数据符号 `extern let [immut] name: Type;` 与 `#[linker_symbol]`（无初值、不改名、按需发射、`unsafe` 访问边界、只读/纯地址静态检查、8086-rom 拒绝；S1+S4 同卡、S2 双前端同步） | `06-low-level-design.md` §2/§3/§4/§6/§12、`design/keywords.md` §3 | ADR-0047（Accepted，2026-12-25）、ADR-0033 | `src/ast.h`、`src/ast.c`、`src/parser.c`、`src/module.c`、`src/ir/ir.h`、`src/ir/irgen.c`、`src/backend/x64_ir.c`、`src/backend/backend_masm.c`、`src/backend/backend_8086.c`、`compiler/src/ast.mtm`、`compiler/src/parser.mtm`、`compiler/src/codegen_x64.mtm`、`compiler/src/backend_8086.mtm` | `tests/extern_let/`（C11 与 L2 同套件）：`scalar_rw_widths`/`address_and_linker_sym`/`array_and_struct_ref`/`unreferenced_no_extern`/`export_public_prefix` 正例与 `err_extern_let_local`/`err_extern_let_init`/`err_extern_let_no_type`/`err_extern_let_read_not_unsafe`/`err_extern_let_write_not_unsafe`/`err_extern_let_addr_not_unsafe`/`err_extern_let_type_conflict`/`err_extern_let_vs_let`/`err_extern_let_8086` 负例，S2 增补 `s2_immut_and_linker_symbol` 正例与 `err_extern_let_immut_*`/`err_extern_let_linker_*` 负例 | TC-0162（S1+S4 同卡，已交付）、TC-0168（S2 双前端，已交付）；S3 与 UEFI 后续切片 | 已交付 |
 | FR-36 | `#[packed]`、`#[align(N)]`（N ∈ {1,2,4,8,16}）、裸 struct 默认布局统一与 x86-64 变量真实地址对齐 | `06-low-level-design.md` §4/§6/§12、`05-high-level-design.md` §3、`design/keywords.md` §3 | ADR-0049（Accepted，2026-12-25） | `src/ast.{h,c}`、`src/parser.c`、`src/ir/irgen.c`（struct 数组元素地址 `ELEM_ADDR` 步长）、`src/backend/{backend.h,backend_masm.c,backend_gas.c,x64_ir.c}`、`compiler/src/{parser,codegen_x64}.mtm` | `tests/layout/`：`packed_align`（`#[packed]` 等价、`#[align(1/2/4/8/16)]`、`packed+align(16)` 双向叠加、`public struct` 可见性目标、嵌套 `Inner16`、裸 `Hdr` 默认布局、局部/非 main 函数/全局/struct 数组元素/嵌套字段运行时 `% align_of` 断言）与 `err_align_bad_n`/`err_align_zero`/`err_align_large`/`err_align_nonint`/`err_align_on_func`/`err_align_on_enum`/`err_packed_on_func` `compile_error` 负例（C11 与 L2 双前端） | TC-0161 已交付；N>16 高对齐留后续 ADR | 已覆盖（C11 与 L2 双前端 `layout` 套件全绿；8086-rom 存储对齐与 N>16 不在 v1 承诺内） |
 | FR-37 | 条件编译属性 `#[cfg]`（顶层声明与导入静态剔除，v1 已实现） | `06-low-level-design.md` §1.3/§6、`05-high-level-design.md` §3 | ADR-0056（Accepted，2026-12-29 用户批准） | `src/platform/{platform.h,windows/platform_win.c,linux/platform_linux.c,macos/platform_macos.c}`、`src/parser.{h,c}`、`src/main.c`、`compiler/src/{parser,main}.mtm` | `tests/cfg/`（45 用例，C11 与 L2 同一套断言：`cfg_predicates` 真值表、`cfg_same_name` 同名 struct/函数二选一、`cfg_import_skip` 未激活 `import` 不加载、`cfg_skip_safety` 跳过器哨兵、`cfg_freestanding`/`cfg_rom8086` 目标矩阵、`noncfg_unchanged` 与 `noncfg_baseline_{hw,multi}` 汇编 SHA-256 基线探针、ADR §5 全部诊断 `compile_error` 负例） | `TC-0214`（Done，`T-23` / `NP-14` 条件编译子项） | 已覆盖（C11 与 L2 双前端 `cfg` 45/45，固定点 Stage2==Stage3 一致） |
+| FR-37b | 原生非标签 `union` 类型（Q1=A, Q2=B, Q3=B，双前端） | `06-low-level-design.md` §4 | ADR-0068（Accepted，2026-12-31 用户批准） | `src/{tokens.h,tokens.c,lexer.c,ast.h,ast.c,parser.c,ir/irgen.c}`、`compiler/src/{tokens,ast,parser,sema_mem,codegen_x64}.mtm` | `tests/union/`（基本读写与零偏移布局、`#[packed]`/`#[align(16)]`、泛型 `type PoolSlot(T) = union { ... }`、安全读/空 `union`/`String`/`linear`/`never`/`ref`/泛型 `String` 负例，双前端同步） | `TC-0286`（`NP-14` 原生非标签 `union`） | 已交付（双前端 `union` 10/10，固定点一致） |
 
 ## 2. 非功能需求
 

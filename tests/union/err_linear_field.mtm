@@ -1,0 +1,12 @@
+linear struct Handle {
+    fd: i32;
+}
+
+union BadLin {
+    h: Handle;
+    raw: i32;
+}
+
+function main(): i32 {
+    return 0;
+}

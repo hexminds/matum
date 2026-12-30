@@ -1,0 +1,11 @@
+union RawBits {
+    a: u32;
+    b: f32;
+}
+
+function main(): i32 {
+    let u: RawBits;
+    u.a = 1;
+    let x: u32 = u.a;
+    return cast(i32, x);
+}

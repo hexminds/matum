@@ -1,0 +1,8 @@
+union BadNever {
+    x: i32;
+    n: never;
+}
+
+function main(): i32 {
+    return 0;
+}

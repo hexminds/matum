@@ -1,0 +1,8 @@
+union BadRef {
+    r: ref(i32);
+    raw: usize;
+}
+
+function main(): i32 {
+    return 0;
+}

@@ -1,0 +1,24 @@
+union IntOrFloat {
+    i: u32;
+    f: f32;
+}
+
+function main(): i32 {
+    let u: IntOrFloat;
+    u.i = 42;
+    let v: u32 = 0;
+    unsafe {
+        v = u.i;
+    }
+    print("sz=");
+    println(size_of(IntOrFloat));
+    print("al=");
+    println(align_of(IntOrFloat));
+    print("off_i=");
+    println(offset_of(IntOrFloat, i));
+    print("off_f=");
+    println(offset_of(IntOrFloat, f));
+    print("val=");
+    println(v);
+    return 0;
+}

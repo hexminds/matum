@@ -1,0 +1,40 @@
+union Reg64 {
+    raw: u64;
+    lo: u32;
+    b: u8;
+}
+
+#[packed]
+union PackedU {
+    a: u32;
+    b: u16;
+}
+
+#[align(16)]
+union AlignedU {
+    a: u32;
+    b: u64;
+}
+
+function read_lo(r: Reg64): u32 {
+    unsafe {
+        return r.lo;
+    }
+}
+
+function main(): i32 {
+    let r: Reg64;
+    r.raw = 7;
+    print("reg=");
+    println(size_of(Reg64));
+    println(align_of(Reg64));
+    print("pack=");
+    println(size_of(PackedU));
+    println(align_of(PackedU));
+    print("al16=");
+    println(size_of(AlignedU));
+    println(align_of(AlignedU));
+    print("lo=");
+    println(read_lo(r));
+    return 0;
+}

@@ -122,6 +122,12 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
     def->total_size = struct_decl->struct_size;
     def->is_must_use = struct_decl->is_must_use;
     def->is_linear = struct_decl->is_linear;
+    def->is_union = struct_decl->is_union;
+
+    if (def->is_union && own_count == 0) {
+        diag_error(path, struct_decl->line, 0, "union '%s' must have at least one field",
+                   struct_decl->struct_name ? struct_decl->struct_name : "");
+    }
 
     for (int i = 0; i < base_count; i++) {
         def->field_names[i] = strdup(base->field_names[i]);
@@ -160,27 +166,54 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
     }
 
     int max_align = 1;
-    for (int i = 0; i < def->field_count; i++) {
-        int sz = struct_field_type_size(def->field_types[i]);
-        int align;
-        if (layout == LAYOUT_PACKED) {
-            align = 1;
-        } else {
-            if (type_is_struct(def->field_types[i]) && type_struct_name(def->field_types[i])) {
-                const char *fsn = type_struct_name(def->field_types[i]);
-                StructDef *sub = struct_registry_lookup(fsn);
-                align = (sub && sub->total_align > 0) ? sub->total_align : (sz > 8 ? 8 : sz);
-            } else {
-                align = sz > 8 ? 8 : sz;
-            }
-            if (align < 1)
+    if (def->is_union) {
+        int max_sz = 0;
+        for (int i = 0; i < def->field_count; i++) {
+            int sz = struct_field_type_size(def->field_types[i]);
+            int align;
+            if (layout == LAYOUT_PACKED) {
                 align = 1;
+            } else {
+                if (type_is_struct(def->field_types[i]) && type_struct_name(def->field_types[i])) {
+                    const char *fsn = type_struct_name(def->field_types[i]);
+                    StructDef *sub = struct_registry_lookup(fsn);
+                    align = (sub && sub->total_align > 0) ? sub->total_align : (sz > 8 ? 8 : sz);
+                } else {
+                    align = sz > 8 ? 8 : sz;
+                }
+                if (align < 1)
+                    align = 1;
+            }
+            if (align > max_align)
+                max_align = align;
+            if (sz > max_sz)
+                max_sz = sz;
+            def->field_offsets[i] = 0;
         }
-        if (align > max_align)
-            max_align = align;
-        offset = (offset + align - 1) & ~(align - 1);
-        def->field_offsets[i] = offset;
-        offset += sz;
+        offset = max_sz;
+    } else {
+        for (int i = 0; i < def->field_count; i++) {
+            int sz = struct_field_type_size(def->field_types[i]);
+            int align;
+            if (layout == LAYOUT_PACKED) {
+                align = 1;
+            } else {
+                if (type_is_struct(def->field_types[i]) && type_struct_name(def->field_types[i])) {
+                    const char *fsn = type_struct_name(def->field_types[i]);
+                    StructDef *sub = struct_registry_lookup(fsn);
+                    align = (sub && sub->total_align > 0) ? sub->total_align : (sz > 8 ? 8 : sz);
+                } else {
+                    align = sz > 8 ? 8 : sz;
+                }
+                if (align < 1)
+                    align = 1;
+            }
+            if (align > max_align)
+                max_align = align;
+            offset = (offset + align - 1) & ~(align - 1);
+            def->field_offsets[i] = offset;
+            offset += sz;
+        }
     }
     int total_align = (layout == LAYOUT_PACKED) ? 1 : max_align;
     if (struct_decl->explicit_align > total_align)
@@ -189,11 +222,19 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
         total_align = 1;
     def->total_align = total_align;
     def->total_size = (offset + total_align - 1) & ~(total_align - 1);
-    if (layout == LAYOUT_DEFAULT && def->total_size < 8)
+    if (!def->is_union && layout == LAYOUT_DEFAULT && def->total_size < 8)
         def->total_size = 8;
     else if (def->total_size < 1)
         def->total_size = 1;
     struct_decl->struct_size = def->total_size;
+}
+
+int struct_registry_count(void) { return g_struct_count; }
+
+const StructDef *struct_registry_at(int index) {
+    if (index < 0 || index >= g_struct_count)
+        return NULL;
+    return &g_struct_defs[index];
 }
 
 /* ADR-0048：名义类型名可能未带模块前缀（如 "Str"），而注册表保存规范名
@@ -2078,6 +2119,10 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
         n->base_name = node->base_name ? strdup(node->base_name) : NULL;
         n->is_class = node->is_class;
         n->is_linear = node->is_linear;
+        n->is_union = node->is_union;
+        n->is_must_use = node->is_must_use;
+        n->struct_layout = node->struct_layout;
+        n->explicit_align = node->explicit_align;
         n->field_count = node->field_count;
         n->struct_size = node->struct_size;
         n->field_names =

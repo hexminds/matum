@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.78
+version: 0.79
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -158,6 +158,7 @@ Linux 分类器遵循当前语言类型布局：每个八字节按字段递归�
 | `rune`（ADR-0065 / TC-0278、TC-0279） | 4 | 4 | 独立无符号 Unicode 标量值（`TYPE_RUNE = 23` / `TY_RUNE() = 21`）；与 `i8`/`u8`/`i32`/`u32`/`char` 禁隐式互转与算术混用，允许比较与显式 `cast`。S2 支持单引号字面量（如 `'a'`、`'\n'`、`'\u{4E2D}'`、`'中'`），词法期严格校验 RFC 3629 与标量域 `U+0000..=U+D7FF` / `U+E000..=U+10FFFF`，非法统一报错 `invalid unicode scalar value in rune literal`；`8086-rom` 显式拒绝 |
 | 数组 `T[N]` | `N × size(T)` | 按元素对齐 | 下标从 0 起，无运行期边界检查 |
 | `struct` | 字段顺序累加 | 按最大字段对齐 | 值类型，无方法、无继承 |
+| `union`（ADR-0068 / TC-0286） | `align_up(max(字段大小), total_align)` | `max(字段对齐)`（或 `#[packed]` 下 1，叠加 `#[align(N)]`） | 原生非标签联合体，所有字段偏移恒为 `0`，支持泛型 `type Name(T) = union { ... };`。禁止空 `union`、继承、`never`/`String`/`linear`/非逃逸引用视图（`ref`/`mut ref`/`Slice`/`Str`）字段；Q1=A：写字段与整体拷贝安全（写任意字段即置 `DI_INIT`），仅读取字段须在 `unsafe` 块或 `unsafe function` 内 |
 | `class` | 同 struct + 单继承前缀布局 | 同上 | 值类型语义；`new` 返回 `pointer(Class)` |
 | `enum`（tagless，FR-12） | 4 | 4 | 有符号整数，`to_number` 转 `int` |
 | `enum`（带负载，ADR-0037 / TC-0126） | `align_up(4, P_align) + union_size`，按总对齐向上取整 | `max(4, P_align)` | 判别位 `i32` 置于偏移 0；负载区从 `align_up(4, P_align)` 起，为各变体负载类型的 union（`P_align = max(各负载对齐)`，`union_size = max(各变体按自身对齐顺序累加的大小)`）；无负载变体负载区为 0，退化为 tagless；`to_number` 只读判别位 `i32`；构造 `Enum::Variant(args)` 发射「判别位 `IR_STORE` + 按布局偏移逐个 `IR_STORE_IND`」（L2 为直接寄存器/栈槽写入），先零化整个槽位；编译期确定，无堆、无 RTTI |

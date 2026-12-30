@@ -77,6 +77,8 @@ public unsafe function EF_IMMUT(): i32 { return 65536; }
 public unsafe function EF_LINKER_SYM(): i32 { return 131072; }
 /* ADR-0059: linear struct/enum/type 标志位 */
 public unsafe function EF_LINEAR(): i32 { return 262144; }
+/* ADR-0068: 非标签 union 标志位 */
+public unsafe function EF_UNION(): i32 { return 524288; }
 
 /* ADR-0053 S2/S3: 显式调用约定标签（extern "<abi>"），与 C11 CallAbi 同序。 */
 public unsafe function CALL_ABI_DEFAULT(): i32 { return 0; }

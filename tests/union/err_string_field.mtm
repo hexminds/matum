@@ -1,0 +1,8 @@
+union BadStr {
+    n: i32;
+    s: String;
+}
+
+function main(): i32 {
+    return 0;
+}

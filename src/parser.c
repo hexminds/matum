@@ -438,7 +438,8 @@ static int cfg_first_item_tok_idx(Parser *p, int idx) {
 static int cfg_classify_item_start(Parser *p, int idx) {
     int k = cfg_first_item_tok_idx(p, idx);
     TokenType t = cfg_tok_at(p, k)->type;
-    if (t == TOK_FUNCTION || t == TOK_STRUCT || t == TOK_CLASS || t == TOK_ENUM || t == TOK_TRAIT)
+    if (t == TOK_FUNCTION || t == TOK_STRUCT || t == TOK_UNION || t == TOK_CLASS || t == TOK_ENUM ||
+        t == TOK_TRAIT)
         return 1;
     if (t == TOK_TYPE || t == TOK_LET || t == TOK_IMPORT)
         return 2;
@@ -652,12 +653,13 @@ static Token *expect(Parser *p, TokenType type, const char *msg) {
 }
 
 static int is_struct_keyword(Parser *p) {
-    return current(p)->type == TOK_STRUCT || current(p)->type == TOK_CLASS;
+    return current(p)->type == TOK_STRUCT || current(p)->type == TOK_UNION ||
+           current(p)->type == TOK_CLASS;
 }
 
 static int is_struct_or_enum_keyword(Parser *p) {
-    return current(p)->type == TOK_STRUCT || current(p)->type == TOK_CLASS ||
-           current(p)->type == TOK_ENUM;
+    return current(p)->type == TOK_STRUCT || current(p)->type == TOK_UNION ||
+           current(p)->type == TOK_CLASS || current(p)->type == TOK_ENUM;
 }
 
 /* ---- 前向声明 ---- */
@@ -677,12 +679,14 @@ static void parse_type_arg_list(Parser *p, TypeArg **args_out, int *count_out);
 static void free_type_args(TypeArg **args, int count);
 
 static ASTNode *parse_struct_decl(Parser *p) {
-    Token *keyword = advance(p); /* 吞掉 struct/class */
+    Token *keyword = advance(p); /* 吞掉 struct/union/class */
     int is_class = (keyword->type == TOK_CLASS);
-    Token *name = expect(p, TOK_IDENT, "struct name");
+    int is_union = (keyword->type == TOK_UNION);
+    Token *name = expect(p, TOK_IDENT, is_union ? "union name" : "struct name");
 
     ASTNode *decl = ast_new_struct_decl(name->literal);
     decl->is_class = is_class;
+    decl->is_union = is_union;
     decl->line = keyword->line;
 
     /* 单继承: class Derived : Base { ... } */
@@ -929,17 +933,19 @@ static ASTNode *parse_type_decl(Parser *p) {
     }
     expect(p, TOK_ASSIGN, "=");
 
-    if (current(p)->type == TOK_STRUCT) {
-        Token *skw = advance(p); /* 吞掉 struct */
+    if (current(p)->type == TOK_STRUCT || current(p)->type == TOK_UNION) {
+        Token *skw = advance(p); /* 吞掉 struct / union */
+        int is_union = (skw->type == TOK_UNION);
         Token *sname = NULL;
         if (current(p)->type == TOK_IDENT)
             sname = advance(p);
         ASTNode *body = ast_new_struct_decl(sname ? sname->literal : name->literal);
+        body->is_union = is_union;
         body->line = skw->line;
         parse_struct_body(p, body, name->literal);
         decl->type_body = body;
         if (decl->type_param_count == 0) {
-            /* 无参 type Alias = struct { ... }; 直接注册为结构体类型并指向该结构（BUG-107） */
+            /* 无参 type Alias = struct/union { ... }; 直接注册为类型并指向该结构（BUG-107） */
             struct_registry_register(body, p->path);
             decl->alias_target_type = type_make_struct(body->struct_name);
         }
@@ -3377,10 +3383,11 @@ ASTNode *parser_parse_program(Parser *p) {
         }
 
         if (has_pending_layout && t != TOK_HASH) {
-            int ok_target = (t == TOK_STRUCT || t == TOK_CLASS);
+            int ok_target = (t == TOK_STRUCT || t == TOK_UNION || t == TOK_CLASS);
             if (!ok_target && (t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
                 p->pos + 1 < p->count &&
                 (p->tokens[p->pos + 1]->type == TOK_STRUCT ||
+                 p->tokens[p->pos + 1]->type == TOK_UNION ||
                  p->tokens[p->pos + 1]->type == TOK_CLASS)) {
                 ok_target = 1;
             }
@@ -3393,10 +3400,11 @@ ASTNode *parser_parse_program(Parser *p) {
             }
         }
         if (has_pending_align && t != TOK_HASH) {
-            int ok_target = (t == TOK_STRUCT || t == TOK_CLASS);
+            int ok_target = (t == TOK_STRUCT || t == TOK_UNION || t == TOK_CLASS);
             if (!ok_target && (t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
                 p->pos + 1 < p->count &&
                 (p->tokens[p->pos + 1]->type == TOK_STRUCT ||
+                 p->tokens[p->pos + 1]->type == TOK_UNION ||
                  p->tokens[p->pos + 1]->type == TOK_CLASS)) {
                 ok_target = 1;
             }
@@ -3409,14 +3417,14 @@ ASTNode *parser_parse_program(Parser *p) {
             }
         }
         if (has_pending_must_use && t != TOK_HASH) {
-            int ok_target =
-                (t == TOK_FUNCTION || t == TOK_EXTERN || t == TOK_STRUCT || t == TOK_CLASS);
+            int ok_target = (t == TOK_FUNCTION || t == TOK_EXTERN || t == TOK_STRUCT ||
+                             t == TOK_UNION || t == TOK_CLASS);
             if (!ok_target &&
                 (t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE) &&
                 p->pos + 1 < p->count) {
                 TokenType nt = p->tokens[p->pos + 1]->type;
-                ok_target =
-                    (nt == TOK_FUNCTION || nt == TOK_EXTERN || nt == TOK_STRUCT || nt == TOK_CLASS);
+                ok_target = (nt == TOK_FUNCTION || nt == TOK_EXTERN || nt == TOK_STRUCT ||
+                             nt == TOK_UNION || nt == TOK_CLASS);
             }
             if (!ok_target) {
                 diag_error(p->path, pending_must_use_line, 0,
