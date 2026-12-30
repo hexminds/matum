@@ -1,29 +1,29 @@
-// 原子操作与内存屏障：seq_cst 最小集单线程语义
+// 原子操作与内存屏障：显式 Ordering::SeqCst 单线程语义（ADR-0063 M4c-1）
 let g_val: i32 = 10;
 
 unsafe function main(): int {
     let p: pointer(i32) = address(g_val);
-    print(atomic_load(p));
-    atomic_store(p, cast(i32, 20));
-    print(atomic_load(p));
+    print(atomic_load(p, Ordering::SeqCst));
+    atomic_store(p, cast(i32, 20), Ordering::SeqCst);
+    print(atomic_load(p, Ordering::SeqCst));
 
-    let old1: i32 = atomic_fetch_add(p, cast(i32, 5));
+    let old1: i32 = atomic_fetch_add(p, cast(i32, 5), Ordering::SeqCst);
     print(old1);
-    print(atomic_load(p));
+    print(atomic_load(p, Ordering::SeqCst));
 
-    let old2: i32 = atomic_exchange(p, cast(i32, 77));
+    let old2: i32 = atomic_exchange(p, cast(i32, 77), Ordering::SeqCst);
     print(old2);
-    print(atomic_load(p));
+    print(atomic_load(p, Ordering::SeqCst));
 
-    let c1: bool = atomic_compare_exchange(p, cast(i32, 77), cast(i32, 100));
+    let c1: bool = atomic_compare_exchange(p, cast(i32, 77), cast(i32, 100), Ordering::SeqCst, Ordering::SeqCst);
     print(c1);
-    print(atomic_load(p));
+    print(atomic_load(p, Ordering::SeqCst));
 
-    let c2: bool = atomic_compare_exchange(p, cast(i32, 5), cast(i32, 200));
+    let c2: bool = atomic_compare_exchange(p, cast(i32, 5), cast(i32, 200), Ordering::SeqCst, Ordering::SeqCst);
     print(c2);
-    print(atomic_load(p));
+    print(atomic_load(p, Ordering::SeqCst));
 
-    memory_barrier();
-    print(atomic_load(p));
+    memory_barrier(Ordering::SeqCst);
+    print(atomic_load(p, Ordering::SeqCst));
     return 0;
 }

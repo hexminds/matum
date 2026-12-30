@@ -80,6 +80,8 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
          "10\n20\n20\n25\n25\n77\n1\n100\n0\n100\n100"),
         ("atomic_width", "tests/os_primitives/atomic_width.mtm",
          "68\n287454123\n171\n171\n172\n287489775\n48879\n-10\n-7\n-5000000000\n9000000000"),
+        ("atomic_orderings", "tests/os_primitives/atomic_orderings.mtm",
+         "10\n20\n20\n25\n25\n42\n1\n0\n99"),
     ]
     for cname, rel, expect in run_cases:
         src = os.path.join(root, rel)
@@ -147,14 +149,14 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         f.write(
             "let g_a: u32 = 0;\n"
             "unsafe function probe(p: pointer(u32), v: u32): u32 {\n"
-            "    atomic_store(p, v);\n"
-            "    let x: u32 = atomic_load(p);\n"
-            "    x = atomic_fetch_add(p, cast(u32, 1));\n"
-            "    x = atomic_exchange(p, v);\n"
-            "    let ok: bool = atomic_compare_exchange(p, v, cast(u32, 7));\n"
+            "    atomic_store(p, v, Ordering::SeqCst);\n"
+            "    let x: u32 = atomic_load(p, Ordering::SeqCst);\n"
+            "    x = atomic_fetch_add(p, cast(u32, 1), Ordering::SeqCst);\n"
+            "    x = atomic_exchange(p, v, Ordering::SeqCst);\n"
+            "    let ok: bool = atomic_compare_exchange(p, v, cast(u32, 7), Ordering::SeqCst, Ordering::SeqCst);\n"
             "    let q: pointer(u8) = cast(pointer(u8), p);\n"
-            "    let b: u8 = atomic_load(q);\n"
-            "    memory_barrier();\n"
+            "    let b: u8 = atomic_load(q, Ordering::SeqCst);\n"
+            "    memory_barrier(Ordering::SeqCst);\n"
             "    return x + cast(u32, ok) + cast(u32, b);\n"
             "}\n"
         )
@@ -190,6 +192,42 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
            f"exit={rc}, has_body={body != ''}, missing={miss}, has_call={'call ' in body}",
            ok, dur, atomic_src, " ".join(cmd), out)
 
+    # 5b: TSO weak ordering probe (store Release -> mov without lock xchg; fence Acquire -> no mfence)
+    tso_src = os.path.join(tmp, "atomic_tso_probe.mtm")
+    with open(tso_src, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "unsafe function tso_probe(p: pointer(u32), v: u32): u32 {\n"
+            "    atomic_store(p, v, Ordering::Release);\n"
+            "    memory_barrier(Ordering::Acquire);\n"
+            "    let r: u32 = atomic_load(p, Ordering::Acquire);\n"
+            "    atomic_store(p, r, Ordering::Relaxed);\n"
+            "    return r;\n"
+            "}\n"
+        )
+    if IS_L2:
+        print("[skip] os_primitives/ir_atomic_orderings 需要 C11 前端 --ir 转储（自举前端不支持）")
+    else:
+        tso_ir_asm = os.path.join(tmp, "atomic_tso_ir.asm")
+        cmd = [COMPILER, "--ir", "-S", "-c", tso_ir_asm, tso_src]
+        rc, out, dur = run_cmd(cmd)
+        ord_markers = ["store_ind.atomic.release", "fence.acquire", "load_ind.atomic.acquire", "store_ind.atomic.relaxed"]
+        ord_miss = [m for m in ord_markers if m not in out]
+        ok = (rc == 0) and not ord_miss
+        record("os_primitives/ir_atomic_orderings", "ir",
+               "weak ordering suffixes in --ir dump",
+               f"exit={rc}, missing={ord_miss}", ok, dur, tso_src, " ".join(cmd), out)
+
+    tso_asm = os.path.join(tmp, "atomic_tso_probe.asm")
+    cmd = [COMPILER, "-S", tso_asm, tso_src] if IS_L2 else [COMPILER, "-S", "-c", tso_asm, tso_src]
+    rc, out, dur = run_cmd(cmd)
+    tso_txt = open(tso_asm, "r", encoding="utf-8", errors="replace").read() if os.path.exists(tso_asm) else ""
+    tbody = tr.asm_func_body(tso_txt, "tso_probe").lower()
+    ok = (rc == 0) and (tbody != "") and ("lock xchg" not in tbody) and ("mfence" not in tbody)
+    record("os_primitives/asm_atomic_tso_weak", "asm",
+           "tso_probe has no lock xchg and no mfence",
+           f"exit={rc}, has_body={tbody != ''}, has_lock_xchg={'lock xchg' in tbody}, has_mfence={'mfence' in tbody}",
+           ok, dur, tso_src, " ".join(cmd), out)
+
     # 6-15: compile_error cases (must fail with the specific diagnostic text)
     err_cases = [
         ("err_volatile_read_nonptr", "volatile_read() requires a pointer"),
@@ -199,15 +237,20 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         ("err_volatile_read_float", "volatile_read() requires an integer pointer"),
         ("err_volatile_write_float", "volatile_write() requires an integer pointer"),
         ("err_atomic_load_nonptr", "atomic_load() requires a pointer"),
-        ("err_atomic_load_arity", "atomic_load() requires 1 argument"),
+        ("err_atomic_load_arity", "atomic_load() requires 2 arguments"),
         ("err_atomic_load_float", "atomic_load() requires an integer pointer"),
         ("err_atomic_store_nonptr", "atomic_store() requires a pointer"),
-        ("err_atomic_store_arity", "atomic_store() requires 2 arguments"),
+        ("err_atomic_store_arity", "atomic_store() requires 3 arguments"),
         ("err_atomic_store_float", "atomic_store() requires an integer pointer"),
         ("err_atomic_exchange_float", "atomic_exchange() requires an integer pointer"),
-        ("err_atomic_fetch_add_arity", "atomic_fetch_add() requires 2 arguments"),
-        ("err_atomic_cmpxchg_arity", "atomic_compare_exchange() requires 3 arguments"),
-        ("err_memory_barrier_arity", "memory_barrier() requires 0 arguments"),
+        ("err_atomic_fetch_add_arity", "atomic_fetch_add() requires 3 arguments"),
+        ("err_atomic_cmpxchg_arity", "atomic_compare_exchange() requires 5 arguments"),
+        ("err_memory_barrier_arity", "memory_barrier() requires 1 argument"),
+        ("err_atomic_order_invalid", "invalid atomic memory ordering"),
+        ("err_atomic_order_load_release", "atomic_load() does not allow Release or AcqRel ordering"),
+        ("err_atomic_order_store_acquire", "atomic_store() does not allow Acquire or AcqRel ordering"),
+        ("err_atomic_order_cmpxchg_fail", "atomic_compare_exchange() failure ordering must be Relaxed, Acquire, or SeqCst and not stronger than success ordering"),
+        ("err_atomic_order_fence_relaxed", "memory_barrier() does not allow Relaxed ordering"),
     ]
     for cname, expect in err_cases:
         src = os.path.join(root, "tests", "os_primitives", cname + ".mtm")
@@ -251,10 +294,10 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         f.write(
             "unsafe function kernel_main(): void {\n"
             "    let p: pointer(u32) = cast(pointer(u32), 0xB8000);\n"
-            "    atomic_store(p, cast(u32, 0x0F41));\n"
-            "    let v: u32 = atomic_fetch_add(p, cast(u32, 1));\n"
-            "    let ok: bool = atomic_compare_exchange(p, v, cast(u32, 0x1F42));\n"
-            "    memory_barrier();\n"
+            "    atomic_store(p, cast(u32, 0x0F41), Ordering::SeqCst);\n"
+            "    let v: u32 = atomic_fetch_add(p, cast(u32, 1), Ordering::SeqCst);\n"
+            "    let ok: bool = atomic_compare_exchange(p, v, cast(u32, 0x1F42), Ordering::SeqCst, Ordering::SeqCst);\n"
+            "    memory_barrier(Ordering::SeqCst);\n"
             "    return;\n"
             "}\n"
         )
@@ -340,14 +383,14 @@ if (os.path.isfile(L2_COMPILER)
             f.write(
                 "let g_a: u32 = 0;\n"
                 "unsafe function probe(p: pointer(u32), v: u32): u32 {\n"
-                "    atomic_store(p, v);\n"
-                "    let x: u32 = atomic_load(p);\n"
-                "    x = atomic_fetch_add(p, cast(u32, 1));\n"
-                "    x = atomic_exchange(p, v);\n"
-                "    let ok: bool = atomic_compare_exchange(p, v, cast(u32, 7));\n"
+                "    atomic_store(p, v, Ordering::SeqCst);\n"
+                "    let x: u32 = atomic_load(p, Ordering::SeqCst);\n"
+                "    x = atomic_fetch_add(p, cast(u32, 1), Ordering::SeqCst);\n"
+                "    x = atomic_exchange(p, v, Ordering::SeqCst);\n"
+                "    let ok: bool = atomic_compare_exchange(p, v, cast(u32, 7), Ordering::SeqCst, Ordering::SeqCst);\n"
                 "    let q: pointer(u8) = cast(pointer(u8), p);\n"
-                "    let b: u8 = atomic_load(q);\n"
-                "    memory_barrier();\n"
+                "    let b: u8 = atomic_load(q, Ordering::SeqCst);\n"
+                "    memory_barrier(Ordering::SeqCst);\n"
                 "    return x + cast(u32, ok) + cast(u32, b);\n"
                 "}\n"
             )
@@ -367,15 +410,37 @@ if (os.path.isfile(L2_COMPILER)
                f"exit={rc}, has_body={abody != ''}, missing={miss2}, has_call={'call ' in abody}",
                ok, dur, l2_atomic_src, " ".join(cmd), out)
 
+        l2_tso_src = os.path.join(tmp, "l2_atomic_tso_probe.mtm")
+        with open(l2_tso_src, "w", encoding="utf-8", newline="\n") as f:
+            f.write(
+                "unsafe function tso_probe(p: pointer(u32), v: u32): u32 {\n"
+                "    atomic_store(p, v, Ordering::Release);\n"
+                "    memory_barrier(Ordering::Acquire);\n"
+                "    let r: u32 = atomic_load(p, Ordering::Acquire);\n"
+                "    atomic_store(p, r, Ordering::Relaxed);\n"
+                "    return r;\n"
+                "}\n"
+            )
+        l2_tso_asm = os.path.join(tmp, "l2_atomic_tso_probe.asm")
+        cmd = [L2_COMPILER, "-S", l2_tso_asm, l2_tso_src]
+        rc, out, dur = run_cmd(cmd)
+        l2_tso_txt = open(l2_tso_asm, "r", encoding="utf-8", errors="replace").read() if os.path.exists(l2_tso_asm) else ""
+        l2_tbody = tr.asm_func_body(l2_tso_txt, "tso_probe").lower()
+        ok = (rc == 0) and (l2_tbody != "") and ("lock xchg" not in l2_tbody) and ("mfence" not in l2_tbody)
+        record("os_primitives_l2/asm_atomic_tso_weak", "asm",
+               "tso_probe has no lock xchg and no mfence",
+               f"exit={rc}, has_body={l2_tbody != ''}, has_lock_xchg={'lock xchg' in l2_tbody}, has_mfence={'mfence' in l2_tbody}",
+               ok, dur, l2_tso_src, " ".join(cmd), out)
+
         afs_src = os.path.join(tmp, "atomic_freestanding.mtm")
         with open(afs_src, "w", encoding="utf-8", newline="\n") as f:
             f.write(
                 "unsafe function kernel_main(): void {\n"
                 "    let p: pointer(u32) = cast(pointer(u32), 0xB8000);\n"
-                "    atomic_store(p, cast(u32, 0x0F41));\n"
-                "    let v: u32 = atomic_fetch_add(p, cast(u32, 1));\n"
-                "    let ok: bool = atomic_compare_exchange(p, v, cast(u32, 0x1F42));\n"
-                "    memory_barrier();\n"
+                "    atomic_store(p, cast(u32, 0x0F41), Ordering::SeqCst);\n"
+                "    let v: u32 = atomic_fetch_add(p, cast(u32, 1), Ordering::SeqCst);\n"
+                "    let ok: bool = atomic_compare_exchange(p, v, cast(u32, 0x1F42), Ordering::SeqCst, Ordering::SeqCst);\n"
+                "    memory_barrier(Ordering::SeqCst);\n"
                 "    return;\n"
                 "}\n"
             )

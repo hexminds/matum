@@ -1,0 +1,5 @@
+let g_val: i32 = 0;
+
+unsafe function main(): void {
+    let ok: bool = atomic_compare_exchange(address(g_val), cast(i32, 0), cast(i32, 1), Ordering::Release, Ordering::Acquire);
+}

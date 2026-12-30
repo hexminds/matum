@@ -1,7 +1,7 @@
 ---
 title: 内存模型 M4c：五档原子内存序与切片边界检查 / get_unchecked
 adr_id: ADR-0063
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -12,7 +12,7 @@ source_of_truth: false
 
 ## 状态
 
-`Accepted`（2026-12-30 用户批准，L3；拍板 **Q1 = `Ordering::*`**、**Q2 = 编译期常量越界报错**、**Q3 = 拆分为 `M4c-1` / `M4c-2`**）
+`Accepted`（2026-12-30 用户批准，L3；0.2 修订：拍板 **必填显式 + 编译器静态识别伪命名空间 `Ordering::*`**、**Q2 = 编译期常量越界报错**、**Q3 = 拆分为 `M4c-1` / `M4c-2`**）
 
 本 ADR 对应 [docs/plan/memory-model-plan.md](../plan/memory-model-plan.md) §2.3、§4 规划的 **M4 第三个子切片（M4c）**，承接 M4a（[ADR-0061](./0061-maybe-uninit-and-init-tightening.md) / `TC-0268`）与 M4b（[ADR-0062](./0062-nonblocking-allocator-arena-and-new-delete.md) / `TC-0269`～`TC-0272`）。
 
@@ -49,9 +49,10 @@ source_of_truth: false
 
 | 方案 | 优点 | 缺点 | 结论 |
 | --- | --- | --- | --- |
-| **O-A（推荐）**：为既有六个内建新增**可选尾参**（默认 `SeqCst`），内存序采用**编译期整数常量或内置 `Ordering` 常量名**（`Relaxed` / `Acquire` / `Release` / `AcqRel` / `SeqCst`），前端静态校验合法取值与操作组合 | 100% 向后兼容 ADR-0025 既有调用点（无须改写存量代码）；IR 只在 `IrInstr` 上增加 1 个 `ordering` 字段；不引入新类型/枚举运行时开销；`--ir` 可直观打印 `.relaxed`/`.acquire`/`.release`/`.acq_rel`/`.seq_cst` | 保留 5 个内建序名或使用内置常量，不能在运行期动态变量传内存序（但这正是系统语言应有的静态约束） | **推荐** |
+| **O-A（采纳，0.2 修订）**：六个原子/屏障内建改为**必填显式** `Ordering::*` 伪命名空间参数（编译器静态识别，不定义运行期 `enum Ordering`，也不保留省略尾参的变参特例） | 调用点内存序与硬件开销 100% 显式，契合 Matum「带着镣铐跳舞」哲学；无隐式 `lock xchg` 惊喜；不给内建开变参/默认参数特权；零 `core` 依赖、零运行期分发；未来可无缝升级为 `enum Ordering` | 需一次性迁移存量测试文件中约 40 余行原子调用点（`src/lib/` 与 `compiler/src/` 实际调用点均为 0） | **采纳**（用户 2026-12-30 拍板） |
+| **O-A0（撤回）**：可选尾参默认 `SeqCst` | 兼容 ADR-0025 既有写法 | 在调用点隐藏昂贵的 `lock xchg` 开销，且为 6 个内建引入语言层不一致的变参特例 | 否决（用户 2026-12-30 讨论后决定不背历史包袱） |
 | **O-B**：拆成独立函数名族（`atomic_load_relaxed` / `atomic_load_acquire` / ... / `atomic_compare_exchange_acq_rel_acquire`） | 完全不改现有函数参数个数 | 组合数量爆炸（仅 CAS 双序组合就有十余种），双前端派发与测试维护成本高 | 否决 |
-| **O-C**：引入 `core::Ordering` 枚举类型作为强制必填参数 | 语义显式度最高，接近 Rust | 破坏 ADR-0025 全部存量调用点与测试；双前端需额外处理枚举变体常量折叠 | 否决：破坏性过大且收益与 O-A 相同 |
+| **O-C**：引入真实 `core::Ordering` 运行期枚举类型 | 可存变量、`match` 分发、写通用转发函数 | 需要 `core` 预置/导入；若无 LLVM 级常量折叠优化，易在热路径产生隐藏的 `match` 跳表或“看似类型却不能传变量”的割裂 | 否决：违背零魔法与诚实心智模型 |
 
 ### 方案 B：切片与数组边界检查范围与触发方式
 
@@ -78,17 +79,15 @@ source_of_truth: false
    - `IR_ORD_ACQUIRE = 2`
    - `IR_ORD_RELEASE = 3`
    - `IR_ORD_ACQ_REL = 4`
-2. **表面语法（可选尾参，缺省等价 `SeqCst`）**：
-   - `atomic_load(p [, order]): T` — 合法序：`Relaxed`、`Acquire`、`SeqCst`；
-   - `atomic_store(p, v [, order]): void` — 合法序：`Relaxed`、`Release`、`SeqCst`；
-   - `atomic_fetch_add(p, delta [, order]): T` — 合法序：全部五档；
-   - `atomic_exchange(p, v [, order]): T` — 合法序：全部五档；
-   - `atomic_compare_exchange(p, expected, desired [, success_order [, failure_order]]): bool`
-     - 若省略两者，默认 `(SeqCst, SeqCst)`；
-     - 若只传 `success_order`，`failure_order` 按 C++/Rust 规则自动派生（`AcqRel -> Acquire`、`Release -> Relaxed`，其余与 `success_order` 相同）；
+2. **表面语法（必填显式 `Ordering::*`，0.2 修订；不再保留省略尾参）**：
+   - `atomic_load(p, order): T`（2 参）— 合法序：`Relaxed`、`Acquire`、`SeqCst`；
+   - `atomic_store(p, v, order): void`（3 参）— 合法序：`Relaxed`、`Release`、`SeqCst`；
+   - `atomic_fetch_add(p, delta, order): T`（3 参）— 合法序：全部五档；
+   - `atomic_exchange(p, v, order): T`（3 参）— 合法序：全部五档；
+   - `atomic_compare_exchange(p, expected, desired, success_order, failure_order): bool`（5 参）
      - `failure_order` 合法序：`Relaxed`、`Acquire`、`SeqCst`，且不得强于 `success_order`（即禁 `Release`/`AcqRel`；`success=Relaxed` 时禁 `failure=Acquire/SeqCst`；`success=Acquire/AcqRel` 时禁 `failure=SeqCst`）。
-   - `memory_barrier([order]): void` — 合法序：`Acquire`、`Release`、`AcqRel`、`SeqCst`（缺省 `SeqCst`；`Relaxed` 报错）。
-   - 内存序实参**必须是编译期常量名**：采用带命名空间写法 `Ordering::Relaxed` / `Ordering::Acquire` / `Ordering::Release` / `Ordering::AcqRel` / `Ordering::SeqCst`（用户 2026-12-30 拍板 Q1 = A）。首版由双前端按静态路径节点直接识别（零运行时开销、零新枚举类型负担），后续如需升级为 `core::Ordering` 枚举可零迁移平滑演进。
+   - `memory_barrier(order): void`（1 参）— 合法序：`Acquire`、`Release`、`AcqRel`、`SeqCst`（禁 `Relaxed`）。
+   - 内存序实参**必须是编译期静态路径** `Ordering::Relaxed` / `Ordering::Acquire` / `Ordering::Release` / `Ordering::AcqRel` / `Ordering::SeqCst`（用户 2026-12-30 拍板 Q1 = A，伪命名空间）。首版由双前端按静态路径节点直接识别（零 `core` 依赖、零运行时开销、零新枚举类型负担），后续如引入受限 `comptime` 可零迁移平滑升级。
 3. **x64-64 后端发射契约（`src/backend/x64_ir.c`，TSO 模型）**：
 
 | IR 指令 | `Relaxed` | `Acquire` | `Release` | `AcqRel` | `SeqCst`（兼容 ADR-0025） |
@@ -141,7 +140,7 @@ source_of_truth: false
 
 | 切片 | 任务卡 | 内容 |
 | --- | --- | --- |
-| **M4c-1** | 待开 | 五档原子内存序（`Ordering::*` 可选尾参 + `IR_ORD_*` + x64 TSO 映射 + 双前端诊断与 `--ir`/`-S` 审计） |
+| **M4c-1** | `TC-0274` | 五档原子内存序（必填显式 `Ordering::*` 伪命名空间 + `IR_ORD_*` + x64 TSO 映射 + 双前端诊断与 `--ir`/`-S` 审计） |
 | **M4c-2** | 待开 | 数组/切片默认边界检查（编译期常量越界 `compile_error` + 运行期 `panic("index out of bounds")`）与 `unsafe { get_unchecked(...) }` 逃生舱 |
 
 ## 理由

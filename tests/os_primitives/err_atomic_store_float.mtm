@@ -1,5 +1,5 @@
 let g_val: f64 = 0.0;
 
 unsafe function main(): void {
-    atomic_store(address(g_val), 0.0);
+    atomic_store(address(g_val), 0.0, Ordering::SeqCst);
 }

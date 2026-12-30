@@ -5983,12 +5983,57 @@ unsafe function atomic_ptr_diag(line: i32, ak: i32, is_int: i32): void {
 }
 
 unsafe function atomic_arity_diag(line: i32, ak: i32): void {
-    if (ak == 1) { diag::diag_error(line, 0, "atomic_load() requires 1 argument"); }
-    elseif (ak == 2) { diag::diag_error(line, 0, "atomic_store() requires 2 arguments"); }
-    elseif (ak == 3) { diag::diag_error(line, 0, "atomic_fetch_add() requires 2 arguments"); }
-    elseif (ak == 4) { diag::diag_error(line, 0, "atomic_exchange() requires 2 arguments"); }
-    elseif (ak == 5) { diag::diag_error(line, 0, "atomic_compare_exchange() requires 3 arguments"); }
-    else { diag::diag_error(line, 0, "memory_barrier() requires 0 arguments"); }
+    if (ak == 1) { diag::diag_error(line, 0, "atomic_load() requires 2 arguments"); }
+    elseif (ak == 2) { diag::diag_error(line, 0, "atomic_store() requires 3 arguments"); }
+    elseif (ak == 3) { diag::diag_error(line, 0, "atomic_fetch_add() requires 3 arguments"); }
+    elseif (ak == 4) { diag::diag_error(line, 0, "atomic_exchange() requires 3 arguments"); }
+    elseif (ak == 5) { diag::diag_error(line, 0, "atomic_compare_exchange() requires 5 arguments"); }
+    else { diag::diag_error(line, 0, "memory_barrier() requires 1 argument"); }
+}
+
+unsafe function parse_atomic_order(cg: pointer(CodegenCtx), arg_idx: i32): i32 {
+    if (arg_idx < 0) {
+        diag::diag_error(0, 0, "invalid atomic memory ordering");
+        return -1;
+    }
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg_idx);
+    if (np.kind != ast::AST_FIELD() || np.flags == 0 || np.a < 0) {
+        diag::diag_error(np.line, 0, "invalid atomic memory ordering");
+        return -1;
+    }
+    let base: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+    if (base.kind != ast::AST_IDENT()) {
+        diag::diag_error(np.line, 0, "invalid atomic memory ordering");
+        return -1;
+    }
+    let boff: i32 = tok_off(cg, base.tok_idx);
+    let blen: i32 = tok_len(cg, base.tok_idx);
+    if (tokens::buf_eq_lit(cg.src, boff, blen, "Ordering") == 0) {
+        diag::diag_error(np.line, 0, "invalid atomic memory ordering");
+        return -1;
+    }
+    let moff: i32 = tok_off(cg, np.tok_idx);
+    let mlen: i32 = tok_len(cg, np.tok_idx);
+    if (tokens::buf_eq_lit(cg.src, moff, mlen, "Relaxed") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, moff, mlen, "Acquire") != 0) { return 2; }
+    if (tokens::buf_eq_lit(cg.src, moff, mlen, "Release") != 0) { return 3; }
+    if (tokens::buf_eq_lit(cg.src, moff, mlen, "AcqRel") != 0) { return 4; }
+    if (tokens::buf_eq_lit(cg.src, moff, mlen, "SeqCst") != 0) { return 0; }
+    diag::diag_error(np.line, 0, "invalid atomic memory ordering");
+    return -1;
+}
+
+unsafe function atomic_cmpxchg_fail_ok(succ: i32, fail: i32): i32 {
+    if (fail == 3 || fail == 4) { return 0; }
+    if (succ == 1 || succ == 3) {
+        if (fail == 1) { return 1; }
+        return 0;
+    }
+    if (succ == 2 || succ == 4) {
+        if (fail == 1 || fail == 2) { return 1; }
+        return 0;
+    }
+    return 1;
 }
 
 unsafe function atomic_check_ptr(cg: pointer(CodegenCtx), line: i32, arg_idx: i32, ak: i32): i32 {
@@ -6014,14 +6059,63 @@ unsafe function emit_atomic_extend(ab: pointer(AsmBuf), sz: i32): void {
 unsafe function emit_atomic_call(cg: pointer(CodegenCtx), call_idx: i32, ak: i32): void {
     let ab: pointer(AsmBuf) = cg.ab;
     let call: pointer(ast::AstNode) = ast::ast_get(cg.pool, call_idx);
-    let want: i32 = 1;
-    if (ak == 2 || ak == 3 || ak == 4) { want = 2; }
-    elseif (ak == 5) { want = 3; }
-    elseif (ak == 6) { want = 0; }
+    let want: i32 = 2;
+    if (ak == 2 || ak == 3 || ak == 4) { want = 3; }
+    elseif (ak == 5) { want = 5; }
+    elseif (ak == 6) { want = 1; }
     if (call.child_count != want) { atomic_arity_diag(call.line, ak); return; }
-    if (ak == 6) { ab_str(ab, "    mfence\n"); return; }
+    if (ak == 6) {
+        let ord6: i32 = parse_atomic_order(cg, call.child_head);
+        if (ord6 < 0) { return; }
+        if (ord6 == 1) {
+            let onp6: pointer(ast::AstNode) = ast::ast_get(cg.pool, call.child_head);
+            diag::diag_error(onp6.line, 0, "memory_barrier() does not allow Relaxed ordering");
+            return;
+        }
+        if (ord6 == 0) { ab_str(ab, "    mfence\n"); }
+        return;
+    }
 
     let arg0: i32 = call.child_head;
+    let a0np: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg0);
+    let arg1: i32 = a0np.next;
+    let ord: i32 = 0;
+    if (ak == 1) {
+        ord = parse_atomic_order(cg, arg1);
+        if (ord < 0) { return; }
+        if (ord == 3 || ord == 4) {
+            let onp1: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg1);
+            diag::diag_error(onp1.line, 0, "atomic_load() does not allow Release or AcqRel ordering");
+            return;
+        }
+    } elseif (ak == 2 || ak == 3 || ak == 4) {
+        let a1np_o: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg1);
+        let arg2_o: i32 = a1np_o.next;
+        ord = parse_atomic_order(cg, arg2_o);
+        if (ord < 0) { return; }
+        if (ak == 2 && (ord == 2 || ord == 4)) {
+            let onp2: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg2_o);
+            diag::diag_error(onp2.line, 0, "atomic_store() does not allow Acquire or AcqRel ordering");
+            return;
+        }
+    } else {
+        let a1np_c: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg1);
+        let a2np_c: pointer(ast::AstNode) = ast::ast_get(cg.pool, a1np_c.next);
+        let arg3_c: i32 = a2np_c.next;
+        let a3np_c: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg3_c);
+        let arg4_c: i32 = a3np_c.next;
+        let succ_o: i32 = parse_atomic_order(cg, arg3_c);
+        if (succ_o < 0) { return; }
+        let fail_o: i32 = parse_atomic_order(cg, arg4_c);
+        if (fail_o < 0) { return; }
+        if (atomic_cmpxchg_fail_ok(succ_o, fail_o) == 0) {
+            let onp4: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg4_c);
+            diag::diag_error(onp4.line, 0, "atomic_compare_exchange() failure ordering must be Relaxed, Acquire, or SeqCst and not stronger than success ordering");
+            return;
+        }
+        ord = succ_o;
+    }
+
     let sz: i32 = atomic_check_ptr(cg, call.line, arg0, ak);
     if (sz == 0) { return; }
     if (ak != 1 && ak != 6) { check_extern_immut_write_through(cg, call.line, arg0); }
@@ -6030,17 +6124,20 @@ unsafe function emit_atomic_call(cg: pointer(CodegenCtx), call_idx: i32, ak: i32
         emit_load_sized(ab, sz);
         return;
     }
-    let a0np: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg0);
-    let arg1: i32 = a0np.next;
     if (ak == 2) {
         emit_expr(cg, arg0);
         push_live_rax(ab);
         emit_expr(cg, arg1);
-        ab_str(ab, "    pop r11\n    add rsp, 8\n");
-        if (sz == 1) { ab_str(ab, "    lock xchg byte ptr [r11], al\n"); }
-        elseif (sz == 2) { ab_str(ab, "    lock xchg word ptr [r11], ax\n"); }
-        elseif (sz == 4) { ab_str(ab, "    lock xchg dword ptr [r11], eax\n"); }
-        else { ab_str(ab, "    lock xchg qword ptr [r11], rax\n"); }
+        if (ord == 0) {
+            ab_str(ab, "    pop r11\n    add rsp, 8\n");
+            if (sz == 1) { ab_str(ab, "    lock xchg byte ptr [r11], al\n"); }
+            elseif (sz == 2) { ab_str(ab, "    lock xchg word ptr [r11], ax\n"); }
+            elseif (sz == 4) { ab_str(ab, "    lock xchg dword ptr [r11], eax\n"); }
+            else { ab_str(ab, "    lock xchg qword ptr [r11], rax\n"); }
+        } else {
+            ab_str(ab, "    pop rcx\n    add rsp, 8\n");
+            emit_store_sized(ab, sz);
+        }
         return;
     }
     if (ak == 3 || ak == 4) {

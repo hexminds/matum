@@ -1,0 +1,5 @@
+let g_val: i32 = 0;
+
+unsafe function main(): void {
+    atomic_store(address(g_val), cast(i32, 1), Ordering::Acquire);
+}

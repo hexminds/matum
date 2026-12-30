@@ -20,7 +20,7 @@ unsafe function fold_and_dce(): i32 {
     let dead2: i32 = dead1 * 3;
     let p: pointer(i32) = address(g_mem);
     let _v: i32 = volatile_read(p);
-    let _at: i32 = atomic_load(p);
+    let _at: i32 = atomic_load(p, Ordering::SeqCst);
     let _c: i32 = side_effect();
     if (10 > 5) {
         return a + b;

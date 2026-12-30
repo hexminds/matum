@@ -93,7 +93,7 @@ unsafe function main(): i32 {
 
     // 5) atomic_store：值表达式求值时指针压在栈上
     let av: i32 = 0;
-    atomic_store(address(av), probe_v(address(s3)));
+    atomic_store(address(av), probe_v(address(s3)), Ordering::SeqCst);
     println(av);
     println(s3);
 

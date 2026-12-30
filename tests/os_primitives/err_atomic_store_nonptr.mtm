@@ -1,4 +1,4 @@
 unsafe function main(): void {
     let x: i32 = 1;
-    atomic_store(x, 1);
+    atomic_store(x, 1, Ordering::SeqCst);
 }

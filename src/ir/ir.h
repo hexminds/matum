@@ -122,6 +122,15 @@ enum {
     IRF_WIDE128 = 512   /* 128 位整数路径（TC-0164）：双 64 位值（low/high 两字） */
 };
 
+/* 原子内存序（ADR-0063 M4c-1，平台无关；0 默认 SeqCst 兼容零初始化 IrInstr） */
+enum {
+    IR_ORD_SEQ_CST = 0,
+    IR_ORD_RELAXED = 1,
+    IR_ORD_ACQUIRE = 2,
+    IR_ORD_RELEASE = 3,
+    IR_ORD_ACQ_REL = 4
+};
+
 /* 内建操作编号 */
 enum {
     IRI_WRITE_CP = 0,
@@ -152,10 +161,12 @@ typedef struct {
     const char *text; /* 运算符 / 原始汇编 / 辅助名字 */
     VarType type;     /* 结果类型或操作值类型 */
     int flags;
-    int label;     /* 跳转目标编号 */
-    long long imm; /* 偏移 / 尺寸 / scale / 元素个数 */
-    int intrinsic; /* IRI_* */
-    int line;      /* 源行号（IR_ASM 用；0 = 未知） */
+    int atomic_order;      /* IR_ORD_*（ADR-0063 M4c-1，仅原子/屏障指令） */
+    int atomic_fail_order; /* IR_ORD_*（仅 IR_ATOMIC_CMPXCHG 失败路径） */
+    int label;             /* 跳转目标编号 */
+    long long imm;         /* 偏移 / 尺寸 / scale / 元素个数 */
+    int intrinsic;         /* IRI_* */
+    int line;              /* 源行号（IR_ASM 用；0 = 未知） */
 
     /* IR_CALL 的被调函数符号信息（命名由后端完成） */
     const char *sym_name;

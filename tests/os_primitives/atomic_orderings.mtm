@@ -1,0 +1,31 @@
+// 五档原子内存序（ADR-0063 M4c-1）：全部合法组合单线程语义
+let g_v: i32 = 0;
+
+unsafe function main(): int {
+    let p: pointer(i32) = address(g_v);
+    atomic_store(p, cast(i32, 10), Ordering::Relaxed);
+    print(atomic_load(p, Ordering::Relaxed));
+
+    atomic_store(p, cast(i32, 20), Ordering::Release);
+    print(atomic_load(p, Ordering::Acquire));
+
+    let o1: i32 = atomic_fetch_add(p, cast(i32, 5), Ordering::AcqRel);
+    print(o1);
+    print(atomic_load(p, Ordering::Acquire));
+
+    let o2: i32 = atomic_exchange(p, cast(i32, 42), Ordering::Release);
+    print(o2);
+    print(atomic_load(p, Ordering::SeqCst));
+
+    let ok1: bool = atomic_compare_exchange(p, cast(i32, 42), cast(i32, 99), Ordering::AcqRel, Ordering::Acquire);
+    print(ok1);
+    let ok2: bool = atomic_compare_exchange(p, cast(i32, 1), cast(i32, 2), Ordering::Release, Ordering::Relaxed);
+    print(ok2);
+
+    memory_barrier(Ordering::Acquire);
+    memory_barrier(Ordering::Release);
+    memory_barrier(Ordering::AcqRel);
+    memory_barrier(Ordering::SeqCst);
+    print(atomic_load(p, Ordering::SeqCst));
+    return 0;
+}

@@ -1,0 +1,5 @@
+let g_val: i32 = 0;
+
+unsafe function main(): void {
+    let v: i32 = atomic_load(address(g_val), Ordering::Release);
+}

@@ -3545,9 +3545,56 @@ static IrOperand lower_volatile_write(GenCtx *cx, ASTNode *node) {
  * 原子 load/store 复用 IR_LOAD_IND/IR_STORE_IND + IRF_ATOMIC；
  * RMW 与屏障走 IR_ATOMIC_FETCH_ADD / IR_ATOMIC_EXCHANGE /
  * IR_ATOMIC_CMPXCHG / IR_FENCE。 */
+static int parse_atomic_order(ASTNode *arg, int *out_ord) {
+    if (!arg || arg->type != AST_ENUM_VARIANT || !arg->enum_name ||
+        strcmp(arg->enum_name, "Ordering") != 0 || !arg->value) {
+        irgen_error_at(arg, "invalid atomic memory ordering");
+        return 0;
+    }
+    if (strcmp(arg->value, "Relaxed") == 0) {
+        *out_ord = IR_ORD_RELAXED;
+        return 1;
+    }
+    if (strcmp(arg->value, "Acquire") == 0) {
+        *out_ord = IR_ORD_ACQUIRE;
+        return 1;
+    }
+    if (strcmp(arg->value, "Release") == 0) {
+        *out_ord = IR_ORD_RELEASE;
+        return 1;
+    }
+    if (strcmp(arg->value, "AcqRel") == 0) {
+        *out_ord = IR_ORD_ACQ_REL;
+        return 1;
+    }
+    if (strcmp(arg->value, "SeqCst") == 0) {
+        *out_ord = IR_ORD_SEQ_CST;
+        return 1;
+    }
+    irgen_error_at(arg, "invalid atomic memory ordering");
+    return 0;
+}
+
+static int atomic_cmpxchg_fail_ok(int succ, int fail) {
+    if (fail == IR_ORD_RELEASE || fail == IR_ORD_ACQ_REL)
+        return 0;
+    if (succ == IR_ORD_RELAXED || succ == IR_ORD_RELEASE)
+        return fail == IR_ORD_RELAXED;
+    if (succ == IR_ORD_ACQUIRE || succ == IR_ORD_ACQ_REL)
+        return fail == IR_ORD_RELAXED || fail == IR_ORD_ACQUIRE;
+    return 1; /* succ == IR_ORD_SEQ_CST */
+}
+
 static IrOperand lower_atomic_load(GenCtx *cx, ASTNode *node) {
-    if (node->arg_count != 1) {
-        irgen_error_at(node, "atomic_load() requires 1 argument");
+    if (node->arg_count != 2) {
+        irgen_error_at(node, "atomic_load() requires 2 arguments");
+        return ir_imm(0, TYPE_I32);
+    }
+    int ord = IR_ORD_SEQ_CST;
+    if (!parse_atomic_order(node->args[1], &ord))
+        return ir_imm(0, TYPE_I32);
+    if (ord == IR_ORD_RELEASE || ord == IR_ORD_ACQ_REL) {
+        irgen_error_at(node->args[1], "atomic_load() does not allow Release or AcqRel ordering");
         return ir_imm(0, TYPE_I32);
     }
     VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_load");
@@ -3561,6 +3608,7 @@ static IrOperand lower_atomic_load(GenCtx *cx, ASTNode *node) {
     in->a = ptr;
     in->type = t;
     in->flags |= IRF_ATOMIC;
+    in->atomic_order = ord;
     if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr)) {
         SsaValue res = ssa_value_new(g_ssa_prog, t, ssa_temp_name(g_ssa_prog));
         ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", t, res, 1, ssa_ptr, ssa_invalid(),
@@ -3571,8 +3619,15 @@ static IrOperand lower_atomic_load(GenCtx *cx, ASTNode *node) {
 }
 
 static IrOperand lower_atomic_store(GenCtx *cx, ASTNode *node) {
-    if (node->arg_count != 2) {
-        irgen_error_at(node, "atomic_store() requires 2 arguments");
+    if (node->arg_count != 3) {
+        irgen_error_at(node, "atomic_store() requires 3 arguments");
+        return ir_none();
+    }
+    int ord = IR_ORD_SEQ_CST;
+    if (!parse_atomic_order(node->args[2], &ord))
+        return ir_none();
+    if (ord == IR_ORD_ACQUIRE || ord == IR_ORD_ACQ_REL) {
+        irgen_error_at(node->args[2], "atomic_store() does not allow Acquire or AcqRel ordering");
         return ir_none();
     }
     VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_store");
@@ -3589,6 +3644,7 @@ static IrOperand lower_atomic_store(GenCtx *cx, ASTNode *node) {
     in->a = val;
     in->type = t;
     in->flags |= IRF_ATOMIC;
+    in->atomic_order = ord;
     if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr) && ssa_value_valid(ssa_val))
         ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", t, ssa_invalid(), 0, ssa_ptr,
                             ssa_val, 1, 0, in->flags);
@@ -3596,10 +3652,13 @@ static IrOperand lower_atomic_store(GenCtx *cx, ASTNode *node) {
 }
 
 static IrOperand lower_atomic_fetch_add(GenCtx *cx, ASTNode *node) {
-    if (node->arg_count != 2) {
-        irgen_error_at(node, "atomic_fetch_add() requires 2 arguments");
+    if (node->arg_count != 3) {
+        irgen_error_at(node, "atomic_fetch_add() requires 3 arguments");
         return ir_imm(0, TYPE_I32);
     }
+    int ord = IR_ORD_SEQ_CST;
+    if (!parse_atomic_order(node->args[2], &ord))
+        return ir_imm(0, TYPE_I32);
     VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_fetch_add");
     if (t == TYPE_VOID)
         return ir_imm(0, TYPE_I32);
@@ -3615,6 +3674,7 @@ static IrOperand lower_atomic_fetch_add(GenCtx *cx, ASTNode *node) {
     in->a = ptr;
     in->b = delta;
     in->type = t;
+    in->atomic_order = ord;
     if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr) && ssa_value_valid(ssa_delta)) {
         SsaValue res = ssa_value_new(g_ssa_prog, t, ssa_temp_name(g_ssa_prog));
         ssa_block_add_instr(cx->ssa_cur, IR_ATOMIC_FETCH_ADD, "atomic_fetch_add", t, res, 1,
@@ -3625,10 +3685,13 @@ static IrOperand lower_atomic_fetch_add(GenCtx *cx, ASTNode *node) {
 }
 
 static IrOperand lower_atomic_exchange(GenCtx *cx, ASTNode *node) {
-    if (node->arg_count != 2) {
-        irgen_error_at(node, "atomic_exchange() requires 2 arguments");
+    if (node->arg_count != 3) {
+        irgen_error_at(node, "atomic_exchange() requires 3 arguments");
         return ir_imm(0, TYPE_I32);
     }
+    int ord = IR_ORD_SEQ_CST;
+    if (!parse_atomic_order(node->args[2], &ord))
+        return ir_imm(0, TYPE_I32);
     VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_exchange");
     if (t == TYPE_VOID)
         return ir_imm(0, TYPE_I32);
@@ -3644,6 +3707,7 @@ static IrOperand lower_atomic_exchange(GenCtx *cx, ASTNode *node) {
     in->a = ptr;
     in->b = val;
     in->type = t;
+    in->atomic_order = ord;
     if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr) && ssa_value_valid(ssa_val)) {
         SsaValue res = ssa_value_new(g_ssa_prog, t, ssa_temp_name(g_ssa_prog));
         ssa_block_add_instr(cx->ssa_cur, IR_ATOMIC_EXCHANGE, "atomic_exchange", t, res, 1, ssa_ptr,
@@ -3654,8 +3718,20 @@ static IrOperand lower_atomic_exchange(GenCtx *cx, ASTNode *node) {
 }
 
 static IrOperand lower_atomic_cmpxchg(GenCtx *cx, ASTNode *node) {
-    if (node->arg_count != 3) {
-        irgen_error_at(node, "atomic_compare_exchange() requires 3 arguments");
+    if (node->arg_count != 5) {
+        irgen_error_at(node, "atomic_compare_exchange() requires 5 arguments");
+        return ir_imm(0, TYPE_BOOL);
+    }
+    int succ_ord = IR_ORD_SEQ_CST;
+    int fail_ord = IR_ORD_SEQ_CST;
+    if (!parse_atomic_order(node->args[3], &succ_ord) ||
+        !parse_atomic_order(node->args[4], &fail_ord))
+        return ir_imm(0, TYPE_BOOL);
+    if (!atomic_cmpxchg_fail_ok(succ_ord, fail_ord)) {
+        irgen_error_at(
+            node->args[4],
+            "atomic_compare_exchange() failure ordering must be Relaxed, Acquire, or SeqCst and "
+            "not stronger than success ordering");
         return ir_imm(0, TYPE_BOOL);
     }
     VarType t = volatile_pointee_type(cx, node, node->args[0], "atomic_compare_exchange");
@@ -3677,6 +3753,8 @@ static IrOperand lower_atomic_cmpxchg(GenCtx *cx, ASTNode *node) {
     in->b = expected;
     in->c = desired;
     in->type = t;
+    in->atomic_order = succ_ord;
+    in->atomic_fail_order = fail_ord;
     if (cx->ssa_on && ssa_value_valid(ssa_ptr) && ssa_value_valid(ssa_expected) &&
         ssa_value_valid(ssa_desired)) {
         SsaValue args[3];
@@ -3692,12 +3770,20 @@ static IrOperand lower_atomic_cmpxchg(GenCtx *cx, ASTNode *node) {
 }
 
 static IrOperand lower_memory_barrier(GenCtx *cx, ASTNode *node) {
-    if (node->arg_count != 0) {
-        irgen_error_at(node, "memory_barrier() requires 0 arguments");
+    if (node->arg_count != 1) {
+        irgen_error_at(node, "memory_barrier() requires 1 argument");
+        return ir_none();
+    }
+    int ord = IR_ORD_SEQ_CST;
+    if (!parse_atomic_order(node->args[0], &ord))
+        return ir_none();
+    if (ord == IR_ORD_RELAXED) {
+        irgen_error_at(node->args[0], "memory_barrier() does not allow Relaxed ordering");
         return ir_none();
     }
     IrInstr *in = ir_emit(cx->fn, IR_FENCE);
     in->type = TYPE_VOID;
+    in->atomic_order = ord;
     if (cx->ssa_on)
         ssa_block_add_instr(cx->ssa_cur, IR_FENCE, "fence", TYPE_VOID, ssa_invalid(), 0,
                             ssa_invalid(), ssa_invalid(), 0, 0, 0);

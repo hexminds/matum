@@ -1,4 +1,4 @@
 unsafe function main(): void {
     let x: i32 = 1;
-    print(atomic_load(x));
+    print(atomic_load(x, Ordering::SeqCst));
 }

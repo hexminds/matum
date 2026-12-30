@@ -1,5 +1,5 @@
 let g_val: f64 = 0.0;
 
 unsafe function main(): void {
-    print(atomic_load(address(g_val)));
+    print(atomic_load(address(g_val), Ordering::SeqCst));
 }

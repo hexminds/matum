@@ -3,14 +3,14 @@ let g_val: i32 = 10;
 
 unsafe function main(): int {
     let p: pointer(i32) = address(g_val);
-    let a: i32 = atomic_load(p);
-    atomic_store(p, cast(i32, 20));
-    let b: i32 = atomic_fetch_add(p, cast(i32, 5));
-    let c: i32 = atomic_exchange(p, cast(i32, 77));
-    let d: bool = atomic_compare_exchange(p, cast(i32, 77), cast(i32, 100));
+    let a: i32 = atomic_load(p, Ordering::SeqCst);
+    atomic_store(p, cast(i32, 20), Ordering::SeqCst);
+    let b: i32 = atomic_fetch_add(p, cast(i32, 5), Ordering::SeqCst);
+    let c: i32 = atomic_exchange(p, cast(i32, 77), Ordering::SeqCst);
+    let d: bool = atomic_compare_exchange(p, cast(i32, 77), cast(i32, 100), Ordering::SeqCst, Ordering::SeqCst);
     volatile_write(p, cast(i32, 7));
     let e: i32 = volatile_read(p);
-    memory_barrier();
+    memory_barrier(Ordering::SeqCst);
     if (d) {
         return a + b + c + e;
     }

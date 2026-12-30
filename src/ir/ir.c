@@ -370,6 +370,36 @@ static void ir_print_operand_list(const IrInstr *in) {
     }
 }
 
+static const char *ir_ord_suffix(int ord) {
+    switch (ord) {
+    case IR_ORD_RELAXED:
+        return ".relaxed";
+    case IR_ORD_ACQUIRE:
+        return ".acquire";
+    case IR_ORD_RELEASE:
+        return ".release";
+    case IR_ORD_ACQ_REL:
+        return ".acq_rel";
+    default:
+        return "";
+    }
+}
+
+static const char *ir_ord_name(int ord) {
+    switch (ord) {
+    case IR_ORD_RELAXED:
+        return "relaxed";
+    case IR_ORD_ACQUIRE:
+        return "acquire";
+    case IR_ORD_RELEASE:
+        return "release";
+    case IR_ORD_ACQ_REL:
+        return "acq_rel";
+    default:
+        return "seq_cst";
+    }
+}
+
 static void ir_print_instr(const IrInstr *in) {
     switch (in->op) {
     case IR_LABEL:
@@ -473,8 +503,20 @@ static void ir_print_instr(const IrInstr *in) {
         if ((in->op == IR_LOAD_IND || in->op == IR_STORE_IND) && (in->flags & IRF_VOLATILE))
             printf(".volatile");
         if ((in->op == IR_LOAD_IND || in->op == IR_STORE_IND) && (in->flags & IRF_ATOMIC))
-            printf(".atomic");
+            printf(".atomic%s", ir_ord_suffix(in->atomic_order));
+        else if (in->op == IR_ATOMIC_FETCH_ADD || in->op == IR_ATOMIC_EXCHANGE ||
+                 in->op == IR_ATOMIC_CMPXCHG || in->op == IR_FENCE)
+            printf("%s", ir_ord_suffix(in->atomic_order));
         ir_print_operand_list(in);
+        if (in->op == IR_ATOMIC_CMPXCHG && in->atomic_order != IR_ORD_SEQ_CST) {
+            int def_fail = in->atomic_order;
+            if (in->atomic_order == IR_ORD_ACQ_REL)
+                def_fail = IR_ORD_ACQUIRE;
+            else if (in->atomic_order == IR_ORD_RELEASE)
+                def_fail = IR_ORD_RELAXED;
+            if (in->atomic_fail_order != def_fail)
+                printf(", fail=%s", ir_ord_name(in->atomic_fail_order));
+        }
         break;
     }
     if (in->text && (in->op == IR_ASM || in->op == IR_LOCAL_DECL))

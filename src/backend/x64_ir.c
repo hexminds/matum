@@ -2213,7 +2213,7 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
         VarType vt = in->type;
         emit_load_scalar(cx, in->dst); /* 地址 -> rax */
         buf_append(cb, "    mov r11, rax\n");
-        if (in->flags & IRF_ATOMIC) {
+        if ((in->flags & IRF_ATOMIC) && in->atomic_order == IR_ORD_SEQ_CST) {
             emit_load_scalar(cx, in->a);
             emit_atomic_xchg_mem(cb, vt);
             break;
@@ -2739,7 +2739,8 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
         break;
     }
     case IR_FENCE:
-        buf_append(cb, "    mfence\n");
+        if (in->atomic_order == IR_ORD_SEQ_CST)
+            buf_append(cb, "    mfence\n");
         break;
     case IR_JMP:
         buf_appendf(cb, "    jmp matum_L%d\n", in->label);
