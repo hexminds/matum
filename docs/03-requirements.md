@@ -1,7 +1,7 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.51
+version: 0.52
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -43,7 +43,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | --- | --- | --- | --- | --- |
 | FR-01 | 词法分析：关键字、标识符、运算符、分隔符、`//` 注释与空白跳过 | M | 每个关键字与运算符至少被一个套件用例覆盖；注释与空行不影响 AST。`::` token 专用于限定名、`.` 专用于成员访问（ADR-0017，已实现；旧 `m.add` 写法升为 error） | I-01 |
 | FR-02 | 整数字面量：十进制 / `0x` / `0o` / `0b`，`_` 分隔符，超出 32 位按 `i64`，超出 `i64` 报错 | M | `basics/test_literals`、`basics/test_octal_separators`、`basics/test_literal_contexts` 通过；非法分隔/八进制/前缀负号各有 `compile_error` 用例断言诊断片段 | ADR-0003 |
-| FR-03 | 字符串字面量与转义：`\n \t \r \" \\ \uXXXX \UXXXXXXXX` 与直接 UTF-8 | M | `strings/test_string`、`strings/test_unicode` 通过；`--tokens` 对控制字符转义输出可读 | ADR-0008 |
+| FR-03 | 字符串与字符字面量、原生零堆文本类型：双引号 `String`（`\n \t \r \" \\ \uXXXX \UXXXXXXXX` 与直接 UTF-8，ADR-0008）；原生 `str`（16B `{ptr, len}` 零堆不可变 UTF-8 切片，非 NUL 终止、`freestanding` 字面量默认零堆 `.rdata`、禁隐式互转 `String`、禁变/下标、复用 M3c B1/XOR/R1 非逃逸保护）与 `rune`（4B 无符号 Unicode 标量值，与整数/`char` 强隔离）；单引号 `rune` 字面量（`'\n'`/`'\u{HEX}'`/单标量 UTF-8，编译期拒绝空/多标量/未闭合/代理区/`> U+10FFFF`）与零拷贝 `String::as_str(): str`（ADR-0065） | M | `strings/test_string`、`strings/test_unicode`、`utf8_types/`（正例 + `x64-freestanding` 零堆符号断言 + 13 条双前端逐字一致 `compile_error` 负例）；`--tokens` 对控制字符转义输出可读 | ADR-0008、ADR-0065 |
 | FR-04 | 表达式与优先级：`\|\|`、`&&`、比较、加减、乘除取模、一元负号；`&&`/`\|\|` 短路 | M | 优先级与结合性用例通过；短路路径不执行右操作数（副作用用例可观测） | I-03 |
 | FR-05 | 定宽整数语义：`i8`–`i64`、`u8`–`u64`、`usize`/`isize`；窄类型提升到 `i32`；64 位优先；无符号优先；按宽度回绕；移位规则 | M | `datatypes/test_i8`…`test_u64`、`test_narrow_signed`、`test_unsigned_ops`、`test_usize_isize`、`test_i64_wide` 通过 | ADR-0003 |
 | FR-06 | 浮点语义：`f32`/`f64`、字面量宽度推断、隐式转换位置、IEEE 754 NaN 比较语义、打印格式 | M | `datatypes/test_f32`、`test_f64`、`test_float_conversion`、`test_float_print`、`test_float_print_special`、`test_float_nan_compare` 通过 | ADR-0003 |

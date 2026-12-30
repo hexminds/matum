@@ -1,7 +1,7 @@
 ---
 title: Matum 需求追踪矩阵
 doc_id: TRACE
-version: 0.118
+version: 0.119
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -23,7 +23,7 @@ source_of_truth: true
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | FR-01 | 词法分析 | `06-low-level-design.md` §2、`design/keywords.md` §6 | ADR-0003、ADR-0017（`::` 分隔符规则已实现，T-16 ③ 收口） | `src/lexer/` | `basics/test_scope_token`（`--tokens` 快照）、`modules/`（旧写法 `compile_error`）、`bootstrap/stage1_scope_fields` | T-16 ③（TC-0024～0028） | 已覆盖（`TOK_SCOPE` 词法/解析/双前端/存量迁移/兼容退出全绿） |
 | FR-02 | 整数字面量与分隔符 | `design/keywords.md` §字面量 | ADR-0003 | `src/lexer/lexer_literal.c` | `basics/test_literals`、`basics/test_octal_separators`、`basics/test_literal_contexts`；`compile_error`：`basics/test_invalid_literal`、`test_invalid_octal`、`test_invalid_separator`、`test_negative_prefixed_literal` | — | 已覆盖 |
-| FR-03 | 字符串与转义 | `design/keywords.md` §字符串 | ADR-0008 | `src/lexer/`、`src/module/` | `strings/test_string`、`strings/test_unicode` | — | 已覆盖 |
+| FR-03 | 字符串与字符字面量、原生 `str`/`rune` | `06-low-level-design.md` §4、`design/keywords.md` §字符串 | ADR-0008、ADR-0065 | `src/lexer/`、`src/module/`、`src/ir/irgen.c`、`compiler/src/lexer.mtm`、`compiler/src/sema_mem.mtm`、`compiler/src/codegen_x64.mtm` | `strings/test_string`、`strings/test_unicode`、`utf8_types/`（`test_str_basic`、`test_rune_basic`、`test_rune_literals`、`test_string_as_str`、`test_str_freestanding_no_heap` 与 13 条双前端逐字一致 `compile_error`） | — | 已覆盖 |
 | FR-04 | 表达式与优先级、短路 | `design/design.md` §表达式 | ADR-0003 | `src/parser/parser_expr.c` | `basics/test_arithmetic`、`basics/test_bitwise`、`control_flow/test_control_flow` | — | 已覆盖 |
 | FR-05 | 定宽整数语义 | `06-low-level-design.md` §5 类型布局契约 | ADR-0003 | `src/ir/`、`src/backend/` | `datatypes/integer/` 全套（含 `test_i8`…`test_u64`、`test_narrow_signed`、`test_unsigned_ops`、`test_usize_isize`、`test_i64_wide`、`test_bool`、`test_byte`） | — | 已覆盖 |
 | FR-06 | 浮点语义 | `06-low-level-design.md` §5 | ADR-0003 | `src/ir/`、`src/backend/` | `datatypes/float/test_f32`、`test_f64`、`test_float_conversion`、`test_float_print`、`test_float_print_special`、`test_float_nan_compare`、`test_float_int_cast` | — | 已覆盖 |

@@ -1,7 +1,7 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.76
+version: 0.77
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -153,7 +153,9 @@ Linux 分类器遵循当前语言类型布局：每个八字节按字段递归�
 | `i64`/`u64`/`usize`/`isize`/指针 | 8 | 8 | `usize` 宽度随目标平台（x86-64 为 64 位） |
 | `i128`/`u128`（TC-0164 / ADR-0050） | 16 | 16 | 双 64 位字补码（low@0、high@8，IR 以平台无关双字与宽标志表达）；x64 栈槽 16 字节、按 16 对齐；支持 `+ - * / % & \| ^ << >>`、比较、一元 `- ~ !`、`i64`/`u64`/窄整型互转、全局/数组/指针间接访问与 Win64/SysV 传参返回；128 位与浮点互转显式诊断拒绝；8086-rom 目标编译期拒绝 |
 | `f32`/`f64` | 4 / 8 | 4 / 8 | IEEE 754 binary32/binary64 |
-| `String` | 16 | 8 | `{ptr, len}` 胖指针，非 NUL 结尾（ADR-0008）；扩容经 `call realloc`（ADR-0027） |
+| `String` | 16 | 8 | `{ptr, len}` 胖指针，非 NUL 结尾（ADR-0008）；扩容经 `call realloc`（ADR-0027）；`s.as_str(): str` 零拷贝借用视图（ADR-0065 S2） |
+| `str`（ADR-0065 / TC-0278、TC-0279） | 16 | 8 | 零堆、不可变 UTF-8 借用视图（`TYPE_STR = 22` / `TY_STR() = 20`）；`x64-freestanding` 下字面量直接落 `.rdata`、零 `malloc`/`realloc`/`free` 引用；`hosted` 下仅显式期望 `str` 时产出零堆 `.rdata` `str`（否则保持 `String`）。禁与 `String` 隐式互转、禁修改、禁直接下标 `s[i]`；逃逸检查复用 M3c B1 文案（`reference type cannot be stored in struct field '<field>'` / `reference type cannot be used in global variable '<name>'`）。C11 `str.len` 读偏移 `+8`；L2 因 `AST_STRING()` 返回 NUL 结尾 `.rdata` 指针，`str.len` 内联发射零堆 NUL 扫描循环；`8086-rom` 显式拒绝 |
+| `rune`（ADR-0065 / TC-0278、TC-0279） | 4 | 4 | 独立无符号 Unicode 标量值（`TYPE_RUNE = 23` / `TY_RUNE() = 21`）；与 `i8`/`u8`/`i32`/`u32`/`char` 禁隐式互转与算术混用，允许比较与显式 `cast`。S2 支持单引号字面量（如 `'a'`、`'\n'`、`'\u{4E2D}'`、`'中'`），词法期严格校验 RFC 3629 与标量域 `U+0000..=U+D7FF` / `U+E000..=U+10FFFF`，非法统一报错 `invalid unicode scalar value in rune literal`；`8086-rom` 显式拒绝 |
 | 数组 `T[N]` | `N × size(T)` | 按元素对齐 | 下标从 0 起，无运行期边界检查 |
 | `struct` | 字段顺序累加 | 按最大字段对齐 | 值类型，无方法、无继承 |
 | `class` | 同 struct + 单继承前缀布局 | 同上 | 值类型语义；`new` 返回 `pointer(Class)` |
