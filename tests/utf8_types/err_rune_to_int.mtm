@@ -1,0 +1,7 @@
+function bad(r: rune): i32 {
+    return r;
+}
+
+function main(): i32 {
+    return 0;
+}

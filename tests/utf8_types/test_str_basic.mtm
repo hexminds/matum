@@ -1,0 +1,18 @@
+function id_str(s: str): str {
+    return s;
+}
+
+function get_len(s: str): usize {
+    return s.len;
+}
+
+function main(): i32 {
+    let a: str = "hello";
+    let b: str = id_str(a);
+    let c: str = "Matum!";
+    let n1: usize = b.len;
+    let n2: usize = get_len(c);
+    println(cast(i32, n1));
+    println(cast(i32, n2));
+    return 0;
+}

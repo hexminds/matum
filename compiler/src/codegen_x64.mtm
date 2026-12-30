@@ -1335,7 +1335,8 @@ unsafe function node_is_string_type(cg: pointer(CodegenCtx), np: pointer(ast::As
     let off: i32 = tok_off(cg, np.type_tok);
     let len: i32 = tok_len(cg, np.type_tok);
     return tokens::buf_eq_lit(cg.src, off, len, "String") ||
-           tokens::buf_eq_lit(cg.src, off, len, "string");
+           tokens::buf_eq_lit(cg.src, off, len, "string") ||
+           tokens::buf_eq_lit(cg.src, off, len, "str");
 }
 
 unsafe function node_is_unsigned_type(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32 {
@@ -1371,6 +1372,43 @@ unsafe function TY_VOID(): i32 { return 16; }
 unsafe function TY_FN(): i32 { return 17; }   /* 受限函数指针（ADR-0026）：指针宽度 */
 unsafe function TY_I128(): i32 { return 18; } /* TC-0164 S2：128 位有符号整数 */
 unsafe function TY_U128(): i32 { return 19; } /* TC-0164 S2：128 位无符号整数 */
+unsafe function TY_STR(): i32 { return 20; }  /* ADR-0065 S1：零堆不可变 UTF-8 切片 */
+unsafe function TY_RUNE(): i32 { return 21; } /* ADR-0065 S1：独立 Unicode 标量值 */
+
+unsafe function ty_is_int_or_char_l2(t: i32): i32 {
+    if (t >= TY_I8() && t <= TY_U64()) { return 1; }
+    if (t == TY_CHAR() || is_128_ty(t) != 0) { return 1; }
+    return 0;
+}
+
+unsafe function check_l2_str_rune_conv(cg: pointer(CodegenCtx), line: i32, col: i32,
+                                       from_t: i32, to_t: i32, rhs_idx: i32): i32 {
+    if (from_t == to_t) { return 0; }
+    if (rhs_idx >= 0) {
+        let rnp: pointer(ast::AstNode) = ast::ast_get(cg.pool, rhs_idx);
+        if (rnp != null && rnp.kind == ast::AST_STRING() &&
+            (to_t == TY_STR() || to_t == TY_STRING())) {
+            return 0;
+        }
+    }
+    if (from_t == TY_STR() && to_t == TY_STRING()) {
+        diag::diag_error(line, col, "cannot implicitly convert 'str' to 'String'");
+        return 1;
+    }
+    if (from_t == TY_STRING() && to_t == TY_STR()) {
+        diag::diag_error(line, col, "cannot implicitly convert 'String' to 'str'");
+        return 1;
+    }
+    if (from_t == TY_RUNE() && ty_is_int_or_char_l2(to_t) != 0) {
+        diag::diag_error(line, col, "cannot implicitly convert 'rune' to integer type");
+        return 1;
+    }
+    if (ty_is_int_or_char_l2(from_t) != 0 && to_t == TY_RUNE()) {
+        diag::diag_error(line, col, "cannot implicitly convert integer type to 'rune'");
+        return 1;
+    }
+    return 0;
+}
 
 unsafe function is_128_ty(t: i32): i32 {
     if (t == TY_I128() || t == TY_U128()) { return 1; }
@@ -1409,6 +1447,8 @@ unsafe function node_type_tag(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)
     if (tokens::buf_eq_lit(cg.src, off, len, "f64")) { return TY_F64(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "String") ||
         tokens::buf_eq_lit(cg.src, off, len, "string")) { return TY_STRING(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "str")) { return TY_STR(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "rune")) { return TY_RUNE(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "void")) { return TY_VOID(); }
     if (find_struct(cg, off, len) >= 0) { return TY_STRUCT(); }
     return TY_I32();
@@ -1532,6 +1572,8 @@ unsafe function type_tok_tag(cg: pointer(CodegenCtx), tok: i32): i32 {
     if (tokens::buf_eq_lit(cg.src, off, len, "f64")) { return TY_F64(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "String") ||
         tokens::buf_eq_lit(cg.src, off, len, "string")) { return TY_STRING(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "str")) { return TY_STR(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "rune")) { return TY_RUNE(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "void")) { return TY_VOID(); }
     if (find_struct(cg, off, len) >= 0) { return TY_STRUCT(); }
     return TY_I32();
@@ -1596,7 +1638,7 @@ unsafe function ty_is_float(t: i32): i32 {
 unsafe function ty_size(t: i32): i32 {
     if (t == 1 || t == 5 || t == 9 || t == 10) { return 1; }
     if (t == 2 || t == 6) { return 2; }
-    if (t == 3 || t == 7 || t == 11) { return 4; }
+    if (t == 3 || t == 7 || t == 11 || t == 21) { return 4; }
     return 8;
 }
 
@@ -4715,7 +4757,8 @@ unsafe function expr_is_string(cg: pointer(CodegenCtx), idx: i32): i32 {
     if (np.kind == ast::AST_CALL()) {
         let rfi: i32 = resolve_func_call(cg, idx, 0);
         if (rfi >= 0) {
-            if (dereference(cg.fn_ret_type + rfi) == TY_STRING()) { return 1; }
+            if (dereference(cg.fn_ret_type + rfi) == TY_STRING() ||
+        dereference(cg.fn_ret_type + rfi) == TY_STR()) { return 1; }
             return 0;
         }
         let vcallee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
@@ -4723,7 +4766,7 @@ unsafe function expr_is_string(cg: pointer(CodegenCtx), idx: i32): i32 {
             let fp_found: i32 = 0;
             let fp_ret: i32 = fn_var_ret_tag(cg, vcallee.text_off, vcallee.text_len, address(fp_found));
             if (fp_found != 0) {
-                if (fp_ret == TY_STRING()) { return 1; }
+                if (fp_ret == TY_STRING() || fp_ret == TY_STR()) { return 1; }
                 return 0;
             }
         }
@@ -4744,6 +4787,11 @@ unsafe function expr_is_string(cg: pointer(CodegenCtx), idx: i32): i32 {
         return 0;
     }
     if (np.kind == ast::AST_FIELD()) {
+        if (np.tok_idx >= 0 &&
+            tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "len") != 0 &&
+            expr_type_tag(cg, np.a, null) == TY_STR()) {
+            return TY_U64();
+        }
         let si: i32 = expr_struct_idx(cg, np.a);
         let f_off: i32 = np.text_off;
         let f_len: i32 = np.text_len;
@@ -4800,6 +4848,8 @@ unsafe function ab_ty_tag(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t: i32, 
     if (t == TY_F32()) { ab_str(ab, "f32"); return; }
     if (t == TY_F64()) { ab_str(ab, "f64"); return; }
     if (t == TY_STRING()) { ab_str(ab, "str"); return; }
+    if (t == TY_STR()) { ab_str(ab, "zstr"); return; }
+    if (t == TY_RUNE()) { ab_str(ab, "rune"); return; }
     if (t == TY_STRUCT() && sidx >= 0 && cg.sr != null) {
         ab_str(ab, "s_");
         ab_span(ab, cg.sr.names, dereference(cg.sr.st_offs + sidx), dereference(cg.sr.st_lens + sidx));
@@ -5149,6 +5199,8 @@ unsafe function ty_tag_name(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t: i32
     if (t == TY_F32()) { ab_str(ab, "f32"); return; }
     if (t == TY_F64()) { ab_str(ab, "f64"); return; }
     if (t == TY_STRING()) { ab_str(ab, "String"); return; }
+    if (t == TY_STR()) { ab_str(ab, "str"); return; }
+    if (t == TY_RUNE()) { ab_str(ab, "rune"); return; }
     if (t == TY_VOID()) { ab_str(ab, "void"); return; }
     if (t == TY_PTR()) { ab_str(ab, "pointer"); return; }
     if (t == TY_FN()) { ab_str(ab, "function"); return; }
@@ -5313,6 +5365,11 @@ unsafe function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: point
         return TY_I32();
     }
     if (np.kind == ast::AST_FIELD()) {
+        if (np.tok_idx >= 0 &&
+            tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "len") != 0 &&
+            expr_type_tag(cg, np.a, null) == TY_STR()) {
+            return TY_U64();
+        }
         let si: i32 = expr_struct_idx(cg, np.a);
         let fi: i32 = find_struct_field(cg, si, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
         if (fi >= 0) {
@@ -7252,6 +7309,23 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
     }
 
     if (np.kind == ast::AST_FIELD()) {
+        if (np.tok_idx >= 0 &&
+            tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "len") != 0 &&
+            expr_type_tag(cg, np.a, null) == TY_STR()) {
+            let lbl_loop: i32 = new_label(cg);
+            let lbl_done: i32 = new_label(cg);
+            emit_expr(cg, np.a);
+            ab_str(ab, "    xor ecx, ecx\n");
+            emit_lbl(ab, lbl_loop);
+            ab_str(ab, ":\n    cmp byte ptr [rax + rcx], 0\n    je ");
+            emit_lbl(ab, lbl_done);
+            ab_str(ab, "\n    inc rcx\n    jmp ");
+            emit_lbl(ab, lbl_loop);
+            ab_ch(ab, 10);
+            emit_lbl(ab, lbl_done);
+            ab_str(ab, ":\n    mov rax, rcx\n");
+            return;
+        }
         let base: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
         if (base != null && base.kind == ast::AST_IDENT()) {
             let qm: i32 = resolve_import_alias(cg, base.text_off, base.text_len);
@@ -7342,6 +7416,24 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
     }
 
     if (np.kind == ast::AST_INDEX() || np.kind == ast::AST_FIELD()) {
+        if (np.kind == ast::AST_INDEX()) {
+            let idx_base: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+            if (idx_base != null && idx_base.kind == ast::AST_IDENT()) {
+                let ili: i32 = find_local_idx(cg, idx_base.text_off, idx_base.text_len);
+                if (ili >= 0 && dereference(cg.loc_type + ili) == TY_STR() &&
+                    dereference(cg.loc_is_arr + ili) == 0) {
+                    diag::diag_error(np.line, np.col, "str does not support direct indexing; use byte/utf8 helpers");
+                    return;
+                }
+                if (ili < 0) {
+                    let igi: i32 = find_global_idx(cg, idx_base.text_off, idx_base.text_len);
+                    if (igi >= 0 && dereference(cg.glob_type + igi) == TY_STR()) {
+                        diag::diag_error(np.line, np.col, "str does not support direct indexing; use byte/utf8 helpers");
+                        return;
+                    }
+                }
+            }
+        }
         let sz: i32 = emit_lvalue_addr(cg, idx);
         let et: i32 = expr_type_tag(cg, idx, null);
         if (et == TY_F32()) { ab_str(ab, "    movss xmm0, dword ptr [rax]\n"); }
@@ -7356,7 +7448,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         let ct: i32 = node_type_tag(cg, np);
         let ctok: i32 = 0;
         if ((ct >= TY_I8() && ct <= TY_CHAR()) || ct == TY_PTR() ||
-            ct == TY_FN() || is_128_ty(ct) != 0) {
+            ct == TY_FN() || ct == TY_RUNE() || is_128_ty(ct) != 0) {
             ctok = 1;
         }
         if (ctok == 0) {
@@ -9290,6 +9382,8 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
                 ab_str(ab, "], rdx\n");
             } else {
                 if (np.a >= 0) {
+                    let init_ty: i32 = expr_type_tag(cg, np.a, null);
+                    let _ = check_l2_str_rune_conv(cg, np.line, np.col, init_ty, vty, np.a);
                     emit_expr_as_type(cg, np.a, vty);
                 } else {
                     ab_str(ab, "    xor eax, eax\n");
@@ -9320,6 +9414,11 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
     if (np.kind == ast::AST_ASSIGN()) {
         /* ADR-0033：只读引用/只读原始指针禁止写透（dereference(p) = x）。 */
         let lhs0: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (lhs0 != null && lhs0.kind == ast::AST_FIELD() &&
+            expr_type_tag(cg, lhs0.a, null) == TY_STR()) {
+            diag::diag_error(np.line, np.col, "str is immutable and cannot be mutated");
+            return;
+        }
         if (lhs0 != null && lhs0.kind == ast::AST_UNARY() && lhs0.tok_idx >= 0 &&
             tokens::buf_eq_lit(cg.src, tok_off(cg, lhs0.tok_idx), tok_len(cg, lhs0.tok_idx), "dereference")) {
             let otf: i32 = expr_tflags(cg, lhs0.a);
@@ -9549,6 +9648,8 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             ab_int(ab, cast(i64, cg.cur_sret_slot));
             ab_str(ab, "]\n");
         } elseif (np.a >= 0) {
+            let ret_expr_ty: i32 = expr_type_tag(cg, np.a, null);
+            let _ = check_l2_str_rune_conv(cg, np.line, np.col, ret_expr_ty, cg.cur_ret_type, np.a);
             emit_expr_as_type(cg, np.a, cg.cur_ret_type);
         } else {
             ab_str(ab, "    xor eax, eax\n");

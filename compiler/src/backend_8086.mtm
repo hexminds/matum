@@ -409,6 +409,16 @@ unsafe function gate_check_type(g: pointer(GateCtx), np: pointer(ast::AstNode), 
         g.failed = 1;
         return -1;
     }
+    if (np.type_tok >= 0 && tokens::buf_eq_lit(g.src, b86_tok_off(g.tl, np.type_tok), b86_tok_len(g.tl, np.type_tok), "str") != 0) {
+        b86_diag(g.path, line, "str is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
+    if (np.type_tok >= 0 && tokens::buf_eq_lit(g.src, b86_tok_off(g.tl, np.type_tok), b86_tok_len(g.tl, np.type_tok), "rune") != 0) {
+        b86_diag(g.path, line, "rune is not supported on target 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
     if (tk == T86_STRUCT()) {
         b86_diag(g.path, line, "struct/class is not supported on target 8086-rom");
         g.failed = 1;

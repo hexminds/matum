@@ -11,6 +11,10 @@ const char *tok_type_name(TokenType type) {
         return "CHAR";
     case TOK_STRING_TYPE:
         return "String";
+    case TOK_STR:
+        return "STR";
+    case TOK_RUNE:
+        return "RUNE";
     case TOK_VOID:
         return "VOID";
     case TOK_BOOL:

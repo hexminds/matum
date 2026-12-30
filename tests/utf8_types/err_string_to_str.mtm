@@ -1,0 +1,7 @@
+function bad(s: String): void {
+    let v: str = s;
+}
+
+function main(): i32 {
+    return 0;
+}

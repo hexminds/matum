@@ -325,7 +325,7 @@ static void emit_load_scalar(EmitCtx *cx, IrOperand op) {
             buf_append(cb, "    xor eax, eax\n");
             break;
         }
-        if (s->is_string || op.type == TYPE_STRING || is_128bit_type(op.type)) {
+        if (s->is_string || is_string_type(op.type) || is_128bit_type(op.type)) {
             buf_appendf(cb, "    mov rax, qword ptr [rbp %d]\n", s->off);
             buf_appendf(cb, "    mov rdx, qword ptr [rbp %d]\n", s->len_off);
         } else if (s->is_array) {
@@ -371,7 +371,7 @@ static void emit_store_scalar(EmitCtx *cx, IrOperand dst) {
         if (!s) {
             break;
         }
-        if (s->is_string || dst.type == TYPE_STRING || is_128bit_type(dst.type)) {
+        if (s->is_string || is_string_type(dst.type) || is_128bit_type(dst.type)) {
             buf_appendf(cb, "    mov qword ptr [rbp %d], rax\n", s->off);
             buf_appendf(cb, "    mov qword ptr [rbp %d], rdx\n", s->len_off);
         } else if (type_is_pointer(dst.type) || is_64bit_type(dst.type)) {
@@ -472,7 +472,7 @@ static void emit_store_float(EmitCtx *cx, IrOperand dst, int is_f64) {
 static void emit_store_result(EmitCtx *cx, IrOperand dst, VarType type) {
     if (type == TYPE_VOID)
         return;
-    if (type == TYPE_STRING)
+    if (is_string_type(type))
         emit_store_scalar(cx, dst);
     else if (is_float_type(type))
         emit_store_float(cx, dst, type == TYPE_F64);
@@ -481,7 +481,7 @@ static void emit_store_result(EmitCtx *cx, IrOperand dst, VarType type) {
 }
 
 static void emit_load_result(EmitCtx *cx, IrOperand src, VarType type) {
-    if (type == TYPE_STRING)
+    if (is_string_type(type))
         emit_load_scalar(cx, src);
     else if (is_float_type(type))
         emit_load_float(cx, src);
@@ -560,7 +560,7 @@ static void emit_load_indirect(EmitCtx *cx, VarType type) {
     CodeBuf *cb = cx->cb;
     if (is_128bit_type(type)) {
         buf_append(cb, "    mov rdx, qword ptr [rax + 8]\n    mov rax, qword ptr [rax]\n");
-    } else if (type == TYPE_STRING) {
+    } else if (is_string_type(type)) {
         buf_append(cb, "    mov rdx, qword ptr [rax + 8]\n");
         buf_append(cb, "    mov rax, qword ptr [rax]\n");
     } else if (is_float_type(type)) {
@@ -761,7 +761,7 @@ static int sysv_enum_has_payload(const char *name) {
 }
 
 static int sysv_type_align(VarType type, const char *name) {
-    if (type_is_pointer(type) || type_is_fn(type) || type == TYPE_STRING)
+    if (type_is_pointer(type) || type_is_fn(type) || is_string_type(type))
         return 8;
     if (type_is_struct(type)) {
         StructDef *def = name ? struct_registry_lookup(name) : NULL;
@@ -805,7 +805,7 @@ static int sysv_classify_at(SysvValue *value, VarType type, const char *name, in
         sysv_merge_class(value, base, 8, SYSV_INTEGER);
         return 1;
     }
-    if (type == TYPE_STRING) {
+    if (is_string_type(type)) {
         sysv_merge_class(value, base, 16, SYSV_INTEGER);
         return 1;
     }
@@ -865,7 +865,7 @@ static SysvValue sysv_describe_value(VarType type, const char *name, int force_a
     SysvValue value;
     memset(&value, 0, sizeof(value));
     value.size = type_size_named(type, name);
-    value.aggregate = force_aggregate || type == TYPE_STRING || type_is_struct(type) ||
+    value.aggregate = force_aggregate || is_string_type(type) || type_is_struct(type) ||
                       sysv_enum_has_payload(name);
     if (value.size < 1)
         value.size = 1;
@@ -993,7 +993,7 @@ static void sysv_store_reg_to_chunk(CodeBuf *cb, const char *base, int offset, i
 
 static int sysv_param_is_aggregate(const IrParam *param) {
     return !param->is_array &&
-           (param->type == TYPE_STRING || type_is_struct(param->type) ||
+           (is_string_type(param->type) || type_is_struct(param->type) ||
             (type_is_enum(param->type) && sysv_enum_has_payload(type_enum_name(param->type))));
 }
 
@@ -1073,7 +1073,7 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in, const BackendAbi *abi
             arg_name = type_agg_name_deep(arg->pass_type);
         int aggregate = arg->mode == IR_ARG_STRUCT ||
                         (!pointer_value && type_is_struct(arg->pass_type) && !arg->op.is_array) ||
-                        arg->pass_type == TYPE_STRING ||
+                        is_string_type(arg->pass_type) ||
                         (type_is_enum(arg->pass_type) && sysv_enum_has_payload(arg_name));
         VarType abi_type = pointer_value ? arg->op.type : arg->pass_type;
         plans[i].value = sysv_describe_value(abi_type, arg_name, aggregate);
@@ -1092,7 +1092,7 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in, const BackendAbi *abi
         IrCallArg *arg = &in->args[i];
         char dst[64];
         sysv_mem_ref(dst, sizeof(dst), "rsp", plan->stack_offset);
-        if (arg->pass_type == TYPE_STRING) {
+        if (is_string_type(arg->pass_type)) {
             emit_load_scalar(cx, arg->op);
             buf_appendf(cb,
                         "    mov qword ptr %s, rax\n"
@@ -1126,7 +1126,7 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in, const BackendAbi *abi
         if (plan->on_stack)
             continue;
         IrCallArg *arg = &in->args[i];
-        if (arg->pass_type == TYPE_STRING) {
+        if (is_string_type(arg->pass_type)) {
             sysv_emit_string_pair(cx, arg->op, abi->call_gp_regs[plan->regs[0]],
                                   abi->call_gp_regs[plan->regs[1]]);
         } else if (plan->value.aggregate) {
@@ -1243,7 +1243,7 @@ static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *ab
         if (arg->mode == IR_ARG_XMM)
             xmm_slots++;
         else if (arg->mode == IR_ARG_GP &&
-                 (arg->op.type == TYPE_STRING || is_128bit_type(arg->pass_type) ||
+                 (is_string_type(arg->op.type) || is_128bit_type(arg->pass_type) ||
                   is_128bit_type(arg->op.type)))
             gp_slots += 2;
         else
@@ -1276,7 +1276,7 @@ static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *ab
         IrCallArg *arg = &in->args[i];
         int arg128 = arg->mode == IR_ARG_GP &&
                      (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type));
-        int slots = arg128 ? 2 : ((arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1);
+        int slots = arg128 ? 2 : ((arg->mode == IR_ARG_GP && is_string_type(arg->op.type)) ? 2 : 1);
         int *counter = arg->mode == IR_ARG_XMM ? &xmm : &gp;
         int limit = arg->mode == IR_ARG_XMM ? abi->call_max_xmm : abi->call_max_gp;
         for (int s = 0; s < slots; s++) {
@@ -1334,7 +1334,7 @@ static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *ab
             int arg128 = arg->mode == IR_ARG_GP &&
                          (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type));
             int slots =
-                arg128 ? 2 : ((arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1);
+                arg128 ? 2 : ((arg->mode == IR_ARG_GP && is_string_type(arg->op.type)) ? 2 : 1);
             if (arg->mode == IR_ARG_XMM) {
                 xmm_idx[i] = xmm;
                 xmm += slots;
@@ -1349,7 +1349,7 @@ static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *ab
             int arg128 = arg->mode == IR_ARG_GP &&
                          (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type));
             int slots =
-                arg128 ? 2 : ((arg->mode == IR_ARG_GP && arg->op.type == TYPE_STRING) ? 2 : 1);
+                arg128 ? 2 : ((arg->mode == IR_ARG_GP && is_string_type(arg->op.type)) ? 2 : 1);
             int limit = arg->mode == IR_ARG_XMM ? abi->call_max_xmm : abi->call_max_gp;
             if (arg->mode == IR_ARG_XMM) {
                 int idx = xmm_idx[i];
@@ -1437,7 +1437,7 @@ static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *ab
     VarType rt = in->type;
     if (rt == TYPE_VOID)
         return;
-    if (rt == TYPE_STRING)
+    if (is_string_type(rt))
         emit_store_scalar(cx, in->dst);
     else if (is_float_type(rt))
         emit_store_float(cx, in->dst, rt == TYPE_F64);
@@ -1913,7 +1913,7 @@ static void emit_intrinsic(EmitCtx *cx, const IrInstr *in) {
     /* 结果写回 */
     if (in->dst.type == TYPE_VOID)
         return;
-    if (in->dst.type == TYPE_STRING)
+    if (is_string_type(in->dst.type))
         emit_store_scalar(cx, in->dst);
     else
         emit_store_scalar(cx, in->dst);
@@ -2179,7 +2179,7 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
         break;
     }
     case IR_STORE: {
-        if (in->type == TYPE_STRING) {
+        if (is_string_type(in->type)) {
             if (in->a.kind == IRV_IMM) {
                 emit_store_string_zero(cx, in->dst);
                 break;
@@ -2218,7 +2218,7 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
             emit_atomic_xchg_mem(cb, vt);
             break;
         }
-        if (vt == TYPE_STRING || is_128bit_type(vt)) {
+        if (is_string_type(vt) || is_128bit_type(vt)) {
             emit_load_scalar(cx, in->a);
             buf_append(cb, "    mov qword ptr [r11], rax\n");
             buf_append(cb, "    mov qword ptr [r11 + 8], rdx\n");
@@ -2812,7 +2812,7 @@ static void note_temp(EmitCtx *cx, IrOperand op, int pos) {
     int idx = temp_number(op.name);
     if (idx < 0) {
         /* 命名不合约定：退化为全程存活的固定槽，保守但正确 */
-        slot_add(cx, op.name, op.type, type_aggregate_name(op.type), 0, 0, op.type == TYPE_STRING,
+        slot_add(cx, op.name, op.type, type_aggregate_name(op.type), 0, 0, is_string_type(op.type),
                  0, 0);
         return;
     }
@@ -2830,7 +2830,7 @@ static void note_temp(EmitCtx *cx, IrOperand op, int pos) {
         t->name = op.name;
         t->type = op.type;
         t->struct_name = type_aggregate_name(op.type);
-        t->is_string = op.type == TYPE_STRING;
+        t->is_string = is_string_type(op.type);
         t->def_pos = pos;
         t->last_use = pos;
         return;
@@ -2853,7 +2853,7 @@ static void layout_function(EmitCtx *cx, IrFunc *fn) {
     for (int i = 0; i < fn->param_count; i++) {
         IrParam *p = &fn->params[i];
         slot_add(cx, p->name, p->type, type_aggregate_name(p->type), p->is_array, p->is_array,
-                 p->type == TYPE_STRING, 0, 0);
+                 is_string_type(p->type), 0, 0);
     }
 
     for (int i = 0; i < fn->code_count; i++) {
@@ -3129,7 +3129,7 @@ static void emit_params(EmitCtx *cx, IrFunc *fn, CodeBuf *body) {
             continue;
         }
 
-        if (p->type == TYPE_STRING) {
+        if (is_string_type(p->type)) {
             if (gp < max_slots)
                 buf_appendf(cb, "    mov qword ptr [rbp %d], %s\n", s->off, pr64[gp]);
             else if (abi->read_stack_params) {

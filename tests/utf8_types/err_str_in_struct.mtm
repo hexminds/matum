@@ -1,0 +1,7 @@
+struct BadHolder {
+    text: str;
+}
+
+function main(): i32 {
+    return 0;
+}

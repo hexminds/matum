@@ -1,0 +1,7 @@
+function bad(s: str): u8 {
+    return s[0];
+}
+
+function main(): i32 {
+    return 0;
+}

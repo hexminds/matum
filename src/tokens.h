@@ -10,6 +10,8 @@ typedef enum {
     TOK_INT,
     TOK_CHAR,
     TOK_STRING_TYPE,
+    TOK_STR,
+    TOK_RUNE,
     TOK_VOID,
     /* 关键字 - primitive types */
     TOK_BOOL,

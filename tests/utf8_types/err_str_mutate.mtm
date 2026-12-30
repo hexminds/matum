@@ -1,0 +1,7 @@
+function bad(s: str): void {
+    s.len = 0;
+}
+
+function main(): i32 {
+    return 0;
+}

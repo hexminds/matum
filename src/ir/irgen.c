@@ -1664,6 +1664,9 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         return find_global_array_type(node->array_access_name);
     }
     case AST_FIELD_ACCESS: {
+        if (node->field_name && strcmp(node->field_name, "len") == 0 &&
+            type_strip_const(expr_type_cx(cx, node->field_object)) == TYPE_STR)
+            return TYPE_USIZE;
         const char *obj_struct = expr_struct_name_cx(cx, node->field_object);
         if (!obj_struct)
             return TYPE_INT;
@@ -4417,9 +4420,10 @@ static IrOperand lower_cast(GenCtx *cx, ASTNode *node) {
     int target_is_fn = type_is_fn(target);
     int source_is_enum = (type_is_enum(source_type));
     int source_is_float = is_float_type(source_type);
-    int source_is_int = type_is_integer(source_type) || source_is_enum;
+    int source_is_int = type_is_integer(source_type) || source_is_enum ||
+                        type_strip_const(source_type) == TYPE_RUNE;
     int source_is_ptr = type_is_pointer(source_type);
-    int target_is_int = type_is_integer(target);
+    int target_is_int = type_is_integer(target) || type_strip_const(target) == TYPE_RUNE;
     int target_is_ptr = type_is_pointer(target);
 
     /* 函数指针与 pointer(byte)/pointer(u8) 之间仅允许显式未检查往返。 */
@@ -4449,7 +4453,68 @@ static IrOperand lower_cast(GenCtx *cx, ASTNode *node) {
     return emit_conv(cx, src, target, IRC_CAST);
 }
 
+static int is_int_or_char_type(VarType t) {
+    VarType b = type_strip_const(t);
+    return b == TYPE_INT || b == TYPE_CHAR || b == TYPE_BYTE || b == TYPE_I8 || b == TYPE_I16 ||
+           b == TYPE_I32 || b == TYPE_I64 || b == TYPE_I128 || b == TYPE_U8 || b == TYPE_U16 ||
+           b == TYPE_U32 || b == TYPE_U64 || b == TYPE_U128 || b == TYPE_USIZE || b == TYPE_ISIZE;
+}
+
+static int check_str_rune_implicit_conv(ASTNode *node, VarType from, VarType to,
+                                        const ASTNode *expr) {
+    VarType f = type_strip_const(from);
+    VarType t = type_strip_const(to);
+    if (f == t)
+        return 0;
+    /* String literals may adapt directly to str (zero-heap .rdata) or String (ADR-0008). */
+    if (expr && expr->type == AST_STRING && (t == TYPE_STR || t == TYPE_STRING))
+        return 0;
+    if (f == TYPE_STR && t == TYPE_STRING) {
+        irgen_error_at(node, "cannot implicitly convert 'str' to 'String'");
+        return 1;
+    }
+    if (f == TYPE_STRING && t == TYPE_STR) {
+        irgen_error_at(node, "cannot implicitly convert 'String' to 'str'");
+        return 1;
+    }
+    if (f == TYPE_RUNE && is_int_or_char_type(t)) {
+        irgen_error_at(node, "cannot implicitly convert 'rune' to integer type");
+        return 1;
+    }
+    if (is_int_or_char_type(f) && t == TYPE_RUNE) {
+        irgen_error_at(node, "cannot implicitly convert integer type to 'rune'");
+        return 1;
+    }
+    return 0;
+}
+
 static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
+    if (node->field_name && strcmp(node->field_name, "len") == 0 &&
+        type_strip_const(expr_type_cx(cx, node->field_object)) == TYPE_STR) {
+        IrOperand str_val = lower_expr(cx, node->field_object);
+        IrOperand tmp_slot = ir_new_temp(cx->fn, TYPE_STR);
+        IrInstr *st = ir_emit(cx->fn, IR_STORE);
+        st->dst = tmp_slot;
+        st->a = str_val;
+        st->type = TYPE_STR;
+        IrOperand base = emit_lea(cx, tmp_slot, type_make_pointer(TYPE_VOID), NULL);
+        IrOperand addr = ir_new_temp(cx->fn, type_make_pointer(TYPE_USIZE));
+        IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
+        add->dst = addr;
+        add->a = base;
+        add->imm = 8;
+        add->type = addr.type;
+        IrOperand dst = ir_new_temp(cx->fn, TYPE_USIZE);
+        IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
+        ld->dst = dst;
+        ld->a = addr;
+        ld->type = TYPE_USIZE;
+        if (cx->ssa_on && cx->ssa_func) {
+            cx->ssa_func->incomplete = 1;
+            cx->ssa_last = ssa_invalid();
+        }
+        return dst;
+    }
     const char *obj_struct = expr_struct_name_cx(cx, node->field_object);
     int off = obj_struct ? struct_registry_field_offset(obj_struct, node->field_name) : -1;
     if (off < 0) {
@@ -4498,9 +4563,15 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
 }
 
 static IrOperand lower_array_access(GenCtx *cx, ASTNode *node) {
+    GenLocal *arr_v = gen_find_local(cx, node->array_access_name);
+    VarType target_t = arr_v ? type_strip_const(arr_v->type)
+                             : type_strip_const(find_global_var_type(node->array_access_name));
+    if (target_t == TYPE_STR && (!arr_v || !arr_v->is_array)) {
+        irgen_error_at(node, "str does not support direct indexing; use byte/utf8 helpers");
+        return ir_none();
+    }
     IrOperand idx = lower_expr(cx, node->array_access_index);
     SsaValue ssa_idx = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    GenLocal *arr_v = gen_find_local(cx, node->array_access_name);
     long long arr_len =
         arr_v ? (long long)arr_v->array_size : find_global_array_size(node->array_access_name);
     if (arr_len > 0) {
@@ -5364,7 +5435,7 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
             (void)lower_expr(cx, node->var_init);
         return;
     }
-    int is_string = node->var_type == TYPE_STRING;
+    int is_string = node->var_type == TYPE_STRING || node->var_type == TYPE_STR;
     const char *vstruct = type_agg_name_deep(node->var_type);
     gen_add_local_ex(cx, node->var_name, node->var_type, vstruct, 0, 0, is_string, 0, 1);
     if (node->var_init && node->var_init->type == AST_UNARY && node->var_init->unary_op &&
@@ -5439,8 +5510,10 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
     }
 
     if (node->var_init) {
+        VarType init_t = expr_type_cx(cx, node->var_init);
+        check_str_rune_implicit_conv(node, init_t, node->var_type, node->var_init);
         IrOperand val = lower_expr(cx, node->var_init);
-        val = convert_to(cx, val, expr_type_cx(cx, node->var_init), node->var_type);
+        val = convert_to(cx, val, init_t, node->var_type);
         if (cx->ssa_on && ssa_scalar_ok(node->var_type))
             ssa_bind_local(cx, node->var_name, cx->ssa_last);
         IrInstr *in = ir_emit(cx->fn, IR_STORE);
@@ -5566,8 +5639,10 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
         }
     }
 
+    VarType rhs_t = expr_type_cx(cx, node->assign_expr);
+    check_str_rune_implicit_conv(node, rhs_t, target_vt, node->assign_expr);
     IrOperand val = lower_expr(cx, node->assign_expr);
-    val = convert_to(cx, val, expr_type_cx(cx, node->assign_expr), target_vt);
+    val = convert_to(cx, val, rhs_t, target_vt);
     if (cx->ssa_on) {
         if (av && !av->is_array && ssa_scalar_ok(target_vt)) {
             ssa_bind_local(cx, node->assign_name, cx->ssa_last);
@@ -5587,6 +5662,10 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
 }
 
 static void lower_field_assign(GenCtx *cx, ASTNode *node) {
+    if (type_strip_const(expr_type_cx(cx, node->field_object)) == TYPE_STR) {
+        irgen_error_at(node, "str is immutable and cannot be mutated");
+        return;
+    }
     const char *obj_struct = expr_struct_name_cx(cx, node->field_object);
     int off = obj_struct ? struct_registry_field_offset(obj_struct, node->field_name) : -1;
     if (off < 0) {
@@ -6154,8 +6233,10 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
             in->flags |= IRF_SRET;
             return;
         }
+        VarType ret_expr_t = expr_type_cx(cx, node->expr);
+        check_str_rune_implicit_conv(node, ret_expr_t, cx->ret_type, node->expr);
         IrOperand val = lower_expr(cx, node->expr);
-        val = convert_to(cx, val, expr_type_cx(cx, node->expr), cx->ret_type);
+        val = convert_to(cx, val, ret_expr_t, cx->ret_type);
         if (cx->ssa_on && cx->ssa_cur && cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE)
             ssa_term_return(cx->ssa_cur, cx->ssa_last, ssa_value_valid(cx->ssa_last));
         emit_defer_slice(cx, 0, 0);
@@ -7341,6 +7422,8 @@ static int ir_type_is_ref_any(VarType t) {
 
 static int ir_type_is_view(VarType t) {
     VarType base = type_strip_const(t);
+    if (base == TYPE_STR)
+        return 1;
     const char *name = type_struct_name(base);
     if (!name)
         return 0;
@@ -8696,7 +8779,7 @@ static void lower_function(ASTNode *decl, int from_input) {
         const char *param_struct =
             (decl->owner_class && i == 0) ? decl->owner_class : type_agg_name_deep(pt);
         int is_array = decl->is_array_param && decl->is_array_param[i];
-        int is_string = pt == TYPE_STRING;
+        int is_string = pt == TYPE_STRING || pt == TYPE_STR;
 
         fn->params[i].name = safe_strdup(decl->params[i]->value);
         fn->params[i].type = pt;
@@ -8747,7 +8830,7 @@ static void lower_function(ASTNode *decl, int from_input) {
 
 static void lower_global_var(ASTNode *stmt, int from_input) {
     int is_128 = is_128bit_type(stmt->var_type);
-    int is_string = stmt->var_type == TYPE_STRING;
+    int is_string = stmt->var_type == TYPE_STRING || stmt->var_type == TYPE_STR;
     IrGlobal *g = ir_add_global(P, stmt->var_name, IRG_VAR);
     g->from_input = from_input;
     g->type = stmt->var_type;

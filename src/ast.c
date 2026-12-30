@@ -57,7 +57,10 @@ static int struct_field_type_size(VarType t) {
     case TYPE_U128:
         return 16;
     case TYPE_STRING:
+    case TYPE_STR:
         return 16;
+    case TYPE_RUNE:
+        return 4;
     default:
         return 4;
     }
@@ -416,6 +419,10 @@ const char *var_type_name(VarType t) {
         return "struct";
     case TYPE_ENUM:
         return "enum";
+    case TYPE_STR:
+        return "str";
+    case TYPE_RUNE:
+        return "rune";
     default:
         return "unknown";
     }
@@ -1129,7 +1136,11 @@ void enum_payload_layout(VarType t, int *out_size, int *out_align) {
             align = 16;
             break;
         case TYPE_STRING:
+        case TYPE_STR:
             align = 8;
+            break;
+        case TYPE_RUNE:
+            align = 4;
             break;
         default:
             align = 4;

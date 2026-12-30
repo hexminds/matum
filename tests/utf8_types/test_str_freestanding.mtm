@@ -1,0 +1,13 @@
+#[panic_handler]
+unsafe function on_panic(msg: String): void {
+    while (1 == 1) {}
+}
+
+function banner_len(s: str): usize {
+    return s.len;
+}
+
+export function _start(): usize {
+    let msg: str = "Atalanta kernel";
+    return banner_len(msg);
+}

@@ -1471,6 +1471,12 @@ static int gate_type(VarType t, const char *what, const char *name, int line, co
     case TYPE_STRING:
         diag_error(path, line, 0, "String is not supported on target 8086-rom (%s '%s')", what, nm);
         return -1;
+    case TYPE_STR:
+        diag_error(path, line, 0, "str is not supported on target 8086-rom (%s '%s')", what, nm);
+        return -1;
+    case TYPE_RUNE:
+        diag_error(path, line, 0, "rune is not supported on target 8086-rom (%s '%s')", what, nm);
+        return -1;
     case TYPE_STRUCT:
         diag_error(path, line, 0, "struct/class is not supported on target 8086-rom (%s '%s')",
                    what, nm);

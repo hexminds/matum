@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "零堆 str 与 rune",
+    "description": "ADR-0065：零堆不可变 UTF-8 str 切片与独立 Unicode 标量 rune"
+  },
+  "en": {
+    "name": "Zero-Heap str & rune",
+    "description": "ADR-0065: Zero-heap immutable UTF-8 str slice and standalone Unicode scalar rune"
+  },
+  "order": 49
+}

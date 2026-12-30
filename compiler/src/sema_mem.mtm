@@ -1334,6 +1334,7 @@ unsafe function b1_node_is_view(sc: pointer(SemaCtx), np: pointer(ast::AstNode))
     let tlen: i32 = sm_tok_len(sc, np.type_tok);
     if (tokens::buf_eq_lit(sc.src, toff, tlen, "Slice") != 0) { return 1; }
     if (tokens::buf_eq_lit(sc.src, toff, tlen, "Str") != 0) { return 1; }
+    if (tokens::buf_eq_lit(sc.src, toff, tlen, "str") != 0) { return 1; }
     if (tlen >= 8 && tokens::buf_eq_lit(sc.src, toff, 8, "Slice__T") != 0) { return 1; }
     return 0;
 }

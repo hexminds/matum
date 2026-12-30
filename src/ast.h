@@ -79,6 +79,8 @@ enum {
     TYPE_ISIZE,  /* target-dependent: 64-bit on x86-64 */
     TYPE_STRUCT, /* user-defined struct type */
     TYPE_ENUM,   /* user-defined enum type */
+    TYPE_STR,    /* zero-heap immutable UTF-8 slice (ADR-0065) */
+    TYPE_RUNE,   /* standalone Unicode scalar value (ADR-0065) */
 };
 
 typedef TypeId VarType;

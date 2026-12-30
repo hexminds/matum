@@ -1,0 +1,22 @@
+function is_newline(r: rune): i32 {
+    let nl: rune = cast(rune, 10);
+    if (r == nl) {
+        return 1;
+    }
+    return 0;
+}
+
+function main(): i32 {
+    let a: rune = cast(rune, 65);
+    let b: rune = cast(rune, 66);
+    let nl: rune = cast(rune, 10);
+    println(is_newline(nl));
+    println(is_newline(a));
+    if (a < b) {
+        println(1);
+    } else {
+        println(0);
+    }
+    println(cast(i32, cast(u32, a)));
+    return 0;
+}

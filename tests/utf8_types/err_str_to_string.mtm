@@ -1,0 +1,7 @@
+function bad(s: str): String {
+    return s;
+}
+
+function main(): i32 {
+    return 0;
+}

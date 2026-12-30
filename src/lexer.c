@@ -434,6 +434,10 @@ static Token *read_ident(Lexer *lex) {
         return token_new(TOK_CHAR, buf, lex->line, start_col);
     if (strcmp(buf, "String") == 0 || strcmp(buf, "string") == 0)
         return token_new(TOK_STRING_TYPE, buf, lex->line, start_col);
+    if (strcmp(buf, "str") == 0)
+        return token_new(TOK_STR, buf, lex->line, start_col);
+    if (strcmp(buf, "rune") == 0)
+        return token_new(TOK_RUNE, buf, lex->line, start_col);
     if (strcmp(buf, "void") == 0)
         return token_new(TOK_VOID, buf, lex->line, start_col);
     if (strcmp(buf, "bool") == 0)

@@ -35,7 +35,10 @@ int type_size(VarType t) {
     case TYPE_I128:
     case TYPE_U128:
     case TYPE_STRING:
+    case TYPE_STR:
         return 16;
+    case TYPE_RUNE:
+        return 4;
     case TYPE_ENUM:
         return 4;
     default:
@@ -58,7 +61,10 @@ int type_size_named(VarType t, const char *struct_name) {
     return type_size(t);
 }
 
-int is_string_type(VarType t) { return type_strip_const(t) == TYPE_STRING; }
+int is_string_type(VarType t) {
+    VarType b = type_strip_const(t);
+    return b == TYPE_STRING || b == TYPE_STR;
+}
 
 /* TC-0164：128 位整数在 x64 上占 16 字节，rax=low / rdx=high */
 int is_128bit_type(VarType t) {
@@ -131,7 +137,7 @@ int is_signed_integer_type(VarType t) {
  * usize 若与 32 位指针同宽，也归入这一类。 */
 int is_unsigned_32_type(VarType t) {
     t = type_strip_const(t);
-    return t == TYPE_U32 || (t == TYPE_USIZE && type_size(t) == 4);
+    return t == TYPE_U32 || t == TYPE_RUNE || (t == TYPE_USIZE && type_size(t) == 4);
 }
 
 int is_unsigned_64_type(VarType t) {

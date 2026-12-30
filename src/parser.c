@@ -1469,7 +1469,8 @@ static ASTNode *parse_primary(Parser *p) {
         expect(p, TOK_COMMA, ",");
         ASTNode *expr = parse_expr(p);
         expect(p, TOK_RPAREN, ")");
-        if (!type_is_pointer(target) && !type_is_integer(target) && !type_is_fn(target)) {
+        if (!type_is_pointer(target) && !type_is_integer(target) && !type_is_fn(target) &&
+            type_strip_const(target) != TYPE_RUNE) {
             diag_error(p->path, tok->line, 0,
                        "cast target must be a pointer, function, or integer type");
             p->had_error = 1;
@@ -1931,6 +1932,14 @@ static VarType parse_type_spec(Parser *p) {
     if (t == TOK_STRING_TYPE) {
         advance(p);
         return TYPE_STRING;
+    }
+    if (t == TOK_STR) {
+        advance(p);
+        return TYPE_STR;
+    }
+    if (t == TOK_RUNE) {
+        advance(p);
+        return TYPE_RUNE;
     }
     if (t == TOK_VOID) {
         advance(p);
