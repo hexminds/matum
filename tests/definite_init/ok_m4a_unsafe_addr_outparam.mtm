@@ -1,0 +1,25 @@
+struct Pair {
+    a: i32;
+    b: i32;
+}
+
+unsafe function fill_scalar(out: pointer(i32)): void {
+    dereference(out) = 42;
+}
+
+unsafe function fill_pair(out: pointer(Pair)): void {
+    out.a = 7;
+    out.b = 9;
+}
+
+function main(): i32 {
+    let x: i32;
+    let p: Pair;
+    unsafe {
+        fill_scalar(address(x));
+        fill_pair(address(p));
+    }
+    println(x);
+    println(p.a + p.b);
+    return 0;
+}

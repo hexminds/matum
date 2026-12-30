@@ -5,7 +5,10 @@ import "memory";
 
 function encode_len(cp: u32, cap: usize): i32 {
     let buf: byte[8];
-    let r: Result(usize, StringError) = utf8_encode_rune(cp, address(buf[0]), cap);
+    let r: Result(usize, StringError) = Result::Err(StringError::INVALID_ARGUMENT);
+    unsafe {
+        r = utf8_encode_rune(cp, address(buf[0]), cap);
+    }
     return match r { Ok(n) => cast(i32, n), Err(_) => -1 };
 }
 

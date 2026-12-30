@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 267 (Confirmed 18, Done 223, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
-- **Sessions**: 207 (latest: [SESSION-20261230-27](sessions/SESSION-20261230-27.md))
+- **Task cards**: 268 (Confirmed 18, Done 224, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
+- **Sessions**: 208 (latest: [SESSION-20261230-28](sessions/SESSION-20261230-28.md))
 - **ADRs**: 61
-- **Open bugs**: 0 (none)
+- **Open bugs**: 1 (BUG-120)
 
 ## Active Task Cards
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0268](task-cards/TC-0268-adr0061-m4a-maybe-uninit.md) | Done | L3 | 2026-12-30T08:15:00+08:00 | ADR-0061 M4a：MaybeUninit(T) 与确定性初始化规则收紧（策略 A，双前端） |
 | [TC-0267](task-cards/TC-0267-adr0060-m3c-borrowed-views.md) | Done | L3 | 2026-12-30T07:50:00+08:00 | ADR-0060 M3c：Slice/Str 内置非逃逸借用视图（B1/R1）与 RawSlice/RawStr 迁移（双前端） |
 | [TC-0266](task-cards/TC-0266-adr0060-m3b2-field-r1-alias-linear.md) | Done | L3 | 2026-12-30T07:32:00+08:00 | ADR-0060 M3b-2：非重叠字段拆分借用、R1 返回借用隐式绑定、实参别名与 linear 消费冻结（双前端） |
 | [TC-0265](task-cards/TC-0265-adr0060-m3b1-polonius-xor.md) | Done | L3 | 2026-12-30T07:05:00+08:00 | ADR-0060 M3b-1：函数内精简版 Polonius CFG/loan 数据流与基础 XOR 独占检查（双前端） |
 | [TC-0264](task-cards/TC-0264-adr0060-m3a-b1-and-g2.md) | Done | L3 | 2026-12-30T06:26:00+08:00 | ADR-0060 M3a：B1 非逃逸引用禁令与 G2 裸可变全局 unsafe 隔离（双前端） |
-| [TC-0263](task-cards/TC-0263-l2-extract-sema-mem.md) | Done | L2 | 2026-12-30T06:02:00+08:00 | 将 L2 compiler/src/codegen_x64.mtm 中的内存安全静态分析 pass 抽离为独立模块 compiler/src/sema_mem.mtm |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-28](sessions/SESSION-20261230-28.md) | TC-0268（ADR-0061 M4a）：MaybeUninit(T) 与确定性初始化规则收紧（策略 A，双前端） |
 | 2026-12-30 | [SESSION-20261230-27](sessions/SESSION-20261230-27.md) | TC-0267（ADR-0060 M3c）：Slice/Str 内置非逃逸借用视图（B1/R1）与 RawSlice/RawStr（双前端） |
 | 2026-12-30 | [SESSION-20261230-26](sessions/SESSION-20261230-26.md) | TC-0266（ADR-0060 M3b-2）：双前端落地非重叠字段拆分借用、R1 返回借用绑定、调用实参别名与 linear 消费冻结 |
 | 2026-12-30 | [SESSION-20261230-25](sessions/SESSION-20261230-25.md) | TC-0265（ADR-0060 M3b-1）：双前端落地函数内精简版 Polonius CFG/loan 数据流与基础 XOR 独占检查 |
 | 2026-12-30 | [SESSION-20261230-24](sessions/SESSION-20261230-24.md) | BUG-119 双前端拒绝枚举变体旧点号写法 Color.RED（ADR-0017），并起草 TC-0265（M3b-1） |
-| 2026-12-30 | [SESSION-20261230-23](sessions/SESSION-20261230-23.md) | TC-0264：ADR-0060 M3a（B1 非逃逸引用禁令与 G2 裸可变全局 unsafe 隔离，双前端） |

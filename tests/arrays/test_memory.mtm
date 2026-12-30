@@ -1,6 +1,7 @@
 function main(): int {
     let source: byte [6];
     let destination: byte [6];
+    destination[0] = 0;
     source[0] = 1;
     source[1] = 2;
     source[2] = 3;

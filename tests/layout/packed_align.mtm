@@ -141,9 +141,11 @@ static_assert(align_of(PubA8) == 8);
 function check_helper(): i32 {
     let h: A16;
     let h_arr: A16[4];
-    if (cast(usize, address(h)) % 16 != 0) { return 1; }
-    if (cast(usize, address(h_arr)) % 16 != 0) { return 2; }
-    if (cast(usize, address(h_arr[3])) % 16 != 0) { return 3; }
+    unsafe {
+        if (cast(usize, address(h)) % 16 != 0) { return 1; }
+        if (cast(usize, address(h_arr)) % 16 != 0) { return 2; }
+        if (cast(usize, address(h_arr[3])) % 16 != 0) { return 3; }
+    }
     return 0;
 }
 
@@ -160,13 +162,13 @@ function main(): i32 {
     println(size_of(Hdr));
 
     if (check_helper() != 0) { return 10; }
-    if (cast(usize, address(l16)) % 16 != 0) { return 11; }
-    if (cast(usize, address(l_arr)) % 16 != 0) { return 12; }
-    if (cast(usize, address(l_arr[5])) % 16 != 0) { return 13; }
-    if (cast(usize, address(arr16[6])) % 16 != 0) { return 14; }
-    if (cast(usize, address(o)) % 16 != 0) { return 15; }
-    if (cast(usize, cast(pointer(u8), address(o)) + offset_of(OuterDefault, inner)) % 16 != 0) { return 16; }
     unsafe {
+        if (cast(usize, address(l16)) % 16 != 0) { return 11; }
+        if (cast(usize, address(l_arr)) % 16 != 0) { return 12; }
+        if (cast(usize, address(l_arr[5])) % 16 != 0) { return 13; }
+        if (cast(usize, address(arr16[6])) % 16 != 0) { return 14; }
+        if (cast(usize, address(o)) % 16 != 0) { return 15; }
+        if (cast(usize, cast(pointer(u8), address(o)) + offset_of(OuterDefault, inner)) % 16 != 0) { return 16; }
         if (cast(usize, address(g16)) % 16 != 0) { return 17; }
         if (cast(usize, address(g_arr)) % 16 != 0) { return 18; }
         if (cast(usize, address(g_arr[4])) % 16 != 0) { return 19; }

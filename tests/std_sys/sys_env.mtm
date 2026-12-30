@@ -12,6 +12,7 @@ function main(): int {
     let es: sys::SysError = sys::env_set("MATUM_STD_SYS_TEST", "hello-值");
     println(to_number(es));                                      // 0
     let buf: byte[256];
+    buf[0] = 0;
     let r1: Result(i64, sys::SysError) = sys::env_get("MATUM_STD_SYS_TEST", address(buf[0]), 256);
     println(rcode_present(r1));                                  // 9
     println(cast(i32, buf[0]));                                  // 104 ('h')
@@ -22,6 +23,7 @@ function main(): int {
 
     // 2. 缓冲边界：cap 等于长度可读；少 1 字节 -> INVALID_ARGUMENT(105)
     let b2: byte[16];
+    b2[0] = 0;
     let r2: Result(i64, sys::SysError) = sys::env_get("MATUM_STD_SYS_TEST", address(b2[0]), 9);
     println(rcode_present(r2));                                  // 9
     let r3: Result(i64, sys::SysError) = sys::env_get("MATUM_STD_SYS_TEST", address(b2[0]), 8);

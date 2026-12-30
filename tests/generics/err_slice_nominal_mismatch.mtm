@@ -7,6 +7,7 @@ function take_u8(s: Slice(u8)): usize {
 
 function main(): i32 {
     let s: Slice(i32);
+    s.data = null;
     s.length = 1;
     let n: usize = take_u8(s);
     return 0;

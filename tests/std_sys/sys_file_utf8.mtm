@@ -42,6 +42,7 @@ function main(): int {
     };
     if (fd2 < 0) { println(fd2); return 2; }
     let rbuf: byte[64];
+    rbuf[0] = 0;
     let rr1: Result(i64, sys::SysError) = sys::read_file(fd2, address(rbuf[0]), 64);
     println(rcode_present(rr1));                           // 13
     println(cast(i32, rbuf[0]));                           // 228 (0xE4)
@@ -80,6 +81,7 @@ function main(): int {
     };
     if (fd4 < 0) { println(fd4); return 4; }
     let rbuf2: byte[64];
+    rbuf2[0] = 0;
     let rr4: Result(i64, sys::SysError) = sys::read_file(fd4, address(rbuf2[0]), 64);
     println(rcode_present(rr4));                           // 3
     println(cast(i32, rbuf2[0]));                          // 97
@@ -95,6 +97,7 @@ function main(): int {
     if (fd5 < 0) { println(fd5); return 5; }
     println(1);                                            // 1
     let rbuf3: byte[64];
+    rbuf3[0] = 0;
     let rr5: Result(i64, sys::SysError) = sys::read_file(fd5, address(rbuf3[0]), 64);
     println(rcode_present(rr5));                           // 3
     println(cast(i32, rbuf3[1]));                          // 98

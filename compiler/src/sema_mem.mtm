@@ -297,10 +297,98 @@ struct DiCtx {
     defer_c: pointer(byte);
     errdefer_c: pointer(byte);
     loop_limit: pointer(i32);
+    sdecl: pointer(i32);
+    fcount: pointer(i32);
+    fmask: pointer(i64);
     in_defer: i32;
     in_ok_ret: i32;
+    in_unsafe: i32;
     loop_depth: i32;
     count: i32;
+}
+
+unsafe function di_node_is_maybe_uninit(sc: pointer(SemaCtx), np: pointer(ast::AstNode)): i32 {
+    if (np == null) { return 0; }
+    if (np.ptr_depth > 0) { return 0; }
+    if ((np.flags & (ast::TF_REF() | ast::TF_MREF())) != 0) { return 0; }
+    if (np.type_tok < 0) { return 0; }
+    let toff: i32 = sm_tok_off(sc, np.type_tok);
+    let tlen: i32 = sm_tok_len(sc, np.type_tok);
+    if (tokens::buf_eq_lit(sc.src, toff, tlen, "MaybeUninit") != 0) { return 1; }
+    return 0;
+}
+
+unsafe function di_find_struct_decl(sc: pointer(SemaCtx), np: pointer(ast::AstNode)): i32 {
+    if (np == null || sc.prog_idx < 0 || np.ptr_depth > 0) { return -1; }
+    if ((np.flags & (ast::TF_REF() | ast::TF_MREF())) != 0) { return -1; }
+    if (np.type_tok < 0) { return -1; }
+    let toff: i32 = sm_tok_off(sc, np.type_tok);
+    let tlen: i32 = sm_tok_len(sc, np.type_tok);
+    let pp: pointer(ast::AstNode) = ast::ast_get(sc.pool, sc.prog_idx);
+    if (pp == null) { return -1; }
+    let cur: i32 = pp.child_head;
+    while (cur >= 0) {
+        let dp: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur);
+        if (dp != null && dp.kind == ast::AST_STRUCT_DECL() && dp.tok_idx >= 0) {
+            if (sm_span_eq(sc.src, sm_tok_off(sc, dp.tok_idx), sm_tok_len(sc, dp.tok_idx), toff, tlen) != 0) {
+                return cur;
+            }
+        }
+        cur = dp.next;
+    }
+    return -1;
+}
+
+unsafe function di_struct_field_count(sc: pointer(SemaCtx), sdecl_idx: i32): i32 {
+    if (sdecl_idx < 0) { return 0; }
+    let dp: pointer(ast::AstNode) = ast::ast_get(sc.pool, sdecl_idx);
+    if (dp == null || dp.kind != ast::AST_STRUCT_DECL()) { return 0; }
+    if (dp.a >= 0) { return 0; }
+    let cnt: i32 = 0;
+    let cur: i32 = dp.child_head;
+    while (cur >= 0) {
+        let fp: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur);
+        if (fp != null && fp.kind == ast::AST_FIELD_DECL() && fp.tok_idx >= 0) {
+            cnt = cnt + 1;
+        }
+        cur = fp.next;
+    }
+    if (cnt <= 0 || cnt > 62) { return 0; }
+    return cnt;
+}
+
+unsafe function di_struct_field_idx(sc: pointer(SemaCtx), sdecl_idx: i32, foff: i32, flen: i32): i32 {
+    if (sdecl_idx < 0 || flen <= 0) { return -1; }
+    let dp: pointer(ast::AstNode) = ast::ast_get(sc.pool, sdecl_idx);
+    if (dp == null || dp.kind != ast::AST_STRUCT_DECL()) { return -1; }
+    let idx: i32 = 0;
+    let cur: i32 = dp.child_head;
+    while (cur >= 0) {
+        let fp: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur);
+        if (fp != null && fp.kind == ast::AST_FIELD_DECL() && fp.tok_idx >= 0) {
+            if (sm_span_eq(sc.src, sm_tok_off(sc, fp.tok_idx), sm_tok_len(sc, fp.tok_idx), foff, flen) != 0) {
+                return idx;
+            }
+            idx = idx + 1;
+        }
+        cur = fp.next;
+    }
+    return -1;
+}
+
+unsafe function di_bit64(idx: i32): i64 {
+    let v: i64 = 1;
+    let i: i32 = 0;
+    while (i < idx) {
+        v = v * 2;
+        i = i + 1;
+    }
+    return v;
+}
+
+unsafe function di_all_mask64(n: i32): i64 {
+    if (n <= 0) { return 0; }
+    return di_bit64(n) - 1;
 }
 
 unsafe function lin_decl_is_linear(sc: pointer(SemaCtx), name_off: i32, name_len: i32): i32 {
@@ -433,7 +521,7 @@ unsafe function di_find(sc: pointer(SemaCtx), dc: pointer(DiCtx), off: i32, len:
 }
 
 unsafe function di_push(dc: pointer(DiCtx), off: i32, len: i32, init_v: i32, is_agg_v: i32,
-                        is_arr_v: i32, is_lin_v: i32): void {
+                        is_arr_v: i32, is_lin_v: i32, sdecl_v: i32, fcount_v: i32): void {
     if (dc.count >= 256 || off < 0 || len <= 0) { return; }
     let idx: i32 = dc.count;
     dc.count = dc.count + 1;
@@ -445,26 +533,35 @@ unsafe function di_push(dc: pointer(DiCtx), off: i32, len: i32, init_v: i32, is_
     dereference(dc.is_lin + idx) = cast(byte, is_lin_v);
     dereference(dc.defer_c + idx) = cast(byte, 0);
     dereference(dc.errdefer_c + idx) = cast(byte, 0);
+    dereference(dc.sdecl + idx) = sdecl_v;
+    dereference(dc.fcount + idx) = fcount_v;
+    if (init_v != 0 && fcount_v > 0) {
+        dereference(dc.fmask + idx) = di_all_mask64(fcount_v);
+    } else {
+        dereference(dc.fmask + idx) = 0;
+    }
 }
 
-unsafe function di_save(dc: pointer(DiCtx), out_init: pointer(byte), out_dc: pointer(byte),
-                        out_ec: pointer(byte), n: i32): void {
+unsafe function di_save_m(dc: pointer(DiCtx), out_init: pointer(byte), out_dc: pointer(byte),
+                          out_ec: pointer(byte), out_fm: pointer(i64), n: i32): void {
     let i: i32 = 0;
     while (i < n) {
         dereference(out_init + i) = dereference(dc.init + i);
         dereference(out_dc + i) = dereference(dc.defer_c + i);
         dereference(out_ec + i) = dereference(dc.errdefer_c + i);
+        dereference(out_fm + i) = dereference(dc.fmask + i);
         i = i + 1;
     }
 }
 
-unsafe function di_restore(dc: pointer(DiCtx), in_init: pointer(byte), in_dc: pointer(byte),
-                           in_ec: pointer(byte), n: i32): void {
+unsafe function di_restore_m(dc: pointer(DiCtx), in_init: pointer(byte), in_dc: pointer(byte),
+                             in_ec: pointer(byte), in_fm: pointer(i64), n: i32): void {
     let i: i32 = 0;
     while (i < n) {
         dereference(dc.init + i) = dereference(in_init + i);
         dereference(dc.defer_c + i) = dereference(in_dc + i);
         dereference(dc.errdefer_c + i) = dereference(in_ec + i);
+        dereference(dc.fmask + i) = dereference(in_fm + i);
         i = i + 1;
     }
 }
@@ -556,7 +653,13 @@ unsafe function di_mark_init_root(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx:
     let rp: pointer(ast::AstNode) = ast::ast_get(sc.pool, root_idx);
     if (rp == null || rp.kind != ast::AST_IDENT()) { return; }
     let di: i32 = di_find(sc, dc, rp.text_off, rp.text_len);
-    if (di >= 0) { dereference(dc.init + di) = cast(byte, 1); }
+    if (di >= 0) {
+        dereference(dc.init + di) = cast(byte, 1);
+        let fc: i32 = dereference(dc.fcount + di);
+        if (fc > 0) {
+            dereference(dc.fmask + di) = di_all_mask64(fc);
+        }
+    }
 }
 
 unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32): i32;
@@ -592,13 +695,16 @@ unsafe function di_check_match(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i3
     let entry_init: byte[256];
     let entry_dc: byte[256];
     let entry_ec: byte[256];
+    let entry_fm: i64[256];
     let merged_init: byte[256];
     let merged_dc: byte[256];
     let merged_ec: byte[256];
+    let merged_fm: i64[256];
     merged_init[0] = cast(byte, 0);
     merged_dc[0] = cast(byte, 0);
     merged_ec[0] = cast(byte, 0);
-    di_save(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
+    merged_fm[0] = 0;
+    di_save_m(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), address(entry_fm[0]), orig_count);
     let has_merged: i32 = 0;
     let arm_idx: i32 = np.child_head;
     let any_arm: i32 = 0;
@@ -606,12 +712,12 @@ unsafe function di_check_match(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i3
         any_arm = 1;
         let ap: pointer(ast::AstNode) = ast::ast_get(sc.pool, arm_idx);
         dc.count = orig_count;
-        di_restore(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
+        di_restore_m(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), address(entry_fm[0]), orig_count);
         let bcur: i32 = ap.child_head;
         while (bcur >= 0) {
             let bp: pointer(ast::AstNode) = ast::ast_get(sc.pool, bcur);
             if (bp.kind == ast::AST_IDENT() && bp.text_off >= 0) {
-                di_push(dc, bp.text_off, bp.text_len, 1, 0, 0, 0);
+                di_push(dc, bp.text_off, bp.text_len, 1, 0, 0, 0, -1, 0);
             }
             bcur = bp.next;
         }
@@ -626,7 +732,7 @@ unsafe function di_check_match(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i3
         }
         if (arm_term == 0) {
             if (has_merged == 0) {
-                di_save(dc, address(merged_init[0]), address(merged_dc[0]), address(merged_ec[0]), orig_count);
+                di_save_m(dc, address(merged_init[0]), address(merged_dc[0]), address(merged_ec[0]), address(merged_fm[0]), orig_count);
                 has_merged = 1;
             } else {
                 let k: i32 = 0;
@@ -643,6 +749,9 @@ unsafe function di_check_match(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i3
                             dereference(dc.init + k) != cast(byte, 1)) {
                             dereference(merged_init + k) = cast(byte, 0);
                         }
+                        if (dereference(dc.fcount + k) > 0) {
+                            dereference(merged_fm + k) = dereference(merged_fm + k) & dereference(dc.fmask + k);
+                        }
                     }
                     k = k + 1;
                 }
@@ -652,14 +761,14 @@ unsafe function di_check_match(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i3
     }
     dc.count = orig_count;
     if (any_arm == 0) {
-        di_restore(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
+        di_restore_m(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), address(entry_fm[0]), orig_count);
         return 0;
     }
     if (has_merged == 0) {
-        di_restore(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
+        di_restore_m(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), address(entry_fm[0]), orig_count);
         return 1;
     }
-    di_restore(dc, address(merged_init[0]), address(merged_dc[0]), address(merged_ec[0]), orig_count);
+    di_restore_m(dc, address(merged_init[0]), address(merged_dc[0]), address(merged_ec[0]), address(merged_fm[0]), orig_count);
     return 0;
 }
 
@@ -700,6 +809,19 @@ unsafe function di_check_expr_mode(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx
                     di_check_expr(sc, dc, inner.b);
                 }
             }
+            let r: i32 = di_lvalue_root(sc, np.a);
+            if (r >= 0) {
+                let rp: pointer(ast::AstNode) = ast::ast_get(sc.pool, r);
+                if (rp != null && rp.kind == ast::AST_IDENT()) {
+                    let di: i32 = di_find(sc, dc, rp.text_off, rp.text_len);
+                    if (di >= 0 && dereference(dc.init + di) == cast(byte, 0) && dc.in_unsafe == 0) {
+                        lin_report(sc, np.line, np.col,
+                                   "cannot take address of uninitialized local variable '",
+                                   rp.text_off, rp.text_len, "' outside unsafe block");
+                        return;
+                    }
+                }
+            }
             di_mark_init_root(sc, dc, np.a);
             return;
         }
@@ -717,6 +839,32 @@ unsafe function di_check_expr_mode(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx
         return;
     }
     if (np.kind == ast::AST_FIELD()) {
+        let cur_idx: i32 = idx;
+        let top_fidx: i32 = -1;
+        while (cur_idx >= 0) {
+            let cp: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur_idx);
+            if (cp == null || cp.kind != ast::AST_FIELD()) { break; }
+            top_fidx = cur_idx;
+            cur_idx = cp.a;
+        }
+        if (cur_idx >= 0 && top_fidx >= 0) {
+            let rp: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur_idx);
+            let tfp: pointer(ast::AstNode) = ast::ast_get(sc.pool, top_fidx);
+            if (rp != null && rp.kind == ast::AST_IDENT() && tfp != null && tfp.tok_idx >= 0) {
+                let di: i32 = di_find(sc, dc, rp.text_off, rp.text_len);
+                if (di >= 0 && dereference(dc.init + di) == cast(byte, 0) &&
+                    dereference(dc.fcount + di) > 0) {
+                    let fidx: i32 = di_struct_field_idx(sc, dereference(dc.sdecl + di),
+                                                        sm_tok_off(sc, tfp.tok_idx),
+                                                        sm_tok_len(sc, tfp.tok_idx));
+                    if (fidx >= 0 && (dereference(dc.fmask + di) & di_bit64(fidx)) != 0) {
+                        return;
+                    }
+                    di_report_uninit(sc, np.line, np.col, rp.text_off, rp.text_len);
+                    return;
+                }
+            }
+        }
         di_check_expr_mode(sc, dc, np.a, 0);
         return;
     }
@@ -778,6 +926,8 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
     if (np.kind == ast::AST_BLOCK()) {
         let saved: i32 = dc.count;
         let term: i32 = 0;
+        let is_u: i32 = (np.flags / 2) % 2;
+        if (is_u != 0) { dc.in_unsafe = dc.in_unsafe + 1; }
         let cur: i32 = np.child_head;
         while (cur >= 0) {
             if (di_check_stmt(sc, dc, cur) != 0) {
@@ -787,6 +937,7 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
             let cp: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur);
             cur = cp.next;
         }
+        if (is_u != 0) { dc.in_unsafe = dc.in_unsafe - 1; }
         if (term == 0) {
             di_check_scope_exit(sc, dc, np.line, np.col, saved, dc.count, 0);
         }
@@ -804,6 +955,9 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
         let is_arr: i32 = 0;
         let is_agg: i32 = 0;
         let is_lin: i32 = lin_node_is_linear(sc, np);
+        let is_mu: i32 = di_node_is_maybe_uninit(sc, np);
+        let sdecl_v: i32 = -1;
+        let fcount_v: i32 = 0;
         if (np.arr_len > 0) {
             is_arr = 1;
             is_agg = 1;
@@ -811,12 +965,18 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
                   (np.flags & (ast::TF_REF() | ast::TF_MREF())) == 0 &&
                   sm_is_struct_type(sc, np) != 0) {
             is_agg = 1;
+            if (is_mu == 0) {
+                sdecl_v = di_find_struct_decl(sc, np);
+                fcount_v = di_struct_field_count(sc, sdecl_v);
+            }
         }
         if (np.a >= 0) {
             di_check_expr_mode(sc, dc, np.a, 1);
-            di_push(dc, noff, nlen, 1, is_agg, is_arr, is_lin);
+            di_push(dc, noff, nlen, 1, is_agg, is_arr, is_lin, sdecl_v, fcount_v);
         } else {
-            di_push(dc, noff, nlen, 0, is_agg, is_arr, is_lin);
+            let init_v: i32 = 0;
+            if (is_mu != 0) { init_v = 1; }
+            di_push(dc, noff, nlen, init_v, is_agg, is_arr, is_lin, sdecl_v, fcount_v);
         }
         return 0;
     }
@@ -834,6 +994,8 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
                     return 0;
                 }
                 dereference(dc.init + di) = cast(byte, 1);
+                let fc: i32 = dereference(dc.fcount + di);
+                if (fc > 0) { dereference(dc.fmask + di) = di_all_mask64(fc); }
                 dereference(dc.defer_c + di) = cast(byte, 0);
                 dereference(dc.errdefer_c + di) = cast(byte, 0);
             }
@@ -853,12 +1015,45 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
             return 0;
         }
         if (lhs.kind == ast::AST_FIELD()) {
+            let cur_idx: i32 = np.a;
+            let top_fidx: i32 = -1;
+            while (cur_idx >= 0) {
+                let cp: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur_idx);
+                if (cp == null || cp.kind != ast::AST_FIELD()) { break; }
+                top_fidx = cur_idx;
+                cur_idx = cp.a;
+            }
+            if (cur_idx >= 0 && top_fidx >= 0) {
+                let rp: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur_idx);
+                let tfp: pointer(ast::AstNode) = ast::ast_get(sc.pool, top_fidx);
+                if (rp != null && rp.kind == ast::AST_IDENT() && tfp != null && tfp.tok_idx >= 0) {
+                    let di: i32 = di_find(sc, dc, rp.text_off, rp.text_len);
+                    if (di >= 0 && dereference(dc.is_agg + di) != cast(byte, 0)) {
+                        let fc: i32 = dereference(dc.fcount + di);
+                        if (fc > 0) {
+                            let fidx: i32 = di_struct_field_idx(sc, dereference(dc.sdecl + di),
+                                                                sm_tok_off(sc, tfp.tok_idx),
+                                                                sm_tok_len(sc, tfp.tok_idx));
+                            if (fidx >= 0) {
+                                dereference(dc.fmask + di) = dereference(dc.fmask + di) | di_bit64(fidx);
+                                if (dereference(dc.fmask + di) == di_all_mask64(fc)) {
+                                    dereference(dc.init + di) = cast(byte, 1);
+                                }
+                            }
+                            return 0;
+                        }
+                        dereference(dc.init + di) = cast(byte, 1);
+                        return 0;
+                    }
+                }
+            }
             let root_idx: i32 = di_lvalue_root(sc, lhs.a);
             if (root_idx >= 0) {
                 let rp: pointer(ast::AstNode) = ast::ast_get(sc.pool, root_idx);
                 if (rp != null && rp.kind == ast::AST_IDENT()) {
                     let di: i32 = di_find(sc, dc, rp.text_off, rp.text_len);
-                    if (di >= 0 && dereference(dc.is_agg + di) != cast(byte, 0)) {
+                    if (di >= 0 && dereference(dc.is_agg + di) != cast(byte, 0) &&
+                        dereference(dc.fcount + di) == 0) {
                         dereference(dc.init + di) = cast(byte, 1);
                         return 0;
                     }
@@ -940,7 +1135,8 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
         let entry_init: byte[256];
         let entry_dc: byte[256];
         let entry_ec: byte[256];
-        di_save(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), saved);
+        let entry_fm: i64[256];
+        di_save_m(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), address(entry_fm[0]), saved);
         if (np.kind == ast::AST_ERRDEFER()) { dc.in_defer = 2; }
         else { dc.in_defer = 1; }
         di_check_stmt(sc, dc, np.a);
@@ -949,6 +1145,7 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
         let k: i32 = 0;
         while (k < saved) {
             dereference(dc.init + k) = dereference(entry_init + k);
+            dereference(dc.fmask + k) = dereference(entry_fm + k);
             if (dereference(entry_dc + k) != cast(byte, 0)) { dereference(dc.defer_c + k) = cast(byte, 1); }
             if (dereference(entry_ec + k) != cast(byte, 0)) { dereference(dc.errdefer_c + k) = cast(byte, 1); }
             k = k + 1;
@@ -961,14 +1158,16 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
         let entry_init: byte[256];
         let entry_dc: byte[256];
         let entry_ec: byte[256];
+        let entry_fm: i64[256];
         let then_init: byte[256];
         let then_dc: byte[256];
         let then_ec: byte[256];
-        di_save(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
+        let then_fm: i64[256];
+        di_save_m(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), address(entry_fm[0]), orig_count);
         let then_term: i32 = di_check_stmt(sc, dc, np.b);
-        di_save(dc, address(then_init[0]), address(then_dc[0]), address(then_ec[0]), orig_count);
+        di_save_m(dc, address(then_init[0]), address(then_dc[0]), address(then_ec[0]), address(then_fm[0]), orig_count);
         dc.count = orig_count;
-        di_restore(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
+        di_restore_m(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), address(entry_fm[0]), orig_count);
         let else_term: i32 = 0;
         if (np.c >= 0) { else_term = di_check_stmt(sc, dc, np.c); }
         if (then_term != 0 && else_term != 0) {
@@ -1026,6 +1225,13 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
                 }
                 if (dereference(then_dc + k) == cast(byte, 0)) { dereference(dc.defer_c + k) = cast(byte, 0); }
                 if (dereference(then_ec + k) == cast(byte, 0)) { dereference(dc.errdefer_c + k) = cast(byte, 0); }
+            } elseif (dereference(dc.is_agg + k) != cast(byte, 0) &&
+                      dereference(dc.fcount + k) > 0) {
+                dereference(dc.fmask + k) = dereference(dc.fmask + k) & dereference(then_fm + k);
+                if (dereference(then_init + k) != cast(byte, 1) ||
+                    dereference(dc.init + k) != cast(byte, 1)) {
+                    dereference(dc.init + k) = cast(byte, 0);
+                }
             } elseif (dereference(dc.is_agg + k) != cast(byte, 0)) {
                 if (dereference(then_init + k) != cast(byte, 0)) {
                     dereference(dc.init + k) = cast(byte, 1);
@@ -1044,7 +1250,8 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
         let entry_init: byte[256];
         let entry_dc: byte[256];
         let entry_ec: byte[256];
-        di_save(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), orig_count);
+        let entry_fm: i64[256];
+        di_save_m(dc, address(entry_init[0]), address(entry_dc[0]), address(entry_ec[0]), address(entry_fm[0]), orig_count);
         if (dc.loop_depth < 16) {
             dereference(dc.loop_limit + dc.loop_depth) = orig_count;
         }
@@ -1080,6 +1287,9 @@ public unsafe function check_definite_init(sc: pointer(SemaCtx), fn_idx: i32): v
     let defer_c_b: byte[256];
     let errdefer_c_b: byte[256];
     let loop_lim: i32[16];
+    let sdecl_a: i32[256];
+    let fcount_a: i32[256];
+    let fmask_a: i64[256];
     let dc: DiCtx;
     dc.offs = address(offs[0]);
     dc.lens = address(lens[0]);
@@ -1090,8 +1300,12 @@ public unsafe function check_definite_init(sc: pointer(SemaCtx), fn_idx: i32): v
     dc.defer_c = address(defer_c_b[0]);
     dc.errdefer_c = address(errdefer_c_b[0]);
     dc.loop_limit = address(loop_lim[0]);
+    dc.sdecl = address(sdecl_a[0]);
+    dc.fcount = address(fcount_a[0]);
+    dc.fmask = address(fmask_a[0]);
     dc.in_defer = 0;
     dc.in_ok_ret = 0;
+    dc.in_unsafe = (fp.flags / 2) % 2;
     dc.loop_depth = 0;
     dc.count = 0;
     let pcur: i32 = fp.child_head;
@@ -1099,12 +1313,16 @@ public unsafe function check_definite_init(sc: pointer(SemaCtx), fn_idx: i32): v
         let pp: pointer(ast::AstNode) = ast::ast_get(sc.pool, pcur);
         if (pp.kind == ast::AST_PARAM() && pp.tok_idx >= 0) {
             let is_agg: i32 = 0;
+            let sdecl_v: i32 = -1;
+            let fcount_v: i32 = 0;
             if (pp.ptr_depth == 0 && (pp.flags & (ast::TF_REF() | ast::TF_MREF())) == 0 &&
                 sm_is_struct_type(sc, pp) != 0) {
                 is_agg = 1;
+                sdecl_v = di_find_struct_decl(sc, pp);
+                fcount_v = di_struct_field_count(sc, sdecl_v);
             }
             let is_lin: i32 = lin_node_is_linear(sc, pp);
-            di_push(address(dc), sm_tok_off(sc, pp.tok_idx), sm_tok_len(sc, pp.tok_idx), 1, is_agg, 0, is_lin);
+            di_push(address(dc), sm_tok_off(sc, pp.tok_idx), sm_tok_len(sc, pp.tok_idx), 1, is_agg, 0, is_lin, sdecl_v, fcount_v);
         }
         pcur = pp.next;
     }

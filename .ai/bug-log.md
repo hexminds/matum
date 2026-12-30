@@ -1788,3 +1788,12 @@
 | `Fixed` | BUG-119、BUG-118、BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
+
+### BUG-120 L2 `codegen_x64.mtm` 对 `pointer(MaybeUninit(Pair))` 的两层嵌套字段赋值 `q.value.a / q.value.b` 偏移错位
+
+- **状态**：Open
+- **发现时间**：2026-12-30（`TC-0268` / `ADR-0061` M4a 复验）
+- **现象**：在 `tests/definite_init/ok_m4a_maybe_uninit_layout.mtm` 中，通过 `q: pointer(MaybeUninit(Pair))` 执行 `q.value.a = 15; q.value.b = 5;` 后，C11 输出 `mp.value.a + mp.value.b == 20`，而 L2 `l2_stage3.exe` 输出 `5`（`a` 与 `b` 写偏/覆盖）。改为整体结构体写入 `q.value = pv;` 后双前端均输出 `20`。
+- **位置**：`compiler/src/codegen_x64.mtm`（指针解引用后的嵌套成员赋值偏移计算，具体行号待定位）。
+- **判定**：代码缺陷（双前端行为不一致，I-05），属存量既有问题，不在 `TC-0268` 范围内扩大修改。
+- **建议修法**：单开 L2 修复卡检查 L2 对 `ptr.nested_struct.field = val` 的偏移累加与泛型结构体名解析。

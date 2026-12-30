@@ -1,0 +1,10 @@
+struct Pair {
+    a: i32;
+    b: i32;
+}
+
+function main(): i32 {
+    let s: Pair;
+    let p: pointer(Pair) = address(s);
+    return 0;
+}

@@ -42,3 +42,9 @@ type RawSlice(T) = struct {
     data: pointer(T);
     length: usize;
 };
+
+// 延迟初始化容器（ADR-0061 M4a）：与 T 同尺寸同对齐，零判别位、零 Drop Flag。
+// 容器本身在声明时即可合法存在；读取内部 T 必须经 unsafe { assume_init* }。
+type MaybeUninit(T) = struct {
+    value: T;
+};

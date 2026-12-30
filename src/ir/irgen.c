@@ -5993,18 +5993,22 @@ enum {
 
 typedef struct {
     const char *name;
-    unsigned char init;       /* 0 = Uninit, 1 = Init, 2 = Consumed */
-    unsigned char is_agg;     /* 1 = struct/class/array（M1 过渡规则） */
-    unsigned char is_array;   /* 1 = local array (decays to pointer when passed to calls) */
-    unsigned char is_linear;  /* 1 = linear type (ADR-0059) */
-    unsigned char defer_c;    /* 1 = consumed by DEFER_ALWAYS */
-    unsigned char errdefer_c; /* 1 = consumed by DEFER_ON_ERR */
+    const char *struct_name;       /* 结构体名（用于字段级初始化掩码；非结构体/超宽为 NULL） */
+    unsigned long long field_mask; /* 已初始化字段位掩码（ADR-0061 M4a，<=64 字段） */
+    int field_count;               /* 字段总数（0 = 未启用字段级掩码） */
+    unsigned char init;            /* 0 = Uninit, 1 = Init, 2 = Consumed */
+    unsigned char is_agg;          /* 1 = struct/class/array（M1 过渡规则） */
+    unsigned char is_array;        /* 1 = local array (decays to pointer when passed to calls) */
+    unsigned char is_linear;       /* 1 = linear type (ADR-0059) */
+    unsigned char defer_c;         /* 1 = consumed by DEFER_ALWAYS */
+    unsigned char errdefer_c;      /* 1 = consumed by DEFER_ON_ERR */
 } DiVar;
 
 typedef struct {
     unsigned char init[DI_MAX_VARS];
     unsigned char defer_c[DI_MAX_VARS];
     unsigned char errdefer_c[DI_MAX_VARS];
+    unsigned long long field_mask[DI_MAX_VARS];
 } DiSnap;
 
 typedef struct {
@@ -6012,9 +6016,59 @@ typedef struct {
     int count;
     int in_defer;     /* 0 = normal, 1 = DEFER_ALWAYS, 2 = DEFER_ON_ERR */
     int in_ok_return; /* 1 = inside return Ok(...) */
+    int in_unsafe;    /* >0 = inside unsafe function/block (ADR-0061 M4a) */
     int loop_depth;
     int loop_var_limit[DI_MAX_LOOPS];
 } DiCtx;
+
+static int ir_type_is_maybe_uninit(VarType t) {
+    VarType base = type_strip_const(t);
+    const char *name = type_struct_name(base);
+    if (!name)
+        return 0;
+    const char *dot = strrchr(name, '.');
+    if (dot)
+        name = dot + 1;
+    const char *colon = strstr(name, "::");
+    while (colon) {
+        name = colon + 2;
+        colon = strstr(name, "::");
+    }
+    for (;;) {
+        const char *dunder = strstr(name, "__");
+        if (!dunder)
+            break;
+        if (dunder[2] == 'T')
+            break;
+        name = dunder + 2;
+    }
+    if (strcmp(name, "MaybeUninit") == 0)
+        return 1;
+    if (strncmp(name, "MaybeUninit__T", 14) == 0)
+        return 1;
+    return 0;
+}
+
+static unsigned long long di_all_fields_mask(int n) {
+    if (n <= 0)
+        return 0ULL;
+    if (n >= 64)
+        return ~0ULL;
+    return (1ULL << n) - 1ULL;
+}
+
+static int di_field_index(const DiVar *v, const char *fname) {
+    if (!v || !v->struct_name || v->field_count <= 0 || !fname)
+        return -1;
+    StructDef *sd = struct_registry_lookup(v->struct_name);
+    if (!sd || sd->field_count != v->field_count)
+        return -1;
+    for (int i = 0; i < sd->field_count; i++) {
+        if (sd->field_names && sd->field_names[i] && strcmp(sd->field_names[i], fname) == 0)
+            return i;
+    }
+    return -1;
+}
 
 static int ir_type_is_linear(VarType t) {
     VarType base = type_strip_const(t);
@@ -6101,11 +6155,24 @@ static DiVar *di_find(DiCtx *d, const char *name) {
     return idx >= 0 ? &d->vars[idx] : NULL;
 }
 
-static void di_push(DiCtx *d, const char *name, int init, int is_agg, int is_array, int is_linear) {
+static void di_push(DiCtx *d, const char *name, int init, int is_agg, int is_array, int is_linear,
+                    const char *struct_name) {
     if (!name || d->count >= DI_MAX_VARS)
         return;
     DiVar *v = &d->vars[d->count++];
     v->name = name;
+    v->struct_name = NULL;
+    v->field_count = 0;
+    v->field_mask = 0ULL;
+    if (is_agg && !is_array && struct_name) {
+        StructDef *sd = struct_registry_lookup(struct_name);
+        if (sd && !sd->base_name && sd->field_count > 0 && sd->field_count <= 64) {
+            v->struct_name = sd->name;
+            v->field_count = sd->field_count;
+            if (init)
+                v->field_mask = di_all_fields_mask(sd->field_count);
+        }
+    }
     v->init = (unsigned char)(init ? DI_INIT : DI_UNINIT);
     v->is_agg = (unsigned char)(is_agg ? 1 : 0);
     v->is_array = (unsigned char)(is_array ? 1 : 0);
@@ -6119,6 +6186,7 @@ static void di_save_snap(const DiCtx *d, DiSnap *out, int n) {
         out->init[i] = d->vars[i].init;
         out->defer_c[i] = d->vars[i].defer_c;
         out->errdefer_c[i] = d->vars[i].errdefer_c;
+        out->field_mask[i] = d->vars[i].field_mask;
     }
 }
 
@@ -6127,6 +6195,7 @@ static void di_restore_snap(DiCtx *d, const DiSnap *in, int n) {
         d->vars[i].init = in->init[i];
         d->vars[i].defer_c = in->defer_c[i];
         d->vars[i].errdefer_c = in->errdefer_c[i];
+        d->vars[i].field_mask = in->field_mask[i];
     }
 }
 
@@ -6223,8 +6292,11 @@ static void di_mark_init_root(DiCtx *d, const ASTNode *n) {
     if (!root)
         return;
     DiVar *v = di_find(d, root);
-    if (v)
+    if (v) {
         v->init = DI_INIT;
+        if (v->field_count > 0)
+            v->field_mask = di_all_fields_mask(v->field_count);
+    }
 }
 
 static int di_check_stmt(DiCtx *d, const ASTNode *n);
@@ -6249,7 +6321,7 @@ static int di_check_match(DiCtx *d, const ASTNode *n) {
         di_restore_snap(d, &entry_snap, orig_count);
         for (int b = 0; b < arm->param_count; b++) {
             if (arm->params[b] && arm->params[b]->value)
-                di_push(d, arm->params[b]->value, 1, 0, 0, 0);
+                di_push(d, arm->params[b]->value, 1, 0, 0, 0, NULL);
         }
         int arm_term = 0;
         if (arm->expr) {
@@ -6278,6 +6350,8 @@ static int di_check_match(DiCtx *d, const ASTNode *n) {
                     } else {
                         merged_snap.init[k] = (unsigned char)((merged_snap.init[k] == DI_INIT) &&
                                                               (d->vars[k].init == DI_INIT));
+                        if (d->vars[k].field_count > 0)
+                            merged_snap.field_mask[k] &= d->vars[k].field_mask;
                     }
                 }
             }
@@ -6324,9 +6398,20 @@ static void di_check_expr_mode(DiCtx *d, const ASTNode *n, int consume) {
         break;
     case AST_UNARY:
         if (n->unary_op && strcmp(n->unary_op, "address") == 0) {
-            /* M1 过渡兼容边界：address(x) 视作可能经出参初始化，不报错并置 Init。 */
+            /* ADR-0061 M4a 策略 A：安全区禁止对未初始化局部变量取址；unsafe 内放行并视作 Init。 */
             if (n->unary_expr && n->unary_expr->type == AST_ARRAY_ACCESS)
                 di_check_expr(d, n->unary_expr->array_access_index);
+            const char *root = di_lvalue_root_name(n->unary_expr);
+            DiVar *v = root ? di_find(d, root) : NULL;
+            if (v && v->init == DI_UNINIT && !d->in_unsafe) {
+                char msg[256];
+                snprintf(
+                    msg, sizeof(msg),
+                    "cannot take address of uninitialized local variable '%s' outside unsafe block",
+                    root);
+                irgen_error_at(n, msg);
+                break;
+            }
             di_mark_init_root(d, n->unary_expr);
             break;
         }
@@ -6384,9 +6469,27 @@ static void di_check_expr_mode(DiCtx *d, const ASTNode *n, int consume) {
         di_check_expr_mode(d, n->receiver, 0);
         break;
     }
-    case AST_FIELD_ACCESS:
+    case AST_FIELD_ACCESS: {
+        /* ADR-0061 M4a：逐字段检查已初始化掩码；已置位顶层字段允许读取（含嵌套 p.inner.value）。 */
+        const ASTNode *cur = n;
+        const ASTNode *top_field = NULL;
+        while (cur && cur->type == AST_FIELD_ACCESS) {
+            top_field = cur;
+            cur = cur->field_object;
+        }
+        if (cur && cur->type == AST_IDENT && top_field) {
+            DiVar *v = di_find(d, cur->value);
+            if (v && v->init == DI_UNINIT && v->field_count > 0) {
+                int fidx = di_field_index(v, top_field->field_name);
+                if (fidx >= 0 && (v->field_mask & (1ULL << fidx)) != 0ULL)
+                    break;
+                di_report_uninit(n, cur->value);
+                break;
+            }
+        }
         di_check_expr_mode(d, n->field_object, 0);
         break;
+    }
     case AST_NEW:
         for (int i = 0; i < n->new_arg_count; i++)
             di_check_expr_mode(d, n->new_args[i], 1);
@@ -6421,12 +6524,16 @@ static int di_check_stmt(DiCtx *d, const ASTNode *n) {
     case AST_BLOCK: {
         int saved = d->count;
         int term = 0;
+        if (n->is_unsafe)
+            d->in_unsafe++;
         for (int i = 0; i < n->stmt_count; i++) {
             if (di_check_stmt(d, n->stmts[i])) {
                 term = 1;
                 break;
             }
         }
+        if (n->is_unsafe)
+            d->in_unsafe--;
         if (!term)
             di_check_scope_exit(d, n, saved, d->count, 0);
         d->count = saved;
@@ -6435,16 +6542,19 @@ static int di_check_stmt(DiCtx *d, const ASTNode *n) {
     case AST_VAR_DECL: {
         int is_agg = di_type_is_agg(n->var_type);
         int is_lin = ir_type_is_linear(n->var_type);
+        int is_mu = ir_type_is_maybe_uninit(n->var_type);
+        const char *sname =
+            (is_agg && !is_mu) ? type_struct_name(type_strip_const(n->var_type)) : NULL;
         if (n->var_init) {
             di_check_expr_mode(d, n->var_init, 1);
-            di_push(d, n->var_name, 1, is_agg, 0, is_lin);
+            di_push(d, n->var_name, 1, is_agg, 0, is_lin, sname);
         } else {
-            di_push(d, n->var_name, 0, is_agg, 0, is_lin);
+            di_push(d, n->var_name, is_mu ? 1 : 0, is_agg, 0, is_lin, sname);
         }
         return 0;
     }
     case AST_ARRAY_DECL:
-        di_push(d, n->array_name, 0, 1, 1, ir_type_is_linear(n->var_type));
+        di_push(d, n->array_name, 0, 1, 1, ir_type_is_linear(n->var_type), NULL);
         return 0;
     case AST_ASSIGN: {
         di_check_expr_mode(d, n->assign_expr, 1);
@@ -6456,6 +6566,8 @@ static int di_check_stmt(DiCtx *d, const ASTNode *n) {
                 return 0;
             }
             v->init = DI_INIT;
+            if (v->field_count > 0)
+                v->field_mask = di_all_fields_mask(v->field_count);
             v->defer_c = 0;
             v->errdefer_c = 0;
         }
@@ -6474,9 +6586,31 @@ static int di_check_stmt(DiCtx *d, const ASTNode *n) {
     case AST_FIELD_ASSIGN: {
         di_check_expr_mode(d, n->field_value, 1);
         if (n->field_object) {
+            const ASTNode *cur = n->field_object;
+            const char *top_fname = n->field_name;
+            while (cur && cur->type == AST_FIELD_ACCESS) {
+                top_fname = cur->field_name;
+                cur = cur->field_object;
+            }
+            if (cur && cur->type == AST_IDENT) {
+                DiVar *v = di_find(d, cur->value);
+                if (v && v->is_agg && v->field_count > 0) {
+                    int fidx = di_field_index(v, top_fname);
+                    if (fidx >= 0) {
+                        v->field_mask |= (1ULL << fidx);
+                        if (v->field_mask == di_all_fields_mask(v->field_count))
+                            v->init = DI_INIT;
+                    }
+                    return 0;
+                }
+                if (v && v->is_agg) {
+                    v->init = DI_INIT;
+                    return 0;
+                }
+            }
             const char *root = di_lvalue_root_name(n->field_object);
             DiVar *v = root ? di_find(d, root) : NULL;
-            if (v && v->is_agg)
+            if (v && v->is_agg && v->field_count == 0)
                 v->init = DI_INIT;
             else
                 di_check_expr(d, n->field_object);
@@ -6602,6 +6736,10 @@ static int di_check_stmt(DiCtx *d, const ASTNode *n) {
                 d->vars[k].defer_c = (unsigned char)(then_snap.defer_c[k] && d->vars[k].defer_c);
                 d->vars[k].errdefer_c =
                     (unsigned char)(then_snap.errdefer_c[k] && d->vars[k].errdefer_c);
+            } else if (d->vars[k].is_agg && d->vars[k].field_count > 0) {
+                d->vars[k].field_mask &= then_snap.field_mask[k];
+                d->vars[k].init =
+                    (unsigned char)((then_snap.init[k] == DI_INIT) && (d->vars[k].init == DI_INIT));
             } else if (d->vars[k].is_agg) {
                 d->vars[k].init = (unsigned char)(then_snap.init[k] || d->vars[k].init);
             } else {
@@ -6642,10 +6780,15 @@ static void check_definite_init(const ASTNode *decl) {
         return;
     DiCtx d;
     memset(&d, 0, sizeof(d));
+    d.in_unsafe = decl->is_unsafe ? 1 : 0;
     for (int i = 0; i < decl->param_count; i++) {
-        if (decl->params && decl->params[i] && decl->params[i]->value)
-            di_push(&d, decl->params[i]->value, 1, di_type_is_agg(decl->param_types[i]), 0,
-                    ir_type_is_linear(decl->param_types[i]));
+        if (decl->params && decl->params[i] && decl->params[i]->value) {
+            int is_agg = di_type_is_agg(decl->param_types[i]);
+            const char *sname =
+                is_agg ? type_struct_name(type_strip_const(decl->param_types[i])) : NULL;
+            di_push(&d, decl->params[i]->value, 1, is_agg, 0,
+                    ir_type_is_linear(decl->param_types[i]), sname);
+        }
     }
     int term = di_check_stmt(&d, decl->func_body);
     if (!term)

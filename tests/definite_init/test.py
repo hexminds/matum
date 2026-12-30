@@ -43,6 +43,48 @@ TEST_CASES = [
         "Type": "compile_error",
         "ExpectErrors": "use of uninitialized local variable 'p'",
     },
+    {
+        "Name": "definite_init/ok_m4a_maybe_uninit_layout",
+        "File": "tests/definite_init/ok_m4a_maybe_uninit_layout.mtm",
+        "Type": "run",
+        "ExpectOutput": "8\n8\n8\n10\n20",
+    },
+    {
+        "Name": "definite_init/ok_m4a_unsafe_addr_outparam",
+        "File": "tests/definite_init/ok_m4a_unsafe_addr_outparam.mtm",
+        "Type": "run",
+        "ExpectOutput": "42\n16",
+    },
+    {
+        "Name": "definite_init/ok_m4a_struct_all_fields",
+        "File": "tests/definite_init/ok_m4a_struct_all_fields.mtm",
+        "Type": "run",
+        "ExpectOutput": "42",
+    },
+    {
+        "Name": "definite_init/err_m4a_safe_addr_uninit_scalar",
+        "File": "tests/definite_init/err_m4a_safe_addr_uninit_scalar.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "cannot take address of uninitialized local variable 'x' outside unsafe block",
+    },
+    {
+        "Name": "definite_init/err_m4a_safe_addr_uninit_struct",
+        "File": "tests/definite_init/err_m4a_safe_addr_uninit_struct.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "cannot take address of uninitialized local variable 's' outside unsafe block",
+    },
+    {
+        "Name": "definite_init/err_m4a_struct_partial_read",
+        "File": "tests/definite_init/err_m4a_struct_partial_read.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "use of uninitialized local variable 'p'",
+    },
+    {
+        "Name": "definite_init/err_m4a_struct_uninit_field_read",
+        "File": "tests/definite_init/err_m4a_struct_uninit_field_read.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "use of uninitialized local variable 'p'",
+    },
 ]
 
 if __name__ == "__main__":

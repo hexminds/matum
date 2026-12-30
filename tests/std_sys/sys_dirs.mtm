@@ -49,6 +49,7 @@ function main(): int {
     };
     if (fd2 < 0) { println(fd2); return 2; }
     let rb: byte[16];
+    rb[0] = 0;
     let rr: Result(i64, sys::SysError) = sys::read_file(fd2, address(rb[0]), 16);
     println(rcode_present(rr));                                      // 2
     println(cast(i32, rb[0]) * 10 + cast(i32, rb[1]));               // 1145 ("hi")

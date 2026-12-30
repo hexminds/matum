@@ -55,6 +55,8 @@ function main(): i32 {
 
     let q: Result(i64, StringError) = take(v);
     print(match q { Ok(n) => cast(i32, n) % 1000, Err(_) => -1 });
-    print(same_ptr(address(src[0]), address(src[0])));
+    unsafe {
+        print(same_ptr(address(src[0]), address(src[0])));
+    }
     return 0;
 }

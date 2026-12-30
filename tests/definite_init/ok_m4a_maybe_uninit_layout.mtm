@@ -1,0 +1,26 @@
+import "core";
+
+struct Pair {
+    a: i32;
+    b: i32;
+}
+
+function main(): i32 {
+    let m: MaybeUninit(i64);
+    let mp: MaybeUninit(Pair);
+    println(size_of(MaybeUninit(i64)));
+    println(align_of(MaybeUninit(i64)));
+    println(size_of(MaybeUninit(Pair)));
+    unsafe {
+        let p: pointer(MaybeUninit(i64)) = address(m);
+        p.value = 10;
+        let q: pointer(MaybeUninit(Pair)) = address(mp);
+        let pv: Pair;
+        pv.a = 15;
+        pv.b = 5;
+        q.value = pv;
+        println(cast(i32, m.value));
+        println(mp.value.a + mp.value.b);
+    }
+    return 0;
+}

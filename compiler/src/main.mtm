@@ -2767,6 +2767,9 @@ unsafe function driver_main(): i32 {
     }
 
     let mtmi_bufs: codegen_x64::AsmBuf;
+    mtmi_bufs.data = null;
+    mtmi_bufs.len = 0;
+    mtmi_bufs.cap = 0;
     let mtmi_inited: i32 = 0;
     if (has_manifest && mod_count > 0) {
         codegen_x64::asm_buf_init(address(mtmi_bufs));

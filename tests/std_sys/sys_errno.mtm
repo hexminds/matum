@@ -39,6 +39,7 @@ function main(): int {
 
     // 参数校验（不触达平台）：负 cap/count -> INVALID_ARGUMENT(5) = 105
     let buf: byte[8];
+    buf[0] = 0;
     let r4: Result(i64, sys::SysError) = sys::read_file(0, address(buf[0]), -1);
     println(rcode_present(r4));                            // 105
     let r5: Result(i64, sys::SysError) = sys::write_file(0, address(buf[0]), -1);
