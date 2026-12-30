@@ -904,15 +904,6 @@ unsafe function di_check_expr_mode(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx
         }
         return;
     }
-    if (np.kind == ast::AST_OBJ_NEW()) {
-        let acur: i32 = np.child_head;
-        while (acur >= 0) {
-            let ap: pointer(ast::AstNode) = ast::ast_get(sc.pool, acur);
-            di_check_expr_mode(sc, dc, acur, 1);
-            acur = ap.next;
-        }
-        return;
-    }
     if (np.kind == ast::AST_MATCH()) {
         di_check_match(sc, dc, idx);
         return;
@@ -1089,10 +1080,6 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
             return 0;
         }
         di_check_expr(sc, dc, np.a);
-        return 0;
-    }
-    if (np.kind == ast::AST_OBJ_DEL()) {
-        di_check_expr_mode(sc, dc, np.a, 1);
         return 0;
     }
     if (np.kind == ast::AST_EXPR_STMT()) {
@@ -1472,15 +1459,6 @@ unsafe function g2_check_expr(sc: pointer(SemaCtx), gc: pointer(G2Ctx), idx: i32
         }
         return;
     }
-    if (np.kind == ast::AST_OBJ_NEW()) {
-        let acur: i32 = np.child_head;
-        while (acur >= 0) {
-            let ap: pointer(ast::AstNode) = ast::ast_get(sc.pool, acur);
-            g2_check_expr(sc, gc, acur);
-            acur = ap.next;
-        }
-        return;
-    }
     if (np.kind == ast::AST_MATCH()) {
         g2_check_expr(sc, gc, np.a);
         let acur: i32 = np.child_head;
@@ -1535,7 +1513,7 @@ unsafe function g2_check_stmt(sc: pointer(SemaCtx), gc: pointer(G2Ctx), idx: i32
         g2_check_expr(sc, gc, np.b);
         return;
     }
-    if (np.kind == ast::AST_OBJ_DEL() || np.kind == ast::AST_RETURN() || np.kind == ast::AST_EXPR_STMT()) {
+    if (np.kind == ast::AST_RETURN() || np.kind == ast::AST_EXPR_STMT()) {
         g2_check_expr(sc, gc, np.a);
         return;
     }
@@ -2087,8 +2065,7 @@ unsafe function bx_expr_has_borrow(sc: pointer(SemaCtx), idx: i32): i32 {
     }
     if (np.kind == ast::AST_UNARY() || np.kind == ast::AST_CAST() || np.kind == ast::AST_QUESTION() ||
         np.kind == ast::AST_FIELD() || np.kind == ast::AST_VAR_DECL() ||
-        np.kind == ast::AST_RETURN() || np.kind == ast::AST_OBJ_DEL() ||
-        np.kind == ast::AST_EXPR_STMT()) {
+        np.kind == ast::AST_RETURN() || np.kind == ast::AST_EXPR_STMT()) {
         return bx_expr_has_borrow(sc, np.a);
     }
     if (np.kind == ast::AST_CALL() || np.kind == ast::AST_MATCH()) {
@@ -2489,7 +2466,7 @@ unsafe function bx_build_stmt(sc: pointer(SemaCtx), bx: pointer(BxCtx), cur_p: p
         }
         return;
     }
-    if (np.kind == ast::AST_EXPR_STMT() || np.kind == ast::AST_OBJ_DEL()) {
+    if (np.kind == ast::AST_EXPR_STMT()) {
         bx_build_expr(sc, bx, cur_p, np.a);
         if (bx.res_kind == bx_res_origin()) {
             dereference(cur_p) = bx_emit(bx, dereference(cur_p), bx_ev_use_origin(), bx.res_id, 0, np.a);

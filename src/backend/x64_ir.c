@@ -1919,23 +1919,6 @@ static void emit_intrinsic(EmitCtx *cx, const IrInstr *in) {
         emit_store_scalar(cx, in->dst);
 }
 
-static void emit_new(EmitCtx *cx, const IrInstr *in) {
-    CodeBuf *cb = cx->cb;
-    int sz = (int)in->imm;
-    if (sysv_enabled())
-        buf_appendf(cb, "    mov rdi, %d\n", sz);
-    else
-        buf_appendf(cb, "    mov rcx, %d\n", sz);
-    buf_append(cb, "    sub rsp, 32\n    call malloc\n    add rsp, 32\n");
-    emit_store_scalar(cx, in->dst);
-    int lab = g_extra_label++;
-    buf_appendf(cb, "    mov r11, rax\n    mov rcx, %d\n    xor edx, edx\n", sz);
-    buf_appendf(cb, "matum_z%d:\n", lab);
-    buf_append(cb, "    mov byte ptr [r11], dl\n");
-    buf_append(cb, "    inc r11\n    dec rcx\n");
-    buf_appendf(cb, "    jnz matum_z%d\n", lab);
-}
-
 static void emit_zero_mem(EmitCtx *cx, const IrInstr *in) {
     CodeBuf *cb = cx->cb;
     int sz = (int)in->imm;
@@ -2758,30 +2741,6 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
     case IR_FENCE:
         buf_append(cb, "    mfence\n");
         break;
-    case IR_NEW:
-        if (g_user_program) {
-            diag_error(g_emit_path, in->line, 0,
-                       "heap allocation is not supported in static user programs");
-            g_emit_error = 1;
-            break;
-        }
-        emit_new(cx, in);
-        break;
-    case IR_DELETE: {
-        if (g_user_program) {
-            diag_error(g_emit_path, in->line, 0,
-                       "heap deallocation is not supported in static user programs");
-            g_emit_error = 1;
-            break;
-        }
-        emit_load_scalar(cx, in->a);
-        if (sysv_enabled())
-            buf_append(cb, "    mov rdi, rax\n");
-        else
-            buf_append(cb, "    mov rcx, rax\n");
-        buf_append(cb, "    sub rsp, 32\n    call free\n    add rsp, 32\n");
-        break;
-    }
     case IR_JMP:
         buf_appendf(cb, "    jmp matum_L%d\n", in->label);
         break;

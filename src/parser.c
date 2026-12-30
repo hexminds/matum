@@ -1411,45 +1411,11 @@ static ASTNode *parse_primary(Parser *p) {
                    "new/delete are removed; use explicit Allocator (alloc_raw/free_raw or Arena)");
         p->had_error = 1;
         advance(p); /* 吞掉 new */
-        Token *cls = expect(p, TOK_IDENT, "type name after new");
-        char *cls_name = strdup(cls->literal);
-        /* 跨模块类型：new alias::Type(...)（目标态）或兼容的 alias.Type */
-        if ((current(p)->type == TOK_SCOPE || current(p)->type == TOK_DOT) &&
-            peek_token(p)->type == TOK_IDENT) {
-            int old_dot = current(p)->type == TOK_DOT;
+        while (current(p)->type != TOK_SEMICOLON && current(p)->type != TOK_RPAREN &&
+               current(p)->type != TOK_RBRACE && current(p)->type != TOK_EOF) {
             advance(p);
-            Token *member = expect(p, TOK_IDENT, "type name after separator");
-            if (old_dot)
-                error_alias_dot(p, cls->literal, member->literal, cls->line);
-            char *qualified = join_qualified_name(cls->literal, member->literal);
-            free(cls_name);
-            cls_name = qualified;
         }
-
-        ASTNode **args = NULL;
-        int arg_count = 0;
-        int has_parens = 0;
-
-        if (current(p)->type == TOK_LPAREN) {
-            has_parens = 1;
-            advance(p); /* 吞掉 ( */
-            if (current(p)->type != TOK_RPAREN) {
-                int arg_cap = 4;
-                args = (ASTNode **)malloc(sizeof(ASTNode *) * arg_cap);
-                do {
-                    if (arg_count >= arg_cap) {
-                        arg_cap *= 2;
-                        args = (ASTNode **)realloc(args, sizeof(ASTNode *) * arg_cap);
-                    }
-                    args[arg_count++] = parse_expr(p);
-                } while (current(p)->type == TOK_COMMA && advance(p));
-            }
-            expect(p, TOK_RPAREN, ")");
-        }
-
-        ASTNode *node = at_line(ast_new_new(cls_name, args, arg_count, has_parens), tok->line);
-        free(cls_name);
-        return node;
+        return at_line(ast_new_null(), tok->line);
     }
 
     if (tok->type == TOK_ADDRESS || tok->type == TOK_DEREFERENCE) {
@@ -2484,14 +2450,6 @@ static ASTNode *parse_deref_assign(Parser *p) {
     return at_line(ast_new_deref_assign(target, value), kw->line);
 }
 
-/* delete 语句: "delete" expr ";" */
-static ASTNode *parse_delete(Parser *p) {
-    Token *kw = advance(p); /* 吞掉 delete */
-    ASTNode *expr = parse_expr(p);
-    expect(p, TOK_SEMICOLON, ";");
-    return at_line(ast_new_delete(expr), kw->line);
-}
-
 /* if 语句 */
 static ASTNode *parse_if(Parser *p) {
     Token *kw = advance(p); /* 吞掉 if */
@@ -2641,11 +2599,19 @@ static ASTNode *parse_stmt(Parser *p) {
     case TOK_DEREFERENCE:
         return parse_deref_assign(p);
 
-    case TOK_DELETE:
-        diag_error(p->path, current(p)->line, 0,
+    case TOK_DELETE: {
+        Token *kw = advance(p);
+        diag_error(p->path, kw->line, 0,
                    "new/delete are removed; use explicit Allocator (alloc_raw/free_raw or Arena)");
         p->had_error = 1;
-        return parse_delete(p);
+        while (current(p)->type != TOK_SEMICOLON && current(p)->type != TOK_RBRACE &&
+               current(p)->type != TOK_EOF) {
+            advance(p);
+        }
+        if (current(p)->type == TOK_SEMICOLON)
+            advance(p);
+        return at_line(ast_new_expr_stmt(ast_new_null()), kw->line);
+    }
 
     case TOK_IF:
         return parse_if(p);

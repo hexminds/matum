@@ -1397,21 +1397,6 @@ ASTNode *ast_new_method_call(ASTNode *receiver, const char *name, ASTNode **args
     return node;
 }
 
-ASTNode *ast_new_new(const char *class_name, ASTNode **args, int arg_count, int has_parens) {
-    ASTNode *node = ast_alloc(AST_NEW);
-    node->new_class_name = safe_strdup(class_name);
-    node->new_args = args;
-    node->new_arg_count = arg_count;
-    node->new_has_parens = has_parens;
-    return node;
-}
-
-ASTNode *ast_new_delete(ASTNode *expr) {
-    ASTNode *node = ast_alloc(AST_DELETE);
-    node->expr = expr;
-    return node;
-}
-
 void ast_add_stmt(ASTNode *block, ASTNode *stmt) {
     if (block->stmt_count >= block->stmt_cap) {
         block->stmt_cap *= 2;
@@ -1558,18 +1543,6 @@ void ast_free(ASTNode *node) {
             ast_free(node->args[i]);
         }
         free(node->args);
-        break;
-
-    case AST_NEW:
-        free(node->new_class_name);
-        for (i = 0; i < node->new_arg_count; i++) {
-            ast_free(node->new_args[i]);
-        }
-        free(node->new_args);
-        break;
-
-    case AST_DELETE:
-        ast_free(node->expr);
         break;
 
     case AST_IF:
@@ -2066,20 +2039,6 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
             n->args[i] = ast_clone_subst(node->args[i], args, argc);
         break;
 
-    case AST_NEW:
-        n->new_class_name = safe_strdup(node->new_class_name);
-        n->new_arg_count = node->new_arg_count;
-        n->new_has_parens = node->new_has_parens;
-        n->new_args =
-            (ASTNode **)malloc(sizeof(ASTNode *) * (node->new_arg_count ? node->new_arg_count : 1));
-        for (i = 0; i < node->new_arg_count; i++)
-            n->new_args[i] = ast_clone_subst(node->new_args[i], args, argc);
-        break;
-
-    case AST_DELETE:
-        n->expr = ast_clone_subst(node->expr, args, argc);
-        break;
-
     case AST_IF:
         n->if_cond = ast_clone_subst(node->if_cond, args, argc);
         n->if_body = ast_clone_subst(node->if_body, args, argc);
@@ -2462,17 +2421,6 @@ void ast_print(ASTNode *node, int indent) {
         ast_print(node->receiver, indent + 2);
         for (int i = 0; i < node->arg_count; i++)
             ast_print(node->args[i], indent + 1);
-        break;
-
-    case AST_NEW:
-        printf("NEW: %s (args: %d)\n", node->new_class_name, node->new_arg_count);
-        for (int i = 0; i < node->new_arg_count; i++)
-            ast_print(node->new_args[i], indent + 1);
-        break;
-
-    case AST_DELETE:
-        printf("DELETE:\n");
-        ast_print(node->expr, indent + 1);
         break;
 
     default:

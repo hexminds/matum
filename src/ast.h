@@ -44,8 +44,6 @@ typedef enum {
     AST_FIELD_ACCESS,  /* 字段访问: obj.field */
     AST_FIELD_ASSIGN,  /* 字段赋值: obj.field = expr */
     AST_METHOD_CALL,   /* 方法调用: obj.method(args) */
-    AST_NEW,           /* new ClassName(args) */
-    AST_DELETE,        /* delete ptr; */
     AST_ASM,           /* asm { ... } 内联汇编（原始文本透传） */
     AST_TYPE_DECL,     /* type Name[T...] = <type-expr>（ADR-0028） */
     AST_TRAIT_DECL,    /* trait Name[: Super] { function m(...): R; ... }（ADR-0035/0062） */
@@ -280,12 +278,6 @@ typedef struct ASTNode {
     /* AST_METHOD_CALL */
     struct ASTNode *receiver; /* 接收者表达式 */
 
-    /* AST_NEW */
-    char *new_class_name;      /* new 的目标类型名 */
-    struct ASTNode **new_args; /* 构造参数 */
-    int new_arg_count;
-    int new_has_parens; /* 是否写了 ()；写了才尝试调用 init */
-
     /* AST_TYPE_DECL（ADR-0028） */
     char *type_decl_name; /* 别名名 */
     char **type_params;   /* 类型参数名列表（无参为 NULL） */
@@ -370,8 +362,6 @@ ASTNode *ast_new_enum_variant(const char *enum_name, const char *variant_name);
 ASTNode *ast_new_field_access(ASTNode *object, const char *field);
 ASTNode *ast_new_field_assign(ASTNode *object, const char *field, ASTNode *value);
 ASTNode *ast_new_method_call(ASTNode *receiver, const char *name, ASTNode **args, int arg_count);
-ASTNode *ast_new_new(const char *class_name, ASTNode **args, int arg_count, int has_parens);
-ASTNode *ast_new_delete(ASTNode *expr);
 ASTNode *ast_new_asm(const char *text);
 ASTNode *ast_new_type_decl(const char *name);
 

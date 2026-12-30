@@ -40,8 +40,6 @@ public unsafe function AST_ENUM_ITEM(): i32 { return 33; }
 public unsafe function AST_ASM(): i32 { return 34; }
 public unsafe function AST_OFFSETOF(): i32 { return 35; }
 public unsafe function AST_FLOAT(): i32 { return 36; }
-public unsafe function AST_OBJ_NEW(): i32 { return 37; }
-public unsafe function AST_OBJ_DEL(): i32 { return 38; }
 public unsafe function AST_TYPE_DECL(): i32 { return 39; }
 public unsafe function AST_TYPE_PARAM(): i32 { return 40; }
 /* ADR-0035: trait 声明节点。tok_idx=trait 名 token；child 链表为方法签名

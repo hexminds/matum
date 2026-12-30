@@ -1585,12 +1585,6 @@ static int gate_expr(ASTNode *n, const char *path) {
     case AST_STRING:
         diag_error(path, n->line, 0, "String is not supported on target 8086-rom");
         return -1;
-    case AST_NEW:
-        diag_error(path, n->line, 0, "'new' is not supported on target 8086-rom (no heap)");
-        return -1;
-    case AST_DELETE:
-        diag_error(path, n->line, 0, "'delete' is not supported on target 8086-rom (no heap)");
-        return -1;
     case AST_BINARY:
         if (gate_expr(n->left, path) != 0)
             return -1;

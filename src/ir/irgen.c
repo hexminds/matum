@@ -23,11 +23,7 @@ static IrProgram *P = NULL;
 static const char *g_src_path = NULL; /* 输入文件路径，仅用于诊断定位 */
 static int g_user_stmt_start;         /* 用户语句起始下标（前向声明，定义见文末） */
 
-static int g_freestanding = 0; /* 裸机模式：new/delete 强制要求分配器 */
-
-/* 分配器缺失诊断文案（ADR-0027 / TC-0098 决策第 5 条），new 与 delete 共用。 */
-static const char *const g_allocator_diag =
-    "freestanding target requires custom allocator (malloc/free) or avoid heap allocation";
+static int g_freestanding = 0; /* 裸机模式 */
 
 void irgen_set_freestanding(int enabled) { g_freestanding = enabled; }
 
@@ -1271,8 +1267,6 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node) {
         ASTNode *decl = resolve_method_call(cx, node);
         return decl ? type_agg_name_deep(decl->func_ret_type) : NULL;
     }
-    if (node->type == AST_NEW)
-        return node->new_class_name;
     if (node->type == AST_MATCH) {
         if (node->agg_struct_name && node->agg_struct_name[0])
             return node->agg_struct_name;
@@ -1588,8 +1582,6 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         ASTNode *decl = resolve_method_call(cx, node);
         return decl ? decl->func_ret_type : TYPE_INT;
     }
-    case AST_NEW:
-        return type_make_pointer(type_make_struct(node->new_class_name));
     default:
         return TYPE_INT;
     }
@@ -3874,43 +3866,6 @@ static IrOperand lower_method_call_expr(GenCtx *cx, ASTNode *node) {
     return lower_call(cx, decl, NULL, self, node->args, node->arg_count, 1, ir_none());
 }
 
-static IrOperand lower_new(GenCtx *cx, ASTNode *node) {
-    const char *cls = node->new_class_name;
-    int sz = struct_registry_total_size(cls);
-    if (sz <= 0) {
-        irgen_error_at(node, "new on unknown class");
-        return ir_null();
-    }
-    if (g_freestanding && find_function_decl_named("malloc", NULL) == NULL)
-        irgen_error_at(node, g_allocator_diag);
-    IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(type_make_struct(cls)));
-    IrInstr *in = ir_emit(cx->fn, IR_NEW);
-    in->dst = dst;
-    in->imm = sz;
-    if (cx->ssa_on) {
-        SsaValue res =
-            ssa_value_new(g_ssa_prog, type_make_pointer(TYPE_STRUCT), ssa_temp_name(g_ssa_prog));
-        ssa_block_add_instr(cx->ssa_cur, IR_NEW, "new", type_make_pointer(TYPE_STRUCT), res, 1,
-                            ssa_invalid(), ssa_invalid(), 0, sz, 0);
-        cx->ssa_last = res;
-    }
-
-    if (node->new_has_parens) {
-        ASTNode *init_decl = find_method_decl(cls, "init");
-        if (init_decl) {
-            if (node->new_arg_count != init_decl->param_count - 1) {
-                irgen_error_at(node, "wrong number of arguments to new");
-            } else {
-                lower_call(cx, init_decl, NULL, dst, node->new_args, node->new_arg_count, 1,
-                           ir_none());
-            }
-        } else if (node->new_arg_count > 0) {
-            irgen_error_at(node, "class has no init method to accept constructor arguments");
-        }
-    }
-    return dst;
-}
-
 static IrOperand lower_cast(GenCtx *cx, ASTNode *node) {
     VarType target = node->var_type;
     VarType source_type = expr_type_cx(cx, node->expr);
@@ -4317,8 +4272,6 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
         return lower_call_expr(cx, node);
     case AST_METHOD_CALL:
         return lower_method_call_expr(cx, node);
-    case AST_NEW:
-        return lower_new(cx, node);
     default:
         return ir_imm(0, TYPE_I32);
     }
@@ -5390,10 +5343,6 @@ static void validate_errdefer_expr(const ASTNode *n) {
         for (int i = 0; i < n->arg_count; i++)
             validate_errdefer_expr(n->args[i]);
         break;
-    case AST_NEW:
-        for (int i = 0; i < n->new_arg_count; i++)
-            validate_errdefer_expr(n->new_args[i]);
-        break;
     case AST_MATCH:
         validate_errdefer_expr(n->expr);
         for (int i = 0; i < n->match_arm_count; i++) {
@@ -5454,7 +5403,6 @@ static void validate_errdefer_stmt(const ASTNode *n, int loop_depth) {
         validate_errdefer_expr(n->deref_value);
         break;
     case AST_EXPR_STMT:
-    case AST_DELETE:
         validate_errdefer_expr(n->expr);
         break;
     case AST_DEFER:
@@ -5895,24 +5843,6 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
         check_must_use_expr(cx, node->expr);
         lower_expr(cx, node->expr);
         break;
-    case AST_DELETE: {
-        VarType pt = expr_type_cx(cx, node->expr);
-        if (!type_is_pointer(pt)) {
-            irgen_error_at(node, "delete requires a pointer");
-            break;
-        }
-        if (g_freestanding && find_function_decl_named("free", NULL) == NULL)
-            irgen_error_at(node, g_allocator_diag);
-        IrOperand ptr = lower_expr(cx, node->expr);
-        SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-        IrInstr *in = ir_emit(cx->fn, IR_DELETE);
-        in->a = ptr;
-        in->type = pt;
-        if (cx->ssa_on && ssa_scalar_ok(pt) && ssa_value_valid(ssa_ptr))
-            ssa_block_add_instr(cx->ssa_cur, IR_DELETE, "delete", pt, ssa_invalid(), 0, ssa_ptr,
-                                ssa_invalid(), 0, 0, 0);
-        break;
-    }
     default:
         break;
     }
@@ -6582,10 +6512,6 @@ static void di_check_expr_mode(DiCtx *d, const ASTNode *n, int consume) {
         di_check_expr_mode(d, n->field_object, 0);
         break;
     }
-    case AST_NEW:
-        for (int i = 0; i < n->new_arg_count; i++)
-            di_check_expr_mode(d, n->new_args[i], 1);
-        break;
     case AST_MATCH:
         (void)di_check_match(d, n);
         break;
@@ -6729,9 +6655,6 @@ static int di_check_stmt(DiCtx *d, const ASTNode *n) {
             }
             di_check_expr(d, tgt);
         }
-        return 0;
-    case AST_DELETE:
-        di_check_expr_mode(d, n->expr, 1);
         return 0;
     case AST_EXPR_STMT:
         di_check_expr(d, n->expr);
@@ -7030,10 +6953,6 @@ static void g2_check_expr(const G2Ctx *g, const ASTNode *n) {
         for (int i = 0; i < n->arg_count; i++)
             g2_check_expr(g, n->args[i]);
         return;
-    case AST_NEW:
-        for (int i = 0; i < n->new_arg_count; i++)
-            g2_check_expr(g, n->new_args[i]);
-        return;
     case AST_MATCH: {
         g2_check_expr(g, n->expr);
         G2Ctx arm_g;
@@ -7097,7 +7016,6 @@ static void g2_check_stmt(G2Ctx *g, const ASTNode *n) {
         g2_check_expr(g, n->deref_target);
         g2_check_expr(g, n->deref_value);
         return;
-    case AST_DELETE:
     case AST_RETURN:
     case AST_EXPR_STMT:
         g2_check_expr(g, n->expr);
@@ -7563,7 +7481,6 @@ static int bx_expr_has_borrow(const ASTNode *n) {
     case AST_CAST:
     case AST_QUESTION:
     case AST_RETURN:
-    case AST_DELETE:
     case AST_EXPR_STMT:
         return bx_expr_has_borrow(n->expr);
     case AST_VAR_DECL:
@@ -7611,12 +7528,6 @@ static int bx_expr_has_borrow(const ASTNode *n) {
             return 1;
         for (int i = 0; i < n->arg_count; i++) {
             if (bx_expr_has_borrow(n->args[i]))
-                return 1;
-        }
-        return 0;
-    case AST_NEW:
-        for (int i = 0; i < n->new_arg_count; i++) {
-            if (bx_expr_has_borrow(n->new_args[i]))
                 return 1;
         }
         return 0;
@@ -7795,15 +7706,6 @@ static BxRes bx_build_expr(BxCtx *bx, int *cur, const ASTNode *n) {
         }
         return none;
     }
-    case AST_NEW:
-        for (int i = 0; i < n->new_arg_count; i++) {
-            BxRes ar = bx_build_expr(bx, cur, n->new_args[i]);
-            if (ar.kind == BX_RES_ORIGIN) {
-                *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, ar.id, 0, n->new_args[i]);
-                bx_maybe_consume_linear(bx, cur, ar, n->new_args[i]);
-            }
-        }
-        return none;
     default:
         return none;
     }
@@ -7891,8 +7793,7 @@ static void bx_build_stmt(BxCtx *bx, int *cur, const ASTNode *n) {
             *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, tgt.id, 0, n->deref_target);
         return;
     }
-    case AST_EXPR_STMT:
-    case AST_DELETE: {
+    case AST_EXPR_STMT: {
         BxRes r = bx_build_expr(bx, cur, n->expr);
         if (r.kind == BX_RES_ORIGIN)
             *cur = bx_emit(bx, *cur, BX_EV_USE_ORIGIN, r.id, 0, n->expr);

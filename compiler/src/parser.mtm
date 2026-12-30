@@ -1054,36 +1054,11 @@ unsafe function parse_primary(p: pointer(Parser)): i32 {
     if (k == tokens::TK_KEYWORD() && cur_eq(p, "new")) {
         diag::diag_error(ln, 0, "new/delete are removed; use explicit Allocator (alloc_raw/free_raw or Arena)");
         let _ = advance(p);
-        let cls_tok: i32 = expect_kind(p, tokens::TK_IDENT(), "expected class name after 'new'");
-        let nqual_tok: i32 = -1;
-        if (cur_kind(p) == tokens::TK_DOT() || cur_kind(p) == tokens::TK_SCOPE()) {
-            let is_dot: i32 = cur_kind(p) == tokens::TK_DOT();
+        while (cur_kind(p) != tokens::TK_SEMICOLON() && cur_kind(p) != tokens::TK_RPAREN() &&
+               cur_kind(p) != tokens::TK_RBRACE() && cur_kind(p) != tokens::TK_EOF()) {
             let _ = advance(p);
-            let sub_tok: i32 = expect_kind(p, tokens::TK_IDENT(), "expected class name");
-            if (is_dot != 0 && cls_tok >= 0 && sub_tok >= 0) {
-                diag::diag_error(ln, cl, "'a.Point' uses deprecated '.' for module alias; use 'a::Point' instead (ADR-0017)");
-            }
-            if (sub_tok >= 0) {
-                nqual_tok = cls_tok;
-                cls_tok = sub_tok;
-            }
         }
-        let n: i32 = ast::ast_new(p.pool, ast::AST_OBJ_NEW(), ln, cl);
-        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
-        np.tok_idx = cls_tok;
-        np.b = nqual_tok;
-        if (match_kind(p, tokens::TK_LPAREN())) {
-            np.a = 1;
-            if (cur_kind(p) != tokens::TK_RPAREN()) {
-                while (1) {
-                    let arg: i32 = parse_expr(p);
-                    ast::ast_add_child(p.pool, n, arg);
-                    if (match_kind(p, tokens::TK_COMMA()) == 0) { break; }
-                }
-            }
-            let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' after new arguments");
-        }
-        return n;
+        return -1;
     }
 
     if (k == tokens::TK_IDENT()) {
@@ -1538,12 +1513,14 @@ unsafe function parse_stmt(p: pointer(Parser)): i32 {
     if (k == tokens::TK_KEYWORD() && cur_eq(p, "delete")) {
         diag::diag_error(ln, 0, "new/delete are removed; use explicit Allocator (alloc_raw/free_raw or Arena)");
         let _ = advance(p);
-        let expr: i32 = parse_expr(p);
-        let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
-        let n: i32 = ast::ast_new(p.pool, ast::AST_OBJ_DEL(), ln, cl);
-        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
-        np.a = expr;
-        return n;
+        while (cur_kind(p) != tokens::TK_SEMICOLON() && cur_kind(p) != tokens::TK_RBRACE() &&
+               cur_kind(p) != tokens::TK_EOF()) {
+            let _ = advance(p);
+        }
+        if (cur_kind(p) == tokens::TK_SEMICOLON()) {
+            let _ = advance(p);
+        }
+        return -1;
     }
     if (k == tokens::TK_KEYWORD() && cur_eq(p, "defer")) {
         let _ = advance(p);

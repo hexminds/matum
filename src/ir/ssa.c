@@ -317,9 +317,6 @@ void ssa_print_program(const SsaProgram *p) {
                     printf("%s(", ins->text ? ins->text : "?");
                     ssa_print_value_list(ins->args, ins->arg_count);
                     printf(")");
-                } else if (ins->op == IR_DELETE) {
-                    printf("delete ");
-                    ssa_print_value(&ins->lhs);
                 } else if (ins->op == IR_ATOMIC_CMPXCHG) {
                     if (ins->has_result) {
                         ssa_print_value(&ins->result);
@@ -1160,8 +1157,6 @@ static int ssa_instr_has_side_effect(const SsaInstr *ins) {
     case IR_ATOMIC_EXCHANGE:
     case IR_ATOMIC_CMPXCHG:
     case IR_FENCE:
-    case IR_NEW:
-    case IR_DELETE:
     case IR_ASM:
     case IR_LOCAL_DECL:
         return 1;
@@ -1742,8 +1737,6 @@ static int ssa_is_inlinable_leaf(const SsaFunc *caller, const SsaFunc *callee,
         switch (cb->instrs[i].op) {
         case IR_CALL:
         case IR_LOCAL_DECL:
-        case IR_NEW:
-        case IR_DELETE:
         case IR_FENCE:
         case IR_ASM:
         case IR_LOAD_ARR:

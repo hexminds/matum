@@ -1334,11 +1334,6 @@ static void rewrite_expr(ASTNode *node, ModuleList *modules, int index, LocalNam
     case AST_CAST:
         rewrite_expr(node->expr, modules, index, locals);
         break;
-    case AST_NEW:
-        rewrite_type_slot(modules, index, &node->new_class_name, node->line);
-        for (int i = 0; i < node->new_arg_count; i++)
-            rewrite_expr(node->new_args[i], modules, index, locals);
-        break;
     case AST_METHOD_CALL:
         rewrite_expr(node->receiver, modules, index, locals);
         for (int i = 0; i < node->arg_count; i++)

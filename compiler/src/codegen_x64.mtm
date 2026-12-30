@@ -3829,8 +3829,6 @@ unsafe function expr_ptr_depth(cg: pointer(CodegenCtx), idx: i32): i32 {
         }
     } elseif (np.kind == ast::AST_CAST()) {
         return np.ptr_depth;
-    } elseif (np.kind == ast::AST_OBJ_NEW()) {
-        return 1;
     } elseif (np.kind == ast::AST_CALL()) {
         let fi: i32 = resolve_func_call(cg, idx, 0);
         if (fi >= 0) { return dereference(cg.fn_ret_ptr_depth + fi); }
@@ -4011,8 +4009,6 @@ unsafe function expr_struct_idx(cg: pointer(CodegenCtx), idx: i32): i32 {
         if (fi >= 0) { return dereference(cg.fn_ret_sidx + fi); }
     } elseif (np.kind == ast::AST_CAST()) {
         return node_struct_idx(cg, np);
-    } elseif (np.kind == ast::AST_OBJ_NEW()) {
-        return find_struct(cg, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
     } elseif (np.kind == ast::AST_UNARY()) {
         return expr_struct_idx(cg, np.a);
     } elseif (np.kind == ast::AST_INDEX()) {
@@ -6794,85 +6790,6 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         return;
     }
 
-    if (np.kind == ast::AST_OBJ_NEW()) {
-        let sidx: i32 = -1;
-        if (np.b >= 0) {
-            let qm: i32 = resolve_import_alias(cg, tok_off(cg, np.b), tok_len(cg, np.b));
-            if (qm != ALIAS_NONE()) {
-                sidx = find_struct_in_mod(cg, qm, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
-            }
-        } else {
-            sidx = find_struct(cg, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
-        }
-        if (sidx < 0 || dereference(cg.sr.st_is_class + sidx) == 0) {
-            diag::diag_error(np.line, 0, "new on unknown class");
-            ab_str(ab, "    xor eax, eax\n");
-            return;
-        }
-        if (cg.is_lib == 2 && is_defined_func_lit(cg, "malloc") == 0 && is_extern_declared_lit(cg, "malloc") == 0) {
-            diag::diag_error(np.line, 0, "freestanding target requires custom allocator (malloc/free) or avoid heap allocation");
-        }
-        let sz: i32 = dereference(cg.sr.st_sizes + sidx);
-        if (sz < 8) { sz = 8; }
-        cg.next_slot = cg.next_slot + 8;
-        let ptr_slot: i32 = cg.next_slot;
-        ab_str(ab, "    mov rcx, ");
-        ab_int(ab, cast(i64, sz));
-        ab_str(ab, "\n    sub rsp, 32\n    call malloc\n    add rsp, 32\n    mov qword ptr [rbp - ");
-        ab_int(ab, cast(i64, ptr_slot));
-        ab_str(ab, "], rax\n    mov rcx, rax\n    xor edx, edx\n    mov r8, ");
-        ab_int(ab, cast(i64, sz));
-        ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n");
-
-        let init_fi: i32 = resolve_method_lit(cg, sidx, "init");
-        let nargs: i32 = 0;
-        let acur: i32 = np.child_head;
-        while (acur >= 0) {
-            nargs = nargs + 1;
-            let anp: pointer(ast::AstNode) = ast::ast_get(cg.pool, acur);
-            acur = anp.next;
-        }
-        if (init_fi < 0) {
-            if (nargs > 0) {
-                diag::diag_error(np.line, 0, "class has no init method to accept constructor arguments");
-            }
-        } else {
-            ab_str(ab, "    mov rax, qword ptr [rbp - ");
-            ab_int(ab, cast(i64, ptr_slot));
-            ab_str(ab, "]\n");
-            push_live_rax(ab);
-            let ac: i32 = 1;
-            acur = np.child_head;
-            while (acur >= 0 && ac < 4) {
-                if (expr_struct_idx(cg, acur) >= 0 && expr_ptr_depth(cg, acur) == 0) {
-                    let _ = emit_lvalue_addr(cg, acur);
-                } else {
-                    emit_expr(cg, acur);
-                }
-                push_live_rax(ab);
-                let anp: pointer(ast::AstNode) = ast::ast_get(cg.pool, acur);
-                acur = anp.next;
-                ac = ac + 1;
-            }
-            /* BUG-069 / TC-0171：槽 j（压栈序）的值在 [rsp + 16*(ac-1-j)]。 */
-            if (ac >= 4) { ab_str(ab, "    mov r9, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 4))); ab_str(ab, "]\n"); }
-            if (ac >= 3) { ab_str(ab, "    mov r8, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
-            if (ac >= 2) { ab_str(ab, "    mov rdx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
-            if (ac >= 1) { ab_str(ab, "    mov rcx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
-            ab_str(ab, "    add rsp, ");
-            ab_int(ab, cast(i64, 16 * ac));
-            ab_ch(ab, 10);
-            add_ext_method_unique(cg, init_fi);
-            ab_str(ab, "    sub rsp, 32\n    call ");
-            ab_fn_sym(cg, ab, init_fi);
-            ab_str(ab, "\n    add rsp, 32\n");
-        }
-        ab_str(ab, "    mov rax, qword ptr [rbp - ");
-        ab_int(ab, cast(i64, ptr_slot));
-        ab_str(ab, "]\n");
-        return;
-    }
-
     if (np.kind == ast::AST_OFFSETOF()) {
         let si: i32 = find_struct(cg, tok_off(cg, np.type_tok), tok_len(cg, np.type_tok));
         let fi: i32 = find_struct_field(cg, si, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
@@ -8454,7 +8371,7 @@ unsafe function validate_errdefer_stmt(cg: pointer(CodegenCtx), idx: i32, loop_d
         return;
     }
     if (np.kind == ast::AST_VAR_DECL() || np.kind == ast::AST_EXPR_STMT() ||
-        np.kind == ast::AST_OBJ_DEL() || np.kind == ast::AST_DEFER() ||
+        np.kind == ast::AST_DEFER() ||
         np.kind == ast::AST_ERRDEFER() || np.kind == ast::AST_CAST() ||
         np.kind == ast::AST_UNARY() || np.kind == ast::AST_FIELD()) {
         validate_errdefer_stmt(cg, np.a, loop_depth);
@@ -8465,7 +8382,7 @@ unsafe function validate_errdefer_stmt(cg: pointer(CodegenCtx), idx: i32, loop_d
         validate_errdefer_stmt(cg, np.b, loop_depth);
         return;
     }
-    if (np.kind == ast::AST_CALL() || np.kind == ast::AST_OBJ_NEW()) {
+    if (np.kind == ast::AST_CALL()) {
         validate_errdefer_stmt(cg, np.a, loop_depth);
         let cur: i32 = np.child_head;
         while (cur >= 0) {
@@ -9052,12 +8969,7 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
             }
         } elseif (is_arr == 0 && np.ptr_depth == 0 && sidx >= 0) {
             if (np.a >= 0) {
-                let init_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
-                if (init_np != null && init_np.kind == ast::AST_OBJ_NEW()) {
-                    emit_expr(cg, np.a);
-                } else {
-                    let _ = emit_lvalue_addr(cg, np.a);
-                }
+                let _ = emit_lvalue_addr(cg, np.a);
                 ab_str(ab, "    mov rdx, rax\n    lea rcx, [rbp - ");
                 ab_int(ab, cast(i64, slot));
                 ab_str(ab, "]\n    mov r8, ");
@@ -9416,19 +9328,6 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
         emit_lbl(ab, l_brk);
         ab_str(ab, ":\n");
         if (cg.loop_depth > 0) { cg.loop_depth = cg.loop_depth - 1; }
-        return;
-    }
-
-    if (np.kind == ast::AST_OBJ_DEL()) {
-        if (expr_ptr_depth(cg, np.a) <= 0) {
-            diag::diag_error(np.line, 0, "delete requires a pointer");
-            return;
-        }
-        if (cg.is_lib == 2 && is_defined_func_lit(cg, "free") == 0 && is_extern_declared_lit(cg, "free") == 0) {
-            diag::diag_error(np.line, 0, "freestanding target requires custom allocator (malloc/free) or avoid heap allocation");
-        }
-        emit_expr(cg, np.a);
-        ab_str(ab, "    mov rcx, rax\n    sub rsp, 32\n    call free\n    add rsp, 32\n");
         return;
     }
 
@@ -11535,12 +11434,10 @@ unsafe function mono_import_append_tokens(cg: pointer(CodegenCtx), imp_tl: point
 }
 
 /* BUG-032：AstNode 的 b 字段语义随 kind 变化：
- *   - AST_OBJ_NEW：b 是限定名 token（alias::Type）；
  *   - flags 含函数类型标记（bit0）时，b/c 是首个/末个参数节点；
  *   - 类型承载节点（var/param/field/cast/size_of/align_of/函数签名）的 b 是限定名 token；
  *   - 其余（if/while/binary/index/assign 等）的 b 是节点索引。 */
 unsafe function mono_imp_b_is_token(kind: i32, flags: i32): i32 {
-    if (kind == ast::AST_OBJ_NEW()) { return 1; }
     if (flags % 2 != 0) { return 0; }
     if (kind == ast::AST_VAR_DECL() || kind == ast::AST_PARAM() || kind == ast::AST_FIELD_DECL() ||
         kind == ast::AST_CAST() || kind == ast::AST_SIZEOF() || kind == ast::AST_ALIGNOF() ||
@@ -11569,12 +11466,7 @@ unsafe function mono_import_clone_pool(pool: pointer(ast::AstPool),
                                  op.kind == ast::AST_ASM())) {
             np.text_off = op.text_off + src_base;
         }
-        /* a/c 除 AST_OBJ_NEW 的 a 是构造标志外，均为节点索引。 */
-        if (op.kind == ast::AST_OBJ_NEW()) {
-            np.a = op.a;
-        } else {
-            np.a = mono_imp_remap_node(op.a, pool_base);
-        }
+        np.a = mono_imp_remap_node(op.a, pool_base);
         if (mono_imp_b_is_token(op.kind, op.flags) != 0) {
             np.b = mono_imp_remap_tok(op.b, tok_base);
         } else {
@@ -12058,7 +11950,7 @@ unsafe function mono_clone_node(cg: pointer(CodegenCtx), pool: pointer(ast::AstP
         kind == ast::AST_VAR_DECL() || kind == ast::AST_RETURN() || kind == ast::AST_DEFER() ||
         kind == ast::AST_ERRDEFER() ||
         kind == ast::AST_EXPR_STMT() || kind == ast::AST_STATIC_ASSERT() ||
-        kind == ast::AST_OBJ_DEL() || kind == ast::AST_FUNC_DEF() ||
+        kind == ast::AST_FUNC_DEF() ||
         kind == ast::AST_MATCH() || kind == ast::AST_MATCH_ARM() ||
         kind == ast::AST_QUESTION()) {
         let ca: i32 = mono_clone_child(cg, pool, oa, -1);
@@ -12077,9 +11969,9 @@ unsafe function mono_clone_node(cg: pointer(CodegenCtx), pool: pointer(ast::AstP
         let npc: pointer(ast::AstNode) = ast::ast_get(pool, n);
         npc.c = cc;
     }
-    /* 子节点链：FUNC_DEF（形参）、BLOCK（语句）、CALL（实参）、OBJ_NEW（实参） */
+    /* 子节点链：FUNC_DEF（形参）、BLOCK（语句）、CALL（实参） */
     if (kind == ast::AST_FUNC_DEF() || kind == ast::AST_BLOCK() ||
-        kind == ast::AST_CALL() || kind == ast::AST_OBJ_NEW() ||
+        kind == ast::AST_CALL() ||
         kind == ast::AST_MATCH() || kind == ast::AST_MATCH_ARM()) {
         let cur: i32 = och;
         while (cur >= 0) {
@@ -12613,7 +12505,7 @@ unsafe function mono_walk_node(cg: pointer(CodegenCtx), pool: pointer(ast::AstPo
         kind == ast::AST_FIELD() || kind == ast::AST_BINARY() || kind == ast::AST_ASSIGN() ||
         kind == ast::AST_INDEX() || kind == ast::AST_IF() || kind == ast::AST_WHILE() ||
         kind == ast::AST_RETURN() || kind == ast::AST_DEFER() || kind == ast::AST_ERRDEFER() || kind == ast::AST_EXPR_STMT() ||
-        kind == ast::AST_STATIC_ASSERT() || kind == ast::AST_OBJ_DEL() ||
+        kind == ast::AST_STATIC_ASSERT() ||
         kind == ast::AST_MATCH() || kind == ast::AST_MATCH_ARM() ||
         kind == ast::AST_QUESTION()) {
         mono_walk_node(cg, pool, prog, a_child);
@@ -12625,7 +12517,7 @@ unsafe function mono_walk_node(cg: pointer(CodegenCtx), pool: pointer(ast::AstPo
     if (kind == ast::AST_IF()) {
         mono_walk_node(cg, pool, prog, c_child);
     }
-    if (kind == ast::AST_BLOCK() || kind == ast::AST_CALL() || kind == ast::AST_OBJ_NEW() ||
+    if (kind == ast::AST_BLOCK() || kind == ast::AST_CALL() ||
         kind == ast::AST_MATCH() || kind == ast::AST_MATCH_ARM()) {
         let chn: pointer(ast::AstNode) = ast::ast_get(pool, idx);
         let ch: i32 = chn.child_head;

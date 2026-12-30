@@ -425,8 +425,6 @@ unsafe function ast_kind_name(k: i32): String {
     if (k == ast::AST_ASM()) { return "ASM"; }
     if (k == ast::AST_OFFSETOF()) { return "OFFSETOF"; }
     if (k == ast::AST_FLOAT()) { return "FLOAT"; }
-    if (k == ast::AST_OBJ_NEW()) { return "OBJ_NEW"; }
-    if (k == ast::AST_OBJ_DEL()) { return "OBJ_DEL"; }
     if (k == ast::AST_MATCH()) { return "MATCH"; }
     if (k == ast::AST_MATCH_ARM()) { return "MATCH_ARM"; }
     if (k == ast::AST_QUESTION()) { return "QUESTION"; }
@@ -452,12 +450,11 @@ unsafe function dump_ast_rec(src: pointer(byte), tl: pointer(lexer::TokenList), 
         }
     }
     println();
-    if (np.a >= 0 && np.kind != ast::AST_OBJ_NEW()) {
+    if (np.a >= 0) {
         dump_ast_rec(src, tl, pool, np.a, indent + 1);
     }
     let b_is_tok: i32 = 0;
-    if (np.kind == ast::AST_OBJ_NEW()) { b_is_tok = 1; }
-    elseif (np.flags % 2 == 0 &&
+    if (np.flags % 2 == 0 &&
             (np.kind == ast::AST_VAR_DECL() || np.kind == ast::AST_PARAM() || np.kind == ast::AST_FIELD_DECL() ||
              np.kind == ast::AST_CAST() || np.kind == ast::AST_SIZEOF() || np.kind == ast::AST_ALIGNOF() ||
              np.kind == ast::AST_FUNC_DEF() || np.kind == ast::AST_EXTERN_DECL())) {
