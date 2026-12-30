@@ -176,6 +176,23 @@ int linux_build_from_asm(const char *asm_code, size_t asm_len, PlatformBuildKind
         unlink(tmp_obj);
         break;
     }
+    case PLAT_BUILD_UEFI: {
+        char tmp_obj[512];
+        int m = snprintf(tmp_obj, sizeof(tmp_obj), "/tmp/matum_%d_uefi.obj", (int)getpid());
+        if (m < 0 || (size_t)m >= sizeof(tmp_obj)) {
+            fprintf(stderr, "error: temporary object file path is too long\n");
+            break;
+        }
+        char *argv1[] = {"tatum", "--syntax=tatum", "-f", "win64", "-o", tmp_obj, tmp_asm, NULL};
+        rc = linux_assemble_tatum(argv1);
+        if (rc == 0) {
+            char *argv2[] = {"tatum-link", "--subsystem", "efi_application", "--reloc", "-e",
+                             "EfiMain",    "-o",          (char *)out_path,  tmp_obj,   NULL};
+            rc = linux_assemble_tatum(argv2);
+        }
+        unlink(tmp_obj);
+        break;
+    }
     default:
         rc = 1;
         break;

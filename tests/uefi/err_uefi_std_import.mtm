@@ -1,0 +1,7 @@
+import "std_mod";
+
+export function EfiMain(image_handle: pointer(void), system_table: pointer(void)): u64 {
+    let _ = image_handle;
+    let _ = system_table;
+    return 0;
+}

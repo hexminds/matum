@@ -754,6 +754,13 @@ int masm_build_from_asm(const char *asm_code, size_t asm_len, PlatformBuildKind 
         } else if (masm_assemble_win64_tatum(asm_path, obj_path) == 0) {
             ret = masm_link_static_kex(obj_path, out_abs);
         }
+    } else if (kind == PLAT_BUILD_UEFI) {
+        char obj_path[PATH_BUF];
+        if (!join_path(obj_path, sizeof(obj_path), work_dir, "unit_0.obj")) {
+            report_path_too_long("object file path", strlen(work_dir) + 1 + 10, sizeof(obj_path));
+        } else if (masm_assemble_win64_tatum(asm_path, obj_path) == 0) {
+            ret = masm_link_uefi(obj_path, "EfiMain", out_abs);
+        }
     } else if (kind == PLAT_BUILD_EXE) {
         const char *files[1] = {asm_path};
         ret = run_assemble_link((const char *const *)files, 1, work_dir, out_abs);
@@ -819,5 +826,34 @@ int masm_link_static_kex(const char *obj_file, const char *out_file) {
     int ret = run_with_timeout(cmd, masm_timeout_ms(), &timed_out);
     if (timed_out)
         fprintf(stderr, "error: Tatum KEX link timed out\n");
+    return timed_out ? 1 : ret;
+}
+
+int masm_link_uefi(const char *obj_file, const char *entry_symbol, const char *out_file) {
+    char tool[PATH_BUF], obj_abs[PATH_BUF], out_abs[PATH_BUF], cmd[PATH_BUF * 3];
+    const char *entry = (entry_symbol && *entry_symbol) ? entry_symbol : "EfiMain";
+    if (!find_tatum_tool("MATUM_TATUM_LINK", "tatum-link.exe", NULL, tool, sizeof(tool))) {
+        fprintf(stderr, "error: tatum-link.exe not found (set MATUM_TATUM_LINK or add to PATH)\n");
+        return 1;
+    }
+    if (!to_abs_path(obj_file, obj_abs, sizeof(obj_abs))) {
+        report_path_too_long("object file path", strlen(obj_file), sizeof(obj_abs));
+        return 1;
+    }
+    if (!to_abs_path(out_file, out_abs, sizeof(out_abs))) {
+        report_path_too_long("output file path", strlen(out_file), sizeof(out_abs));
+        return 1;
+    }
+    int cn = snprintf(cmd, sizeof(cmd),
+                      "\"%s\" --subsystem efi_application --reloc -e %s -o \"%s\" \"%s\"", tool,
+                      entry, out_abs, obj_abs);
+    if (cn < 0 || (size_t)cn >= sizeof(cmd)) {
+        report_path_too_long("tatum-link command line", cn < 0 ? 0 : (size_t)cn, sizeof(cmd));
+        return 1;
+    }
+    int timed_out = 0;
+    int ret = run_with_timeout(cmd, masm_timeout_ms(), &timed_out);
+    if (timed_out)
+        fprintf(stderr, "error: Tatum UEFI link timed out\n");
     return timed_out ? 1 : ret;
 }

@@ -1,0 +1,30 @@
+#[cfg(target_os = "uefi")]
+function uefi_status_ok(): u64 {
+    return 0;
+}
+
+#[cfg(not(target_os = "uefi"))]
+function uefi_status_ok(): u64 {
+    return undefined_non_uefi_symbol();
+}
+
+#[cfg(freestanding)]
+function fs_marker(): u64 {
+    return 0;
+}
+
+#[cfg(not(freestanding))]
+function fs_marker(): u64 {
+    return undefined_hosted_symbol();
+}
+
+#[cfg(target_arch = "x86_64")]
+function arch_marker(): u64 {
+    return 0;
+}
+
+export function EfiMain(image_handle: pointer(void), system_table: pointer(void)): u64 {
+    let _ = image_handle;
+    let _ = system_table;
+    return uefi_status_ok() + fs_marker() + arch_marker();
+}

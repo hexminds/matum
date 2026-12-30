@@ -232,6 +232,7 @@ unsafe function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg
 let g_dump_tokens: i32 = 0;
 let g_dump_ast: i32 = 0;
 let g_target_freestanding: i32 = 0;
+let g_target_uefi: i32 = 0;
 let g_target_linux: i32 = 0;
 let g_target_darwin: i32 = 0;
 let g_host_darwin: i32 = 0;
@@ -1265,6 +1266,76 @@ unsafe function run_tatum_link(link_tail: pointer(byte), tp: i32): i32 {
     return 0;
 }
 
+/* ADR-0031 / NP-07: link a single Win64 COFF object into a zero-import PE32+ .efi image. */
+unsafe function link_uefi_one(obj_path: pointer(byte), entry_ptr: pointer(byte), entry_len: i32,
+                              efi_path: pointer(byte)): i32 {
+    let olen: i32 = 0;
+    while (cast(i32, dereference(obj_path + olen)) != 0) { olen = olen + 1; }
+    let elen: i32 = 0;
+    while (cast(i32, dereference(efi_path + elen)) != 0) { elen = elen + 1; }
+
+    let link_tail: pointer(byte) = malloc(2048);
+    if (link_tail == null) { return 1; }
+    defer free(link_tail);
+    let tail_len: i32 = cmd_append_str(link_tail, 0, " --subsystem efi_application --reloc -e ");
+    if (entry_len > 0) {
+        tail_len = cmd_append_cstr(link_tail, tail_len, entry_ptr, entry_len);
+    } else {
+        tail_len = cmd_append_str(link_tail, tail_len, "EfiMain");
+    }
+    tail_len = cmd_append_str(link_tail, tail_len, " -o \"");
+    tail_len = cmd_append_cstr(link_tail, tail_len, efi_path, elen);
+    tail_len = cmd_append_str(link_tail, tail_len, "\" \"");
+    tail_len = cmd_append_cstr(link_tail, tail_len, obj_path, olen);
+    tail_len = cmd_append_str(link_tail, tail_len, "\"");
+
+    let cmd: pointer(byte) = malloc(4096);
+    if (cmd == null) { return 1; }
+    defer free(cmd);
+
+    if (g_host_darwin != 0) {
+        let cp: i32 = cmd_append_str(cmd, 0, "tatum-link");
+        cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+        let rc: i32 = sys::sys_exec_ptr(cmd);
+        if (rc != 0) {
+            cp = cmd_append_str(cmd, 0, "../tatum/build/release/bin/tatum-link");
+            cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+            rc = sys::sys_exec_ptr(cmd);
+        }
+        if (rc != 0) {
+            cp = cmd_append_str(cmd, 0, "../tatum/build-release/bin/tatum-link");
+            cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+            rc = sys::sys_exec_ptr(cmd);
+        }
+        if (rc != 0) {
+            println("error: tatum-link failed");
+            return 1;
+        }
+        return 0;
+    }
+
+    let cp: i32 = cmd_append_str(cmd, 0, "cmd /c tatum-link");
+    cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+    cp = cmd_append_str(cmd, cp, " >nul 2>&1");
+    let rc: i32 = sys::sys_exec_ptr(cmd);
+    if (rc != 0) {
+        cp = cmd_append_str(cmd, 0, "cmd /c ..\\tatum\\build\\release\\bin\\tatum-link.exe");
+        cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+        cp = cmd_append_str(cmd, cp, " >nul 2>&1");
+        rc = sys::sys_exec_ptr(cmd);
+    }
+    if (rc != 0) {
+        cp = cmd_append_str(cmd, 0, "cmd /c ..\\tatum\\build-release\\bin\\Release\\tatum-link.exe");
+        cp = cmd_append_cstr(cmd, cp, link_tail, tail_len);
+        rc = sys::sys_exec_ptr(cmd);
+    }
+    if (rc != 0) {
+        println("error: tatum-link failed");
+        return 1;
+    }
+    return 0;
+}
+
 unsafe function file_exists(path: pointer(byte)): i32 {
     let fh: int = sys::sys_file_open_read(path);
     if (fh == -1) { return 0; }
@@ -2206,6 +2277,8 @@ unsafe function driver_main(): i32 {
     let cfglen: i32 = 0;
     let target_8086: i32 = 0;
     let target_explicit: i32 = 0;
+    let entry_buf: char[256];
+    let entry_len: i32 = 0;
 
     let ai: i32 = 1;
     while (ai < argc) {
@@ -2362,6 +2435,7 @@ unsafe function driver_main(): i32 {
                 println("error: --entry requires <symbol>");
                 return 1;
             }
+            entry_len = sys::sys_argv(ai + 1, entry_buf, 256);
             ai = ai + 2;
             continue;
         }
@@ -2375,6 +2449,12 @@ unsafe function driver_main(): i32 {
                 g_target_freestanding = 1;
                 ai = ai + 1;
                 continue;
+            } elseif (tokens::buf_eq_lit(address(arg_buf[0]), 9, alen - 9, "uefi") != 0) {
+                g_target_uefi = 1;
+                g_target_freestanding = 1;
+                g_win64_tatum = 1;
+                ai = ai + 1;
+                continue;
             } elseif (tokens::buf_eq_lit(address(arg_buf[0]), 9, alen - 9, "linux-x64") != 0) {
                 g_target_linux = 1;
                 codegen_x64::set_linux_x64(1);
@@ -2386,7 +2466,7 @@ unsafe function driver_main(): i32 {
                 ai = ai + 1;
                 continue;
             } else {
-                println("error: unknown target (supported: 8086-rom, x64-freestanding, linux-x64, darwin-x64)");
+                println("error: unknown target (supported: 8086-rom, x64-freestanding, uefi, linux-x64, darwin-x64)");
                 return 1;
             }
         }
@@ -2440,6 +2520,8 @@ unsafe function driver_main(): i32 {
     /* ADR-0056 / FR-37: cfg target snapshot for parser (shared by all units/imports) */
     if (target_8086 != 0) {
         parser::set_cfg_target(4, 1, 1);
+    } elseif (g_target_uefi != 0) {
+        parser::set_cfg_target(3, 0, 1);
     } elseif (g_target_freestanding != 0) {
         parser::set_cfg_target(4, 0, 1);
     } elseif (g_target_darwin != 0) {
@@ -2639,9 +2721,13 @@ unsafe function driver_main(): i32 {
         }
         let asm_fs: char[1600];
         let obj_fs: char[512];
+        let efi_fs: char[512];
         let asm_fp: pointer(byte) = address(asm_fs[0]);
         let obj_fp: pointer(byte) = address(obj_fs[0]);
+        let efi_fp: pointer(byte) = address(efi_fs[0]);
         derive_ext_path(path_pool + in_offs[0], ".obj", obj_fp);
+        derive_ext_path(path_pool + in_offs[0], ".efi", efi_fp);
+        if (g_target_uefi != 0 && mode == 0) { mode = 2; }
         if (mode == 2 && clen == 0) {
             /* BUG-073 / TC-0176：过渡汇编进进程私有工作目录，由 cleanup_tmp_work_dir 清理 */
             if (ensure_tmp_work_dir(out_dir_ptr, out_dir_len) == 0) {
@@ -2651,12 +2737,23 @@ unsafe function driver_main(): i32 {
             let afs: i32 = cmd_append_cstr(address(asm_fs[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
             afs = cmd_append_sep(address(asm_fs[0]), afs);
             let _ = cmd_append_str(address(asm_fs[0]), afs, "freestanding.asm");
+            if (g_target_uefi != 0) {
+                let ofs: i32 = cmd_append_cstr(address(obj_fs[0]), 0, address(g_tmp_work_dir[0]), g_tmp_work_len);
+                ofs = cmd_append_sep(address(obj_fs[0]), ofs);
+                let _ = cmd_append_str(address(obj_fs[0]), ofs, "uefi.obj");
+            }
         } else {
             derive_ext_path(path_pool + in_offs[0], ".asm", asm_fp);
             if (clen > 0) { asm_fp = address(c_buf[0]); }
             elseif (mode == 1 && olen > 0) { asm_fp = address(out_buf[0]); }
         }
-        if (mode == 2 && olen > 0) { obj_fp = address(out_buf[0]); }
+        if (mode == 2 && olen > 0) {
+            if (g_target_uefi != 0) {
+                efi_fp = address(out_buf[0]);
+            } else {
+                obj_fp = address(out_buf[0]);
+            }
+        }
         if (mode == 0) {
             return compile_one_unit_mod(null, path_pool + in_offs[0], null, null, null, 1, 1, -1, -1);
         }
@@ -2687,6 +2784,12 @@ unsafe function driver_main(): i32 {
         if (assemble_freestanding_one(asm_fp, obj_fp) != 0) {
             println("error: freestanding assembly failed");
             return 1;
+        }
+        if (g_target_uefi != 0) {
+            if (link_uefi_one(obj_fp, address(entry_buf[0]), entry_len, efi_fp) != 0) {
+                println("error: Tatum UEFI link failed");
+                return 1;
+            }
         }
         return 0;
     }

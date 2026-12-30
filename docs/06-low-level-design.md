@@ -1,10 +1,10 @@
 ---
 title: Matum 低层设计（契约索引）
 doc_id: LLD
-version: 0.77
+version: 0.78
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2026-12-31
 source_of_truth: true
 ---
 
@@ -82,8 +82,8 @@ source_of_truth: true
 > 本节契约已由 `TC-0214` 在 C11 与 L2 双前端落地；`tests/cfg/` 套件锁定谓词真值表、跳过器边界、目标矩阵与全部诊断文案。
 
 - **语法与位置**：`#[cfg(<predicate>)]` 只允许位于顶层声明/导入前的连续属性块中（可与 `export`/`public`/`package`/`private`/`unsafe`/`const`/`extern` 修饰及既有其它属性混排）。可挂载项：`import`/`use`、函数定义与 `extern` 声明（含 `extern "<abi>"`）、全局 `let`/`extern let`、`struct`/`class`/`enum`/`type`/`trait`。禁止挂在 `module` 语句、函数体内语句/表达式、`struct`/`class` 字段或方法、`enum` 变体、`trait` 方法签名前；同一项多个 `#[cfg]` 为逻辑与。`module` 语句本身不可条件化。
-- **谓词集合**：`target_os` 字符串值限 `"windows"`、`"linux"`、`"darwin"`、`"uefi"`（预留值，目标未实现前恒不匹配）、`"none"`；`target_arch` 字符串值限 `"x86_64"`、`"x86"`；裸谓词 `freestanding`。组合算子 `all(...)`/`any(...)`（至少 1 个参数）、`not(...)`（恰好 1 个参数），任意嵌套，禁空括号与尾逗号。谓词在解析时以非短路方式静态求值（左、右两侧谓词键名与值均须通过校验），不读环境变量/时间/文件系统。
-- **目标映射**：Windows x64 hosted → `("windows", "x86_64", false)`；Linux x86_64 → `("linux", "x86_64", false)`；macOS x86_64 → `("darwin", "x86_64", false)`；`x64-freestanding` → `("none", "x86_64", true)`；`8086-rom` → `("none", "x86", true)`；预留 `uefi` → `("uefi", "x86_64", true)`（未实现）。
+- **谓词集合**：`target_os` 字符串值限 `"windows"`、`"linux"`、`"darwin"`、`"uefi"`（`--target=uefi`，`ADR-0031` / `TC-0284`）、`"none"`；`target_arch` 字符串值限 `"x86_64"`、`"x86"`；裸谓词 `freestanding`。组合算子 `all(...)`/`any(...)`（至少 1 个参数）、`not(...)`（恰好 1 个参数），任意嵌套，禁空括号与尾逗号。谓词在解析时以非短路方式静态求值（左、右两侧谓词键名与值均须通过校验），不读环境变量/时间/文件系统。
+- **目标映射**：Windows x64 hosted → `("windows", "x86_64", false)`；Linux x86_64 → `("linux", "x86_64", false)`；macOS x86_64 → `("darwin", "x86_64", false)`；`x64-freestanding` → `("none", "x86_64", true)`；`8086-rom` → `("none", "x86", true)`；`uefi` → `("uefi", "x86_64", true)`（`ADR-0031` / `TC-0284`）。
 - **目标注入**：C11 由 `src/platform/` 新增 `platform_target_os_name()` 提供宿主 OS 常量字符串（无 `#ifdef`），`src/main.c` 结合 `target_8086`/`target_freestanding` 组装数值快照，在根解析前调用 `parser_set_cfg_target(...)` 写入 parser 模块静态快照（嵌套 `import` 解析共用该快照）；L2 由 `compiler/src/main.mtm` 在顶层解析前调用 `parser` 的 `set_cfg_target(os_id, arch_id, freestanding)`。parser 模块不反向依赖驱动，不含平台预处理宏。
 - **过滤机制**：顶层属性循环遇到连续 `#[...]` 块先做 token 预扫描与 `cfg` 求值。全部激活时仅剥离 `cfg` 属性并交回原逐属性解析；任一为 `false` 时跳过剩余连续属性与紧随的一个完整顶层项 token 区间——带 `{}` 声明（`function`/`struct`/`class`/`enum`/`trait`）跳至匹配 `}`（字符串内括号不计深度），以分号结束声明（`import`/`use`/`type`/`let`/无体 `extern`）跳至括号深度为 0 的 `;`；不调用 `parse_*`，不写 `struct_registry`、不产生 AST 节点、不登记 `import` 依赖或别名。未激活项不做内部语法/类型检查，但词法与括号配平必须合法；遇到 EOF 未闭合报 `unclosed cfg-excluded item`，闭合括号数多于未闭合开括号报 `unexpected closing bracket in cfg-excluded item`。
 - **诊断契约**：见 §6 `cfg` 条件编译属性诊断行（`TC-0214` 落地后须双前端逐字一致并由 `tests/cfg/` 锁定）。

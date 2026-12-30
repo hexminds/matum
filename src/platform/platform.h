@@ -15,6 +15,7 @@ int platform_assemble_link(const char *asm_file, const char *exe_name);
 int platform_assemble_link_many(const char **asm_files, int asm_count, const char *exe_name);
 int platform_assemble_freestanding(const char *asm_file, const char *out_file);
 int platform_link_static_kex(const char *obj_file, const char *out_file);
+int platform_link_uefi(const char *obj_file, const char *entry_symbol, const char *out_file);
 int platform_assemble_win64_tatum(const char *asm_file, const char *out_file);
 
 /* ADR-0052：驱动自己生成的汇编是**中间文件**，由平台层统一管理——写进本次构建的
@@ -26,6 +27,8 @@ typedef enum {
     PLAT_BUILD_OBJ_WIN64, /* 裸机 Win64 COFF：Tatum 语法 + Win64 ABI（--object-format=win64 /
                              --user-program） */
     PLAT_BUILD_KEX,       /* Atalanta 静态 KEX 映像（先汇编 Win64 COFF 再经 tatum-link 链接） */
+    PLAT_BUILD_UEFI,      /* UEFI PE32+ .efi 映像（ADR-0031 / NP-07，tatum-link --subsystem
+                             efi_application --reloc） */
     PLAT_BUILD_ROM_BIN    /* 8086-rom flat 64KB 镜像（外部 NASM -f bin） */
 } PlatformBuildKind;
 

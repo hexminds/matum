@@ -47,6 +47,10 @@ int platform_link_static_kex(const char *obj_file, const char *out_file) {
     return macos_link_static_kex(obj_file, out_file);
 }
 
+int platform_link_uefi(const char *obj_file, const char *entry_symbol, const char *out_file) {
+    return macos_link_uefi(obj_file, entry_symbol, out_file);
+}
+
 int platform_assemble_win64_tatum(const char *asm_file, const char *out_file) {
     return macos_assemble_win64_tatum(asm_file, out_file);
 }

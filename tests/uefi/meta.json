@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "UEFI 目标",
+    "description": "ADR-0031 / NP-07：--target=uefi 产出零导入 PE32+ .efi 镜像（Microsoft x64 ABI）"
+  },
+  "en": {
+    "name": "UEFI Target",
+    "description": "ADR-0031 / NP-07: --target=uefi emits zero-import PE32+ .efi images (Microsoft x64 ABI)"
+  },
+  "order": 51
+}

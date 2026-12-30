@@ -10,6 +10,7 @@ int masm_assemble_freestanding(const char *asm_file, const char *out_file);
 int masm_assemble_win64_tatum(const char *asm_file, const char *out_file);
 
 int masm_link_static_kex(const char *obj_file, const char *out_file);
+int masm_link_uefi(const char *obj_file, const char *entry_symbol, const char *out_file);
 
 /* ADR-0052: build from in-memory assembly text via a per-build work directory. */
 int masm_build_from_asm(const char *asm_code, size_t asm_len, PlatformBuildKind kind,

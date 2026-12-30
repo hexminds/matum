@@ -255,6 +255,7 @@ static void print_usage(const char *prog) {
     printf("              (`nasm -f bin`); needs MATUM_NASM or nasm on PATH\n");
     printf("  --target=x64-freestanding\n");
     printf("              Emit freestanding x64 assembly/object without host runtime\n");
+    printf("  --target=uefi         Emit a PE32+ .efi image via Tatum (Microsoft x64 ABI)\n");
     printf("  --no-runtime          Do not merge prelude stdio.mtm runtime\n");
     printf("  --format=kex          Link a static Atalanta KEX with Tatum\n");
     printf("  --user-program        Emit Atalanta startup and syscall wrappers (Win64 COFF)\n");
@@ -986,6 +987,7 @@ int main(int argc, char **argv) {
     int ssa_codegen = 0;
     int target_8086 = 0;
     int target_freestanding = 0;
+    int target_uefi = 0;
     int win64_tatum = 0;
     int user_program = 0;
     int format_kex = 0;
@@ -1118,10 +1120,17 @@ int main(int argc, char **argv) {
                 target_freestanding = 1;
                 no_runtime = 1;
                 module_set_reject_std_layer(1); /* ADR-0030 decision 5 */
+            } else if (strcmp(argv[i] + 9, "uefi") == 0) {
+                target_uefi = 1;
+                target_freestanding = 1;
+                win64_tatum = 1;
+                no_runtime = 1;
+                module_set_reject_std_layer(1); /* ADR-0030 decision 5 */
             } else {
-                fprintf(stderr,
-                        "error: unknown target '%s' (supported: 8086-rom, x64-freestanding)\n",
-                        argv[i] + 9);
+                fprintf(
+                    stderr,
+                    "error: unknown target '%s' (supported: 8086-rom, x64-freestanding, uefi)\n",
+                    argv[i] + 9);
                 return 1;
             }
         } else if (argv[i][0] != '-') {
@@ -1158,6 +1167,9 @@ int main(int argc, char **argv) {
         if (target_8086) {
             cfg_info.os_id = CFG_OS_NONE;
             cfg_info.arch_id = CFG_ARCH_X86;
+            cfg_info.freestanding = 1;
+        } else if (target_uefi) {
+            cfg_info.os_id = CFG_OS_UEFI;
             cfg_info.freestanding = 1;
         } else if (target_freestanding) {
             cfg_info.os_id = CFG_OS_NONE;
@@ -1468,6 +1480,7 @@ int main(int argc, char **argv) {
     char default_asm_file[MAIN_PATH_MAX] = "";
     char default_bin_file[MAIN_PATH_MAX] = "";
     char default_kex[MAIN_PATH_MAX] = "";
+    char default_efi[MAIN_PATH_MAX] = "";
     char default_obj_file[MAIN_PATH_MAX] = "";
     char default_exe_file[MAIN_PATH_MAX] = "";
     if (!have_pkg_manifest) {
@@ -1486,6 +1499,10 @@ int main(int argc, char **argv) {
             } else if (format_kex) {
                 if (!derive_output_path(default_kex, sizeof(default_kex), input_file, ".kex", 0,
                                         "KEX image path", input_file))
+                    return 1;
+            } else if (target_uefi) {
+                if (!derive_output_path(default_efi, sizeof(default_efi), input_file, ".efi", 1,
+                                        "UEFI image path", input_file))
                     return 1;
             } else if (target_freestanding) {
                 if (!derive_output_path(default_obj_file, sizeof(default_obj_file), input_file,
@@ -1805,7 +1822,9 @@ int main(int argc, char **argv) {
     codegen_set_ssa_lower_dump(dump_ssa_lower);
     codegen_set_ssa_codegen(ssa_codegen);
     codegen_set_source_path(input_file);
-    codegen_set_freestanding(target_freestanding, entry_symbol ? entry_symbol : "kernel_main");
+    codegen_set_freestanding(target_freestanding, entry_symbol
+                                                      ? entry_symbol
+                                                      : (target_uefi ? "EfiMain" : "kernel_main"));
     if (target_8086) {
         asm_code = codegen_generate_8086(ast);
     } else {
@@ -1884,6 +1903,59 @@ int main(int argc, char **argv) {
             path_failure_hint(out);
             return 1;
         }
+    } else if (target_uefi) {
+        const char *out = output_exe ? output_exe : default_efi;
+        const char *uefi_entry = entry_symbol ? entry_symbol : "EfiMain";
+        int link_result;
+        if (output_asm || strcmp(uefi_entry, "EfiMain") != 0) {
+            char tmp_asm[MAIN_PATH_MAX] = "";
+            const char *asm_src = output_asm;
+            if (!asm_src) {
+                int na = snprintf(tmp_asm, sizeof(tmp_asm), "%s.matum-%d.asm", out, platform_pid());
+                if (na < 0 || (size_t)na >= sizeof(tmp_asm)) {
+                    diag_error(output_exe ? "-o" : input_file, 0, 0,
+                               "UEFI assembly file path is too long (%zu bytes, limit %zu bytes)",
+                               (size_t)(na < 0 ? 0 : na), sizeof(tmp_asm) - 1);
+                    return 1;
+                }
+                if (!write_file(tmp_asm, asm_code)) {
+                    fprintf(stderr, "error: failed to write assembly file '%s'\n", tmp_asm);
+                    path_failure_hint(tmp_asm);
+                    return 1;
+                }
+                asm_src = tmp_asm;
+            }
+            char obj_file[MAIN_PATH_MAX];
+            int n = snprintf(obj_file, sizeof(obj_file), "%s.matum-%d.obj", out, platform_pid());
+            if (n < 0 || (size_t)n >= sizeof(obj_file)) {
+                if (tmp_asm[0])
+                    remove(tmp_asm);
+                diag_error(output_exe ? "-o" : input_file, 0, 0,
+                           "UEFI object file path is too long (%zu bytes, limit %zu bytes)",
+                           (size_t)(n < 0 ? 0 : n), sizeof(obj_file) - 1);
+                return 1;
+            }
+            if (platform_assemble_win64_tatum(asm_src, obj_file) != 0) {
+                if (tmp_asm[0])
+                    remove(tmp_asm);
+                fprintf(stderr, "error: UEFI assembly failed\n");
+                path_failure_hint(obj_file);
+                return 1;
+            }
+            link_result = platform_link_uefi(obj_file, uefi_entry, out);
+            remove(obj_file);
+            if (tmp_asm[0])
+                remove(tmp_asm);
+        } else {
+            link_result = platform_build_from_asm(asm_code, asm_len, PLAT_BUILD_UEFI, out);
+        }
+        if (link_result != 0) {
+            fprintf(stderr, "error: Tatum UEFI link failed (exit code %d)\n", link_result);
+            path_failure_hint(out);
+            return 1;
+        }
+        if (g_verbose)
+            printf("UEFI image: %s\n", out);
     } else if (target_freestanding) {
         const char *obj_name = output_exe ? output_exe : default_obj_file;
         int obj_rc;

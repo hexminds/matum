@@ -66,8 +66,7 @@ static int macos_make_work_dir(char *out, size_t cap) {
         return 0;
     }
     if (!mkdtemp(out)) {
-        fprintf(stderr, "error: failed to create temporary work directory: %s\n",
-                strerror(errno));
+        fprintf(stderr, "error: failed to create temporary work directory: %s\n", strerror(errno));
         return 0;
     }
     return 1;
@@ -76,7 +75,7 @@ static int macos_make_work_dir(char *out, size_t cap) {
 /* 宿主对象格式：Mach-O 64 位（x86_64）；入口符号由链接时 -e _start 指定，
  * Tatum 不自动加下划线前缀，汇编标签字面即为 _start。 */
 static int macos_assemble_object(const char *asm_file, const char *obj_file) {
-    char *argv[] = {"tatum",  "--syntax=tatum", "-f",   "macho64", "-o",
+    char *argv[] = {"tatum",          "--syntax=tatum", "-f", "macho64", "-o",
                     (char *)obj_file, (char *)asm_file, NULL};
     return macos_run_tool(argv, "Tatum assembler");
 }
@@ -139,23 +138,36 @@ int macos_assemble_link_many(const char **asm_files, int asm_count, const char *
 }
 
 int macos_assemble_freestanding(const char *asm_file, const char *out_file) {
-    /* macOS 下 x64-freestanding 目标不在首期范围（macOS 计划 §1.3）；骨架先按宿主对象格式产 macho64，
-     * 使 `platform.h` 契约完整，后续按需另立切片。 */
-    char *argv[] = {"tatum",  "--syntax=tatum", "-f",   "macho64", "-o",
+    /* macOS 下 x64-freestanding 目标不在首期范围（macOS 计划 §1.3）；骨架先按宿主对象格式产
+     * macho64， 使 `platform.h` 契约完整，后续按需另立切片。 */
+    char *argv[] = {"tatum",          "--syntax=tatum", "-f", "macho64", "-o",
                     (char *)out_file, (char *)asm_file, NULL};
     return macos_run_tool(argv, "Tatum assembler");
 }
 
 int macos_assemble_win64_tatum(const char *asm_file, const char *out_file) {
-    char *argv[] = {"tatum",  "--syntax=tatum", "-f",   "win64", "-o",
+    char *argv[] = {"tatum",          "--syntax=tatum", "-f", "win64", "-o",
                     (char *)out_file, (char *)asm_file, NULL};
     return macos_run_tool(argv, "Tatum assembler");
 }
 
 int macos_link_static_kex(const char *obj_file, const char *out_file) {
-    char *argv[] = {"tatum-link", "--target=kex", "--image-base=0x8000000000", "-e",
-                    "_start",     "-o",            (char *)out_file,            (char *)obj_file,
+    char *argv[] = {"tatum-link",
+                    "--target=kex",
+                    "--image-base=0x8000000000",
+                    "-e",
+                    "_start",
+                    "-o",
+                    (char *)out_file,
+                    (char *)obj_file,
                     NULL};
+    return macos_run_tool(argv, "Tatum linker");
+}
+
+int macos_link_uefi(const char *obj_file, const char *entry_symbol, const char *out_file) {
+    const char *entry = (entry_symbol && *entry_symbol) ? entry_symbol : "EfiMain";
+    char *argv[] = {"tatum-link",  "--subsystem", "efi_application", "--reloc",        "-e",
+                    (char *)entry, "-o",          (char *)out_file,  (char *)obj_file, NULL};
     return macos_run_tool(argv, "Tatum linker");
 }
 
@@ -214,6 +226,19 @@ int macos_build_from_asm(const char *asm_code, size_t asm_len, PlatformBuildKind
         rc = macos_assemble_win64_tatum(tmp_asm, tmp_obj);
         if (rc == 0)
             rc = macos_link_static_kex(tmp_obj, out_path);
+        unlink(tmp_obj);
+        break;
+    }
+    case PLAT_BUILD_UEFI: {
+        char tmp_obj[MACOS_TMP_PATH_MAX];
+        n = snprintf(tmp_obj, sizeof(tmp_obj), "%s/uefi.obj", work_dir);
+        if (n < 0 || (size_t)n >= sizeof(tmp_obj)) {
+            fprintf(stderr, "error: temporary object file path is too long\n");
+            break;
+        }
+        rc = macos_assemble_win64_tatum(tmp_asm, tmp_obj);
+        if (rc == 0)
+            rc = macos_link_uefi(tmp_obj, "EfiMain", out_path);
         unlink(tmp_obj);
         break;
     }

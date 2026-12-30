@@ -47,6 +47,13 @@ int platform_link_static_kex(const char *obj_file, const char *out_file) {
     return linux_assemble_tatum(argv);
 }
 
+int platform_link_uefi(const char *obj_file, const char *entry_symbol, const char *out_file) {
+    const char *entry = (entry_symbol && *entry_symbol) ? entry_symbol : "EfiMain";
+    char *argv[] = {"tatum-link",  "--subsystem", "efi_application", "--reloc",        "-e",
+                    (char *)entry, "-o",          (char *)out_file,  (char *)obj_file, NULL};
+    return linux_assemble_tatum(argv);
+}
+
 int platform_assemble_win64_tatum(const char *asm_file, const char *out_file) {
     char *argv[] = {"tatum",          "--syntax=tatum", "-f", "win64", "-o",
                     (char *)out_file, (char *)asm_file, NULL};
