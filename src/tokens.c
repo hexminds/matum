@@ -141,6 +141,8 @@ const char *tok_type_name(TokenType type) {
         return "FLOAT";
     case TOK_STRING:
         return "STRING";
+    case TOK_RUNE_LIT:
+        return "RUNE_LIT";
     case TOK_PLUS:
         return "+";
     case TOK_MINUS:

@@ -70,6 +70,48 @@ TEST_CASES = [
         "Type": "compile_error",
         "ExpectErrors": "reference type cannot be used in global variable 'g_text'",
     },
+    {
+        "Name": "utf8_types/test_rune_literals",
+        "File": "tests/utf8_types/test_rune_literals.mtm",
+        "Type": "run",
+        "ExpectOutput": "97\n10\n39\n92\n20013\n1\n128512\n1\n3",
+    },
+    {
+        "Name": "utf8_types/test_string_as_str",
+        "File": "tests/utf8_types/test_string_as_str.mtm",
+        "Type": "run",
+        "ExpectOutput": "5\n5",
+    },
+    {
+        "Name": "utf8_types/err_rune_empty",
+        "File": "tests/utf8_types/err_rune_empty.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "invalid unicode scalar value in rune literal",
+    },
+    {
+        "Name": "utf8_types/err_rune_multi",
+        "File": "tests/utf8_types/err_rune_multi.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "invalid unicode scalar value in rune literal",
+    },
+    {
+        "Name": "utf8_types/err_rune_surrogate",
+        "File": "tests/utf8_types/err_rune_surrogate.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "invalid unicode scalar value in rune literal",
+    },
+    {
+        "Name": "utf8_types/err_rune_overflow",
+        "File": "tests/utf8_types/err_rune_overflow.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "invalid unicode scalar value in rune literal",
+    },
+    {
+        "Name": "utf8_types/err_rune_unterminated",
+        "File": "tests/utf8_types/err_rune_unterminated.mtm",
+        "Type": "compile_error",
+        "ExpectErrors": "invalid unicode scalar value in rune literal",
+    },
 ]
 
 

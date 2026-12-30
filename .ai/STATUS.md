@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 278 (Confirmed 18, Done 234, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
-- **Sessions**: 218 (latest: [SESSION-20261230-38](sessions/SESSION-20261230-38.md))
+- **Task cards**: 279 (Confirmed 18, Done 235, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
+- **Sessions**: 219 (latest: [SESSION-20261230-39](sessions/SESSION-20261230-39.md))
 - **ADRs**: 65
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0279](task-cards/TC-0279-adr0065-s2-rune-literal-and-core-bridge.md) | Done | L3 | 2026-12-30T14:12:00+08:00 | ADR-0065 S2：单引号 rune 字面量编译期码点校验与 String::as_str() / core.memory 桥接 |
 | [TC-0278](task-cards/TC-0278-np10-s1-str-and-rune.md) | Done | L3 | 2026-12-30T13:37:00+08:00 | ADR-0065 S1：原生 str / rune 类型内核、零堆字面量与双前端语义护栏 |
 | [TC-0277](task-cards/TC-0277-m4d2-ssa-bounds-check-elim.md) | Done | L3 | 2026-12-30T13:05:18+08:00 | ADR-0064 M4d-2：IR_BOUNDS_CHECK + 三规则保守消除 + --ssa-stats 4 项统计 |
 | [TC-0276](task-cards/TC-0276-m4d1-ssa-noalias-and-barriers.md) | Done | L3 | 2026-12-30T12:41:00+08:00 | ADR-0064 M4d-1：SSA noalias 元数据（IRF_NOALIAS + [noalias] 打印）与屏障保护验证 |
 | [TC-0275](task-cards/TC-0275-m4c2-bounds-check-and-get-unchecked.md) | Done | L3 | 2026-12-30T11:48:00+08:00 | ADR-0063 M4c-2：数组/切片默认边界检查、编译期常量越界报错与 unsafe { get_unchecked(...) } |
-| [TC-0274](task-cards/TC-0274-m4c1-atomic-orderings.md) | Done | L3 | 2026-12-30T11:06:00+08:00 | ADR-0063 M4c-1：五档原子内存序（必填显式 Ordering::* 伪命名空间 + IR_ORD_* + x64 TSO 映射） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-39](sessions/SESSION-20261230-39.md) | ADR-0065 0.2 文档对齐提交（6b0f55f）与 TC-0279（S2）：单引号 rune 字面量与 String::as_str() 双前端落地 |
 | 2026-12-30 | [SESSION-20261230-38](sessions/SESSION-20261230-38.md) | NP-10 / ADR-0065 批准与 TC-0278（S1）：原生 str/rune 类型内核与双前端落地 |
 | 2026-12-30 | [SESSION-20261230-37](sessions/SESSION-20261230-37.md) | TC-0277（ADR-0064 M4d-2）：IR_BOUNDS_CHECK、三规则保守消除与 --ssa-stats 4 项统计 |
 | 2026-12-30 | [SESSION-20261230-36](sessions/SESSION-20261230-36.md) | ADR-0064 批准入库（73915b0）与 TC-0276（M4d-1）：SSA noalias 元数据与屏障保护验证 |
 | 2026-12-30 | [SESSION-20261230-35](sessions/SESSION-20261230-35.md) | TC-0275（ADR-0063 M4c-2）：数组/切片默认边界检查、编译期常量越界报错与方法形式 get_unchecked 双前端落地 |
-| 2026-12-30 | [SESSION-20261230-34](sessions/SESSION-20261230-34.md) | ADR-0063 批准与 TC-0274（M4c-1）：必填显式 Ordering::* 五档原子内存序双前端落地 |

@@ -1401,6 +1401,11 @@ static ASTNode *parse_primary(Parser *p) {
         return at_line(ast_new_string(tok->literal), tok->line);
     }
 
+    if (tok->type == TOK_RUNE_LIT) {
+        advance(p);
+        return at_line(ast_new_rune(tok->literal), tok->line);
+    }
+
     if (tok->type == TOK_NULL) {
         advance(p);
         return at_line(ast_new_null(), tok->line);

@@ -28,6 +28,7 @@ typedef enum {
     AST_NUMBER,        /* 数字字面量 */
     AST_FLOAT,         /* 浮点字面量 */
     AST_STRING,        /* 字符串字面量 */
+    AST_RUNE,          /* 单引号 rune 字符字面量（ADR-0065 S2） */
     AST_IDENT,         /* 标识符 */
     AST_ARRAY_ACCESS,  /* 数组访问: arr[expr] */
     AST_FUNC_CALL,     /* 函数调用 */
@@ -348,6 +349,7 @@ ASTNode *ast_new_unary(const char *op, ASTNode *expr);
 ASTNode *ast_new_number(const char *value);
 ASTNode *ast_new_float(const char *value);
 ASTNode *ast_new_string(const char *value);
+ASTNode *ast_new_rune(const char *value);
 ASTNode *ast_new_ident(const char *name);
 ASTNode *ast_new_array_access(const char *name, ASTNode *index);
 ASTNode *ast_new_func_call(const char *name, ASTNode **args, int arg_count);

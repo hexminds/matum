@@ -1,0 +1,30 @@
+import "memory";
+
+function main(): i32 {
+    let a: rune = 'a';
+    let nl: rune = '\n';
+    let sq: rune = '\'';
+    let bs: rune = '\\';
+    let zhong: rune = '\u{4E2D}';
+    let zhong_raw: rune = '中';
+    let emoji: rune = '\u{1F600}';
+
+    print(cast(i32, cast(u32, a)));
+    print(cast(i32, cast(u32, nl)));
+    print(cast(i32, cast(u32, sq)));
+    print(cast(i32, cast(u32, bs)));
+    print(cast(i32, cast(u32, zhong)));
+    if (zhong == zhong_raw) {
+        print(1);
+    } else {
+        print(0);
+    }
+    print(cast(i32, cast(u32, emoji)));
+    if (is_valid_scalar(cast(u32, zhong))) {
+        print(1);
+    } else {
+        print(0);
+    }
+    print(cast(i32, utf8_char_len(cast(u32, zhong))));
+    return 0;
+}

@@ -895,6 +895,13 @@ ASTNode *ast_new_string(const char *value) {
     return node;
 }
 
+ASTNode *ast_new_rune(const char *value) {
+    ASTNode *node = ast_alloc(AST_RUNE);
+    node->value = strdup(value);
+    node->var_type = TYPE_RUNE;
+    return node;
+}
+
 ASTNode *ast_new_ident(const char *name) {
     ASTNode *node = ast_alloc(AST_IDENT);
     node->value = strdup(name);
@@ -1621,6 +1628,7 @@ void ast_free(ASTNode *node) {
     case AST_FLOAT:
     case AST_IDENT:
     case AST_STRING:
+    case AST_RUNE:
     case AST_NULL:
     case AST_ASM:
         free(node->value);
@@ -2126,6 +2134,7 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
     case AST_FLOAT:
     case AST_IDENT:
     case AST_STRING:
+    case AST_RUNE:
     case AST_NULL:
     case AST_ASM:
         n->value = safe_strdup(node->value);
@@ -2360,6 +2369,10 @@ void ast_print(ASTNode *node, int indent) {
 
     case AST_STRING:
         printf("STRING: \"%s\"\n", node->value);
+        break;
+
+    case AST_RUNE:
+        printf("RUNE: %s\n", node->value);
         break;
 
     case AST_IDENT:

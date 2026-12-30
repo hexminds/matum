@@ -79,8 +79,9 @@ typedef enum {
     /* 标识符和字面量 */
     TOK_IDENT,
     TOK_NUMBER,
-    TOK_FLOAT,  /* 浮点字面量 */
-    TOK_STRING, /* 字符串字面量 */
+    TOK_FLOAT,    /* 浮点字面量 */
+    TOK_STRING,   /* 字符串字面量 */
+    TOK_RUNE_LIT, /* 单引号 rune 字符字面量（ADR-0065 S2） */
 
     /* 运算符 */
     TOK_PLUS,      /* + */

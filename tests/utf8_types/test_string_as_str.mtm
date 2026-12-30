@@ -1,0 +1,11 @@
+function measure(s: str): usize {
+    return s.len;
+}
+
+function main(): i32 {
+    let owned: String = "hello";
+    let view: str = owned.as_str();
+    print(cast(i32, view.len));
+    print(cast(i32, measure(view)));
+    return 0;
+}

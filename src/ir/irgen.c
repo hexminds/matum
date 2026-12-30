@@ -1351,6 +1351,9 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node) {
             return type_agg_name_deep(arr_elem);
         if (is_builtin_arr_or_slice_method(cx, node))
             return NULL;
+        if (node->call_name && strcmp(node->call_name, "as_str") == 0 &&
+            type_strip_const(expr_type_cx(cx, node->receiver)) == TYPE_STRING)
+            return NULL;
         const char *obj_struct = expr_struct_name_cx(cx, node->receiver);
         if (obj_struct) {
             VarType ft = struct_registry_field_type(obj_struct, node->call_name);
@@ -1417,6 +1420,9 @@ static int expr_is_string_cx(GenCtx *cx, ASTNode *node) {
     }
     if (node->type == AST_METHOD_CALL) {
         if (is_builtin_arr_or_slice_method(cx, node))
+            return 0;
+        if (node->call_name && strcmp(node->call_name, "as_str") == 0 &&
+            type_strip_const(expr_type_cx(cx, node->receiver)) == TYPE_STRING)
             return 0;
         const char *obj_struct = expr_struct_name_cx(cx, node->receiver);
         if (obj_struct) {
@@ -1502,6 +1508,8 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         return question_expr_type_cx(cx, node);
     case AST_STRING:
         return TYPE_STRING;
+    case AST_RUNE:
+        return TYPE_RUNE;
     case AST_NULL:
         return type_make_pointer(TYPE_VOID);
     case AST_CAST:
@@ -1687,6 +1695,9 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
             if (strcmp(mname, "set") == 0 || strcmp(mname, "set_unchecked") == 0)
                 return TYPE_VOID;
         }
+        if (mname && strcmp(mname, "as_str") == 0 &&
+            type_strip_const(expr_type_cx(cx, node->receiver)) == TYPE_STRING)
+            return TYPE_STR;
         const char *obj_struct = expr_struct_name_cx(cx, node->receiver);
         if (obj_struct) {
             VarType ft = struct_registry_field_type(obj_struct, node->call_name);
@@ -4220,8 +4231,19 @@ static IrOperand lower_slice_data_and_len(GenCtx *cx, ASTNode *recv, int is_str,
 }
 
 static IrOperand lower_method_call_expr(GenCtx *cx, ASTNode *node) {
-    /* ADR-0063 M4c-2：定长数组与 Slice/Str 的 get/set/get_unchecked/set_unchecked 方法拦截 */
+    /* ADR-0065 S2：String::as_str() 零拷贝借用视图转换 */
     const char *mname = node->call_name;
+    if (mname && strcmp(mname, "as_str") == 0 &&
+        type_strip_const(expr_type_cx(cx, node->receiver)) == TYPE_STRING) {
+        if (node->arg_count != 0) {
+            irgen_error_at(node, "as_str() takes no arguments");
+            return ir_none();
+        }
+        IrOperand sv = lower_expr(cx, node->receiver);
+        sv.type = TYPE_STR;
+        return sv;
+    }
+    /* ADR-0063 M4c-2：定长数组与 Slice/Str 的 get/set/get_unchecked/set_unchecked 方法拦截 */
     const char *arr_name = NULL;
     VarType arr_elem = TYPE_INT;
     long long arr_len = 0;
@@ -4815,6 +4837,12 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
         op.type = TYPE_STRING;
         op.lit_index = idx;
         return op;
+    }
+    case AST_RUNE: {
+        unsigned long cp = node->value ? strtoul(node->value, NULL, 10) : 0ul;
+        if (cx->ssa_on && ssa_scalar_ok(TYPE_RUNE))
+            cx->ssa_last = ssa_value_imm(g_ssa_prog, TYPE_RUNE, (long long)cp, node->value);
+        return ir_imm((long long)cp, TYPE_RUNE);
     }
     case AST_FLOAT: {
         VarType ft = expr_type_cx(cx, node);

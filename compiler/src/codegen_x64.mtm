@@ -5235,6 +5235,7 @@ unsafe function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: point
     }
     if (np.kind == ast::AST_FLOAT()) { return TY_F64(); }
     if (np.kind == ast::AST_STRING()) { return TY_STRING(); }
+    if (np.kind == ast::AST_RUNE()) { return TY_RUNE(); }
     if (np.kind == ast::AST_SIZEOF() || np.kind == ast::AST_ALIGNOF() || np.kind == ast::AST_OFFSETOF()) { return TY_U64(); }
     if (np.kind == ast::AST_IDENT()) {
         let pb: i32 = g_pb_count - 1;
@@ -5324,6 +5325,10 @@ unsafe function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: point
                     tokens::buf_eq_lit(cg.src, cname_off, cname_len, "set_unchecked") != 0) {
                     return TY_VOID();
                 }
+            }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "as_str") != 0 &&
+                expr_type_tag(cg, callee.a, null) == TY_STRING()) {
+                return TY_STR();
             }
         }
         if (cname_len > 0 &&
@@ -7158,6 +7163,55 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         return;
     }
 
+    if (np.kind == ast::AST_RUNE()) {
+        let rune_cp: i64 = 0;
+        let rune_p: i32 = np.text_off + 1;
+        let rune_end: i32 = np.text_off + np.text_len - 1;
+        if (rune_p < rune_end) {
+            let rune_b0: i32 = cast(i32, dereference(cg.src + rune_p)) & 255;
+            if (rune_b0 == 92 && rune_p + 1 < rune_end) {
+                let rune_ec: i32 = cast(i32, dereference(cg.src + (rune_p + 1))) & 255;
+                if (rune_ec == 110) { rune_cp = 10; }
+                elseif (rune_ec == 114) { rune_cp = 13; }
+                elseif (rune_ec == 116) { rune_cp = 9; }
+                elseif (rune_ec == 48) { rune_cp = 0; }
+                elseif (rune_ec == 92) { rune_cp = 92; }
+                elseif (rune_ec == 39) { rune_cp = 39; }
+                elseif (rune_ec == 34) { rune_cp = 34; }
+                elseif (rune_ec == 117 && rune_p + 3 < rune_end) {
+                    let rune_q: i32 = rune_p + 3;
+                    while (rune_q < rune_end && (cast(i32, dereference(cg.src + rune_q)) & 255) != 125) {
+                        let rune_hc: i32 = cast(i32, dereference(cg.src + rune_q)) & 255;
+                        let rune_hv: i64 = 0;
+                        if (rune_hc >= 48 && rune_hc <= 57) { rune_hv = cast(i64, rune_hc - 48); }
+                        elseif (rune_hc >= 97 && rune_hc <= 102) { rune_hv = cast(i64, 10 + (rune_hc - 97)); }
+                        elseif (rune_hc >= 65 && rune_hc <= 70) { rune_hv = cast(i64, 10 + (rune_hc - 65)); }
+                        rune_cp = (rune_cp << 4) | rune_hv;
+                        rune_q = rune_q + 1;
+                    }
+                }
+            } elseif (rune_b0 < 128) {
+                rune_cp = cast(i64, rune_b0);
+            } elseif ((rune_b0 & 224) == 192 && rune_p + 1 < rune_end) {
+                let rune_b1: i32 = cast(i32, dereference(cg.src + (rune_p + 1))) & 255;
+                rune_cp = cast(i64, ((rune_b0 & 31) << 6) | (rune_b1 & 63));
+            } elseif ((rune_b0 & 240) == 224 && rune_p + 2 < rune_end) {
+                let rune_b1: i32 = cast(i32, dereference(cg.src + (rune_p + 1))) & 255;
+                let rune_b2: i32 = cast(i32, dereference(cg.src + (rune_p + 2))) & 255;
+                rune_cp = cast(i64, ((rune_b0 & 15) << 12) | ((rune_b1 & 63) << 6) | (rune_b2 & 63));
+            } elseif ((rune_b0 & 248) == 240 && rune_p + 3 < rune_end) {
+                let rune_b1: i32 = cast(i32, dereference(cg.src + (rune_p + 1))) & 255;
+                let rune_b2: i32 = cast(i32, dereference(cg.src + (rune_p + 2))) & 255;
+                let rune_b3: i32 = cast(i32, dereference(cg.src + (rune_p + 3))) & 255;
+                rune_cp = cast(i64, ((rune_b0 & 7) << 18) | ((rune_b1 & 63) << 12) | ((rune_b2 & 63) << 6) | (rune_b3 & 63));
+            }
+        }
+        ab_str(ab, "    mov eax, ");
+        ab_int(ab, rune_cp);
+        ab_ch(ab, 10);
+        return;
+    }
+
     if (np.kind == ast::AST_SIZEOF()) {
         let sz: i32 = node_type_size(cg, np);
         ab_str(ab, "    mov rax, ");
@@ -7897,6 +7951,17 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
     if (np.kind == ast::AST_CALL()) {
         let callee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
         if (l2_try_emit_arr_or_slice_method(cg, np, callee) != 0) { return; }
+        /* ADR-0065 S2: String::as_str() 零拷贝借用视图转换 */
+        if (callee != null && callee.kind == ast::AST_FIELD() && callee.tok_idx >= 0 &&
+            tokens::buf_eq_lit(cg.src, tok_off(cg, callee.tok_idx), tok_len(cg, callee.tok_idx), "as_str") != 0 &&
+            expr_type_tag(cg, callee.a, null) == TY_STRING()) {
+            if (np.child_head >= 0) {
+                diag::diag_error(np.line, 0, "as_str() takes no arguments");
+                return;
+            }
+            emit_expr(cg, callee.a);
+            return;
+        }
         let fp_local: i32 = -1;
         let fp_global: i32 = -1;
         let fp_field: pointer(ast::AstNode) = null;

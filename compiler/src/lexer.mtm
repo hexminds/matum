@@ -184,6 +184,141 @@ public unsafe function lex_source(src: pointer(byte), src_len: i32, tl: pointer(
             continue;
         }
 
+        // Single-quoted rune literal (ADR-0065 S2)
+        if (ch == 39) {
+            let start: i32 = i;
+            let start_line: i32 = line;
+            let start_col: i32 = col;
+            i = i + 1;
+            col = col + 1;
+            let cp: u32 = 0;
+            let valid: i32 = 1;
+            if (i >= src_len) {
+                valid = 0;
+            } else {
+                let c0: i32 = cast(i32, dereference(src + i)) & 255;
+                if (c0 == 39 || c0 == 10 || c0 == 13) {
+                    valid = 0;
+                    if (c0 == 39) { i = i + 1; col = col + 1; }
+                } elseif (c0 == 92) {
+                    i = i + 1;
+                    col = col + 1;
+                    if (i >= src_len) {
+                        valid = 0;
+                    } else {
+                        let esc: i32 = cast(i32, dereference(src + i)) & 255;
+                        if (esc == 110) { cp = 10; i = i + 1; col = col + 1; }
+                        elseif (esc == 114) { cp = 13; i = i + 1; col = col + 1; }
+                        elseif (esc == 116) { cp = 9; i = i + 1; col = col + 1; }
+                        elseif (esc == 48) { cp = 0; i = i + 1; col = col + 1; }
+                        elseif (esc == 92) { cp = 92; i = i + 1; col = col + 1; }
+                        elseif (esc == 39) { cp = 39; i = i + 1; col = col + 1; }
+                        elseif (esc == 34) { cp = 34; i = i + 1; col = col + 1; }
+                        elseif (esc == 117) {
+                            i = i + 1;
+                            col = col + 1;
+                            if (i >= src_len || (cast(i32, dereference(src + i)) & 255) != 123) {
+                                valid = 0;
+                            } else {
+                                i = i + 1;
+                                col = col + 1;
+                                let digits: i32 = 0;
+                                let uval: u32 = 0;
+                                while (i < src_len && (cast(i32, dereference(src + i)) & 255) != 125) {
+                                    let hc: i32 = cast(i32, dereference(src + i)) & 255;
+                                    let hv: i32 = -1;
+                                    if (hc >= 48 && hc <= 57) { hv = hc - 48; }
+                                    elseif (hc >= 97 && hc <= 102) { hv = 10 + (hc - 97); }
+                                    elseif (hc >= 65 && hc <= 70) { hv = 10 + (hc - 65); }
+                                    if (hv < 0) { valid = 0; break; }
+                                    digits = digits + 1;
+                                    if (digits > 6) { valid = 0; }
+                                    else { uval = (uval << 4) | cast(u32, hv); }
+                                    i = i + 1;
+                                    col = col + 1;
+                                }
+                                if (i >= src_len || (cast(i32, dereference(src + i)) & 255) != 125 || digits == 0) {
+                                    valid = 0;
+                                } else {
+                                    i = i + 1;
+                                    col = col + 1;
+                                }
+                                cp = uval;
+                            }
+                        } else {
+                            valid = 0;
+                            if (esc != 39 && esc != 10 && esc != 13) { i = i + 1; col = col + 1; }
+                        }
+                    }
+                } else {
+                    i = i + 1;
+                    col = col + 1;
+                    if (c0 < 128) {
+                        cp = cast(u32, c0);
+                    } elseif ((c0 & 224) == 192) {
+                        if (i >= src_len) { valid = 0; }
+                        else {
+                            let c1: i32 = cast(i32, dereference(src + i)) & 255;
+                            if ((c1 & 192) != 128) { valid = 0; }
+                            else {
+                                i = i + 1; col = col + 1;
+                                cp = (cast(u32, c0 & 31) << 6) | cast(u32, c1 & 63);
+                                if (cp < 128) { valid = 0; }
+                            }
+                        }
+                    } elseif ((c0 & 240) == 224) {
+                        if (i + 1 >= src_len) { valid = 0; }
+                        else {
+                            let c1: i32 = cast(i32, dereference(src + i)) & 255;
+                            let c2: i32 = cast(i32, dereference(src + (i + 1))) & 255;
+                            if ((c1 & 192) != 128 || (c2 & 192) != 128) { valid = 0; }
+                            else {
+                                i = i + 2; col = col + 2;
+                                cp = (cast(u32, c0 & 15) << 12) | (cast(u32, c1 & 63) << 6) | cast(u32, c2 & 63);
+                                if (cp < 2048) { valid = 0; }
+                            }
+                        }
+                    } elseif ((c0 & 248) == 240) {
+                        if (i + 2 >= src_len) { valid = 0; }
+                        else {
+                            let c1: i32 = cast(i32, dereference(src + i)) & 255;
+                            let c2: i32 = cast(i32, dereference(src + (i + 1))) & 255;
+                            let c3: i32 = cast(i32, dereference(src + (i + 2))) & 255;
+                            if ((c1 & 192) != 128 || (c2 & 192) != 128 || (c3 & 192) != 128) { valid = 0; }
+                            else {
+                                i = i + 3; col = col + 3;
+                                cp = (cast(u32, c0 & 7) << 18) | (cast(u32, c1 & 63) << 12) | (cast(u32, c2 & 63) << 6) | cast(u32, c3 & 63);
+                                if (cp < 65536 || cp > 1114111) { valid = 0; }
+                            }
+                        }
+                    } else {
+                        valid = 0;
+                    }
+                }
+            }
+            if (i >= src_len || (cast(i32, dereference(src + i)) & 255) != 39) {
+                valid = 0;
+                while (i < src_len) {
+                    let rc: i32 = cast(i32, dereference(src + i)) & 255;
+                    if (rc == 39) { i = i + 1; col = col + 1; break; }
+                    if (rc == 10 || rc == 13) { break; }
+                    i = i + 1;
+                    col = col + 1;
+                }
+            } else {
+                i = i + 1;
+                col = col + 1;
+            }
+            let is_scalar: i32 = 0;
+            if (cp <= 55295 || (cp >= 57344 && cp <= 1114111)) { is_scalar = 1; }
+            if (valid == 0 || is_scalar == 0) {
+                diag::diag_error(start_line, start_col, "invalid unicode scalar value in rune literal");
+            } else {
+                tok_push(tl, tokens::TK_RUNE_LIT(), start_line, start_col, start, i - start);
+            }
+            continue;
+        }
+
         // Identifier or keyword
         if (is_alpha(ch)) {
             let start: i32 = i;

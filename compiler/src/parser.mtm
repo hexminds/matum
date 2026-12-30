@@ -991,6 +991,16 @@ unsafe function parse_primary(p: pointer(Parser)): i32 {
         return n;
     }
 
+    if (k == tokens::TK_RUNE_LIT()) {
+        let tidx: i32 = advance(p);
+        let n: i32 = ast::ast_new(p.pool, ast::AST_RUNE(), ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        np.tok_idx = tidx;
+        np.text_off = dereference(p.tl.offs + tidx);
+        np.text_len = dereference(p.tl.lens + tidx);
+        return n;
+    }
+
     if (k == tokens::TK_KEYWORD() && cur_eq(p, "null")) {
         let tidx: i32 = advance(p);
         let n: i32 = ast::ast_new(p.pool, ast::AST_NUMBER(), ln, cl);

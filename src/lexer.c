@@ -375,6 +375,194 @@ static Token *read_string(Lexer *lex) {
     return token_new(TOK_STRING, buf, lex->line, start_col);
 }
 
+/* ADR-0065 S2: 单引号 rune 字符字面量，严格校验 Unicode 标量值。 */
+static int is_unicode_scalar(unsigned int cp) {
+    return (cp <= 0xD7FFu) || (cp >= 0xE000u && cp <= 0x10FFFFu);
+}
+
+static int hex_digit_val(char c) {
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return 10 + (c - 'a');
+    if (c >= 'A' && c <= 'F')
+        return 10 + (c - 'A');
+    return -1;
+}
+
+static Token *read_rune_literal(Lexer *lex) {
+    int start_line = lex->line;
+    int start_col = lex->col;
+    advance(lex); /* 跳过开头的 ' */
+
+    if (lex->current_char == '\0' || lex->current_char == '\n' || lex->current_char == '\r') {
+        diag_error(lex->path, start_line, start_col,
+                   "invalid unicode scalar value in rune literal");
+        return token_new(TOK_ILLEGAL, "'", start_line, start_col);
+    }
+
+    if (lex->current_char == '\'') {
+        advance(lex);
+        diag_error(lex->path, start_line, start_col,
+                   "invalid unicode scalar value in rune literal");
+        return token_new(TOK_ILLEGAL, "''", start_line, start_col);
+    }
+
+    unsigned int cp = 0;
+    int valid = 1;
+
+    if (lex->current_char == '\\') {
+        advance(lex);
+        switch (lex->current_char) {
+        case 'n':
+            cp = '\n';
+            advance(lex);
+            break;
+        case 'r':
+            cp = '\r';
+            advance(lex);
+            break;
+        case 't':
+            cp = '\t';
+            advance(lex);
+            break;
+        case '0':
+            cp = '\0';
+            advance(lex);
+            break;
+        case '\\':
+            cp = '\\';
+            advance(lex);
+            break;
+        case '\'':
+            cp = '\'';
+            advance(lex);
+            break;
+        case '"':
+            cp = '"';
+            advance(lex);
+            break;
+        case 'u': {
+            advance(lex);
+            if (lex->current_char != '{') {
+                valid = 0;
+                break;
+            }
+            advance(lex);
+            int digits = 0;
+            unsigned int val = 0;
+            while (lex->current_char != '\0' && lex->current_char != '}') {
+                int hv = hex_digit_val(lex->current_char);
+                if (hv < 0) {
+                    valid = 0;
+                    break;
+                }
+                digits++;
+                if (digits > 6) {
+                    valid = 0;
+                } else {
+                    val = (val << 4) | (unsigned int)hv;
+                }
+                advance(lex);
+            }
+            if (lex->current_char != '}' || digits == 0) {
+                valid = 0;
+            } else {
+                advance(lex); /* 跳过 } */
+            }
+            cp = val;
+            break;
+        }
+        default:
+            valid = 0;
+            if (lex->current_char != '\0' && lex->current_char != '\'' &&
+                lex->current_char != '\n' && lex->current_char != '\r')
+                advance(lex);
+            break;
+        }
+    } else {
+        unsigned char b0 = (unsigned char)lex->current_char;
+        advance(lex);
+        if (b0 < 0x80u) {
+            cp = b0;
+        } else if ((b0 & 0xE0u) == 0xC0u) {
+            unsigned char b1 = (unsigned char)lex->current_char;
+            if ((b1 & 0xC0u) != 0x80u) {
+                valid = 0;
+            } else {
+                advance(lex);
+                cp = ((unsigned int)(b0 & 0x1Fu) << 6) | (unsigned int)(b1 & 0x3Fu);
+                if (cp < 0x80u)
+                    valid = 0;
+            }
+        } else if ((b0 & 0xF0u) == 0xE0u) {
+            unsigned char b1 = (unsigned char)lex->current_char;
+            if ((b1 & 0xC0u) != 0x80u) {
+                valid = 0;
+            } else {
+                advance(lex);
+                unsigned char b2 = (unsigned char)lex->current_char;
+                if ((b2 & 0xC0u) != 0x80u) {
+                    valid = 0;
+                } else {
+                    advance(lex);
+                    cp = ((unsigned int)(b0 & 0x0Fu) << 12) | ((unsigned int)(b1 & 0x3Fu) << 6) |
+                         (unsigned int)(b2 & 0x3Fu);
+                    if (cp < 0x800u)
+                        valid = 0;
+                }
+            }
+        } else if ((b0 & 0xF8u) == 0xF0u) {
+            unsigned char b1 = (unsigned char)lex->current_char;
+            if ((b1 & 0xC0u) != 0x80u) {
+                valid = 0;
+            } else {
+                advance(lex);
+                unsigned char b2 = (unsigned char)lex->current_char;
+                if ((b2 & 0xC0u) != 0x80u) {
+                    valid = 0;
+                } else {
+                    advance(lex);
+                    unsigned char b3 = (unsigned char)lex->current_char;
+                    if ((b3 & 0xC0u) != 0x80u) {
+                        valid = 0;
+                    } else {
+                        advance(lex);
+                        cp = ((unsigned int)(b0 & 0x07u) << 18) |
+                             ((unsigned int)(b1 & 0x3Fu) << 12) |
+                             ((unsigned int)(b2 & 0x3Fu) << 6) | (unsigned int)(b3 & 0x3Fu);
+                        if (cp < 0x10000u || cp > 0x10FFFFu)
+                            valid = 0;
+                    }
+                }
+            }
+        } else {
+            valid = 0;
+        }
+    }
+
+    if (lex->current_char != '\'') {
+        valid = 0;
+        while (lex->current_char != '\0' && lex->current_char != '\'' &&
+               lex->current_char != '\n' && lex->current_char != '\r')
+            advance(lex);
+        if (lex->current_char == '\'')
+            advance(lex);
+    } else {
+        advance(lex); /* 跳过结尾的 ' */
+    }
+
+    if (!valid || !is_unicode_scalar(cp)) {
+        diag_error(lex->path, start_line, start_col,
+                   "invalid unicode scalar value in rune literal");
+        return token_new(TOK_ILLEGAL, "'", start_line, start_col);
+    }
+
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%u", cp);
+    return token_new(TOK_RUNE_LIT, buf, start_line, start_col);
+}
+
 /* asm { ... }：把花括号内的文本原样捕获成一个 Token。
  * 花括号按深度配对，因此汇编代码里可以出现嵌套的 { }。
  * 未闭合或缺少 '{' 时报错并返回 TOK_ILLEGAL。 */
@@ -591,6 +779,11 @@ Token *lexer_next_token(Lexer *lex) {
         /* 字符串字面量 */
         if (lex->current_char == '"') {
             return read_string(lex);
+        }
+
+        /* 单引号 rune 字符字面量（ADR-0065 S2） */
+        if (lex->current_char == '\'') {
+            return read_rune_literal(lex);
         }
 
         /* 数字 */
