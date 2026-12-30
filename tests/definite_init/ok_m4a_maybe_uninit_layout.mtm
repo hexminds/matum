@@ -15,10 +15,8 @@ function main(): i32 {
         let p: pointer(MaybeUninit(i64)) = address(m);
         p.value = 10;
         let q: pointer(MaybeUninit(Pair)) = address(mp);
-        let pv: Pair;
-        pv.a = 15;
-        pv.b = 5;
-        q.value = pv;
+        q.value.a = 15;
+        q.value.b = 5;
         println(cast(i32, m.value));
         println(mp.value.a + mp.value.b);
     }

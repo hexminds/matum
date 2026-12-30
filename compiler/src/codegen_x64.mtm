@@ -12508,13 +12508,17 @@ unsafe function mono_expand_type_use(cg: pointer(CodegenCtx), pool: pointer(ast:
                                 prog: i32, i: i32, lb: i32, rb: i32, clear_role: i32,
                                 dep_only_min: i32): void {
     let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
-    if (np == null || np.type_tok < 0) { return; }
-    let boff: i32 = tok_off(cg, np.type_tok);
-    let blen: i32 = tok_len(cg, np.type_tok);
+    if (np == null) { return; }
+    let base_tok: i32 = np.type_tok;
+    if (np.ptr_depth > 0 && np.elem_tok >= 0) { base_tok = np.elem_tok; }
+    if (base_tok < 0) { return; }
+    let boff: i32 = tok_off(cg, base_tok);
+    let blen: i32 = tok_len(cg, base_tok);
     let mt: i32 = mono_expand_type_range(cg, pool, prog, i, boff, blen, lb, rb, dep_only_min);
     if (mt < 0) { return; }
     let up: pointer(ast::AstNode) = ast::ast_get(pool, i);
-    up.type_tok = mt;
+    if (up.ptr_depth > 0) { up.elem_tok = mt; }
+    else { up.type_tok = mt; }
     if (clear_role != 0) { up.gen_role = 0; }
 }
 
@@ -12603,7 +12607,7 @@ unsafe function mono_expand(cg: pointer(CodegenCtx), src: pointer(byte),
         let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
         let dmin: i32 = -1;
         if (i >= orig_pool_count) { dmin = orig_pool_count; }
-        if (np != null && np.gen_role == 2 && np.type_tok >= 0) {
+        if (np != null && np.gen_role == 2 && (np.type_tok >= 0 || (np.ptr_depth > 0 && np.elem_tok >= 0))) {
             mono_expand_type_use(cg, pool, prog, i, np.gen_tok_first, np.gen_body, 1, dmin);
         } elseif (np != null && np.gen_role == 3 && np.ret_use_lb >= 0) {
             let use_lb: i32 = np.ret_use_lb;
