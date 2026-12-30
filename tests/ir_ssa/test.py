@@ -181,6 +181,22 @@ TEST_CASES = [{'ExpectSsa': ['@main', 'block', 'br', 'jump', 'ret'],
   'SsaFlag': '--ssa-stats',
   'Name': 'ir_ssa/test_ssa_bounds_elim_stats',
   'File': 'tests/ir_ssa/test_ssa_bounds_elim.mtm',
+  'Type': 'ssa_expect'},
+ {'ExpectSsa': ['func @slice_roundtrip',
+                'bounds_check ',
+                'ptr_add ',
+                'store_ind ',
+                'load_ind '],
+  'ForbidSsa': ['incomplete'],
+  'SsaFlag': '--ssa',
+  'Name': 'ir_ssa/test_ssa_slice_bounds_ssa',
+  'File': 'tests/ir_ssa/test_ssa_slice_bounds.mtm',
+  'Type': 'ssa_expect'},
+ {'ExpectSsa': ['func @slice_roundtrip ',
+                'bounds_checks_before=2 bounds_checks_after=2 bounds_checks_removed=0'],
+  'SsaFlag': '--ssa-stats',
+  'Name': 'ir_ssa/test_ssa_slice_bounds_stats',
+  'File': 'tests/ir_ssa/test_ssa_slice_bounds.mtm',
   'Type': 'ssa_expect'}]
 
 if __name__ == "__main__":
@@ -234,6 +250,10 @@ if __name__ == "__main__":
          "tests/ir_ssa/test_ssa_bounds_elim.mtm", 97, None),
         ("ir_ssa/test_ssa_bounds_panic_e2e",
          "tests/ir_ssa/test_ssa_bounds_panic.mtm", 101, None),
+        ("ir_ssa/test_ssa_slice_bounds_e2e",
+         "tests/ir_ssa/test_ssa_slice_bounds.mtm", 77, None),
+        ("ir_ssa/test_ssa_slice_bounds_panic_e2e",
+         "tests/ir_ssa/test_ssa_slice_bounds_panic.mtm", 101, None),
     ]:
         e2e_src = ROOT / e2e_rel
         e2e_ok = False

@@ -4131,13 +4131,14 @@ static int check_array_bounds(GenCtx *cx, ASTNode *node, ASTNode *idx_expr, IrOp
     return 0;
 }
 
-static IrOperand lower_slice_data_and_len(GenCtx *cx, ASTNode *recv, int is_str,
-                                          IrOperand *out_len) {
+static IrOperand lower_slice_data_and_len(GenCtx *cx, ASTNode *recv, int is_str, IrOperand *out_len,
+                                          SsaValue *out_ssa_data, SsaValue *out_ssa_len) {
     const char *sname = expr_struct_name_cx(cx, recv);
     if (!sname)
         sname = is_str ? "Str" : "Slice";
     const char *data_field = is_str ? "ptr" : "data";
     IrOperand base = lower_struct_base(cx, recv);
+    SsaValue ssa_base = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     int data_off = struct_registry_field_offset(sname, data_field);
     int len_off = struct_registry_field_offset(sname, "length");
     if (data_off < 0)
@@ -4146,6 +4147,7 @@ static IrOperand lower_slice_data_and_len(GenCtx *cx, ASTNode *recv, int is_str,
         len_off = 8;
 
     IrOperand data_addr = base;
+    SsaValue ssa_data_addr = ssa_base;
     if (data_off > 0) {
         data_addr = ir_new_temp(cx->fn, type_make_pointer(TYPE_U8));
         IrInstr *ai = ir_emit(cx->fn, IR_ADD_IMM);
@@ -4153,15 +4155,32 @@ static IrOperand lower_slice_data_and_len(GenCtx *cx, ASTNode *recv, int is_str,
         ai->a = base;
         ai->imm = data_off;
         ai->type = type_make_pointer(TYPE_U8);
+        if (cx->ssa_on && cx->ssa_cur && ssa_value_valid(ssa_base)) {
+            ssa_data_addr =
+                ssa_value_new(g_ssa_prog, type_make_pointer(TYPE_U8), ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_ADD_IMM, "add_imm", type_make_pointer(TYPE_U8),
+                                ssa_data_addr, 1, ssa_base, ssa_invalid(), 0, data_off, 0);
+        } else {
+            ssa_data_addr = ssa_invalid();
+        }
     }
     IrOperand data_ptr = ir_new_temp(cx->fn, type_make_pointer(TYPE_U8));
     IrInstr *ld_p = ir_emit(cx->fn, IR_LOAD_IND);
     ld_p->dst = data_ptr;
     ld_p->a = data_addr;
     ld_p->type = type_make_pointer(TYPE_U8);
+    SsaValue ssa_data_ptr = ssa_invalid();
+    if (cx->ssa_on && cx->ssa_cur && ssa_value_valid(ssa_data_addr)) {
+        ssa_data_ptr =
+            ssa_value_new(g_ssa_prog, type_make_pointer(TYPE_U8), ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", type_make_pointer(TYPE_U8),
+                            ssa_data_ptr, 1, ssa_data_addr, ssa_invalid(), 0, 0, 0);
+    }
 
+    SsaValue ssa_len_val = ssa_invalid();
     if (out_len) {
         IrOperand len_addr = base;
+        SsaValue ssa_len_addr = ssa_base;
         if (len_off > 0) {
             len_addr = ir_new_temp(cx->fn, type_make_pointer(TYPE_U64));
             IrInstr *ai = ir_emit(cx->fn, IR_ADD_IMM);
@@ -4169,6 +4188,14 @@ static IrOperand lower_slice_data_and_len(GenCtx *cx, ASTNode *recv, int is_str,
             ai->a = base;
             ai->imm = len_off;
             ai->type = type_make_pointer(TYPE_U64);
+            if (cx->ssa_on && cx->ssa_cur && ssa_value_valid(ssa_base)) {
+                ssa_len_addr = ssa_value_new(g_ssa_prog, type_make_pointer(TYPE_U64),
+                                             ssa_temp_name(g_ssa_prog));
+                ssa_block_add_instr(cx->ssa_cur, IR_ADD_IMM, "add_imm", type_make_pointer(TYPE_U64),
+                                    ssa_len_addr, 1, ssa_base, ssa_invalid(), 0, len_off, 0);
+            } else {
+                ssa_len_addr = ssa_invalid();
+            }
         }
         IrOperand len_val = ir_new_temp(cx->fn, TYPE_U64);
         IrInstr *ld_l = ir_emit(cx->fn, IR_LOAD_IND);
@@ -4176,7 +4203,16 @@ static IrOperand lower_slice_data_and_len(GenCtx *cx, ASTNode *recv, int is_str,
         ld_l->a = len_addr;
         ld_l->type = TYPE_U64;
         *out_len = len_val;
+        if (cx->ssa_on && cx->ssa_cur && ssa_value_valid(ssa_len_addr)) {
+            ssa_len_val = ssa_value_new(g_ssa_prog, TYPE_U64, ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", TYPE_U64, ssa_len_val, 1,
+                                ssa_len_addr, ssa_invalid(), 0, 0, 0);
+        }
     }
+    if (out_ssa_data)
+        *out_ssa_data = ssa_data_ptr;
+    if (out_ssa_len)
+        *out_ssa_len = ssa_len_val;
     return data_ptr;
 }
 
@@ -4247,12 +4283,19 @@ static IrOperand lower_method_call_expr(GenCtx *cx, ASTNode *node) {
                 return ir_none();
             }
             IrOperand len_op = ir_none();
-            IrOperand data_ptr = lower_slice_data_and_len(cx, node->receiver, is_str,
-                                                          (is_get || is_set) ? &len_op : NULL);
+            SsaValue ssa_data_ptr = ssa_invalid();
+            SsaValue ssa_len = ssa_invalid();
+            IrOperand data_ptr = lower_slice_data_and_len(
+                cx, node->receiver, is_str, (is_get || is_set) ? &len_op : NULL, &ssa_data_ptr,
+                (is_get || is_set) ? &ssa_len : NULL);
             IrOperand idx = lower_expr(cx, node->args[0]);
+            SsaValue ssa_idx = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             if (is_get || is_set)
-                emit_runtime_bounds_check(cx, node, idx, len_op, ssa_invalid(), ssa_invalid());
+                emit_runtime_bounds_check(cx, node, idx, len_op, ssa_idx, ssa_len);
+            if (cx->ssa_on)
+                cx->ssa_last = ssa_idx;
             IrOperand idx_u = emit_conv(cx, idx, TYPE_U64, IRC_CAST);
+            SsaValue ssa_idx_u = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrOperand elem_ptr = ir_new_temp(cx->fn, type_make_pointer(TYPE_U8));
             IrInstr *pa = ir_emit(cx->fn, IR_PTR_ADD);
             pa->dst = elem_ptr;
@@ -4260,22 +4303,50 @@ static IrOperand lower_method_call_expr(GenCtx *cx, ASTNode *node) {
             pa->b = idx_u;
             pa->imm = 1;
             pa->type = type_make_pointer(TYPE_U8);
-            if (cx->ssa_on && cx->ssa_func)
+            SsaValue ssa_elem_ptr = ssa_invalid();
+            if (cx->ssa_on && cx->ssa_cur && ssa_value_valid(ssa_data_ptr) &&
+                ssa_value_valid(ssa_idx_u)) {
+                ssa_elem_ptr = ssa_value_new(g_ssa_prog, type_make_pointer(TYPE_U8),
+                                             ssa_temp_name(g_ssa_prog));
+                ssa_block_add_instr(cx->ssa_cur, IR_PTR_ADD, "ptr_add", type_make_pointer(TYPE_U8),
+                                    ssa_elem_ptr, 1, ssa_data_ptr, ssa_idx_u, 1, 1, 0);
+            } else if (cx->ssa_on && cx->ssa_func) {
                 cx->ssa_func->incomplete = 1;
+            }
             if (is_get || is_get_u) {
                 IrOperand dst = ir_new_temp(cx->fn, TYPE_U8);
                 IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
                 ld->dst = dst;
                 ld->a = elem_ptr;
                 ld->type = TYPE_U8;
+                if (cx->ssa_on && cx->ssa_cur && ssa_value_valid(ssa_elem_ptr)) {
+                    SsaValue ssa_dst =
+                        ssa_value_new(g_ssa_prog, TYPE_U8, ssa_temp_name(g_ssa_prog));
+                    ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", TYPE_U8, ssa_dst, 1,
+                                        ssa_elem_ptr, ssa_invalid(), 0, 0, 0);
+                    cx->ssa_last = ssa_dst;
+                } else if (cx->ssa_on && cx->ssa_func) {
+                    cx->ssa_func->incomplete = 1;
+                    cx->ssa_last = ssa_invalid();
+                }
                 return dst;
             }
             IrOperand val = lower_expr(cx, node->args[1]);
             val = convert_to(cx, val, expr_type_cx(cx, node->args[1]), TYPE_U8);
+            SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrInstr *st = ir_emit(cx->fn, IR_STORE_IND);
             st->dst = elem_ptr;
             st->a = val;
             st->type = TYPE_U8;
+            if (cx->ssa_on && cx->ssa_cur && ssa_value_valid(ssa_elem_ptr) &&
+                ssa_value_valid(ssa_val)) {
+                ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", TYPE_U8, ssa_invalid(),
+                                    0, ssa_elem_ptr, ssa_val, 1, 0, 0);
+                cx->ssa_last = ssa_invalid();
+            } else if (cx->ssa_on && cx->ssa_func) {
+                cx->ssa_func->incomplete = 1;
+                cx->ssa_last = ssa_invalid();
+            }
             return ir_none();
         }
     }

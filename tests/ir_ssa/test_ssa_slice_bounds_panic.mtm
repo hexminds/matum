@@ -1,0 +1,17 @@
+// Slice get out-of-bounds under --ssa-codegen must panic with exit code 101.
+import "memory";
+
+function slice_read_at(idx: i32): i32 {
+    let buf: byte[4];
+    buf[0] = 1;
+    let s: Slice;
+    unsafe {
+        s.data = address(buf[0]);
+    }
+    s.length = 4;
+    return cast(i32, s.get(idx));
+}
+
+function main(): i32 {
+    return slice_read_at(9);
+}

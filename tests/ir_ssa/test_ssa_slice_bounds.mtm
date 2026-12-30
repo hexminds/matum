@@ -1,0 +1,22 @@
+// Slice get/set emits SSA data/len loads, IR_BOUNDS_CHECK, ptr_add, load_ind/store_ind
+// without marking the function incomplete.
+import "memory";
+
+function slice_roundtrip(idx: i32, val: i32): i32 {
+    let buf: byte[4];
+    buf[0] = 10;
+    buf[1] = 20;
+    buf[2] = 30;
+    buf[3] = 40;
+    let s: Slice;
+    unsafe {
+        s.data = address(buf[0]);
+    }
+    s.length = 4;
+    s.set(idx, val);
+    return cast(i32, s.get(idx));
+}
+
+function main(): i32 {
+    return slice_roundtrip(2, 77);
+}
