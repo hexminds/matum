@@ -437,6 +437,7 @@ def main(argv: list[str] | None = None) -> int:
     ordered = [results_by_cat[d.name] for d in sorted(suite_dirs, key=lambda p: p.name)]
     total_passed = sum(s["passed"] for s in ordered)
     total_failed = sum(s["failed"] for s in ordered)
+    total_sum = sum(s["duration"] for s in ordered)
     grand = total_passed + total_failed
     failed_suites = [s for s in ordered if s["failed"] > 0]
 
@@ -453,7 +454,8 @@ def main(argv: list[str] | None = None) -> int:
     suite_word = "suite" if len(ordered) == 1 else "suites"
     print(
         f"Summary: {len(ordered)} {suite_word} | "
-        f"{total_passed}/{grand} passed | {total_failed} failed | {wall:.1f}s"
+        f"{total_passed}/{grand} passed | {total_failed} failed | "
+        f"wall {wall:.1f}s (sum {total_sum:.1f}s)"
     )
 
     if args.report:
