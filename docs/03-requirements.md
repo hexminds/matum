@@ -1,7 +1,7 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.49
+version: 0.50
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -54,7 +54,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | FR-11 | `class`：方法、`init` 构造、单继承与多级继承、方法覆盖、`self` 派发、`new`/`delete`；freestanding 下 `new`/`delete` 经未 mangled `malloc`/`free` 保留符号接线，未提供分配器报 `compile_error`（ADR-0027） | M | `class/` 下 12 个正例与 4 个 `compile_error` 用例通过；`tests/freestanding/` 堆钩子 3 条（`heap_hook_unmangled_symbols` 正例 + `heap_hook_missing_malloc`/`heap_hook_missing_free` 负例）通过 | ADR-0003、ADR-0027 |
 | FR-12 | `enum`：显式赋值、未赋值递增、`Color.RED` 访问、`to_number` 转整数 | M | `datatypes/test_enum_to_number` 通过；枚举值按 4 字节有符号整数 | ADR-0003 |
 | FR-13 | 函数：定义、调用、重载解析与歧义诊断；调用约定按目标平台区分（Windows 使用既有 x64 约定，Linux 使用 SysV AMD64 的 GP/SSE 寄存器、栈参数与聚合值分类）；受限函数指针 `function(T1,...): R`、`address(fn)` 取址与 `fp(args)` 间接调用（ADR-0026） | M | `functions/` 覆盖语言调用；`tests/freestanding/test_linux.py` 通过 GCC C 调用方验证 SysV 聚合参数/返回、栈回退与字符串；`extern` struct 按值返回仍由 IR 前端拒绝 | ADR-0007、ADR-0026、ADR-0040 |
-| FR-14 | 控制流与局部确定性清理：`if`/`else`、`while`、`break`、`continue`、`return`、`defer`（LIFO）、`errdefer`（仅 `Result` 返回函数，与 `defer` 共享 LIFO 栈，`Ok` 路径零开销跳过，`?`/`Err`/动态 `Err` 返回执行）、局部变量确定性初始化检查（标量严格两态格 + M1 聚合/数组过渡兼容边界）及 `linear` 线性资源（`linear struct`/`enum`/`type`、聚合传染性与禁存全局变量、三态 `Uninit`/`Init`/`Consumed` 消费检查、`defer`/`errdefer` 消费终点联动、`unsafe` 零指令原语 `linear_into_raw`/`linear_from_raw`） | M | `control_flow/test_control_flow`、`defer/`、`definite_init/`（6 用例：分支/`match`/聚合过渡正例与未初始化读取/部分分支/循环保守/`borrow`/未写聚合整体读 `compile_error`）、`errdefer/`（C11 5 / L2 6 用例：`Ok` 跳过、`Err`/`?`/动态 `return res;` 共享 LIFO 正例与非 `Result`/块内 `return`/`?`/`break`/8086-rom 拒绝 `compile_error`）、`linear/`（11 用例：`linear_basic` 正例与 10 条 `compile_error` 负例，覆盖传染性、全局禁止、泄漏、use-after-move、覆盖赋值、分支不一致、循环消费、`defer` 重复消费、`unsafe` 边界拒绝）通过，双前端诊断文案逐字一致 | I-03、ADR-0058、ADR-0059 |
+| FR-14 | 控制流与局部确定性清理：`if`/`else`、`while`、`break`、`continue`、`return`、`defer`（LIFO）、`errdefer`（仅 `Result` 返回函数，与 `defer` 共享 LIFO 栈，`Ok` 路径零开销跳过，`?`/`Err`/动态 `Err` 返回执行）、局部变量确定性初始化检查（标量严格两态格；M4a 策略 A 收紧：安全区禁 `address(uninit)`、`unsafe` 内放行并保守置 `Init`，普通 `struct` 字段级位掩码 ≤64 追踪并禁部分初始化整体读/未赋值字段读，零开销 `core::MaybeUninit(T)` 作为延迟初始化容器）及 `linear` 线性资源（`linear struct`/`enum`/`type`、聚合传染性与禁存全局变量、三态 `Uninit`/`Init`/`Consumed` 消费检查、`defer`/`errdefer` 消费终点联动、`unsafe` 零指令原语 `linear_into_raw`/`linear_from_raw`） | M | `control_flow/test_control_flow`、`defer/`、`definite_init/`（13 用例：分支/`match`/全字段逐一赋值/`unsafe` 出参/`MaybeUninit` 布局正例，与未初始化读取/部分分支/循环保守/`borrow`/安全区 `address(uninit)` 标量与结构体/部分字段整体读与未赋值字段读 `compile_error`）、`errdefer/`（C11 5 / L2 6 用例：`Ok` 跳过、`Err`/`?`/动态 `return res;` 共享 LIFO 正例与非 `Result`/块内 `return`/`?`/`break`/8086-rom 拒绝 `compile_error`）、`linear/`（11 用例：`linear_basic` 正例与 10 条 `compile_error` 负例，覆盖传染性、全局禁止、泄漏、use-after-move、覆盖赋值、分支不一致、循环消费、`defer` 重复消费、`unsafe` 边界拒绝）通过，双前端诊断文案逐字一致 | I-03、ADR-0058、ADR-0059、ADR-0061 |
 | FR-15 | 内联汇编 `asm { ... }`：词法阶段按花括号深度捕获原文，发射阶段按 tatum 汇编语法子集解析并按目标方言渲染（ADR-0013）；子集外的写法报错，不退回透传 | M | `asm/test_inline_asm` 与 `asm/test_inline_asm_features`（标签/跳转/`lock`/索引寻址/符号+位移/语句分隔）通过；缺 `{`、未闭合 `}` 与 6 条子集拒绝路径（`ptr`、`;` 注释、伪指令、宽度歧义、未闭合块注释、符号与寄存器混用）各有 `compile_error` 用例，断言带 `文件名:行:` | I-04 |
 | FR-16 | 全局变量：已初始化进 `.data`，未初始化 / 数组 / String 进 BSS | M | `datatypes/test_global_typed` 通过；`--ir` 可观察全局声明 | ADR-0007 |
 | FR-17 | 模块系统：`module name;`、`import "path" [as alias];`、`export`；合并时顶层符号改名 `<模块>__<原名>`；私有符号跨模块访问报错 | M | `modules/` 13 个用例通过（含循环导入、重复模块名、别名冲突、私有访问） | ADR-0005 |
