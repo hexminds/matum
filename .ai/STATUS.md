@@ -5,7 +5,7 @@
 
 ## Overview
 
-- **Task cards**: 280 (Confirmed 18, Done 236, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
+- **Task cards**: 281 (Confirmed 18, Done 237, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
 - **Sessions**: 220 (latest: [SESSION-20261230-40](sessions/SESSION-20261230-40.md))
 - **ADRs**: 66
 - **Open bugs**: 0 (none)
@@ -29,11 +29,11 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0281](task-cards/TC-0281-dedup-compiler-pkg-bootstrap.md) | Done | L1 | 2026-12-30T15:10:00+08:00 | 消除 verify.py --bootstrap 中 compiler_pkg 对 13 模块 L2 编译器的重复构建 |
 | [TC-0280](task-cards/TC-0280-adr0066-s1-unit-type.md) | Done | L3 | 2026-12-30T14:42:00+08:00 | ADR-0066 S1：零大小单元类型 ()（ZST）与 void 返回等价性（双前端） |
 | [TC-0279](task-cards/TC-0279-adr0065-s2-rune-literal-and-core-bridge.md) | Done | L3 | 2026-12-30T14:12:00+08:00 | ADR-0065 S2：单引号 rune 字面量编译期码点校验与 String::as_str() / core.memory 桥接 |
 | [TC-0278](task-cards/TC-0278-np10-s1-str-and-rune.md) | Done | L3 | 2026-12-30T13:37:00+08:00 | ADR-0065 S1：原生 str / rune 类型内核、零堆字面量与双前端语义护栏 |
 | [TC-0277](task-cards/TC-0277-m4d2-ssa-bounds-check-elim.md) | Done | L3 | 2026-12-30T13:05:18+08:00 | ADR-0064 M4d-2：IR_BOUNDS_CHECK + 三规则保守消除 + --ssa-stats 4 项统计 |
-| [TC-0276](task-cards/TC-0276-m4d1-ssa-noalias-and-barriers.md) | Done | L3 | 2026-12-30T12:41:00+08:00 | ADR-0064 M4d-1：SSA noalias 元数据（IRF_NOALIAS + [noalias] 打印）与屏障保护验证 |
 
 ## Recent 5 Sessions
 

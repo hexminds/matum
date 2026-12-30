@@ -62,7 +62,18 @@ def main() -> int:
     asm_args = ["--syntax=tatum", "-f", "macho64"] if is_darwin else ["--syntax=masm", "-f", "win64"]
 
     manifest = root / "compiler" / "matum.toml"
-    out_exe = root / "build" / f"compiler_pkg_test{exe_ext}"
+    ext_s1_env = os.environ.get("MATUM_L2_STAGE1", "")
+    ext_s2_env = os.environ.get("MATUM_L2_STAGE2", "")
+    ext_s3_env = os.environ.get("MATUM_L2_STAGE3", "")
+    ext_s1 = Path(ext_s1_env) if ext_s1_env else None
+    ext_s2 = Path(ext_s2_env) if ext_s2_env else None
+    ext_s3 = Path(ext_s3_env) if ext_s3_env else None
+    reuse_l2 = bool(
+        ext_s1 and ext_s2 and ext_s3
+        and ext_s1.is_file() and ext_s2.is_file() and ext_s3.is_file()
+    )
+
+    out_exe = ext_s1 if reuse_l2 else (root / "build" / f"compiler_pkg_test{exe_ext}")
     bad_input = root / "build" / "compiler_pkg_bad.mtm"
     bad_syntax = root / "build" / "compiler_pkg_bad_syntax.mtm"
     tatum_exe, tatum_link_exe = resolve_tatum_tools(root)
@@ -136,16 +147,22 @@ def main() -> int:
 
     print("\n--- Self-Hosted Compiler Package (Phase 2) ---")
 
-    # 1. Compile compiler/ package
-    rc, build_out = run_s([str(compiler), "--manifest", str(manifest), "-o", str(out_exe)])
-    build_ok = (rc == 0) and out_exe.is_file()
+    # 1. Compile compiler/ package (or reuse freshly built stage1 from verify.py --bootstrap)
+    if reuse_l2:
+        rc, build_out = 0, f"reused {out_exe}"
+        build_ok = out_exe.is_file()
+        build_cmd = f"reuse MATUM_L2_STAGE1={out_exe}"
+    else:
+        rc, build_out = run_s([str(compiler), "--manifest", str(manifest), "-o", str(out_exe)])
+        build_ok = (rc == 0) and out_exe.is_file()
+        build_cmd = f"{compiler} --manifest compiler/matum.toml -o {out_exe}"
     add_check(
         "compiler_pkg/build_pkg",
         "run",
         "exit=0",
         f"exit={rc} {build_out.strip()}",
         build_ok,
-        f"{compiler} --manifest compiler/matum.toml -o {out_exe}",
+        build_cmd,
     )
 
     # 1b. TC-0188 / MAC-08: Win32 env shims roundtrip (SetEnvironmentVariableA / GetEnvironmentVariableA)
@@ -808,19 +825,27 @@ def main() -> int:
         finally:
             tr.remove_path_safe(abi_src)
 
-        # 10. Build compiler/ package under MATUM_TOOLCHAIN=tatum
-        tatum_pkg_exe = root / "build" / f"_cp_tatum_pkg{exe_ext}"
-        tc_env = os.environ.copy()
-        tc_env["MATUM_TOOLCHAIN"] = "tatum"
-        rc, tb_out = run_s([str(compiler), "--manifest", str(manifest), "-o", str(tatum_pkg_exe)], env=tc_env)
-        tb_ok = (rc == 0) and tatum_pkg_exe.is_file()
+        # 10. Build compiler/ package under MATUM_TOOLCHAIN=tatum (reuse step 1 when already tatum)
+        cur_tc = os.environ.get("MATUM_TOOLCHAIN", "").strip().lower()
+        tatum_pkg_exe: Path | None = None
+        if reuse_l2 or cur_tc in ("", "tatum"):
+            rc, tb_out = 0, f"reused tatum build {out_exe}"
+            tb_ok = out_exe.is_file()
+            tb_cmd = f"reuse tatum build {out_exe}"
+        else:
+            tatum_pkg_exe = root / "build" / f"_cp_tatum_pkg{exe_ext}"
+            tc_env = os.environ.copy()
+            tc_env["MATUM_TOOLCHAIN"] = "tatum"
+            rc, tb_out = run_s([str(compiler), "--manifest", str(manifest), "-o", str(tatum_pkg_exe)], env=tc_env)
+            tb_ok = (rc == 0) and tatum_pkg_exe.is_file()
+            tb_cmd = f"MATUM_TOOLCHAIN=tatum {compiler} --manifest compiler/matum.toml"
         add_check(
             "compiler_pkg/build_pkg_tatum",
             "run",
             "exit=0",
             f"exit={rc} {tb_out.strip()}",
             tb_ok,
-            f"MATUM_TOOLCHAIN=tatum {compiler} --manifest compiler/matum.toml",
+            tb_cmd,
         )
 
         # 11. Direct -o single-command compilation with tatum + tatum-link
@@ -848,8 +873,10 @@ def main() -> int:
                     f"{out_exe} HelloWorld.mtm -o {dir_hello_exe}",
                 )
         finally:
-            for p in (dir_hello_exe, Path(f"{dir_hello_exe}{asm_ext}"), Path(f"{dir_hello_exe}{obj_ext}"), tatum_pkg_exe):
+            for p in (dir_hello_exe, Path(f"{dir_hello_exe}{asm_ext}"), Path(f"{dir_hello_exe}{obj_ext}")):
                 tr.remove_path_safe(p)
+            if tatum_pkg_exe is not None:
+                tr.remove_path_safe(tatum_pkg_exe)
 
         # 12. Multi-file separate .obj compilation & linking via compiler_mtm
         lib_src = root / "build" / "_cp_multi_lib.mtm"
@@ -1026,17 +1053,21 @@ def main() -> int:
             tr.remove_path_safe(err_sa_asm)
 
         # 17. Native --manifest compiler/matum.toml self-build (Stage1 -> Stage2 -> Stage3)
-        m2_exe = root / "build" / f"_cp_man_s2{exe_ext}"
-        m3_exe = root / "build" / f"_cp_man_s3{exe_ext}"
+        m2_exe = ext_s2 if reuse_l2 else (root / "build" / f"_cp_man_s2{exe_ext}")
+        m3_exe = ext_s3 if reuse_l2 else (root / "build" / f"_cp_man_s3{exe_ext}")
         m3_hello = root / "build" / f"_cp_man_s3_hello{exe_ext}"
         try:
-            rc, m2_out = run_s([str(out_exe), "--manifest", str(manifest), "-o", str(m2_exe)])
-            m_ok = (rc == 0) and m2_exe.is_file()
-            m_msg = f"s2={m2_out.strip()}"
-            if m_ok:
-                rc, m3_out = run_s([str(m2_exe), "--manifest", str(manifest), "-o", str(m3_exe)])
-                m_ok = (rc == 0) and m3_exe.is_file()
-                m_msg = f"s3={m3_out.strip()}"
+            if reuse_l2:
+                m_ok = m2_exe.is_file() and m3_exe.is_file()
+                m_msg = f"reused {m2_exe} & {m3_exe}"
+            else:
+                rc, m2_out = run_s([str(out_exe), "--manifest", str(manifest), "-o", str(m2_exe)])
+                m_ok = (rc == 0) and m2_exe.is_file()
+                m_msg = f"s2={m2_out.strip()}"
+                if m_ok:
+                    rc, m3_out = run_s([str(m2_exe), "--manifest", str(manifest), "-o", str(m3_exe)])
+                    m_ok = (rc == 0) and m3_exe.is_file()
+                    m_msg = f"s3={m3_out.strip()}"
             if m_ok:
                 m_ok, mf_msg = test_fixed_point_exe(m2_exe, m3_exe)
                 if not m_ok:
@@ -1057,10 +1088,13 @@ def main() -> int:
                 "Hello, World!",
                 m_msg,
                 m_ok,
-                "--manifest compiler/matum.toml (Stage1->Stage2->Stage3)",
+                "reuse MATUM_L2_STAGE2/3" if reuse_l2 else "--manifest compiler/matum.toml (Stage1->Stage2->Stage3)",
             )
         finally:
-            for p in (m2_exe, m3_exe, m3_hello, Path(f"{m3_hello}.asm"), Path(f"{m3_hello}.obj")):
+            to_clean = (m3_hello, Path(f"{m3_hello}.asm"), Path(f"{m3_hello}.obj")) if reuse_l2 else (
+                m2_exe, m3_exe, m3_hello, Path(f"{m3_hello}.asm"), Path(f"{m3_hello}.obj")
+            )
+            for p in to_clean:
                 tr.remove_path_safe(p)
 
         # 18. --ast dump support

@@ -353,6 +353,43 @@ def main(argv: list[str] | None = None) -> int:
     records.append((f"build ({build_cfg})", "PASS", time.perf_counter() - t0))
 
     built_compiler = REPO_ROOT / "build" / build_cfg / ("matumc.exe" if sys.platform == "win32" else "matumc")
+    test_env = env
+    l2_exe: Path | None = None
+
+    if args.bootstrap:
+        _step("bootstrap (L2 fixed-point)")
+        boot_cmd = [
+            sys.executable,
+            str(TOOLS_DIR / "bootstrap.py"),
+            "--mode",
+            "l2",
+            "--toolchain",
+            "tatum",
+            "--no-build",
+        ]
+        t0 = time.perf_counter()
+        if _run(boot_cmd, env) != 0:
+            records.append(("bootstrap (L2)", "FAIL", time.perf_counter() - t0))
+            _print_summary(records)
+            print("VERIFY FAILED: bootstrap (L2 fixed-point mismatch)", file=sys.stderr)
+            return 1
+        records.append(("bootstrap (L2)", "PASS", time.perf_counter() - t0))
+
+        # TC-0281: reuse the freshly built stage1/2/3 inside compiler_pkg suites
+        # to eliminate 8 redundant 13-module compiles while keeping every assertion.
+        if sys.platform == "win32":
+            l2_s1 = REPO_ROOT / "bootstrap" / "l2_stage1.exe"
+            l2_s2 = REPO_ROOT / "bootstrap" / "l2_stage2.exe"
+            l2_s3 = REPO_ROOT / "bootstrap" / "l2_stage3.exe"
+        else:
+            l2_s1 = REPO_ROOT / "bootstrap" / "l2_s1" / "l2_stage1"
+            l2_s2 = REPO_ROOT / "bootstrap" / "l2_s2" / "l2_stage2"
+            l2_s3 = REPO_ROOT / "bootstrap" / "l2_s3" / "l2_stage3"
+        l2_exe = l2_s3
+        test_env = env.copy()
+        test_env["MATUM_L2_STAGE1"] = str(l2_s1)
+        test_env["MATUM_L2_STAGE2"] = str(l2_s2)
+        test_env["MATUM_L2_STAGE3"] = str(l2_s3)
 
     if not args.no_tests:
         if args.category:
@@ -374,38 +411,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.jobs > 0:
             test_cmd.extend(["-j", str(args.jobs)])
         t0 = time.perf_counter()
-        if _run(test_cmd, env) != 0:
+        if _run(test_cmd, test_env) != 0:
             records.append((label, "FAIL", time.perf_counter() - t0))
             _print_summary(records)
             print("VERIFY FAILED: test (run `python tools/doctor.py` for environment diagnostics)", file=sys.stderr)
             return 1
         records.append((label, "PASS", time.perf_counter() - t0))
 
-    if args.bootstrap:
-        _step("bootstrap (L2 fixed-point)")
-        boot_cmd = [
-            sys.executable,
-            str(TOOLS_DIR / "bootstrap.py"),
-            "--mode",
-            "l2",
-            "--toolchain",
-            "tatum",
-            "--no-build",
-        ]
-        t0 = time.perf_counter()
-        if _run(boot_cmd, env) != 0:
-            records.append(("bootstrap (L2)", "FAIL", time.perf_counter() - t0))
-            _print_summary(records)
-            print("VERIFY FAILED: bootstrap (L2 fixed-point mismatch)", file=sys.stderr)
-            return 1
-        records.append(("bootstrap (L2)", "PASS", time.perf_counter() - t0))
-
-        l2_exe = REPO_ROOT / "bootstrap" / ("l2_stage3.exe" if sys.platform == "win32" else "l2_s3/l2_stage3")
+    if args.bootstrap and l2_exe is not None:
         _step("test (L2)")
         l2_jobs = args.jobs
         l2_test_cmd = [sys.executable, str(TOOLS_DIR / "test.py"), "--compiler", str(l2_exe), "-j", str(l2_jobs)]
         t0 = time.perf_counter()
-        if _run(l2_test_cmd, env) != 0:
+        if _run(l2_test_cmd, test_env) != 0:
             records.append(("test (L2)", "FAIL", time.perf_counter() - t0))
             _print_summary(records)
             print("VERIFY FAILED: test (L2)", file=sys.stderr)
