@@ -1,7 +1,7 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.18
+version: 0.19
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -1319,4 +1319,191 @@ type Slot(T) = union {
 function bad_generic(): void {
     let s: Slot(String);
 }
+```
+
+### 9.9 `Range(T)` / `RangeInclusive(T)` 范围类型与范围运算符技术选型（ADR-0069 / TC-0287）
+
+#### 背景知识：为什么现在要做 `Range(T)`？
+
+1. **`NP-14` 语言完整度收官**：在 [ADR-0056](./adr/0056-cfg-conditional-compilation.md)（`#[cfg]`）、[ADR-0066](./adr/0066-unit-and-tuple-types.md)（单元 `()` 与多元组 `(A, B, ...)`）、[ADR-0067](./adr/0067-never-type.md)（`never`）与 [ADR-0068](./adr/0068-untagged-union-type.md)（原生非标签 `union`）全部双前端落地后，`NP-14` 仅剩最后一项 `Range(T)`。
+2. **缺少标准、零堆的区间表示**：[core.mtm](./../src/lib/core.mtm) 已有 `Result(T, E)`、`Option(T)`、`Slice(T)`、`RawSlice(T)` 与 `MaybeUninit(T)`，但此前没有标准类型表达 `[start, end)` 或 `[start, end]` 区间。系统/底层代码（页帧范围、内存区间、数组下标片段、循环边界）只能散传 `start: usize, end: usize` 两个参数，或各模块自行定义 `Span` / `Interval`。
+3. **为后续 `for i in 0..n` 和 `slice[a..b]` 铺好底座**：实施前 Matum 既没有 `for`/`in` 保留字，词法层也只识别单个 `.`（不识别 `..` 或 `..=`）。提前冻结 `Range(T)` / `RangeInclusive(T)` 布局与 `..` / `..=` 运算符语义后，后续接入 `for` 循环或切片范围下标时可直接复用，无需二次修改语法或数据结构。
+4. **为何不同步引入 `for i in 0..n`**：`for ... in` 涉及新增两个关键字（`for` / `in`）、循环降级、`break`/`continue`、`defer`/`errdefer` 与确定性初始化检查的联动，范围远超 `NP-14` 的类型项。将其拆分为后续独立 ADR 可显著控制变更风险。
+5. **词法消歧基础事实**：核实 C11（`src/lexer.c`）与 L2（`compiler/src/lexer.mtm`）扫描整数后的 `.` 时，均要求向前看 1 个字符为数字 `0-9` 才进入浮点字面量分支；因此 `0..5`、`0..=255` 天然不会被误吞作浮点小数点 `0.`，与 `1.5` 和 `a.b` 互不冲突。
+6. **无现有标识符冲突**：全仓排查未发现语言级 `Range` 类型或关键字冲突（仅 `src/semver.c`、`src/depspec.c`、`src/resolve.c` 的 C 结构体字段与诊断文本中出现 `range`）。
+
+#### 跨语言对比
+
+| 语言 | 半开区间 | 闭区间 | 底层表示与开销 | 端点类型规则 | 边界/方法设计 |
+| --- | --- | --- | --- | --- | --- |
+| **Rust** | `a..b`（`Range<T>`） | `a..=b`（`RangeInclusive<T>`） | `struct { start: T, end: T }`（闭区间另含 `exhausted: bool` 供 `Iterator::next` 使用）；零堆 | 同型 `T`，整数可按上下文推断 | `r.contains(&x)`、`r.is_empty()`（实现 `RangeBounds<T>` / `Iterator`）；空区间 `5..2` 合法不 panic |
+| **C** | 无原生语法 | 无原生语法 | 开发者手写 `struct { size_t start, end; }` 或散传双参数 | 自行约定 | 无标准 API，易出现开/闭边界 off-by-one 错误 |
+| **C++20** | `std::views::iota(a, b)` | 无直接语法糖 | 轻量视图对象，依赖模板库与迭代器协议 | 同型或可比较整数 | 语义表达强，但库模板开销与复杂度高 |
+| **Zig** | `0..n`（仅限 `for`/切片语法位置，非一等值） | 无通用闭区间值 | 语法级专用，不可直接作为普通变量/函数参数传递 | 取决于 `for`/切片上下文 | 不支持独立构造 `let r = 0..5;` 作为值传递 |
+| **Go** | `for i := range n`（Go 1.22+） | 无闭区间 | 仅循环语法糖，不是一等类型值 | 整数 | 无法将范围存进结构体字段或作为返回值 |
+| **Python** | `range(a, b)` | 无直接语法 | 运行期不可变对象 `range`（支持 `step`、懒求值、`in`） | 动态整数（任意精度） | 高层脚本语言设计，不适合零开销裸机系统层 |
+| **Swift** | `a..<b`（`Range<T>`） | `a...b`（`ClosedRange<T>`） | 值类型泛型结构体；零堆 | 遵守 `Comparable` | 提供 `contains`、`isEmpty`、`lowerBound`/`upperBound` |
+| **Matum（采纳）** | `a..b`（`core::Range(T)`） | `a..=b`（`core::RangeInclusive(T)`） | `core.mtm` 泛型 POD `struct { start: T; end: T; }`；零堆、零新 IR 指令、无 `exhausted` 隐式字节 | 整数标量且非 `bool`；同型（单侧无后缀字面量随另一侧推断，双侧无后缀字面量可随期望类型推断） | 空区间 `5..2` 合法不 panic；最小内核（Q3=B），方法留待 `impl`/关联方法 ADR 落地后以 `Range::contains` 等形态补齐 |
+
+> **关键设计差异（为何 Matum 的 `RangeInclusive(T)` 不带 Rust 的 `exhausted: bool`）**：Rust 的 `RangeInclusive<T>` 多一个 `exhausted: bool` 是因为 `Iterator::next()` 必须在原地修改范围并区分“尚未产出 `end`”与“已经产出 `end` 到达终点”。当前 Matum 尚未引入 `Iterator` trait，范围是纯粹的值对象 `struct { start: T; end: T; }`——`size_of(RangeInclusive(i32)) == 8`、`size_of(RangeInclusive(u8)) == 2`，与手写双字段结构体逐字节等价。
+
+#### 三项核心拍板（Q1=A, Q2=A, Q3=B）与最终选择动机
+
+| 编号 | 议题 | 选项对比 | 最终拍板与动机 |
+| --- | --- | --- | --- |
+| **Q1** | 是否同时包含闭区间 `RangeInclusive(T)` 与 `..=` | **A**：同时支持 `Range(T)`/`..` 与 `RangeInclusive(T)`/`..=`；<br>**B**：仅半开 `Range(T)`/`..` | **采纳 A**：半开区间适合数组下标/字节长度（`0..len`），但无法安全表达包含整数最大值的区间（例如 `u8` 全部取值：写 `0..256` 会直接溢出 `u8`，而 `0..=255` 精确且零溢出）。双前端额外成本仅为一个同构结构体与一个 `..=` token，一次到位。 |
+| **Q2** | 是否支持 `a..b` 与 `a..=b` 运算符语法糖 | **A**：双前端同步支持 `..`/`..=`，在前端直接降级为泛型结构体构造（零新 IR 指令）；<br>**B**：仅在 `core.mtm` 定义结构体，不加运算符 | **采纳 A**：若只加结构体，每次都必须写 `Range(i32) { start: 0, end: 5 }`（甚至因 Matum 无结构体字面量而需先声明再逐字段赋值），冗长且后续 `for`/`slice` 仍要补 `..` token。采用独立轻量 AST 节点 `AST_RANGE`（而非在 parser 盲拼 `AST_STRUCT_LIT`），可在 `irgen`/`codegen_x64` 阶段利用静态类型环境完成单侧字面量推断、期望类型定型与精确报错。 |
+| **Q3** | 是否顺带在 `core.mtm` 提供自由辅助函数（如 `range_contains`） | **A**：同步在 `core.mtm` 添加 `range_contains` / `range_is_empty`；<br>**B**：最小内核，仅落地类型与构造语法，方法/迭代/切片下标留待后续独立 ADR | **采纳 B**：当前 Matum 的 `impl` 语法仅支持标记实现 `impl Trait for Type;`（[ADR-0062](./adr/0062-nonblocking-allocator-arena-and-new-delete.md)），尚不支持泛型结构体上的外部 `impl` 块或 `Range::contains(r, x)` 关联函数调用。若现在提前引入 `range_contains(r, x)` 自由函数，会把临时命名锁死在 `core` 公共 API 中形成历史包袱；保持最小内核后，将来一旦落地 `impl`/关联方法能力，即可按 [ADR-0017](./adr/0017-namespace-and-member-separators.md) 的 `::`/`.` 口径自然设计为 **`Range::contains(r, x)`** 或 **`r.contains(x)`**，零迁移成本。 |
+
+#### 架构决策与被否决方案
+
+- **采纳方案 A（`core.mtm` 泛型结构体 + `AST_RANGE` 前端降级）**：
+  - 在 `src/lib/core.mtm` 定义 `type Range(T) = struct { start: T; end: T; };` 与 `type RangeInclusive(T) = struct { start: T; end: T; };`。
+  - 词法新增 `TOK_DOTDOT` / `TOK_DOTDOTEQ`（L2 `TK_DOTDOT()` / `TK_DOTDOTEQ()`）。
+  - 解析器在 `parse_expr` 最外层（`parse_or` 之上）新增非结合 `parse_range()`，确保 `1 + 1..2 * 4` 解析为 `(1 + 1)..(2 * 4)`，并拒绝链式 `0..5..10`。
+  - 语义阶段校验两端点均为整数标量且**显式排除 `TYPE_BOOL`**（实现中实测发现 C11 `type_is_integer(TYPE_BOOL)` 返回 `1`，已在 `range_resolve_cx` 中显式拦截），复用既有泛型单态化机制（C11 `generic_struct_instantiate`、L2 `mono_inst_struct`）并写入栈槽返回地址。
+- **否决方案 B（仅加结构体不加运算符）**：易用性不足，后续 `for`/`slice` 仍要二次改词法/语法。
+- **否决方案 C（编译器内置不透明 `Range` 类型）**：参考 `Option`/`Result`/`MaybeUninit` 的演进方向，能用 `core.mtm` 泛型结构体表达的类型不再做成硬编码内置类型，避免给双前端增加历史负担（类似旧内建 `String`）。
+- **否决方案 D（同步引入 `for i in 0..n`）**：范围过大，拆开交付。
+- **否决新增专用 `IR_RANGE` 指令**：范围本质上就是两个同型标量字段的结构体，复用现有聚合槽位与字段写入指令，保持 `src/ir/` 极简。
+
+#### 详尽正 / 反代码示例
+
+**正例 1：半开区间 `Range(T)`、`..` 语法、空区间与函数按值传参**
+
+```matum
+import "core";
+
+function sum_range(r: Range(i32)): i32 {
+    let acc: i32 = 0;
+    let i: i32 = r.start;
+    while (i < r.end) {
+        acc = acc + i;
+        i = i + 1;
+    }
+    return acc;
+}
+
+function main(): i32 {
+    let r: Range(i32) = 0..5;       // 半开 [0, 5) -> 0, 1, 2, 3, 4
+    let empty: Range(i32) = 5..2;   // 合法空区间（start >= end，不 panic）
+    let lit: Range(i32);            // 传统逐字段构造同样完全兼容
+    lit.start = 3;
+    lit.end = 7;
+
+    println(size_of(Range(i32)));   // 8
+    println(sum_range(r));          // 10
+    println(sum_range(empty));      // 0
+    println(lit.start);             // 3
+    println(lit.end);               // 7
+    return 0;
+}
+```
+
+**正例 2：闭区间 `RangeInclusive(T)`、`..=` 语法与避免 `u8` 溢出**
+
+```matum
+import "core";
+
+function sum_inclusive(r: RangeInclusive(i32)): i32 {
+    let acc: i32 = 0;
+    let i: i32 = r.start;
+    while (i <= r.end) {
+        acc = acc + i;
+        i = i + 1;
+    }
+    return acc;
+}
+
+function main(): i32 {
+    let r: RangeInclusive(i32) = 1..=5;       // 闭区间 [1, 5] -> 1+2+3+4+5 = 15
+    let u8_all: RangeInclusive(u8) = 0..=255; // 覆盖全部 u8，避免半开 0..256 溢出
+
+    println(size_of(RangeInclusive(i32)));    // 8
+    println(sum_inclusive(r));                // 15
+    println(cast(i32, u8_all.start));         // 0
+    println(cast(i32, u8_all.end));           // 255
+    return 0;
+}
+```
+
+**正例 3：单侧字面量推断、运算符优先级与词法消歧（浮点共存）**
+
+```matum
+import "core";
+
+function main(): i32 {
+    let n: usize = 10;
+    let sr: Range(usize) = 2..n;          // 左端无后缀字面量 2 随右端 n 推断为 usize
+    let pr: Range(i32) = 1 + 1..2 * 4;    // 优先级低于 + - * /，解析为 (1 + 1)..(2 * 4)
+    let fv: f64 = 1.5;                    // 浮点小数点与 .. 词法互不干扰
+
+    println(cast(i32, sr.start));         // 2
+    println(cast(i32, sr.end));           // 10
+    println(pr.start);                    // 2
+    println(pr.end);                      // 8
+    println(size_of(Range(usize)));       // 16
+    println(cast(i32, fv));               // 1
+    return 0;
+}
+```
+
+**反例（全部在编译期拒绝）**
+
+```matum
+import "core";
+
+// 反例 1：端点类型不匹配
+// error: range endpoints must have matching types
+function bad_mismatch(): i32 {
+    let x: i32 = 1;
+    let y: i64 = 10;
+    let r: Range(i32) = x..y;
+    return 0;
+}
+
+// 反例 2：浮点非整数端点
+// error: range endpoints must be integer types
+function bad_float(): i32 {
+    let r: Range(i32) = 1.0..2.0;
+    return 0;
+}
+
+// 反例 3：bool 端点（显式排除 TYPE_BOOL，避免被 type_is_integer 误放行）
+// error: range endpoints must be integer types
+function bad_bool(): i32 {
+    let a: bool = (1 == 1);
+    let b: bool = (2 == 2);
+    let r: Range(i32) = a..b;
+    return 0;
+}
+
+// 反例 4：链式范围不允许
+// error: chained range expressions are not allowed
+function bad_chained(): i32 {
+    let r: Range(i32) = 0..5..10;
+    return 0;
+}
+```
+
+**未来演进示意图（非当前已实现语法，解释 Q3=B 的动机）**：
+
+```matum
+// 未来落地 impl / 关联方法后（需另开 ADR）：
+//   关联函数写法（符合 ADR-0017 `::` 限定作用域）
+//     Range::contains(r, 3)     // true
+//     Range::is_empty(r)        // false
+//   或方法写法（符合 ADR-0017 `.` 访问成员）
+//     r.contains(3)             // true
+//     r.is_empty()              // false
+//   以及配套 for 循环与切片范围下标（另开 ADR）：
+//     for i in 0..5 { ... }
+//     let sub: Slice(i32) = arr[1..4];
+```
+
+#### 实施副作用与边界加固记录
+
+- `tests/modules/test.py` 中 `modules/test_invalid_module_name`（输入 `namespace invalid..name;`）原断言 `"error: expected ;, got '.'"`。因新增合法词法 token `'..'`，C11 现在报 `"error: expected ;, got '..'"`；同时发现 L2 `compiler/src/parser.mtm` 原先只拦截 `TK_DOT()` 而在遇到 `TK_DOTDOT()` 时静默放过（`exit=0`）。本次同步补齐 L2 `namespace` 对 `TK_DOTDOT()` / `TK_DOTDOTEQ()` 的拒绝并报 `"expected ;, got '..'"`，双前端行为完全一致，测试用例断言按 `AGENTS.md` §5 逐字对齐。
+- 实施验证（提交 `b3ac5a4`）：`python tools/verify.py --bootstrap` 退出码 `0`（L2 13 模块固定点 `SHA256: 9E367DEA56B93322EE2E83D2F95BA396C5DA0D8105D4BEAC514D80EA6D64F4A7`，C11 60 套件 `1115/1115`，L2 60 套件 `872/872`）。
+
 ```
