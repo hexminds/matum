@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 279 张：Confirmed 18、Done 235、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
+> 收录 280 张：Confirmed 18、Done 236、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（235）
+### Done（236）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -268,6 +268,7 @@
 | TC-0277 | ADR-0064 M4d-2：IR_BOUNDS_CHECK + 三规则保守消除 + --ssa-stats 4 项统计 | L3 | 2026-12-30T13:05:18+08:00 | [TC-0277-m4d2-ssa-bounds-check-elim.md](TC-0277-m4d2-ssa-bounds-check-elim.md) |
 | TC-0278 | ADR-0065 S1：原生 str / rune 类型内核、零堆字面量与双前端语义护栏 | L3 | 2026-12-30T13:37:00+08:00 | [TC-0278-np10-s1-str-and-rune.md](TC-0278-np10-s1-str-and-rune.md) |
 | TC-0279 | ADR-0065 S2：单引号 rune 字面量编译期码点校验与 String::as_str() / core.memory 桥接 | L3 | 2026-12-30T14:12:00+08:00 | [TC-0279-adr0065-s2-rune-literal-and-core-bridge.md](TC-0279-adr0065-s2-rune-literal-and-core-bridge.md) |
+| TC-0280 | ADR-0066 S1：零大小单元类型 ()（ZST）与 void 返回等价性（双前端） | L3 | 2026-12-30T14:42:00+08:00 | [TC-0280-adr0066-s1-unit-type.md](TC-0280-adr0066-s1-unit-type.md) |
 
 ### Completed（2）
 

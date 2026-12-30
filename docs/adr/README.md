@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.63
+version: 0.64
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -112,6 +112,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0063 | 内存模型 M4c：五档原子内存序与切片边界检查 / `get_unchecked` | Accepted（2026-12-30 用户批准，L3；`Ordering::*` + 常量越界报错，按 M4c-1/2 实施） | 原子/屏障 / IR / x64 后端 / 双前端 / 切片与数组边界检查 |
 | ADR-0064 | 内存模型 M4d：SSA `noalias` 标记与边界检查消除优化 | Accepted（2026-12-30 用户批准，L3；`NA-A` + `BC-A` + 4 项统计，按 M4d-1/2 实施） | SSA IR / 优化遍 / 屏障保护 / 边界检查消除 |
 | ADR-0065 | 零堆不可变 `str` 切片与独立 Unicode 标量 `rune`（NP-10 / T3b） | Accepted（2026-12-30 用户批准，L3；按 S1 → S2 实施） | 类型系统 / 词法 / 双前端 / freestanding / UTF-8 |
+| ADR-0066 | 单元类型 `()` 与元组 `(A, B)`（NP-14） | Accepted（2026-12-30 用户批准，L3；Q1=A, Q2=A, Q3=B，按 S1 → S2 实施） | 类型系统 / 词法 / 双前端 / 泛型 / 解构 / match |
 
 ## 4. 编写规则
 

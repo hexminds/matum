@@ -1,0 +1,61 @@
+enum Result(T, E) {
+    Ok(T),
+    Err(E)
+}
+
+enum Option(T) {
+    Some(T),
+    None
+}
+
+function check_ok(flag: int): Result((), i32) {
+    if (flag != 0) {
+        return Result::Ok(());
+    }
+    return Result::Err(-1);
+}
+
+function chain_check(flag: int): Result(i32, i32) {
+    let r: Result((), i32) = check_ok(flag);
+    let _ = r?;
+    return Result::Ok(20);
+}
+
+function maybe_unit(flag: int): Option(()) {
+    if (flag != 0) {
+        return Option::Some(());
+    }
+    let n: Option(()) = Option::None;
+    return n;
+}
+
+function main(): int {
+    let r1: Result((), i32) = check_ok(1);
+    let v1: i32 = match (r1) {
+        Ok(_) => 10,
+        Err(e) => e
+    };
+    println(v1);
+
+    let r2: Result((), i32) = check_ok(0);
+    let v2: i32 = match (r2) {
+        Ok(_) => 99,
+        Err(e) => e
+    };
+    println(v2);
+
+    let r3: Result(i32, i32) = chain_check(1);
+    let v3: i32 = match (r3) {
+        Ok(v) => v,
+        Err(e) => e
+    };
+    println(v3);
+
+    let o1: Option(()) = maybe_unit(1);
+    let v4: i32 = match (o1) {
+        Some(_) => 30,
+        None => 99
+    };
+    println(v4);
+    return 0;
+}

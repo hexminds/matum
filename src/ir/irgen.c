@@ -1165,7 +1165,7 @@ static int match_type_is_aggregate(VarType t) {
 
 /* match 绑定与臂结果允许的类型：标量或聚合；TYPE_STRING / 数组 / void 继续拒绝。 */
 static int match_type_supported(VarType t) {
-    return match_type_is_scalar(t) || match_type_is_aggregate(t);
+    return t == TYPE_UNIT || match_type_is_scalar(t) || match_type_is_aggregate(t);
 }
 
 static const char *canonical_agg_name(const char *name);
@@ -1510,6 +1510,8 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         return TYPE_STRING;
     case AST_RUNE:
         return TYPE_RUNE;
+    case AST_UNIT:
+        return TYPE_UNIT;
     case AST_NULL:
         return type_make_pointer(TYPE_VOID);
     case AST_CAST:
@@ -2204,6 +2206,8 @@ static int enum_payload_type_match(VarType expected, const char *expected_name, 
             return 0;
         return agg_names_equal(expected, expected_name, actual_name);
     }
+    if (expected == TYPE_UNIT || actual == TYPE_UNIT)
+        return expected == actual;
     if (is_float_type(expected) || is_float_type(actual) || type_is_pointer(expected) ||
         type_is_pointer(actual) || type_is_fn(expected) || type_is_fn(actual))
         return expected == actual;
@@ -2382,6 +2386,10 @@ static void emit_enum_payload_writes_at(GenCtx *cx, IrOperand addr, const EnumDe
             add->a = addr;
             add->imm = off;
             add->type = dst.type;
+        }
+        if (pt == TYPE_UNIT) {
+            (void)lower_expr(cx, node->args[j]);
+            continue;
         }
         if (payload_type_is_block(pt, ps)) {
             /* ADR-0048：聚合负载按布局尺寸整块复制（不新增 IR/运行时 helper） */
@@ -4844,6 +4852,8 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
             cx->ssa_last = ssa_value_imm(g_ssa_prog, TYPE_RUNE, (long long)cp, node->value);
         return ir_imm((long long)cp, TYPE_RUNE);
     }
+    case AST_UNIT:
+        return ir_imm(0, TYPE_UNIT);
     case AST_FLOAT: {
         VarType ft = expr_type_cx(cx, node);
         int idx = ir_add_float(P, node->value, ft == TYPE_F64);
@@ -5134,6 +5144,8 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
         add->imm = src_ok_off;
         add->type = ok_src_ptr.type;
     }
+    if (t_ok == TYPE_UNIT)
+        return ir_imm(0, TYPE_UNIT);
     if (match_type_is_aggregate(t_ok))
         return ok_src_ptr;
     IrOperand ok_val = ir_new_temp(cx->fn, t_ok);
@@ -5458,9 +5470,16 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
 }
 
 static void lower_var_decl(GenCtx *cx, ASTNode *node) {
-    if (strcmp(node->var_name, "_") == 0 && node->var_type == TYPE_VOID) {
+    if (strcmp(node->var_name, "_") == 0 &&
+        (node->var_type == TYPE_VOID || node->var_type == TYPE_UNIT)) {
         if (node->var_init)
             (void)lower_expr(cx, node->var_init);
+        return;
+    }
+    if (node->var_type == TYPE_UNIT) {
+        if (node->var_init)
+            (void)lower_expr(cx, node->var_init);
+        gen_add_local_ex(cx, node->var_name, TYPE_UNIT, NULL, 0, 0, 0, 0, 1);
         return;
     }
     int is_string = node->var_type == TYPE_STRING || node->var_type == TYPE_STR;
@@ -6262,6 +6281,13 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
             return;
         }
         VarType ret_expr_t = expr_type_cx(cx, node->expr);
+        if ((cx->ret_type == TYPE_VOID || cx->ret_type == TYPE_UNIT) && ret_expr_t == TYPE_UNIT) {
+            (void)lower_expr(cx, node->expr);
+            emit_defer_slice(cx, 0, 0);
+            IrInstr *in = ir_emit(cx->fn, IR_RET);
+            in->type = TYPE_VOID;
+            return;
+        }
         check_str_rune_implicit_conv(node, ret_expr_t, cx->ret_type, node->expr);
         IrOperand val = lower_expr(cx, node->expr);
         val = convert_to(cx, val, ret_expr_t, cx->ret_type);
@@ -8772,7 +8798,7 @@ static void lower_function(ASTNode *decl, int from_input) {
 
     const char *ret_agg = type_aggregate_name(decl->func_ret_type);
     fn->ret_type = decl->func_ret_type;
-    fn->is_void = decl->func_ret_type == TYPE_VOID;
+    fn->is_void = (decl->func_ret_type == TYPE_VOID || decl->func_ret_type == TYPE_UNIT);
     fn->sret = (type_is_struct(decl->func_ret_type) && ret_agg && ret_agg[0]) ||
                (payload_enum_lookup(decl->func_ret_type, ret_agg) != NULL);
     fn->sret_name = fn->sret ? "__sret" : NULL;

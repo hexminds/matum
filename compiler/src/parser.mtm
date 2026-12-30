@@ -772,6 +772,16 @@ unsafe function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): 
         parse_type_into(p, np);
         return;
     }
+    if (cur_kind(p) == tokens::TK_LPAREN() &&
+        p.pos + 1 < p.tl.count &&
+        dereference(p.tl.kinds + (p.pos + 1)) == tokens::TK_RPAREN()) {
+        let lp: i32 = advance(p);
+        let _ = advance(p);
+        if (np != null) {
+            np.type_tok = lp;
+        }
+        return;
+    }
     if (cur_kind(p) == tokens::TK_IDENT() || cur_kind(p) == tokens::TK_KEYWORD()) {
         let tidx: i32 = advance(p);
         let qual_tok: i32 = -1;
@@ -1083,6 +1093,10 @@ unsafe function parse_primary(p: pointer(Parser)): i32 {
 
     if (k == tokens::TK_LPAREN()) {
         let _ = advance(p);
+        if (cur_kind(p) == tokens::TK_RPAREN()) {
+            let _ = advance(p);
+            return ast::ast_new(p.pool, ast::AST_UNIT(), ln, cl);
+        }
         let inner: i32 = parse_expr(p);
         let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
         return inner;
@@ -1388,6 +1402,11 @@ unsafe function parse_var_decl(p: pointer(Parser)): i32 {
     let np0: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
     np0.tok_idx = name;
     parse_type_into(p, np0);
+    if (np0.ptr_depth == 0 && np0.type_tok >= 0 &&
+        tokens::buf_eq_lit(p.src, dereference(p.tl.offs + np0.type_tok),
+                           dereference(p.tl.lens + np0.type_tok), "void")) {
+        diag::diag_error(ln, cl, "void cannot be used as a variable type");
+    }
     let init: i32 = -1;
     if (match_kind(p, tokens::TK_ASSIGN())) {
         init = parse_expr(p);

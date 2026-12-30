@@ -52,6 +52,7 @@ typedef enum {
     AST_MATCH,         /* match 表达式（ADR-0038 S2） */
     AST_MATCH_ARM,     /* match 臂：value=变体名/"_"，params=绑定名，expr=臂表达式 */
     AST_QUESTION,      /* expr? 后缀错误传播（ADR-0039 S3） */
+    AST_UNIT,          /* () 单元字面量（ADR-0066 S1） */
 } ASTNodeType;
 
 /* 变量类型（ADR-0057：基础类型保留固定 TypeId 0..21，复合与限定类型由 TypeTable 动态驻留） */
@@ -82,6 +83,7 @@ enum {
     TYPE_ENUM,   /* user-defined enum type */
     TYPE_STR,    /* zero-heap immutable UTF-8 slice (ADR-0065) */
     TYPE_RUNE,   /* standalone Unicode scalar value (ADR-0065) */
+    TYPE_UNIT,   /* zero-sized unit type () (ADR-0066 S1) */
 };
 
 typedef TypeId VarType;
@@ -350,6 +352,7 @@ ASTNode *ast_new_number(const char *value);
 ASTNode *ast_new_float(const char *value);
 ASTNode *ast_new_string(const char *value);
 ASTNode *ast_new_rune(const char *value);
+ASTNode *ast_new_unit(void);
 ASTNode *ast_new_ident(const char *name);
 ASTNode *ast_new_array_access(const char *name, ASTNode *index);
 ASTNode *ast_new_func_call(const char *name, ASTNode **args, int arg_count);

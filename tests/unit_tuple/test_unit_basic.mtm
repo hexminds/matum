@@ -1,0 +1,8 @@
+function main(): int {
+    let u: () = ();
+    let _ = u;
+    println(size_of(()));
+    println(align_of(()));
+    println(42);
+    return 0;
+}

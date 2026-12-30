@@ -1,0 +1,30 @@
+function unit_fallthrough(): () {
+    println(1);
+}
+
+function unit_bare_return(flag: int): () {
+    if (flag != 0) {
+        println(2);
+        return;
+    }
+    println(99);
+}
+
+function unit_explicit_return(): () {
+    println(3);
+    return ();
+}
+
+function void_return_unit(): void {
+    println(4);
+    return ();
+}
+
+function main(): int {
+    unit_fallthrough();
+    unit_bare_return(1);
+    let u: () = unit_explicit_return();
+    let _ = u;
+    void_return_unit();
+    return 0;
+}

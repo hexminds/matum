@@ -32,6 +32,7 @@ static int struct_field_type_size(VarType t) {
     }
     switch (t) {
     case TYPE_VOID:
+    case TYPE_UNIT:
         return 0;
     case TYPE_BOOL:
     case TYPE_I8:
@@ -423,6 +424,8 @@ const char *var_type_name(VarType t) {
         return "str";
     case TYPE_RUNE:
         return "rune";
+    case TYPE_UNIT:
+        return "()";
     default:
         return "unknown";
     }
@@ -902,6 +905,12 @@ ASTNode *ast_new_rune(const char *value) {
     return node;
 }
 
+ASTNode *ast_new_unit(void) {
+    ASTNode *node = ast_alloc(AST_UNIT);
+    node->var_type = TYPE_UNIT;
+    return node;
+}
+
 ASTNode *ast_new_ident(const char *name) {
     ASTNode *node = ast_alloc(AST_IDENT);
     node->value = strdup(name);
@@ -1148,6 +1157,9 @@ void enum_payload_layout(VarType t, int *out_size, int *out_align) {
             break;
         case TYPE_RUNE:
             align = 4;
+            break;
+        case TYPE_UNIT:
+            align = 1;
             break;
         default:
             align = 4;

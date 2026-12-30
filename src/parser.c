@@ -1663,6 +1663,10 @@ static ASTNode *parse_primary(Parser *p) {
 
     if (tok->type == TOK_LPAREN) {
         advance(p); /* 吞掉 ( */
+        if (current(p)->type == TOK_RPAREN) {
+            advance(p); /* 吞掉 ) */
+            return at_line(ast_new_unit(), tok->line);
+        }
         ASTNode *expr = parse_expr(p);
         expect(p, TOK_RPAREN, ")");
         return expr;
@@ -1946,6 +1950,11 @@ static VarType parse_type_spec(Parser *p) {
         advance(p);
         return TYPE_RUNE;
     }
+    if (t == TOK_LPAREN && peek_token(p)->type == TOK_RPAREN) {
+        advance(p); /* ( */
+        advance(p); /* ) */
+        return TYPE_UNIT;
+    }
     if (t == TOK_VOID) {
         advance(p);
         return TYPE_VOID;
@@ -2225,6 +2234,10 @@ static ASTNode *parse_var_decl(Parser *p) {
     }
     expect(p, TOK_COLON, ":");
     VarType type = parse_type_spec(p);
+    if (type == TYPE_VOID) {
+        diag_error(p->path, name ? name->line : 0, 0, "void cannot be used as a variable type");
+        p->had_error = 1;
+    }
 
     /* 数组声明: let IDENT : type [N] */
     if (current(p)->type == TOK_LBRACKET) {

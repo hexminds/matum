@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "单元类型与元组",
+    "description": "ADR-0066：零大小单元类型 () 与多元组 (A, B, ...)"
+  },
+  "en": {
+    "name": "Unit & Tuple Types",
+    "description": "ADR-0066: Zero-sized unit type () and tuples (A, B, ...)"
+  },
+  "order": 50
+}

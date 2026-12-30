@@ -11,6 +11,7 @@ int type_size(VarType t) {
         return 8; /* 函数指针（ADR-0026）：x64 下与指针同宽 */
     switch (t) {
     case TYPE_VOID:
+    case TYPE_UNIT:
         return 0;
     case TYPE_BOOL:
     case TYPE_I8:
