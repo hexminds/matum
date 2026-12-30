@@ -6,11 +6,13 @@
 //   - 尾随逗号（[1, 2,] 与 {"a": 1,}）
 //   - 错误诊断：错误码 + 行号/列号
 //
-// 所有权：解析树经由 new 分配，使用完毕必须调用 jsonc_free(v)。
+// 所有权：解析树经由 alloc_heap 显式分配，使用完毕必须调用 jsonc_free(v)。
 // 借用：字符串值 / 数字原文都是对输入 String 的切片（转义字符保持原样，
 //       不进行解码），因此输入文本的生命周期必须覆盖整棵树。
 
 namespace alloc::jsonc;
+
+import "alloc_heap";
 
 enum JsonError {
     OK,
@@ -46,6 +48,28 @@ class JsonValue {
     value: pointer(JsonValue);
     first: pointer(JsonValue);
     next: pointer(JsonValue);
+}
+
+function jsonc_alloc_node(): pointer(JsonValue) {
+    unsafe {
+        let raw: pointer(byte) = alloc(size_of(JsonValue));
+        if (raw == null) { return null; }
+        let i: usize = 0;
+        let sz: usize = size_of(JsonValue);
+        while (i < sz) {
+            dereference(raw + i) = 0;
+            i = i + 1;
+        }
+        return cast(pointer(JsonValue), raw);
+    }
+}
+
+function jsonc_free_node(node: pointer(JsonValue)): void {
+    unsafe {
+        if (node != null) {
+            dealloc(cast(pointer(byte), node));
+        }
+    }
 }
 
 // 递归下降解析器。self 带类型名，字段可直接访问。
@@ -272,7 +296,7 @@ class JsonParser {
             while (self.is_digit(self.peek()) == 1) { self.advance(); }
         }
 
-        let v: pointer(JsonValue) = new JsonValue();
+        let v: pointer(JsonValue) = jsonc_alloc_node();
         v.kind = JsonType::NUMBER_V;
         v.text = str_slice(self.src, start, self.pos);
         v.key = "";
@@ -300,11 +324,11 @@ class JsonParser {
 
     function parse_literal(): pointer(JsonValue) {
         let c: int = self.peek();
-        let v: pointer(JsonValue) = new JsonValue();
+        let v: pointer(JsonValue) = jsonc_alloc_node();
         v.key = "";
         if (c == 116) {                                  // 't'
             if (self.expect_word("true") == 0) {
-                delete v;
+                jsonc_free_node(v);
                 return null;
             }
             v.kind = JsonType::BOOL_V;
@@ -313,7 +337,7 @@ class JsonParser {
         }
         if (c == 102) {                                  // 'f'
             if (self.expect_word("false") == 0) {
-                delete v;
+                jsonc_free_node(v);
                 return null;
             }
             v.kind = JsonType::BOOL_V;
@@ -322,14 +346,14 @@ class JsonParser {
         }
         if (c == 110) {                                  // 'n'
             if (self.expect_word("null") == 0) {
-                delete v;
+                jsonc_free_node(v);
                 return null;
             }
             v.kind = JsonType::NIL_V;
             return v;
         }
         self.fail(JsonError::EXPECTED_VALUE);
-        delete v;
+        jsonc_free_node(v);
         return null;
     }
 
@@ -349,7 +373,7 @@ class JsonParser {
     function parse_array(): pointer(JsonValue) {
         self.advance();  // '['
         self.depth = self.depth + 1;
-        let arr: pointer(JsonValue) = new JsonValue();
+        let arr: pointer(JsonValue) = jsonc_alloc_node();
         arr.kind = JsonType::ARRAY_V;
         arr.text = "";
         arr.key = "";
@@ -398,7 +422,7 @@ class JsonParser {
     function parse_object(): pointer(JsonValue) {
         self.advance();  // '{'
         self.depth = self.depth + 1;
-        let obj: pointer(JsonValue) = new JsonValue();
+        let obj: pointer(JsonValue) = jsonc_alloc_node();
         obj.kind = JsonType::OBJECT_V;
         obj.text = "";
         obj.key = "";
@@ -443,7 +467,7 @@ class JsonParser {
                 jsonc_free(obj);
                 return null;
             }
-            let entry: pointer(JsonValue) = new JsonValue();
+            let entry: pointer(JsonValue) = jsonc_alloc_node();
             entry.kind = JsonType::ENTRY_V;
             entry.text = "";
             entry.key = key;
@@ -485,7 +509,7 @@ class JsonParser {
         if (c == 34) {
             let text: String = "";
             if (self.read_string(address(text)) == 0) { return null; }
-            let v: pointer(JsonValue) = new JsonValue();
+            let v: pointer(JsonValue) = jsonc_alloc_node();
             v.kind = JsonType::STRING_V;
             v.text = text;
             v.key = "";
@@ -505,7 +529,8 @@ class JsonParser {
 export unsafe function jsonc_parse(text: String, err_out: pointer(int),
                             line_out: pointer(int),
                             col_out: pointer(int)): pointer(JsonValue) {
-    let p: pointer(JsonParser) = new JsonParser(text);
+    let p: JsonParser;
+    p.init(text);
     let root: pointer(JsonValue) = null;
 
     if (str_len(text) == 0) {
@@ -535,7 +560,6 @@ export unsafe function jsonc_parse(text: String, err_out: pointer(int),
     let code: int = p.err;
     let line: int = p.err_line;
     let col: int = p.err_col;
-    delete p;
 
     if (err_out != null) { dereference(err_out) = code; }
     if (line_out != null) { dereference(line_out) = line; }
@@ -556,7 +580,7 @@ export function jsonc_free(v: pointer(JsonValue)): void {
     if (node.value != null) {
         jsonc_free(node.value);
     }
-    delete node;
+    jsonc_free_node(node);
 }
 
 // ---------------------------------------------------------------- 访问器

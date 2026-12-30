@@ -1,5 +1,5 @@
 // tests/memory/test_vec.mtm — Vec（usize 元素，泛型到来前的过渡容器）
-function main(): int {
+unsafe function main(): int {
     let v: Vec;
     v.init();
     print(v.is_empty());
@@ -20,12 +20,13 @@ function main(): int {
     print(v.get(4));
     print(v.set(10, 1));
 
-    // new + delete 堆上句柄
-    let hv: pointer(Vec) = new Vec();
+    // 显式 alloc/dealloc 堆上句柄（原 new/delete 已由 ADR-0062 D-A 淘汰）
+    let hv: pointer(Vec) = cast(pointer(Vec), alloc(size_of(Vec)));
+    hv.init();
     print(hv.push(7));
     print(hv.get(0));
     hv.deinit();
-    delete hv;
+    dealloc(cast(pointer(byte), hv));
 
     v.deinit();
     print(v.is_empty());

@@ -50,16 +50,18 @@ TEST_CASES = [{'ExpectOutput': '10\n13\n16\n16',
   'Name': 'class/test_class_new_inherit',
   'File': 'tests/class/test_class_new_inherit.mtm',
   'Type': 'run'},
- {'ExpectErrors': 'test_class_err_new_unknown.mtm:2: error: new on unknown class',
+ {'ExpectErrors': 'test_class_err_new_unknown.mtm:2: error: new/delete are removed; use explicit '
+                  'Allocator (alloc_raw/free_raw or Arena)',
   'Name': 'class/test_class_err_new_unknown',
   'File': 'tests/class/test_class_err_new_unknown.mtm',
   'Type': 'compile_error'},
- {'ExpectErrors': 'test_class_err_new_args.mtm:6: error: class has no init method to accept '
-                  'constructor arguments',
+ {'ExpectErrors': 'test_class_err_new_args.mtm:6: error: new/delete are removed; use explicit '
+                  'Allocator (alloc_raw/free_raw or Arena)',
   'Name': 'class/test_class_err_new_args',
   'File': 'tests/class/test_class_err_new_args.mtm',
   'Type': 'compile_error'},
- {'ExpectErrors': 'test_class_err_delete_nonptr.mtm:3: error: delete requires a pointer',
+ {'ExpectErrors': 'test_class_err_delete_nonptr.mtm:3: error: new/delete are removed; use explicit '
+                  'Allocator (alloc_raw/free_raw or Arena)',
   'Name': 'class/test_class_err_delete_nonptr',
   'File': 'tests/class/test_class_err_delete_nonptr.mtm',
   'Type': 'compile_error'},

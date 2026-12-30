@@ -45,7 +45,7 @@ unsafe function main(): int {
     print(b.byte_at(0));
 
     c.deinit();
-    delete c;
+    dealloc(cast(pointer(byte), c));
     b.deinit();
     dealloc(raw);
     print(b.is_empty());

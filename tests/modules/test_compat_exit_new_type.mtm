@@ -1,9 +1,9 @@
-// TC-0028: 旧别名限定类型写法 new a.Point 升为 error
+// TC-0028: 旧别名限定类型写法 a.Point 升为 error
 namespace app;
 
 import "ns_type_a.mtm" as a;
 
 function main(): int {
-    let p: pointer(a.Point) = new a.Point(3, 4);
+    let p: pointer(a.Point) = null;
     return p.sum();
 }

@@ -1,3 +1,7 @@
+// 显式分配 + 零初始化/init 构造（原 new/delete 已由 ADR-0062 D-A 淘汰）
+import "memory";
+import "alloc_heap";
+
 class Box {
     w: int;
     h: int;
@@ -20,35 +24,42 @@ class Acc {
     }
 }
 
-function main(): int {
-    let a: pointer(Box) = new Box();
+unsafe function alloc_zero(sz: usize): pointer(byte) {
+    let p: pointer(byte) = alloc(sz);
+    memory_set(p, 0, sz);
+    return p;
+}
+
+unsafe function main(): int {
+    let a: pointer(Box) = cast(pointer(Box), alloc_zero(size_of(Box)));
     print(a.w);
     print(a.h);
     a.w = 5;
     a.h = 6;
     print(a.w * a.h);
 
-    let b: pointer(Box) = new Box;
+    let b: pointer(Box) = cast(pointer(Box), alloc_zero(size_of(Box)));
     print(b.w);
 
-    let n: pointer(Node) = new Node();
+    let n: pointer(Node) = cast(pointer(Node), alloc_zero(size_of(Node)));
     n.value = 42;
-    n.next = new Node();
+    n.next = cast(pointer(Node), alloc_zero(size_of(Node)));
     n.next.value = 7;
     print(n.value);
     print(n.next.value);
 
-    // 写了 () 才调用 init
-    let acc: pointer(Acc) = new Acc;
+    // 显式调用 init 才会覆盖零初始化
+    let acc: pointer(Acc) = cast(pointer(Acc), alloc_zero(size_of(Acc)));
     print(acc.sum());
-    let acc2: pointer(Acc) = new Acc(4);
+    let acc2: pointer(Acc) = cast(pointer(Acc), alloc_zero(size_of(Acc)));
+    acc2.init(4);
     print(acc2.sum());
 
-    delete n.next;
-    delete n;
-    delete a;
-    delete b;
-    delete acc;
-    delete acc2;
+    dealloc(cast(pointer(byte), n.next));
+    dealloc(cast(pointer(byte), n));
+    dealloc(cast(pointer(byte), a));
+    dealloc(cast(pointer(byte), b));
+    dealloc(cast(pointer(byte), acc));
+    dealloc(cast(pointer(byte), acc2));
     return 0;
 }

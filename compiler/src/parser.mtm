@@ -1052,6 +1052,7 @@ unsafe function parse_primary(p: pointer(Parser)): i32 {
     }
 
     if (k == tokens::TK_KEYWORD() && cur_eq(p, "new")) {
+        diag::diag_error(ln, 0, "new/delete are removed; use explicit Allocator (alloc_raw/free_raw or Arena)");
         let _ = advance(p);
         let cls_tok: i32 = expect_kind(p, tokens::TK_IDENT(), "expected class name after 'new'");
         let nqual_tok: i32 = -1;
@@ -1535,6 +1536,7 @@ unsafe function parse_stmt(p: pointer(Parser)): i32 {
         return ast::ast_new(p.pool, ast::AST_CONTINUE(), ln, cl);
     }
     if (k == tokens::TK_KEYWORD() && cur_eq(p, "delete")) {
+        diag::diag_error(ln, 0, "new/delete are removed; use explicit Allocator (alloc_raw/free_raw or Arena)");
         let _ = advance(p);
         let expr: i32 = parse_expr(p);
         let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");

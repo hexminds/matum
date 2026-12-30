@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 211 份：当前 211 份，归档 0 份。
+> 收录 212 份：当前 212 份，归档 0 份。
 
-### 2026-12（191 份）
+### 2026-12（192 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-30 | `SESSION-20261230-32` | TC-0272（ADR-0062 M4b-3）：D-A 淘汰 new/delete（双前端报错）并迁移标准库与存量测试 | [SESSION-20261230-32.md](SESSION-20261230-32.md) |
 | 2026-12-30 | `SESSION-20261230-31` | TC-0271：修复全部 Open 缺陷 BUG-122 与 BUG-123（双前端清零） | [SESSION-20261230-31.md](SESSION-20261230-31.md) |
 | 2026-12-30 | `SESSION-20261230-30` | TC-0270（ADR-0062 M4b-2）：NonBlockingAllocator、Arena-1/2 标准库落地与跨模块修复 | [SESSION-20261230-30.md](SESSION-20261230-30.md) |
 | 2026-12-30 | `SESSION-20261230-29` | ADR-0062（N-B + D-A）批准、设计取舍记录与 TC-0269（M4b-1）双前端落地 | [SESSION-20261230-29.md](SESSION-20261230-29.md) |

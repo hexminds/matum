@@ -1,4 +1,5 @@
-// new / delete：堆分配、init 构造、指针字段/方法自动解引用
+// 显式分配 + init 构造、指针字段/方法自动解引用（原 new/delete 已由 ADR-0062 D-A 淘汰）
+import "alloc_heap";
 
 class Point {
     x: int;
@@ -19,12 +20,13 @@ class Point {
     }
 }
 
-function main(): int {
-    let p: pointer(Point) = new Point(3, 4);
+unsafe function main(): int {
+    let p: pointer(Point) = cast(pointer(Point), alloc(size_of(Point)));
+    p.init(3, 4);
     print(p.sum());
     p.move(1, 2);
     print(p.x);
     print(p.y);
-    delete p;
+    dealloc(cast(pointer(byte), p));
     return 0;
 }

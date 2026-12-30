@@ -237,8 +237,8 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     )
 
     # 7. Heap-hook contract (ADR-0027 / TC-0098): user-provided malloc/realloc/
-    # free must emit unmangled PUBLIC symbols (not matum_fn_*), new/delete wire
-    # to call malloc/free, and no Win32 heap glue leaks into freestanding output.
+    # free must emit unmangled PUBLIC symbols (not matum_fn_*), direct calls wire
+    # to call malloc/realloc/free, and no Win32 heap glue leaks into freestanding output.
     hh_src = os.path.join(tmp, "heap_hook.mtm")
     hh_asm = os.path.join(tmp, "heap_hook.asm")
     with open(hh_src, "w", encoding="utf-8", newline="\n") as f:
@@ -256,10 +256,10 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
             "function free(p: pointer(byte)): void {\n"
             "    return;\n"
             "}\n"
-            "function kernel_main(): int {\n"
-            "    let b: pointer(Box) = new Box(7);\n"
-            "    let q: pointer(byte) = realloc(cast(pointer(byte), b), 16);\n"
-            "    delete b;\n"
+            "unsafe function kernel_main(): int {\n"
+            "    let b: pointer(byte) = malloc(size_of(Box));\n"
+            "    let q: pointer(byte) = realloc(b, 16);\n"
+            "    free(q);\n"
             "    return 0;\n"
             "}\n"
         )
@@ -294,10 +294,8 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         out,
     )
 
-    # 8-9. Heap-hook contract: using new/delete without the matching allocator
-    # in freestanding must fail with a readable compile_error (not an undefined
-    # symbol at link time).
-    diag = "freestanding target requires custom allocator (malloc/free) or avoid heap allocation"
+    # 8-9. ADR-0062 D-A: new/delete are removed on all targets (including freestanding).
+    diag = "new/delete are removed; use explicit Allocator (alloc_raw/free_raw or Arena)"
     for cname, body in [
         ("heap_hook_missing_malloc",
          "class Box {\n"

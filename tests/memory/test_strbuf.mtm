@@ -70,7 +70,7 @@ unsafe function main(): int {
     print(c != null);
     print(c.length);
     c.deinit();
-    delete c;
+    dealloc(cast(pointer(byte), c));
 
     sb.deinit();
     dealloc(raw);

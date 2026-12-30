@@ -2,10 +2,13 @@ namespace app;
 
 import "ns_type_a.mtm" as a;
 import "ns_type_b.mtm" as b;
+import "alloc_heap";
 
-function main(): int {
-    let pa: pointer(a::Point) = new a::Point(3, 4);
-    let pb: pointer(b::Point) = new b::Point(10, 20);
+unsafe function main(): int {
+    let pa: pointer(a::Point) = cast(pointer(a::Point), alloc(size_of(a::Point)));
+    let pb: pointer(b::Point) = cast(pointer(b::Point), alloc(size_of(b::Point)));
+    pa.init(3, 4);
+    pb.init(10, 20);
 
     let color_a: int = a::Color::RED;
     let color_b: int = b::Color::BLUE;
@@ -17,7 +20,7 @@ function main(): int {
     print(color_a);
     print(color_b);
 
-    delete pa;
-    delete pb;
+    dealloc(cast(pointer(byte), pa));
+    dealloc(cast(pointer(byte), pb));
     return 0;
 }

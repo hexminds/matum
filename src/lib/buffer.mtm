@@ -5,7 +5,7 @@
 //
 // Ownership rules (memory.md §7.1/§7.2):
 //  - every container provides init/deinit; the CALLER must invoke deinit
-//    explicitly (the language has no destructors; delete only frees);
+//    explicitly (the language has no destructors; dealloc only frees);
 //  - containers must not be copied by value (bitwise copy would share the
 //    heap block and double-free on deinit); use clone() instead;
 //  - methods are failure-atomic: on allocation failure the object is
@@ -108,15 +108,16 @@ class ByteBuffer {
         return dereference(self.data + i);
     }
 
-    // Deep copy on the heap; caller owns the result (deinit + delete).
+    // Deep copy on the heap; caller owns the result (deinit + dealloc).
     // Returns null on allocation failure.
-    function clone(): pointer(ByteBuffer) {
-        let copy: pointer(ByteBuffer) = new ByteBuffer();
+    unsafe function clone(): pointer(ByteBuffer) {
+        let copy: pointer(ByteBuffer) = cast(pointer(ByteBuffer), alloc(size_of(ByteBuffer)));
+        if (copy == null) { return null; }
         copy.init();
         if (self.length > 0) {
             if (copy.append_bytes(self.data, self.length) == 0) {
                 copy.deinit();
-                delete copy;
+                dealloc(cast(pointer(byte), copy));
                 return null;
             }
         }
@@ -210,14 +211,15 @@ class StrBuf {
         return dereference(self.data + i);
     }
 
-    // Deep copy on the heap; caller owns the result (deinit + delete).
-    function clone(): pointer(StrBuf) {
-        let copy: pointer(StrBuf) = new StrBuf();
+    // Deep copy on the heap; caller owns the result (deinit + dealloc).
+    unsafe function clone(): pointer(StrBuf) {
+        let copy: pointer(StrBuf) = cast(pointer(StrBuf), alloc(size_of(StrBuf)));
+        if (copy == null) { return null; }
         copy.init();
         if (self.length > 0) {
             if (copy.append_text(self.data, self.length) == 0) {
                 copy.deinit();
-                delete copy;
+                dealloc(cast(pointer(byte), copy));
                 return null;
             }
         }

@@ -105,12 +105,14 @@ unsafe function main(): i32 {
     println(s1);
 
     // 7) 类构造实参
-    let c: pointer(Counter) = new Counter(probe_v(address(s2)));
+    let c: Counter;
+    c.init(probe_v(address(s2)));
     println(c.v);
     println(s2);
 
     // 8) 方法调用：接收者与实参
-    let c2: pointer(Counter) = new Counter(5);
+    let c2: Counter;
+    c2.init(5);
     let r3: i32 = c2.bump(probe_v(address(s3)));
     println(r3);
     println(s3);

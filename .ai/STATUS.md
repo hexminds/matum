@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 271 (Confirmed 18, Done 227, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
-- **Sessions**: 211 (latest: [SESSION-20261230-31](sessions/SESSION-20261230-31.md))
+- **Task cards**: 272 (Confirmed 18, Done 228, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 21)
+- **Sessions**: 212 (latest: [SESSION-20261230-32](sessions/SESSION-20261230-32.md))
 - **ADRs**: 62
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0272](task-cards/TC-0272-adr0062-m4b3-remove-new-delete.md) | Done | L3 | 2026-12-30T09:56:00+08:00 | ADR-0062 M4b-3：D-A 淘汰 new/delete（双前端报错）并迁移标准库与存量测试 |
 | [TC-0271](task-cards/TC-0271-fix-bug122-bug123.md) | Done | L2 | 2026-12-30T09:38:00+08:00 | 修复 BUG-122（L2 跨单元重载函数签名与 __ov 修饰）与 BUG-123（泛型约束 ns::Trait） |
 | [TC-0270](task-cards/TC-0270-m4b2-nonblocking-and-arenas.md) | Done | L3 | 2026-12-30T09:15:00+08:00 | ADR-0062 M4b-2：NonBlockingAllocator、Arena-1（LinearArena）与 Arena-2（IndexArena）（标准库） |
 | [TC-0269](task-cards/TC-0269-m4b1-trait-inherit-and-impl.md) | Done | L3 | 2026-12-30T08:54:00+08:00 | ADR-0062 M4b-1：trait 继承（: Super）与显式标记实现（impl Trait for Type;）（双前端） |
 | [TC-0268](task-cards/TC-0268-adr0061-m4a-maybe-uninit.md) | Done | L3 | 2026-12-30T08:15:00+08:00 | ADR-0061 M4a：MaybeUninit(T) 与确定性初始化规则收紧（策略 A，双前端） |
-| [TC-0267](task-cards/TC-0267-adr0060-m3c-borrowed-views.md) | Done | L3 | 2026-12-30T07:50:00+08:00 | ADR-0060 M3c：Slice/Str 内置非逃逸借用视图（B1/R1）与 RawSlice/RawStr 迁移（双前端） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-30 | [SESSION-20261230-32](sessions/SESSION-20261230-32.md) | TC-0272（ADR-0062 M4b-3）：D-A 淘汰 new/delete（双前端报错）并迁移标准库与存量测试 |
 | 2026-12-30 | [SESSION-20261230-31](sessions/SESSION-20261230-31.md) | TC-0271：修复全部 Open 缺陷 BUG-122 与 BUG-123（双前端清零） |
 | 2026-12-30 | [SESSION-20261230-30](sessions/SESSION-20261230-30.md) | TC-0270（ADR-0062 M4b-2）：NonBlockingAllocator、Arena-1/2 标准库落地与跨模块修复 |
 | 2026-12-30 | [SESSION-20261230-29](sessions/SESSION-20261230-29.md) | ADR-0062（N-B + D-A）批准、设计取舍记录与 TC-0269（M4b-1）双前端落地 |
 | 2026-12-30 | [SESSION-20261230-28](sessions/SESSION-20261230-28.md) | TC-0268（ADR-0061 M4a）：MaybeUninit(T) 与确定性初始化规则收紧（策略 A，双前端） |
-| 2026-12-30 | [SESSION-20261230-27](sessions/SESSION-20261230-27.md) | TC-0267（ADR-0060 M3c）：Slice/Str 内置非逃逸借用视图（B1/R1）与 RawSlice/RawStr（双前端） |

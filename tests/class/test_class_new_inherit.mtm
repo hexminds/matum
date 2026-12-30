@@ -1,4 +1,6 @@
-// new 与继承：派生类未定义 init 时沿继承链使用基类 init
+// 显式分配与继承：派生类未定义 init 时沿继承链使用基类 init（原 new/delete 已由 ADR-0062 D-A 淘汰）
+import "alloc_heap";
+
 class Base {
     v: int;
 
@@ -19,12 +21,13 @@ class Derived : Base {
     }
 }
 
-function main(): int {
-    let d: pointer(Derived) = new Derived(21);
+unsafe function main(): int {
+    let d: pointer(Derived) = cast(pointer(Derived), alloc(size_of(Derived)));
+    d.init(21);
     print(d.get());
     print(d.twice());
     d.extra = 5;
     print(d.extra);
-    delete d;
+    dealloc(cast(pointer(byte), d));
     return 0;
 }

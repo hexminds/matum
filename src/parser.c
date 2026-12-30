@@ -1407,6 +1407,9 @@ static ASTNode *parse_primary(Parser *p) {
     }
 
     if (tok->type == TOK_NEW) {
+        diag_error(p->path, tok->line, 0,
+                   "new/delete are removed; use explicit Allocator (alloc_raw/free_raw or Arena)");
+        p->had_error = 1;
         advance(p); /* 吞掉 new */
         Token *cls = expect(p, TOK_IDENT, "type name after new");
         char *cls_name = strdup(cls->literal);
@@ -2639,6 +2642,9 @@ static ASTNode *parse_stmt(Parser *p) {
         return parse_deref_assign(p);
 
     case TOK_DELETE:
+        diag_error(p->path, current(p)->line, 0,
+                   "new/delete are removed; use explicit Allocator (alloc_raw/free_raw or Arena)");
+        p->had_error = 1;
         return parse_delete(p);
 
     case TOK_IF:

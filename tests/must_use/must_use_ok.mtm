@@ -29,7 +29,7 @@ function main(): void {
     let s : Status = make_status(7);
     println(s.code);
 
-    let b : Box = new Box();
+    let b : Box;
     b.val = 5;
     let m : i32 = b.get_scaled(2);
     println(m);
