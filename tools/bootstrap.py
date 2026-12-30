@@ -28,6 +28,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 
 TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
@@ -105,16 +106,25 @@ def _run_l2_windows(
     run_env["MATUM_TOOLCHAIN"] = toolchain
 
     print(f"\n[L2 stage1] {matumc.name} --manifest compiler/matum.toml -> l2_stage1.exe (toolchain={toolchain})", flush=True)
+    t0 = time.perf_counter()
     if _run([str(matumc), "--manifest", str(manifest), "-o", str(s1)], run_env) != 0 or not s1.is_file():
         _fail("L2 stage1 build failed")
+    t_s1 = time.perf_counter() - t0
+    print(f"  [TIME] L2 stage1: {t_s1:.2f}s", flush=True)
 
     print("[L2 stage2] l2_stage1.exe --manifest compiler/matum.toml -> l2_stage2.exe", flush=True)
+    t0 = time.perf_counter()
     if _run([str(s1), "--manifest", str(manifest), "-o", str(s2)], run_env) != 0 or not s2.is_file():
         _fail("L2 stage2 build failed")
+    t_s2 = time.perf_counter() - t0
+    print(f"  [TIME] L2 stage2: {t_s2:.2f}s", flush=True)
 
     print("[L2 stage3] l2_stage2.exe --manifest compiler/matum.toml -> l2_stage3.exe", flush=True)
+    t0 = time.perf_counter()
     if _run([str(s2), "--manifest", str(manifest), "-o", str(s3)], run_env) != 0 or not s3.is_file():
         _fail("L2 stage3 build failed")
+    t_s3 = time.perf_counter() - t0
+    print(f"  [TIME] L2 stage3: {t_s3:.2f}s", flush=True)
 
     # TC-0169 / BUG-067: 内部 .asm/.obj 进入进程私有工作目录并在退出时清理，
     # 不再于 bootstrap/ 残留 l2_stage*.exe_<i>.asm；改用确定性最终二进制的
@@ -130,9 +140,10 @@ def _run_l2_windows(
     print(f" native L2 bootstrap OK ({mod_count} modules, binary fixed point)")
     print("============================================================")
     print("  l2_stage2.exe == l2_stage3.exe")
-    print(f"  stage1: {s1}")
-    print(f"  stage2: {s2}")
-    print(f"  stage3: {s3}\n")
+    print(f"  stage1: {s1} ({t_s1:.2f}s)")
+    print(f"  stage2: {s2} ({t_s2:.2f}s)")
+    print(f"  stage3: {s3} ({t_s3:.2f}s)")
+    print(f"  bootstrap total: {t_s1 + t_s2 + t_s3:.2f}s\n")
 
 
 def _run_l1_windows(

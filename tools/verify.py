@@ -20,6 +20,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
@@ -288,13 +289,18 @@ def main(argv: list[str] | None = None) -> int:
                     print("VERIFY OK")
                     return 0
 
+    timings: list[tuple[str, float]] = []
+
     _step("构建 matumc")
-    build_cmd = [sys.executable, str(TOOLS_DIR / "build.py")]
-    if args.bootstrap:
-        build_cmd.extend(["-c", "release"])
+    build_cfg = "release" if args.bootstrap else "debug"
+    build_cmd = [sys.executable, str(TOOLS_DIR / "build.py"), "-c", build_cfg]
+    t0 = time.perf_counter()
     if _run(build_cmd, env) != 0:
         print("\nVERIFY FAILED：build（可运行 `python tools/doctor.py` 诊断环境）", file=sys.stderr)
         return 1
+    timings.append((f"build matumc ({build_cfg})", time.perf_counter() - t0))
+
+    built_compiler = REPO_ROOT / "build" / build_cfg / ("matumc.exe" if sys.platform == "win32" else "matumc")
 
     if not args.no_tests:
         if args.category:
@@ -302,9 +308,11 @@ def main(argv: list[str] | None = None) -> int:
         elif args.fast:
             label = "快速测试（--fast）"
         else:
-            label = "全量并发测试"
+            label = f"全量并发测试（{build_cfg}）"
         _step(label)
         test_cmd = [sys.executable, str(TOOLS_DIR / "test.py")]
+        if built_compiler.is_file():
+            test_cmd.extend(["--compiler", str(built_compiler)])
         if args.category:
             test_cmd.extend(["-c", args.category])
         elif args.fast:
@@ -313,9 +321,11 @@ def main(argv: list[str] | None = None) -> int:
             test_cmd.append("--report")
         if args.jobs > 0:
             test_cmd.extend(["-j", str(args.jobs)])
+        t0 = time.perf_counter()
         if _run(test_cmd, env) != 0:
             print("\nVERIFY FAILED：test（如遇环境问题请先运行 `python tools/doctor.py`）", file=sys.stderr)
             return 1
+        timings.append((f"C11 test ({build_cfg})", time.perf_counter() - t0))
 
     if args.bootstrap:
         _step("L2 自举固定点（tools/bootstrap.py --mode l2）")
@@ -328,9 +338,11 @@ def main(argv: list[str] | None = None) -> int:
             "tatum",
             "--no-build",
         ]
+        t0 = time.perf_counter()
         if _run(boot_cmd, env) != 0:
             print("\nVERIFY FAILED：bootstrap（L2 固定点未通过）", file=sys.stderr)
             return 1
+        timings.append(("L2 bootstrap (s1+s2+s3)", time.perf_counter() - t0))
 
         l2_exe = REPO_ROOT / "bootstrap" / ("l2_stage3.exe" if sys.platform == "win32" else "l2_s3/l2_stage3")
         _step("L2 编译器全量复验（0 Failed 门禁）")
@@ -338,9 +350,18 @@ def main(argv: list[str] | None = None) -> int:
         # 复验沿用 tools/test.py 默认并发（用户可通过 -j 显式指定）。
         l2_jobs = args.jobs
         l2_test_cmd = [sys.executable, str(TOOLS_DIR / "test.py"), "--compiler", str(l2_exe), "-j", str(l2_jobs)]
+        t0 = time.perf_counter()
         if _run(l2_test_cmd, env) != 0:
             print("\nVERIFY FAILED：L2 编译器全量复验失败", file=sys.stderr)
             return 1
+        timings.append(("L2 test", time.perf_counter() - t0))
+
+    if timings:
+        _step("耗时汇总")
+        total = sum(dt for _, dt in timings)
+        for name, dt in timings:
+            print(f"  {name:<26} {dt:6.2f}s")
+        print(f"  {'TOTAL':<26} {total:6.2f}s")
 
     if use_stamp and fp:
         _save_stamp(requested_tier, fp, head)

@@ -1,7 +1,7 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.29
+version: 0.30
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-30
@@ -57,6 +57,20 @@ Windows 端 `tools/build.py`、`tools/doctor.py`、`tools/test.py`、`tools/boot
 Atalanta 用户对象可用 `matumc --target=x64-freestanding --user-program -c user.asm -o user.obj user.mtm`。
 静态镜像请求使用 `--format=kex --static --pie=no --no-relocations --entry=_start`。
 需要支持静态 KEX 的 Tatum 链接器。Matum 使用 `--target=kex --image-base=0x8000000000 -e _start`，基址符合 Atalanta 加载范围。
+
+### 2.1 构建与测试配置绑定策略（Debug vs Release）
+
+核心原则：**构建与测试显式绑定（Build–Test Pairing），杜绝隐式猜测。**
+
+| 入口 / 场景 | 构建配置 | 测试使用的编译器 | 说明与目的 |
+| --- | --- | --- | --- |
+| `python tools/verify.py --bootstrap`（T4） | `release`（MSVC `/O2`） | 显式 `--compiler build/release/matumc[.exe]`，并用同一份构建 L2 `stage1` | **性能基线与双前端对比唯一口径**；即使本地存在 `build/debug/matumc[.exe]` 也不会混用 |
+| `python tools/verify.py`（T3）/ `--fast`（T2）/ `--category`（T1） | `debug` | 显式 `--compiler build/debug/matumc[.exe]` | 日常开发增量构建最快、保留断言与完整调试符号，杜绝误测到旧的 `build/release/matumc[.exe]` |
+| 独立运行 `python tools/test.py` | 不触发构建 | 默认自动探测（`--compiler` > `MATUM_COMPILER` > `.matum.local.json` > `build/` 产物） | 调试 C11 时用；做跨前端耗时对比时须显式传 `--compiler build/release/matumc[.exe]` |
+| `python tools/bootstrap.py --mode l2` | 默认 `release`（`--debug` 切换） | L2 产物 `l2_stage1/2/3` 无 Debug/Release 区分 | 打印每轮 `[TIME] L2 stage1/2/3` 与 `bootstrap total` |
+
+- **耗时基线采集**：`tools/verify.py` 末尾统一打印 `=== 耗时汇总 ===`（含 `build matumc`、`C11 test`、`L2 bootstrap (s1+s2+s3)`、`L2 test`、`TOTAL`）。
+- **原始报告不入库**：`tests/test_reports/{results.json,report.html}` 维持 gitignore；里程碑级的汇总数字记录于非受控看板 `.ai/perf-baseline.md`。
 
 ## 3. 首次配置
 
