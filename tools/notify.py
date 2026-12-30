@@ -132,12 +132,12 @@ def main() -> int:
             pass
 
     if ok:
-        print(f"notify: {args.type} 已播放（{detail}）")
+        print(f"notify: {args.type} played ({detail})")
         return 0
 
     sys.stdout.write("\a")
     sys.stdout.flush()
-    print(f"notify: {args.type} 播放失败（{detail}），已降级为终端 BEL")
+    print(f"notify: {args.type} failed ({detail}), fell back to terminal BEL")
     return 1 if args.strict else 0
 
 

@@ -230,7 +230,7 @@ def check() -> int:
     for e in errors:
         print(f"ERROR {e}")
     print()
-    print(f"doc_version: {len(errors)} error（比对 {checked} 份已纳入版本锁的文档）")
+    print(f"doc_version: {len(errors)} error ({checked} locked docs checked)")
     return 1 if errors else 0
 
 

@@ -92,13 +92,13 @@ def check(files: list[str], tool: str) -> int:
         if res.returncode != 0:
             bad.append(rel)
     if not bad:
-        print(f"OK clang-format（{len(files)} 个文件）")
+        print(f"OK clang-format ({len(files)} files)")
         return 0
-    print(f"FAIL clang-format：{len(bad)} 个文件不符合 .clang-format", file=sys.stderr)
+    print(f"FAIL clang-format: {len(bad)} file(s) violate .clang-format", file=sys.stderr)
     for rel in bad:
         print(f"  {rel}", file=sys.stderr)
     print("", file=sys.stderr)
-    print("修复：python tools/format.py " + " ".join(bad), file=sys.stderr)
+    print("Fix: python tools/format.py " + " ".join(bad), file=sys.stderr)
     return 1
 
 
@@ -114,13 +114,13 @@ def format_in_place(files: list[str], tool: str) -> int:
             text=True,
         )
         if res.returncode != 0:
-            print(f"FAIL clang-format：{rel}", file=sys.stderr)
+            print(f"FAIL clang-format: {rel}", file=sys.stderr)
             if res.stderr:
                 print(res.stderr.rstrip(), file=sys.stderr)
             return 1
         if path.read_bytes() != before:
             changed.append(rel)
-    print(f"clang-format：扫描 {len(files)} 个文件，重排 {len(changed)} 个")
+    print(f"clang-format: scanned {len(files)} file(s), reformatted {len(changed)}")
     for rel in changed:
         print(f"  {rel}")
     return 0
@@ -151,9 +151,9 @@ def run_tidy(files: list[str], tool: str) -> int:
             if res.stdout:
                 print(res.stdout.rstrip(), file=sys.stderr)
     if bad:
-        print(f"clang-tidy：{bad} 个文件有告警", file=sys.stderr)
+        print(f"clang-tidy: {bad} file(s) with warnings", file=sys.stderr)
         return 1
-    print(f"OK clang-tidy（{len(files)} 个文件）")
+    print(f"OK clang-tidy ({len(files)} files)")
     return 0
 
 
@@ -173,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         files = tracked_files()
 
     if not files:
-        print("OK clang-format（无待检查的 C/H 文件）")
+        print("OK clang-format (no C/H files to check)")
         return 0
 
     tool = find_clang_tidy() if args.tidy else find_clang_format()

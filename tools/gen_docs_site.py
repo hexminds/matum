@@ -364,7 +364,7 @@ def main() -> int:
 
     if args.check:
         if not OUT_DIR.exists():
-            print(f"ERROR {OUT_DIR} 不存在，请先运行 python tools/gen_docs_site.py")
+            print(f"ERROR {OUT_DIR} does not exist; run python tools/gen_docs_site.py first")
             return 1
         # 纯内存比对：没有临时目录，也就没有「清理被环境拦下」这条假红路径
         # （RISK-13/14：宿主的删除配额用尽时会直接掐掉进程）。
@@ -372,9 +372,9 @@ def main() -> int:
         for out_rel, text in sorted(render_pages().items()):
             target = OUT_DIR / out_rel
             if not target.exists():
-                diff.append(f"缺少 {out_rel}")
+                diff.append(f"missing {out_rel}")
             elif target.read_text(encoding="utf-8") != text:
-                diff.append(f"已过期 {out_rel}")
+                diff.append(f"stale {out_rel}")
         for d in diff:
             print(f"ERROR {d}")
         print()
@@ -384,7 +384,7 @@ def main() -> int:
     if OUT_DIR.exists():
         shutil.rmtree(OUT_DIR)
     count, _ = generate(OUT_DIR)
-    print(f"已生成 {count + 1} 个页面 → {OUT_DIR.relative_to(REPO_ROOT).as_posix()}/index.html")
+    print(f"generated {count + 1} pages -> {OUT_DIR.relative_to(REPO_ROOT).as_posix()}/index.html")
     return 0
 
 

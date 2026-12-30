@@ -603,7 +603,7 @@ def selftest() -> int:
         for f in failures:
             print("  - " + f)
         return 1
-    print("SELFTEST OK：9/9 条规则均能捕获注入的错误，行内代码链接不误报，且最小合法仓库 0 error")
+    print("SELFTEST OK: 9/9 rules caught injected errors, inline code links clean, minimal repo 0 error")
     return 0
 
 

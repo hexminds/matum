@@ -233,9 +233,9 @@ def write_or_check(path: Path, content: str, check: bool) -> bool:
     if check:
         old_lines = old.splitlines()
         new_lines = content.splitlines()
-        print(f"FAIL {path.relative_to(ROOT).as_posix()} 与目录现状不一致", file=sys.stderr)
-        print(f"  现有 {len(old_lines)} 行，应为 {len(new_lines)} 行", file=sys.stderr)
-        print("  修复：python tools/gen_ai_index.py", file=sys.stderr)
+        print(f"FAIL {path.relative_to(ROOT).as_posix()} is out of date", file=sys.stderr)
+        print(f"  has {len(old_lines)} lines, expected {len(new_lines)} lines", file=sys.stderr)
+        print("  Fix: python tools/gen_ai_index.py", file=sys.stderr)
         return False
     path.write_text(content, encoding="utf-8", newline="\n")
     print(f"UPDATED {path.relative_to(ROOT).as_posix()}")
