@@ -818,8 +818,8 @@ static void check_extern_let_decls(ASTNode *program) {
     }
 }
 
-/* ADR-0051：按函数符号判定处理器的唯一性与签名（每个符号恰好检查一次）。
- * 第二个处理器报 duplicate 并挂在它的声明处；签名固定为 1 个 String 参数且返回 void。 */
+/* ADR-0051 / ADR-0067 (Q1=B)：按函数符号判定处理器的唯一性与签名（每个符号恰好检查一次）。
+ * 第二个处理器报 duplicate 并挂在它的声明处；签名固定为 1 个 String 参数且返回 never。 */
 static void resolve_panic_handler(void) {
     g_panic_handler_decl = NULL;
     for (int i = 0; i < g_function_count; i++) {
@@ -834,10 +834,10 @@ static void resolve_panic_handler(void) {
         if (!decl->is_unsafe)
             irgen_error_at(decl, "'#[panic_handler]' function must be declared 'unsafe function'");
         if (!(decl->param_count == 1 && decl->param_types && decl->param_types[0] == TYPE_STRING &&
-              decl->func_ret_type == TYPE_VOID))
+              decl->func_ret_type == TYPE_NEVER))
             irgen_error_at(decl,
                            "'#[panic_handler]' function must take exactly one String parameter "
-                           "and return void");
+                           "and return never");
     }
 }
 
@@ -1164,9 +1164,10 @@ static int match_type_is_aggregate(VarType t) {
     return type_is_struct(t) || type_is_enum(t);
 }
 
-/* match 绑定与臂结果允许的类型：标量或聚合；TYPE_STRING / 数组 / void 继续拒绝。 */
+/* match 绑定与臂结果允许的类型：标量、聚合、() 或 never；TYPE_STRING / 数组 / void 继续拒绝。 */
 static int match_type_supported(VarType t) {
-    return t == TYPE_UNIT || match_type_is_scalar(t) || match_type_is_aggregate(t);
+    return t == TYPE_UNIT || t == TYPE_NEVER || match_type_is_scalar(t) ||
+           match_type_is_aggregate(t);
 }
 
 static const char *canonical_agg_name(const char *name);
@@ -1232,6 +1233,14 @@ static int agg_names_equal(VarType kind, const char *a, const char *b) {
 static VarType match_unify_pair(VarType a, VarType b, int *ok) {
     a = type_strip_const(a);
     b = type_strip_const(b);
+    if (a == TYPE_NEVER) {
+        *ok = 1;
+        return b;
+    }
+    if (b == TYPE_NEVER) {
+        *ok = 1;
+        return a;
+    }
     if (a == b) {
         *ok = 1;
         return a;
@@ -1744,8 +1753,10 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
             return TYPE_VOID;
         }
         if (strcmp(node->call_name, "atomic_store") == 0 ||
-            strcmp(node->call_name, "memory_barrier") == 0 || strcmp(node->call_name, "panic") == 0)
+            strcmp(node->call_name, "memory_barrier") == 0)
             return TYPE_VOID;
+        if (strcmp(node->call_name, "panic") == 0)
+            return TYPE_NEVER;
         ASTNode *decl = resolve_function_call(cx, node);
         return decl ? decl->func_ret_type : TYPE_INT;
     }
@@ -4112,7 +4123,7 @@ static IrOperand lower_panic(GenCtx *cx, ASTNode *node) {
     in->type = TYPE_VOID;
     if (cx->ssa_on && cx->ssa_func)
         cx->ssa_func->incomplete = 1;
-    return ir_none();
+    return ir_imm(0, TYPE_NEVER);
 }
 
 static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
@@ -5461,6 +5472,11 @@ static IrOperand lower_tuple_match_expr(GenCtx *cx, ASTNode *node, VarType scrut
             rtype = at;
             rstruct = match_type_is_aggregate(at) ? canonical_agg_name(aname) : NULL;
             have_result = 1;
+        } else if (type_strip_const(at) == TYPE_NEVER) {
+            /* never arm coerces to any existing rtype */
+        } else if (type_strip_const(rtype) == TYPE_NEVER) {
+            rtype = at;
+            rstruct = match_type_is_aggregate(at) ? canonical_agg_name(aname) : NULL;
         } else if (!match_type_is_aggregate(at) && !match_type_is_aggregate(rtype)) {
             int ok = 0;
             rtype = match_unify_pair(rtype, at, &ok);
@@ -5495,22 +5511,28 @@ static IrOperand lower_tuple_match_expr(GenCtx *cx, ASTNode *node, VarType scrut
                                         is_irref ? -1 : next_label, 1, arm);
         }
         if (is_agg_result) {
-            int sz = type_size_named(type_strip_const(rtype), res_struct);
-            IrOperand src = lower_struct_base(cx, arm->expr);
-            IrOperand dst = emit_lea(cx, rplace, type_make_pointer(rtype), res_struct);
-            IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
-            cp->a = src;
-            cp->b = dst;
-            cp->imm = sz;
-            cp->type = type_strip_const(rtype);
+            if (expr_type_cx(cx, arm->expr) == TYPE_NEVER) {
+                (void)lower_expr(cx, arm->expr);
+            } else {
+                int sz = type_size_named(type_strip_const(rtype), res_struct);
+                IrOperand src = lower_struct_base(cx, arm->expr);
+                IrOperand dst = emit_lea(cx, rplace, type_make_pointer(rtype), res_struct);
+                IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
+                cp->a = src;
+                cp->b = dst;
+                cp->imm = sz;
+                cp->type = type_strip_const(rtype);
+            }
         } else {
             VarType at = expr_type_cx(cx, arm->expr);
             IrOperand val = lower_expr(cx, arm->expr);
-            val = convert_to(cx, val, at, rtype);
-            IrInstr *st = ir_emit(cx->fn, IR_STORE);
-            st->dst = rplace;
-            st->a = val;
-            st->type = rtype;
+            if (at != TYPE_NEVER) {
+                val = convert_to(cx, val, at, rtype);
+                IrInstr *st = ir_emit(cx->fn, IR_STORE);
+                st->dst = rplace;
+                st->a = val;
+                st->type = rtype;
+            }
         }
         IrInstr *jp = ir_emit(cx->fn, IR_JMP);
         jp->label = end_label;
@@ -5675,6 +5697,11 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
             rtype = at;
             rstruct = match_type_is_aggregate(at) ? aname : NULL;
             have_result = 1;
+        } else if (type_strip_const(at) == TYPE_NEVER) {
+            /* ADR-0067: never arm coerces to any rtype */
+        } else if (type_strip_const(rtype) == TYPE_NEVER) {
+            rtype = at;
+            rstruct = match_type_is_aggregate(at) ? aname : NULL;
         } else if (match_type_is_aggregate(at) || match_type_is_aggregate(rtype)) {
             int ok = match_type_is_aggregate(at) && match_type_is_aggregate(rtype) &&
                      type_strip_const(rtype) == type_strip_const(at) &&
@@ -5832,24 +5859,30 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
         }
 
         if (is_agg_result) {
-            int sz = type_size_named(type_strip_const(rtype), res_struct);
-            IrOperand src = lower_struct_base(cx, arm->expr);
-            IrOperand dst = emit_lea(cx, rplace, type_make_pointer(rtype), res_struct);
-            IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
-            cp->a = src;
-            cp->b = dst;
-            cp->imm = sz;
-            cp->type = type_strip_const(rtype);
-            if (cx->ssa_on && cx->ssa_func)
-                cx->ssa_func->incomplete = 1;
+            if (expr_type_cx(cx, arm->expr) == TYPE_NEVER) {
+                (void)lower_expr(cx, arm->expr);
+            } else {
+                int sz = type_size_named(type_strip_const(rtype), res_struct);
+                IrOperand src = lower_struct_base(cx, arm->expr);
+                IrOperand dst = emit_lea(cx, rplace, type_make_pointer(rtype), res_struct);
+                IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
+                cp->a = src;
+                cp->b = dst;
+                cp->imm = sz;
+                cp->type = type_strip_const(rtype);
+                if (cx->ssa_on && cx->ssa_func)
+                    cx->ssa_func->incomplete = 1;
+            }
         } else {
             VarType at = expr_type_cx(cx, arm->expr);
             IrOperand val = lower_expr(cx, arm->expr);
-            val = convert_to(cx, val, at, rtype);
-            IrInstr *st = ir_emit(cx->fn, IR_STORE);
-            st->dst = rplace;
-            st->a = val;
-            st->type = rtype;
+            if (at != TYPE_NEVER) {
+                val = convert_to(cx, val, at, rtype);
+                IrInstr *st = ir_emit(cx->fn, IR_STORE);
+                st->dst = rplace;
+                st->a = val;
+                st->type = rtype;
+            }
         }
         IrInstr *jp = ir_emit(cx->fn, IR_JMP);
         jp->label = end_label;
@@ -6626,6 +6659,10 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
             irgen_error_at(node, "'return' is not allowed inside an errdefer block");
         else
             irgen_error_at(node, "return is not allowed inside defer");
+        return;
+    }
+    if (cx->ret_type == TYPE_NEVER) {
+        irgen_error_at(node, "function returning 'never' must not return");
         return;
     }
     if (node->expr) {
@@ -7949,6 +7986,9 @@ static void check_b1_decls(const ASTNode *program) {
             continue;
         if (stmt->type == AST_STRUCT_DECL) {
             for (int f = 0; f < stmt->field_count; f++) {
+                if (type_strip_const(stmt->field_types[f]) == TYPE_NEVER) {
+                    irgen_error_at(stmt, "struct field cannot have type 'never'");
+                }
                 if (ir_type_is_non_escaping(stmt->field_types[f])) {
                     char msg[256];
                     snprintf(msg, sizeof(msg),
@@ -9205,6 +9245,78 @@ static int g_label_seed = 0;
  * 仅用于标记 IrFunc/IrGlobal 的 from_input（--ir 调试输出过滤）。 */
 static int g_user_stmt_start = -1;
 
+static int stmt_contains_break(const ASTNode *s) {
+    if (!s)
+        return 0;
+    if (s->type == AST_BREAK)
+        return 1;
+    if (s->type == AST_WHILE)
+        return 0; /* break inside nested loop only breaks inner loop */
+    if (s->type == AST_BLOCK) {
+        for (int i = 0; i < s->stmt_count; i++) {
+            if (stmt_contains_break(s->stmts[i]))
+                return 1;
+        }
+        return 0;
+    }
+    if (s->type == AST_IF) {
+        return stmt_contains_break(s->if_body) || stmt_contains_break(s->else_body);
+    }
+    return 0;
+}
+
+static int stmt_contains_return(const ASTNode *s) {
+    if (!s)
+        return 0;
+    if (s->type == AST_RETURN)
+        return 1;
+    if (s->type == AST_BLOCK) {
+        for (int i = 0; i < s->stmt_count; i++) {
+            if (stmt_contains_return(s->stmts[i]))
+                return 1;
+        }
+        return 0;
+    }
+    if (s->type == AST_IF)
+        return stmt_contains_return(s->if_body) || stmt_contains_return(s->else_body);
+    if (s->type == AST_WHILE)
+        return stmt_contains_return(s->while_body);
+    return 0;
+}
+
+static int cond_is_const_true(const ASTNode *c) {
+    if (!c)
+        return 0;
+    if ((c->type == AST_NUMBER || c->type == AST_IDENT) && c->value)
+        return strcmp(c->value, "1") == 0 || strcmp(c->value, "true") == 0;
+    return 0;
+}
+
+static int stmt_always_diverges(GenCtx *cx, const ASTNode *s) {
+    if (!s)
+        return 0;
+    if (s->type == AST_EXPR_STMT && s->expr)
+        return expr_type_cx(cx, s->expr) == TYPE_NEVER;
+    if (s->type == AST_BLOCK) {
+        for (int i = 0; i < s->stmt_count; i++) {
+            if (stmt_always_diverges(cx, s->stmts[i]))
+                return 1;
+        }
+        return 0;
+    }
+    if (s->type == AST_WHILE) {
+        if (cond_is_const_true(s->while_cond) && !stmt_contains_break(s->while_body))
+            return 1;
+        return 0;
+    }
+    if (s->type == AST_IF) {
+        if (!s->else_body)
+            return 0;
+        return stmt_always_diverges(cx, s->if_body) && stmt_always_diverges(cx, s->else_body);
+    }
+    return 0;
+}
+
 static void lower_function(ASTNode *decl, int from_input) {
     check_local_escape(decl);
     check_definite_init(decl);
@@ -9235,7 +9347,8 @@ static void lower_function(ASTNode *decl, int from_input) {
 
     const char *ret_agg = type_aggregate_name(decl->func_ret_type);
     fn->ret_type = decl->func_ret_type;
-    fn->is_void = (decl->func_ret_type == TYPE_VOID || decl->func_ret_type == TYPE_UNIT);
+    fn->is_void = (decl->func_ret_type == TYPE_VOID || decl->func_ret_type == TYPE_UNIT ||
+                   decl->func_ret_type == TYPE_NEVER);
     fn->sret = (type_is_struct(decl->func_ret_type) && ret_agg && ret_agg[0]) ||
                (payload_enum_lookup(decl->func_ret_type, ret_agg) != NULL);
     fn->sret_name = fn->sret ? "__sret" : NULL;
@@ -9303,6 +9416,11 @@ static void lower_function(ASTNode *decl, int from_input) {
                 break;
             }
         }
+    }
+
+    if (decl->func_ret_type == TYPE_NEVER && !decl->is_panic_handler && decl->func_body &&
+        !stmt_contains_return(decl->func_body) && !stmt_always_diverges(&cx, decl->func_body)) {
+        irgen_error_at(decl, "function returning 'never' may return");
     }
 
     lower_stmt(&cx, decl->func_body);

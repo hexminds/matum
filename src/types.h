@@ -13,7 +13,7 @@
 typedef uint32_t TypeId;
 
 #define TYPE_ID_INVALID 0xFFFFFFFFu
-#define TYPE_PRIM_COUNT 25u
+#define TYPE_PRIM_COUNT 26u
 #define TYPE_DYNAMIC_BASE 64u
 
 typedef enum {

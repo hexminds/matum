@@ -1,10 +1,10 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.16
+version: 0.17
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2026-12-31
 source_of_truth: true
 ---
 
@@ -803,7 +803,7 @@ use std::sys::macos;
 
 #[cfg(freestanding)]
 #[panic_handler]
-function kernel_panic(msg: String): void {
+unsafe function kernel_panic(msg: String): never {
     asm { cli; hlt; }
 }
 ```
@@ -816,7 +816,7 @@ function kernel_panic(msg: String): void {
 ```matum
 // freestanding 目标下若调用 panic("boom") 但未定义 #[panic_handler] -> compile_error
 #[panic_handler]
-function on_panic(msg: String): void {
+unsafe function on_panic(msg: String): never {
     // 写入串口 / VGA 后由编译器追加终止兜底（如 ud2 / hlt）
 }
 ```
@@ -863,4 +863,187 @@ unsafe {
     let x: u32 = dereference(p);                    // 裸指针解引用
     asm { cli; }                                    // 内联汇编
 }
+```
+
+### 9.7 永不返回类型 `never`（ADR-0067 / TC-0285）
+
+> 本节完整记录 2026-12-31 围绕 `NP-14` 永不返回类型的背景知识、跨语言对比、三项核心拍板（`Q1=B`、`Q2=A`、`Q3=A`）与最终取舍动机。
+
+#### 1. 背景知识：`()`、`void`、`never` 有什么区别？
+
+| 类型 | 含义 | 合法值个数 | 典型场景 |
+| --- | --- | --- | --- |
+| **`()`**（Unit 单元类型，`ADR-0066`） | “正常返回了，但没有携带数据” | **1 个值**（就是 `()`） | `Result((), Error)` 表示成功但无数据 |
+| **`void`** | 函数返回位置的“无返回值”旧写法（`ADR-0066` 后等价于 `()`） | 1 个（仅用于返回位置） | `function print_hi(): void` |
+| **`never`**（Bottom Type 底类型，`ADR-0067`） | **“永远不会正常返回”**（程序会死循环、停机、重启或 `panic`） | **0 个值**（没有任何值能造出来） | `panic(...)`、`halt()`、`#[panic_handler]` |
+
+在类型理论中，`never` 是**底类型（Bottom Type）**：因为它不可能在运行期返回一个值，所以它可以**隐式兼容（coerce）任意目标类型 `T`**——程序运行到这里就已经停机/终止，永远不会真的需要那个 `T` 值。
+
+**关键直觉：`never` 是类型，不是动作**。就像你不会在 `Ok` 分支写 `Ok(v) => i32`（而是写 `Ok(v) => v`，编译器知道 `v` 的类型是 `i32`），你也不能写 `Err(_) => never`，因为 CPU 运行到这里不知道该干什么——是停机崩溃（`panic`）？还是提前返回（`return -1`）？还是跳出循环（`break`）？因此程序员写的是**动作**（如 `panic("boom")`），编译器知道这个动作的类型是 `never`。
+
+#### 2. 主流语言横向对比（含 Rust 的 `!` 三重重载）
+
+| 语言 | 写法 | 是类型还是属性 | 特点与心智负担 |
+| --- | --- | --- | --- |
+| **TypeScript** | `function fail(msg: string): never` | 一等底类型 | 单词语义直白清晰，零符号重载，可放进联合/泛型类型 |
+| **Zig** | `fn halt() noreturn` | 一等底类型 | 关键字直白（`noreturn`），`@panic` 与 `unreachable` 返回 `noreturn` |
+| **Rust** | `fn die() -> !` | 一等底类型 | 符号简洁，但 `!` 在 Rust 中被**三重重载**（见下），阅读负担较重 |
+| **C23 / C++11+** | `[[noreturn]] void halt(void);` / `_Noreturn` | **函数属性** | 明确直白，但**不是类型**：不能放进 `Result` 或函数指针签名，也不能参与通用 `match` 推导 |
+
+**Rust 中 `!` 的三重重载示例**（三者含义完全无关）：
+
+```rust
+// 1. 逻辑非 / 按位取反运算符
+let inverted = !flag;
+
+// 2. 宏调用（print! / vec! / panic! 等，编译期展开代码）
+println!("hello {}", name);
+let xs = vec![1, 2, 3];
+
+// 3. never 底类型（永不返回）
+fn die(msg: &str) -> ! {
+    panic!("{}", msg);
+}
+```
+
+**TypeScript / Zig / C++ 对照示例**：
+
+```ts
+// TypeScript：语义清晰的 never 底类型
+function fail(msg: string): never {
+    throw new Error(msg);
+}
+```
+
+```zig
+// Zig：关键字 noreturn 底类型
+fn halt() noreturn {
+    while (true) {}
+}
+```
+
+```cpp
+// C++：[[noreturn]] 属性（不是类型，无法写 Result<int, noreturn>）
+[[noreturn]] void halt() {
+    for (;;) {}
+}
+```
+
+#### 3. 备选方案对比
+
+| 方案 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- |
+| **A（采纳）**：TypeScript 风格关键字底类型 **`never`**（`TYPE_NEVER = 25`） | 一眼看懂、不与逻辑非 `!` 混淆；保留完整类型能力（`match` 统一、`Result(T, never)`、`function(String): never`）；可直接拦截 `(): never` 意外返回；占用 `src/types.h` 已预留槽位 | 新增关键字 `never`（全仓已核实无任何标识符冲突） | **采纳** |
+| **B**：Rust 风格符号 **`!`** | 不新增关键字 | 与逻辑非 `!` 重载（且易与 Rust 宏 `print!()` 混淆），阅读签名时心智负担较重 | 否决 |
+| **C**：C++ 风格属性 **`#[noreturn]`**（保留 `: void`） | 类型系统零改动、无新关键字 | 不是一等类型，无法表达 `Result(T, never)` 与 `function(...): never`，`match`/`if-else` 仍需特判 | 否决 |
+| **D**：标准库定义无变体空枚举 `enum Never {}` | 不占用 `TypeTable` 原语槽位 | 语言无“空枚举自动强制转换到任意 `T`”规则，无法统一 `match` 臂或表达内建 `panic` | 否决 |
+
+#### 4. 三项关键决策（Q1 / Q2 / Q3）的取舍与动机
+
+1. **Q1 = B：`#[panic_handler]` 立即要求返回 `: never`（而非兼容期同时接受 `: void`）**
+   - **动机**：在裸机与 UEFI 内核中，`#[panic_handler]` 意外返回会跳向未知地址导致灾难性故障。既然已引入 `never`，直接收紧为 `: never` 可以保持语义单一、消除“`: void` 也能当永不返回处理器”的双口径历史包袱。本仓存量测试（`tests/panic/`、`tests/utf8_types/test_str_freestanding.mtm`、`tests/x64_os/kernel/kernel.mtm`）已同步迁移（跨仓 `atalanta` 升级时需同步将 `: void` 改为 `: never`）。
+2. **Q2 = A：`return` / `break` / `continue` 保持纯语句（不在 S1 放开 `Err(_) => return -1`）**
+   - **动机**：在 `let port: i32 = match r { Ok(v) => v, Err(_) => return -1 };` 这类写法中，虽然从类型论角度看 `return -1` 确实不会给 `port` 产出值（隐式类型为 `never`），但对习惯 C/Go/Java/TS 语句式风格的开发者而言，“明明写了 `return -1`，怎么说是 `never`？”反而会带来额外的理解与心智负担。Matum 已经支持 `?` 错误传播和 `match` 语句，不需要在 S1 强行把控制流语句表达式化；且该决策**单向可逆**——将来确有刚需时可再独立开切片放开。
+3. **Q3 = A：禁止普通 `struct` 字段直接声明 `f: never`（仅允许 `(): never`、`function(...): never` 与 `Result(T, never)` 等泛型实参）**
+   - **动机**：普通 `struct Bad { x: i32; y: never; }` 永远不可能被构造出任何实例，放开只会制造没有实用价值的怪类型；而在 `Result(T, never)` 中，`Ok(v)` 依然可以合法构造，类型签名明确表达“该操作永不失败”。
+
+#### 5. 完整的 Matum 正 / 反代码示例
+
+**正例**：
+
+```matum
+import "core";
+
+// 1. 声明返回 never 的函数：调用 panic、调用其他 never 函数或无 break 的死循环
+function die(msg: String): never {
+    panic(msg);
+}
+
+function halt_forever(): never {
+    while (1) {
+    }
+}
+
+function die_wrap(msg: String): never {
+    die(msg);
+}
+
+// 2. #[panic_handler] 必须返回 never（Q1=B）
+#[panic_handler]
+unsafe function on_panic(msg: String): never {
+    // 打印错误信息到串口/屏幕...
+    halt_forever();
+}
+
+// 3. 在 if/else 中统一发散分支与值类型
+function pick(ok: bool): i32 {
+    if (ok) {
+        return 42;
+    } else {
+        die_wrap("fail");
+    }
+}
+
+// 4. 在 match 中调用 panic，与 i32 臂自动统一
+function unwrap_or_panic(r: Result(i32, i32)): i32 {
+    return match r {
+        Ok(v) => v,
+        Err(_) => panic("boom"),
+    };
+}
+
+// 5. 表达“永不失败”的 Result(i32, never)
+function always_ok(): Result(i32, never) {
+    return Result::Ok(42);
+}
+
+// 6. never 是零大小底类型：size_of(never) == 0, align_of(never) == 1
+function check_size(): usize {
+    return size_of(never);
+}
+```
+
+**反例（全部在编译期拒绝）**：
+
+```matum
+// 反例 1：声明返回 never 的函数包含显式 return
+// error: function returning 'never' must not return
+function bad_ret(): never {
+    return;
+}
+
+// 反例 2：非发散值（如 i32）不能转为 never
+// error: function returning 'never' must not return
+function bad_coerce(): never {
+    return 1;
+}
+
+// 反例 3：声明返回 never 的函数可能正常落出函数体末尾
+// error: function returning 'never' may return
+function bad_fallthrough(flag: bool): never {
+    if (flag) {
+        panic("stop");
+    }
+}
+
+// 反例 4：禁止普通 struct 字段直接声明为 never（Q3=A）
+// error: struct field cannot have type 'never'
+struct Bad {
+    x: i32;
+    y: never;
+}
+
+// 反例 5：#[panic_handler] 不再接受 : void（Q1=B）
+// error: '#[panic_handler]' function must take exactly one String parameter and return never
+#[panic_handler]
+unsafe function old_handler(msg: String): void {
+}
+
+// 反例 6：不能直接把 never 当成运行期动作来写
+// 必须写具体动作（如 panic("...")），由编译器推导其类型为 never
+// 错误写法：Err(_) => never
+
+// 反例 7（Q2=A）：S1 不把 return / break / continue 作为 match 臂值表达式
+// 如需提前返回，使用 ? 错误传播或显式 if/match 语句
+// 暂不支持：let port: i32 = match r { Ok(v) => v, Err(_) => return -1 };
 ```

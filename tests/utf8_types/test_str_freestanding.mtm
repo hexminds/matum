@@ -1,5 +1,5 @@
 #[panic_handler]
-unsafe function on_panic(msg: String): void {
+unsafe function on_panic(msg: String): never {
     while (1 == 1) {}
 }
 

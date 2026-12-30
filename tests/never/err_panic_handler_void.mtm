@@ -1,0 +1,7 @@
+#[panic_handler]
+unsafe function h(msg: String): void {
+}
+
+function main(): i32 {
+    return 0;
+}

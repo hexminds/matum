@@ -2128,6 +2128,10 @@ static VarType parse_type_spec(Parser *p) {
         advance(p);
         return TYPE_VOID;
     }
+    if (t == TOK_NEVER) {
+        advance(p);
+        return TYPE_NEVER;
+    }
     if (t == TOK_BOOL) {
         advance(p);
         return TYPE_BOOL;

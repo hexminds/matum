@@ -16,7 +16,7 @@ extern function invlpg_addr(addr: u64): void;
 
 // ---- Freestanding panic handler (ADR-0051 / ADR-0063 M4c-2) ----
 #[panic_handler]
-unsafe function kernel_panic(msg: String): void {
+unsafe function kernel_panic(msg: String): never {
     kputs("panic: ");
     let _ = msg;
     cpu_halt_loop();

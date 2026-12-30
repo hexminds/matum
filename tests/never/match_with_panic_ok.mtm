@@ -1,0 +1,14 @@
+import "core";
+
+function unwrap_or_panic(r: Result(i32, i32)): i32 {
+    return match r {
+        Ok(v) => v,
+        Err(_) => panic("boom"),
+    };
+}
+
+function main(): i32 {
+    let r: Result(i32, i32) = Result::Ok(77);
+    println(unwrap_or_panic(r));
+    return 0;
+}

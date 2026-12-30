@@ -1,0 +1,7 @@
+function bad(): never {
+    return 1;
+}
+
+function main(): i32 {
+    return 0;
+}

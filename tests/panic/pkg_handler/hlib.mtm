@@ -2,7 +2,7 @@
 import "stdio";
 
 #[panic_handler]
-export unsafe function pkg_handler(msg: String): void {
+export unsafe function pkg_handler(msg: String): never {
     println("handler:");
     println(msg);
 }

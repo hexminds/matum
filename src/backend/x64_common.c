@@ -12,6 +12,7 @@ int type_size(VarType t) {
     switch (t) {
     case TYPE_VOID:
     case TYPE_UNIT:
+    case TYPE_NEVER:
         return 0;
     case TYPE_BOOL:
     case TYPE_I8:

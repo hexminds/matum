@@ -2,7 +2,7 @@
 namespace panic_xmod_lib;
 
 #[panic_handler]
-export unsafe function xmod_handler(msg: String): void {
+export unsafe function xmod_handler(msg: String): never {
     print("xmod: ");
     print(msg);
     print("\n");

@@ -1,6 +1,6 @@
 // user_program_handler_asm.mtm - ADR-0044 静态用户程序：处理器返回点与调用点的终止走 Atalanta sys_exit(101)
 #[panic_handler]
-unsafe function up_handler(msg: String): void {
+unsafe function up_handler(msg: String): never {
 }
 
 export function main(): i32 {

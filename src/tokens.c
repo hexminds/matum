@@ -17,6 +17,8 @@ const char *tok_type_name(TokenType type) {
         return "RUNE";
     case TOK_VOID:
         return "VOID";
+    case TOK_NEVER:
+        return "NEVER";
     case TOK_BOOL:
         return "BOOL";
     case TOK_I8:

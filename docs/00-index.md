@@ -1,10 +1,10 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.77
+version: 0.78
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2026-12-31
 source_of_truth: true
 ---
 
@@ -116,6 +116,7 @@ source_of_truth: true
 | [ADR-0064](./adr/0064-ssa-noalias-and-bounds-check-elim.md) | 内存模型 M4d：SSA `noalias` 标记与边界检查消除优化（Accepted，2026-12-30，L3；`NA-A` + `BC-A` + 4 项统计，按 M4d-1/2 实施） |
 | [ADR-0065](./adr/0065-zero-heap-str-and-rune.md) | 零堆不可变 `str` 切片与独立 Unicode 标量 `rune`（NP-10 / T3b，Accepted，2026-12-30，L3；按 S1 → S2 实施） |
 | [ADR-0066](./adr/0066-unit-and-tuple-types.md) | 单元类型 `()` 与元组 `(A, B)`（NP-14，Accepted，2026-12-30，L3；Q1=A, Q2=A, Q3=B，按 S1 → S2 实施） |
+| [ADR-0067](./adr/0067-never-type.md) | 永不返回类型 `never`（NP-14，Accepted，2026-12-31，L3；定名 `never`，Q1=B, Q2=A, Q3=A；实施见 `TC-0285`） |
 
 ### 3.2 计划与状态
 

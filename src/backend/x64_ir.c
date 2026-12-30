@@ -470,7 +470,7 @@ static void emit_store_float(EmitCtx *cx, IrOperand dst, int is_f64) {
 }
 
 static void emit_store_result(EmitCtx *cx, IrOperand dst, VarType type) {
-    if (type == TYPE_VOID || type == TYPE_UNIT)
+    if (type == TYPE_VOID || type == TYPE_UNIT || type == TYPE_NEVER)
         return;
     if (is_string_type(type))
         emit_store_scalar(cx, dst);
@@ -1218,7 +1218,7 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in, const BackendAbi *abi
         free(plans);
         return;
     }
-    if (in->type != TYPE_VOID && in->type != TYPE_UNIT) {
+    if (in->type != TYPE_VOID && in->type != TYPE_UNIT && in->type != TYPE_NEVER) {
         if (is_float_type(in->type))
             emit_store_float(cx, in->dst, in->type == TYPE_F64);
         else
@@ -1426,7 +1426,7 @@ static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *ab
         if (in->c.kind != IRV_NONE)
             emit_load_scalar(cx, in->c);
         VarType dst_type = in->dst.type;
-        if (dst_type != TYPE_VOID && dst_type != TYPE_UNIT) {
+        if (dst_type != TYPE_VOID && dst_type != TYPE_UNIT && dst_type != TYPE_NEVER) {
             IrOperand dst = in->dst;
             dst.type = type_make_pointer(TYPE_VOID);
             emit_store_scalar(cx, dst);
@@ -1435,7 +1435,7 @@ static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *ab
     }
 
     VarType rt = in->type;
-    if (rt == TYPE_VOID || rt == TYPE_UNIT)
+    if (rt == TYPE_VOID || rt == TYPE_UNIT || rt == TYPE_NEVER)
         return;
     if (is_string_type(rt))
         emit_store_scalar(cx, in->dst);
@@ -1911,7 +1911,7 @@ static void emit_intrinsic(EmitCtx *cx, const IrInstr *in) {
     }
 
     /* 结果写回 */
-    if (in->dst.type == TYPE_VOID || in->dst.type == TYPE_UNIT)
+    if (in->dst.type == TYPE_VOID || in->dst.type == TYPE_UNIT || in->dst.type == TYPE_NEVER)
         return;
     if (is_string_type(in->dst.type))
         emit_store_scalar(cx, in->dst);

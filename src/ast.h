@@ -85,6 +85,7 @@ enum {
     TYPE_STR,    /* zero-heap immutable UTF-8 slice (ADR-0065) */
     TYPE_RUNE,   /* standalone Unicode scalar value (ADR-0065) */
     TYPE_UNIT,   /* zero-sized unit type () (ADR-0066 S1) */
+    TYPE_NEVER,  /* uninhabited bottom type never (ADR-0067) */
 };
 
 typedef TypeId VarType;

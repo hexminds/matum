@@ -1,0 +1,15 @@
+import "core";
+
+function always_ok(): Result(i32, never) {
+    return Result::Ok(42);
+}
+
+function main(): i32 {
+    let r: Result(i32, never) = always_ok();
+    let v: i32 = match r {
+        Ok(x) => x,
+        Err(_) => 0,
+    };
+    println(v);
+    return 0;
+}

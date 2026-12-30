@@ -33,6 +33,7 @@ static int struct_field_type_size(VarType t) {
     switch (t) {
     case TYPE_VOID:
     case TYPE_UNIT:
+    case TYPE_NEVER:
         return 0;
     case TYPE_BOOL:
     case TYPE_I8:
@@ -426,6 +427,8 @@ const char *var_type_name(VarType t) {
         return "rune";
     case TYPE_UNIT:
         return "()";
+    case TYPE_NEVER:
+        return "never";
     default:
         return "unknown";
     }
@@ -1239,6 +1242,7 @@ void enum_payload_layout(VarType t, int *out_size, int *out_align) {
             align = 4;
             break;
         case TYPE_UNIT:
+        case TYPE_NEVER:
             align = 1;
             break;
         default:

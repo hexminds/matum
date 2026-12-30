@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 284 张：Confirmed 18、Done 240、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
+> 收录 285 张：Confirmed 18、Done 241、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 21。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（240）
+### Done（241）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -273,6 +273,7 @@
 | TC-0282 | 预置标准库按可达性裁剪（消除 7 行源码产 830 KB 汇编与 tatum 重复汇编瓶颈） | L2 | 2026-12-30T15:19:00+08:00 | [TC-0282-stdlib-reachability-dce.md](TC-0282-stdlib-reachability-dce.md) |
 | TC-0283 | ADR-0066 S2：多元组 (A, B, ...)、.0/.1 访问、let 解构与 match 元组模式（双前端） | L3 | 2026-12-30T15:40:00+08:00 | [TC-0283-adr0066-s2-tuples.md](TC-0283-adr0066-s2-tuples.md) |
 | TC-0284 | NP-07：实现 --target=uefi 目标（PE32+ .efi、Microsoft x64 ABI、零宿主导入、双前端同步） | L2 | 2026-12-31T00:45:00+08:00 | [TC-0284-np07-uefi-target.md](TC-0284-np07-uefi-target.md) |
+| TC-0285 | ADR-0067：永不返回类型 never（双前端同步 + panic_handler 收紧为 : never） | L3 | 2026-12-31T01:09:30+08:00 | [TC-0285-adr0067-never-type.md](TC-0285-adr0067-never-type.md) |
 
 ### Completed（2）
 

@@ -1,0 +1,29 @@
+function die(msg: String): never {
+    panic(msg);
+}
+
+function halt_forever(): never {
+    while (1) {
+    }
+}
+
+function die_wrap(msg: String): never {
+    die(msg);
+}
+
+function pick(ok: bool): i32 {
+    if (ok) {
+        return 42;
+    } else {
+        die_wrap("fail");
+    }
+}
+
+function main(): i32 {
+    let sz: usize = size_of(never);
+    print("sz=");
+    println(sz);
+    print("val=");
+    println(pick(1 == 1));
+    return 0;
+}

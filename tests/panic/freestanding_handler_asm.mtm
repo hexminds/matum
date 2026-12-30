@@ -1,6 +1,6 @@
 // freestanding_handler_asm.mtm - ADR-0051 决策 2/4：freestanding 有处理器时走处理器 + ud2 终止
 #[panic_handler]
-unsafe function fh(msg: String): void {
+unsafe function fh(msg: String): never {
 }
 
 function main(): i32 {

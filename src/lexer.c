@@ -628,6 +628,8 @@ static Token *read_ident(Lexer *lex) {
         return token_new(TOK_RUNE, buf, lex->line, start_col);
     if (strcmp(buf, "void") == 0)
         return token_new(TOK_VOID, buf, lex->line, start_col);
+    if (strcmp(buf, "never") == 0)
+        return token_new(TOK_NEVER, buf, lex->line, start_col);
     if (strcmp(buf, "bool") == 0)
         return token_new(TOK_BOOL, buf, lex->line, start_col);
     if (strcmp(buf, "i8") == 0)

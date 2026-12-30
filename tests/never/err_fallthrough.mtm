@@ -1,0 +1,9 @@
+function bad(flag: bool): never {
+    if (flag) {
+        panic("stop");
+    }
+}
+
+function main(): i32 {
+    return 0;
+}

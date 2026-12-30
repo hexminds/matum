@@ -1,0 +1,8 @@
+struct Bad {
+    x: i32;
+    y: never;
+}
+
+function main(): i32 {
+    return 0;
+}
