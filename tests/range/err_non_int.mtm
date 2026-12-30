@@ -1,0 +1,6 @@
+import "core";
+
+function main(): i32 {
+    let r: Range(i32) = 1.0..2.0;
+    return 0;
+}

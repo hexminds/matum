@@ -966,6 +966,14 @@ ASTNode *ast_new_tuple_lit(ASTNode **elems, int elem_count) {
     return node;
 }
 
+ASTNode *ast_new_range(int is_inclusive, ASTNode *left, ASTNode *right) {
+    ASTNode *node = ast_alloc(AST_RANGE);
+    node->binary_op = safe_strdup(is_inclusive ? "..=" : "..");
+    node->left = left;
+    node->right = right;
+    return node;
+}
+
 /* 可逆编码：把 '_' 编为 "_u"、其它非字母数字编为 "_xHH"，使元组名内部不出现
  * "__"，避免触发 struct_registry_resolve_name 的 "<prefix>__<name>" 后缀归属匹配。 */
 static void append_sanitized_type_id(char *buf, size_t cap, size_t *pos, const char *s) {
@@ -1734,6 +1742,12 @@ void ast_free(ASTNode *node) {
         free(node->args);
         break;
 
+    case AST_RANGE:
+        free(node->binary_op);
+        ast_free(node->left);
+        ast_free(node->right);
+        break;
+
     case AST_QUESTION:
         ast_free(node->expr);
         break;
@@ -2252,6 +2266,12 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
         }
         break;
 
+    case AST_RANGE:
+        n->binary_op = safe_strdup(node->binary_op);
+        n->left = ast_clone_subst(node->left, args, argc);
+        n->right = ast_clone_subst(node->right, args, argc);
+        break;
+
     case AST_QUESTION:
         n->expr = ast_clone_subst(node->expr, args, argc);
         n->var_type = node->var_type;
@@ -2453,6 +2473,12 @@ void ast_print(ASTNode *node, int indent) {
         printf("TUPLE_LIT (elems: %d)\n", node->arg_count);
         for (int ti = 0; ti < node->arg_count; ti++)
             ast_print(node->args[ti], indent + 1);
+        break;
+
+    case AST_RANGE:
+        printf("RANGE: %s\n", node->binary_op ? node->binary_op : "..");
+        ast_print(node->left, indent + 1);
+        ast_print(node->right, indent + 1);
         break;
 
     case AST_QUESTION:

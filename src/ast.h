@@ -54,6 +54,7 @@ typedef enum {
     AST_QUESTION,      /* expr? 后缀错误传播（ADR-0039 S3） */
     AST_UNIT,          /* () 单元字面量（ADR-0066 S1） */
     AST_TUPLE_LIT,     /* (e0, ...) 元组字面量或元组解构模式（ADR-0066 S2） */
+    AST_RANGE,         /* start..end / start..=end 范围表达式（ADR-0069） */
 } ASTNodeType;
 
 /* 变量类型（ADR-0057：基础类型保留固定 TypeId 0..21，复合与限定类型由 TypeTable 动态驻留） */
@@ -354,6 +355,7 @@ ASTNode *ast_new_defer(ASTNode *body);
 ASTNode *ast_new_errdefer(ASTNode *body);
 ASTNode *ast_new_expr_stmt(ASTNode *expr);
 ASTNode *ast_new_binary(const char *op, ASTNode *left, ASTNode *right);
+ASTNode *ast_new_range(int is_inclusive, ASTNode *left, ASTNode *right);
 ASTNode *ast_new_unary(const char *op, ASTNode *expr);
 ASTNode *ast_new_number(const char *value);
 ASTNode *ast_new_float(const char *value);

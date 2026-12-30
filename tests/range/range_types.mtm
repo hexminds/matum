@@ -1,0 +1,15 @@
+import "core";
+
+function main(): i32 {
+    let n: usize = 10;
+    let sr: Range(usize) = 2..n;
+    let pr: Range(i32) = 1 + 1..2 * 4;
+    let fv: f64 = 1.5;
+    println(cast(i32, sr.start));
+    println(cast(i32, sr.end));
+    println(pr.start);
+    println(pr.end);
+    println(size_of(Range(usize)));
+    println(cast(i32, fv));
+    return 0;
+}

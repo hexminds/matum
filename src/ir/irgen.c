@@ -1279,6 +1279,96 @@ static EnumDef *match_scrutinee_enum(GenCtx *cx, ASTNode *scrut) {
     return NULL;
 }
 
+static int ast_is_unsuffixed_int_lit(ASTNode *node) {
+    if (!node || node->type != AST_NUMBER || !node->value)
+        return 0;
+    size_t n = strlen(node->value);
+    if (n >= 4) {
+        const char *suf = node->value + (n - 4);
+        if (strcmp(suf, "i128") == 0 || strcmp(suf, "u128") == 0)
+            return 0;
+    }
+    return 1;
+}
+
+/* ADR-0069：解析 Range(T) / RangeInclusive(T) 端点类型并按需实例化泛型结构体 */
+static int range_resolve_cx(GenCtx *cx, ASTNode *node, const char *expected_struct,
+                            VarType *out_elem_type, const char **out_sname, int emit_err) {
+    if (!node || node->type != AST_RANGE || !node->left || !node->right)
+        return 0;
+    int is_inc = (node->binary_op && strcmp(node->binary_op, "..=") == 0);
+    const char *base_name = is_inc ? "RangeInclusive" : "Range";
+    VarType exp_et = TYPE_VOID;
+    int has_exp = 0;
+    if (expected_struct) {
+        size_t blen = strlen(base_name);
+        if (strncmp(expected_struct, base_name, blen) == 0 &&
+            strncmp(expected_struct + blen, "__T", 3) == 0 &&
+            struct_registry_lookup(expected_struct) != NULL) {
+            exp_et = struct_registry_field_type(expected_struct, "start");
+            if (type_is_integer(exp_et))
+                has_exp = 1;
+        }
+    }
+    VarType lt = expr_type_cx(cx, node->left);
+    VarType rt = expr_type_cx(cx, node->right);
+    if (!type_is_integer(lt) || !type_is_integer(rt) || type_strip_const(lt) == TYPE_BOOL ||
+        type_strip_const(rt) == TYPE_BOOL) {
+        if (emit_err)
+            irgen_error_at(node, "range endpoints must be integer types");
+        return 0;
+    }
+    int l_lit = ast_is_unsuffixed_int_lit(node->left);
+    int r_lit = ast_is_unsuffixed_int_lit(node->right);
+    VarType et = lt;
+    if (has_exp && l_lit && r_lit) {
+        et = exp_et;
+    } else if (l_lit && !r_lit) {
+        et = rt;
+    } else if (!l_lit && r_lit) {
+        et = lt;
+    } else if (lt != rt) {
+        if (has_exp && l_lit) {
+            et = exp_et;
+        } else if (has_exp && r_lit) {
+            et = exp_et;
+        } else {
+            if (emit_err)
+                irgen_error_at(node, "range endpoints must have matching types");
+            return 0;
+        }
+    }
+    if (out_elem_type)
+        *out_elem_type = et;
+    TypeAliasDef *def = type_alias_lookup(base_name);
+    if (!def) {
+        if (emit_err) {
+            char msg[128];
+            snprintf(msg, sizeof(msg), "range type '%s' not found (import \"core\")", base_name);
+            irgen_error_at(node, msg);
+        }
+        return 0;
+    }
+    TypeArg arg;
+    memset(&arg, 0, sizeof(arg));
+    arg.type = et;
+    char *mangled = generic_struct_instantiate(def, &arg, 1);
+    if (!mangled) {
+        if (emit_err) {
+            char msg[128];
+            snprintf(msg, sizeof(msg), "failed to instantiate range type '%s'", base_name);
+            irgen_error_at(node, msg);
+        }
+        return 0;
+    }
+    if (out_sname) {
+        StructDef *sd = struct_registry_lookup(mangled);
+        *out_sname = sd ? sd->name : mangled;
+    }
+    free(mangled);
+    return 1;
+}
+
 static VarType tuple_expr_type_cx(GenCtx *cx, ASTNode *node) {
     if (!node || node->type != AST_TUPLE_LIT || node->arg_count <= 0)
         return TYPE_UNIT;
@@ -1443,6 +1533,11 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node) {
         VarType tt = tuple_expr_type_cx(cx, node);
         return type_struct_name(tt);
     }
+    if (node->type == AST_RANGE) {
+        const char *rs = NULL;
+        (void)range_resolve_cx(cx, node, NULL, NULL, &rs, 0);
+        return rs;
+    }
     if (node->type == AST_MATCH) {
         if (node->agg_struct_name && node->agg_struct_name[0])
             return node->agg_struct_name;
@@ -1603,6 +1698,13 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         return TYPE_UNIT;
     case AST_TUPLE_LIT:
         return tuple_expr_type_cx(cx, node);
+    case AST_RANGE: {
+        VarType et = TYPE_I32;
+        const char *rs = NULL;
+        if (range_resolve_cx(cx, node, NULL, &et, &rs, 0) && rs)
+            return type_make_struct(rs);
+        return TYPE_VOID;
+    }
     case AST_NULL:
         return type_make_pointer(TYPE_VOID);
     case AST_CAST:
@@ -2671,6 +2773,45 @@ static IrOperand lower_struct_base_ex(GenCtx *cx, ASTNode *node, const char *exp
                 st->type = ft;
             }
         }
+        return base;
+    }
+    if (node->type == AST_RANGE) {
+        VarType et = TYPE_I32;
+        const char *rs = NULL;
+        if (!range_resolve_cx(cx, node, expected_struct, &et, &rs, 1) || !rs)
+            return ir_imm(0, type_make_pointer(TYPE_VOID));
+        VarType rt = type_make_struct(rs);
+        char tname[64];
+        hidden_name(cx, "rng", tname, sizeof(tname));
+        gen_add_local_ex(cx, tname, rt, rs, 0, 0, 0, 0, 1);
+        IrOperand place = ir_local_op(tname, rt, 0, 0, 0);
+        IrOperand base = emit_lea(cx, place, type_make_pointer(rt), rs);
+        if (cx->ssa_on && cx->ssa_func)
+            cx->ssa_func->incomplete = 1;
+        /* start at offset 0 */
+        IrOperand lv = lower_expr(cx, node->left);
+        lv = convert_to(cx, lv, expr_type_cx(cx, node->left), et);
+        IrInstr *st0 = ir_emit(cx->fn, IR_STORE_IND);
+        st0->dst = base;
+        st0->a = lv;
+        st0->type = et;
+        /* end at offset_of(end) */
+        int end_off = struct_registry_field_offset(rs, "end");
+        IrOperand end_addr = base;
+        if (end_off > 0) {
+            end_addr = ir_new_temp(cx->fn, type_make_pointer(et));
+            IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
+            add->dst = end_addr;
+            add->a = base;
+            add->imm = end_off;
+            add->type = end_addr.type;
+        }
+        IrOperand rv = lower_expr(cx, node->right);
+        rv = convert_to(cx, rv, expr_type_cx(cx, node->right), et);
+        IrInstr *st1 = ir_emit(cx->fn, IR_STORE_IND);
+        st1->dst = end_addr;
+        st1->a = rv;
+        st1->type = et;
         return base;
     }
     if (node->type == AST_FIELD_ACCESS) {
@@ -5024,6 +5165,7 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
     case AST_UNIT:
         return ir_imm(0, TYPE_UNIT);
     case AST_TUPLE_LIT:
+    case AST_RANGE:
         return lower_struct_base(cx, node);
     case AST_FLOAT: {
         VarType ft = expr_type_cx(cx, node);

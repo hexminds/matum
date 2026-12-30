@@ -1,0 +1,5 @@
+{
+  "name": "range",
+  "script": "test.py",
+  "description": "ADR-0069: Range(T) / RangeInclusive(T) and ../..= range expressions (NP-14)"
+}

@@ -1,0 +1,8 @@
+import "core";
+
+function main(): i32 {
+    let a: bool = (1 == 1);
+    let b: bool = (2 == 2);
+    let r: Range(i32) = a..b;
+    return 0;
+}

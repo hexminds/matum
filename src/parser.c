@@ -1976,8 +1976,24 @@ static ASTNode *parse_or(Parser *p) {
     return left;
 }
 
-/* expr = or_expr */
-static ASTNode *parse_expr(Parser *p) { return parse_or(p); }
+/* range_expr = or_expr [ (".." | "..=") or_expr ]（ADR-0069，非结合） */
+static ASTNode *parse_range(Parser *p) {
+    ASTNode *left = parse_or(p);
+    if (current(p)->type == TOK_DOTDOT || current(p)->type == TOK_DOTDOTEQ) {
+        Token *op = advance(p);
+        int is_inc = (op->type == TOK_DOTDOTEQ);
+        ASTNode *right = parse_or(p);
+        if (current(p)->type == TOK_DOTDOT || current(p)->type == TOK_DOTDOTEQ) {
+            Token *bad = current(p);
+            diag_error(p->path, bad->line, bad->col, "chained range expressions are not allowed");
+        }
+        return at_line(ast_new_range(is_inc, left, right), op->line);
+    }
+    return left;
+}
+
+/* expr = range_expr */
+static ASTNode *parse_expr(Parser *p) { return parse_range(p); }
 
 /* ---- 类型解析 ---- */
 

@@ -48,3 +48,15 @@ type RawSlice(T) = struct {
 type MaybeUninit(T) = struct {
     value: T;
 };
+
+// 半开范围 [start, end)（ADR-0069，NP-14）
+type Range(T) = struct {
+    start: T;
+    end: T;
+};
+
+// 闭区间范围 [start, end]（ADR-0069，NP-14）
+type RangeInclusive(T) = struct {
+    start: T;
+    end: T;
+};

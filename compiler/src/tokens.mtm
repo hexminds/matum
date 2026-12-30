@@ -52,6 +52,9 @@ public unsafe function TK_FATARROW(): i32 { return 44; }
 public unsafe function TK_QUESTION(): i32 { return 45; }
 /* ADR-0065 S2: 单引号 rune 字符字面量 */
 public unsafe function TK_RUNE_LIT(): i32 { return 46; }
+/* ADR-0069: 半开范围 .. 与闭区间范围 ..= */
+public unsafe function TK_DOTDOT(): i32 { return 47; }
+public unsafe function TK_DOTDOTEQ(): i32 { return 48; }
 
 public unsafe function buf_eq_lit(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
     let n: i32 = stdio::str_len(lit);

@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.66
+version: 0.67
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -115,6 +115,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0066 | 单元类型 `()` 与元组 `(A, B)`（NP-14） | Accepted（2026-12-30 用户批准，L3；Q1=A, Q2=A, Q3=B，按 S1 → S2 实施） | 类型系统 / 词法 / 双前端 / 泛型 / 解构 / match |
 | ADR-0067 | 永不返回类型 `never`（NP-14） | Accepted（2026-12-31 用户批准，L3；定名 `never`，Q1=B, Q2=A, Q3=A；实施见 `TC-0285`） | 类型系统 / 词法 / 双前端 / `panic` / 发散检查 |
 | ADR-0068 | 原生非标签 `union` 类型（NP-14） | Accepted（2026-12-31 用户批准，L3；Q1=A, Q2=B, Q3=B；实施见 `TC-0286`） | 类型系统 / 词法 / 布局 / 泛型 / `unsafe` / 双前端 |
+| ADR-0069 | 范围类型 `Range(T)` 与范围字面量（NP-14） | Accepted（2026-12-31 用户批准，L3；Q1=A, Q2=A, Q3=B；实施见 `TC-0287`） | 类型系统 / 词法 / `core` / 双前端 |
 
 ## 4. 编写规则
 

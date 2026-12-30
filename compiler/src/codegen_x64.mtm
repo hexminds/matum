@@ -1244,6 +1244,8 @@ unsafe function match_tag_is_scalar(t: i32): i32;
 unsafe function sidx_is_tuple(cg: pointer(CodegenCtx), si: i32): i32;
 unsafe function tuple_lit_sidx(cg: pointer(CodegenCtx), idx: i32, expected_si: i32): i32;
 unsafe function emit_tuple_lit_addr_ex(cg: pointer(CodegenCtx), idx: i32, expected_si: i32): i32;
+unsafe function range_lit_sidx(cg: pointer(CodegenCtx), idx: i32, expected_si: i32, emit_err: i32): i32;
+unsafe function emit_range_lit_addr_ex(cg: pointer(CodegenCtx), idx: i32, expected_si: i32): i32;
 unsafe function emit_tuple_match(cg: pointer(CodegenCtx), idx: i32, tsidx: i32): void;
 unsafe function tuple_payload_push_preview(cg: pointer(CodegenCtx), pat_idx: i32, tsidx: i32,
                                            ordinal: i32): void;
@@ -3097,6 +3099,11 @@ unsafe function expr_agg_ref(cg: pointer(CodegenCtx), idx: i32): i32 {
         if (tsi >= 0) { return AGG_STRUCT_BASE() + tsi; }
         return -1;
     }
+    if (np.kind == ast::AST_RANGE()) {
+        let rsi: i32 = range_lit_sidx(cg, idx, -1, 0);
+        if (rsi >= 0) { return AGG_STRUCT_BASE() + rsi; }
+        return -1;
+    }
     if (np.kind == ast::AST_CALL()) {
         let rfi: i32 = resolve_func_call(cg, idx, 0);
         if (rfi >= 0) {
@@ -4199,6 +4206,8 @@ unsafe function expr_struct_idx(cg: pointer(CodegenCtx), idx: i32): i32 {
         return node_struct_idx(cg, np);
     } elseif (np.kind == ast::AST_TUPLE_LIT()) {
         return tuple_lit_sidx(cg, idx, -1);
+    } elseif (np.kind == ast::AST_RANGE()) {
+        return range_lit_sidx(cg, idx, -1, 0);
     } elseif (np.kind == ast::AST_UNARY()) {
         return expr_struct_idx(cg, np.a);
     } elseif (np.kind == ast::AST_INDEX()) {
@@ -5399,6 +5408,15 @@ unsafe function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: point
         let tsi2: i32 = tuple_lit_sidx(cg, idx, -1);
         if (tsi2 >= 0) {
             if (out_sidx != null) { dereference(out_sidx) = tsi2; }
+            return TY_STRUCT();
+        }
+        if (out_sidx != null) { dereference(out_sidx) = -1; }
+        return TY_I32();
+    }
+    if (np.kind == ast::AST_RANGE()) {
+        let rsi2: i32 = range_lit_sidx(cg, idx, -1, 0);
+        if (rsi2 >= 0) {
+            if (out_sidx != null) { dereference(out_sidx) = rsi2; }
             return TY_STRUCT();
         }
         if (out_sidx != null) { dereference(out_sidx) = -1; }
@@ -6993,6 +7011,222 @@ unsafe function tup_dyn_register(cg: pointer(CodegenCtx), np: pointer(ast::AstNo
 /* 元组字面量的匿名结构体下标：优先上下文期望类型，否则按元素类型建规范名查找/登记。
  * 先缓存所有子元素类型再拼规范名：expr_type_tag 对嵌套元组字面量会递归调用本函数并
  * 复用全局 g_tupc_buf，交错调用会破坏已拼好的前缀。 */
+unsafe function range_ty_is_int(ty: i32): i32 {
+    if (ty == TY_I8() || ty == TY_I16() || ty == TY_I32() || ty == TY_I64() || ty == TY_I128()) { return 1; }
+    if (ty == TY_U8() || ty == TY_U16() || ty == TY_U32() || ty == TY_U64() || ty == TY_U128()) { return 1; }
+    return 0;
+}
+
+unsafe function range_is_unsuffixed_num(cg: pointer(CodegenCtx), idx: i32): i32 {
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (np == null || np.kind != ast::AST_NUMBER()) { return 0; }
+    let tlen: i32 = tok_len(cg, np.tok_idx);
+    if (tlen >= 4) {
+        let toff: i32 = tok_off(cg, np.tok_idx);
+        let c0: i32 = cast(i32, dereference(cg.src + (toff + tlen - 4)));
+        let c1: i32 = cast(i32, dereference(cg.src + (toff + tlen - 3)));
+        let c2: i32 = cast(i32, dereference(cg.src + (toff + tlen - 2)));
+        let c3: i32 = cast(i32, dereference(cg.src + (toff + tlen - 1)));
+        if ((c0 == 105 || c0 == 117) && c1 == 49 && c2 == 50 && c3 == 56) { return 0; }
+    }
+    return 1;
+}
+
+unsafe function range_make_str_tok(cg: pointer(CodegenCtx), s: String, line: i32, col: i32): i32 {
+    let n: i32 = stdio::str_len(s);
+    if (g_mono_names_len + n + 1 >= 65536) { return -1; }
+    let start: i32 = g_mono_names_len;
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(g_mono_names + (start + i)) = cast(byte, stdio::str_byte_at(s, i));
+        i = i + 1;
+    }
+    dereference(g_mono_names + (start + i)) = cast(byte, 0);
+    g_mono_names_len = start + i;
+    return lexer::tok_append(cg.tl, tokens::TK_IDENT(), line, col, start, i);
+}
+
+unsafe function range_ty_name_tok(cg: pointer(CodegenCtx), ty: i32, line: i32, col: i32): i32 {
+    if (ty == TY_I8()) { return range_make_str_tok(cg, "i8", line, col); }
+    if (ty == TY_I16()) { return range_make_str_tok(cg, "i16", line, col); }
+    if (ty == TY_I32()) { return range_make_str_tok(cg, "i32", line, col); }
+    if (ty == TY_I64()) { return range_make_str_tok(cg, "i64", line, col); }
+    if (ty == TY_I128()) { return range_make_str_tok(cg, "i128", line, col); }
+    if (ty == TY_U8()) { return range_make_str_tok(cg, "u8", line, col); }
+    if (ty == TY_U16()) { return range_make_str_tok(cg, "u16", line, col); }
+    if (ty == TY_U32()) { return range_make_str_tok(cg, "u32", line, col); }
+    if (ty == TY_U64()) { return range_make_str_tok(cg, "u64", line, col); }
+    if (ty == TY_U128()) { return range_make_str_tok(cg, "u128", line, col); }
+    return -1;
+}
+
+unsafe function range_match_expected_elem(cg: pointer(CodegenCtx), expected_si: i32, is_inc: i32): i32 {
+    if (expected_si < 0 || cg.sr == null) { return -1; }
+    let noff: i32 = dereference(cg.sr.st_offs + expected_si);
+    let nlen: i32 = dereference(cg.sr.st_lens + expected_si);
+    let pfx: String = "Range__T";
+    if (is_inc != 0) { pfx = "RangeInclusive__T"; }
+    let plen: i32 = stdio::str_len(pfx);
+    if (nlen <= plen) { return -1; }
+    let i: i32 = 0;
+    while (i < plen) {
+        if (cast(i32, dereference(cg.sr.names + (noff + i))) != stdio::str_byte_at(pfx, i)) { return -1; }
+        i = i + 1;
+    }
+    let fcnt: i32 = dereference(cg.sr.st_field_count + expected_si);
+    if (fcnt < 1) { return -1; }
+    let fstart: i32 = dereference(cg.sr.st_field_start + expected_si);
+    let et: i32 = dereference(cg.sr.fld_type + fstart);
+    if (range_ty_is_int(et) != 0) { return et; }
+    return -1;
+}
+
+unsafe function range_ga_find_lit(cg: pointer(CodegenCtx), lit: String): i32 {
+    let i: i32 = 0;
+    while (i < g_ga_count) {
+        if (tokens::buf_eq_lit(cg.src, dereference(g_ga_name_off + i),
+                               dereference(g_ga_name_len + i), lit) != 0) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+unsafe function range_lit_sidx(cg: pointer(CodegenCtx), idx: i32, expected_si: i32, emit_err: i32): i32 {
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (np == null || np.kind != ast::AST_RANGE() || np.a < 0 || np.b < 0) { return -1; }
+    let is_inc: i32 = 0;
+    if (tok_kind(cg, np.tok_idx) == tokens::TK_DOTDOTEQ()) { is_inc = 1; }
+    let base_name: String = "Range";
+    if (is_inc != 0) { base_name = "RangeInclusive"; }
+    let exp_et: i32 = range_match_expected_elem(cg, expected_si, is_inc);
+    let l_dummy: i32 = -1;
+    let r_dummy: i32 = -1;
+    let lt: i32 = expr_type_tag(cg, np.a, address(l_dummy));
+    let rt: i32 = expr_type_tag(cg, np.b, address(r_dummy));
+    if (range_ty_is_int(lt) == 0 || range_ty_is_int(rt) == 0) {
+        if (emit_err != 0) { diag::diag_error(np.line, np.col, "range endpoints must be integer types"); }
+        return -1;
+    }
+    let l_lit: i32 = range_is_unsuffixed_num(cg, np.a);
+    let r_lit: i32 = range_is_unsuffixed_num(cg, np.b);
+    let et: i32 = lt;
+    if (exp_et >= 0 && l_lit != 0 && r_lit != 0) {
+        et = exp_et;
+    } elseif (l_lit != 0 && r_lit == 0) {
+        et = rt;
+    } elseif (l_lit == 0 && r_lit != 0) {
+        et = lt;
+    } elseif (lt != rt) {
+        if (exp_et >= 0 && (l_lit != 0 || r_lit != 0)) {
+            et = exp_et;
+        } else {
+            if (emit_err != 0) { diag::diag_error(np.line, np.col, "range endpoints must have matching types"); }
+            return -1;
+        }
+    }
+    let gi: i32 = range_ga_find_lit(cg, base_name);
+    let atok: i32 = range_ty_name_tok(cg, et, np.line, np.col);
+    if (atok < 0) { return -1; }
+    if (gi < 0) {
+        if (emit_err != 0) { diag::diag_error(np.line, np.col, "range type not found (import \"core\")"); }
+        return -1;
+    }
+    let boff: i32 = dereference(g_ga_name_off + gi);
+    let blen: i32 = dereference(g_ga_name_len + gi);
+    let atoks: i32[1];
+    let aptr: i32[1];
+    let aarr: i32[1];
+    let aflags: i32[1];
+    atoks[0] = atok;
+    aptr[0] = 0;
+    aarr[0] = 0;
+    aflags[0] = 0;
+    let mt: i32 = mono_mangle_token_desc(cg, boff, blen,
+                                         address(atoks[0]), address(aptr[0]),
+                                         address(aflags[0]), 1, np.line, np.col);
+    if (mt < 0) { return -1; }
+    let rsi: i32 = find_struct(cg, tok_off(cg, mt), tok_len(cg, mt));
+    if (rsi < 0) {
+        let _ = mono_inst_struct(cg, dereference(g_ga_node + gi),
+                                 address(atoks[0]), address(aptr[0]),
+                                 address(aarr[0]), address(aflags[0]),
+                                 1, mt);
+        rsi = find_struct(cg, tok_off(cg, mt), tok_len(cg, mt));
+    }
+    return rsi;
+}
+
+unsafe function emit_range_lit_addr_ex(cg: pointer(CodegenCtx), idx: i32, expected_si: i32): i32 {
+    let ab: pointer(AsmBuf) = cg.ab;
+    let rsi: i32 = range_lit_sidx(cg, idx, expected_si, 1);
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (rsi < 0 || cg.sr == null || np == null) {
+        ab_str(ab, "    xor eax, eax\n");
+        return -1;
+    }
+    let tsz: i32 = dereference(cg.sr.st_sizes + rsi);
+    let tal: i32 = dereference(cg.sr.st_aligns + rsi);
+    if (tal > 1 && tal <= 16) {
+        let ra: i32 = cg.next_slot % tal;
+        if (ra != 0) { cg.next_slot = cg.next_slot + (tal - ra); }
+    }
+    let alloc: i32 = ((tsz + 7) / 8) * 8;
+    if (alloc < 8) { alloc = 8; }
+    cg.next_slot = cg.next_slot + alloc;
+    let slot: i32 = cg.next_slot;
+    let fstart: i32 = dereference(cg.sr.st_field_start + rsi);
+    let et: i32 = dereference(cg.sr.fld_type + fstart);
+    let fsz: i32 = dereference(cg.sr.fld_sizes + fstart);
+    let end_off: i32 = dereference(cg.sr.fld_byte_offs + (fstart + 1));
+    /* start */
+    emit_expr(cg, np.a);
+    let _ = 0;
+    let l_dummy: i32 = -1;
+    let lt: i32 = expr_type_tag(cg, np.a, address(l_dummy));
+    if (et == TY_I128() || et == TY_U128()) {
+        if (lt != TY_I128() && lt != TY_U128()) {
+            if (lt == TY_I8() || lt == TY_I16() || lt == TY_I32() || lt == TY_I64()) { ab_str(ab, "    cqo\n"); }
+            else { ab_str(ab, "    xor edx, edx\n"); }
+        }
+        ab_str(ab, "    mov [rbp - "); ab_int(ab, cast(i64, slot)); ab_str(ab, "], rax\n");
+        ab_str(ab, "    mov [rbp - "); ab_int(ab, cast(i64, slot - 8)); ab_str(ab, "], rdx\n");
+    } elseif (fsz == 1) {
+        ab_str(ab, "    mov [rbp - "); ab_int(ab, cast(i64, slot)); ab_str(ab, "], al\n");
+    } elseif (fsz == 2) {
+        ab_str(ab, "    mov [rbp - "); ab_int(ab, cast(i64, slot)); ab_str(ab, "], ax\n");
+    } elseif (fsz == 4) {
+        ab_str(ab, "    mov [rbp - "); ab_int(ab, cast(i64, slot)); ab_str(ab, "], eax\n");
+    } else {
+        ab_str(ab, "    mov [rbp - "); ab_int(ab, cast(i64, slot)); ab_str(ab, "], rax\n");
+    }
+    /* end */
+    emit_expr(cg, np.b);
+    let r_dummy: i32 = -1;
+    let rt: i32 = expr_type_tag(cg, np.b, address(r_dummy));
+    if (et == TY_I128() || et == TY_U128()) {
+        if (rt != TY_I128() && rt != TY_U128()) {
+            if (rt == TY_I8() || rt == TY_I16() || rt == TY_I32() || rt == TY_I64()) { ab_str(ab, "    cqo\n"); }
+            else { ab_str(ab, "    xor edx, edx\n"); }
+        }
+        ab_str(ab, "    mov [rbp - "); ab_int(ab, cast(i64, slot - end_off)); ab_str(ab, "], rax\n");
+        ab_str(ab, "    mov [rbp - "); ab_int(ab, cast(i64, slot - end_off - 8)); ab_str(ab, "], rdx\n");
+    } elseif (fsz == 1) {
+        ab_str(ab, "    mov [rbp - "); ab_int(ab, cast(i64, slot - end_off)); ab_str(ab, "], al\n");
+    } elseif (fsz == 2) {
+        ab_str(ab, "    mov [rbp - "); ab_int(ab, cast(i64, slot - end_off)); ab_str(ab, "], ax\n");
+    } elseif (fsz == 4) {
+        ab_str(ab, "    mov [rbp - "); ab_int(ab, cast(i64, slot - end_off)); ab_str(ab, "], eax\n");
+    } else {
+        ab_str(ab, "    mov [rbp - "); ab_int(ab, cast(i64, slot - end_off)); ab_str(ab, "], rax\n");
+    }
+    ab_str(ab, "    lea rax, [rbp - ");
+    ab_int(ab, cast(i64, slot));
+    ab_str(ab, "]\n");
+    return rsi;
+}
+
 unsafe function tuple_lit_sidx(cg: pointer(CodegenCtx), idx: i32, expected_si: i32): i32 {
     if (sidx_is_tuple(cg, expected_si) != 0) { return expected_si; }
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
@@ -8204,6 +8438,11 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
 
     if (np.kind == ast::AST_TUPLE_LIT()) {
         let _ = emit_tuple_lit_addr_ex(cg, idx, -1);
+        return;
+    }
+
+    if (np.kind == ast::AST_RANGE()) {
+        let _ = emit_range_lit_addr_ex(cg, idx, -1);
         return;
     }
 
@@ -10517,6 +10756,8 @@ unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
                 }
                 if (init_np != null && init_np.kind == ast::AST_TUPLE_LIT()) {
                     let _ = emit_tuple_lit_addr_ex(cg, np.a, sidx);
+                } elseif (init_np != null && init_np.kind == ast::AST_RANGE()) {
+                    let _ = emit_range_lit_addr_ex(cg, np.a, sidx);
                 } else {
                     let _ = emit_lvalue_addr(cg, np.a);
                 }

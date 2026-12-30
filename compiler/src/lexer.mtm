@@ -583,6 +583,14 @@ public unsafe function lex_source(src: pointer(byte), src_len: i32, tl: pointer(
             tok_push(tl, tokens::TK_AND(), line, col, i, 2);
             i = i + 2; col = col + 2; continue;
         }
+        if (ch == 46 && next_ch == 46) {
+            if (i + 2 < src_len && cast(i32, dereference(src + (i + 2))) == 61) {
+                tok_push(tl, tokens::TK_DOTDOTEQ(), line, col, i, 3);
+                i = i + 3; col = col + 3; continue;
+            }
+            tok_push(tl, tokens::TK_DOTDOT(), line, col, i, 2);
+            i = i + 2; col = col + 2; continue;
+        }
         if (ch == 124 && next_ch == 124) {
             tok_push(tl, tokens::TK_OR(), line, col, i, 2);
             i = i + 2; col = col + 2; continue;

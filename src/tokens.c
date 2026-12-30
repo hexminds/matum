@@ -199,6 +199,10 @@ const char *tok_type_name(TokenType type) {
         return ",";
     case TOK_DOT:
         return ".";
+    case TOK_DOTDOT:
+        return "..";
+    case TOK_DOTDOTEQ:
+        return "..=";
     case TOK_LPAREN:
         return "(";
     case TOK_RPAREN:

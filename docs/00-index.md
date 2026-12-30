@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.79
+version: 0.80
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -103,21 +103,22 @@ source_of_truth: true
 | [ADR-0051](./adr/0051-panic-and-panic-handler.md) | panic 与 `#[panic_handler]`（Accepted，L2，2026-12-26 用户批准；实施见 TC-0172） |
 | [ADR-0052](./adr/0052-platform-owned-intermediate-asm.md) | 汇编中间文件由平台层统一管理（Accepted，L2，2026-12-27 用户批准；实施见 TC-0174） |
 | [ADR-0053](./adr/0053-abi-boundary-and-section-control.md) | ABI 边界与节区控制（`#[section]` / `#[export_name]` / `extern "<abi>"`）（Accepted，2026-12-27 用户批准；按 S1 开工，见 TC-0177） |
-| [ADR-0054](./adr/0054-macos-x86-64-hosted-target.md) | macOS x86_64 作为一等 hosted 目标（Tatum Mach-O + Darwin 运行时）（Accepted，2026-12-27 用户批准，L2/L3；`MAC-01` 见 TC-0184，实施计划见 `plan/macos-hosted-target-plan.md`） |
-| [ADR-0055](./adr/0055-os-primitive-abstraction-and-utf8-contract.md) | OS 原语抽象层与 UTF-8 单一文本契约（Accepted，2026-12-29 批准；`std.sys` 原语层、按目标实现、窄/宽字节边界方案） |
-| [ADR-0056](./adr/0056-cfg-conditional-compilation.md) | 条件编译属性 `#[cfg]`（顶层声明与导入的编译期静态剔除）（Accepted，2026-12-29 批准，L3；实施卡 `TC-0214` 已完成，`FR-37`/`T-23`） |
-| [ADR-0057](./adr/0057-typeid-type-table.md) | interned `TypeId` 与 `TypeTable` 类型池重构（T3a / NP-09）（Accepted，2026-12-29 用户批准，L3；S1+S2 实施见 `TC-0236`） |
-| [ADR-0058](./adr/0058-definite-init-and-errdefer.md) | 内存模型前置基建 M1：局部变量确定性初始化检查与 `errdefer` 错误早退清理（Accepted，2026-12-30，L3；TC-0260 已落地） |
-| [ADR-0059](./adr/0059-linear-resources.md) | 内存模型 M2：`linear` 线性资源标记、三态消费检查与跨边界原语（Accepted，2026-12-30，L3；`TC-0261` 已落地） |
-| [ADR-0060](./adr/0060-borrow-exclusivity-and-global-isolation.md) | 内存模型 M3：借用独占性、非逃逸引用/视图、返回借用绑定与全局可变隔离（Accepted，2026-12-30，L3；M3b 采纳函数内精简版 Polonius CFG/loan 数据流） |
-| [ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md) | 内存模型 M4a：`MaybeUninit(T)` 与确定性初始化规则收紧（策略 A，Accepted，2026-12-30，L3） |
-| [ADR-0062](./adr/0062-nonblocking-allocator-arena-and-new-delete.md) | 内存模型 M4b：`NonBlockingAllocator`、`Arena-1/2` 与 `new`/`delete` 淘汰策略（Accepted，2026-12-30，L3；N-B + D-A） |
-| [ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md) | 内存模型 M4c：五档原子内存序与切片边界检查 / `get_unchecked`（Accepted，2026-12-30，L3；`Ordering::*` + 常量越界报错 + M4c-1/2） |
-| [ADR-0064](./adr/0064-ssa-noalias-and-bounds-check-elim.md) | 内存模型 M4d：SSA `noalias` 标记与边界检查消除优化（Accepted，2026-12-30，L3；`NA-A` + `BC-A` + 4 项统计，按 M4d-1/2 实施） |
-| [ADR-0065](./adr/0065-zero-heap-str-and-rune.md) | 零堆不可变 `str` 切片与独立 Unicode 标量 `rune`（NP-10 / T3b，Accepted，2026-12-30，L3；按 S1 → S2 实施） |
-| [ADR-0066](./adr/0066-unit-and-tuple-types.md) | 单元类型 `()` 与元组 `(A, B)`（NP-14，Accepted，2026-12-30，L3；Q1=A, Q2=A, Q3=B，按 S1 → S2 实施） |
-| [ADR-0067](./adr/0067-never-type.md) | 永不返回类型 `never`（NP-14，Accepted，2026-12-31，L3；定名 `never`，Q1=B, Q2=A, Q3=A；实施见 `TC-0285`） |
-| [ADR-0068](./adr/0068-untagged-union-type.md) | 原生非标签 `union` 类型（NP-14，Accepted，2026-12-31，L3；Q1=A, Q2=B, Q3=B；实施见 `TC-0286`） |
+| [ADR-0054](./adr/0054-macos-x86-64-hosted-target.md) | macOS x86_64 hosted 目标（Accepted，2026-12-27，`MAC-01` / `TC-0184`） |
+| [ADR-0055](./adr/0055-os-primitive-abstraction-and-utf8-contract.md) | OS 原语抽象层与 UTF-8 单一文本契约（Accepted，2026-12-29） |
+| [ADR-0056](./adr/0056-cfg-conditional-compilation.md) | 条件编译属性 `#[cfg]`（Accepted，2026-12-29，`TC-0214` / `FR-37`） |
+| [ADR-0057](./adr/0057-typeid-type-table.md) | interned `TypeId` 与 `TypeTable` 类型池（Accepted，2026-12-29，`TC-0236`） |
+| [ADR-0058](./adr/0058-definite-init-and-errdefer.md) | 确定性初始化与 `errdefer`（Accepted，2026-12-30，`TC-0260`） |
+| [ADR-0059](./adr/0059-linear-resources.md) | `linear` 线性资源与三态消费检查（Accepted，2026-12-30，`TC-0261`） |
+| [ADR-0060](./adr/0060-borrow-exclusivity-and-global-isolation.md) | 借用独占、非逃逸视图与全局可变隔离（Accepted，2026-12-30） |
+| [ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md) | `MaybeUninit(T)` 与初始化收紧（Accepted，2026-12-30） |
+| [ADR-0062](./adr/0062-nonblocking-allocator-arena-and-new-delete.md) | `NonBlockingAllocator`、`Arena-1/2` 与 `new`/`delete` 淘汰（Accepted，2026-12-30） |
+| [ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md) | 五档原子内存序与切片边界检查（Accepted，2026-12-30） |
+| [ADR-0064](./adr/0064-ssa-noalias-and-bounds-check-elim.md) | SSA `noalias` 与边界检查消除（Accepted，2026-12-30） |
+| [ADR-0065](./adr/0065-zero-heap-str-and-rune.md) | 零堆 `str` 与 `rune`（NP-10，Accepted，2026-12-30） |
+| [ADR-0066](./adr/0066-unit-and-tuple-types.md) | 单元 `()` 与元组 `(A, B)`（NP-14，Accepted，2026-12-30） |
+| [ADR-0067](./adr/0067-never-type.md) | 永不返回类型 `never`（NP-14，Accepted，2026-12-31，`TC-0285`） |
+| [ADR-0068](./adr/0068-untagged-union-type.md) | 原生非标签 `union` 类型（NP-14，Accepted，2026-12-31，`TC-0286`） |
+| [ADR-0069](./adr/0069-range-type.md) | 范围类型 `Range(T)` 与范围字面量（NP-14，Accepted，2026-12-31，`TC-0287`） |
 
 ### 3.2 计划与状态
 

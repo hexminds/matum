@@ -853,6 +853,15 @@ Token *lexer_next_token(Lexer *lex) {
             advance(lex);
             return token_new(TOK_COMMA, ",", lex->line, col);
         case '.':
+            if (peek(lex) == '.') {
+                advance(lex);
+                advance(lex);
+                if (lex->current_char == '=') {
+                    advance(lex);
+                    return token_new(TOK_DOTDOTEQ, "..=", lex->line, col);
+                }
+                return token_new(TOK_DOTDOT, "..", lex->line, col);
+            }
             advance(lex);
             return token_new(TOK_DOT, ".", lex->line, col);
         case '~':

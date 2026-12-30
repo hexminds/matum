@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 225 份：当前 225 份，归档 0 份。
+> 收录 226 份：当前 226 份，归档 0 份。
 
-### 2026-12（205 份）
+### 2026-12（206 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-31 | `SESSION-20261231-04` | ADR-0069 `Range(T)` / `RangeInclusive(T)` 双前端落地与 `NP-14` 收官 | [SESSION-20261231-04.md](SESSION-20261231-04.md) |
 | 2026-12-31 | `SESSION-20261231-03` | ADR-0068 原生非标签 `union` 双前端落地与全量收口 | [SESSION-20261231-03.md](SESSION-20261231-03.md) |
 | 2026-12-31 | `SESSION-20261231-02` | ADR-0067 `never` 类型双前端落地与全量收口 | [SESSION-20261231-02.md](SESSION-20261231-02.md) |
 | 2026-12-31 | `SESSION-20261231-01` | TC-0284 NP-07 `--target=uefi` 双前端落地与收件箱回执消费 | [SESSION-20261231-01.md](SESSION-20261231-01.md) |

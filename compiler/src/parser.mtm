@@ -1639,7 +1639,7 @@ unsafe function parse_and(p: pointer(Parser)): i32 {
     return left;
 }
 
-unsafe function parse_expr(p: pointer(Parser)): i32 {
+unsafe function parse_or_expr(p: pointer(Parser)): i32 {
     let left: i32 = parse_and(p);
     while (cur_kind(p) == tokens::TK_OR()) {
         let ln: i32 = cur_line(p);
@@ -1652,6 +1652,26 @@ unsafe function parse_expr(p: pointer(Parser)): i32 {
         np.a = left;
         np.b = right;
         left = n;
+    }
+    return left;
+}
+
+unsafe function parse_expr(p: pointer(Parser)): i32 {
+    let left: i32 = parse_or_expr(p);
+    if (cur_kind(p) == tokens::TK_DOTDOT() || cur_kind(p) == tokens::TK_DOTDOTEQ()) {
+        let ln: i32 = cur_line(p);
+        let cl: i32 = cur_col(p);
+        let op: i32 = advance(p);
+        let right: i32 = parse_or_expr(p);
+        if (cur_kind(p) == tokens::TK_DOTDOT() || cur_kind(p) == tokens::TK_DOTDOTEQ()) {
+            diag::diag_error(cur_line(p), cur_col(p), "chained range expressions are not allowed");
+        }
+        let n: i32 = ast::ast_new(p.pool, ast::AST_RANGE(), ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        np.tok_idx = op;
+        np.a = left;
+        np.b = right;
+        return n;
     }
     return left;
 }
@@ -2615,12 +2635,16 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             let bad_ns: i32 = 0;
             while (cur_kind(p) != tokens::TK_SEMICOLON() && cur_kind(p) != tokens::TK_EOF()) {
                 if (cur_kind(p) == tokens::TK_DOT()) {
-                    bad_ns = 1;
+                    if (bad_ns == 0) { bad_ns = 1; }
+                } elseif (cur_kind(p) == tokens::TK_DOTDOT() || cur_kind(p) == tokens::TK_DOTDOTEQ()) {
+                    bad_ns = 2;
                 }
                 prev_dot = 0;
                 let _ = advance(p);
             }
-            if (bad_ns != 0) {
+            if (bad_ns == 2) {
+                diag::diag_error(ln, 0, "expected ;, got '..'");
+            } elseif (bad_ns != 0) {
                 diag::diag_error(ln, 0, "expected ;, got '.'");
             }
             let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");

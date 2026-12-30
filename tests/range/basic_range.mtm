@@ -1,0 +1,25 @@
+import "core";
+
+function sum_range(r: Range(i32)): i32 {
+    let acc: i32 = 0;
+    let i: i32 = r.start;
+    while (i < r.end) {
+        acc = acc + i;
+        i = i + 1;
+    }
+    return acc;
+}
+
+function main(): i32 {
+    let r: Range(i32) = 0..5;
+    let empty: Range(i32) = 5..2;
+    let lit: Range(i32);
+    lit.start = 3;
+    lit.end = 7;
+    println(size_of(Range(i32)));
+    println(sum_range(r));
+    println(sum_range(empty));
+    println(lit.start);
+    println(lit.end);
+    return 0;
+}

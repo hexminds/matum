@@ -114,6 +114,8 @@ typedef enum {
     TOK_SCOPE,     /* :: （目标态限定名分隔符，ADR-0017；本卡只加 token，解析由 TC-0025 承接） */
     TOK_COMMA,     /* , */
     TOK_DOT,       /* . */
+    TOK_DOTDOT,    /* .. （半开范围，ADR-0069） */
+    TOK_DOTDOTEQ,  /* ..= （闭区间范围，ADR-0069） */
     TOK_LPAREN,    /* ( */
     TOK_RPAREN,    /* ) */
     TOK_LBRACE,    /* { */

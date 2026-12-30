@@ -1,0 +1,21 @@
+import "core";
+
+function sum_inclusive(r: RangeInclusive(i32)): i32 {
+    let acc: i32 = 0;
+    let i: i32 = r.start;
+    while (i <= r.end) {
+        acc = acc + i;
+        i = i + 1;
+    }
+    return acc;
+}
+
+function main(): i32 {
+    let r: RangeInclusive(i32) = 1..=5;
+    let u8_all: RangeInclusive(u8) = 0..=255;
+    println(size_of(RangeInclusive(i32)));
+    println(sum_inclusive(r));
+    println(cast(i32, u8_all.start));
+    println(cast(i32, u8_all.end));
+    return 0;
+}
