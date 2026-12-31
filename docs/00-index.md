@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.85
+version: 0.86
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -120,7 +120,8 @@ source_of_truth: true
 | [ADR-0068](./adr/0068-untagged-union-type.md) | 原生非标签 `union` 类型（NP-14，Accepted，2026-12-31，`TC-0286`） |
 | [ADR-0069](./adr/0069-range-type.md) | 范围类型 `Range(T)` 与范围字面量（NP-14，Accepted，2026-12-31，`TC-0287`） |
 | [ADR-0070](./adr/0070-full-source-bootstrap-strategy.md) | 全源码可信自举策略（先路线 A `stage0-posix`/TinyCC，远期演进至路线 B，Accepted，2026-12-31） |
-| [ADR-0071](./adr/0071-minimal-dwarf-debug-line.md) | Minimal DWARF `.debug_line` Contract via Tatum Source Markers（CM-10，Proposed，2026-12-31） |
+| [ADR-0071](./adr/0071-minimal-dwarf-debug-line.md) | 最小 DWARF `.debug_line` 契约（CM-10，Accepted） |
+| [ADR-0072](./adr/0072-l2-driver-boundary-and-sysv-path.md) | L2 驱动边界（NP-15）与移除 `convert_masm_to_linux`（CM-12，Accepted） |
 
 ### 3.2 计划与状态
 

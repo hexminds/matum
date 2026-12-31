@@ -1,7 +1,7 @@
 ---
 title: Matum 编译器成熟度补强开发计划（P0～P3）
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.30
+version: 0.31
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -33,7 +33,7 @@ source_of_truth: false
 | P1 | **CM-09b** | P1-d：后端窥孔/强度削减与宽拷贝优化（消除小定长与 L2 `rep movsb`/`rep stosb`） | CM-09 | **Done**（2026-12-31，C11 `x64_peephole_optimize` + `x64_ssa.c` 常量移位/2 的幂乘除模强度削减/`cmp rax, 0`→`test` + `emit_struct_copy_regs`/`emit_zero_mem` 偏移寻址；L2 `asm_peephole.mtm` 与宽拷贝已在 `CM-18` 完成） | [TC-0335](../../.ai/task-cards/TC-0335-cm09b-backend-peephole-sr-wide-copy.md) |
 | P2 | **CM-10** | P2-a：最小 DWARF `.debug_line` 协同 `tatum`（先起草 ADR） | ADR 批准 | In Progress（`ADR-0071` Accepted；S1 `TC-0336` + S2 `TC-0337` C11 `-O0`/`-O1 -g` 完成；待 Linux GDB 断点/栈帧实测） | [ADR-0071](../adr/0071-minimal-dwarf-debug-line.md)、[TC-0336](../../.ai/task-cards/TC-0336-cm10-s1-debug-info-line-markers.md)、[TC-0337](../../.ai/task-cards/TC-0337-cm10-s2-ssa-debug-line.md) |
 | P2 | **CM-11** | P2-b：拆分 L2 `compiler/src/codegen_x64.mtm`（目标转换 / 缓冲 / 单态化 / 内建 ABI / 发射） | — | **Done**（2026-12-31，S1～S12 无环拆出 14 个子模块：`asm_buf`、`codegen_target`、`codegen_abi`、`codegen_types`、`codegen_ctx`、`codegen_mono`、`codegen_runtime`、`codegen_inline_asm`、`codegen_i128`、`codegen_data`、`codegen_sr`、`codegen_lit`、`codegen_check`、`codegen_atomic`，共 28 模块，`18,356→10,815` 行；剩余互递归发射核心留待 `CM-20` IR 决策） | [TC-0311](../../.ai/task-cards/TC-0311-cm11-extract-asm-buf-and-target.md)、[TC-0318](../../.ai/task-cards/TC-0318-cm11-extract-codegen-abi-and-types.md)～[TC-0328](../../.ai/task-cards/TC-0328-cm11-extract-codegen-atomic.md)，延续 `TC-0263` |
-| P2 | **CM-12** | P2-c：消除 L2 `--target=linux-x64` 的 `convert_masm_to_linux` 垫片 & 定案 `NP-15` 边界 | ADR 批准 | Pending | 待起草 ADR |
+| P2 | **CM-12** | P2-c：消除 L2 `--target=linux-x64` 的 `convert_masm_to_linux` 垫片 & 定案 `NP-15` 边界 | ADR 批准 | In Progress（`ADR-0072` Accepted；S1→S3 待开卡） | [ADR-0072](../adr/0072-l2-driver-boundary-and-sysv-path.md) |
 | P2 | **CM-17** | L2-opt-a：L2 接入 `-O0`/`-O1` 优化档位开关与基准护栏（`benchmarks/pi` 等） | CM-09 | **Done**（2026-12-31） | [TC-0308](../../.ai/task-cards/TC-0308-cm17-l2-opt-level-o0-o1.md) |
 | P2 | **CM-18** | L2-opt-b：L2 局部窥孔与强度削减（冗余栈搬运/自拷贝、`cmp x, 0`→`test x, x`、2 的幂乘除改移位、宽拷贝） | CM-17, CM-11 | **Done**（2026-12-31，S1 + S2：`asm_peephole.mtm` 基本块窥孔 + 2 的幂乘除模强度削减 + `BUG-153` 32 位零扩展修复 + `codegen_target.mtm` `HeapReAlloc`/`FindNextFileA` 宽拷贝） | [TC-0314](../../.ai/task-cards/TC-0314-cm18-l2-asm-peephole.md)、[TC-0315](../../.ai/task-cards/TC-0315-cm18-s2-strength-reduction-wide-copy.md) |
 | P2 | **CM-19** | L2-opt-c：L2 标量寄存器缓存与热循环优化（消除 `push/pop` 与冗余 `[rbp - N]` 往返） | CM-18 | **Done**（2026-12-31，S1 + S2：基本块栈暂存/嵌套 FP 栈消除 + 纯叶子函数 `r8`～`r11`/`xmm2`～`xmm13` 按需保存恢复 + `Rule 14` 冗余 `movsd` 折叠；`benchmarks/pi` 确认热循环零栈槽访问后已受串行 `divsd`→`addsd` 延迟链限制，`l2_stage3 -O1` `959.98ms` vs `-O0` `1384.42ms`，进一步追平 C/Rust 需多累加器/展开或 `CM-16` SIMD） | [TC-0316](../../.ai/task-cards/TC-0316-cm19-s1-l2-fp-stack-and-loop-opt.md)、[TC-0317](../../.ai/task-cards/TC-0317-cm19-s2-callee-saved-xmm-leaf-regs.md) |
