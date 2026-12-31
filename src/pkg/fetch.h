@@ -9,9 +9,9 @@
 #ifndef MATUM_FETCH_H
 #define MATUM_FETCH_H
 
-#include "manifest.h"
-#include "lockfile.h"
 #include "depspec.h"
+#include "lockfile.h"
+#include "manifest.h"
 
 /* 按清单逐条获取依赖并输出结果行。
  *

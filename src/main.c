@@ -316,7 +316,7 @@ typedef struct {
     int count;
 } PreludePaths;
 
-/* Resolve the prelude file list (stdio.mtm + ByteBuffer.mtm + memory.mtm +
+/* Resolve the prelude file list (stdio.mtm + byte_buffer.mtm + memory.mtm +
  * alloc_heap.mtm + buffer.mtm + fileio_intrinsics.mtm + platform stdio +
  * platform sys primitive impl, ADR-0055 S1).
  * Each file is parsed separately by main() and loaded as its own module via
@@ -334,7 +334,7 @@ static int read_stdio_pair(const char *common_path, const char *platform_path, P
     char owned_buffer_path[MAIN_PATH_MAX];
     char fileio_path[MAIN_PATH_MAX];
     char sys_path[MAIN_PATH_MAX];
-    if (!sibling_lib_path(buffer_path, sizeof(buffer_path), common_path, "ByteBuffer.mtm") ||
+    if (!sibling_lib_path(buffer_path, sizeof(buffer_path), common_path, "byte_buffer.mtm") ||
         !sibling_lib_path(memory_path, sizeof(memory_path), common_path, "memory.mtm") ||
         !sibling_lib_path(alloc_heap_path, sizeof(alloc_heap_path), common_path,
                           "alloc_heap.mtm") ||

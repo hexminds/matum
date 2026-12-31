@@ -4,13 +4,18 @@
 
 #include <stdlib.h>
 
-typedef struct { int from, to; } DepGraphEdge;
-typedef struct { DepGraphEdge *edges; int count, cap; } DepGraph;
+typedef struct {
+    int from, to;
+} DepGraphEdge;
+typedef struct {
+    DepGraphEdge *edges;
+    int count, cap;
+} DepGraph;
 
 /* 1 = 已加入或已存在，0 = 成环（返回闭合路径），-1 = 分配失败。
  * path 由调用方释放。节点编号须在 [0, node_count) 内。 */
-static int depgraph_add(DepGraph *g, int from, int to, int node_count,
-                        int **path, int *path_count) {
+static int depgraph_add(DepGraph *g, int from, int to, int node_count, int **path,
+                        int *path_count) {
     *path = NULL;
     *path_count = 0;
     if (from < 0)

@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.83
+version: 0.84
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -167,6 +167,7 @@ source_of_truth: true
 | [reference/sources.md](./reference/sources.md) | 外部资料出处 S-01～S-08 | 参考 |
 | [reference/bootstrap-guide.md](./reference/bootstrap-guide.md) | Matum 自举指南：环境准备、一键自举、手工三阶段步骤与常见问题 | 指南 |
 | [reference/toolchain-capabilities.md](./reference/toolchain-capabilities.md) | 工具链与自举能力现状盘点：各工具链/自举路径的保留状态、默认链路与已关闭的 GAS 路径 | 参考 |
+| [reference/string_design/README.md](./reference/string_design/README.md) | 系统字符串与 UTF-8 C11 参考原型说明（原 `src/string/string_design/`，仅作参考草图） | 参考 |
 | [design/keywords.md](./design/keywords.md) | 语言关键字、字面量、类型与运算符规范 | **语言行为事实源** |
 | [design/design.md](./design/design.md) | 语言设计：类型系统、表达式、语句、转换 | **语言行为事实源** |
 | [design/philosophy-and-evolution.md](./design/philosophy-and-evolution.md) | Matum 语言设计思想与演进脉络（「带着镣铐跳舞」理念、六大支柱原则、五阶段演进脉络与长期红线，Draft） | 思想与演进 |

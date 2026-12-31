@@ -9,19 +9,23 @@
  *
  * 不做的事（D5）：获取、校验和比对、锁写入。 */
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include "depverify.h"
 #include "depgraph.h"
 #include "depspec.h"
+#include "platform/platform.h"
 #include "semver.h"
 #include "sha256.h"
-#include "platform/platform.h"
 #include "utils.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #define DEPVERIFY_KEY_MAX 1024
-#define DVERR(...) do { if (!quiet) diag_error(__VA_ARGS__); } while (0)
+#define DVERR(...)                                                                                 \
+    do {                                                                                           \
+        if (!quiet)                                                                                \
+            diag_error(__VA_ARGS__);                                                               \
+    } while (0)
 
 /* 归一化键（path:X→local:X 等）由 depspec_source_key 统一提供，避免两处漂移。 */
 
@@ -38,7 +42,6 @@ static void lock_source_key(const char *source, char *out, size_t cap) {
     }
     snprintf(out, cap, "%s", source);
 }
-
 
 #define VERIFY_PATH_MAX 2048
 
@@ -62,9 +65,9 @@ static void verify_dir(const char *path, char *out, size_t cap) {
         snprintf(out, cap, ".");
 }
 
-static int verify_package_path(const DepSpec *spec, const LockPackage *pkg,
-                               const char *decl_path, const char *root_dir,
-                               const char *registry_root, char *out, size_t cap) {
+static int verify_package_path(const DepSpec *spec, const LockPackage *pkg, const char *decl_path,
+                               const char *root_dir, const char *registry_root, char *out,
+                               size_t cap) {
     char base[VERIFY_PATH_MAX];
     verify_dir(decl_path, base, sizeof(base));
     int n = -1;
@@ -92,9 +95,8 @@ static int verify_package_path(const DepSpec *spec, const LockPackage *pkg,
     return n >= 0 && (size_t)n < cap;
 }
 
-static int depverify_run(const Manifest *m, const LockFile *lf,
-                         const char *manifest_path, const char *lock_path,
-                         const char *registry_root, int quiet) {
+static int depverify_run(const Manifest *m, const LockFile *lf, const char *manifest_path,
+                         const char *lock_path, const char *registry_root, int quiet) {
     int ok = 1, spec_failed = 0, verified = 0;
     int *matched = (int *)calloc((size_t)(lf->count > 0 ? lf->count : 1), sizeof(int));
     size_t capacity = (size_t)lf->count + 1;
@@ -145,15 +147,14 @@ static int depverify_run(const Manifest *m, const LockFile *lf,
             }
             if (hit < 0) {
                 DVERR(path, d->line, 0,
-                           "dependency '%s' has no entry in the lock file (source '%s')",
-                           d->alias, key);
+                      "dependency '%s' has no entry in the lock file (source '%s')", d->alias, key);
                 ok = 0;
                 depspec_free(&spec);
                 continue;
             }
             if (hit2 >= 0) {
-                DVERR(lock_path, lf->packages[hit2].line, 0,
-                           "two lock entries share source '%s'", key);
+                DVERR(lock_path, lf->packages[hit2].line, 0, "two lock entries share source '%s'",
+                      key);
                 ok = 0;
                 depspec_free(&spec);
                 continue;
@@ -162,33 +163,33 @@ static int depverify_run(const Manifest *m, const LockFile *lf,
             if (spec.scheme == DEPSPEC_REGISTRY && spec.version_req &&
                 strcmp(spec.version_req, "*") != 0) {
                 int satisfied = spec.has_range
-                    ? semver_range_accepts_exact(&spec.range, pkg->version)
-                    : strcmp(spec.version_req, pkg->version) == 0;
+                                    ? semver_range_accepts_exact(&spec.range, pkg->version)
+                                    : strcmp(spec.version_req, pkg->version) == 0;
                 if (!satisfied) {
                     if (spec.has_range)
                         DVERR(path, d->line, 0,
-                                   "locked version '%s' for '%s' does not satisfy constraint '%s'",
-                                   pkg->version, spec.package_id, spec.version_req);
+                              "locked version '%s' for '%s' does not satisfy constraint '%s'",
+                              pkg->version, spec.package_id, spec.version_req);
                     else
                         DVERR(path, d->line, 0,
-                                   "dependency '%s' requires version '%s' but the lock pins '%s'",
-                                   d->alias, spec.version_req, pkg->version);
+                              "dependency '%s' requires version '%s' but the lock pins '%s'",
+                              d->alias, spec.version_req, pkg->version);
                     ok = 0;
                     depspec_free(&spec);
                     continue;
                 }
             }
             int *cycle = NULL, cycle_count = 0;
-            int edge = depgraph_add(&graph, current->lock_index, hit, lf->count,
-                                    &cycle, &cycle_count);
+            int edge =
+                depgraph_add(&graph, current->lock_index, hit, lf->count, &cycle, &cycle_count);
             if (edge <= 0) {
                 if (edge == 0) {
                     char chain[VERIFY_PATH_MAX];
                     size_t off = 0;
                     chain[0] = '\0';
                     for (int k = 0; k < cycle_count; k++) {
-                        int n = snprintf(chain + off, sizeof(chain) - off, "%s%s",
-                                         k ? " -> " : "", lf->packages[cycle[k]].name);
+                        int n = snprintf(chain + off, sizeof(chain) - off, "%s%s", k ? " -> " : "",
+                                         lf->packages[cycle[k]].name);
                         if (n < 0 || (size_t)n >= sizeof(chain) - off)
                             break;
                         off += (size_t)n;
@@ -207,10 +208,9 @@ static int depverify_run(const Manifest *m, const LockFile *lf,
                 matched[hit] = 1;
                 verified++;
                 char child_path[VERIFY_PATH_MAX];
-                if (!verify_package_path(&spec, pkg, path, root_dir, registry_root,
-                                         child_path, sizeof(child_path))) {
-                    DVERR(path, d->line, 0, "cannot locate manifest for dependency '%s'",
-                               d->alias);
+                if (!verify_package_path(&spec, pkg, path, root_dir, registry_root, child_path,
+                                         sizeof(child_path))) {
+                    DVERR(path, d->line, 0, "cannot locate manifest for dependency '%s'", d->alias);
                     ok = 0;
                     spec_failed = 1;
                 } else if (platform_path_kind(child_path) == 2) {
@@ -221,8 +221,8 @@ static int depverify_run(const Manifest *m, const LockFile *lf,
                     } else if (strcmp(child.id, pkg->name) != 0 ||
                                strcmp(child.version, pkg->version) != 0) {
                         DVERR(child_path, child.id_line, 0,
-                                   "manifest identity '%s@%s' does not match lock '%s@%s'",
-                                   child.id, child.version, pkg->name, pkg->version);
+                              "manifest identity '%s@%s' does not match lock '%s@%s'", child.id,
+                              child.version, pkg->name, pkg->version);
                         manifest_free(&child);
                         ok = 0;
                     } else {
@@ -242,8 +242,7 @@ static int depverify_run(const Manifest *m, const LockFile *lf,
         for (int j = 0; j < lf->count; j++) {
             if (!matched[j]) {
                 DVERR(lock_path, lf->packages[j].line, 0,
-                           "lock entry '%s' is not required by the manifest",
-                           lf->packages[j].source);
+                      "lock entry '%s' is not required by the manifest", lf->packages[j].source);
                 ok = 0;
             }
         }
@@ -259,15 +258,13 @@ static int depverify_run(const Manifest *m, const LockFile *lf,
     return ok;
 }
 
-int depverify_check(const Manifest *m, const LockFile *lf,
-                    const char *manifest_path, const char *lock_path,
-                    const char *registry_root) {
+int depverify_check(const Manifest *m, const LockFile *lf, const char *manifest_path,
+                    const char *lock_path, const char *registry_root) {
     return depverify_run(m, lf, manifest_path, lock_path, registry_root, 0);
 }
 
-int depverify_check_quiet(const Manifest *m, const LockFile *lf,
-                          const char *manifest_path, const char *lock_path,
-                          const char *registry_root) {
+int depverify_check_quiet(const Manifest *m, const LockFile *lf, const char *manifest_path,
+                          const char *lock_path, const char *registry_root) {
     return depverify_run(m, lf, manifest_path, lock_path, registry_root, 1);
 }
 
@@ -313,12 +310,15 @@ int depverify_frozen(const Manifest *m, const LockFile *lf, const char *manifest
             for (int j = 0; j < lf->count; j++) {
                 char lkey[DEPVERIFY_KEY_MAX];
                 lock_source_key(lf->packages[j].source, lkey, sizeof(lkey));
-                if (strcmp(lkey, key) == 0) { hit = j; break; }
+                if (strcmp(lkey, key) == 0) {
+                    hit = j;
+                    break;
+                }
             }
             if (hit < 0) {
                 const char *id = spec.scheme == DEPSPEC_REGISTRY ? spec.package_id
-                               : spec.scheme == DEPSPEC_PATH ? spec.path
-                               : spec.url;
+                                 : spec.scheme == DEPSPEC_PATH   ? spec.path
+                                                                 : spec.url;
                 diag_error(path, d->line, 0, "no lock entry for '%s'", id ? id : key);
                 ok = 0;
                 depspec_free(&spec);
@@ -330,8 +330,8 @@ int depverify_frozen(const Manifest *m, const LockFile *lf, const char *manifest
             }
             matched[hit] = 1;
             char child_path[VERIFY_PATH_MAX];
-            if (!verify_package_path(&spec, &lf->packages[hit], path, root_dir,
-                                     registry_root, child_path, sizeof(child_path))) {
+            if (!verify_package_path(&spec, &lf->packages[hit], path, root_dir, registry_root,
+                                     child_path, sizeof(child_path))) {
                 diag_error(path, d->line, 0, "cannot locate manifest for dependency '%s'",
                            d->alias);
                 ok = 0;

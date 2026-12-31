@@ -1,10 +1,10 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.30
+version: 0.31
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2026-12-31
 source_of_truth: true
 ---
 
@@ -136,7 +136,7 @@ python tools/verify.py --fast         # 跨平台构建 + 快速回归
 . .\setup_env.ps1
 $srcs = Get-ChildItem src -Recurse -Filter *.c |
     Where-Object { $_.FullName -notmatch '\\platform\\windows\\' -and $_.FullName -notmatch '\\string\\' } |
-    ForEach-Object { $_.FullName }        # src\string\string_design 是设计草图，不在 CMake 源码表里
+    ForEach-Object { $_.FullName }        # docs\reference\string_design 是设计草图，不在 CMake 源码表里
 New-Item -ItemType Directory -Force -Path tests\_test_tmp\gascheck\obj | Out-Null
 cl /nologo /std:c11 /utf-8 /D_CRT_SECURE_NO_WARNINGS /Isrc /Isrc\platform /Isrc\platform\linux `
    /Fotests\_test_tmp\gascheck\obj\ /Fetests\_test_tmp\gascheck\matumc_gas.exe @srcs

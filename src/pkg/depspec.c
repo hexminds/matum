@@ -15,14 +15,14 @@
  *
  * 只做语法判定与范围解析（SemVer 语义见 ADR-0042），不获取依赖（ADR-0019 D5）。 */
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <ctype.h>
-#include <stdarg.h>
 #include "depspec.h"
 #include "manifest.h"
 #include "utils.h"
+#include <ctype.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 void depspec_init(DepSpec *s) {
     s->scheme = DEPSPEC_NONE;
@@ -54,8 +54,8 @@ static int spec_error(const char *spec, const char *alias, const char *path, int
     va_start(ap, fmt);
     vsnprintf(detail, sizeof(detail), fmt, ap);
     va_end(ap);
-    diag_error(path, line, 0, "invalid dependency spec '%s' for alias '%s': %s",
-               spec ? spec : "", alias ? alias : "", detail);
+    diag_error(path, line, 0, "invalid dependency spec '%s' for alias '%s': %s", spec ? spec : "",
+               alias ? alias : "", detail);
     return 0;
 }
 
@@ -65,9 +65,7 @@ static int is_unreserved(char c) {
     return isalnum((unsigned char)c) || c == '-' || c == '.' || c == '_' || c == '~';
 }
 
-static int is_path_char(char c) {
-    return is_unreserved(c) || c == '/';
-}
+static int is_path_char(char c) { return is_unreserved(c) || c == '/'; }
 
 static int is_url_char(char c) {
     return is_unreserved(c) || c == '/' || c == '?' || c == '=' || c == '&';
@@ -87,8 +85,8 @@ static char *dup_body(const char *body, size_t len) {
 }
 
 /* path: 相对路径。基准是清单文件所在目录（解析期不展开，ADR-0019 D1）。 */
-static int parse_path(const char *spec, const char *body, const char *alias,
-                      const char *path_file, int line, DepSpec *out) {
+static int parse_path(const char *spec, const char *body, const char *alias, const char *path_file,
+                      int line, DepSpec *out) {
     if (!*body)
         return spec_error(spec, alias, path_file, line, "path must not be empty");
     if (body[0] == '/')
@@ -101,8 +99,8 @@ static int parse_path(const char *spec, const char *body, const char *alias,
         return spec_error(spec, alias, path_file, line, "path must not contain '#'");
     for (const char *p = body; *p; p++) {
         if (!is_path_char(*p))
-            return spec_error(spec, alias, path_file, line,
-                              "path contains invalid character '%c'", *p);
+            return spec_error(spec, alias, path_file, line, "path contains invalid character '%c'",
+                              *p);
     }
     out->path = dup_body(body, strlen(body));
     if (!out->path)
@@ -136,8 +134,8 @@ static int parse_registry(const char *spec, const char *body, const char *alias,
     if (strcmp(ver, "*") != 0) {
         char detail[256];
         if (!semver_range_parse(ver, &out->range, detail, sizeof(detail)))
-            return spec_error(spec, alias, path_file, line,
-                              "registry version range is invalid: %s", detail);
+            return spec_error(spec, alias, path_file, line, "registry version range is invalid: %s",
+                              detail);
         if (strpbrk(ver, "^~><=|"))
             out->has_range = 1;
         else
@@ -155,8 +153,8 @@ static int parse_registry(const char *spec, const char *body, const char *alias,
 }
 
 /* git: 只接受 https://，无 userinfo；# 之后是 7～40 位 hex rev（原样保留，不补齐）。 */
-static int parse_git(const char *spec, const char *body, const char *alias,
-                     const char *path_file, int line, DepSpec *out) {
+static int parse_git(const char *spec, const char *body, const char *alias, const char *path_file,
+                     int line, DepSpec *out) {
     if (strncmp(body, "https://", 8) != 0)
         return spec_error(spec, alias, path_file, line, "git url must start with https://");
 
@@ -202,8 +200,7 @@ static int parse_git(const char *spec, const char *body, const char *alias,
     return 1;
 }
 
-int depspec_parse(const char *spec, const char *alias, const char *path, int line,
-                  DepSpec *out) {
+int depspec_parse(const char *spec, const char *alias, const char *path, int line, DepSpec *out) {
     depspec_init(out);
     if (!spec || !*spec)
         return spec_error(spec, alias, path, line,
@@ -213,8 +210,7 @@ int depspec_parse(const char *spec, const char *alias, const char *path, int lin
     for (const char *p = spec; *p; p++) {
         unsigned char c = (unsigned char)*p;
         if (c >= 0x80 || c == ' ' || c == '\t' || c == '\r' || c == '\n')
-            return spec_error(spec, alias, path, line,
-                              "spec must be ASCII without spaces or tabs");
+            return spec_error(spec, alias, path, line, "spec must be ASCII without spaces or tabs");
     }
 
     if (strncmp(spec, "path:", 5) == 0)
@@ -262,8 +258,8 @@ void depspec_print(const char *alias, const DepSpec *s) {
     default:
         break;
     }
-    printf("spec=%s scheme=%s target=%s version=%s rev=%s\n",
-           alias ? alias : "", scheme, target, version, rev);
+    printf("spec=%s scheme=%s target=%s version=%s rev=%s\n", alias ? alias : "", scheme, target,
+           version, rev);
     if (s->has_range)
         depspec_print_range(alias, s);
 }
@@ -272,10 +268,8 @@ void depspec_print_range(const char *alias, const DepSpec *s) {
     char expanded[512];
     if (!semver_range_expand(&s->range, expanded, sizeof(expanded)))
         return; /* 不应发生：已通过解析的范围必可展开 */
-    printf("range=%s req=%s expanded=%s\n",
-           alias ? alias : "",
-           s->version_req ? s->version_req : "",
-           expanded);
+    printf("range=%s req=%s expanded=%s\n", alias ? alias : "",
+           s->version_req ? s->version_req : "", expanded);
 }
 
 int depspec_source_key(const DepSpec *s, char *out, size_t cap) {

@@ -34,8 +34,7 @@ void depspec_free(DepSpec *s);
 /* 解析一条 spec。失败时经 diag_error 报
  *   <path>:<line>: error: invalid dependency spec '<spec>' for alias '<alias>': <detail>
  * 返回 1 成功 / 0 失败（失败时 out 已 depspec_init，无需调用方清理）。 */
-int depspec_parse(const char *spec, const char *alias, const char *path, int line,
-                  DepSpec *out);
+int depspec_parse(const char *spec, const char *alias, const char *path, int line, DepSpec *out);
 
 /* 归一化输出（TC-0031 测试契约，每条依赖一行）：
  *   spec=<alias> scheme=<path|registry|git> target=<...> version=<v|-> rev=<r|->

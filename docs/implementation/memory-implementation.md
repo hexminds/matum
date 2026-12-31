@@ -1,10 +1,10 @@
 ---
 title: Matum 内存管理实现说明
 doc_id: IMPL-MEMORY
-version: 0.8
+version: 0.9
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2026-12-31
 source_of_truth: false
 ---
 
@@ -132,7 +132,7 @@ export unsafe function str_find_str(s: Str, needle: Str, from: usize): isize
 export unsafe function str_slice_checked(s: Str, start: usize, end: usize): Result(Str, StringError)
 ```
 
-严格 UTF-8 校验（移植自 `src/string/string_design/sys_string.c`）：拒绝续字节作起始、过长编码、UTF-16 代理区、U+10FFFF 以上。失败时经 `error_offset` 写出出错字节下标（可为 null）。`utf8_decode_next` 出错不推进 `*pos`；`utf8_decode_lossy_next` 遇非法/截断按 maximal subpart 消费 1～3 字节并返回 `U+FFFD`；`utf8_encode_rune` 非法输入 `INVALID_ARGUMENT`、容量不足 `OUT_OF_BOUNDS`。全部零堆，读 `Str.ptr` 的函数标 `unsafe`（ADR-0032）。
+严格 UTF-8 校验（移植自 `docs/reference/string_design/sys_string.c`）：拒绝续字节作起始、过长编码、UTF-16 代理区、U+10FFFF 以上。失败时经 `error_offset` 写出出错字节下标（可为 null）。`utf8_decode_next` 出错不推进 `*pos`；`utf8_decode_lossy_next` 遇非法/截断按 maximal subpart 消费 1～3 字节并返回 `U+FFFD`；`utf8_encode_rune` 非法输入 `INVALID_ARGUMENT`、容量不足 `OUT_OF_BOUNDS`。全部零堆，读 `Str.ptr` 的函数标 `unsafe`（ADR-0032）。
 
 `str_slice_checked(s, start, end)`（TC-0154 / 计划 T1b）：`start > end` 或 `end > s.length` → `OUT_OF_BOUNDS`；任一界不是字符边界 → `INVALID_UTF8`；`length != 0 && ptr == null` → `INVALID_ARGUMENT`；成功 `Ok(Str{ptr: s.ptr + start, length: end - start})`，零堆，返回视图借用原存储。
 

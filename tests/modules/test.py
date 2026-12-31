@@ -146,7 +146,7 @@ if __name__ == "__main__":
     expected_stdlib = {
         "core.mtm": "core",
         "memory.mtm": "core::memory",
-        "ByteBuffer.mtm": "core::bytebuffer",
+        "byte_buffer.mtm": "core::bytebuffer",
         "alloc.mtm": "alloc",
         "alloc_heap.mtm": "alloc::heap",
         "buffer.mtm": "alloc::buffer",

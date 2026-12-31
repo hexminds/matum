@@ -5,15 +5,15 @@
  * 不获取依赖、不求解版本、不比对校验和。
  * 与 `matum.toml` 解析器相互独立（ADR-0019 D4）：不接受 `[package]`、不接受注释。 */
 
+#include "lockfile.h"
+#include "manifest.h"
+#include "platform/platform.h"
+#include "semver.h"
+#include "utils.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
-#include "lockfile.h"
-#include "manifest.h"
-#include "semver.h"
-#include "platform/platform.h"
-#include "utils.h"
 
 static const char *const PACKAGE_KEYS[4] = {"name", "version", "source", "checksum"};
 #define LOCK_BLOCK_MAX 4096
@@ -39,8 +39,7 @@ void lockfile_free(LockFile *lf) {
 void lockfile_print(const LockFile *lf) {
     printf("version=%d\n", lf->format_version);
     for (int i = 0; i < lf->count; i++) {
-        printf("package=%s %s %s %s\n",
-               lf->packages[i].name, lf->packages[i].version,
+        printf("package=%s %s %s %s\n", lf->packages[i].name, lf->packages[i].version,
                lf->packages[i].source, lf->packages[i].checksum);
     }
 }
@@ -51,9 +50,7 @@ static char *skip_ws(char *p) {
     return p;
 }
 
-static int is_key_char(char c) {
-    return isalnum((unsigned char)c) || c == '-' || c == '_';
-}
+static int is_key_char(char c) { return isalnum((unsigned char)c) || c == '-' || c == '_'; }
 
 /* 解析双引号字符串；结束后只允许行尾空白。 */
 static char *parse_quoted(char **pp, const char *path, int line, const char *field) {
@@ -71,7 +68,10 @@ static char *parse_quoted(char **pp, const char *path, int line, const char *fie
         if (n + 1 >= cap) {
             cap *= 2;
             char *tmp = (char *)realloc(out, cap);
-            if (!tmp) { free(out); return NULL; }
+            if (!tmp) {
+                free(out);
+                return NULL;
+            }
             out = tmp;
         }
         out[n++] = *p++;
@@ -224,8 +224,7 @@ static int check_order(const LockFile *lf, int i, const char *path) {
         return 0;
     }
     if (cmp == 0 && strcmp(prev->version, cur->version) == 0) {
-        diag_error(path, 0, 0, "duplicate package '%s' version '%s'",
-                   cur->name, cur->version);
+        diag_error(path, 0, 0, "duplicate package '%s' version '%s'", cur->name, cur->version);
         return 0;
     }
     return 1;
@@ -250,17 +249,21 @@ int lockfile_parse(const char *path, LockFile *lf) {
 
     while (cursor && *cursor) {
         char *eol = strchr(cursor, '\n');
-        if (eol) *eol = '\0';
+        if (eol)
+            *eol = '\0';
         char *line_end = cursor + strlen(cursor);
-        while (line_end > cursor && (line_end[-1] == '\r' || line_end[-1] == ' ' ||
-                                     line_end[-1] == '\t'))
+        while (line_end > cursor &&
+               (line_end[-1] == '\r' || line_end[-1] == ' ' || line_end[-1] == '\t'))
             *--line_end = '\0';
         line_no++;
         char *p = skip_ws(cursor);
 
         if (*p == '\0') {
             if (in_pkg) {
-                if (!close_block(key_index, path, block_line)) { ok = 0; goto next_line; }
+                if (!close_block(key_index, path, block_line)) {
+                    ok = 0;
+                    goto next_line;
+                }
                 in_pkg = 0;
             }
             blanks++;
@@ -281,8 +284,8 @@ int lockfile_parse(const char *path, LockFile *lf) {
             }
             char *value = skip_ws(eq + 1);
             if (strcmp(value, "1") != 0) {
-                diag_error(path, line_no, 0,
-                           "unsupported lock format version '%s' (expected 1)", value);
+                diag_error(path, line_no, 0, "unsupported lock format version '%s' (expected 1)",
+                           value);
                 ok = 0;
                 goto next_line;
             }
@@ -311,15 +314,16 @@ int lockfile_parse(const char *path, LockFile *lf) {
                 goto next_line;
             }
             if (blanks != 1) {
-                diag_error(path, line_no, 0,
-                           "expected exactly one blank line before [[package]]");
+                diag_error(path, line_no, 0, "expected exactly one blank line before [[package]]");
                 ok = 0;
                 goto next_line;
             }
-            LockPackage *tmp = (LockPackage *)grow_array(lf->packages, &lf->cap,
-                                                         lf->count + 1,
+            LockPackage *tmp = (LockPackage *)grow_array(lf->packages, &lf->cap, lf->count + 1,
                                                          sizeof(LockPackage));
-            if (!tmp) { ok = 0; goto next_line; }
+            if (!tmp) {
+                ok = 0;
+                goto next_line;
+            }
             lf->packages = tmp;
             lf->packages[lf->count].name = NULL;
             lf->packages[lf->count].version = NULL;
@@ -365,7 +369,10 @@ int lockfile_parse(const char *path, LockFile *lf) {
             }
             int found = -1;
             for (int i = 0; i < 4; i++) {
-                if (strcmp(key, PACKAGE_KEYS[i]) == 0) { found = i; break; }
+                if (strcmp(key, PACKAGE_KEYS[i]) == 0) {
+                    found = i;
+                    break;
+                }
             }
             if (found < 0) {
                 diag_error(path, line_no, 0, "unknown field '%s' in [[package]]", key);
@@ -378,29 +385,38 @@ int lockfile_parse(const char *path, LockFile *lf) {
                 goto next_line;
             }
             if (found > key_index) {
-                diag_error(path, line_no, 0, "field '%s' out of order (expected '%s')",
-                           key, PACKAGE_KEYS[key_index]);
+                diag_error(path, line_no, 0, "field '%s' out of order (expected '%s')", key,
+                           PACKAGE_KEYS[key_index]);
                 ok = 0;
                 goto next_line;
             }
             char *vp = skip_ws(eq + 1);
             char *value = parse_quoted(&vp, path, line_no, key);
-            if (!value) { ok = 0; goto next_line; }
+            if (!value) {
+                ok = 0;
+                goto next_line;
+            }
             LockPackage *pkg = &lf->packages[lf->count - 1];
-            if (found == 0) pkg->name = value;
-            else if (found == 1) pkg->version = value;
-            else if (found == 2) pkg->source = value;
-            else pkg->checksum = value;
+            if (found == 0)
+                pkg->name = value;
+            else if (found == 1)
+                pkg->version = value;
+            else if (found == 2)
+                pkg->source = value;
+            else
+                pkg->checksum = value;
             key_index++;
         }
 
     next_line:
-        if (!eol) break;
+        if (!eol)
+            break;
         cursor = eol + 1;
     }
 
     if (in_pkg && ok) {
-        if (!close_block(key_index, path, block_line)) ok = 0;
+        if (!close_block(key_index, path, block_line))
+            ok = 0;
         in_pkg = 0;
     }
     if (ok && !seen_version) {
@@ -414,15 +430,15 @@ int lockfile_parse(const char *path, LockFile *lf) {
             if (is_leaf_name(pkg->name)) {
                 /* ADR-0046 D2/D3：叶子版本固定 "-"，source 由 name 唯一决定。 */
                 if (strcmp(pkg->version, "-") != 0) {
-                    diag_error(path, 0, 0,
-                               "invalid leaf entry '%s': version must be '-'", pkg->name);
+                    diag_error(path, 0, 0, "invalid leaf entry '%s': version must be '-'",
+                               pkg->name);
                     ok = 0;
                     break;
                 }
                 if (strncmp(pkg->name, "local:", 6) == 0) {
                     if (strcmp(pkg->source, pkg->name) != 0) {
-                        diag_error(path, 0, 0,
-                                   "invalid leaf entry '%s': source must equal name", pkg->name);
+                        diag_error(path, 0, 0, "invalid leaf entry '%s': source must equal name",
+                                   pkg->name);
                         ok = 0;
                         break;
                     }
@@ -461,12 +477,16 @@ int lockfile_parse(const char *path, LockFile *lf) {
                 ok = 0;
                 break;
             }
-            if (!check_order(lf, i, path)) { ok = 0; break; }
+            if (!check_order(lf, i, path)) {
+                ok = 0;
+                break;
+            }
         }
     }
 
     free(text);
-    if (!ok) lockfile_free(lf);
+    if (!ok)
+        lockfile_free(lf);
     return ok;
 }
 

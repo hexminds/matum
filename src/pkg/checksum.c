@@ -14,13 +14,13 @@
  * src/platform/：该目录目前只抽象「汇编 + 链接」两件事，目录遍历不是那条契约的一部分
  * （见 TC-0032 卡偏离项 2）。 */
 
+#include "checksum.h"
+#include "platform/platform.h"
+#include "sha256.h"
+#include "utils.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "checksum.h"
-#include "sha256.h"
-#include "utils.h"
-#include "platform/platform.h"
 
 #define CK_PATH_MAX 2048
 
@@ -150,7 +150,7 @@ static int walk_entry(const char *name, int is_dir, int is_symlink, void *ctx) {
 }
 
 static void walk_dir(Walk *w, const char *abs_dir, const char *rel_dir) {
-    WalkCtx wc = { w, abs_dir, rel_dir };
+    WalkCtx wc = {w, abs_dir, rel_dir};
     if (!platform_list_dir(abs_dir, walk_entry, &wc)) {
         diag_error(NULL, 0, 0, "cannot read directory '%s'", abs_dir);
         w->ok = 0;
@@ -163,9 +163,7 @@ static int cmp_entry(const void *a, const void *b) {
     return strcmp(x->rel, y->rel); /* 相对路径的 UTF-8 字节序 */
 }
 
-int checksum_is_dir(const char *path) {
-    return platform_path_kind(path) == 1;
-}
+int checksum_is_dir(const char *path) { return platform_path_kind(path) == 1; }
 
 int checksum_tree(const char *root, char out_hex[65]) {
     if (!root || !*root) {

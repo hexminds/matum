@@ -1,3 +1,13 @@
+---
+title: Systems String Prototype (C11 Design Sketch)
+doc_id: REF-STRING-DESIGN
+version: 0.1
+status: Accepted
+owner: funnyddq
+last_reviewed: 2026-12-31
+source_of_truth: false
+---
+
 # Systems string prototype
 
 Files:

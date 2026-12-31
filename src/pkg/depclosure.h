@@ -21,7 +21,7 @@
  * registry_root 为 NULL 或空串时用默认根 <清单所在目录>/registry；lf 为 NULL 表示无锁可比
  * （走无锁求解路径）。全部有解返回 1（末尾打印汇总行）；任一失败经 diag_error 报错并返回 0。 */
 int depclosure_resolve(const Manifest *root, const LockFile *lf, const char *manifest_path,
-                        const char *registry_root);
+                       const char *registry_root);
 
 /* 获取闭包中的依赖，按声明序输出，不写锁。 */
 int depclosure_fetch(const Manifest *root, const LockFile *lf, const char *manifest_path,
@@ -29,7 +29,8 @@ int depclosure_fetch(const Manifest *root, const LockFile *lf, const char *manif
 
 /* ADR-0045 D1–D4 / ADR-0046：求解闭包、逐包复算 checksum、按 (name, version) 升序
  * 原子写出 <lock_path>（全量重写）。lf 为既有锁（锁优先求解，只读），可为 NULL。
- * 成功打印 updated=<n> 并返回 1；任一依赖满足不了 / git 未缓存 / 写盘失败经 diag_error 报错并返回 0。 */
+ * 成功打印 updated=<n> 并返回 1；任一依赖满足不了 / git 未缓存 / 写盘失败经 diag_error 报错并返回
+ * 0。 */
 int depclosure_write_lock(const Manifest *root, const LockFile *lf, const char *manifest_path,
                           const char *registry_root, const char *lock_path);
 

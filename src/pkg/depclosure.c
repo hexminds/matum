@@ -16,10 +16,10 @@
  * TC-0141 扩展 --update-lock 闭包快照写入（ADR-0045 / ADR-0046）。属 C 前端编译驱动层；
  * 自举前端不参与（ADR-0043 C6 / ADR-0045 C6）。 */
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdarg.h>
 
 #include "checksum.h"
 #include "depclosure.h"
@@ -27,11 +27,11 @@
 #include "depspec.h"
 #include "fetch.h"
 #include "manifest.h"
+#include "platform/platform.h"
 #include "resolve.h"
 #include "semver.h"
 #include "sha256.h"
 #include "utils.h"
-#include "platform/platform.h"
 
 #define CL_PATH_MAX 2048
 #define CL_KEY_MAX 1024
@@ -46,8 +46,8 @@ static int cl_check_len(const char *src, size_t cap, const char *what, const cha
     size_t len = strlen(src);
     if (len >= cap) {
         if (label)
-            diag_error(path, line, 0, "%s for '%s' is too long (%zu bytes, limit %zu bytes)",
-                       what, label, len, cap - 1);
+            diag_error(path, line, 0, "%s for '%s' is too long (%zu bytes, limit %zu bytes)", what,
+                       label, len, cap - 1);
         else
             diag_error(path, line, 0, "%s is too long (%zu bytes, limit %zu bytes)", what, len,
                        cap - 1);
@@ -75,8 +75,8 @@ static int cl_format_checked(char *dst, size_t cap, const char *what, const char
     if (n < 0 || (size_t)n >= cap) {
         dst[0] = '\0';
         if (label)
-            diag_error(path, line, 0, "%s for '%s' is too long (%d bytes, limit %zu bytes)",
-                       what, label, n < 0 ? 0 : n, cap - 1);
+            diag_error(path, line, 0, "%s for '%s' is too long (%d bytes, limit %zu bytes)", what,
+                       label, n < 0 ? 0 : n, cap - 1);
         else
             diag_error(path, line, 0, "%s is too long (%d bytes, limit %zu bytes)", what,
                        n < 0 ? 0 : n, cap - 1);
@@ -98,8 +98,8 @@ typedef struct {
     char identity[CL_KEY_MAX];
     char id[CL_ID_MAX];
     char src_key[CL_KEY_MAX];
-    char lock_name[CL_KEY_MAX];   /* ADR-0045 D2：锁 name */
-    char lock_source[CL_KEY_MAX]; /* ADR-0045 D3：锁 source（git 带 #<40hex>） */
+    char lock_name[CL_KEY_MAX];    /* ADR-0045 D2：锁 name */
+    char lock_source[CL_KEY_MAX];  /* ADR-0045 D3：锁 source（git 带 #<40hex>） */
     char lock_version[CL_VER_MAX]; /* ADR-0046 D2：锁 version（无清单叶子为 "-"） */
     char version[CL_VER_MAX];
     char checksum[80];
@@ -241,8 +241,8 @@ static int cl_validate_spec(const DepSpec *s, const char *alias, const char *pat
 /* ---- 队列 ------------------------------------------------------------------- */
 
 static int cl_pending_push(ClPending **arr, int *count, int *cap, const DepSpec *spec,
-                            const char *origin_path, int origin_line,
-                            const char *origin_alias, int parent, const char *base_dir) {
+                           const char *origin_path, int origin_line, const char *origin_alias,
+                           int parent, const char *base_dir) {
     if (!cl_validate_spec(spec, origin_alias, origin_path, origin_line))
         return 0;
     if (*count == *cap) {
@@ -275,10 +275,10 @@ static void cl_pending_free(ClPending *arr, int count) {
 
 /* 读依赖包源码树根的 matum.toml。返回 1 = 有清单且解析成功；0 = 无清单（叶子）；
  * -1 = 有清单但解析失败或路径超限（诊断已由 manifest_parse / cl_format_checked 给出）。 */
-static int cl_load_manifest(const char *pkg_dir, char *out_path, size_t path_cap,
-                             Manifest *out, const char *label, const char *path, int line) {
-    if (!cl_format_checked(out_path, path_cap, "manifest path", label, path, line,
-                           "%s/matum.toml", pkg_dir))
+static int cl_load_manifest(const char *pkg_dir, char *out_path, size_t path_cap, Manifest *out,
+                            const char *label, const char *path, int line) {
+    if (!cl_format_checked(out_path, path_cap, "manifest path", label, path, line, "%s/matum.toml",
+                           pkg_dir))
         return -1;
     if (platform_path_kind(out_path) != 2)
         return 0;
@@ -293,8 +293,7 @@ static int cl_push_pkg_deps(Ctx *ctx, int node_idx, const Manifest *pm, const ch
     for (int i = 0; i < pm->dep_count; i++) {
         DepSpec spec;
         depspec_init(&spec);
-        if (!depspec_parse(pm->deps[i].spec, pm->deps[i].alias, pm_path, pm->deps[i].line,
-                           &spec)) {
+        if (!depspec_parse(pm->deps[i].spec, pm->deps[i].alias, pm_path, pm->deps[i].line, &spec)) {
             ctx->ok = 0;
             continue;
         }
@@ -346,8 +345,8 @@ static void cl_cycle_text(const ClNodes *ns, int ancestor, int node, char *out, 
     if (k < 0)
         return;
     for (int i = k; i >= 0; i--) {
-        int w = snprintf(out + off, cap - off, "%s%s", i == k ? "" : " -> ",
-                         ns->items[chain[i]].id);
+        int w =
+            snprintf(out + off, cap - off, "%s%s", i == k ? "" : " -> ", ns->items[chain[i]].id);
         if (w < 0 || (size_t)w >= cap - off)
             break;
         off += (size_t)w;
@@ -370,11 +369,11 @@ static void cl_cross_layer_conflict(Ctx *ctx, const ClNode *solved, const char *
     (void)w;
 
     diag_error(p->origin_path, p->origin_line, 0,
-               "version conflict for '%s': constraints [%s] have no common candidate",
-               package_id, constraints);
+               "version conflict for '%s': constraints [%s] have no common candidate", package_id,
+               constraints);
     diag_error(p->origin_path, p->origin_line, 0, "required by %s (%s:%d), %s (%s:%d)",
-               solved->alias, solved->decl_path, solved->decl_line, p->origin_alias,
-               p->origin_path, p->origin_line);
+               solved->alias, solved->decl_path, solved->decl_line, p->origin_alias, p->origin_path,
+               p->origin_line);
     ctx->ok = 0;
 }
 
@@ -392,8 +391,8 @@ static int cl_add_edge(Ctx *ctx, const ClPending *p, int target) {
         size_t off = 0;
         text[0] = '\0';
         for (int i = 0; i < count; i++) {
-            int n = snprintf(text + off, sizeof(text) - off, "%s%s",
-                             i ? " -> " : "", ctx->nodes.items[path[i]].id);
+            int n = snprintf(text + off, sizeof(text) - off, "%s%s", i ? " -> " : "",
+                             ctx->nodes.items[path[i]].id);
             if (n < 0 || (size_t)n >= sizeof(text) - off)
                 break;
             off += (size_t)n;
@@ -455,8 +454,7 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
     ClPending *first = &layer[g->members[0]];
     char src_key[CL_KEY_MAX];
     if (!cl_format_checked(src_key, sizeof(src_key), "source key", first->origin_alias,
-                           first->origin_path, first->origin_line, "registry:%s",
-                           g->package_id)) {
+                           first->origin_path, first->origin_line, "registry:%s", g->package_id)) {
         ctx->ok = 0;
         return;
     }
@@ -470,8 +468,7 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
         if (cl_chain_has(&ctx->nodes, p->parent, existing)) {
             char text[CL_KEY_MAX];
             cl_cycle_text(&ctx->nodes, existing, p->parent, text, sizeof(text));
-            diag_error(p->origin_path, p->origin_line, 0, "circular dependency detected: %s",
-                       text);
+            diag_error(p->origin_path, p->origin_line, 0, "circular dependency detected: %s", text);
             ctx->ok = 0;
             return;
         }
@@ -486,8 +483,8 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
         for (int i = 0; i < g->member_count; i++) {
             ClPending *mp = &layer[g->members[i]];
             if (!cl_satisfies(&mp->spec, ctx->nodes.items[existing].version)) {
-                cl_cross_layer_conflict(ctx, &ctx->nodes.items[existing], g->package_id,
-                                        &mp->spec, mp);
+                cl_cross_layer_conflict(ctx, &ctx->nodes.items[existing], g->package_id, &mp->spec,
+                                        mp);
                 return;
             }
         }
@@ -534,13 +531,11 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
         return;
     }
     int solved;
-    if (ctx->fetching && n == 1 && !members[0]->has_range &&
-        members[0]->version_req && strcmp(members[0]->version_req, "*") != 0 &&
-        li < 0) {
+    if (ctx->fetching && n == 1 && !members[0]->has_range && members[0]->version_req &&
+        strcmp(members[0]->version_req, "*") != 0 && li < 0) {
         /* 精确版本直接交给获取层，保留缺失源目录的既有诊断。 */
-        if (!cl_copy_version(version, sizeof(version), members[0]->version_req,
-                             g->package_id, layer[g->members[0]].origin_path,
-                             layer[g->members[0]].origin_line)) {
+        if (!cl_copy_version(version, sizeof(version), members[0]->version_req, g->package_id,
+                             layer[g->members[0]].origin_path, layer[g->members[0]].origin_line)) {
             free(members);
             free(origins);
             ctx->ok = 0;
@@ -549,9 +544,8 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
         snprintf(checksum, sizeof(checksum), "-");
         solved = 1;
     } else {
-        solved = resolve_solve_registry(g->package_id, members, origins, n, ctx->lf,
-                                        ctx->regroot, version, sizeof(version), checksum,
-                                        sizeof(checksum));
+        solved = resolve_solve_registry(g->package_id, members, origins, n, ctx->lf, ctx->regroot,
+                                        version, sizeof(version), checksum, sizeof(checksum));
     }
     free(members);
     free(origins);
@@ -593,9 +587,10 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
             return;
         }
         if (strcmp(pm.version, version) != 0) {
-            diag_error(pm_path, pm.version_line, 0,
-                       "manifest version '%s' does not match resolved version '%s' for '%s' (%s:%d)",
-                       pm.version, version, g->package_id, pm_path, pm.version_line);
+            diag_error(
+                pm_path, pm.version_line, 0,
+                "manifest version '%s' does not match resolved version '%s' for '%s' (%s:%d)",
+                pm.version, version, g->package_id, pm_path, pm.version_line);
             ctx->ok = 0;
             manifest_free(&pm);
             return;
@@ -603,7 +598,8 @@ static void cl_handle_registry(Ctx *ctx, LayerGroup *g, ClPending *layer) {
     }
 
     ClPending *p0 = &layer[g->members[0]];
-    /* id 已在入口检长（< CL_ID_MAX），registry 组合键上界 'spec:' + 'registry:' + 255 < CL_KEY_MAX。 */
+    /* id 已在入口检长（< CL_ID_MAX），registry 组合键上界 'spec:' + 'registry:' + 255 <
+     * CL_KEY_MAX。 */
     char id[CL_ID_MAX];
     char identity[CL_KEY_MAX];
     char key[CL_KEY_MAX];
@@ -660,8 +656,8 @@ static void cl_handle_path(Ctx *ctx, ClPending *p) {
         return;
     }
     if (!checksum_is_dir(full)) {
-        diag_error(p->origin_path, p->origin_line, 0, "dependency '%s': path '%s' is not a directory",
-                   p->origin_alias, p->spec.path);
+        diag_error(p->origin_path, p->origin_line, 0,
+                   "dependency '%s': path '%s' is not a directory", p->origin_alias, p->spec.path);
         ctx->ok = 0;
         return;
     }
@@ -724,8 +720,8 @@ static void cl_handle_path(Ctx *ctx, ClPending *p) {
         snprintf(id, sizeof(id), "%s", p->spec.path);
         if (!cl_format_checked(identity, sizeof(identity), "package identity", p->origin_alias,
                                p->origin_path, p->origin_line, "spec:%s", src_key) ||
-            !cl_format_checked(key, sizeof(key), "package key", p->origin_alias,
-                               p->origin_path, p->origin_line, "spec:%s@%s", src_key, full)) {
+            !cl_format_checked(key, sizeof(key), "package key", p->origin_alias, p->origin_path,
+                               p->origin_line, "spec:%s@%s", src_key, full)) {
             ctx->ok = 0;
             return;
         }
@@ -810,14 +806,14 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
     char version[CL_VER_MAX];
     const char *ver_label = p->spec.url ? p->spec.url : p->origin_alias;
     if (p->spec.rev) {
-        if (!cl_copy_version(version, sizeof(version), p->spec.rev, ver_label,
-                             p->origin_path, p->origin_line)) {
+        if (!cl_copy_version(version, sizeof(version), p->spec.rev, ver_label, p->origin_path,
+                             p->origin_line)) {
             ctx->ok = 0;
             return;
         }
     } else if (li >= 0) {
-        if (!cl_copy_version(version, sizeof(version), ctx->lf->packages[li].version,
-                             ver_label, ctx->lock_path, ctx->lf->packages[li].line)) {
+        if (!cl_copy_version(version, sizeof(version), ctx->lf->packages[li].version, ver_label,
+                             ctx->lock_path, ctx->lf->packages[li].line)) {
             ctx->ok = 0;
             return;
         }
@@ -845,8 +841,8 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
         char cache_base[CL_PATH_MAX];
         cl_manifest_dir(ctx->root_path, cache_base, sizeof(cache_base));
         if (!cl_format_checked(cache_dir, sizeof(cache_dir), "package path", p->origin_alias,
-                               p->origin_path, p->origin_line, "%s/.matum/deps/%s",
-                               cache_base, cache_key)) {
+                               p->origin_path, p->origin_line, "%s/.matum/deps/%s", cache_base,
+                               cache_key)) {
             ctx->ok = 0;
             return;
         }
@@ -891,9 +887,8 @@ static void cl_handle_git(Ctx *ctx, ClPending *p) {
             manifest_free(&pm);
             return;
         }
-        if (pm.version &&
-            !cl_copy_version(version, sizeof(version), pm.version, pm.id, pm_path,
-                             pm.version_line)) {
+        if (pm.version && !cl_copy_version(version, sizeof(version), pm.version, pm.id, pm_path,
+                                           pm.version_line)) {
             ctx->ok = 0;
             manifest_free(&pm);
             return;
@@ -1043,8 +1038,8 @@ static int depclosure_run(const Manifest *root, const LockFile *lf, const char *
     cl_manifest_dir(manifest_path, base, sizeof(base));
     char regroot[CL_PATH_MAX];
     if (registry_root && *registry_root) {
-        if (!cl_copy_checked(regroot, sizeof(regroot), registry_root, "registry root", NULL,
-                             NULL, 0)) {
+        if (!cl_copy_checked(regroot, sizeof(regroot), registry_root, "registry root", NULL, NULL,
+                             0)) {
             lockfile_free(&ctx.out);
             return 0;
         }
@@ -1101,8 +1096,7 @@ static int depclosure_run(const Manifest *root, const LockFile *lf, const char *
                 break;
             }
             LockPackage *grown = (LockPackage *)grow_array(ctx.out.packages, &ctx.out.cap,
-                                                           ctx.out.count + 1,
-                                                           sizeof(LockPackage));
+                                                           ctx.out.count + 1, sizeof(LockPackage));
             if (!grown) {
                 ctx.ok = 0;
                 break;
@@ -1132,8 +1126,8 @@ static int depclosure_run(const Manifest *root, const LockFile *lf, const char *
     /* 只打印（D7）：每包一行，末尾汇总计闭包包数；写锁与获取模式不打印 resolved=。 */
     for (int i = 0; !fetching && !writing && i < ctx.nodes.count; i++) {
         ClNode *n = &ctx.nodes.items[i];
-        printf("resolved=%s id=%s version=%s source=%s checksum=%s\n", n->alias, n->id,
-               n->version, n->src_key, n->checksum);
+        printf("resolved=%s id=%s version=%s source=%s checksum=%s\n", n->alias, n->id, n->version,
+               n->src_key, n->checksum);
     }
     if (ctx.ok && !fetching && !writing)
         printf("resolved=%d\n", ctx.nodes.count);

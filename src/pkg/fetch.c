@@ -13,31 +13,32 @@
  * 不做的事（ADR-0020 D7）：写锁、版本求解、依赖树递归。
  * 外部 git 调用只接受 `https://`（由 depspec 校验），并清空 core 干扰配置。 */
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <errno.h>
-#include <time.h>
-#include <stdarg.h>
 #include "fetch.h"
 #include "checksum.h"
 #include "depspec.h"
+#include "platform/platform.h"
 #include "sha256.h"
 #include "utils.h"
-#include "platform/platform.h"
+#include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
 
 #define FETCH_PATH_MAX 2048
 #define FETCH_KEY_MAX 1024
 
 /* 检长（TC-0146）：超限经 diag_error 报错并返回 0，禁止 snprintf 静默截断。
- * 文案 `<what> for '<label>' is too long (<n> bytes, limit <cap-1> bytes)`；label 为 NULL 省略 `for`。 */
+ * 文案 `<what> for '<label>' is too long (<n> bytes, limit <cap-1> bytes)`；label 为 NULL 省略
+ * `for`。 */
 static int fetch_check_len(const char *src, size_t cap, const char *what, const char *label,
                            const char *path, int line) {
     size_t len = strlen(src);
     if (len >= cap) {
         if (label)
-            diag_error(path, line, 0, "%s for '%s' is too long (%zu bytes, limit %zu bytes)",
-                       what, label, len, cap - 1);
+            diag_error(path, line, 0, "%s for '%s' is too long (%zu bytes, limit %zu bytes)", what,
+                       label, len, cap - 1);
         else
             diag_error(path, line, 0, "%s is too long (%zu bytes, limit %zu bytes)", what, len,
                        cap - 1);
@@ -56,8 +57,8 @@ static int fetch_format_checked(char *dst, size_t cap, const char *what, const c
     if (n < 0 || (size_t)n >= cap) {
         dst[0] = '\0';
         if (label)
-            diag_error(path, line, 0, "%s for '%s' is too long (%d bytes, limit %zu bytes)",
-                       what, label, n < 0 ? 0 : n, cap - 1);
+            diag_error(path, line, 0, "%s for '%s' is too long (%d bytes, limit %zu bytes)", what,
+                       label, n < 0 ? 0 : n, cap - 1);
         else
             diag_error(path, line, 0, "%s is too long (%d bytes, limit %zu bytes)", what,
                        n < 0 ? 0 : n, cap - 1);
@@ -97,14 +98,14 @@ static int lock_find(const LockFile *lf, const char *key) {
     return -1;
 }
 
-#define fetch_pid      platform_pid
+#define fetch_pid platform_pid
 #define fetch_sleep_ms platform_sleep_ms
-#define path_kind      platform_path_kind
-#define mkdir_p        platform_mkdir_p
-#define mkdir_one      platform_mkdir_p
-#define copy_tree      platform_copy_tree
-#define remove_tree    platform_remove_tree
-#define find_git       platform_find_git
+#define path_kind platform_path_kind
+#define mkdir_p platform_mkdir_p
+#define mkdir_one platform_mkdir_p
+#define copy_tree platform_copy_tree
+#define remove_tree platform_remove_tree
+#define find_git platform_find_git
 
 /* ---- git: 分支辅助（TC-0036） ------------------------------------------ */
 
@@ -133,36 +134,59 @@ static int git_timeout_ms(void) {
     return 60000;
 }
 
-static int run_git_capture(const char *cwd, const char *const argv[],
-                           char *out, size_t outcap) {
+static int run_git_capture(const char *cwd, const char *const argv[], char *out, size_t outcap) {
     return platform_run_capture(cwd, argv, out, outcap, git_timeout_ms());
 }
 
 /* 以无 checkout 的方式克隆到 dst；git 路径走 argv[0]，配置清空 core 干扰项。 */
-static int git_clone(const char *git, const char *url, const char *dst,
-                     char *out, size_t outcap) {
-    const char *argv[] = { git, "-c", "core.hooksPath=", "-c", "core.autocrlf=false",
-                           "-c", "advice.detachedHead=false", "clone", "--no-checkout",
-                           url, dst, NULL };
+static int git_clone(const char *git, const char *url, const char *dst, char *out, size_t outcap) {
+    const char *argv[] = {git,
+                          "-c",
+                          "core.hooksPath=",
+                          "-c",
+                          "core.autocrlf=false",
+                          "-c",
+                          "advice.detachedHead=false",
+                          "clone",
+                          "--no-checkout",
+                          url,
+                          dst,
+                          NULL};
     return run_git_capture(NULL, argv, out, outcap);
 }
 
 /* 在 repo_dir 里 checkout 指定 commit（分离 HEAD，落工作树）。 */
-static int git_checkout(const char *git, const char *repo_dir, const char *commit,
-                        char *out, size_t outcap) {
-    const char *argv[] = { git, "-c", "core.hooksPath=", "-c", "core.autocrlf=false",
-                           "-c", "advice.detachedHead=false", "checkout", commit, NULL };
+static int git_checkout(const char *git, const char *repo_dir, const char *commit, char *out,
+                        size_t outcap) {
+    const char *argv[] = {git,
+                          "-c",
+                          "core.hooksPath=",
+                          "-c",
+                          "core.autocrlf=false",
+                          "-c",
+                          "advice.detachedHead=false",
+                          "checkout",
+                          commit,
+                          NULL};
     return run_git_capture(repo_dir, argv, out, outcap);
 }
 
 /* 在 repo_dir 里把 rev 解析/校验为 commit（`git rev-parse --verify <rev>^{commit}`）。 */
-static int git_rev_parse(const char *git, const char *repo_dir, const char *rev,
-                         char *out, size_t outcap) {
+static int git_rev_parse(const char *git, const char *repo_dir, const char *rev, char *out,
+                         size_t outcap) {
     char spec[320];
     snprintf(spec, sizeof(spec), "%s^{commit}", rev);
-    const char *argv[] = { git, "-c", "core.hooksPath=", "-c", "core.autocrlf=false",
-                           "-c", "advice.detachedHead=false", "rev-parse", "--verify",
-                           spec, NULL };
+    const char *argv[] = {git,
+                          "-c",
+                          "core.hooksPath=",
+                          "-c",
+                          "core.autocrlf=false",
+                          "-c",
+                          "advice.detachedHead=false",
+                          "rev-parse",
+                          "--verify",
+                          spec,
+                          NULL};
     return run_git_capture(repo_dir, argv, out, outcap);
 }
 
@@ -199,8 +223,7 @@ static int find_commit_in_output(const char *out, char *commit, size_t cap) {
 
 /* 在锁里按 git URL 找条目（锁 source 为 `git:<url>#<40hex>`，与清单 key `git:<url>`
  * 前缀匹配），并把 rev 复制到 rev_out。找不到返回 -1。 */
-static int lock_find_git(const LockFile *lf, const char *src_key,
-                         char *rev_out, size_t rev_cap) {
+static int lock_find_git(const LockFile *lf, const char *src_key, char *rev_out, size_t rev_cap) {
     if (!lf)
         return -1;
     for (int i = 0; i < lf->count; i++) {
@@ -262,13 +285,12 @@ static int read_cached_checksum(const char *cache_dir, char *out, size_t cap) {
 
 /* registry: 分支（TC-0035）：解析版本 → 找源目录 → 算缓存键 → 幂等命中或
  * 复制 + 原子落盘 → 复算源树摘要 → 锁比对。成功返回 1，失败经 diag_error 报错并返回 0。 */
-static int fetch_one_registry(const char *base, const char *regroot,
-                              const ManifestDep *d, DepSpec *spec,
-                              const LockFile *lf, const char *manifest_path) {
+static int fetch_one_registry(const char *base, const char *regroot, const ManifestDep *d,
+                              DepSpec *spec, const LockFile *lf, const char *manifest_path) {
     char src_key[FETCH_KEY_MAX];
     if (!depspec_source_key(spec, src_key, sizeof(src_key))) {
-        diag_error(manifest_path, d->line, 0,
-                   "dependency '%s': cannot resolve registry source", d->alias);
+        diag_error(manifest_path, d->line, 0, "dependency '%s': cannot resolve registry source",
+                   d->alias);
         return 0;
     }
 
@@ -294,14 +316,14 @@ static int fetch_one_registry(const char *base, const char *regroot,
     int kind = path_kind(src_dir);
     if (kind == 0) {
         diag_error(manifest_path, d->line, 0,
-                   "dependency '%s': registry source '%s/%s' does not exist",
-                   d->alias, spec->package_id, version);
+                   "dependency '%s': registry source '%s/%s' does not exist", d->alias,
+                   spec->package_id, version);
         return 0;
     }
     if (kind != 1) {
         diag_error(manifest_path, d->line, 0,
-                   "dependency '%s': registry source '%s/%s' is not a directory",
-                   d->alias, spec->package_id, version);
+                   "dependency '%s': registry source '%s/%s' is not a directory", d->alias,
+                   spec->package_id, version);
         return 0;
     }
 
@@ -319,12 +341,12 @@ static int fetch_one_registry(const char *base, const char *regroot,
     char deps_root[FETCH_PATH_MAX];
     char cache_dir[FETCH_PATH_MAX];
     char cache_rel[FETCH_PATH_MAX];
-    if (!fetch_format_checked(deps_root, sizeof(deps_root), "cache path", d->alias,
-                              manifest_path, d->line, "%s/.matum/deps", base) ||
-        !fetch_format_checked(cache_dir, sizeof(cache_dir), "cache path", d->alias,
-                              manifest_path, d->line, "%s/%s", deps_root, key) ||
-        !fetch_format_checked(cache_rel, sizeof(cache_rel), "cache path", d->alias,
-                              manifest_path, d->line, ".matum/deps/%s", key))
+    if (!fetch_format_checked(deps_root, sizeof(deps_root), "cache path", d->alias, manifest_path,
+                              d->line, "%s/.matum/deps", base) ||
+        !fetch_format_checked(cache_dir, sizeof(cache_dir), "cache path", d->alias, manifest_path,
+                              d->line, "%s/%s", deps_root, key) ||
+        !fetch_format_checked(cache_rel, sizeof(cache_rel), "cache path", d->alias, manifest_path,
+                              d->line, ".matum/deps/%s", key))
         return 0;
 
     int lock_idx = lf ? lock_find(lf, src_key) : -1;
@@ -358,16 +380,15 @@ static int fetch_one_registry(const char *base, const char *regroot,
             }
         }
 
-        printf("cached=%s source=%s version=%s checksum=%s cache=%s lock=%s\n",
-               d->alias, src_key, version, got, cache_rel, lock_state);
+        printf("cached=%s source=%s version=%s checksum=%s cache=%s lock=%s\n", d->alias, src_key,
+               version, got, cache_rel, lock_state);
         return 1;
     }
 
     /* 6. 新建 tmp 并平铺复制源目录内容（先清上次异常残留）。 */
     if (!mkdir_p(deps_root)) {
-        diag_error(manifest_path, d->line, 0,
-                   "dependency '%s': cannot create cache directory '%s'", d->alias,
-                   deps_root);
+        diag_error(manifest_path, d->line, 0, "dependency '%s': cannot create cache directory '%s'",
+                   d->alias, deps_root);
         return 0;
     }
 
@@ -378,9 +399,8 @@ static int fetch_one_registry(const char *base, const char *regroot,
     remove_tree(tmp_dir);
 
     if (!mkdir_one(tmp_dir)) {
-        diag_error(manifest_path, d->line, 0,
-                   "dependency '%s': cannot create cache directory '%s'", d->alias,
-                   tmp_dir);
+        diag_error(manifest_path, d->line, 0, "dependency '%s': cannot create cache directory '%s'",
+                   d->alias, tmp_dir);
         return 0;
     }
 
@@ -424,8 +444,7 @@ static int fetch_one_registry(const char *base, const char *regroot,
     snprintf(source_content, sizeof(source_content), "%s\n%s\n", src_key, version);
     if (!write_file(source_file, source_content)) {
         diag_error(manifest_path, d->line, 0,
-                   "dependency '%s': cannot write SOURCE for cache entry '%s'", d->alias,
-                   key);
+                   "dependency '%s': cannot write SOURCE for cache entry '%s'", d->alias, key);
         remove_tree(tmp_dir);
         return 0;
     }
@@ -448,26 +467,23 @@ static int fetch_one_registry(const char *base, const char *regroot,
     }
     if (!committed) {
         if (path_kind(cache_dir) == 1)
-            diag_error(manifest_path, d->line, 0,
-                       "cache entry '%s' appeared concurrently", key);
+            diag_error(manifest_path, d->line, 0, "cache entry '%s' appeared concurrently", key);
         else
-            diag_error(manifest_path, d->line, 0,
-                       "failed to commit cache entry '%s' (errno %d)", key,
-                       commit_errno);
+            diag_error(manifest_path, d->line, 0, "failed to commit cache entry '%s' (errno %d)",
+                       key, commit_errno);
         remove_tree(tmp_dir);
         return 0;
     }
 
-    printf("fetched=%s source=%s version=%s checksum=%s cache=%s lock=%s\n",
-           d->alias, src_key, version, got, cache_rel, lock_state);
+    printf("fetched=%s source=%s version=%s checksum=%s cache=%s lock=%s\n", d->alias, src_key,
+           version, got, cache_rel, lock_state);
     return 1;
 }
 
 /* 去掉末尾换行/空白，供 git 报错文本内联进 diag_error。 */
 static char *trim_trailing(char *s) {
     size_t n = strlen(s);
-    while (n > 0 && (s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == ' ' ||
-                     s[n - 1] == '\t'))
+    while (n > 0 && (s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == ' ' || s[n - 1] == '\t'))
         s[--n] = '\0';
     return s;
 }
@@ -484,13 +500,12 @@ static const char *git_err(int rc, char *out) {
 /* git: 分支（TC-0036）：解析 40 位 commit → 算缓存键 → 幂等命中或
  * `git clone`（不浅克隆、不执行脚本）→ `rev-parse` 校验 → `checkout` 落工作树
  * → 摘要 + 锁比对 → 写 SOURCE → `rename` 原子落盘。成功返回 1，失败报错返回 0。 */
-static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
-                         const LockFile *lf, const char *manifest_path,
-                         char *resolved_commit) {
+static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec, const LockFile *lf,
+                         const char *manifest_path, char *resolved_commit) {
     char src_key[FETCH_KEY_MAX];
     if (!depspec_source_key(spec, src_key, sizeof(src_key))) {
-        diag_error(manifest_path, d->line, 0,
-                   "dependency '%s': cannot resolve git source", d->alias);
+        diag_error(manifest_path, d->line, 0, "dependency '%s': cannot resolve git source",
+                   d->alias);
         return 0;
     }
     const char *url = spec->url;
@@ -517,8 +532,8 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
     const char *tool = find_git(git, sizeof(git));
 
     char deps_root[FETCH_PATH_MAX];
-    if (!fetch_format_checked(deps_root, sizeof(deps_root), "cache path", d->alias,
-                              manifest_path, d->line, "%s/.matum/deps", base))
+    if (!fetch_format_checked(deps_root, sizeof(deps_root), "cache path", d->alias, manifest_path,
+                              d->line, "%s/.matum/deps", base))
         return 0;
 
     /* 3. 短 rev（7～39 位 hex）且无锁：先克隆到 scratch 再 `rev-parse` 解析。 */
@@ -527,8 +542,7 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
     if (!have_commit) {
         if (!mkdir_p(deps_root)) {
             diag_error(manifest_path, d->line, 0,
-                       "dependency '%s': cannot create cache directory '%s'", d->alias,
-                       deps_root);
+                       "dependency '%s': cannot create cache directory '%s'", d->alias, deps_root);
             return 0;
         }
         if (!fetch_format_checked(scratch_dir, sizeof(scratch_dir), "cache path", d->alias,
@@ -539,9 +553,8 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
         char out[8192];
         int rc = git_clone(tool, url, scratch_dir, out, sizeof(out));
         if (rc != 0) {
-            diag_error(manifest_path, d->line, 0,
-                       "dependency '%s': git clone '%s' failed: %s", d->alias, url,
-                       git_err(rc, out));
+            diag_error(manifest_path, d->line, 0, "dependency '%s': git clone '%s' failed: %s",
+                       d->alias, url, git_err(rc, out));
             remove_tree(scratch_dir);
             return 0;
         }
@@ -550,8 +563,8 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
         if (git_rev_parse(tool, scratch_dir, spec->rev, ro, sizeof(ro)) != 0 ||
             !find_commit_in_output(ro, commit, sizeof(commit))) {
             diag_error(manifest_path, d->line, 0,
-                       "dependency '%s': cannot resolve git revision '%s' for '%s'",
-                       d->alias, spec->rev, url);
+                       "dependency '%s': cannot resolve git revision '%s' for '%s'", d->alias,
+                       spec->rev, url);
             remove_tree(scratch_dir);
             return 0;
         }
@@ -571,10 +584,10 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
 
     char cache_dir[FETCH_PATH_MAX];
     char cache_rel[FETCH_PATH_MAX];
-    if (!fetch_format_checked(cache_dir, sizeof(cache_dir), "cache path", d->alias,
-                              manifest_path, d->line, "%s/%s", deps_root, key) ||
-        !fetch_format_checked(cache_rel, sizeof(cache_rel), "cache path", d->alias,
-                              manifest_path, d->line, ".matum/deps/%s", key)) {
+    if (!fetch_format_checked(cache_dir, sizeof(cache_dir), "cache path", d->alias, manifest_path,
+                              d->line, "%s/%s", deps_root, key) ||
+        !fetch_format_checked(cache_rel, sizeof(cache_rel), "cache path", d->alias, manifest_path,
+                              d->line, ".matum/deps/%s", key)) {
         if (have_scratch)
             remove_tree(scratch_dir);
         return 0;
@@ -592,8 +605,7 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
         char stored[80];
         if (!read_cached_checksum(cache_dir, stored, sizeof(stored))) {
             diag_error(manifest_path, d->line, 0,
-                       "dependency '%s': cached entry '%s' is missing its checksum",
-                       d->alias, key);
+                       "dependency '%s': cached entry '%s' is missing its checksum", d->alias, key);
             if (have_scratch)
                 remove_tree(scratch_dir);
             return 0;
@@ -617,16 +629,15 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
         }
         if (have_scratch)
             remove_tree(scratch_dir);
-        printf("cached=%s source=%s version=%s checksum=%s cache=%s lock=%s\n",
-               d->alias, src_key, commit, got, cache_rel, lock_state);
+        printf("cached=%s source=%s version=%s checksum=%s cache=%s lock=%s\n", d->alias, src_key,
+               commit, got, cache_rel, lock_state);
         return 1;
     }
 
     /* 6. 材料化：复用 scratch（短 rev 已克隆）或全新 `git clone` 到 <key>.tmp-<pid>。 */
     if (!mkdir_p(deps_root)) {
-        diag_error(manifest_path, d->line, 0,
-                   "dependency '%s': cannot create cache directory '%s'", d->alias,
-                   deps_root);
+        diag_error(manifest_path, d->line, 0, "dependency '%s': cannot create cache directory '%s'",
+                   d->alias, deps_root);
         if (have_scratch)
             remove_tree(scratch_dir);
         return 0;
@@ -649,9 +660,8 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
         remove_tree(tmp_dir);
         int rc = git_clone(tool, url, tmp_dir, out, sizeof(out));
         if (rc != 0) {
-            diag_error(manifest_path, d->line, 0,
-                       "dependency '%s': git clone '%s' failed: %s", d->alias, url,
-                       git_err(rc, out));
+            diag_error(manifest_path, d->line, 0, "dependency '%s': git clone '%s' failed: %s",
+                       d->alias, url, git_err(rc, out));
             remove_tree(tmp_dir);
             return 0;
         }
@@ -663,8 +673,7 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
     if (git_rev_parse(tool, materialized, commit, ro, sizeof(ro)) != 0 ||
         !find_commit_in_output(ro, verify, sizeof(verify)) || strcmp(verify, commit) != 0) {
         diag_error(manifest_path, d->line, 0,
-                   "dependency '%s': git revision '%s' not found in '%s'", d->alias, commit,
-                   url);
+                   "dependency '%s': git revision '%s' not found in '%s'", d->alias, commit, url);
         remove_tree(materialized);
         return 0;
     }
@@ -672,9 +681,8 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
     /* 8. checkout 落工作树（分离 HEAD）。 */
     int co_rc = git_checkout(tool, materialized, commit, out, sizeof(out));
     if (co_rc != 0) {
-        diag_error(manifest_path, d->line, 0,
-                   "dependency '%s': git checkout '%s' failed: %s", d->alias, commit,
-                   git_err(co_rc, out));
+        diag_error(manifest_path, d->line, 0, "dependency '%s': git checkout '%s' failed: %s",
+                   d->alias, commit, git_err(co_rc, out));
         remove_tree(materialized);
         return 0;
     }
@@ -734,17 +742,16 @@ static int fetch_one_git(const char *base, const ManifestDep *d, DepSpec *spec,
     }
     if (!committed) {
         if (path_kind(cache_dir) == 1)
-            diag_error(manifest_path, d->line, 0,
-                       "cache entry '%s' appeared concurrently", key);
+            diag_error(manifest_path, d->line, 0, "cache entry '%s' appeared concurrently", key);
         else
-            diag_error(manifest_path, d->line, 0,
-                       "failed to commit cache entry '%s' (errno %d)", key, commit_errno);
+            diag_error(manifest_path, d->line, 0, "failed to commit cache entry '%s' (errno %d)",
+                       key, commit_errno);
         remove_tree(materialized);
         return 0;
     }
 
-    printf("fetched=%s source=%s version=%s checksum=%s cache=%s lock=%s\n",
-           d->alias, src_key, commit, got, cache_rel, lock_state);
+    printf("fetched=%s source=%s version=%s checksum=%s cache=%s lock=%s\n", d->alias, src_key,
+           commit, got, cache_rel, lock_state);
     return 1;
 }
 
@@ -794,16 +801,15 @@ int fetch_deps(const Manifest *m, const LockFile *lf, const char *manifest_path,
 
         char full[FETCH_PATH_MAX];
         if (!join_path(full, sizeof(full), base, spec.path)) {
-            diag_error(manifest_path, d->line, 0,
-                       "dependency '%s': path '%s' is too long", d->alias, spec.path);
+            diag_error(manifest_path, d->line, 0, "dependency '%s': path '%s' is too long",
+                       d->alias, spec.path);
             ok = 0;
             depspec_free(&spec);
             continue;
         }
         if (!checksum_is_dir(full)) {
-            diag_error(manifest_path, d->line, 0,
-                       "dependency '%s': path '%s' is not a directory", d->alias,
-                       spec.path);
+            diag_error(manifest_path, d->line, 0, "dependency '%s': path '%s' is not a directory",
+                       d->alias, spec.path);
             ok = 0;
             depspec_free(&spec);
             continue;
@@ -846,8 +852,8 @@ int fetch_deps(const Manifest *m, const LockFile *lf, const char *manifest_path,
         }
 
         /* version=- 与 cache=- 是 ADR-0020 D1 的显式声明：path 依赖不带版本、不进缓存 */
-        printf("fetched=%s source=%s version=- checksum=%s cache=- lock=%s\n", d->alias,
-               key, got, lock_state);
+        printf("fetched=%s source=%s version=- checksum=%s cache=- lock=%s\n", d->alias, key, got,
+               lock_state);
         depspec_free(&spec);
     }
     return ok;

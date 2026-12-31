@@ -10,17 +10,17 @@
  *
  * checksum 无锁求解时按 ADR-0019 D3 口径复算（源树摘要），锁命中时取锁值。 */
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdarg.h>
 
 #include "checksum.h"
 #include "depspec.h"
+#include "platform/platform.h"
 #include "resolve.h"
 #include "semver.h"
 #include "utils.h"
-#include "platform/platform.h"
 
 #define RESOLVE_PATH_MAX 2048
 #define RESOLVE_KEY_MAX 1024
@@ -47,8 +47,8 @@ static int write_version_out(const char *package_id, const DepOrigin *origin, co
     size_t len = strlen(ver);
     if (len >= cap) {
         diag_error(origin->path, origin->line, 0,
-                   "version string for '%s' is too long (%zu bytes, limit %zu bytes)",
-                   package_id, len, cap - 1);
+                   "version string for '%s' is too long (%zu bytes, limit %zu bytes)", package_id,
+                   len, cap - 1);
         return 0;
     }
     memcpy(out, ver, len + 1);
@@ -81,8 +81,8 @@ int resolve_lock_find(const LockFile *lf, const char *key) {
 }
 
 /* 带诊断的锁查找：唯一命中或未找到返回 1，重复 source 报统一文案并返回 0。 */
-int resolve_lock_find_checked(const LockFile *lf, const char *key,
-                              const char *lock_path, int *out_index) {
+int resolve_lock_find_checked(const LockFile *lf, const char *key, const char *lock_path,
+                              int *out_index) {
     int hit = resolve_lock_find(lf, key);
     if (hit == -2) {
         int seen = 0, second = -1;
@@ -132,19 +132,17 @@ int resolve_lock_find_git(const LockFile *lf, const char *url) {
 }
 
 /* git 锁查找带诊断版：键超限/重复 source 报错并返回 0，否则返回 1。 */
-int resolve_lock_find_git_checked(const LockFile *lf, const char *url,
-                                  const char *lock_path, int *out_index) {
+int resolve_lock_find_git_checked(const LockFile *lf, const char *url, const char *lock_path,
+                                  int *out_index) {
     char key[RESOLVE_KEY_MAX];
-    if (!resolve_format_checked(key, sizeof(key), "source key", url, lock_path, 0, "git:%s",
-                                url))
+    if (!resolve_format_checked(key, sizeof(key), "source key", url, lock_path, 0, "git:%s", url))
         return 0;
     int hit = lock_find_git_key(lf, key);
     if (hit == -2) {
         int seen = 0, second = -1;
         for (int i = 0; lf && i < lf->count; i++) {
             const char *src = lf->packages[i].source;
-            if (strncmp(src, key, strlen(key)) == 0 && src[strlen(key)] == '#' &&
-                ++seen == 2) {
+            if (strncmp(src, key, strlen(key)) == 0 && src[strlen(key)] == '#' && ++seen == 2) {
                 second = i;
                 break;
             }
@@ -257,7 +255,10 @@ static void format_list(char **items, int count, char *out, size_t cap) {
     out[0] = '\0';
     for (int i = 0; i < count; i++) {
         int n = snprintf(out + off, cap - off, "%s%s", i ? ", " : "[", items[i]);
-        if (n < 0 || (size_t)n >= cap - off) { out[cap - 1] = '\0'; return; }
+        if (n < 0 || (size_t)n >= cap - off) {
+            out[cap - 1] = '\0';
+            return;
+        }
         off += (size_t)n;
     }
     int n = snprintf(out + off, cap - off, "]");
@@ -272,7 +273,10 @@ static void format_candidates(const CandidateList *cl, char *out, size_t cap) {
     out[0] = '\0';
     for (int i = 0; i < cl->count; i++) {
         int n = snprintf(out + off, cap - off, "%s%s", i ? ", " : "[", cl->items[i].name);
-        if (n < 0 || (size_t)n >= cap - off) { out[cap - 1] = '\0'; return; }
+        if (n < 0 || (size_t)n >= cap - off) {
+            out[cap - 1] = '\0';
+            return;
+        }
         off += (size_t)n;
     }
     int n = snprintf(out + off, cap - off, "]");
@@ -288,7 +292,7 @@ typedef struct {
 static int enum_cb(const char *name, int is_dir, int is_symlink, void *ctx) {
     EnumCtx *e = (EnumCtx *)ctx;
     if (!is_dir)
-        return 1; /* 只收目录；文件跳过 */
+        return 1;                   /* 只收目录；文件跳过 */
     str_list_add(e->visible, name); /* 全部可见目录名（含非版本目录），供 D8 诊断 */
     if (is_symlink)
         return 1; /* 候选只收真实目录 */
@@ -303,12 +307,11 @@ static int enum_cb(const char *name, int is_dir, int is_symlink, void *ctx) {
 /* 枚举 <regroot>/<id>/ 下一级子目录中形如 MAJOR.MINOR.PATCH[-pre] 的版本目录，
  * 按目录名 UTF-8 字节序升序返回；visible 收集全部可见目录名（D8 诊断）。
  * 目录不存在/打不开时列表为空（调用方报「无合法版本」）；路径拼接超限报诊断并返回 0。 */
-static int enumerate_candidates(const char *regroot, const char *id,
-                                CandidateList *list, StrList *visible,
-                                const DepOrigin *origin) {
+static int enumerate_candidates(const char *regroot, const char *id, CandidateList *list,
+                                StrList *visible, const DepOrigin *origin) {
     char dir[RESOLVE_PATH_MAX];
-    if (!resolve_format_checked(dir, sizeof(dir), "registry path", id, origin->path,
-                                origin->line, "%s/%s", regroot, id))
+    if (!resolve_format_checked(dir, sizeof(dir), "registry path", id, origin->path, origin->line,
+                                "%s/%s", regroot, id))
         return 0;
     EnumCtx ctx;
     ctx.list = list;
@@ -351,18 +354,17 @@ static void join_constraints(DepSpec *const *members, int member_count, char *ou
 
 /* 求解一个 registry 分组：锁优先 → 约束求交 → 就高不就低。失败经 diag_error 报错返回 0。 */
 int resolve_solve_registry(const char *package_id, DepSpec *const *members,
-                            const DepOrigin *origins, int member_count,
-                            const LockFile *lf, const char *regroot,
-                            char *out_version, size_t version_cap,
-                            char *out_checksum, size_t checksum_cap) {
+                           const DepOrigin *origins, int member_count, const LockFile *lf,
+                           const char *regroot, char *out_version, size_t version_cap,
+                           char *out_checksum, size_t checksum_cap) {
     int n = member_count;
     const DepOrigin *first = &origins[0];
 
     /* 锁优先：锁含该 id 条目 → 锁版本须满足全部约束（「*」由锁钉住，恒满足）。 */
     if (lf) {
         char src_key[RESOLVE_KEY_MAX];
-        if (!resolve_format_checked(src_key, sizeof(src_key), "source key", package_id,
-                                    first->path, first->line, "registry:%s", package_id))
+        if (!resolve_format_checked(src_key, sizeof(src_key), "source key", package_id, first->path,
+                                    first->line, "registry:%s", package_id))
             return 0;
         int li = -1;
         if (!resolve_lock_find_checked(lf, src_key, NULL, &li))
@@ -373,13 +375,12 @@ int resolve_solve_registry(const char *package_id, DepSpec *const *members,
                 const DepSpec *s = members[k];
                 if (!s->version_req || strcmp(s->version_req, "*") == 0)
                     continue;
-                int sat = s->has_range
-                              ? semver_range_accepts_exact(&s->range, lv)
-                              : (strcmp(s->version_req, lv) == 0);
+                int sat = s->has_range ? semver_range_accepts_exact(&s->range, lv)
+                                       : (strcmp(s->version_req, lv) == 0);
                 if (!sat) {
                     diag_error(origins[k].path, origins[k].line, 0,
-                               "locked version '%s' for '%s' does not satisfy constraint '%s'",
-                               lv, package_id, s->version_req);
+                               "locked version '%s' for '%s' does not satisfy constraint '%s'", lv,
+                               package_id, s->version_req);
                     return 0;
                 }
             }
@@ -414,8 +415,8 @@ int resolve_solve_registry(const char *package_id, DepSpec *const *members,
         char list_buf[RESOLVE_PATH_MAX];
         format_list(visible.items, visible.count, list_buf, sizeof(list_buf));
         diag_error(first->path, first->line, 0,
-                   "no published version found for '%s'; visible entries: %s",
-                   package_id, list_buf);
+                   "no published version found for '%s'; visible entries: %s", package_id,
+                   list_buf);
         str_list_free(&visible);
         candidates_free(&cand);
         return 0;
@@ -442,13 +443,14 @@ int resolve_solve_registry(const char *package_id, DepSpec *const *members,
         if (n == 1) {
             const DepSpec *s = members[0];
             diag_error(first->path, first->line, 0,
-                       "no candidate version for '%s' satisfies '%s'; candidates: %s",
-                       package_id, s->version_req, list_buf);
+                       "no candidate version for '%s' satisfies '%s'; candidates: %s", package_id,
+                       s->version_req, list_buf);
         } else {
             char buf[RESOLVE_KEY_MAX];
             join_constraints(members, n, buf, sizeof(buf));
             diag_error(first->path, first->line, 0,
-                       "version conflict for '%s': constraints [%s] have no common candidate; candidates: %s",
+                       "version conflict for '%s': constraints [%s] have no common candidate; "
+                       "candidates: %s",
                        package_id, buf, list_buf);
         }
         str_list_free(&visible);

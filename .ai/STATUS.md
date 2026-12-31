@@ -5,7 +5,7 @@
 
 ## Overview
 
-- **Task cards**: 309 (Confirmed 18, Done 262, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Task cards**: 310 (Confirmed 18, Done 263, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
 - **Sessions**: 242 (latest: [SESSION-20261231-20](sessions/SESSION-20261231-20.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
@@ -29,11 +29,11 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0310](task-cards/TC-0310-p2-repo-structure-cleanup.md) | Done | L2 | 2026-12-31T12:51:00+08:00 | P2 目录结构与命名统一（ByteBuffer.mtm、string_design 归档、src/pkg 归拢） |
 | [TC-0309](task-cards/TC-0309-rename-compiler-main-to-driver.md) | Done | L1 | 2026-12-31T12:30:00+08:00 | 统一 L2 驱动模块文件名为 compiler/src/driver.mtm（对齐 namespace 与 matum.toml） |
 | [TC-0308](task-cards/TC-0308-cm17-l2-opt-level-o0-o1.md) | Done | L2 | 2026-12-31T12:22:00+08:00 | CM-17 L2 自举编译器接入 -O0 / -O1 优化档位开关与 pi 基准对比行 |
 | [TC-0307](task-cards/TC-0307-move-compiler-pkg-to-bootstrap.md) | Done | L2 | 2026-12-31T11:47:00+08:00 | 将 compiler_pkg 套件分层至 --bootstrap / 显式调用 |
 | [TC-0306](task-cards/TC-0306-fix-bug150-x64-ssa-int-width.md) | Done | L2 | 2026-12-31T11:37:00+08:00 | 修复 BUG-150：x64_ssa.c 窄整数参数/返回值/运算结果宽度归一化 |
-| [TC-0305](task-cards/TC-0305-ssa-validate-undef-temp.md) | Done | L2 | 2026-12-31T11:01:00+08:00 | 为 ssa_validate_program 补充未定义/非支配 temp 引用校验 |
 
 ## Recent 5 Sessions
 
