@@ -2107,3 +2107,20 @@
   - 回归用例：`tests/compiler_pkg/test.py::compiler_pkg/bug151_qualified_same_name`（双模块同名 `foo`，修复前 `0xC00000FD`，修复后退出码 `42`）。
   - 复验：`python tools/verify.py --bootstrap` 全绿（L2 15 模块固定点 `B759FC7FE822605FB0CA31AAAB6175F92E45FB8F8A732B9FDECF1BFAF731BD32`、C11 `1122/1122`、L2 `862/862`）。
 - **关联**：`TC-0311`、`TC-0312`、`71bef69`
+
+
+### BUG-152 L2 清单模式下 `use ns::mod as alias;` 重命名别名未登记到 `sr.imp_*`，同名调用时漏发 `EXTERN`
+
+- **发现时间**：2026-12-31T17:55:00+08:00
+- **位置**：`compiler/src/driver.mtm`（清单模式别名登记）与 `compiler/src/codegen_x64.mtm`（`AST_USE` / `emit_call`）
+- **现象**：复核 `BUG-151` 在其它模式下的覆盖面时，实测 5 种模式：
+  - `import "libmod.mtm" as lm;`（非清单）：C11 `42`、L2 `42`（正常）；
+  - `import "libmod.mtm";`（非清单默认别名）：C11 `42`、L2 `42`（正常）；
+  - `--manifest` 三模块链 `m2::foo → m1::foo → m0::foo`：C11 `42`、L2 `42`（正常）；
+  - `--manifest` 局部变量初始化 `let y = libmod::foo(x);`：C11 `42`、L2 `42`（正常）；
+  - **`--manifest` + `use repro::libmod as lm;`**（`mainmod` 定义本地 `foo` 并调用 `lm::foo(x)`）：C11 `RUN rc=42`，L2 生成 `call foo`（已无 `BUG-151` 自递归），但**缺少 `EXTERN foo:PROC`** 并报 `error: tatum assemble failed`。
+- **判定**：**代码缺陷**（已入库 L2 自举编译器缺陷，C11 与 L2 行为不一致）。`TC-0312` 为 `[[module]].deps` 注册了模块原名别名（`libmod`），但未解析/登记源文件里的 `use ... as lm;` 重命名别名，导致 `resolve_import_alias(cg, "lm")` 返回 `ALIAS_NONE()`，`emit_call` 传 `mod_idx = -1` 给 `add_extern_unique_mod` 命中本地同名函数守卫而漏发 `EXTERN`。
+- **影响**：**中**。清单模式下使用 `use ns::mod as alias;` 且调用与本模块同名的函数时 L2 会汇编/链接失败（不会再静默自递归崩溃）。
+- **建议修法**：在 `driver.mtm` 清单模式收集模块时解析各单元 `AST_USE` 中的 `alias_tok`，将 `alias → dst_mmod` 登记进 `sr.imp_*`；并补充 `compiler_pkg` 回归用例。
+- **状态**：`Open`
+- **关联**：`BUG-151`、`TC-0312`、`488a7be`
