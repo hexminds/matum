@@ -5031,6 +5031,42 @@ static int check_str_rune_implicit_conv(ASTNode *node, VarType from, VarType to,
     return 0;
 }
 
+static VarType bitfield_backing_type(int total_size) {
+    if (total_size == 1)
+        return TYPE_U8;
+    if (total_size == 2)
+        return TYPE_U16;
+    if (total_size == 4)
+        return TYPE_U32;
+    return TYPE_U64;
+}
+
+static unsigned long long bitfield_raw_mask(int width) {
+    if (width >= 64)
+        return ~0ULL;
+    if (width <= 0)
+        return 0ULL;
+    return (1ULL << width) - 1ULL;
+}
+
+static int bitfield_is_signed_type(VarType t) {
+    t = type_strip_const(t);
+    return t == TYPE_I8 || t == TYPE_I16 || t == TYPE_I32 || t == TYPE_INT || t == TYPE_I64;
+}
+
+static IrOperand emit_bf_binop(GenCtx *cx, const char *op, IrOperand a, IrOperand b, VarType ty,
+                               int flags) {
+    IrOperand dst = ir_new_temp(cx->fn, ty);
+    IrInstr *in = ir_emit(cx->fn, IR_BINOP);
+    in->dst = dst;
+    in->a = a;
+    in->b = b;
+    in->text = op;
+    in->type = ty;
+    in->flags = flags;
+    return dst;
+}
+
 static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
     if (node->field_name && strcmp(node->field_name, "len") == 0 &&
         type_strip_const(expr_type_cx(cx, node->field_object)) == TYPE_STR) {
@@ -5075,6 +5111,37 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
         irgen_error_at(node, msg);
     }
     VarType ft = struct_registry_field_type(obj_struct, node->field_name);
+    if (obj_def && obj_def->is_bitfield) {
+        int bw = struct_registry_field_bit_width(obj_struct, node->field_name);
+        int boff = struct_registry_field_bit_offset(obj_struct, node->field_name);
+        VarType bt = bitfield_backing_type(obj_def->total_size);
+        IrOperand base = lower_struct_base(cx, node->field_object);
+        IrOperand raw_small = ir_new_temp(cx->fn, bt);
+        IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
+        ld->dst = raw_small;
+        ld->a = base;
+        ld->type = bt;
+        IrOperand cur = emit_conv(cx, raw_small, TYPE_U64, IRC_CAST);
+        if (boff > 0)
+            cur = emit_bf_binop(cx, ">>", cur, ir_imm(boff, TYPE_U64), TYPE_U64,
+                                IRF_WIDE | IRF_UNSIGNED);
+        if (bw < 64)
+            cur = emit_bf_binop(cx, "&", cur, ir_imm((long long)bitfield_raw_mask(bw), TYPE_U64),
+                                TYPE_U64, IRF_WIDE | IRF_UNSIGNED);
+        if (bitfield_is_signed_type(ft) && bw < 64) {
+            int sh = 64 - bw;
+            IrOperand shifted = emit_bf_binop(cx, "<<", cur, ir_imm(sh, TYPE_U64), TYPE_U64,
+                                              IRF_WIDE | IRF_UNSIGNED);
+            IrOperand as_i64 = emit_conv(cx, shifted, TYPE_I64, IRC_CAST);
+            cur = emit_bf_binop(cx, ">>", as_i64, ir_imm(sh, TYPE_I64), TYPE_I64, IRF_WIDE);
+        }
+        IrOperand dst = emit_conv(cx, cur, ft, IRC_CAST);
+        if (cx->ssa_on && cx->ssa_func) {
+            cx->ssa_func->incomplete = 1;
+            cx->ssa_last = ssa_invalid();
+        }
+        return dst;
+    }
     IrOperand base = lower_struct_base(cx, node->field_object);
     SsaValue ssa_base = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     /* BUG-075：结构体字段作为值传参（如 sum_point(box.p)）时，SysV 调用方
@@ -7405,6 +7472,45 @@ static void lower_field_assign(GenCtx *cx, ASTNode *node) {
         return;
     }
     VarType ft = struct_registry_field_type(obj_struct, node->field_name);
+    StructDef *obj_def = obj_struct ? struct_registry_lookup(obj_struct) : NULL;
+    if (obj_def && obj_def->is_bitfield) {
+        int bw = struct_registry_field_bit_width(obj_struct, node->field_name);
+        int boff = struct_registry_field_bit_offset(obj_struct, node->field_name);
+        VarType bt = bitfield_backing_type(obj_def->total_size);
+        unsigned long long raw_mask = bitfield_raw_mask(bw);
+        unsigned long long shifted_mask = (boff >= 64) ? 0ULL : (raw_mask << boff);
+        IrOperand base = lower_struct_base(cx, node->field_object);
+        IrOperand val = lower_expr(cx, node->field_value);
+        val = convert_to(cx, val, expr_type_cx(cx, node->field_value), ft);
+        IrOperand val_u64 = emit_conv(cx, val, TYPE_U64, IRC_CAST);
+        if (bw < 64)
+            val_u64 = emit_bf_binop(cx, "&", val_u64, ir_imm((long long)raw_mask, TYPE_U64),
+                                    TYPE_U64, IRF_WIDE | IRF_UNSIGNED);
+        if (boff > 0)
+            val_u64 = emit_bf_binop(cx, "<<", val_u64, ir_imm(boff, TYPE_U64), TYPE_U64,
+                                    IRF_WIDE | IRF_UNSIGNED);
+        IrOperand new_u64 = val_u64;
+        if (bw < 64) {
+            IrOperand old_small = ir_new_temp(cx->fn, bt);
+            IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
+            ld->dst = old_small;
+            ld->a = base;
+            ld->type = bt;
+            IrOperand old_u64 = emit_conv(cx, old_small, TYPE_U64, IRC_CAST);
+            IrOperand cleared =
+                emit_bf_binop(cx, "&", old_u64, ir_imm((long long)(~shifted_mask), TYPE_U64),
+                              TYPE_U64, IRF_WIDE | IRF_UNSIGNED);
+            new_u64 = emit_bf_binop(cx, "|", cleared, val_u64, TYPE_U64, IRF_WIDE | IRF_UNSIGNED);
+        }
+        IrOperand new_small = emit_conv(cx, new_u64, bt, IRC_CAST);
+        IrInstr *st = ir_emit(cx->fn, IR_STORE_IND);
+        st->dst = base;
+        st->a = new_small;
+        st->type = bt;
+        if (cx->ssa_on && cx->ssa_func)
+            cx->ssa_func->incomplete = 1;
+        return;
+    }
     IrOperand base = lower_struct_base(cx, node->field_object);
     SsaValue ssa_base = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand addr = ir_new_temp(cx->fn, type_make_pointer(ft));
@@ -8580,6 +8686,12 @@ static void di_push(DiCtx *d, const char *name, int init, int is_agg, int is_arr
             v->field_count = sd->field_count;
             if (init)
                 v->field_mask = di_all_fields_mask(sd->field_count);
+            else if (sd->is_bitfield) {
+                for (int fi = 0; fi < sd->field_count; fi++) {
+                    if (sd->field_names[fi] && strcmp(sd->field_names[fi], "_") == 0)
+                        v->field_mask |= (1ULL << fi);
+                }
+            }
         }
     }
     v->init = (unsigned char)(init ? DI_INIT : DI_UNINIT);

@@ -1,0 +1,125 @@
+#[packed]
+struct Flags8 {
+    a: bool : 1;
+    b: u8 : 3;
+    c: u8 : 4;
+}
+
+#[packed]
+struct SignedField16 {
+    lo: u8 : 4;
+    delta: i8 : 4;
+    _: u8 : 8;
+}
+
+#[packed]
+struct PciCmd32 {
+    vendor: u16 : 16;
+    io_space: bool : 1;
+    mem_space: bool : 1;
+    bus_master: bool : 1;
+    _: u16 : 13;
+}
+
+#[packed]
+struct PageEntry {
+    present: bool : 1;
+    writable: bool : 1;
+    user: bool : 1;
+    write_through: bool : 1;
+    cache_disable: bool : 1;
+    accessed: bool : 1;
+    dirty: bool : 1;
+    huge_page: bool : 1;
+    global: bool : 1;
+    avail_low: u8 : 3;
+    pfn: u64 : 40;
+    avail_high: u16 : 11;
+    no_exec: bool : 1;
+}
+
+let g_flags: Flags8;
+
+function set_present(p: mut ref(PageEntry), val: bool): void {
+    p.present = val;
+}
+
+function main(): i32 {
+    // 1. 8-bit backing: bool + u8 + RMW isolation
+    let f: Flags8;
+    f.a = 1;
+    f.b = 5;
+    f.c = 12;
+    println(f.a);
+    println(f.b);
+    println(f.c);
+    // Overwrite middle field; neighbors must stay intact
+    f.b = 3;
+    println(f.a);
+    println(f.b);
+    println(f.c);
+
+    // 2. Global bitfield struct
+    unsafe {
+        g_flags.a = 0;
+        g_flags.b = 7;
+        g_flags.c = 9;
+        println(g_flags.a);
+        println(g_flags.b);
+        println(g_flags.c);
+    }
+
+    // 3. 16-bit backing: signed sign-extension + unnamed _ padding
+    let s: SignedField16;
+    s.lo = 10;
+    s.delta = -3;
+    println(s.lo);
+    println(s.delta);
+    s.delta = -8;
+    println(s.delta);
+    s.delta = 7;
+    println(s.delta);
+    println(s.lo);
+
+    // 4. 32-bit backing: PCI command register
+    let pci: PciCmd32;
+    pci.vendor = 0x8086;
+    pci.io_space = 0;
+    pci.mem_space = 1;
+    pci.bus_master = 1;
+    println(pci.vendor);
+    println(pci.io_space);
+    println(pci.mem_space);
+    println(pci.bus_master);
+
+    // 5. 64-bit backing: x86-64 PTE with 40-bit PFN and bit 63 no_exec
+    let pte: PageEntry;
+    pte.present = 1;
+    pte.writable = 1;
+    pte.user = 0;
+    pte.write_through = 0;
+    pte.cache_disable = 0;
+    pte.accessed = 1;
+    pte.dirty = 0;
+    pte.huge_page = 0;
+    pte.global = 1;
+    pte.avail_low = 6;
+    pte.pfn = 0x123456789;
+    pte.avail_high = 1500;
+    pte.no_exec = 1;
+
+    println(pte.present);
+    println(pte.writable);
+    println(pte.global);
+    println(pte.avail_low);
+    println(pte.pfn);
+    println(pte.avail_high);
+    println(pte.no_exec);
+
+    set_present(borrow_mut(pte), 0);
+    println(pte.present);
+    println(pte.no_exec);
+    println(pte.pfn);
+
+    return 0;
+}

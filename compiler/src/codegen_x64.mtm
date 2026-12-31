@@ -3690,6 +3690,80 @@ unsafe function emit_store_sized(ab: pointer(asm_buf::AsmBuf), sz: i32): void {
     else { ab_str(ab, "    mov qword ptr [rcx], rax\n"); }
 }
 
+unsafe function emit_load_unsigned_sized(ab: pointer(asm_buf::AsmBuf), sz: i32): void {
+    if (sz == 1) { ab_str(ab, "    movzx rax, byte ptr [rax]\n"); }
+    elseif (sz == 2) { ab_str(ab, "    movzx rax, word ptr [rax]\n"); }
+    elseif (sz == 4) { ab_str(ab, "    mov eax, dword ptr [rax]\n"); }
+    else { ab_str(ab, "    mov rax, qword ptr [rax]\n"); }
+}
+
+unsafe function bitfield_raw_mask_i64(w: i32): i64 {
+    if (w >= 64) { return -1; }
+    if (w <= 0) { return 0; }
+    let one: i64 = 1;
+    return (one << w) - 1;
+}
+
+unsafe function bitfield_ty_is_signed(ty: i32): i32 {
+    if (ty == TY_I8() || ty == TY_I16() || ty == TY_I32() || ty == TY_I64()) { return 1; }
+    return 0;
+}
+
+unsafe function emit_bitfield_read(ab: pointer(asm_buf::AsmBuf), total_sz: i32,
+                                   boff: i32, bw: i32, is_signed: i32): void {
+    emit_load_unsigned_sized(ab, total_sz);
+    if (boff > 0) {
+        ab_str(ab, "    mov ecx, ");
+        ab_int(ab, cast(i64, boff));
+        ab_str(ab, "\n    shr rax, cl\n");
+    }
+    if (bw < 64) {
+        ab_str(ab, "    mov rcx, ");
+        ab_int(ab, bitfield_raw_mask_i64(bw));
+        ab_str(ab, "\n    and rax, rcx\n");
+    }
+    if (is_signed != 0 && bw < 64) {
+        let sh: i32 = 64 - bw;
+        ab_str(ab, "    mov ecx, ");
+        ab_int(ab, cast(i64, sh));
+        ab_str(ab, "\n    shl rax, cl\n    sar rax, cl\n");
+    }
+}
+
+unsafe function emit_bitfield_write(cg: pointer(codegen_ctx::CodegenCtx), total_sz: i32,
+                                    boff: i32, bw: i32, val_idx: i32, val_ty: i32): void {
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
+    push_live_rax(ab);
+    emit_expr_as_type(cg, val_idx, val_ty);
+    if (bw < 64) {
+        ab_str(ab, "    mov rcx, ");
+        ab_int(ab, bitfield_raw_mask_i64(bw));
+        ab_str(ab, "\n    and rax, rcx\n");
+    }
+    if (boff > 0) {
+        ab_str(ab, "    mov ecx, ");
+        ab_int(ab, cast(i64, boff));
+        ab_str(ab, "\n    shl rax, cl\n");
+    }
+    if (bw >= 64) {
+        ab_str(ab, "    pop rcx\n    add rsp, 8\n");
+        emit_store_sized(ab, total_sz);
+        return;
+    }
+    ab_str(ab, "    mov rdx, rax\n    mov r8, ");
+    ab_int(ab, bitfield_raw_mask_i64(bw));
+    ab_str(ab, "\n");
+    if (boff > 0) {
+        ab_str(ab, "    mov ecx, ");
+        ab_int(ab, cast(i64, boff));
+        ab_str(ab, "\n    shl r8, cl\n");
+    }
+    ab_str(ab, "    not r8\n    pop rcx\n    add rsp, 8\n    mov rax, rcx\n");
+    emit_load_unsigned_sized(ab, total_sz);
+    ab_str(ab, "    and rax, r8\n    or rax, rdx\n");
+    emit_store_sized(ab, total_sz);
+}
+
 let el_glob_is_extern: pointer(i32) = null;
 let el_glob_is_immut: pointer(i32) = null;
 let el_glob_is_linker: pointer(i32) = null;
@@ -7960,6 +8034,25 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 }
             }
         }
+        if (np.kind == ast::AST_FIELD() && np.tok_idx >= 0) {
+            let bf_si: i32 = expr_struct_idx(cg, np.a);
+            if (bf_si >= 0 && dereference(cg.sr.st_is_bitfield + bf_si) != 0) {
+                let bf_fi: i32 = find_struct_field(cg, bf_si, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
+                if (bf_fi >= 0 && dereference(cg.sr.fld_bit_widths + bf_fi) > 0) {
+                    if (expr_ptr_depth(cg, np.a) > 0) {
+                        emit_expr(cg, np.a);
+                    } else {
+                        let _ = emit_lvalue_addr(cg, np.a);
+                    }
+                    let bf_total: i32 = dereference(cg.sr.st_sizes + bf_si);
+                    let bf_off: i32 = dereference(cg.sr.fld_bit_offs + bf_fi);
+                    let bf_w: i32 = dereference(cg.sr.fld_bit_widths + bf_fi);
+                    let bf_ty: i32 = dereference(cg.sr.fld_type + bf_fi);
+                    emit_bitfield_read(ab, bf_total, bf_off, bf_w, bitfield_ty_is_signed(bf_ty));
+                    return;
+                }
+            }
+        }
         let sz: i32 = emit_lvalue_addr(cg, idx);
         let et: i32 = expr_type_tag(cg, idx, null);
         if (et == TY_F32()) { ab_str(ab, "    movss xmm0, dword ptr [rax]\n"); }
@@ -9685,6 +9778,25 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             expr_type_tag(cg, lhs0.a, null) == TY_STR()) {
             diag::diag_error(np.line, np.col, "str is immutable and cannot be mutated");
             return;
+        }
+        if (lhs0 != null && lhs0.kind == ast::AST_FIELD() && lhs0.tok_idx >= 0) {
+            let bf_wsi: i32 = expr_struct_idx(cg, lhs0.a);
+            if (bf_wsi >= 0 && dereference(cg.sr.st_is_bitfield + bf_wsi) != 0) {
+                let bf_wfi: i32 = find_struct_field(cg, bf_wsi, tok_off(cg, lhs0.tok_idx), tok_len(cg, lhs0.tok_idx));
+                if (bf_wfi >= 0 && dereference(cg.sr.fld_bit_widths + bf_wfi) > 0) {
+                    if (expr_ptr_depth(cg, lhs0.a) > 0) {
+                        emit_expr(cg, lhs0.a);
+                    } else {
+                        let _ = emit_lvalue_addr(cg, lhs0.a);
+                    }
+                    let bf_wtotal: i32 = dereference(cg.sr.st_sizes + bf_wsi);
+                    let bf_woff: i32 = dereference(cg.sr.fld_bit_offs + bf_wfi);
+                    let bf_ww: i32 = dereference(cg.sr.fld_bit_widths + bf_wfi);
+                    let bf_wty: i32 = dereference(cg.sr.fld_type + bf_wfi);
+                    emit_bitfield_write(cg, bf_wtotal, bf_woff, bf_ww, np.b, bf_wty);
+                    return;
+                }
+            }
         }
         if (lhs0 != null && lhs0.kind == ast::AST_UNARY() && lhs0.tok_idx >= 0 &&
             tokens::buf_eq_lit(cg.src, tok_off(cg, lhs0.tok_idx), tok_len(cg, lhs0.tok_idx), "dereference")) {

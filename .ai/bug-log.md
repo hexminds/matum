@@ -2223,3 +2223,14 @@
 - **修法**：在 `add_extern_unique_mod` 入口增加 `if (mod_idx < 0) { mod_idx = -1; }`；在 `tests/compiler_pkg/test.py` 新增 `compiler_pkg/bug160_extern_decl_dedup` 断言 `EXTERN get_u8_ptr:PROC` 仅出现 1 次。
 - **验证**：`python tools/verify.py --bootstrap` — L2 28 模块固定点一致（`SHA256: 1F47EA9FF02F810A36446BE91922C2195D81B1246B087521AF09F8CD8DEE0B54`）、`compiler_pkg 43/43`、总计 `59/60` 套件 `1135/1142`（`git 1/8` 为既有 MSYS2 环境限制）。
 - **关联**：`BUG-159`、`TC-0342`
+
+
+### BUG-161 C11 `parse_struct` 在调用方写入 `struct_layout` 前提前调用 `struct_registry_register`，导致 `#[packed]` 位域结构体误报 `bitfield requires a #[packed] struct`
+- **状态**：Open
+- **发现时间**：2027-01-01T01:30:00+08:00
+- **位置**：`src/parser.c:719`（`struct_registry_register(decl, p->path)`）；调用方写入 `decl->struct_layout = pending_layout;` 位于 `src/parser.c:3805`、`3853`、`3947`、`4010`。
+- **现象**：运行 `.\build\release\matumc.exe tests\layout\bitfield_layout_ok.mtm -o ...` 时，stderr 重复输出两遍：
+  `tests\layout\bitfield_layout_ok.mtm:2: error: bitfield requires a #[packed] struct`（对应 4 个 `#[packed]` 位域结构体各打两遍），但 `diag_error` 未置 `p->had_error`，随后二次注册覆写了 `LAYOUT_PACKED`，导致 `layout/bitfield_layout_ok` 与 `layout/bitfield_rw_ok` 仍可通过。
+- **判定**：代码缺陷（S1 `TC-0345` 遗留，非本次 S2 改动引入）。
+- **建议修法**：将 `pending_layout` 传入 `parse_struct` 并在首次 `struct_registry_register` 前赋值给 `decl->struct_layout`（或延迟到 `struct_layout` 赋值后再注册），并补 `compile_ok` 断言无误报 stderr。
+- **关联**：`ADR-0076`、`TC-0345`、`TC-0346`

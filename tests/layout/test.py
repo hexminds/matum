@@ -161,7 +161,11 @@ TEST_CASES = [{'ExpectOutput': '24\n16\n10\n2\n33\n14',
  {'ExpectErrors': 'cannot take address of a bitfield',
   'Name': 'layout/err_bitfield_addr',
   'File': 'tests/layout/err_bitfield_addr.mtm',
-  'Type': 'compile_error'}]
+  'Type': 'compile_error'},
+ {'ExpectOutput': '1\n5\n12\n1\n3\n12\n0\n7\n9\n10\n-3\n-8\n7\n10\n32902\n0\n1\n1\n1\n1\n1\n6\n4886718345\n1500\n1\n0\n1\n4886718345',
+  'Name': 'layout/bitfield_rw_ok',
+  'File': 'tests/layout/bitfield_rw_ok.mtm',
+  'Type': 'run'}]
 
 if __name__ == "__main__":
     tr.emit_suite_result(tr.invoke_test_cases(TEST_CASES, category='Struct Layout & size_of'))

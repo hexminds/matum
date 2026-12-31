@@ -534,6 +534,29 @@ unsafe function di_find(sc: pointer(SemaCtx), dc: pointer(DiCtx), off: i32, len:
     return -1;
 }
 
+unsafe function di_bitfield_pad_mask(sc: pointer(SemaCtx), sdecl_idx: i32): i64 {
+    if (sdecl_idx < 0) { return 0; }
+    let dp: pointer(ast::AstNode) = ast::ast_get(sc.pool, sdecl_idx);
+    if (dp == null || dp.kind != ast::AST_STRUCT_DECL()) { return 0; }
+    if (dp.a >= 0) { return 0; }
+    let mask: i64 = 0;
+    let idx: i32 = 0;
+    let cur: i32 = dp.child_head;
+    while (cur >= 0) {
+        let fp: pointer(ast::AstNode) = ast::ast_get(sc.pool, cur);
+        if (fp != null && fp.kind == ast::AST_FIELD_DECL() && fp.tok_idx >= 0) {
+            if (fp.a >= 0 &&
+                tokens::buf_eq_lit(sc.src, sm_tok_off(sc, fp.tok_idx), sm_tok_len(sc, fp.tok_idx), "_") != 0 &&
+                idx < 62) {
+                mask = mask | di_bit64(idx);
+            }
+            idx = idx + 1;
+        }
+        cur = fp.next;
+    }
+    return mask;
+}
+
 unsafe function di_push(dc: pointer(DiCtx), off: i32, len: i32, init_v: i32, is_agg_v: i32,
                         is_arr_v: i32, is_lin_v: i32, sdecl_v: i32, fcount_v: i32): void {
     if (dc.count >= 256 || off < 0 || len <= 0) { return; }
@@ -982,6 +1005,9 @@ unsafe function di_check_stmt(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
             let init_v: i32 = 0;
             if (is_mu != 0) { init_v = 1; }
             di_push(dc, noff, nlen, init_v, is_agg, is_arr, is_lin, sdecl_v, fcount_v);
+            if (init_v == 0 && fcount_v > 0 && dc.count > 0) {
+                dereference(dc.fmask + (dc.count - 1)) = di_bitfield_pad_mask(sc, sdecl_v);
+            }
         }
         return 0;
     }

@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 345 (Confirmed 18, Done 298, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 281 (latest: [SESSION-20270101-05](sessions/SESSION-20270101-05.md))
+- **Task cards**: 346 (Confirmed 18, Done 299, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 282 (latest: [SESSION-20270101-06](sessions/SESSION-20270101-06.md))
 - **ADRs**: 76
-- **Open bugs**: 0 (none)
+- **Open bugs**: 1 (BUG-161)
 
 ## Active Task Cards
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0346](task-cards/TC-0346-cm14-s2-packed-bitfield-rw.md) | Done | L2 | 2027-01-01T01:30:00+08:00 | CM-14 S2：硬件打包位域读/写降级、符号扩展与双前端端到端验证（ADR-0076） |
 | [TC-0345](task-cards/TC-0345-cm14-s1-packed-bitfield-parse-validate.md) | Done | L2 | 2027-01-01T01:18:00+08:00 | CM-14 S1：硬件打包位域语法解析、布局校验与双前端诊断（ADR-0076） |
 | [TC-0344](task-cards/TC-0344-cm13-s3-comptime-array-tables.md) | Done | L2 | 2027-01-01T01:05:00+08:00 | CM-13 S3：定长数组 comptime 常量表（let TABLE: T[N] = comptime { ... };，双前端同步） |
 | [TC-0343](task-cards/TC-0343-cm13-s2-scalar-comptime.md) | Done | L2 | 2027-01-01T00:55:00+08:00 | CM-13 S2：标量 comptime function 与 comptime { ... } AST 解释器（双前端同步） |
 | [TC-0342](task-cards/TC-0342-fix-bug159-l2-u8-ptr-store-width.md) | Done | L2 | 2027-01-01T00:18:33+08:00 | 修复 BUG-159：L2 extern 返回 pointer(T) 与无注解 let 指针推导的写宽误发射（8 字节→元素宽度） |
-| [TC-0341](task-cards/TC-0341-cm13-s1-const-eval-and-static-assert.md) | Done | L2 | 2027-01-01T00:05:00+08:00 | CM-13 S1：增强 static_assert(cond, "msg") 与双前端 eval_const_int 位运算/守卫对齐 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-01 | [SESSION-20270101-06](sessions/SESSION-20270101-06.md) | CM-14 S2（TC-0346）双前端硬件打包位域读/写降级 |
 | 2027-01-01 | [SESSION-20270101-05](sessions/SESSION-20270101-05.md) | CM-14 批准 ADR-0076 并完成 S1（TC-0345）双前端打包位域解析与布局校验 |
 | 2027-01-01 | [SESSION-20270101-04](sessions/SESSION-20270101-04.md) | CM-13 S3 / TC-0344 双前端定长数组 `comptime` 常量表 |
 | 2027-01-01 | [SESSION-20270101-03](sessions/SESSION-20270101-03.md) | CM-13 S2 / TC-0343 双前端标量 `comptime function` 与 `comptime { ... }` |
 | 2027-01-01 | [SESSION-20270101-02](sessions/SESSION-20270101-02.md) | TC-0342 修复 BUG-159（L2 指针返回与推导写宽） |
-| 2027-01-01 | [SESSION-20270101-01](sessions/SESSION-20270101-01.md) | CM-13 / 批准 ADR-0075 并完成 S1（TC-0341）双前端增强 static_assert 与 eval_const_int 对齐 |
