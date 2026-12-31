@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.81
+version: 0.82
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -135,6 +135,7 @@ source_of_truth: true
 | [plan/type-system-and-utf8-plan.md](./plan/type-system-and-utf8-plan.md) | Matum 类型系统演进与 UTF-8 / C 字符串支持计划（原生类型不足、Atalanta 零堆 UTF-8 模型、`CStr`/`CString` 兼容与 T0～T4 路线） |
 | [plan/memory-model-plan.md](./plan/memory-model-plan.md) | Matum 内存管理、访问与分配模型演进计划与可行性评估（「带着镣铐跳舞」理念、C1/XOR/B1/V1/R1/G1～G3/A1/Arena/N1 全套定案、结合双前端代码的四维评估与三大暗礁、M1～M4 路线图，Draft） |
 | [plan/status.md](./plan/status.md) | 当前实测状态快照与运行数字（**唯一允许写运行数字的地方**，≤24 KB） |
+| [plan/milestones.md](./plan/milestones.md) | 项目关键里程碑记录（突破摘要、证据链接与阶段复盘评价） |
 | [plan/development-log.md](./plan/development-log.md) | 历史实测与演进归档日志（append-only，从 `status.md` 移出历史记录） |
 | [plan/risks.md](./plan/risks.md) | 风险登记册 RISK-01～RISK-18，含可观测触发信号与缓解 |
 

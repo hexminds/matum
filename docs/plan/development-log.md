@@ -1,10 +1,10 @@
 ---
 title: Matum 历史实测与演进归档日志
 doc_id: DEV-LOG
-version: 0.16
+version: 0.17
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2026-12-31
 source_of_truth: false
 ---
 
@@ -20,6 +20,13 @@ source_of_truth: false
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+- **ADR-0070 S1 / TC-0288 全源码可信自举路线 A 首战达成：TinyCC 编译 `matum` stage0 与 GCC/TCC 双宿主交叉固定点**（2026-12-31，Ubuntu 26.04.1 LTS `matrix`，`matum` HEAD `263df82`，关联 [ADR-0070](../adr/0070-full-source-bootstrap-strategy.md) 与 `.ai/task-cards/TC-0288-adr0070-tinycc-s1-probe.md`）：
+  - 在 `matrix` 安装 `/usr/local/tcc/bin/tcc`（`tcc version 0.9.28rc 2026-12-27 mob@ec246b3`），经 `git bundle` 同步本地 `263df82` 至 Ubuntu 后，用 `tcc -std=c11` 零修改编译 `src/` 全部 **33/33** 个源文件（`ok=33 fail=0 miss=0`，0 报错 0 告警）并链接出 `/tmp/tcc-probe-matum-head/matumc`（`1.1M`）。
+  - 搭配既有 GCC release 版 `tatum` / `tatum-link` 跑通 L2 12 模块三阶段固定点自举：`l2_stage2` 与 `l2_stage3` ELF64 SHA256 一致（`75e0bb401010882176adc879e80cd70291d4900bac3b230228735896ea6f30f4`）。
+  - 与 `gcc 15.2.0` 编译的 `matumc` 交叉比对，两者自举产出的 `l2_stage2` ELF64 SHA256 **逐字节完全一致**（同为 `75e0bb401010882176adc879e80cd70291d4900bac3b230228735896ea6f30f4`）。
+  - 诚实边界：`gcc 15.2` 编译存在若干 `-Wformat-truncation` 告警（未影响结果）；`tatum` / `tatum-link` 的 `tcc` 编译探针尚未执行（已向 `tatum/.ai/inbox/` 投递交接单）。
+  - **里程碑记录**：见 [milestones.md](./milestones.md)。
 
 （归档自 `status.md`，原定稿于 2026-12-28；版本快照）
 
