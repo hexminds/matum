@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 332 (Confirmed 18, Done 285, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 264 (latest: [SESSION-20261231-42](sessions/SESSION-20261231-42.md))
+- **Task cards**: 333 (Confirmed 18, Done 286, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 265 (latest: [SESSION-20261231-43](sessions/SESSION-20261231-43.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0333](task-cards/TC-0333-cm09-fix-ssa-struct-copy-size-and-enum-bind.md) | Done | L2 | 2026-12-31T21:55:00+08:00 | CM-09：修复 SSA 双发射中 IR_STRUCT_COPY 字节尺寸写死 0（BUG-156）与 match 绑定无负载枚举误绑栈地址（BUG-157） |
 | [TC-0332](task-cards/TC-0332-cm07-ssa-match.md) | Done | L2 | 2026-12-31T21:45:00+08:00 | CM-07 收官：补齐枚举 match 表达式（lower_match_expr）的 SSA 双发射 |
 | [TC-0331](task-cards/TC-0331-cm07-ssa-question.md) | Done | L2 | 2026-12-31T21:42:00+08:00 | CM-07：补齐 ? 错误传播（lower_question_expr）的 SSA 双发射 |
 | [TC-0330](task-cards/TC-0330-cm07-ssa-sret-return.md) | Done | L2 | 2026-12-31T21:37:00+08:00 | CM-07：补齐 sret 函数入口参数与 return 语句的 SSA 双发射（lower_function / lower_return） |
 | [TC-0329](task-cards/TC-0329-cm07-ssa-enum-construct.md) | Done | L2 | 2026-12-31T21:33:00+08:00 | CM-07：补齐枚举构造与负载写入的 SSA 双发射（emit_enum_zero_at / emit_enum_payload_writes_at / emit_enum_variant_construct） |
-| [TC-0328](task-cards/TC-0328-cm11-extract-codegen-atomic.md) | Done | L2 | 2026-12-31T21:27:00+08:00 | CM-11 第十二切片（收官）：从 codegen_x64.mtm 无环抽离 codegen_atomic.mtm（panic trap 与原子操作诊断/内存序辅助） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-43](sessions/SESSION-20261231-43.md) | CM-09 / TC-0333 `-O1` 全量差分验证与两处 SSA 双发射缺陷修复 |
 | 2026-12-31 | [SESSION-20261231-42](sessions/SESSION-20261231-42.md) | CM-07 收官 / TC-0332 补齐枚举 `match` SSA 双发射 |
 | 2026-12-31 | [SESSION-20261231-41](sessions/SESSION-20261231-41.md) | CM-07 / TC-0331 补齐 `?` 错误传播 SSA 双发射 |
 | 2026-12-31 | [SESSION-20261231-40](sessions/SESSION-20261231-40.md) | CM-07 / TC-0330 补齐 `sret` 入口参数与 `return` SSA 双发射 |
 | 2026-12-31 | [SESSION-20261231-39](sessions/SESSION-20261231-39.md) | CM-07 / TC-0329 补齐枚举构造与负载写入 SSA 双发射 |
-| 2026-12-31 | [SESSION-20261231-38](sessions/SESSION-20261231-38.md) | CM-11 S12 收官 / TC-0328 无环抽离 `codegen_atomic.mtm` |

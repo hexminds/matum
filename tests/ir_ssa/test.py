@@ -717,4 +717,73 @@ if __name__ == "__main__":
     else:
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": o1iw_name, "Status": "FAIL", "Detail": o1iw_err})
+    # BUG-156 / TC-0333: SSA IR_STRUCT_COPY size must not be hardcoded to 0 under -O1
+    o1opt_name = "ir_ssa/test_opt_o1_core_option"
+    o1opt_ok = False
+    o1opt_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        exe = Path(tmpdir) / ("core_option_o1.exe" if os.name == "nt" else "core_option_o1")
+        src = ROOT / "tests" / "memory" / "test_core_option.mtm"
+        c_exe = subprocess.run([comp, "-O1", "-o", str(exe), str(src)],
+                               capture_output=True, text=True)
+        expected_out = "42\n-1\n5000000000\n-99\n3065\n-7\n430\n-123\n"
+        if c_exe.returncode != 0:
+            o1opt_err = f"compile rc={c_exe.returncode}: {(c_exe.stderr or c_exe.stdout).strip()[:200]}"
+        else:
+            r = subprocess.run([str(exe)], capture_output=True, text=True)
+            if r.returncode != 0:
+                o1opt_err = f"run rc={r.returncode} (expected 0)"
+            elif r.stdout != expected_out:
+                o1opt_err = f"stdout {r.stdout!r} != {expected_out!r}"
+            else:
+                o1opt_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if o1opt_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1opt_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1opt_name, "Status": "FAIL", "Detail": o1opt_err})
+    # BUG-157 / TC-0333: match binding of tagless enum must load tag, not bind slot address
+    o1me_name = "ir_ssa/test_opt_o1_match_unit_enum"
+    o1me_ok = False
+    o1me_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        tmp_src = Path(tmpdir) / "match_unit_enum.mtm"
+        tmp_src.write_text(
+            "import \"core\";\n"
+            "enum ErrCode { OK = 0, BAD = 6 }\n"
+            "function unwrap_err(r: Result(i64, ErrCode)): i64 {\n"
+            "    return match r {\n"
+            "        Ok(v) => v,\n"
+            "        Err(e) => 100 + cast(i64, to_number(e))\n"
+            "    };\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    let a: Result(i64, ErrCode) = Result::Err(ErrCode::BAD);\n"
+            "    let b: Result(i64, ErrCode) = Result::Ok(42);\n"
+            "    let sum: i64 = unwrap_err(a) + unwrap_err(b);\n"
+            "    if (sum == 148) { return 42; }\n"
+            "    return 1;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        exe = Path(tmpdir) / ("match_unit_enum_o1.exe" if os.name == "nt" else "match_unit_enum_o1")
+        c_exe = subprocess.run([comp, "-O1", "-o", str(exe), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_exe.returncode != 0:
+            o1me_err = f"compile rc={c_exe.returncode}: {(c_exe.stderr or c_exe.stdout).strip()[:200]}"
+        else:
+            r = subprocess.run([str(exe)], capture_output=True, text=True)
+            if r.returncode != 42:
+                o1me_err = f"run rc={r.returncode} (expected 42)"
+            else:
+                o1me_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if o1me_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1me_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1me_name, "Status": "FAIL", "Detail": o1me_err})
     tr.emit_suite_result(res)

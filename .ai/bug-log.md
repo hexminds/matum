@@ -2160,3 +2160,21 @@
 - **根因**：`build_externs` 按顺序收集 `p->externs`、可达跨模块调用和 `g_be->builtin_externs`，总上限硬编码为 `256`。`codegen_x64.mtm` 拆出 `codegen_i128.mtm` 后新增跨模块调用，挤满 `256` 槽位，导致内建 `WriteFile`（紧跟 `ReadFile` 之后）被静默截断而未发射 `EXTERN WriteFile:PROC`。
 - **修复**：将 `extern_cap` 提升至 `1024`（后续可按需改为动态扩容）。
 - **关联**：`TC-0323`
+
+### BUG-156 `src/ir/irgen.c` 两处 SSA `IR_STRUCT_COPY` 字节尺寸硬编码为 `0`，导致 `-O1` 枚举/结构体拷贝丢失
+- **状态**：Fixed（随 `TC-0333` 发现并修复）
+- **发现时间**：2026-12-31
+- **现象**：`CM-09` 全量 `-O0` vs `-O1` 差分测试中，`memory/test_core_option.mtm` 在 `-O1` 下输出 `0\n0\n0\n0\n` 并触发 AV（`rc=3221225477`）。
+- **位置**：`src/ir/irgen.c:6549-6550`（带负载枚举局部初始化）、`src/ir/irgen.c:6747-6748`（结构体字段赋值拷贝）。
+- **根因**：线性 IR `in->imm = sz;` 正确，但对应 SSA 双发射 `ssa_block_add_instr(..., IR_STRUCT_COPY, ..., 1, 0, 0)` 将字节尺寸 `imm` 硬编码为 `0`，导致降级后发射 0 字节拷贝。
+- **修复**：将两处 `imm` 参数从 `0` 改为 `sz`。
+- **关联**：`TC-0333`、`CM-09`
+
+### BUG-157 `src/ir/irgen.c` `lower_match_expr` 对无负载枚举绑定误将隐藏槽栈地址写入 `ssa_env`
+- **状态**：Fixed（随 `TC-0333` 发现并修复）
+- **发现时间**：2026-12-31
+- **现象**：`CM-09` 全量 `-O0` vs `-O1` 差分测试中，`std_sys` 6 条用例（`sys_bad_utf8`、`sys_env`、`sys_errno`、`sys_meta`、`sys_proc_args`、`sys_timeout`）在 `-O1` 下 `to_number(e)` 返回 `1441308` 等栈地址而非判别位整数。
+- **位置**：`src/ir/irgen.c:6326-6329`（`lower_match_expr`）。
+- **根因**：`match_type_is_aggregate(pt)` 对所有枚举（含无负载 `SysError`）为真；SSA 双发射 `IR_STRUCT_COPY` 后直接 `ssa_env_set(cx, hname, ssa_laddr)`，将栈地址绑定给 `hname`，后续 `lower_ident` 读取该值得到地址而非判别位。
+- **修复**：仅在 `payload_type_is_block(pt, ps)` 时绑定 `ssa_laddr`；对无负载枚举在 `IR_STRUCT_COPY` 后额外发射 `IR_LOAD_IND` 读取判别位整数并写入 `ssa_env`。
+- **关联**：`TC-0333`、`CM-09`

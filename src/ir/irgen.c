@@ -6326,7 +6326,16 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
                                     ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy",
                                                         pt, ssa_invalid(), 0, ssa_addr, ssa_laddr,
                                                         1, sz, 0);
-                                    ssa_env_set(cx, hname, ssa_laddr);
+                                    if (payload_type_is_block(pt, ps)) {
+                                        ssa_env_set(cx, hname, ssa_laddr);
+                                    } else {
+                                        SsaValue ssa_tag_val = ssa_value_new(
+                                            g_ssa_prog, pt, ssa_temp_name(g_ssa_prog));
+                                        ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind",
+                                                            pt, ssa_tag_val, 1, ssa_addr,
+                                                            ssa_invalid(), 0, 0, 0);
+                                        ssa_env_set(cx, hname, ssa_tag_val);
+                                    }
                                 } else if (cx->ssa_on && cx->ssa_func) {
                                     cx->ssa_func->incomplete = 1;
                                 }
@@ -6547,7 +6556,7 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         in->type = TYPE_ENUM;
         if (cx->ssa_on && ssa_value_valid(ssa_src) && ssa_value_valid(ssa_dst)) {
             ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy", TYPE_ENUM,
-                                ssa_invalid(), 0, ssa_src, ssa_dst, 1, 0, 0);
+                                ssa_invalid(), 0, ssa_src, ssa_dst, 1, sz, 0);
         }
         return;
     }
@@ -6745,7 +6754,7 @@ static void lower_field_assign(GenCtx *cx, ASTNode *node) {
         in->type = TYPE_STRUCT;
         if (cx->ssa_on && ssa_value_valid(ssa_src) && ssa_value_valid(ssa_addr)) {
             ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy", TYPE_STRUCT,
-                                ssa_invalid(), 0, ssa_src, ssa_addr, 1, 0, 0);
+                                ssa_invalid(), 0, ssa_src, ssa_addr, 1, sz, 0);
         }
         return;
     }
