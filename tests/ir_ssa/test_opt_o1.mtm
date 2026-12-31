@@ -1,0 +1,43 @@
+// CM-09 S1 / TC-0298: -O0 / -O1 optimization level switch, determinism, and effect.
+
+function leaf_add_const(x: i32): i32 {
+    return x + 10;
+}
+
+function folded_leaf(): i32 {
+    let a: i32 = leaf_add_const(20);
+    let b: i32 = a + 12;
+    return b;
+}
+
+function sum_loop(n: i32): i32 {
+    let acc: i32 = 0;
+    let i: i32 = 1;
+    while (i <= n) {
+        acc = acc + i;
+        i = i + 1;
+    }
+    return acc;
+}
+
+function volatile_check(v: i32): i32 {
+    let slot: i32 = v;
+    let p: pointer(i32) = address(slot);
+    unsafe {
+        let x: i32 = volatile_read(p);
+        return x;
+    }
+}
+
+function float_calc(a: f64, b: f64): i32 {
+    let c: f64 = a * 2.0 + b;
+    let res: i32 = c;
+    return res;
+}
+
+function main(): void {
+    println(folded_leaf());
+    println(sum_loop(10));
+    println(volatile_check(77));
+    println(float_calc(3.5, 4.0));
+}

@@ -424,4 +424,92 @@ if __name__ == "__main__":
     else:
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": pc_name, "Status": "FAIL", "Detail": pc_err})
+    # CM-09 S1 / TC-0298: -O0 / -O1 optimization level switch, determinism, and effect
+    o1_name = "ir_ssa/test_opt_o1"
+    o1_src = ROOT / "tests/ir_ssa/test_opt_o1.mtm"
+    o1_expected_out = "42\n55\n77\n11\n"
+    o1_ok = False
+    o1_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        tmp_src = Path(tmpdir) / o1_src.name
+        tmp_src.write_bytes(o1_src.read_bytes())
+        asm_o0 = Path(tmpdir) / "o0.asm"
+        asm_o1a = Path(tmpdir) / "o1a.asm"
+        asm_o1b = Path(tmpdir) / "o1b.asm"
+        exe_o0 = Path(tmpdir) / ("o0.exe" if os.name == "nt" else "o0")
+        exe_o1 = Path(tmpdir) / ("o1.exe" if os.name == "nt" else "o1")
+        c0_asm = subprocess.run([comp, "-O0", "-S", "-c", str(asm_o0), str(tmp_src)],
+                                capture_output=True, text=True)
+        c1_asm_a = subprocess.run([comp, "-O1", "-S", "-c", str(asm_o1a), str(tmp_src)],
+                                  capture_output=True, text=True)
+        c1_asm_b = subprocess.run([comp, "-O1", "-S", "-c", str(asm_o1b), str(tmp_src)],
+                                  capture_output=True, text=True)
+        c0_exe = subprocess.run([comp, "-O0", "-o", str(exe_o0), str(tmp_src)],
+                                capture_output=True, text=True)
+        c1_exe = subprocess.run([comp, "-O1", "-o", str(exe_o1), str(tmp_src)],
+                                capture_output=True, text=True)
+        if any(p.returncode != 0 for p in (c0_asm, c1_asm_a, c1_asm_b, c0_exe, c1_exe)):
+            bad = next(p for p in (c0_asm, c1_asm_a, c1_asm_b, c0_exe, c1_exe) if p.returncode != 0)
+            o1_err = f"compile rc={bad.returncode}: {(bad.stderr or bad.stdout).strip()[:200]}"
+        else:
+            t0 = asm_o0.read_text(encoding="utf-8", errors="replace")
+            t1a = asm_o1a.read_bytes()
+            t1b = asm_o1b.read_bytes()
+            t1 = t1a.decode("utf-8", errors="replace")
+            def _fn_instr_count(asm_text: str, fn_name: str) -> int:
+                cnt = 0
+                in_fn = False
+                for line in asm_text.splitlines():
+                    s = line.strip()
+                    if s.startswith(f"{fn_name} PROC") or s == f"{fn_name}:":
+                        in_fn = True
+                        continue
+                    if in_fn and (s.endswith("ENDP") or s.startswith("matum_fn_")):
+                        break
+                    if in_fn and s and not s.startswith(";") and not s.startswith("#") and not s.endswith(":"):
+                        cnt += 1
+                return cnt
+            n0 = _fn_instr_count(t0, "matum_fn_folded_leaf")
+            n1 = _fn_instr_count(t1, "matum_fn_folded_leaf")
+            r0 = subprocess.run([str(exe_o0)], capture_output=True, text=True)
+            r1 = subprocess.run([str(exe_o1)], capture_output=True, text=True)
+            if t1a != t1b:
+                o1_err = "-O1 assembly output is not deterministic across identical runs"
+            elif r0.returncode != 0 or r1.returncode != 0:
+                o1_err = f"run rc O0={r0.returncode}, O1={r1.returncode}"
+            elif r0.stdout != o1_expected_out or r1.stdout != o1_expected_out:
+                o1_err = f"stdout O0={r0.stdout!r}, O1={r1.stdout!r}, expected={o1_expected_out!r}"
+            elif n1 <= 0 or n1 >= n0:
+                o1_err = f"expected -O1 folded_leaf instrs ({n1}) < -O0 ({n0})"
+            else:
+                o1_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if o1_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1_name, "Status": "FAIL", "Detail": o1_err})
+    # CM-09 S1 / TC-0298: unknown -O* must fail with explicit diagnostic
+    oinv_name = "ir_ssa/test_opt_invalid"
+    oinv_ok = False
+    oinv_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        tmp_src = Path(tmpdir) / o1_src.name
+        tmp_src.write_bytes(o1_src.read_bytes())
+        p_inv = subprocess.run([comp, "-O9", "-S", str(tmp_src)], capture_output=True, text=True)
+        out_inv = (p_inv.stderr or "") + (p_inv.stdout or "")
+        if p_inv.returncode == 0:
+            oinv_err = "expected non-zero exit code for -O9"
+        elif "unknown optimization level" not in out_inv:
+            oinv_err = f"expected 'unknown optimization level' in output, got: {out_inv.strip()[:200]}"
+        else:
+            oinv_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if oinv_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": oinv_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": oinv_name, "Status": "FAIL", "Detail": oinv_err})
     tr.emit_suite_result(res)

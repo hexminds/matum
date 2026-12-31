@@ -1,7 +1,7 @@
 ---
 title: Matum 编译器成熟度补强开发计划（P0～P3）
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -29,7 +29,7 @@ source_of_truth: false
 | P1 | **CM-07** | P1-a 第 3 批：清零 `irgen.c` 枚举/`match`/`?`/方法调用/边界检查/`sret`/`return` 剩余 `incomplete = 1` | CM-06 | **In Progress**（已完成 19 处审计、`get_unchecked`/`set_unchecked`、`lower_panic` 双发射；余 10 处枚举/`match`/`?`/越界 trap/`sret` 与 1 处 `AST_ASM` 边界） | [TC-0292](../../.ai/task-cards/TC-0292-cm07-ssa-arr-unchecked.md)、[TC-0293](../../.ai/task-cards/TC-0293-cm07-ssa-panic.md) |
 | P1 | **CM-08** | P1-b：将 `ssa_regalloc`（`src/ir/ssa.c`）接入 `src/backend/x64_ir.c`（受控开关） | CM-05 | **Done**（2026-12-31，受控开关 `--ssa-regalloc-codegen`，含整数标量与 `f32`/`f64` 浮点 XMM） | [TC-0294](../../.ai/task-cards/TC-0294-cm08-ssa-regalloc-backend.md)、[TC-0295](../../.ai/task-cards/TC-0295-cm08-ssa-regalloc-float.md) |
 | P1 | **CM-08b** | P1-b 补强：`x64_ssa.c` 并行拷贝（parallel copy）消除与寄存器 coalesce | CM-08 | **Done**（2026-12-31，并行拷贝调度 + 同宽浮点 `cast` 直传；`flt_neg_and_cmp` 568→169，含 Win64 混合参数 ABI 对齐修复） | [TC-0296](../../.ai/task-cards/TC-0296-cm08b-parallel-copy.md) |
-| P1 | **CM-09** | P1-c：稳定并切换默认优化档位（`-O0`/`-O1`），承载常量折叠/DCE/内联/`noalias`/边界消除 | CM-07, CM-08b | Pending | 遵循 [ADR-0029](../adr/0029-block-argument-ssa-ir.md)、[ADR-0064](../adr/0064-ssa-noalias-and-bounds-check-elim.md) |
+| P1 | **CM-09** | P1-c：稳定并切换默认优化档位（`-O0`/`-O1`），承载常量折叠/DCE/内联/`noalias`/边界消除 | CM-07, CM-08b | **In Progress**（已完成 S1：`-O0`/`-O1` CLI 开关、非法 `-O*` 报错与确定性/效果校验，默认暂留 `-O0`） | [TC-0298](../../.ai/task-cards/TC-0298-cm09-opt-level-o0-o1.md)，遵循 [ADR-0029](../adr/0029-block-argument-ssa-ir.md)、[ADR-0064](../adr/0064-ssa-noalias-and-bounds-check-elim.md) |
 | P1 | **CM-09b** | P1-d：后端窥孔/强度削减与宽拷贝优化（消除小定长与 L2 `rep movsb`/`rep stosb`） | CM-09 | Pending | 待开卡 |
 | P2 | **CM-10** | P2-a：最小 DWARF `.debug_line` 协同 `tatum`（先起草 ADR） | ADR 批准 | Pending | 待起草 ADR |
 | P2 | **CM-11** | P2-b：拆分 L2 `compiler/src/codegen_x64.mtm`（单态化 pass / 内建 ABI / 汇编发射） | — | Pending | 延续 `TC-0263`（`sema_mem.mtm`） |

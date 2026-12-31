@@ -220,6 +220,8 @@ static void print_usage(const char *prog) {
     printf("  --ssa-x64-regalloc Print x86-64 ABI-mapped SSA regalloc plan (debug)\n");
     printf("  --ssa-stats Print before/after SSA optimization and regalloc stats (debug)\n");
     printf("  --ssa-lower Print metadata-complete SSA->IR lowering summary (debug)\n");
+    printf("  -O0         Disable SSA optimizations (default)\n");
+    printf("  -O1         Enable SSA optimizations and linear-scan regalloc codegen\n");
     printf("  --ssa-codegen Emit code via optimized+lowered SSA IR (experimental)\n");
     printf("  --ssa-regalloc-codegen Emit eligible functions with SSA linear-scan regalloc "
            "(experimental)\n");
@@ -988,6 +990,7 @@ int main(int argc, char **argv) {
     int dump_ssa_lower = 0;
     int ssa_codegen = 0;
     int ssa_regalloc_codegen = 0;
+    int opt_level = 0;
     int target_8086 = 0;
     int target_freestanding = 0;
     int target_uefi = 0;
@@ -1057,6 +1060,14 @@ int main(int argc, char **argv) {
             ssa_codegen = 1;
         } else if (strcmp(argv[i], "--ssa-regalloc-codegen") == 0) {
             ssa_regalloc_codegen = 1;
+        } else if (strcmp(argv[i], "-O0") == 0) {
+            opt_level = 0;
+        } else if (strcmp(argv[i], "-O1") == 0) {
+            opt_level = 1;
+        } else if (strncmp(argv[i], "-O", 2) == 0) {
+            fprintf(stderr, "error: unknown optimization level '%s' (supported: -O0, -O1)\n",
+                    argv[i]);
+            return 1;
         } else if ((strcmp(argv[i], "-L") == 0 || strcmp(argv[i], "--lib-path") == 0) &&
                    i + 1 < argc) {
             if (cli_lib_path_count < 16)
@@ -1825,6 +1836,10 @@ int main(int argc, char **argv) {
     codegen_set_ssa_x64_regalloc_dump(dump_ssa_x64_regalloc);
     codegen_set_ssa_stats_dump(dump_ssa_stats);
     codegen_set_ssa_lower_dump(dump_ssa_lower);
+    if (opt_level >= 1) {
+        ssa_codegen = 1;
+        ssa_regalloc_codegen = 1;
+    }
     codegen_set_ssa_codegen(ssa_codegen);
     codegen_set_ssa_regalloc_codegen(ssa_regalloc_codegen);
     codegen_set_source_path(input_file);
