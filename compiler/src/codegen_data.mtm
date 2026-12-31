@@ -1,0 +1,331 @@
+namespace compiler::codegen_data;
+
+/* Data section emission, builtin extern classification, and MASM keyword checks (CM-11 / TC-0324). */
+
+use compiler::tokens;
+use compiler::asm_buf;
+use compiler::codegen_abi;
+use compiler::codegen_types;
+use compiler::codegen_ctx;
+
+unsafe function cd_span_eq(buf: pointer(byte), off1: i32, len1: i32, off2: i32, len2: i32): i32 {
+    if (len1 != len2) { return 0; }
+    let i: i32 = 0;
+    while (i < len1) {
+        if (dereference(buf + (off1 + i)) != dereference(buf + (off2 + i))) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+unsafe function cd_hex_digit_val(c: i32): i32 {
+    if (c >= 48 && c <= 57) { return c - 48; }
+    if (c >= 97 && c <= 102) { return c - 87; }
+    if (c >= 65 && c <= 70) { return c - 55; }
+    return -1;
+}
+
+unsafe function cd_parse_hex_cp(buf: pointer(byte), start: i32, count: i32): i32 {
+    let cp: i32 = 0;
+    let k: i32 = 0;
+    while (k < count) {
+        let d: i32 = cd_hex_digit_val(cast(i32, dereference(buf + (start + k))));
+        if (d < 0) { return 0; }
+        cp = cp * 16 + d;
+        k = k + 1;
+    }
+    return cp;
+}
+
+unsafe function cd_sym_is_cross_mod(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: i32): i32 {
+    if (cg.sr == null || len <= 0) { return 0; }
+    let first_mod: i32 = -1;
+    let i: i32 = 0;
+    while (i < cg.sr.sym_count) {
+        if (dereference(cg.sr.sym_kind + i) != 3 &&
+            codegen_ctx::ctx_sr_eq(cg.sr, dereference(cg.sr.sym_offs + i), dereference(cg.sr.sym_lens + i), cg.src, off, len)) {
+            let m: i32 = dereference(cg.sr.sym_mod + i);
+            if (m >= 0) {
+                if (first_mod < 0) { first_mod = m; }
+                elseif (m != first_mod) { return 1; }
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+unsafe function cd_ab_glob_sym(cg: pointer(codegen_ctx::CodegenCtx), ab: pointer(asm_buf::AsmBuf), gi: i32): void {
+    let elen: i32 = dereference(cg.glob_exp_len + gi);
+    if (elen > 0) {
+        asm_buf::buf_span(ab, cg.src, dereference(cg.glob_exp_off + gi), elen);
+        return;
+    }
+    let off: i32 = dereference(cg.glob_offs + gi);
+    let len: i32 = dereference(cg.glob_lens + gi);
+    if (cg.cur_mod_idx > 0 && cd_sym_is_cross_mod(cg, off, len) != 0) {
+        asm_buf::buf_str(ab, "mtm_m");
+        codegen_abi::cfg_ab_int(ab, cast(i64, cg.cur_mod_idx));
+        asm_buf::buf_ch(ab, 95);
+        asm_buf::buf_ch(ab, 95);
+    }
+    asm_buf::buf_span(ab, cg.src, off, len);
+}
+
+public unsafe function cd_is_masm_kw_sym(src: pointer(byte), off: i32, len: i32): i32 {
+    if (tokens::buf_eq_lit(src, off, len, "label") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "ptr") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "byte") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "word") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "dword") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "qword") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "offset") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "proc") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "endp") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "end") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "dup") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "type") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "size") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "length") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "width") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "mask") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "this") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "name") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "page") != 0 ||
+        tokens::buf_eq_lit(src, off, len, "title") != 0) {
+        return 1;
+    }
+    return 0;
+}
+
+public unsafe function cd_is_builtin_extern(src: pointer(byte), off: i32, len: i32, is_lib: i32): i32 {
+    if (is_lib == 2) { return 0; }
+    if (tokens::buf_eq_lit(src, off, len, "malloc") ||
+        tokens::buf_eq_lit(src, off, len, "realloc") ||
+        tokens::buf_eq_lit(src, off, len, "free") ||
+        tokens::buf_eq_lit(src, off, len, "memcpy") ||
+        tokens::buf_eq_lit(src, off, len, "memmove") ||
+        tokens::buf_eq_lit(src, off, len, "memset") ||
+        tokens::buf_eq_lit(src, off, len, "memcmp") ||
+        tokens::buf_eq_lit(src, off, len, "__file_open") ||
+        tokens::buf_eq_lit(src, off, len, "__file_close") ||
+        tokens::buf_eq_lit(src, off, len, "__file_read") ||
+        tokens::buf_eq_lit(src, off, len, "__file_write") ||
+        tokens::buf_eq_lit(src, off, len, "__syscall6")) {
+        return 1;
+    }
+    if (is_lib != 0) { return 0; }
+    if (tokens::buf_eq_lit(src, off, len, "ExitProcess") ||
+        tokens::buf_eq_lit(src, off, len, "GetStdHandle") ||
+        tokens::buf_eq_lit(src, off, len, "WriteFile") ||
+        tokens::buf_eq_lit(src, off, len, "ReadFile") ||
+        tokens::buf_eq_lit(src, off, len, "CreateFileA") ||
+        tokens::buf_eq_lit(src, off, len, "CloseHandle") ||
+        tokens::buf_eq_lit(src, off, len, "GetProcessHeap") ||
+        tokens::buf_eq_lit(src, off, len, "HeapAlloc") ||
+        tokens::buf_eq_lit(src, off, len, "HeapReAlloc") ||
+        tokens::buf_eq_lit(src, off, len, "HeapFree")) {
+        return 1;
+    }
+    return 0;
+}
+
+public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx), is_posix: i32,
+                                            glob_is_extern: pointer(i32)): void {
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
+    asm_buf::buf_str(ab, "    .data\n");
+    /* BUG-102 / TC-0233: 与 C11 stdio_win.mtm 的 __io_putc(10) 换行分工对齐。 */
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, "matum_nl_str DB 10, 0\n");
+    } else {
+        asm_buf::buf_str(ab, "matum_nl_str DB 13, 10, 0\n");
+    }
+    if (cg.oob_msg_used != 0) {
+        asm_buf::buf_str(ab, "matum_oob_str");
+        if (cg.cur_mod_idx >= 0) {
+            asm_buf::buf_str(ab, "_m");
+            codegen_abi::cfg_ab_int(ab, cast(i64, cg.cur_mod_idx));
+        }
+        asm_buf::buf_str(ab, " DB 105,110,100,101,120,32,111,117,116,32,111,102,32,98,111,117,110,100,115,0\n");
+    }
+
+    let in_default_data: i32 = 1;
+    let cur_sec_off: i32 = -1;
+    let cur_sec_len: i32 = 0;
+
+    let g: i32 = 0;
+    while (g < cg.glob_count) {
+        if (dereference(glob_is_extern + g) == 0) {
+        let gso: i32 = dereference(cg.glob_sec_off + g);
+        let gsl: i32 = dereference(cg.glob_sec_len + g);
+        let ginit: i32 = dereference(cg.glob_has_init + g);
+        if (gsl > 0) {
+            let same_sec: i32 = 0;
+            if (cur_sec_len > 0 && cd_span_eq(cg.src, cur_sec_off, cur_sec_len, gso, gsl) != 0) {
+                same_sec = 1;
+            }
+            if (same_sec == 0) {
+                asm_buf::buf_str(ab, "\nsection ");
+                asm_buf::buf_span(ab, cg.src, gso, gsl);
+                if (ginit != 0) { asm_buf::buf_str(ab, "(write, alloc)\n"); }
+                else { asm_buf::buf_str(ab, "(nobits, write, alloc)\n"); }
+                cur_sec_off = gso;
+                cur_sec_len = gsl;
+                in_default_data = 0;
+            }
+        } elseif (in_default_data == 0) {
+            asm_buf::buf_str(ab, "\n    .data\n");
+            in_default_data = 1;
+            cur_sec_off = -1;
+            cur_sec_len = 0;
+        }
+        let gsi: i32 = dereference(cg.glob_struct_idx + g);
+        if (gsi >= 0 && dereference(cg.glob_ptr_depth + g) == 0) {
+            let gal: i32 = dereference(cg.sr.st_aligns + gsi);
+            if (gal >= 2 && gal <= 16) {
+                asm_buf::buf_str(ab, "    ALIGN ");
+                codegen_abi::cfg_ab_int(ab, cast(i64, gal));
+                asm_buf::buf_ch(ab, 10);
+            }
+        } elseif (codegen_types::cty_is_128(dereference(cg.glob_type + g)) != 0) {
+            asm_buf::buf_str(ab, "    ALIGN 16\n");
+        }
+        cd_ab_glob_sym(cg, ab, g);
+        if (gsl > 0 && ginit == 0) {
+            let bsz: i32 = dereference(cg.glob_sizes + g);
+            if (dereference(cg.glob_is_arr + g) != 0) {
+                bsz = dereference(cg.glob_elem_sizes + g) * dereference(cg.glob_arr_lens + g);
+                if (dereference(cg.glob_ptr_depth + g) > 0) { bsz = 8 * dereference(cg.glob_arr_lens + g); }
+            } elseif (codegen_types::cty_is_128(dereference(cg.glob_type + g)) != 0) {
+                bsz = 16;
+            }
+            if (bsz < 8 && dereference(cg.glob_is_arr + g) == 0) { bsz = 8; }
+            if (bsz < 1) { bsz = 8; }
+            asm_buf::buf_str(ab, " DB ");
+            codegen_abi::cfg_ab_int(ab, cast(i64, bsz));
+            asm_buf::buf_str(ab, " DUP(?)\n");
+        } elseif (dereference(cg.glob_is_arr + g) != 0) {
+            let total_b: i32 = dereference(cg.glob_elem_sizes + g) * dereference(cg.glob_arr_lens + g);
+            if (dereference(cg.glob_ptr_depth + g) > 0) {
+                total_b = 8 * dereference(cg.glob_arr_lens + g);
+            }
+            if (total_b < 1) { total_b = 8; }
+            asm_buf::buf_str(ab, " DB ");
+            codegen_abi::cfg_ab_int(ab, cast(i64, total_b));
+            asm_buf::buf_str(ab, " DUP(0)\n");
+        } elseif (codegen_types::cty_is_128(dereference(cg.glob_type + g)) != 0) {
+            asm_buf::buf_str(ab, " DQ ");
+            codegen_abi::cfg_ab_int(ab, dereference(cg.glob_inits + g));
+            asm_buf::buf_ch(ab, 10);
+            asm_buf::buf_str(ab, " DQ ");
+            codegen_abi::cfg_ab_int(ab, dereference(cg.glob_init_hi + g));
+            asm_buf::buf_ch(ab, 10);
+        } elseif (dereference(cg.glob_struct_idx + g) >= 0 || dereference(cg.glob_sizes + g) > 8) {
+            let gsz: i32 = dereference(cg.glob_sizes + g);
+            if (gsz < 1) { gsz = 8; }
+            asm_buf::buf_str(ab, " DB ");
+            codegen_abi::cfg_ab_int(ab, cast(i64, gsz));
+            asm_buf::buf_str(ab, " DUP(0)\n");
+        } else {
+            asm_buf::buf_str(ab, " DQ ");
+            codegen_abi::cfg_ab_int(ab, dereference(cg.glob_inits + g));
+            asm_buf::buf_ch(ab, 10);
+        }
+        }
+        g = g + 1;
+    }
+
+    if (in_default_data == 0 && (cg.str_count > 0 || cg.flt_count > 0)) {
+        asm_buf::buf_str(ab, "\n    .data\n");
+    }
+
+    let s: i32 = 0;
+    while (s < cg.str_count) {
+        let off: i32 = dereference(cg.str_offs + s);
+        let len: i32 = dereference(cg.str_lens + s);
+        asm_buf::buf_str(ab, "matum_str_");
+        codegen_abi::cfg_ab_int(ab, cast(i64, s));
+        asm_buf::buf_str(ab, " DB ");
+        let i: i32 = off + 1;
+        let end: i32 = off + len - 1;
+        while (i < end) {
+            let b: i32 = cast(i32, dereference(cg.src + i));
+            if (b == 92 && i + 1 < end) {
+                let esc: i32 = cast(i32, dereference(cg.src + (i + 1)));
+                if (esc == 117 && i + 6 <= end) {
+                    let cp: i32 = cd_parse_hex_cp(cg.src, i + 2, 4);
+                    i = i + 6;
+                    if (cp <= 127) {
+                        codegen_abi::cfg_ab_int(ab, cast(i64, cp));
+                        asm_buf::buf_str(ab, ", ");
+                    } elseif (cp <= 2047) {
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 192 + (cp / 64)));
+                        asm_buf::buf_str(ab, ", ");
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 128 + (cp % 64)));
+                        asm_buf::buf_str(ab, ", ");
+                    } else {
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 224 + (cp / 4096)));
+                        asm_buf::buf_str(ab, ", ");
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 128 + ((cp / 64) % 64)));
+                        asm_buf::buf_str(ab, ", ");
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 128 + (cp % 64)));
+                        asm_buf::buf_str(ab, ", ");
+                    }
+                    continue;
+                } elseif (esc == 85 && i + 10 <= end) {
+                    let cp: i32 = cd_parse_hex_cp(cg.src, i + 2, 8);
+                    i = i + 10;
+                    if (cp <= 127) {
+                        codegen_abi::cfg_ab_int(ab, cast(i64, cp));
+                        asm_buf::buf_str(ab, ", ");
+                    } elseif (cp <= 2047) {
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 192 + (cp / 64)));
+                        asm_buf::buf_str(ab, ", ");
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 128 + (cp % 64)));
+                        asm_buf::buf_str(ab, ", ");
+                    } elseif (cp <= 65535) {
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 224 + (cp / 4096)));
+                        asm_buf::buf_str(ab, ", ");
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 128 + ((cp / 64) % 64)));
+                        asm_buf::buf_str(ab, ", ");
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 128 + (cp % 64)));
+                        asm_buf::buf_str(ab, ", ");
+                    } else {
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 240 + (cp / 262144)));
+                        asm_buf::buf_str(ab, ", ");
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 128 + ((cp / 4096) % 64)));
+                        asm_buf::buf_str(ab, ", ");
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 128 + ((cp / 64) % 64)));
+                        asm_buf::buf_str(ab, ", ");
+                        codegen_abi::cfg_ab_int(ab, cast(i64, 128 + (cp % 64)));
+                        asm_buf::buf_str(ab, ", ");
+                    }
+                    continue;
+                }
+                if (esc == 110) { b = 10; }
+                elseif (esc == 114) { b = 13; }
+                elseif (esc == 116) { b = 9; }
+                elseif (esc == 34) { b = 34; }
+                elseif (esc == 92) { b = 92; }
+                else { b = esc; }
+                i = i + 2;
+            } else {
+                i = i + 1;
+            }
+            codegen_abi::cfg_ab_int(ab, cast(i64, b));
+            asm_buf::buf_str(ab, ", ");
+        }
+        asm_buf::buf_str(ab, "0\n");
+        s = s + 1;
+    }
+    let fi: i32 = 0;
+    while (fi < cg.flt_count) {
+        asm_buf::buf_str(ab, "matum_flt_");
+        codegen_abi::cfg_ab_int(ab, cast(i64, fi));
+        asm_buf::buf_str(ab, " DQ ");
+        codegen_abi::cfg_ab_int(ab, cast(i64, dereference(cg.flt_bits + fi)));
+        asm_buf::buf_ch(ab, 10);
+        fi = fi + 1;
+    }
+    asm_buf::buf_ch(ab, 10);
+}

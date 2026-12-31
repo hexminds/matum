@@ -18,6 +18,7 @@ use compiler::codegen_mono;
 use compiler::codegen_runtime;
 use compiler::codegen_inline_asm;
 use compiler::codegen_i128;
+use compiler::codegen_data;
 
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
@@ -3912,29 +3913,7 @@ unsafe function ab_ty_tag(cg: pointer(codegen_ctx::CodegenCtx), ab: pointer(asm_
 }
 
 unsafe function is_masm_kw_sym(src: pointer(byte), off: i32, len: i32): i32 {
-    if (tokens::buf_eq_lit(src, off, len, "label") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "ptr") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "byte") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "word") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "dword") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "qword") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "offset") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "proc") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "endp") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "end") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "dup") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "type") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "size") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "length") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "width") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "mask") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "this") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "name") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "page") != 0 ||
-        tokens::buf_eq_lit(src, off, len, "title") != 0) {
-        return 1;
-    }
-    return 0;
+    return codegen_data::cd_is_masm_kw_sym(src, off, len);
 }
 
 unsafe function add_ext_method_unique(cg: pointer(codegen_ctx::CodegenCtx), fi: i32): void {
@@ -10100,234 +10079,13 @@ unsafe function emit_runtime_helpers(ab: pointer(asm_buf::AsmBuf)): void {
 }
 
 unsafe function emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)): void {
-    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
-    ab_str(ab, "    .data\n");
-    /* BUG-102 / TC-0233: 与 C11 stdio_win.mtm 的 __io_putc(10) 换行分工对齐。 */
-    if (g_darwin_x64 != 0 || g_linux_x64 != 0) {
-        ab_str(ab, "matum_nl_str DB 10, 0\n");
-    } else {
-        ab_str(ab, "matum_nl_str DB 13, 10, 0\n");
-    }
-    if (cg.oob_msg_used != 0) {
-        ab_str(ab, "matum_oob_str");
-        if (cg.cur_mod_idx >= 0) {
-            ab_str(ab, "_m");
-            ab_int(ab, cast(i64, cg.cur_mod_idx));
-        }
-        ab_str(ab, " DB 105,110,100,101,120,32,111,117,116,32,111,102,32,98,111,117,110,100,115,0\n");
-    }
-
-    let in_default_data: i32 = 1;
-    let cur_sec_off: i32 = -1;
-    let cur_sec_len: i32 = 0;
-
-    let g: i32 = 0;
-    while (g < cg.glob_count) {
-        if (dereference(el_glob_is_extern + g) == 0) {
-        let gso: i32 = dereference(cg.glob_sec_off + g);
-        let gsl: i32 = dereference(cg.glob_sec_len + g);
-        let ginit: i32 = dereference(cg.glob_has_init + g);
-        if (gsl > 0) {
-            let same_sec: i32 = 0;
-            if (cur_sec_len > 0 && span_eq(cg.src, cur_sec_off, cur_sec_len, gso, gsl) != 0) {
-                same_sec = 1;
-            }
-            if (same_sec == 0) {
-                ab_str(ab, "\nsection ");
-                ab_span(ab, cg.src, gso, gsl);
-                if (ginit != 0) { ab_str(ab, "(write, alloc)\n"); }
-                else { ab_str(ab, "(nobits, write, alloc)\n"); }
-                cur_sec_off = gso;
-                cur_sec_len = gsl;
-                in_default_data = 0;
-            }
-        } elseif (in_default_data == 0) {
-            ab_str(ab, "\n    .data\n");
-            in_default_data = 1;
-            cur_sec_off = -1;
-            cur_sec_len = 0;
-        }
-        let gsi: i32 = dereference(cg.glob_struct_idx + g);
-        if (gsi >= 0 && dereference(cg.glob_ptr_depth + g) == 0) {
-            let gal: i32 = dereference(cg.sr.st_aligns + gsi);
-            if (gal >= 2 && gal <= 16) {
-                ab_str(ab, "    ALIGN ");
-                ab_int(ab, cast(i64, gal));
-                ab_ch(ab, 10);
-            }
-        } elseif (is_128_ty(dereference(cg.glob_type + g)) != 0) {
-            ab_str(ab, "    ALIGN 16\n");
-        }
-        ab_glob_sym(cg, ab, g);
-        if (gsl > 0 && ginit == 0) {
-            let bsz: i32 = dereference(cg.glob_sizes + g);
-            if (dereference(cg.glob_is_arr + g) != 0) {
-                bsz = dereference(cg.glob_elem_sizes + g) * dereference(cg.glob_arr_lens + g);
-                if (dereference(cg.glob_ptr_depth + g) > 0) { bsz = 8 * dereference(cg.glob_arr_lens + g); }
-            } elseif (is_128_ty(dereference(cg.glob_type + g)) != 0) {
-                bsz = 16;
-            }
-            if (bsz < 8 && dereference(cg.glob_is_arr + g) == 0) { bsz = 8; }
-            if (bsz < 1) { bsz = 8; }
-            ab_str(ab, " DB ");
-            ab_int(ab, cast(i64, bsz));
-            ab_str(ab, " DUP(?)\n");
-        } elseif (dereference(cg.glob_is_arr + g) != 0) {
-            let total_b: i32 = dereference(cg.glob_elem_sizes + g) * dereference(cg.glob_arr_lens + g);
-            if (dereference(cg.glob_ptr_depth + g) > 0) {
-                total_b = 8 * dereference(cg.glob_arr_lens + g);
-            }
-            if (total_b < 1) { total_b = 8; }
-            ab_str(ab, " DB ");
-            ab_int(ab, cast(i64, total_b));
-            ab_str(ab, " DUP(0)\n");
-        } elseif (is_128_ty(dereference(cg.glob_type + g)) != 0) {
-            ab_str(ab, " DQ ");
-            ab_int(ab, dereference(cg.glob_inits + g));
-            ab_ch(ab, 10);
-            ab_str(ab, " DQ ");
-            ab_int(ab, dereference(cg.glob_init_hi + g));
-            ab_ch(ab, 10);
-        } elseif (dereference(cg.glob_struct_idx + g) >= 0 || dereference(cg.glob_sizes + g) > 8) {
-            let gsz: i32 = dereference(cg.glob_sizes + g);
-            if (gsz < 1) { gsz = 8; }
-            ab_str(ab, " DB ");
-            ab_int(ab, cast(i64, gsz));
-            ab_str(ab, " DUP(0)\n");
-        } else {
-            ab_str(ab, " DQ ");
-            ab_int(ab, dereference(cg.glob_inits + g));
-            ab_ch(ab, 10);
-        }
-        }
-        g = g + 1;
-    }
-
-    if (in_default_data == 0 && (cg.str_count > 0 || cg.flt_count > 0)) {
-        ab_str(ab, "\n    .data\n");
-    }
-
-    let s: i32 = 0;
-    while (s < cg.str_count) {
-        let off: i32 = dereference(cg.str_offs + s);
-        let len: i32 = dereference(cg.str_lens + s);
-        ab_str(ab, "matum_str_");
-        ab_int(ab, cast(i64, s));
-        ab_str(ab, " DB ");
-        let i: i32 = off + 1;
-        let end: i32 = off + len - 1;
-        while (i < end) {
-            let b: i32 = cast(i32, dereference(cg.src + i));
-            if (b == 92 && i + 1 < end) {
-                let esc: i32 = cast(i32, dereference(cg.src + (i + 1)));
-                if (esc == 117 && i + 6 <= end) {
-                    let cp: i32 = parse_hex_cp(cg.src, i + 2, 4);
-                    i = i + 6;
-                    if (cp <= 127) {
-                        ab_int(ab, cast(i64, cp));
-                        ab_str(ab, ", ");
-                    } elseif (cp <= 2047) {
-                        ab_int(ab, cast(i64, 192 + (cp / 64)));
-                        ab_str(ab, ", ");
-                        ab_int(ab, cast(i64, 128 + (cp % 64)));
-                        ab_str(ab, ", ");
-                    } else {
-                        ab_int(ab, cast(i64, 224 + (cp / 4096)));
-                        ab_str(ab, ", ");
-                        ab_int(ab, cast(i64, 128 + ((cp / 64) % 64)));
-                        ab_str(ab, ", ");
-                        ab_int(ab, cast(i64, 128 + (cp % 64)));
-                        ab_str(ab, ", ");
-                    }
-                    continue;
-                } elseif (esc == 85 && i + 10 <= end) {
-                    let cp: i32 = parse_hex_cp(cg.src, i + 2, 8);
-                    i = i + 10;
-                    if (cp <= 127) {
-                        ab_int(ab, cast(i64, cp));
-                        ab_str(ab, ", ");
-                    } elseif (cp <= 2047) {
-                        ab_int(ab, cast(i64, 192 + (cp / 64)));
-                        ab_str(ab, ", ");
-                        ab_int(ab, cast(i64, 128 + (cp % 64)));
-                        ab_str(ab, ", ");
-                    } elseif (cp <= 65535) {
-                        ab_int(ab, cast(i64, 224 + (cp / 4096)));
-                        ab_str(ab, ", ");
-                        ab_int(ab, cast(i64, 128 + ((cp / 64) % 64)));
-                        ab_str(ab, ", ");
-                        ab_int(ab, cast(i64, 128 + (cp % 64)));
-                        ab_str(ab, ", ");
-                    } else {
-                        ab_int(ab, cast(i64, 240 + (cp / 262144)));
-                        ab_str(ab, ", ");
-                        ab_int(ab, cast(i64, 128 + ((cp / 4096) % 64)));
-                        ab_str(ab, ", ");
-                        ab_int(ab, cast(i64, 128 + ((cp / 64) % 64)));
-                        ab_str(ab, ", ");
-                        ab_int(ab, cast(i64, 128 + (cp % 64)));
-                        ab_str(ab, ", ");
-                    }
-                    continue;
-                }
-                if (esc == 110) { b = 10; }
-                elseif (esc == 114) { b = 13; }
-                elseif (esc == 116) { b = 9; }
-                elseif (esc == 34) { b = 34; }
-                elseif (esc == 92) { b = 92; }
-                else { b = esc; }
-                i = i + 2;
-            } else {
-                i = i + 1;
-            }
-            ab_int(ab, cast(i64, b));
-            ab_str(ab, ", ");
-        }
-        ab_str(ab, "0\n");
-        s = s + 1;
-    }
-    let fi: i32 = 0;
-    while (fi < cg.flt_count) {
-        ab_str(ab, "matum_flt_");
-        ab_int(ab, cast(i64, fi));
-        ab_str(ab, " DQ ");
-        ab_int(ab, cast(i64, dereference(cg.flt_bits + fi)));
-        ab_ch(ab, 10);
-        fi = fi + 1;
-    }
-    ab_ch(ab, 10);
+    let is_posix: i32 = 0;
+    if (g_darwin_x64 != 0 || g_linux_x64 != 0) { is_posix = 1; }
+    codegen_data::cd_emit_data_section(cg, is_posix, el_glob_is_extern);
 }
 
 unsafe function is_builtin_extern(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: i32, is_lib: i32): i32 {
-    if (is_lib == 2) { return 0; }
-    if (tokens::buf_eq_lit(cg.src, off, len, "malloc") ||
-        tokens::buf_eq_lit(cg.src, off, len, "realloc") ||
-        tokens::buf_eq_lit(cg.src, off, len, "free") ||
-        tokens::buf_eq_lit(cg.src, off, len, "memcpy") ||
-        tokens::buf_eq_lit(cg.src, off, len, "memmove") ||
-        tokens::buf_eq_lit(cg.src, off, len, "memset") ||
-        tokens::buf_eq_lit(cg.src, off, len, "memcmp") ||
-        tokens::buf_eq_lit(cg.src, off, len, "__file_open") ||
-        tokens::buf_eq_lit(cg.src, off, len, "__file_close") ||
-        tokens::buf_eq_lit(cg.src, off, len, "__file_read") ||
-        tokens::buf_eq_lit(cg.src, off, len, "__file_write") ||
-        tokens::buf_eq_lit(cg.src, off, len, "__syscall6")) {
-        return 1;
-    }
-    if (is_lib != 0) { return 0; }
-    if (tokens::buf_eq_lit(cg.src, off, len, "ExitProcess") ||
-        tokens::buf_eq_lit(cg.src, off, len, "GetStdHandle") ||
-        tokens::buf_eq_lit(cg.src, off, len, "WriteFile") ||
-        tokens::buf_eq_lit(cg.src, off, len, "ReadFile") ||
-        tokens::buf_eq_lit(cg.src, off, len, "CreateFileA") ||
-        tokens::buf_eq_lit(cg.src, off, len, "CloseHandle") ||
-        tokens::buf_eq_lit(cg.src, off, len, "GetProcessHeap") ||
-        tokens::buf_eq_lit(cg.src, off, len, "HeapAlloc") ||
-        tokens::buf_eq_lit(cg.src, off, len, "HeapReAlloc") ||
-        tokens::buf_eq_lit(cg.src, off, len, "HeapFree")) {
-        return 1;
-    }
-    return 0;
+    return codegen_data::cd_is_builtin_extern(cg.src, off, len, is_lib);
 }
 
 unsafe function is_defined_func(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: i32): i32 {

@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 323 (Confirmed 18, Done 276, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 255 (latest: [SESSION-20261231-33](sessions/SESSION-20261231-33.md))
+- **Task cards**: 324 (Confirmed 18, Done 277, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 256 (latest: [SESSION-20261231-34](sessions/SESSION-20261231-34.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0324](task-cards/TC-0324-cm11-extract-codegen-data.md) | Done | L2 | 2026-12-31T20:47:00+08:00 | CM-11 第八切片：从 codegen_x64.mtm 无环抽离 codegen_data.mtm（数据段发射、内置 extern 判定与 MASM 关键字判定） |
 | [TC-0323](task-cards/TC-0323-cm11-extract-codegen-i128.md) | Done | L2 | 2026-12-31T20:34:00+08:00 | CM-11 第七切片：从 codegen_x64.mtm 无环抽离 codegen_i128.mtm（128 位整数字面量解析与运算发射） |
 | [TC-0322](task-cards/TC-0322-cm11-extract-codegen-inline-asm.md) | Done | L2 | 2026-12-31T20:28:00+08:00 | CM-11 第六切片：从 codegen_x64.mtm 无环抽离 codegen_inline_asm.mtm（内联汇编校验与发射） |
 | [TC-0321](task-cards/TC-0321-cm11-extract-codegen-runtime.md) | Done | L2 | 2026-12-31T20:22:00+08:00 | CM-11 第五切片：从 codegen_x64.mtm 无环抽离 codegen_runtime.mtm（运行时 helper 发射） |
 | [TC-0320](task-cards/TC-0320-cm11-extract-codegen-mono.md) | Done | L2 | 2026-12-31T20:05:00+08:00 | CM-11 第四切片：从 codegen_x64.mtm 无环抽离 codegen_mono.mtm（泛型单态化 pass） |
-| [TC-0319](task-cards/TC-0319-cm11-extract-codegen-ctx.md) | Done | L2 | 2026-12-31T19:55:00+08:00 | CM-11 第三切片：从 codegen_x64.mtm 抽离 codegen_ctx.mtm（StructReg 与 CodegenCtx 底座） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-34](sessions/SESSION-20261231-34.md) | CM-11 S8 / TC-0324 无环抽离 `codegen_data.mtm` |
 | 2026-12-31 | [SESSION-20261231-33](sessions/SESSION-20261231-33.md) | CM-11 S7 / TC-0323 无环抽离 `codegen_i128.mtm` 并修复 `BUG-155` |
 | 2026-12-31 | [SESSION-20261231-32](sessions/SESSION-20261231-32.md) | CM-11 S6 / TC-0322 无环抽离 `codegen_inline_asm.mtm`（内联汇编校验与发射） |
 | 2026-12-31 | [SESSION-20261231-31](sessions/SESSION-20261231-31.md) | CM-11 S5 / TC-0321 无环抽离 `codegen_runtime.mtm`（运行时 helper 发射） |
 | 2026-12-31 | [SESSION-20261231-30](sessions/SESSION-20261231-30.md) | CM-11 S4 / TC-0320 无环抽离 `codegen_mono.mtm`（泛型单态化 pass） |
-| 2026-12-31 | [SESSION-20261231-29](sessions/SESSION-20261231-29.md) | CM-11 S3 / TC-0319 抽离 `codegen_ctx.mtm`（`StructReg` 与 `CodegenCtx` 底座） |
