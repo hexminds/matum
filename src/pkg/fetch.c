@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) 2026 Hexminds Technology Co., Ltd.
+ * SPDX-License-Identifier: Apache-2.0
+ */
 /* fetch.c — ADR-0020 D1/D2/D3/D4 依赖获取编排（TC-0034 / TC-0035 / TC-0036）
  *
  * 本文件做四件事：

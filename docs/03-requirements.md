@@ -1,10 +1,10 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.52
+version: 0.53
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
@@ -90,7 +90,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | NFR-05 | 内存与资源：显式分配/释放，无泄漏与重复释放；容量不足显式终止而非静默截断 | 代码审查 + `memory/` 套件；`grow_array` 失败即终止；自举前端的定长符号表在写入点查容量并报 `error: too many … (limit N)`（上限表见 `06-low-level-design.md` §1.2），`bootstrap/stage1_limit_*` 3 条用例覆盖 `tok_*`/`loc_*`/`glob_*` | P-01 |
 | NFR-06 | 诊断可读：错误信息含行号与原因，中文说明为主，不出现裸数字错误码 | `compile_error` 用例断言文案片段 | P-05 |
 | NFR-07 | 文档与实现一致性：文档描述能力与测试覆盖一致，未实现项显式标注 | `python tools/check_docs.py` 0 error；追踪矩阵无 `—` | I-07 |
-| NFR-08 | 许可合规：MIT 开源协议，无 GPL/LGPL 等强传染性依赖 | 根 `LICENSE` + 依赖清单审查 | `01-charter.md` §8 |
+| NFR-08 | 许可合规：Apache-2.0 开源协议（权利人 `Hexminds Technology Co., Ltd.`），无 GPL/LGPL 等强传染性依赖 | 根 `LICENSE` + `NOTICE` + `python tools/check_copyright.py` + 依赖清单审查 | `01-charter.md` §8、ADR-0078 |
 
 ## 5. 编号规则
 

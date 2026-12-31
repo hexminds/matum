@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Hexminds Technology Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
 """Cross-platform build and test entry point for matum (Windows / Linux / macOS).
 
 Mirrors tatum's `tools/build.py`: uses only the Python 3 standard library and

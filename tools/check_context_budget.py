@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Hexminds Technology Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
 """会话启动上下文的体积门禁（对齐 tatum / atalanta 统一治理基线）。
 
 只依赖 Python 3 标准库。控制入口文档与新增会话交接/任务卡的体积，

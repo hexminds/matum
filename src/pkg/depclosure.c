@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) 2026 Hexminds Technology Co., Ltd.
+ * SPDX-License-Identifier: Apache-2.0
+ */
 /* depclosure.c — ADR-0043 D1–D8 依赖闭包展开与 --resolve 闭包化输出（TC-0138）
  *
  * 闭包语义（ADR-0043 原文要点）：

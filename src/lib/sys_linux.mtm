@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Hexminds Technology Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
 // Linux（x86_64）平台实现：ADR-0055 S1 的 std.sys 原语面。
 // 仅实现 sys.mtm 声明的内部函数 __sys_*；syscall 号与 errno 数值封在本文件。
 // 返回值约定：>= 0 成功值；< 0 为 -(1 + SysError 序号)：

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Hexminds Technology Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
 """Cross-platform unified verification entry point for Matum (`python tools/verify.py`).
 
 Tiered verification aligned with the tri-repo governance baseline:
@@ -270,6 +272,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if not _run_gate("doc_version", [sys.executable, str(TOOLS_DIR / "doc_version.py"), "--check"], env, records):
         failed.append("doc_version")
+
+    check_copy = TOOLS_DIR / "check_copyright.py"
+    if check_copy.is_file():
+        if not _run_gate("check_copyright", [sys.executable, str(check_copy)], env, records):
+            failed.append("check_copyright")
 
     gen_ai = TOOLS_DIR / "gen_ai_index.py"
     if gen_ai.is_file():

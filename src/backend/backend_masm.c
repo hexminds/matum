@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) 2026 Hexminds Technology Co., Ltd.
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "backend.h"
 #include "x64_common.h"
 #include <stdio.h>

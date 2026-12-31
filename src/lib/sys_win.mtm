@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Hexminds Technology Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
 // Windows 平台实现：ADR-0055 S1 的 std.sys 原语面。
 // 仅实现 sys.mtm 声明的内部函数 __sys_*；全部路径/环境变量/命令行边界
 // 走 UTF-16LE（*W）Win32 接口，文本转换固定 CP_UTF8(65001) + MB_ERR_INVALID_CHARS，

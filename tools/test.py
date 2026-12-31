@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Hexminds Technology Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
 """Parallel test suite orchestrator for Matum (Python 3 stdlib only).
 
 Runs independent test suites concurrently in isolated child processes:

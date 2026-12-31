@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) 2026 Hexminds Technology Co., Ltd.
+ * SPDX-License-Identifier: Apache-2.0
+ */
 /* sha256.c — FIPS 180-4 SHA-256 实现（TC-0032）
  *
  * 自写而非引依赖（ADR-0019 C2 / P-06）。正确性由 tests/checksum 的固定摘要值

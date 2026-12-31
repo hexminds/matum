@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) 2026 Hexminds Technology Co., Ltd.
+ * SPDX-License-Identifier: Apache-2.0
+ */
 /* depspec.c — ADR-0019 D1 依赖 spec 语法解析（TC-0031）
  *
  * 语法（ADR-0019 D1 原文）：

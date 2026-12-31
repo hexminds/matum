@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Hexminds Technology Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
 // File I/O intrinsics (CreateFileA / ReadFile / WriteFile / CloseHandle).
 // Loaded as an independent prelude module by src/main.c so the declarations
 // are visible to every program, while src/lib/fileio.mtm imports it by path

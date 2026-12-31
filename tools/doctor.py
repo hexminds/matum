@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Hexminds Technology Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
 """Environment diagnostics tool for Matum (`python tools/doctor.py`).
 
 Checks required and optional developer tools, detects known environment hazards

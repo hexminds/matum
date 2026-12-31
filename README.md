@@ -110,4 +110,4 @@ All controlled project facts live under `docs/`. See [docs/00-index.md](docs/00-
 
 - Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before making changes.
 - **Implemented vs. Target Design**: The current implementation targets Windows x64 (MASM / Tatum) with file-level modules; the four-layer package model and `matum::*` stdlib namespace are target designs tracked in [docs/plan/roadmap.md](docs/plan/roadmap.md) and [docs/01-charter.md](docs/01-charter.md) §3.3.
-- Licensed under the [MIT License](LICENSE).
+- Licensed under the [Apache License 2.0](LICENSE) (see also [NOTICE](NOTICE)).

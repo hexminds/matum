@@ -1,9 +1,13 @@
+/*
+ * Copyright (c) 2026 Hexminds Technology Co., Ltd.
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #ifndef BACKEND_8086_H
 #define BACKEND_8086_H
 
 #include "../ast.h"
-#include "../ir/ir.h"
 #include "../codebuf.h"
+#include "../ir/ir.h"
 
 /*
  * 16 位 8086 实模式 ROM 后端（ADR-0014，S1 阶段）。

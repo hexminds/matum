@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.75
+version: 0.76
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -124,6 +124,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0075 | Restricted `comptime` Evaluation and Enhanced `static_assert`（CM-13） | Accepted（2027-01-01 用户批准；S1 见 `TC-0341`） | Language / frontend / diagnostics / dual-frontend |
 | ADR-0076 | Hardware Packed Struct Bitfields（CM-14） | Accepted（2027-01-01 用户批准；S1 见 `TC-0345`，S2 见 `TC-0346`） | Language / layout / IR-gen / dual-frontend |
 | ADR-0077 | Zero-Heap Dynamic Trait Objects（`dynamic(Trait)`, CM-15） | Accepted（2027-01-01 用户批准；v1 采纳显式 `as_dynamic(Trait, ptr_or_ref)`，S1 待开卡） | Language / type system / IR / dual-frontend / freestanding |
+| ADR-0078 | Migrate License from MIT to Apache-2.0 and Enforce English SPDX Headers | Accepted（2027-01-01 owner 批准 D-02；`TC-0348`） | License / governance / tools / docs |
 
 ## 4. 编写规则
 

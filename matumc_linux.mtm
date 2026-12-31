@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Hexminds Technology Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
 // matumc_linux.mtm - matum compiler written in matum (Linux x86-64 variant)
 // Stage 2: Self-hosting (bootstrapping)
 // Native backend: emits Linux x86-64 assembly (syscall ABI).

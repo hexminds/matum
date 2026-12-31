@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 347 张：Confirmed 19、Done 299、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 348 张：Confirmed 20、Done 299、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
-### Confirmed（19）
+### Confirmed（20）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -29,6 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 | TC-0347 | CM-15 S1：零堆 dynamic(Trait) 动态 trait 对象语法解析、对象安全校验与一致性检查（ADR-0077） | L2 | 2027-01-01T02:06:00+08:00 | [TC-0347-cm15-s1-dynamic-trait-parse-validate.md](TC-0347-cm15-s1-dynamic-trait-parse-validate.md) |
+| TC-0348 | 将许可由 MIT 切换为 Apache-2.0、新增 NOTICE/check_copyright.py 并补齐英文 SPDX 头（ADR-0078） | L3 | 2027-01-01T04:08:00+08:00 | [TC-0348-apache2-license-and-spdx.md](TC-0348-apache2-license-and-spdx.md) |
 
 ### Done（299）
 

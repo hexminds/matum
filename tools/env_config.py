@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Hexminds Technology Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
 """Shared environment sanitization, local config, and tool discovery for Matum.
 
 Resolution precedence (deterministic across machines and shells):

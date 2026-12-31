@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Hexminds Technology Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
 """Midpoint Riemann sum: pi = integral from 0 to 1 of 4 / (1 + x^2) dx.
 
 Same algorithm as pi.c, pi.rs, and pi.mtm for fair performance comparison.

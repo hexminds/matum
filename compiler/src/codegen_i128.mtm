@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Hexminds Technology Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
 namespace compiler::codegen_i128;
 
 /* 128-bit integer literal parsing and x64 code emission helpers (CM-11 / TC-0323). */

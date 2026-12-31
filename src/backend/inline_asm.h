@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) 2026 Hexminds Technology Co., Ltd.
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #ifndef MATUM_INLINE_ASM_H
 #define MATUM_INLINE_ASM_H
 
@@ -26,7 +30,7 @@
  *
  * 返回 0 = 成功；-1 = 已通过 diag_error 报错，调用方应放弃本次代码生成。
  * 诊断形状：`<文件>:<行>: error: inline asm: <原因>`。 */
-int inline_asm_render(CodeBuf *cb, const char *text, int first_line,
-                      const char *path, CodegenTarget target);
+int inline_asm_render(CodeBuf *cb, const char *text, int first_line, const char *path,
+                      CodegenTarget target);
 
 #endif /* MATUM_INLINE_ASM_H */

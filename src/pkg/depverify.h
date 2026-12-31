@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) 2026 Hexminds Technology Co., Ltd.
+ * SPDX-License-Identifier: Apache-2.0
+ */
 /* depverify.h — ADR-0019 D4 清单与锁文件一致性校验（TC-0033）
  * + ADR-0045 D5/D6 只读构建开关判定（TC-0141）
  *
