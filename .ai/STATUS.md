@@ -6,9 +6,9 @@
 ## Overview
 
 - **Task cards**: 334 (Confirmed 18, Done 287, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 266 (latest: [SESSION-20261231-44](sessions/SESSION-20261231-44.md))
+- **Sessions**: 267 (latest: [SESSION-20261231-45](sessions/SESSION-20261231-45.md))
 - **ADRs**: 70
-- **Open bugs**: 1 (BUG-158)
+- **Open bugs**: 0 (none)
 
 ## Active Task Cards
 
@@ -39,8 +39,8 @@
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-45](sessions/SESSION-20261231-45.md) | 修复 BUG-158（C11 编出的 `l2_stage1` 7 套件 `0xC0000005` AV） |
 | 2026-12-31 | [SESSION-20261231-44](sessions/SESSION-20261231-44.md) | CM-09 收官 / TC-0334 切换 C11 默认优化档位为 `-O1` |
 | 2026-12-31 | [SESSION-20261231-43](sessions/SESSION-20261231-43.md) | CM-09 / TC-0333 `-O1` 全量差分验证与两处 SSA 双发射缺陷修复 |
 | 2026-12-31 | [SESSION-20261231-42](sessions/SESSION-20261231-42.md) | CM-07 收官 / TC-0332 补齐枚举 `match` SSA 双发射 |
 | 2026-12-31 | [SESSION-20261231-41](sessions/SESSION-20261231-41.md) | CM-07 / TC-0331 补齐 `?` 错误传播 SSA 双发射 |
-| 2026-12-31 | [SESSION-20261231-40](sessions/SESSION-20261231-40.md) | CM-07 / TC-0330 补齐 `sret` 入口参数与 `return` SSA 双发射 |

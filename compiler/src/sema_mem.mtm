@@ -683,7 +683,7 @@ unsafe function di_check_expr(sc: pointer(SemaCtx), dc: pointer(DiCtx), idx: i32
     di_check_expr_mode(sc, dc, idx, 0);
 }
 
-unsafe function di_is_variant_call(sc: pointer(SemaCtx), idx: i32, lit: pointer(byte)): i32 {
+unsafe function di_is_variant_call(sc: pointer(SemaCtx), idx: i32, lit: String): i32 {
     if (idx < 0) { return 0; }
     let np: pointer(ast::AstNode) = ast::ast_get(sc.pool, idx);
     if (np == null) { return 0; }

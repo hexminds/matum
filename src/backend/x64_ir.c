@@ -543,6 +543,8 @@ static void emit_array_base(EmitCtx *cx, IrOperand place) {
                 buf_appendf(cb, "    mov rdx, qword ptr [rbp %d]\n", s->off);
             else
                 buf_appendf(cb, "    lea rdx, [rbp %d]\n", s->off);
+        } else if (type_is_pointer(s->type)) {
+            buf_appendf(cb, "    mov rdx, qword ptr [rbp %d]\n", s->off);
         } else {
             buf_appendf(cb, "    lea rdx, [rbp %d]\n", s->off);
         }
@@ -1246,7 +1248,7 @@ static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *ab
         if (arg->mode == IR_ARG_XMM)
             xmm_slots++;
         else if (arg->mode == IR_ARG_GP &&
-                 (is_string_type(arg->op.type) || is_128bit_type(arg->pass_type) ||
+                 (is_string_type(arg->pass_type) || is_128bit_type(arg->pass_type) ||
                   is_128bit_type(arg->op.type)))
             gp_slots += 2;
         else
@@ -1279,7 +1281,8 @@ static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *ab
         IrCallArg *arg = &in->args[i];
         int arg128 = arg->mode == IR_ARG_GP &&
                      (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type));
-        int slots = arg128 ? 2 : ((arg->mode == IR_ARG_GP && is_string_type(arg->op.type)) ? 2 : 1);
+        int slots =
+            arg128 ? 2 : ((arg->mode == IR_ARG_GP && is_string_type(arg->pass_type)) ? 2 : 1);
         int *counter = arg->mode == IR_ARG_XMM ? &xmm : &gp;
         int limit = arg->mode == IR_ARG_XMM ? abi->call_max_xmm : abi->call_max_gp;
         for (int s = 0; s < slots; s++) {
@@ -1337,7 +1340,7 @@ static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *ab
             int arg128 = arg->mode == IR_ARG_GP &&
                          (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type));
             int slots =
-                arg128 ? 2 : ((arg->mode == IR_ARG_GP && is_string_type(arg->op.type)) ? 2 : 1);
+                arg128 ? 2 : ((arg->mode == IR_ARG_GP && is_string_type(arg->pass_type)) ? 2 : 1);
             if (arg->mode == IR_ARG_XMM) {
                 xmm_idx[i] = xmm;
                 xmm += slots;
@@ -1352,7 +1355,7 @@ static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *ab
             int arg128 = arg->mode == IR_ARG_GP &&
                          (is_128bit_type(arg->pass_type) || is_128bit_type(arg->op.type));
             int slots =
-                arg128 ? 2 : ((arg->mode == IR_ARG_GP && is_string_type(arg->op.type)) ? 2 : 1);
+                arg128 ? 2 : ((arg->mode == IR_ARG_GP && is_string_type(arg->pass_type)) ? 2 : 1);
             int limit = arg->mode == IR_ARG_XMM ? abi->call_max_xmm : abi->call_max_gp;
             if (arg->mode == IR_ARG_XMM) {
                 int idx = xmm_idx[i];
@@ -1399,8 +1402,19 @@ static void emit_call_win64(EmitCtx *cx, const IrInstr *in, const BackendAbi *ab
                             buf_appendf(cb, "    mov %s, r10\n", abi->call_gp_regs[idx + 1]);
                     }
                 } else if (idx < limit) {
+                    int clobbers_rdx = (arg->op.kind == IRV_STR);
+                    if (!clobbers_rdx && (arg->op.kind == IRV_LOCAL || arg->op.kind == IRV_TEMP)) {
+                        Slot *s = slot_find(cx, arg->op.name);
+                        if (s && s->is_string)
+                            clobbers_rdx = 1;
+                    }
+                    int save_rdx = clobbers_rdx && strcmp(abi->call_gp_regs[idx], "rdx") != 0;
+                    if (save_rdx)
+                        buf_append(cb, "    mov r11, rdx\n");
                     emit_load_scalar(cx, arg->op);
                     buf_appendf(cb, "    mov %s, rax\n", abi->call_gp_regs[idx]);
+                    if (save_rdx)
+                        buf_append(cb, "    mov rdx, r11\n");
                 }
             }
         }

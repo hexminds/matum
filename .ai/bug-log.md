@@ -2180,10 +2180,19 @@
 - **关联**：`TC-0333`、`CM-09`
 
 ### BUG-158 C11 编出的 `l2_stage1`（`-O0`/`-O1` 共有）在 7 个套件上触发 `0xC0000005` AV，而自举后的 `l2_stage2`/`l2_stage3` 全部通过
-- **状态**：Open
+- **状态**：Fixed（2026-12-31）
 - **发现时间**：2026-12-31
 - **现象**：使用 C11 `build/debug/matumc.exe` 编译 `compiler/matum.toml` 产出的 `l2_stage1`（无论是 `-O0` 还是 `-O1`）在 `union/err_linear_field`、`linear`、`borrow_b1_g2`、`definite_init`、`std_sys`、`utf8_types`（2 条）、`refs`（1 条）上均返回 `exit=3221225477`（`0xC0000005` AV）。但由该 `l2_stage1` 自举产出的 `l2_O1_s2.exe` 与既有 `bootstrap/l2_stage3.exe` 在上述 7 个套件上全部 100% 通过。
-- **位置**：待定位（C11 后端编译 `compiler/src/` 中 `sema_mem.mtm` / `std.sys` / 诊断路径时触发，`-O0` 与 `-O1` 表现完全一致）。
-- **根因**：待排查。
-- **建议修法**：以 `union/err_linear_field.mtm` 为最小复现用例，在调试器/反汇编下定位 `l2_stage1` 崩溃函数并对比 C11 后端与 L2 后端生成的汇编差异。
+- **位置**：
+  1. `src/ir/irgen.c:3021`（`build_call_args`）与 `src/backend/x64_ir.c:1249/1282/1340/1355/1400`（`emit_call_win64`）：字符串字面量/String 传给 `pointer(T)` 形参时仍按 `{ptr, len}` 双槽展开，导致 `lin_report` 第 5~7 参全部错位，`suffix` 读到 `len=1` 崩溃；
+  2. `src/ir/irgen.c:6860`（`lower_array_assign`）与 `src/backend/x64_ir.c:546`（`emit_array_base`）：`in_mods[plat_idx] = plat_idx;` 对 `pointer(i32)` 形参取参数槽地址（`lea rdx, [rbp-38h]`）并按 `sizeof(pointer(i32)) = 8` 缩放写入，覆盖栈帧 `[rbp-10h]` 上的 `path_pool` 为 `5`，导致 `std_sys` 在 `dir_of_path(0x21, 0x12)` 崩溃；
+  3. `compiler/src/sema_mem.mtm:686`（`di_is_variant_call`）：参数 `lit` 误标为 `pointer(byte)` 却透传给期望 `String` 的 `tokens::buf_eq_lit`，此前仅靠第 1 处 ABI 错位巧合将长度留在 `[rsp+20h]`，修复第 1 处后 `linear/linear_basic` 的 `R::Err(1)` 误报未消费。
+- **修复**：
+  1. `src/ir/irgen.c` `build_call_args`：当 `is_str` 且形参类型为 `pointer(T)` 时将 `val.type` 与 `pass_type` 设为 `expected_type`（单槽传指针）并置 `*ssa_ok = 0`；
+  2. `src/backend/x64_ir.c` `emit_call_win64`：将 4 处 `is_string_type(arg->op.type)` 统一改为 `is_string_type(arg->pass_type)`（对齐 `sysv_emit_call`），并在单槽传 `IRV_STR`/字符串槽且目标非 `rdx` 时通过 `r11` 保存恢复 `rdx`；
+  3. `src/ir/irgen.c` `lower_array_assign`：非数组 `pointer(T)` 局部/形参取 `type_pointee(...)` 作为元素类型；`src/backend/x64_ir.c` `emit_array_base`：指针类型槽位用 `mov rdx, [rbp off]` 而非 `lea`；
+  4. `compiler/src/sema_mem.mtm` `di_is_variant_call`：`lit: pointer(byte)` 改为 `lit: String`。
+- **验证**：
+  - `l2_stage1_fix.exe` 复测 7 个原失败套件全绿：`union 10/10`、`linear 11/11`、`borrow_b1_g2 14/14`、`definite_init 13/13`、`std_sys 17/17`、`utf8_types 18/18`、`refs 23/23`；
+  - `python tools/verify.py --bootstrap`：7 项门禁全 `[PASS]`，`build (release)` PASS，L2 28 模块固定点 PASS（`EEDD7748A76A08828AF4092E9E90EE7A1FF638C79458634E7E01332D07C496D9`），C11 测试 59/60 套件通过（`1126/1133`，`git` 7 条为本机 MSYS2 `0xC0000022` 环境限制，同 `SESSION-20261231-44`）。
 - **关联**：`TC-0334`、`CM-09`

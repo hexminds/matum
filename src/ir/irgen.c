@@ -3020,11 +3020,21 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
 
         if (is_str) {
             IrOperand val = lower_expr(cx, arg);
-            arglist_add(out, val, TYPE_STRING, IR_ARG_GP);
-            if (ssa_args)
-                ssa_args[i] = cx->ssa_last;
-            if (ssa_ok && !ssa_value_valid(cx->ssa_last))
-                *ssa_ok = 0;
+            if (decl && pidx >= 0 && pidx < decl->param_count &&
+                type_is_pointer(type_strip_const(expected_type))) {
+                /* BUG-158：字符串字面量/String 传给 pointer(T) 形参时只传首地址单槽，不展开 {ptr,
+                 * len} */
+                val.type = expected_type;
+                arglist_add(out, val, expected_type, IR_ARG_GP);
+                if (ssa_ok)
+                    *ssa_ok = 0;
+            } else {
+                arglist_add(out, val, TYPE_STRING, IR_ARG_GP);
+                if (ssa_args)
+                    ssa_args[i] = cx->ssa_last;
+                if (ssa_ok && !ssa_value_valid(cx->ssa_last))
+                    *ssa_ok = 0;
+            }
         } else if (expr_is_array_argument(cx, arg) && decl && decl->is_array_param &&
                    pidx < decl->param_count && decl->is_array_param[pidx]) {
             /* 数组实参传给数组形参：传地址（64 位指针），不做数值转换 */
@@ -6848,6 +6858,8 @@ static void lower_array_assign(GenCtx *cx, ASTNode *node) {
             return;
     }
     VarType elem_t = arr_v ? arr_v->type : find_global_array_type(node->array_assign_name);
+    if (arr_v && !arr_v->is_array && type_is_pointer(type_strip_const(arr_v->type)))
+        elem_t = type_pointee(type_strip_const(arr_v->type));
     IrOperand val = lower_expr(cx, node->array_assign_expr);
     val = convert_to(cx, val, expr_type_cx(cx, node->array_assign_expr), elem_t);
     SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
