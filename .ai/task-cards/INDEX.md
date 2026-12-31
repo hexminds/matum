@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 338 张：Confirmed 18、Done 291、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 339 张：Confirmed 18、Done 292、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（291）
+### Done（292）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -324,6 +324,7 @@
 | TC-0336 | CM-10 S1：C11 -g/--debug-info、IR 行号传播、%line 标记与 tatum -g 透传 | L2 | 2026-12-31T22:50:00+08:00 | [TC-0336-cm10-s1-debug-info-line-markers.md](TC-0336-cm10-s1-debug-info-line-markers.md) |
 | TC-0337 | CM-10 S2：-O1 -g 的 SsaInstr.line 传播与 x64_ssa %line 输出 | L2 | 2026-12-31T22:58:00+08:00 | [TC-0337-cm10-s2-ssa-debug-line.md](TC-0337-cm10-s2-ssa-debug-line.md) |
 | TC-0338 | CM-12 S1：L2 codegen_target 方言发射助手与直出 Tatum/NASM 指令（暂不翻转 ABI） | L2 | 2026-12-31T23:12:00+08:00 | [TC-0338-cm12-s1-dialect-emitter-hooks.md](TC-0338-cm12-s1-dialect-emitter-hooks.md) |
+| TC-0339 | CM-12 S1b：L2 数据段方言发射助手（直出 Tatum/NASM db/dq/times/resb） | L2 | 2026-12-31T23:25:00+08:00 | [TC-0339-cm12-s1b-data-dialect-emitters.md](TC-0339-cm12-s1b-data-dialect-emitters.md) |
 
 ### Completed（2）
 

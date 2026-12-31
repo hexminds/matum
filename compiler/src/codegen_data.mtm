@@ -136,10 +136,12 @@ public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)
     let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     codegen_target::emit_section_data(ab, is_posix);
     /* BUG-102 / TC-0233: 与 C11 stdio_win.mtm 的 __io_putc(10) 换行分工对齐。 */
+    asm_buf::buf_str(ab, "matum_nl_str");
+    codegen_target::emit_db_prefix(ab, is_posix);
     if (is_posix != 0) {
-        asm_buf::buf_str(ab, "matum_nl_str DB 10, 0\n");
+        asm_buf::buf_str(ab, "10, 0\n");
     } else {
-        asm_buf::buf_str(ab, "matum_nl_str DB 13, 10, 0\n");
+        asm_buf::buf_str(ab, "13, 10, 0\n");
     }
     if (cg.oob_msg_used != 0) {
         asm_buf::buf_str(ab, "matum_oob_str");
@@ -147,7 +149,8 @@ public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)
             asm_buf::buf_str(ab, "_m");
             codegen_abi::cfg_ab_int(ab, cast(i64, cg.cur_mod_idx));
         }
-        asm_buf::buf_str(ab, " DB 105,110,100,101,120,32,111,117,116,32,111,102,32,98,111,117,110,100,115,0\n");
+        codegen_target::emit_db_prefix(ab, is_posix);
+        asm_buf::buf_str(ab, "105,110,100,101,120,32,111,117,116,32,111,102,32,98,111,117,110,100,115,0\n");
     }
 
     let in_default_data: i32 = 1;
@@ -203,33 +206,33 @@ public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)
             }
             if (bsz < 8 && dereference(cg.glob_is_arr + g) == 0) { bsz = 8; }
             if (bsz < 1) { bsz = 8; }
-            asm_buf::buf_str(ab, " DB ");
+            codegen_target::emit_dup_uninit_prefix(ab, is_posix);
             codegen_abi::cfg_ab_int(ab, cast(i64, bsz));
-            asm_buf::buf_str(ab, " DUP(?)\n");
+            codegen_target::emit_dup_uninit_suffix(ab, is_posix);
         } elseif (dereference(cg.glob_is_arr + g) != 0) {
             let total_b: i32 = dereference(cg.glob_elem_sizes + g) * dereference(cg.glob_arr_lens + g);
             if (dereference(cg.glob_ptr_depth + g) > 0) {
                 total_b = 8 * dereference(cg.glob_arr_lens + g);
             }
             if (total_b < 1) { total_b = 8; }
-            asm_buf::buf_str(ab, " DB ");
+            codegen_target::emit_dup_zero_prefix(ab, is_posix);
             codegen_abi::cfg_ab_int(ab, cast(i64, total_b));
-            asm_buf::buf_str(ab, " DUP(0)\n");
+            codegen_target::emit_dup_zero_suffix(ab, is_posix);
         } elseif (codegen_types::cty_is_128(dereference(cg.glob_type + g)) != 0) {
-            asm_buf::buf_str(ab, " DQ ");
+            codegen_target::emit_dq_prefix(ab, is_posix);
             codegen_abi::cfg_ab_int(ab, dereference(cg.glob_inits + g));
             asm_buf::buf_ch(ab, 10);
-            asm_buf::buf_str(ab, " DQ ");
+            codegen_target::emit_dq_cont_prefix(ab, is_posix);
             codegen_abi::cfg_ab_int(ab, dereference(cg.glob_init_hi + g));
             asm_buf::buf_ch(ab, 10);
         } elseif (dereference(cg.glob_struct_idx + g) >= 0 || dereference(cg.glob_sizes + g) > 8) {
             let gsz: i32 = dereference(cg.glob_sizes + g);
             if (gsz < 1) { gsz = 8; }
-            asm_buf::buf_str(ab, " DB ");
+            codegen_target::emit_dup_zero_prefix(ab, is_posix);
             codegen_abi::cfg_ab_int(ab, cast(i64, gsz));
-            asm_buf::buf_str(ab, " DUP(0)\n");
+            codegen_target::emit_dup_zero_suffix(ab, is_posix);
         } else {
-            asm_buf::buf_str(ab, " DQ ");
+            codegen_target::emit_dq_prefix(ab, is_posix);
             codegen_abi::cfg_ab_int(ab, dereference(cg.glob_inits + g));
             asm_buf::buf_ch(ab, 10);
         }
@@ -248,7 +251,7 @@ public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)
         let len: i32 = dereference(cg.str_lens + s);
         asm_buf::buf_str(ab, "matum_str_");
         codegen_abi::cfg_ab_int(ab, cast(i64, s));
-        asm_buf::buf_str(ab, " DB ");
+        codegen_target::emit_db_prefix(ab, is_posix);
         let i: i32 = off + 1;
         let end: i32 = off + len - 1;
         while (i < end) {
@@ -325,7 +328,7 @@ public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)
     while (fi < cg.flt_count) {
         asm_buf::buf_str(ab, "matum_flt_");
         codegen_abi::cfg_ab_int(ab, cast(i64, fi));
-        asm_buf::buf_str(ab, " DQ ");
+        codegen_target::emit_dq_prefix(ab, is_posix);
         codegen_abi::cfg_ab_int(ab, cast(i64, dereference(cg.flt_bits + fi)));
         asm_buf::buf_ch(ab, 10);
         fi = fi + 1;

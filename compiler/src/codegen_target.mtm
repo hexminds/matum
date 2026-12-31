@@ -102,6 +102,62 @@ public unsafe function emit_end(ab: pointer(asm_buf::AsmBuf), is_posix: i32): vo
     }
 }
 
+public unsafe function emit_db_prefix(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, ": db ");
+    } else {
+        asm_buf::buf_str(ab, " DB ");
+    }
+}
+
+public unsafe function emit_dq_prefix(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, ": dq ");
+    } else {
+        asm_buf::buf_str(ab, " DQ ");
+    }
+}
+
+public unsafe function emit_dq_cont_prefix(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, "    dq ");
+    } else {
+        asm_buf::buf_str(ab, " DQ ");
+    }
+}
+
+public unsafe function emit_dup_zero_prefix(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, ": times ");
+    } else {
+        asm_buf::buf_str(ab, " DB ");
+    }
+}
+
+public unsafe function emit_dup_zero_suffix(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, " db 0\n");
+    } else {
+        asm_buf::buf_str(ab, " DUP(0)\n");
+    }
+}
+
+public unsafe function emit_dup_uninit_prefix(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, ":\n    resb ");
+    } else {
+        asm_buf::buf_str(ab, " DB ");
+    }
+}
+
+public unsafe function emit_dup_uninit_suffix(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_ch(ab, 10);
+    } else {
+        asm_buf::buf_str(ab, " DUP(?)\n");
+    }
+}
+
 public unsafe function is_linux_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
     if (tokens::buf_eq_lit(buf, off, len, "ExitProcess") != 0) { return 1; }
     if (tokens::buf_eq_lit(buf, off, len, "GetStdHandle") != 0) { return 1; }
