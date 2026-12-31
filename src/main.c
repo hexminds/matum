@@ -1779,7 +1779,7 @@ int main(int argc, char **argv) {
         Parser *parser = parser_new(tokens, token_count, input_file);
         ast = parser_parse_program(parser);
 
-        if (parser->had_error) {
+        if (parser->had_error || diag_error_count() > 0) {
             fprintf(stderr, "compilation aborted due to parse errors.\n");
             ast_free(ast);
             ast_free(runtime_ast);
@@ -1877,7 +1877,7 @@ int main(int argc, char **argv) {
         codegen_set_user_program(0);
     }
     codegen_set_freestanding(0, NULL);
-    if (codegen_had_error()) {
+    if (codegen_had_error() || diag_error_count() > 0) {
         free(asm_code);
         ast_free(ast);
         free(source);

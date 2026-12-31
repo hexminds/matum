@@ -6,7 +6,7 @@
 ## Overview
 
 - **Task cards**: 346 (Confirmed 18, Done 299, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 283 (latest: [SESSION-20270101-07](sessions/SESSION-20270101-07.md))
+- **Sessions**: 284 (latest: [SESSION-20270101-08](sessions/SESSION-20270101-08.md))
 - **ADRs**: 76
 - **Open bugs**: 0 (none)
 
@@ -39,8 +39,8 @@
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-01 | [SESSION-20270101-08](sessions/SESSION-20270101-08.md) | 修复 BUG-162（C11 `diag_error` 未累计错误计数导致退出码误为 `0`） |
 | 2027-01-01 | [SESSION-20270101-07](sessions/SESSION-20270101-07.md) | 修复 BUG-161（C11 `parse_struct_decl` 提前注册导致 `#[packed]` 位域误报） |
 | 2027-01-01 | [SESSION-20270101-06](sessions/SESSION-20270101-06.md) | CM-14 S2（TC-0346）双前端硬件打包位域读/写降级 |
 | 2027-01-01 | [SESSION-20270101-05](sessions/SESSION-20270101-05.md) | CM-14 批准 ADR-0076 并完成 S1（TC-0345）双前端打包位域解析与布局校验 |
 | 2027-01-01 | [SESSION-20270101-04](sessions/SESSION-20270101-04.md) | CM-13 S3 / TC-0344 双前端定长数组 `comptime` 常量表 |
-| 2027-01-01 | [SESSION-20270101-03](sessions/SESSION-20270101-03.md) | CM-13 S2 / TC-0343 双前端标量 `comptime function` 与 `comptime { ... }` |

@@ -2235,3 +2235,14 @@
 - **修法**：移除 `parse_struct_decl` 内的提前 `struct_registry_register(decl, p->path)`，改为在 4 处调用方应用完 `is_linear`、`struct_layout`、`explicit_align`、`is_must_use` 后统一注册；在 `tests/scripts/test_runner.py` 增加可选 `ForbidCompileOutput` 校验，并在 `tests/layout/test.py` 的 `layout/bitfield_layout_ok` 与 `layout/bitfield_rw_ok` 上断言 `'ForbidCompileOutput': 'error:'`。
 - **验证**：`.\build\release\matumc.exe tests\layout\bitfield_layout_ok.mtm -o build\tmp_bf_repro.asm` 无 stderr 误报（退出码 0）；`python tools/test.py -c layout` → `40/40 PASS`；`python tools/verify.py` → 7 项门禁全 `[PASS]`、debug 构建 `[PASS]`、`58/59` 套件通过（`1114/1121 passed | 7 failed`，唯一失败为既有 MSYS2 环境限制 `git 1/8`）。
 - **关联**：`ADR-0076`、`TC-0345`、`TC-0346`
+
+
+### BUG-162 C11 `diag_error` 未累计全局错误计数，导致 `struct_registry_register` 等路径报错后 `matumc` 仍以退出码 `0` 结束
+- **状态**：Fixed（工作区已修，待授权提交；2027-01-01T01:49:00+08:00）
+- **发现时间**：2027-01-01T01:47:50+08:00
+- **位置**：`src/utils.c:9`（`diag_error`）、`src/utils.h:13`、`src/main.c:1782` / `1880`
+- **现象**：运行 `.\build\release\matumc.exe tests\layout\err_bitfield_not_packed.mtm -o build\tmp_bf_err.asm` 时 stderr 输出 `error: bitfield requires a #[packed] struct`，但退出码仍为 `0`。
+- **判定**：代码缺陷。`struct_registry_register` 等非 `Parser`/`Codegen` 阶段直接调用 `diag_error(...)` 但无 `p->had_error` 或 `g_irgen_error` 可置位，`main.c` 仅检查 `parser->had_error` / `module_had_error` / `codegen_had_error()`，导致退出码漏报为 `0`。
+- **修法**：在 `src/utils.c` / `src/utils.h` 增加静态计数器 `g_diag_error_count` 与 `diag_error_count(void)`（每次 `diag_error` 递增）；在 `src/main.c` 的解析与代码生成出口同时检查 `diag_error_count() > 0`。
+- **验证**：`.\build\release\matumc.exe tests\layout\err_bitfield_not_packed.mtm -o build\tmp_bf_err.asm` → 退出码 `1`；`python tools/verify.py` → 7 项门禁全 `[PASS]`、debug 构建 `[PASS]`、测试 `58/59` 套件通过（`1114/1121 passed | 7 failed`，`layout 40/40`；唯一失败为既有 MSYS2 环境限制 `git 1/8`）。
+- **关联**：`BUG-161`、`ADR-0076`

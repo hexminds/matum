@@ -5,8 +5,10 @@
 #include <string.h>
 
 int g_verbose = 0;
+static int g_diag_error_count = 0;
 
 void diag_error(const char *file, int line, int col, const char *fmt, ...) {
+    g_diag_error_count++;
     if (file && *file)
         fprintf(stderr, "%s:", file);
     if (line > 0)
@@ -22,6 +24,8 @@ void diag_error(const char *file, int line, int col, const char *fmt, ...) {
 
     fputc('\n', stderr);
 }
+
+int diag_error_count(void) { return g_diag_error_count; }
 
 char *read_file(const char *path) {
     FILE *f = fopen(path, "rb");

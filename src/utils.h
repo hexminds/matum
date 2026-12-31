@@ -12,6 +12,9 @@ extern int g_verbose;
  * 原因文本由调用方给，函数不自带换行。 */
 void diag_error(const char *file, int line, int col, const char *fmt, ...);
 
+/* 返回本次进程内通过 diag_error 输出的错误累计次数。 */
+int diag_error_count(void);
+
 char *read_file(const char *path);
 
 /* 解析整数字面量：十进制、0x 十六进制、0o 八进制、0b 二进制；
