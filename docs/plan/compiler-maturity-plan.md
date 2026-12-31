@@ -1,7 +1,7 @@
 ---
 title: Matum 编译器成熟度补强开发计划（P0～P3）
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.24
+version: 0.25
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -26,7 +26,7 @@ source_of_truth: false
 | P0 | **CM-04** | 同步过期受控文档（`01-charter.md` §3.2、`next-phase-plan.md`） | — | Pending | 涉及宪章表述须先走 L3 ADR |
 | P1 | **CM-05** | P1-a 第 1 批：清零 `irgen.c` 指针/函数 `lea` 相关 `incomplete = 1`（`L2365`/`L3422`/`L3446`） | CM-01 | **Done**（2026-12-31） | [TC-0290](../../.ai/task-cards/TC-0290-cm05-ssa-ptr-sub-diff-fnptr.md) |
 | P1 | **CM-06** | P1-a 第 2 批：清零 `irgen.c` 一元/二元/下标/字段/结构体赋值剩余 `incomplete = 1` | CM-05 | **Done**（2026-12-31，注：`TYPE_STR .len` 暂留兜底） | [TC-0291](../../.ai/task-cards/TC-0291-cm06-ssa-tuple-range.md) |
-| P1 | **CM-07** | P1-a 第 3 批：清零 `irgen.c` 枚举/`match`/`?`/方法调用/边界检查/`sret`/`return` 剩余 `incomplete = 1` | CM-06 | **In Progress**（已完成 19 处审计、`get_unchecked`/`set_unchecked`、`lower_panic`、枚举构造与负载写入、`sret` 入口参数与常规 `return`、`?` 错误传播双发射；余 3 处 `match`、1 处 `emit_bounds_panic` 防御兜底与 1 处 `AST_ASM` 边界） | [TC-0292](../../.ai/task-cards/TC-0292-cm07-ssa-arr-unchecked.md)、[TC-0293](../../.ai/task-cards/TC-0293-cm07-ssa-panic.md)、[TC-0329](../../.ai/task-cards/TC-0329-cm07-ssa-enum-construct.md)、[TC-0330](../../.ai/task-cards/TC-0330-cm07-ssa-sret-return.md)、[TC-0331](../../.ai/task-cards/TC-0331-cm07-ssa-question.md) |
+| P1 | **CM-07** | P1-a 第 3 批：清零 `irgen.c` 枚举/`match`/`?`/方法调用/边界检查/`sret`/`return` 剩余 `incomplete = 1` | CM-06 | **Done**（2026-12-31，已完成 19 处审计与全部可表达路径双发射：`get_unchecked`/`set_unchecked`、`lower_panic`、枚举构造与负载写入、`sret` 入口参数与常规 `return`、`?` 错误传播、枚举 `match`；仅留 `emit_bounds_panic` 防御兜底与 `AST_ASM` 不可表达边界） | [TC-0292](../../.ai/task-cards/TC-0292-cm07-ssa-arr-unchecked.md)、[TC-0293](../../.ai/task-cards/TC-0293-cm07-ssa-panic.md)、[TC-0329](../../.ai/task-cards/TC-0329-cm07-ssa-enum-construct.md)、[TC-0330](../../.ai/task-cards/TC-0330-cm07-ssa-sret-return.md)、[TC-0331](../../.ai/task-cards/TC-0331-cm07-ssa-question.md)、[TC-0332](../../.ai/task-cards/TC-0332-cm07-ssa-match.md) |
 | P1 | **CM-08** | P1-b：将 `ssa_regalloc`（`src/ir/ssa.c`）接入 `src/backend/x64_ir.c`（受控开关） | CM-05 | **Done**（2026-12-31，受控开关 `--ssa-regalloc-codegen`，含整数标量与 `f32`/`f64` 浮点 XMM） | [TC-0294](../../.ai/task-cards/TC-0294-cm08-ssa-regalloc-backend.md)、[TC-0295](../../.ai/task-cards/TC-0295-cm08-ssa-regalloc-float.md) |
 | P1 | **CM-08b** | P1-b 补强：`x64_ssa.c` 并行拷贝（parallel copy）消除与寄存器 coalesce | CM-08 | **Done**（2026-12-31，并行拷贝调度 + 同宽浮点 `cast` 直传；`flt_neg_and_cmp` 568→169，含 Win64 混合参数 ABI 对齐修复） | [TC-0296](../../.ai/task-cards/TC-0296-cm08b-parallel-copy.md) |
 | P1 | **CM-09** | P1-c：稳定并切换默认优化档位（`-O0`/`-O1`），承载常量折叠/DCE/内联/`noalias`/边界消除 | CM-07, CM-08b | **In Progress**（已完成 S1：`-O0`/`-O1` CLI 开关、非法 `-O*` 报错与确定性/效果校验，默认暂留 `-O0`） | [TC-0298](../../.ai/task-cards/TC-0298-cm09-opt-level-o0-o1.md)，遵循 [ADR-0029](../adr/0029-block-argument-ssa-ir.md)、[ADR-0064](../adr/0064-ssa-noalias-and-bounds-check-elim.md) |

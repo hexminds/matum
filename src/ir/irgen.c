@@ -3233,7 +3233,7 @@ static IrOperand lower_ident(GenCtx *cx, ASTNode *node) {
     GenLocal *v = gen_find_local(cx, name);
     if (v) {
         if (cx->ssa_on && !v->is_array && ssa_scalar_ok(v->type))
-            cx->ssa_last = ssa_env_get(cx, name);
+            cx->ssa_last = ssa_env_get(cx, v->name);
         IrOperand place = ir_local_op(v->name, v->type, v->is_array, v->is_param, v->is_string);
         VarType val_type = v->is_array ? type_make_pointer(v->type) : v->type;
         IrOperand dst = ir_new_temp(cx->fn, val_type);
@@ -5975,10 +5975,10 @@ static IrOperand lower_tuple_match_expr(GenCtx *cx, ASTNode *node, VarType scrut
 }
 
 static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
-    if (cx->ssa_on && cx->ssa_func)
-        cx->ssa_func->incomplete = 1;
     VarType scrut_t = expr_type_cx(cx, node->expr);
     if (type_is_tuple(scrut_t)) {
+        if (cx->ssa_on && cx->ssa_func)
+            cx->ssa_func->incomplete = 1;
         const char *scrut_s = expr_struct_name_cx(cx, node->expr);
         return lower_tuple_match_expr(cx, node, scrut_t, scrut_s);
     }
@@ -6161,6 +6161,7 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
 
     /* 判别位读取源：scrutinee 变量地址 */
     IrOperand base = lower_struct_base(cx, node->expr);
+    SsaValue ssa_base = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand tag = ir_new_temp(cx->fn, TYPE_I32);
     IrInstr *ldtag = ir_emit(cx->fn, IR_LOAD_IND);
     ldtag->dst = tag;
@@ -6179,6 +6180,35 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
         init->type = rtype;
     }
 
+    SsaFunc *sf = cx->ssa_func;
+    int do_ssa = 0;
+    SsaValue ssa_tag = ssa_invalid();
+    SsaValue ssa_raddr = ssa_invalid();
+    SsaValue ssa_res_param = ssa_invalid();
+    int join_id = -1;
+    int join_idx = -1;
+    if (cx->ssa_on && sf && cx->ssa_cur && ssa_value_valid(ssa_base) &&
+        (is_agg_result || ssa_scalar_ok(rtype))) {
+        ssa_tag = ssa_value_new(g_ssa_prog, TYPE_I32, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", TYPE_I32, ssa_tag, 1, ssa_base,
+                            ssa_invalid(), 0, 0, 0);
+        if (is_agg_result) {
+            ssa_emit_lea(cx, rplace, type_make_pointer(rtype));
+            ssa_raddr = cx->ssa_last;
+        }
+        join_id = cx->ssa_next_block_id++;
+        int cur_idx = (int)(cx->ssa_cur - sf->blocks);
+        (void)ssa_func_add_block(sf, join_id);
+        join_idx = sf->block_count - 1;
+        if (!is_agg_result)
+            ssa_res_param =
+                ssa_block_add_param(g_ssa_prog, &sf->blocks[join_idx], "match_res", rtype);
+        cx->ssa_cur = &sf->blocks[cur_idx];
+        do_ssa = 1;
+    } else if (cx->ssa_on && cx->ssa_func) {
+        cx->ssa_func->incomplete = 1;
+    }
+
     int end_label = ir_new_label(cx->fn);
     for (int i = 0; i < arm_count; i++) {
         ASTNode *arm = node->match_arms[i];
@@ -6186,6 +6216,7 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
         int is_wild = strcmp(vname, "_") == 0;
         int vidx = is_wild ? -1 : enum_variant_index(def, vname);
         int next_label = -1;
+        int next_idx = -1;
         int saved_mb = cx->match_bind_count;
 
         if (!is_wild) {
@@ -6200,6 +6231,23 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
             IrInstr *jz = ir_emit(cx->fn, IR_JZ);
             jz->a = cmp;
             jz->label = next_label;
+
+            if (do_ssa) {
+                SsaValue ssa_imm =
+                    ssa_value_imm(g_ssa_prog, TYPE_I32, def->variant_values[vidx], NULL);
+                SsaValue ssa_cmp = ssa_value_new(g_ssa_prog, TYPE_I32, ssa_temp_name(g_ssa_prog));
+                ssa_block_add_instr(cx->ssa_cur, IR_BINOP, "==", TYPE_I32, ssa_cmp, 1, ssa_tag,
+                                    ssa_imm, 1, 0, 0);
+                int arm_id = cx->ssa_next_block_id++;
+                int next_id = cx->ssa_next_block_id++;
+                int cur_idx = (int)(cx->ssa_cur - sf->blocks);
+                (void)ssa_func_add_block(sf, arm_id);
+                int arm_idx = sf->block_count - 1;
+                (void)ssa_func_add_block(sf, next_id);
+                next_idx = sf->block_count - 1;
+                ssa_term_branch(&sf->blocks[cur_idx], ssa_cmp, arm_id, NULL, 0, next_id, NULL, 0);
+                cx->ssa_cur = &sf->blocks[arm_idx];
+            }
 
             int off = def->payload_offset;
             int pc = def->variant_payload_counts ? def->variant_payload_counts[vidx] : 0;
@@ -6222,6 +6270,8 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
                             add->imm = off;
                             add->type = addr.type;
                         }
+                        if (cx->ssa_on && cx->ssa_func)
+                            cx->ssa_func->incomplete = 1;
                         emit_pattern_match_and_bind(cx, bp, addr, pt, ps, next_label, 1, bp);
                     } else {
                         const char *bn = bp ? bp->value : "";
@@ -6240,6 +6290,7 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
                                              "%s", ps);
                             }
                             IrOperand addr = base;
+                            SsaValue ssa_addr = ssa_base;
                             if (off > 0) {
                                 addr = ir_new_temp(cx->fn,
                                                    type_make_pointer(type_make_enum(def->name)));
@@ -6248,18 +6299,37 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
                                 add->a = base;
                                 add->imm = off;
                                 add->type = addr.type;
+                                if (do_ssa) {
+                                    ssa_addr = ssa_value_new(g_ssa_prog, addr.type,
+                                                             ssa_temp_name(g_ssa_prog));
+                                    ssa_block_add_instr(cx->ssa_cur, IR_ADD_IMM, "add_imm",
+                                                        addr.type, ssa_addr, 1, ssa_base,
+                                                        ssa_invalid(), 0, off, 0);
+                                }
                             }
                             IrOperand lplace = ir_local_op(hname, pt, 0, 0, 0);
                             if (match_type_is_aggregate(pt)) {
                                 /* ADR-0048：聚合负载按值复制到带名义名的隐藏局部 */
                                 IrOperand laddr = emit_lea(cx, lplace, type_make_pointer(pt), ps);
+                                SsaValue ssa_laddr = ssa_invalid();
+                                if (do_ssa) {
+                                    ssa_emit_lea(cx, lplace, type_make_pointer(pt));
+                                    ssa_laddr = cx->ssa_last;
+                                }
                                 IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
                                 cp->a = addr;
                                 cp->b = laddr;
                                 cp->imm = sz;
                                 cp->type = pt;
-                                if (cx->ssa_on && cx->ssa_func)
+                                if (do_ssa && ssa_value_valid(ssa_addr) &&
+                                    ssa_value_valid(ssa_laddr)) {
+                                    ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy",
+                                                        pt, ssa_invalid(), 0, ssa_addr, ssa_laddr,
+                                                        1, sz, 0);
+                                    ssa_env_set(cx, hname, ssa_laddr);
+                                } else if (cx->ssa_on && cx->ssa_func) {
                                     cx->ssa_func->incomplete = 1;
+                                }
                             } else {
                                 IrOperand val = ir_new_temp(cx->fn, pt);
                                 IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
@@ -6270,6 +6340,14 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
                                 st->dst = lplace;
                                 st->a = val;
                                 st->type = pt;
+                                if (do_ssa && ssa_value_valid(ssa_addr)) {
+                                    SsaValue ssa_val =
+                                        ssa_value_new(g_ssa_prog, pt, ssa_temp_name(g_ssa_prog));
+                                    ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", pt,
+                                                        ssa_val, 1, ssa_addr, ssa_invalid(), 0, 0,
+                                                        0);
+                                    ssa_env_set(cx, hname, ssa_val);
+                                }
                             }
                         }
                     }
@@ -6284,24 +6362,41 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
             } else {
                 int sz = type_size_named(type_strip_const(rtype), res_struct);
                 IrOperand src = lower_struct_base(cx, arm->expr);
+                SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
                 IrOperand dst = emit_lea(cx, rplace, type_make_pointer(rtype), res_struct);
                 IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
                 cp->a = src;
                 cp->b = dst;
                 cp->imm = sz;
                 cp->type = type_strip_const(rtype);
-                if (cx->ssa_on && cx->ssa_func)
+                if (do_ssa && ssa_value_valid(ssa_src) && ssa_value_valid(ssa_raddr)) {
+                    ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy",
+                                        type_strip_const(rtype), ssa_invalid(), 0, ssa_src,
+                                        ssa_raddr, 1, sz, 0);
+                } else if (cx->ssa_on && cx->ssa_func) {
                     cx->ssa_func->incomplete = 1;
+                }
             }
+            if (do_ssa && cx->ssa_cur && cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE)
+                ssa_term_jump(cx->ssa_cur, join_id, NULL, 0);
         } else {
             VarType at = expr_type_cx(cx, arm->expr);
             IrOperand val = lower_expr(cx, arm->expr);
             if (at != TYPE_NEVER) {
                 val = convert_to(cx, val, at, rtype);
+                SsaValue ssa_arm_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
                 IrInstr *st = ir_emit(cx->fn, IR_STORE);
                 st->dst = rplace;
                 st->a = val;
                 st->type = rtype;
+                if (do_ssa && cx->ssa_cur && cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE) {
+                    if (!ssa_value_valid(ssa_arm_val)) {
+                        if (cx->ssa_func)
+                            cx->ssa_func->incomplete = 1;
+                        ssa_arm_val = ssa_value_imm(g_ssa_prog, rtype, 0, NULL);
+                    }
+                    ssa_term_jump(cx->ssa_cur, join_id, &ssa_arm_val, 1);
+                }
             }
         }
         IrInstr *jp = ir_emit(cx->fn, IR_JMP);
@@ -6311,10 +6406,24 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
         if (!is_wild) {
             IrInstr *lbl = ir_emit(cx->fn, IR_LABEL);
             lbl->label = next_label;
+            if (do_ssa)
+                cx->ssa_cur = &sf->blocks[next_idx];
         }
     }
     IrInstr *endl = ir_emit(cx->fn, IR_LABEL);
     endl->label = end_label;
+    if (do_ssa) {
+        if (cx->ssa_cur && cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE) {
+            if (is_agg_result) {
+                ssa_term_jump(cx->ssa_cur, join_id, NULL, 0);
+            } else {
+                SsaValue ssa_zero = ssa_value_imm(g_ssa_prog, rtype, 0, NULL);
+                ssa_term_jump(cx->ssa_cur, join_id, &ssa_zero, 1);
+            }
+        }
+        cx->ssa_cur = &sf->blocks[join_idx];
+        cx->ssa_last = is_agg_result ? ssa_raddr : ssa_res_param;
+    }
 
     node->var_type = rtype;
     if (is_agg_result) {

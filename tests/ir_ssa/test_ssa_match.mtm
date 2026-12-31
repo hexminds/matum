@@ -1,0 +1,20 @@
+// test_ssa_match.mtm — CM-07 / TC-0332:
+// 验证枚举 match 表达式（lower_match_expr）的 SSA 双发射（load_ind / br / jump / 块参数合并）。
+
+enum Res {
+    Ok(i32),
+    Err(i32)
+}
+
+function eval_res(x: i32): i32 {
+    let r: Res = Res::Ok(x);
+    let out: i32 = match r {
+        Ok(v) => v + 10,
+        Err(e) => e - 1
+    };
+    return out;
+}
+
+function main(): i32 {
+    return eval_res(32);
+}
