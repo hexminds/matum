@@ -1,7 +1,7 @@
 # 缺陷台账
 
 > 本文件是**缺陷记录的唯一出处**（`docs/01-charter.md` §6）。交接记录只写 `BUG-xxx` 编号，不重复现象。
-> 每次任务中被发现但**不属于本次授权范围**的问题，一律先记在这里，不当场修（`AGENTS.md` §11/§12）。
+> 登记口径：凡涉及**仓库已入库代码**的真实缺陷，无论是否当场修复、是否属于本次任务范围，一律登记 `BUG-xxx`（未修标 `Open`，当场修复标 `Fixed` 并附提交号/任务卡；不属于本次授权范围的先记账、不当场修，见 `AGENTS.md` §11/§12）。本次开发过程中**尚未入库**的新增/在改代码问题直接修复即可，无需登记。
 > 编号规则：三位递增、永不复用；标题行格式固定为 `### BUG-000 标题`，`tools/check_docs.py` 依赖此格式校验引用。
 
 ## 字段说明
@@ -1785,7 +1785,7 @@
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-123、BUG-122、BUG-120、BUG-119、BUG-118、BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Fixed` | BUG-124、BUG-123、BUG-122、BUG-120、BUG-119、BUG-118、BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
 
@@ -1827,3 +1827,16 @@
 - **状态**：`Fixed`（2026-12-30，`TC-0271`：双前端约束解析支持 `ident ('::' ident)*`，C11 经 `join_qualified_name` + `resolve_type_symbol` 解析，L2 `mono_tp_name_tok`/`mono_tp_bound_tok` 跳过 `::` 段并取最末段 trait token。回归：`allocator/test_qualified_trait_bound`）
 - **建议修法**：允许泛型约束位置解析 `ident ('::' ident)*` 并在 `module.c` / L2 命名空间解析中重写。
 - **关联**：`TC-0270`、`TC-0271`、`ADR-0062`
+
+### BUG-124 C11 SSA 双发射漏绑无负载枚举局部变量且 `lower_binop` 未清理残留 `cx->ssa_last`
+
+- **发现时间**：2026-12-31T09:50:00+08:00
+- **位置**：`src/ir/irgen.c`（`lower_var_decl` 的 `AST_ENUM_VARIANT` 分支；`lower_binop` 浮点与整数/枚举路径）
+- **现象**：26 个语言套件 `-O0` vs `-O1` 差分验证中，`tests/datatypes/test_enum2.mtm` 在 `-O0` 下返回 `1113`，在 `-O1` 下返回 `1112`。`--ssa` 显示 `if (c == Color::RED)` 误发射 `br RED`（值 `0`），`--ssa-opt` 将其常量折叠为恒假分支，漏执行 `result = 1`。
+- **判定**：**代码缺陷**（C11 前端 SSA 双发射缺陷）。
+  1. `lower_var_decl`（`AST_ENUM_VARIANT` 分支）对无负载枚举局部变量未调用 `ssa_bind_local` 绑定 SSA 值（带负载枚举亦未置 `incomplete = 1`）。
+  2. `lower_binop` 在 `ssa_a`/`ssa_b` 无效导致未发射 SSA `IR_BINOP` 时，缺少 `else if (cx->ssa_on)` 分支清空 `cx->ssa_last` 并置 `incomplete = 1`，致使右操作数 `ssa_b`（`Color::RED`）残留并泄漏至外层 `if`。
+- **状态**：`Fixed`（2026-12-31T09:56:00+08:00，提交 `6b77536`，`TC-0299`）
+  - 回归用例：`ir_ssa/test_opt_o1_enum`（`-O1` 运行 `tests/datatypes/test_enum2.mtm` 返回 `1113`）。
+  - 验证：26 套件 `-O0` vs `-O1` 差分 `passed=204, failed=0, skipped=203`；`python tools/verify.py` 全绿（60 suites | 1128/1128 passed | 0 failed）。
+- **关联**：`TC-0299`、`ADR-0029`、`SESSION-20261231-15`

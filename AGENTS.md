@@ -1,10 +1,10 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.19
+version: 0.20
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2026-12-31
 source_of_truth: true
 ---
 
@@ -338,7 +338,7 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 - [ ] 新文档已登记进 `docs/00-index.md`
 - [ ] 触及架构决策的，有对应 ADR 且状态正确
 - [ ] `docs/07-traceability.md` 已同步（若需求/用例变化）
-- [ ] `.ai/bug-log.md` 记录了本次发现但未修的问题
+- [ ] `.ai/bug-log.md` 已登记本次发现的所有**已入库代码的真实缺陷**（未修标 `Open`，当场修复标 `Fixed` 并附提交号/任务卡；本次开发中尚未入库的在改代码问题直接修复，无需登记 `BUG-xxx`）
 - [ ] `.ai/sessions/` 写了本次交接（干了什么、验证结果、下次从哪接）
 - [ ] `git diff` 里没有无关改动
 - [ ] 交付说明含：改动清单、验证证据、剩余风险、未完成项、发现的不一致
