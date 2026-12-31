@@ -1,7 +1,7 @@
 ---
 title: Matum 编译器成熟度补强开发计划（P0～P3）
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.10
+version: 0.11
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -34,6 +34,10 @@ source_of_truth: false
 | P2 | **CM-10** | P2-a：最小 DWARF `.debug_line` 协同 `tatum`（先起草 ADR） | ADR 批准 | Pending | 待起草 ADR |
 | P2 | **CM-11** | P2-b：拆分 L2 `compiler/src/codegen_x64.mtm`（单态化 pass / 内建 ABI / 汇编发射） | — | Pending | 延续 `TC-0263`（`sema_mem.mtm`） |
 | P2 | **CM-12** | P2-c：消除 L2 `--target=linux-x64` 的 `convert_masm_to_linux` 垫片 & 定案 `NP-15` 边界 | ADR 批准 | Pending | 待起草 ADR |
+| P2 | **CM-17** | L2-opt-a：L2 接入 `-O0`/`-O1` 优化档位开关与基准护栏（`benchmarks/pi` 等） | CM-09 | Pending | 待开卡（依赖 `CM-11` 拆分前可先在驱动层落地开关） |
+| P2 | **CM-18** | L2-opt-b：L2 局部窥孔与强度削减（冗余栈搬运/自拷贝、`cmp x, 0`→`test x, x`、2 的幂乘除改移位、宽拷贝） | CM-17, CM-11 | Pending | 待开卡（与 `CM-09b` 对齐） |
+| P2 | **CM-19** | L2-opt-c：L2 标量寄存器缓存与热循环优化（消除 `push/pop` 与冗余 `[rbp - N]` 往返） | CM-18 | Pending | 待开卡 |
+| P2 | **CM-20** | L2-opt-d：评估 L2 是否引入独立轻量 IR / SSA 层（与 C11 `src/ir/ssa.c` 能力对齐决策） | CM-11, CM-12, ADR 批准 | Pending | 待起草 ADR |
 | P3 | **CM-13** | 受限 `comptime` 与增强 `static_assert` | ADR 批准 | Pending | 待起草 ADR |
 | P3 | **CM-14** | 硬件打包位域（`packed struct` bitfields） | ADR 批准 | Pending | 待起草 ADR |
 | P3 | **CM-15** | 零堆 `dyn Trait`（`{ data_ptr, vtable_ptr }`） | ADR-0028/0034 复审 | Pending | 待起草 ADR |
@@ -77,6 +81,24 @@ source_of_truth: false
 - **CM-10（P2-a）**：先起草 ADR 定案 `matum` ↔ `tatum` 的最小 DWARF `.debug_line` 契约；验收为 ELF64 程序可在 GDB 按源码行号断下并查看栈帧。
 - **CM-11（P2-b）**：继 `TC-0263` 拆出 `sema_mem.mtm` 后，继续从 `compiler/src/codegen_x64.mtm` 拆出单态化 pass、内建/ABI 辅助、汇编发射三个子模块；验收为 L2 固定点一致且 `python tools/verify.py --bootstrap` 退出码 `0`。
 - **CM-12（P2-c）**：先起草 ADR 定案 `NP-15`（L2 专注编译器核心 vs 全功能包管理驱动）及 L2 原生 SysV ABI 路径，逐步移除 `convert_masm_to_linux` 垫片。
+
+### P2-L2：L2 自举编译器自身的代码生成优化（独立于 C11 `src/ir/`）
+
+> **背景**：`CM-05`～`CM-09` 的 SSA 降级、寄存器分配与 `-O1` 优化均落在 **C11 宿主前端（`src/ir/`、`src/backend/`）**；`compiler/`（12 模块 L2 自举编译器）目前仍采用 AST 直接降级到 x64 汇编，**不共享** C11 的 SSA IR 与 `-O1` 管线。经 `benchmarks/pi`（FP64 中点黎曼和）实测：C11 `-O1` 已快于当前 `bootstrap/l2_stage3.exe`（且优于 C11 默认/`-O0` 路径），而 `l2_stage3` 的热循环仍大量使用 `[rbp - offset]` 栈槽与 `sub rsp, 16` / `push/pop` 临时中转。为避免自举完成后出现「用 L2 编译的程序反而慢于 C11 `-O1`」，将 L2 自身优化单列为以下切片：
+
+- **CM-17（L2-opt-a：优化档位开关与基准护栏）**：在 `compiler/src/driver.mtm` 接入 `-O0` / `-O1` CLI 开关（默认保持 `-O0` 以维持现有固定点基线与向后兼容），非法 `-O*` 报错语义与 C11 `TC-0298` 对齐；在 `benchmarks/pi/run.py` 中纳入 `l2_stage3 -O1` 对比行。
+  - **验收**：`l2_stage3 -O0` / `-O1` 开关解析与报错单测通过；`python benchmarks/pi/run.py` 可正常采集 `l2_stage3` 基线；改动 `compiler/src/` 时 `python tools/verify.py --bootstrap` 退出码 `0`。
+- **CM-18（L2-opt-b：局部窥孔、强度削减与宽拷贝）**：在 L2 `-O1` 下（建议在 `CM-11` 拆出独立发射模块后推进，降低 `codegen_x64.mtm` 冲突面）实施低风险局部优化：
+  1. 消除相邻冗余 `mov [rbp-x], rax; mov rax, [rbp-x]` 与自拷贝；
+  2. `cmp reg, 0` → `test reg, reg`、常量 `0` 赋值改 `xor`、2 的幂整数乘除改移位；
+  3. 逐字节 `rep movsb` / `rep stosb` 改为小定长展开 `mov` 或 qword 宽拷贝（与 `CM-09b` 对齐）。
+  - **验收**：输出汇编指令数与 `benchmarks/pi` / 整数基准耗时较 `l2_stage3 -O0` 实测下降；确定性逐字节一致；`python tools/verify.py --bootstrap` 退出码 `0`。
+- **CM-19（L2-opt-c：标量寄存器缓存与热循环优化）**：在 L2 `-O1` 下针对热循环与叶子函数消除 `sub rsp, 16` / `push` / `pop` 临时操作数传递，将高频整数/FP64 局部变量与循环计数缓存在非易失/临时寄存器（严格遵守 Win64/SysV ABI 与 `volatile`/`atomic`/`asm` 屏障）。
+  - **验收**：`benchmarks/pi` 下 `l2_stage3 -O1` 相对 `l2_stage3 -O0` 明显提速（目标逼近或追平 C11 `-O1`），全部数值与 ABI 套件 0 回归；`python tools/verify.py --bootstrap` 退出码 `0`。
+- **CM-20（L2-opt-d：L2 轻量 IR / SSA 架构决策）**：完成 `CM-11` 拆分与 `CM-12` 边界定案后，先起草 ADR 评估两条路线：
+  - 路线 A：保持 AST 直降 + 增强窥孔/寄存器缓存（低成本、低固定点风险）；
+  - 路线 B：在 `compiler/src/` 引入轻量三地址码/SSA 层（移植 C11 `TC-0290`～`TC-0306` 已验证的设计，支撑常量折叠、DCE、内联、边界消除与 `noalias`）。
+  - **验收**：产出 `Accepted` ADR 并在 `docs/05-high-level-design.md` §3 同步双前端能力矩阵。
 
 ### P3：底层表达原语（按实战需求逐项立项）
 
