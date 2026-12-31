@@ -671,8 +671,8 @@ def main() -> int:
             f"{out_exe} tests/basics/HelloWorld.mtm",
         )
 
-        # 3. Parse compiler/src/main.mtm (tests dynamic TokenList & AstPool realloc > 256)
-        rc, self_out = run_s([str(out_exe), str(root / "compiler" / "src" / "main.mtm")])
+        # 3. Parse compiler/src/driver.mtm (tests dynamic TokenList & AstPool realloc > 256)
+        rc, self_out = run_s([str(out_exe), str(root / "compiler" / "src" / "driver.mtm")])
         self_clean = self_out.replace("\r\n", "\n").strip()
         lines = self_clean.split("\n")
         tok_count = 0
@@ -689,7 +689,7 @@ def main() -> int:
             ">256 tokens & AST nodes",
             self_clean,
             rc == 0 and tok_count > 256 and ast_count > 256,
-            f"{out_exe} compiler/src/main.mtm",
+            f"{out_exe} compiler/src/driver.mtm",
         )
 
         # 4. Lex unterminated string error
@@ -934,7 +934,7 @@ def main() -> int:
             str(root / "compiler" / "src" / "pkg_verify.mtm"),
             str(root / "compiler" / "src" / "pkg_fetch.mtm"),
             str(root / "compiler" / "src" / "backend_8086.mtm"),
-            str(root / "compiler" / "src" / "main.mtm"),
+            str(root / "compiler" / "src" / "driver.mtm"),
         ]
         s2_exe = root / "build" / f"_cp_stage2{exe_ext}"
         s3_exe = root / "build" / f"_cp_stage3{exe_ext}"
@@ -1121,10 +1121,36 @@ def main() -> int:
         ast_ok = (rc == 0) and ("=== AST ===" in ast_out) and ("PROGRAM" in ast_out) and ("FUNC_DEF" in ast_out)
         add_check("compiler_pkg/dump_ast", "run", "=== AST ===", ast_out.strip(), ast_ok, "--ast dump")
 
-        # 19. --help & unknown option
+        # 19. --help, -O0/-O1, and unknown option
         rc, help_out = run_s([str(out_exe), "--help"])
-        help_ok = (rc == 0) and ("Usage:" in help_out) and ("--manifest" in help_out) and ("--fetch" in help_out)
+        help_ok = (
+            (rc == 0)
+            and ("Usage:" in help_out)
+            and ("--manifest" in help_out)
+            and ("--fetch" in help_out)
+            and ("-O0" in help_out)
+            and ("-O1" in help_out)
+        )
         add_check("compiler_pkg/cli_help", "run", "Usage:", help_out.strip(), help_ok, "--help")
+
+        opt_o0_asm = root / "build" / "_cp_opt_o0.asm"
+        opt_o1_asm = root / "build" / "_cp_opt_o1.asm"
+        try:
+            rc_o0, out_o0 = run_s([str(out_exe), "-O0", "-S", str(opt_o0_asm), str(hello_src)])
+            add_check("compiler_pkg/cli_opt_o0", "run", "asm emitted", out_o0.strip(), rc_o0 == 0 and opt_o0_asm.is_file(), "-O0 -S")
+            rc_o1, out_o1 = run_s([str(out_exe), "-O1", "-S", str(opt_o1_asm), str(hello_src)])
+            add_check("compiler_pkg/cli_opt_o1", "run", "asm emitted", out_o1.strip(), rc_o1 == 0 and opt_o1_asm.is_file(), "-O1 -S")
+        finally:
+            tr.remove_path_safe(opt_o0_asm)
+            tr.remove_path_safe(opt_o1_asm)
+
+        exp_o2 = "error: unknown optimization level '-O2' (supported: -O0, -O1)"
+        rc_o2, out_o2 = run_s([str(out_exe), "-O2"])
+        add_check("compiler_pkg/cli_opt_invalid", "compile_error", exp_o2, out_o2.strip(), rc_o2 != 0 and (exp_o2 in out_o2), "-O2")
+
+        exp_ob = "error: unknown optimization level '-O' (supported: -O0, -O1)"
+        rc_ob, out_ob = run_s([str(out_exe), "-O"])
+        add_check("compiler_pkg/cli_opt_bare", "compile_error", exp_ob, out_ob.strip(), rc_ob != 0 and (exp_ob in out_ob), "-O")
 
         rc, unk_out = run_s([str(out_exe), "--bogus-flag"])
         unk_ok = (rc != 0) and ("unknown option: --bogus-flag" in unk_out)
@@ -1152,6 +1178,10 @@ def main() -> int:
             ("compiler_pkg/manifest_self_build", "run", "ok"),
             ("compiler_pkg/dump_ast", "run", "ok"),
             ("compiler_pkg/cli_help", "run", "ok"),
+            ("compiler_pkg/cli_opt_o0", "run", "ok"),
+            ("compiler_pkg/cli_opt_o1", "run", "ok"),
+            ("compiler_pkg/cli_opt_invalid", "compile_error", "error: unknown optimization level '-O2'"),
+            ("compiler_pkg/cli_opt_bare", "compile_error", "error: unknown optimization level '-O'"),
             ("compiler_pkg/cli_unknown_opt", "compile_error", "unknown option:"),
             ("compiler_pkg/self_syscall6_reject_freestanding", "compile_error", "intrinsic '__syscall6'"),
             ("compiler_pkg/self_syscall6_reject_8086", "compile_error", "intrinsic '__syscall6'"),

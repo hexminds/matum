@@ -210,14 +210,17 @@ def main() -> int:
 
         stage3 = REPO_ROOT / "bootstrap" / f"l2_stage3{ext}"
         if stage3.is_file():
-            s3_exe = OUT_DIR / f"pi_matum_stage3{ext}"
-            try:
-                s3_label = _build_matum(
-                    stage3, s3_exe, [], "Matum (bootstrap l2_stage3)"
-                )
-                targets.append((s3_label, s3_exe))
-            except RuntimeError as exc:
-                print(f"[SKIP] l2_stage3: {exc}", file=sys.stderr)
+            for flag, suffix, label in (
+                ([], "", "Matum (bootstrap l2_stage3)"),
+                (["-O0"], "_o0", "Matum (bootstrap l2_stage3, -O0)"),
+                (["-O1"], "_o1", "Matum (bootstrap l2_stage3, -O1)"),
+            ):
+                s3_exe = OUT_DIR / f"pi_matum_stage3{suffix}{ext}"
+                try:
+                    s3_label = _build_matum(stage3, s3_exe, flag, label)
+                    targets.append((s3_label, s3_exe))
+                except RuntimeError as exc:
+                    print(f"[SKIP] {label}: {exc}", file=sys.stderr)
 
         print(f"Algorithm : Midpoint Riemann sum, N = 100,000,000 (FP64)")
         print(f"Runs      : {args.runs} measured (warmup {args.warmup})")

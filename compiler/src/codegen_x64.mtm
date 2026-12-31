@@ -13231,7 +13231,7 @@ let g_fe_tok: i32[256];
 let g_fe_ptr: i32[256];
 let g_fe_arr: i32[256];
 
-/* BUG-032: cross-module generic template import registry. main.mtm registers
+/* BUG-032: cross-module generic template import registry. driver.mtm registers
  * each input unit's src/token/AST before compiling; emit_unit_mod merges the
  * AST of directly-imported units into the current unit so cross-module generic
  * fns / parameterized types / traits can be monomorphized, eliminating the
@@ -14876,6 +14876,7 @@ unsafe function mono_free_ext(ext: pointer(byte), src: pointer(byte)): void {
 let g_linux_x64: i32 = 0;
 let g_linux_nasm_compat: i32 = 0;
 let g_darwin_x64: i32 = 0;
+let g_opt_level: i32 = 0;
 
 public unsafe function set_linux_x64(flag: i32): void {
     g_linux_x64 = flag;
@@ -14887,6 +14888,10 @@ public unsafe function set_linux_nasm_compat(flag: i32): void {
 
 public unsafe function set_darwin_x64(flag: i32): void {
     g_darwin_x64 = flag;
+}
+
+public unsafe function set_opt_level(level: i32): void {
+    g_opt_level = level;
 }
 
 unsafe function is_linux_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {

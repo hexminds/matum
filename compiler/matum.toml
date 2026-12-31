@@ -58,4 +58,4 @@ sources = ["src/backend_8086.mtm"]
 [[module]]
 name = "driver"
 deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "codegen_x64", "pkg_meta", "pkg_verify", "pkg_fetch", "backend_8086"]
-sources = ["src/main.mtm"]
+sources = ["src/driver.mtm"]

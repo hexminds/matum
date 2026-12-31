@@ -239,6 +239,7 @@ let g_host_darwin: i32 = 0;
 let g_win64_tatum: i32 = 0;
 let g_linux_nasm_compat: i32 = 0;
 let g_linux_asm_dialect_set: i32 = 0;
+let g_opt_level: i32 = 0;
 
 /* TC-0194 / MAC-10、TC-0200 / BUG-083：宿主目标探测与路径分隔符。
  * g_host_darwin 与 --target= 解耦：显式 freestanding/8086-rom 目标在 macOS 宿主上
@@ -2127,6 +2128,8 @@ unsafe function print_usage(): void {
     println("  -o <file>             Output executable name");
     println("  -S                    Output assembly only, do not compile");
     println("  -c <file>             Output assembly file name");
+    println("  -O0                   Disable optimizations (default)");
+    println("  -O1                   Enable L2 optimization level 1");
     println("  --tokens              Print tokens (debug)");
     println("  --ast                 Print AST (debug)");
     println("  -L, --lib-path <dir>  Add a library search directory");
@@ -2483,6 +2486,33 @@ unsafe function driver_main(): i32 {
             codegen_x64::set_linux_nasm_compat(g_linux_nasm_compat);
             ai = ai + 1;
             continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "-O0")) {
+            g_opt_level = 0;
+            codegen_x64::set_opt_level(0);
+            ai = ai + 1;
+            continue;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "-O1")) {
+            g_opt_level = 1;
+            codegen_x64::set_opt_level(1);
+            ai = ai + 1;
+            continue;
+        }
+        if (alen >= 2 && cast(i32, arg_buf[0]) == 45 && cast(i32, arg_buf[1]) == 79) {
+            let p_str: String = "error: unknown optimization level '";
+            let p_len: i32 = str_len(p_str);
+            let s_str: String = "' (supported: -O0, -O1)\n";
+            let s_len: i32 = str_len(s_str);
+            let ebuf: char[48];
+            let ei: i32 = 0;
+            while (ei < p_len) { ebuf[ei] = cast(byte, str_byte_at(p_str, ei)); ei = ei + 1; }
+            err_bytes(address(ebuf[0]), p_len);
+            err_bytes(address(arg_buf[0]), alen);
+            ei = 0;
+            while (ei < s_len) { ebuf[ei] = cast(byte, str_byte_at(s_str, ei)); ei = ei + 1; }
+            err_bytes(address(ebuf[0]), s_len);
+            return 1;
         }
         if (alen > 0 && cast(i32, arg_buf[0]) == 45) {
             let p_str: String = "unknown option: ";

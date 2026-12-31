@@ -3,12 +3,14 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 240 份：当前 240 份，归档 0 份。
+> 收录 242 份：当前 242 份，归档 0 份。
 
-### 2026-12（220 份）
+### 2026-12（222 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-31 | `SESSION-20261231-20` | TC-0309 统一 L2 驱动文件名为 `compiler/src/driver.mtm` | [SESSION-20261231-20.md](SESSION-20261231-20.md) |
+| 2026-12-31 | `SESSION-20261231-19` | CM-17 / TC-0308 L2 接入 `-O0` / `-O1` 开关与基准护栏 | [SESSION-20261231-19.md](SESSION-20261231-19.md) |
 | 2026-12-31 | `SESSION-20261231-18` | BUG-150 / TC-0306 修复 `x64_ssa.c` 窄整数宽度归一化 | [SESSION-20261231-18.md](SESSION-20261231-18.md) |
 | 2026-12-31 | `SESSION-20261231-17` | BUG-127 / TC-0301 修复 `lower_logical` 嵌套 `&&`/`\|\|` 缺陷 | [SESSION-20261231-17.md](SESSION-20261231-17.md) |
 | 2026-12-31 | `SESSION-20261231-16` | CM-09 S3 / TC-0300 `--manifest -O1` 接线与跨模块 `LK005` 修复 | [SESSION-20261231-16.md](SESSION-20261231-16.md) |
