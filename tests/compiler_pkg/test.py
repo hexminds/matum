@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
@@ -938,39 +939,92 @@ def main() -> int:
         s2_exe = root / "build" / f"_cp_stage2{exe_ext}"
         s3_exe = root / "build" / f"_cp_stage3{exe_ext}"
         s3_hello = root / "build" / f"_cp_s3_hello{exe_ext}"
-        try:
-            rc, s2_out = run_s([str(out_exe), *self_modules, "-o", str(s2_exe)])
-            fp_ok = (rc == 0) and s2_exe.is_file()
-            fp_msg = f"s2={s2_out.strip()}"
-            if fp_ok:
-                rc, s3_out = run_s([str(s2_exe), *self_modules, "-o", str(s3_exe)])
-                fp_ok = (rc == 0) and s3_exe.is_file()
-                fp_msg = f"s3={s3_out.strip()}"
-            if fp_ok:
-                fp_ok, fp_chk_msg = test_fixed_point_exe(s2_exe, s3_exe)
-                if not fp_ok:
-                    fp_msg = fp_chk_msg
-            if fp_ok:
-                rc, h_comp = run_s([str(s3_exe), str(hello_src), "-o", str(s3_hello)])
-                if rc == 0 and s3_hello.is_file():
-                    rc2, h_run = run_s([str(s3_hello)])
-                    h_clean = h_run.replace("\r\n", "\n").strip()
-                    fp_ok = (rc2 == 0) and (h_clean == "Hello, World!")
-                    fp_msg = h_clean
+        def _run_self_fixed_point() -> tuple[str, bool]:
+            fp_ok_local = False
+            fp_msg_local = ""
+            try:
+                rc_fp, s2_out = run_s([str(out_exe), *self_modules, "-o", str(s2_exe)])
+                fp_ok_local = (rc_fp == 0) and s2_exe.is_file()
+                fp_msg_local = f"s2={s2_out.strip()}"
+                if fp_ok_local:
+                    rc_fp, s3_out = run_s([str(s2_exe), *self_modules, "-o", str(s3_exe)])
+                    fp_ok_local = (rc_fp == 0) and s3_exe.is_file()
+                    fp_msg_local = f"s3={s3_out.strip()}"
+                if fp_ok_local:
+                    fp_ok_local, fp_chk_msg = test_fixed_point_exe(s2_exe, s3_exe)
+                    if not fp_ok_local:
+                        fp_msg_local = fp_chk_msg
+                if fp_ok_local:
+                    rc_fp, h_comp = run_s([str(s3_exe), str(hello_src), "-o", str(s3_hello)])
+                    if rc_fp == 0 and s3_hello.is_file():
+                        rc2_fp, h_run = run_s([str(s3_hello)])
+                        h_clean = h_run.replace("\r\n", "\n").strip()
+                        fp_ok_local = (rc2_fp == 0) and (h_clean == "Hello, World!")
+                        fp_msg_local = h_clean
+                    else:
+                        fp_ok_local = False
+                        fp_msg_local = f"s3 HelloWorld failed: {h_comp.strip()}"
+                return fp_msg_local, fp_ok_local
+            finally:
+                for p in (s2_exe, s3_exe, s3_hello, Path(f"{s3_hello}.asm"), Path(f"{s3_hello}.obj")):
+                    tr.remove_path_safe(p)
+
+        m2_exe = ext_s2 if reuse_l2 else (root / "build" / f"_cp_man_s2{exe_ext}")
+        m3_exe = ext_s3 if reuse_l2 else (root / "build" / f"_cp_man_s3{exe_ext}")
+        m3_hello = root / "build" / f"_cp_man_s3_hello{exe_ext}"
+
+        def _run_manifest_fixed_point() -> tuple[str, bool]:
+            m_ok_local = False
+            m_msg_local = ""
+            try:
+                if reuse_l2:
+                    m_ok_local = m2_exe.is_file() and m3_exe.is_file()
+                    m_msg_local = f"reused {m2_exe} & {m3_exe}"
                 else:
-                    fp_ok = False
-                    fp_msg = f"s3 HelloWorld failed: {h_comp.strip()}"
-            add_check(
-                "compiler_pkg/self_compile_fixed_point",
-                "run",
-                "Hello, World!",
-                fp_msg,
-                fp_ok,
-                f"Stage1 -> Stage2 -> Stage3 ({len(self_modules)} modules)",
-            )
-        finally:
-            for p in (s2_exe, s3_exe, s3_hello, Path(f"{s3_hello}.asm"), Path(f"{s3_hello}.obj")):
-                tr.remove_path_safe(p)
+                    rc_m, m2_out = run_s([str(out_exe), "--manifest", str(manifest), "-o", str(m2_exe)])
+                    m_ok_local = (rc_m == 0) and m2_exe.is_file()
+                    m_msg_local = f"s2={m2_out.strip()}"
+                    if m_ok_local:
+                        rc_m, m3_out = run_s([str(m2_exe), "--manifest", str(manifest), "-o", str(m3_exe)])
+                        m_ok_local = (rc_m == 0) and m3_exe.is_file()
+                        m_msg_local = f"s3={m3_out.strip()}"
+                if m_ok_local:
+                    m_ok_local, mf_msg = test_fixed_point_exe(m2_exe, m3_exe)
+                    if not m_ok_local:
+                        m_msg_local = mf_msg
+                if m_ok_local:
+                    rc_m, mh_comp = run_s([str(m3_exe), str(hello_src), "-o", str(m3_hello)])
+                    if rc_m == 0 and m3_hello.is_file():
+                        rc2_m, mh_run = run_s([str(m3_hello)])
+                        mh_clean = mh_run.replace("\r\n", "\n").strip()
+                        m_ok_local = (rc2_m == 0) and (mh_clean == "Hello, World!")
+                        m_msg_local = mh_clean
+                    else:
+                        m_ok_local = False
+                        m_msg_local = f"s3 HelloWorld failed: {mh_comp.strip()}"
+                return m_msg_local, m_ok_local
+            finally:
+                to_clean = (m3_hello, Path(f"{m3_hello}.asm"), Path(f"{m3_hello}.obj")) if reuse_l2 else (
+                    m2_exe, m3_exe, m3_hello, Path(f"{m3_hello}.asm"), Path(f"{m3_hello}.obj")
+                )
+                for p in to_clean:
+                    tr.remove_path_safe(p)
+
+        # Launch both independent Stage1->Stage2->Stage3 fixed-point checks in parallel.
+        with ThreadPoolExecutor(max_workers=2) as fp_pool:
+            fp_future = fp_pool.submit(_run_self_fixed_point)
+            man_future = fp_pool.submit(_run_manifest_fixed_point)
+            fp_msg, fp_ok = fp_future.result()
+            m_msg, m_ok = man_future.result()
+
+        add_check(
+            "compiler_pkg/self_compile_fixed_point",
+            "run",
+            "Hello, World!",
+            fp_msg,
+            fp_ok,
+            f"Stage1 -> Stage2 -> Stage3 ({len(self_modules)} modules)",
+        )
 
         # 14. Modern Matum features compiled by compiler_mtm: enum, #[layout], #[must_use], static_assert, radix literals
         mod_src = root / "build" / "_cp_modern_src.mtm"
@@ -1052,50 +1106,15 @@ def main() -> int:
             tr.remove_path_safe(err_sa_src)
             tr.remove_path_safe(err_sa_asm)
 
-        # 17. Native --manifest compiler/matum.toml self-build (Stage1 -> Stage2 -> Stage3)
-        m2_exe = ext_s2 if reuse_l2 else (root / "build" / f"_cp_man_s2{exe_ext}")
-        m3_exe = ext_s3 if reuse_l2 else (root / "build" / f"_cp_man_s3{exe_ext}")
-        m3_hello = root / "build" / f"_cp_man_s3_hello{exe_ext}"
-        try:
-            if reuse_l2:
-                m_ok = m2_exe.is_file() and m3_exe.is_file()
-                m_msg = f"reused {m2_exe} & {m3_exe}"
-            else:
-                rc, m2_out = run_s([str(out_exe), "--manifest", str(manifest), "-o", str(m2_exe)])
-                m_ok = (rc == 0) and m2_exe.is_file()
-                m_msg = f"s2={m2_out.strip()}"
-                if m_ok:
-                    rc, m3_out = run_s([str(m2_exe), "--manifest", str(manifest), "-o", str(m3_exe)])
-                    m_ok = (rc == 0) and m3_exe.is_file()
-                    m_msg = f"s3={m3_out.strip()}"
-            if m_ok:
-                m_ok, mf_msg = test_fixed_point_exe(m2_exe, m3_exe)
-                if not m_ok:
-                    m_msg = mf_msg
-            if m_ok:
-                rc, mh_comp = run_s([str(m3_exe), str(hello_src), "-o", str(m3_hello)])
-                if rc == 0 and m3_hello.is_file():
-                    rc2, mh_run = run_s([str(m3_hello)])
-                    mh_clean = mh_run.replace("\r\n", "\n").strip()
-                    m_ok = (rc2 == 0) and (mh_clean == "Hello, World!")
-                    m_msg = mh_clean
-                else:
-                    m_ok = False
-                    m_msg = f"s3 HelloWorld failed: {mh_comp.strip()}"
-            add_check(
-                "compiler_pkg/manifest_self_build",
-                "run",
-                "Hello, World!",
-                m_msg,
-                m_ok,
-                "reuse MATUM_L2_STAGE2/3" if reuse_l2 else "--manifest compiler/matum.toml (Stage1->Stage2->Stage3)",
-            )
-        finally:
-            to_clean = (m3_hello, Path(f"{m3_hello}.asm"), Path(f"{m3_hello}.obj")) if reuse_l2 else (
-                m2_exe, m3_exe, m3_hello, Path(f"{m3_hello}.asm"), Path(f"{m3_hello}.obj")
-            )
-            for p in to_clean:
-                tr.remove_path_safe(p)
+        # 17. Native --manifest compiler/matum.toml self-build (result computed in parallel with step 13)
+        add_check(
+            "compiler_pkg/manifest_self_build",
+            "run",
+            "Hello, World!",
+            m_msg,
+            m_ok,
+            "reuse MATUM_L2_STAGE2/3" if reuse_l2 else "--manifest compiler/matum.toml (Stage1->Stage2->Stage3)",
+        )
 
         # 18. --ast dump support
         rc, ast_out = run_s([str(out_exe), "--ast", str(hello_src)])
