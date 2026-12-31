@@ -1,7 +1,7 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.21
+version: 0.22
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -190,10 +190,11 @@ python tools/bootstrap.py --mode all   # L1 + L2 自举固定点验证
 ### 8.3 测试
 
 ```sh
-python tools/test.py -c arrays         # T1：迭代中单套件快测
-python tools/test.py --fast            # T2：迭代中快速回归（跳过 compiler_pkg/limits/rom8086/x64_os）
-python tools/test.py                   # T3：全量并发测试（6 路并发，默认不生成报告）
-python tools/test.py --report          # 全量并发测试并生成 results.json + report.html
+python tools/test.py -c arrays         # T1：单套件快测
+python tools/test.py --fast            # T2：快速回归（跳过 compiler_pkg/limits/rom8086/x64_os）
+python tools/test.py                   # T3：并发全量（不含 compiler_pkg，6 路）
+python tools/test.py --include-bootstrap # T3+：含 compiler_pkg
+python tools/test.py --report          # 全量并生成报告
 ```
 
 退出码：全部通过 `0`，有失败 `1`——不要用「输出里有 PASS 字样」代替退出码判断。套件契约与四档分层策略见 `docs/process/tdd-policy.md` 与 `docs/process/dev-test-playbook.md`。
@@ -205,8 +206,8 @@ python tools/verify.py --docs-only            # T0：纯文档任务卡门禁（
 python tools/verify.py --gates-only           # T0+：纯文档/索引/预算/站点门禁（不拦截代码改动，供 Handoff 补文档后秒级复验）
 python tools/verify.py --category arrays      # T1：文档门禁 + 构建 + 单套件 TDD 快测
 python tools/verify.py --fast                 # T2：文档门禁 + 构建 + 快速回归
-python tools/verify.py                        # T3：普通代码收口（文档/协作门禁 + 构建 + C11 全量并发；通过后写入 .verify_stamp.json）
-python tools/verify.py --bootstrap            # T4：双前端/L2 收口（T3 + L2 12 模块固定点 + L2 全量 0 Failed；通过后写入 .verify_stamp.json）
+python tools/verify.py                        # T3：门禁+构建+C11并发（不含 compiler_pkg；写 .verify_stamp.json）
+python tools/verify.py --bootstrap            # T4：T3(含 compiler_pkg)+L2固定点+L2全量(含 compiler_pkg)
 python tools/verify.py --force                # 忽略 .verify_stamp.json 指纹缓存，强制重跑构建与全量测试
 python tools/verify.py --report               # 全量验证并额外生成 results.json + report.html
 python tools/verify.py --no-tests             # 文档门禁 + 构建，不跑测试

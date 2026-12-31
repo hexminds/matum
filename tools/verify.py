@@ -406,6 +406,8 @@ def main(argv: list[str] | None = None) -> int:
             test_cmd.extend(["-c", args.category])
         elif args.fast:
             test_cmd.append("--fast")
+        elif args.bootstrap:
+            test_cmd.append("--include-bootstrap")
         if args.report:
             test_cmd.append("--report")
         if args.jobs > 0:
@@ -421,7 +423,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.bootstrap and l2_exe is not None:
         _step("test (L2)")
         l2_jobs = args.jobs
-        l2_test_cmd = [sys.executable, str(TOOLS_DIR / "test.py"), "--compiler", str(l2_exe), "-j", str(l2_jobs)]
+        l2_test_cmd = [
+            sys.executable,
+            str(TOOLS_DIR / "test.py"),
+            "--compiler",
+            str(l2_exe),
+            "--include-bootstrap",
+            "-j",
+            str(l2_jobs),
+        ]
         t0 = time.perf_counter()
         if _run(l2_test_cmd, test_env) != 0:
             records.append(("test (L2)", "FAIL", time.perf_counter() - t0))

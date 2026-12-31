@@ -5,7 +5,7 @@
 
 ## Overview
 
-- **Task cards**: 306 (Confirmed 18, Done 259, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Task cards**: 307 (Confirmed 18, Done 260, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
 - **Sessions**: 240 (latest: [SESSION-20261231-18](sessions/SESSION-20261231-18.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
@@ -29,11 +29,11 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0307](task-cards/TC-0307-move-compiler-pkg-to-bootstrap.md) | Done | L2 | 2026-12-31T11:47:00+08:00 | 将 compiler_pkg 套件分层至 --bootstrap / 显式调用 |
 | [TC-0306](task-cards/TC-0306-fix-bug150-x64-ssa-int-width.md) | Done | L2 | 2026-12-31T11:37:00+08:00 | 修复 BUG-150：x64_ssa.c 窄整数参数/返回值/运算结果宽度归一化 |
 | [TC-0305](task-cards/TC-0305-ssa-validate-undef-temp.md) | Done | L2 | 2026-12-31T11:01:00+08:00 | 为 ssa_validate_program 补充未定义/非支配 temp 引用校验 |
 | [TC-0304](task-cards/TC-0304-analyze-o1-l2-size-and-time.md) | Done | L2 | 2026-12-31T10:45:00+08:00 | 剖析并收敛 -O1 下 L2 模块汇编体积与编译耗时膨胀热点 |
 | [TC-0303](task-cards/TC-0303-fix-o1-l2-driver-parser-av.md) | Done | L2 | 2026-12-31T10:45:00+08:00 | 排查并修复 -O1 下 L2 driver / parser 的 0xC0000005 AV 崩溃及 SSA 校验补强 |
-| [TC-0302](task-cards/TC-0302-backfill-unlogged-bugs.md) | Done | L0 | 2026-12-31T10:45:00+08:00 | 补登历史提交中漏登的真实缺陷至 .ai/bug-log.md |
 
 ## Recent 5 Sessions
 

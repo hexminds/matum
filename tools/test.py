@@ -42,7 +42,7 @@ if str(TESTS_SCRIPTS_DIR) not in sys.path:
 import test_runner as tr  # noqa: E402
 
 # Platform-specific or opt-in suites excluded from default discovery (run via -c <name>)
-NON_DEFAULT_SUITES = {"bootstrap_linux"}
+NON_DEFAULT_SUITES = {"bootstrap_linux", "compiler_pkg"}
 
 FAST_SKIP_SUITES = {"rom8086", "x64_os", "limits", "compiler_pkg"}
 
@@ -139,7 +139,10 @@ def read_meta(cat_dir: Path) -> dict | None:
 
 
 def discover_suites(
-    categories: list[str], fast: bool, skip_rom8086: bool
+    categories: list[str],
+    fast: bool,
+    skip_rom8086: bool,
+    include_bootstrap: bool = False,
 ) -> list[Path]:
     if categories:
         dirs = []
@@ -158,7 +161,8 @@ def discover_suites(
         if entry.name in ("scripts", "test_reports", "_test_tmp"):
             continue
         if entry.name in NON_DEFAULT_SUITES:
-            continue
+            if not (include_bootstrap and entry.name == "compiler_pkg"):
+                continue
         if not (entry / "test.py").is_file():
             continue
         if skip_rom8086 and entry.name == "rom8086":
@@ -368,6 +372,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Print full per-suite stdout even when passing.",
     )
+    parser.add_argument(
+        "--include-bootstrap",
+        action="store_true",
+        help="Include compiler_pkg suite in default discovery (used by verify.py --bootstrap).",
+    )
     args = parser.parse_args(argv)
 
     local_cfg, cfg_err = ec.load_local_config(REPO_ROOT)
@@ -376,7 +385,9 @@ def main(argv: list[str] | None = None) -> int:
 
     compiler = find_compiler(args.compiler, local_cfg)
     categories = [c.strip() for c in args.category.split(",") if c.strip()]
-    suite_dirs = discover_suites(categories, args.fast, args.skip_rom8086)
+    suite_dirs = discover_suites(
+        categories, args.fast, args.skip_rom8086, args.include_bootstrap
+    )
     if not suite_dirs:
         print(f"No test suites found under {TESTS_DIR}")
         return 0
@@ -394,6 +405,11 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"[INFO] fast mode: skipping slow suites ({', '.join(sorted(FAST_SKIP_SUITES))}); "
             "run `python tools/verify.py` before closing out."
+        )
+    elif not categories and not args.include_bootstrap:
+        print(
+            "[INFO] compiler_pkg is excluded from default runs; pass --include-bootstrap, "
+            "`-c compiler_pkg`, or run `python tools/verify.py --bootstrap`."
         )
     # L1 stage1 只在 Windows（bootstrap/stage1.exe）与 Linux（bootstrap/stage1）产出；
     # macOS 尚无 L1 自举（bootstrap.py --mode l1 明确不支持），不打告警。
