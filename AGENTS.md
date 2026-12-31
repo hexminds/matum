@@ -1,7 +1,7 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.22
+version: 0.23
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -72,6 +72,7 @@ source_of_truth: true
 - 与现有 FR/NFR 对齐：新需求要么归入已有编号，要么新增编号并登记进 `docs/03-requirements.md` 与 `docs/07-traceability.md`。
 - 不改需求范围。用户说的是 A，实现 B 就是错，哪怕 B 更好——把 B 写进建议里。
 - 需求与不变量冲突时，冲突本身就是结论：停下来说明「这条需求要求破坏 I-xx」，让人决策。
+- **1.0 前不保兼容**：正式版 1.0 发布前，处于开发态，不考虑历史兼容性与实现过程中的特性一致性维护。
 
 ---
 
