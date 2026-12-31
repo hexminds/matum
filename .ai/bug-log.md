@@ -2088,3 +2088,18 @@
   - 回归用例：`ir_ssa/test_opt_o1_i32_param_sign`（断言 `-O1` 汇编含 `movsxd rax, eax` 且运行时返回 `42`）。
   - 复验：`stage1_o1_fixed.exe` 跑 `basics,arrays,functions` 从 `20/52` 恢复至 `52/52` 全绿。
 - **关联**：`TC-0306`、`ADR-0029`、`CM-09`
+
+
+### BUG-151 L2 自举编译器在模块限定调用 `alias::fn(...)` 与本模块同名函数并存时误调本地函数导致栈溢出（`0xC00000FD`）
+
+- **发现时间**：2026-12-31T17:36:24+08:00
+- **位置**：`compiler/src/codegen_x64.mtm`（限定调用解析路径，具体行号待定位）
+- **现象**：`TC-0311` 初版拆分 `compiler/src/asm_buf.mtm` 时，公开函数命名为 `ab_reserve`/`ab_ch`/`ab_str`/`ab_span`，并在 `compiler/src/codegen_x64.mtm` 保留同名私有转发包装（如 `unsafe function ab_reserve(...) { asm_buf::ab_reserve(...); }`）。结果：
+  - C11 `matumc` 编译出的 `l2_stage1.exe` 正常编译 `l2_stage2.exe`（`17.31s`）；
+  - L2 `l2_stage1.exe` 编译出的 `l2_stage2.exe` 在执行 `bootstrap\l2_stage2.exe --manifest compiler/matum.toml -o bootstrap\l2_stage3_test.exe` 时崩溃，退出码 `3221225725`（`0xC00000FD`，栈溢出），无 stdout/stderr。
+  - 仅将 `asm_buf.mtm` 公开函数重命名为 `buf_reserve`/`buf_ch`/`buf_str`/`buf_span`（消除与 `codegen_x64.mtm` 局部包装同名）后，`l2_stage2.exe` 与 `l2_stage3.exe` 一次通过固定点。
+- **判定**：**代码缺陷**（已入库 L2 自举编译器缺陷，C11 与 L2 行为不一致）。L2 在处理 `alias::fn(...)` 调用时，疑似未优先限定模块作用域或先命中了本模块同名函数 `fn(...)`，导致转发函数自递归栈溢出。
+- **影响**：**中**。任何在模块 `A` 中定义与被导入模块 `B` 同名的函数、并在 `A` 内通过 `B::fn(...)` 调用的场景均可能静默误调或无限递归崩溃；目前 `TC-0311` 仅通过改名规避，根因未修。
+- **建议修法**：在 `compiler/src/codegen_x64.mtm` 的函数调用解析处（尤其是处理 `use` 别名限定名 `::` 的路径）确保带显式模块限定符 `alias::fn` 时只查目标模块符号，绝不回退匹配本模块未限定同名函数；并补充最小双前端回归用例（`modules` 或 `compiler_pkg`）。
+- **状态**：`Open`（`TC-0311` 已通过将 `asm_buf.mtm` 公开名改为 `buf_*` 规避，L2 根因待单开修复卡）
+- **关联**：`TC-0311`、`71bef69`
