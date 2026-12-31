@@ -716,8 +716,8 @@ unsafe function __sys_spawn_shell(command: pointer(byte), cwd: pointer(byte), st
     if (pos < 0) { return pos; }
     // cmd.exe /s /c 的尾巴必须原样传递：/s 剥最外层引号后按 cmd 自身规则
     // 解析剩余部分（非 MSVCRT 参数规则），内部引号不经 \ 转义（BUG-104）。
-    let wcmd: u16[2048];
-    let wn: i32 = MultiByteToWideChar(65001, 8, command, -1, address(wcmd[0]), 2048);
+    let wcmd: u16[4096];
+    let wn: i32 = MultiByteToWideChar(65001, 8, command, -1, address(wcmd[0]), 4096);
     if (wn <= 0) { return -7; }
     let wlen: i32 = wn - 1;
     if (pos + wlen + 3 > 8192) { return -6; }

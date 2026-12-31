@@ -2141,3 +2141,13 @@
   - 新增 `ph_is_reg32`，Rule 6 仅消除非 32 位寄存器的自拷贝；
   - 在 `tests/compiler_pkg/test.py` 的 `compiler_pkg/cm18_s2_strength_reduce` 增加 `test_u32_wrap(4294967295)` 回归断言。
 - **关联**：`TC-0314`、`TC-0315`、`CM-18`
+
+### BUG-154 `src/lib/sys_win.mtm` `__sys_exec_shell` 的 `wcmd` 缓冲区仅 `u16[2048]`，与 `sys.mtm` 契约的 4096 字节上限不符导致 18 模块 `tatum-link` 失败
+
+- **状态**：Fixed（`TC-0318`）
+- **发现时间**：2026-12-31
+- **严重度**：高（阻塞 `CM-11` 拆分新增模块后的 L2 自举链接）
+- **现象**：`CM-11` 拆分新增 `codegen_abi.mtm` 与 `codegen_types.mtm`（共 18 模块）后，`l2_stage2` 在 `VsDevShell`（`LIB` 约 374 字节）环境下报 `error: tatum-link failed`，而移除 `LIB` 后可链接成功。
+- **根因**：`src/lib/sys.mtm:520` 约定 `command` 上限为 4095 UTF-8 字节（`cbuf: char[4096]`），`src/lib/sys_win.mtm` 最终命令行缓冲 `cmd` 为 `u16[8192]`，但中间宽字符缓冲 `wcmd` 仅为 `u16[2048]`；18 个 `.obj` 路径加上 5 个 `-L` 路径后命令超过 2048 字符，触发 `MultiByteToWideChar` 失败并返回 `-7`。
+- **修法**：将 `src/lib/sys_win.mtm:719-720` 的 `wcmd` 扩至 `u16[4096]`，与 `sys.mtm` 契约及 `cmd: u16[8192]` 对齐。
+- **验证**：见 `TC-0318` 的 `python tools/verify.py --bootstrap` 全量复验结果。
