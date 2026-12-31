@@ -1,0 +1,9 @@
+comptime function inf(n: i64): i64 {
+    return inf(n + 1);
+}
+
+static_assert(inf(0) == 0, "unreachable");
+
+function main(): i32 {
+    return 0;
+}

@@ -1,0 +1,11 @@
+comptime function bad_unsafe(): i64 {
+    unsafe {
+        return 1;
+    }
+}
+
+static_assert(bad_unsafe() == 1, "unreachable");
+
+function main(): i32 {
+    return 0;
+}

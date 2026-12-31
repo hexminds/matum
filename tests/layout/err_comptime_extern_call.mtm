@@ -1,0 +1,11 @@
+extern function read_rtc(): u64;
+
+comptime function bad_io(): u64 {
+    return read_rtc();
+}
+
+static_assert(bad_io() == 0, "unreachable");
+
+function main(): i32 {
+    return 0;
+}

@@ -443,7 +443,7 @@ unsafe function cfg_is_mod_tok(p: pointer(Parser), idx: i32): i32 {
     if (tok_eq(p, idx, "export") != 0 || tok_eq(p, idx, "public") != 0 ||
         tok_eq(p, idx, "package") != 0 || tok_eq(p, idx, "private") != 0 ||
         tok_eq(p, idx, "unsafe") != 0 || tok_eq(p, idx, "const") != 0 ||
-        tok_eq(p, idx, "extern") != 0) {
+        tok_eq(p, idx, "extern") != 0 || tok_eq(p, idx, "comptime") != 0) {
         return 1;
     }
     return 0;
@@ -1265,6 +1265,15 @@ unsafe function parse_primary(p: pointer(Parser)): i32 {
         return n;
     }
 
+    if (k == tokens::TK_KEYWORD() && cur_eq(p, "comptime")) {
+        let _ = advance(p);
+        let blk: i32 = parse_block(p);
+        let n: i32 = ast::ast_new(p.pool, ast::AST_COMPTIME_BLOCK(), ln, cl);
+        let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
+        np.a = blk;
+        return n;
+    }
+
     if (k == tokens::TK_KEYWORD() && (cur_eq(p, "size_of") || cur_eq(p, "align_of"))) {
         let is_align: i32 = cur_eq(p, "align_of");
         let _ = advance(p);
@@ -1972,10 +1981,18 @@ unsafe function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
             else { diag::diag_error_lit(aln, acl, "unknown ABI", p.src, ao, al); }
         }
     }
+    let is_comptime: i32 = 0;
+    if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "comptime")) {
+        is_comptime = 1;
+        let _ = advance(p);
+    }
     let is_unsafe: i32 = 0;
     if (cur_kind(p) == tokens::TK_KEYWORD() && cur_eq(p, "unsafe")) {
         is_unsafe = 1;
         let _ = advance(p);
+    }
+    if (is_comptime != 0 && is_unsafe != 0) {
+        diag::diag_error(ln, cl, "unsafe is not allowed in comptime context");
     }
     let _ = expect_kw(p, "function", "expected 'function'");
     let name: i32 = expect_kind(p, tokens::TK_IDENT(), "expected function name");
@@ -2019,6 +2036,7 @@ unsafe function parse_func_or_extern(p: pointer(Parser), is_extern: i32): i32 {
     fp.tok_idx = name;
     fp.call_abi = call_abi;
     fp.is_extern_decl = is_extern;
+    fp.is_comptime = is_comptime;
     if (is_unsafe != 0) { fp.flags = fp.flags + 2; }
     if (tp_argc > 0) {
         fp.gen_role = 3;
@@ -2928,7 +2946,7 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
         }
 
         if (k == tokens::TK_KEYWORD() &&
-            (cur_eq(p, "function") || cur_eq(p, "unsafe") || is_tagged_ext != 0)) {
+            (cur_eq(p, "function") || cur_eq(p, "unsafe") || cur_eq(p, "comptime") || is_tagged_ext != 0)) {
             if (pending_layout != 0) {
                 diag::diag_error(ln, cl, "#[layout] must precede a struct or class");
                 pending_layout = 0;

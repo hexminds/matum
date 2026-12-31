@@ -1,0 +1,9 @@
+comptime function bad_div(): i64 {
+    return 10 / 0;
+}
+
+static_assert(bad_div() == 0, "unreachable");
+
+function main(): i32 {
+    return 0;
+}

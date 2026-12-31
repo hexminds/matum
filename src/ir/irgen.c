@@ -1713,6 +1713,8 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
     case AST_ALIGNOF:
     case AST_OFFSETOF:
         return TYPE_USIZE;
+    case AST_COMPTIME_BLOCK:
+        return TYPE_I64;
     case AST_IDENT: {
         GenLocal *v = gen_find_local(cx, node->value);
         if (v)
@@ -5175,6 +5177,474 @@ static long long eval_offset_of(ASTNode *node) {
     return (long long)off;
 }
 
+static ASTNode *g_comptime_program = NULL;
+
+enum {
+    CT_MAX_STEPS = 65536,
+    CT_MAX_DEPTH = 64,
+    CT_MAX_LOCALS = 512,
+};
+
+enum {
+    CT_FLOW_NONE = 0,
+    CT_FLOW_RETURN = 1,
+    CT_FLOW_BREAK = 2,
+    CT_FLOW_CONTINUE = 3,
+    CT_FLOW_ERR = 4,
+};
+
+typedef struct {
+    int steps;
+    int depth;
+    int failed;
+} CtState;
+
+typedef struct {
+    char names[CT_MAX_LOCALS][64];
+    long long vals[CT_MAX_LOCALS];
+    int count;
+    int base;
+} CtEnv;
+
+static ASTNode *ct_find_fn(const char *name) {
+    if (!g_comptime_program || !name)
+        return NULL;
+    ASTNode *fallback_ext = NULL;
+    for (int i = 0; i < g_comptime_program->stmt_count; i++) {
+        ASTNode *s = g_comptime_program->stmts[i];
+        if (!s || !s->func_name)
+            continue;
+        if (strcmp(s->func_name, name) != 0)
+            continue;
+        if (s->type == AST_FUNC_DEF)
+            return s;
+        if (s->type == AST_EXTERN_DECL)
+            fallback_ext = s;
+    }
+    return fallback_ext;
+}
+
+static int ct_env_get(CtEnv *env, const char *name, long long *out) {
+    if (!env || !name)
+        return 0;
+    for (int i = env->count - 1; i >= env->base; i--) {
+        if (strcmp(env->names[i], name) == 0) {
+            *out = env->vals[i];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int ct_env_set(CtEnv *env, const char *name, long long val) {
+    if (!env || !name)
+        return 0;
+    for (int i = env->count - 1; i >= env->base; i--) {
+        if (strcmp(env->names[i], name) == 0) {
+            env->vals[i] = val;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int ct_env_def(CtState *st, CtEnv *env, ASTNode *node, const char *name, long long val) {
+    if (env->count >= CT_MAX_LOCALS) {
+        irgen_error_at(node, "comptime local variable limit exceeded");
+        st->failed = 1;
+        return 0;
+    }
+    snprintf(env->names[env->count], 64, "%s", name);
+    env->vals[env->count] = val;
+    env->count++;
+    return 1;
+}
+
+static int ct_step(CtState *st, ASTNode *node) {
+    st->steps++;
+    if (st->steps > CT_MAX_STEPS) {
+        irgen_error_at(node, "comptime evaluation step limit exceeded");
+        st->failed = 1;
+        return 0;
+    }
+    return 1;
+}
+
+static int ct_eval_expr(CtState *st, CtEnv *env, ASTNode *expr, long long *out);
+static int ct_eval_block(CtState *st, CtEnv *env, ASTNode *block, long long *ret_val);
+
+static int ct_call_fn(CtState *st, CtEnv *caller_env, ASTNode *call, long long *out) {
+    ASTNode *fn = ct_find_fn(call->call_name);
+    if (!fn || fn->type != AST_FUNC_DEF || !fn->is_comptime) {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "cannot call non-comptime function '%s' in comptime context",
+                 call->call_name ? call->call_name : "");
+        irgen_error_at(call, msg);
+        st->failed = 1;
+        return 0;
+    }
+    if (fn->is_unsafe) {
+        irgen_error_at(call, "unsafe is not allowed in comptime context");
+        st->failed = 1;
+        return 0;
+    }
+    if (call->arg_count != fn->param_count) {
+        irgen_error_at(call, "argument count mismatch in comptime function call");
+        st->failed = 1;
+        return 0;
+    }
+    if (st->depth >= CT_MAX_DEPTH) {
+        irgen_error_at(call, "comptime recursion limit exceeded");
+        st->failed = 1;
+        return 0;
+    }
+    int saved_count = caller_env->count;
+    int saved_base = caller_env->base;
+    int new_base = saved_count;
+    for (int i = 0; i < fn->param_count; i++) {
+        long long av = 0;
+        caller_env->base = saved_base;
+        if (!ct_eval_expr(st, caller_env, call->args[i], &av)) {
+            caller_env->count = saved_count;
+            caller_env->base = saved_base;
+            return 0;
+        }
+        const char *pn = fn->params[i] ? fn->params[i]->value : "";
+        if (!ct_env_def(st, caller_env, call, pn, av)) {
+            caller_env->count = saved_count;
+            caller_env->base = saved_base;
+            return 0;
+        }
+    }
+    caller_env->base = new_base;
+    st->depth++;
+    long long rv = 0;
+    int flow = ct_eval_block(st, caller_env, fn->func_body, &rv);
+    st->depth--;
+    caller_env->count = saved_count;
+    caller_env->base = saved_base;
+    if (flow == CT_FLOW_ERR || st->failed)
+        return 0;
+    *out = rv;
+    return 1;
+}
+
+static int ct_eval_expr(CtState *st, CtEnv *env, ASTNode *expr, long long *out) {
+    if (!expr || st->failed)
+        return 0;
+    if (!ct_step(st, expr))
+        return 0;
+    switch (expr->type) {
+    case AST_NUMBER:
+        *out = parse_int_literal(expr->value);
+        return 1;
+    case AST_RUNE:
+        *out = (long long)(unsigned int)strtoul(expr->value ? expr->value : "0", NULL, 10);
+        return 1;
+    case AST_IDENT:
+        if (ct_env_get(env, expr->value, out))
+            return 1;
+        irgen_error_at(expr, "unknown or non-constant identifier in comptime expression");
+        st->failed = 1;
+        return 0;
+    case AST_SIZEOF:
+        *out = (long long)type_size_named(expr->var_type, type_aggregate_name(expr->var_type));
+        return 1;
+    case AST_ALIGNOF:
+        *out = type_align_named(expr->var_type, type_aggregate_name(expr->var_type));
+        return 1;
+    case AST_OFFSETOF:
+        *out = eval_offset_of(expr);
+        return !g_irgen_error;
+    case AST_COMPTIME_BLOCK: {
+        int saved_count = env->count;
+        int saved_base = env->base;
+        env->base = saved_count;
+        long long rv = 0;
+        int flow = ct_eval_block(st, env, expr->expr, &rv);
+        env->count = saved_count;
+        env->base = saved_base;
+        if (flow == CT_FLOW_ERR || st->failed)
+            return 0;
+        *out = rv;
+        return 1;
+    }
+    case AST_FUNC_CALL:
+        return ct_call_fn(st, env, expr, out);
+    case AST_UNARY: {
+        long long v = 0;
+        if (strcmp(expr->unary_op, "dereference") == 0 || strcmp(expr->unary_op, "address") == 0 ||
+            strcmp(expr->unary_op, "borrow") == 0 || strcmp(expr->unary_op, "borrow_mut") == 0) {
+            irgen_error_at(expr, "pointer operation is not allowed in comptime context");
+            st->failed = 1;
+            return 0;
+        }
+        if (!ct_eval_expr(st, env, expr->unary_expr, &v))
+            return 0;
+        if (strcmp(expr->unary_op, "-") == 0) {
+            *out = -v;
+            return 1;
+        }
+        if (strcmp(expr->unary_op, "+") == 0) {
+            *out = v;
+            return 1;
+        }
+        if (strcmp(expr->unary_op, "~") == 0) {
+            *out = ~v;
+            return 1;
+        }
+        if (strcmp(expr->unary_op, "!") == 0) {
+            *out = !v;
+            return 1;
+        }
+        irgen_error_at(expr, "unsupported unary operator in comptime context");
+        st->failed = 1;
+        return 0;
+    }
+    case AST_BINARY: {
+        const char *op = expr->binary_op;
+        long long l = 0, r = 0;
+        if (strcmp(op, "&&") == 0) {
+            if (!ct_eval_expr(st, env, expr->left, &l))
+                return 0;
+            if (!l) {
+                *out = 0;
+                return 1;
+            }
+            if (!ct_eval_expr(st, env, expr->right, &r))
+                return 0;
+            *out = (r != 0);
+            return 1;
+        }
+        if (strcmp(op, "||") == 0) {
+            if (!ct_eval_expr(st, env, expr->left, &l))
+                return 0;
+            if (l) {
+                *out = 1;
+                return 1;
+            }
+            if (!ct_eval_expr(st, env, expr->right, &r))
+                return 0;
+            *out = (r != 0);
+            return 1;
+        }
+        if (!ct_eval_expr(st, env, expr->left, &l) || !ct_eval_expr(st, env, expr->right, &r))
+            return 0;
+        if (strcmp(op, "+") == 0) {
+            *out = (long long)((unsigned long long)l + (unsigned long long)r);
+            return 1;
+        }
+        if (strcmp(op, "-") == 0) {
+            *out = (long long)((unsigned long long)l - (unsigned long long)r);
+            return 1;
+        }
+        if (strcmp(op, "*") == 0) {
+            *out = (long long)((unsigned long long)l * (unsigned long long)r);
+            return 1;
+        }
+        if (strcmp(op, "/") == 0) {
+            if (r == 0) {
+                irgen_error_at(expr, "division by zero in compile-time constant expression");
+                st->failed = 1;
+                return 0;
+            }
+            *out = l / r;
+            return 1;
+        }
+        if (strcmp(op, "%") == 0) {
+            if (r == 0) {
+                irgen_error_at(expr, "remainder by zero in compile-time constant expression");
+                st->failed = 1;
+                return 0;
+            }
+            *out = l % r;
+            return 1;
+        }
+        if (strcmp(op, "==") == 0) {
+            *out = (l == r);
+            return 1;
+        }
+        if (strcmp(op, "!=") == 0) {
+            *out = (l != r);
+            return 1;
+        }
+        if (strcmp(op, "<") == 0) {
+            *out = (l < r);
+            return 1;
+        }
+        if (strcmp(op, "<=") == 0) {
+            *out = (l <= r);
+            return 1;
+        }
+        if (strcmp(op, ">") == 0) {
+            *out = (l > r);
+            return 1;
+        }
+        if (strcmp(op, ">=") == 0) {
+            *out = (l >= r);
+            return 1;
+        }
+        if (strcmp(op, "&") == 0) {
+            *out = l & r;
+            return 1;
+        }
+        if (strcmp(op, "|") == 0) {
+            *out = l | r;
+            return 1;
+        }
+        if (strcmp(op, "^") == 0) {
+            *out = l ^ r;
+            return 1;
+        }
+        if (strcmp(op, "<<") == 0) {
+            if (r < 0 || r >= 64) {
+                irgen_error_at(expr,
+                               "shift count out of range in compile-time constant expression");
+                st->failed = 1;
+                return 0;
+            }
+            *out = (long long)((unsigned long long)l << (unsigned long long)r);
+            return 1;
+        }
+        if (strcmp(op, ">>") == 0) {
+            if (r < 0 || r >= 64) {
+                irgen_error_at(expr,
+                               "shift count out of range in compile-time constant expression");
+                st->failed = 1;
+                return 0;
+            }
+            *out = l >> r;
+            return 1;
+        }
+        irgen_error_at(expr, "unsupported binary operator in comptime context");
+        st->failed = 1;
+        return 0;
+    }
+    default:
+        irgen_error_at(expr, "unsupported expression in comptime context");
+        st->failed = 1;
+        return 0;
+    }
+}
+
+static int ct_eval_stmt(CtState *st, CtEnv *env, ASTNode *stmt, long long *ret_val) {
+    if (!stmt || st->failed)
+        return CT_FLOW_ERR;
+    if (!ct_step(st, stmt))
+        return CT_FLOW_ERR;
+    switch (stmt->type) {
+    case AST_BLOCK:
+        if (stmt->is_unsafe) {
+            irgen_error_at(stmt, "unsafe is not allowed in comptime context");
+            st->failed = 1;
+            return CT_FLOW_ERR;
+        }
+        return ct_eval_block(st, env, stmt, ret_val);
+    case AST_VAR_DECL: {
+        long long v = 0;
+        if (stmt->var_init && !ct_eval_expr(st, env, stmt->var_init, &v))
+            return CT_FLOW_ERR;
+        if (!ct_env_def(st, env, stmt, stmt->var_name, v))
+            return CT_FLOW_ERR;
+        return CT_FLOW_NONE;
+    }
+    case AST_ASSIGN: {
+        long long v = 0;
+        if (!ct_eval_expr(st, env, stmt->assign_expr, &v))
+            return CT_FLOW_ERR;
+        if (!ct_env_set(env, stmt->assign_name, v)) {
+            irgen_error_at(stmt, "unknown variable in comptime assignment");
+            st->failed = 1;
+            return CT_FLOW_ERR;
+        }
+        return CT_FLOW_NONE;
+    }
+    case AST_IF: {
+        long long cond = 0;
+        if (!ct_eval_expr(st, env, stmt->if_cond, &cond))
+            return CT_FLOW_ERR;
+        if (cond)
+            return ct_eval_stmt(st, env, stmt->if_body, ret_val);
+        if (stmt->else_body)
+            return ct_eval_stmt(st, env, stmt->else_body, ret_val);
+        return CT_FLOW_NONE;
+    }
+    case AST_WHILE: {
+        for (;;) {
+            long long cond = 0;
+            if (!ct_eval_expr(st, env, stmt->while_cond, &cond))
+                return CT_FLOW_ERR;
+            if (!cond)
+                break;
+            int flow = ct_eval_stmt(st, env, stmt->while_body, ret_val);
+            if (flow == CT_FLOW_RETURN || flow == CT_FLOW_ERR)
+                return flow;
+            if (flow == CT_FLOW_BREAK)
+                break;
+        }
+        return CT_FLOW_NONE;
+    }
+    case AST_RETURN: {
+        long long v = 0;
+        if (stmt->expr && !ct_eval_expr(st, env, stmt->expr, &v))
+            return CT_FLOW_ERR;
+        *ret_val = v;
+        return CT_FLOW_RETURN;
+    }
+    case AST_BREAK:
+        return CT_FLOW_BREAK;
+    case AST_CONTINUE:
+        return CT_FLOW_CONTINUE;
+    case AST_EXPR_STMT: {
+        long long tmp = 0;
+        if (stmt->expr && !ct_eval_expr(st, env, stmt->expr, &tmp))
+            return CT_FLOW_ERR;
+        return CT_FLOW_NONE;
+    }
+    case AST_ASM:
+        irgen_error_at(stmt, "inline asm is not allowed in comptime context");
+        st->failed = 1;
+        return CT_FLOW_ERR;
+    default:
+        irgen_error_at(stmt, "unsupported statement in comptime context");
+        st->failed = 1;
+        return CT_FLOW_ERR;
+    }
+}
+
+static int ct_eval_block(CtState *st, CtEnv *env, ASTNode *block, long long *ret_val) {
+    if (!block)
+        return CT_FLOW_NONE;
+    if (block->is_unsafe) {
+        irgen_error_at(block, "unsafe is not allowed in comptime context");
+        st->failed = 1;
+        return CT_FLOW_ERR;
+    }
+    int saved = env->count;
+    for (int i = 0; i < block->stmt_count; i++) {
+        int flow = ct_eval_stmt(st, env, block->stmts[i], ret_val);
+        if (flow != CT_FLOW_NONE) {
+            env->count = saved;
+            return flow;
+        }
+    }
+    env->count = saved;
+    return CT_FLOW_NONE;
+}
+
+static int ct_eval_root(ASTNode *expr, long long *out) {
+    CtState st;
+    st.steps = 0;
+    st.depth = 0;
+    st.failed = 0;
+    CtEnv *env = (CtEnv *)calloc(1, sizeof(CtEnv));
+    if (!env)
+        return 0;
+    int ok = ct_eval_expr(&st, env, expr, out) && !st.failed;
+    free(env);
+    return ok;
+}
+
 static int eval_const_int(ASTNode *expr, long long *out) {
     if (!expr)
         return 0;
@@ -5191,6 +5661,9 @@ static int eval_const_int(ASTNode *expr, long long *out) {
     case AST_OFFSETOF:
         *out = eval_offset_of(expr);
         return !g_irgen_error;
+    case AST_COMPTIME_BLOCK:
+    case AST_FUNC_CALL:
+        return ct_eval_root(expr, out);
     case AST_UNARY: {
         long long v = 0;
         if (!eval_const_int(expr->unary_expr, &v))
@@ -5414,6 +5887,11 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
                       TYPE_USIZE);
     case AST_OFFSETOF:
         return ir_imm(eval_offset_of(node), TYPE_USIZE);
+    case AST_COMPTIME_BLOCK: {
+        long long val = 0;
+        ct_eval_root(node, &val);
+        return ir_imm(val, TYPE_I64);
+    }
     case AST_BINARY:
         return lower_binary(cx, node);
     case AST_UNARY:
@@ -10254,6 +10732,12 @@ static void lower_global_array(ASTNode *stmt, int from_input) {
 }
 
 static void lower_program(ASTNode *program) {
+    /* ADR-0075: evaluate static_assert / comptime checks before lowering function bodies
+     * so forbidden calls inside comptime functions report the comptime diagnostic first. */
+    for (int i = 0; i < program->stmt_count; i++) {
+        if (program->stmts[i]->type == AST_STATIC_ASSERT)
+            check_static_assert(program->stmts[i]);
+    }
     for (int i = 0; i < program->stmt_count; i++) {
         ASTNode *stmt = program->stmts[i];
         int from_input = (g_user_stmt_start >= 0 && i >= g_user_stmt_start);
@@ -10278,7 +10762,6 @@ static void lower_program(ASTNode *program) {
                 lower_function(stmt->methods[m], from_input);
             break;
         case AST_STATIC_ASSERT:
-            check_static_assert(stmt);
             break;
         default:
             break;
@@ -10441,6 +10924,7 @@ IrProgram *irgen_build(ASTNode *program, int user_stmt_start, const char *src_pa
     for (int i = 0; i < g_extern_count; i++)
         ir_add_extern(P, g_externs[i]);
 
+    g_comptime_program = program;
     lower_program(program);
 
     /* 泛型单态化定点（ADR-0028）：逐个降级被实例化的泛型函数；

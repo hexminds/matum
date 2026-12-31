@@ -1,0 +1,13 @@
+comptime function spin(): i64 {
+    let x: i64 = 0;
+    while (1) {
+        x = x + 1;
+    }
+    return x;
+}
+
+static_assert(spin() == 0, "unreachable");
+
+function main(): i32 {
+    return 0;
+}

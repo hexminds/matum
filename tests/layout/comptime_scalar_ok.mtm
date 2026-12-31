@@ -1,0 +1,46 @@
+import "stdio";
+
+comptime function align_up(n: u64, align: u64): u64 {
+    return (n + align - 1) & ~(align - 1);
+}
+
+comptime function fact(n: i64): i64 {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * fact(n - 1);
+}
+
+comptime function sum_to(n: i64): i64 {
+    let i: i64 = 0;
+    let acc: i64 = 0;
+    while (i < 100) {
+        i = i + 1;
+        if (i > n) {
+            break;
+        }
+        acc = acc + i;
+    }
+    return acc;
+}
+
+static_assert(align_up(0x1005, 4096) == 0x2000, "align_up mismatch");
+static_assert(fact(5) == 120, "fact mismatch");
+static_assert(sum_to(10) == 55, "sum_to mismatch");
+static_assert(comptime { let a: i64 = 20; let b: i64 = 22; return a + b; } == 42, "comptime block mismatch");
+
+function main(): i32 {
+    let aligned: i64 = comptime { return align_up(0x1005, 4096); };
+    let f5: i64 = comptime { return fact(5); };
+    let s10: i64 = comptime { return sum_to(10); };
+    let v: i64 = comptime {
+        let x: i64 = 6;
+        let y: i64 = 7;
+        return x * y;
+    };
+    println(aligned);
+    println(f5);
+    println(s10);
+    println(v);
+    return 0;
+}

@@ -116,5 +116,6 @@ public unsafe function is_keyword_span(buf: pointer(byte), off: i32, len: i32): 
     if (buf_eq_lit(buf, off, len, "mut")) { return 1; }
     if (buf_eq_lit(buf, off, len, "immut")) { return 1; }
     if (buf_eq_lit(buf, off, len, "const")) { return 1; }
+    if (buf_eq_lit(buf, off, len, "comptime")) { return 1; }
     return 0;
 }

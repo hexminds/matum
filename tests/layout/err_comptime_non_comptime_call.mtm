@@ -1,0 +1,13 @@
+function helper(): i64 {
+    return 7;
+}
+
+comptime function bad_call(): i64 {
+    return helper();
+}
+
+static_assert(bad_call() == 7, "unreachable");
+
+function main(): i32 {
+    return 0;
+}

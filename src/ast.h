@@ -5,56 +5,57 @@
 
 /* AST 节点类型 */
 typedef enum {
-    AST_PROGRAM,       /* 程序根节点 */
-    AST_IMPORT,        /* import "path.mtm"; */
-    AST_USE,           /* use ns::sym [as alias]; */
-    AST_EXTERN_DECL,   /* extern 函数声明 */
-    AST_FUNC_DEF,      /* 函数定义 */
-    AST_BLOCK,         /* 语句块 { ... } */
-    AST_VAR_DECL,      /* 变量声明 */
-    AST_ARRAY_DECL,    /* 数组声明: int arr[size] */
-    AST_ASSIGN,        /* 赋值: x = expr */
-    AST_ARRAY_ASSIGN,  /* 数组元素赋值: arr[idx] = expr */
-    AST_IF,            /* if 语句 */
-    AST_WHILE,         /* while 语句 */
-    AST_RETURN,        /* return 语句 */
-    AST_CONTINUE,      /* continue 语句 */
-    AST_BREAK,         /* break 语句 */
-    AST_DEFER,         /* defer 语句 */
-    AST_ERRDEFER,      /* errdefer 语句（ADR-0058） */
-    AST_EXPR_STMT,     /* 表达式语句（如函数调用） */
-    AST_BINARY,        /* 二元运算 */
-    AST_UNARY,         /* 一元运算 */
-    AST_NUMBER,        /* 数字字面量 */
-    AST_FLOAT,         /* 浮点字面量 */
-    AST_STRING,        /* 字符串字面量 */
-    AST_RUNE,          /* 单引号 rune 字符字面量（ADR-0065 S2） */
-    AST_IDENT,         /* 标识符 */
-    AST_ARRAY_ACCESS,  /* 数组访问: arr[expr] */
-    AST_FUNC_CALL,     /* 函数调用 */
-    AST_NULL,          /* null pointer literal */
-    AST_CAST,          /* explicit cast */
-    AST_SIZEOF,        /* size_of(Type) */
-    AST_ALIGNOF,       /* align_of(Type) */
-    AST_OFFSETOF,      /* offset_of(Struct, field) */
-    AST_STATIC_ASSERT, /* static_assert(cond); */
-    AST_DEREF_ASSIGN,  /* dereference(p) = expr */
-    AST_STRUCT_DECL,   /* struct/class 声明 */
-    AST_ENUM_DECL,     /* enum 声明 */
-    AST_ENUM_VARIANT,  /* enum 变体引用: Color.RED */
-    AST_FIELD_ACCESS,  /* 字段访问: obj.field */
-    AST_FIELD_ASSIGN,  /* 字段赋值: obj.field = expr */
-    AST_METHOD_CALL,   /* 方法调用: obj.method(args) */
-    AST_ASM,           /* asm { ... } 内联汇编（原始文本透传） */
-    AST_TYPE_DECL,     /* type Name[T...] = <type-expr>（ADR-0028） */
-    AST_TRAIT_DECL,    /* trait Name[: Super] { function m(...): R; ... }（ADR-0035/0062） */
-    AST_IMPL_TRAIT,    /* impl Trait for Type;（ADR-0062） */
-    AST_MATCH,         /* match 表达式（ADR-0038 S2） */
-    AST_MATCH_ARM,     /* match 臂：value=变体名/"_"，params=绑定名，expr=臂表达式 */
-    AST_QUESTION,      /* expr? 后缀错误传播（ADR-0039 S3） */
-    AST_UNIT,          /* () 单元字面量（ADR-0066 S1） */
-    AST_TUPLE_LIT,     /* (e0, ...) 元组字面量或元组解构模式（ADR-0066 S2） */
-    AST_RANGE,         /* start..end / start..=end 范围表达式（ADR-0069） */
+    AST_PROGRAM,        /* 程序根节点 */
+    AST_IMPORT,         /* import "path.mtm"; */
+    AST_USE,            /* use ns::sym [as alias]; */
+    AST_EXTERN_DECL,    /* extern 函数声明 */
+    AST_FUNC_DEF,       /* 函数定义 */
+    AST_BLOCK,          /* 语句块 { ... } */
+    AST_VAR_DECL,       /* 变量声明 */
+    AST_ARRAY_DECL,     /* 数组声明: int arr[size] */
+    AST_ASSIGN,         /* 赋值: x = expr */
+    AST_ARRAY_ASSIGN,   /* 数组元素赋值: arr[idx] = expr */
+    AST_IF,             /* if 语句 */
+    AST_WHILE,          /* while 语句 */
+    AST_RETURN,         /* return 语句 */
+    AST_CONTINUE,       /* continue 语句 */
+    AST_BREAK,          /* break 语句 */
+    AST_DEFER,          /* defer 语句 */
+    AST_ERRDEFER,       /* errdefer 语句（ADR-0058） */
+    AST_EXPR_STMT,      /* 表达式语句（如函数调用） */
+    AST_BINARY,         /* 二元运算 */
+    AST_UNARY,          /* 一元运算 */
+    AST_NUMBER,         /* 数字字面量 */
+    AST_FLOAT,          /* 浮点字面量 */
+    AST_STRING,         /* 字符串字面量 */
+    AST_RUNE,           /* 单引号 rune 字符字面量（ADR-0065 S2） */
+    AST_IDENT,          /* 标识符 */
+    AST_ARRAY_ACCESS,   /* 数组访问: arr[expr] */
+    AST_FUNC_CALL,      /* 函数调用 */
+    AST_NULL,           /* null pointer literal */
+    AST_CAST,           /* explicit cast */
+    AST_SIZEOF,         /* size_of(Type) */
+    AST_ALIGNOF,        /* align_of(Type) */
+    AST_OFFSETOF,       /* offset_of(Struct, field) */
+    AST_STATIC_ASSERT,  /* static_assert(cond); */
+    AST_DEREF_ASSIGN,   /* dereference(p) = expr */
+    AST_STRUCT_DECL,    /* struct/class 声明 */
+    AST_ENUM_DECL,      /* enum 声明 */
+    AST_ENUM_VARIANT,   /* enum 变体引用: Color.RED */
+    AST_FIELD_ACCESS,   /* 字段访问: obj.field */
+    AST_FIELD_ASSIGN,   /* 字段赋值: obj.field = expr */
+    AST_METHOD_CALL,    /* 方法调用: obj.method(args) */
+    AST_ASM,            /* asm { ... } 内联汇编（原始文本透传） */
+    AST_TYPE_DECL,      /* type Name[T...] = <type-expr>（ADR-0028） */
+    AST_TRAIT_DECL,     /* trait Name[: Super] { function m(...): R; ... }（ADR-0035/0062） */
+    AST_IMPL_TRAIT,     /* impl Trait for Type;（ADR-0062） */
+    AST_MATCH,          /* match 表达式（ADR-0038 S2） */
+    AST_MATCH_ARM,      /* match 臂：value=变体名/"_"，params=绑定名，expr=臂表达式 */
+    AST_QUESTION,       /* expr? 后缀错误传播（ADR-0039 S3） */
+    AST_UNIT,           /* () 单元字面量（ADR-0066 S1） */
+    AST_TUPLE_LIT,      /* (e0, ...) 元组字面量或元组解构模式（ADR-0066 S2） */
+    AST_RANGE,          /* start..end / start..=end 范围表达式（ADR-0069） */
+    AST_COMPTIME_BLOCK, /* comptime { ... } 编译期求值块（ADR-0075） */
 } ASTNodeType;
 
 /* 变量类型（ADR-0057：基础类型保留固定 TypeId 0..21，复合与限定类型由 TypeTable 动态驻留） */
@@ -173,6 +174,7 @@ typedef struct ASTNode {
     int is_interrupt;           /* #[interrupt] on function */
     int is_panic_handler;       /* #[panic_handler] on function（ADR-0051：全程序至多一个） */
     int is_unsafe;              /* 1 = unsafe function (body is always unsafe context) */
+    int is_comptime;            /* 1 = comptime function (ADR-0075) */
     char *section_name;         /* #[section("NAME")] 自定义节名（ADR-0053，NULL = 默认节） */
     char *export_name;          /* #[export_name("SYM")] 显式导出符号名（ADR-0053，NULL = 默认） */
     int call_abi;               /* extern "<abi>" 标签（CallAbi，ADR-0053 S2，0 = 未标注） */
@@ -375,6 +377,7 @@ ASTNode *ast_new_sizeof(VarType target_type);
 ASTNode *ast_new_alignof(VarType target_type);
 ASTNode *ast_new_offsetof(VarType struct_type, const char *field_name);
 ASTNode *ast_new_static_assert(ASTNode *cond, const char *msg);
+ASTNode *ast_new_comptime_block(ASTNode *body);
 ASTNode *ast_new_deref_assign(ASTNode *target, ASTNode *value);
 ASTNode *ast_new_struct_decl(const char *name);
 ASTNode *ast_new_enum_decl(const char *name);

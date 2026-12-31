@@ -435,6 +435,7 @@ unsafe function ast_kind_name(k: i32): String {
     if (k == ast::AST_MATCH()) { return "MATCH"; }
     if (k == ast::AST_MATCH_ARM()) { return "MATCH_ARM"; }
     if (k == ast::AST_QUESTION()) { return "QUESTION"; }
+    if (k == ast::AST_COMPTIME_BLOCK()) { return "COMPTIME_BLOCK"; }
     return "NODE";
 }
 

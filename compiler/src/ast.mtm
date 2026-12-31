@@ -65,6 +65,8 @@ public unsafe function AST_TUPLE_LIT(): i32 { return 50; }
 /* ADR-0069: start..end / start..=end 范围表达式。
  * tok_idx 为 .. 或 ..= token，a 为左端点，b 为右端点。 */
 public unsafe function AST_RANGE(): i32 { return 51; }
+/* ADR-0075: comptime { ... } 编译期求值块。a 为 block 节点。 */
+public unsafe function AST_COMPTIME_BLOCK(): i32 { return 52; }
 
 /* ADR-0033：类型标志位。与 C11 前端高位编码一致，复用 AstNode.flags 高位。
  * 位 256  const   绑定不可重赋值（T* const）
@@ -138,6 +140,8 @@ public struct AstNode {
     /* ADR-0055 S1：AST_EXTERN_DECL 来源区分。1 = `extern` 声明（调用需 unsafe），
      * 0 = 函数原型前向声明或生成签名（不要求 unsafe，与 C11 is_extern_decl 对齐）。 */
     is_extern_decl: i32;
+    /* ADR-0075 / CM-13 S2: 1 = comptime function（独立字段，不占 flags 掩码）。 */
+    is_comptime: i32;
 }
 
 public struct AstPool {
@@ -217,6 +221,7 @@ public unsafe function ast_new(pool: pointer(AstPool), kind: i32, line: i32, col
     np.exp_len = 0;
     np.call_abi = 0;
     np.is_extern_decl = 0;
+    np.is_comptime = 0;
     return idx;
 }
 

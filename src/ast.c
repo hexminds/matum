@@ -1101,6 +1101,12 @@ ASTNode *ast_new_static_assert(ASTNode *cond, const char *msg) {
     return node;
 }
 
+ASTNode *ast_new_comptime_block(ASTNode *body) {
+    ASTNode *node = ast_alloc(AST_COMPTIME_BLOCK);
+    node->expr = body;
+    return node;
+}
+
 ASTNode *ast_new_deref_assign(ASTNode *target, ASTNode *value) {
     ASTNode *node = ast_alloc(AST_DEREF_ASSIGN);
     node->deref_target = target;

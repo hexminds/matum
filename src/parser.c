@@ -421,7 +421,7 @@ static int parse_cfg_attr_body(Parser *p, int cfg_line) {
 
 static int cfg_is_mod_tok(TokenType t) {
     return t == TOK_EXPORT || t == TOK_PUBLIC || t == TOK_PACKAGE || t == TOK_PRIVATE ||
-           t == TOK_UNSAFE || t == TOK_CONST || t == TOK_EXTERN;
+           t == TOK_UNSAFE || t == TOK_CONST || t == TOK_EXTERN || t == TOK_COMPTIME;
 }
 
 static int cfg_first_item_tok_idx(Parser *p, int idx) {
@@ -1552,6 +1552,13 @@ static ASTNode *parse_primary(Parser *p) {
         ASTNode *expr = parse_expr(p);
         expect(p, TOK_RPAREN, ")");
         return at_line(ast_new_unary(op == TOK_BORROW ? "borrow" : "borrow_mut", expr), tok->line);
+    }
+
+    if (tok->type == TOK_COMPTIME) {
+        int line = tok->line;
+        advance(p);
+        ASTNode *body = parse_block(p);
+        return at_line(ast_new_comptime_block(body), line);
     }
 
     if (tok->type == TOK_SIZEOF || tok->type == TOK_ALIGNOF) {
@@ -2935,9 +2942,18 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
         }
     }
     int is_unsafe = 0;
+    int is_comptime = 0;
+    if (current(p)->type == TOK_COMPTIME) {
+        is_comptime = 1;
+        advance(p);
+    }
     if (current(p)->type == TOK_UNSAFE) {
         is_unsafe = 1;
         advance(p);
+    }
+    if (is_comptime && is_unsafe) {
+        diag_error(p->path, current(p)->line, 0, "unsafe is not allowed in comptime context");
+        p->had_error = 1;
     }
 
     expect(p, TOK_FUNCTION, "function");
@@ -3079,6 +3095,7 @@ static ASTNode *parse_func_def(Parser *p, int is_exported) {
     decl->line = name->line;
     decl->is_exported = is_exported;
     decl->is_unsafe = is_unsafe;
+    decl->is_comptime = is_comptime;
     decl->call_abi = call_abi;
     decl->func_type_params = func_type_params;
     decl->func_type_param_count = func_type_param_count;
@@ -3625,8 +3642,9 @@ ASTNode *parser_parse_program(Parser *p) {
             TokenType nt = current(p)->type;
             int is_extern_let_tok = (nt == TOK_EXTERN && peek_token(p)->type == TOK_LET);
             int is_tagged_extern_tok = (nt == TOK_EXTERN && token_starts_tagged_extern_at(p, 0));
-            if (nt != TOK_FUNCTION && nt != TOK_UNSAFE && nt != TOK_LET && nt != TOK_LINEAR &&
-                !is_extern_let_tok && !is_tagged_extern_tok && !is_struct_or_enum_keyword(p)) {
+            if (nt != TOK_FUNCTION && nt != TOK_UNSAFE && nt != TOK_COMPTIME && nt != TOK_LET &&
+                nt != TOK_LINEAR && !is_extern_let_tok && !is_tagged_extern_tok &&
+                !is_struct_or_enum_keyword(p)) {
                 diag_error(p->path, current(p)->line, 0,
                            "%s must precede a function, type, or global variable", kw);
                 p->had_error = 1;
@@ -3640,7 +3658,8 @@ ASTNode *parser_parse_program(Parser *p) {
                     ast_add_stmt(program, decl);
                 continue;
             }
-            if (nt == TOK_FUNCTION || nt == TOK_UNSAFE || is_tagged_extern_tok) {
+            if (nt == TOK_FUNCTION || nt == TOK_UNSAFE || nt == TOK_COMPTIME ||
+                is_tagged_extern_tok) {
                 ASTNode *func = parse_func_def(p, vis != VIS_PRIVATE);
                 if (func) {
                     func->visibility = vis;
@@ -3978,7 +3997,7 @@ ASTNode *parser_parse_program(Parser *p) {
             has_pending_linker_symbol = 0;
             if (decl)
                 ast_add_stmt(program, decl);
-        } else if (t == TOK_FUNCTION || t == TOK_EXTERN || t == TOK_UNSAFE) {
+        } else if (t == TOK_FUNCTION || t == TOK_EXTERN || t == TOK_UNSAFE || t == TOK_COMPTIME) {
             module_declaration_allowed = 0;
             ASTNode *func = parse_func_def(p, 0);
             if (func) {

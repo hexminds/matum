@@ -1443,6 +1443,443 @@ unsafe function emit_enum_dot_error(cg: pointer(codegen_ctx::CodegenCtx), np: po
     asm_buf::asm_buf_free(address(mb));
 }
 
+/* ADR-0075 / CM-13 S2: Scalar comptime AST interpreter (isomorphic to C11 src/ir/irgen.c). */
+unsafe function CT_MAX_STEPS(): i32 { return 65536; }
+unsafe function CT_MAX_DEPTH(): i32 { return 64; }
+unsafe function CT_MAX_LOCALS(): i32 { return 512; }
+
+unsafe function CT_FLOW_NONE(): i32 { return 0; }
+unsafe function CT_FLOW_RETURN(): i32 { return 1; }
+unsafe function CT_FLOW_BREAK(): i32 { return 2; }
+unsafe function CT_FLOW_CONTINUE(): i32 { return 3; }
+unsafe function CT_FLOW_ERR(): i32 { return 4; }
+
+struct CtEnv {
+    offs: pointer(i32);
+    lens: pointer(i32);
+    vals: pointer(i64);
+    count: i32;
+    base: i32;
+    steps: i32;
+    depth: i32;
+    failed: i32;
+}
+
+unsafe function ct_find_fn(cg: pointer(codegen_ctx::CodegenCtx), name_off: i32, name_len: i32): i32 {
+    if (cg.prog_idx < 0 || name_len <= 0) { return -1; }
+    let prog: pointer(ast::AstNode) = ast::ast_get(cg.pool, cg.prog_idx);
+    if (prog == null) { return -1; }
+    let fallback_ext: i32 = -1;
+    let cur: i32 = prog.child_head;
+    while (cur >= 0) {
+        let sp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+        if (sp == null) { break; }
+        if ((sp.kind == ast::AST_FUNC_DEF() || sp.kind == ast::AST_EXTERN_DECL()) && sp.tok_idx >= 0) {
+            let fo: i32 = tok_off(cg, sp.tok_idx);
+            let fl: i32 = tok_len(cg, sp.tok_idx);
+            if (span_eq(cg.src, fo, fl, name_off, name_len) != 0) {
+                if (sp.kind == ast::AST_FUNC_DEF()) { return cur; }
+                fallback_ext = cur;
+            }
+        }
+        cur = sp.next;
+    }
+    return fallback_ext;
+}
+
+unsafe function ct_step(env: pointer(CtEnv), np: pointer(ast::AstNode)): i32 {
+    env.steps = env.steps + 1;
+    if (env.steps > CT_MAX_STEPS()) {
+        diag::diag_error(np.line, np.col, "comptime evaluation step limit exceeded");
+        env.failed = 1;
+        return 0;
+    }
+    return 1;
+}
+
+unsafe function ct_env_get(cg: pointer(codegen_ctx::CodegenCtx), env: pointer(CtEnv),
+                           name_off: i32, name_len: i32, out_val: pointer(i64)): i32 {
+    let i: i32 = env.count - 1;
+    while (i >= env.base) {
+        if (span_eq(cg.src, dereference(env.offs + i), dereference(env.lens + i), name_off, name_len) != 0) {
+            dereference(out_val) = dereference(env.vals + i);
+            return 1;
+        }
+        i = i - 1;
+    }
+    return 0;
+}
+
+unsafe function ct_env_set(cg: pointer(codegen_ctx::CodegenCtx), env: pointer(CtEnv),
+                           name_off: i32, name_len: i32, val: i64): i32 {
+    let i: i32 = env.count - 1;
+    while (i >= env.base) {
+        if (span_eq(cg.src, dereference(env.offs + i), dereference(env.lens + i), name_off, name_len) != 0) {
+            dereference(env.vals + i) = val;
+            return 1;
+        }
+        i = i - 1;
+    }
+    return 0;
+}
+
+unsafe function ct_env_def(env: pointer(CtEnv), np: pointer(ast::AstNode),
+                           name_off: i32, name_len: i32, val: i64): i32 {
+    if (env.count >= CT_MAX_LOCALS()) {
+        diag::diag_error(np.line, np.col, "comptime local variable limit exceeded");
+        env.failed = 1;
+        return 0;
+    }
+    dereference(env.offs + env.count) = name_off;
+    dereference(env.lens + env.count) = name_len;
+    dereference(env.vals + env.count) = val;
+    env.count = env.count + 1;
+    return 1;
+}
+
+unsafe function ct_eval_expr(cg: pointer(codegen_ctx::CodegenCtx), env: pointer(CtEnv),
+                             idx: i32, out_val: pointer(i64)): i32 {
+    if (idx < 0 || env.failed != 0) { return 0; }
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (np == null) { return 0; }
+    if (ct_step(env, np) == 0) { return 0; }
+
+    if (np.kind == ast::AST_NUMBER()) {
+        if (np.text_len > 0) { dereference(out_val) = parse_int_span(cg.src, np.text_off, np.text_len); }
+        else { dereference(out_val) = 0; }
+        return 1;
+    }
+    if (np.kind == ast::AST_IDENT()) {
+        if (ct_env_get(cg, env, np.text_off, np.text_len, out_val) != 0) { return 1; }
+        diag::diag_error(np.line, np.col, "unknown or non-constant identifier in comptime expression");
+        env.failed = 1;
+        return 0;
+    }
+    if (np.kind == ast::AST_SIZEOF()) {
+        dereference(out_val) = cast(i64, node_type_size(cg, np));
+        return 1;
+    }
+    if (np.kind == ast::AST_ALIGNOF()) {
+        dereference(out_val) = cast(i64, node_type_align(cg, np));
+        return 1;
+    }
+    if (np.kind == ast::AST_OFFSETOF()) {
+        let si: i32 = find_struct(cg, tok_off(cg, np.type_tok), tok_len(cg, np.type_tok));
+        let fi: i32 = find_struct_field(cg, si, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
+        if (fi >= 0) {
+            dereference(out_val) = cast(i64, dereference(cg.sr.fld_byte_offs + fi));
+            return 1;
+        }
+        diag::diag_error(np.line, np.col, "unknown struct or field in offset_of");
+        env.failed = 1;
+        return 0;
+    }
+    if (np.kind == ast::AST_COMPTIME_BLOCK()) {
+        let saved_cnt: i32 = env.count;
+        let saved_base: i32 = env.base;
+        env.base = saved_cnt;
+        let rv: i64 = 0;
+        let flow: i32 = ct_eval_block(cg, env, np.a, address(rv));
+        env.count = saved_cnt;
+        env.base = saved_base;
+        if (flow == CT_FLOW_ERR() || env.failed != 0) { return 0; }
+        dereference(out_val) = rv;
+        return 1;
+    }
+    if (np.kind == ast::AST_CALL()) {
+        let callee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (callee == null || callee.kind != ast::AST_IDENT()) {
+            diag::diag_error(np.line, np.col, "cannot call non-comptime function in comptime context");
+            env.failed = 1;
+            return 0;
+        }
+        let fn_idx: i32 = ct_find_fn(cg, callee.text_off, callee.text_len);
+        if (fn_idx < 0) {
+            diag::diag_error(np.line, np.col, "cannot call non-comptime function in comptime context");
+            env.failed = 1;
+            return 0;
+        }
+        let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, fn_idx);
+        if (fp.kind != ast::AST_FUNC_DEF() || fp.is_comptime == 0) {
+            diag::diag_error(np.line, np.col, "cannot call non-comptime function in comptime context");
+            env.failed = 1;
+            return 0;
+        }
+        if ((fp.flags & 2) != 0) {
+            diag::diag_error(np.line, np.col, "unsafe is not allowed in comptime context");
+            env.failed = 1;
+            return 0;
+        }
+        if (np.child_count != fp.child_count) {
+            diag::diag_error(np.line, np.col, "argument count mismatch in comptime function call");
+            env.failed = 1;
+            return 0;
+        }
+        if (env.depth >= CT_MAX_DEPTH()) {
+            diag::diag_error(np.line, np.col, "comptime recursion limit exceeded");
+            env.failed = 1;
+            return 0;
+        }
+        let saved_cnt: i32 = env.count;
+        let saved_base: i32 = env.base;
+        let new_base: i32 = saved_cnt;
+        let acur: i32 = np.child_head;
+        let pcur: i32 = fp.child_head;
+        while (acur >= 0 && pcur >= 0) {
+            let ap: pointer(ast::AstNode) = ast::ast_get(cg.pool, acur);
+            let pp: pointer(ast::AstNode) = ast::ast_get(cg.pool, pcur);
+            let av: i64 = 0;
+            env.base = saved_base;
+            if (ct_eval_expr(cg, env, acur, address(av)) == 0) {
+                env.count = saved_cnt;
+                env.base = saved_base;
+                return 0;
+            }
+            if (ct_env_def(env, np, tok_off(cg, pp.tok_idx), tok_len(cg, pp.tok_idx), av) == 0) {
+                env.count = saved_cnt;
+                env.base = saved_base;
+                return 0;
+            }
+            acur = ap.next;
+            pcur = pp.next;
+        }
+        env.base = new_base;
+        env.depth = env.depth + 1;
+        let rv: i64 = 0;
+        let flow: i32 = ct_eval_block(cg, env, fp.a, address(rv));
+        env.depth = env.depth - 1;
+        env.count = saved_cnt;
+        env.base = saved_base;
+        if (flow == CT_FLOW_ERR() || env.failed != 0) { return 0; }
+        dereference(out_val) = rv;
+        return 1;
+    }
+    if (np.kind == ast::AST_UNARY()) {
+        let opk: i32 = dereference(cg.tl.kinds + np.tok_idx);
+        let v: i64 = 0;
+        if (ct_eval_expr(cg, env, np.a, address(v)) == 0) { return 0; }
+        if (opk == tokens::TK_MINUS()) { dereference(out_val) = 0 - v; return 1; }
+        if (opk == tokens::TK_PLUS()) { dereference(out_val) = v; return 1; }
+        if (opk == tokens::TK_TILDE()) { dereference(out_val) = ~v; return 1; }
+        if (opk == tokens::TK_BANG()) {
+            if (v == 0) { dereference(out_val) = 1; } else { dereference(out_val) = 0; }
+            return 1;
+        }
+        diag::diag_error(np.line, np.col, "unsupported unary operator in comptime context");
+        env.failed = 1;
+        return 0;
+    }
+    if (np.kind == ast::AST_BINARY()) {
+        let opk: i32 = dereference(cg.tl.kinds + np.tok_idx);
+        let l: i64 = 0;
+        let r: i64 = 0;
+        if (opk == tokens::TK_AND()) {
+            if (ct_eval_expr(cg, env, np.a, address(l)) == 0) { return 0; }
+            if (l == 0) { dereference(out_val) = 0; return 1; }
+            if (ct_eval_expr(cg, env, np.b, address(r)) == 0) { return 0; }
+            if (r != 0) { dereference(out_val) = 1; } else { dereference(out_val) = 0; }
+            return 1;
+        }
+        if (opk == tokens::TK_OR()) {
+            if (ct_eval_expr(cg, env, np.a, address(l)) == 0) { return 0; }
+            if (l != 0) { dereference(out_val) = 1; return 1; }
+            if (ct_eval_expr(cg, env, np.b, address(r)) == 0) { return 0; }
+            if (r != 0) { dereference(out_val) = 1; } else { dereference(out_val) = 0; }
+            return 1;
+        }
+        if (ct_eval_expr(cg, env, np.a, address(l)) == 0) { return 0; }
+        if (ct_eval_expr(cg, env, np.b, address(r)) == 0) { return 0; }
+        if (opk == tokens::TK_PLUS()) { dereference(out_val) = l + r; return 1; }
+        if (opk == tokens::TK_MINUS()) { dereference(out_val) = l - r; return 1; }
+        if (opk == tokens::TK_STAR()) { dereference(out_val) = l * r; return 1; }
+        if (opk == tokens::TK_SLASH()) {
+            if (r == 0) {
+                diag::diag_error(np.line, np.col, "division by zero in compile-time constant expression");
+                env.failed = 1;
+                return 0;
+            }
+            dereference(out_val) = l / r;
+            return 1;
+        }
+        if (opk == tokens::TK_PERCENT()) {
+            if (r == 0) {
+                diag::diag_error(np.line, np.col, "remainder by zero in compile-time constant expression");
+                env.failed = 1;
+                return 0;
+            }
+            dereference(out_val) = l % r;
+            return 1;
+        }
+        if (opk == tokens::TK_EQ()) { if (l == r) { dereference(out_val) = 1; } else { dereference(out_val) = 0; } return 1; }
+        if (opk == tokens::TK_NE()) { if (l != r) { dereference(out_val) = 1; } else { dereference(out_val) = 0; } return 1; }
+        if (opk == tokens::TK_LT()) { if (l < r) { dereference(out_val) = 1; } else { dereference(out_val) = 0; } return 1; }
+        if (opk == tokens::TK_LE()) { if (l <= r) { dereference(out_val) = 1; } else { dereference(out_val) = 0; } return 1; }
+        if (opk == tokens::TK_GT()) { if (l > r) { dereference(out_val) = 1; } else { dereference(out_val) = 0; } return 1; }
+        if (opk == tokens::TK_GE()) { if (l >= r) { dereference(out_val) = 1; } else { dereference(out_val) = 0; } return 1; }
+        if (opk == tokens::TK_AMP()) { dereference(out_val) = l & r; return 1; }
+        if (opk == tokens::TK_PIPE()) { dereference(out_val) = l | r; return 1; }
+        if (opk == tokens::TK_CARET()) { dereference(out_val) = l ^ r; return 1; }
+        if (opk == tokens::TK_SHL()) {
+            if (r < 0 || r >= 64) {
+                diag::diag_error(np.line, np.col, "shift count out of range in compile-time constant expression");
+                env.failed = 1;
+                return 0;
+            }
+            dereference(out_val) = l << r;
+            return 1;
+        }
+        if (opk == tokens::TK_SHR()) {
+            if (r < 0 || r >= 64) {
+                diag::diag_error(np.line, np.col, "shift count out of range in compile-time constant expression");
+                env.failed = 1;
+                return 0;
+            }
+            dereference(out_val) = l >> r;
+            return 1;
+        }
+        diag::diag_error(np.line, np.col, "unsupported binary operator in comptime context");
+        env.failed = 1;
+        return 0;
+    }
+    diag::diag_error(np.line, np.col, "unsupported expression in comptime context");
+    env.failed = 1;
+    return 0;
+}
+
+unsafe function ct_eval_stmt(cg: pointer(codegen_ctx::CodegenCtx), env: pointer(CtEnv),
+                             idx: i32, ret_val: pointer(i64)): i32 {
+    if (idx < 0 || env.failed != 0) { return CT_FLOW_ERR(); }
+    let sp: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (sp == null) { return CT_FLOW_ERR(); }
+    if (ct_step(env, sp) == 0) { return CT_FLOW_ERR(); }
+
+    if (sp.kind == ast::AST_BLOCK()) {
+        if ((sp.flags & 2) != 0) {
+            diag::diag_error(sp.line, sp.col, "unsafe is not allowed in comptime context");
+            env.failed = 1;
+            return CT_FLOW_ERR();
+        }
+        return ct_eval_block(cg, env, idx, ret_val);
+    }
+    if (sp.kind == ast::AST_VAR_DECL()) {
+        let v: i64 = 0;
+        if (sp.a >= 0) {
+            if (ct_eval_expr(cg, env, sp.a, address(v)) == 0) { return CT_FLOW_ERR(); }
+        }
+        if (ct_env_def(env, sp, tok_off(cg, sp.tok_idx), tok_len(cg, sp.tok_idx), v) == 0) {
+            return CT_FLOW_ERR();
+        }
+        return CT_FLOW_NONE();
+    }
+    if (sp.kind == ast::AST_ASSIGN()) {
+        let lp: pointer(ast::AstNode) = ast::ast_get(cg.pool, sp.a);
+        if (lp == null || lp.kind != ast::AST_IDENT()) {
+            diag::diag_error(sp.line, sp.col, "unsupported assignment target in comptime context");
+            env.failed = 1;
+            return CT_FLOW_ERR();
+        }
+        let v: i64 = 0;
+        if (ct_eval_expr(cg, env, sp.b, address(v)) == 0) { return CT_FLOW_ERR(); }
+        if (ct_env_set(cg, env, lp.text_off, lp.text_len, v) == 0) {
+            diag::diag_error(sp.line, sp.col, "unknown variable in comptime assignment");
+            env.failed = 1;
+            return CT_FLOW_ERR();
+        }
+        return CT_FLOW_NONE();
+    }
+    if (sp.kind == ast::AST_IF()) {
+        let cond: i64 = 0;
+        if (ct_eval_expr(cg, env, sp.a, address(cond)) == 0) { return CT_FLOW_ERR(); }
+        if (cond != 0) { return ct_eval_stmt(cg, env, sp.b, ret_val); }
+        if (sp.c >= 0) { return ct_eval_stmt(cg, env, sp.c, ret_val); }
+        return CT_FLOW_NONE();
+    }
+    if (sp.kind == ast::AST_WHILE()) {
+        while (1) {
+            let cond: i64 = 0;
+            if (ct_eval_expr(cg, env, sp.a, address(cond)) == 0) { return CT_FLOW_ERR(); }
+            if (cond == 0) { break; }
+            let flow: i32 = ct_eval_stmt(cg, env, sp.b, ret_val);
+            if (flow == CT_FLOW_RETURN() || flow == CT_FLOW_ERR()) { return flow; }
+            if (flow == CT_FLOW_BREAK()) { break; }
+        }
+        return CT_FLOW_NONE();
+    }
+    if (sp.kind == ast::AST_RETURN()) {
+        let v: i64 = 0;
+        if (sp.a >= 0) {
+            if (ct_eval_expr(cg, env, sp.a, address(v)) == 0) { return CT_FLOW_ERR(); }
+        }
+        dereference(ret_val) = v;
+        return CT_FLOW_RETURN();
+    }
+    if (sp.kind == ast::AST_BREAK()) { return CT_FLOW_BREAK(); }
+    if (sp.kind == ast::AST_CONTINUE()) { return CT_FLOW_CONTINUE(); }
+    if (sp.kind == ast::AST_EXPR_STMT()) {
+        let tmp: i64 = 0;
+        if (sp.a >= 0) {
+            if (ct_eval_expr(cg, env, sp.a, address(tmp)) == 0) { return CT_FLOW_ERR(); }
+        }
+        return CT_FLOW_NONE();
+    }
+    if (sp.kind == ast::AST_ASM()) {
+        diag::diag_error(sp.line, sp.col, "inline asm is not allowed in comptime context");
+        env.failed = 1;
+        return CT_FLOW_ERR();
+    }
+    diag::diag_error(sp.line, sp.col, "unsupported statement in comptime context");
+    env.failed = 1;
+    return CT_FLOW_ERR();
+}
+
+unsafe function ct_eval_block(cg: pointer(codegen_ctx::CodegenCtx), env: pointer(CtEnv),
+                              blk_idx: i32, ret_val: pointer(i64)): i32 {
+    if (blk_idx < 0) { return CT_FLOW_NONE(); }
+    let bp: pointer(ast::AstNode) = ast::ast_get(cg.pool, blk_idx);
+    if (bp == null) { return CT_FLOW_NONE(); }
+    if ((bp.flags & 2) != 0) {
+        diag::diag_error(bp.line, bp.col, "unsafe is not allowed in comptime context");
+        env.failed = 1;
+        return CT_FLOW_ERR();
+    }
+    let saved_cnt: i32 = env.count;
+    let cur: i32 = bp.child_head;
+    while (cur >= 0) {
+        let cp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
+        let flow: i32 = ct_eval_stmt(cg, env, cur, ret_val);
+        if (flow != CT_FLOW_NONE()) {
+            env.count = saved_cnt;
+            return flow;
+        }
+        cur = cp.next;
+    }
+    env.count = saved_cnt;
+    return CT_FLOW_NONE();
+}
+
+unsafe function ct_eval_root(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, out_ok: pointer(i32)): i64 {
+    let env: CtEnv;
+    env.offs = cast(pointer(i32), malloc(cast(usize, CT_MAX_LOCALS()) * 4));
+    env.lens = cast(pointer(i32), malloc(cast(usize, CT_MAX_LOCALS()) * 4));
+    env.vals = cast(pointer(i64), malloc(cast(usize, CT_MAX_LOCALS()) * 8));
+    env.count = 0;
+    env.base = 0;
+    env.steps = 0;
+    env.depth = 0;
+    env.failed = 0;
+    let val: i64 = 0;
+    let ok: i32 = ct_eval_expr(cg, address(env), idx, address(val));
+    free(cast(pointer(byte), env.offs));
+    free(cast(pointer(byte), env.lens));
+    free(cast(pointer(byte), env.vals));
+    if (ok != 0 && env.failed == 0) {
+        dereference(out_ok) = 1;
+        return val;
+    }
+    dereference(out_ok) = 0;
+    return 0;
+}
+
 unsafe function eval_const_int(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, out_ok: pointer(i32)): i64 {
     if (idx < 0) { dereference(out_ok) = 0; return 0; }
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
@@ -1450,6 +1887,9 @@ unsafe function eval_const_int(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, o
         dereference(out_ok) = 1;
         if (np.text_len > 0) { return parse_int_span(cg.src, np.text_off, np.text_len); }
         return 0;
+    }
+    if (np.kind == ast::AST_COMPTIME_BLOCK() || np.kind == ast::AST_CALL()) {
+        return ct_eval_root(cg, idx, out_ok);
     }
     if (np.kind == ast::AST_SIZEOF()) {
         dereference(out_ok) = 1;
@@ -4105,6 +4545,7 @@ unsafe function expr_type_tag(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, ou
         return TY_I32();
     }
     if (np.kind == ast::AST_SIZEOF() || np.kind == ast::AST_ALIGNOF() || np.kind == ast::AST_OFFSETOF()) { return TY_U64(); }
+    if (np.kind == ast::AST_COMPTIME_BLOCK()) { return TY_I64(); }
     if (np.kind == ast::AST_IDENT()) {
         let pb: i32 = g_pb_count - 1;
         while (pb >= 0) {
@@ -6921,6 +7362,15 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
         let al: i32 = node_type_align(cg, np);
         ab_str(ab, "    mov rax, ");
         ab_int(ab, cast(i64, al));
+        ab_ch(ab, 10);
+        return;
+    }
+
+    if (np.kind == ast::AST_COMPTIME_BLOCK()) {
+        let ok: i32 = 0;
+        let cv: i64 = ct_eval_root(cg, idx, address(ok));
+        ab_str(ab, "    mov rax, ");
+        ab_int(ab, cv);
         ab_ch(ab, 10);
         return;
     }
