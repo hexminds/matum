@@ -1,7 +1,7 @@
 ---
 title: Matum 编译器成熟度补强开发计划（P0～P3）
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -26,7 +26,7 @@ source_of_truth: false
 | P0 | **CM-04** | 同步过期受控文档（`01-charter.md` §3.2、`next-phase-plan.md`） | — | Pending | 涉及宪章表述须先走 L3 ADR |
 | P1 | **CM-05** | P1-a 第 1 批：清零 `irgen.c` 指针/函数 `lea` 相关 `incomplete = 1`（`L2365`/`L3422`/`L3446`） | CM-01 | **Done**（2026-12-31） | [TC-0290](../../.ai/task-cards/TC-0290-cm05-ssa-ptr-sub-diff-fnptr.md) |
 | P1 | **CM-06** | P1-a 第 2 批：清零 `irgen.c` 一元/二元/下标/字段/结构体赋值剩余 `incomplete = 1` | CM-05 | **Done**（2026-12-31，注：`TYPE_STR .len` 暂留兜底） | [TC-0291](../../.ai/task-cards/TC-0291-cm06-ssa-tuple-range.md) |
-| P1 | **CM-07** | P1-a 第 3 批：清零 `irgen.c` 枚举/`match`/`?`/方法调用/边界检查/`sret`/`return` 剩余 `incomplete = 1` | CM-06 | **Next** | 待开卡 |
+| P1 | **CM-07** | P1-a 第 3 批：清零 `irgen.c` 枚举/`match`/`?`/方法调用/边界检查/`sret`/`return` 剩余 `incomplete = 1` | CM-06 | **In Progress**（已完成 19 处全量审计与 `get_unchecked`/`set_unchecked` 双发射；余 11 处枚举/`match`/`?`/`panic`/`sret` 专项与 1 处 `AST_ASM` 边界） | [TC-0292](../../.ai/task-cards/TC-0292-cm07-ssa-arr-unchecked.md) |
 | P1 | **CM-08** | P1-b：将 `ssa_regalloc`（`src/ir/ssa.c`）接入 `src/backend/x64_ir.c`（受控开关） | CM-05 | Pending | 遵循 [ADR-0029](../adr/0029-block-argument-ssa-ir.md) |
 | P1 | **CM-09** | P1-c：稳定并切换默认优化档位（`-O0`/`-O1`），承载常量折叠/DCE/内联/`noalias`/边界消除 | CM-07, CM-08 | Pending | 遵循 [ADR-0029](../adr/0029-block-argument-ssa-ir.md)、[ADR-0064](../adr/0064-ssa-noalias-and-bounds-check-elim.md) |
 | P2 | **CM-10** | P2-a：最小 DWARF `.debug_line` 协同 `tatum`（先起草 ADR） | ADR 批准 | Pending | 待起草 ADR |

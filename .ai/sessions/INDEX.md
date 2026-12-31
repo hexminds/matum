@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 229 份：当前 229 份，归档 0 份。
+> 收录 230 份：当前 230 份，归档 0 份。
 
-### 2026-12（209 份）
+### 2026-12（210 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-31 | `SESSION-20261231-08` | CM-07 / TC-0292 审计 19 处 `incomplete = 1` 并补齐 `get_unchecked`/`set_unchecked` SSA 双发射 | [SESSION-20261231-08.md](SESSION-20261231-08.md) |
 | 2026-12-31 | `SESSION-20261231-07` | CM-06 / TC-0291 审计 17 处 `incomplete = 1` 并补齐 `AST_TUPLE` / `AST_RANGE` SSA 双发射 | [SESSION-20261231-07.md](SESSION-20261231-07.md) |
 | 2026-12-31 | `SESSION-20261231-06` | CM-05 / TC-0290 SSA 双发射补齐 `IRV_FUNC` `lea`、`IR_PTR_SUB` 与 `IR_PTR_DIFF` | [SESSION-20261231-06.md](SESSION-20261231-06.md) |
 | 2026-12-31 | `SESSION-20261231-05` | ADR-0070 全源码可信自举定案与 TinyCC S1 双宿主固定点验证 | [SESSION-20261231-05.md](SESSION-20261231-05.md) |

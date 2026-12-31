@@ -4648,6 +4648,7 @@ static IrOperand lower_method_call_expr(GenCtx *cx, ASTNode *node) {
                 return ir_none();
             }
             IrOperand idx = lower_expr(cx, node->args[0]);
+            SsaValue ssa_idx = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrOperand place = array_place_operand(cx, arr_name, node);
             IrOperand dst = ir_new_temp(cx->fn, arr_elem);
             IrInstr *in = ir_emit(cx->fn, IR_LOAD_ARR);
@@ -4655,8 +4656,16 @@ static IrOperand lower_method_call_expr(GenCtx *cx, ASTNode *node) {
             in->a = idx;
             in->c = place;
             in->type = arr_elem;
-            if (cx->ssa_on && cx->ssa_func)
+            if (cx->ssa_on && ssa_scalar_ok(arr_elem) && ssa_value_valid(ssa_idx)) {
+                SsaValue base_v = ssa_place_value(&place);
+                SsaValue res = ssa_value_new(g_ssa_prog, arr_elem, ssa_temp_name(g_ssa_prog));
+                ssa_block_add_instr(cx->ssa_cur, IR_LOAD_ARR, "load_arr", arr_elem, res, 1, base_v,
+                                    ssa_idx, 1, 0, 0);
+                cx->ssa_last = res;
+            } else if (cx->ssa_on && cx->ssa_func) {
                 cx->ssa_func->incomplete = 1;
+                cx->ssa_last = ssa_invalid();
+            }
             return dst;
         }
         if (strcmp(mname, "set_unchecked") == 0) {
@@ -4669,15 +4678,27 @@ static IrOperand lower_method_call_expr(GenCtx *cx, ASTNode *node) {
                 return ir_none();
             }
             IrOperand idx = lower_expr(cx, node->args[0]);
+            SsaValue ssa_idx = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrOperand val = lower_expr(cx, node->args[1]);
             val = convert_to(cx, val, expr_type_cx(cx, node->args[1]), arr_elem);
+            SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrInstr *in = ir_emit(cx->fn, IR_STORE_ARR);
             in->a = idx;
             in->b = val;
             in->c = array_place_operand(cx, arr_name, node);
             in->type = arr_elem;
-            if (cx->ssa_on && cx->ssa_func)
+            if (cx->ssa_on && ssa_scalar_ok(arr_elem) && ssa_value_valid(ssa_idx) &&
+                ssa_value_valid(ssa_val)) {
+                SsaValue base_v = ssa_place_value(&in->c);
+                SsaValue args[3];
+                args[0] = base_v;
+                args[1] = ssa_idx;
+                args[2] = ssa_val;
+                ssa_block_add_instr_args(cx->ssa_cur, IR_STORE_ARR, "store_arr", arr_elem,
+                                         ssa_invalid(), 0, args, 3);
+            } else if (cx->ssa_on && cx->ssa_func) {
                 cx->ssa_func->incomplete = 1;
+            }
             return ir_none();
         }
     }

@@ -1,0 +1,10 @@
+// test_ssa_arr_unchecked.mtm — CM-07 / TC-0292:
+// Verify SSA dual-emit for fixed-array get_unchecked / set_unchecked.
+function main(): i32 {
+    let a: i32[2];
+    unsafe {
+        a.set_unchecked(0, 10);
+        a.set_unchecked(1, 32);
+        return a.get_unchecked(0) + a.get_unchecked(1);
+    }
+}
