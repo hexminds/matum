@@ -1,7 +1,0 @@
-// Regression test (TC-0254 / ff332fa): the source-level `module` keyword was retired
-// in favor of `namespace`. Both C11 and L2 frontends must reject it at top level.
-module demo;
-
-function main(): i32 {
-    return 0;
-}

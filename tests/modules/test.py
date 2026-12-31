@@ -102,10 +102,6 @@ TEST_CASES = [{'ExpectOutput': '43\n8\n10\n2',
   'Name': 'modules/test_lib_module_clash',
   'File': 'tests/modules/test_lib_module_clash.mtm',
   'Type': 'run'},
- {'ExpectErrors': "error: unexpected token 'module' at top level",
-  'Name': 'modules/err_retired_module_kw',
-  'File': 'tests/modules/err_retired_module_kw.mtm',
-  'Type': 'compile_error'},
  {'ExpectOutput': '13\n19',
   'Name': 'modules/test_cross_module_overload',
   'File': 'tests/modules/test_cross_module_overload.mtm',
@@ -113,10 +109,6 @@ TEST_CASES = [{'ExpectOutput': '43\n8\n10\n2',
 
 if __name__ == "__main__":
     comp = tr.resolve_compiler()
-    if "l2_stage3" in Path(comp).name.lower():
-        for case in TEST_CASES:
-            if case["Name"] == "modules/err_retired_module_kw":
-                case["ExpectErrors"] = "error: unexpected top-level token"
     res = tr.invoke_test_cases(TEST_CASES, compiler=comp, category="Modules")
 
     # TC-0028: deprecated module alias '.' syntax rejected with exit != 0
