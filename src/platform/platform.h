@@ -17,6 +17,7 @@ int platform_assemble_freestanding(const char *asm_file, const char *out_file);
 int platform_link_static_kex(const char *obj_file, const char *out_file);
 int platform_link_uefi(const char *obj_file, const char *entry_symbol, const char *out_file);
 int platform_assemble_win64_tatum(const char *asm_file, const char *out_file);
+void platform_set_debug_info(int enabled);
 
 /* ADR-0052：驱动自己生成的汇编是**中间文件**，由平台层统一管理——写进本次构建的
  * 临时工作目录，并在任何退出路径（含失败）清理，不写源目录。调用方显式要的汇编

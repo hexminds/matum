@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.68
+version: 0.69
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -117,6 +117,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0068 | 原生非标签 `union` 类型（NP-14） | Accepted（2026-12-31 用户批准，L3；Q1=A, Q2=B, Q3=B；实施见 `TC-0286`） | 类型系统 / 词法 / 布局 / 泛型 / `unsafe` / 双前端 |
 | ADR-0069 | 范围类型 `Range(T)` 与范围字面量（NP-14） | Accepted（2026-12-31 用户批准，L3；Q1=A, Q2=A, Q3=B；实施见 `TC-0287`） | 类型系统 / 词法 / `core` / 双前端 |
 | ADR-0070 | 全源码可信自举策略（先路线 A `stage0-posix`/TinyCC，远期演进至路线 B） | Accepted（2026-12-31 用户批准方向，L2；不改 I-04 与默认工具链，切片待开卡） | 自举 / 工具链 / 跨仓 `tatum` |
+| ADR-0071 | Minimal DWARF `.debug_line` Contract via Tatum Source Markers（CM-10） | Accepted（2026-12-31 用户批准，L2；复用 `tatum` `%line` 与 `-g`，S1 见 `TC-0336`） | IR / backend / platform / 跨仓 `tatum` |
 
 ## 4. 编写规则
 

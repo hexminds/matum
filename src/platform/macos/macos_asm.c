@@ -74,9 +74,23 @@ static int macos_make_work_dir(char *out, size_t cap) {
 
 /* 宿主对象格式：Mach-O 64 位（x86_64）；入口符号由链接时 -e _start 指定，
  * Tatum 不自动加下划线前缀，汇编标签字面即为 _start。 */
+static int g_debug_info = 0;
+
+void macos_set_debug_info(int enabled) { g_debug_info = enabled ? 1 : 0; }
+
 static int macos_assemble_object(const char *asm_file, const char *obj_file) {
-    char *argv[] = {"tatum",          "--syntax=tatum", "-f", "macho64", "-o",
-                    (char *)obj_file, (char *)asm_file, NULL};
+    char *argv[9];
+    int k = 0;
+    argv[k++] = "tatum";
+    argv[k++] = "--syntax=tatum";
+    argv[k++] = "-f";
+    argv[k++] = "macho64";
+    if (g_debug_info)
+        argv[k++] = "-g";
+    argv[k++] = "-o";
+    argv[k++] = (char *)obj_file;
+    argv[k++] = (char *)asm_file;
+    argv[k] = NULL;
     return macos_run_tool(argv, "Tatum assembler");
 }
 

@@ -60,6 +60,8 @@ int platform_assemble_win64_tatum(const char *asm_file, const char *out_file) {
     return linux_assemble_tatum(argv);
 }
 
+void platform_set_debug_info(int enabled) { linux_set_debug_info(enabled); }
+
 int platform_assemble_freestanding(const char *asm_file, const char *out_file) {
     return linux_assemble_freestanding(asm_file, out_file);
 }

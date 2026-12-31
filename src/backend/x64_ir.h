@@ -26,6 +26,9 @@ void x64_emit_set_win64_tatum(int enabled);
 
 void x64_emit_set_user_program(int enabled);
 
+/* Enable/disable Tatum %line source marker emission (-g, ADR-0071). */
+void x64_emit_set_debug_info(int enabled);
+
 /* Optional: drive register-allocated emission from optimized SSA (CM-08 / TC-0294). */
 void x64_emit_set_ssa_regalloc_program(const SsaProgram *ssa);
 

@@ -7428,6 +7428,9 @@ static void check_must_use_expr(GenCtx *cx, ASTNode *expr) {
 static void lower_stmt(GenCtx *cx, ASTNode *node) {
     if (!node)
         return;
+    int saved_line = cx->fn ? cx->fn->cur_line : 0;
+    if (cx->fn && node->line > 0)
+        cx->fn->cur_line = node->line;
     switch (node->type) {
     case AST_BLOCK: {
         cx->scope_depth++;
@@ -7576,6 +7579,8 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
     default:
         break;
     }
+    if (cx->fn)
+        cx->fn->cur_line = saved_line;
 }
 
 /* ---- C4 局部逃逸分析（TC-0181 / NP-12，ADR-0032 & ADR-0033） ----

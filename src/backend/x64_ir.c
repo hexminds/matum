@@ -24,8 +24,10 @@ static int g_emit_package_publics = 0;
 static int g_freestanding = 0;
 static int g_win64_tatum = 0;
 static int g_user_program = 0;
+static int g_debug_info = 0;
 static const SsaProgram *g_ssa_regalloc_prog = NULL;
 void x64_emit_set_user_program(int enabled) { g_user_program = enabled; }
+void x64_emit_set_debug_info(int enabled) { g_debug_info = enabled ? 1 : 0; }
 void x64_emit_set_ssa_regalloc_program(const SsaProgram *ssa) { g_ssa_regalloc_prog = ssa; }
 
 void x64_emit_set_win64_tatum(int enabled) { g_win64_tatum = enabled; }
@@ -86,6 +88,7 @@ typedef struct {
     IrFunc *fn;
     const IrProgram *prog;
     CodeBuf *cb;
+    int last_debug_line;
     int error;
 } EmitCtx;
 
@@ -2190,8 +2193,32 @@ static void emit_i128_divmod(CodeBuf *cb, int is_rem, int uns) {
     }
 }
 
+static void emit_debug_line_marker(EmitCtx *cx, int line) {
+    if (!g_debug_info || line <= 0 || line == cx->last_debug_line || !g_emit_path || !*g_emit_path)
+        return;
+    if (g_target != CODEGEN_GAS && g_target != CODEGEN_DARWIN && !g_win64_tatum)
+        return;
+    char norm[512];
+    size_t j = 0;
+    for (size_t i = 0; g_emit_path[i] && j + 1 < sizeof(norm); i++) {
+        char ch = g_emit_path[i];
+        if (ch == '\\')
+            ch = '/';
+        else if (ch == '"')
+            continue;
+        norm[j++] = ch;
+    }
+    norm[j] = '\0';
+    if (j > 0) {
+        buf_appendf(cx->cb, "%%line %d \"%s\"\n", line, norm);
+        cx->last_debug_line = line;
+    }
+}
+
 static void emit_instr(EmitCtx *cx, const IrInstr *in) {
     CodeBuf *cb = cx->cb;
+    if (in->op != IR_LABEL && in->op != IR_LOCAL_DECL && in->op != IR_ASM)
+        emit_debug_line_marker(cx, in->line);
     switch (in->op) {
     case IR_LABEL:
         buf_appendf(cb, "matum_L%d:\n", in->label);
@@ -3270,6 +3297,7 @@ static void emit_function(EmitCtx *cx, IrFunc *fn) {
         memset(cx->tmps, 0, sizeof(TempLive) * (size_t)cx->tmps_cap);
     cx->stack_size = 0;
     cx->fn = fn;
+    cx->last_debug_line = 0;
     cx->error = 0;
 
     layout_function(cx, fn);

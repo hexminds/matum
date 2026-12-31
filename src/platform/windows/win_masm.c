@@ -14,6 +14,10 @@
  * 路径拼接改检长诊断，禁止 snprintf 静默截断。 */
 #define PATH_BUF 2048
 
+static int g_debug_info = 0;
+
+void masm_set_debug_info(int enabled) { g_debug_info = enabled ? 1 : 0; }
+
 static int file_exists(const char *path) { return _access(path, 0) == 0; }
 
 static void delete_file_retry(const char *path) {
@@ -389,8 +393,8 @@ static int write_tatum_batch_many(const char *bat_file, const char *tatum_exe,
 
     fprintf(f, "@echo off\r\n");
     for (int i = 0; i < count; i++) {
-        fprintf(f, "\"%s\" --syntax=masm -f win64 -o \"%s\" \"%s\"%s\r\n", tatum_exe, obj_files[i],
-                asm_files[i], g_verbose ? "" : " >nul");
+        fprintf(f, "\"%s\" --syntax=masm -f win64%s -o \"%s\" \"%s\"%s\r\n", tatum_exe,
+                g_debug_info ? " -g" : "", obj_files[i], asm_files[i], g_verbose ? "" : " >nul");
         fprintf(f, "if errorlevel 1 exit /b 1\r\n");
     }
     fprintf(f,
@@ -677,8 +681,8 @@ int masm_assemble_freestanding(const char *asm_file, const char *out_file) {
         fprintf(stderr, "asm: freestanding tatum (%s) -f %s -> %s\n", tatum_exe, fmt, out_abs);
 
     char cmd[PATH_BUF * 3];
-    int cn = snprintf(cmd, sizeof(cmd), "\"%s\" --syntax=masm -f %s -o \"%s\" \"%s\"", tatum_exe,
-                      fmt, out_abs, asm_abs);
+    int cn = snprintf(cmd, sizeof(cmd), "\"%s\" --syntax=masm -f %s%s -o \"%s\" \"%s\"", tatum_exe,
+                      fmt, g_debug_info ? " -g" : "", out_abs, asm_abs);
     if (cn < 0 || (size_t)cn >= sizeof(cmd)) {
         report_path_too_long("tatum command line", cn < 0 ? 0 : (size_t)cn, sizeof(cmd));
         return 1;
@@ -787,8 +791,8 @@ int masm_assemble_win64_tatum(const char *asm_file, const char *out_file) {
         report_path_too_long("output file path", strlen(out_file), sizeof(out_abs));
         return 1;
     }
-    int cn = snprintf(cmd, sizeof(cmd), "\"%s\" --syntax=tatum -f win64 -o \"%s\" \"%s\"", tool,
-                      out_abs, asm_abs);
+    int cn = snprintf(cmd, sizeof(cmd), "\"%s\" --syntax=tatum -f win64%s -o \"%s\" \"%s\"", tool,
+                      g_debug_info ? " -g" : "", out_abs, asm_abs);
     if (cn < 0 || (size_t)cn >= sizeof(cmd)) {
         report_path_too_long("tatum command line", cn < 0 ? 0 : (size_t)cn, sizeof(cmd));
         return 1;

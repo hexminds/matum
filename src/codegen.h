@@ -61,4 +61,7 @@ void codegen_set_win64_tatum(int enabled);
 
 void codegen_set_user_program(int enabled);
 
+/* Debug info (-g / --debug-info, ADR-0071): emit Tatum %line markers when enabled. */
+void codegen_set_debug_info(int enabled);
+
 #endif

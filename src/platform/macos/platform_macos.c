@@ -30,6 +30,8 @@ int platform_assemble_link(const char *asm_file, const char *exe_name) {
     return macos_assemble_link(asm_file, exe_name);
 }
 
+void platform_set_debug_info(int enabled) { macos_set_debug_info(enabled); }
+
 int platform_assemble_link_many(const char **asm_files, int asm_count, const char *exe_name) {
     if (!asm_files || asm_count <= 0)
         return 1;

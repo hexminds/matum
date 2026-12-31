@@ -12,6 +12,7 @@ int macos_assemble_freestanding(const char *asm_file, const char *out_file);
 int macos_assemble_win64_tatum(const char *asm_file, const char *out_file);
 int macos_link_static_kex(const char *obj_file, const char *out_file);
 int macos_link_uefi(const char *obj_file, const char *entry_symbol, const char *out_file);
+void macos_set_debug_info(int enabled);
 
 /* ADR-0052: build from in-memory assembly text inside a per-build temp directory. */
 int macos_build_from_asm(const char *asm_code, size_t asm_len, PlatformBuildKind kind,

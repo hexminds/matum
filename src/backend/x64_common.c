@@ -613,7 +613,7 @@ static int ph_is_barrier(const char *t, int len) {
         return 1;
     if (t[len - 1] == ':')
         return 1;
-    if (t[0] == ';' || t[0] == '.' || t[0] == 'j')
+    if (t[0] == ';' || t[0] == '.' || t[0] == 'j' || t[0] == '%')
         return 1;
     if ((len >= 5 && strncmp(t, "call ", 5) == 0) || (len >= 3 && strncmp(t, "ret", 3) == 0) ||
         (len >= 5 && strncmp(t, "lock ", 5) == 0) || (len >= 6 && strncmp(t, "mfence", 6) == 0) ||

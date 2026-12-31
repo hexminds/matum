@@ -40,6 +40,8 @@ static const char *g_src_path = NULL; /* 输入文件路径，用于语义诊断
 
 void codegen_set_user_program(int enabled) { x64_emit_set_user_program(enabled); }
 
+void codegen_set_debug_info(int enabled) { x64_emit_set_debug_info(enabled); }
+
 void codegen_set_win64_tatum(int enabled) {
     g_win64_tatum = enabled ? 1 : 0;
     x64_emit_set_win64_tatum(enabled);

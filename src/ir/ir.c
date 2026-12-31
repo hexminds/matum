@@ -102,6 +102,7 @@ IrInstr *ir_emit(IrFunc *f, IrOp op) {
     in->b = ir_none();
     in->c = ir_none();
     in->type = TYPE_VOID;
+    in->line = f->cur_line;
     return in;
 }
 

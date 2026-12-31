@@ -222,6 +222,7 @@ static void print_usage(const char *prog) {
     printf("  --ssa-lower Print metadata-complete SSA->IR lowering summary (debug)\n");
     printf("  -O0         Disable SSA optimizations\n");
     printf("  -O1         Enable SSA optimizations and linear-scan regalloc codegen (default)\n");
+    printf("  -g, --debug-info Emit debug line markers (%%line) and forward -g to tatum\n");
     printf("  --ssa-codegen Emit code via optimized+lowered SSA IR (experimental)\n");
     printf("  --ssa-regalloc-codegen Emit eligible functions with SSA linear-scan regalloc "
            "(experimental)\n");
@@ -991,6 +992,7 @@ int main(int argc, char **argv) {
     int ssa_codegen = 0;
     int ssa_regalloc_codegen = 0;
     int opt_level = 1;
+    int debug_info = 0;
     int target_8086 = 0;
     int target_freestanding = 0;
     int target_uefi = 0;
@@ -1064,6 +1066,8 @@ int main(int argc, char **argv) {
             opt_level = 0;
         } else if (strcmp(argv[i], "-O1") == 0) {
             opt_level = 1;
+        } else if (strcmp(argv[i], "-g") == 0 || strcmp(argv[i], "--debug-info") == 0) {
+            debug_info = 1;
         } else if (strncmp(argv[i], "-O", 2) == 0) {
             fprintf(stderr, "error: unknown optimization level '%s' (supported: -O0, -O1)\n",
                     argv[i]);
@@ -1703,6 +1707,8 @@ int main(int argc, char **argv) {
                                              : -1);
             codegen_set_ssa_codegen(eff_ssa_codegen);
             codegen_set_ssa_regalloc_codegen(eff_ssa_regalloc);
+            codegen_set_debug_info(debug_info);
+            platform_set_debug_info(debug_info);
             codegen_set_unit_mode(unit->is_entry ? 0 : 1, 1);
             codegen_set_freestanding(target_freestanding,
                                      entry_symbol ? entry_symbol : "kernel_main");
@@ -1712,6 +1718,7 @@ int main(int argc, char **argv) {
             codegen_set_unit_mode(0, 0);
             codegen_set_ssa_codegen(0);
             codegen_set_ssa_regalloc_codegen(0);
+            codegen_set_debug_info(0);
             codegen_set_ir_dump(0, -1);
             if (codegen_had_error() || !u_asm) {
                 free(u_asm);
@@ -1854,6 +1861,8 @@ int main(int argc, char **argv) {
     }
     codegen_set_ssa_codegen(ssa_codegen);
     codegen_set_ssa_regalloc_codegen(ssa_regalloc_codegen);
+    codegen_set_debug_info(debug_info);
+    platform_set_debug_info(debug_info);
     codegen_set_source_path(input_file);
     codegen_set_freestanding(target_freestanding, entry_symbol
                                                       ? entry_symbol

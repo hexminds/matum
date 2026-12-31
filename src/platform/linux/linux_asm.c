@@ -15,6 +15,10 @@ static int run_cmd(const char *cmd) {
     return system(cmd);
 }
 
+static int g_debug_info = 0;
+
+void linux_set_debug_info(int enabled) { g_debug_info = enabled ? 1 : 0; }
+
 int linux_assemble_tatum(char *const argv[]) {
     if (g_verbose) {
         printf("Exec:");
@@ -75,9 +79,18 @@ int linux_assemble_link_many(const char **asm_files, int asm_count, const char *
 
     for (int i = 0; i < count; i++) {
         snprintf(tmp_obj[i], sizeof(tmp_obj[i]), "/tmp/matum_%d_%d.o", (int)getpid(), i);
-        char *asm_argv[] = {
-            "tatum", "--syntax=tatum", "-f", "elf64", "-o", tmp_obj[i], (char *)asm_files[i], NULL,
-        };
+        char *asm_argv[9];
+        int ak = 0;
+        asm_argv[ak++] = "tatum";
+        asm_argv[ak++] = "--syntax=tatum";
+        asm_argv[ak++] = "-f";
+        asm_argv[ak++] = "elf64";
+        if (g_debug_info)
+            asm_argv[ak++] = "-g";
+        asm_argv[ak++] = "-o";
+        asm_argv[ak++] = tmp_obj[i];
+        asm_argv[ak++] = (char *)asm_files[i];
+        asm_argv[ak] = NULL;
         rc = linux_assemble_tatum(asm_argv);
         if (rc != 0)
             break;
@@ -101,9 +114,18 @@ int linux_assemble_link_many(const char **asm_files, int asm_count, const char *
 }
 
 int linux_assemble_freestanding(const char *asm_file, const char *out_file) {
-    char *argv[] = {
-        "tatum", "--syntax=tatum", "-f", "elf64", "-o", (char *)out_file, (char *)asm_file, NULL,
-    };
+    char *argv[9];
+    int k = 0;
+    argv[k++] = "tatum";
+    argv[k++] = "--syntax=tatum";
+    argv[k++] = "-f";
+    argv[k++] = "elf64";
+    if (g_debug_info)
+        argv[k++] = "-g";
+    argv[k++] = "-o";
+    argv[k++] = (char *)out_file;
+    argv[k++] = (char *)asm_file;
+    argv[k] = NULL;
     return linux_assemble_tatum(argv);
 }
 

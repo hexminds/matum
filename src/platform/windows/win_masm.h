@@ -8,6 +8,7 @@ int masm_assemble_link_many(const char **asm_files, int asm_count, const char *e
 int masm_assemble_freestanding(const char *asm_file, const char *out_file);
 
 int masm_assemble_win64_tatum(const char *asm_file, const char *out_file);
+void masm_set_debug_info(int enabled);
 
 int masm_link_static_kex(const char *obj_file, const char *out_file);
 int masm_link_uefi(const char *obj_file, const char *entry_symbol, const char *out_file);

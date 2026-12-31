@@ -40,6 +40,8 @@ int platform_assemble_win64_tatum(const char *asm_file, const char *out_file) {
     return masm_assemble_win64_tatum(asm_file, out_file);
 }
 
+void platform_set_debug_info(int enabled) { masm_set_debug_info(enabled); }
+
 int platform_assemble_freestanding(const char *asm_file, const char *out_file) {
     return masm_assemble_freestanding(asm_file, out_file);
 }
