@@ -2101,5 +2101,9 @@
 - **判定**：**代码缺陷**（已入库 L2 自举编译器缺陷，C11 与 L2 行为不一致）。L2 在处理 `alias::fn(...)` 调用时，疑似未优先限定模块作用域或先命中了本模块同名函数 `fn(...)`，导致转发函数自递归栈溢出。
 - **影响**：**中**。任何在模块 `A` 中定义与被导入模块 `B` 同名的函数、并在 `A` 内通过 `B::fn(...)` 调用的场景均可能静默误调或无限递归崩溃；目前 `TC-0311` 仅通过改名规避，根因未修。
 - **建议修法**：在 `compiler/src/codegen_x64.mtm` 的函数调用解析处（尤其是处理 `use` 别名限定名 `::` 的路径）确保带显式模块限定符 `alias::fn` 时只查目标模块符号，绝不回退匹配本模块未限定同名函数；并补充最小双前端回归用例（`modules` 或 `compiler_pkg`）。
-- **状态**：`Open`（`TC-0311` 已通过将 `asm_buf.mtm` 公开名改为 `buf_*` 规避，L2 根因待单开修复卡）
-- **关联**：`TC-0311`、`71bef69`
+- **状态**：`Fixed`（2026-12-31T17:53:34+08:00，`TC-0312`）
+  - `compiler/src/driver.mtm`：清单模式下记录已校验的 `[[module]].deps` 并在 `sr` 初始化后通过 `sr_register_import_alias` 登记模块名别名；
+  - `compiler/src/codegen_x64.mtm`：`resolve_func_call` 对显式 `::` 限定调用（`callee.flags != 0`）未命中别名表时返回 `-1`，禁止回退至本地同名函数；`emit_call` 在 `em_e < 0 && cal_mod >= 0` 时改传 `cal_mod` 给 `add_extern_unique_mod`，避免 `mod_idx == 0` 哨兵碰撞漏发 `EXTERN`；
+  - 回归用例：`tests/compiler_pkg/test.py::compiler_pkg/bug151_qualified_same_name`（双模块同名 `foo`，修复前 `0xC00000FD`，修复后退出码 `42`）。
+  - 复验：`python tools/verify.py --bootstrap` 全绿（L2 15 模块固定点 `B759FC7FE822605FB0CA31AAAB6175F92E45FB8F8A732B9FDECF1BFAF731BD32`、C11 `1122/1122`、L2 `862/862`）。
+- **关联**：`TC-0311`、`TC-0312`、`71bef69`

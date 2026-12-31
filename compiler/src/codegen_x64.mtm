@@ -5907,6 +5907,8 @@ unsafe function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_e
         if (recv_si >= 0) {
             return resolve_method(cg, recv_si, tok_off(cg, callee.tok_idx), tok_len(cg, callee.tok_idx));
         }
+        /* BUG-151 / TC-0312: 显式 :: 限定调用未命中别名表时，禁止剥离限定符回退至本地同名函数。 */
+        if (callee.flags != 0) { return -1; }
         cname_off = tok_off(cg, callee.tok_idx);
         cname_len = tok_len(cg, callee.tok_idx);
     }
@@ -9496,6 +9498,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                     }
                 } elseif (resolved_fi >= cg.fn_local_count && dereference(cg.fn_owner_sidx + resolved_fi) < 0 && dereference(cg.fn_is_overloaded + resolved_fi) == 0) {
                     let em_e: i32 = dereference(cg.fn_ext_mod + resolved_fi);
+                    if (em_e < 0 && cal_mod >= 0) { em_e = cal_mod; }
                     add_extern_unique_mod(cg, cname_off, cname_len, em_e);
                 } else {
                     add_ext_method_unique(cg, resolved_fi);

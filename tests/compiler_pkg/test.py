@@ -1160,6 +1160,37 @@ def main() -> int:
 
         # 20. 自举前端同样在 freestanding / 8086-rom 拒绝 `__syscall6`
         run_syscall6_reject(out_exe, "self_")
+
+        # 21. BUG-151 / TC-0312: 清单模式下 mod::fn() 与本模块同名函数并存时不自递归
+        b151_dir = root / "build" / "_cp_bug151"
+        b151_exe = b151_dir / f"repro{exe_ext}"
+        try:
+            tr.remove_path_safe(b151_dir)
+            b151_dir.mkdir(parents=True, exist_ok=True)
+            (b151_dir / "matum.toml").write_text(
+                '[package]\nname = "repro"\nid = "test.repro"\nversion = "0.1.0"\n\n'
+                '[[module]]\nname = "libmod"\nsources = ["libmod.mtm"]\n\n'
+                '[[module]]\nname = "mainmod"\ndeps = ["libmod"]\nsources = ["mainmod.mtm"]\n',
+                encoding="utf-8",
+            )
+            (b151_dir / "libmod.mtm").write_text(
+                'namespace repro::libmod;\npublic function foo(x: i32): i32 { return x + 1; }\n',
+                encoding="utf-8",
+            )
+            (b151_dir / "mainmod.mtm").write_text(
+                'namespace repro::mainmod;\nuse repro::libmod;\n'
+                'function foo(x: i32): i32 { return libmod::foo(x); }\n'
+                'public function main(): i32 { return foo(41); }\n',
+                encoding="utf-8",
+            )
+            rc_c, out_c = run_s([str(out_exe), "--manifest", str(b151_dir / "matum.toml"), "-o", str(b151_exe)])
+            if rc_c != 0:
+                add_check("compiler_pkg/bug151_qualified_same_name", "run", "exit=42", f"compile rc={rc_c} {out_c.strip()}", False, str(b151_dir))
+            else:
+                rc_r, out_r = run_s([str(b151_exe)])
+                add_check("compiler_pkg/bug151_qualified_same_name", "run", "exit=42", f"exit={rc_r}", rc_r == 42, str(b151_dir))
+        finally:
+            tr.remove_path_safe(b151_dir)
     else:
         for skipped_name, skipped_type, skipped_exp in [
             ("compiler_pkg/parse_hello", "run", "ok"),
@@ -1187,6 +1218,7 @@ def main() -> int:
             ("compiler_pkg/cli_unknown_opt", "compile_error", "unknown option:"),
             ("compiler_pkg/self_syscall6_reject_freestanding", "compile_error", "intrinsic '__syscall6'"),
             ("compiler_pkg/self_syscall6_reject_8086", "compile_error", "intrinsic '__syscall6'"),
+            ("compiler_pkg/bug151_qualified_same_name", "run", "exit=42"),
         ]:
             add_check(skipped_name, skipped_type, skipped_exp, "skipped", False, "")
 

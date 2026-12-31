@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 311 张：Confirmed 18、Done 264、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 312 张：Confirmed 18、Done 265、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（264）
+### Done（265）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -297,6 +297,7 @@
 | TC-0309 | 统一 L2 驱动模块文件名为 compiler/src/driver.mtm（对齐 namespace 与 matum.toml） | L1 | 2026-12-31T12:30:00+08:00 | [TC-0309-rename-compiler-main-to-driver.md](TC-0309-rename-compiler-main-to-driver.md) |
 | TC-0310 | P2 目录结构与命名统一（ByteBuffer.mtm、string_design 归档、src/pkg 归拢） | L2 | 2026-12-31T12:51:00+08:00 | [TC-0310-p2-repo-structure-cleanup.md](TC-0310-p2-repo-structure-cleanup.md) |
 | TC-0311 | CM-11 第一切片：从 codegen_x64.mtm 抽离 asm_buf.mtm 与 codegen_target.mtm | L2 | 2026-12-31T17:40:00+08:00 | [TC-0311-cm11-extract-asm-buf-and-target.md](TC-0311-cm11-extract-asm-buf-and-target.md) |
+| TC-0312 | 修复 BUG-151：L2 清单模式登记 [[module]].deps 模块别名并防止限定调用回退至本地同名函数 | L2 | 2026-12-31T17:50:00+08:00 | [TC-0312-fix-bug151-l2-qualified-call-shadow.md](TC-0312-fix-bug151-l2-qualified-call-shadow.md) |
 
 ### Completed（2）
 

@@ -907,6 +907,9 @@ unsafe function mod_dfs_cycle(m: i32, mod_count: i32, color: pointer(i32),
 }
 
 let g_manifest_sys_unit: i32 = -1;
+let g_man_dep_src: i32[128];
+let g_man_dep_dst: i32[128];
+let g_man_dep_cnt: i32 = 0;
 let g_manifest_core_unit: i32 = -1;
 let g_manifest_sys_imp_units: i32[64];
 let g_manifest_sys_imp_count: i32 = 0;
@@ -1150,6 +1153,12 @@ unsafe function load_manifest_sources(mpath: pointer(byte), mlen: i32,
         dep_dst_mod[d] = found;
         /* BUG-032 / TC-0124: 清单模式按模块登记依赖边，供跨单元泛型模板合并。 */
         codegen_x64::mono_imp_add_dep(dep_src_mod[d], found);
+        /* BUG-151 / TC-0312: 记录已校验的 [[module]].deps 边，供 sr 登记模块别名。 */
+        if (g_man_dep_cnt < 128) {
+            g_man_dep_src[g_man_dep_cnt] = dep_src_mod[d];
+            g_man_dep_dst[g_man_dep_cnt] = found;
+            g_man_dep_cnt = g_man_dep_cnt + 1;
+        }
         d = d + 1;
     }
 
@@ -2838,6 +2847,19 @@ unsafe function driver_main(): i32 {
                 codegen_x64::sr_register_lib_mod(address(sr), in_mods[lib_ui]);
             }
             lib_ui = lib_ui + 1;
+        }
+    }
+    /* BUG-151 / TC-0312: 清单模式为 [[module]].deps 登记模块名别名，确保 mod::fn()
+     * 在本模块存在同名函数时仍解析到被依赖模块而非静默回退至本地函数。 */
+    if (has_manifest != 0 && mod_count > 0 && g_man_dep_cnt > 0) {
+        let mdi: i32 = 0;
+        while (mdi < g_man_dep_cnt) {
+            let sm_d: i32 = g_man_dep_src[mdi];
+            let dm_d: i32 = g_man_dep_dst[mdi];
+            if (sm_d >= 0 && sm_d < mod_count && dm_d >= 0 && dm_d < mod_count && mod_lens[dm_d] > 0) {
+                let _ = codegen_x64::sr_register_import_alias(address(sr), sm_d, path_pool + mod_offs[dm_d], 0, mod_lens[dm_d], dm_d, sm_d, dm_d);
+            }
+            mdi = mdi + 1;
         }
     }
     /* ADR-0055 S1: 清单模式自动追加的 sys/core 库单元登记导入边，
