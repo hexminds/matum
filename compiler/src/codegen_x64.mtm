@@ -3081,12 +3081,14 @@ unsafe function emit_bounds_panic_l2(cg: pointer(codegen_ctx::CodegenCtx), line:
         return;
     }
     cg.oob_msg_used = 1;
-    ab_str(ab, "    lea rcx, matum_oob_str");
+    let is_posix_oob: i32 = is_posix_target();
+    codegen_target::emit_lea_sym_prefix(ab, "rcx", is_posix_oob);
+    ab_str(ab, "matum_oob_str");
     if (cg.cur_mod_idx >= 0) {
         ab_str(ab, "_m");
         ab_int(ab, cast(i64, cg.cur_mod_idx));
     }
-    ab_ch(ab, 10);
+    codegen_target::emit_lea_sym_suffix(ab, is_posix_oob);
     ab_str(ab, "    sub rsp, 32\n    call ");
     if (hfi >= 0) {
         ab_fn_sym(cg, ab, hfi);
@@ -3281,27 +3283,29 @@ unsafe function emit_lvalue_addr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32)
         }
         let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
         if (gi >= 0) {
+            let is_posix_lv: i32 = is_posix_target();
             if (dereference(el_glob_is_extern + gi) != 0) {
                 check_extern_let_unsafe(cg, np.line, np.text_off, np.text_len, 0);
                 add_extern_let_ref(cg, np.text_off, np.text_len, global_extern_width(cg, gi));
-                ab_str(ab, "    lea rax, ");
+                codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_lv);
                 ab_span(ab, cg.src, np.text_off, np.text_len);
-                ab_ch(ab, 10);
+                codegen_target::emit_lea_sym_suffix(ab, is_posix_lv);
                 return dereference(cg.glob_sizes + gi);
             }
-            ab_str(ab, "    lea rax, ");
+            codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_lv);
             ab_glob_sym(cg, ab, gi);
-            ab_ch(ab, 10);
+            codegen_target::emit_lea_sym_suffix(ab, is_posix_lv);
             return dereference(cg.glob_sizes + gi);
         }
         let si: i32 = sr_find_sym(cg.sr, cg.src, np.text_off, np.text_len);
         if (si >= 0 && dereference(cg.sr.sym_kind + si) == 1) {
+            let is_posix_ex: i32 = is_posix_target();
             check_cross_mod_vis(cg, np.text_off, np.text_len, np.line, np.col);
             add_ext_data_unique(cg, np.text_off, np.text_len);
-            ab_str(ab, "    lea rax, ");
+            codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_ex);
             ab_mod_prefix(cg, ab, np.text_off, np.text_len, sym_owner_mod(cg, np.text_off, np.text_len));
             ab_span(ab, cg.src, np.text_off, np.text_len);
-            ab_ch(ab, 10);
+            codegen_target::emit_lea_sym_suffix(ab, is_posix_ex);
             return 8;
         }
         return 8;
@@ -3402,10 +3406,11 @@ unsafe function emit_lvalue_addr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32)
                     asm_buf::asm_buf_free(address(mb));
                 }
                 add_ext_data_unique_mod(cg, moff, mlen, qm);
-                ab_str(ab, "    lea rax, ");
+                let is_posix_qm: i32 = is_posix_target();
+                codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_qm);
                 ab_mod_prefix(cg, ab, moff, mlen, qm);
                 ab_span(ab, cg.src, moff, mlen);
-                ab_ch(ab, 10);
+                codegen_target::emit_lea_sym_suffix(ab, is_posix_qm);
                 return 8;
             }
         }
@@ -4924,9 +4929,12 @@ unsafe function emit_call_builtin_print(cg: pointer(codegen_ctx::CodegenCtx), ca
     if (arg.kind == ast::AST_STRING()) {
         let sid: i32 = add_string(cg, arg.text_off, arg.text_len);
         let slen: i32 = decoded_str_len(cg.src, arg.text_off, arg.text_len);
-        ab_str(ab, "    lea rcx, matum_str_");
+        let is_posix_ps: i32 = is_posix_target();
+        codegen_target::emit_lea_sym_prefix(ab, "rcx", is_posix_ps);
+        ab_str(ab, "matum_str_");
         ab_int(ab, cast(i64, sid));
-        ab_str(ab, "\n    mov edx, ");
+        codegen_target::emit_lea_sym_suffix(ab, is_posix_ps);
+        ab_str(ab, "    mov edx, ");
         ab_int(ab, cast(i64, slen));
         ab_str(ab, "\n    call __matum_print_str\n");
         if (with_nl != 0) {
@@ -5254,9 +5262,10 @@ unsafe function emit_fn_addr_typed(cg: pointer(codegen_ctx::CodegenCtx), off: i3
         return;
     }
     add_ext_method_unique(cg, fi);
-    ab_str(cg.ab, "    lea rax, ");
+    let is_posix_fa: i32 = is_posix_target();
+    codegen_target::emit_lea_sym_prefix(cg.ab, "rax", is_posix_fa);
     ab_fn_sym(cg, cg.ab, fi);
-    ab_ch(cg.ab, 10);
+    codegen_target::emit_lea_sym_suffix(cg.ab, is_posix_fa);
 }
 
 unsafe function emit_fn_addr(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: i32, line: i32): void {
@@ -6732,9 +6741,12 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
     if (np.kind == ast::AST_FLOAT()) {
         let bits: u64 = parse_f64_bits(cg.src, np.text_off, np.text_len);
         let fid: i32 = add_float_const(cg, bits);
-        ab_str(ab, "    lea rax, matum_flt_");
+        let is_posix_fl: i32 = is_posix_target();
+        codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_fl);
+        ab_str(ab, "matum_flt_");
         ab_int(ab, cast(i64, fid));
-        ab_str(ab, "\n    movsd xmm0, qword ptr [rax]\n");
+        codegen_target::emit_lea_sym_suffix(ab, is_posix_fl);
+        ab_str(ab, "    movsd xmm0, qword ptr [rax]\n");
         return;
     }
 
@@ -6835,9 +6847,11 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
 
     if (np.kind == ast::AST_STRING()) {
         let sid: i32 = add_string(cg, np.text_off, np.text_len);
-        ab_str(ab, "    lea rax, matum_str_");
+        let is_posix_sl: i32 = is_posix_target();
+        codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_sl);
+        ab_str(ab, "matum_str_");
         ab_int(ab, cast(i64, sid));
-        ab_ch(ab, 10);
+        codegen_target::emit_lea_sym_suffix(ab, is_posix_sl);
         return;
     }
 
@@ -6888,14 +6902,15 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
         }
         let gi: i32 = find_global_idx(cg, np.text_off, np.text_len);
         if (gi >= 0) {
+            let is_posix_gr: i32 = is_posix_target();
             if (dereference(el_glob_is_extern + gi) != 0) {
                 let esz: i32 = dereference(cg.glob_sizes + gi);
                 let egt: i32 = dereference(cg.glob_type + gi);
                 check_extern_let_unsafe(cg, np.line, np.text_off, np.text_len, 1);
                 add_extern_let_ref(cg, np.text_off, np.text_len, global_extern_width(cg, gi));
-                ab_str(ab, "    lea rax, ");
+                codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_gr);
                 ab_span(ab, cg.src, np.text_off, np.text_len);
-                ab_ch(ab, 10);
+                codegen_target::emit_lea_sym_suffix(ab, is_posix_gr);
                 if (dereference(cg.glob_is_arr + gi) != 0 || dereference(cg.glob_struct_idx + gi) >= 0 || esz > 8) {
                     return;
                 }
@@ -6906,13 +6921,13 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 return;
             }
             if (dereference(cg.glob_is_arr + gi) != 0) {
-                ab_str(ab, "    lea rax, ");
+                codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_gr);
                 ab_glob_sym(cg, ab, gi);
-                ab_ch(ab, 10);
+                codegen_target::emit_lea_sym_suffix(ab, is_posix_gr);
             } elseif (is_128_ty(dereference(cg.glob_type + gi)) != 0) {
-                ab_str(ab, "    lea rdx, ");
+                codegen_target::emit_lea_sym_prefix(ab, "rdx", is_posix_gr);
                 ab_glob_sym(cg, ab, gi);
-                ab_ch(ab, 10);
+                codegen_target::emit_lea_sym_suffix(ab, is_posix_gr);
                 ab_str(ab, "    mov rax, qword ptr [rdx]\n    mov rdx, qword ptr [rdx + 8]\n");
             } else {
                 ab_str(ab, "    mov rax, qword ptr [");
@@ -8860,13 +8875,14 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 }
                 let gi: i32 = find_global_idx(cg, lhs_np.text_off, lhs_np.text_len);
                 if (gi >= 0) {
+                    let is_posix_ga: i32 = is_posix_target();
                     if (dereference(el_glob_is_extern + gi) != 0) {
                         check_extern_let_unsafe(cg, lhs_np.line, lhs_np.text_off, lhs_np.text_len, 2);
                         add_extern_let_ref(cg, lhs_np.text_off, lhs_np.text_len, global_extern_width(cg, gi));
                         emit_expr_as_type(cg, np.b, lty);
-                        ab_str(ab, "    lea rcx, ");
+                        codegen_target::emit_lea_sym_prefix(ab, "rcx", is_posix_ga);
                         ab_span(ab, cg.src, lhs_np.text_off, lhs_np.text_len);
-                        ab_ch(ab, 10);
+                        codegen_target::emit_lea_sym_suffix(ab, is_posix_ga);
                         emit_store_sized(ab, 16);
                         return;
                     }
@@ -8874,9 +8890,9 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                         diag::diag_error(lhs_np.line, lhs_np.col, "cannot assign to const variable");
                     }
                     emit_expr_as_type(cg, np.b, lty);
-                    ab_str(ab, "    lea rcx, ");
+                    codegen_target::emit_lea_sym_prefix(ab, "rcx", is_posix_ga);
                     ab_glob_sym(cg, ab, gi);
-                    ab_ch(ab, 10);
+                    codegen_target::emit_lea_sym_suffix(ab, is_posix_ga);
                     emit_store_sized(ab, 16);
                     return;
                 }
@@ -8913,12 +8929,15 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             let gi: i32 = find_global_idx(cg, lhs.text_off, lhs.text_len);
             if (gi >= 0) {
                 if (dereference(el_glob_is_extern + gi) != 0) {
+                    let is_posix_ea: i32 = is_posix_target();
                     check_extern_let_unsafe(cg, lhs.line, lhs.text_off, lhs.text_len, 2);
                     add_extern_let_ref(cg, lhs.text_off, lhs.text_len, global_extern_width(cg, gi));
                     emit_expr_as_type(cg, np.b, lty);
-                    ab_str(ab, "    push rax\n    lea rax, ");
+                    ab_str(ab, "    push rax\n");
+                    codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_ea);
                     ab_span(ab, cg.src, lhs.text_off, lhs.text_len);
-                    ab_str(ab, "\n    mov rcx, rax\n    pop rax\n");
+                    codegen_target::emit_lea_sym_suffix(ab, is_posix_ea);
+                    ab_str(ab, "    mov rcx, rax\n    pop rax\n");
                     emit_store_sized(ab, dereference(cg.glob_sizes + gi));
                     return;
                 }
@@ -9813,6 +9832,11 @@ let g_linux_x64: i32 = 0;
 let g_linux_nasm_compat: i32 = 0;
 let g_darwin_x64: i32 = 0;
 let g_opt_level: i32 = 0;
+
+unsafe function is_posix_target(): i32 {
+    if (g_darwin_x64 != 0 || g_linux_x64 != 0) { return 1; }
+    return 0;
+}
 
 public unsafe function set_linux_x64(flag: i32): void {
     g_linux_x64 = flag;

@@ -158,6 +158,24 @@ public unsafe function emit_dup_uninit_suffix(ab: pointer(asm_buf::AsmBuf), is_p
     }
 }
 
+public unsafe function emit_lea_sym_prefix(ab: pointer(asm_buf::AsmBuf), reg: String, is_posix: i32): void {
+    asm_buf::buf_str(ab, "    lea ");
+    asm_buf::buf_str(ab, reg);
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, ", [rel ");
+    } else {
+        asm_buf::buf_str(ab, ", ");
+    }
+}
+
+public unsafe function emit_lea_sym_suffix(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, "]\n");
+    } else {
+        asm_buf::buf_ch(ab, 10);
+    }
+}
+
 public unsafe function is_linux_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
     if (tokens::buf_eq_lit(buf, off, len, "ExitProcess") != 0) { return 1; }
     if (tokens::buf_eq_lit(buf, off, len, "GetStdHandle") != 0) { return 1; }

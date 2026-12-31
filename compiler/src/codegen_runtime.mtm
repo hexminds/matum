@@ -110,7 +110,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
 
     codegen_target::emit_proc_open_lit(ab, "__matum_print_nl", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 40\n");
-    asm_buf::buf_str(ab, "    lea rcx, matum_nl_str\n");
+    codegen_target::emit_lea_sym_prefix(ab, "rcx", is_posix);
+    asm_buf::buf_str(ab, "matum_nl_str");
+    codegen_target::emit_lea_sym_suffix(ab, is_posix);
     /* BUG-102 / TC-0233: POSIX 目标输出 LF（与 C11 stdio.mtm 一致），Windows 保持 CRLF。 */
     if (darwin_x64 != 0 || linux_x64 != 0) {
         asm_buf::buf_str(ab, "    mov edx, 1\n");
