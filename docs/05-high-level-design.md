@@ -1,10 +1,10 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.20
+version: 0.21
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2026-12-31
 source_of_truth: true
 ---
 
@@ -79,7 +79,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 | 输出方言与目标 | Windows MASM、Linux x64 Tatum 原生语法、8086-rom | Windows MASM x64；Linux L1 使用 Tatum 原生语法（默认），保留 NASM 兼容模式 | Windows MASM x64；Linux x64 Tatum 原生语法（默认），保留 NASM 兼容模式；8086-rom（`nasm -f bin`） |
 | 整数与浮点 | `i64` 全域 + `f32`/`f64` 完整 | 补码截断 `i32` + 部分浮点 | 完整（`basics` 11/11、`datatypes` 35/35 全绿） |
 | 符号表容量 | 动态扩容 | 固定数组（`tok_*` 65536、`loc_*` 512 等） | 动态扩容（结构体字段注册临时表、`sr.fld_*` 与名字池按需倍增 `realloc`，无固定字段条目上限；FR-27 / BUG-065） |
-| 中间表示 | 独立三地址码 IR（`ir/`） | AST 直接降级 | AST 直接降级（尚无独立 `--ir` 阶段） |
+| 中间表示 | 独立三地址码 IR + Block-Argument SSA（`ir/`，`ADR-0029`；默认 `-O1`） | AST 直接降级 | AST 直接降级 + `asm_peephole.mtm` 局部优化（`ADR-0073` Accepted：现阶段延后轻量 TAC/SSA，待复审触发条件满足后再立项） |
 | 受限函数指针（ADR-0026） | 支持（`TYPE_FN` + 签名注册表 + `IRF_INDIRECT`） | **未实现** | 支持（`function(...): R`、`address(fn)`、字段回调、结构式签名诊断；8086-rom 显式拒绝） |
 | 单态化泛型（ADR-0028） | **未实现**（T-19 泛型切片待做） | **未实现** | **未实现**（T-19 泛型切片待做） |
 | 显式分配器契约（ADR-0034 / ADR-0035，v1 静态单态化） | **部分实现**（trait 声明、`A: Trait` 约束、签名族注册/校验与静态单态化分派；`Allocator` 完整签名族/容器迁移/Arena 待后续切片） | **未实现** | **部分实现**（与 C11 同步：trait 声明/约束/校验/静态分派；无独立 `--ir` 输出，静态分派由 `-S` 汇编与运行结果验证；动态擦除不在 v1，须先复审 ADR-0028） |

@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.86
+version: 0.87
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -76,7 +76,7 @@ source_of_truth: true
 | [ADR-0024](./adr/0024-volatile-memory-access-builtins.md) | volatile 读写内建（`volatile_read` / `volatile_write`）（Accepted，已落地 TC-0092） |
 | [ADR-0025](./adr/0025-atomic-operations-and-memory-barrier-builtins.md) | 原子操作与内存屏障内建（seq_cst 最小集）（Accepted，T-19 实施中） |
 | [ADR-0026](./adr/0026-restricted-function-pointers.md) | 受限函数指针（`function` 类型与间接调用）（Accepted，T-19c 待实现） |
-| [ADR-0027](./adr/0027-heap-hook-contract.md) | x64 裸机堆钩子契约（`malloc`/`realloc`/`free` 保留符号与 `new`/`delete` 接线）（Superseded，静态契约部分由 ADR-0034 替代；保留符号在 win64 宿主仍作兼容实现） |
+| [ADR-0027](./adr/0027-heap-hook-contract.md) | x64 裸机堆钩子契约（Superseded，由 ADR-0034 替代） |
 | [ADR-0028](./adr/0028-monomorphized-generics.md) | 单态化泛型（参数化类型与函数）（Accepted，T-19 已实现） |
 | [ADR-0029](./adr/0029-block-argument-ssa-ir.md) | Block-Argument SSA 中间表示（IR 重构）（Accepted） |
 | [ADR-0030](./adr/0030-three-tier-stdlib.md) | 三层标准库（`core` / `alloc` / `std`）（Accepted） |
@@ -84,25 +84,25 @@ source_of_truth: true
 | [ADR-0032](./adr/0032-unsafe-boundary.md) | `unsafe` 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用）（Accepted） |
 | [ADR-0033](./adr/0033-reference-types.md) | 引用类型 `ref(T)` / `mut ref(T)`、只读原始指针 `pointer(immut T)` 与 `const` 限定符（Proposed） |
 | [ADR-0034](./adr/0034-explicit-allocator-trait.md) | 显式分配器契约（`Allocator` trait 与静态单态化分派）（Accepted，v1 冻结契约；动态擦除延后待 ADR-0028 复审） |
-| [ADR-0035](./adr/0035-allocator-trait-v1-slice1.md) | 显式分配器 v1 第一刀：trait 声明、签名注册与静态单态化分派（Accepted，TC-0116 第一刀已落地：C11 + L2，固定点 12 模块一致） |
-| [ADR-0036](./adr/0036-result-t-e-promotion.md) | Result(T,E) 推广（阶段二）：带负载枚举、模式匹配与 `?` 错误传播（Accepted，上位契约，冻结三个拍板点与 S1→S4 切片顺序） |
-| [ADR-0037](./adr/0037-result-s1-payload-enum.md) | Result 推广 S1：带负载枚举（enum 泛型参数、变体负载与构造表达式）（Accepted，纯语言能力切片，`Result` 迁移并入 S4） |
-| [ADR-0038](./adr/0038-result-s2-match.md) | Result 推广 S2：match 模式匹配（变体解构、绑定与穷尽性检查）（Accepted，TC-0127 已落地：C11 + L2） |
-| [ADR-0039](./adr/0039-result-s3-question-mark.md) | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO）（Accepted，TC-0128 已落地：C11 + L2） |
+| [ADR-0035](./adr/0035-allocator-trait-v1-slice1.md) | 显式分配器 v1 第一刀：trait 声明、签名注册与静态单态化分派（Accepted，TC-0116） |
+| [ADR-0036](./adr/0036-result-t-e-promotion.md) | Result(T,E) 推广：带负载枚举、模式匹配与 `?` 错误传播（Accepted） |
+| [ADR-0037](./adr/0037-result-s1-payload-enum.md) | Result 推广 S1：带负载枚举（Accepted，TC-0126） |
+| [ADR-0038](./adr/0038-result-s2-match.md) | Result 推广 S2：match 模式匹配（Accepted，TC-0127） |
+| [ADR-0039](./adr/0039-result-s3-question-mark.md) | Result 推广 S3：`?` 错误传播（Accepted，TC-0128） |
 | [ADR-0040](./adr/0040-linux-x64-freestanding.md) | Linux C11 前端支持 x64-freestanding ELF64 目标（Accepted，TC-0129 已完成 SysV AMD64 定向验证） |
 | [ADR-0041](./adr/0041-linux-tatum-native-bootstrap.md) | Linux L1/L2 自举采用 Tatum 原生语法（Accepted，TC-0130） |
-| [ADR-0042](./adr/0042-version-solving-semver-range.md) | 依赖版本求解与 SemVer 范围语义（Accepted，2026-12-24 批准；0.4 修订 D2.1 预发布作用域；实现已落地 TC-0136/0137/0235） |
-| [ADR-0043](./adr/0043-dependency-tree-recursion.md) | 依赖树递归（传递依赖闭包与逐层贪心求解）（Accepted，2026-12-24 批准；实现待开卡 TC-0138/0139） |
+| [ADR-0042](./adr/0042-version-solving-semver-range.md) | 依赖版本求解与 SemVer 范围语义（Accepted，TC-0136/0137/0235） |
+| [ADR-0043](./adr/0043-dependency-tree-recursion.md) | 依赖树递归与逐层贪心求解（Accepted） |
 | [ADR-0044](./adr/0044-atalanta-static-user-code.md) | Atalanta 静态用户程序代码生成（Accepted） |
 | [ADR-0045](./adr/0045-lock-writing-and-locked-frozen.md) | 锁文件写入与 `--locked` / `--frozen`（锁落盘与只读构建开关）（Accepted） |
 | [ADR-0046](./adr/0046-lock-leaf-identity-validation.md) | `matum.lock` v1 无清单叶子身份与版本校验口径修订（Accepted，保持 `version = 1`） |
 | [ADR-0047](./adr/0047-extern-data-and-linker-symbols.md) | 外部数据符号声明（`extern let`）与未来链接模型演进（Accepted，L2；S1+S4 已由 TC-0162 双前端同卡落地） |
 | [ADR-0048](./adr/0048-aggregate-payload-match-and-question-mark.md) | Result 推广扩展：聚合负载的绑定、聚合臂结果与 `?` 传播（Accepted，L2，TC-0153） |
-| [ADR-0049](./adr/0049-packed-align-and-default-layout.md) | 显式布局属性（`#[packed]`、`#[align(N)]`）、统一裸 struct 默认布局与存储地址对齐承诺（Accepted，L2，TC-0161） |
+| [ADR-0049](./adr/0049-packed-align-and-default-layout.md) | `#[packed]`、`#[align(N)]` 与默认布局统一（Accepted，TC-0161） |
 | [ADR-0050](./adr/0050-i128-u128.md) | i128 / u128 整数类型支持（Accepted，L3；实施中，见 TC-0164） |
 | [ADR-0051](./adr/0051-panic-and-panic-handler.md) | panic 与 `#[panic_handler]`（Accepted，L2，2026-12-26 用户批准；实施见 TC-0172） |
 | [ADR-0052](./adr/0052-platform-owned-intermediate-asm.md) | 汇编中间文件由平台层统一管理（Accepted，L2，2026-12-27 用户批准；实施见 TC-0174） |
-| [ADR-0053](./adr/0053-abi-boundary-and-section-control.md) | ABI 边界与节区控制（`#[section]` / `#[export_name]` / `extern "<abi>"`）（Accepted，2026-12-27 用户批准；按 S1 开工，见 TC-0177） |
+| [ADR-0053](./adr/0053-abi-boundary-and-section-control.md) | ABI 边界与节区控制（Accepted，TC-0177） |
 | [ADR-0054](./adr/0054-macos-x86-64-hosted-target.md) | macOS x86_64 hosted 目标（Accepted，2026-12-27，`MAC-01` / `TC-0184`） |
 | [ADR-0055](./adr/0055-os-primitive-abstraction-and-utf8-contract.md) | OS 原语抽象层与 UTF-8 单一文本契约（Accepted，2026-12-29） |
 | [ADR-0056](./adr/0056-cfg-conditional-compilation.md) | 条件编译属性 `#[cfg]`（Accepted，2026-12-29，`TC-0214` / `FR-37`） |
@@ -122,6 +122,7 @@ source_of_truth: true
 | [ADR-0070](./adr/0070-full-source-bootstrap-strategy.md) | 全源码可信自举策略（先路线 A `stage0-posix`/TinyCC，远期演进至路线 B，Accepted，2026-12-31） |
 | [ADR-0071](./adr/0071-minimal-dwarf-debug-line.md) | 最小 DWARF `.debug_line` 契约（CM-10，Accepted） |
 | [ADR-0072](./adr/0072-l2-driver-boundary-and-sysv-path.md) | L2 驱动边界（NP-15）与移除 `convert_masm_to_linux`（CM-12，Accepted） |
+| [ADR-0073](./adr/0073-l2-ir-and-ssa-strategy.md) | L2 编译器 IR / SSA 策略（CM-20，Accepted） |
 
 ### 3.2 计划与状态
 

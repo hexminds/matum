@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 273 份：当前 273 份，归档 0 份。
+> 收录 274 份：当前 274 份，归档 0 份。
 
-### 2026-12（253 份）
+### 2026-12（254 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-31 | `SESSION-20261231-52` | CM-20 收官 / 批准 ADR-0073（L2 编译器 IR / SSA 策略） | [SESSION-20261231-52.md](SESSION-20261231-52.md) |
 | 2026-12-31 | `SESSION-20261231-51` | CM-12 S1c / TC-0340 L2 符号地址 lea 方言发射助手（直出 Tatum/NASM [rel sym]） | [SESSION-20261231-51.md](SESSION-20261231-51.md) |
 | 2026-12-31 | `SESSION-20261231-50` | CM-12 S1b / TC-0339 L2 数据段方言发射助手（直出 Tatum/NASM db/dq/times/resb） | [SESSION-20261231-50.md](SESSION-20261231-50.md) |
 | 2026-12-31 | `SESSION-20261231-49` | CM-12 S1 / TC-0338 L2 codegen_target 方言发射助手与直出 Tatum/NASM 指令 | [SESSION-20261231-49.md](SESSION-20261231-49.md) |

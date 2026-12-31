@@ -6,8 +6,8 @@
 ## Overview
 
 - **Task cards**: 340 (Confirmed 18, Done 293, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 273 (latest: [SESSION-20261231-51](sessions/SESSION-20261231-51.md))
-- **ADRs**: 72
+- **Sessions**: 274 (latest: [SESSION-20261231-52](sessions/SESSION-20261231-52.md))
+- **ADRs**: 73
 - **Open bugs**: 0 (none)
 
 ## Active Task Cards
@@ -39,8 +39,8 @@
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-52](sessions/SESSION-20261231-52.md) | CM-20 收官 / 批准 ADR-0073（L2 编译器 IR / SSA 策略） |
 | 2026-12-31 | [SESSION-20261231-51](sessions/SESSION-20261231-51.md) | CM-12 S1c / TC-0340 L2 符号地址 lea 方言发射助手（直出 Tatum/NASM [rel sym]） |
 | 2026-12-31 | [SESSION-20261231-50](sessions/SESSION-20261231-50.md) | CM-12 S1b / TC-0339 L2 数据段方言发射助手（直出 Tatum/NASM db/dq/times/resb） |
 | 2026-12-31 | [SESSION-20261231-49](sessions/SESSION-20261231-49.md) | CM-12 S1 / TC-0338 L2 codegen_target 方言发射助手与直出 Tatum/NASM 指令 |
 | 2026-12-31 | [SESSION-20261231-48](sessions/SESSION-20261231-48.md) | CM-10 S2 / TC-0337 `-O1 -g` 的 `SsaInstr.line` 传播与 `x64_ssa` `%line` 输出 |
-| 2026-12-31 | [SESSION-20261231-47](sessions/SESSION-20261231-47.md) | CM-10 S1 / TC-0336 批准 ADR-0071 并落地 C11 `-g` 与 `%line` 调试行号标记 |
