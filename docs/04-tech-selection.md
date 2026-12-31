@@ -1,10 +1,10 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.19
+version: 0.20
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
@@ -1506,4 +1506,156 @@ function bad_chained(): i32 {
 - `tests/modules/test.py` 中 `modules/test_invalid_module_name`（输入 `namespace invalid..name;`）原断言 `"error: expected ;, got '.'"`。因新增合法词法 token `'..'`，C11 现在报 `"error: expected ;, got '..'"`；同时发现 L2 `compiler/src/parser.mtm` 原先只拦截 `TK_DOT()` 而在遇到 `TK_DOTDOT()` 时静默放过（`exit=0`）。本次同步补齐 L2 `namespace` 对 `TK_DOTDOT()` / `TK_DOTDOTEQ()` 的拒绝并报 `"expected ;, got '..'"`，双前端行为完全一致，测试用例断言按 `AGENTS.md` §5 逐字对齐。
 - 实施验证（提交 `b3ac5a4`）：`python tools/verify.py --bootstrap` 退出码 `0`（L2 13 模块固定点 `SHA256: 9E367DEA56B93322EE2E83D2F95BA396C5DA0D8105D4BEAC514D80EA6D64F4A7`，C11 60 套件 `1115/1115`，L2 60 套件 `872/872`）。
 
+```
+
+### 4.10 零堆动态 Trait 对象（`dynamic(Trait)`）与文本类型（`str` / `String` / `CStr`）综合选型（CM-15 / ADR-0077）
+
+#### 1. 背景与问题
+
+Matum 已在 `ADR-0035` / `ADR-0062` 中落地了**静态单态化 `trait`**（编译期按类型参数 `W: Writer` 生成独立副本，零运行期开销），但静态泛型存在一个根本局限：**无法把不同具体类型放进同一个数组、同一个变量、或运行时才决定的返回值里**。
+
+这对正在模块化的 `atalanta` 内核（`kernel.mtm` 已超 7,200 行）是直接瓶颈——VFS 文件句柄、块设备（`AtaDisk` / `AhciDisk` / `RamDisk`）、控制台（`SerialWriter` / `VgaWriter`）、IPC 与驱动注册表都需要在**无堆（`--target=x64-freestanding --no-runtime`）**前提下实现异构运行时分发。
+
+与此同时，在设计 `dynamic(Writer)` 这类标准 trait 接口时，直接撞上了 `String` 体系的既有分层与历史现状：
+
+1. **`str` 是永久核心类型，并非临时中间产物**：
+   - 真正属于「临时过渡」的，是 `ADR-0008` 保留的旧规则（hosted 模式下无标注 `"..."` 默认产出带堆 `realloc` 的 `String`）以及重复库结构体 `core.memory::Str`。
+   - 最终形态由 3 个正交角色组成（缺一不可）：
+     - **`str`**（永久主角，原生 `TYPE_STR = 22`）：零堆、不可变、借用 UTF-8 切片 `{ ptr: pointer(immut u8), len: usize }`（16B）。字面量、函数参数、`Writer`/`Logger` 等 trait 接口默认都用它。
+     - **`String`**（归 `alloc` 层，可选）：拥有型、可扩容的 UTF-8 缓冲。只在需要动态拼接、长期持有文本时显式构造，需要分配器。
+     - **`CStr`**（永久边界）：NUL 结尾的 C/ABI 指针视图（8B）。只在 `extern` / BIOS / C 库互操作边界使用。
+2. **命名风格取舍（保持 Rust 式：`str` / `String` / `CStr`）**：
+   - Matum 实际命名分层为：小写 = 语言内建原语/关键字（`i8..i64`、`u8..u64`、`usize`、`bool`、`f32`、`f64`、`byte`、`char`、`void`、`never`、`str`、`rune`）；PascalCase = 库/聚合类型（`String`、`Slice(T)`、`RawSlice(T)`、`Result(T, E)`、`Option(T)`、`MaybeUninit(T)`、`Range(T)`、`CStr`、`CString`、`StrBuf`）。
+   - 虽然「小写缩写 `str` + PascalCase 全拼 `String`」在视觉上有一定割裂感，但与 Rust「内建切片小写 vs 拥有型缓冲大写」一致且零破坏存量代码，已拍板保留方案 A。
+3. **关键词全称约束**：
+   - 与 Matum 既有关键字风格（`pointer`、`dereference`、`address`、`function`）保持一致，动态 trait 对象**禁止使用缩写 `dyn`**，统一采用全称 **`dynamic(Trait)`** 与显式构造原语 **`as_dynamic(Trait, ptr_or_ref)`**。
+4. **实测核实的双前端文本现状（2027-01-01，基于 `026885a`）**：
+   - **已修复项（`extern` 字符串字面量 → `pointer(u8)` 传参错位，原 `atalanta/BUG-011`）**：实测 `matum_puts_probe("hello", 42)` 在 C11（`BUG-158`，`src/ir/irgen.c:3025`）与 L2（单指针表示）下**均返回 `146`**（`'h'=104 + 42`），C11 汇编生成 `rcx = lea matum_str4; rdx = 42; call ext_puts`，未发生 `{ptr, len}` 双槽错位。
+   - **真实存量缺陷（`BUG-163`，已记账暂缓）**：实测 `let s: str = "a\u0000bc"; return s.len;` 在 **C11 与 L2 下均返回 `1`**（期望 `4`）。
+     - C11 根因：`src/ir/ir.h` 的 `IrLit` 只有 `char *value` 无 `len`，`src/backend/x64_ir.c:319/1053` 用 `strlen(...)` 算长度，遇 `\0` 截断（且词法 `Token.literal` / `ASTNode.value` 为 C 字符串）。
+     - L2 根因：`compiler/src/codegen_x64.mtm:7900-7916` 对 `str.len` 发射运行期 NUL 扫描循环（且 L2 内部 `String`/`str` 仍为单指针表示）。
+
+#### 2. 备选方案对比
+
+**（A）动态分发机制选型**
+
+| 方案 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- |
+| **方案 A（采纳）**：`dynamic(Trait)` 两字胖指针 `{ data_ptr, vtable_ptr }`（16B、`align 8`）+ 静态只读 vtable + 显式 `as_dynamic(Trait, ptr_or_ref)` | 零堆、无 RTTI、`freestanding` 直接可用；与 Matum 括号全称风格一致；编译器静态校验 trait 一致性与对象安全 | 需新增 `dynamic` 关键字；要求对象安全（无泛型方法、非空方法族）；间接调用抑制内联 | **采纳**（`ADR-0077`） |
+| **方案 B（否决）**：缩写 `dyn(Trait)` 或裸 `dyn Trait` | 拼写更短 / 贴近 Rust 习惯 | 缩写违背 Matum 全称关键字规范（`pointer`/`dereference`/`address`/`function`）；裸形式增加语法歧义 | 否决 |
+| **方案 C（否决）**：仅提供堆分配 `Box(dynamic(Trait))` | 拥有值、生命周期简单 | 强依赖 `malloc`，不可用于早期启动、中断处理、静态驱动表与无堆内核 | 否决 |
+| **方案 D（否决）**：隐式转型（`let w: dynamic(Writer) = address(s);`） | 调用点更简短 | 隐式发生 `8B → 16B` 类型擦除与 vtable 绑定；双前端需改动赋值/传参/返回值/数组字面量全部推导路径 | v1 否决（保留后续无痛追加可能） |
+
+**（B）文本类型命名选型**
+
+| 方案 | 借用切片（零堆） | 拥有型缓冲（需分配器） | C 边界 | 评价 |
+| --- | --- | --- | --- | --- |
+| **A（采纳）**：保持 Rust 式 | `str` | `String`（迁入 `alloc`） | `CStr` | 零改动，符合内建小写 / 库大写分层 |
+| **B（否决）**：语义命名统一 | `str` | `StrBuf` | `CStr` | 语义更直白，但需全局重命名既有 `String` |
+| **C（否决）**：全小写内建 | `str` | `string` | `cstr` | 与 `Slice`/`Option` 等库容器命名反置 |
+
+#### 3. 结论与取舍理由
+
+1. **批准 `ADR-0077`（`Accepted`）**：采纳全称 `dynamic(Trait)` + 显式 `as_dynamic(Trait, ptr_or_ref)`，先落 **S1**（双前端解析、对象安全校验、一致性检查、`8086-rom` 拒绝）再落 **S2**（静态只读 vtable、指针接收者直连 / 值接收者跳板 thunk、间接调用派发）。
+2. **显式 `as_dynamic` 的可逆性**：v1 用显式构造把复杂度控制在单个内建调用点，代码里一眼能看出 `8B → 16B` 类型擦除边界；若 `atalanta` 后续确实嫌冗长，可无痛追加隐式转型而不破坏既有 `as_dynamic`。
+3. **对象安全边界**：带泛型参数的方法（`function read[T](buf: T)`）无法放入固定大小 vtable；空标记 trait（如 `NonBlockingAllocator`）无方法可填表，继续仅作静态约束；`8086-rom` 显式拒绝（与 `ADR-0026` 函数指针限制一致）。
+4. **先记账不扩面**：`BUG-163`（内嵌 `\0` 截断）登记至 `.ai/bug-log.md`，补齐 `extern` 字符串指针传参回归测试锁死既有修复，立即推进 `CM-15` / `ADR-0077` S1。
+
+#### 4. 完整的正 / 反代码示例
+
+**静态泛型 vs `dynamic(Trait)` 对比（为什么需要胖指针）**：
+
+```matum
+trait Writer {
+    function write_str(s: str): i32;
+}
+
+// 静态泛型：编译期按具体类型单态化，零间接开销
+function log_ok[W: Writer](w: W): i32 {
+    return w.write_str("OK");
+}
+
+// ❌ 静态泛型无法将不同具体类型放入同一数组 / 变量：
+// let sinks = [serial, vga];  // 编译失败：SerialWriter 与 VgaWriter 类型不同
+```
+
+**正例：`dynamic(Writer)` 异构零堆分发（显式 `as_dynamic`）**：
+
+```matum
+struct SerialWriter {
+    port: u16;
+}
+
+struct VgaWriter {
+    cursor: u32;
+}
+
+function write_str(w: pointer(SerialWriter), s: str): i32 {
+    return cast(i32, s.len);
+}
+
+function write_str(w: pointer(VgaWriter), s: str): i32 {
+    w.cursor = w.cursor + cast(u32, s.len);
+    return cast(i32, s.len);
+}
+
+function emit_ok(out: dynamic(Writer)): i32 {
+    return out.write_str("OK");
+}
+
+function main(): i32 {
+    let s: SerialWriter = SerialWriter { port: cast(u16, 0x3F8) };
+    let v: VgaWriter = VgaWriter { cursor: 0 };
+
+    // 16 字节胖指针 { data_ptr, vtable_ptr }，零堆分配，freestanding 可用
+    let sinks: dynamic(Writer)[2] = [
+        as_dynamic(Writer, address(s)),
+        as_dynamic(Writer, address(v))
+    ];
+    return emit_ok(sinks[0]) + emit_ok(sinks[1]); // 4
+}
+```
+
+**正例：`extern` C 函数传入字符串字面量（已实测双前端无错位）**：
+
+```matum
+// C / 汇编侧签名：int ext_puts(const char *s, int flag);
+// Win64 ABI：rcx = &"hello\0", rdx = 42（不展开为 {ptr, len} 双槽）
+extern function ext_puts(s: pointer(u8), flag: i32): i32;
+
+unsafe function matum_puts_probe(s: pointer(u8), flag: i32): i32 {
+    let b0: u8 = dereference(s);
+    return cast(i32, b0) + flag;
+}
+
+function test_ptr_arg(): i32 {
+    return matum_puts_probe("hello", 42); // C11 与 L2 均返回 146 ('h'=104 + 42)
+}
+```
+
+**反例：裸 trait 名、空标记 trait、缺失实现、内嵌 NUL 已知缺陷**：
+
+```matum
+// 反例 1：裸 trait 名仍不得直接出现在类型位置（ADR-0035）
+// error: trait 'Writer' cannot be used as a type
+function bad_bare(w: Writer): void { }
+
+// 反例 2：空标记 trait 非对象安全，不可用于 dynamic(...)
+trait Marker { }
+// error: trait 'Marker' is not object-safe: empty marker trait
+function bad_marker(m: dynamic(Marker)): void { }
+
+// 反例 3：具体类型未实现 trait 方法
+struct Broken { x: i32; }
+function bad_missing(): void {
+    let b: Broken = Broken { x: 0 };
+    // error: type 'Broken' does not implement trait 'Writer': missing 'write_str' with matching signature
+    let w: dynamic(Writer) = as_dynamic(Writer, address(b));
+}
+
+// 已知缺陷 BUG-163（暂缓，双前端目前均返回 1 而非 4）：
+function known_bug_embedded_nul(): usize {
+    let s: str = "a\u0000bc";
+    return s.len;
+}
 ```

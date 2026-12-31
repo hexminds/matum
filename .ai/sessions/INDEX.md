@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 284 份：当前 284 份，归档 0 份。
+> 收录 285 份：当前 285 份，归档 0 份。
 
-### 2027-01（8 份）
+### 2027-01（9 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-01 | `SESSION-20270101-09` | CM-15 起草 ADR-0077（零堆 `dyn(Trait)` 动态 trait 对象）并同步 CM-14 状态 | [SESSION-20270101-09.md](SESSION-20270101-09.md) |
 | 2027-01-01 | `SESSION-20270101-08` | 修复 BUG-162（C11 `diag_error` 未累计错误计数导致退出码误为 `0`） | [SESSION-20270101-08.md](SESSION-20270101-08.md) |
 | 2027-01-01 | `SESSION-20270101-07` | 修复 BUG-161（C11 `parse_struct_decl` 提前注册导致 `#[packed]` 位域误报） | [SESSION-20270101-07.md](SESSION-20270101-07.md) |
 | 2027-01-01 | `SESSION-20270101-06` | CM-14 S2（TC-0346）双前端硬件打包位域读/写降级 | [SESSION-20270101-06.md](SESSION-20270101-06.md) |

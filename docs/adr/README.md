@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.74
+version: 0.75
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -122,7 +122,8 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0073 | L2 Compiler IR and SSA Strategy（CM-20） | Accepted（2026-12-31 用户批准，L2；Option A 现行，Option B 触发式延后） | L2 compiler / IR / optimization / bootstrap |
 | ADR-0074 | Synchronize Charter Scope and Non-Goals with Implemented Capabilities（CM-04） | Accepted（2026-12-31 用户批准，L3；不变量 `I-01`～`I-12` 不变） | Charter / scope / non-goals |
 | ADR-0075 | Restricted `comptime` Evaluation and Enhanced `static_assert`（CM-13） | Accepted（2027-01-01 用户批准；S1 见 `TC-0341`） | Language / frontend / diagnostics / dual-frontend |
-| ADR-0076 | Hardware Packed Struct Bitfields（CM-14） | Accepted（2027-01-01 用户批准；S1 见 `TC-0345`） | Language / layout / IR-gen / dual-frontend |
+| ADR-0076 | Hardware Packed Struct Bitfields（CM-14） | Accepted（2027-01-01 用户批准；S1 见 `TC-0345`，S2 见 `TC-0346`） | Language / layout / IR-gen / dual-frontend |
+| ADR-0077 | Zero-Heap Dynamic Trait Objects（`dynamic(Trait)`, CM-15） | Accepted（2027-01-01 用户批准；v1 采纳显式 `as_dynamic(Trait, ptr_or_ref)`，S1 待开卡） | Language / type system / IR / dual-frontend / freestanding |
 
 ## 4. 编写规则
 

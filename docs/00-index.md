@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.90
+version: 0.91
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -126,6 +126,7 @@ source_of_truth: true
 | [ADR-0074](./adr/0074-charter-sync-implemented-capabilities.md) | 宪章范围与非目标同步（CM-04，Accepted） |
 | [ADR-0075](./adr/0075-restricted-comptime-and-static-assert.md) | 受限 `comptime` 求值与增强 `static_assert`（CM-13，Accepted） |
 | [ADR-0076](./adr/0076-packed-struct-bitfields.md) | 硬件打包位域（`packed struct` bitfields，CM-14，Accepted） |
+| [ADR-0077](./adr/0077-zero-heap-dyn-trait.md) | 零堆动态 trait 对象（`dynamic(Trait)`，CM-15，Accepted） |
 
 ### 3.2 计划与状态
 

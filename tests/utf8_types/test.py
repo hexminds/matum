@@ -83,6 +83,12 @@ TEST_CASES = [
         "ExpectOutput": "5\n5",
     },
     {
+        "Name": "utf8_types/test_str_ptr_arg",
+        "File": "tests/utf8_types/test_str_ptr_arg.mtm",
+        "Type": "run",
+        "ExpectOutput": "146",
+    },
+    {
         "Name": "utf8_types/err_rune_empty",
         "File": "tests/utf8_types/err_rune_empty.mtm",
         "Type": "compile_error",

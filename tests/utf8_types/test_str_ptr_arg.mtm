@@ -1,0 +1,10 @@
+unsafe function puts_ptr_probe(s: pointer(u8), flag: i32): i32 {
+    let b0: u8 = dereference(s);
+    return cast(i32, b0) + flag;
+}
+
+function main(): i32 {
+    let r: i32 = puts_ptr_probe("hello", 42);
+    println(r);
+    return 0;
+}

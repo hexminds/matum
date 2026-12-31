@@ -5,15 +5,16 @@
 
 ## Overview
 
-- **Task cards**: 346 (Confirmed 18, Done 299, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 284 (latest: [SESSION-20270101-08](sessions/SESSION-20270101-08.md))
-- **ADRs**: 76
-- **Open bugs**: 0 (none)
+- **Task cards**: 347 (Confirmed 19, Done 299, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 285 (latest: [SESSION-20270101-09](sessions/SESSION-20270101-09.md))
+- **ADRs**: 77
+- **Open bugs**: 1 (BUG-163)
 
 ## Active Task Cards
 
 | Card | Status | Level | Title |
 | --- | --- | --- | --- |
+| [TC-0347](task-cards/TC-0347-cm15-s1-dynamic-trait-parse-validate.md) | Confirmed | L2 | CM-15 S1：零堆 dynamic(Trait) 动态 trait 对象语法解析、对象安全校验与一致性检查（ADR-0077） |
 | [TC-0234](task-cards/TC-0234-fix-bug093-bug099.md) | Confirmed | L2 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） |
 | [TC-0233](task-cards/TC-0233-fix-bug106-bug102.md) | Confirmed | L2 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） |
 | [TC-0181](task-cards/TC-0181-c4-local-escape-analysis.md) | Confirmed | L2 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） |
@@ -23,24 +24,23 @@
 | [TC-0121](task-cards/TC-0121-l2-fp-diag-and-dump-compat.md) | Confirmed | L2 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） |
 | [TC-0120](task-cards/TC-0120-l2-fn-node-alloc-scale.md) | Confirmed | L2 | 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027） |
 | [TC-0119](task-cards/TC-0119-git-fixture-idempotent.md) | Confirmed | L1 | 修复 git 套件夹具非幂等导致同进程二次运行 commit 失败（BUG-021） |
-| [TC-0118](task-cards/TC-0118-l2-int-plus-ptr-order.md) | Confirmed | L2 | 修复 L2 前端 int + pointer/array 操作数顺序按右侧指针缩放（BUG-026） |
 
 ## Recent 5 Task Cards
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0347](task-cards/TC-0347-cm15-s1-dynamic-trait-parse-validate.md) | Confirmed | L2 | 2027-01-01T02:06:00+08:00 | CM-15 S1：零堆 dynamic(Trait) 动态 trait 对象语法解析、对象安全校验与一致性检查（ADR-0077） |
 | [TC-0346](task-cards/TC-0346-cm14-s2-packed-bitfield-rw.md) | Done | L2 | 2027-01-01T01:30:00+08:00 | CM-14 S2：硬件打包位域读/写降级、符号扩展与双前端端到端验证（ADR-0076） |
 | [TC-0345](task-cards/TC-0345-cm14-s1-packed-bitfield-parse-validate.md) | Done | L2 | 2027-01-01T01:18:00+08:00 | CM-14 S1：硬件打包位域语法解析、布局校验与双前端诊断（ADR-0076） |
 | [TC-0344](task-cards/TC-0344-cm13-s3-comptime-array-tables.md) | Done | L2 | 2027-01-01T01:05:00+08:00 | CM-13 S3：定长数组 comptime 常量表（let TABLE: T[N] = comptime { ... };，双前端同步） |
 | [TC-0343](task-cards/TC-0343-cm13-s2-scalar-comptime.md) | Done | L2 | 2027-01-01T00:55:00+08:00 | CM-13 S2：标量 comptime function 与 comptime { ... } AST 解释器（双前端同步） |
-| [TC-0342](task-cards/TC-0342-fix-bug159-l2-u8-ptr-store-width.md) | Done | L2 | 2027-01-01T00:18:33+08:00 | 修复 BUG-159：L2 extern 返回 pointer(T) 与无注解 let 指针推导的写宽误发射（8 字节→元素宽度） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-01 | [SESSION-20270101-09](sessions/SESSION-20270101-09.md) | CM-15 起草 ADR-0077（零堆 `dyn(Trait)` 动态 trait 对象）并同步 CM-14 状态 |
 | 2027-01-01 | [SESSION-20270101-08](sessions/SESSION-20270101-08.md) | 修复 BUG-162（C11 `diag_error` 未累计错误计数导致退出码误为 `0`） |
 | 2027-01-01 | [SESSION-20270101-07](sessions/SESSION-20270101-07.md) | 修复 BUG-161（C11 `parse_struct_decl` 提前注册导致 `#[packed]` 位域误报） |
 | 2027-01-01 | [SESSION-20270101-06](sessions/SESSION-20270101-06.md) | CM-14 S2（TC-0346）双前端硬件打包位域读/写降级 |
 | 2027-01-01 | [SESSION-20270101-05](sessions/SESSION-20270101-05.md) | CM-14 批准 ADR-0076 并完成 S1（TC-0345）双前端打包位域解析与布局校验 |
-| 2027-01-01 | [SESSION-20270101-04](sessions/SESSION-20270101-04.md) | CM-13 S3 / TC-0344 双前端定长数组 `comptime` 常量表 |

@@ -2246,3 +2246,15 @@
 - **修法**：在 `src/utils.c` / `src/utils.h` 增加静态计数器 `g_diag_error_count` 与 `diag_error_count(void)`（每次 `diag_error` 递增）；在 `src/main.c` 的解析与代码生成出口同时检查 `diag_error_count() > 0`。
 - **验证**：`.\build\release\matumc.exe tests\layout\err_bitfield_not_packed.mtm -o build\tmp_bf_err.asm` → 退出码 `1`；`python tools/verify.py` → 7 项门禁全 `[PASS]`、debug 构建 `[PASS]`、测试 `58/59` 套件通过（`1114/1121 passed | 7 failed`，`layout 40/40`；唯一失败为既有 MSYS2 环境限制 `git 1/8`）。
 - **关联**：`BUG-161`、`ADR-0076`
+
+
+### BUG-163 双前端 `str` 字面量含内嵌 `\u0000` 时 `.len` 被截断为首个 NUL 前长度
+- **状态**：Open（2027-01-01T02:06:00+08:00；按用户拍板暂缓，先推进 `CM-15` / `ADR-0077`）
+- **发现时间**：2027-01-01T02:03:30+08:00
+- **位置**：
+  - C11：`src/ir/ir.h`（`IrLit` 仅有 `char *value` 无 `len`）、`src/backend/x64_ir.c:319` / `1053`（调用 `strlen(...)` 计算字面量长度）、词法/AST 字符串存储均为 C 字符串
+  - L2：`compiler/src/codegen_x64.mtm:7900-7916`（`str.len` 发射运行期 NUL 扫描循环 `cmp byte ptr [rax + rcx], 0`，且 L2 内部 `String`/`str` 为单指针表示）
+- **现象**：运行 `let s: str = "a\u0000bc"; return s.len;` 时，C11 与 L2 **均返回 `1`**（期望 `4`，违背 `ADR-0065` 允许内嵌 `\0` 与 O(1) `.len` 的契约）。
+- **判定**：代码缺陷（双前端共有）。修法涉及词法 `Token`、AST、IR 字面量与 L2 `str` 表示全面改为 `{ptr, len}`，改动面大。
+- **建议修法**：另开 L2 任务卡：C11 为 `Token`/`ASTNode`/`IrLit` 增加字节长度 `len` 并在后端直接发射常量长度；L2 为 `str` 改存真实字节长或字面量静态长度表，消除运行期 NUL 扫描。
+- **关联**：`ADR-0065`、`docs/04-tech-selection.md` §4.10
