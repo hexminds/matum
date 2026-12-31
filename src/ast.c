@@ -1093,9 +1093,11 @@ ASTNode *ast_new_offsetof(VarType struct_type, const char *field_name) {
     return node;
 }
 
-ASTNode *ast_new_static_assert(ASTNode *cond) {
+ASTNode *ast_new_static_assert(ASTNode *cond, const char *msg) {
     ASTNode *node = ast_alloc(AST_STATIC_ASSERT);
     node->expr = cond;
+    if (msg)
+        node->value = strdup(msg);
     return node;
 }
 
@@ -1770,6 +1772,7 @@ void ast_free(ASTNode *node) {
 
     case AST_STATIC_ASSERT:
         ast_free(node->expr);
+        free(node->value);
         break;
 
     case AST_BINARY:
@@ -2298,6 +2301,7 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
 
     case AST_STATIC_ASSERT:
         n->expr = ast_clone_subst(node->expr, args, argc);
+        n->value = safe_strdup(node->value);
         break;
 
     case AST_BINARY:
@@ -2549,7 +2553,7 @@ void ast_print(ASTNode *node, int indent) {
     }
 
     case AST_STATIC_ASSERT:
-        printf("STATIC_ASSERT\n");
+        printf("STATIC_ASSERT%s%s\n", node->value ? ": " : "", node->value ? node->value : "");
         ast_print(node->expr, indent + 1);
         break;
 

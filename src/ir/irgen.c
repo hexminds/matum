@@ -5231,14 +5231,18 @@ static int eval_const_int(ASTNode *expr, long long *out) {
             return 1;
         }
         if (strcmp(op, "/") == 0) {
-            if (r == 0)
+            if (r == 0) {
+                irgen_error_at(expr, "division by zero in compile-time constant expression");
                 return 0;
+            }
             *out = l / r;
             return 1;
         }
         if (strcmp(op, "%") == 0) {
-            if (r == 0)
+            if (r == 0) {
+                irgen_error_at(expr, "remainder by zero in compile-time constant expression");
                 return 0;
+            }
             *out = l % r;
             return 1;
         }
@@ -5287,11 +5291,21 @@ static int eval_const_int(ASTNode *expr, long long *out) {
             return 1;
         }
         if (strcmp(op, "<<") == 0) {
-            *out = (l << r);
+            if (r < 0 || r >= 64) {
+                irgen_error_at(expr,
+                               "shift count out of range in compile-time constant expression");
+                return 0;
+            }
+            *out = (long long)((unsigned long long)l << (unsigned long long)r);
             return 1;
         }
         if (strcmp(op, ">>") == 0) {
-            *out = (l >> r);
+            if (r < 0 || r >= 64) {
+                irgen_error_at(expr,
+                               "shift count out of range in compile-time constant expression");
+                return 0;
+            }
+            *out = l >> r;
             return 1;
         }
         return 0;
@@ -5308,8 +5322,15 @@ static void check_static_assert(ASTNode *node) {
             irgen_error_at(node, "static_assert condition must be a compile-time constant");
         return;
     }
-    if (val == 0)
-        irgen_error_at(node, "static assertion failed");
+    if (val == 0) {
+        if (node->value && node->value[0]) {
+            char msg_buf[512];
+            snprintf(msg_buf, sizeof(msg_buf), "static assertion failed: %s", node->value);
+            irgen_error_at(node, msg_buf);
+        } else {
+            irgen_error_at(node, "static assertion failed");
+        }
+    }
 }
 
 static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {

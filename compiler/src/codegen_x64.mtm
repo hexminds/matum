@@ -1499,6 +1499,8 @@ unsafe function eval_const_int(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, o
         let opk: i32 = dereference(cg.tl.kinds + np.tok_idx);
         dereference(out_ok) = 1;
         if (opk == tokens::TK_MINUS()) { return 0 - v; }
+        if (opk == tokens::TK_PLUS()) { return v; }
+        if (opk == tokens::TK_TILDE()) { return ~v; }
         if (opk == tokens::TK_BANG()) {
             if (v == 0) { return 1; }
             return 0;
@@ -1512,12 +1514,46 @@ unsafe function eval_const_int(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, o
         let r: i64 = eval_const_int(cg, np.b, address(ok2));
         if (ok1 == 0 || ok2 == 0) { dereference(out_ok) = 0; return 0; }
         let opk: i32 = dereference(cg.tl.kinds + np.tok_idx);
+        if (opk == tokens::TK_SLASH()) {
+            if (r == 0) {
+                diag::diag_error(np.line, np.col, "division by zero in compile-time constant expression");
+                dereference(out_ok) = 0;
+                return 0;
+            }
+            dereference(out_ok) = 1;
+            return l / r;
+        }
+        if (opk == tokens::TK_PERCENT()) {
+            if (r == 0) {
+                diag::diag_error(np.line, np.col, "remainder by zero in compile-time constant expression");
+                dereference(out_ok) = 0;
+                return 0;
+            }
+            dereference(out_ok) = 1;
+            return l % r;
+        }
+        if (opk == tokens::TK_SHL()) {
+            if (r < 0 || r >= 64) {
+                diag::diag_error(np.line, np.col, "shift count out of range in compile-time constant expression");
+                dereference(out_ok) = 0;
+                return 0;
+            }
+            dereference(out_ok) = 1;
+            return l << r;
+        }
+        if (opk == tokens::TK_SHR()) {
+            if (r < 0 || r >= 64) {
+                diag::diag_error(np.line, np.col, "shift count out of range in compile-time constant expression");
+                dereference(out_ok) = 0;
+                return 0;
+            }
+            dereference(out_ok) = 1;
+            return l >> r;
+        }
         dereference(out_ok) = 1;
         if (opk == tokens::TK_PLUS()) { return l + r; }
         if (opk == tokens::TK_MINUS()) { return l - r; }
         if (opk == tokens::TK_STAR()) { return l * r; }
-        if (opk == tokens::TK_SLASH() && r != 0) { return l / r; }
-        if (opk == tokens::TK_PERCENT() && r != 0) { return l % r; }
         if (opk == tokens::TK_EQ()) { if (l == r) { return 1; } return 0; }
         if (opk == tokens::TK_NE()) { if (l != r) { return 1; } return 0; }
         if (opk == tokens::TK_LT()) { if (l < r) { return 1; } return 0; }
@@ -1526,6 +1562,9 @@ unsafe function eval_const_int(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, o
         if (opk == tokens::TK_GE()) { if (l >= r) { return 1; } return 0; }
         if (opk == tokens::TK_AND()) { if (l != 0 && r != 0) { return 1; } return 0; }
         if (opk == tokens::TK_OR()) { if (l != 0 || r != 0) { return 1; } return 0; }
+        if (opk == tokens::TK_AMP()) { return l & r; }
+        if (opk == tokens::TK_PIPE()) { return l | r; }
+        if (opk == tokens::TK_CARET()) { return l ^ r; }
     }
     dereference(out_ok) = 0;
     return 0;
@@ -2578,9 +2617,33 @@ unsafe function match_result_tag(cg: pointer(codegen_ctx::CodegenCtx), idx: i32)
 
 unsafe function check_static_assert_node(cg: pointer(codegen_ctx::CodegenCtx), sa_idx: i32): void {
     let sp: pointer(ast::AstNode) = ast::ast_get(cg.pool, sa_idx);
+    let before_errs: i32 = diag::diag_error_count();
     let ok: i32 = 0;
     let v: i64 = eval_const_int(cg, sp.a, address(ok));
-    if (ok == 0 || v == 0) {
+    if (ok == 0) {
+        if (diag::diag_error_count() == before_errs) {
+            diag::diag_error(sp.line, sp.col, "static_assert condition must be a compile-time constant");
+        }
+        return;
+    }
+    if (v == 0) {
+        if (sp.tok_idx >= 0) {
+            let moff: i32 = tok_off(cg, sp.tok_idx);
+            let mlen: i32 = tok_len(cg, sp.tok_idx);
+            if (mlen >= 2 && dereference(cg.src + moff) == cast(byte, 34)) {
+                moff = moff + 1;
+                mlen = mlen - 2;
+            }
+            if (mlen > 0) {
+                let eb: asm_buf::AsmBuf;
+                asm_buf::asm_buf_init(address(eb));
+                ab_str(address(eb), "static assertion failed: ");
+                ab_span(address(eb), cg.src, moff, mlen);
+                diag::diag_error_raw(sp.line, sp.col, eb.data, eb.len);
+                asm_buf::asm_buf_free(address(eb));
+                return;
+            }
+        }
         diag::diag_error(sp.line, sp.col, "static assertion failed");
     }
 }

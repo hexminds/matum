@@ -1,0 +1,5 @@
+static_assert(1 == 2, "custom layout mismatch");
+
+function main(): i32 {
+    return 0;
+}

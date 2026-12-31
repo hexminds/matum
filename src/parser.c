@@ -2777,9 +2777,21 @@ static ASTNode *parse_static_assert(Parser *p) {
     Token *tok = advance(p);
     expect(p, TOK_LPAREN, "(");
     ASTNode *cond = parse_expr(p);
+    const char *msg = NULL;
+    if (current(p)->type == TOK_COMMA) {
+        advance(p);
+        if (current(p)->type != TOK_STRING) {
+            Token *mt = current(p);
+            diag_error(p->path, mt->line, mt->col,
+                       "static_assert message must be a string literal");
+            p->had_error = 1;
+            return NULL;
+        }
+        msg = advance(p)->literal;
+    }
     expect(p, TOK_RPAREN, ")");
     expect(p, TOK_SEMICOLON, ";");
-    ASTNode *node = ast_new_static_assert(cond);
+    ASTNode *node = ast_new_static_assert(cond, msg);
     node->line = tok->line;
     return node;
 }

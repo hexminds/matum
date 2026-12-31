@@ -1,0 +1,21 @@
+import "stdio";
+
+#[layout(packed)]
+struct Pte {
+    raw: u64;
+}
+
+static_assert(size_of(Pte) == 8, "x64 PTE must be 8 bytes");
+static_assert((1 << 12) == 4096, "page size shift");
+static_assert((4096 & (4096 - 1)) == 0, "page size power of two");
+static_assert((0x55 | 0xaa) == 0xff, "bitwise or");
+static_assert((0xff ^ 0x0f) == 0xf0, "bitwise xor");
+static_assert((256 >> 4) == 16, "right shift");
+static_assert((~0 & 0xff) == 0xff, "bitwise not");
+static_assert((-(-42)) == 42, "unary minus");
+
+function main(): i32 {
+    static_assert((1 << 3) == 8, "local static_assert with msg");
+    println(1 << 4);
+    return 0;
+}

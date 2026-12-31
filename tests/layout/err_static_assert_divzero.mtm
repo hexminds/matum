@@ -1,0 +1,5 @@
+static_assert((10 / 0) == 0);
+
+function main(): i32 {
+    return 0;
+}

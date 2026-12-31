@@ -1892,11 +1892,20 @@ unsafe function parse_stmt(p: pointer(Parser)): i32 {
         let _ = advance(p);
         let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '(' after static_assert");
         let cond: i32 = parse_expr(p);
+        let msg_tok: i32 = -1;
+        if (match_kind(p, tokens::TK_COMMA()) != 0) {
+            if (cur_kind(p) != tokens::TK_STRING()) {
+                diag::diag_error(cur_line(p), cur_col(p), "static_assert message must be a string literal");
+                return -1;
+            }
+            msg_tok = advance(p);
+        }
         let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
         let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
         let n: i32 = ast::ast_new(p.pool, ast::AST_STATIC_ASSERT(), ln, cl);
         let np: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
         np.a = cond;
+        np.tok_idx = msg_tok;
         return n;
     }
 
@@ -2831,11 +2840,20 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
             let _ = advance(p);
             let _ = expect_kind(p, tokens::TK_LPAREN(), "expected '(' after static_assert");
             let cond: i32 = parse_expr(p);
+            let msg_tok: i32 = -1;
+            if (match_kind(p, tokens::TK_COMMA()) != 0) {
+                if (cur_kind(p) != tokens::TK_STRING()) {
+                    diag::diag_error(cur_line(p), cur_col(p), "static_assert message must be a string literal");
+                    break;
+                }
+                msg_tok = advance(p);
+            }
             let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')'");
             let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
             let sn: i32 = ast::ast_new(p.pool, ast::AST_STATIC_ASSERT(), ln, cl);
             let sp: pointer(ast::AstNode) = ast::ast_get(p.pool, sn);
             sp.a = cond;
+            sp.tok_idx = msg_tok;
             ast::ast_add_child(p.pool, prog, sn);
             continue;
         }

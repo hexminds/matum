@@ -3,12 +3,19 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 275 份：当前 275 份，归档 0 份。
+> 收录 277 份：当前 277 份，归档 0 份。
 
-### 2026-12（255 份）
+### 2027-01（1 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-01 | `SESSION-20270101-01` | CM-13 / 批准 ADR-0075 并完成 S1（TC-0341）双前端增强 static_assert 与 eval_const_int 对齐 | [SESSION-20270101-01.md](SESSION-20270101-01.md) |
+
+### 2026-12（256 份）
+
+| Date | Session | Topic | Location |
+| --- | --- | --- | --- |
+| 2026-12-31 | `SESSION-20261231-54` | CM-13 起草 ADR-0075（受限 comptime 求值与增强 static_assert） | [SESSION-20261231-54.md](SESSION-20261231-54.md) |
 | 2026-12-31 | `SESSION-20261231-53` | CM-04 收官 / 批准 ADR-0074 并同步宪章与过期计划文档 | [SESSION-20261231-53.md](SESSION-20261231-53.md) |
 | 2026-12-31 | `SESSION-20261231-52` | CM-20 收官 / 批准 ADR-0073（L2 编译器 IR / SSA 策略） | [SESSION-20261231-52.md](SESSION-20261231-52.md) |
 | 2026-12-31 | `SESSION-20261231-51` | CM-12 S1c / TC-0340 L2 符号地址 lea 方言发射助手（直出 Tatum/NASM [rel sym]） | [SESSION-20261231-51.md](SESSION-20261231-51.md) |

@@ -374,7 +374,7 @@ ASTNode *ast_new_cast(VarType target_type, ASTNode *expr);
 ASTNode *ast_new_sizeof(VarType target_type);
 ASTNode *ast_new_alignof(VarType target_type);
 ASTNode *ast_new_offsetof(VarType struct_type, const char *field_name);
-ASTNode *ast_new_static_assert(ASTNode *cond);
+ASTNode *ast_new_static_assert(ASTNode *cond, const char *msg);
 ASTNode *ast_new_deref_assign(ASTNode *target, ASTNode *value);
 ASTNode *ast_new_struct_decl(const char *name);
 ASTNode *ast_new_enum_decl(const char *name);
