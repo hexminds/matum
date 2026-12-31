@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 250 份：当前 250 份，归档 0 份。
+> 收录 251 份：当前 251 份，归档 0 份。
 
-### 2026-12（230 份）
+### 2026-12（231 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-31 | `SESSION-20261231-29` | CM-11 S3 / TC-0319 抽离 `codegen_ctx.mtm`（`StructReg` 与 `CodegenCtx` 底座） | [SESSION-20261231-29.md](SESSION-20261231-29.md) |
 | 2026-12-31 | `SESSION-20261231-28` | CM-11 S2 / TC-0318 抽离 `codegen_abi.mtm` 与 `codegen_types.mtm` 并修复 `BUG-154` | [SESSION-20261231-28.md](SESSION-20261231-28.md) |
 | 2026-12-31 | `SESSION-20261231-27` | CM-19 S2 / TC-0317 L2 `-O1` 纯叶子函数 `xmm6..xmm13` 按需保存恢复与 `Rule 14` 冗余 `movsd` 折叠 | [SESSION-20261231-27.md](SESSION-20261231-27.md) |
 | 2026-12-31 | `SESSION-20261231-26` | CM-19 S1 / TC-0316 L2 `-O1` FP 栈暂存消除与纯叶子函数标量寄存器缓存 | [SESSION-20261231-26.md](SESSION-20261231-26.md) |

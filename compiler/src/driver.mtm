@@ -8,6 +8,7 @@ use compiler::lexer;
 use compiler::ast;
 use compiler::parser;
 use compiler::asm_buf;
+use compiler::codegen_ctx;
 use compiler::codegen_x64;
 use compiler::pkg_meta;
 use compiler::pkg_verify;
@@ -187,7 +188,7 @@ unsafe function has_main_func(src: pointer(byte), tl: pointer(lexer::TokenList),
 
 unsafe function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): void;
 
-unsafe function collect_structs_from_file_mod(sr: pointer(codegen_x64::StructReg), in_path: pointer(byte), mod_idx: i32, unit_idx: i32): i32 {
+unsafe function collect_structs_from_file_mod(sr: pointer(codegen_ctx::StructReg), in_path: pointer(byte), mod_idx: i32, unit_idx: i32): i32 {
     let total: i32 = 0;
     let src: pointer(byte) = read_source_file(in_path, address(total));
     if (src == null) {
@@ -559,7 +560,7 @@ unsafe function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): v
     }
 }
 
-unsafe function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
+unsafe function compile_one_unit_mod(sr: pointer(codegen_ctx::StructReg),
                               in_path: pointer(byte), asm_path: pointer(byte),
                               mod_asm_path: pointer(byte), mtmi_ab: pointer(asm_buf::AsmBuf),
                               force_single: i32, stats_mode: i32, mod_idx: i32,
@@ -1806,7 +1807,7 @@ unsafe function unit_effective_mod(unit: i32, path_pool: pointer(byte), in_offs:
     return unit;
 }
 
-unsafe function resolve_all_imports(sr: pointer(codegen_x64::StructReg),
+unsafe function resolve_all_imports(sr: pointer(codegen_ctx::StructReg),
                              path_pool: pointer(byte), path_pool_len: pointer(i32),
                              in_offs: pointer(i32), in_lens: pointer(i32), in_count: pointer(i32),
                              in_mods: pointer(i32),
@@ -2797,7 +2798,7 @@ unsafe function driver_main(): i32 {
         if (mode == 0) {
             return compile_one_unit_mod(null, path_pool + in_offs[0], null, null, null, 1, 1, -1, -1);
         }
-        let fs_sr: codegen_x64::StructReg;
+        let fs_sr: codegen_ctx::StructReg;
         codegen_x64::struct_reg_init(address(fs_sr));
         defer codegen_x64::struct_reg_free(address(fs_sr));
         if (resolve_all_imports(address(fs_sr), path_pool, address(path_pool_len), address(in_offs[0]), address(in_lens[0]), address(in_count), address(in_mods[0]), lib_pool, address(lib_offs[0]), address(lib_lens[0]), lib_count, 1) != 0) {
@@ -2834,7 +2835,7 @@ unsafe function driver_main(): i32 {
         return 0;
     }
 
-    let sr: codegen_x64::StructReg;
+    let sr: codegen_ctx::StructReg;
     codegen_x64::struct_reg_init(address(sr));
     defer codegen_x64::struct_reg_free(address(sr));
     /* BUG-099: 清单模式追加的 src/lib 库单元同样标记为库模块，保持私有可见性豁免。 */

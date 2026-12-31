@@ -55,8 +55,13 @@ deps = ["tokens", "asm_buf"]
 sources = ["src/codegen_target.mtm"]
 
 [[module]]
+name = "codegen_ctx"
+deps = ["diag", "lexer", "ast", "asm_buf"]
+sources = ["src/codegen_ctx.mtm"]
+
+[[module]]
 name = "codegen_x64"
-deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "asm_buf", "codegen_abi", "codegen_types", "asm_peephole", "codegen_target"]
+deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "asm_buf", "codegen_abi", "codegen_types", "asm_peephole", "codegen_target", "codegen_ctx"]
 sources = ["src/codegen_x64.mtm"]
 
 [[module]]
@@ -81,5 +86,5 @@ sources = ["src/backend_8086.mtm"]
 
 [[module]]
 name = "driver"
-deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "asm_buf", "codegen_target", "codegen_x64", "pkg_meta", "pkg_verify", "pkg_fetch", "backend_8086"]
+deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "asm_buf", "codegen_target", "codegen_ctx", "codegen_x64", "pkg_meta", "pkg_verify", "pkg_fetch", "backend_8086"]
 sources = ["src/driver.mtm"]
