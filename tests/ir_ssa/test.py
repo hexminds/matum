@@ -609,4 +609,49 @@ if __name__ == "__main__":
     else:
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": o1nl_name, "Status": "FAIL", "Detail": o1nl_err})
+    # BUG-149 / TC-0303: while condition with && / || must terminate cx->ssa_cur
+    o1wl_name = "ir_ssa/test_opt_o1_while_logical"
+    o1wl_ok = False
+    o1wl_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        tmp_src = Path(tmpdir) / "while_logical.mtm"
+        tmp_src.write_text(
+            "function count_span(n: i32, limit: i32): i32 {\n"
+            "    let i: i32 = 0;\n"
+            "    while (i < n && i < limit) {\n"
+            "        i = i + 1;\n"
+            "    }\n"
+            "    return i;\n"
+            "}\n"
+            "function pick_op(k: i32): i32 {\n"
+            "    let n: i32 = 0;\n"
+            "    while (k == 1 || k == 2 || k == 3) {\n"
+            "        n = n + k;\n"
+            "        k = k + 1;\n"
+            "    }\n"
+            "    return n;\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    return count_span(10, 4) * 100 + pick_op(1) * 10 + pick_op(9);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        exe = Path(tmpdir) / ("while_logical_o1.exe" if os.name == "nt" else "while_logical_o1")
+        c_exe = subprocess.run([comp, "-O1", "-o", str(exe), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_exe.returncode != 0:
+            o1wl_err = f"compile rc={c_exe.returncode}: {(c_exe.stderr or c_exe.stdout).strip()[:200]}"
+        else:
+            r = subprocess.run([str(exe)], capture_output=True, text=True)
+            if r.returncode != 460:
+                o1wl_err = f"run rc={r.returncode} (expected 460)"
+            else:
+                o1wl_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if o1wl_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1wl_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1wl_name, "Status": "FAIL", "Detail": o1wl_err})
     tr.emit_suite_result(res)

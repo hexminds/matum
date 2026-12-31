@@ -1,7 +1,7 @@
 ---
 title: 排查并修复 -O1 下 L2 driver / parser 的 0xC0000005 AV 崩溃及 SSA 校验补强
 task_id: TC-0303
-status: Ready
+status: Done
 level: L2
 created: 2026-12-31T10:45:00+08:00
 whitelist:
@@ -31,7 +31,18 @@ whitelist:
 2. 对 `driver.asm`（`main.mtm`）与 `parser.asm`（`parser.mtm`）按函数级二分或直接检查 `0xC0000005` 崩溃指令（对比 `-O0` vs `-O1` 汇编）；
 3. 发现已入库缺陷须先登记 `BUG-xxx` 至 `.ai/bug-log.md`，修复时单独使用 `fix(...)` 提交并引用 `BUG-xxx`。
 
-## 3. 验收标准
+## 3. 根因与修复记录（`BUG-149`）
+
+1. **函数级二分定位**：
+   - `driver::matum_fn_cmd_append_str`（`rc=3221225477`，`0xC0000005` AV）：`matum_L4621` 读取未初始化栈槽 `dword ptr [rbp -64]`。
+   - `parser::matum_fn_parser__parse_mul`（超时）：`matum_L3009` 读取未初始化栈槽 `dword ptr [rbp -112]`。
+2. **根因**：与 `BUG-127` 同根，`src/ir/irgen.c` 的 `lower_while` 在 `lower_expr(cx, node->while_cond)` 返回后仍将 `ssa_term_branch` 写进旧 `&sf->blocks[header_idx]` 而非 `cx->ssa_cur`，且实参使用 `ssa_snapshot_values(header_snap, header_count)` 而未按 `entry_snap` 键集对齐。
+3. **修复**：
+   - `src/ir/irgen.c`：`lower_while` 改用 `ssa_term_branch(cx->ssa_cur, ...)`，用 `ssa_args_for_keys(header_snap, header_count, entry_snap, entry_count)` 对齐块参数，`!ssa_value_valid(ssa_cond)` 时置 `incomplete = 1` 并以常量 `0` 占位。
+   - `tests/ir_ssa/test.py`：新增 `ir_ssa/test_opt_o1_while_logical`（`-O1` 运行返回 `460`）。
+4. **全仓 `ssa_term_branch`/`ssa_term_jump` 审计**：`src/ir/irgen.c` 共 13 处调用，除 `lower_while` 外，`lower_if` 在 `lower_expr` 之后重取 `head_idx`，其余均写入 `cx->ssa_cur` 或刚进入的已知块。
+
+## 4. 验收标准
 
 1. `stage1_o1.exe --tokens hello_ok.mtm` 返回 `rc=0, len=290`（无超时、无 AV）；
 2. 补充最小回归用例至 `tests/ir_ssa/test.py`；

@@ -6892,12 +6892,18 @@ static void lower_while(GenCtx *cx, ASTNode *node) {
     IrOperand t = emit_tobool(cx, cond);
 
     if (do_ssa) {
+        if (!ssa_value_valid(ssa_cond)) {
+            if (cx->ssa_func)
+                cx->ssa_func->incomplete = 1;
+            ssa_cond = ssa_value_imm(g_ssa_prog, TYPE_I32, 0, "0");
+        }
         SsaEnvEntry *header_snap = NULL;
         int header_count = 0;
         ssa_snapshot_env(cx, &header_snap, &header_count);
-        SsaValue *header_args = ssa_snapshot_values(header_snap, header_count);
-        ssa_term_branch(&sf->blocks[header_idx], ssa_cond, body_id, header_args, header_count,
-                        exit_id, header_args, header_count);
+        SsaValue *header_args =
+            ssa_args_for_keys(header_snap, header_count, entry_snap, entry_count);
+        ssa_term_branch(cx->ssa_cur, ssa_cond, body_id, header_args, entry_count, exit_id,
+                        header_args, entry_count);
         free(header_args);
         free(header_snap);
     }

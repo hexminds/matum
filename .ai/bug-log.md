@@ -1785,7 +1785,7 @@
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-148、BUG-147、BUG-146、BUG-145、BUG-144、BUG-143、BUG-142、BUG-141、BUG-140、BUG-139、BUG-138、BUG-137、BUG-136、BUG-135、BUG-134、BUG-133、BUG-132、BUG-131、BUG-130、BUG-129、BUG-128、BUG-127、BUG-126、BUG-125、BUG-124、BUG-123、BUG-122、BUG-120、BUG-119、BUG-118、BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Fixed` | BUG-149、BUG-148、BUG-147、BUG-146、BUG-145、BUG-144、BUG-143、BUG-142、BUG-141、BUG-140、BUG-139、BUG-138、BUG-137、BUG-136、BUG-135、BUG-134、BUG-133、BUG-132、BUG-131、BUG-130、BUG-129、BUG-128、BUG-127、BUG-126、BUG-125、BUG-124、BUG-123、BUG-122、BUG-120、BUG-119、BUG-118、BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
 
@@ -2063,3 +2063,16 @@
 - **判定**：代码缺陷（类型转换代码生成错误）。
 - **状态**：`Fixed`（2026-10-29T09:17:38+08:00，提交 `d86f628`；回归用例 `tests/datatypes/float/test_float_int_assign.mtm`）
 - **关联**：`TC-0302`
+
+### BUG-149 `lower_while` 当循环条件含 `&&`/`||` 等控制流时将分支终结符误写进旧 `header_idx` 而非 `cx->ssa_cur`
+
+- **发现时间**：2026-12-31T10:54:00+08:00
+- **位置**：`src/ir/irgen.c:6894-6903`（`lower_while`）
+- **现象**：`-O1 --manifest compiler/matum.toml` 编译的 `stage1.exe` 执行 `--tokens` 时崩溃或超时。函数级二分定位至：
+  - `driver::matum_fn_cmd_append_str`（`rc=3221225477`，`0xC0000005` AV）：`matum_L4621` 读取未初始化栈槽 `dword ptr [rbp -64]`。
+  - `parser::matum_fn_parser__parse_mul`（超时）：`matum_L3009` 读取未初始化栈槽 `dword ptr [rbp -112]`。
+- **判定**：**代码缺陷**（已入库 C11 前端 SSA 双发射缺陷，与 `BUG-127` 同根）。当 `node->while_cond` 含 `&&`/`||` 等子表达式时，`lower_expr(cx, node->while_cond)` 会新建块并切换 `cx->ssa_cur`，但 `lower_while` 仍将 `ssa_term_branch` 写入旧 `&sf->blocks[header_idx]` 而非 `cx->ssa_cur`，且实参使用 `ssa_snapshot_values(header_snap, header_count)` 而未按 `entry_snap` 键集对齐。这导致短路分支块沦为孤儿块被 `--ssa-opt` 消除，分支条件引用未定义的栈槽。
+- **状态**：`Fixed`（2026-12-31T10:55:00+08:00，`TC-0303`）
+  - 改写 `ssa_term_branch(cx->ssa_cur, ssa_cond, body_id, header_args, entry_count, exit_id, header_args, entry_count)`，用 `ssa_args_for_keys(header_snap, header_count, entry_snap, entry_count)` 对齐块参数；`!ssa_value_valid(ssa_cond)` 时置 `incomplete = 1` 并以常量 `0` 占位。
+  - 回归用例：`ir_ssa/test_opt_o1_while_logical`（`-O1` 运行返回 `460`）。
+- **关联**：`TC-0303`、`BUG-127`、`ADR-0029`
