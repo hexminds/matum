@@ -453,6 +453,319 @@ static int ssa_check_edge(const char *path, const SsaFunc *f, const SsaBlock *fr
     return errs;
 }
 
+static int ssa_find_block_idx(const SsaFunc *f, int id) {
+    for (int i = 0; i < f->block_count; i++) {
+        if (f->blocks[i].id == id)
+            return i;
+    }
+    return -1;
+}
+
+typedef struct {
+    int key;     /* SsaValue.id (-1 = empty) */
+    int def_bi;  /* defining block index */
+    int def_pos; /* -1 for block param, >= 0 for instr index */
+} SsaDefSlot;
+
+static int ssa_def_hash(int key, int mask) {
+    unsigned int x = (unsigned int)key * 2654435761u;
+    return (int)(x & (unsigned int)mask);
+}
+
+static void ssa_def_insert(SsaDefSlot *tab, int mask, int key, int bi, int pos) {
+    if (key < 0)
+        return;
+    int idx = ssa_def_hash(key, mask);
+    while (tab[idx].key >= 0 && tab[idx].key != key)
+        idx = (idx + 1) & mask;
+    if (tab[idx].key < 0) {
+        tab[idx].key = key;
+        tab[idx].def_bi = bi;
+        tab[idx].def_pos = pos;
+    }
+}
+
+static const SsaDefSlot *ssa_def_lookup(const SsaDefSlot *tab, int mask, int key) {
+    if (key < 0)
+        return NULL;
+    int idx = ssa_def_hash(key, mask);
+    while (tab[idx].key >= 0) {
+        if (tab[idx].key == key)
+            return &tab[idx];
+        idx = (idx + 1) & mask;
+    }
+    return NULL;
+}
+
+typedef struct {
+    int *items;
+    int count;
+    int cap;
+} SsaPredList;
+
+static void ssa_pred_push(SsaPredList *pl, int bi) {
+    for (int i = 0; i < pl->count; i++) {
+        if (pl->items[i] == bi)
+            return;
+    }
+    if (pl->count >= pl->cap) {
+        int ncap = pl->cap ? pl->cap * 2 : 4;
+        int *ni = (int *)realloc(pl->items, sizeof(int) * (size_t)ncap);
+        if (!ni)
+            return;
+        pl->items = ni;
+        pl->cap = ncap;
+    }
+    pl->items[pl->count++] = bi;
+}
+
+typedef struct {
+    int bi;
+    int next_edge;
+} SsaDfsFrame;
+
+static int ssa_dom_intersect(const int *idom, const int *rpo_num, int b1, int b2) {
+    int f1 = b1;
+    int f2 = b2;
+    while (f1 != f2) {
+        while (rpo_num[f1] > rpo_num[f2]) {
+            int next = idom[f1];
+            if (next < 0 || next == f1)
+                return 0;
+            f1 = next;
+        }
+        while (rpo_num[f2] > rpo_num[f1]) {
+            int next = idom[f2];
+            if (next < 0 || next == f2)
+                return 0;
+            f2 = next;
+        }
+    }
+    return f1;
+}
+
+static int ssa_dominates(const int *idom, int def_bi, int use_bi) {
+    if (def_bi == use_bi || def_bi == 0)
+        return 1;
+    int cur = use_bi;
+    while (cur != def_bi) {
+        int next = idom[cur];
+        if (next < 0 || next == cur)
+            return 0;
+        cur = next;
+    }
+    return 1;
+}
+
+static int ssa_check_temp_use(const char *path, const SsaFunc *f, const SsaDefSlot *defs, int mask,
+                              const int *idom, int use_bi, int use_pos, const SsaValue *v,
+                              const char *ctx) {
+    if (!v || v->id < 0 || v->kind != IRV_TEMP)
+        return 0;
+    const SsaBlock *ub = &f->blocks[use_bi];
+    const SsaDefSlot *d = ssa_def_lookup(defs, mask, v->id);
+    if (!d) {
+        fprintf(stderr, "%s: error: ssa: %s/block%d: %s uses undefined temp %s (id=%d)\n", path,
+                f->name ? f->name : "?", ub->id, ctx, v->name ? v->name : "?", v->id);
+        return 1;
+    }
+    if (d->def_bi == use_bi) {
+        if (d->def_pos >= use_pos) {
+            fprintf(stderr,
+                    "%s: error: ssa: %s/block%d: %s uses temp %s (id=%d) before its definition\n",
+                    path, f->name ? f->name : "?", ub->id, ctx, v->name ? v->name : "?", v->id);
+            return 1;
+        }
+        return 0;
+    }
+    if (!ssa_dominates(idom, d->def_bi, use_bi)) {
+        fprintf(stderr,
+                "%s: error: ssa: %s/block%d: %s uses temp %s (id=%d) defined in non-dominating "
+                "block%d\n",
+                path, f->name ? f->name : "?", ub->id, ctx, v->name ? v->name : "?", v->id,
+                f->blocks[d->def_bi].id);
+        return 1;
+    }
+    return 0;
+}
+
+static int ssa_validate_temp_defs(const char *path, const SsaFunc *f) {
+    int n = f->block_count;
+    if (n <= 0)
+        return 0;
+
+    /* 1. Iterative DFS from entry block (0) to compute reachability, RPO, and preds. */
+    int *visited = (int *)calloc((size_t)n, sizeof(int));
+    int *post = (int *)malloc(sizeof(int) * (size_t)n);
+    int *rpo = (int *)malloc(sizeof(int) * (size_t)n);
+    int *rpo_num = (int *)malloc(sizeof(int) * (size_t)n);
+    int *idom = (int *)malloc(sizeof(int) * (size_t)n);
+    SsaPredList *preds = (SsaPredList *)calloc((size_t)n, sizeof(SsaPredList));
+    SsaDfsFrame *stack = (SsaDfsFrame *)malloc(sizeof(SsaDfsFrame) * (size_t)n);
+    if (!visited || !post || !rpo || !rpo_num || !idom || !preds || !stack) {
+        free(visited);
+        free(post);
+        free(rpo);
+        free(rpo_num);
+        free(idom);
+        free(preds);
+        free(stack);
+        return 0;
+    }
+    for (int i = 0; i < n; i++) {
+        rpo_num[i] = -1;
+        idom[i] = -1;
+    }
+
+    int post_count = 0;
+    int sp = 0;
+    visited[0] = 1;
+    stack[sp].bi = 0;
+    stack[sp].next_edge = 0;
+    sp++;
+    while (sp > 0) {
+        SsaDfsFrame *fr = &stack[sp - 1];
+        const SsaBlock *blk = &f->blocks[fr->bi];
+        const SsaTerminator *t = &blk->term;
+        int succ = -1;
+        if (t->kind == SSA_TERM_JUMP && fr->next_edge == 0) {
+            succ = ssa_find_block_idx(f, t->jump_block);
+            fr->next_edge = 1;
+        } else if (t->kind == SSA_TERM_BRANCH && fr->next_edge < 2) {
+            succ = ssa_find_block_idx(f, fr->next_edge == 0 ? t->then_block : t->else_block);
+            fr->next_edge++;
+        } else {
+            post[post_count++] = fr->bi;
+            sp--;
+            continue;
+        }
+        if (succ >= 0) {
+            ssa_pred_push(&preds[succ], fr->bi);
+            if (!visited[succ]) {
+                visited[succ] = 1;
+                stack[sp].bi = succ;
+                stack[sp].next_edge = 0;
+                sp++;
+            }
+        }
+    }
+
+    int rpo_count = post_count;
+    for (int i = 0; i < rpo_count; i++) {
+        int bi = post[rpo_count - 1 - i];
+        rpo[i] = bi;
+        rpo_num[bi] = i;
+    }
+
+    /* 2. Cooper-Harvey-Kennedy iterative dominators over reachable blocks. */
+    idom[0] = 0;
+    int changed = 1;
+    while (changed) {
+        changed = 0;
+        for (int i = 1; i < rpo_count; i++) {
+            int b = rpo[i];
+            int new_idom = -1;
+            for (int pi = 0; pi < preds[b].count; pi++) {
+                int p = preds[b].items[pi];
+                if (idom[p] < 0)
+                    continue;
+                if (new_idom < 0)
+                    new_idom = p;
+                else
+                    new_idom = ssa_dom_intersect(idom, rpo_num, p, new_idom);
+            }
+            if (new_idom >= 0 && idom[b] != new_idom) {
+                idom[b] = new_idom;
+                changed = 1;
+            }
+        }
+    }
+
+    /* 3. Build IRV_TEMP def table over reachable blocks. */
+    int def_est = 0;
+    for (int i = 0; i < rpo_count; i++) {
+        const SsaBlock *blk = &f->blocks[rpo[i]];
+        def_est += blk->param_count + blk->instr_count;
+    }
+    int cap = 16;
+    while (cap < def_est * 2 + 16)
+        cap <<= 1;
+    int mask = cap - 1;
+    SsaDefSlot *defs = (SsaDefSlot *)malloc(sizeof(SsaDefSlot) * (size_t)cap);
+    int errs = 0;
+    if (defs) {
+        for (int i = 0; i < cap; i++) {
+            defs[i].key = -1;
+            defs[i].def_bi = -1;
+            defs[i].def_pos = -1;
+        }
+        for (int i = 0; i < rpo_count; i++) {
+            int bi = rpo[i];
+            const SsaBlock *blk = &f->blocks[bi];
+            for (int pi = 0; pi < blk->param_count; pi++)
+                ssa_def_insert(defs, mask, blk->params[pi].value_id, bi, -1);
+            for (int ii = 0; ii < blk->instr_count; ii++) {
+                const SsaInstr *ins = &blk->instrs[ii];
+                if (ins->has_result && ins->result.kind == IRV_TEMP && ins->result.id >= 0)
+                    ssa_def_insert(defs, mask, ins->result.id, bi, ii);
+            }
+        }
+
+        /* 4. Validate every IRV_TEMP use in reachable blocks. */
+        for (int i = 0; i < rpo_count; i++) {
+            int bi = rpo[i];
+            const SsaBlock *blk = &f->blocks[bi];
+            for (int ii = 0; ii < blk->instr_count; ii++) {
+                const SsaInstr *ins = &blk->instrs[ii];
+                errs += ssa_check_temp_use(path, f, defs, mask, idom, bi, ii, &ins->lhs, "lhs");
+                if (ins->has_rhs)
+                    errs += ssa_check_temp_use(path, f, defs, mask, idom, bi, ii, &ins->rhs, "rhs");
+                for (int ai = 0; ai < ins->arg_count; ai++)
+                    errs += ssa_check_temp_use(path, f, defs, mask, idom, bi, ii, &ins->args[ai],
+                                               "arg");
+            }
+            int term_pos = blk->instr_count;
+            const SsaTerminator *t = &blk->term;
+            switch (t->kind) {
+            case SSA_TERM_JUMP:
+                for (int ai = 0; ai < t->jump_arg_count; ai++)
+                    errs += ssa_check_temp_use(path, f, defs, mask, idom, bi, term_pos,
+                                               &t->jump_args[ai], "jump arg");
+                break;
+            case SSA_TERM_BRANCH:
+                errs += ssa_check_temp_use(path, f, defs, mask, idom, bi, term_pos, &t->cond,
+                                           "branch cond");
+                for (int ai = 0; ai < t->then_arg_count; ai++)
+                    errs += ssa_check_temp_use(path, f, defs, mask, idom, bi, term_pos,
+                                               &t->then_args[ai], "branch then arg");
+                for (int ai = 0; ai < t->else_arg_count; ai++)
+                    errs += ssa_check_temp_use(path, f, defs, mask, idom, bi, term_pos,
+                                               &t->else_args[ai], "branch else arg");
+                break;
+            case SSA_TERM_RETURN:
+                if (t->has_ret_value)
+                    errs += ssa_check_temp_use(path, f, defs, mask, idom, bi, term_pos,
+                                               &t->ret_value, "return value");
+                break;
+            default:
+                break;
+            }
+        }
+        free(defs);
+    }
+
+    for (int i = 0; i < n; i++)
+        free(preds[i].items);
+    free(preds);
+    free(visited);
+    free(post);
+    free(rpo);
+    free(rpo_num);
+    free(idom);
+    free(stack);
+    return errs;
+}
+
 int ssa_validate_program(const SsaProgram *p, const char *src_path) {
     const char *path = (src_path && src_path[0]) ? src_path : "<input>";
     if (!p)
@@ -516,6 +829,7 @@ int ssa_validate_program(const SsaProgram *p, const char *src_path) {
                 break;
             }
         }
+        errs += ssa_validate_temp_defs(path, f);
     }
     return errs;
 }
