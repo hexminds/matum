@@ -1,0 +1,55 @@
+// CM-08 / TC-0295: --ssa-regalloc-codegen floating-point XMM verification
+// Covers: f64/f32 parameters, arithmetic (+ - * /), unary negate, comparisons,
+// int<->float and f32<->f64 conversions, and callee-saved XMM across calls.
+
+function flt_leaf(a: f64, b: f64): f64 {
+    let s: f64 = a + b;
+    let d: f64 = a - b;
+    let p: f64 = s * d;
+    return p / 2.0;
+}
+
+function flt_neg_and_cmp(x: f64, y: f64): i32 {
+    let nx: f64 = -x;
+    let c1: i32 = 0;
+    let c2: i32 = 0;
+    let c3: i32 = 0;
+    let c4: i32 = 0;
+    let c5: i32 = 0;
+    let c6: i32 = 0;
+    if (x > y) { c1 = 1; }
+    if (nx < y) { c2 = 1; }
+    if (x == x) { c3 = 1; }
+    if (x != y) { c4 = 1; }
+    if (y <= x) { c5 = 1; }
+    if (x >= y) { c6 = 1; }
+    return c1 * 100000 + c2 * 10000 + c3 * 1000 + c4 * 100 + c5 * 10 + c6;
+}
+
+function flt_cross_call(a: f64, b: f64): f64 {
+    let saved1: f64 = a * 2.0;
+    let saved2: f64 = b + 3.0;
+    let m: f64 = flt_leaf(saved1, saved2);
+    return saved1 + saved2 + m;
+}
+
+function flt_casts(n: i32): i32 {
+    let d: f64 = n;
+    let f: f32 = d;
+    let f2: f32 = (f + 1.5) * 2.0;
+    let d2: f64 = f2;
+    return d2;
+}
+
+function main(): void {
+    let r1: f64 = flt_leaf(6.0, 2.0);
+    let r2: i32 = flt_neg_and_cmp(5.0, 3.0);
+    let r3: f64 = flt_cross_call(4.0, 1.0);
+    let r4: i32 = flt_casts(7);
+    let i1: i32 = r1;
+    let i3: i32 = r3;
+    println(i1);
+    println(r2);
+    println(i3);
+    println(r4);
+}

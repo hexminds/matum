@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 294 张：Confirmed 18、Done 248、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 23。
+> 收录 295 张：Confirmed 18、Done 249、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 23。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（248）
+### Done（249）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -281,6 +281,7 @@
 | TC-0292 | CM-07：审计全部 19 处 incomplete = 1 并补齐定长数组 get_unchecked/set_unchecked 的 SSA 双发射 | L2 | 2026-12-31T08:52:00+08:00 | [TC-0292-cm07-ssa-arr-unchecked.md](TC-0292-cm07-ssa-arr-unchecked.md) |
 | TC-0293 | CM-07：补齐 lower_panic 的 SSA 双发射（panic_default / trap） | L2 | 2026-12-31T08:58:00+08:00 | [TC-0293-cm07-ssa-panic.md](TC-0293-cm07-ssa-panic.md) |
 | TC-0294 | CM-08：将 ssa_regalloc 接入 x64 后端（--ssa-regalloc-codegen 受控开关） | L2 | 2026-12-31T09:12:00+08:00 | [TC-0294-cm08-ssa-regalloc-backend.md](TC-0294-cm08-ssa-regalloc-backend.md) |
+| TC-0295 | CM-08 补完：为 x64_ssa.c 补齐浮点运算（XMM 寄存器分配、算术/比较/转换/跨调用保存） | L2 | 2026-12-31T09:16:00+08:00 | [TC-0295-cm08-ssa-regalloc-float.md](TC-0295-cm08-ssa-regalloc-float.md) |
 
 ### Completed（2）
 

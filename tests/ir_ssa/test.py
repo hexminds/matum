@@ -341,4 +341,44 @@ if __name__ == "__main__":
     else:
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": ra_name, "Status": "FAIL", "Detail": ra_err})
+    # CM-08 / TC-0295: --ssa-regalloc-codegen floating-point XMM verification
+    raf_name = "ir_ssa/test_ssa_regalloc_float"
+    raf_src = ROOT / "tests/ir_ssa/test_ssa_regalloc_float.mtm"
+    raf_expected_out = "16\n111111\n36\n17\n"
+    raf_ok = False
+    raf_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        tmp_src = Path(tmpdir) / raf_src.name
+        tmp_src.write_bytes(raf_src.read_bytes())
+        exe = Path(tmpdir) / ("raf_test.exe" if os.name == "nt" else "raf_test")
+        asm_path = Path(tmpdir) / f"{raf_src.stem}.asm"
+        c_asm = subprocess.run([comp, "--ssa-regalloc-codegen", "-S", str(tmp_src)],
+                               capture_output=True, text=True)
+        c_exe = subprocess.run([comp, "--ssa-regalloc-codegen", "-o", str(exe), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_asm.returncode != 0:
+            raf_err = f"asm rc={c_asm.returncode}: {(c_asm.stderr or c_asm.stdout).strip()[:200]}"
+        elif c_exe.returncode != 0:
+            raf_err = f"compile rc={c_exe.returncode}: {(c_exe.stderr or c_exe.stdout).strip()[:200]}"
+        else:
+            asm_text = asm_path.read_text(encoding="utf-8", errors="replace")
+            has_xmm = "addsd" in asm_text and "subsd" in asm_text and "mulsd" in asm_text
+            if os.name == "nt":
+                has_xmm = has_xmm and ("xmm6" in asm_text)
+            r = subprocess.run([str(exe)], capture_output=True, text=True)
+            if not has_xmm:
+                raf_err = "expected float XMM ops (and xmm6 on Win64) in --ssa-regalloc-codegen asm"
+            elif r.returncode != 0:
+                raf_err = f"run rc={r.returncode} (expected 0)"
+            elif r.stdout != raf_expected_out:
+                raf_err = f"stdout {r.stdout!r} != {raf_expected_out!r}"
+            else:
+                raf_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if raf_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": raf_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": raf_name, "Status": "FAIL", "Detail": raf_err})
     tr.emit_suite_result(res)
