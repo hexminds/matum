@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 292 (Confirmed 18, Done 246, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 23)
-- **Sessions**: 230 (latest: [SESSION-20261231-08](sessions/SESSION-20261231-08.md))
+- **Task cards**: 293 (Confirmed 18, Done 247, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 23)
+- **Sessions**: 231 (latest: [SESSION-20261231-09](sessions/SESSION-20261231-09.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0293](task-cards/TC-0293-cm07-ssa-panic.md) | Done | L2 | 2026-12-31T08:58:00+08:00 | CM-07：补齐 lower_panic 的 SSA 双发射（panic_default / trap） |
 | [TC-0292](task-cards/TC-0292-cm07-ssa-arr-unchecked.md) | Done | L2 | 2026-12-31T08:52:00+08:00 | CM-07：审计全部 19 处 incomplete = 1 并补齐定长数组 get_unchecked/set_unchecked 的 SSA 双发射 |
 | [TC-0291](task-cards/TC-0291-cm06-ssa-tuple-range.md) | Done | L2 | 2026-12-31T08:46:00+08:00 | CM-06：SSA 双发射补齐 AST_TUPLE 与 AST_RANGE 聚合构造，并审计 CM-06 全部 17 处 incomplete = 1 |
 | [TC-0290](task-cards/TC-0290-cm05-ssa-ptr-sub-diff-fnptr.md) | Done | L2 | 2026-12-31T08:42:00+08:00 | CM-05：清零 irgen.c 指针/函数 lea 相关 3 处 incomplete = 1（IRV_FUNC / IR_PTR_SUB / IR_PTR_DIFF） |
 | [TC-0289](task-cards/TC-0289-adr0070-tinycc-s2-full-chain.md) | Unknown | - | - | TC-0289 — ADR-0070 路线 A S2：全链路 TinyCC 闭环验证（`tatum c8302c62` + `matum 263df82`） |
-| [TC-0288](task-cards/TC-0288-adr0070-tinycc-s1-probe.md) | Unknown | - | - | TC-0288 — ADR-0070 路线 A S1：TinyCC 编译 `matum` stage0 与双宿主交叉固定点验证 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-09](sessions/SESSION-20261231-09.md) | CM-07 / TC-0293 补齐 `lower_panic` SSA 双发射 |
 | 2026-12-31 | [SESSION-20261231-08](sessions/SESSION-20261231-08.md) | CM-07 / TC-0292 审计 19 处 `incomplete = 1` 并补齐 `get_unchecked`/`set_unchecked` SSA 双发射 |
 | 2026-12-31 | [SESSION-20261231-07](sessions/SESSION-20261231-07.md) | CM-06 / TC-0291 审计 17 处 `incomplete = 1` 并补齐 `AST_TUPLE` / `AST_RANGE` SSA 双发射 |
 | 2026-12-31 | [SESSION-20261231-06](sessions/SESSION-20261231-06.md) | CM-05 / TC-0290 SSA 双发射补齐 `IRV_FUNC` `lea`、`IR_PTR_SUB` 与 `IR_PTR_DIFF` |
 | 2026-12-31 | [SESSION-20261231-05](sessions/SESSION-20261231-05.md) | ADR-0070 全源码可信自举定案与 TinyCC S1 双宿主固定点验证 |
-| 2026-12-31 | [SESSION-20261231-04](sessions/SESSION-20261231-04.md) | ADR-0069 `Range(T)` / `RangeInclusive(T)` 双前端落地与 `NP-14` 收官 |

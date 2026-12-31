@@ -1,0 +1,6 @@
+// test_ssa_panic.mtm — CM-07 / TC-0293:
+// Verify SSA dual-emit for panic_default and trap intrinsics.
+function main(): i32 {
+    panic("boom");
+    return 0;
+}

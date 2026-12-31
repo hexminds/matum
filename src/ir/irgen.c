@@ -4331,6 +4331,7 @@ static IrOperand lower_panic(GenCtx *cx, ASTNode *node) {
         ArgList list;
         memset(&list, 0, sizeof(list));
         IrOperand msg = lower_expr(cx, node->args[0]);
+        SsaValue ssa_msg = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         arglist_add(&list, msg, TYPE_STRING, IR_ARG_GP);
         in = ir_emit(cx->fn, IR_INTRINSIC);
         in->intrinsic = IRI_PANIC_DEFAULT;
@@ -4338,14 +4339,26 @@ static IrOperand lower_panic(GenCtx *cx, ASTNode *node) {
         in->type = TYPE_VOID;
         in->args = list.v;
         in->arg_count = list.n;
+        if (cx->ssa_on && cx->ssa_cur) {
+            if (ssa_value_valid(ssa_msg)) {
+                SsaValue args[1] = {ssa_msg};
+                ssa_block_add_instr_args(cx->ssa_cur, IR_INTRINSIC, "panic_default", TYPE_VOID,
+                                         ssa_invalid(), 0, args, 1);
+            } else if (cx->ssa_func) {
+                cx->ssa_func->incomplete = 1;
+            }
+        }
     }
 
     in = ir_emit(cx->fn, IR_INTRINSIC);
     in->intrinsic = IRI_TRAP;
     in->line = node->line;
     in->type = TYPE_VOID;
-    if (cx->ssa_on && cx->ssa_func)
-        cx->ssa_func->incomplete = 1;
+    if (cx->ssa_on && cx->ssa_cur) {
+        ssa_block_add_instr(cx->ssa_cur, IR_INTRINSIC, "trap", TYPE_VOID, ssa_invalid(), 0,
+                            ssa_invalid(), ssa_invalid(), 0, 0, 0);
+        cx->ssa_last = ssa_invalid();
+    }
     return ir_imm(0, TYPE_NEVER);
 }
 
