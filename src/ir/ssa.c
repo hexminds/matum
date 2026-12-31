@@ -1017,21 +1017,68 @@ static void ssa_lower_emit_edge_moves(IrFunc *irf, const SsaBlock *target, const
     if (!target || arg_count <= 0)
         return;
     int n = arg_count < target->param_count ? arg_count : target->param_count;
-    /* 并行赋值保护：先全部快照到新临时变量，再依次写入目标块参数 */
-    IrOperand *snaps = (IrOperand *)malloc((size_t)n * sizeof(IrOperand));
-    for (int i = 0; i < n; i++) {
-        snaps[i] = ir_new_temp(irf, target->params[i].type);
-        IrInstr *mv = ir_emit(irf, IR_MOVE);
-        mv->dst = snaps[i];
-        mv->a = ssa_val_to_ir(args[i]);
-        mv->type = target->params[i].type;
+    if (n <= 0)
+        return;
+
+    /* 1. Identify trivial self-copies (dst == src) and skip them completely. */
+    unsigned char *skip = (unsigned char *)calloc((size_t)n, 1);
+    unsigned char *need_snap = (unsigned char *)calloc((size_t)n, 1);
+    IrOperand *snaps = (IrOperand *)calloc((size_t)n, sizeof(IrOperand));
+    if (!skip || !need_snap || !snaps) {
+        free(skip);
+        free(need_snap);
+        free(snaps);
+        return;
     }
+
+    int active = 0;
     for (int i = 0; i < n; i++) {
+        const char *dst_name = target->params[i].name;
+        if (args[i].kind == IRV_TEMP && args[i].name && dst_name &&
+            strcmp(args[i].name, dst_name) == 0) {
+            skip[i] = 1;
+        } else {
+            active++;
+        }
+    }
+    if (active == 0) {
+        free(skip);
+        free(need_snap);
+        free(snaps);
+        return;
+    }
+
+    /* 2. Only snapshot src[i] if a preceding non-skipped write (j < i) overwrites src[i]. */
+    for (int i = 0; i < n; i++) {
+        if (skip[i] || args[i].kind != IRV_TEMP || !args[i].name)
+            continue;
+        for (int j = 0; j < i; j++) {
+            if (skip[j] || !target->params[j].name)
+                continue;
+            if (strcmp(args[i].name, target->params[j].name) == 0) {
+                need_snap[i] = 1;
+                snaps[i] = ir_new_temp(irf, target->params[i].type);
+                IrInstr *mv = ir_emit(irf, IR_MOVE);
+                mv->dst = snaps[i];
+                mv->a = ssa_val_to_ir(args[i]);
+                mv->type = target->params[i].type;
+                break;
+            }
+        }
+    }
+
+    /* 3. Emit final assignments in ascending order. */
+    for (int i = 0; i < n; i++) {
+        if (skip[i])
+            continue;
         IrInstr *mv = ir_emit(irf, IR_MOVE);
         mv->dst = ir_temp_op(target->params[i].name, target->params[i].type);
-        mv->a = snaps[i];
+        mv->a = need_snap[i] ? snaps[i] : ssa_val_to_ir(args[i]);
         mv->type = target->params[i].type;
     }
+
+    free(skip);
+    free(need_snap);
     free(snaps);
 }
 

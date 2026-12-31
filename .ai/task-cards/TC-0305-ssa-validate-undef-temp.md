@@ -1,16 +1,18 @@
 ---
 title: 为 ssa_validate_program 补充未定义/非支配 temp 引用校验
-task_id: TC-0304
+task_id: TC-0305
 status: Done
 level: L2
 created: 2026-12-31T11:01:00+08:00
 whitelist:
   - src/ir/ssa.c
   - tests/ir_ssa/test.py
-  - .ai/task-cards/TC-0304-ssa-validate-undef-temp.md
+  - .ai/task-cards/TC-0305-ssa-validate-undef-temp.md
 ---
 
-# TC-0304 — 为 `ssa_validate_program` 补充未定义 / 非支配 temp 引用校验
+# TC-0305 — 为 `ssa_validate_program` 补充未定义 / 非支配 temp 引用校验
+
+> 注：原编号 `TC-0304`（原实现提交 `6a0e701`），因与更早创建的 [TC-0304-analyze-o1-l2-size-and-time.md](TC-0304-analyze-o1-l2-size-and-time.md)（提交 `7caf166`）冲突，重编为 `TC-0305`。
 
 ## 1. 背景与目标
 

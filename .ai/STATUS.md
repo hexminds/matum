@@ -5,7 +5,7 @@
 
 ## Overview
 
-- **Task cards**: 305 (Confirmed 18, Done 257, Completed 2, Abandoned 1, Approved 1, Ready 2, Unknown 24)
+- **Task cards**: 305 (Confirmed 18, Done 258, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
 - **Sessions**: 239 (latest: [SESSION-20261231-17](sessions/SESSION-20261231-17.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
@@ -29,8 +29,8 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
-| [TC-0304](task-cards/TC-0304-analyze-o1-l2-size-and-time.md) | Ready | L2 | 2026-12-31T10:45:00+08:00 | 剖析并收敛 -O1 下 L2 模块汇编体积与编译耗时膨胀热点 |
-| [TC-0304](task-cards/TC-0304-ssa-validate-undef-temp.md) | Done | L2 | 2026-12-31T11:01:00+08:00 | 为 ssa_validate_program 补充未定义/非支配 temp 引用校验 |
+| [TC-0305](task-cards/TC-0305-ssa-validate-undef-temp.md) | Done | L2 | 2026-12-31T11:01:00+08:00 | 为 ssa_validate_program 补充未定义/非支配 temp 引用校验 |
+| [TC-0304](task-cards/TC-0304-analyze-o1-l2-size-and-time.md) | Done | L2 | 2026-12-31T10:45:00+08:00 | 剖析并收敛 -O1 下 L2 模块汇编体积与编译耗时膨胀热点 |
 | [TC-0303](task-cards/TC-0303-fix-o1-l2-driver-parser-av.md) | Done | L2 | 2026-12-31T10:45:00+08:00 | 排查并修复 -O1 下 L2 driver / parser 的 0xC0000005 AV 崩溃及 SSA 校验补强 |
 | [TC-0302](task-cards/TC-0302-backfill-unlogged-bugs.md) | Done | L0 | 2026-12-31T10:45:00+08:00 | 补登历史提交中漏登的真实缺陷至 .ai/bug-log.md |
 | [TC-0301](task-cards/TC-0301-fix-bug127-lower-logical-ssa.md) | Done | L2 | 2026-12-31T10:36:00+08:00 | 修复 BUG-127：lower_logical 嵌套 &&/\|\| 时误写 sf->blocks[right_idx] 而非 cx->ssa_cur |
