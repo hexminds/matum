@@ -1,4 +1,5 @@
 #include "x64_common.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -158,28 +159,45 @@ void emit_load_narrow_typed(CodeBuf *cb, VarType type, const char *addr) {
 }
 
 void emit_struct_copy_regs(CodeBuf *cb, int sz) {
-    for (int k = 0; k < sz;) {
-        int chunk = sz - k;
+    int off = 0;
+    while (off < sz) {
+        int chunk = sz - off;
         if (chunk >= 8) {
-            buf_append(cb, "    mov r10, qword ptr [rax]\n");
-            buf_append(cb, "    mov qword ptr [r11], r10\n");
-            buf_append(cb, "    add rax, 8\n    add r11, 8\n");
-            k += 8;
+            if (off == 0) {
+                buf_append(cb, "    mov r10, qword ptr [rax]\n");
+                buf_append(cb, "    mov qword ptr [r11], r10\n");
+            } else {
+                buf_appendf(cb, "    mov r10, qword ptr [rax + %d]\n", off);
+                buf_appendf(cb, "    mov qword ptr [r11 + %d], r10\n", off);
+            }
+            off += 8;
         } else if (chunk >= 4) {
-            buf_append(cb, "    mov r10d, dword ptr [rax]\n");
-            buf_append(cb, "    mov dword ptr [r11], r10d\n");
-            buf_append(cb, "    add rax, 4\n    add r11, 4\n");
-            k += 4;
+            if (off == 0) {
+                buf_append(cb, "    mov r10d, dword ptr [rax]\n");
+                buf_append(cb, "    mov dword ptr [r11], r10d\n");
+            } else {
+                buf_appendf(cb, "    mov r10d, dword ptr [rax + %d]\n", off);
+                buf_appendf(cb, "    mov dword ptr [r11 + %d], r10d\n", off);
+            }
+            off += 4;
         } else if (chunk >= 2) {
-            buf_append(cb, "    mov r10w, word ptr [rax]\n");
-            buf_append(cb, "    mov word ptr [r11], r10w\n");
-            buf_append(cb, "    add rax, 2\n    add r11, 2\n");
-            k += 2;
+            if (off == 0) {
+                buf_append(cb, "    mov r10w, word ptr [rax]\n");
+                buf_append(cb, "    mov word ptr [r11], r10w\n");
+            } else {
+                buf_appendf(cb, "    mov r10w, word ptr [rax + %d]\n", off);
+                buf_appendf(cb, "    mov word ptr [r11 + %d], r10w\n", off);
+            }
+            off += 2;
         } else {
-            buf_append(cb, "    mov r10b, byte ptr [rax]\n");
-            buf_append(cb, "    mov byte ptr [r11], r10b\n");
-            buf_append(cb, "    inc rax\n    inc r11\n");
-            k += 1;
+            if (off == 0) {
+                buf_append(cb, "    mov r10b, byte ptr [rax]\n");
+                buf_append(cb, "    mov byte ptr [r11], r10b\n");
+            } else {
+                buf_appendf(cb, "    mov r10b, byte ptr [rax + %d]\n", off);
+                buf_appendf(cb, "    mov byte ptr [r11 + %d], r10b\n", off);
+            }
+            off += 1;
         }
     }
 }
@@ -539,4 +557,236 @@ void x64_ssa_print_stats_diff(const X64SsaFuncStat *before, int before_count,
            tot_i1 - tot_i0, tot_s0, tot_s1, tot_s1 - tot_s0, tot_f0, tot_f1, tot_f1 - tot_f0,
            tot_save0, tot_save1, tot_save1 - tot_save0, tot_noalias, tot_bc0, tot_bc1,
            tot_bc0 - tot_bc1);
+}
+
+/* ---- CM-09b：C11 x86-64 局部汇编窥孔优化 ---- */
+
+static int ph_is_gpr64(const char *s, int len) {
+    static const char *const regs[] = {
+        "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp",
+        "r8",  "r9",  "r10", "r11", "r12", "r13", "r14", "r15",
+    };
+    for (int i = 0; i < (int)(sizeof(regs) / sizeof(regs[0])); i++) {
+        if ((int)strlen(regs[i]) == len && strncmp(s, regs[i], (size_t)len) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static int ph_is_gpr_any(const char *s, int len) {
+    static const char *const regs[] = {
+        "rax",  "rbx",  "rcx",  "rdx",  "rsi",  "rdi",  "rbp",  "rsp",  "r8",   "r9",   "r10",
+        "r11",  "r12",  "r13",  "r14",  "r15",  "eax",  "ebx",  "ecx",  "edx",  "esi",  "edi",
+        "ebp",  "esp",  "r8d",  "r9d",  "r10d", "r11d", "r12d", "r13d", "r14d", "r15d", "ax",
+        "bx",   "cx",   "dx",   "si",   "di",   "bp",   "sp",   "r8w",  "r9w",  "r10w", "r11w",
+        "r12w", "r13w", "r14w", "r15w", "al",   "bl",   "cl",   "dl",   "sil",  "dil",  "bpl",
+        "spl",  "r8b",  "r9b",  "r10b", "r11b", "r12b", "r13b", "r14b", "r15b",
+    };
+    for (int i = 0; i < (int)(sizeof(regs) / sizeof(regs[0])); i++) {
+        if ((int)strlen(regs[i]) == len && strncmp(s, regs[i], (size_t)len) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static int ph_is_xmm(const char *s, int len) {
+    if (len < 4 || len > 5 || strncmp(s, "xmm", 3) != 0)
+        return 0;
+    if (len == 4)
+        return s[3] >= '0' && s[3] <= '9';
+    return s[3] == '1' && s[4] >= '0' && s[4] <= '5';
+}
+
+static int ph_contains_lit(const char *t, int len, const char *lit) {
+    int n = (int)strlen(lit);
+    if (n <= 0 || len < n)
+        return 0;
+    for (int i = 0; i + n <= len; i++) {
+        if (memcmp(t + i, lit, (size_t)n) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static int ph_is_barrier(const char *t, int len) {
+    if (len <= 0)
+        return 1;
+    if (t[len - 1] == ':')
+        return 1;
+    if (t[0] == ';' || t[0] == '.' || t[0] == 'j')
+        return 1;
+    if ((len >= 5 && strncmp(t, "call ", 5) == 0) || (len >= 3 && strncmp(t, "ret", 3) == 0) ||
+        (len >= 5 && strncmp(t, "lock ", 5) == 0) || (len >= 6 && strncmp(t, "mfence", 6) == 0) ||
+        (len >= 6 && strncmp(t, "lfence", 6) == 0) || (len >= 6 && strncmp(t, "sfence", 6) == 0) ||
+        (len >= 7 && strncmp(t, "EXTERN ", 7) == 0) ||
+        (len >= 7 && strncmp(t, "PUBLIC ", 7) == 0) || (len == 3 && strncmp(t, "END", 3) == 0))
+        return 1;
+    if (ph_contains_lit(t, len, " PROC") || ph_contains_lit(t, len, " ENDP"))
+        return 1;
+    return 0;
+}
+
+static int ph_parse_binop(const char *t, int len, const char *prefix, const char **dst,
+                          int *dst_len, const char **src, int *src_len) {
+    int plen = (int)strlen(prefix);
+    if (len <= plen || strncmp(t, prefix, (size_t)plen) != 0)
+        return 0;
+    const char *p = t + plen;
+    const char *end = t + len;
+    const char *comma = memchr(p, ',', (size_t)(end - p));
+    if (!comma)
+        return 0;
+    const char *d0 = p;
+    const char *d1 = comma;
+    while (d0 < d1 && (*d0 == ' ' || *d0 == '\t'))
+        d0++;
+    while (d1 > d0 && (d1[-1] == ' ' || d1[-1] == '\t'))
+        d1--;
+    const char *s0 = comma + 1;
+    const char *s1 = end;
+    while (s0 < s1 && (*s0 == ' ' || *s0 == '\t'))
+        s0++;
+    while (s1 > s0 && (s1[-1] == ' ' || s1[-1] == '\t' || s1[-1] == '\r'))
+        s1--;
+    if (d0 >= d1 || s0 >= s1)
+        return 0;
+    *dst = d0;
+    *dst_len = (int)(d1 - d0);
+    *src = s0;
+    *src_len = (int)(s1 - s0);
+    return 1;
+}
+
+static int ph_is_mem(const char *s, int len) {
+    return len > 2 && memchr(s, '[', (size_t)len) != NULL;
+}
+
+static int ph_span_eq(const char *a, int alen, const char *b, int blen) {
+    return alen == blen && memcmp(a, b, (size_t)alen) == 0;
+}
+
+static int ph_contains_reg(const char *mem, int mem_len, const char *reg, int reg_len) {
+    for (int i = 0; i + reg_len <= mem_len; i++) {
+        if (memcmp(mem + i, reg, (size_t)reg_len) == 0) {
+            int before_ok = (i == 0 || !isalnum((unsigned char)mem[i - 1]));
+            int after_ok = (i + reg_len == mem_len || !isalnum((unsigned char)mem[i + reg_len]));
+            if (before_ok && after_ok)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+void x64_peephole_optimize(CodeBuf *cb) {
+    if (!cb || !cb->buf || cb->len <= 0)
+        return;
+
+    CodeBuf out;
+    buf_init(&out);
+    if (out.cap < cb->len + 1) {
+        char *nb = (char *)realloc(out.buf, (size_t)cb->len + 1);
+        if (!nb)
+            return;
+        out.buf = nb;
+        out.cap = cb->len + 1;
+    }
+
+    int has_prev = 0;
+    int prev_op = 0; /* 1=mov, 2=movsd, 3=movss */
+    const char *prev_dst = NULL;
+    int prev_dst_len = 0;
+    const char *prev_src = NULL;
+    int prev_src_len = 0;
+
+    int pos = 0;
+    while (pos < cb->len) {
+        int line_start = pos;
+        while (pos < cb->len && cb->buf[pos] != '\n')
+            pos++;
+        int line_end = pos;
+        int has_nl = (pos < cb->len && cb->buf[pos] == '\n');
+        if (has_nl)
+            pos++;
+
+        const char *ls = cb->buf + line_start;
+        int llen = line_end - line_start;
+
+        const char *t = ls;
+        int tlen = llen;
+        while (tlen > 0 && (*t == ' ' || *t == '\t')) {
+            t++;
+            tlen--;
+        }
+        while (tlen > 0 && (t[tlen - 1] == ' ' || t[tlen - 1] == '\t' || t[tlen - 1] == '\r'))
+            tlen--;
+
+        /* Check if this line is a barrier (reset state and copy verbatim). */
+        if (ph_is_barrier(t, tlen)) {
+            has_prev = 0;
+            buf_appendf(&out, "%.*s%s", llen, ls, has_nl ? "\n" : "");
+            continue;
+        }
+
+        /* Rule 1: Self-move elimination (64-bit GPR or XMM). */
+        const char *d = NULL, *s = NULL;
+        int dlen = 0, slen = 0;
+        int cur_op = 0;
+        if (ph_parse_binop(t, tlen, "mov ", &d, &dlen, &s, &slen))
+            cur_op = 1;
+        else if (ph_parse_binop(t, tlen, "movsd ", &d, &dlen, &s, &slen))
+            cur_op = 2;
+        else if (ph_parse_binop(t, tlen, "movss ", &d, &dlen, &s, &slen))
+            cur_op = 3;
+        else if (ph_parse_binop(t, tlen, "movaps ", &d, &dlen, &s, &slen))
+            cur_op = 4;
+
+        if (cur_op == 1 && ph_is_gpr64(d, dlen) && ph_span_eq(d, dlen, s, slen))
+            continue;
+        if ((cur_op == 2 || cur_op == 3 || cur_op == 4) && ph_is_xmm(d, dlen) &&
+            ph_span_eq(d, dlen, s, slen))
+            continue;
+
+        /* Rule 2: cmp reg, 0 -> test reg, reg */
+        const char *cd = NULL, *cs = NULL;
+        int cdlen = 0, cslen = 0;
+        if (ph_parse_binop(t, tlen, "cmp ", &cd, &cdlen, &cs, &cslen) && ph_is_gpr_any(cd, cdlen) &&
+            cslen == 1 && cs[0] == '0') {
+            has_prev = 0;
+            buf_appendf(&out, "    test %.*s, %.*s%s", cdlen, cd, cdlen, cd, has_nl ? "\n" : "");
+            continue;
+        }
+
+        /* Rule 3: Redundant store-then-load (mem<-reg; reg<-mem or r64<-r64; r64<-r64). */
+        if (cur_op >= 1 && cur_op <= 3 && has_prev && prev_op == cur_op &&
+            ((ph_is_mem(prev_dst, prev_dst_len) && !ph_is_mem(prev_src, prev_src_len)) ||
+             (cur_op == 1 && ph_is_gpr64(prev_dst, prev_dst_len) &&
+              ph_is_gpr64(prev_src, prev_src_len))) &&
+            ph_span_eq(d, dlen, prev_src, prev_src_len) &&
+            ph_span_eq(s, slen, prev_dst, prev_dst_len)) {
+            continue;
+        }
+
+        /* Rule 4: Identical consecutive load (only when dst is not modified inside src). */
+        if (cur_op >= 1 && cur_op <= 3 && has_prev && prev_op == cur_op && !ph_is_mem(d, dlen) &&
+            ph_is_mem(s, slen) && ph_span_eq(d, dlen, prev_dst, prev_dst_len) &&
+            ph_span_eq(s, slen, prev_src, prev_src_len) && !ph_contains_reg(s, slen, d, dlen)) {
+            continue;
+        }
+
+        if (cur_op >= 1 && cur_op <= 3) {
+            has_prev = 1;
+            prev_op = cur_op;
+            prev_dst = d;
+            prev_dst_len = dlen;
+            prev_src = s;
+            prev_src_len = slen;
+        } else {
+            has_prev = 0;
+        }
+
+        buf_appendf(&out, "%.*s%s", llen, ls, has_nl ? "\n" : "");
+    }
+
+    free(cb->buf);
+    *cb = out;
 }

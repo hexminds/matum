@@ -792,4 +792,79 @@ if __name__ == "__main__":
     else:
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": o1me_name, "Status": "FAIL", "Detail": o1me_err})
+    # CM-09b / TC-0335: backend peephole, strength reduction, and offset-indexed copy
+    cm09b_name = "ir_ssa/test_cm09b_backend_opt"
+    cm09b_ok = False
+    cm09b_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        tmp_src = Path(tmpdir) / "cm09b_opt.mtm"
+        tmp_src.write_text(
+            "type Big = struct { a: i64; b: i64; c: i64; d: i64; };\n"
+            "function mul_pow2(x: i64): i64 { return x * 8; }\n"
+            "function sdiv_pow2(x: i64): i64 { return x / 4; }\n"
+            "function udiv_pow2(x: u64): u64 { return x / 16; }\n"
+            "function umod_pow2(x: u64): u64 { return x % 16; }\n"
+            "function shl_const(x: i64): i64 { return x << 3; }\n"
+            "function is_zero(x: i64): i64 { if (x == 0) { return 1; } return 0; }\n"
+            "function copy_big(x: Big): i64 { let y: Big = x; return y.a + y.d; }\n"
+            "function main(): i32 {\n"
+            "    if (mul_pow2(-5) != -40) { return 1; }\n"
+            "    if (mul_pow2(7) != 56) { return 2; }\n"
+            "    if (sdiv_pow2(-7) != -1) { return 3; }\n"
+            "    if (sdiv_pow2(-8) != -2) { return 4; }\n"
+            "    if (sdiv_pow2(7) != 1) { return 5; }\n"
+            "    if (udiv_pow2(cast(u64, 53)) != cast(u64, 3)) { return 6; }\n"
+            "    if (umod_pow2(cast(u64, 53)) != cast(u64, 5)) { return 7; }\n"
+            "    if (shl_const(6) != 48) { return 8; }\n"
+            "    if (is_zero(0) != 1 || is_zero(5) != 0) { return 9; }\n"
+            "    let b: Big;\n"
+            "    b.a = 10; b.b = 20; b.c = 30; b.d = 32;\n"
+            "    if (copy_big(b) != 42) { return 10; }\n"
+            "    return 42;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        asm_path = Path(tmpdir) / "cm09b_opt.asm"
+        exe = Path(tmpdir) / ("cm09b_opt.exe" if os.name == "nt" else "cm09b_opt")
+        c_asm = subprocess.run([comp, "-O1", "-S", "-c", str(asm_path), str(tmp_src)],
+                               capture_output=True, text=True)
+        c_exe = subprocess.run([comp, "-O1", "-o", str(exe), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_asm.returncode != 0 or c_exe.returncode != 0:
+            cm09b_err = f"compile rc={c_asm.returncode}/{c_exe.returncode}: {(c_exe.stderr or c_asm.stderr).strip()[:200]}"
+        else:
+            asm_txt = asm_path.read_text(encoding="utf-8", errors="replace")
+            r = subprocess.run([str(exe)], capture_output=True, text=True)
+            m_mul = re.search(r"matum_fn_mul_pow2\b[\s\S]*?ENDP", asm_txt)
+            m_sdiv = re.search(r"matum_fn_sdiv_pow2\b[\s\S]*?ENDP", asm_txt)
+            m_udiv = re.search(r"matum_fn_udiv_pow2\b[\s\S]*?ENDP", asm_txt)
+            m_umod = re.search(r"matum_fn_umod_pow2\b[\s\S]*?ENDP", asm_txt)
+            m_shl = re.search(r"matum_fn_shl_const\b[\s\S]*?ENDP", asm_txt)
+            m_zero = re.search(r"matum_fn_is_zero\b[\s\S]*?ENDP", asm_txt)
+            m_copy = re.search(r"matum_fn_copy_big\b[\s\S]*?ENDP", asm_txt)
+            if r.returncode != 42:
+                cm09b_err = f"run rc={r.returncode} (expected 42)"
+            elif not m_mul or "shl rax, 3" not in m_mul.group(0) or "imul" in m_mul.group(0):
+                cm09b_err = "mul_pow2 did not strength-reduce to shl rax, 3"
+            elif not m_sdiv or "sar rax, 2" not in m_sdiv.group(0) or "idiv" in m_sdiv.group(0):
+                cm09b_err = "sdiv_pow2 did not strength-reduce to bias+sar rax, 2"
+            elif not m_udiv or "shr rax, 4" not in m_udiv.group(0) or "\n    div " in m_udiv.group(0):
+                cm09b_err = "udiv_pow2 did not strength-reduce to shr rax, 4"
+            elif not m_umod or "and rax, 15" not in m_umod.group(0) or "\n    div " in m_umod.group(0):
+                cm09b_err = "umod_pow2 did not strength-reduce to and rax, 15"
+            elif not m_shl or "shl rax, 3" not in m_shl.group(0) or "push rcx" in m_shl.group(0):
+                cm09b_err = "shl_const did not emit direct shl rax, 3"
+            elif not m_zero or "cmp rax, 0" in m_zero.group(0) or "test rax, rax" not in m_zero.group(0):
+                cm09b_err = "is_zero did not fold cmp rax, 0 to test rax, rax"
+            elif not m_copy or "add rax, 8" in m_copy.group(0) or "add r11, 8" in m_copy.group(0):
+                cm09b_err = "copy_big still emits per-chunk add rax/r11, 8"
+            else:
+                cm09b_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if cm09b_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": cm09b_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": cm09b_name, "Status": "FAIL", "Detail": cm09b_err})
     tr.emit_suite_result(res)

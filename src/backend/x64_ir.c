@@ -1941,24 +1941,36 @@ static void emit_zero_mem(EmitCtx *cx, const IrInstr *in) {
     int sz = (int)in->imm;
     emit_load_scalar(cx, in->a);
     buf_append(cb, "    mov r11, rax\n");
+    if (sz > 0)
+        buf_append(cb, "    xor r10d, r10d\n");
     int off = 0;
     while (off + 8 <= sz) {
-        buf_append(cb, "    mov qword ptr [r11], 0\n");
-        buf_append(cb, "    add r11, 8\n");
+        if (off == 0)
+            buf_append(cb, "    mov qword ptr [r11], r10\n");
+        else
+            buf_appendf(cb, "    mov qword ptr [r11 + %d], r10\n", off);
         off += 8;
     }
     if (off + 4 <= sz) {
-        buf_append(cb, "    mov dword ptr [r11], 0\n");
-        buf_append(cb, "    add r11, 4\n");
+        if (off == 0)
+            buf_append(cb, "    mov dword ptr [r11], r10d\n");
+        else
+            buf_appendf(cb, "    mov dword ptr [r11 + %d], r10d\n", off);
         off += 4;
     }
     if (off + 2 <= sz) {
-        buf_append(cb, "    mov word ptr [r11], 0\n");
-        buf_append(cb, "    add r11, 2\n");
+        if (off == 0)
+            buf_append(cb, "    mov word ptr [r11], r10w\n");
+        else
+            buf_appendf(cb, "    mov word ptr [r11 + %d], r10w\n", off);
         off += 2;
     }
-    if (off < sz)
-        buf_append(cb, "    mov byte ptr [r11], 0\n");
+    if (off < sz) {
+        if (off == 0)
+            buf_append(cb, "    mov byte ptr [r11], r10b\n");
+        else
+            buf_appendf(cb, "    mov byte ptr [r11 + %d], r10b\n", off);
+    }
 }
 
 /* ============================================================
@@ -3902,6 +3914,9 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     else
         g_be->emit_file_trailer(&cb, program->need_src_buf, program->need_out_buf,
                                 program->need_src_name);
+
+    if (g_ssa_regalloc_prog)
+        x64_peephole_optimize(&cb);
 
     normalize_gas_to_tatum(&cb);
     return cb.buf;

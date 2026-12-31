@@ -788,6 +788,17 @@ static void emit_float_binop(CodeBuf *cb, const SsaEmitCtx *cx, const SsaInstr *
         emit_store_from_rax(cb, cx, in->result.id);
 }
 
+static int ssa_pow2_shift(long long v) {
+    if (v <= 0 || (v & (v - 1)) != 0)
+        return -1;
+    int s = 0;
+    while (v > 1) {
+        v >>= 1;
+        s++;
+    }
+    return s;
+}
+
 static void emit_binop(CodeBuf *cb, const SsaEmitCtx *cx, const SsaInstr *in) {
     if ((in->flags & IRF_FLOAT) || is_float_type(in->lhs.type)) {
         emit_float_binop(cb, cx, in);
@@ -798,8 +809,20 @@ static void emit_binop(CodeBuf *cb, const SsaEmitCtx *cx, const SsaInstr *in) {
     const char *setcc = cmp_setcc(op, is_unsigned);
     int div_slot = cx->edge_tmp_base + 8; /* Safe scratch slot if rdx/rcx must be preserved */
 
-    /* Shifts need count in CL; preserve rcx if it may hold a live SysV caller reg. */
+    /* Shifts need count in CL unless constant. */
     if (strcmp(op, "<<") == 0 || strcmp(op, ">>") == 0) {
+        if (in->rhs.kind == IRV_IMM && in->rhs.imm >= 0 && in->rhs.imm < 64) {
+            emit_load_rax(cb, cx, &in->lhs);
+            if (in->rhs.imm > 0) {
+                const char *mn = (strcmp(op, "<<") == 0) ? "shl" : (is_unsigned ? "shr" : "sar");
+                buf_appendf(cb, "    %s rax, %lld\n", mn, in->rhs.imm);
+            }
+            if (in->has_result) {
+                emit_normalize_int_rax(cb, in->type);
+                emit_store_from_rax(cb, cx, in->result.id);
+            }
+            return;
+        }
         if (cx->abi->is_sysv)
             buf_append(cb, "    push rcx\n");
         emit_load_rax(cb, cx, &in->rhs);
@@ -818,6 +841,81 @@ static void emit_binop(CodeBuf *cb, const SsaEmitCtx *cx, const SsaInstr *in) {
             emit_store_from_rax(cb, cx, in->result.id);
         }
         return;
+    }
+
+    /* Strength reduction for multiply by 0 / 1 / power of 2. */
+    if (strcmp(op, "*") == 0 && in->rhs.kind == IRV_IMM) {
+        long long imm = in->rhs.imm;
+        if (imm == 0) {
+            buf_append(cb, "    xor eax, eax\n");
+            if (in->has_result)
+                emit_store_from_rax(cb, cx, in->result.id);
+            return;
+        }
+        int sh = ssa_pow2_shift(imm);
+        if (sh >= 0 && sh < 64) {
+            emit_load_rax(cb, cx, &in->lhs);
+            if (sh > 0)
+                buf_appendf(cb, "    shl rax, %d\n", sh);
+            if (in->has_result) {
+                emit_normalize_int_rax(cb, in->type);
+                emit_store_from_rax(cb, cx, in->result.id);
+            }
+            return;
+        }
+    }
+
+    /* Strength reduction for division / modulo by 1 or positive power of 2. */
+    if ((strcmp(op, "/") == 0 || strcmp(op, "%") == 0) && in->rhs.kind == IRV_IMM) {
+        int sh = ssa_pow2_shift(in->rhs.imm);
+        if (sh == 0) {
+            /* x / 1 == x, x % 1 == 0 */
+            if (strcmp(op, "/") == 0)
+                emit_load_rax(cb, cx, &in->lhs);
+            else
+                buf_append(cb, "    xor eax, eax\n");
+            if (in->has_result) {
+                emit_normalize_int_rax(cb, in->type);
+                emit_store_from_rax(cb, cx, in->result.id);
+            }
+            return;
+        }
+        if (sh > 0 && is_unsigned) {
+            emit_load_rax(cb, cx, &in->lhs);
+            if (strcmp(op, "/") == 0) {
+                buf_appendf(cb, "    shr rax, %d\n", sh);
+            } else {
+                long long mask = in->rhs.imm - 1;
+                if (mask <= 2147483647LL) {
+                    buf_appendf(cb, "    and rax, %lld\n", mask);
+                } else {
+                    buf_appendf(cb, "    mov rcx, %lld\n    and rax, rcx\n", mask);
+                }
+            }
+            if (in->has_result) {
+                emit_normalize_int_rax(cb, in->type);
+                emit_store_from_rax(cb, cx, in->result.id);
+            }
+            return;
+        }
+        if (sh > 0 && sh <= 31 && !is_unsigned && strcmp(op, "/") == 0) {
+            /* Exact signed division toward zero: (x + ((x >> 63) & (2^s - 1))) >> s */
+            int save_rdx = cx->abi->is_sysv;
+            if (save_rdx)
+                buf_append(cb, "    push rdx\n");
+            emit_load_rax(cb, cx, &in->lhs);
+            buf_append(cb, "    cqo\n");
+            buf_appendf(cb, "    and edx, %lld\n", in->rhs.imm - 1);
+            buf_append(cb, "    add rax, rdx\n");
+            buf_appendf(cb, "    sar rax, %d\n", sh);
+            if (save_rdx)
+                buf_append(cb, "    pop rdx\n");
+            if (in->has_result) {
+                emit_normalize_int_rax(cb, in->type);
+                emit_store_from_rax(cb, cx, in->result.id);
+            }
+            return;
+        }
     }
 
     /* Division / modulo use rdx:rax. */
@@ -868,7 +966,10 @@ static void emit_binop(CodeBuf *cb, const SsaEmitCtx *cx, const SsaInstr *in) {
 
     emit_load_rax(cb, cx, &in->lhs);
     if (setcc) {
-        buf_appendf(cb, "    cmp rax, %s\n", rhs_op);
+        if (use_imm && in->rhs.imm == 0)
+            buf_append(cb, "    test rax, rax\n");
+        else
+            buf_appendf(cb, "    cmp rax, %s\n", rhs_op);
         buf_appendf(cb, "    %s al\n", setcc);
         buf_append(cb, "    movzx rax, al\n");
     } else if (strcmp(op, "+") == 0) {

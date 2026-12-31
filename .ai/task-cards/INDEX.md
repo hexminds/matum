@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 334 张：Confirmed 18、Done 287、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 335 张：Confirmed 18、Done 288、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（287）
+### Done（288）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -320,6 +320,7 @@
 | TC-0332 | CM-07 收官：补齐枚举 match 表达式（lower_match_expr）的 SSA 双发射 | L2 | 2026-12-31T21:45:00+08:00 | [TC-0332-cm07-ssa-match.md](TC-0332-cm07-ssa-match.md) |
 | TC-0333 | CM-09：修复 SSA 双发射中 IR_STRUCT_COPY 字节尺寸写死 0（BUG-156）与 match 绑定无负载枚举误绑栈地址（BUG-157） | L2 | 2026-12-31T21:55:00+08:00 | [TC-0333-cm09-fix-ssa-struct-copy-size-and-enum-bind.md](TC-0333-cm09-fix-ssa-struct-copy-size-and-enum-bind.md) |
 | TC-0334 | CM-09 收官：将 C11 默认优化档位切换为 -O1（保留显式 -O0） | L2 | 2026-12-31T22:07:00+08:00 | [TC-0334-cm09-default-opt-o1.md](TC-0334-cm09-default-opt-o1.md) |
+| TC-0335 | CM-09b：C11 后端窥孔优化、强度削减与定长拷贝/清零瘦身 | L2 | 2026-12-31T22:45:00+08:00 | [TC-0335-cm09b-backend-peephole-sr-wide-copy.md](TC-0335-cm09b-backend-peephole-sr-wide-copy.md) |
 
 ### Completed（2）
 
