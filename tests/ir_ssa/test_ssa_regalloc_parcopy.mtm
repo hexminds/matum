@@ -1,0 +1,36 @@
+// CM-08b / TC-0296: Parallel copy cycle-breaking and parameter aliasing regression test.
+// Exercises: GP swap loop, float swap loop, and multi-parameter forwarding.
+
+function swap_int_loop(a: i32, b: i32, n: i32): i32 {
+    let x: i32 = a;
+    let y: i32 = b;
+    let i: i32 = 0;
+    while (i < n) {
+        let t: i32 = x;
+        x = y;
+        y = t;
+        i = i + 1;
+    }
+    return x * 10 + y;
+}
+
+function swap_flt_loop(a: f64, b: f64, n: i32): i32 {
+    let x: f64 = a;
+    let y: f64 = b;
+    let i: i32 = 0;
+    while (i < n) {
+        let t: f64 = x;
+        x = y;
+        y = t;
+        i = i + 1;
+    }
+    let res: i32 = x * 10.0 + y;
+    return res;
+}
+
+function main(): void {
+    println(swap_int_loop(2, 7, 3));
+    println(swap_int_loop(2, 7, 4));
+    println(swap_flt_loop(3.0, 9.0, 5));
+    println(swap_flt_loop(3.0, 9.0, 6));
+}

@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 233 份：当前 233 份，归档 0 份。
+> 收录 234 份：当前 234 份，归档 0 份。
 
-### 2026-12（213 份）
+### 2026-12（214 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-31 | `SESSION-20261231-12` | CM-08b / TC-0296 `x64_ssa.c` 并行拷贝调度消除与 Win64 混合参数 ABI 对齐 | [SESSION-20261231-12.md](SESSION-20261231-12.md) |
 | 2026-12-31 | `SESSION-20261231-11` | CM-08 / TC-0295 为 `x64_ssa.c` 补齐浮点 XMM 寄存器分配发射 | [SESSION-20261231-11.md](SESSION-20261231-11.md) |
 | 2026-12-31 | `SESSION-20261231-10` | CM-08 / TC-0294 将 `ssa_regalloc` 接入 x64 后端 | [SESSION-20261231-10.md](SESSION-20261231-10.md) |
 | 2026-12-31 | `SESSION-20261231-09` | CM-07 / TC-0293 补齐 `lower_panic` SSA 双发射 | [SESSION-20261231-09.md](SESSION-20261231-09.md) |

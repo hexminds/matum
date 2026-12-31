@@ -365,9 +365,23 @@ if __name__ == "__main__":
             has_xmm = "addsd" in asm_text and "subsd" in asm_text and "mulsd" in asm_text
             if os.name == "nt":
                 has_xmm = has_xmm and ("xmm6" in asm_text)
+            # CM-08b / TC-0296: regression guard against parallel copy snapshot bloat (baseline 568 -> 302 cap).
+            fn_instrs = 0
+            in_fn = False
+            for line in asm_text.splitlines():
+                s = line.strip()
+                if s.startswith("matum_fn_flt_neg_and_cmp PROC") or s == "matum_fn_flt_neg_and_cmp:":
+                    in_fn = True
+                    continue
+                if in_fn and (s.endswith("ENDP") or s.startswith("matum_fn_")):
+                    break
+                if in_fn and s and not s.startswith(";") and not s.startswith("#") and not s.endswith(":"):
+                    fn_instrs += 1
             r = subprocess.run([str(exe)], capture_output=True, text=True)
             if not has_xmm:
                 raf_err = "expected float XMM ops (and xmm6 on Win64) in --ssa-regalloc-codegen asm"
+            elif fn_instrs <= 0 or fn_instrs > 302:
+                raf_err = f"flt_neg_and_cmp instr count {fn_instrs} exceeds regression budget 302"
             elif r.returncode != 0:
                 raf_err = f"run rc={r.returncode} (expected 0)"
             elif r.stdout != raf_expected_out:
@@ -381,4 +395,33 @@ if __name__ == "__main__":
     else:
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": raf_name, "Status": "FAIL", "Detail": raf_err})
+    # CM-08b / TC-0296: parallel copy cycle-breaking verification (GP & float swaps)
+    pc_name = "ir_ssa/test_ssa_regalloc_parcopy"
+    pc_src = ROOT / "tests/ir_ssa/test_ssa_regalloc_parcopy.mtm"
+    pc_expected_out = "72\n27\n93\n39\n"
+    pc_ok = False
+    pc_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        tmp_src = Path(tmpdir) / pc_src.name
+        tmp_src.write_bytes(pc_src.read_bytes())
+        exe = Path(tmpdir) / ("pc_test.exe" if os.name == "nt" else "pc_test")
+        c_exe = subprocess.run([comp, "--ssa-regalloc-codegen", "-o", str(exe), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_exe.returncode != 0:
+            pc_err = f"compile rc={c_exe.returncode}: {(c_exe.stderr or c_exe.stdout).strip()[:200]}"
+        else:
+            r = subprocess.run([str(exe)], capture_output=True, text=True)
+            if r.returncode != 0:
+                pc_err = f"run rc={r.returncode} (expected 0)"
+            elif r.stdout != pc_expected_out:
+                pc_err = f"stdout {r.stdout!r} != {pc_expected_out!r}"
+            else:
+                pc_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if pc_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": pc_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": pc_name, "Status": "FAIL", "Detail": pc_err})
     tr.emit_suite_result(res)

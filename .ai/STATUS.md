@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 295 (Confirmed 18, Done 249, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 23)
-- **Sessions**: 233 (latest: [SESSION-20261231-11](sessions/SESSION-20261231-11.md))
+- **Task cards**: 296 (Confirmed 18, Done 250, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 23)
+- **Sessions**: 234 (latest: [SESSION-20261231-12](sessions/SESSION-20261231-12.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0296](task-cards/TC-0296-cm08b-parallel-copy.md) | Done | L2 | 2026-12-31T09:28:00+08:00 | CM-08b：x64_ssa.c 并行拷贝（parallel copy）调度消除与同类型 cast 直传 |
 | [TC-0295](task-cards/TC-0295-cm08-ssa-regalloc-float.md) | Done | L2 | 2026-12-31T09:16:00+08:00 | CM-08 补完：为 x64_ssa.c 补齐浮点运算（XMM 寄存器分配、算术/比较/转换/跨调用保存） |
 | [TC-0294](task-cards/TC-0294-cm08-ssa-regalloc-backend.md) | Done | L2 | 2026-12-31T09:12:00+08:00 | CM-08：将 ssa_regalloc 接入 x64 后端（--ssa-regalloc-codegen 受控开关） |
 | [TC-0293](task-cards/TC-0293-cm07-ssa-panic.md) | Done | L2 | 2026-12-31T08:58:00+08:00 | CM-07：补齐 lower_panic 的 SSA 双发射（panic_default / trap） |
 | [TC-0292](task-cards/TC-0292-cm07-ssa-arr-unchecked.md) | Done | L2 | 2026-12-31T08:52:00+08:00 | CM-07：审计全部 19 处 incomplete = 1 并补齐定长数组 get_unchecked/set_unchecked 的 SSA 双发射 |
-| [TC-0291](task-cards/TC-0291-cm06-ssa-tuple-range.md) | Done | L2 | 2026-12-31T08:46:00+08:00 | CM-06：SSA 双发射补齐 AST_TUPLE 与 AST_RANGE 聚合构造，并审计 CM-06 全部 17 处 incomplete = 1 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-12](sessions/SESSION-20261231-12.md) | CM-08b / TC-0296 `x64_ssa.c` 并行拷贝调度消除与 Win64 混合参数 ABI 对齐 |
 | 2026-12-31 | [SESSION-20261231-11](sessions/SESSION-20261231-11.md) | CM-08 / TC-0295 为 `x64_ssa.c` 补齐浮点 XMM 寄存器分配发射 |
 | 2026-12-31 | [SESSION-20261231-10](sessions/SESSION-20261231-10.md) | CM-08 / TC-0294 将 `ssa_regalloc` 接入 x64 后端 |
 | 2026-12-31 | [SESSION-20261231-09](sessions/SESSION-20261231-09.md) | CM-07 / TC-0293 补齐 `lower_panic` SSA 双发射 |
 | 2026-12-31 | [SESSION-20261231-08](sessions/SESSION-20261231-08.md) | CM-07 / TC-0292 审计 19 处 `incomplete = 1` 并补齐 `get_unchecked`/`set_unchecked` SSA 双发射 |
-| 2026-12-31 | [SESSION-20261231-07](sessions/SESSION-20261231-07.md) | CM-06 / TC-0291 审计 17 处 `incomplete = 1` 并补齐 `AST_TUPLE` / `AST_RANGE` SSA 双发射 |

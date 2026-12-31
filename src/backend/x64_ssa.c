@@ -390,45 +390,256 @@ static void emit_move_val_to_id(CodeBuf *cb, const SsaEmitCtx *cx, const SsaValu
     emit_store_from_rax(cb, cx, dst_id);
 }
 
+typedef enum {
+    PC_LOC_NONE = 0,
+    PC_LOC_PHYS,
+    PC_LOC_SPILL,
+    PC_LOC_CALLER,
+    PC_LOC_TMP,
+    PC_LOC_VAL,
+} PCopyLocKind;
+
+typedef struct {
+    PCopyLocKind kind;
+    const char *reg;
+    int off; /* Positive offset from rbp (subtracted for SPILL/TMP, added for CALLER) */
+    SsaValue val;
+    int is_float;
+    int is_f64;
+} PCopyLoc;
+
+typedef struct {
+    PCopyLoc src;
+    PCopyLoc dst;
+    int done;
+} PCopy;
+
+static int pc_loc_same(const PCopyLoc *a, const PCopyLoc *b) {
+    if (a->kind != b->kind)
+        return 0;
+    if (a->kind == PC_LOC_PHYS)
+        return a->reg && b->reg && strcmp(a->reg, b->reg) == 0;
+    if (a->kind == PC_LOC_SPILL || a->kind == PC_LOC_CALLER)
+        return a->off == b->off;
+    if (a->kind == PC_LOC_TMP)
+        return 1;
+    return 0;
+}
+
+/* Emit a single scheduled copy src -> dst.
+ * When `is_param_phase` is non-zero, `xmm0` may hold a live incoming parameter
+ * and is therefore never used as a scratch register (only `rax` is used). */
+static void emit_pcopy_move(CodeBuf *cb, const SsaEmitCtx *cx, const PCopyLoc *src,
+                            const PCopyLoc *dst, int is_param_phase) {
+    int is_flt = dst->is_float || src->is_float;
+    int is_f64 = dst->is_f64 || src->is_f64;
+
+    if (src->kind == PC_LOC_VAL) {
+        if (is_flt) {
+            emit_load_xmm0(cb, cx, &src->val);
+            if (dst->kind == PC_LOC_PHYS)
+                buf_appendf(cb, "    movaps %s, xmm0\n", dst->reg);
+            else if (dst->kind == PC_LOC_SPILL || dst->kind == PC_LOC_TMP)
+                buf_appendf(cb,
+                            is_f64 ? "    movsd qword ptr [rbp - %d], xmm0\n"
+                                   : "    movss dword ptr [rbp - %d], xmm0\n",
+                            dst->off);
+        } else {
+            if (src->val.kind == IRV_IMM && dst->kind == PC_LOC_PHYS) {
+                if (src->val.imm == 0)
+                    buf_appendf(cb, "    mov %s, 0\n", dst->reg);
+                else
+                    buf_appendf(cb, "    mov %s, %lld\n", dst->reg, src->val.imm);
+            } else {
+                emit_load_rax(cb, cx, &src->val);
+                if (dst->kind == PC_LOC_PHYS)
+                    buf_appendf(cb, "    mov %s, rax\n", dst->reg);
+                else if (dst->kind == PC_LOC_SPILL || dst->kind == PC_LOC_TMP)
+                    buf_appendf(cb, "    mov qword ptr [rbp - %d], rax\n", dst->off);
+            }
+        }
+        return;
+    }
+
+    if (src->kind == PC_LOC_PHYS && dst->kind == PC_LOC_PHYS) {
+        if (strcmp(src->reg, dst->reg) == 0)
+            return;
+        if (is_flt)
+            buf_appendf(cb, "    movaps %s, %s\n", dst->reg, src->reg);
+        else
+            buf_appendf(cb, "    mov %s, %s\n", dst->reg, src->reg);
+        return;
+    }
+
+    if (src->kind == PC_LOC_PHYS) {
+        /* PHYS -> SPILL / TMP */
+        if (is_flt)
+            buf_appendf(cb,
+                        is_f64 ? "    movsd qword ptr [rbp - %d], %s\n"
+                               : "    movss dword ptr [rbp - %d], %s\n",
+                        dst->off, src->reg);
+        else
+            buf_appendf(cb, "    mov qword ptr [rbp - %d], %s\n", dst->off, src->reg);
+        return;
+    }
+
+    if (dst->kind == PC_LOC_PHYS) {
+        /* SPILL / TMP / CALLER -> PHYS */
+        const char *sign = (src->kind == PC_LOC_CALLER) ? "+" : "-";
+        if (is_flt)
+            buf_appendf(cb,
+                        is_f64 ? "    movsd %s, qword ptr [rbp %s %d]\n"
+                               : "    movss %s, dword ptr [rbp %s %d]\n",
+                        dst->reg, sign, src->off);
+        else
+            buf_appendf(cb, "    mov %s, qword ptr [rbp %s %d]\n", dst->reg, sign, src->off);
+        return;
+    }
+
+    /* MEM -> MEM: use rax when in param phase (never clobber live incoming xmm0),
+     * or xmm0/rax otherwise. */
+    const char *src_sign = (src->kind == PC_LOC_CALLER) ? "+" : "-";
+    if (is_flt && !is_param_phase) {
+        buf_appendf(cb,
+                    is_f64 ? "    movsd xmm0, qword ptr [rbp %s %d]\n"
+                           : "    movss xmm0, dword ptr [rbp %s %d]\n",
+                    src_sign, src->off);
+        buf_appendf(cb,
+                    is_f64 ? "    movsd qword ptr [rbp - %d], xmm0\n"
+                           : "    movss dword ptr [rbp - %d], xmm0\n",
+                    dst->off);
+    } else if (is_flt && !is_f64) {
+        buf_appendf(cb, "    mov eax, dword ptr [rbp %s %d]\n", src_sign, src->off);
+        buf_appendf(cb, "    mov dword ptr [rbp - %d], eax\n", dst->off);
+    } else {
+        buf_appendf(cb, "    mov rax, qword ptr [rbp %s %d]\n", src_sign, src->off);
+        buf_appendf(cb, "    mov qword ptr [rbp - %d], rax\n", dst->off);
+    }
+}
+
+static void emit_parallel_copies(CodeBuf *cb, const SsaEmitCtx *cx, PCopy *copies, int count,
+                                 int is_param_phase) {
+    int tmp_off = cx->edge_tmp_base + 8;
+    int remaining = 0;
+
+    for (int i = 0; i < count; i++) {
+        if (copies[i].dst.kind == PC_LOC_NONE || pc_loc_same(&copies[i].src, &copies[i].dst)) {
+            copies[i].done = 1;
+        } else {
+            copies[i].done = 0;
+            remaining++;
+        }
+    }
+
+    while (remaining > 0) {
+        int ready = -1;
+        for (int i = 0; i < count; i++) {
+            if (copies[i].done)
+                continue;
+            int blocked = 0;
+            for (int j = 0; j < count; j++) {
+                if (j == i || copies[j].done)
+                    continue;
+                if (pc_loc_same(&copies[j].src, &copies[i].dst)) {
+                    blocked = 1;
+                    break;
+                }
+            }
+            if (!blocked) {
+                ready = i;
+                break;
+            }
+        }
+
+        if (ready >= 0) {
+            emit_pcopy_move(cb, cx, &copies[ready].src, &copies[ready].dst, is_param_phase);
+            copies[ready].done = 1;
+            remaining--;
+            continue;
+        }
+
+        /* All remaining copies are blocked in cycle(s). Break one cycle using the
+         * single scratch slot [rbp - (edge_tmp_base + 8)]. */
+        int k = -1;
+        for (int i = 0; i < count; i++) {
+            if (!copies[i].done) {
+                k = i;
+                break;
+            }
+        }
+        if (k < 0)
+            break;
+
+        PCopyLoc tmp;
+        memset(&tmp, 0, sizeof(tmp));
+        tmp.kind = PC_LOC_TMP;
+        tmp.off = tmp_off;
+        tmp.is_float = copies[k].dst.is_float;
+        tmp.is_f64 = copies[k].dst.is_f64;
+
+        emit_pcopy_move(cb, cx, &copies[k].dst, &tmp, is_param_phase);
+        for (int j = 0; j < count; j++) {
+            if (!copies[j].done && pc_loc_same(&copies[j].src, &copies[k].dst)) {
+                copies[j].src.kind = PC_LOC_TMP;
+                copies[j].src.reg = NULL;
+                copies[j].src.off = tmp_off;
+            }
+        }
+    }
+}
+
 static void emit_edge_copies(CodeBuf *cb, const SsaEmitCtx *cx, int target_block_id,
                              const SsaValue *args, int arg_count) {
     const SsaBlock *tb = find_block(cx->sf, target_block_id);
     if (!tb || arg_count <= 0)
         return;
-    if (arg_count == 1) {
-        emit_move_val_to_id(cb, cx, &args[0], tb->params[0].value_id, tb->params[0].type);
+
+    PCopy stack_copies[16];
+    PCopy *copies = (arg_count <= 16) ? stack_copies : malloc((size_t)arg_count * sizeof(PCopy));
+    if (!copies)
         return;
-    }
-    /* Snapshot all edge sources into dedicated frame slots to guarantee
-     * parallel copy semantics (e.g. swap(a, b) in loops) without clobbering. */
+    memset(copies, 0, (size_t)arg_count * sizeof(PCopy));
+
     for (int i = 0; i < arg_count; i++) {
-        int slot_off = cx->edge_tmp_base + (i + 1) * 8;
-        if (is_float_type(tb->params[i].type)) {
-            int is_f64 = (type_strip_const(tb->params[i].type) == TYPE_F64);
-            emit_load_xmm0(cb, cx, &args[i]);
-            buf_appendf(cb,
-                        is_f64 ? "    movsd qword ptr [rbp - %d], xmm0\n"
-                               : "    movss dword ptr [rbp - %d], xmm0\n",
-                        slot_off);
+        VarType ptype = tb->params[i].type;
+        int is_flt = is_float_type(ptype);
+        int is_f64 = (type_strip_const(ptype) == TYPE_F64);
+        const X64SsaRegBinding *db = find_binding(cx, tb->params[i].value_id);
+        if (!db)
+            continue;
+
+        copies[i].dst.is_float = is_flt || db->is_float;
+        copies[i].dst.is_f64 = is_f64;
+        if (db->phys) {
+            copies[i].dst.kind = PC_LOC_PHYS;
+            copies[i].dst.reg = db->phys;
         } else {
-            emit_load_rax(cb, cx, &args[i]);
-            buf_appendf(cb, "    mov qword ptr [rbp - %d], rax\n", slot_off);
+            copies[i].dst.kind = PC_LOC_SPILL;
+            copies[i].dst.off = cx->spill_base + db->spill_rbp_off;
+        }
+
+        copies[i].src.is_float = is_flt || is_float_type(args[i].type);
+        copies[i].src.is_f64 = is_f64 || (type_strip_const(args[i].type) == TYPE_F64);
+        if (args[i].kind == IRV_TEMP || args[i].kind == IRV_LOCAL) {
+            const X64SsaRegBinding *sb = find_binding(cx, args[i].id);
+            if (sb && sb->phys) {
+                copies[i].src.kind = PC_LOC_PHYS;
+                copies[i].src.reg = sb->phys;
+            } else if (sb) {
+                copies[i].src.kind = PC_LOC_SPILL;
+                copies[i].src.off = cx->spill_base + sb->spill_rbp_off;
+            } else {
+                copies[i].dst.kind = PC_LOC_NONE;
+            }
+        } else {
+            copies[i].src.kind = PC_LOC_VAL;
+            copies[i].src.val = args[i];
         }
     }
-    for (int i = 0; i < arg_count; i++) {
-        int slot_off = cx->edge_tmp_base + (i + 1) * 8;
-        if (is_float_type(tb->params[i].type)) {
-            int is_f64 = (type_strip_const(tb->params[i].type) == TYPE_F64);
-            buf_appendf(cb,
-                        is_f64 ? "    movsd xmm0, qword ptr [rbp - %d]\n"
-                               : "    movss xmm0, dword ptr [rbp - %d]\n",
-                        slot_off);
-            emit_store_from_xmm0(cb, cx, tb->params[i].value_id, tb->params[i].type);
-        } else {
-            buf_appendf(cb, "    mov rax, qword ptr [rbp - %d]\n", slot_off);
-            emit_store_from_rax(cb, cx, tb->params[i].value_id);
-        }
-    }
+
+    emit_parallel_copies(cb, cx, copies, arg_count, 0);
+    if (copies != stack_copies)
+        free(copies);
 }
 
 static void emit_epilogue(CodeBuf *cb, const SsaEmitCtx *cx) {
@@ -655,6 +866,11 @@ static void emit_cast(CodeBuf *cb, const SsaEmitCtx *cx, const SsaInstr *in) {
     int dst_f = is_float_type(dst);
 
     if (src_f && dst_f) {
+        if (src == dst) {
+            if (in->has_result)
+                emit_move_val_to_id(cb, cx, &in->lhs, in->result.id, dst);
+            return;
+        }
         emit_load_xmm0(cb, cx, &in->lhs);
         if (src == TYPE_F32 && dst == TYPE_F64)
             buf_append(cb, "    cvtss2sd xmm0, xmm0\n");
@@ -742,44 +958,26 @@ static void emit_call(CodeBuf *cb, const SsaEmitCtx *cx, const SsaInstr *in) {
         int slot_off = cx->call_tmp_base + (i + 1) * 8;
         int is_flt = is_float_type(in->args[i].type);
         int is_f64 = (type_strip_const(in->args[i].type) == TYPE_F64);
-        if (cx->abi->is_sysv) {
-            if (is_flt) {
-                if (xmm_idx < cx->abi->call_max_xmm) {
-                    buf_appendf(cb,
-                                is_f64 ? "    movsd %s, qword ptr [rbp - %d]\n"
-                                       : "    movss %s, dword ptr [rbp - %d]\n",
-                                cx->abi->call_xmm_regs[xmm_idx++], slot_off);
-                } else {
-                    buf_appendf(cb, "    mov rax, qword ptr [rbp - %d]\n", slot_off);
-                    buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n",
-                                cx->abi->call_spill_base + (stack_slot++) * 8);
-                }
+        /* Match x64_ir.c's internal calling convention: independent gp/xmm counters. */
+        if (is_flt) {
+            if (xmm_idx < cx->abi->call_max_xmm) {
+                buf_appendf(cb,
+                            is_f64 ? "    movsd %s, qword ptr [rbp - %d]\n"
+                                   : "    movss %s, dword ptr [rbp - %d]\n",
+                            cx->abi->call_xmm_regs[xmm_idx++], slot_off);
             } else {
-                if (gp_idx < cx->abi->call_max_gp) {
-                    buf_appendf(cb, "    mov %s, qword ptr [rbp - %d]\n",
-                                cx->abi->call_gp_regs[gp_idx++], slot_off);
-                } else {
-                    buf_appendf(cb, "    mov rax, qword ptr [rbp - %d]\n", slot_off);
-                    buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n",
-                                cx->abi->call_spill_base + (stack_slot++) * 8);
-                }
+                buf_appendf(cb, "    mov rax, qword ptr [rbp - %d]\n", slot_off);
+                buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n",
+                            cx->abi->call_spill_base + (stack_slot++) * 8);
             }
         } else {
-            /* Win64: shared positional index across GP and XMM registers. */
-            if (i < cx->abi->call_max_gp) {
-                if (is_flt) {
-                    buf_appendf(cb,
-                                is_f64 ? "    movsd %s, qword ptr [rbp - %d]\n"
-                                       : "    movss %s, dword ptr [rbp - %d]\n",
-                                cx->abi->call_xmm_regs[i], slot_off);
-                } else {
-                    buf_appendf(cb, "    mov %s, qword ptr [rbp - %d]\n", cx->abi->call_gp_regs[i],
-                                slot_off);
-                }
+            if (gp_idx < cx->abi->call_max_gp) {
+                buf_appendf(cb, "    mov %s, qword ptr [rbp - %d]\n",
+                            cx->abi->call_gp_regs[gp_idx++], slot_off);
             } else {
-                int spill_off = cx->abi->call_spill_base + (i - cx->abi->call_max_gp) * 8;
                 buf_appendf(cb, "    mov rax, qword ptr [rbp - %d]\n", slot_off);
-                buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n", spill_off);
+                buf_appendf(cb, "    mov qword ptr [rsp + %d], rax\n",
+                            cx->abi->call_spill_base + (stack_slot++) * 8);
             }
         }
     }
@@ -798,9 +996,14 @@ static void emit_params(CodeBuf *cb, const SsaEmitCtx *cx) {
     if (n <= 0)
         return;
 
-    /* Two-phase copy via edge_tmp_base so writing a parameter into an allocated
-     * register (e.g. param 0 -> xmm1, or param 0 -> r8) can never clobber an
-     * incoming ABI parameter register (e.g. xmm1 / r8) before it is read. */
+    PCopy stack_copies[16];
+    PCopy *copies = (n <= 16) ? stack_copies : malloc((size_t)n * sizeof(PCopy));
+    if (!copies)
+        return;
+    memset(copies, 0, (size_t)n * sizeof(PCopy));
+
+    /* Schedule ABI incoming registers/stack slots -> allocated parameter locations
+     * via parallel copy so no live incoming register (including xmm0) is clobbered. */
     int gp_idx = 0;
     int xmm_idx = 0;
     int stack_idx = 0;
@@ -808,98 +1011,50 @@ static void emit_params(CodeBuf *cb, const SsaEmitCtx *cx) {
         VarType ptype = cx->fn->params[i].type;
         int is_flt = is_float_type(ptype);
         int is_f64 = (type_strip_const(ptype) == TYPE_F64);
-        int slot_off = cx->edge_tmp_base + (i + 1) * 8;
-        if (cx->abi->is_sysv) {
-            if (is_flt) {
-                if (xmm_idx < cx->abi->call_max_xmm) {
-                    const char *xreg = cx->abi->call_xmm_regs[xmm_idx++];
-                    buf_appendf(cb,
-                                is_f64 ? "    movsd qword ptr [rbp - %d], %s\n"
-                                       : "    movss dword ptr [rbp - %d], %s\n",
-                                slot_off, xreg);
-                } else if (cx->abi->read_stack_params) {
-                    int caller_off = cx->abi->stack_param_base + (stack_idx++) * 8;
-                    buf_appendf(cb,
-                                is_f64 ? "    movsd xmm0, qword ptr [rbp + %d]\n"
-                                       : "    movss xmm0, dword ptr [rbp + %d]\n",
-                                caller_off);
-                    buf_appendf(cb,
-                                is_f64 ? "    movsd qword ptr [rbp - %d], xmm0\n"
-                                       : "    movss dword ptr [rbp - %d], xmm0\n",
-                                slot_off);
-                }
-            } else {
-                if (gp_idx < cx->abi->max_param_slots) {
-                    const char *preg = cx->abi->param_regs64[gp_idx++];
-                    buf_appendf(cb, "    mov qword ptr [rbp - %d], %s\n", slot_off, preg);
-                } else if (cx->abi->read_stack_params) {
-                    int caller_off = cx->abi->stack_param_base + (stack_idx++) * 8;
-                    buf_appendf(cb, "    mov rax, qword ptr [rbp + %d]\n", caller_off);
-                    buf_appendf(cb, "    mov qword ptr [rbp - %d], rax\n", slot_off);
-                }
+        const X64SsaRegBinding *b = find_binding(cx, entry->params[i].value_id);
+
+        PCopyLoc src;
+        memset(&src, 0, sizeof(src));
+        src.is_float = is_flt;
+        src.is_f64 = is_f64;
+
+        /* Match x64_ir.c's internal calling convention: independent gp/xmm counters. */
+        if (is_flt) {
+            if (xmm_idx < cx->abi->call_max_xmm) {
+                src.kind = PC_LOC_PHYS;
+                src.reg = cx->abi->call_xmm_regs[xmm_idx++];
+            } else if (cx->abi->read_stack_params) {
+                src.kind = PC_LOC_CALLER;
+                src.off = cx->abi->stack_param_base + (stack_idx++) * 8;
             }
         } else {
-            /* Win64: shared positional slot index. */
-            if (i < cx->abi->max_param_slots) {
-                if (is_flt) {
-                    const char *xreg = cx->abi->call_xmm_regs[i];
-                    buf_appendf(cb,
-                                is_f64 ? "    movsd qword ptr [rbp - %d], %s\n"
-                                       : "    movss dword ptr [rbp - %d], %s\n",
-                                slot_off, xreg);
-                } else {
-                    const char *preg = cx->abi->param_regs64[i];
-                    buf_appendf(cb, "    mov qword ptr [rbp - %d], %s\n", slot_off, preg);
-                }
+            if (gp_idx < cx->abi->max_param_slots) {
+                src.kind = PC_LOC_PHYS;
+                src.reg = cx->abi->param_regs64[gp_idx++];
             } else if (cx->abi->read_stack_params) {
-                int caller_off = cx->abi->stack_param_base + (i - cx->abi->max_param_slots) * 8;
-                if (is_flt) {
-                    buf_appendf(cb,
-                                is_f64 ? "    movsd xmm0, qword ptr [rbp + %d]\n"
-                                       : "    movss xmm0, dword ptr [rbp + %d]\n",
-                                caller_off);
-                    buf_appendf(cb,
-                                is_f64 ? "    movsd qword ptr [rbp - %d], xmm0\n"
-                                       : "    movss dword ptr [rbp - %d], xmm0\n",
-                                slot_off);
-                } else {
-                    buf_appendf(cb, "    mov rax, qword ptr [rbp + %d]\n", caller_off);
-                    buf_appendf(cb, "    mov qword ptr [rbp - %d], rax\n", slot_off);
-                }
+                src.kind = PC_LOC_CALLER;
+                src.off = cx->abi->stack_param_base + (stack_idx++) * 8;
             }
+        }
+
+        if (!b || src.kind == PC_LOC_NONE)
+            continue;
+
+        copies[i].src = src;
+        copies[i].dst.is_float = is_flt || b->is_float;
+        copies[i].dst.is_f64 = is_f64;
+        if (b->phys) {
+            copies[i].dst.kind = PC_LOC_PHYS;
+            copies[i].dst.reg = b->phys;
+        } else {
+            copies[i].dst.kind = PC_LOC_SPILL;
+            copies[i].dst.off = cx->spill_base + b->spill_rbp_off;
         }
     }
 
-    for (int i = 0; i < n; i++) {
-        VarType ptype = cx->fn->params[i].type;
-        int is_flt = is_float_type(ptype);
-        int is_f64 = (type_strip_const(ptype) == TYPE_F64);
-        int slot_off = cx->edge_tmp_base + (i + 1) * 8;
-        const X64SsaRegBinding *b = find_binding(cx, entry->params[i].value_id);
-        if (!b)
-            continue;
-        if (is_flt) {
-            if (b->phys) {
-                buf_appendf(cb,
-                            is_f64 ? "    movsd %s, qword ptr [rbp - %d]\n"
-                                   : "    movss %s, dword ptr [rbp - %d]\n",
-                            b->phys, slot_off);
-            } else {
-                buf_appendf(cb,
-                            is_f64 ? "    movsd xmm0, qword ptr [rbp - %d]\n"
-                                   : "    movss xmm0, dword ptr [rbp - %d]\n",
-                            slot_off);
-                emit_store_from_xmm0(cb, cx, entry->params[i].value_id, ptype);
-            }
-        } else {
-            if (b->phys) {
-                buf_appendf(cb, "    mov %s, qword ptr [rbp - %d]\n", b->phys, slot_off);
-            } else {
-                buf_appendf(cb, "    mov rax, qword ptr [rbp - %d]\n", slot_off);
-                emit_store_from_rax(cb, cx, entry->params[i].value_id);
-            }
-        }
-    }
+    emit_parallel_copies(cb, cx, copies, n, 1);
+    if (copies != stack_copies)
+        free(copies);
 }
 
 int x64_ssa_try_emit_func(CodeBuf *out, const IrProgram *prog, const IrFunc *fn,
@@ -929,9 +1084,8 @@ int x64_ssa_try_emit_func(CodeBuf *out, const IrProgram *prog, const IrFunc *fn,
 
     int save_bytes = map->save_gp_count * 8 + map->save_xmm_count * 16;
     int spill_bytes = map->spill_slot_count * 8;
-    int edge_slots = max_edge_args > 0 ? max_edge_args : 1; /* Always >= 1 for 64-bit imm / div */
-    if (fn->param_count > edge_slots)
-        edge_slots = fn->param_count;
+    int edge_slots = 1; /* Single scratch slot shared by cycle-break, div, float rhs, 64-bit imm */
+    (void)max_edge_args;
     int edge_bytes = edge_slots * 8;
     int call_bytes = max_call_args * 8;
     int outgoing_stack_args =
