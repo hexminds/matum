@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 288 张：Confirmed 18、Done 243、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 22。
+> 收录 289 张：Confirmed 18、Done 243、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 23。
 
 ## By Status
 
@@ -302,7 +302,7 @@
 | --- | --- | --- | --- | --- |
 | TC-0087 | M6 长期开发计划：Matum + Tatum x64 裸机引导与命令行操作系统（Bochs 验证） | L2 | 2026-12-16 | [TC-0087-x64-freestanding-os-plan.md](TC-0087-x64-freestanding-os-plan.md) |
 
-### Unknown（22）
+### Unknown（23）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -328,3 +328,4 @@
 | TC-0251 | TC-0251 — 修复 BUG-115 / BUG-116 | - | - | [TC-0251-fix-bug115-bug116.md](TC-0251-fix-bug115-bug116.md) |
 | TC-0252 | TC-0252 — 修复 BUG-117（mod_idx == 0 与 src/lib 哨兵 -1 碰撞导致跨模块 sret 丢失） | - | - | [TC-0252-fix-bug117.md](TC-0252-fix-bug117.md) |
 | TC-0288 | TC-0288 — ADR-0070 路线 A S1：TinyCC 编译 `matum` stage0 与双宿主交叉固定点验证 | - | - | [TC-0288-adr0070-tinycc-s1-probe.md](TC-0288-adr0070-tinycc-s1-probe.md) |
+| TC-0289 | TC-0289 — ADR-0070 路线 A S2：全链路 TinyCC 闭环验证（`tatum c8302c62` + `matum 263df82`） | - | - | [TC-0289-adr0070-tinycc-s2-full-chain.md](TC-0289-adr0070-tinycc-s2-full-chain.md) |

@@ -5,7 +5,7 @@
 
 ## Overview
 
-- **Task cards**: 288 (Confirmed 18, Done 243, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 22)
+- **Task cards**: 289 (Confirmed 18, Done 243, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 23)
 - **Sessions**: 227 (latest: [SESSION-20261231-05](sessions/SESSION-20261231-05.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
@@ -29,11 +29,11 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0289](task-cards/TC-0289-adr0070-tinycc-s2-full-chain.md) | Unknown | - | - | TC-0289 — ADR-0070 路线 A S2：全链路 TinyCC 闭环验证（`tatum c8302c62` + `matum 263df82`） |
 | [TC-0288](task-cards/TC-0288-adr0070-tinycc-s1-probe.md) | Unknown | - | - | TC-0288 — ADR-0070 路线 A S1：TinyCC 编译 `matum` stage0 与双宿主交叉固定点验证 |
 | [TC-0287](task-cards/TC-0287-adr0069-range-type.md) | Done | L3 | 2026-12-31T02:03:00+08:00 | ADR-0069：范围类型 Range(T)/RangeInclusive(T) 与 ../..= 运算符（Q1=A, Q2=A, Q3=B，双前端同步） |
 | [TC-0286](task-cards/TC-0286-adr0068-untagged-union.md) | Done | L3 | 2026-12-31T01:40:00+08:00 | ADR-0068：原生非标签 union 类型（Q1=A, Q2=B, Q3=B，双前端同步） |
 | [TC-0285](task-cards/TC-0285-adr0067-never-type.md) | Done | L3 | 2026-12-31T01:09:30+08:00 | ADR-0067：永不返回类型 never（双前端同步 + panic_handler 收紧为 : never） |
-| [TC-0284](task-cards/TC-0284-np07-uefi-target.md) | Done | L2 | 2026-12-31T00:45:00+08:00 | NP-07：实现 --target=uefi 目标（PE32+ .efi、Microsoft x64 ABI、零宿主导入、双前端同步） |
 
 ## Recent 5 Sessions
 

@@ -1,7 +1,7 @@
 ---
 title: Matum 历史实测与演进归档日志
 doc_id: DEV-LOG
-version: 0.17
+version: 0.18
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -20,6 +20,11 @@ source_of_truth: false
 数字会过期，所以每条都带测量时间。**看数字先看时间。**
 
 ## 1. 最近一次实测
+
+- **ADR-0070 S2 / TC-0289 全链路 TinyCC 闭环达成（`tatum c8302c62` + `matum 263df82`）**（2026-12-31，Ubuntu 26.04.1 LTS `matrix`，关联 [ADR-0070](../adr/0070-full-source-bootstrap-strategy.md) 与 `.ai/task-cards/TC-0289-adr0070-tinycc-s2-full-chain.md`）：
+  - 用 `tcc 0.9.28rc` + `-DTATUM_STATIC_LINK=OFF` 零修改构建最新 `tatum` & `tatum-link`（`c8302c62`）：**`109/109`，0 报错**（产物 `/tmp/tcc-probe-tatum-latest/bin/{tatum,tatum-link}`），抓出 2 条非阻塞告警（`src/lang_obj_macho.c:436`、`src/link/link_ehframe.c:85`），已发跨仓补充交接单 `tatum/.ai/inbox/2026-12-31-matum-to-tatum-tinycc-s2-results.md`。
+  - 以 `tcc` 版 `matumc` + `tcc` 版 `tatum` + `tcc` 版 `tatum-link` 跑通 L2 12 模块三阶段固定点自举：`l2_stage1` 为 `480d030a4937baf89ef579f543704f05cd0ed11b2bd0c449dfb9841ad5fb04d8`，`l2_stage2 == l2_stage3 == GCC 15.2 链路 l2_stage2`（`75e0bb401010882176adc879e80cd70291d4900bac3b230228735896ea6f30f4`）。
+  - 此前在 `tatum aeb7dd0b` 上亦验证 `101/101` 0 报错 0 告警并跑通同哈希闭环。
 
 - **ADR-0070 S1 / TC-0288 全源码可信自举路线 A 首战达成：TinyCC 编译 `matum` stage0 与 GCC/TCC 双宿主交叉固定点**（2026-12-31，Ubuntu 26.04.1 LTS `matrix`，`matum` HEAD `263df82`，关联 [ADR-0070](../adr/0070-full-source-bootstrap-strategy.md) 与 `.ai/task-cards/TC-0288-adr0070-tinycc-s1-probe.md`）：
   - 在 `matrix` 安装 `/usr/local/tcc/bin/tcc`（`tcc version 0.9.28rc 2026-12-27 mob@ec246b3`），经 `git bundle` 同步本地 `263df82` 至 Ubuntu 后，用 `tcc -std=c11` 零修改编译 `src/` 全部 **33/33** 个源文件（`ok=33 fail=0 miss=0`，0 报错 0 告警）并链接出 `/tmp/tcc-probe-matum-head/matumc`（`1.1M`）。
