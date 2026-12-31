@@ -677,6 +677,26 @@ static int ph_contains_reg(const char *mem, int mem_len, const char *reg, int re
     return 0;
 }
 
+void x64_emit_debug_line(CodeBuf *cb, const char *path, int line, int *io_last_line) {
+    if (!cb || !path || !*path || !io_last_line || line <= 0 || line == *io_last_line)
+        return;
+    char norm[512];
+    size_t j = 0;
+    for (size_t i = 0; path[i] && j + 1 < sizeof(norm); i++) {
+        char ch = path[i];
+        if (ch == '\\')
+            ch = '/';
+        else if (ch == '"')
+            continue;
+        norm[j++] = ch;
+    }
+    norm[j] = '\0';
+    if (j > 0) {
+        buf_appendf(cb, "%%line %d \"%s\"\n", line, norm);
+        *io_last_line = line;
+    }
+}
+
 void x64_peephole_optimize(CodeBuf *cb) {
     if (!cb || !cb->buf || cb->len <= 0)
         return;

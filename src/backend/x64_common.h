@@ -33,6 +33,9 @@ void emit_struct_copy_regs(CodeBuf *cb, int sz);
  * 重复 load 并将 `cmp reg, 0` 折叠为 `test reg, reg`。 */
 void x64_peephole_optimize(CodeBuf *cb);
 
+/* 输出 Tatum 源码行号标记 `%line <line> "<norm-path>"`（ADR-0071 / CM-10）。 */
+void x64_emit_debug_line(CodeBuf *cb, const char *path, int line, int *io_last_line);
+
 /* ---- NP-11 S3b / TC-0246：x86-64 ABI 感知的 SSA 物理寄存器映射与溢出槽布局 ---- */
 typedef struct {
     int value_id;

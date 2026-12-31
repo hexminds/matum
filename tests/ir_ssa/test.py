@@ -937,4 +937,77 @@ if __name__ == "__main__":
     else:
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": cm10_name, "Status": "FAIL", "Detail": cm10_err})
+    # CM-10 S2 / TC-0337 (ADR-0071): -O1 -g propagates SsaInstr.line into x64_ssa %line markers
+    cm10s2_name = "ir_ssa/test_cm10_s2_o1_debug_info"
+    cm10s2_ok = False
+    cm10s2_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        tmp_src = Path(tmpdir) / "cm10_o1_dbg.mtm"
+        tmp_src.write_text(
+            "function calc(a: i32, b: i32): i32 {\n"
+            "    let c: i32 = a * 2;\n"
+            "    let d: i32 = b + 10;\n"
+            "    return c + d;\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    return calc(11, 10);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        asm_g = Path(tmpdir) / "cm10_o1_g.asm"
+        asm_no_g = Path(tmpdir) / "cm10_o1_nog.asm"
+        obj_g = Path(tmpdir) / "cm10_o1_dbg.obj"
+        exe_g = Path(tmpdir) / ("cm10_o1_dbg.exe" if os.name == "nt" else "cm10_o1_dbg")
+        fs_flags = ["--target=x64-freestanding", "--no-runtime"]
+        if os.name == "nt":
+            fs_flags.append("--object-format=win64")
+        c_g = subprocess.run(
+            [comp, "-O1", "-g", *fs_flags, "-S", "-c", str(asm_g), str(tmp_src)],
+            capture_output=True,
+            text=True,
+        )
+        c_nog = subprocess.run(
+            [comp, "-O1", *fs_flags, "-S", "-c", str(asm_no_g), str(tmp_src)],
+            capture_output=True,
+            text=True,
+        )
+        c_obj = subprocess.run(
+            [comp, "-O1", "-g", *fs_flags, "-o", str(obj_g), str(tmp_src)],
+            capture_output=True,
+            text=True,
+        )
+        c_exe = subprocess.run(
+            [comp, "-O1", "-g", "-o", str(exe_g), str(tmp_src)],
+            capture_output=True,
+            text=True,
+        )
+        if c_g.returncode != 0 or c_nog.returncode != 0 or c_obj.returncode != 0 or c_exe.returncode != 0:
+            cm10s2_err = (
+                f"rc g={c_g.returncode} nog={c_nog.returncode} "
+                f"obj={c_obj.returncode} exe={c_exe.returncode}: "
+                f"{(c_obj.stderr or c_exe.stderr or c_g.stderr).strip()[:200]}"
+            )
+        else:
+            txt_g = asm_g.read_text(encoding="utf-8", errors="replace")
+            txt_nog = asm_no_g.read_text(encoding="utf-8", errors="replace")
+            lines_found = re.findall(r'^%line (\d+) "([^"]+)"$', txt_g, re.MULTILINE)
+            line_nums = sorted({int(n) for n, _ in lines_found})
+            r = subprocess.run([str(exe_g)], capture_output=True, text=True)
+            if "%line " in txt_nog:
+                cm10s2_err = "default -O1 non-g output unexpectedly contains %line marker"
+            elif not ({2, 3, 4}.issubset(set(line_nums))):
+                cm10s2_err = f"expected %line to cover lines {{2, 3, 4}}, got {line_nums}"
+            elif any("\\" in p for _, p in lines_found):
+                cm10s2_err = f"expected normalized '/' paths in %line, got {lines_found}"
+            elif r.returncode != 42:
+                cm10s2_err = f"hosted -O1 -g run rc={r.returncode} (expected 42)"
+            else:
+                cm10s2_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if cm10s2_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": cm10s2_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": cm10s2_name, "Status": "FAIL", "Detail": cm10s2_err})
     tr.emit_suite_result(res)

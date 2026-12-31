@@ -2194,25 +2194,11 @@ static void emit_i128_divmod(CodeBuf *cb, int is_rem, int uns) {
 }
 
 static void emit_debug_line_marker(EmitCtx *cx, int line) {
-    if (!g_debug_info || line <= 0 || line == cx->last_debug_line || !g_emit_path || !*g_emit_path)
+    if (!g_debug_info)
         return;
     if (g_target != CODEGEN_GAS && g_target != CODEGEN_DARWIN && !g_win64_tatum)
         return;
-    char norm[512];
-    size_t j = 0;
-    for (size_t i = 0; g_emit_path[i] && j + 1 < sizeof(norm); i++) {
-        char ch = g_emit_path[i];
-        if (ch == '\\')
-            ch = '/';
-        else if (ch == '"')
-            continue;
-        norm[j++] = ch;
-    }
-    norm[j] = '\0';
-    if (j > 0) {
-        buf_appendf(cx->cb, "%%line %d \"%s\"\n", line, norm);
-        cx->last_debug_line = line;
-    }
+    x64_emit_debug_line(cx->cb, g_emit_path, line, &cx->last_debug_line);
 }
 
 static void emit_instr(EmitCtx *cx, const IrInstr *in) {
@@ -3814,8 +3800,12 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
                         : ((target == CODEGEN_GAS || target == CODEGEN_DARWIN) && !g_win64_tatum
                                ? &backend_abi_sysv
                                : &backend_abi_win64);
+                int emit_debug_tatum =
+                    g_debug_info &&
+                    (g_target == CODEGEN_GAS || g_target == CODEGEN_DARWIN || g_win64_tatum);
                 if (x64_ssa_try_emit_func(&cb, program, fn, g_ssa_regalloc_prog, matched_sf, g_be,
-                                          abi, fname, &ssa_label_counter))
+                                          abi, fname, &ssa_label_counter, emit_debug_tatum,
+                                          g_emit_path))
                     continue;
             }
         }

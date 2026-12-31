@@ -7431,6 +7431,7 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
     int saved_line = cx->fn ? cx->fn->cur_line : 0;
     if (cx->fn && node->line > 0)
         cx->fn->cur_line = node->line;
+    ssa_set_cur_line(cx->fn ? cx->fn->cur_line : 0);
     switch (node->type) {
     case AST_BLOCK: {
         cx->scope_depth++;
@@ -7581,6 +7582,7 @@ static void lower_stmt(GenCtx *cx, ASTNode *node) {
     }
     if (cx->fn)
         cx->fn->cur_line = saved_line;
+    ssa_set_cur_line(saved_line);
 }
 
 /* ---- C4 局部逃逸分析（TC-0181 / NP-12，ADR-0032 & ADR-0033） ----

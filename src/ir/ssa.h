@@ -159,6 +159,7 @@ SsaFunc *ssa_program_add_func(SsaProgram *p, const char *name, VarType ret_type)
 SsaBlock *ssa_func_add_block(SsaFunc *f, int id);
 
 /* 追加一个块参数，返回其值引用（参数名已 intern，值名与参数名一致）。 */
+void ssa_set_cur_line(int line);
 SsaValue ssa_block_add_param(SsaProgram *p, SsaBlock *blk, const char *name, VarType type);
 
 /* 向当前块追加一条 SSA 指令（单结果、至多两个源操作数）。 */

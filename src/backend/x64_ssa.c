@@ -33,6 +33,9 @@ typedef struct {
     int frame_alloc;   /* Exact value passed to `sub rsp, frame_alloc` */
     int label_base;    /* Base label id for this function's basic blocks */
     int has_call;
+    int debug_info;
+    const char *debug_path;
+    int last_debug_line;
 } SsaEmitCtx;
 
 static int align16(int n) { return (n + 15) & ~15; }
@@ -1216,7 +1219,8 @@ static void emit_params(CodeBuf *cb, const SsaEmitCtx *cx) {
 
 int x64_ssa_try_emit_func(CodeBuf *out, const IrProgram *prog, const IrFunc *fn,
                           const SsaProgram *ssa, const SsaFunc *sf, const Backend *be,
-                          const BackendAbi *abi, const char *fname, int *io_label_counter) {
+                          const BackendAbi *abi, const char *fname, int *io_label_counter,
+                          int debug_info, const char *debug_path) {
     int has_call = 0;
     int max_edge_args = 0;
     int max_call_args = 0;
@@ -1268,6 +1272,9 @@ int x64_ssa_try_emit_func(CodeBuf *out, const IrProgram *prog, const IrFunc *fn,
     cx.frame_alloc = frame_alloc;
     cx.label_base = *io_label_counter;
     cx.has_call = has_call;
+    cx.debug_info = debug_info;
+    cx.debug_path = debug_path;
+    cx.last_debug_line = 0;
 
     int max_blk_id = 0;
     for (int i = 0; i < sf->block_count; i++) {
@@ -1291,6 +1298,8 @@ int x64_ssa_try_emit_func(CodeBuf *out, const IrProgram *prog, const IrFunc *fn,
 
         for (int k = 0; k < blk->instr_count; k++) {
             const SsaInstr *in = &blk->instrs[k];
+            if (cx.debug_info)
+                x64_emit_debug_line(out, cx.debug_path, in->line, &cx.last_debug_line);
             switch (in->op) {
             case IR_MOVE:
             case IR_LOAD:

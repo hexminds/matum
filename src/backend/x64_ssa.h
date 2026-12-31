@@ -16,6 +16,7 @@
  */
 int x64_ssa_try_emit_func(CodeBuf *out, const IrProgram *prog, const IrFunc *fn,
                           const SsaProgram *ssa, const SsaFunc *sf, const Backend *be,
-                          const BackendAbi *abi, const char *fname, int *io_label_counter);
+                          const BackendAbi *abi, const char *fname, int *io_label_counter,
+                          int debug_info, const char *debug_path);
 
 #endif /* MATUM_X64_SSA_H */

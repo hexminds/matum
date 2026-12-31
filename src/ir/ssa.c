@@ -155,6 +155,10 @@ SsaValue ssa_block_add_param(SsaProgram *p, SsaBlock *blk, const char *name, Var
     return v;
 }
 
+static int g_ssa_cur_line = 0;
+
+void ssa_set_cur_line(int line) { g_ssa_cur_line = line > 0 ? line : 0; }
+
 void ssa_block_add_instr(SsaBlock *blk, IrOp op, const char *text, VarType type, SsaValue result,
                          int has_result, SsaValue lhs, SsaValue rhs, int has_rhs, long long imm,
                          int flags) {
@@ -171,6 +175,7 @@ void ssa_block_add_instr(SsaBlock *blk, IrOp op, const char *text, VarType type,
     ins->has_rhs = has_rhs;
     ins->imm = imm;
     ins->flags = flags;
+    ins->line = g_ssa_cur_line;
 }
 
 void ssa_block_add_call(SsaBlock *blk, const char *callee, VarType ret_type, SsaValue result,
@@ -183,6 +188,7 @@ void ssa_block_add_call(SsaBlock *blk, const char *callee, VarType ret_type, Ssa
     ins->type = ret_type;
     ins->result = result;
     ins->has_result = has_result;
+    ins->line = g_ssa_cur_line;
     ins->arg_count = arg_count;
     if (arg_count > 0) {
         ins->args = malloc((size_t)arg_count * sizeof(SsaValue));
@@ -201,6 +207,7 @@ void ssa_block_add_instr_args(SsaBlock *blk, IrOp op, const char *text, VarType 
     ins->type = type;
     ins->result = result;
     ins->has_result = has_result;
+    ins->line = g_ssa_cur_line;
     ins->arg_count = arg_count;
     if (arg_count > 0) {
         ins->args = malloc((size_t)arg_count * sizeof(SsaValue));
@@ -2309,6 +2316,7 @@ static int ssa_inline_func_calls(SsaProgram *p, SsaFunc *caller) {
             for (int ci = 0; ci < cb->instr_count; ci++) {
                 const SsaInstr *src = &cb->instrs[ci];
                 SsaInstr dst = *src;
+                dst.line = ins->line;
                 dst.args = NULL;
                 if (src->op == IR_INTRINSIC || src->op == IR_STORE_ARR ||
                     src->op == IR_ATOMIC_CMPXCHG) {
@@ -2344,6 +2352,7 @@ static int ssa_inline_func_calls(SsaProgram *p, SsaFunc *caller) {
                 mv.result = ins->result;
                 mv.has_result = 1;
                 mv.lhs = rv;
+                mv.line = ins->line;
                 new_arr[out++] = mv;
             }
 
