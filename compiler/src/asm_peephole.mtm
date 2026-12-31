@@ -109,6 +109,24 @@ unsafe function ph_parse_binop(buf: pointer(byte), off: i32, len: i32, prefix: S
     return 1;
 }
 
+unsafe function ph_is_reg32(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (tokens::buf_eq_lit(buf, off, len, "eax") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "ecx") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "edx") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "ebx") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "esi") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "edi") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r8d") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r9d") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r10d") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r11d") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r12d") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r13d") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r14d") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r15d") != 0) { return 1; }
+    return 0;
+}
+
 unsafe function ph_is_gp_reg(buf: pointer(byte), off: i32, len: i32): i32 {
     if (tokens::buf_eq_lit(buf, off, len, "rax") != 0) { return 1; }
     if (tokens::buf_eq_lit(buf, off, len, "rcx") != 0) { return 1; }
@@ -152,6 +170,53 @@ unsafe function ph_emit_xor_zero_reg(dst: pointer(asm_buf::AsmBuf), buf: pointer
 
 unsafe function ph_is_xmm_reg(buf: pointer(byte), off: i32, len: i32): i32 {
     return ph_starts_lit(buf, off, len, "xmm");
+}
+
+/* Emit an unsigned decimal u64 integer into dst. */
+unsafe function ph_emit_u64(dst: pointer(asm_buf::AsmBuf), u: u64): void {
+    if (u >= 10) { ph_emit_u64(dst, u / 10); }
+    let d: u64 = u % 10;
+    asm_buf::buf_ch(dst, 48 + cast(i32, d));
+}
+
+/* Emit a signed decimal i64 integer into dst. */
+unsafe function ph_emit_i64(dst: pointer(asm_buf::AsmBuf), v: i64): void {
+    if (v == 0) { asm_buf::buf_ch(dst, 48); return; }
+    if (v < 0) {
+        asm_buf::buf_ch(dst, 45);
+        ph_emit_u64(dst, cast(u64, 0 - v));
+    } else {
+        ph_emit_u64(dst, cast(u64, v));
+    }
+}
+
+/* Parse non-negative decimal integer in [off, off+len).
+ * Returns:
+ *   -2 : invalid / overflow (> 2^62) / not zero and not power of 2
+ *   -1 : exact 0
+ *   k  : exact 2^k with 0 <= k <= 62
+ */
+unsafe function ph_parse_pow2_exp(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (len <= 0 || len > 19) { return -2; }
+    let max_val: u64 = 4611686018427387904; /* 1 << 62 */
+    let v: u64 = 0;
+    let i: i32 = 0;
+    while (i < len) {
+        let c: i32 = cast(i32, dereference(buf + (off + i)));
+        if (c < 48 || c > 57) { return -2; }
+        let d: u64 = cast(u64, c - 48);
+        if (v > (max_val - d) / 10) { return -2; }
+        v = v * 10 + d;
+        i = i + 1;
+    }
+    if (v == 0) { return -1; }
+    if ((v & (v - 1)) != 0) { return -2; }
+    let k: i32 = 0;
+    while (v > 1) {
+        v = v >> 1;
+        k = k + 1;
+    }
+    return k;
 }
 
 /* Return 1 if next line does not read CPU flags (safe to turn mov r,0 into xor r32,r32). */
@@ -339,9 +404,9 @@ unsafe function ph_run_pass(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf:
             }
         }
 
-        /* Rule 6: self-copy elimination (mov x, x / movsd x, x) */
+        /* Rule 6: self-copy elimination (mov x, x) — keep 32-bit self-moves (zero-extend to 64-bit!) */
         if (b0 == 0 && ph_parse_binop(buf, o0, l0, "mov ", address(d1o), address(d1l), address(s1o), address(s1l)) != 0) {
-            if (ph_span_eq(buf, d1o, d1l, s1o, s1l) != 0) {
+            if (ph_span_eq(buf, d1o, d1l, s1o, s1l) != 0 && ph_is_reg32(buf, d1o, d1l) == 0) {
                 changed = 1;
                 i = i + 1;
                 continue;
@@ -419,6 +484,206 @@ unsafe function ph_run_pass(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf:
             }
         }
 
+        /* Rule 9b: imul reg, <0|1|2^k> -> xor / drop / shl reg, k */
+        if (b0 == 0 && ph_parse_binop(buf, o0, l0, "imul ", address(d1o), address(d1l), address(s1o), address(s1l)) != 0) {
+            if (ph_is_gp_reg(buf, d1o, d1l) != 0) {
+                let p2: i32 = ph_parse_pow2_exp(buf, s1o, s1l);
+                if (p2 == 0) {
+                    changed = 1;
+                    i = i + 1;
+                    continue;
+                }
+                if (p2 >= 1) {
+                    asm_buf::buf_str(dst, "    shl ");
+                    asm_buf::buf_span(dst, buf, d1o, d1l);
+                    asm_buf::buf_str(dst, ", ");
+                    ph_emit_i64(dst, cast(i64, p2));
+                    asm_buf::buf_ch(dst, 10);
+                    changed = 1;
+                    i = i + 1;
+                    continue;
+                }
+                if (p2 == -1 && i + 1 < count &&
+                    ph_flags_dead_at(buf, dereference(t_offs + (i + 1)), dereference(t_lens + (i + 1))) != 0) {
+                    if (ph_emit_xor_zero_reg(dst, buf, d1o, d1l) != 0) {
+                        changed = 1;
+                        i = i + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+
+        /* Rules 9a/10/11: mov rcx, <0|1|2^k> followed by imul / unsigned div / signed idiv */
+        if (b0 == 0 && i + 1 < count &&
+            ph_parse_binop(buf, o0, l0, "mov ", address(d1o), address(d1l), address(s1o), address(s1l)) != 0 &&
+            tokens::buf_eq_lit(buf, d1o, d1l, "rcx") != 0) {
+            let p2c: i32 = ph_parse_pow2_exp(buf, s1o, s1l);
+            if (p2c >= -1) {
+                let o1: i32 = dereference(t_offs + (i + 1)); let l1: i32 = dereference(t_lens + (i + 1));
+                /* Rule 9a: mov rcx, imm; imul rax, rcx */
+                if (tokens::buf_eq_lit(buf, o1, l1, "imul rax, rcx") != 0) {
+                    if (p2c == 0) {
+                        changed = 1;
+                        i = i + 2;
+                        continue;
+                    }
+                    if (p2c >= 1) {
+                        asm_buf::buf_str(dst, "    shl rax, ");
+                        ph_emit_i64(dst, cast(i64, p2c));
+                        asm_buf::buf_ch(dst, 10);
+                        changed = 1;
+                        i = i + 2;
+                        continue;
+                    }
+                    if (p2c == -1) {
+                        if (i + 2 < count &&
+                            ph_flags_dead_at(buf, dereference(t_offs + (i + 2)), dereference(t_lens + (i + 2))) != 0) {
+                            asm_buf::buf_str(dst, "    xor eax, eax\n");
+                        } else {
+                            asm_buf::buf_str(dst, "    mov rax, 0\n");
+                        }
+                        changed = 1;
+                        i = i + 2;
+                        continue;
+                    }
+                }
+                /* Rule 10a (u32): mov rcx, imm; mov eax, eax; mov ecx, ecx; xor edx, edx; div rcx [; mov rax, rdx] */
+                if (p2c >= 0 && p2c <= 31 && i + 4 < count) {
+                    let o2: i32 = dereference(t_offs + (i + 2)); let l2: i32 = dereference(t_lens + (i + 2));
+                    let o3: i32 = dereference(t_offs + (i + 3)); let l3: i32 = dereference(t_lens + (i + 3));
+                    let o4: i32 = dereference(t_offs + (i + 4)); let l4: i32 = dereference(t_lens + (i + 4));
+                    if (tokens::buf_eq_lit(buf, o1, l1, "mov eax, eax") != 0 &&
+                        tokens::buf_eq_lit(buf, o2, l2, "mov ecx, ecx") != 0 &&
+                        tokens::buf_eq_lit(buf, o3, l3, "xor edx, edx") != 0 &&
+                        tokens::buf_eq_lit(buf, o4, l4, "div rcx") != 0) {
+                        let is_mod32: i32 = 0;
+                        if (i + 5 < count &&
+                            tokens::buf_eq_lit(buf, dereference(t_offs + (i + 5)), dereference(t_lens + (i + 5)), "mov rax, rdx") != 0) {
+                            is_mod32 = 1;
+                        }
+                        if (is_mod32 != 0) {
+                            if (p2c == 0) {
+                                asm_buf::buf_str(dst, "    xor eax, eax\n");
+                            } else {
+                                let mask32: i64 = (cast(i64, 1) << p2c) - 1;
+                                asm_buf::buf_str(dst, "    and eax, ");
+                                ph_emit_i64(dst, mask32);
+                                asm_buf::buf_ch(dst, 10);
+                            }
+                            changed = 1;
+                            i = i + 6;
+                            continue;
+                        } else {
+                            asm_buf::buf_str(dst, "    mov eax, eax\n");
+                            if (p2c >= 1) {
+                                asm_buf::buf_str(dst, "    shr eax, ");
+                                ph_emit_i64(dst, cast(i64, p2c));
+                                asm_buf::buf_ch(dst, 10);
+                            }
+                            changed = 1;
+                            i = i + 5;
+                            continue;
+                        }
+                    }
+                }
+                /* Rule 10b (u64): mov rcx, imm; xor edx, edx; div rcx [; mov rax, rdx] */
+                if (p2c >= 0 && i + 2 < count) {
+                    let o2: i32 = dereference(t_offs + (i + 2)); let l2: i32 = dereference(t_lens + (i + 2));
+                    if (tokens::buf_eq_lit(buf, o1, l1, "xor edx, edx") != 0 &&
+                        tokens::buf_eq_lit(buf, o2, l2, "div rcx") != 0) {
+                        let is_mod: i32 = 0;
+                        if (i + 3 < count &&
+                            tokens::buf_eq_lit(buf, dereference(t_offs + (i + 3)), dereference(t_lens + (i + 3)), "mov rax, rdx") != 0) {
+                            is_mod = 1;
+                        }
+                        if (is_mod != 0) {
+                            if (p2c == 0) {
+                                asm_buf::buf_str(dst, "    xor eax, eax\n");
+                                changed = 1;
+                                i = i + 4;
+                                continue;
+                            }
+                            if (p2c <= 31) {
+                                let mask64: i64 = (cast(i64, 1) << p2c) - 1;
+                                asm_buf::buf_str(dst, "    and rax, ");
+                                ph_emit_i64(dst, mask64);
+                                asm_buf::buf_ch(dst, 10);
+                                changed = 1;
+                                i = i + 4;
+                                continue;
+                            }
+                        } else {
+                            if (p2c >= 1) {
+                                asm_buf::buf_str(dst, "    shr rax, ");
+                                ph_emit_i64(dst, cast(i64, p2c));
+                                asm_buf::buf_ch(dst, 10);
+                            }
+                            changed = 1;
+                            i = i + 3;
+                            continue;
+                        }
+                    }
+                }
+                /* Rule 11 (signed): mov rcx, imm; cqo; idiv rcx [; mov rax, rdx] */
+                if (p2c >= 0 && i + 2 < count) {
+                    let o2: i32 = dereference(t_offs + (i + 2)); let l2: i32 = dereference(t_lens + (i + 2));
+                    if (tokens::buf_eq_lit(buf, o1, l1, "cqo") != 0 &&
+                        tokens::buf_eq_lit(buf, o2, l2, "idiv rcx") != 0) {
+                        let is_smod: i32 = 0;
+                        if (i + 3 < count &&
+                            tokens::buf_eq_lit(buf, dereference(t_offs + (i + 3)), dereference(t_lens + (i + 3)), "mov rax, rdx") != 0) {
+                            is_smod = 1;
+                        }
+                        if (is_smod != 0) {
+                            if (p2c == 0) {
+                                asm_buf::buf_str(dst, "    xor eax, eax\n");
+                                changed = 1;
+                                i = i + 4;
+                                continue;
+                            }
+                            if (p2c <= 31) {
+                                let sh_bias: i64 = cast(i64, 64 - p2c);
+                                let neg_pow2: i64 = 0 - (cast(i64, 1) << p2c);
+                                asm_buf::buf_str(dst, "    cqo\n");
+                                asm_buf::buf_str(dst, "    mov rcx, rdx\n");
+                                asm_buf::buf_str(dst, "    shr rcx, ");
+                                ph_emit_i64(dst, sh_bias);
+                                asm_buf::buf_ch(dst, 10);
+                                asm_buf::buf_str(dst, "    add rcx, rax\n");
+                                asm_buf::buf_str(dst, "    and rcx, ");
+                                ph_emit_i64(dst, neg_pow2);
+                                asm_buf::buf_ch(dst, 10);
+                                asm_buf::buf_str(dst, "    sub rax, rcx\n");
+                                changed = 1;
+                                i = i + 4;
+                                continue;
+                            }
+                        } else {
+                            if (p2c == 0) {
+                                changed = 1;
+                                i = i + 3;
+                                continue;
+                            }
+                            let sh_bias2: i64 = cast(i64, 64 - p2c);
+                            asm_buf::buf_str(dst, "    cqo\n");
+                            asm_buf::buf_str(dst, "    mov rcx, rdx\n");
+                            asm_buf::buf_str(dst, "    shr rcx, ");
+                            ph_emit_i64(dst, sh_bias2);
+                            asm_buf::buf_ch(dst, 10);
+                            asm_buf::buf_str(dst, "    add rax, rcx\n");
+                            asm_buf::buf_str(dst, "    sar rax, ");
+                            ph_emit_i64(dst, cast(i64, p2c));
+                            asm_buf::buf_ch(dst, 10);
+                            changed = 1;
+                            i = i + 3;
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+
         ph_emit_raw_line(dst, buf, dereference(r_offs + i), dereference(r_lens + i));
         i = i + 1;
     }
@@ -430,14 +695,14 @@ unsafe function ph_run_pass(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf:
     return changed;
 }
 
-/* Optimize canonical MASM .code buffer into dst (up to 3 fixed-point passes). */
+/* Optimize canonical MASM .code buffer into dst (up to 4 fixed-point passes). */
 public unsafe function optimize_masm(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf::AsmBuf)): void {
     let cur: asm_buf::AsmBuf;
     asm_buf::asm_buf_init(address(cur));
     asm_buf::buf_span(address(cur), src.data, 0, src.len);
 
     let pass: i32 = 0;
-    while (pass < 3) {
+    while (pass < 4) {
         let nxt: asm_buf::AsmBuf;
         asm_buf::asm_buf_init(address(nxt));
         let ch: i32 = ph_run_pass(address(cur), address(nxt));

@@ -2127,3 +2127,17 @@
   - 回归用例：`tests/compiler_pkg/test.py::compiler_pkg/bug152_use_as_same_name`（红灯复现 `36/37` 失败，绿灯通过退出码 `42`）；
   - 复验：`python tools/verify.py --bootstrap` 全绿（L2 15 模块固定点 `F51B7F0D8B8364A712C3A5C0BAA5915F5F62EB8F677AC94D980BE0DA35F8E994`、C11 `1123/1123`、L2 `863/863`）。
 - **关联**：`BUG-151`、`TC-0312`、`TC-0313`、`488a7be`
+
+---
+
+### BUG-153 L2 `-O1` `asm_peephole.mtm` Rule 6 误删 32 位自拷贝 `mov eax, eax`，破坏 x86-64 `u32` 零扩展截断语义
+
+- **发现时间**：2026-12-31T18:28:00+08:00
+- **位置**：`compiler/src/asm_peephole.mtm`（Rule 6 自拷贝消除）
+- **现象**：`function wrap(a: u32): u32 { return (a + 2) / 2; }` 在 `a = 4294967295` 时，`-O0` 返回 `0`（用例退出 `42`），`-O1` 因 Rule 6 删去 `mov eax, eax` 导致 `rax = 0x1_0000_0001` 未截断为 32 位，最终右移/除法返回 `2147483648`（`0x80000000`）。
+- **判定**：**代码缺陷**。x86-64 下 32 位寄存器自拷贝 `mov r32, r32` 会将高 32 位清零，属于语义相关的零扩展操作，不可当作无操作删除。
+- **影响**：中（仅影响 L2 `-O1` 下内联 `u32` 溢出后未落栈直接参与右移/除法/比较的表达式）。
+- **状态**：`Fixed`（2026-12-31，TC-0315）
+  - 新增 `ph_is_reg32`，Rule 6 仅消除非 32 位寄存器的自拷贝；
+  - 在 `tests/compiler_pkg/test.py` 的 `compiler_pkg/cm18_s2_strength_reduce` 增加 `test_u32_wrap(4294967295)` 回归断言。
+- **关联**：`TC-0314`、`TC-0315`、`CM-18`

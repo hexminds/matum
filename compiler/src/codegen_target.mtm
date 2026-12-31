@@ -150,6 +150,11 @@ unsafe function emit_linux_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, ".hra_cp:\n");
     asm_buf::buf_str(ab, "    mov rdi, rax\n");
     asm_buf::buf_str(ab, "    mov rsi, r12\n");
+    asm_buf::buf_str(ab, "    mov rdx, rcx\n");
+    asm_buf::buf_str(ab, "    shr rcx, 3\n");
+    asm_buf::buf_str(ab, "    rep movsq\n");
+    asm_buf::buf_str(ab, "    mov ecx, edx\n");
+    asm_buf::buf_str(ab, "    and ecx, 7\n");
     asm_buf::buf_str(ab, "    rep movsb\n");
     asm_buf::buf_str(ab, ".hra_done:\n");
     asm_buf::buf_str(ab, "    pop r12\n");
@@ -800,6 +805,11 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "__mtm_dhr_cp:\n");
     asm_buf::buf_str(ab, "    mov rdi, rax\n");
     asm_buf::buf_str(ab, "    mov rsi, r12\n");
+    asm_buf::buf_str(ab, "    mov rdx, rcx\n");
+    asm_buf::buf_str(ab, "    shr rcx, 3\n");
+    asm_buf::buf_str(ab, "    rep movsq\n");
+    asm_buf::buf_str(ab, "    mov ecx, edx\n");
+    asm_buf::buf_str(ab, "    and ecx, 7\n");
     asm_buf::buf_str(ab, "    rep movsb\n");
     asm_buf::buf_str(ab, "__mtm_dhr_done:\n");
     asm_buf::buf_str(ab, "    pop r13\n");
@@ -1941,8 +1951,8 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "__mtm_df_attr_done:\n");
     asm_buf::buf_str(ab, "    mov rdi, r13\n");
     asm_buf::buf_str(ab, "    xor eax, eax\n");
-    asm_buf::buf_str(ab, "    mov ecx, 320\n");
-    asm_buf::buf_str(ab, "    rep stosb\n");
+    asm_buf::buf_str(ab, "    mov ecx, 40\n");
+    asm_buf::buf_str(ab, "    rep stosq\n");
     asm_buf::buf_str(ab, "    mov dword [r13], r8d\n");
     asm_buf::buf_str(ab, "    mov ecx, r15d\n");
     asm_buf::buf_str(ab, "    cmp ecx, 259\n");
@@ -1958,8 +1968,8 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "__mtm_df_end:\n");
     asm_buf::buf_str(ab, "    mov rdi, r13\n");
     asm_buf::buf_str(ab, "    xor eax, eax\n");
-    asm_buf::buf_str(ab, "    mov ecx, 320\n");
-    asm_buf::buf_str(ab, "    rep stosb\n");
+    asm_buf::buf_str(ab, "    mov ecx, 40\n");
+    asm_buf::buf_str(ab, "    rep stosq\n");
     asm_buf::buf_str(ab, "    mov dword [r13], 0\n");
     asm_buf::buf_str(ab, "    mov byte [r13 + 44], 46\n");
     asm_buf::buf_str(ab, "    xor eax, eax\n");

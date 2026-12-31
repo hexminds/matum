@@ -1281,6 +1281,95 @@ def main() -> int:
             add_check("compiler_pkg/cm18_o1_peephole", "run", "exit=42,smaller,deterministic", detail_cm18, ok_cm18, str(cm18_src))
         finally:
             tr.remove_path_safe(cm18_dir)
+
+        # CM-18 S2: verify L2 -O1 power-of-2 strength reduction (signed/unsigned i32/u32/i64/u64).
+        cm18s2_dir = root / "build" / "_cp_cm18_s2_sr"
+        cm18s2_src = cm18s2_dir / "sr.mtm"
+        cm18s2_asm0 = cm18s2_dir / "sr_o0.asm"
+        cm18s2_asm1a = cm18s2_dir / "sr_o1a.asm"
+        cm18s2_asm1b = cm18s2_dir / "sr_o1b.asm"
+        cm18s2_exe0 = cm18s2_dir / f"sr_o0{exe_ext}"
+        cm18s2_exe1 = cm18s2_dir / f"sr_o1{exe_ext}"
+        try:
+            tr.remove_path_safe(cm18s2_dir)
+            cm18s2_dir.mkdir(parents=True, exist_ok=True)
+            cm18s2_src.write_text(
+                'function test_i32(x: i32): i32 {\n'
+                '    let m: i32 = x * 8;\n'
+                '    let d: i32 = x / 4;\n'
+                '    let r: i32 = x % 4;\n'
+                '    let m1: i32 = x * 1;\n'
+                '    let d1: i32 = x / 1;\n'
+                '    let r1: i32 = x % 1;\n'
+                '    return m + d + r + m1 + d1 + r1;\n'
+                '}\n'
+                'function test_u32(x: u32): u32 {\n'
+                '    let m: u32 = x * 16;\n'
+                '    let d: u32 = x / 8;\n'
+                '    let r: u32 = x % 8;\n'
+                '    return m + d + r;\n'
+                '}\n'
+                'function test_i64(x: i64): i64 {\n'
+                '    let d: i64 = x / 2;\n'
+                '    let r: i64 = x % 2;\n'
+                '    let m: i64 = x * 4;\n'
+                '    return m + d + r;\n'
+                '}\n'
+                'function test_u64(x: u64): u64 {\n'
+                '    let d: u64 = x / 16;\n'
+                '    let r: u64 = x % 16;\n'
+                '    let m: u64 = x * 2;\n'
+                '    return m + d + r;\n'
+                '}\n'
+                'function test_u32_wrap(a: u32): u32 {\n'
+                '    return (a + 2) / 2;\n'
+                '}\n'
+                'function main(): i32 {\n'
+                '    if (test_i32(13) != 134) { return 1; }\n'
+                '    if (test_i32(-13) != -134) { return 2; }\n'
+                '    if (test_i32(-1) != -11) { return 3; }\n'
+                '    if (test_i32(0) != 0) { return 4; }\n'
+                '    if (test_u32(29) != 472) { return 5; }\n'
+                '    if (test_u32_wrap(4294967295) != 0) { return 10; }\n'
+                '    if (test_i64(-5) != -23) { return 6; }\n'
+                '    if (test_i64(-1) != -5) { return 7; }\n'
+                '    if (test_i64(7) != 32) { return 8; }\n'
+                '    if (test_u64(37) != 81) { return 9; }\n'
+                '    return 42;\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            rc_s0, out_s0 = run_s([str(out_exe), "-O0", "-S", str(cm18s2_asm0), str(cm18s2_src)])
+            rc_s1a, out_s1a = run_s([str(out_exe), "-O1", "-S", str(cm18s2_asm1a), str(cm18s2_src)])
+            rc_s1b, out_s1b = run_s([str(out_exe), "-O1", "-S", str(cm18s2_asm1b), str(cm18s2_src)])
+            rc_b0, out_b0 = run_s([str(out_exe), "-O0", "-o", str(cm18s2_exe0), str(cm18s2_src)])
+            rc_b1, out_b1 = run_s([str(out_exe), "-O1", "-o", str(cm18s2_exe1), str(cm18s2_src)])
+            ok_s2 = (rc_s0 == 0 and rc_s1a == 0 and rc_s1b == 0 and rc_b0 == 0 and rc_b1 == 0)
+            detail_s2 = ""
+            if not ok_s2:
+                detail_s2 = f"rc=({rc_s0},{rc_s1a},{rc_s1b},{rc_b0},{rc_b1}) {out_s1a.strip()} {out_b1.strip()}"
+            else:
+                a0 = cm18s2_asm0.read_text(encoding="utf-8", errors="replace")
+                a1a = cm18s2_asm1a.read_text(encoding="utf-8", errors="replace")
+                a1b = cm18s2_asm1b.read_text(encoding="utf-8", errors="replace")
+                rc_r0, _ = run_s([str(cm18s2_exe0)])
+                rc_r1, _ = run_s([str(cm18s2_exe1)])
+                det_ok = (a1a == a1b)
+                u_start = a1a.find("test_i32 PROC")
+                u_end = a1a.find("main ENDP", u_start) if u_start >= 0 else -1
+                u_body = a1a[u_start:u_end] if (u_start >= 0 and u_end > u_start) else ""
+                no_idiv = (len(u_body) > 0 and "idiv rcx" not in u_body)
+                no_div = (len(u_body) > 0 and "\n    div rcx" not in u_body)
+                no_imul = (len(u_body) > 0 and "imul rax, rcx" not in u_body)
+                has_shifts = ("shl rax," in u_body and "shr eax," in u_body and "sar rax," in u_body and "and rcx," in u_body)
+                ok_s2 = (rc_r0 == 42 and rc_r1 == 42 and det_ok and no_idiv and no_div and no_imul and has_shifts)
+                detail_s2 = (
+                    f"exit=({rc_r0},{rc_r1}) lines=({len(a0.splitlines())}->{len(a1a.splitlines())}) "
+                    f"det={det_ok} no_idiv={no_idiv} no_div={no_div} no_imul={no_imul} shifts={has_shifts}"
+                )
+            add_check("compiler_pkg/cm18_s2_strength_reduce", "run", "exit=42,no_div_imul,deterministic", detail_s2, ok_s2, str(cm18s2_src))
+        finally:
+            tr.remove_path_safe(cm18s2_dir)
     else:
         for skipped_name, skipped_type, skipped_exp in [
             ("compiler_pkg/parse_hello", "run", "ok"),
@@ -1311,6 +1400,7 @@ def main() -> int:
             ("compiler_pkg/bug151_qualified_same_name", "run", "exit=42"),
             ("compiler_pkg/bug152_use_as_same_name", "run", "exit=42"),
             ("compiler_pkg/cm18_o1_peephole", "run", "exit=42,smaller,deterministic"),
+            ("compiler_pkg/cm18_s2_strength_reduce", "run", "exit=42,no_div_imul,deterministic"),
         ]:
             add_check(skipped_name, skipped_type, skipped_exp, "skipped", False, "")
 

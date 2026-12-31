@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 314 (Confirmed 18, Done 267, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 246 (latest: [SESSION-20261231-24](sessions/SESSION-20261231-24.md))
+- **Task cards**: 315 (Confirmed 18, Done 268, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 247 (latest: [SESSION-20261231-25](sessions/SESSION-20261231-25.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0315](task-cards/TC-0315-cm18-s2-strength-reduction-wide-copy.md) | Done | L2 | 2026-12-31T18:25:00+08:00 | CM-18 第二切片：L2 -O1 2 的幂强度削减与 rep movsb/stosb 宽拷贝 |
 | [TC-0314](task-cards/TC-0314-cm18-l2-asm-peephole.md) | Done | L2 | 2026-12-31T18:10:00+08:00 | CM-18 第一切片：L2 -O1 局部窥孔优化模块（asm_peephole.mtm） |
 | [TC-0313](task-cards/TC-0313-fix-bug152-l2-use-as-alias.md) | Done | L2 | 2026-12-31T17:56:00+08:00 | 修复 BUG-152：L2 清单模式支持文件级 use ... as alias 模块别名解析 |
 | [TC-0312](task-cards/TC-0312-fix-bug151-l2-qualified-call-shadow.md) | Done | L2 | 2026-12-31T17:50:00+08:00 | 修复 BUG-151：L2 清单模式登记 [[module]].deps 模块别名并防止限定调用回退至本地同名函数 |
 | [TC-0311](task-cards/TC-0311-cm11-extract-asm-buf-and-target.md) | Done | L2 | 2026-12-31T17:40:00+08:00 | CM-11 第一切片：从 codegen_x64.mtm 抽离 asm_buf.mtm 与 codegen_target.mtm |
-| [TC-0310](task-cards/TC-0310-p2-repo-structure-cleanup.md) | Done | L2 | 2026-12-31T12:51:00+08:00 | P2 目录结构与命名统一（ByteBuffer.mtm、string_design 归档、src/pkg 归拢） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-25](sessions/SESSION-20261231-25.md) | CM-18 S2 / TC-0315 L2 `-O1` 2 的幂强度削减、宽拷贝与 `BUG-153` 修复 |
 | 2026-12-31 | [SESSION-20261231-24](sessions/SESSION-20261231-24.md) | CM-18 S1 / TC-0314 L2 `-O1` 局部窥孔优化与基准对比 |
 | 2026-12-31 | [SESSION-20261231-23](sessions/SESSION-20261231-23.md) | 修复 BUG-152（L2 清单模式 `use ns::mod as alias;` 模块别名解析） |
 | 2026-12-31 | [SESSION-20261231-22](sessions/SESSION-20261231-22.md) | BUG-151 / TC-0312 修复 L2 清单模式同名限定调用栈溢出 |
 | 2026-12-31 | [SESSION-20261231-21](sessions/SESSION-20261231-21.md) | CM-11 / TC-0311 抽离 `asm_buf.mtm` 与 `codegen_target.mtm` |
-| 2026-12-31 | [SESSION-20261231-20](sessions/SESSION-20261231-20.md) | TC-0309 统一 L2 驱动文件名为 `compiler/src/driver.mtm` |
