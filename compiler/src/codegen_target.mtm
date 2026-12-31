@@ -1,0 +1,2337 @@
+namespace compiler::codegen_target;
+
+import "stdio";
+
+use compiler::tokens;
+use compiler::asm_buf;
+
+unsafe function is_linux_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (tokens::buf_eq_lit(buf, off, len, "ExitProcess") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetStdHandle") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "WriteFile") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "ReadFile") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetProcessHeap") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "HeapAlloc") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "HeapReAlloc") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "HeapFree") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "CreateFileA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "CloseHandle") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetCommandLineA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetEnvironmentVariableA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "CreateProcessA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "WaitForSingleObject") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetExitCodeProcess") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetFileAttributesA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "DeleteFileA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "CreateDirectoryA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "RemoveDirectoryA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "MoveFileA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "CopyFileA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetCurrentProcessId") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "Sleep") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetLastError") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "FindFirstFileA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "FindNextFileA") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "FindClose") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "CreatePipe") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "SetHandleInformation") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "TerminateProcess") != 0) { return 1; }
+    return 0;
+}
+
+unsafe function emit_linux_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
+    asm_buf::buf_str(ab, "\nsection .text\n");
+    asm_buf::buf_str(ab, "global _start\n");
+    asm_buf::buf_str(ab, "global ExitProcess\n");
+    asm_buf::buf_str(ab, "global GetStdHandle\n");
+    asm_buf::buf_str(ab, "global WriteFile\n");
+    asm_buf::buf_str(ab, "global ReadFile\n");
+    asm_buf::buf_str(ab, "global GetProcessHeap\n");
+    asm_buf::buf_str(ab, "global HeapAlloc\n");
+    asm_buf::buf_str(ab, "global HeapReAlloc\n");
+    asm_buf::buf_str(ab, "global HeapFree\n");
+    asm_buf::buf_str(ab, "global CreateFileA\n");
+    asm_buf::buf_str(ab, "global CloseHandle\n");
+    asm_buf::buf_str(ab, "global GetCommandLineA\n");
+    asm_buf::buf_str(ab, "global GetEnvironmentVariableA\n");
+    asm_buf::buf_str(ab, "global CreateProcessA\n");
+    asm_buf::buf_str(ab, "global WaitForSingleObject\n");
+    asm_buf::buf_str(ab, "global GetExitCodeProcess\n");
+    asm_buf::buf_str(ab, "global GetFileAttributesA\n");
+    asm_buf::buf_str(ab, "global DeleteFileA\n");
+    asm_buf::buf_str(ab, "global CreateDirectoryA\n");
+    asm_buf::buf_str(ab, "global RemoveDirectoryA\n");
+    asm_buf::buf_str(ab, "global MoveFileA\n");
+    asm_buf::buf_str(ab, "global CopyFileA\n");
+    asm_buf::buf_str(ab, "global GetCurrentProcessId\n");
+    asm_buf::buf_str(ab, "global Sleep\n");
+    asm_buf::buf_str(ab, "global GetLastError\n");
+    asm_buf::buf_str(ab, "global FindFirstFileA\n");
+    asm_buf::buf_str(ab, "global FindNextFileA\n");
+    asm_buf::buf_str(ab, "global FindClose\n");
+    asm_buf::buf_str(ab, "global CreatePipe\n");
+    asm_buf::buf_str(ab, "global SetHandleInformation\n");
+    asm_buf::buf_str(ab, "global TerminateProcess\n\n");
+
+    asm_buf::buf_str(ab, "_start:\n");
+    asm_buf::buf_str(ab, "    mov rcx, [rsp]\n");
+    asm_buf::buf_str(ab, "    mov [rel __mtm_argc], rcx\n");
+    asm_buf::buf_str(ab, "    lea rax, [rsp + 8]\n");
+    asm_buf::buf_str(ab, "    mov [rel __mtm_argv], rax\n");
+    asm_buf::buf_str(ab, "    lea rdx, [rax + rcx*8 + 8]\n");
+    asm_buf::buf_str(ab, "    mov [rel __mtm_envp], rdx\n");
+    asm_buf::buf_str(ab, "    xor rbp, rbp\n");
+    asm_buf::buf_str(ab, "    sub rsp, 8\n");
+    asm_buf::buf_str(ab, "    jmp matum_start\n\n");
+
+    /* ExitProcess(ecx) */
+    asm_buf::buf_str(ab, "ExitProcess:\n");
+    asm_buf::buf_str(ab, "    mov edi, ecx\n");
+    asm_buf::buf_str(ab, "    mov eax, 60\n");
+    asm_buf::buf_str(ab, "    syscall\n\n");
+
+    /* GetProcessHeap() -> 1 */
+    asm_buf::buf_str(ab, "GetProcessHeap:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* HeapAlloc(rcx=heap, edx=flags, r8=size) via sys_brk(12) with 16B header */
+    asm_buf::buf_str(ab, "HeapAlloc:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    mov rbx, r8\n");
+    asm_buf::buf_str(ab, "    add rbx, 31\n");
+    asm_buf::buf_str(ab, "    and rbx, -16\n");
+    asm_buf::buf_str(ab, "    mov rax, [rel __mtm_brk_cur]\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jnz .ha_have\n");
+    asm_buf::buf_str(ab, "    mov eax, 12\n");
+    asm_buf::buf_str(ab, "    xor edi, edi\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    mov [rel __mtm_brk_cur], rax\n");
+    asm_buf::buf_str(ab, ".ha_have:\n");
+    asm_buf::buf_str(ab, "    mov r9, rax\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rax + rbx]\n");
+    asm_buf::buf_str(ab, "    mov eax, 12\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    cmp rax, rdi\n");
+    asm_buf::buf_str(ab, "    jb .ha_fail\n");
+    asm_buf::buf_str(ab, "    mov [rel __mtm_brk_cur], rax\n");
+    asm_buf::buf_str(ab, "    sub rbx, 16\n");
+    asm_buf::buf_str(ab, "    mov [r9], rbx\n");
+    asm_buf::buf_str(ab, "    lea rax, [r9 + 16]\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, ".ha_fail:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* HeapReAlloc(rcx=heap, edx=flags, r8=ptr, r9=new_size) */
+    asm_buf::buf_str(ab, "HeapReAlloc:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    mov r12, r8\n");
+    asm_buf::buf_str(ab, "    mov rbx, r9\n");
+    asm_buf::buf_str(ab, "    mov r8, r9\n");
+    asm_buf::buf_str(ab, "    call HeapAlloc\n");
+    asm_buf::buf_str(ab, "    test r12, r12\n");
+    asm_buf::buf_str(ab, "    jz .hra_done\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jz .hra_done\n");
+    asm_buf::buf_str(ab, "    mov rcx, [r12 - 16]\n");
+    asm_buf::buf_str(ab, "    cmp rcx, rbx\n");
+    asm_buf::buf_str(ab, "    jbe .hra_cp\n");
+    asm_buf::buf_str(ab, "    mov rcx, rbx\n");
+    asm_buf::buf_str(ab, ".hra_cp:\n");
+    asm_buf::buf_str(ab, "    mov rdi, rax\n");
+    asm_buf::buf_str(ab, "    mov rsi, r12\n");
+    asm_buf::buf_str(ab, "    rep movsb\n");
+    asm_buf::buf_str(ab, ".hra_done:\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    asm_buf::buf_str(ab, "HeapFree:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* GetStdHandle(ecx): -10->0, -12->2, else 1 */
+    asm_buf::buf_str(ab, "GetStdHandle:\n");
+    asm_buf::buf_str(ab, "    cmp ecx, -10\n");
+    asm_buf::buf_str(ab, "    je .gsh_in\n");
+    asm_buf::buf_str(ab, "    cmp ecx, -12\n");
+    asm_buf::buf_str(ab, "    je .gsh_err\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, ".gsh_in:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, ".gsh_err:\n");
+    asm_buf::buf_str(ab, "    mov eax, 2\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* CreateFileA(rcx=path, edx=access, ...) */
+    asm_buf::buf_str(ab, "CreateFileA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    xor esi, esi\n");
+    asm_buf::buf_str(ab, "    test edx, 0x40000000\n");
+    asm_buf::buf_str(ab, "    jz .cfa_rd\n");
+    asm_buf::buf_str(ab, "    mov esi, 0x241\n");
+    asm_buf::buf_str(ab, ".cfa_rd:\n");
+    asm_buf::buf_str(ab, "    mov edx, 0x1A4\n");
+    asm_buf::buf_str(ab, "    mov eax, 2\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jns .cfa_ok\n");
+    asm_buf::buf_str(ab, "    mov rax, -1\n");
+    asm_buf::buf_str(ab, ".cfa_ok:\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* ReadFile(rcx=fd, rdx=buf, r8d=count, r9=&nread) */
+    asm_buf::buf_str(ab, "ReadFile:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    push r9\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov rsi, rdx\n");
+    asm_buf::buf_str(ab, "    mov edx, r8d\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop r9\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    js .rf_err\n");
+    asm_buf::buf_str(ab, "    test r9, r9\n");
+    asm_buf::buf_str(ab, "    jz .rf_ok\n");
+    asm_buf::buf_str(ab, "    mov dword [r9], eax\n");
+    asm_buf::buf_str(ab, ".rf_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, ".rf_err:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* WriteFile(rcx=fd, rdx=buf, r8d=count, r9=&nwritten) */
+    asm_buf::buf_str(ab, "WriteFile:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    push r9\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov rsi, rdx\n");
+    asm_buf::buf_str(ab, "    mov edx, r8d\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop r9\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    js .wf_err\n");
+    asm_buf::buf_str(ab, "    test r9, r9\n");
+    asm_buf::buf_str(ab, "    jz .wf_ok\n");
+    asm_buf::buf_str(ab, "    mov dword [r9], eax\n");
+    asm_buf::buf_str(ab, ".wf_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, ".wf_err:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* CloseHandle(rcx=fd) */
+    asm_buf::buf_str(ab, "CloseHandle:\n");
+    asm_buf::buf_str(ab, "    cmp rcx, 3\n");
+    asm_buf::buf_str(ab, "    jl .ch_ok\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov eax, 3\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, ".ch_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* GetCommandLineA() */
+    asm_buf::buf_str(ab, "GetCommandLineA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    cmp byte [rel __mtm_cmdline_init], 0\n");
+    asm_buf::buf_str(ab, "    jnz .gcl_done\n");
+    asm_buf::buf_str(ab, "    mov byte [rel __mtm_cmdline_init], 1\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rel __mtm_cmdline]\n");
+    asm_buf::buf_str(ab, "    mov r8, [rel __mtm_argc]\n");
+    asm_buf::buf_str(ab, "    mov r9, [rel __mtm_argv]\n");
+    asm_buf::buf_str(ab, "    xor r10, r10\n");
+    asm_buf::buf_str(ab, ".gcl_arg:\n");
+    asm_buf::buf_str(ab, "    cmp r10, r8\n");
+    asm_buf::buf_str(ab, "    jge .gcl_end\n");
+    asm_buf::buf_str(ab, "    test r10, r10\n");
+    asm_buf::buf_str(ab, "    jz .gcl_nosp\n");
+    asm_buf::buf_str(ab, "    mov byte [rdi], 32\n");
+    asm_buf::buf_str(ab, "    inc rdi\n");
+    asm_buf::buf_str(ab, ".gcl_nosp:\n");
+    asm_buf::buf_str(ab, "    mov rsi, [r9 + r10*8]\n");
+    asm_buf::buf_str(ab, ".gcl_cp:\n");
+    asm_buf::buf_str(ab, "    mov al, [rsi]\n");
+    asm_buf::buf_str(ab, "    test al, al\n");
+    asm_buf::buf_str(ab, "    jz .gcl_next\n");
+    asm_buf::buf_str(ab, "    mov [rdi], al\n");
+    asm_buf::buf_str(ab, "    inc rsi\n");
+    asm_buf::buf_str(ab, "    inc rdi\n");
+    asm_buf::buf_str(ab, "    jmp .gcl_cp\n");
+    asm_buf::buf_str(ab, ".gcl_next:\n");
+    asm_buf::buf_str(ab, "    inc r10\n");
+    asm_buf::buf_str(ab, "    jmp .gcl_arg\n");
+    asm_buf::buf_str(ab, ".gcl_end:\n");
+    asm_buf::buf_str(ab, "    mov byte [rdi], 0\n");
+    asm_buf::buf_str(ab, ".gcl_done:\n");
+    asm_buf::buf_str(ab, "    lea rax, [rel __mtm_cmdline]\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* GetEnvironmentVariableA(rcx=name, rdx=buf, r8d=size) */
+    asm_buf::buf_str(ab, "GetEnvironmentVariableA:\n");
+    asm_buf::buf_str(ab, "    mov r9, [rel __mtm_envp]\n");
+    asm_buf::buf_str(ab, "    test r9, r9\n");
+    asm_buf::buf_str(ab, "    jz .gev_none\n");
+    asm_buf::buf_str(ab, ".gev_loop:\n");
+    asm_buf::buf_str(ab, "    mov r10, [r9]\n");
+    asm_buf::buf_str(ab, "    test r10, r10\n");
+    asm_buf::buf_str(ab, "    jz .gev_none\n");
+    asm_buf::buf_str(ab, "    mov r11, rcx\n");
+    asm_buf::buf_str(ab, "    push r10\n");
+    asm_buf::buf_str(ab, ".gev_cmp:\n");
+    asm_buf::buf_str(ab, "    mov al, [r11]\n");
+    asm_buf::buf_str(ab, "    test al, al\n");
+    asm_buf::buf_str(ab, "    jz .gev_eq\n");
+    asm_buf::buf_str(ab, "    cmp al, [r10]\n");
+    asm_buf::buf_str(ab, "    jne .gev_next\n");
+    asm_buf::buf_str(ab, "    inc r11\n");
+    asm_buf::buf_str(ab, "    inc r10\n");
+    asm_buf::buf_str(ab, "    jmp .gev_cmp\n");
+    asm_buf::buf_str(ab, ".gev_eq:\n");
+    asm_buf::buf_str(ab, "    cmp byte [r10], 61\n");
+    asm_buf::buf_str(ab, "    jne .gev_next\n");
+    asm_buf::buf_str(ab, "    pop rax\n");
+    asm_buf::buf_str(ab, "    inc r10\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, ".gev_cp:\n");
+    asm_buf::buf_str(ab, "    mov cl, [r10 + rax]\n");
+    asm_buf::buf_str(ab, "    test cl, cl\n");
+    asm_buf::buf_str(ab, "    jz .gev_term\n");
+    asm_buf::buf_str(ab, "    lea r11d, [eax + 1]\n");
+    asm_buf::buf_str(ab, "    cmp r11d, r8d\n");
+    asm_buf::buf_str(ab, "    jae .gev_term\n");
+    asm_buf::buf_str(ab, "    mov [rdx + rax], cl\n");
+    asm_buf::buf_str(ab, "    inc eax\n");
+    asm_buf::buf_str(ab, "    jmp .gev_cp\n");
+    asm_buf::buf_str(ab, ".gev_term:\n");
+    asm_buf::buf_str(ab, "    test r8d, r8d\n");
+    asm_buf::buf_str(ab, "    jz .gev_ret\n");
+    asm_buf::buf_str(ab, "    mov byte [rdx + rax], 0\n");
+    asm_buf::buf_str(ab, ".gev_ret:\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, ".gev_next:\n");
+    asm_buf::buf_str(ab, "    pop r10\n");
+    asm_buf::buf_str(ab, "    add r9, 8\n");
+    asm_buf::buf_str(ab, "    jmp .gev_loop\n");
+    asm_buf::buf_str(ab, ".gev_none:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* CreateProcessA(rcx=app, rdx=cmdline, ..., [rsp+80]=pi) via fork(57)+execve(59) */
+    asm_buf::buf_str(ab, "CreateProcessA:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    mov r12, rdx\n");
+    asm_buf::buf_str(ab, "    mov rbx, [rsp + 96]\n");
+    asm_buf::buf_str(ab, "    mov eax, 57\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    js .cp_fail\n");
+    asm_buf::buf_str(ab, "    jz .cp_child\n");
+    asm_buf::buf_str(ab, "    test rbx, rbx\n");
+    asm_buf::buf_str(ab, "    jz .cp_ok\n");
+    asm_buf::buf_str(ab, "    mov [rbx], rax\n");
+    asm_buf::buf_str(ab, "    mov qword [rbx + 8], 0\n");
+    asm_buf::buf_str(ab, ".cp_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, ".cp_child:\n");
+    asm_buf::buf_str(ab, "    sub rsp, 32\n");
+    asm_buf::buf_str(ab, "    lea rax, [rel __mtm_sh_path]\n");
+    asm_buf::buf_str(ab, "    mov [rsp], rax\n");
+    asm_buf::buf_str(ab, "    lea rax, [rel __mtm_sh_flag]\n");
+    asm_buf::buf_str(ab, "    mov [rsp + 8], rax\n");
+    asm_buf::buf_str(ab, "    mov [rsp + 16], r12\n");
+    asm_buf::buf_str(ab, "    mov qword [rsp + 24], 0\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rel __mtm_sh_path]\n");
+    asm_buf::buf_str(ab, "    mov rsi, rsp\n");
+    asm_buf::buf_str(ab, "    mov rdx, [rel __mtm_envp]\n");
+    asm_buf::buf_str(ab, "    mov eax, 59\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    mov edi, 127\n");
+    asm_buf::buf_str(ab, "    mov eax, 60\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, ".cp_fail:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* WaitForSingleObject(rcx=pid, edx=ms) via wait4(61) */
+    asm_buf::buf_str(ab, "WaitForSingleObject:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    sub rsp, 16\n");
+    asm_buf::buf_str(ab, "    mov dword [rsp], 0\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov rsi, rsp\n");
+    asm_buf::buf_str(ab, "    xor edx, edx\n");
+    asm_buf::buf_str(ab, "    xor r10d, r10d\n");
+    asm_buf::buf_str(ab, "    mov eax, 61\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    mov eax, dword [rsp]\n");
+    asm_buf::buf_str(ab, "    shr eax, 8\n");
+    asm_buf::buf_str(ab, "    and eax, 255\n");
+    asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_exit], eax\n");
+    asm_buf::buf_str(ab, "    add rsp, 16\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* GetExitCodeProcess(rcx=pid, rdx=&code) */
+    asm_buf::buf_str(ab, "GetExitCodeProcess:\n");
+    asm_buf::buf_str(ab, "    mov eax, dword [rel __mtm_last_exit]\n");
+    asm_buf::buf_str(ab, "    test rdx, rdx\n");
+    asm_buf::buf_str(ab, "    jz .gec_ok\n");
+    asm_buf::buf_str(ab, "    mov dword [rdx], eax\n");
+    asm_buf::buf_str(ab, ".gec_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    asm_buf::buf_str(ab, "GetFileAttributesA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    sub rsp, 152\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov rsi, rsp\n");
+    asm_buf::buf_str(ab, "    mov eax, 4\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    js .gfa_err\n");
+    asm_buf::buf_str(ab, "    mov eax, dword [rsp + 24]\n");
+    asm_buf::buf_str(ab, "    and eax, 0xF000\n");
+    asm_buf::buf_str(ab, "    cmp eax, 0x4000\n");
+    asm_buf::buf_str(ab, "    jne .gfa_file\n");
+    asm_buf::buf_str(ab, "    mov eax, 16\n");
+    asm_buf::buf_str(ab, "    jmp .gfa_ret\n");
+    asm_buf::buf_str(ab, ".gfa_file:\n");
+    asm_buf::buf_str(ab, "    mov eax, 128\n");
+    asm_buf::buf_str(ab, "    jmp .gfa_ret\n");
+    asm_buf::buf_str(ab, ".gfa_err:\n");
+    asm_buf::buf_str(ab, "    mov eax, -1\n");
+    asm_buf::buf_str(ab, ".gfa_ret:\n");
+    asm_buf::buf_str(ab, "    add rsp, 152\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    asm_buf::buf_str(ab, "DeleteFileA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov eax, 87\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    setns al\n");
+    asm_buf::buf_str(ab, "    movzx eax, al\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    asm_buf::buf_str(ab, "CreateDirectoryA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov esi, 0x1ED\n");
+    asm_buf::buf_str(ab, "    mov eax, 83\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    setns al\n");
+    asm_buf::buf_str(ab, "    movzx eax, al\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    asm_buf::buf_str(ab, "RemoveDirectoryA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov eax, 84\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    setns al\n");
+    asm_buf::buf_str(ab, "    movzx eax, al\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    asm_buf::buf_str(ab, "MoveFileA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov rsi, rdx\n");
+    asm_buf::buf_str(ab, "    mov eax, 82\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    setns al\n");
+    asm_buf::buf_str(ab, "    movzx eax, al\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    asm_buf::buf_str(ab, "GetCurrentProcessId:\n");
+    asm_buf::buf_str(ab, "    mov eax, 39\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    asm_buf::buf_str(ab, "CopyFileA:\n");
+    asm_buf::buf_str(ab, "Sleep:\n");
+    asm_buf::buf_str(ab, "GetLastError:\n");
+    asm_buf::buf_str(ab, "FindNextFileA:\n");
+    asm_buf::buf_str(ab, "FindClose:\n");
+    asm_buf::buf_str(ab, "CreatePipe:\n");
+    asm_buf::buf_str(ab, "SetHandleInformation:\n");
+    asm_buf::buf_str(ab, "TerminateProcess:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    asm_buf::buf_str(ab, "FindFirstFileA:\n");
+    asm_buf::buf_str(ab, "    mov rax, -1\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    asm_buf::buf_str(ab, "section .data\n");
+    asm_buf::buf_str(ab, "__mtm_sh_path: db '/bin/sh', 0\n");
+    asm_buf::buf_str(ab, "__mtm_sh_flag: db '-c', 0\n");
+    asm_buf::buf_str(ab, "section .bss\n");
+    asm_buf::buf_str(ab, "__mtm_brk_cur: resq 1\n");
+    asm_buf::buf_str(ab, "__mtm_argc: resq 1\n");
+    asm_buf::buf_str(ab, "__mtm_argv: resq 1\n");
+    asm_buf::buf_str(ab, "__mtm_envp: resq 1\n");
+    asm_buf::buf_str(ab, "__mtm_last_exit: resd 1\n");
+    asm_buf::buf_str(ab, "__mtm_cmdline_init: resb 1\n");
+    asm_buf::buf_str(ab, "__mtm_cmdline: resb 8192\n");
+}
+
+unsafe function line_starts_with(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
+    let n: i32 = str_len(lit);
+    if (len < n) { return 0; }
+    return tokens::buf_eq_lit(buf, off, n, lit);
+}
+
+unsafe function line_ends_with(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
+    let n: i32 = str_len(lit);
+    if (len < n) { return 0; }
+    return tokens::buf_eq_lit(buf, off + len - n, n, lit);
+}
+
+unsafe function find_sub_in_line(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
+    let n: i32 = str_len(lit);
+    if (n <= 0 || len < n) { return -1; }
+    let i: i32 = 0;
+    while (i <= len - n) {
+        if (tokens::buf_eq_lit(buf, off + i, n, lit) != 0) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+unsafe function emit_line_strip_ptr(ab: pointer(asm_buf::AsmBuf), buf: pointer(byte), off: i32, len: i32): void {
+    let i: i32 = 0;
+    while (i < len) {
+        if (i + 5 <= len && tokens::buf_eq_lit(buf, off + i, 5, " ptr ") != 0) {
+            asm_buf::buf_ch(ab, 32);
+            i = i + 5;
+        } else {
+            asm_buf::buf_ch(ab, cast(i32, dereference(buf + (off + i))));
+            i = i + 1;
+        }
+    }
+    asm_buf::buf_ch(ab, 10);
+}
+
+public unsafe function convert_masm_to_linux(src_ab: pointer(asm_buf::AsmBuf), out_ab: pointer(asm_buf::AsmBuf), is_lib: i32, nasm_compat: i32): void {
+    asm_buf::buf_str(out_ab, "bits 64\n");
+    if (nasm_compat != 0) {
+        asm_buf::buf_str(out_ab, "default rel\n");
+    }
+    let buf: pointer(byte) = src_ab.data;
+    let total: i32 = src_ab.len;
+    let pos: i32 = 0;
+    while (pos < total) {
+        let start: i32 = pos;
+        while (pos < total && cast(i32, dereference(buf + pos)) != 10) {
+            pos = pos + 1;
+        }
+        let llen: i32 = pos - start;
+        if (pos < total) { pos = pos + 1; }
+        if (llen > 0 && cast(i32, dereference(buf + (start + llen - 1))) == 13) {
+            llen = llen - 1;
+        }
+
+        if (llen == 0) {
+            asm_buf::buf_ch(out_ab, 10);
+            continue;
+        }
+        if (tokens::buf_eq_lit(buf, start, llen, "END") != 0) {
+            continue;
+        }
+        if (tokens::buf_eq_lit(buf, start, llen, "    .data") != 0) {
+            asm_buf::buf_str(out_ab, "section .data\n");
+            continue;
+        }
+        if (tokens::buf_eq_lit(buf, start, llen, "    .code") != 0) {
+            asm_buf::buf_str(out_ab, "section .text\n");
+            continue;
+        }
+        if (line_starts_with(buf, start, llen, "EXTERN ") != 0) {
+            let colon: i32 = find_sub_in_line(buf, start, llen, ":");
+            let sym_len: i32 = llen - 7;
+            if (colon > 7) { sym_len = colon - 7; }
+            if (is_lib == 0 && is_linux_shim_sym(buf, start + 7, sym_len) != 0) {
+                continue;
+            }
+            asm_buf::buf_str(out_ab, "extern ");
+            asm_buf::buf_span(out_ab, buf, start + 7, sym_len);
+            asm_buf::buf_ch(out_ab, 10);
+            continue;
+        }
+        if (line_starts_with(buf, start, llen, "PUBLIC ") != 0) {
+            asm_buf::buf_str(out_ab, "global ");
+            asm_buf::buf_span(out_ab, buf, start + 7, llen - 7);
+            asm_buf::buf_ch(out_ab, 10);
+            continue;
+        }
+        if (line_ends_with(buf, start, llen, " PROC") != 0) {
+            asm_buf::buf_span(out_ab, buf, start, llen - 5);
+            asm_buf::buf_str(out_ab, ":\n");
+            continue;
+        }
+        if (line_ends_with(buf, start, llen, " ENDP") != 0) {
+            continue;
+        }
+        if (line_starts_with(buf, start, llen, "    lea ") != 0) {
+            let comma: i32 = find_sub_in_line(buf, start, llen, ", ");
+            if (comma > 0 && comma + 2 < llen && cast(i32, dereference(buf + (start + comma + 2))) != 91) {
+                asm_buf::buf_span(out_ab, buf, start, comma + 2);
+                asm_buf::buf_str(out_ab, "[rel ");
+                asm_buf::buf_span(out_ab, buf, start + comma + 2, llen - (comma + 2));
+                asm_buf::buf_str(out_ab, "]\n");
+                continue;
+            }
+        }
+        let db_pos: i32 = find_sub_in_line(buf, start, llen, " DB ");
+        if (db_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
+            let dup_pos: i32 = find_sub_in_line(buf, start, llen, " DUP(0)");
+            if (dup_pos > db_pos) {
+                asm_buf::buf_span(out_ab, buf, start, db_pos);
+                asm_buf::buf_str(out_ab, ": times ");
+                asm_buf::buf_span(out_ab, buf, start + db_pos + 4, dup_pos - (db_pos + 4));
+                asm_buf::buf_str(out_ab, " db 0\n");
+            } else {
+                asm_buf::buf_span(out_ab, buf, start, db_pos);
+                asm_buf::buf_str(out_ab, ": db ");
+                asm_buf::buf_span(out_ab, buf, start + db_pos + 4, llen - (db_pos + 4));
+                asm_buf::buf_ch(out_ab, 10);
+            }
+            continue;
+        }
+        let dq_pos: i32 = find_sub_in_line(buf, start, llen, " DQ ");
+        if (dq_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
+            asm_buf::buf_span(out_ab, buf, start, dq_pos);
+            asm_buf::buf_str(out_ab, ": dq ");
+            asm_buf::buf_span(out_ab, buf, start + dq_pos + 4, llen - (dq_pos + 4));
+            asm_buf::buf_ch(out_ab, 10);
+            continue;
+        }
+        emit_line_strip_ptr(out_ab, buf, start, llen);
+    }
+    if (is_lib == 0) {
+        emit_linux_win64_shims(out_ab);
+    }
+}
+
+/* ===== ADR-0054 / TC-0194（MAC-10）：Darwin（macOS x86_64）宿主目标 =====
+ * 复用 Win64 代码生成，输出 Tatum 语法（--syntax=tatum -f macho64），并附加
+ * Darwin 版 Win32 surface 垫片（参数寄存器仍按 Win64 rcx/rdx/r8/r9，内部走
+ * Darwin syscall：rax = 0x2000000 + 号，失败 CF=1 且 rax=errno）。
+ * 局部标签统一 __mtm_d* 前缀（Tatum 语法不使用点号局部标签）。 */
+
+unsafe function is_darwin_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (is_linux_shim_sym(buf, off, len) != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "GetTickCount") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "SetEnvironmentVariableA") != 0) { return 1; }
+    return 0;
+}
+
+unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
+    asm_buf::buf_str(ab, "\nsection .text\n");
+    asm_buf::buf_str(ab, "global _start\n");
+    asm_buf::buf_str(ab, "global ExitProcess\n");
+    asm_buf::buf_str(ab, "global GetStdHandle\n");
+    asm_buf::buf_str(ab, "global WriteFile\n");
+    asm_buf::buf_str(ab, "global ReadFile\n");
+    asm_buf::buf_str(ab, "global GetProcessHeap\n");
+    asm_buf::buf_str(ab, "global HeapAlloc\n");
+    asm_buf::buf_str(ab, "global HeapReAlloc\n");
+    asm_buf::buf_str(ab, "global HeapFree\n");
+    asm_buf::buf_str(ab, "global CreateFileA\n");
+    asm_buf::buf_str(ab, "global CloseHandle\n");
+    asm_buf::buf_str(ab, "global GetCommandLineA\n");
+    asm_buf::buf_str(ab, "global GetEnvironmentVariableA\n");
+    asm_buf::buf_str(ab, "global SetEnvironmentVariableA\n");
+    asm_buf::buf_str(ab, "global CreateProcessA\n");
+    asm_buf::buf_str(ab, "global WaitForSingleObject\n");
+    asm_buf::buf_str(ab, "global GetExitCodeProcess\n");
+    asm_buf::buf_str(ab, "global GetFileAttributesA\n");
+    asm_buf::buf_str(ab, "global DeleteFileA\n");
+    asm_buf::buf_str(ab, "global CreateDirectoryA\n");
+    asm_buf::buf_str(ab, "global RemoveDirectoryA\n");
+    asm_buf::buf_str(ab, "global MoveFileA\n");
+    asm_buf::buf_str(ab, "global CopyFileA\n");
+    asm_buf::buf_str(ab, "global GetCurrentProcessId\n");
+    asm_buf::buf_str(ab, "global Sleep\n");
+    asm_buf::buf_str(ab, "global GetLastError\n");
+    asm_buf::buf_str(ab, "global GetTickCount\n");
+    asm_buf::buf_str(ab, "global FindFirstFileA\n");
+    asm_buf::buf_str(ab, "global FindNextFileA\n");
+    asm_buf::buf_str(ab, "global FindClose\n");
+    asm_buf::buf_str(ab, "global CreatePipe\n");
+    asm_buf::buf_str(ab, "global SetHandleInformation\n");
+    asm_buf::buf_str(ab, "global TerminateProcess\n\n");
+
+    /* LC_MAIN 入口：argc/argv/envp 在 rdi/rsi/rdx，入口 rsp%16==8 */
+    asm_buf::buf_str(ab, "_start:\n");
+    asm_buf::buf_str(ab, "    mov [rel __mtm_argc], rdi\n");
+    asm_buf::buf_str(ab, "    mov [rel __mtm_argv], rsi\n");
+    asm_buf::buf_str(ab, "    mov [rel __mtm_envp], rdx\n");
+    asm_buf::buf_str(ab, "    and rsp, -16\n");
+    asm_buf::buf_str(ab, "    xor rbp, rbp\n");
+    asm_buf::buf_str(ab, "    call matum_start\n");
+    asm_buf::buf_str(ab, "    mov edi, eax\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000001\n");
+    asm_buf::buf_str(ab, "    syscall\n\n");
+
+    /* ExitProcess(ecx) */
+    asm_buf::buf_str(ab, "ExitProcess:\n");
+    asm_buf::buf_str(ab, "    mov edi, ecx\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000001\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* GetProcessHeap() -> 1 */
+    asm_buf::buf_str(ab, "GetProcessHeap:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* HeapAlloc(rcx=heap, edx=flags, r8=size) via Darwin mmap(197) + 16B header */
+    asm_buf::buf_str(ab, "HeapAlloc:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    mov rbx, r8\n");
+    asm_buf::buf_str(ab, "    add rbx, 31\n");
+    asm_buf::buf_str(ab, "    and rbx, -16\n");
+    asm_buf::buf_str(ab, "    xor edi, edi\n");
+    asm_buf::buf_str(ab, "    mov rsi, rbx\n");
+    asm_buf::buf_str(ab, "    mov edx, 3\n");
+    asm_buf::buf_str(ab, "    mov r10d, 0x1002\n");
+    asm_buf::buf_str(ab, "    mov r8, -1\n");
+    asm_buf::buf_str(ab, "    xor r9d, r9d\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x20000C5\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dha_fail\n");
+    asm_buf::buf_str(ab, "    sub rbx, 16\n");
+    asm_buf::buf_str(ab, "    mov [rax], rbx\n");
+    asm_buf::buf_str(ab, "    add rax, 16\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_dha_fail:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* HeapReAlloc(rcx=heap, edx=flags, r8=ptr, r9=new_size) */
+    asm_buf::buf_str(ab, "HeapReAlloc:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    push r13\n");
+    asm_buf::buf_str(ab, "    mov r12, r8\n");
+    asm_buf::buf_str(ab, "    mov rbx, r9\n");
+    asm_buf::buf_str(ab, "    mov r13, rcx\n");
+    asm_buf::buf_str(ab, "    mov rcx, r13\n");
+    asm_buf::buf_str(ab, "    mov r8, rbx\n");
+    asm_buf::buf_str(ab, "    call HeapAlloc\n");
+    asm_buf::buf_str(ab, "    test r12, r12\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dhr_done\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dhr_done\n");
+    asm_buf::buf_str(ab, "    mov rcx, [r12 - 16]\n");
+    asm_buf::buf_str(ab, "    cmp rcx, rbx\n");
+    asm_buf::buf_str(ab, "    jbe __mtm_dhr_cp\n");
+    asm_buf::buf_str(ab, "    mov rcx, rbx\n");
+    asm_buf::buf_str(ab, "__mtm_dhr_cp:\n");
+    asm_buf::buf_str(ab, "    mov rdi, rax\n");
+    asm_buf::buf_str(ab, "    mov rsi, r12\n");
+    asm_buf::buf_str(ab, "    rep movsb\n");
+    asm_buf::buf_str(ab, "__mtm_dhr_done:\n");
+    asm_buf::buf_str(ab, "    pop r13\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    asm_buf::buf_str(ab, "HeapFree:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* GetStdHandle(ecx): -10->0, -12->2, else 1 */
+    asm_buf::buf_str(ab, "GetStdHandle:\n");
+    asm_buf::buf_str(ab, "    cmp ecx, -10\n");
+    asm_buf::buf_str(ab, "    je __mtm_dgsh_in\n");
+    asm_buf::buf_str(ab, "    cmp ecx, -12\n");
+    asm_buf::buf_str(ab, "    je __mtm_dgsh_err\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_dgsh_in:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_dgsh_err:\n");
+    asm_buf::buf_str(ab, "    mov eax, 2\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* CreateFileA(rcx=path, edx=access, ...) via Darwin open(5) */
+    asm_buf::buf_str(ab, "CreateFileA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    mov eax, edx\n");
+    asm_buf::buf_str(ab, "    xor esi, esi\n");
+    asm_buf::buf_str(ab, "    test eax, 0x40000000\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dcfa_rd\n");
+    asm_buf::buf_str(ab, "    mov esi, 0x601\n");
+    asm_buf::buf_str(ab, "__mtm_dcfa_rd:\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov edx, 0x1A4\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000005\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jnc __mtm_dcfa_ok\n");
+    asm_buf::buf_str(ab, "    mov rax, -1\n");
+    asm_buf::buf_str(ab, "__mtm_dcfa_ok:\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* ReadFile(rcx=fd, rdx=buf, r8d=count, r9=&nread) */
+    asm_buf::buf_str(ab, "ReadFile:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    push r9\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov rsi, rdx\n");
+    asm_buf::buf_str(ab, "    mov edx, r8d\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000003\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop r9\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    jc __mtm_drf_err\n");
+    asm_buf::buf_str(ab, "    test r9, r9\n");
+    asm_buf::buf_str(ab, "    jz __mtm_drf_ok\n");
+    asm_buf::buf_str(ab, "    mov dword [r9], eax\n");
+    asm_buf::buf_str(ab, "__mtm_drf_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_drf_err:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* WriteFile(rcx=fd, rdx=buf, r8d=count, r9=&nwritten) */
+    asm_buf::buf_str(ab, "WriteFile:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    push r9\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov rsi, rdx\n");
+    asm_buf::buf_str(ab, "    mov edx, r8d\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000004\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop r9\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dwf_err\n");
+    asm_buf::buf_str(ab, "    test r9, r9\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dwf_ok\n");
+    asm_buf::buf_str(ab, "    mov dword [r9], eax\n");
+    asm_buf::buf_str(ab, "__mtm_dwf_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_dwf_err:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* CloseHandle(rcx=fd) */
+    asm_buf::buf_str(ab, "CloseHandle:\n");
+    asm_buf::buf_str(ab, "    cmp rcx, 3\n");
+    asm_buf::buf_str(ab, "    jl __mtm_dch_ok\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000006\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "__mtm_dch_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* GetCommandLineA() */
+    asm_buf::buf_str(ab, "GetCommandLineA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    cmp byte [rel __mtm_cmdline_init], 0\n");
+    asm_buf::buf_str(ab, "    jnz __mtm_dgcl_done\n");
+    asm_buf::buf_str(ab, "    mov byte [rel __mtm_cmdline_init], 1\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rel __mtm_cmdline]\n");
+    asm_buf::buf_str(ab, "    mov r8, [rel __mtm_argc]\n");
+    asm_buf::buf_str(ab, "    mov r9, [rel __mtm_argv]\n");
+    asm_buf::buf_str(ab, "    xor r10, r10\n");
+    asm_buf::buf_str(ab, "__mtm_dgcl_arg:\n");
+    asm_buf::buf_str(ab, "    cmp r10, r8\n");
+    asm_buf::buf_str(ab, "    jge __mtm_dgcl_end\n");
+    asm_buf::buf_str(ab, "    test r10, r10\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dgcl_nosp\n");
+    asm_buf::buf_str(ab, "    mov byte [rdi], 32\n");
+    asm_buf::buf_str(ab, "    inc rdi\n");
+    asm_buf::buf_str(ab, "__mtm_dgcl_nosp:\n");
+    asm_buf::buf_str(ab, "    mov rsi, [r9 + r10*8]\n");
+    asm_buf::buf_str(ab, "__mtm_dgcl_cp:\n");
+    asm_buf::buf_str(ab, "    mov al, [rsi]\n");
+    asm_buf::buf_str(ab, "    test al, al\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dgcl_next\n");
+    asm_buf::buf_str(ab, "    mov [rdi], al\n");
+    asm_buf::buf_str(ab, "    inc rsi\n");
+    asm_buf::buf_str(ab, "    inc rdi\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dgcl_cp\n");
+    asm_buf::buf_str(ab, "__mtm_dgcl_next:\n");
+    asm_buf::buf_str(ab, "    inc r10\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dgcl_arg\n");
+    asm_buf::buf_str(ab, "__mtm_dgcl_end:\n");
+    asm_buf::buf_str(ab, "    mov byte [rdi], 0\n");
+    asm_buf::buf_str(ab, "__mtm_dgcl_done:\n");
+    asm_buf::buf_str(ab, "    lea rax, [rel __mtm_cmdline]\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* TC-0201 / BUG-083：Win64 环境垫片转接 Darwin 环境覆写表（对齐 C11 backend_darwin）。 */
+    asm_buf::buf_str(ab, "GetEnvironmentVariableA:\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov rsi, rdx\n");
+    asm_buf::buf_str(ab, "    mov edx, r8d\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_get\n\n");
+    asm_buf::buf_str(ab, "SetEnvironmentVariableA:\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov rsi, rdx\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_set\n\n");
+    asm_buf::buf_str(ab, "__mtm_denv_slot_find:\n");
+    asm_buf::buf_str(ab, "    mov r8, rdi\n");
+    asm_buf::buf_str(ab, "    xor r9d, r9d\n");
+    asm_buf::buf_str(ab, "    lea r10, [rel __mtm_denv_names]\n");
+    asm_buf::buf_str(ab, "__mtm_denv_esf_loop:\n");
+    asm_buf::buf_str(ab, "    cmp r9, [rel __mtm_denv_n]\n");
+    asm_buf::buf_str(ab, "    jae __mtm_denv_esf_none\n");
+    asm_buf::buf_str(ab, "    mov rax, [r10 + r9*8]\n");
+    asm_buf::buf_str(ab, "    mov rcx, r8\n");
+    asm_buf::buf_str(ab, "__mtm_denv_esf_cmp:\n");
+    asm_buf::buf_str(ab, "    mov dl, [rcx]\n");
+    asm_buf::buf_str(ab, "    cmp dl, [rax]\n");
+    asm_buf::buf_str(ab, "    jne __mtm_denv_esf_next\n");
+    asm_buf::buf_str(ab, "    test dl, dl\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_esf_found\n");
+    asm_buf::buf_str(ab, "    inc rcx\n");
+    asm_buf::buf_str(ab, "    inc rax\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_esf_cmp\n");
+    asm_buf::buf_str(ab, "__mtm_denv_esf_next:\n");
+    asm_buf::buf_str(ab, "    inc r9\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_esf_loop\n");
+    asm_buf::buf_str(ab, "__mtm_denv_esf_found:\n");
+    asm_buf::buf_str(ab, "    mov rax, r9\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_denv_esf_none:\n");
+    asm_buf::buf_str(ab, "    mov rax, -1\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_denv_dupz:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    push r13\n");
+    asm_buf::buf_str(ab, "    mov rbx, rdi\n");
+    asm_buf::buf_str(ab, "    xor r12d, r12d\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ed_len:\n");
+    asm_buf::buf_str(ab, "    cmp byte [rbx + r12], 0\n");
+    asm_buf::buf_str(ab, "    je __mtm_denv_ed_len_done\n");
+    asm_buf::buf_str(ab, "    inc r12\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_ed_len\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ed_len_done:\n");
+    asm_buf::buf_str(ab, "    lea rcx, [r12 + 1]\n");
+    asm_buf::buf_str(ab, "    call malloc\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_ed_done\n");
+    asm_buf::buf_str(ab, "    mov r13, rax\n");
+    asm_buf::buf_str(ab, "    mov rdi, rax\n");
+    asm_buf::buf_str(ab, "    mov rsi, rbx\n");
+    asm_buf::buf_str(ab, "    lea rcx, [r12 + 1]\n");
+    asm_buf::buf_str(ab, "    rep movsb\n");
+    asm_buf::buf_str(ab, "    mov rax, r13\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ed_done:\n");
+    asm_buf::buf_str(ab, "    pop r13\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_denv_get_override:\n");
+    asm_buf::buf_str(ab, "    sub rsp, 8\n");
+    asm_buf::buf_str(ab, "    call __mtm_denv_slot_find\n");
+    asm_buf::buf_str(ab, "    add rsp, 8\n");
+    asm_buf::buf_str(ab, "    cmp rax, -1\n");
+    asm_buf::buf_str(ab, "    je __mtm_denv_ego_none\n");
+    asm_buf::buf_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
+    asm_buf::buf_str(ab, "    mov rax, [rdx + rax*8]\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_ego_tomb\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ego_tomb:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ego_none:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_denv_child_envp:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    push r13\n");
+    asm_buf::buf_str(ab, "    push r14\n");
+    asm_buf::buf_str(ab, "    push r15\n");
+    asm_buf::buf_str(ab, "    sub rsp, 48\n");
+    asm_buf::buf_str(ab, "    mov rbx, [rel __mtm_envp]\n");
+    asm_buf::buf_str(ab, "    xor r12d, r12d\n");
+    asm_buf::buf_str(ab, "    test rbx, rbx\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_ce_orig_counted\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_orig_cnt:\n");
+    asm_buf::buf_str(ab, "    cmp qword [rbx + r12*8], 0\n");
+    asm_buf::buf_str(ab, "    je __mtm_denv_ce_orig_counted\n");
+    asm_buf::buf_str(ab, "    inc r12\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_ce_orig_cnt\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_orig_counted:\n");
+    asm_buf::buf_str(ab, "    mov [rsp+0], r12\n");
+    asm_buf::buf_str(ab, "    xor r12d, r12d\n");
+    asm_buf::buf_str(ab, "    xor r13d, r13d\n");
+    asm_buf::buf_str(ab, "    mov r14, [rel __mtm_denv_n]\n");
+    asm_buf::buf_str(ab, "    lea r15, [rel __mtm_denv_vals]\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_ov_cnt:\n");
+    asm_buf::buf_str(ab, "    cmp r12, r14\n");
+    asm_buf::buf_str(ab, "    jae __mtm_denv_ce_ov_counted\n");
+    asm_buf::buf_str(ab, "    cmp qword [r15 + r12*8], 0\n");
+    asm_buf::buf_str(ab, "    je __mtm_denv_ce_ov_cnt_next\n");
+    asm_buf::buf_str(ab, "    inc r13\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_ov_cnt_next:\n");
+    asm_buf::buf_str(ab, "    inc r12\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_ce_ov_cnt\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_ov_counted:\n");
+    asm_buf::buf_str(ab, "    mov [rsp+8], r13\n");
+    asm_buf::buf_str(ab, "    mov rax, [rsp+0]\n");
+    asm_buf::buf_str(ab, "    add rax, r13\n");
+    asm_buf::buf_str(ab, "    inc rax\n");
+    asm_buf::buf_str(ab, "    shl rax, 3\n");
+    asm_buf::buf_str(ab, "    mov rcx, rax\n");
+    asm_buf::buf_str(ab, "    call malloc\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_ce_fail\n");
+    asm_buf::buf_str(ab, "    mov [rsp+16], rax\n");
+    asm_buf::buf_str(ab, "    mov qword [rsp+24], 0\n");
+    asm_buf::buf_str(ab, "    xor r12d, r12d\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_copy_orig:\n");
+    asm_buf::buf_str(ab, "    cmp r12, [rsp+0]\n");
+    asm_buf::buf_str(ab, "    jae __mtm_denv_ce_copy_ov\n");
+    asm_buf::buf_str(ab, "    mov rbx, [rel __mtm_envp]\n");
+    asm_buf::buf_str(ab, "    mov rbx, [rbx + r12*8]\n");
+    asm_buf::buf_str(ab, "    xor r13d, r13d\n");
+    asm_buf::buf_str(ab, "    mov r14, [rel __mtm_denv_n]\n");
+    asm_buf::buf_str(ab, "    lea r15, [rel __mtm_denv_names]\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_chk_k:\n");
+    asm_buf::buf_str(ab, "    cmp r13, r14\n");
+    asm_buf::buf_str(ab, "    jae __mtm_denv_ce_keep_orig\n");
+    asm_buf::buf_str(ab, "    mov rax, [r15 + r13*8]\n");
+    asm_buf::buf_str(ab, "    mov rcx, rbx\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_chk_cmp:\n");
+    asm_buf::buf_str(ab, "    mov dl, [rax]\n");
+    asm_buf::buf_str(ab, "    test dl, dl\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_ce_chk_name_end\n");
+    asm_buf::buf_str(ab, "    cmp dl, [rcx]\n");
+    asm_buf::buf_str(ab, "    jne __mtm_denv_ce_chk_nextk\n");
+    asm_buf::buf_str(ab, "    inc rax\n");
+    asm_buf::buf_str(ab, "    inc rcx\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_ce_chk_cmp\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_chk_name_end:\n");
+    asm_buf::buf_str(ab, "    cmp byte [rcx], 61\n");
+    asm_buf::buf_str(ab, "    je __mtm_denv_ce_drop_orig\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_chk_nextk:\n");
+    asm_buf::buf_str(ab, "    inc r13\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_ce_chk_k\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_drop_orig:\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_ce_copy_orig_next\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_keep_orig:\n");
+    asm_buf::buf_str(ab, "    mov rax, [rsp+16]\n");
+    asm_buf::buf_str(ab, "    mov rcx, [rsp+24]\n");
+    asm_buf::buf_str(ab, "    mov [rax + rcx*8], rbx\n");
+    asm_buf::buf_str(ab, "    inc rcx\n");
+    asm_buf::buf_str(ab, "    mov [rsp+24], rcx\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_copy_orig_next:\n");
+    asm_buf::buf_str(ab, "    inc r12\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_ce_copy_orig\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_copy_ov:\n");
+    asm_buf::buf_str(ab, "    xor r12d, r12d\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_ov_loop:\n");
+    asm_buf::buf_str(ab, "    cmp r12, [rel __mtm_denv_n]\n");
+    asm_buf::buf_str(ab, "    jae __mtm_denv_ce_finish\n");
+    asm_buf::buf_str(ab, "    lea r15, [rel __mtm_denv_vals]\n");
+    asm_buf::buf_str(ab, "    mov rbx, [r15 + r12*8]\n");
+    asm_buf::buf_str(ab, "    test rbx, rbx\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_ce_ov_next\n");
+    asm_buf::buf_str(ab, "    lea r15, [rel __mtm_denv_names]\n");
+    asm_buf::buf_str(ab, "    mov r14, [r15 + r12*8]\n");
+    asm_buf::buf_str(ab, "    xor r13d, r13d\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_len_name:\n");
+    asm_buf::buf_str(ab, "    cmp byte [r14 + r13], 0\n");
+    asm_buf::buf_str(ab, "    je __mtm_denv_ce_len_name_done\n");
+    asm_buf::buf_str(ab, "    inc r13\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_ce_len_name\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_len_name_done:\n");
+    asm_buf::buf_str(ab, "    xor r15d, r15d\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_len_val:\n");
+    asm_buf::buf_str(ab, "    cmp byte [rbx + r15], 0\n");
+    asm_buf::buf_str(ab, "    je __mtm_denv_ce_len_val_done\n");
+    asm_buf::buf_str(ab, "    inc r15\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_ce_len_val\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_len_val_done:\n");
+    asm_buf::buf_str(ab, "    lea rcx, [r13 + r15 + 2]\n");
+    asm_buf::buf_str(ab, "    call malloc\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_ce_fail\n");
+    asm_buf::buf_str(ab, "    mov [rsp+32], rax\n");
+    asm_buf::buf_str(ab, "    mov rdi, rax\n");
+    asm_buf::buf_str(ab, "    mov rsi, r14\n");
+    asm_buf::buf_str(ab, "    mov rcx, r13\n");
+    asm_buf::buf_str(ab, "    rep movsb\n");
+    asm_buf::buf_str(ab, "    mov byte [rdi], 61\n");
+    asm_buf::buf_str(ab, "    inc rdi\n");
+    asm_buf::buf_str(ab, "    mov rsi, rbx\n");
+    asm_buf::buf_str(ab, "    mov rcx, r15\n");
+    asm_buf::buf_str(ab, "    rep movsb\n");
+    asm_buf::buf_str(ab, "    mov byte [rdi], 0\n");
+    asm_buf::buf_str(ab, "    mov rax, [rsp+16]\n");
+    asm_buf::buf_str(ab, "    mov rcx, [rsp+24]\n");
+    asm_buf::buf_str(ab, "    mov rdx, [rsp+32]\n");
+    asm_buf::buf_str(ab, "    mov [rax + rcx*8], rdx\n");
+    asm_buf::buf_str(ab, "    inc rcx\n");
+    asm_buf::buf_str(ab, "    mov [rsp+24], rcx\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_ov_next:\n");
+    asm_buf::buf_str(ab, "    inc r12\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_ce_ov_loop\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_finish:\n");
+    asm_buf::buf_str(ab, "    mov rax, [rsp+16]\n");
+    asm_buf::buf_str(ab, "    mov rcx, [rsp+24]\n");
+    asm_buf::buf_str(ab, "    mov qword [rax + rcx*8], 0\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_ce_ret\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_fail:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_denv_ce_ret:\n");
+    asm_buf::buf_str(ab, "    add rsp, 48\n");
+    asm_buf::buf_str(ab, "    pop r15\n");
+    asm_buf::buf_str(ab, "    pop r14\n");
+    asm_buf::buf_str(ab, "    pop r13\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_denv_set:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    push r13\n");
+    asm_buf::buf_str(ab, "    push r14\n");
+    asm_buf::buf_str(ab, "    push r15\n");
+    asm_buf::buf_str(ab, "    sub rsp, 16\n");
+    asm_buf::buf_str(ab, "    mov rbx, rdi\n");
+    asm_buf::buf_str(ab, "    mov r12, rsi\n");
+    asm_buf::buf_str(ab, "    test rbx, rbx\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_sev_fail\n");
+    asm_buf::buf_str(ab, "    xor r13d, r13d\n");
+    asm_buf::buf_str(ab, "__mtm_denv_sev_nscan:\n");
+    asm_buf::buf_str(ab, "    mov al, [rbx + r13]\n");
+    asm_buf::buf_str(ab, "    test al, al\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_sev_nend\n");
+    asm_buf::buf_str(ab, "    cmp al, 61\n");
+    asm_buf::buf_str(ab, "    je __mtm_denv_sev_fail\n");
+    asm_buf::buf_str(ab, "    inc r13\n");
+    asm_buf::buf_str(ab, "    cmp r13, 255\n");
+    asm_buf::buf_str(ab, "    ja __mtm_denv_sev_fail\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_sev_nscan\n");
+    asm_buf::buf_str(ab, "__mtm_denv_sev_nend:\n");
+    asm_buf::buf_str(ab, "    test r13, r13\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_sev_fail\n");
+    asm_buf::buf_str(ab, "    test r12, r12\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_sev_lookup\n");
+    asm_buf::buf_str(ab, "    xor r14d, r14d\n");
+    asm_buf::buf_str(ab, "__mtm_denv_sev_vscan:\n");
+    asm_buf::buf_str(ab, "    cmp byte [r12 + r14], 0\n");
+    asm_buf::buf_str(ab, "    je __mtm_denv_sev_lookup\n");
+    asm_buf::buf_str(ab, "    inc r14\n");
+    asm_buf::buf_str(ab, "    cmp r14, 4095\n");
+    asm_buf::buf_str(ab, "    ja __mtm_denv_sev_fail\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_sev_vscan\n");
+    asm_buf::buf_str(ab, "__mtm_denv_sev_lookup:\n");
+    asm_buf::buf_str(ab, "    mov rdi, rbx\n");
+    asm_buf::buf_str(ab, "    call __mtm_denv_slot_find\n");
+    asm_buf::buf_str(ab, "    mov r14, rax\n");
+    asm_buf::buf_str(ab, "    test r12, r12\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_sev_delete\n");
+    asm_buf::buf_str(ab, "    cmp r14, -1\n");
+    asm_buf::buf_str(ab, "    je __mtm_denv_sev_new\n");
+    asm_buf::buf_str(ab, "    mov rdi, r12\n");
+    asm_buf::buf_str(ab, "    call __mtm_denv_dupz\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_sev_fail\n");
+    asm_buf::buf_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
+    asm_buf::buf_str(ab, "    mov [rdx + r14*8], rax\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_sev_ok\n");
+    asm_buf::buf_str(ab, "__mtm_denv_sev_new:\n");
+    asm_buf::buf_str(ab, "    mov rax, [rel __mtm_denv_n]\n");
+    asm_buf::buf_str(ab, "    cmp rax, 32\n");
+    asm_buf::buf_str(ab, "    jae __mtm_denv_sev_fail\n");
+    asm_buf::buf_str(ab, "    mov r14, rax\n");
+    asm_buf::buf_str(ab, "    mov rdi, r12\n");
+    asm_buf::buf_str(ab, "    call __mtm_denv_dupz\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_sev_fail\n");
+    asm_buf::buf_str(ab, "    mov [rsp+0], rax\n");
+    asm_buf::buf_str(ab, "    mov rdi, rbx\n");
+    asm_buf::buf_str(ab, "    call __mtm_denv_dupz\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_sev_fail\n");
+    asm_buf::buf_str(ab, "    lea rdx, [rel __mtm_denv_names]\n");
+    asm_buf::buf_str(ab, "    mov [rdx + r14*8], rax\n");
+    asm_buf::buf_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
+    asm_buf::buf_str(ab, "    mov rcx, [rsp+0]\n");
+    asm_buf::buf_str(ab, "    mov [rdx + r14*8], rcx\n");
+    asm_buf::buf_str(ab, "    mov rax, [rel __mtm_denv_n]\n");
+    asm_buf::buf_str(ab, "    inc rax\n");
+    asm_buf::buf_str(ab, "    mov [rel __mtm_denv_n], rax\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_sev_ok\n");
+    asm_buf::buf_str(ab, "__mtm_denv_sev_delete:\n");
+    asm_buf::buf_str(ab, "    cmp r14, -1\n");
+    asm_buf::buf_str(ab, "    jne __mtm_denv_sev_del_clear\n");
+    asm_buf::buf_str(ab, "    mov rax, [rel __mtm_denv_n]\n");
+    asm_buf::buf_str(ab, "    cmp rax, 32\n");
+    asm_buf::buf_str(ab, "    jae __mtm_denv_sev_fail\n");
+    asm_buf::buf_str(ab, "    mov r14, rax\n");
+    asm_buf::buf_str(ab, "    mov rdi, rbx\n");
+    asm_buf::buf_str(ab, "    call __mtm_denv_dupz\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_sev_fail\n");
+    asm_buf::buf_str(ab, "    lea rdx, [rel __mtm_denv_names]\n");
+    asm_buf::buf_str(ab, "    mov [rdx + r14*8], rax\n");
+    asm_buf::buf_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
+    asm_buf::buf_str(ab, "    mov qword [rdx + r14*8], 0\n");
+    asm_buf::buf_str(ab, "    mov rax, [rel __mtm_denv_n]\n");
+    asm_buf::buf_str(ab, "    inc rax\n");
+    asm_buf::buf_str(ab, "    mov [rel __mtm_denv_n], rax\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_sev_ok\n");
+    asm_buf::buf_str(ab, "__mtm_denv_sev_del_clear:\n");
+    asm_buf::buf_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
+    asm_buf::buf_str(ab, "    mov qword [rdx + r14*8], 0\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_sev_ok\n");
+    asm_buf::buf_str(ab, "__mtm_denv_sev_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_sev_ret\n");
+    asm_buf::buf_str(ab, "__mtm_denv_sev_fail:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_denv_sev_ret:\n");
+    asm_buf::buf_str(ab, "    add rsp, 16\n");
+    asm_buf::buf_str(ab, "    pop r15\n");
+    asm_buf::buf_str(ab, "    pop r14\n");
+    asm_buf::buf_str(ab, "    pop r13\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_denv_get:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    sub rsp, 8\n");
+    asm_buf::buf_str(ab, "    mov r12d, edx\n");
+    asm_buf::buf_str(ab, "    mov rbx, rsi\n");
+    asm_buf::buf_str(ab, "    call __mtm_denv_get_override\n");
+    asm_buf::buf_str(ab, "    cmp rax, 0\n");
+    asm_buf::buf_str(ab, "    je __mtm_denv_gev_fallback\n");
+    asm_buf::buf_str(ab, "    cmp rax, 1\n");
+    asm_buf::buf_str(ab, "    je __mtm_denv_gev_zero\n");
+    asm_buf::buf_str(ab, "    mov r8, rax\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_denv_gev_ov_cp:\n");
+    asm_buf::buf_str(ab, "    mov cl, [r8 + rax]\n");
+    asm_buf::buf_str(ab, "    test cl, cl\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_gev_ov_term\n");
+    asm_buf::buf_str(ab, "    lea r9d, [eax + 1]\n");
+    asm_buf::buf_str(ab, "    cmp r9d, r12d\n");
+    asm_buf::buf_str(ab, "    jae __mtm_denv_gev_ov_term\n");
+    asm_buf::buf_str(ab, "    mov [rbx + rax], cl\n");
+    asm_buf::buf_str(ab, "    inc eax\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_gev_ov_cp\n");
+    asm_buf::buf_str(ab, "__mtm_denv_gev_ov_term:\n");
+    asm_buf::buf_str(ab, "    test r12d, r12d\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_gev_return\n");
+    asm_buf::buf_str(ab, "    mov byte [rbx + rax], 0\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_gev_return\n");
+    asm_buf::buf_str(ab, "__mtm_denv_gev_fallback:\n");
+    asm_buf::buf_str(ab, "    mov r8, [rel __mtm_envp]\n");
+    asm_buf::buf_str(ab, "    test r8, r8\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_gev_zero\n");
+    asm_buf::buf_str(ab, "__mtm_denv_gev_loop:\n");
+    asm_buf::buf_str(ab, "    mov r9, [r8]\n");
+    asm_buf::buf_str(ab, "    test r9, r9\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_gev_zero\n");
+    asm_buf::buf_str(ab, "    mov r10, rdi\n");
+    asm_buf::buf_str(ab, "    mov r11, r9\n");
+    asm_buf::buf_str(ab, "__mtm_denv_gev_cmp:\n");
+    asm_buf::buf_str(ab, "    mov al, [r10]\n");
+    asm_buf::buf_str(ab, "    test al, al\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_gev_eq\n");
+    asm_buf::buf_str(ab, "    cmp al, [r11]\n");
+    asm_buf::buf_str(ab, "    jne __mtm_denv_gev_next\n");
+    asm_buf::buf_str(ab, "    inc r10\n");
+    asm_buf::buf_str(ab, "    inc r11\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_gev_cmp\n");
+    asm_buf::buf_str(ab, "__mtm_denv_gev_eq:\n");
+    asm_buf::buf_str(ab, "    cmp byte [r11], 61\n");
+    asm_buf::buf_str(ab, "    jne __mtm_denv_gev_next\n");
+    asm_buf::buf_str(ab, "    inc r11\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_denv_gev_cp:\n");
+    asm_buf::buf_str(ab, "    mov cl, [r11 + rax]\n");
+    asm_buf::buf_str(ab, "    test cl, cl\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_gev_term\n");
+    asm_buf::buf_str(ab, "    lea r10d, [eax + 1]\n");
+    asm_buf::buf_str(ab, "    cmp r10d, r12d\n");
+    asm_buf::buf_str(ab, "    jae __mtm_denv_gev_term\n");
+    asm_buf::buf_str(ab, "    mov [rbx + rax], cl\n");
+    asm_buf::buf_str(ab, "    inc eax\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_gev_cp\n");
+    asm_buf::buf_str(ab, "__mtm_denv_gev_term:\n");
+    asm_buf::buf_str(ab, "    test r12d, r12d\n");
+    asm_buf::buf_str(ab, "    jz __mtm_denv_gev_return\n");
+    asm_buf::buf_str(ab, "    mov byte [rbx + rax], 0\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_gev_return\n");
+    asm_buf::buf_str(ab, "__mtm_denv_gev_next:\n");
+    asm_buf::buf_str(ab, "    add r8, 8\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_denv_gev_loop\n");
+    asm_buf::buf_str(ab, "__mtm_denv_gev_zero:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_denv_gev_return:\n");
+    asm_buf::buf_str(ab, "    add rsp, 8\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    /* TC-0200 / BUG-083：CreateProcessA 的 Windows 语义在可执行文件缺失时返回 0
+     * （pf_run_capture 据此报 "git is not available"）。Darwin 经 /bin/sh -c 时
+     * 脚本总是能启动，故先按 cmdline 首参数（含 PATH 搜索）做存在性检查。 */
+    asm_buf::buf_str(ab, "__mtm_dpath_exists:\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    sub rsp, 168\n");
+    asm_buf::buf_str(ab, "    mov rsi, rsp\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000152\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dpe_no\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dpe_ret\n");
+    asm_buf::buf_str(ab, "__mtm_dpe_no:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_dpe_ret:\n");
+    asm_buf::buf_str(ab, "    add rsp, 168\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* __mtm_dcmd_exists(rdi=cmdline)：首 token 含 '/'（显式路径）时按宿主文件存在性
+     * 判定；不含 '/' 的裸命令名一律放行，交 /bin/sh -c 解析（PATH 搜索与 exit 等
+     * shell 内建命令都由 shell 负责，找不到时 shell 返回 127）。 */
+    asm_buf::buf_str(ab, "__mtm_dcmd_exists:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    push r13\n");
+    asm_buf::buf_str(ab, "    push r14\n");
+    asm_buf::buf_str(ab, "    push r15\n");
+    asm_buf::buf_str(ab, "    sub rsp, 5328\n");
+    asm_buf::buf_str(ab, "    mov rbx, rdi\n");
+    asm_buf::buf_str(ab, "__mtm_dce_skip:\n");
+    asm_buf::buf_str(ab, "    mov al, byte [rbx]\n");
+    asm_buf::buf_str(ab, "    cmp al, 32\n");
+    asm_buf::buf_str(ab, "    je __mtm_dce_skip1\n");
+    asm_buf::buf_str(ab, "    cmp al, 9\n");
+    asm_buf::buf_str(ab, "    jne __mtm_dce_tok0\n");
+    asm_buf::buf_str(ab, "__mtm_dce_skip1:\n");
+    asm_buf::buf_str(ab, "    inc rbx\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dce_skip\n");
+    asm_buf::buf_str(ab, "__mtm_dce_tok0:\n");
+    asm_buf::buf_str(ab, "    xor r12d, r12d\n");
+    asm_buf::buf_str(ab, "    cmp al, 34\n");
+    asm_buf::buf_str(ab, "    jne __mtm_dce_unq\n");
+    asm_buf::buf_str(ab, "    inc rbx\n");
+    asm_buf::buf_str(ab, "__mtm_dce_q:\n");
+    asm_buf::buf_str(ab, "    mov al, byte [rbx]\n");
+    asm_buf::buf_str(ab, "    test al, al\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dce_tokend\n");
+    asm_buf::buf_str(ab, "    cmp al, 34\n");
+    asm_buf::buf_str(ab, "    je __mtm_dce_qend\n");
+    asm_buf::buf_str(ab, "    cmp r12d, 1022\n");
+    asm_buf::buf_str(ab, "    jae __mtm_dce_qnext\n");
+    asm_buf::buf_str(ab, "    mov byte [rsp + r12], al\n");
+    asm_buf::buf_str(ab, "    inc r12d\n");
+    asm_buf::buf_str(ab, "__mtm_dce_qnext:\n");
+    asm_buf::buf_str(ab, "    inc rbx\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dce_q\n");
+    asm_buf::buf_str(ab, "__mtm_dce_qend:\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dce_tokend\n");
+    asm_buf::buf_str(ab, "__mtm_dce_unq:\n");
+    asm_buf::buf_str(ab, "    mov al, byte [rbx]\n");
+    asm_buf::buf_str(ab, "    test al, al\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dce_tokend\n");
+    asm_buf::buf_str(ab, "    cmp al, 32\n");
+    asm_buf::buf_str(ab, "    je __mtm_dce_tokend\n");
+    asm_buf::buf_str(ab, "    cmp al, 9\n");
+    asm_buf::buf_str(ab, "    je __mtm_dce_tokend\n");
+    asm_buf::buf_str(ab, "    cmp r12d, 1022\n");
+    asm_buf::buf_str(ab, "    jae __mtm_dce_unext\n");
+    asm_buf::buf_str(ab, "    mov byte [rsp + r12], al\n");
+    asm_buf::buf_str(ab, "    inc r12d\n");
+    asm_buf::buf_str(ab, "__mtm_dce_unext:\n");
+    asm_buf::buf_str(ab, "    inc rbx\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dce_unq\n");
+    asm_buf::buf_str(ab, "__mtm_dce_tokend:\n");
+    asm_buf::buf_str(ab, "    mov byte [rsp + r12], 0\n");
+    asm_buf::buf_str(ab, "    test r12d, r12d\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dce_fail\n");
+    asm_buf::buf_str(ab, "    xor r13d, r13d\n");
+    asm_buf::buf_str(ab, "    xor ecx, ecx\n");
+    asm_buf::buf_str(ab, "__mtm_dce_scan:\n");
+    asm_buf::buf_str(ab, "    cmp ecx, r12d\n");
+    asm_buf::buf_str(ab, "    jae __mtm_dce_scanned\n");
+    asm_buf::buf_str(ab, "    mov al, byte [rsp + rcx]\n");
+    asm_buf::buf_str(ab, "    cmp al, 47\n");
+    asm_buf::buf_str(ab, "    jne __mtm_dce_scnext\n");
+    asm_buf::buf_str(ab, "    mov r13d, 1\n");
+    asm_buf::buf_str(ab, "__mtm_dce_scnext:\n");
+    asm_buf::buf_str(ab, "    inc ecx\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dce_scan\n");
+    asm_buf::buf_str(ab, "__mtm_dce_scanned:\n");
+    asm_buf::buf_str(ab, "    test r13d, r13d\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dce_ok\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rsp]\n");
+    asm_buf::buf_str(ab, "    call __mtm_dpath_exists\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dce_ret\n");
+    asm_buf::buf_str(ab, "__mtm_dce_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dce_ret\n");
+    asm_buf::buf_str(ab, "__mtm_dce_fail:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_dce_ret:\n");
+    asm_buf::buf_str(ab, "    add rsp, 5328\n");
+    asm_buf::buf_str(ab, "    pop r15\n");
+    asm_buf::buf_str(ab, "    pop r14\n");
+    asm_buf::buf_str(ab, "    pop r13\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* TC-0200 / BUG-083：CreateProcessA 经 libSystem _posix_spawn 执行 /bin/sh -c <cmdline>；
+     * 当 STARTUPINFOA 含 STARTF_USESTDHANDLES(0x100) 时按 si+80/88/96 建 file_actions 管道
+     * 重定向，并在 cwd 非空时 addchdir_np（git 套件 checkout/rev-parse 需要工作目录）。 */
+    asm_buf::buf_str(ab, "CreateProcessA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    push r13\n");
+    asm_buf::buf_str(ab, "    push r14\n");
+    asm_buf::buf_str(ab, "    push r15\n");
+    asm_buf::buf_str(ab, "    sub rsp, 56\n");
+    asm_buf::buf_str(ab, "    mov r12, rdx\n");
+    asm_buf::buf_str(ab, "    mov r13, [rsp + 184]\n");
+    asm_buf::buf_str(ab, "    mov r14, [rsp + 176]\n");
+    asm_buf::buf_str(ab, "    mov r15, [rsp + 168]\n");
+    asm_buf::buf_str(ab, "    mov rdi, r12\n");
+    asm_buf::buf_str(ab, "    call __mtm_dcmd_exists\n");
+    asm_buf::buf_str(ab, "    test eax, eax\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dcp_fail\n");
+    asm_buf::buf_str(ab, "    mov qword [rsp], 0\n");
+    asm_buf::buf_str(ab, "    test r15, r15\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dcp_no_fa\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rsp]\n");
+    asm_buf::buf_str(ab, "    call _posix_spawn_file_actions_init\n");
+    asm_buf::buf_str(ab, "    test eax, eax\n");
+    asm_buf::buf_str(ab, "    jnz __mtm_dcp_fail\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rsp]\n");
+    asm_buf::buf_str(ab, "    mov rsi, r15\n");
+    asm_buf::buf_str(ab, "    call _posix_spawn_file_actions_addchdir_np\n");
+    asm_buf::buf_str(ab, "    test eax, eax\n");
+    asm_buf::buf_str(ab, "    jnz __mtm_dcp_fail_fa\n");
+    asm_buf::buf_str(ab, "__mtm_dcp_no_fa:\n");
+    asm_buf::buf_str(ab, "    test r14, r14\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dcp_spawn\n");
+    asm_buf::buf_str(ab, "    test dword [r14 + 60], 0x100\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dcp_spawn\n");
+    asm_buf::buf_str(ab, "    cmp qword [rsp], 0\n");
+    asm_buf::buf_str(ab, "    jnz __mtm_dcp_dup_std\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rsp]\n");
+    asm_buf::buf_str(ab, "    call _posix_spawn_file_actions_init\n");
+    asm_buf::buf_str(ab, "    test eax, eax\n");
+    asm_buf::buf_str(ab, "    jnz __mtm_dcp_fail\n");
+    asm_buf::buf_str(ab, "__mtm_dcp_dup_std:\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rsp]\n");
+    asm_buf::buf_str(ab, "    mov esi, dword [r14 + 80]\n");
+    asm_buf::buf_str(ab, "    xor edx, edx\n");
+    asm_buf::buf_str(ab, "    call _posix_spawn_file_actions_adddup2\n");
+    asm_buf::buf_str(ab, "    test eax, eax\n");
+    asm_buf::buf_str(ab, "    jnz __mtm_dcp_fail_fa\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rsp]\n");
+    asm_buf::buf_str(ab, "    mov esi, dword [r14 + 88]\n");
+    asm_buf::buf_str(ab, "    mov edx, 1\n");
+    asm_buf::buf_str(ab, "    call _posix_spawn_file_actions_adddup2\n");
+    asm_buf::buf_str(ab, "    test eax, eax\n");
+    asm_buf::buf_str(ab, "    jnz __mtm_dcp_fail_fa\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rsp]\n");
+    asm_buf::buf_str(ab, "    mov esi, dword [r14 + 96]\n");
+    asm_buf::buf_str(ab, "    mov edx, 2\n");
+    asm_buf::buf_str(ab, "    call _posix_spawn_file_actions_adddup2\n");
+    asm_buf::buf_str(ab, "    test eax, eax\n");
+    asm_buf::buf_str(ab, "    jnz __mtm_dcp_fail_fa\n");
+    asm_buf::buf_str(ab, "__mtm_dcp_spawn:\n");
+    asm_buf::buf_str(ab, "    call __mtm_denv_child_envp\n");
+    asm_buf::buf_str(ab, "    mov [rsp + 56], rax\n");
+    asm_buf::buf_str(ab, "    lea rax, [rel __mtm_sh_path]\n");
+    asm_buf::buf_str(ab, "    mov [rsp + 8], rax\n");
+    asm_buf::buf_str(ab, "    lea rax, [rel __mtm_sh_flag]\n");
+    asm_buf::buf_str(ab, "    mov [rsp + 16], rax\n");
+    asm_buf::buf_str(ab, "    mov [rsp + 24], r12\n");
+    asm_buf::buf_str(ab, "    mov qword [rsp + 32], 0\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rsp + 40]\n");
+    asm_buf::buf_str(ab, "    lea rsi, [rel __mtm_sh_path]\n");
+    asm_buf::buf_str(ab, "    lea rdx, [rsp]\n");
+    asm_buf::buf_str(ab, "    xor ecx, ecx\n");
+    asm_buf::buf_str(ab, "    lea r8, [rsp + 8]\n");
+    asm_buf::buf_str(ab, "    mov r9, [rsp + 56]\n");
+    asm_buf::buf_str(ab, "    call _posix_spawn\n");
+    asm_buf::buf_str(ab, "    mov dword [rsp + 48], eax\n");
+    asm_buf::buf_str(ab, "    mov rdi, [rsp]\n");
+    asm_buf::buf_str(ab, "    test rdi, rdi\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dcp_spawn_done\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rsp]\n");
+    asm_buf::buf_str(ab, "    call _posix_spawn_file_actions_destroy\n");
+    asm_buf::buf_str(ab, "__mtm_dcp_spawn_done:\n");
+    asm_buf::buf_str(ab, "    cmp dword [rsp + 48], 0\n");
+    asm_buf::buf_str(ab, "    jnz __mtm_dcp_fail\n");
+    asm_buf::buf_str(ab, "    test r13, r13\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dcp_ok\n");
+    asm_buf::buf_str(ab, "    mov edx, dword [rsp + 40]\n");
+    asm_buf::buf_str(ab, "    mov [r13], rdx\n");
+    asm_buf::buf_str(ab, "    mov qword [r13 + 8], 0\n");
+    asm_buf::buf_str(ab, "__mtm_dcp_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dcp_ret\n");
+    asm_buf::buf_str(ab, "__mtm_dcp_fail_fa:\n");
+    asm_buf::buf_str(ab, "    mov rdi, [rsp]\n");
+    asm_buf::buf_str(ab, "    test rdi, rdi\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dcp_fail\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rsp]\n");
+    asm_buf::buf_str(ab, "    call _posix_spawn_file_actions_destroy\n");
+    asm_buf::buf_str(ab, "__mtm_dcp_fail:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_dcp_ret:\n");
+    asm_buf::buf_str(ab, "    add rsp, 56\n");
+    asm_buf::buf_str(ab, "    pop r15\n");
+    asm_buf::buf_str(ab, "    pop r14\n");
+    asm_buf::buf_str(ab, "    pop r13\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* WaitForSingleObject(rcx=pid, edx=ms) via Darwin wait4(7) */
+    asm_buf::buf_str(ab, "WaitForSingleObject:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    sub rsp, 16\n");
+    asm_buf::buf_str(ab, "    mov dword [rsp], 0\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov rsi, rsp\n");
+    asm_buf::buf_str(ab, "    xor edx, edx\n");
+    asm_buf::buf_str(ab, "    xor r10d, r10d\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000007\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    mov eax, dword [rsp]\n");
+    asm_buf::buf_str(ab, "    shr eax, 8\n");
+    asm_buf::buf_str(ab, "    and eax, 255\n");
+    asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_exit], eax\n");
+    asm_buf::buf_str(ab, "    add rsp, 16\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* GetExitCodeProcess(rcx=pid, rdx=&code) */
+    asm_buf::buf_str(ab, "GetExitCodeProcess:\n");
+    asm_buf::buf_str(ab, "    mov eax, dword [rel __mtm_last_exit]\n");
+    asm_buf::buf_str(ab, "    test rdx, rdx\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dgec_ok\n");
+    asm_buf::buf_str(ab, "    mov dword [rdx], eax\n");
+    asm_buf::buf_str(ab, "__mtm_dgec_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* GetFileAttributesA(rcx=path)：Darwin stat64(338) 取 64 位 inode 布局，
+     * st_mode 在 stat 缓冲偏移 4（16 位）。不用 stat(188)：macOS 11 上该号结构布局
+     * 不同（st_mode 偏移处非 mode），会把目录误判为普通文件（BUG-078）。 */
+    asm_buf::buf_str(ab, "GetFileAttributesA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    sub rsp, 160\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov rsi, rsp\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000152\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dgfa_err\n");
+    asm_buf::buf_str(ab, "    movzx eax, word [rsp + 4]\n");
+    asm_buf::buf_str(ab, "    and eax, 0xF000\n");
+    asm_buf::buf_str(ab, "    cmp eax, 0x4000\n");
+    asm_buf::buf_str(ab, "    jne __mtm_dgfa_file\n");
+    asm_buf::buf_str(ab, "    mov eax, 16\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dgfa_ret\n");
+    asm_buf::buf_str(ab, "__mtm_dgfa_file:\n");
+    asm_buf::buf_str(ab, "    mov eax, 128\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dgfa_ret\n");
+    asm_buf::buf_str(ab, "__mtm_dgfa_err:\n");
+    asm_buf::buf_str(ab, "    mov rax, -1\n");
+    asm_buf::buf_str(ab, "__mtm_dgfa_ret:\n");
+    asm_buf::buf_str(ab, "    add rsp, 160\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* DeleteFileA(rcx=path) via unlink(10) */
+    asm_buf::buf_str(ab, "DeleteFileA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x200000A\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    jnc __mtm_ddfa_ok\n");
+    asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_ddfa_ok:\n");
+    asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_error], 0\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* CreateDirectoryA(rcx=path, edx=mode ignored) via mkdir(136)，EEXIST->183 */
+    asm_buf::buf_str(ab, "CreateDirectoryA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov esi, 0x1ED\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000088\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    jnc __mtm_dcda_ok\n");
+    asm_buf::buf_str(ab, "    cmp eax, 17\n");
+    asm_buf::buf_str(ab, "    jne __mtm_dcda_store\n");
+    asm_buf::buf_str(ab, "    mov eax, 183\n");
+    asm_buf::buf_str(ab, "__mtm_dcda_store:\n");
+    asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_dcda_ok:\n");
+    asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_error], 0\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* RemoveDirectoryA(rcx=path) via rmdir(137)，ENOTEMPTY(66)->145 */
+    asm_buf::buf_str(ab, "RemoveDirectoryA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000089\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    jnc __mtm_drda_ok\n");
+    asm_buf::buf_str(ab, "    cmp eax, 66\n");
+    asm_buf::buf_str(ab, "    jne __mtm_drda_store\n");
+    asm_buf::buf_str(ab, "    mov eax, 145\n");
+    asm_buf::buf_str(ab, "__mtm_drda_store:\n");
+    asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_drda_ok:\n");
+    asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_error], 0\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* MoveFileA(rcx=old, rdx=new) via rename(128) */
+    asm_buf::buf_str(ab, "MoveFileA:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
+    asm_buf::buf_str(ab, "    mov rsi, rdx\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000080\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    jnc __mtm_dmva_ok\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_dmva_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* TC-0200 / BUG-083：CopyFileA 用 Darwin open/read/write/close 逐块拷贝，
+     * 补齐 registry 套件 CopyFileA 空桩（原桩直接返回 0）。 */
+    asm_buf::buf_str(ab, "CopyFileA:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    push r13\n");
+    asm_buf::buf_str(ab, "    push r14\n");
+    asm_buf::buf_str(ab, "    push r15\n");
+    asm_buf::buf_str(ab, "    sub rsp, 4112\n");
+    asm_buf::buf_str(ab, "    mov r12, rcx\n");
+    asm_buf::buf_str(ab, "    mov r13, rdx\n");
+    asm_buf::buf_str(ab, "    mov r14d, r8d\n");
+    asm_buf::buf_str(ab, "    mov rdi, r12\n");
+    asm_buf::buf_str(ab, "    xor esi, esi\n");
+    asm_buf::buf_str(ab, "    xor edx, edx\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000005\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dcf_fail\n");
+    asm_buf::buf_str(ab, "    mov dword [rsp + 4096], eax\n");
+    asm_buf::buf_str(ab, "    mov ebx, eax\n");
+    asm_buf::buf_str(ab, "    mov esi, 0x601\n");
+    asm_buf::buf_str(ab, "    test r14d, r14d\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dcf_open_dst\n");
+    asm_buf::buf_str(ab, "    or esi, 0x800\n");
+    asm_buf::buf_str(ab, "__mtm_dcf_open_dst:\n");
+    asm_buf::buf_str(ab, "    mov rdi, r13\n");
+    asm_buf::buf_str(ab, "    mov edx, 0x1A4\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000005\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dcf_fail_src\n");
+    asm_buf::buf_str(ab, "    mov r15d, eax\n");
+    asm_buf::buf_str(ab, "__mtm_dcf_loop:\n");
+    asm_buf::buf_str(ab, "    mov rdi, rbx\n");
+    asm_buf::buf_str(ab, "    mov rsi, rsp\n");
+    asm_buf::buf_str(ab, "    mov edx, 4096\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000003\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dcf_fail_both\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dcf_done\n");
+    asm_buf::buf_str(ab, "    mov rdx, rax\n");
+    asm_buf::buf_str(ab, "    mov rdi, r15\n");
+    asm_buf::buf_str(ab, "    mov rsi, rsp\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000004\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dcf_fail_both\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dcf_loop\n");
+    asm_buf::buf_str(ab, "__mtm_dcf_done:\n");
+    asm_buf::buf_str(ab, "    mov rdi, rbx\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000006\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    mov rdi, r15\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000006\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dcf_ret\n");
+    asm_buf::buf_str(ab, "__mtm_dcf_fail_both:\n");
+    asm_buf::buf_str(ab, "    mov dword [rsp + 4096], eax\n");
+    asm_buf::buf_str(ab, "    mov rdi, r15\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000006\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "__mtm_dcf_fail_src:\n");
+    asm_buf::buf_str(ab, "    mov dword [rsp + 4096], eax\n");
+    asm_buf::buf_str(ab, "    mov rdi, rbx\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000006\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "__mtm_dcf_fail:\n");
+    asm_buf::buf_str(ab, "    mov eax, dword [rsp + 4096]\n");
+    asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_dcf_ret:\n");
+    asm_buf::buf_str(ab, "    add rsp, 4112\n");
+    asm_buf::buf_str(ab, "    pop r15\n");
+    asm_buf::buf_str(ab, "    pop r14\n");
+    asm_buf::buf_str(ab, "    pop r13\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* GetCurrentProcessId -> getpid(20) */
+    asm_buf::buf_str(ab, "GetCurrentProcessId:\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000014\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* Sleep(ecx=ms) via select(93) */
+    asm_buf::buf_str(ab, "Sleep:\n");
+    asm_buf::buf_str(ab, "    test ecx, ecx\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dsl_done\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    sub rsp, 16\n");
+    asm_buf::buf_str(ab, "    mov eax, ecx\n");
+    asm_buf::buf_str(ab, "    xor edx, edx\n");
+    asm_buf::buf_str(ab, "    mov ecx, 1000\n");
+    asm_buf::buf_str(ab, "    div ecx\n");
+    asm_buf::buf_str(ab, "    mov [rsp], rax\n");
+    asm_buf::buf_str(ab, "    imul edx, edx, 1000\n");
+    asm_buf::buf_str(ab, "    mov [rsp + 8], rdx\n");
+    asm_buf::buf_str(ab, "    xor edi, edi\n");
+    asm_buf::buf_str(ab, "    xor esi, esi\n");
+    asm_buf::buf_str(ab, "    xor edx, edx\n");
+    asm_buf::buf_str(ab, "    xor r10d, r10d\n");
+    asm_buf::buf_str(ab, "    mov r8, rsp\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x200005D\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    add rsp, 16\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "__mtm_dsl_done:\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* GetLastError */
+    asm_buf::buf_str(ab, "GetLastError:\n");
+    asm_buf::buf_str(ab, "    mov eax, dword [rel __mtm_last_error]\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* GetTickCount：gettimeofday(116) 换算毫秒低 32 位 */
+    asm_buf::buf_str(ab, "GetTickCount:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    sub rsp, 24\n");
+    asm_buf::buf_str(ab, "    mov rdi, rsp\n");
+    asm_buf::buf_str(ab, "    xor esi, esi\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000074\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dgt_fail\n");
+    asm_buf::buf_str(ab, "    mov rax, [rsp]\n");
+    asm_buf::buf_str(ab, "    imul rax, rax, 1000\n");
+    asm_buf::buf_str(ab, "    mov r8, rax\n");
+    asm_buf::buf_str(ab, "    mov ecx, [rsp + 8]\n");
+    asm_buf::buf_str(ab, "    mov rax, rcx\n");
+    asm_buf::buf_str(ab, "    xor edx, edx\n");
+    asm_buf::buf_str(ab, "    mov ecx, 1000\n");
+    asm_buf::buf_str(ab, "    div rcx\n");
+    asm_buf::buf_str(ab, "    add rax, r8\n");
+    asm_buf::buf_str(ab, "    add rsp, 24\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_dgt_fail:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    add rsp, 24\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* TC-0200 / BUG-083：Darwin 目录枚举用 open(5)+getdirentries64(344) 实现
+     * Win32 FindFirstFileA/FindNextFileA/FindClose，填充 320 字节 WIN32_FIND_DATAA
+     * （dwFileAttributes@0：0x10 目录/0x400 符号链接/0x80 普通文件；cFileName@44）。
+     * 16 个枚举槽支持 checksum_tree 递归嵌套；每槽独立 4096 字节 dirent 缓冲。 */
+    asm_buf::buf_str(ab, "__mtm_df_fill:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    push r13\n");
+    asm_buf::buf_str(ab, "    push r14\n");
+    asm_buf::buf_str(ab, "    push r15\n");
+    asm_buf::buf_str(ab, "    sub rsp, 1200\n");
+    asm_buf::buf_str(ab, "    mov r12d, edi\n");
+    asm_buf::buf_str(ab, "    mov r13, rsi\n");
+    asm_buf::buf_str(ab, "    lea rax, [rel __mtm_dfind_fd]\n");
+    asm_buf::buf_str(ab, "    mov rdx, [rax + r12*8]\n");
+    asm_buf::buf_str(ab, "    test rdx, rdx\n");
+    asm_buf::buf_str(ab, "    jz __mtm_df_end\n");
+    asm_buf::buf_str(ab, "    mov r14, rdx\n");
+    asm_buf::buf_str(ab, "__mtm_df_load:\n");
+    asm_buf::buf_str(ab, "    lea rax, [rel __mtm_dfind_off]\n");
+    asm_buf::buf_str(ab, "    mov eax, dword [rax + r12*4]\n");
+    asm_buf::buf_str(ab, "    lea rcx, [rel __mtm_dfind_len]\n");
+    asm_buf::buf_str(ab, "    mov ecx, dword [rcx + r12*4]\n");
+    asm_buf::buf_str(ab, "    cmp eax, ecx\n");
+    asm_buf::buf_str(ab, "    jb __mtm_df_have\n");
+    asm_buf::buf_str(ab, "    lea rdi, [rel __mtm_dfind_buf]\n");
+    asm_buf::buf_str(ab, "    mov rdx, r12\n");
+    asm_buf::buf_str(ab, "    shl rdx, 12\n");
+    asm_buf::buf_str(ab, "    add rdi, rdx\n");
+    asm_buf::buf_str(ab, "    lea r10, [rel __mtm_dfind_base]\n");
+    asm_buf::buf_str(ab, "    lea r10, [r10 + r12*8]\n");
+    asm_buf::buf_str(ab, "    mov qword [r10], 0\n");
+    asm_buf::buf_str(ab, "    mov r15, rdi\n");
+    asm_buf::buf_str(ab, "    mov rdi, r14\n");
+    asm_buf::buf_str(ab, "    dec rdi\n");
+    asm_buf::buf_str(ab, "    mov rsi, r15\n");
+    asm_buf::buf_str(ab, "    mov edx, 4096\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000158\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_df_end\n");
+    asm_buf::buf_str(ab, "    test rax, rax\n");
+    asm_buf::buf_str(ab, "    jz __mtm_df_end\n");
+    asm_buf::buf_str(ab, "    lea rcx, [rel __mtm_dfind_len]\n");
+    asm_buf::buf_str(ab, "    mov dword [rcx + r12*4], eax\n");
+    asm_buf::buf_str(ab, "    lea rcx, [rel __mtm_dfind_off]\n");
+    asm_buf::buf_str(ab, "    mov dword [rcx + r12*4], 0\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_df_load\n");
+    asm_buf::buf_str(ab, "__mtm_df_have:\n");
+    asm_buf::buf_str(ab, "    lea r15, [rel __mtm_dfind_buf]\n");
+    asm_buf::buf_str(ab, "    mov rdx, r12\n");
+    asm_buf::buf_str(ab, "    shl rdx, 12\n");
+    asm_buf::buf_str(ab, "    add r15, rdx\n");
+    asm_buf::buf_str(ab, "    lea rbx, [r15 + rax]\n");
+    asm_buf::buf_str(ab, "    movzx ecx, word [rbx + 16]\n");
+    asm_buf::buf_str(ab, "    add eax, ecx\n");
+    asm_buf::buf_str(ab, "    lea rdx, [rel __mtm_dfind_off]\n");
+    asm_buf::buf_str(ab, "    mov dword [rdx + r12*4], eax\n");
+    asm_buf::buf_str(ab, "    movzx ecx, word [rbx + 18]\n");
+    asm_buf::buf_str(ab, "    mov r15d, ecx\n");
+    asm_buf::buf_str(ab, "    movzx edx, byte [rbx + 20]\n");
+    asm_buf::buf_str(ab, "    mov r8d, 0x80\n");
+    asm_buf::buf_str(ab, "    cmp edx, 4\n");
+    asm_buf::buf_str(ab, "    jne __mtm_df_chk_lnk\n");
+    asm_buf::buf_str(ab, "    mov r8d, 0x10\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_df_attr_done\n");
+    asm_buf::buf_str(ab, "__mtm_df_chk_lnk:\n");
+    asm_buf::buf_str(ab, "    cmp edx, 10\n");
+    asm_buf::buf_str(ab, "    jne __mtm_df_attr_done\n");
+    asm_buf::buf_str(ab, "    mov r8d, 0x400\n");
+    asm_buf::buf_str(ab, "__mtm_df_attr_done:\n");
+    asm_buf::buf_str(ab, "    mov rdi, r13\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    mov ecx, 320\n");
+    asm_buf::buf_str(ab, "    rep stosb\n");
+    asm_buf::buf_str(ab, "    mov dword [r13], r8d\n");
+    asm_buf::buf_str(ab, "    mov ecx, r15d\n");
+    asm_buf::buf_str(ab, "    cmp ecx, 259\n");
+    asm_buf::buf_str(ab, "    jbe __mtm_df_cp\n");
+    asm_buf::buf_str(ab, "    mov ecx, 259\n");
+    asm_buf::buf_str(ab, "__mtm_df_cp:\n");
+    asm_buf::buf_str(ab, "    lea rsi, [rbx + 21]\n");
+    asm_buf::buf_str(ab, "    lea rdi, [r13 + 44]\n");
+    asm_buf::buf_str(ab, "    rep movsb\n");
+    asm_buf::buf_str(ab, "    mov byte [rdi], 0\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_df_ret\n");
+    asm_buf::buf_str(ab, "__mtm_df_end:\n");
+    asm_buf::buf_str(ab, "    mov rdi, r13\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    mov ecx, 320\n");
+    asm_buf::buf_str(ab, "    rep stosb\n");
+    asm_buf::buf_str(ab, "    mov dword [r13], 0\n");
+    asm_buf::buf_str(ab, "    mov byte [r13 + 44], 46\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_df_ret:\n");
+    asm_buf::buf_str(ab, "    add rsp, 1200\n");
+    asm_buf::buf_str(ab, "    pop r15\n");
+    asm_buf::buf_str(ab, "    pop r14\n");
+    asm_buf::buf_str(ab, "    pop r13\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* FindFirstFileA(rcx=<dir>/*, rdx=&WIN32_FIND_DATAA) -> slot+1 / -1 */
+    asm_buf::buf_str(ab, "FindFirstFileA:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    push r13\n");
+    asm_buf::buf_str(ab, "    push r14\n");
+    asm_buf::buf_str(ab, "    push r15\n");
+    asm_buf::buf_str(ab, "    sub rsp, 1040\n");
+    asm_buf::buf_str(ab, "    mov r12, rcx\n");
+    asm_buf::buf_str(ab, "    mov r13, rdx\n");
+    asm_buf::buf_str(ab, "    xor r14d, r14d\n");
+    asm_buf::buf_str(ab, "__mtm_dff_len:\n");
+    asm_buf::buf_str(ab, "    mov al, byte [r12 + r14]\n");
+    asm_buf::buf_str(ab, "    test al, al\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dff_copy\n");
+    asm_buf::buf_str(ab, "    inc r14d\n");
+    asm_buf::buf_str(ab, "    cmp r14d, 1019\n");
+    asm_buf::buf_str(ab, "    jb __mtm_dff_len\n");
+    asm_buf::buf_str(ab, "__mtm_dff_copy:\n");
+    asm_buf::buf_str(ab, "    mov rdi, rsp\n");
+    asm_buf::buf_str(ab, "    mov rsi, r12\n");
+    asm_buf::buf_str(ab, "    mov ecx, r14d\n");
+    asm_buf::buf_str(ab, "    rep movsb\n");
+    asm_buf::buf_str(ab, "    mov byte [rsp + r14], 0\n");
+    asm_buf::buf_str(ab, "__mtm_dff_strip_star:\n");
+    asm_buf::buf_str(ab, "    test r14d, r14d\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dff_strip_sep\n");
+    asm_buf::buf_str(ab, "    cmp byte [rsp + r14 - 1], 42\n");
+    asm_buf::buf_str(ab, "    jne __mtm_dff_strip_sep\n");
+    asm_buf::buf_str(ab, "    dec r14d\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dff_strip_star\n");
+    asm_buf::buf_str(ab, "__mtm_dff_strip_sep:\n");
+    asm_buf::buf_str(ab, "    cmp r14d, 1\n");
+    asm_buf::buf_str(ab, "    jbe __mtm_dff_done_strip\n");
+    asm_buf::buf_str(ab, "    mov al, byte [rsp + r14 - 1]\n");
+    asm_buf::buf_str(ab, "    cmp al, 47\n");
+    asm_buf::buf_str(ab, "    je __mtm_dff_drop\n");
+    asm_buf::buf_str(ab, "    cmp al, 92\n");
+    asm_buf::buf_str(ab, "    jne __mtm_dff_done_strip\n");
+    asm_buf::buf_str(ab, "__mtm_dff_drop:\n");
+    asm_buf::buf_str(ab, "    dec r14d\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dff_strip_sep\n");
+    asm_buf::buf_str(ab, "__mtm_dff_done_strip:\n");
+    asm_buf::buf_str(ab, "    mov byte [rsp + r14], 0\n");
+    asm_buf::buf_str(ab, "    xor r15d, r15d\n");
+    asm_buf::buf_str(ab, "    lea rax, [rel __mtm_dfind_fd]\n");
+    asm_buf::buf_str(ab, "__mtm_dff_slot:\n");
+    asm_buf::buf_str(ab, "    cmp r15d, 16\n");
+    asm_buf::buf_str(ab, "    jae __mtm_dff_fail\n");
+    asm_buf::buf_str(ab, "    cmp qword [rax + r15*8], 0\n");
+    asm_buf::buf_str(ab, "    je __mtm_dff_got\n");
+    asm_buf::buf_str(ab, "    inc r15d\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dff_slot\n");
+    asm_buf::buf_str(ab, "__mtm_dff_got:\n");
+    asm_buf::buf_str(ab, "    mov rdi, rsp\n");
+    asm_buf::buf_str(ab, "    xor esi, esi\n");
+    asm_buf::buf_str(ab, "    xor edx, edx\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000005\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dff_fail\n");
+    asm_buf::buf_str(ab, "    inc eax\n");
+    asm_buf::buf_str(ab, "    lea rcx, [rel __mtm_dfind_fd]\n");
+    asm_buf::buf_str(ab, "    mov [rcx + r15*8], rax\n");
+    asm_buf::buf_str(ab, "    lea rcx, [rel __mtm_dfind_off]\n");
+    asm_buf::buf_str(ab, "    mov dword [rcx + r15*4], 0\n");
+    asm_buf::buf_str(ab, "    lea rcx, [rel __mtm_dfind_len]\n");
+    asm_buf::buf_str(ab, "    mov dword [rcx + r15*4], 0\n");
+    asm_buf::buf_str(ab, "    lea rcx, [rel __mtm_dfind_base]\n");
+    asm_buf::buf_str(ab, "    mov qword [rcx + r15*8], 0\n");
+    asm_buf::buf_str(ab, "    mov rdi, r15\n");
+    asm_buf::buf_str(ab, "    mov rsi, r13\n");
+    asm_buf::buf_str(ab, "    call __mtm_df_fill\n");
+    asm_buf::buf_str(ab, "    lea eax, [r15d + 1]\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dff_ret\n");
+    asm_buf::buf_str(ab, "__mtm_dff_fail:\n");
+    asm_buf::buf_str(ab, "    mov rax, -1\n");
+    asm_buf::buf_str(ab, "__mtm_dff_ret:\n");
+    asm_buf::buf_str(ab, "    add rsp, 1040\n");
+    asm_buf::buf_str(ab, "    pop r15\n");
+    asm_buf::buf_str(ab, "    pop r14\n");
+    asm_buf::buf_str(ab, "    pop r13\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+    asm_buf::buf_str(ab, "FindNextFileA:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    mov r12, rdx\n");
+    asm_buf::buf_str(ab, "    mov eax, ecx\n");
+    asm_buf::buf_str(ab, "    dec eax\n");
+    asm_buf::buf_str(ab, "    cmp eax, 16\n");
+    asm_buf::buf_str(ab, "    jae __mtm_dfn_fail\n");
+    asm_buf::buf_str(ab, "    mov rdi, rax\n");
+    asm_buf::buf_str(ab, "    mov rsi, r12\n");
+    asm_buf::buf_str(ab, "    call __mtm_df_fill\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dfn_ret\n");
+    asm_buf::buf_str(ab, "__mtm_dfn_fail:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_dfn_ret:\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+    asm_buf::buf_str(ab, "FindClose:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    mov eax, ecx\n");
+    asm_buf::buf_str(ab, "    dec eax\n");
+    asm_buf::buf_str(ab, "    cmp eax, 16\n");
+    asm_buf::buf_str(ab, "    jae __mtm_dfc_fail\n");
+    asm_buf::buf_str(ab, "    mov rbx, rax\n");
+    asm_buf::buf_str(ab, "    lea rcx, [rel __mtm_dfind_fd]\n");
+    asm_buf::buf_str(ab, "    mov rdx, [rcx + rbx*8]\n");
+    asm_buf::buf_str(ab, "    test rdx, rdx\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dfc_fail\n");
+    asm_buf::buf_str(ab, "    mov rdi, rdx\n");
+    asm_buf::buf_str(ab, "    dec rdi\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000006\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    lea rcx, [rel __mtm_dfind_fd]\n");
+    asm_buf::buf_str(ab, "    mov qword [rcx + rbx*8], 0\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dfc_ret\n");
+    asm_buf::buf_str(ab, "__mtm_dfc_fail:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_dfc_ret:\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    /* CreatePipe(rcx=phRead, rdx=phWrite) -> Darwin pipe(42)：XNU 双返回值约定
+     * 两个 fd 分别经 rax / rdx 返回（不写用户缓冲区）。 */
+    asm_buf::buf_str(ab, "CreatePipe:\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    push r12\n");
+    asm_buf::buf_str(ab, "    push r13\n");
+    asm_buf::buf_str(ab, "    sub rsp, 16\n");
+    asm_buf::buf_str(ab, "    mov r12, rcx\n");
+    asm_buf::buf_str(ab, "    mov r13, rdx\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x200002A\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dcpipe_fail\n");
+    asm_buf::buf_str(ab, "    mov [r12], rax\n");
+    asm_buf::buf_str(ab, "    mov [r13], rdx\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dcpipe_ret\n");
+    asm_buf::buf_str(ab, "__mtm_dcpipe_fail:\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_dcpipe_ret:\n");
+    asm_buf::buf_str(ab, "    add rsp, 16\n");
+    asm_buf::buf_str(ab, "    pop r13\n");
+    asm_buf::buf_str(ab, "    pop r12\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+    /* TC-0208 / BUG-077：Darwin SetHandleInformation -> fcntl(92) 映射
+     * HANDLE_FLAG_INHERIT(1) <-> FD_CLOEXEC(1)（互逆）；失败记 __mtm_last_error。 */
+    asm_buf::buf_str(ab, "SetHandleInformation:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    push rbx\n");
+    asm_buf::buf_str(ab, "    test edx, 1\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dshi_ok\n");
+    asm_buf::buf_str(ab, "    mov ebx, r8d\n");
+    asm_buf::buf_str(ab, "    mov edi, ecx\n");
+    asm_buf::buf_str(ab, "    mov esi, 1\n");
+    asm_buf::buf_str(ab, "    xor edx, edx\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x200005C\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dshi_err\n");
+    asm_buf::buf_str(ab, "    test ebx, 1\n");
+    asm_buf::buf_str(ab, "    jz __mtm_dshi_set\n");
+    asm_buf::buf_str(ab, "    and eax, 0xFFFFFFFE\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dshi_setfd\n");
+    asm_buf::buf_str(ab, "__mtm_dshi_set:\n");
+    asm_buf::buf_str(ab, "    or eax, 1\n");
+    asm_buf::buf_str(ab, "__mtm_dshi_setfd:\n");
+    asm_buf::buf_str(ab, "    mov edx, eax\n");
+    asm_buf::buf_str(ab, "    mov esi, 2\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x200005C\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dshi_err\n");
+    asm_buf::buf_str(ab, "__mtm_dshi_ok:\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    jmp __mtm_dshi_ret\n");
+    asm_buf::buf_str(ab, "__mtm_dshi_err:\n");
+    asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "__mtm_dshi_ret:\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+    /* TC-0208 / BUG-077：TerminateProcess -> kill(pid, SIGKILL=9)（Darwin kill=37） */
+    asm_buf::buf_str(ab, "TerminateProcess:\n");
+    asm_buf::buf_str(ab, "    push rdi\n");
+    asm_buf::buf_str(ab, "    push rsi\n");
+    asm_buf::buf_str(ab, "    mov edi, ecx\n");
+    asm_buf::buf_str(ab, "    mov esi, 9\n");
+    asm_buf::buf_str(ab, "    mov eax, 0x2000025\n");
+    asm_buf::buf_str(ab, "    syscall\n");
+    asm_buf::buf_str(ab, "    jc __mtm_dtp_err\n");
+    asm_buf::buf_str(ab, "    mov eax, 1\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    asm_buf::buf_str(ab, "__mtm_dtp_err:\n");
+    asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
+    asm_buf::buf_str(ab, "    xor eax, eax\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    ret\n\n");
+
+    asm_buf::buf_str(ab, "section .data\n");
+    asm_buf::buf_str(ab, "__mtm_sh_path: db '/bin/sh', 0\n");
+    asm_buf::buf_str(ab, "__mtm_sh_flag: db '-c', 0\n");
+    asm_buf::buf_str(ab, "section .bss\n");
+    asm_buf::buf_str(ab, "__mtm_argc: resq 1\n");
+    asm_buf::buf_str(ab, "__mtm_argv: resq 1\n");
+    asm_buf::buf_str(ab, "__mtm_envp: resq 1\n");
+    asm_buf::buf_str(ab, "__mtm_denv_n: resq 1\n");
+    asm_buf::buf_str(ab, "__mtm_denv_names: resq 64\n");
+    asm_buf::buf_str(ab, "__mtm_denv_vals: resq 64\n");
+    asm_buf::buf_str(ab, "__mtm_last_exit: resd 1\n");
+    asm_buf::buf_str(ab, "__mtm_last_error: resd 1\n");
+    asm_buf::buf_str(ab, "__mtm_cmdline_init: resb 1\n");
+    asm_buf::buf_str(ab, "__mtm_cmdline: resb 8192\n");
+    asm_buf::buf_str(ab, "section .data\n");
+    asm_buf::buf_str(ab, "__mtm_dfind_fd: times 16 dq 0\n");
+    asm_buf::buf_str(ab, "__mtm_dfind_off: times 16 dd 0\n");
+    asm_buf::buf_str(ab, "__mtm_dfind_len: times 16 dd 0\n");
+    asm_buf::buf_str(ab, "__mtm_dfind_base: times 16 dq 0\n");
+    asm_buf::buf_str(ab, "__mtm_dfind_buf: times 65536 db 0\n");
+}
+
+public unsafe function convert_masm_to_darwin(src_ab: pointer(asm_buf::AsmBuf), out_ab: pointer(asm_buf::AsmBuf), is_lib: i32): void {
+    if (is_lib == 0) {
+        /* TC-0200 / BUG-083：Darwin 垫片引用的 libSystem 符号（目录枚举走 syscall，
+         * 避免 Tatum 不接受 $INODE64 后缀；进程管道与 chdir 走 posix_spawn_file_actions）。 */
+        asm_buf::buf_str(out_ab, "extern _posix_spawn\n");
+        asm_buf::buf_str(out_ab, "extern _posix_spawn_file_actions_init\n");
+        asm_buf::buf_str(out_ab, "extern _posix_spawn_file_actions_destroy\n");
+        asm_buf::buf_str(out_ab, "extern _posix_spawn_file_actions_adddup2\n");
+        asm_buf::buf_str(out_ab, "extern _posix_spawn_file_actions_addchdir_np\n");
+    }
+    let buf: pointer(byte) = src_ab.data;
+    let total: i32 = src_ab.len;
+    let pos: i32 = 0;
+    let in_nobits: i32 = 0;
+    while (pos < total) {
+        let start: i32 = pos;
+        while (pos < total && cast(i32, dereference(buf + pos)) != 10) {
+            pos = pos + 1;
+        }
+        let llen: i32 = pos - start;
+        if (pos < total) { pos = pos + 1; }
+        if (llen > 0 && cast(i32, dereference(buf + (start + llen - 1))) == 13) {
+            llen = llen - 1;
+        }
+        if (llen == 0) {
+            asm_buf::buf_ch(out_ab, 10);
+            continue;
+        }
+        if (tokens::buf_eq_lit(buf, start, llen, "END") != 0) {
+            continue;
+        }
+        if (tokens::buf_eq_lit(buf, start, llen, "    .data") != 0) {
+            asm_buf::buf_str(out_ab, "section .data\n");
+            in_nobits = 0;
+            continue;
+        }
+        if (tokens::buf_eq_lit(buf, start, llen, "    .code") != 0) {
+            asm_buf::buf_str(out_ab, "section .text\n");
+            in_nobits = 0;
+            continue;
+        }
+        if (line_starts_with(buf, start, llen, "section ") != 0) {
+            in_nobits = 0;
+            if (find_sub_in_line(buf, start, llen, "nobits") > 0) { in_nobits = 1; }
+        }
+        if (line_starts_with(buf, start, llen, "EXTERN ") != 0) {
+            let colon: i32 = find_sub_in_line(buf, start, llen, ":");
+            let sym_len: i32 = llen - 7;
+            if (colon > 7) { sym_len = colon - 7; }
+            if (is_lib == 0 && is_darwin_shim_sym(buf, start + 7, sym_len) != 0) {
+                continue;
+            }
+            asm_buf::buf_str(out_ab, "extern ");
+            asm_buf::buf_span(out_ab, buf, start + 7, sym_len);
+            asm_buf::buf_ch(out_ab, 10);
+            continue;
+        }
+        if (line_starts_with(buf, start, llen, "PUBLIC ") != 0) {
+            asm_buf::buf_str(out_ab, "global ");
+            asm_buf::buf_span(out_ab, buf, start + 7, llen - 7);
+            asm_buf::buf_ch(out_ab, 10);
+            continue;
+        }
+        if (line_ends_with(buf, start, llen, " PROC") != 0) {
+            asm_buf::buf_span(out_ab, buf, start, llen - 5);
+            asm_buf::buf_str(out_ab, ":\n");
+            continue;
+        }
+        if (line_ends_with(buf, start, llen, " ENDP") != 0) {
+            asm_buf::buf_ch(out_ab, 10);
+            continue;
+        }
+        if (line_starts_with(buf, start, llen, "    lea ") != 0) {
+            let comma: i32 = find_sub_in_line(buf, start, llen, ", ");
+            if (comma > 0 && comma + 2 < llen && cast(i32, dereference(buf + (start + comma + 2))) != 91) {
+                asm_buf::buf_span(out_ab, buf, start, comma + 2);
+                asm_buf::buf_str(out_ab, "[rel ");
+                asm_buf::buf_span(out_ab, buf, start + comma + 2, llen - (comma + 2));
+                asm_buf::buf_str(out_ab, "]\n");
+                continue;
+            }
+        }
+        let db_pos: i32 = find_sub_in_line(buf, start, llen, " DB ");
+        if (db_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
+            let dup_pos: i32 = find_sub_in_line(buf, start, llen, " DUP(0)");
+            if (dup_pos < 0) {
+                dup_pos = find_sub_in_line(buf, start, llen, " DUP(?)");
+            }
+            asm_buf::buf_span(out_ab, buf, start, db_pos);
+            asm_buf::buf_ch(out_ab, 58);
+            asm_buf::buf_ch(out_ab, 10);
+            if (dup_pos > db_pos) {
+                if (in_nobits != 0) {
+                    asm_buf::buf_str(out_ab, "    resb ");
+                } else {
+                    asm_buf::buf_str(out_ab, "    times ");
+                }
+                asm_buf::buf_span(out_ab, buf, start + db_pos + 4, dup_pos - (db_pos + 4));
+                if (in_nobits != 0) {
+                    asm_buf::buf_ch(out_ab, 10);
+                } else {
+                    asm_buf::buf_str(out_ab, " db 0\n");
+                }
+            } else {
+                asm_buf::buf_str(out_ab, "    db ");
+                asm_buf::buf_span(out_ab, buf, start + db_pos + 4, llen - (db_pos + 4));
+                asm_buf::buf_ch(out_ab, 10);
+            }
+            continue;
+        }
+        let dq_pos: i32 = find_sub_in_line(buf, start, llen, " DQ ");
+        if (dq_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
+            asm_buf::buf_span(out_ab, buf, start, dq_pos);
+            asm_buf::buf_str(out_ab, ":\n    dq ");
+            asm_buf::buf_span(out_ab, buf, start + dq_pos + 4, llen - (dq_pos + 4));
+            asm_buf::buf_ch(out_ab, 10);
+            continue;
+        }
+        if (dq_pos == 0) {
+            asm_buf::buf_str(out_ab, "    dq ");
+            asm_buf::buf_span(out_ab, buf, start + 4, llen - 4);
+            asm_buf::buf_ch(out_ab, 10);
+            continue;
+        }
+        emit_line_strip_ptr(out_ab, buf, start, llen);
+    }
+    if (is_lib == 0) {
+        emit_darwin_win64_shims(out_ab);
+    }
+}
+
+/* ADR-0053 决策 5 / TC-0179：同名同签名的顶层函数声明/定义有效 ABI 冲突检查。 */

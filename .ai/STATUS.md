@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 310 (Confirmed 18, Done 263, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 242 (latest: [SESSION-20261231-20](sessions/SESSION-20261231-20.md))
+- **Task cards**: 311 (Confirmed 18, Done 264, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 243 (latest: [SESSION-20261231-21](sessions/SESSION-20261231-21.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0311](task-cards/TC-0311-cm11-extract-asm-buf-and-target.md) | Done | L2 | 2026-12-31T17:40:00+08:00 | CM-11 第一切片：从 codegen_x64.mtm 抽离 asm_buf.mtm 与 codegen_target.mtm |
 | [TC-0310](task-cards/TC-0310-p2-repo-structure-cleanup.md) | Done | L2 | 2026-12-31T12:51:00+08:00 | P2 目录结构与命名统一（ByteBuffer.mtm、string_design 归档、src/pkg 归拢） |
 | [TC-0309](task-cards/TC-0309-rename-compiler-main-to-driver.md) | Done | L1 | 2026-12-31T12:30:00+08:00 | 统一 L2 驱动模块文件名为 compiler/src/driver.mtm（对齐 namespace 与 matum.toml） |
 | [TC-0308](task-cards/TC-0308-cm17-l2-opt-level-o0-o1.md) | Done | L2 | 2026-12-31T12:22:00+08:00 | CM-17 L2 自举编译器接入 -O0 / -O1 优化档位开关与 pi 基准对比行 |
 | [TC-0307](task-cards/TC-0307-move-compiler-pkg-to-bootstrap.md) | Done | L2 | 2026-12-31T11:47:00+08:00 | 将 compiler_pkg 套件分层至 --bootstrap / 显式调用 |
-| [TC-0306](task-cards/TC-0306-fix-bug150-x64-ssa-int-width.md) | Done | L2 | 2026-12-31T11:37:00+08:00 | 修复 BUG-150：x64_ssa.c 窄整数参数/返回值/运算结果宽度归一化 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-21](sessions/SESSION-20261231-21.md) | CM-11 / TC-0311 抽离 `asm_buf.mtm` 与 `codegen_target.mtm` |
 | 2026-12-31 | [SESSION-20261231-20](sessions/SESSION-20261231-20.md) | TC-0309 统一 L2 驱动文件名为 `compiler/src/driver.mtm` |
 | 2026-12-31 | [SESSION-20261231-19](sessions/SESSION-20261231-19.md) | CM-17 / TC-0308 L2 接入 `-O0` / `-O1` 开关与基准护栏 |
 | 2026-12-31 | [SESSION-20261231-18](sessions/SESSION-20261231-18.md) | BUG-150 / TC-0306 修复 `x64_ssa.c` 窄整数宽度归一化 |
 | 2026-12-31 | [SESSION-20261231-17](sessions/SESSION-20261231-17.md) | BUG-127 / TC-0301 修复 `lower_logical` 嵌套 `&&`/`\|\|` 缺陷 |
-| 2026-12-31 | [SESSION-20261231-16](sessions/SESSION-20261231-16.md) | CM-09 S3 / TC-0300 `--manifest -O1` 接线与跨模块 `LK005` 修复 |

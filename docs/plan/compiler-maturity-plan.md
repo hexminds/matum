@@ -1,7 +1,7 @@
 ---
 title: Matum 编译器成熟度补强开发计划（P0～P3）
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.12
+version: 0.13
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -32,7 +32,7 @@ source_of_truth: false
 | P1 | **CM-09** | P1-c：稳定并切换默认优化档位（`-O0`/`-O1`），承载常量折叠/DCE/内联/`noalias`/边界消除 | CM-07, CM-08b | **In Progress**（已完成 S1：`-O0`/`-O1` CLI 开关、非法 `-O*` 报错与确定性/效果校验，默认暂留 `-O0`） | [TC-0298](../../.ai/task-cards/TC-0298-cm09-opt-level-o0-o1.md)，遵循 [ADR-0029](../adr/0029-block-argument-ssa-ir.md)、[ADR-0064](../adr/0064-ssa-noalias-and-bounds-check-elim.md) |
 | P1 | **CM-09b** | P1-d：后端窥孔/强度削减与宽拷贝优化（消除小定长与 L2 `rep movsb`/`rep stosb`） | CM-09 | Pending | 待开卡 |
 | P2 | **CM-10** | P2-a：最小 DWARF `.debug_line` 协同 `tatum`（先起草 ADR） | ADR 批准 | Pending | 待起草 ADR |
-| P2 | **CM-11** | P2-b：拆分 L2 `compiler/src/codegen_x64.mtm`（单态化 pass / 内建 ABI / 汇编发射） | — | Pending | 延续 `TC-0263`（`sema_mem.mtm`） |
+| P2 | **CM-11** | P2-b：拆分 L2 `compiler/src/codegen_x64.mtm`（目标转换 / 缓冲 / 单态化 / 内建 ABI / 发射） | — | **In Progress**（已拆出 `asm_buf.mtm` 与 `codegen_target.mtm`，18,356→15,972 行） | [TC-0311](../../.ai/task-cards/TC-0311-cm11-extract-asm-buf-and-target.md)，延续 `TC-0263` |
 | P2 | **CM-12** | P2-c：消除 L2 `--target=linux-x64` 的 `convert_masm_to_linux` 垫片 & 定案 `NP-15` 边界 | ADR 批准 | Pending | 待起草 ADR |
 | P2 | **CM-17** | L2-opt-a：L2 接入 `-O0`/`-O1` 优化档位开关与基准护栏（`benchmarks/pi` 等） | CM-09 | **Done**（2026-12-31） | [TC-0308](../../.ai/task-cards/TC-0308-cm17-l2-opt-level-o0-o1.md) |
 | P2 | **CM-18** | L2-opt-b：L2 局部窥孔与强度削减（冗余栈搬运/自拷贝、`cmp x, 0`→`test x, x`、2 的幂乘除改移位、宽拷贝） | CM-17, CM-11 | Pending | 待开卡（与 `CM-09b` 对齐） |

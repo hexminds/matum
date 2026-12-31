@@ -7,6 +7,7 @@ use compiler::tokens;
 use compiler::lexer;
 use compiler::ast;
 use compiler::parser;
+use compiler::asm_buf;
 use compiler::codegen_x64;
 use compiler::pkg_meta;
 use compiler::pkg_verify;
@@ -560,7 +561,7 @@ unsafe function print_diag_with_file(in_path: pointer(byte), stats_mode: i32): v
 
 unsafe function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
                               in_path: pointer(byte), asm_path: pointer(byte),
-                              mod_asm_path: pointer(byte), mtmi_ab: pointer(codegen_x64::AsmBuf),
+                              mod_asm_path: pointer(byte), mtmi_ab: pointer(asm_buf::AsmBuf),
                               force_single: i32, stats_mode: i32, mod_idx: i32,
                               unit_idx: i32): i32 {
     let total: i32 = 0;
@@ -620,9 +621,9 @@ unsafe function compile_one_unit_mod(sr: pointer(codegen_x64::StructReg),
         return 0;
     }
 
-    let ab: codegen_x64::AsmBuf;
-    codegen_x64::asm_buf_init(address(ab));
-    defer codegen_x64::asm_buf_free(address(ab));
+    let ab: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(ab));
+    defer asm_buf::asm_buf_free(address(ab));
 
     let is_lib: i32 = 0;
     if (g_target_freestanding != 0) {
@@ -2899,13 +2900,13 @@ unsafe function driver_main(): i32 {
         }
     }
 
-    let mtmi_bufs: codegen_x64::AsmBuf;
+    let mtmi_bufs: asm_buf::AsmBuf;
     mtmi_bufs.data = null;
     mtmi_bufs.len = 0;
     mtmi_bufs.cap = 0;
     let mtmi_inited: i32 = 0;
     if (has_manifest && mod_count > 0) {
-        codegen_x64::asm_buf_init(address(mtmi_bufs));
+        asm_buf::asm_buf_init(address(mtmi_bufs));
         mtmi_inited = 1;
     }
 
@@ -2952,7 +2953,7 @@ unsafe function driver_main(): i32 {
         let mod_asm_path: char[560];
         let mod_asm_ptr: pointer(byte) = null;
         let cur_m: i32 = in_mods[ui];
-        let mtmi_ptr: pointer(codegen_x64::AsmBuf) = null;
+        let mtmi_ptr: pointer(asm_buf::AsmBuf) = null;
         if (has_manifest && cur_m >= 0 && cur_m < mod_count && mod_lens[cur_m] > 0) {
             let map: i32 = cmd_append_cstr(address(mod_asm_path[0]), 0, out_dir_ptr, out_dir_len);
             map = cmd_append_cstr(address(mod_asm_path[0]), map, path_pool + mod_offs[cur_m], mod_lens[cur_m]);
@@ -2968,7 +2969,7 @@ unsafe function driver_main(): i32 {
             }
         }
         if (compile_one_unit_mod(address(sr), path_pool + in_offs[ui], address(asm_path[0]), mod_asm_ptr, mtmi_ptr, force_single, 0, cur_m, ui) != 0) {
-            if (mtmi_inited) { codegen_x64::asm_buf_free(address(mtmi_bufs)); }
+            if (mtmi_inited) { asm_buf::asm_buf_free(address(mtmi_bufs)); }
             return 1;
         }
         if (mtmi_ptr != null) {
@@ -2987,7 +2988,7 @@ unsafe function driver_main(): i32 {
         tp = cmd_append_str(link_tail, tp, "\"");
         ui = ui + 1;
     }
-    if (mtmi_inited) { codegen_x64::asm_buf_free(address(mtmi_bufs)); }
+    if (mtmi_inited) { asm_buf::asm_buf_free(address(mtmi_bufs)); }
     return run_tatum_link(link_tail, tp);
 }
 

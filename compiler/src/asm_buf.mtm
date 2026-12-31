@@ -1,0 +1,68 @@
+namespace compiler::asm_buf;
+
+import "stdio";
+
+extern function malloc(size: usize): pointer(byte);
+extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
+extern function free(p: pointer(byte)): void;
+
+public struct AsmBuf {
+    data: pointer(byte);
+    len: i32;
+    cap: i32;
+}
+
+public unsafe function asm_buf_init(ab: pointer(AsmBuf)): void {
+    ab.cap = 8192;
+    ab.len = 0;
+    ab.data = malloc(cast(usize, ab.cap));
+    dereference(ab.data) = cast(byte, 0);
+}
+
+public unsafe function asm_buf_free(ab: pointer(AsmBuf)): void {
+    if (ab == null) { return; }
+    if (ab.data != null) {
+        free(ab.data);
+        ab.data = null;
+    }
+    ab.len = 0;
+    ab.cap = 0;
+}
+
+public unsafe function buf_reserve(ab: pointer(AsmBuf), extra: i32): void {
+    if (ab.len + extra + 1 <= ab.cap) { return; }
+    let nc: i32 = ab.cap * 2;
+    while (nc < ab.len + extra + 1) { nc = nc * 2; }
+    ab.data = realloc(ab.data, cast(usize, nc));
+    ab.cap = nc;
+}
+
+public unsafe function buf_ch(ab: pointer(AsmBuf), b: i32): void {
+    buf_reserve(ab, 1);
+    dereference(ab.data + ab.len) = cast(byte, b);
+    ab.len = ab.len + 1;
+    dereference(ab.data + ab.len) = cast(byte, 0);
+}
+
+public unsafe function buf_str(ab: pointer(AsmBuf), s: String): void {
+    let n: i32 = stdio::str_len(s);
+    buf_reserve(ab, n);
+    let i: i32 = 0;
+    while (i < n) {
+        dereference(ab.data + (ab.len + i)) = cast(byte, stdio::str_byte_at(s, i));
+        i = i + 1;
+    }
+    ab.len = ab.len + n;
+    dereference(ab.data + ab.len) = cast(byte, 0);
+}
+
+public unsafe function buf_span(ab: pointer(AsmBuf), buf: pointer(byte), off: i32, len: i32): void {
+    buf_reserve(ab, len);
+    let i: i32 = 0;
+    while (i < len) {
+        dereference(ab.data + (ab.len + i)) = dereference(buf + (off + i));
+        i = i + 1;
+    }
+    ab.len = ab.len + len;
+    dereference(ab.data + ab.len) = cast(byte, 0);
+}

@@ -8,6 +8,8 @@ use compiler::lexer;
 use compiler::ast;
 use compiler::parser;
 use compiler::sema_mem;
+use compiler::asm_buf;
+use compiler::codegen_target;
 
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
@@ -220,66 +222,10 @@ unsafe function ge_add(src: pointer(byte), off: i32, len: i32, pcount: i32, node
     g_ge_count = i + 1;
 }
 
-public struct AsmBuf {
-    data: pointer(byte);
-    len: i32;
-    cap: i32;
-}
-
-public unsafe function asm_buf_init(ab: pointer(AsmBuf)): void {
-    ab.cap = 8192;
-    ab.len = 0;
-    ab.data = malloc(cast(usize, ab.cap));
-    dereference(ab.data) = cast(byte, 0);
-}
-
-public unsafe function asm_buf_free(ab: pointer(AsmBuf)): void {
-    if (ab == null) { return; }
-    if (ab.data != null) {
-        free(ab.data);
-        ab.data = null;
-    }
-    ab.len = 0;
-    ab.cap = 0;
-}
-
-unsafe function ab_reserve(ab: pointer(AsmBuf), extra: i32): void {
-    if (ab.len + extra + 1 <= ab.cap) { return; }
-    let nc: i32 = ab.cap * 2;
-    while (nc < ab.len + extra + 1) { nc = nc * 2; }
-    ab.data = realloc(ab.data, cast(usize, nc));
-    ab.cap = nc;
-}
-
-unsafe function ab_ch(ab: pointer(AsmBuf), b: i32): void {
-    ab_reserve(ab, 1);
-    dereference(ab.data + ab.len) = cast(byte, b);
-    ab.len = ab.len + 1;
-    dereference(ab.data + ab.len) = cast(byte, 0);
-}
-
-unsafe function ab_str(ab: pointer(AsmBuf), s: String): void {
-    let n: i32 = stdio::str_len(s);
-    ab_reserve(ab, n);
-    let i: i32 = 0;
-    while (i < n) {
-        dereference(ab.data + (ab.len + i)) = cast(byte, stdio::str_byte_at(s, i));
-        i = i + 1;
-    }
-    ab.len = ab.len + n;
-    dereference(ab.data + ab.len) = cast(byte, 0);
-}
-
-unsafe function ab_span(ab: pointer(AsmBuf), buf: pointer(byte), off: i32, len: i32): void {
-    ab_reserve(ab, len);
-    let i: i32 = 0;
-    while (i < len) {
-        dereference(ab.data + (ab.len + i)) = dereference(buf + (off + i));
-        i = i + 1;
-    }
-    ab.len = ab.len + len;
-    dereference(ab.data + ab.len) = cast(byte, 0);
-}
+unsafe function ab_reserve(ab: pointer(asm_buf::AsmBuf), extra: i32): void { asm_buf::buf_reserve(ab, extra); }
+unsafe function ab_ch(ab: pointer(asm_buf::AsmBuf), b: i32): void { asm_buf::buf_ch(ab, b); }
+unsafe function ab_str(ab: pointer(asm_buf::AsmBuf), s: String): void { asm_buf::buf_str(ab, s); }
+unsafe function ab_span(ab: pointer(asm_buf::AsmBuf), buf: pointer(byte), off: i32, len: i32): void { asm_buf::buf_span(ab, buf, off, len); }
 
 /* ===== ADR-0053 S3 / TC-0179: extern "<abi>" target default ABI and effective ABI ===== */
 /* L2 target default ABI explicit config (decision C): Win64 for now; switch only here. */
@@ -345,7 +291,7 @@ unsafe function sysv_xmm_reg(idx: i32): String {
     return "xmm7";
 }
 
-unsafe function ab_int(ab: pointer(AsmBuf), v: i64): void {
+unsafe function ab_int(ab: pointer(asm_buf::AsmBuf), v: i64): void {
     if (v == 0) {
         ab_ch(ab, 48);
         return;
@@ -376,11 +322,11 @@ unsafe function ab_int(ab: pointer(AsmBuf), v: i64): void {
  * 故既有的 [rsp] 读法与 pop 序列无需改动。
  * Win64 ABI 要求 call 前 rsp 为 16 字节对齐；函数体内基址已 16 字节对齐，
  * 因此跨调用期间栈上残留字节恒为 16 的倍数即相位不漂移。 */
-unsafe function push_live_rax(ab: pointer(AsmBuf)): void {
+unsafe function push_live_rax(ab: pointer(asm_buf::AsmBuf)): void {
     ab_str(ab, "    sub rsp, 8\n    push rax\n");
 }
 
-unsafe function push_live_rdx(ab: pointer(AsmBuf)): void {
+unsafe function push_live_rdx(ab: pointer(asm_buf::AsmBuf)): void {
     ab_str(ab, "    sub rsp, 8\n    push rdx\n");
 }
 
@@ -648,7 +594,7 @@ struct CodegenCtx {
     src: pointer(byte);
     tl: pointer(lexer::TokenList);
     pool: pointer(ast::AstPool);
-    ab: pointer(AsmBuf);
+    ab: pointer(asm_buf::AsmBuf);
     sr: pointer(StructReg);
     is_lib: i32;
     has_import: i32;
@@ -1233,8 +1179,8 @@ unsafe function expr_agg_ref(cg: pointer(CodegenCtx), idx: i32): i32;
 unsafe function expr_struct_idx(cg: pointer(CodegenCtx), idx: i32): i32;
 unsafe function agg_ref_size(cg: pointer(CodegenCtx), a: i32): i32;
 unsafe function agg_ref_is_block(cg: pointer(CodegenCtx), a: i32): i32;
-unsafe function agg_ref_name(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), a: i32): void;
-unsafe function match_type_display(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t: i32, agg: i32): void;
+unsafe function agg_ref_name(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), a: i32): void;
+unsafe function match_type_display(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), t: i32, agg: i32): void;
 unsafe function match_type_supported(cg: pointer(CodegenCtx), t: i32, agg: i32): i32;
 unsafe function question_ok_agg_ref(cg: pointer(CodegenCtx), idx: i32): i32;
 unsafe function infer_match_agg_ref(cg: pointer(CodegenCtx), idx: i32): i32;
@@ -1556,7 +1502,7 @@ unsafe function agg_ref_is_block(cg: pointer(CodegenCtx), a: i32): i32 {
     return 0;
 }
 
-unsafe function agg_ref_name(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), a: i32): void {
+unsafe function agg_ref_name(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), a: i32): void {
     let k: i32 = agg_kind_of(a);
     let i: i32 = agg_idx_of(a);
     if (k == 1 && cg.sr != null && i >= 0 && i < cg.sr.st_count) {
@@ -1774,13 +1720,13 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
         }
     }
     if (is_union != 0 && nfields == 0) {
-        let eb: AsmBuf;
-        asm_buf_init(address(eb));
+        let eb: asm_buf::AsmBuf;
+        asm_buf::asm_buf_init(address(eb));
         ab_str(address(eb), "union '");
         ab_span(address(eb), cg.src, soff, slen);
         ab_str(address(eb), "' must have at least one field");
         diag::diag_error_raw(sp.line, sp.col, eb.data, eb.len);
-        asm_buf_free(address(eb));
+        asm_buf::asm_buf_free(address(eb));
     }
     let fill_idx: i32 = 0;
     let cur: i32 = sp.child_head;
@@ -1807,8 +1753,8 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
                     }
                 }
                 if (bad_kind != 0) {
-                    let eb: AsmBuf;
-                    asm_buf_init(address(eb));
+                    let eb: asm_buf::AsmBuf;
+                    asm_buf::asm_buf_init(address(eb));
                     ab_str(address(eb), "union field '");
                     ab_span(address(eb), cg.src, fn_off, fn_len);
                     if (bad_kind == 1) { ab_str(address(eb), "' cannot have type 'never'"); }
@@ -1816,7 +1762,7 @@ unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
                     elseif (bad_kind == 3) { ab_str(address(eb), "' cannot have reference type"); }
                     else { ab_str(address(eb), "' cannot have linear type"); }
                     diag::diag_error_raw(fp.line, fp.col, eb.data, eb.len);
-                    asm_buf_free(address(eb));
+                    asm_buf::asm_buf_free(address(eb));
                 }
             } elseif (fp.ptr_depth == 0 && fp.type_tok >= 0 &&
                 tokens::buf_eq_lit(cg.src, tok_off(cg, fp.type_tok), tok_len(cg, fp.type_tok), "never") != 0) {
@@ -2126,7 +2072,7 @@ unsafe function resolve_sr_enum_val(cg: pointer(CodegenCtx), mod_idx: i32,
     return 0;
 }
 
-unsafe function ab_mod_prefix(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), off: i32, len: i32, mod_idx: i32): void {
+unsafe function ab_mod_prefix(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), off: i32, len: i32, mod_idx: i32): void {
     if (mod_idx <= 0) { return; }
     if (sym_is_cross_mod(cg, off, len) == 0) { return; }
     ab_str(ab, "mtm_m");
@@ -2137,7 +2083,7 @@ unsafe function ab_mod_prefix(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), off:
 
 
 unsafe function parse_int_span(buf: pointer(byte), off: i32, len: i32): i64;
-unsafe function ab_glob_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), gi: i32): void;
+unsafe function ab_glob_sym(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), gi: i32): void;
 unsafe function check_unit_exports_and_sections(cg: pointer(CodegenCtx), is_local_sr: i32): void;
 
 unsafe function sr_register_export_sym(sr: pointer(StructReg), src: pointer(byte),
@@ -2146,13 +2092,13 @@ unsafe function sr_register_export_sym(sr: pointer(StructReg), src: pointer(byte
     let i: i32 = 0;
     while (i < sr.exp_sym_count) {
         if (sr_eq(sr, dereference(sr.exp_sym_off + i), dereference(sr.exp_sym_len + i), src, off, len) != 0) {
-            let eb: AsmBuf;
-            asm_buf_init(address(eb));
+            let eb: asm_buf::AsmBuf;
+            asm_buf::asm_buf_init(address(eb));
             ab_str(address(eb), "duplicate exported symbol '");
             ab_span(address(eb), src, off, len);
             ab_str(address(eb), "'");
             diag::diag_error_raw(line, 0, eb.data, eb.len);
-            asm_buf_free(address(eb));
+            asm_buf::asm_buf_free(address(eb));
             return;
         }
         i = i + 1;
@@ -2304,8 +2250,8 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                 dereference(sr.m_ret_elem_size + mi) = node_base_elem_size(address(cg), cp);
                 /* BUG-122: 保存参数签名（以 '|' 分隔，发射时转为 '_'），供跨单元
                  * 重载函数匹配与 __ov 修饰名发射使用。 */
-                let ov_ab: AsmBuf;
-                asm_buf_init(address(ov_ab));
+                let ov_ab: asm_buf::AsmBuf;
+                asm_buf::asm_buf_init(address(ov_ab));
                 let ov_p: i32 = cp.child_head;
                 while (ov_p >= 0) {
                     let ov_pp: pointer(ast::AstNode) = ast::ast_get(pool, ov_p);
@@ -2323,7 +2269,7 @@ public unsafe function struct_reg_collect_mod(sr: pointer(StructReg), src: point
                     dereference(sr.m_ov_off + mi) = -1;
                     dereference(sr.m_ov_len + mi) = 0;
                 }
-                asm_buf_free(address(ov_ab));
+                asm_buf::asm_buf_free(address(ov_ab));
                 sr.m_count = mi + 1;
             }
         } elseif (cp.kind == ast::AST_VAR_DECL()) {
@@ -2580,7 +2526,7 @@ unsafe function new_label(cg: pointer(CodegenCtx)): i32 {
     return id;
 }
 
-unsafe function emit_lbl(ab: pointer(AsmBuf), id: i32): void {
+unsafe function emit_lbl(ab: pointer(asm_buf::AsmBuf), id: i32): void {
     ab_str(ab, "__L");
     ab_int(ab, cast(i64, id));
 }
@@ -2780,8 +2726,8 @@ unsafe function parse_const_i128_node(cg: pointer(CodegenCtx), idx: i32,
 
 unsafe function emit_enum_dot_error(cg: pointer(CodegenCtx), np: pointer(ast::AstNode),
                                       eoff: i32, elen: i32, voff: i32, vlen: i32): void {
-    let mb: AsmBuf;
-    asm_buf_init(address(mb));
+    let mb: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(mb));
     ab_ch(address(mb), 39);
     ab_span(address(mb), cg.src, eoff, elen);
     ab_ch(address(mb), 46);
@@ -2792,7 +2738,7 @@ unsafe function emit_enum_dot_error(cg: pointer(CodegenCtx), np: pointer(ast::As
     ab_span(address(mb), cg.src, voff, vlen);
     ab_str(address(mb), "' instead (ADR-0017)");
     diag::diag_error_raw(np.line, 0, mb.data, mb.len);
-    asm_buf_free(address(mb));
+    asm_buf::asm_buf_free(address(mb));
 }
 
 unsafe function eval_const_int(cg: pointer(CodegenCtx), idx: i32, out_ok: pointer(i32)): i64 {
@@ -3258,7 +3204,7 @@ unsafe function enum_arg_is_int_lit(cg: pointer(CodegenCtx), arg_idx: i32): i32 
 
 unsafe function emit_enum_payload_arg(cg: pointer(CodegenCtx), arg_idx: i32,
                                  pnode: pointer(ast::AstNode), abs_off: i32): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let al: i32 = 4;
     let sz: i32 = enum_payload_node_size(cg, pnode, address(al));
     let ptag: i32 = enum_payload_tag(cg, pnode);
@@ -3324,7 +3270,7 @@ unsafe function emit_enum_payload_arg(cg: pointer(CodegenCtx), arg_idx: i32,
 
 /* 目标地址须由调用方 push 在 [rsp]；先写判别位，再按联合布局写各负载。 */
 unsafe function emit_enum_ctor_to(cg: pointer(CodegenCtx), idx: i32, exp_ei: i32): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let ei: i32 = -1;
     let bo: i32 = 0;
     let bl: i32 = 0;
@@ -3341,8 +3287,8 @@ unsafe function emit_enum_ctor_to(cg: pointer(CodegenCtx), idx: i32, exp_ei: i32
     if (ord < 0) { return; }
 
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
-    let eb: AsmBuf;
-    asm_buf_init(address(eb));
+    let eb: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(eb));
     ab_str(address(eb), "enum variant '");
     ab_span(address(eb), cg.src, bo, bl);
     ab_str(address(eb), "::");
@@ -3353,13 +3299,13 @@ unsafe function emit_enum_ctor_to(cg: pointer(CodegenCtx), idx: i32, exp_ei: i32
         if (resolved < 0) {
             ab_str(address(eb), "' cannot infer type arguments");
             diag::diag_error_raw(np.line, 0, eb.data, eb.len);
-            asm_buf_free(address(eb));
+            asm_buf::asm_buf_free(address(eb));
             return;
         }
         ei = resolved;
         ord = enum_find_variant(cg, ei, vo, vl, address(item));
         if (ord < 0) {
-            asm_buf_free(address(eb));
+            asm_buf::asm_buf_free(address(eb));
             return;
         }
     }
@@ -3370,7 +3316,7 @@ unsafe function emit_enum_ctor_to(cg: pointer(CodegenCtx), idx: i32, exp_ei: i32
         if (pcount == 0) {
             ab_str(address(eb), "' takes no payload arguments");
             diag::diag_error_raw(np.line, 0, eb.data, eb.len);
-            asm_buf_free(address(eb));
+            asm_buf::asm_buf_free(address(eb));
             return;
         }
         if (argc != pcount) {
@@ -3379,7 +3325,7 @@ unsafe function emit_enum_ctor_to(cg: pointer(CodegenCtx), idx: i32, exp_ei: i32
             ab_str(address(eb), " payload argument(s), got ");
             ab_int(address(eb), cast(i64, argc));
             diag::diag_error_raw(np.line, 0, eb.data, eb.len);
-            asm_buf_free(address(eb));
+            asm_buf::asm_buf_free(address(eb));
             return;
         }
         let ac0: i32 = np.child_head;
@@ -3391,7 +3337,7 @@ unsafe function emit_enum_ctor_to(cg: pointer(CodegenCtx), idx: i32, exp_ei: i32
                 ab_str(address(eb), "' payload type mismatch in argument ");
                 ab_int(address(eb), cast(i64, k0 + 1));
                 diag::diag_error_raw(np.line, 0, eb.data, eb.len);
-                asm_buf_free(address(eb));
+                asm_buf::asm_buf_free(address(eb));
                 return;
             }
             let ap0: pointer(ast::AstNode) = ast::ast_get(cg.pool, ac0);
@@ -3405,10 +3351,10 @@ unsafe function emit_enum_ctor_to(cg: pointer(CodegenCtx), idx: i32, exp_ei: i32
         ab_int(address(eb), cast(i64, pcount));
         ab_str(address(eb), " payload argument(s), got 0");
         diag::diag_error_raw(np.line, 0, eb.data, eb.len);
-        asm_buf_free(address(eb));
+        asm_buf::asm_buf_free(address(eb));
         return;
     }
-    asm_buf_free(address(eb));
+    asm_buf::asm_buf_free(address(eb));
 
     let ev: i64 = 0;
     if (find_enum_val(cg, ei, vo, vl, address(ev)) == 0) { return; }
@@ -3710,7 +3656,7 @@ unsafe function question_result_tag(cg: pointer(CodegenCtx), idx: i32): i32 {
 }
 
 unsafe function emit_question(cg: pointer(CodegenCtx), idx: i32): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let qn: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (qn == null) { ab_str(ab, "    xor eax, eax\n"); return; }
 
@@ -3772,15 +3718,15 @@ unsafe function emit_question(cg: pointer(CodegenCtx), idx: i32): void {
         if (t_err == fn_t_err) { err_same = 1; }
     }
     if (err_same == 0) {
-        let eb: AsmBuf;
-        asm_buf_init(address(eb));
+        let eb: asm_buf::AsmBuf;
+        asm_buf::asm_buf_init(address(eb));
         ab_str(address(eb), "'?' cannot propagate error '");
         match_type_display(cg, address(eb), t_err, err_agg);
         ab_str(address(eb), "' into function returning '");
         match_type_display(cg, address(eb), fn_t_err, fn_err_agg);
         ab_ch(address(eb), 39);
         diag::diag_error_raw(qn.line, 0, eb.data, eb.len);
-        asm_buf_free(address(eb));
+        asm_buf::asm_buf_free(address(eb));
         ab_str(ab, "    xor eax, eax\n");
         return;
     }
@@ -4225,9 +4171,9 @@ unsafe function add_extern_unique_mod(cg: pointer(CodegenCtx), off: i32, len: i3
 unsafe function add_ext_data_unique_mod(cg: pointer(CodegenCtx), off: i32, len: i32, mod_idx: i32): void;
 unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void;
 unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32;
-unsafe function type_tokens_name(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t: i32, last: i32): void;
+unsafe function type_tokens_name(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), t: i32, last: i32): void;
 
-unsafe function emit_load_sized(ab: pointer(AsmBuf), sz: i32): void {
+unsafe function emit_load_sized(ab: pointer(asm_buf::AsmBuf), sz: i32): void {
     if (sz == 16) { ab_str(ab, "    mov rdx, qword ptr [rax + 8]\n    mov rax, qword ptr [rax]\n"); }
     elseif (sz == 1) { ab_str(ab, "    movzx rax, byte ptr [rax]\n"); }
     elseif (sz == 2) { ab_str(ab, "    movzx rax, word ptr [rax]\n"); }
@@ -4235,7 +4181,7 @@ unsafe function emit_load_sized(ab: pointer(AsmBuf), sz: i32): void {
     else { ab_str(ab, "    mov rax, qword ptr [rax]\n"); }
 }
 
-unsafe function emit_store_sized(ab: pointer(AsmBuf), sz: i32): void {
+unsafe function emit_store_sized(ab: pointer(asm_buf::AsmBuf), sz: i32): void {
     // rcx = addr, rax/rdx = value
     if (sz == 16) { ab_str(ab, "    mov qword ptr [rcx], rax\n    mov qword ptr [rcx + 8], rdx\n"); }
     elseif (sz == 1) { ab_str(ab, "    mov byte ptr [rcx], al\n"); }
@@ -4302,13 +4248,13 @@ unsafe function check_extern_let_unsafe(cg: pointer(CodegenCtx), line: i32, noff
         }
         return;
     }
-    let eb: AsmBuf;
-    asm_buf_init(address(eb));
+    let eb: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(eb));
     ab_str(address(eb), "accessing extern variable '");
     ab_span(address(eb), cg.src, noff, nlen);
     ab_str(address(eb), "' requires an unsafe block or function");
     diag::diag_error_raw(line, 0, eb.data, eb.len);
-    asm_buf_free(address(eb));
+    asm_buf::asm_buf_free(address(eb));
 }
 
 unsafe function el_alias_record(cg: pointer(CodegenCtx), loff: i32, llen: i32, stok: i32): void {
@@ -4377,14 +4323,14 @@ unsafe function check_extern_immut_write_through(cg: pointer(CodegenCtx), line: 
 }
 
 unsafe function report_extern_let_err(line: i32, prefix: String, src: pointer(byte), noff: i32, nlen: i32, suffix: String): void {
-    let eb: AsmBuf;
-    asm_buf_init(address(eb));
+    let eb: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(eb));
     ab_str(address(eb), prefix);
     ab_span(address(eb), src, noff, nlen);
     ab_str(address(eb), "'");
     ab_str(address(eb), suffix);
     diag::diag_error_raw(line, 0, eb.data, eb.len);
-    asm_buf_free(address(eb));
+    asm_buf::asm_buf_free(address(eb));
 }
 
 unsafe function register_extern_let_global(cg: pointer(CodegenCtx), src: pointer(byte), cp: pointer(ast::AstNode)): void {
@@ -4470,7 +4416,7 @@ unsafe function def_let_hits_extern(cg: pointer(CodegenCtx), cp: pointer(ast::As
 /* ===== ADR-0063 M4c-2：数组/切片默认边界检查与 unsafe get_unchecked ===== */
 
 unsafe function emit_bounds_panic_l2(cg: pointer(CodegenCtx), line: i32): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let hfi: i32 = find_panic_handler_slot(cg);
     if (hfi < 0 && cg.is_lib == 2) {
         diag::diag_error(line, 0, "freestanding target requires a #[panic_handler] function");
@@ -4494,7 +4440,7 @@ unsafe function emit_bounds_panic_l2(cg: pointer(CodegenCtx), line: i32): void {
 }
 
 unsafe function emit_rt_bounds_check_l2(cg: pointer(CodegenCtx), line: i32, arr_len: i32): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let lbl: i32 = cg.label_seq;
     cg.label_seq = lbl + 1;
     ab_str(ab, "    cmp rax, ");
@@ -4510,7 +4456,7 @@ unsafe function emit_rt_bounds_check_l2(cg: pointer(CodegenCtx), line: i32, arr_
 
 /* 约定：rax = idx, r10 = length。 */
 unsafe function emit_rt_slice_bounds_check_l2(cg: pointer(CodegenCtx), line: i32): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let lbl: i32 = cg.label_seq;
     cg.label_seq = lbl + 1;
     ab_str(ab, "    cmp rax, r10\n    jb .Lbc_ok_");
@@ -4569,7 +4515,7 @@ unsafe function l2_try_emit_arr_or_slice_method(cg: pointer(CodegenCtx), np: poi
     let is_set_u: i32 = tokens::buf_eq_lit(cg.src, moff, mlen, "set_unchecked");
     if (is_get == 0 && is_get_u == 0 && is_set == 0 && is_set_u == 0) { return 0; }
 
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let ali: i32 = -1;
     let agi: i32 = -1;
     if (l2_recv_is_fixed_array(cg, callee.a, address(ali), address(agi)) != 0) {
@@ -4656,7 +4602,7 @@ unsafe function l2_try_emit_arr_or_slice_method(cg: pointer(CodegenCtx), np: poi
 
 unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
     // Emits address into rax and returns element byte size
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (np == null) { return 8; }
 
@@ -4783,8 +4729,8 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
                 let moff: i32 = tok_off(cg, np.tok_idx);
                 let mlen: i32 = tok_len(cg, np.tok_idx);
                 if (np.flags == 0) {
-                    let mb: AsmBuf;
-                    asm_buf_init(address(mb));
+                    let mb: asm_buf::AsmBuf;
+                    asm_buf::asm_buf_init(address(mb));
                     ab_ch(address(mb), 39);
                     ab_span(address(mb), cg.src, base_f.text_off, base_f.text_len);
                     ab_ch(address(mb), 46);
@@ -4795,7 +4741,7 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
                     ab_span(address(mb), cg.src, moff, mlen);
                     ab_str(address(mb), "' instead (ADR-0017)");
                     diag::diag_error_raw(np.line, 0, mb.data, mb.len);
-                    asm_buf_free(address(mb));
+                    asm_buf::asm_buf_free(address(mb));
                 }
                 add_ext_data_unique_mod(cg, moff, mlen, qm);
                 ab_str(ab, "    lea rax, ");
@@ -4863,7 +4809,7 @@ unsafe function emit_lvalue_addr(cg: pointer(CodegenCtx), idx: i32): i32 {
 /* BUG-057 / ADR-0037：把带负载枚举实参物化为内联值并把源地址留在 rax（返回布局总尺寸）。
  * 构造表达式先分配临时槽、零化后走 emit_enum_ctor_to；其余左值/函数返回值经 emit_lvalue_addr 取地址。 */
 unsafe function emit_enum_value_addr(cg: pointer(CodegenCtx), idx: i32, exp_ei: i32): i32 {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     if (is_enum_ctor_expr(cg, idx) != 0) {
         let ei: i32 = exp_ei;
         if (ei < 0 || (cg.en_is_generic != null && dereference(cg.en_is_generic + ei) != 0)) {
@@ -4983,7 +4929,7 @@ unsafe function resolve_use_alias(cg: pointer(CodegenCtx), p_off: pointer(i32), 
     }
 }
 
-unsafe function ab_ty_tag(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t: i32, sidx: i32, ptr_d: i32, elem_tok: i32): void {
+unsafe function ab_ty_tag(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), t: i32, sidx: i32, ptr_d: i32, elem_tok: i32): void {
     if (t == TY_PTR() || ptr_d > 0) {
         ab_ch(ab, 112);
         ab_int(ab, cast(i64, ptr_d));
@@ -5062,7 +5008,7 @@ unsafe function add_ext_method_unique(cg: pointer(CodegenCtx), fi: i32): void {
     }
 }
 
-unsafe function ab_glob_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), gi: i32): void {
+unsafe function ab_glob_sym(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), gi: i32): void {
     let elen: i32 = dereference(cg.glob_exp_len + gi);
     if (elen > 0) {
         ab_span(ab, cg.src, dereference(cg.glob_exp_off + gi), elen);
@@ -5072,7 +5018,7 @@ unsafe function ab_glob_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), gi: i3
     ab_span(ab, cg.src, dereference(cg.glob_offs + gi), dereference(cg.glob_lens + gi));
 }
 
-unsafe function ab_fn_sym(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), fi: i32): void {
+unsafe function ab_fn_sym(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), fi: i32): void {
     let owner: i32 = dereference(cg.fn_owner_sidx + fi);
     if (owner >= 0) {
         if (st_is_cross_mod_struct(cg, owner) != 0) {
@@ -5292,7 +5238,7 @@ unsafe function fn_type_param_start(cg: pointer(CodegenCtx), ftp: pointer(ast::A
 
 /* 类型 token 区间 → 与 C11 var_type_name 一致的诊断展示名（BUG-028）。
  * 归一化别名（int→i32、byte→u8），支持 pointer/ref/mut ref/const 构造器。 */
-unsafe function type_tokens_name(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t: i32, last: i32): void {
+unsafe function type_tokens_name(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), t: i32, last: i32): void {
     if (t < 0 || last < t) { ab_str(ab, "void"); return; }
     let off: i32 = tok_off(cg, t);
     let len: i32 = tok_len(cg, t);
@@ -5348,7 +5294,7 @@ unsafe function type_tokens_name(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t
     }
 }
 
-unsafe function ty_tag_name(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t: i32, sidx: i32): void {
+unsafe function ty_tag_name(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), t: i32, sidx: i32): void {
     if (t == TY_I8()) { ab_str(ab, "i8"); return; }
     if (t == TY_I16()) { ab_str(ab, "i16"); return; }
     if (t == TY_I32()) { ab_str(ab, "i32"); return; }
@@ -5379,7 +5325,7 @@ unsafe function ty_tag_name(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t: i32
 }
 
 /* ADR-0048：聚合类型显示注册名（对齐 C11 match_type_display_into），标量回落 ty_tag_name。 */
-unsafe function match_type_display(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), t: i32, agg: i32): void {
+unsafe function match_type_display(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), t: i32, agg: i32): void {
     if (agg >= 0) {
         agg_ref_name(cg, ab, agg);
         return;
@@ -5657,7 +5603,7 @@ unsafe function expr_type_tag(cg: pointer(CodegenCtx), idx: i32, out_sidx: point
 
 /* 实参实际类型展示名（与 C11 var_type_name 对齐，BUG-028）：
  * null 字面量是 pointer(void)；cast 用节点自身类型描述；其余按类型标签回退。 */
-unsafe function expr_type_name(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), idx: i32): void {
+unsafe function expr_type_name(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), idx: i32): void {
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (np == null) { ab_str(ab, "void"); return; }
     if (np.kind == ast::AST_NUMBER() && np.tok_idx >= 0 &&
@@ -5876,8 +5822,8 @@ unsafe function resolve_extern_sr_call(cg: pointer(CodegenCtx), off: i32, len: i
     }
     if (hits == 1) { return hit; }
     if (hits <= 1 || call_np == null) { return -1; }
-    let call_ab: AsmBuf;
-    asm_buf_init(address(call_ab));
+    let call_ab: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(call_ab));
     let acur: i32 = call_np.child_head;
     while (acur >= 0) {
         let anp: pointer(ast::AstNode) = ast::ast_get(cg.pool, acur);
@@ -5915,7 +5861,7 @@ unsafe function resolve_extern_sr_call(cg: pointer(CodegenCtx), off: i32, len: i
         }
         i = i + 1;
     }
-    asm_buf_free(address(call_ab));
+    asm_buf::asm_buf_free(address(call_ab));
     if (best_matches == 1) { return best_fi; }
     return -1;
 }
@@ -6010,8 +5956,8 @@ unsafe function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_e
                         let arg_sidx: i32 = expr_struct_idx(cg, arg);
                         let apd: i32 = expr_ptr_depth(cg, arg);
                         if (apd != 0 || arg_sidx != ps) {
-                            let mb: AsmBuf;
-                            asm_buf_init(address(mb));
+                            let mb: asm_buf::AsmBuf;
+                            asm_buf::asm_buf_init(address(mb));
                             ab_str(address(mb), "struct type mismatch in argument ");
                             ab_int(address(mb), cast(i64, ai));
                             ab_str(address(mb), ": expected '");
@@ -6024,7 +5970,7 @@ unsafe function resolve_func_call(cg: pointer(CodegenCtx), call_idx: i32, emit_e
                             }
                             ab_str(address(mb), "'");
                             diag::diag_error_raw(call_np.line, 0, mb.data, mb.len);
-                            asm_buf_free(address(mb));
+                            asm_buf::asm_buf_free(address(mb));
                             break;
                         }
                     }
@@ -6162,13 +6108,13 @@ unsafe function check_cross_mod_vis(cg: pointer(CodegenCtx), off: i32, len: i32,
         i = i + 1;
     }
     if (local_hit != 0 || foreign_private == 0) { return; }
-    let mb: AsmBuf;
-    asm_buf_init(address(mb));
+    let mb: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(mb));
     ab_str(address(mb), "symbol '");
     ab_span(address(mb), cg.src, off, len);
     ab_str(address(mb), "' is private");
     diag::diag_error_raw(line, 0, mb.data, mb.len);
-    asm_buf_free(address(mb));
+    asm_buf::asm_buf_free(address(mb));
 }
 
 unsafe function add_ext_data_unique_mod(cg: pointer(CodegenCtx), off: i32, len: i32, mod_idx: i32): void {
@@ -6200,7 +6146,7 @@ unsafe function expr_is_float(cg: pointer(CodegenCtx), idx: i32): i32 {
 }
 
 unsafe function emit_expr_as_type(cg: pointer(CodegenCtx), idx: i32, dst_ty: i32): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let src_ty: i32 = expr_type_tag(cg, idx, null);
     if (is_128_ty(dst_ty) != 0 && (src_ty == TY_F32() || src_ty == TY_F64())) {
         diag::diag_error(0, 0, "cast between i128/u128 and floating point is not supported");
@@ -6274,7 +6220,7 @@ unsafe function emit_expr_as_type(cg: pointer(CodegenCtx), idx: i32, dst_ty: i32
 
 /* 终止兜底序列，不返回。hosted 以退出码 101 终止；freestanding 只发 ud2，
  * 不引用任何宿主符号（Linux 目标由既有 ExitProcess shim 转为 exit）。 */
-unsafe function emit_trap_to(ab: pointer(AsmBuf), is_lib: i32): void {
+unsafe function emit_trap_to(ab: pointer(asm_buf::AsmBuf), is_lib: i32): void {
     if (is_lib == 2) {
         ab_str(ab, "    ud2\n");
     } else {
@@ -6310,7 +6256,7 @@ unsafe function find_panic_handler_slot(cg: pointer(CodegenCtx)): i32 {
  * hosted 无处理器：__matum_panic_default 向 stderr 打印 `panic: <msg>` 并以退出码 101 终止；
  * freestanding 无处理器：编译期诊断挂在 panic 调用点（决策 4）。 */
 unsafe function emit_call_builtin_panic(cg: pointer(CodegenCtx), call: pointer(ast::AstNode)): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let argc: i32 = 0;
     let cnt_cur: i32 = call.child_head;
     while (cnt_cur >= 0) {
@@ -6346,7 +6292,7 @@ unsafe function emit_call_builtin_panic(cg: pointer(CodegenCtx), call: pointer(a
 }
 
 unsafe function emit_call_builtin_print(cg: pointer(CodegenCtx), call: pointer(ast::AstNode), with_nl: i32): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let arg_idx: i32 = call.child_head;
     if (arg_idx < 0) {
         if (with_nl != 0) {
@@ -6418,7 +6364,7 @@ unsafe function volatile_check_ptr(cg: pointer(CodegenCtx), line: i32, arg_idx: 
 }
 
 unsafe function emit_volatile_call(cg: pointer(CodegenCtx), call_idx: i32, vk: i32): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let call: pointer(ast::AstNode) = ast::ast_get(cg.pool, call_idx);
     let is_write: i32 = 0;
     if (vk == 2) { is_write = 1; }
@@ -6531,14 +6477,14 @@ unsafe function atomic_check_ptr(cg: pointer(CodegenCtx), line: i32, arg_idx: i3
     return sz;
 }
 
-unsafe function emit_atomic_extend(ab: pointer(AsmBuf), sz: i32): void {
+unsafe function emit_atomic_extend(ab: pointer(asm_buf::AsmBuf), sz: i32): void {
     if (sz == 1) { ab_str(ab, "    movzx rax, al\n"); }
     elseif (sz == 2) { ab_str(ab, "    movzx rax, ax\n"); }
     elseif (sz == 4) { ab_str(ab, "    movsxd rax, eax\n"); }
 }
 
 unsafe function emit_atomic_call(cg: pointer(CodegenCtx), call_idx: i32, ak: i32): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let call: pointer(ast::AstNode) = ast::ast_get(cg.pool, call_idx);
     let want: i32 = 2;
     if (ak == 2 || ak == 3 || ak == 4) { want = 3; }
@@ -6678,13 +6624,13 @@ unsafe function fn_type_matches_func(cg: pointer(CodegenCtx), ftp: pointer(ast::
 
 /* 重载函数取址但目标签名不匹配/未给签名时的统一诊断（与 C11 文案对齐，BUG-028）。 */
 unsafe function diag_overloaded_fn_addr(cg: pointer(CodegenCtx), line: i32, off: i32, len: i32): void {
-    let mb: AsmBuf;
-    asm_buf_init(address(mb));
+    let mb: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(mb));
     ab_str(address(mb), "cannot take address of overloaded function '");
     ab_span(address(mb), cg.src, off, len);
     ab_str(address(mb), "': cast to a specific function type first");
     diag::diag_error_raw(line, 0, mb.data, mb.len);
-    asm_buf_free(address(mb));
+    asm_buf::asm_buf_free(address(mb));
 }
 
 /* 函数符号地址（ADR-0026）：MASM/tatum 下 lea rax, <mangled fn> 即取址。
@@ -6731,15 +6677,15 @@ unsafe function emit_fn_addr_typed(cg: pointer(CodegenCtx), off: i32, len: i32,
     /* ADR-0053 决策 6 / TC-0179：非目标默认 ABI 的函数不得取址为函数指针。 */
     let fi_abi_tag: i32 = dereference(cg.fn_call_abi + fi);
     if (abi_is_nondefault(fi_abi_tag) != 0) {
-        let fnac: AsmBuf;
-        asm_buf_init(address(fnac));
+        let fnac: asm_buf::AsmBuf;
+        asm_buf::asm_buf_init(address(fnac));
         ab_str(address(fnac), "cannot use function '");
         ab_span(address(fnac), cg.src, off, len);
         ab_str(address(fnac), "' with non-default ABI '");
         ab_str(address(fnac), abi_tag_label(fi_abi_tag));
         ab_str(address(fnac), "' as a function pointer");
         diag::diag_error_raw(line, 0, fnac.data, fnac.len);
-        asm_buf_free(address(fnac));
+        asm_buf::asm_buf_free(address(fnac));
         ab_str(cg.ab, "    xor eax, eax\n");
         return;
     }
@@ -6772,13 +6718,13 @@ unsafe function tup_bind_dup_check(cg: pointer(CodegenCtx), pat_idx: i32, line: 
         let k: i32 = 0;
         while (k < dereference(cnt)) {
             if (span_eq(cg.src, dereference(offs + k), dereference(lens + k), no, nl) != 0) {
-                let eb: AsmBuf;
-                asm_buf_init(address(eb));
+                let eb: asm_buf::AsmBuf;
+                asm_buf::asm_buf_init(address(eb));
                 ab_str(address(eb), "duplicate binding '");
                 ab_span(address(eb), cg.src, no, nl);
                 ab_str(address(eb), "' in match arm");
                 diag::diag_error_raw(line, 0, eb.data, eb.len);
-                asm_buf_free(address(eb));
+                asm_buf::asm_buf_free(address(eb));
                 dereference(bad) = 1;
                 return;
             }
@@ -7159,7 +7105,7 @@ unsafe function range_lit_sidx(cg: pointer(CodegenCtx), idx: i32, expected_si: i
 }
 
 unsafe function emit_range_lit_addr_ex(cg: pointer(CodegenCtx), idx: i32, expected_si: i32): i32 {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let rsi: i32 = range_lit_sidx(cg, idx, expected_si, 1);
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (rsi < 0 || cg.sr == null || np == null) {
@@ -7264,7 +7210,7 @@ unsafe function tuple_lit_sidx(cg: pointer(CodegenCtx), idx: i32, expected_si: i
 
 /* 物化元组字面量到隐藏帧槽并返回其地址（rax）；expected_si 为上下文期望元组结构体。 */
 unsafe function emit_tuple_lit_addr_ex(cg: pointer(CodegenCtx), idx: i32, expected_si: i32): i32 {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let tsi: i32 = tuple_lit_sidx(cg, idx, expected_si);
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (tsi < 0 || cg.sr == null || np == null) {
@@ -7427,7 +7373,7 @@ unsafe function tuple_payload_push_preview(cg: pointer(CodegenCtx), pat_idx: i32
 unsafe function emit_tup_pattern(cg: pointer(CodegenCtx), pat_idx: i32, tsidx: i32,
                                  base_slot: i32, off: i32, ordinal: i32,
                                  fail_lbl: i32, push_mb: i32): i32 {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let pat: pointer(ast::AstNode) = ast::ast_get(cg.pool, pat_idx);
     if (pat == null || cg.sr == null) { return 1; }
     if (pat.kind == ast::AST_UNIT()) { return 1; }
@@ -7551,7 +7497,7 @@ unsafe function emit_tup_pattern(cg: pointer(CodegenCtx), pat_idx: i32, tsidx: i
 unsafe function tuple_payload_bind_emit(cg: pointer(CodegenCtx), pat_idx: i32, tsidx: i32,
                                         base_slot: i32, abs_off: i32,
                                         hidden_off: i32, hidden_len: i32): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let pat: pointer(ast::AstNode) = ast::ast_get(cg.pool, pat_idx);
     if (pat == null || cg.sr == null || sidx_is_tuple(cg, tsidx) == 0) { return; }
     let cnt: i32 = dereference(cg.sr.st_field_count + tsidx);
@@ -7601,7 +7547,7 @@ unsafe function tup_pattern_irrefutable(cg: pointer(CodegenCtx), pat_idx: i32): 
 
 /* 直接在元组值上 match（Q3=B）：(0, y) => ..., (x, 0) => ..., (x, y) => ... */
 unsafe function emit_tuple_match(cg: pointer(CodegenCtx), idx: i32, tsidx: i32): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let mn: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (mn == null || cg.sr == null || sidx_is_tuple(cg, tsidx) == 0) {
         diag::diag_error(0, 0, "match requires a tuple variable");
@@ -7785,7 +7731,7 @@ unsafe function emit_tuple_match(cg: pointer(CodegenCtx), idx: i32, tsidx: i32):
 
 /* ADR-0038 S2: match 表达式降级（纯链式判别位比较，不新增 IR/后端指令）。 */
 unsafe function emit_match(cg: pointer(CodegenCtx), idx: i32): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let mn: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (mn == null) { ab_str(ab, "    xor eax, eax\n"); return; }
     let scrut_sidx: i32 = expr_struct_idx(cg, mn.a);
@@ -7842,26 +7788,26 @@ unsafe function emit_match(cg: pointer(CodegenCtx), idx: i32): void {
             let item: i32 = -1;
             let ord: i32 = enum_find_variant(cg, ei, tok_off(cg, ap.tok_idx), tok_len(cg, ap.tok_idx), address(item));
             if (ord < 0 || item < 0) {
-                let eb: AsmBuf;
-                asm_buf_init(address(eb));
+                let eb: asm_buf::AsmBuf;
+                asm_buf::asm_buf_init(address(eb));
                 ab_str(address(eb), "enum '");
                 ab_span(address(eb), cg.src, en_off, en_len);
                 ab_str(address(eb), "' has no variant '");
                 ab_span(address(eb), cg.src, tok_off(cg, ap.tok_idx), tok_len(cg, ap.tok_idx));
                 ab_ch(address(eb), 39);
                 diag::diag_error_raw(ap.line, 0, eb.data, eb.len);
-                asm_buf_free(address(eb));
+                asm_buf::asm_buf_free(address(eb));
                 bad = 1;
             } elseif (ord < 512 && seen[ord] != 0) {
-                let eb: AsmBuf;
-                asm_buf_init(address(eb));
+                let eb: asm_buf::AsmBuf;
+                asm_buf::asm_buf_init(address(eb));
                 ab_str(address(eb), "duplicate match arm for variant '");
                 ab_span(address(eb), cg.src, en_off, en_len);
                 ab_str(address(eb), "::");
                 ab_span(address(eb), cg.src, tok_off(cg, ap.tok_idx), tok_len(cg, ap.tok_idx));
                 ab_ch(address(eb), 39);
                 diag::diag_error_raw(ap.line, 0, eb.data, eb.len);
-                asm_buf_free(address(eb));
+                asm_buf::asm_buf_free(address(eb));
                 bad = 1;
             } else {
                 if (ord < 512) { seen[ord] = 1; }
@@ -7869,8 +7815,8 @@ unsafe function emit_match(cg: pointer(CodegenCtx), idx: i32): void {
                 let pc: i32 = 0;
                 if (ip != null) { pc = ip.gen_tok_count; }
                 if (ap.child_count != pc) {
-                    let eb: AsmBuf;
-                    asm_buf_init(address(eb));
+                    let eb: asm_buf::AsmBuf;
+                    asm_buf::asm_buf_init(address(eb));
                     ab_str(address(eb), "enum variant '");
                     ab_span(address(eb), cg.src, en_off, en_len);
                     ab_str(address(eb), "::");
@@ -7880,7 +7826,7 @@ unsafe function emit_match(cg: pointer(CodegenCtx), idx: i32): void {
                     ab_str(address(eb), " binding(s), got ");
                     ab_int(address(eb), cast(i64, ap.child_count));
                     diag::diag_error_raw(ap.line, 0, eb.data, eb.len);
-                    asm_buf_free(address(eb));
+                    asm_buf::asm_buf_free(address(eb));
                     bad = 1;
                 } elseif (ip != null) {
                     g_tmpb_count = 0;
@@ -7906,15 +7852,15 @@ unsafe function emit_match(cg: pointer(CodegenCtx), idx: i32): void {
         while (vc >= 0) {
             let vp: pointer(ast::AstNode) = ast::ast_get(cg.pool, vc);
             if (vi < 512 && seen[vi] == 0) {
-                let eb: AsmBuf;
-                asm_buf_init(address(eb));
+                let eb: asm_buf::AsmBuf;
+                asm_buf::asm_buf_init(address(eb));
                 ab_str(address(eb), "non-exhaustive match: missing variant '");
                 ab_span(address(eb), cg.src, en_off, en_len);
                 ab_str(address(eb), "::");
                 ab_span(address(eb), cg.src, tok_off(cg, vp.tok_idx), tok_len(cg, vp.tok_idx));
                 ab_ch(address(eb), 39);
                 diag::diag_error_raw(mn.line, 0, eb.data, eb.len);
-                asm_buf_free(address(eb));
+                asm_buf::asm_buf_free(address(eb));
                 bad = 1;
                 break;
             }
@@ -7959,15 +7905,15 @@ unsafe function emit_match(cg: pointer(CodegenCtx), idx: i32): void {
             if (aagg >= 0 && result_agg >= 0 && aagg == result_agg && at == result_ty) { same = 1; }
             if (same == 0) {
                 if (ap != null) {
-                    let eb: AsmBuf;
-                    asm_buf_init(address(eb));
+                    let eb: asm_buf::AsmBuf;
+                    asm_buf::asm_buf_init(address(eb));
                     ab_str(address(eb), "match arm type mismatch: expected '");
                     match_type_display(cg, address(eb), result_ty, result_agg);
                     ab_str(address(eb), "', got '");
                     match_type_display(cg, address(eb), at, aagg);
                     ab_ch(address(eb), 39);
                     diag::diag_error_raw(ap.line, 0, eb.data, eb.len);
-                    asm_buf_free(address(eb));
+                    asm_buf::asm_buf_free(address(eb));
                 }
                 type_bad = 1;
             }
@@ -7976,15 +7922,15 @@ unsafe function emit_match(cg: pointer(CodegenCtx), idx: i32): void {
             let common: i32 = match_unify_tag(result_ty, at, address(ok));
             if (ok == 0) {
                 if (ap != null) {
-                    let eb: AsmBuf;
-                    asm_buf_init(address(eb));
+                    let eb: asm_buf::AsmBuf;
+                    asm_buf::asm_buf_init(address(eb));
                     ab_str(address(eb), "match arm type mismatch: expected '");
                     ty_tag_name(cg, address(eb), result_ty, -1);
                     ab_str(address(eb), "', got '");
                     ty_tag_name(cg, address(eb), at, -1);
                     ab_ch(address(eb), 39);
                     diag::diag_error_raw(ap.line, 0, eb.data, eb.len);
-                    asm_buf_free(address(eb));
+                    asm_buf::asm_buf_free(address(eb));
                 }
                 type_bad = 1;
             } else {
@@ -8228,11 +8174,11 @@ unsafe function emit_match(cg: pointer(CodegenCtx), idx: i32): void {
     }
 }
 
-unsafe function emit_i128_mul_code(ab: pointer(AsmBuf)): void {
+unsafe function emit_i128_mul_code(ab: pointer(asm_buf::AsmBuf)): void {
     ab_str(ab, "    mov r9, rdx\n    mov r10, rax\n    mul rcx\n    mov r11, rax\n    imul r9, rcx\n    imul r10, r8\n    add rdx, r9\n    add rdx, r10\n    mov rax, r11\n");
 }
 
-unsafe function emit_i128_shl_code(cg: pointer(CodegenCtx), ab: pointer(AsmBuf)): void {
+unsafe function emit_i128_shl_code(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf)): void {
     let l_ge: i32 = new_label(cg);
     let l_done: i32 = new_label(cg);
     ab_str(ab, "    and ecx, 127\n    cmp ecx, 64\n    jae ");
@@ -8247,7 +8193,7 @@ unsafe function emit_i128_shl_code(cg: pointer(CodegenCtx), ab: pointer(AsmBuf))
     ab_str(ab, ":\n");
 }
 
-unsafe function emit_i128_shr_code(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), uns: i32): void {
+unsafe function emit_i128_shr_code(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), uns: i32): void {
     let l_ge: i32 = new_label(cg);
     let l_done: i32 = new_label(cg);
     ab_str(ab, "    and ecx, 127\n    cmp ecx, 64\n    jae ");
@@ -8267,7 +8213,7 @@ unsafe function emit_i128_shr_code(cg: pointer(CodegenCtx), ab: pointer(AsmBuf),
     ab_str(ab, ":\n");
 }
 
-unsafe function emit_i128_divmod_code(cg: pointer(CodegenCtx), ab: pointer(AsmBuf), is_rem: i32, uns: i32): void {
+unsafe function emit_i128_divmod_code(cg: pointer(CodegenCtx), ab: pointer(asm_buf::AsmBuf), is_rem: i32, uns: i32): void {
     let l_loop: i32 = new_label(cg);
     let l_do: i32 = new_label(cg);
     let l_skip: i32 = new_label(cg);
@@ -8334,7 +8280,7 @@ unsafe function emit_i128_literal(cg: pointer(CodegenCtx), np: pointer(ast::AstN
         if (uns != 0) { diag::diag_error(np.line, 0, "integer literal out of range for u128"); }
         else { diag::diag_error(np.line, 0, "integer literal out of range for i128"); }
     }
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     ab_str(ab, "    mov rax, ");
     ab_int(ab, cast(i64, lo));
     ab_str(ab, "\n    mov rdx, ");
@@ -8344,7 +8290,7 @@ unsafe function emit_i128_literal(cg: pointer(CodegenCtx), np: pointer(ast::AstN
 
 unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
     if (idx < 0) { return; }
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
 
     if (np.kind == ast::AST_NUMBER()) {
@@ -8621,8 +8567,8 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 let moff: i32 = tok_off(cg, np.tok_idx);
                 let mlen: i32 = tok_len(cg, np.tok_idx);
                 if (np.flags == 0) {
-                    let mb: AsmBuf;
-                    asm_buf_init(address(mb));
+                    let mb: asm_buf::AsmBuf;
+                    asm_buf::asm_buf_init(address(mb));
                     ab_ch(address(mb), 39);
                     ab_span(address(mb), cg.src, base.text_off, base.text_len);
                     ab_ch(address(mb), 46);
@@ -8633,19 +8579,19 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                     ab_span(address(mb), cg.src, moff, mlen);
                     ab_str(address(mb), "' instead (ADR-0017)");
                     diag::diag_error_raw(np.line, 0, mb.data, mb.len);
-                    asm_buf_free(address(mb));
+                    asm_buf::asm_buf_free(address(mb));
                 }
                 let msi: i32 = sr_find_sym_in_mod(cg.sr, qm, cg.src, moff, mlen);
                 if (msi >= 0 && dereference(cg.sr.sym_vis + msi) == 0) {
-                    let mbp: AsmBuf;
-                    asm_buf_init(address(mbp));
+                    let mbp: asm_buf::AsmBuf;
+                    asm_buf::asm_buf_init(address(mbp));
                     ab_str(address(mbp), "symbol '");
                     ab_span(address(mbp), cg.src, base.text_off, base.text_len);
                     ab_ch(address(mbp), 46);
                     ab_span(address(mbp), cg.src, moff, mlen);
                     ab_str(address(mbp), "' is private");
                     diag::diag_error_raw(np.line, 0, mbp.data, mbp.len);
-                    asm_buf_free(address(mbp));
+                    asm_buf::asm_buf_free(address(mbp));
                 }
                 add_ext_data_unique_mod(cg, moff, mlen, qm);
                 ab_str(ab, "    mov rax, qword ptr [");
@@ -8661,15 +8607,15 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 let gitem: i32 = -1;
                 if (enum_find_variant(cg, ei, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx),
                                       address(gitem)) >= 0) {
-                    let eb0: AsmBuf;
-                    asm_buf_init(address(eb0));
+                    let eb0: asm_buf::AsmBuf;
+                    asm_buf::asm_buf_init(address(eb0));
                     ab_str(address(eb0), "cannot infer type arguments for enum variant '");
                     ab_span(address(eb0), cg.src, base.text_off, base.text_len);
                     ab_str(address(eb0), "::");
                     ab_span(address(eb0), cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
                     ab_ch(address(eb0), 39);
                     diag::diag_error_raw(np.line, 0, eb0.data, eb0.len);
-                    asm_buf_free(address(eb0));
+                    asm_buf::asm_buf_free(address(eb0));
                     return;
                 }
             }
@@ -8707,13 +8653,13 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
         if (np.kind == ast::AST_FIELD() && cg.unsafe_depth < 1) {
             let usi: i32 = expr_struct_idx(cg, np.a);
             if (usi >= 0 && ((dereference(cg.sr.st_is_class + usi) / 2) % 2) != 0 && np.tok_idx >= 0) {
-                let eb: AsmBuf;
-                asm_buf_init(address(eb));
+                let eb: asm_buf::AsmBuf;
+                asm_buf::asm_buf_init(address(eb));
                 ab_str(address(eb), "reading union field '");
                 ab_span(address(eb), cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx));
                 ab_str(address(eb), "' requires an unsafe block or function");
                 diag::diag_error_raw(np.line, np.col, eb.data, eb.len);
-                asm_buf_free(address(eb));
+                asm_buf::asm_buf_free(address(eb));
             }
         }
         if (np.kind == ast::AST_INDEX()) {
@@ -9246,14 +9192,14 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 arg_cur = argp.next;
             }
             if (actual != expected) {
-                let eb: AsmBuf;
-                asm_buf_init(address(eb));
+                let eb: asm_buf::AsmBuf;
+                asm_buf::asm_buf_init(address(eb));
                 ab_str(address(eb), "function pointer call expects ");
                 ab_int(address(eb), cast(i64, expected));
                 ab_str(address(eb), " argument(s), got ");
                 ab_int(address(eb), cast(i64, actual));
                 diag::diag_error_raw(np.line, 0, eb.data, eb.len);
-                asm_buf_free(address(eb));
+                asm_buf::asm_buf_free(address(eb));
                 return;
             }
             let ai: i32 = 0;
@@ -9263,8 +9209,8 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                     let pt_start: i32 = fn_type_param_start(cg, ftp, ai);
                     let pt_end: i32 = -1;
                     if (pt_start >= 0) { pt_end = fn_type_param_last(cg, pt_start, ftp.c); }
-                    let mb: AsmBuf;
-                    asm_buf_init(address(mb));
+                    let mb: asm_buf::AsmBuf;
+                    asm_buf::asm_buf_init(address(mb));
                     ab_str(address(mb), "function pointer argument ");
                     ab_int(address(mb), cast(i64, ai + 1));
                     ab_str(address(mb), " type mismatch: expected '");
@@ -9273,7 +9219,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                     expr_type_name(cg, address(mb), arg_cur2);
                     ab_str(address(mb), "'");
                     diag::diag_error_raw(np.line, 0, mb.data, mb.len);
-                    asm_buf_free(address(mb));
+                    asm_buf::asm_buf_free(address(mb));
                     return;
                 }
                 let argp2: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg_cur2);
@@ -9296,13 +9242,13 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             let vk_call: i32 = volatile_call_kind(cg, cname_off, cname_len);
             if (vk_call != 0) {
                 if (cg.unsafe_depth < 1) {
-                    let usb_v: AsmBuf;
-                    asm_buf_init(address(usb_v));
+                    let usb_v: asm_buf::AsmBuf;
+                    asm_buf::asm_buf_init(address(usb_v));
                     ab_ch(address(usb_v), 39);
                     ab_span(address(usb_v), cg.src, cname_off, cname_len);
                     ab_str(address(usb_v), "' requires an unsafe block or function");
                     diag::diag_error_raw(np.line, 0, usb_v.data, usb_v.len);
-                    asm_buf_free(address(usb_v));
+                    asm_buf::asm_buf_free(address(usb_v));
                 }
                 emit_volatile_call(cg, idx, vk_call);
                 return;
@@ -9310,13 +9256,13 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             let ak_call: i32 = atomic_call_kind(cg, cname_off, cname_len);
             if (ak_call != 0) {
                 if (cg.unsafe_depth < 1) {
-                    let usb_a: AsmBuf;
-                    asm_buf_init(address(usb_a));
+                    let usb_a: asm_buf::AsmBuf;
+                    asm_buf::asm_buf_init(address(usb_a));
                     ab_ch(address(usb_a), 39);
                     ab_span(address(usb_a), cg.src, cname_off, cname_len);
                     ab_str(address(usb_a), "' requires an unsafe block or function");
                     diag::diag_error_raw(np.line, 0, usb_a.data, usb_a.len);
-                    asm_buf_free(address(usb_a));
+                    asm_buf::asm_buf_free(address(usb_a));
                 }
                 emit_atomic_call(cg, idx, ak_call);
                 return;
@@ -9324,13 +9270,13 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             let lk_call: i32 = linear_call_kind(cg, cname_off, cname_len);
             if (lk_call != 0) {
                 if (cg.unsafe_depth < 1) {
-                    let usb_l: AsmBuf;
-                    asm_buf_init(address(usb_l));
+                    let usb_l: asm_buf::AsmBuf;
+                    asm_buf::asm_buf_init(address(usb_l));
                     ab_ch(address(usb_l), 39);
                     ab_span(address(usb_l), cg.src, cname_off, cname_len);
                     ab_str(address(usb_l), "' requires an unsafe block or function");
                     diag::diag_error_raw(np.line, 0, usb_l.data, usb_l.len);
-                    asm_buf_free(address(usb_l));
+                    asm_buf::asm_buf_free(address(usb_l));
                 }
                 if (np.child_head >= 0) {
                     emit_expr(cg, np.child_head);
@@ -9437,8 +9383,8 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                 }
                 if (cal_mod != ALIAS_NONE()) {
                     if (callee.flags == 0) {
-                        let mb_c: AsmBuf;
-                        asm_buf_init(address(mb_c));
+                        let mb_c: asm_buf::AsmBuf;
+                        asm_buf::asm_buf_init(address(mb_c));
                         ab_ch(address(mb_c), 39);
                         ab_span(address(mb_c), cg.src, b_cal.text_off, b_cal.text_len);
                         ab_ch(address(mb_c), 46);
@@ -9449,19 +9395,19 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                         ab_span(address(mb_c), cg.src, cname_off, cname_len);
                         ab_str(address(mb_c), "' instead (ADR-0017)");
                         diag::diag_error_raw(np.line, 0, mb_c.data, mb_c.len);
-                        asm_buf_free(address(mb_c));
+                        asm_buf::asm_buf_free(address(mb_c));
                     }
                     let msi_c: i32 = sr_find_sym_in_mod(cg.sr, cal_mod, cg.src, cname_off, cname_len);
                     if (msi_c >= 0 && dereference(cg.sr.sym_vis + msi_c) == 0) {
-                        let mbp_c: AsmBuf;
-                        asm_buf_init(address(mbp_c));
+                        let mbp_c: asm_buf::AsmBuf;
+                        asm_buf::asm_buf_init(address(mbp_c));
                         ab_str(address(mbp_c), "symbol '");
                         ab_span(address(mbp_c), cg.src, b_cal.text_off, b_cal.text_len);
                         ab_ch(address(mbp_c), 46);
                         ab_span(address(mbp_c), cg.src, cname_off, cname_len);
                         ab_str(address(mbp_c), "' is private");
                         diag::diag_error_raw(np.line, 0, mbp_c.data, mbp_c.len);
-                        asm_buf_free(address(mbp_c));
+                        asm_buf::asm_buf_free(address(mbp_c));
                     }
                 } else {
                     let r_si: i32 = expr_struct_idx(cg, callee.a);
@@ -9538,13 +9484,13 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
                             diag::diag_error_lit(np.line, 0, "ambiguous symbol", cg.src, cname_off, cname_len);
                         }
                         if (cg.unsafe_depth < 1 && is_extern_declared(cg, cname_off, cname_len) != 0 && is_defined_func_any(cg, cname_off, cname_len) == 0) {
-                            let usb_e: AsmBuf;
-                            asm_buf_init(address(usb_e));
+                            let usb_e: asm_buf::AsmBuf;
+                            asm_buf::asm_buf_init(address(usb_e));
                             ab_str(address(usb_e), "calling extern function '");
                             ab_span(address(usb_e), cg.src, cname_off, cname_len);
                             ab_str(address(usb_e), "' requires an unsafe block or function");
                             diag::diag_error_raw(np.line, 0, usb_e.data, usb_e.len);
-                            asm_buf_free(address(usb_e));
+                            asm_buf::asm_buf_free(address(usb_e));
                         }
                         add_extern_unique_mod(cg, cname_off, cname_len, cal_mod);
                     }
@@ -10300,7 +10246,7 @@ unsafe function asm_is_size_kw(buf: pointer(byte), off: i32, len: i32): i32 {
 }
 
 unsafe function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let src: pointer(byte) = cg.src;
     let start: i32 = np.text_off;
     let end: i32 = start + np.text_len;
@@ -10409,8 +10355,8 @@ unsafe function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
         let has_mem_nosize: i32 = 0;
         let has_imm_op: i32 = 0;
         let op_count: i32 = 0;
-        let op_buf: AsmBuf;
-        asm_buf_init(address(op_buf));
+        let op_buf: asm_buf::AsmBuf;
+        asm_buf::asm_buf_init(address(op_buf));
 
         while (p < stmt_end) {
             if (op_count > 0) { ab_str(address(op_buf), ", "); }
@@ -10437,7 +10383,7 @@ unsafe function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
                         ci = ci + 1;
                     }
                     if (has_colon != 0) {
-                        asm_buf_free(address(op_buf));
+                        asm_buf::asm_buf_free(address(op_buf));
                         diag::diag_error(stmt_ln, 0, "inline asm: far pointer operands are only supported on the 8086-rom target");
                         return;
                     }
@@ -10479,17 +10425,17 @@ unsafe function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
                         while (q < oend && asm_is_alnum(cast(i32, dereference(src + q))) != 0) { q = q + 1; }
                         let wl: i32 = q - ws;
                         if (asm_eq_ci(src, ws, wl, "ptr")) {
-                            asm_buf_free(address(op_buf));
+                            asm_buf::asm_buf_free(address(op_buf));
                             diag::diag_error(stmt_ln, 0, "inline asm: 'ptr' is not part of the inline asm syntax");
                             return;
                         }
                         if (asm_eq_ci(src, ws, wl, "far")) {
-                            asm_buf_free(address(op_buf));
+                            asm_buf::asm_buf_free(address(op_buf));
                             diag::diag_error(stmt_ln, 0, "inline asm: far pointer operands are only supported on the 8086-rom target");
                             return;
                         }
                         if (q < oend && cast(i32, dereference(src + q)) == 58 && asm_is_seg_reg(src, ws, wl) != 0) {
-                            asm_buf_free(address(op_buf));
+                            asm_buf::asm_buf_free(address(op_buf));
                             diag::diag_error(stmt_ln, 0, "inline asm: segment override 'es:' is only supported on the 8086-rom target");
                             return;
                         }
@@ -10514,7 +10460,7 @@ unsafe function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
                     q = q + 1;
                 }
                 if (mem_has_reg != 0 && mem_has_sym != 0) {
-                    asm_buf_free(address(op_buf));
+                    asm_buf::asm_buf_free(address(op_buf));
                     diag::diag_error(stmt_ln, 0, "inline asm: a symbol cannot be combined with registers");
                     return;
                 }
@@ -10526,7 +10472,7 @@ unsafe function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
         }
 
         if (has_mem_nosize != 0 && (has_imm_op != 0 || op_count == 1) && asm_eq_ci(src, mstart, mlen, "lea") == 0) {
-            asm_buf_free(address(op_buf));
+            asm_buf::asm_buf_free(address(op_buf));
             diag::diag_error(stmt_ln, 0, "inline asm: operand size is ambiguous");
             return;
         }
@@ -10539,13 +10485,13 @@ unsafe function emit_inline_asm(cg: pointer(CodegenCtx), np: pointer(ast::AstNod
             ab_span(ab, op_buf.data, 0, op_buf.len);
         }
         ab_ch(ab, 10);
-        asm_buf_free(address(op_buf));
+        asm_buf::asm_buf_free(address(op_buf));
     }
 }
 
 unsafe function emit_stmt(cg: pointer(CodegenCtx), idx: i32): void {
     if (idx < 0) { return; }
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
 
     if (np.kind == ast::AST_BLOCK()) {
@@ -11294,10 +11240,10 @@ unsafe function l2_stmt_diverges(cg: pointer(CodegenCtx), idx: i32): i32 {
 }
 
 unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
-    let out_ab: pointer(AsmBuf) = cg.ab;
-    let fn_ab: AsmBuf;
-    asm_buf_init(address(fn_ab));
-    defer asm_buf_free(address(fn_ab));
+    let out_ab: pointer(asm_buf::AsmBuf) = cg.ab;
+    let fn_ab: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(fn_ab));
+    defer asm_buf::asm_buf_free(address(fn_ab));
     cg.ab = address(fn_ab);
 
     let fn_idx: i32 = dereference(cg.fn_nodes + fn_slot);
@@ -11715,7 +11661,7 @@ unsafe function emit_func(cg: pointer(CodegenCtx), fn_slot: i32): void {
     ab_str(out_ab, " ENDP\n\n");
 }
 
-unsafe function emit_runtime_helpers(ab: pointer(AsmBuf)): void {
+unsafe function emit_runtime_helpers(ab: pointer(asm_buf::AsmBuf)): void {
     ab_str(ab, "matum_start PROC\n");
     ab_str(ab, "    sub rsp, 40\n");
     ab_str(ab, "    call main\n");
@@ -12371,7 +12317,7 @@ unsafe function emit_runtime_helpers(ab: pointer(AsmBuf)): void {
 }
 
 unsafe function emit_data_section(cg: pointer(CodegenCtx)): void {
-    let ab: pointer(AsmBuf) = cg.ab;
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     ab_str(ab, "    .data\n");
     /* BUG-102 / TC-0233: 与 C11 stdio_win.mtm 的 __io_putc(10) 换行分工对齐。 */
     if (g_darwin_x64 != 0 || g_linux_x64 != 0) {
@@ -14227,15 +14173,15 @@ unsafe function mono_check_trait_satisfies(cg: pointer(CodegenCtx), pool: pointe
     mono_trait_counts(pool, tr_idx, address(sc), address(mc));
     if (require_explicit != 0 && (mc == 0 || sc > 0)) {
         if (mono_has_explicit_impl(cg, pool, ttok, concrete) == 0) {
-            let mb: AsmBuf;
-            asm_buf_init(address(mb));
+            let mb: asm_buf::AsmBuf;
+            asm_buf::asm_buf_init(address(mb));
             ab_str(address(mb), "type '");
             ab_span(address(mb), cg.src, tok_off(cg, concrete), tok_len(cg, concrete));
             ab_str(address(mb), "' does not implement trait '");
             ab_span(address(mb), cg.src, tok_off(cg, ttok), tok_len(cg, ttok));
             ab_str(address(mb), "'");
             diag::diag_error_raw(line, col, mb.data, mb.len);
-            asm_buf_free(address(mb));
+            asm_buf::asm_buf_free(address(mb));
             return 0;
         }
     }
@@ -14247,13 +14193,13 @@ unsafe function mono_check_trait_satisfies(cg: pointer(CodegenCtx), pool: pointe
         if (sp.kind == ast::AST_TYPE_PARAM()) {
             let super_idx: i32 = mono_find_trait(cg, pool, sp.tok_idx);
             if (super_idx < 0) {
-                let mb: AsmBuf;
-                asm_buf_init(address(mb));
+                let mb: asm_buf::AsmBuf;
+                asm_buf::asm_buf_init(address(mb));
                 ab_str(address(mb), "unknown supertrait '");
                 ab_span(address(mb), cg.src, tok_off(cg, sp.tok_idx), tok_len(cg, sp.tok_idx));
                 ab_str(address(mb), "'");
                 diag::diag_error_raw(trp.line, trp.col, mb.data, mb.len);
-                asm_buf_free(address(mb));
+                asm_buf::asm_buf_free(address(mb));
                 return 0;
             }
             if (mono_check_trait_satisfies(cg, pool, super_idx, concrete, 0, line, col, depth + 1) == 0) {
@@ -14269,8 +14215,8 @@ unsafe function mono_check_trait_satisfies(cg: pointer(CodegenCtx), pool: pointe
         if (method == null) { break; }
         if (method.kind == ast::AST_EXTERN_DECL()) {
             if (mono_impl_has_method(cg, pool, method, concrete) == 0) {
-                let mb: AsmBuf;
-                asm_buf_init(address(mb));
+                let mb: asm_buf::AsmBuf;
+                asm_buf::asm_buf_init(address(mb));
                 ab_str(address(mb), "type '");
                 ab_span(address(mb), cg.src, tok_off(cg, concrete), tok_len(cg, concrete));
                 ab_str(address(mb), "' does not implement trait '");
@@ -14280,7 +14226,7 @@ unsafe function mono_check_trait_satisfies(cg: pointer(CodegenCtx), pool: pointe
                         tok_len(cg, method.tok_idx));
                 ab_str(address(mb), "' with matching signature");
                 diag::diag_error_raw(line, col, mb.data, mb.len);
-                asm_buf_free(address(mb));
+                asm_buf::asm_buf_free(address(mb));
                 return 0;
             }
         }
@@ -14300,13 +14246,13 @@ unsafe function mono_validate_traits_and_impls(cg: pointer(CodegenCtx), pool: po
                 if (sp == null) { break; }
                 if (sp.kind == ast::AST_TYPE_PARAM()) {
                     if (mono_find_trait(cg, pool, sp.tok_idx) < 0) {
-                        let mb: AsmBuf;
-                        asm_buf_init(address(mb));
+                        let mb: asm_buf::AsmBuf;
+                        asm_buf::asm_buf_init(address(mb));
                         ab_str(address(mb), "unknown supertrait '");
                         ab_span(address(mb), cg.src, tok_off(cg, sp.tok_idx), tok_len(cg, sp.tok_idx));
                         ab_str(address(mb), "'");
                         diag::diag_error_raw(np.line, np.col, mb.data, mb.len);
-                        asm_buf_free(address(mb));
+                        asm_buf::asm_buf_free(address(mb));
                     }
                 }
                 scur = sp.next;
@@ -14320,13 +14266,13 @@ unsafe function mono_validate_traits_and_impls(cg: pointer(CodegenCtx), pool: po
         if (im != null && im.kind == ast::AST_IMPL_TRAIT() && im.tok_idx >= 0 && im.type_tok >= 0) {
             let tr_idx: i32 = mono_find_trait(cg, pool, im.tok_idx);
             if (tr_idx < 0) {
-                let mb: AsmBuf;
-                asm_buf_init(address(mb));
+                let mb: asm_buf::AsmBuf;
+                asm_buf::asm_buf_init(address(mb));
                 ab_str(address(mb), "unknown trait '");
                 ab_span(address(mb), cg.src, tok_off(cg, im.tok_idx), tok_len(cg, im.tok_idx));
                 ab_str(address(mb), "'");
                 diag::diag_error_raw(im.line, im.col, mb.data, mb.len);
-                asm_buf_free(address(mb));
+                asm_buf::asm_buf_free(address(mb));
             } else {
                 let _ = mono_check_trait_satisfies(cg, pool, tr_idx, im.type_tok, 0, im.line, im.col, 0);
             }
@@ -14345,13 +14291,13 @@ unsafe function mono_check_trait_bounds(cg: pointer(CodegenCtx), pool: pointer(a
             let concrete: i32 = dereference(address(g_fn_infer[0]) + k);
             let tr_idx: i32 = mono_find_trait(cg, pool, btok);
             if (tr_idx < 0) {
-                let mb: AsmBuf;
-                asm_buf_init(address(mb));
+                let mb: asm_buf::AsmBuf;
+                asm_buf::asm_buf_init(address(mb));
                 ab_str(address(mb), "unknown trait '");
                 ab_span(address(mb), cg.src, tok_off(cg, btok), tok_len(cg, btok));
                 ab_str(address(mb), "' in bound");
                 diag::diag_error_raw(line, col, mb.data, mb.len);
-                asm_buf_free(address(mb));
+                asm_buf::asm_buf_free(address(mb));
                 return 0;
             }
             if (mono_check_trait_satisfies(cg, pool, tr_idx, concrete, 1, line, col, 0) == 0) {
@@ -14894,2336 +14840,6 @@ public unsafe function set_opt_level(level: i32): void {
     g_opt_level = level;
 }
 
-unsafe function is_linux_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
-    if (tokens::buf_eq_lit(buf, off, len, "ExitProcess") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "GetStdHandle") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "WriteFile") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "ReadFile") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "GetProcessHeap") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "HeapAlloc") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "HeapReAlloc") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "HeapFree") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "CreateFileA") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "CloseHandle") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "GetCommandLineA") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "GetEnvironmentVariableA") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "CreateProcessA") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "WaitForSingleObject") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "GetExitCodeProcess") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "GetFileAttributesA") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "DeleteFileA") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "CreateDirectoryA") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "RemoveDirectoryA") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "MoveFileA") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "CopyFileA") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "GetCurrentProcessId") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "Sleep") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "GetLastError") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "FindFirstFileA") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "FindNextFileA") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "FindClose") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "CreatePipe") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "SetHandleInformation") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "TerminateProcess") != 0) { return 1; }
-    return 0;
-}
-
-unsafe function emit_linux_win64_shims(ab: pointer(AsmBuf)): void {
-    ab_str(ab, "\nsection .text\n");
-    ab_str(ab, "global _start\n");
-    ab_str(ab, "global ExitProcess\n");
-    ab_str(ab, "global GetStdHandle\n");
-    ab_str(ab, "global WriteFile\n");
-    ab_str(ab, "global ReadFile\n");
-    ab_str(ab, "global GetProcessHeap\n");
-    ab_str(ab, "global HeapAlloc\n");
-    ab_str(ab, "global HeapReAlloc\n");
-    ab_str(ab, "global HeapFree\n");
-    ab_str(ab, "global CreateFileA\n");
-    ab_str(ab, "global CloseHandle\n");
-    ab_str(ab, "global GetCommandLineA\n");
-    ab_str(ab, "global GetEnvironmentVariableA\n");
-    ab_str(ab, "global CreateProcessA\n");
-    ab_str(ab, "global WaitForSingleObject\n");
-    ab_str(ab, "global GetExitCodeProcess\n");
-    ab_str(ab, "global GetFileAttributesA\n");
-    ab_str(ab, "global DeleteFileA\n");
-    ab_str(ab, "global CreateDirectoryA\n");
-    ab_str(ab, "global RemoveDirectoryA\n");
-    ab_str(ab, "global MoveFileA\n");
-    ab_str(ab, "global CopyFileA\n");
-    ab_str(ab, "global GetCurrentProcessId\n");
-    ab_str(ab, "global Sleep\n");
-    ab_str(ab, "global GetLastError\n");
-    ab_str(ab, "global FindFirstFileA\n");
-    ab_str(ab, "global FindNextFileA\n");
-    ab_str(ab, "global FindClose\n");
-    ab_str(ab, "global CreatePipe\n");
-    ab_str(ab, "global SetHandleInformation\n");
-    ab_str(ab, "global TerminateProcess\n\n");
-
-    ab_str(ab, "_start:\n");
-    ab_str(ab, "    mov rcx, [rsp]\n");
-    ab_str(ab, "    mov [rel __mtm_argc], rcx\n");
-    ab_str(ab, "    lea rax, [rsp + 8]\n");
-    ab_str(ab, "    mov [rel __mtm_argv], rax\n");
-    ab_str(ab, "    lea rdx, [rax + rcx*8 + 8]\n");
-    ab_str(ab, "    mov [rel __mtm_envp], rdx\n");
-    ab_str(ab, "    xor rbp, rbp\n");
-    ab_str(ab, "    sub rsp, 8\n");
-    ab_str(ab, "    jmp matum_start\n\n");
-
-    /* ExitProcess(ecx) */
-    ab_str(ab, "ExitProcess:\n");
-    ab_str(ab, "    mov edi, ecx\n");
-    ab_str(ab, "    mov eax, 60\n");
-    ab_str(ab, "    syscall\n\n");
-
-    /* GetProcessHeap() -> 1 */
-    ab_str(ab, "GetProcessHeap:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* HeapAlloc(rcx=heap, edx=flags, r8=size) via sys_brk(12) with 16B header */
-    ab_str(ab, "HeapAlloc:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    mov rbx, r8\n");
-    ab_str(ab, "    add rbx, 31\n");
-    ab_str(ab, "    and rbx, -16\n");
-    ab_str(ab, "    mov rax, [rel __mtm_brk_cur]\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jnz .ha_have\n");
-    ab_str(ab, "    mov eax, 12\n");
-    ab_str(ab, "    xor edi, edi\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    mov [rel __mtm_brk_cur], rax\n");
-    ab_str(ab, ".ha_have:\n");
-    ab_str(ab, "    mov r9, rax\n");
-    ab_str(ab, "    lea rdi, [rax + rbx]\n");
-    ab_str(ab, "    mov eax, 12\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    cmp rax, rdi\n");
-    ab_str(ab, "    jb .ha_fail\n");
-    ab_str(ab, "    mov [rel __mtm_brk_cur], rax\n");
-    ab_str(ab, "    sub rbx, 16\n");
-    ab_str(ab, "    mov [r9], rbx\n");
-    ab_str(ab, "    lea rax, [r9 + 16]\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, ".ha_fail:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* HeapReAlloc(rcx=heap, edx=flags, r8=ptr, r9=new_size) */
-    ab_str(ab, "HeapReAlloc:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    mov r12, r8\n");
-    ab_str(ab, "    mov rbx, r9\n");
-    ab_str(ab, "    mov r8, r9\n");
-    ab_str(ab, "    call HeapAlloc\n");
-    ab_str(ab, "    test r12, r12\n");
-    ab_str(ab, "    jz .hra_done\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jz .hra_done\n");
-    ab_str(ab, "    mov rcx, [r12 - 16]\n");
-    ab_str(ab, "    cmp rcx, rbx\n");
-    ab_str(ab, "    jbe .hra_cp\n");
-    ab_str(ab, "    mov rcx, rbx\n");
-    ab_str(ab, ".hra_cp:\n");
-    ab_str(ab, "    mov rdi, rax\n");
-    ab_str(ab, "    mov rsi, r12\n");
-    ab_str(ab, "    rep movsb\n");
-    ab_str(ab, ".hra_done:\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n\n");
-
-    ab_str(ab, "HeapFree:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* GetStdHandle(ecx): -10->0, -12->2, else 1 */
-    ab_str(ab, "GetStdHandle:\n");
-    ab_str(ab, "    cmp ecx, -10\n");
-    ab_str(ab, "    je .gsh_in\n");
-    ab_str(ab, "    cmp ecx, -12\n");
-    ab_str(ab, "    je .gsh_err\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, ".gsh_in:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, ".gsh_err:\n");
-    ab_str(ab, "    mov eax, 2\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* CreateFileA(rcx=path, edx=access, ...) */
-    ab_str(ab, "CreateFileA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    xor esi, esi\n");
-    ab_str(ab, "    test edx, 0x40000000\n");
-    ab_str(ab, "    jz .cfa_rd\n");
-    ab_str(ab, "    mov esi, 0x241\n");
-    ab_str(ab, ".cfa_rd:\n");
-    ab_str(ab, "    mov edx, 0x1A4\n");
-    ab_str(ab, "    mov eax, 2\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jns .cfa_ok\n");
-    ab_str(ab, "    mov rax, -1\n");
-    ab_str(ab, ".cfa_ok:\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* ReadFile(rcx=fd, rdx=buf, r8d=count, r9=&nread) */
-    ab_str(ab, "ReadFile:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    push r9\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov rsi, rdx\n");
-    ab_str(ab, "    mov edx, r8d\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop r9\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    js .rf_err\n");
-    ab_str(ab, "    test r9, r9\n");
-    ab_str(ab, "    jz .rf_ok\n");
-    ab_str(ab, "    mov dword [r9], eax\n");
-    ab_str(ab, ".rf_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, ".rf_err:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* WriteFile(rcx=fd, rdx=buf, r8d=count, r9=&nwritten) */
-    ab_str(ab, "WriteFile:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    push r9\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov rsi, rdx\n");
-    ab_str(ab, "    mov edx, r8d\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop r9\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    js .wf_err\n");
-    ab_str(ab, "    test r9, r9\n");
-    ab_str(ab, "    jz .wf_ok\n");
-    ab_str(ab, "    mov dword [r9], eax\n");
-    ab_str(ab, ".wf_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, ".wf_err:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* CloseHandle(rcx=fd) */
-    ab_str(ab, "CloseHandle:\n");
-    ab_str(ab, "    cmp rcx, 3\n");
-    ab_str(ab, "    jl .ch_ok\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov eax, 3\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, ".ch_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* GetCommandLineA() */
-    ab_str(ab, "GetCommandLineA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    cmp byte [rel __mtm_cmdline_init], 0\n");
-    ab_str(ab, "    jnz .gcl_done\n");
-    ab_str(ab, "    mov byte [rel __mtm_cmdline_init], 1\n");
-    ab_str(ab, "    lea rdi, [rel __mtm_cmdline]\n");
-    ab_str(ab, "    mov r8, [rel __mtm_argc]\n");
-    ab_str(ab, "    mov r9, [rel __mtm_argv]\n");
-    ab_str(ab, "    xor r10, r10\n");
-    ab_str(ab, ".gcl_arg:\n");
-    ab_str(ab, "    cmp r10, r8\n");
-    ab_str(ab, "    jge .gcl_end\n");
-    ab_str(ab, "    test r10, r10\n");
-    ab_str(ab, "    jz .gcl_nosp\n");
-    ab_str(ab, "    mov byte [rdi], 32\n");
-    ab_str(ab, "    inc rdi\n");
-    ab_str(ab, ".gcl_nosp:\n");
-    ab_str(ab, "    mov rsi, [r9 + r10*8]\n");
-    ab_str(ab, ".gcl_cp:\n");
-    ab_str(ab, "    mov al, [rsi]\n");
-    ab_str(ab, "    test al, al\n");
-    ab_str(ab, "    jz .gcl_next\n");
-    ab_str(ab, "    mov [rdi], al\n");
-    ab_str(ab, "    inc rsi\n");
-    ab_str(ab, "    inc rdi\n");
-    ab_str(ab, "    jmp .gcl_cp\n");
-    ab_str(ab, ".gcl_next:\n");
-    ab_str(ab, "    inc r10\n");
-    ab_str(ab, "    jmp .gcl_arg\n");
-    ab_str(ab, ".gcl_end:\n");
-    ab_str(ab, "    mov byte [rdi], 0\n");
-    ab_str(ab, ".gcl_done:\n");
-    ab_str(ab, "    lea rax, [rel __mtm_cmdline]\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* GetEnvironmentVariableA(rcx=name, rdx=buf, r8d=size) */
-    ab_str(ab, "GetEnvironmentVariableA:\n");
-    ab_str(ab, "    mov r9, [rel __mtm_envp]\n");
-    ab_str(ab, "    test r9, r9\n");
-    ab_str(ab, "    jz .gev_none\n");
-    ab_str(ab, ".gev_loop:\n");
-    ab_str(ab, "    mov r10, [r9]\n");
-    ab_str(ab, "    test r10, r10\n");
-    ab_str(ab, "    jz .gev_none\n");
-    ab_str(ab, "    mov r11, rcx\n");
-    ab_str(ab, "    push r10\n");
-    ab_str(ab, ".gev_cmp:\n");
-    ab_str(ab, "    mov al, [r11]\n");
-    ab_str(ab, "    test al, al\n");
-    ab_str(ab, "    jz .gev_eq\n");
-    ab_str(ab, "    cmp al, [r10]\n");
-    ab_str(ab, "    jne .gev_next\n");
-    ab_str(ab, "    inc r11\n");
-    ab_str(ab, "    inc r10\n");
-    ab_str(ab, "    jmp .gev_cmp\n");
-    ab_str(ab, ".gev_eq:\n");
-    ab_str(ab, "    cmp byte [r10], 61\n");
-    ab_str(ab, "    jne .gev_next\n");
-    ab_str(ab, "    pop rax\n");
-    ab_str(ab, "    inc r10\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, ".gev_cp:\n");
-    ab_str(ab, "    mov cl, [r10 + rax]\n");
-    ab_str(ab, "    test cl, cl\n");
-    ab_str(ab, "    jz .gev_term\n");
-    ab_str(ab, "    lea r11d, [eax + 1]\n");
-    ab_str(ab, "    cmp r11d, r8d\n");
-    ab_str(ab, "    jae .gev_term\n");
-    ab_str(ab, "    mov [rdx + rax], cl\n");
-    ab_str(ab, "    inc eax\n");
-    ab_str(ab, "    jmp .gev_cp\n");
-    ab_str(ab, ".gev_term:\n");
-    ab_str(ab, "    test r8d, r8d\n");
-    ab_str(ab, "    jz .gev_ret\n");
-    ab_str(ab, "    mov byte [rdx + rax], 0\n");
-    ab_str(ab, ".gev_ret:\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, ".gev_next:\n");
-    ab_str(ab, "    pop r10\n");
-    ab_str(ab, "    add r9, 8\n");
-    ab_str(ab, "    jmp .gev_loop\n");
-    ab_str(ab, ".gev_none:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* CreateProcessA(rcx=app, rdx=cmdline, ..., [rsp+80]=pi) via fork(57)+execve(59) */
-    ab_str(ab, "CreateProcessA:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    mov r12, rdx\n");
-    ab_str(ab, "    mov rbx, [rsp + 96]\n");
-    ab_str(ab, "    mov eax, 57\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    js .cp_fail\n");
-    ab_str(ab, "    jz .cp_child\n");
-    ab_str(ab, "    test rbx, rbx\n");
-    ab_str(ab, "    jz .cp_ok\n");
-    ab_str(ab, "    mov [rbx], rax\n");
-    ab_str(ab, "    mov qword [rbx + 8], 0\n");
-    ab_str(ab, ".cp_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, ".cp_child:\n");
-    ab_str(ab, "    sub rsp, 32\n");
-    ab_str(ab, "    lea rax, [rel __mtm_sh_path]\n");
-    ab_str(ab, "    mov [rsp], rax\n");
-    ab_str(ab, "    lea rax, [rel __mtm_sh_flag]\n");
-    ab_str(ab, "    mov [rsp + 8], rax\n");
-    ab_str(ab, "    mov [rsp + 16], r12\n");
-    ab_str(ab, "    mov qword [rsp + 24], 0\n");
-    ab_str(ab, "    lea rdi, [rel __mtm_sh_path]\n");
-    ab_str(ab, "    mov rsi, rsp\n");
-    ab_str(ab, "    mov rdx, [rel __mtm_envp]\n");
-    ab_str(ab, "    mov eax, 59\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    mov edi, 127\n");
-    ab_str(ab, "    mov eax, 60\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, ".cp_fail:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* WaitForSingleObject(rcx=pid, edx=ms) via wait4(61) */
-    ab_str(ab, "WaitForSingleObject:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    sub rsp, 16\n");
-    ab_str(ab, "    mov dword [rsp], 0\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov rsi, rsp\n");
-    ab_str(ab, "    xor edx, edx\n");
-    ab_str(ab, "    xor r10d, r10d\n");
-    ab_str(ab, "    mov eax, 61\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    mov eax, dword [rsp]\n");
-    ab_str(ab, "    shr eax, 8\n");
-    ab_str(ab, "    and eax, 255\n");
-    ab_str(ab, "    mov dword [rel __mtm_last_exit], eax\n");
-    ab_str(ab, "    add rsp, 16\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* GetExitCodeProcess(rcx=pid, rdx=&code) */
-    ab_str(ab, "GetExitCodeProcess:\n");
-    ab_str(ab, "    mov eax, dword [rel __mtm_last_exit]\n");
-    ab_str(ab, "    test rdx, rdx\n");
-    ab_str(ab, "    jz .gec_ok\n");
-    ab_str(ab, "    mov dword [rdx], eax\n");
-    ab_str(ab, ".gec_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n\n");
-
-    ab_str(ab, "GetFileAttributesA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    sub rsp, 152\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov rsi, rsp\n");
-    ab_str(ab, "    mov eax, 4\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    js .gfa_err\n");
-    ab_str(ab, "    mov eax, dword [rsp + 24]\n");
-    ab_str(ab, "    and eax, 0xF000\n");
-    ab_str(ab, "    cmp eax, 0x4000\n");
-    ab_str(ab, "    jne .gfa_file\n");
-    ab_str(ab, "    mov eax, 16\n");
-    ab_str(ab, "    jmp .gfa_ret\n");
-    ab_str(ab, ".gfa_file:\n");
-    ab_str(ab, "    mov eax, 128\n");
-    ab_str(ab, "    jmp .gfa_ret\n");
-    ab_str(ab, ".gfa_err:\n");
-    ab_str(ab, "    mov eax, -1\n");
-    ab_str(ab, ".gfa_ret:\n");
-    ab_str(ab, "    add rsp, 152\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    ret\n\n");
-
-    ab_str(ab, "DeleteFileA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov eax, 87\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    setns al\n");
-    ab_str(ab, "    movzx eax, al\n");
-    ab_str(ab, "    ret\n\n");
-
-    ab_str(ab, "CreateDirectoryA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov esi, 0x1ED\n");
-    ab_str(ab, "    mov eax, 83\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    setns al\n");
-    ab_str(ab, "    movzx eax, al\n");
-    ab_str(ab, "    ret\n\n");
-
-    ab_str(ab, "RemoveDirectoryA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov eax, 84\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    setns al\n");
-    ab_str(ab, "    movzx eax, al\n");
-    ab_str(ab, "    ret\n\n");
-
-    ab_str(ab, "MoveFileA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov rsi, rdx\n");
-    ab_str(ab, "    mov eax, 82\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    setns al\n");
-    ab_str(ab, "    movzx eax, al\n");
-    ab_str(ab, "    ret\n\n");
-
-    ab_str(ab, "GetCurrentProcessId:\n");
-    ab_str(ab, "    mov eax, 39\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    ret\n\n");
-
-    ab_str(ab, "CopyFileA:\n");
-    ab_str(ab, "Sleep:\n");
-    ab_str(ab, "GetLastError:\n");
-    ab_str(ab, "FindNextFileA:\n");
-    ab_str(ab, "FindClose:\n");
-    ab_str(ab, "CreatePipe:\n");
-    ab_str(ab, "SetHandleInformation:\n");
-    ab_str(ab, "TerminateProcess:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n\n");
-
-    ab_str(ab, "FindFirstFileA:\n");
-    ab_str(ab, "    mov rax, -1\n");
-    ab_str(ab, "    ret\n\n");
-
-    ab_str(ab, "section .data\n");
-    ab_str(ab, "__mtm_sh_path: db '/bin/sh', 0\n");
-    ab_str(ab, "__mtm_sh_flag: db '-c', 0\n");
-    ab_str(ab, "section .bss\n");
-    ab_str(ab, "__mtm_brk_cur: resq 1\n");
-    ab_str(ab, "__mtm_argc: resq 1\n");
-    ab_str(ab, "__mtm_argv: resq 1\n");
-    ab_str(ab, "__mtm_envp: resq 1\n");
-    ab_str(ab, "__mtm_last_exit: resd 1\n");
-    ab_str(ab, "__mtm_cmdline_init: resb 1\n");
-    ab_str(ab, "__mtm_cmdline: resb 8192\n");
-}
-
-unsafe function line_starts_with(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
-    let n: i32 = str_len(lit);
-    if (len < n) { return 0; }
-    return tokens::buf_eq_lit(buf, off, n, lit);
-}
-
-unsafe function line_ends_with(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
-    let n: i32 = str_len(lit);
-    if (len < n) { return 0; }
-    return tokens::buf_eq_lit(buf, off + len - n, n, lit);
-}
-
-unsafe function find_sub_in_line(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
-    let n: i32 = str_len(lit);
-    if (n <= 0 || len < n) { return -1; }
-    let i: i32 = 0;
-    while (i <= len - n) {
-        if (tokens::buf_eq_lit(buf, off + i, n, lit) != 0) { return i; }
-        i = i + 1;
-    }
-    return -1;
-}
-
-unsafe function emit_line_strip_ptr(ab: pointer(AsmBuf), buf: pointer(byte), off: i32, len: i32): void {
-    let i: i32 = 0;
-    while (i < len) {
-        if (i + 5 <= len && tokens::buf_eq_lit(buf, off + i, 5, " ptr ") != 0) {
-            ab_ch(ab, 32);
-            i = i + 5;
-        } else {
-            ab_ch(ab, cast(i32, dereference(buf + (off + i))));
-            i = i + 1;
-        }
-    }
-    ab_ch(ab, 10);
-}
-
-unsafe function convert_masm_to_linux(src_ab: pointer(AsmBuf), out_ab: pointer(AsmBuf), is_lib: i32, nasm_compat: i32): void {
-    ab_str(out_ab, "bits 64\n");
-    if (nasm_compat != 0) {
-        ab_str(out_ab, "default rel\n");
-    }
-    let buf: pointer(byte) = src_ab.data;
-    let total: i32 = src_ab.len;
-    let pos: i32 = 0;
-    while (pos < total) {
-        let start: i32 = pos;
-        while (pos < total && cast(i32, dereference(buf + pos)) != 10) {
-            pos = pos + 1;
-        }
-        let llen: i32 = pos - start;
-        if (pos < total) { pos = pos + 1; }
-        if (llen > 0 && cast(i32, dereference(buf + (start + llen - 1))) == 13) {
-            llen = llen - 1;
-        }
-
-        if (llen == 0) {
-            ab_ch(out_ab, 10);
-            continue;
-        }
-        if (tokens::buf_eq_lit(buf, start, llen, "END") != 0) {
-            continue;
-        }
-        if (tokens::buf_eq_lit(buf, start, llen, "    .data") != 0) {
-            ab_str(out_ab, "section .data\n");
-            continue;
-        }
-        if (tokens::buf_eq_lit(buf, start, llen, "    .code") != 0) {
-            ab_str(out_ab, "section .text\n");
-            continue;
-        }
-        if (line_starts_with(buf, start, llen, "EXTERN ") != 0) {
-            let colon: i32 = find_sub_in_line(buf, start, llen, ":");
-            let sym_len: i32 = llen - 7;
-            if (colon > 7) { sym_len = colon - 7; }
-            if (is_lib == 0 && is_linux_shim_sym(buf, start + 7, sym_len) != 0) {
-                continue;
-            }
-            ab_str(out_ab, "extern ");
-            ab_span(out_ab, buf, start + 7, sym_len);
-            ab_ch(out_ab, 10);
-            continue;
-        }
-        if (line_starts_with(buf, start, llen, "PUBLIC ") != 0) {
-            ab_str(out_ab, "global ");
-            ab_span(out_ab, buf, start + 7, llen - 7);
-            ab_ch(out_ab, 10);
-            continue;
-        }
-        if (line_ends_with(buf, start, llen, " PROC") != 0) {
-            ab_span(out_ab, buf, start, llen - 5);
-            ab_str(out_ab, ":\n");
-            continue;
-        }
-        if (line_ends_with(buf, start, llen, " ENDP") != 0) {
-            continue;
-        }
-        if (line_starts_with(buf, start, llen, "    lea ") != 0) {
-            let comma: i32 = find_sub_in_line(buf, start, llen, ", ");
-            if (comma > 0 && comma + 2 < llen && cast(i32, dereference(buf + (start + comma + 2))) != 91) {
-                ab_span(out_ab, buf, start, comma + 2);
-                ab_str(out_ab, "[rel ");
-                ab_span(out_ab, buf, start + comma + 2, llen - (comma + 2));
-                ab_str(out_ab, "]\n");
-                continue;
-            }
-        }
-        let db_pos: i32 = find_sub_in_line(buf, start, llen, " DB ");
-        if (db_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
-            let dup_pos: i32 = find_sub_in_line(buf, start, llen, " DUP(0)");
-            if (dup_pos > db_pos) {
-                ab_span(out_ab, buf, start, db_pos);
-                ab_str(out_ab, ": times ");
-                ab_span(out_ab, buf, start + db_pos + 4, dup_pos - (db_pos + 4));
-                ab_str(out_ab, " db 0\n");
-            } else {
-                ab_span(out_ab, buf, start, db_pos);
-                ab_str(out_ab, ": db ");
-                ab_span(out_ab, buf, start + db_pos + 4, llen - (db_pos + 4));
-                ab_ch(out_ab, 10);
-            }
-            continue;
-        }
-        let dq_pos: i32 = find_sub_in_line(buf, start, llen, " DQ ");
-        if (dq_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
-            ab_span(out_ab, buf, start, dq_pos);
-            ab_str(out_ab, ": dq ");
-            ab_span(out_ab, buf, start + dq_pos + 4, llen - (dq_pos + 4));
-            ab_ch(out_ab, 10);
-            continue;
-        }
-        emit_line_strip_ptr(out_ab, buf, start, llen);
-    }
-    if (is_lib == 0) {
-        emit_linux_win64_shims(out_ab);
-    }
-}
-
-/* ===== ADR-0054 / TC-0194（MAC-10）：Darwin（macOS x86_64）宿主目标 =====
- * 复用 Win64 代码生成，输出 Tatum 语法（--syntax=tatum -f macho64），并附加
- * Darwin 版 Win32 surface 垫片（参数寄存器仍按 Win64 rcx/rdx/r8/r9，内部走
- * Darwin syscall：rax = 0x2000000 + 号，失败 CF=1 且 rax=errno）。
- * 局部标签统一 __mtm_d* 前缀（Tatum 语法不使用点号局部标签）。 */
-
-unsafe function is_darwin_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
-    if (is_linux_shim_sym(buf, off, len) != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "GetTickCount") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "SetEnvironmentVariableA") != 0) { return 1; }
-    return 0;
-}
-
-unsafe function emit_darwin_win64_shims(ab: pointer(AsmBuf)): void {
-    ab_str(ab, "\nsection .text\n");
-    ab_str(ab, "global _start\n");
-    ab_str(ab, "global ExitProcess\n");
-    ab_str(ab, "global GetStdHandle\n");
-    ab_str(ab, "global WriteFile\n");
-    ab_str(ab, "global ReadFile\n");
-    ab_str(ab, "global GetProcessHeap\n");
-    ab_str(ab, "global HeapAlloc\n");
-    ab_str(ab, "global HeapReAlloc\n");
-    ab_str(ab, "global HeapFree\n");
-    ab_str(ab, "global CreateFileA\n");
-    ab_str(ab, "global CloseHandle\n");
-    ab_str(ab, "global GetCommandLineA\n");
-    ab_str(ab, "global GetEnvironmentVariableA\n");
-    ab_str(ab, "global SetEnvironmentVariableA\n");
-    ab_str(ab, "global CreateProcessA\n");
-    ab_str(ab, "global WaitForSingleObject\n");
-    ab_str(ab, "global GetExitCodeProcess\n");
-    ab_str(ab, "global GetFileAttributesA\n");
-    ab_str(ab, "global DeleteFileA\n");
-    ab_str(ab, "global CreateDirectoryA\n");
-    ab_str(ab, "global RemoveDirectoryA\n");
-    ab_str(ab, "global MoveFileA\n");
-    ab_str(ab, "global CopyFileA\n");
-    ab_str(ab, "global GetCurrentProcessId\n");
-    ab_str(ab, "global Sleep\n");
-    ab_str(ab, "global GetLastError\n");
-    ab_str(ab, "global GetTickCount\n");
-    ab_str(ab, "global FindFirstFileA\n");
-    ab_str(ab, "global FindNextFileA\n");
-    ab_str(ab, "global FindClose\n");
-    ab_str(ab, "global CreatePipe\n");
-    ab_str(ab, "global SetHandleInformation\n");
-    ab_str(ab, "global TerminateProcess\n\n");
-
-    /* LC_MAIN 入口：argc/argv/envp 在 rdi/rsi/rdx，入口 rsp%16==8 */
-    ab_str(ab, "_start:\n");
-    ab_str(ab, "    mov [rel __mtm_argc], rdi\n");
-    ab_str(ab, "    mov [rel __mtm_argv], rsi\n");
-    ab_str(ab, "    mov [rel __mtm_envp], rdx\n");
-    ab_str(ab, "    and rsp, -16\n");
-    ab_str(ab, "    xor rbp, rbp\n");
-    ab_str(ab, "    call matum_start\n");
-    ab_str(ab, "    mov edi, eax\n");
-    ab_str(ab, "    mov eax, 0x2000001\n");
-    ab_str(ab, "    syscall\n\n");
-
-    /* ExitProcess(ecx) */
-    ab_str(ab, "ExitProcess:\n");
-    ab_str(ab, "    mov edi, ecx\n");
-    ab_str(ab, "    mov eax, 0x2000001\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* GetProcessHeap() -> 1 */
-    ab_str(ab, "GetProcessHeap:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* HeapAlloc(rcx=heap, edx=flags, r8=size) via Darwin mmap(197) + 16B header */
-    ab_str(ab, "HeapAlloc:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    mov rbx, r8\n");
-    ab_str(ab, "    add rbx, 31\n");
-    ab_str(ab, "    and rbx, -16\n");
-    ab_str(ab, "    xor edi, edi\n");
-    ab_str(ab, "    mov rsi, rbx\n");
-    ab_str(ab, "    mov edx, 3\n");
-    ab_str(ab, "    mov r10d, 0x1002\n");
-    ab_str(ab, "    mov r8, -1\n");
-    ab_str(ab, "    xor r9d, r9d\n");
-    ab_str(ab, "    mov eax, 0x20000C5\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_dha_fail\n");
-    ab_str(ab, "    sub rbx, 16\n");
-    ab_str(ab, "    mov [rax], rbx\n");
-    ab_str(ab, "    add rax, 16\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_dha_fail:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* HeapReAlloc(rcx=heap, edx=flags, r8=ptr, r9=new_size) */
-    ab_str(ab, "HeapReAlloc:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    push r13\n");
-    ab_str(ab, "    mov r12, r8\n");
-    ab_str(ab, "    mov rbx, r9\n");
-    ab_str(ab, "    mov r13, rcx\n");
-    ab_str(ab, "    mov rcx, r13\n");
-    ab_str(ab, "    mov r8, rbx\n");
-    ab_str(ab, "    call HeapAlloc\n");
-    ab_str(ab, "    test r12, r12\n");
-    ab_str(ab, "    jz __mtm_dhr_done\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jz __mtm_dhr_done\n");
-    ab_str(ab, "    mov rcx, [r12 - 16]\n");
-    ab_str(ab, "    cmp rcx, rbx\n");
-    ab_str(ab, "    jbe __mtm_dhr_cp\n");
-    ab_str(ab, "    mov rcx, rbx\n");
-    ab_str(ab, "__mtm_dhr_cp:\n");
-    ab_str(ab, "    mov rdi, rax\n");
-    ab_str(ab, "    mov rsi, r12\n");
-    ab_str(ab, "    rep movsb\n");
-    ab_str(ab, "__mtm_dhr_done:\n");
-    ab_str(ab, "    pop r13\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    ret\n\n");
-
-    ab_str(ab, "HeapFree:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* GetStdHandle(ecx): -10->0, -12->2, else 1 */
-    ab_str(ab, "GetStdHandle:\n");
-    ab_str(ab, "    cmp ecx, -10\n");
-    ab_str(ab, "    je __mtm_dgsh_in\n");
-    ab_str(ab, "    cmp ecx, -12\n");
-    ab_str(ab, "    je __mtm_dgsh_err\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_dgsh_in:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_dgsh_err:\n");
-    ab_str(ab, "    mov eax, 2\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* CreateFileA(rcx=path, edx=access, ...) via Darwin open(5) */
-    ab_str(ab, "CreateFileA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    mov eax, edx\n");
-    ab_str(ab, "    xor esi, esi\n");
-    ab_str(ab, "    test eax, 0x40000000\n");
-    ab_str(ab, "    jz __mtm_dcfa_rd\n");
-    ab_str(ab, "    mov esi, 0x601\n");
-    ab_str(ab, "__mtm_dcfa_rd:\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov edx, 0x1A4\n");
-    ab_str(ab, "    mov eax, 0x2000005\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jnc __mtm_dcfa_ok\n");
-    ab_str(ab, "    mov rax, -1\n");
-    ab_str(ab, "__mtm_dcfa_ok:\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* ReadFile(rcx=fd, rdx=buf, r8d=count, r9=&nread) */
-    ab_str(ab, "ReadFile:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    push r9\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov rsi, rdx\n");
-    ab_str(ab, "    mov edx, r8d\n");
-    ab_str(ab, "    mov eax, 0x2000003\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop r9\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    jc __mtm_drf_err\n");
-    ab_str(ab, "    test r9, r9\n");
-    ab_str(ab, "    jz __mtm_drf_ok\n");
-    ab_str(ab, "    mov dword [r9], eax\n");
-    ab_str(ab, "__mtm_drf_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_drf_err:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* WriteFile(rcx=fd, rdx=buf, r8d=count, r9=&nwritten) */
-    ab_str(ab, "WriteFile:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    push r9\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov rsi, rdx\n");
-    ab_str(ab, "    mov edx, r8d\n");
-    ab_str(ab, "    mov eax, 0x2000004\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop r9\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    jc __mtm_dwf_err\n");
-    ab_str(ab, "    test r9, r9\n");
-    ab_str(ab, "    jz __mtm_dwf_ok\n");
-    ab_str(ab, "    mov dword [r9], eax\n");
-    ab_str(ab, "__mtm_dwf_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_dwf_err:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* CloseHandle(rcx=fd) */
-    ab_str(ab, "CloseHandle:\n");
-    ab_str(ab, "    cmp rcx, 3\n");
-    ab_str(ab, "    jl __mtm_dch_ok\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov eax, 0x2000006\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "__mtm_dch_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* GetCommandLineA() */
-    ab_str(ab, "GetCommandLineA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    cmp byte [rel __mtm_cmdline_init], 0\n");
-    ab_str(ab, "    jnz __mtm_dgcl_done\n");
-    ab_str(ab, "    mov byte [rel __mtm_cmdline_init], 1\n");
-    ab_str(ab, "    lea rdi, [rel __mtm_cmdline]\n");
-    ab_str(ab, "    mov r8, [rel __mtm_argc]\n");
-    ab_str(ab, "    mov r9, [rel __mtm_argv]\n");
-    ab_str(ab, "    xor r10, r10\n");
-    ab_str(ab, "__mtm_dgcl_arg:\n");
-    ab_str(ab, "    cmp r10, r8\n");
-    ab_str(ab, "    jge __mtm_dgcl_end\n");
-    ab_str(ab, "    test r10, r10\n");
-    ab_str(ab, "    jz __mtm_dgcl_nosp\n");
-    ab_str(ab, "    mov byte [rdi], 32\n");
-    ab_str(ab, "    inc rdi\n");
-    ab_str(ab, "__mtm_dgcl_nosp:\n");
-    ab_str(ab, "    mov rsi, [r9 + r10*8]\n");
-    ab_str(ab, "__mtm_dgcl_cp:\n");
-    ab_str(ab, "    mov al, [rsi]\n");
-    ab_str(ab, "    test al, al\n");
-    ab_str(ab, "    jz __mtm_dgcl_next\n");
-    ab_str(ab, "    mov [rdi], al\n");
-    ab_str(ab, "    inc rsi\n");
-    ab_str(ab, "    inc rdi\n");
-    ab_str(ab, "    jmp __mtm_dgcl_cp\n");
-    ab_str(ab, "__mtm_dgcl_next:\n");
-    ab_str(ab, "    inc r10\n");
-    ab_str(ab, "    jmp __mtm_dgcl_arg\n");
-    ab_str(ab, "__mtm_dgcl_end:\n");
-    ab_str(ab, "    mov byte [rdi], 0\n");
-    ab_str(ab, "__mtm_dgcl_done:\n");
-    ab_str(ab, "    lea rax, [rel __mtm_cmdline]\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* TC-0201 / BUG-083：Win64 环境垫片转接 Darwin 环境覆写表（对齐 C11 backend_darwin）。 */
-    ab_str(ab, "GetEnvironmentVariableA:\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov rsi, rdx\n");
-    ab_str(ab, "    mov edx, r8d\n");
-    ab_str(ab, "    jmp __mtm_denv_get\n\n");
-    ab_str(ab, "SetEnvironmentVariableA:\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov rsi, rdx\n");
-    ab_str(ab, "    jmp __mtm_denv_set\n\n");
-    ab_str(ab, "__mtm_denv_slot_find:\n");
-    ab_str(ab, "    mov r8, rdi\n");
-    ab_str(ab, "    xor r9d, r9d\n");
-    ab_str(ab, "    lea r10, [rel __mtm_denv_names]\n");
-    ab_str(ab, "__mtm_denv_esf_loop:\n");
-    ab_str(ab, "    cmp r9, [rel __mtm_denv_n]\n");
-    ab_str(ab, "    jae __mtm_denv_esf_none\n");
-    ab_str(ab, "    mov rax, [r10 + r9*8]\n");
-    ab_str(ab, "    mov rcx, r8\n");
-    ab_str(ab, "__mtm_denv_esf_cmp:\n");
-    ab_str(ab, "    mov dl, [rcx]\n");
-    ab_str(ab, "    cmp dl, [rax]\n");
-    ab_str(ab, "    jne __mtm_denv_esf_next\n");
-    ab_str(ab, "    test dl, dl\n");
-    ab_str(ab, "    jz __mtm_denv_esf_found\n");
-    ab_str(ab, "    inc rcx\n");
-    ab_str(ab, "    inc rax\n");
-    ab_str(ab, "    jmp __mtm_denv_esf_cmp\n");
-    ab_str(ab, "__mtm_denv_esf_next:\n");
-    ab_str(ab, "    inc r9\n");
-    ab_str(ab, "    jmp __mtm_denv_esf_loop\n");
-    ab_str(ab, "__mtm_denv_esf_found:\n");
-    ab_str(ab, "    mov rax, r9\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_denv_esf_none:\n");
-    ab_str(ab, "    mov rax, -1\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_denv_dupz:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    push r13\n");
-    ab_str(ab, "    mov rbx, rdi\n");
-    ab_str(ab, "    xor r12d, r12d\n");
-    ab_str(ab, "__mtm_denv_ed_len:\n");
-    ab_str(ab, "    cmp byte [rbx + r12], 0\n");
-    ab_str(ab, "    je __mtm_denv_ed_len_done\n");
-    ab_str(ab, "    inc r12\n");
-    ab_str(ab, "    jmp __mtm_denv_ed_len\n");
-    ab_str(ab, "__mtm_denv_ed_len_done:\n");
-    ab_str(ab, "    lea rcx, [r12 + 1]\n");
-    ab_str(ab, "    call malloc\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jz __mtm_denv_ed_done\n");
-    ab_str(ab, "    mov r13, rax\n");
-    ab_str(ab, "    mov rdi, rax\n");
-    ab_str(ab, "    mov rsi, rbx\n");
-    ab_str(ab, "    lea rcx, [r12 + 1]\n");
-    ab_str(ab, "    rep movsb\n");
-    ab_str(ab, "    mov rax, r13\n");
-    ab_str(ab, "__mtm_denv_ed_done:\n");
-    ab_str(ab, "    pop r13\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_denv_get_override:\n");
-    ab_str(ab, "    sub rsp, 8\n");
-    ab_str(ab, "    call __mtm_denv_slot_find\n");
-    ab_str(ab, "    add rsp, 8\n");
-    ab_str(ab, "    cmp rax, -1\n");
-    ab_str(ab, "    je __mtm_denv_ego_none\n");
-    ab_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
-    ab_str(ab, "    mov rax, [rdx + rax*8]\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jz __mtm_denv_ego_tomb\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_denv_ego_tomb:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_denv_ego_none:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_denv_child_envp:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    push r13\n");
-    ab_str(ab, "    push r14\n");
-    ab_str(ab, "    push r15\n");
-    ab_str(ab, "    sub rsp, 48\n");
-    ab_str(ab, "    mov rbx, [rel __mtm_envp]\n");
-    ab_str(ab, "    xor r12d, r12d\n");
-    ab_str(ab, "    test rbx, rbx\n");
-    ab_str(ab, "    jz __mtm_denv_ce_orig_counted\n");
-    ab_str(ab, "__mtm_denv_ce_orig_cnt:\n");
-    ab_str(ab, "    cmp qword [rbx + r12*8], 0\n");
-    ab_str(ab, "    je __mtm_denv_ce_orig_counted\n");
-    ab_str(ab, "    inc r12\n");
-    ab_str(ab, "    jmp __mtm_denv_ce_orig_cnt\n");
-    ab_str(ab, "__mtm_denv_ce_orig_counted:\n");
-    ab_str(ab, "    mov [rsp+0], r12\n");
-    ab_str(ab, "    xor r12d, r12d\n");
-    ab_str(ab, "    xor r13d, r13d\n");
-    ab_str(ab, "    mov r14, [rel __mtm_denv_n]\n");
-    ab_str(ab, "    lea r15, [rel __mtm_denv_vals]\n");
-    ab_str(ab, "__mtm_denv_ce_ov_cnt:\n");
-    ab_str(ab, "    cmp r12, r14\n");
-    ab_str(ab, "    jae __mtm_denv_ce_ov_counted\n");
-    ab_str(ab, "    cmp qword [r15 + r12*8], 0\n");
-    ab_str(ab, "    je __mtm_denv_ce_ov_cnt_next\n");
-    ab_str(ab, "    inc r13\n");
-    ab_str(ab, "__mtm_denv_ce_ov_cnt_next:\n");
-    ab_str(ab, "    inc r12\n");
-    ab_str(ab, "    jmp __mtm_denv_ce_ov_cnt\n");
-    ab_str(ab, "__mtm_denv_ce_ov_counted:\n");
-    ab_str(ab, "    mov [rsp+8], r13\n");
-    ab_str(ab, "    mov rax, [rsp+0]\n");
-    ab_str(ab, "    add rax, r13\n");
-    ab_str(ab, "    inc rax\n");
-    ab_str(ab, "    shl rax, 3\n");
-    ab_str(ab, "    mov rcx, rax\n");
-    ab_str(ab, "    call malloc\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jz __mtm_denv_ce_fail\n");
-    ab_str(ab, "    mov [rsp+16], rax\n");
-    ab_str(ab, "    mov qword [rsp+24], 0\n");
-    ab_str(ab, "    xor r12d, r12d\n");
-    ab_str(ab, "__mtm_denv_ce_copy_orig:\n");
-    ab_str(ab, "    cmp r12, [rsp+0]\n");
-    ab_str(ab, "    jae __mtm_denv_ce_copy_ov\n");
-    ab_str(ab, "    mov rbx, [rel __mtm_envp]\n");
-    ab_str(ab, "    mov rbx, [rbx + r12*8]\n");
-    ab_str(ab, "    xor r13d, r13d\n");
-    ab_str(ab, "    mov r14, [rel __mtm_denv_n]\n");
-    ab_str(ab, "    lea r15, [rel __mtm_denv_names]\n");
-    ab_str(ab, "__mtm_denv_ce_chk_k:\n");
-    ab_str(ab, "    cmp r13, r14\n");
-    ab_str(ab, "    jae __mtm_denv_ce_keep_orig\n");
-    ab_str(ab, "    mov rax, [r15 + r13*8]\n");
-    ab_str(ab, "    mov rcx, rbx\n");
-    ab_str(ab, "__mtm_denv_ce_chk_cmp:\n");
-    ab_str(ab, "    mov dl, [rax]\n");
-    ab_str(ab, "    test dl, dl\n");
-    ab_str(ab, "    jz __mtm_denv_ce_chk_name_end\n");
-    ab_str(ab, "    cmp dl, [rcx]\n");
-    ab_str(ab, "    jne __mtm_denv_ce_chk_nextk\n");
-    ab_str(ab, "    inc rax\n");
-    ab_str(ab, "    inc rcx\n");
-    ab_str(ab, "    jmp __mtm_denv_ce_chk_cmp\n");
-    ab_str(ab, "__mtm_denv_ce_chk_name_end:\n");
-    ab_str(ab, "    cmp byte [rcx], 61\n");
-    ab_str(ab, "    je __mtm_denv_ce_drop_orig\n");
-    ab_str(ab, "__mtm_denv_ce_chk_nextk:\n");
-    ab_str(ab, "    inc r13\n");
-    ab_str(ab, "    jmp __mtm_denv_ce_chk_k\n");
-    ab_str(ab, "__mtm_denv_ce_drop_orig:\n");
-    ab_str(ab, "    jmp __mtm_denv_ce_copy_orig_next\n");
-    ab_str(ab, "__mtm_denv_ce_keep_orig:\n");
-    ab_str(ab, "    mov rax, [rsp+16]\n");
-    ab_str(ab, "    mov rcx, [rsp+24]\n");
-    ab_str(ab, "    mov [rax + rcx*8], rbx\n");
-    ab_str(ab, "    inc rcx\n");
-    ab_str(ab, "    mov [rsp+24], rcx\n");
-    ab_str(ab, "__mtm_denv_ce_copy_orig_next:\n");
-    ab_str(ab, "    inc r12\n");
-    ab_str(ab, "    jmp __mtm_denv_ce_copy_orig\n");
-    ab_str(ab, "__mtm_denv_ce_copy_ov:\n");
-    ab_str(ab, "    xor r12d, r12d\n");
-    ab_str(ab, "__mtm_denv_ce_ov_loop:\n");
-    ab_str(ab, "    cmp r12, [rel __mtm_denv_n]\n");
-    ab_str(ab, "    jae __mtm_denv_ce_finish\n");
-    ab_str(ab, "    lea r15, [rel __mtm_denv_vals]\n");
-    ab_str(ab, "    mov rbx, [r15 + r12*8]\n");
-    ab_str(ab, "    test rbx, rbx\n");
-    ab_str(ab, "    jz __mtm_denv_ce_ov_next\n");
-    ab_str(ab, "    lea r15, [rel __mtm_denv_names]\n");
-    ab_str(ab, "    mov r14, [r15 + r12*8]\n");
-    ab_str(ab, "    xor r13d, r13d\n");
-    ab_str(ab, "__mtm_denv_ce_len_name:\n");
-    ab_str(ab, "    cmp byte [r14 + r13], 0\n");
-    ab_str(ab, "    je __mtm_denv_ce_len_name_done\n");
-    ab_str(ab, "    inc r13\n");
-    ab_str(ab, "    jmp __mtm_denv_ce_len_name\n");
-    ab_str(ab, "__mtm_denv_ce_len_name_done:\n");
-    ab_str(ab, "    xor r15d, r15d\n");
-    ab_str(ab, "__mtm_denv_ce_len_val:\n");
-    ab_str(ab, "    cmp byte [rbx + r15], 0\n");
-    ab_str(ab, "    je __mtm_denv_ce_len_val_done\n");
-    ab_str(ab, "    inc r15\n");
-    ab_str(ab, "    jmp __mtm_denv_ce_len_val\n");
-    ab_str(ab, "__mtm_denv_ce_len_val_done:\n");
-    ab_str(ab, "    lea rcx, [r13 + r15 + 2]\n");
-    ab_str(ab, "    call malloc\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jz __mtm_denv_ce_fail\n");
-    ab_str(ab, "    mov [rsp+32], rax\n");
-    ab_str(ab, "    mov rdi, rax\n");
-    ab_str(ab, "    mov rsi, r14\n");
-    ab_str(ab, "    mov rcx, r13\n");
-    ab_str(ab, "    rep movsb\n");
-    ab_str(ab, "    mov byte [rdi], 61\n");
-    ab_str(ab, "    inc rdi\n");
-    ab_str(ab, "    mov rsi, rbx\n");
-    ab_str(ab, "    mov rcx, r15\n");
-    ab_str(ab, "    rep movsb\n");
-    ab_str(ab, "    mov byte [rdi], 0\n");
-    ab_str(ab, "    mov rax, [rsp+16]\n");
-    ab_str(ab, "    mov rcx, [rsp+24]\n");
-    ab_str(ab, "    mov rdx, [rsp+32]\n");
-    ab_str(ab, "    mov [rax + rcx*8], rdx\n");
-    ab_str(ab, "    inc rcx\n");
-    ab_str(ab, "    mov [rsp+24], rcx\n");
-    ab_str(ab, "__mtm_denv_ce_ov_next:\n");
-    ab_str(ab, "    inc r12\n");
-    ab_str(ab, "    jmp __mtm_denv_ce_ov_loop\n");
-    ab_str(ab, "__mtm_denv_ce_finish:\n");
-    ab_str(ab, "    mov rax, [rsp+16]\n");
-    ab_str(ab, "    mov rcx, [rsp+24]\n");
-    ab_str(ab, "    mov qword [rax + rcx*8], 0\n");
-    ab_str(ab, "    jmp __mtm_denv_ce_ret\n");
-    ab_str(ab, "__mtm_denv_ce_fail:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_denv_ce_ret:\n");
-    ab_str(ab, "    add rsp, 48\n");
-    ab_str(ab, "    pop r15\n");
-    ab_str(ab, "    pop r14\n");
-    ab_str(ab, "    pop r13\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_denv_set:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    push r13\n");
-    ab_str(ab, "    push r14\n");
-    ab_str(ab, "    push r15\n");
-    ab_str(ab, "    sub rsp, 16\n");
-    ab_str(ab, "    mov rbx, rdi\n");
-    ab_str(ab, "    mov r12, rsi\n");
-    ab_str(ab, "    test rbx, rbx\n");
-    ab_str(ab, "    jz __mtm_denv_sev_fail\n");
-    ab_str(ab, "    xor r13d, r13d\n");
-    ab_str(ab, "__mtm_denv_sev_nscan:\n");
-    ab_str(ab, "    mov al, [rbx + r13]\n");
-    ab_str(ab, "    test al, al\n");
-    ab_str(ab, "    jz __mtm_denv_sev_nend\n");
-    ab_str(ab, "    cmp al, 61\n");
-    ab_str(ab, "    je __mtm_denv_sev_fail\n");
-    ab_str(ab, "    inc r13\n");
-    ab_str(ab, "    cmp r13, 255\n");
-    ab_str(ab, "    ja __mtm_denv_sev_fail\n");
-    ab_str(ab, "    jmp __mtm_denv_sev_nscan\n");
-    ab_str(ab, "__mtm_denv_sev_nend:\n");
-    ab_str(ab, "    test r13, r13\n");
-    ab_str(ab, "    jz __mtm_denv_sev_fail\n");
-    ab_str(ab, "    test r12, r12\n");
-    ab_str(ab, "    jz __mtm_denv_sev_lookup\n");
-    ab_str(ab, "    xor r14d, r14d\n");
-    ab_str(ab, "__mtm_denv_sev_vscan:\n");
-    ab_str(ab, "    cmp byte [r12 + r14], 0\n");
-    ab_str(ab, "    je __mtm_denv_sev_lookup\n");
-    ab_str(ab, "    inc r14\n");
-    ab_str(ab, "    cmp r14, 4095\n");
-    ab_str(ab, "    ja __mtm_denv_sev_fail\n");
-    ab_str(ab, "    jmp __mtm_denv_sev_vscan\n");
-    ab_str(ab, "__mtm_denv_sev_lookup:\n");
-    ab_str(ab, "    mov rdi, rbx\n");
-    ab_str(ab, "    call __mtm_denv_slot_find\n");
-    ab_str(ab, "    mov r14, rax\n");
-    ab_str(ab, "    test r12, r12\n");
-    ab_str(ab, "    jz __mtm_denv_sev_delete\n");
-    ab_str(ab, "    cmp r14, -1\n");
-    ab_str(ab, "    je __mtm_denv_sev_new\n");
-    ab_str(ab, "    mov rdi, r12\n");
-    ab_str(ab, "    call __mtm_denv_dupz\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jz __mtm_denv_sev_fail\n");
-    ab_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
-    ab_str(ab, "    mov [rdx + r14*8], rax\n");
-    ab_str(ab, "    jmp __mtm_denv_sev_ok\n");
-    ab_str(ab, "__mtm_denv_sev_new:\n");
-    ab_str(ab, "    mov rax, [rel __mtm_denv_n]\n");
-    ab_str(ab, "    cmp rax, 32\n");
-    ab_str(ab, "    jae __mtm_denv_sev_fail\n");
-    ab_str(ab, "    mov r14, rax\n");
-    ab_str(ab, "    mov rdi, r12\n");
-    ab_str(ab, "    call __mtm_denv_dupz\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jz __mtm_denv_sev_fail\n");
-    ab_str(ab, "    mov [rsp+0], rax\n");
-    ab_str(ab, "    mov rdi, rbx\n");
-    ab_str(ab, "    call __mtm_denv_dupz\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jz __mtm_denv_sev_fail\n");
-    ab_str(ab, "    lea rdx, [rel __mtm_denv_names]\n");
-    ab_str(ab, "    mov [rdx + r14*8], rax\n");
-    ab_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
-    ab_str(ab, "    mov rcx, [rsp+0]\n");
-    ab_str(ab, "    mov [rdx + r14*8], rcx\n");
-    ab_str(ab, "    mov rax, [rel __mtm_denv_n]\n");
-    ab_str(ab, "    inc rax\n");
-    ab_str(ab, "    mov [rel __mtm_denv_n], rax\n");
-    ab_str(ab, "    jmp __mtm_denv_sev_ok\n");
-    ab_str(ab, "__mtm_denv_sev_delete:\n");
-    ab_str(ab, "    cmp r14, -1\n");
-    ab_str(ab, "    jne __mtm_denv_sev_del_clear\n");
-    ab_str(ab, "    mov rax, [rel __mtm_denv_n]\n");
-    ab_str(ab, "    cmp rax, 32\n");
-    ab_str(ab, "    jae __mtm_denv_sev_fail\n");
-    ab_str(ab, "    mov r14, rax\n");
-    ab_str(ab, "    mov rdi, rbx\n");
-    ab_str(ab, "    call __mtm_denv_dupz\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jz __mtm_denv_sev_fail\n");
-    ab_str(ab, "    lea rdx, [rel __mtm_denv_names]\n");
-    ab_str(ab, "    mov [rdx + r14*8], rax\n");
-    ab_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
-    ab_str(ab, "    mov qword [rdx + r14*8], 0\n");
-    ab_str(ab, "    mov rax, [rel __mtm_denv_n]\n");
-    ab_str(ab, "    inc rax\n");
-    ab_str(ab, "    mov [rel __mtm_denv_n], rax\n");
-    ab_str(ab, "    jmp __mtm_denv_sev_ok\n");
-    ab_str(ab, "__mtm_denv_sev_del_clear:\n");
-    ab_str(ab, "    lea rdx, [rel __mtm_denv_vals]\n");
-    ab_str(ab, "    mov qword [rdx + r14*8], 0\n");
-    ab_str(ab, "    jmp __mtm_denv_sev_ok\n");
-    ab_str(ab, "__mtm_denv_sev_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    jmp __mtm_denv_sev_ret\n");
-    ab_str(ab, "__mtm_denv_sev_fail:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_denv_sev_ret:\n");
-    ab_str(ab, "    add rsp, 16\n");
-    ab_str(ab, "    pop r15\n");
-    ab_str(ab, "    pop r14\n");
-    ab_str(ab, "    pop r13\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_denv_get:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    sub rsp, 8\n");
-    ab_str(ab, "    mov r12d, edx\n");
-    ab_str(ab, "    mov rbx, rsi\n");
-    ab_str(ab, "    call __mtm_denv_get_override\n");
-    ab_str(ab, "    cmp rax, 0\n");
-    ab_str(ab, "    je __mtm_denv_gev_fallback\n");
-    ab_str(ab, "    cmp rax, 1\n");
-    ab_str(ab, "    je __mtm_denv_gev_zero\n");
-    ab_str(ab, "    mov r8, rax\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_denv_gev_ov_cp:\n");
-    ab_str(ab, "    mov cl, [r8 + rax]\n");
-    ab_str(ab, "    test cl, cl\n");
-    ab_str(ab, "    jz __mtm_denv_gev_ov_term\n");
-    ab_str(ab, "    lea r9d, [eax + 1]\n");
-    ab_str(ab, "    cmp r9d, r12d\n");
-    ab_str(ab, "    jae __mtm_denv_gev_ov_term\n");
-    ab_str(ab, "    mov [rbx + rax], cl\n");
-    ab_str(ab, "    inc eax\n");
-    ab_str(ab, "    jmp __mtm_denv_gev_ov_cp\n");
-    ab_str(ab, "__mtm_denv_gev_ov_term:\n");
-    ab_str(ab, "    test r12d, r12d\n");
-    ab_str(ab, "    jz __mtm_denv_gev_return\n");
-    ab_str(ab, "    mov byte [rbx + rax], 0\n");
-    ab_str(ab, "    jmp __mtm_denv_gev_return\n");
-    ab_str(ab, "__mtm_denv_gev_fallback:\n");
-    ab_str(ab, "    mov r8, [rel __mtm_envp]\n");
-    ab_str(ab, "    test r8, r8\n");
-    ab_str(ab, "    jz __mtm_denv_gev_zero\n");
-    ab_str(ab, "__mtm_denv_gev_loop:\n");
-    ab_str(ab, "    mov r9, [r8]\n");
-    ab_str(ab, "    test r9, r9\n");
-    ab_str(ab, "    jz __mtm_denv_gev_zero\n");
-    ab_str(ab, "    mov r10, rdi\n");
-    ab_str(ab, "    mov r11, r9\n");
-    ab_str(ab, "__mtm_denv_gev_cmp:\n");
-    ab_str(ab, "    mov al, [r10]\n");
-    ab_str(ab, "    test al, al\n");
-    ab_str(ab, "    jz __mtm_denv_gev_eq\n");
-    ab_str(ab, "    cmp al, [r11]\n");
-    ab_str(ab, "    jne __mtm_denv_gev_next\n");
-    ab_str(ab, "    inc r10\n");
-    ab_str(ab, "    inc r11\n");
-    ab_str(ab, "    jmp __mtm_denv_gev_cmp\n");
-    ab_str(ab, "__mtm_denv_gev_eq:\n");
-    ab_str(ab, "    cmp byte [r11], 61\n");
-    ab_str(ab, "    jne __mtm_denv_gev_next\n");
-    ab_str(ab, "    inc r11\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_denv_gev_cp:\n");
-    ab_str(ab, "    mov cl, [r11 + rax]\n");
-    ab_str(ab, "    test cl, cl\n");
-    ab_str(ab, "    jz __mtm_denv_gev_term\n");
-    ab_str(ab, "    lea r10d, [eax + 1]\n");
-    ab_str(ab, "    cmp r10d, r12d\n");
-    ab_str(ab, "    jae __mtm_denv_gev_term\n");
-    ab_str(ab, "    mov [rbx + rax], cl\n");
-    ab_str(ab, "    inc eax\n");
-    ab_str(ab, "    jmp __mtm_denv_gev_cp\n");
-    ab_str(ab, "__mtm_denv_gev_term:\n");
-    ab_str(ab, "    test r12d, r12d\n");
-    ab_str(ab, "    jz __mtm_denv_gev_return\n");
-    ab_str(ab, "    mov byte [rbx + rax], 0\n");
-    ab_str(ab, "    jmp __mtm_denv_gev_return\n");
-    ab_str(ab, "__mtm_denv_gev_next:\n");
-    ab_str(ab, "    add r8, 8\n");
-    ab_str(ab, "    jmp __mtm_denv_gev_loop\n");
-    ab_str(ab, "__mtm_denv_gev_zero:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_denv_gev_return:\n");
-    ab_str(ab, "    add rsp, 8\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n");
-    /* TC-0200 / BUG-083：CreateProcessA 的 Windows 语义在可执行文件缺失时返回 0
-     * （pf_run_capture 据此报 "git is not available"）。Darwin 经 /bin/sh -c 时
-     * 脚本总是能启动，故先按 cmdline 首参数（含 PATH 搜索）做存在性检查。 */
-    ab_str(ab, "__mtm_dpath_exists:\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    sub rsp, 168\n");
-    ab_str(ab, "    mov rsi, rsp\n");
-    ab_str(ab, "    mov eax, 0x2000152\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_dpe_no\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    jmp __mtm_dpe_ret\n");
-    ab_str(ab, "__mtm_dpe_no:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_dpe_ret:\n");
-    ab_str(ab, "    add rsp, 168\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* __mtm_dcmd_exists(rdi=cmdline)：首 token 含 '/'（显式路径）时按宿主文件存在性
-     * 判定；不含 '/' 的裸命令名一律放行，交 /bin/sh -c 解析（PATH 搜索与 exit 等
-     * shell 内建命令都由 shell 负责，找不到时 shell 返回 127）。 */
-    ab_str(ab, "__mtm_dcmd_exists:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    push r13\n");
-    ab_str(ab, "    push r14\n");
-    ab_str(ab, "    push r15\n");
-    ab_str(ab, "    sub rsp, 5328\n");
-    ab_str(ab, "    mov rbx, rdi\n");
-    ab_str(ab, "__mtm_dce_skip:\n");
-    ab_str(ab, "    mov al, byte [rbx]\n");
-    ab_str(ab, "    cmp al, 32\n");
-    ab_str(ab, "    je __mtm_dce_skip1\n");
-    ab_str(ab, "    cmp al, 9\n");
-    ab_str(ab, "    jne __mtm_dce_tok0\n");
-    ab_str(ab, "__mtm_dce_skip1:\n");
-    ab_str(ab, "    inc rbx\n");
-    ab_str(ab, "    jmp __mtm_dce_skip\n");
-    ab_str(ab, "__mtm_dce_tok0:\n");
-    ab_str(ab, "    xor r12d, r12d\n");
-    ab_str(ab, "    cmp al, 34\n");
-    ab_str(ab, "    jne __mtm_dce_unq\n");
-    ab_str(ab, "    inc rbx\n");
-    ab_str(ab, "__mtm_dce_q:\n");
-    ab_str(ab, "    mov al, byte [rbx]\n");
-    ab_str(ab, "    test al, al\n");
-    ab_str(ab, "    jz __mtm_dce_tokend\n");
-    ab_str(ab, "    cmp al, 34\n");
-    ab_str(ab, "    je __mtm_dce_qend\n");
-    ab_str(ab, "    cmp r12d, 1022\n");
-    ab_str(ab, "    jae __mtm_dce_qnext\n");
-    ab_str(ab, "    mov byte [rsp + r12], al\n");
-    ab_str(ab, "    inc r12d\n");
-    ab_str(ab, "__mtm_dce_qnext:\n");
-    ab_str(ab, "    inc rbx\n");
-    ab_str(ab, "    jmp __mtm_dce_q\n");
-    ab_str(ab, "__mtm_dce_qend:\n");
-    ab_str(ab, "    jmp __mtm_dce_tokend\n");
-    ab_str(ab, "__mtm_dce_unq:\n");
-    ab_str(ab, "    mov al, byte [rbx]\n");
-    ab_str(ab, "    test al, al\n");
-    ab_str(ab, "    jz __mtm_dce_tokend\n");
-    ab_str(ab, "    cmp al, 32\n");
-    ab_str(ab, "    je __mtm_dce_tokend\n");
-    ab_str(ab, "    cmp al, 9\n");
-    ab_str(ab, "    je __mtm_dce_tokend\n");
-    ab_str(ab, "    cmp r12d, 1022\n");
-    ab_str(ab, "    jae __mtm_dce_unext\n");
-    ab_str(ab, "    mov byte [rsp + r12], al\n");
-    ab_str(ab, "    inc r12d\n");
-    ab_str(ab, "__mtm_dce_unext:\n");
-    ab_str(ab, "    inc rbx\n");
-    ab_str(ab, "    jmp __mtm_dce_unq\n");
-    ab_str(ab, "__mtm_dce_tokend:\n");
-    ab_str(ab, "    mov byte [rsp + r12], 0\n");
-    ab_str(ab, "    test r12d, r12d\n");
-    ab_str(ab, "    jz __mtm_dce_fail\n");
-    ab_str(ab, "    xor r13d, r13d\n");
-    ab_str(ab, "    xor ecx, ecx\n");
-    ab_str(ab, "__mtm_dce_scan:\n");
-    ab_str(ab, "    cmp ecx, r12d\n");
-    ab_str(ab, "    jae __mtm_dce_scanned\n");
-    ab_str(ab, "    mov al, byte [rsp + rcx]\n");
-    ab_str(ab, "    cmp al, 47\n");
-    ab_str(ab, "    jne __mtm_dce_scnext\n");
-    ab_str(ab, "    mov r13d, 1\n");
-    ab_str(ab, "__mtm_dce_scnext:\n");
-    ab_str(ab, "    inc ecx\n");
-    ab_str(ab, "    jmp __mtm_dce_scan\n");
-    ab_str(ab, "__mtm_dce_scanned:\n");
-    ab_str(ab, "    test r13d, r13d\n");
-    ab_str(ab, "    jz __mtm_dce_ok\n");
-    ab_str(ab, "    lea rdi, [rsp]\n");
-    ab_str(ab, "    call __mtm_dpath_exists\n");
-    ab_str(ab, "    jmp __mtm_dce_ret\n");
-    ab_str(ab, "__mtm_dce_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    jmp __mtm_dce_ret\n");
-    ab_str(ab, "__mtm_dce_fail:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_dce_ret:\n");
-    ab_str(ab, "    add rsp, 5328\n");
-    ab_str(ab, "    pop r15\n");
-    ab_str(ab, "    pop r14\n");
-    ab_str(ab, "    pop r13\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* TC-0200 / BUG-083：CreateProcessA 经 libSystem _posix_spawn 执行 /bin/sh -c <cmdline>；
-     * 当 STARTUPINFOA 含 STARTF_USESTDHANDLES(0x100) 时按 si+80/88/96 建 file_actions 管道
-     * 重定向，并在 cwd 非空时 addchdir_np（git 套件 checkout/rev-parse 需要工作目录）。 */
-    ab_str(ab, "CreateProcessA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    push r13\n");
-    ab_str(ab, "    push r14\n");
-    ab_str(ab, "    push r15\n");
-    ab_str(ab, "    sub rsp, 56\n");
-    ab_str(ab, "    mov r12, rdx\n");
-    ab_str(ab, "    mov r13, [rsp + 184]\n");
-    ab_str(ab, "    mov r14, [rsp + 176]\n");
-    ab_str(ab, "    mov r15, [rsp + 168]\n");
-    ab_str(ab, "    mov rdi, r12\n");
-    ab_str(ab, "    call __mtm_dcmd_exists\n");
-    ab_str(ab, "    test eax, eax\n");
-    ab_str(ab, "    jz __mtm_dcp_fail\n");
-    ab_str(ab, "    mov qword [rsp], 0\n");
-    ab_str(ab, "    test r15, r15\n");
-    ab_str(ab, "    jz __mtm_dcp_no_fa\n");
-    ab_str(ab, "    lea rdi, [rsp]\n");
-    ab_str(ab, "    call _posix_spawn_file_actions_init\n");
-    ab_str(ab, "    test eax, eax\n");
-    ab_str(ab, "    jnz __mtm_dcp_fail\n");
-    ab_str(ab, "    lea rdi, [rsp]\n");
-    ab_str(ab, "    mov rsi, r15\n");
-    ab_str(ab, "    call _posix_spawn_file_actions_addchdir_np\n");
-    ab_str(ab, "    test eax, eax\n");
-    ab_str(ab, "    jnz __mtm_dcp_fail_fa\n");
-    ab_str(ab, "__mtm_dcp_no_fa:\n");
-    ab_str(ab, "    test r14, r14\n");
-    ab_str(ab, "    jz __mtm_dcp_spawn\n");
-    ab_str(ab, "    test dword [r14 + 60], 0x100\n");
-    ab_str(ab, "    jz __mtm_dcp_spawn\n");
-    ab_str(ab, "    cmp qword [rsp], 0\n");
-    ab_str(ab, "    jnz __mtm_dcp_dup_std\n");
-    ab_str(ab, "    lea rdi, [rsp]\n");
-    ab_str(ab, "    call _posix_spawn_file_actions_init\n");
-    ab_str(ab, "    test eax, eax\n");
-    ab_str(ab, "    jnz __mtm_dcp_fail\n");
-    ab_str(ab, "__mtm_dcp_dup_std:\n");
-    ab_str(ab, "    lea rdi, [rsp]\n");
-    ab_str(ab, "    mov esi, dword [r14 + 80]\n");
-    ab_str(ab, "    xor edx, edx\n");
-    ab_str(ab, "    call _posix_spawn_file_actions_adddup2\n");
-    ab_str(ab, "    test eax, eax\n");
-    ab_str(ab, "    jnz __mtm_dcp_fail_fa\n");
-    ab_str(ab, "    lea rdi, [rsp]\n");
-    ab_str(ab, "    mov esi, dword [r14 + 88]\n");
-    ab_str(ab, "    mov edx, 1\n");
-    ab_str(ab, "    call _posix_spawn_file_actions_adddup2\n");
-    ab_str(ab, "    test eax, eax\n");
-    ab_str(ab, "    jnz __mtm_dcp_fail_fa\n");
-    ab_str(ab, "    lea rdi, [rsp]\n");
-    ab_str(ab, "    mov esi, dword [r14 + 96]\n");
-    ab_str(ab, "    mov edx, 2\n");
-    ab_str(ab, "    call _posix_spawn_file_actions_adddup2\n");
-    ab_str(ab, "    test eax, eax\n");
-    ab_str(ab, "    jnz __mtm_dcp_fail_fa\n");
-    ab_str(ab, "__mtm_dcp_spawn:\n");
-    ab_str(ab, "    call __mtm_denv_child_envp\n");
-    ab_str(ab, "    mov [rsp + 56], rax\n");
-    ab_str(ab, "    lea rax, [rel __mtm_sh_path]\n");
-    ab_str(ab, "    mov [rsp + 8], rax\n");
-    ab_str(ab, "    lea rax, [rel __mtm_sh_flag]\n");
-    ab_str(ab, "    mov [rsp + 16], rax\n");
-    ab_str(ab, "    mov [rsp + 24], r12\n");
-    ab_str(ab, "    mov qword [rsp + 32], 0\n");
-    ab_str(ab, "    lea rdi, [rsp + 40]\n");
-    ab_str(ab, "    lea rsi, [rel __mtm_sh_path]\n");
-    ab_str(ab, "    lea rdx, [rsp]\n");
-    ab_str(ab, "    xor ecx, ecx\n");
-    ab_str(ab, "    lea r8, [rsp + 8]\n");
-    ab_str(ab, "    mov r9, [rsp + 56]\n");
-    ab_str(ab, "    call _posix_spawn\n");
-    ab_str(ab, "    mov dword [rsp + 48], eax\n");
-    ab_str(ab, "    mov rdi, [rsp]\n");
-    ab_str(ab, "    test rdi, rdi\n");
-    ab_str(ab, "    jz __mtm_dcp_spawn_done\n");
-    ab_str(ab, "    lea rdi, [rsp]\n");
-    ab_str(ab, "    call _posix_spawn_file_actions_destroy\n");
-    ab_str(ab, "__mtm_dcp_spawn_done:\n");
-    ab_str(ab, "    cmp dword [rsp + 48], 0\n");
-    ab_str(ab, "    jnz __mtm_dcp_fail\n");
-    ab_str(ab, "    test r13, r13\n");
-    ab_str(ab, "    jz __mtm_dcp_ok\n");
-    ab_str(ab, "    mov edx, dword [rsp + 40]\n");
-    ab_str(ab, "    mov [r13], rdx\n");
-    ab_str(ab, "    mov qword [r13 + 8], 0\n");
-    ab_str(ab, "__mtm_dcp_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    jmp __mtm_dcp_ret\n");
-    ab_str(ab, "__mtm_dcp_fail_fa:\n");
-    ab_str(ab, "    mov rdi, [rsp]\n");
-    ab_str(ab, "    test rdi, rdi\n");
-    ab_str(ab, "    jz __mtm_dcp_fail\n");
-    ab_str(ab, "    lea rdi, [rsp]\n");
-    ab_str(ab, "    call _posix_spawn_file_actions_destroy\n");
-    ab_str(ab, "__mtm_dcp_fail:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_dcp_ret:\n");
-    ab_str(ab, "    add rsp, 56\n");
-    ab_str(ab, "    pop r15\n");
-    ab_str(ab, "    pop r14\n");
-    ab_str(ab, "    pop r13\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* WaitForSingleObject(rcx=pid, edx=ms) via Darwin wait4(7) */
-    ab_str(ab, "WaitForSingleObject:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    sub rsp, 16\n");
-    ab_str(ab, "    mov dword [rsp], 0\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov rsi, rsp\n");
-    ab_str(ab, "    xor edx, edx\n");
-    ab_str(ab, "    xor r10d, r10d\n");
-    ab_str(ab, "    mov eax, 0x2000007\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    mov eax, dword [rsp]\n");
-    ab_str(ab, "    shr eax, 8\n");
-    ab_str(ab, "    and eax, 255\n");
-    ab_str(ab, "    mov dword [rel __mtm_last_exit], eax\n");
-    ab_str(ab, "    add rsp, 16\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* GetExitCodeProcess(rcx=pid, rdx=&code) */
-    ab_str(ab, "GetExitCodeProcess:\n");
-    ab_str(ab, "    mov eax, dword [rel __mtm_last_exit]\n");
-    ab_str(ab, "    test rdx, rdx\n");
-    ab_str(ab, "    jz __mtm_dgec_ok\n");
-    ab_str(ab, "    mov dword [rdx], eax\n");
-    ab_str(ab, "__mtm_dgec_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* GetFileAttributesA(rcx=path)：Darwin stat64(338) 取 64 位 inode 布局，
-     * st_mode 在 stat 缓冲偏移 4（16 位）。不用 stat(188)：macOS 11 上该号结构布局
-     * 不同（st_mode 偏移处非 mode），会把目录误判为普通文件（BUG-078）。 */
-    ab_str(ab, "GetFileAttributesA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    sub rsp, 160\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov rsi, rsp\n");
-    ab_str(ab, "    mov eax, 0x2000152\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_dgfa_err\n");
-    ab_str(ab, "    movzx eax, word [rsp + 4]\n");
-    ab_str(ab, "    and eax, 0xF000\n");
-    ab_str(ab, "    cmp eax, 0x4000\n");
-    ab_str(ab, "    jne __mtm_dgfa_file\n");
-    ab_str(ab, "    mov eax, 16\n");
-    ab_str(ab, "    jmp __mtm_dgfa_ret\n");
-    ab_str(ab, "__mtm_dgfa_file:\n");
-    ab_str(ab, "    mov eax, 128\n");
-    ab_str(ab, "    jmp __mtm_dgfa_ret\n");
-    ab_str(ab, "__mtm_dgfa_err:\n");
-    ab_str(ab, "    mov rax, -1\n");
-    ab_str(ab, "__mtm_dgfa_ret:\n");
-    ab_str(ab, "    add rsp, 160\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* DeleteFileA(rcx=path) via unlink(10) */
-    ab_str(ab, "DeleteFileA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov eax, 0x200000A\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    jnc __mtm_ddfa_ok\n");
-    ab_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_ddfa_ok:\n");
-    ab_str(ab, "    mov dword [rel __mtm_last_error], 0\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* CreateDirectoryA(rcx=path, edx=mode ignored) via mkdir(136)，EEXIST->183 */
-    ab_str(ab, "CreateDirectoryA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov esi, 0x1ED\n");
-    ab_str(ab, "    mov eax, 0x2000088\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    jnc __mtm_dcda_ok\n");
-    ab_str(ab, "    cmp eax, 17\n");
-    ab_str(ab, "    jne __mtm_dcda_store\n");
-    ab_str(ab, "    mov eax, 183\n");
-    ab_str(ab, "__mtm_dcda_store:\n");
-    ab_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_dcda_ok:\n");
-    ab_str(ab, "    mov dword [rel __mtm_last_error], 0\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* RemoveDirectoryA(rcx=path) via rmdir(137)，ENOTEMPTY(66)->145 */
-    ab_str(ab, "RemoveDirectoryA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov eax, 0x2000089\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    jnc __mtm_drda_ok\n");
-    ab_str(ab, "    cmp eax, 66\n");
-    ab_str(ab, "    jne __mtm_drda_store\n");
-    ab_str(ab, "    mov eax, 145\n");
-    ab_str(ab, "__mtm_drda_store:\n");
-    ab_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_drda_ok:\n");
-    ab_str(ab, "    mov dword [rel __mtm_last_error], 0\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* MoveFileA(rcx=old, rdx=new) via rename(128) */
-    ab_str(ab, "MoveFileA:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    mov rdi, rcx\n");
-    ab_str(ab, "    mov rsi, rdx\n");
-    ab_str(ab, "    mov eax, 0x2000080\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    jnc __mtm_dmva_ok\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_dmva_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* TC-0200 / BUG-083：CopyFileA 用 Darwin open/read/write/close 逐块拷贝，
-     * 补齐 registry 套件 CopyFileA 空桩（原桩直接返回 0）。 */
-    ab_str(ab, "CopyFileA:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    push r13\n");
-    ab_str(ab, "    push r14\n");
-    ab_str(ab, "    push r15\n");
-    ab_str(ab, "    sub rsp, 4112\n");
-    ab_str(ab, "    mov r12, rcx\n");
-    ab_str(ab, "    mov r13, rdx\n");
-    ab_str(ab, "    mov r14d, r8d\n");
-    ab_str(ab, "    mov rdi, r12\n");
-    ab_str(ab, "    xor esi, esi\n");
-    ab_str(ab, "    xor edx, edx\n");
-    ab_str(ab, "    mov eax, 0x2000005\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_dcf_fail\n");
-    ab_str(ab, "    mov dword [rsp + 4096], eax\n");
-    ab_str(ab, "    mov ebx, eax\n");
-    ab_str(ab, "    mov esi, 0x601\n");
-    ab_str(ab, "    test r14d, r14d\n");
-    ab_str(ab, "    jz __mtm_dcf_open_dst\n");
-    ab_str(ab, "    or esi, 0x800\n");
-    ab_str(ab, "__mtm_dcf_open_dst:\n");
-    ab_str(ab, "    mov rdi, r13\n");
-    ab_str(ab, "    mov edx, 0x1A4\n");
-    ab_str(ab, "    mov eax, 0x2000005\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_dcf_fail_src\n");
-    ab_str(ab, "    mov r15d, eax\n");
-    ab_str(ab, "__mtm_dcf_loop:\n");
-    ab_str(ab, "    mov rdi, rbx\n");
-    ab_str(ab, "    mov rsi, rsp\n");
-    ab_str(ab, "    mov edx, 4096\n");
-    ab_str(ab, "    mov eax, 0x2000003\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_dcf_fail_both\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jz __mtm_dcf_done\n");
-    ab_str(ab, "    mov rdx, rax\n");
-    ab_str(ab, "    mov rdi, r15\n");
-    ab_str(ab, "    mov rsi, rsp\n");
-    ab_str(ab, "    mov eax, 0x2000004\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_dcf_fail_both\n");
-    ab_str(ab, "    jmp __mtm_dcf_loop\n");
-    ab_str(ab, "__mtm_dcf_done:\n");
-    ab_str(ab, "    mov rdi, rbx\n");
-    ab_str(ab, "    mov eax, 0x2000006\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    mov rdi, r15\n");
-    ab_str(ab, "    mov eax, 0x2000006\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    jmp __mtm_dcf_ret\n");
-    ab_str(ab, "__mtm_dcf_fail_both:\n");
-    ab_str(ab, "    mov dword [rsp + 4096], eax\n");
-    ab_str(ab, "    mov rdi, r15\n");
-    ab_str(ab, "    mov eax, 0x2000006\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "__mtm_dcf_fail_src:\n");
-    ab_str(ab, "    mov dword [rsp + 4096], eax\n");
-    ab_str(ab, "    mov rdi, rbx\n");
-    ab_str(ab, "    mov eax, 0x2000006\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "__mtm_dcf_fail:\n");
-    ab_str(ab, "    mov eax, dword [rsp + 4096]\n");
-    ab_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_dcf_ret:\n");
-    ab_str(ab, "    add rsp, 4112\n");
-    ab_str(ab, "    pop r15\n");
-    ab_str(ab, "    pop r14\n");
-    ab_str(ab, "    pop r13\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* GetCurrentProcessId -> getpid(20) */
-    ab_str(ab, "GetCurrentProcessId:\n");
-    ab_str(ab, "    mov eax, 0x2000014\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* Sleep(ecx=ms) via select(93) */
-    ab_str(ab, "Sleep:\n");
-    ab_str(ab, "    test ecx, ecx\n");
-    ab_str(ab, "    jz __mtm_dsl_done\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    sub rsp, 16\n");
-    ab_str(ab, "    mov eax, ecx\n");
-    ab_str(ab, "    xor edx, edx\n");
-    ab_str(ab, "    mov ecx, 1000\n");
-    ab_str(ab, "    div ecx\n");
-    ab_str(ab, "    mov [rsp], rax\n");
-    ab_str(ab, "    imul edx, edx, 1000\n");
-    ab_str(ab, "    mov [rsp + 8], rdx\n");
-    ab_str(ab, "    xor edi, edi\n");
-    ab_str(ab, "    xor esi, esi\n");
-    ab_str(ab, "    xor edx, edx\n");
-    ab_str(ab, "    xor r10d, r10d\n");
-    ab_str(ab, "    mov r8, rsp\n");
-    ab_str(ab, "    mov eax, 0x200005D\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    add rsp, 16\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "__mtm_dsl_done:\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* GetLastError */
-    ab_str(ab, "GetLastError:\n");
-    ab_str(ab, "    mov eax, dword [rel __mtm_last_error]\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* GetTickCount：gettimeofday(116) 换算毫秒低 32 位 */
-    ab_str(ab, "GetTickCount:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    sub rsp, 24\n");
-    ab_str(ab, "    mov rdi, rsp\n");
-    ab_str(ab, "    xor esi, esi\n");
-    ab_str(ab, "    mov eax, 0x2000074\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_dgt_fail\n");
-    ab_str(ab, "    mov rax, [rsp]\n");
-    ab_str(ab, "    imul rax, rax, 1000\n");
-    ab_str(ab, "    mov r8, rax\n");
-    ab_str(ab, "    mov ecx, [rsp + 8]\n");
-    ab_str(ab, "    mov rax, rcx\n");
-    ab_str(ab, "    xor edx, edx\n");
-    ab_str(ab, "    mov ecx, 1000\n");
-    ab_str(ab, "    div rcx\n");
-    ab_str(ab, "    add rax, r8\n");
-    ab_str(ab, "    add rsp, 24\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_dgt_fail:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    add rsp, 24\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* TC-0200 / BUG-083：Darwin 目录枚举用 open(5)+getdirentries64(344) 实现
-     * Win32 FindFirstFileA/FindNextFileA/FindClose，填充 320 字节 WIN32_FIND_DATAA
-     * （dwFileAttributes@0：0x10 目录/0x400 符号链接/0x80 普通文件；cFileName@44）。
-     * 16 个枚举槽支持 checksum_tree 递归嵌套；每槽独立 4096 字节 dirent 缓冲。 */
-    ab_str(ab, "__mtm_df_fill:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    push r13\n");
-    ab_str(ab, "    push r14\n");
-    ab_str(ab, "    push r15\n");
-    ab_str(ab, "    sub rsp, 1200\n");
-    ab_str(ab, "    mov r12d, edi\n");
-    ab_str(ab, "    mov r13, rsi\n");
-    ab_str(ab, "    lea rax, [rel __mtm_dfind_fd]\n");
-    ab_str(ab, "    mov rdx, [rax + r12*8]\n");
-    ab_str(ab, "    test rdx, rdx\n");
-    ab_str(ab, "    jz __mtm_df_end\n");
-    ab_str(ab, "    mov r14, rdx\n");
-    ab_str(ab, "__mtm_df_load:\n");
-    ab_str(ab, "    lea rax, [rel __mtm_dfind_off]\n");
-    ab_str(ab, "    mov eax, dword [rax + r12*4]\n");
-    ab_str(ab, "    lea rcx, [rel __mtm_dfind_len]\n");
-    ab_str(ab, "    mov ecx, dword [rcx + r12*4]\n");
-    ab_str(ab, "    cmp eax, ecx\n");
-    ab_str(ab, "    jb __mtm_df_have\n");
-    ab_str(ab, "    lea rdi, [rel __mtm_dfind_buf]\n");
-    ab_str(ab, "    mov rdx, r12\n");
-    ab_str(ab, "    shl rdx, 12\n");
-    ab_str(ab, "    add rdi, rdx\n");
-    ab_str(ab, "    lea r10, [rel __mtm_dfind_base]\n");
-    ab_str(ab, "    lea r10, [r10 + r12*8]\n");
-    ab_str(ab, "    mov qword [r10], 0\n");
-    ab_str(ab, "    mov r15, rdi\n");
-    ab_str(ab, "    mov rdi, r14\n");
-    ab_str(ab, "    dec rdi\n");
-    ab_str(ab, "    mov rsi, r15\n");
-    ab_str(ab, "    mov edx, 4096\n");
-    ab_str(ab, "    mov eax, 0x2000158\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_df_end\n");
-    ab_str(ab, "    test rax, rax\n");
-    ab_str(ab, "    jz __mtm_df_end\n");
-    ab_str(ab, "    lea rcx, [rel __mtm_dfind_len]\n");
-    ab_str(ab, "    mov dword [rcx + r12*4], eax\n");
-    ab_str(ab, "    lea rcx, [rel __mtm_dfind_off]\n");
-    ab_str(ab, "    mov dword [rcx + r12*4], 0\n");
-    ab_str(ab, "    jmp __mtm_df_load\n");
-    ab_str(ab, "__mtm_df_have:\n");
-    ab_str(ab, "    lea r15, [rel __mtm_dfind_buf]\n");
-    ab_str(ab, "    mov rdx, r12\n");
-    ab_str(ab, "    shl rdx, 12\n");
-    ab_str(ab, "    add r15, rdx\n");
-    ab_str(ab, "    lea rbx, [r15 + rax]\n");
-    ab_str(ab, "    movzx ecx, word [rbx + 16]\n");
-    ab_str(ab, "    add eax, ecx\n");
-    ab_str(ab, "    lea rdx, [rel __mtm_dfind_off]\n");
-    ab_str(ab, "    mov dword [rdx + r12*4], eax\n");
-    ab_str(ab, "    movzx ecx, word [rbx + 18]\n");
-    ab_str(ab, "    mov r15d, ecx\n");
-    ab_str(ab, "    movzx edx, byte [rbx + 20]\n");
-    ab_str(ab, "    mov r8d, 0x80\n");
-    ab_str(ab, "    cmp edx, 4\n");
-    ab_str(ab, "    jne __mtm_df_chk_lnk\n");
-    ab_str(ab, "    mov r8d, 0x10\n");
-    ab_str(ab, "    jmp __mtm_df_attr_done\n");
-    ab_str(ab, "__mtm_df_chk_lnk:\n");
-    ab_str(ab, "    cmp edx, 10\n");
-    ab_str(ab, "    jne __mtm_df_attr_done\n");
-    ab_str(ab, "    mov r8d, 0x400\n");
-    ab_str(ab, "__mtm_df_attr_done:\n");
-    ab_str(ab, "    mov rdi, r13\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    mov ecx, 320\n");
-    ab_str(ab, "    rep stosb\n");
-    ab_str(ab, "    mov dword [r13], r8d\n");
-    ab_str(ab, "    mov ecx, r15d\n");
-    ab_str(ab, "    cmp ecx, 259\n");
-    ab_str(ab, "    jbe __mtm_df_cp\n");
-    ab_str(ab, "    mov ecx, 259\n");
-    ab_str(ab, "__mtm_df_cp:\n");
-    ab_str(ab, "    lea rsi, [rbx + 21]\n");
-    ab_str(ab, "    lea rdi, [r13 + 44]\n");
-    ab_str(ab, "    rep movsb\n");
-    ab_str(ab, "    mov byte [rdi], 0\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    jmp __mtm_df_ret\n");
-    ab_str(ab, "__mtm_df_end:\n");
-    ab_str(ab, "    mov rdi, r13\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    mov ecx, 320\n");
-    ab_str(ab, "    rep stosb\n");
-    ab_str(ab, "    mov dword [r13], 0\n");
-    ab_str(ab, "    mov byte [r13 + 44], 46\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_df_ret:\n");
-    ab_str(ab, "    add rsp, 1200\n");
-    ab_str(ab, "    pop r15\n");
-    ab_str(ab, "    pop r14\n");
-    ab_str(ab, "    pop r13\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* FindFirstFileA(rcx=<dir>/*, rdx=&WIN32_FIND_DATAA) -> slot+1 / -1 */
-    ab_str(ab, "FindFirstFileA:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    push r13\n");
-    ab_str(ab, "    push r14\n");
-    ab_str(ab, "    push r15\n");
-    ab_str(ab, "    sub rsp, 1040\n");
-    ab_str(ab, "    mov r12, rcx\n");
-    ab_str(ab, "    mov r13, rdx\n");
-    ab_str(ab, "    xor r14d, r14d\n");
-    ab_str(ab, "__mtm_dff_len:\n");
-    ab_str(ab, "    mov al, byte [r12 + r14]\n");
-    ab_str(ab, "    test al, al\n");
-    ab_str(ab, "    jz __mtm_dff_copy\n");
-    ab_str(ab, "    inc r14d\n");
-    ab_str(ab, "    cmp r14d, 1019\n");
-    ab_str(ab, "    jb __mtm_dff_len\n");
-    ab_str(ab, "__mtm_dff_copy:\n");
-    ab_str(ab, "    mov rdi, rsp\n");
-    ab_str(ab, "    mov rsi, r12\n");
-    ab_str(ab, "    mov ecx, r14d\n");
-    ab_str(ab, "    rep movsb\n");
-    ab_str(ab, "    mov byte [rsp + r14], 0\n");
-    ab_str(ab, "__mtm_dff_strip_star:\n");
-    ab_str(ab, "    test r14d, r14d\n");
-    ab_str(ab, "    jz __mtm_dff_strip_sep\n");
-    ab_str(ab, "    cmp byte [rsp + r14 - 1], 42\n");
-    ab_str(ab, "    jne __mtm_dff_strip_sep\n");
-    ab_str(ab, "    dec r14d\n");
-    ab_str(ab, "    jmp __mtm_dff_strip_star\n");
-    ab_str(ab, "__mtm_dff_strip_sep:\n");
-    ab_str(ab, "    cmp r14d, 1\n");
-    ab_str(ab, "    jbe __mtm_dff_done_strip\n");
-    ab_str(ab, "    mov al, byte [rsp + r14 - 1]\n");
-    ab_str(ab, "    cmp al, 47\n");
-    ab_str(ab, "    je __mtm_dff_drop\n");
-    ab_str(ab, "    cmp al, 92\n");
-    ab_str(ab, "    jne __mtm_dff_done_strip\n");
-    ab_str(ab, "__mtm_dff_drop:\n");
-    ab_str(ab, "    dec r14d\n");
-    ab_str(ab, "    jmp __mtm_dff_strip_sep\n");
-    ab_str(ab, "__mtm_dff_done_strip:\n");
-    ab_str(ab, "    mov byte [rsp + r14], 0\n");
-    ab_str(ab, "    xor r15d, r15d\n");
-    ab_str(ab, "    lea rax, [rel __mtm_dfind_fd]\n");
-    ab_str(ab, "__mtm_dff_slot:\n");
-    ab_str(ab, "    cmp r15d, 16\n");
-    ab_str(ab, "    jae __mtm_dff_fail\n");
-    ab_str(ab, "    cmp qword [rax + r15*8], 0\n");
-    ab_str(ab, "    je __mtm_dff_got\n");
-    ab_str(ab, "    inc r15d\n");
-    ab_str(ab, "    jmp __mtm_dff_slot\n");
-    ab_str(ab, "__mtm_dff_got:\n");
-    ab_str(ab, "    mov rdi, rsp\n");
-    ab_str(ab, "    xor esi, esi\n");
-    ab_str(ab, "    xor edx, edx\n");
-    ab_str(ab, "    mov eax, 0x2000005\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_dff_fail\n");
-    ab_str(ab, "    inc eax\n");
-    ab_str(ab, "    lea rcx, [rel __mtm_dfind_fd]\n");
-    ab_str(ab, "    mov [rcx + r15*8], rax\n");
-    ab_str(ab, "    lea rcx, [rel __mtm_dfind_off]\n");
-    ab_str(ab, "    mov dword [rcx + r15*4], 0\n");
-    ab_str(ab, "    lea rcx, [rel __mtm_dfind_len]\n");
-    ab_str(ab, "    mov dword [rcx + r15*4], 0\n");
-    ab_str(ab, "    lea rcx, [rel __mtm_dfind_base]\n");
-    ab_str(ab, "    mov qword [rcx + r15*8], 0\n");
-    ab_str(ab, "    mov rdi, r15\n");
-    ab_str(ab, "    mov rsi, r13\n");
-    ab_str(ab, "    call __mtm_df_fill\n");
-    ab_str(ab, "    lea eax, [r15d + 1]\n");
-    ab_str(ab, "    jmp __mtm_dff_ret\n");
-    ab_str(ab, "__mtm_dff_fail:\n");
-    ab_str(ab, "    mov rax, -1\n");
-    ab_str(ab, "__mtm_dff_ret:\n");
-    ab_str(ab, "    add rsp, 1040\n");
-    ab_str(ab, "    pop r15\n");
-    ab_str(ab, "    pop r14\n");
-    ab_str(ab, "    pop r13\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n\n");
-    ab_str(ab, "FindNextFileA:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    mov r12, rdx\n");
-    ab_str(ab, "    mov eax, ecx\n");
-    ab_str(ab, "    dec eax\n");
-    ab_str(ab, "    cmp eax, 16\n");
-    ab_str(ab, "    jae __mtm_dfn_fail\n");
-    ab_str(ab, "    mov rdi, rax\n");
-    ab_str(ab, "    mov rsi, r12\n");
-    ab_str(ab, "    call __mtm_df_fill\n");
-    ab_str(ab, "    jmp __mtm_dfn_ret\n");
-    ab_str(ab, "__mtm_dfn_fail:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_dfn_ret:\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n\n");
-    ab_str(ab, "FindClose:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    mov eax, ecx\n");
-    ab_str(ab, "    dec eax\n");
-    ab_str(ab, "    cmp eax, 16\n");
-    ab_str(ab, "    jae __mtm_dfc_fail\n");
-    ab_str(ab, "    mov rbx, rax\n");
-    ab_str(ab, "    lea rcx, [rel __mtm_dfind_fd]\n");
-    ab_str(ab, "    mov rdx, [rcx + rbx*8]\n");
-    ab_str(ab, "    test rdx, rdx\n");
-    ab_str(ab, "    jz __mtm_dfc_fail\n");
-    ab_str(ab, "    mov rdi, rdx\n");
-    ab_str(ab, "    dec rdi\n");
-    ab_str(ab, "    mov eax, 0x2000006\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    lea rcx, [rel __mtm_dfind_fd]\n");
-    ab_str(ab, "    mov qword [rcx + rbx*8], 0\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    jmp __mtm_dfc_ret\n");
-    ab_str(ab, "__mtm_dfc_fail:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_dfc_ret:\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n\n");
-
-    /* CreatePipe(rcx=phRead, rdx=phWrite) -> Darwin pipe(42)：XNU 双返回值约定
-     * 两个 fd 分别经 rax / rdx 返回（不写用户缓冲区）。 */
-    ab_str(ab, "CreatePipe:\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    push r12\n");
-    ab_str(ab, "    push r13\n");
-    ab_str(ab, "    sub rsp, 16\n");
-    ab_str(ab, "    mov r12, rcx\n");
-    ab_str(ab, "    mov r13, rdx\n");
-    ab_str(ab, "    mov eax, 0x200002A\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_dcpipe_fail\n");
-    ab_str(ab, "    mov [r12], rax\n");
-    ab_str(ab, "    mov [r13], rdx\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    jmp __mtm_dcpipe_ret\n");
-    ab_str(ab, "__mtm_dcpipe_fail:\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_dcpipe_ret:\n");
-    ab_str(ab, "    add rsp, 16\n");
-    ab_str(ab, "    pop r13\n");
-    ab_str(ab, "    pop r12\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    ret\n\n");
-    /* TC-0208 / BUG-077：Darwin SetHandleInformation -> fcntl(92) 映射
-     * HANDLE_FLAG_INHERIT(1) <-> FD_CLOEXEC(1)（互逆）；失败记 __mtm_last_error。 */
-    ab_str(ab, "SetHandleInformation:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    push rbx\n");
-    ab_str(ab, "    test edx, 1\n");
-    ab_str(ab, "    jz __mtm_dshi_ok\n");
-    ab_str(ab, "    mov ebx, r8d\n");
-    ab_str(ab, "    mov edi, ecx\n");
-    ab_str(ab, "    mov esi, 1\n");
-    ab_str(ab, "    xor edx, edx\n");
-    ab_str(ab, "    mov eax, 0x200005C\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_dshi_err\n");
-    ab_str(ab, "    test ebx, 1\n");
-    ab_str(ab, "    jz __mtm_dshi_set\n");
-    ab_str(ab, "    and eax, 0xFFFFFFFE\n");
-    ab_str(ab, "    jmp __mtm_dshi_setfd\n");
-    ab_str(ab, "__mtm_dshi_set:\n");
-    ab_str(ab, "    or eax, 1\n");
-    ab_str(ab, "__mtm_dshi_setfd:\n");
-    ab_str(ab, "    mov edx, eax\n");
-    ab_str(ab, "    mov esi, 2\n");
-    ab_str(ab, "    mov eax, 0x200005C\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_dshi_err\n");
-    ab_str(ab, "__mtm_dshi_ok:\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    jmp __mtm_dshi_ret\n");
-    ab_str(ab, "__mtm_dshi_err:\n");
-    ab_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "__mtm_dshi_ret:\n");
-    ab_str(ab, "    pop rbx\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    ret\n\n");
-    /* TC-0208 / BUG-077：TerminateProcess -> kill(pid, SIGKILL=9)（Darwin kill=37） */
-    ab_str(ab, "TerminateProcess:\n");
-    ab_str(ab, "    push rdi\n");
-    ab_str(ab, "    push rsi\n");
-    ab_str(ab, "    mov edi, ecx\n");
-    ab_str(ab, "    mov esi, 9\n");
-    ab_str(ab, "    mov eax, 0x2000025\n");
-    ab_str(ab, "    syscall\n");
-    ab_str(ab, "    jc __mtm_dtp_err\n");
-    ab_str(ab, "    mov eax, 1\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    ret\n");
-    ab_str(ab, "__mtm_dtp_err:\n");
-    ab_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
-    ab_str(ab, "    xor eax, eax\n");
-    ab_str(ab, "    pop rsi\n");
-    ab_str(ab, "    pop rdi\n");
-    ab_str(ab, "    ret\n\n");
-
-    ab_str(ab, "section .data\n");
-    ab_str(ab, "__mtm_sh_path: db '/bin/sh', 0\n");
-    ab_str(ab, "__mtm_sh_flag: db '-c', 0\n");
-    ab_str(ab, "section .bss\n");
-    ab_str(ab, "__mtm_argc: resq 1\n");
-    ab_str(ab, "__mtm_argv: resq 1\n");
-    ab_str(ab, "__mtm_envp: resq 1\n");
-    ab_str(ab, "__mtm_denv_n: resq 1\n");
-    ab_str(ab, "__mtm_denv_names: resq 64\n");
-    ab_str(ab, "__mtm_denv_vals: resq 64\n");
-    ab_str(ab, "__mtm_last_exit: resd 1\n");
-    ab_str(ab, "__mtm_last_error: resd 1\n");
-    ab_str(ab, "__mtm_cmdline_init: resb 1\n");
-    ab_str(ab, "__mtm_cmdline: resb 8192\n");
-    ab_str(ab, "section .data\n");
-    ab_str(ab, "__mtm_dfind_fd: times 16 dq 0\n");
-    ab_str(ab, "__mtm_dfind_off: times 16 dd 0\n");
-    ab_str(ab, "__mtm_dfind_len: times 16 dd 0\n");
-    ab_str(ab, "__mtm_dfind_base: times 16 dq 0\n");
-    ab_str(ab, "__mtm_dfind_buf: times 65536 db 0\n");
-}
-
-unsafe function convert_masm_to_darwin(src_ab: pointer(AsmBuf), out_ab: pointer(AsmBuf), is_lib: i32): void {
-    if (is_lib == 0) {
-        /* TC-0200 / BUG-083：Darwin 垫片引用的 libSystem 符号（目录枚举走 syscall，
-         * 避免 Tatum 不接受 $INODE64 后缀；进程管道与 chdir 走 posix_spawn_file_actions）。 */
-        ab_str(out_ab, "extern _posix_spawn\n");
-        ab_str(out_ab, "extern _posix_spawn_file_actions_init\n");
-        ab_str(out_ab, "extern _posix_spawn_file_actions_destroy\n");
-        ab_str(out_ab, "extern _posix_spawn_file_actions_adddup2\n");
-        ab_str(out_ab, "extern _posix_spawn_file_actions_addchdir_np\n");
-    }
-    let buf: pointer(byte) = src_ab.data;
-    let total: i32 = src_ab.len;
-    let pos: i32 = 0;
-    let in_nobits: i32 = 0;
-    while (pos < total) {
-        let start: i32 = pos;
-        while (pos < total && cast(i32, dereference(buf + pos)) != 10) {
-            pos = pos + 1;
-        }
-        let llen: i32 = pos - start;
-        if (pos < total) { pos = pos + 1; }
-        if (llen > 0 && cast(i32, dereference(buf + (start + llen - 1))) == 13) {
-            llen = llen - 1;
-        }
-        if (llen == 0) {
-            ab_ch(out_ab, 10);
-            continue;
-        }
-        if (tokens::buf_eq_lit(buf, start, llen, "END") != 0) {
-            continue;
-        }
-        if (tokens::buf_eq_lit(buf, start, llen, "    .data") != 0) {
-            ab_str(out_ab, "section .data\n");
-            in_nobits = 0;
-            continue;
-        }
-        if (tokens::buf_eq_lit(buf, start, llen, "    .code") != 0) {
-            ab_str(out_ab, "section .text\n");
-            in_nobits = 0;
-            continue;
-        }
-        if (line_starts_with(buf, start, llen, "section ") != 0) {
-            in_nobits = 0;
-            if (find_sub_in_line(buf, start, llen, "nobits") > 0) { in_nobits = 1; }
-        }
-        if (line_starts_with(buf, start, llen, "EXTERN ") != 0) {
-            let colon: i32 = find_sub_in_line(buf, start, llen, ":");
-            let sym_len: i32 = llen - 7;
-            if (colon > 7) { sym_len = colon - 7; }
-            if (is_lib == 0 && is_darwin_shim_sym(buf, start + 7, sym_len) != 0) {
-                continue;
-            }
-            ab_str(out_ab, "extern ");
-            ab_span(out_ab, buf, start + 7, sym_len);
-            ab_ch(out_ab, 10);
-            continue;
-        }
-        if (line_starts_with(buf, start, llen, "PUBLIC ") != 0) {
-            ab_str(out_ab, "global ");
-            ab_span(out_ab, buf, start + 7, llen - 7);
-            ab_ch(out_ab, 10);
-            continue;
-        }
-        if (line_ends_with(buf, start, llen, " PROC") != 0) {
-            ab_span(out_ab, buf, start, llen - 5);
-            ab_str(out_ab, ":\n");
-            continue;
-        }
-        if (line_ends_with(buf, start, llen, " ENDP") != 0) {
-            ab_ch(out_ab, 10);
-            continue;
-        }
-        if (line_starts_with(buf, start, llen, "    lea ") != 0) {
-            let comma: i32 = find_sub_in_line(buf, start, llen, ", ");
-            if (comma > 0 && comma + 2 < llen && cast(i32, dereference(buf + (start + comma + 2))) != 91) {
-                ab_span(out_ab, buf, start, comma + 2);
-                ab_str(out_ab, "[rel ");
-                ab_span(out_ab, buf, start + comma + 2, llen - (comma + 2));
-                ab_str(out_ab, "]\n");
-                continue;
-            }
-        }
-        let db_pos: i32 = find_sub_in_line(buf, start, llen, " DB ");
-        if (db_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
-            let dup_pos: i32 = find_sub_in_line(buf, start, llen, " DUP(0)");
-            if (dup_pos < 0) {
-                dup_pos = find_sub_in_line(buf, start, llen, " DUP(?)");
-            }
-            ab_span(out_ab, buf, start, db_pos);
-            ab_ch(out_ab, 58);
-            ab_ch(out_ab, 10);
-            if (dup_pos > db_pos) {
-                if (in_nobits != 0) {
-                    ab_str(out_ab, "    resb ");
-                } else {
-                    ab_str(out_ab, "    times ");
-                }
-                ab_span(out_ab, buf, start + db_pos + 4, dup_pos - (db_pos + 4));
-                if (in_nobits != 0) {
-                    ab_ch(out_ab, 10);
-                } else {
-                    ab_str(out_ab, " db 0\n");
-                }
-            } else {
-                ab_str(out_ab, "    db ");
-                ab_span(out_ab, buf, start + db_pos + 4, llen - (db_pos + 4));
-                ab_ch(out_ab, 10);
-            }
-            continue;
-        }
-        let dq_pos: i32 = find_sub_in_line(buf, start, llen, " DQ ");
-        if (dq_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
-            ab_span(out_ab, buf, start, dq_pos);
-            ab_str(out_ab, ":\n    dq ");
-            ab_span(out_ab, buf, start + dq_pos + 4, llen - (dq_pos + 4));
-            ab_ch(out_ab, 10);
-            continue;
-        }
-        if (dq_pos == 0) {
-            ab_str(out_ab, "    dq ");
-            ab_span(out_ab, buf, start + 4, llen - 4);
-            ab_ch(out_ab, 10);
-            continue;
-        }
-        emit_line_strip_ptr(out_ab, buf, start, llen);
-    }
-    if (is_lib == 0) {
-        emit_darwin_win64_shims(out_ab);
-    }
-}
-
-/* ADR-0053 决策 5 / TC-0179：同名同签名的顶层函数声明/定义有效 ABI 冲突检查。 */
 unsafe function check_unit_abi_conflicts(cg: pointer(CodegenCtx), prog_node: pointer(ast::AstNode)): void {
     let a_cur: i32 = prog_node.child_head;
     while (a_cur >= 0) {
@@ -17238,13 +14854,13 @@ unsafe function check_unit_abi_conflicts(cg: pointer(CodegenCtx), prog_node: poi
                             tok_off(cg, bp.tok_idx), tok_len(cg, bp.tok_idx)) != 0) {
                     if (fn_decl_sig_equal(cg, a_cur, b_cur) != 0 &&
                         abi_effective(ap.call_abi) != abi_effective(bp.call_abi)) {
-                        let mb: AsmBuf;
-                        asm_buf_init(address(mb));
+                        let mb: asm_buf::AsmBuf;
+                        asm_buf::asm_buf_init(address(mb));
                         ab_str(address(mb), "conflicting ABI for function '");
                         ab_span(address(mb), cg.src, tok_off(cg, ap.tok_idx), tok_len(cg, ap.tok_idx));
                         ab_ch(address(mb), 39);
                         diag::diag_error_raw(bp.line, 0, mb.data, mb.len);
-                        asm_buf_free(address(mb));
+                        asm_buf::asm_buf_free(address(mb));
                     }
                 }
                 b_cur = bp.next;
@@ -17257,10 +14873,10 @@ unsafe function check_unit_abi_conflicts(cg: pointer(CodegenCtx), prog_node: poi
 public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
                                 tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool),
                                 prog: i32, is_lib: i32, mod_idx: i32, unit_idx: i32,
-                                out_ab: pointer(AsmBuf)): void {
-    let body_ab: AsmBuf;
-    asm_buf_init(address(body_ab));
-    defer asm_buf_free(address(body_ab));
+                                out_ab: pointer(asm_buf::AsmBuf)): void {
+    let body_ab: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(body_ab));
+    defer asm_buf::asm_buf_free(address(body_ab));
 
     let local_sr: StructReg;
     let use_sr: pointer(StructReg) = sr;
@@ -18110,17 +15726,17 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     ab_span(out_ab, body_ab.data, 0, body_ab.len);
     ab_str(out_ab, "END\n");
     if (g_darwin_x64 != 0) {
-        let darwin_ab: AsmBuf;
-        asm_buf_init(address(darwin_ab));
-        convert_masm_to_darwin(out_ab, address(darwin_ab), is_lib);
+        let darwin_ab: asm_buf::AsmBuf;
+        asm_buf::asm_buf_init(address(darwin_ab));
+        codegen_target::convert_masm_to_darwin(out_ab, address(darwin_ab), is_lib);
         free(out_ab.data);
         out_ab.data = darwin_ab.data;
         out_ab.len = darwin_ab.len;
         out_ab.cap = darwin_ab.cap;
     } elseif (g_linux_x64 != 0) {
-        let nasm_ab: AsmBuf;
-        asm_buf_init(address(nasm_ab));
-        convert_masm_to_linux(out_ab, address(nasm_ab), is_lib, g_linux_nasm_compat);
+        let nasm_ab: asm_buf::AsmBuf;
+        asm_buf::asm_buf_init(address(nasm_ab));
+        codegen_target::convert_masm_to_linux(out_ab, address(nasm_ab), is_lib, g_linux_nasm_compat);
         free(out_ab.data);
         out_ab.data = nasm_ab.data;
         out_ab.len = nasm_ab.len;
@@ -18230,13 +15846,13 @@ unsafe function check_unit_exports_and_sections(cg: pointer(CodegenCtx), is_loca
                 if (span_eq(cg.src, dereference(sec_offs + k), dereference(sec_lens + k), so, sl) != 0) {
                     found = 1;
                     if (dereference(sec_kinds + k) != kind) {
-                        let eb: AsmBuf;
-                        asm_buf_init(address(eb));
+                        let eb: asm_buf::AsmBuf;
+                        asm_buf::asm_buf_init(address(eb));
                         ab_str(address(eb), "section '");
                         ab_span(address(eb), cg.src, so, sl);
                         ab_str(address(eb), "' cannot mix code, initialized data, and uninitialized data");
                         diag::diag_error_raw(0, 0, eb.data, eb.len);
-                        asm_buf_free(address(eb));
+                        asm_buf::asm_buf_free(address(eb));
                     }
                     break;
                 }
@@ -18307,12 +15923,12 @@ public unsafe function target8086_check_panic(src: pointer(byte), tl: pointer(le
 
 public unsafe function emit_unit_with_structs(sr: pointer(StructReg), src: pointer(byte),
                                        tl: pointer(lexer::TokenList), pool: pointer(ast::AstPool),
-                                       prog: i32, is_lib: i32, out_ab: pointer(AsmBuf)): void {
+                                       prog: i32, is_lib: i32, out_ab: pointer(asm_buf::AsmBuf)): void {
     emit_unit_mod(sr, src, tl, pool, prog, is_lib, -1, out_ab);
 }
 
 public unsafe function emit_mtmi_unit(src: pointer(byte), tl: pointer(lexer::TokenList),
-                               pool: pointer(ast::AstPool), prog: i32, out_ab: pointer(AsmBuf)): void {
+                               pool: pointer(ast::AstPool), prog: i32, out_ab: pointer(asm_buf::AsmBuf)): void {
     let cg: CodegenCtx;
     cg.src = src;
     cg.tl = tl;
@@ -18345,12 +15961,12 @@ public unsafe function emit_mtmi_unit(src: pointer(byte), tl: pointer(lexer::Tok
 
 public unsafe function emit_unit(src: pointer(byte), tl: pointer(lexer::TokenList),
                           pool: pointer(ast::AstPool), prog: i32,
-                          is_lib: i32, out_ab: pointer(AsmBuf)): void {
+                          is_lib: i32, out_ab: pointer(asm_buf::AsmBuf)): void {
     emit_unit_with_structs(null, src, tl, pool, prog, is_lib, out_ab);
 }
 
 public unsafe function emit_program(src: pointer(byte), tl: pointer(lexer::TokenList),
                              pool: pointer(ast::AstPool), prog: i32,
-                             out_ab: pointer(AsmBuf)): void {
+                             out_ab: pointer(asm_buf::AsmBuf)): void {
     emit_unit(src, tl, pool, prog, 0, out_ab);
 }
