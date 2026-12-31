@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.82
+version: 0.83
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -127,6 +127,7 @@ source_of_truth: true
 | --- | --- |
 | [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M7、任务组 T-01～T-25（T-09 废弃、T-16 四层模型已闭环、T-17 完整自举、T-18～T-22 裸机与 OS、T-23/T-24 已完成、T-25 内存模型演进），执行顺序、门禁 G1/G2 |
 | [plan/next-phase-plan.md](./plan/next-phase-plan.md) | 下一阶段开发计划（AI 接手执行手册：Wave 1～4、15 个可执行切片 `NP-01`～`NP-15`、前置 ADR、可判定验收与 SOP） |
+| [plan/compiler-maturity-plan.md](./plan/compiler-maturity-plan.md) | 编译器成熟度补强开发计划（P0～P3、`CM-01`～`CM-15` 跨会话续接看板、`irgen.c` 39 处 SSA 回退分类与验收标准） |
 | [plan/tri-repo-governance-baseline.md](./plan/tri-repo-governance-baseline.md) | 三仓统一架构、开发模式与工程治理基线（`tatum` / `matum` / `atalanta` 八项拍板策略、Wave A～D 路线图与跨仓 inbox 交接单草稿） |
 | [plan/os-kernel-plan.md](./plan/os-kernel-plan.md) | M6（`T-18`～`T-22`）x64 OS 内核与 Shell 完整开发计划（AI 接手指南：基线资产、切片拆解、验收标准、跨仓协同与执行 SOP） |
 | [plan/os-language-plan.md](./plan/os-language-plan.md) | M6 语言/编译器层 OS/Shell 支撑能力开发计划（缺口分层 A/B/C、分阶段推进、依赖与验收；os-kernel-plan.md 的姊妹篇） |
