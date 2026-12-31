@@ -128,6 +128,20 @@ def _build_c(cc: str, out_exe: Path) -> str:
     return f"C ({cc} -O2) [{first}]"
 
 
+def _build_rust(out_exe: Path, opt_flag: str, label: str) -> str:
+    rustc = shutil.which("rustc")
+    if not rustc:
+        raise RuntimeError("rustc not found on PATH")
+    src = HERE / "pi.rs"
+    cmd = [rustc, "-C", f"opt-level={opt_flag}", str(src), "-o", str(out_exe)]
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        raise RuntimeError(f"{label} build failed:\n{res.stdout}\n{res.stderr}")
+    ver = subprocess.run([rustc, "--version"], capture_output=True, text=True, check=False)
+    first = (ver.stdout or ver.stderr).splitlines()[0].strip()
+    return f"{label} [{first}]"
+
+
 def _build_matum(matumc: Path, out_exe: Path, extra_args: list[str], label: str) -> str:
     src = HERE / "pi.mtm"
     cmd = [str(matumc), *extra_args, "-o", str(out_exe), str(src)]
@@ -146,24 +160,28 @@ def _normalize_pi(stdout: str) -> str:
     return " | ".join(lines)
 
 
-def _measure(exe: Path, warmup: int, runs: int) -> tuple[list[float], str]:
+def _measure_cmd(cmd: list[str], label: str, warmup: int, runs: int) -> tuple[list[float], str]:
     output = ""
     for _ in range(warmup):
-        res = subprocess.run([str(exe)], capture_output=True, text=True, check=False)
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if res.returncode != 0:
-            raise RuntimeError(f"{exe.name} failed during warmup: rc={res.returncode}\n{res.stderr}")
+            raise RuntimeError(f"{label} failed during warmup: rc={res.returncode}\n{res.stderr}")
         output = _normalize_pi(res.stdout)
 
     times: list[float] = []
     for _ in range(runs):
         t0 = time.perf_counter()
-        res = subprocess.run([str(exe)], capture_output=True, text=True, check=False)
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
         t1 = time.perf_counter()
         if res.returncode != 0:
-            raise RuntimeError(f"{exe.name} failed: rc={res.returncode}\n{res.stderr}")
+            raise RuntimeError(f"{label} failed: rc={res.returncode}\n{res.stderr}")
         output = _normalize_pi(res.stdout)
         times.append(t1 - t0)
     return times, output
+
+
+def _measure(exe: Path, warmup: int, runs: int) -> tuple[list[float], str]:
+    return _measure_cmd([str(exe)], exe.name, warmup, runs)
 
 
 def main() -> int:
@@ -185,16 +203,29 @@ def main() -> int:
         return 1
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    targets: list[tuple[str, Path]] = []
+    targets: list[tuple[str, list[str]]] = []
 
     try:
         c_exe = OUT_DIR / f"pi_c{ext}"
         c_label = _build_c(args.cc, c_exe)
-        targets.append((c_label, c_exe))
+        targets.append((c_label, [str(c_exe)]))
+
+        if shutil.which("rustc"):
+            for opt_flag, suffix, label in (
+                ("3", "_o3", "Rust (rustc -C opt-level=3)"),
+                ("1", "_o1", "Rust (rustc -C opt-level=1)"),
+                ("0", "_o0", "Rust (rustc -C opt-level=0)"),
+            ):
+                rs_exe = OUT_DIR / f"pi_rs{suffix}{ext}"
+                try:
+                    rs_label = _build_rust(rs_exe, opt_flag, label)
+                    targets.append((rs_label, [str(rs_exe)]))
+                except RuntimeError as exc:
+                    print(f"[SKIP] {label}: {exc}", file=sys.stderr)
 
         mtm_exe = OUT_DIR / f"pi_matum{ext}"
         mtm_label = _build_matum(matumc, mtm_exe, [], "Matum (release matumc, default)")
-        targets.append((mtm_label, mtm_exe))
+        targets.append((mtm_label, [str(mtm_exe)]))
 
         for flag, label in (
             (["-O0"], "Matum (release matumc, -O0)"),
@@ -204,7 +235,7 @@ def main() -> int:
             opt_exe = OUT_DIR / f"pi_matum_{flag[0].lstrip('-').replace('-', '_')}{ext}"
             try:
                 opt_label = _build_matum(matumc, opt_exe, flag, label)
-                targets.append((opt_label, opt_exe))
+                targets.append((opt_label, [str(opt_exe)]))
             except RuntimeError as exc:
                 print(f"[SKIP] {flag[0]}: {exc}", file=sys.stderr)
 
@@ -218,9 +249,14 @@ def main() -> int:
                 s3_exe = OUT_DIR / f"pi_matum_stage3{suffix}{ext}"
                 try:
                     s3_label = _build_matum(stage3, s3_exe, flag, label)
-                    targets.append((s3_label, s3_exe))
+                    targets.append((s3_label, [str(s3_exe)]))
                 except RuntimeError as exc:
                     print(f"[SKIP] {label}: {exc}", file=sys.stderr)
+
+        py_script = HERE / "pi.py"
+        if py_script.is_file():
+            py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+            targets.append((f"Python ({py_ver}) [CPython {py_ver}: {sys.executable}]", [sys.executable, str(py_script)]))
 
         print(f"Algorithm : Midpoint Riemann sum, N = 100,000,000 (FP64)")
         print(f"Runs      : {args.runs} measured (warmup {args.warmup})")
@@ -228,8 +264,8 @@ def main() -> int:
         print()
 
         results: list[tuple[str, float, float, float, float, str]] = []
-        for label, exe in targets:
-            times, out = _measure(exe, args.warmup, args.runs)
+        for label, cmd in targets:
+            times, out = _measure_cmd(cmd, label, args.warmup, args.runs)
             med = statistics.median(times)
             mean = statistics.mean(times)
             mn = min(times)

@@ -9,6 +9,7 @@ use compiler::ast;
 use compiler::parser;
 use compiler::sema_mem;
 use compiler::asm_buf;
+use compiler::asm_peephole;
 use compiler::codegen_target;
 
 extern function malloc(size: usize): pointer(byte);
@@ -15746,7 +15747,15 @@ public unsafe function emit_unit_mod(sr: pointer(StructReg), src: pointer(byte),
     cg.ab = out_ab;
     emit_data_section(address(cg));
     ab_str(out_ab, "    .code\n\n");
-    ab_span(out_ab, body_ab.data, 0, body_ab.len);
+    if (g_opt_level >= 1) {
+        let opt_ab: asm_buf::AsmBuf;
+        asm_buf::asm_buf_init(address(opt_ab));
+        asm_peephole::optimize_masm(address(body_ab), address(opt_ab));
+        ab_span(out_ab, opt_ab.data, 0, opt_ab.len);
+        asm_buf::asm_buf_free(address(opt_ab));
+    } else {
+        ab_span(out_ab, body_ab.data, 0, body_ab.len);
+    }
     ab_str(out_ab, "END\n");
     if (g_darwin_x64 != 0) {
         let darwin_ab: asm_buf::AsmBuf;

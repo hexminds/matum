@@ -930,6 +930,7 @@ def main() -> int:
             str(root / "compiler" / "src" / "parser.mtm"),
             str(root / "compiler" / "src" / "sema_mem.mtm"),
             str(root / "compiler" / "src" / "asm_buf.mtm"),
+            str(root / "compiler" / "src" / "asm_peephole.mtm"),
             str(root / "compiler" / "src" / "codegen_target.mtm"),
             str(root / "compiler" / "src" / "codegen_x64.mtm"),
             str(root / "compiler" / "src" / "pkg_meta.mtm"),
@@ -1222,6 +1223,64 @@ def main() -> int:
                 add_check("compiler_pkg/bug152_use_as_same_name", "run", "exit=42", f"exit={rc_r}", rc_r == 42, str(b152_dir))
         finally:
             tr.remove_path_safe(b152_dir)
+
+        # Regression test for CM-18 / TC-0314: L2 -O1 asm_peephole eliminates redundant
+        # setcc/movzx/test/jz, push/pop roundtrips, movsd serial copies, and store-reloads,
+        # while staying deterministic and semantically identical to -O0.
+        cm18_dir = root / "build" / "_cp_cm18_peephole"
+        cm18_src = cm18_dir / "peep.mtm"
+        cm18_asm0 = cm18_dir / "peep_o0.asm"
+        cm18_asm1a = cm18_dir / "peep_o1a.asm"
+        cm18_asm1b = cm18_dir / "peep_o1b.asm"
+        cm18_exe0 = cm18_dir / f"peep_o0{exe_ext}"
+        cm18_exe1 = cm18_dir / f"peep_o1{exe_ext}"
+        try:
+            tr.remove_path_safe(cm18_dir)
+            cm18_dir.mkdir(parents=True, exist_ok=True)
+            cm18_src.write_text(
+                'function main(): i32 {\n'
+                '    let i: i32 = 0;\n'
+                '    let s: i32 = 0;\n'
+                '    let acc: f64 = 0.0;\n'
+                '    let step: f64 = 0.5;\n'
+                '    while (i < 10) {\n'
+                '        s = s + i;\n'
+                '        acc = acc + step;\n'
+                '        i = i + 1;\n'
+                '    }\n'
+                '    if (s == 45 && cast(i32, acc) == 5) { return 42; }\n'
+                '    return 1;\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            rc_s0, out_s0 = run_s([str(out_exe), "-O0", "-S", str(cm18_asm0), str(cm18_src)])
+            rc_s1a, out_s1a = run_s([str(out_exe), "-O1", "-S", str(cm18_asm1a), str(cm18_src)])
+            rc_s1b, out_s1b = run_s([str(out_exe), "-O1", "-S", str(cm18_asm1b), str(cm18_src)])
+            rc_b0, out_b0 = run_s([str(out_exe), "-O0", "-o", str(cm18_exe0), str(cm18_src)])
+            rc_b1, out_b1 = run_s([str(out_exe), "-O1", "-o", str(cm18_exe1), str(cm18_src)])
+            ok_cm18 = (rc_s0 == 0 and rc_s1a == 0 and rc_s1b == 0 and rc_b0 == 0 and rc_b1 == 0)
+            detail_cm18 = ""
+            if not ok_cm18:
+                detail_cm18 = f"rc=({rc_s0},{rc_s1a},{rc_s1b},{rc_b0},{rc_b1}) {out_s1a.strip()} {out_b1.strip()}"
+            else:
+                a0 = cm18_asm0.read_text(encoding="utf-8", errors="replace")
+                a1a = cm18_asm1a.read_text(encoding="utf-8", errors="replace")
+                a1b = cm18_asm1b.read_text(encoding="utf-8", errors="replace")
+                rc_r0, _ = run_s([str(cm18_exe0)])
+                rc_r1, _ = run_s([str(cm18_exe1)])
+                det_ok = (a1a == a1b)
+                smaller_ok = len(a1a.splitlines()) < len(a0.splitlines())
+                no_setcc_chain = ("movzx rax, al\n    test rax, rax\n    jz " not in a1a)
+                no_xmm_rsp = ("movsd qword ptr [rsp], xmm0\n    movsd xmm1," not in a1a)
+                no_int_push = ("sub rsp, 8\n    push rax\n    mov rax," not in a1a)
+                ok_cm18 = (rc_r0 == 42 and rc_r1 == 42 and det_ok and smaller_ok and no_setcc_chain and no_xmm_rsp and no_int_push)
+                detail_cm18 = (
+                    f"exit=({rc_r0},{rc_r1}) lines=({len(a0.splitlines())}->{len(a1a.splitlines())}) "
+                    f"det={det_ok} setcc={no_setcc_chain} xmm_rsp={no_xmm_rsp} int_push={no_int_push}"
+                )
+            add_check("compiler_pkg/cm18_o1_peephole", "run", "exit=42,smaller,deterministic", detail_cm18, ok_cm18, str(cm18_src))
+        finally:
+            tr.remove_path_safe(cm18_dir)
     else:
         for skipped_name, skipped_type, skipped_exp in [
             ("compiler_pkg/parse_hello", "run", "ok"),
@@ -1251,6 +1310,7 @@ def main() -> int:
             ("compiler_pkg/self_syscall6_reject_8086", "compile_error", "intrinsic '__syscall6'"),
             ("compiler_pkg/bug151_qualified_same_name", "run", "exit=42"),
             ("compiler_pkg/bug152_use_as_same_name", "run", "exit=42"),
+            ("compiler_pkg/cm18_o1_peephole", "run", "exit=42,smaller,deterministic"),
         ]:
             add_check(skipped_name, skipped_type, skipped_exp, "skipped", False, "")
 
