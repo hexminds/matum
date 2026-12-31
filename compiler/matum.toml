@@ -60,8 +60,13 @@ deps = ["diag", "lexer", "ast", "asm_buf"]
 sources = ["src/codegen_ctx.mtm"]
 
 [[module]]
+name = "codegen_mono"
+deps = ["diag", "tokens", "lexer", "ast", "asm_buf", "codegen_ctx"]
+sources = ["src/codegen_mono.mtm"]
+
+[[module]]
 name = "codegen_x64"
-deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "asm_buf", "codegen_abi", "codegen_types", "asm_peephole", "codegen_target", "codegen_ctx"]
+deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "asm_buf", "codegen_abi", "codegen_types", "asm_peephole", "codegen_target", "codegen_ctx", "codegen_mono"]
 sources = ["src/codegen_x64.mtm"]
 
 [[module]]
