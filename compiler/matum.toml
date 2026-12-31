@@ -75,8 +75,13 @@ deps = ["diag", "tokens", "asm_buf"]
 sources = ["src/codegen_inline_asm.mtm"]
 
 [[module]]
+name = "codegen_i128"
+deps = ["diag", "asm_buf", "codegen_abi"]
+sources = ["src/codegen_i128.mtm"]
+
+[[module]]
 name = "codegen_x64"
-deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "asm_buf", "codegen_abi", "codegen_types", "asm_peephole", "codegen_target", "codegen_ctx", "codegen_mono", "codegen_runtime", "codegen_inline_asm"]
+deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "asm_buf", "codegen_abi", "codegen_types", "asm_peephole", "codegen_target", "codegen_ctx", "codegen_mono", "codegen_runtime", "codegen_inline_asm", "codegen_i128"]
 sources = ["src/codegen_x64.mtm"]
 
 [[module]]

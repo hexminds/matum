@@ -17,6 +17,7 @@ use compiler::codegen_ctx;
 use compiler::codegen_mono;
 use compiler::codegen_runtime;
 use compiler::codegen_inline_asm;
+use compiler::codegen_i128;
 
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
@@ -1562,73 +1563,14 @@ unsafe function parse_int_span(buf: pointer(byte), off: i32, len: i32): i64 {
     return v;
 }
 
-/* TC-0164 S2：128 位整数字面量的双 64 位解析（L2 编译器自身无 128 位整数，
- * 以 low/high 两个 u64 表达；支持 i128/u128 后缀与范围检查）。 */
+/* TC-0164 S2 / CM-11 TC-0323: thin forwards to compiler::codegen_i128. */
 unsafe function i128_suffix_uns(buf: pointer(byte), off: i32, len: i32, out_uns: pointer(i32)): i32 {
-    if (len < 4) { return 0; }
-    let c0: i32 = cast(i32, dereference(buf + (off + len - 4)));
-    let c1: i32 = cast(i32, dereference(buf + (off + len - 3)));
-    let c2: i32 = cast(i32, dereference(buf + (off + len - 2)));
-    let c3: i32 = cast(i32, dereference(buf + (off + len - 1)));
-    if (c1 != 49 || c2 != 50 || c3 != 56) { return 0; }
-    if (c0 == 117) { dereference(out_uns) = 1; return 1; }
-    if (c0 == 105) { dereference(out_uns) = 0; return 1; }
-    return 0;
-}
-
-unsafe function mul_hi_u64(a: u64, b: u64): u64 {
-    let m: u64 = cast(u64, 4294967295);
-    let a0: u64 = a & m;
-    let a1: u64 = a >> 32;
-    let b0: u64 = b & m;
-    let b1: u64 = b >> 32;
-    let p00: u64 = a0 * b0;
-    let p01: u64 = a0 * b1;
-    let p10: u64 = a1 * b0;
-    let p11: u64 = a1 * b1;
-    let mid: u64 = (p00 >> 32) + (p01 & m) + (p10 & m);
-    return p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+    return codegen_i128::i128_check_suffix_uns(buf, off, len, out_uns);
 }
 
 unsafe function parse_u128_span(buf: pointer(byte), off: i32, body_len: i32,
                                 out_hi: pointer(u64), out_ok: pointer(i32)): u64 {
-    let base: u64 = cast(u64, 10);
-    let i: i32 = 0;
-    if (body_len >= 2 && cast(i32, dereference(buf + off)) == 48) {
-        let p: i32 = cast(i32, dereference(buf + (off + 1)));
-        if (p == 120 || p == 88) { base = cast(u64, 16); i = 2; }
-        elseif (p == 98 || p == 66) { base = cast(u64, 2); i = 2; }
-        elseif (p == 111 || p == 79) { base = cast(u64, 8); i = 2; }
-    }
-    let hi: u64 = cast(u64, 0);
-    let lo: u64 = cast(u64, 0);
-    dereference(out_ok) = 1;
-    while (i < body_len) {
-        let c: i32 = cast(i32, dereference(buf + (off + i)));
-        if (c == 95) { i = i + 1; continue; }
-        let d: u64 = cast(u64, 0);
-        if (c >= 48 && c <= 57) { d = cast(u64, c - 48); }
-        elseif (c >= 97 && c <= 102) { d = cast(u64, 10 + (c - 97)); }
-        elseif (c >= 65 && c <= 70) { d = cast(u64, 10 + (c - 65)); }
-        else { dereference(out_ok) = 0; return lo; }
-        if (d >= base) { dereference(out_ok) = 0; return lo; }
-        let lo_hi: u64 = mul_hi_u64(lo, base);
-        let hi_part: u64 = hi * base;
-        if (hi != cast(u64, 0) && hi_part / base != hi) { dereference(out_ok) = 0; return lo; }
-        let next_hi: u64 = lo_hi + hi_part;
-        if (next_hi < lo_hi) { dereference(out_ok) = 0; return lo; }
-        let lo_prod: u64 = lo * base;
-        let next_lo: u64 = lo_prod + d;
-        if (next_lo < lo_prod) {
-            next_hi = next_hi + cast(u64, 1);
-            if (next_hi == cast(u64, 0)) { dereference(out_ok) = 0; return lo; }
-        }
-        hi = next_hi;
-        lo = next_lo;
-        i = i + 1;
-    }
-    dereference(out_hi) = hi;
-    return lo;
+    return codegen_i128::i128_parse_u128_span(buf, off, body_len, out_hi, out_ok);
 }
 
 unsafe function find_enum_idx(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: i32): i32 {
@@ -7111,117 +7053,29 @@ unsafe function emit_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void
 }
 
 unsafe function emit_i128_mul_code(ab: pointer(asm_buf::AsmBuf)): void {
-    ab_str(ab, "    mov r9, rdx\n    mov r10, rax\n    mul rcx\n    mov r11, rax\n    imul r9, rcx\n    imul r10, r8\n    add rdx, r9\n    add rdx, r10\n    mov rax, r11\n");
+    codegen_i128::i128_emit_mul(ab);
 }
 
 unsafe function emit_i128_shl_code(cg: pointer(codegen_ctx::CodegenCtx), ab: pointer(asm_buf::AsmBuf)): void {
-    let l_ge: i32 = new_label(cg);
-    let l_done: i32 = new_label(cg);
-    ab_str(ab, "    and ecx, 127\n    cmp ecx, 64\n    jae ");
-    emit_lbl(ab, l_ge);
-    ab_ch(ab, 10);
-    ab_str(ab, "    shld rdx, rax, cl\n    shl rax, cl\n    jmp ");
-    emit_lbl(ab, l_done);
-    ab_ch(ab, 10);
-    emit_lbl(ab, l_ge);
-    ab_str(ab, ":\n    sub ecx, 64\n    mov rdx, rax\n    xor eax, eax\n    shl rdx, cl\n");
-    emit_lbl(ab, l_done);
-    ab_str(ab, ":\n");
+    let lseq: i32 = cg.label_seq;
+    codegen_i128::i128_emit_shl(address(lseq), ab);
+    cg.label_seq = lseq;
 }
 
 unsafe function emit_i128_shr_code(cg: pointer(codegen_ctx::CodegenCtx), ab: pointer(asm_buf::AsmBuf), uns: i32): void {
-    let l_ge: i32 = new_label(cg);
-    let l_done: i32 = new_label(cg);
-    ab_str(ab, "    and ecx, 127\n    cmp ecx, 64\n    jae ");
-    emit_lbl(ab, l_ge);
-    ab_ch(ab, 10);
-    ab_str(ab, "    shrd rax, rdx, cl\n");
-    if (uns != 0) { ab_str(ab, "    shr rdx, cl\n"); }
-    else { ab_str(ab, "    sar rdx, cl\n"); }
-    ab_str(ab, "    jmp ");
-    emit_lbl(ab, l_done);
-    ab_ch(ab, 10);
-    emit_lbl(ab, l_ge);
-    ab_str(ab, ":\n    sub ecx, 64\n    mov rax, rdx\n");
-    if (uns != 0) { ab_str(ab, "    xor edx, edx\n    shr rax, cl\n"); }
-    else { ab_str(ab, "    sar rdx, 63\n    sar rax, cl\n"); }
-    emit_lbl(ab, l_done);
-    ab_str(ab, ":\n");
+    let lseq: i32 = cg.label_seq;
+    codegen_i128::i128_emit_shr(address(lseq), ab, uns);
+    cg.label_seq = lseq;
 }
 
 unsafe function emit_i128_divmod_code(cg: pointer(codegen_ctx::CodegenCtx), ab: pointer(asm_buf::AsmBuf), is_rem: i32, uns: i32): void {
-    let l_loop: i32 = new_label(cg);
-    let l_do: i32 = new_label(cg);
-    let l_skip: i32 = new_label(cg);
-    let l_a: i32 = new_label(cg);
-    let l_b: i32 = new_label(cg);
-    let l_done: i32 = new_label(cg);
-    if (uns == 0) {
-        ab_str(ab, "    xor esi, esi\n    xor edi, edi\n    test rdx, rdx\n    jns ");
-        emit_lbl(ab, l_a);
-        ab_ch(ab, 10);
-        ab_str(ab, "    mov esi, 1\n    not rax\n    not rdx\n    add rax, 1\n    adc rdx, 0\n");
-        emit_lbl(ab, l_a);
-        ab_str(ab, ":\n    test r8, r8\n    jns ");
-        emit_lbl(ab, l_b);
-        ab_ch(ab, 10);
-        ab_str(ab, "    mov edi, 1\n    not rcx\n    not r8\n    add rcx, 1\n    adc r8, 0\n");
-        emit_lbl(ab, l_b);
-        ab_str(ab, ":\n");
-    }
-    ab_str(ab, "    xor r9d, r9d\n    xor r10d, r10d\n    mov r11d, 128\n");
-    emit_lbl(ab, l_loop);
-    ab_str(ab, ":\n    shld rdx, rax, 1\n    rcl r9, 1\n    rcl r10, 1\n    shl rax, 1\n    cmp r10, r8\n    ja ");
-    emit_lbl(ab, l_do);
-    ab_ch(ab, 10);
-    ab_str(ab, "    jb ");
-    emit_lbl(ab, l_skip);
-    ab_ch(ab, 10);
-    ab_str(ab, "    cmp r9, rcx\n    jb ");
-    emit_lbl(ab, l_skip);
-    ab_ch(ab, 10);
-    emit_lbl(ab, l_do);
-    ab_str(ab, ":\n    sub r9, rcx\n    sbb r10, r8\n    or rax, 1\n");
-    emit_lbl(ab, l_skip);
-    ab_str(ab, ":\n    dec r11d\n    jnz ");
-    emit_lbl(ab, l_loop);
-    ab_ch(ab, 10);
-    if (is_rem != 0) {
-        ab_str(ab, "    mov rax, r9\n    mov rdx, r10\n");
-        if (uns == 0) {
-            ab_str(ab, "    test esi, esi\n    jz ");
-            emit_lbl(ab, l_done);
-            ab_ch(ab, 10);
-            ab_str(ab, "    not rax\n    not rdx\n    add rax, 1\n    adc rdx, 0\n");
-            emit_lbl(ab, l_done);
-            ab_str(ab, ":\n");
-        }
-    } elseif (uns == 0) {
-        ab_str(ab, "    cmp esi, edi\n    je ");
-        emit_lbl(ab, l_done);
-        ab_ch(ab, 10);
-        ab_str(ab, "    not rax\n    not rdx\n    add rax, 1\n    adc rdx, 0\n");
-        emit_lbl(ab, l_done);
-        ab_str(ab, ":\n");
-    }
+    let lseq: i32 = cg.label_seq;
+    codegen_i128::i128_emit_divmod(address(lseq), ab, is_rem, uns);
+    cg.label_seq = lseq;
 }
 
 unsafe function emit_i128_literal(cg: pointer(codegen_ctx::CodegenCtx), np: pointer(ast::AstNode)): void {
-    let uns: i32 = 0;
-    let has_suf: i32 = i128_suffix_uns(cg.src, np.text_off, np.text_len, address(uns));
-    let hi: u64 = cast(u64, 0);
-    let ok: i32 = 1;
-    let lo: u64 = parse_u128_span(cg.src, np.text_off, np.text_len - 4, address(hi), address(ok));
-    if (ok == 0 || (uns == 0 && hi > cast(u64, 9223372036854775807))) {
-        if (uns != 0) { diag::diag_error(np.line, 0, "integer literal out of range for u128"); }
-        else { diag::diag_error(np.line, 0, "integer literal out of range for i128"); }
-    }
-    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
-    ab_str(ab, "    mov rax, ");
-    ab_int(ab, cast(i64, lo));
-    ab_str(ab, "\n    mov rdx, ");
-    ab_int(ab, cast(i64, hi));
-    ab_ch(ab, 10);
+    codegen_i128::i128_emit_literal(cg.ab, cg.src, np.text_off, np.text_len, np.line);
 }
 
 unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void {
