@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 299 (Confirmed 18, Done 252, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 237 (latest: [SESSION-20261231-15](sessions/SESSION-20261231-15.md))
+- **Task cards**: 300 (Confirmed 18, Done 253, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 238 (latest: [SESSION-20261231-16](sessions/SESSION-20261231-16.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0300](task-cards/TC-0300-cm09-s3-manifest-opt-level.md) | Done | L2 | 2026-12-31T10:15:00+08:00 | CM-09 S3：为 --manifest 多模块编译路径接线 -O0/-O1 与 SSA 开关 |
 | [TC-0299](task-cards/TC-0299-fix-ssa-enum-bind-and-binop-stale.md) | Done | L2 | 2026-12-31T09:53:00+08:00 | CM-09 S2：修复无负载枚举局部变量未绑定 SSA 及 lower_binop 未双发射时残留 ssa_last 缺陷 |
 | [TC-0298](task-cards/TC-0298-cm09-opt-level-o0-o1.md) | Done | L2 | 2026-12-31T09:42:00+08:00 | CM-09 S1：新增 -O0 / -O1 优化档位开关（默认 -O0，-O1 承载 SSA 优化与线性扫描寄存器分配发射） |
 | [TC-0297](task-cards/TC-0297-tinycc-vs-gcc-c11-bench.md) | Unknown | - | - | TC-0297 — TinyCC 0.9.28rc vs GCC 15.2 编译 `matum` C11 stage0 基准实测 |
 | [TC-0296](task-cards/TC-0296-cm08b-parallel-copy.md) | Done | L2 | 2026-12-31T09:28:00+08:00 | CM-08b：x64_ssa.c 并行拷贝（parallel copy）调度消除与同类型 cast 直传 |
-| [TC-0295](task-cards/TC-0295-cm08-ssa-regalloc-float.md) | Done | L2 | 2026-12-31T09:16:00+08:00 | CM-08 补完：为 x64_ssa.c 补齐浮点运算（XMM 寄存器分配、算术/比较/转换/跨调用保存） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-16](sessions/SESSION-20261231-16.md) | CM-09 S3 / TC-0300 `--manifest -O1` 接线与跨模块 `LK005` 修复 |
 | 2026-12-31 | [SESSION-20261231-15](sessions/SESSION-20261231-15.md) | CM-09 S2 / TC-0299 26 套件 `-O0`/`-O1` 差分验证与枚举 SSA 绑定修复 |
 | 2026-12-31 | [SESSION-20261231-14](sessions/SESSION-20261231-14.md) | CM-09 S1 / TC-0298 新增 `-O0` / `-O1` 优化档位开关 |
 | 2026-12-31 | [SESSION-20261231-13](sessions/SESSION-20261231-13.md) | 更新性能优化计划并完成 TinyCC vs GCC C11 编译速度实测 |
 | 2026-12-31 | [SESSION-20261231-12](sessions/SESSION-20261231-12.md) | CM-08b / TC-0296 `x64_ssa.c` 并行拷贝调度消除与 Win64 混合参数 ABI 对齐 |
-| 2026-12-31 | [SESSION-20261231-11](sessions/SESSION-20261231-11.md) | CM-08 / TC-0295 为 `x64_ssa.c` 补齐浮点 XMM 寄存器分配发射 |

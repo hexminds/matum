@@ -1840,3 +1840,25 @@
   - 回归用例：`ir_ssa/test_opt_o1_enum`（`-O1` 运行 `tests/datatypes/test_enum2.mtm` 返回 `1113`）。
   - 验证：26 套件 `-O0` vs `-O1` 差分 `passed=204, failed=0, skipped=203`；`python tools/verify.py` 全绿（60 suites | 1128/1128 passed | 0 failed）。
 - **关联**：`TC-0299`、`ADR-0029`、`SESSION-20261231-15`
+
+### BUG-125 `--manifest` 多模块编译路径未传递 `unit_user_stmt_start` 及 SSA / `-O1` 开关
+
+- **发现时间**：2026-12-31T10:11:00+08:00
+- **位置**：`src/main.c`（`--manifest` 单元编译循环，`codegen_generate` 调用前）
+- **现象**：执行 `matumc -O1 --manifest tests/multimod/pkg_ok/matum.toml -c ... -o ...` 或 `matumc -O1 --manifest compiler/matum.toml -o ...` 时，`-O1` 产物与 `-O0` 完全相同（`stage1_o0.exe` 与 `stage1_o1.exe` SHA-256 均为 `614247c2fc1c9bf03c472a6617e6bfb79b3eae12b077a796d2f324de51c06a68`，`app.asm` 均为 `854,970` B，`core_mod.asm` 均为 `2,412` B）。
+- **判定**：**代码缺陷**（已入库多模块驱动层漏接参数）。`--manifest` 路径未调用 `codegen_set_ssa_codegen` / `codegen_set_ssa_regalloc_codegen` 且未调用 `codegen_set_ir_dump(..., unit_user_stmt_start)`，导致 `g_user_stmt_start` 停留在默认值 `-1`、所有模块 `IrFunc.from_input == 0`，SSA 构建/优化/寄存器分配发射与 `--ssa-codegen` 在多模块模式下均静默空跑。
+- **状态**：`Fixed`（2026-12-31T10:21:00+08:00，工作区待提交，`TC-0300`）
+  - 回归用例：`ir_ssa/test_opt_o1_manifest`（验证 `tests/multimod/pkg_ok/matum.toml` 在 `-O1` 下运行输出 `42` 且 `app.asm` 与 `-O0` 不同）。
+  - 验证：修复后 `multimod/pkg_ok` 的 `app.asm` 由 `854,970` B 降至 `410,375` B、`core_mod.asm` 由 `2,412` B 降至 `2,290` B；`python tools/verify.py` 全绿（60 suites | 1129/1129 passed | 0 failed）。
+- **关联**：`TC-0298`、`TC-0300`、`SESSION-20261231-16`
+
+### BUG-126 `ssa_lower_to_ir_with_meta` 丢失跨模块外部调用元信息导致链接 `LK005`
+
+- **发现时间**：2026-12-31T10:14:00+08:00
+- **位置**：`src/ir/ssa.c`（`ssa_lower_to_ir_with_meta` 的 `IR_CALL` 与 `IR_LEA (IRV_FUNC)` 分支）
+- **现象**：修复 `BUG-125` 后执行 `matumc -O1 --manifest compiler/matum.toml -o stage1_o1.exe`，链接失败：`tatum-link: error[LK005]: undefined symbol 'tokens__buf_eq_lit'`。
+- **判定**：**代码缺陷**（已入库 SSA 降级缺陷）。`ssa_lower_to_ir_with_meta` 仅在 `meta->funcs` 定义表中查找被调函数元信息；跨模块外部函数不在本单元定义表中，未命中时 `sym_is_user` / `sym_plain_extern` / `sym_overloaded` / `sym_export_name` / `call_abi` 全部丢失，导致发射裸调用名 `tokens__buf_eq_lit` 而非 `matum_fn_tokens__buf_eq_lit`。
+- **状态**：`Fixed`（2026-12-31T10:21:00+08:00，工作区待提交，`TC-0300`）
+  - 新增 `ssa_apply_call_meta` 助手：先查 `meta->funcs`，未命中时回查调用者原始 `IrFunc->code` 的 `IR_CALL` / `IR_LEA (IRV_FUNC)` 指令拷贝元信息。
+  - 验证：`stage1_o1.exe` 12 模块编译链接通过（无 `LK005`）；`python tools/verify.py` 全绿（60 suites | 1129/1129 passed | 0 failed）。
+- **关联**：`TC-0300`、`ADR-0029`、`SESSION-20261231-16`

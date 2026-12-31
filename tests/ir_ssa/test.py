@@ -538,4 +538,41 @@ if __name__ == "__main__":
     else:
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": o1e_name, "Status": "FAIL", "Detail": o1e_err})
+    # CM-09 S3 / TC-0300: --manifest -O1 must take effect and preserve cross-module calls
+    o1m_name = "ir_ssa/test_opt_o1_manifest"
+    o1m_manifest = ROOT / "tests/multimod/pkg_ok/matum.toml"
+    o1m_ok = False
+    o1m_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        d0 = Path(tmpdir) / "o0"
+        d1 = Path(tmpdir) / "o1"
+        d0.mkdir(parents=True, exist_ok=True)
+        d1.mkdir(parents=True, exist_ok=True)
+        exe0 = d0 / ("pkg.exe" if os.name == "nt" else "pkg")
+        exe1 = d1 / ("pkg.exe" if os.name == "nt" else "pkg")
+        c0 = subprocess.run([comp, "-O0", "--manifest", str(o1m_manifest),
+                             "-c", str(d0 / "out.asm"), "-o", str(exe0)],
+                            capture_output=True, text=True)
+        c1 = subprocess.run([comp, "-O1", "--manifest", str(o1m_manifest),
+                             "-c", str(d1 / "out.asm"), "-o", str(exe1)],
+                            capture_output=True, text=True)
+        if c0.returncode != 0 or c1.returncode != 0:
+            o1m_err = f"compile rc0={c0.returncode} rc1={c1.returncode}: {(c1.stderr or c0.stderr).strip()[:200]}"
+        else:
+            r1 = subprocess.run([str(exe1)], capture_output=True, text=True)
+            a0 = (d0 / "app.asm").read_text(encoding="utf-8") if (d0 / "app.asm").is_file() else ""
+            a1 = (d1 / "app.asm").read_text(encoding="utf-8") if (d1 / "app.asm").is_file() else ""
+            if r1.returncode != 0 or r1.stdout.strip() != "42":
+                o1m_err = f"run rc={r1.returncode} out={r1.stdout!r} (expected '42')"
+            elif not a0 or not a1 or a0 == a1:
+                o1m_err = f"expected -O1 app.asm to differ from -O0 (len0={len(a0)}, len1={len(a1)})"
+            else:
+                o1m_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if o1m_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1m_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1m_name, "Status": "FAIL", "Detail": o1m_err})
     tr.emit_suite_result(res)

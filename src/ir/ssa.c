@@ -627,6 +627,37 @@ static int ssa_intrinsic_id_from_name(const char *name) {
     return -1;
 }
 
+static void ssa_apply_call_meta(IrInstr *in, const IrProgram *meta, const IrFunc *caller_mf,
+                                const char *name, int sym_overload_index) {
+    if (!in || !name)
+        return;
+    const IrFunc *callee_mf = ssa_find_meta_func(meta, name, sym_overload_index);
+    if (callee_mf) {
+        in->sym_overload_index = callee_mf->sym_overload_index;
+        in->sym_overloaded = callee_mf->sym_overloaded;
+        in->sym_is_user = callee_mf->sym_is_user;
+        in->sym_plain_extern = callee_mf->sym_plain_extern;
+        in->sym_export_name = callee_mf->export_name ? safe_strdup(callee_mf->export_name) : NULL;
+        in->call_abi = callee_mf->call_abi;
+        return;
+    }
+    if (!caller_mf)
+        return;
+    for (int k = 0; k < caller_mf->code_count; k++) {
+        const IrInstr *ci = &caller_mf->code[k];
+        if ((ci->op == IR_CALL || (ci->op == IR_LEA && ci->a.kind == IRV_FUNC)) && ci->sym_name &&
+            strcmp(ci->sym_name, name) == 0 && ci->sym_overload_index == sym_overload_index) {
+            in->sym_overload_index = ci->sym_overload_index;
+            in->sym_overloaded = ci->sym_overloaded;
+            in->sym_is_user = ci->sym_is_user;
+            in->sym_plain_extern = ci->sym_plain_extern;
+            in->sym_export_name = ci->sym_export_name ? safe_strdup(ci->sym_export_name) : NULL;
+            in->call_abi = ci->call_abi;
+            return;
+        }
+    }
+}
+
 static void ssa_lower_copy_program_meta(IrProgram *ir, const IrProgram *meta) {
     if (!ir || !meta)
         return;
@@ -856,17 +887,7 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
                     in->dst = ssa_val_to_ir(si->result);
                 if (si->op == IR_CALL) {
                     in->sym_name = in->text;
-                    const IrFunc *callee_mf =
-                        ssa_find_meta_func(meta, si->text, si->sym_overload_index);
-                    if (callee_mf) {
-                        in->sym_overload_index = callee_mf->sym_overload_index;
-                        in->sym_overloaded = callee_mf->sym_overloaded;
-                        in->sym_is_user = callee_mf->sym_is_user;
-                        in->sym_plain_extern = callee_mf->sym_plain_extern;
-                        in->sym_export_name =
-                            callee_mf->export_name ? safe_strdup(callee_mf->export_name) : NULL;
-                        in->call_abi = callee_mf->call_abi;
-                    }
+                    ssa_apply_call_meta(in, meta, mf, si->text, si->sym_overload_index);
                     if (si->arg_count > 0) {
                         in->args = (IrCallArg *)calloc((size_t)si->arg_count, sizeof(IrCallArg));
                         in->arg_count = si->arg_count;
@@ -946,17 +967,7 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
                 } else if (si->op == IR_LEA && si->lhs.kind == IRV_FUNC) {
                     in->a = ssa_val_to_ir(si->lhs);
                     in->sym_name = si->lhs.name ? safe_strdup(si->lhs.name) : NULL;
-                    const IrFunc *callee_mf =
-                        ssa_find_meta_func(meta, si->lhs.name, si->sym_overload_index);
-                    if (callee_mf) {
-                        in->sym_overload_index = callee_mf->sym_overload_index;
-                        in->sym_overloaded = callee_mf->sym_overloaded;
-                        in->sym_is_user = callee_mf->sym_is_user;
-                        in->sym_plain_extern = callee_mf->sym_plain_extern;
-                        in->sym_export_name =
-                            callee_mf->export_name ? safe_strdup(callee_mf->export_name) : NULL;
-                        in->call_abi = callee_mf->call_abi;
-                    }
+                    ssa_apply_call_meta(in, meta, mf, si->lhs.name, si->sym_overload_index);
                 } else {
                     in->a = ssa_val_to_ir(si->lhs);
                     if (si->has_rhs)

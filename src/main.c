@@ -1675,7 +1675,9 @@ int main(int argc, char **argv) {
 
             ASTNode *compile_ast = unit->ast;
             ASTNode *entry_merged = NULL;
+            int unit_user_stmt_start = 0;
             if (unit->is_entry && runtime_ast) {
+                unit_user_stmt_start = runtime_ast->stmt_count;
                 entry_merged = ast_new_program();
                 entry_merged->namespace_name =
                     unit->ast->namespace_name ? strdup(unit->ast->namespace_name) : NULL;
@@ -1694,6 +1696,13 @@ int main(int argc, char **argv) {
                 compile_ast = entry_merged;
             }
 
+            int eff_ssa_codegen = ssa_codegen || (opt_level >= 1);
+            int eff_ssa_regalloc = ssa_regalloc_codegen || (opt_level >= 1);
+            codegen_set_ir_dump(dump_ir, (eff_ssa_codegen || eff_ssa_regalloc || dump_ir)
+                                             ? unit_user_stmt_start
+                                             : -1);
+            codegen_set_ssa_codegen(eff_ssa_codegen);
+            codegen_set_ssa_regalloc_codegen(eff_ssa_regalloc);
             codegen_set_unit_mode(unit->is_entry ? 0 : 1, 1);
             codegen_set_freestanding(target_freestanding,
                                      entry_symbol ? entry_symbol : "kernel_main");
@@ -1701,6 +1710,9 @@ int main(int argc, char **argv) {
             char *u_asm = codegen_generate(compile_ast, platform_codegen_target());
             codegen_set_freestanding(0, NULL);
             codegen_set_unit_mode(0, 0);
+            codegen_set_ssa_codegen(0);
+            codegen_set_ssa_regalloc_codegen(0);
+            codegen_set_ir_dump(0, -1);
             if (codegen_had_error() || !u_asm) {
                 free(u_asm);
                 build_ok = 0;
