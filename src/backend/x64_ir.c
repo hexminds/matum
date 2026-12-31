@@ -8,6 +8,7 @@
 #include "inline_asm.h"
 #include "x64_common.h"
 #include "x64_ir.h"
+#include "x64_ssa.h"
 
 /*
  * 目标后端：以三地址码（IR）为输入，发射 x86-64 汇编文本。
@@ -23,7 +24,9 @@ static int g_emit_package_publics = 0;
 static int g_freestanding = 0;
 static int g_win64_tatum = 0;
 static int g_user_program = 0;
+static const SsaProgram *g_ssa_regalloc_prog = NULL;
 void x64_emit_set_user_program(int enabled) { g_user_program = enabled; }
+void x64_emit_set_ssa_regalloc_program(const SsaProgram *ssa) { g_ssa_regalloc_prog = ssa; }
 
 void x64_emit_set_win64_tatum(int enabled) { g_win64_tatum = enabled; }
 static const char *g_freestanding_entry = NULL;
@@ -3715,6 +3718,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     cx.cb = &cb;
 
     const char *cur_code_sec = NULL;
+    int ssa_label_counter = 900000;
     for (int i = 0; i < program->func_count; i++) {
         if (reachable && !reachable[i])
             continue;
@@ -3727,6 +3731,32 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
             else if (!want_sec && g_be->emit_code_section)
                 g_be->emit_code_section(&cb);
             cur_code_sec = want_sec;
+        }
+        if (g_ssa_regalloc_prog && fn->from_input && fn->name) {
+            const SsaFunc *matched_sf = NULL;
+            for (int si = 0; si < g_ssa_regalloc_prog->func_count; si++) {
+                const SsaFunc *sf = &g_ssa_regalloc_prog->funcs[si];
+                if (sf->name && strcmp(sf->name, fn->name) == 0 &&
+                    sf->sym_overload_index == fn->sym_overload_index) {
+                    matched_sf = sf;
+                    break;
+                }
+            }
+            if (matched_sf) {
+                char fname[160];
+                resolve_func_link_name(fn->export_name, fn->name, fn->sym_is_user,
+                                       fn->sym_overloaded, fn->sym_overload_index,
+                                       fn->sym_plain_extern, fname, sizeof(fname));
+                const BackendAbi *abi =
+                    g_be->default_abi
+                        ? g_be->default_abi
+                        : ((target == CODEGEN_GAS || target == CODEGEN_DARWIN) && !g_win64_tatum
+                               ? &backend_abi_sysv
+                               : &backend_abi_win64);
+                if (x64_ssa_try_emit_func(&cb, program, fn, g_ssa_regalloc_prog, matched_sf, g_be,
+                                          abi, fname, &ssa_label_counter))
+                    continue;
+            }
         }
         emit_function(&cx, fn);
     }

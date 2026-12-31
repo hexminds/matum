@@ -1,0 +1,42 @@
+// CM-08 / TC-0294: --ssa-regalloc-codegen end-to-end verification
+// Covers: multi-param leaf function, loop with block arguments, cross-call
+// callee-saved value preservation, division/modulo/shifts, and comparisons.
+
+function helper(x: i32, y: i32): i32 {
+    return x * 3 - y;
+}
+
+function sum_loop(n: i32): i32 {
+    let acc: i32 = 0;
+    let i: i32 = 1;
+    while (i <= n) {
+        acc = acc + i;
+        i = i + 1;
+    }
+    return acc;
+}
+
+function cross_call_calc(a: i32, b: i32): i32 {
+    let saved1: i32 = a + 10;
+    let saved2: i32 = b * 2;
+    let mid: i32 = helper(saved1, saved2);
+    let total: i32 = sum_loop(6);
+    return saved1 + saved2 + mid + total;
+}
+
+function bit_ops(x: i32, s: i32): i32 {
+    let a: i32 = (x << s) | 5;
+    let b: i32 = (a / 3) + (a % 3);
+    return b ^ 1;
+}
+
+function main(): void {
+    let r1: i32 = helper(10, 4);
+    let r2: i32 = sum_loop(10);
+    let r3: i32 = cross_call_calc(7, 5);
+    let r4: i32 = bit_ops(9, 2);
+    println(r1);
+    println(r2);
+    println(r3);
+    println(r4);
+}

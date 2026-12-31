@@ -31,6 +31,7 @@ set(SOURCES
     src/backend/backend.c
     src/backend/x64_common.c
     src/backend/x64_ir.c
+    src/backend/x64_ssa.c
     src/backend/inline_asm.c
     src/backend/backend_masm.c
     src/backend/backend_gas.c

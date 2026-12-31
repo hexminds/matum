@@ -302,4 +302,43 @@ if __name__ == "__main__":
         else:
             res["Failed"] = res.get("Failed", 0) + 1
             res.setdefault("Results", []).append({"Name": e2e_name, "Status": "FAIL", "Detail": e2e_err})
+
+    # CM-08 / TC-0294: --ssa-regalloc-codegen end-to-end & callee-saved register check
+    ra_name = "ir_ssa/test_ssa_regalloc_codegen"
+    ra_src = ROOT / "tests/ir_ssa/test_ssa_regalloc_codegen.mtm"
+    ra_expected_out = "26\n55\n89\n12\n"
+    ra_ok = False
+    ra_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        tmp_src = Path(tmpdir) / ra_src.name
+        tmp_src.write_bytes(ra_src.read_bytes())
+        exe = Path(tmpdir) / ("ra_test.exe" if os.name == "nt" else "ra_test")
+        asm_path = Path(tmpdir) / f"{ra_src.stem}.asm"
+        c_asm = subprocess.run([comp, "--ssa-regalloc-codegen", "-S", str(tmp_src)],
+                               capture_output=True, text=True)
+        c_exe = subprocess.run([comp, "--ssa-regalloc-codegen", "-o", str(exe), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_asm.returncode != 0:
+            ra_err = f"asm rc={c_asm.returncode}: {(c_asm.stderr or c_asm.stdout).strip()[:200]}"
+        elif c_exe.returncode != 0:
+            ra_err = f"compile rc={c_exe.returncode}: {(c_exe.stderr or c_exe.stdout).strip()[:200]}"
+        else:
+            asm_text = asm_path.read_text(encoding="utf-8", errors="replace")
+            has_callee = any(r in asm_text for r in ("push r12", "push r13", "push r14", "push r15", "push rbx"))
+            r = subprocess.run([str(exe)], capture_output=True, text=True)
+            if not has_callee:
+                ra_err = "expected callee-saved push in --ssa-regalloc-codegen asm"
+            elif r.returncode != 0:
+                ra_err = f"run rc={r.returncode} (expected 0)"
+            elif r.stdout != ra_expected_out:
+                ra_err = f"stdout {r.stdout!r} != {ra_expected_out!r}"
+            else:
+                ra_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if ra_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": ra_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": ra_name, "Status": "FAIL", "Detail": ra_err})
     tr.emit_suite_result(res)

@@ -47,6 +47,10 @@ void codegen_set_ssa_lower_dump(int enabled);
  * 实际送入目标后端发射代码（NP-11 S4b / TC-0249，默认关闭）。 */
 void codegen_set_ssa_codegen(int enabled);
 
+/* 实验开关（--ssa-regalloc-codegen）：enabled 为真时由 ssa_linear_scan_func +
+ * x64_ssa_map_regalloc 驱动合格函数的物理寄存器分配发射（CM-08 / TC-0294，默认关闭）。 */
+void codegen_set_ssa_regalloc_codegen(int enabled);
+
 /* 登记输入文件路径：语义阶段（irgen）的诊断用它输出 `<文件>:<行>: error: …`。
  * 传 NULL 时诊断退化为 `error: …`。 */
 void codegen_set_source_path(const char *path);

@@ -35,6 +35,7 @@ static int g_dump_ssa_x64_regalloc = 0;
 static int g_dump_ssa_stats = 0;
 static int g_dump_ssa_lower = 0;
 static int g_ssa_codegen = 0;
+static int g_ssa_regalloc_codegen = 0;
 static const char *g_src_path = NULL; /* 输入文件路径，用于语义诊断定位 */
 
 void codegen_set_user_program(int enabled) { x64_emit_set_user_program(enabled); }
@@ -62,6 +63,8 @@ void codegen_set_ssa_stats_dump(int enabled) { g_dump_ssa_stats = enabled; }
 void codegen_set_ssa_lower_dump(int enabled) { g_dump_ssa_lower = enabled; }
 
 void codegen_set_ssa_codegen(int enabled) { g_ssa_codegen = enabled ? 1 : 0; }
+
+void codegen_set_ssa_regalloc_codegen(int enabled) { g_ssa_regalloc_codegen = enabled ? 1 : 0; }
 
 static void codegen_print_ssa_lower_summary(const IrProgram *ir) {
     printf("=== IR (SSA LOWERED) ===\n");
@@ -271,7 +274,7 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
     irgen_set_target_default_abi(is_sysv);
     irgen_set_ssa_dump(g_dump_ssa || g_dump_ssa_opt || g_dump_ssa_regalloc ||
                        g_dump_ssa_x64_regalloc || g_dump_ssa_stats || g_dump_ssa_lower ||
-                       g_ssa_codegen);
+                       g_ssa_codegen || g_ssa_regalloc_codegen);
     IrProgram *ir = irgen_build(program, g_user_stmt_start, g_src_path);
     if (!ir) {
         g_codegen_error = 1;
@@ -293,7 +296,8 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
 
     IrProgram *emit_ir = ir;
     IrProgram *ssa_emit_ir = NULL;
-    if (g_ssa_codegen) {
+    const SsaProgram *ssa_for_regalloc = NULL;
+    if (g_ssa_codegen || g_ssa_regalloc_codegen) {
         const SsaProgram *ssa = irgen_get_ssa();
         if (!ssa || ssa_validate_program(ssa, g_src_path) != 0) {
             ir_free_program(ir);
@@ -306,19 +310,25 @@ char *codegen_generate(ASTNode *program, CodegenTarget target) {
             g_codegen_error = 1;
             return NULL;
         }
-        ssa_emit_ir = ssa_lower_to_ir_with_meta(ssa, ir);
-        if (!ssa_emit_ir) {
-            ir_free_program(ir);
-            g_codegen_error = 1;
-            return NULL;
+        if (g_ssa_codegen) {
+            ssa_emit_ir = ssa_lower_to_ir_with_meta(ssa, ir);
+            if (!ssa_emit_ir) {
+                ir_free_program(ir);
+                g_codegen_error = 1;
+                return NULL;
+            }
+            codegen_splice_ssa_funcs(ir, ssa, ssa_emit_ir);
+            ir_free_program(ssa_emit_ir);
+            ssa_emit_ir = NULL;
         }
-        codegen_splice_ssa_funcs(ir, ssa, ssa_emit_ir);
-        ir_free_program(ssa_emit_ir);
-        ssa_emit_ir = NULL;
+        if (g_ssa_regalloc_codegen)
+            ssa_for_regalloc = ssa;
     }
 
     x64_emit_set_source_path(g_src_path);
+    x64_emit_set_ssa_regalloc_program(ssa_for_regalloc);
     char *asm_text = x64_emit_program(emit_ir, target);
+    x64_emit_set_ssa_regalloc_program(NULL);
     if (x64_emit_had_error()) { /* 内联汇编渲染失败：诊断已输出 */
         free(asm_text);
         if (ssa_emit_ir)
