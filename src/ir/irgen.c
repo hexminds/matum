@@ -7016,6 +7016,7 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
                 src = emit_enum_variant_construct(cx, node->expr, ret_enum);
             else
                 src = lower_struct_base_ex(cx, node->expr, is_struct_sret ? cx->ret_struct : NULL);
+            SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             /* 目标必须是 sret 槽中保存的指针值（调用者提供的缓冲区地址），
              * 而不是 sret 槽自身的地址。 */
             IrOperand sret_place = ir_local_op("__sret", type_make_pointer(TYPE_VOID), 0, 0, 0);
@@ -7029,8 +7030,15 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
             cp->b = dst;
             cp->imm = sz;
             cp->type = is_struct_sret ? TYPE_STRUCT : TYPE_ENUM;
-            if (cx->ssa_on && cx->ssa_func)
-                cx->ssa_func->incomplete = 1;
+            if (cx->ssa_on && cx->ssa_cur) {
+                SsaValue ssa_dst = ssa_env_get(cx, "__sret");
+                if (ssa_value_valid(ssa_src) && ssa_value_valid(ssa_dst)) {
+                    ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy", cp->type,
+                                        ssa_invalid(), 0, ssa_src, ssa_dst, 1, sz, 0);
+                } else if (cx->ssa_func) {
+                    cx->ssa_func->incomplete = 1;
+                }
+            }
             int fn_ok = -1, fn_err = -1;
             int is_res = ret_enum && enum_is_result_shape(ret_enum, &fn_ok, &fn_err);
             if (is_res && has_errdefer_in_range(cx, 0)) {
@@ -7042,11 +7050,15 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
                         /* 路径 A：显式 return Ok(...)，跳过 errdefer（0 条指令） */
                         emit_defer_slice(cx, 0, 0);
                     }
+                    if (cx->ssa_on && cx->ssa_cur && cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE)
+                        ssa_term_return(cx->ssa_cur, ssa_invalid(), 0);
                     IrInstr *in = ir_emit(cx->fn, IR_RET);
                     in->flags |= IRF_SRET;
                     return;
                 }
                 /* 路径 C：动态 Result 变量返回，读取偏移 0 的 i32 判别位与 Err 比较 */
+                if (cx->ssa_on && cx->ssa_func)
+                    cx->ssa_func->incomplete = 1;
                 IrOperand tag = ir_new_temp(cx->fn, TYPE_I32);
                 IrInstr *ldtag = ir_emit(cx->fn, IR_LOAD_IND);
                 ldtag->dst = tag;
@@ -7078,6 +7090,8 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
                 return;
             }
             emit_defer_slice(cx, 0, 0);
+            if (cx->ssa_on && cx->ssa_cur && cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE)
+                ssa_term_return(cx->ssa_cur, ssa_invalid(), 0);
             IrInstr *in = ir_emit(cx->fn, IR_RET);
             in->flags |= IRF_SRET;
             return;
@@ -9790,8 +9804,11 @@ static void lower_function(ASTNode *decl, int from_input) {
         sf->sym_overloaded = fn->sym_overloaded;
         cx.ssa_func = sf;
         cx.ssa_cur = ssa_func_add_block(sf, 0);
-        if (fn->sret)
-            sf->incomplete = 1;
+        if (fn->sret) {
+            SsaValue sret_v =
+                ssa_block_add_param(g_ssa_prog, cx.ssa_cur, "__sret", type_make_pointer(TYPE_VOID));
+            ssa_env_set(&cx, "__sret", sret_v);
+        }
     }
 
     for (int i = 0; i < decl->param_count; i++) {

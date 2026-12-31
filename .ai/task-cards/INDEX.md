@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 329 张：Confirmed 18、Done 282、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 330 张：Confirmed 18、Done 283、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（282）
+### Done（283）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -315,6 +315,7 @@
 | TC-0327 | CM-11 第十一切片：从 codegen_x64.mtm 无环抽离 codegen_check.mtm（panic_handler 唯一性、导出/自定义节校验与 8086-rom 目标拒绝） | L2 | 2026-12-31T21:25:00+08:00 | [TC-0327-cm11-extract-codegen-check.md](TC-0327-cm11-extract-codegen-check.md) |
 | TC-0328 | CM-11 第十二切片（收官）：从 codegen_x64.mtm 无环抽离 codegen_atomic.mtm（panic trap 与原子操作诊断/内存序辅助） | L2 | 2026-12-31T21:27:00+08:00 | [TC-0328-cm11-extract-codegen-atomic.md](TC-0328-cm11-extract-codegen-atomic.md) |
 | TC-0329 | CM-07：补齐枚举构造与负载写入的 SSA 双发射（emit_enum_zero_at / emit_enum_payload_writes_at / emit_enum_variant_construct） | L2 | 2026-12-31T21:33:00+08:00 | [TC-0329-cm07-ssa-enum-construct.md](TC-0329-cm07-ssa-enum-construct.md) |
+| TC-0330 | CM-07：补齐 sret 函数入口参数与 return 语句的 SSA 双发射（lower_function / lower_return） | L2 | 2026-12-31T21:37:00+08:00 | [TC-0330-cm07-ssa-sret-return.md](TC-0330-cm07-ssa-sret-return.md) |
 
 ### Completed（2）
 

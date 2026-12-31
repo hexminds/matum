@@ -1,0 +1,15 @@
+// test_ssa_sret_return.mtm — CM-07 / TC-0330:
+// 验证返回带负载枚举的 sret 函数入口参数与 return 的 SSA 双发射。
+
+enum Res {
+    Ok(i32),
+    Err(i32)
+}
+
+function make_ok(x: i32): Res {
+    return Res::Ok(x);
+}
+
+function main(): i32 {
+    return 0;
+}
