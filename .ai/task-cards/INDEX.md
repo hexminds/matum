@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 300 张：Confirmed 18、Done 253、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 301 张：Confirmed 18、Done 254、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（253）
+### Done（254）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -286,6 +286,7 @@
 | TC-0298 | CM-09 S1：新增 -O0 / -O1 优化档位开关（默认 -O0，-O1 承载 SSA 优化与线性扫描寄存器分配发射） | L2 | 2026-12-31T09:42:00+08:00 | [TC-0298-cm09-opt-level-o0-o1.md](TC-0298-cm09-opt-level-o0-o1.md) |
 | TC-0299 | CM-09 S2：修复无负载枚举局部变量未绑定 SSA 及 lower_binop 未双发射时残留 ssa_last 缺陷 | L2 | 2026-12-31T09:53:00+08:00 | [TC-0299-fix-ssa-enum-bind-and-binop-stale.md](TC-0299-fix-ssa-enum-bind-and-binop-stale.md) |
 | TC-0300 | CM-09 S3：为 --manifest 多模块编译路径接线 -O0/-O1 与 SSA 开关 | L2 | 2026-12-31T10:15:00+08:00 | [TC-0300-cm09-s3-manifest-opt-level.md](TC-0300-cm09-s3-manifest-opt-level.md) |
+| TC-0301 | 修复 BUG-127：lower_logical 嵌套 &&/\|\| 时误写 sf->blocks[right_idx] 而非 cx->ssa_cur | L2 | 2026-12-31T10:36:00+08:00 | [TC-0301-fix-bug127-lower-logical-ssa.md](TC-0301-fix-bug127-lower-logical-ssa.md) |
 
 ### Completed（2）
 

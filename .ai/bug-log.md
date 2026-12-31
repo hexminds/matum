@@ -1862,3 +1862,15 @@
   - 新增 `ssa_apply_call_meta` 助手：先查 `meta->funcs`，未命中时回查调用者原始 `IrFunc->code` 的 `IR_CALL` / `IR_LEA (IRV_FUNC)` 指令拷贝元信息。
   - 验证：`stage1_o1.exe` 12 模块编译链接通过（无 `LK005`）；`python tools/verify.py` 全绿（60 suites | 1129/1129 passed | 0 failed）。
 - **关联**：`TC-0300`、`ADR-0029`、`SESSION-20261231-16`
+
+### BUG-127 `lower_logical` 嵌套 `&&`/`||` 时将终结符误写进旧 `right_idx` 而非 `cx->ssa_cur`
+
+- **发现时间**：2026-12-31T10:33:00+08:00
+- **位置**：`src/ir/irgen.c:3326-3330`（`lower_logical`）
+- **现象**：`-O1 --manifest compiler/matum.toml` 编译出的 `stage1_o1.exe` 执行 `--tokens hello_ok.mtm` 在 5s 内超时；单模块混链二分显示 `only driver = O1` 触发 `0xC0000005` AV、`only lexer = O1` 将所有小写字母误判为 `SYMBOL`、`only parser = O1` 报 `unexpected top-level token`。`--ssa` 转储 `lexer::is_alpha` 显示 `block5` 提前发射 `br %t5, block6, block7`（`%t5` 未定义），而右侧子表达式 `c <= 122` 所在的 `block9`–`block12` 成为不可达孤儿块并在 `--ssa-opt` 中被消除。
+- **判定**：**代码缺陷**（已入库 C11 前端 SSA 双发射缺陷）。当 `node->right` 本身包含控制流（如嵌套 `&&`/`||`）时，`lower_expr(cx, node->right)` 会新建块并切换 `cx->ssa_cur`，但外层 `lower_logical` 仍将分支终结符写入 `&sf->blocks[right_idx]` 而非 `cx->ssa_cur`。
+- **状态**：`Fixed`（2026-12-31T10:40:00+08:00，`TC-0301`）
+  - 回归用例：`ir_ssa/test_opt_o1_nested_logical`（`-O1` 运行返回 `1110`）。
+  - 验证：`only lexer = O1_fixed` 从 `rc=1`（小写字母全拆成 `SYMBOL`）恢复为 **`rc=0, len=290`**；`alpha_o1` 返回 `1110` 且 `--ssa` 无孤儿块。
+  - 剩余独立问题：`only driver = O1_fixed` 与 `only parser = O1_fixed` 仍触发 `0xC0000005`（`rc=3221225477`）AV 崩溃，待下一卡 `TC-0302` 排查。
+- **关联**：`TC-0301`、`ADR-0029`

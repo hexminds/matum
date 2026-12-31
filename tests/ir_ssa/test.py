@@ -575,4 +575,38 @@ if __name__ == "__main__":
     else:
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": o1m_name, "Status": "FAIL", "Detail": o1m_err})
+    # BUG-127 / TC-0301: nested && / || in lower_logical must terminate cx->ssa_cur
+    o1nl_name = "ir_ssa/test_opt_o1_nested_logical"
+    o1nl_ok = False
+    o1nl_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        tmp_src = Path(tmpdir) / "nested_logical.mtm"
+        tmp_src.write_text(
+            "function is_alpha(c: i32): i32 {\n"
+            "    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95) { return 1; }\n"
+            "    return 0;\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    return is_alpha(65) * 1000 + is_alpha(97) * 100 + is_alpha(95) * 10 + is_alpha(48);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        exe = Path(tmpdir) / ("nested_logical_o1.exe" if os.name == "nt" else "nested_logical_o1")
+        c_exe = subprocess.run([comp, "-O1", "-o", str(exe), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_exe.returncode != 0:
+            o1nl_err = f"compile rc={c_exe.returncode}: {(c_exe.stderr or c_exe.stdout).strip()[:200]}"
+        else:
+            r = subprocess.run([str(exe)], capture_output=True, text=True)
+            if r.returncode != 1110:
+                o1nl_err = f"run rc={r.returncode} (expected 1110)"
+            else:
+                o1nl_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if o1nl_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1nl_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1nl_name, "Status": "FAIL", "Detail": o1nl_err})
     tr.emit_suite_result(res)

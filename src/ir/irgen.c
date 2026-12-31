@@ -3325,8 +3325,13 @@ static IrOperand lower_logical(GenCtx *cx, ASTNode *node, int is_and) {
 
     if (do_ssa) {
         ssa_right_cond = cx->ssa_last;
-        ssa_term_branch(&sf->blocks[right_idx], ssa_right_cond, one_id, entry_args, entry_count,
-                        zero_id, entry_args, entry_count);
+        if (!ssa_value_valid(ssa_right_cond)) {
+            if (cx->ssa_func)
+                cx->ssa_func->incomplete = 1;
+            ssa_right_cond = ssa_value_imm(g_ssa_prog, TYPE_I32, 0, "0");
+        }
+        ssa_term_branch(cx->ssa_cur, ssa_right_cond, one_id, entry_args, entry_count, zero_id,
+                        entry_args, entry_count);
     }
 
     IrInstr *mv = ir_emit(cx->fn, IR_MOVE);
