@@ -1,16 +1,18 @@
 ---
 title: Matum 下一阶段开发计划（AI 接手执行手册）
 doc_id: NEXT_PHASE_PLAN
-version: 0.19
+version: 0.20
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2026-12-31
 source_of_truth: false
 ---
 
 # Matum 下一阶段开发计划（AI 接手执行手册）
 
 本文件面向后续接手开发的 AI 与人类协作者，按实际代码基线（截至 **2026-12-30，`master` @ `8f6ba6e` / `TC-0240`**）梳理已完成项、当前在途与下一阶段可执行切片（`NP-01`～`NP-15` + 新增主线 `T-25` 内存模型 `M1`～`M4`），并给出前置条件、可判定验收标准与交接 SOP。
+
+> **归档说明（2026-12-31，`CM-04` / `ADR-0074`）**：本文件记录 `2026-12-30`（`8f6ba6e` / `TC-0240`）阶段的切片规划（其中 `T-25` M1～M4、`NP-07`、`NP-10`、`NP-11`、`NP-14`、`NP-15` 等主体已落地）。**当前跨会话续接看板与最新状态请以 [compiler-maturity-plan.md](./compiler-maturity-plan.md) 为准。**
 
 > 定位：`source_of_truth: false`（派生执行计划）。阶段与门禁唯一权威出处为 [plan/roadmap.md](./roadmap.md)，实测运行数字以 [plan/status.md](./status.md) 为准，缺陷以 [.ai/bug-log.md](../../.ai/bug-log.md) 为准。本文**不写**会过期的用例数快照。
 

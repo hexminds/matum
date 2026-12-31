@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.87
+version: 0.88
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -122,7 +122,8 @@ source_of_truth: true
 | [ADR-0070](./adr/0070-full-source-bootstrap-strategy.md) | 全源码可信自举策略（先路线 A `stage0-posix`/TinyCC，远期演进至路线 B，Accepted，2026-12-31） |
 | [ADR-0071](./adr/0071-minimal-dwarf-debug-line.md) | 最小 DWARF `.debug_line` 契约（CM-10，Accepted） |
 | [ADR-0072](./adr/0072-l2-driver-boundary-and-sysv-path.md) | L2 驱动边界（NP-15）与移除 `convert_masm_to_linux`（CM-12，Accepted） |
-| [ADR-0073](./adr/0073-l2-ir-and-ssa-strategy.md) | L2 编译器 IR / SSA 策略（CM-20，Accepted） |
+| [ADR-0073](./adr/0073-l2-ir-and-ssa-strategy.md) | L2 IR/SSA 策略（CM-20，Accepted） |
+| [ADR-0074](./adr/0074-charter-sync-implemented-capabilities.md) | 宪章范围与非目标同步（CM-04，Accepted） |
 
 ### 3.2 计划与状态
 

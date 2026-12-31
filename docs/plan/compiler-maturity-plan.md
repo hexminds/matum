@@ -1,7 +1,7 @@
 ---
 title: Matum 编译器成熟度补强开发计划（P0～P3）
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.35
+version: 0.36
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -23,7 +23,7 @@ source_of_truth: false
 | P0 | **CM-01** | Windows 本机全量基线复核 + 同步 `status.md` | — | **Done**（2026-12-31） | 见 [plan/status.md](./status.md) |
 | P0 | **CM-02** | 消费 `tatum` `TC-503` 回执，Ubuntu `tcc 0.9.28rc` 复验 109/109 零告警 | `tatum` 提交 `TC-503` | Pending | 跨仓回执 `.ai/inbox/2026-12-31-tatum-to-matum-tinycc-s2-receipt.md` |
 | P0 | **CM-03** | `NP-13` Linux 全量语言套件打通（关闭 `RISK-02`） | — | Pending | 待开卡 |
-| P0 | **CM-04** | 同步过期受控文档（`01-charter.md` §3.2、`next-phase-plan.md`） | — | Pending | 涉及宪章表述须先走 L3 ADR |
+| P0 | **CM-04** | 同步过期受控文档（`01-charter.md` §3.2、`next-phase-plan.md`） | — | **Done**（2026-12-31，`ADR-0074` Accepted，不变量 `I-01`～`I-12` 不变） | [ADR-0074](../adr/0074-charter-sync-implemented-capabilities.md) |
 | P1 | **CM-05** | P1-a 第 1 批：清零 `irgen.c` 指针/函数 `lea` 相关 `incomplete = 1`（`L2365`/`L3422`/`L3446`） | CM-01 | **Done**（2026-12-31） | [TC-0290](../../.ai/task-cards/TC-0290-cm05-ssa-ptr-sub-diff-fnptr.md) |
 | P1 | **CM-06** | P1-a 第 2 批：清零 `irgen.c` 一元/二元/下标/字段/结构体赋值剩余 `incomplete = 1` | CM-05 | **Done**（2026-12-31，注：`TYPE_STR .len` 暂留兜底） | [TC-0291](../../.ai/task-cards/TC-0291-cm06-ssa-tuple-range.md) |
 | P1 | **CM-07** | P1-a 第 3 批：清零 `irgen.c` 枚举/`match`/`?`/方法调用/边界检查/`sret`/`return` 剩余 `incomplete = 1` | CM-06 | **Done**（2026-12-31，已完成 19 处审计与全部可表达路径双发射：`get_unchecked`/`set_unchecked`、`lower_panic`、枚举构造与负载写入、`sret` 入口参数与常规 `return`、`?` 错误传播、枚举 `match`；仅留 `emit_bounds_panic` 防御兜底与 `AST_ASM` 不可表达边界） | [TC-0292](../../.ai/task-cards/TC-0292-cm07-ssa-arr-unchecked.md)、[TC-0293](../../.ai/task-cards/TC-0293-cm07-ssa-panic.md)、[TC-0329](../../.ai/task-cards/TC-0329-cm07-ssa-enum-construct.md)、[TC-0330](../../.ai/task-cards/TC-0330-cm07-ssa-sret-return.md)、[TC-0331](../../.ai/task-cards/TC-0331-cm07-ssa-question.md)、[TC-0332](../../.ai/task-cards/TC-0332-cm07-ssa-match.md) |

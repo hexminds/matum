@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.71
+version: 0.72
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -120,6 +120,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0071 | Minimal DWARF `.debug_line` Contract via Tatum Source Markers（CM-10） | Accepted（2026-12-31 用户批准，L2；复用 `tatum` `%line` 与 `-g`，S1 见 `TC-0336`） | IR / backend / platform / 跨仓 `tatum` |
 | ADR-0072 | L2 Driver Boundary (`NP-15`) and Elimination of `convert_masm_to_linux` Shim（CM-12） | Accepted（2026-12-31 用户批准，L2；S1→S3 待开卡） | L2 compiler / driver / ABI / bootstrap |
 | ADR-0073 | L2 Compiler IR and SSA Strategy（CM-20） | Accepted（2026-12-31 用户批准，L2；Option A 现行，Option B 触发式延后） | L2 compiler / IR / optimization / bootstrap |
+| ADR-0074 | Synchronize Charter Scope and Non-Goals with Implemented Capabilities（CM-04） | Accepted（2026-12-31 用户批准，L3；不变量 `I-01`～`I-12` 不变） | Charter / scope / non-goals |
 
 ## 4. 编写规则
 
